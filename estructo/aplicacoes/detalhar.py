@@ -26,13 +26,14 @@ from estructo.desenho import documento as dd
 from estructo.desenho import verificacao as vf
 from estructo.modelo import comandos as cm
 
-TIPOS = ("pilares", "blocos", "sapatas", "escadas", "vigas", "lajes")
+TIPOS = ("pilares", "blocos", "sapatas", "escadas", "vigas", "lajes", "puncao")
 # o padrão das chamadas sem `tipos` não processa as grelhas (fatia 1, 17/11/2026): as vigas pedem o cálculo do
 # pavimento e entram quando escolhidas (a janela «Detalhar elementos» mostra todas marcadas)
 PADRAO = ("pilares", "blocos", "sapatas", "escadas")
 ROTULOS = {"pilares": "Pilares", "blocos": "Blocos de coroamento", "sapatas": "Sapatas e vigas alavanca",
            "escadas": "Escadas lisas", "vigas": "Vigas (esforços da grelha do pavimento)",
-           "lajes": "Lajes maciças e treliçadas (esforços da grelha do pavimento)"}
+           "lajes": "Lajes maciças e treliçadas (esforços da grelha do pavimento)",
+           "puncao": "Punção em lajes lisas (PunçãoCalc, esforços da grelha do pavimento)"}
 CAMPOS_DO_DESENHO = ("escala", "niveis", "objetos", "aplicacao", "multiplicador")
 # os detalhes que cada tipo gera: (tipo do documento, tipo da aplicação)
 # o pilar no modelo DET-PILARES gera também «pilar_lance»: os lances isolados e os trechos de prumada depois do 1º
@@ -41,7 +42,8 @@ DETALHES_DO_TIPO = {"pilares": {("armadura_pilar", "pilar"), ("armadura_pilar", 
                     "sapatas": {("armadura_fundacao", "sapata"), ("armadura_fundacao", "alavanca")},
                     "escadas": {("armadura_escada", "escada")},
                     "vigas": {("armadura_viga", "viga")},
-                    "lajes": {("armadura_laje", "laje")}}
+                    "lajes": {("armadura_laje", "laje")},
+                    "puncao": {("puncao", "puncao")}}
 
 
 @dataclass
@@ -263,8 +265,14 @@ def _lajes(projeto, edificio):
     return ld.documentos(projeto, edificio)
 
 
+def _puncao(projeto, edificio):
+    """Fatia 1 de punção (22/11/2026): pilares sob laje lisa pelo motor e pelo desenho do PunçãoCalc (D-490)."""
+    from estructo.aplicacoes import puncao_desenho as pd
+    return pd.documentos(projeto, edificio)
+
+
 _GERADORES = {"pilares": _pilares, "blocos": _blocos, "sapatas": _sapatas, "escadas": _escadas, "vigas": _vigas,
-              "lajes": _lajes}
+              "lajes": _lajes, "puncao": _puncao}
 
 
 # --- comparação e comando ----------------------------------------------------------------------------------------------

@@ -1,0 +1,194 @@
+"""P.6d2: detalhe da armadura de punção pelo CalcPunc (fatia 1 de punção, 22/11/2026; pedido do Eng. Rodrigo:
+«utilize o punçãoCalc e detalhamentos que ele já gera»). Sem Qt.
+
+Como a estaca do FundaCalc (D-254, `fundacoes.estacas.detalhe`): o desenho é exatamente o do CalcPunc
+(`calcpunc.detalhamento.desenho`, planta com o pilar, estribos ou pentes, porta-estribos, cadeias de cotas, chamadas e
+croquis), gravado pelo exportador DXF do próprio app (`calcpunc.exportar_dxf`) sem a tabela de aço e importado camada
+a camada para os níveis do documento. O nome de cada nível decide a camada do escritório na folha
+(`saida_folha.categoria_do_nivel`): armadura e porta-estribos → FERRO; título → TITULOS; pilar → pilar; o resto →
+textos. As posições do CalcPunc entram como ferros «só na relação» num nível desligado: a tabela de ferros e o resumo
+saem da tabela geral da folha, pelo módulo único (`desenho.tabela_aco`). As notas do app ficam num nível desligado
+(na tela nenhum detalhe mostra notas; regra de 16/11/2026).
+"""
+from __future__ import annotations
+
+import io
+import math
+from dataclasses import replace
+
+from estructo.puncao.calcpunc import detalhamento as cdt
+from estructo.puncao.calcpunc import exportar_dxf as cdx
+
+TIPO = "puncao"
+CAMADA_TITULO = "PUNC-TITULO"
+CAMADA_NOTAS = "PUNC-NOTAS"
+# camada do CalcPunc → (número do nível, nome do nível, visível)
+NIVEL_DA_CAMADA = {
+    cdt.PILAR: (1, "Pilar", True),
+    cdt.ARMADURA: (2, "Armadura de punção", True),
+    cdt.PORTA: (3, "Armadura porta-estribos", True),
+    cdt.COTAS: (4, "Cotas", True),
+    cdt.TEXTOS: (5, "Textos de armação", True),
+    CAMADA_TITULO: (6, "Título", True),
+    cdt.BORDA: (7, "Borda livre (indicação)", True),
+    cdt.FUROS: (8, "Aberturas (indicação)", True),
+    cdt.CONTORNOS: (9, "Contornos de verificação (indicação)", True),
+    CAMADA_NOTAS: (10, "Notas do PunçãoCalc", False),
+}
+N_RELACAO = 11
+NOME_RELACAO = "Posições do PunçãoCalc (só na relação)"
+
+
+# caracteres do CalcPunc (Arial) sem traço na Romans do Estructo
+TROCAS_ROMANS = {"–": "-", "—": "-", "′": "'", "″": "''", "·": "-"}
+
+
+def _romans(texto: str) -> str:
+    for a, b in TROCAS_ROMANS.items():
+        texto = texto.replace(a, b)
+    return texto
+
+
+def _na_base_esquerda(i: cdt.Texto) -> cdt.Texto:
+    """O CalcPunc posiciona os textos pelo alinhamento (centro, direita; meio, topo); o documento do Estructo guarda o
+    ponto da base à esquerda. A largura é a da Romans, a fonte em que o texto sai na tela, no DXF e no PDF."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    texto = _romans(i.texto)
+    w, h = largura_do_texto(texto, i.altura), i.altura
+    ao_longo = {"esquerda": 0.0, "centro": -w / 2.0, "direita": -w}.get(i.alinhar, 0.0)
+    acima = {"base": 0.0, "meio": -h / 2.0, "topo": -h}.get(i.vertical, 0.0)
+    a = math.radians(i.angulo)
+    c, s = math.cos(a), math.sin(a)
+    return replace(i, texto=texto, x=i.x + ao_longo * c - acima * s, y=i.y + ao_longo * s + acima * c,
+                   alinhar="esquerda", vertical="base")
+
+
+def _tracos(i: cdt.Linha, t: float) -> list[cdt.Linha]:
+    """A linha tracejada do CalcPunc (os estribos em planta) em traços soltos, com o traço e o intervalo que o app
+    ajusta ao comprimento (`detalhamento.tracejado`: começa e termina com traço). O documento não guarda tipo de linha
+    por objeto, e os padrões das camadas do escritório não dão esse ritmo em linhas de 6 a 12 mm de papel."""
+    comp = math.hypot(i.x2 - i.x1, i.y2 - i.y1)
+    traco, vao = cdt.tracejado(comp, t)
+    if comp <= 0.0 or traco <= 0.0:
+        return [replace(i, tracejada=False)]
+    ux, uy = (i.x2 - i.x1) / comp, (i.y2 - i.y1) / comp
+    saida, a = [], 0.0
+    while a < comp - 1e-9:
+        b = min(comp, a + traco)
+        saida.append(cdt.Linha(i.camada, i.x1 + ux * a, i.y1 + uy * a, i.x1 + ux * b, i.y1 + uy * b))
+        a = b + vao
+    return saida
+
+
+def _separar_titulo_e_notas(des: cdt.Desenho, res, det) -> cdt.Desenho:
+    """O título («ARMADURA DE PUNÇÃO – P1» e a escala) e as notas vão para camadas próprias (níveis Título e Notas);
+    todos os textos na base à esquerda e sem os caracteres que a Romans não tem."""
+    titulo = (f"ARMADURA DE PUNÇÃO – {des.pilar}", f"ESCALA 1:{des.escala}")
+    notas = {"NOTAS"}
+    if det is not None:
+        for nota in cdt.notas(res, det):
+            notas.update(cdt._quebrar(nota, 56))
+    itens = []
+    for i in des.itens:
+        if isinstance(i, cdt.Texto) and i.camada == cdt.TEXTOS:
+            if i.texto in titulo:
+                i = replace(i, camada=CAMADA_TITULO)
+            elif i.texto in notas:
+                i = replace(i, camada=CAMADA_NOTAS)
+        if isinstance(i, cdt.Texto):
+            i = _na_base_esquerda(i)
+        if isinstance(i, cdt.Linha) and i.tracejada:
+            itens += _tracos(i, des.altura_texto)
+            continue
+        itens.append(i)
+    return replace(des, itens=itens)
+
+
+def posicoes(det) -> list[tuple[int, float, int, int]]:
+    """(marca, bitola mm, quantidade, comprimento cm) das posições do CalcPunc, como a tabela de aço dele
+    (`detalhamento.tabela_aco`): nos studs, os conectores e a altura de um conector."""
+    saida = []
+    for p in det.posicoes:
+        marca = int(cdt.numero_posicao(p.nome))
+        if p.forma == cdt.F_TRILHO:
+            saida.append((marca, p.phi, p.conectores, int(round(p.segmentos[0]))))
+        else:
+            saida.append((marca, p.phi, p.quantidade, int(round(p.comprimento))))
+    return saida
+
+
+def documento(pp, escala: int = 25, nome: str | None = None):
+    """`DocumentoDesenho` do detalhe de punção de um `puncao.do_modelo.PuncaoPilar`, exatamente o desenho do CalcPunc
+    (sem a tabela de aço dele). Pilar sem armadura de punção: o desenho «sem detalhamento» do app (pilar, cotas e o
+    motivo), sem ferros."""
+    import ezdxf
+
+    from estructo.desenho import documento as dd
+    from estructo.desenho import importar_dxf_detalhe as imp
+    from estructo.desenho.ferro_desenho import Ferro
+    res, det = pp.resultado, pp.detalhamento
+    des = _separar_titulo_e_notas(cdt.desenho(res, det, escala, tabela=False), res, det)
+    fonte = ezdxf.read(io.StringIO(cdx.dxf_bytes([des]).decode("utf-8")))
+    nome = nome or pp.nome
+    por_camada: dict[str, list] = {}
+    for ent in fonte.modelspace():
+        por_camada.setdefault(ent.dxf.get("layer", "0"), []).append(ent)
+    objetos, niveis = [], {}
+    for camada, ents in por_camada.items():
+        numero, nome_nivel, visivel = NIVEL_DA_CAMADA.get(camada, (12, camada.title(), True))
+        detalhe, _rel = imp.importar(fonte, nome, "Lajes", escala, unidade="cm", entidades=ents, no_canto=False)
+        niveis[numero] = (nome_nivel, visivel)
+        objetos += [dd.ObjetoDesenho(numero, primitiva=p) for p in detalhe.primitivas]
+        objetos += [dd.ObjetoDesenho(numero, anotacao=a) for a in detalhe.anotacoes]
+    if det is not None:
+        for marca, phi, q, c in posicoes(det):
+            objetos.append(dd.ObjetoDesenho(N_RELACAO, ferro=Ferro(
+                pontos=[(0.0, 0.0), (c / 100.0, 0.0)], bitola=phi, aco=det.aco, marca=marca, quantidade=q,
+                comprimento_cm=c, esquematico=True, so_relacao=True)))
+    lista = [dd.NivelDesenho(n, niveis[n][0], visivel=niveis[n][1]) for n in sorted(niveis)]
+    lista.append(dd.NivelDesenho(N_RELACAO, NOME_RELACAO, visivel=False))
+    doc = dd.DocumentoDesenho(tipo=TIPO, nome=nome, escala=escala, niveis=lista, objetos=objetos)
+    doc.pavimento_id = pp.pavimento_id
+    doc.aplicacao = {"tipo": TIPO, "formato": "PunçãoCalc", "escala": escala, "pilar_id": pp.pilar_id,
+                     "dados": dados(pp)}
+    return doc
+
+
+def dados(pp) -> dict:
+    """O que decide o desenho (para «Detalhar elementos» saber se o cálculo mudou): seção, posição, laje e o arranjo."""
+    e, det = pp.entrada, pp.detalhamento
+    arranjo = None if det is None else [det.estilo, det.phi, det.so, det.sr, det.n_linhas,
+                                        [[p.nome, p.quantidade, round(p.comprimento, 1)] for p in det.posicoes]]
+    return {"pilar": [e.pilar.b, e.pilar.h, e.pilar.diametro, pp.posicao],
+            "laje": [e.laje.h, round(e.laje.dx, 3), round(e.laje.d_y, 3), e.laje.fck, e.laje.cobrimento],
+            "arranjo": arranjo}
+
+
+def documentos(projeto, edificio) -> tuple[list, list[str]]:
+    """Os detalhes de punção dos pilares sob laje lisa de cada pavimento (os que pedem armadura, ou com a punção
+    obrigatória marcada no pilar). Pilar que não passa vai para os avisos."""
+    from estructo import criterios as cr
+    from estructo.puncao import do_modelo as dm
+    docs, avisos = [], []
+    crit = getattr(projeto, "criterios", ()) or ()
+    obrigatorios = {p.id for p in edificio.pilares if p.puncao_obrigatoria}
+    for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
+        if not pav.lajes:
+            continue
+        try:
+            res, av = dm.processar_pavimento(projeto, edificio, pav.id)
+        except Exception as erro:          # grelha que não monta: o pavimento fica de fora, com aviso
+            avisos.append(f"{pav.nome}: punção não verificada, grelha não resolvida ({str(erro)[:160]})")
+            continue
+        avisos += av
+        escala = int(str(cr.valor_efetivo("puncao_escala", crit, edificio.norma, edificio=edificio.id,
+                                          pavimento=pav.id).valor).split(":")[1])
+        for pp in res:
+            avisos += [f"{pav.nome} {pp.nome}: {a}" for a in pp.avisos]
+            if not pp.ok:
+                avisos.append(f"{pav.nome} {pp.nome}: punção NÃO atende "
+                              f"({'; '.join(pp.erros) or 'τSd > τRd'})")
+            if pp.detalhamento is None and pp.pilar_id not in obrigatorios:
+                continue
+            docs.append(documento(pp, escala))
+    return docs, avisos

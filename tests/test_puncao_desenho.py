@@ -1,0 +1,120 @@
+"""P.6d2 (fatia 1 de punção, 22/11/2026): o detalhe de punção é o desenho do PunçãoCalc importado no documento do
+Estructo, com a tabela de ferros pelo módulo único.
+
+Oráculos: o próprio CalcPunc (a regra do Eng. Rodrigo é que o detalhe saia exatamente como o app gera):
+- as posições na relação de ferros são as linhas da tabela de aço do app (`detalhamento.tabela_aco`: POS, BIT, QUANT,
+  UNIT), sem desenhar a tabela dele;
+- as linhas do desenho do app (pilar, estribos, porta-estribos, cotas) entram todas, cada camada num nível; os
+  estribos tracejados saem em traços com o ritmo do app (`detalhamento.tracejado`): mesma soma de traços;
+- textos: os mesmos do app, na base à esquerda (o texto centrado do app tem o meio no mesmo ponto).
+"""
+from __future__ import annotations
+
+import math
+
+import pytest
+
+from estructo.aplicacoes import puncao_desenho as pd
+from estructo.desenho import saida_folha as sf
+from estructo.puncao import do_modelo as dm
+from estructo.puncao.calcpunc import detalhamento as cdt
+
+from test_puncao_do_modelo import caso
+
+
+@pytest.fixture(scope="module")
+def p5():
+    proj, ed, tipo = caso(carga=3.0)
+    res, _ = dm.processar_pavimento(proj, ed, tipo.id)
+    return next(r for r in res if r.nome == "P5")
+
+
+@pytest.fixture(scope="module")
+def doc(p5):
+    return pd.documento(p5, 25)
+
+
+def test_relacao_de_ferros_e_a_tabela_do_calcpunc(p5, doc):
+    tab = cdt.tabela_aco(p5.detalhamento)
+    oraculo = [(int(l[1]), float(l[2]), int(l[3]), float(l[4].replace(",", "."))) for l in tab.linhas]
+    ferros = [o.ferro for o in doc.objetos if o.ferro is not None]
+    assert [(f.marca, f.bitola, f.quantidade, float(f.comprimento_cm)) for f in ferros] == oraculo
+    assert all(f.so_relacao and f.aco == "50A" for f in ferros)
+    assert not doc.nivel(pd.N_RELACAO).visivel
+
+
+def test_niveis_nas_camadas_do_escritorio(doc):
+    cat = {n.nome: sf.categoria_do_nivel(n.nome) for n in doc.niveis}
+    assert cat["Armadura de punção"] == "ferro" and cat["Armadura porta-estribos"] == "ferro"
+    assert cat["Título"] == "titulos" and cat["Pilar"] == "pilar" and cat["Cotas"] == "textos"
+    assert not doc.nivel(pd.NIVEL_DA_CAMADA[pd.CAMADA_NOTAS][0]).visivel
+    assert doc.tipo == "puncao" and doc.aplicacao["tipo"] == "puncao" and doc.pavimento_id
+
+
+def test_titulo_sem_traco_que_a_romans_nao_tem(doc):
+    textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.nivel == 6]
+    assert sorted(textos) == ["ARMADURA DE PUNÇÃO - P5", "ESCALA 1:25"]
+
+
+def test_estribos_tracejados_no_ritmo_do_calcpunc(p5, doc):
+    des = cdt.desenho(p5.resultado, p5.detalhamento, 25, tabela=False)
+    t = des.altura_texto
+    tracejadas = [i for i in des.itens if isinstance(i, cdt.Linha) and i.tracejada]
+    assert tracejadas
+    esperado = 0.0
+    for i in tracejadas:
+        comp = math.hypot(i.x2 - i.x1, i.y2 - i.y1)
+        traco, vao = cdt.tracejado(comp, t)
+        n = round((comp + vao) / (traco + vao))
+        esperado += n * traco
+    continuas = sum(math.hypot(i.x2 - i.x1, i.y2 - i.y1) for i in des.itens
+                    if isinstance(i, cdt.Linha) and not i.tracejada and i.camada == cdt.ARMADURA)
+    obtido = 0.0
+    for o in doc.objetos:
+        if o.nivel == 2 and o.primitiva is not None and o.primitiva.tipo == "Linha":
+            (x0, y0), (x1, y1) = o.primitiva.pontos
+            obtido += math.hypot(x1 - x0, y1 - y0) * 100.0
+    assert obtido == pytest.approx(esperado + continuas, rel=1e-6)
+
+
+def test_texto_centrado_continua_centrado(p5):
+    """«P5» do app é centrado; na base à esquerda, o meio da largura Romans cai no ponto do app."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    i = cdt.Texto(cdt.TEXTOS, 10.0, 20.0, "4x2 N5 Ø8", 5.0, "centro", "topo")
+    j = pd._na_base_esquerda(i)
+    assert j.x + largura_do_texto("4x2 N5 Ø8", 5.0) / 2.0 == pytest.approx(10.0)
+    assert j.y + 5.0 == pytest.approx(20.0)
+    k = pd._na_base_esquerda(cdt.Texto(cdt.TEXTOS, 0.0, 0.0, "15", 4.0, "direita", "meio", 90.0))
+    assert (k.x, k.y) == pytest.approx((2.0, -largura_do_texto("15", 4.0)))
+
+
+def test_detalhar_elementos_e_emissao(tmp_path):
+    """O fluxo pelo modelo: Detalhar (punção) → folha «Armação de lajes» A1 → emitir DXF e PDF; o detalhe vai como
+    bloco com os ferros na camada FERRO e o título em TITULOS; a tabela geral conta as posições."""
+    import ezdxf
+
+    from estructo.aplicacoes import detalhar as dt
+    from estructo.desenho import arvore_detalhes as ad
+    from estructo.desenho import emitir as emt
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import emissao as em
+    proj, ed, tipo = caso(carga=3.0)
+    hist = cmd.Historico(proj)
+    res = dt.detalhar(proj, ed, ("puncao",))
+    assert "P5" in res.novos, res.resumo()
+    hist.executar(res.diferenca)
+    docs = [d for d in ed.documentos if d.tipo == "puncao"]
+    assert {d.pavimento_id for d in docs} == {tipo.id}
+    assert dt.detalhar(proj, ed, ("puncao",)).novos == []            # de novo: nada muda
+    folha = em.Folha("Det. punção", "Armação de lajes", "A1", tipo.id)
+    ed.folhas.append(folha)
+    p5 = next(d for d in docs if d.nome == "P5")
+    r = ad.puxar_com_continuacao(ed, folha.id, [p5.id], max_folhas=2)
+    assert not r.nao_couberam
+    hist.executar(r.diferenca)
+    em.salvar_folha(folha)
+    saida = emt.emitir(proj, ed, [folha.id], tmp_path, "22/11/2026")
+    assert sorted(p[-3:].lower() for p in saida.arquivos) == ["dxf", "pdf"]
+    dxf = ezdxf.readfile(next(p for p in saida.arquivos if p.lower().endswith(".dxf")))
+    camadas = {e.dxf.layer for b in dxf.blocks if b.name.endswith("_P5") for e in b}
+    assert {"FERRO", "TITULOS"} <= camadas

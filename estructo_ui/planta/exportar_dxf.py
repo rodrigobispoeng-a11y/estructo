@@ -200,7 +200,8 @@ class _Leitor:
             d = self.cotas[ident]
             pontos, _perdida = ct.pontos_da_cota(d, mapa)
             saida.append(pd.Traco("Cota", "linha", "cota", (tuple(tuple(q) for q in pontos),),
-                                  texto=d.texto or "", padrao="alinhada" if d.tipo == "Cota alinhada" else "linear",
+                                  texto=d.texto or "", padrao="alinhada" if d.tipo == "Cota alinhada" else
+                                  "acumulada" if getattr(d, "modo_cota", "") == "acumulada" else "linear",
                                   orientacao=getattr(d, "orientacao", "") or "", elemento_id=ident))
         return saida
 

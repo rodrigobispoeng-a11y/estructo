@@ -64,7 +64,8 @@ class Traco:
       graus do padrão;
     - texto: `pontos` com um anel de um ponto, o canto esquerdo da linha de base; `altura` das maiúsculas em m do
       modelo; `angulo` em graus, anti-horário;
-    - cota (P.7l2): `pontos` com um anel (p1, p2, posição da linha de cota); `padrao` "linear" ou "alinhada";
+    - cota (P.7l2): `pontos` com um anel (p1, p2, posição da linha de cota); `padrao` "linear", "alinhada" ou
+      "acumulada" (21/11/2026: linear com seta alongada só em p2);
       `orientacao` "horizontal", "vertical" ou "" (decidida pela posição, como na tela); `texto` "" = a medida.
     """
     objeto: str
@@ -144,7 +145,8 @@ def validar(tracos) -> list[str]:
         elif t.tipo == "linha" and not any(len(p) >= 2 for p in t.pontos):
             erros.append(f"traço {k}: linha sem dois pontos")
         elif t.tipo == "cota" and (len(t.pontos) != 1 or len(t.pontos[0]) != 3 or t.padrao not in ("linear",
-                                                                                                    "alinhada")):
+                                                                                                    "alinhada",
+                                                                                                    "acumulada")):
             erros.append(f"traço {k}: cota sem os três pontos ou de espécie {t.padrao!r}")
     return erros
 
@@ -249,8 +251,12 @@ def gravar(tracos, config: cd.ConfigDwg | None = None, caminho=None, unidade: st
             else:
                 from estructo.desenho.cotas import orientacao_linear
                 orient = t.orientacao or orientacao_linear(*(tuple(q) for q in t.pontos[0]))
+                sobre = dict(sobre_cota)
+                if t.padrao == "acumulada":                 # 21/11/2026: seta alongada só no eixo medido (p2)
+                    sobre.pop("dimtsz", None)
+                    sobre.update(dimsah=1, dimblk1="NONE", dimblk2="OPEN30", dimasz=3 * estilo_cota.simbolo_mm * papel)
                 dim = msp.add_linear_dim(base=pos, p1=p1, p2=p2, angle=0 if orient == "horizontal" else 90,
-                                         text=texto, dxfattribs=atrib, override=dict(sobre_cota))
+                                         text=texto, dxfattribs=atrib, override=sobre)
             dim.render()
             # as linhas do bloco da cota nascem na layer 0 com cor BYBLOCK; vão para a layer da cota, BYLAYER (como
             # as cotas da planta de fôrmas do TQS, tudo na COTAS), para a cor e a pena seguirem a layer em qualquer CAD

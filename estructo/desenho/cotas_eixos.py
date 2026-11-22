@@ -1,5 +1,9 @@
-"""Cotagem automática dos eixos de locação (pedido do Eng. Rodrigo, 21/11/2026): cotas entre eixos (em cadeia) e
-cotas acumuladas a partir do primeiro eixo, abaixo dos eixos verticais e à esquerda dos horizontais. Sem Qt.
+"""Cotagem automática dos eixos de locação (pedidos do Eng. Rodrigo, 21/11/2026): cotas entre eixos (em cadeia) e
+cota acumulada, abaixo dos eixos verticais e à esquerda dos horizontais. Sem Qt.
+
+Cota acumulada (como ele descreveu): eixo de origem = o primeiro (1 e A); para cada eixo seguinte, uma cota que mede a
+distância acumulada até a origem, todas na mesma linha, com o estilo próprio `modo_cota = "acumulada"` (seta alongada
+só no eixo medido, texto à direita dela; ver `cotas._cota_acumulada`).
 
 Cada cota é linear e paramétrica: os pontos medidos são amarrados às pontas dos eixos ("<id>|n2x<k>", ver
 `cotas.mapa_de_ancoras`), então a cota acompanha o eixo movido. Posição das linhas (hipótese D-452): a primeira linha a
@@ -20,7 +24,7 @@ class CotaDeEixo:
     pontos: tuple[Ponto, Ponto, Ponto]      # medido 1, medido 2, posição da linha
     orientacao: str                         # "horizontal" (eixos verticais) ou "vertical" (eixos horizontais)
     ancoras: tuple[str, str]
-    acumulada: bool                         # False = elo da cadeia entre eixos vizinhos
+    acumulada: bool                         # True: medida da origem (1º ponto) até o eixo (2º ponto); False: elo da cadeia
 
 
 def _ponta(eixo, menor_em: int) -> int:
@@ -40,11 +44,10 @@ def cotas_dos_eixos(eixos, *, cadeia: bool = True, acumulada: bool = True, metro
         pontas = [(_ponta(x, eixo_l), x) for x in grupo]
         base = min(x.pontos[k][eixo_l] for k, x in pontas)
         linhas: list[tuple[list, bool]] = []
-        if cadeia:
+        if acumulada:                                   # perto da bolha: uma linha só, do eixo de origem a cada eixo
+            linhas.append(([(pontas[0], p) for p in pontas[1:]], True))
+        if cadeia:                                      # para dentro: a cadeia entre eixos vizinhos
             linhas.append(([(a, b) for a, b in zip(pontas, pontas[1:])], False))
-        if acumulada:
-            linhas += [([(pontas[0], p)], True) for p in pontas[2:]] if cadeia else \
-                      [([(pontas[0], p)], True) for p in pontas[1:]]
         for j, (pares, acum) in enumerate(linhas):
             nivel = base + (afastamento_mm + j * passo_mm) * metros_por_mm
             for (ka, a), (kb, b) in pares:

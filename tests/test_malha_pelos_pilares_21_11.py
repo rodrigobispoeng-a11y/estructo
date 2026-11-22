@@ -45,22 +45,42 @@ def _eixos():
 
 
 def test_cotas_entre_eixos_e_acumuladas():
-    """1:50 (0,05 m/mm), afastamento e passo de 6 mm = 0,30 m. Verticais: cadeia 1–2 e 2–3 em y = −1 + 0,30 = −0,70;
-    acumulada 1–3 (9,5 m) em −0,40 (a 1–2 já está na cadeia). Horizontais: cadeia A–B em x = −0,70; sem acumulada."""
+    """1:50 (0,05 m/mm), afastamento e passo de 6 mm = 0,30 m. Verticais: acumulada na linha y = −1 + 0,30 = −0,70,
+    da origem (eixo 1, x = 0) a cada eixo: 0→5 e 0→9,5; cadeia 1–2 e 2–3 mais para dentro, em −0,40. Horizontais:
+    acumulada A→B (6 m) em x = −0,70 e cadeia A–B em −0,40."""
     cotas = ce.cotas_dos_eixos(_eixos(), metros_por_mm=0.05)
     hor = [c for c in cotas if c.orientacao == "horizontal"]
-    assert [(c.pontos[0][0], c.pontos[1][0], c.acumulada) for c in hor] == [(0.0, 5.0, False), (5.0, 9.5, False),
-                                                                           (0.0, 9.5, True)]
-    assert [c.pontos[2][1] for c in hor] == pytest.approx([-0.70, -0.70, -0.40])
+    assert [(c.pontos[0][0], c.pontos[1][0], c.acumulada) for c in hor] == [(0.0, 5.0, True), (0.0, 9.5, True),
+                                                                           (0.0, 5.0, False), (5.0, 9.5, False)]
+    assert [c.pontos[2][1] for c in hor] == pytest.approx([-0.70, -0.70, -0.40, -0.40])
     ver = [c for c in cotas if c.orientacao == "vertical"]
-    assert len(ver) == 1 and ver[0].pontos[2][0] == pytest.approx(-0.70) and not ver[0].acumulada
+    assert [(c.pontos[1][1], c.acumulada) for c in ver] == [(6.0, True), (6.0, False)]
+    assert [c.pontos[2][0] for c in ver] == pytest.approx([-0.70, -0.40])
     assert all(a.endswith("|n2x0") for c in cotas for a in c.ancoras)
 
 
 def test_so_acumulada():
-    """Sem a cadeia: 1–2 (5 m) em −0,70 e 1–3 (9,5 m) em −0,40."""
+    """Sem a cadeia: só a linha acumulada, 0→5 e 0→9,5, em −0,70."""
     hor = [c for c in ce.cotas_dos_eixos(_eixos(), cadeia=False, metros_por_mm=0.05) if c.orientacao == "horizontal"]
-    assert [(c.pontos[1][0], round(c.pontos[2][1], 6)) for c in hor] == [(5.0, -0.70), (9.5, -0.40)]
+    assert [(c.pontos[1][0], round(c.pontos[2][1], 6)) for c in hor] == [(5.0, -0.70), (9.5, -0.70)]
+
+
+def test_geometria_da_cota_acumulada():
+    """Origem (0;0), eixo em (9,5;0), linha em y = −0,7, 1:50 (mm → 0,05 m). Valor 9,5 m = «950» cm; uma seta só, na
+    ponta do eixo (9,5; −0,7), apontando para a direita (0°), com o símbolo próprio; o texto começa à direita da ponta:
+    centro em x = 9,5 + 0,8 mm·0,05 + largura/2, acima da linha (y > −0,7)."""
+    from estructo.desenho import cotas as ct
+    par = ct.ParametrosCota()
+    mm = lambda v: v * 0.05                                     # noqa: E731
+    g = ct.geometria("Cota linear", [(0.0, 0.0), (9.5, 0.0), (4.0, -0.7)], par, mm, "horizontal", "", "acumulada")
+    assert g.texto == "950" and g.simbolo == "Seta alongada"
+    assert g.simbolos == [((9.5, -0.7), 0.0)]
+    largura = mm(ct.largura_do_texto_mm("950", par.texto_mm))
+    assert g.ponto_texto[0] == pytest.approx(9.5 + mm(par.afastamento_texto_mm) + largura / 2)
+    assert g.ponto_texto[1] > -0.7
+    # origem à direita (eixo medido à esquerda): a seta aponta para a esquerda e o texto continua à direita da ponta
+    g2 = ct.geometria("Cota linear", [(9.5, 0.0), (0.0, 0.0), (4.0, -0.7)], par, mm, "horizontal", "", "acumulada")
+    assert g2.simbolos == [((0.0, -0.7), 180.0)] and g2.ponto_texto[0] > 0.0
 
 
 def test_comando_cria_eixos_e_cotas_e_um_ctrl_z_desfaz(qtbot):
@@ -75,6 +95,7 @@ def test_comando_cria_eixos_e_cotas_e_um_ctrl_z_desfaz(qtbot):
     assert len(ed.eixos) >= 2 and len({x.grupo for x in ed.eixos}) == 2
     cotas = [d for d in tipo.desenhos[n_des:] if d.tipo == "Cota linear"]
     assert cotas and all(d.ancoras for d in cotas)
+    assert any(d.modo_cota == "acumulada" for d in cotas) and any(d.cadeia for d in cotas)
     janela.pilha_desfazer.undo()
     assert ed.eixos == [] and len(tipo.desenhos) == n_des
 
@@ -85,3 +106,17 @@ def test_janela_padrao_150_cm(qtbot):
     qtbot.addWidget(j)
     p = j.pedido()
     assert p["distancia_maxima"] == pytest.approx(1.5) and p["cadeia"] and p["acumulada"] and not p["todo_edificio"]
+
+
+def test_dxf_da_cota_acumulada_seta_so_no_eixo(tmp_path):
+    """No DXF a acumulada sai como DIMENSION linear com DIMSAH = 1, DIMBLK1 = NONE e DIMBLK2 = OPEN30."""
+    import ezdxf
+
+    from estructo.desenho import planta_dxf as pd
+    t = pd.Traco("Cota", "linha", "cota", (((0.0, 0.0), (9.5, 0.0), (4.0, -0.7)),), padrao="acumulada",
+                 orientacao="horizontal")
+    caminho = tmp_path / "a.dxf"
+    pd.gravar([t], caminho=caminho)
+    dim = next(e for e in ezdxf.readfile(caminho).modelspace() if e.dxftype() == "DIMENSION")
+    over = dim.override()
+    assert over.get("dimsah") == 1 and over.get("dimblk1") == "NONE" and over.get("dimblk2") == "OPEN30"

@@ -4209,7 +4209,8 @@ class JanelaPrincipal(QMainWindow):
                 while f"{PREFIXO_COTA}{n}" in usados:
                     n += 1
                 usados.add(f"{PREFIXO_COTA}{n}")
-                extra = {} if c.acumulada else {"cadeia": cadeias.setdefault(c.orientacao, el_novo_id())}
+                extra = {"modo_cota": "acumulada"} if c.acumulada else \
+                    {"cadeia": cadeias.setdefault(c.orientacao, el_novo_id())}
                 d = DesenhoPlanta("Cota linear", f"{PREFIXO_COTA}{n}", pontos=list(c.pontos), estilo="planta",
                                   orientacao=c.orientacao, ancoras=list(c.ancoras), **extra)
                 criados.append(cm.Entrada(d.id, "DesenhoPlanta", pav.id, base, d))

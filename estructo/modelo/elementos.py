@@ -643,6 +643,7 @@ class DesenhoPlanta:
     orientacao: str = ""
     ancoras: list[str] = field(default_factory=list)   # cota paramétrica: "<id>|<vértice>" por ponto medido; "" = solto
     cadeia: str = ""   # J.15g1 (11/11/2026 00h04): elos da mesma cota contínua; o cadeado troca a cadeia inteira
+    modo_cota: str = ""   # 21/11/2026: "acumulada" = estilo próprio da cota acumulada dos eixos (cotas.MODOS_COTA)
     # pedido de 11/11/2026 09h20: cor própria ("#RRGGBB"; vazia = a da layer) e o estilo de anotação de onde vieram os
     # valores (estructo.desenho.estilos_anotacao; vazio = solto)
     cor: str = ""

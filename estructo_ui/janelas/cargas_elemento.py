@@ -22,16 +22,19 @@ from estructo.unidades import de_interna, formatar_numero, ler_numero, para_inte
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
 
-COLUNAS = ("Natureza", "Valor", "Unidade", "Descrição")
-COLUNAS_LINEARES = ("Natureza", "Valor", "Unidade", "Pontos (m): x; y | x; y", "Descrição")
+COLUNAS = ("Natureza", "Valor", "Unidade", "Descrição", "Caso")
+COLUNAS_LINEARES = ("Natureza", "Valor", "Unidade", "Pontos (m): x; y | x; y", "Descrição", "Caso")
 GRANDEZA = {"Laje": "pressao", "Viga": "forca_por_comprimento"}
 AVISO_TQS = "Não comparado com o TQS: os somatórios se conferem no K.7."
 
 
 class JanelaCargasElemento(QDialog):
     def __init__(self, elemento, tipo: str, perfil: str = "TQS", biblioteca=None, pai: QWidget | None = None, *,
-                 pasta: str = "") -> None:
+                 pasta: str = "", casos=None) -> None:
         super().__init__(pai)
+        # D-460: os casos de carga do edifício (padrões e do usuário); sem edifício, só os padrões
+        from estructo.modelo.casos_carga import padrao
+        self.casos = list(casos) if casos else [padrao(n) for n in el.NATUREZAS_CARGA]
         self.setObjectName("janelaCargasElemento")
         self.setWindowTitle(f"Cargas: {elemento.nome}")
         self.resize(760, 420)
@@ -146,6 +149,7 @@ class JanelaCargasElemento(QDialog):
         descricao = QTableWidgetItem(carga.descricao)
         for k, item in ((1, valor), (2, unidade), (3, pontos), (4, descricao)):
             t.setItem(r, k, item)
+        t.setCellWidget(r, 5, self._combo_caso(natureza, carga.caso))
         self._exibidos_lineares.append((valor.text(), carga.valor, pontos.text(), list(carga.pontos)))
         self._origens_lineares.append(carga.origem)
         t.blockSignals(False)
@@ -182,8 +186,28 @@ class JanelaCargasElemento(QDialog):
             if len(pontos) < 2:
                 raise ValueError(f"parede {r + 1}: a polilinha precisa de pelo menos 2 pontos")
             saida.append(el.CargaLinearLaje(pontos, t.cellWidget(r, 0).currentText(), valor,
-                                            t.item(r, 4).text().strip(), self._origens_lineares[r]))
+                                            t.item(r, 4).text().strip(), self._origens_lineares[r],
+                                            t.cellWidget(r, 5).currentData() or ""))
         return saida
+
+    # --- caso de carga (D-460) ------------------------------------------------------------------------
+    def _combo_caso(self, natureza: QComboBox, atual: str, travada: bool = False) -> QComboBox:
+        """Os casos da natureza escolhida; trocar a natureza volta ao caso padrão dela."""
+        from estructo_ui.janelas.carga_pontual import rotulo_do_caso
+        combo = QComboBox()
+
+        def encher(manter: str = "") -> None:
+            combo.blockSignals(True)
+            combo.clear()
+            for c in self.casos:
+                if c.natureza == natureza.currentText():
+                    combo.addItem(rotulo_do_caso(c), c.id)
+            combo.setCurrentIndex(max(combo.findData(manter), 0))
+            combo.blockSignals(False)
+        encher(atual)
+        natureza.currentTextChanged.connect(lambda *_: encher())
+        combo.setEnabled(len(self.casos) > len(el.NATUREZAS_CARGA))
+        return combo
 
     # --- linhas ------------------------------------------------------------------------------------
     def _linha(self, carga: el.CargaAplicada) -> None:
@@ -208,6 +232,7 @@ class JanelaCargasElemento(QDialog):
                 item.setToolTip("Da biblioteca: " + som.descricao_da_carga(carga))
         for k, item in ((1, valor), (2, unidade), (3, descricao)):
             self.tabela.setItem(r, k, item)
+        self.tabela.setCellWidget(r, 4, self._combo_caso(natureza, carga.caso, travada))
         self._origens.append(carga.origem)
         self._exibidos.append((valor.text(), carga.valor))
         self.tabela.blockSignals(False)
@@ -265,7 +290,8 @@ class JanelaCargasElemento(QDialog):
             descricao = self.tabela.item(r, 3).text().strip()
             if origem is not None:
                 descricao = origem.get("descricao", descricao)
-            saida.append(el.CargaAplicada(natureza, valor, descricao, origem))
+            saida.append(el.CargaAplicada(natureza, valor, descricao, origem,
+                                          self.tabela.cellWidget(r, 4).currentData() or ""))
         return saida
 
     def _conferir(self) -> None:

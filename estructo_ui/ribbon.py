@@ -425,8 +425,10 @@ ETAPAS: tuple[Etapa, ...] = (
                    palavras=("caixa d'água", "boiler", "catálogo")))),
         )),
         AbaRibbon("Casos e combinações", (
-            GrupoRibbon("Combinações", (_g("modelagem.combinacoes", "Combinações", "combinacoes",
-                                           palavras=("casos", "ELU", "ELS")),), ("gama_f",)),
+            GrupoRibbon("Combinações", (_g("cargas.casos", "Casos de carga", "combinacoes",      # D-460
+                                           palavras=("caso", "permanente", "acidental", "variável")),
+                                        _g("modelagem.combinacoes", "Combinações", "combinacoes",
+                                           palavras=("casos", "ELU", "ELS"))), ("gama_f",)),
         )),
         AbaRibbon("Ações horizontais", (
             GrupoRibbon("Ações", (_g("analise.acoes", "Ações", "acoes_horizontais"),

@@ -588,10 +588,18 @@ def documento_tela(pavimento, processadas: list, tela: str, escala: int = ld.E) 
         _tracejado(o, N_TELA, (X(x0), Y(-42.22)), (X(x0 + 13.0), Y(-29.22)), 6.0 * mm, 2.0 * mm)
         _tracejado(o, N_TELA, (X(x0 + 19.0), Y(-23.22)), (X(x0 + 30), Y(-12.22)), 6.0 * mm, 2.0 * mm)
         _txt(o, N_TABELA_TEXTO, "TELA", X(x0 + 13.4), Y(-30.6), 2.2, "e", 45.0, mm)
-    for x in (6.4, 67.0):                           # marcas do corte A
-        o.append(_poli(N_TABELA, [(X(x), Y(-34.4)), (X(x + 2.0), Y(-34.4)), (X(x + 1.0), Y(-32.4))], True))
-        o.append(_linha(N_TABELA, (X(x - 0.5), Y(-34.4)), (X(x + 6.0), Y(-34.4))))
-        _txt(o, N_TABELA_TEXTO, "A", X(x + 2.6), Y(-34.0), TEXTO_MM, mm=mm)
+    # marcas do corte A (prancha 016): à esquerda «▲A», à direita espelhada «A▲», o triângulo cheio voltado para a
+    # vista, sobre a linha de corte (NBR 10067)
+    for x_tri, x_a, l0, l1 in ((7.0, 9.5, 6.8, 12.5), (73.5, 71.5, 70.5, 76.0)):
+        base, alto = -34.4, 2.0
+        o.append(_poli(N_TABELA, [(X(x_tri), Y(base)), (X(x_tri + 2.0), Y(base)), (X(x_tri + 1.0), Y(base + alto))],
+                       True))
+        for k in range(1, 10):                      # preenchimento do triângulo
+            yy = base + alto * k / 10
+            meia = (1.0 - k / 10) * 1.0
+            o.append(_linha(N_TABELA, (X(x_tri + 1.0 - meia), Y(yy)), (X(x_tri + 1.0 + meia), Y(yy))))
+        o.append(_linha(N_TABELA, (X(l0), Y(base)), (X(l1), Y(base))))
+        _txt(o, N_TABELA_TEXTO, "A", X(x_a), Y(base + 0.4), TEXTO_MM, mm=mm)
     _txt(o, N_TABELA_TEXTO, f"TELA {tela}", X(10.4), Y(-50.42), 2.4, mm=mm)
     # detalhe circular: blocos e a malha da tela
     cx, cy, r = 41.5, -74.82, 23.29

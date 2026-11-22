@@ -256,6 +256,9 @@ class Edificio:
     # J.14: esquema de plotagem do edifício, só o que muda em relação ao padrão do programa (estructo.desenho.
     # esquema_plotagem; o arquivo .LAYER completo sai por exportar e entra por importar)
     esquema_plotagem: dict = field(default_factory=dict)
+    # 21/11/2026 23h40: estilos de plotagem do usuário e o estilo de cada categoria de pavimento
+    # (estructo.desenho.estilos_plotagem), só o que difere do padrão do programa
+    estilos_plotagem: dict = field(default_factory=dict)
     # J.14d: configuração do DWG (layer, cor, tipo de linha e espessura por parte), só o que muda em relação às
     # layers da fôrma (estructo.desenho.config_dwg)
     config_dwg: dict = field(default_factory=dict)
@@ -784,6 +787,9 @@ def _validar(projeto: Projeto) -> list[Problema]:
                 p.append(Problema(ERRO, f"{base}.pilares[{k}].nome", f"{e.nome}: nome de pilar repetido ({pilar.nome})."))
         ids_pavimentos = {pv.id for pv in e.pavimentos}
         from estructo.desenho.esquema_plotagem import validar_sobreposicao
+        from estructo.desenho.estilos_plotagem import validar as validar_estilos
+        p.extend(Problema(ERRO, f"{base}.estilos_plotagem", f"{e.nome}: estilos de plotagem: {m}")
+                 for m in validar_estilos(getattr(e, "estilos_plotagem", {})))
         p.extend(Problema(ERRO, f"{base}.esquema_plotagem", f"{e.nome}: esquema de plotagem: {m}")
                  for m in validar_sobreposicao(e.esquema_plotagem))
         from estructo.desenho.config_dwg import validar_sobreposicao as validar_dwg

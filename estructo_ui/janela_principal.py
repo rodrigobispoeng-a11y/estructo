@@ -3267,6 +3267,30 @@ class JanelaPrincipal(QMainWindow):
             return False
         return self.aplicar_esquema_plotagem(e, janela.sobreposicao())
 
+    def editar_estilos_plotagem(self) -> bool:
+        """21/11/2026 23h40: estilos de plotagem do edifício (os do programa, os salvos e o de cada categoria de
+        pavimento) e o estilo da planta aberta. A tabela vai pela pilha das configurações; as plantas redesenham."""
+        from estructo_ui.janelas.estilos_plotagem import JanelaEstilosPlotagem, SubstituirEstilosPlotagem
+        planta = self._planta_de_trabalho()
+        e = getattr(planta, "edificio", None) or (self._edificio_de_trabalho() if self.projeto is not None else None)
+        if e is None:
+            self.statusBar().showMessage("Abra a planta de um edifício para escolher o estilo de plotagem", 5000)
+            return False
+        atual = planta.estilo_plotagem() if planta is not None and hasattr(planta, "estilo_plotagem") else None
+        janela = JanelaEstilosPlotagem(e.estilos_plotagem, atual or "Planta de fôrmas", self)
+        if not self.executar_janela_esquema(janela):
+            return False
+        if janela.alterado():
+            self._configurar(SubstituirEstilosPlotagem(self.projeto, e, janela.dados()))
+        if planta is not None and janela.aplicar_na_planta is not None:
+            planta.estilo_plotagem_escolhido = janela.aplicar_na_planta
+        for p in self._plantas():
+            p._esquema_conferido = False
+            p.redesenhar()
+        nome = planta.estilo_plotagem() if planta is not None and hasattr(planta, "estilo_plotagem") else ""
+        self.statusBar().showMessage(f"Estilo de plotagem da planta: {nome}", 5000)
+        return True
+
     def executar_janela_esquema(self, janela) -> bool:
         """Gancho dos testes."""
         return bool(janela.exec())
@@ -7638,6 +7662,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("ver.plotagem", self.alternar_plotagem)
         r.definir_acao("ver.verificacao", self.alternar_verificacao)                # J.14b
         r.definir_acao("ver.parametros", self.editar_parametros_visualizacao)
+        r.definir_acao("ver.estilos_plotagem", self.editar_estilos_plotagem)
         r.definir_acao("modelo.parametros_visualizacao", lambda: self.editar_parametros_planta())
         r.definir_acao("projeto.materiais", self.editar_materiais)
         # projeto.secoes saiu (22/11/2026): a seção é do elemento; `editar_secoes` fica para o catálogo antigo

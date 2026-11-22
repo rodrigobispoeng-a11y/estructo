@@ -139,6 +139,9 @@ ABA_VER = AbaRibbon("Ver", (   # D.2M: no estilo da aba Vista do Revit (VIS-01 a
                           # pedido de 11/11/2026: Ctrl+P mostra a planta como sai impressa (penas por elemento)
                           _p("ver.plotagem", "Visualizar plotagem", "pranchas",
                              palavras=("impressão", "imprimir", "penas", "papel", "ctrl+p", "fôrmas")),
+                          # 21/11/2026 23h40: estilos de plotagem (fôrmas, locação de pilares e de estacas, corte)
+                          _p("ver.estilos_plotagem", "Estilos de plotagem", "pranchas",
+                             palavras=("locação de estacas", "locação de pilares", "estilo de corte", "estilo")),
                           _p("ver.verificacao", "Visualizar verificação", "verificar",
                              palavras=("nós", "eixos", "apoios", "conferir", "ctrl+shift+v")))),
     GrupoRibbon("Consultar", (_p("ver.distancia", "Distância", "distancia"), _p("ver.area", "Área e CG", "area_cg"),

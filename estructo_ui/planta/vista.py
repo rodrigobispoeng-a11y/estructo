@@ -2009,6 +2009,13 @@ class VistaPlanta(VistaDesenho2D):
             so_arestas = f.tipo == "Bordo" or (f.tipo == "Viga" and f.arestas is not None) or (
                 f.tipo == "Laje" and f.elemento_id in getattr(self, "_arestas_laje", {}))
             item.setPen(caneta if not so_arestas or selecionado else QPen(Qt.PenStyle.NoPen))
+            if not selecionado and self.estado_plotagem == "formas":
+                # 21/11/2026 23h40 (estilos de plotagem): parte oculta não desenha; o pilar sem seção some inteiro
+                linha_p, cheio_p = PARTES_DA_FIGURA[f.tipo]
+                if f.tipo == "Pilar":
+                    item.setVisible(self.parte_visivel("Pilar", linha_p) or self.parte_visivel("Pilar", cheio_p))
+                if not self.parte_visivel(f.tipo, linha_p):
+                    item.setPen(QPen(Qt.PenStyle.NoPen))
             for filho in item.childItems():                  # hachura e traços dos cantos
                 if filho.data(1) in ("hachura_clara", "face_sapata", "concreto_sapata"):   # cores fixas
                     continue

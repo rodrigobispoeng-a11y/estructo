@@ -6,9 +6,9 @@ sempre e não se gravam (id vazio na carga = o caso padrão da natureza dela), p
 iguais. O usuário cria casos próprios (ex.: «Paredes», «Sobrecarga de uso», «Jardineiras»), cada um com a natureza
 (Permanente ou Variável, NBR 8681 4.2.1).
 
-Hipótese D-460 (até a fatia 4, combinações): o caso do usuário soma no caso padrão da sua natureza no somatório e na
-análise; ψ0, ψ1 e ψ2 por caso e as combinações com casos separados vêm na fatia 4. Até lá o resultado é o mesmo de
-lançar a carga direto no caso padrão.
+Fatia 4 (D-469, substitui a hipótese provisória da D-460): o caso do usuário é um caso próprio no somatório e na
+análise (id = o nome dele), com os seus ψ0, ψ1 e ψ2 (variável; `estructo.cargas.psi`); as combinações o tratam como
+uma ação a mais. Sem casos do usuário, os casos e o hash da análise ficam os de antes.
 """
 from __future__ import annotations
 
@@ -27,6 +27,8 @@ class CasoCarga:
     natureza: str = NATUREZAS_CARGA[0]
     descricao: str = ""
     id: str = field(default_factory=_novo_id)
+    # D-469: (ψ0, ψ1, ψ2) do caso variável; None = os ψ da ação variável nos critérios do projeto. Ignorado no permanente
+    psi: tuple[float, float, float] | None = None
 
 
 def padrao(natureza: str) -> CasoCarga:
@@ -80,6 +82,33 @@ class _ParcelaPontual:
         return self.carga.caso(self.natureza)
 
 
+# nomes que já são casos da análise (somatório, aterro do muro, impacto, vento e desaprumo): o caso do usuário não pode
+# ter o mesmo nome, porque o nome vira o id do caso na análise (D-469)
+RESERVADOS = ("PP", "Permanente", "Variável", "Empuxo", "Peso do aterro", "Sobrecarga no aterro", "Impacto X",
+              "Impacto Y")
+
+
+def id_na_analise(edificio, carga) -> str:
+    """D-469: o caso da análise da carga: o nome do caso do usuário, ou o padrão da natureza."""
+    return caso_da_carga(edificio, carga).nome if getattr(carga, "caso", "") else carga.natureza
+
+
+def nome_do_caso(edificio, caso_id: str, natureza: str) -> str:
+    """D-469: o caso da análise pelo id do caso do edifício (vazio = o padrão da natureza)."""
+    if caso_id:
+        for c in getattr(edificio, "casos_carga", None) or []:
+            if c.id == caso_id:
+                return c.nome
+    return natureza
+
+
+def casos_na_analise(edificio, psi_padrao) -> dict[str, tuple[str, tuple[float, float, float] | None]]:
+    """D-469: {nome: (natureza, ψ)} dos casos do usuário (ψ do caso, ou `psi_padrao`; None no permanente)."""
+    return {c.nome: (c.natureza, None if c.natureza == NATUREZAS_CARGA[0] else
+                     (tuple(c.psi) if c.psi is not None else tuple(psi_padrao)))
+            for c in getattr(edificio, "casos_carga", None) or []}
+
+
 def em_uso(edificio, caso_id: str) -> int:
     """Quantas cargas (parcelas) usam o caso."""
     return sum(1 for _c, _d, carga in cargas_do_edificio(edificio) if getattr(carga, "caso", "") == caso_id)
@@ -93,7 +122,7 @@ def validar_casos(edificio, base: str) -> list:
     casos = getattr(edificio, "casos_carga", None)
     if not isinstance(casos, list):
         return [Problema(ERRO, f"{base}.casos_carga", f"{edificio.nome}: casos de carga inválidos.")]
-    nomes = [n.casefold() for n in NATUREZAS_CARGA]
+    nomes = [n.casefold() for n in RESERVADOS]
     ids: set[str] = set()
     por_id = {}
     for k, c in enumerate(casos):
@@ -113,6 +142,11 @@ def validar_casos(edificio, base: str) -> list:
         if not isinstance(c.id, str) or not c.id or c.id in ids:
             p.append(Problema(ERRO, f"{b}.id", f"{edificio.nome}: {nome or 'caso'} com identificador inválido ou "
                                                "repetido."))
+        if c.psi is not None:                    # D-469
+            from estructo.cargas.psi import problema
+            motivo = problema(c.psi)
+            if motivo:
+                p.append(Problema(ERRO, f"{b}.psi", f"{edificio.nome}: {nome or 'caso'}: {motivo}."))
         ids.add(c.id)
         por_id[c.id] = c
     for onde, _dono, carga in cargas_do_edificio(edificio):

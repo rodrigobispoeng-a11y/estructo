@@ -186,8 +186,9 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                 # P.6c7: arquivo anterior sem o campo abre com o padrão
                 "empuxo": _construir(Empuxo, e.get("empuxo", {}), f"edificios[{i}].empuxo"),
                 # D-460: arquivo anterior sem o campo abre só com os casos padrão
-                "casos_carga": [_construir(CasoCarga, c, f"edificios[{i}].casos_carga[{k}]")
-                                for k, c in enumerate(e.get("casos_carga", []))],
+                "casos_carga": [_construir(CasoCarga, {**c, "psi": tuple(c["psi"])} if isinstance(c, dict) and
+                                           isinstance(c.get("psi"), list) else c, f"edificios[{i}].casos_carga[{k}]")
+                                for k, c in enumerate(e.get("casos_carga", []))],     # D-469: ψ em tupla
                 "processamento": _construir(RegistroProcessamento, e.get("processamento", {}),
                                             f"edificios[{i}].processamento")},
                 f"edificios[{i}]")

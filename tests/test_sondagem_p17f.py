@@ -4,8 +4,8 @@ Oráculos à mão:
 1. Furo SP-01 na boca 100,00: NSPT 1..5 m; camadas 0–2 «argila siltosa mole» e 2–6 «areia fina compacta»; NA a 1,50 m.
    Profundidade = máx(base 6,00; último z 5 + 1) = 6,00 m. Cotas no perfil: fronteiras 100,00, 98,00, 94,00; NA 98,50.
 2. SP-02 a (10; 0) na boca 99,00 (informada): camadas 0–3 e 3–8 → fronteiras 99,00, 96,00, 91,00.
-3. Perfil de SP-01 (0; 0) e SP-02 (10; 0) pela reta entre eles: distâncias 0 e 10; ligações (100→99), (98→96),
-   (94→91); NA liga só se os dois têm NA (SP-02 seco: nenhuma ligação do NA).
+3. Perfil de SP-01 (0; 0) e SP-02 (10; 0) pela reta entre eles: distâncias 0 e 10; os furos não se ligam (decisão do
+   Eng. Rodrigo de 22/11/2026, D-457).
 4. Furo projetado: SP-03 em (5; 2) na linha (0; 0)–(10; 0) fica na distância 5 com afastamento 2.
 """
 import pytest
@@ -67,13 +67,12 @@ def test_validacao_recusa(campos):
     assert _erros(proj)
 
 
-def test_perfil_cotas_e_ligacoes():
+def test_perfil_cotas_sem_ligacoes():
     p = sg.perfil([_sp02(), _sp01()], cota_planta=0.0, linha=((0.0, 0.0), (10.0, 0.0)))
     c1, c2 = p["colunas"]
     assert (c1.nome, c1.distancia, c2.nome, c2.distancia) == ("SP-01", 0.0, "SP-02", 10.0)
     assert [x[:2] for x in c1.camadas] == [(100.0, 98.0), (98.0, 94.0)] and c1.cota_na == pytest.approx(98.5)
-    assert p["ligacoes"] == [((0, 100.0), (1, 99.0)), ((0, 98.0), (1, 96.0)), ((0, 94.0), (1, 91.0))]
-    assert p["ligacoes_na"] == []
+    assert "ligacoes" not in p and "ligacoes_na" not in p
     s3 = _sp01(nome="SP-03", id="SP03", x=5.0, y=2.0)
     p = sg.perfil([_sp01(), s3, _sp02()], 0.0, ((0.0, 0.0), (10.0, 0.0)))
     meio = p["colunas"][1]
@@ -140,7 +139,7 @@ def test_lancar_preencher_e_perfil(janela_planta):
     assert janela.abrir_perfil_solo()
     perfil = janela.janela_perfil_solo
     assert sum(1 for i in perfil.cena.items() if i.data(0) == "camada") == 2
-    assert sum(1 for i in perfil.cena.items() if i.data(0) == "ligacao") == 2
+    assert not any(i.data(0) == "ligacao" for i in perfil.cena.items())
     assert vistos[-1] == "JanelaPerfilSolo"
 
 

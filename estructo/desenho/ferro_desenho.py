@@ -413,6 +413,8 @@ FORMATO_TQS = "tqs"
 FORMATO_LAJE = "laje"
 RECUO_TEXTO_FAIXA_LAJE_MM = 3.5  # a largura da faixa fica fora do título da viga escrito junto da face
 FAIXA_TQS_ALEM_MM, FAIXA_TQS_RAIOS_MM = 1.8, (0.25, 0.12)
+# círculos do cruzamento faixa × barra na planta de lajes: 1,5× os da ponta de cota (pedido de 22/11/2026)
+CRUZAMENTO_LAJE_RAIOS_MM = tuple(1.5 * r for r in FAIXA_TQS_RAIOS_MM)
 
 
 def _quantidade_escritorio(f: Ferro) -> str:
@@ -610,7 +612,7 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
         # (pedido de 22/11/2026)
         cruz = _cruzamento_faixa_barra(f, fx)
         if cruz is not None:
-            faixa += [Primitiva("Círculo", [cruz], raio=r * mm) for r in FAIXA_TQS_RAIOS_MM]
+            faixa += [Primitiva("Círculo", [cruz], raio=r * mm) for r in CRUZAMENTO_LAJE_RAIOS_MM]
         ang = _angulo_legivel(u)
         nrm = (-math.sin(ang), math.cos(ang))
         # a largura junto da ponta direita da faixa no sentido de leitura, acima da linha (pedido de 21/11/2026)

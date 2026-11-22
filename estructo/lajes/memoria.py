@@ -245,6 +245,23 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
                          f"{_n(s.h * 100, 0)} cm por intereixo (D-500); As por metro = As da nervura / intereixo")
         it.linhas += _armadura(cam, fmt, s.h, par.cobrimento, "barra na capa")
         saida.append(it)
+    md = getattr(nd, "mesa_dim", None)
+    if md is not None:
+        from estructo.lajes import nervurada as nv
+        it = ItemMemoria("Armadura de mesa (tela soldada)", ok=md.ok, papel="mesa")
+        it.linhas += [
+            f"placa quadrada de lado = intereixo = {_n(md.lado * 100, 0)} cm, simplesmente apoiada nas nervuras "
+            "(conservador, D-500 item 11)",
+            f"pd = 1,4·(25·hf + cargas) = {_n(md.pd, 2)} kN/m² (hf = {_n(md.hf * 100, 1)} cm)",
+            f"Md = β·pd·l² = {_n(nv.BETA_MESA, 4)} × {_n(md.pd, 2)} × {_n(md.lado, 2)}² = {_n(md.md, 3)} kN·m/m "
+            "(Timoshenko §30, ν = 0,2)",
+            f"d = hf/2 = {_n(md.d * 100, 1)} cm; CA-60; As = {_n(md.as_calc, 2)} cm²/m (17.2.2)",
+            f"As,mín = 0,67·ρmín·b·hf = {_n(md.as_min, 2)} cm²/m (Tabela 19.1)",
+            f"tela sugerida (menor quadrada que atende): {md.sugerida or '—'}"
+            + (f" ({_n(nv.area_tela(md.sugerida), 2)} cm²/m)" if md.sugerida else ""),
+            f"tela adotada: {md.tela or '—'}"]
+        it.linhas += [f"aviso: {x}" for x in md.avisos]
+        saida.append(it)
     return saida
 
 

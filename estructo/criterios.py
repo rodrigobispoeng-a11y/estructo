@@ -606,10 +606,13 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "critério do escritório (Eng. Rodrigo, 22/11/2026; D-500 item 11); NBR 6118 13.2.4.2",
                       ("escritório", "edifício"), ("detalhamento de armaduras",)),
     DefinicaoCriterio("lajes_nervurada_tela",
-                      "Lajes nervuradas: tela soldada da armadura de mesa", "Lajes: detalhamento", "Q61", 0.0, 0.0,
-                      "adimensional", "critério do escritório (Eng. Rodrigo, 22/11/2026; D-500 item 11)",
+                      "Lajes nervuradas: tela soldada da armadura de mesa", "Lajes: detalhamento", "Automática",
+                      0.0, 0.0, "adimensional",
+                      "critério do escritório (Eng. Rodrigo, 22/11/2026 19h14: mesa à flexão, sugerida a menor tela "
+                      "quadrada que atende; D-500 item 11)",
                       ("escritório", "edifício"), ("detalhamento de armaduras",), tipo="escolha",
-                      opcoes=("Q61", "Q75", "Q92", "Q113", "Q138", "Nenhuma")),
+                      opcoes=("Automática", "Q61", "Q75", "Q92", "Q113", "Q138", "Q159", "Q196", "Q246", "Q283",
+                              "Nenhuma")),
     # S.5 (Eng. Rodrigo, 22/11/2026 13h13 Cuiabá): reforço das aberturas da treliçada, no negativo
     DefinicaoCriterio("lajes_trelicada_reforco_bitola_minima",
                       "Lajes treliçadas: bitola mínima do reforço das aberturas (mm)", "Lajes: detalhamento",

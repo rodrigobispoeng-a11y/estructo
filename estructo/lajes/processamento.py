@@ -217,10 +217,20 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
                      for d in ("x", "y")}
         lp.cubetas = en.cubetas_da_laje(lida)
         lp.nervurada = nv.dimensionar(lp.painel, lp.momentos, n, par, proc, continuas, nervuradas[0], nervuradas[1])
-        lp.nervurada.mesa = max(s.intereixo for s in lp.nervurada.secoes.values()) > nervuradas[2] + 1e-9
+        lado = max(s.intereixo for s in lp.nervurada.secoes.values())
+        lp.nervurada.mesa = lado > nervuradas[2] + 1e-9
         if lp.nervurada.mesa and nervuradas[3] == "Nenhuma":
             lp.nervurada.avisos.append(f"cubeta acima de {nervuradas[2] * 100:g} cm pede armadura de mesa na capa e o "
                                        "critério da tela está em «Nenhuma»")
+        elif lp.nervurada.mesa:
+            # 19h14: a mesa dimensionada à flexão com a carga da laje; a tela sugerida é a menor quadrada que atende
+            q = sum(float(c.valor) for c in (getattr(lida, "cargas", None) or []) if hasattr(c, "valor"))
+            hf = min(s.hf for s in lp.nervurada.secoes.values())
+            lp.nervurada.mesa_dim = nv.dimensionar_mesa(lado, hf, q, par.fck, nervuradas[3])
+            lp.nervurada.avisos += lp.nervurada.mesa_dim.avisos
+            if getattr(lida, "cargas_lineares", None):
+                lp.nervurada.avisos.append("parede sobre a laje: a carga linear não entra na mesa (D-500 item 11); "
+                                           "conferir a mesa sob a parede")
         lp.dimensionamento = dm.DimensionamentoLaje(lp.painel, lp.momentos, par, list(lp.nervurada.negativos))
         lp.armacao = am.armar(lp.dimensionamento, dobra_extremo=dobra, negativo_submultiplo=submultiplo,
                               negativo_minimo_cm=minimo, negativo_dobra_viga_cm=dobra_viga)

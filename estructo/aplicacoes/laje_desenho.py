@@ -714,16 +714,23 @@ def documentos(projeto, edificio) -> tuple[list, list[str]]:
         # fatia 6 (Eng. Rodrigo, 22/11/2026 19h01 Cuiabá): cubeta acima de 60 cm leva armadura de mesa em tela soldada,
         # com o detalhe e o resumo da tela da treliçada (prancha 016) só para essas lajes
         mesa = [lp for lp in boas if getattr(lp, "nervurada", None) is not None and lp.nervurada.mesa]
-        tela_n = str(cr.valor_efetivo("lajes_nervurada_tela", crit, edificio.norma, edificio=edificio.id,
-                                      pavimento=pav.id).valor)
-        if mesa:
+        # 19h14: a tela de cada laje é a sugerida pelo dimensionamento da mesa à flexão (ou a fixada no critério);
+        # um detalhe por tela
+        por_tela: dict = {}
+        for lp in mesa:
+            md = lp.nervurada.mesa_dim
+            if md is not None and md.tela:
+                por_tela.setdefault(md.tela, []).append(lp)
+        if por_tela:
             from estructo.aplicacoes import trelicada_desenho as td
-            if tela_n in td.TELAS:
-                todas = len(mesa) == sum(1 for lp in boas if getattr(lp, "nervurada", None) is not None)
-                onde = ("EXISTENTE EM TODAS AS", "LAJES NERVURADAS.") if todas else \
-                    ("EXISTENTE NAS LAJES", ", ".join(lp.nome for lp in mesa) + ".")
-                do_pav.append(td.documento_tela(pav, mesa, tela_n, escala, "Armadura de mesa das lajes nervuradas",
-                                                onde))
+            n_nerv = sum(1 for lp in boas if getattr(lp, "nervurada", None) is not None)
+            for tela_n, lajes_t in sorted(por_tela.items(), key=lambda kv: td.TELAS[kv[0]][2]):
+                if tela_n not in td.TELAS:
+                    continue
+                onde = ("EXISTENTE EM TODAS AS", "LAJES NERVURADAS.") if len(lajes_t) == n_nerv else \
+                    ("EXISTENTE NAS LAJES", ", ".join(lp.nome for lp in lajes_t) + ".")
+                nome = "Armadura de mesa das lajes nervuradas" + (f" ({tela_n})" if len(por_tela) > 1 else "")
+                do_pav.append(td.documento_tela(pav, lajes_t, tela_n, escala, nome, onde))
         for doc in do_pav:
             doc.pavimento_id = pav.id
             docs.append(doc)

@@ -280,6 +280,50 @@ def test_armadura_de_mesa_em_tela_acima_de_60_cm():
     assert not any("mesa" in d.nome for d in docs)
 
 
+def test_mesa_dimensionada_a_flexao_oraculo_manual():
+    """19h14 (Eng. Rodrigo): a mesa é dimensionada à flexão com a carga; adota-se a menor tela quadrada que atende.
+    Oráculo manual (D-500 item 11): placa quadrada apoiada de lado l, ν = 0,2: β = 1,2 × 0,0368 = 0,04416
+    (Timoshenko e Woinowsky-Krieger, Theory of Plates and Shells, 2ª ed., §30, Tabela 8: 0,0479 com ν = 0,3 = 1,3 ×
+    0,0368). l = 1,10 m, hf = 5 cm, cargas 10 kN/m², fck 25, CA-60:
+      pd = 1,4 × (25 × 0,05 + 10) = 15,75 kN/m²;  Md = 0,04416 × 15,75 × 1,21 = 0,8416 kN·m/m;
+      d = 2,5 cm; fcd = 17 857 kN/m², fyd = 521 739 kN/m²;
+      0,272·fcd·x² − 0,68·fcd·d·x + Md = 0 → 4857,1·x² − 303,57·x + 0,8416 = 0 → x = 0,002982 m (x/d = 0,12 ≤ 0,45);
+      As = 0,8416 / (521 739 × (0,025 − 0,4 × 0,002982)) = 0,6775 cm²/m;
+      As,mín = 0,67 × 0,0015 × 100 × 5 = 0,5025 cm²/m;
+      Q61 = π·0,34²/4 / 0,15 = 0,605 < 0,6775 ≤ Q75 = π·0,38²/4 / 0,15 = 0,756 → Q75."""
+    from estructo.lajes import nervurada as nv
+    m = nv.dimensionar_mesa(1.10, 0.05, 10.0, 25.0)
+    assert m.pd == pytest.approx(15.75)
+    assert m.md == pytest.approx(0.8416, rel=1e-3)
+    assert m.as_calc == pytest.approx(0.6775, rel=2e-3)
+    assert m.as_min == pytest.approx(0.5025, rel=1e-6)
+    assert (m.sugerida, m.tela, m.ok) == ("Q75", "Q75", True)
+    # carga pequena: governa a mínima, Q61 (0,605 ≥ 0,5025)
+    assert nv.dimensionar_mesa(0.61, 0.05, 3.0, 25.0).tela == "Q61"
+    # tela fixada no critério que não atende: fica a do critério, com aviso e a sugerida
+    f = nv.dimensionar_mesa(1.10, 0.05, 10.0, 25.0, "Q61")
+    assert f.tela == "Q61" and not f.ok and f.sugerida == "Q75" and any("não atende" in a for a in f.avisos)
+
+
+def test_tela_sugerida_na_memoria_e_fixada_pelo_criterio():
+    """O caso (intereixo 61 cm, capa 5 cm, 3 kN/m²): governa a mínima, a sugerida é a Q61 (memória); com o critério
+    fixado em Q92, a prancha leva a Q92."""
+    from estructo.aplicacoes import laje_desenho as ld
+    from estructo.lajes import memoria as mem
+    from estructo.lajes import processamento as lpr
+    from estructo.modelo import Criterio
+    proj, ed, cob = caso()
+    lp = lpr.processar_pavimento(proj, ed, cob.id).lajes[cob.lajes[0].id]
+    md = lp.nervurada.mesa_dim
+    assert (md.sugerida, md.tela) == ("Q61", "Q61") and md.as_min > md.as_calc
+    assert "tela sugerida (menor quadrada que atende): Q61" in mem.texto(mem.memoria_laje(lp))
+    proj.criterios.append(Criterio("lajes_nervurada_tela", "Q92", "edifício", ed.id))
+    docs, _ = ld.documentos(proj, ed)
+    tela = [d for d in docs if "Armadura de mesa" in d.nome]
+    assert len(tela) == 1
+    assert "TELA Q92" in [o.anotacao.texto for o in tela[0].objetos if o.anotacao is not None]
+
+
 def test_detalhar_e_emitir(tmp_path):
     from estructo.aplicacoes import detalhar as dt
     from estructo.desenho import arvore_detalhes as ad

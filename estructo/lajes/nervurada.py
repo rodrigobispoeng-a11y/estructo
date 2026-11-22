@@ -29,6 +29,20 @@ continuidade), barras pelo motor da maciça.
 Rótulo (D-500 item 7, TQS docs id 54330581 e 3898): a faixa conta as nervuras e o texto «C/NERV» substitui o
 espaçamento; com duas barras por nervura, «2x8 N1 ø 10 C/NERV C=620» (8 nervuras com 2 barras), como o «2 x 25 P2 6.3
 C/NERV C=500» do manual do TQS.
+
+Armadura de mesa (Eng. Rodrigo, 22/11/2026 19h01–19h14 Cuiabá; D-500 item 11): cubeta acima do critério
+`lajes_nervurada_mesa_intereixo` (60 cm) pede armadura de mesa, em tela soldada, dimensionada à FLEXÃO com a carga da
+laje; a tela é SUGERIDA (a menor quadrada do catálogo que atende), e o critério `lajes_nervurada_tela` pode fixar
+outra. Hipóteses conservadoras (D-500 item 11):
+- a mesa entre quatro nervuras é uma placa quadrada de lado = intereixo (maior que o vão livre), simplesmente apoiada
+  nos quatro lados (sem a continuidade sobre as nervuras): m = β·pd·l², β = (1 + ν)·0,0368 = 0,0442 com ν = 0,2
+  (NBR 6118 8.2.9); 0,0368 é o coeficiente da placa quadrada apoiada com ν = 0 (Timoshenko e Woinowsky-Krieger,
+  Theory of Plates and Shells, 2ª ed., §30, Tabela 8: Mx = 0,0479·q·a² com ν = 0,3 = 1,3·0,0368);
+- pd = γf·(25·hf + soma das cargas por área lançadas na laje, todas as naturezas e regiões), γf = 1,4 (NBR 8681,
+  combinação normal, sem os redutores ψ: conservador);
+- tela no meio da capa: d = hf/2; aço CA-60 (fyk = 600 MPa); As pelo motor de vigas numa faixa de 1 m;
+- mínima: 0,67·ρmín·hf (Tabela 19.1, armadura positiva de laje em duas direções; ρmín da Tabela 17.3, de CA-50,
+  sem a redução do CA-60: conservador).
 """
 from __future__ import annotations
 
@@ -45,10 +59,79 @@ INTEREIXO_LAJE = 0.65            # m, 13.2.4.2 a)
 DESLOCAMENTO_VIZINHA = 0.3      # × bw: desenho da barra de uma nervura só junto da laje vizinha, deslocada DENTRO da
                                 # nervura (pedido do Eng. Rodrigo, 22/11/2026 19h13 Cuiabá)
 DMAX_BRITA = 0.019               # m, brita 1 (hipótese da D-500 item 3)
+# telas soldadas quadradas (série Q): designação → (ø mm, malha cm, kg/m²). Q61 = 0,97 kg/m² confere com a prancha 016
+# do escritório (266 m² → 258 kg); as demais do catálogo de fabricante (área = ø²·π/4/malha, a conferir, D-448)
+TELAS_Q = {"Q61": (3.4, 15, 0.97), "Q75": (3.8, 15, 1.21), "Q92": (4.2, 15, 1.48), "Q113": (3.8, 10, 1.80),
+           "Q138": (4.2, 10, 2.20), "Q159": (4.5, 10, 2.52), "Q196": (5.0, 10, 3.11), "Q246": (5.6, 10, 3.91),
+           "Q283": (6.0, 10, 4.48)}
+TELA_AUTOMATICA = "Automática"
+BETA_MESA = 1.2 * 0.0368          # placa quadrada apoiada, ν = 0,2 (Timoshenko §30, Tabela 8)
+GAMA_CONCRETO = 25.0              # kN/m³ (NBR 6120, concreto armado)
+GAMA_F = 1.4
+FYK_TELA = 600.0                  # MPa, CA-60
 
 
 class ErroNervurada(ValueError):
     pass
+
+
+def area_tela(nome: str) -> float:
+    """cm²/m de cada direção da tela quadrada: π·ø²/4 / malha."""
+    phi, s_cm, _kg = TELAS_Q[nome]
+    return math.pi * (phi / 10.0) ** 2 / 4.0 * 100.0 / s_cm
+
+
+@dataclass
+class MesaDim:
+    """Armadura de mesa (D-500 item 11): placa quadrada de lado `lado`, capa `hf`, carga `pd` (kN/m²)."""
+    lado: float
+    hf: float
+    pd: float
+    md: float = 0.0              # kN·m/m
+    d: float = 0.0               # m
+    as_calc: float = 0.0         # cm²/m
+    as_min: float = 0.0          # cm²/m
+    sugerida: str = ""           # a menor tela quadrada que atende
+    tela: str = ""               # a adotada (a sugerida ou a do critério)
+    avisos: list = field(default_factory=list)
+
+    @property
+    def as_nec(self) -> float:
+        return max(self.as_calc, self.as_min)
+
+    @property
+    def ok(self) -> bool:
+        return self.tela in TELAS_Q and area_tela(self.tela) >= self.as_nec - 1e-9
+
+
+def dimensionar_mesa(lado: float, hf: float, cargas_area: float, fck: float,
+                     tela_criterio: str = TELA_AUTOMATICA) -> MesaDim:
+    """A mesa à flexão e a tela (hipóteses no cabeçalho do módulo). `cargas_area`: kN/m² lançados na laje (sem o peso
+    próprio, que entra aqui só o da capa)."""
+    pd = GAMA_F * (GAMA_CONCRETO * hf + cargas_area)
+    m = MesaDim(lado, hf, pd)
+    m.md = BETA_MESA * pd * lado ** 2
+    m.d = hf / 2.0
+    # retângulo de 1 m, NBR 6118 17.2.2 (fck ≤ 50: λ = 0,8, αc = 0,85): Md = 0,68·b·x·fcd·(d − 0,4·x),
+    # As = Md / (fyd·(d − 0,4·x)); x/d ≤ 0,45 (14.6.4.3). (O motor de vigas pede d′ < h/2 e a tela fica a h/2.)
+    fcd, fyd = fck * 1e3 / 1.4, FYK_TELA * 1e3 / 1.15          # kN/m²
+    a, b, c = 0.68 * fcd * 0.4, -0.68 * fcd * m.d, m.md      # 0,272·fcd·x² − 0,68·fcd·d·x + Md = 0
+    delta = b * b - 4 * a * c
+    x = (-b - math.sqrt(delta)) / (2 * a) if delta >= 0 else float("inf")
+    if x > 0.45 * m.d:
+        m.as_calc = float("inf")
+        m.avisos.append(f"mesa de {hf * 100:g} cm não resiste a Md = {m.md:.2f} kN·m/m (x/d > 0,45)")
+    else:
+        m.as_calc = m.md / (fyd * (m.d - 0.4 * x)) * 1e4         # cm²/m
+    m.as_min = 0.67 * dm.rho_min_tabela(fck) * 100.0 * (hf * 100.0)      # cm²/m: 0,67·ρmín·(100 cm × hf)
+    m.sugerida = next((t for t in TELAS_Q if area_tela(t) >= m.as_nec - 1e-9), "")
+    if not m.sugerida:
+        m.avisos.append(f"As da mesa = {m.as_nec:.2f} cm²/m passa da maior tela quadrada do catálogo")
+    m.tela = m.sugerida if tela_criterio == TELA_AUTOMATICA else tela_criterio
+    if tela_criterio != TELA_AUTOMATICA and tela_criterio in TELAS_Q and not m.ok:
+        m.avisos.append(f"tela {tela_criterio} ({area_tela(tela_criterio):.2f} cm²/m) não atende a mesa "
+                        f"(As = {m.as_nec:.2f} cm²/m); sugerida {m.sugerida or '—'}")
+    return m
 
 
 @dataclass(frozen=True)
@@ -133,6 +216,7 @@ class DimensionamentoNervurada:
     avisos: list = field(default_factory=list)
     # armadura de mesa na capa (critério do escritório, Eng. Rodrigo, 22/11/2026: cubeta acima de 60 cm), em tela
     mesa: bool = False
+    mesa_dim: MesaDim | None = None
 
     @property
     def ok(self) -> bool:

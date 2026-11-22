@@ -75,10 +75,9 @@ REL_TITULO, REL_CABECALHO, REL_FABRICANTE, REL_LINHA = 7.1, 13.13, 4.37, 3.5
 EST_COLUNAS = (0.0, 70.0, 90.0, 110.0, 130.0)
 EST_TITULO, EST_CABECALHO, EST_LINHA = 7.1, 6.0, 5.0
 
-# tela soldada (016): designação → (ø mm, espaçamento cm, kg/m²); Q61 = 0,97 kg/m² confere com a prancha 016
-# (266 m² → 258 kg); as demais do catálogo do fabricante, a conferir (D-448)
-TELAS = {"Q61": (3.4, 15, 0.97), "Q75": (3.8, 15, 1.21), "Q92": (4.2, 15, 1.48), "Q113": (3.8, 10, 1.80),
-         "Q138": (4.2, 10, 2.20)}
+# tela soldada (016): designação → (ø mm, espaçamento cm, kg/m²): o catálogo das telas quadradas fica no domínio
+# (`lajes.nervurada.TELAS_Q`; Q61 = 0,97 kg/m² confere com a prancha 016, as demais a conferir, D-448)
+from estructo.lajes.nervurada import TELAS_Q as TELAS  # noqa: E402
 
 
 def _linha(nivel, a, b):

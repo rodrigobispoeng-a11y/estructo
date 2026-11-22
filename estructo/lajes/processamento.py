@@ -101,7 +101,9 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     adicionais = tuple(float(b) for b in _crit(projeto, edificio, "lajes_trelicada_bitolas_adicional", pav.id))
     tela = str(_crit(projeto, edificio, "lajes_trelicada_tela", pav.id))
     nervuradas = (tuple(float(b) for b in _crit(projeto, edificio, "lajes_nervurada_bitolas", pav.id)),
-                  int(round(float(_crit(projeto, edificio, "lajes_nervurada_barras_por_nervura", pav.id)))))
+                  int(round(float(_crit(projeto, edificio, "lajes_nervurada_barras_por_nervura", pav.id)))),
+                  float(_crit(projeto, edificio, "lajes_nervurada_mesa_intereixo", pav.id)),
+                  str(_crit(projeto, edificio, "lajes_nervurada_tela", pav.id)))
     reforco = (float(_crit(projeto, edificio, "lajes_trelicada_reforco_bitola_minima", pav.id)),
                float(_crit(projeto, edificio, "lajes_trelicada_reforco_alem_da_face", pav.id)))
 
@@ -215,6 +217,10 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
                      for d in ("x", "y")}
         lp.cubetas = en.cubetas_da_laje(lida)
         lp.nervurada = nv.dimensionar(lp.painel, lp.momentos, n, par, proc, continuas, nervuradas[0], nervuradas[1])
+        lp.nervurada.mesa = max(s.intereixo for s in lp.nervurada.secoes.values()) > nervuradas[2] + 1e-9
+        if lp.nervurada.mesa and nervuradas[3] == "Nenhuma":
+            lp.nervurada.avisos.append(f"cubeta acima de {nervuradas[2] * 100:g} cm pede armadura de mesa na capa e o "
+                                       "critério da tela está em «Nenhuma»")
         lp.dimensionamento = dm.DimensionamentoLaje(lp.painel, lp.momentos, par, list(lp.nervurada.negativos))
         lp.armacao = am.armar(lp.dimensionamento, dobra_extremo=dobra, negativo_submultiplo=submultiplo,
                               negativo_minimo_cm=minimo, negativo_dobra_viga_cm=dobra_viga)

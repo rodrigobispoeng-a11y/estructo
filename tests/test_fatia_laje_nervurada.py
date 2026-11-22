@@ -260,6 +260,22 @@ def test_chamada_c_nerv_e_cubetas_na_planta():
     assert any(o.nivel == ld.N_ENCHIMENTO for o in pos.objetos)
 
 
+def test_armadura_de_mesa_em_tela_acima_de_60_cm():
+    """Critério do escritório (Eng. Rodrigo, 22/11/2026): cubeta com mais de 60 cm pede armadura de mesa na capa, em
+    tela soldada. A cubeta do caso tem 61 cm: leva a tela; com o limite em 65 cm, não."""
+    from estructo.aplicacoes import laje_desenho as ld
+    from estructo.modelo import Criterio
+    proj, ed, cob = caso()
+    docs, _ = ld.documentos(proj, ed)
+    tela = [d for d in docs if d.nome.endswith("Armadura de mesa das lajes nervuradas")]
+    assert len(tela) == 1
+    textos = [o.anotacao.texto for o in tela[0].objetos if o.anotacao is not None]
+    assert "TELA Q61" in textos and "LAJES NERVURADAS." in textos
+    proj.criterios.append(Criterio("lajes_nervurada_mesa_intereixo", 0.65, "edifício", ed.id))
+    docs, _ = ld.documentos(proj, ed)
+    assert not any("mesa" in d.nome for d in docs)
+
+
 def test_detalhar_e_emitir(tmp_path):
     from estructo.aplicacoes import detalhar as dt
     from estructo.desenho import arvore_detalhes as ad
@@ -270,7 +286,8 @@ def test_detalhar_e_emitir(tmp_path):
     proj, ed, cob = caso()
     hist = cmd.Historico(proj)
     res = dt.detalhar(proj, ed, ("lajes",))
-    assert sorted(res.novos) == ["Cobertura - Armadura negativa", "Cobertura - Armadura positiva"], res.resumo()
+    assert sorted(res.novos) == ["Cobertura - Armadura de mesa das lajes nervuradas", "Cobertura - Armadura negativa",
+                                 "Cobertura - Armadura positiva"], res.resumo()
     hist.executar(res.diferenca)
     docs = [d for d in ed.documentos if d.tipo == "armadura_laje"]
     for d in docs:

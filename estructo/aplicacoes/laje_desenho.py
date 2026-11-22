@@ -705,6 +705,19 @@ def documentos(projeto, edificio) -> tuple[list, list[str]]:
             positivas = [d for d in do_pav if d not in negativas]
             n_015 = 3 if len(tds) > 3 and tds[2].aplicacao.get("formato") == "blocos" else 2
             do_pav = positivas + tds[:n_015] + negativas + tds[n_015:]
+        # fatia 6 (Eng. Rodrigo, 22/11/2026 19h01 Cuiabá): cubeta acima de 60 cm leva armadura de mesa em tela soldada,
+        # com o detalhe e o resumo da tela da treliçada (prancha 016) só para essas lajes
+        mesa = [lp for lp in boas if getattr(lp, "nervurada", None) is not None and lp.nervurada.mesa]
+        tela_n = str(cr.valor_efetivo("lajes_nervurada_tela", crit, edificio.norma, edificio=edificio.id,
+                                      pavimento=pav.id).valor)
+        if mesa:
+            from estructo.aplicacoes import trelicada_desenho as td
+            if tela_n in td.TELAS:
+                todas = len(mesa) == sum(1 for lp in boas if getattr(lp, "nervurada", None) is not None)
+                onde = ("EXISTENTE EM TODAS AS", "LAJES NERVURADAS.") if todas else \
+                    ("EXISTENTE NAS LAJES", ", ".join(lp.nome for lp in mesa) + ".")
+                do_pav.append(td.documento_tela(pav, mesa, tela_n, escala, "Armadura de mesa das lajes nervuradas",
+                                                onde))
         for doc in do_pav:
             doc.pavimento_id = pav.id
             docs.append(doc)

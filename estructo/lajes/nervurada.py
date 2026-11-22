@@ -130,6 +130,8 @@ class DimensionamentoNervurada:
     negativos: list = field(default_factory=list)      # dm.Camada (por metro)
     ordem: tuple = ("x", "y")                          # direção de baixo primeiro
     avisos: list = field(default_factory=list)
+    # armadura de mesa na capa (critério do escritório, Eng. Rodrigo, 22/11/2026: cubeta acima de 60 cm), em tela
+    mesa: bool = False
 
     @property
     def ok(self) -> bool:

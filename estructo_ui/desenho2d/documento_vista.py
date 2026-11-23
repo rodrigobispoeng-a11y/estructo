@@ -168,6 +168,10 @@ class VistaDocumento(VistaDesenho2D):
     # pedido de 16/11/2026: na tela dos editores de desenho, o esquema do CAD (fundo preto e as cores ACI dos níveis,
     # sem inverter); as fôrmas (Ctrl+P), o PDF e a folha seguem como estão
     fundo_escuro = True
+    # Eng. Rodrigo, 23/11/2026 12h40: «os ferros e as linhas aparecem um pouco apagados na tela; no TQS vejo linhas muito
+    # nítidas»: sem a suavização (antialiasing), o traço de 1 px cai inteiro num pixel na cor cheia do nível, como no
+    # CAD; com ela, a linha fina se espalha em dois pixels de meia intensidade e parece apagada
+    linhas_nitidas = True
 
     criterios = None                     # CriteriosPranchas do projeto (None: os do programa)
 
@@ -212,6 +216,7 @@ class VistaDocumento(VistaDesenho2D):
         self.nivel_atual = dd.NIVEL_PADRAO               # P.2a: o nível corrente das ferramentas
         self.ferramenta: fd.Ferramenta | None = None     # P.2a: o comando de desenho ou edição em andamento
         self._itens_previa: list = []
+        self.suavizar_linhas(not self.linhas_nitidas)
         self.abrir(doc if doc is not None else dd.DocumentoDesenho())
 
     # --- documento ------------------------------------------------------------------------------------------------
@@ -572,6 +577,13 @@ class VistaDocumento(VistaDesenho2D):
         self.selecionar([ident])
         self.ferroDuploClique.emit(ident)
         return True
+
+    def suavizar_linhas(self, ligar: bool) -> None:
+        """Liga/desliga a suavização do traço na tela (os textos seguem suavizados)."""
+        from PySide6.QtGui import QPainter
+        self.canvas.setRenderHint(QPainter.RenderHint.Antialiasing, bool(ligar))
+        self.canvas.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+        self.canvas.viewport().update()
 
     def acoes_de_contexto(self, ident: str) -> list:
         """[(texto, ação)] do menu do botão direito no objeto: no ferro e no estribo, «Adicionar à faixa» (pedido do

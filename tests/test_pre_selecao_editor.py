@@ -71,3 +71,16 @@ def test_pre_selecao_e_marca_da_selecao(qtbot):
     assert vista.marcas_pre == []
     vista.selecionar([])
     assert vista.marcas_selecao == []
+
+
+def test_linhas_nitidas_sem_suavizacao(qtbot):
+    """Pedido de 23/11/2026 12h40 («linhas muito nítidas, como no TQS»): o editor e a prévia desenham o traço sem
+    suavização; os textos seguem suavizados."""
+    from PySide6.QtGui import QPainter
+    from estructo_ui.desenho2d.documento_vista import VistaDocumento
+    vista = VistaDocumento(_doc())
+    qtbot.addWidget(vista)
+    dicas = vista.canvas.renderHints()
+    assert not dicas & QPainter.RenderHint.Antialiasing and dicas & QPainter.RenderHint.TextAntialiasing
+    vista.suavizar_linhas(True)
+    assert vista.canvas.renderHints() & QPainter.RenderHint.Antialiasing

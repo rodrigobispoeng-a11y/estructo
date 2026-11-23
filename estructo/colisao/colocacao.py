@@ -636,12 +636,18 @@ def _barras_maior(bloco, pecas, nova, grupos_id: dict, contatos: set) -> None:
         meia = centro - lo - o
         perna = peca.trechos[0] / 100.0
         zb, zt = (g.z_bx, g.z_tx) if d == "x" else (g.z_by, g.z_ty)
-        pares = []
+        pares, cimas, baixos = [], [], []
         for t, tc in zip(g.posicoes_gaiola(d), g.posicoes_gaiola_cima(d)):
             cima = nova(peca, _u3(d, tc, centro, meia, zt, zt + f / 2.0 - perna), f"gaiola {d}")
             baixo = nova(peca, _u3(d, t, centro, meia - f, zb, zb - f / 2.0 + perna), f"gaiola {d}")
             contatos.add(frozenset((cima.id, baixo.id)))            # traspasse das pernas
             pares.append((cima.id, baixo.id))
+            cimas.append((tc, cima.id))
+            baixos.append((t, baixo.id))
+        # as pernas do ∩ e as do U ficam em planos a um ø (o U um ø para dentro): o ∩ do passo regular que cai junto do
+        # U de outra posição (a de baixo divide a largura com os tirantes) encosta nele sem entrar (eixos a ≥ ø nominal);
+        # amarrados como o par da mesma posição (catálogo até 24, 22/11/2026)
+        contatos |= {frozenset((ic, ib)) for tc, ic in cimas for t, ib in baixos if abs(tc - t) < 1.2 * f}
         ids_tir = {}
         for p in g.tirantes[d]:
             f_ = p.bitola / 1000.0
@@ -693,10 +699,18 @@ def _barras_duas_estacas(bloco, por: dict, nova, grupos_id: dict, contatos: set,
         nova(est, _ret3("y", x, cy - b_e / 2.0 + fe / 2.0, cy + b_e / 2.0 - fe / 2.0, emb + fe / 2.0,
                         emb + h_e - fe / 2.0), "estribo transversal", uso="estribo", fechada=True, papel="estribo")
     meia_e = b_e / 2.0 - fe
+    # as barras de canto assentam na dobra do estribo (pino D da NBR 6118:2023 Tabela 9.2): deitadas no ramo reto, o
+    # eixo delas fica no máximo sobre o centro do arco de raio interno r = D/2 (a r da face de dentro do ramo vertical);
+    # o desenho as põe encostadas nos dois ramos retos (como a barra de canto da alavanca, D-383)
+    from estructo.desenho.barra import pino_minimo
+    r_e = (pino_minimo(est.bitola, "50A", "estribo") or 0.0) / 2000.0
     for peca, z, x, ponta, familia in ((tir, zt, xt, zt - ft / 2.0 + tir.trechos[0] / 100.0, "faixa x"),
                                        (sup, zs, xs_, zs + fs / 2.0 - sup.trechos[0] / 100.0, "superior x")):
         f = peca.bitola / 1000.0
-        for y in _distribuir(cy - meia_e + f / 2.0, cy + meia_e - f / 2.0, peca.quantidade):
+        canto = meia_e - f / 2.0
+        if r_e > f / 2.0:
+            canto = meia_e - r_e
+        for y in _distribuir(cy - canto, cy + canto, peca.quantidade):
             nova(peca, _u3("x", y, cx, x, z, ponta), familia)
     for k in range(pele.quantidade):
         z = h - c - fp / 2.0 - k * (pele.espacamento_cm or 15) / 100.0

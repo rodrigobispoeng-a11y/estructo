@@ -1384,6 +1384,9 @@ Dúvidas D-200 a D-219.
   - [x] Q.9h Blocos de contorno não retangular (triangular do modelo B2=B3=B22, 5 estacas 3-2 e pentágono regular,
     hexágono): malha C=VAR, tirantes por lado em camadas, cinta em duas barras transpassadas, escoras entre estacas
     (D-481); aprovado pelo Eng. Rodrigo em 22/11/2026; capturas docs/capturas/q9h-*.png
+  - [x] Q.9i Catálogo de blocos até 24 estacas (Eng. Rodrigo, 22/11/2026): 3 em linha no arranjo do BE25 (SB1),
+    3-2-3, 4-3-4 (B13) e as grades do TQS 15, 16, 18, 20 e 24 (D-482); tirantes e gaiolas iguais nas duas direções;
+    aprovado pelo Eng. Rodrigo em 22/11/2026; capturas docs/capturas/catalogo-*.png
   - [ ] Q.9g Detalhamento padrão de cada elemento de fundação no edifício-modelo (ordem do Eng. Rodrigo de 15/11/2026
     19h07 UTC; esta frente: bloco, estaca, sapata e viga alavanca; a frente Emitir coordena o conjunto)
       - [x] Q.9g1 Blocos do modelo: B1 de duas estacas (005), B2 de seis (bloco maior, 006/007) e B3 de uma estaca

@@ -140,8 +140,11 @@ def test_carga_parcial_e_apoio_declarado(importado):
     e, avisos = importado
     topo = _pav(e, "Topo")
     vt2 = next(v for v in topo.vigas if v.nome == "VT2")
-    # DIP 4→6 cobre só o primeiro trecho de uma viga sem divisão: não importada, com aviso
-    assert vt2.cargas == [] and any("VT2: carga DIP (4, 6) cobre só parte" in a for a in avisos)
+    # DIP 4→6 cobre só o primeiro trecho de uma viga sem divisão. Desde o T.1 (D-521) entra como carga com trecho
+    # (D-467): nó 4 em (0; 4), nó 6 em (2,5; 4), eixo da VT2 de (0; 4) a (5; 4) → trecho de 0 a 2,5 m;
+    # 0,50 tf/m × 9,80665 = 4,903325 kN/m, permanente (caso 3)
+    assert [(c.natureza, c.valor, c.trecho) for c in vt2.cargas] == [
+        ("Permanente", pytest.approx(0.50 * FATOR), pytest.approx((0.0, 2.5)))]
     vt3 = next(v for v in topo.vigas if v.nome == "VT3")
     ids = {v.nome: v.id for v in topo.vigas}
     assert vt3.apoios == [ids["VT1"], ids["VT2"]]               # 5AVT1 (no pedaço VT1) e 6AVT2

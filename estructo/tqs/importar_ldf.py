@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from estructo.modelo import Edificio, Pavimento
 from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
-from estructo.modelo.elementos import CargaAplicada, CargaLinearLaje, LancePilar, Laje, NervuraLaje, Pilar, VazioLaje, Viga
+from estructo.modelo.elementos import CargaAplicada, CargaLinearLaje, CargaPontual, LancePilar, Laje, NervuraLaje, Pilar, VazioLaje, Viga
 from estructo.modelo.formas_nervura import FormaNervura
 from estructo.unidades import KN_POR_TF
 from estructo.tqs.ldf import PilarLDF, PlantaLDF
@@ -62,7 +62,7 @@ def _centro(pts):
 
 def _secao(p: PilarLDF, ponto) -> LancePilar:
     """Seção do lance; no poligonal, os vértices relativos ao ponto de inserção do pilar (posição exata)."""
-    if p.forma == "R":
+    if p.forma in ("R", "C"):
         return LancePilar("", p.b, p.h)
     xs = [x for x, _ in p.poligono]
     ys = [y for _, y in p.poligono]
@@ -107,8 +107,9 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
         pt1, p1 = fonte(i0 + 1)
         cx, cy = _centro(pt1.planta.contorno_pilar(p1))
         retangular = p1.forma == "R"
+        forma = {"R": "Retangular", "C": "Circular"}.get(p1.forma, "Poligonal")
         pil = Pilar(nome, x=cx, y=cy, angulo=math.radians(p1.angulo) if retangular else 0.0,
-                    forma="Retangular" if retangular else "Poligonal", insercao="Centro",
+                    forma=forma, insercao="Centro",
                     # D-276: o bloco do TQS não vem na importação; o pilar fica "Vinculado no solo" (sem C-05) e a
                     # HFUN fica na altura_fundacao, para quando a fundação for lançada
                     nasce_em=el.APOIOS_PILAR[0],
@@ -121,10 +122,10 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                           "fundação fica com a do primeiro lance")
         for i in range(i0, iu):
             pt_lance, p_lance = fonte(i + 1)
-            if (p_lance.forma == "R") != retangular or (retangular and abs(p_lance.angulo - p1.angulo) > 1e-6):
+            if p_lance.forma != p1.forma or (retangular and abs(p_lance.angulo - p1.angulo) > 1e-6):
                 avisos.append(f"{nome}: forma ou ângulo em {pt_lance.nome} diferente do primeiro lance; "
                               "o Estructo tem um ângulo por pilar e fica o do primeiro")
-            if retangular:
+            if p1.forma in ("R", "C"):
                 c = _centro(pt_lance.planta.contorno_pilar(p_lance))
                 if math.dist(c, (cx, cy)) > TOL:
                     avisos.append(f"{nome}: seção em {pt_lance.nome} fora do eixo do primeiro lance "
@@ -141,12 +142,60 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
         e.pilares.append(pil)
 
 
+def _ao_longo(planta: PlantaLDF, nos: list[int], i: int, j: int) -> float:
+    """Comprimento (m) do eixo da viga entre as posições i e j da lista de nós."""
+    return sum(math.dist(planta.nos[nos[k]], planta.nos[nos[k + 1]]) for k in range(i, j))
+
+
+def _projetar(eixo: list[tuple[float, float]], ponto) -> tuple[float, float]:
+    """(posição ao longo da polilinha, distância até ela) do ponto, em m."""
+    melhor, acumulado = (0.0, math.inf), 0.0
+    for p, q in zip(eixo, eixo[1:]):
+        dx, dy = q[0] - p[0], q[1] - p[1]
+        comp = math.hypot(dx, dy)
+        u = 0.0 if comp == 0 else max(0.0, min(1.0, ((ponto[0] - p[0]) * dx + (ponto[1] - p[1]) * dy) / comp ** 2))
+        d = math.dist(ponto, (p[0] + u * dx, p[1] + u * dy))
+        if d < melhor[1] - 1e-9:
+            melhor = (acumulado + u * comp, d)
+        acumulado += comp
+    return melhor
+
+
+def _pontuais(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
+    """T.1 (D-521): cargas concentradas do LDF como `CargaPontual` da planta (D-461, quem recebe se acha pela
+    posição): `CON` no nó da viga e as do pilar (`P12 0.98`) no centro da seção. FZ para baixo; permanente do caso 3
+    e variável do caso 4 na mesma carga por ponto."""
+    planta = pt.planta
+    pilares = {p.nome: p for p in planta.pilares}
+    por_ponto: dict[tuple, CargaPontual] = {}
+    for c in planta.cargas:
+        if c.tipo not in ("CON", "PIL") or c.caso not in (CASO_PERMANENTE, CASO_VARIAVEL) or c.valor == 0:
+            continue
+        if c.tipo == "CON":
+            ponto = planta.nos[c.nos[0]]
+        elif c.elemento in pilares:
+            ponto = _centro(planta.contorno_pilar(pilares[c.elemento]))
+        else:
+            avisos.append(f"{pt.nome} {c.elemento}: carga no pilar sem o pilar na planta; não importada")
+            continue
+        chave = (c.elemento, round(ponto[0], 6), round(ponto[1], 6))
+        carga = por_ponto.get(chave)
+        if carga is None:
+            carga = CargaPontual(f"{c.elemento}-C{len(por_ponto) + 1}", pontos=[ponto],
+                                 descricao=f"LDF {c.tipo} em {c.elemento}", origem={"programa": "TQS (LDF)"})
+            por_ponto[chave] = carga
+            pav.cargas_pontuais.append(carga)
+        parcela = carga.permanente if c.caso == CASO_PERMANENTE else carga.variavel
+        parcela[2] += c.valor
+
+
 def _id_do_pavimento(e: Edificio, pt: PlantaTQS) -> str:
     return next(p.id for p in e.pavimentos if p.nome == pt.nome)
 
 
 def _cargas(planta: PlantaLDF, elemento: str, caso: int, tipo: str):
-    return [c for c in planta.cargas if c.elemento == elemento and c.caso == caso and c.tipo == tipo]
+    # T.1: parcela nula (ex.: alvenaria da tabela no caso das acidentais) não vira carga
+    return [c for c in planta.cargas if c.elemento == elemento and c.caso == caso and c.tipo == tipo and c.valor != 0]
 
 
 def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
@@ -193,19 +242,27 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
                     nova.cargas.append(CargaAplicada(natureza, c.valor, f"LDF caso {caso}"))
             for c in _cargas(planta, v.nome, caso, "DIP"):
                 todos = [a.no for a in v.nos]
-                if c.nos[0] not in todos or c.nos[1] not in todos:
+                eixo = [planta.nos[x] for x in todos]
+                # T.1 (D-521): os nós da DIP podem ser do eixo ou nós soltos sobre a viga; vale a projeção no eixo
+                projecoes = [_projetar(eixo, planta.nos[x]) for x in c.nos]
+                if any(d > max(b for b, _h in v.secoes) / 2 + 0.05 for _s, d in projecoes):
                     avisos.append(f"{pt.nome} {v.nome}: carga DIP {c.nos} fora do eixo; não importada")
                     continue
-                i, j = sorted((todos.index(c.nos[0]), todos.index(c.nos[1])))
+                s_i, s_j = sorted(s for s, _d in projecoes)
                 for nova, (a, b) in faixas[v.nome]:
-                    ini, fim = max(i, a), min(j, b)
-                    if fim <= ini:
+                    s_a, s_b = _ao_longo(planta, todos, 0, a), _ao_longo(planta, todos, 0, b)
+                    ini, fim = max(s_i, s_a), min(s_j, s_b)
+                    if fim - ini <= TOL:
                         continue                  # só encosta na ponta do pedaço
-                    if (ini, fim) == (a, b):
+                    if ini - s_a <= TOL and s_b - fim <= TOL:
                         nova.cargas.append(CargaAplicada(natureza, c.valor, f"LDF caso {caso}, nós {c.nos}"))
                     else:
-                        avisos.append(f"{pt.nome} {v.nome}: carga DIP {c.nos} cobre só parte de {nova.nome}; "
-                                      "não importada nesse trecho")
+                        # parte da viga: carga com trecho (D-467), medido no eixo do pedaço a partir do 1º ponto
+                        comp = sum(math.dist(p, q) for p, q in zip(nova.pontos, nova.pontos[1:]))
+                        trecho = (max(0.0, round(ini - s_a, 6)), min(comp, round(fim - s_a, 6)))
+                        if trecho[1] - trecho[0] > TOL:
+                            nova.cargas.append(CargaAplicada(natureza, c.valor, f"LDF caso {caso}, nós {c.nos}",
+                                                             trecho=trecho))
     for v in planta.vigas:
         if v.nome not in pedacos:
             continue                 # AV<n>: o pedaço que contém o nó apoia na viga V<n>
@@ -274,6 +331,9 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         for caso, natureza in ((CASO_PERMANENTE, "Permanente"), (CASO_VARIAVEL, "Variável")):
             for c in _cargas(planta, laje.nome, caso, "ADI"):
                 nova.cargas.append(CargaAplicada(natureza, c.valor, f"LDF caso {caso}"))
+            for c in _cargas(planta, laje.nome, caso, "ARE"):      # T.1: carga numa região da laje (D-468)
+                nova.cargas.append(CargaAplicada(natureza, c.valor, f"LDF caso {caso}, região",
+                                                 regiao=[tuple(x) for x in c.regiao]))
             for c in _cargas(planta, laje.nome, caso, "DIP"):      # parede sobre a laje (K.4d): reta entre os dois nós
                 if any(n not in planta.nos for n in c.nos):
                     avisos.append(f"{pt.nome} {laje.nome}: carga linear na laje (DIP {c.nos}, caso {caso}) com nó "
@@ -298,13 +358,23 @@ def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje
     n = laje.nervura
     medidas = {}
     for d in ("x", "y"):
-        inf, _vazio, sup = getattr(n, d)
-        e = n.intereixo(d)
+        inf, vazio, sup = getattr(n, d)
+        if inf > 0 and sup <= 0 < vazio:
+            sup = inf          # T.1 (D-521, hipótese): LS = 0 com LN > 0 = nervura de faces verticais
+        e = vazio + (inf + sup) / 2 if vazio > 0 else n.intereixo(d)
         medidas[d] = (e, e - inf, e - sup)
-    forma = FormaNervura(f"LDF {laje.nome}", "TQS (LDF)", "bidirecional", n.altura, *medidas["y"], *medidas["x"])
+    angulo = laje.angulo
+    if medidas["y"][0] <= 0 < medidas["x"][0] or medidas["x"][0] <= 0 < medidas["y"][0]:
+        # T.1 (D-521): nervura numa direção só (o NERV com as medidas da outra zeradas) = fôrma unidirecional, que no
+        # Estructo tem as nervuras correndo em x da fôrma: medidas X do NERV (nervuras correndo em y) giram a fôrma 90°
+        if medidas["x"][0] > 0:
+            angulo += 90.0
+            medidas["y"] = medidas["x"]
+        forma = FormaNervura(f"LDF {laje.nome}", "TQS (LDF)", "unidirecional", n.altura, *medidas["y"], 0.0, 0.0, 0.0)
+    else:
+        forma = FormaNervura(f"LDF {laje.nome}", "TQS (LDF)", "bidirecional", n.altura, *medidas["y"], *medidas["x"])
     proprios = [(k, v) for k, v in enumerate(planta.vazios_nervura)
                 if k not in usados and pg.ponto_no_poligono(tuple(v.centro), contorno) == pg.DENTRO]
-    angulo = laje.angulo
     medias = ((forma.vazio_inferior_y + forma.vazio_superior_y) / 2, (forma.vazio_inferior_x + forma.vazio_superior_x) / 2)
     vazios = []
     for k, v in proprios:
@@ -313,6 +383,8 @@ def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje
         if round((v.angulo - angulo) / 90.0) % 2:                    # vazio girado de 90° em relação à fôrma
             dx, dy = dy, dx
         mx, my = (0.0 if abs(d - m) <= 1e-3 else d for d, m in zip((dx, dy), medias))   # inteiro: 0
+        if forma.tipo == "unidirecional":
+            mx = my = 0.0      # T.1 (D-521): faixa contínua entre nervuras, vazio inteiro (sem bloco recortado)
         vazios.append(VazioLaje(tuple(v.centro), mx, my))
     capiteis = []
     for poli in planta.capiteis:
@@ -329,10 +401,10 @@ def _conferir_total(pt: PlantaTQS, avisos: list[str]) -> None:
     for c in pt.planta.cargas:
         if c.caso in (CASO_PESO_PROPRIO, CASO_PERMANENTE, CASO_VARIAVEL, CASO_TOTAL):
             chave = (c.elemento, c.tipo, c.nos)
-            soma.setdefault(chave, [0.0, 0.0])[c.caso == CASO_TOTAL] += c.valor
-    for (elemento, tipo, nos), (parcelas, total) in soma.items():
+            soma.setdefault(chave + (c.regiao,), [0.0, 0.0])[c.caso == CASO_TOTAL] += c.valor
+    for (elemento, tipo, nos, _regiao), (parcelas, total) in soma.items():
         if abs(parcelas - total) > 1e-6:
-            unidade = "kN/m²" if tipo == "ADI" else "kN/m"
+            unidade = {"ADI": "kN/m²", "ARE": "kN/m²", "CON": "kN", "PIL": "kN"}.get(tipo, "kN/m")
             avisos.append(f"{pt.nome} {elemento}: caso 1 ({tipo}) ≠ casos 2 + 3 + 4 "
                           f"({total:.3f} ≠ {parcelas:.3f} {unidade})")
 
@@ -382,6 +454,7 @@ def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Ed
         pav = next(p for p in e.pavimentos if p.nome == pt.nome)
         _vigas(pav, pt, avisos)
         _lajes(pav, pt, avisos)
+        _pontuais(pav, pt, avisos)
         _niveis_auxiliares(pav, pt, plantas[k - 1] if k > 0 else None, avisos)
         _conferir_total(pt, avisos)
     _pilares(e, plantas, avisos)

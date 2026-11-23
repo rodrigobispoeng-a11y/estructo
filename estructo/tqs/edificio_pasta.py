@@ -1,0 +1,269 @@
+"""T.1 (pedido do Eng. Rodrigo em 22/11/2026): edifício do Estructo a partir da PASTA de um edifício do TQS. Sem Qt.
+
+Só arquivos textuais (CLAUDE.md, nada de decifrar o EDIFICIO.DAT binário):
+- `<planta>/<planta>.LDF`: geometria, dimensões e cargas da planta (lido por `estructo.tqs.ldf`, K.7a).
+- `<planta>/<planta>.LST`: listagem que o Modelador Estrutural grava ao processar o LDF. Traz o edifício, a planta,
+  o título da planta e a tabela «Definição de Pisos» (piso, título, cota em m, pé-direito em m, seção), que é o que
+  falta ao LDF: as cotas e as repetições (D-520); e a tabela «Tipos de cargas» (nome, permanente, acidental) das
+  cargas dadas por nome no LDF (D-521).
+- `TABCAR.DAT` (binário, leitura liberada em 22/11/2026): tabela de cargas do edifício, só para completar a da
+  listagem (planta sem listagem) e conferir contra ela.
+
+Pasta de planta = subpasta da raiz com um `<nome da subpasta>.LDF` (ESPACIAL, VIGAS, PILAR... não têm). Sem a
+listagem, a planta entra com cota e altura desconhecidas e a janela de importação as pede.
+
+Correspondência TQS → Estructo (D-520):
+- TQS: cada piso tem cota e pé-direito (altura ATÉ ele, a partir do piso de baixo); planta com vários pisos = repetida.
+- Estructo: pavimento com cota do primeiro piso, `altura` até o pavimento de cima e `repeticoes` = número de pisos.
+  A altura sai da cota da planta seguinte: (cota seguinte − cota) / repetições, conferida contra os pés-direitos.
+- Planta mais alta: não há piso acima; altura = o pé-direito dela (hipótese, com aviso).
+- Tipo do pavimento: pelo nome da planta e, se não der, pelo título; planta repetida sem nome reconhecido = «Tipo»;
+  a mais baixa é a Fundação (o Estructo exige uma, D-276).
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from estructo.modelo import TIPOS_PAVIMENTO
+from estructo.tqs import texto_de_bytes
+
+TOL = 1e-3      # m
+
+_NUM = r"-?(?:\d+\.?\d*|\.\d+)"
+_LINHA_PISO = re.compile(rf"^\s*(\d+)\s+(?:(.*?)\s+)?({_NUM})\s+({_NUM})\s+\d+\b")
+_LINHA_TIPO = re.compile(rf"^(\S+)\s+({_NUM})\s+({_NUM})\s+tf/m[23]?\b")
+_CAMPO = re.compile(r"^(Edifício|Planta|Título geral|Título planta)\s*\.+\s*(.*?)\s*$")
+
+# nome normalizado (sem acento, minúsculo) → tipo do pavimento; a primeira palavra-chave que aparece vence
+_PALAVRAS_TIPO = (
+    ("fund", "Fundação"), ("baldrame", "Fundação"), ("-fun", "Fundação"), ("subsolo", "Subsolo"), ("garag", "Garagem"),
+    ("terreo", "Térreo"), ("sobressolo", "Sobressolo"), ("mezanino", "Mezanino"), ("primeiro", "Primeiro"),
+    ("tipo", "Tipo"), ("penthouse", "Penthouse"), ("duplex", "Penthouse"), ("atico", "Ático"),
+    ("barrilete", "Barrilete"), ("maquina", "Casa de Máquinas"), ("reserv", "Reservatório"),
+    ("caixa", "Reservatório"), ("cobert", "Cobertura"), ("telhado", "Cobertura"),
+)
+
+
+@dataclass(frozen=True)
+class PisoTQS:
+    numero: int
+    titulo: str
+    cota: float           # m
+    pe_direito: float     # m, do piso de baixo até este
+
+
+@dataclass(frozen=True)
+class ListagemPlanta:
+    """O que a listagem `<planta>.LST` diz da planta (cabeçalho do cliente não é guardado)."""
+    edificio: str = ""
+    planta: str = ""
+    titulo_geral: str = ""
+    titulo_planta: str = ""
+    pisos: tuple[PisoTQS, ...] = ()
+    # D-521: tabela «Tipos de cargas» do caso 1 (nome → permanente, acidental, na unidade do TQS) das cargas usadas
+    tipos_cargas: tuple[tuple[str, float, float], ...] = ()
+
+
+@dataclass
+class PlantaPasta:
+    nome: str                       # nome da planta no TQS (= subpasta)
+    ldf: Path
+    listagem: ListagemPlanta | None
+    tipo: str = "Outro"
+    cota: float | None = None       # m
+    altura: float | None = None     # m, até a planta de cima
+    repeticoes: int = 1
+
+    @property
+    def titulo(self) -> str:
+        return self.listagem.titulo_planta if self.listagem else ""
+
+    @property
+    def pisos(self) -> tuple[PisoTQS, ...]:
+        return self.listagem.pisos if self.listagem else ()
+
+
+@dataclass
+class EdificioPasta:
+    pasta: Path
+    nome: str
+    titulo: str
+    plantas: list[PlantaPasta] = field(default_factory=list)
+    avisos: list[str] = field(default_factory=list)
+
+
+def _normal(texto: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", texto or "") if unicodedata.category(c) != "Mn").lower()
+
+
+def ler_listagem_planta(conteudo: bytes | str) -> ListagemPlanta:
+    """Cabeçalho «Planta lida do edifício» e a tabela «Definição de Pisos» da listagem do LDF."""
+    campos: dict[str, str] = {}
+    pisos: list[PisoTQS] = []
+    tipos: dict[str, tuple[float, float]] = {}
+    estado = ""          # "" → "tabela" (depois do título) → "linhas" (depois da primeira linha de piso)
+    em_tipos = False
+    for linha in texto_de_bytes(conteudo).split("\n"):
+        if linha.startswith("Tipos de cargas"):
+            em_tipos = not tipos          # a primeira tabela basta (as dos outros casos repetem os valores)
+            continue
+        if em_tipos:
+            if linha.startswith("Cargas definidas"):
+                em_tipos = False
+            elif (m := _LINHA_TIPO.match(linha)) and m.group(1) != "Nome":
+                tipos.setdefault(m.group(1), (float(m.group(2)), float(m.group(3))))
+            continue
+        if "Definição de Pisos" in linha:
+            estado = "tabela"
+            continue
+        if estado in ("tabela", "linhas"):
+            m = _LINHA_PISO.match(linha)
+            if m:
+                pisos.append(PisoTQS(int(m.group(1)), (m.group(2) or "").strip(), float(m.group(3)),
+                                     float(m.group(4))))
+                estado = "linhas"
+            elif estado == "linhas" and not linha.strip():
+                estado = "fim"
+            continue
+        if estado == "":
+            m = _CAMPO.match(linha.strip())
+            if m and m.group(1) not in campos:
+                campos[m.group(1)] = m.group(2)
+    return ListagemPlanta(campos.get("Edifício", ""), campos.get("Planta", ""), campos.get("Título geral", ""),
+                          campos.get("Título planta", ""), tuple(pisos),
+                          tuple((n, a, b) for n, (a, b) in tipos.items()))
+
+
+def tipo_da_planta(nome: str, titulo: str = "", repeticoes: int = 1) -> str:
+    """Tipo do pavimento (um de TIPOS_PAVIMENTO) pelo nome da planta e, se não der, pelo título."""
+    for texto in (nome, titulo):
+        n = _normal(texto)
+        for chave, tipo in _PALAVRAS_TIPO:
+            if chave in n:
+                return tipo
+    return "Tipo" if repeticoes > 1 else "Outro"
+
+
+def _arquivo(pasta: Path, nome: str, extensao: str) -> Path | None:
+    alvo = f"{nome}.{extensao}".lower()
+    return next((f for f in pasta.iterdir() if f.is_file() and f.name.lower() == alvo), None)
+
+
+def deduzir_niveis(plantas: list[PlantaPasta]) -> list[str]:
+    """Cota, altura, repetições e tipo de cada planta pelos pisos das listagens; devolve os avisos. Plantas com
+    pisos ficam em ordem de piso; as sem listagem vão para o fim, com cota e altura desconhecidas."""
+    avisos: list[str] = []
+    com = sorted((p for p in plantas if p.pisos), key=lambda p: p.pisos[0].numero)
+    sem = [p for p in plantas if not p.pisos]
+    plantas[:] = com + sem
+    for p in sem:
+        avisos.append(f"{p.nome}: sem a listagem {p.nome}.LST com a definição de pisos; informe cota, altura e "
+                      "repetições (processe a planta no TQS para gravá-la)")
+    vistos: dict[int, str] = {}
+    for p in com:
+        numeros = [s.numero for s in p.pisos]
+        if numeros != list(range(numeros[0], numeros[0] + len(numeros))):
+            avisos.append(f"{p.nome}: pisos {numeros} não são consecutivos")
+        for n in numeros:
+            if n in vistos:
+                avisos.append(f"{p.nome}: piso {n} também está na planta {vistos[n]}")
+            vistos[n] = p.nome
+        p.cota, p.repeticoes = p.pisos[0].cota, len(p.pisos)
+    for k, p in enumerate(com):
+        cima = com[k + 1] if k + 1 < len(com) else None
+        # pés-direitos dos pisos acima do primeiro desta planta, até o primeiro da de cima (inclusive)
+        pds = [s.pe_direito for s in p.pisos[1:]] + ([cima.pisos[0].pe_direito] if cima else [])
+        if cima is not None:
+            p.altura = (cima.cota - p.cota) / p.repeticoes
+            if p.altura <= TOL:
+                avisos.append(f"{p.nome}: cota {p.cota:.2f} m não fica abaixo da de {cima.nome} ({cima.cota:.2f} m)")
+            elif any(abs(pd - p.altura) > TOL for pd in pds if pd > TOL):
+                avisos.append(f"{p.nome}: pés-direitos {sorted(set(pds))} diferentes entre as repetições; adotada a "
+                              f"altura média {p.altura:.3f} m (confira)")
+        else:
+            p.altura = p.pisos[-1].pe_direito if p.pisos[-1].pe_direito > TOL else 3.0
+            avisos.append(f"{p.nome}: planta mais alta, sem piso acima; altura = pé-direito dela, {p.altura:.2f} m "
+                          "(hipótese, D-520)")
+    for p in plantas:
+        p.tipo = tipo_da_planta(p.nome, p.titulo, p.repeticoes)
+    fundacoes = [p for p in plantas if p.tipo == "Fundação"]
+    if com and (not fundacoes or fundacoes[0] is not com[0]):
+        for p in fundacoes:
+            p.tipo = "Outro"
+        com[0].tipo = "Fundação"
+        avisos.append(f"{com[0].nome}: é a planta mais baixa e virou a Fundação do Estructo (D-276)")
+    for p in fundacoes[1:]:
+        if p.tipo == "Fundação":
+            p.tipo = "Outro"
+            avisos.append(f"{p.nome}: só pode haver uma Fundação; tipo «Outro»")
+    return avisos
+
+
+def ler_pasta(pasta: str | Path) -> EdificioPasta:
+    """Plantas da pasta do edifício do TQS (raiz com uma subpasta por planta). Só lê; nunca grava na pasta."""
+    raiz = Path(pasta)
+    if not raiz.is_dir():
+        raise ValueError(f"pasta não encontrada: {raiz}")
+    plantas: list[PlantaPasta] = []
+    for sub in sorted((d for d in raiz.iterdir() if d.is_dir()), key=lambda d: d.name.lower()):
+        ldf = _arquivo(sub, sub.name, "ldf")
+        if ldf is None:
+            continue
+        lst = _arquivo(sub, sub.name, "lst")
+        listagem = ler_listagem_planta(lst.read_bytes()) if lst is not None else None
+        plantas.append(PlantaPasta(sub.name, ldf, listagem))
+    if not plantas:
+        raise ValueError(f"{raiz}: nenhuma planta do TQS (subpasta com <planta>.LDF)")
+    nome = next((p.listagem.edificio for p in plantas if p.listagem and p.listagem.edificio), "") or raiz.name
+    titulo = next((p.listagem.titulo_geral for p in plantas if p.listagem and p.listagem.titulo_geral), "")
+    ed = EdificioPasta(raiz, nome, titulo, plantas)
+    ed.avisos = deduzir_niveis(ed.plantas)
+    return ed
+
+
+def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn: float | None = None):
+    """Edifício do Estructo pelas plantas (com cota, altura, repetições e tipo já conferidos na janela) e a lista
+    de avisos (os da pasta e os da montagem pelo LDF)."""
+    from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
+    from estructo.tqs.ldf import ler_ldf
+    from estructo.unidades import KN_POR_TF
+    fator = KN_POR_TF if fator_tf_kn is None else fator_tf_kn
+    faltam = [p.nome for p in ed.plantas if p.cota is None or p.altura is None]
+    if faltam:
+        raise ValueError(f"informe cota e altura de: {', '.join(faltam)}")
+    tipos_invalidos = [p.nome for p in ed.plantas if p.tipo not in TIPOS_PAVIMENTO]
+    if tipos_invalidos:
+        raise ValueError(f"tipo de pavimento inválido em: {', '.join(tipos_invalidos)}")
+    tabcar, avisos_tabela = ler_tabela_cargas(ed.pasta)
+    plantas = []
+    for p in ed.plantas:
+        # D-521: a tabela da listagem da planta (texto) vale; o TABCAR.DAT (binário) completa e é conferido contra ela
+        tabela = dict(tabcar or {})
+        for nome_carga, perm, acid in (p.listagem.tipos_cargas if p.listagem else ()):
+            antes = tabela.get(nome_carga)
+            if antes is not None and (abs(antes[0] - perm) > 5e-4 or abs(antes[1] - acid) > 5e-4):
+                avisos_tabela.append(f"{p.nome}: carga {nome_carga} na listagem {perm:g}/{acid:g} ≠ TABCAR.DAT "
+                                     f"{antes[0]:g}/{antes[1]:g}; vale a da listagem")
+            tabela[nome_carga] = (perm, acid)
+        plantas.append(PlantaTQS(p.nome, p.tipo, float(p.cota), float(p.altura),
+                                 ler_ldf(p.ldf.read_bytes(), fator, tabela or None, tolerante=True),
+                                 int(p.repeticoes)))
+    edificio, avisos = edificio_de_ldf(nome or ed.nome, plantas, fck)
+    return edificio, [*ed.avisos, *avisos_tabela, *avisos]
+
+
+def ler_tabela_cargas(pasta: str | Path) -> tuple[dict[str, tuple[float, float]] | None, list[str]]:
+    """Tabela de cargas do edifício (TABCAR.DAT da raiz, D-521) no formato das expressões do LDF; sem ela, as
+    cargas dadas por nome ficam fora, com aviso."""
+    from estructo.tqs.tabcar import ler_tabcar, tabela_para_ldf
+    arq = _arquivo(Path(pasta), "TABCAR", "dat")
+    if arq is None:
+        return None, []
+    try:
+        cargas, avisos = ler_tabcar(arq.read_bytes())
+    except ValueError as erro:
+        return None, [f"TABCAR.DAT não lida ({erro}): cargas dadas por nome da tabela ficam fora"]
+    return tabela_para_ldf(cargas), avisos

@@ -34,6 +34,22 @@ RAIO_FACE_PX = 25.0     # ferro pela face: a face é reconhecida a até 25 px do
 Z_OBJETO, Z_SELECAO, Z_GRIP = 0.0, 5.0, 10.0
 # o tracejado da costela na tela: o padrão do Qt (4, 2) × 2,5 (pedido de 22/11/2026)
 ESCALA_TRACEJADO_COSTELA = 2.5
+# o tipo de linha do nível na tela, como sai plotado (pedido do Eng. Rodrigo, 23/11/2026 19h50: «essas linhas
+# auxiliares são do tipo traço curto traço longo, igual como plotado»): o padrão de papel do DXF (saida_folha), em mm,
+# vezes PX_POR_MM_DE_PADRAO pixels (a caneta da tela é cosmética: o padrão fica no mesmo tamanho em qualquer zoom)
+PX_POR_MM_DE_PADRAO = 2.0
+
+
+def padrao_de_linha_na_tela(nome_nivel: str) -> list[float]:
+    """Traços e vãos (px) do tipo de linha do nível; [] = contínua."""
+    from estructo.desenho import saida_folha as sf
+    t = sf.tipo_de_linha_do_nivel(nome_nivel or "")
+    mm = {sf.LINHA_TQS_EIXO: sf.LINHA_TQS_EIXO_PADRAO_MM, sf.LINHA_TQS_LONGA: sf.LINHA_TQS_LONGA_PADRAO_MM,
+          sf.LINHA_TQS: sf.LINHA_TQS_PADRAO_MM, sf.LINHA_TRACEJADA: sf.TRACEJADA_PAPEL_MM,
+          "DASHDOT": (12.0, 6.0, -2.0, 0.5, -2.0)}.get(t)
+    if not mm:
+        return []
+    return [max(abs(v), 0.5) * PX_POR_MM_DE_PADRAO for v in mm[1:]]
 FOLGA_ORDEM = 1e-6     # menor vão de ordem para mais um objeto no meio (z = base + ordem × 1e-6 segue distinto)
 DADO_OBJETO = "objeto"
 # os modos ligados de início: os da planta (SNAPS_PADRAO) sem o "No eixo", que é do eixo das vigas
@@ -321,6 +337,10 @@ class VistaDocumento(VistaDesenho2D):
             if o.primitiva is not None and tracejado_na_tela((self.doc.aplicacao or {}).get("tipo", ""),
                                                              self._nome_do_nivel(o.nivel), "linha"):
                 caneta.setDashPattern([v * ESCALA_TRACEJADO_COSTELA for v in (4.0, 2.0)])  # a costela da pele
+        if o.primitiva is not None and caneta.style() == Qt.PenStyle.SolidLine:
+            padrao = padrao_de_linha_na_tela(self._nome_do_nivel(o.nivel))
+            if padrao:                           # o tipo de linha do nível, como plotado (23/11/2026 19h50)
+                caneta.setDashPattern(padrao)
         if o.tabela is not None:
             item = self._item_da_tabela(o.tabela, QColor(caneta.color()))
         elif o.ferro is not None:

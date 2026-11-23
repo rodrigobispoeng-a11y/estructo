@@ -294,3 +294,17 @@ def test_escala_reposiciona_os_textos_pelo_vao_no_papel():
     assert o["LONGE"].anotacao.pontos[0] == pytest.approx((0.0, 3.0))      # a 60 mm de papel: fica
     h.desfazer()
     assert {x.id: x for x in doc.objetos}["T"].anotacao.pontos[0] == pytest.approx((x0, 0.05))
+
+
+def test_linha_auxiliar_traco_longo_traco_curto_na_tela(qtbot):
+    """Pedido de 23/11/2026 19h50: as linhas auxiliares dos apoios (nível «(traço longo-traço curto TQS)») saem na
+    tela como plotadas: traço de 5 mm, vão de 4, traço de 1, vão de 5 (ESTILO_TQS_0003), em 2 px por mm."""
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    from estructo_ui.desenho2d.documento_vista import VistaDocumento, padrao_de_linha_na_tela
+    assert padrao_de_linha_na_tela("Faces dos apoios (traço longo-traço curto TQS)") == [10.0, 8.0, 2.0, 10.0]
+    assert padrao_de_linha_na_tela("Forma") == []
+    doc = dd.DocumentoDesenho(niveis=[dd.NivelDesenho(234, "Faces dos apoios (traço longo-traço curto TQS)")])
+    doc.objetos.append(dd.ObjetoDesenho(234, Primitiva("Linha", [(0.0, 0.0), (0.0, 3.0)]), id="AUX"))
+    v = VistaDocumento(doc)
+    qtbot.addWidget(v)
+    assert list(v.itens["AUX"].pen().dashPattern()) == [10.0, 8.0, 2.0, 10.0]

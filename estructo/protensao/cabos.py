@@ -275,9 +275,10 @@ def pilares_como_na_passiva(doc, apoios, nomes, escala: int) -> None:
         m, z = (a + b) / 2, min(0.19 * k, (b - a) / 4)
         hat = msp.add_hatch(color=254, dxfattribs={"layer": "PROT-HACHURA"})
         hat.rgb = pdxf.HACHURA_RGB
-        hat.paths.add_polyline_path([(a, y), (b, y), (b, 0.0), (a, 0.0)], is_closed=True)
-        msp.add_lwpolyline([(a, y), (m - z, y), (m - z / 3, y + 0.19 * k), (m + z / 3, y - 0.19 * k), (m + z, y),
-                            (b, y)], dxfattribs={"layer": "PROT-GABARITO"})
+        quebra = [(a, y), (m - z, y), (m - z / 3, y + 0.19 * k), (m + z / 3, y - 0.19 * k), (m + z, y), (b, y)]
+        # a hachura contornada pela linha de quebra (Eng. Rodrigo, 23/11/2026, 16h35 Cuiabá)
+        hat.paths.add_polyline_path([*quebra, (b, 0.0), (a, 0.0)], is_closed=True)
+        msp.add_lwpolyline(quebra, dxfattribs={"layer": "PROT-GABARITO"})
         if i < len(nomes):
             t = msp.add_text(nomes[i], height=vd.T_APOIO * k, dxfattribs={"layer": "PROT-TEXTOS"})
             t.set_placement((b + 0.1 * k, y), align=TextEntityAlignment.BOTTOM_LEFT)

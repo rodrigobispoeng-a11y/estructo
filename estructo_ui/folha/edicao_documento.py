@@ -29,14 +29,19 @@ BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
 BOTOES_FERRO = ("Ferro reto", "Estribo", "Estribo circular", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
                 "Tabela de ferros", "Resumo de aço")                                # P.3g2
 # id do botão no ribbon → nome da ferramenta (`ferramentas_documento.FERRAMENTAS`)
-FERRAMENTA_DO_ID = {"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "dividir_ferro": "Dividir ferro", "unir_ferros": "Unir ferros", "circulo": "Círculo",
+# aba «Protensão» (W.7, 23/11/2026): id do botão → ferramenta de cabos (`protensao.editor.FERRAMENTAS`)
+PROTENSAO_DO_ID = {"prot_eixo": "Eixo", "prot_secao": "Seção", "prot_cota": "Cota", "prot_ancoragem": "Ancoragem",
+                   "prot_encontro": "Encontro", "prot_mover_eixo": "Mover eixo", "prot_mover_secao": "Mover seção",
+                   "prot_camada": "Mover camada", "prot_curva": "Curva", "prot_apagar": "Apagar",
+                   "prot_elevacao": "Elevação do cabo", "prot_trecho": "Trecho reto do cabo"}
+FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()},"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "dividir_ferro": "Dividir ferro", "unir_ferros": "Unir ferros", "circulo": "Círculo",
                     "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
                     "espelhar": "Espelhar", "escalar": "Escalar", "ferro_reto": "Ferro reto", "estribo": "Estribo",
                     "grampo": "Grampo", "ferro_generico": "Ferro genérico", "faixa": "Faixa",
                     "tabela_ferros": "Tabela de ferros", "resumo_aco": "Resumo de aço"}
 
 
-def ribbon_do_editor(extra=(), tipo_documento: str = ""):
+def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = False):
     """O ribbon do editor de armaduras (pedido do Eng. Rodrigo, 22/11/2026): abas Armaduras, Desenhar e Modificar,
     e Exibir, com os ícones do app. `extra`: botões a mais da janela ((texto, nome, ação)), no grupo Histórico."""
     from estructo_ui.ribbon import GRANDE, PEQUENO, AbaRibbon, Etapa, GrupoRibbon, ItemRibbon, Ribbon
@@ -127,7 +132,27 @@ def ribbon_do_editor(extra=(), tipo_documento: str = ""):
                                g("apagar_nivel", "Apagar nível", "apagar"),
                                p("levar_ao_nivel", "Levar ao nível", "camadas"))),
     ))
-    return Ribbon((Etapa(1, "Editor", "armaduras", (armaduras, desenhar, modificar)),), exibir, ())
+    abas = (armaduras, desenhar, modificar)
+    if protendida:                     # viga protendida (pedido do Eng. Rodrigo, 23/11/2026): ferramentas de cabos
+        abas += (AbaRibbon("Protensão", (
+            historico,
+            GrupoRibbon("Cabo médio", (g("prot_elevacao", "Elevação do cabo", "prot_elevacao"),
+                                       g("prot_trecho", "Trecho reto", "prot_trecho"),
+                                       g("prot_restaurar_cabo", "Restaurar cabo", "restaurar"))),
+            GrupoRibbon("Eixos e seções", (g("prot_eixo", "Eixo", "inserir_eixo"),
+                                           g("prot_mover_eixo", "Mover eixo", "mover"),
+                                           g("prot_secao", "Seção", "secoes"),
+                                           g("prot_mover_secao", "Mover seção", "mover"),
+                                           g("prot_cota", "Cota", "cota_alinhada"))),
+            GrupoRibbon("Ancoragens", (g("prot_ancoragem", "Ativa/passiva", "prot_ancoragem"),
+                                       g("prot_camada", "Mover camada", "prot_camada"),
+                                       g("prot_encontro", "Encontro", "prot_encontro"),
+                                       g("prot_curva", "Curva", "prot_curva"))),
+            GrupoRibbon("Detalhe", (g("prot_apagar", "Apagar", "apagar"),
+                                    g("prot_restaurar_detalhe", "Restaurar detalhe", "restaurar_faixas"),
+                                    g("prot_diagramas", "Diagramas", "ver_diagramas"))),
+        )),)
+    return Ribbon((Etapa(1, "Editor", "armaduras", abas),), exibir, ())
 
 
 OPCOES_FERRO = ("bitola", "aco", "marca", "quantidade", "gancho_inicio", "gancho_fim", "lado", "gancho", "espacamento",
@@ -165,9 +190,13 @@ class EdicaoDocumento(EdicaoLaje):
         # pedido do Eng. Rodrigo (22/11/2026): grade de ferramentas em cima, em abas com ícones (o ribbon do app)
         self.opcoes_ferro = {"bitola": 10.0, "aco": "50A", "marca": None, "quantidade": 1, "gancho_inicio": None,
                              "gancho_fim": None, "lado": 1, "gancho": 135, "espacamento": 0.15, "pino": None}
-        self.ribbon = ribbon_do_editor(extra_desfazer, getattr(self.vista.doc, "tipo", "")
-                                       if getattr(self, "vista", None) is not None else "")
+        doc = self.vista.doc if getattr(self, "vista", None) is not None else None
+        self.ribbon = ribbon_do_editor(extra_desfazer, getattr(doc, "tipo", "") if doc is not None else "",
+                                       protendida=isinstance(getattr(doc, "aplicacao", None), dict)
+                                       and "protensao" in doc.aplicacao)
         self.ribbon.setObjectName("ribbonEditorArmaduras")
+        if "Protensão" in self.ribbon.nomes_das_abas():      # a viga protendida abre na aba dos cabos (23/11/2026)
+            self.ribbon.setCurrentIndex(self.ribbon.nomes_das_abas().index("Protensão"))
         coluna.addWidget(self.ribbon)
         self.botoes: dict[str, QToolButton] = {}
         self.grupo = QButtonGroup(self)
@@ -182,6 +211,9 @@ class EdicaoDocumento(EdicaoLaje):
                  "escolher_alojamento": self.escolher_alojamento, "adicionar_grampo": self.adicionar_grampo,
                  "verificar_secao": self.verificar_secao, "efeitos_locais": self.efeitos_locais,
                  **self.acoes_laje(),
+                 "prot_restaurar_cabo": lambda: self.pedir_protensao({"tipo": "restaurar_cabo"}),
+                 "prot_restaurar_detalhe": lambda: self.pedir_protensao({"tipo": "restaurar_detalhe"}),
+                 "prot_diagramas": self.diagramas_da_protendida,
                  **{f"extra{k}": acao for k, (_t, _n, acao) in enumerate(extra_desfazer)}}
         nomes_antigos = {"desfazer": "desfazerDetalhe", "refazer": "refazerDetalhe", "enquadrar": "enquadrarDetalhe",
                          "novo_nivel": "novoNivel", "renomear_nivel": "renomearNivel", "apagar_nivel": "apagarNivel",
@@ -364,6 +396,8 @@ class EdicaoDocumento(EdicaoLaje):
             opcoes["ao_concluir"] = self.ferro_lido
         if nome == "Adicionar corte":
             opcoes["ao_concluir"] = self.corte_em
+        if nome.startswith("Protensão: "):
+            opcoes["ao_concluir"] = lambda pontos, n=nome[len("Protensão: "):]: self.protensao_em(n, pontos)
         if nome == "Barras em círculo":
             opcoes["ao_concluir"] = self.perguntar_quantidade_polar
         if nome == "Grampo manual":
@@ -811,6 +845,34 @@ class EdicaoDocumento(EdicaoLaje):
         if not nome:
             return False
         self.corte_pedido = {"s": round(float(ponto[0]), 3), "nome": nome.strip()}
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
+
+    # --- aba «Protensão» (W.7, 23/11/2026) -------------------------------------------------------------------------
+    def protensao_em(self, ferramenta: str, pontos) -> bool:
+        """Os cliques da ferramenta de cabos viram a ação do editor de cabos do VigaCalc (`protensao.editor.acao`);
+        quem abriu o editor grava na viga (comando `alterar`) e refaz o detalhe pelo cálculo."""
+        from estructo.protensao import editor as ped
+        info = ped.info_do_documento(self.vista.doc)
+        if info is None:
+            erro = (self.vista.doc.aplicacao or {}).get("protensao", {}).get("erro")
+            raise cd.ComandoRecusado(f"Cabos sem detalhe: {erro}" if erro else "O detalhe não tem cabos")
+        try:
+            acao = ped.acao(ferramenta, pontos, info)
+        except ped.ForaDoAlvo as fora:
+            raise cd.ComandoRecusado(str(fora)) from None
+        return self.pedir_protensao(acao)
+
+    def pedir_protensao(self, acao: dict) -> bool:
+        self.protensao_pedido = acao
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
+
+    def diagramas_da_protendida(self) -> bool:
+        """«Diagramas» da aba Protensão: a tela «Diagramas da viga» com a elevação dos cabos (quem abriu o editor)."""
+        self.diagramas_pedido = True
         if hasattr(self, "accept"):
             self.accept()
         return True

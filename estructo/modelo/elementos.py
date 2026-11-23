@@ -337,6 +337,10 @@ class Pilar:
     # «Escolher alojamento» do editor de armaduras (Eng. Rodrigo, 23/11/2026): {lance: {"nx", "ny", "bitola",
     # "bitola_canto"}}, o arranjo retangular escolhido entre os que atendem (`pilares.alojamento`)
     alojamentos: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # «Adicionar grampo» do editor de armaduras (Eng. Rodrigo, 22/11/2026): {lance: {"todas": bool, "pares": [["x"|"y",
+    # k]]}}; "todas": um grampo em cada barra que não é de canto; ("x", k): grampo em pé na k-ésima abscissa das barras
+    # das faces paralelas a x (k de 1 a nx − 2), ("y", k): deitado na k-ésima ordenada (`pilares.armacao`)
+    grampos_editor: dict[str, dict[str, Any]] = field(default_factory=dict)
     cobrimento: float | None = None        # m; None = o do edifício
     ambiente: str = AMBIENTES[0]
     fck: float | None = None               # MPa; None = o da planta ou do edifício

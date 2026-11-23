@@ -75,7 +75,9 @@ def ribbon_do_editor(extra=(), tipo_documento: str = ""):
                                 g("editar_faixa_estribos", "Editar faixa", "editar_faixa_estribos"))),)
           if tipo_documento == "armadura_viga" else ()),
         # grupo do elemento: o pilar troca o alojamento das barras (pedido do Eng. Rodrigo, 23/11/2026)
-        *((GrupoRibbon("Pilar", (g("escolher_alojamento", "Escolher alojamento", "escolher_alojamento"),)),)
+        *((GrupoRibbon("Pilar", (g("escolher_alojamento", "Escolher alojamento", "escolher_alojamento"),
+                                 # grampo em todas as barras (menos os cantos) ou à mão (Eng. Rodrigo, 22/11/2026)
+                                 g("adicionar_grampo", "Adicionar grampo", "adicionar_grampo"))),)
           if tipo_documento == "armadura_pilar" else ()),
     ))
     desenhar = AbaRibbon("Desenhar", (
@@ -147,7 +149,7 @@ class EdicaoDocumento:
                  "apagar_nivel": lambda: self._comando_nivel(cd.apagar_nivel), "levar_ao_nivel": self.levar_ao_nivel,
                  "linha_em_ferro": self.linha_em_ferro, "renumerar": self.renumerar_ferros,
                  "opcoes_ferro": self.escolher_opcoes_ferro, "editar_ferro": self.editar_ferro_selecionado,
-                 "escolher_alojamento": self.escolher_alojamento,
+                 "escolher_alojamento": self.escolher_alojamento, "adicionar_grampo": self.adicionar_grampo,
                  **{f"extra{k}": acao for k, (_t, _n, acao) in enumerate(extra_desfazer)}}
         nomes_antigos = {"desfazer": "desfazerDetalhe", "refazer": "refazerDetalhe", "enquadrar": "enquadrarDetalhe",
                          "novo_nivel": "novoNivel", "renomear_nivel": "renomearNivel", "apagar_nivel": "apagarNivel",
@@ -328,6 +330,8 @@ class EdicaoDocumento:
             opcoes["ao_concluir"] = self.ferro_lido
         if nome == "Adicionar corte":
             opcoes["ao_concluir"] = self.corte_em
+        if nome == "Grampo manual":
+            opcoes["ao_concluir"] = self.grampo_manual
         if nome == "Faixa de estribos":
             opcoes["ao_concluir"] = self.faixa_de_estribos_em
         if nome == "Editar faixa de estribos":
@@ -483,6 +487,79 @@ class EdicaoDocumento:
             return False
         lance_id, arranjo = escolha
         self.alojamento_pedido = (pilar.id, lance_id, arranjo)
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
+
+    def adicionar_grampo(self) -> bool:
+        """«Adicionar grampo» (pedido do Eng. Rodrigo, 22/11/2026): em todas as barras da seção menos as de canto (num
+        lance escolhido) ou à mão, escolhendo as duas barras (ferramenta «Grampo manual», Enter confirma)."""
+        pilar = self.pilar_do_detalhe()
+        dono = self.parent()
+        if pilar is None or not hasattr(dono, "lances_do_pilar"):
+            self.mensagem.setText("Adicionar grampo: o detalhe não é de um pilar do modelo")
+            return False
+        modo = self.perguntar_modo_grampo()
+        if modo == "manual":
+            return self.usar("Grampo manual")
+        if modo != "todas":
+            return False
+        lances = [(lid, rot) for lid, rot, arr in dono.lances_do_pilar(self.edificio, pilar)
+                  if getattr(arr, "nx", None) is not None]
+        if not lances:
+            self.mensagem.setText(f"Adicionar grampo: {pilar.nome} sem lance retangular dimensionado")
+            return False
+        lance_id = lances[0][0] if len(lances) == 1 else self.perguntar_lance_grampo(lances)
+        if lance_id is None:
+            return False
+        self.grampo_pedido = (pilar.id, lance_id, {"todas": True})
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
+
+    def perguntar_modo_grampo(self) -> str | None:
+        """«todas», «manual» ou None (gancho dos testes)."""
+        from PySide6.QtWidgets import QMessageBox
+        caixa = QMessageBox(QMessageBox.Icon.Question, "Adicionar grampo", "Onde adicionar os grampos?",
+                            QMessageBox.StandardButton.Cancel, self)
+        todas = caixa.addButton("Em todas as barras (exceto as de canto)", QMessageBox.ButtonRole.AcceptRole)
+        manual = caixa.addButton("Manual: escolher as duas barras", QMessageBox.ButtonRole.AcceptRole)
+        caixa.exec()
+        return "todas" if caixa.clickedButton() is todas else "manual" if caixa.clickedButton() is manual else None
+
+    def perguntar_lance_grampo(self, lances) -> str | None:
+        from PySide6.QtWidgets import QInputDialog
+        rotulos = [r for _l, r in lances]
+        t, ok = QInputDialog.getItem(self, "Adicionar grampo", "Lance:", rotulos, 0, False)
+        return lances[rotulos.index(t)][0] if ok else None
+
+    def grampo_manual(self, ids) -> bool | str:
+        """As duas barras escolhidas na seção: em faces opostas e alinhadas (a mesma abscissa nas faces de cima e de
+        baixo, ou a mesma ordenada nas laterais); grava no pilar e quem abriu o editor refaz o detalhe. Devolve o
+        motivo quando recusa."""
+        mapa = (self.vista.doc.aplicacao or {}).get("barras_secao") or {}
+        a, b = (mapa.get(i) for i in ids)
+        if a is None or b is None:
+            return "clique nas barras da seção do pilar"
+        if a["lance"] != b["lance"]:
+            return "as duas barras precisam ser da mesma seção (do mesmo lance)"
+        nx, ny = a["nx"], a["ny"]
+
+        def faces(q):
+            return ({"baixo"} if q["j"] == 0 else set()) | ({"cima"} if q["j"] == ny - 1 else set()) | \
+                ({"esquerda"} if q["i"] == 0 else set()) | ({"direita"} if q["i"] == nx - 1 else set())
+        if faces(a) & faces(b):
+            return "as duas barras estão na mesma face; o grampo liga barras de faces opostas"
+        if a["i"] == b["i"] and 0 < a["i"] < nx - 1 and {a["j"], b["j"]} == {0, ny - 1}:
+            par = ("y" if a["girada"] else "x", a["i"])               # em pé no desenho
+        elif a["j"] == b["j"] and 0 < a["j"] < ny - 1 and {a["i"], b["i"]} == {0, nx - 1}:
+            par = ("x" if a["girada"] else "y", a["j"])               # deitado no desenho
+        else:
+            return "as duas barras precisam estar alinhadas em faces opostas (o grampo atravessa a seção reto)"
+        pilar = self.pilar_do_detalhe()
+        if pilar is None:
+            return "o detalhe não é de um pilar do modelo"
+        self.grampo_pedido = (pilar.id, a["lance"], {"par": list(par)})
         if hasattr(self, "accept"):
             self.accept()
         return True

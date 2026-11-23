@@ -1306,6 +1306,7 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
         # «Adicionar corte» do editor (Eng. Rodrigo, 23/11/2026): os pedidos depois dos automáticos, ao longo da viga
         escolhidos += sorted((c for c in v.cortes if c.secao == am.CORTE_PEDIDO and c.barras), key=lambda c: c.s)
         desenhados = []
+        chamadas: list = []                    # [estribo do croqui, centro da chamada, base da última linha]
         for i, corte in enumerate(escolhidos):
             letra = corte.rotulo.split("-")[0] if corte.secao == am.CORTE_PEDIDO else chr(ord("A") + i)
             n0 = len(d.objetos)
@@ -1315,8 +1316,9 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
             est = next((e for e in arm.estribos if arm.marca(e) == corte.estribo), None)
             proximo = xr + DX_CORTE
             if est is not None:
-                v.forma_estribo(est, xe, _yb)
+                y_ch, _y = v.forma_estribo(est, xe, _yb)
                 centro, wl = v.chamada_estribo        # a chamada do estribo seguinte (mesma largura) não encosta nesta
+                chamadas.append([est, centro, y_ch])
                 proximo = max(proximo, centro + wl + 0.8 - (centro - x_c), v.forma_direita + DX_CORTE)
             desenhados += getattr(v, "formas_desenhadas", [est]) if est is not None else [est]
             x_c = proximo
@@ -1326,6 +1328,15 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
             if e.suspensao or e.papel or arm.marca(e) in marcas or not desenhados:
                 continue
             marcas.add(arm.marca(e))
+            # mesma forma de um croqui já desenhado (Eng. Rodrigo, 22/11/2026: «como o estribo mantém a mesma
+            # dimensão, apenas adicione o texto da nova faixa abaixo do existente»): só a chamada, embaixo da dele
+            igual = next((c for c in chamadas if _mesma_forma(c[0], e)), None)
+            if igual is not None:
+                total = sum(x.qtd for x in arm.estribos if arm.marca(x) == arm.marca(e))
+                linha = [str(total), f"N{arm.marca(e)}", f"ø {texto_bitola(e.phi)}", f"C={e.comprimento}"]
+                igual[2] -= 0.3
+                d.palavras(N_TEXTOS_ARMACAO, linha, (igual[1] - pd.comprimento_linha(linha) / 2, igual[2]))
+                continue
             v.forma_estribo(e, x_c, _yb)
             centro, wl = v.chamada_estribo
             desenhados += getattr(v, "formas_desenhadas", [e])
@@ -1375,6 +1386,12 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
 
 
 ESTRIBOS_DA_APLICACAO = "estribos"
+
+
+def _mesma_forma(a: am.EstriboViga, b: am.EstriboViga) -> bool:
+    """O croqui de `a` serve para `b`: as mesmas medidas, ramos e tipo (a bitola e o espaçamento podem mudar)."""
+    return (abs(a.b - b.b) < 1e-6 and abs(a.h - b.h) < 1e-6 and a.ramos == b.ramos and a.aberto == b.aberto
+            and a.fechado == b.fechado and a.em_c == b.em_c and a.papel == b.papel)
 
 
 def furo_do_retangulo(doc, viga, furos_existentes, a, b, circular: bool = False):

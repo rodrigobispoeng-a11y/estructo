@@ -104,3 +104,21 @@ def test_editar_faixa_pela_janela(janela, qtbot):
     ed_j.vista.clicar_ponto((1.5, topo - 0.25))
     assert vistas == [(5.0, 16.5)]
     assert ed_j.juntar_pedido == {"modo": "editar_estribo", "s": 1.5, "phi": 8.0, "espacamento": 10.0}
+
+
+def test_faixa_com_a_mesma_forma_so_ganha_a_chamada_embaixo(janela, qtbot):
+    """Pedido do Eng. Rodrigo (22/11/2026): o estribo da faixa nova tem as mesmas medidas (14 × 44), então não ganha
+    croqui próprio; a chamada dele («10 N6 ø 8») entra embaixo da do N5 («24 N5 ø 5», 6 + 18)."""
+    ed, v, doc, ed_j = _editor(janela, qtbot)
+    janela.confirmar_detalhar = lambda texto: True
+    assert janela.aplicar_edicao_armadura(ed, doc, {"modo": "faixa_estribo", "s0": 1.0, "s1": 2.0})
+    assert janela.aplicar_edicao_armadura(ed, doc, {"modo": "editar_estribo", "s": 1.5, "phi": 8.0,
+                                                    "espacamento": 10.0})
+    t = [(o.anotacao.texto, o.anotacao.pontos[0]) for o in doc.objetos
+         if o.anotacao is not None and o.anotacao.tipo == "Texto"]
+    y_n5 = next(p[1] for x, p in t if x == "N5" and any(z == "24" and abs(q[1] - p[1]) < 1e-6 for z, q in t))
+    y_n6 = next(p[1] for x, p in t if x == "N6" and any(z == "10" and abs(q[1] - p[1]) < 1e-6 for z, q in t))
+    assert y_n6 < y_n5
+    formas = [o for o in doc.objetos if o.ferro is not None and o.ferro.tipo == "estribo"
+              and getattr(o.ferro, "forma_desenhada", True)]
+    assert len(formas) == 1                                  # um croqui só

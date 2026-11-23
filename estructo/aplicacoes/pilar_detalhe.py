@@ -138,6 +138,7 @@ class _Det:
         self.E, self.S, self.estilo = E, S, estilo
         self.m = E / 100.0                     # m do documento por cm de papel
         self.objetos: list = []
+        self.barras_secao: dict = {}           # id do símbolo da barra na seção → lance e índices (editor, 22/11)
 
     def p(self, v_cm: float) -> float:
         return v_cm * self.m
@@ -347,6 +348,12 @@ def _secao_deitada(la, arranjo):
     return la.b, la.h, nx, ny, False
 
 
+def _indice_na_face(v: float, eixos) -> int:
+    """O índice da abscissa (ou ordenada) `v` entre os eixos das barras (a mais perto); as barras do meio das faces
+    perpendiculares ficam no cobrimento (`di`), perto do 0 ou do último."""
+    return min(range(len(eixos)), key=lambda m: abs(eixos[m] - v))
+
+
 def _pontos_barras(B, H, nx, ny, c, phi_t_mm, phi_mm, phi_c_mm, tangente: float | None = None):
     """Eixos das barras (m, canto de baixo à esquerda da seção na origem): os cantos com a bitola de canto, as do meio
     igualmente espaçadas entre os eixos dos cantos, encostadas no estribo (como o `ArranjoRetangular.barras`). Devolve
@@ -544,10 +551,15 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
         c3, m3, _x3, _y3 = _pontos_barras(Bm, Hm, ax, ay, c, la_cima.estribo_mm, la_cima.bitola_mm,
                                            la_cima.bitola_mm, tg)
         mortos = set(_sem_par(cantos + meios, c3 + m3, n_morre))
-    for k, q in enumerate(cantos):
-        d.simbolo((d.sec(q[0]), d.sec(q[1])), "cheia" if k in mortos else "engarrafa" if k in dobrados else sb0)
-    for k, q in enumerate(meios, start=len(cantos)):
-        d.simbolo((d.sec(q[0]), d.sec(q[1])), "cheia" if k in mortos else "engarrafa" if k in dobrados else sb1)
+    for k, q in enumerate(cantos + meios):
+        n0 = len(d.objetos)
+        d.simbolo((d.sec(q[0]), d.sec(q[1])), "cheia" if k in mortos else "engarrafa" if k in dobrados
+                  else sb0 if k < len(cantos) else sb1)
+        # a barra na seção para o «Adicionar grampo» do editor (22/11/2026): índices da abscissa e da ordenada no
+        # desenho (cantos 0 e n − 1) e o lance
+        d.barras_secao[d.objetos[n0].id] = {"lance": getattr(la, "lance_id", "") or la.nivel, "nivel": la.nivel,
+                                            "i": _indice_na_face(q[0], xs), "j": _indice_na_face(q[1], ys),
+                                            "nx": len(xs), "ny": len(ys), "girada": bool(girada)}
     if esperas and la_cima is not None and la_cima.arranjo is not None:
         Bc_m, Hc_m = (la_cima.h, la_cima.b) if girada else (la_cima.b, la_cima.h)
         acx, acy = (la_cima.arranjo[1], la_cima.arranjo[0]) if girada else la_cima.arranjo
@@ -576,6 +588,14 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
                 d.linha(N_NA_SECAO, (x + dentro, y), (x + dentro, y + perna_g))
     em_x = sorted({round(pontos[i][0], 9) for i in sem if xs[0] + 1e-9 < pontos[i][0] < xs[-1] - 1e-9})
     em_y = sorted({round(pontos[i][1], 9) for i in sem if ys[0] + 1e-9 < pontos[i][1] < ys[-1] - 1e-9})
+    # os grampos do editor (Eng. Rodrigo, 22/11/2026), no referencial do lance: com a seção girada, o em pé do lance
+    # fica deitado no desenho
+    if getattr(la, "arranjo", None) is not None and (getattr(la, "grampos_todas", False)
+                                                     or getattr(la, "grampos_extra", ())):
+        k_pe, k_dei = ar.indices_de_grampos(la, set(), set())
+        k_x, k_y = (k_dei, k_pe) if girada else (k_pe, k_dei)
+        em_x = sorted({*em_x, *(round(xs[k], 9) for k in k_x if 0 < k < len(xs) - 1)})
+        em_y = sorted({*em_y, *(round(ys[k], 9) for k in k_y if 0 < k < len(ys) - 1)})
     if grampos:
         y1, y2 = d.sec(ys[0]), d.sec(ys[-1])
         for v in em_x:
@@ -1378,7 +1398,8 @@ def _documento(nome, titulo, d: _Det, E, S, modelo, aplicacao) -> dd.DocumentoDe
     doc = dd.DocumentoDesenho(tipo="armadura_pilar", nome=nome, escala=E,
                               niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=d.objetos)
     doc.aplicacao = {"tipo": aplicacao.pop("tipo", "pilar"), "formato": FORMATO_TQS, "escala": E, "escala_secao": S,
-                     "modelo": modelo, "titulo": titulo, "objetos": [o.id for o in doc.objetos], **aplicacao}
+                     "modelo": modelo, "titulo": titulo, "objetos": [o.id for o in doc.objetos],
+                     "barras_secao": dict(d.barras_secao), **aplicacao}
     return doc
 
 
@@ -1557,6 +1578,7 @@ def numeracao_do_lance(arm, nivel: str | None = None):
 def _anexar(d: _Det, g: _Det, dx: float, dy: float) -> None:
     _mover(g.objetos, d.p(dx), d.p(dy))
     d.objetos += g.objetos
+    d.barras_secao.update(g.barras_secao)
 
 
 GAP_COTA_LONGA = 0.6     # prumada: espaço a mais à esquerda da barra engarrafada ou do chumbador (cota à esquerda)

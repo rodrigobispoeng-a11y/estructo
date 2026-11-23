@@ -512,6 +512,71 @@ class _LerFerro(Ferramenta):
         return None
 
 
-FERRAMENTAS_FERRO = {c.nome: c for c in (_LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _TabelaFerros,
+def barra_da_secao_perto(doc, ponto, raio: float, fora=()) -> str | None:
+    """O id do símbolo de barra da seção do pilar (`aplicacao["barras_secao"]`) mais perto do ponto, até `raio` (m do
+    documento); None se não há."""
+    mapa = (doc.aplicacao or {}).get("barras_secao") if isinstance(doc.aplicacao, dict) else None
+    if not mapa:
+        return None
+    melhor = None
+    for o in doc.objetos:
+        if o.id not in mapa or o.id in fora:
+            continue
+        g = dd.geometria(o)
+        if g is None or not g.pontos:
+            continue
+        dist = math.dist(g.pontos[0], ponto)
+        if dist <= raio and (melhor is None or dist < melhor[0]):
+            melhor = (dist, o.id)
+    return melhor[1] if melhor else None
+
+
+class _GrampoManual(Ferramenta):
+    """«Adicionar grampo» manual no pilar (pedido do Eng. Rodrigo, 22/11/2026): escolhe as duas barras da seção que o
+    grampo liga (clique, ou Shift + clique) e Enter confirma; só de dois em dois. `ao_concluir(ids)` valida as faces
+    e grava no pilar (devolve o motivo, texto, quando recusa)."""
+    nome = "Grampo manual"
+    pedidos = ("Primeira barra do grampo", "Segunda barra (na face oposta)", "Enter para adicionar o grampo")
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_concluir=None, **_outras) -> None:
+        super().__init__(nivel)
+        self.ao_concluir = ao_concluir
+        self.ids: list[str] = []
+
+    @property
+    def pedido(self) -> str:
+        return self.pedidos[min(len(self.ids), 2)]
+
+    def clicar(self, doc, selecionados, ponto):
+        raio = 0.3 * doc.escala / 100.0                  # 3 mm de papel
+        i = barra_da_secao_perto(doc, _ponto(ponto), raio)
+        if i is None:
+            raise cd.ComandoRecusado("clique numa barra da seção do pilar")
+        if i in self.ids:
+            raise cd.ComandoRecusado("essa barra já foi escolhida")
+        if len(self.ids) >= 2:
+            raise cd.ComandoRecusado("o grampo liga só dois ferros; Enter confirma os dois escolhidos")
+        self.ids.append(i)
+        return None
+
+    def desfazer_ponto(self) -> None:
+        if self.ids:
+            self.ids.pop()
+
+    def previa(self, cursor):
+        return []
+
+    def concluir(self, doc):
+        self.terminou = True
+        if len(self.ids) == 2 and self.ao_concluir is not None:
+            r = self.ao_concluir(list(self.ids))
+            if isinstance(r, str):                       # recusado (mesma face, não alinhadas): escolhe a 2ª de novo
+                self.ids.pop()
+                self.terminou = False
+                raise cd.ComandoRecusado(r)
+        return None
+
+
+FERRAMENTAS_FERRO = {c.nome: c for c in (_GrampoManual, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _TabelaFerros,
                                          _ResumoAco, _JuntarFerros, _AgruparFerros)}
 FERRAMENTAS.update(FERRAMENTAS_FERRO)

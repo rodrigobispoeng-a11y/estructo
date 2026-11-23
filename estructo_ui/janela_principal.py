@@ -6572,6 +6572,9 @@ class JanelaPrincipal(QMainWindow):
         alojamento = getattr(janela, "alojamento_pedido", None)
         if alojamento and self.aplicar_alojamento(edificio, *alojamento):   # «Escolher alojamento» (23/11/2026)
             return self.abrir_documento_do_projeto(edificio, doc.id)
+        grampo = getattr(janela, "grampo_pedido", None)
+        if grampo and self.aplicar_grampo(edificio, *grampo):             # «Adicionar grampo» (22/11/2026)
+            return self.abrir_documento_do_projeto(edificio, doc.id)
         corte = getattr(janela, "corte_pedido", None)
         if corte and self.adicionar_corte_na_viga(edificio, doc, corte):    # «Adicionar corte» (23/11/2026)
             return self.abrir_documento_do_projeto(edificio, doc.id)
@@ -6637,6 +6640,27 @@ class JanelaPrincipal(QMainWindow):
         if not self._executar_dominio(cm.alterar(edificio, pilar.id, alojamentos=novos)):
             return False
         if self.dimensionar_pilares(mostrar=False) is None:
+            return False
+        return self.detalhar_elementos(("pilares",)) is not None
+
+    def aplicar_grampo(self, edificio, pilar_id: str, lance_id: str, pedido: dict) -> bool:
+        """«Adicionar grampo» (pedido do Eng. Rodrigo, 22/11/2026): em todas as barras menos as de canto
+        (`{"todas": True}`) ou o par escolhido à mão (`{"par": ["x" | "y", k]}`) entra no pilar (comando `alterar`, com
+        desfazer) e os detalhes dos pilares são refeitos (o grampo não muda o dimensionamento)."""
+        from estructo.modelo import comandos as cm
+        pilar = next((p for p in edificio.pilares if p.id == pilar_id), None)
+        if pilar is None:
+            return False
+        atual = dict((pilar.grampos_editor or {}).get(lance_id) or {})
+        if pedido.get("todas"):
+            atual["todas"] = True
+        if pedido.get("par"):
+            pares = [list(p) for p in atual.get("pares", [])]
+            if list(pedido["par"]) not in pares:
+                pares.append(list(pedido["par"]))
+            atual["pares"] = pares
+        novos = {**(pilar.grampos_editor or {}), lance_id: atual}
+        if not self._executar_dominio(cm.alterar(edificio, pilar.id, grampos_editor=novos)):
             return False
         return self.detalhar_elementos(("pilares",)) is not None
 

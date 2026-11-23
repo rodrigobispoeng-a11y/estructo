@@ -188,6 +188,12 @@ class LanceArmacao:
     # canto de baixo à esquerda da seção (m) num referencial comum aos lances do pilar (fatia 5 de pilares,
     # 20/11/2026): a redução, o aumento, a rotação (b e h trocados) e o deslocamento da seção entre lances
     origem: tuple = (0.0, 0.0)
+    # «Adicionar grampo» do editor (Eng. Rodrigo, 22/11/2026): o id do lance no modelo, grampo em toda barra que não é
+    # de canto e os grampos pedidos à mão, (("x" | "y", k), ...) com k a abscissa (em pé) ou a ordenada (deitado) da
+    # barra intermediária, de 1 a nx − 2 ou ny − 2 (`indices_de_grampos`)
+    lance_id: str = ""
+    grampos_todas: bool = False
+    grampos_extra: tuple = ()
 
     @property
     def altura(self) -> float:
@@ -428,6 +434,23 @@ def grampos_em_toda_barra(la: LanceArmacao, cobrimento: float) -> list[float]:
     return [la.h - 2.0 * cobrimento] * max(0, nx - 2) + [la.b - 2.0 * cobrimento] * max(0, ny - 2)
 
 
+def indices_de_grampos(la: LanceArmacao, em_pe: set, deitados: set) -> tuple[set, set]:
+    """Os grampos do cálculo (índices k das abscissas `em_pe` e das ordenadas `deitados`, 1 a nx − 2 e 1 a ny − 2) com
+    os do editor (`grampos_todas`, `grampos_extra`): (em pé, deitados), sem repetir."""
+    nx, ny = la.arranjo
+    em_pe, deitados = set(em_pe), set(deitados)
+    if la.grampos_todas:
+        em_pe |= set(range(1, nx - 1))
+        deitados |= set(range(1, ny - 1))
+    for eixo, k in la.grampos_extra:
+        k = int(k)
+        if eixo == "x" and 1 <= k <= nx - 2:
+            em_pe.add(k)
+        elif eixo == "y" and 1 <= k <= ny - 2:
+            deitados.add(k)
+    return em_pe, deitados
+
+
 def grampos_por_camada(la: LanceArmacao, cobrimento: float) -> list[float]:
     """Medida externa (m) de cada grampo de uma camada de estribos do lance pela 18.2.4 (U.13e1): as barras sem a
     proteção do estribo (`transversal.barras_sem_protecao`, 20φt do canto) ganham um grampo que atravessa a seção e
@@ -445,6 +468,10 @@ def grampos_por_camada(la: LanceArmacao, cobrimento: float) -> list[float]:
     em_pe = {round(barras[i].x, 6) for i in sem if abs(abs(barras[i].y) - ay) < 1e-6 and abs(abs(barras[i].x) - ax) > 1e-6}
     deitados = {round(barras[i].y, 6) for i in sem if abs(abs(barras[i].x) - ax) < 1e-6
                 and abs(abs(barras[i].y) - ay) > 1e-6}
+    # em índices (a k-ésima abscissa ou ordenada das barras) para juntar os grampos do editor
+    xs = sorted({round(bb.x, 6) for bb in barras if abs(abs(bb.y) - ay) < 1e-6})
+    ys = sorted({round(bb.y, 6) for bb in barras if abs(abs(bb.x) - ax) < 1e-6})
+    em_pe, deitados = indices_de_grampos(la, {xs.index(x) for x in em_pe}, {ys.index(y) for y in deitados})
     return [la.h - 2.0 * cobrimento] * len(em_pe) + [la.b - 2.0 * cobrimento] * len(deitados)
 
 

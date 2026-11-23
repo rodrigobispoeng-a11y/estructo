@@ -96,6 +96,7 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
         self.igualar_pedido = False
         self.tipo_estribo_pedido = None        # janela do estribo: o tipo novo (quem abriu troca e refaz)
         self.juntar_pedido = None              # «Juntar ferros»/«Agrupar» na viga: a edição (quem abriu refaz)
+        self.grampo_pedido = None              # «Adicionar grampo» no pilar: (pilar, lance, pedido)
         self.furo_pedido = None
         self.corte_pedido = None
         self.alojamento_pedido = None          # «Escolher alojamento»: (pilar, lance, arranjo); quem abriu refaz               # «Adicionar corte»: {"s", "nome"}; quem abriu grava na viga e refaz

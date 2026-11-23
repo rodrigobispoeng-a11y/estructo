@@ -92,7 +92,7 @@ def test_caso_padrao_a_mao():
     tr = arm.peca("transversal")
     assert (tr.marca, tr.quantidade, tr.comprimento_cm, tr.espacamento) == (7, 54, 110, 0.0)
     # o estribo do 2º espelho: x de X1 + 30 + c a X1 + 30 + h − c; y de 17,5 − 12 + 2,5 a 35 − 2,5 (s a partir de X1)
-    assert arm.geo["er"][0] == pytest.approx([(0.325, 0.08), (0.395, 0.08), (0.395, 0.325), (0.325, 0.325)])
+    assert [v for q in arm.geo["er"][0] for v in q] == pytest.approx([0.325, 0.08, 0.395, 0.08, 0.395, 0.325, 0.325, 0.325])
 
 
 @pytest.mark.parametrize("cs,chamadas", ROTINA)

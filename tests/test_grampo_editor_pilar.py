@@ -126,3 +126,48 @@ def test_grampo_em_todas_as_barras(janela, qtbot):
     assert ed_j.grampo_pedido == (p.id, lance, {"todas": True})
     assert janela.aplicar_grampo(ed, *ed_j.grampo_pedido)
     assert p.grampos_editor == {lance: {"todas": True}}
+
+
+def test_grampo_inclinado_contra_a_conta():
+    """40 × 30 (4, 3), φ12,5, φt 6,3, c = 2,5: eixos a 20 − 3,755 = 16,245 e 15 − 3,755 = 11,245 cm do centro; abscissas
+    −16,245, −5,415, 5,415, 16,245 (passo 32,49/3 = 10,83) e ordenadas −11,245, 0, 11,245. Da 2ª barra de baixo
+    (−5,415; −11,245) à do meio da face direita (16,245; 0): √(21,66² + 11,245²) = 24,405; + φ + 2φt = 24,405 + 1,25 +
+    1,26 = 26,915 → 27 cm (para cima, D-513)."""
+    la = dataclasses.replace(_la(0.40, 0.30, 10, (4, 3)), grampos_extra=(("d", 1, 0, 3, 1),))
+    assert ar.grampos_por_camada(la, 0.025) == pytest.approx([0.27])
+    assert ar.grampos_em_toda_barra(la, 0.025)[-1] == pytest.approx(0.27)
+
+
+def test_croqui_do_grampo_deitado_entre_a_legenda_e_o_estribo():
+    """Pedido de 22/11/2026: o grampo deitado na seção (medida 40 − 5 = 35) desenhado deitado, abaixo da legenda das
+    longitudinais e acima do croqui do estribo."""
+    from estructo.aplicacoes import pilar_detalhe as pdt
+    la = dataclasses.replace(_la(0.40, 0.30, 10, (4, 3)), grampos_todas=True)
+    arm = ar.armar_pilar([la], fck=30.0, cobrimento=0.025, prolongamento_topo=0.0, embutimento_arranque=0.60,
+                         aco_estribo="CA-50")
+    doc = pdt.documentos("P9", [la], arm, nivel_base="FUND", cobrimento=0.025, modelo=pdt.MODELO_LANCE,
+                         aco_estribo="CA-50")[0]
+    grampos = [o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.tipo == "grampo"]
+    deitado = next(f for f in grampos if max(p[0] for p in f.pontos) - min(p[0] for p in f.pontos)
+                   > 3 * (max(p[1] for p in f.pontos) - min(p[1] for p in f.pontos)))
+    est = next(o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.tipo == "estribo")
+    leg = next(o.anotacao.pontos[0][1] for o in doc.objetos if o.anotacao is not None and o.anotacao.texto == "N1")
+    assert max(p[1] for p in est.pontos) < min(p[1] for p in deitado.pontos) < max(p[1] for p in deitado.pontos) < leg
+    assert pdt.sobreposicoes(doc) == []
+
+
+def test_grampo_manual_inclinado(janela, qtbot):
+    ed, p, doc, ed_j = _editor(janela, qtbot)
+    mapa = doc.aplicacao["barras_secao"]
+    nx, ny = 3, 2
+    def barra(i, j):
+        return next(k for k, v in mapa.items() if (v["i"], v["j"]) == (i, j))
+    a, b = barra(0, 0), barra(1, ny - 1)                    # canto de baixo à esquerda e o meio de cima
+    ed_j.perguntar_modo_grampo = lambda: "manual"
+    ed_j.adicionar_grampo()
+    ed_j.vista.clicar_ponto(_centro(doc, a))
+    ed_j.vista.clicar_ponto(_centro(doc, b))
+    ed_j.vista.concluir_ferramenta()
+    g = mapa[a]["girada"]
+    esperado = ("d", 0, 0, ny - 1, 1) if g else ("d", 0, 0, 1, ny - 1)
+    assert ed_j.grampo_pedido == (p.id, mapa[a]["lance"], {"par": list(esperado)})

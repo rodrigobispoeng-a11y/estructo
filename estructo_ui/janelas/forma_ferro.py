@@ -23,6 +23,7 @@ from estructo.desenho.ferros import BITOLAS, texto_bitola
 LOCAL_BR = QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil)
 FUNDO, FERRO, COTA, TEXTO = QColor("#000000"), QColor("#00FFFF"), QColor("#00FF00"), QColor("#FFFF00")
 PREVIA = QColor("#FF00FF")              # a dobra nova em prévia (magenta, a cor de «editado» da tela)
+NIVEL = QColor("#808080")               # pisos de referência no ferro do pilar (cinza médio, discreto)
 
 
 def _br(v: float, casas: int = 0) -> str:
@@ -57,6 +58,11 @@ class DesenhoFerro(QWidget):
         self.previa_dobra = None          # (ponta, ângulo, medida_cm, ponto inicial e final na tela)
         self.editavel: set[int] = set()   # trechos cuja cota abre o campo (não os ganchos nem o estribo)
         self._arrasto = None
+        # ferro longitudinal de pilar (pedido do Eng. Rodrigo, 22/11/2026): escala vertical reduzida (a altura vale
+        # `fator_vertical` da horizontal) e os pisos de baixo e de cima como linhas de referência em cinza médio, com a
+        # cota do quanto a ponta passa de cada um
+        self.fator_vertical = 1.0
+        self.niveis: list[tuple[float, str]] = []      # (cota em m, no referencial do ferro; nome)
         # «Enquadrar» no canto de cima à direita (pedido do Eng. Rodrigo, 22/11/2026); duplo clique na roda também
         self.botao_enquadrar = QToolButton(self)
         self.botao_enquadrar.setObjectName("enquadrarFormaFerro")
@@ -100,23 +106,45 @@ class DesenhoFerro(QWidget):
         return [(x / k, y / k) for x, y in f.pontos]
 
     def _transformacao(self):
+        """(escala horizontal em px/m, centro real x e y, centro na tela); a vertical é `esc · fator_vertical`."""
         pts = self._pontos_reais()
-        xs, ys = [x for x, _ in pts], [y for _, y in pts]
+        xs, ys = [x for x, _ in pts], [y for _, y in pts] + [c for c, _n in self.niveis]
         larg, alt = max(max(xs) - min(xs), 1e-3), max(max(ys) - min(ys), 1e-3)
+        fv = self.fator_vertical
         margem = 70.0
         area = QRectF(margem, margem + 20, self.width() - 2 * margem, self.height() - 2 * margem - 20)
-        esc = min(area.width() / larg, area.height() / alt) * self.zoom
+        esc = min(area.width() / larg, area.height() / (alt * fv)) * self.zoom
         cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
         centro = area.center() + self.desloc
         return esc, cx, cy, centro
 
     def tela(self, q) -> QPointF:
         esc, cx, cy, centro = self._transformacao()
-        return QPointF(centro.x() + (q[0] - cx) * esc, centro.y() - (q[1] - cy) * esc)
+        return QPointF(centro.x() + (q[0] - cx) * esc, centro.y() - (q[1] - cy) * esc * self.fator_vertical)
 
     def real(self, p: QPointF) -> tuple[float, float]:
         esc, cx, cy, centro = self._transformacao()
-        return (cx + (p.x() - centro.x()) / esc, cy - (p.y() - centro.y()) / esc)
+        return (cx + (p.x() - centro.x()) / esc, cy - (p.y() - centro.y()) / (esc * self.fator_vertical))
+
+    def mostrar_niveis(self, niveis, fator_vertical: float = 0.25) -> None:
+        """Os pisos (cota, nome) mais perto de cada ponta do ferro, e a escala vertical reduzida."""
+        self.fator_vertical = fator_vertical
+        self.niveis = pisos_do_ferro(self._pontos_reais(), niveis) if self.ferro is not None else []
+        self.update()
+
+    def passagens(self) -> list[tuple[float, float, float]]:
+        """(cota do piso, cota da ponta, medida em cm) de cada ponta que cruza o piso: quanto passa acima do de cima e
+        abaixo do de baixo."""
+        if self.ferro is None or not self.niveis:
+            return []
+        ys = [y for _x, y in self._pontos_reais()]
+        saida = []
+        baixo, cima = self.niveis[0][0], self.niveis[-1][0]
+        if min(ys) < baixo - 0.005:
+            saida.append((baixo, min(ys), round((baixo - min(ys)) * 100.0, 1)))
+        if len(self.niveis) > 1 and max(ys) > cima + 0.005:
+            saida.append((cima, max(ys), round((max(ys) - cima) * 100.0, 1)))
+        return saida
 
     def _cotas(self):
         """(trecho, início e fim na tela, normal para fora, posição do texto, texto, caixa clicável) de cada cota."""
@@ -240,6 +268,30 @@ class DesenhoFerro(QWidget):
         if passos:
             self.ampliar(1.2 ** passos, evento.position())
 
+    def _pintar_niveis(self, p: QPainter, pts) -> None:
+        """Os pisos em linha fina cinza médio, com o nome à esquerda, e a cota de quanto a ponta passa de cada um, à
+        direita da barra."""
+        if not self.niveis:
+            return
+        fonte = QFont(self.font())
+        fonte.setPointSizeF(9.0)
+        p.setFont(fonte)
+        for cota, nome in self.niveis:
+            y = self.tela((0.0, cota)).y()
+            p.setPen(QPen(NIVEL, 1))
+            p.drawLine(QPointF(8, y), QPointF(self.width() - 8, y))
+            p.drawText(QRectF(10, y - 18, 200, 16), Qt.AlignmentFlag.AlignLeft, nome)
+        x_dir = max(self.tela(q).x() for q in pts) + 40
+        for piso, ponta, medida in self.passagens():
+            a, b = QPointF(x_dir, self.tela((0.0, piso)).y()), QPointF(x_dir, self.tela((0.0, ponta)).y())
+            p.setPen(QPen(COTA, 1))
+            p.drawLine(a, b)
+            for q in (a, b):
+                p.drawLine(q + QPointF(-5, 5), q + QPointF(5, -5))
+            meio = (a + b) / 2
+            p.drawText(QRectF(meio.x() + 8, meio.y() - 9, 80, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                       _br(medida))
+
     def paintEvent(self, _evento) -> None:  # noqa: N802 (nome do Qt)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -256,6 +308,7 @@ class DesenhoFerro(QWidget):
             r = br.raio_eixo(fd.barra_de(f)) / k
         except ValueError:
             r = 0.0
+        self._pintar_niveis(p, pts)
         caminho = _caminho_com_dobras([tela(q) for q in pts], r * esc, f.fechada)
         pena = QPen(FERRO, max(2.0, f.bitola / 1000.0 * esc))
         pena.setCapStyle(Qt.PenCapStyle.FlatCap)
@@ -355,10 +408,25 @@ def _caminho_com_dobras(pts, r: float, fechada: bool) -> QPainterPath:
     return caminho
 
 
+def pisos_do_ferro(pts, niveis) -> list[tuple[float, str]]:
+    """O piso mais perto da ponta de baixo e, acima dele, o mais perto da ponta de cima: [(cota, nome)], de baixo
+    para cima (um só quando o ferro não chega a outro piso)."""
+    lista = sorted((float(c), str(n)) for c, n in niveis)
+    if not lista or not pts:
+        return []
+    ys = [y for _x, y in pts]
+    baixo = min(lista, key=lambda c: abs(c[0] - min(ys)))
+    acima = [c for c in lista if c[0] > baixo[0] + 1e-6]
+    if not acima:
+        return [baixo]
+    return [baixo, min(acima, key=lambda c: abs(c[0] - max(ys)))]
+
+
 class JanelaFormaFerro(QDialog):
     """`ferro`: o `ferro_desenho.Ferro` do duplo clique. `valores()` devolve os campos para `editar_forma_ferro`."""
 
-    def __init__(self, ferro, parent=None, tipos_estribo=None, tipo_estribo: str | None = None) -> None:
+    def __init__(self, ferro, parent=None, tipos_estribo=None, tipo_estribo: str | None = None,
+                 niveis=None) -> None:
         super().__init__(parent)
         self.setObjectName("janelaFormaFerro")
         self.setWindowTitle(f"Editar ferro N{ferro.marca}")
@@ -501,6 +569,8 @@ class JanelaFormaFerro(QDialog):
             w.valueChanged.connect(self._previa)
         self.espacamento.valueChanged.connect(self._previa)
         self._previa()
+        if niveis:                                        # ferro longitudinal de pilar: pisos e escala vertical reduzida
+            self.desenho.mostrar_niveis(niveis)
         self.resize(1000, 560)
 
     def _bitolas(self, atual) -> None:

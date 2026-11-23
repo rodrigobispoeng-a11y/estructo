@@ -154,6 +154,7 @@ def test_nomes_e_ferramenta_desconhecida():
                                    "Hachura", "Furo na viga",      # editor de armaduras, 22/11/2026
                                    "Juntar ferros", "Agrupar ferros", "Verificar furo", "Editar furo",
                                    "Adicionar corte", "Ler ferro",   # 23/11/2026
-                                   "Faixa de estribos", "Editar faixa de estribos"}
+                                   "Faixa de estribos", "Editar faixa de estribos",
+                                   "Grampo manual", "Ferro em corte", "Barras em círculo", "Estribo circular"}   # 22/11
     with pytest.raises(KeyError):
         fd.nova("Elipse")

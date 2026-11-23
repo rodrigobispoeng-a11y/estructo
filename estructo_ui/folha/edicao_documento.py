@@ -26,10 +26,10 @@ from estructo.desenho import ferramentas_documento as fd
 
 BOTOES_DESENHO = ("Linha", "Polilinha", "Retângulo", "Círculo", "Arco", "Texto")
 BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
-BOTOES_FERRO = ("Ferro reto", "Estribo", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
+BOTOES_FERRO = ("Ferro reto", "Estribo", "Estribo circular", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
                 "Tabela de ferros", "Resumo de aço")                                # P.3g2
 # id do botão no ribbon → nome da ferramenta (`ferramentas_documento.FERRAMENTAS`)
-FERRAMENTA_DO_ID = {"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "editar_faixa_estribos": "Editar faixa de estribos", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "circulo": "Círculo",
+FERRAMENTA_DO_ID = {"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "circulo": "Círculo",
                     "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
                     "espelhar": "Espelhar", "escalar": "Escalar", "ferro_reto": "Ferro reto", "estribo": "Estribo",
                     "grampo": "Grampo", "ferro_generico": "Ferro genérico", "faixa": "Faixa",
@@ -77,7 +77,11 @@ def ribbon_do_editor(extra=(), tipo_documento: str = ""):
         # grupo do elemento: o pilar troca o alojamento das barras (pedido do Eng. Rodrigo, 23/11/2026)
         *((GrupoRibbon("Pilar", (g("escolher_alojamento", "Escolher alojamento", "escolher_alojamento"),
                                  # grampo em todas as barras (menos os cantos) ou à mão (Eng. Rodrigo, 22/11/2026)
-                                 g("adicionar_grampo", "Adicionar grampo", "adicionar_grampo"))),)
+                                 g("adicionar_grampo", "Adicionar grampo", "adicionar_grampo"),
+                                 # ferro em corte com o croqui no lance, distribuição polar e estribo circular (22/11)
+                                 g("ferro_em_corte", "Ferro em corte", "ferro_em_corte"),
+                                 g("barras_em_circulo", "Barras em círculo", "barras_em_circulo"),
+                                 g("estribo_circular", "Estribo circular", "estribo_circular"))),)
           if tipo_documento == "armadura_pilar" else ()),
     ))
     desenhar = AbaRibbon("Desenhar", (
@@ -330,6 +334,8 @@ class EdicaoDocumento:
             opcoes["ao_concluir"] = self.ferro_lido
         if nome == "Adicionar corte":
             opcoes["ao_concluir"] = self.corte_em
+        if nome == "Barras em círculo":
+            opcoes["ao_concluir"] = self.perguntar_quantidade_polar
         if nome == "Grampo manual":
             opcoes["ao_concluir"] = self.grampo_manual
         if nome == "Faixa de estribos":
@@ -403,8 +409,21 @@ class EdicaoDocumento:
         """A janela da forma real do ferro (duplo clique); None = cancelou. Gancho dos testes."""
         from estructo_ui.janelas.forma_ferro import JanelaFormaFerro
         tipos, atual = self.tipos_de_estribo()
-        j = JanelaFormaFerro(ferro, self, tipos_estribo=tipos, tipo_estribo=atual)
+        j = JanelaFormaFerro(ferro, self, tipos_estribo=tipos, tipo_estribo=atual, niveis=self.niveis_do_ferro(ferro))
         return j.valores() if j.exec() else None
+
+    def niveis_do_ferro(self, ferro):
+        """[(cota, nome)] dos pisos do pilar quando o ferro é longitudinal do detalhe de pilar (pedido do Eng. Rodrigo,
+        22/11/2026); None nos demais. Na elevação do pilar a ordenada do desenho é a cota (m)."""
+        ap = self.vista.doc.aplicacao if isinstance(self.vista.doc.aplicacao, dict) else {}
+        if (not ap.get("niveis") or ferro.tipo in ("estribo", "grampo") or ferro.uso == "estribo" or ferro.fechada
+                or abs((getattr(ferro, "ampliacao", 1.0) or 1.0) - 1.0) > 1e-9):
+            return None
+        ys = [y for _x, y in ferro.pontos]
+        xs = [x for x, _y in ferro.pontos]
+        if max(ys) - min(ys) <= max(xs) - min(xs):        # croqui deitado (seção, grampo): não é barra do lance
+            return None
+        return [(float(n["cota"]), str(n["nome"])) for n in ap["niveis"]]
 
     def perguntar_sim_nao(self, titulo: str, texto: str) -> bool:
         """Pergunta de sim ou não (gancho dos testes)."""
@@ -517,6 +536,12 @@ class EdicaoDocumento:
             self.accept()
         return True
 
+    def perguntar_quantidade_polar(self) -> int | None:
+        """Quantas barras na distribuição polar (gancho dos testes)."""
+        from PySide6.QtWidgets import QInputDialog
+        n, ok = QInputDialog.getInt(self, "Barras em círculo", "Quantidade de barras:", 6, 1, 99)
+        return n if ok else None
+
     def perguntar_modo_grampo(self) -> str | None:
         """«todas», «manual» ou None (gancho dos testes)."""
         from PySide6.QtWidgets import QMessageBox
@@ -534,9 +559,9 @@ class EdicaoDocumento:
         return lances[rotulos.index(t)][0] if ok else None
 
     def grampo_manual(self, ids) -> bool | str:
-        """As duas barras escolhidas na seção: em faces opostas e alinhadas (a mesma abscissa nas faces de cima e de
-        baixo, ou a mesma ordenada nas laterais); grava no pilar e quem abriu o editor refaz o detalhe. Devolve o
-        motivo quando recusa."""
+        """As duas barras escolhidas na seção, de faces diferentes: alinhadas em faces opostas, o grampo reto (em pé ou
+        deitado); senão, inclinado (pedido de 22/11/2026). Grava no pilar e quem abriu o editor refaz o detalhe. Devolve
+        o motivo quando recusa."""
         mapa = (self.vista.doc.aplicacao or {}).get("barras_secao") or {}
         a, b = (mapa.get(i) for i in ids)
         if a is None or b is None:
@@ -554,8 +579,11 @@ class EdicaoDocumento:
             par = ("y" if a["girada"] else "x", a["i"])               # em pé no desenho
         elif a["j"] == b["j"] and 0 < a["j"] < ny - 1 and {a["i"], b["i"]} == {0, nx - 1}:
             par = ("x" if a["girada"] else "y", a["j"])               # deitado no desenho
-        else:
-            return "as duas barras precisam estar alinhadas em faces opostas (o grampo atravessa a seção reto)"
+        else:                                                         # inclinado (Eng. Rodrigo, 22/11/2026)
+            ia, ja, ib, jb = a["i"], a["j"], b["i"], b["j"]
+            if a["girada"]:                                           # índices no referencial do lance
+                ia, ja, ib, jb = ja, ia, jb, ib
+            par = ("d", ia, ja, ib, jb)
         pilar = self.pilar_do_detalhe()
         if pilar is None:
             return "o detalhe não é de um pilar do modelo"

@@ -81,7 +81,10 @@ def test_croqui_do_estribo_120_graus_e_o_angulo_do_p13():
 
 
 def test_texto_da_faixa_em_duas_linhas_como_no_p7():
-    # P7 lance 4: «N2 4XN3» a −0,06 da linha da faixa e «17 ø 6.3 C/18» a +0,24
+    # P7 lance 4 do modelo: «N2 4XN3» a −0,06 da linha da faixa e «17 ø 6.3 C/18» a +0,24 (0,3 entre as bases).
+    # Mudado a pedido do Eng. Rodrigo (22/11/2026, 20h57: «verifique os espaçamentos dos textos em relação às linhas de
+    # ferro e linhas de cota da faixa para não ficarem tão próximas»): 1,2 mm livres de cada lado, letras de 0,2 →
+    # bases a −0,12 e +0,32, 0,44 entre elas
     ls, arm = _p7()
     doc = pdt.documentos("P7", ls, arm, nivel_base="FUND", cobrimento=0.025, modelo=pdt.MODELO_LANCE,
                          escala_elevacao=50, aco_estribo="CA-50")[1]
@@ -89,7 +92,7 @@ def test_texto_da_faixa_em_duas_linhas_como_no_p7():
     xa = {x[4][0] for x in t if x[1] in ("N2", "4XN3")}
     xb = max(x[4][0] for x in t if x[1] == "C/18")          # o da faixa é o mais à direita (o outro é do croqui)
     assert len(xa) == 1
-    assert xb - xa.pop() == pytest.approx(pdt.FAIXA_B - pdt.FAIXA_A) == pytest.approx(0.3)
+    assert xb - xa.pop() == pytest.approx(pdt.FAIXA_B - pdt.FAIXA_A) == pytest.approx(0.44)
 
 
 def test_camadas_cores_hachura_solida_e_simbolo_de_diametro_no_dxf():

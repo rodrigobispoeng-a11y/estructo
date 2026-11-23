@@ -169,7 +169,7 @@ def _grampos_do_editor(pilar, lance_id: str) -> dict:
     """Os campos do `LanceArmacao` com os grampos pedidos no editor de armaduras (`Pilar.grampos_editor`)."""
     g = (getattr(pilar, "grampos_editor", None) or {}).get(lance_id) or {}
     return {"lance_id": lance_id, "grampos_todas": bool(g.get("todas")),
-            "grampos_extra": tuple((str(e), int(k)) for e, k in g.get("pares", ()))}
+            "grampos_extra": tuple((str(e[0]), *(int(k) for k in e[1:])) for e in g.get("pares", ()))}
 
 
 def _girar(pts, giro: float) -> list:

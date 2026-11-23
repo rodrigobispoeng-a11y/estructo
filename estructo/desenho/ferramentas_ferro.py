@@ -12,6 +12,7 @@ Opções comuns: bitola (mm), aco, uso, pino, quantidade e marca (sem marca: a m
 """
 from __future__ import annotations
 
+import copy
 import dataclasses
 import math
 
@@ -577,6 +578,108 @@ class _GrampoManual(Ferramenta):
         return None
 
 
-FERRAMENTAS_FERRO = {c.nome: c for c in (_GrampoManual, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _TabelaFerros,
+def _corte_no_documento(doc, pontos, centro_lance):
+    """Os objetos de ferro(s) em corte na seção do pilar e o croqui vencendo o lance (`pilares.editor_secao`)."""
+    from estructo.aplicacoes import pilar_detalhe as pdt
+    from estructo.pilares import editor_secao as es
+    lance = es.lance_no_ponto(doc, centro_lance)
+    if lance is None:
+        raise cd.ComandoRecusado("clique na seção de um lance do pilar")
+    m = doc.escala / 100.0
+    try:
+        novos, alterados = es.ferros_em_corte(doc, pontos, lance, nivel_simbolo=pdt.N_BARRA_CORTE,
+                                              nivel_texto=pdt.N_TEXTOS, raio_simbolo=pdt.R_BARRA * m,
+                                              passo=pdt.PASSO_BARRAS * m, chamada=pdt.CHAMADA_BARRA * m,
+                                              altura_texto=pdt.T * 10.0)
+    except ValueError as erro:
+        raise cd.ComandoRecusado(str(erro)) from None
+    criado = cd.criar(doc, novos)
+    alt = tuple(cd.EntradaDocumento(o.id, antes=copy.deepcopy(o), depois=novo) for o, novo in alterados)
+    return cd.DiferencaDocumento(f"Ferro em corte ({len(pontos)})", doc.id, criados=criado.criados, alterados=alt)
+
+
+class _FerroEmCorte(Ferramenta):
+    """«Ferro em corte» no pilar (pedido do Eng. Rodrigo, 22/11/2026): um clique na seção põe a barra e, sozinho, o
+    croqui dela vencendo o lance na elevação (cópia do longitudinal do lance, com a chamada)."""
+    nome = "Ferro em corte"
+    pedidos = ("Posição da barra na seção",)
+
+    def _depois_do_clique(self, doc, selecionados):
+        p = self.pontos[-1]
+        try:
+            dif = _corte_no_documento(doc, [p], p)
+        except cd.ComandoRecusado:
+            self.pontos.pop()
+            raise
+        self.terminou = True
+        return dif
+
+
+class _BarrasPolares(Ferramenta):
+    """«Barras em círculo» (pedido do Eng. Rodrigo, 22/11/2026): centro e a primeira barra; `ao_concluir()` dá a
+    quantidade (n barras iguais no círculo, regular na seção circular) e o croqui vence o lance."""
+    nome = "Barras em círculo"
+    pedidos = ("Centro da distribuição", "Posição da primeira barra")
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_concluir=None, quantidade: int | None = None,
+                 **_outras) -> None:
+        super().__init__(nivel)
+        self.ao_concluir = ao_concluir
+        self.quantidade = quantidade
+
+    def previa(self, cursor):
+        if not self.pontos:
+            return []
+        return [Primitiva("Círculo", [self.pontos[0]], raio=math.dist(self.pontos[0], _ponto(cursor)))]
+
+    def _depois_do_clique(self, doc, selecionados):
+        if len(self.pontos) < 2:
+            return None
+        from estructo.pilares import editor_secao as es
+        c, p = self.pontos
+        n = self.ao_concluir() if self.ao_concluir is not None else self.quantidade
+        if not n:
+            self.terminou = True
+            return None
+        try:
+            pts = es.pontos_polares(c, p, int(n))
+            dif = _corte_no_documento(doc, pts, c)
+        except (ValueError, cd.ComandoRecusado) as erro:
+            self.pontos.pop()
+            raise cd.ComandoRecusado(str(erro)) from None
+        self.terminou = True
+        return dif
+
+
+class _EstriboCircular(_FerroBase):
+    """«Estribo circular» (pedido do Eng. Rodrigo, 22/11/2026): centro e um ponto da face externa; as pontas como no
+    P22 do escritório e o comprimento da armação."""
+    nome = "Estribo circular"
+    tipo = "estribo"
+    uso_padrao = "estribo"
+    pedidos = ("Centro do estribo", "Ponto da face externa")
+
+    def previa(self, cursor):
+        if not self.pontos:
+            return []
+        return [Primitiva("Círculo", [self.pontos[0]], raio=math.dist(self.pontos[0], _ponto(cursor)))]
+
+    def _depois_do_clique(self, doc, selecionados):
+        if len(self.pontos) < 2:
+            return None
+        from estructo.pilares import editor_secao as es
+        c, p = self.pontos
+        try:
+            f = es.estribo_circular(doc, c, p, self.bitola, self.aco)
+        except ValueError as erro:
+            self.pontos.pop()
+            raise cd.ComandoRecusado(str(erro)) from None
+        f.quantidade = self.quantidade
+        f.marca = self.marca if self.marca is not None else marca_automatica(doc, f)
+        self.terminou = True
+        return self._criar(doc, dd.ObjetoDesenho(self.nivel, ferro=f))
+
+
+FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _EstriboCircular, _GrampoManual, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _TabelaFerros,
                                          _ResumoAco, _JuntarFerros, _AgruparFerros)}
 FERRAMENTAS.update(FERRAMENTAS_FERRO)

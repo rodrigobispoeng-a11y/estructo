@@ -191,9 +191,13 @@ class LanceArmacao:
     # «Adicionar grampo» do editor (Eng. Rodrigo, 22/11/2026): o id do lance no modelo, grampo em toda barra que não é
     # de canto e os grampos pedidos à mão, (("x" | "y", k), ...) com k a abscissa (em pé) ou a ordenada (deitado) da
     # barra intermediária, de 1 a nx − 2 ou ny − 2 (`indices_de_grampos`)
-    lance_id: str = ""
+    lance_id: str = field(default="", compare=False)    # pilares iguais (P1=P2) continuam iguais
     grampos_todas: bool = False
     grampos_extra: tuple = ()
+
+    def __post_init__(self) -> None:
+        # do JSON as listas voltam como listas: tuplas, para comparar e para o hash
+        object.__setattr__(self, "grampos_extra", tuple(tuple(p) for p in self.grampos_extra))
 
     @property
     def altura(self) -> float:
@@ -431,7 +435,16 @@ def grampos_em_toda_barra(la: LanceArmacao, cobrimento: float) -> list[float]:
     14 × 2 barras): um grampo em cada barra que não é de canto, atravessando a seção, sem contar com a contenção dos
     20φt da 18.2.4 (que vale só para o grampo que envolve o estribo)."""
     nx, ny = la.arranjo
-    return [la.h - 2.0 * cobrimento] * max(0, nx - 2) + [la.b - 2.0 * cobrimento] * max(0, ny - 2)
+    inclinados = []
+    if any(len(p) == 5 for p in la.grampos_extra):
+        from estructo.pilares.arranjos import ArranjoRetangular
+        barras = ArranjoRetangular(nx, ny, la.bitola_mm, la.bitola_canto_mm if la.mista else None).barras(
+            la.b, la.h, cobrimento=cobrimento, estribo_mm=la.estribo_mm)
+        ax, ay = max(abs(bb.x) for bb in barras), max(abs(bb.y) for bb in barras)
+        xs = sorted({round(bb.x, 6) for bb in barras if abs(abs(bb.y) - ay) < 1e-6})
+        ys = sorted({round(bb.y, 6) for bb in barras if abs(abs(bb.x) - ax) < 1e-6})
+        inclinados = [m for _a, _b, m in grampos_inclinados(la, xs, ys)]
+    return [la.h - 2.0 * cobrimento] * max(0, nx - 2) + [la.b - 2.0 * cobrimento] * max(0, ny - 2) + inclinados
 
 
 def indices_de_grampos(la: LanceArmacao, em_pe: set, deitados: set) -> tuple[set, set]:
@@ -442,8 +455,10 @@ def indices_de_grampos(la: LanceArmacao, em_pe: set, deitados: set) -> tuple[set
     if la.grampos_todas:
         em_pe |= set(range(1, nx - 1))
         deitados |= set(range(1, ny - 1))
-    for eixo, k in la.grampos_extra:
-        k = int(k)
+    for par in la.grampos_extra:
+        if len(par) != 2:
+            continue                       # inclinado («d», `grampos_inclinados`)
+        eixo, k = par[0], int(par[1])
         if eixo == "x" and 1 <= k <= nx - 2:
             em_pe.add(k)
         elif eixo == "y" and 1 <= k <= ny - 2:
@@ -472,7 +487,28 @@ def grampos_por_camada(la: LanceArmacao, cobrimento: float) -> list[float]:
     xs = sorted({round(bb.x, 6) for bb in barras if abs(abs(bb.y) - ay) < 1e-6})
     ys = sorted({round(bb.y, 6) for bb in barras if abs(abs(bb.x) - ax) < 1e-6})
     em_pe, deitados = indices_de_grampos(la, {xs.index(x) for x in em_pe}, {ys.index(y) for y in deitados})
-    return [la.h - 2.0 * cobrimento] * len(em_pe) + [la.b - 2.0 * cobrimento] * len(deitados)
+    inclinados = [m for _a, _b, m in grampos_inclinados(la, xs, ys)]
+    return [la.h - 2.0 * cobrimento] * len(em_pe) + [la.b - 2.0 * cobrimento] * len(deitados) + inclinados
+
+
+def grampos_inclinados(la: LanceArmacao, xs, ys) -> list[tuple]:
+    """Os grampos inclinados do editor (Eng. Rodrigo, 22/11/2026): («d», ix_a, iy_a, ix_b, iy_b), as duas barras pelos
+    índices da abscissa (`xs`, a das faces de cima e de baixo, cantos nas pontas) e da ordenada (`ys`); [(a, b, medida
+    externa m)]. Medida como a do grampo reto, h − 2c = distância entre os eixos + φ + 2φt (o grampo envolve as barras
+    e o estribo): distância + φ + 2φt, arredondada ao cm de cima (HIPÓTESE, D-513)."""
+    out = []
+    for par in la.grampos_extra:
+        if len(par) != 5 or par[0] != "d":
+            continue
+        ia, ja, ib, jb = (int(k) for k in par[1:])
+        if not all(0 <= i < len(xs) for i in (ia, ib)) or not all(0 <= j < len(ys) for j in (ja, jb)):
+            continue
+        a, b = (xs[ia], ys[ja]), (xs[ib], ys[jb])
+        if math.dist(a, b) < 1e-6:
+            continue
+        medida = math.dist(a, b) + la.bitola_mm / 1000.0 + 2.0 * la.estribo_mm / 1000.0
+        out.append((a, b, math.ceil(medida * 100.0 - 1e-6) / 100.0))          # cm inteiro, para cima
+    return out
 
 
 def grampos_por_caixa(la: LanceArmacao, cobrimento: float) -> list[float]:

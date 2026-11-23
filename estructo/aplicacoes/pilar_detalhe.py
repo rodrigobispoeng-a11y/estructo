@@ -69,12 +69,14 @@ GRAMPO_CHAMADA, LINHA2 = 0.33, 0.3   # base da 1ª linha da chamada do grampo, d
 GRAMPO_CHAMADA_ABAIXO = 0.74 # início da chamada do grampo abaixo do pé dele
 FUNDO_GRUPO = 0.4            # o grupo da seção vai até a base da última chamada menos isto (centragem no lance)
 TOPO_GRUPO = 0.18            # na prumada, o grupo não passa do nível de cima menos isto
-CHAMADA_BARRA = 0.3          # base da chamada da barra em pé, à direita dela
+# textos afastados das linhas de ferro e da faixa (regra geral do Eng. Rodrigo, 22/11/2026, 20h57 Cuiabá): no mínimo
+# 1 mm de papel livre entre a linha e as letras (o modelo P7 tinha 0,6 e 0,4 mm na faixa e 1 mm na barra)
+CHAMADA_BARRA = 0.4          # base da chamada da barra em pé, à direita dela (letras de 0,2: 2 mm livres)
 INICIO_CHAMADA_BARRA = 0.9   # a chamada da barra começa acima do nível de baixo
 SIMBOLO = 0.2                # símbolo da barra: antes da chamada (elevação) ou da legenda (seção)
 PASSO_BARRAS = 0.7           # barras de posições diferentes no mesmo lance
-FAIXA_DEPOIS_BARRA = 1.0     # linha da faixa à direita da última barra
-FAIXA_A, FAIXA_B = -0.06, 0.24   # bases das duas linhas do texto da faixa (uma de cada lado da linha)
+FAIXA_DEPOIS_BARRA = 1.2     # linha da faixa à direita da última barra
+FAIXA_A, FAIXA_B = -0.12, 0.32   # bases das duas linhas do texto da faixa (uma de cada lado da linha): 1,2 mm livres
 FAIXA_CENTRO = -0.08         # centro do texto da faixa abaixo do meio do lance
 COTA_BARRA = 0.45            # linha de cota do embutimento (e da espera) à esquerda da barra
 RECUO_TITULO = 0.3           # título alinhado à esquerda, isto para dentro da moldura (23/11/2026)
@@ -348,6 +350,25 @@ def _secao_deitada(la, arranjo):
     return la.b, la.h, nx, ny, False
 
 
+def _grampo_inclinado(d, a, b, r: float, perna: float, n: int = 10) -> None:
+    """Grampo na seção ligando as barras a e b (cm de papel), como o em pé (perna longa por fora, ganchos voltando),
+    girado na direção a → b."""
+    L = math.dist(a, b)
+    if L < 1e-9:
+        return
+    t = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+    nr = (t[1], -t[0])
+
+    def p(u, w):
+        return (a[0] + w * t[0] + u * nr[0], a[1] + w * t[1] + u * nr[1])
+    pts = [p(r, L - perna), p(r, L)]
+    pts += [p(r * math.cos(math.pi * k / n), L + r * math.sin(math.pi * k / n)) for k in range(1, n + 1)]
+    pts += [p(-r, 0.0)]
+    pts += [p(r * math.cos(math.pi + math.pi * k / n), r * math.sin(math.pi + math.pi * k / n)) for k in range(1, n + 1)]
+    pts += [p(r, perna)]
+    d.poli(N_NA_SECAO, pts)
+
+
 def _indice_na_face(v: float, eixos) -> int:
     """O índice da abscissa (ou ordenada) `v` entre os eixos das barras (a mais perto); as barras do meio das faces
     perpendiculares ficam no cobrimento (`di`), perto do 0 ou do último."""
@@ -559,7 +580,8 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
         # desenho (cantos 0 e n − 1) e o lance
         d.barras_secao[d.objetos[n0].id] = {"lance": getattr(la, "lance_id", "") or la.nivel, "nivel": la.nivel,
                                             "i": _indice_na_face(q[0], xs), "j": _indice_na_face(q[1], ys),
-                                            "nx": len(xs), "ny": len(ys), "girada": bool(girada)}
+                                            "nx": len(xs), "ny": len(ys), "girada": bool(girada),
+                                            "base": la.cota_base, "topo": la.cota_topo}
     if esperas and la_cima is not None and la_cima.arranjo is not None:
         Bc_m, Hc_m = (la_cima.h, la_cima.b) if girada else (la_cima.b, la_cima.h)
         acx, acy = (la_cima.arranjo[1], la_cima.arranjo[0]) if girada else la_cima.arranjo
@@ -605,6 +627,17 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
             d.linha(N_NA_SECAO, (x - r, y2), (x - r, y1))
             d.arco(N_NA_SECAO, (x, y1), r, 180.0, 360.0)
             d.linha(N_NA_SECAO, (x + r, y1), (x + r, y1 + perna_g))
+        # grampos inclinados do editor (Eng. Rodrigo, 22/11/2026): o desenho do grampo em pé girado para ligar as duas
+        # barras (índices no referencial do lance; com a seção girada, abscissa e ordenada trocam)
+        for par in getattr(la, "grampos_extra", ()):
+            if len(par) != 5 or par[0] != "d":
+                continue
+            ia, ja, ib, jb = (int(k) for k in par[1:])
+            if girada:
+                ia, ja, ib, jb = ja, ia, jb, ib
+            if not all(0 <= i < len(xs) for i in (ia, ib)) or not all(0 <= j < len(ys) for j in (ja, jb)):
+                continue
+            _grampo_inclinado(d, (d.sec(xs[ia]), d.sec(ys[ja])), (d.sec(xs[ib]), d.sec(ys[jb])), r, perna_g)
         x1, x2 = d.sec(xs[0]), d.sec(xs[-1])
         for v in em_y:
             y = d.sec(v)
@@ -635,6 +668,35 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
         return _croqui_aberto(d, {"Bp": Bp, "Hp": Hp, "cp": cp, "y_leg": y_leg, "dir_leg": dir_leg,
                                    "y_cot": y_cot},
                               la, p_est, q_est, q_fund, grampos, W, Hs, r, perna_g, aco_t, modelo, posicao_estribo, E, S)
+    # croquis dos grampos deitados na seção (Eng. Rodrigo, 22/11/2026): deitados também, na direção da seção, entre a
+    # legenda e o croqui do estribo; a medida em cima e a chamada embaixo, como no estribo
+    s_txt = texto_bitola(p_est.espacamento_cm) if p_est.espacamento_cm else texto_bitola(la.s_estribo * 100)
+    deitados_g = [(p_g, gr) for p_g, gr in grampos
+                  if abs(W - Hs) > 1e-6 and abs(p_g.medidas_cm[0] - round(W * 100.0, 1)) < 0.05]
+    grampos = [x for x in grampos if all(x is not y for y in deitados_g)]
+    ferros_grampo = []
+    for p_g, grupos in deitados_g:
+        Lg = d.sec(p_g.medidas_cm[0] / 100.0)
+        y_top = y_leg - CROQUI_GAP - T - MEDIDA_DIST
+        y_ch_g = y_top - 2 * r
+        gp, ga = grampo_deitado(cp, y_ch_g, Lg, r, perna_g)
+        fg = Ferro(pontos=gp, bitola=p_g.bitola_mm, aco=ACO_FERRO[aco_t], uso="estribo", marca=p_g.numero,
+                   quantidade=grupos, grupos=grupos, tipo="grampo", comprimento_cm=p_g.comprimento_cm, arcos=ga,
+                   faixa_desenhada=False, esquematico=True, ampliacao=E / S)
+        d.ferro(fg)
+        ferros_grampo.append((fg, grupos))
+        txt = f"{p_g.medidas_cm[0]:g}"
+        d.texto(N_TEXTOS_ARMACAO, txt, (cp + Lg / 2 - largura(txt) / 2, y_top + MEDIDA_DIST))
+        l1 = [f"{grupos}x{q_est}", f"N{p_g.numero}", palavras_bitola(p_g.bitola_mm)]
+        l2 = [f"C/{s_txt}", f"C={p_g.comprimento_cm}"]
+        y_leg = y_ch_g - CHAMADA_CROQUI
+        if comprimento_linha(l1 + l2) <= Lg + 0.4:
+            d.palavras(N_TEXTOS_ARMACAO, l1 + l2, (cp + CROQUI_RECUO, y_leg))
+        else:
+            d.palavras(N_TEXTOS_ARMACAO, l1, (cp + CROQUI_RECUO, y_leg))
+            y_leg -= CHAMADA_CROQUI
+            d.palavras(N_TEXTOS_ARMACAO, l2, (cp + CROQUI_RECUO, y_leg))
+        dir_leg = max(dir_leg, cp + Lg + 2 * r)
     pts, arcos, perna = croqui_estribo(Wp, Hsp, r, g)
     if posicao_estribo == ESTRIBO_AO_LADO:
         # à direita da seção, com o topo no da seção; a perna inclinada não encosta nela
@@ -675,7 +737,6 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
         d.palavras(N_TEXTOS_ARMACAO, l1, (x_ch, y_ch))
         d.palavras(N_TEXTOS_ARMACAO, l2, (x_ch, y_ch - CHAMADA_CROQUI))
         y_fim = y_ch - CHAMADA_CROQUI
-    ferros_grampo = []
     # croquis dos grampos: em pé, à direita da seção (ou do estribo ao lado), a chamada em duas linhas em pé ao lado
     if grampos:
         x_g = max(max(q[0] for q in pts) if posicao_estribo == ESTRIBO_AO_LADO else Bp, dir_leg) + GRAMPO_AFAST
@@ -888,7 +949,11 @@ def _grupo_secao_circular(E: int, S: int, estilo: Estilo, la, barras_lance, espe
     cima = _pontos_circulares(la_cima, c, tg) if la_cima is not None and la_cima.forma == "circular" else []
     mortos = set(_sem_par(pontos, cima, n_morre)) if n_morre and cima else set()
     for k, q in enumerate(pontos):
+        n0 = len(d.objetos)
         d.simbolo((C[0] + d.sec(q[0]), C[1] + d.sec(q[1])), "cheia" if k in mortos else seguem[0].simbolo)
+        d.barras_secao[d.objetos[n0].id] = {"lance": getattr(la, "lance_id", "") or la.nivel, "nivel": la.nivel,
+                                            "i": -1, "j": -1, "nx": 0, "ny": 0, "girada": False,
+                                            "base": la.cota_base, "topo": la.cota_topo}
     if esperas:
         for q in cima:
             d.simbolo((C[0] + d.sec(q[0]), C[1] + d.sec(q[1])), "nasce")
@@ -1244,7 +1309,7 @@ def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco
         cx, cy = x + dx / 2, (y0 + y_topo) / 2
         rc = max(0.45, (y_topo - y0) / 2 + 0.12, largura(t_incl) + 0.3)
         x_det = x_detalhe if x_detalhe is not None else x + dx + rc + 0.9
-        d.texto(N_TEXTOS, t_incl, (x + dx + CHAMADA_BARRA + 0.05, cy - 0.12 - largura(t_incl)), T, 90.0)
+        d.texto(N_TEXTOS, t_incl, (x + dx + 0.35, cy - 0.12 - largura(t_incl)), T, 90.0)   # dentro do círculo do DET. A
         d.circulo(N_SECAO_ACIMA, (cx, cy), rc)
         d.linha(N_TEXTOS, (cx + rc, cy), (x_det, cy))
         for k, txt in enumerate(('DETALHE "A"', "OBRIGATÓRIO")):
@@ -1394,6 +1459,17 @@ def _barras_do_lance(arm, lances, i: int, E: int, embutimento) -> tuple[list, li
     return saida, esperas
 
 
+def _com_niveis(docs, lances, nivel_base: str):
+    """Os níveis do pilar (nome e cota, m) em cada documento, para o editor do ferro mostrar o piso de cima e o de
+    baixo (pedido do Eng. Rodrigo, 22/11/2026)."""
+    niveis = [{"nome": nivel_base, "cota": lances[0].cota_base}] + [{"nome": la.nivel, "cota": la.cota_topo}
+                                                                     for la in lances]
+    for doc in docs:
+        if isinstance(doc.aplicacao, dict):
+            doc.aplicacao["niveis"] = niveis
+    return docs
+
+
 def _documento(nome, titulo, d: _Det, E, S, modelo, aplicacao) -> dd.DocumentoDesenho:
     doc = dd.DocumentoDesenho(tipo="armadura_pilar", nome=nome, escala=E,
                               niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=d.objetos)
@@ -1518,7 +1594,7 @@ def documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, ac
             titulo = f"{nome} Lance {i + 1}"
             ap = {"dados": dados} if i == 0 else {"tipo": "pilar_lance", "pilar": nome}
             docs.append(_documento(f"{nome} Lance {i + 1}", titulo, d, E, S, modelo, ap))
-        return docs
+        return _com_niveis(docs, lances, nivel_base)
 
     def prumada(a, b):
         return _prumada(E, S, estilo, lances[a:b], arranjos[a:b], partes[a:b], cobrimento, aco, aco_estribo,
@@ -1545,13 +1621,13 @@ def documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, ac
     if len(trechos) == 1:
         # um lance só: «P1 Lance 1», como o título do modelo do lance isolado («P7 Lance 4»), não «Lances 1 - 1»
         t = f"{nome} Lance 1" if len(lances) == 1 else f"{nome} Lances 1 - {len(lances)}"
-        return [_documento(nome, t, trechos[0][2], E, S, modelo, {"dados": dados})]
+        return _com_niveis([_documento(nome, t, trechos[0][2], E, S, modelo, {"dados": dados})], lances, nivel_base)
     docs = []
     for a, b, d in trechos:
         t = f"{nome} Lances {a + 1} - {b}"
         ap = {"dados": dados} if a == 0 else {"tipo": "pilar_lance", "pilar": nome}
         docs.append(_documento(t, t, d, E, S, modelo, ap))
-    return docs
+    return _com_niveis(docs, lances, nivel_base)
 
 
 _ORDEM_DO_LANCE = {"arranque": 0, "longitudinal": 1, "chumbador": 1.5, "estribo": 2, "grampo": 3}

@@ -88,6 +88,10 @@ def test_documento(tipo, extra):
     assert sum(p.quantidade for p in ps) == sum(p.quantidade for p in arm.pecas)
     titulos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
     assert "Corte A-A" in titulos and "Corte B-B" in titulos
+    # balanço: a projeção dos degraus atrás da viga, uma por degrau, no nível tracejado (pedido de 23/11/2026)
+    from estructo.aplicacoes.escada_desenho import N_PROJECAO
+    proj = [o for o in doc.objetos if o.primitiva is not None and o.nivel == N_PROJECAO]
+    assert len(proj) == (8 if tipo == "Balanço" else 0)
 
 
 def test_sem_apoios_fica_fora_do_arranjo():

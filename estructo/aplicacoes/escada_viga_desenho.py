@@ -102,6 +102,12 @@ def corte_aa(d, arm, apoios) -> None:
                 polis.append([(s_k[k], T - placa), (s_k[k + 1], T - placa), (s_k[k], T - placa - e)])
     for pol in _uniao(polis):
         f.prim(ed.N_FORMA, "Polilinha", pol, fechada=True)
+    if arm.tipo == "Balanço":
+        # os degraus ficam atrás da viga lateral: a projeção deles em linha pontilhada (pedido de 23/11/2026)
+        for k in range(n - 1):
+            T = (k + 1) * e
+            f.prim(ed.N_PROJECAO, "Polilinha", [(s_k[k], T - placa), (s_k[k + 1], T - placa), (s_k[k + 1], T),
+                                                 (s_k[k], T)], fechada=True)
     # barras da viga inteiras
     for p in arm.pecas:
         if p.familia.startswith("viga"):

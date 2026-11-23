@@ -31,11 +31,13 @@ from estructo.modelo import escadas as es
 N_FORMA, N_FERRO, N_COTA, N_TITULO = 216, 220, 221, 222
 N_BARRA_CORTE, N_CORTE, N_CIRCULO = 224, 225, 226
 N_VISTAS, N_INDICACAO = 235, 240
+N_PROJECAO = 241                                  # D-543: degraus atrás da viga do balanço, no corte A-A
 # Camadas da prancha de escada do escritório (P.7q): a forma, «Corte A-A», o sentido e o multiplicador «6X» em
 # INDICACAO; «PLANTA» e a escala em TEXTARM; só o nome do lance em TITULOS
 NIVEIS = ((N_FORMA, "Forma (indicação)"), (N_FERRO, "Armaduras"), (N_COTA, "Cotas"), (N_TITULO, "Título"),
           (N_BARRA_CORTE, "Barras cortadas"), (N_CORTE, "Marcas de corte"), (N_CIRCULO, "Círculos das barras"),
-          (N_VISTAS, "Títulos das vistas"), (N_INDICACAO, "Indicações"))
+          (N_VISTAS, "Títulos das vistas"), (N_INDICACAO, "Indicações"),
+          (N_PROJECAO, "Projeção dos degraus (tracejada TQS)"))
 ESCALA = 25
 NOME_MM, TITULO_MM, TEXTO_MM = 4.0, 3.0, 2.0      # como o detalhe de blocos (10, 7,5 e 5 cm de texto em 1:25)
 VAO = 4.0                                         # t entre as vistas

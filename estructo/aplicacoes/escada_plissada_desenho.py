@@ -114,23 +114,32 @@ def corte(d, arm) -> None:
 
 
 def _estribo_fora(d, p, x_esq, y_topo) -> None:
-    """pl:estribo-fora: o retângulo do estribo com o canto de cima à esquerda em (x_esq, y_topo)."""
-    f, t = d.f, d.t
+    """O croqui do estribo igual ao estribo padrão de vigas (pedido do Eng. Rodrigo, 23/11/2026: «ajuste o formato do
+    estribo (estribo igual ao de viga)»; o mesmo do dente do muro, `muro_desenho._ficha_estribo_viga`): o retângulo
+    com o gancho em cima à esquerda, a altura girada à esquerda, a largura sobre o lado inclinado, medidas externas
+    (eixo + ø) e a chamada embaixo em duas linhas, com a quebra depois do espaçamento. Canto de cima à esquerda do
+    retângulo em (x_esq, y_topo)."""
+    f, t, mm = d.f, d.t, d.f.mm
     r = p.pontos
-    dx, dy = x_esq - r[0][0], y_topo - r[2][1]
-    q = [(x + dx, y + dy) for x, y in r]
-    a, b = q[0], q[2]
-    w, h = b[0] - a[0], b[1] - a[1]
-    base = ((a[0] + b[0]) / 2, a[1] - 2.0 * t)
+    W, H = r[2][0] - r[0][0], r[2][1] - r[0][1]
+    ox, oy = x_esq, y_topo - H
+    wg = min(W, 4.0 * mm)
+    g = min(0.35 * wg, 1.4 * mm)
+    loc = [(g, H), (0.0, H), (0.0, 0.0), (W, 0.0), (W, H), (0.065 * wg, H + 0.35 * wg), (-0.06 * wg, H + 0.2 * mm)]
+    q = [(ox + x, oy + y) for x, y in loc]
     f.objetos.append(dd.ObjetoDesenho(nivel=ed.N_FERRO, ferro=Ferro(
-        pontos=q, fechada=True, bitola=p.bitola, aco="50A" if p.bitola >= 6.3 else "60A", marca=p.marca,
+        pontos=q, bitola=p.bitola, aco="50A" if p.bitola >= 6.3 else "60A", marca=p.marca,
         quantidade=p.quantidade, grupos=p.grupos, comprimento_cm=p.comprimento_cm, uso="estribo",
-        espacamento_chamada=p.espacamento or None, chamada=[base[0], base[1] + ed.TEXTO_MM * f.mm],
-        chamada_uma_linha=True, esquematico=True, arcos=[])))
-    hk = min(0.025, 0.4 * h, 0.4 * w)
-    f.prim(ed.N_FERRO, "Linha", [b, (b[0] - hk, b[1] - hk)])
-    _texto(d, ed.N_COTA, str(_ceil_cm(w)), ((a[0] + b[0]) / 2, b[1] + 0.5 * t))
-    _texto(d, ed.N_COTA, str(_ceil_cm(h)), (b[0] + 0.6 * t, (a[1] + b[1]) / 2 - 0.5 * t), just=0)
+        espacamento_chamada=p.espacamento or None, chamada=[ox + W / 2, oy - 1.0 * t],
+        chamada_quebra_no_comprimento=True, esquematico=True, arcos=[])))
+    fi = p.bitola / 1000.0
+    ww, hh = str(int(math.floor((W + fi) * 100 + 0.5))), str(int(math.floor((H + fi) * 100 + 0.5)))
+    f.texto(ed.N_COTA, hh, (ox - 1.0 * mm - 0.5 * t, oy + H / 2), angulo=math.pi / 2)
+    xa, ya, xb, yb = W, H, 0.065 * wg, H + 0.35 * wg
+    ang = math.atan2(ya - yb, xa - xb)
+    nx, ny = -math.sin(ang), math.cos(ang)
+    f.texto(ed.N_COTA, ww, (ox + (xa + xb) / 2 + (0.6 * mm + 0.5 * t) * nx,
+                            oy + (ya + yb) / 2 + (0.6 * mm + 0.5 * t) * ny), angulo=ang)
 
 
 def _reta_fora(d, p, pts, base_rot, base_comp) -> None:

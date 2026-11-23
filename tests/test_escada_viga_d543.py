@@ -74,7 +74,14 @@ def test_documento(tipo, extra):
     for o in doc.objetos:
         if o.ferro is not None:
             rep = fdz.representacao(o.ferro, doc.escala, fdz.FORMATO_ESCRITORIO)
-            textos += [t.texto for t in rep.textos if " C=" in t.texto]
+            # o estribo (como o de viga, 23/11) quebra a chamada em duas linhas, «C=» na segunda
+            linhas = []
+            for t in rep.textos:
+                if t.texto.startswith("C=") and linhas:
+                    linhas[-1] += " " + t.texto
+                else:
+                    linhas.append(t.texto)
+            textos += [x for x in linhas if " C=" in x]
     assert len(textos) == len(arm.pecas)
     ps = rf.posicoes(doc, "E1")
     assert sum(p.quantidade for p in ps) == sum(p.quantidade for p in arm.pecas)

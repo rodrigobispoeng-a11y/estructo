@@ -111,7 +111,14 @@ def test_documento_da_plissada(cs, chamadas):
     for o in doc.objetos:
         if o.ferro is not None:
             rep = fdz.representacao(o.ferro, doc.escala, fdz.FORMATO_ESCRITORIO)
-            textos += [t.texto for t in rep.textos if " C=" in t.texto]
+            # o estribo (como o de viga, 23/11) quebra a chamada em duas linhas, «C=» na segunda
+            linhas = []
+            for t in rep.textos:
+                if t.texto.startswith("C=") and linhas:
+                    linhas[-1] += " " + t.texto
+                else:
+                    linhas.append(t.texto)
+            textos += [x for x in linhas if " C=" in x]
     assert sorted(textos) == sorted(chamadas)
     ps = {p.marca: (p.quantidade, p.comprimento_cm) for p in rf.posicoes(doc, "E1")}
     assert sum(q for q, _c in ps.values()) == sum(int(re.match(r"(\d+)(?:x(\d+))?", ch).group(1)) *

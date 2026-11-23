@@ -14,8 +14,9 @@ from estructo_ui.comandos import MENU_FERRAMENTAS, RegistroComandos
 from estructo_ui.janela_principal import JanelaPrincipal
 from estructo_ui.ribbon import ETAPAS
 
-ROTULOS = ["Compactar modelo", "Restaurar modelo", "Editor de folhas", "Editor de listagens", "Medir distância",
-           "Estilos da planta", "Carimbos", "Notas", "Blocos de detalhes"]       # Medir distância e Estilos da planta: 10/11/2026
+ROTULOS = ["Compactar modelo", "Restaurar modelo", "Limpar edifício", "Editor de folhas", "Editor de listagens",
+           "Medir distância", "Estilos da planta", "Carimbos", "Notas", "Blocos de detalhes"]       # Medir distância e Estilos da planta: 10/11/2026
+# Limpar edifício: pedido do Eng. Rodrigo de 22/11/2026 (D-459)
 
 
 @pytest.fixture
@@ -42,6 +43,7 @@ def test_ferramentas_e_etapa_da_ribbon_e_sai_da_barra_superior(janela):
 
 @pytest.mark.parametrize("id_", [i for i in MENU_FERRAMENTAS if i and i not in ("ferramentas.compactar",
                                                                                 "ferramentas.restaurar",
+                                                                                "ferramentas.limpar_edificio",
                                                                                 "ferramentas.blocos")])
 def test_cada_item_informa_em_construcao(janela, qtbot, id_):
     assert not janela.registro.implementado(id_)

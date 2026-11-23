@@ -138,3 +138,23 @@ def test_barra_lateral_largura_constante_e_faixa_com_quantidade(qtbot, tmp_path)
     ed.vista.selecionar([])
     larguras.append(ed.barra_lateral.width())
     assert larguras == [LARGURA_BARRA_LATERAL] * 3
+
+
+def test_editor_de_armaduras_sem_escolha_de_nivel_no_topo(qtbot, tmp_path):
+    """Pedido de 23/11/2026 19h43: no editor de armaduras o desenho à mão vai sozinho ao «Desenho do usuário»; a escolha
+    do nível sai da linha de cima e fica no quadro «Níveis» (aba Exibir)."""
+    from estructo.desenho.ferro_desenho import Ferro
+    from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+    doc = dd.DocumentoDesenho(niveis=[dd.NivelDesenho(220, "Armaduras"), dd.NivelDesenho(221, "Nome das lajes")])
+    doc.objetos.append(dd.ObjetoDesenho(220, ferro=Ferro(pontos=[(0.0, 0.0), (2.0, 0.0)], marca=1), id="F"))
+    j = JanelaDocumentoProjeto(doc)
+    qtbot.addWidget(j)
+    j.show()
+    assert j.quadro_niveis is not None and j.nivel.window() is j.quadro_niveis and not j.nivel.isVisible()
+    assert j.mostrar_quadro_niveis() and j.nivel.isVisible()
+    j.quadro_niveis.hide()
+    j.usar("Linha")
+    j.vista.clicar_ponto((0.0, 1.0))
+    j.vista.clicar_ponto((1.0, 1.0))
+    j.vista.concluir_ferramenta()
+    assert j.vista.doc.nivel(j.vista.doc.objetos[-1].nivel).nome == "Desenho do usuário"

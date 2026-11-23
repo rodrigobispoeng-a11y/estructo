@@ -166,7 +166,8 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
     ))
     exibir = AbaRibbon("Exibir", (
         GrupoRibbon("Vista", (g("enquadrar", "Enquadrar", "enquadrar"),)),
-        GrupoRibbon("Níveis", (g("novo_nivel", "Novo nível", "nivel"), g("renomear_nivel", "Renomear", "texto"),
+        GrupoRibbon("Níveis", (g("quadro_niveis", "Níveis", "camadas"),
+                               g("novo_nivel", "Novo nível", "nivel"), g("renomear_nivel", "Renomear", "texto"),
                                g("apagar_nivel", "Apagar nível", "apagar"),
                                p("levar_ao_nivel", "Levar ao nível", "camadas"))),
     ))
@@ -218,13 +219,22 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.vista.esmaecer_travados = False
         self.vista.so_armaduras = any(o.ferro is not None for o in self.vista.doc.objetos)
         self.vista.redesenhar()
-        topo.addWidget(QLabel("Nível"))
+        # pedido do Eng. Rodrigo (23/11/2026 19h43): no editor de armaduras o desenho à mão já vai sozinho ao nível
+        # «Desenho do usuário», então a escolha do nível sai da linha de cima e fica no quadro «Níveis» (aba Exibir),
+        # que mostra, esconde e trava um nível inteiro; o nível de um objeto se troca nas propriedades
+        from PySide6.QtWidgets import QFrame as _QFrame
+        self.quadro_niveis = _QFrame(self, Qt.WindowType.Popup) if self.vista.so_armaduras else None
+        linha_niveis = QHBoxLayout(self.quadro_niveis) if self.quadro_niveis is not None else topo
+        if self.quadro_niveis is not None:
+            self.quadro_niveis.setObjectName("quadroNiveis")
+            self.quadro_niveis.setFrameShape(_QFrame.Shape.StyledPanel)
+        linha_niveis.addWidget(QLabel("Nível"))
         self.nivel = QComboBox()
         self.nivel.setObjectName("nivelCorrente")
         self.nivel.setToolTip("Nível em que as ferramentas desenham")
         self.nivel.setMinimumWidth(260)
         self.nivel.currentIndexChanged.connect(self._trocar_nivel)
-        topo.addWidget(self.nivel)
+        linha_niveis.addWidget(self.nivel)
         # P.2b2: níveis por comando de documento (desfazer)
         self.ver_nivel = QCheckBox("Visível")
         self.ver_nivel.setObjectName("nivelVisivel")
@@ -232,8 +242,8 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.travar_nivel = QCheckBox("Travado")
         self.travar_nivel.setObjectName("nivelTravado")
         self.travar_nivel.clicked.connect(lambda v: self._comando_nivel(cd.definir_nivel, travado=v))
-        topo.addWidget(self.ver_nivel)
-        topo.addWidget(self.travar_nivel)
+        linha_niveis.addWidget(self.ver_nivel)
+        linha_niveis.addWidget(self.travar_nivel)
         topo.addStretch(1)
         coluna.addLayout(topo)
         # pedido do Eng. Rodrigo (22/11/2026): grade de ferramentas em cima, em abas com ícones (o ribbon do app)
@@ -254,6 +264,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                  "desfazer": lambda: self.vista.desfazer(), "refazer": lambda: self.vista.refazer(),
                  "enquadrar": lambda: self.vista.enquadrar(),
                  "novo_nivel": self.novo_nivel, "renomear_nivel": self.renomear_nivel,
+                 "quadro_niveis": self.mostrar_quadro_niveis,
                  "apagar_nivel": lambda: self._comando_nivel(cd.apagar_nivel), "levar_ao_nivel": self.levar_ao_nivel,
                  "linha_em_ferro": self.linha_em_ferro, "renumerar": self.renumerar_ferros,
                  "opcoes_ferro": self.escolher_opcoes_ferro, "editar_ferro": self.editar_ferro_selecionado,
@@ -492,6 +503,17 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         if not feito:
             self._trocar_nivel(self.nivel.currentIndex())        # recusado: as caixas voltam ao estado do nível
         return feito
+
+    def mostrar_quadro_niveis(self) -> bool:
+        """O quadro «Níveis» (nível, Visível, Travado) aberto sob o cursor; sem quadro (fora do editor de armaduras),
+        a escolha já está na linha de cima."""
+        if getattr(self, "quadro_niveis", None) is None:
+            return False
+        from PySide6.QtGui import QCursor
+        self.quadro_niveis.adjustSize()
+        self.quadro_niveis.move(QCursor.pos())
+        self.quadro_niveis.show()
+        return True
 
     def novo_nivel(self) -> bool:
         nome = self.perguntar_texto("Nome do nível novo")

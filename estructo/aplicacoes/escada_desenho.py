@@ -132,10 +132,13 @@ class _Desenho:
                 (n2, self.faixas["negativa topo"], False, L - c - reto2, acima)):
             self._inclinar(self.ferro_u(peca, faixa, cima), alfa, p(s_ini, off))
         # cotas: vão em projeção embaixo de tudo, subida à direita, espessura na normal no meio
+        # as linhas de chamada das cotas saem de fora do desenho (pedido do Eng. Rodrigo, 23/11/2026: a da subida
+        # cruzava a chegada e o ferro, a do vão cortava a viga da base): os pontos medidos ficam na borda da caixa do
+        # corte, na mesma projeção, e a linha de cota no mesmo lugar de antes
         cx = self.f.caixa(f.objetos[n0:])
-        f.cota((0.0, z0), (L, z0), (0.0, -1.0), z0 - cx[1] + 1.6 * t, L)
+        f.cota((0.0, cx[1]), (L, cx[1]), (0.0, -1.0), 1.6 * t, L)
         topo = max(q[1] for q in perfil)
-        f.cota((L, 0.0), (L, topo), (1.0, 0.0), cx[2] - L + 1.6 * t, topo)
+        f.cota((cx[2], 0.0), (cx[2], topo), (1.0, 0.0), 1.6 * t, topo)
         m = p(L * 0.3, 0.0)
         f.cota(m, (m[0] + n[0] * h, m[1] + n[1] * h), (d[1], -d[0]), 1.0 * t, h)
         return f.objetos[n0:]

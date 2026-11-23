@@ -238,13 +238,18 @@ class _Desenho:
             comprimento_cm=peca.comprimento_cm)))
         cx = sum(q[0] for q in pts) / len(pts)
         cy = sum(q[1] for q in pts) / len(pts)
-        for (a, b), tr in zip(zip(pts, pts[1:]), peca.trechos_cm):
+        # a chamada do ferro fica do lado de fora do trecho mais longo (`fdz.representacao`): a medida dele vai por
+        # dentro, como nos croquis do muro, para os dois textos não se sobreporem
+        maior = max(range(len(peca.trechos_cm)), key=lambda k: peca.trechos_cm[k])
+        for k, ((a, b), tr) in enumerate(zip(zip(pts, pts[1:]), peca.trechos_cm)):
             ang = math.atan2(b[1] - a[1], b[0] - a[0])
             if ang > math.pi / 2 + 1e-9 or ang <= -math.pi / 2 + 1e-9:      # legível
                 ang = ang - math.pi if ang > 0 else ang + math.pi
             m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
             nx, ny = -math.sin(ang), math.cos(ang)
             fora = -1.0 if (cx - m[0]) * nx + (cy - m[1]) * ny > 0 else 1.0
+            if k == maior:
+                fora = -fora
             f.texto(N_COTA, f"{tr}", (m[0] + fora * nx * 0.9 * t, m[1] + fora * ny * 0.9 * t), angulo=ang)
 
     def _apoios(self, perfil) -> None:

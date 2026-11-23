@@ -31,6 +31,13 @@ def _duas():
     return b, b2.documento(b, ar.armar_duas_estacas(b, t2.NEC, ar.Parametros(bitola_min_inferior=16)))
 
 
+def _tres_em_linha():
+    import tests.test_blocos_catalogo_24 as tc
+    b = tc._sb1()
+    nec = ar.Necessidades(as_face=1.5, faixas=(ar.Faixa("x", 0.0, 2.0),))
+    return b, b2.documento(b, ar.armar_bloco(b, nec))
+
+
 def _maior():
     import tests.test_blocos_maior as tm
     b = tm._b10()
@@ -64,8 +71,8 @@ def _caixa(a, mm):
     return x - h, y, x, y + w
 
 
-@pytest.mark.parametrize("fabrica", [_uma, _duas, _maior, _grade, _comum],
-                         ids=["1 estaca", "2 estacas", "B10", "grade 3x3", "B4"])
+@pytest.mark.parametrize("fabrica", [_uma, _duas, _tres_em_linha, _maior, _grade, _comum],
+                         ids=["1 estaca", "2 estacas", "3 em linha", "B10", "grade 3x3", "B4"])
 def test_planta_na_face_esquerda_logo_acima_da_planta(fabrica):
     b, doc = fabrica()
     mm = doc.aplicacao["escala"] / 1000.0

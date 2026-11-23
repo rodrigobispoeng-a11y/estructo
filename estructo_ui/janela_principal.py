@@ -8620,6 +8620,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("documentacao.criterios_pranchas", self.editar_criterios_pranchas)   # D.2O.3
         r.definir_acao("ferramentas.compactar", lambda: self.compactar_modelo())      # FER-01 (H.5)
         r.definir_acao("ferramentas.restaurar", lambda: self.restaurar_modelo())
+        r.definir_acao("ferramentas.limpar_edificio", lambda: self.limpar_edificio())   # 22/11/2026, D-459
         r.definir_acao("analise.processar", self.processar)
         r.definir_acao("modelo.processar_pavimento", lambda: self.processar(so_pavimento=True))
         # thread «Interface e funções» (15/11/2026): os comandos do modelador e das vistas que estavam em construção
@@ -9542,6 +9543,74 @@ class JanelaPrincipal(QMainWindow):
         aviso = "; processe de novo para ter os resultados" if conteudo == "backup" else ""
         self.lista_comandos.addItem(f"Modelo restaurado{tipo}: {origem.name} ({len(extraidos)} arquivo(s) de resultado){aviso}")
         return True
+
+    def limpar_edificio(self, categorias=None, edificio=None) -> dict | None:
+        """Ferramentas › Modelo › Limpar edifício (pedido do Eng. Rodrigo, 22/11/2026): apaga do edifício os resultados
+        do processamento, os desenhos de armação, as folhas emitidas (se marcadas) e os arquivos da pasta de resultados
+        (`estructo.limpeza`, D-459).
+        Sem `categorias`, a janela mostra a contagem de cada uma e é a confirmação. Os desenhos saem por um comando de
+        domínio (um Ctrl+Z); o registro do processamento e os arquivos não voltam. Devolve o resumo do que saiu."""
+        from estructo import limpeza as lp
+        e = edificio or (self._edificio_selecionado() if self.projeto is not None else None)
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        pasta = lp.pasta_resultados(self.caminho_projeto)
+        lev = lp.levantar(e, pasta)
+        if categorias is None:
+            if lev.vazio:
+                QMessageBox.information(self, "Limpar edifício",
+                                        f"O edifício «{e.nome}» não tem processamento, desenhos nem relatórios a limpar.")
+                return None
+            from estructo_ui.janelas.limpar_edificio import DialogoLimparEdificio
+            dialogo = DialogoLimparEdificio(e.nome, lev, len(self.projeto.edificios) > 1, self)
+            if not dialogo.exec():
+                return None
+            categorias = dialogo.categorias()
+        categorias = set(categorias)
+        resumo = {"desenhos": 0, "folhas": 0, "processamento": False, "arquivos": 0, "falhas": []}
+        folhas_fora = lp.folhas_a_apagar(e, categorias)          # antes da diferença (a lista não muda nela)
+        dif = lp.diferenca_desenhos(e, categorias)
+        if not dif.vazia:
+            if not self._executar_dominio(dif):
+                return None
+            resumo["desenhos"] = sum(1 for x in dif.apagados if x.tipo == "DocumentoDesenho")
+        if folhas_fora:                                          # pedido de 22/11/2026 19h37: folhas já emitidas
+            from estructo_ui.janelas.emissao import SubstituirFolhas
+            self._configurar(SubstituirFolhas(self.projeto, e, lp.folhas_restantes(e, categorias),
+                                              f"Limpar {len(folhas_fora)} folha(s) emitida(s)"))
+            resumo["folhas"] = len(folhas_fora)
+        if lp.PROCESSAMENTO in categorias and lev.processamento:
+            lp.limpar_registro(e)
+            resumo["processamento"] = True
+            self._alteracoes_fora_das_pilhas = True          # o registro mudou fora do desfazer: pede salvar
+        if lp.PROCESSAMENTO in categorias:                   # os resultados guardados na sessão também saem
+            ids = {e.id} | {p.id for p in e.pavimentos}
+            for guardados in (self.processamentos_vigas, self.processamentos_pilares, self.processamentos_sapatas,
+                              self.processamentos_blocos):
+                for chave in [k for k in guardados if k in ids]:
+                    del guardados[chave]
+            self.lista_processamento.clear()
+            if self.central_edificio_id == e.id:             # a Central se refaz só com as listas do modelo
+                self.central_edificio_id = None
+            self.atualizar_central(mostrar=False)
+        arquivos = [a for c in (lp.PROCESSAMENTO, lp.RELATORIOS) if c in categorias for a in lev.arquivos.get(c, [])]
+        feitos, resumo["falhas"] = lp.apagar_arquivos(arquivos)
+        resumo["arquivos"] = len(feitos)
+        partes = []
+        if resumo["processamento"]:
+            partes.append("processamento")
+        if resumo["desenhos"]:
+            partes.append(f"{resumo['desenhos']} desenho(s)")
+        if resumo["folhas"]:
+            partes.append(f"{resumo['folhas']} folha(s) emitida(s)")
+        if resumo["arquivos"]:
+            partes.append(f"{resumo['arquivos']} arquivo(s)")
+        texto = f"Edifício {e.nome} limpo: " + (", ".join(partes) if partes else "nada a apagar")
+        if resumo["falhas"]:
+            texto += f"; {len(resumo['falhas'])} arquivo(s) em uso não foram apagados"
+        self.statusBar().showMessage(texto, 8000)
+        return resumo
 
     def _comando_em_construcao(self, id_comando: str) -> None:
         rotulo = self.registro.obter(id_comando).rotulo

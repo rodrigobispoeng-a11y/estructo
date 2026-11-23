@@ -47,6 +47,9 @@ class PosicaoLaje:
     espacamento: float         # m
     trechos: list              # cm: [dobra, reta, dobra] (0 = sem dobra naquela ponta)
     faixas: list = field(default_factory=list)
+    # fatia 6 de lajes (nervurada, 22/11/2026, D-500): barras em cada nervura (0 = maciça, distribuída por espaçamento);
+    # a faixa conta as nervuras e a chamada leva «C/NERV» (TQS)
+    por_nervura: int = 0
 
     @property
     def nome(self) -> str:
@@ -58,7 +61,7 @@ class PosicaoLaje:
 
     @property
     def quantidade(self) -> int:
-        return sum(f.quantidade for f in self.faixas)
+        return sum(f.quantidade for f in self.faixas) * max(self.por_nervura, 1)
 
 
 @dataclass

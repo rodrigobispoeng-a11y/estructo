@@ -614,7 +614,11 @@ ETAPAS = ETAPAS + (
             GrupoRibbon("Modelo", (_g("ferramentas.compactar", "Compactar modelo", "compactar",
                                       palavras=("backup", "zip", "arquivar")),
                                    _g("ferramentas.restaurar", "Restaurar modelo", "restaurar",
-                                      palavras=("backup", "descompactar")))),
+                                      palavras=("backup", "descompactar")),
+                                   # pedido de 22/11/2026 (D-459): apagar processamento, desenhos e relatórios
+                                   _g("ferramentas.limpar_edificio", "Limpar edifício", "limpar_edificio",
+                                      palavras=("limpar", "apagar resultados", "processamento", "desenhos",
+                                                "relatórios", "listagens", "limpeza")))),
             GrupoRibbon("Editores", (_g("ferramentas.folhas", "Editor de folhas", "pranchas",
                                         palavras=("pranchas", "formato", "folha")),
                                      _g("ferramentas.listagens", "Editor de listagens", "listagem",

@@ -161,6 +161,7 @@ def ajustar_lajes(edificio, dif):
     criados_ids = {e.id for e in dif.criados}
     apagados_ids = {e.id for e in dif.apagados}
     mudou = False
+    criados_novos: list = []
     for pav in edificio.pavimentos:
         if pav.id not in tocados:
             continue
@@ -218,6 +219,18 @@ def ajustar_lajes(edificio, dif):
             fechada.vigas_contorno = [i for i, pts in ids_vigas if _no_painel(pts, painel)]
             fechada.furos = [f for f in fechada.furos if pg.contido_estritamente(f, fechada.contorno)]
             novas[lj.id] = fechada
+        # D-510 (pedido de 22/11/2026 19h57 Cuiabá): viga ou bordo novo (ou movido) que cruza uma laje a divide; cada
+        # parte vira laje, a do título fica com o nome e o id, as outras são lajes novas com as mesmas propriedades
+        partes = _dividir_lajes_cruzadas(pav, [novas.get(lj.id, lj) for lj in lajes], eixos_antes, eixos, ids_vigas,
+                                         criados_ids | apagados_ids, edificio)
+        for lj, depois, criadas, aberturas in partes:
+            novas[lj.id] = depois
+            for k, nova in enumerate(criadas):
+                criados_novos.append(Entrada(nova.id, "Laje", pav.id, len(pav.lajes) + len(criados_novos), nova))
+            for ab_antes, ab_depois in aberturas:
+                alterados.append(Entrada(ab_antes.id, "Abertura", pav.id, antes=copy.deepcopy(ab_antes),
+                                         depois=ab_depois))
+            mudou = True
         for ident, depois in novas.items():
             mudou = True
             if ident in indice:                        # a laje já estava na diferença (apagar tira a viga da lista)
@@ -227,8 +240,93 @@ def ajustar_lajes(edificio, dif):
                 alterados.append(Entrada(ident, "Laje", pav.id, antes=copy.deepcopy(originais[ident]), depois=depois))
     if not mudou:
         return dif
-    return Diferenca(dif.descricao, dif.edificio_id, criados=dif.criados, alterados=tuple(alterados),
-                     apagados=dif.apagados)
+    return Diferenca(dif.descricao, dif.edificio_id, criados=tuple(dif.criados) + tuple(criados_novos),
+                     alterados=tuple(alterados), apagados=dif.apagados)
+
+
+def dividir_pelas_vigas(edificio, pav, vigas_novas) -> int:
+    """Divide, no próprio pavimento (sem desfazer; para gerar modelos), as lajes cruzadas pelas `vigas_novas` (ids) como
+    se elas tivessem acabado de ser lançadas (D-510). Devolve quantas lajes novas surgiram."""
+    novas = set(vigas_novas)
+    eixos = [list(v.pontos) for v in pav.vigas] + [list(b.pontos) for b in pav.bordos]
+    eixos_antes = [list(v.pontos) for v in pav.vigas if v.id not in novas] + [list(b.pontos) for b in pav.bordos]
+    ids_vigas = [(v.id, v.pontos) for v in pav.vigas] + [(b.id, b.pontos) for b in pav.bordos]
+    total = 0
+    for lj, depois, criadas, aberturas in _dividir_lajes_cruzadas(pav, list(pav.lajes), eixos_antes, eixos, ids_vigas,
+                                                                   set(), edificio):
+        pav.lajes[next(k for k, x in enumerate(pav.lajes) if x.id == lj.id)] = depois
+        pav.lajes.extend(criadas)
+        for ab, ab_depois in aberturas:
+            pav.aberturas[next(k for k, x in enumerate(pav.aberturas) if x.id == ab.id)] = ab_depois
+        total += len(criadas)
+    return total
+
+
+def _dividir_lajes_cruzadas(pav, lajes, eixos_antes, eixos, ids_vigas, ignorar, edificio):
+    """D-510: as lajes que o comando dividiu. Uma laje se divide quando o arranjo dos eixos depois do comando tem mais
+    painéis dentro dela do que antes e esses painéis cobrem a laje inteira (a laje lançada sobre uma viga que já a
+    cruzava antes, como a laje única da cobertura do edifício-modelo, fica como está). Devolve, por laje dividida,
+    (laje, laje com a parte do título, [lajes novas], [(abertura antes, abertura depois)])."""
+    from estructo.geometria.encontros import area_em_comum
+    from estructo.modelo.elementos import _novo_id
+    from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+    from estructo.planta import paineis
+    if [list(map(tuple, e)) for e in eixos_antes] == [list(map(tuple, e)) for e in eixos]:
+        return []
+    candidatas = [lj for lj in lajes if lj.id not in ignorar and not lj.sem_contorno and len(lj.contorno) >= 3]
+    if not candidatas:
+        return []
+    depois_paineis, antes_paineis = paineis(eixos), paineis(eixos_antes)
+    usados = [lj.nome for lj in pav.lajes] + [lj.nome for lj in lajes]      # títulos de laje são da planta
+    padrao = padrao_do_tipo([], "Laje")
+    saida = []
+    for lj in candidatas:
+        area = abs(pg.area(lj.contorno))
+        if area <= 1e-6:
+            continue
+
+        def dentro(lista):
+            return [p for p in lista if abs(pg.area(p)) > 1e-6
+                    and area_em_comum(p, lj.contorno) >= abs(pg.area(p)) * (1 - 1e-6)]
+        agora, antes = dentro(depois_paineis), dentro(antes_paineis)
+        if len(agora) < 2 or len(agora) <= len(antes):
+            continue
+        if abs(sum(abs(pg.area(p)) for p in agora) - area) > 1e-4 * max(area, 1.0):
+            continue                                   # os painéis não cobrem a laje: contorno à mão, fora da regra
+        aneis = list(lj.furos) + [ab.contorno for ab in pav.aberturas if ab.laje_id == lj.id and len(ab.contorno) >= 3]
+        if any(not any(pg.contido_estritamente(f, p) for p in agora) for f in aneis):
+            continue                                   # a viga corta um furo ou abertura: fica inteira (D-510 item 4)
+        titulo = posicao_do_titulo(lj)
+        k_titulo = next((k for k, p in enumerate(agora) if pg.ponto_no_poligono(titulo, p) != pg.FORA),
+                        max(range(len(agora)), key=lambda k: abs(pg.area(agora[k]))))
+        pecas = []
+        for k, painel in enumerate(agora):
+            parte = copy.deepcopy(lj)
+            parte.contorno = [tuple(p) for p in painel]
+            parte.vigas_contorno = [i for i, pts in ids_vigas if _no_painel(pts, painel)]
+            parte.furos = [f for f in lj.furos if pg.contido_estritamente(f, parte.contorno)]
+            if k == k_titulo:                          # o título fica onde estava
+                c = pg.centroide(parte.contorno)
+                parte.deslocamento_titulo = None if lj.deslocamento_titulo is None else (titulo[0] - c[0],
+                                                                                         titulo[1] - c[1])
+            else:
+                parte.id = _novo_id()
+                parte.nome = proximo_titulo(padrao, usados)
+                usados.append(parte.nome)
+                parte.deslocamento_titulo = None
+                parte.ponto_titulo = None
+            pecas.append(parte)
+        principal = pecas[k_titulo]
+        novas = [p for k, p in enumerate(pecas) if k != k_titulo]
+        aberturas = []
+        for ab in pav.aberturas:
+            if ab.laje_id != lj.id or len(ab.contorno) < 3:
+                continue
+            alvo = next((p for p in novas if pg.contido_estritamente(ab.contorno, p.contorno)), None)
+            if alvo is not None:
+                aberturas.append((ab, dataclasses.replace(ab, laje_id=alvo.id)))
+        saida.append((lj, principal, novas, aberturas))
+    return saida
 
 
 def _no_painel(pontos, painel) -> bool:

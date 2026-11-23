@@ -56,6 +56,28 @@ def modulo_padrao(fck: float) -> float:
     return modulo_secante(fck)
 
 
+def secao_servico(secao, ecs_mpa: float | None = None):
+    """A seção com o concreto no estádio II (linear na compressão com Ecs, sem tração; 17.3.3.2)."""
+    ec = ecs_mpa if ecs_mpa else modulo_padrao(secao.concreto.fck)
+    return replace(secao, concreto=replace(secao.concreto, diagrama=DIAGRAMA_ESTADIO_II, fluencia=0.0,
+                                           modulo_linear=float(ec)))
+
+
+def cena_servico(secao, n: float, mx: float, my: float, ecs_mpa: float | None = None):
+    """(cena da seção para o desenho com a escala de cores, como a «Seção no ELU»; tensões nas barras em MPa, tração
+    +) em serviço. Sem esforço: (None, zeros)."""
+    from estructo.concreto.secao.equilibrio import equilibrio
+    from estructo.pilares import vista as vp
+    if abs(n) < 1e-12 and abs(mx) < 1e-12 and abs(my) < 1e-12:
+        return None, [(b.x, b.y, 0.0) for b in secao.barras]
+    s2 = secao_servico(secao, ecs_mpa)
+    r = equilibrio(s2, n, mx, my)
+    if not r.convergiu:
+        raise ValueError("sem equilíbrio em serviço para esses esforços")
+    tensoes = [(b.x, b.y, -b.aco.es * float(r.plano.em(b.x, b.y))) for b in secao.barras]
+    return vp.cena_secao(s2, r.plano), tensoes
+
+
 def tensoes_servico(secao, n: float, mx: float, my: float, ecs_mpa: float | None = None) -> list[tuple]:
     """[(x, y, σs em MPa, tração +)] de cada barra no estádio II para (N, Mx, My) de serviço (kN, kN·m, compressão
     positiva). Sem esforço: zeros."""

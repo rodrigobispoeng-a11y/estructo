@@ -36,15 +36,15 @@ class SecaoTensoes(QWidget):
         linha.addWidget(self.grafico, 1)
         linha.addWidget(self.info)
 
-    def mostrar(self, cena: CenaSecao | None, titulo: str = "") -> None:
-        self.grafico.mostrar(cena, titulo)
+    def mostrar(self, cena: CenaSecao | None, titulo: str = "", estado: str = "ELU", extremas: bool = True) -> None:
+        self.grafico.mostrar(cena, titulo, extremas)
         if cena is None:
             self.info.setText("")
             return
         pico = cena.sigma_c_max
         sig = [b.sigma for b in cena.barras] or [0.0]
         self.info.setText(
-            f"<b>Plano de deformação (ELU)</b><br>ε = {_fmt(cena.plano.e0 * 1000, 3)}‰ "
+            f"<b>Plano de deformação ({estado})</b><br>ε = {_fmt(cena.plano.e0 * 1000, 3)}‰ "
             f"+ {_fmt(cena.plano.phi_x * 1000, 3)}‰/m·y + {_fmt(cena.plano.phi_y * 1000, 3)}‰/m·x<br><br>"
             f"εc,máx = {_fmt(cena.eps_c_max * 1000)}‰<br>εs,mín = {_fmt(cena.eps_s_min * 1000)}‰<br>"
             f"σc,máx = {_fmt(pico / 1000)} MPa<br>σs: de {_fmt(min(sig) / 1000, 0)} a {_fmt(max(sig) / 1000, 0)} MPa"
@@ -86,7 +86,7 @@ class _GraficoSecao(pg.PlotWidget):
         self.barra.setColorMap(self.mapa)
         self.mostrar(self._cena, self._titulo)
 
-    def mostrar(self, cena: CenaSecao | None, titulo: str = "") -> None:
+    def mostrar(self, cena: CenaSecao | None, titulo: str = "", rotular_extremas: bool = True) -> None:
         self._cena, self._titulo = cena, titulo
         self.clear()
         self.isolinhas = []
@@ -137,7 +137,7 @@ class _GraficoSecao(pg.PlotWidget):
                     self.addItem(t)
         x_dir = x1 + 3.0
         extremas = set()
-        if cena.barras:
+        if cena.barras and rotular_extremas:
             extremas = {min(range(len(cena.barras)), key=lambda i: cena.barras[i].sigma),
                         max(range(len(cena.barras)), key=lambda i: cena.barras[i].sigma)}
         for i, b in enumerate(cena.barras):

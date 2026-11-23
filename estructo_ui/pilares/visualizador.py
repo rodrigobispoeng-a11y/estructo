@@ -152,7 +152,9 @@ class VisualizadorInteracao(QWidget):
         # «Análise de uma seção» como no TQS (pedido do Eng. Rodrigo, 22/11/2026): N, M, 1/r e tensão em serviço
         from estructo_ui.pilares.analise_abas import DiagramaNM1rAba, TensaoServicoAba
         self.nm1r = DiagramaNM1rAba(secao)
-        self.servico = TensaoServicoAba(secao)
+        self.servico = TensaoServicoAba(secao, mapa_cores=int(mapa_cores))
+        self.mapa_cores.currentIndexChanged.connect(lambda _k: self.servico.grafico.trocar_mapa(
+            int(self.mapa_cores.currentData())))
         self.abas.addTab(self.nm1r, "Diagrama N, M, 1/r")
         self.abas.addTab(self.servico, "Tensão nas armaduras (ELS)")
         baixo = QWidget()

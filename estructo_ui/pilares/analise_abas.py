@@ -123,7 +123,7 @@ class DiagramaNM1rAba(QWidget):
 class TensaoServicoAba(QWidget):
     """N, Mx e My de serviço e o Ecs; as tensões nas barras (MPa, tração +) escritas junto de cada barra."""
 
-    def __init__(self, secao, parent=None) -> None:
+    def __init__(self, secao, parent=None, mapa_cores: int = 0) -> None:
         super().__init__(parent)
         self.setObjectName("abaTensaoServico")
         self.secao = secao
@@ -158,12 +158,18 @@ class TensaoServicoAba(QWidget):
         caixa.addLayout(self.form)
         caixa.addStretch(1)
         esquerda.setFixedWidth(260)
-        self.grafico = _grafico("Tensão nas armaduras (ELS)", "x (cm)", "y (cm)", aspecto=True)
+        # a mesma representação da «Seção no ELU» (escala de cores, linha neutra, barras em escala; pedido do Eng.
+        # Rodrigo, 22/11/2026), com o valor da tensão escrito junto de cada barra
+        from estructo_ui.pilares.secao_tensoes import SecaoTensoes
+        self.vista = SecaoTensoes(mapa_cores=mapa_cores)
+        self.grafico = self.vista.grafico
         linha = QHBoxLayout(self)
         linha.setContentsMargins(4, 4, 4, 4)
         linha.addWidget(esquerda)
-        linha.addWidget(self.grafico, 1)
+        linha.addWidget(self.vista, 1)
         self.tensoes = []
+        self.cena = None
+        self._titulo = ""
         self.definir_unidade(1.0, "kN", "kN·m")
         self._desenhar()
 
@@ -174,26 +180,33 @@ class TensaoServicoAba(QWidget):
 
     def calcular(self) -> None:
         f = self.f
+        n, mx, my = self.n.value(), self.mx.value(), self.my.value()
         try:
-            self.tensoes = an.tensoes_servico(self.secao, self.n.value() / f, self.mx.value() / f,
-                                              self.my.value() / f, self.ecs.value())
+            self.cena, self.tensoes = an.cena_servico(self.secao, n / f, mx / f, my / f, self.ecs.value())
         except ValueError as erro:
             self.grafico.setTitle(f"Tensão nas armaduras: {erro}", color=CORES.vermelho)
             return
+        self._titulo = (f"Serviço (estádio II): N = {_br(n, 1)} {self.un_f}, Mx = {_br(mx)} e My = {_br(my)} "
+                        f"{self.un_m}; σs em MPa, tração +")
         self._desenhar()
 
     def _desenhar(self) -> None:
+        cena = getattr(self, "cena", None)
+        if cena is None:
+            self.vista.mostrar(None, "Tensão nas armaduras (ELS): informe N, Mx e My de serviço e Calcular")
+            return
+        self.vista.mostrar(cena, self._titulo, "ELS, estádio II", extremas=False)
+        sig = [t for _x, _y, t in self.tensoes] or [0.0]
+        p = cena.plano
+        self.vista.info.setText(
+            f"<b>Plano de deformação (ELS, estádio II)</b><br>ε = {_br(p.e0 * 1000, 3)}‰ + {_br(p.phi_x * 1000, 3)}‰/m·y"
+            f" + {_br(p.phi_y * 1000, 3)}‰/m·x<br><br>σc,máx = {_br(cena.sigma_c_max / 1000)} MPa<br>"
+            f"σs: de {_br(min(sig), 1)} a {_br(max(sig), 1)} MPa<br><br>"
+            f"<span style='color:{CORES.texto_secundario}'>Armaduras: tração (+) e compressão (−), em MPa, como no "
+            "TQS. Concreto colorido pela tensão de compressão, linear com o Ecs informado, sem resistir à tração "
+            "(17.3.3.2); LN = linha neutra.</span>")
         g = self.grafico
-        g.clear()
-        g.setTitle("Tensão nas armaduras (ELS)", color=CORES.texto)
-        for c in list(self.secao.contornos) + list(self.secao.furos):
-            pts = np.vstack([c, c[:1]]) * 100.0
-            g.plot(pts[:, 0], pts[:, 1], pen=pg.mkPen(CORES.vermelho, width=1, style=Qt.PenStyle.DashLine))
-        valores = {(round(x, 6), round(y, 6)): s for x, y, s in self.tensoes}
-        for b in self.secao.barras:
-            g.plot([b.x * 100.0], [b.y * 100.0], symbol="o", symbolSize=12, pen=None,
-                   symbolBrush=None, symbolPen=pg.mkPen(CORES.verde_ok, width=1.5))
-            s = valores.get((round(b.x, 6), round(b.y, 6)), 0.0)
-            t = pg.TextItem(_br(s), color=CORES.verde_ok, anchor=(-0.1, 1.1))
-            t.setPos(b.x * 100.0, b.y * 100.0)
+        for x, y, s in self.tensoes:
+            t = pg.TextItem(_br(s, 1), color=CORES.vermelho if s > 0 else CORES.texto, anchor=(-0.15, 1.15))
+            t.setPos(x * 100.0, y * 100.0)
             g.addItem(t)

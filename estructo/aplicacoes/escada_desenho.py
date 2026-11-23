@@ -104,7 +104,8 @@ class _Desenho:
         n0 = len(f.objetos)
         L, h, c = arm.vao, arm.espessura, arm.cobrimento
         perfil = es.perfil_da_lisa(e)
-        f.prim(N_FORMA, "Polilinha", perfil, fechada=True)
+        if not self.apoios:
+            f.prim(N_FORMA, "Polilinha", perfil, fechada=True)
         self._apoios(perfil)
         (s0, z0), (s1, z1) = perfil[0], perfil[1]               # o fundo, do pé ao topo (tg α = espelho / piso)
         tg = (z1 - z0) / (s1 - s0)
@@ -257,7 +258,8 @@ class _Desenho:
         viga e do pilar embaixo da seção."""
         from estructo.aplicacoes import escada_apoios as eap
         f, t = self.f, self.t
-        for pol in eap.poligonos(self.apoios, perfil):
+        # a escada e os apoios num contorno só, sem linhas entre o lance e a viga (pedido de 23/11/2026)
+        for pol in (eap.contorno_unido(self.apoios, perfil) if self.apoios else []):
             f.prim(N_FORMA, "Polilinha", pol, fechada=True)
         for a in self.apoios:
             if a.tipo in ("Viga", "Pilar"):

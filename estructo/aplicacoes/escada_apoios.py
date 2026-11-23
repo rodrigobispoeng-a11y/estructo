@@ -267,6 +267,23 @@ def poligonos(apoios, perfil) -> list[list[tuple[float, float]]]:
     return saida
 
 
+def contorno_unido(apoios, perfil) -> list[list[tuple[float, float]]]:
+    """A escada e os apoios como uma peça só (pedido do Eng. Rodrigo, 23/11/2026: «a escada e apoios devem virar algo
+    contínuo, sem interrupção»): a união do perfil do lance, dos retângulos dos apoios e das ligações do topo, sem as
+    linhas entre o lance e a viga."""
+    import pyclipper
+    k = 1e6
+    pc = pyclipper.Pyclipper()
+    pc.AddPath([(round(x * k), round(z * k)) for x, z in perfil], pyclipper.PT_SUBJECT, True)
+    for a in apoios:
+        pc.AddPath([(round(x * k), round(z * k)) for x, z in a.retangulo()], pyclipper.PT_SUBJECT, True)
+    for extremo in dict.fromkeys(a.extremo for a in apoios):
+        for tri in _ligacoes(apoios, perfil, extremo):
+            pc.AddPath([(round(x * k), round(z * k)) for x, z in tri], pyclipper.PT_SUBJECT, True)
+    uniao = pc.Execute(pyclipper.CT_UNION, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
+    return [[(x / k, z / k) for x, z in pol] for pol in uniao]
+
+
 def _ligacoes(apoios, perfil, extremo: str) -> list[list[tuple[float, float]]]:
     """No topo, o fundo do lance segue reto até o fundo da laje de chegada, como na prancha de escada do escritório:
     o triângulo entre a face do topo do lance (s = L), o fundo da laje e o prolongamento do fundo do lance."""

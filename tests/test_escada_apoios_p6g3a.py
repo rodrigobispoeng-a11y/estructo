@@ -66,7 +66,13 @@ def test_os_apoios_vao_ao_detalhe_e_entram_na_reconciliacao():
     assert {"V6", "V7"} <= nomes
     contornos = [o for o in doc.objetos if o.nivel == ed.N_FORMA and o.primitiva is not None
                  and o.primitiva.tipo == "Polilinha" and o.primitiva.fechada]
-    assert len(contornos) >= 3                       # o perfil e os apoios das duas pontas
+    # a planta e, no corte, a escada e os apoios num contorno só (pedido do Eng. Rodrigo, 23/11/2026: «sem
+    # interrupção»), de x = −0,40 (laje L4) a 4,575 (face de fora da V7): 4,975 de largura (o corte é levado para
+    # baixo da planta, então só a largura se confere)
+    assert len(contornos) == 2
+    corte = min(contornos, key=lambda o: min(q[1] for q in o.primitiva.pontos))
+    xs = [q[0] for q in corte.primitiva.pontos]
+    assert max(xs) - min(xs) == pytest.approx(4.975)
     assert ea.diferencas(doc, d) == [] and ea.dados(doc).apoios == d.apoios
     v7 = next(v for v in pav.vigas if v.nome == "V7")
     v7.h = 0.60                                      # a viga do topo mudou no modelo

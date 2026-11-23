@@ -21,7 +21,7 @@ Com os apoios do corte A-A (`escada_apoios.ApoioNoCorte`), as regras da rotina d
 AutoCAD (lisa.lsp, escolhidas por ele em 23/11/2026, D-541), no lugar das de cima nas pontas apoiadas:
 
 - N1: entra na viga até a face de fora menos o cobrimento, reta na inclinação do lance (dobra para a horizontal se
-  passaria do topo da viga menos a), com gancho VERTICAL de h − 2c, para cima no pé e para baixo no topo;
+  passaria do topo da viga menos a), com gancho VERTICAL de h − 2c, para baixo nos dois apoios (no pé, pedido de 23/11/2026: a dobra entra no apoio);
 - N2, negativa do pé («superior do patamar inferior»): da face de fora da viga (gancho vertical para baixo) na
   horizontal a a do topo do apoio até encontrar a linha da armadura de baixo do lance, sobe ℓb ao longo do lance e
   termina com gancho perpendicular para cima;
@@ -171,7 +171,7 @@ def _armar_com_apoios(escada, cobrimento, par, apoios, fck) -> ArmacaoEscada:
     if vi is not None:
         sa = vi.s0 + c
         A = (sa, z_linha(sa, a1))
-        pts = [(sa, A[1] + hk), A]
+        pts = [(sa, A[1] - hk), A]          # a dobra entra para baixo no apoio (pedido do Eng. Rodrigo, 23/11/2026)
     else:
         A = (c, z_linha(c, a1))
         pts = [soma(A, n, hk), A]

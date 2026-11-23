@@ -8,7 +8,7 @@ Oráculo à mão (contas abaixo, não pelo código):
   3,25854 MPa; ℓb = (8/4)·434,783/3,25854 = 266,9 mm ≥ 25Ø = 200 → 27 cm.
 - Apoios: V6 de s = −0,10 a 0,10, topo 0; V7 de 4,425 a 4,575, topo 2,88.
 - N1: de s = −0,10 + c = −0,075 a 4,575 − c = 4,55; z na linha da armadura de baixo z0 + s·tg + a·u: −0,156396 no pé
-  e 2,816818 no topo (abaixo de 2,88 − a = 2,851: sem dobra); trechos: gancho 7, inclinado 4,625·u = 5,4982 → 550,
+  e 2,816818 no topo (abaixo de 2,88 − a = 2,851: sem dobra); ganchos para baixo nos dois apoios; trechos: gancho 7, inclinado 4,625·u = 5,4982 → 550,
   gancho 7: C = 564.
 - N2 (pé): y1 = 0 − a = −0,029; encontra a linha de baixo em s = (−0,029 + 0,142657 − 0,034475)/0,642857 =
   0,123172; trechos: gancho 7, horizontal 0,198172 → 20, ℓb 27, gancho 7: C = 61.
@@ -45,7 +45,9 @@ def test_pecas_da_e1_com_apoios(dados):
                       (3, "distribuicao", 31, (), 115), (4, "chegada", 8, (7, 16, 27, 7), 57),
                       (5, "reforco", 8, (7, 7, 60, 7), 81)]
     n1 = arm.peca("inferior")
-    assert n1.pontos[1] == pytest.approx((-0.075, -0.156396), abs=5e-6)   # contas à mão com 6 casas
+    assert n1.pontos[1] == pytest.approx((-0.075, -0.156396), abs=5e-6)
+    # a dobra do pé entra para baixo na V6 (pedido de 23/11/2026): −0,156396 − 0,07
+    assert n1.pontos[0] == pytest.approx((-0.075, -0.226396), abs=5e-6)   # contas à mão com 6 casas
     assert n1.pontos[2] == pytest.approx((4.55, 2.816818), abs=5e-6)   # contas à mão com 6 casas
     assert arm.peca("negativa").pontos[2] == pytest.approx((0.123172, -0.029), abs=5e-6)   # contas à mão com 6 casas
     assert arm.peca("chegada").pontos[2] == pytest.approx((4.392073, 2.789), abs=5e-6)   # contas à mão com 6 casas

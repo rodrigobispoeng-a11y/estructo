@@ -2327,6 +2327,8 @@ class JanelaPrincipal(QMainWindow):
         janela = JanelaListaEmissao(self.projeto, e, self)
         if janela.exec() and janela.alterado():
             self._configurar(SubstituirFolhas(self.projeto, e, janela.folhas, "Alterar lista de emissão"))
+        if janela.folha_para_abrir:                    # pedido de 23/11/2026: «Abrir folha» na lista
+            self.abrir_folha(e.id, janela.folha_para_abrir)
 
     def emitir_folhas(self, pasta: str | None = None, folha_ids=None, formatos=None, sem_revisao: bool | None = None,
                       data: str | None = None):
@@ -6358,6 +6360,74 @@ class JanelaPrincipal(QMainWindow):
         return [produto_do_detalhe(d, f"{local} › {d.pavimento}" if d.pavimento and not pav else local)
                 for d in ad.detalhes_da_pasta(e, pasta, pav)]
 
+    TIPO_PARA_DETALHAR = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Sapata": "sapatas",
+                          "VigaAlavanca": "sapatas", "BlocoEstacas": "blocos", "Muro": "muros", "Escada": "escadas"}
+
+    def detalhe_do_elemento(self, edificio, obj, pav_id: str = ""):
+        """O documento de detalhe do elemento: pelo nome (o detalhe de iguais chama «P1=P4») e, fora das pastas do
+        edifício (pilares, fundações), pelo pavimento. None se não há."""
+        nome = getattr(obj, "nome", "")
+        for d in edificio.documentos:
+            if nome and nome in [x.strip() for x in (d.nome or "").split("=")] and \
+                    (not d.pavimento_id or not pav_id or d.pavimento_id == pav_id):
+                return d
+        return None
+
+    def abrir_armaduras_da_selecao(self) -> bool:
+        """Armaduras › Armaduras (pedido de 23/11/2026: «deixe liberado os editores de armadura para todos os
+        elementos»): o elemento escolhido na planta (pilar, viga, laje, sapata, viga alavanca, bloco, muro, escada)
+        abre no editor de armaduras do detalhe dele. Sem detalhe, o Detalhar elementos daquele tipo roda antes."""
+        from estructo.modelo import comandos as cm
+        e = self._edificio_de_trabalho()
+        ids = [i for i in self._selecao_3d if i] if self.projeto is not None else []
+        if e is None or not ids:
+            self.statusBar().showMessage("Armaduras: escolha um elemento na planta (pilar, viga, laje, sapata, bloco, "
+                                         "muro ou escada); a pasta do tipo na árvore também abre o editor", 6000)
+            return False
+        try:
+            tipo, pav_id, _i, obj = cm.localizar(e, ids[0])
+        except cm.ComandoRecusado:
+            self.statusBar().showMessage("Armaduras: o escolhido não é um elemento armado", 5000)
+            return False
+        doc = self.detalhe_do_elemento(e, obj, pav_id)
+        if doc is None and tipo in self.TIPO_PARA_DETALHAR:
+            self.detalhar_elementos([self.TIPO_PARA_DETALHAR[tipo]])
+            doc = self.detalhe_do_elemento(e, obj, pav_id)
+        if doc is None:
+            self.statusBar().showMessage(f"Armaduras: {obj.nome} ainda não tem detalhe (veja as ocorrências do "
+                                         "Detalhar elementos)", 8000)
+            return False
+        self.abrir_detalhe(doc.id)
+        return True
+
+    def abrir_editor_da_pasta(self, alvo: Alvo) -> bool:
+        """Pedido de 23/11/2026 («editor gráfico de vigas ainda aparece em construção»): a pasta de um tipo de elemento
+        (Vigas, Lajes, Pilares, Fundações…) abre o editor de armaduras no primeiro detalhe dela; os outros ficam em
+        «Itens da pasta». Sem detalhe, a barra diz como gerar, em vez da aba vazia."""
+        item = getattr(self, "_item_da_pasta", None)
+        dado = item.data() if item is not None and shiboken6.isValid(item) else None
+        chave = alvo.miniatura
+        if not (isinstance(dado, tuple) and dado and dado[-1] == chave):
+            itens = [self.modelo_arvore.itemFromIndex(i) for i in self.arvore.selectionModel().selectedIndexes()]
+            dado = itens[0].data() if itens else dado
+        detalhes = []
+        if isinstance(dado, tuple) and len(dado) >= 3:
+            from estructo.desenho import arvore_detalhes as ad
+            e = next((x for x in self.projeto.edificios if x.id == dado[1]), None)
+            if e is not None:
+                pav = "" if chave in ad.PASTAS_DO_EDIFICIO else (dado[2] if len(dado) > 3 else "")
+                detalhes = ad.detalhes_da_pasta(e, chave, pav)
+        if not detalhes:
+            onde = f" em {alvo.local}" if alvo.local else ""
+            self.statusBar().showMessage(f"Nenhum detalhe de {alvo.titulo.lower()}{onde}: Armaduras › Detalhar "
+                                         "elementos gera os detalhes", 8000)
+            return False
+        self.abrir_detalhe(detalhes[0].documento_id)
+        if len(detalhes) > 1:
+            self.statusBar().showMessage(f"{detalhes[0].nome}: os outros {len(detalhes) - 1} detalhe(s) de "
+                                         f"{alvo.titulo.lower()} estão em «Itens da pasta»", 6000)
+        return True
+
     def atualizar_pasta(self) -> None:
         """Refaz a lista de itens da pasta escolhida (P.7i: um detalhe gravado ou apagado aparece na hora)."""
         item = getattr(self, "_item_da_pasta", None)
@@ -6411,6 +6481,9 @@ class JanelaPrincipal(QMainWindow):
             return
         if alvo.editor == EDITOR_ARMADURAS and alvo.ref:                  # P.7i (DOC-16): o detalhe do projeto
             self.abrir_detalhe(alvo.ref)
+            return
+        if alvo.editor.startswith("Editor gráfico de "):  # pedido de 23/11/2026: sem a aba «em construção»
+            self.abrir_editor_da_pasta(alvo)
             return
         if alvo.editor == EDITOR_FOLHAS and self.abrir_folha() is not None:   # P.7c: o editor de folhas
             self.trocar_etapa(alvo.etapa)
@@ -7179,6 +7252,13 @@ class JanelaPrincipal(QMainWindow):
         from PySide6.QtWidgets import QMenu
         item = self.modelo_arvore.itemFromIndex(self.arvore.indexAt(posicao))
         dado = item.data() if item is not None else None
+        if item is self.item_projeto and self.projeto is not None:   # pedido de 23/11/2026: o nó do projeto
+            menu = QMenu(self.arvore)
+            acao = menu.addAction(icone("fechar"), "Fechar projeto")
+            acao.setObjectName("menuFecharProjeto")
+            acao.triggered.connect(lambda *_: self.fechar_projeto())
+            menu.exec(self.arvore.viewport().mapToGlobal(posicao))
+            return
         if not (isinstance(dado, tuple) and dado[0] == "edificio"):
             return
         menu = QMenu(self.arvore)
@@ -8120,6 +8200,23 @@ class JanelaPrincipal(QMainWindow):
             return True
         return False
 
+    def fechar_projeto(self) -> bool:
+        """Pedido de 23/11/2026: «Fechar projeto» no botão direito do nó do projeto. Pede para salvar o que mudou (como
+        Novo e Abrir), fecha as abas dos editores e deixa a janela sem projeto."""
+        if self.projeto is None or not self.pode_descartar_alteracoes():
+            return False
+        for i in range(self.abas_centrais.count() - 1, 0, -1):   # a aba Início (0) fica
+            aba = self.abas_centrais.widget(i)
+            if isinstance(aba, EditorEmConstrucao):
+                aba.fechar_vistas3d()
+            self.abas_centrais.removeTab(i)
+            aba.deleteLater()
+        self.definir_projeto(None)
+        self.pilha_configuracoes.clear()
+        self.atualizar_estado_do_projeto()
+        self.statusBar().showMessage("Projeto fechado", 4000)
+        return True
+
     def novo_projeto(self) -> None:
         if not self.pode_descartar_alteracoes():
             return
@@ -8964,6 +9061,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("armaduras.muro", self.abrir_muro)                              # P.6c5a
         r.definir_acao("armaduras.escada", self.abrir_escada)                          # P.6g3
         r.definir_acao("armaduras.detalhar", self.detalhar_elementos)                  # P.15a
+        r.definir_acao("detalhamento.armaduras", self.abrir_armaduras_da_selecao)      # pedido de 23/11/2026
         r.definir_acao("armaduras.sapata", self.abrir_sapata)                          # P.6a3b
         r.definir_acao("armaduras.alavanca", self.abrir_alavanca)                      # P.6a4d2c
         r.definir_acao("ferramentas.blocos", self.gerenciar_detalhes_tipicos)

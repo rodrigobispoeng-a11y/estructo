@@ -120,6 +120,9 @@ class _CanvasDocumento(CanvasDesenho2D):
             self.dona.concluir_ferramenta()      # botão direito conclui o comando (regra de 11/11/2026)
             evento.accept()
             return
+        if evento.button() == Qt.MouseButton.RightButton and self.dona.menu_de_contexto(evento.position()):
+            evento.accept()                      # botão direito no ferro, sem comando: o menu dele (23/11/2026)
+            return
         if evento.button() == Qt.MouseButton.LeftButton:
             self.dona.clique_esquerdo(evento.position(), bool(evento.modifiers() & Qt.KeyboardModifier.ShiftModifier))
             evento.accept()
@@ -568,6 +571,31 @@ class VistaDocumento(VistaDesenho2D):
             return False
         self.selecionar([ident])
         self.ferroDuploClique.emit(ident)
+        return True
+
+    def acoes_de_contexto(self, ident: str) -> list:
+        """[(texto, ação)] do menu do botão direito no objeto: no ferro e no estribo, «Adicionar à faixa» (pedido do
+        Eng. Rodrigo, 23/11/2026 12h35): o ferro fica selecionado e o comando pede a faixa vazia ou a de outro ferro."""
+        o = next((x for x in self.doc.objetos if x.id == ident), None) if ident else None
+        if o is None or o.ferro is None or self.modo_plotagem:
+            return []
+
+        def adicionar():
+            self.selecionar([ident])
+            self.iniciar_ferramenta("Adicionar à faixa")
+        return [("Adicionar à faixa", adicionar)]
+
+    def menu_de_contexto(self, pos) -> bool:
+        if self.ferramenta is not None:
+            return False
+        acoes = self.acoes_de_contexto(self.objeto_no_pixel(pos))
+        if not acoes:
+            return False
+        from PySide6.QtWidgets import QMenu
+        menu = QMenu(self)
+        for texto, acao in acoes:
+            menu.addAction(texto, acao)
+        menu.exec(self.canvas.mapToGlobal(pos.toPoint()))
         return True
 
     def objeto_no_pixel(self, pos) -> str:

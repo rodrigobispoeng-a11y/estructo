@@ -120,6 +120,18 @@ class PainelPropriedades(QGroupBox):
             qtd.editingFinished.connect(lambda: self._ferro_campo(o.id, quantidade=qtd.value()))
             self.form.addRow("Quantidade", qtd)
             self.campos["quantidade"] = qtd
+            # o «C/» do ferro sem faixa: é ele que vale ao pôr o ferro numa faixa (pedido de 23/11/2026 12h36)
+            esp = QDoubleSpinBox()
+            esp.setObjectName("propEspacamentoChamada")
+            esp.setRange(0.0, 500.0)
+            esp.setDecimals(1)
+            esp.setSuffix(" cm")
+            esp.setSpecialValueText("sem C/")
+            esp.setValue(float(f.espacamento_chamada or 0.0) * 100.0)
+            esp.editingFinished.connect(lambda: self._ferro_campo(
+                o.id, espacamento_chamada=(esp.value() / 100.0) or None))
+            self.form.addRow("Espaçamento C/", esp)
+            self.campos["espacamento_chamada"] = esp
         else:
             s = QDoubleSpinBox()
             s.setObjectName("propEspacamento")

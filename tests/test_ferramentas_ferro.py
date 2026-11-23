@@ -88,8 +88,10 @@ def test_faixa_no_ferro_selecionado():
     _, o = _usar(doc, "Estribo", [(0, 0), (0.2, 0.5)], bitola=5.0, aco="60A")
     _, o = _usar(doc, "Faixa", [(5.0, 0.0), (5.0, 1.44)], selecionados=[o.id], espacamento=0.18)
     assert fdz.quantidade_total(o.ferro) == 9
-    with pytest.raises(cd.ComandoRecusado):
-        fdoc.nova("Faixa").clicar(doc, [], (0, 0))          # sem seleção
+    # sem seleção: faixa vazia, como uma cota (pedido do Eng. Rodrigo, 23/11/2026 12h35; antes recusava)
+    vazia = fdoc.nova("Faixa")
+    vazia.clicar(doc, [], (0, 0))
+    assert cd.pontas_da_faixa_vazia(vazia.clicar(doc, [], (1, 0)).criados[0].objeto) == ((0, 0), (1, 0))
     doc.objetos.append(dd.ObjetoDesenho(primitiva=__import__("estructo.desenho.detalhes_tipicos",
                                                              fromlist=["Primitiva"]).Primitiva("Linha", [(0, 0), (1, 0)])))
     fx = fdoc.nova("Faixa")

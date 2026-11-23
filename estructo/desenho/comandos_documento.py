@@ -1347,3 +1347,92 @@ def editar_forma_ferro(doc, *args, **kwargs) -> DiferencaDocumento:
 
 
 editar_forma_ferro.__doc__ = (_editar_forma_ferro_so.__doc__ or "") + "\n\n    O ferro vinculado (vista na elevação ou cópia cotada) acompanha."
+
+
+# --- faixa vazia e «Adicionar à faixa» (pedido do Eng. Rodrigo, 23/11/2026 12h35–12h36) --------------------------------
+# «O botão adicionar faixa pode adicionar uma faixa vazia (igual uma cota). Ao clicar com o direito em um ferro ou
+# estribo, pode-se escolher a opção: adicionar à faixa. Ao clicar nessa opção, selecionar a faixa vazia (ou existente)
+# faz com que o ferro seja atribuído àquela faixa»; «para isso o ferro deve possuir espaçamento definido».
+# A faixa vazia é uma polilinha no desenho da faixa de cota: tique a 45° numa ponta, a linha, tique na outra
+# (tique-ida-volta: [a−d, a+d, a, b, b+d, b−d], d = metade do tique). Atribuída a um ferro, ela vira a faixa dele e sai do
+# desenho; atribuída a faixa de outro ferro, o ferro conta as barras nela sem desenhá-la de novo (`faixa_desenhada`
+# falso, como o grampo na faixa do estribo).
+TIQUE_FAIXA_MM = 1.5               # meio tique da faixa vazia, em mm de papel
+
+
+def primitiva_faixa_vazia(a, b, escala: float) -> Primitiva:
+    a, b = tuple(map(float, a)), tuple(map(float, b))
+    if math.dist(a, b) <= 1e-9:
+        raise ComandoRecusado("a faixa precisa de duas pontas diferentes")
+    h = TIQUE_FAIXA_MM * float(escala) / 1000.0
+    ux, uy = (b[0] - a[0]) / math.dist(a, b), (b[1] - a[1]) / math.dist(a, b)
+    d = (h * (ux - uy) / math.sqrt(2), h * (uy + ux) / math.sqrt(2))       # 45° da linha
+    return Primitiva("Polilinha", [(a[0] - d[0], a[1] - d[1]), (a[0] + d[0], a[1] + d[1]), a, b,
+                                   (b[0] + d[0], b[1] + d[1]), (b[0] - d[0], b[1] - d[1])])
+
+
+def pontas_da_faixa_vazia(o) -> tuple | None:
+    """(a, b) da faixa vazia desenhada por `primitiva_faixa_vazia`; outro objeto, None."""
+    p = getattr(o, "primitiva", None)
+    if p is None or p.tipo != "Polilinha" or p.fechada or len(p.pontos) != 6:
+        return None
+    q = [tuple(map(float, x)) for x in p.pontos]
+    a, b = q[2], q[3]
+    if math.dist(a, b) <= 1e-9:
+        return None
+    meio = lambda m, n: ((m[0] + n[0]) / 2, (m[1] + n[1]) / 2)
+    if math.dist(meio(q[0], q[1]), a) > 1e-9 or math.dist(meio(q[4], q[5]), b) > 1e-9:
+        return None
+    if math.dist(q[0], q[1]) <= 1e-9 or abs(math.dist(q[0], q[1]) - math.dist(q[4], q[5])) > 1e-9:
+        return None
+    return a, b
+
+
+def espacamento_do_ferro(f) -> float | None:
+    """O espaçamento (m) que o ferro já tem: o da faixa dele ou o «C/» da chamada; None se nenhum."""
+    if f.faixa is not None:
+        return float(f.faixa[2])
+    s = getattr(f, "espacamento_chamada", None)
+    return float(s) if s else None
+
+
+def atribuir_faixa(doc: dd.DocumentoDesenho, ferro_id: str, alvo_id: str) -> DiferencaDocumento:
+    """O ferro passa à faixa do alvo: a faixa vazia (que sai do desenho) ou a faixa de outro ferro (o ferro conta as
+    barras nela sem redesenhar a linha). O espaçamento é o do ferro; sem espaçamento, recusa."""
+    objetos = {o.id: o for o in doc.objetos}
+    o, alvo = objetos.get(ferro_id), objetos.get(alvo_id)
+    if o is None or o.ferro is None:
+        raise ComandoRecusado("escolha um ferro para pôr na faixa")
+    if alvo is None or alvo.id == ferro_id:
+        raise ComandoRecusado("clique numa faixa vazia ou na faixa de outro ferro")
+    s = espacamento_do_ferro(o.ferro)
+    if s is None or s <= 0:
+        raise ComandoRecusado(f"N{o.ferro.marca}: defina o espaçamento do ferro antes de pô-lo numa faixa")
+    pontas = pontas_da_faixa_vazia(alvo)
+    if pontas is not None:
+        dif = editar_ferro(doc, ferro_id, faixa=[tuple(pontas[0]), tuple(pontas[1]), s], faixa_desenhada=True)
+        (k, _), = [(k, x) for k, x in enumerate(doc.objetos) if x.id == alvo_id]
+        return replace(dif, descricao="Adicionar à faixa",
+                       apagados=(*dif.apagados, EntradaDocumento(alvo_id, k, copy.deepcopy(alvo))))
+    if alvo.ferro is None or alvo.ferro.faixa is None:
+        raise ComandoRecusado("clique numa faixa vazia ou na faixa de outro ferro")
+    fx = alvo.ferro.faixa
+    return replace(editar_ferro(doc, ferro_id, faixa=[tuple(map(float, fx[0])), tuple(map(float, fx[1])), s],
+                                faixa_desenhada=False), descricao="Adicionar à faixa")
+
+
+def faixa_perto(doc: dd.DocumentoDesenho, ponto, raio: float, fora=()) -> str | None:
+    """O id da faixa (vazia ou de ferro) a até `raio` do ponto, a mais perto."""
+    melhor = None
+    for o in doc.objetos:
+        if o.id in fora:
+            continue
+        pontas = pontas_da_faixa_vazia(o)
+        if pontas is None and o.ferro is not None and o.ferro.faixa is not None and o.ferro.faixa_desenhada:
+            pontas = (tuple(map(float, o.ferro.faixa[0])), tuple(map(float, o.ferro.faixa[1])))
+        if pontas is None:
+            continue
+        d = _dist_ao_trecho(tuple(map(float, ponto)), *pontas)
+        if d <= raio and (melhor is None or d < melhor[0]):
+            melhor = (d, o.id)
+    return None if melhor is None else melhor[1]

@@ -337,8 +337,11 @@ def _dy_livre(doc, pontos, dy: float, sentido: float) -> float:
 
 
 class _Faixa(_Edicao):
+    """Com um ferro selecionado, a faixa dele; sem ferro selecionado, uma faixa VAZIA, desenhada como a linha de uma cota
+    (pedido do Eng. Rodrigo, 23/11/2026 12h35), que recebe ferros por «Adicionar à faixa»."""
     nome = "Faixa"
     pedidos = ("Início da faixa", "Fim da faixa")
+    de_edicao = False
 
     def __init__(self, nivel: int = dd.NIVEL_PADRAO, espacamento: float = 0.15, **_outras) -> None:
         super().__init__(nivel)
@@ -346,9 +349,39 @@ class _Faixa(_Edicao):
 
     def _planejar(self, doc, ids, a, b):
         ferros = [o for o in doc.objetos if o.id in set(ids) and o.ferro is not None]
-        if len(ids) != 1 or len(ferros) != 1:
-            raise cd.ComandoRecusado("Selecione um ferro só para a faixa")
-        return cd.editar_ferro(doc, ferros[0].id, faixa=[a, b, self.espacamento])
+        if len(ids) == 1 and len(ferros) == 1:
+            return cd.editar_ferro(doc, ferros[0].id, faixa=[a, b, self.espacamento])
+        if ids:
+            raise cd.ComandoRecusado("Selecione um ferro só para a faixa (sem seleção: faixa vazia)")
+        # no nível das faixas de distribuição, quando o documento tem (verde, como a faixa dos estribos)
+        nivel = cd.NIVEL_DISTRIBUICAO if doc.nivel(cd.NIVEL_DISTRIBUICAO) is not None else self.nivel
+        return cd.criar(doc, [dd.ObjetoDesenho(nivel, primitiva=cd.primitiva_faixa_vazia(a, b, doc.escala))])
+
+
+class _AdicionarAFaixa(Ferramenta):
+    """«Adicionar à faixa» (botão direito no ferro, pedido do Eng. Rodrigo, 23/11/2026): com o ferro selecionado, um
+    clique na faixa vazia ou na faixa de outro ferro; o ferro passa a ela com o espaçamento que já tem."""
+    nome = "Adicionar à faixa"
+    pedidos = ("Clique na faixa (vazia ou de outro ferro)",)
+    de_edicao = True
+    RAIO_MM = 2.0
+
+    def _depois_do_clique(self, doc, selecionados):
+        ferros = [o.id for o in doc.objetos if o.id in set(selecionados) and o.ferro is not None]
+        if len(ferros) != 1:
+            self.pontos.pop()
+            raise cd.ComandoRecusado("Selecione um ferro só para pôr na faixa")
+        alvo = cd.faixa_perto(doc, self.pontos[-1], self.RAIO_MM * float(doc.escala) / 1000.0, fora=ferros)
+        if alvo is None:
+            self.pontos.pop()
+            raise cd.ComandoRecusado("Clique numa faixa vazia ou na faixa de outro ferro")
+        try:
+            dif = cd.atribuir_faixa(doc, ferros[0], alvo)
+        except cd.ComandoRecusado:
+            self.pontos.pop()
+            raise
+        self.terminou = True
+        return dif
 
 
 class _TabelaFerros(Ferramenta):
@@ -842,6 +875,6 @@ class _EstriboCircular(_FerroBase):
         return dif
 
 
-FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _EstriboCircular, _GrampoManual, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _TabelaFerros,
+FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _EstriboCircular, _GrampoManual, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _AdicionarAFaixa, _TabelaFerros,
                                          _ResumoAco, _JuntarFerros, _AgruparFerros, _DividirFerro, _UnirFerros)}
 FERRAMENTAS.update(FERRAMENTAS_FERRO)

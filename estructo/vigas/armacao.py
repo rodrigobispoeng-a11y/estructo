@@ -79,6 +79,9 @@ class ParametrosArmacao:
     phi_comp: float = 12.5            # As′
     phi_pele: float = 8.0
     brita: float = 19.0
+    # D-522 (pedido do Eng. Rodrigo, 23/11/2026): abertura livre (cm) para a agulha do vibrador em cada camada da seção;
+    # 0 = sem abertura (como antes), até a decisão do valor padrão
+    vibrador: float = 0.0
     aco_estribo: str | None = None    # «50A» ou «60A» na tabela; None: 60A se a bitola não é de CA-50
     suspensao_dobrada: bool = True    # V.6c3a: suspensão em barras dobradas onde couberem (preferência, D-293)
     alpha_dobra: float = 45.0         # graus, inclinação das barras dobradas de suspensão (D-294)
@@ -751,7 +754,7 @@ def capacidade(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
     def bruto(face: str, n: int, outros: tuple[int, float]) -> float | None:
         if (face, n, outros) not in memo:
             try:
-                arr, princ = arranjo_misto(n, pv.phi_long, outros, bw, pv.cobrimento * CM, pv.phi_estribo, par.brita)
+                arr, princ = arranjo_misto(n, pv.phi_long, outros, bw, pv.cobrimento * CM, pv.phi_estribo, par.brita, par.vibrador)
                 ver = fx.verificar(sec, _camadas_de(princ, pv.phi_long, h), conc, aco, positivo=face == INFERIOR,
                                    crit=pv.crit)
                 # x/d além do limite de ductilidade (14.6.4.3) ou As > taxa máxima (17.3.5.2.4): não vale
@@ -776,13 +779,13 @@ def capacidade(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
 
 
 def arranjo_misto(n: int, phi: float, outros: tuple[int, float], bw: float, c: float, phi_t: float,
-                  brita: float) -> tuple[dt.Arranjo, list[dt.Barra]]:
+                  brita: float, vibrador: float = 0.0) -> tuple[dt.Arranjo, list[dt.Barra]]:
     """V.6c3b: arranjo das n barras principais φ junto com as outras barras da face que passam no mesmo ponto
     (`outros` = (k, maior φ) de As′ e porta-estribos), todas com o maior φ no espaçamento (18.3.2.2). As principais
     ficam, a favor da segurança, nas n posições mais afastadas da face tracionada (o menor d); numa camada só, todas
     têm o mesmo d e nada muda. Devolve o arranjo e as posições das principais."""
     k, phi_o = outros
-    arr = dt.arranjar(n + k, max(phi, phi_o) if k else phi, bw, c, phi_t, brita)
+    arr = dt.arranjar(n + k, max(phi, phi_o) if k else phi, bw, c, phi_t, brita, vibrador)
     return arr, sorted(arr.barras, key=lambda b: -b.prof)[:n]
 
 
@@ -893,7 +896,7 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
         return next((v for v in vaos if (v.apoio_esq is apoio if direita else v.apoio_dir is apoio)), None)
 
     def arranjo(n: int, phi_: float, bw_: float | None = None) -> dt.Arranjo:
-        return dt.arranjar(n, phi_, bw if bw_ is None else bw_, c, phit, par.brita)
+        return dt.arranjar(n, phi_, bw if bw_ is None else bw_, c, phit, par.brita, par.vibrador)
 
     def mrd(arr: dt.Arranjo, positivo: bool, bh: tuple[float, float] | None = None) -> float:
         """MRd (kN·m) da seção (bh em cm; None = a da viga) com o arranjo real (17.2.2)."""
@@ -1549,17 +1552,18 @@ def _na_face(arm: ArmacaoViga, face: str, x: float) -> tuple[int, float]:
     return sum(q for q, _ in pecas), max((f for _, f in pecas), default=0.0)
 
 
-def _n_camadas(n: int, phi: float, bw: float, c: float, phi_t: float, brita: float) -> int | None:
+def _n_camadas(n: int, phi: float, bw: float, c: float, phi_t: float, brita: float,
+               vibrador: float = 0.0) -> int | None:
     if n <= 0:
         return 0
     try:
-        return dt.arranjar(n, phi, bw, c, phi_t, brita).camadas
+        return dt.arranjar(n, phi, bw, c, phi_t, brita, vibrador).camadas
     except dt.ErroDetalhamento:
         return None
 
 
 def _dobradas_que_cabem(arm: ArmacaoViga, pontos: dict[str, list[float]], phi: float, bw: float, c: float,
-                        phi_t: float, brita: float, n_max: int) -> int:
+                        phi_t: float, brita: float, n_max: int, vibrador: float = 0.0) -> int:
     """Quantas barras dobradas de φ entram na 1ª camada de cada face junto com as que já passam em cada ponto (D-294):
     a face tem de continuar com uma camada só, para a dobrada ficar no y da 1ª camada (o da `DobradaViga`) e as
     longitudinais não mudarem de lugar (o d e o MRd da flexão ficam os mesmos). Face já com 2 camadas: nenhuma."""
@@ -1568,7 +1572,7 @@ def _dobradas_que_cabem(arm: ArmacaoViga, pontos: dict[str, list[float]], phi: f
         for face, xs in pontos.items():
             for x in xs:
                 n, f = _na_face(arm, face, x)
-                if _n_camadas(n + k + 1, max(f, phi), bw, c, phi_t, brita) != 1:
+                if _n_camadas(n + k + 1, max(f, phi), bw, c, phi_t, brita, vibrador) != 1:
                     return k
         k += 1
     return k
@@ -1695,7 +1699,7 @@ def _suspender_dobradas(arm: ArmacaoViga, res: ResultadoViga, cg: CargaIndireta,
     pontos = {INFERIOR: [cg.s - a, cg.s, cg.s + a],
               SUPERIOR: [molde.s0, (molde.s0 + cg.s - b) / 2.0, cg.s - b, cg.s + b, (cg.s + b + molde.s1) / 2.0,
                          molde.s1]}
-    n = _dobradas_que_cabem(arm, pontos, phi, bw, c, pv.phi_estribo, par.brita, n_nec)
+    n = _dobradas_que_cabem(arm, pontos, phi, bw, c, pv.phi_estribo, par.brita, n_nec, par.vibrador)
     if n == 0:
         arm.comprimentos.append((f"Suspensão de {cg.nome}", "barras dobradas",
                                  "não cabem na 1ª camada junto às barras que passam ali: só estribos (D-294)"))
@@ -1837,7 +1841,7 @@ def cortes(arm: ArmacaoViga, res: ResultadoViga, par: ParametrosArmacao = Parame
                 continue
             phi = max(b.phi for b in grupo)
             try:
-                arr = dt.arranjar(n, phi, bw, c, pv.phi_estribo, par.brita)
+                arr = dt.arranjar(n, phi, bw, c, pv.phi_estribo, par.brita, par.vibrador)
             except dt.ErroDetalhamento:
                 avisos.append(f"Corte em s = {_n(x)} m: {n} barras {face} (até Ø{_b(phi)}) não cabem na seção.")
                 continue

@@ -139,7 +139,7 @@ def verificar_fissuracao(res: ResultadoViga, arm: am.ArmacaoViga, esforco: Esfor
         principais nas posições de menor d, a favor da segurança)."""
         if (n, outros) not in armaduras:
             try:
-                _, princ = am.arranjo_misto(n, phi, outros, bw, pv.cobrimento * CM, pv.phi_estribo, par.brita)
+                _, princ = am.arranjo_misto(n, phi, outros, bw, pv.cobrimento * CM, pv.phi_estribo, par.brita, par.vibrador)
                 profs = [b.prof for b in princ]
                 area = n * pm.area_barra(phi)
                 armaduras[(n, outros)] = els.Armadura(area, h - sum(profs) / n, 0.0, 0.0, phi, max(profs),

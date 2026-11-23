@@ -7360,7 +7360,23 @@ class JanelaPrincipal(QMainWindow):
         if r is None:
             return None
         self._aplicar_global(e, r)
+        fim = getattr(janela, "_fim", None)
+        self.mostrar_relatorio_global(e, r, titulo, None if fim is None else fim - janela._inicio)
         return r
+
+    def mostrar_relatorio_global(self, e, r, titulo: str = "Processamento global", duracao: float | None = None):
+        """Pedido do Eng. Rodrigo (22/11/2026): ao fim do global, a janela com a lista de erros, elementos sem
+        dimensionamento e avisos (`estructo.relatorio_global`). Não modal; a anterior é substituída."""
+        from estructo import relatorio_global as rg
+        from estructo_ui.janelas.relatorio_global import JanelaRelatorioGlobal
+        anterior = getattr(self, "janela_relatorio_global", None)
+        if anterior is not None:
+            anterior.close()
+        self.janela_relatorio_global = janela = JanelaRelatorioGlobal(
+            rg.ocorrencias(e, r), self, titulo, duracao=duracao)
+        janela.show()
+        janela.raise_()
+        return janela
 
     def _aplicar_global(self, e, r) -> None:
         """Os resultados do global no estado da janela (na linha da interface): processamentos guardados para o

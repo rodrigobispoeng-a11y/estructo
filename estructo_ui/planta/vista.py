@@ -4202,6 +4202,30 @@ class VistaPlanta(VistaDesenho2D):
         t.setData(5, "texto_carga")
         return t
 
+    def _ponto_texto_carga_laje(self, laje_id: str, folga: float):
+        """Pedidos de 22/11/2026 (Cuiabá): «CD» abaixo do título e da dimensão da laje, centrado no título (20h22), e
+        abaixo da marca de nível (20h46) quando ela está logo embaixo do título (a automática ou uma levada para perto).
+        Devolve (ponto do meio do texto, alinhamento) ou (None, None) quando o título não está na planta."""
+        titulo = self.rotulos.get(laje_id)
+        if titulo is None or not titulo.isVisible():
+            return None, None
+        caixa = titulo.sceneBoundingRect()
+        for filho in titulo.childItems():                 # dimensão, desnível: o que estiver visível embaixo
+            if filho.isVisible():
+                caixa = caixa.united(filho.sceneBoundingRect())
+        centro = titulo.sceneBoundingRect().center().x()
+        perto = pl.altura_no_modelo(pl.MARCA_NIVEL_ABAIXO_MM + 4.0, self.escala_vista)
+        for ident, marca in getattr(self, "marcas_nivel_itens", {}).items():
+            if not ident.startswith(laje_id + pl.SEPARADOR_MARCA_NIVEL) or not marca.isVisible():
+                continue
+            m = marca.sceneBoundingRect()
+            for filho in marca.childItems():
+                m = m.united(filho.sceneBoundingRect())
+            # embaixo do título (até a distância da automática e um pouco) e cruzando a vertical do centro
+            if caixa.top() - perto <= m.bottom() <= caixa.top() + 1e-9 and m.left() <= centro <= m.right():
+                caixa = caixa.united(m)
+        return (centro, caixa.top() - 0.9 * folga), "centro"   # y para cima: top() é a borda de baixo
+
     def _desenhar_cargas(self) -> None:
         """Cargas da planta, no modelo do TQS (pedidos de 22/11/2026): «CD» na laje carregada (que fica verde, ver
         `_estilo_selecao`), faixa com «CL» na parede sobre a laje, retângulo interno com «CL» na viga carregada e os
@@ -4236,16 +4260,17 @@ class VistaPlanta(VistaDesenho2D):
                     self._texto_carga(cp.rotulo_area([c]), (topo[0] + 0.5 * folga, topo[1] - 1.2 * folga), 0.0,
                                       cores["texto"], item, alinhar="esquerda")
             if inteiras and len(laje.contorno) >= 3:
-                # como no TQS: junto da borda de baixo, encostado à direita (longe do título da viga de baixo)
                 xs, ys = [q[0] for q in laje.contorno], [q[1] for q in laje.contorno]
                 folga = mm(cp.ALTURA_TEXTO_MM)
-                base = (max(xs) - folga, min(ys) + 2.5 * folga)
+                ponto, alinhar = self._ponto_texto_carga_laje(laje.id, folga)
+                if ponto is None:      # título escondido: junto da borda de baixo, à direita (como era até 22/11)
+                    ponto, alinhar = (max(xs) - folga, min(ys) + 2.5 * folga), "direita"
                 if max(xs) - min(xs) > 0:
                     raiz = QGraphicsPathItem()
                     raiz.setData(1, "carga_area")
                     raiz.setZValue(Z_ROTULO - 0.6)
                     self.cena.addItem(raiz)
-                    self._texto_carga(cp.rotulo_area(inteiras), base, 0.0, cores["texto"], raiz, alinhar="direita")
+                    self._texto_carga(cp.rotulo_area(inteiras), ponto, 0.0, cores["texto"], raiz, alinhar=alinhar)
             for c in getattr(laje, "cargas_lineares", ()) or ():
                 pts = [tuple(map(float, q)) for q in c.pontos]
                 if len(pts) < 2:

@@ -276,10 +276,19 @@ class DesenhoFerro(QWidget):
         for t in ([] if croqui else ff.trechos(f)):
             if t.angulo_fim is None or t.angulo_fim < 1:
                 continue
-            q = tela(pts[(t.indice + 1) % len(pts)])
-            v = q - centro
-            m = math.hypot(v.x(), v.y()) or 1.0
-            pos = q - QPointF(v.x() / m, v.y() / m) * 22
+            # o texto vai por dentro da dobra, na bissetriz, além do arco e da espessura da barra (pedido do Eng.
+            # Rodrigo, 22/11/2026: o ângulo ficava escondido sob o ferro)
+            n = len(pts)
+            iv = (t.indice + 1) % n
+            q, qa, qc = tela(pts[iv]), tela(pts[iv - 1]), tela(pts[(iv + 1) % n])
+            ua, uc = qa - q, qc - q
+            la, lc = math.hypot(ua.x(), ua.y()) or 1.0, math.hypot(uc.x(), uc.y()) or 1.0
+            bis = ua / la + uc / lc
+            mb = math.hypot(bis.x(), bis.y())
+            if mb < 1e-6:
+                continue
+            bis /= mb
+            pos = q + bis * (pena.widthF() / 2 + r * esc + 26)
             p.drawText(QRectF(pos.x() - 30, pos.y() - 9, 60, 18), Qt.AlignmentFlag.AlignCenter,
                        f"{_br(180 - t.angulo_fim)}°")
         # a dobra nova em prévia: o trecho pontilhado e a medida que ele teria

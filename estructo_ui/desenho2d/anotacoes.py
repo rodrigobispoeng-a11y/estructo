@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (QGraphicsItem, QGraphicsPathItem, QGraphicsRectIt
 
 from estructo import planta as pl
 from estructo import unidades as un
+from estructo.desenho import padroes_hachura as ph
 from estructo.estilo_planta import EstiloPlanta
 from estructo.modelo.elementos import ALTURA_ESCALA_MM, ALTURA_TITULO_MM, FONTE_PADRAO, fonte_na_tela
 from estructo_ui.desenho2d.texto_romans import TextoCad
@@ -45,6 +46,8 @@ ESTILOS_HACHURA = {"Sólida": Qt.BrushStyle.SolidPattern, "Diagonal": Qt.BrushSt
                    "Cruzada diagonal": Qt.BrushStyle.DiagCrossPattern, "Horizontal": Qt.BrushStyle.HorPattern,
                    "Vertical": Qt.BrushStyle.VerPattern, "Pontilhada": Qt.BrushStyle.Dense6Pattern,
                    "Terra": Qt.BrushStyle.BDiagPattern, "Solo": Qt.BrushStyle.BDiagPattern}     # Q.9g2: na tela, o EARTH vira a diagonal
+# (desde 22/11/2026 a tela traça as linhas do padrão do CAD, `estructo.desenho.padroes_hachura`; o pincel fica para a
+# sólida e para o padrão denso demais na escala)
 
 
 def caminho_da_cota(g, simbolo: str, tam: float) -> tuple[QPainterPath, QPainterPath]:
@@ -247,6 +250,21 @@ class AnotacoesNucleo:
         padrao = PADROES_BORDA.get(estilo)
         if padrao:
             caneta.setDashPattern(padrao)
+        return caneta
+
+    @staticmethod
+    def _caneta_da_borda_da_hachura(d, cor: QColor, mm) -> QPen:
+        """A borda da hachura (pedido de 22/11/2026 21h04): cor própria ou a das linhas, espessura em mm de papel (0 =
+        a linha fina da tela, como antes), estilo da borda ou sem borda."""
+        estilo = getattr(d, "borda_hachura", "Contínua")
+        if estilo == "Sem borda":
+            return QPen(Qt.PenStyle.NoPen)
+        tinta = QColor(d.cor_borda) if getattr(d, "cor_borda", "") else QColor(cor)
+        espessura = float(getattr(d, "espessura_borda_hachura", 0.0) or 0.0)
+        caneta = QPen(tinta, mm(espessura) if espessura > 0 else 1.0)
+        caneta.setCosmetic(espessura <= 0)
+        if estilo in PADROES_BORDA:
+            caneta.setDashPattern(PADROES_BORDA[estilo])
         return caneta
 
     @staticmethod
@@ -508,7 +526,36 @@ class AnotacoesNucleo:
             caminho.closeSubpath()
             tinta = QColor(cor)
             tinta.setAlphaF(max(0.0, min(1.0, float(d.opacidade))))
-            raiz.setBrush(QBrush(tinta, ESTILOS_HACHURA.get(d.padrao_hachura, Qt.BrushStyle.BDiagPattern)))
+            # 22/11/2026 20h49: as linhas do padrão do CAD (as mesmas do DXF), na escala da vista; sólida ou padrão
+            # denso demais para a escala: o pincel do Qt, como antes
+            linhas = ph.segmentos(d.pontos, d.padrao_hachura, self.escala_vista, getattr(d, "escala_hachura", 1.0),
+                                  getattr(d, "angulo_hachura", 0.0))
+            if linhas:
+                padrao = QPainterPath()
+                for a, b in linhas:
+                    padrao.moveTo(*a)
+                    padrao.lineTo(*b)
+                tracos = QGraphicsPathItem(padrao, raiz)
+                caneta_padrao = QPen(tinta, 1.0)
+                caneta_padrao.setCosmetic(True)
+                tracos.setPen(caneta_padrao)
+                tracos.setData(1, "padrao_hachura")
+                tracos.setData(5, "hachura")
+                raiz.setBrush(Qt.BrushStyle.NoBrush)
+            else:
+                raiz.setBrush(QBrush(tinta, ESTILOS_HACHURA.get(d.padrao_hachura, Qt.BrushStyle.SolidPattern)))
+            borda = self._caneta_da_borda_da_hachura(d, cor, mm)        # 22/11/2026 21h04
+            raiz.setPen(borda)
+            raiz.setData(6, borda.color().name().upper())   # a seleção volta para a cor da borda
+            if getattr(d, "fundo_hachura", ""):        # 22/11/2026 21h03: fundo sólido com cor e transparência próprias
+                fundo_cor = QColor(d.fundo_hachura)
+                fundo_cor.setAlphaF(max(0.0, min(1.0, float(getattr(d, "opacidade_fundo", 1.0)))))
+                fundo = QGraphicsPathItem(caminho, raiz)
+                fundo.setPen(Qt.PenStyle.NoPen)
+                fundo.setBrush(fundo_cor)
+                fundo.setFlag(QGraphicsItem.GraphicsItemFlag.ItemStacksBehindParent)
+                fundo.setData(1, "fundo_hachura")
+                fundo.setData(5, "hachura")
             raiz.setZValue(self.z_hachura)           # por baixo das vigas, pilares e textos
             raiz.setData(5, "hachura")
         elif d.tipo == "Nuvem" and len(d.pontos) == 2:

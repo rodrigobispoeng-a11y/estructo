@@ -383,9 +383,14 @@ ETAPAS: tuple[Etapa, ...] = (
                                      _p("desenho.tag", "Tag", "tag", palavras=("TG", "etiqueta", "slot", "balão")),
                                      _p("desenho.nuvem", "Nuvem de revisão", "nuvem",
                                         palavras=("NV", "revisão", "cloud", "alteração")),
-                                     # pedido de 11/11/2026 19h27: só no modo fôrmas (Ctrl+P)
-                                     _p("desenho.hachura", "Hachura", "hachura",
-                                        palavras=("HC", "hatch", "preenchimento", "padrão", "transparência")),
+                                     # pedido de 11/11/2026 19h27: só no modo fôrmas (Ctrl+P); 22/11/2026 20h48:
+                                     # duas formas, retângulo (canto no cursor) e contorno (vértices)
+                                     _p("desenho.hachura_retangulo", "Hachura retangular", "hachura_retangulo",
+                                        palavras=("HR", "hatch", "retângulo", "preenchimento", "padrão", "concreto",
+                                                  "areia", "madeira")),
+                                     _p("desenho.hachura", "Hachura por contorno", "hachura",
+                                        palavras=("HC", "hatch", "preenchimento", "padrão", "transparência",
+                                                  "polígono", "concreto", "areia", "madeira")),
                                      # pedido de 11/11/2026 09h20
                                      _p("desenho.estilos_anotacao", "Estilos de anotação", "estilos_anotacao",
                                         palavras=("EA", "text style", "estilo de texto", "padrão", "tag", "nota",

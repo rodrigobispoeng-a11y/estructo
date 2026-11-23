@@ -39,6 +39,18 @@ def intersecao_de_retas(a: Ponto, b: Ponto, c: Ponto, d: Ponto) -> Ponto | None:
     return (a[0] + t * ux, a[1] + t * uy)
 
 
+def levar_eixo_ao_cg(viga) -> None:
+    """Viga lançada pela face (pedido do Eng. Rodrigo, 22/11/2026 21h25 Cuiabá): «o eixo da viga deve se manter no CG
+    e não no ponto de inserção; os pontos de vinculação da viga também ficam no CG». A face só serve para lançar: a
+    polilinha guardada passa a ser a do centroide (`eixo_no_centroide`, a mesma esquadria das faces) e o alinhamento
+    volta a «Eixo», sem excentricidade. As faces não se movem. Vale para a viga nova, antes de criá-la."""
+    from estructo.geometria.solidos import eixo_no_centroide
+    if viga.alinhamento == "Eixo" and abs(viga.excentricidade) <= pg.TOL:
+        return
+    viga.pontos = [tuple(p) for p in eixo_no_centroide(viga.pontos, viga.b, viga.alinhamento, viga.excentricidade)]
+    viga.alinhamento, viga.excentricidade = "Eixo", 0.0
+
+
 def _trecho_mais_perto(pontos: list[Ponto], p: Ponto) -> tuple[int, Ponto, Ponto]:
     trechos = [(k, a, b) for k, (a, b) in enumerate(zip(pontos, pontos[1:])) if math.dist(a, b) > pg.TOL]
     if not trechos:

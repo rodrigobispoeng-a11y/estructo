@@ -137,3 +137,22 @@ def gravar_biblioteca_cargas(configuracoes: QSettings, biblioteca) -> None:
         configuracoes.setValue("cargas/texto", biblioteca.para_texto())
         configuracoes.setValue("cargas/origem", biblioteca.arquivo)
     configuracoes.sync()
+
+
+# --- hachuras predefinidas do usuário (pedido de 22/11/2026 21h05) ---------------------------
+# Por usuário e fora do projeto; sem lista gravada valem as de fábrica.
+def ler_hachuras(configuracoes: QSettings):
+    from estructo.desenho import biblioteca_hachuras as bh
+    texto = configuracoes.value("hachuras/texto", "")
+    if not texto:
+        return bh.FABRICA
+    try:
+        return bh.ler_texto(str(texto))
+    except bh.BibliotecaInvalida:
+        return bh.FABRICA
+
+
+def gravar_hachuras(configuracoes: QSettings, lista) -> None:
+    from estructo.desenho import biblioteca_hachuras as bh
+    configuracoes.setValue("hachuras/texto", bh.para_texto(lista))
+    configuracoes.sync()

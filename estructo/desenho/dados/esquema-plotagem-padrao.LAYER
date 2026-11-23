@@ -59,7 +59,7 @@
    "hachura_continua": {
     "modelador": {
      "visivel": true,
-     "nivel": 11,
+     "nivel": 1,
      "hachura_nivel": 0,
      "hachura_transparencia": 0,
      "estilo_linha": "Contínua",
@@ -67,7 +67,7 @@
     },
     "verificacao": {
      "visivel": true,
-     "nivel": 11,
+     "nivel": 1,
      "hachura_nivel": 0,
      "hachura_transparencia": 0,
      "estilo_linha": "Contínua",
@@ -85,7 +85,7 @@
    "morre": {
     "modelador": {
      "visivel": true,
-     "nivel": 8,
+     "nivel": 12,
      "hachura_nivel": 0,
      "hachura_transparencia": 0,
      "estilo_linha": "Contínua",
@@ -93,7 +93,7 @@
     },
     "verificacao": {
      "visivel": true,
-     "nivel": 8,
+     "nivel": 12,
      "hachura_nivel": 0,
      "hachura_transparencia": 0,
      "estilo_linha": "Contínua",

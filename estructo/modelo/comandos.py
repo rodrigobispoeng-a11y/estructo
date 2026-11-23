@@ -408,6 +408,18 @@ def mover_vertice(edificio, ident: str, indice: int, ponto, pavimento_id: str = 
                 lc.poligono = list(novo)
                 lc.abas = None                         # L/U que vira poligonal deixa de ter abas
         depois.forma = "Poligonal"
+    elif tipo == "DesenhoPlanta" and obj.tipo == "Hachura":
+        # 22/11/2026 21h01: os vértices da hachura são grips; os do meio dos lados (índice n + k) inserem um vértice
+        # novo depois do vértice k
+        n = len(obj.pontos)
+        if 0 <= indice < n:
+            depois.pontos[indice] = (px, py)
+        elif n <= indice < 2 * n:
+            depois.pontos.insert(indice - n + 1, (px, py))
+        else:
+            raise ComandoRecusado("vértice inexistente")
+        if pg.problemas_poligono(depois.pontos) or abs(pg.area_assinada(depois.pontos)) <= pg.TOL:
+            raise ComandoRecusado("a hachura ficaria com lados cruzados ou sem área")
     elif tipo == "DesenhoPlanta" and obj.tipo.startswith("Cota "):
         _mover_ponto_da_cota(edificio, pav_id, obj, depois, indice, (px, py))
         from estructo.desenho.cotas import MEDIDOS_COTA

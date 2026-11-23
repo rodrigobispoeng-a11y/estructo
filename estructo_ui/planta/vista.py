@@ -86,6 +86,8 @@ COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1),
                      "cota_continua": ("Cota linear", "", 3),   # a contínua segue da última até o Enter
                      # pedido de 11/11/2026 19h27: vértices até o Enter (dois cliques e Enter: retângulo)
                      "hachura": ("Hachura", "", 10 ** 6),
+                     # 22/11/2026 20h48: retângulo por dois cantos; o segundo fica no cursor até o clique
+                     "hachura_retangulo": ("Hachura", "", 2),
                      # N.2: sólidos de volumetria (o estilo é o tipo do sólido); a extrusão pede vértices até o Enter
                      "vol_caixa": ("Volumetria", "Caixa", 2), "vol_cilindro": ("Volumetria", "Cilindro", 2),
                      "vol_cone": ("Volumetria", "Cone", 2), "vol_extrusao": ("Volumetria", "Extrusão", 10 ** 6),
@@ -188,6 +190,7 @@ ALFA_BRILHO_TITULO = 150  # pedido de 11/11/2026 18h27: o pontilhado em volta do
 COR_BRILHO_PILAR = "#00E5FF"     # pedido de 11/11/2026 19h17 (19h29: só no pilar): brilho ciano
 ALFA_BRILHO_PILAR = 150   # transparência do brilho ciano do pilar (0–255)
 RAIO_APOIO = 3.5          # J.15b: raio do símbolo de apoio, em unidades de anotação (era 6)
+NIVEL_HACHURA_CLARA = 11      # cinza da hachura clara no modelador (o nível da hachura do pilar até 22/11/2026)
 CHAVES_DO_ESQUEMA = {"vizinho": ("Vizinho", "linha"), "eixo": ("Viga", "eixo"), "texto": ("Texto", "texto"),
                      "titulo": ("Pilar", "titulo"), "nivel": ("Nível", "simbolo"), "apoio": ("Viga", "apoio"),
                      "apoio_circulo": ("Viga", "apoio"), "dim_pilar": ("Pilar", "dimensao"),
@@ -923,6 +926,10 @@ class VistaPlanta(VistaDesenho2D):
         if self.modo_plotagem:
             for chave in ("grade", "grade_forte", "x", "y"):
                 cores[chave] = "#FFFFFF"
+        else:
+            # 22/11/2026 21h19: o pilar que continua e o que morre ficaram vermelhos no modelador; a hachura clara
+            # (variação de seção e desnível) continua no cinza de antes (nível 11)
+            cores["hachura_clara"] = self._cor_do_nivel(NIVEL_HACHURA_CLARA)
         return cores
 
     def fundo_pintado(self) -> QColor:
@@ -2102,8 +2109,11 @@ class VistaPlanta(VistaDesenho2D):
                     filho.setPen(caneta)
                     filho.setBrush(QBrush(QColor(CORES.selecao_vista) if selecionado else QColor(cores["morre"])))
                     continue
+                # 22/11/2026 21h19: linhas do pilar que continua com a espessura da parte (1 px no modelador)
                 fina = QPen(QColor(CORES.selecao_vista) if selecionado else
-                            QColor(cores["hachura"] if f.preenchimento == "hachura" else contorno), 0.9)
+                            QColor(cores["hachura"] if f.preenchimento == "hachura" else contorno),
+                            max(self.parte("Pilar", "hachura_continua").espessura_px, 1) if f.preenchimento == "hachura"
+                            else 0.9)
                 fina.setCosmetic(True)
                 filho.setPen(fina)
             if f.preenchimento == "cheio":
@@ -2380,6 +2390,10 @@ class VistaPlanta(VistaDesenho2D):
                                     t.mapToScene(t.boundingRect().bottomRight()))) for t in textos)
         return [(ins.x(), ins.y()), (ins.x() + u[0] * largura, ins.y() + u[1] * largura)]
 
+    def _hachura_do_grip(self, ident: str):
+        return next((d for p in self.edificio.pavimentos for d in getattr(p, "desenhos", ())
+                     if d.id == ident and d.tipo == "Hachura"), None) if self.edificio is not None else None
+
     def _furo_do_grip(self, ident: str):
         return next((f for p in self.edificio.pavimentos for f in getattr(p, "furos_viga", ())
                      if f.id == ident), None) if self.edificio is not None else None
@@ -2414,6 +2428,13 @@ class VistaPlanta(VistaDesenho2D):
                       and d.estilo == "planta" and d.pontos), None)
         if nivel is not None:                            # pedido de 11/11/2026 09h16: símbolo e texto (chamada)
             return ident, [tuple(nivel.pontos[0]), self.ponto_do_texto_do_nivel(nivel)]
+        hachura = next((d for d in getattr(pav, "desenhos", ()) if d.id == ident and d.tipo == "Hachura"), None)
+        if hachura is not None and not self.modo_plotagem:
+            return None                                  # 21h04: a hachura só se edita no modo de plotagem
+        if hachura is not None:                          # 22/11/2026 21h01: vértices e, depois, o meio de cada lado
+            pts = [tuple(q) for q in hachura.pontos]
+            meios = [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in zip(pts, pts[1:] + pts[:1])]
+            return ident, pts + meios
         seta = next((d for d in getattr(pav, "desenhos", ()) if d.id == ident and d.tipo in DESENHOS_COM_GRIP), None)
         if seta is not None:                             # pedido de 10/11/2026 04h59: início e ponta da seta (e chamadas)
             return ident, [tuple(p) for p in seta.pontos]
@@ -2479,13 +2500,21 @@ class VistaPlanta(VistaDesenho2D):
             return
         novos = list(vertices)
         novos[k] = tuple(ponto)
+        hachura = self._hachura_do_grip(ident)
+        if hachura is not None:                           # 22/11/2026: o vértice movido ou o novo, no meio do lado
+            n = len(hachura.pontos)
+            novos = [tuple(q) for q in hachura.pontos]
+            if k < n:
+                novos[k] = tuple(ponto)
+            else:
+                novos.insert(k - n + 1, tuple(ponto))
         caminho = QPainterPath()
         caminho.moveTo(*novos[0])
         for q in novos[1:]:
             caminho.lineTo(*q)
         abertos = {v.id for p in self.edificio.pavimentos for v in (*p.vigas, *getattr(p, "desenhos", ()))} | \
             {x.id for x in self.edificio.eixos}
-        if ident not in abertos:
+        if ident not in abertos or hachura is not None:
             caminho.closeSubpath()                        # pilar: seção fechada
         cota = next((d for p in self.edificio.pavimentos for d in getattr(p, "desenhos", ())
                      if d.id == ident and d.tipo.startswith("Cota ")), None)
@@ -2905,6 +2934,10 @@ class VistaPlanta(VistaDesenho2D):
             if ima is not None:
                 return ima.ponto, ima
         refs, ativos = self._referencias_do_cursor(), self.snaps_ativos()
+        if self.comando in ("hachura", "hachura_retangulo"):
+            # 22/11/2026 20h48: «faces de viga, pilar, linhas e qualquer elemento na tela são capturáveis»: além das
+            # capturas ligadas, o meio, a perpendicular e o ponto mais próximo de qualquer lado ou linha
+            ativos = ativos | {"Ponto médio", "Perpendicular", "Mais próximo"}
         if self.na_posicao_da_cota():                   # J.15g3: alinhar pela cota vizinha ou por qualquer linha
             refs, ativos = self._referencias_com_cotas(refs), ativos | {sn.SOBRE_A_LINHA}
         return self.capturar(cursor, refs, self.ponto_de_referencia(), ativos)    # núcleo (P.1c)
@@ -2942,7 +2975,7 @@ class VistaPlanta(VistaDesenho2D):
         """Vértices já clicados da poligonal em andamento (viga, bordo, abertura, contorno de laje, linha, polilinha)."""
         if self.comando in ("viga", "muro", "cortina", "bordo", "abertura", "laje", "escada"):
             return [tuple(p) for p in self.pontos_viga]
-        if self.comando in ("linha", "polilinha"):
+        if self.comando in ("linha", "polilinha", "hachura"):      # 22/11/2026: a hachura também (snap e C)
             return list(self.cliques_forma)
         return []
 
@@ -2989,6 +3022,9 @@ class VistaPlanta(VistaDesenho2D):
             return self.concluir_viga()                 # a abertura já é um polígono fechado
         if self.comando == "laje":
             return self.confirmar_vazio()
+        if self.comando == "hachura":
+            self.cliques_forma = [tuple(q) for q in pontos]
+            return self.concluir_hachura()
         if not ja_fechada:                              # linha e polilinha: o trecho do último ao primeiro
             self.linhas_temporarias.append((ultimo, primeiro))
             self.referencias = self._referencias_com_linhas()
@@ -3622,7 +3658,13 @@ class VistaPlanta(VistaDesenho2D):
                         self.base = None
             elif len(self.cliques_forma) >= cliques:
                 pontos, self.cliques_forma, self.base = list(self.cliques_forma), [], None
-                if cliques == 2 and math.dist(*pontos) <= 1e-9:
+                if self.comando == "hachura_retangulo":
+                    (x0, y0), (x1, y1) = pontos
+                    if abs(x1 - x0) <= 1e-9 or abs(y1 - y0) <= 1e-9:
+                        self.cursorMudou.emit("Hachura: o retângulo precisa de largura e altura")
+                    else:
+                        self.desenhoPedido.emit(tipo, estilo, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+                elif cliques == 2 and math.dist(*pontos) <= 1e-9:
                     self.cursorMudou.emit("São precisos dois pontos diferentes")
                 else:
                     self.desenhoPedido.emit(tipo, estilo, pontos)   # criado, a janela volta ao Selecionar
@@ -3915,7 +3957,11 @@ class VistaPlanta(VistaDesenho2D):
     def _contornos_da_selecao(self, ids=None) -> list:
         ids = self.selecao if ids is None else ids
         contornos = [c for f in self.figuras if f.camada == "ativo" and f.elemento_id in ids for c in f.contornos]
+        hachuras = {d.id: d.pontos for d in self._desenhos_visiveis() if d.tipo == "Hachura" and d.id in ids}
         for ident, itens in getattr(self, "itens_desenho", {}).items():   # J.3h: a caixa do texto ou do símbolo
+            if ident in hachuras:                       # 22/11/2026: a hachura segue o mouse com o próprio contorno
+                contornos.append([tuple(q) for q in hachuras[ident]])
+                continue
             if ident in ids and itens:
                 r = itens[0].sceneBoundingRect()
                 for filho in itens[1:]:
@@ -3980,6 +4026,11 @@ class VistaPlanta(VistaDesenho2D):
         pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
         return list(getattr(pav, "desenhos", ())) if pav is not None else []
 
+    def _desenhos_visiveis(self) -> list:
+        """Os desenhos que a planta mostra: a hachura só no modo de plotagem (pedido do Eng. Rodrigo, 22/11/2026 21h04:
+        «a hachura só é visível e editável no modo de visualização de plotagem»)."""
+        return [d for d in self._desenhos_do_pavimento() if d.tipo != "Hachura" or self.modo_plotagem]
+
     def desnivel_no_ponto(self, ponto) -> float:
         """Desnível do topo do elemento sob o ponto, em relação à cota da planta (pedido de 11/11/2026 09h17: o nível
         em planta acompanha o DFS da viga e o rebaixo da laje). A viga vale sobre a laje, como no desenho; fora de
@@ -4017,7 +4068,7 @@ class VistaPlanta(VistaDesenho2D):
         self.itens_referencia_bloqueada: dict[str, list] = {}       # P.17g: referência externa sem seleção
         self.pontos_auto_furo: dict[str, tuple[float, float]] = {}   # ponto automático do texto de cada furo (m)
         cor_layer = QColor(self.cores["titulo"])
-        desenhos = self._expandir_detalhes(self._desenhos_do_pavimento(), cor_layer)
+        desenhos = self._expandir_detalhes(self._desenhos_visiveis(), cor_layer)
         mapa = self.mapa_de_ancoras() if any(getattr(d, "ancoras", None) for d in desenhos) else {}
         for d in desenhos:
             if not d.pontos:
@@ -4202,6 +4253,30 @@ class VistaPlanta(VistaDesenho2D):
         t.setData(5, "texto_carga")
         return t
 
+    def _ponto_texto_carga_laje(self, laje_id: str, folga: float):
+        """Pedidos de 22/11/2026 (Cuiabá): «CD» abaixo do título e da dimensão da laje, centrado no título (20h22), e
+        abaixo da marca de nível (20h46) quando ela está logo embaixo do título (a automática ou uma levada para perto).
+        Devolve (ponto do meio do texto, alinhamento) ou (None, None) quando o título não está na planta."""
+        titulo = self.rotulos.get(laje_id)
+        if titulo is None or not titulo.isVisible():
+            return None, None
+        caixa = titulo.sceneBoundingRect()
+        for filho in titulo.childItems():                 # dimensão, desnível: o que estiver visível embaixo
+            if filho.isVisible():
+                caixa = caixa.united(filho.sceneBoundingRect())
+        centro = titulo.sceneBoundingRect().center().x()
+        perto = pl.altura_no_modelo(pl.MARCA_NIVEL_ABAIXO_MM + 4.0, self.escala_vista)
+        for ident, marca in getattr(self, "marcas_nivel_itens", {}).items():
+            if not ident.startswith(laje_id + pl.SEPARADOR_MARCA_NIVEL) or not marca.isVisible():
+                continue
+            m = marca.sceneBoundingRect()
+            for filho in marca.childItems():
+                m = m.united(filho.sceneBoundingRect())
+            # embaixo do título (até a distância da automática e um pouco) e cruzando a vertical do centro
+            if caixa.top() - perto <= m.bottom() <= caixa.top() + 1e-9 and m.left() <= centro <= m.right():
+                caixa = caixa.united(m)
+        return (centro, caixa.top() - 0.9 * folga), "centro"   # y para cima: top() é a borda de baixo
+
     def _desenhar_cargas(self) -> None:
         """Cargas da planta, no modelo do TQS (pedidos de 22/11/2026): «CD» na laje carregada (que fica verde, ver
         `_estilo_selecao`), faixa com «CL» na parede sobre a laje, retângulo interno com «CL» na viga carregada e os
@@ -4236,16 +4311,17 @@ class VistaPlanta(VistaDesenho2D):
                     self._texto_carga(cp.rotulo_area([c]), (topo[0] + 0.5 * folga, topo[1] - 1.2 * folga), 0.0,
                                       cores["texto"], item, alinhar="esquerda")
             if inteiras and len(laje.contorno) >= 3:
-                # como no TQS: junto da borda de baixo, encostado à direita (longe do título da viga de baixo)
                 xs, ys = [q[0] for q in laje.contorno], [q[1] for q in laje.contorno]
                 folga = mm(cp.ALTURA_TEXTO_MM)
-                base = (max(xs) - folga, min(ys) + 2.5 * folga)
+                ponto, alinhar = self._ponto_texto_carga_laje(laje.id, folga)
+                if ponto is None:      # título escondido: junto da borda de baixo, à direita (como era até 22/11)
+                    ponto, alinhar = (max(xs) - folga, min(ys) + 2.5 * folga), "direita"
                 if max(xs) - min(xs) > 0:
                     raiz = QGraphicsPathItem()
                     raiz.setData(1, "carga_area")
                     raiz.setZValue(Z_ROTULO - 0.6)
                     self.cena.addItem(raiz)
-                    self._texto_carga(cp.rotulo_area(inteiras), base, 0.0, cores["texto"], raiz, alinhar="direita")
+                    self._texto_carga(cp.rotulo_area(inteiras), ponto, 0.0, cores["texto"], raiz, alinhar=alinhar)
             for c in getattr(laje, "cargas_lineares", ()) or ():
                 pts = [tuple(map(float, q)) for q in c.pontos]
                 if len(pts) < 2:
@@ -4521,7 +4597,7 @@ class VistaPlanta(VistaDesenho2D):
         títulos e símbolos; as hachuras dão os lados e o centro geométrico."""
         from estructo.desenho.cotas import TIPOS_COTA
         nos, insercoes, segmentos, desenhados = [], [], [], []
-        for d in self._desenhos_do_pavimento() if self.edificio is not None else ():
+        for d in self._desenhos_visiveis() if self.edificio is not None else ():
             pts = [tuple(q) for q in d.pontos or ()]
             if not pts:
                 continue
@@ -4879,6 +4955,8 @@ class VistaPlanta(VistaDesenho2D):
         """Enter na hachura: três vértices ou mais fecham o polígono; dois são os cantos opostos do retângulo; menos,
         continua pedindo pontos."""
         pontos = [tuple(q) for q in self.cliques_forma]
+        if len(pontos) > 3 and math.dist(pontos[0], pontos[-1]) <= 1e-9:
+            pontos.pop()                                # clicou de novo no primeiro vértice: fecha
         if len(pontos) == 2:
             (x0, y0), (x1, y1) = pontos
             if abs(x1 - x0) <= 1e-9 or abs(y1 - y0) <= 1e-9:
@@ -5012,6 +5090,13 @@ class VistaPlanta(VistaDesenho2D):
                 caminho.lineTo(x + r, y)
                 caminho.moveTo(x, y - r)
                 caminho.lineTo(x, y + r)
+        elif self.comando == "hachura_retangulo" and len(self.cliques_forma) == 1 and self.ponto_cursor is not None:
+            (x0, y0), (x1, y1) = self.cliques_forma[0], self.ponto_cursor     # 22/11/2026 20h48: o canto no cursor
+            caminho.addPolygon(QPolygonF([QPointF(x0, y0), QPointF(x1, y0), QPointF(x1, y1), QPointF(x0, y1)]))
+            caminho.closeSubpath()
+        elif self.comando == "hachura" and self.cliques_forma and self.ponto_cursor is not None:
+            caminho.addPolygon(QPolygonF([QPointF(*q) for q in list(self.cliques_forma) + [self.ponto_cursor]]))
+            caminho.closeSubpath()                      # o contorno fechado até o cursor
         elif self.comando in COMANDOS_VOLUMETRIA and self.ponto_cursor is not None:   # N.2: a silhueta do sólido
             from estructo.geometria.volumetria import projecao_planta
             from estructo.modelo.volumetria import objetos_dos_pontos

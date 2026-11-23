@@ -147,6 +147,10 @@ def completar_modelo_de_teste(e: Edificio) -> Edificio:
     que os testes usam."""
     tipo = next(p for p in e.pavimentos if p.nome == "Tipo")
     cobertura = next(p for p in e.pavimentos if p.nome == "Cobertura")
+    # D-510 (Eng. Rodrigo, 22/11/2026 19h57): a viga invertida V20 divide as lajes da cobertura que ela cruza; no arquivo
+    # de exemplo elas saem divididas, como se a viga tivesse sido lançada no modelador (a base dos testes não muda)
+    from estructo.modelo.contorno_lajes import dividir_pelas_vigas
+    dividir_pelas_vigas(e, cobertura, [v.id for v in cobertura.vigas if v.nome == "V20"])
     folga = 2.0
     for nome, x in zip("ABCD", XS):
         e.eixos.append(Eixo(nome, pontos=[(x, YS[0] - folga), (x, YS[-1] + 1.5 + folga)], orientacao="Vertical",

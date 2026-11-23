@@ -37,6 +37,7 @@ class Colocacao:
     editavel: bool = True                             # a proposta aceita vira comando do documento
     origem: str = "plano"                             # "plano" ou o tipo da aplicação
     plano: cn.PlanoDocumento = field(default_factory=cn.PlanoDocumento)
+    pecas: list = field(default_factory=list)          # W.8: sólidos só de vista (ancoragens), fora da colisão
 
     def objetos_de(self, ids_barras) -> list:
         saida = []
@@ -1259,7 +1260,55 @@ def _pilar_lance(doc) -> Colocacao:
     return Colocacao([], editavel=False, origem="pilar")
 
 
-APLICACOES = {"sapata": _sapata, "alavanca": _alavanca, "bloco": _bloco, "muro": _muro, "pilar": _pilar,
+# --- W.8 (23/11/2026): viga protendida ----------------------------------------------------------------------------
+D_CAPA_MM = 15.0               # envolvente da monocordoalha engraxada (capa de PEAD, `protensao_3d.D_CAPA`)
+
+
+def barras_protensao(m: dict) -> tuple[list, list, set, list]:
+    """(cordoalhas, hospedeiros, contatos, peças) da viga protendida a partir do `modelo_3d` do documento
+    (`protensao.cabos.modelo_3d`, cm do detalhe). Sistema 3D (m): X ao longo da viga a partir da face externa do
+    primeiro apoio, Y na largura a partir da face lateral esquerda, Z para cima a partir do fundo. As cordoalhas
+    (papel «cordoalha»: fora das regras de espaçamento e de concretagem das barras longitudinais, C2 e C4) vão em
+    feixe, encostadas: todos os pares são contato esperado. O concreto é o prisma bw × h × L da viga; as ancoragens
+    são peças só de vista (caixa da placa, do cabeçote à placa), fora da colisão."""
+    from estructo.colisao.cena import Malha, _solido
+    import numpy as np
+    L, bw, h = m["L"] / 100.0, m["bw"] / 100.0, m["h"] / 100.0
+    barras = []
+    for k, c in enumerate(m["cordoalhas"], start=1):
+        pts = tuple((x / 100.0, z / 100.0, y / 100.0) for x, y, z in c["pontos"])
+        # a cordoalha não é dobrada: o traçado já é a curva (pontos a cada 20 cm); pino de 1 mm só para o eixo passar
+        # pelos pontos (`barra3d.raio_dobra`, uso «cordoalha»)
+        barras.append(b3.Barra3D(f"cordoalha{k}", pts, bitola=12.7, aco="CP190 RB", uso="cordoalha", pino=1.0,
+                                 papel="cordoalha", envolvente=D_CAPA_MM, marca=None, elemento="viga"))
+    hosp = [hp.Prisma("viga", ((0.0, 0.0), (bw, 0.0), (bw, h), (0.0, h)), L, eixo_u=(0.0, 1.0, 0.0),
+                      eixo_v=(0.0, 0.0, 1.0), papel="viga")]
+    contatos = {frozenset((a.id, b.id)) for i, a in enumerate(barras) for b in barras[i + 1:]}
+    # o bloco realista da ancoragem do VigaCalc, com as cores do app (Eng. Rodrigo, 23/11/2026)
+    from estructo.protensao import ancoragem_3d as a3
+    pecas = []
+    for k, an in enumerate(m["ancoragens"], start=1):
+        for mat, v, t in a3.malhas_da_ancoragem(an):
+            nome = f"ancoragem{k}"
+            malha = Malha(v, t, np.zeros((0, 2), dtype=np.int64))
+            pecas.append(_solido(f"{nome}:{mat}:{len(pecas)}", nome, "ancoragem", malha, a3.CORES[mat],
+                                 a3.OPACIDADE.get(mat, 1.0)))
+    return barras, hosp, contatos, pecas
+
+
+def _viga(doc) -> Colocacao:
+    """Viga: a protendida mostra as cordoalhas e as ancoragens (W.8); a passiva das vigas de concreto armado ainda não
+    tem colocação própria (os ferros ficam no plano do desenho, como antes)."""
+    m = ((doc.aplicacao or {}).get("protensao") or {}).get("modelo_3d")
+    if not m:
+        barras = cn.barras_do_documento(doc)
+        return Colocacao(barras, [], {b.id: (b.id,) for b in barras})
+    barras, hosp, contatos, pecas = barras_protensao(m)
+    return Colocacao(barras, hosp, {b.id: () for b in barras}, contatos, editavel=False, origem="viga protendida",
+                     pecas=pecas)
+
+
+APLICACOES = {"viga": _viga, "sapata": _sapata, "alavanca": _alavanca, "bloco": _bloco, "muro": _muro, "pilar": _pilar,
               "pilar_lance": _pilar_lance}
 
 

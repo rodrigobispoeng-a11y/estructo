@@ -1922,6 +1922,21 @@ class VistaPlanta(VistaDesenho2D):
             titulo.setData(4, f.elemento_id)
         self.cena.addItem(titulo)
         self._linha_de_chamada(f, titulo)
+        for pos, ang, anc, texto in f.dimensoes_trecho:   # T.1b (D-411): seção do trecho, como o TQS («14/35»)
+            dim_t = TextoCad(texto)
+            dim_t.setFont(fonte)
+            dim_t.setBrush(QColor(cores[f"dimensao.{f.tipo}"]))
+            dim_t.setZValue(Z_ROTULO)
+            dim_t.setVisible(self._texto_no_modelo("secoes") and self.parte_visivel(f.tipo, "dimensao"))
+            dx_t = 0.0 if anc == "inicio" else -dim_t.boundingRect().width()
+            dim_t.setTransform(QTransform().rotate(-ang).translate(dx_t, -QFontMetricsF(fonte).ascent()
+                                                                    - FOLGA_TITULO_VIGA))
+            self._anotacao(dim_t, pl.ALTURA_TEXTO_MM, fonte)
+            if self.modo_plotagem:
+                dim_t.espessura_papel = (ESPESSURA_DIMENSAO_MM, pl.ALTURA_TEXTO_MM)
+            dim_t.setPos(*pos)
+            dim_t.setData(1, "rotulo")
+            self.cena.addItem(dim_t)
         if f.camada == "ativo":
             self.rotulos[f.elemento_id] = titulo
             if dim is not None:

@@ -157,6 +157,10 @@ def test_nomes_e_ferramenta_desconhecida():
                                    "Adicionar corte", "Ler ferro",   # 23/11/2026
                                    "Faixa de estribos", "Editar faixa de estribos",
                                    "Grampo manual", "Ferro em corte", "Barras em círculo", "Estribo circular",   # 22/11
+                                   # aba «Protensão» da viga protendida (W.7, 23/11/2026)
+                                   *("Protensão: " + n for n in ("Eixo", "Seção", "Cota", "Ancoragem", "Encontro",
+                                                                 "Mover eixo", "Mover seção", "Mover camada", "Curva",
+                                                                 "Apagar", "Elevação do cabo", "Trecho reto do cabo")),
                                    # anotações do modelador no editor de armaduras (23/11/2026)
                                    "Texto com chamada", "Tag", "Nota", "Título", "Nuvem de revisão",
                                    "Nível em planta", "Nível em vista", "Inclinação", "Cota linear", "Cota alinhada",

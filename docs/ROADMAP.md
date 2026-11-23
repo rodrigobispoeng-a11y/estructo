@@ -1781,14 +1781,18 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
 Monocordoalha engraxada, sem aderência, primeiro (D-284). Pacote `estructo/protensao/`, que depende de
 `estructo/vigas/` (nunca o contrário); aplicação «Viga protendida» (abas Diagramas, Cabos, Passiva, Detalhamento).
 Hipóteses herdadas do app na D-285.
-- [ ] W.1 Cordoalha, cabo e traçado (parábolas, edição por ponto, trecho e simetria), com oráculo à mão
-- [ ] W.2 Perdas, carga balanceada e hiperestático (Lin & Burns, Naaman, testes do app)
-- [ ] W.3 Tensões no ato e em serviço, ELU, número de cordoalhas, flecha
-- [ ] W.4 Passiva da protendida sobre a armação da Fase V (diagrama decalado)
-- [ ] W.5 Detalhe dos cabos: abertura nas pontas, placas na face, feixes (regras D50 a D58 do app como critérios)
-- [ ] W.6 Documento: elevação dos cabos, corte das ancoragens, tabela de protensão, passiva; captura
-- [ ] W.7 Aplicação «Viga protendida», aberta pelo duplo clique na viga protendida e pela etapa Protensão (viga isolada)
-- [ ] W.8 Cordoalhas e ancoragens em 3D; IFC (IfcTendon, IfcTendonAnchor)
+- [x] W.1 (fatia 1: biapoiada, motor do VigaCalc, 23/11/2026) Cordoalha, cabo e traçado (parábolas, edição por ponto, trecho e simetria), com oráculo à mão
+- [x] W.2 (fatia 1: biapoiada, motor do VigaCalc, 23/11/2026) Perdas, carga balanceada e hiperestático (Lin & Burns, Naaman, testes do app)
+- [x] W.3 (fatia 1: biapoiada, motor do VigaCalc, 23/11/2026) Tensões no ato e em serviço, ELU, número de cordoalhas, flecha
+- [x] W.4 (fatia 1: biapoiada, motor do VigaCalc, 23/11/2026) Passiva da protendida sobre a armação da Fase V (diagrama decalado)
+- [x] W.5 (fatia 1: biapoiada, motor do VigaCalc, 23/11/2026) Detalhe dos cabos: abertura nas pontas, placas na face, feixes (regras D50 a D58 do app como critérios)
+- [x] W.6 (fatia 1, 23/11/2026) Documento: elevação dos cabos, corte das ancoragens, tabela de protensão, passiva; captura
+  (tabela e resumo de protensão no modelo do TQS, só na prancha, abaixo do resumo de aço; hipóteses em D-533)
+- [x] W.7 (fatia 1: biapoiada, motor do VigaCalc, 23/11/2026) Aplicação «Viga protendida», aberta pelo duplo clique na viga protendida e pela etapa Protensão (viga isolada)
+- [x] W.8a (23/11/2026) Cordoalhas e ancoragens em 3D: modelo do VigaCalc (`protensao_3d`, trazido sem mudança) na
+  janela «Ferros em 3D» do editor, com o concreto da viga e a verificação de colisão (cordoalhas em feixe = contato
+  esperado; a ponta na face da ancoragem fora do C3); a passiva da protendida no 3D fica com a das vigas CA
+- [ ] W.8b IFC (IfcTendon, IfcTendonAnchor), depois do ADR do perfil IFC (G03), como o N.6
 - [ ] W.9 [validação] Caso comparativo com o DXF do VigaCalc (elevação dos cabos) nas tolerâncias aceitas
 - [ ] W.10 Calculadora de viga protendida (D-289): seção e esforços na seção, sem geometria de apoios, ligada ao
   botão `calculadora.viga_protendida` do menu Calculadora (P.12c)
@@ -1809,7 +1813,9 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] T.1a (22/11/2026) Comando BIM › TQS › «Importar do TQS»: escolhe a pasta, cotas/alturas/repetições pela listagem
     (D-520), cargas por nome, concentradas e de pilar (D-521), janela de conferência e relatório. Mod-Padrão sem erros.
     PR rascunho, aguarda o ok visual.
-  - [ ] T.1b Edifício com pilares nascendo sem apoio, escada com desnível e trecho de viga nulo (2º edifício real)
+  - [ ] T.1b Edifício completo (D-523): viga de seção variável inteira com a seção por trecho na planta, trecho nulo,
+    espelho real da escada, apoio do pilar que nasce, viga fictícia (FIC/PF), PAX conferido no E3D, pilar em sapata de planta
+    intermediária no solo com a HFUN (decisão de 23/11). Os dois edifícios entram sem erros
 - [ ] T.2 Fôrmas pelo DXF (reserva e conferência): leitor da planta de fôrmas pelas camadas do `LAYERST.DAT` de fôrmas
   e pelas etiquetas (`V12 15×50`, `P5 20×60`, laje e espessura); pilares (contorno e nome, reaproveitando o
   reconhecimento do CalcPunc `importacao_tqs/`), vigas (faces paralelas e etiqueta), lajes (região fechada e etiqueta),

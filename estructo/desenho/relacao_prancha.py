@@ -113,13 +113,39 @@ def desenho(edificio, folha, criterios=None) -> rf.DesenhoTabela | None:
     """A relação e o resumo em mm de papel, no alto da área útil à esquerda das notas. None sem ferro."""
     c = criterios
     blocos, r = relacao(edificio, folha.id, c), resumo(edificio, folha.id, c)
-    if not blocos and r is None:
+    cabos = linhas_protensao(edificio, folha.id)
+    if not blocos and r is None and not cabos:
         return None
     limite, p = _limite_direito(folha, c)
     x = limite - FOLGA_MM - largura_mm()
     y = p.moldura[3] - FOLGA_MM
     from estructo.desenho import tabela_aco as ta
-    return ta.desenho([(b.titulo, b.linhas) for b in blocos], r, (x, y), 1000.0)
+    d = ta.desenho([(b.titulo, b.linhas) for b in blocos], r, (x, y), 1000.0)
+    if cabos:                                   # W.6: a tabela e o resumo de protensão, 10 mm abaixo do resumo de aço
+        from estructo.protensao import tabela as ptab
+        cx = caixa(d)
+        y_p = (cx[1] - ta.SEPARACAO_RESUMO_MM) if cx else y
+        t = ptab.desenho(cabos, (x, y_p), 1000.0)
+        d.linhas += t.linhas
+        d.textos += t.textos
+    return d
+
+
+def linhas_protensao(edificio, folha_id: str) -> list:
+    """W.6: as linhas da tabela de protensão dos documentos da folha (viga protendida detalhada), com o multiplicador
+    do detalhe (vigas iguais) na quantidade de cabos e os cabos chamados C1, C2… na ordem da folha (Eng. Rodrigo,
+    23/11/2026)."""
+    from estructo.protensao import tabela as ptab
+    saida = []
+    for doc in documentos_da_folha(edificio, folha_id):
+        info = (getattr(doc, "aplicacao", None) or {}).get("protensao") or {}
+        m = _multiplicador(doc)
+        for l in ptab.linhas_de_dicts(info.get("tabela")):
+            if m > 1:
+                l = replace(l, quantidade=l.quantidade * m, total=round(l.total * m, 1), ativas=l.ativas * m,
+                            passivas=l.passivas * m, intermediarias=l.intermediarias * m)
+            saida.append(replace(l, cabo=f"C{len(saida) + 1}"))
+    return saida
 
 
 def caixa(d: rf.DesenhoTabela) -> tuple[float, float, float, float] | None:

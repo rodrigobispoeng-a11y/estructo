@@ -51,6 +51,9 @@ DETALHAR_VIGA = ("Sim", "Não", "Como viga de compatibilização")
 # tipo do estribo escolhido no editor de armaduras (pedido do Eng. Rodrigo, 18/11/2026; D-413): «Automático» segue os
 # critérios (fechado com torção, aberto onde pode se o critério estiver ligado)
 TIPOS_ESTRIBO_VIGA = ("Automático", "Normal", "Fechado", "Aberto", "Em C")
+# protensão marcada no modelador, nas propriedades da viga (pedido do Eng. Rodrigo, 23/11/2026): só a viga marcada abre
+# no editor de armaduras como protendida (aba «Protensão», elevação dos cabos)
+PROTENSAO_VIGA = ("Não", "Viga protendida", "Viga faixa protendida")
 
 TIPOS_LAJE = ("Maciça", "Nervurada", "Treliçada")
 # K.9b5 (D-116): modelo estrutural da escada. Lisa: laje inclinada com os degraus por cima; plissada: laje dobrada de
@@ -407,7 +410,9 @@ class Viga:
     temperatura: bool = False
     retracao: bool = False
     trava_pilares: bool = False
+    # legado (até 23/11/2026): «Protendida» sim/não; ao abrir, vira «Viga protendida» em `protensao` e volta a False
     protendida: bool = False
+    protensao: str = PROTENSAO_VIGA[0]
     cobrimento: float | None = None        # m; None = o do edifício
     ambiente: str = AMBIENTES[0]
     detalhar: str = DETALHAR_VIGA[0]
@@ -427,6 +432,11 @@ class Viga:
     # «Adicionar corte» do editor (23/11/2026): os cortes além dos automáticos, {"s": m na elevação do detalhe,
     # "nome": a letra sugerida na sequência ou o nome dado pelo engenheiro}
     cortes_extras: list[dict[str, Any]] = field(default_factory=list)
+    # viga protendida (aba «Protensão» do editor, 23/11/2026): os ajustes do detalhe dos cabos (o dicionário do editor
+    # de cabos do VigaCalc, `protensao_editor.ajustes_padrao`, só as chaves mudadas) e as edições da elevação do cabo
+    # médio que valem no cálculo (`Tracado.edicoes`: ["ponto", x m, y cm] | ["trecho", x1, x2, y cm])
+    protensao_ajustes: dict[str, Any] = field(default_factory=dict)
+    cabo_edicoes: list[list[Any]] = field(default_factory=list)
     # m, deslocamento do título na planta em relação à posição automática (grip, pedido de 09/11/2026); None = automática
     deslocamento_titulo: tuple[float, float] | None = None
     # m, deslocamento da dimensão (seção) em relação ao lugar automático junto do título; o título leva a dimensão
@@ -436,6 +446,21 @@ class Viga:
     titulo_invertido: bool = False
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
+
+    def __post_init__(self) -> None:
+        if self.protendida:                          # arquivo antigo (sim/não): passa ao campo novo
+            if self.protensao == PROTENSAO_VIGA[0]:
+                self.protensao = PROTENSAO_VIGA[1]
+            self.protendida = False
+
+
+def viga_protendida(viga) -> bool:
+    """A viga foi marcada no modelador como «Viga protendida» ou «Viga faixa protendida» (23/11/2026)."""
+    return getattr(viga, "protensao", PROTENSAO_VIGA[0]) in PROTENSAO_VIGA[1:] or bool(getattr(viga, "protendida", False))
+
+
+def viga_faixa_protendida(viga) -> bool:
+    return getattr(viga, "protensao", PROTENSAO_VIGA[0]) == PROTENSAO_VIGA[2]
 
 
 @dataclass
@@ -1629,7 +1654,7 @@ def validar_viga(viga: Viga, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.nome", "Viga sem nome."))
     for campo, lista in (("alinhamento", ALINHAMENTOS_VIGA), ("mesa", MESA_COLABORANTE), ("trabalho", TRABALHO_VIGA),
                          ("transicao", TRANSICAO_VIGA), ("ambiente", AMBIENTES), ("detalhar", DETALHAR_VIGA),
-                         ("tipo_estribo", TIPOS_ESTRIBO_VIGA)):
+                         ("tipo_estribo", TIPOS_ESTRIBO_VIGA), ("protensao", PROTENSAO_VIGA)):
         if _fora_da_lista(getattr(viga, campo), lista):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: opção desconhecida ({getattr(viga, campo)})."))
     for k, e in enumerate(viga.edicoes_armadura or []):
@@ -1643,6 +1668,12 @@ def validar_viga(viga: Viga, base: str) -> list:
             p.append(Problema(ERRO, f"{base}.edicoes_armadura[{k}]", f"{nome}: edição de ferros inválida."))
     if not (_positivo(viga.b) and _positivo(viga.h)):
         p.append(Problema(ERRO, f"{base}.secao", f"{nome}: largura e altura devem ser maiores que zero."))
+    if not isinstance(viga.protensao_ajustes or {}, dict):
+        p.append(Problema(ERRO, f"{base}.protensao_ajustes", f"{nome}: ajustes dos cabos inválidos."))
+    for k, e in enumerate(viga.cabo_edicoes or []):
+        if not (isinstance(e, (list, tuple)) and e and e[0] in ("ponto", "trecho", "simetria")
+                and len(e) == {"ponto": 3, "trecho": 4, "simetria": 3}[e[0]]):
+            p.append(Problema(ERRO, f"{base}.cabo_edicoes[{k}]", f"{nome}: edição do cabo inválida."))
     p.extend(problemas_das_cargas(viga, base, nome))
     p.extend(problemas_das_secoes_trecho(viga, base, nome))
     for campo in ("dfs", "excentricidade"):
@@ -1657,7 +1688,7 @@ def validar_viga(viga: Viga, base: str) -> list:
     if viga.cobrimento is not None and not _positivo(viga.cobrimento):
         p.append(Problema(ERRO, f"{base}.cobrimento", f"{nome}: cobrimento deve ser maior que zero."))
     p.extend(validar_geometria_viga(viga, base))
-    if viga.trabalho != "Viga" and viga.protendida:
+    if viga.trabalho != "Viga" and viga_protendida(viga):
         p.append(Problema(AVISO, f"{base}.protendida", f"{nome}: protendida e trabalhando como {viga.trabalho.lower()}."))
     return p
 

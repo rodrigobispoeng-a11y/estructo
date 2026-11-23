@@ -103,6 +103,8 @@ COLUNAS_PAVIMENTOS = [
     # "Do edifício" = o da aba Materiais
     Coluna("fck", "fck vigas\ne lajes", opcoes=OPCOES_FCK_PLANTA),
     Coluna("fck_pilares", "fck\npilares", opcoes=OPCOES_FCK_PLANTA),
+    # pavimento com elementos protendidos (lajes protendidas): vigas e lajes recebem o fck dos protendidos (23/11/2026)
+    Coluna("protendido", "Protendido", opcoes=("Não", "Sim")),
     # K.9a (D-112): níveis auxiliares (PAX do TQS), "n = desnível em m" (positivo para baixo), separados por ";"
     Coluna("niveis_auxiliares", "Níveis aux.\n(n = desnível, m)"),
 ]
@@ -707,7 +709,9 @@ class JanelaEdificio(QDialog):
         form_mat = QFormLayout(aba_mat)
         self.fcks: dict[str, QComboBox] = {}
         for campo, rotulo in (("fck", "Concreto de vigas e lajes"), ("fck_pilares", "Concreto de pilares"),
-                              ("fck_fundacoes", "Concreto de fundações")):
+                              ("fck_fundacoes", "Concreto de fundações"),
+                              # só os elementos marcados como protendidos (Eng. Rodrigo, 23/11/2026)
+                              ("fck_protendidos", "Concreto de elementos protendidos")):
             caixa_fck = QComboBox()
             caixa_fck.setObjectName(f"{campo}Edificio")
             for f in CLASSES_FCK:
@@ -951,6 +955,7 @@ class JanelaEdificio(QDialog):
     @staticmethod
     def _resumo(e: Edificio) -> tuple:
         return (e.nome, e.uso, e.norma, e.fundacao, e.modelo_estrutural, e.fck, e.fck_pilares, e.fck_fundacoes,
+                e.fck_protendidos,
                 e.caa, e.controle_rigoroso, e.caa_nota_a, e.caa_nota_b, tuple(sorted(e.cobrimentos_usuario.items())), e.justificativa_cobrimento,
                 astuple(e.vento), astuple(e.empuxo))
 
@@ -1294,7 +1299,7 @@ class JanelaEdificio(QDialog):
             return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else v
         return {"nome": p.nome, "tipo": p.tipo, "cota": real(p.cota), "altura": real(p.altura),
                 "repeticoes": float(p.repeticoes), "fck": _fck_para_texto(p.fck),
-                "fck_pilares": _fck_para_texto(p.fck_pilares),
+                "fck_pilares": _fck_para_texto(p.fck_pilares), "protendido": "Sim" if p.protendido else "Não",
                 "niveis_auxiliares": niveis_para_texto(p.niveis_auxiliares), "id": p.id}
 
     def obra(self):
@@ -1319,7 +1324,8 @@ class JanelaEdificio(QDialog):
                 altura=linha.get("altura") if isinstance(linha.get("altura"), float) else float("nan"),
                 tipo=str(linha.get("tipo") or "Tipo"),
                 repeticoes=int(round(rep)) if isinstance(rep, float) else 0,
-                fck=_fck_do_texto(linha.get("fck")), fck_pilares=_fck_do_texto(linha.get("fck_pilares")))
+                fck=_fck_do_texto(linha.get("fck")), fck_pilares=_fck_do_texto(linha.get("fck_pilares")),
+                protendido=linha.get("protendido") == "Sim")
             if linha.get("id"):
                 pav.id = linha["id"]
             pavimentos.append(pav)
@@ -1421,7 +1427,7 @@ class JanelaEdificio(QDialog):
         nome = ""                                   # automático: recebe o número na sequência
         modelo.beginInsertRows(modelo.index(0, 0).parent(), posicao, posicao)
         linhas.insert(posicao, {"nome": nome, "tipo": tipo, "cota": cota, "altura": 3.0, "repeticoes": 1.0,
-                                "fck": FCK_DO_EDIFICIO, "fck_pilares": FCK_DO_EDIFICIO})
+                                "fck": FCK_DO_EDIFICIO, "fck_pilares": FCK_DO_EDIFICIO, "protendido": "Não"})
         modelo.erros = {(r + 1 if r >= posicao else r, k): e for (r, k), e in modelo.erros.items()}
         modelo.endInsertRows()
         modelo.dadosAlterados.emit()
@@ -1578,7 +1584,9 @@ class JanelaEdificio(QDialog):
         minimo = dur.classe_minima(e.caa_projeto) if e.caa in dur.CLASSES_AGRESSIVIDADE else None
         self.nota_fck.setText(
             (f"Classe mínima para a CAA {e.caa_projeto}: C{minimo:g} (NBR 6118 tabela 7.1). " if minimo else "")
-            + "Para usar outro fck numa planta, preencha as colunas de fck na aba Pavimentos.")
+            + "Para usar outro fck numa planta, preencha as colunas de fck na aba Pavimentos. O fck de elementos "
+            "protendidos vale só para as vigas marcadas como protendidas no modelador; na planta marcada «Protendido» (aba "
+            "Pavimentos), vigas e lajes da planta inteira recebem esse fck.")
         self._mostrar_instancias()
         self._atualizar_remover()
 

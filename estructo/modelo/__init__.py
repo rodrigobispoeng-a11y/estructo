@@ -166,6 +166,9 @@ class Pavimento:
     # fck diferenciado por planta (MPa); None = o do edifício
     fck: float | None = None           # vigas e lajes
     fck_pilares: float | None = None
+    # pavimento com elementos protendidos (lajes protendidas; pedido do Eng. Rodrigo, 23/11/2026): vigas e lajes da
+    # planta inteira recebem o fck dos protendidos do edifício (`Edificio.fck_protendidos`)
+    protendido: bool = False
     vigas: list[Viga] = field(default_factory=list)   # vigas desta planta (D.2K)
     lajes: list[Laje] = field(default_factory=list)   # lajes desta planta (H.1)
     aberturas: list[Abertura] = field(default_factory=list)   # aberturas nas lajes desta planta (H.1)
@@ -240,6 +243,9 @@ class Edificio:
     fck: float = 30.0                  # vigas e lajes
     fck_pilares: float = 30.0
     fck_fundacoes: float = 30.0
+    # fck dos elementos marcados como protendidos (vigas e vigas-faixa protendidas; pedido do Eng. Rodrigo, 23/11/2026):
+    # só eles; padrão C35, a classe mínima do concreto protendido na CAA II (NBR 6118:2023, tabela 7.1)
+    fck_protendidos: float = 35.0
     # Durabilidade do edifício (NBR 6118 seções 6 e 7): copiada da região do projeto ao criar
     caa: str = "II"
     controle_rigoroso: bool = False
@@ -293,8 +299,16 @@ class Edificio:
         return caa_de_projeto(self.caa, self.caa_nota_a, self.caa_nota_b)
 
     def fck_do_pavimento(self, pavimento: "Pavimento", pilares: bool = False) -> float:
+        if not pilares and getattr(pavimento, "protendido", False):
+            return float(self.fck_protendidos)
         proprio = pavimento.fck_pilares if pilares else pavimento.fck
         return proprio if proprio is not None else (self.fck_pilares if pilares else self.fck)
+
+    def fck_protendido(self, pavimento: "Pavimento") -> float:
+        """fck de um elemento protendido (viga marcada no modelador), em qualquer planta: o dos protendidos do edifício.
+        Na planta marcada «Protendido», vigas e lajes todas já recebem esse fck (`fck_do_pavimento`). D-530, decidida
+        pelo Eng. Rodrigo em 23/11/2026."""
+        return float(self.fck_protendidos)
 
     def instancias(self) -> list[InstanciaPavimento]:
         """Pavimentos expandidos pelas repetições, de baixo para cima.
@@ -725,7 +739,8 @@ def _validar(projeto: Projeto) -> list[Problema]:
         if e.caa not in _CAAS:
             p.append(Problema(ERRO, f"{base}.caa", f"{e.nome}: classe de agressividade desconhecida ({e.caa})."))
         fcks = [("fck", "vigas e lajes", e.fck), ("fck_pilares", "pilares", e.fck_pilares),
-                ("fck_fundacoes", "fundações", e.fck_fundacoes)]
+                ("fck_fundacoes", "fundações", e.fck_fundacoes),
+                ("fck_protendidos", "elementos protendidos", e.fck_protendidos)]
         fcks += [(f"pavimentos[{k}].fck", f"vigas e lajes de {pv.nome}", pv.fck) for k, pv in enumerate(e.pavimentos)
                  if pv.fck is not None]
         fcks += [(f"pavimentos[{k}].fck_pilares", f"pilares de {pv.nome}", pv.fck_pilares)

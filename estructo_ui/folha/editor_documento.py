@@ -125,6 +125,8 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         self.grampo_pedido = None              # «Adicionar grampo» no pilar: (pilar, lance, pedido)
         self.furo_pedido = None
         self.corte_pedido = None
+        self.protensao_pedido = None           # aba «Protensão»: ação do editor de cabos; quem abriu grava e refaz
+        self.diagramas_pedido = False          # «Diagramas» da aba Protensão
         self.alojamento_pedido = None          # «Escolher alojamento»: (pilar, lance, arranjo); quem abriu refaz               # «Adicionar corte»: {"s", "nome"}; quem abriu grava na viga e refaz
         self.furo_editado_pedido = None        # «Editar furo»: (id do furo, campos); quem abriu altera e refaz                # furo desenhado na elevação: (FuroViga, pavimento_id); quem abriu cria
         self.botao_igualar = QPushButton("Igualar elementos similares")
@@ -291,7 +293,7 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
             return None
         c = self.colocacao
         j = JanelaArmaduras3D(c.barras, c.hospedeiros, titulo=self.vista.doc.nome,
-                              aplicar=self._aplicar_proposta, contatos=c.contatos)
+                              aplicar=self._aplicar_proposta, contatos=c.contatos, pecas=c.pecas)
         if not c.editavel:
             j.motivo_sem_aceitar = (f"O desenho é da aplicação ({c.origem}) e é refeito pelos dados dela: corrija nos "
                                     "dados da aplicação")
@@ -319,7 +321,7 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
             except ValueError:
                 return
             c = self.colocacao
-            self.janela_3d.recarregar(c.barras, c.hospedeiros, c.contatos)
+            self.janela_3d.recarregar(c.barras, c.hospedeiros, c.contatos, c.pecas)
 
     def _aplicar_proposta(self, proposta) -> None:
         from estructo.colisao import cena as cn

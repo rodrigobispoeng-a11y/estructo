@@ -168,7 +168,7 @@ LDF_TOPO = """GEOMETRIA
  8 999.0, 999.0
   VT1 EIXO 1PA 5CVT9 2PB
   VT2 EIXO 4N 3RPPC
-  VT3 EIXO FIC 2 7 1N 4N
+  VT3 EIXO ZZZ 2 7 1N 4N
   PA 1 MOR
   PB 2 MOR
   PC 3 MOR
@@ -210,7 +210,7 @@ FIM
 
 def test_ldf_circular_apoios_e_cargas_novas():
     tabela = {"TJVAZ15": (0.18, 0.0), "COBERT3": (0.10, 0.10), "MOTORELV": (3.0, 0.0)}
-    with pytest.raises(ValueError, match="VT3"):                    # sem tolerância, a viga FIC é erro
+    with pytest.raises(ValueError, match="VT3"):                    # sem tolerância, o eixo ilegível é erro (T.1b: a FIC já é lida)
         ler_ldf(LDF_TOPO, FATOR, tabela)
     p = ler_ldf(LDF_TOPO, FATOR, tabela, tolerante=True)
     assert any("VT3" in a and "não importado" in a for a in p.avisos)

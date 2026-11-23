@@ -296,7 +296,8 @@ def _centro_da_secao(edificio, pilar, pav):
 def apoio_do_pilar(edificio, pilar) -> bool:
     """C-05. O pilar se apoia no que declara em "Nasce em", na planta em que nasce (centro da seção nela):
     - Vinculado no solo (padrão): a planta é a mais baixa do edifício ou uma planta de fundação; não exige fundação
-      lançada (D-276, decisão do Eng. Rodrigo de 14/11/2026);
+      lançada (D-276, decisão do Eng. Rodrigo de 14/11/2026); em outra planta, só com a altura da fundação preenchida
+      (D-523, 23/11/2026: sapata do TQS numa planta intermediária);
     - Viga: o centro fica na faixa de uma viga da planta (eixo a até b/2), a viga de transição;
     - Laje: o centro fica numa laje da planta (contorno fechado);
     - Pilar, sapata, bloco, tubulão ou cortina: o apoio é reconhecido sozinho (D-276): uma sapata ou um bloco da planta
@@ -311,7 +312,9 @@ def apoio_do_pilar(edificio, pilar) -> bool:
     base = pav is plantas[0] or pav.tipo == "Fundação"
     solo, viga, laje, apoio_abaixo = APOIOS_PILAR
     if pilar.nasce_em == solo:
-        return base
+        # D-523 (decisão do Eng. Rodrigo, 23/11/2026): pilar com a fundação declarada (altura da fundação, a HFUN do
+        # TQS) nasce no solo também numa planta intermediária (sapata no subsolo); a fundação é lançada depois
+        return base or pilar.altura_fundacao is not None
     if pilar.nasce_em == apoio_abaixo and any(isinstance(f.pilares, list) and pilar.id in f.pilares
                                               for f in (*getattr(pav, "blocos", ()), *getattr(pav, "sapatas", ()))):
         return True

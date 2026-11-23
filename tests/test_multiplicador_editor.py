@@ -3,7 +3,8 @@ do detalhe no estilo (x2) e a tabela de quantitativo sai multiplicada»; «o mul
 convencional, e a tabela é atualizada de acordo com o valor informado»; «pode ser um texto separado do título».
 
 Oráculo feito à mão, escala 1:50 (1 mm de papel = 0,05 m): ferro N1, 3 barras ø 10 de 2,00 m (C = 200 cm).
-- Título «V1» em (1; 5), altura 5 mm: o «(x2)» vai a (1 + (largura Romans de «V1» + 2 × 5) × 0,05; 5).
+- Título «V1» em (1; 5), altura 5 mm: o «(x2)», de 3 mm impresso (pedido de 12h14), vai a
+  (1 + (largura Romans de «V1» + 2 × 3) × 0,05; 5): a folga é de 2 alturas do próprio multiplicador.
 - Tabela com multiplicador 2: N1 com 3 × 2 = 6 barras e comprimento total 6 × 200 = 1200 cm; nome «V1 (x2)».
 - O texto editado para «(x5)»: 3 × 5 = 15 barras, 3000 cm."""
 from __future__ import annotations
@@ -42,7 +43,8 @@ def test_multiplicador_ao_lado_do_titulo_e_tabela_multiplicada():
     assert doc.multiplicador == 2
     m = [o for o in doc.objetos if cd.e_multiplicador(o, doc)]
     assert len(m) == 1 and m[0].anotacao.texto == "(x2)" and m[0].id != "T"        # texto separado do título
-    x = 1.0 + (largura_do_texto("V1", 5.0) + 2 * 5.0) * 0.05
+    assert m[0].anotacao.altura_texto == 3.0                    # 3 mm impresso (23/11/2026 12h14)
+    x = 1.0 + (largura_do_texto("V1", 5.0) + 2 * 3.0) * 0.05
     assert list(m[0].anotacao.pontos[0]) == pytest.approx([x, 5.0])
     assert doc.nivel(cd.N_MULTIPLICADOR).nome == "Indicações"
     # a tabela desenhada: 6 barras, 1200 cm, nome «V1 (x2)»
@@ -81,14 +83,14 @@ def test_multiplicador_selecionavel_no_editor():
 
 def test_multiplicador_depois_da_escala_na_linha_do_titulo():
     """«V1» e, na mesma linha, a seção «20/50» (2,5 mm) a 3 mm de papel do fim do nome: o multiplicador vai depois da
-    seção, a 2 alturas do título (10 mm = 0,5 m) do fim dela."""
+    seção, a 2 alturas do multiplicador (6 mm = 0,3 m) do fim dela."""
     doc = _doc()
     x_sec = 1.0 + (largura_do_texto("V1", 5.0) + 3.0) * 0.05
     doc.objetos.append(dd.ObjetoDesenho(221, anotacao=DesenhoPlanta(tipo="Texto", pontos=[(x_sec, 5.0)], texto="20/50",
                                                                     altura_texto=2.5)))
     cd.aplicar(doc, cd.definir_multiplicador(doc, 2))
     m = next(o for o in doc.objetos if cd.e_multiplicador(o, doc))
-    assert m.anotacao.pontos[0][0] == pytest.approx(x_sec + largura_do_texto("20/50", 2.5) * 0.05 + 0.5)
+    assert m.anotacao.pontos[0][0] == pytest.approx(x_sec + largura_do_texto("20/50", 2.5) * 0.05 + 0.3)
 
 
 def test_nivel_240_ocupado_vai_para_outro():

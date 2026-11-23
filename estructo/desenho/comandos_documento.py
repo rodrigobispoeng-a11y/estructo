@@ -718,7 +718,8 @@ def editar_anotacao(doc: dd.DocumentoDesenho, ident: str, **campos) -> Diferenca
 # alturas de letra, na largura real da Romans; `doc.multiplicador` acompanha o texto (a relação da prancha já o usa).
 N_MULTIPLICADOR = 240
 NOME_NIVEL_MULTIPLICADOR = "Indicações"
-FOLGA_MULTIPLICADOR = 2.0          # alturas de letra entre o título e o multiplicador
+FOLGA_MULTIPLICADOR = 2.0          # alturas de letra do multiplicador entre a linha do título e ele
+ALTURA_MULTIPLICADOR_MM = 3.0      # Eng. Rodrigo, 23/11/2026 12h14: «3 mm impresso»
 _RE_MULT = (re.compile(r"^\(\s*[xX]\s*(\d{1,3})\s*\)$"), re.compile(r"^(\d{1,3})\s*[xX]$"))
 
 
@@ -794,7 +795,7 @@ def definir_multiplicador(doc: dd.DocumentoDesenho, vezes: int) -> DiferencaDocu
             t, n = px * u[0] + py * u[1], -px * u[1] + py * u[0]
             if t >= 0 and abs(n) <= 0.5 * h and t <= fim + 3 * FOLGA_MULTIPLICADOR * h:
                 fim = max(fim, t + largura_do_texto(b.texto, float(b.altura_texto)) * mm)
-        dx = fim + FOLGA_MULTIPLICADOR * h
+        dx = fim + FOLGA_MULTIPLICADOR * ALTURA_MULTIPLICADOR_MM * mm      # folga: 2 alturas do próprio (x2)
         numero = nivel_do_multiplicador(doc)
         if numero is None:
             numero = _numero_para_multiplicador(doc)
@@ -803,7 +804,7 @@ def definir_multiplicador(doc: dd.DocumentoDesenho, vezes: int) -> DiferencaDocu
             props.append(("niveis", copy.deepcopy(doc.niveis), niveis))
         novo = dd.ObjetoDesenho(nivel=numero, anotacao=DesenhoPlanta(
             tipo="Texto", pontos=[(x0 + dx * math.cos(ang), y0 + dx * math.sin(ang))],
-            texto=texto_do_multiplicador(vezes), altura_texto=a.altura_texto, angulo=a.angulo,
+            texto=texto_do_multiplicador(vezes), altura_texto=ALTURA_MULTIPLICADOR_MM, angulo=a.angulo,
             fonte=getattr(a, "fonte", "")))
         criados = (EntradaDocumento(novo.id, len(doc.objetos) - len(apagados), novo),)
     if vezes != doc.multiplicador:

@@ -313,6 +313,9 @@ def seta_aberta(p, u, mm: float) -> list:
 
 
 AFASTAMENTO_TEXTO_MM = 1.0       # do traço até a base do texto, mm de papel
+# plantas de lajes: textos de ferro e da faixa mais afastados das linhas (regra geral do Eng. Rodrigo, 22/11/2026
+# 20h57 Cuiabá: «verifique os espaçamentos dos textos em relação às linhas de ferro e linhas de cota da faixa»)
+AFASTAMENTO_TEXTO_LAJE_MM = 1.5
 SETA_FAMILIA_MM = 1.2            # seta aberta da faixa no formato da família (0,6 t, SapataCalc cad.seta)
 FONTE_FERRO = "Romans"           # textos de ferro em Romans (pedido de 12/11/2026, ROADMAP P.3)
 
@@ -542,7 +545,7 @@ def _cruzamento_faixa_barra(f: Ferro, fx):
 
 def recuo_texto_faixa_laje_mm(f: Ferro) -> float:
     """Da ponta direita (no sentido de leitura) da faixa de laje até o fim do texto «(L)», mm de papel."""
-    return SETA_FAIXA_MM + AFASTAMENTO_TEXTO_MM + RECUO_TEXTO_FAIXA_LAJE_MM + float(f.recuo_texto_faixa_mm or 0.0)
+    return SETA_FAIXA_MM + AFASTAMENTO_TEXTO_LAJE_MM + RECUO_TEXTO_FAIXA_LAJE_MM + float(f.recuo_texto_faixa_mm or 0.0)
 
 
 def _textos_laje(f: Ferro, mm: float) -> list:
@@ -564,7 +567,7 @@ def _textos_laje(f: Ferro, mm: float) -> list:
     cy = sum(p[1] for p in pts) / len(pts)
     fora = 1.0 if (meio[0] - cx) * nrm[0] + (meio[1] - cy) * nrm[1] >= -1e-9 else -1.0
     alt = _altura("texto.corrente")
-    af, ent = AFASTAMENTO_TEXTO_MM, 1.6 * alt          # entrelinha
+    af, ent = AFASTAMENTO_TEXTO_LAJE_MM, 1.6 * alt     # entrelinha
 
     def em(base_mm, ponto=meio, ao_longo=0.0):
         return (ponto[0] + nrm[0] * base_mm * mm + u[0] * ao_longo,
@@ -658,8 +661,8 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
         ponta = max((fx.inicio, fx.fim), key=lambda p: p[0] * lx[0] + p[1] * lx[1])
         # recuo além da seta: a faixa do título da viga ao lado da face (2 mm de texto + folga)
         recuo = (recuo_texto_faixa_laje_mm(f) + largura_do_texto(texto, alt) / 2) * mm
-        meio = (ponta[0] - lx[0] * recuo + nrm[0] * AFASTAMENTO_TEXTO_MM * mm,
-                ponta[1] - lx[1] * recuo + nrm[1] * AFASTAMENTO_TEXTO_MM * mm)
+        meio = (ponta[0] - lx[0] * recuo + nrm[0] * AFASTAMENTO_TEXTO_LAJE_MM * mm,
+                ponta[1] - lx[1] * recuo + nrm[1] * AFASTAMENTO_TEXTO_LAJE_MM * mm)
         textos.append(_texto(texto, meio, ang, alt))
     elif fx is not None and f.faixa_desenhada:
         faixa.append(Primitiva("Linha", [fx.inicio, fx.fim]))

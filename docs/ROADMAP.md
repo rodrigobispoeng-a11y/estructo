@@ -1810,8 +1810,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     (D-520), cargas por nome, concentradas e de pilar (D-521), janela de conferência e relatório. Mod-Padrão sem erros.
     PR rascunho, aguarda o ok visual.
   - [ ] T.1b Edifício completo (D-523): viga de seção variável inteira com a seção por trecho na planta, trecho nulo,
-    espelho real da escada, apoio do pilar que nasce, viga fictícia (FIC/PF), PAX conferido no E3D; falta a decisão dos
-    pilares em sapata de planta intermediária
+    espelho real da escada, apoio do pilar que nasce, viga fictícia (FIC/PF), PAX conferido no E3D, pilar em sapata de planta
+    intermediária no solo com a HFUN (decisão de 23/11). Os dois edifícios entram sem erros
 - [ ] T.2 Fôrmas pelo DXF (reserva e conferência): leitor da planta de fôrmas pelas camadas do `LAYERST.DAT` de fôrmas
   e pelas etiquetas (`V12 15×50`, `P5 20×60`, laje e espessura); pilares (contorno e nome, reaproveitando o
   reconhecimento do CalcPunc `importacao_tqs/`), vigas (faces paralelas e etiqueta), lajes (região fechada e etiqueta),

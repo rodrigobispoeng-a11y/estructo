@@ -500,7 +500,12 @@ def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str
             continue
         ref = next((p for p in pt0.planta.pilares if p.nome == p0.apoio), None) if p0.apoio else None
         if ref is not None and ref.fundacao:
-            continue                      # nasce no bloco ou sapata do TQS (fica «Vinculado no solo», D-276)
+            # nasce no bloco ou sapata do TQS: «Vinculado no solo» (D-276); numa planta intermediária vale pela altura
+            # da fundação (HFUN), decisão do Eng. Rodrigo de 23/11/2026 (D-523)
+            if pil.altura_fundacao is None:
+                avisos.append(f"{pil.nome}: nasce na fundação {ref.titulo or ref.nome} do TQS em {pt0.nome} sem HFUN; "
+                              "preencha a altura da fundação")
+            continue
         for candidato in (abaixo, viga, laje):
             pil.nasce_em = candidato
             if apoio_do_pilar(e, pil):

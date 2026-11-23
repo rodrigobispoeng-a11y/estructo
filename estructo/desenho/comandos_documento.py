@@ -1617,6 +1617,50 @@ def dobras_do_ferro(f) -> list[int]:
     return [t.indice for t in (ts[0], ts[-1]) if t.indice != corpo and not t.gancho]
 
 
+# pedidos do Eng. Rodrigo (23/11/2026 19h38): «mudar o espaçamento deve fazer a quantidade ser automaticamente
+# recalculada» e «mudar a quantidade de ferros define automaticamente o espaçamento». A largura que as barras cobrem
+# fica a mesma: n·s constante (a regra com que a faixa foi contada, a do gerador ou teto(L/s) + 1, fica embutida no
+# produto); a quantidade arredonda para cima e o espaçamento para baixo, de 0,5 cm em 0,5 cm (nunca menos aço).
+PASSO_ESPACAMENTO = 0.005
+
+
+def _faixa_n_s(f) -> tuple[int, float]:
+    from estructo.desenho.ferro_desenho import faixa_de
+    fx = faixa_de(f)
+    return int(fx.quantidade), float(fx.espacamento)
+
+
+def espacamento_da_faixa(doc: dd.DocumentoDesenho, ident: str, espacamento: float) -> DiferencaDocumento:
+    """Novo espaçamento (m) da faixa do ferro; a quantidade é recalculada: teto(n·s / s_novo)."""
+    o = next((x for x in doc.objetos if x.id == ident), None)
+    if o is None or o.ferro is None or o.ferro.faixa is None:
+        raise ComandoRecusado("escolha um ferro com faixa")
+    s_novo = float(espacamento)
+    if not math.isfinite(s_novo) or s_novo <= 0:
+        raise ComandoRecusado("espaçamento deve ser positivo")
+    n, s = _faixa_n_s(o.ferro)
+    q = max(1, math.ceil(n * s / s_novo - 1e-9))
+    fx = o.ferro.faixa
+    return replace(editar_ferro(doc, ident, faixa=[fx[0], fx[1], s_novo, q]), descricao="Espaçamento da faixa")
+
+
+def quantidade_da_faixa(doc: dd.DocumentoDesenho, ident: str, quantidade: int) -> DiferencaDocumento:
+    """Nova quantidade de barras da faixa do ferro; o espaçamento é recalculado: n·s / n_novo, para baixo em 0,5 cm."""
+    o = next((x for x in doc.objetos if x.id == ident), None)
+    if o is None or o.ferro is None or o.ferro.faixa is None:
+        raise ComandoRecusado("escolha um ferro com faixa")
+    if isinstance(quantidade, bool) or int(quantidade) != quantidade or int(quantidade) < 1:
+        raise ComandoRecusado("quantidade deve ser inteiro positivo")
+    q = int(quantidade)
+    n, s = _faixa_n_s(o.ferro)
+    s_novo = math.floor(n * s / q / PASSO_ESPACAMENTO + 1e-9) * PASSO_ESPACAMENTO
+    if s_novo <= 0:
+        raise ComandoRecusado(f"{q} barras não cabem na faixa com espaçamento de pelo menos 0,5 cm")
+    fx = o.ferro.faixa
+    return replace(editar_ferro(doc, ident, faixa=[fx[0], fx[1], round(s_novo, 6), q]),
+                   descricao="Quantidade da faixa")
+
+
 def editar_ferros(doc: dd.DocumentoDesenho, ids: Iterable[str], bitola: float | None = None,
                   dobra_cm: float | None = None) -> DiferencaDocumento:
     """Vários ferros escolhidos, uma propriedade para todos (pedido do Eng. Rodrigo, 23/11/2026: «bitola e comprimento

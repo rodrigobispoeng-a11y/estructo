@@ -202,6 +202,9 @@ from estructo_ui.folha.capturas_editor import CapturasEditor  # noqa: E402
 from estructo_ui.folha.edicao_laje import EdicaoLaje  # noqa: E402
 
 
+
+LARGURA_BARRA_LATERAL = 300     # px: propriedades e conferência, fixa (23/11/2026)
+
 class EdicaoDocumento(CapturasEditor, EdicaoLaje):
     """Mixin de um QDialog com `self.vista` (VistaDocumento). `montar_edicao` põe as barras no layout da janela."""
     TITULO_CONFIRMAR = "Editor de detalhe"
@@ -297,11 +300,16 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         # P.3g3: conferência contínua dos ferros ao lado do desenho, refeita a cada mudança do documento
         meio = QHBoxLayout()
         meio.addWidget(self.vista, 1)
-        lateral = QVBoxLayout()
+        # a barra lateral com largura constante, com ou sem algo selecionado (pedido do Eng. Rodrigo, 23/11/2026 19h39)
+        from PySide6.QtWidgets import QWidget as _QWidget
+        self.barra_lateral = _QWidget()
+        self.barra_lateral.setObjectName("barraLateralEditor")
+        self.barra_lateral.setFixedWidth(LARGURA_BARRA_LATERAL)
+        lateral = QVBoxLayout(self.barra_lateral)
+        lateral.setContentsMargins(0, 0, 0, 0)
         # pedido do Eng. Rodrigo (23/11/2026): as propriedades do selecionado na barra lateral, editáveis na hora
         from estructo_ui.folha.propriedades_editor import PainelPropriedades
         self.propriedades = PainelPropriedades(self.vista, self)
-        self.propriedades.setMaximumWidth(280)
         lateral.addWidget(self.propriedades)
         self.titulo_conferencia = QLabel("Conferência")
         self.titulo_conferencia.setObjectName("tituloConferencia")
@@ -309,10 +317,9 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.conferencia = QListWidget()
         self.conferencia.setObjectName("conferenciaFerros")
         self.conferencia.setWordWrap(True)
-        self.conferencia.setMaximumWidth(280)
         self.conferencia.itemClicked.connect(self._selecionar_aviso)
         lateral.addWidget(self.conferencia, 1)
-        meio.addLayout(lateral)
+        meio.addWidget(self.barra_lateral)
         coluna.addLayout(meio, 1)
         self.vista.documentoMudou.connect(self._conferir)
 

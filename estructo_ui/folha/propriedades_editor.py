@@ -142,10 +142,20 @@ class PainelPropriedades(QGroupBox):
             s.setDecimals(1)
             s.setSuffix(" cm")
             s.setValue(float(f.faixa[2]) * 100.0)
-            s.editingFinished.connect(lambda: self._ferro_campo(
-                o.id, faixa=[f.faixa[0], f.faixa[1], s.value() / 100.0, *f.faixa[3:]]))
+            # um recalcula o outro (pedido do Eng. Rodrigo, 23/11/2026 19h38)
+            s.editingFinished.connect(lambda: abs(s.value() / 100.0 - float(f.faixa[2])) > 1e-9 and self._comando(
+                cd.espacamento_da_faixa, o.id, s.value() / 100.0))
             self.form.addRow("Espaçamento", s)
             self.campos["espacamento"] = s
+            from estructo.desenho.ferro_desenho import faixa_de
+            n = QSpinBox()
+            n.setObjectName("propQuantidadeFaixa")
+            n.setRange(1, 9999)
+            n.setValue(int(faixa_de(f).quantidade))
+            n.editingFinished.connect(lambda: n.value() != int(faixa_de(f).quantidade) and self._comando(
+                cd.quantidade_da_faixa, o.id, n.value()))
+            self.form.addRow("Quantidade", n)
+            self.campos["quantidade_faixa"] = n
         if f.comprimento_cm:
             self.form.addRow("Comprimento", QLabel(f"C = {int(f.comprimento_cm)}"))
 
@@ -255,6 +265,10 @@ class PainelPropriedades(QGroupBox):
     def _ferro_campo(self, ident: str, **campos) -> None:
         if not self._montando:
             self.vista.comando_documento(cd.editar_ferro, ident, **campos)
+
+    def _comando(self, comando, *args) -> None:
+        if not self._montando:
+            self.vista.comando_documento(comando, *args)
 
     def _forma_campo(self, ident: str, **campos) -> None:
         if not self._montando:

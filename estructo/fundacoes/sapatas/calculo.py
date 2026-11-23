@@ -141,7 +141,17 @@ def _calcular_associada(edificio, pavimento_id, sapata, combinacoes, gama_c, gam
                  for r in analise.get("results") or [] if r.get("nature") == "De cálculo")
     motor = dict(projeto=projeto, analise=analise, nomes=nomes, verificacoes=mt.verificacoes_estruturais(analise),
                  envoltoria=mt.envoltoria(projeto, analise, nomes))
-    return ResultadoSapata(tuple(solo), elus, {}, motor=motor)
+    return ResultadoSapata(tuple(solo), elus, _armadura_do_motor(motor["envoltoria"]), motor=motor)
+
+
+def _armadura_do_motor(env: dict) -> dict:
+    """Revisão de 23/11/2026 (item 1 da fila de otimização): a malha inferior da envoltória do motor no formato de
+    `ResultadoSapata.armadura` ("x"/"y": (malha com n, phi e s, combinação que governa)), para a janela «Calcular
+    sapata» e a calculadora mostrarem o mesmo arranjo que vai ao detalhe. "x" = barras paralelas a x
+    (`inferior_x`, convenção do SapataCalc em `aplicacoes.do_modelo`)."""
+    malhas, governa = env.get("malhas") or {}, env.get("combinacoes") or {}
+    return {eixo: (malhas[chave], governa.get(chave, ""))
+            for eixo, chave in (("x", "inferior_x"), ("y", "inferior_y")) if chave in malhas}
 
 
 @dataclass(frozen=True)

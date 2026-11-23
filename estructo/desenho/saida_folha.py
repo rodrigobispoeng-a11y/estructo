@@ -65,7 +65,8 @@ def categoria_do_nivel(nome: str) -> str:
     n = nome.strip().lower()
     if "gabarito" in n:
         return "estribos_gabarito"                      # os estribos dentro da viga (18/11/2026)
-    if "enchimento" in n:
+    if "enchimento" in n or "hachura cinza" in n:
+        # «hachura cinza»: os pilares da elevação dos cabos da protendida, cinza claro cor 9 (Eng. Rodrigo, 23/11/2026)
         # os blocos de EPS da armadura positiva da treliçada em cinza claro, como a camada BLOCOEPS (cor 9) da prancha
         # 015 do escritório (pedido do Eng. Rodrigo, 22/11/2026 10h44 Cuiabá)
         return "enchimentos"

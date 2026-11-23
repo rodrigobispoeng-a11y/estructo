@@ -22,6 +22,7 @@ from estructo.protensao import cabos
 # médio em INDICACAO, contorno, cotas e textos em TEXTARM; a hachura clara da viga é a «Hachura do concreto» da seção
 NIVEIS_CABOS = {"PROT-GABARITO": (242, "Protensão: contorno da viga e dos apoios"),
                 "PROT-HACHURA": (vd.N_HACHURA_SECAO, "Hachura do concreto"),
+                "PROT-HACHURA-PILAR": (251, "Protensão: hachura cinza dos pilares (cor 9)"),
                 "PROT-CABOS": (243, "Protensão: armadura ativa (cordoalhas)"),
                 "PROT-CABO-MEDIO": (244, "Protensão: indicação do cabo médio"),
                 "PROT-ANCORAGENS": (245, "Protensão: armadura ativa (ancoragens)"),
@@ -128,7 +129,7 @@ def objetos_dos_cabos(dxf, dx: float, dy: float, escala: int = vd.E) -> tuple[li
         por_camada.setdefault(camada, []).append(e)
     niveis, objetos = {}, []
     # a hachura do concreto vai primeiro: desenhada por cima, cobriria os cabos (tela e PDF)
-    for camada, ents in sorted(por_camada.items(), key=lambda kv: (kv[0] != "PROT-HACHURA", kv[0])):
+    for camada, ents in sorted(por_camada.items(), key=lambda kv: (not kv[0].startswith("PROT-HACHURA"), kv[0])):
         numero, nome = (NIVEL_LINHAS_EIXOS if camada == "PROT-EIXOS-LINHAS"
                         else NIVEIS_CABOS.get(camada, NIVEL_OUTROS))
         det, _rel = imp.importar(dxf, nome="Cabos", categoria="Gerais", escala=escala, unidade="cm", entidades=ents,

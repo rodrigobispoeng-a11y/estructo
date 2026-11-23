@@ -261,7 +261,8 @@ def pilares_como_na_passiva(doc, apoios, nomes, escala: int) -> None:
     """Os pilares da elevação dos cabos desenhados como na forma da passiva (Eng. Rodrigo, 23/11/2026, 16h04 Cuiabá:
     «não crie linhas de interrupção nos apoios; deixe da mesma forma que as formas da armadura passiva»): as faces
     descem `viga_desenho.PILAR_ABAIXO` abaixo da viga, a quebra do pilar (`viga_desenho` `_quebra`, 028 «_CORPIL»)
-    só entre as faces, sem hachura, e o nome à direita no pé. Medidas de papel da passiva × escala (cm reais)."""
+    só entre as faces e o nome à direita no pé. O pilar continua hachurado, em cinza claro cor 9 (Eng. Rodrigo,
+    23/11/2026, 16h10 Cuiabá), até a quebra. Medidas de papel da passiva × escala (cm reais)."""
     from estructo.aplicacoes import viga_desenho as vd
     from ezdxf.enums import TextEntityAlignment
     msp = doc.modelspace()
@@ -272,6 +273,8 @@ def pilares_como_na_passiva(doc, apoios, nomes, escala: int) -> None:
         for x in (a, b):
             msp.add_line((x, 0.0), (x, y), dxfattribs={"layer": "PROT-GABARITO"})
         m, z = (a + b) / 2, min(0.19 * k, (b - a) / 4)
+        hat = msp.add_hatch(color=9, dxfattribs={"layer": "PROT-HACHURA-PILAR"})
+        hat.paths.add_polyline_path([(a, y), (b, y), (b, 0.0), (a, 0.0)], is_closed=True)
         msp.add_lwpolyline([(a, y), (m - z, y), (m - z / 3, y + 0.19 * k), (m + z / 3, y - 0.19 * k), (m + z, y),
                             (b, y)], dxfattribs={"layer": "PROT-GABARITO"})
         if i < len(nomes):

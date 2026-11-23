@@ -5,7 +5,7 @@ Caso: a viga biapoiada da fatia 1 (V1 20 × 50, 5 m, C30, CA-50, c = 3 cm). Em c
 
 Juntar N2 (1º clique) com o N1 da esquerda: a ponta esquerda é do N1 (ø16, a bitola maior): fica −0,07 com o gancho
 de 19. A ponta direita era do ø10 e passa a ø16: o trecho reto avança ℓb(16) − ℓb(10), com má aderência
-(hipótese conservadora, D-459). À mão (NBR 6118:2023, 9.4.2.4 e 9.3.2.1):
+(hipótese conservadora, D-518). À mão (NBR 6118:2023, 9.4.2.4 e 9.3.2.1):
   fctd = 0,7 · 0,3 · 30^(2/3) / 1,4 = 1,44824 MPa;  fbd = 2,25 · 0,7 · 1,0 · 1,44824 = 2,28098 MPa;
   fyd = 500 / 1,15 = 434,783 MPa;  ℓb = φ/4 · fyd/fbd = 47,653 φ  →  Δ = 47,653 · (16 − 10) = 285,9 mm.
   s1 = 4,2057 + 0,2859 = 4,4916 m. Juntar: 2 + 2 = 4 barras; agrupar: as 2 do 1º clicado.

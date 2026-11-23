@@ -120,7 +120,7 @@ def test_ferramentas_de_secao_gravadas_e_refeitas_no_detalhamento():
     novo = _doc()
     assert es.reaplicar(novo, ops) == []
     depois = simbolos(novo) - base
-    assert len(antes) == 5 and sorted(depois) == pytest.approx(sorted(antes))
+    assert len(antes) == 5 and [v for q in sorted(depois) for v in q] == pytest.approx([v for q in sorted(antes) for v in q])
     est = [o.ferro for o in novo.objetos if o.ferro is not None and o.ferro.esquematico and o.ferro.uso == "estribo"
            and o.ferro.comprimento_cm == next(x.ferro for x in doc.objetos if x.ferro is not None
                                                and x.ferro.uso == "estribo" and x.id == regs[2][2][0]).comprimento_cm]

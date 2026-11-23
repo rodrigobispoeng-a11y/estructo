@@ -15,6 +15,11 @@ from estructo.desenho.ferro_desenho import FORMATO_LAJE, Ferro, texto_chamada
 from estructo.lajes import ferro_laje as fl
 
 
+def _plano(pts):
+    """Os pontos numa lista só de números (o pytest.approx não compara listas de pares)."""
+    return [float(v) for p in pts for v in p]
+
+
 def _u():
     return Ferro(pontos=[(0.0, 0.21), (0.0, 0.0), (3.0, 0.0), (3.0, 0.21)], bitola=8.0, marca=3,
                  faixa=[(1.0, -1.0), (1.0, 2.0), 0.125, 24], comprimento_cm=342, arcos=[])
@@ -103,12 +108,12 @@ def test_dividir_com_traspasse_e_unir_de_volta():
     40 cm: esquerda 21 + (1,00 + 0,20) = 21 + 120 = 141 cm; direita (3,00 − 0,80) + 21 = 220 + 21 = 241 cm."""
     assert fl.traspasse_padrao_m(8.0) == pytest.approx(0.35) and fl.traspasse_padrao_m(10.0) == pytest.approx(0.40)
     e, d = fl.dividir(_u(), (1.0, 0.05), 0.40, 4)
-    assert e.pontos == pytest.approx([(0.0, 0.21), (0.0, 0.0), (1.2, 0.0)]) and e.comprimento_cm == 141
-    assert d.pontos == pytest.approx([(0.8, 0.0), (3.0, 0.0), (3.0, 0.21)]) and d.comprimento_cm == 241
+    assert _plano(e.pontos) == pytest.approx(_plano([(0.0, 0.21), (0.0, 0.0), (1.2, 0.0)])) and e.comprimento_cm == 141
+    assert _plano(d.pontos) == pytest.approx(_plano([(0.8, 0.0), (3.0, 0.0), (3.0, 0.21)])) and d.comprimento_cm == 241
     assert e.marca == 3 and d.marca == 4 and e.faixa[2:] == d.faixa[2:] == [0.125, 24]
     u = fl.unir(e, d)
-    assert u.pontos == pytest.approx([(0.0, 0.21), (0.0, 0.0), (3.0, 0.0), (3.0, 0.21)]) and u.comprimento_cm == 342
-    assert fl.unir(d, e).pontos == pytest.approx(u.pontos)          # a ordem do clique não muda a forma
+    assert _plano(u.pontos) == pytest.approx(_plano([(0.0, 0.21), (0.0, 0.0), (3.0, 0.0), (3.0, 0.21)])) and u.comprimento_cm == 342
+    assert _plano(fl.unir(d, e).pontos) == pytest.approx(_plano(u.pontos))          # a ordem do clique não muda a forma
     with pytest.raises(ValueError):
         fl.dividir(_u(), (0.1, 0.0), 0.40, 4)                       # o traspasse sai do reto
     torto = Ferro(pontos=[(0.0, 1.0), (2.0, 1.0)], bitola=8.0, marca=9)
@@ -128,4 +133,4 @@ def test_ferramentas_dividir_e_unir_no_documento():
     ferros = [x for x in doc.objetos if x.ferro is not None]
     assert len(ferros) == 2 and {f.ferro.marca for f in ferros} == {3, 4}
     cd.aplicar(doc, unir_no_documento(doc, ferros[0].id, ferros[1].id))
-    assert [x.ferro.pontos for x in doc.objetos] == [pytest.approx(_u().pontos)]
+    assert [_plano(x.ferro.pontos) for x in doc.objetos] == [pytest.approx(_plano(_u().pontos))]

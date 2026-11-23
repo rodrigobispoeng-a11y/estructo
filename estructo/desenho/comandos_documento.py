@@ -1436,3 +1436,43 @@ def faixa_perto(doc: dd.DocumentoDesenho, ponto, raio: float, fora=()) -> str | 
         if d <= raio and (melhor is None or d < melhor[0]):
             melhor = (d, o.id)
     return None if melhor is None else melhor[1]
+
+
+def duplicar_ferros(doc: dd.DocumentoDesenho, ids: Iterable[str], dx: float, dy: float) -> DiferencaDocumento:
+    """«Duplicar ferro» (pedido do Eng. Rodrigo, 23/11/2026 12h58): cópia deslocada dos ferros escolhidos, cada uma
+    com uma posição nova (a maior N do documento mais 1, em ordem) e sem vínculo com a vista do original; a chamada e a
+    faixa vêm junto, porque saem do próprio ferro."""
+    ferros = [k for k in dict.fromkeys(ids) if any(o.id == k and o.ferro is not None for o in doc.objetos)]
+    if not ferros:
+        raise ComandoRecusado("Selecione o ferro para duplicar")
+    dif = copiar(doc, ferros, dx, dy, descricao="Duplicar ferro")
+    proxima = max((int(o.ferro.marca or 0) for o in doc.objetos if o.ferro is not None), default=0) + 1
+    from estructo.modelo.comandos import _transladar
+    objetos = {o.id: o for o in doc.objetos}
+    criados, textos = [], []
+    for k, (ident, e) in enumerate(zip(ferros, dif.criados)):
+        novo = copy.deepcopy(e.objeto)
+        antiga, nova = int(novo.ferro.marca or 0), proxima + k
+        novo.ferro.marca = nova
+        novo.ferro.vinculo = ""
+        criados.append(novo)
+        # a chamada solta do detalhe (as palavras «2», «N1», «ø 16» e «C=154» centradas no trecho reto) vem junto,
+        # com a posição nova
+        pts = [tuple(map(float, q)) for q in objetos[ident].ferro.pontos]
+        if len(pts) >= 2:
+            i = _trecho_mais_longo(pts)
+            a0, a1 = pts[i], pts[i + 1]
+            la = math.dist(a0, a1)
+            if la > 1e-9:
+                u = ((a1[0] - a0[0]) / la, (a1[1] - a0[1]) / la)
+                meio = ((a0[0] + a1[0]) / 2, (a0[1] + a1[1]) / 2)
+                for t in _textos_centrados(doc, meio, (meio[0] + dx, meio[1] + dy), u, ident):
+                    c = copy.deepcopy(objetos[t.id])
+                    c.id = dd._novo_id()
+                    c.anotacao.id = dd._novo_id()
+                    _transladar(c.anotacao, float(dx), float(dy))
+                    if antiga and c.anotacao.texto:
+                        c.anotacao.texto = re.sub(rf"\bN{antiga}\b", f"N{nova}", c.anotacao.texto)
+                    textos.append(c)
+    n0 = len(doc.objetos)
+    return replace(dif, criados=tuple(EntradaDocumento(o.id, n0 + k, o) for k, o in enumerate(criados + textos)))

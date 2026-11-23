@@ -78,7 +78,8 @@ def ribbon_do_editor(extra=(), tipo_documento: str = ""):
                                  g("ler_ferro", "Ler ferro", "ler_ferro"),         # Eng. Rodrigo, 23/11/2026
                                  # Eng. Rodrigo, 23/11/2026: juntar (soma as quantidades) e agrupar (a do 1º ferro)
                                  g("juntar_ferros", "Juntar ferros", "juntar_ferros"),
-                                 g("agrupar_ferros", "Agrupar", "agrupar_ferros"))),
+                                 g("agrupar_ferros", "Agrupar", "agrupar_ferros"),
+                                 g("duplicar_ferro", "Duplicar ferro", "duplicar_ferro"))),     # 23/11/2026
         GrupoRibbon("Tabelas", (g("tabela_ferros", "Tabela de ferros", "tabela_ferros"),
                                 g("resumo_aco", "Resumo de aço", "resumo_aco"),
                                 # «(x2)» ao lado do título e a tabela multiplicada (Eng. Rodrigo, 23/11/2026)
@@ -224,7 +225,7 @@ class EdicaoDocumento(EdicaoLaje):
                  "opcoes_ferro": self.escolher_opcoes_ferro, "editar_ferro": self.editar_ferro_selecionado,
                  "escolher_alojamento": self.escolher_alojamento, "adicionar_grampo": self.adicionar_grampo,
                  "verificar_secao": self.verificar_secao, "efeitos_locais": self.efeitos_locais,
-                 "multiplicador": self.pedir_multiplicador,
+                 "multiplicador": self.pedir_multiplicador, "duplicar_ferro": self.duplicar_ferro_selecionado,
                  **self.acoes_laje(),
                  **{f"extra{k}": acao for k, (_t, _n, acao) in enumerate(extra_desfazer)}}
         nomes_antigos = {"desfazer": "desfazerDetalhe", "refazer": "refazerDetalhe", "enquadrar": "enquadrarDetalhe",
@@ -254,6 +255,7 @@ class EdicaoDocumento(EdicaoLaje):
         self.vista.documentoMudou.connect(self._listar_niveis)
         self.vista.ferroDuploClique.connect(self.editar_forma_ferro)
         self.vista.textoDuploClique.connect(self.editar_texto)
+        self.vista.duplicarPedido.connect(self.duplicar_ferro)
         self.vista.pedidoMudou.connect(self._mostrar_pedido)
         self.vista.comandoRecusado.connect(lambda m: self.mensagem.setText(m))
         # P.3g3: conferência contínua dos ferros ao lado do desenho, refeita a cada mudança do documento
@@ -598,6 +600,41 @@ class EdicaoDocumento(EdicaoLaje):
             if v is not None:
                 return p, v
         return None, None
+
+    def duplicar_ferro_selecionado(self) -> bool:
+        sel = [o.id for o in self.vista.doc.objetos if o.id in set(self.vista.selecionados) and o.ferro is not None]
+        if len(sel) != 1:
+            self.mensagem.setText("Duplicar ferro: selecione um ferro só")
+            return False
+        return self.duplicar_ferro(sel[0])
+
+    def duplicar_ferro(self, ident: str) -> bool:
+        """«Duplicar» (pedido do Eng. Rodrigo, 23/11/2026 12h58–13h00): na viga, a cópia entra na armação (outra barra
+        igual) e o detalhe se refaz pelo cálculo, com a cópia na fila de cima ou de baixo e na seção transversal; nos
+        outros detalhes, a cópia vai uma fila para fora (0,9 cm de papel), com a posição nova."""
+        from estructo.vigas import armacao as am
+        from estructo.vigas import juncao
+        from estructo.desenho.ferramentas_ferro import categoria_do_ferro
+        o = next((x for x in self.vista.doc.objetos if x.id == ident and x.ferro is not None), None)
+        if o is None:
+            return False
+        _pav, viga = self._viga_do_detalhe()
+        if viga is not None:
+            f = o.ferro
+            xs = [float(p[0]) for p in f.pontos]
+            negativo = categoria_do_ferro(self.vista.doc, f).endswith("negativo")
+            face = am.SUPERIOR if negativo else am.INFERIOR
+            self.juntar_pedido = juncao.especificacao_duplicar(face, (min(xs), max(xs), float(f.bitola)))
+            if hasattr(self, "accept"):
+                self.accept()
+            return True
+        pts = [tuple(map(float, q)) for q in o.ferro.pontos]
+        i = max(range(len(pts) - 1), key=lambda k: (pts[k + 1][0] - pts[k][0]) ** 2 + (pts[k + 1][1] - pts[k][1]) ** 2)
+        (x0, y0), (x1, y1) = pts[i], pts[i + 1]
+        lado = max(((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5, 1e-9)
+        passo = cd.PASSO_FILA_MM * float(self.vista.doc.escala) / 1000.0
+        dx, dy = (y1 - y0) / lado * passo, -(x1 - x0) / lado * passo       # uma fila abaixo do trecho reto
+        return self.vista.comando_documento(cd.duplicar_ferros, [ident], dx, dy)
 
     def ferros_juntados(self, modo: str, ids) -> bool:
         """«Juntar ferros»/«Agrupar» num detalhe de viga (pedido do Eng. Rodrigo, 23/11/2026): a edição vai para a

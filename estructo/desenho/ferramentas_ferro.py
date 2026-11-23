@@ -358,6 +358,19 @@ class _Faixa(_Edicao):
         return cd.criar(doc, [dd.ObjetoDesenho(nivel, primitiva=cd.primitiva_faixa_vazia(a, b, doc.escala))])
 
 
+class _DuplicarFerro(_Edicao):
+    """«Duplicar ferro» (pedido do Eng. Rodrigo, 23/11/2026 12h58): ponto base e destino, como o Copiar; a cópia ganha
+    posição nova (N seguinte)."""
+    nome = "Duplicar ferro"
+    pedidos = ("Ponto base", "Ponto de destino")
+
+    def previa(self, cursor):
+        return [] if not self.pontos else super().previa(cursor)
+
+    def _planejar(self, doc, ids, base, destino):
+        return cd.duplicar_ferros(doc, ids, destino[0] - base[0], destino[1] - base[1])
+
+
 class _AdicionarAFaixa(Ferramenta):
     """«Adicionar à faixa» (botão direito no ferro, pedido do Eng. Rodrigo, 23/11/2026): com o ferro selecionado, um
     clique na faixa vazia ou na faixa de outro ferro; o ferro passa a ela com o espaçamento que já tem."""
@@ -875,6 +888,6 @@ class _EstriboCircular(_FerroBase):
         return dif
 
 
-FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _EstriboCircular, _GrampoManual, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _AdicionarAFaixa, _TabelaFerros,
+FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _EstriboCircular, _GrampoManual, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _AdicionarAFaixa, _DuplicarFerro, _TabelaFerros,
                                          _ResumoAco, _JuntarFerros, _AgruparFerros, _DividirFerro, _UnirFerros)}
 FERRAMENTAS.update(FERRAMENTAS_FERRO)

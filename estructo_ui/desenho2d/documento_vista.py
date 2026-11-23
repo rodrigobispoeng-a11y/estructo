@@ -165,6 +165,7 @@ class VistaDocumento(VistaDesenho2D):
     pedidoMudou = Signal(str)            # P.2a: a dica da barra de comando ("" = Selecionar)
     ferroDuploClique = Signal(str)       # id do ferro: abre a janela «Editar ferro» com a forma real (22/11/2026)
     textoDuploClique = Signal(str)       # id do texto: editar o texto, como um texto comum (23/11/2026)
+    duplicarPedido = Signal(str)         # id do ferro: «Duplicar» no botão direito (23/11/2026 13h00)
     # pedido de 16/11/2026: na tela dos editores de desenho, o esquema do CAD (fundo preto e as cores ACI dos níveis,
     # sem inverter); as fôrmas (Ctrl+P), o PDF e a folha seguem como estão
     fundo_escuro = True
@@ -204,9 +205,36 @@ class VistaDocumento(VistaDesenho2D):
                 return VERDE
             pontas = [tuple(map(float, q)) for x in self.doc.objetos if x.ferro is not None and x.ferro.faixa
                       for q in x.ferro.faixa[:2]]
-            if pontas and traco_de_faixa(o.primitiva.pontos, pontas, cd.LEADER_TOLERANCIA_MM * self.doc.escala / 1000):
+            tol = cd.LEADER_TOLERANCIA_MM * self.doc.escala / 1000
+            if pontas and traco_de_faixa(o.primitiva.pontos, pontas, tol):
                 return VERDE
+            # o tique e as chamadas da cota da ponta (no nível do contorno) cruzam a linha da cota: verdes como ela
+            from estructo.desenho.cores_tela import traco_de_cota
+            cotas = [x.primitiva.pontos for x in self.doc.objetos
+                     if x.primitiva is not None and x.nivel != o.nivel and len(x.primitiva.pontos) >= 2
+                     and "cota" in self._nome_do_nivel(x.nivel).lower()]
+            if cotas and traco_de_cota(o.primitiva.pontos, cotas, tol):
+                return VERDE
+            if self._seta_de_corte(o):
+                return VERDE                     # a seta do símbolo de corte segue verde, como a letra dela
         return aci
+
+    def _seta_de_corte(self, o) -> bool:
+        """A seta do corte (polilinha aberta) junto da letra do corte (texto de uma letra no mesmo nível, a até 2 mm)."""
+        p = o.primitiva
+        if p.tipo != "Polilinha" or p.fechada or len(p.pontos) < 5:
+            return False
+        mm = self.doc.escala / 1000.0
+        xs, ys = [float(q[0]) for q in p.pontos], [float(q[1]) for q in p.pontos]
+        if max(max(xs) - min(xs), max(ys) - min(ys)) > 15 * mm:
+            return False
+        for x in self.doc.objetos:
+            a = x.anotacao
+            if (x.nivel == o.nivel and a is not None and a.tipo == "Texto" and len((a.texto or "").strip()) == 1
+                    and a.pontos and min(xs) - 2 * mm <= float(a.pontos[0][0]) <= max(xs) + 2 * mm
+                    and min(ys) - 2 * mm <= float(a.pontos[0][1]) <= max(ys) + 2 * mm):
+                return True
+        return False
 
     def __init__(self, doc: dd.DocumentoDesenho | None = None, parent=None) -> None:
         super().__init__(parent)
@@ -605,7 +633,11 @@ class VistaDocumento(VistaDesenho2D):
         def adicionar():
             self.selecionar([ident])
             self.iniciar_ferramenta("Adicionar à faixa")
-        return [("Adicionar à faixa", adicionar)]
+
+        def duplicar():
+            self.selecionar([ident])
+            self.duplicarPedido.emit(ident)
+        return [("Duplicar", duplicar), ("Adicionar à faixa", adicionar)]
 
     def menu_de_contexto(self, pos) -> bool:
         if self.ferramenta is not None:

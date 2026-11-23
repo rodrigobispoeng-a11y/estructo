@@ -163,6 +163,6 @@ def test_nomes_e_ferramenta_desconhecida():
                                    "Cota angular", "Comprimento de arco", "Cota de raio", "Cota de diâmetro",
                                    "Cota contínua", "Hachura por contorno", "Hachura retangular", "Eixo horizontal",
                                    "Eixo vertical", "Eixo inclinado", "Elipse", "Polígono",
-                                   "Adicionar à faixa"}                    # 23/11/2026 12h35
+                                   "Adicionar à faixa", "Duplicar ferro"}  # 23/11/2026 12h35 e 12h58
     with pytest.raises(KeyError):
         fd.nova("Spline")

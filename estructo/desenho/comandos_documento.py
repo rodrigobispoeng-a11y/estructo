@@ -709,6 +709,10 @@ def _textos_centrados(doc, meio_a, meio_b, u, proprio: str) -> list:
 # «O grip da cota move a leader também»: a linha de chamada da ponta da faixa (o traço perpendicular que passa pela
 # ponta, desenhado à parte no detalhe de viga) anda com a ponta, e os textos da faixa continuam centrados nela.
 LEADER_TOLERANCIA_MM = 0.5     # mm de papel: o traço passa pela ponta da faixa
+# a linha de chamada é um traço curto (no detalhe de viga, uns 10 mm de papel): a face da viga ou da laje que passa
+# pela ponta da faixa não é chamada e fica onde está (pedido do Eng. Rodrigo, 23/11/2026 19h29: «ao arrastar a faixa
+# da laje, a linha da viga está acompanhando»)
+LEADER_COMPRIMENTO_MAX_MM = 20.0
 
 
 def _acompanham_faixa(doc, antes_obj, depois_obj, ponta: int) -> list:
@@ -724,14 +728,18 @@ def _acompanham_faixa(doc, antes_obj, depois_obj, ponta: int) -> list:
     if abs(dx) + abs(dy) < 1e-12:
         return []
     tol = LEADER_TOLERANCIA_MM * float(doc.escala) / 1000.0
+    lmax = LEADER_COMPRIMENTO_MAX_MM * float(doc.escala) / 1000.0
+    chaves = chaves_do_conjunto(antes_obj)
     saida = []
     for o in doc.objetos:
         pr = o.primitiva
         if pr is None or pr.tipo != "Linha" or len(pr.pontos) != 2:
             continue
+        if chaves and chaves_do_conjunto(o) and not chaves & chaves_do_conjunto(o):
+            continue                                     # traço de outro ferro
         p, q = tuple(map(float, pr.pontos[0])), tuple(map(float, pr.pontos[1]))
         lp = math.dist(p, q)
-        if lp < 1e-12 or abs(((q[0] - p[0]) * u[0] + (q[1] - p[1]) * u[1]) / lp) > 1e-6:
+        if lp < 1e-12 or lp > lmax or abs(((q[0] - p[0]) * u[0] + (q[1] - p[1]) * u[1]) / lp) > 1e-6:
             continue                                     # só o traço perpendicular à faixa
         t = max(0.0, min(1.0, ((velho[0] - p[0]) * (q[0] - p[0]) + (velho[1] - p[1]) * (q[1] - p[1])) / lp ** 2))
         if math.dist(velho, (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)) > tol:

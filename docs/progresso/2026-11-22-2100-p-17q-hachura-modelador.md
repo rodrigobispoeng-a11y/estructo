@@ -21,3 +21,7 @@ Pedidos do Eng. Rodrigo de 20h44 a 20h49 (Cuiabá). Hipóteses em D-512.
   (nível 11). Teste `tests/test_pilar_hachura_vermelha.py`, captura `p-17q-pilares-vermelhos.png`.
 - 21h20: F4 na hachura selecionada já a move presa ao cursor; a prévia passou a seguir o contorno dela (antes, a caixa).
 - Pendente: ok visual do Eng. Rodrigo (PR #575).
+
+- 21h23: com a captura do TQS, o pilar que morre e o que continua ficam cheios no vermelho escuro (nível 12, #A60000) e
+  com a borda no vermelho vivo (nível 1); o que continua mantém as linhas vermelhas de 1 px por cima do cheio. Captura
+  `docs/capturas/p-17q-pilares-vermelhos.png`.

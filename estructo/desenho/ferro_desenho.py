@@ -61,6 +61,7 @@ class Ferro:
     chamada_quebra_no_comprimento: bool = False
     # rotina de escadas do Eng. Rodrigo (esc:barra-fora, D-541): a chamada embaixo do trecho `chamada_trecho` (índice
     # do trecho do eixo; None = o mais longo), com a base a `chamada_abaixo_mm` de papel dele, no ângulo legível
+    # (negativo: acima do trecho)
     chamada_abaixo_mm: float | None = None
     chamada_trecho: int | None = None
     # símbolo das pontas da faixa no formato do escritório: "" = tique inclinado (padrão); "seta" = seta aberta

@@ -325,7 +325,9 @@ class _Desenho:
         f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
             pontos=pts, bitola=peca.bitola, aco="50A" if peca.bitola >= 6.3 else "60A", marca=peca.marca,
             faixa=faixa, quantidade=peca.quantidade, comprimento_cm=peca.comprimento_cm,
-            espacamento_chamada=peca.espacamento, chamada_abaixo_mm=3.5 * TEXTO_MM, chamada_trecho=best)))
+            espacamento_chamada=peca.espacamento, chamada_trecho=best,
+            # reforço do negativo: a chamada ACIMA do ferro, por cima da medida do trecho (pedido de 23/11/2026)
+            chamada_abaixo_mm=(-2.5 if horizontal else 3.5) * TEXTO_MM)))
         xs, ys = [q[0] for q in pts], [q[1] for q in pts]
         cen = ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
         for _k, a, b in segs:

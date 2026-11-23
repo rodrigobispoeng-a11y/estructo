@@ -145,3 +145,18 @@ def test_documento_desenha_as_chamadas_da_rotina(cs, chamadas):
     import re
     chave = lambda t: re.search(r"(N\d+) ø (\S+) C/(\S+) C=(\d+)", t).groups()
     assert sorted(map(chave, textos)) == sorted(map(chave, chamadas))
+
+
+def test_chamada_do_reforco_acima_do_ferro():
+    """Pedido de 23/11/2026 20h33 UTC: no reforço do negativo a chamada vai acima do ferro, por cima da medida do trecho
+    (base a 2,5 t = 5 mm de papel acima do trecho horizontal; a medida fica de 0,5 t a 1,5 t)."""
+    from estructo.desenho import ferro_desenho as fdz
+    esc, ap, par, c, fck = _caso({})
+    doc = ea.novo(ea.DadosEscada(esc, c, par, 1, ap, fck))
+    f = next(o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.chamada_abaixo_mm is not None
+             and o.ferro.marca == 5)
+    rep = fdz.representacao(f, doc.escala, fdz.FORMATO_ESCRITORIO)
+    t = next(t for t in rep.textos if "N5" in t.texto and " C=" in t.texto)
+    a, b = f.pontos[f.chamada_trecho], f.pontos[f.chamada_trecho + 1]
+    assert a[1] == pytest.approx(b[1])                                   # o trecho horizontal
+    assert t.pontos[0][1] - a[1] == pytest.approx(5.0 * doc.escala / 1000.0)

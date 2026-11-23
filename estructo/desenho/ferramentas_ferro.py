@@ -441,6 +441,113 @@ def ferro_perto(doc, ponto, raio: float, fora=()) -> dd.ObjetoDesenho | None:
     return None if melhor is None else melhor[1]
 
 
+def _ponto_no_ferro(f, ponto):
+    """O ponto do eixo do ferro mais perto de `ponto`."""
+    pts = [tuple(map(float, q)) for q in f.pontos]
+    melhor = None
+    for a, b in zip(pts, pts[1:]):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        m2 = dx * dx + dy * dy
+        t = 0.0 if m2 <= 0 else max(0.0, min(1.0, ((ponto[0] - a[0]) * dx + (ponto[1] - a[1]) * dy) / m2))
+        q = (a[0] + t * dx, a[1] + t * dy)
+        if melhor is None or math.dist(ponto, q) < math.dist(ponto, melhor):
+            melhor = q
+    return melhor
+
+
+ESTILO_TAG_FERRO = "ferro"      # DesenhoPlanta.estilo da chamada que é a descrição de um ferro (linhas centradas)
+NOME_NIVEL_TEXTOS_ARMACAO = "Textos de armação"
+
+
+def texto_da_tag(doc, f) -> str:
+    """A descrição completa do ferro, como a chamada dele no formato do documento («18 N2 ø 5 C/12 C=534»)."""
+    formato = fdz.formato_dos_ferros(doc) or fdz.FORMATO_ESCRITORIO
+    return fdz.texto_chamada(f, formato=formato)
+
+
+class _TagFerro(Ferramenta):
+    """«Tag do ferro» (pedido do Eng. Rodrigo, 23/11/2026 19h47): como o «Texto com chamada», mas o texto é a descrição
+    do ferro e a seta nasce no próprio ferro. 1º clique no ferro (a ponta da seta vai ao ponto do eixo mais perto),
+    2º clique onde vai a descrição. A tag entra no conjunto do ferro (o Delete leva junto)."""
+    nome = "Tag do ferro"
+    pedidos = ("Clique no ferro", "Onde vai a descrição")
+    RAIO_MM = 3.0
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, **_outras) -> None:
+        super().__init__(nivel)
+        self.ferro_id = ""
+
+    def previa(self, cursor):
+        if not self.pontos:
+            return []
+        return [Primitiva("Linha", [tuple(self.pontos[0]), (float(cursor[0]), float(cursor[1]))])]
+
+    def _depois_do_clique(self, doc, selecionados):
+        if len(self.pontos) == 1:
+            o = ferro_perto(doc, self.pontos[0], self.RAIO_MM * float(doc.escala) / 1000.0)
+            if o is None:
+                self.pontos.pop()
+                raise cd.ComandoRecusado("Clique sobre um ferro")
+            self.ferro_id = o.id
+            self.pontos[0] = _ponto_no_ferro(o.ferro, self.pontos[0])
+            return None
+        from estructo.modelo.elementos import DesenhoPlanta
+        o = next((x for x in doc.objetos if x.id == self.ferro_id), None)
+        if o is None:
+            raise cd.ComandoRecusado("o ferro não existe mais")
+        a, b = tuple(self.pontos[0]), tuple(self.pontos[1])
+        if math.dist(a, b) <= 1e-9:
+            self.pontos.pop()
+            raise cd.ComandoRecusado("A descrição precisa ficar fora do ponto do ferro")
+        nivel = next((n.numero for n in doc.niveis if n.nome == NOME_NIVEL_TEXTOS_ARMACAO and not n.travado),
+                     self.nivel)
+        tag = dd.ObjetoDesenho(nivel, anotacao=DesenhoPlanta(
+            tipo="Chamada", pontos=[a, b], texto=texto_da_tag(doc, o.ferro), estilo=ESTILO_TAG_FERRO,
+            altura_texto=fdz._altura("texto.corrente")),
+            conjunto=o.conjunto or f"N{int(o.ferro.marca)}")
+        self.terminou = True
+        return cd.criar(doc, [tag])
+
+
+def quebrar_tag_no_ponto(doc, ident: str, ponto) -> "cd.DiferencaDocumento":
+    """Dois cliques num trecho da descrição da tag do ferro (pedido do Eng. Rodrigo, 23/11/2026 19h48): o que está à
+    direita do clique desce para a linha de baixo, centrado. A quebra cai no espaço entre palavras mais perto do
+    clique; clicar na 2ª linha junta as linhas de novo."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    o = next((x for x in doc.objetos if x.id == ident), None)
+    if o is None or o.anotacao is None or o.anotacao.tipo != "Chamada" or o.anotacao.estilo != ESTILO_TAG_FERRO:
+        raise cd.ComandoRecusado("dois cliques na descrição de uma tag de ferro")
+    an = o.anotacao
+    linhas = (an.texto or "").split("\n")
+    if len(linhas) > 1:
+        return cd.editar_anotacao(doc, ident, texto=" ".join(linhas))
+    texto = linhas[0]
+    mm = float(doc.escala) / 1000.0
+    alt = float(an.altura_texto)
+    inicio, fim = x_do_texto_da_tag(an, mm)
+    w = largura_do_texto(texto, alt) * mm
+    lado = 1.0 if an.pontos[1][0] >= an.pontos[0][0] else -1.0
+    x0 = inicio if lado > 0 else inicio - w
+    pos = float(ponto[0]) - x0                         # metros a partir do começo do texto
+    espacos = [k for k, c in enumerate(texto) if c == " "]
+    if not espacos:
+        raise cd.ComandoRecusado("a descrição não tem onde quebrar")
+    k = min(espacos, key=lambda i: abs(largura_do_texto(texto[:i], alt) * mm - pos))
+    return cd.editar_anotacao(doc, ident, texto=texto[:k].rstrip() + "\n" + texto[k + 1:].lstrip())
+
+
+# patamar e folga até o texto da chamada, mm de papel: os mesmos da tela (estructo_ui/desenho2d/anotacoes.py,
+# CHAMADA_MM; um teste confere)
+PATAMAR_CHAMADA_MM, FOLGA_CHAMADA_MM = 2.0, 1.0
+
+
+def x_do_texto_da_tag(an, mm: float) -> tuple[float, float]:
+    """(x do começo do texto do lado da seta, y) da chamada: o fim do patamar mais a folga."""
+    (ax, _ay), (bx, by) = an.pontos
+    lado = 1.0 if bx >= ax else -1.0
+    return bx + lado * (PATAMAR_CHAMADA_MM + FOLGA_CHAMADA_MM) * mm, by
+
+
 def categoria_do_ferro(doc, ferro) -> str:
     """A categoria do ferro para juntar e agrupar (pedido do Eng. Rodrigo, 23/11/2026: «qualquer tipo de ferro pode ser
     juntado, desde que seja da mesma categoria: negativo com negativo e positivo com positivo»): o uso do ferro e, na
@@ -954,5 +1061,6 @@ class _EstriboCircular(_FerroBase):
 
 
 FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _EstriboCircular, _GrampoManual, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _AdicionarAFaixa, _DuplicarFerro, _TabelaFerros,
-                                         _ResumoAco, _JuntarFerros, _AgruparFerros, _DividirFerro, _UnirFerros)}
+                                         _ResumoAco, _JuntarFerros, _AgruparFerros, _DividirFerro, _UnirFerros,
+                                         _TagFerro)}
 FERRAMENTAS.update(FERRAMENTAS_FERRO)

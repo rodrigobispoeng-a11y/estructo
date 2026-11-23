@@ -34,7 +34,7 @@ PROTENSAO_DO_ID = {"prot_eixo": "Eixo", "prot_secao": "Seção", "prot_cota": "C
                    "prot_encontro": "Encontro", "prot_mover_eixo": "Mover eixo", "prot_mover_secao": "Mover seção",
                    "prot_camada": "Mover camada", "prot_curva": "Curva", "prot_apagar": "Apagar",
                    "prot_elevacao": "Elevação do cabo", "prot_trecho": "Trecho reto do cabo"}
-FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()},"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "dividir_ferro": "Dividir ferro", "unir_ferros": "Unir ferros", "circulo": "Círculo",
+FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()},"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "tag_ferro": "Tag do ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "dividir_ferro": "Dividir ferro", "unir_ferros": "Unir ferros", "circulo": "Círculo",
                     "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
                     "espelhar": "Espelhar", "escalar": "Escalar", "ferro_reto": "Ferro reto", "estribo": "Estribo",
                     "grampo": "Grampo", "ferro_generico": "Ferro genérico", "faixa": "Faixa",
@@ -84,7 +84,9 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                                  # Eng. Rodrigo, 23/11/2026: juntar (soma as quantidades) e agrupar (a do 1º ferro)
                                  g("juntar_ferros", "Juntar ferros", "juntar_ferros"),
                                  g("agrupar_ferros", "Agrupar", "agrupar_ferros"),
-                                 g("duplicar_ferro", "Duplicar ferro", "duplicar_ferro"))),     # 23/11/2026
+                                 g("duplicar_ferro", "Duplicar ferro", "duplicar_ferro"),      # 23/11/2026
+                                 # a descrição do ferro com linha de chamada nascendo nele (23/11/2026 19h47)
+                                 g("tag_ferro", "TAG", "tag"))),
         GrupoRibbon("Tabelas", (g("tabela_ferros", "Tabela de ferros", "tabela_ferros"),
                                 g("resumo_aco", "Resumo de aço", "resumo_aco"),
                                 # «(x2)» ao lado do título e a tabela multiplicada (Eng. Rodrigo, 23/11/2026)

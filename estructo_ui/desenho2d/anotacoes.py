@@ -578,8 +578,10 @@ class AnotacoesNucleo:
                     lado = 1.0 if bx >= ax else -1.0
                     fim = (bx + lado * mm(CHAMADA_MM["patamar"]), by)
                     ponto_texto = (fim[0] + lado * mm(CHAMADA_MM["folga"]), by)
-                    texto_simples(d.texto, ponto_texto, d.altura_texto,
-                                  ancora="meio-esquerda" if lado > 0 else "meio-direita")
+                    t_cham = texto_simples(d.texto, ponto_texto, d.altura_texto,
+                                           ancora="meio-esquerda" if lado > 0 else "meio-direita")
+                    if d.estilo == "ferro":            # tag do ferro (23/11/2026): a 2ª linha centrada na 1ª
+                        t_cham.centrar_linhas = True
                     inicio_linha = (bx, by)
                     caminho.moveTo(*fim)
                     caminho.lineTo(bx, by)

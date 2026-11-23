@@ -620,6 +620,12 @@ class VistaDocumento(VistaDesenho2D):
         if titulo:
             self.tituloDuploClique.emit(titulo)
             return True
+        if o is not None and o.anotacao is not None and o.anotacao.tipo == "Chamada" and o.anotacao.estilo == "ferro":
+            # tag do ferro (23/11/2026 19h48): o texto à direita do clique desce para a 2ª linha, centrado
+            from estructo.desenho.ferramentas_ferro import quebrar_tag_no_ponto
+            self.comando_documento(quebrar_tag_no_ponto, ident, self._modelo_no_pixel(float(pos.x()), float(pos.y())))
+            self.selecionar([ident])
+            return True
         if o is not None and o.ferro is None and o.anotacao is not None and o.anotacao.tipo == "Texto":
             self.selecionar([ident])
             self.textoDuploClique.emit(ident)

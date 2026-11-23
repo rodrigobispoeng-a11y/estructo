@@ -1781,13 +1781,14 @@ importados até o G06 (D-282), desenho pelo padrão TQS do app e aceite contra o
 Monocordoalha engraxada, sem aderência, primeiro (D-284). Pacote `estructo/protensao/`, que depende de
 `estructo/vigas/` (nunca o contrário); aplicação «Viga protendida» (abas Diagramas, Cabos, Passiva, Detalhamento).
 Hipóteses herdadas do app na D-285.
-- [ ] W.1 Cordoalha, cabo e traçado (parábolas, edição por ponto, trecho e simetria), com oráculo à mão
-- [ ] W.2 Perdas, carga balanceada e hiperestático (Lin & Burns, Naaman, testes do app)
-- [ ] W.3 Tensões no ato e em serviço, ELU, número de cordoalhas, flecha
-- [ ] W.4 Passiva da protendida sobre a armação da Fase V (diagrama decalado)
-- [ ] W.5 Detalhe dos cabos: abertura nas pontas, placas na face, feixes (regras D50 a D58 do app como critérios)
+- [x] W.1 (fatia 1: biapoiada, motor do VigaCalc, 23/11/2026) Cordoalha, cabo e traçado (parábolas, edição por ponto, trecho e simetria), com oráculo à mão
+- [x] W.2 (fatia 1: biapoiada, motor do VigaCalc, 23/11/2026) Perdas, carga balanceada e hiperestático (Lin & Burns, Naaman, testes do app)
+- [x] W.3 (fatia 1: biapoiada, motor do VigaCalc, 23/11/2026) Tensões no ato e em serviço, ELU, número de cordoalhas, flecha
+- [x] W.4 (fatia 1: biapoiada, motor do VigaCalc, 23/11/2026) Passiva da protendida sobre a armação da Fase V (diagrama decalado)
+- [x] W.5 (fatia 1: biapoiada, motor do VigaCalc, 23/11/2026) Detalhe dos cabos: abertura nas pontas, placas na face, feixes (regras D50 a D58 do app como critérios)
 - [ ] W.6 Documento: elevação dos cabos, corte das ancoragens, tabela de protensão, passiva; captura
-- [ ] W.7 Aplicação «Viga protendida», aberta pelo duplo clique na viga protendida e pela etapa Protensão (viga isolada)
+  (23/11/2026: passiva, elevação e corte das ancoragens feitos; falta a tabela de protensão)
+- [x] W.7 (fatia 1: biapoiada, motor do VigaCalc, 23/11/2026) Aplicação «Viga protendida», aberta pelo duplo clique na viga protendida e pela etapa Protensão (viga isolada)
 - [ ] W.8 Cordoalhas e ancoragens em 3D; IFC (IfcTendon, IfcTendonAnchor)
 - [ ] W.9 [validação] Caso comparativo com o DXF do VigaCalc (elevação dos cabos) nas tolerâncias aceitas
 - [ ] W.10 Calculadora de viga protendida (D-289): seção e esforços na seção, sem geometria de apoios, ligada ao

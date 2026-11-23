@@ -246,9 +246,19 @@ def mover_grip_alinhado(f: Ferro, indice: int, ponto) -> None:
       mesmo lado), as duas pernas esticam juntas;
     - canto: o canto e a perna do lado dele andam na direção do trecho do outro lado (o U fica mais comprido; a perna
       editada sozinha é pelo duplo clique, na janela do ferro).
-    Estribo fechado e pontas da faixa: como o `mover_grip`."""
+    Estribo fechado: como o `mover_grip`. Ponta da faixa (pedido do Eng. Rodrigo, 23/11/2026: «a cota da faixa de
+    estribos só se desloca no alinhamento em que ela está distribuída»): o ponto é projetado na linha da faixa."""
     n = len(f.pontos)
-    if f.fechada or (f.faixa is not None and indice in (n, n + 1)) or n < 2:
+    if f.faixa is not None and indice in (n, n + 1):
+        a, b = tuple(map(float, f.faixa[0])), tuple(map(float, f.faixa[1]))
+        lf = math.dist(a, b)
+        if lf > 1e-12:
+            u = ((b[0] - a[0]) / lf, (b[1] - a[1]) / lf)
+            t = (float(ponto[0]) - a[0]) * u[0] + (float(ponto[1]) - a[1]) * u[1]
+            ponto = (a[0] + u[0] * t, a[1] + u[1] * t)
+        mover_grip(f, indice, ponto)
+        return
+    if f.fechada or n < 2:
         mover_grip(f, indice, ponto)
         return
     if not 0 <= indice < n:

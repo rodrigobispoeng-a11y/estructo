@@ -711,6 +711,9 @@ class VistaDocumento(VistaDesenho2D):
                 item = self._item_do_ferro(o.ferro, cor)
             elif o.anotacao is not None:
                 item = self.desenhar_anotacao(o.anotacao, cor)[1][0]
+            elif o.primitiva is not None:                # a linha de chamada da ponta da faixa
+                item = QGraphicsPathItem(caminho_da_primitiva(o.primitiva))
+                self.cena.addItem(item)
             else:
                 continue
             item.setPen(caneta)

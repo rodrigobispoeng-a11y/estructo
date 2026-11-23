@@ -376,7 +376,15 @@ def _mover_vertice_so(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto, 
             raise ComandoRecusado("; ".join(erros))
         if depois == obj:
             return DiferencaDocumento("Mover vértice", doc.id)
+        n = len(obj.ferro.pontos)
+        if obj.ferro.faixa is not None and indice in (n, n + 1):     # ponta da faixa: chamada da cota e textos
+            return DiferencaDocumento("Mover vértice", doc.id,
+                                      alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),
+                                                 *_acompanham_faixa(doc, obj, depois, indice - n)))
         _chamada_propria_no_meio(obj.ferro, depois.ferro)
+        desvio = _fora_do_alinhamento(doc, ident, depois.ferro) if alinhado else (0.0, 0.0)
+        if desvio != (0.0, 0.0):
+            _deslocar_ferro(depois.ferro, desvio)
         return DiferencaDocumento("Mover vértice", doc.id,
                                   alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),
                                              *_textos_do_ferro(doc, obj, depois)))
@@ -455,11 +463,79 @@ def _textos_do_ferro(doc, antes_obj, depois_obj) -> list:
     """As linhas de texto soltas centradas no meio do trecho reto mais longo do ferro (e mais perto dele que de outro
     ferro centrado ali) andam com o meio: [EntradaDocumento]. Uma linha é o texto inteiro ou as palavras seguidas na
     mesma base (o detalhe de viga escreve a chamada palavra por palavra, como o modelo do escritório)."""
-    from estructo.desenho.fonte_romans import largura_do_texto
     m = _mapa_do_trecho(antes_obj.ferro, depois_obj.ferro)
     if m is None:
         return []
     _levar, meio_a, meio_b, u = m
+    return _textos_centrados(doc, meio_a, meio_b, u, antes_obj.id)
+
+
+# --- o ferro esticado sobre o alinhamento de outro vai para outra fila (pedido do Eng. Rodrigo, 23/11/2026) ------------
+# «Arrastar um ferro sobre o alinhamento de outros deve rearranjar a posição dele na vertical, para que não fique no
+# mesmo alinhamento»: se o trecho reto mais longo passa a se sobrepor, na mesma linha, ao de outro ferro da mesma
+# categoria, ele (com a chamada e os textos) vai para a fila seguinte, para fora da peça: acima nos negativos, abaixo nos
+# positivos, uma fila por vez até achar uma livre. Fila = o passo das filas do detalhe de viga (0,9 cm de papel).
+PASSO_FILA_MM = 9.0
+
+
+def _corpo(f):
+    pts = [tuple(map(float, q)) for q in f.pontos]
+    if len(pts) < 2:
+        return None
+    i = _trecho_mais_longo(pts)
+    a, b = pts[i], pts[i + 1]
+    lf = math.dist(a, b)
+    return None if lf < 1e-12 else (a, b, ((b[0] - a[0]) / lf, (b[1] - a[1]) / lf))
+
+
+def _fora_do_alinhamento(doc, ident: str, ferro) -> tuple[float, float]:
+    """O deslocamento (dx, dy) que tira o ferro da fila ocupada por outro, ou (0, 0)."""
+    from estructo.desenho.ferramentas_ferro import categoria_do_ferro
+    c = _corpo(ferro)
+    if c is None or ferro.fechada:
+        return (0.0, 0.0)
+    a, b, u = c
+    nrm = (-u[1], u[0])
+    if nrm[1] < 0 or (abs(nrm[1]) < 1e-12 and nrm[0] < 0):
+        nrm = (-nrm[0], -nrm[1])                          # normal para cima (ou para a direita, na vertical)
+    cat = categoria_do_ferro(doc, ferro)
+    sentido = -1.0 if cat.endswith("positivo") else 1.0  # para fora da peça
+    passo = PASSO_FILA_MM * float(doc.escala) / 1000.0
+    t0, t1 = sorted((a[0] * u[0] + a[1] * u[1], b[0] * u[0] + b[1] * u[1]))
+    filas = []                                            # (posição na normal, início, fim) dos outros
+    for o in doc.objetos:
+        if o.ferro is None or o.id == ident or o.ferro.fechada or categoria_do_ferro(doc, o.ferro) != cat:
+            continue
+        co = _corpo(o.ferro)
+        if co is None or abs(co[2][0] * u[1] - co[2][1] * u[0]) > 1e-6:
+            continue
+        s0, s1 = sorted((co[0][0] * u[0] + co[0][1] * u[1], co[1][0] * u[0] + co[1][1] * u[1]))
+        filas.append((co[0][0] * nrm[0] + co[0][1] * nrm[1], s0, s1))
+    n0 = a[0] * nrm[0] + a[1] * nrm[1]
+    n = n0
+    for _ in range(50):
+        choque = [f for f in filas if abs(f[0] - n) < passo / 2 - 1e-9 and min(t1, f[2]) - max(t0, f[1]) > 1e-9]
+        if not choque:
+            break
+        n = (max if sentido > 0 else min)(f[0] for f in choque) + sentido * passo
+    d = n - n0
+    return (0.0, 0.0) if abs(d) < 1e-12 else (nrm[0] * d, nrm[1] * d)
+
+
+def _deslocar_ferro(f, desvio) -> None:
+    from estructo.desenho import ferro_desenho as fdz
+    dx, dy = desvio
+    fdz.transformar(f, lambda q: (q[0] + dx, q[1] + dy))
+    for campo in ("meio_chamada", "meio_reta"):
+        p = getattr(f, campo, None)
+        if p is not None:
+            setattr(f, campo, [float(p[0]) + dx, float(p[1]) + dy])
+
+
+def _textos_centrados(doc, meio_a, meio_b, u, proprio: str) -> list:
+    """As linhas de texto paralelas a `u`, centradas em `meio_a` e perto dele (e não de outro ferro centrado ali), vão
+    para `meio_b`: [EntradaDocumento]."""
+    from estructo.desenho.fonte_romans import largura_do_texto
     dx, dy = meio_b[0] - meio_a[0], meio_b[1] - meio_a[1]
     if abs(dx) + abs(dy) < 1e-9:
         return []
@@ -488,7 +564,7 @@ def _textos_do_ferro(doc, antes_obj, depois_obj) -> list:
             linhas.append([item])
     outros = []
     for o in doc.objetos:
-        if o.ferro is None or o.id == antes_obj.id or len(o.ferro.pontos) < 2:
+        if o.ferro is None or o.id == proprio or len(o.ferro.pontos) < 2:
             continue
         pts = [tuple(map(float, q)) for q in o.ferro.pontos]
         i = _trecho_mais_longo(pts)
@@ -510,6 +586,45 @@ def _textos_do_ferro(doc, antes_obj, depois_obj) -> list:
             depois.anotacao.pontos = [(float(x) + dx, float(y) + dy) for x, y in o.anotacao.pontos]
             saida.append(EntradaDocumento(o.id, antes=copy.deepcopy(o), depois=depois))
     return saida
+
+
+# --- a cota da faixa acompanha o grip (pedido do Eng. Rodrigo, 23/11/2026) --------------------------------------------
+# «O grip da cota move a leader também»: a linha de chamada da ponta da faixa (o traço perpendicular que passa pela
+# ponta, desenhado à parte no detalhe de viga) anda com a ponta, e os textos da faixa continuam centrados nela.
+LEADER_TOLERANCIA_MM = 0.5     # mm de papel: o traço passa pela ponta da faixa
+
+
+def _acompanham_faixa(doc, antes_obj, depois_obj, ponta: int) -> list:
+    fa, fb = antes_obj.ferro.faixa, depois_obj.ferro.faixa
+    a0, a1 = tuple(map(float, fa[0])), tuple(map(float, fa[1]))
+    b0, b1 = tuple(map(float, fb[0])), tuple(map(float, fb[1]))
+    lf = math.dist(a0, a1)
+    if lf < 1e-12:
+        return []
+    u = ((a1[0] - a0[0]) / lf, (a1[1] - a0[1]) / lf)
+    velho, novo = (a0, b0) if ponta == 0 else (a1, b1)
+    dx, dy = novo[0] - velho[0], novo[1] - velho[1]
+    if abs(dx) + abs(dy) < 1e-12:
+        return []
+    tol = LEADER_TOLERANCIA_MM * float(doc.escala) / 1000.0
+    saida = []
+    for o in doc.objetos:
+        pr = o.primitiva
+        if pr is None or pr.tipo != "Linha" or len(pr.pontos) != 2:
+            continue
+        p, q = tuple(map(float, pr.pontos[0])), tuple(map(float, pr.pontos[1]))
+        lp = math.dist(p, q)
+        if lp < 1e-12 or abs(((q[0] - p[0]) * u[0] + (q[1] - p[1]) * u[1]) / lp) > 1e-6:
+            continue                                     # só o traço perpendicular à faixa
+        t = max(0.0, min(1.0, ((velho[0] - p[0]) * (q[0] - p[0]) + (velho[1] - p[1]) * (q[1] - p[1])) / lp ** 2))
+        if math.dist(velho, (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)) > tol:
+            continue
+        depois = copy.deepcopy(o)
+        depois.primitiva.pontos = [(x + dx, y + dy) for x, y in (p, q)]
+        saida.append(EntradaDocumento(o.id, antes=copy.deepcopy(o), depois=depois))
+    meio_a = ((a0[0] + a1[0]) / 2, (a0[1] + a1[1]) / 2)
+    meio_b = ((b0[0] + b1[0]) / 2, (b0[1] + b1[1]) / 2)
+    return saida + _textos_centrados(doc, meio_a, meio_b, u, antes_obj.id)
 
 
 def _editar_ferro_so(doc: dd.DocumentoDesenho, ident: str, **campos) -> DiferencaDocumento:

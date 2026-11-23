@@ -1787,6 +1787,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   peso por bitola)
 - [ ] T.1 Fôrmas pelo LDF (caminho principal): generalizar `estructo/tqs/importar_ldf.py` (K.7a, K.7b, feito para o
   Mod-Padrão) a qualquer edifício, com assistente de cotas e pés-direitos e relatório do que ficou fora
+  - [x] T.1a (22/11/2026) Comando BIM › TQS › «Importar do TQS»: escolhe a pasta, cotas/alturas/repetições pela listagem
+    (D-520), cargas por nome, concentradas e de pilar (D-521), janela de conferência e relatório. Mod-Padrão sem erros.
+    PR rascunho, aguarda o ok visual.
+  - [ ] T.1b Edifício com pilares nascendo sem apoio, escada com desnível e trecho de viga nulo (2º edifício real)
 - [ ] T.2 Fôrmas pelo DXF (reserva e conferência): leitor da planta de fôrmas pelas camadas do `LAYERST.DAT` de fôrmas
   e pelas etiquetas (`V12 15×50`, `P5 20×60`, laje e espessura); pilares (contorno e nome, reaproveitando o
   reconhecimento do CalcPunc `importacao_tqs/`), vigas (faces paralelas e etiqueta), lajes (região fechada e etiqueta),

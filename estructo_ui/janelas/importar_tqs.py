@@ -1,0 +1,136 @@
+"""T.1 (pedido do Eng. Rodrigo em 22/11/2026): Importar edifício do TQS.
+
+O engenheiro escolhe a pasta do edifício do TQS; a janela lista as plantas achadas (`estructo.tqs.edificio_pasta`)
+com o tipo, a cota, a altura e as repetições deduzidas da listagem de cada planta (D-520), editáveis, e os avisos da
+leitura. «Importar» monta o edifício novo no projeto (pavimentos, pilares, vigas, lajes, escadas e cargas). A pasta
+do TQS só é lida, nunca gravada.
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout,
+                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSpinBox,
+                               QTableWidget, QTableWidgetItem, QVBoxLayout)
+
+from estructo.modelo import TIPOS_PAVIMENTO
+from estructo.tqs import edificio_pasta as ep
+
+COLUNAS = ("Planta (pasta)", "Título no TQS", "Pisos", "Tipo", "Cota (m)", "Altura (m)", "Repetições")
+
+
+class DialogoImportarTQS(QDialog):
+    def __init__(self, fck: float = 30.0, pasta_inicial: str = "", pai=None) -> None:
+        super().__init__(pai)
+        self.setWindowTitle("Importar edifício do TQS")
+        self.setObjectName("dialogoImportarTQS")
+        self.setMinimumSize(820, 560)
+        self.edificio: ep.EdificioPasta | None = None
+        caixa = QVBoxLayout(self)
+        explica = QLabel("Escolha a pasta do edifício no TQS (a que tem uma subpasta por planta). As cotas, as alturas e "
+                         "as repetições vêm da listagem de cada planta; confira e corrija na tabela antes de importar. "
+                         "A pasta do TQS só é lida.")
+        explica.setWordWrap(True)
+        caixa.addWidget(explica)
+        linha = QHBoxLayout()
+        self.pasta = QLineEdit(pasta_inicial)
+        self.pasta.setObjectName("importarTqsPasta")
+        self.pasta.setPlaceholderText(r"C:\TQS\<edifício>")
+        self.pasta.editingFinished.connect(lambda: self.carregar(self.pasta.text()))
+        procurar = QPushButton("Procurar…")
+        procurar.clicked.connect(self._procurar)
+        linha.addWidget(self.pasta, 1)
+        linha.addWidget(procurar)
+        caixa.addLayout(linha)
+        form = QFormLayout()
+        self.nome = QLineEdit()
+        self.nome.setObjectName("importarTqsNome")
+        self.fck = QDoubleSpinBox()
+        self.fck.setRange(10.0, 90.0)
+        self.fck.setDecimals(0)
+        self.fck.setSuffix(" MPa")
+        self.fck.setValue(fck)
+        form.addRow("Nome do edifício", self.nome)
+        form.addRow("fck (vigas, lajes, pilares e fundações)", self.fck)
+        caixa.addLayout(form)
+        self.tabela = QTableWidget(0, len(COLUNAS))
+        self.tabela.setObjectName("importarTqsPlantas")
+        self.tabela.setHorizontalHeaderLabels(COLUNAS)
+        self.tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.tabela.verticalHeader().setVisible(False)
+        caixa.addWidget(self.tabela, 2)
+        caixa.addWidget(QLabel("Avisos da leitura"))
+        self.avisos = QPlainTextEdit()
+        self.avisos.setObjectName("importarTqsAvisos")
+        self.avisos.setReadOnly(True)
+        caixa.addWidget(self.avisos, 1)
+        self.botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        self.botoes.button(QDialogButtonBox.StandardButton.Ok).setText("Importar")
+        self.botoes.button(QDialogButtonBox.StandardButton.Ok).setEnabled(False)
+        self.botoes.accepted.connect(self.accept)
+        self.botoes.rejected.connect(self.reject)
+        caixa.addWidget(self.botoes)
+        if pasta_inicial:
+            self.carregar(pasta_inicial)
+
+    def _procurar(self) -> None:
+        pasta = QFileDialog.getExistingDirectory(self, "Pasta do edifício no TQS", self.pasta.text() or "C:/TQS")
+        if pasta:
+            self.pasta.setText(pasta)
+            self.carregar(pasta)
+
+    def carregar(self, pasta: str) -> bool:
+        """Lê a pasta e preenche a tabela; erro de leitura fica nos avisos e o Importar fica bloqueado."""
+        self.edificio = None
+        self.tabela.setRowCount(0)
+        if not pasta.strip():
+            self._liberar()
+            return False
+        try:
+            self.edificio = ep.ler_pasta(pasta.strip())
+        except (OSError, ValueError) as erro:
+            self.avisos.setPlainText(f"Não foi possível ler a pasta: {erro}")
+            self._liberar()
+            return False
+        ed = self.edificio
+        self.nome.setText(ed.nome)
+        self.tabela.setRowCount(len(ed.plantas))
+        for k, p in enumerate(ed.plantas):
+            for c, texto in enumerate((p.nome, p.titulo, ", ".join(str(s.numero) for s in p.pisos) or "—")):
+                item = QTableWidgetItem(texto)
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                self.tabela.setItem(k, c, item)
+            tipo = QComboBox()
+            tipo.addItems(TIPOS_PAVIMENTO)
+            tipo.setCurrentText(p.tipo)
+            self.tabela.setCellWidget(k, 3, tipo)
+            for c, valor in ((4, p.cota), (5, p.altura)):
+                campo = QDoubleSpinBox()
+                campo.setRange(-1000.0, 10000.0)
+                campo.setDecimals(3)
+                campo.setSpecialValueText("—")
+                campo.setValue(valor if valor is not None else campo.minimum())
+                campo.valueChanged.connect(self._liberar)
+                self.tabela.setCellWidget(k, c, campo)
+            rep = QSpinBox()
+            rep.setRange(1, 200)
+            rep.setValue(p.repeticoes)
+            self.tabela.setCellWidget(k, 6, rep)
+        self.avisos.setPlainText("\n".join(ed.avisos) or "Nenhum aviso.")
+        self._liberar()
+        return True
+
+    def _liberar(self, *_args) -> None:
+        ok = self.edificio is not None and all(
+            self.tabela.cellWidget(k, c).value() != self.tabela.cellWidget(k, c).minimum()
+            for k in range(self.tabela.rowCount()) for c in (4, 5))
+        self.botoes.button(QDialogButtonBox.StandardButton.Ok).setEnabled(ok)
+
+    def resultado(self) -> tuple[ep.EdificioPasta, str, float]:
+        """O edifício lido com o tipo, a cota, a altura e as repetições da tabela, o nome e o fck."""
+        ed = self.edificio
+        for k, p in enumerate(ed.plantas):
+            p.tipo = self.tabela.cellWidget(k, 3).currentText()
+            p.cota = self.tabela.cellWidget(k, 4).value()
+            p.altura = self.tabela.cellWidget(k, 5).value()
+            p.repeticoes = self.tabela.cellWidget(k, 6).value()
+        return ed, self.nome.text().strip() or ed.nome, self.fck.value()

@@ -288,6 +288,7 @@ class _FerroGenerico(_FerroBase):
         pys = [y for _x, y in vista.ferro.pontos]
         folga = float(ins.get("folga_copia", 2.0 * doc.escala / 100.0))        # 2 cm de papel
         dy = (face_y - folga - max(pys)) if abaixo else (face_y + folga - min(pys))
+        dy = _dy_livre(doc, vista.ferro.pontos, dy, -1.0 if abaixo else 1.0)
         copia = dd.ObjetoDesenho(int(ins.get("nivel_copia", vista.nivel)), ferro=_copy.deepcopy(vista.ferro))
         copia.ferro.pontos = [(x, y + dy) for x, y in vista.ferro.pontos]
         copia.ferro.cotas_trechos = True
@@ -303,6 +304,34 @@ class _FerroGenerico(_FerroBase):
 
     def fechar(self, doc):
         return self._ferro_generico(doc, True)
+
+
+def _dy_livre(doc, pontos, dy: float, sentido: float) -> float:
+    """Afasta a cópia cotada (de 0,9 cm de papel em 0,9 cm, como as filas das rebatidas da viga) até a caixa dela,
+    com as medidas e a chamada, não cruzar outro ferro nem texto do desenho (até 30 passos)."""
+    mm = doc.escala / 1000.0
+    texto = 2.0 * mm                                   # altura do texto dos ferros (2 mm de papel)
+    passo = 9.0 * mm
+    xs = [x for x, _y in pontos]
+    ys = [y for _x, y in pontos]
+    obst = []
+    for o in doc.objetos:
+        if o.ferro is None and o.anotacao is None:
+            continue
+        c = dd.caixa_objeto(o)
+        if c is None:
+            continue
+        if o.anotacao is not None and o.anotacao.tipo == "Texto":     # o texto ocupa a altura e o comprimento dele
+            alt = (o.anotacao.altura_texto or 2.0) * mm
+            larg = 0.8 * alt * len(o.anotacao.texto or "")
+            c = (c[0] - larg / 2, c[1] - alt, c[2] + larg, c[3] + alt)
+        obst.append(c)
+    for _k in range(30):
+        caixa = (min(xs) - texto, min(ys) + dy - 3 * texto, max(xs) + texto, max(ys) + dy + 3 * texto)
+        if not any(caixa[0] < b[2] and b[0] < caixa[2] and caixa[1] < b[3] and b[1] < caixa[3] for b in obst):
+            return dy
+        dy += sentido * passo
+    return dy
 
 
 class _Faixa(_Edicao):

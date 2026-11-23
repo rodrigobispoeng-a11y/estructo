@@ -1743,10 +1743,6 @@ class VistaPlanta(VistaDesenho2D):
             # desce para baixo dele (o texto do nível vai em cima do traço)
             embaixo = circulo.sceneBoundingRect().top()
             y = min(y, embaixo - pl.altura_no_modelo(pl.MARCA_NIVEL_FOLGA_CIRCULO_MM, self.escala_vista))
-        if f.elemento_id in getattr(self, "_lajes_com_carga", ()):
-            # 22/11/2026 20h22 (Cuiabá): o «CD» fica logo abaixo do título e da dimensão; a marca automática desce uma
-            # linha de texto de carga para não cruzar com ele
-            y -= pl.altura_no_modelo(pl.MARCA_NIVEL_DESCE_COM_CARGA_MM, self.escala_vista)
         return ((x, y),)
 
     def _marcas_nivel(self, f: pl.Figura, fonte: QFont) -> None:
@@ -4207,7 +4203,8 @@ class VistaPlanta(VistaDesenho2D):
         return t
 
     def _ponto_texto_carga_laje(self, laje_id: str, folga: float):
-        """Pedido de 22/11/2026 20h22 (Cuiabá): «CD» logo abaixo do título e da dimensão da laje, centrado no título.
+        """Pedidos de 22/11/2026 (Cuiabá): «CD» abaixo do título e da dimensão da laje, centrado no título (20h22), e
+        abaixo da marca de nível (20h46) quando ela está logo embaixo do título (a automática ou uma levada para perto).
         Devolve (ponto do meio do texto, alinhamento) ou (None, None) quando o título não está na planta."""
         titulo = self.rotulos.get(laje_id)
         if titulo is None or not titulo.isVisible():
@@ -4217,6 +4214,16 @@ class VistaPlanta(VistaDesenho2D):
             if filho.isVisible():
                 caixa = caixa.united(filho.sceneBoundingRect())
         centro = titulo.sceneBoundingRect().center().x()
+        perto = pl.altura_no_modelo(pl.MARCA_NIVEL_ABAIXO_MM + 4.0, self.escala_vista)
+        for ident, marca in getattr(self, "marcas_nivel_itens", {}).items():
+            if not ident.startswith(laje_id + pl.SEPARADOR_MARCA_NIVEL) or not marca.isVisible():
+                continue
+            m = marca.sceneBoundingRect()
+            for filho in marca.childItems():
+                m = m.united(filho.sceneBoundingRect())
+            # embaixo do título (até a distância da automática e um pouco) e cruzando a vertical do centro
+            if caixa.top() - perto <= m.bottom() <= caixa.top() + 1e-9 and m.left() <= centro <= m.right():
+                caixa = caixa.united(m)
         return (centro, caixa.top() - 0.9 * folga), "centro"   # y para cima: top() é a borda de baixo
 
     def _desenhar_cargas(self) -> None:

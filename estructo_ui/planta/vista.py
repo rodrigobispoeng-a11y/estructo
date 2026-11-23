@@ -5144,6 +5144,11 @@ class VistaPlanta(VistaDesenho2D):
                     SimpleNamespace(b=op["b"], h=op["h"], poligono=None, abas=abas))
             caminho.addPolygon(QPolygonF([QPointF(*c) for c in cantos]))
             caminho.closeSubpath()
+        elif (self.comando == "reservatorio" and self.ponto_cursor is not None
+              and getattr(self, "diametro_reservatorio", 0.0) > 0):
+            # 23/11/2026 (Eng. Rodrigo): a caixa d'água escolhida fica presa ao cursor, tracejada, como o pilar
+            r = self.diametro_reservatorio / 2
+            caminho.addEllipse(QPointF(*self.ponto_cursor), r, r)
         elif (self.comando in ("bordo", "abertura") and self.forma_lancamento() != "Poligonal"
               and self.base is not None and self.ponto_cursor is not None):
             forma = self._forma_ate(self.ponto_cursor)

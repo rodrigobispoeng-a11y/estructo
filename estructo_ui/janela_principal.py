@@ -4381,23 +4381,11 @@ class JanelaPrincipal(QMainWindow):
         janela = JanelaReservatorio(carga, edificio, self.projeto.perfil_unidades, self, titulo)
         return janela.carga() if janela.exec() == JanelaReservatorio.DialogCode.Accepted else None
 
-    def criar_reservatorio(self, planta, ponto) -> bool:
-        """D-470: o clique é o centro; só na projeção de pilar, viga ou laje, fora de furo, abertura e fundação
-        (D-466). A janela vem com o último modelo usado (ou 1.000 L)."""
+    def _reservatorio_novo(self, pav):
+        """O reservatório que a janela abre: o último modelo usado (ou 1.000 L), com o próximo nome RSn."""
         import copy as _copy
-        from estructo.cargas.posicao import onde_cai
         from estructo.cargas.reservatorios import POR_CODIGO
-        from estructo.modelo import comandos as cm
         from estructo.modelo.elementos import CargaReservatorio
-        e, pav_id = planta.edificio, planta.pavimento_ativo
-        pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
-        if pav is None:
-            return False
-        q = (round(float(ponto[0]), 4), round(float(ponto[1]), 4))
-        tipo, _i, motivo = onde_cai(e, pav, q)
-        if not tipo:
-            self.statusBar().showMessage(f"Reservatório: o centro {motivo}", 6000)
-            return False
         n = 1 + len(pav.cargas_reservatorio)
         while any(x.nome == f"RS{n}" for x in pav.cargas_reservatorio):
             n += 1
@@ -4409,11 +4397,61 @@ class JanelaPrincipal(QMainWindow):
             r = POR_CODIGO["FTL1000"]
             novo = CargaReservatorio(modelo=r.codigo, capacidade=r.capacidade, diametro=r.diametro_base,
                                      altura=r.altura)
-        novo.nome, novo.pontos, novo.revisao = f"RS{n}", [q], 0
+        novo.nome, novo.pontos, novo.revisao = f"RS{n}", [], 0
+        return novo
+
+    def _escolher_reservatorio(self, planta) -> bool:
+        """Pedido de 23/11/2026 10h33: primeiro a carga (a janela), depois ela fica presa ao cursor, tracejada, até o
+        clique sobre a laje; não precisa clicar na laje antes."""
+        e = planta.edificio
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e is not None else None
+        if pav is None:
+            return False
+        novo = self._reservatorio_novo(pav)
         dados = self.perguntar_reservatorio(novo, e, f"Reservatório {novo.nome}")
         if dados is None:
             return False
         self._ultimo_reservatorio = dados
+        self._reservatorio_escolhido = dados
+        planta.diametro_reservatorio = float(dados.diametro or 0.0)
+        return True
+
+    def _erro_reservatorio(self, texto: str) -> None:
+        self.statusBar().showMessage(texto, 8000)
+        self._estado("erro", texto)
+
+    def criar_reservatorio(self, planta, ponto) -> bool:
+        """D-470: o clique é o centro. Desde 23/11/2026 (Eng. Rodrigo) a caixa d'água inteira tem de estar contida numa
+        laje, fora de furo e abertura; senão, a mensagem de erro e o comando continua. Com a carga já escolhida
+        (`_escolher_reservatorio`), o clique só posiciona; sem ela, a janela vem com o último modelo usado."""
+        import copy as _copy
+        from estructo.cargas.posicao import reservatorio_na_laje
+        from estructo.modelo import comandos as cm
+        e, pav_id = planta.edificio, planta.pavimento_ativo
+        pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
+        if pav is None:
+            return False
+        q = (round(float(ponto[0]), 4), round(float(ponto[1]), 4))
+        escolhido = getattr(self, "_reservatorio_escolhido", None)
+        if escolhido is not None:
+            from estructo.modelo.elementos import CargaReservatorio
+            dados = _copy.deepcopy(escolhido)
+            dados.id = CargaReservatorio().id
+            dados.nome = self._reservatorio_novo(pav).nome
+            dados.pontos = [q]
+        else:
+            novo = self._reservatorio_novo(pav)
+            novo.pontos = [q]
+            dados = self.perguntar_reservatorio(novo, e, f"Reservatório {novo.nome}")
+            if dados is None:
+                return False
+            self._ultimo_reservatorio = dados
+        _laje, motivo = reservatorio_na_laje(pav, q, float(dados.diametro or 0.0))
+        if motivo:
+            self._erro_reservatorio(f"Reservatório {dados.nome}: {motivo}")
+            return False
+        self._reservatorio_escolhido = None
+        planta.diametro_reservatorio = 0.0
         return self._executar_dominio(cm.criar(e, dados, pav.id))
 
     def editar_reservatorio(self, ident: str) -> bool:
@@ -4698,6 +4736,8 @@ class JanelaPrincipal(QMainWindow):
             if not planta.modo_plotagem:
                 self.statusBar().showMessage("Hachura: só no modo fôrmas (Ctrl+P)", 5000)
                 return False
+        if anotacao == "reservatorio" and not self._escolher_reservatorio(planta):
+            return False
         planta.iniciar_anotacao(anotacao)
         self._ultimo_comando = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
                                 "carga_pontual": "modelagem.carga_pontual", "cobertura": "cargas.plano_cobertura",

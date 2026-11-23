@@ -362,6 +362,7 @@ def test_lance_vira_escada():
     plantas = [PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(ESCADA, FATOR))]
     e, avisos = edificio_de_ldf("Teste", plantas, 25.0)
     (esc,) = e.pavimentos[0].escadas
+    assert esc.nome == "E1"  # T.1: título da laje do lance, como na fôrma do TQS
     assert [c for q in esc.pontos for c in q] == pytest.approx([0.0, 0.5, 1.75, 0.5])
     assert (esc.largura, esc.espelho, esc.piso, esc.espessura) == pytest.approx((1.0, 0.175, 0.25, 0.12))
     assert (esc.desnivel_inicio, esc.desnivel_fim) == pytest.approx((1.40, 0.0))
@@ -369,7 +370,7 @@ def test_lance_vira_escada():
     assert not any("LE: escada" in a for a in avisos)
     # só o aviso de conforto (Blondel, decisão de 12/11/2026): 2 × 17,5 + 25 = 60 cm, abaixo de 63
     assert [p.mensagem for p in validar(Projeto(obra=Obra("Teste"), edificios=[e])) if "escadas" in p.caminho] == [
-        "LE: conforto (Blondel) 2e + p = 60.0 cm, fora de 63 a 65 cm."]
+        "E1: conforto (Blondel) 2e + p = 60.0 cm, fora de 63 a 65 cm."]
 
 
 def test_lance_sem_dfs_fica_fora():

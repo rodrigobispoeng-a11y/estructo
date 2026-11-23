@@ -301,7 +301,8 @@ def _escada(laje, planta: PlantaLDF):
     topo = [planta.nos[v.no] for k, v in enumerate(vs) if k not in baixo]
     meio = (lambda a, b: ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))
     piso, espelho, _n = laje.degraus
-    return Escada(laje.nome, pontos=[meio(*pe), meio(*topo)], largura=math.dist(*pe), espessura=laje.espessura,
+    # T.1: o nome da escada na fôrma do TQS é o título da laje do lance (`L8001 'E1' GRE LANCE ...`)
+    return Escada(laje.titulo or laje.nome, pontos=[meio(*pe), meio(*topo)], largura=math.dist(*pe), espessura=laje.espessura,
                   espelho=espelho, piso=piso, desnivel_inicio=dfs[1], desnivel_fim=dfs[0])
 
 

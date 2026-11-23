@@ -355,7 +355,8 @@ class _Faixa(_Edicao):
             raise cd.ComandoRecusado("Selecione um ferro só para a faixa (sem seleção: faixa vazia)")
         # no nível das faixas de distribuição, quando o documento tem (verde, como a faixa dos estribos)
         nivel = cd.NIVEL_DISTRIBUICAO if doc.nivel(cd.NIVEL_DISTRIBUICAO) is not None else self.nivel
-        return cd.criar(doc, [dd.ObjetoDesenho(nivel, primitiva=cd.primitiva_faixa_vazia(a, b, doc.escala))])
+        seta = (doc.aplicacao or {}).get("tipo") == "laje"          # como a faixa dos ferros da laje (23/11/2026)
+        return cd.criar(doc, [dd.ObjetoDesenho(nivel, primitiva=cd.primitiva_faixa_vazia(a, b, doc.escala, seta))])
 
 
 class _DuplicarFerro(_Edicao):

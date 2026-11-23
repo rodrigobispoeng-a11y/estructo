@@ -69,3 +69,20 @@ def test_menu_do_botao_direito_no_ferro(qtbot):
     n3 = next(o for o in vista.doc.objetos if o.id == "N3").ferro
     assert n3.faixa is not None and n3.faixa[2] == pytest.approx(0.10)
     assert vista.acoes_de_contexto("") == []
+
+
+def test_faixa_vazia_da_laje_com_seta_aberta_verde():
+    """Pedido do Eng. Rodrigo (23/11/2026 19h33): na laje, a faixa vazia tem o formato da faixa dos ferros, linha verde
+    com seta aberta (ramos de 1,5 mm a ±20°, `ferro_desenho.seta_aberta`), e continua recebendo ferros."""
+    import math as _m
+
+    from estructo.desenho import comandos_documento as _cd
+    from estructo.desenho import documento as _dd
+    p = _cd.primitiva_faixa_vazia((0.0, 0.0), (0.0, 4.0), 50, seta=True)
+    assert len(p.pontos) == 8
+    assert p.pontos[1] == p.pontos[3] == (0.0, 0.0) and p.pontos[4] == p.pontos[6] == (0.0, 4.0)
+    ramo = p.pontos[5]                                   # ramo da ponta de cima: 1,5 mm × 0,05 = 0,075 m, para dentro
+    assert _m.dist(ramo, (0.0, 4.0)) == pytest.approx(0.075)
+    assert 4.0 - ramo[1] == pytest.approx(0.075 * _m.cos(_m.radians(20.0)))
+    o = _dd.ObjetoDesenho(220, primitiva=p)
+    assert _cd.pontas_da_faixa_vazia(o) == ((0.0, 0.0), (0.0, 4.0))

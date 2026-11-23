@@ -201,6 +201,9 @@ class VistaDocumento(VistaDesenho2D):
                 "nivel" if t == "Nível" else "texto"
             return aci_na_tela(tipo, nome, objeto, getattr(o.anotacao, "texto", "") or "")
         aci = aci_na_tela(tipo, nome, "linha")
+        if o.primitiva is not None and cd.pontas_da_faixa_vazia(o) is not None:
+            from estructo.desenho.cores_tela import VERDE
+            return VERDE                       # a faixa vazia é verde em qualquer nível, como a faixa dos ferros
         if "contorno" in nome.lower() and o.primitiva is not None and o.primitiva.pontos:
             # no nível do contorno (branco), a faixa vazia e o traço de chamada das faixas seguem verdes
             from estructo.desenho.cores_tela import VERDE, traco_de_faixa

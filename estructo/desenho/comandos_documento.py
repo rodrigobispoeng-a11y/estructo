@@ -1577,10 +1577,21 @@ def editar_ferros(doc: dd.DocumentoDesenho, ids: Iterable[str], bitola: float | 
 TIQUE_FAIXA_MM = 1.5               # meio tique da faixa vazia, em mm de papel
 
 
-def primitiva_faixa_vazia(a, b, escala: float) -> Primitiva:
+def primitiva_faixa_vazia(a, b, escala: float, seta: bool = False) -> Primitiva:
+    """A faixa vazia: linha com tique a 45° nas pontas (como a faixa dos estribos) ou, com `seta` (planta de lajes,
+    pedido do Eng. Rodrigo, 23/11/2026 19h33: «mesmo formato da faixa dos ferros, linha verde com seta aberta»), com a
+    seta aberta da faixa dos ferros (`ferro_desenho.seta_aberta`), numa polilinha só: ramo, ponta, ramo, ponta, outra
+    ponta, ramo, ponta, ramo."""
     a, b = tuple(map(float, a)), tuple(map(float, b))
     if math.dist(a, b) <= 1e-9:
         raise ComandoRecusado("a faixa precisa de duas pontas diferentes")
+    if seta:
+        from estructo.desenho.ferro_desenho import seta_aberta
+        mm = float(escala) / 1000.0
+        u = ((b[0] - a[0]) / math.dist(a, b), (b[1] - a[1]) / math.dist(a, b))
+        (_, wa1), (_, wa2) = seta_aberta(a, (-u[0], -u[1]), mm)
+        (_, wb1), (_, wb2) = seta_aberta(b, u, mm)
+        return Primitiva("Polilinha", [wa1, a, wa2, a, b, wb1, b, wb2])
     h = TIQUE_FAIXA_MM * float(escala) / 1000.0
     ux, uy = (b[0] - a[0]) / math.dist(a, b), (b[1] - a[1]) / math.dist(a, b)
     d = (h * (ux - uy) / math.sqrt(2), h * (uy + ux) / math.sqrt(2))       # 45° da linha
@@ -1591,9 +1602,15 @@ def primitiva_faixa_vazia(a, b, escala: float) -> Primitiva:
 def pontas_da_faixa_vazia(o) -> tuple | None:
     """(a, b) da faixa vazia desenhada por `primitiva_faixa_vazia`; outro objeto, None."""
     p = getattr(o, "primitiva", None)
-    if p is None or p.tipo != "Polilinha" or p.fechada or len(p.pontos) != 6:
+    if p is None or p.tipo != "Polilinha" or p.fechada or len(p.pontos) not in (6, 8):
         return None
     q = [tuple(map(float, x)) for x in p.pontos]
+    if len(q) == 8:                                   # com seta aberta: ramo, a, ramo, a, b, ramo, b, ramo
+        a, b = q[1], q[4]
+        if (math.dist(a, b) <= 1e-9 or math.dist(q[3], a) > 1e-9 or math.dist(q[6], b) > 1e-9
+                or min(math.dist(q[0], a), math.dist(q[2], a), math.dist(q[5], b), math.dist(q[7], b)) <= 1e-9):
+            return None
+        return a, b
     a, b = q[2], q[3]
     if math.dist(a, b) <= 1e-9:
         return None

@@ -886,7 +886,89 @@ def definir_escala(doc: dd.DocumentoDesenho, denominador) -> DiferencaDocumento:
         raise ComandoRecusado("escala: digite 1:N, com N inteiro") from erro
     if not dd.ESCALA_MIN <= n <= dd.ESCALA_MAX or abs(float(denominador) - n) > 1e-9:
         raise ComandoRecusado(f"escala de 1:{dd.ESCALA_MIN} a 1:{dd.ESCALA_MAX}, com N inteiro")
-    return DiferencaDocumento(f"Escala 1:{n}", doc.id, propriedades=(("escala", doc.escala, n),))
+    return DiferencaDocumento(f"Escala 1:{n}", doc.id, propriedades=(("escala", doc.escala, n),),
+                              alterados=tuple(_textos_na_escala(doc, n)))
+
+
+# pedido do Eng. Rodrigo (23/11/2026 19h50): na troca de escala «os textos devem se ajustar para ficarem com espaçamento
+# condizente, inclusive com relação às linhas». A distância do texto à linha mais próxima é mm de papel: o ponto de
+# inserção se afasta (ou se aproxima) do ponto da linha mais perto do centro do texto na razão N_novo/N_antigo, e o
+# texto, que cresce na mesma razão em metros, fica com o mesmo vão no papel. Texto sem linha a até 15 mm de papel
+# (título, notas) fica onde está.
+ALCANCE_TEXTO_LINHA_MM = 15.0
+
+
+def _segmentos_do_desenho(doc: dd.DocumentoDesenho):
+    """Os segmentos (p, q) e círculos (centro, raio) de tudo que não é texto: primitivas, eixos e faixas dos ferros."""
+    segs, circs = [], []
+    for o in doc.objetos:
+        if o.anotacao is not None or o.tabela is not None:
+            continue
+        if o.ferro is not None:
+            pts = [tuple(map(float, q)) for q in o.ferro.pontos]
+            segs += list(zip(pts, pts[1:]))
+            if o.ferro.faixa is not None:
+                segs.append((tuple(map(float, o.ferro.faixa[0])), tuple(map(float, o.ferro.faixa[1]))))
+            continue
+        pr = o.primitiva
+        if pr is None or not pr.pontos:
+            continue
+        if pr.tipo in ("Círculo", "Arco"):
+            circs.append((tuple(map(float, pr.pontos[0])), float(pr.raio or 0.0)))
+            continue
+        pts = [tuple(map(float, q)) for q in pr.pontos]
+        if getattr(pr, "fechada", False) and len(pts) > 2:
+            pts.append(pts[0])
+        segs += list(zip(pts, pts[1:]))
+    return segs, circs
+
+
+def _mais_perto(c, segs, circs):
+    melhor, dmin = None, math.inf
+    for a, b in segs:
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        m2 = dx * dx + dy * dy
+        t = 0.0 if m2 <= 0 else max(0.0, min(1.0, ((c[0] - a[0]) * dx + (c[1] - a[1]) * dy) / m2))
+        q = (a[0] + t * dx, a[1] + t * dy)
+        d = math.dist(c, q)
+        if d < dmin:
+            melhor, dmin = q, d
+    for centro, r in circs:
+        d0 = math.dist(c, centro)
+        q = centro if d0 < 1e-12 else (centro[0] + (c[0] - centro[0]) * r / d0, centro[1] + (c[1] - centro[1]) * r / d0)
+        d = math.dist(c, q)
+        if d < dmin:
+            melhor, dmin = q, d
+    return melhor, dmin
+
+
+def _textos_na_escala(doc: dd.DocumentoDesenho, n_novo: int) -> list:
+    from estructo.desenho.fonte_romans import largura_do_texto
+    n_velho = float(doc.escala)
+    if abs(n_novo - n_velho) < 1e-9:
+        return []
+    k = n_novo / n_velho
+    mm = n_velho / 1000.0
+    segs, circs = _segmentos_do_desenho(doc)
+    saida = []
+    for o in doc.objetos:
+        an = o.anotacao
+        if an is None or an.tipo != "Texto" or not an.pontos or not an.texto or e_titulo(doc, o):
+            continue
+        x, y = map(float, an.pontos[0])
+        linhas = an.texto.split("\n")
+        w = max(largura_do_texto(l, float(an.altura_texto)) for l in linhas) * mm
+        h = float(an.altura_texto) * len(linhas) * mm
+        c, sn = math.cos(an.angulo or 0.0), math.sin(an.angulo or 0.0)
+        centro = (x + c * w / 2 - sn * h / 2, y + sn * w / 2 + c * h / 2)
+        ancora, d = _mais_perto(centro, segs, circs)
+        if ancora is None or d > ALCANCE_TEXTO_LINHA_MM * mm:
+            continue
+        depois = copy.deepcopy(o)
+        depois.anotacao.pontos = [(ancora[0] + k * (float(px) - ancora[0]), ancora[1] + k * (float(py) - ancora[1]))
+                                  for px, py in an.pontos]
+        saida.append(EntradaDocumento(o.id, antes=copy.deepcopy(o), depois=depois))
+    return saida
 
 
 def e_titulo(doc: dd.DocumentoDesenho, o: dd.ObjetoDesenho) -> bool:

@@ -268,3 +268,29 @@ def test_formas_travadas_capturaveis_ao_desenhar(qtbot):
     assert v.iniciar_ferramenta("Linha")
     ponto, snap = v.capturar(perto, v.referencias_perto(perto), None)
     assert snap is not None and ponto[1] == pytest.approx(0.0)
+
+
+def test_escala_reposiciona_os_textos_pelo_vao_no_papel():
+    """Pedido de 23/11/2026 19h50: na troca de escala, os textos mantêm o vão em mm de papel até a linha mais próxima.
+    Oráculo à mão: linha y = 0; texto «N1» de 2,5 mm com a base a 1 mm de papel acima dela (1:50 → y = 0,05 m).
+    Em 1:25 (k = 0,5): y = 0,025 m, que continua 1 mm de papel. O x do início, a 1,0 m, vai a 2 + 0,5·(1 − 2) = 1,5,
+    com o ponto da linha mais perto do centro do texto em x = 2,0 (centro do texto a 1,0 + largura/2)."""
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    from estructo.desenho.fonte_romans import largura_do_texto
+    from estructo.modelo.elementos import DesenhoPlanta
+    doc = dd.DocumentoDesenho(objetos=[dd.ObjetoDesenho(1, Primitiva("Linha", [(-5.0, 0.0), (5.0, 0.0)]), id="L")])
+    doc.escala = 50
+    w = largura_do_texto("N1", 2.5) * 0.05
+    x0 = 2.0 - w / 2
+    doc.objetos += [
+        dd.ObjetoDesenho(1, anotacao=DesenhoPlanta(tipo="Texto", texto="N1", pontos=[(x0, 0.05)], altura_texto=2.5),
+                         id="T"),
+        dd.ObjetoDesenho(1, anotacao=DesenhoPlanta(tipo="Texto", texto="LONGE", pontos=[(0.0, 3.0)],
+                                                   altura_texto=2.5), id="LONGE")]
+    h = cd.HistoricoDocumento(doc)
+    h.executar(cd.definir_escala(doc, 25))
+    o = {x.id: x for x in doc.objetos}
+    assert o["T"].anotacao.pontos[0] == pytest.approx((2.0 - w / 4, 0.025))
+    assert o["LONGE"].anotacao.pontos[0] == pytest.approx((0.0, 3.0))      # a 60 mm de papel: fica
+    h.desfazer()
+    assert {x.id: x for x in doc.objetos}["T"].anotacao.pontos[0] == pytest.approx((x0, 0.05))

@@ -76,16 +76,131 @@ def _revolucao(perfil, ang0: float, ang1: float):
     return v, t
 
 
+# ------------------------------------------------------------------ cunha (Eng. Rodrigo, 23/11/2026, 17h04 Cuiabá)
+# «ajuste a modelagem da cunha, para deixar com formato mais realista, conforme as referências» (catálogos de
+# monocordoalha engraxada: cunha bipartida em tronco de cone, que sai do cabeçote para o lado do nicho, com o colar
+# da ponta larga marcado pelo sulco do anel elástico que prende as duas metades, chanfros nas pontas e dentes
+# internos que mordem a cordoalha). Medidas em cm: o comprimento de 33 mm e o cone do assento são os do app
+# (`protensao_3d.CUNHA` e `_raio_bore`); o sulco, os chanfros, os dentes e a fenda são de forma (só vista, sem cálculo).
+SULCO_CUNHA = (0.30, 0.55, 0.09)        # u do início e do fim do sulco do anel (da ponta larga) e profundidade
+CHANFRO_CUNHA = 0.07
+DENTE_PASSO, DENTE_ALTURA = 0.22, 0.045 # dentes internos (serrilhado) ao longo do furo
+FURO_CUNHA = 0.66                       # raio do furo entre os dentes (cordoalha Ø 12,7: 0,635)
+FENDA_CUNHA = 0.10                      # rad de cada lado da fenda entre as duas metades
+
+
+def perfil_da_cunha() -> list[tuple[float, float]]:
+    """Perfil fechado (r, u) da metade da cunha: por fora, chanfro, colar com o sulco do anel e o cone do assento
+    (o mesmo do furo do cabeçote, `_raio_bore`); por dentro, o furo serrilhado de volta à ponta larga."""
+    c0, c1 = p3.CUNHA
+    r = p3._raio_bore
+    s0, s1, prof = SULCO_CUNHA
+    fora = [(r(c0) - CHANFRO_CUNHA, c0), (r(c0), c0 + CHANFRO_CUNHA),
+            (r(c0 + s0), c0 + s0), (r(c0 + s0) - prof, c0 + s0 + 0.02),
+            (r(c0 + s1) - prof, c0 + s1 - 0.02), (r(c0 + s1), c0 + s1)]
+    n = 8
+    fora += [(r(u), u) for u in (c0 + s1 + (c1 - CHANFRO_CUNHA - c0 - s1) * k / n for k in range(1, n + 1))]
+    fora.append((r(c1) - CHANFRO_CUNHA, c1))
+    dentro = []
+    u = c1
+    while u - DENTE_PASSO > c0 + 1e-9:               # dentes em serra: a face reta voltada para a ponta fina
+        dentro += [(FURO_CUNHA, u), (FURO_CUNHA - DENTE_ALTURA, u - DENTE_PASSO * 0.15)]
+        u -= DENTE_PASSO
+    dentro.append((FURO_CUNHA, c0))
+    return fora + dentro
+
+
+def pecas_da_cunha() -> list[dict]:
+    """As duas metades da cunha (bipartida, como no DET.02 do escritório), separadas pela fenda."""
+    perfil = perfil_da_cunha()
+    return [{"parte": "cunha", "mat": "cunha", "tipo": "rev", "perfil": perfil,
+             "ang0": k * math.pi + FENDA_CUNHA, "ang1": (k + 1) * math.pi - FENDA_CUNHA} for k in range(2)]
+
+
+# ------------------------------------------------------------------ placa e pocket former (17h05 Cuiabá: «quis dizer,
+# formato da placa de ancoragem, cunha e pocket former»), pelas referências: placa fundida com o cubo cilíndrico do
+# assento da cunha, nervuras triangulares ao longo da placa e curtas na largura, aba no contorno e furos de prego;
+# pocket former em tronco de cone azul com a aba larga na fôrma e a cruz de aletas por dentro da boca (sem o bico
+# das fotos: no estado montado o lugar dele é da cunha, que sai do cubo para o nicho). As medidas de encaixe (placa 13 × 5,6, u da placa, do cubo e do nicho) são
+# as do app; as de forma (raios do cubo, espessuras das nervuras e aletas) são só de vista.
+CUBO = (1.62, 0.12)                  # raio externo do cubo e chanfro da boca
+NERVURA_LONGA = 0.7                  # espessura (b) das nervuras ao longo da placa
+NERVURA_CURTA = 0.5                  # espessura (a) das nervuras na largura
+POCKET_PAREDE = 0.22
+POCKET_ABA = (0.25, 0.25)            # aba da boca do pocket: saliência radial e espessura (u)
+POCKET_ALETA = (0.22, 1.3)           # aletas em cruz: espessura e profundidade a partir da boca
+POCKET_MIOLO = 0.95                  # raio do miolo das aletas (a cordoalha passa por dentro)
+
+
+def pecas_da_placa() -> list[dict]:
+    """Cubo cilíndrico com chanfro (no lugar do tronco de cone do app) e nervuras: duas ao longo de a, do cubo à
+    ponta da placa, e duas curtas ao longo de b."""
+    p0 = p3.PLACA[0]
+    u_topo = p3.CORPO[0] - 0.39                      # boca do cubo: 3,25, onde o app põe o cabeçote
+    r, ch = CUBO
+    furo = p3._raio_bore
+    fora = [(r - ch, u_topo), (r, u_topo + ch), (r, p0)]
+    dentro = [(furo(p0), p0), (furo(u_topo), u_topo)]
+    pecas = [{"parte": "cabecote", "mat": "ferro", "tipo": "rev", "perfil": fora + dentro,
+              "ang0": 0.0, "ang1": 2 * math.pi}]
+    la, lb = p3.pd.PLACA_ALTURA, p3.pd.PLACA_LARGURA
+    for sinal in (-1, 1):
+        tri = [(sinal * (r - 0.15), p0), (sinal * (la / 2 - 0.9), p0), (sinal * (r - 0.15), u_topo + 0.35)]
+        if sinal < 0:
+            tri.reverse()
+        e = NERVURA_LONGA / 2
+        pecas.append({"parte": "nervura", "mat": "ferro", "tipo": "ext_au", "b0": -e, "b1": e, "contorno": tri})
+        tri_b = [(sinal * (r - 0.15), p0), (sinal * (lb / 2 - 0.35), p0), (sinal * (r - 0.15), p0 - 0.9)]
+        if sinal < 0:
+            tri_b.reverse()
+        e = NERVURA_CURTA / 2
+        pecas.append({"parte": "nervura", "mat": "ferro", "tipo": "ext_bu", "a0": -e, "a1": e, "contorno": tri_b})
+    return pecas
+
+
+def pecas_do_pocket() -> list[dict]:
+    """Tronco de cone (o nicho do app: raio 2,44 na face a 1,13 no cubo, u de 0,03 a 3,25) com parede, aba na boca e
+    cruz de aletas por dentro da boca."""
+    n0, n1, r0, r1 = 0.03, 3.25, 2.44, 1.13
+    k = 8
+    us = [n0 + (n1 - n0) * i / k for i in range(k + 1)]
+    fora = [(r0 + (r1 - r0) * (u - n0) / (n1 - n0), u) for u in us]
+    aba_r, aba_e = POCKET_ABA
+    casca = [(r0 + aba_r, n0), (r0 + aba_r, n0 + aba_e), *fora[1:],
+             *[(rr - POCKET_PAREDE, u) for rr, u in reversed(fora)]]
+    pecas = [{"parte": "pocket", "mat": "pocket", "tipo": "rev", "perfil": casca, "ang0": 0.0, "ang1": 2 * math.pi}]
+    re_ = POCKET_MIOLO
+    esp, prof = POCKET_ALETA
+    e = esp / 2
+    for sinal in (-1, 1):                    # aletas: do bico à parede, da boca até `prof` para dentro
+        rb = r0 - POCKET_PAREDE - (r0 - r1) * prof / (n1 - n0)
+        al = [(sinal * re_, n0 + 0.1), (sinal * (r0 - POCKET_PAREDE), n0 + 0.1), (sinal * rb, n0 + prof),
+              (sinal * re_, n0 + prof)]
+        if sinal < 0:
+            al.reverse()
+        pecas.append({"parte": "pocket", "mat": "pocket", "tipo": "ext_au", "b0": -e, "b1": e, "contorno": al})
+        pecas.append({"parte": "pocket", "mat": "pocket", "tipo": "ext_bu", "a0": -e, "a1": e, "contorno": al})
+    return pecas
+
+
 @lru_cache(maxsize=4)
 def pecas_locais(tipo: str) -> tuple:
-    """((material, vértices (a, b, u) cm, triângulos), ...) do bloco da ancoragem `tipo` («A» ou «P»)."""
+    """((material, vértices (a, b, u) cm, triângulos), ...) do bloco da ancoragem `tipo` («A» ou «P»). As cunhas do
+    app saem pela cunha de forma realista (`pecas_da_cunha`)."""
     saida = []
-    for q in p3.pecas_ancoragem(tipo):
+    trocadas = {"cunha", "cabecote", "nervura", "pocket"}
+    pecas = [q for q in p3.pecas_ancoragem(tipo) if q["parte"] not in trocadas] + pecas_da_placa() + pecas_da_cunha()
+    if tipo == "A":
+        pecas += pecas_do_pocket()
+    for q in pecas:
         if q["tipo"] == "ext_ab":
             v, t = _extrudar(q["contorno"], q.get("furos") or [], q["u0"], q["u1"])
         elif q["tipo"] == "ext_au":
             v2, t = _extrudar(q["contorno"], [], q["b0"], q["b1"])
             v = [(a, b, u) for a, u, b in v2]                 # (a, u, b) → (a, b, u)
+        elif q["tipo"] == "ext_bu":                           # contorno em (b, u) extrudado em a
+            v2, t = _extrudar(q["contorno"], [], q["a0"], q["a1"])
+            v = [(a, b, u) for b, u, a in v2]
         else:
             v, t = _revolucao(q["perfil"], q["ang0"], q["ang1"])
         saida.append((q["mat"], np.asarray(v, dtype=np.float64), np.asarray(t, dtype=np.int64)))

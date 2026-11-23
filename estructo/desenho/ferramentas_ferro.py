@@ -28,6 +28,15 @@ def proxima_marca(doc: dd.DocumentoDesenho) -> int:
     return max(marcas, default=0) + 1
 
 
+def marca_automatica(doc: dd.DocumentoDesenho, ferro) -> int:
+    """Numeração automática ao inserir (pedido do Eng. Rodrigo, 22/11/2026): a marca do ferro igual que já está no
+    desenho (mesma bitola, aço e forma, `comandos_documento._chave_do_ferro`), senão a seguinte à maior."""
+    chave = cd._chave_do_ferro(ferro)
+    igual = next((o.ferro.marca for o in doc.objetos if o.ferro is not None and not o.ferro.vinculo
+                  and cd._chave_do_ferro(o.ferro) == chave), None)
+    return igual if igual is not None else proxima_marca(doc)
+
+
 def _colocar(pontos, origem, angulo):
     """Leva os pontos locais (eixo x do gerador) para a origem e o ângulo do clique."""
     c, s = math.cos(angulo), math.sin(angulo)
@@ -53,10 +62,13 @@ class _FerroBase(Ferramenta):
         return self.gancho_inicio is not None or self.gancho_fim is not None
 
     def _ferro(self, doc, barra) -> fdz.Ferro:
-        return fdz.Ferro(pontos=list(barra.pontos), bitola=barra.bitola, aco=barra.aco, uso=barra.uso,
-                         fechada=barra.fechada, pino=barra.pino, quantidade=self.quantidade,
-                         marca=self.marca if self.marca is not None else proxima_marca(doc), tipo=self.tipo,
-                         ganchos_no_eixo=self._com_ganchos(), pontas_gancho=self._pontas())
+        f = fdz.Ferro(pontos=list(barra.pontos), bitola=barra.bitola, aco=barra.aco, uso=barra.uso,
+                      fechada=barra.fechada, pino=barra.pino, quantidade=self.quantidade,
+                      marca=self.marca if self.marca is not None else 1, tipo=self.tipo,
+                      ganchos_no_eixo=self._com_ganchos(), pontas_gancho=self._pontas())
+        if self.marca is None:
+            f.marca = marca_automatica(doc, f)
+        return f
 
     @staticmethod
     def _vertices(gancho) -> int:
@@ -245,8 +257,43 @@ class _FerroGenerico(_FerroBase):
             raise cd.ComandoRecusado(f"o ferro {'fechado ' if fechada else ''}precisa de "
                                      f"{3 if fechada else 2} pontos ou mais")
         gi, gf = (None, None) if fechada else (self.gancho_inicio, self.gancho_fim)
-        return self._gerar(doc, lambda: tf.generico(self.pontos, self.bitola, self.aco, self.uso, fechada, self.pino,
-                                                    gi, gf, self.lado))
+        dif = self._gerar(doc, lambda: tf.generico(self.pontos, self.bitola, self.aco, self.uso, fechada, self.pino,
+                                                   gi, gf, self.lado))
+        if any(linha is not None for linha in self.linhas) and not fechada:
+            dif = self._com_copia_cotada(doc, dif)
+        return dif
+
+    def _com_copia_cotada(self, doc, dif):
+        """Ferro inserido pela face: o desenhado fica como a vista na elevação e uma cópia VINCULADA, com as medidas
+        dos trechos e a chamada, vai abaixo do elemento (barra na metade de baixo) ou acima (pedido do Eng. Rodrigo,
+        22/11/2026). A cópia é a que conta na tabela; mexer numa leva a outra junto."""
+        import copy as _copy
+        (e,) = dif.criados
+        vista = e.objeto
+        ins = ifc.dados(doc)
+        # o lado: o da face horizontal em que a barra foi encostada (de cima: a cópia vai acima; de baixo: abaixo)
+        face_y = None
+        for linha in self.linhas:
+            if linha is None or abs(linha[0][1] - linha[1][1]) > 1e-9:
+                continue
+            yl = linha[0][1]
+            cands = [s[0][1] for s in self.faces if abs(s[0][1] - s[1][1]) < 1e-9
+                     and abs(abs(s[0][1] - yl) - self.afastamento) < 1e-6]
+            if cands:
+                face_y = min(cands, key=lambda y: abs(y - yl))
+                abaixo = face_y < yl
+                break
+        if face_y is None:
+            return dif
+        pys = [y for _x, y in vista.ferro.pontos]
+        folga = float(ins.get("folga_copia", 2.0 * doc.escala / 100.0))        # 2 cm de papel
+        dy = (face_y - folga - max(pys)) if abaixo else (face_y + folga - min(pys))
+        copia = dd.ObjetoDesenho(int(ins.get("nivel_copia", vista.nivel)), ferro=_copy.deepcopy(vista.ferro))
+        copia.ferro.pontos = [(x, y + dy) for x, y in vista.ferro.pontos]
+        copia.ferro.cotas_trechos = True
+        vista.ferro.vinculo = copia.id
+        vista.nivel = int(ins.get("nivel_ferro", vista.nivel))
+        return cd.criar(doc, [vista, copia])
 
     def concluir(self, doc):
         if not self.pontos:

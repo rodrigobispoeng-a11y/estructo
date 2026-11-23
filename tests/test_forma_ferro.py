@@ -335,3 +335,38 @@ def test_raio_da_dobra_pelo_pino_minimo_da_norma(qtbot):
     assert br.raio_eixo(fd.barra_de(j.atual)) == pytest.approx(0.048)
     j.bitola.setCurrentIndex(j.bitola.findData(20.0))
     assert br.raio_eixo(fd.barra_de(j.atual)) == pytest.approx(0.090) and "pino" not in j.valores()
+
+
+def test_ferro_pela_face_ganha_a_copia_vinculada_cotada_embaixo():
+    """A barra perto da face de baixo: a vista na elevação e a cópia cotada 2 cm de papel (1:50 → 1 m) abaixo da face de baixo,
+    com as medidas dos trechos saídas do ferro. Só a cópia conta na tabela; mexer numa leva a outra.
+    À mão: L de ø10 com eixo 1,96 m + 0,38 m (de 1,00 a 2,96 em y = 0,04 e de 0,04 a 0,42): medidas externas
+    196 + 0,5 = 196,5 → «197» e 38 + 0,5 = 38,5 → «39» (meio cm para cima, D-139)."""
+    from estructo.desenho import ferramentas_documento as fdoc
+    from estructo.desenho import ferro_desenho as fdz
+    from estructo.desenho import relacao_ferros as rf
+    doc = _doc_viga()
+    doc.escala = 50
+    t = fdoc.FERRAMENTAS["Ferro genérico"](nivel=6, bitola=10.0)
+    t.preparar(doc)
+    t.raio_face = 0.08
+    t.clicar(doc, [], (1.0, 0.03))
+    t.clicar(doc, [], (2.95, 0.42))
+    dif = t.concluir(doc)
+    cd.aplicar(doc, dif)
+    vista, copia = [o for o in doc.objetos if o.ferro is not None]
+    assert vista.ferro.vinculo == copia.id and copia.ferro.cotas_trechos and vista.ferro.marca == copia.ferro.marca == 1
+    # 1 m (2 cm de papel em 1:50) abaixo da face de baixo, em que a barra foi encostada
+    assert max(y for _x, y in copia.ferro.pontos) == pytest.approx(-1.0)
+    assert [i for i, _f in rf._ferros(doc)] == [copia.id]                              # só a cópia conta
+    textos = [a.texto for a in fdz.representacao(copia.ferro, 50).textos]
+    assert "197" in textos and "39" in textos
+    # o grip na vista leva a cópia junto
+    dif = cd.mover_vertice(doc, vista.id, 2, (2.96, 0.30))
+    cd.aplicar(doc, dif)
+    copia2 = next(o for o in doc.objetos if o.id == copia.id)
+    assert copia2.ferro.pontos[2] == pytest.approx((2.96, 0.30 + (copia.ferro.pontos[0][1] - 0.04)))
+    # um ferro igual inserido depois recebe a mesma marca; um diferente, a seguinte
+    t2 = fdoc.FERRAMENTAS["Ferro reto"](nivel=6, bitola=12.5)
+    cd.aplicar(doc, t2.clicar(doc, [], (0.0, 3.0)) or t2.clicar(doc, [], (1.0, 3.0)))
+    assert [o.ferro.marca for o in doc.objetos if o.ferro is not None][-1] == 2

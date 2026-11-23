@@ -1341,5 +1341,9 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
                               niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=d.objetos)
     doc.aplicacao = {"tipo": "viga", "formato": FORMATO_TQS, "escala": E, "escala_corte": S,
                      "viga_id": ent.viga_id, "posicoes": [asdict(p) for p in arm.posicoes()],
-                     "objetos": [o.id for o in doc.objetos]}
+                     "objetos": [o.id for o in doc.objetos],
+                     # inserir ferro pela face (pedido do Eng. Rodrigo, 22/11/2026): o contorno, o cobrimento e o estribo
+                     # da viga; o ferro desenhado vai para as barras na elevação e a cópia cotada para as armaduras
+                     "insercao": {"cobrimento": v.par.cobrimento, "estribo": v.par.phi_estribo / 1000.0,
+                                  "niveis_faces": [N_TEXTOS], "nivel_ferro": N_ELEVACAO, "nivel_copia": N_FERRO}}
     return doc

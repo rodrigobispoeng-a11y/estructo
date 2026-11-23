@@ -92,6 +92,11 @@ class Ferro:
     # a chamada mostra só a posição «N4» (pedido do Eng. Rodrigo, 22/11/2026 13h29 Cuiabá: o reforço do shaft na planta
     # da laje fica com o ferro e a posição; as informações completas vão no detalhe ampliado abaixo da planta)
     chamada_so_marca: bool = False
+    # inserir ferro pela face (pedido do Eng. Rodrigo, 22/11/2026): o ferro desenhado na elevação é a VISTA de outro,
+    # a cópia cotada acima ou abaixo (`vinculo` = id dela). A vista não conta na tabela; mexer numa leva a outra junto
+    vinculo: str = ""
+    # o ferro traz as medidas de cada trecho (externas, cm) e a chamada, saídas dele mesmo: acompanham grips e edição
+    cotas_trechos: bool = False
 
 
 CAMPOS_DOS_GANCHOS = ("bitola", "aco", "pino", "uso")
@@ -151,6 +156,8 @@ def validar_ferro(f: Ferro) -> list[str]:
         erros.append("so_relacao deve ser sim ou não")
     if not isinstance(f.forma_desenhada, bool):
         erros.append("forma_desenhada deve ser sim ou não")
+    if not isinstance(f.vinculo, str) or not isinstance(f.cotas_trechos, bool):
+        erros.append("vínculo do ferro deve ser texto e cotas_trechos sim ou não")
     if f.chamada is not None and not _ponto_ok(f.chamada):
         erros.append("posição da chamada do ferro inválida")
     if f.arcos is not None and not (isinstance(f.arcos, (list, tuple)) and all(
@@ -661,12 +668,56 @@ def formato_dos_ferros(doc) -> str:
     return ap.get("formato_ferros", ap.get("formato", ""))
 
 
+def textos_das_cotas(f: Ferro, escala: float) -> list:
+    """A medida externa de cada trecho (cm inteiros, meio cm para cima, D-139) do lado de fora da forma, paralela ao
+    trecho, como os croquis da prancha; os trechos do gancho no eixo não se cotam."""
+    from estructo.desenho import forma_ferro as ff
+    mm = escala / 1000.0
+    altura = _altura("texto.corrente")
+    pts = f.pontos
+    if len(pts) < 3:
+        return []
+    cx = sum(p[0] for p in pts) / len(pts)
+    cy = sum(p[1] for p in pts) / len(pts)
+    saida = []
+    for t in ff.trechos(f):
+        if t.gancho:
+            continue
+        a, b = pts[t.indice], pts[(t.indice + 1) % len(pts)]
+        ang = _angulo_legivel(_unit(a, b))
+        nrm = (-math.sin(ang), math.cos(ang))
+        meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        if (meio[0] - cx) * nrm[0] + (meio[1] - cy) * nrm[1] >= -1e-9:
+            d = AFASTAMENTO_TEXTO_MM * mm
+        else:
+            d = -(AFASTAMENTO_TEXTO_MM + altura) * mm
+        saida.append(_texto(f"{math.floor(t.medida_cm + 0.5 + 1e-6):d}", (meio[0] + nrm[0] * d, meio[1] + nrm[1] * d), ang,
+                            altura))
+    return saida
+
+
 def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
     """O que se desenha do ferro na escala 1:`escala`: eixo com as dobras, a faixa (linha, marcadores e o texto
     "n N ø C/s" ao longo dela) e a chamada no meio do trecho reto mais longo, acima dele. Textos em mm de papel."""
     from estructo.desenho.detalhes_tipicos import Primitiva
     if f.so_relacao:                            # Q.9g2: só na relação, o desenho é o do app da família
         return Representacao([], [], [])
+    if f.cotas_trechos:
+        # as medidas por fora da forma e a chamada numa linha do lado de dentro do trecho mais longo (não se cruzam)
+        mm = escala / 1000.0
+        altura = _altura("texto.corrente")
+        chamada = None
+        if len(f.pontos) >= 2:
+            a, b = max(zip(f.pontos, f.pontos[1:]), key=lambda ab: math.dist(*ab))
+            cy = sum(p[1] for p in f.pontos) / len(f.pontos)
+            meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+            if cy <= meio[1] + 1e-12 or len(f.pontos) < 3:          # dentro é para baixo (ou barra reta: embaixo)
+                chamada = (meio[0], meio[1] - (AFASTAMENTO_TEXTO_MM + altura) * mm)
+            else:
+                chamada = (meio[0], meio[1] + (AFASTAMENTO_TEXTO_MM + altura) * mm)
+        rep = representacao(dataclasses.replace(f, cotas_trechos=False, chamada=chamada, chamada_uma_linha=True),
+                            escala, FORMATO_ESCRITORIO)
+        return Representacao(rep.eixo, rep.faixa, textos_das_cotas(f, escala) + [t for t in rep.textos])
     mm = escala / 1000.0
     familia = formato == FORMATO_FAMILIA
     # formato da família: cantos vivos, como o croqui do app (D-157 c, aprovada em 13/11/2026); o comprimento não muda

@@ -1,4 +1,4 @@
-# 23/11/2026 17h45 UTC — Editor de armaduras: menu Arquivo e vibrador nas vigas
+## 23/11/2026 — Editor de armaduras: menu Arquivo, vibrador nas vigas, ortogonal e snaps (17h45 UTC)
 
 Pedidos do Eng. Rodrigo (23/11/2026).
 

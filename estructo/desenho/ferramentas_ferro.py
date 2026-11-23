@@ -480,6 +480,38 @@ class _AgruparFerros(_JuntarFerros):
     somar = False
 
 
-FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _TabelaFerros,
+def propriedades_do_ferro(f) -> dict:
+    """«Ler ferro»: as propriedades que o próximo ferro herda (bitola, aço e espaçamento da faixa ou da chamada)."""
+    saida = {"bitola": float(f.bitola), "aco": f.aco}
+    esp = f.faixa[2] if f.faixa and len(f.faixa) > 2 else getattr(f, "espacamento_chamada", None)
+    if esp:
+        saida["espacamento"] = float(esp)
+    return saida
+
+
+class _LerFerro(Ferramenta):
+    """«Ler ferro» (pedido do Eng. Rodrigo, 23/11/2026): um clique sobre um ferro existente guarda a bitola, o aço e o
+    espaçamento dele; os próximos ferros criados no editor saem com elas (`ao_concluir(propriedades)`)."""
+    nome = "Ler ferro"
+    pedidos = ("Clique no ferro a ler",)
+    raio_face = 0.05
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_concluir=None, **_outras) -> None:
+        super().__init__(nivel)
+        self.ao_concluir = ao_concluir
+        self.lido: dict | None = None
+
+    def clicar(self, doc, selecionados, ponto):
+        o = ferro_perto(doc, _ponto(ponto), self.raio_face)
+        if o is None:
+            raise cd.ComandoRecusado("clique sobre um ferro")
+        self.lido = propriedades_do_ferro(o.ferro)
+        self.terminou = True
+        if self.ao_concluir is not None:
+            self.ao_concluir(self.lido)
+        return None
+
+
+FERRAMENTAS_FERRO = {c.nome: c for c in (_LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _TabelaFerros,
                                          _ResumoAco, _JuntarFerros, _AgruparFerros)}
 FERRAMENTAS.update(FERRAMENTAS_FERRO)

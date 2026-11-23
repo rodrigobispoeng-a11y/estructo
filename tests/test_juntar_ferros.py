@@ -145,3 +145,28 @@ def test_editor_juntar_refaz_o_detalhe(janela, qtbot):
     qtds = sorted(o.ferro.quantidade for o in doc.objetos if o.ferro is not None and o.ferro.tipo == "reto"
                   and min(p[1] for p in o.ferro.pontos) > topo)
     assert qtds == [2, 4]
+
+
+def test_ler_ferro_passa_bitola_e_espacamento_ao_proximo(qtbot):
+    """«Ler ferro» (23/11/2026): clicar num ferro ø12,5 com faixa c/20 e criar um ferro reto: sai ø12,5 c/20."""
+    from estructo.desenho import documento as dd
+    from estructo.desenho.ferro_desenho import Ferro
+    from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+    f = Ferro(pontos=[(0.0, 0.0), (2.0, 0.0)], bitola=12.5, aco="50A", marca=1, faixa=[(0, 0), (0, 1), 0.20])
+    doc = dd.DocumentoDesenho(objetos=[dd.ObjetoDesenho(1, ferro=f, id="A")])
+    ed_j = JanelaDocumentoProjeto(doc)
+    qtbot.addWidget(ed_j)
+    assert "Ler ferro" in ed_j.botoes
+    ed_j.usar("Ler ferro")
+    ed_j.vista.ferramenta.raio_face = 0.05
+    ed_j.vista.clicar_ponto((5.0, 5.0))
+    assert "clique sobre um ferro" in ed_j.mensagem.text()
+    ed_j.vista.clicar_ponto((1.0, 0.01))
+    assert ed_j.opcoes_ferro["bitola"] == 12.5 and ed_j.opcoes_ferro["espacamento"] == 0.20
+    assert "Ferro lido: ø 12,5 c/20" in ed_j.mensagem.text()
+    ed_j.usar("Ferro reto")
+    ed_j.vista.clicar_ponto((0.0, 1.0))
+    ed_j.vista.clicar_ponto((1.0, 1.0))
+    novo = [o.ferro for o in ed_j.vista.doc.objetos if o.ferro is not None and o.id != "A"]
+    assert novo and novo[-1].bitola == 12.5
+    assert ed_j.vista.ferramenta is None or ed_j.vista.ferramenta.nome != "Ler ferro"

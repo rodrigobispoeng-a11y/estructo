@@ -29,7 +29,7 @@ BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
 BOTOES_FERRO = ("Ferro reto", "Estribo", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
                 "Tabela de ferros", "Resumo de aço")                                # P.3g2
 # id do botão no ribbon → nome da ferramenta (`ferramentas_documento.FERRAMENTAS`)
-FERRAMENTA_DO_ID = {"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "adicionar_corte": "Adicionar corte", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "circulo": "Círculo",
+FERRAMENTA_DO_ID = {"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "adicionar_corte": "Adicionar corte", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "circulo": "Círculo",
                     "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
                     "espelhar": "Espelhar", "escalar": "Escalar", "ferro_reto": "Ferro reto", "estribo": "Estribo",
                     "grampo": "Grampo", "ferro_generico": "Ferro genérico", "faixa": "Faixa",
@@ -59,6 +59,7 @@ def ribbon_do_editor(extra=(), tipo_documento: str = ""):
         GrupoRibbon("Posições", (g("editar_ferro", "Editar ferro", "editar_ferro"),
                                  g("renumerar", "Renumerar", "renumerar"),
                                  g("opcoes_ferro", "Opções do ferro", "opcoes_ferro"),
+                                 g("ler_ferro", "Ler ferro", "ler_ferro"),         # Eng. Rodrigo, 23/11/2026
                                  # Eng. Rodrigo, 23/11/2026: juntar (soma as quantidades) e agrupar (a do 1º ferro)
                                  g("juntar_ferros", "Juntar ferros", "juntar_ferros"),
                                  g("agrupar_ferros", "Agrupar", "agrupar_ferros"))),
@@ -320,6 +321,8 @@ class EdicaoDocumento:
             opcoes["ao_concluir"] = self.verificar_furo_em
         if nome == "Editar furo":
             opcoes["ao_concluir"] = self.editar_furo_em
+        if nome == "Ler ferro":
+            opcoes["ao_concluir"] = self.ferro_lido
         if nome == "Adicionar corte":
             opcoes["ao_concluir"] = self.corte_em
         if nome in ("Juntar ferros", "Agrupar ferros") and self._viga_do_detalhe()[1] is not None:
@@ -331,6 +334,13 @@ class EdicaoDocumento:
             self.botao_selecionar.setChecked(True)
             return False
         return True
+
+    def ferro_lido(self, props: dict) -> None:
+        """«Ler ferro»: bitola, aço e espaçamento do ferro clicado passam a ser as opções dos próximos ferros."""
+        self.opcoes_ferro.update(props)
+        esp = props.get("espacamento")
+        txt = f"ø {props['bitola']:g}".replace(".", ",") + (f" c/{esp * 100:g}".replace(".", ",") if esp else "")
+        self.mensagem.setText(f"Ferro lido: {txt} {props.get('aco', '')}; os próximos ferros saem com ele")
 
     def escolher_opcoes_ferro(self) -> bool:
         """Opções com que as ferramentas do ferro criam (valem até fechar a janela)."""

@@ -120,3 +120,50 @@ def test_modelo_de_vista_formas_nao_mostra_cargas(qtbot):
     planta.modelo_vista = formas
     planta.carregar(ed, tipo.id, False)
     assert tipo.cargas_pontuais[0].id not in planta.itens_desenho and not planta._lajes_com_carga
+
+
+def test_texto_cd_abaixo_do_titulo_e_da_dimensao_da_laje(qtbot):
+    """Pedido do Eng. Rodrigo (22/11/2026 20h22, Cuiabá): «CD» logo abaixo do título e da dimensão da laje, centrado no
+    título (antes: canto inferior direito). Oráculo geométrico: centro x do texto = centro x do título; topo do texto
+    abaixo da base da dimensão, a menos de duas alturas de texto dela."""
+    from estructo_ui.planta import vista as vp
+    _proj, ed, tipo, laje = _caso()
+    laje.cargas.append(el.CargaAplicada("Permanente", 1.0))
+    planta = vp.VistaPlanta()
+    qtbot.addWidget(planta)
+    planta.carregar(ed, tipo.id)
+    raiz = next(i for i in planta.cena.items() if i.data(1) == "carga_area")
+    texto, = [i for i in raiz.childItems() if isinstance(i, QGraphicsSimpleTextItem)]
+    assert texto.text() == "CD 0.102 tf/m2"
+    titulo = planta.rotulos[laje.id]
+    caixa = titulo.sceneBoundingRect()
+    for filho in titulo.childItems():
+        if filho.isVisible():
+            caixa = caixa.united(filho.sceneBoundingRect())
+    t = texto.sceneBoundingRect()
+    altura = vp.pl.altura_no_modelo(cp.ALTURA_TEXTO_MM, planta.escala_vista)
+    assert t.center().x() == pytest.approx(titulo.sceneBoundingRect().center().x(), abs=1e-6)
+    assert caixa.top() - 2 * altura < t.bottom() <= caixa.top()          # y para cima: bottom() é o topo do texto
+
+
+def test_marca_de_nivel_automatica_desce_abaixo_do_cd(qtbot):
+    """Com «CD» embaixo do título, a marca de nível automática desce MARCA_NIVEL_DESCE_COM_CARGA_MM (4 mm de papel) e o
+    traço dela fica abaixo do texto da carga (oráculo: as caixas na cena não se cruzam)."""
+    from estructo import planta as pl
+    from estructo_ui.planta import vista as vp
+    _proj, ed, tipo, laje = _caso()
+    planta = vp.VistaPlanta()
+    qtbot.addWidget(planta)
+    planta.carregar(ed, tipo.id)
+    f = next(x for x in planta.figuras if x.elemento_id == laje.id)
+    (_x0, y0), = planta.posicoes_marcas_nivel(f)
+    laje.cargas.append(el.CargaAplicada("Permanente", 1.0))
+    planta.carregar(ed, tipo.id, False)
+    f = next(x for x in planta.figuras if x.elemento_id == laje.id)
+    (_x1, y1), = planta.posicoes_marcas_nivel(f)
+    assert y0 - y1 == pytest.approx(pl.altura_no_modelo(pl.MARCA_NIVEL_DESCE_COM_CARGA_MM, planta.escala_vista))
+    raiz = next(i for i in planta.cena.items() if i.data(1) == "carga_area")
+    texto, = [i for i in raiz.childItems() if isinstance(i, QGraphicsSimpleTextItem)]
+    marca = next(m for m in planta.marcas_nivel_itens.values())
+    caixa_marca = marca.sceneBoundingRect().united(marca.childItems()[0].sceneBoundingRect())
+    assert caixa_marca.bottom() < texto.sceneBoundingRect().top()        # y para cima: a marca toda abaixo do «CD»

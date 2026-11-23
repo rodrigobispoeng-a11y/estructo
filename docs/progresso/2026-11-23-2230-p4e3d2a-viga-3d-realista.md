@@ -1,4 +1,4 @@
-# 23/11/2026 22h30 — P.4e3d2a: viga CA no 3D com ferro realista (frente «Detalhe de armadura em 3D», fatia 1)
+## 23/11/2026 22h30 — P.4e3d2a: viga CA no 3D com ferro realista (frente «Detalhe de armadura em 3D», fatia 1)
 
 Pedidos do Eng. Rodrigo (thread «Detalhe de armadura em 3D»): botão 3D em todo editor de armadura com os ferros
 realistas (estribo com dobras e defasagem), barras alinhadas engarrafadas, dobras e diâmetros reais, modos de vista,

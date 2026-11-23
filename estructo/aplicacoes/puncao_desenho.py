@@ -265,7 +265,7 @@ def dados(pp) -> dict:
             "arranjo": arranjo}
 
 
-def documentos(projeto, edificio) -> tuple[list, list[str]]:
+def documentos(projeto, edificio, grelhas=None) -> tuple[list, list[str]]:
     """Os detalhes de punção dos pilares sob laje lisa de cada pavimento (os que pedem armadura, ou com a punção
     obrigatória marcada no pilar). Pilar que não passa vai para os avisos."""
     from estructo import criterios as cr
@@ -280,7 +280,11 @@ def documentos(projeto, edificio) -> tuple[list, list[str]]:
         if not pav.lajes:
             continue
         try:
-            res, av = dm.processar_pavimento(projeto, edificio, pav.id)
+            proc = grelhas.get(pav.id) if grelhas is not None else None
+            if proc is None and grelhas is not None and dm.pilares_candidatos(edificio, pav):
+                from estructo.vigas import processamento as vpr
+                proc = grelhas[pav.id] = vpr.resolver_grelha(projeto, edificio, pav.id)
+            res, av = dm.processar_pavimento(projeto, edificio, pav.id, proc=proc)
         except Exception as erro:          # grelha que não monta: o pavimento fica de fora, com aviso
             avisos.append(f"{pav.nome}: punção não verificada, grelha não resolvida ({str(erro)[:160]})")
             continue

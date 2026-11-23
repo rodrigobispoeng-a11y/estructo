@@ -147,9 +147,11 @@ def test_nucleo_mola_acoplada():
     assert np.allclose(r.reacoes[0][3:5], (-m, 0.0))
 
 
-def test_secao_que_muda_acima_fica_sem_formula():
-    """Pilar 20 × 40 embaixo e 20 × 20 em cima: o Mod-Padrão só mediu seção constante; a mola fica sem fórmula, com
-    aviso, e o solver bloqueia (D-183)."""
+def test_secao_que_muda_acima_usa_so_o_lance_de_baixo():
+    """Pilar 20 × 40 embaixo (L = 3,0 m) e 20 × 20 em cima: o Mod-Padrão só mediu seção constante (D-183). Hipótese
+    conservadora D-473 (22/11/2026): o lance de cima não entra, como no topo do pilar (Σ = 1/L de baixo, seção de
+    baixo), com aviso. Conta à mão, V1 em X chegando no pilar 20 (X) × 40 (Y), d = 0,20, bw = 0,20, LEPMOL 1, REDMOL 4:
+    giro em torno de X = 4·E·(0,20·0,40³/12)/3,0/4; flexão = 4·E·(1,0·0,20)·0,20³/12/3,0/4; Z = E·0,20·0,40/3,0."""
     ed = Edificio("G", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                   Pavimento("Tipo", 3.0, 2.5, "Tipo"),
                                                   Pavimento("Cobertura", 5.5, 2.5, "Cobertura")])
@@ -160,8 +162,14 @@ def test_secao_que_muda_acima_fica_sem_formula():
         p.lances[0].h = 0.40
     tipo.vigas.append(el.Viga("V1", b=0.20, h=0.50, pontos=[(0.0, 0.0), (4.0, 0.0)]))
     s = grelha.gerar(proj, ed, tipo.id)
-    assert any(d.codigo == "K3-MOLA-SECAO-VARIA" for d in s.diagnosticos)
-    assert all(not v.mola_regra.coeficientes for v in s.vinculos)
+    assert any(d.codigo == "K3-MOLA-SECAO-VARIA" and d.gravidade == "aviso" for d in s.diagnosticos)
+    assert s.erros == []
+    assert all(v.mola_regra.coeficientes for v in s.vinculos)
+    k = _molas(s, _vinculo(s, 0.0, 0.0, True))
+    L = 3.0
+    assert k[("RX", "RX")] == pytest.approx(4 * ECS * (0.20 * 0.40 ** 3 / 12) / L / 4, rel=1e-9)
+    assert k[("RY", "RY")] == pytest.approx(4 * ECS * (1.0 * 0.20) * 0.20 ** 3 / 12 / L / 4, rel=1e-9)
+    assert k[("UZ", "UZ")] == pytest.approx(ECS * 0.20 * 0.40 / L, rel=1e-9)
 
 
 def test_viga_quase_alinhada_usa_a_formula():

@@ -42,15 +42,17 @@ class LinhaDoCalculo(QThread):
     pronto = Signal(object)             # eg.ResultadoGlobal
     falhou = Signal(str)
 
-    def __init__(self, projeto, edificio, grupos, processos: int = 1, pai=None) -> None:
+    def __init__(self, projeto, edificio, grupos, processos: int = 1, pai=None, detalhar: bool = False) -> None:
         super().__init__(pai)
         self.projeto, self.edificio, self.grupos, self.processos = projeto, edificio, tuple(grupos), processos
+        self.detalhar = detalhar
         self.pedido_cancelar = False
 
     def run(self) -> None:
         try:
             r = eg.executar(self.projeto, self.edificio, self.grupos, aviso=self.andamento.emit,
-                            cancelar=lambda: self.pedido_cancelar, processos=self.processos)
+                            cancelar=lambda: self.pedido_cancelar, processos=self.processos,
+                            detalhar=self.detalhar)
         except Exception as erro:   # noqa: BLE001 (erro inesperado não pode matar o programa sem aviso)
             self.falhou.emit(f"{type(erro).__name__}: {erro}")
             return
@@ -59,7 +61,8 @@ class LinhaDoCalculo(QThread):
 
 class JanelaAndamento(QDialog):
     def __init__(self, projeto, edificio, grupos, pai: QWidget | None = None, processos: int = 1,
-                 titulo: str = "Processamento global", configuracoes: QSettings | None = None) -> None:
+                 titulo: str = "Processamento global", configuracoes: QSettings | None = None,
+                 detalhar: bool = False) -> None:
         super().__init__(pai)
         self.setObjectName("janelaAndamento")
         self.setWindowTitle(f"{titulo} — {edificio.nome}")
@@ -68,7 +71,7 @@ class JanelaAndamento(QDialog):
         self.configuracoes = configuracoes if configuracoes is not None else QSettings()
         self.resultado: eg.ResultadoGlobal | None = None
         self.erro_inesperado = ""
-        self.passos = eg.passos_do_plano(edificio, grupos)
+        self.passos = eg.passos_do_plano(edificio, grupos, detalhar)
         self._estado = {p: "espera" for p in self.passos}
         self._inicio = time.monotonic()
         self._fim: float | None = None
@@ -136,7 +139,7 @@ class JanelaAndamento(QDialog):
         self.relogio = QTimer(self)
         self.relogio.setInterval(500)
         self.relogio.timeout.connect(self._atualizar_tempo)
-        self.linha = LinhaDoCalculo(projeto, edificio, grupos, processos, self)
+        self.linha = LinhaDoCalculo(projeto, edificio, grupos, processos, self, detalhar=detalhar)
         self.linha.andamento.connect(self._ao_andar)
         self.linha.pronto.connect(self._ao_terminar)
         self.linha.falhou.connect(self._ao_falhar)
@@ -147,7 +150,9 @@ class JanelaAndamento(QDialog):
         if not self.passos:
             self._ao_terminar(eg.ResultadoGlobal(()))
             return
-        self.registro.addItem("Processamento global iniciado: " + ", ".join(eg.TITULOS[p] for p in self.passos))
+        n = self.linha.processos
+        self.registro.addItem("Processamento global iniciado: " + ", ".join(eg.TITULOS[p] for p in self.passos)
+                              + f" ({n} processador{'es' if n > 1 else ''})")
         self.relogio.start()
         self.linha.start()
 

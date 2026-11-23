@@ -18,7 +18,9 @@ def estribos_no_gabarito(projeto, edificio) -> bool:
     return bool(cr.valor_efetivo("vigas_estribos_no_gabarito", crit, edificio.norma, edificio=edificio.id).valor)
 
 
-def documentos(projeto, edificio) -> tuple[list, list[str]]:
+def documentos(projeto, edificio, grelhas=None) -> tuple[list, list[str]]:
+    """`grelhas`: {id do pavimento: ProcessamentoGrelha} do processamento global, com as vigas já dimensionadas; a
+    planta que falta é processada aqui e guardada no dicionário."""
     from estructo.vigas import processamento as pr
     docs, avisos = [], []
     gabarito = estribos_no_gabarito(projeto, edificio)
@@ -26,7 +28,11 @@ def documentos(projeto, edificio) -> tuple[list, list[str]]:
         if not [v for v in pav.vigas if not getattr(v, "protendida", False)]:
             continue
         try:
-            proc = pr.processar_pavimento(projeto, edificio, pav.id)
+            proc = grelhas.get(pav.id) if grelhas is not None else None
+            if proc is None or not proc.vigas:
+                proc = pr.processar_pavimento(projeto, edificio, pav.id)
+                if grelhas is not None:
+                    grelhas[pav.id] = proc
         except Exception as erro:                 # grelha que não monta ou mecanismo: o pavimento inteiro fica de fora
             avisos.append(f"{pav.nome}: grelha não resolvida ({str(erro)[:160]})")
             continue

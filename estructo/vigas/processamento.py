@@ -238,11 +238,66 @@ def _pilares_nascendo(proc: ProcessamentoGrelha, edificio, pavimento_id: str) ->
 
 def _flechas(proc: ProcessamentoGrelha, projeto, edificio, vp: VigaProcessada, ocorrencia: int):
     """D-287: flecha da combinação quase permanente na grelha não linear (Branson) com a armadura real da viga."""
+    return flechas_da_viga(proc.snapshot, proc.combinacoes, projeto, edificio, vp.viga_id, vp.armacao,
+                           vp.dimensionamento, vp.entrada, ocorrencia)
+
+
+def flechas_da_viga(snapshot, combinacoes, projeto, edificio, viga_id, armacao, dimensionamento, entrada,
+                    ocorrencia: int):
+    """O cálculo de `_flechas` com os dados soltos (serve ao processo de trabalho do processamento global)."""
     from estructo.analitico import els_grelha as eg
     from estructo.vigas import servico as sv
-    qp = next((c for c in proc.combinacoes if c.finalidade == cb.QUASE_PERMANENTE), None)
+    qp = next((c for c in combinacoes if c.finalidade == cb.QUASE_PERMANENTE), None)
     if qp is None:
         raise ValueError("sem combinação quase permanente")
-    arm = sv.armaduras_da_grelha(proc.snapshot, vp.viga_id, vp.armacao, vp.dimensionamento, ocorrencia=ocorrencia)
-    nl = eg.resolver(proc.snapshot, qp, projeto, edificio, arm)
-    return sv.flechas(sv.deformada_da_viga(nl, vp.viga_id), vp.entrada)
+    arm = sv.armaduras_da_grelha(snapshot, viga_id, armacao, dimensionamento, ocorrencia=ocorrencia)
+    nl = eg.resolver(snapshot, qp, projeto, edificio, arm)
+    return sv.flechas(sv.deformada_da_viga(nl, viga_id), entrada)
+
+
+# --- flechas em paralelo (processamento global, pedido do Eng. Rodrigo, 22/11/2026: «garantir um processamento rápido
+# utilizando todos os processadores disponíveis») ------------------------------------------------------------------
+# A flecha de cada viga (grelha não linear de Branson, D-287) é independente das outras: é o passo mais demorado das
+# grelhas (cada viga refaz a grelha inteira várias vezes). Com um `ProcessPoolExecutor`, cada viga roda num processo,
+# com a mesma chamada do serial (resultado igual). O projeto vai uma vez a cada processo (`iniciar_processo`).
+_PROJETO_DO_PROCESSO = None
+
+
+def iniciar_processo(projeto) -> None:
+    global _PROJETO_DO_PROCESSO
+    _PROJETO_DO_PROCESSO = projeto
+
+
+def _flechas_no_processo(edificio_id, snapshot, combinacoes, viga_id, armacao, dimensionamento, entrada, ocorrencia):
+    projeto = _PROJETO_DO_PROCESSO
+    edificio = next(e for e in projeto.edificios if e.id == edificio_id)
+    try:
+        return tuple(flechas_da_viga(snapshot, combinacoes, projeto, edificio, viga_id, armacao, dimensionamento,
+                                     entrada, ocorrencia))
+    except (ValueError, KeyError, RuntimeError) as erro:
+        return erro
+
+
+def flechas_em_paralelo(procs: dict, edificio, executor, andamento=None, ocorrencia: int = 1) -> None:
+    """As flechas das vigas dimensionadas de todas as grelhas `procs` ({id do pavimento: ProcessamentoGrelha}) no
+    `executor` (iniciado com `iniciar_processo`); grava `flechas` ou o aviso em cada viga, como o serial.
+    `andamento(feitos, total, texto)` a cada viga pronta; a exceção dele (cancelamento) interrompe."""
+    from concurrent.futures import as_completed
+    fut = {}
+    for proc in procs.values():
+        for vp in proc.vigas.values():
+            if vp.ok and vp.armacao is not None:
+                fut[executor.submit(_flechas_no_processo, edificio.id, proc.snapshot, proc.combinacoes, vp.viga_id,
+                                    vp.armacao, vp.dimensionamento, vp.entrada, ocorrencia)] = vp
+    try:
+        for k, f in enumerate(as_completed(fut), start=1):
+            vp, r = fut[f], f.result()
+            if isinstance(r, Exception):
+                vp.avisos.append(f"flecha não calculada ({r})")
+            else:
+                vp.flechas = r
+            if andamento is not None:
+                andamento(k, len(fut), f"{vp.nome}: flecha")
+    finally:
+        for f in fut:
+            f.cancel()

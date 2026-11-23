@@ -50,6 +50,11 @@ from estructo.unidades import G_PADRAO
 SEM = (False,) * 6
 METODOS = ("auto", "banda", "superlu")
 MEMORIA_BANDA = 2.0e9        # bytes; acima disso o "auto" usa a SuperLU (hardware de referência de 16 GB, ADR-0009)
+# ADR-0009 (SuperLU «quando a banda ficar larga demais»): medido no processamento global do edifício-modelo (22/11/2026),
+# grelha do Tipo com 4.572 GL: Cholesky em banda (RCM) 2,3 s, SuperLU (MMD) 0,034 s, mesma solução (3e-11 relativo).
+# A grelha é uma malha 2D: a banda depois do RCM cresce com a raiz do número de nós e o custo n·b² da banda passa o da
+# LU esparsa já com poucas centenas de GL. Acima desta meia banda o "auto" usa a SuperLU.
+BANDA_LARGA = 64
 PIVO_RELATIVO = 1e-10        # pivô / diagonal original abaixo disso: GL sem rigidez própria (mecanismo)
 
 
@@ -151,7 +156,9 @@ def eixos(xi, xj, v_ref) -> np.ndarray:
     if np.linalg.norm(z) <= 1e-9 * max(np.linalg.norm(v), 1e-300):
         raise ValueError("v_ref paralelo ao eixo da barra")
     z /= np.linalg.norm(z)
-    return np.vstack([x, np.cross(z, x), z])
+    # y = z × x escrito à mão (o np.cross genérico custava ~1/10 da montagem da grelha; mesmo resultado)
+    y = np.array([z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]])
+    return np.vstack([x, y, z])
 
 
 def _engastamento(qx, qy, qz, L) -> np.ndarray:
@@ -202,7 +209,9 @@ class _Dados:
         b = np.asarray(nos[el.j], float) + np.asarray(el.offset_j, float)
         self.L = float(np.linalg.norm(b - a))
         r = eixos(a, b, el.v_ref)
-        self.rot = np.kron(np.eye(4), r)
+        self.rot = np.zeros((12, 12))                    # kron(I4, r) sem o np.kron genérico (desempenho)
+        for k0 in (0, 3, 6, 9):
+            self.rot[k0:k0 + 3, k0:k0 + 3] = r
         k = rigidez_local(el, self.L)
         f = _engastamento(*(r @ np.asarray(el.q, float)), self.L)
         for a_p, f_p, m_p in el.pontuais:
@@ -515,7 +524,7 @@ def _resolver_sistema(kl, f, metodo: str):
         perm = reverse_cuthill_mckee(kl, symmetric_mode=True)
         kp = kl[perm][:, perm].tocoo()
         meia_banda = int(np.max(np.abs(kp.row - kp.col))) if kp.nnz else 0
-        if metodo == "banda" or kl.shape[0] * (meia_banda + 1) * 8 <= MEMORIA_BANDA:
+        if metodo == "banda" or (meia_banda <= BANDA_LARGA and kl.shape[0] * (meia_banda + 1) * 8 <= MEMORIA_BANDA):
             sup = kp.row <= kp.col
             ab = np.zeros((meia_banda + 1, kl.shape[0]))
             ab[meia_banda + kp.row[sup] - kp.col[sup], kp.col[sup]] = kp.data[sup]

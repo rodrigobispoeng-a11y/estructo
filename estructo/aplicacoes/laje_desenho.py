@@ -667,8 +667,9 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     return doc
 
 
-def documentos(projeto, edificio) -> tuple[list, list[str]]:
-    """As plantas positiva e negativa de cada pavimento com lajes maciças processadas."""
+def documentos(projeto, edificio, grelhas=None) -> tuple[list, list[str]]:
+    """As plantas positiva e negativa de cada pavimento com lajes maciças processadas. `grelhas`: {id do pavimento:
+    grelha resolvida} do processamento global; a que falta é resolvida aqui e guardada no dicionário."""
     from estructo import criterios as cr
     from estructo.lajes import processamento as lpr
     from estructo.desenho.montagem import chave_natural
@@ -678,7 +679,11 @@ def documentos(projeto, edificio) -> tuple[list, list[str]]:
         if not pav.lajes:
             continue
         try:
-            res = lpr.processar_pavimento(projeto, edificio, pav.id)
+            proc = grelhas.get(pav.id) if grelhas is not None else None
+            if proc is None and grelhas is not None:
+                from estructo.vigas import processamento as vpr
+                proc = grelhas[pav.id] = vpr.resolver_grelha(projeto, edificio, pav.id)
+            res = lpr.processar_pavimento(projeto, edificio, pav.id, proc=proc)
         except Exception as erro:          # grelha que não monta: o pavimento fica de fora, com aviso
             avisos.append(f"{pav.nome}: grelha não resolvida ({str(erro)[:160]})")
             continue

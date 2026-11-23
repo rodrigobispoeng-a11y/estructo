@@ -2,7 +2,9 @@
 
 Aplicativo desktop (Windows) de modelagem, análise, dimensionamento e detalhamento de edifícios de
 concreto armado e protendido. Família EstructoCalc. Autor: Eng. Rodrigo de Almeida Bispo.
-Software proprietário de uso comercial (decisão de 07/11/2026, substitui a GPL-3.0).
+Software proprietário de uso interno do escritório (decisão de 22/11/2026; antes, uso comercial desde 07/11/2026,
+que substituiu a GPL-3.0). As regras de licença de dependências continuam valendo, para não fechar a porta a uma
+venda futura.
 
 Leia sempre, antes de trabalhar:
 1. `docs/PLANEJAMENTO.md` — o objetivo, as decisões e os gates. É a fonte da verdade.

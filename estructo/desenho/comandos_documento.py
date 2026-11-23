@@ -628,6 +628,37 @@ def _acompanham_faixa(doc, antes_obj, depois_obj, ponta: int) -> list:
     return saida + _textos_centrados(doc, meio_a, meio_b, u, antes_obj.id)
 
 
+# pedido do Eng. Rodrigo (23/11/2026): «selecionar um objeto mostra suas propriedades na barra lateral, podendo ser
+# modificados de forma rápida» (texto, altura, ângulo; hachura: padrão, escala, ângulo, cor, transparência, fundo)
+CAMPOS_ANOTACAO_EDITAVEIS = ("texto", "altura_texto", "angulo", "cor", "opacidade", "padrao_hachura",
+                             "escala_hachura", "angulo_hachura", "fundo_hachura", "opacidade_fundo", "cor_fundo",
+                             "borda_hachura", "cor_borda", "terminacao", "forma_tag")
+
+
+def editar_anotacao(doc: dd.DocumentoDesenho, ident: str, **campos) -> DiferencaDocumento:
+    """Troca campos da anotação (texto, hachura...) de um objeto; um comando só, com desfazer."""
+    from estructo.modelo.elementos import PADROES_HACHURA
+    estranhos = set(campos) - set(CAMPOS_ANOTACAO_EDITAVEIS)
+    if estranhos:
+        raise ComandoRecusado(f"a anotação não troca {', '.join(sorted(estranhos))}")
+    escolhidos = _escolhidos(doc, [ident])
+    if escolhidos[0][1].anotacao is None:
+        raise ComandoRecusado("o objeto não é texto nem anotação")
+    if "padrao_hachura" in campos and campos["padrao_hachura"] not in PADROES_HACHURA:
+        raise ComandoRecusado(f"padrão de hachura desconhecido ({campos['padrao_hachura']})")
+    for k in ("altura_texto", "escala_hachura"):
+        if k in campos and not (isinstance(campos[k], (int, float)) and campos[k] > 0):
+            raise ComandoRecusado(f"{k} deve ser positivo")
+    for k in ("opacidade", "opacidade_fundo"):
+        if k in campos and not (isinstance(campos[k], (int, float)) and 0 <= campos[k] <= 1):
+            raise ComandoRecusado(f"{k} vai de 0 a 1")
+
+    def trocar(o: dd.ObjetoDesenho) -> None:
+        for k, v in campos.items():
+            setattr(o.anotacao, k, copy.deepcopy(v))
+    return _alterar(doc, "Propriedades", escolhidos, trocar)
+
+
 def _editar_ferro_so(doc: dd.DocumentoDesenho, ident: str, **campos) -> DiferencaDocumento:
     """Troca propriedades de um ferro (bitola, aço, marca, quantidade, faixa, pino, uso, pontos...). Recusa campo que
     o ferro não tem e ferro que deixaria de ser válido. Sem mudança, diferença vazia."""
@@ -816,9 +847,18 @@ def trocar_nivel(doc: dd.DocumentoDesenho, ids: Iterable[str], nivel: int) -> Di
     if destino is None or not destino.visivel or destino.travado:
         raise ComandoRecusado(f"o nível {nivel} não existe, está escondido ou travado")
 
+    # pedido do Eng. Rodrigo (23/11/2026): «as layers padrão (ferro, gabarito, títulos, cotas) recebem a layer padrão
+    # e não são modificáveis»: o objeto gerado pela aplicação fica no nível dele; o desenhado à mão troca
+    escolhidos = _escolhidos(doc, ids)
+    gerados = set((doc.aplicacao or {}).get("objetos") or ()) if isinstance(doc.aplicacao, dict) else set()
+    fixos = [o for _k, o in escolhidos if o.id in gerados and o.nivel != nivel]
+    if fixos:
+        raise ComandoRecusado(f"{len(fixos)} objeto(s) do detalhe gerado ficam no nível padrão; só o desenhado à mão "
+                              "troca de nível")
+
     def trocar(o: dd.ObjetoDesenho) -> None:
         o.nivel = nivel
-    return _alterar(doc, f"Levar ao nível {nivel}:", _escolhidos(doc, ids), trocar)
+    return _alterar(doc, f"Levar ao nível {nivel}:", escolhidos, trocar)
 
 
 # --- níveis e nome (P.2b2) ------------------------------------------------------------------------------------------

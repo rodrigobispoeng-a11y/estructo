@@ -176,3 +176,16 @@ def test_ponto_do_meio_na_romans_nao_sai_interrogacao():
     ponto, largura_ponto = tracos_do_texto(".")
     assert largura == pytest.approx(largura_ponto)
     assert [y for pl in meio for _x, y in pl] == pytest.approx([y + 0.4 for pl in ponto for _x, y in pl])
+
+
+def test_so_o_desenho_a_mao_troca_de_nivel():
+    """Pedido de 23/11/2026: as layers padrão do detalhe gerado não se modificam; a linha desenhada à mão troca."""
+    doc = dd.DocumentoDesenho(niveis=[dd.NivelDesenho(220, "Ferros"), dd.NivelDesenho(222, "Título"),
+                                      dd.NivelDesenho(255, "Desenho do usuário")],
+                              objetos=[dd.ObjetoDesenho(222, primitiva=Primitiva("Linha", [(0, 0), (1, 0)]), id="G"),
+                                       dd.ObjetoDesenho(255, primitiva=Primitiva("Linha", [(0, 1), (1, 1)]), id="M")])
+    doc.aplicacao = {"objetos": ["G"]}
+    cd.aplicar(doc, cd.trocar_nivel(doc, ["M"], 220))
+    assert next(o for o in doc.objetos if o.id == "M").nivel == 220
+    with pytest.raises(cd.ComandoRecusado, match="nível padrão"):
+        cd.trocar_nivel(doc, ["G"], 220)

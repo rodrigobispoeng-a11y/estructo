@@ -256,6 +256,11 @@ class EdicaoDocumento(EdicaoLaje):
         meio = QHBoxLayout()
         meio.addWidget(self.vista, 1)
         lateral = QVBoxLayout()
+        # pedido do Eng. Rodrigo (23/11/2026): as propriedades do selecionado na barra lateral, editáveis na hora
+        from estructo_ui.folha.propriedades_editor import PainelPropriedades
+        self.propriedades = PainelPropriedades(self.vista, self)
+        self.propriedades.setMaximumWidth(280)
+        lateral.addWidget(self.propriedades)
         self.titulo_conferencia = QLabel("Conferência")
         self.titulo_conferencia.setObjectName("tituloConferencia")
         lateral.addWidget(self.titulo_conferencia)

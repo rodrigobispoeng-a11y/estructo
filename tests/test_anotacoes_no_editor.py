@@ -86,3 +86,31 @@ def test_editor_tem_os_botoes_do_modelador(qtbot, tmp_path):
         ed.vista.clicar_ponto(p)
     o = ed.vista.doc.objetos[-1]
     assert o.anotacao.tipo == "Cota linear" and o.id in ed.vista.itens
+
+
+def test_propriedades_do_selecionado_na_barra_lateral(qtbot, tmp_path):
+    """Pedido de 23/11/2026: selecionar mostra as propriedades na barra lateral e elas mudam na hora (desfazer)."""
+    from estructo.desenho.ferro_desenho import Ferro
+    from estructo.modelo.elementos import DesenhoPlanta
+    from tests.test_editor_detalhe import _editor
+    _j, ed = _editor(qtbot, tmp_path)
+    doc = ed.vista.doc
+    doc.objetos += [dd.ObjetoDesenho(doc.niveis[0].numero, ferro=Ferro(pontos=[(0.0, 0.0), (2.0, 0.0)], marca=3,
+                                                                       quantidade=2), id="F"),
+                    dd.ObjetoDesenho(doc.niveis[0].numero, anotacao=DesenhoPlanta(
+                        tipo="Hachura", pontos=[(0, 1), (1, 1), (1, 2)], padrao_hachura="Diagonal"), id="H")]
+    ed.vista.redesenhar()
+    ed.vista.selecionar(["F"])
+    p = ed.propriedades
+    assert p.campos["marca"].value() == 3 and p.campos["quantidade"].value() == 2
+    p.campos["quantidade"].setValue(5)
+    p.campos["quantidade"].editingFinished.emit()
+    assert next(o for o in ed.vista.doc.objetos if o.id == "F").ferro.quantidade == 5
+    ed.vista.selecionar(["H"])
+    p.campos["padrao"].setCurrentText("Concreto")
+    p.campos["transparencia"].setValue(40)
+    p.campos["transparencia"].editingFinished.emit()
+    h = next(o for o in ed.vista.doc.objetos if o.id == "H").anotacao
+    assert h.padrao_hachura == "Concreto" and h.opacidade == pytest.approx(0.6)
+    ed.vista.desfazer()
+    assert next(o for o in ed.vista.doc.objetos if o.id == "H").anotacao.opacidade == pytest.approx(0.45)   # a de antes (padrão)

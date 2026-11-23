@@ -395,7 +395,10 @@ def test_hachura_clara_e_rodape(planta):
 
 def test_modelo_de_vista_controla_a_hachura(qtbot):
     from estructo.vistas import ModeloVista, modelos_iniciais
-    assert ModeloVista("x").hachuras and all(m.hachuras for m in modelos_iniciais())
+    # 23/11/2026 10h26 (Eng. Rodrigo): o modelo Fôrmas nasce sem as hachuras; os outros, com
+    assert ModeloVista("x").hachuras
+    assert {m.nome: m.hachuras for m in modelos_iniciais()} == {"Modelagem": True, "Fôrmas": False,
+                                                                "Verificação": True}
 
 
 def test_ortogonal_f10_e_sistema_local(planta, qtbot):

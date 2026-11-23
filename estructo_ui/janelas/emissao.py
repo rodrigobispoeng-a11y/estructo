@@ -160,11 +160,17 @@ class JanelaListaEmissao(QDialog):
                                         "aguardando emissão")
         self.botao_emitir.setObjectName("emitirFolhas")
         self.botao_excluir = QPushButton("Excluir folha")
+        # pedido de 23/11/2026: abrir a folha escolhida no editor de folhas (fecha a lista, com o que foi alterado)
+        self.botao_abrir = QPushButton("Abrir folha")
+        self.botao_abrir.setObjectName("abrirFolhaEmissao")
+        self.botao_abrir.setToolTip("Abre a folha escolhida no editor de folhas (dois cliques na linha também)")
+        self.folha_para_abrir: str | None = None
         botoes.addWidget(self.novo_status)
         botoes.addWidget(self.botao_status)
         botoes.addWidget(self.botao_atualizar)
         botoes.addWidget(self.botao_emitir)
         botoes.addStretch(1)
+        botoes.addWidget(self.botao_abrir)
         botoes.addWidget(self.botao_excluir)
         coluna.addLayout(botoes)
         self.resumo = QLabel()
@@ -182,6 +188,8 @@ class JanelaListaEmissao(QDialog):
         self.botao_emitir.clicked.connect(lambda: self.emitir_escolhidas())
         self.botao_atualizar.clicked.connect(lambda: self.atualizar_escolhidas())
         self.botao_excluir.clicked.connect(self.excluir)
+        self.botao_abrir.clicked.connect(self.abrir_escolhida)
+        self.tabela.cellDoubleClicked.connect(lambda *_: self.abrir_escolhida())
         self.barra.aplicar.connect(self.accept)
         self.barra.cancelar.connect(self.reject)
         self._listar()
@@ -222,6 +230,14 @@ class JanelaListaEmissao(QDialog):
         for f in self.escolhidas():
             self.folhas.remove(f)
         self._listar()
+
+    def abrir_escolhida(self) -> None:
+        """A folha escolhida (uma só) fica para a janela principal abrir; a lista fecha guardando o que mudou."""
+        escolhidas = self.escolhidas()
+        if len(escolhidas) != 1:
+            return
+        self.folha_para_abrir = escolhidas[0].id
+        self.accept()
 
     def alterado(self) -> bool:
         return self.folhas != self._original
@@ -265,6 +281,7 @@ class JanelaListaEmissao(QDialog):
         for b in (self.botao_status, self.botao_emitir, self.botao_excluir):
             b.setEnabled(tem)
         self.botao_atualizar.setEnabled(any(f.status == ATUALIZAR for f in self.escolhidas()))
+        self.botao_abrir.setEnabled(len(self.escolhidas()) == 1)
         alterado = self.alterado()
         self.barra.botao_aplicar.setEnabled(alterado)
         self.barra.motivo.setText("" if alterado else "Nada alterado")

@@ -88,3 +88,25 @@ def linha_sobre_vazio(pav, pontos, passo: float = 0.05) -> str:
         if any(_dentro(q, contorno) for q in amostras):
             return f"passa sobre {nome}"
     return ""
+
+
+MENSAGEM_RESERVATORIO_FORA = "a carga deve estar contida inteiramente na laje"
+
+
+def reservatorio_na_laje(pav, centro, diametro: float, n: int = 72) -> tuple[str, str]:
+    """(id da laje, motivo): o círculo do reservatório (centro e diâmetro, m) tem de estar contido inteiramente numa
+    laje da planta, fora de furo e de abertura (pedido do Eng. Rodrigo, 23/11/2026 10h33). Confere o centro e `n`
+    pontos do contorno do círculo; a borda da laje não bloqueia. Sem laje: ("", MENSAGEM_RESERVATORIO_FORA)."""
+    import math
+    cx, cy, r = float(centro[0]), float(centro[1]), max(float(diametro), 0.0) / 2
+    amostras = [(cx, cy)] + [(cx + r * math.cos(2 * math.pi * i / n), cy + r * math.sin(2 * math.pi * i / n))
+                             for i in range(n)]
+    vazios = [a.contorno for a in getattr(pav, "aberturas", ())]
+    for laje in pav.lajes:
+        contorno = [tuple(map(float, q)) for q in laje.contorno]
+        if len(contorno) < 3:
+            continue
+        if all(pg.ponto_no_poligono(q, contorno) != pg.FORA for q in amostras) and not any(
+                _dentro(q, v) for v in [*vazios, *(laje.furos or ())] for q in amostras):
+            return laje.id, ""
+    return "", MENSAGEM_RESERVATORIO_FORA

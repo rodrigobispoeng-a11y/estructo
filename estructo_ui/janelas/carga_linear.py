@@ -16,7 +16,7 @@ from estructo_ui.tema import CORES
 
 class JanelaCargaLinear(QDialog):
     def __init__(self, edificio=None, perfil: str = "TQS", pai: QWidget | None = None, titulo: str = "Carga linear",
-                 onde: str = "", anterior=None) -> None:
+                 onde: str = "", anterior=None, editando: bool = False) -> None:
         super().__init__(pai)
         self.setObjectName("janelaCargaLinear")
         self.setWindowTitle(titulo)
@@ -67,6 +67,8 @@ class JanelaCargaLinear(QDialog):
                 self.valor.setText(formatar_numero(de_interna(anterior.valor, "forca_por_comprimento", self.unidade), 3))
                 self.natureza.setCurrentText(anterior.natureza)
         self._encher_casos(getattr(anterior, "caso", "") if anterior is not None else "")
+        if editando and anterior is not None:            # 23/11/2026: edição da carga lançada: a descrição dela
+            self.descricao.setText(getattr(anterior, "descricao", "") or "")
         self.tipo.currentIndexChanged.connect(self._trocou)
         self.natureza.currentTextChanged.connect(lambda *_: self._encher_casos())
         self.altura.textEdited.connect(lambda *_: setattr(self, "_altura_digitada", True))

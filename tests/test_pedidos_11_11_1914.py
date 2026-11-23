@@ -307,3 +307,36 @@ def test_so_anotacao_titulo_da_laje_e_marcas_de_nivel():
     assert cm.so_anotacao(dif(com, marcas_nivel=[(1.0, 1.0)]))
     assert not cm.so_anotacao(dif(sem, ponto_titulo=(1.0, 1.0)))
     assert not cm.so_anotacao(dif(com, contorno=[(0, 0), (5, 0), (5, 4), (0, 4)]))
+
+
+def test_copiar_planta_para_o_pavimento_escolhido_na_coluna(qtbot, monkeypatch):
+    """Pedido de 23/11/2026: a janela tem uma coluna com o pavimento de destino (padrão: o de cima); a cópia vai para o
+    escolhido, inclusive abaixo; o destino não pode ser a própria planta."""
+    from estructo_ui.janelas.copiar_planta import JanelaCopiarPlanta
+    janela, _planta, ed, tipo = _janela(qtbot)
+    ordem = sorted(ed.pavimentos, key=lambda p: p.cota)
+    abaixo = ordem[ordem.index(tipo) - 1]
+    with pytest.raises(cm.ComandoRecusado):
+        cm.copiar_planta(ed, tipo.id, ["Vigas"], tipo.id)
+    vistas = {}
+
+    def escolher(j):
+        vistas["itens"] = [j.lista_destino.item(i).text() for i in range(j.lista_destino.count())]
+        vistas["padrao"] = j.destino()
+        for i in range(j.lista_destino.count()):
+            if j.lista_destino.item(i).text() == abaixo.nome:
+                j.lista_destino.setCurrentRow(i)
+        return ["Vigas"]
+    monkeypatch.setattr(janela, "abrir_janela_copiar_planta", escolher)
+    abaixo.vigas.clear()
+    abaixo.lajes.clear()
+    janela.registro.executar("modelagem.copiar_planta")
+    assert tipo.nome not in vistas["itens"] and vistas["itens"][0] == ordem[-1].nome     # de cima para baixo
+    assert vistas["padrao"] == cm.pavimento_acima(ed, tipo.id).id
+    assert len(abaixo.vigas) == len(tipo.vigas)
+    janela.pilha_desfazer.undo()
+    assert abaixo.vigas == []
+    j = JanelaCopiarPlanta("A", "B", None, [("b", "B")], "b")
+    qtbot.addWidget(j)
+    j.lista_destino.setCurrentRow(-1)
+    assert not j.barra.botao_aplicar.isEnabled()

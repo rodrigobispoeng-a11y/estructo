@@ -70,7 +70,8 @@ PARTES: dict[str, dict[str, str]] = {
     "Volumetria": {"projecao": "linha"},          # N.2: projeção tracejada dos sólidos de volumetria
     "Vizinho": {"linha": "linha"},
     "Eixo": {"linha": "linha", "bolha": "linha", "texto": "texto"},
-    "Corte": {"linha": "linha", "texto": "texto"},
+    "Corte": {"linha": "linha", "texto": "texto",
+              "secao": "hachura"},              # 23/11/2026: preenchimento da seção rebatida (cinza médio)
     "Cota": {"linha": "linha", "simbolo": "linha", "texto": "texto"},
     "Texto": {"texto": "texto"},
     "Nota": {"caixa": "hachura", "texto": "texto"},
@@ -80,6 +81,9 @@ PARTES: dict[str, dict[str, str]] = {
     "Nuvem": {"linha": "linha", "texto": "texto"},
     "Chamada": {"linha": "linha", "texto": "texto"},
     "Tag": {"forma": "linha", "texto": "texto"},
+    # 23/11/2026 10h26 (Eng. Rodrigo): cargas com item próprio nos parâmetros de visualização; ligadas por padrão no
+    # modelo, ocultas nas fôrmas
+    "Carga": {"simbolo": "linha", "texto": "texto"},
 }
 NOMES_PARTES = {"contorno": "Contorno", "preenchimento": "Preenchimento", "hachura_continua": "Hachura (continua)",
                 "morre": "Pilar que morre", "titulo": "Título", "dimensao": "Dimensão", "face": "Faces",
@@ -88,7 +92,7 @@ NOMES_PARTES = {"contorno": "Contorno", "preenchimento": "Preenchimento", "hachu
                 "seta": "Seta", "forma": "Forma", "centro": "Ponto do centro (CG)",
                 "desnivel_negativo": "Desnível − (rebaixo)", "desnivel_positivo": "Desnível +",
                 "projecao": "Projeção", "degraus": "Degraus e seta", "base": "Base (projeção)",
-                "interno": "Face menor", "estacas": "Estacas",
+                "interno": "Face menor", "estacas": "Estacas", "secao": "Seção rebatida",
                 "direcao": "Direção das vigotas", "enchimento": "Bloco de enchimento (EPS)"}
 
 

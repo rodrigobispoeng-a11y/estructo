@@ -10,6 +10,7 @@ Oráculos à mão:
 import math
 
 import pytest
+from PySide6.QtCore import Qt
 
 from estructo.analitico import cargas as cg
 from estructo.analitico import grelha
@@ -148,3 +149,42 @@ def test_comando_cria_desenha_e_edita(qtbot):
     assert tipo.cargas_reservatorio[0].capacidade == 2000
     jp.pilha_desfazer.undo()
     assert tipo.cargas_reservatorio[0].capacidade == 1000
+
+
+def test_reservatorio_escolhido_antes_preso_ao_cursor_e_so_dentro_da_laje(qtbot):
+    """Pedido de 23/11/2026 10h33: primeiro a carga (a janela), depois ela fica presa ao cursor (prévia tracejada do
+    diâmetro) e o clique só posiciona; no vazio ou passando da laje, erro «a carga deve estar contida inteiramente na
+    laje» e o comando continua. 10h33: depois de inserida, move livremente (Mover). Oráculo: L1 = [0; 4] × [0; 2,5],
+    FTL1000 de base 1,16 m (raio 0,58): centro (2,0; 1,25) cabe; (0,3; 1,25) passa da borda x = 0."""
+    from estructo.modelo import Obra, Projeto
+    from estructo.modelo import comandos as cm
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.planta import vista as vp
+    _proj, ed, tipo, _laje = _caso()
+    jp = JanelaPrincipal()
+    qtbot.addWidget(jp)
+    jp.definir_projeto(Projeto(obra=Obra("X", autores=["A"]), edificios=[ed]))
+    planta = vp.VistaPlanta()
+    qtbot.addWidget(planta)
+    planta.carregar(ed, tipo.id)
+    jp._executar_dominio = lambda dif, _orig=jp._executar_dominio: (_orig(dif), planta.carregar(ed, tipo.id,
+                                                                                               False))[0]
+    perguntas = []
+    jp.perguntar_reservatorio = lambda carga, edificio, titulo="": perguntas.append(titulo) or carga
+    assert jp._escolher_reservatorio(planta) and perguntas == ["Reservatório RS1"]
+    planta.iniciar_anotacao("reservatorio")
+    planta.ponto_cursor = (2.0, 1.25)
+    planta._desenhar_previa()
+    r = planta.previa.path().boundingRect()
+    assert (r.width(), r.height()) == (pytest.approx(1.16), pytest.approx(1.16))
+    assert r.center().x() == pytest.approx(2.0) and r.center().y() == pytest.approx(1.25)
+    assert planta.previa.pen().style() != Qt.PenStyle.SolidLine        # tracejada, como a do pilar
+    assert not jp.criar_reservatorio(planta, (0.3, 1.25))               # passa da borda: recusa
+    assert "contida inteiramente na laje" in jp.texto_estado.text()
+    assert not jp.criar_reservatorio(planta, (8.0, 8.0))               # no vazio
+    assert tipo.cargas_reservatorio == [] and len(perguntas) == 1       # o clique não reabre a janela
+    assert jp.criar_reservatorio(planta, (2.0, 1.25))
+    c, = tipo.cargas_reservatorio
+    assert (c.nome, c.pontos) == ("RS1", [(2.0, 1.25)])
+    jp._executar_dominio(cm.mover(ed, [c.id], 0.3, -0.2))              # Mover: anda livremente
+    assert tipo.cargas_reservatorio[0].pontos == [pytest.approx((2.3, 1.05))]

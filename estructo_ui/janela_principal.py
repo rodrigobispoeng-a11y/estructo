@@ -168,6 +168,16 @@ class JustapostasLaje:
         self.nome = f"{laje.nome}-VJ{indice + 1}"
 
 
+class CargaInternaPlanta:
+    """23/11/2026: carga que mora numa lista da laje ou da viga (adicional, região, parede, carga na viga), escolhida
+    na planta pelo ID derivado (`cargas_internas.id_da_carga`)."""
+
+    def __init__(self, ident: str, dono, lista: str, indices, cargas) -> None:
+        from estructo.modelo import cargas_internas as ci
+        self.id, self.dono, self.lista, self.indices, self.cargas = ident, dono, lista, tuple(indices), list(cargas)
+        self.nome = ci.nome_da_carga(dono, lista, self.cargas[0]) if self.cargas else dono.nome
+
+
 class CubetaLaje:
     """P.14: cubeta (ou bloco de enchimento) escolhida na planta: é um vazio da laje, não elemento da árvore."""
 
@@ -1727,7 +1737,16 @@ class JanelaPrincipal(QMainWindow):
         return None, None
 
     def _elemento_fora_da_arvore(self, ident: str):
+        from estructo.modelo import cargas_internas as ci
         from estructo.modelo.enchimentos import cubeta_do_id, justaposta_do_id
+        if ci.carga_do_id(ident) is not None:          # 23/11/2026: carga de dentro da laje ou da viga
+            for e in self.projeto.edificios if self.projeto else ():
+                try:
+                    _pav, dono, lista, ks, cargas = ci.localizar(e, ident)
+                except ComandoRecusado:
+                    continue
+                return CargaInternaPlanta(ident, dono, lista, ks, cargas)
+            return None
         grupo = justaposta_do_id(ident)
         if grupo is not None:                          # P.14e: vigotas justapostas da treliçada
             laje = self._elemento_fora_da_arvore(grupo[0])
@@ -1749,7 +1768,9 @@ class JanelaPrincipal(QMainWindow):
             for pav in e.pavimentos:
                 for lista in (pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
                               pav.escadas, pav.blocos, pav.muros, pav.sapatas, pav.vigas_alavanca,
-                              pav.cortinas, pav.sondagens):   # P.6i2, P.6h1, P.17f
+                              pav.cortinas, pav.sondagens,    # P.6i2, P.6h1, P.17f
+                              pav.cargas_pontuais, pav.impactos_pilar, pav.cargas_reservatorio,
+                              pav.cargas_cobertura):          # 23/11/2026: as cargas soltas se escolhem
                     obj = next((o for o in lista if o.id == ident), None)
                     if obj is not None:
                         return obj
@@ -1844,6 +1865,13 @@ class JanelaPrincipal(QMainWindow):
             titulo = o.nome if len(objetos) == 1 else f"{len(objetos)} cubetas"
             self.inspector.mostrar(jel.DESCRICAO_CUBETA, [jel.AtributosCubeta(c.laje, c.indice) for c in objetos],
                                    titulo)
+            return
+        from estructo.modelo.elementos import CargaCobertura, CargaPontual, CargaReservatorio, ImpactoPilar
+        if objetos and all(isinstance(o, (CargaInternaPlanta, CargaPontual, CargaCobertura, CargaReservatorio,
+                                          ImpactoPilar)) for o in objetos):     # 23/11/2026
+            titulo = objetos[0].nome if len(objetos) == 1 else f"{len(objetos)} cargas"
+            self.inspector.limpar(titulo, "Carga: dois cliques editam; arraste ou Mover leva; Delete apaga; Ctrl+Z "
+                                          "desfaz. A carga da laje inteira e a da viga seguem o elemento.")
             return
         if objetos and all(isinstance(o, CortePlanta) for o in objetos):
             titulo = f"Corte {objetos[0].titulo}" if len(objetos) == 1 else f"{len(objetos)} cortes"
@@ -2299,6 +2327,8 @@ class JanelaPrincipal(QMainWindow):
         janela = JanelaListaEmissao(self.projeto, e, self)
         if janela.exec() and janela.alterado():
             self._configurar(SubstituirFolhas(self.projeto, e, janela.folhas, "Alterar lista de emissão"))
+        if janela.folha_para_abrir:                    # pedido de 23/11/2026: «Abrir folha» na lista
+            self.abrir_folha(e.id, janela.folha_para_abrir)
 
     def emitir_folhas(self, pasta: str | None = None, folha_ids=None, formatos=None, sem_revisao: bool | None = None,
                       data: str | None = None):
@@ -4226,11 +4256,13 @@ class JanelaPrincipal(QMainWindow):
                   if getattr(dados, k) != getattr(carga, k)}
         return not campos or self._executar_dominio(cm.alterar(e, ident, **campos))
 
-    def perguntar_carga_linear(self, titulo: str, onde: str = ""):
-        """Gancho para os testes: a janela da carga linear (D-467); (natureza, valor, descrição, origem, caso) ou None."""
+    def perguntar_carga_linear(self, titulo: str, onde: str = "", editando=None):
+        """Gancho para os testes: a janela da carga linear (D-467); (natureza, valor, descrição, origem, caso) ou None.
+        `editando`: a carga lançada que a janela abre preenchida (23/11/2026)."""
         from estructo_ui.janelas.carga_linear import JanelaCargaLinear
         janela = JanelaCargaLinear(self._edificio_de_trabalho(), self.projeto.perfil_unidades, self, titulo, onde,
-                                   getattr(self, "_ultima_linear", None))
+                                   editando if editando is not None else getattr(self, "_ultima_linear", None),
+                                   editando is not None)
         return janela.carga() if janela.exec() == JanelaCargaLinear.DialogCode.Accepted else None
 
     def criar_parede_laje(self, planta, pontos) -> bool:
@@ -4308,11 +4340,48 @@ class JanelaPrincipal(QMainWindow):
         nova = CargaAplicada(natureza, valor, texto, origem, caso, (s0, s1))
         return self._executar_dominio(cm.alterar(e, viga.id, cargas=[*viga.cargas, nova]))
 
-    def perguntar_carga_area(self, titulo: str, onde: str = ""):
-        """Gancho para os testes: a janela da carga por área (D-468); (natureza, valor, descrição, caso) ou None."""
+    def editar_carga_interna(self, ident: str) -> bool:
+        """23/11/2026: dois cliques numa carga de dentro da laje ou da viga abrem a janela dela, preenchida; OK grava
+        pelo `alterar` do dono (Ctrl+Z desfaz). A posição (pontos, região, trecho) fica; muda-se pelo arrasto."""
+        import dataclasses
+        from estructo.modelo import cargas_internas as ci
+        from estructo.modelo import comandos as cm
+        e = self._edificio_de_trabalho()
+        try:
+            _pav, dono, lista, _ks, cargas = ci.localizar(e, ident)
+        except cm.ComandoRecusado:
+            return False
+        atual = cargas[0]
+        nome = ci.nome_da_carga(dono, lista, atual)
+        linear = lista == "cargas_lineares" or type(dono).__name__ == "Viga"
+        onde = f"{dono.nome}: {len(cargas)} cargas juntas; a janela edita a primeira" if len(cargas) > 1 else ""
+        dados = (self.perguntar_carga_linear if linear else self.perguntar_carga_area)(
+            nome[:1].upper() + nome[1:], onde, editando=atual)     # a janela abre com os valores da carga
+        if dados is None:
+            return False
+        if linear:
+            natureza, valor, texto, origem, caso = dados
+        else:
+            natureza, valor, texto, caso = dados
+            mesma = (natureza, valor) == (atual.natureza, atual.valor)
+            origem = atual.origem if mesma else None  # a janela da área não traz a origem: fica se o valor ficou
+        nova = dataclasses.replace(atual, natureza=natureza, valor=valor, descricao=texto, origem=origem, caso=caso)
+        if nova == atual:
+            return True
+        try:
+            dif = ci.substituir(e, ident, [nova, *cargas[1:]])
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+        return self._executar_dominio(dif)
+
+    def perguntar_carga_area(self, titulo: str, onde: str = "", editando=None):
+        """Gancho para os testes: a janela da carga por área (D-468); (natureza, valor, descrição, caso) ou None.
+        `editando`: a carga lançada que a janela abre preenchida (23/11/2026)."""
         from estructo_ui.janelas.carga_area import JanelaCargaArea
         janela = JanelaCargaArea(self._edificio_de_trabalho(), self.projeto.perfil_unidades, self, titulo, onde,
-                                 getattr(self, "_ultima_area", None))
+                                 editando if editando is not None else getattr(self, "_ultima_area", None),
+                                 editando is not None)
         return janela.carga() if janela.exec() == JanelaCargaArea.DialogCode.Accepted else None
 
     def _laje_no_ponto(self, planta, ponto):
@@ -4381,23 +4450,11 @@ class JanelaPrincipal(QMainWindow):
         janela = JanelaReservatorio(carga, edificio, self.projeto.perfil_unidades, self, titulo)
         return janela.carga() if janela.exec() == JanelaReservatorio.DialogCode.Accepted else None
 
-    def criar_reservatorio(self, planta, ponto) -> bool:
-        """D-470: o clique é o centro; só na projeção de pilar, viga ou laje, fora de furo, abertura e fundação
-        (D-466). A janela vem com o último modelo usado (ou 1.000 L)."""
+    def _reservatorio_novo(self, pav):
+        """O reservatório que a janela abre: o último modelo usado (ou 1.000 L), com o próximo nome RSn."""
         import copy as _copy
-        from estructo.cargas.posicao import onde_cai
         from estructo.cargas.reservatorios import POR_CODIGO
-        from estructo.modelo import comandos as cm
         from estructo.modelo.elementos import CargaReservatorio
-        e, pav_id = planta.edificio, planta.pavimento_ativo
-        pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
-        if pav is None:
-            return False
-        q = (round(float(ponto[0]), 4), round(float(ponto[1]), 4))
-        tipo, _i, motivo = onde_cai(e, pav, q)
-        if not tipo:
-            self.statusBar().showMessage(f"Reservatório: o centro {motivo}", 6000)
-            return False
         n = 1 + len(pav.cargas_reservatorio)
         while any(x.nome == f"RS{n}" for x in pav.cargas_reservatorio):
             n += 1
@@ -4409,11 +4466,61 @@ class JanelaPrincipal(QMainWindow):
             r = POR_CODIGO["FTL1000"]
             novo = CargaReservatorio(modelo=r.codigo, capacidade=r.capacidade, diametro=r.diametro_base,
                                      altura=r.altura)
-        novo.nome, novo.pontos, novo.revisao = f"RS{n}", [q], 0
+        novo.nome, novo.pontos, novo.revisao = f"RS{n}", [], 0
+        return novo
+
+    def _escolher_reservatorio(self, planta) -> bool:
+        """Pedido de 23/11/2026 10h33: primeiro a carga (a janela), depois ela fica presa ao cursor, tracejada, até o
+        clique sobre a laje; não precisa clicar na laje antes."""
+        e = planta.edificio
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e is not None else None
+        if pav is None:
+            return False
+        novo = self._reservatorio_novo(pav)
         dados = self.perguntar_reservatorio(novo, e, f"Reservatório {novo.nome}")
         if dados is None:
             return False
         self._ultimo_reservatorio = dados
+        self._reservatorio_escolhido = dados
+        planta.diametro_reservatorio = float(dados.diametro or 0.0)
+        return True
+
+    def _erro_reservatorio(self, texto: str) -> None:
+        self.statusBar().showMessage(texto, 8000)
+        self._estado("erro", texto)
+
+    def criar_reservatorio(self, planta, ponto) -> bool:
+        """D-470: o clique é o centro. Desde 23/11/2026 (Eng. Rodrigo) a caixa d'água inteira tem de estar contida numa
+        laje, fora de furo e abertura; senão, a mensagem de erro e o comando continua. Com a carga já escolhida
+        (`_escolher_reservatorio`), o clique só posiciona; sem ela, a janela vem com o último modelo usado."""
+        import copy as _copy
+        from estructo.cargas.posicao import reservatorio_na_laje
+        from estructo.modelo import comandos as cm
+        e, pav_id = planta.edificio, planta.pavimento_ativo
+        pav = next((p for p in e.pavimentos if p.id == pav_id), None) if e is not None else None
+        if pav is None:
+            return False
+        q = (round(float(ponto[0]), 4), round(float(ponto[1]), 4))
+        escolhido = getattr(self, "_reservatorio_escolhido", None)
+        if escolhido is not None:
+            from estructo.modelo.elementos import CargaReservatorio
+            dados = _copy.deepcopy(escolhido)
+            dados.id = CargaReservatorio().id
+            dados.nome = self._reservatorio_novo(pav).nome
+            dados.pontos = [q]
+        else:
+            novo = self._reservatorio_novo(pav)
+            novo.pontos = [q]
+            dados = self.perguntar_reservatorio(novo, e, f"Reservatório {novo.nome}")
+            if dados is None:
+                return False
+            self._ultimo_reservatorio = dados
+        _laje, motivo = reservatorio_na_laje(pav, q, float(dados.diametro or 0.0))
+        if motivo:
+            self._erro_reservatorio(f"Reservatório {dados.nome}: {motivo}")
+            return False
+        self._reservatorio_escolhido = None
+        planta.diametro_reservatorio = 0.0
         return self._executar_dominio(cm.criar(e, dados, pav.id))
 
     def editar_reservatorio(self, ident: str) -> bool:
@@ -4698,6 +4805,8 @@ class JanelaPrincipal(QMainWindow):
             if not planta.modo_plotagem:
                 self.statusBar().showMessage("Hachura: só no modo fôrmas (Ctrl+P)", 5000)
                 return False
+        if anotacao == "reservatorio" and not self._escolher_reservatorio(planta):
+            return False
         planta.iniciar_anotacao(anotacao)
         self._ultimo_comando = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
                                 "carga_pontual": "modelagem.carga_pontual", "cobertura": "cargas.plano_cobertura",
@@ -5507,6 +5616,9 @@ class JanelaPrincipal(QMainWindow):
         if type(obj).__name__ == "CargaReservatorio":
             self.editar_reservatorio(ident)              # D-470
             return
+        if isinstance(obj, CargaInternaPlanta):
+            self.editar_carga_interna(ident)             # 23/11/2026: parede, região, adicional, carga na viga
+            return
         if getattr(obj, "tipo", None) in TIPOS_COM_TEXTO and hasattr(obj, "texto"):
             self.abrir_caixa_texto(ident)
             return
@@ -5662,7 +5774,7 @@ class JanelaPrincipal(QMainWindow):
             return self.apagar_selecao() if resto else True
         existentes = []
         for ident in ids:
-            if "#cubeta:" in ident or "#justaposta:" in ident:   # P.14: objeto da laje: sai só ele
+            if "#cubeta:" in ident or "#justaposta:" in ident or "#carga:" in ident:   # P.14 e cargas: sai só ele
                 existentes.append(ident)
                 continue
             try:
@@ -5690,8 +5802,8 @@ class JanelaPrincipal(QMainWindow):
         return janela.grupos() if janela.exec() else None
 
     def copiar_planta(self) -> bool:
-        """Copiar planta (pedido de 11/11/2026 19h14): da planta atual para a imediatamente acima, nas mesmas
-        coordenadas, com a escolha do que copiar. Um comando de domínio (Ctrl+Z desfaz)."""
+        """Copiar planta (pedido de 11/11/2026 19h14): da planta atual para a planta escolhida (padrão: a
+        imediatamente acima), nas mesmas coordenadas, com a escolha do que copiar. Um comando de domínio (Ctrl+Z desfaz)."""
         from estructo.modelo import comandos as cm
         from estructo_ui.janelas.copiar_planta import JanelaCopiarPlanta
         planta = self._planta_de_trabalho()
@@ -5701,15 +5813,19 @@ class JanelaPrincipal(QMainWindow):
         if origem is None:
             self.statusBar().showMessage("Abra a planta de um pavimento para copiar", 5000)
             return False
-        destino = cm.pavimento_acima(ed, origem.id)
-        if destino is None:
-            self.statusBar().showMessage(f"{origem.nome} é a última planta: não há planta acima", 5000)
+        outras = [p for p in sorted(ed.pavimentos, key=lambda p: -p.cota) if p.id != origem.id]
+        if not outras:
+            self.statusBar().showMessage(f"{origem.nome} é a única planta: não há para onde copiar", 5000)
             return False
-        grupos = self.abrir_janela_copiar_planta(JanelaCopiarPlanta(origem.nome, destino.nome, self))
+        # 23/11/2026 (Eng. Rodrigo): coluna para escolher o destino; vem marcada a de cima (ou, na última, a de baixo)
+        padrao = cm.pavimento_acima(ed, origem.id) or outras[0]
+        janela = JanelaCopiarPlanta(origem.nome, padrao.nome, self, [(p.id, p.nome) for p in outras], padrao.id)
+        grupos = self.abrir_janela_copiar_planta(janela)
         if not grupos:
             return False
+        destino_id = janela.destino() or padrao.id
         try:
-            dif = cm.copiar_planta(ed, origem.id, grupos)
+            dif = cm.copiar_planta(ed, origem.id, grupos, destino_id)
         except cm.ComandoRecusado as erro:
             self.statusBar().showMessage(str(erro), 6000)
             return False
@@ -6244,6 +6360,74 @@ class JanelaPrincipal(QMainWindow):
         return [produto_do_detalhe(d, f"{local} › {d.pavimento}" if d.pavimento and not pav else local)
                 for d in ad.detalhes_da_pasta(e, pasta, pav)]
 
+    TIPO_PARA_DETALHAR = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Sapata": "sapatas",
+                          "VigaAlavanca": "sapatas", "BlocoEstacas": "blocos", "Muro": "muros", "Escada": "escadas"}
+
+    def detalhe_do_elemento(self, edificio, obj, pav_id: str = ""):
+        """O documento de detalhe do elemento: pelo nome (o detalhe de iguais chama «P1=P4») e, fora das pastas do
+        edifício (pilares, fundações), pelo pavimento. None se não há."""
+        nome = getattr(obj, "nome", "")
+        for d in edificio.documentos:
+            if nome and nome in [x.strip() for x in (d.nome or "").split("=")] and \
+                    (not d.pavimento_id or not pav_id or d.pavimento_id == pav_id):
+                return d
+        return None
+
+    def abrir_armaduras_da_selecao(self) -> bool:
+        """Armaduras › Armaduras (pedido de 23/11/2026: «deixe liberado os editores de armadura para todos os
+        elementos»): o elemento escolhido na planta (pilar, viga, laje, sapata, viga alavanca, bloco, muro, escada)
+        abre no editor de armaduras do detalhe dele. Sem detalhe, o Detalhar elementos daquele tipo roda antes."""
+        from estructo.modelo import comandos as cm
+        e = self._edificio_de_trabalho()
+        ids = [i for i in self._selecao_3d if i] if self.projeto is not None else []
+        if e is None or not ids:
+            self.statusBar().showMessage("Armaduras: escolha um elemento na planta (pilar, viga, laje, sapata, bloco, "
+                                         "muro ou escada); a pasta do tipo na árvore também abre o editor", 6000)
+            return False
+        try:
+            tipo, pav_id, _i, obj = cm.localizar(e, ids[0])
+        except cm.ComandoRecusado:
+            self.statusBar().showMessage("Armaduras: o escolhido não é um elemento armado", 5000)
+            return False
+        doc = self.detalhe_do_elemento(e, obj, pav_id)
+        if doc is None and tipo in self.TIPO_PARA_DETALHAR:
+            self.detalhar_elementos([self.TIPO_PARA_DETALHAR[tipo]])
+            doc = self.detalhe_do_elemento(e, obj, pav_id)
+        if doc is None:
+            self.statusBar().showMessage(f"Armaduras: {obj.nome} ainda não tem detalhe (veja as ocorrências do "
+                                         "Detalhar elementos)", 8000)
+            return False
+        self.abrir_detalhe(doc.id)
+        return True
+
+    def abrir_editor_da_pasta(self, alvo: Alvo) -> bool:
+        """Pedido de 23/11/2026 («editor gráfico de vigas ainda aparece em construção»): a pasta de um tipo de elemento
+        (Vigas, Lajes, Pilares, Fundações…) abre o editor de armaduras no primeiro detalhe dela; os outros ficam em
+        «Itens da pasta». Sem detalhe, a barra diz como gerar, em vez da aba vazia."""
+        item = getattr(self, "_item_da_pasta", None)
+        dado = item.data() if item is not None and shiboken6.isValid(item) else None
+        chave = alvo.miniatura
+        if not (isinstance(dado, tuple) and dado and dado[-1] == chave):
+            itens = [self.modelo_arvore.itemFromIndex(i) for i in self.arvore.selectionModel().selectedIndexes()]
+            dado = itens[0].data() if itens else dado
+        detalhes = []
+        if isinstance(dado, tuple) and len(dado) >= 3:
+            from estructo.desenho import arvore_detalhes as ad
+            e = next((x for x in self.projeto.edificios if x.id == dado[1]), None)
+            if e is not None:
+                pav = "" if chave in ad.PASTAS_DO_EDIFICIO else (dado[2] if len(dado) > 3 else "")
+                detalhes = ad.detalhes_da_pasta(e, chave, pav)
+        if not detalhes:
+            onde = f" em {alvo.local}" if alvo.local else ""
+            self.statusBar().showMessage(f"Nenhum detalhe de {alvo.titulo.lower()}{onde}: Armaduras › Detalhar "
+                                         "elementos gera os detalhes", 8000)
+            return False
+        self.abrir_detalhe(detalhes[0].documento_id)
+        if len(detalhes) > 1:
+            self.statusBar().showMessage(f"{detalhes[0].nome}: os outros {len(detalhes) - 1} detalhe(s) de "
+                                         f"{alvo.titulo.lower()} estão em «Itens da pasta»", 6000)
+        return True
+
     def atualizar_pasta(self) -> None:
         """Refaz a lista de itens da pasta escolhida (P.7i: um detalhe gravado ou apagado aparece na hora)."""
         item = getattr(self, "_item_da_pasta", None)
@@ -6297,6 +6481,9 @@ class JanelaPrincipal(QMainWindow):
             return
         if alvo.editor == EDITOR_ARMADURAS and alvo.ref:                  # P.7i (DOC-16): o detalhe do projeto
             self.abrir_detalhe(alvo.ref)
+            return
+        if alvo.editor.startswith("Editor gráfico de "):  # pedido de 23/11/2026: sem a aba «em construção»
+            self.abrir_editor_da_pasta(alvo)
             return
         if alvo.editor == EDITOR_FOLHAS and self.abrir_folha() is not None:   # P.7c: o editor de folhas
             self.trocar_etapa(alvo.etapa)
@@ -7065,6 +7252,13 @@ class JanelaPrincipal(QMainWindow):
         from PySide6.QtWidgets import QMenu
         item = self.modelo_arvore.itemFromIndex(self.arvore.indexAt(posicao))
         dado = item.data() if item is not None else None
+        if item is self.item_projeto and self.projeto is not None:   # pedido de 23/11/2026: o nó do projeto
+            menu = QMenu(self.arvore)
+            acao = menu.addAction(icone("fechar"), "Fechar projeto")
+            acao.setObjectName("menuFecharProjeto")
+            acao.triggered.connect(lambda *_: self.fechar_projeto())
+            menu.exec(self.arvore.viewport().mapToGlobal(posicao))
+            return
         if not (isinstance(dado, tuple) and dado[0] == "edificio"):
             return
         menu = QMenu(self.arvore)
@@ -8006,6 +8200,23 @@ class JanelaPrincipal(QMainWindow):
             return True
         return False
 
+    def fechar_projeto(self) -> bool:
+        """Pedido de 23/11/2026: «Fechar projeto» no botão direito do nó do projeto. Pede para salvar o que mudou (como
+        Novo e Abrir), fecha as abas dos editores e deixa a janela sem projeto."""
+        if self.projeto is None or not self.pode_descartar_alteracoes():
+            return False
+        for i in range(self.abas_centrais.count() - 1, 0, -1):   # a aba Início (0) fica
+            aba = self.abas_centrais.widget(i)
+            if isinstance(aba, EditorEmConstrucao):
+                aba.fechar_vistas3d()
+            self.abas_centrais.removeTab(i)
+            aba.deleteLater()
+        self.definir_projeto(None)
+        self.pilha_configuracoes.clear()
+        self.atualizar_estado_do_projeto()
+        self.statusBar().showMessage("Projeto fechado", 4000)
+        return True
+
     def novo_projeto(self) -> None:
         if not self.pode_descartar_alteracoes():
             return
@@ -8850,6 +9061,7 @@ class JanelaPrincipal(QMainWindow):
         r.definir_acao("armaduras.muro", self.abrir_muro)                              # P.6c5a
         r.definir_acao("armaduras.escada", self.abrir_escada)                          # P.6g3
         r.definir_acao("armaduras.detalhar", self.detalhar_elementos)                  # P.15a
+        r.definir_acao("detalhamento.armaduras", self.abrir_armaduras_da_selecao)      # pedido de 23/11/2026
         r.definir_acao("armaduras.sapata", self.abrir_sapata)                          # P.6a3b
         r.definir_acao("armaduras.alavanca", self.abrir_alavanca)                      # P.6a4d2c
         r.definir_acao("ferramentas.blocos", self.gerenciar_detalhes_tipicos)
@@ -9710,7 +9922,34 @@ class JanelaPrincipal(QMainWindow):
             if indice >= 0:
                 self.barra_topo.pavimento.setCurrentIndex(indice)
         self._selecionar_do_3d(frozenset(ids))
+        marcador = next((m for p in self._plantas() for m in p.marcadores_consistencia
+                         if m.pavimento_id == pav_id and set(m.ids) & set(ids)), None)
+        if marcador is not None:                          # 23/11/2026: a linha elástica aponta a ocorrência
+            self._apontar_erro(marcador)
         return True
+
+    def _apontar_erro(self, marcador) -> bool:
+        """23/11/2026 (Eng. Rodrigo): a planta vai para o pavimento do erro e uma linha elástica liga o marcador ao
+        cursor (Esc solta)."""
+        if marcador.pavimento_id and marcador.pavimento_id != self.pavimento_atual:
+            indice = self.barra_topo.pavimento.findData(marcador.pavimento_id)
+            if indice >= 0:
+                self.barra_topo.pavimento.setCurrentIndex(indice)
+        plantas = [p for p in self._plantas() if p.pavimento_ativo == marcador.pavimento_id]
+        for planta in plantas:
+            planta.apontar_erro(marcador.ponto)
+        return bool(plantas)
+
+    def _apontar_primeiro_erro(self) -> bool:
+        """O erro que a linha elástica aponta: o primeiro erro (depois o primeiro aviso) da planta ativa; sem nenhum
+        nela, o primeiro das outras plantas."""
+        marcadores = [m for p in self._plantas() for m in p.marcadores_consistencia if m.ponto is not None]
+        if not marcadores:
+            for planta in self._plantas():
+                planta.largar_erro()
+            return False
+        ordem = sorted(marcadores, key=lambda m: (m.severidade != "erro", m.pavimento_id != self.pavimento_atual))
+        return self._apontar_erro(ordem[0])
 
     def consistencia_da_planta(self) -> tuple[list, list] | None:
         """Refaz a lista de ocorrências e a mostra (MOD-04): erros que impedem o processamento e
@@ -9724,6 +9963,8 @@ class JanelaPrincipal(QMainWindow):
         for dock in self.paineis_inferiores():
             dock.show()
         self.painel_ocorrencias.raise_()
+        self._atualizar_marcadores()
+        self._apontar_primeiro_erro()
         mensagem = (f"Consistência: {len(impedimentos)} erro(s) que impedem o processamento, "
                     f"{len(observacoes)} observação(ões)")
         self.lista_comandos.addItem(mensagem)

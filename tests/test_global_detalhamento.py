@@ -114,9 +114,13 @@ def test_global_em_paralelo_da_o_mesmo_que_em_serie(global_com_detalhes):
             assert pp.linha(p, a) == pp.linha(r2.pilares.pilares[pid], b)
 
 
-def test_todos_os_processadores():
+def test_processadores_menos_um_e_memoria():
+    # D-560 (travamento de 23/11/2026): processadores lógicos menos um, limitado pela memória livre
     import os
-    assert eg.processos_disponiveis() == max(1, os.cpu_count() or 1)
+    from estructo import processos_trabalho as pt
+    esperado = pt.numero_de_processos(os.cpu_count(), pt.memoria_livre_mb())
+    assert eg.processos_disponiveis() == esperado
+    assert 1 <= esperado <= max(1, (os.cpu_count() or 1) - 1)
 
 
 @pytest.mark.lento

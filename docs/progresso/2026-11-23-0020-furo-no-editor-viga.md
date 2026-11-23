@@ -1,4 +1,4 @@
-# 2026-11-23 00:20 — Furo inserido no editor de armaduras da viga
+## 23/11/2026 — Furo inserido no editor de armaduras da viga
 
 Pedido do Eng. Rodrigo (22/11/2026): inserir e calcular furos livremente no editor de armaduras da viga, mesmo sem o
 furo na planta; ao inserir, perguntar se o furo também entra na planta do modelador.

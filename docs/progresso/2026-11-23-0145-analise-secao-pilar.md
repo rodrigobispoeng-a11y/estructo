@@ -1,4 +1,4 @@
-# 2026-11-23 01h45 UTC: abas «Diagrama N, M, 1/r» e «Tensão nas armaduras (ELS)» no visualizador do pilar
+## 23/11/2026 — abas «Diagrama N, M, 1/r» e «Tensão nas armaduras (ELS)» no visualizador do pilar
 
 Pedido do Eng. Rodrigo (22/11/2026, 21h15 Cuiabá), com a tela «Análise de uma seção» do TQS.
 

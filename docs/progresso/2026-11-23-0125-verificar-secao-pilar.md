@@ -1,4 +1,4 @@
-# 2026-11-23 01h25 UTC: «Verificar seção» e «Efeitos locais» no grupo Pilar do editor
+## 23/11/2026 — «Verificar seção» e «Efeitos locais» no grupo Pilar do editor
 
 Pedido do Eng. Rodrigo (22/11/2026, 21h13 Cuiabá), com as telas do TQS (Cálculo → Verificar seção, Efeitos locais).
 

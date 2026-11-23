@@ -1,4 +1,4 @@
-# 2026-11-23 00:40 — Adicionar corte, texto da faixa de estribos, editor maximizado e sem quadriculado
+## 23/11/2026 — Adicionar corte, texto da faixa de estribos, editor maximizado e sem quadriculado
 
 Pedidos do Eng. Rodrigo (23/11/2026).
 - «Adicionar corte» (grupo Viga): clique ao longo da viga; nome sugerido = letra seguinte (Enter confirma) ou nome dado;

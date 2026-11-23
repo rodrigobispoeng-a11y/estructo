@@ -1,4 +1,4 @@
-# 2026-11-23 02h10 UTC: pilar no editor de armaduras (pedidos do Eng. Rodrigo, 22/11/2026, noite)
+## 23/11/2026 — pilar no editor de armaduras (pedidos do Eng. Rodrigo, 22/11/2026, noite)
 
 Item: editor de armaduras único, grupo Pilar (PR #573, rascunho).
 

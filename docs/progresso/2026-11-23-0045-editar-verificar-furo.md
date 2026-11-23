@@ -1,4 +1,4 @@
-# 2026-11-23 00:45 — Editar e verificar furo no editor de armaduras da viga
+## 23/11/2026 — Editar e verificar furo no editor de armaduras da viga
 
 Pedidos do Eng. Rodrigo (23/11/2026): editar o furo depois de inserido (geometria, posição, formato, distância à face
 superior ou inferior); botão «Verificar furo» (a seção remanescente resiste aos esforços da seção?); o furo não pode

@@ -1,4 +1,4 @@
-# 2026-11-23 00:50 — Escolher alojamento no editor de armaduras do pilar
+## 23/11/2026 — Escolher alojamento no editor de armaduras do pilar
 
 Pedido do Eng. Rodrigo (23/11/2026): «Escolher alojamento» troca o arranjo por outro equivalente (4 ø20 → 8 ø16),
 com a equivalência além da área de aço, verificando se a nova disposição atende aos esforços solicitantes.

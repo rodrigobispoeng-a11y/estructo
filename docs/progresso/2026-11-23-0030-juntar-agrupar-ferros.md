@@ -1,4 +1,4 @@
-# 2026-11-23 00:30 — Juntar ferros e Agrupar no editor de armaduras
+## 23/11/2026 — Juntar ferros e Agrupar no editor de armaduras
 
 Pedido do Eng. Rodrigo (23/11/2026): «Juntar ferros» pede o 1º e o 2º ferro e junta com Enter ou botão direito
 (geometria e soma das quantidades, sempre na bitola maior); «Agrupar» mescla a geometria e mantém a quantidade do 1º

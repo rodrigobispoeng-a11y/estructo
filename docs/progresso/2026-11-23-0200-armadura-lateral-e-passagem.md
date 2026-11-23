@@ -1,4 +1,4 @@
-# 2026-11-23 02h00 UTC: armadura lateral da viga e cota da passagem editável no ferro do pilar
+## 23/11/2026 — armadura lateral da viga e cota da passagem editável no ferro do pilar
 
 - Viga: «Armadura lateral» no grupo Viga, com ponto inicial e final, bitola, espaçamento acima e abaixo do CG e dobra
   em cada ponta. A edição fica em `Viga.edicoes_armadura` (modo `armadura_lateral`, `juncao._armadura_lateral`); a pele

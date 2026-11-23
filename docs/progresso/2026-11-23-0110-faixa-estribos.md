@@ -1,4 +1,4 @@
-# 23/11/2026 — Viga: adicionar, dividir e editar faixa de estribos no editor
+## 23/11/2026 — Viga: adicionar, dividir e editar faixa de estribos no editor
 
 Pedido do Eng. Rodrigo: dois pontos ao longo da viga segmentam a faixa existente e criam uma faixa entre eles; um ponto
 e Enter dividem a faixa ali (a nova à direita); cada faixa se edita depois.

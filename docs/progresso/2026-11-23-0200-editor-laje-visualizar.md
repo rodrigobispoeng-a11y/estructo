@@ -1,4 +1,4 @@
-# 2026-11-23 — Editor de armaduras de lajes: Visualizar, Faixas e seletor de plantas
+## 23/11/2026 — Editor de armaduras de lajes: Visualizar, Faixas e seletor de plantas
 
 Pedidos do Eng. Rodrigo (22/11/2026, 21h40 a 21h47 Cuiabá), editor de lajes do TQS como referência.
 

@@ -223,6 +223,12 @@ def test_linha_em_ferro_no_editor(qtbot, tmp_path):
     assert next(o for o in ed.vista.doc.objetos if o.id == linha.id).primitiva is not None
 
 
+def _marca_dois(ed):
+    from estructo.desenho import comandos_documento as cd
+    o = [x for x in ed.vista.doc.objetos if x.ferro is not None][-1]
+    assert ed.vista.comando_documento(cd.editar_forma_ferro, o.id, marca=2)
+
+
 def test_renumerar_ferros_no_editor(qtbot, tmp_path):
     # P.3f: dois retos iguais desenhados com marcas 1 e 2 viram N1 e N1; a prévia lista só o que muda; Ctrl+Z volta
     from estructo_ui.janelas.renumerar_ferros import JanelaRenumerarFerros
@@ -232,6 +238,8 @@ def test_renumerar_ferros_no_editor(qtbot, tmp_path):
         ed.usar("Ferro reto")
         ed.vista.clicar_ponto((0.0, y))
         ed.vista.clicar_ponto((1.0, y))
+    # a marca automática (22/11/2026) já dá N1 ao ferro igual: a marca 2 entra à mão, como num desenho antigo
+    _marca_dois(ed)
     assert [o.ferro.marca for o in ed.vista.doc.objetos if o.ferro] == [1, 2]
     vistos = {}
 
@@ -273,6 +281,7 @@ def test_conferencia_continua_lista_e_seleciona(qtbot, tmp_path):
     assert ed.usar("Ferro reto")
     ed.vista.clicar_ponto((10.0, 1.0))
     ed.vista.clicar_ponto((11.0, 1.0))                   # mesmo ferro com a marca seguinte: aviso MESMA-FORMA
+    _marca_dois(ed)
     ids = [o.id for o in ed.vista.doc.objetos if o.ferro is not None]
     assert ed.conferencia.count() == 1
     item = ed.conferencia.item(0)

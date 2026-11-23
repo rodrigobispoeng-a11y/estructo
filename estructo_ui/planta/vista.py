@@ -996,8 +996,8 @@ class VistaPlanta(VistaDesenho2D):
             entradas = (*diferenca.criados, *diferenca.alterados, *diferenca.apagados)
             # 23/11/2026: carga da laje ou da viga mudou (lançar, mover, editar, apagar): as figuras saem iguais, mas
             # o desenho das cargas não
-            cargas = any({"cargas", "cargas_lineares"} & set(diferenca.campos_alterados(e.id))
-                         for e in diferenca.alterados)
+            cargas = any(getattr(e.antes, nome, None) != getattr(e.depois, nome, None)
+                         for e in diferenca.alterados for nome in ("cargas", "cargas_lineares"))
             if entradas and not cargas and all(e.tipo in self.TIPOS_SO_FIGURAS for e in entradas):
                 figuras = self._figuras_do_pavimento()
                 if figuras == self.figuras:

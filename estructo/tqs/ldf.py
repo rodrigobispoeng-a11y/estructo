@@ -34,7 +34,7 @@ NUMERO = r"[-+]?\d+(?:\.\d+)?"   # no LDF a vírgula separa coordenadas: decimal
 _PAR = re.compile(rf"({NUMERO})\s*,\s*({NUMERO})")
 _NO = re.compile(rf"^(\d+)\s+({NUMERO})\s*,\s*({NUMERO})$")
 _TOKEN = re.compile(r"'[^']*'|\S+")
-_APOIO_VIGA = re.compile(r"(\d+)\s*(RV\S+|AV\S+|P\S+|N)(?=\s|$)")
+_APOIO_VIGA = re.compile(r"(\d+)\s*(RV\S+|AV\S+|CV\S+|RP\S+|P\S+|N)(?=\s|$)")
 _INTEIRO = re.compile(r"^\d+$")
 _NUM = re.compile(rf"^{NUMERO}$")
 
@@ -42,7 +42,7 @@ _NUM = re.compile(rf"^{NUMERO}$")
 @dataclass(frozen=True)
 class ApoioViga:
     no: int
-    tipo: str          # "P", "RV", "AV" ou "N"
+    tipo: str          # "P", "RV", "AV", "N"; T.1: "CV" cruza a viga sem apoio, "RP" recebe o pilar que nasce nela
     ref: str           # pilar ("P1") ou viga ("V7"); "" sem apoio
 
 
@@ -64,7 +64,7 @@ class PilarLDF:
     situacao: str                  # CON, MOR, NAS ...
     apoio: str = ""                # pilar ou bloco em que nasce
     fundacao: bool = False
-    forma: str = ""                # "R" retangular, "G" poligonal
+    forma: str = ""                # "R" retangular, "C" circular (b = h = diâmetro), "G" poligonal
     b: float = 0.0                 # m
     h: float = 0.0                 # m
     angulo: float = 0.0            # graus
@@ -137,9 +137,82 @@ class LajeLDF:
 class CargaLDF:
     caso: int
     elemento: str
-    tipo: str                      # DIS, DIP, ADI
-    valor: float                   # kN/m ou kN/m²
-    nos: tuple[int, int] | None = None
+    tipo: str                      # DIS, DIP, ADI; T.1: CON (concentrada na viga), ARE (região da laje), PIL (no pilar)
+    valor: float                   # kN/m, kN/m² ou kN (CON, PIL)
+    nos: tuple[int, ...] | None = None                       # DIP: dois nós; CON: um
+    regiao: tuple[tuple[float, float], ...] | None = None    # ARE: polígono (m)
+
+
+# T.1 (D-521): valor da carga como expressão do TQS: números, `*`, `/`, `+`, `-`, parênteses e nomes da tabela de
+# cargas do edifício (TABCAR.DAT) entre aspas, seguidos ou não de PERM (só a parcela permanente) ou ACID (só a
+# acidental); sem sufixo = permanente + acidental. Ex.: `'TJVAZ15' PERM * 3.00 * 0.30+'TJVAZ15' PERM * 3.00 * 0.04`.
+_EXPR = re.compile(r"\s*(?:('[^']*')(?:\s+(PERM|ACID)\b)?|(\d*\.?\d+(?:[eE][-+]?\d+)?)|([-+*/()]))")
+
+
+def valor_expressao(texto: str, tabela: dict[str, tuple[float, float]] | None = None) -> float:
+    """Valor (na unidade do TQS, tf…) da expressão de carga; erro se ilegível ou com nome fora da tabela."""
+    itens, pos, texto = [], 0, texto.strip()
+    while pos < len(texto):
+        m = _EXPR.match(texto, pos)
+        if not m or m.end() == pos:
+            raise ValueError(f"expressão de carga ilegível: {texto!r}")
+        pos = m.end()
+        if m.group(1):
+            nome = m.group(1).strip("'").strip()
+            if tabela is None or nome not in tabela:
+                raise ValueError(f"carga '{nome}' fora da tabela de cargas do edifício")
+            perm, acid = tabela[nome]
+            itens.append({"PERM": perm, "ACID": acid}.get(m.group(2), perm + acid))
+        elif m.group(3):
+            itens.append(float(m.group(3)))
+        else:
+            itens.append(m.group(4))
+    k = 0
+
+    def fator():
+        nonlocal k
+        if k >= len(itens):
+            raise ValueError(f"expressão de carga incompleta: {texto!r}")
+        x = itens[k]
+        k += 1
+        if x == "-":
+            return -fator()
+        if x == "+":
+            return fator()
+        if x == "(":
+            v = soma()
+            if k >= len(itens) or itens[k] != ")":
+                raise ValueError(f"parêntese sem fechar: {texto!r}")
+            k += 1
+            return v
+        if isinstance(x, str):
+            raise ValueError(f"expressão de carga ilegível: {texto!r}")
+        return x
+
+    def produto():
+        nonlocal k
+        v = fator()
+        while k < len(itens) and itens[k] in ("*", "/"):
+            op = itens[k]
+            k += 1
+            w = fator()
+            v = v * w if op == "*" else v / w
+        return v
+
+    def soma():
+        nonlocal k
+        v = produto()
+        while k < len(itens) and itens[k] in ("+", "-"):
+            op = itens[k]
+            k += 1
+            w = produto()
+            v = v + w if op == "+" else v - w
+        return v
+
+    v = soma()
+    if k != len(itens):
+        raise ValueError(f"expressão de carga ilegível: {texto!r}")
+    return v
 
 
 @dataclass(frozen=True)
@@ -172,6 +245,10 @@ class PlantaLDF:
             du, dv = u - pilar.base[0], v - pilar.base[1]
             return (x0 + c * du - s * dv, y0 + s * du + c * dv)
 
+        if pilar.forma == "C":
+            r = pilar.b / 2
+            return [ponto(r * math.cos(2 * math.pi * k / 32), r * math.sin(2 * math.pi * k / 32))
+                    for k in range(32)]
         return [ponto(0, 0), ponto(pilar.b, 0), ponto(pilar.b, pilar.h), ponto(0, pilar.h)]
 
     def contorno_laje(self, laje: LajeLDF) -> list[tuple[float, float]]:
@@ -229,8 +306,9 @@ def _pares(texto):
 
 
 class _Leitor:
-    def __init__(self, fator):
+    def __init__(self, fator, tabela=None):
         self.fator = fator
+        self.tabela = tabela
         self.p = PlantaLDF()
         self.por_nome = {}
 
@@ -273,8 +351,8 @@ class _Leitor:
         apoios = []
         for m in _APOIO_VIGA.finditer(texto):
             suf = m.group(2)
-            tipo = "N" if suf == "N" else ("RV" if suf.startswith("RV") else "AV" if suf.startswith("AV") else "P")
-            ref = "" if tipo == "N" else (suf if tipo == "P" else "V" + suf[2:])
+            tipo = "N" if suf == "N" else next((k for k in ("RV", "AV", "CV", "RP") if suf.startswith(k)), "P")
+            ref = "" if tipo == "N" else (suf if tipo == "P" else ("P" if tipo == "RP" else "V") + suf[2:])
             apoios.append(ApoioViga(self.no(n, int(m.group(1))), tipo, ref))
         if _APOIO_VIGA.sub("", texto).strip() or len(apoios) < 2:
             raise ValueError(f"linha {n}: eixo da viga {nome} ilegível: {texto.strip()!r}")
@@ -356,6 +434,12 @@ class _Leitor:
         if m:
             p.forma, p.b, p.h = "R", float(m.group(1)) * CM, float(m.group(2)) * CM
             p.angulo = _palavra(n, texto[:base.start()], "ANG") or 0.0
+        elif (c := re.match(rf"C\s+({NUMERO})(?=\s)", texto)):
+            # T.1 (22/11/2026): circular, `C diâmetro BASE u,v`; BASE = nó medido do CENTRO da seção (conferido no
+            # CARDWG2.LST de um edifício real: centro do polígono de 16 lados = nó − BASE, D-520)
+            p.forma, p.b = "C", float(c.group(1)) * CM
+            p.h = p.b
+            p.angulo = _palavra(n, texto[:base.start()], "ANG") or 0.0
         elif texto.startswith("G "):
             p.forma, p.poligono = "G", _pares(texto[1:base.start()])
             if len(p.poligono) < 3:
@@ -389,25 +473,50 @@ class _Leitor:
     # --- CARGAS ---
     def carga(self, n, caso, linha):
         tokens = linha.split()
-        if len(tokens) < 3:
+        if len(tokens) < 2:
             raise ValueError(f"linha {n}: carga ilegível {linha!r}")
         nome, tipo = tokens[0], tokens[1]
         if nome not in self.por_nome:
             self.p.avisos.append(f"linha {n}: carga em {nome}, que não está na geometria")
-        if tipo in ("DIS", "ADI") and len(tokens) == 3:
-            self.p.cargas.append(CargaLDF(caso, nome, tipo, _num(n, tokens[2]) * self.fator))
-        elif tipo == "DIP" and len(tokens) == 5:
-            if not (_INTEIRO.match(tokens[2]) and _INTEIRO.match(tokens[3])):
-                raise ValueError(f"linha {n}: nós da carga DIP de {nome} ilegíveis")
-            nos = (self.no(n, int(tokens[2])), self.no(n, int(tokens[3])))
-            self.p.cargas.append(CargaLDF(caso, nome, tipo, _num(n, tokens[4]) * self.fator, nos))
+        resto = linha.split(None, 2)[2] if len(tokens) > 2 else ""
+        nos, regiao = None, None
+        if tipo in ("DIS", "ADI"):
+            expr = resto
+        elif tipo in ("DIP", "CON"):
+            k = 2 if tipo == "DIP" else 1
+            if len(tokens) < 3 + k or not all(_INTEIRO.match(x) for x in tokens[2:2 + k]):
+                raise ValueError(f"linha {n}: nós da carga {tipo} de {nome} ilegíveis")
+            nos = tuple(self.no(n, int(x)) for x in tokens[2:2 + k])
+            expr = linha.split(None, 2 + k)[2 + k]
+        elif tipo == "ARE":
+            m = re.search(r"(?:^|(?<=[\s;]))VAL\s+(.*)$", resto)
+            regiao = tuple(_pares(resto[:m.start()] if m else resto))
+            if not m or len(regiao) < 3:
+                self.p.avisos.append(f"linha {n}: carga ARE de {nome} sem polígono ou sem VAL; não lida")
+                return
+            if regiao[0] == regiao[-1]:
+                regiao = regiao[:-1]
+            expr = m.group(1)
+        elif isinstance(self.por_nome.get(nome), PilarLDF):
+            tipo, expr = "PIL", linha.split(None, 1)[1]       # T.1: concentrada no pilar, `P12 0.98` (tf)
         else:
             self.p.avisos.append(f"linha {n}: carga {tipo} de {nome} não lida")
+            return
+        try:
+            valor = valor_expressao(expr, self.tabela)
+        except (ValueError, ZeroDivisionError) as erro:
+            self.p.avisos.append(f"linha {n}: carga {tipo} de {nome} não lida ({erro})")
+            return
+        self.p.cargas.append(CargaLDF(caso, nome, tipo, valor * self.fator, nos, regiao))
 
 
-def ler_ldf(conteudo: bytes | str, fator_tf_kn: float) -> PlantaLDF:
-    """Planta de fôrmas do LDF, em m e kN. `fator_tf_kn` é o do caso (D-17, 9,80665)."""
-    leitor = _Leitor(validar_fator(fator_tf_kn))
+def ler_ldf(conteudo: bytes | str, fator_tf_kn: float,
+            tabela_cargas: dict[str, tuple[float, float]] | None = None, tolerante: bool = False) -> PlantaLDF:
+    """Planta de fôrmas do LDF, em m e kN. `fator_tf_kn` é o do caso (D-17, 9,80665). `tabela_cargas`: nome →
+    (permanente, acidental) da tabela de cargas do edifício (TABCAR.DAT), na unidade do TQS, para as cargas dadas
+    por nome (T.1). `tolerante` (importação de edifício, T.1): a linha de elemento que não se consegue ler vira aviso
+    (o elemento fica fora) em vez de erro; erros de estrutura do arquivo continuam erro."""
+    leitor = _Leitor(validar_fator(fator_tf_kn), tabela_cargas)
     secao, caso, viu_geometria, em_bloco = None, 0, False, False
     for n, linha in _linhas_logicas(texto_de_bytes(conteudo)):
         palavra = linha.split()[0]
@@ -431,17 +540,22 @@ def ler_ldf(conteudo: bytes | str, fator_tf_kn: float) -> PlantaLDF:
         if palavra == "FIM" and not em_bloco:
             secao = None
             continue
-        if secao == "g":
-            if palavra == "BLOCO":
-                em_bloco = True
-            elif palavra == "FBL":
-                em_bloco = False
-            elif not em_bloco:
-                leitor.geometria(n, linha)
-        elif secao == "d":
-            leitor.dimensoes(n, linha)
-        elif secao == "c":
-            leitor.carga(n, caso, linha)
+        try:
+            if secao == "g":
+                if palavra == "BLOCO":
+                    em_bloco = True
+                elif palavra == "FBL":
+                    em_bloco = False
+                elif not em_bloco:
+                    leitor.geometria(n, linha)
+            elif secao == "d":
+                leitor.dimensoes(n, linha)
+            elif secao == "c":
+                leitor.carga(n, caso, linha)
+        except ValueError as erro:
+            if not tolerante:
+                raise
+            leitor.p.avisos.append(f"{erro}; não importado")
     if not viu_geometria:
         raise ValueError("LDF sem geometria")
     if secao is not None:

@@ -865,7 +865,7 @@ elemento, detalhe, prancha e memorial.
 padrão de cada tipo de elemento no edifício-modelo e fluxo de emissão (13.6, G11A: folhas, lista de emissão,
 revisões). Não depende do G04 a G10.
 
-**Fontes aceitas** (CLAUDE.md: só formatos textuais documentados e DXF; nada de decifrar arquivo proprietário):
+**Fontes aceitas** (CLAUDE.md; desde 22/11/2026 o binário do TQS pode ser lido onde o texto não cobre, conferido contra o texto):
 - **LDF** das plantas (arquivo textual de fôrmas do Modelador Estrutural), já lido para o Mod-Padrão (K.7a, K.7b, D-98).
   É o caminho principal da geometria, porque traz nós, eixos, seções e situações exatas.
 - **DXF da planta de fôrmas** (F_2_2), lido pelas camadas do `LAYERST.DAT` de fôrmas (VIGAS, PILARES, NOMEPIL, EIXOS...)
@@ -1223,7 +1223,7 @@ Antes de comparar edifícios (CT-06 em diante), modelos mínimos no TQS que isol
 | ID | Decisão | Recomendação |
 |---|---|---|
 | D-01 | Começar como complemento do TQS ou substituí-lo desde o início | **Decidido em 05/11/2026: complemento primeiro (R1); análise própria a partir do R3** |
-| D-02 | Público | **Revisto em 07/11/2026: uso comercial** (antes: uso próprio e depois código aberto, 05/11/2026) |
+| D-02 | Público | **Revisto em 22/11/2026: uso interno do escritório**, mantidas as regras de licença de dependências para não fechar a porta a uma venda (antes: uso comercial, 07/11/2026; uso próprio e depois código aberto, 05/11/2026) |
 | D-07 | Licença | **Revisto em 07/11/2026: proprietária, uso comercial** (arquivo `LICENSE`); a GPL-3.0 de 05/11/2026 foi abandonada, e com ela o LibreDWG |
 | D-03 | Resolução de colisão automática ou assistida | **Decidido em 05/11/2026: assistida, com menu de avisos e proposta automática por situação (12.4)** |
 | D-04 | Formatos de saída | **Decidido em 05/11/2026: DWG, DXF, PDF e IFC obrigatórios**; biblioteca DWG por ADR no G03. **Revisto em 14/11/2026 (Eng. Rodrigo, ADR-0013): exportação só em DXF e PDF; sem DWG** |

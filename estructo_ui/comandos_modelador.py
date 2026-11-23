@@ -85,6 +85,7 @@ class ComandosModelador:
         r.definir_acao("fundacoes.estacas", lambda: self.iniciar_ponto("estaca"))
         r.definir_acao("fundacoes.cota", self.cota_fundacao)
         r.definir_acao("fundacoes.importar", self.importar_fundacao)
+        r.definir_acao("bim.importar_tqs", self.importar_tqs)      # T.1 (22/11/2026)
         # lote 4: Lajes
         r.definir_acao("lajes.vinculacoes", self.vinculacoes_das_lajes)
         r.definir_acao("lajes.furo_capa", lambda: j.iniciar_abertura("Furo em laje"))
@@ -513,6 +514,52 @@ class ComandosModelador:
         pav_id = pilar.nasce_pavimento_id if pilar is not None else self.j.pavimento_atual
         return self.executar("Importar", lambda: cmd.sapatas_do_sapatacalc(e, pav_id, dados))
 
+    # --- TQS › Importar do TQS (T.1, pedido de 22/11/2026) -----------------------------------------------------------
+    def pedir_importacao_tqs(self, fck: float):
+        """Gancho dos testes: (EdificioPasta conferido, nome, fck) ou None se cancelado."""
+        from estructo_ui.janelas.importar_tqs import DialogoImportarTQS
+        dialogo = DialogoImportarTQS(fck, pai=self.j)
+        return dialogo.resultado() if dialogo.exec() else None
+
+    def importar_tqs(self) -> bool:
+        """Cria no projeto um edifício novo com as plantas, os pilares, as vigas, as lajes, as escadas e as cargas de
+        um edifício do TQS (pasta). Ctrl+Z na aba Projeto (configurações) desfaz, como criar edifício."""
+        from datetime import date
+        from estructo.tqs.edificio_pasta import importar
+        from estructo_ui.janelas.edificio import AdicionarEdificio
+        j = self.j
+        if j.projeto is None:
+            self.avisar("Importar do TQS: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            return False
+        e_atual = j._edificio_de_trabalho()
+        pedido = self.pedir_importacao_tqs(e_atual.fck if e_atual is not None else 30.0)
+        if pedido is None:
+            return False
+        lido, nome, fck = pedido
+        nomes = {e.nome for e in j.projeto.edificios}
+        base, n = nome, 2
+        while nome in nomes:
+            nome, n = f"{base} ({n})", n + 1
+        try:
+            edificio, avisos = importar(lido, fck, nome)
+        except (OSError, ValueError) as erro:
+            self.avisar(f"Importar do TQS: {erro}")
+            return False
+        j._configurar(AdicionarEdificio(j.projeto, edificio, data=date.today().strftime("%d/%m/%Y")))
+        novo = j.projeto.edificios[-1]
+        pavs = sorted(novo.pavimentos, key=lambda p: p.cota)
+        alvo = next((p for p in pavs if p.tipo != "Fundação"), pavs[0] if pavs else None)
+        if alvo is not None:
+            from estructo_ui.navegador import alvo_do_item
+            j.abrir_editor(alvo_do_item(("pavimento", novo.id, alvo.id), j._rotulos))
+            indice = j.barra_topo.pavimento.findData(alvo.id)
+            if indice >= 0:
+                j.barra_topo.pavimento.setCurrentIndex(indice)
+        self.avisar(f"{novo.nome} importado do TQS ({len(novo.pavimentos)} plantas)", 6000)
+        self.mostrar_consulta(f"Importar do TQS: {novo.nome}", resumo_importacao(novo, avisos),
+                              f"Pasta lida: {lido.pasta}. Nada foi gravado na pasta do TQS.")
+        return True
+
     # --- Ver › Consultar --------------------------------------------------------------------------------------------
     def area_e_cg(self) -> bool:
         from estructo.modelo import consultas_planta as cq
@@ -703,3 +750,20 @@ class ComandosModelador:
 def cm_nome(edificio, ident: str) -> str:
     from estructo.modelo import comandos as cm
     return getattr(cm.localizar(edificio, ident)[3], "nome", ident)
+
+
+def resumo_importacao(edificio, avisos: list[str]) -> list[tuple[str, str]]:
+    """Relatório da importação do TQS (rótulo, valor) para a janela de consulta: uma linha por planta com as
+    contagens, o total de pilares e os avisos numerados (T.1)."""
+    linhas = []
+    for p in sorted(edificio.pavimentos, key=lambda p: p.cota):
+        pilares = sum(1 for x in edificio.pilares if x.nasce_pavimento_id == p.id)
+        cargas = (sum(len(v.cargas) for v in p.vigas) + sum(len(lj.cargas) + len(lj.cargas_lineares) for lj in p.lajes)
+                  + len(p.cargas_pontuais))
+        rep = f" × {p.repeticoes}" if p.repeticoes > 1 else ""
+        linhas.append((f"{p.nome} ({p.tipo}, cota {p.cota:.2f} m, altura {p.altura:.2f} m{rep})",
+                       f"{len(p.vigas)} vigas, {len(p.lajes)} lajes, {len(p.escadas)} escadas, {pilares} pilares "
+                       f"nascendo, {cargas} cargas"))
+    linhas.append(("Total", f"{len(edificio.pilares)} pilares"))
+    linhas += [(f"Aviso {k}", a) for k, a in enumerate(avisos, start=1)]
+    return linhas

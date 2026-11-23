@@ -140,8 +140,11 @@ def test_carga_parcial_e_apoio_declarado(importado):
     e, avisos = importado
     topo = _pav(e, "Topo")
     vt2 = next(v for v in topo.vigas if v.nome == "VT2")
-    # DIP 4→6 cobre só o primeiro trecho de uma viga sem divisão: não importada, com aviso
-    assert vt2.cargas == [] and any("VT2: carga DIP (4, 6) cobre só parte" in a for a in avisos)
+    # DIP 4→6 cobre só o primeiro trecho de uma viga sem divisão. Desde o T.1 (D-521) entra como carga com trecho
+    # (D-467): nó 4 em (0; 4), nó 6 em (2,5; 4), eixo da VT2 de (0; 4) a (5; 4) → trecho de 0 a 2,5 m;
+    # 0,50 tf/m × 9,80665 = 4,903325 kN/m, permanente (caso 3)
+    assert [(c.natureza, c.valor, c.trecho) for c in vt2.cargas] == [
+        ("Permanente", pytest.approx(0.50 * FATOR), pytest.approx((0.0, 2.5)))]
     vt3 = next(v for v in topo.vigas if v.nome == "VT3")
     ids = {v.nome: v.id for v in topo.vigas}
     assert vt3.apoios == [ids["VT1"], ids["VT2"]]               # 5AVT1 (no pedaço VT1) e 6AVT2
@@ -359,6 +362,7 @@ def test_lance_vira_escada():
     plantas = [PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(ESCADA, FATOR))]
     e, avisos = edificio_de_ldf("Teste", plantas, 25.0)
     (esc,) = e.pavimentos[0].escadas
+    assert esc.nome == "E1"  # T.1: título da laje do lance, como na fôrma do TQS
     assert [c for q in esc.pontos for c in q] == pytest.approx([0.0, 0.5, 1.75, 0.5])
     assert (esc.largura, esc.espelho, esc.piso, esc.espessura) == pytest.approx((1.0, 0.175, 0.25, 0.12))
     assert (esc.desnivel_inicio, esc.desnivel_fim) == pytest.approx((1.40, 0.0))
@@ -366,7 +370,7 @@ def test_lance_vira_escada():
     assert not any("LE: escada" in a for a in avisos)
     # só o aviso de conforto (Blondel, decisão de 12/11/2026): 2 × 17,5 + 25 = 60 cm, abaixo de 63
     assert [p.mensagem for p in validar(Projeto(obra=Obra("Teste"), edificios=[e])) if "escadas" in p.caminho] == [
-        "LE: conforto (Blondel) 2e + p = 60.0 cm, fora de 63 a 65 cm."]
+        "E1: conforto (Blondel) 2e + p = 60.0 cm, fora de 63 a 65 cm."]
 
 
 def test_lance_sem_dfs_fica_fora():

@@ -110,6 +110,9 @@ class VigaEntrada:
     # viga inclinada (rampa, exemplo VR3 do escritório, 18/11/2026): ângulo do eixo com a horizontal (rad, positivo
     # subindo do primeiro para o último ponto); as abscissas s já estão em verdadeira grandeza (`em_verdadeira_grandeza`)
     inclinacao: float = 0.0
+    # «Adicionar corte» do editor de armaduras (Eng. Rodrigo, 23/11/2026): ((s em m na elevação do detalhe, nome), ...)
+    # dos cortes pedidos além dos automáticos
+    cortes_extras: tuple = ()
 
     def secao(self, s: float) -> tuple[float, float]:
         """(b, h) em m na abscissa s (na mudança, a seção que começa ali)."""
@@ -405,7 +408,9 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str) -> VigaEntrada:
     ent = montar_entrada(viga.id, viga.nome, viga.b, viga.h, [tuple(p) for p in viga.pontos], pilares, vigas,
                          furos, viga.protendida, secoes_ao_longo(viga),
                          _pilares_que_continuam(edificio, pavimento_id, figuras))
-    return em_verdadeira_grandeza(ent, inclinacao_da_viga(viga, ent.comprimento))
+    ent = em_verdadeira_grandeza(ent, inclinacao_da_viga(viga, ent.comprimento))
+    extras = tuple((float(c["s"]), str(c.get("nome") or "")) for c in getattr(viga, "cortes_extras", None) or ())
+    return dataclasses.replace(ent, cortes_extras=extras) if extras else ent
 
 
 def inclinacao_da_viga(viga, comprimento_planta: float) -> float:

@@ -92,6 +92,18 @@ class Ferro:
     # a chamada mostra só a posição «N4» (pedido do Eng. Rodrigo, 22/11/2026 13h29 Cuiabá: o reforço do shaft na planta
     # da laje fica com o ferro e a posição; as informações completas vão no detalhe ampliado abaixo da planta)
     chamada_so_marca: bool = False
+    # inserir ferro pela face (pedido do Eng. Rodrigo, 22/11/2026): o ferro desenhado na elevação é a VISTA de outro,
+    # a cópia cotada acima ou abaixo (`vinculo` = id dela). A vista não conta na tabela; mexer numa leva a outra junto
+    vinculo: str = ""
+    # o ferro traz as medidas de cada trecho (externas, cm) e a chamada, saídas dele mesmo: acompanham grips e edição
+    cotas_trechos: bool = False
+    # janela «Dados de armadura de flexão» do ferro de laje (pedido do Eng. Rodrigo, 22/11/2026, como a do TQS): ferro
+    # em nervura, dobra de suspensão, cota da ponta, fator de alternância e texto adicional (sai no fim da chamada)
+    nervura: bool = False
+    dobra_suspensao: bool = False
+    cotar_ponta: bool = False
+    alternancia: float = 0.0
+    texto_adicional: str = ""
     # laje nervurada (fatia 6 de lajes, 22/11/2026, D-500): a faixa conta as nervuras e «C/NERV» substitui o espaçamento
     # na chamada e no texto da faixa (TQS: «2 x 25 P2 6.3 C/NERV C=500», 25 nervuras com 2 barras; `grupos` = barras
     # por nervura)
@@ -155,6 +167,8 @@ def validar_ferro(f: Ferro) -> list[str]:
         erros.append("so_relacao deve ser sim ou não")
     if not isinstance(f.forma_desenhada, bool):
         erros.append("forma_desenhada deve ser sim ou não")
+    if not isinstance(f.vinculo, str) or not isinstance(f.cotas_trechos, bool):
+        erros.append("vínculo do ferro deve ser texto e cotas_trechos sim ou não")
     if f.chamada is not None and not _ponto_ok(f.chamada):
         erros.append("posição da chamada do ferro inválida")
     if f.arcos is not None and not (isinstance(f.arcos, (list, tuple)) and all(
@@ -221,6 +235,64 @@ def mover_grip(f: Ferro, indice: int, ponto) -> None:
     if ini:
         c = ini
         _girar_gancho(pts, antes, c, c + 1, range(0, c))
+    f.pontos = pts
+
+
+def mover_grip_alinhado(f: Ferro, indice: int, ponto) -> None:
+    """Grip do ferro no editor (pedido do Eng. Rodrigo, 22/11/2026): o vértice anda só na direção da própria barra,
+    estica ou encurta sem entortar. Corpo = o eixo sem os ganchos (o gancho anda inteiro com o canto dele).
+    - barra reta: a ponta anda no alinhamento;
+    - ponta de perna: a perna estica na própria direção; no U (primeiro e último trechos paralelos, voltados para o
+      mesmo lado), as duas pernas esticam juntas;
+    - canto: o canto e a perna do lado dele andam na direção do trecho do outro lado (o U fica mais comprido; a perna
+      editada sozinha é pelo duplo clique, na janela do ferro).
+    Estribo fechado e pontas da faixa: como o `mover_grip`."""
+    n = len(f.pontos)
+    if f.fechada or (f.faixa is not None and indice in (n, n + 1)) or n < 2:
+        mover_grip(f, indice, ponto)
+        return
+    if not 0 <= indice < n:
+        raise ValueError(f"o ferro não tem o vértice {indice}")
+    ini, fim = f.pontas_gancho if f.ganchos_no_eixo else (0, 0)
+    corpo = list(range(ini, n - fim))
+    if len(corpo) < 2:
+        mover_grip(f, indice, ponto)
+        return
+    k = ini if indice < ini else (n - 1 - fim if indice > n - 1 - fim else indice)
+    pts = [tuple(p) for p in f.pontos]
+    alvo = (float(ponto[0]), float(ponto[1]))
+    desloc = (alvo[0] - pts[indice][0], alvo[1] - pts[indice][1])
+
+    def unit(a, b):
+        dx, dy = pts[b][0] - pts[a][0], pts[b][1] - pts[a][1]
+        m = math.hypot(dx, dy)
+        return (dx / m, dy / m) if m > 1e-12 else (0.0, 0.0)
+
+    def andar(indices, u, d):
+        for j in indices:
+            pts[j] = (pts[j][0] + u[0] * d, pts[j][1] + u[1] * d)
+    primeiro, ultimo = corpo[0], corpo[-1]
+    lado_ini, lado_fim = list(range(0, primeiro + 1)), list(range(ultimo, n))
+    if k in (primeiro, ultimo):
+        inicio = k == primeiro
+        u = unit(corpo[1], primeiro) if inicio else unit(corpo[-2], ultimo)       # para fora da barra
+        d = desloc[0] * u[0] + desloc[1] * u[1]
+        andar(lado_ini if inicio else lado_fim, u, d)
+        if len(corpo) >= 4:
+            u1, u2 = unit(corpo[1], primeiro), unit(corpo[-2], ultimo)
+            if u1[0] * u2[0] + u1[1] * u2[1] > 1 - 1e-6:                      # U: as duas pernas juntas
+                andar(lado_fim if inicio else lado_ini, u2 if inicio else u1, d)
+    else:
+        pos = corpo.index(k)
+        perto_do_inicio = pos <= (len(corpo) - 1) / 2
+        if perto_do_inicio:
+            u = unit(corpo[pos + 1], k)                    # do trecho do outro lado, para fora
+            lado = list(range(0, k + 1))
+        else:
+            u = unit(corpo[pos - 1], k)
+            lado = list(range(k, n))
+        d = desloc[0] * u[0] + desloc[1] * u[1]
+        andar(lado, u, d)
     f.pontos = pts
 
 
@@ -482,7 +554,8 @@ def texto_chamada(f: Ferro, convencao: str = "externas", formato: str = "") -> s
         if fx is not None and f.por_nervura:
             s = " C/NERV"
         cc = "VAR" if getattr(f, "comprimento_variavel", False) else f"{c:d}"
-        return f"{_quantidade_escritorio(f)} N{f.marca} ø {texto_bitola(f.bitola)}{s} C={cc}"
+        extra = f" {f.texto_adicional.strip()}" if getattr(f, "texto_adicional", "").strip() else ""
+        return f"{_quantidade_escritorio(f)} N{f.marca} ø {texto_bitola(f.bitola)}{s} C={cc}{extra}"
     if formato == FORMATO_FAMILIA:
         fx = faixa_de(f)
         s = f" C/{numero_familia(fx.espacamento * 100)}" if fx is not None else ""
@@ -613,12 +686,56 @@ def formato_dos_ferros(doc) -> str:
     return ap.get("formato_ferros", ap.get("formato", ""))
 
 
+def textos_das_cotas(f: Ferro, escala: float) -> list:
+    """A medida externa de cada trecho (cm inteiros, meio cm para cima, D-139) do lado de fora da forma, paralela ao
+    trecho, como os croquis da prancha; os trechos do gancho no eixo não se cotam."""
+    from estructo.desenho import forma_ferro as ff
+    mm = escala / 1000.0
+    altura = _altura("texto.corrente")
+    pts = f.pontos
+    if len(pts) < 3:
+        return []
+    cx = sum(p[0] for p in pts) / len(pts)
+    cy = sum(p[1] for p in pts) / len(pts)
+    saida = []
+    for t in ff.trechos(f):
+        if t.gancho:
+            continue
+        a, b = pts[t.indice], pts[(t.indice + 1) % len(pts)]
+        ang = _angulo_legivel(_unit(a, b))
+        nrm = (-math.sin(ang), math.cos(ang))
+        meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        if (meio[0] - cx) * nrm[0] + (meio[1] - cy) * nrm[1] >= -1e-9:
+            d = AFASTAMENTO_TEXTO_MM * mm
+        else:
+            d = -(AFASTAMENTO_TEXTO_MM + altura) * mm
+        saida.append(_texto(f"{math.floor(t.medida_cm + 0.5 + 1e-6):d}", (meio[0] + nrm[0] * d, meio[1] + nrm[1] * d), ang,
+                            altura))
+    return saida
+
+
 def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
     """O que se desenha do ferro na escala 1:`escala`: eixo com as dobras, a faixa (linha, marcadores e o texto
     "n N ø C/s" ao longo dela) e a chamada no meio do trecho reto mais longo, acima dele. Textos em mm de papel."""
     from estructo.desenho.detalhes_tipicos import Primitiva
     if f.so_relacao:                            # Q.9g2: só na relação, o desenho é o do app da família
         return Representacao([], [], [])
+    if f.cotas_trechos:
+        # as medidas por fora da forma e a chamada numa linha do lado de dentro do trecho mais longo (não se cruzam)
+        mm = escala / 1000.0
+        altura = _altura("texto.corrente")
+        chamada = None
+        if len(f.pontos) >= 2:
+            a, b = max(zip(f.pontos, f.pontos[1:]), key=lambda ab: math.dist(*ab))
+            cy = sum(p[1] for p in f.pontos) / len(f.pontos)
+            meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+            if cy <= meio[1] + 1e-12 or len(f.pontos) < 3:          # dentro é para baixo (ou barra reta: embaixo)
+                chamada = (meio[0], meio[1] - (AFASTAMENTO_TEXTO_MM + altura) * mm)
+            else:
+                chamada = (meio[0], meio[1] + (AFASTAMENTO_TEXTO_MM + altura) * mm)
+        rep = representacao(dataclasses.replace(f, cotas_trechos=False, chamada=chamada, chamada_uma_linha=True),
+                            escala, FORMATO_ESCRITORIO)
+        return Representacao(rep.eixo, rep.faixa, textos_das_cotas(f, escala) + [t for t in rep.textos])
     mm = escala / 1000.0
     familia = formato == FORMATO_FAMILIA
     # formato da família: cantos vivos, como o croqui do app (D-157 c, aprovada em 13/11/2026); o comprimento não muda

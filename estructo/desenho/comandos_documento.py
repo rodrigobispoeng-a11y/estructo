@@ -24,6 +24,7 @@ orientação como na planta. Cota amarrada a elemento (âncora) não existe num 
 from __future__ import annotations
 
 import copy
+import dataclasses
 import math
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -347,8 +348,10 @@ def estender(doc: dd.DocumentoDesenho, ids: Iterable[str], caixa, dx: float, dy:
     return _alterar(doc, "Estender", _escolhidos(doc, ids), lambda o: _transformar(o, prim, anot, anda))
 
 
-def mover_vertice(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto) -> DiferencaDocumento:
-    """Grip de vértice: o ponto `indice` do objeto vai para `ponto`. No círculo e no arco o único ponto é o centro."""
+def _mover_vertice_so(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto, alinhado: bool = False) -> DiferencaDocumento:
+    """Grip de vértice: o ponto `indice` do objeto vai para `ponto`. No círculo e no arco o único ponto é o centro.
+    `alinhado` (o editor de armaduras, 22/11/2026): o ferro estica ou encurta na própria direção
+    (`ferro_desenho.mover_grip_alinhado`)."""
     (_, obj), = _escolhidos(doc, [ident])
     _sem_ancoras(obj)
     if obj.tabela is not None:                 # P.3g2: um grip só, a origem
@@ -366,7 +369,7 @@ def mover_vertice(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto) -> D
                 and 0 <= indice < len(fdz.pontos_do_grip(obj.ferro))):
             raise ComandoRecusado(f"o objeto não tem o vértice {indice}")
         depois = copy.deepcopy(obj)
-        fdz.mover_grip(depois.ferro, indice, ponto)
+        (fdz.mover_grip_alinhado if alinhado else fdz.mover_grip)(depois.ferro, indice, ponto)
         _conferir_declarado(obj.ferro, depois.ferro)
         erros = fdz.validar_ferro(depois.ferro)
         if erros:
@@ -391,7 +394,7 @@ def mover_vertice(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto) -> D
                               alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),))
 
 
-def editar_ferro(doc: dd.DocumentoDesenho, ident: str, **campos) -> DiferencaDocumento:
+def _editar_ferro_so(doc: dd.DocumentoDesenho, ident: str, **campos) -> DiferencaDocumento:
     """Troca propriedades de um ferro (bitola, aço, marca, quantidade, faixa, pino, uso, pontos...). Recusa campo que
     o ferro não tem e ferro que deixaria de ser válido. Sem mudança, diferença vazia."""
     from estructo.desenho import ferro_desenho as fd
@@ -717,3 +720,113 @@ class HistoricoDocumento:
         self._aplicar_validando(dif)
         self.desfazer_pilha.append(self.refazer_pilha.pop())
         return dif
+
+
+# os campos a mais do ferro de laje na mesma janela do ferro (pedido do Eng. Rodrigo, 22/11/2026)
+CAMPOS_LAJE = ("grupos", "nervura", "dobra_suspensao", "faixa_desenhada", "cotar_ponta", "comprimento_variavel",
+               "alternancia", "texto_adicional")
+
+
+def _editar_forma_ferro_so(doc: dd.DocumentoDesenho, ident: str, bitola: float | None = None, aco: str | None = None,
+                       medidas: dict | None = None, dobras: list | None = None, deslocar=None,
+                       **campos) -> DiferencaDocumento:
+    """Janela «Editar ferro» do duplo clique (pedido do Eng. Rodrigo, 22/11/2026): outra bitola ou aço (o gancho no eixo
+    se refaz pela norma e as medidas externas ficam, `forma_ferro.com_barra`), a medida dos trechos ({índice: cm},
+    `forma_ferro.com_medidas`), dobras novas pelas pontas ([(ponta, ângulo, cm)], `forma_ferro.com_dobras`, aplicadas
+    antes da bitola e das medidas, que contam os trechos já com elas), `deslocar` = (dx, dy) em m do documento depois
+    das medidas (a cota da passagem pelo piso do pilar, 22/11/2026, prende a outra ponta) e os outros campos do
+    `editar_ferro` (marca, quantidade, faixa, pino). Um comando só, com desfazer."""
+    from estructo.desenho import ferro_desenho as fd
+    from estructo.desenho import forma_ferro as ff
+    (_, obj), = _escolhidos(doc, [ident])
+    if obj.ferro is None:
+        raise ComandoRecusado("o objeto não é um ferro")
+    estranhos = set(campos) - {"marca", "quantidade", "faixa", "pino", *CAMPOS_LAJE}
+    if estranhos:
+        raise ComandoRecusado(f"a janela do ferro não troca {', '.join(sorted(estranhos))}")
+    try:
+        base = ff.com_dobras(obj.ferro, dobras) if dobras else obj.ferro
+        novo = ff.com_barra(base, bitola, aco, campos.pop("pino") if "pino" in campos else ...)
+        if medidas:
+            novo = ff.com_medidas(novo, {int(k): float(v) for k, v in medidas.items()})
+        if deslocar is not None and (deslocar[0] or deslocar[1]):
+            dx, dy = float(deslocar[0]), float(deslocar[1])
+            novo.pontos = [(x + dx, y + dy) for x, y in novo.pontos]
+    except ValueError as erro:
+        raise ComandoRecusado(str(erro)) from erro
+    for k, v in campos.items():
+        setattr(novo, k, copy.deepcopy(v))
+    erros = fd.validar_ferro(novo)
+    if erros:
+        raise ComandoRecusado("; ".join(erros))
+    depois = copy.deepcopy(obj)
+    depois.ferro = novo
+    if depois == obj:
+        return DiferencaDocumento("Editar ferro", doc.id)
+    return DiferencaDocumento(f"Editar ferro N{novo.marca}", doc.id,
+                              alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),))
+
+
+# --- ferro e a vista dele na elevação, vinculados (pedido do Eng. Rodrigo, 22/11/2026) -------------------------------
+CAMPOS_DO_VINCULO = ("bitola", "aco", "pino", "uso", "fechada", "marca", "quantidade", "tipo", "ganchos_no_eixo",
+                     "pontas_gancho", "comprimento_cm", "ampliacao")
+
+
+def _parceiro(doc: dd.DocumentoDesenho, obj: dd.ObjetoDesenho):
+    """O ferro vinculado a `obj` (a cópia cotada da vista, ou a vista da cópia); None se não há."""
+    f = obj.ferro
+    if f is None:
+        return None
+    if f.vinculo:
+        return next((o for o in doc.objetos if o.id == f.vinculo and o.ferro is not None), None)
+    return next((o for o in doc.objetos if o.ferro is not None and o.ferro.vinculo == obj.id), None)
+
+
+def _com_vinculo(doc: dd.DocumentoDesenho, dif: DiferencaDocumento) -> DiferencaDocumento:
+    """Acrescenta à diferença o ferro vinculado de cada ferro alterado: a mesma forma, deslocada como estava, e os
+    mesmos dados da barra (um passo só de desfazer)."""
+    extras = []
+    mexidos = {e.id for e in dif.alterados}
+    for e in dif.alterados:
+        antes, depois = e.antes, e.depois
+        if antes is None or depois is None or antes.ferro is None or depois.ferro is None:
+            continue
+        par = _parceiro(doc, antes)
+        if par is None or par.id in mexidos:
+            continue
+        dx = par.ferro.pontos[0][0] - antes.ferro.pontos[0][0]
+        dy = par.ferro.pontos[0][1] - antes.ferro.pontos[0][1]
+        novo = copy.deepcopy(par)
+        for campo in CAMPOS_DO_VINCULO:
+            setattr(novo.ferro, campo, copy.deepcopy(getattr(depois.ferro, campo)))
+        novo.ferro.pontos = [(x + dx, y + dy) for x, y in depois.ferro.pontos]
+        if novo != par:
+            extras.append(EntradaDocumento(par.id, antes=copy.deepcopy(par), depois=novo))
+            mexidos.add(par.id)
+    if not extras:
+        return dif
+    return dataclasses.replace(dif, alterados=tuple(dif.alterados) + tuple(extras))
+
+
+def mover_vertice(doc, *args, **kwargs) -> DiferencaDocumento:
+    """`_mover_vertice_so` e o ferro vinculado junto (`_com_vinculo`)."""
+    return _com_vinculo(doc, _mover_vertice_so(doc, *args, **kwargs))
+
+
+mover_vertice.__doc__ = (_mover_vertice_so.__doc__ or "") + "\n\n    O ferro vinculado (vista na elevação ou cópia cotada) acompanha."
+
+
+def editar_ferro(doc, *args, **kwargs) -> DiferencaDocumento:
+    """`_editar_ferro_so` e o ferro vinculado junto (`_com_vinculo`)."""
+    return _com_vinculo(doc, _editar_ferro_so(doc, *args, **kwargs))
+
+
+editar_ferro.__doc__ = (_editar_ferro_so.__doc__ or "") + "\n\n    O ferro vinculado (vista na elevação ou cópia cotada) acompanha."
+
+
+def editar_forma_ferro(doc, *args, **kwargs) -> DiferencaDocumento:
+    """`_editar_forma_ferro_so` e o ferro vinculado junto (`_com_vinculo`)."""
+    return _com_vinculo(doc, _editar_forma_ferro_so(doc, *args, **kwargs))
+
+
+editar_forma_ferro.__doc__ = (_editar_forma_ferro_so.__doc__ or "") + "\n\n    O ferro vinculado (vista na elevação ou cópia cotada) acompanha."

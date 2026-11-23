@@ -156,12 +156,20 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
                                  aco_estribo=aco_do_estribo(t.phi_t),
                                  arranjo=None if circular else (arr.nx, arr.ny),
                                  forma="circular" if circular else "retangular", bitola_canto_mm=canto,
-                                 origem=(0.0, 0.0) if circular else origem_do_lance(pilar, lance.b, h)),
+                                 origem=(0.0, 0.0) if circular else origem_do_lance(pilar, lance.b, h),
+                                 **_grampos_do_editor(pilar, lance_id)),
                     cobrimento_do_pilar(edificio, ocorrencia)))
     cobs = {round(c, 6) for _, c in out}
     if len(cobs) > 1:
         raise ArmacaoNaoCoberta(f"{pilar.nome}: cobrimento diferente entre os lances (U.13e)")
     return [la for la, _ in out], out[0][1]
+
+
+def _grampos_do_editor(pilar, lance_id: str) -> dict:
+    """Os campos do `LanceArmacao` com os grampos pedidos no editor de armaduras (`Pilar.grampos_editor`)."""
+    g = (getattr(pilar, "grampos_editor", None) or {}).get(lance_id) or {}
+    return {"lance_id": lance_id, "grampos_todas": bool(g.get("todas")),
+            "grampos_extra": tuple((str(e[0]), *(int(k) for k in e[1:])) for e in g.get("pares", ()))}
 
 
 def _girar(pts, giro: float) -> list:

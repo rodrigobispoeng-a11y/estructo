@@ -30,11 +30,17 @@ from estructo_ui.desenho2d.vista import CanvasDesenho2D, VistaDesenho2D
 
 COR_TRAVADO = "#9AA3AB"
 COR_SELECAO = "#2F80ED"
+RAIO_FACE_PX = 25.0     # ferro pela face: a face é reconhecida a até 25 px do cursor (22/11/2026)
 Z_OBJETO, Z_SELECAO, Z_GRIP = 0.0, 5.0, 10.0
+# o tracejado da costela na tela: o padrão do Qt (4, 2) × 2,5 (pedido de 22/11/2026)
+ESCALA_TRACEJADO_COSTELA = 2.5
 FOLGA_ORDEM = 1e-6     # menor vão de ordem para mais um objeto no meio (z = base + ordem × 1e-6 segue distinto)
 DADO_OBJETO = "objeto"
 # os modos ligados de início: os da planta (SNAPS_PADRAO) sem o "No eixo", que é do eixo das vigas
-SNAPS_PADRAO = ("Extremidade", "Inserção", "Centro", "Centro geométrico", "Quadrante", "Nó", "Interseção")
+# + «Perpendicular» e «Mais próximo» (pedido do Eng. Rodrigo, 22/11/2026: no editor de armaduras os pontos reconhecem
+# vértices, faces e linhas do desenho, como a hachura de canto a canto)
+SNAPS_PADRAO = ("Extremidade", "Inserção", "Centro", "Centro geométrico", "Quadrante", "Nó", "Interseção",
+                "Perpendicular", "Mais próximo")
 
 
 def caminho_da_primitiva(p, caminho: QPainterPath | None = None) -> QPainterPath:
@@ -120,6 +126,13 @@ class _CanvasDocumento(CanvasDesenho2D):
             return
         super().mousePressEvent(evento)
 
+    def mouseDoubleClickEvent(self, evento) -> None:  # noqa: N802
+        # duplo clique no ferro (pedido do Eng. Rodrigo, 22/11/2026): a janela da forma real da barra
+        if evento.button() == Qt.MouseButton.LeftButton and self.dona.duplo_clique(evento.position()):
+            evento.accept()
+            return
+        super().mouseDoubleClickEvent(evento)
+
     def mouseMoveEvent(self, evento) -> None:  # noqa: N802
         self.dona.mover_cursor(evento.position())
         super().mouseMoveEvent(evento)
@@ -136,10 +149,14 @@ class VistaDocumento(VistaDesenho2D):
     """Vista de um `DocumentoDesenho` com o histórico dele."""
 
     mostrar_cadeado = False              # sem cota paramétrica no documento solto (D-135)
+    grade_ligada = False                 # Eng. Rodrigo, 23/11/2026: fundo do editor sem o quadriculado por padrão
+    eixos_ligados = False                # Eng. Rodrigo, 22/11/2026: editor de armaduras sem os eixos da origem
+    grips_alinhados = True               # ferro estica ou encurta na própria direção (Eng. Rodrigo, 22/11/2026)
     documentoMudou = Signal()            # um comando, desfazer ou refazer mudou o documento
     selecaoMudou = Signal(list)
     comandoRecusado = Signal(str)
     pedidoMudou = Signal(str)            # P.2a: a dica da barra de comando ("" = Selecionar)
+    ferroDuploClique = Signal(str)       # id do ferro: abre a janela «Editar ferro» com a forma real (22/11/2026)
     # pedido de 16/11/2026: na tela dos editores de desenho, o esquema do CAD (fundo preto e as cores ACI dos níveis,
     # sem inverter); as fôrmas (Ctrl+P), o PDF e a folha seguem como estão
     fundo_escuro = True
@@ -243,6 +260,10 @@ class VistaDocumento(VistaDesenho2D):
             if o.primitiva is not None and pontilhado_na_tela((self.doc.aplicacao or {}).get("tipo", ""),
                                                               self._nome_do_nivel(o.nivel), "linha"):
                 caneta.setStyle(Qt.PenStyle.DotLine)
+            from estructo.desenho.cores_tela import tracejado_na_tela
+            if o.primitiva is not None and tracejado_na_tela((self.doc.aplicacao or {}).get("tipo", ""),
+                                                             self._nome_do_nivel(o.nivel), "linha"):
+                caneta.setDashPattern([v * ESCALA_TRACEJADO_COSTELA for v in (4.0, 2.0)])  # a costela da pele
         if o.tabela is not None:
             item = self._item_da_tabela(o.tabela, QColor(caneta.color()))
         elif o.ferro is not None:
@@ -403,6 +424,57 @@ class VistaDocumento(VistaDesenho2D):
         return so_na_prancha((self.doc.aplicacao or {}).get("tipo", ""), self._nome_do_nivel(o.nivel),
                              o.tabela is not None)
 
+    # --- só vista: objetos ocultos e sobreposições (grupo «Visualizar» do editor de lajes, 22/11/2026) -----------
+    def ocultar_objetos(self, filtro) -> None:
+        """`filtro(objeto) -> bool`: os objetos que a vista não mostra (None mostra todos); o documento não muda."""
+        self._filtro_oculto = filtro
+        self.redesenhar()
+
+    def _oculto(self, o) -> bool:
+        f = getattr(self, "_filtro_oculto", None)
+        return bool(f is not None and f(o))
+
+    def mostrar_sobreposicao(self, nome: str, sobreposicao) -> None:
+        """Desenha por cima do documento as linhas e os textos de `sobreposicao` (`lajes.visualizar.Sobreposicao`;
+        None apaga a de `nome`). Os itens não entram na seleção nem no snap."""
+        from PySide6.QtGui import QFont, QTransform
+        sobre = self.__dict__.setdefault("_sobreposicoes", {})
+        for item in sobre.pop(nome, []):
+            if item.scene() is not None:
+                self.cena.removeItem(item)
+        if sobreposicao is None:
+            return
+        itens = []
+        for pontos, cor in sobreposicao.linhas:
+            caminho = QPainterPath()
+            caminho.moveTo(*pontos[0])
+            for q in pontos[1:]:
+                caminho.lineTo(*q)
+            item = QGraphicsPathItem(caminho)
+            caneta = QPen(QColor(cor), 1.4)
+            caneta.setCosmetic(True)
+            item.setPen(caneta)
+            item.setZValue(Z_SELECAO - 0.5)
+            self.cena.addItem(item)
+            itens.append(item)
+        for texto, ponto, angulo, altura, cor in sobreposicao.textos:
+            fonte = QFont("Romans")
+            fonte.setPointSizeF(10.0)
+            txt = TextoCad(texto)
+            txt.setFont(fonte)
+            txt.setBrush(QColor(cor))
+            r = txt.boundingRect()
+            txt.setTransform(QTransform().rotate(-math.degrees(angulo)).translate(-r.width() / 2, -r.height()))
+            self.cena.addItem(txt)
+            self._anotacao(txt, altura, fonte)
+            txt.setPos(*ponto)
+            txt.setZValue(Z_SELECAO - 0.4)
+            itens.append(txt)
+        sobre[nome] = itens
+
+    def sobreposicao_ativa(self, nome: str) -> bool:
+        return bool(self.__dict__.get("_sobreposicoes", {}).get(nome))
+
     def redesenhar(self) -> None:
         """Refaz o desenho inteiro (abrir, escala, fôrmas). As edições refazem só os objetos tocados (`_atualizar`)."""
         for ident in list(self.itens):
@@ -412,7 +484,7 @@ class VistaDocumento(VistaDesenho2D):
         antes = list(self.selecionados)
         self.selecionados = [k for k in self.selecionados if self._livre(k, livres)]   # apagado, desfeito, travado
         for o in self.doc.objetos:
-            if o.nivel in visiveis and not self._so_na_prancha(o):
+            if o.nivel in visiveis and not self._so_na_prancha(o) and not self._oculto(o):
                 self._desenhar_objeto(o, self._ordem[o.id], travados, livres)
         self._depois_de_desenhar(antes)
 
@@ -436,7 +508,7 @@ class VistaDocumento(VistaDesenho2D):
         for ident in ids:
             self._remover_item(ident)
             o = self._objetos.get(ident)
-            if o is not None and o.nivel in visiveis and not self._so_na_prancha(o):
+            if o is not None and o.nivel in visiveis and not self._so_na_prancha(o) and not self._oculto(o):
                 self._desenhar_objeto(o, self._ordem[ident], travados, livres)
         self._depois_de_desenhar(antes)
 
@@ -464,6 +536,18 @@ class VistaDocumento(VistaDesenho2D):
         if not set(antes) ^ set(self.selecionados):
             self._mostrar_grips_vertice()
         self.selecaoMudou.emit(list(self.selecionados))
+
+    def duplo_clique(self, pos) -> bool:
+        """Duplo clique no ferro, fora de comando: seleciona-o e avisa (`ferroDuploClique`) quem edita o documento."""
+        if self.modo_plotagem or self.ferramenta is not None:
+            return False
+        ident = self.objeto_no_pixel(pos)
+        o = next((x for x in self.doc.objetos if x.id == ident), None) if ident else None
+        if o is None or o.ferro is None:
+            return False
+        self.selecionar([ident])
+        self.ferroDuploClique.emit(ident)
+        return True
 
     def objeto_no_pixel(self, pos) -> str:
         return self.ident_no_pixel(pos, self._ident)
@@ -578,6 +662,8 @@ class VistaDocumento(VistaDesenho2D):
         except cd.ComandoRecusado as erro:
             self.comandoRecusado.emit(str(erro))
             return False
+        if hasattr(ferramenta, "preparar"):              # ferro pela face: as faces do elemento e o cobrimento
+            ferramenta.preparar(self.doc)
         self.ferramenta = ferramenta
         self.pedidoMudou.emit(ferramenta.pedido)
         return True
@@ -601,10 +687,16 @@ class VistaDocumento(VistaDesenho2D):
         remover_itens(self.cena, self._itens_previa)
         self._itens_previa = []
 
+    def _raio_da_face(self) -> None:
+        """«Perto da face» em pixels da tela, levado ao documento pelo zoom atual."""
+        if self.ferramenta is not None and hasattr(self.ferramenta, "raio_face"):
+            self.ferramenta.raio_face = RAIO_FACE_PX / self._escala
+
     def _mostrar_previa(self, cursor) -> None:
         self._limpar_previa()
         if self.ferramenta is None:
             return
+        self._raio_da_face()
         caneta = QPen(QColor(self.cores["marcador"]), 1.0, Qt.PenStyle.DashLine)
         caneta.setCosmetic(True)
         for p in self.ferramenta.previa(cursor):
@@ -617,10 +709,11 @@ class VistaDocumento(VistaDesenho2D):
     def _passo(self, acao) -> None:
         """Roda um passo da ferramenta (clique, Enter, fechar), executa a diferença e volta ao Selecionar no fim."""
         f = self.ferramenta
+        recusa = None
         try:
             dif = acao(f)
         except cd.ComandoRecusado as erro:
-            self.comandoRecusado.emit(str(erro))
+            recusa = str(erro)
             dif = None
         if dif is not None:
             self.executar(dif)
@@ -628,10 +721,13 @@ class VistaDocumento(VistaDesenho2D):
             self.ativar_selecionar()
         else:
             self.pedidoMudou.emit(f.pedido)
+        if recusa is not None:           # depois do pedido, para a recusa ficar na barra (o pedido limpa a mensagem)
+            self.comandoRecusado.emit(recusa)
 
     def clicar_ponto(self, ponto) -> None:
         """Um ponto (m, já com snap) para a ferramenta ativa."""
         if self.ferramenta is not None:
+            self._raio_da_face()
             self._passo(lambda f: f.clicar(self.doc, self.selecionados, ponto))
             self._mostrar_previa(ponto)
 
@@ -653,6 +749,10 @@ class VistaDocumento(VistaDesenho2D):
 
     def clique_esquerdo(self, pos, somar: bool = False) -> None:
         if self.modo_plotagem:
+            return
+        captura = getattr(self, "captura_clique", None)       # faixas das lajes no editor (22/11/2026)
+        if captura is not None and self.ferramenta is None \
+                and captura(self._modelo_no_pixel(float(pos.x()), float(pos.y())), somar):
             return
         if self.ferramenta is not None:
             ponto, _snap = self.ponto_do_cursor(pos)
@@ -696,7 +796,7 @@ class VistaDocumento(VistaDesenho2D):
             return                              # clique sem arrasto no grip não muda a geometria
         ponto, _snap = self.ponto_do_cursor(pos)
         try:
-            dif = cd.mover_vertice(self.doc, ident, k, ponto)
+            dif = cd.mover_vertice(self.doc, ident, k, ponto, alinhado=self.grips_alinhados)
         except cd.ComandoRecusado as erro:
             self.comandoRecusado.emit(str(erro))
             return

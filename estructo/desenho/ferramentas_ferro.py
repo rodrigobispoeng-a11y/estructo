@@ -12,11 +12,14 @@ Opções comuns: bitola (mm), aco, uso, pino, quantidade e marca (sem marca: a m
 """
 from __future__ import annotations
 
+import copy
+import dataclasses
 import math
 
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import documento as dd
 from estructo.desenho import ferro_desenho as fdz
+from estructo.desenho import insercao_face as ifc
 from estructo.desenho import tipos_ferro as tf
 from estructo.desenho.detalhes_tipicos import Primitiva
 from estructo.desenho.ferramentas_documento import FERRAMENTAS, Ferramenta, _Edicao, _ponto
@@ -25,6 +28,15 @@ from estructo.desenho.ferramentas_documento import FERRAMENTAS, Ferramenta, _Edi
 def proxima_marca(doc: dd.DocumentoDesenho) -> int:
     marcas = [o.ferro.marca for o in doc.objetos if o.ferro is not None]
     return max(marcas, default=0) + 1
+
+
+def marca_automatica(doc: dd.DocumentoDesenho, ferro) -> int:
+    """Numeração automática ao inserir (pedido do Eng. Rodrigo, 22/11/2026): a marca do ferro igual que já está no
+    desenho (mesma bitola, aço e forma, `comandos_documento._chave_do_ferro`), senão a seguinte à maior."""
+    chave = cd._chave_do_ferro(ferro)
+    igual = next((o.ferro.marca for o in doc.objetos if o.ferro is not None and not o.ferro.vinculo
+                  and cd._chave_do_ferro(o.ferro) == chave), None)
+    return igual if igual is not None else proxima_marca(doc)
 
 
 def _colocar(pontos, origem, angulo):
@@ -52,10 +64,13 @@ class _FerroBase(Ferramenta):
         return self.gancho_inicio is not None or self.gancho_fim is not None
 
     def _ferro(self, doc, barra) -> fdz.Ferro:
-        return fdz.Ferro(pontos=list(barra.pontos), bitola=barra.bitola, aco=barra.aco, uso=barra.uso,
-                         fechada=barra.fechada, pino=barra.pino, quantidade=self.quantidade,
-                         marca=self.marca if self.marca is not None else proxima_marca(doc), tipo=self.tipo,
-                         ganchos_no_eixo=self._com_ganchos(), pontas_gancho=self._pontas())
+        f = fdz.Ferro(pontos=list(barra.pontos), bitola=barra.bitola, aco=barra.aco, uso=barra.uso,
+                      fechada=barra.fechada, pino=barra.pino, quantidade=self.quantidade,
+                      marca=self.marca if self.marca is not None else 1, tipo=self.tipo,
+                      ganchos_no_eixo=self._com_ganchos(), pontas_gancho=self._pontas())
+        if self.marca is None:
+            f.marca = marca_automatica(doc, f)
+        return f
 
     @staticmethod
     def _vertices(gancho) -> int:
@@ -165,14 +180,69 @@ class _Grampo(_FerroBase):
 
 
 class _FerroGenerico(_FerroBase):
+    """Vértices do eixo; Enter conclui, C fecha. Pela face do elemento (pedido do Eng. Rodrigo, 22/11/2026): com o
+    cursor perto de uma face do contorno, a prévia mostra a linha da face no cobrimento (pontilhada) e o clique cai
+    sobre ela; o clique perto de outra face acrescenta a dobra no encontro das duas linhas (`insercao_face`)."""
     nome = "Ferro genérico"
-    pedidos = ("Primeiro ponto do eixo", "Próximo ponto (Enter conclui, C fecha)")
+    pedidos = ("Primeiro ponto do eixo (perto da face: no cobrimento)", "Próximo ponto (Enter conclui, C fecha)")
     recusa_repetido = True
+    raio_face = 0.0                     # a vista diz quanto é «perto» (unidades do documento, pelo zoom)
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.faces: list = []
+        self.afastamento = 0.0
+        self.linhas: list = []          # a linha de face de cada ponto (None = ponto livre)
+
+    def preparar(self, doc) -> None:
+        """As faces do elemento e o afastamento do eixo (c + φt + φ/2) no documento em que se vai desenhar."""
+        self.faces = ifc.faces(doc)
+        self.afastamento = ifc.afastamento(doc, self.bitola)
+
+    def linha_perto(self, cursor):
+        if not self.faces or self.raio_face <= 0:
+            return None
+        seg = ifc.face_perto(self.faces, cursor, self.raio_face)
+        return None if seg is None else ifc.linha_da_face(seg, cursor, self.afastamento)
+
+    def pontos_do_clique(self, cursor):
+        """Os pontos que o clique em `cursor` acrescenta: o ponto sobre a linha da face e, antes dele, a dobra no
+        encontro com a linha do ponto anterior (quando é outra face)."""
+        cursor = _ponto(cursor)
+        linha = self.linha_perto(cursor)
+        if linha is None:
+            return [cursor], None
+        q = ifc.sobre_a_linha(linha, cursor)
+        anterior = self.linhas[-1] if self.linhas else None
+        if anterior is not None and self.pontos:
+            canto = ifc.encontro(anterior, linha)
+            if canto is not None and math.dist(canto, self.pontos[-1]) > 1e-9:
+                return [canto, q], linha
+        return [q], linha
+
+    def clicar(self, doc, selecionados, ponto):
+        novos, linha = self.pontos_do_clique(ponto)
+        if self.pontos and math.dist(self.pontos[-1], novos[-1]) <= 1e-9:
+            raise cd.ComandoRecusado("o ponto repete o anterior")
+        for k, q in enumerate(novos):
+            self.pontos.append(q)
+            # o canto pertence às duas faces; o ponto seguinte continua pela face nova
+            self.linhas.append(linha)
+        return None
+
+    def desfazer_ponto(self) -> None:
+        if self.pontos:
+            self.pontos.pop()
+            self.linhas.pop()
 
     def previa(self, cursor):
-        if not self.pontos:
-            return []
-        return [Primitiva("Polilinha", [*self.pontos, _ponto(cursor)])]
+        novos, linha = self.pontos_do_clique(cursor)
+        saida = []
+        if linha is not None:                          # a face no cobrimento, pontilhada, de ponta a ponta
+            saida.append(Primitiva("Linha", [linha[0], linha[1]]))
+        if self.pontos:
+            saida.append(Primitiva("Polilinha", [*self.pontos, *novos]))
+        return saida
 
     def _com_ganchos(self) -> bool:
         return not self._fechado and super()._com_ganchos()
@@ -184,12 +254,49 @@ class _FerroGenerico(_FerroBase):
 
     def _ferro_generico(self, doc, fechada: bool):
         self._fechado = fechada
+        self.pontos = ifc.sem_alinhados(self.pontos)
         if len(self.pontos) < (3 if fechada else 2):
             raise cd.ComandoRecusado(f"o ferro {'fechado ' if fechada else ''}precisa de "
                                      f"{3 if fechada else 2} pontos ou mais")
         gi, gf = (None, None) if fechada else (self.gancho_inicio, self.gancho_fim)
-        return self._gerar(doc, lambda: tf.generico(self.pontos, self.bitola, self.aco, self.uso, fechada, self.pino,
-                                                    gi, gf, self.lado))
+        dif = self._gerar(doc, lambda: tf.generico(self.pontos, self.bitola, self.aco, self.uso, fechada, self.pino,
+                                                   gi, gf, self.lado))
+        if any(linha is not None for linha in self.linhas) and not fechada:
+            dif = self._com_copia_cotada(doc, dif)
+        return dif
+
+    def _com_copia_cotada(self, doc, dif):
+        """Ferro inserido pela face: o desenhado fica como a vista na elevação e uma cópia VINCULADA, com as medidas
+        dos trechos e a chamada, vai abaixo do elemento (barra na metade de baixo) ou acima (pedido do Eng. Rodrigo,
+        22/11/2026). A cópia é a que conta na tabela; mexer numa leva a outra junto."""
+        import copy as _copy
+        (e,) = dif.criados
+        vista = e.objeto
+        ins = ifc.dados(doc)
+        # o lado: o da face horizontal em que a barra foi encostada (de cima: a cópia vai acima; de baixo: abaixo)
+        face_y = None
+        for linha in self.linhas:
+            if linha is None or abs(linha[0][1] - linha[1][1]) > 1e-9:
+                continue
+            yl = linha[0][1]
+            cands = [s[0][1] for s in self.faces if abs(s[0][1] - s[1][1]) < 1e-9
+                     and abs(abs(s[0][1] - yl) - self.afastamento) < 1e-6]
+            if cands:
+                face_y = min(cands, key=lambda y: abs(y - yl))
+                abaixo = face_y < yl
+                break
+        if face_y is None:
+            return dif
+        pys = [y for _x, y in vista.ferro.pontos]
+        folga = float(ins.get("folga_copia", 2.0 * doc.escala / 100.0))        # 2 cm de papel
+        dy = (face_y - folga - max(pys)) if abaixo else (face_y + folga - min(pys))
+        dy = _dy_livre(doc, vista.ferro.pontos, dy, -1.0 if abaixo else 1.0)
+        copia = dd.ObjetoDesenho(int(ins.get("nivel_copia", vista.nivel)), ferro=_copy.deepcopy(vista.ferro))
+        copia.ferro.pontos = [(x, y + dy) for x, y in vista.ferro.pontos]
+        copia.ferro.cotas_trechos = True
+        vista.ferro.vinculo = copia.id
+        vista.nivel = int(ins.get("nivel_ferro", vista.nivel))
+        return cd.criar(doc, [vista, copia])
 
     def concluir(self, doc):
         if not self.pontos:
@@ -199,6 +306,34 @@ class _FerroGenerico(_FerroBase):
 
     def fechar(self, doc):
         return self._ferro_generico(doc, True)
+
+
+def _dy_livre(doc, pontos, dy: float, sentido: float) -> float:
+    """Afasta a cópia cotada (de 0,9 cm de papel em 0,9 cm, como as filas das rebatidas da viga) até a caixa dela,
+    com as medidas e a chamada, não cruzar outro ferro nem texto do desenho (até 30 passos)."""
+    mm = doc.escala / 1000.0
+    texto = 2.0 * mm                                   # altura do texto dos ferros (2 mm de papel)
+    passo = 9.0 * mm
+    xs = [x for x, _y in pontos]
+    ys = [y for _x, y in pontos]
+    obst = []
+    for o in doc.objetos:
+        if o.ferro is None and o.anotacao is None:
+            continue
+        c = dd.caixa_objeto(o)
+        if c is None:
+            continue
+        if o.anotacao is not None and o.anotacao.tipo == "Texto":     # o texto ocupa a altura e o comprimento dele
+            alt = (o.anotacao.altura_texto or 2.0) * mm
+            larg = 0.8 * alt * len(o.anotacao.texto or "")
+            c = (c[0] - larg / 2, c[1] - alt, c[2] + larg, c[3] + alt)
+        obst.append(c)
+    for _k in range(30):
+        caixa = (min(xs) - texto, min(ys) + dy - 3 * texto, max(xs) + texto, max(ys) + dy + 3 * texto)
+        if not any(caixa[0] < b[2] and b[0] < caixa[2] and caixa[1] < b[3] and b[1] < caixa[3] for b in obst):
+            return dy
+        dy += sentido * passo
+    return dy
 
 
 class _Faixa(_Edicao):
@@ -238,6 +373,406 @@ class _ResumoAco(_TabelaFerros):
     pedidos = ("Canto de cima à esquerda do resumo",)
 
 
-FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _TabelaFerros,
-                                         _ResumoAco)}
+def _dist_segmento(p, a, b) -> float:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    m2 = dx * dx + dy * dy
+    t = 0.0 if m2 <= 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / m2))
+    return math.dist(p, (a[0] + t * dx, a[1] + t * dy))
+
+
+def ferro_perto(doc, ponto, raio: float, fora=()) -> dd.ObjetoDesenho | None:
+    """O ferro cujo eixo passa a até `raio` do ponto (o mais perto), fora os de `fora` (ids)."""
+    melhor = None
+    for o in doc.objetos:
+        if o.ferro is None or o.id in fora or len(o.ferro.pontos) < 2:
+            continue
+        pts = [tuple(map(float, q)) for q in o.ferro.pontos]
+        d = min(_dist_segmento(ponto, a, b) for a, b in zip(pts, pts[1:]))
+        if d <= raio and (melhor is None or d < melhor[0]):
+            melhor = (d, o)
+    return None if melhor is None else melhor[1]
+
+
+def juntar_no_documento(doc, ida: str, idb: str, somar: bool) -> cd.DiferencaDocumento:
+    """Juntar (somar=True) ou agrupar dois ferros retos alinhados de um documento sem cálculo por trás: um ferro só, de
+    ponta a ponta dos dois, com a maior bitola; a quantidade é a soma (juntar) ou a do primeiro (agrupar)."""
+    a, b = (next(o for o in doc.objetos if o.id == i) for i in (ida, idb))
+    fa, fb = a.ferro, b.ferro
+    pa, pb = [tuple(map(float, q)) for q in fa.pontos], [tuple(map(float, q)) for q in fb.pontos]
+    if len(pa) != 2 or len(pb) != 2:
+        raise cd.ComandoRecusado("aqui só se juntam ferros retos; nos detalhes calculados, o detalhamento refaz as "
+                                 "formas")
+    (ax, ay), (bx, by) = pa
+    m = math.dist(pa[0], pa[1])
+    ux, uy = (bx - ax) / m, (by - ay) / m
+
+    def fora_da_reta(p):
+        return abs((p[0] - ax) * uy - (p[1] - ay) * ux)
+    if any(fora_da_reta(p) > 1e-6 for p in pb):
+        raise cd.ComandoRecusado("os dois ferros precisam estar alinhados")
+    ts = [(p[0] - ax) * ux + (p[1] - ay) * uy for p in pa + pb]
+    t0, t1 = min(ts), max(ts)
+    pontos = [(ax + ux * t0, ay + uy * t0), (ax + ux * t1, ay + uy * t1)]
+    novo = dataclasses.replace(fa, pontos=pontos, bitola=max(fa.bitola, fb.bitola), comprimento_cm=None,
+                               quantidade=fa.quantidade + fb.quantidade if somar else fa.quantidade,
+                               ganchos_no_eixo=False, pontas_gancho=[0, 0])
+    import copy
+    depois = copy.deepcopy(a)
+    depois.ferro = novo
+    return cd.DiferencaDocumento("Juntar ferros" if somar else "Agrupar ferros", doc.id,
+                                 alterados=(cd.EntradaDocumento(a.id, antes=copy.deepcopy(a), depois=depois),),
+                                 apagados=(cd.EntradaDocumento(b.id, doc.objetos.index(b), b),))
+
+
+class _JuntarFerros(Ferramenta):
+    """«Juntar ferros» (pedido do Eng. Rodrigo, 23/11/2026): clique no primeiro e no segundo ferro, Enter ou botão
+    direito juntam: a geometria dos dois e a soma das quantidades, sempre na bitola maior. Num detalhe calculado
+    (`ao_concluir`), quem abriu o editor refaz a armação e o desenho (elevação, croquis e cortes)."""
+    nome = "Juntar ferros"
+    pedidos = ("Primeiro ferro a juntar", "Segundo ferro", "Enter ou botão direito para juntar")
+    somar = True
+    raio_face = 0.05
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_concluir=None, **_outras) -> None:
+        super().__init__(nivel)
+        self.ao_concluir = ao_concluir
+        self.ids: list[str] = []
+
+    @property
+    def pedido(self) -> str:
+        return self.pedidos[min(len(self.ids), 2)]
+
+    def clicar(self, doc, selecionados, ponto):
+        o = ferro_perto(doc, _ponto(ponto), self.raio_face, fora=self.ids)
+        if o is None:
+            raise cd.ComandoRecusado("clique sobre um ferro")
+        if len(self.ids) >= 2:
+            self.ids[1] = o.id
+        else:
+            self.ids.append(o.id)
+        return None
+
+    def desfazer_ponto(self) -> None:
+        if self.ids:
+            self.ids.pop()
+
+    def previa(self, cursor):
+        return []
+
+    def escolhidos(self, doc) -> list:
+        return [next(o for o in doc.objetos if o.id == i) for i in self.ids if any(o.id == i for o in doc.objetos)]
+
+    def concluir(self, doc):
+        if len(self.ids) < 2:
+            self.terminou = True
+            return None
+        self.terminou = True
+        if self.ao_concluir is not None:
+            self.ao_concluir("juntar" if self.somar else "agrupar", list(self.ids))
+            return None
+        return juntar_no_documento(doc, self.ids[0], self.ids[1], self.somar)
+
+
+class _AgruparFerros(_JuntarFerros):
+    """«Agrupar» (pedido do Eng. Rodrigo, 23/11/2026): como o juntar, mas fica a quantidade do primeiro ferro clicado
+    (a bitola é a maior das duas)."""
+    nome = "Agrupar ferros"
+    pedidos = ("Primeiro ferro a agrupar", "Segundo ferro", "Enter ou botão direito para agrupar")
+    somar = False
+
+
+def dividir_no_documento(doc, ident: str, ponto, traspasse_m: float | None = None) -> cd.DiferencaDocumento:
+    """«Dividir ferro» (lajes, 22/11/2026): o ferro vira dois no ponto, com o traspasse (`lajes.ferro_laje.dividir`)."""
+    import copy
+
+    from estructo.lajes import ferro_laje as fl
+    o = next(x for x in doc.objetos if x.id == ident)
+    t = fl.traspasse_padrao_m(o.ferro.bitola) if traspasse_m is None else traspasse_m
+    marca = max((x.ferro.marca for x in doc.objetos if x.ferro is not None), default=0) + 1
+    try:
+        fe, fdir = fl.dividir(o.ferro, ponto, t, marca)
+    except ValueError as erro:
+        raise cd.ComandoRecusado(str(erro)) from erro
+    depois = copy.deepcopy(o)
+    depois.ferro = fe
+    novo = dd.ObjetoDesenho(o.nivel, ferro=fdir)
+    return cd.DiferencaDocumento(f"Dividir N{o.ferro.marca}", doc.id,
+                                 criados=(cd.EntradaDocumento(novo.id, doc.objetos.index(o) + 1, novo),),
+                                 alterados=(cd.EntradaDocumento(o.id, antes=copy.deepcopy(o), depois=depois),))
+
+
+def unir_no_documento(doc, ida: str, idb: str) -> cd.DiferencaDocumento:
+    """«Unir ferros» (lajes, 22/11/2026): dois ferros alinhados viram um, com as dobras de fora."""
+    import copy
+
+    from estructo.lajes import ferro_laje as fl
+    a, b = (next(o for o in doc.objetos if o.id == i) for i in (ida, idb))
+    try:
+        novo = fl.unir(a.ferro, b.ferro)
+    except ValueError as erro:
+        raise cd.ComandoRecusado(str(erro)) from erro
+    depois = copy.deepcopy(a)
+    depois.ferro = novo
+    return cd.DiferencaDocumento("Unir ferros", doc.id,
+                                 alterados=(cd.EntradaDocumento(a.id, antes=copy.deepcopy(a), depois=depois),),
+                                 apagados=(cd.EntradaDocumento(b.id, doc.objetos.index(b), b),))
+
+
+class _DividirFerro(Ferramenta):
+    """«Dividir ferro»: clique no ponto do trecho reto; o traspasse é 40φ (D-517)."""
+    nome = "Dividir ferro"
+    pedidos = ("Ponto da divisão sobre o ferro",)
+    raio_face = 0.05
+
+    def clicar(self, doc, selecionados, ponto):
+        p = _ponto(ponto)
+        o = ferro_perto(doc, p, self.raio_face)
+        if o is None:
+            raise cd.ComandoRecusado("clique sobre um ferro")
+        self.terminou = True
+        return dividir_no_documento(doc, o.id, p)
+
+    def previa(self, cursor):
+        return []
+
+
+class _UnirFerros(_JuntarFerros):
+    """«Unir ferros»: o primeiro e o segundo ferro alinhados, Enter ou botão direito unem."""
+    nome = "Unir ferros"
+    pedidos = ("Primeiro ferro a unir", "Segundo ferro", "Enter ou botão direito para unir")
+
+    def concluir(self, doc):
+        self.terminou = True
+        if len(self.ids) < 2:
+            return None
+        return unir_no_documento(doc, self.ids[0], self.ids[1])
+
+
+def propriedades_do_ferro(f) -> dict:
+    """«Ler ferro»: as propriedades que o próximo ferro herda (bitola, aço e espaçamento da faixa ou da chamada)."""
+    saida = {"bitola": float(f.bitola), "aco": f.aco}
+    esp = f.faixa[2] if f.faixa and len(f.faixa) > 2 else getattr(f, "espacamento_chamada", None)
+    if esp:
+        saida["espacamento"] = float(esp)
+    return saida
+
+
+class _LerFerro(Ferramenta):
+    """«Ler ferro» (pedido do Eng. Rodrigo, 23/11/2026): um clique sobre um ferro existente guarda a bitola, o aço e o
+    espaçamento dele; os próximos ferros criados no editor saem com elas (`ao_concluir(propriedades)`)."""
+    nome = "Ler ferro"
+    pedidos = ("Clique no ferro a ler",)
+    raio_face = 0.05
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_concluir=None, **_outras) -> None:
+        super().__init__(nivel)
+        self.ao_concluir = ao_concluir
+        self.lido: dict | None = None
+
+    def clicar(self, doc, selecionados, ponto):
+        o = ferro_perto(doc, _ponto(ponto), self.raio_face)
+        if o is None:
+            raise cd.ComandoRecusado("clique sobre um ferro")
+        self.lido = propriedades_do_ferro(o.ferro)
+        self.terminou = True
+        if self.ao_concluir is not None:
+            self.ao_concluir(self.lido)
+        return None
+
+
+def barra_da_secao_perto(doc, ponto, raio: float, fora=()) -> str | None:
+    """O id do símbolo de barra da seção do pilar (`aplicacao["barras_secao"]`) mais perto do ponto, até `raio` (m do
+    documento); None se não há."""
+    mapa = (doc.aplicacao or {}).get("barras_secao") if isinstance(doc.aplicacao, dict) else None
+    if not mapa:
+        return None
+    melhor = None
+    for o in doc.objetos:
+        if o.id not in mapa or o.id in fora:
+            continue
+        g = dd.geometria(o)
+        if g is None or not g.pontos:
+            continue
+        dist = math.dist(g.pontos[0], ponto)
+        if dist <= raio and (melhor is None or dist < melhor[0]):
+            melhor = (dist, o.id)
+    return melhor[1] if melhor else None
+
+
+class _GrampoManual(Ferramenta):
+    """«Adicionar grampo» manual no pilar (pedido do Eng. Rodrigo, 22/11/2026): escolhe as duas barras da seção que o
+    grampo liga (clique, ou Shift + clique) e Enter confirma; só de dois em dois. `ao_concluir(ids)` valida as faces
+    e grava no pilar (devolve o motivo, texto, quando recusa)."""
+    nome = "Grampo manual"
+    pedidos = ("Primeira barra do grampo", "Segunda barra (na face oposta)", "Enter para adicionar o grampo")
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_concluir=None, **_outras) -> None:
+        super().__init__(nivel)
+        self.ao_concluir = ao_concluir
+        self.ids: list[str] = []
+
+    @property
+    def pedido(self) -> str:
+        return self.pedidos[min(len(self.ids), 2)]
+
+    def clicar(self, doc, selecionados, ponto):
+        raio = 0.3 * doc.escala / 100.0                  # 3 mm de papel
+        i = barra_da_secao_perto(doc, _ponto(ponto), raio)
+        if i is None:
+            raise cd.ComandoRecusado("clique numa barra da seção do pilar")
+        if i in self.ids:
+            raise cd.ComandoRecusado("essa barra já foi escolhida")
+        if len(self.ids) >= 2:
+            raise cd.ComandoRecusado("o grampo liga só dois ferros; Enter confirma os dois escolhidos")
+        self.ids.append(i)
+        return None
+
+    def desfazer_ponto(self) -> None:
+        if self.ids:
+            self.ids.pop()
+
+    def previa(self, cursor):
+        return []
+
+    def concluir(self, doc):
+        self.terminou = True
+        if len(self.ids) == 2 and self.ao_concluir is not None:
+            r = self.ao_concluir(list(self.ids))
+            if isinstance(r, str):                       # recusado (mesma face, não alinhadas): escolhe a 2ª de novo
+                self.ids.pop()
+                self.terminou = False
+                raise cd.ComandoRecusado(r)
+        return None
+
+
+def _registrar(ferramenta, doc, dif, tipo: str, pontos, centro, **extra) -> None:
+    """Avisa quem abriu a ferramenta (o editor) da operação de seção feita, nos eixos da seção, para gravá-la no pilar
+    (`Pilar.secao_editor`, 22/11/2026), com os ids dos objetos criados (desfeitos no editor, ela não vale)."""
+    cb = getattr(ferramenta, "ao_registrar", None)
+    if cb is None or dif is None:
+        return
+    from estructo.pilares import editor_secao as es
+    reg = es.operacao(doc, tipo, pontos, centro, **extra)
+    if reg is not None:
+        cb(reg[0], reg[1], [e.id for e in dif.criados])
+
+
+def _corte_no_documento(doc, pontos, centro_lance):
+    """Os objetos de ferro(s) em corte na seção do pilar e o croqui vencendo o lance (`pilares.editor_secao`)."""
+    from estructo.aplicacoes import pilar_detalhe as pdt
+    from estructo.pilares import editor_secao as es
+    lance = es.lance_no_ponto(doc, centro_lance)
+    if lance is None:
+        raise cd.ComandoRecusado("clique na seção de um lance do pilar")
+    m = doc.escala / 100.0
+    try:
+        novos, alterados = es.ferros_em_corte(doc, pontos, lance, nivel_simbolo=pdt.N_BARRA_CORTE,
+                                              nivel_texto=pdt.N_TEXTOS, raio_simbolo=pdt.R_BARRA * m,
+                                              passo=pdt.PASSO_BARRAS * m, chamada=pdt.CHAMADA_BARRA * m,
+                                              altura_texto=pdt.T * 10.0)
+    except ValueError as erro:
+        raise cd.ComandoRecusado(str(erro)) from None
+    criado = cd.criar(doc, novos)
+    alt = tuple(cd.EntradaDocumento(o.id, antes=copy.deepcopy(o), depois=novo) for o, novo in alterados)
+    return cd.DiferencaDocumento(f"Ferro em corte ({len(pontos)})", doc.id, criados=criado.criados, alterados=alt)
+
+
+class _FerroEmCorte(Ferramenta):
+    """«Ferro em corte» no pilar (pedido do Eng. Rodrigo, 22/11/2026): um clique na seção põe a barra e, sozinho, o
+    croqui dela vencendo o lance na elevação (cópia do longitudinal do lance, com a chamada)."""
+    nome = "Ferro em corte"
+    pedidos = ("Posição da barra na seção",)
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_registrar=None, **_outras) -> None:
+        super().__init__(nivel)
+        self.ao_registrar = ao_registrar
+
+    def _depois_do_clique(self, doc, selecionados):
+        p = self.pontos[-1]
+        try:
+            dif = _corte_no_documento(doc, [p], p)
+        except cd.ComandoRecusado:
+            self.pontos.pop()
+            raise
+        self.terminou = True
+        _registrar(self, doc, dif, "barras", [p], p)
+        return dif
+
+
+class _BarrasPolares(Ferramenta):
+    """«Barras em círculo» (pedido do Eng. Rodrigo, 22/11/2026): centro e a primeira barra; `ao_concluir()` dá a
+    quantidade (n barras iguais no círculo, regular na seção circular) e o croqui vence o lance."""
+    nome = "Barras em círculo"
+    pedidos = ("Centro da distribuição", "Posição da primeira barra")
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_concluir=None, quantidade: int | None = None,
+                 ao_registrar=None, **_outras) -> None:
+        super().__init__(nivel)
+        self.ao_concluir = ao_concluir
+        self.quantidade = quantidade
+        self.ao_registrar = ao_registrar
+
+    def previa(self, cursor):
+        if not self.pontos:
+            return []
+        return [Primitiva("Círculo", [self.pontos[0]], raio=math.dist(self.pontos[0], _ponto(cursor)))]
+
+    def _depois_do_clique(self, doc, selecionados):
+        if len(self.pontos) < 2:
+            return None
+        from estructo.pilares import editor_secao as es
+        c, p = self.pontos
+        n = self.ao_concluir() if self.ao_concluir is not None else self.quantidade
+        if not n:
+            self.terminou = True
+            return None
+        try:
+            pts = es.pontos_polares(c, p, int(n))
+            dif = _corte_no_documento(doc, pts, c)
+            _registrar(self, doc, dif, "barras", pts, c)
+        except (ValueError, cd.ComandoRecusado) as erro:
+            self.pontos.pop()
+            raise cd.ComandoRecusado(str(erro)) from None
+        self.terminou = True
+        return dif
+
+
+class _EstriboCircular(_FerroBase):
+    """«Estribo circular» (pedido do Eng. Rodrigo, 22/11/2026): centro e um ponto da face externa; as pontas como no
+    P22 do escritório e o comprimento da armação."""
+    nome = "Estribo circular"
+    tipo = "estribo"
+    uso_padrao = "estribo"
+    pedidos = ("Centro do estribo", "Ponto da face externa")
+
+    def __init__(self, *args, ao_registrar=None, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.ao_registrar = ao_registrar
+
+    def previa(self, cursor):
+        if not self.pontos:
+            return []
+        return [Primitiva("Círculo", [self.pontos[0]], raio=math.dist(self.pontos[0], _ponto(cursor)))]
+
+    def _depois_do_clique(self, doc, selecionados):
+        if len(self.pontos) < 2:
+            return None
+        from estructo.pilares import editor_secao as es
+        c, p = self.pontos
+        try:
+            f = es.estribo_circular(doc, c, p, self.bitola, self.aco)
+        except ValueError as erro:
+            self.pontos.pop()
+            raise cd.ComandoRecusado(str(erro)) from None
+        f.quantidade = self.quantidade
+        f.marca = self.marca if self.marca is not None else marca_automatica(doc, f)
+        self.terminou = True
+        dif = self._criar(doc, dd.ObjetoDesenho(self.nivel, ferro=f))
+        _registrar(self, doc, dif, "estribo_circular", [], c, raio_doc=math.dist(c, p), bitola=float(self.bitola),
+                   aco=self.aco, nivel=self.nivel)
+        return dif
+
+
+FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _EstriboCircular, _GrampoManual, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _TabelaFerros,
+                                         _ResumoAco, _JuntarFerros, _AgruparFerros, _DividirFerro, _UnirFerros)}
 FERRAMENTAS.update(FERRAMENTAS_FERRO)

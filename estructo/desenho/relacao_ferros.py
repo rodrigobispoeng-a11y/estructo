@@ -43,7 +43,8 @@ def _ferros(doc) -> list:
     """(id, ferro) dos ferros que formam barra, na ordem do documento."""
     saida = []
     for o in doc.objetos:
-        if o.ferro is not None and not fdz.validar_ferro(o.ferro):
+        # a vista do ferro na elevação (`vinculo`) não conta: conta a cópia cotada a que ela se liga (22/11/2026)
+        if o.ferro is not None and not o.ferro.vinculo and not fdz.validar_ferro(o.ferro):
             saida.append((o.id, o.ferro))
     return saida
 

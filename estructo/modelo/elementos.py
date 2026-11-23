@@ -334,6 +334,18 @@ class Pilar:
     # «Igualar elementos similares» (Eng. Rodrigo, 21/11/2026): id do primeiro elemento do grupo igualado; "" = detalhe
     # próprio (padrão). Só o comando `modelo.igualacao` mexe
     igualado: str = ""
+    # «Escolher alojamento» do editor de armaduras (Eng. Rodrigo, 23/11/2026): {lance: {"nx", "ny", "bitola",
+    # "bitola_canto"}}, o arranjo retangular escolhido entre os que atendem (`pilares.alojamento`)
+    alojamentos: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # «Adicionar grampo» do editor de armaduras (Eng. Rodrigo, 22/11/2026): {lance: {"todas": bool, "pares": [["x"|"y",
+    # k]]}}; "todas": um grampo em cada barra que não é de canto; ("x", k): grampo em pé na k-ésima abscissa das barras
+    # das faces paralelas a x (k de 1 a nx − 2), ("y", k): deitado na k-ésima ordenada (`pilares.armacao`)
+    grampos_editor: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # ferramentas de seção do editor de armaduras (Eng. Rodrigo, 22/11/2026: «sim, faça isso»): {lance: [operação]},
+    # refeitas no desenho a cada detalhamento (`pilares.editor_secao.reaplicar`); operação = {"tipo": "barras",
+    # "pontos": [[u, v]], "centro": [u, v]} ou {"tipo": "estribo_circular", "centro": [u, v], "raio": r, "bitola": φ,
+    # "aco": aço}, com (u, v) e r nos eixos da seção desenhada (`barras_secao` dx, dy; m)
+    secao_editor: dict[str, list] = field(default_factory=dict)
     cobrimento: float | None = None        # m; None = o do edifício
     ambiente: str = AMBIENTES[0]
     fck: float | None = None               # MPa; None = o da planta ou do edifício
@@ -409,6 +421,12 @@ class Viga:
     # trecho sem entrada fica com b × h da viga (a seção predominante). O topo fica alinhado (dfs da viga).
     secoes_trecho: list[dict[str, float]] = field(default_factory=list)
     tipo_estribo: str = TIPOS_ESTRIBO_VIGA[0]
+    # «Juntar ferros» e «Agrupar» do editor de armaduras (pedido do Eng. Rodrigo, 23/11/2026): as edições refeitas
+    # depois de cada cálculo (`vigas.juncao`); cada uma {"modo", "face", "a": [s0, s1, φ], "b": [s0, s1, φ]}
+    edicoes_armadura: list[dict[str, Any]] = field(default_factory=list)
+    # «Adicionar corte» do editor (23/11/2026): os cortes além dos automáticos, {"s": m na elevação do detalhe,
+    # "nome": a letra sugerida na sequência ou o nome dado pelo engenheiro}
+    cortes_extras: list[dict[str, Any]] = field(default_factory=list)
     # m, deslocamento do título na planta em relação à posição automática (grip, pedido de 09/11/2026); None = automática
     deslocamento_titulo: tuple[float, float] | None = None
     # m, deslocamento da dimensão (seção) em relação ao lugar automático junto do título; o título leva a dimensão
@@ -914,6 +932,9 @@ class FuroViga:
     # (rad) gira o texto em volta da inserção. É desenho: fica fora da assinatura do furo.
     deslocamento_texto: tuple[float, float] | None = None
     angulo_texto: float = 0.0
+    # furo inserido no editor de armaduras da viga (pedido do Eng. Rodrigo, 22/11/2026): entra no cálculo da viga
+    # sempre; aparece na planta do modelador só quando o engenheiro responde que sim ao inserir
+    em_planta: bool = True
     revisao: int = 0
 
     def altura_efetiva(self) -> float:
@@ -997,6 +1018,8 @@ def validar_furo_viga(furo: FuroViga, viga: Viga | None, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.deslocamento_titulo", f"{nome}: posição do título inválida."))
     if not isinstance(furo.chamada, bool):
         p.append(Problema(ERRO, f"{base}.chamada", f"{nome}: linha de chamada deve ser sim ou não."))
+    if not isinstance(furo.em_planta, bool):
+        p.append(Problema(ERRO, f"{base}.em_planta", f"{nome}: «na planta» deve ser sim ou não."))
     if viga is None:
         p.append(Problema(ERRO, f"{base}.viga_id", f"{nome}: a viga do furo não existe nesta planta.",
                           f"furo-sem-viga:{furo.id}"))
@@ -1609,6 +1632,12 @@ def validar_viga(viga: Viga, base: str) -> list:
                          ("tipo_estribo", TIPOS_ESTRIBO_VIGA)):
         if _fora_da_lista(getattr(viga, campo), lista):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: opção desconhecida ({getattr(viga, campo)})."))
+    for k, e in enumerate(viga.edicoes_armadura or []):
+        estribo = isinstance(e, dict) and e.get("modo") in ("faixa_estribo", "dividir_estribo", "editar_estribo",
+                                                                 "armadura_lateral")
+        if not estribo and not (isinstance(e, dict) and e.get("modo") in ("juntar", "agrupar") and e.get("face")
+                                and all(isinstance(e.get(c), (list, tuple)) and len(e[c]) == 3 for c in ("a", "b"))):
+            p.append(Problema(ERRO, f"{base}.edicoes_armadura[{k}]", f"{nome}: edição de ferros inválida."))
     if not (_positivo(viga.b) and _positivo(viga.h)):
         p.append(Problema(ERRO, f"{base}.secao", f"{nome}: largura e altura devem ser maiores que zero."))
     p.extend(problemas_das_cargas(viga, base, nome))

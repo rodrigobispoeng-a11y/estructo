@@ -172,7 +172,9 @@ class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucle
                     painter.drawLine(QPointF(i * p, y0), QPointF(i * p, y1))
                 for j in range(j0, j1 + 1):
                     painter.drawLine(QPointF(x0, j * p), QPointF(x1, j * p))
-        # eixos da origem: x em vermelho, y em verde (como no CAD)
+        # eixos da origem: x em vermelho, y em verde (como no CAD); o editor de armaduras os desliga (23/11/2026)
+        if not getattr(self, "eixos_ligados", True):
+            return
         for cor, a, b in ((cores["x"], QPointF(retangulo.left(), 0.0), QPointF(retangulo.right(), 0.0)),
                           (cores["y"], QPointF(0.0, retangulo.top()), QPointF(0.0, retangulo.bottom()))):
             caneta = QPen(QColor(cor), 1.2)

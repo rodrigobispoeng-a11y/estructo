@@ -26,13 +26,118 @@ from estructo.desenho import ferramentas_documento as fd
 
 BOTOES_DESENHO = ("Linha", "Polilinha", "Retângulo", "Círculo", "Arco", "Texto")
 BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
-BOTOES_FERRO = ("Ferro reto", "Estribo", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
+BOTOES_FERRO = ("Ferro reto", "Estribo", "Estribo circular", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
                 "Tabela de ferros", "Resumo de aço")                                # P.3g2
+# id do botão no ribbon → nome da ferramenta (`ferramentas_documento.FERRAMENTAS`)
+FERRAMENTA_DO_ID = {"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "dividir_ferro": "Dividir ferro", "unir_ferros": "Unir ferros", "circulo": "Círculo",
+                    "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
+                    "espelhar": "Espelhar", "escalar": "Escalar", "ferro_reto": "Ferro reto", "estribo": "Estribo",
+                    "grampo": "Grampo", "ferro_generico": "Ferro genérico", "faixa": "Faixa",
+                    "tabela_ferros": "Tabela de ferros", "resumo_aco": "Resumo de aço"}
+
+
+def ribbon_do_editor(extra=(), tipo_documento: str = ""):
+    """O ribbon do editor de armaduras (pedido do Eng. Rodrigo, 22/11/2026): abas Armaduras, Desenhar e Modificar,
+    e Exibir, com os ícones do app. `extra`: botões a mais da janela ((texto, nome, ação)), no grupo Histórico."""
+    from estructo_ui.ribbon import GRANDE, PEQUENO, AbaRibbon, Etapa, GrupoRibbon, ItemRibbon, Ribbon
+
+    def g(id_, rotulo, ic):
+        return ItemRibbon(f"editor.{id_}", rotulo, ic, GRANDE)
+
+    def p(id_, rotulo, ic):
+        return ItemRibbon(f"editor.{id_}", rotulo, ic, PEQUENO)
+    historico = GrupoRibbon("Histórico", (p("selecionar", "Selecionar", "selecionar"),
+                                          p("desfazer", "Desfazer", "desfazer"), p("refazer", "Refazer", "refazer"),
+                                          *(p(f"extra{k}", t, "ok") for k, (t, _n, _a) in enumerate(extra))))
+    armaduras = AbaRibbon("Armaduras", (
+        historico,
+        GrupoRibbon("Ferros", (g("ferro_reto", "Ferro reto", "ferro_reto"),
+                               g("ferro_generico", "Ferro genérico", "ferro_generico"),
+                               g("linha_em_ferro", "Linha em ferro", "linha_em_ferro"))),
+        GrupoRibbon("Estribos", (g("estribo", "Estribo", "estribo"), g("grampo", "Grampo", "grampo"))),
+        GrupoRibbon("Distribuição", (g("faixa", "Faixa", "faixa_ferros"),)),
+        GrupoRibbon("Posições", (g("editar_ferro", "Editar ferro", "editar_ferro"),
+                                 g("renumerar", "Renumerar", "renumerar"),
+                                 g("opcoes_ferro", "Opções do ferro", "opcoes_ferro"),
+                                 g("ler_ferro", "Ler ferro", "ler_ferro"),         # Eng. Rodrigo, 23/11/2026
+                                 # Eng. Rodrigo, 23/11/2026: juntar (soma as quantidades) e agrupar (a do 1º ferro)
+                                 g("juntar_ferros", "Juntar ferros", "juntar_ferros"),
+                                 g("agrupar_ferros", "Agrupar", "agrupar_ferros"))),
+        GrupoRibbon("Tabelas", (g("tabela_ferros", "Tabela de ferros", "tabela_ferros"),
+                                g("resumo_aco", "Resumo de aço", "resumo_aco"))),
+        # grupo do elemento: a viga insere e calcula furos (pedido do Eng. Rodrigo, 22/11/2026)
+        *((GrupoRibbon("Viga", (g("furo_viga", "Inserir furo", "furo_viga"),
+                                g("editar_furo", "Editar furo", "editar_furo"),
+                                g("verificar_furo", "Verificar furo", "verificar_furo"),
+                                g("adicionar_corte", "Adicionar corte", "adicionar_corte"),
+                                # faixas de estribos (pedido do Eng. Rodrigo, 23/11/2026)
+                                g("faixa_estribos", "Faixa de estribos", "faixa_estribos"),
+                                g("editar_faixa_estribos", "Editar faixa", "editar_faixa_estribos"),
+                                # pele no trecho escolhido (pedido do Eng. Rodrigo, 23/11/2026)
+                                g("armadura_lateral", "Armadura lateral", "armadura_lateral"))),)
+          if tipo_documento == "armadura_viga" else ()),
+        # grupo do elemento: o pilar troca o alojamento das barras (pedido do Eng. Rodrigo, 23/11/2026)
+        *((GrupoRibbon("Pilar", (g("escolher_alojamento", "Escolher alojamento", "escolher_alojamento"),
+                                 # grampo em todas as barras (menos os cantos) ou à mão (Eng. Rodrigo, 22/11/2026)
+                                 g("adicionar_grampo", "Adicionar grampo", "adicionar_grampo"),
+                                 # ferro em corte com o croqui no lance, distribuição polar e estribo circular (22/11)
+                                 g("ferro_em_corte", "Ferro em corte", "ferro_em_corte"),
+                                 g("barras_em_circulo", "Barras em círculo", "barras_em_circulo"),
+                                 g("estribo_circular", "Estribo circular", "estribo_circular"),
+                                 # verificação da seção como está no desenho e a interação N-Mx-My (22/11/2026)
+                                 g("verificar_secao", "Verificar seção", "verificar_secao"),
+                                 g("efeitos_locais", "Efeitos locais", "efeitos_locais"))),)
+          if tipo_documento == "armadura_pilar" else ()),
+        # grupo do elemento: a laje liga e desliga armaduras (vigotas na treliçada), faixas e diagramas da grelha, na
+        # direção escolhida, e edita as faixas de esforços (pedidos do Eng. Rodrigo, 22/11/2026, editor de lajes do TQS)
+        *((GrupoRibbon("Visualizar", (g("ver_armaduras", "Armaduras", "ver_armaduras"),
+                                      g("ver_faixas", "Faixas", "ver_faixas"),
+                                      g("ver_diagramas", "Diagramas", "ver_diagramas"),
+                                      g("momentos_positivos", "Momentos positivos", "momentos_positivos"),
+                                      g("momentos_negativos", "Momentos negativos", "momentos_negativos"),
+                                      p("direcao_x", "Barras em x", "direcao_x"),
+                                      p("direcao_y", "Barras em y", "direcao_y"))),
+           # ferramentas de armadura da planta de lajes (22/11/2026): dividir (com traspasse) e unir barras alinhadas
+           GrupoRibbon("Barras", (g("dividir_ferro", "Dividir ferro", "dividir_ferro"),
+                                  g("unir_ferros", "Unir ferros", "unir_ferros"))),
+           GrupoRibbon("Faixas", (g("explodir_faixa", "Explodir", "explodir_faixa"),
+                                  g("juntar_faixas", "Juntar faixas", "juntar_faixas"),
+                                  g("cortar_faixa", "Cortar faixa", "cortar_faixa"),
+                                  g("restaurar_faixas", "Restaurar", "restaurar_faixas"),
+                                  g("propriedades_faixa", "Propriedades", "propriedades_faixa"))))
+          if tipo_documento == "armadura_laje" else ()),
+    ))
+    desenhar = AbaRibbon("Desenhar", (
+        historico,
+        GrupoRibbon("Linhas", (g("linha", "Linha", "linha"), g("polilinha", "Polilinha", "polilinha"),
+                               g("retangulo", "Retângulo", "retangulo"))),
+        GrupoRibbon("Curvas", (g("circulo", "Círculo", "circulo"), g("arco", "Arco", "arco"))),
+        GrupoRibbon("Preencher", (g("hachura", "Hachura", "hachura"),)),
+        GrupoRibbon("Anotações", (g("texto", "Texto", "texto"),)),
+    ))
+    modificar = AbaRibbon("Modificar", (
+        historico,
+        GrupoRibbon("Posição", (g("mover", "Mover", "mover"), g("copiar", "Copiar", "copiar"),
+                                g("rodar", "Rodar", "rodar"))),
+        GrupoRibbon("Forma", (g("espelhar", "Espelhar", "espelhar"), g("escalar", "Escalar", "escalar"))),
+    ))
+    exibir = AbaRibbon("Exibir", (
+        GrupoRibbon("Vista", (g("enquadrar", "Enquadrar", "enquadrar"),)),
+        GrupoRibbon("Níveis", (g("novo_nivel", "Novo nível", "nivel"), g("renomear_nivel", "Renomear", "texto"),
+                               g("apagar_nivel", "Apagar nível", "apagar"),
+                               p("levar_ao_nivel", "Levar ao nível", "camadas"))),
+    ))
+    return Ribbon((Etapa(1, "Editor", "armaduras", (armaduras, desenhar, modificar)),), exibir, ())
+
+
 OPCOES_FERRO = ("bitola", "aco", "marca", "quantidade", "gancho_inicio", "gancho_fim", "lado", "gancho", "espacamento",
                 "pino")
 
 
-class EdicaoDocumento:
+from estructo_ui.folha.edicao_laje import EdicaoLaje  # noqa: E402
+
+
+class EdicaoDocumento(EdicaoLaje):
     """Mixin de um QDialog com `self.vista` (VistaDocumento). `montar_edicao` põe as barras no layout da janela."""
     TITULO_CONFIRMAR = "Editor de detalhe"
 
@@ -43,6 +148,7 @@ class EdicaoDocumento:
         self.nivel = QComboBox()
         self.nivel.setObjectName("nivelCorrente")
         self.nivel.setToolTip("Nível em que as ferramentas desenham")
+        self.nivel.setMinimumWidth(260)
         self.nivel.currentIndexChanged.connect(self._trocar_nivel)
         topo.addWidget(self.nivel)
         # P.2b2: níveis por comando de documento (desfazer)
@@ -54,74 +160,55 @@ class EdicaoDocumento:
         self.travar_nivel.clicked.connect(lambda v: self._comando_nivel(cd.definir_nivel, travado=v))
         topo.addWidget(self.ver_nivel)
         topo.addWidget(self.travar_nivel)
-        for texto, nome, acao in (("Novo nível", "novoNivel", self.novo_nivel),
-                                  ("Renomear", "renomearNivel", self.renomear_nivel),
-                                  ("Apagar", "apagarNivel", lambda: self._comando_nivel(cd.apagar_nivel)),
-                                  ("Levar ao nível", "levarAoNivel", self.levar_ao_nivel)):
-            b = QPushButton(texto)
-            b.setObjectName(nome)
-            b.clicked.connect(acao)
-            topo.addWidget(b)
+        topo.addStretch(1)
         coluna.addLayout(topo)
-
-        barra = QHBoxLayout()
+        # pedido do Eng. Rodrigo (22/11/2026): grade de ferramentas em cima, em abas com ícones (o ribbon do app)
+        self.opcoes_ferro = {"bitola": 10.0, "aco": "50A", "marca": None, "quantidade": 1, "gancho_inicio": None,
+                             "gancho_fim": None, "lado": 1, "gancho": 135, "espacamento": 0.15, "pino": None}
+        self.ribbon = ribbon_do_editor(extra_desfazer, getattr(self.vista.doc, "tipo", "")
+                                       if getattr(self, "vista", None) is not None else "")
+        self.ribbon.setObjectName("ribbonEditorArmaduras")
+        coluna.addWidget(self.ribbon)
         self.botoes: dict[str, QToolButton] = {}
         self.grupo = QButtonGroup(self)
         self.grupo.setExclusive(True)
-        sel = QToolButton()                        # QToolButton: o tema marca o comando em curso (:checked)
-        sel.setText("Selecionar")
-        sel.setObjectName("ferramentaSelecionar")
-        sel.setCheckable(True)
-        sel.setChecked(True)
-        sel.clicked.connect(lambda: self.vista.ativar_selecionar())
-        barra.addWidget(sel)
-        self.grupo.addButton(sel)
-        self.botao_selecionar = sel
-        for nome in (*BOTOES_DESENHO, *BOTOES_EDICAO):
-            b = QToolButton()
-            b.setText(nome)
-            b.setObjectName(f"ferramenta{nome}")
-            b.setCheckable(True)                   # o botão do comando em curso fica marcado
-            b.clicked.connect(lambda _c=False, n=nome: self.usar(n))
-            barra.addWidget(b)
-            self.grupo.addButton(b)
-            self.botoes[nome] = b
-        barra.addStretch(1)
-        for texto, nome, acao in (("Desfazer", "desfazerDetalhe", lambda: self.vista.desfazer()),
-                                  ("Refazer", "refazerDetalhe", lambda: self.vista.refazer()),
-                                  ("Enquadrar", "enquadrarDetalhe", lambda: self.vista.enquadrar()),
-                                  *extra_desfazer):
-            b = QPushButton(texto)
-            b.setObjectName(nome)
-            b.clicked.connect(acao)
-            barra.addWidget(b)
-        coluna.addLayout(barra)
-        # P.3d3: ferros (as ferramentas usam as opções da janela do ferro)
-        self.opcoes_ferro = {"bitola": 10.0, "aco": "50A", "marca": None, "quantidade": 1, "gancho_inicio": None,
-                             "gancho_fim": None, "lado": 1, "gancho": 135, "espacamento": 0.15, "pino": None}
-        barra_ferro = QHBoxLayout()
-        barra_ferro.addWidget(QLabel("Ferros"))
-        for nome in BOTOES_FERRO:
-            b = QToolButton()
-            b.setText(nome)
-            b.setObjectName("ferramenta" + nome.replace(" ", "").replace("é", "e"))
-            b.setCheckable(True)
-            b.clicked.connect(lambda _c=False, n=nome: self.usar(n))
-            barra_ferro.addWidget(b)
-            self.grupo.addButton(b)
-            self.botoes[nome] = b
-        for texto, nome, acao in (("Linha em ferro", "linhaEmFerro", self.linha_em_ferro),
-                                  ("Renumerar…", "renumerarFerros", self.renumerar_ferros),
-                                  ("Opções do ferro…", "opcoesFerro", self.escolher_opcoes_ferro),
-                                  ("Editar ferro…", "editarFerro", self.editar_ferro)):
-            b = QPushButton(texto)
-            b.setObjectName(nome)
-            b.clicked.connect(acao)
-            barra_ferro.addWidget(b)
-        barra_ferro.addStretch(1)
-        coluna.addLayout(barra_ferro)
+        acoes = {"selecionar": lambda: self.vista.ativar_selecionar(),
+                 "desfazer": lambda: self.vista.desfazer(), "refazer": lambda: self.vista.refazer(),
+                 "enquadrar": lambda: self.vista.enquadrar(),
+                 "novo_nivel": self.novo_nivel, "renomear_nivel": self.renomear_nivel,
+                 "apagar_nivel": lambda: self._comando_nivel(cd.apagar_nivel), "levar_ao_nivel": self.levar_ao_nivel,
+                 "linha_em_ferro": self.linha_em_ferro, "renumerar": self.renumerar_ferros,
+                 "opcoes_ferro": self.escolher_opcoes_ferro, "editar_ferro": self.editar_ferro_selecionado,
+                 "escolher_alojamento": self.escolher_alojamento, "adicionar_grampo": self.adicionar_grampo,
+                 "verificar_secao": self.verificar_secao, "efeitos_locais": self.efeitos_locais,
+                 **self.acoes_laje(),
+                 **{f"extra{k}": acao for k, (_t, _n, acao) in enumerate(extra_desfazer)}}
+        nomes_antigos = {"desfazer": "desfazerDetalhe", "refazer": "refazerDetalhe", "enquadrar": "enquadrarDetalhe",
+                         "novo_nivel": "novoNivel", "renomear_nivel": "renomearNivel", "apagar_nivel": "apagarNivel",
+                         "levar_ao_nivel": "levarAoNivel", "linha_em_ferro": "linhaEmFerro",
+                         "renumerar": "renumerarFerros", "opcoes_ferro": "opcoesFerro", "editar_ferro": "editarFerro",
+                         **{f"extra{k}": n for k, (_t, n, _a) in enumerate(extra_desfazer)}}
+        for chave, botao in self.ribbon.botoes.items():
+            local = chave.split(".", 1)[1]
+            if local == "selecionar" or local in FERRAMENTA_DO_ID:
+                botao.setCheckable(True)
+                self.grupo.addButton(botao)
+            if local == "selecionar":
+                botao.setObjectName("ferramentaSelecionar")
+                botao.setChecked(True)
+                self.botao_selecionar = botao
+            elif local in FERRAMENTA_DO_ID:
+                nome = FERRAMENTA_DO_ID[local]
+                botao.setObjectName("ferramenta" + nome.replace(" ", "").replace("é", "e"))
+                self.botoes[nome] = botao
+            elif local in nomes_antigos:
+                botao.setObjectName(nomes_antigos[local])
+        self.ribbon.comandoAcionado.connect(lambda chave: self._acionar(chave, acoes))
+        if getattr(self.vista.doc, "tipo", "") == "armadura_laje":
+            self._iniciar_laje()
 
         self.vista.documentoMudou.connect(self._listar_niveis)
+        self.vista.ferroDuploClique.connect(self.editar_forma_ferro)
         self.vista.pedidoMudou.connect(self._mostrar_pedido)
         self.vista.comandoRecusado.connect(lambda m: self.mensagem.setText(m))
         # P.3g3: conferência contínua dos ferros ao lado do desenho, refeita a cada mudança do documento
@@ -148,6 +235,21 @@ class EdicaoDocumento:
         self.mensagem.setObjectName("mensagemEditorDetalhe")
         self.mensagem.setWordWrap(True)
         coluna.addWidget(self.mensagem)
+
+    def _acionar(self, chave: str, acoes: dict) -> None:
+        local = chave.split(".", 1)[1]
+        if local in FERRAMENTA_DO_ID:
+            self.usar(FERRAMENTA_DO_ID[local])
+        elif local in acoes:
+            acoes[local]()
+
+    def editar_ferro_selecionado(self) -> bool:
+        """«Editar ferro» do ribbon: a janela da forma real do ferro selecionado (a mesma do duplo clique)."""
+        sel = [o for o in self.vista.doc.objetos if o.id in set(self.vista.selecionados) and o.ferro is not None]
+        if len(self.vista.selecionados) != 1 or len(sel) != 1:
+            self.mensagem.setText("Selecione um ferro só para editar")
+            return False
+        return self.editar_forma_ferro(sel[0].id)
 
     # --- conferência (P.3g3) --------------------------------------------------------------------------------------
     def _conferir(self) -> None:
@@ -252,6 +354,30 @@ class EdicaoDocumento:
             opcoes["texto"] = texto
         if nome in BOTOES_FERRO:
             opcoes.update({k: v for k, v in self.opcoes_ferro.items() if k in OPCOES_FERRO})
+        if nome == "Furo na viga":
+            opcoes["ao_concluir"] = self.furo_desenhado
+        if nome == "Verificar furo":
+            opcoes["ao_concluir"] = self.verificar_furo_em
+        if nome == "Editar furo":
+            opcoes["ao_concluir"] = self.editar_furo_em
+        if nome == "Ler ferro":
+            opcoes["ao_concluir"] = self.ferro_lido
+        if nome == "Adicionar corte":
+            opcoes["ao_concluir"] = self.corte_em
+        if nome == "Barras em círculo":
+            opcoes["ao_concluir"] = self.perguntar_quantidade_polar
+        if nome == "Grampo manual":
+            opcoes["ao_concluir"] = self.grampo_manual
+        if nome == "Faixa de estribos":
+            opcoes["ao_concluir"] = self.faixa_de_estribos_em
+        if nome == "Editar faixa de estribos":
+            opcoes["ao_concluir"] = self.editar_faixa_em
+        if nome == "Armadura lateral":
+            opcoes["ao_concluir"] = self.armadura_lateral_em
+        if nome in ("Ferro em corte", "Barras em círculo", "Estribo circular") and self.pilar_do_detalhe() is not None:
+            opcoes["ao_registrar"] = self._registrar_secao        # gravadas no pilar ao sair (22/11/2026)
+        if nome in ("Juntar ferros", "Agrupar ferros") and self._viga_do_detalhe()[1] is not None:
+            opcoes["ao_concluir"] = self.ferros_juntados
         if nome not in fd.FERRAMENTAS:
             return False
         self.vista.setFocus()
@@ -259,6 +385,13 @@ class EdicaoDocumento:
             self.botao_selecionar.setChecked(True)
             return False
         return True
+
+    def ferro_lido(self, props: dict) -> None:
+        """«Ler ferro»: bitola, aço e espaçamento do ferro clicado passam a ser as opções dos próximos ferros."""
+        self.opcoes_ferro.update(props)
+        esp = props.get("espacamento")
+        txt = f"ø {props['bitola']:g}".replace(".", ",") + (f" c/{esp * 100:g}".replace(".", ",") if esp else "")
+        self.mensagem.setText(f"Ferro lido: {txt} {props.get('aco', '')}; os próximos ferros saem com ele")
 
     def escolher_opcoes_ferro(self) -> bool:
         """Opções com que as ferramentas do ferro criam (valem até fechar a janela)."""
@@ -306,3 +439,692 @@ class EdicaoDocumento:
             campos["faixa"] = [f.faixa[0], f.faixa[1], novos["espacamento"]]
         return self.vista.comando_documento(cd.editar_ferro, sel[0].id, **campos)
 
+    def perguntar_forma_ferro(self, ferro) -> dict | None:
+        """A janela da forma real do ferro (duplo clique); None = cancelou. Gancho dos testes."""
+        from estructo_ui.janelas.forma_ferro import JanelaFormaFerro
+        tipos, atual = self.tipos_de_estribo()
+        # ferro de laje: a mesma janela, com os campos do TQS a mais na barra lateral (Eng. Rodrigo, 22/11/2026)
+        laje = getattr(self.vista.doc, "tipo", "") == "armadura_laje" and not ferro.esquematico
+        j = JanelaFormaFerro(ferro, self, tipos_estribo=tipos, tipo_estribo=atual, niveis=self.niveis_do_ferro(ferro),
+                             laje=laje)
+        return j.valores() if j.exec() else None
+
+    def niveis_do_ferro(self, ferro):
+        """[(cota, nome)] dos pisos do pilar quando o ferro é longitudinal do detalhe de pilar (pedido do Eng. Rodrigo,
+        22/11/2026); None nos demais. Na elevação do pilar a ordenada do desenho é a cota (m)."""
+        ap = self.vista.doc.aplicacao if isinstance(self.vista.doc.aplicacao, dict) else {}
+        if (not ap.get("niveis") or ferro.tipo in ("estribo", "grampo") or ferro.uso == "estribo" or ferro.fechada
+                or abs((getattr(ferro, "ampliacao", 1.0) or 1.0) - 1.0) > 1e-9):
+            return None
+        ys = [y for _x, y in ferro.pontos]
+        xs = [x for x, _y in ferro.pontos]
+        if max(ys) - min(ys) <= max(xs) - min(xs):        # croqui deitado (seção, grampo): não é barra do lance
+            return None
+        return [(float(n["cota"]), str(n["nome"])) for n in ap["niveis"]]
+
+    def perguntar_sim_nao(self, titulo: str, texto: str) -> bool:
+        """Pergunta de sim ou não (gancho dos testes)."""
+        from PySide6.QtWidgets import QMessageBox
+        r = QMessageBox.question(self, titulo, texto, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                 QMessageBox.StandardButton.Yes)
+        return r == QMessageBox.StandardButton.Yes
+
+    def _viga_do_detalhe(self):
+        """(pavimento, viga) do modelo de que o detalhe é a armadura; (None, None) se não é de viga."""
+        edificio = getattr(self, "edificio", None)
+        ap = self.vista.doc.aplicacao if isinstance(self.vista.doc.aplicacao, dict) else {}
+        if edificio is None or not ap.get("viga_id") or ap.get("elevacao_topo") is None:
+            return None, None
+        for p in edificio.pavimentos:
+            v = next((v for v in p.vigas if v.id == ap["viga_id"]), None)
+            if v is not None:
+                return p, v
+        return None, None
+
+    def ferros_juntados(self, modo: str, ids) -> bool:
+        """«Juntar ferros»/«Agrupar» num detalhe de viga (pedido do Eng. Rodrigo, 23/11/2026): a edição vai para a
+        viga (face, trecho e bitola das duas barras) e quem abriu o editor refaz a armação e o desenho pelo cálculo
+        (elevação, croquis e cortes com o arranjo pelas regras)."""
+        from estructo.vigas import armacao as am
+        from estructo.vigas import juncao
+        _pav, viga = self._viga_do_detalhe()
+        topo = self.vista.doc.aplicacao["elevacao_topo"]
+        barras = []
+        for i in ids[:2]:
+            f = next(o for o in self.vista.doc.objetos if o.id == i).ferro
+            xs = [float(p[0]) for p in f.pontos]
+            ys = [float(p[1]) for p in f.pontos]
+            face = am.SUPERIOR if min(ys) > topo else am.INFERIOR
+            barras.append((face, (min(xs), max(xs), float(f.bitola))))
+        if barras[0][0] != barras[1][0]:
+            self.mensagem.setText("Juntar ferros: só ferros da mesma face (em cima ou embaixo)")
+            return False
+        self.juntar_pedido = juncao.especificacao(modo, barras[0][0], barras[0][1], barras[1][1])
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
+
+    def _furo_no_ponto(self, ponto):
+        from estructo.aplicacoes.viga_desenho import furo_no_ponto
+        pav, viga = self._viga_do_detalhe()
+        if viga is None:
+            self.mensagem.setText("O detalhe não é de uma viga do modelo")
+            return None, None
+        furo = furo_no_ponto(self.vista.doc, viga, getattr(pav, "furos_viga", []), ponto)
+        if furo is None:
+            self.mensagem.setText("Clique dentro de um furo da viga")
+        return viga, furo
+
+    def _registrar_secao(self, lance_id: str, op: dict, ids) -> None:
+        pilar = self.pilar_do_detalhe()
+        if pilar is not None:
+            self.__dict__.setdefault("_secao_registros", []).append((pilar.id, lance_id, op, list(ids)))
+
+    def secao_pedido(self) -> dict:
+        """{pilar: {lance: [operação]}} das ferramentas de seção que continuam no desenho (as desfeitas saem), para
+        quem abriu o editor gravar no pilar (`Pilar.secao_editor`)."""
+        vivos = {o.id for o in self.vista.doc.objetos}
+        saida: dict = {}
+        for pid, lance, op, ids in self.__dict__.get("_secao_registros", []):
+            if ids and all(i in vivos for i in ids):
+                saida.setdefault(pid, {}).setdefault(lance, []).append(op)
+        return saida
+
+    def pilar_do_detalhe(self):
+        """O pilar do modelo de que o detalhe é a armadura («P1», «P1 Lance 2», «P1=P2»: o primeiro); None se não é."""
+        edificio = getattr(self, "edificio", None)
+        if edificio is None or getattr(self.vista.doc, "tipo", "") != "armadura_pilar":
+            return None
+        ap = self.vista.doc.aplicacao if isinstance(self.vista.doc.aplicacao, dict) else {}
+        nome = (ap.get("pilar") or self.vista.doc.nome).split(" Lance")[0].split("=")[0].strip()
+        return next((p for p in edificio.pilares if p.nome == nome), None)
+
+    def escolher_alojamento(self) -> bool:
+        """«Escolher alojamento» (pedido do Eng. Rodrigo, 23/11/2026): para um lance do pilar, os arranjos de bitolas
+        que atendem aos esforços solicitantes (verificação completa do dimensionamento, não só a área de aço); o
+        escolhido fica no pilar e o detalhe é refeito."""
+        pilar = self.pilar_do_detalhe()
+        dono = self.parent()
+        if pilar is None or not hasattr(dono, "lances_do_pilar"):
+            self.mensagem.setText("Escolher alojamento: o detalhe não é de um pilar do modelo")
+            return False
+        lances = dono.lances_do_pilar(self.edificio, pilar)
+        if not lances:
+            self.mensagem.setText(f"Escolher alojamento: {pilar.nome} não foi dimensionado")
+            return False
+        escolha = self.perguntar_alojamento(pilar, lances, lambda lid: dono.alternativas_de_alojamento(
+            self.edificio, pilar, lid))
+        if not escolha:
+            return False
+        lance_id, arranjo = escolha
+        self.alojamento_pedido = (pilar.id, lance_id, arranjo)
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
+
+    def adicionar_grampo(self) -> bool:
+        """«Adicionar grampo» (pedido do Eng. Rodrigo, 22/11/2026): em todas as barras da seção menos as de canto (num
+        lance escolhido) ou à mão, escolhendo as duas barras (ferramenta «Grampo manual», Enter confirma)."""
+        pilar = self.pilar_do_detalhe()
+        dono = self.parent()
+        if pilar is None or not hasattr(dono, "lances_do_pilar"):
+            self.mensagem.setText("Adicionar grampo: o detalhe não é de um pilar do modelo")
+            return False
+        modo = self.perguntar_modo_grampo()
+        if modo == "manual":
+            return self.usar("Grampo manual")
+        if modo != "todas":
+            return False
+        lances = [(lid, rot) for lid, rot, arr in dono.lances_do_pilar(self.edificio, pilar)
+                  if getattr(arr, "nx", None) is not None]
+        if not lances:
+            self.mensagem.setText(f"Adicionar grampo: {pilar.nome} sem lance retangular dimensionado")
+            return False
+        lance_id = lances[0][0] if len(lances) == 1 else self.perguntar_lance_grampo(lances)
+        if lance_id is None:
+            return False
+        self.grampo_pedido = (pilar.id, lance_id, {"todas": True})
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
+
+    def secao_do_desenho(self, comando: str):
+        """(título, seção com as barras do desenho, lance processado) do lance escolhido; None (com a mensagem) se não
+        dá. As barras são as do desenho agora: as apagadas saem e as acrescentadas no editor entram."""
+        from dataclasses import replace
+
+        from estructo.aplicacoes import pilar_detalhe as pdt
+        from estructo.concreto.secao.geometria import Barra
+        from estructo.pilares import verificar_secao as vs
+        pilar = self.pilar_do_detalhe()
+        dono = self.parent()
+        if pilar is None or not hasattr(dono, "lance_processado"):
+            self.mensagem.setText(f"{comando}: o detalhe não é de um pilar do modelo")
+            return None
+        mapa = (self.vista.doc.aplicacao or {}).get("barras_secao") or {}
+        lances = {}
+        for v in sorted(mapa.values(), key=lambda v: v.get("base", 0.0)):
+            lances.setdefault(v["lance"], f"Lance até {v['nivel']}")
+        if not lances:
+            self.mensagem.setText(f"{comando}: o detalhe não tem a seção desenhada")
+            return None
+        itens = list(lances.items())
+        lance_id = itens[0][0] if len(itens) == 1 else self.perguntar_lance_grampo(itens, comando)
+        if lance_id is None:
+            return None
+        la = dono.lance_processado(self.edificio, pilar, lance_id)
+        if la is None or getattr(la.resultado, "escolha", None) is None:
+            self.mensagem.setText(f"{comando}: o lance de {pilar.nome} não foi dimensionado")
+            return None
+        try:
+            barras = vs.barras_do_desenho(self.vista.doc, lance_id, pdt.N_BARRA_CORTE)
+        except ValueError as erro:
+            self.mensagem.setText(f"{comando}: {erro}")
+            return None
+        base = la.resultado.escolha.secao
+        aco = base.barras[0].aco
+        secao = replace(base, barras=[Barra(x, y, phi, aco) for x, y, phi in barras])
+        return f"{pilar.nome} {lances[lance_id]}", secao, la
+
+    def verificar_secao(self) -> bool:
+        """«Verificar seção» (pedido do Eng. Rodrigo, 22/11/2026): as barras como estão no desenho contra as
+        solicitações do lance (Md,tot), no formato do relatório do TQS (`pilares.verificar_secao`)."""
+        from estructo.pilares import verificar_secao as vs
+        achado = self.secao_do_desenho("Verificar seção")
+        if achado is None:
+            return False
+        titulo, secao, la = achado
+        r = vs.verificar(secao, [(b.x, b.y, b.bitola_mm) for b in secao.barras], la.resultado.solicitacoes)
+        self.mensagem.setText(f"{titulo}: {'atende' if r.ok else 'NÃO atende'}")
+        self.mostrar_verificacao_secao(f"Verificar seção · {titulo}", r.ok, vs.linhas(r))
+        return True
+
+    def mostrar_verificacao_secao(self, titulo: str, atende: bool, linhas) -> None:
+        """O relatório numa janela de texto em fonte fixa (gancho dos testes)."""
+        from PySide6.QtGui import QFontDatabase
+        from PySide6.QtWidgets import QDialog, QDialogButtonBox, QPlainTextEdit, QVBoxLayout
+        dlg = QDialog(self)
+        dlg.setObjectName("verificacaoSecaoPilar")
+        dlg.setWindowTitle(titulo)
+        texto = QPlainTextEdit("\n".join(linhas))
+        texto.setReadOnly(True)
+        texto.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        botoes.button(QDialogButtonBox.StandardButton.Close).setText("Fechar")
+        botoes.rejected.connect(dlg.reject)
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(texto)
+        lay.addWidget(botoes)
+        dlg.resize(720, 640)
+        dlg.exec()
+
+    def efeitos_locais(self) -> bool:
+        """«Efeitos locais» (pedido do Eng. Rodrigo, 22/11/2026): o visualizador de interação do lance (superfície
+        resistente em 3D, curva Mx-My no N de cada caso, tensões na seção) com as barras como estão no desenho e as
+        solicitações de 1ª e 2ª ordem."""
+        achado = self.secao_do_desenho("Efeitos locais")
+        if achado is None:
+            return False
+        titulo, secao, la = achado
+        self.abrir_visualizador_pilar(titulo, secao, la.resultado.solicitacoes)
+        return True
+
+    def abrir_visualizador_pilar(self, titulo: str, secao, solicitacoes) -> None:
+        """Gancho dos testes: abre o `VisualizadorInteracao` numa janela própria."""
+        from PySide6.QtCore import Qt
+
+        from estructo_ui.pilares.visualizador import VisualizadorInteracao
+        v = VisualizadorInteracao(secao, solicitacoes, titulo=titulo, parent=self)
+        v.setWindowFlag(Qt.WindowType.Window, True)
+        v.resize(1200, 760)
+        v.show()
+        self._visualizador_pilar = v
+
+    def perguntar_quantidade_polar(self) -> int | None:
+        """Quantas barras na distribuição polar (gancho dos testes)."""
+        from PySide6.QtWidgets import QInputDialog
+        n, ok = QInputDialog.getInt(self, "Barras em círculo", "Quantidade de barras:", 6, 1, 99)
+        return n if ok else None
+
+    def perguntar_modo_grampo(self) -> str | None:
+        """«todas», «manual» ou None (gancho dos testes)."""
+        from PySide6.QtWidgets import QMessageBox
+        caixa = QMessageBox(QMessageBox.Icon.Question, "Adicionar grampo", "Onde adicionar os grampos?",
+                            QMessageBox.StandardButton.Cancel, self)
+        todas = caixa.addButton("Em todas as barras (exceto as de canto)", QMessageBox.ButtonRole.AcceptRole)
+        manual = caixa.addButton("Manual: escolher as duas barras", QMessageBox.ButtonRole.AcceptRole)
+        caixa.exec()
+        return "todas" if caixa.clickedButton() is todas else "manual" if caixa.clickedButton() is manual else None
+
+    def perguntar_lance_grampo(self, lances, titulo: str = "Adicionar grampo") -> str | None:
+        from PySide6.QtWidgets import QInputDialog
+        rotulos = [r for _l, r in lances]
+        t, ok = QInputDialog.getItem(self, titulo, "Lance:", rotulos, 0, False)
+        return lances[rotulos.index(t)][0] if ok else None
+
+    def grampo_manual(self, ids) -> bool | str:
+        """As duas barras escolhidas na seção, de faces diferentes: alinhadas em faces opostas, o grampo reto (em pé ou
+        deitado); senão, inclinado (pedido de 22/11/2026). Grava no pilar e quem abriu o editor refaz o detalhe. Devolve
+        o motivo quando recusa."""
+        mapa = (self.vista.doc.aplicacao or {}).get("barras_secao") or {}
+        a, b = (mapa.get(i) for i in ids)
+        if a is None or b is None:
+            return "clique nas barras da seção do pilar"
+        if a["lance"] != b["lance"]:
+            return "as duas barras precisam ser da mesma seção (do mesmo lance)"
+        nx, ny = a["nx"], a["ny"]
+
+        def faces(q):
+            return ({"baixo"} if q["j"] == 0 else set()) | ({"cima"} if q["j"] == ny - 1 else set()) | \
+                ({"esquerda"} if q["i"] == 0 else set()) | ({"direita"} if q["i"] == nx - 1 else set())
+        if faces(a) & faces(b):
+            return "as duas barras estão na mesma face; o grampo liga barras de faces opostas"
+        if a["i"] == b["i"] and 0 < a["i"] < nx - 1 and {a["j"], b["j"]} == {0, ny - 1}:
+            par = ("y" if a["girada"] else "x", a["i"])               # em pé no desenho
+        elif a["j"] == b["j"] and 0 < a["j"] < ny - 1 and {a["i"], b["i"]} == {0, nx - 1}:
+            par = ("x" if a["girada"] else "y", a["j"])               # deitado no desenho
+        else:                                                         # inclinado (Eng. Rodrigo, 22/11/2026)
+            ia, ja, ib, jb = a["i"], a["j"], b["i"], b["j"]
+            if a["girada"]:                                           # índices no referencial do lance
+                ia, ja, ib, jb = ja, ia, jb, ib
+            par = ("d", ia, ja, ib, jb)
+        pilar = self.pilar_do_detalhe()
+        if pilar is None:
+            return "o detalhe não é de um pilar do modelo"
+        self.grampo_pedido = (pilar.id, a["lance"], {"par": list(par)})
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
+
+    def perguntar_alojamento(self, pilar, lances, alternativas):
+        """Janela: o lance e, nele, os alojamentos que atendem (o atual marcado); (lance, dict do arranjo) ou None.
+        `lances`: [(lance_id, rótulo, arranjo atual)]; `alternativas(lance_id)`: [`alojamento.Alternativa`]."""
+        from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QLabel, QListWidget, QListWidgetItem,
+                                       QVBoxLayout)
+
+        from estructo.pilares import alojamento as al
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"Escolher alojamento — {pilar.nome}")
+        dlg.resize(620, 420)
+        col = QVBoxLayout(dlg)
+        combo = QComboBox()
+        for lid, rotulo, _atual in lances:
+            combo.addItem(rotulo, lid)
+        lista = QListWidget()
+        info = QLabel("Arranjos que atendem aos esforços solicitantes do lance (flexo-compressão com 2ª ordem, "
+                      "espaçamentos, armadura mínima e máxima, estribo), do mais leve ao mais pesado.")
+        info.setWordWrap(True)
+        col.addWidget(QLabel("Lance"))
+        col.addWidget(combo)
+        col.addWidget(info)
+        col.addWidget(lista, 1)
+        dados: dict = {}
+
+        def carregar():
+            lid = combo.currentData()
+            atual = next((a for k, _r, a in lances if k == lid), None)
+            lista.clear()
+            alts = alternativas(lid) or []
+            dados[lid] = alts
+            for a in alts:
+                marca = "  (atual)" if atual is not None and a.arranjo == atual else ""
+                it = QListWidgetItem(a.texto + marca)
+                it.setData(256, al.como_dict(a.arranjo))
+                lista.addItem(it)
+            if not alts:
+                lista.addItem("Nenhum outro arranjo atende a este lance.")
+        combo.currentIndexChanged.connect(lambda _i: carregar())
+        carregar()
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.accepted.connect(dlg.accept)
+        botoes.rejected.connect(dlg.reject)
+        col.addWidget(botoes)
+        if not dlg.exec() or lista.currentItem() is None or lista.currentItem().data(256) is None:
+            return None
+        return combo.currentData(), lista.currentItem().data(256)
+
+    def proxima_letra_de_corte(self) -> str:
+        """A letra seguinte às dos cortes do detalhe («Corte A» → «B»)."""
+        usadas = set()
+        for o in self.vista.doc.objetos:
+            t = getattr(o.anotacao, "texto", "") if o.anotacao is not None else ""
+            if t and t.startswith("Corte "):
+                usadas.add(t[6:].strip())
+        k = 0
+        while True:
+            letra = chr(ord("A") + k % 26) * (1 + k // 26)
+            if letra not in usadas:
+                return letra
+            k += 1
+
+    def corte_em(self, ponto) -> bool | None:
+        """«Adicionar corte» (pedido do Eng. Rodrigo, 23/11/2026): a posição clicada ao longo da viga e o nome (a letra
+        seguinte sugerida; Enter confirma); quem abriu o editor grava na viga e refaz o detalhe."""
+        _pav, viga = self._viga_do_detalhe()
+        if viga is None:
+            self.mensagem.setText("O detalhe não é de uma viga do modelo")
+            return False
+        topo = self.vista.doc.aplicacao["elevacao_topo"]
+        if not (topo - viga.h - 0.6 <= ponto[1] <= topo + 0.6):
+            return None
+        nome = self.perguntar_nome_corte(self.proxima_letra_de_corte())
+        if not nome:
+            return False
+        self.corte_pedido = {"s": round(float(ponto[0]), 3), "nome": nome.strip()}
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
+
+    def _na_viga(self, ponto) -> bool | None:
+        """True se o ponto está na altura da elevação da viga do detalhe; False (com mensagem) sem viga do modelo."""
+        _pav, viga = self._viga_do_detalhe()
+        if viga is None:
+            self.mensagem.setText("O detalhe não é de uma viga do modelo")
+            return False
+        topo = self.vista.doc.aplicacao["elevacao_topo"]
+        return topo - viga.h - 0.6 <= ponto[1] <= topo + 0.6
+
+    def _s(self, x: float) -> float:
+        """Posição ao longo da viga (m): o x da elevação no documento."""
+        return round(float(x), 3)
+
+    def _estribo_em(self, x: float):
+        """A faixa de estribos (da armação de cálculo) que contém x; None se não há."""
+        from estructo.aplicacoes.viga_desenho import ESTRIBOS_DA_APLICACAO
+        faixas = (self.vista.doc.aplicacao or {}).get(ESTRIBOS_DA_APLICACAO) or []
+        return next((f for f in faixas if f["s0"] - 1e-6 <= x <= f["s1"] + 1e-6), None)
+
+    def faixa_de_estribos_em(self, xs) -> bool | None:
+        """«Adicionar faixa de estribos» (pedido do Eng. Rodrigo, 23/11/2026): dois pontos segmentam a faixa existente
+        e criam uma faixa entre eles; um ponto e Enter dividem a faixa ali. A edição fica na viga e o detalhe se refaz."""
+        if self._viga_do_detalhe()[1] is None:
+            self.mensagem.setText("O detalhe não é de uma viga do modelo")
+            return False
+        if len(xs) == 2 and abs(xs[1] - xs[0]) < 0.05:
+            self.mensagem.setText("Faixa de estribos: os dois pontos precisam estar a pelo menos 5 cm um do outro")
+            return False
+        if self._estribo_em(xs[0]) is None and self._estribo_em(xs[-1]) is None:
+            return None
+        if len(xs) == 2:
+            self.juntar_pedido = {"modo": "faixa_estribo", "s0": self._s(xs[0]), "s1": self._s(xs[1])}
+        else:
+            self.juntar_pedido = {"modo": "dividir_estribo", "s": self._s(xs[0])}
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
+
+    def editar_faixa_em(self, ponto) -> bool | None:
+        """«Editar faixa de estribos» (pedido do Eng. Rodrigo, 23/11/2026): bitola e espaçamento da faixa clicada."""
+        if self._viga_do_detalhe()[1] is None:
+            self.mensagem.setText("O detalhe não é de uma viga do modelo")
+            return False
+        if not self._na_viga(ponto):
+            return None
+        faixa = self._estribo_em(float(ponto[0]))
+        if faixa is None:
+            return None
+        r = self.perguntar_faixa(faixa)
+        if r is None:
+            return False
+        phi, s_cm = r
+        self.juntar_pedido = {"modo": "editar_estribo", "s": self._s(ponto[0]), "phi": float(phi),
+                              "espacamento": float(s_cm)}
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
+
+    def _pele_da_marca(self, marca: int):
+        from estructo.aplicacoes.viga_desenho import PELE_DA_APLICACAO
+        return next((p for p in (self.vista.doc.aplicacao or {}).get(PELE_DA_APLICACAO) or []
+                     if p["marca"] == marca), None)
+
+    def armadura_lateral_em(self, xs) -> bool | None:
+        """«Armadura lateral» (pedido do Eng. Rodrigo, 23/11/2026): o trecho entre os dois pontos; a janela pede bitola,
+        espaçamento acima e abaixo do CG e dobra em cada ponta. A edição fica na viga e o detalhe se refaz."""
+        if self._viga_do_detalhe()[1] is None:
+            self.mensagem.setText("O detalhe não é de uma viga do modelo")
+            return False
+        if abs(xs[1] - xs[0]) < 0.05:
+            self.mensagem.setText("Armadura lateral: os dois pontos precisam estar a pelo menos 5 cm um do outro")
+            return False
+        dados = self.perguntar_lateral({"phi": 8.0, "s_acima": 10.0, "s_abaixo": 10.0, "dobra_e": False,
+                                        "dobra_d": False})
+        if not dados:
+            return False
+        self.juntar_pedido = {"modo": "armadura_lateral", "s0": self._s(xs[0]), "s1": self._s(xs[1]),
+                              **{k: dados[k] for k in ("phi", "s_acima", "s_abaixo", "dobra_e", "dobra_d")}}
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
+
+    def editar_armadura_lateral(self, pele: dict) -> bool:
+        """Duplo clique na barra da pele: os mesmos dados da «Armadura lateral», no trecho da barra."""
+        atual = {"phi": pele["phi"], "s_acima": pele["s_acima"] or 10.0, "s_abaixo": pele["s_abaixo"] or 10.0,
+                 "dobra_e": pele["dobra_e"], "dobra_d": pele["dobra_d"]}
+        dados = self.perguntar_lateral(atual)
+        if not dados:
+            return False
+        self.juntar_pedido = {"modo": "armadura_lateral", "s0": self._s(pele["s0"]), "s1": self._s(pele["s1"]),
+                              **{k: dados[k] for k in ("phi", "s_acima", "s_abaixo", "dobra_e", "dobra_d")}}
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
+
+    def perguntar_lateral(self, atual: dict) -> dict | None:
+        """Janela da armadura lateral: bitola (CA-50 nominais), espaçamentos (cm) e dobras; None = cancelou."""
+        from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout
+
+        from estructo.desenho.ferros import BITOLAS
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Armadura lateral")
+        form = QFormLayout(dlg)
+        bit = QComboBox()
+        for b in BITOLAS["50A"]:
+            if b <= 16:
+                bit.addItem(f"{b:g}".replace(".", ","), b)
+        bit.setCurrentIndex(max(0, bit.findData(atual["phi"])))
+        campos = {}
+        for k, rot in (("s_acima", "Espaçamento acima do CG"), ("s_abaixo", "Espaçamento abaixo do CG")):
+            c = QDoubleSpinBox()
+            c.setRange(5.0, 35.0)
+            c.setDecimals(1)
+            c.setSuffix(" cm")
+            c.setValue(float(atual[k]))
+            campos[k] = c
+        dobras = {k: QCheckBox(rot) for k, rot in (("dobra_e", "Dobra na ponta inicial"),
+                                                   ("dobra_d", "Dobra na ponta final"))}
+        for k, cx in dobras.items():
+            cx.setChecked(bool(atual[k]))
+        form.addRow("Bitola (mm)", bit)
+        form.addRow("Espaçamento acima do CG", campos["s_acima"])
+        form.addRow("Espaçamento abaixo do CG", campos["s_abaixo"])
+        form.addRow(dobras["dobra_e"])
+        form.addRow(dobras["dobra_d"])
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.accepted.connect(dlg.accept)
+        botoes.rejected.connect(dlg.reject)
+        form.addRow(botoes)
+        if not dlg.exec():
+            return None
+        return {"phi": bit.currentData(), "s_acima": campos["s_acima"].value(), "s_abaixo": campos["s_abaixo"].value(),
+                "dobra_e": dobras["dobra_e"].isChecked(), "dobra_d": dobras["dobra_d"].isChecked()}
+
+    def perguntar_faixa(self, faixa: dict):
+        """Janela da faixa: bitola (mm, as nominais do aço do estribo, NBR 7480) e espaçamento (cm); (φ, s) ou None."""
+        from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout
+
+        from estructo.desenho.ferros import BITOLAS
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Editar faixa de estribos")
+        form = QFormLayout(dlg)
+        bit = QComboBox()
+        for b in BITOLAS.get(faixa.get("aco") or "60A", BITOLAS["60A"]):       # as nominais do aço do estribo
+            if 5.0 <= b <= 16:
+                bit.addItem(f"{b:g}".replace(".", ","), b)
+        bit.setCurrentIndex(max(0, bit.findData(faixa["phi"])))
+        esp = QDoubleSpinBox()
+        esp.setRange(5.0, 60.0)
+        esp.setDecimals(1)
+        esp.setSuffix(" cm")
+        esp.setValue(float(faixa["s"]))
+        form.addRow(f"Trecho de {faixa['s0']:.2f} a {faixa['s1']:.2f} m".replace(".", ","), None)
+        form.addRow("Bitola (mm)", bit)
+        form.addRow("Espaçamento", esp)
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.accepted.connect(dlg.accept)
+        botoes.rejected.connect(dlg.reject)
+        form.addRow(botoes)
+        if not dlg.exec():
+            return None
+        return bit.currentData(), esp.value()
+
+    def perguntar_nome_corte(self, sugestao: str) -> str | None:
+        from PySide6.QtWidgets import QInputDialog
+        t, ok = QInputDialog.getText(self, "Adicionar corte", "Nome do corte (Enter confirma a letra sugerida):",
+                                     text=sugestao)
+        return t if ok and t.strip() else None
+
+    def verificar_furo_em(self, ponto) -> bool | None:
+        """«Verificar furo» (pedido do Eng. Rodrigo, 23/11/2026): a seção remanescente contra os esforços solicitantes
+        (13.2.5.1 e modelo de dois banzos), pelo processamento global das vigas."""
+        viga, furo = self._furo_no_ponto(ponto)
+        if furo is None:
+            return None
+        dono = self.parent()
+        if not hasattr(dono, "verificacao_do_furo"):
+            self.mensagem.setText("Verificar furo: só com o projeto aberto")
+            return False
+        r = dono.verificacao_do_furo(self.edificio, viga.id, furo.nome)
+        if r is None:
+            self.mensagem.setText(f"Verificar furo: a {viga.nome} não foi dimensionada")
+            return False
+        atende, linhas = r
+        self.mensagem.setText(f"Furo {furo.nome}: {'atende' if atende else 'NÃO atende'}")
+        self.mostrar_verificacao_furo(f"Verificar furo {furo.nome}", atende, linhas)
+        return True
+
+    def mostrar_verificacao_furo(self, titulo: str, atende: bool, linhas) -> None:
+        """A verificação numa janela (gancho dos testes)."""
+        from PySide6.QtWidgets import QMessageBox
+        caixa = QMessageBox(QMessageBox.Icon.Information if atende else QMessageBox.Icon.Warning, titulo,
+                            "\n".join(linhas), QMessageBox.StandardButton.Ok, self)
+        caixa.exec()
+
+    def editar_furo_em(self, ponto) -> bool | None:
+        """«Editar furo» (pedido do Eng. Rodrigo, 23/11/2026): geometria, posição, formato e distância à face superior
+        ou inferior; o editor fecha e quem o abriu altera o furo e refaz o detalhe pelo cálculo."""
+        viga, furo = self._furo_no_ponto(ponto)
+        if furo is None:
+            return None
+        campos = self.perguntar_furo(furo)
+        if not campos:
+            return False
+        self.furo_editado_pedido = (furo.id, campos)
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
+
+    def perguntar_furo(self, furo) -> dict | None:
+        """Janela do furo: formato, posição (m), largura e altura (cm), referência e distância à face (cm)."""
+        from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout)
+
+        from estructo.modelo.elementos import FORMATOS_FURO, REFERENCIAS_FURO
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"Editar furo {furo.nome}")
+        f = QFormLayout(dlg)
+        formato = QComboBox()
+        formato.addItems(list(FORMATOS_FURO))
+        formato.setCurrentText(furo.formato)
+
+        def caixa(valor, mini, maxi, casas=1, sufixo=" cm"):
+            c = QDoubleSpinBox()
+            c.setRange(mini, maxi)
+            c.setDecimals(casas)
+            c.setSuffix(sufixo)
+            c.setValue(valor)
+            return c
+        posicao = caixa(furo.posicao, -1000, 1000, 3, " m")
+        largura = caixa(furo.largura * 100, 1, 500)
+        altura = caixa(furo.altura * 100, 1, 500)
+        referencia = QComboBox()
+        referencia.addItems(list(REFERENCIAS_FURO))
+        referencia.setCurrentText(furo.referencia)
+        distancia = caixa(furo.distancia * 100, -500, 500)
+        formato.currentTextChanged.connect(lambda t: altura.setEnabled(t != "Circular"))
+        altura.setEnabled(furo.formato != "Circular")
+        for rotulo, w in (("Formato", formato), ("Posição do centro ao longo da viga", posicao),
+                          ("Largura (diâmetro no circular)", largura), ("Altura", altura),
+                          ("Distância medida a partir de", referencia), ("Distância à face", distancia)):
+            f.addRow(rotulo, w)
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.accepted.connect(dlg.accept)
+        botoes.rejected.connect(dlg.reject)
+        f.addRow(botoes)
+        if not dlg.exec():
+            return None
+        return {"formato": formato.currentText(), "posicao": round(posicao.value(), 4),
+                "largura": round(largura.value() / 100, 4), "altura": round(altura.value() / 100, 4),
+                "referencia": referencia.currentText(), "distancia": round(distancia.value() / 100, 4)}
+
+    def furo_desenhado(self, a, b) -> bool:
+        """Furo desenhado na elevação da viga (pedido do Eng. Rodrigo, 22/11/2026): pergunta se o furo também entra na
+        planta do modelador; o editor fecha e quem o abriu cria o furo na viga e refaz o detalhe pelo cálculo."""
+        from estructo.aplicacoes.viga_desenho import furo_do_retangulo
+        edificio = getattr(self, "edificio", None)
+        ap = self.vista.doc.aplicacao if isinstance(self.vista.doc.aplicacao, dict) else {}
+        pav, viga = None, None
+        if edificio is not None:
+            for p in edificio.pavimentos:
+                viga = next((v for v in p.vigas if v.id == ap.get("viga_id")), None)
+                if viga is not None:
+                    pav = p
+                    break
+        if viga is None:
+            self.mensagem.setText("Inserir furo: o detalhe não é de uma viga do modelo")
+            return False
+        try:
+            furo = furo_do_retangulo(self.vista.doc, viga, getattr(pav, "furos_viga", []), a, b)
+        except ValueError as erro:
+            self.mensagem.setText(f"Inserir furo: {erro}")
+            return False
+        furo.em_planta = self.perguntar_sim_nao(
+            "Inserir furo", f"{furo.titulo()} na {viga.nome}.\n\nAdicionar o furo também na planta do modelador?")
+        self.furo_pedido = (furo, pav.id)
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
+
+    def tipos_de_estribo(self):
+        """(opções, tipo atual) do estribo do elemento do documento; (None, None) quando o elemento não tem a escolha.
+        Viga do modelo: `Viga.tipo_estribo` entre os `TIPOS_ESTRIBO_VIGA` (D-413)."""
+        from estructo.modelo.elementos import TIPOS_ESTRIBO_VIGA
+        edificio = getattr(self, "edificio", None)
+        ap = self.vista.doc.aplicacao if isinstance(self.vista.doc.aplicacao, dict) else {}
+        viga_id = ap.get("viga_id")
+        if edificio is None or not viga_id:
+            return None, None
+        viga = next((v for p in edificio.pavimentos for v in p.vigas if v.id == viga_id), None)
+        return (TIPOS_ESTRIBO_VIGA, viga.tipo_estribo) if viga is not None else (None, None)
+
+    def editar_forma_ferro(self, ident: str) -> bool:
+        """Duplo clique no ferro (pedido do Eng. Rodrigo, 22/11/2026): desenho real, medidas, dobras e bitola numa
+        janela; o que mudar vai pelo comando `editar_forma_ferro` (um desfazer)."""
+        o = next((x for x in self.vista.doc.objetos if x.id == ident and x.ferro is not None), None)
+        if o is None:
+            return False
+        if self._viga_do_detalhe()[1] is not None and (pele := self._pele_da_marca(o.ferro.marca)) is not None:
+            return self.editar_armadura_lateral(pele)        # pele: a janela da armadura lateral (23/11/2026)
+        valores = self.perguntar_forma_ferro(o.ferro)
+        if valores is None:
+            return False
+        tipo = valores.pop("tipo_estribo", None)
+        if tipo is not None:
+            # o tipo do estribo é do elemento: a janela fecha e quem abriu o editor troca e refaz o detalhe
+            self.tipo_estribo_pedido = tipo
+            if hasattr(self, "accept"):
+                self.accept()
+            return True
+        feito = self.vista.comando_documento(cd.editar_forma_ferro, ident, **valores)
+        if feito:
+            self.mensagem.setText(f"N{valores.get('marca', o.ferro.marca)}: ferro alterado")
+        return feito

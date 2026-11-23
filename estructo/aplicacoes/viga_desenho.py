@@ -258,8 +258,13 @@ class _Viga:
                 n = b.qtd // 2
                 hb = self.ent.secao(0.5 * (b.s0 + b.s1))[1] * 100           # D-411: a altura do trecho da pele
                 y0 = self.yb(0.5 * (b.s0 + b.s1))
-                for i in range(n):
-                    yp = y0 + (c + (hb - 2 * c) * (i + 1) / (n + 1)) / E
+                if b.s_acima > 0 and b.s_abaixo > 0:   # armadura lateral do editor: a partir do CG (D-515)
+                    from estructo.vigas.juncao import posicoes_lateral
+                    alturas = posicoes_lateral(hb, c, b.s_acima, b.s_abaixo)
+                else:
+                    alturas = [c + (hb - 2 * c) * (i + 1) / (n + 1) for i in range(n)]
+                for a in alturas:
+                    yp = y0 + a / E
                     self.d.linha(N_ELEVACAO, (self.X(b.s0), yp), (self.X(b.s1), yp))
                 continue
             y = (self.yb(0.5 * (b.s0 + b.s1)) + (c + b.phi / 20) / E if b.face == am.INFERIOR
@@ -292,15 +297,16 @@ class _Viga:
             marcas = f"N{n}" if interno is None else f"N{n}/N{self.arm.marca(interno)}"
             topo = [marcas, f"C/{s_txt}"] + ([f"(suspensão {e.suspensao})"] if e.suspensao else [])
             w = pd.comprimento_linha(topo, T_ESTRIBO)
-            d.palavras(N_TEXTOS_ARMACAO, topo, ((a + b) / 2 - w / 2, y + 0.051), T_ESTRIBO)
+            # pedido do Eng. Rodrigo (23/11/2026): os textos da faixa afastados da linha dela, acima e abaixo
+            d.palavras(N_TEXTOS_ARMACAO, topo, ((a + b) / 2 - w / 2, y + 0.09), T_ESTRIBO)
             if e.ramos > 2:                      # «(4R)» acima do «N5 C/18», como no V131 da 028 do escritório
                 r = f"({e.ramos}R)"
-                d.texto(N_TEXTOS_ARMACAO, r, ((a + b) / 2 - pd.largura(r, T_ESTRIBO) / 2, y + 0.051 + 0.25),
+                d.texto(N_TEXTOS_ARMACAO, r, ((a + b) / 2 - pd.largura(r, T_ESTRIBO) / 2, y + 0.09 + 0.25),
                         T_ESTRIBO)
             # embaixo, o número de posições (V131: «4 ø 8 (62)» com 2x4 estribos na chamada da forma)
             baixo = [str(e.posicoes), f"ø {texto_bitola(e.phi)}", f"({_cm((e.s1 - e.s0) * 100)})"]
             w = pd.comprimento_linha(baixo, T_ESTRIBO)
-            d.palavras(N_TEXTOS_ARMACAO, baixo, ((a + b) / 2 - w / 2, y - 0.204), T_ESTRIBO)
+            d.palavras(N_TEXTOS_ARMACAO, baixo, ((a + b) / 2 - w / 2, y - 0.27), T_ESTRIBO)
             for x in (a, b):
                 d.linha(N_TEXTOS, (x, y - 0.32), (x, y + 0.18))
             feitos.append((e, a, b, y))
@@ -347,7 +353,9 @@ class _Viga:
             y_f = self._y_faixa(e)
             w, h = self.sec(e.b), self.sec(e.h)
             a, b = self.X(e.s0), self.X(e.s1)
-            pts = [(a + u, y_f + v) for u, v in ((0.0, 0.0), (w, 0.0), (w, h), (0.0, h), (0.0, 0.0))]   # não se desenha
+            # não se desenha (só a faixa); a forma é a do croqui, com os ganchos, para a janela do estribo mostrar o
+            # formato real (pedido do Eng. Rodrigo, 22/11/2026)
+            pts = self._pontos_forma(e, a, y_f, w, h)
             d.ferro(Ferro(pontos=pts, bitola=e.phi, aco=self.arm.aco_estribo, marca=self.arm.marca(e), tipo="estribo",
                           faixa=[(a * d.m, y_f * d.m), (b * d.m, y_f * d.m), e.s / 100.0, e.qtd],
                           comprimento_cm=e.comprimento, esquematico=True, ampliacao=E / S, forma_desenhada=False))
@@ -804,8 +812,15 @@ class _Viga:
         if pele is not None:                     # pele nas duas faces, igualmente espaçada entre as camadas extremas
             n = pele.qtd // 2
             ya, yb_ = y_e0 + r, y_e1 - r
-            for i in range(n):
-                py = ya + (yb_ - ya) * (i + 1) / (n + 1)
+            if pele.s_acima > 0 and pele.s_abaixo > 0:     # armadura lateral do editor: a partir do CG (D-515)
+                from estructo.vigas.juncao import posicoes_lateral
+                hc = self.ent.secao(corte.s)[1] * 100
+                cc = self.par.cobrimento * 100 + self.par.phi_estribo / 10
+                k_ = (yb_ - ya) / max(hc - 2 * cc, 1e-9)             # cm reais → desenho, entre as camadas extremas
+                alturas_pele = [ya + (a - cc) * k_ for a in posicoes_lateral(hc, cc, pele.s_acima, pele.s_abaixo)]
+            else:
+                alturas_pele = [ya + (yb_ - ya) * (i + 1) / (n + 1) for i in range(n)]
+            for py in alturas_pele:
                 for px in (e0 + r, e1 - r):
                     d.circulo(N_PONTOS, (px, py), R_PONTO)
                     ang = [math.radians(a) for a in range(0, 360, 45)]
@@ -813,8 +828,7 @@ class _Viga:
                         tipo="Hachura", pontos=[d.pt((px + R_PONTO * math.cos(t), py + R_PONTO * math.sin(t)))
                                                 for t in ang], padrao_hachura="Sólida"))
             ym = (ya + yb_) / 2
-            for i in range(n):                   # as chamadas da pele convergem num ponto antes do texto (V256)
-                py = ya + (yb_ - ya) * (i + 1) / (n + 1)
+            for py in alturas_pele:              # as chamadas da pele convergem num ponto antes do texto (V256)
                 d.linha(N_COTA_PONTA, (e1 - r, py), (xr - 0.11, ym))
             d.palavras(N_TEXTOS_ARMACAO, [f"{n}x2", f"ø {texto_bitola(pele.phi)}"], (xr, ym - ROT_CORTE_BASE),
                        T_ROT_CORTE)
@@ -922,7 +936,11 @@ class _Viga:
             d.texto(N_TEXTOS_ARMACAO, ti, (x0 + dx + wi / 2 - pd.largura(ti) / 2, y_base - 0.06 - T))
         linhas = []
         for peca in [e] + ([interno] if interno is not None else []):
-            qtd = f"{peca.por_posicao}x{peca.posicoes}" if peca.por_posicao > 1 else str(peca.qtd)   # «2x4 N5»
+            # a mesma posição em várias faixas (faixa de estribos do editor, 23/11/2026): a quantidade de todas
+            mesmas = [x for x in self.arm.estribos if self.arm.marca(x) == self.arm.marca(peca)] or [peca]
+            total = sum(x.qtd for x in mesmas)
+            qtd = (f"{peca.por_posicao}x{total // peca.por_posicao}" if peca.por_posicao > 1
+                   else str(total))                                                              # «2x4 N5»
             linhas.append([qtd, f"N{self.arm.marca(peca)}", f"ø {texto_bitola(peca.phi)}", f"C={peca.comprimento}"])
         wl = max(pd.comprimento_linha(c) for c in linhas)
         direita = max(x0 + dx + wi for _p, wi, dx in formas)
@@ -1285,7 +1303,7 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
     # estribo caíam sobre o balanço)
     x_dir = max(v.X(apoios[-1].s1) if apoios else 0.0, v.X(ent.comprimento))
     # corte no meio do vão com mais barras (a seção do maior momento positivo do V.5); a letra «A»
-    vaos = [c for c in v.cortes if c.barras and c.estribo is not None]
+    vaos = [c for c in v.cortes if c.barras and c.estribo is not None and c.secao != am.CORTE_PEDIDO]
     x_c = x_dir + DX_CORTE
     if vaos:
         escolhidos = [max(vaos, key=lambda c: len(c.barras))]
@@ -1296,9 +1314,12 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
                 if k not in por_secao:
                     por_secao[k] = c
             escolhidos = sorted(por_secao.values(), key=lambda c: c.s)
+        # «Adicionar corte» do editor (Eng. Rodrigo, 23/11/2026): os pedidos depois dos automáticos, ao longo da viga
+        escolhidos += sorted((c for c in v.cortes if c.secao == am.CORTE_PEDIDO and c.barras), key=lambda c: c.s)
         desenhados = []
+        chamadas: list = []                    # [estribo do croqui, centro da chamada, base da última linha]
         for i, corte in enumerate(escolhidos):
-            letra = chr(ord("A") + i)
+            letra = corte.rotulo.split("-")[0] if corte.secao == am.CORTE_PEDIDO else chr(ord("A") + i)
             n0 = len(d.objetos)
             v.simbolos_corte(corte, letra)
             verticais.update(range(n0, len(d.objetos)))
@@ -1306,11 +1327,31 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
             est = next((e for e in arm.estribos if arm.marca(e) == corte.estribo), None)
             proximo = xr + DX_CORTE
             if est is not None:
-                v.forma_estribo(est, xe, _yb)
+                y_ch, _y = v.forma_estribo(est, xe, _yb)
                 centro, wl = v.chamada_estribo        # a chamada do estribo seguinte (mesma largura) não encosta nesta
+                chamadas.append([est, centro, y_ch])
                 proximo = max(proximo, centro + wl + 0.8 - (centro - x_c), v.forma_direita + DX_CORTE)
             desenhados += getattr(v, "formas_desenhadas", [est]) if est is not None else [est]
             x_c = proximo
+        # posição de estribo sem corte que a mostre (faixa editada no editor, 23/11/2026): a forma ao lado dos cortes
+        marcas = {arm.marca(e) for e in desenhados if e is not None}
+        for e in arm.estribos:
+            if e.suspensao or e.papel or arm.marca(e) in marcas or not desenhados:
+                continue
+            marcas.add(arm.marca(e))
+            # mesma forma de um croqui já desenhado (Eng. Rodrigo, 22/11/2026: «como o estribo mantém a mesma
+            # dimensão, apenas adicione o texto da nova faixa abaixo do existente»): só a chamada, embaixo da dele
+            igual = next((c for c in chamadas if _mesma_forma(c[0], e)), None)
+            if igual is not None:
+                total = sum(x.qtd for x in arm.estribos if arm.marca(x) == arm.marca(e))
+                linha = [str(total), f"N{arm.marca(e)}", f"ø {texto_bitola(e.phi)}", f"C={e.comprimento}"]
+                igual[2] -= 0.3
+                d.palavras(N_TEXTOS_ARMACAO, linha, (igual[1] - pd.comprimento_linha(linha) / 2, igual[2]))
+                continue
+            v.forma_estribo(e, x_c, _yb)
+            centro, wl = v.chamada_estribo
+            desenhados += getattr(v, "formas_desenhadas", [e])
+            x_c = max(x_c + DX_CORTE, centro + wl / 2 + 0.8, v.forma_direita + DX_CORTE)
         v.faixas_sem_forma(desenhados)
     # V.6c4b2: «Det. Fk» e, embaixo, «Corte Fk» de cada furo armado, em colunas depois dos cortes da viga (V5)
     for fa in sorted(getattr(arm, "furos", []), key=lambda f: f.s):
@@ -1339,5 +1380,92 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
                               niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=d.objetos)
     doc.aplicacao = {"tipo": "viga", "formato": FORMATO_TQS, "escala": E, "escala_corte": S,
                      "viga_id": ent.viga_id, "posicoes": [asdict(p) for p in arm.posicoes()],
-                     "objetos": [o.id for o in doc.objetos]}
+                     "objetos": [o.id for o in doc.objetos],
+                     # inserir ferro pela face (pedido do Eng. Rodrigo, 22/11/2026): o contorno, o cobrimento e o estribo
+                     # da viga; o ferro desenhado vai para as barras na elevação e a cópia cotada para as armaduras
+                     # furo inserido no editor (22/11/2026): y do topo da viga na elevação (m do documento)
+                     "elevacao_topo": v.H * d.m,
+                     "insercao": {"cobrimento": v.par.cobrimento, "estribo": v.par.phi_estribo / 1000.0,
+                                  "niveis_faces": [N_TEXTOS], "nivel_ferro": N_ELEVACAO, "nivel_copia": N_FERRO},
+                     # o furo não corta a armadura longitudinal (pedido de 23/11/2026): a maior bitola de cada face (mm)
+                     "phi_faces": {f: max([b.phi for b in arm.barras if b.face == f] or [v.par.phi_long])
+                                   for f in (am.SUPERIOR, am.INFERIOR)},
+                     # faixas de estribos no editor (pedido de 23/11/2026): trecho (m, x da elevação), bitola e espaçamento
+                     ESTRIBOS_DA_APLICACAO: [{"s0": e.s0, "s1": e.s1, "phi": e.phi, "s": e.s, "aco": arm.aco_estribo}
+                                             for e in arm.estribos if not e.suspensao],
+                     # armadura lateral no editor (pedido de 23/11/2026): a pele por marca, para o duplo clique
+                     PELE_DA_APLICACAO: [{"marca": arm.marca(b), "s0": b.s0, "s1": b.s1, "phi": b.phi,
+                                          "s_acima": b.s_acima, "s_abaixo": b.s_abaixo, "dobra_e": bool(b.gancho_e),
+                                          "dobra_d": bool(b.gancho_d), "n_face": b.qtd // 2}
+                                         for b in arm.barras if b.face == am.PELE]}
     return doc
+
+
+ESTRIBOS_DA_APLICACAO = "estribos"
+PELE_DA_APLICACAO = "pele"
+
+
+def _mesma_forma(a: am.EstriboViga, b: am.EstriboViga) -> bool:
+    """O croqui de `a` serve para `b`: as mesmas medidas, ramos e tipo (a bitola e o espaçamento podem mudar)."""
+    return (abs(a.b - b.b) < 1e-6 and abs(a.h - b.h) < 1e-6 and a.ramos == b.ramos and a.aberto == b.aberto
+            and a.fechado == b.fechado and a.em_c == b.em_c and a.papel == b.papel)
+
+
+def furo_do_retangulo(doc, viga, furos_existentes, a, b, circular: bool = False):
+    """Furo da viga (`elementos.FuroViga`) a partir do retângulo desenhado na elevação do detalhe (pedido do Eng.
+    Rodrigo, 22/11/2026: inserir furo no editor de armaduras). Na elevação x é a posição ao longo do eixo (m, a partir
+    do primeiro ponto) e y = 0 é a face de baixo da seção mais alta; o topo está em `aplicacao["elevacao_topo"]`.
+    O furo fica pelo Topo: distância do topo da viga ao topo do furo; o circular usa a largura como diâmetro."""
+    from estructo.modelo.elementos import FuroViga
+    ap = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
+    topo = ap.get("elevacao_topo")
+    if topo is None:
+        raise ValueError("o detalhe não é a elevação de uma viga do modelo")
+    x0, x1 = sorted((a[0], b[0]))
+    y0, y1 = sorted((a[1], b[1]))
+    larg, alt = x1 - x0, y1 - y0
+    if larg <= 1e-6 or alt <= 1e-6:
+        raise ValueError("o furo precisa de largura e altura")
+    if circular:
+        d = min(larg, alt)
+        yc = (y0 + y1) / 2
+        larg, alt, y1 = d, d, yc + d / 2
+    if y1 > topo + 1e-9 or y1 - alt < topo - viga.h - 1e-9:
+        raise ValueError("o furo sai da altura da viga")
+    # o furo não pode interromper a armadura longitudinal (pedido do Eng. Rodrigo, 23/11/2026; 13.2.5.1 d): a 1ª
+    # camada ocupa c + φt + φ a partir de cada face
+    ins, phis = ap.get("insercao") or {}, ap.get("phi_faces") or {}
+    if ins:
+        base = float(ins.get("cobrimento", 0.0)) + float(ins.get("estribo", 0.0))
+        for face, folga in (("superior", topo - y1), ("inferior", y1 - alt - (topo - viga.h))):
+            lim = base + float(phis.get(face, 0.0)) / 1000.0
+            if folga < lim - 1e-9:
+                raise ValueError(f"o furo corta a armadura longitudinal {face} (fica a {folga * 100:.1f} cm da face; "
+                                 f"a armadura ocupa {lim * 100:.1f} cm)".replace(".", ","))
+    usados = {f.nome for f in furos_existentes}
+    k = 1
+    while f"F{k}" in usados:
+        k += 1
+    return FuroViga(nome=f"F{k}", viga_id=viga.id, posicao=round((x0 + x1) / 2, 4),
+                    formato="Circular" if circular else "Retangular", largura=round(larg, 4), altura=round(alt, 4),
+                    referencia="Topo", distancia=round(topo - y1, 4))
+
+
+def retangulo_do_furo(doc, viga, furo) -> tuple[float, float, float, float]:
+    """(x0, y0, x1, y1) do furo na elevação do detalhe (m do documento), como o `furo_do_retangulo` o leu."""
+    topo = (doc.aplicacao or {}).get("elevacao_topo", viga.h)
+    a = furo.altura_efetiva()
+    y1 = topo - furo.profundidade_topo(viga.h)
+    return furo.posicao - furo.largura / 2, y1 - a, furo.posicao + furo.largura / 2, y1
+
+
+def furo_no_ponto(doc, viga, furos, ponto, margem: float = 0.05):
+    """O furo da viga cujo retângulo na elevação contém o ponto (com `margem`, m); o mais perto do centro."""
+    achados = []
+    for f in furos:
+        if f.viga_id != viga.id:
+            continue
+        x0, y0, x1, y1 = retangulo_do_furo(doc, viga, f)
+        if x0 - margem <= ponto[0] <= x1 + margem and y0 - margem <= ponto[1] <= y1 + margem:
+            achados.append((abs(ponto[0] - (x0 + x1) / 2) + abs(ponto[1] - (y0 + y1) / 2), f))
+    return min(achados, key=lambda t: t[0])[1] if achados else None

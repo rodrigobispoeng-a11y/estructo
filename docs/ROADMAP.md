@@ -1081,6 +1081,15 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.16b Modelador: «Colocar viga › Em cadeia» (cada clique fecha uma viga reta e começa a próxima), Vigas ›
     Alinhada pela face inferior/superior, Pilares › Ponto e Ângulo de inserção (F2/F4 no lançamento; fora dele, as
     propriedades do pilar selecionado); repetir a laje por Retângulo, Contorno ou Ponto interno volta ao mesmo modo
+  - [ ] P.15d Conferência da armadura adotada × calculada no editor de armaduras (escolha do Eng. Rodrigo, 22/11/2026,
+    thread «Editor de armadura»): o detalhe gerado pelo processamento guarda o As exigido por posição
+    (`aplicacao["exigido"]`); a edição compara posição a posição, mostra a tabela, gera o ARM-01 na Central e pede
+    confirmação ao gravar armadura abaixo da calculada
+    - [x] P.15d1 Sapatas (malhas e faixas sob os pilares), pelo `req` do motor do SapataCalc
+      (`aplicacoes/conferencia_armadura.py`, tabela na janela da sapata; espaçamento do processamento não perde a
+      casa ao reler o campo); captura `docs/capturas/ARM-conf-2-abaixo.png`
+    - [ ] P.15d2 Blocos (tirantes, malhas, cinta e estribos pelo motor de blocos)
+    - [ ] P.15d3 Pilares e vigas (As por seção e lance; estribos por trecho), no editor gráfico do documento
 - [ ] P.11 Lajes treliçadas e PavPlus no modelador (pedido do Eng. Rodrigo de 13/11/2026, repassado pela frente
   Análise, S.5): a treliçada usa `Laje.nervura` (fôrma do catálogo, capa, ângulo das vigotas, enchimento, uni ou
   bidirecional), como a nervurada

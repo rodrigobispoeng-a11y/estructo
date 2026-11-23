@@ -6594,7 +6594,12 @@ class JanelaPrincipal(QMainWindow):
         t = self.perguntar_tipo_estribo(viga.nome, viga.tipo_estribo)
         if t is None or t == viga.tipo_estribo:
             return False
-        if not self._executar_dominio(cm.alterar(e, viga.id, tipo_estribo=t)):
+        return self.aplicar_tipo_estribo(e, viga, documento_id, t)
+
+    def aplicar_tipo_estribo(self, edificio, viga, documento_id: str, tipo: str) -> bool:
+        """Grava o tipo na viga (comando `alterar`) e refaz o detalhe pelo cálculo (D-413)."""
+        from estructo.modelo import comandos as cm
+        if not self._executar_dominio(cm.alterar(edificio, viga.id, tipo_estribo=tipo)):
             return False
         return self.refazer_detalhe_pelo_calculo(documento_id)
 
@@ -6624,7 +6629,226 @@ class JanelaPrincipal(QMainWindow):
             tipo = tipo_igualavel(doc)
             if tipo is not None:
                 self.igualar_elementos_similares(edificio, tipo)
+        tipo_estribo = getattr(janela, "tipo_estribo_pedido", None)
+        if tipo_estribo:                     # janela do estribo (22/11/2026): troca o tipo, refaz e reabre o editor
+            viga_id = (doc.aplicacao or {}).get("viga_id") if isinstance(doc.aplicacao, dict) else None
+            viga = next((v for p in edificio.pavimentos for v in p.vigas if v.id == viga_id), None)
+            if viga is not None and self.aplicar_tipo_estribo(edificio, viga, doc.id, tipo_estribo):
+                return self.abrir_documento_do_projeto(edificio, doc.id)
+        juntar = getattr(janela, "juntar_pedido", None)
+        if juntar and self.aplicar_edicao_armadura(edificio, doc, juntar):    # juntar/agrupar ferros (23/11/2026)
+            return self.abrir_documento_do_projeto(edificio, doc.id)
+        furo = getattr(janela, "furo_pedido", None)
+        if furo and self.aplicar_furo_da_viga(edificio, doc.id, *furo):   # furo desenhado no editor (22/11/2026)
+            return self.abrir_documento_do_projeto(edificio, doc.id)
+        alojamento = getattr(janela, "alojamento_pedido", None)
+        if alojamento and self.aplicar_alojamento(edificio, *alojamento):   # «Escolher alojamento» (23/11/2026)
+            return self.abrir_documento_do_projeto(edificio, doc.id)
+        grampo = getattr(janela, "grampo_pedido", None)
+        if grampo and self.aplicar_grampo(edificio, *grampo):             # «Adicionar grampo» (22/11/2026)
+            return self.abrir_documento_do_projeto(edificio, doc.id)
+        corte = getattr(janela, "corte_pedido", None)
+        if corte and self.adicionar_corte_na_viga(edificio, doc, corte):    # «Adicionar corte» (23/11/2026)
+            return self.abrir_documento_do_projeto(edificio, doc.id)
+        secao = janela.secao_pedido() if hasattr(janela, "secao_pedido") and campos else {}
+        if secao:                            # ferramentas de seção do pilar gravadas no modelo (22/11/2026)
+            self.gravar_secao_editor(edificio, secao)
+        planta = getattr(janela, "trocar_planta_pedido", None)
+        if planta:                           # seletor de plantas do pavimento no editor de lajes (22/11/2026)
+            return self.abrir_documento_do_projeto(edificio, planta)
+        editado = getattr(janela, "furo_editado_pedido", None)
+        if editado and self.alterar_furo_da_viga(edificio, doc.id, *editado):   # «Editar furo» (23/11/2026)
+            return self.abrir_documento_do_projeto(edificio, doc.id)
         return janela
+
+    def lances_do_pilar(self, edificio, pilar) -> list:
+        """[(lance_id, rótulo, arranjo atual)] dos lances dimensionados do pilar (o processamento dos pilares; sem ele,
+        dimensiona antes, pelo processamento global)."""
+        proc = self.processamentos_pilares.get(edificio.id) or self.dimensionar_pilares(mostrar=False)
+        pp = proc.pilares.get(pilar.id) if proc is not None else None
+        if pp is None:
+            return []
+        return [(la.lance_id, f"Lance até {la.nivel}", la.resultado.escolha.arranjo) for la in pp.lances
+                if la.resultado is not None and not isinstance(la.resultado, Exception)
+                and getattr(la.resultado, "escolha", None) is not None]
+
+    def lance_processado(self, edificio, pilar, lance_id: str):
+        """O `LanceProcessado` do lance (esforços, seção e solicitações do dimensionamento) para o «Verificar seção» e
+        os «Efeitos locais» do editor (22/11/2026); dimensiona antes, pelo processamento global, se ainda não há."""
+        proc = self.processamentos_pilares.get(edificio.id) or self.dimensionar_pilares(mostrar=False)
+        pp = proc.pilares.get(pilar.id) if proc is not None else None
+        if pp is None:
+            return None
+        return next((la for la in pp.lances if la.lance_id == lance_id), None)
+
+    def alternativas_de_alojamento(self, edificio, pilar, lance_id: str) -> list:
+        """Os alojamentos que atendem ao lance (`pilares.alojamento.alternativas`), calculados fora da linha da
+        interface com a janela de espera."""
+        import time
+        from concurrent.futures import ThreadPoolExecutor
+
+        from PySide6.QtWidgets import QApplication, QProgressDialog
+
+        from estructo.pilares import alojamento as al
+        from estructo.pilares.opcoes import opcoes_dos_criterios
+        proc = self.processamentos_pilares.get(edificio.id)
+        if proc is None:
+            return []
+        crit = getattr(self.projeto, "criterios", ()) or ()
+
+        def opcoes(p, planta):
+            return opcoes_dos_criterios(crit, edificio.norma, edificio=edificio.id, pavimento=planta, elemento=p.id)
+        planta = lance_id.partition("#")[0]
+        espera = QProgressDialog(f"Verificando os alojamentos de {pilar.nome}…", "", 0, 0, self)
+        espera.setCancelButton(None)
+        espera.setWindowTitle("Escolher alojamento")
+        espera.show()
+        with ThreadPoolExecutor(1) as ex:
+            fut = ex.submit(al.alternativas, edificio, pilar, lance_id, proc.esforcos,
+                            opcoes=opcoes(pilar, planta))
+            while not fut.done():
+                QApplication.processEvents()
+                time.sleep(0.02)
+        espera.close()
+        try:
+            return fut.result()
+        except ValueError as erro:
+            self.statusBar().showMessage(f"Escolher alojamento: {erro}", 8000)
+            return []
+
+    def aplicar_alojamento(self, edificio, pilar_id: str, lance_id: str, arranjo: dict) -> bool:
+        """«Escolher alojamento» (pedido do Eng. Rodrigo, 23/11/2026): o arranjo escolhido entra no pilar (comando
+        `alterar`, com desfazer), os pilares são dimensionados de novo e os detalhes refeitos."""
+        from estructo.modelo import comandos as cm
+        pilar = next((p for p in edificio.pilares if p.id == pilar_id), None)
+        if pilar is None:
+            return False
+        novos = {**(pilar.alojamentos or {}), lance_id: dict(arranjo)}
+        if not self._executar_dominio(cm.alterar(edificio, pilar.id, alojamentos=novos)):
+            return False
+        if self.dimensionar_pilares(mostrar=False) is None:
+            return False
+        return self.detalhar_elementos(("pilares",)) is not None
+
+    def gravar_secao_editor(self, edificio, pedido: dict) -> bool:
+        """Ferro em corte, barras em círculo e estribo circular do editor (Eng. Rodrigo, 22/11/2026: «sim, faça isso»)
+        entram no pilar (comando `alterar`, com desfazer) e são refeitos a cada detalhamento; o desenho já os tem."""
+        from estructo.modelo import comandos as cm
+        ok = True
+        for pid, por_lance in pedido.items():
+            pilar = next((p for p in edificio.pilares if p.id == pid), None)
+            if pilar is None:
+                continue
+            novos = {k: [dict(o) for o in v] for k, v in (pilar.secao_editor or {}).items()}
+            for lance, ops in por_lance.items():
+                novos.setdefault(lance, []).extend(ops)
+            ok = bool(self._executar_dominio(cm.alterar(edificio, pilar.id, secao_editor=novos))) and ok
+        return ok
+
+    def aplicar_grampo(self, edificio, pilar_id: str, lance_id: str, pedido: dict) -> bool:
+        """«Adicionar grampo» (pedido do Eng. Rodrigo, 22/11/2026): em todas as barras menos as de canto
+        (`{"todas": True}`) ou o par escolhido à mão (`{"par": ["x" | "y", k]}`) entra no pilar (comando `alterar`, com
+        desfazer) e os detalhes dos pilares são refeitos (o grampo não muda o dimensionamento)."""
+        from estructo.modelo import comandos as cm
+        pilar = next((p for p in edificio.pilares if p.id == pilar_id), None)
+        if pilar is None:
+            return False
+        atual = dict((pilar.grampos_editor or {}).get(lance_id) or {})
+        if pedido.get("todas"):
+            atual["todas"] = True
+        if pedido.get("par"):
+            pares = [list(p) for p in atual.get("pares", [])]
+            if list(pedido["par"]) not in pares:
+                pares.append(list(pedido["par"]))
+            atual["pares"] = pares
+        novos = {**(pilar.grampos_editor or {}), lance_id: atual}
+        if not self._executar_dominio(cm.alterar(edificio, pilar.id, grampos_editor=novos)):
+            return False
+        return self.detalhar_elementos(("pilares",)) is not None
+
+    def adicionar_corte_na_viga(self, edificio, doc, corte: dict) -> bool:
+        """«Adicionar corte» (pedido do Eng. Rodrigo, 23/11/2026): o corte entra na viga (comando `alterar`, com
+        desfazer) e o detalhe se refaz pelo cálculo, com o corte ao lado dos existentes."""
+        from estructo.modelo import comandos as cm
+        viga_id = (doc.aplicacao or {}).get("viga_id") if isinstance(doc.aplicacao, dict) else None
+        viga = next((v for p in edificio.pavimentos for v in p.vigas if v.id == viga_id), None)
+        if viga is None:
+            return False
+        if not self._executar_dominio(cm.alterar(edificio, viga.id, cortes_extras=[*viga.cortes_extras, dict(corte)])):
+            return False
+        return self.refazer_detalhe_pelo_calculo(doc.id)
+
+    def aplicar_edicao_armadura(self, edificio, doc, edicao: dict) -> bool:
+        """«Juntar ferros»/«Agrupar» do editor de armaduras da viga (pedido do Eng. Rodrigo, 23/11/2026): a edição entra
+        na viga (comando `alterar`, com desfazer) e o detalhe é refeito pelo cálculo com ela."""
+        from estructo.modelo import comandos as cm
+        viga_id = (doc.aplicacao or {}).get("viga_id") if isinstance(doc.aplicacao, dict) else None
+        viga = next((v for p in edificio.pavimentos for v in p.vigas if v.id == viga_id), None)
+        if viga is None:
+            return False
+        if not self._executar_dominio(cm.alterar(edificio, viga.id,
+                                                 edicoes_armadura=[*viga.edicoes_armadura, edicao])):
+            return False
+        return self.refazer_detalhe_pelo_calculo(doc.id)
+
+    def aplicar_furo_da_viga(self, edificio, documento_id: str, furo, pavimento_id: str) -> bool:
+        """Furo inserido no editor de armaduras da viga (pedido do Eng. Rodrigo, 22/11/2026): cria o furo na viga
+        (comando `criar`, com desfazer; `em_planta` diz se aparece na planta do modelador) e refaz o detalhe pelo
+        cálculo, que passa a considerar o furo."""
+        from estructo.modelo import comandos as cm
+        try:
+            dif = cm.criar(edificio, furo, pavimento_id)
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Inserir furo: {recusa}", 8000)
+            return False
+        if not self._executar_dominio(dif):
+            return False
+        if not self.refazer_detalhe_pelo_calculo(documento_id):
+            return False
+        self._avisar_furo(edificio, furo)
+        return True
+
+    def alterar_furo_da_viga(self, edificio, documento_id: str, furo_id: str, campos: dict) -> bool:
+        """«Editar furo» do editor de armaduras (pedido do Eng. Rodrigo, 23/11/2026): comando `alterar` no furo (com
+        desfazer), detalhe refeito pelo cálculo e o aviso se o furo ficou inadequado."""
+        from estructo.modelo import comandos as cm
+        try:
+            dif = cm.alterar(edificio, furo_id, **campos)
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Editar furo: {recusa}", 8000)
+            return False
+        if not self._executar_dominio(dif) or not self.refazer_detalhe_pelo_calculo(documento_id):
+            return False
+        furo = next((f for p in edificio.pavimentos for f in getattr(p, "furos_viga", []) if f.id == furo_id), None)
+        if furo is not None:
+            self._avisar_furo(edificio, furo)
+        return True
+
+    def verificacao_do_furo(self, edificio, viga_id: str, nome_furo: str):
+        """(atende, linhas) do «Verificar furo» (pedido do Eng. Rodrigo, 23/11/2026), pelo processamento global das
+        vigas (janela de andamento); None se a viga não fecha."""
+        from estructo import execucao_global as eg
+        from estructo.vigas import furos as fur
+        pav = next((p for p in edificio.pavimentos if any(v.id == viga_id for v in p.vigas)), None)
+        if pav is None or self.processar_global(eg.DIMENSIONAR["vigas"], "Verificar furo", edificio) is None:
+            return None
+        proc = self.processamentos_vigas.get(pav.id)
+        vp = proc.vigas.get(viga_id) if proc is not None else None
+        if vp is None or not vp.ok:
+            return None
+        v = next((x for x in vp.dimensionamento.furos if x.furo.nome == nome_furo), None)
+        return None if v is None else fur.relatorio(v)
+
+    def _avisar_furo(self, edificio, furo) -> None:
+        """Furo inadequado (pedido do Eng. Rodrigo, 23/11/2026: grande, cortando armadura, junto do cobrimento, na zona
+        comprimida): o relatório da verificação vai para a tela."""
+        r = self.verificacao_do_furo(edificio, furo.viga_id, furo.nome)
+        if r is not None and not r[0]:
+            self.avisar_furo(f"Furo {furo.nome} inadequado", r[1])
+
+    def avisar_furo(self, titulo: str, linhas) -> None:
+        from PySide6.QtWidgets import QMessageBox
+        QMessageBox.warning(self, titulo, "\n".join(linhas))
 
     def igualar_elementos_similares(self, edificio, tipo: str):
         """Pedido do Eng. Rodrigo (21/11/2026): o botão «Igualar elementos similares» do editor de armaduras. Iguala os

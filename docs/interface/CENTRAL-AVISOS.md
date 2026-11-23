@@ -57,7 +57,9 @@ central.registrar(av.VIGAS, lista_de_avisos)   # troca a lista anterior dessa or
 `avisos.montar_central(projeto, edificio, resultados=None, central=None)` refaz a Central do edifício:
 
 - As frentes do modelo entram sempre: consistência (`avisos_de_consistencia`), conforto das escadas
-  (`avisos_das_escadas`) e enchimentos (`estructo.modelo.enchimentos.avisos_de_enchimentos`).
+  (`avisos_das_escadas`), enchimentos (`estructo.modelo.enchimentos.avisos_de_enchimentos`) e a conferência dos
+  detalhes (`estructo.aplicacoes.conferencia_armadura.avisos_de_detalhes`, origem `av.DETALHES`): um erro ARM-01 por
+  posição de detalhe com a armadura adotada abaixo da calculada (22/11/2026).
 - As frentes de cálculo entram com `resultados[origem]`, cada uma no seu formato:
 
 | Origem | Função | `resultados[origem]` |

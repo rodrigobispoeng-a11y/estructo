@@ -1344,6 +1344,38 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
                      "objetos": [o.id for o in doc.objetos],
                      # inserir ferro pela face (pedido do Eng. Rodrigo, 22/11/2026): o contorno, o cobrimento e o estribo
                      # da viga; o ferro desenhado vai para as barras na elevação e a cópia cotada para as armaduras
+                     # furo inserido no editor (22/11/2026): y do topo da viga na elevação (m do documento)
+                     "elevacao_topo": v.H * d.m,
                      "insercao": {"cobrimento": v.par.cobrimento, "estribo": v.par.phi_estribo / 1000.0,
                                   "niveis_faces": [N_TEXTOS], "nivel_ferro": N_ELEVACAO, "nivel_copia": N_FERRO}}
     return doc
+
+
+def furo_do_retangulo(doc, viga, furos_existentes, a, b, circular: bool = False):
+    """Furo da viga (`elementos.FuroViga`) a partir do retângulo desenhado na elevação do detalhe (pedido do Eng.
+    Rodrigo, 22/11/2026: inserir furo no editor de armaduras). Na elevação x é a posição ao longo do eixo (m, a partir
+    do primeiro ponto) e y = 0 é a face de baixo da seção mais alta; o topo está em `aplicacao["elevacao_topo"]`.
+    O furo fica pelo Topo: distância do topo da viga ao topo do furo; o circular usa a largura como diâmetro."""
+    from estructo.modelo.elementos import FuroViga
+    ap = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
+    topo = ap.get("elevacao_topo")
+    if topo is None:
+        raise ValueError("o detalhe não é a elevação de uma viga do modelo")
+    x0, x1 = sorted((a[0], b[0]))
+    y0, y1 = sorted((a[1], b[1]))
+    larg, alt = x1 - x0, y1 - y0
+    if larg <= 1e-6 or alt <= 1e-6:
+        raise ValueError("o furo precisa de largura e altura")
+    if circular:
+        d = min(larg, alt)
+        yc = (y0 + y1) / 2
+        larg, alt, y1 = d, d, yc + d / 2
+    if y1 > topo + 1e-9 or y1 - alt < topo - viga.h - 1e-9:
+        raise ValueError("o furo sai da altura da viga")
+    usados = {f.nome for f in furos_existentes}
+    k = 1
+    while f"F{k}" in usados:
+        k += 1
+    return FuroViga(nome=f"F{k}", viga_id=viga.id, posicao=round((x0 + x1) / 2, 4),
+                    formato="Circular" if circular else "Retangular", largura=round(larg, 4), altura=round(alt, 4),
+                    referencia="Topo", distancia=round(topo - y1, 4))

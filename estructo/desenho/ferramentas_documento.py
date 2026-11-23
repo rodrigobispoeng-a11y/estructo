@@ -169,6 +169,32 @@ class _Hachura(_Retangulo):
                                                                   padrao_hachura=self.padrao)))
 
 
+class _FuroNaViga(_Retangulo):
+    """Furo na elevação da viga (pedido do Eng. Rodrigo, 22/11/2026): dois cantos, como o retângulo. Não desenha nada
+    no documento: entrega o retângulo a `ao_concluir(a, b)`, e quem abriu o editor cria o furo na viga (comando do
+    modelo) e refaz o detalhe pelo cálculo."""
+    nome = "Furo na viga"
+    pedidos = ("Primeiro canto do furo", "Canto oposto")
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_concluir=None, **_outras) -> None:
+        super().__init__(nivel)
+        self.ao_concluir = ao_concluir
+        self.retangulo = None
+
+    def _depois_do_clique(self, doc, selecionados):
+        if len(self.pontos) < 2:
+            return None
+        a, b = self.pontos
+        if abs(b[0] - a[0]) <= TOLERANCIA or abs(b[1] - a[1]) <= TOLERANCIA:
+            self.pontos.pop()
+            raise cd.ComandoRecusado("o furo precisa de largura e altura")
+        self.retangulo = (a, b)
+        self.terminou = True
+        if self.ao_concluir is not None:
+            self.ao_concluir(a, b)
+        return None
+
+
 class _Circulo(Ferramenta):
     nome = "Círculo"
     pedidos = ("Centro", "Ponto do círculo")
@@ -316,7 +342,7 @@ class _Escalar(_Edicao):
         return cd.escalar(doc, ids, centro, math.dist(centro, novo) / r)
 
 
-FERRAMENTAS = {c.nome: c for c in (_Linha, _Polilinha, _Retangulo, _Hachura, _Circulo, _Arco, _Texto, _Mover, _Copiar, _Rodar,
+FERRAMENTAS = {c.nome: c for c in (_Linha, _Polilinha, _Retangulo, _Hachura, _FuroNaViga, _Circulo, _Arco, _Texto, _Mover, _Copiar, _Rodar,
                                      _Espelhar, _Escalar)}
 
 

@@ -6563,7 +6563,24 @@ class JanelaPrincipal(QMainWindow):
             viga = next((v for p in edificio.pavimentos for v in p.vigas if v.id == viga_id), None)
             if viga is not None and self.aplicar_tipo_estribo(edificio, viga, doc.id, tipo_estribo):
                 return self.abrir_documento_do_projeto(edificio, doc.id)
+        furo = getattr(janela, "furo_pedido", None)
+        if furo and self.aplicar_furo_da_viga(edificio, doc.id, *furo):   # furo desenhado no editor (22/11/2026)
+            return self.abrir_documento_do_projeto(edificio, doc.id)
         return janela
+
+    def aplicar_furo_da_viga(self, edificio, documento_id: str, furo, pavimento_id: str) -> bool:
+        """Furo inserido no editor de armaduras da viga (pedido do Eng. Rodrigo, 22/11/2026): cria o furo na viga
+        (comando `criar`, com desfazer; `em_planta` diz se aparece na planta do modelador) e refaz o detalhe pelo
+        cálculo, que passa a considerar o furo."""
+        from estructo.modelo import comandos as cm
+        try:
+            dif = cm.criar(edificio, furo, pavimento_id)
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Inserir furo: {recusa}", 8000)
+            return False
+        if not self._executar_dominio(dif):
+            return False
+        return self.refazer_detalhe_pelo_calculo(documento_id)
 
     def igualar_elementos_similares(self, edificio, tipo: str):
         """Pedido do Eng. Rodrigo (21/11/2026): o botão «Igualar elementos similares» do editor de armaduras. Iguala os

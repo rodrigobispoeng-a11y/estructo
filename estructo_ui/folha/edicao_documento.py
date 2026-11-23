@@ -29,14 +29,14 @@ BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
 BOTOES_FERRO = ("Ferro reto", "Estribo", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
                 "Tabela de ferros", "Resumo de aço")                                # P.3g2
 # id do botão no ribbon → nome da ferramenta (`ferramentas_documento.FERRAMENTAS`)
-FERRAMENTA_DO_ID = {"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "circulo": "Círculo",
+FERRAMENTA_DO_ID = {"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "circulo": "Círculo",
                     "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
                     "espelhar": "Espelhar", "escalar": "Escalar", "ferro_reto": "Ferro reto", "estribo": "Estribo",
                     "grampo": "Grampo", "ferro_generico": "Ferro genérico", "faixa": "Faixa",
                     "tabela_ferros": "Tabela de ferros", "resumo_aco": "Resumo de aço"}
 
 
-def ribbon_do_editor(extra=()):
+def ribbon_do_editor(extra=(), tipo_documento: str = ""):
     """O ribbon do editor de armaduras (pedido do Eng. Rodrigo, 22/11/2026): abas Armaduras, Desenhar e Modificar,
     e Exibir, com os ícones do app. `extra`: botões a mais da janela ((texto, nome, ação)), no grupo Histórico."""
     from estructo_ui.ribbon import GRANDE, PEQUENO, AbaRibbon, Etapa, GrupoRibbon, ItemRibbon, Ribbon
@@ -61,6 +61,9 @@ def ribbon_do_editor(extra=()):
                                  g("opcoes_ferro", "Opções do ferro", "opcoes_ferro"))),
         GrupoRibbon("Tabelas", (g("tabela_ferros", "Tabela de ferros", "tabela_ferros"),
                                 g("resumo_aco", "Resumo de aço", "resumo_aco"))),
+        # grupo do elemento: a viga insere e calcula furos (pedido do Eng. Rodrigo, 22/11/2026)
+        *((GrupoRibbon("Viga", (g("furo_viga", "Inserir furo", "furo_viga"),)),)
+          if tipo_documento == "armadura_viga" else ()),
     ))
     desenhar = AbaRibbon("Desenhar", (
         historico,
@@ -117,7 +120,8 @@ class EdicaoDocumento:
         # pedido do Eng. Rodrigo (22/11/2026): grade de ferramentas em cima, em abas com ícones (o ribbon do app)
         self.opcoes_ferro = {"bitola": 10.0, "aco": "50A", "marca": None, "quantidade": 1, "gancho_inicio": None,
                              "gancho_fim": None, "lado": 1, "gancho": 135, "espacamento": 0.15, "pino": None}
-        self.ribbon = ribbon_do_editor(extra_desfazer)
+        self.ribbon = ribbon_do_editor(extra_desfazer, getattr(self.vista.doc, "tipo", "")
+                                       if getattr(self, "vista", None) is not None else "")
         self.ribbon.setObjectName("ribbonEditorArmaduras")
         coluna.addWidget(self.ribbon)
         self.botoes: dict[str, QToolButton] = {}
@@ -300,6 +304,8 @@ class EdicaoDocumento:
             opcoes["texto"] = texto
         if nome in BOTOES_FERRO:
             opcoes.update({k: v for k, v in self.opcoes_ferro.items() if k in OPCOES_FERRO})
+        if nome == "Furo na viga":
+            opcoes["ao_concluir"] = self.furo_desenhado
         if nome not in fd.FERRAMENTAS:
             return False
         self.vista.setFocus()
@@ -360,6 +366,41 @@ class EdicaoDocumento:
         tipos, atual = self.tipos_de_estribo()
         j = JanelaFormaFerro(ferro, self, tipos_estribo=tipos, tipo_estribo=atual)
         return j.valores() if j.exec() else None
+
+    def perguntar_sim_nao(self, titulo: str, texto: str) -> bool:
+        """Pergunta de sim ou não (gancho dos testes)."""
+        from PySide6.QtWidgets import QMessageBox
+        r = QMessageBox.question(self, titulo, texto, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                 QMessageBox.StandardButton.Yes)
+        return r == QMessageBox.StandardButton.Yes
+
+    def furo_desenhado(self, a, b) -> bool:
+        """Furo desenhado na elevação da viga (pedido do Eng. Rodrigo, 22/11/2026): pergunta se o furo também entra na
+        planta do modelador; o editor fecha e quem o abriu cria o furo na viga e refaz o detalhe pelo cálculo."""
+        from estructo.aplicacoes.viga_desenho import furo_do_retangulo
+        edificio = getattr(self, "edificio", None)
+        ap = self.vista.doc.aplicacao if isinstance(self.vista.doc.aplicacao, dict) else {}
+        pav, viga = None, None
+        if edificio is not None:
+            for p in edificio.pavimentos:
+                viga = next((v for v in p.vigas if v.id == ap.get("viga_id")), None)
+                if viga is not None:
+                    pav = p
+                    break
+        if viga is None:
+            self.mensagem.setText("Inserir furo: o detalhe não é de uma viga do modelo")
+            return False
+        try:
+            furo = furo_do_retangulo(self.vista.doc, viga, getattr(pav, "furos_viga", []), a, b)
+        except ValueError as erro:
+            self.mensagem.setText(f"Inserir furo: {erro}")
+            return False
+        furo.em_planta = self.perguntar_sim_nao(
+            "Inserir furo", f"{furo.titulo()} na {viga.nome}.\n\nAdicionar o furo também na planta do modelador?")
+        self.furo_pedido = (furo, pav.id)
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
 
     def tipos_de_estribo(self):
         """(opções, tipo atual) do estribo do elemento do documento; (None, None) quando o elemento não tem a escolha.

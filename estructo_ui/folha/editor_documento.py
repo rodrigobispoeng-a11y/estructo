@@ -91,6 +91,7 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
         # geometria e armação (até 5 por grupo) e os igualados ganham a tarja «Elemento IGUALADO»
         self.igualar_pedido = False
         self.tipo_estribo_pedido = None        # janela do estribo: o tipo novo (quem abriu troca e refaz)
+        self.furo_pedido = None                # furo desenhado na elevação: (FuroViga, pavimento_id); quem abriu cria
         self.botao_igualar = QPushButton("Igualar elementos similares")
         self.botao_igualar.setObjectName("igualarSimilares")
         self.botao_igualar.setToolTip("Iguala os elementos deste tipo com a mesma geometria e a mesma armação (até 5 "

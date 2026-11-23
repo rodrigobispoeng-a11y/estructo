@@ -901,6 +901,9 @@ class FuroViga:
     # (rad) gira o texto em volta da inserção. É desenho: fica fora da assinatura do furo.
     deslocamento_texto: tuple[float, float] | None = None
     angulo_texto: float = 0.0
+    # furo inserido no editor de armaduras da viga (pedido do Eng. Rodrigo, 22/11/2026): entra no cálculo da viga
+    # sempre; aparece na planta do modelador só quando o engenheiro responde que sim ao inserir
+    em_planta: bool = True
     revisao: int = 0
 
     def altura_efetiva(self) -> float:
@@ -984,6 +987,8 @@ def validar_furo_viga(furo: FuroViga, viga: Viga | None, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.deslocamento_titulo", f"{nome}: posição do título inválida."))
     if not isinstance(furo.chamada, bool):
         p.append(Problema(ERRO, f"{base}.chamada", f"{nome}: linha de chamada deve ser sim ou não."))
+    if not isinstance(furo.em_planta, bool):
+        p.append(Problema(ERRO, f"{base}.em_planta", f"{nome}: «na planta» deve ser sim ou não."))
     if viga is None:
         p.append(Problema(ERRO, f"{base}.viga_id", f"{nome}: a viga do furo não existe nesta planta.",
                           f"furo-sem-viga:{furo.id}"))

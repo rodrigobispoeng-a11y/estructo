@@ -4124,6 +4124,8 @@ class VistaPlanta(VistaDesenho2D):
         folga = pl.altura_no_modelo(altura_mm / 2, self.escala_vista)       # 1 mm no papel entre o furo e o texto
         self.contornos_furo_viga = {}
         for furo in getattr(pav, "furos_viga", ()):
+            if not getattr(furo, "em_planta", True):      # furo só do detalhe da viga (editor de armaduras, 22/11)
+                continue
             viga = vigas.get(furo.viga_id)
             contorno = pl.contorno_do_furo(viga, furo) if viga is not None else None
             if not contorno:

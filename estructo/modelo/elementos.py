@@ -755,7 +755,9 @@ PONTOS_DO_DESENHO = {"Texto": 1, "Nível": 1, "Inclinação": 2, "Nota": 1, "Tí
                      "Tag": 2, "Cota linear": 3, "Cota alinhada": 3, "Cota angular": 4, "Cota de arco": 4,
                      "Cota de raio": 2, "Cota de diâmetro": 2, "Hachura": 3, "Detalhe": 1}
 PADROES_HACHURA = ("Sólida", "Diagonal", "Diagonal invertida", "Cruzada", "Cruzada diagonal", "Horizontal", "Vertical",
-                   "Pontilhada", "Terra", "Solo")   # Terra (Q.9g2): o EARTH do AutoCAD, solo no detalhe da estaca do
+                   "Pontilhada", "Terra", "Solo",
+                   # 22/11/2026 20h49 (pedido do Eng. Rodrigo): os padrões do CAD (estructo.desenho.padroes_hachura)
+                   "Concreto", "Areia", "Madeira", "Brita", "Tijolo", "Aço", "Isolamento")   # Terra (Q.9g2): o EARTH do AutoCAD, solo no detalhe da estaca do
 # FundaCalc; Solo (16/11/2026): o mesmo EARTH a 45° com o desenho maior, o aterro do muro
 # Pedido de 11/11/2026 20h19: fontes de CAD (SHX) usuais nos desenhos de fôrmas. O nome fica gravado no desenho e vai
 # para o estilo de texto na exportação (arquivo SHX); na tela, enquanto não houver o traçado das SHX, desenha-se com a

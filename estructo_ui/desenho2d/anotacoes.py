@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (QGraphicsItem, QGraphicsPathItem, QGraphicsRectIt
 
 from estructo import planta as pl
 from estructo import unidades as un
+from estructo.desenho import padroes_hachura as ph
 from estructo.estilo_planta import EstiloPlanta
 from estructo.modelo.elementos import ALTURA_ESCALA_MM, ALTURA_TITULO_MM, FONTE_PADRAO, fonte_na_tela
 from estructo_ui.desenho2d.texto_romans import TextoCad
@@ -45,6 +46,8 @@ ESTILOS_HACHURA = {"Sólida": Qt.BrushStyle.SolidPattern, "Diagonal": Qt.BrushSt
                    "Cruzada diagonal": Qt.BrushStyle.DiagCrossPattern, "Horizontal": Qt.BrushStyle.HorPattern,
                    "Vertical": Qt.BrushStyle.VerPattern, "Pontilhada": Qt.BrushStyle.Dense6Pattern,
                    "Terra": Qt.BrushStyle.BDiagPattern, "Solo": Qt.BrushStyle.BDiagPattern}     # Q.9g2: na tela, o EARTH vira a diagonal
+# (desde 22/11/2026 a tela traça as linhas do padrão do CAD, `estructo.desenho.padroes_hachura`; o pincel fica para a
+# sólida e para o padrão denso demais na escala)
 
 
 def caminho_da_cota(g, simbolo: str, tam: float) -> tuple[QPainterPath, QPainterPath]:
@@ -508,7 +511,23 @@ class AnotacoesNucleo:
             caminho.closeSubpath()
             tinta = QColor(cor)
             tinta.setAlphaF(max(0.0, min(1.0, float(d.opacidade))))
-            raiz.setBrush(QBrush(tinta, ESTILOS_HACHURA.get(d.padrao_hachura, Qt.BrushStyle.BDiagPattern)))
+            # 22/11/2026 20h49: as linhas do padrão do CAD (as mesmas do DXF), na escala da vista; sólida ou padrão
+            # denso demais para a escala: o pincel do Qt, como antes
+            linhas = ph.segmentos(d.pontos, d.padrao_hachura, self.escala_vista)
+            if linhas:
+                padrao = QPainterPath()
+                for a, b in linhas:
+                    padrao.moveTo(*a)
+                    padrao.lineTo(*b)
+                tracos = QGraphicsPathItem(padrao, raiz)
+                caneta_padrao = QPen(tinta, 1.0)
+                caneta_padrao.setCosmetic(True)
+                tracos.setPen(caneta_padrao)
+                tracos.setData(1, "padrao_hachura")
+                tracos.setData(5, "hachura")
+                raiz.setBrush(Qt.BrushStyle.NoBrush)
+            else:
+                raiz.setBrush(QBrush(tinta, ESTILOS_HACHURA.get(d.padrao_hachura, Qt.BrushStyle.SolidPattern)))
             raiz.setZValue(self.z_hachura)           # por baixo das vigas, pilares e textos
             raiz.setData(5, "hachura")
         elif d.tipo == "Nuvem" and len(d.pontos) == 2:

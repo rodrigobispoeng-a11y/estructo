@@ -30,6 +30,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from estructo.desenho import documento as dd
+from estructo.desenho import padroes_hachura as ph
 
 FAIXA = " - faixa"               # sufixo da camada da linha da faixa de distribuição de um ferro (sai preta)
 APLICACAO = "ESTRUCTO"
@@ -76,9 +77,6 @@ def espessura_do_nivel(doc, nome_nivel: str) -> int | None:
     return None
 
 
-PADROES_DXF = {"Diagonal": ("ANSI31", 0.0), "Diagonal invertida": ("ANSI31", 90.0), "Cruzada": ("NET", 0.0),
-               "Cruzada diagonal": ("ANSI37", 0.0), "Horizontal": ("LINE", 0.0), "Vertical": ("LINE", 90.0),
-               "Pontilhada": ("DOTS", 0.0)}
 FONTE_ROMANS = "romans.shx"
 METROS_POR_UNIDADE = {"mm": 0.001, "cm": 0.01, "m": 1.0}
 INSUNITS = {"mm": 4, "cm": 5, "m": 6}
@@ -236,15 +234,11 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
                 if a.cor:                        # cor própria da hachura (#RRGGBB); vazia = a da camada
                     h.rgb = tuple(int(a.cor[i:i + 2], 16) for i in (1, 3, 5))
                 h.paths.add_polyline_path([pt(q) for q in a.pontos], is_closed=True)
-                if a.padrao_hachura == "Terra":   # Q.9g2: EARTH a 45°, 0,5 mm de papel × escala (a do FundaCalc)
-                    h.set_pattern_fill("EARTH", scale=0.0005 * doc.escala * k, angle=45.0)
-                elif a.padrao_hachura == "Solo":  # 16/11/2026: o aterro do muro, EARTH a 45° três vezes maior
-                    h.set_pattern_fill("EARTH", scale=0.0015 * doc.escala * k, angle=45.0)
-                elif a.padrao_hachura in PADROES_DXF:
-                    # 16/11/2026: antes todo padrão saía sólido (a seção do muro, «Pontilhada», ficava cheia no PDF);
-                    # os padrões ISO do ezdxf estão em mm, então a escala 1 de papel é escala × unidades por mm
-                    nome, angulo = PADROES_DXF[a.padrao_hachura]
-                    h.set_pattern_fill(nome, scale=doc.escala * k / 1000.0, angle=angulo)
+                if a.padrao_hachura in ph.PADROES_CAD and a.padrao_hachura != "Sólida":
+                    # 22/11/2026 20h49: todos os padrões pela tabela do CAD (`padroes_hachura`), os mesmos da tela;
+                    # Terra (Q.9g2) e Solo (muro) com as escalas de antes; os ISO do ezdxf estão em mm
+                    nome, angulo, fator = ph.PADROES_CAD[a.padrao_hachura]
+                    h.set_pattern_fill(nome, scale=fator * doc.escala * k / 1000.0, angle=angulo)
                 novas.append(h)
             else:
                 novas.append(msp.add_point(pt(a.pontos[0]) if a.pontos else (0.0, 0.0), dxfattribs=atrib))

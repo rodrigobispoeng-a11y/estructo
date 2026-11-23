@@ -131,8 +131,10 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                                       "face do pilar ou da viga de referência"),
                      "titulo_planta": ("Título da planta", "clique o ponto do título (a escala vai embaixo)"),
                      "nuvem": ("Nuvem de revisão", "clique dois cantos opostos da nuvem"),
-                     "hachura": ("Hachura", "clique os vértices e Enter (dois cantos opostos e Enter: retângulo); só "
-                                 "no modo fôrmas (Ctrl+P)"),
+                     "hachura": ("Hachura por contorno", "clique os vértices e Enter, C ou o primeiro vértice "
+                                 "fecham (dois cantos e Enter: retângulo); abre o modo fôrmas (Ctrl+P)"),
+                     "hachura_retangulo": ("Hachura retangular", "clique o primeiro canto; o canto oposto acompanha o "
+                                           "cursor até o segundo clique; abre o modo fôrmas (Ctrl+P)"),
                      "chamada": ("Texto com chamada", "clique a ponta da chamada e depois onde vai o texto"),
                      "tag": ("Tag", "clique a ponta da chamada e depois o centro da tag"),
                      # cotas (pedidos de 11/11/2026 00h28 a 00h32)
@@ -4650,9 +4652,13 @@ class JanelaPrincipal(QMainWindow):
         if planta is None:
             self.statusBar().showMessage("Abra o modelador na planta para desenhar", 4000)
             return False
-        if anotacao == "hachura" and not planta.modo_plotagem:   # pedido de 19h27: só no modo fôrmas
-            self.statusBar().showMessage("Hachura: só no modo fôrmas (Ctrl+P)", 5000)
-            return False
+        if anotacao in ("hachura", "hachura_retangulo") and not planta.modo_plotagem:
+            # pedido de 11/11/2026 19h27: só no modo fôrmas; 22/11/2026 20h48 («não estava funcionando»): em vez de
+            # recusar com um aviso no rodapé, o comando entra no modo fôrmas e segue
+            self.registro.executar("ver.plotagem")
+            if not planta.modo_plotagem:
+                self.statusBar().showMessage("Hachura: só no modo fôrmas (Ctrl+P)", 5000)
+                return False
         planta.iniciar_anotacao(anotacao)
         self._ultimo_comando = {"nivel_laje": "lajes.nivel", "furo_viga": "vigas.furos", "dividir_viga": "vigas.dividir",
                                 "carga_pontual": "modelagem.carga_pontual", "cobertura": "cargas.plano_cobertura",

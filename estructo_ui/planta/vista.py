@@ -86,6 +86,8 @@ COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1),
                      "cota_continua": ("Cota linear", "", 3),   # a contínua segue da última até o Enter
                      # pedido de 11/11/2026 19h27: vértices até o Enter (dois cliques e Enter: retângulo)
                      "hachura": ("Hachura", "", 10 ** 6),
+                     # 22/11/2026 20h48: retângulo por dois cantos; o segundo fica no cursor até o clique
+                     "hachura_retangulo": ("Hachura", "", 2),
                      # N.2: sólidos de volumetria (o estilo é o tipo do sólido); a extrusão pede vértices até o Enter
                      "vol_caixa": ("Volumetria", "Caixa", 2), "vol_cilindro": ("Volumetria", "Cilindro", 2),
                      "vol_cone": ("Volumetria", "Cone", 2), "vol_extrusao": ("Volumetria", "Extrusão", 10 ** 6),
@@ -2905,6 +2907,10 @@ class VistaPlanta(VistaDesenho2D):
             if ima is not None:
                 return ima.ponto, ima
         refs, ativos = self._referencias_do_cursor(), self.snaps_ativos()
+        if self.comando in ("hachura", "hachura_retangulo"):
+            # 22/11/2026 20h48: «faces de viga, pilar, linhas e qualquer elemento na tela são capturáveis»: além das
+            # capturas ligadas, o meio, a perpendicular e o ponto mais próximo de qualquer lado ou linha
+            ativos = ativos | {"Ponto médio", "Perpendicular", "Mais próximo"}
         if self.na_posicao_da_cota():                   # J.15g3: alinhar pela cota vizinha ou por qualquer linha
             refs, ativos = self._referencias_com_cotas(refs), ativos | {sn.SOBRE_A_LINHA}
         return self.capturar(cursor, refs, self.ponto_de_referencia(), ativos)    # núcleo (P.1c)
@@ -2942,7 +2948,7 @@ class VistaPlanta(VistaDesenho2D):
         """Vértices já clicados da poligonal em andamento (viga, bordo, abertura, contorno de laje, linha, polilinha)."""
         if self.comando in ("viga", "muro", "cortina", "bordo", "abertura", "laje", "escada"):
             return [tuple(p) for p in self.pontos_viga]
-        if self.comando in ("linha", "polilinha"):
+        if self.comando in ("linha", "polilinha", "hachura"):      # 22/11/2026: a hachura também (snap e C)
             return list(self.cliques_forma)
         return []
 
@@ -2989,6 +2995,9 @@ class VistaPlanta(VistaDesenho2D):
             return self.concluir_viga()                 # a abertura já é um polígono fechado
         if self.comando == "laje":
             return self.confirmar_vazio()
+        if self.comando == "hachura":
+            self.cliques_forma = [tuple(q) for q in pontos]
+            return self.concluir_hachura()
         if not ja_fechada:                              # linha e polilinha: o trecho do último ao primeiro
             self.linhas_temporarias.append((ultimo, primeiro))
             self.referencias = self._referencias_com_linhas()
@@ -3622,7 +3631,13 @@ class VistaPlanta(VistaDesenho2D):
                         self.base = None
             elif len(self.cliques_forma) >= cliques:
                 pontos, self.cliques_forma, self.base = list(self.cliques_forma), [], None
-                if cliques == 2 and math.dist(*pontos) <= 1e-9:
+                if self.comando == "hachura_retangulo":
+                    (x0, y0), (x1, y1) = pontos
+                    if abs(x1 - x0) <= 1e-9 or abs(y1 - y0) <= 1e-9:
+                        self.cursorMudou.emit("Hachura: o retângulo precisa de largura e altura")
+                    else:
+                        self.desenhoPedido.emit(tipo, estilo, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+                elif cliques == 2 and math.dist(*pontos) <= 1e-9:
                     self.cursorMudou.emit("São precisos dois pontos diferentes")
                 else:
                     self.desenhoPedido.emit(tipo, estilo, pontos)   # criado, a janela volta ao Selecionar
@@ -4879,6 +4894,8 @@ class VistaPlanta(VistaDesenho2D):
         """Enter na hachura: três vértices ou mais fecham o polígono; dois são os cantos opostos do retângulo; menos,
         continua pedindo pontos."""
         pontos = [tuple(q) for q in self.cliques_forma]
+        if len(pontos) > 3 and math.dist(pontos[0], pontos[-1]) <= 1e-9:
+            pontos.pop()                                # clicou de novo no primeiro vértice: fecha
         if len(pontos) == 2:
             (x0, y0), (x1, y1) = pontos
             if abs(x1 - x0) <= 1e-9 or abs(y1 - y0) <= 1e-9:
@@ -5012,6 +5029,13 @@ class VistaPlanta(VistaDesenho2D):
                 caminho.lineTo(x + r, y)
                 caminho.moveTo(x, y - r)
                 caminho.lineTo(x, y + r)
+        elif self.comando == "hachura_retangulo" and len(self.cliques_forma) == 1 and self.ponto_cursor is not None:
+            (x0, y0), (x1, y1) = self.cliques_forma[0], self.ponto_cursor     # 22/11/2026 20h48: o canto no cursor
+            caminho.addPolygon(QPolygonF([QPointF(x0, y0), QPointF(x1, y0), QPointF(x1, y1), QPointF(x0, y1)]))
+            caminho.closeSubpath()
+        elif self.comando == "hachura" and self.cliques_forma and self.ponto_cursor is not None:
+            caminho.addPolygon(QPolygonF([QPointF(*q) for q in list(self.cliques_forma) + [self.ponto_cursor]]))
+            caminho.closeSubpath()                      # o contorno fechado até o cursor
         elif self.comando in COMANDOS_VOLUMETRIA and self.ponto_cursor is not None:   # N.2: a silhueta do sólido
             from estructo.geometria.volumetria import projecao_planta
             from estructo.modelo.volumetria import objetos_dos_pontos

@@ -81,7 +81,17 @@ def test_tela_diagramas_da_protendida(qtbot):
     p.resize(1100, 900)
     p.enquadrar_sempre = True
     p.enquadrar()
-    assert [k for k, _r in p.paineis()] == ["Cabo", "M", "V", "N", "T", "w", "Mp", "σ"]
+    # um diagrama de cada vez, com a elevação do cabo sempre em cima e o exagero vertical (pedidos de 23/11/2026)
+    assert [k for k, _r in p.paineis()] == ["Cabo", "M"]
+    for k in ("σqp", "σfreq", "σato", "σhip", "V", "Mp"):
+        jd.mostrar_diagrama(k)
+        assert [c for c, _r in p.paineis()] == ["Cabo", k]
+        assert p.linhas_ponteiro() == [] and (k not in dvu.COMBO_DO_SIGMA or p.series_sigma(k)[0])
+        p.grab()
+    jd.exagero.setValue(3.0)
+    (_c, rc), (_k, rk) = p.paineis()
+    assert rc.top() < rk.top() and rk.height() == pytest.approx(3.0 * rc.height())
+    jd.mostrar_diagrama("M")
     assert jd.secao.rowCount() > 6                                   # seção do meio do vão já verificada
     p.grab()
     r = dict(p.paineis())["Cabo"]
@@ -97,3 +107,18 @@ def test_tela_diagramas_da_protendida(qtbot):
     j.confirmar_detalhar = lambda texto: True
     assert jd.gravar_cabo() and v.cabo_edicoes == [ed1]
     assert jd.desfazer_cabo() and p.d.protensao.edicoes == []
+
+
+def test_tensoes_do_hiperestatico_m_sobre_w():
+    """σ = M/W nas fibras (resistência dos materiais, estádio I). Cálculo manual: seção 20 × 50 cm, W = 20·50²/6 =
+    8 333,3 cm³; M = 10 kN·m = 1 000 kN·cm → σ = 1 000/8 333,3 = 0,12 kN/cm² = 1,20 MPa, tração embaixo."""
+    w = 20.0 * 50.0 ** 2 / 6.0
+    si, ss = pdg.tensoes_hiperestatico([10.0, -5.0], w, w)
+    assert si == pytest.approx((1.20, -0.60)) and ss == pytest.approx((-1.20, 0.60))
+
+
+def test_hiperestatico_nulo_na_biapoiada(caso):
+    """Viga isostática: a protensão não gera reações, logo o hiperestático e as tensões dele são nulos."""
+    *_, vp = caso
+    si, ss = pdg.montar(vp.protensao).hip
+    assert si and max(abs(v) for v in si + ss) < 1e-6

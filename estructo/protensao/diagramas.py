@@ -37,12 +37,21 @@ class ProtensaoNosDiagramas:
     edicoes: list = field(default_factory=list)
     ok_servico: bool = True
     ok_ato: bool = True
+    hip: tuple = ((), ())                      # MPa: (σinf, σsup) do momento hiperestático (P∞)
 
     def x(self, s: float) -> float:
         return float(s) - self.s_origem
 
     def y_em(self, s: float) -> float:
         return float(np.interp(s, self.s, self.y))
+
+
+def tensoes_hiperestatico(m_hip, w_inf: float, w_sup: float) -> tuple[tuple, tuple]:
+    """Tensões do momento hiperestático nas fibras (MPa, tração positiva; M positivo traciona embaixo): σ = M/W,
+    resistência dos materiais (NBR 6118:2023, 17.2.4.3.2, verificação de tensões no estádio I). M em kN·m, W em cm³:
+    σ (MPa) = M · 100 / W · 10."""
+    m = np.asarray(m_hip, float)
+    return tuple(float(v) for v in m * 1000.0 / w_inf), tuple(float(v) for v in -m * 1000.0 / w_sup)
 
 
 def montar(prot, edicoes=()) -> ProtensaoNosDiagramas:
@@ -53,7 +62,8 @@ def montar(prot, edicoes=()) -> ProtensaoNosDiagramas:
     return ProtensaoNosDiagramas(s, tuple(float(v) for v in r.y), float(prot.secao.h), float(r.sp.yb),
                                  tuple(float(v) for v in r.m_protensao()), ten, lim, int(r.n), float(prot.s_origem),
                                  (float(r.par.a_inf), float(prot.secao.h - r.par.a_sup)),
-                                 [list(e) for e in edicoes], bool(r.ok_servico), bool(r.ok_ato))
+                                 [list(e) for e in edicoes], bool(r.ok_servico), bool(r.ok_ato),
+                                 tensoes_hiperestatico(r.m_hip, float(r.sp.w_inf), float(r.sp.w_sup)))
 
 
 def _em(r, arr, x):
@@ -82,6 +92,9 @@ def secao_em(prot, s: float) -> list[tuple[str, str, bool | None]]:
             ok = comp >= lc - 1e-6 and (lt is None or t <= lt + 1e-6)
             limite = f"lim. {('—' if lt is None else f'{lt:+.2f}')} / {lc:+.2f}"
             out.append((f"σ {fibra} ({ROTULO_COMBO[c]})", f"{comp:+.2f} a {t:+.2f} MPa ({limite}; {crit})", ok))
+    mh = _em(r, r.m_hip, x)
+    out.append(("σ hiperestático (inf / sup)", f"{mh * 1000.0 / r.sp.w_inf:+.2f} / {-mh * 1000.0 / r.sp.w_sup:+.2f} MPa",
+                None))
     out.append(("As passiva embaixo", f"{_em(r, r.as_inf, x):.2f} cm²", None))
     out.append(("As passiva em cima", f"{_em(r, r.as_sup, x):.2f} cm²", None))
     md_max, md_min = (_em(r, a, x) for a in r.md)

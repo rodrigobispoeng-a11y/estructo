@@ -51,8 +51,14 @@ PX_POR_M, ALTURA_DIAGRAMA = 170.0, 150.0     # desenho sem enquadramento: escala
 ROTULO = {"M": "Mk", "V": "Vk", "N": "Nk", "T": "Tk", "w": "w"}
 # viga protendida (W.8, 23/11/2026): elevação do cabo médio logo abaixo da viga; momento da protensão e tensões nas
 # fibras depois dos diagramas da grelha
-PROT_ANTES, PROT_DEPOIS = ("Cabo",), ("Mp", "σ")
-NOME_PROT = {"Cabo": "Elevação do cabo médio", "Mp": "Momento da protensão (P∞)", "σ": "Tensões nas fibras"}
+# viga protendida (pedidos de 23/11/2026, 14h55 Cuiabá): a elevação do cabo SEMPRE visível em cima; embaixo, UM diagrama
+# de cada vez, com exagero vertical; as tensões divididas em quase permanente, frequente, ato da protensão e hiperestático
+PROT_ANTES, PROT_DEPOIS = ("Cabo",), ("Mp", "σqp", "σfreq", "σato", "σhip")
+NOME_PROT = {"Cabo": "Elevação do cabo médio", "Mp": "Momento da protensão (P∞)",
+             "σqp": "Tensões: quase permanente", "σfreq": "Tensões: frequente", "σato": "Tensões: ato da protensão",
+             "σhip": "Tensões: hiperestático"}
+COMBO_DO_SIGMA = {"σqp": "qp", "σfreq": "freq", "σato": "ato"}
+EXAGERO_PADRAO = 3.0                         # protendida: altura do diagrama escolhido / altura da elevação do cabo
 CORES_COMBO = {"ato": "#8E44AD", "qp": "#1E7F78", "freq": "#D98E04", "rara": "#C0392B"}
 
 
@@ -83,7 +89,8 @@ class PainelDiagramas(QWidget):
         super().__init__(parent)
         self.setObjectName("painelDiagramasViga")
         self.d = dados
-        self.visiveis = list(self.ordem())
+        self.visiveis = ["Cabo", "M"] if dados.protensao is not None else list(self.ordem())
+        self.exagero = EXAGERO_PADRAO if dados.protensao is not None else 1.0
         self.s_secao: float | None = None              # x da verificação da seção (clique), viga protendida
         self.ao_editar_cabo = None                     # (s, y em cm) → None: a janela recalcula a protensão
         self.ao_escolher_secao = None                  # s → None
@@ -132,8 +139,17 @@ class PainelDiagramas(QWidget):
         ks = [k for k in self.ordem() if k in self.visiveis]
         if not ks:
             return []
-        h = (self._lh() - ALTURA_VIGA - 10) / len(ks)
-        return [(k, QRectF(0, ALTURA_VIGA + i * h, self._lw(), h)) for i, k in enumerate(ks)]
+        pesos = [self._peso(k) for k in ks]
+        u = (self._lh() - ALTURA_VIGA - 10) / sum(pesos)
+        out, y = [], ALTURA_VIGA
+        for k, w in zip(ks, pesos):
+            out.append((k, QRectF(0, y, self._lw(), u * w)))
+            y += u * w
+        return out
+
+    def _peso(self, chave: str) -> float:
+        """Altura relativa do painel: na protendida, o diagrama escolhido tem o exagero vertical sobre a elevação."""
+        return 1.0 if (self.d.protensao is None or chave == "Cabo") else max(float(self.exagero), 0.25)
 
     def curvas(self, chave: str) -> list[dg.Curva]:
         g = self.d.grandezas[chave]
@@ -173,7 +189,7 @@ class PainelDiagramas(QWidget):
     def tamanho_natural(self) -> tuple[float, float]:
         """Desenho sem enquadramento (como o TQS): x em escala própria do vão (PX_POR_M) e altura fixa por diagrama,
         sem esticar para a largura da janela."""
-        n = max(len([k for k in self.ordem() if k in self.visiveis]), 1)
+        n = max(sum(self._peso(k) for k in self.ordem() if k in self.visiveis), 1.0)
         return (MARGEM_ESQ + MARGEM_DIR + PX_POR_M * self.d.comprimento, ALTURA_VIGA + 10 + ALTURA_DIAGRAMA * n)
 
     def enquadrar(self) -> None:
@@ -443,7 +459,7 @@ class PainelDiagramas(QWidget):
         d = self.d.protensao
         p.setPen(QPen(QColor(CORES.texto), 1))
         p.setFont(QFont(self.font().family(), 12))
-        rot, u = {"Cabo": ("y", "cm"), "Mp": ("Mp", un.unidade_de_apresentacao("momento")), "σ": ("σ", "MPa")}[chave]
+        rot, u = {"Cabo": ("y", "cm"), "Mp": ("Mp", un.unidade_de_apresentacao("momento"))}.get(chave, ("σ", "MPa"))
         p.drawText(QRectF(6, r.center().y() - 20, 50, 20), Qt.AlignmentFlag.AlignLeft, rot)
         p.drawText(QRectF(6, r.center().y(), 70, 20), Qt.AlignmentFlag.AlignLeft, f"({u})")
         p.setFont(QFont(self.font().family(), 9))
@@ -469,42 +485,73 @@ class PainelDiagramas(QWidget):
                 p.setFont(QFont(self.font().family(), 9, QFont.Weight.Bold))
                 self._texto_no_ponto(p, r, QPointF(self._x(d.s[k]), y(vals[k])), _fmt(vals[k]))
         else:
-            # escala pelas tensões e pelos limites de tração; o de compressão (bem maior) só se couber
-            todos = [abs(v) for t in d.tensoes.values() for a in t for v in a]
-            todos += [abs(v) for li in d.limites.values() for v in li[:2] if v is not None]
-            lim = 1.15 * (max(todos, default=1.0) or 1.0)
-            meio, meia = r.center().y() + 4, (r.height() - 56) / 2
-
-            def y(v):
-                return meio - v / lim * meia            # tração para cima
-            p.setPen(QPen(QColor(CORES.texto_secundario), 1))
-            p.drawLine(QPointF(x0, meio), QPointF(x1, meio))
-            p.setFont(QFont(self.font().family(), 8))
-            xl = r.right() - MARGEM_DIR + 6
-            for i, (c, (si, ss, ci, cs)) in enumerate(d.tensoes.items()):
-                cor = QColor(CORES_COMBO.get(c, "#333333"))
-                for serie, estilo in ((si, Qt.PenStyle.SolidLine), (ci, Qt.PenStyle.SolidLine),
-                                      (ss, Qt.PenStyle.DashLine), (cs, Qt.PenStyle.DashLine)):
-                    p.setPen(QPen(cor, 1.5, estilo))
-                    p.drawPolyline(QPolygonF([QPointF(self._x(s), y(v)) for s, v in zip(d.s, serie)]))
-                lt_i, lt_s, lc, _crit = d.limites[c]
-                p.setPen(QPen(cor, 0.8, Qt.PenStyle.DotLine))
-                for v in (lt_i, lt_s, lc):
-                    if v is not None and abs(v) <= lim:
-                        p.drawLine(QPointF(x0, y(v)), QPointF(x1, y(v)))
-                yy = r.top() + 30 + 14 * i
-                p.setPen(QPen(cor, 2))
-                p.drawLine(QPointF(xl, yy), QPointF(xl + 14, yy))
-                p.setPen(QPen(QColor(CORES.texto), 1))
-                p.drawText(QPointF(xl + 17, yy + 4), c)
-            p.drawText(QPointF(xl, r.top() + 30 + 14 * len(d.tensoes) + 4), "— inf  -- sup")
-            for frac in (-1.0, 0.0, 1.0):
-                p.drawText(QRectF(60, y(frac * lim) - 8, MARGEM_ESQ - 66, 16),
-                           Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, _fmt(frac * lim))
+            self._tensoes(p, chave, r)
         if self.s_secao is not None:                 # a seção verificada
             xs = self._x(self.s_secao)
             p.setPen(QPen(QColor(CORES.ambar), 1.5))
             p.drawLine(QPointF(xs, r.top() + 22), QPointF(xs, r.bottom() - 6))
+
+    def series_sigma(self, chave: str) -> tuple[list, dict | None, str]:
+        """(séries (valores, inf?, rótulo), limites (tração inf, tração sup, compressão, critério) ou None, cor) do
+        diagrama de tensões `chave`: uma combinação (máx e mín das fibras) ou o hiperestático."""
+        d = self.d.protensao
+        if chave == "σhip":
+            si, ss = d.hip
+            return [(si, True, "inf"), (ss, False, "sup")], None, CORES.petroleo
+        c = COMBO_DO_SIGMA[chave]
+        if c not in d.tensoes:
+            return [], None, "#333333"
+        si, ss, ci, cs = d.tensoes[c]
+        return ([(si, True, "inf máx"), (ci, True, "inf mín"), (ss, False, "sup máx"), (cs, False, "sup mín")],
+                d.limites.get(c), CORES_COMBO.get(c, "#333333"))
+
+    def _tensoes(self, p: QPainter, chave: str, r: QRectF) -> None:
+        """Uma combinação (ou o hiperestático) por diagrama: fibra inferior contínua, superior tracejada, limites do
+        nível de protensão pontilhados (tração para cima)."""
+        x0, x1 = self._x(0.0), self._x(self.d.comprimento)
+        series, lim_c, cor_hex = self.series_sigma(chave)
+        # escala pelas tensões e pelos limites de tração; o de compressão (bem maior) só se couber, para o diagrama
+        # não ficar achatado
+        todos = [abs(v) for a, _i, _r in series for v in a]
+        if lim_c is not None:
+            todos += [abs(v) for v in lim_c[:2] if v is not None]
+        lim = 1.10 * (max(todos, default=0.0) or 1.0)
+        topo, base = r.top() + 30, r.bottom() - 26
+        meio, meia = (topo + base) / 2, (base - topo) / 2
+
+        def y(v):
+            return meio - v / lim * meia            # tração para cima
+        p.setPen(QPen(QColor(CORES.texto_secundario), 1))
+        p.drawLine(QPointF(x0, meio), QPointF(x1, meio))
+        cor = QColor(cor_hex)
+        for a, inf, _rot in series:
+            if not a:
+                continue
+            p.setPen(QPen(cor, 1.6, Qt.PenStyle.SolidLine if inf else Qt.PenStyle.DashLine))
+            p.drawPolyline(QPolygonF([QPointF(self._x(s), y(v)) for s, v in zip(self.d.protensao.s, a)]))
+        p.setFont(QFont(self.font().family(), 8))
+        if lim_c is not None:
+            lt_i, lt_s, lc, crit = lim_c
+            rotulos: dict[float, list[str]] = {}
+            for v, nome in ((lt_i, "tração inf"), (lt_s, "tração sup"), (lc, "compressão")):
+                if v is not None and abs(v) <= lim:
+                    rotulos.setdefault(round(v, 3), []).append(nome)
+            for v, nomes in rotulos.items():
+                p.setPen(QPen(QColor(CORES.vermelho), 0.9, Qt.PenStyle.DotLine))
+                p.drawLine(QPointF(x0, y(v)), QPointF(x1, y(v)))
+                p.setPen(QPen(QColor(CORES.vermelho), 1))
+                p.drawText(QPointF(x0 + 4, y(v) - 4), f"limite de {'tração (inf e sup)' if len(nomes) == 2 else nomes[0]}: {_fmt(v)} MPa")
+            p.setPen(QPen(QColor(CORES.texto_secundario), 1))
+            p.drawText(QPointF(x0, r.bottom() - 8), f"limites: {crit}")
+        elif chave == "σhip" and not any(abs(v) > 1e-9 for a, _i, _r in series for v in a):
+            p.setPen(QPen(QColor(CORES.texto_secundario), 1))
+            p.drawText(QPointF(x0, r.bottom() - 8), "viga isostática: o hiperestático de protensão é nulo")
+        p.setPen(QPen(QColor(CORES.texto), 1))
+        p.drawText(QPointF(r.right() - MARGEM_DIR + 6, r.top() + 30), "— inf")
+        p.drawText(QPointF(r.right() - MARGEM_DIR + 6, r.top() + 44), "-- sup")
+        for frac in (-1.0, 0.0, 1.0):
+            p.drawText(QRectF(60, y(frac * lim) - 8, MARGEM_ESQ - 66, 16),
+                       Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, _fmt(frac * lim))
 
     def _cabo(self, p: QPainter, r: QRectF) -> None:
         d = self.d.protensao
@@ -546,11 +593,8 @@ class PainelDiagramas(QWidget):
         if chave == "Mp":
             u = un.unidade_de_apresentacao("momento")
             return [f"Mp = {_fmt(un.de_interna(float(np.interp(s, d.s, d.mp)), 'momento', u))} {u}"]
-        out = []
-        for c, (si, ss, ci, cs) in d.tensoes.items():
-            f = [float(np.interp(s, d.s, a)) for a in (si, ss, ci, cs)]
-            out.append(f"{c}: inf {_fmt(f[2])} a {_fmt(f[0])}; sup {_fmt(f[3])} a {_fmt(f[1])} MPa")
-        return out
+        series, _lim, _cor = self.series_sigma(chave)
+        return [f"σ {rot} = {_fmt(float(np.interp(s, d.s, a)))} MPa" for a, _i, rot in series if a]
 
     def _ponteiro(self, p: QPainter) -> None:
         """Linha vertical em todos os diagramas e, no diagrama sob o mouse, o valor de cada combinação em x."""
@@ -780,12 +824,38 @@ class JanelaDiagramasViga(QDialog):
         g2 = QGroupBox("Diagramas")
         c2 = QVBoxLayout(g2)
         self.marcas = {}
+        protendida = dados.protensao is not None
+        if protendida:                     # um de cada vez, com a elevação do cabo sempre em cima (23/11/2026)
+            fixo = QLabel("Elevação do cabo: sempre visível em cima")
+            fixo.setStyleSheet(f"color:{CORES.texto_secundario}")
+            c2.addWidget(fixo)
+            self.grupo_diagramas = QButtonGroup(self)
+            self.grupo_diagramas.setExclusive(True)
         for k in self.painel.ordem():
+            if protendida and k in PROT_ANTES:
+                continue
             nome = NOME_PROT[k] if k in NOME_PROT else dg.GRANDEZAS[k][0]
-            self.marcas[k] = QCheckBox(f"{nome} ({k})")
-            self.marcas[k].setChecked(True)
+            rotulo = nome if k in NOME_PROT else f"{nome} ({k})"
+            self.marcas[k] = QRadioButton(rotulo) if protendida else QCheckBox(rotulo)
+            if protendida:
+                self.grupo_diagramas.addButton(self.marcas[k])
+            self.marcas[k].setChecked(k in self.painel.visiveis)
             self.marcas[k].toggled.connect(self._diagramas)
             c2.addWidget(self.marcas[k])
+        if protendida:
+            linha = QGridLayout()
+            linha.addWidget(QLabel("Exagero vertical:"), 0, 0)
+            self.exagero = QDoubleSpinBox()
+            self.exagero.setObjectName("exageroVertical")
+            self.exagero.setRange(0.5, 10.0)
+            self.exagero.setSingleStep(0.5)
+            self.exagero.setDecimals(1)
+            self.exagero.setSuffix(" ×")
+            self.exagero.setValue(self.painel.exagero)
+            self.exagero.setToolTip("Altura do diagrama escolhido em relação à elevação do cabo.")
+            self.exagero.valueChanged.connect(self._exagero)
+            linha.addWidget(self.exagero, 0, 1)
+            c2.addLayout(linha)
         lado.addWidget(g2)
         if self.prot is not None:
             g6 = QGroupBox("Protensão")
@@ -903,8 +973,17 @@ class JanelaDiagramasViga(QDialog):
         self._resumo()
 
     def _diagramas(self, *_):
-        self.painel.visiveis = [k for k in self.painel.ordem() if self.marcas[k].isChecked()]
-        self.painel.update()
+        fixos = list(PROT_ANTES) if self.d.protensao is not None else []
+        self.painel.visiveis = fixos + [k for k in self.painel.ordem() if k in self.marcas and self.marcas[k].isChecked()]
+        self.painel.enquadrar()
+
+    def mostrar_diagrama(self, chave: str) -> None:
+        """Protendida: o diagrama `chave` embaixo da elevação do cabo (um de cada vez)."""
+        self.marcas[chave].setChecked(True)
+
+    def _exagero(self, valor: float) -> None:
+        self.painel.exagero = float(valor)
+        self.painel.enquadrar()
 
     # --- viga protendida (W.8, 23/11/2026) --------------------------------------------------------------------------
     def editar_cabo(self, s: float, y: float) -> bool:

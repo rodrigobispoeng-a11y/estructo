@@ -1054,6 +1054,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.17o Viga ou bordo lançado (ou movido) que cruza uma laje a divide em duas lajes: a parte do título fica com o
     nome, as outras são lajes novas com as mesmas propriedades; cobertura do edifício-modelo dividida pela V20 (pedido do
     Eng. Rodrigo de 22/11/2026 19h57, D-510)
+  - [x] P.17p Repetir e Esc no programa todo (pedido de 22/11/2026 20h25): todo comando executado vira o último e o
+    botão direito ou o Enter o repetem, inclusive os que abrem janela; Esc fecha as janelas soltas e cancela o comando
+    com o foco fora da planta (`estructo_ui/teclas_globais.py`, D-511)
 - [ ] P.15 Fluxo lançar → processar → detalhar → editar → emitir no edifício-modelo (nova prioridade do Eng. Rodrigo de
   15/11/2026 19h07 UTC: funcionalidade do modelador, editor de armaduras e emissão com um detalhamento padrão de cada
   elemento)

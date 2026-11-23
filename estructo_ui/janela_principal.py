@@ -21,6 +21,7 @@ from pathlib import Path
 from PySide6.QtCore import QModelIndex, QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QPainter, QShortcut, QStandardItem, QStandardItemModel, QUndoStack
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox, QComboBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QHeaderView, QLabel, QSizePolicy, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
     QDialog, QFileDialog, QInputDialog, QMessageBox,
     QStackedWidget, QTabBar, QTabWidget, QToolBar, QToolButton, QTreeView, QVBoxLayout, QWidget,
@@ -2547,6 +2548,28 @@ class JanelaPrincipal(QMainWindow):
         for p in self._plantas():
             p.elementoClicado.emit("", False)          # a seleção dos pilares sai
         self.statusBar().showMessage(f"{criado.nome} lançada entre {a.nome} e {b.nome} (Enter repete)", 5000)
+        return True
+
+    def _lembrar_comando(self, id_comando: str) -> None:
+        """22/11/2026 20h25: o comando executado pelo registro (inclusive o que abre janela) é o último, para o botão
+        direito e o Enter repetirem; navegação, arquivo e liga/desliga da interface ficam fora (`teclas_globais`)."""
+        from estructo_ui.teclas_globais import repetivel
+        if repetivel(id_comando):
+            self._ultimo_comando = id_comando
+
+    def cancelar_com_esc(self, origem) -> bool:
+        """Esc com o foco fora da planta (ribbon, painéis, barra de opções): cancela o comando em curso nas plantas e
+        na barra de opções, como o Esc dentro da planta. Sem comando, o Esc segue para quem tem o foco."""
+        plantas = self._plantas()
+        if any(origem is p or p.isAncestorOf(origem) for p in plantas if isinstance(origem, QWidget)):
+            return False                                  # a planta trata o próprio Esc (vista.cancelar)
+        em_curso = [p for p in plantas if p.comando is not None or getattr(p, "lancamento", None) is not None]
+        if not em_curso and not self.barra_opcoes.ativo:
+            return False
+        if self.barra_opcoes.ativo:
+            self.barra_opcoes.cancelar()
+        for p in em_curso:
+            p.cancelar()
         return True
 
     def _repetir_comando(self) -> bool:
@@ -8599,6 +8622,11 @@ class JanelaPrincipal(QMainWindow):
         self.atalho_cancelar = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
         self.atalho_cancelar.activated.connect(self.barra_opcoes.cancelar)
         self.atalho_cancelar.setEnabled(False)   # só com comando ativo: Esc segue normal nas tabelas
+        # 22/11/2026 20h25: Esc cancela e fecha as janelas soltas; todo comando executado vira o último (repetir)
+        from estructo_ui.teclas_globais import FiltroEsc
+        self.filtro_esc = FiltroEsc(self)
+        QApplication.instance().installEventFilter(self.filtro_esc)
+        r.executado.connect(self._lembrar_comando)
         # 21/11/2026: Shift+F10 liga e desliga o Ortogonal em qualquer ponto da janela, também com comando em andamento
         self.atalho_ortogonal = QShortcut(QKeySequence("Shift+F10"), self)
         self.atalho_ortogonal.activated.connect(self.alternar_ortogonal)

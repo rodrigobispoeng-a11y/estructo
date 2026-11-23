@@ -109,7 +109,10 @@ def documento_dxf(prot, entrada, nome: str, viga_modelo=None):
     cabo, viga = cabo_e_viga(prot, entrada, nome)
     det = detalhe(cabo, viga, a)
     aj = ped.para_ajustes(a)
-    doc = pdxf.documento(det, viga.gabarito, viga.apoios, titulo=TITULO_ELEVACAO, ajustes=aj, passiva=None, secao=None)
+    doc = pdxf.documento(det, gabarito_sem_pilares(viga.gabarito, viga.apoios), (), titulo=TITULO_ELEVACAO,
+                         ajustes=aj, passiva=None, secao=None)
+    pilares_como_na_passiva(doc, viga.apoios, [ap.nome for ap in sorted(entrada.apoios, key=lambda ap: ap.s0)],
+                            aj.escala)
     escalas_h_v(doc, aj.escala)
     ticks_na_face(doc, det, aj)
     doc.cortes_estructo = organizar_cortes(doc, det, aj, a)
@@ -225,6 +228,55 @@ def placas_nas_vistas(cortes, det) -> list[dict]:
                            "camada": i, "coluna": j, "z": z, "x": round(xv + z * pdxf.CORTE, 2),
                            "y": round(yv + o * pdxf.CORTE, 2), "o": o, "escala": pdxf.CORTE})
     return placas
+
+
+def gabarito_sem_pilares(gabarito, apoios) -> list:
+    """O gabarito da viga sem os trechos de pilar abaixo dela e com a face de baixo aberta sob cada pilar, como na
+    forma da passiva (os pilares saem em `pilares_como_na_passiva`)."""
+    out = []
+    for a, b in gabarito:
+        if min(a[1], b[1]) < -0.5:
+            continue                                   # face do pilar abaixo da viga
+        if abs(a[1]) < 1e-6 and abs(b[1]) < 1e-6:      # face de baixo: interrompida sob os pilares
+            x1, x2 = sorted((a[0], b[0]))
+            trechos = [(x1, x2)]
+            for x0, w in apoios:
+                novos = []
+                for t0, t1 in trechos:
+                    if x0 + w <= t0 + 1e-6 or x0 >= t1 - 1e-6:
+                        novos.append((t0, t1))
+                        continue
+                    if x0 > t0 + 1e-6:
+                        novos.append((t0, x0))
+                    if x0 + w < t1 - 1e-6:
+                        novos.append((x0 + w, t1))
+                trechos = novos
+            out += [((t0, 0.0), (t1, 0.0)) for t0, t1 in trechos]
+            continue
+        out.append((a, b))
+    return out
+
+
+def pilares_como_na_passiva(doc, apoios, nomes, escala: int) -> None:
+    """Os pilares da elevação dos cabos desenhados como na forma da passiva (Eng. Rodrigo, 23/11/2026, 16h04 Cuiabá:
+    «não crie linhas de interrupção nos apoios; deixe da mesma forma que as formas da armadura passiva»): as faces
+    descem `viga_desenho.PILAR_ABAIXO` abaixo da viga, a quebra do pilar (`viga_desenho` `_quebra`, 028 «_CORPIL»)
+    só entre as faces, sem hachura, e o nome à direita no pé. Medidas de papel da passiva × escala (cm reais)."""
+    from estructo.aplicacoes import viga_desenho as vd
+    from ezdxf.enums import TextEntityAlignment
+    msp = doc.modelspace()
+    k = escala                                          # cm reais por cm de papel
+    y = -vd.PILAR_ABAIXO * k
+    for i, (x0, w) in enumerate(apoios):
+        a, b = x0, x0 + w
+        for x in (a, b):
+            msp.add_line((x, 0.0), (x, y), dxfattribs={"layer": "PROT-GABARITO"})
+        m, z = (a + b) / 2, min(0.19 * k, (b - a) / 4)
+        msp.add_lwpolyline([(a, y), (m - z, y), (m - z / 3, y + 0.19 * k), (m + z / 3, y - 0.19 * k), (m + z, y),
+                            (b, y)], dxfattribs={"layer": "PROT-GABARITO"})
+        if i < len(nomes):
+            t = msp.add_text(nomes[i], height=vd.T_APOIO * k, dxfattribs={"layer": "PROT-TEXTOS"})
+            t.set_placement((b + 0.1 * k, y), align=TextEntityAlignment.BOTTOM_LEFT)
 
 
 def ticks_na_face(doc, det, aj) -> None:

@@ -382,7 +382,8 @@ def _mover_vertice_so(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto, 
                                       alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),
                                                  *_acompanham_faixa(doc, obj, depois, indice - n)))
         _chamada_propria_no_meio(obj.ferro, depois.ferro)
-        desvio = _fora_do_alinhamento(doc, ident, depois.ferro) if alinhado else (0.0, 0.0)
+        desliza = indice == n + 2                                     # o ferro anda inteiro ao longo da faixa
+        desvio = _fora_do_alinhamento(doc, ident, depois.ferro) if alinhado and not desliza else (0.0, 0.0)
         if desvio != (0.0, 0.0):
             _deslocar_ferro(depois.ferro, desvio)
         return DiferencaDocumento("Mover vértice", doc.id,
@@ -828,6 +829,29 @@ def _niveis(doc: dd.DocumentoDesenho, descricao: str, mudar) -> DiferencaDocumen
     return DiferencaDocumento(descricao, doc.id, propriedades=(("niveis", antes, depois),))
 
 
+# pedido do Eng. Rodrigo (23/11/2026): «mantenha por padrão todos os níveis travados, exceto os ferros, no editor de
+# armaduras» e «deixe as faixas de estribos também destravadas». Livres: os níveis que têm ferro e o de distribuição e
+# cotas dos ferros (221, PADRAO-DESENHO-ARMACAO 3.2: linha de chamada e textos da faixa).
+NIVEL_DISTRIBUICAO = 221
+
+
+def niveis_livres_no_editor(doc: dd.DocumentoDesenho) -> set[int]:
+    return {o.nivel for o in doc.objetos if o.ferro is not None} | {NIVEL_DISTRIBUICAO}
+
+
+def travar_niveis_do_editor(doc: dd.DocumentoDesenho) -> DiferencaDocumento:
+    """Trava os níveis sem ferro (e destrava os de ferro e o da distribuição); documento sem ferro fica como está."""
+    if not any(o.ferro is not None for o in doc.objetos):
+        return DiferencaDocumento("Níveis do editor", doc.id)
+    livres = niveis_livres_no_editor(doc)
+
+    def mudar(ns):
+        for n in ns:
+            n.travado = n.numero not in livres
+    dif = _niveis(doc, "Níveis do editor", mudar)
+    return dif if dif.propriedades[0][1] != dif.propriedades[0][2] else DiferencaDocumento("Níveis do editor", doc.id)
+
+
 def _existente(doc: dd.DocumentoDesenho, numero: int) -> dd.NivelDesenho:
     n = doc.nivel(numero)
     if n is None:
@@ -957,7 +981,7 @@ class HistoricoDocumento:
 
 # os campos a mais do ferro de laje na mesma janela do ferro (pedido do Eng. Rodrigo, 22/11/2026)
 CAMPOS_LAJE = ("grupos", "nervura", "dobra_suspensao", "faixa_desenhada", "cotar_ponta", "comprimento_variavel",
-               "alternancia", "texto_adicional")
+               "alternancia", "texto_adicional", "faixa_inclinada")
 
 
 def _editar_forma_ferro_so(doc: dd.DocumentoDesenho, ident: str, bitola: float | None = None, aco: str | None = None,

@@ -144,6 +144,11 @@ class EdicaoDocumento(EdicaoLaje):
     def montar_edicao(self, coluna: QVBoxLayout, topo: QHBoxLayout, extra_desfazer=()) -> None:
         """Níveis no fim de `topo`; depois, em `coluna`: ferramentas, ferros, o desenho com a conferência ao lado,
         o pedido do comando e a mensagem. `self.vista` já existe."""
+        # pedido do Eng. Rodrigo (23/11/2026): ao abrir, só os níveis dos ferros e o da distribuição ficam destravados;
+        # os travados mantêm as cores (não esmaecem), o editor de armaduras mostra o desenho como ele é
+        cd.aplicar(self.vista.doc, cd.travar_niveis_do_editor(self.vista.doc))
+        self.vista.esmaecer_travados = False
+        self.vista.redesenhar()
         topo.addWidget(QLabel("Nível"))
         self.nivel = QComboBox()
         self.nivel.setObjectName("nivelCorrente")

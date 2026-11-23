@@ -248,7 +248,7 @@ class VistaDocumento(VistaDesenho2D):
         # travado só na tela
         if selecionado:
             caneta = self.caneta_do_nivel(o.nivel, QColor(COR_SELECAO), 2.0)
-        elif o.nivel in travados and not self.modo_plotagem:
+        elif o.nivel in travados and not self.modo_plotagem and getattr(self, "esmaecer_travados", True):
             caneta = self.caneta_do_nivel(o.nivel, QColor(COR_TRAVADO))
         elif self.modo_plotagem:
             caneta = self.caneta_do_nivel(o.nivel)

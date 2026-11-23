@@ -108,6 +108,9 @@ class Ferro:
     # na chamada e no texto da faixa (TQS: «2 x 25 P2 6.3 C/NERV C=500», 25 nervuras com 2 barras; `grupos` = barras
     # por nervura)
     por_nervura: bool = False
+    # pedido do Eng. Rodrigo (23/11/2026): o grip da faixa a desloca só na direção da distribuição (perpendicular ao
+    # trecho reto do ferro; no estribo, a da própria faixa); marcada «inclinada», segue a direção dela, inclinada
+    faixa_inclinada: bool = False
 
 
 CAMPOS_DOS_GANCHOS = ("bitola", "aco", "pino", "uso")
@@ -158,6 +161,8 @@ def validar_ferro(f: Ferro) -> list[str]:
         erros.append("ganchos_no_eixo deve ser sim ou não")
     if not isinstance(f.faixa_desenhada, bool):
         erros.append("faixa_desenhada deve ser sim ou não")
+    if not isinstance(f.faixa_inclinada, bool):
+        erros.append("faixa_inclinada deve ser sim ou não")
     if (isinstance(f.ampliacao, bool) or not isinstance(f.ampliacao, (int, float))
             or not 0.01 <= f.ampliacao <= 100):
         erros.append("ampliação da vista do ferro deve ser um número de 0,01 a 100")
@@ -209,11 +214,43 @@ def grupo_do_vertice(f: Ferro, indice: int) -> list[int]:
     return [indice]
 
 
+def desliza_na_faixa(f: Ferro) -> bool:
+    """O ferro aberto com faixa tem o grip do meio, que o leva com o texto ao longo da faixa (pedido do Eng. Rodrigo,
+    23/11/2026: «adicione grips para deslocar o ferro e o texto como um todo, ao longo da faixa»)."""
+    return (f.faixa is not None and not f.fechada and f.uso != "estribo" and len(f.pontos) >= 2
+            and math.dist(tuple(f.faixa[0]), tuple(f.faixa[1])) > 1e-12)
+
+
+def meio_do_corpo(f: Ferro):
+    pts = [tuple(map(float, q)) for q in f.pontos]
+    k = max(range(len(pts) - 1), key=lambda i: (math.dist(pts[i], pts[i + 1]), -abs(i - (len(pts) - 2) / 2)))
+    return ((pts[k][0] + pts[k + 1][0]) / 2, (pts[k][1] + pts[k + 1][1]) / 2)
+
+
+def deslizar_na_faixa(f: Ferro, ponto) -> None:
+    """O ferro (eixo e pontos da chamada) anda na direção da faixa até o meio do corpo ficar na projeção de `ponto`;
+    a faixa fica."""
+    a, b = tuple(map(float, f.faixa[0])), tuple(map(float, f.faixa[1]))
+    lf = math.dist(a, b)
+    u = ((b[0] - a[0]) / lf, (b[1] - a[1]) / lf)
+    m = meio_do_corpo(f)
+    t = (float(ponto[0]) - m[0]) * u[0] + (float(ponto[1]) - m[1]) * u[1]
+    dx, dy = u[0] * t, u[1] * t
+    f.pontos = [(float(x) + dx, float(y) + dy) for x, y in f.pontos]
+    for campo in ("chamada", "meio_chamada", "meio_reta"):
+        q = getattr(f, campo, None)
+        if q is not None:
+            setattr(f, campo, [float(q[0]) + dx, float(q[1]) + dy])
+
+
 def mover_grip(f: Ferro, indice: int, ponto) -> None:
     """Grip do ferro: índices 0..n−1 são os vértices do eixo (o gancho anda inteiro, `grupo_do_vertice`); n e n+1 são
-    as pontas da faixa."""
+    as pontas da faixa; n+2, o meio do corpo do ferro com faixa (`desliza_na_faixa`)."""
     n = len(f.pontos)
     p = (float(ponto[0]), float(ponto[1]))
+    if indice == n + 2 and desliza_na_faixa(f):
+        deslizar_na_faixa(f, p)
+        return
     if f.faixa is not None and indice in (n, n + 1):
         faixa = list(f.faixa)
         faixa[indice - n] = p
@@ -238,6 +275,37 @@ def mover_grip(f: Ferro, indice: int, ponto) -> None:
     f.pontos = pts
 
 
+def direcao_da_distribuicao(f: Ferro):
+    """Direção unitária em que a faixa se distribui (pedidos do Eng. Rodrigo, 23/11/2026): perpendicular ao trecho reto
+    mais longo do ferro aberto (a faixa não se inclina); a da própria faixa no estribo, no ferro fechado e na faixa
+    marcada inclinada. None sem direção."""
+    a, b = tuple(map(float, f.faixa[0])), tuple(map(float, f.faixa[1]))
+    lf = math.dist(a, b)
+    propria = None if lf < 1e-12 else ((b[0] - a[0]) / lf, (b[1] - a[1]) / lf)
+    if f.faixa_inclinada or f.fechada or f.uso == "estribo" or len(f.pontos) < 2:
+        return propria
+    pts = [tuple(map(float, q)) for q in f.pontos]
+    k = max(range(len(pts) - 1), key=lambda i: math.dist(pts[i], pts[i + 1]))
+    lc = math.dist(pts[k], pts[k + 1])
+    if lc < 1e-12:
+        return propria
+    v = (-(pts[k + 1][1] - pts[k][1]) / lc, (pts[k + 1][0] - pts[k][0]) / lc)
+    if propria is not None and v[0] * propria[0] + v[1] * propria[1] < 0:
+        v = (-v[0], -v[1])
+    return v
+
+
+def ponto_na_distribuicao(f: Ferro, ponta: int, ponto):
+    """O ponto arrastado da ponta `ponta` (0 início, 1 fim) levado à reta da distribuição que passa pela outra ponta."""
+    u = direcao_da_distribuicao(f)
+    p = (float(ponto[0]), float(ponto[1]))
+    if u is None:
+        return p
+    o = tuple(map(float, f.faixa[1 - ponta]))
+    t = (p[0] - o[0]) * u[0] + (p[1] - o[1]) * u[1]
+    return (o[0] + u[0] * t, o[1] + u[1] * t)
+
+
 def mover_grip_alinhado(f: Ferro, indice: int, ponto) -> None:
     """Grip do ferro no editor (pedido do Eng. Rodrigo, 22/11/2026): o vértice anda só na direção da própria barra,
     estica ou encurta sem entortar. Corpo = o eixo sem os ganchos (o gancho anda inteiro com o canto dele).
@@ -250,12 +318,9 @@ def mover_grip_alinhado(f: Ferro, indice: int, ponto) -> None:
     estribos só se desloca no alinhamento em que ela está distribuída»): o ponto é projetado na linha da faixa."""
     n = len(f.pontos)
     if f.faixa is not None and indice in (n, n + 1):
-        a, b = tuple(map(float, f.faixa[0])), tuple(map(float, f.faixa[1]))
-        lf = math.dist(a, b)
-        if lf > 1e-12:
-            u = ((b[0] - a[0]) / lf, (b[1] - a[1]) / lf)
-            t = (float(ponto[0]) - a[0]) * u[0] + (float(ponto[1]) - a[1]) * u[1]
-            ponto = (a[0] + u[0] * t, a[1] + u[1] * t)
+        mover_grip(f, indice, ponto_na_distribuicao(f, indice - n, ponto))
+        return
+    if indice == n + 2 and desliza_na_faixa(f):
         mover_grip(f, indice, ponto)
         return
     if f.fechada or n < 2:
@@ -320,8 +385,8 @@ def _girar_gancho(pts, antes, canto: int, vizinho: int, gancho) -> None:
 
 
 def pontos_do_grip(f: Ferro) -> list:
-    """Os grips do ferro: os vértices do eixo e as pontas da faixa."""
-    return pontos_de(f)
+    """Os grips do ferro: os vértices do eixo, as pontas da faixa e, no ferro que desliza na faixa, o meio do corpo."""
+    return pontos_de(f) + ([meio_do_corpo(f)] if desliza_na_faixa(f) else [])
 
 
 def pontos_de(f: Ferro) -> list:

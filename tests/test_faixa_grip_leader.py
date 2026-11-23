@@ -91,3 +91,57 @@ def test_ferro_esticado_sobre_outro_vai_para_a_fila_de_fora():
     cd.aplicar(doc, cd.mover_vertice(doc, "N3", 1, (7.0, 1.0), alinhado=True))     # fila livre: fica
     o = {x.id: x for x in doc.objetos}
     assert [v for p in o["N3"].ferro.pontos for v in p] == pytest.approx([3.0, 1.0, 7.0, 1.0])
+
+
+def test_niveis_travados_por_padrao_menos_ferros_e_distribuicao():
+    """Pedido de 23/11/2026: no editor, todos os níveis travados, menos os dos ferros e o da faixa (221)."""
+    doc = dd.DocumentoDesenho(niveis=[dd.NivelDesenho(220, "Ferros"), dd.NivelDesenho(221, "Distribuição"),
+                                      dd.NivelDesenho(222, "Título"), dd.NivelDesenho(223, "Elevação")],
+                              objetos=[dd.ObjetoDesenho(220, ferro=Ferro(pontos=[(0.0, 0.0), (1.0, 0.0)]), id="F"),
+                                       dd.ObjetoDesenho(222, primitiva=Primitiva("Linha", [(0, 1), (1, 1)]))])
+    cd.aplicar(doc, cd.travar_niveis_do_editor(doc))
+    assert {n.numero: n.travado for n in doc.niveis} == {220: False, 221: False, 222: True, 223: True}
+    vazio = dd.DocumentoDesenho(niveis=[dd.NivelDesenho(0, "Geral")])           # desenho à mão sem ferro: fica
+    assert not cd.travar_niveis_do_editor(vazio).propriedades
+
+
+def test_faixa_de_laje_nao_se_inclina_salvo_marcada():
+    """Pedido de 23/11/2026: «ao arrastar uma faixa, ela não deve se inclinar; deve deslocar na direção de sua
+    distribuição; a não ser que o ferro seja marcado como inclinado». Oráculo à mão: barra horizontal de (0; 0) a (4; 0);
+    faixa de (2; −1) a (2,2; 1). O grip do fim arrastado a (2,5; 1,5) vai para (2; 1,5), na perpendicular à barra
+    pela outra ponta. Marcada inclinada: projeção na reta da faixa, t = (0,5·0,2 + 2,5·2)/(0,2² + 2²) = 5,1/4,04 =
+    1,262376 → (2 + 0,2t; −1 + 2t) = (2,252475; 1,524752)."""
+    def doc_com(inclinada):
+        f = Ferro(pontos=[(0.0, 0.0), (4.0, 0.0)], marca=1, faixa=[(2.0, -1.0), (2.2, 1.0), 0.15],
+                  faixa_inclinada=inclinada)
+        return dd.DocumentoDesenho(objetos=[dd.ObjetoDesenho(1, ferro=f, id="L")])
+    for inclinada, esperado in ((False, (2.0, 1.5)), (True, (2.252475, 1.524752))):
+        doc = doc_com(inclinada)
+        cd.aplicar(doc, cd.mover_vertice(doc, "L", 3, (2.5, 1.5), alinhado=True))
+        assert tuple(doc.objetos[0].ferro.faixa[1]) == pytest.approx(esperado, abs=1e-6)
+
+
+def test_grip_do_meio_desliza_o_ferro_e_o_texto_ao_longo_da_faixa():
+    """Pedido de 23/11/2026: «adicione grips para deslocar o ferro e o texto como um todo, ao longo da faixa».
+    Oráculo à mão: barra de (0; 0) a (4; 0), faixa de (2; −1) a (2; 1); o grip do meio (2; 0), arrastado a (3; 0,5),
+    leva a barra 0,5 para cima na direção da faixa (o x do cursor não conta): (0; 0,5)–(4; 0,5); a faixa fica; o texto
+    centrado em (2; 0,2) vai para (2; 0,7); meio_chamada (2; 0) → (2; 0,5)."""
+    from estructo.desenho.ferro_desenho import pontos_do_grip
+    from estructo.desenho.fonte_romans import largura_do_texto
+    f = Ferro(pontos=[(0.0, 0.0), (4.0, 0.0)], marca=1, faixa=[(2.0, -1.0), (2.0, 1.0), 0.15], meio_chamada=[2.0, 0.0])
+    doc = dd.DocumentoDesenho(objetos=[dd.ObjetoDesenho(1, ferro=f, id="L")])
+    doc.escala = 50
+    w = largura_do_texto("N1", 2.5) * doc.escala / 1000.0
+    doc.objetos.append(dd.ObjetoDesenho(1, anotacao=DesenhoPlanta(tipo="Texto", pontos=[(2.0 - w / 2, 0.2)],
+                                                                  texto="N1", altura_texto=2.5), id="T"))
+    grips = pontos_do_grip(f)
+    assert len(grips) == 5 and grips[4] == pytest.approx((2.0, 0.0))
+    cd.aplicar(doc, cd.mover_vertice(doc, "L", 4, (3.0, 0.5), alinhado=True))
+    o = {x.id: x for x in doc.objetos}
+    assert [v for p in o["L"].ferro.pontos for v in p] == pytest.approx([0.0, 0.5, 4.0, 0.5])
+    assert [v for p in o["L"].ferro.faixa[:2] for v in p] == pytest.approx([2.0, -1.0, 2.0, 1.0])
+    assert o["L"].ferro.meio_chamada == pytest.approx([2.0, 0.5])
+    assert (o["T"].anotacao.pontos[0][0] + w / 2, o["T"].anotacao.pontos[0][1]) == pytest.approx((2.0, 0.7))
+    estribo = Ferro(pontos=[(0, 0), (1, 0), (1, 1), (0, 1)], fechada=True, uso="estribo", aco="60A", bitola=5,
+                    faixa=[(0, 2), (4, 2), 0.2])
+    assert len(pontos_do_grip(estribo)) == 6                      # estribo: sem o grip do meio

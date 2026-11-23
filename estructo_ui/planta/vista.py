@@ -20,7 +20,7 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QPolygonF, QFont, QFontMetricsF, QPainterPath, QPainterPathStroker, QPen, QTransform
+from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QCursor, QPolygonF, QFont, QFontMetricsF, QPainterPath, QPainterPathStroker, QPen, QTransform
 from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGraphicsEllipseItem, QGraphicsItem, QGraphicsLineItem, QGraphicsPathItem, QGraphicsPolygonItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsTextItem,
                                QLabel, QLineEdit, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
@@ -818,6 +818,13 @@ class VistaPlanta(VistaDesenho2D):
         self.marcador.setZValue(Z_MARCADOR)
         self.elastico = QGraphicsPathItem()           # linha do ponto base ao cursor
         self.elastico.setZValue(Z_MARCADOR)
+        # 23/11/2026 (Eng. Rodrigo): a Consistência da planta aponta o erro com uma linha elástica, como o TQS: do
+        # marcador do erro ao cursor, acompanhando o mouse até o Esc
+        self.linha_erro = QGraphicsPathItem()
+        self.linha_erro.setZValue(Z_MARCADOR)
+        self.linha_erro.setData(1, "linha_erro")
+        self.linha_erro.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        self.alvo_erro: tuple[float, float] | None = None
         self.brilho = QGraphicsPathItem()             # J.15l: brilho de pré-seleção sob o cursor
         self.brilho.setZValue(Z_ROTULO - 0.6)
         self.brilho.setData(1, "brilho")
@@ -1024,7 +1031,7 @@ class VistaPlanta(VistaDesenho2D):
 
     def redesenhar(self, figuras: list | None = None) -> None:
         self._esquema_conferido = False                 # J.14b: a sobreposição do edifício pode ter mudado
-        for item in (self.marcador, self.elastico, self.brilho, self.previa, self.previa_faixa, self.previa_texto,
+        for item in (self.marcador, self.elastico, self.linha_erro, self.brilho, self.previa, self.previa_faixa, self.previa_texto,
                      self.previa_ia, self.previa_ia_apagados, self.grip,
                      self.grip_dim, self.caixa_selecao,
                      self.leitura):
@@ -1088,6 +1095,7 @@ class VistaPlanta(VistaDesenho2D):
                                       caixa[2] - caixa[0] + 2 * MARGEM_CENA, caixa[3] - caixa[1] + 2 * MARGEM_CENA))
         self.cena.addItem(self.marcador)
         self.cena.addItem(self.elastico)
+        self.cena.addItem(self.linha_erro)
         self.cena.addItem(self.brilho)
         self.apagar_brilho()
         self.cena.addItem(self.previa)
@@ -2853,6 +2861,33 @@ class VistaPlanta(VistaDesenho2D):
         self.marcadores_consistencia = novos
         self._desenhar_marcadores()
 
+    def apontar_erro(self, ponto, pos=None) -> None:
+        """Liga a linha elástica do ponto do erro (m) até o cursor; `pos` (pixel) é o cursor, senão o último."""
+        self.alvo_erro = (float(ponto[0]), float(ponto[1]))
+        caneta = QPen(QColor(CORES.vermelho), 1.5, Qt.PenStyle.DashLine)
+        caneta.setCosmetic(True)
+        self.linha_erro.setPen(caneta)
+        if pos is None:
+            pos = self.canvas.mapFromGlobal(QCursor.pos())
+            if not self.canvas.rect().contains(pos):
+                pos = self.canvas.rect().center()
+        self._esticar_linha_erro(QPointF(pos))
+        self.linha_erro.setVisible(True)
+
+    def largar_erro(self) -> None:
+        self.alvo_erro = None
+        self.linha_erro.setPath(QPainterPath())
+        self.linha_erro.setVisible(False)
+
+    def _esticar_linha_erro(self, pos) -> None:
+        if self.alvo_erro is None:
+            return
+        cursor = self.canvas.mapToScene(QPointF(pos).toPoint())
+        caminho = QPainterPath()
+        caminho.moveTo(*self.alvo_erro)
+        caminho.lineTo(cursor)
+        self.linha_erro.setPath(caminho)
+
     def _desenhar_marcadores(self) -> None:
         for item in self.itens_marcadores:
             if item.scene() is not None:
@@ -3087,6 +3122,7 @@ class VistaPlanta(VistaDesenho2D):
 
     def mover_cursor(self, pos) -> None:
         self.cursor_na_planta = True
+        self._esticar_linha_erro(pos)
         if self._ponto_digitado is not None and self.comando is not None and self.entrada.text():
             return                                      # 18h36: a prévia fica na coordenada digitada
         self.ponto_cursor, self.ultimo_snap = self.resolver_ponto(pos)
@@ -3914,6 +3950,9 @@ class VistaPlanta(VistaDesenho2D):
         """Esc (Eng. Rodrigo, 21/11/2026): um único Esc encerra tudo o que estiver em andamento (ponto base, grip,
         caixa de seleção, M/A/F, comando ou lançamento) e volta ao Selecionar. Já no Selecionar, sem nada pendente,
         limpa a seleção (como no Revit)."""
+        if self.alvo_erro is not None:                   # a linha elástica do erro sai no primeiro Esc
+            self.largar_erro()
+            return
         havia_pendente = (self._grip_pendente is not None or self.linha_escolhida is not None
                           or self._caixa is not None or self.auxiliar is not None or self.referencia is not None
                           or self.comando is not None or self.lancamento is not None)

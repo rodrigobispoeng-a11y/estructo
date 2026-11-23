@@ -9710,7 +9710,34 @@ class JanelaPrincipal(QMainWindow):
             if indice >= 0:
                 self.barra_topo.pavimento.setCurrentIndex(indice)
         self._selecionar_do_3d(frozenset(ids))
+        marcador = next((m for p in self._plantas() for m in p.marcadores_consistencia
+                         if m.pavimento_id == pav_id and set(m.ids) & set(ids)), None)
+        if marcador is not None:                          # 23/11/2026: a linha elástica aponta a ocorrência
+            self._apontar_erro(marcador)
         return True
+
+    def _apontar_erro(self, marcador) -> bool:
+        """23/11/2026 (Eng. Rodrigo): a planta vai para o pavimento do erro e uma linha elástica liga o marcador ao
+        cursor (Esc solta)."""
+        if marcador.pavimento_id and marcador.pavimento_id != self.pavimento_atual:
+            indice = self.barra_topo.pavimento.findData(marcador.pavimento_id)
+            if indice >= 0:
+                self.barra_topo.pavimento.setCurrentIndex(indice)
+        plantas = [p for p in self._plantas() if p.pavimento_ativo == marcador.pavimento_id]
+        for planta in plantas:
+            planta.apontar_erro(marcador.ponto)
+        return bool(plantas)
+
+    def _apontar_primeiro_erro(self) -> bool:
+        """O erro que a linha elástica aponta: o primeiro erro (depois o primeiro aviso) da planta ativa; sem nenhum
+        nela, o primeiro das outras plantas."""
+        marcadores = [m for p in self._plantas() for m in p.marcadores_consistencia if m.ponto is not None]
+        if not marcadores:
+            for planta in self._plantas():
+                planta.largar_erro()
+            return False
+        ordem = sorted(marcadores, key=lambda m: (m.severidade != "erro", m.pavimento_id != self.pavimento_atual))
+        return self._apontar_erro(ordem[0])
 
     def consistencia_da_planta(self) -> tuple[list, list] | None:
         """Refaz a lista de ocorrências e a mostra (MOD-04): erros que impedem o processamento e
@@ -9724,6 +9751,8 @@ class JanelaPrincipal(QMainWindow):
         for dock in self.paineis_inferiores():
             dock.show()
         self.painel_ocorrencias.raise_()
+        self._atualizar_marcadores()
+        self._apontar_primeiro_erro()
         mensagem = (f"Consistência: {len(impedimentos)} erro(s) que impedem o processamento, "
                     f"{len(observacoes)} observação(ões)")
         self.lista_comandos.addItem(mensagem)

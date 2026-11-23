@@ -142,6 +142,7 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
             GrupoRibbon("Eixos e seções", (g("prot_eixo", "Eixo", "inserir_eixo"),
                                            g("prot_mover_eixo", "Mover eixo", "mover"),
                                            g("prot_secao", "Seção", "secoes"),
+                                           g("prot_secoes_eixos", "Gerar seções nos eixos", "secoes"),
                                            g("prot_mover_secao", "Mover seção", "mover"),
                                            g("prot_cota", "Cota", "cota_alinhada"))),
             GrupoRibbon("Ancoragens", (g("prot_ancoragem", "Ativa/passiva", "prot_ancoragem"),
@@ -213,6 +214,7 @@ class EdicaoDocumento(EdicaoLaje):
                  **self.acoes_laje(),
                  "prot_restaurar_cabo": lambda: self.pedir_protensao({"tipo": "restaurar_cabo"}),
                  "prot_restaurar_detalhe": lambda: self.pedir_protensao({"tipo": "restaurar_detalhe"}),
+                 "prot_secoes_eixos": lambda: self.pedir_protensao({"tipo": "secoes_eixos"}),
                  "prot_diagramas": self.diagramas_da_protendida,
                  **{f"extra{k}": acao for k, (_t, _n, acao) in enumerate(extra_desfazer)}}
         nomes_antigos = {"desfazer": "desfazerDetalhe", "refazer": "refazerDetalhe", "enquadrar": "enquadrarDetalhe",

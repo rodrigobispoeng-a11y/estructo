@@ -63,9 +63,12 @@ def x_do_modelo(info: dict, x_cm: float) -> float:
 
 
 # --------------------------------------------------------------------------------------------------- objetos
-def objetos_do_detalhe(det, a: dict) -> dict:
-    """Os objetos pegáveis do editor do app (`protensao_editor.objetos`), em listas simples (gravam no documento)."""
+def objetos_do_detalhe(det, a: dict, cortes=None) -> dict:
+    """Os objetos pegáveis do editor do app (`protensao_editor.objetos`), em listas simples (gravam no documento).
+    `cortes`: os cortes reorganizados abaixo da elevação (`cabos.organizar_cortes`), que mudam a posição das placas."""
     o = ped.objetos(det, ped.para_ajustes(a))
+    if cortes:
+        o["placas"] = cabos.placas_nas_vistas(cortes, det)
     o["encaixes"] = [list(p) for p in o["encaixes"]]
     return o
 
@@ -176,5 +179,7 @@ def campos_da_acao(viga, vp, acao_: dict) -> dict:
     a = cabos.ajustes(viga)
     cabo, v = cabos.cabo_e_viga(vp.protensao, vp.entrada, vp.nome)
     det = cabos.detalhe(cabo, v, a)
+    if tipo == "secoes_eixos":         # «Gerar seções nos eixos» (Eng. Rodrigo, 23/11/2026)
+        return {"protensao_ajustes": _so_mudancas(cabos.gerar_secoes_nos_eixos(a, det))}
     novo = ped.aplicar(a, acao_, det, ped.para_ajustes(a))
     return {"protensao_ajustes": _so_mudancas(novo)}

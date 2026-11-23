@@ -176,7 +176,7 @@ def documento(vp, viga_modelo=None, nome: str | None = None, estribos_no_gabarit
                  "eixos": [x for x, _ in cabos.pdet.eixos_finais(det, cabos.ped.para_ajustes(a))],
                  # para as ferramentas da aba «Protensão» (W.7): pegáveis em cm do detalhe e a distância da face ao
                  # eixo do primeiro apoio (x do cálculo)
-                 "objetos": ped_estructo.objetos_do_detalhe(det, a),
+                 "objetos": ped_estructo.objetos_do_detalhe(det, a, getattr(dxf, "cortes_estructo", None)),
                  "ponta": cabos.cabo_calculado(prot, vp.entrada, nome)["nos"][0],
                  "cabo_edicoes": [list(e) for e in (getattr(viga_modelo, "cabo_edicoes", None) or [])],
                  # W.6: a linha da tabela de protensão da prancha (só na prancha emitida, nunca na tela)

@@ -112,7 +112,119 @@ def documento_dxf(prot, entrada, nome: str, viga_modelo=None):
     doc = pdxf.documento(det, viga.gabarito, viga.apoios, titulo=TITULO_ELEVACAO, ajustes=aj, passiva=None, secao=None)
     escalas_h_v(doc, aj.escala)
     ticks_na_face(doc, det, aj)
+    doc.cortes_estructo = organizar_cortes(doc, det, aj, a)
     return doc, det, a
+
+
+# ------------------------------------------------------------------ vistas das pontas e seções abaixo da elevação
+# Pedido do Eng. Rodrigo (23/11/2026, 15h53 Cuiabá): ferramenta «Gerar seções nos eixos» (uma seção em cada eixo da
+# elevação, além das vistas do início e do fim da viga), com as seções organizadas ABAIXO da elevação dos cabos.
+# O VigaCalc (não editado) desenha os cortes numa fila à direita; aqui, quando há seção ou vistas separadas, os
+# cortes dele são apagados e redesenhados (`protensao_dxf._corte`, o mesmo desenho) em linhas abaixo da elevação,
+# da esquerda para a direita: vista do início, seções na ordem de x, vista do fim.
+FOLGA_CORTES = 60.0          # cm reais a 1:50 (k = escala/50) entre a elevação e a primeira linha de cortes
+
+
+def gerar_secoes_nos_eixos(a: dict, det) -> dict:
+    """Os ajustes com uma seção em cada eixo interno da elevação (os das faces ficam com as vistas das pontas) e as
+    vistas do início e do fim separadas. As seções manuais fora dos eixos ficam; as que já caem num eixo não se
+    repetem. Nomes pela regra do app (`protensao_editor._proxima_secao`: B, C, …; A é do corte do TQS)."""
+    novo = copy.deepcopy(a)
+    aj = ped.para_ajustes(novo)
+    L = det.comprimento
+    secoes = [list(s) for s in novo.get("secoes") or []]
+    for x, _o in pdet.eixos_finais(det, aj):
+        if x <= 0.5 or x >= L - 0.5 or any(abs(float(xs) - x) < 0.5 for _n, xs in secoes):
+            continue
+        secoes.append([ped._proxima_secao(secoes), round(float(x), 1)])
+    novo["secoes"] = sorted(secoes, key=lambda s: float(s[1]))
+    novo["vistas_pontas"] = True
+    return novo
+
+
+def _cortes_pedidos(det, aj, separadas: bool) -> list[dict]:
+    ti = [t for t in pdet.tipos_ancoragem(det, aj, "ini") if t]
+    tf = [t for t in pdet.tipos_ancoragem(det, aj, "fim") if t]
+    nome_i = "/".join(pdxf.NOMES_ANC[t] for t in dict.fromkeys(ti)) or pdxf.NOMES_ANC[""]
+    nome_f = "/".join(pdxf.NOMES_ANC[t] for t in dict.fromkeys(tf)) or pdxf.NOMES_ANC[""]
+    ai, af = det.arranjo_inicio, det.arranjo_fim
+    if ai.placas == af.placas and not separadas:
+        tit = nome_i if nome_i == nome_f else f"INÍCIO: {nome_i}\nFIM: {nome_f}"
+        vistas = [{"pontas": ["ini", "fim"], "titulo": tit, "arr": ai}]
+    else:
+        vistas = [{"pontas": ["ini"], "titulo": f"VISTA DO INÍCIO\n{nome_i}", "arr": ai},
+                  {"pontas": ["fim"], "titulo": f"VISTA DO FIM\n{nome_f}", "arr": af}]
+    cortes = [{"tipo": "vista", "pontas": v["pontas"], "titulo": v["titulo"], "placas": list(v["arr"].placas),
+               "deitada": v["arr"].deitada, "blocos": True, "feixe": False} for v in vistas]
+    secoes = []
+    for nome, x in sorted(aj.secoes, key=lambda s: s[1]):
+        pos = pdet.secao_em(det, x)
+        juntas = max(o for _, o in pos) - min(o for _, o in pos) < 4 * pdet.D_CORDOALHA
+        secoes.append({"tipo": "secao", "nome": nome, "titulo": f"SEÇÃO {nome}-{nome}\n(x = {pdxf.num(x)})",
+                       "placas": pos, "deitada": False, "blocos": False, "feixe": juntas})
+    if len(cortes) == 2:
+        return [cortes[0], *secoes, cortes[1]]
+    return [*cortes, *secoes]
+
+
+def organizar_cortes(doc, det, aj, a: dict) -> list[dict] | None:
+    """Com seções ou vistas das pontas separadas, os cortes saem abaixo da elevação, em linhas (largura da linha =
+    a da elevação). Devolve os cortes com a origem de cada um (cm do detalhe), para o editor achar as placas; None
+    quando o desenho fica como o do VigaCalc (um corte à direita)."""
+    separadas = bool(a.get("vistas_pontas"))
+    if not aj.secoes and not separadas:
+        return None
+    from ezdxf import bbox
+    k = aj.escala / 50.0
+    L = det.comprimento
+    msp = doc.modelspace()
+    limite = L + 150.0 * k                   # os cortes do VigaCalc começam em L + 230·k (título 10·k à esquerda)
+    for e in list(msp):
+        caixa = bbox.extents([e], fast=True)
+        if caixa.has_data and caixa.extmin.x >= limite:
+            msp.delete_entity(e)
+    y_min = bbox.extents(msp, fast=True).extmin.y
+    s = pdxf.CORTE
+    largura = det.bw * s + 160.0 * k        # corte, cotas à direita e folga até o próximo título
+    alto = det.h * s + 70.0 * k + 12.0 * k  # corte e título acima
+    abaixo = 75.0 * k                       # cotas horizontais abaixo
+    linha_max = max(L, largura)
+    d = pdxf._Des(msp, aj.escala)
+    cortes = _cortes_pedidos(det, aj, separadas)
+    x, y_topo = 0.0, y_min - FOLGA_CORTES * k
+    linhas = max((c["titulo"].count("\n") for c in cortes), default=0)
+    alto += linhas * 1.7 * 12.0 * k
+    for c in cortes:
+        if x > 0.0 and x + det.bw * s > linha_max:
+            x, y_topo = 0.0, y_topo - alto - abaixo - 40.0 * k
+        x0, y0 = x + 10.0 * k, y_topo - alto      # título começa em x0 − 10·k
+        pdxf._corte(d, x0, y0, det.bw, det.h, c["placas"], c["deitada"], c["titulo"], blocos=c["blocos"],
+                    feixe=c["feixe"])
+        c["origem"] = [x0, y0]
+        x += largura
+    for e in msp.query("TEXT"):
+        novo = aj.textos.get(pdxf.chave_texto(e))
+        if novo is not None:
+            e.dxf.text = novo
+    return cortes
+
+
+def placas_nas_vistas(cortes, det) -> list[dict]:
+    """As placas das vistas das pontas nas posições dos cortes reorganizados (o mesmo formato de
+    `protensao_editor.objetos`["placas"])."""
+    placas = []
+    for c in cortes or ():
+        if c["tipo"] != "vista":
+            continue
+        arr = det.arranjo_inicio if c["pontas"][0] == "ini" else det.arranjo_fim
+        xv, yv = c["origem"]
+        for z, o in arr.placas:
+            i = min(range(len(arr.camadas)), key=lambda n: abs(arr.camadas[n] - o))
+            j = arr.colunas.index(round(z, 2))
+            placas.append({"id": f"placa:{'+'.join(c['pontas'])}:{i}:{z:g}", "pontas": list(c["pontas"]),
+                           "camada": i, "coluna": j, "z": z, "x": round(xv + z * pdxf.CORTE, 2),
+                           "y": round(yv + o * pdxf.CORTE, 2), "o": o, "escala": pdxf.CORTE})
+    return placas
 
 
 def ticks_na_face(doc, det, aj) -> None:

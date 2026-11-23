@@ -1635,8 +1635,11 @@ def validar_viga(viga: Viga, base: str) -> list:
     for k, e in enumerate(viga.edicoes_armadura or []):
         estribo = isinstance(e, dict) and e.get("modo") in ("faixa_estribo", "dividir_estribo", "editar_estribo",
                                                                  "armadura_lateral")
-        if not estribo and not (isinstance(e, dict) and e.get("modo") in ("juntar", "agrupar") and e.get("face")
-                                and all(isinstance(e.get(c), (list, tuple)) and len(e[c]) == 3 for c in ("a", "b"))):
+        duplicar = (isinstance(e, dict) and e.get("modo") == "duplicar" and e.get("face")      # 23/11/2026
+                    and isinstance(e.get("a"), (list, tuple)) and len(e["a"]) == 3)
+        if not estribo and not duplicar and not (
+                isinstance(e, dict) and e.get("modo") in ("juntar", "agrupar") and e.get("face")
+                and all(isinstance(e.get(c), (list, tuple)) and len(e[c]) == 3 for c in ("a", "b"))):
             p.append(Problema(ERRO, f"{base}.edicoes_armadura[{k}]", f"{nome}: edição de ferros inválida."))
     if not (_positivo(viga.b) and _positivo(viga.h)):
         p.append(Problema(ERRO, f"{base}.secao", f"{nome}: largura e altura devem ser maiores que zero."))

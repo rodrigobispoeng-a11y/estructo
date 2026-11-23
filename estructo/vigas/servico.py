@@ -213,7 +213,7 @@ def armadura_no_trecho(arm: am.ArmacaoViga, res, sa: float, sb: float,
             saida[face] = (pm.area_barra(pv.phi_long) / 1e4, c + (pv.phi_estribo + pv.phi_long / 2.0) / 1000.0)
             continue
         arr = dt.arranjar(n, pv.phi_long, ent.secao((lo + hi) / 2.0)[0] * 100.0, c * 100.0, pv.phi_estribo,
-                          par.brita)                                   # D-411: a largura do trecho
+                          par.brita, par.vibrador_na(face))                                   # D-411: a largura do trecho
         saida[face] = (arr.area / 1e4, arr.prof_cg / 100.0)
     (ai, ci), (as_, cs) = saida[am.INFERIOR], saida[am.SUPERIOR]
     return eg.ArmaduraBarra(ai, as_, ci, cs)

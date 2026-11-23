@@ -73,9 +73,12 @@ def faixas(edificio, pavimento, processamento, tipo: str, direcao: str, malha: f
     return s
 
 
-def diagramas(proc, lajes_ids, direcao: str, conv=lambda m: m, unidade: str = "kN·m") -> Sobreposicao:
+def diagramas(proc, lajes_ids, direcao: str, conv=lambda m: m, unidade: str = "kN·m",
+              so_extremos: bool = False) -> Sobreposicao:
     """As barras de laje da grelha resolvida `proc` (`vigas.processamento.ProcessamentoGrelha`) das lajes `lajes_ids`,
-    na `direcao` ("x" ou "y"), coloridas pelo sinal do momento por metro e com o valor de maior módulo de cada uma."""
+    na `direcao` ("x" ou "y"), coloridas pelo sinal do momento por metro e com o valor de maior módulo de cada trecho
+    de mesmo sinal. `so_extremos` (botão «Máximo/mínimo», pedido do Eng. Rodrigo, 23/11/2026): só o máximo positivo e
+    o mínimo negativo de cada barra da grelha (não do alinhamento: pedido de 23/11/2026 11h56)."""
     from estructo.analitico import combinacoes as cm
     from estructo.fundacoes.blocos import cargas as cb
     from estructo.lajes.esforcos import _direcao
@@ -116,12 +119,30 @@ def diagramas(proc, lajes_ids, direcao: str, conv=lambda m: m, unidade: str = "k
     for pts, ms in cadeias:
         for trecho, sinal in trechos_por_sinal(pts, ms):
             s.linhas.append((trecho, COR_NEGATIVO if sinal < 0 else COR_POSITIVO))
+        if so_extremos:
+            continue
         # um valor por trecho de mesmo sinal: o de maior módulo, escrito no ponto dele
-        for i0, i1 in _faixas_de_sinal(ms):
-            j = max(range(i0, i1 + 1), key=lambda i: abs(ms[i]))
+        for j in [max(range(i0, i1 + 1), key=lambda i: abs(ms[i])) for i0, i1 in _faixas_de_sinal(ms)]:
             texto = f"{conv(ms[j]):.2f}".replace(".", ",") + f"{unidade}/m"
             s.textos.append((texto, pts[j], ang, ALTURA_TEXTO_MM, COR_TEXTO))
+    if so_extremos:                             # «cada barra da grelha» (Eng. Rodrigo, 23/11/2026 11h56)
+        for pts, ms in por_barra:
+            for j in indices_extremos(ms):
+                texto = f"{conv(ms[j]):.2f}".replace(".", ",") + f"{unidade}/m"
+                s.textos.append((texto, pts[j], ang, ALTURA_TEXTO_MM, COR_TEXTO))
     return s
+
+
+def indices_extremos(ms) -> list[int]:
+    """Índices do máximo positivo e do mínimo negativo da lista (o que existir)."""
+    out = []
+    jmax = max(range(len(ms)), key=lambda i: ms[i])
+    if ms[jmax] > 1e-12:
+        out.append(jmax)
+    jmin = min(range(len(ms)), key=lambda i: ms[i])
+    if ms[jmin] < -1e-12:
+        out.append(jmin)
+    return out
 
 
 def _mesmo_ponto(p, q) -> bool:

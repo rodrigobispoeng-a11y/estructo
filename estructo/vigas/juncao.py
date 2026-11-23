@@ -9,7 +9,7 @@ espaçamento livre, cobrimento, barras por camada).
 A edição fica gravada na viga (`Viga.edicoes_armadura`) e é refeita depois de cada cálculo, achando as barras pela face,
 pelo trecho e pela bitola. A que não acha mais (o cálculo mudou) vira aviso.
 
-Ponta que vinha do ferro de bitola menor (hipótese conservadora, D-459): ℓb cresce com φ (NBR 6118:2023, 9.4.2.4,
+Ponta que vinha do ferro de bitola menor (hipótese conservadora, D-518): ℓb cresce com φ (NBR 6118:2023, 9.4.2.4,
 ℓb = φ/4 · fyd/fbd), então
 - ponta reta dentro do vão: o trecho reto avança ℓb(φ maior) − ℓb(φ menor), com má aderência (o maior ℓb);
 - ponta com gancho: a perna cresce na razão φ maior / φ menor (ℓb,nec − trecho no apoio ≤ razão × perna antiga), até
@@ -25,6 +25,7 @@ from estructo.vigas import armacao as am
 MODOS = ("juntar", "agrupar")
 MODOS_ESTRIBO = ("faixa_estribo", "dividir_estribo", "editar_estribo")
 MODO_LATERAL = "armadura_lateral"
+MODO_DUPLICAR = "duplicar"
 FOLGA_LATERAL_CM = 2.0                # cm até a camada longitudinal, como a pele do cálculo (`detalhamento.armar_pele`)
 TOLERANCIA = 0.03                     # m, para achar a barra de novo depois do cálculo
 
@@ -181,6 +182,27 @@ def _armadura_lateral(arm: am.ArmacaoViga, res, s0: float, s1: float, phi: float
     return novo
 
 
+# --- duplicar ferro (pedido do Eng. Rodrigo, 23/11/2026 12h58–13h00) -----------------------------------------------
+# «Ao selecionar o ferro, botão direito: duplicar; uma cópia é criada acima ou abaixo, já inserida na seção transversal
+# da viga». A cópia é outra barra igual na armação (mesma face, trecho, ganchos e quantidade): o detalhamento a põe na
+# fila seguinte da elevação e o arranjo da seção (`detalhamento.arranjar`) a acomoda nos cortes que ela atravessa. Mesma
+# forma, mesmo N (`ArmacaoViga.numerar`, como o VigaCalc); a quantidade da posição soma as duas.
+
+def especificacao_duplicar(face: str, a: tuple[float, float, float]) -> dict:
+    return {"modo": MODO_DUPLICAR, "face": face, "a": [round(float(x), 4) for x in a]}
+
+
+def duplicar(arm: am.ArmacaoViga, a: am.BarraViga) -> am.ArmacaoViga:
+    if a.face == am.PELE:
+        raise ValueError("a armadura lateral se edita pela «Armadura lateral»")
+    barras = list(arm.barras)
+    k = next(i for i, x in enumerate(barras) if x is a)
+    barras.insert(k + 1, dataclasses.replace(a))
+    novo = dataclasses.replace(arm, barras=barras, marcas={})
+    novo.numerar()
+    return novo
+
+
 def aplicar(arm: am.ArmacaoViga, res, edicoes) -> tuple[am.ArmacaoViga, list[str]]:
     """As edições gravadas na viga, na ordem; (armação, avisos das que não se aplicam mais)."""
     avisos = []
@@ -193,6 +215,16 @@ def aplicar(arm: am.ArmacaoViga, res, edicoes) -> tuple[am.ArmacaoViga, list[str
                                         bool(e.get("dobra_d")))
             except (KeyError, TypeError, ValueError) as erro:
                 avisos.append(f"Armadura lateral não aplicada: {erro}")
+            continue
+        if modo == MODO_DUPLICAR:
+            try:
+                a = achar(arm, e["face"], *e["a"])
+                if a is None:
+                    avisos.append("Duplicar ferro: a barra não existe mais no cálculo de agora; a cópia não foi feita")
+                else:
+                    arm = duplicar(arm, a)
+            except (KeyError, TypeError, ValueError) as erro:
+                avisos.append(f"Duplicar ferro não aplicado: {erro}")
             continue
         if modo in MODOS_ESTRIBO:
             try:

@@ -38,10 +38,11 @@ def test_ferramenta_poe_a_tabela_num_clique():
     doc = _doc()
     _aplicar(doc, fdoc.nova("Tabela de ferros").clicar(doc, [], (5.0, 3.0)))
     o = _tabela(doc)
-    assert o.tabela == rf.TabelaFerros(tipo="ferros", origem=(5.0, 3.0))
+    # pedido do Eng. Rodrigo (23/11/2026, «tabela + resumo»): a tabela de ferros sai com o resumo embaixo
+    assert o.tabela == rf.TabelaFerros(tipo="tabela_resumo", origem=(5.0, 3.0))
     assert dd.validar(doc) == []
     _aplicar(doc, fdoc.nova("Resumo de aço").clicar(doc, [], (5.0, 1.0)))
-    assert [o.tabela.tipo for o in doc.objetos if o.tabela is not None] == ["ferros", "resumo"]
+    assert [o.tabela.tipo for o in doc.objetos if o.tabela is not None] == ["tabela_resumo", "resumo"]
 
 
 def test_a_tabela_sai_dos_ferros_de_agora():
@@ -49,9 +50,11 @@ def test_a_tabela_sai_dos_ferros_de_agora():
     doc = _doc()
     _aplicar(doc, fdoc.nova("Tabela de ferros").clicar(doc, [], (5.0, 3.0)))
     o = _tabela(doc)
-    assert ["50A", "1", "10", "3", "200", "600"] == _corpo(doc, o)[len(ta.TEXTOS_CABECALHO):]
+    n = len(ta.TEXTOS_CABECALHO)
+    assert ["50A", "1", "10", "3", "200", "600"] == _corpo(doc, o)[n:n + 6]
+    assert "RESUMO DE AÇO" in _corpo(doc, o)[n + 6:]
     _aplicar(doc, cd.editar_ferro(doc, "F", quantidade=4))
-    assert ["50A", "1", "10", "4", "200", "800"] == _corpo(doc, o)[len(ta.TEXTOS_CABECALHO):]
+    assert ["50A", "1", "10", "4", "200", "800"] == _corpo(doc, o)[n:n + 6]
     # a grade começa na origem (canto de cima à esquerda)
     rep = rf.desenho_do_objeto(o.tabela, doc, doc.escala)
     assert min(p[0] for l in rep.linhas for p in l.pontos) == pytest.approx(5.0)

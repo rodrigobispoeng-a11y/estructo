@@ -337,8 +337,11 @@ def _dy_livre(doc, pontos, dy: float, sentido: float) -> float:
 
 
 class _Faixa(_Edicao):
+    """Com um ferro selecionado, a faixa dele; sem ferro selecionado, uma faixa VAZIA, desenhada como a linha de uma cota
+    (pedido do Eng. Rodrigo, 23/11/2026 12h35), que recebe ferros por «Adicionar à faixa»."""
     nome = "Faixa"
     pedidos = ("Início da faixa", "Fim da faixa")
+    de_edicao = False
 
     def __init__(self, nivel: int = dd.NIVEL_PADRAO, espacamento: float = 0.15, **_outras) -> None:
         super().__init__(nivel)
@@ -346,15 +349,59 @@ class _Faixa(_Edicao):
 
     def _planejar(self, doc, ids, a, b):
         ferros = [o for o in doc.objetos if o.id in set(ids) and o.ferro is not None]
-        if len(ids) != 1 or len(ferros) != 1:
-            raise cd.ComandoRecusado("Selecione um ferro só para a faixa")
-        return cd.editar_ferro(doc, ferros[0].id, faixa=[a, b, self.espacamento])
+        if len(ids) == 1 and len(ferros) == 1:
+            return cd.editar_ferro(doc, ferros[0].id, faixa=[a, b, self.espacamento])
+        if ids:
+            raise cd.ComandoRecusado("Selecione um ferro só para a faixa (sem seleção: faixa vazia)")
+        # no nível das faixas de distribuição, quando o documento tem (verde, como a faixa dos estribos)
+        nivel = cd.NIVEL_DISTRIBUICAO if doc.nivel(cd.NIVEL_DISTRIBUICAO) is not None else self.nivel
+        return cd.criar(doc, [dd.ObjetoDesenho(nivel, primitiva=cd.primitiva_faixa_vazia(a, b, doc.escala))])
+
+
+class _DuplicarFerro(_Edicao):
+    """«Duplicar ferro» (pedido do Eng. Rodrigo, 23/11/2026 12h58): ponto base e destino, como o Copiar; a cópia ganha
+    posição nova (N seguinte)."""
+    nome = "Duplicar ferro"
+    pedidos = ("Ponto base", "Ponto de destino")
+
+    def previa(self, cursor):
+        return [] if not self.pontos else super().previa(cursor)
+
+    def _planejar(self, doc, ids, base, destino):
+        return cd.duplicar_ferros(doc, ids, destino[0] - base[0], destino[1] - base[1])
+
+
+class _AdicionarAFaixa(Ferramenta):
+    """«Adicionar à faixa» (botão direito no ferro, pedido do Eng. Rodrigo, 23/11/2026): com o ferro selecionado, um
+    clique na faixa vazia ou na faixa de outro ferro; o ferro passa a ela com o espaçamento que já tem."""
+    nome = "Adicionar à faixa"
+    pedidos = ("Clique na faixa (vazia ou de outro ferro)",)
+    de_edicao = True
+    RAIO_MM = 2.0
+
+    def _depois_do_clique(self, doc, selecionados):
+        ferros = [o.id for o in doc.objetos if o.id in set(selecionados) and o.ferro is not None]
+        if len(ferros) != 1:
+            self.pontos.pop()
+            raise cd.ComandoRecusado("Selecione um ferro só para pôr na faixa")
+        alvo = cd.faixa_perto(doc, self.pontos[-1], self.RAIO_MM * float(doc.escala) / 1000.0, fora=ferros)
+        if alvo is None:
+            self.pontos.pop()
+            raise cd.ComandoRecusado("Clique numa faixa vazia ou na faixa de outro ferro")
+        try:
+            dif = cd.atribuir_faixa(doc, ferros[0], alvo)
+        except cd.ComandoRecusado:
+            self.pontos.pop()
+            raise
+        self.terminou = True
+        return dif
 
 
 class _TabelaFerros(Ferramenta):
-    """P.3g2: um clique põe a tabela com o canto de cima à esquerda no ponto; o conteúdo sai dos ferros."""
+    """P.3g2: um clique põe a tabela com o canto de cima à esquerda no ponto; o conteúdo sai dos ferros. Pedido do Eng.
+    Rodrigo (23/11/2026, «tabela + resumo»): a tabela de ferros sai com o resumo de aço embaixo, como na prancha."""
     nome = "Tabela de ferros"
-    tipo_tabela = "ferros"
+    tipo_tabela = "tabela_resumo"
     pedidos = ("Canto de cima à esquerda da tabela",)
 
     def __init__(self, nivel: int = dd.NIVEL_PADRAO, elemento: str = "", **_outras) -> None:
@@ -393,30 +440,87 @@ def ferro_perto(doc, ponto, raio: float, fora=()) -> dd.ObjetoDesenho | None:
     return None if melhor is None else melhor[1]
 
 
+def categoria_do_ferro(doc, ferro) -> str:
+    """A categoria do ferro para juntar e agrupar (pedido do Eng. Rodrigo, 23/11/2026: «qualquer tipo de ferro pode ser
+    juntado, desde que seja da mesma categoria: negativo com negativo e positivo com positivo»): o uso do ferro e, na
+    elevação da viga, a face (o trecho reto mais longo acima do topo é negativo; abaixo, positivo)."""
+    ap = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
+    cat = str(ferro.uso or "")
+    topo = ap.get("elevacao_topo")
+    if topo is not None and len(ferro.pontos) >= 2:
+        pts = [tuple(map(float, q)) for q in ferro.pontos]
+        i = _trecho_mais_longo(pts)
+        cat += "|negativo" if (pts[i][1] + pts[i + 1][1]) / 2 > float(topo) else "|positivo"
+    return cat
+
+
+def _trecho_mais_longo(pts) -> int:
+    comp = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
+    return max(range(len(comp)), key=lambda k: (comp[k], -abs(k - (len(comp) - 1) / 2)))
+
+
+def juntar_formas(fa, fb):
+    """A forma do ferro junto de `fa` e `fb`, quaisquer que sejam as dobras e o alinhamento (pedido do Eng. Rodrigo,
+    23/11/2026): o trecho reto mais longo de cada um é o corpo; o corpo novo fica no alinhamento do primeiro (`fa`), do
+    começo do corpo que começa antes ao fim do que termina depois; as dobras do começo vêm do ferro que começa antes e
+    as do fim, do que termina depois, levadas na perpendicular até o alinhamento novo. Devolve (pontos, pontas_gancho)
+    ou levanta ValueError (corpos em direções diferentes, ferro fechado)."""
+    if fa.fechada or fb.fechada:
+        raise ValueError("estribo fechado não se junta")
+    pa = [tuple(map(float, q)) for q in fa.pontos]
+    pb = [tuple(map(float, q)) for q in fb.pontos]
+    if len(pa) < 2 or len(pb) < 2:
+        raise ValueError("ferro sem trecho")
+    ia = _trecho_mais_longo(pa)
+    a0, a1 = pa[ia], pa[ia + 1]
+    la = math.dist(a0, a1)
+    u = ((a1[0] - a0[0]) / la, (a1[1] - a0[1]) / la)
+    pg_a, pg_b = list(fa.pontas_gancho or [0, 0]), list(fb.pontas_gancho or [0, 0])
+    ib = _trecho_mais_longo(pb)
+    vb = (pb[ib + 1][0] - pb[ib][0], pb[ib + 1][1] - pb[ib][1])
+    mb = math.hypot(*vb)
+    if abs(u[0] * vb[1] - u[1] * vb[0]) > 1e-6 * mb:
+        raise ValueError("os dois ferros precisam ter o trecho reto na mesma direção")
+    if u[0] * vb[0] + u[1] * vb[1] < 0:                  # o outro desenhado ao contrário: vira
+        pb, pg_b = pb[::-1], pg_b[::-1]
+        ib = len(pb) - 2 - ib
+
+    def t(p):
+        return (p[0] - a0[0]) * u[0] + (p[1] - a0[1]) * u[1]
+
+    def n(p):
+        return (p[0] - a0[0]) * -u[1] + (p[1] - a0[1]) * u[0]
+    pecas = [(pa, ia, pg_a), (pb, ib, pg_b)]
+    ini = min(pecas, key=lambda x: t(x[0][x[1]]))          # empate: o primeiro clicado
+    fim = max(pecas[::-1], key=lambda x: t(x[0][x[1] + 1]))
+
+    def levado(pts, k):                                     # na perpendicular, do alinhamento dele ao do primeiro
+        d = -n(pts[k])
+        return [(p[0] - u[1] * d, p[1] + u[0] * d) for p in pts]
+    comeco = levado(ini[0], ini[1])[: ini[1] + 1]
+    final = levado(fim[0], fim[1] + 1)[fim[1] + 1:]
+    return comeco + final, [int(ini[2][0]), int(fim[2][1])]
+
+
 def juntar_no_documento(doc, ida: str, idb: str, somar: bool) -> cd.DiferencaDocumento:
-    """Juntar (somar=True) ou agrupar dois ferros retos alinhados de um documento sem cálculo por trás: um ferro só, de
-    ponta a ponta dos dois, com a maior bitola; a quantidade é a soma (juntar) ou a do primeiro (agrupar)."""
+    """Juntar (somar=True) ou agrupar dois ferros da mesma categoria (`categoria_do_ferro`) de um documento sem cálculo
+    por trás: um ferro só com a forma de `juntar_formas` e a maior bitola; a quantidade é a soma (juntar) ou a do
+    primeiro (agrupar)."""
+    import copy
     a, b = (next(o for o in doc.objetos if o.id == i) for i in (ida, idb))
     fa, fb = a.ferro, b.ferro
-    pa, pb = [tuple(map(float, q)) for q in fa.pontos], [tuple(map(float, q)) for q in fb.pontos]
-    if len(pa) != 2 or len(pb) != 2:
-        raise cd.ComandoRecusado("aqui só se juntam ferros retos; nos detalhes calculados, o detalhamento refaz as "
-                                 "formas")
-    (ax, ay), (bx, by) = pa
-    m = math.dist(pa[0], pa[1])
-    ux, uy = (bx - ax) / m, (by - ay) / m
-
-    def fora_da_reta(p):
-        return abs((p[0] - ax) * uy - (p[1] - ay) * ux)
-    if any(fora_da_reta(p) > 1e-6 for p in pb):
-        raise cd.ComandoRecusado("os dois ferros precisam estar alinhados")
-    ts = [(p[0] - ax) * ux + (p[1] - ay) * uy for p in pa + pb]
-    t0, t1 = min(ts), max(ts)
-    pontos = [(ax + ux * t0, ay + uy * t0), (ax + ux * t1, ay + uy * t1)]
+    if categoria_do_ferro(doc, fa) != categoria_do_ferro(doc, fb):
+        raise cd.ComandoRecusado("só se juntam ferros da mesma categoria (negativo com negativo, positivo com positivo)")
+    try:
+        pontos, pontas = juntar_formas(fa, fb)
+    except ValueError as erro:
+        raise cd.ComandoRecusado(str(erro)) from erro
     novo = dataclasses.replace(fa, pontos=pontos, bitola=max(fa.bitola, fb.bitola), comprimento_cm=None,
                                quantidade=fa.quantidade + fb.quantidade if somar else fa.quantidade,
-                               ganchos_no_eixo=False, pontas_gancho=[0, 0])
-    import copy
+                               pontas_gancho=pontas if fa.ganchos_no_eixo and fb.ganchos_no_eixo else [0, 0],
+                               ganchos_no_eixo=bool(fa.ganchos_no_eixo and fb.ganchos_no_eixo),
+                               arcos=[] if fa.arcos == [] and fb.arcos == [] else None, meio_chamada=None,
+                               meio_reta=None, chamada=None)
     depois = copy.deepcopy(a)
     depois.ferro = novo
     return cd.DiferencaDocumento("Juntar ferros" if somar else "Agrupar ferros", doc.id,
@@ -432,6 +536,7 @@ class _JuntarFerros(Ferramenta):
     pedidos = ("Primeiro ferro a juntar", "Segundo ferro", "Enter ou botão direito para juntar")
     somar = True
     raio_face = 0.05
+    so_mesma_categoria = True
 
     def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_concluir=None, **_outras) -> None:
         super().__init__(nivel)
@@ -446,6 +551,11 @@ class _JuntarFerros(Ferramenta):
         o = ferro_perto(doc, _ponto(ponto), self.raio_face, fora=self.ids)
         if o is None:
             raise cd.ComandoRecusado("clique sobre um ferro")
+        if self.ids and self.so_mesma_categoria:
+            primeiro = next((x for x in doc.objetos if x.id == self.ids[0]), None)
+            if primeiro is not None and categoria_do_ferro(doc, primeiro.ferro) != categoria_do_ferro(doc, o.ferro):
+                raise cd.ComandoRecusado("escolha um ferro da mesma categoria (negativo com negativo, positivo com "
+                                         "positivo)")
         if len(self.ids) >= 2:
             self.ids[1] = o.id
         else:
@@ -461,6 +571,11 @@ class _JuntarFerros(Ferramenta):
 
     def escolhidos(self, doc) -> list:
         return [next(o for o in doc.objetos if o.id == i) for i in self.ids if any(o.id == i for o in doc.objetos)]
+
+    def destacados(self, doc) -> list:
+        """O eixo dos ferros já clicados, para a vista realçar (pedido do Eng. Rodrigo, 23/11/2026)."""
+        return [Primitiva("Polilinha", [tuple(map(float, q)) for q in o.ferro.pontos]) for o in self.escolhidos(doc)
+                if o.ferro is not None and len(o.ferro.pontos) >= 2]
 
     def concluir(self, doc):
         if len(self.ids) < 2:
@@ -773,6 +888,6 @@ class _EstriboCircular(_FerroBase):
         return dif
 
 
-FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _EstriboCircular, _GrampoManual, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _TabelaFerros,
+FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _EstriboCircular, _GrampoManual, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _AdicionarAFaixa, _DuplicarFerro, _TabelaFerros,
                                          _ResumoAco, _JuntarFerros, _AgruparFerros, _DividirFerro, _UnirFerros)}
 FERRAMENTAS.update(FERRAMENTAS_FERRO)

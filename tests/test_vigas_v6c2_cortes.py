@@ -15,6 +15,15 @@ from estructo.vigas.esforcos import DIGITADO, EsforcoViga
 from tests.test_vigas_v6_armacao import _biapoiada, _dois_vaos, _par, _viga
 
 
+@pytest.fixture(autouse=True)
+def _sem_abertura_do_vibrador(monkeypatch):
+    """Os oráculos deste arquivo foram feitos à mão sem a abertura do vibrador (antes da D-522, 23/11/2026): o arranjo
+    aqui segue sem ela; a abertura tem os testes próprios em test_arranjo_vibrador.py."""
+    from estructo.vigas import armacao as _am
+    monkeypatch.setattr(_am.ParametrosArmacao, "vibrador_na", lambda self, face: 0.0)
+
+
+
 def test_corte_no_meio_da_biapoiada():
     res = dm.dimensionar_viga(_viga([0.0, 5.0]), EsforcoViga("V1", DIGITADO, (_biapoiada(24.0, 5.0),)), _par())
     arm = am.armar_viga(res)

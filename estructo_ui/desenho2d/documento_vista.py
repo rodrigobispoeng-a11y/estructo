@@ -120,6 +120,9 @@ class _CanvasDocumento(CanvasDesenho2D):
             self.dona.concluir_ferramenta()      # botão direito conclui o comando (regra de 11/11/2026)
             evento.accept()
             return
+        if evento.button() == Qt.MouseButton.RightButton and self.dona.menu_de_contexto(evento.position()):
+            evento.accept()                      # botão direito no ferro, sem comando: o menu dele (23/11/2026)
+            return
         if evento.button() == Qt.MouseButton.LeftButton:
             self.dona.clique_esquerdo(evento.position(), bool(evento.modifiers() & Qt.KeyboardModifier.ShiftModifier))
             evento.accept()
@@ -136,6 +139,10 @@ class _CanvasDocumento(CanvasDesenho2D):
     def mouseMoveEvent(self, evento) -> None:  # noqa: N802
         self.dona.mover_cursor(evento.position())
         super().mouseMoveEvent(evento)
+
+    def leaveEvent(self, evento) -> None:  # noqa: N802
+        self.dona.apagar_pre_selecao()           # o brilho some quando o cursor sai da vista
+        super().leaveEvent(evento)
 
     def mouseReleaseEvent(self, evento) -> None:  # noqa: N802
         if evento.button() == Qt.MouseButton.LeftButton:
@@ -157,9 +164,16 @@ class VistaDocumento(VistaDesenho2D):
     comandoRecusado = Signal(str)
     pedidoMudou = Signal(str)            # P.2a: a dica da barra de comando ("" = Selecionar)
     ferroDuploClique = Signal(str)       # id do ferro: abre a janela «Editar ferro» com a forma real (22/11/2026)
+    textoDuploClique = Signal(str)       # id do texto: editar o texto, como um texto comum (23/11/2026)
+    snapsMudaram = Signal(object)        # F8/F10 trocou o Ortogonal: a barra de capturas do editor acompanha
+    duplicarPedido = Signal(str)         # id do ferro: «Duplicar» no botão direito (23/11/2026 13h00)
     # pedido de 16/11/2026: na tela dos editores de desenho, o esquema do CAD (fundo preto e as cores ACI dos níveis,
     # sem inverter); as fôrmas (Ctrl+P), o PDF e a folha seguem como estão
     fundo_escuro = True
+    # Eng. Rodrigo, 23/11/2026 12h40: «os ferros e as linhas aparecem um pouco apagados na tela; no TQS vejo linhas muito
+    # nítidas»: sem a suavização (antialiasing), o traço de 1 px cai inteiro num pixel na cor cheia do nível, como no
+    # CAD; com ela, a linha fina se espalha em dois pixels de meia intensidade e parece apagada
+    linhas_nitidas = True
 
     criterios = None                     # CriteriosPranchas do projeto (None: os do programa)
 
@@ -184,7 +198,44 @@ class VistaDocumento(VistaDesenho2D):
             objeto = "hachura" if t == "Hachura" else "cota" if t.startswith("Cota") else \
                 "nivel" if t == "Nível" else "texto"
             return aci_na_tela(tipo, nome, objeto, getattr(o.anotacao, "texto", "") or "")
-        return aci_na_tela(tipo, nome, "linha")
+        aci = aci_na_tela(tipo, nome, "linha")
+        if "contorno" in nome.lower() and o.primitiva is not None and o.primitiva.pontos:
+            # no nível do contorno (branco), a faixa vazia e o traço de chamada das faixas seguem verdes
+            from estructo.desenho.cores_tela import VERDE, traco_de_faixa
+            if cd.pontas_da_faixa_vazia(o) is not None:
+                return VERDE
+            pontas = [tuple(map(float, q)) for x in self.doc.objetos if x.ferro is not None and x.ferro.faixa
+                      for q in x.ferro.faixa[:2]]
+            tol = cd.LEADER_TOLERANCIA_MM * self.doc.escala / 1000
+            if pontas and traco_de_faixa(o.primitiva.pontos, pontas, tol):
+                return VERDE
+            # o tique e as chamadas da cota da ponta (no nível do contorno) cruzam a linha da cota: verdes como ela
+            from estructo.desenho.cores_tela import traco_de_cota
+            cotas = [x.primitiva.pontos for x in self.doc.objetos
+                     if x.primitiva is not None and x.nivel != o.nivel and len(x.primitiva.pontos) >= 2
+                     and "cota" in self._nome_do_nivel(x.nivel).lower()]
+            if cotas and traco_de_cota(o.primitiva.pontos, cotas, tol):
+                return VERDE
+            if self._seta_de_corte(o):
+                return VERDE                     # a seta do símbolo de corte segue verde, como a letra dela
+        return aci
+
+    def _seta_de_corte(self, o) -> bool:
+        """A seta do corte (polilinha aberta) junto da letra do corte (texto de uma letra no mesmo nível, a até 2 mm)."""
+        p = o.primitiva
+        if p.tipo != "Polilinha" or p.fechada or len(p.pontos) < 5:
+            return False
+        mm = self.doc.escala / 1000.0
+        xs, ys = [float(q[0]) for q in p.pontos], [float(q[1]) for q in p.pontos]
+        if max(max(xs) - min(xs), max(ys) - min(ys)) > 15 * mm:
+            return False
+        for x in self.doc.objetos:
+            a = x.anotacao
+            if (x.nivel == o.nivel and a is not None and a.tipo == "Texto" and len((a.texto or "").strip()) == 1
+                    and a.pontos and min(xs) - 2 * mm <= float(a.pontos[0][0]) <= max(xs) + 2 * mm
+                    and min(ys) - 2 * mm <= float(a.pontos[0][1]) <= max(ys) + 2 * mm):
+                return True
+        return False
 
     def __init__(self, doc: dd.DocumentoDesenho | None = None, parent=None) -> None:
         super().__init__(parent)
@@ -204,6 +255,7 @@ class VistaDocumento(VistaDesenho2D):
         self.nivel_atual = dd.NIVEL_PADRAO               # P.2a: o nível corrente das ferramentas
         self.ferramenta: fd.Ferramenta | None = None     # P.2a: o comando de desenho ou edição em andamento
         self._itens_previa: list = []
+        self.suavizar_linhas(not self.linhas_nitidas)
         self.abrir(doc if doc is not None else dd.DocumentoDesenho())
 
     # --- documento ------------------------------------------------------------------------------------------------
@@ -246,9 +298,9 @@ class VistaDocumento(VistaDesenho2D):
         selecionado = o.id in self.selecionados
         # P.1e2: a cor e a pena do nível (na tela, a cor ACI; nas fôrmas, a pena impressa); a seleção e o nível
         # travado só na tela
-        if selecionado:
+        if selecionado and not self._marca_propria(o):
             caneta = self.caneta_do_nivel(o.nivel, QColor(COR_SELECAO), 2.0)
-        elif o.nivel in travados and not self.modo_plotagem:
+        elif o.nivel in travados and not self.modo_plotagem and getattr(self, "esmaecer_travados", True):
             caneta = self.caneta_do_nivel(o.nivel, QColor(COR_TRAVADO))
         elif self.modo_plotagem:
             caneta = self.caneta_do_nivel(o.nivel)
@@ -291,7 +343,7 @@ class VistaDocumento(VistaDesenho2D):
         item.setPen(caneta)
         item.setZValue((Z_SELECAO if selecionado else Z_OBJETO) + k * 1e-6)   # a ordem do documento
         item.setData(1, DADO_OBJETO)
-        if o.nivel in livres:
+        if o.nivel in livres and self._selecionavel(o):
             item.setData(0, o.id)                # só o editável escolhe na seleção
         self.itens[o.id] = item
         self._visiveis[o.id] = o
@@ -366,9 +418,16 @@ class VistaDocumento(VistaDesenho2D):
         trav = {n.numero for n in self.doc.niveis if n.travado}
         return vis, trav, vis - trav
 
+    def _selecionavel(self, o) -> bool:
+        """Editor de armaduras (`so_armaduras`, pedido de 23/11/2026): só ferros, textos deles e das faixas."""
+        if not getattr(self, "so_armaduras", False):
+            return True
+        from estructo.desenho.comandos_documento import selecionavel_no_editor
+        return selecionavel_no_editor(self.doc, o)
+
     def _livre(self, ident: str, livres: set) -> bool:
         o = self._objetos.get(ident)
-        return o is not None and o.nivel in livres
+        return o is not None and o.nivel in livres and self._selecionavel(o)
 
     def _renumerar(self) -> None:
         """Ordem de desenho = posição no documento; `_objetos` = ID → objeto."""
@@ -412,6 +471,8 @@ class VistaDocumento(VistaDesenho2D):
 
     def _depois_de_desenhar(self, antes: list) -> None:
         self._mostrar_grips_vertice()
+        self.apagar_pre_selecao()
+        self._marcar_selecao()
         self._refs = None
         self.redesenhar_linhas()
         if self.selecionados != antes:
@@ -525,6 +586,8 @@ class VistaDocumento(VistaDesenho2D):
     def selecionar(self, ids, somar: bool = False) -> None:
         """Troca a seleção; com `somar` (Shift), o objeto já selecionado sai e o novo entra (alterna)."""
         livres = self._niveis()[2]
+        if getattr(self, "so_armaduras", False) and len(ids) == 1:    # o texto inteiro, não a palavra (23/11/2026)
+            ids = cd.bloco_do_texto(self.doc, ids[0])
         novos = [k for k in ids if self._livre(k, livres)]
         antes = list(self.selecionados)
         if somar:
@@ -535,6 +598,7 @@ class VistaDocumento(VistaDesenho2D):
         self._atualizar(set(antes) ^ set(self.selecionados))
         if not set(antes) ^ set(self.selecionados):
             self._mostrar_grips_vertice()
+        self.apagar_pre_selecao()
         self.selecaoMudou.emit(list(self.selecionados))
 
     def duplo_clique(self, pos) -> bool:
@@ -543,10 +607,50 @@ class VistaDocumento(VistaDesenho2D):
             return False
         ident = self.objeto_no_pixel(pos)
         o = next((x for x in self.doc.objetos if x.id == ident), None) if ident else None
+        if o is not None and o.ferro is None and o.anotacao is not None and o.anotacao.tipo == "Texto":
+            self.selecionar([ident])
+            self.textoDuploClique.emit(ident)
+            return True
         if o is None or o.ferro is None:
             return False
         self.selecionar([ident])
         self.ferroDuploClique.emit(ident)
+        return True
+
+    def suavizar_linhas(self, ligar: bool) -> None:
+        """Liga/desliga a suavização do traço na tela (os textos seguem suavizados)."""
+        from PySide6.QtGui import QPainter
+        self.canvas.setRenderHint(QPainter.RenderHint.Antialiasing, bool(ligar))
+        self.canvas.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+        self.canvas.viewport().update()
+
+    def acoes_de_contexto(self, ident: str) -> list:
+        """[(texto, ação)] do menu do botão direito no objeto: no ferro e no estribo, «Adicionar à faixa» (pedido do
+        Eng. Rodrigo, 23/11/2026 12h35): o ferro fica selecionado e o comando pede a faixa vazia ou a de outro ferro."""
+        o = next((x for x in self.doc.objetos if x.id == ident), None) if ident else None
+        if o is None or o.ferro is None or self.modo_plotagem:
+            return []
+
+        def adicionar():
+            self.selecionar([ident])
+            self.iniciar_ferramenta("Adicionar à faixa")
+
+        def duplicar():
+            self.selecionar([ident])
+            self.duplicarPedido.emit(ident)
+        return [("Duplicar", duplicar), ("Adicionar à faixa", adicionar)]
+
+    def menu_de_contexto(self, pos) -> bool:
+        if self.ferramenta is not None:
+            return False
+        acoes = self.acoes_de_contexto(self.objeto_no_pixel(pos))
+        if not acoes:
+            return False
+        from PySide6.QtWidgets import QMenu
+        menu = QMenu(self)
+        for texto, acao in acoes:
+            menu.addAction(texto, acao)
+        menu.exec(self.canvas.mapToGlobal(pos.toPoint()))
         return True
 
     def objeto_no_pixel(self, pos) -> str:
@@ -665,6 +769,7 @@ class VistaDocumento(VistaDesenho2D):
         if hasattr(ferramenta, "preparar"):              # ferro pela face: as faces do elemento e o cobrimento
             ferramenta.preparar(self.doc)
         self.ferramenta = ferramenta
+        self.apagar_pre_selecao()
         self.pedidoMudou.emit(ferramenta.pedido)
         return True
 
@@ -686,6 +791,43 @@ class VistaDocumento(VistaDesenho2D):
     def _limpar_previa(self) -> None:
         remover_itens(self.cena, self._itens_previa)
         self._itens_previa = []
+        for item in self.__dict__.pop("_ocultos_arrasto", []):
+            item.setVisible(True)
+
+    def _mostrar_arrasto(self, pos) -> None:
+        """Grip arrastado: o ferro como vai ficar, com a chamada e os textos que andam com ele, em tempo real (pedido do
+        Eng. Rodrigo, 23/11/2026: o texto se mantém centralizado enquanto o ferro estica ou encurta)."""
+        self._limpar_previa()
+        ident, k, inicio = self._arrasto_vertice
+        if abs(pos.x() - inicio.x()) + abs(pos.y() - inicio.y()) < ARRASTO_MINIMO_PX:
+            return
+        ponto, _snap = self.ponto_do_cursor(pos)
+        try:
+            dif = cd.mover_vertice(self.doc, ident, k, ponto, alinhado=self.grips_alinhados)
+        except (cd.ComandoRecusado, ValueError):
+            return
+        cor = QColor(COR_SELECAO)
+        caneta = QPen(cor, 2.0)
+        caneta.setCosmetic(True)
+        ocultos = self.__dict__.setdefault("_ocultos_arrasto", [])
+        for e in dif.alterados:
+            o = e.depois
+            if o.ferro is not None:
+                item = self._item_do_ferro(o.ferro, cor)
+            elif o.anotacao is not None:
+                item = self.desenhar_anotacao(o.anotacao, cor)[1][0]
+            elif o.primitiva is not None:                # a linha de chamada da ponta da faixa
+                item = QGraphicsPathItem(caminho_da_primitiva(o.primitiva))
+                self.cena.addItem(item)
+            else:
+                continue
+            item.setPen(caneta)
+            item.setZValue(Z_GRIP - 1)
+            self._itens_previa.append(item)
+            antigo = self.itens.get(e.id)
+            if antigo is not None and antigo.isVisible():
+                antigo.setVisible(False)
+                ocultos.append(antigo)
 
     def _raio_da_face(self) -> None:
         """«Perto da face» em pixels da tela, levado ao documento pelo zoom atual."""
@@ -705,6 +847,19 @@ class VistaDocumento(VistaDesenho2D):
             item.setZValue(Z_GRIP - 1)
             self.cena.addItem(item)
             self._itens_previa.append(item)
+        # os objetos já escolhidos pelo comando (Juntar, Agrupar, Unir: pedido do Eng. Rodrigo, 23/11/2026) ficam
+        # realçados por uma faixa larga e translúcida na cor da seleção até o comando terminar
+        if hasattr(self.ferramenta, "destacados"):
+            cor = QColor(COR_SELECAO)
+            cor.setAlpha(150)
+            realce = QPen(cor, 9.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+            realce.setCosmetic(True)
+            for p in self.ferramenta.destacados(self.doc):
+                item = QGraphicsPathItem(caminho_da_primitiva(p))
+                item.setPen(realce)
+                item.setZValue(Z_GRIP - 2)
+                self.cena.addItem(item)
+                self._itens_previa.append(item)
 
     def _passo(self, acao) -> None:
         """Roda um passo da ferramenta (clique, Enter, fechar), executa a diferença e volta ao Selecionar no fim."""
@@ -769,11 +924,106 @@ class VistaDocumento(VistaDesenho2D):
 
     def mover_cursor(self, pos) -> None:
         if self.ferramenta is not None:
+            self.apagar_pre_selecao()
             ponto, _snap = self.ponto_do_cursor(pos)
             self._mostrar_previa(ponto)
             return
         if self._arrasto_vertice is None:
-            self.brilhar_grip(self.grip_sob_cursor(pos, self.grips_vertice))
+            grip = self.grip_sob_cursor(pos, self.grips_vertice)
+            self.brilhar_grip(grip)
+            self.pre_selecionar(None if grip is not None else self.objeto_no_pixel(pos))
+        else:
+            self.apagar_pre_selecao()
+            self._mostrar_arrasto(pos)
+
+    # --- pré-seleção e marca da seleção no editor de armaduras (pedido do Eng. Rodrigo, 23/11/2026) -------------------
+    # «Crie a pré-seleção igual ao modelador»; «brilho de seleção para os ferros e caixa pontilhada de seleção para
+    # textos». Como o brilho da planta (`atualizar_brilho`): o que o clique escolheria brilha sob o cursor; o ferro com
+    # um traço largo e claro por trás, o texto (o bloco inteiro, `bloco_do_texto`) com um retângulo pontilhado. A
+    # seleção usa a mesma marca, mais forte, e o ferro e o texto selecionados guardam a cor do nível.
+    ALFA_PRE, ALFA_SEL = 70, 150
+    LARGURA_BRILHO_PX = 7.0
+    MARGEM_CAIXA_MM = 1.0
+
+    def _marca_propria(self, o) -> bool:
+        return (bool(getattr(self, "so_armaduras", False)) and not self.modo_plotagem and o is not None
+                and (o.ferro is not None or (o.anotacao is not None and o.anotacao.tipo == "Texto")))
+
+    def _itens_da_marca(self, ids, alfa: int) -> list:
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QBrush
+        cor = QColor("#FFFFFF" if self.fundo_escuro and not self.modo_plotagem else COR_SELECAO)
+        cor.setAlpha(alfa)
+        objetos = {o.id: o for o in self.doc.objetos}
+        itens, caixa = [], None
+        for ident in ids:
+            o, item = objetos.get(ident), self.itens.get(ident)
+            if item is None or not self._marca_propria(o):
+                continue
+            if o.ferro is not None:
+                caminho = item.sceneTransform().map(item.path())
+                for filho in item.childItems():
+                    if isinstance(filho, QGraphicsPathItem):
+                        caminho.addPath(filho.sceneTransform().map(filho.path()))
+                brilho = QGraphicsPathItem(caminho)
+                caneta = QPen(cor, self.LARGURA_BRILHO_PX)
+                caneta.setCosmetic(True)
+                caneta.setCapStyle(Qt.PenCapStyle.RoundCap)
+                caneta.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                brilho.setPen(caneta)
+                brilho.setZValue(Z_OBJETO - 0.5)          # por trás do ferro
+                self.cena.addItem(brilho)
+                itens.append(brilho)
+            else:
+                r = item.mapRectToScene(item.boundingRect() | item.childrenBoundingRect())
+                caixa = r if caixa is None else caixa | r
+        if caixa is not None:
+            m = self.MARGEM_CAIXA_MM * self.escala_vista / 1000.0
+            caminho = QPainterPath()
+            caminho.addRect(QRectF(caixa).adjusted(-m, -m, m, m))
+            quadro = QGraphicsPathItem(caminho)
+            caneta = QPen(cor, 1.0, Qt.PenStyle.DotLine)
+            caneta.setCosmetic(True)
+            quadro.setPen(caneta)
+            quadro.setBrush(QBrush(Qt.BrushStyle.NoBrush))
+            quadro.setZValue(Z_SELECAO - 0.2)
+            self.cena.addItem(quadro)
+            itens.append(quadro)
+        return itens
+
+    def _remover_itens(self, itens) -> None:
+        for item in itens:
+            if item.scene() is not None:
+                self.cena.removeItem(item)
+
+    def _marcar_selecao(self) -> None:
+        self._remover_itens(self.__dict__.get("marcas_selecao", []))
+        self.marcas_selecao = self._itens_da_marca(self.selecionados, self.ALFA_SEL)
+
+    def apagar_pre_selecao(self) -> None:
+        self._remover_itens(self.__dict__.get("marcas_pre", []))
+        self.marcas_pre, self.pre_selecionado = [], ()
+
+    def pre_selecionar(self, ident) -> None:
+        """O brilho do que o clique escolheria (o bloco do texto); nada sob o cursor ou já selecionado: apaga."""
+        if not ident or ident in self.selecionados or not getattr(self, "so_armaduras", False):
+            self.apagar_pre_selecao()
+            return
+        ids = tuple(cd.bloco_do_texto(self.doc, ident))
+        if ids == self.__dict__.get("pre_selecionado", ()):
+            return
+        self.apagar_pre_selecao()
+        self.marcas_pre = self._itens_da_marca(ids, self.ALFA_PRE)
+        self.pre_selecionado = ids if self.marcas_pre else ()
+
+    # --- capturas: os mesmos modos e o Ortogonal do modelador (pedido do Eng. Rodrigo, 23/11/2026) ---------------
+    def definir_snaps(self, ligados) -> None:
+        self.snaps_ligados = {t for t in sn.normalizar_ativos(ligados) if t in sn.TIPOS_SNAP}
+        self.linhas_adquiridas = ()
+
+    def alternar_ortogonal(self) -> None:
+        self.snaps_ligados = set(self.snaps_ligados) ^ {"Ortogonal"}
+        self.snapsMudaram.emit(set(self.snaps_ligados))
 
     def referencias_perto(self, cursor):
         """Referências dos objetos cuja caixa fica a até o raio de snap do cursor, mais as temporárias (P.1e3)."""
@@ -792,6 +1042,7 @@ class VistaDocumento(VistaDesenho2D):
             return
         ident, k, inicio = self._arrasto_vertice
         self._arrasto_vertice = None
+        self._limpar_previa()
         if abs(pos.x() - inicio.x()) + abs(pos.y() - inicio.y()) < ARRASTO_MINIMO_PX:
             return                              # clique sem arrasto no grip não muda a geometria
         ponto, _snap = self.ponto_do_cursor(pos)
@@ -818,6 +1069,8 @@ class VistaDocumento(VistaDesenho2D):
             self.desfazer_ponto()
         elif evento.key() == Qt.Key.Key_C and self.ferramenta is not None and not ctrl:
             self.fechar_ferramenta()
+        elif evento.key() in (Qt.Key.Key_F8, Qt.Key.Key_F10):    # como no modelador (23/11/2026)
+            self.alternar_ortogonal()
         elif evento.key() == Qt.Key.Key_Escape:
             if self.ferramenta is not None:
                 self.ativar_selecionar()

@@ -264,7 +264,7 @@ def test_tabela_e_resumo_pelos_botoes_do_editor(qtbot, tmp_path):
     assert ed.usar("Tabela de ferros")
     ed.vista.clicar_ponto((8.0, 2.0))
     o = ed.vista.doc.objetos[-1]
-    assert o.tabela is not None and o.tabela.tipo == "ferros" and tuple(o.tabela.origem) == (8.0, 2.0)
+    assert o.tabela is not None and o.tabela.tipo == "tabela_resumo" and tuple(o.tabela.origem) == (8.0, 2.0)
     assert ed.usar("Resumo de aço")
     ed.vista.clicar_ponto((8.0, 0.0))
     assert ed.vista.doc.objetos[-1].tabela.tipo == "resumo"

@@ -4,7 +4,7 @@ Pedido do Eng. Rodrigo (23/11/2026): «Juntar ferros» pede o 1º e o 2º ferro 
 (geometria e soma das quantidades, sempre na bitola maior); «Agrupar» mescla a geometria e mantém a quantidade do 1º
 clicado. Elevação, croquis e seção se refazem com o rearranjo pelas regras.
 
-- `estructo/vigas/juncao.py`: junção na armação da viga; pontas da bitola menor pela hipótese conservadora da D-459.
+- `estructo/vigas/juncao.py`: junção na armação da viga; pontas da bitola menor pela hipótese conservadora da D-518.
 - `Viga.edicoes_armadura`: a edição gravada na viga e refeita depois de cada cálculo (`processamento`); a que não acha
   mais as barras vira aviso. Cobertura do diagrama e cortes refeitos com a barra nova.
 - Ferramentas «Juntar ferros» e «Agrupar ferros» (grupo Posições da ribbon); num documento sem cálculo, juntam dois

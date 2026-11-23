@@ -64,9 +64,15 @@ def espacamentos(phi: float, d_agregado: float) -> tuple[float, float]:
 
 
 def arranjar(n: int, phi: float, bw: float, c: float, phi_t: float,
-             d_agregado: float) -> Arranjo:
+             d_agregado: float, vibrador: float = 0.0) -> Arranjo:
     """Distribui n barras de bitola phi em camadas, o máximo possível na primeira, encostadas
-    nos ramos do estribo (as das pontas) e igualmente espaçadas."""
+    nos ramos do estribo (as das pontas) e igualmente espaçadas.
+
+    vibrador (cm, D-522): abertura livre para a agulha do vibrador em cada camada (18.3.2.2 pede que o arranjo
+    permita a vibração; o valor é critério do projeto). Com vibrador > 0, uma camada de k barras cabe se
+    k·φ + (k − 2)·ah,min + vibrador ≤ largura interna; se o espaçamento igual já deixa a abertura, nada muda;
+    senão as barras se juntam em dois grupos (o da esquerda com a barra a mais) e a abertura fica no meio.
+    Duas barras, uma em cada canto, sempre cabem (abertura que der)."""
     if n < 0:
         raise ErroDetalhamento("O número de barras não pode ser negativo.")
     ah_min, av_min = espacamentos(phi, d_agregado)
@@ -81,6 +87,10 @@ def arranjar(n: int, phi: float, bw: float, c: float, phi_t: float,
         raise ErroDetalhamento((f"Não cabem 2 barras Ø{phi:g} na largura bw = {bw:g} cm com "
                                 f"cobrimento {c:g} cm e estribo Ø{phi_t:g}").replace(".", ",")
                                + ".")
+    if vibrador > 0:
+        # k·d + (k − 2)·ah,min + vibrador ≤ livre  →  k ≤ (livre − vibrador + 2·ah,min)/(d + ah,min)
+        k_vib = int(math.floor((livre - vibrador + 2.0 * ah_min) / (d + ah_min) + 1e-9))
+        cabem = min(cabem, max(2, k_vib))
     por_camada: list[int] = []
     resto = n
     while resto:
@@ -93,12 +103,37 @@ def arranjar(n: int, phi: float, bw: float, c: float, phi_t: float,
     x0 = c + phi_t / 10.0 + d / 2.0
     for i, k in enumerate(por_camada):
         prof = c + phi_t / 10.0 + d / 2.0 + i * (d + av_min)
-        passo = (livre - d) / (k - 1) if k > 1 else 0.0
-        barras += [Barra(x0 + j * passo, prof, phi) for j in range(k)] if k > 1 else \
-            [Barra(x0, prof, phi)]
+        barras += [Barra(x0 + x, prof, phi) for x in _posicoes(k, d, livre, vibrador)]
     k_max = por_camada[0]
-    ah = (livre - k_max * d) / (k_max - 1)
+    ah = _menor_folga(k_max, d, livre, vibrador)
     return Arranjo(n, phi, por_camada, barras, ah_min, av_min, ah, c, phi_t)
+
+
+def _com_abertura(k: int, d: float, livre: float, vibrador: float) -> bool:
+    """A camada de k barras precisa juntar as barras para abrir o vibrador (D-522)?"""
+    return vibrador > 0 and k > 2 and (livre - k * d) / (k - 1) < vibrador - 1e-9
+
+
+def _posicoes(k: int, d: float, livre: float, vibrador: float) -> list[float]:
+    """Eixos das k barras a partir do eixo da 1ª (cm)."""
+    if k == 1:
+        return [0.0]
+    if not _com_abertura(k, d, livre, vibrador):
+        passo = (livre - d) / (k - 1)
+        return [j * passo for j in range(k)]
+    folga = (livre - k * d - vibrador) / (k - 2)        # as demais folgas, iguais
+    esq = (k + 1) // 2
+    xs, x = [], 0.0
+    for j in range(k):
+        xs.append(x)
+        x += d + (vibrador if j == esq - 1 else folga)
+    return xs
+
+
+def _menor_folga(k: int, d: float, livre: float, vibrador: float) -> float:
+    if not _com_abertura(k, d, livre, vibrador):
+        return (livre - k * d) / (k - 1)
+    return min(vibrador, (livre - k * d - vibrador) / (k - 2))
 
 
 def barras_para_area(area: float, phi: float) -> int:

@@ -36,7 +36,7 @@ class Detalhe:
 
 def pasta_do_documento(doc, pavimentos_ids=()) -> tuple[str, str]:
     """(pasta, pavimento_id): onde o documento aparece. Pasta do edifício: pavimento_id vazio."""
-    pasta = PASTA_DO_TIPO.get(doc.tipo, "desenhos")
+    pasta = getattr(doc, "pasta", "") or PASTA_DO_TIPO.get(doc.tipo, "desenhos")
     if pasta in PASTAS_DO_EDIFICIO:
         return pasta, ""
     if doc.pavimento_id and doc.pavimento_id in pavimentos_ids:
@@ -76,7 +76,7 @@ def detalhes_para_puxar(edificio, pavimento_id=TODOS, pasta=TODOS, so_livres: bo
     saida = []
     for d in edificio.documentos:
         pav = d.pavimento_id if d.pavimento_id in nomes else ""
-        categoria = PASTA_DO_TIPO.get(d.tipo, "desenhos")
+        categoria = getattr(d, "pasta", "") or PASTA_DO_TIPO.get(d.tipo, "desenhos")
         if (pavimento_id is not TODOS and pav != pavimento_id) or (pasta is not TODOS and categoria != pasta):
             continue
         if so_livres and d.id in com_vista:

@@ -2192,9 +2192,9 @@ def pavimento_acima(edificio, pavimento_id: str):
     return ordem[i + 1] if i + 1 < len(ordem) else None
 
 
-def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str]) -> Diferenca:
-    """Copia os elementos dos grupos escolhidos da planta `pavimento_id` para a planta imediatamente acima, nas
-    mesmas coordenadas (pedido de 11/11/2026 19h14). Relações entre copiados passam às cópias (apoios das vigas,
+def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str], destino_id: str | None = None) -> Diferenca:
+    """Copia os elementos dos grupos escolhidos da planta `pavimento_id` para a planta `destino_id` (sem ela, a
+    imediatamente acima), nas mesmas coordenadas (pedido de 11/11/2026 19h14). Relações entre copiados passam às cópias (apoios das vigas,
     contorno das lajes, laje da abertura, viga do furo, âncoras das cotas); os pilares não entram (são do edifício e
     continuam pelo nasce/morre, pedido de 11/11/2026 20h52). Furo cuja viga não vai junto fica de fora. O nome repetido na planta de cima ganha "'"."""
     grupos = [g for g in grupos if g in GRUPOS_COPIAR_PLANTA]
@@ -2204,9 +2204,17 @@ def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str]) -> Diferen
         p.id == pavimento_id for p in edificio.pavimentos) else None
     if origem is None:
         raise ComandoRecusado(f"planta {pavimento_id or 'vazia'} não existe")
-    destino = pavimento_acima(edificio, pavimento_id)
-    if destino is None:
-        raise ComandoRecusado(f"{origem.nome} é a última planta: não há planta acima para receber a cópia")
+    if destino_id is None:
+        destino = pavimento_acima(edificio, pavimento_id)
+        if destino is None:
+            raise ComandoRecusado(f"{origem.nome} é a última planta: não há planta acima para receber a cópia")
+    else:
+        # 23/11/2026 (Eng. Rodrigo): o pavimento de destino é escolhido na janela (o de cima continua o padrão)
+        destino = next((p for p in edificio.pavimentos if p.id == destino_id), None)
+        if destino is None:
+            raise ComandoRecusado(f"planta de destino {destino_id or 'vazia'} não existe")
+        if destino.id == origem.id:
+            raise ComandoRecusado("o destino da cópia tem de ser outra planta")
     tipos = {t for g in grupos for t in GRUPOS_COPIAR_PLANTA[g]}
     criados = []
     ordem = [t for t in ("Viga", "Laje", "Abertura", "FechamentoBordo", "FuroViga", "Escada", "DesenhoPlanta",

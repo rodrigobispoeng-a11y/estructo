@@ -5690,8 +5690,8 @@ class JanelaPrincipal(QMainWindow):
         return janela.grupos() if janela.exec() else None
 
     def copiar_planta(self) -> bool:
-        """Copiar planta (pedido de 11/11/2026 19h14): da planta atual para a imediatamente acima, nas mesmas
-        coordenadas, com a escolha do que copiar. Um comando de domínio (Ctrl+Z desfaz)."""
+        """Copiar planta (pedido de 11/11/2026 19h14): da planta atual para a planta escolhida (padrão: a
+        imediatamente acima), nas mesmas coordenadas, com a escolha do que copiar. Um comando de domínio (Ctrl+Z desfaz)."""
         from estructo.modelo import comandos as cm
         from estructo_ui.janelas.copiar_planta import JanelaCopiarPlanta
         planta = self._planta_de_trabalho()
@@ -5701,15 +5701,19 @@ class JanelaPrincipal(QMainWindow):
         if origem is None:
             self.statusBar().showMessage("Abra a planta de um pavimento para copiar", 5000)
             return False
-        destino = cm.pavimento_acima(ed, origem.id)
-        if destino is None:
-            self.statusBar().showMessage(f"{origem.nome} é a última planta: não há planta acima", 5000)
+        outras = [p for p in sorted(ed.pavimentos, key=lambda p: -p.cota) if p.id != origem.id]
+        if not outras:
+            self.statusBar().showMessage(f"{origem.nome} é a única planta: não há para onde copiar", 5000)
             return False
-        grupos = self.abrir_janela_copiar_planta(JanelaCopiarPlanta(origem.nome, destino.nome, self))
+        # 23/11/2026 (Eng. Rodrigo): coluna para escolher o destino; vem marcada a de cima (ou, na última, a de baixo)
+        padrao = cm.pavimento_acima(ed, origem.id) or outras[0]
+        janela = JanelaCopiarPlanta(origem.nome, padrao.nome, self, [(p.id, p.nome) for p in outras], padrao.id)
+        grupos = self.abrir_janela_copiar_planta(janela)
         if not grupos:
             return False
+        destino_id = janela.destino() or padrao.id
         try:
-            dif = cm.copiar_planta(ed, origem.id, grupos)
+            dif = cm.copiar_planta(ed, origem.id, grupos, destino_id)
         except cm.ComandoRecusado as erro:
             self.statusBar().showMessage(str(erro), 6000)
             return False

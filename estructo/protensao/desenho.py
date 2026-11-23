@@ -29,6 +29,8 @@ NIVEIS_CABOS = {"PROT-GABARITO": (242, "Protensão: contorno da viga e dos apoio
                 "PROT-COTAS": (247, "Protensão: cotas dos cabos"),
                 "PROT-TEXTOS": (248, "Protensão: textos dos cabos")}
 NIVEL_OUTROS = (249, "Protensão: outros")
+# as linhas dos eixos em traço-ponto (Eng. Rodrigo, 23/11/2026); os balões, as chamadas e as ordenadas ficam contínuos
+NIVEL_LINHAS_EIXOS = (250, "Protensão: linhas dos eixos (traço-ponto)")
 FOLGA_ABAIXO = 1.5                    # m reais (3 cm de papel a 1:50) entre o detalhe da passiva e o dos cabos
 CHAVE_APLICACAO = "protensao"
 
@@ -72,11 +74,15 @@ def objetos_dos_cabos(dxf, dx: float, dy: float, escala: int = vd.E) -> tuple[li
     textos_pelo_canto(dxf)
     por_camada: dict[str, list] = {}
     for e in dxf.modelspace():
-        por_camada.setdefault(e.dxf.get("layer", "0"), []).append(e)
+        camada = e.dxf.get("layer", "0")
+        if camada == "PROT-EIXOS" and e.dxftype() in ("LINE", "LWPOLYLINE", "POLYLINE"):
+            camada = "PROT-EIXOS-LINHAS"
+        por_camada.setdefault(camada, []).append(e)
     niveis, objetos = {}, []
     # a hachura do concreto vai primeiro: desenhada por cima, cobriria os cabos (tela e PDF)
     for camada, ents in sorted(por_camada.items(), key=lambda kv: (kv[0] != "PROT-HACHURA", kv[0])):
-        numero, nome = NIVEIS_CABOS.get(camada, NIVEL_OUTROS)
+        numero, nome = (NIVEL_LINHAS_EIXOS if camada == "PROT-EIXOS-LINHAS"
+                        else NIVEIS_CABOS.get(camada, NIVEL_OUTROS))
         det, _rel = imp.importar(dxf, nome="Cabos", categoria="Gerais", escala=escala, unidade="cm", entidades=ents,
                                  no_canto=False)
         niveis[numero] = nome

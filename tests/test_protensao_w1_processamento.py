@@ -140,7 +140,8 @@ def test_documento_da_protendida_tem_a_passiva_e_os_cabos_abaixo():
     ids = set(info["objetos_cabos"])
     cabos = [o for o in doc.objetos if o.id in ids]
     assert len(doc.objetos) == len(passiva.objetos) + len(cabos) and cabos
-    assert {o.nivel for o in cabos} <= {n for n, _ in pdes.NIVEIS_CABOS.values()} | {pdes.NIVEL_OUTROS[0]}
+    assert {o.nivel for o in cabos} <= ({n for n, _ in pdes.NIVEIS_CABOS.values()}
+                                       | {pdes.NIVEL_OUTROS[0], pdes.NIVEL_LINHAS_EIXOS[0]})
     y_passiva, _ = pdes._limites_y(passiva.objetos)
     _, y_cabos = pdes._limites_y(cabos)
     assert y_cabos == pytest.approx(y_passiva - pdes.FOLGA_ABAIXO)
@@ -186,3 +187,23 @@ def test_titulo_da_elevacao_dos_cabos():
     assert "ESC. 1:50" not in pos
     assert pos["ELEVAÇÃO DOS CABOS"][1] > pos["ESC H=1:50"][1] > pos["ESC V=1:50"][1]
     assert pos["ESC H=1:50"][0] == pytest.approx(pos["ESC V=1:50"][0])
+
+
+def test_linhas_dos_eixos_em_traco_ponto():
+    """Pedido do Eng. Rodrigo (23/11/2026): as linhas dos eixos da elevação dos cabos em traço-ponto (o tipo de linha
+    sai pelo nome do nível, `saida_folha.tipo_de_linha_do_nivel`); os balões continuam contínuos."""
+    from estructo.desenho import saida_folha as sf
+    from estructo.protensao import desenho as pdes
+    proj, ed, ter, v = _caso()
+    v.b = 0.35
+    proc = pr.resolver_grelha(proj, ed, ter.id)
+    pp.processar_protendidas(proj, ed, proc)
+    doc = pdes.documento(proc.vigas[v.id], v)
+    numero, nome = pdes.NIVEL_LINHAS_EIXOS
+    assert sf.tipo_de_linha_do_nivel(nome) == "DASHDOT"
+    linhas = [o for o in doc.objetos if o.nivel == numero]
+    assert len(linhas) >= 12 and all(o.primitiva is not None and o.primitiva.tipo in ("Linha", "Polilinha")
+                                     for o in linhas)
+    assert all(o.primitiva.tipo != "Círculo" for o in doc.objetos if o.nivel == numero)
+    assert any(o.primitiva is not None and o.primitiva.tipo == "Círculo" for o in doc.objetos
+               if o.nivel == pdes.NIVEIS_CABOS["PROT-EIXOS"][0])

@@ -118,14 +118,16 @@ def pecas_da_cunha() -> list[dict]:
 
 
 # ------------------------------------------------------------------ placa e pocket former (17h05 Cuiabá: «quis dizer,
-# formato da placa de ancoragem, cunha e pocket former»), pelas referências: placa fundida com o cubo cilíndrico do
-# assento da cunha, nervuras triangulares ao longo da placa e curtas na largura, aba no contorno e furos de prego;
+# formato da placa de ancoragem, cunha e pocket former»), pelas referências: placa fundida maciça com o cubo
+# cilíndrico do assento da cunha, cunhas de reforço largas ao longo da placa e furos de prego em cantos opostos;
 # pocket former em tronco de cone azul com a aba larga na fôrma e a cruz de aletas por dentro da boca (sem o bico
 # das fotos: no estado montado o lugar dele é da cunha, que sai do cubo para o nicho). As medidas de encaixe (placa 13 × 5,6, u da placa, do cubo e do nicho) são
 # as do app; as de forma (raios do cubo, espessuras das nervuras e aletas) são só de vista.
-CUBO = (1.62, 0.12)                  # raio externo do cubo e chanfro da boca
-NERVURA_LONGA = 0.7                  # espessura (b) das nervuras ao longo da placa
-NERVURA_CURTA = 0.5                  # espessura (a) das nervuras na largura
+CUBO = (1.85, 0.15)                  # raio externo do cubo e chanfro da boca
+PLACA_ESPESSURA = 0.70               # placa maciça (foto do catálogo, 23/11 17h18 Cuiabá), da face interna para o nicho
+NERVURA_LONGA = 1.60                 # largura (b) das duas cunhas de reforço ao longo da placa
+NERVURA_PONTA = 1.25                 # da ponta da placa até onde a cunha de reforço morre (a)
+PREGO = (5.0, 1.65, 0.32)            # furos de prego em cantos opostos: a, b do centro e raio
 POCKET_PAREDE = 0.22
 POCKET_ABA = (0.25, 0.25)            # aba da boca do pocket: saliência radial e espessura (u)
 POCKET_ALETA = (0.22, 1.3)           # aletas em cruz: espessura e profundidade a partir da boca
@@ -133,28 +135,33 @@ POCKET_MIOLO = 0.95                  # raio do miolo das aletas (a cordoalha pas
 
 
 def pecas_da_placa() -> list[dict]:
-    """Cubo cilíndrico com chanfro (no lugar do tronco de cone do app) e nervuras: duas ao longo de a, do cubo à
-    ponta da placa, e duas curtas ao longo de b."""
-    p0 = p3.PLACA[0]
+    """Placa como a peça fundida das fotos (Eng. Rodrigo, 23/11/2026, 17h18 Cuiabá: «não está como nos exemplos»):
+    placa maciça de cantos arredondados, sem aba de borda, com dois furos de prego em cantos opostos; cubo cilíndrico
+    grande do assento da cunha; e duas cunhas de reforço largas ao longo da placa, do topo do cubo até perto das
+    pontas (sem as nervuras curtas na largura). A face de apoio no concreto (u = 5,62) e o assento da cunha são os
+    do app."""
+    p1 = p3.PLACA[1]
+    p0 = p1 - PLACA_ESPESSURA
+    la, lb = p3.pd.PLACA_ALTURA, p3.pd.PLACA_LARGURA
+    pa, pb, pr = PREGO
+    pecas = [{"parte": "placa", "mat": "ferro", "tipo": "ext_ab", "u0": p0, "u1": p1,
+              "contorno": p3._retangulo_arredondado(la, lb, p3.RAIO_CANTO_PLACA),
+              "furos": [p3._circulo(0, 0, p3.FURO_CENTRAL)]
+              + [p3._circulo(s * pa, s * pb, pr, 12) for s in (-1, 1)]}]
     u_topo = p3.CORPO[0] - 0.39                      # boca do cubo: 3,25, onde o app põe o cabeçote
     r, ch = CUBO
     furo = p3._raio_bore
     fora = [(r - ch, u_topo), (r, u_topo + ch), (r, p0)]
     dentro = [(furo(p0), p0), (furo(u_topo), u_topo)]
-    pecas = [{"parte": "cabecote", "mat": "ferro", "tipo": "rev", "perfil": fora + dentro,
-              "ang0": 0.0, "ang1": 2 * math.pi}]
-    la, lb = p3.pd.PLACA_ALTURA, p3.pd.PLACA_LARGURA
-    for sinal in (-1, 1):
-        tri = [(sinal * (r - 0.15), p0), (sinal * (la / 2 - 0.9), p0), (sinal * (r - 0.15), u_topo + 0.35)]
+    pecas.append({"parte": "cabecote", "mat": "ferro", "tipo": "rev", "perfil": fora + dentro,
+                  "ang0": 0.0, "ang1": 2 * math.pi})
+    e = NERVURA_LONGA / 2
+    for sinal in (-1, 1):                            # perfil em (a, u): alto junto ao cubo, morre perto da ponta
+        cunha = [(sinal * (r - 0.3), p0), (sinal * (la / 2 - NERVURA_PONTA), p0),
+                 (sinal * (la / 2 - NERVURA_PONTA), p0 - 0.15), (sinal * (r - 0.3), u_topo + 0.45)]
         if sinal < 0:
-            tri.reverse()
-        e = NERVURA_LONGA / 2
-        pecas.append({"parte": "nervura", "mat": "ferro", "tipo": "ext_au", "b0": -e, "b1": e, "contorno": tri})
-        tri_b = [(sinal * (r - 0.15), p0), (sinal * (lb / 2 - 0.35), p0), (sinal * (r - 0.15), p0 - 0.9)]
-        if sinal < 0:
-            tri_b.reverse()
-        e = NERVURA_CURTA / 2
-        pecas.append({"parte": "nervura", "mat": "ferro", "tipo": "ext_bu", "a0": -e, "a1": e, "contorno": tri_b})
+            cunha.reverse()
+        pecas.append({"parte": "nervura", "mat": "ferro", "tipo": "ext_au", "b0": -e, "b1": e, "contorno": cunha})
     return pecas
 
 
@@ -188,8 +195,8 @@ def pecas_locais(tipo: str) -> tuple:
     """((material, vértices (a, b, u) cm, triângulos), ...) do bloco da ancoragem `tipo` («A» ou «P»). As cunhas do
     app saem pela cunha de forma realista (`pecas_da_cunha`)."""
     saida = []
-    trocadas = {"cunha", "cabecote", "nervura", "pocket"}
-    pecas = [q for q in p3.pecas_ancoragem(tipo) if q["parte"] not in trocadas] + pecas_da_placa() + pecas_da_cunha()
+    trocadas = {"placa", "aba", "cunha", "cabecote", "nervura", "pocket"}
+    pecas = pecas_da_placa() + [q for q in p3.pecas_ancoragem(tipo) if q["parte"] not in trocadas] + pecas_da_cunha()
     if tipo == "A":
         pecas += pecas_do_pocket()
     for q in pecas:

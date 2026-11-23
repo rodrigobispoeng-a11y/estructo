@@ -143,7 +143,8 @@ def objetos_dos_cabos(dxf, dx: float, dy: float, escala: int = vd.E) -> tuple[li
     return [dd.NivelDesenho(n, t) for n, t in sorted(niveis.items())], objetos
 
 
-def documento(vp, viga_modelo=None, nome: str | None = None, estribos_no_gabarito: bool = False):
+def documento(vp, viga_modelo=None, nome: str | None = None, estribos_no_gabarito: bool = False,
+              ponta_protensao: float | None = None, massa_cordoalha: float | None = None):
     """Documento «armadura_viga» da viga protendida `vp` (`VigaProcessada` com `protensao`): a passiva das vigas de
     concreto armado e, abaixo, os cabos. Sem detalhe dos cabos (placas que não cabem…), sai só a passiva e o motivo
     vai em `aplicacao["protensao"]["erro"]`."""
@@ -179,6 +180,11 @@ def documento(vp, viga_modelo=None, nome: str | None = None, estribos_no_gabarit
                  "ponta": cabos.cabo_calculado(prot, vp.entrada, nome)["nos"][0],
                  "cabo_edicoes": [list(e) for e in (getattr(viga_modelo, "cabo_edicoes", None) or [])],
                  # W.6: a linha da tabela de protensão da prancha (só na prancha emitida, nunca na tela)
-                 "tabela": [ptab.linha_do_cabo(prot, det, cabos.ped.para_ajustes(a), nome.upper()).como_dict()]})
+                 # (o nome do cabo, C1, C2…, sai na prancha, pela ordem dos cabos nela; Eng. Rodrigo, 23/11/2026)
+                 "tabela": [ptab.linha_do_cabo(
+                     prot, det, cabos.ped.para_ajustes(a), "C1",
+                     ponta=ptab.PONTA_PROTENSAO if ponta_protensao is None else float(ponta_protensao),
+                     massa_linear=ptab.MASSA_LINEAR[12.7] if massa_cordoalha is None else float(massa_cordoalha),
+                 ).como_dict()]})
     doc.aplicacao[CHAVE_APLICACAO] = info
     return doc

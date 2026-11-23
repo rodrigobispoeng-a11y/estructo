@@ -42,6 +42,7 @@ class LinhaCabo:
     intermediarias: int
     along_ini: float            # mm
     along_fim: float            # mm
+    massa_linear: float = 0.890  # kgf/m (critério «protensao_massa_cordoalha»)
 
     def como_dict(self) -> dict:
         return asdict(self)
@@ -87,16 +88,17 @@ def alongamentos(dimensionamento, ext_ini: float = 0.0, ext_fim: float = 0.0) ->
     return ini, fim
 
 
-def linha_do_cabo(prot, det, aj, nome: str = "C1", quantidade: int = 1) -> LinhaCabo:
+def linha_do_cabo(prot, det, aj, nome: str = "C1", quantidade: int = 1, ponta: float = PONTA_PROTENSAO,
+                  massa_linear: float = MASSA_LINEAR[12.7]) -> LinhaCabo:
     """A linha da tabela do cabo médio dimensionado e detalhado (`det`, com os ajustes `aj` do editor)."""
     r = prot.dimensionamento
     a, p = ancoragens(det, aj)
     n = sum(c.cordoalhas for c in det.camadas) or int(r.n)
-    total = sum(c.cordoalhas * _comprimento(c.pontos) for c in det.camadas) + PONTA_PROTENSAO * a
+    total = sum(c.cordoalhas * _comprimento(c.pontos) for c in det.camadas) + ponta * a
     ext = max(det.comprimento / 100.0 - float(r.x[-1] - r.x[0]), 0.0) / 2.0
     ini, fim = alongamentos(r, ext, ext)
     return LinhaCabo(nome, n, 12.7, int(quantidade), round(total / n, 1), round(total * quantidade, 1),
-                     a * quantidade, p * quantidade, 0, round(ini), round(fim))
+                     a * quantidade, p * quantidade, 0, round(ini), round(fim), float(massa_linear))
 
 
 @dataclass
@@ -113,10 +115,9 @@ class Resumo:
 
 def resumo(linhas: list[LinhaCabo]) -> list[Resumo]:
     saida = []
-    for d in sorted({l.diametro for l in linhas}):
-        ls = [l for l in linhas if l.diametro == d]
+    for d, m in sorted({(l.diametro, l.massa_linear) for l in linhas}):
+        ls = [l for l in linhas if (l.diametro, l.massa_linear) == (d, m)]
         c = sum(l.total for l in ls)
-        m = MASSA_LINEAR.get(d, MASSA_LINEAR[12.7])
         saida.append(Resumo(d, c, m, c * m, c * m * (1.0 + ACRESCIMO_PESO), sum(l.ativas for l in ls),
                             sum(l.passivas for l in ls), sum(l.intermediarias for l in ls)))
     return saida

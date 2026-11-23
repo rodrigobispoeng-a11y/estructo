@@ -71,7 +71,7 @@ def test_linha_do_cabo_da_viga_detalhada(protendida):
     l = tb.LinhaCabo(**d)
     r = vp.protensao.dimensionamento
     n = int(r.n)
-    assert (l.cabo, l.cordoalhas, l.quantidade) == ("V1", n, 1)
+    assert (l.cabo, l.cordoalhas, l.quantidade, l.massa_linear) == ("C1", n, 1, 0.890)
     assert (l.ativas, l.passivas, l.intermediarias) == (n, n, 0)
     assert 10.0 + tb.PONTA_PROTENSAO <= l.unitario <= 10.6 + tb.PONTA_PROTENSAO
     assert l.total == pytest.approx(l.unitario * n, abs=0.1 * n)
@@ -94,9 +94,29 @@ def test_tabela_de_protensao_na_prancha(protendida):
     h.executar(fl.inserir_vista(ed, ed.folhas[-1].id, doc.id))
     d = rp.desenho(ed, ed.folhas[-1])
     textos = [t.texto for t in d.textos]
-    for t in ("RESUMO DE AÇO", "PROTENSÃO: AÇO CP190 RB 12.7", "RESUMO DE PROTENSÃO", "ALONG (mm)", "V1"):
+    for t in ("RESUMO DE AÇO", "PROTENSÃO: AÇO CP190 RB 12.7", "RESUMO DE PROTENSÃO", "ALONG (mm)", "C1"):
         assert t in textos
     y_aco = min(t.pontos[0][1] for t in d.textos if t.texto == "RESUMO DE AÇO")
     y_prot = max(t.pontos[0][1] for t in d.textos if t.texto.startswith("PROTENSÃO: AÇO"))
     assert y_prot < y_aco
     assert "RESUMO DE PROTENSÃO" not in repr(doc.objetos)          # na tela (documento) não há tabela
+
+
+def test_criterios_da_ponta_e_da_massa():
+    """Critérios de 23/11/2026 (D-533): ponta para protensão de 0,90 m e massa de 0,890 kgf/m por padrão, valendo na
+    linha da tabela; com a ponta de 1,50 m, cada ponta ativa leva 0,60 m a mais por cordoalha."""
+    from estructo import criterios as cr
+    assert cr.POR_CHAVE["protensao_ponta_protensao"].padrao == 0.90
+    assert cr.POR_CHAVE["protensao_massa_cordoalha"].padrao == 0.890
+    assert {"protensao_ponta_protensao", "protensao_massa_cordoalha"} <= set(cr.da_categoria("Vigas"))
+    (r,) = tb.resumo([tb.LinhaCabo("C1", 2, 12.7, 1, 10.0, 20.0, 2, 2, 0, 70, 0, 1.0)])
+    assert r.peso == pytest.approx(20.0) and r.massa_linear == 1.0
+
+
+def test_ponta_do_criterio_no_comprimento(protendida):
+    from estructo.protensao import desenho as pdes
+    *_, v, vp, doc = protendida
+    (base,) = doc.aplicacao["protensao"]["tabela"]
+    (maior,) = pdes.documento(vp, v, ponta_protensao=1.50, massa_cordoalha=0.95).aplicacao["protensao"]["tabela"]
+    assert maior["total"] - base["total"] == pytest.approx(0.60 * base["ativas"], abs=0.1)
+    assert maior["massa_linear"] == 0.95

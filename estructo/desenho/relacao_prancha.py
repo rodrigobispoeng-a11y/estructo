@@ -133,7 +133,8 @@ def desenho(edificio, folha, criterios=None) -> rf.DesenhoTabela | None:
 
 def linhas_protensao(edificio, folha_id: str) -> list:
     """W.6: as linhas da tabela de protensão dos documentos da folha (viga protendida detalhada), com o multiplicador
-    do detalhe (vigas iguais) na quantidade de cabos."""
+    do detalhe (vigas iguais) na quantidade de cabos e os cabos chamados C1, C2… na ordem da folha (Eng. Rodrigo,
+    23/11/2026)."""
     from estructo.protensao import tabela as ptab
     saida = []
     for doc in documentos_da_folha(edificio, folha_id):
@@ -143,7 +144,7 @@ def linhas_protensao(edificio, folha_id: str) -> list:
             if m > 1:
                 l = replace(l, quantidade=l.quantidade * m, total=round(l.total * m, 1), ativas=l.ativas * m,
                             passivas=l.passivas * m, intermediarias=l.intermediarias * m)
-            saida.append(l)
+            saida.append(replace(l, cabo=f"C{len(saida) + 1}"))
     return saida
 
 

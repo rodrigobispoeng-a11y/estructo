@@ -18,6 +18,14 @@ def estribos_no_gabarito(projeto, edificio) -> bool:
     return bool(cr.valor_efetivo("vigas_estribos_no_gabarito", crit, edificio.norma, edificio=edificio.id).valor)
 
 
+def criterios_protensao(projeto, edificio) -> dict:
+    """W.6: ponta para protensão e massa da monocordoalha da tabela de protensão (critérios de 23/11/2026, D-533)."""
+    from estructo import criterios as cr
+    crit = getattr(projeto, "criterios", ()) or ()
+    v = lambda k: float(cr.valor_efetivo(k, crit, edificio.norma, edificio=edificio.id).valor)   # noqa: E731
+    return {"ponta_protensao": v("protensao_ponta_protensao"), "massa_cordoalha": v("protensao_massa_cordoalha")}
+
+
 def documentos(projeto, edificio, grelhas=None) -> tuple[list, list[str]]:
     """`grelhas`: {id do pavimento: ProcessamentoGrelha} do processamento global, com as vigas já dimensionadas; a
     planta que falta é processada aqui e guardada no dicionário."""
@@ -45,7 +53,7 @@ def documentos(projeto, edificio, grelhas=None) -> tuple[list, list[str]]:
             if getattr(vp, "protensao", None) is not None:     # viga protendida: passiva + cabos (W.6, 23/11/2026)
                 from estructo.protensao import desenho as pdes
                 viga = next((v for v in pav.vigas if v.id == vp.viga_id), None)
-                doc = pdes.documento(vp, viga, estribos_no_gabarito=gabarito)
+                doc = pdes.documento(vp, viga, estribos_no_gabarito=gabarito, **criterios_protensao(projeto, edificio))
                 if "erro" in doc.aplicacao.get(pdes.CHAVE_APLICACAO, {}):
                     avisos.append(f"{pav.nome} {vp.nome}: cabos sem detalhe "
                                   f"({doc.aplicacao[pdes.CHAVE_APLICACAO]['erro']})")

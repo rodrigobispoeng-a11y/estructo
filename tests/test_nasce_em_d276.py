@@ -78,3 +78,17 @@ def test_arquivo_antigo_abre_com_os_nomes_novos(tmp_path, antigo, novo):
     dados["projeto"]["edificios"][0]["pilares"][0]["nasce_em"] = antigo
     caminho.write_text(json.dumps(dados), encoding="utf-8")
     assert provisorio.abrir(caminho).edificios[0].pilares[0].nasce_em == novo
+
+
+def test_solo_em_planta_intermediaria_so_com_altura_da_fundacao():
+    """D-523 (decisão do Eng. Rodrigo, 23/11/2026): pilar «Vinculado no solo» que nasce no Tipo (planta intermediária,
+    como os de sapata no subsolo do TQS) acusa C-05 sem altura da fundação e passa com ela (HFUN 0,40 m)."""
+    ed, fund, tipo, cob = _caso(nasce_em=SOLO)
+    p = ed.pilares[0]
+    p.nasce_pavimento_id, p.morre_pavimento_id = tipo.id, cob.id
+    el.sincronizar_lances(ed, p)
+    for lc in p.lances:
+        lc.b, lc.h = 0.20, 0.20
+    assert cp.pilares_sem_apoio(ed, tipo) == ["P1"]
+    p.altura_fundacao = 0.40
+    assert cp.pilares_sem_apoio(ed, tipo) == []

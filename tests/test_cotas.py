@@ -36,15 +36,15 @@ def test_orientacao_automatica_como_nos_cads():
 
 def test_cota_linear_horizontal():
     """(0;0) a (4,5;0,2), linha a y = 1: mede só o x, 4,5 m = 450 cm; linha de cota de (0;1) a (4,5;1);
-    chamadas desde 1 mm de papel (0,05 m) acima dos pontos até 1,5 mm (0,075 m) acima da linha; texto 0,8 mm
-    (0,04 m) acima do meio."""
+    chamadas desde 1 mm de papel (0,05 m) acima dos pontos até 1,5 mm (0,075 m) acima da linha; texto 1,0 mm
+    (0,05 m) acima do meio (afastamento pedido pelo Eng. Rodrigo em 23/11/2026; antes 0,8 mm)."""
     g = ct.geometria("Cota linear", [(0.0, 0.0), (4.5, 0.2), (2.0, 1.0)], PAR, MM)
     assert g.valor == pytest.approx(4.5) and g.texto == "450" and g.angulo_texto == pytest.approx(0.0)
     linha, ch1, ch2 = g.linhas
     assert linha[0] == pytest.approx((0.0, 1.0)) and linha[1] == pytest.approx((4.5, 1.0))
     assert ch1[0] == pytest.approx((0.0, 0.05)) and ch1[1] == pytest.approx((0.0, 1.075))
     assert ch2[0] == pytest.approx((4.5, 0.25)) and ch2[1] == pytest.approx((4.5, 1.075))
-    assert g.ponto_texto == pytest.approx((2.25, 1.04))
+    assert g.ponto_texto == pytest.approx((2.25, 1.05))
     assert [a for _p, a in g.simbolos] == pytest.approx([180.0, 0.0])          # um para cada lado
     # mesmos pontos na ordem inversa: mesma cota
     h = ct.geometria("Cota linear", [(4.5, 0.2), (0.0, 0.0), (2.0, 1.0)], PAR, MM)
@@ -58,7 +58,7 @@ def test_cota_linear_vertical_texto_de_baixo_para_cima():
     assert g.valor == pytest.approx(2.0) and g.texto == "200"
     assert g.linhas[0][0] == pytest.approx((-1.0, 0.0)) and g.linhas[0][1] == pytest.approx((-1.0, 2.0))
     assert g.angulo_texto == pytest.approx(90.0)
-    assert g.ponto_texto == pytest.approx((-1.04, 1.0))
+    assert g.ponto_texto == pytest.approx((-1.05, 1.0))
     assert ct.geometria("Cota linear", [(0.0, 0.0), (0.0, 2.0), (1.0, 1.0)], PAR, MM, "horizontal") is None   # dx = 0
 
 
@@ -109,7 +109,8 @@ def test_tamanhos_seguem_a_escala_da_vista():
     p = [(0.0, 0.0), (4.0, 0.0), (2.0, 1.0)]
     g50 = ct.geometria("Cota linear", p, PAR, MM)
     g100 = ct.geometria("Cota linear", p, PAR, lambda v: v * 100 / 1000.0)
-    assert g50.ponto_texto[1] - 1.0 == pytest.approx(0.04) and g100.ponto_texto[1] - 1.0 == pytest.approx(0.08)
+    # 1,0 mm de papel (23/11/2026): 0,05 m em 1:50 e 0,10 m em 1:100
+    assert g50.ponto_texto[1] - 1.0 == pytest.approx(0.05) and g100.ponto_texto[1] - 1.0 == pytest.approx(0.10)
 
 
 def test_cota_parametrica_acompanha_o_pilar():

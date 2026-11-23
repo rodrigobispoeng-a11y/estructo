@@ -100,7 +100,7 @@ def previa_do_documento(doc, largura: int, altura: int, escuro: bool = False, cr
 
     largura, altura = max(int(largura), 16), max(int(altura), 16)
     fundo = QColor(FUNDO_CAD)
-    chave = (doc.id, doc.revisao, len(doc.objetos), getattr(doc, "verificacao", ""), largura, altura)
+    chave = (doc.id, doc.revisao, len(doc.objetos), getattr(doc, "verificacao", ""), largura, altura, "nitida")
     if chave in _PREVIAS:
         return _PREVIAS[chave]
     chave_cena = chave[:4] + (id(criterios),)
@@ -118,11 +118,17 @@ def previa_do_documento(doc, largura: int, altura: int, escuro: bool = False, cr
         _CENAS[chave_cena] = (vista, caixa)
     vista, caixa = _CENAS[chave_cena]
     cena = vista.cena
-    imagem = QPixmap(largura * 2, altura * 2)
-    imagem.setDevicePixelRatio(2)
+    # nitidez como a do TQS (Eng. Rodrigo, 23/11/2026 12h40): a imagem na densidade real da tela (antes 2x fixo, que a
+    # tela de 125 %/150 % reduzia e borrava) e o traço sem suavização, um pixel cheio na cor da camada
+    from PySide6.QtGui import QGuiApplication
+    tela = QGuiApplication.primaryScreen()
+    dpr = max(1.0, float(tela.devicePixelRatio()) if tela is not None else 1.0)
+    imagem = QPixmap(round(largura * dpr), round(altura * dpr))
+    imagem.setDevicePixelRatio(dpr)
     imagem.fill(fundo)
     pintor = QPainter(imagem)
-    pintor.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pintor.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+    pintor.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
     margem = 0.02 * min(largura, altura)
     k = min((largura - 2 * margem) / max(caixa.width(), 1e-9), (altura - 2 * margem) / max(caixa.height(), 1e-9))
     w, h = caixa.width() * k, caixa.height() * k

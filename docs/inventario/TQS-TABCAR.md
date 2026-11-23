@@ -23,3 +23,12 @@ repositório). Leitura liberada pelo Eng. Rodrigo em 22/11/2026 (CLAUDE.md); só
 - Conferência: as cargas por nome avaliadas com a tabela batem com o caso 1 do próprio LDF; e com a tabela da listagem.
 
 Testes com arquivos sintéticos em `tests/test_tqs_edificio_pasta.py`.
+
+## Outros arquivos vistos no T.1b (23/11/2026)
+- `MODELPAVX.DAT` (raiz, XML): modelo de cada pavimento (`m_nompav`, `m_inclinado`, `m_edifpaxlis` com `m_dfspiso`).
+  Nos dois edifícios só traz o piso 0; não é a lista de pisos auxiliares.
+- `ESPACIAL/<edifício>.E3D` (binário): modelo 3D. Cada peça tem n vértices (int32 n, depois n x, n y e n z em
+  float64, cm) seguida do nome (`L1`, `V5`...) e do piso (`Tipo-001`). Usado só para conferir a cota do patamar do
+  Mod-Padrão (z = 160 cm no Tipo de 300 cm).
+- LDF, eixo de viga: `FIC a b` no começo; nó com `PF b0 b1 b h ang` (pilar fictício) e `DFS x` (desnível do topo no
+  nó, cm); nó repetido com dois sufixos (`3RP301 3RV303`) = trecho nulo, sem seção em DIMENSOES.

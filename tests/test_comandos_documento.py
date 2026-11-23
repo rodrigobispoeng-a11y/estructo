@@ -349,8 +349,11 @@ def test_niveis_recusados():
     with pytest.raises(cd.ComandoRecusado, match="objeto"):
         cd.apagar_nivel(doc, 4)                                           # tem a linha L
     doc.niveis.append(dd.NivelDesenho(255, "Último"))
+    # 255 + 1 passa do limite: desde 23/11/2026 (o «Desenho do usuário» do editor ocupa o 255) vai para o maior número
+    # livre, 254; o número dado fora da faixa continua recusado
+    assert cd.criar_nivel(doc, "Sem número").propriedades[0][2][-1].numero == 254
     with pytest.raises(cd.ComandoRecusado, match="255"):
-        cd.criar_nivel(doc, "Sem número")                                 # 255 + 1 passa do limite
+        cd.criar_nivel(doc, "Fora", numero=256)
     h = cd.HistoricoDocumento(doc)
     h.executar(cd.apagar_nivel(doc, 255))
     assert doc.nivel(255) is None

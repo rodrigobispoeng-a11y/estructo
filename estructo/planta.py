@@ -83,6 +83,9 @@ class Figura:
     # 21/11/2026 (Eng. Rodrigo): sapata no modo de plotagem: faces com tom ("clara" ou "escura", luz de cima e da
     # esquerda) e hachura de concreto. Chanfrada: os quatro planos inclinados e a plataforma; reta: o contorno todo
     faces: tuple[tuple[tuple[Ponto, ...], str], ...] = ()
+    # T.1b (D-411, D-523): viga de seção variável: a seção de cada trecho diferente da viga, como o TQS desenha
+    # («14/35» sobre o trecho, sem o nome): (posição, ângulo em graus, âncora, texto), como o título
+    dimensoes_trecho: tuple[tuple[Ponto, float, str, str], ...] = ()
 
     @property
     def rotulo(self) -> str:
@@ -253,6 +256,24 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
         if not trechos:
             continue
         faixas = faixas_da_polilinha(pontos, v.b, v.alinhamento, v.excentricidade)   # 10/11/2026: esquadria
+        # T.1b (D-411): trecho com seção própria desenhado com a largura dele e com a seção escrita sobre ele
+        por_trecho = {t["trecho"]: (float(t["b"]), float(t["h"])) for t in (getattr(v, "secoes_trecho", None) or [])
+                      if isinstance(t, dict) and "trecho" in t}
+        dims_trecho = []
+        if por_trecho:
+            faixas, k = list(faixas), 0
+            for i, (a, b) in enumerate(zip(pontos, pontos[1:])):
+                if math.hypot(b[0] - a[0], b[1] - a[1]) <= pg.TOL:
+                    continue
+                if i in por_trecho and por_trecho[i] != (float(v.b), float(v.h)) and k < len(faixas):
+                    bt, ht = por_trecho[i]
+                    faixas[k] = faixa_viga(a, b, bt, v.alinhamento, v.excentricidade)
+                    meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+                    pos, ang, anc = rotulo_da_viga((meio, b), faixa_viga(meio, b, bt, v.alinhamento,
+                                                                         v.excentricidade))
+                    dims_trecho.append((pos, ang, anc, f"{_cm(bt)}/{_cm(ht)}"))
+                k += 1
+            faixas = tuple(faixas)
         inv = bool(getattr(v, "titulo_invertido", False))
         posicao, angulo, ancora = rotulo_da_viga(pontos, faixas[0] if ponta_do_titulo(pontos, inv) == 0 else faixas[-1],
                                                  inv)
@@ -267,7 +288,8 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
                             posicao_rotulo=posicao, angulo_rotulo=angulo, ancora_rotulo=ancora,
                             titulo_movido=v.deslocamento_titulo is not None,
                             deslocamento_dimensao=_vetor_ou_none(v.deslocamento_dimensao),
-                            eixo_centroide=eixo_no_centroide(pontos, v.b, v.alinhamento, v.excentricidade)))
+                            eixo_centroide=eixo_no_centroide(pontos, v.b, v.alinhamento, v.excentricidade),
+                            dimensoes_trecho=tuple(dims_trecho)))
     contornos = acabamento_dos_encontros([(f.elemento_id, f.eixo, f.contornos, alturas[f.elemento_id]) for f in saida],
                                          pilares, apoios)
     saida = [replace(f, contornos=contornos.get(f.elemento_id, f.contornos)) for f in saida]

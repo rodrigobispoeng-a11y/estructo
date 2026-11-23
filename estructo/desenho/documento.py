@@ -115,6 +115,9 @@ class DocumentoDesenho:
     # Detalhar elementos (P.15a): o cálculo refeito daria outro desenho, mas o detalhe foi editado ou verificado e não foi
     # sobrescrito; fica marcado até ser refeito pelo cálculo ou gerado de novo igual
     desatualizado: bool = False
+    # menu Arquivo do editor de armaduras (Eng. Rodrigo, 23/11/2026): a pasta da árvore escolhida ao salvar; vazio = a
+    # pasta do tipo (`arvore_detalhes.PASTA_DO_TIPO`)
+    pasta: str = ""
 
     @property
     def tabela_camadas(self) -> str:
@@ -170,6 +173,8 @@ def validar(doc: DocumentoDesenho, objetos=None) -> list[str]:
         erros.append("multiplicador do documento (elementos iguais) deve ser inteiro positivo")
     if not isinstance(doc.pavimento_id, str):
         erros.append("pavimento do documento deve ser texto")
+    if not isinstance(doc.pasta, str):
+        erros.append("pasta do documento deve ser texto")
     if doc.verificacao not in ESTADOS_VERIFICACAO:
         erros.append(f"verificação do documento: uma de {', '.join(ESTADOS_VERIFICACAO)}")
     if not isinstance(doc.aplicacao, dict):

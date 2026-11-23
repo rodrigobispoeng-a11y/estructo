@@ -26,8 +26,9 @@ from __future__ import annotations
 import copy
 import dataclasses
 import math
+import re
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from estructo.desenho import documento as dd
@@ -376,8 +377,19 @@ def _mover_vertice_so(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto, 
             raise ComandoRecusado("; ".join(erros))
         if depois == obj:
             return DiferencaDocumento("Mover vértice", doc.id)
+        n = len(obj.ferro.pontos)
+        if obj.ferro.faixa is not None and indice in (n, n + 1):     # ponta da faixa: chamada da cota e textos
+            return DiferencaDocumento("Mover vértice", doc.id,
+                                      alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),
+                                                 *_acompanham_faixa(doc, obj, depois, indice - n)))
+        _chamada_propria_no_meio(obj.ferro, depois.ferro)
+        desliza = indice == n + 2                                     # o ferro anda inteiro ao longo da faixa
+        desvio = _fora_do_alinhamento(doc, ident, depois.ferro) if alinhado and not desliza else (0.0, 0.0)
+        if desvio != (0.0, 0.0):
+            _deslocar_ferro(depois.ferro, desvio)
         return DiferencaDocumento("Mover vértice", doc.id,
-                                  alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),))
+                                  alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),
+                                             *_textos_do_ferro(doc, obj, depois)))
     pontos = (obj.primitiva or obj.anotacao).pontos
     if not (isinstance(indice, int) and not isinstance(indice, bool) and 0 <= indice < len(pontos)):
         raise ComandoRecusado(f"o objeto não tem o vértice {indice}")
@@ -392,6 +404,412 @@ def _mover_vertice_so(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto, 
         return DiferencaDocumento("Mover vértice", doc.id)
     return DiferencaDocumento("Mover vértice", doc.id,
                               alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),))
+
+
+# --- a chamada acompanha o ferro esticado (pedido do Eng. Rodrigo, 23/11/2026) -------------------------------------
+# «Ao aumentar ou diminuir o comprimento de um ferro, o texto com a descrição se mantém sempre centralizado.» Vale para
+# a chamada que o ferro desenha (`meio_chamada`, `meio_reta`, `chamada`: a mesma fração do trecho reto mais longo) e
+# para os textos soltos do detalhe calculado (viga: chamada e valor do trecho reto escritos à parte), que andam com o
+# meio do trecho quando estavam centrados nele.
+CENTRO_TEXTO_MM = 1.5          # mm de papel: o texto estava centrado no meio do trecho
+PERTO_TEXTO_MM = 25.0          # mm de papel: até onde, na perpendicular, o texto é do ferro
+ESPACO_PALAVRAS_MM = 5.0       # mm de papel: palavras seguidas na mesma base são uma linha só
+
+
+def _trecho_mais_longo(pts) -> int:
+    comp = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
+    return max(range(len(comp)), key=lambda k: (comp[k], -abs(k - (len(comp) - 1) / 2)))
+
+
+def _mapa_do_trecho(antes, depois):
+    """(função que leva um ponto do trecho reto mais longo de antes ao de depois pela mesma fração, meio de antes, meio
+    de depois, direção unitária); None se os trechos não são paralelos ou se o ferro não tem trecho."""
+    pa = [tuple(map(float, q)) for q in antes.pontos]
+    pd_ = [tuple(map(float, q)) for q in depois.pontos]
+    if len(pa) < 2 or len(pa) != len(pd_):
+        return None
+    i = _trecho_mais_longo(pa)
+    a0, a1, b0, b1 = pa[i], pa[i + 1], pd_[i], pd_[i + 1]
+    la, lb = math.dist(a0, a1), math.dist(b0, b1)
+    if la < 1e-9 or lb < 1e-9:
+        return None
+    u = ((a1[0] - a0[0]) / la, (a1[1] - a0[1]) / la)
+    v = ((b1[0] - b0[0]) / lb, (b1[1] - b0[1]) / lb)
+    if abs(u[0] * v[1] - u[1] * v[0]) > 1e-6 or u[0] * v[0] + u[1] * v[1] < 0:
+        return None
+
+    def levar(p):
+        t = ((p[0] - a0[0]) * u[0] + (p[1] - a0[1]) * u[1]) / la
+        n = (p[0] - a0[0]) * -u[1] + (p[1] - a0[1]) * u[0]
+        return (b0[0] + v[0] * t * lb - v[1] * n, b0[1] + v[1] * t * lb + v[0] * n)
+    meio_a = ((a0[0] + a1[0]) / 2, (a0[1] + a1[1]) / 2)
+    meio_b = ((b0[0] + b1[0]) / 2, (b0[1] + b1[1]) / 2)
+    return levar, meio_a, meio_b, u
+
+
+def _chamada_propria_no_meio(antes, depois) -> None:
+    """Os pontos de chamada do próprio ferro vão para a mesma fração do trecho reto mais longo (centrado continua
+    centrado)."""
+    m = _mapa_do_trecho(antes, depois)
+    if m is None:
+        return
+    levar = m[0]
+    for campo in ("meio_chamada", "meio_reta", "chamada"):
+        p = getattr(antes, campo, None)
+        if p is not None and getattr(depois, campo, None) == p:
+            q = levar((float(p[0]), float(p[1])))
+            setattr(depois, campo, [q[0], q[1]])
+
+
+def _textos_do_ferro(doc, antes_obj, depois_obj) -> list:
+    """As linhas de texto soltas centradas no meio do trecho reto mais longo do ferro (e mais perto dele que de outro
+    ferro centrado ali) andam com o meio: [EntradaDocumento]. Uma linha é o texto inteiro ou as palavras seguidas na
+    mesma base (o detalhe de viga escreve a chamada palavra por palavra, como o modelo do escritório)."""
+    m = _mapa_do_trecho(antes_obj.ferro, depois_obj.ferro)
+    if m is None:
+        return []
+    _levar, meio_a, meio_b, u = m
+    return _textos_centrados(doc, meio_a, meio_b, u, antes_obj.id)
+
+
+# --- o texto selecionável como um bloco inteiro (pedido do Eng. Rodrigo, 23/11/2026) -------------------------------
+# A chamada do detalhe de viga é escrita palavra por palavra («2», «N1», «ø 16») e em duas linhas («C=186» embaixo):
+# clicar numa palavra seleciona a chamada inteira. Linha: palavras na mesma base, mesmo ângulo e nível, com vão até
+# ESPACO_PALAVRAS_MM; bloco: linhas empilhadas (base a até 1,6 altura da de cima) que se sobrepõem na horizontal.
+def bloco_do_texto(doc: dd.DocumentoDesenho, ident: str) -> list[str]:
+    from estructo.desenho.fonte_romans import largura_do_texto
+    alvo = next((o for o in doc.objetos if o.id == ident), None)
+    if alvo is None or alvo.anotacao is None or alvo.anotacao.tipo != "Texto" or not alvo.anotacao.pontos:
+        return [ident]
+    mm = float(doc.escala) / 1000.0
+    ang = float(alvo.anotacao.angulo)
+    u = (math.cos(ang), math.sin(ang))
+
+    def caixa(o):
+        a = o.anotacao
+        x, y = map(float, a.pontos[0])
+        t = x * u[0] + y * u[1]
+        n = -x * u[1] + y * u[0]
+        return t, t + largura_do_texto(a.texto or "", float(a.altura_texto)) * mm, n, float(a.altura_texto) * mm
+    textos = {o.id: (o, caixa(o)) for o in doc.objetos
+              if o.anotacao is not None and o.anotacao.tipo == "Texto" and o.anotacao.pontos and o.anotacao.texto
+              and o.nivel == alvo.nivel and abs(math.sin(float(o.anotacao.angulo) - ang)) < 1e-6
+              and math.cos(float(o.anotacao.angulo) - ang) > 0}
+    if ident not in textos:
+        return [ident]
+    vao = ESPACO_PALAVRAS_MM * mm
+    bloco, fila = {ident}, [ident]
+    while fila:
+        k = fila.pop()
+        t0, t1, n, h = textos[k][1]
+        for j, (_o, (s0, s1, m, hj)) in textos.items():
+            if j in bloco:
+                continue
+            mesma_linha = abs(m - n) < 1e-6 and (s0 - t1 <= vao and t0 - s1 <= vao)
+            empilhada = (0 < abs(m - n) <= 1.6 * max(h, hj) and min(t1, s1) - max(t0, s0) > 0)
+            if mesma_linha or empilhada:
+                bloco.add(j)
+                fila.append(j)
+    return [o.id for o in doc.objetos if o.id in bloco]
+
+
+# --- o ferro esticado sobre o alinhamento de outro vai para outra fila (pedido do Eng. Rodrigo, 23/11/2026) ------------
+# «Arrastar um ferro sobre o alinhamento de outros deve rearranjar a posição dele na vertical, para que não fique no
+# mesmo alinhamento»: se o trecho reto mais longo passa a se sobrepor, na mesma linha, ao de outro ferro da mesma
+# categoria, ele (com a chamada e os textos) vai para a fila seguinte, para fora da peça: acima nos negativos, abaixo nos
+# positivos, uma fila por vez até achar uma livre. Fila = o passo das filas do detalhe de viga (0,9 cm de papel).
+PASSO_FILA_MM = 9.0
+
+
+def _corpo(f):
+    pts = [tuple(map(float, q)) for q in f.pontos]
+    if len(pts) < 2:
+        return None
+    i = _trecho_mais_longo(pts)
+    a, b = pts[i], pts[i + 1]
+    lf = math.dist(a, b)
+    return None if lf < 1e-12 else (a, b, ((b[0] - a[0]) / lf, (b[1] - a[1]) / lf))
+
+
+def _fora_do_alinhamento(doc, ident: str, ferro) -> tuple[float, float]:
+    """O deslocamento (dx, dy) que tira o ferro da fila ocupada por outro, ou (0, 0)."""
+    from estructo.desenho.ferramentas_ferro import categoria_do_ferro
+    c = _corpo(ferro)
+    if c is None or ferro.fechada:
+        return (0.0, 0.0)
+    a, b, u = c
+    nrm = (-u[1], u[0])
+    if nrm[1] < 0 or (abs(nrm[1]) < 1e-12 and nrm[0] < 0):
+        nrm = (-nrm[0], -nrm[1])                          # normal para cima (ou para a direita, na vertical)
+    cat = categoria_do_ferro(doc, ferro)
+    sentido = -1.0 if cat.endswith("positivo") else 1.0  # para fora da peça
+    passo = PASSO_FILA_MM * float(doc.escala) / 1000.0
+    t0, t1 = sorted((a[0] * u[0] + a[1] * u[1], b[0] * u[0] + b[1] * u[1]))
+    filas = []                                            # (posição na normal, início, fim) dos outros
+    for o in doc.objetos:
+        if o.ferro is None or o.id == ident or o.ferro.fechada or categoria_do_ferro(doc, o.ferro) != cat:
+            continue
+        co = _corpo(o.ferro)
+        if co is None or abs(co[2][0] * u[1] - co[2][1] * u[0]) > 1e-6:
+            continue
+        s0, s1 = sorted((co[0][0] * u[0] + co[0][1] * u[1], co[1][0] * u[0] + co[1][1] * u[1]))
+        filas.append((co[0][0] * nrm[0] + co[0][1] * nrm[1], s0, s1))
+    n0 = a[0] * nrm[0] + a[1] * nrm[1]
+    n = n0
+    for _ in range(50):
+        choque = [f for f in filas if abs(f[0] - n) < passo / 2 - 1e-9 and min(t1, f[2]) - max(t0, f[1]) > 1e-9]
+        if not choque:
+            break
+        n = (max if sentido > 0 else min)(f[0] for f in choque) + sentido * passo
+    d = n - n0
+    return (0.0, 0.0) if abs(d) < 1e-12 else (nrm[0] * d, nrm[1] * d)
+
+
+def _deslocar_ferro(f, desvio) -> None:
+    from estructo.desenho import ferro_desenho as fdz
+    dx, dy = desvio
+    fdz.transformar(f, lambda q: (q[0] + dx, q[1] + dy))
+    for campo in ("meio_chamada", "meio_reta"):
+        p = getattr(f, campo, None)
+        if p is not None:
+            setattr(f, campo, [float(p[0]) + dx, float(p[1]) + dy])
+
+
+def _textos_centrados(doc, meio_a, meio_b, u, proprio: str) -> list:
+    """As linhas de texto paralelas a `u`, centradas em `meio_a` e perto dele (e não de outro ferro centrado ali), vão
+    para `meio_b`: [EntradaDocumento]."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    dx, dy = meio_b[0] - meio_a[0], meio_b[1] - meio_a[1]
+    if abs(dx) + abs(dy) < 1e-9:
+        return []
+    mm = float(doc.escala) / 1000.0
+    ang = math.atan2(u[1], u[0])
+
+    def coords(p, meio, uu):
+        return ((p[0] - meio[0]) * uu[0] + (p[1] - meio[1]) * uu[1],
+                (p[0] - meio[0]) * -uu[1] + (p[1] - meio[1]) * uu[0])
+    textos = []                                          # (objeto, início, fim ao longo, base na perpendicular)
+    for o in doc.objetos:
+        an = o.anotacao
+        if an is None or an.tipo != "Texto" or not an.pontos or not an.texto:
+            continue
+        if abs(math.sin(an.angulo - ang)) > 1e-6:
+            continue
+        w = largura_do_texto(an.texto, float(an.altura_texto)) * mm * (1 if math.cos(an.angulo - ang) > 0 else -1)
+        t0, nb = coords(tuple(map(float, an.pontos[0])), meio_a, u)
+        textos.append((o, min(t0, t0 + w), max(t0, t0 + w), nb))
+    linhas: list[list] = []
+    for item in sorted(textos, key=lambda x: (round(x[3], 6), x[1])):
+        ult = linhas[-1][-1] if linhas else None
+        if ult is not None and abs(ult[3] - item[3]) < 1e-6 and item[1] - ult[2] <= ESPACO_PALAVRAS_MM * mm:
+            linhas[-1].append(item)
+        else:
+            linhas.append([item])
+    outros = []
+    for o in doc.objetos:
+        if o.ferro is None or o.id == proprio or len(o.ferro.pontos) < 2:
+            continue
+        pts = [tuple(map(float, q)) for q in o.ferro.pontos]
+        i = _trecho_mais_longo(pts)
+        a, b = pts[i], pts[i + 1]
+        if math.dist(a, b) > 1e-9:
+            outros.append(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))
+    saida = []
+    for linha in linhas:
+        centro_t = (min(x[1] for x in linha) + max(x[2] for x in linha)) / 2
+        base = linha[0][3]
+        if abs(centro_t) > CENTRO_TEXTO_MM * mm or abs(base) > PERTO_TEXTO_MM * mm:
+            continue
+        c = (meio_a[0] + u[0] * centro_t - u[1] * base, meio_a[1] + u[1] * centro_t + u[0] * base)
+        if any(abs(coords(c, mo, u)[0]) <= CENTRO_TEXTO_MM * mm and abs(coords(c, mo, u)[1]) < abs(base)
+               for mo in outros):
+            continue                                     # a linha é de outro ferro centrado ali, mais perto
+        for o, *_ in linha:
+            depois = copy.deepcopy(o)
+            depois.anotacao.pontos = [(float(x) + dx, float(y) + dy) for x, y in o.anotacao.pontos]
+            saida.append(EntradaDocumento(o.id, antes=copy.deepcopy(o), depois=depois))
+    return saida
+
+
+# --- a cota da faixa acompanha o grip (pedido do Eng. Rodrigo, 23/11/2026) --------------------------------------------
+# «O grip da cota move a leader também»: a linha de chamada da ponta da faixa (o traço perpendicular que passa pela
+# ponta, desenhado à parte no detalhe de viga) anda com a ponta, e os textos da faixa continuam centrados nela.
+LEADER_TOLERANCIA_MM = 0.5     # mm de papel: o traço passa pela ponta da faixa
+
+
+def _acompanham_faixa(doc, antes_obj, depois_obj, ponta: int) -> list:
+    fa, fb = antes_obj.ferro.faixa, depois_obj.ferro.faixa
+    a0, a1 = tuple(map(float, fa[0])), tuple(map(float, fa[1]))
+    b0, b1 = tuple(map(float, fb[0])), tuple(map(float, fb[1]))
+    lf = math.dist(a0, a1)
+    if lf < 1e-12:
+        return []
+    u = ((a1[0] - a0[0]) / lf, (a1[1] - a0[1]) / lf)
+    velho, novo = (a0, b0) if ponta == 0 else (a1, b1)
+    dx, dy = novo[0] - velho[0], novo[1] - velho[1]
+    if abs(dx) + abs(dy) < 1e-12:
+        return []
+    tol = LEADER_TOLERANCIA_MM * float(doc.escala) / 1000.0
+    saida = []
+    for o in doc.objetos:
+        pr = o.primitiva
+        if pr is None or pr.tipo != "Linha" or len(pr.pontos) != 2:
+            continue
+        p, q = tuple(map(float, pr.pontos[0])), tuple(map(float, pr.pontos[1]))
+        lp = math.dist(p, q)
+        if lp < 1e-12 or abs(((q[0] - p[0]) * u[0] + (q[1] - p[1]) * u[1]) / lp) > 1e-6:
+            continue                                     # só o traço perpendicular à faixa
+        t = max(0.0, min(1.0, ((velho[0] - p[0]) * (q[0] - p[0]) + (velho[1] - p[1]) * (q[1] - p[1])) / lp ** 2))
+        if math.dist(velho, (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)) > tol:
+            continue
+        depois = copy.deepcopy(o)
+        depois.primitiva.pontos = [(x + dx, y + dy) for x, y in (p, q)]
+        saida.append(EntradaDocumento(o.id, antes=copy.deepcopy(o), depois=depois))
+    meio_a = ((a0[0] + a1[0]) / 2, (a0[1] + a1[1]) / 2)
+    meio_b = ((b0[0] + b1[0]) / 2, (b0[1] + b1[1]) / 2)
+    return saida + _textos_centrados(doc, meio_a, meio_b, u, antes_obj.id)
+
+
+# pedido do Eng. Rodrigo (23/11/2026): «selecionar um objeto mostra suas propriedades na barra lateral, podendo ser
+# modificados de forma rápida» (texto, altura, ângulo; hachura: padrão, escala, ângulo, cor, transparência, fundo)
+CAMPOS_ANOTACAO_EDITAVEIS = ("texto", "altura_texto", "angulo", "cor", "opacidade", "padrao_hachura",
+                             "escala_hachura", "angulo_hachura", "fundo_hachura", "opacidade_fundo", "cor_fundo",
+                             "borda_hachura", "cor_borda", "terminacao", "forma_tag")
+
+
+def editar_anotacao(doc: dd.DocumentoDesenho, ident: str, **campos) -> DiferencaDocumento:
+    """Troca campos da anotação (texto, hachura...) de um objeto; um comando só, com desfazer."""
+    from estructo.modelo.elementos import PADROES_HACHURA
+    estranhos = set(campos) - set(CAMPOS_ANOTACAO_EDITAVEIS)
+    if estranhos:
+        raise ComandoRecusado(f"a anotação não troca {', '.join(sorted(estranhos))}")
+    escolhidos = _escolhidos(doc, [ident])
+    if escolhidos[0][1].anotacao is None:
+        raise ComandoRecusado("o objeto não é texto nem anotação")
+    if "padrao_hachura" in campos and campos["padrao_hachura"] not in PADROES_HACHURA:
+        raise ComandoRecusado(f"padrão de hachura desconhecido ({campos['padrao_hachura']})")
+    for k in ("altura_texto", "escala_hachura"):
+        if k in campos and not (isinstance(campos[k], (int, float)) and campos[k] > 0):
+            raise ComandoRecusado(f"{k} deve ser positivo")
+    for k in ("opacidade", "opacidade_fundo"):
+        if k in campos and not (isinstance(campos[k], (int, float)) and 0 <= campos[k] <= 1):
+            raise ComandoRecusado(f"{k} vai de 0 a 1")
+
+    vezes = None
+    if e_multiplicador(escolhidos[0][1], doc) and "texto" in campos:     # o «(x2)» editado muda a tabela (23/11/2026)
+        vezes = valor_do_multiplicador(str(campos["texto"]))
+        if vezes is None:
+            raise ComandoRecusado("o multiplicador se escreve (xN), com N inteiro de 1 a 999")
+        campos["texto"] = texto_do_multiplicador(vezes)
+
+    def trocar(o: dd.ObjetoDesenho) -> None:
+        for k, v in campos.items():
+            setattr(o.anotacao, k, copy.deepcopy(v))
+    dif = _alterar(doc, "Propriedades", escolhidos, trocar)
+    if vezes is not None and vezes != doc.multiplicador:
+        dif = replace(dif, descricao="Multiplicador", propriedades=(("multiplicador", doc.multiplicador, vezes),))
+    return dif
+
+
+# --- multiplicador do detalhe (pedido do Eng. Rodrigo, 23/11/2026) ----------------------------------------------------
+# «O multiplicador insere um texto ao lado do título do detalhe no estilo (x2) e a tabela de quantitativo sai
+# multiplicada»; «pode ser editado como um texto convencional, e a tabela é atualizada de acordo com o valor». O texto
+# vai para o nível «Indicações» (240, o de `aplicacoes.indicacoes.marcar_multiplicador`), à direita do título, a duas
+# alturas de letra, na largura real da Romans; `doc.multiplicador` acompanha o texto (a relação da prancha já o usa).
+N_MULTIPLICADOR = 240
+NOME_NIVEL_MULTIPLICADOR = "Indicações"
+FOLGA_MULTIPLICADOR = 2.0          # alturas de letra do multiplicador entre a linha do título e ele
+ALTURA_MULTIPLICADOR_MM = 3.0      # Eng. Rodrigo, 23/11/2026 12h14: «3 mm impresso»
+_RE_MULT = (re.compile(r"^\(\s*[xX]\s*(\d{1,3})\s*\)$"), re.compile(r"^(\d{1,3})\s*[xX]$"))
+
+
+def valor_do_multiplicador(texto: str) -> int | None:
+    """«(x2)», «(X 2)» ou «2X» (o das pranchas antigas) → 2; outro texto → None."""
+    for r in _RE_MULT:
+        m = r.match((texto or "").strip())
+        if m and int(m.group(1)) >= 1:
+            return int(m.group(1))
+    return None
+
+
+def texto_do_multiplicador(vezes: int) -> str:
+    return f"(x{int(vezes)})"
+
+
+def nivel_do_multiplicador(doc: dd.DocumentoDesenho) -> int | None:
+    """O nível «Indicações» do documento (pelo nome: na viga o 240 é o aviso de arranque de pilar), ou None."""
+    return next((n.numero for n in doc.niveis if n.nome.strip().lower() == NOME_NIVEL_MULTIPLICADOR.lower()), None)
+
+
+def _numero_para_multiplicador(doc: dd.DocumentoDesenho) -> int:
+    ocupado = doc.nivel(N_MULTIPLICADOR) is not None or any(o.nivel == N_MULTIPLICADOR for o in doc.objetos)
+    return _numero_livre(doc) if ocupado else N_MULTIPLICADOR
+
+
+def e_multiplicador(o, doc: dd.DocumentoDesenho) -> bool:
+    a = getattr(o, "anotacao", None)
+    return (a is not None and a.tipo == "Texto" and valor_do_multiplicador(a.texto) is not None
+            and o.nivel == nivel_do_multiplicador(doc))
+
+
+def titulo_do_detalhe(doc: dd.DocumentoDesenho):
+    """O texto do título do detalhe: no nível «Título», o igual ao nome do documento (ou que começa por ele); senão o
+    de letra maior do nível."""
+    titulo = {n.numero for n in doc.niveis if n.nome.strip().lower() in ("título", "titulo")}
+    textos = [o for o in doc.objetos if o.nivel in titulo and o.anotacao is not None and o.anotacao.tipo == "Texto"
+              and o.anotacao.pontos and (o.anotacao.texto or "").strip()]
+    nome = (doc.nome or "").strip()
+    for o in textos:
+        if nome and (o.anotacao.texto == nome or o.anotacao.texto.startswith(nome + " ")):
+            return o
+    return max(textos, key=lambda o: float(o.anotacao.altura_texto), default=None)
+
+
+def definir_multiplicador(doc: dd.DocumentoDesenho, vezes: int) -> DiferencaDocumento:
+    """Põe «(xN)» à direita do título (troca o que houver) e `doc.multiplicador` = N; N = 1 tira o texto."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    from estructo.modelo.elementos import DesenhoPlanta
+    if not isinstance(vezes, int) or isinstance(vezes, bool) or not 1 <= vezes <= 999:
+        raise ComandoRecusado("o multiplicador é um inteiro de 1 a 999")
+    apagados = tuple(EntradaDocumento(o.id, k, copy.deepcopy(o)) for k, o in enumerate(doc.objetos)
+                     if e_multiplicador(o, doc))
+    criados, props = (), []
+    if vezes > 1:
+        tit = titulo_do_detalhe(doc)
+        if tit is None:
+            raise ComandoRecusado("o detalhe não tem título para pôr o multiplicador ao lado")
+        a = tit.anotacao
+        mm = float(doc.escala) / 1000.0
+        ang = float(a.angulo)
+        x0, y0 = map(float, a.pontos[0])
+        u = (math.cos(ang), math.sin(ang))
+        h = float(a.altura_texto) * mm
+        # o fim da linha do título: o texto dele e os que seguem na mesma linha («V1  20/50»), para não sobrepor
+        fim = largura_do_texto(a.texto, float(a.altura_texto)) * mm
+        for o in doc.objetos:
+            b = o.anotacao
+            if (o is tit or b is None or b.tipo != "Texto" or not b.pontos or not (b.texto or "").strip()
+                    or e_multiplicador(o, doc) or abs(math.sin(float(b.angulo) - ang)) > 1e-6):
+                continue
+            px, py = float(b.pontos[0][0]) - x0, float(b.pontos[0][1]) - y0
+            t, n = px * u[0] + py * u[1], -px * u[1] + py * u[0]
+            if t >= 0 and abs(n) <= 0.5 * h and t <= fim + 3 * FOLGA_MULTIPLICADOR * h:
+                fim = max(fim, t + largura_do_texto(b.texto, float(b.altura_texto)) * mm)
+        dx = fim + FOLGA_MULTIPLICADOR * ALTURA_MULTIPLICADOR_MM * mm      # folga: 2 alturas do próprio (x2)
+        numero = nivel_do_multiplicador(doc)
+        if numero is None:
+            numero = _numero_para_multiplicador(doc)
+            niveis = copy.deepcopy(doc.niveis)
+            niveis.append(dd.NivelDesenho(numero, NOME_NIVEL_MULTIPLICADOR))
+            props.append(("niveis", copy.deepcopy(doc.niveis), niveis))
+        novo = dd.ObjetoDesenho(nivel=numero, anotacao=DesenhoPlanta(
+            tipo="Texto", pontos=[(x0 + dx * math.cos(ang), y0 + dx * math.sin(ang))],
+            texto=texto_do_multiplicador(vezes), altura_texto=ALTURA_MULTIPLICADOR_MM, angulo=a.angulo,
+            fonte=getattr(a, "fonte", "")))
+        criados = (EntradaDocumento(novo.id, len(doc.objetos) - len(apagados), novo),)
+    if vezes != doc.multiplicador:
+        props.append(("multiplicador", doc.multiplicador, vezes))
+    return DiferencaDocumento("Multiplicador", doc.id, criados=criados, apagados=apagados, propriedades=tuple(props))
 
 
 def _editar_ferro_so(doc: dd.DocumentoDesenho, ident: str, **campos) -> DiferencaDocumento:
@@ -582,9 +1000,18 @@ def trocar_nivel(doc: dd.DocumentoDesenho, ids: Iterable[str], nivel: int) -> Di
     if destino is None or not destino.visivel or destino.travado:
         raise ComandoRecusado(f"o nível {nivel} não existe, está escondido ou travado")
 
+    # pedido do Eng. Rodrigo (23/11/2026): «as layers padrão (ferro, gabarito, títulos, cotas) recebem a layer padrão
+    # e não são modificáveis»: o objeto gerado pela aplicação fica no nível dele; o desenhado à mão troca
+    escolhidos = _escolhidos(doc, ids)
+    gerados = set((doc.aplicacao or {}).get("objetos") or ()) if isinstance(doc.aplicacao, dict) else set()
+    fixos = [o for _k, o in escolhidos if o.id in gerados and o.nivel != nivel]
+    if fixos:
+        raise ComandoRecusado(f"{len(fixos)} objeto(s) do detalhe gerado ficam no nível padrão; só o desenhado à mão "
+                              "troca de nível")
+
     def trocar(o: dd.ObjetoDesenho) -> None:
         o.nivel = nivel
-    return _alterar(doc, f"Levar ao nível {nivel}:", _escolhidos(doc, ids), trocar)
+    return _alterar(doc, f"Levar ao nível {nivel}:", escolhidos, trocar)
 
 
 # --- níveis e nome (P.2b2) ------------------------------------------------------------------------------------------
@@ -593,6 +1020,94 @@ def _niveis(doc: dd.DocumentoDesenho, descricao: str, mudar) -> DiferencaDocumen
     depois = copy.deepcopy(doc.niveis)
     mudar(depois)
     return DiferencaDocumento(descricao, doc.id, propriedades=(("niveis", antes, depois),))
+
+
+# pedido do Eng. Rodrigo (23/11/2026): «mantenha por padrão todos os níveis travados, exceto os ferros, no editor de
+# armaduras» e «deixe as faixas de estribos também destravadas». Livres: os níveis que têm ferro e o de distribuição e
+# cotas dos ferros (221, PADRAO-DESENHO-ARMACAO 3.2: linha de chamada e textos da faixa).
+# «Somente o ferro e os textos de ferros e faixas são selecionáveis» (mesmo dia): ficam livres também os textos de
+# armação (229) e a cota da ponta (236); dentro dos livres, `selecionavel_no_editor` filtra o objeto.
+NIVEL_DISTRIBUICAO = 221
+NIVEIS_TEXTO_FERRO = (229, 236)
+PERTO_DO_FERRO_MM = 3.0        # mm de papel: o texto do nível de cotas encostado no ferro ou na faixa é dele
+
+
+def niveis_livres_no_editor(doc: dd.DocumentoDesenho) -> set[int]:
+    return ({o.nivel for o in doc.objetos if o.ferro is not None}
+            | {NIVEL_DISTRIBUICAO, *NIVEIS_TEXTO_FERRO} | ({nivel_do_multiplicador(doc)} - {None}))
+
+
+def selecionavel_no_editor(doc: dd.DocumentoDesenho, o: dd.ObjetoDesenho) -> bool:
+    """No editor de armaduras, a seleção pega: ferro, tabela, objeto desenhado à mão (fora dos que a aplicação gerou),
+    texto dos níveis de texto de armação e o texto encostado num ferro ou numa faixa. A forma, o contorno e os textos
+    dela não se selecionam."""
+    if o.ferro is not None or o.tabela is not None or e_multiplicador(o, doc):
+        return True
+    gerados = set((doc.aplicacao or {}).get("objetos") or ()) if isinstance(doc.aplicacao, dict) else set()
+    if gerados and o.id not in gerados:
+        return True
+    an = o.anotacao
+    if an is None or an.tipo != "Texto" or not an.pontos:
+        return False
+    if o.nivel in NIVEIS_TEXTO_FERRO:
+        return True
+    from estructo.desenho.fonte_romans import largura_do_texto
+    mm = float(doc.escala) / 1000.0
+    x0, y0 = map(float, an.pontos[0])
+    w = largura_do_texto(an.texto or "", float(an.altura_texto)) * mm
+    h = float(an.altura_texto) * mm
+    c, sn = math.cos(an.angulo), math.sin(an.angulo)
+    amostra = [(x0 + c * w * t - sn * h * v, y0 + sn * w * t + c * h * v) for t in (0.0, 0.5, 1.0) for v in (0.0, 1.0)]
+    tol = PERTO_DO_FERRO_MM * mm
+    for f in (x.ferro for x in doc.objetos if x.ferro is not None):
+        trechos = list(zip(f.pontos, f.pontos[1:]))
+        if f.faixa is not None:
+            trechos.append((f.faixa[0], f.faixa[1]))
+        for a, b in trechos:
+            a, b = tuple(map(float, a)), tuple(map(float, b))
+            for p in amostra:
+                if _dist_ao_trecho(p, a, b) <= tol:
+                    return True
+    return False
+
+
+def _dist_ao_trecho(p, a, b) -> float:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    m2 = dx * dx + dy * dy
+    t = 0.0 if m2 <= 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / m2))
+    return math.dist(p, (a[0] + t * dx, a[1] + t * dy))
+
+
+NOME_NIVEL_USUARIO = "Desenho do usuário"      # o que se desenha à mão no editor (resposta de 23/11/2026: «ok»)
+
+
+def nivel_do_usuario(doc: dd.DocumentoDesenho) -> int | None:
+    return next((n.numero for n in doc.niveis if n.nome == NOME_NIVEL_USUARIO), None)
+
+
+def _numero_livre(doc: dd.DocumentoDesenho) -> int:
+    usados = {n.numero for n in doc.niveis} | {o.nivel for o in doc.objetos}
+    return next(k for k in range(dd.NIVEL_MAX, dd.NIVEL_MIN - 1, -1) if k not in usados)
+
+
+def travar_niveis_do_editor(doc: dd.DocumentoDesenho) -> DiferencaDocumento:
+    """Trava os níveis sem ferro (e destrava os de ferro e o da distribuição) e cria, destravado, o nível «Desenho do
+    usuário» (o maior número livre) para o que se desenha à mão; documento sem ferro fica como está."""
+    if not any(o.ferro is not None for o in doc.objetos):
+        return DiferencaDocumento("Níveis do editor", doc.id)
+    livres = niveis_livres_no_editor(doc)
+    usuario = nivel_do_usuario(doc)
+    if usuario is None:
+        usuario = _numero_livre(doc)
+    livres.add(usuario)
+
+    def mudar(ns):
+        if not any(n.numero == usuario for n in ns):
+            ns.append(dd.NivelDesenho(usuario, NOME_NIVEL_USUARIO))
+        for n in ns:
+            n.travado = n.numero not in livres
+    dif = _niveis(doc, "Níveis do editor", mudar)
+    return dif if dif.propriedades[0][1] != dif.propriedades[0][2] else DiferencaDocumento("Níveis do editor", doc.id)
 
 
 def _existente(doc: dd.DocumentoDesenho, numero: int) -> dd.NivelDesenho:
@@ -613,6 +1128,8 @@ def criar_nivel(doc: dd.DocumentoDesenho, nome: str, numero: int | None = None) 
     nome = _nome_ok(nome)
     if numero is None:
         numero = max((n.numero for n in doc.niveis), default=0) + 1
+        if numero > dd.NIVEL_MAX:            # o «Desenho do usuário» ocupa o último (23/11/2026): o maior livre
+            numero = _numero_livre(doc)
     if not (isinstance(numero, int) and not isinstance(numero, bool) and dd.NIVEL_MIN <= numero <= dd.NIVEL_MAX):
         raise ComandoRecusado(f"o número do nível vai de {dd.NIVEL_MIN} a {dd.NIVEL_MAX} ({numero})")
     if doc.nivel(numero) is not None:
@@ -724,7 +1241,7 @@ class HistoricoDocumento:
 
 # os campos a mais do ferro de laje na mesma janela do ferro (pedido do Eng. Rodrigo, 22/11/2026)
 CAMPOS_LAJE = ("grupos", "nervura", "dobra_suspensao", "faixa_desenhada", "cotar_ponta", "comprimento_variavel",
-               "alternancia", "texto_adicional")
+               "alternancia", "texto_adicional", "faixa_inclinada")
 
 
 def _editar_forma_ferro_so(doc: dd.DocumentoDesenho, ident: str, bitola: float | None = None, aco: str | None = None,
@@ -830,3 +1347,132 @@ def editar_forma_ferro(doc, *args, **kwargs) -> DiferencaDocumento:
 
 
 editar_forma_ferro.__doc__ = (_editar_forma_ferro_so.__doc__ or "") + "\n\n    O ferro vinculado (vista na elevação ou cópia cotada) acompanha."
+
+
+# --- faixa vazia e «Adicionar à faixa» (pedido do Eng. Rodrigo, 23/11/2026 12h35–12h36) --------------------------------
+# «O botão adicionar faixa pode adicionar uma faixa vazia (igual uma cota). Ao clicar com o direito em um ferro ou
+# estribo, pode-se escolher a opção: adicionar à faixa. Ao clicar nessa opção, selecionar a faixa vazia (ou existente)
+# faz com que o ferro seja atribuído àquela faixa»; «para isso o ferro deve possuir espaçamento definido».
+# A faixa vazia é uma polilinha no desenho da faixa de cota: tique a 45° numa ponta, a linha, tique na outra
+# (tique-ida-volta: [a−d, a+d, a, b, b+d, b−d], d = metade do tique). Atribuída a um ferro, ela vira a faixa dele e sai do
+# desenho; atribuída a faixa de outro ferro, o ferro conta as barras nela sem desenhá-la de novo (`faixa_desenhada`
+# falso, como o grampo na faixa do estribo).
+TIQUE_FAIXA_MM = 1.5               # meio tique da faixa vazia, em mm de papel
+
+
+def primitiva_faixa_vazia(a, b, escala: float) -> Primitiva:
+    a, b = tuple(map(float, a)), tuple(map(float, b))
+    if math.dist(a, b) <= 1e-9:
+        raise ComandoRecusado("a faixa precisa de duas pontas diferentes")
+    h = TIQUE_FAIXA_MM * float(escala) / 1000.0
+    ux, uy = (b[0] - a[0]) / math.dist(a, b), (b[1] - a[1]) / math.dist(a, b)
+    d = (h * (ux - uy) / math.sqrt(2), h * (uy + ux) / math.sqrt(2))       # 45° da linha
+    return Primitiva("Polilinha", [(a[0] - d[0], a[1] - d[1]), (a[0] + d[0], a[1] + d[1]), a, b,
+                                   (b[0] + d[0], b[1] + d[1]), (b[0] - d[0], b[1] - d[1])])
+
+
+def pontas_da_faixa_vazia(o) -> tuple | None:
+    """(a, b) da faixa vazia desenhada por `primitiva_faixa_vazia`; outro objeto, None."""
+    p = getattr(o, "primitiva", None)
+    if p is None or p.tipo != "Polilinha" or p.fechada or len(p.pontos) != 6:
+        return None
+    q = [tuple(map(float, x)) for x in p.pontos]
+    a, b = q[2], q[3]
+    if math.dist(a, b) <= 1e-9:
+        return None
+    meio = lambda m, n: ((m[0] + n[0]) / 2, (m[1] + n[1]) / 2)
+    if math.dist(meio(q[0], q[1]), a) > 1e-9 or math.dist(meio(q[4], q[5]), b) > 1e-9:
+        return None
+    if math.dist(q[0], q[1]) <= 1e-9 or abs(math.dist(q[0], q[1]) - math.dist(q[4], q[5])) > 1e-9:
+        return None
+    return a, b
+
+
+def espacamento_do_ferro(f) -> float | None:
+    """O espaçamento (m) que o ferro já tem: o da faixa dele ou o «C/» da chamada; None se nenhum."""
+    if f.faixa is not None:
+        return float(f.faixa[2])
+    s = getattr(f, "espacamento_chamada", None)
+    return float(s) if s else None
+
+
+def atribuir_faixa(doc: dd.DocumentoDesenho, ferro_id: str, alvo_id: str) -> DiferencaDocumento:
+    """O ferro passa à faixa do alvo: a faixa vazia (que sai do desenho) ou a faixa de outro ferro (o ferro conta as
+    barras nela sem redesenhar a linha). O espaçamento é o do ferro; sem espaçamento, recusa."""
+    objetos = {o.id: o for o in doc.objetos}
+    o, alvo = objetos.get(ferro_id), objetos.get(alvo_id)
+    if o is None or o.ferro is None:
+        raise ComandoRecusado("escolha um ferro para pôr na faixa")
+    if alvo is None or alvo.id == ferro_id:
+        raise ComandoRecusado("clique numa faixa vazia ou na faixa de outro ferro")
+    s = espacamento_do_ferro(o.ferro)
+    if s is None or s <= 0:
+        raise ComandoRecusado(f"N{o.ferro.marca}: defina o espaçamento do ferro antes de pô-lo numa faixa")
+    pontas = pontas_da_faixa_vazia(alvo)
+    if pontas is not None:
+        dif = editar_ferro(doc, ferro_id, faixa=[tuple(pontas[0]), tuple(pontas[1]), s], faixa_desenhada=True)
+        (k, _), = [(k, x) for k, x in enumerate(doc.objetos) if x.id == alvo_id]
+        return replace(dif, descricao="Adicionar à faixa",
+                       apagados=(*dif.apagados, EntradaDocumento(alvo_id, k, copy.deepcopy(alvo))))
+    if alvo.ferro is None or alvo.ferro.faixa is None:
+        raise ComandoRecusado("clique numa faixa vazia ou na faixa de outro ferro")
+    fx = alvo.ferro.faixa
+    return replace(editar_ferro(doc, ferro_id, faixa=[tuple(map(float, fx[0])), tuple(map(float, fx[1])), s],
+                                faixa_desenhada=False), descricao="Adicionar à faixa")
+
+
+def faixa_perto(doc: dd.DocumentoDesenho, ponto, raio: float, fora=()) -> str | None:
+    """O id da faixa (vazia ou de ferro) a até `raio` do ponto, a mais perto."""
+    melhor = None
+    for o in doc.objetos:
+        if o.id in fora:
+            continue
+        pontas = pontas_da_faixa_vazia(o)
+        if pontas is None and o.ferro is not None and o.ferro.faixa is not None and o.ferro.faixa_desenhada:
+            pontas = (tuple(map(float, o.ferro.faixa[0])), tuple(map(float, o.ferro.faixa[1])))
+        if pontas is None:
+            continue
+        d = _dist_ao_trecho(tuple(map(float, ponto)), *pontas)
+        if d <= raio and (melhor is None or d < melhor[0]):
+            melhor = (d, o.id)
+    return None if melhor is None else melhor[1]
+
+
+def duplicar_ferros(doc: dd.DocumentoDesenho, ids: Iterable[str], dx: float, dy: float) -> DiferencaDocumento:
+    """«Duplicar ferro» (pedido do Eng. Rodrigo, 23/11/2026 12h58): cópia deslocada dos ferros escolhidos, cada uma
+    com uma posição nova (a maior N do documento mais 1, em ordem) e sem vínculo com a vista do original; a chamada e a
+    faixa vêm junto, porque saem do próprio ferro."""
+    ferros = [k for k in dict.fromkeys(ids) if any(o.id == k and o.ferro is not None for o in doc.objetos)]
+    if not ferros:
+        raise ComandoRecusado("Selecione o ferro para duplicar")
+    dif = copiar(doc, ferros, dx, dy, descricao="Duplicar ferro")
+    proxima = max((int(o.ferro.marca or 0) for o in doc.objetos if o.ferro is not None), default=0) + 1
+    from estructo.modelo.comandos import _transladar
+    objetos = {o.id: o for o in doc.objetos}
+    criados, textos = [], []
+    for k, (ident, e) in enumerate(zip(ferros, dif.criados)):
+        novo = copy.deepcopy(e.objeto)
+        antiga, nova = int(novo.ferro.marca or 0), proxima + k
+        novo.ferro.marca = nova
+        novo.ferro.vinculo = ""
+        criados.append(novo)
+        # a chamada solta do detalhe (as palavras «2», «N1», «ø 16» e «C=154» centradas no trecho reto) vem junto,
+        # com a posição nova
+        pts = [tuple(map(float, q)) for q in objetos[ident].ferro.pontos]
+        if len(pts) >= 2:
+            i = _trecho_mais_longo(pts)
+            a0, a1 = pts[i], pts[i + 1]
+            la = math.dist(a0, a1)
+            if la > 1e-9:
+                u = ((a1[0] - a0[0]) / la, (a1[1] - a0[1]) / la)
+                meio = ((a0[0] + a1[0]) / 2, (a0[1] + a1[1]) / 2)
+                for t in _textos_centrados(doc, meio, (meio[0] + dx, meio[1] + dy), u, ident):
+                    c = copy.deepcopy(objetos[t.id])
+                    c.id = dd._novo_id()
+                    c.anotacao.id = dd._novo_id()
+                    _transladar(c.anotacao, float(dx), float(dy))
+                    if antiga and c.anotacao.texto:
+                        c.anotacao.texto = re.sub(rf"\bN{antiga}\b", f"N{nova}", c.anotacao.texto)
+                    textos.append(c)
+    n0 = len(doc.objetos)
+    return replace(dif, criados=tuple(EntradaDocumento(o.id, n0 + k, o) for k, o in enumerate(criados + textos)))

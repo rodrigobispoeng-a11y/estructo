@@ -22,6 +22,15 @@ from estructo.vigas.esforcos import DIGITADO, EsforcoViga
 
 from tests.test_vigas_v6_armacao import _biapoiada, _par, _viga
 
+
+@pytest.fixture(autouse=True)
+def _sem_abertura_do_vibrador(monkeypatch):
+    """Os oráculos deste arquivo foram feitos à mão sem a abertura do vibrador (antes da D-522, 23/11/2026): o arranjo
+    aqui segue sem ela; a abertura tem os testes próprios em test_arranjo_vibrador.py."""
+    from estructo.vigas import armacao as _am
+    monkeypatch.setattr(_am.ParametrosArmacao, "vibrador_na", lambda self, face: 0.0)
+
+
 AS4 = 4 * math.pi * 1.25 ** 2 / 4
 FYD, FCD = 50 / 1.15, 2.5 / 1.4
 X = AS4 * FYD / (0.85 * FCD * 0.8 * 20)

@@ -911,7 +911,8 @@ class CamposLaje(QGroupBox):
                                      ("dobra_suspensao", "Dobra de suspensão", d.dobra_suspensao),
                                      ("faixa_desenhada", "Cotar faixa de distribuição", d.cotar_faixa),
                                      ("cotar_ponta", "Cotar ponta do ferro", d.cotar_ponta),
-                                     ("comprimento_variavel", "Comprimento variável", d.comprimento_variavel)):
+                                     ("comprimento_variavel", "Comprimento variável", d.comprimento_variavel),
+                                     ("faixa_inclinada", "Faixa inclinada", getattr(ferro, "faixa_inclinada", False))):
             c = QCheckBox(rotulo)
             c.setObjectName(f"{chave}Laje")
             c.setChecked(bool(valor))

@@ -466,3 +466,5 @@ def nova(nome: str, **opcoes) -> Ferramenta:
 # P.3d3: as ferramentas do ferro entram no mesmo registro (nomes estáveis); o módulo se registra ao carregar
 import estructo.desenho.ferramentas_ferro  # noqa: E402,F401
 import estructo.desenho.ferramentas_protensao  # noqa: E402,F401  (aba «Protensão», W.7)
+# anotações do modelador no editor de armaduras (pedido do Eng. Rodrigo, 23/11/2026)
+import estructo.desenho.ferramentas_anotacao  # noqa: E402,F401

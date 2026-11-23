@@ -38,7 +38,23 @@ FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()
                     "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
                     "espelhar": "Espelhar", "escalar": "Escalar", "ferro_reto": "Ferro reto", "estribo": "Estribo",
                     "grampo": "Grampo", "ferro_generico": "Ferro genérico", "faixa": "Faixa",
-                    "tabela_ferros": "Tabela de ferros", "resumo_aco": "Resumo de aço"}
+                    "tabela_ferros": "Tabela de ferros", "resumo_aco": "Resumo de aço",
+                    # anotações do modelador no editor (pedido do Eng. Rodrigo, 23/11/2026)
+                    "chamada": "Texto com chamada", "tag": "Tag", "nota": "Nota", "titulo": "Título",
+                    "nuvem": "Nuvem de revisão", "nivel_planta": "Nível em planta", "nivel_vista": "Nível em vista",
+                    "inclinacao": "Inclinação", "cota_linear": "Cota linear", "cota_alinhada": "Cota alinhada",
+                    "cota_continua": "Cota contínua", "cota_angular": "Cota angular", "cota_arco": "Comprimento de arco",
+                    "cota_raio": "Cota de raio", "cota_diametro": "Cota de diâmetro",
+                    "hachura_contorno": "Hachura por contorno", "hachura_retangulo": "Hachura retangular",
+                    "eixo_horizontal": "Eixo horizontal", "eixo_vertical": "Eixo vertical",
+                    "eixo_inclinado": "Eixo inclinado", "elipse": "Elipse", "poligono": "Polígono"}
+# as que perguntam o texto antes do primeiro clique
+PEDEM_TEXTO = ("Nota", "Título")
+# desenho à mão: no editor de armaduras vai ao nível «Desenho do usuário»
+DESENHO_A_MAO = (*BOTOES_DESENHO, "Hachura", "Texto com chamada", "Tag", "Nota", "Título", "Nuvem de revisão",
+                 "Nível em planta", "Nível em vista", "Inclinação", "Cota linear", "Cota alinhada", "Cota contínua",
+                 "Cota angular", "Comprimento de arco", "Cota de raio", "Cota de diâmetro", "Hachura por contorno",
+                 "Hachura retangular", "Eixo horizontal", "Eixo vertical", "Eixo inclinado", "Elipse", "Polígono")
 
 
 def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = False):
@@ -67,9 +83,12 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                                  g("ler_ferro", "Ler ferro", "ler_ferro"),         # Eng. Rodrigo, 23/11/2026
                                  # Eng. Rodrigo, 23/11/2026: juntar (soma as quantidades) e agrupar (a do 1º ferro)
                                  g("juntar_ferros", "Juntar ferros", "juntar_ferros"),
-                                 g("agrupar_ferros", "Agrupar", "agrupar_ferros"))),
+                                 g("agrupar_ferros", "Agrupar", "agrupar_ferros"),
+                                 g("duplicar_ferro", "Duplicar ferro", "duplicar_ferro"))),     # 23/11/2026
         GrupoRibbon("Tabelas", (g("tabela_ferros", "Tabela de ferros", "tabela_ferros"),
-                                g("resumo_aco", "Resumo de aço", "resumo_aco"))),
+                                g("resumo_aco", "Resumo de aço", "resumo_aco"),
+                                # «(x2)» ao lado do título e a tabela multiplicada (Eng. Rodrigo, 23/11/2026)
+                                g("multiplicador", "Multiplicador", "multiplicador"))),
         # grupo do elemento: a viga insere e calcula furos (pedido do Eng. Rodrigo, 22/11/2026)
         *((GrupoRibbon("Viga", (g("furo_viga", "Inserir furo", "furo_viga"),
                                 g("editar_furo", "Editar furo", "editar_furo"),
@@ -98,6 +117,8 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
         *((GrupoRibbon("Visualizar", (g("ver_armaduras", "Armaduras", "ver_armaduras"),
                                       g("ver_faixas", "Faixas", "ver_faixas"),
                                       g("ver_diagramas", "Diagramas", "ver_diagramas"),
+                                      # só os extremos de cada alinhamento da grelha (23/11/2026)
+                                      p("maximo_minimo", "Máximo/mínimo", "ver_diagramas"),
                                       g("momentos_positivos", "Momentos positivos", "momentos_positivos"),
                                       g("momentos_negativos", "Momentos negativos", "momentos_negativos"),
                                       p("direcao_x", "Barras em x", "direcao_x"),
@@ -112,13 +133,30 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                                   g("propriedades_faixa", "Propriedades", "propriedades_faixa"))))
           if tipo_documento == "armadura_laje" else ()),
     ))
+    # pedido do Eng. Rodrigo (23/11/2026): as ferramentas de texto, linhas, hachuras, cotas e eixos do modelador também
+    # no editor de armaduras, com os mesmos ícones da aba Desenho do modelador
     desenhar = AbaRibbon("Desenhar", (
         historico,
         GrupoRibbon("Linhas", (g("linha", "Linha", "linha"), g("polilinha", "Polilinha", "polilinha"),
-                               g("retangulo", "Retângulo", "retangulo"))),
-        GrupoRibbon("Curvas", (g("circulo", "Círculo", "circulo"), g("arco", "Arco", "arco"))),
-        GrupoRibbon("Preencher", (g("hachura", "Hachura", "hachura"),)),
-        GrupoRibbon("Anotações", (g("texto", "Texto", "texto"),)),
+                               g("retangulo", "Retângulo", "retangulo"), p("poligono", "Polígono", "poligono"))),
+        GrupoRibbon("Curvas", (g("circulo", "Círculo", "circulo"), g("arco", "Arco", "arco"),
+                               p("elipse", "Elipse", "elipse"))),
+        GrupoRibbon("Preencher", (g("hachura", "Hachura", "hachura"),
+                                  p("hachura_contorno", "Por contorno", "hachura"),
+                                  p("hachura_retangulo", "Retangular", "hachura_retangulo"))),
+        GrupoRibbon("Anotações", (g("texto", "Texto", "texto"), g("chamada", "Texto com chamada", "chamada"),
+                                  g("tag", "Tag", "tag"), p("nota", "Nota", "nota"), p("titulo", "Título", "titulo_planta"),
+                                  p("nuvem", "Nuvem", "nuvem"))),
+        GrupoRibbon("Símbolos", (p("nivel_planta", "Nível em planta", "nivel"),
+                                 p("nivel_vista", "Nível em vista", "nivel_vista"),
+                                 p("inclinacao", "Inclinação", "inclinacao"))),
+        GrupoRibbon("Cotas", (g("cota_linear", "Linear", "cota_linear"), p("cota_alinhada", "Alinhada", "cota_alinhada"),
+                              p("cota_continua", "Contínua", "cota_continua"),
+                              p("cota_angular", "Angular", "cota_angular"), p("cota_arco", "Arco", "cota_arco"),
+                              p("cota_raio", "Raio", "cota_raio"), p("cota_diametro", "Diâmetro", "cota_diametro"))),
+        GrupoRibbon("Eixos", (p("eixo_horizontal", "Horizontal", "inserir_eixo"),
+                              p("eixo_vertical", "Vertical", "inserir_eixo"),
+                              p("eixo_inclinado", "Inclinado", "inserir_eixo"))),
     ))
     modificar = AbaRibbon("Modificar", (
         historico,
@@ -160,16 +198,23 @@ OPCOES_FERRO = ("bitola", "aco", "marca", "quantidade", "gancho_inicio", "gancho
                 "pino")
 
 
+from estructo_ui.folha.capturas_editor import CapturasEditor  # noqa: E402
 from estructo_ui.folha.edicao_laje import EdicaoLaje  # noqa: E402
 
 
-class EdicaoDocumento(EdicaoLaje):
+class EdicaoDocumento(CapturasEditor, EdicaoLaje):
     """Mixin de um QDialog com `self.vista` (VistaDocumento). `montar_edicao` põe as barras no layout da janela."""
     TITULO_CONFIRMAR = "Editor de detalhe"
 
     def montar_edicao(self, coluna: QVBoxLayout, topo: QHBoxLayout, extra_desfazer=()) -> None:
         """Níveis no fim de `topo`; depois, em `coluna`: ferramentas, ferros, o desenho com a conferência ao lado,
         o pedido do comando e a mensagem. `self.vista` já existe."""
+        # pedido do Eng. Rodrigo (23/11/2026): ao abrir, só os níveis dos ferros e o da distribuição ficam destravados;
+        # os travados mantêm as cores (não esmaecem), o editor de armaduras mostra o desenho como ele é
+        cd.aplicar(self.vista.doc, cd.travar_niveis_do_editor(self.vista.doc))
+        self.vista.esmaecer_travados = False
+        self.vista.so_armaduras = any(o.ferro is not None for o in self.vista.doc.objetos)
+        self.vista.redesenhar()
         topo.addWidget(QLabel("Nível"))
         self.nivel = QComboBox()
         self.nivel.setObjectName("nivelCorrente")
@@ -211,6 +256,7 @@ class EdicaoDocumento(EdicaoLaje):
                  "opcoes_ferro": self.escolher_opcoes_ferro, "editar_ferro": self.editar_ferro_selecionado,
                  "escolher_alojamento": self.escolher_alojamento, "adicionar_grampo": self.adicionar_grampo,
                  "verificar_secao": self.verificar_secao, "efeitos_locais": self.efeitos_locais,
+                 "multiplicador": self.pedir_multiplicador, "duplicar_ferro": self.duplicar_ferro_selecionado,
                  **self.acoes_laje(),
                  "prot_restaurar_cabo": lambda: self.pedir_protensao({"tipo": "restaurar_cabo"}),
                  "prot_restaurar_detalhe": lambda: self.pedir_protensao({"tipo": "restaurar_detalhe"}),
@@ -243,12 +289,19 @@ class EdicaoDocumento(EdicaoLaje):
 
         self.vista.documentoMudou.connect(self._listar_niveis)
         self.vista.ferroDuploClique.connect(self.editar_forma_ferro)
+        self.vista.textoDuploClique.connect(self.editar_texto)
+        self.vista.duplicarPedido.connect(self.duplicar_ferro)
         self.vista.pedidoMudou.connect(self._mostrar_pedido)
         self.vista.comandoRecusado.connect(lambda m: self.mensagem.setText(m))
         # P.3g3: conferência contínua dos ferros ao lado do desenho, refeita a cada mudança do documento
         meio = QHBoxLayout()
         meio.addWidget(self.vista, 1)
         lateral = QVBoxLayout()
+        # pedido do Eng. Rodrigo (23/11/2026): as propriedades do selecionado na barra lateral, editáveis na hora
+        from estructo_ui.folha.propriedades_editor import PainelPropriedades
+        self.propriedades = PainelPropriedades(self.vista, self)
+        self.propriedades.setMaximumWidth(280)
+        lateral.addWidget(self.propriedades)
         self.titulo_conferencia = QLabel("Conferência")
         self.titulo_conferencia.setObjectName("tituloConferencia")
         lateral.addWidget(self.titulo_conferencia)
@@ -264,7 +317,11 @@ class EdicaoDocumento(EdicaoLaje):
 
         self.pedido = QLabel("Selecionar")
         self.pedido.setObjectName("pedidoComando")
-        coluna.addWidget(self.pedido)
+        # pedido do comando à esquerda e as capturas do modelador à direita (Eng. Rodrigo, 23/11/2026)
+        linha_pedido = QHBoxLayout()
+        linha_pedido.addWidget(self.pedido, 1)
+        self.montar_capturas(linha_pedido)
+        coluna.addLayout(linha_pedido)
         self.mensagem = QLabel("")
         self.mensagem.setObjectName("mensagemEditorDetalhe")
         self.mensagem.setWordWrap(True)
@@ -276,6 +333,23 @@ class EdicaoDocumento(EdicaoLaje):
             self.usar(FERRAMENTA_DO_ID[local])
         elif local in acoes:
             acoes[local]()
+
+    def pedir_multiplicador(self) -> bool:
+        """«Multiplicador» do ribbon: quantas vezes o detalhe vale; «(xN)» ao lado do título e a tabela vezes N."""
+        from PySide6.QtWidgets import QInputDialog
+        n, ok = QInputDialog.getInt(self, "Multiplicador", "Quantas vezes o detalhe se repete (1 tira o texto):",
+                                    int(getattr(self.vista.doc, "multiplicador", 1) or 1), 1, 999)
+        return bool(ok) and self.vista.comando_documento(cd.definir_multiplicador, int(n))
+
+    def editar_texto(self, ident: str) -> bool:
+        """Duplo clique num texto: troca o texto (o multiplicador «(xN)» muda a tabela junto)."""
+        o = next((x for x in self.vista.doc.objetos if x.id == ident), None)
+        if o is None or o.anotacao is None:
+            return False
+        novo = self.perguntar_texto("Editar texto", o.anotacao.texto)
+        if novo is None or not novo.strip() or novo == o.anotacao.texto:
+            return False
+        return self.vista.comando_documento(cd.editar_anotacao, ident, texto=novo)
 
     def editar_ferro_selecionado(self) -> bool:
         """«Editar ferro» do ribbon: a janela da forma real do ferro selecionado (a mesma do duplo clique)."""
@@ -377,6 +451,49 @@ class EdicaoDocumento(EdicaoLaje):
         return numero is not None and self.vista.comando(cd.trocar_nivel, numero)
 
     # --- ações -----------------------------------------------------------------------------------------------------
+    def _opcoes_da_anotacao(self, nome: str) -> dict | None:
+        """O que a planta pergunta numa janela, perguntado antes do primeiro clique (as anotações do modelador no
+        editor, 23/11/2026); cancelado: None. Os campos do estilo de anotação padrão vêm junto."""
+        from estructo.desenho import estilos_anotacao as ea
+        tipo = {"Texto com chamada": "Chamada", "Tag": "Tag", "Nota": "Nota", "Título": "Título"}.get(nome)
+        campos = dict(ea.campos_para_desenho(ea.ler(None), tipo)) if tipo in ea.TIPOS else {}
+        if nome in PEDEM_TEXTO or tipo in ("Chamada", "Tag"):
+            texto = self.perguntar_texto(nome)
+            if texto is None:
+                return None
+            campos["texto"] = texto
+        elif nome == "Nuvem de revisão":
+            texto = self.perguntar_linha("Nuvem de revisão", "Revisão (pode ficar vazio):")
+            if texto is None:
+                return None
+            campos.update(texto=texto, altura_texto=3.0)
+        elif nome == "Inclinação":
+            texto = self.perguntar_linha("Inclinação", "Texto de cima (ex.: i = 1 %):")
+            if texto is None:
+                return None
+            campos["texto"] = texto
+        elif nome in ("Hachura por contorno", "Hachura retangular"):
+            resposta = self.perguntar_hachura()
+            if resposta is None:
+                return None
+            campos.update(resposta)
+        return campos
+
+    def perguntar_linha(self, titulo: str, rotulo: str, atual: str = "") -> str | None:
+        """Uma linha de texto (pode ficar vazia); cancelado: None (gancho dos testes)."""
+        from PySide6.QtWidgets import QInputDialog
+        texto, ok = QInputDialog.getText(self, titulo, rotulo, text=atual)
+        return texto.strip() if ok else None
+
+    def perguntar_hachura(self) -> dict | None:
+        """A janela da hachura do modelador (padrão, escala, ângulo, cores, transparências, fundo); cancelada: None."""
+        from estructo_ui.janelas.hachura import JanelaHachura
+        janela = JanelaHachura(getattr(self, "_ultima_hachura", None), (), self)
+        if not janela.exec():
+            return None
+        self._ultima_hachura = janela.campos()
+        return dict(self._ultima_hachura)
+
     def usar(self, nome: str) -> bool:
         """Liga a ferramenta (o Texto pergunta o texto antes do ponto)."""
         opcoes = {}
@@ -386,6 +503,14 @@ class EdicaoDocumento(EdicaoLaje):
                 self.botao_selecionar.setChecked(True)
                 return False
             opcoes["texto"] = texto
+        extra = self._opcoes_da_anotacao(nome)
+        if extra is None:
+            self.botao_selecionar.setChecked(True)
+            return False
+        opcoes.update(extra)
+        usuario = cd.nivel_do_usuario(self.vista.doc) if getattr(self.vista, "so_armaduras", False) else None
+        if usuario is not None and nome in DESENHO_A_MAO:          # o desenho à mão vai ao nível dele (23/11/2026)
+            opcoes["nivel"] = usuario
         if nome in BOTOES_FERRO:
             opcoes.update({k: v for k, v in self.opcoes_ferro.items() if k in OPCOES_FERRO})
         if nome == "Furo na viga":
@@ -517,6 +642,41 @@ class EdicaoDocumento(EdicaoLaje):
                 return p, v
         return None, None
 
+    def duplicar_ferro_selecionado(self) -> bool:
+        sel = [o.id for o in self.vista.doc.objetos if o.id in set(self.vista.selecionados) and o.ferro is not None]
+        if len(sel) != 1:
+            self.mensagem.setText("Duplicar ferro: selecione um ferro só")
+            return False
+        return self.duplicar_ferro(sel[0])
+
+    def duplicar_ferro(self, ident: str) -> bool:
+        """«Duplicar» (pedido do Eng. Rodrigo, 23/11/2026 12h58–13h00): na viga, a cópia entra na armação (outra barra
+        igual) e o detalhe se refaz pelo cálculo, com a cópia na fila de cima ou de baixo e na seção transversal; nos
+        outros detalhes, a cópia vai uma fila para fora (0,9 cm de papel), com a posição nova."""
+        from estructo.vigas import armacao as am
+        from estructo.vigas import juncao
+        from estructo.desenho.ferramentas_ferro import categoria_do_ferro
+        o = next((x for x in self.vista.doc.objetos if x.id == ident and x.ferro is not None), None)
+        if o is None:
+            return False
+        _pav, viga = self._viga_do_detalhe()
+        if viga is not None:
+            f = o.ferro
+            xs = [float(p[0]) for p in f.pontos]
+            negativo = categoria_do_ferro(self.vista.doc, f).endswith("negativo")
+            face = am.SUPERIOR if negativo else am.INFERIOR
+            self.juntar_pedido = juncao.especificacao_duplicar(face, (min(xs), max(xs), float(f.bitola)))
+            if hasattr(self, "accept"):
+                self.accept()
+            return True
+        pts = [tuple(map(float, q)) for q in o.ferro.pontos]
+        i = max(range(len(pts) - 1), key=lambda k: (pts[k + 1][0] - pts[k][0]) ** 2 + (pts[k + 1][1] - pts[k][1]) ** 2)
+        (x0, y0), (x1, y1) = pts[i], pts[i + 1]
+        lado = max(((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5, 1e-9)
+        passo = cd.PASSO_FILA_MM * float(self.vista.doc.escala) / 1000.0
+        dx, dy = (y1 - y0) / lado * passo, -(x1 - x0) / lado * passo       # uma fila abaixo do trecho reto
+        return self.vista.comando_documento(cd.duplicar_ferros, [ident], dx, dy)
+
     def ferros_juntados(self, modo: str, ids) -> bool:
         """«Juntar ferros»/«Agrupar» num detalhe de viga (pedido do Eng. Rodrigo, 23/11/2026): a edição vai para a
         viga (face, trecho e bitola das duas barras) e quem abriu o editor refaz a armação e o desenho pelo cálculo
@@ -524,13 +684,13 @@ class EdicaoDocumento(EdicaoLaje):
         from estructo.vigas import armacao as am
         from estructo.vigas import juncao
         _pav, viga = self._viga_do_detalhe()
-        topo = self.vista.doc.aplicacao["elevacao_topo"]
+        from estructo.desenho.ferramentas_ferro import categoria_do_ferro
         barras = []
         for i in ids[:2]:
             f = next(o for o in self.vista.doc.objetos if o.id == i).ferro
             xs = [float(p[0]) for p in f.pontos]
-            ys = [float(p[1]) for p in f.pontos]
-            face = am.SUPERIOR if min(ys) > topo else am.INFERIOR
+            # a face pelo trecho reto mais longo: a perna do negativo pode descer abaixo do topo (23/11/2026)
+            face = am.SUPERIOR if categoria_do_ferro(self.vista.doc, f).endswith("negativo") else am.INFERIOR
             barras.append((face, (min(xs), max(xs), float(f.bitola))))
         if barras[0][0] != barras[1][0]:
             self.mensagem.setText("Juntar ferros: só ferros da mesma face (em cima ou embaixo)")

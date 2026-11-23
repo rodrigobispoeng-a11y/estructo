@@ -83,6 +83,19 @@ def parametros_da_viga(projeto, edificio, pavimento, viga) -> dm.ParametrosViga:
     return dm.ParametrosViga(fck=float(edificio.fck_do_pavimento(pavimento)), cobrimento=c)
 
 
+def parametros_armacao(projeto, edificio, viga) -> am.ParametrosArmacao:
+    """O tipo do estribo da viga e a abertura do vibrador dos critérios (D-522: diâmetro da agulha em mm, só a face de
+    cima por padrão)."""
+    from estructo import criterios as cr
+    crit = getattr(projeto, "criterios", ()) or ()
+
+    def v(chave):
+        return cr.valor_efetivo(chave, crit, edificio.norma, edificio=edificio.id, elemento=viga.id).valor
+    return am.ParametrosArmacao(tipo_estribo=getattr(viga, "tipo_estribo", "Automático"),
+                                vibrador=float(v("vigas_diametro_vibrador")) / 10.0,
+                                vibrador_todas_as_faces=bool(v("vigas_vibrador_todas_as_faces")))
+
+
 class _SemCobrimento:
     cobrimento = None
 
@@ -129,8 +142,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                 vp.esforco = esf.em_verdadeira_grandeza(vp.esforco, 1.0 / math.cos(vp.entrada.inclinacao))
             par = parametros_da_viga(projeto, edificio, pav, v)
             vp.dimensionamento = dm.dimensionar_viga(vp.entrada, vp.esforco, par)
-            vp.armacao = am.armar_viga(vp.dimensionamento,
-                                       am.ParametrosArmacao(tipo_estribo=getattr(v, "tipo_estribo", "Automático")))
+            vp.armacao = am.armar_viga(vp.dimensionamento, parametros_armacao(projeto, edificio, v))
             if getattr(v, "edicoes_armadura", None):           # «Juntar ferros»/«Agrupar» do editor (23/11/2026)
                 from estructo.vigas import juncao
                 vp.armacao, avisos_juncao = juncao.aplicar(vp.armacao, vp.dimensionamento, v.edicoes_armadura)

@@ -59,7 +59,8 @@ def test_viga_igual_a_lisa_com_o_topo_deslocado():
     esc, ap, par, c = _caso("Espinha de peixe", degraus_com_espelho=True)
     arm = el.armar(esc, c, par, ap, 25.0)
     lisa = el.armar(dataclasses.replace(esc, tipo="Lisa", espessura=0.40, largura=0.20), c, par, ap, 25.0)
-    assert _p(arm, "viga inferior").pontos == lisa.peca("inferior").pontos
+    # os ganchos das pontas ficam no concreto da viga (23/11, «essa dobra para baixo está errada»): só o miolo é o da lisa
+    assert _p(arm, "viga inferior").pontos[1:-1] == lisa.peca("inferior").pontos[1:-1]
 
 
 @pytest.mark.parametrize("tipo,extra", [("Espinha de peixe", {}), ("Balanço", {}),

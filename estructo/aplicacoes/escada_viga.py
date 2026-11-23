@@ -141,4 +141,49 @@ def armar(escada, cobrimento: float, par: el.ParametrosEscada, apoios, fck: floa
     arm.geo = {"rotina": r, "delta": delta, "tg": tg, "u": u, "bv": bv, "hv": hv, "faixa": (yv0, yv1), "s_k": s_k,
                "e": e, "p": p, "n": n, "km": km, "sm": sm, "T": T, "zt": zt, "zb": zb, "q_degrau": q_d,
                "k_dist": k_dist, "ad": ad, "espelho": es.com_espelho(escada)}
+    _ganchos_no_concreto(arm, apoios)
     return arm
+
+
+def _cruzamentos(polis, s):
+    zs = []
+    for pol in polis:
+        for (ax, az), (bx, bz) in zip(pol, pol[1:] + pol[:1]):
+            if abs(bx - ax) > 1e-12 and min(ax, bx) - 1e-9 <= s <= max(ax, bx) + 1e-9:
+                zs.append(az + (s - ax) * (bz - az) / (bx - ax))
+    return zs
+
+
+def _ganchos_no_concreto(arm, apoios) -> None:
+    """Os ganchos das pontas das barras da viga terminam a c da face do concreto (pedido do Eng. Rodrigo, 23/11/2026:
+    «essa dobra para baixo está errada»: com a viga de apoio mais baixa que a inclinada, o gancho de h_v − 2c saía do
+    concreto). O comprimento volta a ser a soma dos trechos."""
+    from estructo.aplicacoes import escada_viga_desenho as evd
+    polis = [evd._faixa_da_viga(arm, apoios)] + [list(a.retangulo()) for a in apoios]
+    c = arm.cobrimento
+    novas = []
+    for p in arm.pecas:
+        pts = [list(q) for q in p.pontos]
+        if p.familia.startswith("viga") and len(pts) >= 3:
+            for i, j in ((0, 1), (-1, -2)):
+                e_, n_ = pts[i], pts[j]
+                if abs(e_[0] - n_[0]) > 1e-6:
+                    continue
+                zs = _cruzamentos(polis, e_[0])
+                if not zs:
+                    continue
+                hk = abs(n_[1] - e_[1])
+                if e_[1] < n_[1]:
+                    lim = min(zs) + c
+                    if e_[1] < lim - 1e-4:
+                        # não cabe para baixo: o gancho vira para cima, no concreto (como o do pé da principal), se
+                        # couber mais para cima do que para baixo
+                        cima, baixo = max(zs) - c - n_[1], n_[1] - lim
+                        e_[1] = n_[1] + min(hk, cima) if cima > baixo else lim
+                else:
+                    e_[1] = min(e_[1], max(zs) - c)
+            pts_t = tuple((round(x, 6), round(z, 6)) for x, z in pts)
+            if pts_t != p.pontos:
+                p = dataclasses.replace(p, pontos=pts_t, comprimento_cm=_trechos_cm(pts_t))
+        novas.append(p)
+    arm.pecas = novas

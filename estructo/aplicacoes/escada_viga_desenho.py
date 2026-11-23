@@ -57,6 +57,13 @@ def _faixa_da_viga(arm, apoios=()):
         return dl + s * tg - hv * u
 
     p0 = (r["xi"], ti - hv) if r["temPI"] else (x0, fundo(x0))
+    # embaixo, sem patamar, a viga é cortada na horizontal no fundo da viga de apoio (pedido de 23/11/2026)
+    corte_pe = None
+    if not r["temPI"] and vi is not None:
+        zf = vi.z_topo - vi.altura
+        if fundo(x0) < zf - 1e-9:
+            corte_pe = zf
+            p0 = ((zf - dl + hv * u) / tg, zf)
     p1 = (r["xs"], ne - hv) if r["temPS"] else (Xe, fundo(Xe))
     pts = [p0, p1]
     if r["temPS"]:
@@ -71,6 +78,8 @@ def _faixa_da_viga(arm, apoios=()):
         pts += [((ti - dl) / tg, ti), (x0, ti)]
     else:
         pts += [(x0, top(x0))]
+    if corte_pe is not None:
+        pts.append((x0, corte_pe))
     return pts
 
 
@@ -117,7 +126,8 @@ def corte_aa(d, arm, apoios) -> None:
     def fundo(s):
         return g["delta"] + s * g["tg"] - g["hv"] * g["u"]
 
-    k1, k2 = (0.0, fundo(0.0)), (L, fundo(L))
+    s1_ = max(0.0, faixa[0][0])                         # o fundo inclinado começa no corte do pé
+    k1, k2 = (s1_, fundo(s1_)), (L, fundo(L))
     D = 4.2 * t
     pa, pc = (k1[0] + dirv[0] * D, k1[1] + dirv[1] * D), (k2[0] + dirv[0] * D, k2[1] + dirv[1] * D)
     d._faixa(k1, k2, pa, pc, dirv, f"N{est.marca} ø {est.bitola:g} C/{est.espacamento * 100:g}")

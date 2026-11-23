@@ -722,6 +722,11 @@ class HistoricoDocumento:
         return dif
 
 
+# os campos a mais do ferro de laje na mesma janela do ferro (pedido do Eng. Rodrigo, 22/11/2026)
+CAMPOS_LAJE = ("grupos", "nervura", "dobra_suspensao", "faixa_desenhada", "cotar_ponta", "comprimento_variavel",
+               "alternancia", "texto_adicional")
+
+
 def _editar_forma_ferro_so(doc: dd.DocumentoDesenho, ident: str, bitola: float | None = None, aco: str | None = None,
                        medidas: dict | None = None, dobras: list | None = None, deslocar=None,
                        **campos) -> DiferencaDocumento:
@@ -736,7 +741,7 @@ def _editar_forma_ferro_so(doc: dd.DocumentoDesenho, ident: str, bitola: float |
     (_, obj), = _escolhidos(doc, [ident])
     if obj.ferro is None:
         raise ComandoRecusado("o objeto não é um ferro")
-    estranhos = set(campos) - {"marca", "quantidade", "faixa", "pino"}
+    estranhos = set(campos) - {"marca", "quantidade", "faixa", "pino", *CAMPOS_LAJE}
     if estranhos:
         raise ComandoRecusado(f"a janela do ferro não troca {', '.join(sorted(estranhos))}")
     try:

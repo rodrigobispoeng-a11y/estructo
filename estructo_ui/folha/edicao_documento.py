@@ -443,7 +443,10 @@ class EdicaoDocumento(EdicaoLaje):
         """A janela da forma real do ferro (duplo clique); None = cancelou. Gancho dos testes."""
         from estructo_ui.janelas.forma_ferro import JanelaFormaFerro
         tipos, atual = self.tipos_de_estribo()
-        j = JanelaFormaFerro(ferro, self, tipos_estribo=tipos, tipo_estribo=atual, niveis=self.niveis_do_ferro(ferro))
+        # ferro de laje: a mesma janela, com os campos do TQS a mais na barra lateral (Eng. Rodrigo, 22/11/2026)
+        laje = getattr(self.vista.doc, "tipo", "") == "armadura_laje" and not ferro.esquematico
+        j = JanelaFormaFerro(ferro, self, tipos_estribo=tipos, tipo_estribo=atual, niveis=self.niveis_do_ferro(ferro),
+                             laje=laje)
         return j.valores() if j.exec() else None
 
     def niveis_do_ferro(self, ferro):
@@ -1111,8 +1114,6 @@ class EdicaoDocumento(EdicaoLaje):
             return False
         if self._viga_do_detalhe()[1] is not None and (pele := self._pele_da_marca(o.ferro.marca)) is not None:
             return self.editar_armadura_lateral(pele)        # pele: a janela da armadura lateral (23/11/2026)
-        if getattr(self.vista.doc, "tipo", "") == "armadura_laje" and not o.ferro.esquematico:
-            return self.editar_ferro_laje(o)                 # «Dados de armadura de flexão» (22/11/2026)
         valores = self.perguntar_forma_ferro(o.ferro)
         if valores is None:
             return False
@@ -1125,5 +1126,5 @@ class EdicaoDocumento(EdicaoLaje):
             return True
         feito = self.vista.comando_documento(cd.editar_forma_ferro, ident, **valores)
         if feito:
-            self.mensagem.setText(f"N{valores['marca']}: ferro alterado")
+            self.mensagem.setText(f"N{valores.get('marca', o.ferro.marca)}: ferro alterado")
         return feito

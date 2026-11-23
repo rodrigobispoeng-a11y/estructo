@@ -63,21 +63,26 @@ def test_ferro_reto_ganha_dobra_a_esquerda_do_sentido():
     assert c["pontos"][0] == pytest.approx((-0.07, 5.0))     # barra em +y: à esquerda é −x (a positiva do TQS)
 
 
-def test_janela_e_duplo_clique_no_editor(qtbot):
+def test_campos_de_laje_na_janela_comum_do_ferro(qtbot):
+    """Pedido de 23/11/2026: sem editor próprio; os campos da laje entram na barra lateral da janela do ferro."""
     from estructo.aplicacoes import laje_desenho as ld
     from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
-    from estructo_ui.janelas.ferro_laje import DialogoFerroLaje
-    dlg = DialogoFerroLaje(fl.dados(_u()), _u().faixa, 3)
+    from estructo_ui.janelas.forma_ferro import JanelaFormaFerro
+    dlg = JanelaFormaFerro(_u(), laje=True)
     qtbot.addWidget(dlg)
-    assert dlg.total.text() == "342,0 cm"
+    c = dlg.laje
+    assert c is not None and c.quantidade.value() == 24
     dlg.espacamento.setValue(15.0)
-    dlg.recalcular_quantidade()
-    assert dlg.quantidade.value() == 20                    # (300 − 15)/15 = 19 intervalos → 20
-    dlg.quantidade.setValue(25)
-    dlg.recalcular_espacamento()
+    c.recalcular_quantidade()
+    assert c.quantidade.value() == 20                     # (300 − 15)/15 = 19 intervalos → 20
+    c.quantidade.setValue(25)
+    c.recalcular_espacamento()
     assert dlg.espacamento.value() == pytest.approx(12.0)
-    dlg.dobra2_d.setValue(8.0)
-    assert dlg.total.text() == "350,0 cm" and "Dobra dupla à direita" in dlg.descricao.toPlainText()
+    c.texto.setText("(alternado)")
+    c.opcoes["nervura"].setChecked(True)
+    v = c.valores(_u(), 0.12)
+    assert v["faixa"] == [(1.0, -1.0), (1.0, 2.0), 0.12, 25] and v["texto_adicional"] == "(alternado)" and v["nervura"]
+    assert JanelaFormaFerro(_u()).laje is None             # vigas, sapatas e pilares sem os campos
 
     o = dc.ObjetoDesenho(ld.N_FERRO, ferro=_u())
     doc = dc.DocumentoDesenho(tipo="armadura_laje", nome="Térreo - Armadura positiva", objetos=[o],
@@ -85,14 +90,12 @@ def test_janela_e_duplo_clique_no_editor(qtbot):
     doc.aplicacao = {"tipo": "laje", "lajes": [], "face": "inferior", "formato": ld.FORMATO_LAJE}
     j = JanelaDocumentoProjeto(doc)
     qtbot.addWidget(j)
-    novo = fl.dados(o.ferro)
-    novo.dobra_d_cm, novo.texto_adicional = 30.0, "ALT"
-    j.perguntar_ferro_laje = lambda _f: novo
+    j.perguntar_forma_ferro = lambda _f: {"texto_adicional": "ALT", "faixa": [(1.0, -1.0), (1.0, 2.0), 0.15, 20]}
     assert j.editar_forma_ferro(o.id)
     f2 = next(x for x in j.vista.doc.objetos if x.id == o.id).ferro
-    assert f2.pontos[-1] == pytest.approx((3.0, 0.30)) and f2.texto_adicional == "ALT" and f2.comprimento_cm == 351
+    assert f2.texto_adicional == "ALT" and f2.faixa[2:] == [0.15, 20]
     j.vista.desfazer()
-    assert next(x for x in j.vista.doc.objetos if x.id == o.id).ferro.pontos[-1] == pytest.approx((3.0, 0.21))
+    assert next(x for x in j.vista.doc.objetos if x.id == o.id).ferro.texto_adicional == ""
 
 
 def test_dividir_com_traspasse_e_unir_de_volta():

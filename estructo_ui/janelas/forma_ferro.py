@@ -444,7 +444,7 @@ class JanelaFormaFerro(QDialog):
     """`ferro`: o `ferro_desenho.Ferro` do duplo clique. `valores()` devolve os campos para `editar_forma_ferro`."""
 
     def __init__(self, ferro, parent=None, tipos_estribo=None, tipo_estribo: str | None = None,
-                 niveis=None) -> None:
+                 niveis=None, laje: bool = False) -> None:
         super().__init__(parent)
         self.setObjectName("janelaFormaFerro")
         self.setWindowTitle(f"Editar ferro N{ferro.marca}")
@@ -561,6 +561,10 @@ class JanelaFormaFerro(QDialog):
         self.erro.setStyleSheet("color:#C62828;")
         lado = QVBoxLayout()
         lado.addWidget(caixa_barra)
+        self.laje = None
+        if laje:                                  # ferro de laje: os campos do TQS na mesma janela (22/11/2026)
+            self.laje = CamposLaje(ferro, self.espacamento)
+            lado.addWidget(self.laje)
         lado.addWidget(caixa_trechos)
         lado.addWidget(self.tirar_dobra)
         lado.addWidget(self.resumo)
@@ -857,6 +861,92 @@ class JanelaFormaFerro(QDialog):
             esp = round(self.espacamento.value() / 100.0, 4)
             if abs(self.espacamento.value() - round(f.faixa[2] * 100, 1)) > 1e-9:    # só se o campo mudou
                 v["faixa"] = [f.faixa[0], f.faixa[1], esp]
+        elif self.quantidade.value() != f.quantidade:
+            v["quantidade"] = self.quantidade.value()
+        if self.laje is not None:
+            v.update(self.laje.valores(f, round(self.espacamento.value() / 100.0, 4)))
+        return v
+
+
+class CamposLaje(QGroupBox):
+    """Os campos do ferro de laje na barra lateral da janela do ferro (os da janela «Dados de armadura de flexão» do
+    TQS, pedido do Eng. Rodrigo de 22/11/2026): quantidade × grupos da faixa com Recalcular, ferro em nervura, dobra de
+    suspensão, cotar faixa e ponta, comprimento variável, fator de alternância e texto adicional
+    (`estructo.lajes.ferro_laje`)."""
+
+    def __init__(self, ferro, espacamento: QDoubleSpinBox, parent=None) -> None:
+        from PySide6.QtWidgets import QCheckBox, QLineEdit, QPushButton
+        from estructo.lajes import ferro_laje as fl
+        super().__init__("Laje", parent)
+        self.setObjectName("camposLajeFormaFerro")
+        self.faixa, self.espacamento = ferro.faixa, espacamento
+        d = fl.dados(ferro)
+        form = QFormLayout(self)
+        linha = QHBoxLayout()
+        self.quantidade = QSpinBox()
+        self.quantidade.setObjectName("quantidadeLaje")
+        self.quantidade.setRange(1, 9999)
+        self.quantidade.setValue(int(d.quantidade))
+        self.grupos = QSpinBox()
+        self.grupos.setObjectName("gruposLaje")
+        self.grupos.setRange(1, 99)
+        self.grupos.setValue(int(d.grupos))
+        linha.addWidget(self.quantidade)
+        linha.addWidget(QLabel("X"))
+        linha.addWidget(self.grupos)
+        form.addRow("Quantidade", linha)
+        if ferro.faixa is not None:
+            botoes = QHBoxLayout()
+            self.recalc_qtd = QPushButton("Recalcular quantidade")
+            self.recalc_qtd.setObjectName("recalcularQuantidade")
+            self.recalc_s = QPushButton("Recalcular espaçamento")
+            self.recalc_s.setObjectName("recalcularEspacamento")
+            self.recalc_qtd.clicked.connect(self.recalcular_quantidade)
+            self.recalc_s.clicked.connect(self.recalcular_espacamento)
+            botoes.addWidget(self.recalc_qtd)
+            botoes.addWidget(self.recalc_s)
+            form.addRow(botoes)
+        self.opcoes = {}
+        for chave, rotulo, valor in (("nervura", "Ferro em nervura", d.nervura),
+                                     ("dobra_suspensao", "Dobra de suspensão", d.dobra_suspensao),
+                                     ("faixa_desenhada", "Cotar faixa de distribuição", d.cotar_faixa),
+                                     ("cotar_ponta", "Cotar ponta do ferro", d.cotar_ponta),
+                                     ("comprimento_variavel", "Comprimento variável", d.comprimento_variavel)):
+            c = QCheckBox(rotulo)
+            c.setObjectName(f"{chave}Laje")
+            c.setChecked(bool(valor))
+            form.addRow(c)
+            self.opcoes[chave] = c
+        self.alternancia = QDoubleSpinBox()
+        self.alternancia.setObjectName("fatorAlternancia")
+        self.alternancia.setDecimals(2)
+        self.alternancia.setRange(0.0, 1.0)
+        self.alternancia.setValue(d.alternancia)
+        form.addRow("Fator de alternância", self.alternancia)
+        self.texto = QLineEdit(d.texto_adicional)
+        self.texto.setObjectName("textoAdicional")
+        form.addRow("Texto adicional", self.texto)
+
+    def recalcular_quantidade(self) -> None:
+        from estructo.lajes import ferro_laje as fl
+        self.quantidade.setValue(fl.quantidade_na_faixa(self.faixa, self.espacamento.value() / 100))
+
+    def recalcular_espacamento(self) -> None:
+        from estructo.lajes import ferro_laje as fl
+        self.espacamento.setValue(fl.espacamento_na_faixa(self.faixa, self.quantidade.value()) * 100)
+
+    def valores(self, f, s: float) -> dict:
+        v = {k: c.isChecked() for k, c in self.opcoes.items() if c.isChecked() != bool(getattr(f, k))}
+        if abs(self.alternancia.value() - float(f.alternancia)) > 1e-9:
+            v["alternancia"] = self.alternancia.value()
+        if self.texto.text().strip() != (f.texto_adicional or ""):
+            v["texto_adicional"] = self.texto.text().strip()
+        if self.grupos.value() != int(f.grupos or 1):
+            v["grupos"] = self.grupos.value()
+        if f.faixa is not None:
+            n0 = int(f.faixa[3]) if len(f.faixa) > 3 else None
+            if self.quantidade.value() != n0 or abs(s - float(f.faixa[2])) > 1e-9:
+                v["faixa"] = [f.faixa[0], f.faixa[1], s, self.quantidade.value()]
         elif self.quantidade.value() != f.quantidade:
             v["quantidade"] = self.quantidade.value()
         return v

@@ -1,0 +1,253 @@
+"""W.6 (fatia 1, 23/11/2026): tabela de protensão e resumo de protensão da prancha. Sem Qt.
+
+O conteúdo é o da tabela de protensão do TQS (PRO####T, lida pelo VigaCalc em `protensao_tqs.ler_tabela`): aço; por
+cabo, cordoalhas e Ø, quantidade de cabos, comprimento unitário e total, ancoragens ativas (A), passivas (P) e
+intermediárias (I), alongamento na ponta inicial e na final; e o resumo de protensão (Ø, comprimento, massa por metro,
+peso, peso + 4 % e as ancoragens). O desenho segue o módulo único das tabelas da família (`tabela_aco`): largura de
+110 mm, linhas de 3,5 mm, cabeçalho e títulos com 2,5 mm e valores com 2,0 mm, em Romans, centralizados na coluna.
+
+Hipóteses (D-533, adotadas e marcadas como tal):
+- comprimento de cada cordoalha = comprimento desenvolvido da camada entre as faces + `PONTA_PROTENSAO` em cada ponta
+  ativa (a «ponta para protensão» > 40 cm do detalhe genérico das ancoragens do escritório);
+- alongamento teórico de cada ponta ativa = ∫ P(x) dx / (Ep · Ap), com a força após o atrito e antes da acomodação das
+  cunhas (NBR 6118:2023, 9.6.3.3.2.2: P(x) = Pi · e^−(μ·Σα + k·x)), até o ponto em que a força da outra ponta passa a
+  governar (protensão nas duas pontas);
+- massa linear da monocordoalha engraxada Ø12,7 = 0,890 kgf/m (a do resumo de protensão do TQS); peso + 4 %, como lá.
+
+Unidades: comprimentos em m, alongamentos em mm, pesos em kgf, como na tabela do TQS.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import asdict, dataclass
+
+import numpy as np
+
+PONTA_PROTENSAO = 0.40          # m por ponta ativa (hipótese D-533)
+MASSA_LINEAR = {12.7: 0.890}    # kgf/m, monocordoalha engraxada (hipótese D-533)
+ACRESCIMO_PESO = 0.04           # «kgf+4%» do resumo do TQS
+TIPO = "Monocordoalhas não aderentes"
+
+
+@dataclass
+class LinhaCabo:
+    cabo: str                   # "C1"
+    cordoalhas: int             # por cabo
+    diametro: float             # mm
+    quantidade: int             # cabos iguais
+    unitario: float             # m, comprimento médio de uma cordoalha
+    total: float                # m, todas as cordoalhas da linha
+    ativas: int
+    passivas: int
+    intermediarias: int
+    along_ini: float            # mm
+    along_fim: float            # mm
+
+    def como_dict(self) -> dict:
+        return asdict(self)
+
+
+def _comprimento(pontos_cm) -> float:
+    return sum(math.hypot(xb - xa, yb - ya) for (xa, ya), (xb, yb) in zip(pontos_cm, pontos_cm[1:])) / 100.0
+
+
+def ancoragens(det, aj) -> tuple[int, int]:
+    """(ativas, passivas) nas duas pontas: o tipo de cada camada (`tipos_ancoragem`) vezes as placas dela (uma
+    cordoalha por placa)."""
+    from estructo.protensao.vigacalc import protensao_detalhe as pdet
+    a = p = 0
+    for ponta, arr in (("ini", det.arranjo_inicio), ("fim", det.arranjo_fim)):
+        tipos = pdet.tipos_ancoragem(det, aj, ponta)
+        for camada, t in zip(arr.camadas, tipos):
+            k = sum(1 for _z, o in arr.placas if round(o, 2) == camada)
+            a += k if t == "A" else 0
+            p += k if t == "P" else 0
+    return a, p
+
+
+def alongamentos(dimensionamento, ext_ini: float = 0.0, ext_fim: float = 0.0) -> tuple[float, float]:
+    """(ini, fim) em mm por cordoalha: ∫ P dx / (Ep·Ap) da ponta ativa até onde a outra ponta passa a governar.
+    `ext_ini`/`ext_fim` (m): trecho reto do eixo do apoio extremo até a face, com a força da ponta."""
+    r = dimensionamento
+    par = r.par
+    x = np.asarray(r.perdas.x, float)
+    p = np.asarray(r.perdas.p_atrito, float)                  # kN por cordoalha, após o atrito
+    rigidez = par.ep * par.ap / 10.0                          # kN: Ep (MPa) · Ap (cm²) = Ep/10 (kN/cm²) · Ap
+    if par.ativa == "ini":
+        corte = len(x) - 1
+    elif par.ativa == "fim":
+        corte = 0
+    else:                                                     # nas duas: o mínimo da força é o encontro
+        corte = int(np.argmin(p))
+    ini = fim = 0.0
+    if par.ativa in ("ini", "ambas"):
+        ini = (float(np.trapezoid(p[:corte + 1], x[:corte + 1])) + p[0] * ext_ini) / rigidez * 1000.0
+    if par.ativa in ("fim", "ambas"):
+        fim = (float(np.trapezoid(p[corte:], x[corte:])) + p[-1] * ext_fim) / rigidez * 1000.0
+    return ini, fim
+
+
+def linha_do_cabo(prot, det, aj, nome: str = "C1", quantidade: int = 1) -> LinhaCabo:
+    """A linha da tabela do cabo médio dimensionado e detalhado (`det`, com os ajustes `aj` do editor)."""
+    r = prot.dimensionamento
+    a, p = ancoragens(det, aj)
+    n = sum(c.cordoalhas for c in det.camadas) or int(r.n)
+    total = sum(c.cordoalhas * _comprimento(c.pontos) for c in det.camadas) + PONTA_PROTENSAO * a
+    ext = max(det.comprimento / 100.0 - float(r.x[-1] - r.x[0]), 0.0) / 2.0
+    ini, fim = alongamentos(r, ext, ext)
+    return LinhaCabo(nome, n, 12.7, int(quantidade), round(total / n, 1), round(total * quantidade, 1),
+                     a * quantidade, p * quantidade, 0, round(ini), round(fim))
+
+
+@dataclass
+class Resumo:
+    diametro: float
+    comprimento: float          # m
+    massa_linear: float         # kgf/m
+    peso: float                 # kgf
+    peso_acrescido: float       # kgf
+    ativas: int
+    passivas: int
+    intermediarias: int
+
+
+def resumo(linhas: list[LinhaCabo]) -> list[Resumo]:
+    saida = []
+    for d in sorted({l.diametro for l in linhas}):
+        ls = [l for l in linhas if l.diametro == d]
+        c = sum(l.total for l in ls)
+        m = MASSA_LINEAR.get(d, MASSA_LINEAR[12.7])
+        saida.append(Resumo(d, c, m, c * m, c * m * (1.0 + ACRESCIMO_PESO), sum(l.ativas for l in ls),
+                            sum(l.passivas for l in ls), sum(l.intermediarias for l in ls)))
+    return saida
+
+
+# --------------------------------------------------------------------------------------------------- desenho
+LARGURA_MM = 110.0
+# colunas na ordem do TQS (CABO, Ø, Q, UNITÁRIO, TOTAL, A, P, I, INI, FIN), com as larguras acertadas para os textos de
+# 2,0 mm em Romans caberem na largura de 110 mm das tabelas da família
+
+
+def _acumulado(larguras) -> tuple:
+    out, x = [0.0], 0.0
+    for w in larguras:
+        x += w
+        out.append(round(x, 2))
+    return tuple(out)
+
+
+COLUNAS_MM = _acumulado((13.5, 17.0, 6.0, 16.0, 14.0, 7.5, 7.5, 7.5, 10.5, 10.5))
+COLUNAS_RESUMO_MM = _acumulado((15.0, 19.0, 13.0, 11.0, 14.0, 7.5, 7.5, 7.5))
+TITULO_MM, LINHA_MM, SEPARACAO_MM = 4.38, 3.5, 10.0
+GRANDE, PEQUENO = 2.5, 2.0
+BASE_TITULO, BASE_VALOR = 3.44, 2.75
+
+
+def _num(v: float) -> str:
+    """Como no TQS: ponto decimal, sem zeros sobrando (27.8, 26, 0.890 fica para a massa)."""
+    t = f"{v:.1f}".rstrip("0").rstrip(".")
+    return t if t not in ("-0", "") else "0"
+
+
+def altura_mm(linhas, resumos) -> float:
+    a = TITULO_MM + 2 * TITULO_MM + LINHA_MM * len(linhas)
+    if resumos:
+        a += SEPARACAO_MM + 3 * TITULO_MM + 2 * TITULO_MM + LINHA_MM * len(resumos)
+    return a
+
+
+def desenho(linhas: list[LinhaCabo], origem, escala: float = 1000.0, aco: str = "CP190 RB 12.7"):
+    """A tabela de protensão e, 10 mm abaixo, o resumo; `origem` é o canto de cima à esquerda (m, ou mm com
+    `escala` 1000 = mm de papel)."""
+    from estructo.desenho import tabela_aco as ta
+    from estructo.desenho.relacao_ferros import DesenhoTabela
+    k = escala / 1000.0
+    x0, y0 = origem
+    X = lambda x: x0 + x * k                     # noqa: E731
+    Y = lambda y: y0 - y * k                     # noqa: E731
+    L, T = [], []
+
+    def h(y, a=0.0, b=LARGURA_MM):
+        L.append(ta._linha([(X(a), Y(y)), (X(b), Y(y))]))
+
+    def v(x, ya, yb):
+        L.append(ta._linha([(X(x), Y(ya)), (X(x), Y(yb))]))
+
+    def c(texto, a, b, y, alt=PEQUENO):
+        ta._centro(T, texto, X(a), X(b), Y(y), alt)
+
+    col = COLUNAS_MM
+    # título «PROTENSÃO: AÇO CP190 RB 12.7»
+    h(0.0)
+    v(0.0, 0.0, TITULO_MM)
+    v(LARGURA_MM, 0.0, TITULO_MM)
+    c(f"PROTENSÃO: AÇO {aco}", 0.0, LARGURA_MM, BASE_TITULO, GRANDE)
+    y = TITULO_MM
+    h(y)
+    # cabeçalho em duas faixas: COMPRIMENTO (m), ANCORAGENS e ALONG (mm) sobre as subcolunas
+    y1, y2 = y + TITULO_MM, y + 2 * TITULO_MM
+    for a_, b_ in ((col[3], col[5]), (col[5], col[8]), (col[8], col[10])):
+        h(y1, a_, b_)
+    for x in (col[0], col[1], col[2], col[3], col[5], col[8], col[10]):
+        v(x, y, y2)
+    for x in (col[4], col[6], col[7], col[9]):
+        v(x, y1, y2)
+    c("COMPRIMENTO (m)", col[3], col[5], y + BASE_TITULO)
+    c("ANCORAGENS", col[5], col[8], y + BASE_TITULO)
+    c("ALONG (mm)", col[8], col[10], y + BASE_TITULO)
+    for texto, i in (("CABO", 0), ("Ø (mm)", 1), ("Q", 2)):
+        c(texto, col[i], col[i + 1], y + TITULO_MM + BASE_TITULO - TITULO_MM / 2)
+    for texto, i in (("UNITÁRIO", 3), ("TOTAL", 4), ("A", 5), ("P", 6), ("I", 7), ("INI", 8), ("FIN", 9)):
+        c(texto, col[i], col[i + 1], y1 + BASE_TITULO)
+    y = y2
+    h(y)
+    for l in linhas:
+        vals = (l.cabo, f"{l.cordoalhas} Ø {l.diametro:.1f}", str(l.quantidade), _num(l.unitario), _num(l.total),
+                str(l.ativas), str(l.passivas), str(l.intermediarias), _num(l.along_ini), _num(l.along_fim))
+        for i, t in enumerate(vals):
+            c(t, col[i], col[i + 1], y + BASE_VALOR)
+        for x in col:
+            v(x, y, y + LINHA_MM)
+        y += LINHA_MM
+        h(y)
+    resumos = resumo(linhas)
+    if resumos:
+        cr = COLUNAS_RESUMO_MM
+        w = cr[-1]
+        y += SEPARACAO_MM
+        h(y, 0.0, w)
+        c("RESUMO DE PROTENSÃO", 0.0, w, y + BASE_TITULO, GRANDE)
+        c(TIPO, 0.0, w, y + TITULO_MM + BASE_TITULO)
+        y += 2 * TITULO_MM
+        v(0.0, y - 2 * TITULO_MM, y)
+        v(w, y - 2 * TITULO_MM, y)
+        h(y, 0.0, w)
+        y1, y2 = y + TITULO_MM, y + 2 * TITULO_MM
+        h(y1, cr[2], cr[5])
+        h(y1, cr[5], cr[8])
+        for x in (cr[0], cr[1], cr[2], cr[5], cr[8]):
+            v(x, y, y2)
+        for x in (cr[3], cr[4], cr[6], cr[7]):
+            v(x, y1, y2)
+        c("CABO", cr[2], cr[5], y + BASE_TITULO)
+        c("ANCORAGENS", cr[5], cr[8], y + BASE_TITULO)
+        c("Ø (mm)", cr[0], cr[1], y + TITULO_MM + BASE_TITULO - TITULO_MM / 2)
+        c("COMPR (m)", cr[1], cr[2], y + TITULO_MM + BASE_TITULO - TITULO_MM / 2)
+        for texto, i in (("kgf/m", 2), ("kgf", 3), ("kgf+4%", 4), ("A", 5), ("P", 6), ("I", 7)):
+            c(texto, cr[i], cr[i + 1], y1 + BASE_TITULO)
+        y = y2
+        h(y, 0.0, w)
+        for r in resumos:
+            vals = (f"{r.diametro:.1f}", _num(r.comprimento), f"{r.massa_linear:.3f}", f"{r.peso:.0f}",
+                    f"{r.peso_acrescido:.0f}", str(r.ativas), str(r.passivas), str(r.intermediarias))
+            for i, t in enumerate(vals):
+                c(t, cr[i], cr[i + 1], y + BASE_VALOR)
+            for x in cr:
+                v(x, y, y + LINHA_MM)
+            y += LINHA_MM
+            h(y, 0.0, w)
+    return DesenhoTabela(L, T)
+
+
+def linhas_de_dicts(dados) -> list[LinhaCabo]:
+    return [LinhaCabo(**d) for d in (dados or [])]

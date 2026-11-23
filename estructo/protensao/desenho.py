@@ -170,12 +170,15 @@ def documento(vp, viga_modelo=None, nome: str | None = None, estribos_no_gabarit
     doc.niveis += [n for n in niveis if n.numero not in existentes]
     doc.objetos += objetos
     from estructo.protensao import editor as ped_estructo
+    from estructo.protensao import tabela as ptab
     info.update({"objetos_cabos": [o.id for o in objetos], "origem_cabos": [dx, dy], "ajustes": a,
                  "eixos": [x for x, _ in cabos.pdet.eixos_finais(det, cabos.ped.para_ajustes(a))],
                  # para as ferramentas da aba «Protensão» (W.7): pegáveis em cm do detalhe e a distância da face ao
                  # eixo do primeiro apoio (x do cálculo)
                  "objetos": ped_estructo.objetos_do_detalhe(det, a),
                  "ponta": cabos.cabo_calculado(prot, vp.entrada, nome)["nos"][0],
-                 "cabo_edicoes": [list(e) for e in (getattr(viga_modelo, "cabo_edicoes", None) or [])]})
+                 "cabo_edicoes": [list(e) for e in (getattr(viga_modelo, "cabo_edicoes", None) or [])],
+                 # W.6: a linha da tabela de protensão da prancha (só na prancha emitida, nunca na tela)
+                 "tabela": [ptab.linha_do_cabo(prot, det, cabos.ped.para_ajustes(a), nome.upper()).como_dict()]})
     doc.aplicacao[CHAVE_APLICACAO] = info
     return doc

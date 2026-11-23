@@ -229,6 +229,55 @@ class _AdicionarCorte(_VerificarFuro):
     recusa = "Clique sobre a viga, entre as pontas dela"
 
 
+class _FaixaEstribos(Ferramenta):
+    """«Adicionar faixa de estribos» (pedido do Eng. Rodrigo, 23/11/2026): dois pontos ao longo da viga, e a faixa
+    existente se segmenta, com uma faixa própria entre eles; um ponto e Enter, e a faixa se divide ali (a nova fica à
+    direita). `ao_concluir((x0, x1))` ou `ao_concluir((x,))` grava na viga; None recusa o ponto."""
+    nome = "Faixa de estribos"
+    pedidos = ("Primeiro ponto da faixa", "Segundo ponto da faixa (Enter: dividir no primeiro)")
+    recusa = "Clique sobre a viga, entre as pontas dela"
+    recusa_repetido = True
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_concluir=None, **_outras) -> None:
+        super().__init__(nivel)
+        self.ao_concluir = ao_concluir
+
+    def previa(self, cursor):
+        if not self.pontos:
+            return []
+        (x0, y0), (x1, _y1) = self.pontos[0], _ponto(cursor)
+        return [Primitiva("Linha", [(x0, y0), (x1, y0)])]
+
+    def _enviar(self, xs):
+        r = self.ao_concluir(tuple(sorted(xs))) if self.ao_concluir is not None else None
+        if r is None:
+            self.pontos.pop()
+            raise cd.ComandoRecusado(self.recusa)
+        self.terminou = bool(r)
+
+    def _depois_do_clique(self, doc, selecionados):
+        if len(self.pontos) < 2:
+            return None
+        self._enviar((self.pontos[0][0], self.pontos[1][0]))
+        return None
+
+    def concluir(self, doc):
+        if len(self.pontos) == 1:
+            self._enviar((self.pontos[0][0],))
+            if not self.terminou:
+                return None
+        self.terminou = True
+        return None
+
+
+class _EditarFaixa(_VerificarFuro):
+    """«Editar faixa de estribos» (pedido do Eng. Rodrigo, 23/11/2026): um clique na faixa; bitola e espaçamento numa
+    janela, e o detalhe se refaz pelo cálculo com a edição gravada na viga."""
+    nome = "Editar faixa de estribos"
+    pedidos = ("Clique na faixa de estribos",)
+    recusa = "Clique sobre a viga, numa faixa de estribos"
+
+
 class _Circulo(Ferramenta):
     nome = "Círculo"
     pedidos = ("Centro", "Ponto do círculo")
@@ -376,7 +425,7 @@ class _Escalar(_Edicao):
         return cd.escalar(doc, ids, centro, math.dist(centro, novo) / r)
 
 
-FERRAMENTAS = {c.nome: c for c in (_Linha, _Polilinha, _Retangulo, _Hachura, _FuroNaViga, _VerificarFuro, _EditarFuro, _AdicionarCorte, _Circulo, _Arco, _Texto, _Mover, _Copiar, _Rodar,
+FERRAMENTAS = {c.nome: c for c in (_Linha, _Polilinha, _Retangulo, _Hachura, _FuroNaViga, _VerificarFuro, _EditarFuro, _AdicionarCorte, _FaixaEstribos, _EditarFaixa, _Circulo, _Arco, _Texto, _Mover, _Copiar, _Rodar,
                                      _Espelhar, _Escalar)}
 
 

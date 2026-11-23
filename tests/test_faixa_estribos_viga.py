@@ -1,0 +1,106 @@
+"""«Adicionar faixa de estribos» no editor de armaduras da viga (pedido do Eng. Rodrigo, 23/11/2026).
+
+Caso: a viga biapoiada da fatia 1 (V1 20 × 50, 5 m): uma faixa de 30 estribos ø5 c/16,5 de 0,10 a 4,90 m
+(⌈480 / 16,5⌉ = ⌈29,09⌉ = 30). Quantidade de cada pedaço = ⌈trecho / s⌉, como no resto da armação. À mão:
+- faixa entre 1,0 e 2,0: [0,1; 1,0] ⌈90/16,5⌉ = ⌈5,45⌉ = 6; [1,0; 2,0] ⌈100/16,5⌉ = ⌈6,06⌉ = 7;
+  [2,0; 4,9] ⌈290/16,5⌉ = ⌈17,58⌉ = 18;
+- um ponto em 2,5 e Enter: [0,1; 2,5] ⌈240/16,5⌉ = ⌈14,55⌉ = 15 e [2,5; 4,9] também 15;
+- editar a faixa do meio para ø8 c/10 (nominal do CA-60, NBR 7480): ⌈100/10⌉ = 10 estribos.
+"""
+from __future__ import annotations
+
+import pytest
+
+from estructo.vigas import armacao as am
+from estructo.vigas import juncao
+
+from test_juntar_ferros import _processado
+
+
+def _faixas(arm):
+    return [(round(e.s0, 4), round(e.s1, 4), e.qtd, e.phi, e.s) for e in arm.estribos if not e.suspensao]
+
+
+def test_faixa_entre_dois_pontos_segmenta_a_existente():
+    vp = _processado()
+    arm, avisos = juncao.aplicar(vp.armacao, vp.dimensionamento, [{"modo": "faixa_estribo", "s0": 1.0, "s1": 2.0}])
+    assert avisos == []
+    assert _faixas(arm) == [(0.1, 1.0, 6, 5.0, 16.5), (1.0, 2.0, 7, 5.0, 16.5), (2.0, 4.9, 18, 5.0, 16.5)]
+
+
+def test_um_ponto_e_enter_divide_a_faixa():
+    vp = _processado()
+    arm, _ = juncao.aplicar(vp.armacao, vp.dimensionamento, [{"modo": "dividir_estribo", "s": 2.5}])
+    assert _faixas(arm) == [(0.1, 2.5, 15, 5.0, 16.5), (2.5, 4.9, 15, 5.0, 16.5)]
+
+
+def test_editar_a_faixa_nova_e_gravar_na_viga_pelo_processamento():
+    edicoes = [{"modo": "faixa_estribo", "s0": 1.0, "s1": 2.0},
+               {"modo": "editar_estribo", "s": 1.5, "phi": 8.0, "espacamento": 10.0}]
+    vp = _processado(edicoes)
+    assert _faixas(vp.armacao) == [(0.1, 1.0, 6, 5.0, 16.5), (1.0, 2.0, 10, 8.0, 10.0), (2.0, 4.9, 18, 5.0, 16.5)]
+    meio = vp.armacao.estribos[1]
+    assert meio.gancho == pytest.approx(am.gancho_estribo(8.0))
+    assert len({vp.armacao.marca(e) for e in vp.armacao.estribos}) == 2       # ø8 tem posição própria
+
+
+def test_ponto_fora_das_faixas_vira_aviso():
+    vp = _processado()
+    arm, avisos = juncao.aplicar(vp.armacao, vp.dimensionamento,
+                                 [{"modo": "editar_estribo", "s": 9.0, "phi": 6.3, "espacamento": 10.0}])
+    assert _faixas(arm) == _faixas(vp.armacao) and len(avisos) == 1 and "faixa de estribos" in avisos[0]
+
+
+@pytest.fixture
+def janela(qtbot):
+    from estructo_ui.janela_principal import JanelaPrincipal
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.show()
+    return j
+
+
+def _editor(janela, qtbot):
+    from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+
+    from test_fatia_viga_grelha import caso
+    proj, ed, ter, v = caso(q=20.0)
+    janela.definir_projeto(proj)
+    janela.detalhar_elementos(("vigas",))
+    doc = next(d for d in ed.documentos if d.tipo == "armadura_viga")
+    ed_j = JanelaDocumentoProjeto(doc, janela, projeto=proj, edificio=ed)
+    qtbot.addWidget(ed_j)
+    return ed, v, doc, ed_j
+
+
+def test_ferramenta_dois_pontos_e_um_ponto_com_enter(janela, qtbot):
+    ed, v, doc, ed_j = _editor(janela, qtbot)
+    assert {"Faixa de estribos", "Editar faixa de estribos"} <= set(ed_j.botoes)
+    topo = doc.aplicacao["elevacao_topo"]
+    ed_j.usar("Faixa de estribos")
+    ed_j.vista.clicar_ponto((2.0, topo - 0.25))
+    ed_j.vista.clicar_ponto((1.0, topo - 0.25))            # a ordem dos cliques não importa
+    assert ed_j.juntar_pedido == {"modo": "faixa_estribo", "s0": 1.0, "s1": 2.0}
+    ed_j.juntar_pedido = None
+    ed_j.usar("Faixa de estribos")
+    ed_j.vista.clicar_ponto((2.5, topo - 0.25))
+    ed_j.vista.concluir_ferramenta()                        # Enter: divide no ponto
+    assert ed_j.juntar_pedido == {"modo": "dividir_estribo", "s": 2.5}
+    janela.confirmar_detalhar = lambda texto: True
+    assert janela.aplicar_edicao_armadura(ed, doc, ed_j.juntar_pedido)
+    assert v.edicoes_armadura == [{"modo": "dividir_estribo", "s": 2.5}]
+    faixas = [(f["s0"], f["s1"]) for f in doc.aplicacao["estribos"]]
+    assert faixas == [pytest.approx((0.1, 2.5)), pytest.approx((2.5, 4.9))]
+
+
+def test_editar_faixa_pela_janela(janela, qtbot):
+    ed, v, doc, ed_j = _editor(janela, qtbot)
+    topo = doc.aplicacao["elevacao_topo"]
+    vistas = []
+    ed_j.perguntar_faixa = lambda f: vistas.append((f["phi"], f["s"])) or (8.0, 10.0)
+    ed_j.usar("Editar faixa de estribos")
+    ed_j.vista.clicar_ponto((9.0, topo - 0.25))            # fora das faixas: recusa
+    assert ed_j.juntar_pedido is None
+    ed_j.vista.clicar_ponto((1.5, topo - 0.25))
+    assert vistas == [(5.0, 16.5)]
+    assert ed_j.juntar_pedido == {"modo": "editar_estribo", "s": 1.5, "phi": 8.0, "espacamento": 10.0}

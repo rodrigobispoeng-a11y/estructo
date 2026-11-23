@@ -29,7 +29,7 @@ BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
 BOTOES_FERRO = ("Ferro reto", "Estribo", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
                 "Tabela de ferros", "Resumo de aço")                                # P.3g2
 # id do botão no ribbon → nome da ferramenta (`ferramentas_documento.FERRAMENTAS`)
-FERRAMENTA_DO_ID = {"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "adicionar_corte": "Adicionar corte", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "circulo": "Círculo",
+FERRAMENTA_DO_ID = {"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "editar_faixa_estribos": "Editar faixa de estribos", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "circulo": "Círculo",
                     "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
                     "espelhar": "Espelhar", "escalar": "Escalar", "ferro_reto": "Ferro reto", "estribo": "Estribo",
                     "grampo": "Grampo", "ferro_generico": "Ferro genérico", "faixa": "Faixa",
@@ -69,7 +69,10 @@ def ribbon_do_editor(extra=(), tipo_documento: str = ""):
         *((GrupoRibbon("Viga", (g("furo_viga", "Inserir furo", "furo_viga"),
                                 g("editar_furo", "Editar furo", "editar_furo"),
                                 g("verificar_furo", "Verificar furo", "verificar_furo"),
-                                g("adicionar_corte", "Adicionar corte", "adicionar_corte"))),)
+                                g("adicionar_corte", "Adicionar corte", "adicionar_corte"),
+                                # faixas de estribos (pedido do Eng. Rodrigo, 23/11/2026)
+                                g("faixa_estribos", "Faixa de estribos", "faixa_estribos"),
+                                g("editar_faixa_estribos", "Editar faixa", "editar_faixa_estribos"))),)
           if tipo_documento == "armadura_viga" else ()),
         # grupo do elemento: o pilar troca o alojamento das barras (pedido do Eng. Rodrigo, 23/11/2026)
         *((GrupoRibbon("Pilar", (g("escolher_alojamento", "Escolher alojamento", "escolher_alojamento"),)),)
@@ -325,6 +328,10 @@ class EdicaoDocumento:
             opcoes["ao_concluir"] = self.ferro_lido
         if nome == "Adicionar corte":
             opcoes["ao_concluir"] = self.corte_em
+        if nome == "Faixa de estribos":
+            opcoes["ao_concluir"] = self.faixa_de_estribos_em
+        if nome == "Editar faixa de estribos":
+            opcoes["ao_concluir"] = self.editar_faixa_em
         if nome in ("Juntar ferros", "Agrupar ferros") and self._viga_do_detalhe()[1] is not None:
             opcoes["ao_concluir"] = self.ferros_juntados
         if nome not in fd.FERRAMENTAS:
@@ -558,6 +565,93 @@ class EdicaoDocumento:
         if hasattr(self, "accept"):
             self.accept()
         return True
+
+    def _na_viga(self, ponto) -> bool | None:
+        """True se o ponto está na altura da elevação da viga do detalhe; False (com mensagem) sem viga do modelo."""
+        _pav, viga = self._viga_do_detalhe()
+        if viga is None:
+            self.mensagem.setText("O detalhe não é de uma viga do modelo")
+            return False
+        topo = self.vista.doc.aplicacao["elevacao_topo"]
+        return topo - viga.h - 0.6 <= ponto[1] <= topo + 0.6
+
+    def _s(self, x: float) -> float:
+        """Posição ao longo da viga (m): o x da elevação no documento."""
+        return round(float(x), 3)
+
+    def _estribo_em(self, x: float):
+        """A faixa de estribos (da armação de cálculo) que contém x; None se não há."""
+        from estructo.aplicacoes.viga_desenho import ESTRIBOS_DA_APLICACAO
+        faixas = (self.vista.doc.aplicacao or {}).get(ESTRIBOS_DA_APLICACAO) or []
+        return next((f for f in faixas if f["s0"] - 1e-6 <= x <= f["s1"] + 1e-6), None)
+
+    def faixa_de_estribos_em(self, xs) -> bool | None:
+        """«Adicionar faixa de estribos» (pedido do Eng. Rodrigo, 23/11/2026): dois pontos segmentam a faixa existente
+        e criam uma faixa entre eles; um ponto e Enter dividem a faixa ali. A edição fica na viga e o detalhe se refaz."""
+        if self._viga_do_detalhe()[1] is None:
+            self.mensagem.setText("O detalhe não é de uma viga do modelo")
+            return False
+        if len(xs) == 2 and abs(xs[1] - xs[0]) < 0.05:
+            self.mensagem.setText("Faixa de estribos: os dois pontos precisam estar a pelo menos 5 cm um do outro")
+            return False
+        if self._estribo_em(xs[0]) is None and self._estribo_em(xs[-1]) is None:
+            return None
+        if len(xs) == 2:
+            self.juntar_pedido = {"modo": "faixa_estribo", "s0": self._s(xs[0]), "s1": self._s(xs[1])}
+        else:
+            self.juntar_pedido = {"modo": "dividir_estribo", "s": self._s(xs[0])}
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
+
+    def editar_faixa_em(self, ponto) -> bool | None:
+        """«Editar faixa de estribos» (pedido do Eng. Rodrigo, 23/11/2026): bitola e espaçamento da faixa clicada."""
+        if self._viga_do_detalhe()[1] is None:
+            self.mensagem.setText("O detalhe não é de uma viga do modelo")
+            return False
+        if not self._na_viga(ponto):
+            return None
+        faixa = self._estribo_em(float(ponto[0]))
+        if faixa is None:
+            return None
+        r = self.perguntar_faixa(faixa)
+        if r is None:
+            return False
+        phi, s_cm = r
+        self.juntar_pedido = {"modo": "editar_estribo", "s": self._s(ponto[0]), "phi": float(phi),
+                              "espacamento": float(s_cm)}
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
+
+    def perguntar_faixa(self, faixa: dict):
+        """Janela da faixa: bitola (mm, as nominais do aço do estribo, NBR 7480) e espaçamento (cm); (φ, s) ou None."""
+        from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout
+
+        from estructo.desenho.ferros import BITOLAS
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Editar faixa de estribos")
+        form = QFormLayout(dlg)
+        bit = QComboBox()
+        for b in BITOLAS.get(faixa.get("aco") or "60A", BITOLAS["60A"]):       # as nominais do aço do estribo
+            if 5.0 <= b <= 16:
+                bit.addItem(f"{b:g}".replace(".", ","), b)
+        bit.setCurrentIndex(max(0, bit.findData(faixa["phi"])))
+        esp = QDoubleSpinBox()
+        esp.setRange(5.0, 60.0)
+        esp.setDecimals(1)
+        esp.setSuffix(" cm")
+        esp.setValue(float(faixa["s"]))
+        form.addRow(f"Trecho de {faixa['s0']:.2f} a {faixa['s1']:.2f} m".replace(".", ","), None)
+        form.addRow("Bitola (mm)", bit)
+        form.addRow("Espaçamento", esp)
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.accepted.connect(dlg.accept)
+        botoes.rejected.connect(dlg.reject)
+        form.addRow(botoes)
+        if not dlg.exec():
+            return None
+        return bit.currentData(), esp.value()
 
     def perguntar_nome_corte(self, sugestao: str) -> str | None:
         from PySide6.QtWidgets import QInputDialog

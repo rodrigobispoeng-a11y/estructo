@@ -1353,8 +1353,14 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
                                   "niveis_faces": [N_TEXTOS], "nivel_ferro": N_ELEVACAO, "nivel_copia": N_FERRO},
                      # o furo não corta a armadura longitudinal (pedido de 23/11/2026): a maior bitola de cada face (mm)
                      "phi_faces": {f: max([b.phi for b in arm.barras if b.face == f] or [v.par.phi_long])
-                                   for f in (am.SUPERIOR, am.INFERIOR)}}
+                                   for f in (am.SUPERIOR, am.INFERIOR)},
+                     # faixas de estribos no editor (pedido de 23/11/2026): trecho (m, x da elevação), bitola e espaçamento
+                     ESTRIBOS_DA_APLICACAO: [{"s0": e.s0, "s1": e.s1, "phi": e.phi, "s": e.s, "aco": arm.aco_estribo}
+                                             for e in arm.estribos if not e.suspensao]}
     return doc
+
+
+ESTRIBOS_DA_APLICACAO = "estribos"
 
 
 def furo_do_retangulo(doc, viga, furos_existentes, a, b, circular: bool = False):

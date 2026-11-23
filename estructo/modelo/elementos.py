@@ -1607,8 +1607,9 @@ def validar_viga(viga: Viga, base: str) -> list:
         if _fora_da_lista(getattr(viga, campo), lista):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: opção desconhecida ({getattr(viga, campo)})."))
     for k, e in enumerate(viga.edicoes_armadura or []):
-        if not (isinstance(e, dict) and e.get("modo") in ("juntar", "agrupar") and e.get("face")
-                and all(isinstance(e.get(c), (list, tuple)) and len(e[c]) == 3 for c in ("a", "b"))):
+        estribo = isinstance(e, dict) and e.get("modo") in ("faixa_estribo", "dividir_estribo", "editar_estribo")
+        if not estribo and not (isinstance(e, dict) and e.get("modo") in ("juntar", "agrupar") and e.get("face")
+                                and all(isinstance(e.get(c), (list, tuple)) and len(e[c]) == 3 for c in ("a", "b"))):
             p.append(Problema(ERRO, f"{base}.edicoes_armadura[{k}]", f"{nome}: edição de ferros inválida."))
     if not (_positivo(viga.b) and _positivo(viga.h)):
         p.append(Problema(ERRO, f"{base}.secao", f"{nome}: largura e altura devem ser maiores que zero."))

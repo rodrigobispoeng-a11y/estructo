@@ -23,6 +23,7 @@ import math
 from estructo.vigas import armacao as am
 
 MODOS = ("juntar", "agrupar")
+MODOS_ESTRIBO = ("faixa_estribo", "dividir_estribo", "editar_estribo")
 TOLERANCIA = 0.03                     # m, para achar a barra de novo depois do cálculo
 
 
@@ -82,10 +83,65 @@ def juntar(arm: am.ArmacaoViga, res, a: am.BarraViga, b: am.BarraViga, modo: str
     return novo
 
 
+# --- faixas de estribos (pedido do Eng. Rodrigo, 23/11/2026) -----------------------------------------------------
+# «Adicionar faixa de estribos»: dois pontos ao longo da viga; a faixa existente é segmentada e o trecho entre os pontos
+# vira uma faixa própria. Um ponto e Enter: a faixa existente se divide ali (a nova fica à direita). Cada faixa se edita
+# depois (bitola e espaçamento). Quantidade de cada pedaço como no resto da armação: ⌈trecho / s⌉ posições.
+
+def _cortar_estribos(arm: am.ArmacaoViga, pontos) -> am.ArmacaoViga:
+    saida = []
+    for e in arm.estribos:
+        cortes = sorted(x for x in pontos if e.s0 + 0.005 < x < e.s1 - 0.005)
+        if e.suspensao or not cortes:
+            saida.append(e)
+            continue
+        n_velho = max(1, math.ceil((e.s1 - e.s0) * am.CM / e.s - 1e-9))
+        por_pos = max(1, e.qtd // n_velho)
+        limites = [e.s0, *cortes, e.s1]
+        for a, b in zip(limites, limites[1:]):
+            n = max(1, math.ceil((b - a) * am.CM / e.s - 1e-9))
+            saida.append(dataclasses.replace(e, qtd=n * por_pos, s0=round(a, 4), s1=round(b, 4)))
+    novo = dataclasses.replace(arm, estribos=saida, marcas={})
+    novo.numerar()
+    return novo
+
+
+def _editar_estribo(arm: am.ArmacaoViga, x: float, phi: float, s_cm: float) -> am.ArmacaoViga:
+    alvo = [e for e in arm.estribos if not e.suspensao and e.s0 - 1e-6 <= x <= e.s1 + 1e-6]
+    if not alvo:
+        raise ValueError("não há faixa de estribos nesse ponto")
+    if s_cm <= 0 or phi <= 0:
+        raise ValueError("bitola e espaçamento precisam ser positivos")
+    saida = []
+    for e in arm.estribos:
+        if any(e is a for a in alvo):
+            n_velho = max(1, math.ceil((e.s1 - e.s0) * am.CM / e.s - 1e-9))
+            por_pos = max(1, e.qtd // n_velho)
+            n = max(1, math.ceil((e.s1 - e.s0) * am.CM / s_cm - 1e-9))
+            e = dataclasses.replace(e, phi=phi, s=s_cm, qtd=n * por_pos,
+                                    gancho=0.0 if e.em_c else am.gancho_estribo(phi))
+        saida.append(e)
+    novo = dataclasses.replace(arm, estribos=saida, marcas={})
+    novo.numerar()
+    return novo
+
+
 def aplicar(arm: am.ArmacaoViga, res, edicoes) -> tuple[am.ArmacaoViga, list[str]]:
     """As edições gravadas na viga, na ordem; (armação, avisos das que não se aplicam mais)."""
     avisos = []
     for e in edicoes or []:
+        modo = e.get("modo") if isinstance(e, dict) else None
+        if modo in MODOS_ESTRIBO:
+            try:
+                if modo == "faixa_estribo":
+                    arm = _cortar_estribos(arm, (float(e["s0"]), float(e["s1"])))
+                elif modo == "dividir_estribo":
+                    arm = _cortar_estribos(arm, (float(e["s"]),))
+                else:
+                    arm = _editar_estribo(arm, float(e["s"]), float(e["phi"]), float(e["espacamento"]))
+            except (KeyError, TypeError, ValueError) as erro:
+                avisos.append(f"Edição da faixa de estribos não aplicada: {erro}")
+            continue
         try:
             a = achar(arm, e["face"], *e["a"])
             b = achar(arm, e["face"], *e["b"], fora=(a,)) if a is not None else None

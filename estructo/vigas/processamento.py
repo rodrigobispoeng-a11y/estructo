@@ -33,6 +33,7 @@ from estructo.vigas import leitura as lt
 from estructo.vigas.central import ResultadoVigaEdificio
 from estructo.vigas import esforcos as esf
 from estructo.vigas.esforcos import EsforcoViga
+from estructo.modelo import elementos as el
 
 
 @dataclass
@@ -102,7 +103,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     cada viga no ELU e na flecha (janela de andamento do processamento global, 22/11/2026); a exceção que ele levantar
     (cancelamento) interrompe o processamento."""
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
-    escolhidas = [v for v in pav.vigas if not getattr(v, "protendida", False) and (vigas is None or v.id in vigas)]
+    escolhidas = [v for v in pav.vigas if not el.viga_protendida(v) and (vigas is None or v.id in vigas)]
     total = 1 + len(escolhidas) * (2 if servico else 1)
     feitos = 0
 

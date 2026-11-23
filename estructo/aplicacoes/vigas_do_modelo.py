@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from estructo.aplicacoes import viga_desenho as vd
 from estructo.desenho.montagem import chave_natural
+from estructo.modelo import elementos as el
 
 
 def estribos_no_gabarito(projeto, edificio) -> bool:
@@ -25,7 +26,7 @@ def documentos(projeto, edificio, grelhas=None) -> tuple[list, list[str]]:
     docs, avisos = [], []
     gabarito = estribos_no_gabarito(projeto, edificio)
     for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
-        if not [v for v in pav.vigas if not getattr(v, "protendida", False)]:
+        if not [v for v in pav.vigas if not el.viga_protendida(v)]:
             continue
         try:
             proc = grelhas.get(pav.id) if grelhas is not None else None

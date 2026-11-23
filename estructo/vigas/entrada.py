@@ -16,6 +16,7 @@ import dataclasses
 import math
 from dataclasses import dataclass, field
 from typing import Sequence
+from estructo.modelo import elementos as el
 
 Ponto = tuple[float, float]
 TOL = 1e-6
@@ -406,7 +407,7 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str) -> VigaEntrada:
                                     f.formato == "Circular"))
     from estructo.modelo.elementos import secoes_ao_longo
     ent = montar_entrada(viga.id, viga.nome, viga.b, viga.h, [tuple(p) for p in viga.pontos], pilares, vigas,
-                         furos, viga.protendida, secoes_ao_longo(viga),
+                         furos, el.viga_protendida(viga), secoes_ao_longo(viga),
                          _pilares_que_continuam(edificio, pavimento_id, figuras))
     ent = em_verdadeira_grandeza(ent, inclinacao_da_viga(viga, ent.comprimento))
     extras = tuple((float(c["s"]), str(c.get("nome") or "")) for c in getattr(viga, "cortes_extras", None) or ())

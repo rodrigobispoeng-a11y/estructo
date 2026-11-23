@@ -153,7 +153,9 @@ DESCRICAO_VIGA = DescricaoObjeto("Viga", "viga", (
     Propriedade("retracao", "Retração equivalente", "Temperatura e retração", ESCOLHA, opcoes=SIM_NAO),
     Propriedade("detalhar", "Detalhar", "Detalhamento", ESCOLHA, opcoes=_opcoes(el.DETALHAR_VIGA)),
     Propriedade("trava_pilares", "Trava pilares (pé-direito duplo)", "Detalhamento", ESCOLHA, opcoes=SIM_NAO),
-    Propriedade("protendida", "Protendida", "Detalhamento", ESCOLHA, opcoes=SIM_NAO),
+    Propriedade("protensao", "Protensão", "Detalhamento", ESCOLHA, opcoes=_opcoes(el.PROTENSAO_VIGA),
+                ajuda="Viga protendida ou viga faixa protendida: a viga abre no editor de armaduras como protendida, "
+                "com a aba «Protensão» e a elevação dos cabos (pós-tração, monocordoalha engraxada)."),
     Propriedade("cobrimento", "Cobrimento diferenciado", "Detalhamento", NUMERO, grandeza="dimensao_secao",
                 minimo=0.0, minimo_inclusivo=False, casas=1, obrigatorio=False),
     Propriedade("ambiente", "Exposição", "Detalhamento", ESCOLHA, opcoes=_opcoes(el.AMBIENTES)),

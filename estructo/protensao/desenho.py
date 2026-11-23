@@ -1,0 +1,120 @@
+"""W.6 (fatia 1, 23/11/2026): documento da viga protendida. Sem Qt.
+
+O documento é o MESMO «armadura_viga» das vigas de concreto armado (`aplicacoes.viga_desenho.documento`): a passiva
+sai com as regras validadas em 18/11/2026 (pedido do Eng. Rodrigo, 23/11/2026). Abaixo dela, alinhada em x, a elevação
+dos cabos do VigaCalc (`protensao.cabos`: abertura nas pontas, placas, feixes, eixos a cada 100 cm com as ordenadas,
+cotas) e, à direita, o corte das ancoragens, como no app e na prancha 006 do escritório.
+
+Coordenadas: o documento da viga está em m reais da elevação (cm de papel × E/100, E = 50); o DXF dos cabos está em cm
+reais com x da face externa do primeiro apoio e y do fundo da viga. Basta passar a m (o importador da J.20b, sem levar
+o canto à origem) e transladar: x + s_início da viga, y para baixo do detalhe da passiva.
+"""
+from __future__ import annotations
+
+from estructo.aplicacoes import viga_desenho as vd
+from estructo.desenho import documento as dd
+from estructo.desenho import importar_dxf_detalhe as imp
+from estructo.desenho.fonte_romans import largura_do_texto
+from estructo.protensao import cabos
+
+# níveis da elevação dos cabos (camadas PROT-* do VigaCalc), depois dos da viga
+# os nomes decidem a camada do escritório (`saida_folha.categoria_do_nivel`): cabos e ancoragens em FERRO, eixos e cabo
+# médio em INDICACAO, contorno, cotas e textos em TEXTARM; a hachura clara da viga é a «Hachura do concreto» da seção
+NIVEIS_CABOS = {"PROT-GABARITO": (242, "Protensão: contorno da viga e dos apoios"),
+                "PROT-HACHURA": (vd.N_HACHURA_SECAO, "Hachura do concreto"),
+                "PROT-CABOS": (243, "Protensão: armadura ativa (cordoalhas)"),
+                "PROT-CABO-MEDIO": (244, "Protensão: indicação do cabo médio"),
+                "PROT-ANCORAGENS": (245, "Protensão: armadura ativa (ancoragens)"),
+                "PROT-EIXOS": (246, "Protensão: eixos e ordenadas"),
+                "PROT-COTAS": (247, "Protensão: cotas dos cabos"),
+                "PROT-TEXTOS": (248, "Protensão: textos dos cabos")}
+NIVEL_OUTROS = (249, "Protensão: outros")
+FOLGA_ABAIXO = 1.5                    # m reais (3 cm de papel a 1:50) entre o detalhe da passiva e o dos cabos
+CHAVE_APLICACAO = "protensao"
+
+
+def _limites_y(objetos) -> tuple[float, float]:
+    ys = []
+    for o in objetos:
+        g = o.primitiva if o.primitiva is not None else o.anotacao
+        for p in (getattr(g, "pontos", None) or []):
+            ys.append(float(p[1]))
+        if o.ferro is not None:
+            ys += [float(p[1]) for p in o.ferro.pontos]
+    return (min(ys), max(ys)) if ys else (0.0, 0.0)
+
+
+def textos_pelo_canto(dxf) -> None:
+    """Os TEXT alinhados do VigaCalc (centro, direita, meio) passam a ser inseridos pelo canto de baixo à esquerda, com a
+    largura medida na Romans, a fonte de todos os textos do detalhe no Estructo (lição 42 do HANDOFF: medir na fonte
+    em que o texto sai). O importador da J.20b lê só o ponto de inserção."""
+    import math
+    for e in dxf.modelspace().query("TEXT"):
+        ha, va = int(e.dxf.get("halign", 0)), int(e.dxf.get("valign", 0))
+        if ha in (0, 3, 5) and va == 0 or not e.dxf.hasattr("align_point"):
+            continue
+        h = float(e.dxf.height)
+        w = largura_do_texto(e.plain_text(), h)
+        fx = {1: 0.5, 2: 1.0, 4: 0.5}.get(ha, 0.0)
+        fy = {0: 0.0, 1: 0.0, 2: 0.5, 3: 1.0}.get(va, 0.0)
+        if ha == 4:                                       # «middle»: centro da caixa nas duas direções
+            fy = 0.5
+        rot = math.radians(float(e.dxf.get("rotation", 0.0) or 0.0))
+        c, s = math.cos(rot), math.sin(rot)
+        ax, ay = e.dxf.align_point.x, e.dxf.align_point.y
+        dx, dy = -fx * w, -fy * h
+        e.dxf.insert = (ax + c * dx - s * dy, ay + s * dx + c * dy)
+        e.dxf.halign, e.dxf.valign = 0, 0
+
+
+def objetos_dos_cabos(dxf, dx: float, dy: float, escala: int = vd.E) -> tuple[list, list]:
+    """(níveis, objetos) do DXF dos cabos em m do documento, transladados de (dx, dy)."""
+    textos_pelo_canto(dxf)
+    por_camada: dict[str, list] = {}
+    for e in dxf.modelspace():
+        por_camada.setdefault(e.dxf.get("layer", "0"), []).append(e)
+    niveis, objetos = {}, []
+    for camada, ents in sorted(por_camada.items()):
+        numero, nome = NIVEIS_CABOS.get(camada, NIVEL_OUTROS)
+        det, _rel = imp.importar(dxf, nome="Cabos", categoria="Gerais", escala=escala, unidade="cm", entidades=ents,
+                                 no_canto=False)
+        niveis[numero] = nome
+        for p in det.primitivas:
+            p.pontos = [(x + dx, y + dy) for x, y in p.pontos]
+            objetos.append(dd.ObjetoDesenho(numero, primitiva=p))
+        for a in det.anotacoes:
+            a.pontos = [(x + dx, y + dy) for x, y in a.pontos]
+            objetos.append(dd.ObjetoDesenho(numero, anotacao=a))
+    return [dd.NivelDesenho(n, t) for n, t in sorted(niveis.items())], objetos
+
+
+def documento(vp, viga_modelo=None, nome: str | None = None, estribos_no_gabarito: bool = False):
+    """Documento «armadura_viga» da viga protendida `vp` (`VigaProcessada` com `protensao`): a passiva das vigas de
+    concreto armado e, abaixo, os cabos. Sem detalhe dos cabos (placas que não cabem…), sai só a passiva e o motivo
+    vai em `aplicacao["protensao"]["erro"]`."""
+    nome = nome or vp.nome
+    doc = vd.documento(vp.dimensionamento, vp.armacao, nome, estribos_no_gabarito=estribos_no_gabarito)
+    prot = vp.protensao
+    r = prot.dimensionamento
+    info = {"cordoalhas": int(r.n), "fck": prot.fck, "nivel": r.par.nivel, "ativa": r.par.ativa,
+            "ok_servico": bool(r.ok_servico), "ok_ato": bool(r.ok_ato), "ok_elu": bool(r.ok_elu),
+            "avisos": list(prot.avisos)}
+    try:
+        dxf, det, a = cabos.documento_dxf(prot, vp.entrada, nome, viga_modelo)
+    except ValueError as erro:
+        info["erro"] = str(erro)
+        doc.aplicacao[CHAVE_APLICACAO] = info
+        return doc
+    y_min, _ = _limites_y(doc.objetos)
+    _niv0, prov = objetos_dos_cabos(dxf, 0.0, 0.0)
+    _, y_top = _limites_y(prov)
+    dx = vp.entrada.s_inicio
+    dy = y_min - FOLGA_ABAIXO - y_top
+    niveis, objetos = objetos_dos_cabos(dxf, dx, dy)
+    existentes = {n.numero for n in doc.niveis}
+    doc.niveis += [n for n in niveis if n.numero not in existentes]
+    doc.objetos += objetos
+    info.update({"objetos_cabos": [o.id for o in objetos], "origem_cabos": [dx, dy], "ajustes": a,
+                 "eixos": [x for x, _ in cabos.pdet.eixos_finais(det, cabos.ped.para_ajustes(a))]})
+    doc.aplicacao[CHAVE_APLICACAO] = info
+    return doc

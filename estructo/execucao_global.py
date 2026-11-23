@@ -216,6 +216,10 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         # com processos, a flecha (ELS) fica para depois, em paralelo, de todas as plantas juntas
                         r.vigas[pav.id] = pv.processar_pavimento(projeto, edificio, pav.id, andamento=por_viga,
                                                                  servico=processos <= 1)
+                        # vigas protendidas (23/11/2026): VigaCalc + passiva na armação das vigas de concreto armado
+                        from estructo.protensao import processamento as ppr
+                        ppr.processar_protendidas(projeto, edificio, r.vigas[pav.id],
+                                                  andamento=lambda texto, k=k: avisar(VIGAS, k, n_pavs, texto))
                     except Cancelado:
                         raise
                     except Exception as erro:        # noqa: BLE001 (uma planta que não fecha não para as outras)

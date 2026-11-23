@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from estructo.aplicacoes import viga_desenho as vd
 from estructo.desenho.montagem import chave_natural
-from estructo.modelo import elementos as el
 
 
 def estribos_no_gabarito(projeto, edificio) -> bool:
@@ -26,12 +25,14 @@ def documentos(projeto, edificio, grelhas=None) -> tuple[list, list[str]]:
     docs, avisos = [], []
     gabarito = estribos_no_gabarito(projeto, edificio)
     for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
-        if not [v for v in pav.vigas if not el.viga_protendida(v)]:
+        if not pav.vigas:
             continue
         try:
             proc = grelhas.get(pav.id) if grelhas is not None else None
             if proc is None or not proc.vigas:
                 proc = pr.processar_pavimento(projeto, edificio, pav.id)
+                from estructo.protensao import processamento as ppr     # protendidas (23/11/2026)
+                ppr.processar_protendidas(projeto, edificio, proc)
                 if grelhas is not None:
                     grelhas[pav.id] = proc
         except Exception as erro:                 # grelha que não monta ou mecanismo: o pavimento inteiro fica de fora

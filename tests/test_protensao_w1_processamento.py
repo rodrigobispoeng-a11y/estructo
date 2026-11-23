@@ -1,0 +1,158 @@
+"""W.1–W.4, fatia 1 (23/11/2026): viga protendida biapoiada do modelo → VigaCalc → passiva no dimensionamento e na
+armação das vigas de concreto armado (`estructo/protensao/processamento.py`).
+
+Oráculos à mão (sem o código):
+- cortante de carga uniforme w num vão a–b: V(x) = V(a) − w·(x − a); de dois pontos, w = −ΔV/Δx; salto de V para baixo de
+  P numa carga concentrada P (equilíbrio do elemento);
+- biapoiada de vão ℓ com g uniforme: M_máx = g·ℓ²/8 (estática);
+- flexão simples, retângulo, C35, CA-50, bloco retangular (NBR 6118:2023, 17.2.2): 0,85·fcd·0,8·x·bw = As·fyd e
+  Md = As·fyd·(d − 0,4·x).
+"""
+from __future__ import annotations
+
+import math
+
+import pytest
+
+from estructo.modelo import Edificio, Pavimento, Projeto
+from estructo.modelo import elementos as el
+from estructo.protensao import processamento as pp
+from estructo.protensao.vigacalc import esforcos as ef
+from estructo.vigas import processamento as pr
+
+from test_grelha_pavimento import _pilar
+
+
+def test_cargas_tiradas_da_cortante():
+    """V de 30 kN caindo a 10 kN/m de 0 a 2 m, salto de 15 kN em x = 2 (carga concentrada de 15 kN), e depois a mesma
+    queda até 4 m; os saltos nos apoios (x = 0 e 4) são reações e não viram carga."""
+    x = (0.0, 0.0, 1.0, 2.0, 2.0, 3.0, 4.0, 4.0)
+    v = (0.0, 30.0, 20.0, 10.0, -5.0, -15.0, -25.0, 0.0)
+    distr, pont = pp.cargas_do_diagrama(x, v, 0.0, 4.0, ef.G)
+    assert [(p.x, p.p) for p in pont] == [(2.0, pytest.approx(1.5))]        # tf (15 kN ÷ 10)
+    assert all(d.w1 == pytest.approx(1.0) and d.w2 == pytest.approx(1.0) for d in distr)   # 10 kN/m = 1 tf/m
+    assert sum(d.x2 - d.x1 for d in distr) == pytest.approx(4.0)
+
+
+def _caso(L=10.0, g=25.0, q=10.0, apoios=2):
+    ed = Edificio("P", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                  Pavimento("Térreo", 3.0, 3.0, "Tipo")])
+    proj = Projeto(edificios=[ed])
+    fund, ter = ed.pavimentos
+    xs = [0.0, L] if apoios == 2 else [0.0, L / 2, L]
+    for i, x in enumerate(xs, start=1):
+        _pilar(ed, f"P{i}", x, 0.0, fund, fund, b=0.30, h=0.30)
+    v = el.Viga("V1", b=0.25, h=0.70, pontos=[(0.0, 0.0), (L, 0.0)], protensao="Viga protendida",
+                sem_peso_proprio=True)
+    v.cargas.append(el.CargaAplicada(valor=g, descricao="laje"))
+    v.cargas.append(el.CargaAplicada(natureza="Variável", valor=q, descricao="uso"))
+    ter.vigas.append(v)
+    return proj, ed, ter, v
+
+
+def test_biapoiada_cargas_e_momento_da_grelha_no_vigacalc():
+    """g = 25 kN/m e q = 10 kN/m em ℓ = 10 m entre os centros dos pilares: no modelo do VigaCalc, Mg = 25·10²/8 =
+    312,5 kN·m e Mq = 125 kN·m no meio; fck dos protendidos (C35, D-530)."""
+    proj, ed, ter, v = _caso()
+    proc = pr.resolver_grelha(proj, ed, ter.id)
+    pp.processar_protendidas(proj, ed, proc)
+    vp = proc.vigas[v.id]
+    assert vp.erro is None
+    prot = vp.protensao
+    assert prot.fck == 35.0 and prot.modelo.tramos[0].vao == pytest.approx(10.0)
+    r = prot.dimensionamento
+    assert r.cg.mg.max() == pytest.approx(312.5, rel=2e-3)
+    assert r.cg.mq_max.max() == pytest.approx(125.0, rel=2e-3)
+    assert r.n >= 1 and r.ok_servico
+
+
+def test_passiva_no_dimensionamento_das_vigas_de_concreto_armado():
+    """Na seção do vão, a área adotada é a passiva do VigaCalc naquela seção (ou a mínima da protendida, a maior) e
+    a armação é a das vigas de concreto armado (mesmo `armar_viga`), com a área colocada cobrindo a pedida."""
+    proj, ed, ter, v = _caso()
+    proc = pr.resolver_grelha(proj, ed, ter.id)
+    pp.processar_protendidas(proj, ed, proc)
+    vp = proc.vigas[v.id]
+    r = vp.protensao.dimensionamento
+    (sf,) = [s for s in vp.dimensionamento.flexao if s.rotulo == "Vão 1"]
+    pedida = max(pp.area_da_passiva(vp.protensao, sf.s, "inf"), float(r.as_min))
+    assert sf.resultado.as_adotada == pytest.approx(pedida, rel=1e-3)
+    assert sf.resultado.as_min == pytest.approx(float(r.as_min))
+    inf = [b for b in vp.armacao.barras if b.face == "inferior"]
+    area = sum(b.qtd * math.pi * (b.phi / 20.0) ** 2 for b in inf)
+    assert area >= pedida - 1e-6
+
+
+def test_momento_equivalente_contra_o_bloco_retangular():
+    """bw = 0,25, h = 0,70, d′ = 0,05 (d = 0,65), C35, CA-50, As = 6 cm²: x = As·fyd/(0,85·fcd·0,8·bw) e
+    Md = As·fyd·(d − 0,4x), à mão."""
+    fcd, fyd = 35e3 / 1.4, 500e3 / 1.15                       # kPa
+    As = 6e-4
+    x = As * fyd / (0.85 * fcd * 0.8 * 0.25)
+    md = As * fyd * (0.65 - 0.4 * x)                           # kN·m
+    assert pp.momento_equivalente(6.0, 0.25, 0.70, 0.05, 35.0, 500.0) == pytest.approx(md, rel=1e-4)
+
+
+def test_viga_continua_fica_para_a_proxima_fatia():
+    proj, ed, ter, v = _caso(apoios=3)
+    proc = pr.resolver_grelha(proj, ed, ter.id)
+    pp.processar_protendidas(proj, ed, proc)
+    assert "só viga biapoiada" in proc.vigas[v.id].erro
+
+
+def test_viga_nao_protendida_fica_com_o_concreto_armado():
+    proj, ed, ter, v = _caso()
+    v.protensao = "Não"
+    proc = pr.resolver_grelha(proj, ed, ter.id)
+    pp.processar_protendidas(proj, ed, proc)
+    assert v.id not in proc.vigas
+
+
+def test_texto_alinhado_passa_ao_canto_pela_largura_romans():
+    """Um TEXT centrado em (100, 50) com largura w na Romans passa a ser inserido em (100 − w/2, 50): o canto esquerdo
+    de baixo de uma caixa de largura w centrada em 100 (geometria)."""
+    import ezdxf
+    from estructo.desenho.fonte_romans import largura_do_texto
+    from estructo.protensao import desenho as pdes
+    d = ezdxf.new()
+    t = d.modelspace().add_text("33.4", dxfattribs={"height": 2.0})
+    t.set_placement((100.0, 50.0), align=ezdxf.enums.TextEntityAlignment.BOTTOM_CENTER)
+    pdes.textos_pelo_canto(d)
+    w = largura_do_texto("33.4", 2.0)
+    assert (t.dxf.insert.x, t.dxf.insert.y) == (pytest.approx(100.0 - w / 2), pytest.approx(50.0))
+    assert t.dxf.halign == 0
+
+
+def test_documento_da_protendida_tem_a_passiva_e_os_cabos_abaixo():
+    """O documento é o «armadura_viga» das vigas de concreto armado com os cabos do VigaCalc abaixo da passiva,
+    em níveis próprios (camadas PROT-*), e alinhados em x pelo início da viga."""
+    from estructo.aplicacoes import viga_desenho as vd
+    from estructo.protensao import desenho as pdes
+    proj, ed, ter, v = _caso()
+    v.b = 0.35                                      # 10 placas cabem na face 35 x 70 (em 25 não cabem: limite do app)
+    proc = pr.resolver_grelha(proj, ed, ter.id)
+    pp.processar_protendidas(proj, ed, proc)
+    vp = proc.vigas[v.id]
+    passiva = vd.documento(vp.dimensionamento, vp.armacao, "V1")
+    doc = pdes.documento(vp, v)
+    info = doc.aplicacao["protensao"]
+    assert "erro" not in info and info["cordoalhas"] == vp.protensao.dimensionamento.n
+    ids = set(info["objetos_cabos"])
+    cabos = [o for o in doc.objetos if o.id in ids]
+    assert len(doc.objetos) == len(passiva.objetos) + len(cabos) and cabos
+    assert {o.nivel for o in cabos} <= {n for n, _ in pdes.NIVEIS_CABOS.values()} | {pdes.NIVEL_OUTROS[0]}
+    y_passiva, _ = pdes._limites_y(passiva.objetos)
+    _, y_cabos = pdes._limites_y(cabos)
+    assert y_cabos == pytest.approx(y_passiva - pdes.FOLGA_ABAIXO)
+    assert info["origem_cabos"][0] == pytest.approx(vp.entrada.s_inicio)
+
+
+def test_placas_que_nao_cabem_saem_so_com_a_passiva_e_o_motivo():
+    """8 placas em pé a 15 cm entre eixos e folga de 2 cm não cabem em 15 cm de largura (o VigaCalc recusa)."""
+    from estructo.protensao import desenho as pdes
+    proj, ed, ter, v = _caso()
+    v.b = 0.15
+    proc = pr.resolver_grelha(proj, ed, ter.id)
+    pp.processar_protendidas(proj, ed, proc)
+    doc = pdes.documento(proc.vigas[v.id], v)
+    assert "não cabem" in doc.aplicacao["protensao"]["erro"]

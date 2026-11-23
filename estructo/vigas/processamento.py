@@ -47,6 +47,9 @@ class VigaProcessada:
     armacao: am.ArmacaoViga | None = None
     flechas: tuple = ()
     erro: str | None = None
+    # viga protendida (W, 23/11/2026): `protensao.processamento.ProtensaoDaViga` com o resultado do VigaCalc; a passiva
+    # fica em `dimensionamento`/`armacao`, como nas vigas de concreto armado (este pacote não importa o de protensão)
+    protensao: object = None
     avisos: list[str] = field(default_factory=list)
 
     @property
@@ -291,7 +294,8 @@ def flechas_em_paralelo(procs: dict, edificio, executor, andamento=None, ocorren
     fut = {}
     for proc in procs.values():
         for vp in proc.vigas.values():
-            if vp.ok and vp.armacao is not None:
+            # a protendida tem a flecha do VigaCalc (`protensao`), não a de Branson do concreto armado
+            if vp.ok and vp.armacao is not None and vp.protensao is None:
                 fut[executor.submit(_flechas_no_processo, edificio.id, proc.snapshot, proc.combinacoes, vp.viga_id,
                                     vp.armacao, vp.dimensionamento, vp.entrada, ocorrencia)] = vp
     try:

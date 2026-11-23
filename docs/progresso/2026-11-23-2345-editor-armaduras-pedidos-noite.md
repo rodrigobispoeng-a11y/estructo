@@ -20,12 +20,18 @@ O que mudou:
 - Troca de planta da laje na mesma janela, gravando a edição e mantendo o zoom.
 - Escolha do nível sai do topo para o quadro «Níveis» (aba Exibir).
 - Prévia da hachura retangular mostra o retângulo inteiro.
+- Formas travadas capturáveis ao desenhar (ponto médio, perpendicular e mais próximo com ferramenta ativa).
+- Botão TAG: descrição do ferro com chamada, seta nascendo no ferro; dois cliques quebram o texto em duas linhas
+  centradas (e juntam de novo). A TAG vai ao DXF e ao PDF (seta cheia, patamar, linhas centradas). A validação do
+  documento aceita o estilo «ferro» só na Chamada; antes desta correção a chamada não ia para o DXF.
+- Troca de escala reposiciona os textos em relação à linha mais próxima (até 15 mm de papel), escala k.
+- Linhas auxiliares na tela com o tipo de linha da plotagem (traço longo, traço curto).
+- Miniaturas com as cores da prévia principal (fundo preto).
 
 Testes: só os dos itens (tests/test_apagar_conjunto_ferro.py, test_editor_pedidos_23_11_noite.py,
 test_faixa_grip_leader.py, test_mover_linha_faixa_laje.py, test_ferro_encaixa_no_cobrimento.py,
 test_espacamento_quantidade_faixa.py, test_adicionar_a_faixa.py, test_anotacoes_no_editor.py,
-test_editor_laje_visualizar.py, test_hachura_cad.py e afins). Suíte completa só depois do ok.
+test_editor_laje_visualizar.py, test_hachura_cad.py, test_tag_do_ferro.py e afins). Suíte completa só depois do ok.
 Falhas que já existiam antes deste lote: test_chamadas_planta (título da planta) e test_nivel_planta_desnivel.
 
 Pendências: gravar o conjunto nos geradores de pilar, sapata, bloco, muro e escada (incluir os círculos do corte).
-A troca de escala não reposiciona os textos.

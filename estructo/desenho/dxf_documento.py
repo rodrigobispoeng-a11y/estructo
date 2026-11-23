@@ -214,6 +214,20 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
                                  dxfattribs={**atrib_texto, "style": ESTILO_ROMANS, "rotation": math.degrees(a.angulo)})
                 e.set_placement(pt(a.pontos[0]), align=TextEntityAlignment.LEFT)
                 novas.append(e)
+            elif a.tipo == "Chamada" and len(a.pontos) == 2 and math.dist(*a.pontos) > 1e-9:
+                # texto com chamada e TAG do ferro (23/11/2026): a linha, o patamar, a seta cheia na ponta e o texto;
+                # na TAG do ferro (estilo «ferro») as linhas do texto centradas umas nas outras
+                for prim_ in chamada_no_papel(a, doc.escala):
+                    prim(prim_)
+                    if prim_.fechada and (getattr(a, "terminacao", "") or "Seta cheia") == "Seta cheia":
+                        novas.append(msp.add_solid([pt(q) for q in prim_.pontos], dxfattribs=atrib))  # seta cheia
+                for texto_, (x_, y_), alinhar in textos_da_chamada(a, doc.escala):
+                    e = msp.add_text(texto_, height=a.altura_texto * papel,
+                                     dxfattribs={**atrib_texto, "style": ESTILO_ROMANS})
+                    e.set_placement(pt((x_, y_)), align={"esquerda": TextEntityAlignment.LEFT,
+                                                         "direita": TextEntityAlignment.RIGHT,
+                                                         "centro": TextEntityAlignment.CENTER}[alinhar])
+                    novas.append(e)
             elif a.tipo in ("Cota linear", "Cota alinhada") and len(a.pontos) == 3:
                 p1, p2, pos = (pt(q) for q in a.pontos)
                 sobre = {"dimtxt": a.altura_texto * papel, "dimasz": a.altura_texto * papel, "dimtxsty": ESTILO_ROMANS,
@@ -263,6 +277,57 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
 
 
 TIPOS_DE_LINHA_BORDA = {"Tracejada": "DASHED", "Pontilhada": "DOT", "Traço-ponto": "DASHDOT"}
+
+
+# texto com chamada e TAG do ferro no DXF (23/11/2026): a mesma geometria da tela (`anotacoes.CHAMADA_MM`), em mm de
+# papel; a altura da linha de texto (1,6 × a altura das letras) é a usual da Romans
+SETA_CHAMADA_MM, MEIA_LARGURA_SETA_MM, PATAMAR_MM, FOLGA_MM = 2.5, 0.6, 2.0, 1.0
+ENTRELINHA = 1.6
+
+
+def chamada_no_papel(a, escala: int) -> list:
+    """As primitivas (m) da chamada `a`: a linha da ponta à quebra, o patamar horizontal e a seta cheia na ponta."""
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    mm = escala / 1000.0
+    (ax, ay), (bx, by) = (tuple(map(float, q)) for q in a.pontos)
+    lado = 1.0 if bx >= ax else -1.0
+    prims = [Primitiva("Linha", [(bx + lado * PATAMAR_MM * mm, by), (bx, by)])]
+    comp = math.dist((ax, ay), (bx, by))
+    ux, uy = (ax - bx) / comp, (ay - by) / comp           # da quebra para a ponta
+    term = getattr(a, "terminacao", "Seta cheia") or "Seta cheia"
+    inicio = (ax, ay)
+    if term in ("Seta cheia", "Seta vazada"):
+        c, w = SETA_CHAMADA_MM * mm, MEIA_LARGURA_SETA_MM * mm
+        base = (ax - ux * c, ay - uy * c)
+        prims.append(Primitiva("Polilinha", [(ax, ay), (base[0] - uy * w, base[1] + ux * w),
+                                             (base[0] + uy * w, base[1] - ux * w)], fechada=True))
+        if c < comp:
+            inicio = base
+    elif term == "Círculo":
+        prims.append(Primitiva("Círculo", [(ax, ay)], raio=1.0 * mm))
+    prims.insert(0, Primitiva("Linha", [inicio, (bx, by)]))
+    return prims
+
+
+def textos_da_chamada(a, escala: int) -> list:
+    """[(linha de texto, (x, y) em m, alinhamento)] da chamada `a`: o texto depois do patamar, as linhas em volta da
+    altura do patamar; na TAG do ferro (estilo «ferro») cada linha centrada na mais larga."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    mm = escala / 1000.0
+    (ax, _ay), (bx, by) = (tuple(map(float, q)) for q in a.pontos)
+    lado = 1.0 if bx >= ax else -1.0
+    linhas = (a.texto or "").split("\n")
+    h = a.altura_texto * mm
+    alt = ENTRELINHA * h
+    x0 = bx + lado * (PATAMAR_MM + FOLGA_MM) * mm
+    centrar = getattr(a, "estilo", "") == "ferro"
+    if centrar:
+        largura = max(largura_do_texto(t, a.altura_texto) for t in linhas) * mm
+        x, alinhar = x0 + lado * largura / 2, "centro"
+    else:
+        x, alinhar = x0, ("esquerda" if lado > 0 else "direita")
+    n = len(linhas)
+    return [(t, (x, by + (n - 1) / 2 * alt - i * alt - h / 2), alinhar) for i, t in enumerate(linhas)]
 
 
 def _borda_da_hachura(msp, a, atrib, pontos):

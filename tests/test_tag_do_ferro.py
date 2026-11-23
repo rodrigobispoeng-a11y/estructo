@@ -23,7 +23,7 @@ def _doc():
     doc = dd.DocumentoDesenho(niveis=[dd.NivelDesenho(9, "Armaduras"), dd.NivelDesenho(229, "Textos de armação")],
                               objetos=[dd.ObjetoDesenho(9, ferro=f, id="F", conjunto="N2")])
     doc.escala = 50
-    doc.aplicacao = {"formato": FORMATO_ESCRITORIO}
+    doc.aplicacao = {"tipo": "viga", "objetos": ["F"], "formato": FORMATO_ESCRITORIO}
     return doc
 
 
@@ -88,3 +88,26 @@ def test_tag_na_tela_com_duas_linhas_centradas(qtbot):
     qtbot.addWidget(v)
     textos = [i for i in v.cena.items() if hasattr(i, "centrar_linhas")]
     assert textos and all(t.centrar_linhas for t in textos)
+
+
+def test_tag_vai_para_o_dxf_com_seta_patamar_e_linhas_centradas():
+    """A TAG sai na prancha (DXF e, pela folha, PDF): oráculo à mão, escala 1:50 (1 mm de papel = 0,05 m) e unidade
+    m. Patamar de (3; 1) a (3 + 2 × 0,05; 1) = (3,10; 1); seta cheia com a ponta em (2; 0). Duas linhas, altura h:
+    alinhadas pelo centro em x = 3,15 + (maior largura) / 2, a 1ª acima e a 2ª abaixo do patamar."""
+    from estructo.desenho import dxf_documento as dx
+    doc = _doc()
+    an = _criar_tag(doc)
+    an.anotacao.texto = "18 N2 ø 5\nC/12 C=500"
+    dxf, _rel = dx.exportar(doc, unidade="m")
+    msp = dxf.modelspace()
+    textos = {e.dxf.text: e for e in msp.query("TEXT")}
+    assert set(textos) >= {"18 N2 ø 5", "C/12 C=500"}
+    h_mm = an.anotacao.altura_texto
+    larg = max(largura_do_texto(t, h_mm) for t in ("18 N2 ø 5", "C/12 C=500")) * 0.05
+    for t in ("18 N2 ø 5", "C/12 C=500"):
+        assert textos[t].dxf.align_point[0] == pytest.approx(3.15 + larg / 2)
+    assert textos["18 N2 ø 5"].dxf.align_point[1] > 1.0 > textos["C/12 C=500"].dxf.align_point[1]
+    linhas = [((e.dxf.start[0], e.dxf.start[1]), (e.dxf.end[0], e.dxf.end[1])) for e in msp.query("LINE")]
+    assert any(s == pytest.approx((3.10, 1.0)) and f == pytest.approx((3.0, 1.0)) for s, f in linhas)  # patamar
+    setas = [e for e in msp.query("LWPOLYLINE") if e.closed]
+    assert any(tuple(p[:2]) == pytest.approx((2.0, 0.0)) for s in setas for p in s.get_points())        # seta no ferro

@@ -1405,7 +1405,16 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
                                           "s_acima": b.s_acima, "s_abaixo": b.s_abaixo, "dobra_e": bool(b.gancho_e),
                                           "dobra_d": bool(b.gancho_d), "n_face": b.qtd // 2}
                                          for b in arm.barras if b.face == am.PELE]}
+    # P.4e3d2 (23/11/2026): a armação no lugar real para a janela «Ferros em 3D»
+    from estructo.colisao import viga_3d
+    try:
+        doc.aplicacao[MODELO_3D] = viga_3d.modelo(res, arm)
+    except Exception as erro:                # o 3D não pode impedir o detalhe: fica o aviso no lugar do modelo
+        doc.aplicacao[MODELO_3D] = {"erro": str(erro)[:200]}
     return doc
+
+
+MODELO_3D = "modelo_3d"
 
 
 ESTRIBOS_DA_APLICACAO = "estribos"

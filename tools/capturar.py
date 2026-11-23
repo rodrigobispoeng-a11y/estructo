@@ -958,6 +958,56 @@ def criar(nome: str):
         tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
         tela.vista.desenhar()
         return tela
+    if nome.startswith("armaduras_3d_viga"):     # frente «Detalhe de armadura em 3D» (23/11/2026): viga CA realista
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from dataclasses import replace as _rep
+        from estructo.aplicacoes import viga_desenho as _vd
+        from estructo.colisao import colocacao as _co
+        from estructo.vigas import armacao as _am
+        from estructo.vigas import dimensionamento as _dm
+        from estructo.vigas.esforcos import DIGITADO, EsforcoViga
+        from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        from tests.test_vigas_v6_armacao import _dois_vaos, _par, _viga
+        caso = os.environ.get("ESTRUCTO_VIGA_3D", "continua")
+        if caso == "6ramos":
+            from tests.test_vigas_ramos_estribos import _caso as _c6
+            res, arm = _c6(120.0)
+        elif caso == "torcao":
+            from tests.test_vigas_torcao_detalhe import _caso as _ct
+            res, arm = _ct()
+        else:
+            res = _dm.dimensionar_viga(_viga([0.0, 5.0, 10.0]), EsforcoViga("V1", DIGITADO, (_dois_vaos(24.0, 5.0),)),
+                                       _par())
+            arm = _am.armar_viga(res)
+        c = _co.do_documento(_vd.documento(res, arm, "V1"))
+        tela = JanelaArmaduras3D(c.barras, c.hospedeiros, titulo="V1", contatos=c.contatos, pecas=c.pecas, nos=c.nos)
+        tela.resize(1500, 900)
+        tela.show()
+        if os.environ.get("ESTRUCTO_3D_COR") == "bitola":
+            tela.cor.setCurrentIndex(tela.cor.findData("bitola"))
+        if os.environ.get("ESTRUCTO_3D_CONCRETO") == "0":
+            tela.grupos_vista["concreto"][0].setChecked(False)
+        acao = os.environ.get("ESTRUCTO_3D_ACAO", "")
+        if acao == "secao":
+            tela.criar_secao(float(os.environ.get("ESTRUCTO_3D_POS", "2.5")), float(os.environ.get("ESTRUCTO_3D_ESP", "0.04")))
+        elif acao == "elevacao":
+            tela.elevacao()
+            tela.vista.enquadrar()
+        elif acao == "no":
+            tela.modo.setCurrentIndex(tela.modo.findData("nos"))
+            tela.escolha_no.setCurrentIndex(int(os.environ.get("ESTRUCTO_3D_NO", "1")))
+        else:
+            tela.vista.vista_padrao("iso")
+            tela.vista.enquadrar()
+        alvo = os.environ.get("ESTRUCTO_3D_ALVO")         # "x,y,z;dx,dy,dz": câmera perto de um ponto
+        if alvo:
+            a, d = (tuple(float(v) for v in t.split(",")) for t in alvo.split(";"))
+            tela.vista.cena.camera = _rep(tela.vista.cena.camera, alvo=a,
+                                          posicao=tuple(x + y for x, y in zip(a, d)))
+            tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
+        tela.vista.desenhar()
+        return tela
     if nome in ("armaduras_3d_pilar_emenda", "armaduras_3d_pilar_engarrafado"):   # P.4f: antes e depois, na emenda
         import sys as _sys
         _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
@@ -1588,6 +1638,17 @@ def main() -> None:
         # Q.8a e U.12a: vistas 3D (bloco, interação do pilar) desenhadas fora da tela pelo VTK, coladas na posição
         from estructo_ui.blocos.vista3d_bloco import Vista3DBloco
         from PySide6.QtGui import QPainter as _Pintor
+        from estructo_ui.vista3d.widget import Vista3D as _V3
+        for v3 in ([tela] if isinstance(tela, _V3) else []) + tela.findChildren(_V3):
+            # 23/11/2026: a vista 3D comum (ferros em 3D) também, pelo quadro fora da tela do VTK
+            if v3.na_tela or not v3.isVisibleTo(tela) and v3 is not tela:
+                continue
+            from estructo_ui.blocos.vista3d_bloco import Vista3DBloco as _B
+            v3.janela.SetMultiSamples(0)
+            quadro = _B.imagem(type("J", (), {"janela": v3.janela})(), v3.width(), v3.height())
+            pintor = _Pintor(imagem)
+            pintor.drawImage(v3.mapTo(tela, v3.rect().topLeft()), quadro)
+            pintor.end()
         for v3 in tela.findChildren(Vista3DBloco):
             if not v3.isVisibleTo(tela):              # U.12f2: vista 3D em aba escondida não entra na captura
                 continue

@@ -729,7 +729,11 @@ def _ficha_estribo_viga(f: sd._Folha, d: am.MuroDados, grupo: list, W: float, H:
     wg = min(W, 4.0 * mm)
     g = min(0.35 * wg, 1.4 * mm)
     pts = [(g, H), (0.0, H), (0.0, 0.0), (W, 0.0), (W, H), (0.065 * wg, H + 0.35 * wg), (-0.06 * wg, H + 0.2 * mm)]
-    f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(d, grupo, pts, esquematico=True)))
+    fe = _ferro(d, grupo, pts, esquematico=True)
+    # chamada na horizontal embaixo do croqui, em duas linhas com a quebra depois do espaçamento (pedido de 23/11/2026)
+    fe.chamada = [W / 2, -1.0 * t]
+    fe.chamada_quebra_no_comprimento = True
+    f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=fe))
     fi = p.phi / 1000.0
     ww, hh = str(int(math.floor((W + fi) * 100 + 0.5))), str(int(math.floor((H + fi) * 100 + 0.5)))
     f.texto(N_COTA, hh, (-1.0 * mm - 0.5 * t, H / 2), angulo=math.pi / 2)

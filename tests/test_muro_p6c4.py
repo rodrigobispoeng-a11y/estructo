@@ -204,6 +204,10 @@ def test_corridos_em_faixa_sem_linhas_de_chamada():
     assert chamadas == sorted(["80 N1 ø 16 C/12.5 C=433", "80 N2 ø 16 C/12.5 C=218", "50 N3 ø 8 C/20 C=433",
                                "50 N4 ø 8 C/20 C=110", "67 N5 ø 16 C/15 C=305", "100 N6 ø 12.5 C/10 C=295",
                                "66 N7 ø 10 C/15 C=152"])
+    # a do estribo do dente na horizontal embaixo do croqui, quebrada depois do espaçamento (pedido de 23/11/2026)
+    rep = fdz.representacao(next(f for f in _ferros(doc).values() if f.marca == 7 and not f.so_relacao), 25)
+    assert [t.texto for t in rep.textos if "N7" in t.texto or t.texto.startswith("C=")] == ["66 N7 ø 10 C/15", "C=152"]
+    assert all(t.angulo == 0.0 for t in rep.textos if "N7" in t.texto or t.texto.startswith("C="))
 
 
 # ---------------------------------------------------------------- fichas, tabela e resumo

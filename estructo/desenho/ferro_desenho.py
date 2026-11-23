@@ -56,6 +56,9 @@ class Ferro:
     chamada: list | None = None
     # D-429 (bloco de 2 estacas, prancha 007): a chamada da posição `chamada` numa linha só, «4 N3 ø 6.3 C/20 C=177»
     chamada_uma_linha: bool = False
+    # estribo do dente do muro (pedido do Eng. Rodrigo, 23/11/2026): a chamada da posição `chamada` em duas linhas com a
+    # quebra depois do espaçamento, «q N ø C/s» e «C=»
+    chamada_quebra_no_comprimento: bool = False
     # símbolo das pontas da faixa no formato do escritório: "" = tique inclinado (padrão); "seta" = seta aberta
     # (pedido do Eng. Rodrigo, 21/11/2026, detalhe de blocos: «seta aberta ao invés de tick»)
     ponta_faixa: str = ""
@@ -895,7 +898,7 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
     if f.chamada is not None:
         altura = _altura("texto.corrente")
         cham = texto_chamada(f, formato=formato)
-        k = cham.find(" C/") if " C/" in cham else cham.find(" C=")
+        k = cham.find(" C/") if " C/" in cham and not f.chamada_quebra_no_comprimento else cham.find(" C=")
         linhas = [cham[:k], cham[k + 1:]] if k > 0 and not f.chamada_uma_linha else [cham]
         x, y = f.chamada
         for i, t in enumerate(linhas):

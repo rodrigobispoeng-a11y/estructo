@@ -849,6 +849,17 @@ class DesenhoPlanta:
     cor: str = ""
     estilo_anotacao: str = ""
     padrao_hachura: str = "Diagonal"    # Hachura: PADROES_HACHURA (cor em `cor`, transparência em `opacidade`)
+    # 22/11/2026 21h01 (hachura personalizável): multiplica a escala do padrão do CAD e gira o padrão (graus)
+    escala_hachura: float = 1.0
+    angulo_hachura: float = 0.0
+    # 22/11/2026 21h03: fundo sólido da hachura com cor e transparência próprias ("" = sem fundo), por baixo das linhas
+    fundo_hachura: str = ""
+    opacidade_fundo: float = 1.0
+    # 22/11/2026 21h04: a borda da hachura (ESTILOS_BORDA, "Sem borda" tira a linha), espessura em mm de papel (0 = a
+    # linha fina da tela) e cor ("" = a das linhas)
+    borda_hachura: str = "Contínua"
+    espessura_borda_hachura: float = 0.0
+    cor_borda: str = ""
     # J.20: Detalhe, a cópia do detalhe típico (detalhes_tipicos.para_dict): geometria e anotações locais; o ponto é o
     # de inserção e `angulo` a rotação
     conteudo: dict = field(default_factory=dict)
@@ -1446,6 +1457,10 @@ def validar_desenho(d: DesenhoPlanta, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.pontos", f"{rotulo}: a hachura precisa de área (polígono sem tamanho)."))
     if d.tipo == "Hachura" and d.padrao_hachura not in PADROES_HACHURA:
         p.append(Problema(ERRO, f"{base}.padrao_hachura", f"{rotulo}: padrão de hachura desconhecido."))
+    if d.tipo == "Hachura" and getattr(d, "borda_hachura", "Contínua") not in ESTILOS_BORDA:
+        p.append(Problema(ERRO, f"{base}.borda_hachura", f"{rotulo}: estilo de borda desconhecido."))
+    if d.tipo == "Hachura" and not _positivo(getattr(d, "escala_hachura", 1.0)):
+        p.append(Problema(ERRO, f"{base}.escala_hachura", f"{rotulo}: a escala da hachura precisa ser positiva."))
     if not isinstance(d.texto, str):
         p.append(Problema(ERRO, f"{base}.texto", f"{rotulo}: texto inválido."))
     for campo in ("altura_texto", "largura"):

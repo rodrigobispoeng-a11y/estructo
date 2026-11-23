@@ -120,3 +120,170 @@ def test_hachura_captura_qualquer_ponto_da_face_da_viga(qtbot):
     assert planta.ultimo_snap is not None
     x, y = planta.ponto_cursor                                   # caiu sobre a face (a reta de a a b)
     assert abs((bx - ax) * (y - ay) - (by - ay) * (x - ax)) / math.dist((ax, ay), (bx, by)) < 1e-6
+
+
+# ---- personalização (pedidos de 22/11/2026 21h01 e 21h03) ------------------------------------------------------------
+# Oráculo: escala 2 dobra o espaçamento do ANSI31 (0,15875 → 0,3175 m na 1:50); ângulo +45° deixa as linhas do ANSI31
+# (45°) a 90°, verticais.
+
+def test_escala_e_angulo_do_padrao():
+    linhas = ph.segmentos(QUADRADO, "Diagonal", 50, escala=2.0)
+    d = sorted((ay - ax) / math.sqrt(2) for (ax, ay), _b in linhas)
+    assert all(b - a == pytest.approx(0.3175, abs=1e-6) for a, b in zip(d, d[1:]))
+    for (ax, ay), (bx, by) in ph.segmentos(QUADRADO, "Diagonal", 50, angulo=45.0):
+        assert abs(bx - ax) < 1e-9                                   # verticais
+
+
+def test_dxf_com_fundo_solido_e_escala_propria():
+    from estructo.desenho import documento as dd
+    from estructo.desenho import dxf_documento as dx
+    from estructo.modelo.elementos import DesenhoPlanta
+    h = DesenhoPlanta(tipo="Hachura", pontos=QUADRADO, padrao_hachura="Concreto", cor="#000000", escala_hachura=2.0,
+                      angulo_hachura=30.0, fundo_hachura="#D9D9D9", opacidade_fundo=0.5)
+    dxf, _ = dx.exportar(dd.DocumentoDesenho(objetos=[dd.ObjetoDesenho(anotacao=h, id="H")]), unidade="cm")
+    fundo, padrao = dxf.modelspace().query("HATCH")
+    assert fundo.dxf.solid_fill == 1 and fundo.rgb == (0xD9, 0xD9, 0xD9) and fundo.transparency == pytest.approx(0.5,
+                                                                                                                  abs=0.01)
+    assert padrao.dxf.pattern_name == "AR-CONC" and padrao.dxf.pattern_angle == pytest.approx(30.0)
+
+
+def test_concreto_preto_com_fundo_cinza_pela_janela_e_pelo_painel(qtbot, monkeypatch):
+    from estructo_ui.janelas import elementos as jel
+    janela, planta, ed, tipo = _janela(qtbot)
+    monkeypatch.setattr(janela, "perguntar_hachura",
+                        lambda: ("Concreto", "#000000", 1.0, 1.0, 0.0, "#D9D9D9", 0.5))
+    janela.registro.executar("desenho.hachura_retangulo")
+    planta.ponto_escolhido((1.0, 1.0))
+    planta.ponto_escolhido((3.0, 2.0))
+    h = tipo.desenhos[-1]
+    assert (h.fundo_hachura, h.opacidade_fundo, h.cor) == ("#D9D9D9", 0.5, "#000000")
+    filhos = {f.data(1): f for i in planta.itens_desenho[h.id] for f in i.childItems()}
+    assert filhos["fundo_hachura"].brush().color().alphaF() == pytest.approx(0.5, abs=0.01)
+    assert "padrao_hachura" in filhos
+    # o painel edita tudo: escala, ângulo, transparência, cor, vértices
+    a = jel.AtributosDesenho(h, tipo)
+    a["escala_hachura"] = 1.5
+    a["angulo_hachura"] = math.radians(30.0)
+    a["transparencia"] = 25
+    a["cor"] = "#ff0000"
+    a["cor"] = "vermelho"                                    # não se lê: fica a anterior
+    a["vertices"] = "1;1 | 3;1 | 3;2 | 2;3 | 1;2"
+    assert (h.escala_hachura, h.angulo_hachura, h.opacidade, h.cor) == (1.5, pytest.approx(30.0), 0.75, "#FF0000")
+    assert h.pontos == [(1.0, 1.0), (3.0, 1.0), (3.0, 2.0), (2.0, 3.0), (1.0, 2.0)]
+    a["vertices"] = "1;1 | 3;3 | 3;1 | 1;3"                  # lados cruzados: fica o anterior
+    assert len(h.pontos) == 5 and a["vertices"].count("|") == 4
+    assert "Hachura" in jel.DESCRICOES_DESENHO
+
+
+def test_grips_movem_e_inserem_vertice_da_hachura(qtbot, monkeypatch):
+    from estructo.modelo import comandos as cm
+    janela, planta, ed, tipo = _janela(qtbot)
+    monkeypatch.setattr(janela, "perguntar_hachura", lambda: ("Diagonal", "", 1.0))
+    janela.registro.executar("desenho.hachura_retangulo")
+    planta.ponto_escolhido((1.0, 1.0))
+    planta.ponto_escolhido((3.0, 2.0))
+    h = tipo.desenhos[-1]
+    planta.selecao = {h.id}
+    ident, grips = planta.vertices_do_grip()
+    assert ident == h.id and len(grips) == 8 and grips[4] == (2.0, 1.0)         # 4 vértices e 4 meios de lado
+    assert janela._mover_vertice(planta, h.id, 2, (3.5, 2.5))                     # vértice
+    assert tipo.desenhos[-1].pontos[2] == (3.5, 2.5)
+    assert janela._mover_vertice(planta, h.id, 4, (2.0, 0.5))                     # meio do 1º lado: vértice novo
+    assert tipo.desenhos[-1].pontos == [(1.0, 1.0), (2.0, 0.5), (3.0, 1.0), (3.5, 2.5), (1.0, 2.0)]
+    with pytest.raises(cm.ComandoRecusado):
+        cm.mover_vertice(ed, h.id, 0, (4.0, 0.0), tipo.id)                       # cruzaria os lados
+    janela.pilha_desfazer.undo()
+    assert len(tipo.desenhos[-1].pontos) == 4
+
+
+# ---- borda, só no modo de plotagem e hachuras do usuário (pedidos de 21h04 a 21h07) --------------------------------
+
+def test_borda_da_hachura_na_tela_e_no_dxf(qtbot, monkeypatch):
+    from PySide6.QtCore import Qt
+    from estructo.desenho import documento as dd
+    from estructo.desenho import dxf_documento as dx
+    from estructo.modelo.elementos import DesenhoPlanta
+    janela, planta, ed, tipo = _janela(qtbot)
+    monkeypatch.setattr(janela, "perguntar_hachura", lambda: {"padrao_hachura": "Areia", "borda_hachura": "Sem borda"})
+    janela.registro.executar("desenho.hachura_retangulo")
+    planta.ponto_escolhido((1.0, 1.0))
+    planta.ponto_escolhido((3.0, 2.0))
+    h = tipo.desenhos[-1]
+    assert planta.itens_desenho[h.id][0].pen().style() == Qt.PenStyle.NoPen
+    h.borda_hachura, h.espessura_borda_hachura, h.cor_borda = "Tracejada", 0.5, "#0000FF"
+    planta.redesenhar()
+    caneta = planta.itens_desenho[h.id][0].pen()
+    assert caneta.color().name() == "#0000ff" and not caneta.isCosmetic() and caneta.dashPattern()
+    assert caneta.widthF() == pytest.approx(0.5 * planta.escala_vista / 1000)          # 0,5 mm de papel
+    dxf, _ = dx.exportar(dd.DocumentoDesenho(objetos=[dd.ObjetoDesenho(anotacao=h, id="H")]), unidade="cm")
+    borda, = dxf.modelspace().query("LWPOLYLINE")
+    assert borda.dxf.lineweight == 50 and borda.dxf.linetype == "DASHED" and borda.rgb == (0, 0, 255)
+    sem = DesenhoPlanta(tipo="Hachura", pontos=QUADRADO)                                 # a borda padrão: sem linha
+    dxf, _ = dx.exportar(dd.DocumentoDesenho(objetos=[dd.ObjetoDesenho(anotacao=sem, id="S")]), unidade="cm")
+    assert not dxf.modelspace().query("LWPOLYLINE")
+
+
+def test_hachura_so_aparece_e_se_edita_no_modo_de_plotagem(qtbot, monkeypatch):
+    janela, planta, ed, tipo = _janela(qtbot)
+    monkeypatch.setattr(janela, "perguntar_hachura", lambda: ("Diagonal", "", 1.0))
+    janela.registro.executar("desenho.hachura_retangulo")
+    planta.ponto_escolhido((1.0, 1.0))
+    planta.ponto_escolhido((3.0, 2.0))
+    h = tipo.desenhos[-1]
+    assert h.id in planta.itens_desenho
+    janela.registro.executar("ver.plotagem")                       # de volta ao modelador
+    assert not planta.modo_plotagem and h.id not in planta.itens_desenho
+    planta.selecao = {h.id}
+    assert planta.vertices_do_grip() is None                        # sem grips fora do modo de plotagem
+
+
+def test_hachuras_do_usuario_gravar_apagar_arquivo_e_template(tmp_path):
+    from estructo.desenho import biblioteca_hachuras as bh
+    from estructo.modelo import template_edificio as te
+    from tools.exemplo_3d import edificio_exemplo
+    lista = bh.FABRICA
+    assert lista[0] == bh.Predefinida("Concreto em corte", "Concreto", cor="#000000", fundo_hachura="#D9D9D9",
+                                      opacidade_fundo=0.5)                               # o exemplo do pedido de 21h03
+    minha = bh.Predefinida("Aterro", "Terra", escala_hachura=2.0, cor="#7F6000", borda_hachura="Sem borda")
+    lista = bh.gravar(lista, "Aterro", minha)
+    lista = bh.gravar(lista, "Aterro", bh.Predefinida("Aterro", "Solo"))                 # mesmo nome: troca
+    assert [p.nome for p in lista].count("Aterro") == 1 and lista[-1].padrao_hachura == "Solo"
+    with pytest.raises(bh.BibliotecaInvalida):
+        bh.gravar(lista, "Ruim", bh.Predefinida("Ruim", cor="azul"))
+    lista = bh.apagar(lista, "Areia")
+    bh.exportar(lista, tmp_path / f"h{bh.EXTENSAO}")
+    assert bh.importar(tmp_path / f"h{bh.EXTENSAO}") == lista
+    e = edificio_exemplo()
+    e.hachuras = bh.para_edificio(lista)
+    t = te.do_projeto(None, e)
+    caminho = te.salvar(t, tmp_path / "t.estedf")
+    novo = te.novo_edificio(te.ler(caminho))
+    assert bh.do_edificio(novo) == lista                                                # vai junto no template
+
+
+def test_janela_e_painel_usam_as_hachuras_do_usuario(qtbot, monkeypatch):
+    from estructo.desenho import biblioteca_hachuras as bh
+    from estructo_ui.janelas import elementos as jel
+    from estructo_ui.janelas.hachura import JanelaHachura
+    j = JanelaHachura({}, bh.FABRICA)
+    qtbot.addWidget(j)
+    assert j.usar_predefinida("Concreto em corte")
+    c = j.campos()
+    assert (c["padrao_hachura"], c["cor"], c["fundo_hachura"], c["opacidade_fundo"]) == ("Concreto", "#000000",
+                                                                                        "#D9D9D9", 0.5)
+    j.escala.setValue(1.5)
+    j.borda.setCurrentText("Sem borda")
+    assert j.gravar_predefinida("Concreto meu")
+    p = next(x for x in j.biblioteca if x.nome == "Concreto meu")
+    assert (p.escala_hachura, p.borda_hachura) == (1.5, "Sem borda")
+    janela, planta, ed, tipo = _janela(qtbot)
+    monkeypatch.setattr(janela, "perguntar_hachura", lambda: ("Diagonal", "", 1.0))
+    janela.registro.executar("desenho.hachura_retangulo")
+    planta.ponto_escolhido((1.0, 1.0))
+    planta.ponto_escolhido((3.0, 2.0))
+    h = tipo.desenhos[-1]
+    a = jel.AtributosDesenho(h, tipo, j.biblioteca)
+    a["predefinida"] = "Concreto meu"
+    assert (h.padrao_hachura, h.escala_hachura, h.fundo_hachura, h.borda_hachura) == ("Concreto", 1.5, "#D9D9D9",
+                                                                                      "Sem borda")
+    assert h.pontos == [(1.0, 1.0), (3.0, 1.0), (3.0, 2.0), (1.0, 2.0)]                 # os vértices ficam

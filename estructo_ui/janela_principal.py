@@ -19,7 +19,7 @@ from datetime import date
 from pathlib import Path
 
 from PySide6.QtCore import QModelIndex, QSettings, QSize, Qt, QTimer
-from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QPainter, QShortcut, QStandardItem, QStandardItemModel, QUndoStack
+from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence, QPainter, QShortcut, QStandardItem, QStandardItemModel, QUndoStack
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox, QComboBox, QCompleter, QDockWidget, QFrame, QHBoxLayout, QHeaderView, QLabel, QSizePolicy, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
@@ -1854,6 +1854,12 @@ class JanelaPrincipal(QMainWindow):
             e = next((e for e in self.projeto.edificios if any(x is objetos[0] for x in e.eixos)), None)
             self.inspector.mostrar(jel.DESCRICAO_EIXO, [jel.AtributosEixo(o, e) for o in objetos], objetos[0].nome)
             return
+        if objetos and all(isinstance(o, DesenhoPlanta) and o.tipo == "Hachura" for o in objetos):   # 22/11/2026
+            lista = self._hachuras_do_usuario()
+            self.inspector.mostrar(jel.descricao_hachura([p.nome for p in lista]),
+                                   [jel.AtributosDesenho(o, self._pavimento_do_objeto(o), lista) for o in objetos],
+                                   objetos[0].nome)
+            return
         if objetos and all(isinstance(o, DesenhoPlanta) and o.tipo == objetos[0].tipo for o in objetos):   # J.3h
             self.inspector.mostrar(jel.DESCRICOES_DESENHO[objetos[0].tipo],
                                    [jel.AtributosDesenho(o, self._pavimento_do_objeto(o)) for o in objetos],
@@ -2115,6 +2121,12 @@ class JanelaPrincipal(QMainWindow):
             self.editar_etapas_muro(objeto)
         elif acao == "camadas_muro":
             self.editar_camadas_muro(objeto)
+        elif acao in (jel.ACAO_COR_HACHURA, jel.ACAO_FUNDO_HACHURA, jel.ACAO_COR_BORDA_HACHURA):   # 22/11/2026
+            from PySide6.QtWidgets import QColorDialog
+            atual = objeto.get(chave) or "#808080"
+            cor = QColorDialog.getColor(QColor(atual), self, "Cor da hachura")
+            if cor.isValid():
+                self.inspector.preencher(chave, cor.name().upper())
         elif acao == jel.ACAO_DADOS_SONDAGEM:                              # P.17f
             self.editar_dados_sondagem(objeto)
         elif acao == jel.ACAO_APOIOS_ESCADA:
@@ -4631,15 +4643,39 @@ class JanelaPrincipal(QMainWindow):
         self._ultima_inclinacao = (texto.text(), valor.value())
         return self._ultima_inclinacao
 
-    _ultima_hachura = ("Diagonal", "", 1.0)
+    _ultima_hachura: dict = {}
+
+    def _hachuras_do_usuario(self, edificio=None):
+        """As hachuras do usuário: as do edifício (template) ou, sem elas, o padrão do usuário ou as de fábrica."""
+        from estructo.desenho import biblioteca_hachuras as bh
+        from estructo_ui import preferencias as pref
+        if edificio is None:
+            planta = self._planta_de_trabalho()
+            edificio = planta.edificio if planta is not None else None
+        return (bh.do_edificio(edificio) if edificio is not None else None) or pref.ler_hachuras(self.configuracoes)
 
     def perguntar_hachura(self):
-        """Padrão, cor ("" = a da layer) e opacidade da hachura (gancho dos testes); cancelada: None. Repete a última."""
+        """Os campos da hachura (padrão, escala, ângulo, cores, transparências, fundo e borda) pela janela, com as
+        predefinidas do usuário (pedidos de 22/11/2026 21h01 a 21h05); gancho dos testes, que pode devolver a tupla
+        (padrão, cor, opacidade, ...); cancelada: None. Repete a última."""
+        from estructo_ui import preferencias as pref
         from estructo_ui.janelas.hachura import JanelaHachura
-        janela = JanelaHachura(*self._ultima_hachura, self)
-        if not janela.exec():
+        from estructo.desenho import biblioteca_hachuras as bh
+        planta = self._planta_de_trabalho()
+        ed = planta.edificio if planta is not None else None
+        lista = self._hachuras_do_usuario(ed)
+        janela = JanelaHachura(self._ultima_hachura, lista, self)
+        aceita = janela.exec()
+        # 21h07: a lista do usuário fica no edifício (vai no template); gravar e apagar valem mesmo no Cancelar
+        if ed is not None and janela.biblioteca != lista:
+            ed.hachuras = bh.para_edificio(janela.biblioteca)
+            if self.projeto is not None:
+                self.projeto.registrar_alteracao()
+        if janela.gravar_como_padrao:
+            pref.gravar_hachuras(self.configuracoes, janela.biblioteca)
+        if not aceita:
             return None
-        self._ultima_hachura = janela.valores()
+        self._ultima_hachura = janela.campos()
         return self._ultima_hachura
 
     _ultima_inclinacao = ("", 1.0)
@@ -4902,7 +4938,10 @@ class JanelaPrincipal(QMainWindow):
             resposta = self.perguntar_hachura()
             if resposta is None:
                 return False
-            campos["padrao_hachura"], campos["cor"], campos["opacidade"] = resposta
+            if not isinstance(resposta, dict):
+                resposta = dict(zip(("padrao_hachura", "cor", "opacidade", "escala_hachura", "angulo_hachura",
+                                     "fundo_hachura", "opacidade_fundo"), resposta))
+            campos.update({"opacidade": 1.0, **resposta})    # sem transparência dada: opaca (a 0,45 é da nota)
             estilo = "planta"
         elif tipo == "Nuvem":                                    # pedido de 05h00: o número da revisão no meio
             texto = self.perguntar_revisao()

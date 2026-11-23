@@ -2382,6 +2382,10 @@ class VistaPlanta(VistaDesenho2D):
                                     t.mapToScene(t.boundingRect().bottomRight()))) for t in textos)
         return [(ins.x(), ins.y()), (ins.x() + u[0] * largura, ins.y() + u[1] * largura)]
 
+    def _hachura_do_grip(self, ident: str):
+        return next((d for p in self.edificio.pavimentos for d in getattr(p, "desenhos", ())
+                     if d.id == ident and d.tipo == "Hachura"), None) if self.edificio is not None else None
+
     def _furo_do_grip(self, ident: str):
         return next((f for p in self.edificio.pavimentos for f in getattr(p, "furos_viga", ())
                      if f.id == ident), None) if self.edificio is not None else None
@@ -2416,6 +2420,13 @@ class VistaPlanta(VistaDesenho2D):
                       and d.estilo == "planta" and d.pontos), None)
         if nivel is not None:                            # pedido de 11/11/2026 09h16: símbolo e texto (chamada)
             return ident, [tuple(nivel.pontos[0]), self.ponto_do_texto_do_nivel(nivel)]
+        hachura = next((d for d in getattr(pav, "desenhos", ()) if d.id == ident and d.tipo == "Hachura"), None)
+        if hachura is not None and not self.modo_plotagem:
+            return None                                  # 21h04: a hachura só se edita no modo de plotagem
+        if hachura is not None:                          # 22/11/2026 21h01: vértices e, depois, o meio de cada lado
+            pts = [tuple(q) for q in hachura.pontos]
+            meios = [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in zip(pts, pts[1:] + pts[:1])]
+            return ident, pts + meios
         seta = next((d for d in getattr(pav, "desenhos", ()) if d.id == ident and d.tipo in DESENHOS_COM_GRIP), None)
         if seta is not None:                             # pedido de 10/11/2026 04h59: início e ponta da seta (e chamadas)
             return ident, [tuple(p) for p in seta.pontos]
@@ -2481,13 +2492,21 @@ class VistaPlanta(VistaDesenho2D):
             return
         novos = list(vertices)
         novos[k] = tuple(ponto)
+        hachura = self._hachura_do_grip(ident)
+        if hachura is not None:                           # 22/11/2026: o vértice movido ou o novo, no meio do lado
+            n = len(hachura.pontos)
+            novos = [tuple(q) for q in hachura.pontos]
+            if k < n:
+                novos[k] = tuple(ponto)
+            else:
+                novos.insert(k - n + 1, tuple(ponto))
         caminho = QPainterPath()
         caminho.moveTo(*novos[0])
         for q in novos[1:]:
             caminho.lineTo(*q)
         abertos = {v.id for p in self.edificio.pavimentos for v in (*p.vigas, *getattr(p, "desenhos", ()))} | \
             {x.id for x in self.edificio.eixos}
-        if ident not in abertos:
+        if ident not in abertos or hachura is not None:
             caminho.closeSubpath()                        # pilar: seção fechada
         cota = next((d for p in self.edificio.pavimentos for d in getattr(p, "desenhos", ())
                      if d.id == ident and d.tipo.startswith("Cota ")), None)
@@ -3995,6 +4014,11 @@ class VistaPlanta(VistaDesenho2D):
         pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
         return list(getattr(pav, "desenhos", ())) if pav is not None else []
 
+    def _desenhos_visiveis(self) -> list:
+        """Os desenhos que a planta mostra: a hachura só no modo de plotagem (pedido do Eng. Rodrigo, 22/11/2026 21h04:
+        «a hachura só é visível e editável no modo de visualização de plotagem»)."""
+        return [d for d in self._desenhos_do_pavimento() if d.tipo != "Hachura" or self.modo_plotagem]
+
     def desnivel_no_ponto(self, ponto) -> float:
         """Desnível do topo do elemento sob o ponto, em relação à cota da planta (pedido de 11/11/2026 09h17: o nível
         em planta acompanha o DFS da viga e o rebaixo da laje). A viga vale sobre a laje, como no desenho; fora de
@@ -4032,7 +4056,7 @@ class VistaPlanta(VistaDesenho2D):
         self.itens_referencia_bloqueada: dict[str, list] = {}       # P.17g: referência externa sem seleção
         self.pontos_auto_furo: dict[str, tuple[float, float]] = {}   # ponto automático do texto de cada furo (m)
         cor_layer = QColor(self.cores["titulo"])
-        desenhos = self._expandir_detalhes(self._desenhos_do_pavimento(), cor_layer)
+        desenhos = self._expandir_detalhes(self._desenhos_visiveis(), cor_layer)
         mapa = self.mapa_de_ancoras() if any(getattr(d, "ancoras", None) for d in desenhos) else {}
         for d in desenhos:
             if not d.pontos:
@@ -4536,7 +4560,7 @@ class VistaPlanta(VistaDesenho2D):
         títulos e símbolos; as hachuras dão os lados e o centro geométrico."""
         from estructo.desenho.cotas import TIPOS_COTA
         nos, insercoes, segmentos, desenhados = [], [], [], []
-        for d in self._desenhos_do_pavimento() if self.edificio is not None else ():
+        for d in self._desenhos_visiveis() if self.edificio is not None else ():
             pts = [tuple(q) for q in d.pontos or ()]
             if not pts:
                 continue

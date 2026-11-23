@@ -12,6 +12,7 @@ from dataclasses import fields
 from typing import Any
 
 from estructo.modelo import Edificio, Pavimento
+from estructo.desenho import padroes_hachura as _ph
 from estructo.modelo import elementos as el
 from estructo.modelo import muros as muros_mod
 from estructo.modelo import cortinas as cortinas_mod
@@ -1321,6 +1322,70 @@ DESCRICOES_DESENHO = {
         Propriedade("forma_tag", "Forma", "Caixa", ESCOLHA, opcoes=_opcoes(el.FORMAS_TAG)),
         _MARGEM, _BORDA, _ESPESSURA_BORDA)),
 }
+# 22/11/2026 21h01 e 21h03 (Eng. Rodrigo): hachura «totalmente personalizável» (padrão, cor, transparência, escala,
+# ângulo, vértices) e com fundo sólido de cor e transparência próprias. Cores em #RRGGBB (o botão abre a paleta);
+# vértices «x;y | x;y | ...» em m (acrescentar ou apagar um par muda o polígono)
+ACAO_COR_HACHURA, ACAO_FUNDO_HACHURA = "cor_hachura", "fundo_hachura"
+DESCRICOES_DESENHO["Hachura"] = DescricaoObjeto("Hachura", "hachura", (
+    _NOME,
+    Propriedade("padrao_hachura", "Padrão", "Padrão", ESCOLHA, opcoes=tuple(
+        (_ph.rotulo(n), n) for n in _ph.ORDEM if n in el.PADROES_HACHURA)),
+    Propriedade("escala_hachura", "Escala do padrão", "Padrão", NUMERO, grandeza="adimensional", minimo=0.0,
+                minimo_inclusivo=False, casas=2),
+    Propriedade("angulo_hachura", "Ângulo do padrão", "Padrão", NUMERO, grandeza="angulo", casas=1),
+    Propriedade("cor", "Cor das linhas (vazio = da layer)", "Linhas", TEXTO, obrigatorio=False,
+                botoes=((ACAO_COR_HACHURA, "cor", "Escolher a cor"),)),
+    Propriedade("transparencia", "Transparência das linhas (%)", "Linhas", NUMERO, grandeza="adimensional",
+                minimo=0.0, maximo=100.0, casas=0),
+    Propriedade("fundo_hachura", "Cor do fundo sólido (vazio = sem fundo)", "Fundo", TEXTO, obrigatorio=False,
+                botoes=((ACAO_FUNDO_HACHURA, "cor", "Escolher a cor do fundo"),)),
+    Propriedade("transparencia_fundo", "Transparência do fundo (%)", "Fundo", NUMERO, grandeza="adimensional",
+                minimo=0.0, maximo=100.0, casas=0),
+    Propriedade("borda_hachura", "Estilo da borda", "Borda", ESCOLHA, opcoes=_opcoes(el.ESTILOS_BORDA)),
+    Propriedade("espessura_borda_hachura", "Espessura da borda (mm no papel; 0 = fina)", "Borda", NUMERO,
+                grandeza="adimensional", minimo=0.0, maximo=2.0, casas=2),
+    Propriedade("cor_borda", "Cor da borda (vazio = a das linhas)", "Borda", TEXTO, obrigatorio=False,
+                botoes=(("cor_borda_hachura", "cor", "Escolher a cor da borda"),)),
+    Propriedade("vertices", "Vértices (x;y em m, separados por |)", "Contorno", TEXTO),
+))
+ACAO_COR_BORDA_HACHURA = "cor_borda_hachura"
+
+
+def descricao_hachura(nomes=()) -> DescricaoObjeto:
+    """A hachura no painel com a escolha de uma das hachuras do usuário (21h05), que copia a aparência dela."""
+    base = DESCRICOES_DESENHO["Hachura"]
+    escolha = Propriedade("predefinida", "Aplicar uma das minhas hachuras", "Padrão", ESCOLHA,
+                          opcoes=(("—", ""), *((n, n) for n in nomes)), obrigatorio=False)
+    return DescricaoObjeto(base.tipo, base.icone, (base.propriedades[0], escolha, *base.propriedades[1:]))
+
+
+def _cor_valida(valor) -> bool:
+    import re
+    return isinstance(valor, str) and (valor == "" or re.fullmatch(r"#[0-9A-Fa-f]{6}", valor.strip()) is not None)
+
+
+def _texto_dos_vertices(pontos) -> str:
+    return SEPARADOR_LINHAS.join(f"{x:.3f};{y:.3f}".replace(".", ",") for x, y in pontos)
+
+
+def _vertices_do_texto(texto: str):
+    """«x;y | x;y | ...» → pontos; None se algum par não se lê ou se o polígono não é simples."""
+    from estructo.geometria import poligonos as pg
+    from estructo.unidades import ler_numero
+    pontos = []
+    try:
+        for par in str(texto).split("|"):
+            if not par.strip():
+                continue
+            x, y = par.split(";")
+            pontos.append((ler_numero(x), ler_numero(y)))
+    except (TypeError, ValueError):
+        return None
+    if pg.problemas_poligono(pontos) or abs(pg.area_assinada(pontos)) <= pg.TOL:
+        return None
+    return pontos
+
+
 # cotas (11/11/2026): o texto vazio é a medida; "<>" no texto é trocado por ela. Tamanho, fonte e símbolo vêm do
 # estilo de cota do projeto (Desenho › Cotas › Estilo de cota)
 _TEXTO_COTA = Propriedade("texto", "Texto (vazio = medida; <> = medida)", "Cota", TEXTO, obrigatorio=False)
@@ -1361,24 +1426,58 @@ class AtributosEixo:
 class AtributosDesenho:
     tipo_titulo = "Desenho"
 
-    def __init__(self, desenho: el.DesenhoPlanta, pavimento: Pavimento | None = None) -> None:
+    def __init__(self, desenho: el.DesenhoPlanta, pavimento: Pavimento | None = None, hachuras=()) -> None:
         self.desenho, self.pavimento = desenho, pavimento
+        self.hachuras = tuple(hachuras)                  # hachuras do usuário (biblioteca_hachuras.Predefinida)
 
     def titulos_em_uso(self) -> list[str]:
         return [x.nome for x in self.pavimento.desenhos] if self.pavimento else [self.desenho.nome]
 
     def get(self, chave: str, padrao: Any = None) -> Any:
+        d = self.desenho
         if chave == "texto":
-            return self.desenho.texto.replace("\n", SEPARADOR_LINHAS)
-        return getattr(self.desenho, chave, padrao)
+            return d.texto.replace("\n", SEPARADOR_LINHAS)
+        if chave == "transparencia":                     # hachura (22/11/2026): em % no painel, opacidade no modelo
+            return round((1.0 - d.opacidade) * 100.0, 4)
+        if chave == "transparencia_fundo":
+            return round((1.0 - d.opacidade_fundo) * 100.0, 4)
+        if chave == "angulo_hachura":                    # graus no modelo; a grandeza "angulo" do painel é rad
+            return math.radians(d.angulo_hachura)
+        if chave == "vertices":
+            return _texto_dos_vertices(d.pontos)
+        if chave == "predefinida":
+            return ""
+        return getattr(d, chave, padrao)
 
     def __getitem__(self, chave: str) -> Any:
         return self.get(chave)
 
     def __setitem__(self, chave: str, valor: Any) -> None:
+        d = self.desenho
         if chave == "texto" and isinstance(valor, str):
             valor = valor.replace(SEPARADOR_LINHAS, "\n")
-        setattr(self.desenho, chave, valor)
+        elif chave == "transparencia":
+            chave, valor = "opacidade", round(1.0 - min(max(float(valor), 0.0), 100.0) / 100.0, 6)
+        elif chave == "transparencia_fundo":
+            chave, valor = "opacidade_fundo", round(1.0 - min(max(float(valor), 0.0), 100.0) / 100.0, 6)
+        elif chave == "angulo_hachura":
+            valor = round(math.degrees(float(valor)), 6)
+        elif chave == "predefinida":
+            from estructo.desenho import biblioteca_hachuras as bh
+            p = next((x for x in self.hachuras if x.nome == valor), None)
+            if p is not None:
+                bh.aplicar(d, p)
+            return
+        elif chave in ("cor", "fundo_hachura", "cor_borda") and d.tipo == "Hachura":
+            if not _cor_valida(valor):
+                return                                   # cor que não se lê: fica a anterior
+            valor = valor.strip().upper()
+        elif chave == "vertices":
+            pontos = valor if isinstance(valor, list) else _vertices_do_texto(valor)
+            if pontos is None:
+                return                                   # polígono inválido: fica o anterior
+            chave, valor = "pontos", [tuple(q) for q in pontos]
+        setattr(d, chave, valor)
 
 
 class AtributosLaje(_NaOcorrencia):

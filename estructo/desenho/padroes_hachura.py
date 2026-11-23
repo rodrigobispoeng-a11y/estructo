@@ -64,15 +64,19 @@ def _documento():
     return ezdxf.new()
 
 
-def segmentos(poligono: Sequence[Ponto], nome: str, escala_vista: float) -> list[tuple[Ponto, Ponto]]:
-    return list(_segmentos(tuple((float(x), float(y)) for x, y in poligono), nome, float(escala_vista)))
+def segmentos(poligono: Sequence[Ponto], nome: str, escala_vista: float, escala: float = 1.0,
+              angulo: float = 0.0) -> list[tuple[Ponto, Ponto]]:
+    """`escala` multiplica a do padrão e `angulo` (graus) gira o padrão (22/11/2026 21h01: hachura personalizável)."""
+    return list(_segmentos(tuple((float(x), float(y)) for x, y in poligono), nome, float(escala_vista),
+                           float(escala), float(angulo)))
 
 
 @lru_cache(maxsize=512)
-def _segmentos(poligono: tuple[Ponto, ...], nome: str, escala_vista: float) -> tuple[tuple[Ponto, Ponto], ...]:
+def _segmentos(poligono: tuple[Ponto, ...], nome: str, escala_vista: float, escala: float = 1.0,
+               giro: float = 0.0) -> tuple[tuple[Ponto, Ponto], ...]:
     """As linhas do padrão dentro do polígono, em m do modelo (o que o CAD traça na mesma escala). Sólida ou padrão
     desconhecido: nenhuma (a região é cheia). Padrão denso demais: nenhuma também."""
-    if nome not in PADROES_CAD or nome == "Sólida" or len(poligono) < 3 or escala_vista <= 0:
+    if nome not in PADROES_CAD or nome == "Sólida" or len(poligono) < 3 or escala_vista <= 0 or escala <= 0:
         return ()
     from ezdxf.render import hatching
     cad, angulo, fator = PADROES_CAD[nome]
@@ -80,7 +84,7 @@ def _segmentos(poligono: tuple[Ponto, ...], nome: str, escala_vista: float) -> t
     h = msp.add_hatch()
     try:
         h.paths.add_polyline_path(list(poligono), is_closed=True)
-        h.set_pattern_fill(cad, scale=fator * escala_vista / 1000.0, angle=angulo)
+        h.set_pattern_fill(cad, scale=fator * escala * escala_vista / 1000.0, angle=angulo + giro)
         ponto = PONTO_MM * escala_vista / 1000.0
         saida: list[tuple[Ponto, Ponto]] = []
         try:

@@ -11,4 +11,9 @@ Pedidos do Eng. Rodrigo de 20h44 a 20h49 (Cuiabá). Hipóteses em D-512.
   Tijolo, Aço, Isolamento.
 - Testes: `tests/test_hachura_cad.py` (oráculo do espaçamento do ANSI31 à mão), teste antigo de 11/11 ajustado ao comando
   que abre o modo fôrmas e às linhas do padrão na tela. Capturas `docs/capturas/p-17q-*.png`.
+- 21h01 a 21h07, personalização: escala, ângulo, fundo sólido com transparência, borda (cor, espessura, estilo ou sem
+  borda), vértices por grips e pelo painel, painel Propriedades da hachura (antes não havia descrição para ela no
+  painel), hachura só no modo de plotagem, hachuras do usuário (`estructo/desenho/biblioteca_hachuras.py`) no edifício
+  e no template, com padrão do usuário e arquivo .HACHURAS (D-512, itens 6 a 9). Capturas
+  `p-17q-hachura-personalizada.png` e `p-17q-hachura-janela.png`.
 - Pendente: ok visual do Eng. Rodrigo (PR #575).

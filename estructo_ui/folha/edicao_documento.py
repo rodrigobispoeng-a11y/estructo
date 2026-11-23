@@ -1091,6 +1091,8 @@ class EdicaoDocumento(EdicaoLaje):
             return False
         if self._viga_do_detalhe()[1] is not None and (pele := self._pele_da_marca(o.ferro.marca)) is not None:
             return self.editar_armadura_lateral(pele)        # pele: a janela da armadura lateral (23/11/2026)
+        if getattr(self.vista.doc, "tipo", "") == "armadura_laje" and not o.ferro.esquematico:
+            return self.editar_ferro_laje(o)                 # «Dados de armadura de flexão» (22/11/2026)
         valores = self.perguntar_forma_ferro(o.ferro)
         if valores is None:
             return False

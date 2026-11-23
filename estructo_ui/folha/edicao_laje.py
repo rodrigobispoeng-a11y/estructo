@@ -290,3 +290,29 @@ class EdicaoLaje:
         dlg.show()
         self._dialogo_faixa = dlg
         return dlg
+
+    # --- ferro de laje
+    def perguntar_ferro_laje(self, ferro):
+        """A janela do TQS; None se cancelada (os testes trocam este método)."""
+        from estructo.lajes import ferro_laje as fl
+        from estructo_ui.janelas.ferro_laje import DialogoFerroLaje
+        dlg = DialogoFerroLaje(fl.dados(ferro), ferro.faixa, ferro.marca, self)
+        return dlg.valores() if dlg.exec() else None
+
+    def editar_ferro_laje(self, o) -> bool:
+        """Duplo clique no ferro da planta de lajes: «Dados de armadura de flexão»; o que mudar vai pelo comando
+        `editar_ferro` (um desfazer)."""
+        from estructo.desenho import comandos_documento as cd
+        from estructo.lajes import ferro_laje as fl
+        d = self.perguntar_ferro_laje(o.ferro)
+        if d is None:
+            return False
+        try:
+            campos = fl.campos(o.ferro, d)
+        except ValueError as erro:
+            self.mensagem.setText(f"N{o.ferro.marca}: {erro}")
+            return False
+        feito = self.vista.comando_documento(cd.editar_ferro, o.id, **campos)
+        if feito:
+            self.mensagem.setText(f"N{o.ferro.marca}: ferro alterado")
+        return feito

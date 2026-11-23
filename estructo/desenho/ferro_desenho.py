@@ -97,6 +97,13 @@ class Ferro:
     vinculo: str = ""
     # o ferro traz as medidas de cada trecho (externas, cm) e a chamada, saídas dele mesmo: acompanham grips e edição
     cotas_trechos: bool = False
+    # janela «Dados de armadura de flexão» do ferro de laje (pedido do Eng. Rodrigo, 22/11/2026, como a do TQS): ferro
+    # em nervura, dobra de suspensão, cota da ponta, fator de alternância e texto adicional (sai no fim da chamada)
+    nervura: bool = False
+    dobra_suspensao: bool = False
+    cotar_ponta: bool = False
+    alternancia: float = 0.0
+    texto_adicional: str = ""
 
 
 CAMPOS_DOS_GANCHOS = ("bitola", "aco", "pino", "uso")
@@ -537,7 +544,8 @@ def texto_chamada(f: Ferro, convencao: str = "externas", formato: str = "") -> s
         fx = faixa_de(f)
         s = f" C/{texto_bitola(fx.espacamento * 100)}" if fx is not None else ""
         cc = "VAR" if getattr(f, "comprimento_variavel", False) else f"{c:d}"
-        return f"{_quantidade_escritorio(f)} N{f.marca} ø {texto_bitola(f.bitola)}{s} C={cc}"
+        extra = f" {f.texto_adicional.strip()}" if getattr(f, "texto_adicional", "").strip() else ""
+        return f"{_quantidade_escritorio(f)} N{f.marca} ø {texto_bitola(f.bitola)}{s} C={cc}{extra}"
     if formato == FORMATO_FAMILIA:
         fx = faixa_de(f)
         s = f" C/{numero_familia(fx.espacamento * 100)}" if fx is not None else ""

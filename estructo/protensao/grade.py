@@ -33,10 +33,10 @@ _ORIGINAIS = {"arranjo_placas": pdet.arranjo_placas, "arranjo_feixe": pdet.arran
 _TRAVA = threading.RLock()
 _ATIVO = [0]
 
-# hipótese conservadora (D-535): entre colunas de cordoalhas de feixes vizinhos, pelo menos uma capa livre além das
-# capas encostadas (o app não tinha espaçamento mínimo entre feixes; só se aplica quando os feixes não seguem as
-# colunas de placas)
-LIVRE_ENTRE_COLUNAS = pdet.D_CORDOALHA
+# D-535 decidida (Eng. Rodrigo, 23/11/2026, 18h23 Cuiabá): entre colunas de cordoalhas vizinhas, no mínimo 2,5 cm
+# livres entre faces das capas, para a passagem do concreto e dos agregados (4 cm entre eixos com a capa de 1,5 cm).
+# Só se aplica quando os feixes não seguem as colunas de placas.
+LIVRE_ENTRE_COLUNAS = 2.5
 
 
 def grades(n: int) -> list[tuple[int, int]]:

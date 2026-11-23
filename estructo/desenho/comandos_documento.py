@@ -485,6 +485,9 @@ def _mover_vertice_so(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto, 
                                       alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),
                                                  *_acompanham_faixa(doc, obj, depois, indice - n)))
         _chamada_propria_no_meio(obj.ferro, depois.ferro)
+        if indice == n + 3:                                           # a linha da faixa anda ao longo do ferro
+            return DiferencaDocumento("Mover faixa", doc.id,
+                                      alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),))
         desliza = indice == n + 2                                     # o ferro anda inteiro ao longo da faixa
         desvio = _fora_do_alinhamento(doc, ident, depois.ferro) if alinhado and not desliza else (0.0, 0.0)
         if desvio != (0.0, 0.0):

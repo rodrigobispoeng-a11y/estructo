@@ -164,8 +164,17 @@ class PainelDiagramas(QWidget):
         vals = [abs(na_tela(chave, v)) for c in self.curvas(chave) for v in c.valores]
         if self.envoltoria and chave != "w":
             vals += [abs(na_tela(chave, v)) for c in self.d.grandezas[chave].curvas for v in c.valores]
+        vals += [abs(na_tela(chave, v)) for v in self.momento_do_cabo()[1]] if chave == "M" else []
         m = max(vals, default=0.0)
         return m if m > 1e-9 else 1.0
+
+    def momento_do_cabo(self) -> tuple[tuple, tuple]:
+        """Protendida: (s, −Mp) em kN·m, o momento da protensão (P∞) invertido para o mesmo sentido do momento
+        solicitante (pedido de 23/11/2026): sobreposto ao Mk, mostra quanto da solicitação o cabo equilibra."""
+        d = self.d.protensao
+        if d is None:
+            return (), ()
+        return d.s, tuple(-v for v in d.mp)
 
     def _y(self, chave: str, r: QRectF, valor_tela: float) -> float:
         """y do valor (na unidade de apresentação) no retângulo do diagrama."""
@@ -383,6 +392,18 @@ class PainelDiagramas(QWidget):
             p.setPen(QPen(cor, 2, Qt.PenStyle.DashLine if _tracejada(c.tipo) else Qt.PenStyle.SolidLine))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawPath(caminho)
+        # protendida: o momento do cabo (−Mp, P∞) sobreposto, mesma escala e mesmo sentido do solicitante
+        s_c, m_c = self.momento_do_cabo() if chave == "M" else ((), ())
+        if s_c:
+            p.setPen(QPen(QColor(CORES_COMBO["rara"]), 2.2, Qt.PenStyle.DashDotLine))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPolyline(QPolygonF([QPointF(self._x(a), self._y(chave, r, na_tela(chave, b))) for a, b in zip(s_c, m_c)]))
+            k = max(range(len(m_c)), key=lambda i: abs(m_c[i]))
+            p.setFont(QFont(self.font().family(), 9, QFont.Weight.Bold))
+            p.setPen(QPen(QColor(CORES_COMBO["rara"]), 1))
+            q = QPointF(self._x(s_c[k]), self._y(chave, r, na_tela(chave, m_c[k])))
+            p.drawText(QRectF(q.x() + 8, q.y() - 18, 160, 14), Qt.AlignmentFlag.AlignLeft,
+                       f"cabo {_fmt(na_tela(chave, m_c[k]))}")
         # extremos com a combinação que os origina
         nomes_sel = [c.combinacao for c in curvas]
         mx, mn = g.extremos(nomes_sel) if nomes_sel else (None, None)
@@ -404,6 +425,12 @@ class PainelDiagramas(QWidget):
             p.drawLine(QPointF(xl, yy), QPointF(xl + 14, yy))
             p.setPen(QPen(QColor(CORES.texto), 1))
             p.drawText(QPointF(xl + 17, yy + 4), c.combinacao.split(" (")[0])
+        if s_c:
+            yy = r.top() + 30 + 14 * len(curvas[:6])
+            p.setPen(QPen(QColor(CORES_COMBO["rara"]), 2, Qt.PenStyle.DashDotLine))
+            p.drawLine(QPointF(xl, yy), QPointF(xl + 14, yy))
+            p.setPen(QPen(QColor(CORES.texto), 1))
+            p.drawText(QPointF(xl + 17, yy + 4), "cabo (−Mp)")
         # sem os números do eixo x (pedido de 18/11/2026: confundiam com os valores); x aparece no ponteiro do mouse
 
     def _rotulo(self, p: QPainter, chave: str, r: QRectF, e: dg.Extremo, rot: str, u: str) -> None:
@@ -640,6 +667,10 @@ class PainelDiagramas(QWidget):
         if alvo is not None:
             linhas += [f"{c.combinacao.split(' (')[0]}: {ROTULO[alvo]} = {_fmt(na_tela(alvo, c.valor(s)))} {unidade(alvo)}"
                        for c in self.curvas(alvo)]
+            s_c, m_c = self.momento_do_cabo() if alvo == "M" else ((), ())
+            if s_c:
+                import numpy as np
+                linhas.append(f"cabo (−Mp, P∞) = {_fmt(na_tela('M', float(np.interp(s, s_c, m_c))))} {unidade('M')}")
         return linhas
 
     def mouseMoveEvent(self, evento) -> None:  # noqa: N802

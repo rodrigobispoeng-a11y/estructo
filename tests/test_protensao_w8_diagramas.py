@@ -92,6 +92,11 @@ def test_tela_diagramas_da_protendida(qtbot):
     (_c, rc), (_k, rk) = p.paineis()
     assert rc.top() < rk.top() and rk.height() == pytest.approx(3.0 * rc.height())
     jd.mostrar_diagrama("M")
+    # momento do cabo invertido sobre o Mk (pedido de 23/11/2026): −Mp, positivo no meio do vão como o solicitante
+    s_c, m_c = p.momento_do_cabo()
+    assert m_c == tuple(-v for v in p.d.protensao.mp) and max(m_c) > 0
+    assert p.limite("M") >= max(abs(dvu.na_tela("M", v)) for v in m_c) - 1e-9
+    p.grab()
     assert jd.secao.rowCount() > 6                                   # seção do meio do vão já verificada
     p.grab()
     r = dict(p.paineis())["Cabo"]

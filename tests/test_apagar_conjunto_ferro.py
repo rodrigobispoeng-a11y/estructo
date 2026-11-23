@@ -202,3 +202,26 @@ def test_delete_no_editor_apaga_o_conjunto(doc_viga, qtbot):
     assert not any("N2" in cd.chaves_do_conjunto(o) for o in v.doc.objetos)
     v.desfazer()
     assert len(v.doc.objetos) == n
+
+
+# --- elementos cujo gerador não grava o conjunto (sapata, bloco, pilar, muro, escada): deduzido pela marca ----------
+def test_gerado_sem_conjunto_deduz_pela_marca_e_pelo_texto():
+    doc = _doc()
+    for o in doc.objetos:
+        o.conjunto = ""
+    doc.objetos += [_texto("2x26 N1 C/15", 1.0, 3.0, ident="T1"), _texto("4 N4", 1.0, 3.5, ident="T4")]
+    doc.aplicacao = {"tipo": "sapata", "objetos": [o.id for o in doc.objetos]}
+    novo = dd.ObjetoDesenho(9, ferro=Ferro(pontos=[(0.0, 8.0), (5.0, 8.0)], marca=1), id="NOVO")  # do usuário
+    doc.objetos.append(novo)
+    cd.aplicar(doc, cd.apagar_conjunto(doc, ["T1"]))
+    # sai o croqui N1 e os textos com N1; ficam os N4, o texto «3» sem marca, as primitivas sem conjunto e o ferro do usuário
+    assert _ids(doc) == ["ELEV1", "Q1", "CORTE1", "CORTE4", "CAMADA", "CROQ4", "SOLTA", "T4", "NOVO"]
+
+
+def test_laje_nao_deduz_pela_marca():
+    doc = _doc()
+    for o in doc.objetos:
+        o.conjunto = ""
+    doc.aplicacao = {"tipo": "laje", "objetos": [o.id for o in doc.objetos]}
+    cd.aplicar(doc, cd.apagar_conjunto(doc, ["CROQ1"]))
+    assert "CROQ1" not in _ids(doc) and len(doc.objetos) == 8

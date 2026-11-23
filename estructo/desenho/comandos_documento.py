@@ -256,6 +256,29 @@ def chave_conjunto(*chaves) -> str:
     return SEPARADOR_CONJUNTO.join(dict.fromkeys(str(k) for k in chaves if k))
 
 
+_MARCA_NO_TEXTO = re.compile(r"(?<![A-Za-z0-9])N(\d+)(?![0-9])")
+
+
+def chaves_efetivas(doc: dd.DocumentoDesenho, o: dd.ObjetoDesenho, gerados=None) -> frozenset:
+    """As posições do objeto: as gravadas em `conjunto` ou, no objeto que o gerador desenhou sem gravá-las (sapata,
+    bloco, pilar, laje, muro, escada e documentos antigos), as deduzidas: o ferro pela marca e o texto de armação pelas
+    marcas «N<k>» escritas nele («2x26 N2 C/15», «4 N2»). O objeto que o usuário criou ou copiou e não tem conjunto
+    fica solto (um ferro novo com a mesma marca não leva o gerado junto)."""
+    ch = chaves_do_conjunto(o)
+    if ch:
+        return ch
+    if gerados is None:
+        gerados = set((doc.aplicacao or {}).get("objetos") or ())
+    if o.id not in gerados or (doc.aplicacao or {}).get("tipo") == "laje":
+        return frozenset()                   # laje: cada faixa é um ferro com a chamada e a faixa nele (N1 em 6 painéis)
+    if o.ferro is not None:
+        return frozenset({f"N{int(o.ferro.marca)}"}) if o.ferro.marca else frozenset()
+    an = o.anotacao
+    if an is not None and an.tipo == "Texto" and an.texto and not e_titulo(doc, o):
+        return frozenset(f"N{int(m)}" for m in _MARCA_NO_TEXTO.findall(an.texto))
+    return frozenset()
+
+
 def membros_do_conjunto(doc: dd.DocumentoDesenho, ids: Iterable[str]) -> list[str]:
     """Os IDs que saem junto com os escolhidos: o ferro é um conjunto (desenho na elevação, croqui, barras no corte,
     texto e faixa; pedido do Eng. Rodrigo, 23/11/2026). Entram, na ordem do documento:
@@ -267,6 +290,11 @@ def membros_do_conjunto(doc: dd.DocumentoDesenho, ids: Iterable[str]) -> list[st
     Os membros entram mesmo em nível travado ou escondido: são partes do mesmo ferro."""
     pedidos = set(dict.fromkeys(ids))
     por_id = {o.id: o for o in doc.objetos}
+    gerados = set((doc.aplicacao or {}).get("objetos") or ())
+    cache = {o.id: chaves_efetivas(doc, o, gerados) for o in doc.objetos}
+
+    def chaves_do_conjunto(o):            # noqa: F811 (as gravadas ou as deduzidas, só aqui dentro)
+        return cache[o.id]
 
     def com_vinculo(conj: set) -> set:
         saida = set(conj)
@@ -298,7 +326,7 @@ def apagar_conjunto(doc: dd.DocumentoDesenho, ids: Iterable[str]) -> DiferencaDo
     saem = [(k, o) for k, o in enumerate(doc.objetos) if o.id in todos]
     descricao = f"Apagar {len(saem)} objeto(s)"
     if len(saem) > len(esc):
-        marcas = sorted(set().union(*(chaves_do_conjunto(o) for _k, o in saem)))
+        marcas = sorted(set().union(*(chaves_efetivas(doc, o) for _k, o in saem)))
         if marcas:
             descricao = f"Apagar {', '.join(marcas)} ({len(saem)} objetos)"
     return DiferencaDocumento(descricao, doc.id, apagados=tuple(EntradaDocumento(o.id, k, o) for k, o in saem))

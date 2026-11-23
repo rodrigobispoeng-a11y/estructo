@@ -29,7 +29,7 @@ BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
 BOTOES_FERRO = ("Ferro reto", "Estribo", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
                 "Tabela de ferros", "Resumo de aço")                                # P.3g2
 # id do botão no ribbon → nome da ferramenta (`ferramentas_documento.FERRAMENTAS`)
-FERRAMENTA_DO_ID = {"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "circulo": "Círculo",
+FERRAMENTA_DO_ID = {"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "adicionar_corte": "Adicionar corte", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "circulo": "Círculo",
                     "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
                     "espelhar": "Espelhar", "escalar": "Escalar", "ferro_reto": "Ferro reto", "estribo": "Estribo",
                     "grampo": "Grampo", "ferro_generico": "Ferro genérico", "faixa": "Faixa",
@@ -67,7 +67,8 @@ def ribbon_do_editor(extra=(), tipo_documento: str = ""):
         # grupo do elemento: a viga insere e calcula furos (pedido do Eng. Rodrigo, 22/11/2026)
         *((GrupoRibbon("Viga", (g("furo_viga", "Inserir furo", "furo_viga"),
                                 g("editar_furo", "Editar furo", "editar_furo"),
-                                g("verificar_furo", "Verificar furo", "verificar_furo"))),)
+                                g("verificar_furo", "Verificar furo", "verificar_furo"),
+                                g("adicionar_corte", "Adicionar corte", "adicionar_corte"))),)
           if tipo_documento == "armadura_viga" else ()),
     ))
     desenhar = AbaRibbon("Desenhar", (
@@ -315,6 +316,8 @@ class EdicaoDocumento:
             opcoes["ao_concluir"] = self.verificar_furo_em
         if nome == "Editar furo":
             opcoes["ao_concluir"] = self.editar_furo_em
+        if nome == "Adicionar corte":
+            opcoes["ao_concluir"] = self.corte_em
         if nome in ("Juntar ferros", "Agrupar ferros") and self._viga_do_detalhe()[1] is not None:
             opcoes["ao_concluir"] = self.ferros_juntados
         if nome not in fd.FERRAMENTAS:
@@ -430,6 +433,44 @@ class EdicaoDocumento:
         if furo is None:
             self.mensagem.setText("Clique dentro de um furo da viga")
         return viga, furo
+
+    def proxima_letra_de_corte(self) -> str:
+        """A letra seguinte às dos cortes do detalhe («Corte A» → «B»)."""
+        usadas = set()
+        for o in self.vista.doc.objetos:
+            t = getattr(o.anotacao, "texto", "") if o.anotacao is not None else ""
+            if t and t.startswith("Corte "):
+                usadas.add(t[6:].strip())
+        k = 0
+        while True:
+            letra = chr(ord("A") + k % 26) * (1 + k // 26)
+            if letra not in usadas:
+                return letra
+            k += 1
+
+    def corte_em(self, ponto) -> bool | None:
+        """«Adicionar corte» (pedido do Eng. Rodrigo, 23/11/2026): a posição clicada ao longo da viga e o nome (a letra
+        seguinte sugerida; Enter confirma); quem abriu o editor grava na viga e refaz o detalhe."""
+        _pav, viga = self._viga_do_detalhe()
+        if viga is None:
+            self.mensagem.setText("O detalhe não é de uma viga do modelo")
+            return False
+        topo = self.vista.doc.aplicacao["elevacao_topo"]
+        if not (topo - viga.h - 0.6 <= ponto[1] <= topo + 0.6):
+            return None
+        nome = self.perguntar_nome_corte(self.proxima_letra_de_corte())
+        if not nome:
+            return False
+        self.corte_pedido = {"s": round(float(ponto[0]), 3), "nome": nome.strip()}
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
+
+    def perguntar_nome_corte(self, sugestao: str) -> str | None:
+        from PySide6.QtWidgets import QInputDialog
+        t, ok = QInputDialog.getText(self, "Adicionar corte", "Nome do corte (Enter confirma a letra sugerida):",
+                                     text=sugestao)
+        return t if ok and t.strip() else None
 
     def verificar_furo_em(self, ponto) -> bool | None:
         """«Verificar furo» (pedido do Eng. Rodrigo, 23/11/2026): a seção remanescente contra os esforços solicitantes

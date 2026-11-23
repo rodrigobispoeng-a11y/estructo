@@ -200,6 +200,7 @@ class _VerificarFuro(Ferramenta):
     mostra se a seção remanescente resiste aos esforços. Não muda o documento."""
     nome = "Verificar furo"
     pedidos = ("Clique no furo",)
+    recusa = "Clique dentro de um furo da viga"
 
     def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_concluir=None, **_outras) -> None:
         super().__init__(nivel)
@@ -209,7 +210,7 @@ class _VerificarFuro(Ferramenta):
         p = self.pontos.pop()
         r = self.ao_concluir(p) if self.ao_concluir is not None else None
         if r is None:
-            raise cd.ComandoRecusado("Clique dentro de um furo da viga")
+            raise cd.ComandoRecusado(self.recusa)
         self.terminou = bool(r)
         return None
 
@@ -218,6 +219,14 @@ class _EditarFuro(_VerificarFuro):
     """«Editar furo» (pedido do Eng. Rodrigo, 23/11/2026): um clique sobre o furo; geometria, posição, formato e
     distância à face numa janela, e o detalhe se refaz pelo cálculo."""
     nome = "Editar furo"
+
+
+class _AdicionarCorte(_VerificarFuro):
+    """«Adicionar corte» (pedido do Eng. Rodrigo, 23/11/2026): um clique na posição ao longo da viga; o nome sugerido é a
+    letra seguinte (Enter confirma) ou o que o engenheiro escrever. O corte entra ao lado dos existentes."""
+    nome = "Adicionar corte"
+    pedidos = ("Posição do corte ao longo da viga",)
+    recusa = "Clique sobre a viga, entre as pontas dela"
 
 
 class _Circulo(Ferramenta):
@@ -367,7 +376,7 @@ class _Escalar(_Edicao):
         return cd.escalar(doc, ids, centro, math.dist(centro, novo) / r)
 
 
-FERRAMENTAS = {c.nome: c for c in (_Linha, _Polilinha, _Retangulo, _Hachura, _FuroNaViga, _VerificarFuro, _EditarFuro, _Circulo, _Arco, _Texto, _Mover, _Copiar, _Rodar,
+FERRAMENTAS = {c.nome: c for c in (_Linha, _Polilinha, _Retangulo, _Hachura, _FuroNaViga, _VerificarFuro, _EditarFuro, _AdicionarCorte, _Circulo, _Arco, _Texto, _Mover, _Copiar, _Rodar,
                                      _Espelhar, _Escalar)}
 
 

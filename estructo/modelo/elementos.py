@@ -334,6 +334,9 @@ class Pilar:
     # «Igualar elementos similares» (Eng. Rodrigo, 21/11/2026): id do primeiro elemento do grupo igualado; "" = detalhe
     # próprio (padrão). Só o comando `modelo.igualacao` mexe
     igualado: str = ""
+    # «Escolher alojamento» do editor de armaduras (Eng. Rodrigo, 23/11/2026): {lance: {"nx", "ny", "bitola",
+    # "bitola_canto"}}, o arranjo retangular escolhido entre os que atendem (`pilares.alojamento`)
+    alojamentos: dict[str, dict[str, Any]] = field(default_factory=dict)
     cobrimento: float | None = None        # m; None = o do edifício
     ambiente: str = AMBIENTES[0]
     fck: float | None = None               # MPa; None = o da planta ou do edifício
@@ -412,6 +415,9 @@ class Viga:
     # «Juntar ferros» e «Agrupar» do editor de armaduras (pedido do Eng. Rodrigo, 23/11/2026): as edições refeitas
     # depois de cada cálculo (`vigas.juncao`); cada uma {"modo", "face", "a": [s0, s1, φ], "b": [s0, s1, φ]}
     edicoes_armadura: list[dict[str, Any]] = field(default_factory=list)
+    # «Adicionar corte» do editor (23/11/2026): os cortes além dos automáticos, {"s": m na elevação do detalhe,
+    # "nome": a letra sugerida na sequência ou o nome dado pelo engenheiro}
+    cortes_extras: list[dict[str, Any]] = field(default_factory=list)
     # m, deslocamento do título na planta em relação à posição automática (grip, pedido de 09/11/2026); None = automática
     deslocamento_titulo: tuple[float, float] | None = None
     # m, deslocamento da dimensão (seção) em relação ao lugar automático junto do título; o título leva a dimensão

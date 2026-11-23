@@ -62,6 +62,10 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
         self.setObjectName("janelaDocumentoProjeto")
         self.setWindowTitle(f"{doc.nome} — documento do projeto")
         self.resize(1280, 800)
+        # Eng. Rodrigo, 23/11/2026: o editor de armaduras abre maximizado, como uma janela completa (mais área útil)
+        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
+        self.setWindowFlag(Qt.WindowType.WindowMinimizeButtonHint, True)
+        self.setWindowState(self.windowState() | Qt.WindowState.WindowMaximized)
         self.original = doc
         coluna = QVBoxLayout(self)
         estado = getattr(doc, "verificacao", "Gerada")
@@ -93,6 +97,7 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
         self.tipo_estribo_pedido = None        # janela do estribo: o tipo novo (quem abriu troca e refaz)
         self.juntar_pedido = None              # «Juntar ferros»/«Agrupar» na viga: a edição (quem abriu refaz)
         self.furo_pedido = None
+        self.corte_pedido = None               # «Adicionar corte»: {"s", "nome"}; quem abriu grava na viga e refaz
         self.furo_editado_pedido = None        # «Editar furo»: (id do furo, campos); quem abriu altera e refaz                # furo desenhado na elevação: (FuroViga, pavimento_id); quem abriu cria
         self.botao_igualar = QPushButton("Igualar elementos similares")
         self.botao_igualar.setObjectName("igualarSimilares")

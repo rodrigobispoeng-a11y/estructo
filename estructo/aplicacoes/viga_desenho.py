@@ -292,15 +292,16 @@ class _Viga:
             marcas = f"N{n}" if interno is None else f"N{n}/N{self.arm.marca(interno)}"
             topo = [marcas, f"C/{s_txt}"] + ([f"(suspensão {e.suspensao})"] if e.suspensao else [])
             w = pd.comprimento_linha(topo, T_ESTRIBO)
-            d.palavras(N_TEXTOS_ARMACAO, topo, ((a + b) / 2 - w / 2, y + 0.051), T_ESTRIBO)
+            # pedido do Eng. Rodrigo (23/11/2026): os textos da faixa afastados da linha dela, acima e abaixo
+            d.palavras(N_TEXTOS_ARMACAO, topo, ((a + b) / 2 - w / 2, y + 0.09), T_ESTRIBO)
             if e.ramos > 2:                      # «(4R)» acima do «N5 C/18», como no V131 da 028 do escritório
                 r = f"({e.ramos}R)"
-                d.texto(N_TEXTOS_ARMACAO, r, ((a + b) / 2 - pd.largura(r, T_ESTRIBO) / 2, y + 0.051 + 0.25),
+                d.texto(N_TEXTOS_ARMACAO, r, ((a + b) / 2 - pd.largura(r, T_ESTRIBO) / 2, y + 0.09 + 0.25),
                         T_ESTRIBO)
             # embaixo, o número de posições (V131: «4 ø 8 (62)» com 2x4 estribos na chamada da forma)
             baixo = [str(e.posicoes), f"ø {texto_bitola(e.phi)}", f"({_cm((e.s1 - e.s0) * 100)})"]
             w = pd.comprimento_linha(baixo, T_ESTRIBO)
-            d.palavras(N_TEXTOS_ARMACAO, baixo, ((a + b) / 2 - w / 2, y - 0.204), T_ESTRIBO)
+            d.palavras(N_TEXTOS_ARMACAO, baixo, ((a + b) / 2 - w / 2, y - 0.27), T_ESTRIBO)
             for x in (a, b):
                 d.linha(N_TEXTOS, (x, y - 0.32), (x, y + 0.18))
             feitos.append((e, a, b, y))
@@ -1287,7 +1288,7 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
     # estribo caíam sobre o balanço)
     x_dir = max(v.X(apoios[-1].s1) if apoios else 0.0, v.X(ent.comprimento))
     # corte no meio do vão com mais barras (a seção do maior momento positivo do V.5); a letra «A»
-    vaos = [c for c in v.cortes if c.barras and c.estribo is not None]
+    vaos = [c for c in v.cortes if c.barras and c.estribo is not None and c.secao != am.CORTE_PEDIDO]
     x_c = x_dir + DX_CORTE
     if vaos:
         escolhidos = [max(vaos, key=lambda c: len(c.barras))]
@@ -1298,9 +1299,11 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
                 if k not in por_secao:
                     por_secao[k] = c
             escolhidos = sorted(por_secao.values(), key=lambda c: c.s)
+        # «Adicionar corte» do editor (Eng. Rodrigo, 23/11/2026): os pedidos depois dos automáticos, ao longo da viga
+        escolhidos += sorted((c for c in v.cortes if c.secao == am.CORTE_PEDIDO and c.barras), key=lambda c: c.s)
         desenhados = []
         for i, corte in enumerate(escolhidos):
-            letra = chr(ord("A") + i)
+            letra = corte.rotulo.split("-")[0] if corte.secao == am.CORTE_PEDIDO else chr(ord("A") + i)
             n0 = len(d.objetos)
             v.simbolos_corte(corte, letra)
             verticais.update(range(n0, len(d.objetos)))

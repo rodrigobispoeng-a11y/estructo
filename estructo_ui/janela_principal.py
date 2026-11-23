@@ -6569,10 +6569,25 @@ class JanelaPrincipal(QMainWindow):
         furo = getattr(janela, "furo_pedido", None)
         if furo and self.aplicar_furo_da_viga(edificio, doc.id, *furo):   # furo desenhado no editor (22/11/2026)
             return self.abrir_documento_do_projeto(edificio, doc.id)
+        corte = getattr(janela, "corte_pedido", None)
+        if corte and self.adicionar_corte_na_viga(edificio, doc, corte):    # «Adicionar corte» (23/11/2026)
+            return self.abrir_documento_do_projeto(edificio, doc.id)
         editado = getattr(janela, "furo_editado_pedido", None)
         if editado and self.alterar_furo_da_viga(edificio, doc.id, *editado):   # «Editar furo» (23/11/2026)
             return self.abrir_documento_do_projeto(edificio, doc.id)
         return janela
+
+    def adicionar_corte_na_viga(self, edificio, doc, corte: dict) -> bool:
+        """«Adicionar corte» (pedido do Eng. Rodrigo, 23/11/2026): o corte entra na viga (comando `alterar`, com
+        desfazer) e o detalhe se refaz pelo cálculo, com o corte ao lado dos existentes."""
+        from estructo.modelo import comandos as cm
+        viga_id = (doc.aplicacao or {}).get("viga_id") if isinstance(doc.aplicacao, dict) else None
+        viga = next((v for p in edificio.pavimentos for v in p.vigas if v.id == viga_id), None)
+        if viga is None:
+            return False
+        if not self._executar_dominio(cm.alterar(edificio, viga.id, cortes_extras=[*viga.cortes_extras, dict(corte)])):
+            return False
+        return self.refazer_detalhe_pelo_calculo(doc.id)
 
     def aplicar_edicao_armadura(self, edificio, doc, edicao: dict) -> bool:
         """«Juntar ferros»/«Agrupar» do editor de armaduras da viga (pedido do Eng. Rodrigo, 23/11/2026): a edição entra

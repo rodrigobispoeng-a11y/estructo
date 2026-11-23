@@ -1672,6 +1672,9 @@ class CorteSecao:
     avisos: tuple[str, ...] = ()
 
 
+CORTE_PEDIDO = "Corte pedido"
+
+
 def _ordem_cantos(arr: dt.Arranjo) -> list[int]:
     """Índices das posições do arranjo: os dois cantos da 1ª camada primeiro (são os que seguram o estribo), depois o
     resto na ordem do arranjo."""
@@ -1745,6 +1748,12 @@ def cortes(arm: ArmacaoViga, res: ResultadoViga, par: ParametrosArmacao = Parame
             pontos += [(sf.rotulo, 0.5 * (a + b)) for a, b, _b, _h in subs]
         else:
             pontos.append((sf.rotulo, sf.s))
+    # «Adicionar corte» do editor (Eng. Rodrigo, 23/11/2026): os cortes pedidos, além dos das seções de cálculo
+    nomes = {}
+    for x, nome in sorted(getattr(ent, "cortes_extras", ()) or ()):
+        if ent.s_inicio - 1e-6 <= x <= ent.s_fim + 1e-6:
+            pontos.append((CORTE_PEDIDO, float(x)))
+            nomes[len(pontos) - 1] = nome
     for k, (rotulo, x) in enumerate(pontos):
         if ent.secoes:                                                  # D-411: a seção de cálculo do corte
             bw, h = (v * CM for v in _secao_do_corte(ent, x, rotulo))
@@ -1778,7 +1787,7 @@ def cortes(arm: ArmacaoViga, res: ResultadoViga, par: ParametrosArmacao = Parame
                 pecas.append(BarraNoCorte(arm.marca(dono), round(px, 3), round(y, 3), dono.phi))
         est = next((e for e in arm.estribos if not e.suspensao and e.s0 - 1e-6 <= x <= e.s1 + 1e-6), None)
         pele = next((b for b in arm.barras if b.face == PELE and b.s0 - 1e-6 <= x <= b.s1 + 1e-6), None)
-        letra = chr(ord("A") + k % 26) * (1 + k // 26)
+        letra = nomes.get(k) or chr(ord("A") + k % 26) * (1 + k // 26)
         saida.append(CorteSecao(f"{letra}-{letra}", rotulo, x, bw, h,
                                 tuple(sorted(pecas, key=lambda q: (q.y, q.x))),
                                 arm.marca(est) if est else None, arm.marca(pele) if pele else None,

@@ -147,6 +147,7 @@ class VistaDocumento(VistaDesenho2D):
     """Vista de um `DocumentoDesenho` com o histórico dele."""
 
     mostrar_cadeado = False              # sem cota paramétrica no documento solto (D-135)
+    grade_ligada = False                 # Eng. Rodrigo, 23/11/2026: fundo do editor sem o quadriculado por padrão
     grips_alinhados = True               # ferro estica ou encurta na própria direção (Eng. Rodrigo, 22/11/2026)
     documentoMudou = Signal()            # um comando, desfazer ou refazer mudou o documento
     selecaoMudou = Signal(list)

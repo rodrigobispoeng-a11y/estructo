@@ -45,3 +45,32 @@ def test_esc_fecha_a_janela_solta(janela, qtbot):
     assert janela.isVisible()                                 # a principal nunca fecha pelo Esc
     qtbot.keyClick(janela, Qt.Key.Key_Escape)
     assert janela.isVisible()
+
+
+def test_calculadora_em_verificacao_pergunta_antes_de_sair(janela, qtbot, monkeypatch):
+    """Pedido de 22/11/2026 20h35: com um elemento em verificação na calculadora, o Esc pergunta se quer sair sem
+    salvar; sem mexer em nada, fecha direto."""
+    from PySide6.QtWidgets import QMessageBox
+    calc = janela.abrir_calculadora_bloco()
+    calc = calc or janela._calculadora_bloco
+    qtbot.addWidget(calc)
+    perguntas = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: perguntas.append(a) or QMessageBox.StandardButton.No)
+    from PySide6.QtWidgets import QAbstractSpinBox
+    campo = next(c for c in calc.findChildren(QAbstractSpinBox) if c.isVisible() and c.isEnabled())
+    qtbot.keyClick(campo, Qt.Key.Key_Up)                      # o usuário mexeu num dado: em verificação
+    assert calc.em_verificacao
+    qtbot.keyClick(campo, Qt.Key.Key_Escape)
+    assert len(perguntas) == 1 and calc.isVisible()           # «Não»: continua na calculadora
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    qtbot.keyClick(campo, Qt.Key.Key_Escape)
+    assert not calc.isVisible()
+
+
+def test_calculadora_sem_mexer_fecha_direto(janela, qtbot, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    janela.abrir_calculadora_viga()
+    calc = janela._calculadora_viga
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: pytest.fail("não devia perguntar"))
+    qtbot.keyClick(calc, Qt.Key.Key_Escape)
+    assert not calc.isVisible()

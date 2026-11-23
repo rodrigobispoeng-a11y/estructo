@@ -7,11 +7,16 @@
   calculadoras, 3D) que estiver ativa e, na janela principal com o foco fora da planta, cancela o comando em curso. As
   caixas de diálogo (QDialog) já fecham com o Esc sem gravar; os editores de desenho que perguntam antes de descartar
   um desenho editado continuam perguntando (proteção do trabalho, D-511).
+- Calculadoras (pedido de 22/11/2026 20h35): com um elemento em verificação (o usuário mexeu em algum dado depois de
+  abrir), o Esc pergunta se quer sair sem salvar (`vigiar_verificacao`).
 """
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, Qt
-from PySide6.QtWidgets import QAbstractItemView, QApplication, QDialog, QDockWidget, QWidget
+from PySide6.QtWidgets import (
+    QAbstractButton, QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox, QDialog, QDockWidget, QLineEdit,
+    QMessageBox, QWidget,
+)
 
 # comandos que não viram «último comando»: navegação, arquivo, desfazer e liga/desliga da interface (repetir com o
 # botão direito trocaria a etapa, o tema ou a área de trabalho por acidente)
@@ -33,6 +38,39 @@ def _editando(widget: QWidget | None) -> bool:
     return False
 
 
+PERGUNTA_SAIR = "Sair da calculadora sem salvar o elemento em verificação?"
+
+
+def vigiar_verificacao(janela: QWidget) -> QWidget:
+    """Marca a calculadora como «em verificação» (`janela.em_verificacao`) no primeiro dado mexido pelo usuário depois
+    de aberta: texto digitado, escolha em lista, valor de campo numérico ou botão de opção. O Esc então pergunta."""
+    janela.em_verificacao = False
+
+    def marcar(*_args) -> None:
+        janela.em_verificacao = True
+    for campo in janela.findChildren(QLineEdit):
+        campo.textEdited.connect(marcar)
+    for campo in janela.findChildren(QComboBox):
+        campo.activated.connect(marcar)
+    for campo in janela.findChildren(QAbstractSpinBox):
+        if hasattr(campo, "valueChanged"):
+            campo.valueChanged.connect(marcar)
+    for botao in janela.findChildren(QAbstractButton):
+        if botao.isCheckable():
+            botao.clicked.connect(marcar)
+    return janela
+
+
+def pode_sair(janela: QWidget) -> bool:
+    """Sem verificação em curso sai direto; com ela, pergunta (Sim sai sem salvar)."""
+    if not getattr(janela, "em_verificacao", False):
+        return True
+    resposta = QMessageBox.question(janela, "Sair da calculadora", PERGUNTA_SAIR,
+                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                    QMessageBox.StandardButton.No)
+    return resposta == QMessageBox.StandardButton.Yes
+
+
 class FiltroEsc(QObject):
     """Filtro de eventos da aplicação para o Esc (instalado pela janela principal)."""
 
@@ -50,6 +88,11 @@ class FiltroEsc(QObject):
             return False
         if janela is self.principal:
             return self.principal.cancelar_com_esc(objeto)
+        if hasattr(janela, "em_verificacao"):             # calculadora: pergunta com elemento em verificação
+            if pode_sair(janela):
+                janela.em_verificacao = False
+                janela.close()
+            return True
         # o próprio QDialog fecha com o Esc (reject); painel solto (dock flutuante) não fecha; outra janela principal
         # (testes) cuida do seu Esc
         if isinstance(janela, (QDialog, QDockWidget, type(self.principal))):

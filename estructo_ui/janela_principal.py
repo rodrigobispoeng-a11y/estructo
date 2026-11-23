@@ -43,6 +43,7 @@ from estructo_ui.barra_opcoes import INSERCAO_PILAR, OPCOES_DO_COMANDO, REFERENC
 from estructo_ui.busca import Resultado, buscar
 from estructo_ui.comandos import ATALHOS_DAS_VISTAS, RegistroComandos
 from estructo_ui.desfazer import AlterarValor, Avisar, ComandoDominio, TrocarEstado
+from estructo_ui.teclas_globais import vigiar_verificacao
 from estructo_ui.janelas import elementos as jel
 from estructo_ui import volumetria as vol_ui
 from estructo_ui.inspector import Inspector
@@ -6892,7 +6893,7 @@ class JanelaPrincipal(QMainWindow):
         from estructo_ui.janelas.calculadora_viga import JanelaCalculadoraViga
         janela = getattr(self, "_calculadora_viga", None)
         if janela is None:
-            janela = self._calculadora_viga = JanelaCalculadoraViga(self)
+            janela = self._calculadora_viga = vigiar_verificacao(JanelaCalculadoraViga(self))
         janela.show()
         janela.raise_()
         janela.activateWindow()
@@ -6902,7 +6903,7 @@ class JanelaPrincipal(QMainWindow):
         from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
         janela = getattr(self, "_calculadora_pilar", None)
         if janela is None:
-            janela = self._calculadora_pilar = JanelaCalculadoraPilar(self)
+            janela = self._calculadora_pilar = vigiar_verificacao(JanelaCalculadoraPilar(self))
         janela.show()
         janela.raise_()
         janela.activateWindow()
@@ -6912,7 +6913,7 @@ class JanelaPrincipal(QMainWindow):
         from estructo_ui.janelas.secao_obliqua import JanelaSecaoObliqua
         janela = getattr(self, "_secao_obliqua", None)
         if janela is None:
-            janela = self._secao_obliqua = JanelaSecaoObliqua(self)
+            janela = self._secao_obliqua = vigiar_verificacao(JanelaSecaoObliqua(self))
         janela.show()
         janela.raise_()
         janela.activateWindow()
@@ -8350,7 +8351,7 @@ class JanelaPrincipal(QMainWindow):
     def abrir_calculadora_bloco(self) -> None:
         """P.12c: calculadora de bloco sobre estacas isolado, em janela própria (não altera o modelo)."""
         from estructo_ui.blocos.calculadora import CalculadoraBloco
-        self._calculadora_bloco = CalculadoraBloco()
+        self._calculadora_bloco = vigiar_verificacao(CalculadoraBloco())
         self._calculadora_bloco.show()
 
     def abrir_calculadora_sapata(self):
@@ -8367,7 +8368,7 @@ class JanelaPrincipal(QMainWindow):
             crit = self.projeto.criterios
             gama_c, gama_r = (float(valor_efetivo(k, crit, e.norma, edificio=e.id).valor) for k in chaves)
             coef = coeficientes_do_projeto(self.projeto, e)
-        self._calculadora_sapata = CalculadoraSapata(gama_c, gama_r, coef)
+        self._calculadora_sapata = vigiar_verificacao(CalculadoraSapata(gama_c, gama_r, coef))
         self._calculadora_sapata.show()
         return self._calculadora_sapata
 
@@ -8378,6 +8379,7 @@ class JanelaPrincipal(QMainWindow):
         from estructo_ui.janelas.alavanca import JanelaAlavanca
         janela = JanelaAlavanca(None, parent=self)
         janela.setWindowTitle("Calculadora — viga alavanca (armadura informada, não dimensionada)")
+        vigiar_verificacao(janela)
         janela.show()
         self._calculadora_alavanca = janela
         return janela

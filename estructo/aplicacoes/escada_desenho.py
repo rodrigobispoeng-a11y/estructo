@@ -41,6 +41,12 @@ NOME_MM, TITULO_MM, TEXTO_MM = 4.0, 3.0, 2.0      # como o detalhe de blocos (10
 VAO = 4.0                                         # t entre as vistas
 
 
+def _legivel(ang: float) -> float:
+    """esc:ang-leg: ângulo entre −90° e +90° (texto de pé)."""
+    ang = ang % (2 * math.pi)
+    return ang - math.pi if math.pi / 2 < ang <= 1.5 * math.pi else (ang - 2 * math.pi if ang > 1.5 * math.pi else ang)
+
+
 class _Desenho:
     def __init__(self, escada, arm: el.ArmacaoEscada, escala: int, apoios=()):
         self.e, self.arm = escada, arm
@@ -72,7 +78,7 @@ class _Desenho:
             # D-541: cada faixa no meio do trecho da barra dentro do lance (o reforço a 4/5 do dele, para não cair
             # sobre a da chegada)
             for fam, p_ in self.pecas.items():
-                if not p_.pontos:
+                if not p_.pontos or fam == "distribuicao":
                     continue
                 if fam == "inferior":
                     x = L / 2
@@ -120,9 +126,7 @@ class _Desenho:
         g = h - 2 * c
         n1, n2, n3 = self.pecas["inferior"], self.pecas["negativa"], self.pecas["distribuicao"]
         if self.rotina:
-            self._barras_da_rotina(p, d, n, tg, L, h, c)
-            self._faixa_n3(f, t, perfil, d, n, tg, n3)
-            self._cotas(n0, perfil, z0, L, h, p, d, n)
+            self._corte_da_rotina(math.atan(tg))
             return f.objetos[n0:]
         a, bb = p(c, c), p(L - c, c)
         f.prim(N_FERRO, "Polilinha", [(a[0] + n[0] * g, a[1] + n[1] * g), a, bb, (bb[0] + n[0] * g, bb[1] + n[1] * g)])
@@ -190,68 +194,150 @@ class _Desenho:
         m = p(L * 0.3, 0.0)
         f.cota(m, (m[0] + n[0] * h, m[1] + n[1] * h), (d[1], -d[0]), 1.0 * t, h)
 
-    def _barras_da_rotina(self, p, d, n, tg, L, h, c) -> None:
-        """D-541 (rotina de escadas do Eng. Rodrigo): as barras no corte pelos pontos da armação, as N3 cortadas sobre a
-        N1 no lance e sob as barras de cima nos trechos ao longo do lance, e as dobras fora, deslocadas na vertical como
-        na normal ao lance (`desl`)."""
-        f, t, arm = self.f, self.t, self.arm
-        n1, n3 = self.pecas["inferior"], self.pecas["distribuicao"]
-        u = arm.um_sobre_cos
-        for p_ in arm.pecas:
-            if p_.pontos:
-                f.prim(N_FERRO, "Polilinha", [tuple(q) for q in p_.pontos])
-        passo = n3.espacamento / u
-        # sobre a N1 no lance
-        r1 = c + (n1.bitola + n3.bitola / 2) / 1000
-        sa, sb = max(n1.pontos[1][0], 0.0), min(n1.pontos[-2][0], L)
-        for i in range(el._n((sb - sa) * u, n3.espacamento)):
-            self._ponto(*p(sa + i * passo, r1), n3.bitola)
-        # sob as barras de cima, nos trechos ao longo do lance (do pé subindo; do topo descendo)
-        neg = self.pecas["negativa"]
-        cima = [q for q in (self.pecas.get(k) for k in ("chegada", "reforco", "negativa topo")) if q is not None]
-        for p_ in [neg] + ([max(cima, key=lambda q: math.dist(q.pontos[2], q.pontos[3]))] if cima else []):
-            (s_a, _z), (s_b, _zb) = p_.pontos[2], p_.pontos[3]
-            sinal = 1.0 if s_b >= s_a else -1.0
-            r2 = h - c - (p_.bitola + n3.bitola / 2) / 1000
-            comp = math.dist(p_.pontos[2], p_.pontos[3])
-            for i in range(el._n(comp, n3.espacamento)):
-                self._ponto(*p(s_a + sinal * i * passo, r2), n3.bitola)
-        # dobras fora, deslocadas na normal ao lance como no arranjo de partida (a rotina desloca 18 t na vertical, o que
-        # no lance longo leva as de cima para junto da planta): as de baixo sob a faixa da N3, a da chegada sob a N1; as
-        # de cima acima da quina dos degraus, mais o gancho e uma folga
-        hk = h - 2 * c
-        abaixo = -(4.2 + 3.0) * t - hk
-        acima = h + float(self.e.espelho) / math.hypot(1.0, tg) + hk + 3.0 * t
-        desl = {"inferior": abaixo, "chegada": abaixo - 2 * hk - 5.0 * t, "negativa": acima, "reforco": acima,
-                "negativa topo": acima}
-        for fam, off in desl.items():
-            p_ = self.pecas.get(fam)
-            if p_ is not None and p_.pontos:
-                self.ferro_polilinha(p_, self.faixas.get(fam), (n[0] * off, n[1] * off))
+    # ------------------------------------------------------------------ corte pela rotina de escadas (D-541)
+    def _texto_base(self, nivel, texto, base, ang) -> None:
+        """Texto da rotina: `base` é o meio da linha de base (esc:tx com just = 1)."""
+        t = self.t
+        self.f.texto(nivel, texto, (base[0] - math.sin(ang) * t / 2, base[1] + math.cos(ang) * t / 2), angulo=ang)
 
-    def ferro_polilinha(self, peca, faixa, desl: tuple) -> None:
-        """A barra desenhada fora (rotina: esc:barra-fora): a forma do corte deslocada de `desl`, com o comprimento de
-        cada trecho do lado de fora dele."""
-        f, t = self.f, self.t
-        pts = [(x + desl[0], z + desl[1]) for x, z in peca.pontos]
-        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
-            pontos=pts, bitola=peca.bitola, aco="50A", marca=peca.marca, faixa=faixa,
-            comprimento_cm=peca.comprimento_cm)))
-        cx = sum(q[0] for q in pts) / len(pts)
-        cy = sum(q[1] for q in pts) / len(pts)
-        # a chamada do ferro fica do lado de fora do trecho mais longo (`fdz.representacao`): a medida dele vai por
-        # dentro, como nos croquis do muro, para os dois textos não se sobreporem
-        maior = max(range(len(peca.trechos_cm)), key=lambda k: peca.trechos_cm[k])
-        for k, ((a, b), tr) in enumerate(zip(zip(pts, pts[1:]), peca.trechos_cm)):
+    def _corte_da_rotina(self, al: float) -> None:
+        """O corte A-A como o esc:lisa-desenha da rotina de escadas do Eng. Rodrigo (lisa.lsp 1.9), com alt = t (texto
+        de 2 mm de papel): as barras no corte; os círculos da distribuição (raio 0,2 t) encostados nas longitudinais,
+        máx(1, ⌊ℓ/s⌋) centrados em cada trecho; a faixa da distribuição paralela abaixo do fundo do lance a 4,2 t, com
+        chamadas, setas e «Nk ø C/s» acima, e as dos patamares; as barras desenhadas fora deslocadas na VERTICAL de
+        múltiplos de D = 18 t (a de baixo do patamar superior −2D, a principal −D, as de cima +2D), com a medida de cada
+        trecho do lado de fora e a chamada 3,5 t abaixo do trecho mais longo; a distribuição embaixo de tudo, 7 t abaixo
+        da mais baixa, centrada no lance."""
+        f, t, arm, r = self.f, self.t, self.arm, self.arm.rotina
+        h, c = arm.espessura, arm.cobrimento
+        P = self.pecas
+        dist = P["distribuicao"]
+        for p_ in arm.pecas:
+            if p_.familia != "distribuicao":
+                f.prim(N_FERRO, "Polilinha", [tuple(q) for q in p_.pontos])
+        # círculos da distribuição
+        f1 = P["inferior"].bitola
+        raio = 0.2 * t
+        off = raio + (f1 + dist.bitola) / 4000.0
+        x0, Xe, xi, xs, ne, ti = r["x0"], r["Xe"], r["xi"], r["xs"], r["ne"], r["topo_i"]
+        a = r["a"]
+        self._pontos_dist(r["linha_distribuicao"], dist.espacamento, raio, off, 1)
+        if r["temPI"]:
+            self._pontos_dist([(x0, ti - a), (xi, ti - a)], dist.espacamento, raio, off, -1)
+        if r["temPS"]:
+            self._pontos_dist([(xs, ne - a), (Xe, ne - a)], dist.espacamento, raio, off, -1)
+        # faixa da distribuição no lance
+        from estructo.desenho.ferro_desenho import seta_aberta
+        baixo = (math.sin(al), -math.cos(al))
+        k1 = (xi, ti - h)
+        k2 = (xs, ne - h) if r["temPS"] else (Xe, Xe * math.tan(al) - h * arm.um_sobre_cos)
+        D = 4.2 * t
+        pa = (k1[0] + baixo[0] * D, k1[1] + baixo[1] * D)
+        pc = (k2[0] + baixo[0] * D, k2[1] + baixo[1] * D)
+        rot = f"N{dist.marca} ø {dist.bitola:g} C/{el._cm(dist.espacamento):g}"
+        self._faixa(k1, k2, pa, pc, baixo, rot)
+        if r["temPI"]:
+            self._faixa_patamar((x0, ti - h), (xi, ti - h), (0.0, -1.0), rot)
+        if r["temPS"]:
+            self._faixa_patamar((xs, ne), (Xe, ne), (0.0, 1.0), rot)
+        # barras desenhadas fora
+        Dv = 18.0 * t
+        desl = {"chegada": -2 * Dv, "inferior": -Dv, "negativa": 2 * Dv, "reforco": 2 * Dv}
+        yc = 0.0
+        for p_ in arm.pecas:
+            if p_.familia in desl:
+                pts = [(x, z + desl[p_.familia]) for x, z in p_.pontos]
+                self._barra_fora(p_, pts, self.faixas.get(p_.familia), horizontal=p_.familia == "reforco")
+                yc = min(yc, min(z for _x, z in pts))
+        # distribuição embaixo de tudo, centrada no lance
+        larg = arm.largura - 2 * c
+        dx = (xi + k2[0]) / 2 - larg / 2
+        pts = [(x + dx, z + yc - 7.0 * t) for x, z in dist.pontos]
+        self._barra_fora(dist, pts, None)
+
+    def _pontos_dist(self, pts, s, raio, off, lado) -> None:
+        """esc:pontos: máx(1, ⌊ℓ/s⌋) círculos ao longo de `pts`, centrados, afastados `off` à esquerda (lado 1) ou à
+        direita (−1) do sentido de percurso."""
+        segs = [(a, b, math.dist(a, b)) for a, b in zip(pts, pts[1:])]
+        total = sum(x[2] for x in segs)
+        if total <= 0:
+            return
+        k = max(1, int(math.trunc(total * 100.0 / (s * 100.0))))
+        d = (total - (k - 1) * s) / 2.0
+        for _i in range(k):
+            resto = d
+            for a, b, ln in segs:
+                if resto <= ln + 1e-12 and ln > 0:
+                    break
+                resto -= ln
             ang = math.atan2(b[1] - a[1], b[0] - a[0])
-            if ang > math.pi / 2 + 1e-9 or ang <= -math.pi / 2 + 1e-9:      # legível
-                ang = ang - math.pi if ang > 0 else ang + math.pi
+            q = (a[0] + resto * math.cos(ang), a[1] + resto * math.sin(ang))
+            ang_n = ang + lado * math.pi / 2
+            self.f.prim(N_CIRCULO, "Círculo", [(q[0] + off * math.cos(ang_n), q[1] + off * math.sin(ang_n))],
+                        raio=raio)
+            d += s
+
+    def _faixa(self, k1, k2, pa, pc, dirv, rot) -> None:
+        """A faixa da rotina (esc:faixa): linha pa–pc, chamadas de 0,5 t do concreto até 1 t além, setas abertas e o
+        rótulo a 0,4 t acima da linha, a 40 % dela (no lance) ou no meio (patamares)."""
+        from estructo.desenho.ferro_desenho import seta_aberta
+        f, t = self.f, self.t
+        f.prim(N_COTA, "Linha", [pa, pc])
+        for k, q in ((k1, pa), (k2, pc)):
+            f.prim(N_COTA, "Linha", [(k[0] + dirv[0] * 0.5 * t, k[1] + dirv[1] * 0.5 * t),
+                                     (q[0] + dirv[0] * 1.0 * t, q[1] + dirv[1] * 1.0 * t)])
+        ln = math.dist(pa, pc)
+        u = ((pc[0] - pa[0]) / ln, (pc[1] - pa[1]) / ln)
+        for q, v in ((pa, (-u[0], -u[1])), (pc, u)):
+            for rr in seta_aberta(q, v, f.mm):
+                f.prim(N_COTA, "Linha", list(rr))
+        ang = _legivel(math.atan2(u[1], u[0]))
+        cima = (-math.sin(ang), math.cos(ang))
+        m = (pa[0] + 0.4 * (pc[0] - pa[0]), pa[1] + 0.4 * (pc[1] - pa[1]))
+        self._texto_base(N_COTA, rot, (m[0] + cima[0] * 0.4 * t, m[1] + cima[1] * 0.4 * t), ang)
+
+    def _faixa_patamar(self, k1, k2, dirv, rot) -> None:
+        t = self.t
+        D = 4.2 * t
+        pa = (k1[0] + dirv[0] * D, k1[1] + dirv[1] * D)
+        pc = (k2[0] + dirv[0] * D, k2[1] + dirv[1] * D)
+        # rótulo no meio (esc:faixa)
+        f = self.f
+        from estructo.desenho.ferro_desenho import seta_aberta
+        f.prim(N_COTA, "Linha", [pa, pc])
+        for k, q in ((k1, pa), (k2, pc)):
+            f.prim(N_COTA, "Linha", [(k[0] + dirv[0] * 0.5 * t, k[1] + dirv[1] * 0.5 * t),
+                                     (q[0] + dirv[0] * 1.0 * t, q[1] + dirv[1] * 1.0 * t)])
+        for q, v in ((pa, (-1.0, 0.0)), (pc, (1.0, 0.0))):
+            for rr in seta_aberta(q, v, f.mm):
+                f.prim(N_COTA, "Linha", list(rr))
+        m = ((pa[0] + pc[0]) / 2, (pa[1] + pc[1]) / 2)
+        self._texto_base(N_COTA, rot, (m[0], m[1] + 0.4 * t), 0.0)
+
+    def _barra_fora(self, peca, pts, faixa, horizontal: bool = False) -> None:
+        """esc:barra-fora: o ferro, a medida de cada trecho (para cima em cm) do lado de fora em relação ao centro da
+        caixa dele, a 0,5 t (de pé) ou 1,5 t (de cabeça) do trecho, e a chamada 3,5 t abaixo do trecho mais longo (o
+        mais longo horizontal no reforço)."""
+        f, t = self.f, self.t
+        segs = [(k, a, b) for k, (a, b) in enumerate(zip(pts, pts[1:])) if math.dist(a, b) * 100.0 > 0.01]
+        cand = [x for x in segs if not horizontal or abs(x[1][1] - x[2][1]) <= 1e-5] or segs
+        best = max(cand, key=lambda x: math.dist(x[1], x[2]))[0]
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
+            pontos=pts, bitola=peca.bitola, aco="50A" if peca.bitola >= 6.3 else "60A", marca=peca.marca,
+            faixa=faixa, quantidade=peca.quantidade, comprimento_cm=peca.comprimento_cm,
+            espacamento_chamada=peca.espacamento, chamada_abaixo_mm=3.5 * TEXTO_MM, chamada_trecho=best)))
+        xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+        cen = ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
+        for _k, a, b in segs:
+            ang = _legivel(math.atan2(b[1] - a[1], b[0] - a[0]))
             m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-            nx, ny = -math.sin(ang), math.cos(ang)
-            fora = -1.0 if (cx - m[0]) * nx + (cy - m[1]) * ny > 0 else 1.0
-            if k == maior:
-                fora = -fora
-            f.texto(N_COTA, f"{tr}", (m[0] + fora * nx * 0.9 * t, m[1] + fora * ny * 0.9 * t), angulo=ang)
+            q = (cen[0] - m[0], cen[1] - m[1])
+            v = math.cos(ang) * q[1] - math.sin(ang) * q[0]
+            lado = -1 if v > 0 else 1
+            dd_ = 0.5 * t if lado > 0 else 1.5 * t
+            an = ang + lado * math.pi / 2
+            self._texto_base(N_COTA, str(el._ceil_rotina(math.dist(a, b) * 100.0)),
+                             (m[0] + dd_ * math.cos(an), m[1] + dd_ * math.sin(an)), ang)
 
     def _apoios(self, perfil) -> None:
         """P.6g3a: os apoios (viga, pilar, laje) nas pontas, unidos e sem o perfil do lance (`escada_apoios`); o nome da
@@ -327,10 +413,11 @@ def documento(escada, arm: el.ArmacaoEscada, escala: int = ESCALA, apoios=()) ->
     # dobras embaixo do corte, uma por linha, alinhadas à esquerda do corte
     baixo = caixa_aa[1] - vao
     pecas = d.pecas
-    objs = d.ferro_reto(pecas["distribuicao"])          # a N3, transversal, reta embaixo do corte
-    c = f.caixa(objs)
-    # embaixo de tudo, centrada no lance (rotina de escadas do Eng. Rodrigo, 23/11/2026)
-    sd._mover_croqui(objs, (caixa_aa[0] + caixa_aa[2]) / 2 - (c[0] + c[2]) / 2, baixo - c[3])
+    if not d.rotina:                                    # na rotina a distribuição já está no corte (D-541)
+        objs = d.ferro_reto(pecas["distribuicao"])      # a N3, transversal, reta embaixo do corte
+        c = f.caixa(objs)
+        # embaixo de tudo, centrada no lance (rotina de escadas do Eng. Rodrigo, 23/11/2026)
+        sd._mover_croqui(objs, (caixa_aa[0] + caixa_aa[2]) / 2 - (c[0] + c[2]) / 2, baixo - c[3])
 
     y1 = f.caixa()[3]
     f.texto(N_VISTAS, "PLANTA", (planta[0], y1 + 1.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")

@@ -59,6 +59,10 @@ class Ferro:
     # estribo do dente do muro (pedido do Eng. Rodrigo, 23/11/2026): a chamada da posição `chamada` em duas linhas com a
     # quebra depois do espaçamento, «q N ø C/s» e «C=»
     chamada_quebra_no_comprimento: bool = False
+    # rotina de escadas do Eng. Rodrigo (esc:barra-fora, D-541): a chamada embaixo do trecho `chamada_trecho` (índice
+    # do trecho do eixo; None = o mais longo), com a base a `chamada_abaixo_mm` de papel dele, no ângulo legível
+    chamada_abaixo_mm: float | None = None
+    chamada_trecho: int | None = None
     # símbolo das pontas da faixa no formato do escritório: "" = tique inclinado (padrão); "seta" = seta aberta
     # (pedido do Eng. Rodrigo, 21/11/2026, detalhe de blocos: «seta aberta ao invés de tick»)
     ponta_faixa: str = ""
@@ -629,6 +633,8 @@ def texto_chamada(f: Ferro, convencao: str = "externas", formato: str = "") -> s
     if formato in (FORMATO_ESCRITORIO, FORMATO_LAJE):
         fx = faixa_de(f)
         s = f" C/{texto_bitola(fx.espacamento * 100)}" if fx is not None else ""
+        if fx is None and f.espacamento_chamada:        # sem faixa (distribuição da escada, rotina D-541)
+            s = f" C/{texto_bitola(f.espacamento_chamada * 100)}"
         if fx is not None and f.por_nervura:
             s = " C/NERV"
         cc = "VAR" if getattr(f, "comprimento_variavel", False) else f"{c:d}"
@@ -903,6 +909,15 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
         x, y = f.chamada
         for i, t in enumerate(linhas):
             textos.append(_texto(t, (x, y - (i + 1) * altura * mm - i * 0.6 * altura * mm), 0.0, altura))
+    elif f.chamada_abaixo_mm is not None and len(f.pontos) >= 2:
+        segs = list(zip(f.pontos, f.pontos[1:]))
+        k = f.chamada_trecho if f.chamada_trecho is not None and 0 <= f.chamada_trecho < len(segs) else \
+            max(range(len(segs)), key=lambda i: math.dist(*segs[i]))
+        a, b = segs[k]
+        ang = _angulo_legivel(_unit(a, b))
+        d = f.chamada_abaixo_mm * mm
+        ponto = ((a[0] + b[0]) / 2 + math.sin(ang) * d, (a[1] + b[1]) / 2 - math.cos(ang) * d)
+        textos.append(_texto(texto_chamada(f, formato=formato), ponto, ang, _altura("texto.corrente")))
     elif retas:
         # a chamada fica no meio do trecho reto mais longo, do lado de fora do ferro: o lado oposto ao centro dos
         # vértices (ganchos, dobras, interior do estribo); na barra reta, acima

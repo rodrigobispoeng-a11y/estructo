@@ -74,7 +74,8 @@ def objetos_dos_cabos(dxf, dx: float, dy: float, escala: int = vd.E) -> tuple[li
     for e in dxf.modelspace():
         por_camada.setdefault(e.dxf.get("layer", "0"), []).append(e)
     niveis, objetos = {}, []
-    for camada, ents in sorted(por_camada.items()):
+    # a hachura do concreto vai primeiro: desenhada por cima, cobriria os cabos (tela e PDF)
+    for camada, ents in sorted(por_camada.items(), key=lambda kv: (kv[0] != "PROT-HACHURA", kv[0])):
         numero, nome = NIVEIS_CABOS.get(camada, NIVEL_OUTROS)
         det, _rel = imp.importar(dxf, nome="Cabos", categoria="Gerais", escala=escala, unidade="cm", entidades=ents,
                                  no_canto=False)

@@ -123,6 +123,8 @@ class DiagramasViga:
     grandezas: dict[str, Grandeza]
     flechas: list = field(default_factory=list)  # vigas.servico.FlechaVao (verificação, aba Deslocamentos)
     avisos: list[str] = field(default_factory=list)
+    # viga protendida (W.8, 23/11/2026): `protensao.diagramas.ProtensaoNosDiagramas` (cabo médio, Mp e tensões)
+    protensao: object = None
 
     def tipo_da(self, combinacao: str) -> str:
         return next((t for n, t in self.combinacoes if n == combinacao), "")

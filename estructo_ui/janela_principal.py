@@ -7008,6 +7008,18 @@ class JanelaPrincipal(QMainWindow):
             return False
         return self.refazer_detalhe_pelo_calculo(doc.id)
 
+    def gravar_cabo_da_viga(self, edificio, viga, edicoes) -> bool:
+        """«Gravar cabo na viga» dos Diagramas da viga protendida (W.8): as edições do cabo médio entram na viga
+        (comando `alterar`, com desfazer); o detalhe dela se refaz pelo cálculo, se já existe."""
+        from estructo.modelo import comandos as cm
+        if not self._executar_dominio(cm.alterar(edificio, viga.id, cabo_edicoes=[list(x) for x in edicoes])):
+            return False
+        doc = next((d for d in edificio.documentos if isinstance(d.aplicacao, dict)
+                    and d.aplicacao.get("viga_id") == viga.id and d.tipo == "armadura_viga"), None)
+        if doc is not None:
+            self.refazer_detalhe_pelo_calculo(doc.id)
+        return True
+
     def aplicar_edicao_armadura(self, edificio, doc, edicao: dict) -> bool:
         """«Juntar ferros»/«Agrupar» do editor de armaduras da viga (pedido do Eng. Rodrigo, 23/11/2026): a edição entra
         na viga (comando `alterar`, com desfazer) e o detalhe é refeito pelo cálculo com ela."""
@@ -7859,7 +7871,17 @@ class JanelaPrincipal(QMainWindow):
         except ValueError as erro:
             self.statusBar().showMessage(str(erro), 8000)
             return None
-        janela = JanelaDiagramasViga(dados, pav.nome)
+        protensao = None
+        vp = proc.vigas[viga_id]
+        if getattr(vp, "protensao", None) is not None:      # viga protendida (W.8, 23/11/2026): cabo, Mp, tensões
+            from estructo.protensao import diagramas as pdg
+            viga = next(v for v in pav.vigas if v.id == viga_id)
+            edicoes = [list(x) for x in (viga.cabo_edicoes or [])]
+            dados.protensao = pdg.montar(vp.protensao, edicoes)
+            protensao = {"prot": vp.protensao, "edicoes": edicoes,
+                         "recalcular": lambda ed_, vp=vp, viga=viga: pdg.recalcular(vp, e, pav, viga, ed_),
+                         "gravar": lambda ed_, viga=viga: self.gravar_cabo_da_viga(e, viga, ed_)}
+        janela = JanelaDiagramasViga(dados, pav.nome, protensao=protensao)
         self.janelas_grelha.append(janela)
         janela.destroyed.connect(lambda *_: self.janelas_grelha.remove(janela) if janela in self.janelas_grelha
                                  else None)

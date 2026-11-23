@@ -49,6 +49,11 @@ MARGEM_ESQ, MARGEM_DIR, ALTURA_VIGA = 124, 70, 108
 DIVISOES, DIVISOES_AUX = 12, 24              # por trecho: valores intermediários e linhas auxiliares (18/11/2026)
 PX_POR_M, ALTURA_DIAGRAMA = 170.0, 150.0     # desenho sem enquadramento: escala do vão e altura de cada diagrama
 ROTULO = {"M": "Mk", "V": "Vk", "N": "Nk", "T": "Tk", "w": "w"}
+# viga protendida (W.8, 23/11/2026): elevação do cabo médio logo abaixo da viga; momento da protensão e tensões nas
+# fibras depois dos diagramas da grelha
+PROT_ANTES, PROT_DEPOIS = ("Cabo",), ("Mp", "σ")
+NOME_PROT = {"Cabo": "Elevação do cabo médio", "Mp": "Momento da protensão (P∞)", "σ": "Tensões nas fibras"}
+CORES_COMBO = {"ato": "#8E44AD", "qp": "#1E7F78", "freq": "#D98E04", "rara": "#C0392B"}
 
 
 def _fmt(v: float, casas: int = 2) -> str:
@@ -78,7 +83,12 @@ class PainelDiagramas(QWidget):
         super().__init__(parent)
         self.setObjectName("painelDiagramasViga")
         self.d = dados
-        self.visiveis = list(dg.ORDEM)
+        self.visiveis = list(self.ordem())
+        self.s_secao: float | None = None              # x da verificação da seção (clique), viga protendida
+        self.ao_editar_cabo = None                     # (s, y em cm) → None: a janela recalcula a protensão
+        self.ao_escolher_secao = None                  # s → None
+        self._cabo_puxado: tuple[float, float] | None = None
+        self._clique: QPointF | None = None
         self.selecionadas: list[str] = [dados.combinacoes[0][0]] if dados.combinacoes else []
         self.comb_w = next((n for n, t in dados.combinacoes if t == "ELS-QP"), self.selecionadas[0] if
                            self.selecionadas else "")
@@ -99,6 +109,11 @@ class PainelDiagramas(QWidget):
         self.setMouseTracking(True)
         self.setMinimumHeight(520)
 
+    def ordem(self) -> tuple[str, ...]:
+        if self.d.protensao is None:
+            return dg.ORDEM
+        return PROT_ANTES + dg.ORDEM + PROT_DEPOIS
+
     # --- geometria ----------------------------------------------------------------------------------------------
     def cor(self, combinacao: str) -> QColor:
         nomes = [n for n, _ in self.d.combinacoes]
@@ -114,7 +129,7 @@ class PainelDiagramas(QWidget):
 
     def paineis(self) -> list[tuple[str, QRectF]]:
         """(grandeza, retângulo do diagrama) dos diagramas ligados, de cima para baixo, abaixo da viga."""
-        ks = [k for k in dg.ORDEM if k in self.visiveis]
+        ks = [k for k in self.ordem() if k in self.visiveis]
         if not ks:
             return []
         h = (self._lh() - ALTURA_VIGA - 10) / len(ks)
@@ -158,7 +173,7 @@ class PainelDiagramas(QWidget):
     def tamanho_natural(self) -> tuple[float, float]:
         """Desenho sem enquadramento (como o TQS): x em escala própria do vão (PX_POR_M) e altura fixa por diagrama,
         sem esticar para a largura da janela."""
-        n = max(len([k for k in dg.ORDEM if k in self.visiveis]), 1)
+        n = max(len([k for k in self.ordem() if k in self.visiveis]), 1)
         return (MARGEM_ESQ + MARGEM_DIR + PX_POR_M * self.d.comprimento, ALTURA_VIGA + 10 + ALTURA_DIAGRAMA * n)
 
     def enquadrar(self) -> None:
@@ -199,7 +214,10 @@ class PainelDiagramas(QWidget):
         if self.linhas_auxiliares:
             self._auxiliares(p)
         for chave, r in self.paineis():
-            self._diagrama(p, chave, r)
+            if chave in PROT_ANTES + PROT_DEPOIS:
+                self._protensao(p, chave, r)
+            else:
+                self._diagrama(p, chave, r)
         self._ponteiro(p)
         p.end()
 
@@ -411,6 +429,129 @@ class PainelDiagramas(QWidget):
                 if round(s, 6) not in nos_extremos:
                     self._texto_no_ponto(p, r, q, _fmt(v))
 
+    # --- viga protendida (W.8) --------------------------------------------------------------------------------------
+    def _y_cabo(self, r: QRectF, y_cm: float) -> float:
+        """Elevação do cabo: a altura da viga ocupa o painel (escala vertical própria, exagerada como no VigaCalc)."""
+        topo, base = r.top() + 28, r.bottom() - 18
+        return base - (base - topo) * y_cm / max(self.d.protensao.h, 1e-9)
+
+    def _y_cabo_inv(self, r: QRectF, y_tela: float) -> float:
+        topo, base = r.top() + 28, r.bottom() - 18
+        return (base - y_tela) / max(base - topo, 1e-9) * self.d.protensao.h
+
+    def _protensao(self, p: QPainter, chave: str, r: QRectF) -> None:
+        d = self.d.protensao
+        p.setPen(QPen(QColor(CORES.texto), 1))
+        p.setFont(QFont(self.font().family(), 12))
+        rot, u = {"Cabo": ("y", "cm"), "Mp": ("Mp", un.unidade_de_apresentacao("momento")), "σ": ("σ", "MPa")}[chave]
+        p.drawText(QRectF(6, r.center().y() - 20, 50, 20), Qt.AlignmentFlag.AlignLeft, rot)
+        p.drawText(QRectF(6, r.center().y(), 70, 20), Qt.AlignmentFlag.AlignLeft, f"({u})")
+        p.setFont(QFont(self.font().family(), 9))
+        p.drawText(QPointF(self._x(0.0), r.top() + 18), NOME_PROT[chave] + (
+            f" — {d.n} cordoalhas" + ("" if d.ok_servico else ", serviço NÃO atende") if chave == "Cabo" else ""))
+        x0, x1 = self._x(0.0), self._x(self.d.comprimento)
+        if chave == "Cabo":
+            self._cabo(p, r)
+        elif chave == "Mp":
+            vals = [un.de_interna(v, "momento", u) for v in d.mp]
+            lim = max((abs(v) for v in vals), default=1.0) or 1.0
+            meio, meia = r.center().y() + 4, (r.height() - 56) / 2
+
+            def y(v):
+                return meio + v / lim * meia            # positivo para baixo, como M
+            p.setPen(QPen(QColor(CORES.texto_secundario), 1))
+            p.drawLine(QPointF(x0, meio), QPointF(x1, meio))
+            cor = QColor(CORES.petroleo)
+            p.setPen(QPen(cor, 2))
+            p.drawPolyline(QPolygonF([QPointF(self._x(s), y(v)) for s, v in zip(d.s, vals)]))
+            k = min(range(len(vals)), key=lambda i: vals[i]) if vals else None
+            if k is not None:
+                p.setFont(QFont(self.font().family(), 9, QFont.Weight.Bold))
+                self._texto_no_ponto(p, r, QPointF(self._x(d.s[k]), y(vals[k])), _fmt(vals[k]))
+        else:
+            # escala pelas tensões e pelos limites de tração; o de compressão (bem maior) só se couber
+            todos = [abs(v) for t in d.tensoes.values() for a in t for v in a]
+            todos += [abs(v) for li in d.limites.values() for v in li[:2] if v is not None]
+            lim = 1.15 * (max(todos, default=1.0) or 1.0)
+            meio, meia = r.center().y() + 4, (r.height() - 56) / 2
+
+            def y(v):
+                return meio - v / lim * meia            # tração para cima
+            p.setPen(QPen(QColor(CORES.texto_secundario), 1))
+            p.drawLine(QPointF(x0, meio), QPointF(x1, meio))
+            p.setFont(QFont(self.font().family(), 8))
+            xl = r.right() - MARGEM_DIR + 6
+            for i, (c, (si, ss, ci, cs)) in enumerate(d.tensoes.items()):
+                cor = QColor(CORES_COMBO.get(c, "#333333"))
+                for serie, estilo in ((si, Qt.PenStyle.SolidLine), (ci, Qt.PenStyle.SolidLine),
+                                      (ss, Qt.PenStyle.DashLine), (cs, Qt.PenStyle.DashLine)):
+                    p.setPen(QPen(cor, 1.5, estilo))
+                    p.drawPolyline(QPolygonF([QPointF(self._x(s), y(v)) for s, v in zip(d.s, serie)]))
+                lt_i, lt_s, lc, _crit = d.limites[c]
+                p.setPen(QPen(cor, 0.8, Qt.PenStyle.DotLine))
+                for v in (lt_i, lt_s, lc):
+                    if v is not None and abs(v) <= lim:
+                        p.drawLine(QPointF(x0, y(v)), QPointF(x1, y(v)))
+                yy = r.top() + 30 + 14 * i
+                p.setPen(QPen(cor, 2))
+                p.drawLine(QPointF(xl, yy), QPointF(xl + 14, yy))
+                p.setPen(QPen(QColor(CORES.texto), 1))
+                p.drawText(QPointF(xl + 17, yy + 4), c)
+            p.drawText(QPointF(xl, r.top() + 30 + 14 * len(d.tensoes) + 4), "— inf  -- sup")
+            for frac in (-1.0, 0.0, 1.0):
+                p.drawText(QRectF(60, y(frac * lim) - 8, MARGEM_ESQ - 66, 16),
+                           Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, _fmt(frac * lim))
+        if self.s_secao is not None:                 # a seção verificada
+            xs = self._x(self.s_secao)
+            p.setPen(QPen(QColor(CORES.ambar), 1.5))
+            p.drawLine(QPointF(xs, r.top() + 22), QPointF(xs, r.bottom() - 6))
+
+    def _cabo(self, p: QPainter, r: QRectF) -> None:
+        d = self.d.protensao
+        x0, x1 = self._x(0.0), self._x(self.d.comprimento)
+        p.setPen(QPen(QColor(CORES.texto_secundario), 1))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRect(QRectF(QPointF(x0, self._y_cabo(r, d.h)), QPointF(x1, self._y_cabo(r, 0.0))))
+        p.setPen(QPen(_tom("auxiliar"), 0.8, Qt.PenStyle.DashDotLine))           # centro de gravidade
+        p.drawLine(QPointF(x0, self._y_cabo(r, d.yb)), QPointF(x1, self._y_cabo(r, d.yb)))
+        p.setPen(QPen(_tom("esmaecido"), 0.8, Qt.PenStyle.DotLine))              # faixa permitida do cabo
+        for v in d.limites_cabo:
+            p.drawLine(QPointF(x0, self._y_cabo(r, v)), QPointF(x1, self._y_cabo(r, v)))
+        pts = list(zip(d.s, d.y))
+        if self._cabo_puxado is not None:            # prévia: o ponto puxado, concordando com os vizinhos
+            sp_, yp = self._cabo_puxado
+            p.setPen(QPen(QColor(CORES.ambar), 1.5, Qt.PenStyle.DashLine))
+            p.drawLine(QPointF(self._x(sp_), self._y_cabo(r, d.y_em(sp_))), QPointF(self._x(sp_), self._y_cabo(r, yp)))
+            p.drawEllipse(QPointF(self._x(sp_), self._y_cabo(r, yp)), 4, 4)
+        p.setPen(QPen(QColor(CORES_COMBO["rara"]), 2.2))
+        p.drawPolyline(QPolygonF([QPointF(self._x(s), self._y_cabo(r, y)) for s, y in pts]))
+        p.setBrush(QColor(CORES.ambar))
+        p.setPen(Qt.PenStyle.NoPen)
+        for e in d.edicoes:                           # pontos e trechos editados
+            for xm in (e[1:2] if e[0] == "ponto" else e[1:3] if e[0] == "trecho" else ()):
+                s = float(xm) + d.s_origem
+                p.drawRect(QRectF(self._x(s) - 3.5, self._y_cabo(r, d.y_em(s)) - 3.5, 7, 7))
+        if self.intermediarios:                       # ordenadas a cada 1/12 do vão, como no detalhe
+            p.setFont(QFont(self.font().family(), 7))
+            p.setPen(QPen(QColor(CORES.texto_secundario), 1))
+            for s in self.d.pontos_divisao(DIVISOES):
+                q = QPointF(self._x(s), self._y_cabo(r, d.y_em(s)))
+                p.drawText(QRectF(q.x() - 20, q.y() + 3, 40, 12), Qt.AlignmentFlag.AlignCenter, _fmt(d.y_em(s), 1))
+
+    def _linhas_protensao(self, chave: str, s: float) -> list[str]:
+        import numpy as np
+        d = self.d.protensao
+        if chave == "Cabo":
+            return [f"cabo médio: {_fmt(d.y_em(s), 1)} cm do fundo", "arraste o cabo para editar; clique: seção"]
+        if chave == "Mp":
+            u = un.unidade_de_apresentacao("momento")
+            return [f"Mp = {_fmt(un.de_interna(float(np.interp(s, d.s, d.mp)), 'momento', u))} {u}"]
+        out = []
+        for c, (si, ss, ci, cs) in d.tensoes.items():
+            f = [float(np.interp(s, d.s, a)) for a in (si, ss, ci, cs)]
+            out.append(f"{c}: inf {_fmt(f[2])} a {_fmt(f[0])}; sup {_fmt(f[3])} a {_fmt(f[1])} MPa")
+        return out
+
     def _ponteiro(self, p: QPainter) -> None:
         """Linha vertical em todos os diagramas e, no diagrama sob o mouse, o valor de cada combinação em x."""
         if self.mouse is None or not (MARGEM_ESQ <= self.mouse.x() <= self._lw() - MARGEM_DIR):
@@ -421,7 +562,7 @@ class PainelDiagramas(QWidget):
         p.drawLine(QPointF(x, 22), QPointF(x, self._lh()))
         alvo = next(((k, r) for k, r in self.paineis() if r.contains(self.mouse)), None)
         linhas = self.linhas_ponteiro()
-        if alvo is not None:
+        if alvo is not None and alvo[0] not in PROT_ANTES + PROT_DEPOIS:
             k, r = alvo
             for c in self.curvas(k):
                 p.setBrush(_tom("w") if k == "w" else self.cor(c.combinacao))
@@ -450,12 +591,21 @@ class PainelDiagramas(QWidget):
         s = self._s(self.mouse.x())
         linhas = [f"x = {_fmt(s)} m"]
         alvo = next((k for k, r in self.paineis() if r.contains(self.mouse)), None)
+        if alvo in PROT_ANTES + PROT_DEPOIS:
+            return linhas + self._linhas_protensao(alvo, s)
         if alvo is not None:
             linhas += [f"{c.combinacao.split(' (')[0]}: {ROTULO[alvo]} = {_fmt(na_tela(alvo, c.valor(s)))} {unidade(alvo)}"
                        for c in self.curvas(alvo)]
         return linhas
 
     def mouseMoveEvent(self, evento) -> None:  # noqa: N802
+        if self._cabo_puxado is not None:          # puxando o cabo médio (viga protendida)
+            self.mouse = self.para_logico(evento.position())
+            r = dict(self.paineis()).get("Cabo")
+            if r is not None:
+                self._cabo_puxado = (self._cabo_puxado[0], self._y_cabo_inv(r, self.mouse.y()))
+            self.update()
+            return
         if self._arrasto is not None:
             self.desloc += evento.position() - self._arrasto
             self._arrasto = evento.position()
@@ -464,12 +614,41 @@ class PainelDiagramas(QWidget):
         self.update()
 
     def mousePressEvent(self, evento) -> None:  # noqa: N802
+        self._clique = evento.position()
+        if evento.button() == Qt.MouseButton.LeftButton and self.d.protensao is not None:
+            q = self.para_logico(evento.position())
+            r = dict(self.paineis()).get("Cabo")
+            if r is not None and r.contains(q) and self.ao_editar_cabo is not None:
+                s = self._s(q.x())
+                if abs(self._y_cabo(r, self.d.protensao.y_em(s)) - q.y()) <= 10:   # pegou o cabo: puxa na vertical
+                    self._cabo_puxado = (s, self.d.protensao.y_em(s))
+                    self.setCursor(Qt.CursorShape.SizeVerCursor)
+                    return
         if not self.enquadrar_sempre and evento.button() in (Qt.MouseButton.LeftButton, Qt.MouseButton.MiddleButton):
             self._arrasto = evento.position()
 
-    def mouseReleaseEvent(self, _evento) -> None:  # noqa: N802
+    def mouseReleaseEvent(self, evento) -> None:  # noqa: N802
+        puxado, self._cabo_puxado = self._cabo_puxado, None
+        clique = self._clique is not None and (evento.position() - self._clique).manhattanLength() <= 3
         self._arrasto = None
         self.unsetCursor()
+        if puxado is not None:
+            if not clique and self.ao_editar_cabo is not None:
+                self.ao_editar_cabo(*self.soltar_cabo(*puxado))
+            return
+        if clique and self.d.protensao is not None:      # clique sem arrastar: a seção em x
+            self.escolher_secao(self._s(self.para_logico(evento.position()).x()))
+
+    def soltar_cabo(self, s: float, y: float) -> tuple[float, float]:
+        """Ponto puxado: preso à faixa permitida do cabo (a_inf a h − a_sup) e arredondado a 0,5 cm."""
+        lo, hi = self.d.protensao.limites_cabo
+        return round(s, 2), round(min(max(y, lo), hi) * 2) / 2
+
+    def escolher_secao(self, s: float) -> None:
+        self.s_secao = s
+        if self.ao_escolher_secao is not None:
+            self.ao_escolher_secao(s)
+        self.update()
 
     def mouseDoubleClickEvent(self, _evento) -> None:  # noqa: N802
         self.enquadrar()
@@ -485,8 +664,11 @@ class PainelDiagramas(QWidget):
 
 
 class JanelaDiagramasViga(QDialog):
-    def __init__(self, dados: dg.DiagramasViga, nome_pavimento: str = "", parent=None) -> None:
+    def __init__(self, dados: dg.DiagramasViga, nome_pavimento: str = "", parent=None, protensao=None) -> None:
+        """`protensao` (viga protendida, W.8): {"prot": ProtensaoDaViga, "edicoes": [...], "recalcular": edicoes →
+        ProtensaoDaViga, "gravar": edicoes → bool}; sem ele, a tela aprovada em 18/11 como era."""
         super().__init__(parent)
+        self.prot = dict(protensao) if protensao else None
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setObjectName("diagramasViga")
         self.d = dados
@@ -520,7 +702,19 @@ class JanelaDiagramasViga(QDialog):
         self.governante.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.governante.setMaximumHeight(150)
         col.addWidget(QLabel("<b>Caso governante</b> (entre as combinações escolhidas)"))
-        col.addWidget(self.governante)
+        if self.prot is None:
+            col.addWidget(self.governante)
+        else:                  # viga protendida: a verificação da seção no x clicado ao lado do caso governante
+            baixo = QHBoxLayout()
+            baixo.addWidget(self.governante, 3)
+            self.secao = QTableWidget(0, 2)
+            self.secao.setObjectName("secaoProtendida")
+            self.secao.setHorizontalHeaderLabels(("Seção em x", "Valor"))
+            self.secao.verticalHeader().setVisible(False)
+            self.secao.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+            self.secao.setMaximumHeight(150)
+            baixo.addWidget(self.secao, 4)
+            col.addLayout(baixo)
         self.abas.addTab(aba, "Diagramas")
         # --- aba Valores
         self.valores = QTableWidget()
@@ -586,12 +780,38 @@ class JanelaDiagramasViga(QDialog):
         g2 = QGroupBox("Diagramas")
         c2 = QVBoxLayout(g2)
         self.marcas = {}
-        for k in dg.ORDEM:
-            self.marcas[k] = QCheckBox(f"{dg.GRANDEZAS[k][0]} ({k})")
+        for k in self.painel.ordem():
+            nome = NOME_PROT[k] if k in NOME_PROT else dg.GRANDEZAS[k][0]
+            self.marcas[k] = QCheckBox(f"{nome} ({k})")
             self.marcas[k].setChecked(True)
             self.marcas[k].toggled.connect(self._diagramas)
             c2.addWidget(self.marcas[k])
         lado.addWidget(g2)
+        if self.prot is not None:
+            g6 = QGroupBox("Protensão")
+            c6 = QVBoxLayout(g6)
+            self.estado_prot = QLabel()
+            self.estado_prot.setObjectName("estadoProtensao")
+            self.estado_prot.setWordWrap(True)
+            c6.addWidget(self.estado_prot)
+            ajuda = QLabel("Arraste o cabo médio na elevação para editar; clique em qualquer diagrama para verificar a "
+                           "seção naquele x.")
+            ajuda.setWordWrap(True)
+            ajuda.setStyleSheet(f"color:{CORES.texto_secundario}")
+            c6.addWidget(ajuda)
+            self.bt_desfazer_cabo = QPushButton("Desfazer última edição")
+            self.bt_desfazer_cabo.clicked.connect(self.desfazer_cabo)
+            self.bt_restaurar_cabo = QPushButton("Restaurar cabo calculado")
+            self.bt_restaurar_cabo.clicked.connect(lambda: self.editar_cabo_lista([]))
+            self.bt_gravar_cabo = QPushButton("Gravar cabo na viga")
+            self.bt_gravar_cabo.setObjectName("gravarCabo")
+            self.bt_gravar_cabo.clicked.connect(self.gravar_cabo)
+            for b in (self.bt_desfazer_cabo, self.bt_restaurar_cabo, self.bt_gravar_cabo):
+                c6.addWidget(b)
+            lado.addWidget(g6)
+            self.painel.ao_editar_cabo = self.editar_cabo
+            self.painel.ao_escolher_secao = self.mostrar_secao
+            self.edicoes_gravadas = [list(e) for e in self.prot.get("edicoes", [])]
         g3 = QGroupBox("Escala vertical")
         c3 = QGridLayout(g3)
         self.auto = QRadioButton("Automática")
@@ -658,6 +878,10 @@ class JanelaDiagramasViga(QDialog):
         self.valor_fixo.valueChanged.connect(self._escala)
         self._escala_escolhida()
         self._combinacoes()
+        if self.prot is not None:
+            self._estado_protensao()
+            meio = self.prot["prot"].s_origem + float(self.prot["prot"].dimensionamento.x[-1]) / 2
+            self.painel.escolher_secao(meio)
         self.resize(1500, 950)
 
     # --- reações aos controles --------------------------------------------------------------------------------------
@@ -679,8 +903,64 @@ class JanelaDiagramasViga(QDialog):
         self._resumo()
 
     def _diagramas(self, *_):
-        self.painel.visiveis = [k for k in dg.ORDEM if self.marcas[k].isChecked()]
+        self.painel.visiveis = [k for k in self.painel.ordem() if self.marcas[k].isChecked()]
         self.painel.update()
+
+    # --- viga protendida (W.8, 23/11/2026) --------------------------------------------------------------------------
+    def editar_cabo(self, s: float, y: float) -> bool:
+        """O cabo puxado em `s` até `y` (cm): uma edição «ponto» a mais, a protensão se recalcula e os diagramas se
+        refazem (sem gravar: «Gravar cabo na viga»)."""
+        x = round(s - self.prot["prot"].s_origem, 3)
+        return self.editar_cabo_lista([*self.d.protensao.edicoes, ["ponto", x, float(y)]])
+
+    def editar_cabo_lista(self, edicoes) -> bool:
+        from estructo.protensao import diagramas as pdg
+        try:
+            novo = self.prot["recalcular"](edicoes)
+        except Exception as erro:                             # noqa: BLE001 (cálculo recusado: o cabo fica)
+            self.estado_prot.setText(f"<span style='color:{CORES.vermelho}'>Edição recusada: {erro}</span>")
+            return False
+        self.prot["prot"] = novo
+        self.d.protensao = pdg.montar(novo, edicoes)
+        self._estado_protensao()
+        if self.painel.s_secao is not None:
+            self.mostrar_secao(self.painel.s_secao)
+        self.painel.update()
+        return True
+
+    def desfazer_cabo(self) -> bool:
+        return bool(self.d.protensao.edicoes) and self.editar_cabo_lista(self.d.protensao.edicoes[:-1])
+
+    def gravar_cabo(self) -> bool:
+        ok = bool(self.prot["gravar"](self.d.protensao.edicoes))
+        if ok:
+            self.edicoes_gravadas = [list(e) for e in self.d.protensao.edicoes]
+            self._estado_protensao()
+        return ok
+
+    def _estado_protensao(self) -> None:
+        d = self.d.protensao
+        r = self.prot["prot"].dimensionamento
+        sit = ("atende" if d.ok_servico else "<b>não atende</b>")
+        ato = ("atende" if d.ok_ato else "<b>não atende</b> (passiva no ato)")
+        pend = "" if d.edicoes == self.edicoes_gravadas else "<br><i>Cabo editado, ainda não gravado na viga.</i>"
+        self.estado_prot.setText(f"{d.n} cordoalhas, fck {_fmt(self.prot['prot'].fck, 0)} MPa, nível "
+                                 f"{r.par.nivel}<br>Serviço: {sit}; ato: {ato}<br>Edições do cabo: {len(d.edicoes)}"
+                                 + pend)
+
+    def mostrar_secao(self, s: float) -> None:
+        from estructo.protensao import diagramas as pdg
+        linhas = pdg.secao_em(self.prot["prot"], s)
+        self.secao.setRowCount(0)
+        self.secao.setHorizontalHeaderLabels((f"Seção em x = {_fmt(s)} m", "Valor"))
+        for g, v, ok in linhas:
+            i = self.secao.rowCount()
+            self.secao.insertRow(i)
+            a, b = QTableWidgetItem(g), QTableWidgetItem(v)
+            if ok is False:
+                b.setForeground(QColor(CORES.vermelho))
+            self.secao.setItem(i, 0, a)
+            self.secao.setItem(i, 1, b)
 
     def _escala_escolhida(self, *_):
         k = self.escala_de.currentData()

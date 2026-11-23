@@ -59,6 +59,7 @@ class ProtensaoDaViga:
     dimensionamento: pc.Dimensionamento
     s_origem: float                   # m, abscissa do eixo (s) do centro do primeiro apoio: x do VigaCalc = s − s_origem
     avisos: list[str] = field(default_factory=list)
+    esforco_natureza: object = None   # `EsforcoViga` por natureza (G, Q): refazer com o cabo editado (Diagramas, W.8)
 
     def s(self, x) -> np.ndarray:
         return np.asarray(x, float) + self.s_origem
@@ -159,7 +160,7 @@ def dimensionar(entrada, esf_natureza: EsforcoViga, edificio, pavimento, viga,
         r = pc.dimensionar(m, sec, fck, par, edicoes=tuple(edicoes))
     except (pc.ErroProtensao, vfx.ErroEntrada, ef.ErroCargas) as erro:
         raise ErroProtendida(f"{entrada.nome}: {erro}") from None
-    return ProtensaoDaViga(m, sec, fck, par, r, s0, list(r.avisos))
+    return ProtensaoDaViga(m, sec, fck, par, r, s0, list(r.avisos), esforco_natureza=esf_natureza)
 
 
 # ---------------------------------------------------------------------------------------------- passiva

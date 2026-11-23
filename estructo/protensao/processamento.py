@@ -131,6 +131,20 @@ PSI_DO_USO = {"Garagem": (0.7, 0.6), "Comercial": (0.6, 0.4)}   # NBR 6118:2023,
 ATIVA_DO_CRITERIO = {"Inicial": "ini", "Final": "fim", "Ambas": "ambas"}
 
 
+@dataclass(frozen=True)
+class ParametrosEstructo(pc.Parametros):
+    """Os parâmetros do VigaCalc com a tensão no macaco como critério (Eng. Rodrigo, 23/11/2026: o alongamento do
+    escritório fica em 6,5 a 6,7 mm por metro de cabo, o que pede cerca de 0,70·fptk na saída do macaco, abaixo do
+    máximo da norma). `frac_fptk` = σpi/fptk, sempre limitada a min(0,80·fptk; 0,88·fpyk) (NBR 6118:2023, 9.6.1.2.1,
+    pós-tração com cordoalhas engraxadas RB)."""
+
+    frac_fptk: float = 0.70
+
+    @property
+    def sigma_pi(self) -> float:
+        return min(self.frac_fptk * self.fptk, 0.80 * self.fptk, 0.88 * self.fpyk)
+
+
 def parametros_da_viga(edificio, viga, projeto=None, pavimento=None) -> pc.Parametros:
     """Padrões do VigaCalc (`interface/pagina_protensao.CAMPOS`): β = 80 %, ativa na ponta inicial, cabo a 4 cm das
     faces, contracurva a 10 % do vão, fckj = 25 MPa aos 7 dias, U = 75 %, encunhamento 6 mm, μ = 0,05, perdas
@@ -149,7 +163,8 @@ def parametros_da_viga(edificio, viga, projeto=None, pavimento=None) -> pc.Param
     nivel = nivel_padrao(caa) if v("nivel") == "Pela CAA" else int(v("nivel"))
     num = {k: float(v(k)) for k in ("beta", "a_inf", "a_sup", "inflexao", "fckj", "t0", "umidade", "encunhamento",
                                      "mu", "frac_g_ato", "comp_servico")}
-    return pc.Parametros(ativa=ATIVA_DO_CRITERIO[v("ativa")], nivel=nivel, psi1=psi1, psi2=psi2, **num)
+    return ParametrosEstructo(ativa=ATIVA_DO_CRITERIO[v("ativa")], nivel=nivel, psi1=psi1, psi2=psi2,
+                              frac_fptk=float(v("frac_fptk")), **num)
 
 
 def reto_da_face(projeto, edificio, pavimento=None, viga=None) -> float:

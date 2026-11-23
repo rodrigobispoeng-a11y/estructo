@@ -48,3 +48,22 @@ def test_alongamento_sem_atrito_e_hooke():
     ini, fim = tb.alongamentos(r)
     L = float(r.x[-1] - r.x[0])
     assert ini == pytest.approx(r.par.pi * L / (r.par.ep * r.par.ap / 10.0) * 1000.0, rel=1e-6) and fim == 0.0
+
+
+def test_tensao_no_macaco_pelo_criterio_e_alongamento_do_escritorio():
+    """σpi = 0,70·fptk = 1330 MPa (padrão do escritório, 23/11/2026), abaixo do máximo de 9.6.1.2.1
+    (min(0,80·1900; 0,88·1710) = 1504,8 MPa). Sem atrito, ε = σ/Ep = 1330/200 000 = 6,65 mm/m, dentro da faixa de
+    6,5 a 6,7 mm/m do escritório; com o atrito padrão (μ = 0,05) fica um pouco abaixo, ainda na faixa de ±0,2."""
+    from estructo.protensao import tabela as tb
+    _proj, ed, _ter, v = _caso()
+    par = pp.parametros_da_viga(ed, v)
+    assert par.sigma_pi == pytest.approx(1330.0) and par.pi == pytest.approx(1330.0 * 0.987 / 10.0)
+    assert pp.ParametrosEstructo(frac_fptk=0.8).sigma_pi == pytest.approx(1504.8)        # o máximo da norma manda
+    proj, ed, ter, v = _caso()
+    v.b = 0.35
+    proj.criterios = [Criterio("protensao_mu", 0.0)]
+    proc = pr.resolver_grelha(proj, ed, ter.id)
+    pp.processar_protendidas(proj, ed, proc)
+    r = proc.vigas[v.id].protensao.dimensionamento
+    ini, _ = tb.alongamentos(r)
+    assert ini / float(r.x[-1] - r.x[0]) == pytest.approx(6.65, abs=1e-6)

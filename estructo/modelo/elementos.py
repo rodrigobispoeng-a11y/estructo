@@ -409,6 +409,9 @@ class Viga:
     # trecho sem entrada fica com b × h da viga (a seção predominante). O topo fica alinhado (dfs da viga).
     secoes_trecho: list[dict[str, float]] = field(default_factory=list)
     tipo_estribo: str = TIPOS_ESTRIBO_VIGA[0]
+    # «Juntar ferros» e «Agrupar» do editor de armaduras (pedido do Eng. Rodrigo, 23/11/2026): as edições refeitas
+    # depois de cada cálculo (`vigas.juncao`); cada uma {"modo", "face", "a": [s0, s1, φ], "b": [s0, s1, φ]}
+    edicoes_armadura: list[dict[str, Any]] = field(default_factory=list)
     # m, deslocamento do título na planta em relação à posição automática (grip, pedido de 09/11/2026); None = automática
     deslocamento_titulo: tuple[float, float] | None = None
     # m, deslocamento da dimensão (seção) em relação ao lugar automático junto do título; o título leva a dimensão
@@ -1597,6 +1600,10 @@ def validar_viga(viga: Viga, base: str) -> list:
                          ("tipo_estribo", TIPOS_ESTRIBO_VIGA)):
         if _fora_da_lista(getattr(viga, campo), lista):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: opção desconhecida ({getattr(viga, campo)})."))
+    for k, e in enumerate(viga.edicoes_armadura or []):
+        if not (isinstance(e, dict) and e.get("modo") in ("juntar", "agrupar") and e.get("face")
+                and all(isinstance(e.get(c), (list, tuple)) and len(e[c]) == 3 for c in ("a", "b"))):
+            p.append(Problema(ERRO, f"{base}.edicoes_armadura[{k}]", f"{nome}: edição de ferros inválida."))
     if not (_positivo(viga.b) and _positivo(viga.h)):
         p.append(Problema(ERRO, f"{base}.secao", f"{nome}: largura e altura devem ser maiores que zero."))
     p.extend(problemas_das_cargas(viga, base, nome))

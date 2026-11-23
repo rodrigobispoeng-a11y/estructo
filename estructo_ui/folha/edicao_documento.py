@@ -29,7 +29,7 @@ BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
 BOTOES_FERRO = ("Ferro reto", "Estribo", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
                 "Tabela de ferros", "Resumo de aço")                                # P.3g2
 # id do botão no ribbon → nome da ferramenta (`ferramentas_documento.FERRAMENTAS`)
-FERRAMENTA_DO_ID = {"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "circulo": "Círculo",
+FERRAMENTA_DO_ID = {"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "circulo": "Círculo",
                     "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
                     "espelhar": "Espelhar", "escalar": "Escalar", "ferro_reto": "Ferro reto", "estribo": "Estribo",
                     "grampo": "Grampo", "ferro_generico": "Ferro genérico", "faixa": "Faixa",
@@ -58,7 +58,10 @@ def ribbon_do_editor(extra=(), tipo_documento: str = ""):
         GrupoRibbon("Distribuição", (g("faixa", "Faixa", "faixa_ferros"),)),
         GrupoRibbon("Posições", (g("editar_ferro", "Editar ferro", "editar_ferro"),
                                  g("renumerar", "Renumerar", "renumerar"),
-                                 g("opcoes_ferro", "Opções do ferro", "opcoes_ferro"))),
+                                 g("opcoes_ferro", "Opções do ferro", "opcoes_ferro"),
+                                 # Eng. Rodrigo, 23/11/2026: juntar (soma as quantidades) e agrupar (a do 1º ferro)
+                                 g("juntar_ferros", "Juntar ferros", "juntar_ferros"),
+                                 g("agrupar_ferros", "Agrupar", "agrupar_ferros"))),
         GrupoRibbon("Tabelas", (g("tabela_ferros", "Tabela de ferros", "tabela_ferros"),
                                 g("resumo_aco", "Resumo de aço", "resumo_aco"))),
         # grupo do elemento: a viga insere e calcula furos (pedido do Eng. Rodrigo, 22/11/2026)
@@ -306,6 +309,8 @@ class EdicaoDocumento:
             opcoes.update({k: v for k, v in self.opcoes_ferro.items() if k in OPCOES_FERRO})
         if nome == "Furo na viga":
             opcoes["ao_concluir"] = self.furo_desenhado
+        if nome in ("Juntar ferros", "Agrupar ferros") and self._viga_do_detalhe()[1] is not None:
+            opcoes["ao_concluir"] = self.ferros_juntados
         if nome not in fd.FERRAMENTAS:
             return False
         self.vista.setFocus()
@@ -373,6 +378,41 @@ class EdicaoDocumento:
         r = QMessageBox.question(self, titulo, texto, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                  QMessageBox.StandardButton.Yes)
         return r == QMessageBox.StandardButton.Yes
+
+    def _viga_do_detalhe(self):
+        """(pavimento, viga) do modelo de que o detalhe é a armadura; (None, None) se não é de viga."""
+        edificio = getattr(self, "edificio", None)
+        ap = self.vista.doc.aplicacao if isinstance(self.vista.doc.aplicacao, dict) else {}
+        if edificio is None or not ap.get("viga_id") or ap.get("elevacao_topo") is None:
+            return None, None
+        for p in edificio.pavimentos:
+            v = next((v for v in p.vigas if v.id == ap["viga_id"]), None)
+            if v is not None:
+                return p, v
+        return None, None
+
+    def ferros_juntados(self, modo: str, ids) -> bool:
+        """«Juntar ferros»/«Agrupar» num detalhe de viga (pedido do Eng. Rodrigo, 23/11/2026): a edição vai para a
+        viga (face, trecho e bitola das duas barras) e quem abriu o editor refaz a armação e o desenho pelo cálculo
+        (elevação, croquis e cortes com o arranjo pelas regras)."""
+        from estructo.vigas import armacao as am
+        from estructo.vigas import juncao
+        _pav, viga = self._viga_do_detalhe()
+        topo = self.vista.doc.aplicacao["elevacao_topo"]
+        barras = []
+        for i in ids[:2]:
+            f = next(o for o in self.vista.doc.objetos if o.id == i).ferro
+            xs = [float(p[0]) for p in f.pontos]
+            ys = [float(p[1]) for p in f.pontos]
+            face = am.SUPERIOR if min(ys) > topo else am.INFERIOR
+            barras.append((face, (min(xs), max(xs), float(f.bitola))))
+        if barras[0][0] != barras[1][0]:
+            self.mensagem.setText("Juntar ferros: só ferros da mesma face (em cima ou embaixo)")
+            return False
+        self.juntar_pedido = juncao.especificacao(modo, barras[0][0], barras[0][1], barras[1][1])
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
 
     def furo_desenhado(self, a, b) -> bool:
         """Furo desenhado na elevação da viga (pedido do Eng. Rodrigo, 22/11/2026): pergunta se o furo também entra na

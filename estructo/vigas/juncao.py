@@ -1,0 +1,99 @@
+"""Juntar e agrupar ferros no editor de armaduras da viga (pedido do Eng. Rodrigo, 23/11/2026). Sem Qt.
+
+Juntar: os dois ferros da mesma face viram um só, com a geometria dos dois (do começo do que começa antes ao fim do
+que termina depois) e a soma das quantidades. Agrupar: a mesma geometria, mas a quantidade do primeiro ferro clicado.
+Nos dois, a bitola é a maior das duas. A armação nova volta ao desenho pelo detalhamento de sempre, por isso a
+elevação, os croquis e os cortes se refazem com o arranjo das barras na seção pelas regras (`detalhamento.arranjar`:
+espaçamento livre, cobrimento, barras por camada).
+
+A edição fica gravada na viga (`Viga.edicoes_armadura`) e é refeita depois de cada cálculo, achando as barras pela face,
+pelo trecho e pela bitola. A que não acha mais (o cálculo mudou) vira aviso.
+
+Ponta que vinha do ferro de bitola menor (hipótese conservadora, D-459): ℓb cresce com φ (NBR 6118:2023, 9.4.2.4,
+ℓb = φ/4 · fyd/fbd), então
+- ponta reta dentro do vão: o trecho reto avança ℓb(φ maior) − ℓb(φ menor), com má aderência (o maior ℓb);
+- ponta com gancho: a perna cresce na razão φ maior / φ menor (ℓb,nec − trecho no apoio ≤ razão × perna antiga), até
+  o limite h − 2c.
+"""
+from __future__ import annotations
+
+import dataclasses
+import math
+
+from estructo.vigas import armacao as am
+
+MODOS = ("juntar", "agrupar")
+TOLERANCIA = 0.03                     # m, para achar a barra de novo depois do cálculo
+
+
+def especificacao(modo: str, face: str, a: tuple[float, float, float], b: tuple[float, float, float]) -> dict:
+    """A edição gravada na viga: modo, face e as duas barras como (s0, s1, φ), a primeira clicada em «a»."""
+    if modo not in MODOS:
+        raise ValueError(f"modo desconhecido: {modo}")
+    return {"modo": modo, "face": face, "a": [round(float(x), 4) for x in a], "b": [round(float(x), 4) for x in b]}
+
+
+def achar(arm: am.ArmacaoViga, face: str, s0: float, s1: float, phi: float,
+          fora=()) -> am.BarraViga | None:
+    """A barra da face com o trecho e a bitola dados (a mais perto, até `TOLERANCIA`); None se não há."""
+    cand = [b for b in arm.barras if b.face == face and abs(b.phi - phi) < 1e-6 and all(b is not x for x in fora)
+            and abs(b.s0 - s0) <= TOLERANCIA and abs(b.s1 - s1) <= TOLERANCIA]
+    return min(cand, key=lambda b: abs(b.s0 - s0) + abs(b.s1 - s1)) if cand else None
+
+
+def juntar(arm: am.ArmacaoViga, res, a: am.BarraViga, b: am.BarraViga, modo: str) -> am.ArmacaoViga:
+    """A armação com `a` e `b` trocadas pela barra junta (ver o cabeçalho). `res`: o `ResultadoViga` (concreto, aço,
+    cobrimento e altura para as pontas da barra de bitola menor)."""
+    if modo not in MODOS:
+        raise ValueError(f"modo desconhecido: {modo}")
+    if a is b:
+        raise ValueError("escolha dois ferros diferentes")
+    if a.face != b.face or a.face == am.PELE:
+        raise ValueError("só se juntam ferros longitudinais da mesma face (em cima ou embaixo)")
+    ent, pv = res.entrada, res.parametros
+    phi = max(a.phi, b.phi)
+    ini, fim = ent.s_inicio + pv.cobrimento, ent.s_fim - pv.cobrimento
+    perna_max = ent.h * am.CM - 2 * pv.cobrimento * am.CM
+
+    def lb(phi_: float) -> float:                    # m, má aderência (conservador)
+        return am.lb_cm(pv.fck, phi_, pv.fyk, False, pv.crit) / am.CM
+
+    esq = min((a, b), key=lambda x: (x.s0, -x.phi))
+    dir_ = max((a, b), key=lambda x: (x.s1, x.phi))
+    s0, ge = esq.s0, esq.gancho_e
+    s1, gd = dir_.s1, dir_.gancho_d
+    if esq.phi < phi:
+        if ge:
+            ge = min(math.ceil(ge * phi / esq.phi - 1e-6), perna_max)
+        else:
+            s0 = max(ini, s0 - (lb(phi) - lb(esq.phi)))
+    if dir_.phi < phi:
+        if gd:
+            gd = min(math.ceil(gd * phi / dir_.phi - 1e-6), perna_max)
+        else:
+            s1 = min(fim, s1 + (lb(phi) - lb(dir_.phi)))
+    grossa = a if a.phi >= b.phi else b
+    nova = am.BarraViga(a.face, a.qtd + b.qtd if modo == "juntar" else a.qtd, phi, round(s0, 4), round(s1, 4), ge, gd,
+                        a.descricao, max(a.mrd_barra, b.mrd_barra), grossa.papel or a.papel)
+    barras = [x for x in arm.barras if x is not a and x is not b]
+    barras.insert(next((i for i, x in enumerate(arm.barras) if x is a or x is b), len(barras)), nova)
+    novo = dataclasses.replace(arm, barras=barras, marcas={})
+    novo.numerar()
+    return novo
+
+
+def aplicar(arm: am.ArmacaoViga, res, edicoes) -> tuple[am.ArmacaoViga, list[str]]:
+    """As edições gravadas na viga, na ordem; (armação, avisos das que não se aplicam mais)."""
+    avisos = []
+    for e in edicoes or []:
+        try:
+            a = achar(arm, e["face"], *e["a"])
+            b = achar(arm, e["face"], *e["b"], fora=(a,)) if a is not None else None
+            if a is None or b is None:
+                avisos.append(f"{e['modo'].capitalize()} ferros: as barras editadas não existem mais no cálculo de "
+                              "agora; a edição não foi aplicada")
+                continue
+            arm = juntar(arm, res, a, b, e["modo"])
+        except (KeyError, TypeError, ValueError) as erro:
+            avisos.append(f"Edição de ferros não aplicada: {erro}")
+    return arm, avisos

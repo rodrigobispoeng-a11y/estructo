@@ -127,6 +127,10 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             vp.dimensionamento = dm.dimensionar_viga(vp.entrada, vp.esforco, par)
             vp.armacao = am.armar_viga(vp.dimensionamento,
                                        am.ParametrosArmacao(tipo_estribo=getattr(v, "tipo_estribo", "Automático")))
+            if getattr(v, "edicoes_armadura", None):           # «Juntar ferros»/«Agrupar» do editor (23/11/2026)
+                from estructo.vigas import juncao
+                vp.armacao, avisos_juncao = juncao.aplicar(vp.armacao, vp.dimensionamento, v.edicoes_armadura)
+                vp.avisos += avisos_juncao
         except (en.ErroEntradaViga, lt.ErroLeitura, dm.ErroDimensionamento, ValueError) as erro:
             vp.erro = str(erro)
             continue

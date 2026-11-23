@@ -12,6 +12,7 @@ Opções comuns: bitola (mm), aco, uso, pino, quantidade e marca (sem marca: a m
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 
 from estructo.desenho import comandos_documento as cd
@@ -371,6 +372,114 @@ class _ResumoAco(_TabelaFerros):
     pedidos = ("Canto de cima à esquerda do resumo",)
 
 
+def _dist_segmento(p, a, b) -> float:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    m2 = dx * dx + dy * dy
+    t = 0.0 if m2 <= 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / m2))
+    return math.dist(p, (a[0] + t * dx, a[1] + t * dy))
+
+
+def ferro_perto(doc, ponto, raio: float, fora=()) -> dd.ObjetoDesenho | None:
+    """O ferro cujo eixo passa a até `raio` do ponto (o mais perto), fora os de `fora` (ids)."""
+    melhor = None
+    for o in doc.objetos:
+        if o.ferro is None or o.id in fora or len(o.ferro.pontos) < 2:
+            continue
+        pts = [tuple(map(float, q)) for q in o.ferro.pontos]
+        d = min(_dist_segmento(ponto, a, b) for a, b in zip(pts, pts[1:]))
+        if d <= raio and (melhor is None or d < melhor[0]):
+            melhor = (d, o)
+    return None if melhor is None else melhor[1]
+
+
+def juntar_no_documento(doc, ida: str, idb: str, somar: bool) -> cd.DiferencaDocumento:
+    """Juntar (somar=True) ou agrupar dois ferros retos alinhados de um documento sem cálculo por trás: um ferro só, de
+    ponta a ponta dos dois, com a maior bitola; a quantidade é a soma (juntar) ou a do primeiro (agrupar)."""
+    a, b = (next(o for o in doc.objetos if o.id == i) for i in (ida, idb))
+    fa, fb = a.ferro, b.ferro
+    pa, pb = [tuple(map(float, q)) for q in fa.pontos], [tuple(map(float, q)) for q in fb.pontos]
+    if len(pa) != 2 or len(pb) != 2:
+        raise cd.ComandoRecusado("aqui só se juntam ferros retos; nos detalhes calculados, o detalhamento refaz as "
+                                 "formas")
+    (ax, ay), (bx, by) = pa
+    m = math.dist(pa[0], pa[1])
+    ux, uy = (bx - ax) / m, (by - ay) / m
+
+    def fora_da_reta(p):
+        return abs((p[0] - ax) * uy - (p[1] - ay) * ux)
+    if any(fora_da_reta(p) > 1e-6 for p in pb):
+        raise cd.ComandoRecusado("os dois ferros precisam estar alinhados")
+    ts = [(p[0] - ax) * ux + (p[1] - ay) * uy for p in pa + pb]
+    t0, t1 = min(ts), max(ts)
+    pontos = [(ax + ux * t0, ay + uy * t0), (ax + ux * t1, ay + uy * t1)]
+    novo = dataclasses.replace(fa, pontos=pontos, bitola=max(fa.bitola, fb.bitola), comprimento_cm=None,
+                               quantidade=fa.quantidade + fb.quantidade if somar else fa.quantidade,
+                               ganchos_no_eixo=False, pontas_gancho=[0, 0])
+    import copy
+    depois = copy.deepcopy(a)
+    depois.ferro = novo
+    return cd.DiferencaDocumento("Juntar ferros" if somar else "Agrupar ferros", doc.id,
+                                 alterados=(cd.EntradaDocumento(a.id, antes=copy.deepcopy(a), depois=depois),),
+                                 apagados=(cd.EntradaDocumento(b.id, doc.objetos.index(b), b),))
+
+
+class _JuntarFerros(Ferramenta):
+    """«Juntar ferros» (pedido do Eng. Rodrigo, 23/11/2026): clique no primeiro e no segundo ferro, Enter ou botão
+    direito juntam: a geometria dos dois e a soma das quantidades, sempre na bitola maior. Num detalhe calculado
+    (`ao_concluir`), quem abriu o editor refaz a armação e o desenho (elevação, croquis e cortes)."""
+    nome = "Juntar ferros"
+    pedidos = ("Primeiro ferro a juntar", "Segundo ferro", "Enter ou botão direito para juntar")
+    somar = True
+    raio_face = 0.05
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_concluir=None, **_outras) -> None:
+        super().__init__(nivel)
+        self.ao_concluir = ao_concluir
+        self.ids: list[str] = []
+
+    @property
+    def pedido(self) -> str:
+        return self.pedidos[min(len(self.ids), 2)]
+
+    def clicar(self, doc, selecionados, ponto):
+        o = ferro_perto(doc, _ponto(ponto), self.raio_face, fora=self.ids)
+        if o is None:
+            raise cd.ComandoRecusado("clique sobre um ferro")
+        if len(self.ids) >= 2:
+            self.ids[1] = o.id
+        else:
+            self.ids.append(o.id)
+        return None
+
+    def desfazer_ponto(self) -> None:
+        if self.ids:
+            self.ids.pop()
+
+    def previa(self, cursor):
+        return []
+
+    def escolhidos(self, doc) -> list:
+        return [next(o for o in doc.objetos if o.id == i) for i in self.ids if any(o.id == i for o in doc.objetos)]
+
+    def concluir(self, doc):
+        if len(self.ids) < 2:
+            self.terminou = True
+            return None
+        self.terminou = True
+        if self.ao_concluir is not None:
+            self.ao_concluir("juntar" if self.somar else "agrupar", list(self.ids))
+            return None
+        return juntar_no_documento(doc, self.ids[0], self.ids[1], self.somar)
+
+
+class _AgruparFerros(_JuntarFerros):
+    """«Agrupar» (pedido do Eng. Rodrigo, 23/11/2026): como o juntar, mas fica a quantidade do primeiro ferro clicado
+    (a bitola é a maior das duas)."""
+    nome = "Agrupar ferros"
+    pedidos = ("Primeiro ferro a agrupar", "Segundo ferro", "Enter ou botão direito para agrupar")
+    somar = False
+
+
 FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _TabelaFerros,
-                                         _ResumoAco)}
+                                         _ResumoAco, _JuntarFerros, _AgruparFerros)}
 FERRAMENTAS.update(FERRAMENTAS_FERRO)

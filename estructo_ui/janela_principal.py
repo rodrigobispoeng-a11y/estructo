@@ -6563,10 +6563,26 @@ class JanelaPrincipal(QMainWindow):
             viga = next((v for p in edificio.pavimentos for v in p.vigas if v.id == viga_id), None)
             if viga is not None and self.aplicar_tipo_estribo(edificio, viga, doc.id, tipo_estribo):
                 return self.abrir_documento_do_projeto(edificio, doc.id)
+        juntar = getattr(janela, "juntar_pedido", None)
+        if juntar and self.aplicar_edicao_armadura(edificio, doc, juntar):    # juntar/agrupar ferros (23/11/2026)
+            return self.abrir_documento_do_projeto(edificio, doc.id)
         furo = getattr(janela, "furo_pedido", None)
         if furo and self.aplicar_furo_da_viga(edificio, doc.id, *furo):   # furo desenhado no editor (22/11/2026)
             return self.abrir_documento_do_projeto(edificio, doc.id)
         return janela
+
+    def aplicar_edicao_armadura(self, edificio, doc, edicao: dict) -> bool:
+        """«Juntar ferros»/«Agrupar» do editor de armaduras da viga (pedido do Eng. Rodrigo, 23/11/2026): a edição entra
+        na viga (comando `alterar`, com desfazer) e o detalhe é refeito pelo cálculo com ela."""
+        from estructo.modelo import comandos as cm
+        viga_id = (doc.aplicacao or {}).get("viga_id") if isinstance(doc.aplicacao, dict) else None
+        viga = next((v for p in edificio.pavimentos for v in p.vigas if v.id == viga_id), None)
+        if viga is None:
+            return False
+        if not self._executar_dominio(cm.alterar(edificio, viga.id,
+                                                 edicoes_armadura=[*viga.edicoes_armadura, edicao])):
+            return False
+        return self.refazer_detalhe_pelo_calculo(doc.id)
 
     def aplicar_furo_da_viga(self, edificio, documento_id: str, furo, pavimento_id: str) -> bool:
         """Furo inserido no editor de armaduras da viga (pedido do Eng. Rodrigo, 22/11/2026): cria o furo na viga

@@ -111,9 +111,9 @@ def test_sem_engarrafar_barras_paralelas_afastadas():
 
 def test_alavanca_no_3d_com_estribos_realistas():
     """Sapata, alavanca e muro: a colocação do documento sai com os estribos abertos nos ganchos (135° + defasagem para o
-    meio da distribuição). Conflito novo em relação ao anel, só o real que o anel escondia: no primeiro e no último
-    estribo (x = 7 cm da ponta), a ponta do gancho de 135° entra na dobra do gancho de 90° da barra de canto de cima
-    (ø16, raio 48 mm no eixo, de x = 5,8 a 10,6 cm). Os da D-383 continuam."""
+    meio da distribuição). Com o 1º e o último estribo fora da dobra do gancho do topo (D-550, opção A do Eng. Rodrigo:
+    antes a 7 cm, a ponta do gancho de 135° entrava na dobra da barra de canto ø16, de x = 5,8 a 10,6 cm; agora a
+    11,5 cm), o estribo realista não cria conflito novo em relação ao anel; os da D-383 continuam."""
     from estructo.aplicacoes import alavanca_desenho as ad
     from estructo.colisao import colocacao as co
     from estructo.colisao import ocorrencias as oc
@@ -130,4 +130,5 @@ def test_alavanca_no_3d_com_estribos_realistas():
     def graves(barras):
         return {(o.classe, o.ids) for o in oc.verificar(barras, c.hospedeiros, c.contatos) if o.severidade != "leve"}
     novos = graves(c.barras) - graves(anel)
-    assert novos == {("C1", ("N1#4", est[0].id)), ("C1", ("N1#4", est[-1].id))}
+    assert novos == set()
+    assert est[0].pontos[2][0] == pytest.approx(0.115)

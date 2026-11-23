@@ -121,13 +121,15 @@ def test_regras_adotadas_da_d383():
     - topo: perna ⌊80 − 10 − 1,6 − 2,05⌋ = ⌊66,35⌋ = 66, reta 420 → C = 552;
     - fundo, pele e costura de x = 5 + 1,6 + max(2; 1,6; 2,28) = 8,88: reta ⌊430 − 17,76⌋ = 412; fundo com ganchos 19
       (8ø + D/2 + ø = 12,8 + 4 + 1,6 = 18,4 → 19 ≤ 66) → C = 450;
-    - estribo: altura ⌊80 − 10 − 2,05⌋ = 67; o 1º em x = 5 + 0,4 + 1,6 = 7,0;
+    - estribo: altura ⌊80 − 10 − 2,05⌋ = 67; o 1º fora da dobra do topo (D-550, opção A do Eng. Rodrigo em 23/11/2026;
+      antes 5 + 0,4 + 1,6 = 7,0): perna em 5 + 0,8 = 5,8, raio no eixo (8 + 1,6)/2 = 4,8 (pino 5ø, Tabela 9.2), fim
+      do arco 10,6, mais o raio envolvente do estribo 1,15 × 0,4 = 0,46 → 11,06, arredondado a 0,5 cm → 11,5;
     - principal: pernas ⌊25 − 10⌋ = 15 (sem mudança)."""
     from dataclasses import replace
     pos, avisos = av.detalhar(replace(_dados(), compativel_sapatacalc=False))
     pt = _por_tipo(pos)
     assert pt["topo"].segmentos == [66, 420, 66] and pt["topo"].comprimento == 552
     assert pt["fundo"].segmentos == [19, 412, 19] and pt["pele"].segmentos == [412]
-    assert pt["estribo"].segmentos[1] == 67 and pt["estribo"].coordenadas[0] == pytest.approx(7.0)
+    assert pt["estribo"].segmentos[1] == 67 and pt["estribo"].coordenadas[0] == pytest.approx(11.5)
     assert pt["principal"].segmentos[0] == 15
     assert any("D-383" in a for a in avisos)

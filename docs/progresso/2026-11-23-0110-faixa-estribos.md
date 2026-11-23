@@ -11,4 +11,7 @@ e Enter dividem a faixa ali (a nova à direita); cada faixa se edita depois.
 - Testes: `tests/test_faixa_estribos_viga.py` (oráculos à mão 6/7/18, 15/15 e 10).
 - Capturas: `docs/capturas/ARM-faixa-estribos-*.png`.
 
-Pendências: o croqui do estribo novo (N6) não aparece ao lado do N5; os textos de faixas curtas ficam apertados.
+- Croqui de cada posição de estribo sem corte que a mostre (o N6 da faixa nova) ao lado dos cortes; a chamada do
+  croqui soma as faixas da mesma posição (24 N5 = 6 + 18).
+
+Pendência: os textos de faixas curtas ficam apertados.

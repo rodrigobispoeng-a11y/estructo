@@ -925,7 +925,11 @@ class _Viga:
             d.texto(N_TEXTOS_ARMACAO, ti, (x0 + dx + wi / 2 - pd.largura(ti) / 2, y_base - 0.06 - T))
         linhas = []
         for peca in [e] + ([interno] if interno is not None else []):
-            qtd = f"{peca.por_posicao}x{peca.posicoes}" if peca.por_posicao > 1 else str(peca.qtd)   # «2x4 N5»
+            # a mesma posição em várias faixas (faixa de estribos do editor, 23/11/2026): a quantidade de todas
+            mesmas = [x for x in self.arm.estribos if self.arm.marca(x) == self.arm.marca(peca)] or [peca]
+            total = sum(x.qtd for x in mesmas)
+            qtd = (f"{peca.por_posicao}x{total // peca.por_posicao}" if peca.por_posicao > 1
+                   else str(total))                                                              # «2x4 N5»
             linhas.append([qtd, f"N{self.arm.marca(peca)}", f"ø {texto_bitola(peca.phi)}", f"C={peca.comprimento}"])
         wl = max(pd.comprimento_linha(c) for c in linhas)
         direita = max(x0 + dx + wi for _p, wi, dx in formas)
@@ -1316,6 +1320,16 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
                 proximo = max(proximo, centro + wl + 0.8 - (centro - x_c), v.forma_direita + DX_CORTE)
             desenhados += getattr(v, "formas_desenhadas", [est]) if est is not None else [est]
             x_c = proximo
+        # posição de estribo sem corte que a mostre (faixa editada no editor, 23/11/2026): a forma ao lado dos cortes
+        marcas = {arm.marca(e) for e in desenhados if e is not None}
+        for e in arm.estribos:
+            if e.suspensao or e.papel or arm.marca(e) in marcas or not desenhados:
+                continue
+            marcas.add(arm.marca(e))
+            v.forma_estribo(e, x_c, _yb)
+            centro, wl = v.chamada_estribo
+            desenhados += getattr(v, "formas_desenhadas", [e])
+            x_c = max(x_c + DX_CORTE, centro + wl / 2 + 0.8, v.forma_direita + DX_CORTE)
         v.faixas_sem_forma(desenhados)
     # V.6c4b2: «Det. Fk» e, embaixo, «Corte Fk» de cada furo armado, em colunas depois dos cortes da viga (V5)
     for fa in sorted(getattr(arm, "furos", []), key=lambda f: f.s):

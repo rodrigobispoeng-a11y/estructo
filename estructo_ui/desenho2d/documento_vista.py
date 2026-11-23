@@ -137,6 +137,10 @@ class _CanvasDocumento(CanvasDesenho2D):
         self.dona.mover_cursor(evento.position())
         super().mouseMoveEvent(evento)
 
+    def leaveEvent(self, evento) -> None:  # noqa: N802
+        self.dona.apagar_pre_selecao()           # o brilho some quando o cursor sai da vista
+        super().leaveEvent(evento)
+
     def mouseReleaseEvent(self, evento) -> None:  # noqa: N802
         if evento.button() == Qt.MouseButton.LeftButton:
             self.dona.soltar_esquerdo(evento.position())
@@ -246,7 +250,7 @@ class VistaDocumento(VistaDesenho2D):
         selecionado = o.id in self.selecionados
         # P.1e2: a cor e a pena do nível (na tela, a cor ACI; nas fôrmas, a pena impressa); a seleção e o nível
         # travado só na tela
-        if selecionado:
+        if selecionado and not self._marca_propria(o):
             caneta = self.caneta_do_nivel(o.nivel, QColor(COR_SELECAO), 2.0)
         elif o.nivel in travados and not self.modo_plotagem and getattr(self, "esmaecer_travados", True):
             caneta = self.caneta_do_nivel(o.nivel, QColor(COR_TRAVADO))
@@ -419,6 +423,8 @@ class VistaDocumento(VistaDesenho2D):
 
     def _depois_de_desenhar(self, antes: list) -> None:
         self._mostrar_grips_vertice()
+        self.apagar_pre_selecao()
+        self._marcar_selecao()
         self._refs = None
         self.redesenhar_linhas()
         if self.selecionados != antes:
@@ -532,6 +538,8 @@ class VistaDocumento(VistaDesenho2D):
     def selecionar(self, ids, somar: bool = False) -> None:
         """Troca a seleção; com `somar` (Shift), o objeto já selecionado sai e o novo entra (alterna)."""
         livres = self._niveis()[2]
+        if getattr(self, "so_armaduras", False) and len(ids) == 1:    # o texto inteiro, não a palavra (23/11/2026)
+            ids = cd.bloco_do_texto(self.doc, ids[0])
         novos = [k for k in ids if self._livre(k, livres)]
         antes = list(self.selecionados)
         if somar:
@@ -542,6 +550,7 @@ class VistaDocumento(VistaDesenho2D):
         self._atualizar(set(antes) ^ set(self.selecionados))
         if not set(antes) ^ set(self.selecionados):
             self._mostrar_grips_vertice()
+        self.apagar_pre_selecao()
         self.selecaoMudou.emit(list(self.selecionados))
 
     def duplo_clique(self, pos) -> bool:
@@ -672,6 +681,7 @@ class VistaDocumento(VistaDesenho2D):
         if hasattr(ferramenta, "preparar"):              # ferro pela face: as faces do elemento e o cobrimento
             ferramenta.preparar(self.doc)
         self.ferramenta = ferramenta
+        self.apagar_pre_selecao()
         self.pedidoMudou.emit(ferramenta.pedido)
         return True
 
@@ -826,13 +836,97 @@ class VistaDocumento(VistaDesenho2D):
 
     def mover_cursor(self, pos) -> None:
         if self.ferramenta is not None:
+            self.apagar_pre_selecao()
             ponto, _snap = self.ponto_do_cursor(pos)
             self._mostrar_previa(ponto)
             return
         if self._arrasto_vertice is None:
-            self.brilhar_grip(self.grip_sob_cursor(pos, self.grips_vertice))
+            grip = self.grip_sob_cursor(pos, self.grips_vertice)
+            self.brilhar_grip(grip)
+            self.pre_selecionar(None if grip is not None else self.objeto_no_pixel(pos))
         else:
+            self.apagar_pre_selecao()
             self._mostrar_arrasto(pos)
+
+    # --- pré-seleção e marca da seleção no editor de armaduras (pedido do Eng. Rodrigo, 23/11/2026) -------------------
+    # «Crie a pré-seleção igual ao modelador»; «brilho de seleção para os ferros e caixa pontilhada de seleção para
+    # textos». Como o brilho da planta (`atualizar_brilho`): o que o clique escolheria brilha sob o cursor; o ferro com
+    # um traço largo e claro por trás, o texto (o bloco inteiro, `bloco_do_texto`) com um retângulo pontilhado. A
+    # seleção usa a mesma marca, mais forte, e o ferro e o texto selecionados guardam a cor do nível.
+    ALFA_PRE, ALFA_SEL = 70, 150
+    LARGURA_BRILHO_PX = 7.0
+    MARGEM_CAIXA_MM = 1.0
+
+    def _marca_propria(self, o) -> bool:
+        return (bool(getattr(self, "so_armaduras", False)) and not self.modo_plotagem and o is not None
+                and (o.ferro is not None or (o.anotacao is not None and o.anotacao.tipo == "Texto")))
+
+    def _itens_da_marca(self, ids, alfa: int) -> list:
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QBrush
+        cor = QColor("#FFFFFF" if self.fundo_escuro and not self.modo_plotagem else COR_SELECAO)
+        cor.setAlpha(alfa)
+        objetos = {o.id: o for o in self.doc.objetos}
+        itens, caixa = [], None
+        for ident in ids:
+            o, item = objetos.get(ident), self.itens.get(ident)
+            if item is None or not self._marca_propria(o):
+                continue
+            if o.ferro is not None:
+                caminho = item.sceneTransform().map(item.path())
+                for filho in item.childItems():
+                    if isinstance(filho, QGraphicsPathItem):
+                        caminho.addPath(filho.sceneTransform().map(filho.path()))
+                brilho = QGraphicsPathItem(caminho)
+                caneta = QPen(cor, self.LARGURA_BRILHO_PX)
+                caneta.setCosmetic(True)
+                caneta.setCapStyle(Qt.PenCapStyle.RoundCap)
+                caneta.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                brilho.setPen(caneta)
+                brilho.setZValue(Z_OBJETO - 0.5)          # por trás do ferro
+                self.cena.addItem(brilho)
+                itens.append(brilho)
+            else:
+                r = item.mapRectToScene(item.boundingRect() | item.childrenBoundingRect())
+                caixa = r if caixa is None else caixa | r
+        if caixa is not None:
+            m = self.MARGEM_CAIXA_MM * self.escala_vista / 1000.0
+            caminho = QPainterPath()
+            caminho.addRect(QRectF(caixa).adjusted(-m, -m, m, m))
+            quadro = QGraphicsPathItem(caminho)
+            caneta = QPen(cor, 1.0, Qt.PenStyle.DotLine)
+            caneta.setCosmetic(True)
+            quadro.setPen(caneta)
+            quadro.setBrush(QBrush(Qt.BrushStyle.NoBrush))
+            quadro.setZValue(Z_SELECAO - 0.2)
+            self.cena.addItem(quadro)
+            itens.append(quadro)
+        return itens
+
+    def _remover_itens(self, itens) -> None:
+        for item in itens:
+            if item.scene() is not None:
+                self.cena.removeItem(item)
+
+    def _marcar_selecao(self) -> None:
+        self._remover_itens(self.__dict__.get("marcas_selecao", []))
+        self.marcas_selecao = self._itens_da_marca(self.selecionados, self.ALFA_SEL)
+
+    def apagar_pre_selecao(self) -> None:
+        self._remover_itens(self.__dict__.get("marcas_pre", []))
+        self.marcas_pre, self.pre_selecionado = [], ()
+
+    def pre_selecionar(self, ident) -> None:
+        """O brilho do que o clique escolheria (o bloco do texto); nada sob o cursor ou já selecionado: apaga."""
+        if not ident or ident in self.selecionados or not getattr(self, "so_armaduras", False):
+            self.apagar_pre_selecao()
+            return
+        ids = tuple(cd.bloco_do_texto(self.doc, ident))
+        if ids == self.__dict__.get("pre_selecionado", ()):
+            return
+        self.apagar_pre_selecao()
+        self.marcas_pre = self._itens_da_marca(ids, self.ALFA_PRE)
+        self.pre_selecionado = ids if self.marcas_pre else ()
 
     def referencias_perto(self, cursor):
         """Referências dos objetos cuja caixa fica a até o raio de snap do cursor, mais as temporárias (P.1e3)."""

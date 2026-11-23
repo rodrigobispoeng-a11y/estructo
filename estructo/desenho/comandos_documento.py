@@ -471,6 +471,47 @@ def _textos_do_ferro(doc, antes_obj, depois_obj) -> list:
     return _textos_centrados(doc, meio_a, meio_b, u, antes_obj.id)
 
 
+# --- o texto selecionável como um bloco inteiro (pedido do Eng. Rodrigo, 23/11/2026) -------------------------------
+# A chamada do detalhe de viga é escrita palavra por palavra («2», «N1», «ø 16») e em duas linhas («C=186» embaixo):
+# clicar numa palavra seleciona a chamada inteira. Linha: palavras na mesma base, mesmo ângulo e nível, com vão até
+# ESPACO_PALAVRAS_MM; bloco: linhas empilhadas (base a até 1,6 altura da de cima) que se sobrepõem na horizontal.
+def bloco_do_texto(doc: dd.DocumentoDesenho, ident: str) -> list[str]:
+    from estructo.desenho.fonte_romans import largura_do_texto
+    alvo = next((o for o in doc.objetos if o.id == ident), None)
+    if alvo is None or alvo.anotacao is None or alvo.anotacao.tipo != "Texto" or not alvo.anotacao.pontos:
+        return [ident]
+    mm = float(doc.escala) / 1000.0
+    ang = float(alvo.anotacao.angulo)
+    u = (math.cos(ang), math.sin(ang))
+
+    def caixa(o):
+        a = o.anotacao
+        x, y = map(float, a.pontos[0])
+        t = x * u[0] + y * u[1]
+        n = -x * u[1] + y * u[0]
+        return t, t + largura_do_texto(a.texto or "", float(a.altura_texto)) * mm, n, float(a.altura_texto) * mm
+    textos = {o.id: (o, caixa(o)) for o in doc.objetos
+              if o.anotacao is not None and o.anotacao.tipo == "Texto" and o.anotacao.pontos and o.anotacao.texto
+              and o.nivel == alvo.nivel and abs(math.sin(float(o.anotacao.angulo) - ang)) < 1e-6
+              and math.cos(float(o.anotacao.angulo) - ang) > 0}
+    if ident not in textos:
+        return [ident]
+    vao = ESPACO_PALAVRAS_MM * mm
+    bloco, fila = {ident}, [ident]
+    while fila:
+        k = fila.pop()
+        t0, t1, n, h = textos[k][1]
+        for j, (_o, (s0, s1, m, hj)) in textos.items():
+            if j in bloco:
+                continue
+            mesma_linha = abs(m - n) < 1e-6 and (s0 - t1 <= vao and t0 - s1 <= vao)
+            empilhada = (0 < abs(m - n) <= 1.6 * max(h, hj) and min(t1, s1) - max(t0, s0) > 0)
+            if mesma_linha or empilhada:
+                bloco.add(j)
+                fila.append(j)
+    return [o.id for o in doc.objetos if o.id in bloco]
+
+
 # --- o ferro esticado sobre o alinhamento de outro vai para outra fila (pedido do Eng. Rodrigo, 23/11/2026) ------------
 # «Arrastar um ferro sobre o alinhamento de outros deve rearranjar a posição dele na vertical, para que não fique no
 # mesmo alinhamento»: se o trecho reto mais longo passa a se sobrepor, na mesma linha, ao de outro ferro da mesma

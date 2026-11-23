@@ -167,7 +167,10 @@ def test_pontos_das_barras_corridas_em_corte():
 def test_barras_de_perfil_pelo_eixo_com_o_raio_de_dobra():
     doc = md.documento(_dados())
     arcos, retas = _prim(doc, md.N_BARRA, "Arco"), _prim(doc, md.N_BARRA, "Linha")
-    assert (len(arcos), len(retas)) == (14, 21)
+    # o estribo do dente na seção é o retângulo fechado do corte de vigas (pedido do Eng. Rodrigo, 23/11/2026): 4 arcos e
+    # 5 retas (começa no meio do lado de cima) no lugar dos 6 arcos e 7 retas do fecho com ganchos a 90°: 14 − 6 + 4 = 12
+    # e 21 − 7 + 5 = 19
+    assert (len(arcos), len(retas)) == (12, 19)
     dx = _desloc(doc)                                    # as barras de perfil estão na seção da armação
     retas = [Primitiva("Linha", [(x - dx, y) for x, y in p.pontos]) for p in retas]
     arcos = [Primitiva("Arco", [(a.pontos[0][0] - dx, a.pontos[0][1])], raio=a.raio, inicio=a.inicio,
@@ -200,7 +203,7 @@ def test_corridos_em_faixa_sem_linhas_de_chamada():
     chamadas = sorted(fdz.texto_chamada(f) for f in _ferros(doc).values() if not f.so_relacao)
     assert chamadas == sorted(["80 N1 ø 16 C/12.5 C=433", "80 N2 ø 16 C/12.5 C=218", "50 N3 ø 8 C/20 C=433",
                                "50 N4 ø 8 C/20 C=110", "67 N5 ø 16 C/15 C=305", "100 N6 ø 12.5 C/10 C=295",
-                               "66 N7 ø 10 C/15 C=161"])
+                               "66 N7 ø 10 C/15 C=152"])
 
 
 # ---------------------------------------------------------------- fichas, tabela e resumo
@@ -224,10 +227,10 @@ def test_tabela_e_ferros_do_documento():
     doc = md.documento(_dados())
     ps = rf.posicoes(doc, "M1")
     assert [(p.marca, p.quantidade, p.comprimento_cm) for p in ps] == [
-        (1, 80, 433), (2, 80, 218), (3, 50, 433), (4, 50, 110), (5, 67, 305), (6, 100, 295), (7, 66, 161), (8, 98, 994)]
+        (1, 80, 433), (2, 80, 218), (3, 50, 433), (4, 50, 110), (5, 67, 305), (6, 100, 295), (7, 66, 152), (8, 98, 994)]   # N7: estribo de viga, 152 (test_muro_p6c3)
     assert [(l.pos, l.comprimento_unit_cm, l.comprimento_total_cm) for l in rf.tabela(doc, "M1")] == [
         (1, 433, 34640), (2, 218, 17440), (3, 433, 21650), (4, 110, 5500), (5, 305, 20435), (6, 295, 29500),
-        (7, 161, 10626), (8, 994, 97412)]
+        (7, 152, 10032), (8, 994, 97412)]
     fs = _ferros(doc)
     assert (fs[7].uso, fs[7].tipo, fs[1].uso, fs[8].tipo) == ("estribo", "estribo", "longitudinal", "reto")
     assert all(f.aco == "50A" and f.comprimento_cm is not None for f in fs.values())
@@ -242,7 +245,7 @@ def test_tabela_e_ferros_do_documento():
 
 def test_resumo_de_aco_por_bitola():
     doc = md.documento(_dados())
-    esperado_m = {8.0: 50 * 4.33 + 50 * 1.10 + 98 * 9.94, 10.0: 66 * 1.61, 12.5: 100 * 2.95,
+    esperado_m = {8.0: 50 * 4.33 + 50 * 1.10 + 98 * 9.94, 10.0: 66 * 1.52, 12.5: 100 * 2.95,
                   16.0: 80 * 4.33 + 80 * 2.18 + 67 * 3.05}
     assert esperado_m[8.0] == pytest.approx(1245.62) and esperado_m[16.0] == pytest.approx(725.15)
     r = rf.resumo(doc, "M1", 0.0)
@@ -252,7 +255,7 @@ def test_resumo_de_aco_por_bitola():
         assert linha.peso_kgf == pytest.approx(comp * _massa_linear(phi), rel=1e-12)
     total = sum(c * _massa_linear(phi) for phi, c in esperado_m.items())
     assert r.total_por_aco["50A"] == pytest.approx(total, rel=1e-12)
-    assert total == pytest.approx(1245.62 * 0.394584037 + 106.26 * 0.616537558 + 295 * 0.963339935 + 725.15 * 1.578336149,
+    assert total == pytest.approx(1245.62 * 0.394584037 + 100.32 * 0.616537558 + 295 * 0.963339935 + 725.15 * 1.578336149,
                                   rel=1e-8)
     # a massa do detalhe do P.6c3 (quantidade × C × massa linear) é a mesma
     assert am.detalhar_trecho(_dados(), 10.0).massa == pytest.approx(total, rel=1e-12)
@@ -272,6 +275,11 @@ def test_arranjo_sem_sobreposicao():
     caixas = {m: (min(x for x, _ in f.pontos), min(y for _, y in f.pontos), max(x for x, _ in f.pontos),
                   max(y for _, y in f.pontos)) for m, f in fs.items()}
     perfis = {p.N: p.perfil for p in am.detalhar_trecho(_dados(), 10.0).posicoes if p.perfil}
+    # o estribo do dente (N7) junto do dente, à direita dele, com o retângulo na altura do estribo da seção (pedido do
+    # Eng. Rodrigo, 23/11/2026: «o estribo fica posicionado próximo ao desenho, alinhado»); dente de x = 2,55 a 2,80
+    assert caixas[7][0] > dx + 2.80 and caixas[7][1] == pytest.approx(min(y for _x, y in perfis["N7"]))
+    assert caixas[7][0] < dx + 2.80 + 0.6                # perto: a chamada «3x2 ø 8» e menos de 2,4 cm de papel (1:25)
+    fs.pop(7)
     altos = [m for m in fs if (lambda xs, ys: max(ys) - min(ys) >= max(xs) - min(xs))(*zip(*perfis[f"N{m}"]))]
     largos = [m for m in fs if m not in altos]
     assert altos and largos

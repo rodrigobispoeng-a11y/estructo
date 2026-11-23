@@ -585,6 +585,8 @@ def _secao_armacao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> list
                 base.setdefault((p.phi, p.espacamento), []).append(p)   # mesma bitola e passo: uma faixa só
             else:
                 _faixa_corrida(f, d, p)
+        elif p.papel == "dente":
+            _prim_ferro(f.objetos, _ferro(d, [p], _retangulo_dente(p)), N_BARRA)
         else:
             _prim_ferro(f.objetos, _ferro(d, [p], p.perfil), N_BARRA)
     for k, grupo in enumerate(base.values()):
@@ -607,6 +609,11 @@ def _secao_armacao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> list
         p = g[0]
         xs, ys = zip(*p.perfil)
         objs = _ficha(f, d, g)
+        if p.papel == "dente":
+            # junto do dente, alinhado com ele (pedido do Eng. Rodrigo, 23/11/2026: «o estribo fica posicionado próximo
+            # ao desenho, alinhado»): à direita da chamada dos corridos do dente, o retângulo na altura do estribo
+            sd._mover_croqui(objs, _x_croqui_dente(f, d, det), min(ys))
+            continue
         cx = f.caixa(objs)
         fer = next(o.ferro for o in objs if o.ferro is not None)
         fx, fy = zip(*fer.pontos)
@@ -664,6 +671,8 @@ def _ficha(f: sd._Folha, d: am.MuroDados, grupo: list) -> list:
     x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
     if p.papel == "bloco_estribo":
         return _ficha_estribo(f, d, grupo, x1 - x0, y1 - y0)
+    if p.papel == "dente":
+        return _ficha_estribo_viga(f, d, grupo, x1 - x0, y1 - y0)
     pts = [(x - x0, y - y0) for x, y in p.perfil]
     f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(d, grupo, pts)))
     cx, cy = (x1 - x0) / 2, (y1 - y0) / 2
@@ -683,6 +692,52 @@ def _ficha(f: sd._Folha, d: am.MuroDados, grupo: list) -> list:
         else:
             lado = (1.0 if my >= cy else -1.0) * fora
             f.texto(N_COTA, texto, (mx, my + lado * 1.2 * t))
+    return f.objetos[n0:]
+
+
+def _retangulo_dente(p: am.PosicaoMuro) -> list:
+    """O estribo do dente na seção como o estribo no corte de vigas (`viga_desenho.corte`, pedido do Eng. Rodrigo de
+    23/11/2026): o retângulo fechado com os cantos no raio de dobra, sem os ganchos; começa no meio do lado de cima."""
+    xs, ys = zip(*p.perfil)
+    x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+    xm = (x0 + x1) / 2
+    return [(xm, y1), (x0, y1), (x0, y0), (x1, y0), (x1, y1), (xm, y1)]
+
+
+def _x_croqui_dente(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> float:
+    """x do canto de baixo à esquerda do croqui do estribo do dente: depois do texto dos corridos do dente
+    («3x2 ø 8», `_chamada_viga`) e da altura do croqui (texto girado à esquerda dele)."""
+    m, mm = d.muro, f.mm
+    x = float(m.dente_posicao) + float(m.dente_largura) + ROT_DX_MM * mm
+    dist = next((q for q in det.posicoes if q.papel == "dist_dente"), None)
+    if dist is not None and len(dist.linhas) > 1:
+        n = len(dist.linhas) // 2
+        primeira, ultima = f"{n}x2", f"ø {am._bitola(dist.phi)}"
+        x += T_ROT_MM * mm * (len(primeira) + 1) + _largura(f, ultima, T_ROT_MM)   # como `_chamada_viga` os põe
+    return x + 2.0 * mm + 1.5 * f.t                  # 2 mm de folga e a altura do croqui, girada, à esquerda dele
+
+
+def _ficha_estribo_viga(f: sd._Folha, d: am.MuroDados, grupo: list, W: float, H: float) -> list:
+    """Croqui do estribo do dente idêntico ao do estribo padrão de vigas (pedido do Eng. Rodrigo, 23/11/2026;
+    `viga_desenho._pontos_forma` e `forma_estribo`): o retângulo em verdadeira grandeza com o gancho em cima à esquerda
+    (ponta curta para dentro e lado de cima repetido inclinado, do canto de cima à direita até passar do canto da
+    esquerda), a altura girada à esquerda e a largura paralela ao lado inclinado, por cima dele; medidas externas em cm
+    (eixo + Ø), como nas vigas. As medidas do gancho são as do croqui da viga em papel: wg = mín(W; 4 mm),
+    g = mín(0,35·wg; 1,4 mm)."""
+    t, p, mm = f.t, grupo[0], f.mm
+    n0 = len(f.objetos)
+    wg = min(W, 4.0 * mm)
+    g = min(0.35 * wg, 1.4 * mm)
+    pts = [(g, H), (0.0, H), (0.0, 0.0), (W, 0.0), (W, H), (0.065 * wg, H + 0.35 * wg), (-0.06 * wg, H + 0.2 * mm)]
+    f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(d, grupo, pts, esquematico=True)))
+    fi = p.phi / 1000.0
+    ww, hh = str(int(math.floor((W + fi) * 100 + 0.5))), str(int(math.floor((H + fi) * 100 + 0.5)))
+    f.texto(N_COTA, hh, (-1.0 * mm - 0.5 * t, H / 2), angulo=math.pi / 2)
+    xa, ya, xb, yb = W, H, 0.065 * wg, H + 0.35 * wg
+    ang = math.atan2(ya - yb, xa - xb)
+    nx, ny = -math.sin(ang), math.cos(ang)
+    f.texto(N_COTA, ww, ((xa + xb) / 2 + (0.6 * mm + 0.5 * t) * nx, (ya + yb) / 2 + (0.6 * mm + 0.5 * t) * ny),
+            angulo=ang)
     return f.objetos[n0:]
 
 

@@ -315,3 +315,32 @@ def test_grip_da_ponta_do_corte_segue_o_ortogonal(qtbot, ortho, pontas, alca, cu
     assert getattr(novo, outra) == pytest.approx(getattr(corte, outra))
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()
+
+
+def test_secao_rebatida_sem_linha_no_encontro_e_borda_de_1px(qtbot):
+    """Pedido de 23/11/2026 10h23: a seção rebatida (laje + viga) é uma peça só, sem a linha no encontro da laje com a
+    viga; as partes são preenchidas sem borda e o contorno da união tem 1 px."""
+    from estructo import corte_rebatido as cr
+    janela, planta, ed, tipo = _janela(qtbot)
+    planta.botao_corte.setChecked(True)
+    planta.ponto_escolhido((2.0, -1.0))                  # corte local atravessando a viga V1 (y = 0) e a laje
+    planta.ponto_escolhido((2.0, 3.0))
+    corte = tipo.cortes[0]
+    partes = [i for i in planta.cena.items() if i.data(1) == "corte" and i.data(2) == corte.id]
+    assert len(partes) >= 2                               # viga e laje cortadas
+    assert all(i.pen().style() == Qt.PenStyle.NoPen for i in partes)
+    (borda,) = [i for i in planta.cena.items() if i.data(1) == "borda_corte" and i.data(2) == corte.id]
+    assert borda.pen().widthF() == pytest.approx(1.0) and borda.pen().isCosmetic()
+    # as partes que se tocam viram um contorno só: tantos anéis quanto peças desconectadas
+    secoes = cr.secoes_do_pavimento(ed, tipo.id, corte.a, corte.b, "local")
+    assert len(borda.path().toSubpathPolygons()) < len(secoes)
+    # 10h23: preenchimento em cinza médio (ACI 252), mais claro que a laje (ACI 250); na plotagem, ACI 254
+    from estructo.desenho.esquema_plotagem import cor_aci
+    assert all(i.brush().color().name().upper() == cor_aci(252, planta.fundo_e_escuro()).upper() for i in partes)
+    assert planta.esquema().propriedades("Corte", "secao", "formas").hachura_nivel == 254
+    # 10h24: na ponta interrompida da laje, o contorno segue a linha de interrupção (4 vértices a mais por ponta)
+    interrompidas = sum(x.interrompida_inicio + x.interrompida_fim for x in secoes)
+    assert interrompidas
+    assert sum(len(i.path().toSubpathPolygons()[0]) - 1 for i in partes) == 4 * len(secoes) + 4 * interrompidas
+    if janela.vista_principal.vista3d is not None:
+        janela.vista_principal.vista3d.fechar()

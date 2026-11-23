@@ -1150,10 +1150,11 @@ class VistaPlanta(VistaDesenho2D):
         # 22/11/2026 (Eng. Rodrigo): a linha do corte rebatido é branca (ACI 7; preta no fundo claro), não na cor do pilar
         from estructo.desenho.esquema_plotagem import cor_aci
         branca = cor_aci(7, self.fundo_e_escuro())
-        grossa = QPen(QColor(branca), 1.8)
-        grossa.setCosmetic(True)
         fina = QPen(QColor(branca), 1.0)
         fina.setCosmetic(True)
+        sem_borda = QPen(Qt.PenStyle.NoPen)
+        # 23/11/2026 10h23 (Eng. Rodrigo): seção rebatida em cinza médio, mais claro que a laje; na plotagem, mais claro
+        cinza_secao = self.fundo_parte("Corte", "secao")
         linha = QPen(QColor(cores["marcador"]), 1.4, Qt.PenStyle.DashDotLine)
         linha.setCosmetic(True)
         escopo = QPen(QColor(cores["marcador"]), 0.8, Qt.PenStyle.DashLine)
@@ -1173,7 +1174,7 @@ class VistaPlanta(VistaDesenho2D):
             for x, y in pontos:
                 caixa = caixa.united(QRectF(x - 2 * traco, y - 2 * traco, 4 * traco, 4 * traco))
 
-        def poligono(pontos, caneta, cheio: bool, tipo_item: str, corte_id: str) -> None:
+        def poligono(pontos, caneta, cheio: bool, tipo_item: str, corte_id: str, pincel: str | None = None) -> None:
             caminho = QPainterPath()
             caminho.moveTo(*pontos[0])
             for q in pontos[1:]:
@@ -1183,12 +1184,45 @@ class VistaPlanta(VistaDesenho2D):
             item = QGraphicsPathItem(caminho) if cheio else _ItemTraco(caminho)
             item.setPen(caneta)
             if cheio:
-                item.setBrush(QColor(cores["morre"]))
+                item.setBrush(QColor(pincel or cores["morre"]))
             item.setZValue(Z["Pilar"] + (0.2 if cheio else 0.15 if tipo_item == "vista_corte" else 0.25))
             item.setData(1, tipo_item)
             item.setData(2, corte_id)
             self.cena.addItem(item)
             self.itens_corte.append((item, QPen(caneta), item.brush()))
+
+        def contorno_interrompido(x, e: float) -> list[tuple[float, float]]:
+            """Pedido de 23/11/2026 10h24: o contorno (u, z) da seção segue a linha de interrupção na ponta
+            interrompida, com os mesmos pontos do símbolo desenhado por cima (dentro da altura da seção)."""
+            m, h = (x.z0 + x.z1) / 2, x.z1 - x.z0
+
+            def zigue(u):                                # de baixo para cima
+                return [(u, m - h * 0.3), (u + e, m - h * 0.1), (u - e, m + h * 0.1), (u, m + h * 0.3)]
+            pontos = [(x.u0, x.z0), (x.u1, x.z0)]
+            pontos += zigue(x.u1) if x.interrompida_fim else []
+            pontos += [(x.u1, x.z1), (x.u0, x.z1)]
+            pontos += zigue(x.u0)[::-1] if x.interrompida_inicio else []
+            return pontos
+
+        def secao_rebatida(contornos, corte_id: str) -> None:
+            """Pedido de 23/11/2026 10h23: a seção rebatida é uma peça só. Cada parte (viga, laje) é preenchida sem
+            borda, e a borda é o contorno da união, em 1 px: some a linha no encontro da laje com a viga."""
+            uniao = QPainterPath()
+            for pontos in contornos:
+                poligono(pontos, sem_borda, True, "corte", corte_id, cinza_secao)
+                parte = QPainterPath()
+                parte.addPolygon(QPolygonF([QPointF(*q) for q in pontos]))
+                parte.closeSubpath()
+                uniao = uniao.united(parte)
+            if uniao.isEmpty():
+                return
+            item = QGraphicsPathItem(uniao.simplified())
+            item.setPen(fina)
+            item.setZValue(Z["Pilar"] + 0.21)
+            item.setData(1, "borda_corte")
+            item.setData(2, corte_id)
+            self.cena.addItem(item)
+            self.itens_corte.append((item, QPen(fina), item.brush()))
 
         def texto(conteudo: str, centro, altura_mm: float, corte_id: str, tipo_item: str,
                   esquerda: bool = False, angulo: float = 0.0) -> None:
@@ -1242,8 +1276,7 @@ class VistaPlanta(VistaDesenho2D):
                         vistos.append([no_desenho(u, z) for u, z in borda])
                 for pontos in vistos:
                     poligono(pontos, fina, False, "vista_corte", corte.id)
-                for x in fora:
-                    poligono(list(x.contorno), grossa, True, "corte", corte.id)
+                secao_rebatida([list(x.contorno) for x in fora], corte.id)
                 # pedido de 09/11/2026: a cota do nível de cada laje cortada, linha tracejada com o triângulo
                 if secoes:
                     u_ini = min([x.u0 for x in secoes] + [x.u0 for x in vista])
@@ -1284,8 +1317,11 @@ class VistaPlanta(VistaDesenho2D):
                 self.caixa_cortes = ocupado if self.caixa_cortes is None else self.caixa_cortes.united(ocupado)
                 caixa = caixa.united(ocupado)                    # o próximo corte completo vai além deste
             else:
+                sinal_l = cr.sinal_de_leitura(a, b)
+                e_int = pl.altura_no_modelo(1.5, self.escala_vista)
+                secao_rebatida([[cr.rebater(a, b, u, z, cota, sinal_l) for u, z in
+                                 contorno_interrompido(x, e_int)] for x in secoes], corte.id)
                 for x in secoes:
-                    poligono(list(x.contorno), grossa, True, "corte", corte.id)
                     altura = x.z1 - x.z0
                     # símbolo de interrupção: 1,5 mm no papel (segue a escala da vista, D-32)
                     e, m = pl.altura_no_modelo(1.5, self.escala_vista), (x.z0 + x.z1) / 2
@@ -4237,7 +4273,8 @@ class VistaPlanta(VistaDesenho2D):
 
     # --- cargas (fatia 1 da frente de cargas, 22/11/2026; modelo do TQS enviado pelo Eng. Rodrigo) --------------
     def _cargas_visiveis(self) -> bool:
-        return (self.edificio is not None and bool(self.pavimento_ativo) and not getattr(self, "modo_plotagem", False)
+        # 23/11/2026 10h26: item «Cargas» dos parâmetros de visualização; ligado no modelo, desligado nas fôrmas
+        return (self.edificio is not None and bool(self.pavimento_ativo) and self.parte_visivel("Carga", "simbolo")
                 and self.visivel_no_modelo("Carga"))
 
     def _pavimento_ativo_obj(self):

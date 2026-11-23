@@ -55,7 +55,7 @@ ABAS: dict[str, tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...]] = {
     ),
     "Outros": (
         ("outros.eixos", "Eixos de locação", (("Eixo", "linha"), ("Eixo", "bolha"), ("Eixo", "texto"))),
-        ("outros.cortes", "Cortes", (("Corte", "linha"), ("Corte", "texto"))),
+        ("outros.cortes", "Cortes", (("Corte", "linha"), ("Corte", "texto"), ("Corte", "secao"))),
         ("outros.cotas", "Cotas", (("Cota", "linha"), ("Cota", "simbolo"), ("Cota", "texto"))),
         ("outros.textos", "Textos", (("Texto", "texto"),)),
         ("outros.notas", "Notas", (("Nota", "caixa"), ("Nota", "texto"))),
@@ -67,6 +67,8 @@ ABAS: dict[str, tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...]] = {
         ("outros.tags", "Tags", (("Tag", "forma"), ("Tag", "texto"))),
         ("outros.vizinhos", "Pisos vizinhos (abaixo e acima)", (("Vizinho", "linha"),)),
         ("outros.volumetria", "Volumetria (projeção)", (("Volumetria", "projecao"),)),   # N.2
+        # 23/11/2026 10h26: ligadas no modelo, ocultas nas fôrmas por padrão
+        ("outros.cargas", "Cargas", (("Carga", "simbolo"), ("Carga", "texto"))),
     ),
 }
 ITENS = {chave: (rotulo, partes) for aba in ABAS.values() for chave, rotulo, partes in aba}

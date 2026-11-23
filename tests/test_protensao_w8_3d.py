@@ -57,16 +57,17 @@ def test_colocacao_3d_sem_colisao_grave(caso):
 
 
 def test_bloco_realista_da_ancoragem_do_vigacalc(caso):
-    """A placa do bloco do app (`protensao_3d.pecas_ancoragem`): 13 × 5,6 cm (D50), de u = 5,31 a 5,62 cm da face
-    (PLACA); em pé, os 13 cm na vertical. Na ancoragem da face x = 0 (sentido +x), em m: x de 0,0531 a 0,0562,
+    """A placa: 13 × 5,6 cm (D50), apoiada no concreto em u = 5,62 cm da face (PLACA do app) e maciça com 7 mm
+    (`ancoragem_3d.PLACA_ESPESSURA`, forma da foto do catálogo, 23/11); em pé, os 13 cm na vertical. Na ancoragem
+    da face x = 0 (sentido +x), em m: x de 0,0492 a 0,0562,
     Z (para cima) em y ± 0,065 e Y (largura) em z ± 0,028. As cores são as do app (ferro 0x8d949a, cap 0xf2c230)."""
     from estructo.protensao import ancoragem_3d as a3
     _vp, _doc, m = caso
     an = next(a for a in m["ancoragens"] if a["x"] == 0.0 and not a["deitada"])
     pecas = a3.malhas_da_ancoragem(an)
-    placa = pecas[0][1]                                   # 1ª peça do app: a placa de apoio
+    placa = pecas[0][1]                                   # 1ª peça: a placa de apoio
     assert pecas[0][0] == "ferro"
-    assert placa[:, 0].min() == pytest.approx(0.0531) and placa[:, 0].max() == pytest.approx(0.0562)
+    assert placa[:, 0].min() == pytest.approx(0.0492) and placa[:, 0].max() == pytest.approx(0.0562)
     assert placa[:, 2].min() == pytest.approx(an["y"] / 100 - 0.065)
     assert placa[:, 2].max() == pytest.approx(an["y"] / 100 + 0.065)
     assert placa[:, 1].max() - placa[:, 1].min() == pytest.approx(0.056)

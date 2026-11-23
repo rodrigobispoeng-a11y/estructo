@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import copy
 
+from estructo.protensao.grade import com_grade
 from estructo.protensao.vigacalc import protensao_detalhe as pdet
 from estructo.protensao.vigacalc import protensao_dxf as pdxf
 from estructo.protensao.vigacalc import protensao_editor as ped
@@ -67,6 +68,7 @@ def cabo_calculado(prot, entrada, nome: str) -> dict:
             "livres": [m.ext[0] == ef.LIVRE, m.ext[1] == ef.LIVRE], "passiva_dxf": ""}
 
 
+@com_grade
 def detalhe(cabo, viga, a: dict) -> pdet.DetalheCabos:
     """Abertura do cabo nas pontas, placas, feixes e seções com os ajustes `a` (`pagina_protendida._detalhe`)."""
     n = int(a["ativas"]) if a.get("ativas") is not None else int(getattr(cabo, "cordoalhas", 0) or 2)
@@ -103,6 +105,7 @@ def cabo_e_viga(prot, entrada, nome: str):
     return ptqs.cabo_calculado(cabo_calculado(prot, entrada, nome))
 
 
+@com_grade
 def documento_dxf(prot, entrada, nome: str, viga_modelo=None):
     """(documento ezdxf da elevação dos cabos e cortes, DetalheCabos, ajustes) da viga."""
     a = ajustes(viga_modelo)
@@ -145,6 +148,7 @@ def gerar_secoes_nos_eixos(a: dict, det) -> dict:
     return novo
 
 
+@com_grade
 def _cortes_pedidos(det, aj, separadas: bool) -> list[dict]:
     ti = [t for t in pdet.tipos_ancoragem(det, aj, "ini") if t]
     tf = [t for t in pdet.tipos_ancoragem(det, aj, "fim") if t]
@@ -170,6 +174,7 @@ def _cortes_pedidos(det, aj, separadas: bool) -> list[dict]:
     return [*cortes, *secoes]
 
 
+@com_grade
 def organizar_cortes(doc, det, aj, a: dict) -> list[dict] | None:
     """Com seções ou vistas das pontas separadas, os cortes saem abaixo da elevação, em linhas (largura da linha =
     a da elevação). Devolve os cortes com a origem de cada um (cm do detalhe), para o editor achar as placas; None
@@ -234,6 +239,7 @@ def placas_nas_vistas(cortes, det) -> list[dict]:
 PASSO_3D = 20.0                 # cm entre os pontos da cordoalha no 3D (o app usa 5; aqui o documento guarda os pontos)
 
 
+@com_grade
 def modelo_3d(det, a: dict) -> dict:
     """Cordoalhas e ancoragens da viga para o 3D, pelo modelo do app (`protensao_3d.cordoalhas` e `ancoragens`), em cm
     no sistema do detalhe (x da face externa do primeiro apoio, y do fundo, z da face lateral esquerda, 0 a bw). Cada

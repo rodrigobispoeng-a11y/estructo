@@ -111,8 +111,17 @@ def documento_dxf(prot, entrada, nome: str, viga_modelo=None):
     aj = ped.para_ajustes(a)
     doc = pdxf.documento(det, viga.gabarito, viga.apoios, titulo=TITULO_ELEVACAO, ajustes=aj, passiva=None, secao=None)
     escalas_h_v(doc, aj.escala)
+    ticks_na_face(doc, det, aj)
     return doc, det, a
 
+
+def ticks_na_face(doc, det, aj) -> None:
+    """O traço de cota a 45° também na face inferior da viga em cada eixo (Eng. Rodrigo, 23/11/2026): a ordenada do
+    cabo é medida do fundo, e o fundo ganha o mesmo tick do encontro com o cabo (`protensao_dxf.TICK`)."""
+    t = pdxf.TICK * aj.escala / 50.0
+    msp = doc.modelspace()
+    for x, _o in pdet.eixos_finais(det, aj):
+        msp.add_line((x - t, -t), (x + t, t), dxfattribs={"layer": "PROT-COTAS"})
 
 def escalas_h_v(doc, escala: int) -> None:
     """Embaixo do título, «ESC H=1:50» e, na outra linha, «ESC V=1:50» (Eng. Rodrigo, 23/11/2026), no lugar do

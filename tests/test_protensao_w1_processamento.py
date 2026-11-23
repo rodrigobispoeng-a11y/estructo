@@ -189,9 +189,10 @@ def test_titulo_da_elevacao_dos_cabos():
     assert pos["ESC H=1:50"][0] == pytest.approx(pos["ESC V=1:50"][0])
 
 
-def test_linhas_dos_eixos_em_traco_ponto():
-    """Pedido do Eng. Rodrigo (23/11/2026): as linhas dos eixos da elevação dos cabos em traço-ponto (o tipo de linha
-    sai pelo nome do nível, `saida_folha.tipo_de_linha_do_nivel`); os balões continuam contínuos."""
+def test_linhas_dos_eixos_em_traco_longo_traco_curto():
+    """Pedido do Eng. Rodrigo (23/11/2026): as linhas dos eixos da elevação dos cabos em traço longo-traço curto, o das
+    faces dos apoios das vigas (o tipo de linha sai pelo nome do nível, `saida_folha.tipo_de_linha_do_nivel`); os
+    balões continuam contínuos."""
     from estructo.desenho import saida_folha as sf
     from estructo.protensao import desenho as pdes
     proj, ed, ter, v = _caso()
@@ -200,10 +201,43 @@ def test_linhas_dos_eixos_em_traco_ponto():
     pp.processar_protendidas(proj, ed, proc)
     doc = pdes.documento(proc.vigas[v.id], v)
     numero, nome = pdes.NIVEL_LINHAS_EIXOS
-    assert sf.tipo_de_linha_do_nivel(nome) == "DASHDOT"
+    assert sf.tipo_de_linha_do_nivel(nome) == sf.LINHA_TQS_EIXO
     linhas = [o for o in doc.objetos if o.nivel == numero]
     assert len(linhas) >= 12 and all(o.primitiva is not None and o.primitiva.tipo in ("Linha", "Polilinha")
                                      for o in linhas)
     assert all(o.primitiva.tipo != "Círculo" for o in doc.objetos if o.nivel == numero)
     assert any(o.primitiva is not None and o.primitiva.tipo == "Círculo" for o in doc.objetos
                if o.nivel == pdes.NIVEIS_CABOS["PROT-EIXOS"][0])
+
+
+def test_tick_na_face_inferior_em_cada_eixo():
+    """Pedido do Eng. Rodrigo (23/11/2026): o tick a 45° das cotas também na face inferior da viga, em cada eixo
+    (um traço de (x − t, −t) a (x + t, t), t = 3 cm a 1:50, como o do encontro com o cabo)."""
+    from estructo.protensao import cabos
+    proj, ed, ter, v = _caso()
+    v.b = 0.35
+    proc = pr.resolver_grelha(proj, ed, ter.id)
+    pp.processar_protendidas(proj, ed, proc)
+    vp = proc.vigas[v.id]
+    dxf, det, a = cabos.documento_dxf(vp.protensao, vp.entrada, "V1", v)
+    linhas = [(e.dxf.start, e.dxf.end) for e in dxf.modelspace().query('LINE[layer=="PROT-COTAS"]')]
+    for x, _o in cabos.pdet.eixos_finais(det, cabos.ped.para_ajustes(a)):
+        assert any(abs(p0.x - (x - 3)) < 1e-6 and abs(p0.y + 3) < 1e-6 and abs(p1.x - (x + 3)) < 1e-6
+                   and abs(p1.y - 3) < 1e-6 for p0, p1 in linhas), x
+
+
+def test_afastar_textos_da_linha_da_cota_e_do_eixo():
+    """Pedido de 23/11/2026: texto da cota e da ordenada afastado da linha (folga de 1 mm de papel na escala)."""
+    import ezdxf
+    from estructo.protensao import desenho as pdes
+    d = ezdxf.new()
+    m = d.modelspace()
+    m.add_line((0, 0), (100, 0), dxfattribs={"layer": "PROT-COTAS"})
+    m.add_text("100", dxfattribs={"layer": "PROT-COTAS", "height": 10.0, "insert": (40, 1.0)})
+    m.add_line((200, 0), (200, 100), dxfattribs={"layer": "PROT-EIXOS"})
+    m.add_text("33.4", dxfattribs={"layer": "PROT-COTAS", "height": 10.0, "insert": (199.0, 20), "rotation": 90})
+    pdes.afastar_textos(d, 50)
+    folga = pdes.FOLGA_TEXTO_MM * 50 / 10.0      # 5 cm reais na escala 1:50
+    t_h, t_v = list(m.query("TEXT"))
+    assert t_h.dxf.insert.y == pytest.approx(folga)
+    assert 200.0 - t_v.dxf.insert.x == pytest.approx(folga)

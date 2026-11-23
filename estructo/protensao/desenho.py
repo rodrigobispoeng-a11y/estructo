@@ -29,8 +29,9 @@ NIVEIS_CABOS = {"PROT-GABARITO": (242, "Protensão: contorno da viga e dos apoio
                 "PROT-COTAS": (247, "Protensão: cotas dos cabos"),
                 "PROT-TEXTOS": (248, "Protensão: textos dos cabos")}
 NIVEL_OUTROS = (249, "Protensão: outros")
-# as linhas dos eixos em traço-ponto (Eng. Rodrigo, 23/11/2026); os balões, as chamadas e as ordenadas ficam contínuos
-NIVEL_LINHAS_EIXOS = (250, "Protensão: linhas dos eixos (traço-ponto)")
+# as linhas dos eixos em traço longo-traço curto, o mesmo das faces dos apoios das vigas (Eng. Rodrigo, 23/11/2026,
+# 14h54 Cuiabá; antes traço-ponto); os balões e as ordenadas ficam contínuos
+NIVEL_LINHAS_EIXOS = (250, "Protensão: linhas dos eixos (traço longo-traço curto TQS)")
 FOLGA_ABAIXO = 1.5                    # m reais (3 cm de papel a 1:50) entre o detalhe da passiva e o dos cabos
 CHAVE_APLICACAO = "protensao"
 
@@ -69,9 +70,56 @@ def textos_pelo_canto(dxf) -> None:
         e.dxf.halign, e.dxf.valign = 0, 0
 
 
+FOLGA_TEXTO_MM = 1.0                  # mm de papel entre o texto e a linha de cota ou do eixo ao lado (23/11/2026)
+
+
+def afastar_textos(dxf, escala: int = vd.E) -> None:
+    """Textos das cotas e das ordenadas afastados das linhas (Eng. Rodrigo, 23/11/2026: «o texto da cota e da elevação
+    está muito próximo da linha da cota e do eixo»; regra geral de 22/11). O VigaCalc deixa 0,3 a 0,5 mm de papel;
+    aqui a folga passa a `FOLGA_TEXTO_MM`. Texto horizontal: a linha horizontal logo abaixo (ou acima) dele; texto em
+    pé (90°): a linha vertical logo ao lado. Depois de `textos_pelo_canto` (inserção no canto de baixo à esquerda)."""
+    folga = FOLGA_TEXTO_MM * escala / 10.0          # cm reais
+    perto = 1.2 * folga
+    msp = dxf.modelspace()
+    hs, vs = [], []
+    for e in msp.query("LINE"):
+        (x1, y1), (x2, y2) = (e.dxf.start.x, e.dxf.start.y), (e.dxf.end.x, e.dxf.end.y)
+        if abs(y1 - y2) < 1e-6 and abs(x1 - x2) > 1e-6:
+            hs.append((min(x1, x2), max(x1, x2), y1))
+        elif abs(x1 - x2) < 1e-6 and abs(y1 - y2) > 1e-6:
+            vs.append((min(y1, y2), max(y1, y2), x1))
+    for t in msp.query("TEXT"):
+        if t.dxf.layer not in ("PROT-COTAS", "PROT-TEXTOS", "PROT-EIXOS"):
+            continue
+        h = float(t.dxf.height)
+        w = largura_do_texto(t.plain_text(), h)
+        ix, iy = t.dxf.insert.x, t.dxf.insert.y
+        rot = round(float(t.dxf.get("rotation", 0.0) or 0.0)) % 360
+        dx = dy = 0.0
+        if rot == 0:
+            for a, b, y in hs:
+                if b <= ix or a >= ix + w:
+                    continue
+                if iy - perto < y <= iy + 1e-6 and iy - y < folga:            # linha logo abaixo
+                    dy = max(dy, folga - (iy - y))
+                elif iy + h - 1e-6 <= y < iy + h + perto and y - (iy + h) < folga:   # logo acima
+                    dy = min(dy, -(folga - (y - iy - h)))
+        elif rot == 90:
+            for a, b, x in vs:
+                if b <= iy or a >= iy + w:
+                    continue
+                if ix - 1e-6 <= x < ix + perto and x - ix < folga:            # linha logo à direita
+                    dx = min(dx, -(folga - (x - ix)))
+                elif ix - h - perto < x <= ix - h + 1e-6 and (ix - h) - x < folga:   # logo à esquerda
+                    dx = max(dx, folga - (ix - h - x))
+        if dx or dy:
+            t.dxf.insert = (ix + dx, iy + dy)
+
+
 def objetos_dos_cabos(dxf, dx: float, dy: float, escala: int = vd.E) -> tuple[list, list]:
     """(níveis, objetos) do DXF dos cabos em m do documento, transladados de (dx, dy)."""
     textos_pelo_canto(dxf)
+    afastar_textos(dxf, escala)
     por_camada: dict[str, list] = {}
     for e in dxf.modelspace():
         camada = e.dxf.get("layer", "0")

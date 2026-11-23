@@ -61,6 +61,12 @@ class ParametrosEscada:
     bitola_reforco: float = 8.0
     espacamento_reforco: float = 0.15
     perna_reforco: float = 0.60            # m, ℓr de cada lado do canto
+    # plissada (rotina de escadas, plissada.lsp, D-542): estribos = principal (fe, se), pontas = negativa (fa, sa)
+    bitola_transversal: float = 8.0        # mm, 3 barras em cada dobra (ft)
+    bitola_patamar: float = 8.0            # mm, transversais dos patamares (fp)
+    espacamento_patamar: float = 0.15      # m (sp)
+    ancoragem_laje: float = 0.50           # m, ancoragem na laje de piso (la)
+    perna_viga: float = 0.15               # m, perna das pontas dentro da viga (lg)
 
 
 @dataclass(frozen=True)
@@ -154,6 +160,9 @@ def armar(escada, cobrimento: float, par: ParametrosEscada = ParametrosEscada(),
     """Armação de partida da escada lisa `escada` (`modelo.Escada`) com o cobrimento `cobrimento` (m); com `apoios`
     (corte A-A) nas duas pontas, a rotina de escadas do Eng. Rodrigo (D-541). `fck` (MPa) para o ℓb; None = 20 MPa
     (hipótese conservadora da D-541: o menor fck dá o maior ℓb)."""
+    if es.tipo(escada) == "Plissada":                    # rotina de escadas, plissada.lsp (D-542)
+        from estructo.aplicacoes import escada_plissada as ep
+        return ep.armar(escada, cobrimento, par, tuple(apoios))
     if apoios:
         vi, ti, _li = _apoios_da_ponta(apoios, "Início")
         vf, tf, _lf = _apoios_da_ponta(apoios, "Fim")

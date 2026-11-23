@@ -55,6 +55,7 @@ class _Desenho:
         self.t = self.f.t
         self.pecas = {p.familia: p for p in arm.pecas}
         self.faixas: dict[str, list] = {}
+        self.plissada = not isinstance(arm, el.ArmacaoEscada)     # D-542: plissada pela rotina (escada_plissada)
         self.rotina = any(p.pontos for p in arm.pecas)       # D-541: barras pela rotina de escadas (com apoios)
 
     # ------------------------------------------------------------------ planta
@@ -74,7 +75,9 @@ class _Desenho:
         f.cota((0.0, -b / 2), (L, -b / 2), (0.0, -1.0), 1.6 * t, L)
         f.cota((L, -b / 2), (L, b / 2), (1.0, 0.0), 1.6 * t, b)
         ya, yb = -b / 2 + c, b / 2 - c
-        if self.rotina:
+        if self.plissada:
+            pass                                        # a rotina da plissada não tem faixas na planta (D-542)
+        elif self.rotina:
             # D-541: cada faixa no meio do trecho da barra dentro do lance (o reforço a 4/5 do dele, para não cair
             # sobre a da chegada)
             for fam, p_ in self.pecas.items():
@@ -324,7 +327,7 @@ class _Desenho:
         best = max(cand, key=lambda x: math.dist(x[1], x[2]))[0]
         f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
             pontos=pts, bitola=peca.bitola, aco="50A" if peca.bitola >= 6.3 else "60A", marca=peca.marca,
-            faixa=faixa, quantidade=peca.quantidade, comprimento_cm=peca.comprimento_cm,
+            faixa=faixa, quantidade=peca.quantidade, comprimento_cm=peca.comprimento_cm, arcos=[],   # cantos vivos
             espacamento_chamada=peca.espacamento, chamada_trecho=best,
             # reforço do negativo: a chamada ACIMA do ferro, por cima da medida do trecho (pedido de 23/11/2026)
             chamada_abaixo_mm=(-2.5 if horizontal else 3.5) * TEXTO_MM)))
@@ -402,6 +405,9 @@ def documento(escada, arm: el.ArmacaoEscada, escala: int = ESCALA, apoios=()) ->
     d = _Desenho(escada, arm, escala, apoios)
     f, t = d.f, d.t
     vao = VAO * t
+    if d.plissada:
+        from estructo.aplicacoes import escada_plissada_desenho as epd
+        return epd.documento(d, escada, arm, escala)
     d.planta()
     planta = f.caixa()
 

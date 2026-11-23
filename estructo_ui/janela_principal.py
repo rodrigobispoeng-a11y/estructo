@@ -6635,6 +6635,9 @@ class JanelaPrincipal(QMainWindow):
         if campos:
             self._executar_dominio(vf.alterar_detalhe(edificio, doc.id, **campos))
             self.redesenhar_folhas()
+        seguinte = self._pedido_de_arquivo(edificio, janela, doc.id)    # menu Arquivo do editor (23/11/2026)
+        if seguinte is not None:
+            return seguinte
         if getattr(janela, "igualar_pedido", False):
             from estructo_ui.folha.editor_documento import tipo_igualavel
             tipo = tipo_igualavel(doc)
@@ -6671,6 +6674,66 @@ class JanelaPrincipal(QMainWindow):
         if editado and self.alterar_furo_da_viga(edificio, doc.id, *editado):   # «Editar furo» (23/11/2026)
             return self.abrir_documento_do_projeto(edificio, doc.id)
         return janela
+
+    def _pedido_de_arquivo(self, edificio, janela, documento_id: str | None):
+        """Menu Arquivo do editor de armaduras (pedido do Eng. Rodrigo, 23/11/2026): Salvar como (cópia no projeto,
+        comando `criar`), Novo (desenho limpo em rascunho), Abrir (outro desenho) e Salvar (grava e reabre). None
+        quando não há pedido."""
+        from estructo.desenho import arquivo_editor as ae
+        from estructo.desenho import documento as dd
+        from estructo.modelo import comandos as cm
+        destino = getattr(janela, "salvar_como_pedido", None)
+        if destino:
+            try:
+                copia = ae.para_salvar(janela.documento(), copia=True, **destino)
+            except (ValueError, dd.DocumentoInvalido) as erro:
+                self.statusBar().showMessage(f"Salvar como: {erro}", 8000)
+                return janela
+            if self._executar_dominio(cm.criar(edificio, copia)):
+                self.redesenhar_folhas()
+                return self.abrir_documento_do_projeto(edificio, copia.id)
+            return janela
+        novo = getattr(janela, "novo_pedido", None)
+        if novo:
+            formato, nome, escala = novo
+            try:
+                return self.abrir_rascunho(edificio, ae.novo_documento(formato, nome, escala))
+            except (ValueError, dd.DocumentoInvalido) as erro:
+                self.statusBar().showMessage(f"Novo desenho: {erro}", 8000)
+                return janela
+        outro = getattr(janela, "abrir_pedido", None)
+        if outro:
+            return self.abrir_documento_do_projeto(edificio, outro)
+        if getattr(janela, "reabrir_pedido", False) and documento_id:
+            return self.abrir_documento_do_projeto(edificio, documento_id)
+        return None
+
+    def abrir_rascunho(self, edificio, doc):
+        """O desenho novo do menu Arquivo, em rascunho: só entra no projeto (comando `criar`, com desfazer) quando é
+        salvo com pavimento e pasta; fechado sem salvar, some."""
+        from estructo.desenho import arquivo_editor as ae
+        from estructo.desenho import documento as dd
+        from estructo.modelo import comandos as cm
+        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        janela = JanelaDocumentoProjeto(doc, self, projeto=self.projeto, edificio=edificio, rascunho=True)
+        if not janela.exec():
+            return janela
+        salvo_id = None
+        destino = janela.salvar_pedido or janela.salvar_como_pedido
+        if destino and not janela.descartar_pedido:
+            try:
+                salvo = ae.para_salvar(janela.documento(), **destino)
+            except (ValueError, dd.DocumentoInvalido) as erro:
+                self.statusBar().showMessage(f"Salvar desenho: {erro}", 8000)
+                return janela
+            if self._executar_dominio(cm.criar(edificio, salvo)):
+                salvo_id = salvo.id
+                self.statusBar().showMessage(f"Desenho «{salvo.nome}» salvo no projeto", 8000)
+        janela.salvar_como_pedido = None                  # já tratado acima (o rascunho não tem original a copiar)
+        if janela.reabrir_pedido and salvo_id and not (janela.novo_pedido or janela.abrir_pedido):
+            return self.abrir_documento_do_projeto(edificio, salvo_id)
+        seguinte = self._pedido_de_arquivo(edificio, janela, salvo_id)
+        return janela if seguinte is None else seguinte
 
     def lances_do_pilar(self, edificio, pilar) -> list:
         """[(lance_id, rótulo, arranjo atual)] dos lances dimensionados do pilar (o processamento dos pilares; sem ele,

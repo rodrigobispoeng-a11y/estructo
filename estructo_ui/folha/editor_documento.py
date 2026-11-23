@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from estructo_ui.desenho2d.documento_vista import VistaDocumento
+from estructo_ui.folha.arquivo_editor import ArquivoEditor
 from estructo_ui.folha.edicao_documento import EdicaoDocumento
 
 
@@ -54,14 +55,16 @@ def pavimento_dos_elementos(edificio, ids) -> str | None:
     return None
 
 
-class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
+class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
     TITULO_CONFIRMAR = "Detalhe do elemento"
 
-    def __init__(self, doc, parent=None, projeto=None, edificio=None) -> None:
+    def __init__(self, doc, parent=None, projeto=None, edificio=None, rascunho: bool = False) -> None:
         super().__init__(parent)
         self.projeto, self.edificio = projeto, edificio
+        # menu Arquivo (23/11/2026): o desenho novo fica em rascunho, fora do projeto, até ser salvo com pavimento e pasta
+        self.rascunho = rascunho
         self.setObjectName("janelaDocumentoProjeto")
-        self.setWindowTitle(f"{doc.nome} — documento do projeto")
+        self.setWindowTitle(f"{doc.nome} — " + ("rascunho (não salvo)" if rascunho else "documento do projeto"))
         self.resize(1280, 800)
         # Eng. Rodrigo, 23/11/2026: o editor de armaduras abre maximizado, como uma janela completa (mais área útil)
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
@@ -69,6 +72,7 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
         self.setWindowState(self.windowState() | Qt.WindowState.WindowMaximized)
         self.original = doc
         coluna = QVBoxLayout(self)
+        self.montar_menu_arquivo(coluna)                              # Arquivo: Novo, Abrir... (23/11/2026)
         estado = getattr(doc, "verificacao", "Gerada")
         cadeado = "🔒 " if estado == "Verificada" else ""
         self.estado = QLabel(f"{cadeado}{doc.nome}, escala 1:{doc.escala} • {estado}. As folhas que mostram este "
@@ -177,13 +181,29 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
         """P.3h: o que a edição mudou no documento (objetos e níveis), para o comando de domínio da janela principal."""
         antes = {"objetos": self.original.objetos, "niveis": getattr(self, "_niveis_ao_abrir", self.original.niveis),
                  "multiplicador": getattr(self.original, "multiplicador", 1)}   # multiplicador: 23/11/2026
+        if getattr(self, "descartar_pedido", False):             # «Não salvar» no menu Arquivo
+            return {}
         return {c: getattr(self.vista.doc, c) for c in antes if getattr(self.vista.doc, c) != antes[c]}
 
     def reject(self) -> None:
         """Cancelar com edição feita pergunta antes de descartar (P.3h: a janela agora edita de verdade)."""
+        if self.rascunho:                                        # o rascunho fecha como o Arquivo > Fechar
+            self.arquivo_fechar()
+            return
         if self.alterado() and not self.confirmar("Descartar as mudanças feitas no detalhe?"):
             return
         super().reject()
+
+    def accept(self) -> None:
+        """O rascunho com desenho só entra no projeto com pavimento e pasta (menu Arquivo, 23/11/2026): OK, «Salvar e
+        verificar» e os botões que fecham pedem o destino antes."""
+        if (getattr(self, "rascunho", False) and self.salvar_pedido is None and self.salvar_como_pedido is None
+                and not self.descartar_pedido and self.alterado()):
+            destino = self.perguntar_destino("Salvar desenho")
+            if destino is None:
+                return
+            self.salvar_pedido = destino
+        super().accept()
 
     def trocar_planta(self) -> None:
         """Pede à janela principal a outra planta (grava a edição desta e reabre o editor com a escolhida)."""

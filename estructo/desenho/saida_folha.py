@@ -691,6 +691,45 @@ def _e_cinza(cor: str) -> bool:
 
 
 def _pdf_do_dxf(dxf, folha, caminho, criterios=None, cinzas: bool = False) -> None:
+    p = fl.papel_da_folha(folha, criterios)
+    _desenhar_pdf(dxf, caminho, p.largura, p.altura, f"{folha.titulo} ({folha.formato})", criterios, cinzas)
+
+
+MARGEM_PDF_DOCUMENTO = 10.0        # mm de papel em volta do desenho no PDF do documento
+
+
+def exportar_pdf_documento(doc, caminho, criterios=None, tabelas=None, margem: float = MARGEM_PDF_DOCUMENTO):
+    """PDF de um documento só (menu Arquivo do editor de armaduras, 23/11/2026): o mesmo DXF da vista na folha
+    (`dxf_da_vista`, mm do modelo) levado ao papel na escala do documento (1/escala), numa página do tamanho do
+    desenho mais a margem, com as cores e espessuras da folha. Devolve (largura, altura) da página em mm."""
+    from ezdxf import bbox
+    from ezdxf.math import Matrix44
+    dxf = dxf_da_vista(doc, criterios, tabelas)
+    msp = dxf.modelspace()
+    esc = float(doc.escala or 1)
+    m = Matrix44.scale(1.0 / esc, 1.0 / esc, 1.0)
+    for e in list(msp):
+        try:
+            e.transform(m)
+        except (NotImplementedError, AttributeError):        # o que não se transforma não vai para o papel
+            msp.delete_entity(e)
+            continue
+        if e.dxf.hasattr("ltscale"):
+            e.dxf.ltscale = e.dxf.ltscale / esc               # o padrão da linha no papel, como na folha
+    caixa = bbox.extents(msp)
+    if not caixa.has_data:
+        raise ValueError("o desenho está vazio")
+    dx, dy = margem - caixa.extmin.x, margem - caixa.extmin.y
+    for e in msp:
+        e.translate(dx, dy, 0.0)
+    largura = caixa.size.x + 2.0 * margem
+    altura = caixa.size.y + 2.0 * margem
+    _desenhar_pdf(dxf, caminho, largura, altura, f"{doc.nome} (1:{doc.escala})", criterios)
+    return largura, altura
+
+
+def _desenhar_pdf(dxf, caminho, largura: float, altura: float, titulo: str, criterios=None,
+                  cinzas: bool = False) -> None:
     from ezdxf.addons.drawing import Frontend, RenderContext
     from ezdxf.addons.drawing.config import ColorPolicy, Configuration
     from reportlab.pdfgen.canvas import Canvas
@@ -698,10 +737,9 @@ def _pdf_do_dxf(dxf, folha, caminho, criterios=None, cinzas: bool = False) -> No
     from estructo.desenho.fonte_romans import registrar_no_ezdxf
     from estructo.modelo.pranchas import CriteriosPranchas
     registrar_no_ezdxf()                   # os textos romans.shx com os traços da Romans do Estructo (16/11/2026)
-    p = fl.papel_da_folha(folha, criterios)
     k = 1.0 / MM_POR_PONTO
-    c = Canvas(str(caminho), pagesize=(p.largura * k, p.altura * k))
-    c.setTitle(f"{folha.titulo} ({folha.formato})")
+    c = Canvas(str(caminho), pagesize=(largura * k, altura * k))
+    c.setTitle(titulo)
     c.setCreator("Estructo")
     c.setLineCap(1)
     c.setLineJoin(1)

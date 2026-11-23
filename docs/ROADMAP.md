@@ -1185,6 +1185,7 @@ Esforços importados do TQS antes do solver próprio (G04T); próprios depois do
   Romans, edição com reconciliação B/U/N
 - [ ] L.9 Lajes em 3D e interferências com vigas e pilares (CT-23)
 - [ ] L.10 Demais tipos: lisa e cogumelo, nervurada e treliçada (catálogo D-95); protendida fica no G13
+  - [x] L.10n1 Nervurada bidirecional com cubetas, apoiada em vigas, até a emissão (fatia 6, D-500; APROVADA pelo Eng. Rodrigo em 22/11/2026 19h25 Cuiabá)
 - [ ] L.11 [validação] Aceite do G10L: CT-05, CT-23 e CT-25 contra o TQS, com tolerâncias aprovadas antes
 
 ## Fase Q — Blocos sobre estacas (PLANEJAMENTO 11.7, ADR-0010, gate G10B, pedido de 12/11/2026)

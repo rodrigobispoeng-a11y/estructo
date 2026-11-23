@@ -149,9 +149,10 @@ def painel(edificio, pavimento, laje, cobrimento_viga, lambda_lim: float = 2.0) 
 
 
 def _tipo(laje) -> str:
-    """Maciça (sem nervura), Treliçada ou outro tipo (sem continuidade com nenhuma)."""
-    if laje.tipo == "Treliçada":
-        return "Treliçada"
+    """Maciça (sem nervura), Treliçada, Nervurada (fatia 6, D-500: nervurada com nervurada) ou outro tipo (sem
+    continuidade com nenhuma)."""
+    if laje.tipo in ("Treliçada", "Nervurada"):
+        return laje.tipo
     if laje.tipo == "Maciça" and getattr(laje, "nervura", None) is None:
         return "Maciça"
     return ""

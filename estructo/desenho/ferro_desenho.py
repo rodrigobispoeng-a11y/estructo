@@ -92,6 +92,10 @@ class Ferro:
     # a chamada mostra só a posição «N4» (pedido do Eng. Rodrigo, 22/11/2026 13h29 Cuiabá: o reforço do shaft na planta
     # da laje fica com o ferro e a posição; as informações completas vão no detalhe ampliado abaixo da planta)
     chamada_so_marca: bool = False
+    # laje nervurada (fatia 6 de lajes, 22/11/2026, D-500): a faixa conta as nervuras e «C/NERV» substitui o espaçamento
+    # na chamada e no texto da faixa (TQS: «2 x 25 P2 6.3 C/NERV C=500», 25 nervuras com 2 barras; `grupos` = barras
+    # por nervura)
+    por_nervura: bool = False
 
 
 CAMPOS_DOS_GANCHOS = ("bitola", "aco", "pino", "uso")
@@ -440,7 +444,8 @@ def _quantidade_escritorio(f: Ferro) -> str:
 def texto_faixa_escritorio(f: Ferro) -> str:
     from estructo.desenho.ferros import texto_bitola
     fx = faixa_de(f)
-    return f"{_quantidade_escritorio(f)} N{f.marca} C/{texto_bitola(fx.espacamento * 100)}"
+    s = "NERV" if f.por_nervura else texto_bitola(fx.espacamento * 100)
+    return f"{_quantidade_escritorio(f)} N{f.marca} C/{s}"
 
 
 def barra_real(f: Ferro):
@@ -471,6 +476,8 @@ def texto_chamada(f: Ferro, convencao: str = "externas", formato: str = "") -> s
     if formato in (FORMATO_ESCRITORIO, FORMATO_LAJE):
         fx = faixa_de(f)
         s = f" C/{texto_bitola(fx.espacamento * 100)}" if fx is not None else ""
+        if fx is not None and f.por_nervura:
+            s = " C/NERV"
         cc = "VAR" if getattr(f, "comprimento_variavel", False) else f"{c:d}"
         return f"{_quantidade_escritorio(f)} N{f.marca} ø {texto_bitola(f.bitola)}{s} C={cc}"
     if formato == FORMATO_FAMILIA:

@@ -72,17 +72,9 @@ from estructo_ui.ribbon import ABAS, COMANDO_MODIFICAR, CONTEXTO_DO_COMANDO, ETA
 
 # capturas (pedido de 11/11/2026; J.19, pedido de 19h22: os modos do AutoCAD): ícone de cada modo, os que têm botão na
 # barra de estado (os demais ficam na lista e na caixa de configuração) e os ligados de fábrica
-ICONES_CAPTURA = {"Extremidade": "snap_extremo", "Ponto médio": "snap_medio", "Centro": "snap_centro",
-                  "Centro geométrico": "snap_centro_geometrico", "Nó": "snap_no", "Quadrante": "snap_quadrante",
-                  "Interseção": "snap_intersecao", "Extensão": "snap_extensao", "Inserção": "snap_insercao",
-                  "Perpendicular": "snap_perpendicular", "Tangente": "snap_tangente", "Mais próximo": "snap_proximo",
-                  "Interseção aparente": "snap_intersecao_aparente", "Paralelo": "snap_paralelo",
-                  "No eixo": "snap_eixo", "Ortogonal": "ortogonal"}
-NOMES_CAPTURA = {t: ("Ortogonal (F8)" if t == "Ortogonal" else t) for t in ICONES_CAPTURA}
-CAPTURAS_NA_BARRA = ("Extremidade", "Ponto médio", "Interseção", "Perpendicular", "Mais próximo", "No eixo",
-                     "Ortogonal")
-CAPTURAS_PADRAO = ("Extremidade", "Inserção", "Centro", "Centro geométrico", "Quadrante", "Nó", "Interseção",
-                   "No eixo")
+from estructo_ui.capturas_comuns import (  # noqa: E402,F401 — os mesmos modos no editor de armaduras
+    CAPTURAS_NA_BARRA, CAPTURAS_PADRAO, ICONES_CAPTURA, NOMES_CAPTURA,
+)
 LINHAS_DICA = 1                     # dica da barra de comando numa linha (21/11/2026; antes 3, pedido de 11/11)
 # J.3g: formas temporárias da aba Desenho (comando da planta → nome na barra de estado)
 FORMAS_DESENHO = {"polilinha": ("Polilinha", "clique os vértices; clicar no primeiro fecha (Esc encerra)"),

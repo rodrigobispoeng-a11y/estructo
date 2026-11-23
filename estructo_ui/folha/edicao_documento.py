@@ -172,10 +172,11 @@ OPCOES_FERRO = ("bitola", "aco", "marca", "quantidade", "gancho_inicio", "gancho
                 "pino")
 
 
+from estructo_ui.folha.capturas_editor import CapturasEditor  # noqa: E402
 from estructo_ui.folha.edicao_laje import EdicaoLaje  # noqa: E402
 
 
-class EdicaoDocumento(EdicaoLaje):
+class EdicaoDocumento(CapturasEditor, EdicaoLaje):
     """Mixin de um QDialog com `self.vista` (VistaDocumento). `montar_edicao` põe as barras no layout da janela."""
     TITULO_CONFIRMAR = "Editor de detalhe"
 
@@ -282,7 +283,11 @@ class EdicaoDocumento(EdicaoLaje):
 
         self.pedido = QLabel("Selecionar")
         self.pedido.setObjectName("pedidoComando")
-        coluna.addWidget(self.pedido)
+        # pedido do comando à esquerda e as capturas do modelador à direita (Eng. Rodrigo, 23/11/2026)
+        linha_pedido = QHBoxLayout()
+        linha_pedido.addWidget(self.pedido, 1)
+        self.montar_capturas(linha_pedido)
+        coluna.addLayout(linha_pedido)
         self.mensagem = QLabel("")
         self.mensagem.setObjectName("mensagemEditorDetalhe")
         self.mensagem.setWordWrap(True)

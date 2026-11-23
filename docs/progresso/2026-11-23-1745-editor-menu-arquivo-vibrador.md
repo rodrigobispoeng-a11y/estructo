@@ -22,3 +22,8 @@ Pedidos do Eng. Rodrigo (23/11/2026).
 - Rascunho de viga/pilar sem elemento do modelo: as ferramentas do grupo do elemento (furo, alojamento...) pedem o
   elemento ligado e avisam.
 - Flecha e fissuração fora do processamento usam o padrão do vibrador (ver D-522).
+
+## Ortogonal e snaps (17h40 UTC)
+- Barra de capturas do modelador no editor (mesmos modos, ícones e botões, lista com todos e «Configurar capturas…");
+  F8/F10 alternam o Ortogonal. O estado é o mesmo da janela principal (`definir_capturas`). Constantes comuns em
+  `estructo_ui/capturas_comuns.py`. Testes: `tests/test_capturas_editor.py`. Captura: `docs/capturas/editor-capturas.png`.

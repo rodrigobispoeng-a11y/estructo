@@ -165,6 +165,7 @@ class VistaDocumento(VistaDesenho2D):
     pedidoMudou = Signal(str)            # P.2a: a dica da barra de comando ("" = Selecionar)
     ferroDuploClique = Signal(str)       # id do ferro: abre a janela «Editar ferro» com a forma real (22/11/2026)
     textoDuploClique = Signal(str)       # id do texto: editar o texto, como um texto comum (23/11/2026)
+    snapsMudaram = Signal(object)        # F8/F10 trocou o Ortogonal: a barra de capturas do editor acompanha
     duplicarPedido = Signal(str)         # id do ferro: «Duplicar» no botão direito (23/11/2026 13h00)
     # pedido de 16/11/2026: na tela dos editores de desenho, o esquema do CAD (fundo preto e as cores ACI dos níveis,
     # sem inverter); as fôrmas (Ctrl+P), o PDF e a folha seguem como estão
@@ -1015,6 +1016,15 @@ class VistaDocumento(VistaDesenho2D):
         self.marcas_pre = self._itens_da_marca(ids, self.ALFA_PRE)
         self.pre_selecionado = ids if self.marcas_pre else ()
 
+    # --- capturas: os mesmos modos e o Ortogonal do modelador (pedido do Eng. Rodrigo, 23/11/2026) ---------------
+    def definir_snaps(self, ligados) -> None:
+        self.snaps_ligados = {t for t in sn.normalizar_ativos(ligados) if t in sn.TIPOS_SNAP}
+        self.linhas_adquiridas = ()
+
+    def alternar_ortogonal(self) -> None:
+        self.snaps_ligados = set(self.snaps_ligados) ^ {"Ortogonal"}
+        self.snapsMudaram.emit(set(self.snaps_ligados))
+
     def referencias_perto(self, cursor):
         """Referências dos objetos cuja caixa fica a até o raio de snap do cursor, mais as temporárias (P.1e3)."""
         r = self.raio_snap_px / self._escala
@@ -1059,6 +1069,8 @@ class VistaDocumento(VistaDesenho2D):
             self.desfazer_ponto()
         elif evento.key() == Qt.Key.Key_C and self.ferramenta is not None and not ctrl:
             self.fechar_ferramenta()
+        elif evento.key() in (Qt.Key.Key_F8, Qt.Key.Key_F10):    # como no modelador (23/11/2026)
+            self.alternar_ortogonal()
         elif evento.key() == Qt.Key.Key_Escape:
             if self.ferramenta is not None:
                 self.ativar_selecionar()

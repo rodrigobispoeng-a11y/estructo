@@ -11,7 +11,7 @@ from __future__ import annotations
 import copy
 
 from estructo.desenho import documento as dd
-from estructo.desenho.arvore_detalhes import PASTA_DO_TIPO, PASTAS_DO_EDIFICIO
+from estructo.desenho.arvore_detalhes import PASTA_DO_TIPO, PASTAS_DO_EDIFICIO, e_contencao, pasta_efetiva
 
 # formato do desenho → tipo do documento (o conjunto de ferramentas do editor vem do tipo)
 FORMATOS: dict[str, str] = {
@@ -64,6 +64,11 @@ def pasta_padrao(tipo: str) -> str:
     return PASTA_DO_TIPO.get(tipo, "desenhos")
 
 
+def pasta_fixa(doc) -> str | None:
+    """Arrimos e contenções vão sempre para Contenções (Eng. Rodrigo, 23/11/2026): a pasta não se escolhe."""
+    return "contencoes" if e_contencao(doc) else None
+
+
 def pasta_do_edificio(pasta: str) -> bool:
     """Pilares, fundações e contenções ficam nas pastas do edifício (sem pavimento), como na árvore."""
     return pasta in PASTAS_DO_EDIFICIO
@@ -73,6 +78,7 @@ def para_salvar(doc: dd.DocumentoDesenho, nome: str, pavimento_id: str, pasta: s
                 copia: bool = False) -> dd.DocumentoDesenho:
     """O documento pronto para entrar no projeto: nome, pavimento e pasta escolhidos (pasta do edifício: sem
     pavimento). `copia` (Salvar como): outro id e o ciclo de verificação recomeça."""
+    pasta = pasta_fixa(doc) or pasta
     if pasta not in PASTAS:
         raise ValueError(f"pasta desconhecida: {pasta}")
     if not nome.strip():
@@ -97,6 +103,6 @@ def documentos_para_abrir(edificio) -> list[tuple[str, str, str, str]]:
     nomes = {p.id: p.nome for p in edificio.pavimentos}
     saida = []
     for d in edificio.documentos:
-        pasta = getattr(d, "pasta", "") or pasta_padrao(d.tipo)
+        pasta = pasta_efetiva(d)
         saida.append((d.id, d.nome or "(sem nome)", nomes.get(d.pavimento_id, "Edifício"), PASTAS.get(pasta, pasta)))
     return sorted(saida, key=lambda x: (x[2], x[3], chave_natural(x[1])))

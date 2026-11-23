@@ -53,9 +53,11 @@ def validar_parametros(p: el.ParametrosEscada) -> list[str]:
         erros.append("espacamento_reforco: espaçamento entre 5 e 50 cm")
     if not 0.20 <= p.perna_reforco <= 2.00:
         erros.append("perna_reforco: entre 0,20 e 2,00 m")
-    for nome in ("bitola_transversal", "bitola_patamar"):
+    for nome in ("bitola_transversal", "bitola_patamar", "bitola_estribo", "bitola_porta_estribo"):
         if getattr(p, nome) not in BITOLAS_MM:
             erros.append(f"{nome}: bitola fora da NBR 7480 ({getattr(p, nome)})")
+    if not 0.05 <= p.espacamento_estribo <= 0.50:
+        erros.append("espacamento_estribo: espaçamento entre 5 e 50 cm")
     if not 0.05 <= p.espacamento_patamar <= 0.50:
         erros.append("espacamento_patamar: espaçamento entre 5 e 50 cm")
     if not 0.10 <= p.ancoragem_laje <= 2.00:

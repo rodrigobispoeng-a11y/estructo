@@ -55,7 +55,8 @@ class _Desenho:
         self.t = self.f.t
         self.pecas = {p.familia: p for p in arm.pecas}
         self.faixas: dict[str, list] = {}
-        self.plissada = not isinstance(arm, el.ArmacaoEscada)     # D-542: plissada pela rotina (escada_plissada)
+        self.viga = es.tipo(escada) in ("Espinha de peixe", "Balanço")   # D-543: viga inclinada (escada_viga)
+        self.plissada = not self.viga and not isinstance(arm, el.ArmacaoEscada)   # D-542: plissada pela rotina
         self.rotina = any(p.pontos for p in arm.pecas)       # D-541: barras pela rotina de escadas (com apoios)
 
     # ------------------------------------------------------------------ planta
@@ -73,14 +74,19 @@ class _Desenho:
         # cotas (23/11, pedido do Eng. Rodrigo): o texto da cota fica do lado da peça, então a linha vai a 2,5 t para
         # sobrar 1 t entre o texto e a geometria; a largura de cada degrau em cadeia e o comprimento total por fora
         sk = es.inicios_dos_pisos(e)
+        # D-543: no balanço a viga lateral fica ao lado dos degraus; as cotas saem da face de fora dela
+        fv = es.faixa_da_viga(e) if es.tipo(e) == "Balanço" else None
+        yb_ = min(-b / 2, fv[0]) if fv else -b / 2
         for s0, s1 in zip(sk[:-1], sk[1:]):
             if s1 - s0 > 1e-6:
-                f.cota((s0, -b / 2), (s1, -b / 2), (0.0, -1.0), 2.5 * t, s1 - s0)
-        f.cota((0.0, -b / 2), (L, -b / 2), (0.0, -1.0), 5.0 * t, L)
+                f.cota((s0, yb_), (s1, yb_), (0.0, -1.0), 2.5 * t, s1 - s0)
+        f.cota((0.0, yb_), (L, yb_), (0.0, -1.0), 5.0 * t, L)
         f.cota((L, -b / 2), (L, b / 2), (1.0, 0.0), 2.5 * t, b)
+        if fv:
+            f.cota((L, fv[0]), (L, fv[1]), (1.0, 0.0), 2.5 * t, fv[1] - fv[0])
         self._perna_seta = perna * math.cos(math.radians(30))
         ya, yb = -b / 2 + c, b / 2 - c
-        if self.plissada:
+        if self.plissada or self.viga:
             pass                                        # a rotina da plissada não tem faixas na planta (D-542)
         elif self.rotina:
             # D-541: cada faixa no meio do trecho da barra dentro do lance (o reforço a 4/5 do dele, para não cair
@@ -361,7 +367,7 @@ class _Desenho:
         f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
             pontos=pts, bitola=peca.bitola, aco="50A" if peca.bitola >= 6.3 else "60A", marca=peca.marca,
             faixa=faixa, quantidade=peca.quantidade, comprimento_cm=peca.comprimento_cm, arcos=[],   # cantos vivos
-            espacamento_chamada=peca.espacamento, chamada_trecho=best,
+            espacamento_chamada=peca.espacamento or None, chamada_trecho=best, grupos=getattr(peca, "grupos", 1),
             # reforço do negativo: a chamada ACIMA do ferro, por cima da medida do trecho (pedido de 23/11/2026)
             chamada_abaixo_mm=(-2.5 if horizontal else 3.5) * TEXTO_MM)))
         xs, ys = [q[0] for q in pts], [q[1] for q in pts]
@@ -372,7 +378,10 @@ class _Desenho:
         ang0 = _legivel(math.atan2(b0[1] - a0[1], b0[0] - a0[0]))
         dch = (-2.5 if horizontal else 3.5) * TEXTO_MM * f.mm
         m0 = ((a0[0] + b0[0]) / 2 + math.sin(ang0) * dch, (a0[1] + b0[1]) / 2 - math.cos(ang0) * dch)
-        rot = f"{peca.quantidade} N{peca.marca} ø {peca.bitola:g} C/{peca.espacamento * 100:g} C={peca.comprimento_cm}"
+        g_ = getattr(peca, "grupos", 1)
+        q_ = f"{g_}x{peca.quantidade // g_}" if g_ > 1 else f"{peca.quantidade}"
+        s_ = f" C/{peca.espacamento * 100:g}" if peca.espacamento else ""
+        rot = f"{q_} N{peca.marca} ø {peca.bitola:g}{s_} C={peca.comprimento_cm}"
         oc.reservar(rot, (m0[0] + math.sin(ang0) * t / 2, m0[1] - math.cos(ang0) * t / 2), ang0)
         for _k, a, b in segs:
             ang = _legivel(math.atan2(b[1] - a[1], b[0] - a[0]))
@@ -473,6 +482,9 @@ def documento(escada, arm: el.ArmacaoEscada, escala: int = ESCALA, apoios=()) ->
     d = _Desenho(escada, arm, escala, apoios)
     f, t = d.f, d.t
     vao = VAO * t
+    if d.viga:
+        from estructo.aplicacoes import escada_viga_desenho as evd
+        return evd.documento(d, escada, arm, escala)
     if d.plissada:
         from estructo.aplicacoes import escada_plissada_desenho as epd
         return epd.documento(d, escada, arm, escala)

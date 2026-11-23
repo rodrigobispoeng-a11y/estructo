@@ -1,0 +1,144 @@
+"""D-543: armação das escadas com VIGA INCLINADA, espinha de peixe (viga central, degraus em balanço dos dois lados) e
+balanço (viga lateral, degraus em balanço de um lado), pelas regras de detalhamento da rotina de escadas do Eng. Rodrigo
+estendidas (pedido de 23/11/2026 20h43 UTC: «em seguida extrapole essas regras de detalhamento para as escadas espinha
+de peixe e escada em balanço com viga lateral»). A rotina (lisa.lsp e plissada.lsp 1.9) não tem esses tipos. Sem Qt.
+
+Regras (hipóteses da D-543, a validar):
+- a viga inclinada é a laje da lisa com h = h_v e largura b_v: a principal, a negativa do pé, a chegada e o reforço saem
+  de `escada_lisa._armar_com_apoios` com o topo da viga (`escadas.topo_da_viga_no_pe`) no lugar da linha dos cantos dos
+  degraus (deslocamento `delta`); a quantidade de cada uma é a da rotina na largura da viga, q = 1 + ⌈(b_v − 2c)/s⌉;
+  nos patamares a viga segue com a mesma seção até o apoio, como a laje da lisa;
+- a distribuição da lisa vira estribo fechado (b_v − 2c) × (h_v − 2c), comprimento da plissada
+  ⌈2(a + b) + 2·máx(5 cm; 0,5ø) − 0,05⌉ e quantidade 1 + ⌈(ℓ − 2c)/s⌉ no comprimento inclinado ℓ = L / cos α;
+- porta-estribos: 2 barras no topo da viga, de apoio a apoio, ganchos de h_v − 2c para baixo (como a negativa);
+- cada degrau: a negativa por cima, 1 + ⌈(p − 2c)/s⌉ barras por degrau, de ponta a ponta com ganchos de placa − 2c
+  (espinha) ou da ponta livre até a face de trás da viga − c, com perna para baixo de máx(placa − 2c; ℓb − (b_v − c))
+  limitada à altura da viga (balanço); a distribuição embaixo dela, máx(1, ⌊(b − 2c)/s⌋) barras retas de p − 2c por
+  degrau (a regra dos círculos da rotina);
+- comprimentos: soma dos trechos arredondados para cima (esc:compr-tqs); degraus e estribos agrupados «n×q».
+Sem patamar, sem piso de ajuste e sem desnível manual da viga (fora do arranjo, como na lisa).
+"""
+from __future__ import annotations
+
+import dataclasses
+import math
+from dataclasses import dataclass, field
+
+from estructo.aplicacoes import escada_lisa as el
+from estructo.aplicacoes.escada_plissada import PosicaoPlissada, _comp_estribo
+from estructo.modelo import escadas as es
+
+
+@dataclass
+class ArmacaoViga:
+    nome: str
+    tipo: str
+    largura: float          # m, dos degraus
+    espessura: float        # m, da placa do degrau (ou o espelho no degrau maciço)
+    cobrimento: float
+    vao: float
+    subida: float
+    pecas: list = field(default_factory=list)
+    geo: dict = field(default_factory=dict)
+
+    def peca(self, familia: str) -> PosicaoPlissada:
+        return next(p for p in self.pecas if p.familia == familia)
+
+
+def _trechos_cm(pts) -> int:
+    return sum(el._trechos(pts))
+
+
+def armar(escada, cobrimento: float, par: el.ParametrosEscada, apoios, fck: float = 20.0) -> ArmacaoViga:
+    tipo = es.tipo(escada)
+    if not apoios:
+        raise el.ForaDoArranjo(f"{escada.nome}: a escada de {tipo.lower()} precisa dos apoios no corte (D-543)")
+    if any(abs(d) > 1e-9 for d in es.desniveis_da_viga(escada)):
+        raise el.ForaDoArranjo(f"{escada.nome}: viga com desnível manual ainda não tem arranjo (D-543)")
+    c = float(cobrimento)
+    bv, hv = float(escada.viga_b), es.altura_da_viga(escada)
+    b, e, p = float(escada.largura), float(escada.espelho), float(escada.piso)
+    placa = es.espessura_do_degrau(escada)
+    if bv - 2 * c <= 0 or hv - 2 * c <= 0 or placa - 2 * c <= 0:
+        raise el.ForaDoArranjo(f"{escada.nome}: viga ou degrau menor que dois cobrimentos")
+    delta = es.topo_da_viga_no_pe(escada, 0.0)
+    pseudo = dataclasses.replace(escada, tipo="Lisa", espessura=hv, largura=bv)
+    viga = el._armar_com_apoios(pseudo, c, par, tuple(apoios), fck, delta)
+    r = viga.rotina
+    u = viga.um_sobre_cos
+    tg = math.sqrt(max(u * u - 1.0, 0.0))
+    L, n = viga.vao, es.numero_de_espelhos(escada)
+    s_k = es.inicios_dos_pisos(escada)
+    pecas: list[PosicaoPlissada] = []
+
+    def nova(fam, phi, s_, q, comp, pts, grupos=1):
+        pecas.append(PosicaoPlissada(len(pecas) + 1, fam, phi, s_, q, int(comp),
+                                     tuple((round(x, 6), round(z, 6)) for x, z in pts), grupos))
+
+    # viga: as barras da lisa (sem a distribuição), na ordem da rotina, com os porta-estribos depois da principal
+    a = r["a"]
+    hk = hv - 2 * c
+    y1, y4 = r["topo_i"] - a, r["ne"] - a
+    xa, xb = viga.peca("inferior").pontos[0][0], viga.peca("inferior").pontos[-1][0]
+
+    def yT(x):                                         # eixo dos porta-estribos, a `a` do topo da viga
+        return delta + x * tg - a * u
+
+    def xT(y):
+        return (y - delta + a * u) / tg
+
+    ini = (xa, y1) if xT(y1) >= xa else (xa, yT(xa))
+    fim = (xb, y4) if xT(y4) <= xb else (xb, yT(xb))
+    pe_pts = [ini]
+    if xT(y1) > xa:
+        pe_pts.append((xT(y1), y1))
+    if xT(y4) < xb:
+        pe_pts.append((xT(y4), y4))
+    pe_pts.append(fim)
+    pe_pts = [(ini[0], ini[1] - hk)] + pe_pts + [(fim[0], fim[1] - hk)]
+    for pc in viga.pecas:
+        if pc.familia == "distribuicao":
+            continue
+        nova({"chegada": "viga chegada", "inferior": "viga inferior", "negativa": "viga negativa",
+              "reforco": "viga reforço"}[pc.familia], pc.bitola, 0.0, pc.quantidade, pc.comprimento_cm, pc.pontos)
+        if pc.familia == "inferior":
+            nova("viga porta-estribo", par.bitola_porta_estribo, 0.0, 2, _trechos_cm(pe_pts), pe_pts)
+    # estribos da viga
+    fe, se = par.bitola_estribo, par.espacamento_estribo
+    ae, be = (bv - 2 * c) * 100.0, (hv - 2 * c) * 100.0
+    q_est = el._qtd_rotina(L * u - 2 * c, se)
+    ret = [(0.0, 0.0), (bv - 2 * c, 0.0), (bv - 2 * c, hv - 2 * c), (0.0, hv - 2 * c)]
+    nova("estribo viga", fe, se, q_est, _comp_estribo(ae, be, fe), ret)
+    # degraus (seção B-B no meio do degrau do meio, y na largura, + à esquerda da subida; z do corte A-A)
+    km = (n - 1) // 2
+    sm = 0.5 * (s_k[km] + s_k[km + 1])
+    T = (km + 1) * e
+    zt = delta + sm * tg                                # topo da viga na seção (vertical)
+    zb = zt - hv * u
+    fn, sn = par.bitola_negativa, par.espacamento_negativa
+    fd, sd = par.bitola_distribuicao, par.espacamento_distribuicao
+    ad = c + fn / 2000.0
+    hkd = placa - 2 * c
+    faixa = es.faixa_da_viga(escada)
+    yv0, yv1 = faixa
+    if tipo == "Espinha de peixe":
+        dg = [(-b / 2 + c, T - ad - hkd), (-b / 2 + c, T - ad), (b / 2 - c, T - ad), (b / 2 - c, T - ad - hkd)]
+    else:
+        lb = el.lb_cm(fck, fn) / 100.0
+        disp = (T - ad) - (zb + c)
+        perna = min(disp, max(hkd, lb - (bv - c)))
+        if yv0 >= b / 2 - 1e-9:                         # viga à esquerda (+y)
+            ya, yb = -b / 2 + c, yv1 - c
+        else:                                           # viga à direita (−y)
+            ya, yb = b / 2 - c, yv0 + c
+        dg = [(ya, T - ad - hkd), (ya, T - ad), (yb, T - ad), (yb, T - ad - perna)]
+    q_d = el._qtd_rotina(p - 2 * c, sn)
+    nova("degrau negativa", fn, sn, q_d * (n - 1), _trechos_cm(dg), dg, n - 1)
+    k_dist = el._n_pontos(b - 2 * c, sd)
+    nova("degrau distribuição", fd, sd, k_dist * (n - 1), el._ceil_rotina((p - 2 * c) * 100.0),
+         [(0.0, 0.0), (p - 2 * c, 0.0)], n - 1)
+    arm = ArmacaoViga(escada.nome, tipo, b, placa, c, L, viga.subida, pecas)
+    arm.geo = {"rotina": r, "delta": delta, "tg": tg, "u": u, "bv": bv, "hv": hv, "faixa": (yv0, yv1), "s_k": s_k,
+               "e": e, "p": p, "n": n, "km": km, "sm": sm, "T": T, "zt": zt, "zb": zb, "q_degrau": q_d,
+               "k_dist": k_dist, "ad": ad, "espelho": es.com_espelho(escada)}
+    return arm

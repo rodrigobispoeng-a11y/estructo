@@ -1,0 +1,88 @@
+"""D-543: espinha de peixe e balanço com viga lateral pelas regras da rotina de escadas estendidas (`escada_viga`).
+
+Oráculo à mão (caso padrão da plissada, h da placa = 8 cm, c = 2,5 cm, b = 115, p = 30, e = 17,5, 9 espelhos, viga
+20 × 40, patamares com viga nas duas pontas):
+- estribo da viga 15 × 35: 2(15 + 35) + 2·máx(5; 0,315) = 110 → C = 110; ℓ = 240 · √(1 + (17,5/30)²) = 277,85 cm;
+  q = 1 + ⌈(277,85 − 5)/15⌉ = 1 + ⌈18,19⌉ = 20;
+- negativa do degrau, espinha: 3 + (115 − 5) + 3 = 116 (ganchos 8 − 5 = 3); 1 + ⌈(30 − 5)/15⌉ = 3 por degrau, 8 degraus:
+  8x3 (24 barras);
+- negativa do degrau, balanço à esquerda: da ponta livre (−55) à face de trás da viga − c (57,5 + 20 − 2,5 = 75): 130;
+  ℓb ø8, fck 25 (NBR 6118:2023, 9.4.2.4): fctd = 0,21·25^(2/3)/1,4 = 1,282 MPa, fbd = 2,25·1,282 = 2,885 MPa,
+  ℓb = 0,8/4 · 434,8/2,885 = 30,1 → 31 cm; perna = 31 − (20 − 2,5) = 13,5 → 14; C = 3 + 130 + 14 = 147;
+- distribuição do degrau: máx(1, ⌊110/20⌋) = 5 por degrau, 40 barras de 25 (30 − 5);
+- viga: 2 barras em cada posição (1 + ⌈(20 − 5)/15⌉ = 2), porta-estribos 2.
+"""
+from __future__ import annotations
+
+import dataclasses
+
+import pytest
+
+from estructo.aplicacoes import escada_aplicacao as ea
+from estructo.aplicacoes import escada_lisa as el
+
+import test_escada_plissada_d542 as tp
+
+
+def _caso(tipo, cs=None, **extra):
+    esc, ap, par, c = tp._caso(cs or {"ai": 0, "as": 0})
+    return dataclasses.replace(esc, tipo=tipo, espessura=0.08, **extra), ap, par, c
+
+
+def _p(arm, fam):
+    return arm.peca(fam)
+
+
+def test_espinha_a_mao():
+    esc, ap, par, c = _caso("Espinha de peixe")
+    arm = el.armar(esc, c, par, ap, 25.0)
+    est = _p(arm, "estribo viga")
+    assert (est.quantidade, est.comprimento_cm, est.bitola) == (20, 110, 6.3)
+    ng = _p(arm, "degrau negativa")
+    assert (ng.grupos, ng.quantidade, ng.comprimento_cm) == (8, 24, 116)
+    ds = _p(arm, "degrau distribuição")
+    assert (ds.grupos, ds.quantidade, ds.comprimento_cm) == (8, 40, 25)
+    assert _p(arm, "viga inferior").quantidade == 2 and _p(arm, "viga porta-estribo").quantidade == 2
+    assert [p.marca for p in arm.pecas] == list(range(1, len(arm.pecas) + 1))
+
+
+def test_balanco_a_mao():
+    esc, ap, par, c = _caso("Balanço")
+    ng = _p(el.armar(esc, c, par, ap, 25.0), "degrau negativa")
+    assert ng.comprimento_cm == 147
+    assert [round(x * 100, 1) for x, _z in ng.pontos] == [-55.0, -55.0, 75.0, 75.0]
+
+
+def test_viga_igual_a_lisa_com_o_topo_deslocado():
+    """Espinha com espelho: o topo da viga é a linha dos cantos dos degraus (delta = 0), então a principal da viga é a
+    da lisa com h = h_v e b = b_v."""
+    esc, ap, par, c = _caso("Espinha de peixe", degraus_com_espelho=True)
+    arm = el.armar(esc, c, par, ap, 25.0)
+    lisa = el.armar(dataclasses.replace(esc, tipo="Lisa", espessura=0.40, largura=0.20), c, par, ap, 25.0)
+    assert _p(arm, "viga inferior").pontos == lisa.peca("inferior").pontos
+
+
+@pytest.mark.parametrize("tipo,extra", [("Espinha de peixe", {}), ("Balanço", {}),
+                                        ("Balanço", {"lado_viga": "Direito"})])
+def test_documento(tipo, extra):
+    from estructo.desenho import ferro_desenho as fdz
+    from estructo.desenho import relacao_ferros as rf
+    esc, ap, par, c = _caso(tipo, **extra)
+    doc = ea.novo(ea.DadosEscada(esc, c, par, 1, ap, 25.0))
+    arm = el.armar(esc, c, par, ap, 25.0)
+    textos = []
+    for o in doc.objetos:
+        if o.ferro is not None:
+            rep = fdz.representacao(o.ferro, doc.escala, fdz.FORMATO_ESCRITORIO)
+            textos += [t.texto for t in rep.textos if " C=" in t.texto]
+    assert len(textos) == len(arm.pecas)
+    ps = rf.posicoes(doc, "E1")
+    assert sum(p.quantidade for p in ps) == sum(p.quantidade for p in arm.pecas)
+    titulos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
+    assert "Corte A-A" in titulos and "Corte B-B" in titulos
+
+
+def test_sem_apoios_fica_fora_do_arranjo():
+    esc, _ap, par, c = _caso("Espinha de peixe")
+    with pytest.raises(el.ForaDoArranjo):
+        el.armar(esc, c, par, (), 25.0)

@@ -15,6 +15,7 @@ from estructo.aplicacoes.sapata_desenho import _Folha
 
 import test_escada_plissada_d542 as tp
 import test_escada_rotina_d541 as tl
+import test_escada_viga_d543 as tv
 
 
 def _docs():
@@ -24,6 +25,9 @@ def _docs():
     for cs, _ch in tl.ROTINA:
         esc, ap, par, c, fck = tl._caso(cs)
         yield "lisa", cs, esc, ea.novo(ea.DadosEscada(esc, c, par, 1, ap, fck))
+    for tipo, extra in (("Espinha de peixe", {}), ("Balanço", {}), ("Balanço", {"lado_viga": "Direito"})):
+        esc, ap, par, c = tv._caso(tipo, **extra)
+        yield tipo, extra, esc, ea.novo(ea.DadosEscada(esc, c, par, 1, ap, 25.0))
 
 
 DOCS = list(_docs())

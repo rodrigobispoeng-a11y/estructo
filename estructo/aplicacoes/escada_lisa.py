@@ -67,6 +67,12 @@ class ParametrosEscada:
     espacamento_patamar: float = 0.15      # m (sp)
     ancoragem_laje: float = 0.50           # m, ancoragem na laje de piso (la)
     perna_viga: float = 0.15               # m, perna das pontas dentro da viga (lg)
+    # espinha de peixe e balanço (D-543, as regras da lisa e da plissada estendidas): a viga inclinada leva a principal,
+    # a negativa e a chegada da lisa (fi, si), porta-estribos e estribos fechados; os degraus, a negativa (fn, sn) por
+    # cima e a distribuição (fd, sd) embaixo dela
+    bitola_estribo: float = 6.3            # mm
+    espacamento_estribo: float = 0.15      # m
+    bitola_porta_estribo: float = 6.3      # mm, 2 barras no topo da viga
 
 
 @dataclass(frozen=True)
@@ -163,6 +169,9 @@ def armar(escada, cobrimento: float, par: ParametrosEscada = ParametrosEscada(),
     if es.tipo(escada) == "Plissada":                    # rotina de escadas, plissada.lsp (D-542)
         from estructo.aplicacoes import escada_plissada as ep
         return ep.armar(escada, cobrimento, par, tuple(apoios))
+    if es.tipo(escada) in ("Espinha de peixe", "Balanço"):    # as regras da rotina estendidas (D-543)
+        from estructo.aplicacoes import escada_viga as ev
+        return ev.armar(escada, cobrimento, par, tuple(apoios), 20.0 if fck is None else float(fck))
     if apoios:
         vi, ti, _li = _apoios_da_ponta(apoios, "Início")
         vf, tf, _lf = _apoios_da_ponta(apoios, "Fim")
@@ -171,12 +180,15 @@ def armar(escada, cobrimento: float, par: ParametrosEscada = ParametrosEscada(),
     return _armar_partida(escada, cobrimento, par)
 
 
-def _armar_com_apoios(escada, cobrimento, par, apoios, fck) -> ArmacaoEscada:
+def _armar_com_apoios(escada, cobrimento, par, apoios, fck, delta: float = 0.0) -> ArmacaoEscada:
     """A rotina de escadas do Eng. Rodrigo (lisa.lsp 1.9, esc:lisa-geom e esc:lisa-desenha, D-541), em (s, z) do corte
     A-A: s em projeção a partir do pé, z = 0 no piso do pé; a linha dos cantos internos dos degraus é z = s·tg α.
 
     Patamar da rotina = laje do piso entre o lance e a viga (ou sem viga) na ponta; o de cima só quando cabe pela
-    conferência da rotina (xs + c + 5 cm ≤ fim), senão o lance vai direto à viga."""
+    conferência da rotina (xs + c + 5 cm ≤ fim), senão o lance vai direto à viga.
+
+    `delta` (m): a face de cima do lance em z = s·tg α + delta (0 na lisa; a viga inclinada da espinha de peixe e do
+    balanço, `escada_viga`, D-543, tem o topo deslocado da linha dos cantos)."""
     base = _armar_partida(escada, cobrimento, par)
     h, b, c, L, u = base.espessura, base.largura, base.cobrimento, base.vao, base.um_sobre_cos
     tg = math.sqrt(max(u * u - 1.0, 0.0))
@@ -197,22 +209,22 @@ def _armar_com_apoios(escada, cobrimento, par, apoios, fck) -> ArmacaoEscada:
     L2 = 0.0
     if lf and (vf is None or vf.s0 > L + 1e-6):
         L2 = (vf.s0 if vf is not None else max(x.s1 for x in lf)) - L
-    xs = (ne - h + h * u) / tg                          # quebra superior (face inferior)
+    xs = (ne - h + h * u - delta) / tg                          # quebra superior (face inferior)
     temPS = L2 > 1e-6 and (vf is None or xs + c + 0.05 <= L + L2 + 1e-9)
     if not temPS:
         L2 = 0.0
     x0 = -L1                                            # x = 0 da rotina
     Xe = L + L2 if temPS else max(L, vf.s0 if vf is not None else L)
-    xi = (topo_i - h + h * u) / tg                      # quebra inferior (face inferior)
+    xi = (topo_i - h + h * u - delta) / tg                      # quebra inferior (face inferior)
 
     def yI(s):                                          # eixo da armadura inferior
-        return s * tg - (h - a) * u
+        return s * tg + delta - (h - a) * u
 
     def xI(y):
-        return (y + (h - a) * u) / tg
+        return (y - delta + (h - a) * u) / tg
 
     def xT(y, prof=a):                                  # eixo da armadura superior (a `prof` da face de cima)
-        return (y + prof * u) / tg
+        return (y - delta + prof * u) / tg
 
     def polar(p, ang, dist):
         return (p[0] + dist * math.cos(ang), p[1] + dist * math.sin(ang))

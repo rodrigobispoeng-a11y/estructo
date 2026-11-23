@@ -48,8 +48,10 @@ o agente prepara o material, registra a entrada em `docs/progresso/` e termina a
   hipótese mais conservadora e marcá-la como tal no código e na memória de cálculo.
 - O TQS é a referência absoluta de análise e dimensionamento. Paridade só se declara com caso
   executado e comparado; nunca presumida.
-- Não decifrar arquivos proprietários do TQS: só formatos textuais documentados, DXF, e o Python
-  oficial da V25.
+- Arquivos do TQS (decisão do Eng. Rodrigo em 22/11/2026, substitui a proibição de decifrar binários): o texto
+  (LDF, LST, DXF, Python oficial da V25) é a fonte principal; arquivos binários do TQS podem ser lidos onde o texto
+  não cobre, só para leitura, sempre conferidos contra o texto quando houver, com o formato estudado registrado em
+  `docs/inventario/` e testes com arquivos sintéticos. Nunca gravar na pasta do TQS.
 
 ## O que nunca vai para este repositório
 

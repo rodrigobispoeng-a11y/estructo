@@ -865,7 +865,7 @@ elemento, detalhe, prancha e memorial.
 padrão de cada tipo de elemento no edifício-modelo e fluxo de emissão (13.6, G11A: folhas, lista de emissão,
 revisões). Não depende do G04 a G10.
 
-**Fontes aceitas** (CLAUDE.md: só formatos textuais documentados e DXF; nada de decifrar arquivo proprietário):
+**Fontes aceitas** (CLAUDE.md; desde 22/11/2026 o binário do TQS pode ser lido onde o texto não cobre, conferido contra o texto):
 - **LDF** das plantas (arquivo textual de fôrmas do Modelador Estrutural), já lido para o Mod-Padrão (K.7a, K.7b, D-98).
   É o caminho principal da geometria, porque traz nós, eixos, seções e situações exatas.
 - **DXF da planta de fôrmas** (F_2_2), lido pelas camadas do `LAYERST.DAT` de fôrmas (VIGAS, PILARES, NOMEPIL, EIXOS...)

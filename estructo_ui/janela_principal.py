@@ -6594,6 +6594,15 @@ class JanelaPrincipal(QMainWindow):
                 if la.resultado is not None and not isinstance(la.resultado, Exception)
                 and getattr(la.resultado, "escolha", None) is not None]
 
+    def lance_processado(self, edificio, pilar, lance_id: str):
+        """O `LanceProcessado` do lance (esforços, seção e solicitações do dimensionamento) para o «Verificar seção» e
+        os «Efeitos locais» do editor (22/11/2026); dimensiona antes, pelo processamento global, se ainda não há."""
+        proc = self.processamentos_pilares.get(edificio.id) or self.dimensionar_pilares(mostrar=False)
+        pp = proc.pilares.get(pilar.id) if proc is not None else None
+        if pp is None:
+            return None
+        return next((la for la in pp.lances if la.lance_id == lance_id), None)
+
     def alternativas_de_alojamento(self, edificio, pilar, lance_id: str) -> list:
         """Os alojamentos que atendem ao lance (`pilares.alojamento.alternativas`), calculados fora da linha da
         interface com a janela de espera."""

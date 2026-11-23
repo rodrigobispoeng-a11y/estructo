@@ -81,7 +81,10 @@ def ribbon_do_editor(extra=(), tipo_documento: str = ""):
                                  # ferro em corte com o croqui no lance, distribuição polar e estribo circular (22/11)
                                  g("ferro_em_corte", "Ferro em corte", "ferro_em_corte"),
                                  g("barras_em_circulo", "Barras em círculo", "barras_em_circulo"),
-                                 g("estribo_circular", "Estribo circular", "estribo_circular"))),)
+                                 g("estribo_circular", "Estribo circular", "estribo_circular"),
+                                 # verificação da seção como está no desenho e a interação N-Mx-My (22/11/2026)
+                                 g("verificar_secao", "Verificar seção", "verificar_secao"),
+                                 g("efeitos_locais", "Efeitos locais", "efeitos_locais"))),)
           if tipo_documento == "armadura_pilar" else ()),
     ))
     desenhar = AbaRibbon("Desenhar", (
@@ -154,6 +157,7 @@ class EdicaoDocumento:
                  "linha_em_ferro": self.linha_em_ferro, "renumerar": self.renumerar_ferros,
                  "opcoes_ferro": self.escolher_opcoes_ferro, "editar_ferro": self.editar_ferro_selecionado,
                  "escolher_alojamento": self.escolher_alojamento, "adicionar_grampo": self.adicionar_grampo,
+                 "verificar_secao": self.verificar_secao, "efeitos_locais": self.efeitos_locais,
                  **{f"extra{k}": acao for k, (_t, _n, acao) in enumerate(extra_desfazer)}}
         nomes_antigos = {"desfazer": "desfazerDetalhe", "refazer": "refazerDetalhe", "enquadrar": "enquadrarDetalhe",
                          "novo_nivel": "novoNivel", "renomear_nivel": "renomearNivel", "apagar_nivel": "apagarNivel",
@@ -536,6 +540,98 @@ class EdicaoDocumento:
             self.accept()
         return True
 
+    def secao_do_desenho(self, comando: str):
+        """(título, seção com as barras do desenho, lance processado) do lance escolhido; None (com a mensagem) se não
+        dá. As barras são as do desenho agora: as apagadas saem e as acrescentadas no editor entram."""
+        from dataclasses import replace
+
+        from estructo.aplicacoes import pilar_detalhe as pdt
+        from estructo.concreto.secao.geometria import Barra
+        from estructo.pilares import verificar_secao as vs
+        pilar = self.pilar_do_detalhe()
+        dono = self.parent()
+        if pilar is None or not hasattr(dono, "lance_processado"):
+            self.mensagem.setText(f"{comando}: o detalhe não é de um pilar do modelo")
+            return None
+        mapa = (self.vista.doc.aplicacao or {}).get("barras_secao") or {}
+        lances = {}
+        for v in sorted(mapa.values(), key=lambda v: v.get("base", 0.0)):
+            lances.setdefault(v["lance"], f"Lance até {v['nivel']}")
+        if not lances:
+            self.mensagem.setText(f"{comando}: o detalhe não tem a seção desenhada")
+            return None
+        itens = list(lances.items())
+        lance_id = itens[0][0] if len(itens) == 1 else self.perguntar_lance_grampo(itens, comando)
+        if lance_id is None:
+            return None
+        la = dono.lance_processado(self.edificio, pilar, lance_id)
+        if la is None or getattr(la.resultado, "escolha", None) is None:
+            self.mensagem.setText(f"{comando}: o lance de {pilar.nome} não foi dimensionado")
+            return None
+        try:
+            barras = vs.barras_do_desenho(self.vista.doc, lance_id, pdt.N_BARRA_CORTE)
+        except ValueError as erro:
+            self.mensagem.setText(f"{comando}: {erro}")
+            return None
+        base = la.resultado.escolha.secao
+        aco = base.barras[0].aco
+        secao = replace(base, barras=[Barra(x, y, phi, aco) for x, y, phi in barras])
+        return f"{pilar.nome} {lances[lance_id]}", secao, la
+
+    def verificar_secao(self) -> bool:
+        """«Verificar seção» (pedido do Eng. Rodrigo, 22/11/2026): as barras como estão no desenho contra as
+        solicitações do lance (Md,tot), no formato do relatório do TQS (`pilares.verificar_secao`)."""
+        from estructo.pilares import verificar_secao as vs
+        achado = self.secao_do_desenho("Verificar seção")
+        if achado is None:
+            return False
+        titulo, secao, la = achado
+        r = vs.verificar(secao, [(b.x, b.y, b.bitola_mm) for b in secao.barras], la.resultado.solicitacoes)
+        self.mensagem.setText(f"{titulo}: {'atende' if r.ok else 'NÃO atende'}")
+        self.mostrar_verificacao_secao(f"Verificar seção · {titulo}", r.ok, vs.linhas(r))
+        return True
+
+    def mostrar_verificacao_secao(self, titulo: str, atende: bool, linhas) -> None:
+        """O relatório numa janela de texto em fonte fixa (gancho dos testes)."""
+        from PySide6.QtGui import QFontDatabase
+        from PySide6.QtWidgets import QDialog, QDialogButtonBox, QPlainTextEdit, QVBoxLayout
+        dlg = QDialog(self)
+        dlg.setObjectName("verificacaoSecaoPilar")
+        dlg.setWindowTitle(titulo)
+        texto = QPlainTextEdit("\n".join(linhas))
+        texto.setReadOnly(True)
+        texto.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        botoes.button(QDialogButtonBox.StandardButton.Close).setText("Fechar")
+        botoes.rejected.connect(dlg.reject)
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(texto)
+        lay.addWidget(botoes)
+        dlg.resize(720, 640)
+        dlg.exec()
+
+    def efeitos_locais(self) -> bool:
+        """«Efeitos locais» (pedido do Eng. Rodrigo, 22/11/2026): o visualizador de interação do lance (superfície
+        resistente em 3D, curva Mx-My no N de cada caso, tensões na seção) com as barras como estão no desenho e as
+        solicitações de 1ª e 2ª ordem."""
+        achado = self.secao_do_desenho("Efeitos locais")
+        if achado is None:
+            return False
+        titulo, secao, la = achado
+        self.abrir_visualizador_pilar(titulo, secao, la.resultado.solicitacoes)
+        return True
+
+    def abrir_visualizador_pilar(self, titulo: str, secao, solicitacoes) -> None:
+        """Gancho dos testes: abre o `VisualizadorInteracao` numa janela própria."""
+        from PySide6.QtCore import Qt
+
+        from estructo_ui.pilares.visualizador import VisualizadorInteracao
+        v = VisualizadorInteracao(secao, solicitacoes, titulo=titulo, parent=self)
+        v.setWindowFlag(Qt.WindowType.Window, True)
+        v.resize(1200, 760)
+        v.show()
+        self._visualizador_pilar = v
+
     def perguntar_quantidade_polar(self) -> int | None:
         """Quantas barras na distribuição polar (gancho dos testes)."""
         from PySide6.QtWidgets import QInputDialog
@@ -552,10 +648,10 @@ class EdicaoDocumento:
         caixa.exec()
         return "todas" if caixa.clickedButton() is todas else "manual" if caixa.clickedButton() is manual else None
 
-    def perguntar_lance_grampo(self, lances) -> str | None:
+    def perguntar_lance_grampo(self, lances, titulo: str = "Adicionar grampo") -> str | None:
         from PySide6.QtWidgets import QInputDialog
         rotulos = [r for _l, r in lances]
-        t, ok = QInputDialog.getItem(self, "Adicionar grampo", "Lance:", rotulos, 0, False)
+        t, ok = QInputDialog.getItem(self, titulo, "Lance:", rotulos, 0, False)
         return lances[rotulos.index(t)][0] if ok else None
 
     def grampo_manual(self, ids) -> bool | str:

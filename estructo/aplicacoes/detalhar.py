@@ -311,7 +311,7 @@ def _aplicacao_sem_objetos(doc) -> dict:
     """Os dados da aplicação sem a lista dos IDs dos objetos que ela gerou (`aplicacao["objetos"]`, P.6a3a) nem o mapa
     das barras da seção do pilar pelos IDs dos símbolos (`aplicacao["barras_secao"]`, editor de 22/11/2026)."""
     a = dd.para_dict(doc)["aplicacao"]
-    return _sem_ids({k: v for k, v in a.items() if k not in ("objetos", "barras_secao")})
+    return _sem_ids({k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao")})
 
 
 def mesmo_desenho(a, b) -> bool:

@@ -141,6 +141,7 @@ class _Det:
         self.m = E / 100.0                     # m do documento por cm de papel
         self.objetos: list = []
         self.barras_secao: dict = {}           # id do símbolo da barra na seção → lance e índices (editor, 22/11)
+        self.nascem_secao: list = []           # ids dos círculos ⌀ (barras do lance de cima): fora da verificação
 
     def p(self, v_cm: float) -> float:
         return v_cm * self.m
@@ -240,6 +241,8 @@ class _Det:
                 self.linha(N_BARRA_CORTE, a, b)
             return
         self.circulo(N_BARRA_CORTE, c, R_BARRA)
+        if tipo == "nasce":
+            self.nascem_secao.append(self.objetos[-1].id)
         if tipo == "cheia":
             for i in range(9):
                 d = -0.04 + 0.01 * i
@@ -572,6 +575,9 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
         c3, m3, _x3, _y3 = _pontos_barras(Bm, Hm, ax, ay, c, la_cima.estribo_mm, la_cima.bitola_mm,
                                            la_cima.bitola_mm, tg)
         mortos = set(_sem_par(cantos + meios, c3 + m3, n_morre))
+    # eixos reais das barras (sem o ajuste do símbolo tangente), para o «Verificar seção» do editor (22/11/2026)
+    reais_c, reais_m, _xr, _yr = _pontos_barras(B, H, nx, ny, c, la.estribo_mm, la.bitola_mm, phi_c)
+    reais = reais_c + reais_m
     for k, q in enumerate(cantos + meios):
         n0 = len(d.objetos)
         d.simbolo((d.sec(q[0]), d.sec(q[1])), "cheia" if k in mortos else "engarrafa" if k in dobrados
@@ -581,7 +587,10 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
         d.barras_secao[d.objetos[n0].id] = {"lance": getattr(la, "lance_id", "") or la.nivel, "nivel": la.nivel,
                                             "i": _indice_na_face(q[0], xs), "j": _indice_na_face(q[1], ys),
                                             "nx": len(xs), "ny": len(ys), "girada": bool(girada),
-                                            "base": la.cota_base, "topo": la.cota_topo}
+                                            "base": la.cota_base, "topo": la.cota_topo,
+                                            "x": reais[k][0] - B / 2, "y": reais[k][1] - H / 2,
+                                            "dx": q[0] - B / 2, "dy": q[1] - H / 2,
+                                            "phi": phi_c if k < len(cantos) else la.bitola_mm}
     if esperas and la_cima is not None and la_cima.arranjo is not None:
         Bc_m, Hc_m = (la_cima.h, la_cima.b) if girada else (la_cima.b, la_cima.h)
         acx, acy = (la_cima.arranjo[1], la_cima.arranjo[0]) if girada else la_cima.arranjo
@@ -948,12 +957,18 @@ def _grupo_secao_circular(E: int, S: int, estilo: Estilo, la, barras_lance, espe
     n_morre = sum(b.q for b in barras_lance if getattr(b.pos, "morre", False))
     cima = _pontos_circulares(la_cima, c, tg) if la_cima is not None and la_cima.forma == "circular" else []
     mortos = set(_sem_par(pontos, cima, n_morre)) if n_morre and cima else set()
+    # eixos reais (raio D/2 − c − φt − φ/2) para o «Verificar seção» do editor (22/11/2026)
+    rr = la.b / 2.0 - c - la.estribo_mm / 1000.0 - la.bitola_mm / 2000.0
+    reais = [(rr * math.cos(2 * math.pi * i / la.n_barras), rr * math.sin(2 * math.pi * i / la.n_barras))
+             for i in range(la.n_barras)]
     for k, q in enumerate(pontos):
         n0 = len(d.objetos)
         d.simbolo((C[0] + d.sec(q[0]), C[1] + d.sec(q[1])), "cheia" if k in mortos else seguem[0].simbolo)
         d.barras_secao[d.objetos[n0].id] = {"lance": getattr(la, "lance_id", "") or la.nivel, "nivel": la.nivel,
                                             "i": -1, "j": -1, "nx": 0, "ny": 0, "girada": False,
-                                            "base": la.cota_base, "topo": la.cota_topo}
+                                            "base": la.cota_base, "topo": la.cota_topo,
+                                            "x": reais[k][0], "y": reais[k][1], "dx": q[0], "dy": q[1],
+                                            "phi": la.bitola_mm}
     if esperas:
         for q in cima:
             d.simbolo((C[0] + d.sec(q[0]), C[1] + d.sec(q[1])), "nasce")
@@ -1475,7 +1490,7 @@ def _documento(nome, titulo, d: _Det, E, S, modelo, aplicacao) -> dd.DocumentoDe
                               niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=d.objetos)
     doc.aplicacao = {"tipo": aplicacao.pop("tipo", "pilar"), "formato": FORMATO_TQS, "escala": E, "escala_secao": S,
                      "modelo": modelo, "titulo": titulo, "objetos": [o.id for o in doc.objetos],
-                     "barras_secao": dict(d.barras_secao), **aplicacao}
+                     "barras_secao": dict(d.barras_secao), "nascem_secao": list(d.nascem_secao), **aplicacao}
     return doc
 
 
@@ -1655,6 +1670,7 @@ def _anexar(d: _Det, g: _Det, dx: float, dy: float) -> None:
     _mover(g.objetos, d.p(dx), d.p(dy))
     d.objetos += g.objetos
     d.barras_secao.update(g.barras_secao)
+    d.nascem_secao += g.nascem_secao
 
 
 GAP_COTA_LONGA = 0.6     # prumada: espaço a mais à esquerda da barra engarrafada ou do chumbador (cota à esquerda)

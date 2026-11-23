@@ -167,3 +167,22 @@ def test_detalhamento_do_modelo_sai_com_os_cabos():
     docs, _avisos = vm.documentos(proj, ed)
     (doc,) = [d for d in docs if d.pavimento_id == ter.id]
     assert doc.aplicacao["protensao"]["objetos_cabos"]
+
+
+def test_titulo_da_elevacao_dos_cabos():
+    """Pedido do Eng. Rodrigo (23/11/2026): a elevação dos cabos sai com o título «ELEVAÇÃO DOS CABOS»."""
+    from estructo.protensao import desenho as pdes
+    proj, ed, ter, v = _caso()
+    v.b = 0.35
+    proc = pr.resolver_grelha(proj, ed, ter.id)
+    pp.processar_protendidas(proj, ed, proc)
+    doc = pdes.documento(proc.vigas[v.id], v)
+    ids = set(doc.aplicacao["protensao"]["objetos_cabos"])
+    textos = [getattr(o.anotacao, "texto", "") for o in doc.objetos if o.id in ids and o.anotacao is not None]
+    assert "ELEVAÇÃO DOS CABOS" in textos and "V1" not in textos
+    # embaixo do título, a escala horizontal e, na outra linha, a vertical (23/11/2026)
+    pos = {getattr(o.anotacao, "texto", ""): o.anotacao.pontos[0] for o in doc.objetos
+           if o.id in ids and o.anotacao is not None}
+    assert "ESC. 1:50" not in pos
+    assert pos["ELEVAÇÃO DOS CABOS"][1] > pos["ESC H=1:50"][1] > pos["ESC V=1:50"][1]
+    assert pos["ESC H=1:50"][0] == pytest.approx(pos["ESC V=1:50"][0])

@@ -20,6 +20,9 @@ from estructo.protensao.vigacalc import protensao_editor as ped
 from estructo.protensao.vigacalc import protensao_tqs as ptqs
 from estructo.protensao.vigacalc import esforcos as ef
 
+# título da elevação dos cabos na prancha (Eng. Rodrigo, 23/11/2026: «ELEVAÇÃO DOS CABOS», não o nome da viga, que já
+# está no título da passiva acima); o título editado no editor (`ajustes["titulo"]`) continua valendo
+TITULO_ELEVACAO = "ELEVAÇÃO DOS CABOS"
 ORIENT = {"Automática": None, "Em pé": False, "Deitada": True}      # o mesmo de `pagina_protendida.ORIENT`
 
 
@@ -105,6 +108,30 @@ def documento_dxf(prot, entrada, nome: str, viga_modelo=None):
     a = ajustes(viga_modelo)
     cabo, viga = cabo_e_viga(prot, entrada, nome)
     det = detalhe(cabo, viga, a)
-    doc = pdxf.documento(det, viga.gabarito, viga.apoios, titulo=nome, ajustes=ped.para_ajustes(a), passiva=None,
-                         secao=None)
+    aj = ped.para_ajustes(a)
+    doc = pdxf.documento(det, viga.gabarito, viga.apoios, titulo=TITULO_ELEVACAO, ajustes=aj, passiva=None, secao=None)
+    escalas_h_v(doc, aj.escala)
     return doc, det, a
+
+
+def escalas_h_v(doc, escala: int) -> None:
+    """Embaixo do título, «ESC H=1:50» e, na outra linha, «ESC V=1:50» (Eng. Rodrigo, 23/11/2026), no lugar do
+    «ESC. 1:50» do VigaCalc. O título e a escala horizontal sobem uma linha; a vertical fica onde estava a escala,
+    acima dos balões dos eixos."""
+    msp = doc.modelspace()
+    esc = next((t for t in msp.query("TEXT") if t.dxf.text.strip() == f"ESC. 1:{escala}"), None)
+    if esc is None:
+        return
+    passo = 1.6 * float(esc.dxf.height)
+    y_esc = esc.dxf.insert.y
+    vertical = esc.copy()
+    vertical.dxf.text = f"ESC V=1:{escala}"
+    msp.add_entity(vertical)
+    esc.dxf.text = f"ESC H=1:{escala}"
+    for t in msp.query("TEXT"):
+        if t is vertical or t.dxf.insert.y < y_esc - 1e-6 or abs(t.dxf.insert.x - esc.dxf.insert.x) > 1e-6:
+            continue                       # só o título e a escala, na mesma coluna e acima
+        for campo in ("insert", "align_point"):
+            if t.dxf.hasattr(campo):
+                q = t.dxf.get(campo)
+                t.dxf.set(campo, (q.x, q.y + passo, q.z))

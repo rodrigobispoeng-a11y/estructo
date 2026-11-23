@@ -109,5 +109,6 @@ def recalcular(vp, edificio, pavimento, viga, edicoes) -> object:
     esf_n = getattr(vp.protensao, "esforco_natureza", None)
     if esf_n is None:
         raise ValueError(f"{vp.nome}: sem as cargas por natureza da grelha")
-    novo = pp.dimensionar(vp.entrada, esf_n, edificio, pavimento, viga, edicoes=tuple(tuple(e) for e in edicoes))
+    novo = pp.dimensionar(vp.entrada, esf_n, edificio, pavimento, viga, parametros=vp.protensao.parametros,
+                          edicoes=tuple(tuple(e) for e in edicoes))
     return novo

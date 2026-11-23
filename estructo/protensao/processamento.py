@@ -128,16 +128,36 @@ def nivel_padrao(caa: str) -> int:
 PSI_DO_USO = {"Garagem": (0.7, 0.6), "Comercial": (0.6, 0.4)}   # NBR 6118:2023, tabela 11.2 (o VigaCalc: els.USOS)
 
 
-def parametros_da_viga(edificio, viga) -> pc.Parametros:
+ATIVA_DO_CRITERIO = {"Inicial": "ini", "Final": "fim", "Ambas": "ambas"}
+
+
+def parametros_da_viga(edificio, viga, projeto=None, pavimento=None) -> pc.Parametros:
     """Padrões do VigaCalc (`interface/pagina_protensao.CAMPOS`): β = 80 %, ativa na ponta inicial, cabo a 4 cm das
     faces, contracurva a 10 % do vão, fckj = 25 MPa aos 7 dias, U = 75 %, encunhamento 6 mm, μ = 0,05, perdas
     diferidas calculadas, 70 % de g no ato, nível pela CAA, compressão em serviço 0,60 fck, ancoragem no centroide,
-    trecho reto de 50 cm a partir da face. ψ1/ψ2 pelo uso do edifício."""
+    trecho reto de 50 cm a partir da face. ψ1/ψ2 pelo uso do edifício.
+    Desde 23/11/2026 os valores vêm da Central de critérios («protensao_*», por escritório, edifício, pavimento ou
+    viga), com estes padrões."""
+    from estructo import criterios as cr
+    crit = getattr(projeto, "criterios", ()) or ()
+
+    def v(k):
+        return cr.valor_efetivo(f"protensao_{k}", crit, getattr(edificio, "norma", ""), edificio=getattr(edificio, "id", None),
+                                pavimento=getattr(pavimento, "id", None), elemento=getattr(viga, "id", None)).valor
     caa = getattr(edificio, "caa_projeto", "II")
     psi1, psi2 = PSI_DO_USO.get(getattr(edificio, "uso", ""), (0.4, 0.3))
-    return pc.Parametros(beta=0.80, ativa="ini", a_inf=4.0, a_sup=4.0, inflexao=0.10, fckj=25.0, t0=7.0,
-                         umidade=75.0, encunhamento=6.0, mu=0.05, frac_g_ato=0.70, nivel=nivel_padrao(caa),
-                         comp_servico=0.60, psi1=psi1, psi2=psi2)
+    nivel = nivel_padrao(caa) if v("nivel") == "Pela CAA" else int(v("nivel"))
+    num = {k: float(v(k)) for k in ("beta", "a_inf", "a_sup", "inflexao", "fckj", "t0", "umidade", "encunhamento",
+                                     "mu", "frac_g_ato", "comp_servico")}
+    return pc.Parametros(ativa=ATIVA_DO_CRITERIO[v("ativa")], nivel=nivel, psi1=psi1, psi2=psi2, **num)
+
+
+def reto_da_face(projeto, edificio, pavimento=None, viga=None) -> float:
+    from estructo import criterios as cr
+    crit = getattr(projeto, "criterios", ()) or ()
+    return float(cr.valor_efetivo("protensao_reto_face", crit, getattr(edificio, "norma", ""),
+                                  edificio=getattr(edificio, "id", None), pavimento=getattr(pavimento, "id", None),
+                                  elemento=getattr(viga, "id", None)).valor)
 
 
 def reto_do_eixo(entrada, reto_da_face: float = 0.50) -> tuple[float, float]:
@@ -148,11 +168,16 @@ def reto_do_eixo(entrada, reto_da_face: float = 0.50) -> tuple[float, float]:
 
 # ---------------------------------------------------------------------------------------------- dimensionamento
 def dimensionar(entrada, esf_natureza: EsforcoViga, edificio, pavimento, viga,
-                parametros: pc.Parametros | None = None, edicoes: tuple = ()) -> ProtensaoDaViga:
-    """Protensão da viga pelo VigaCalc, com o fck dos protendidos (D-530)."""
+                parametros: pc.Parametros | None = None, edicoes: tuple = (), projeto=None) -> ProtensaoDaViga:
+    """Protensão da viga pelo VigaCalc, com o fck dos protendidos (D-530) e os critérios «protensao_*» do `projeto`.
+    Com `parametros` (o recálculo dos Diagramas), eles valem como estão, com o trecho reto já em coordenadas do
+    eixo."""
     m, s0 = modelo_da_viga(entrada, esf_natureza)
-    par = parametros or parametros_da_viga(edificio, viga)
-    par = replace(par, reto_ancoragem=reto_do_eixo(entrada))
+    if parametros is not None:
+        par = parametros
+    else:
+        par = parametros_da_viga(edificio, viga, projeto, pavimento)
+        par = replace(par, reto_ancoragem=reto_do_eixo(entrada, reto_da_face(projeto, edificio, pavimento, viga)))
     b, h = entrada.b * 100.0, entrada.h * 100.0
     sec = vfx.secao(b, h)
     fck = float(edificio.fck_protendido(pavimento))
@@ -271,7 +296,8 @@ def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=No
             esf_n = lt.esforco_do_solver(proc.snapshot, proc.resultados, naturezas, v.id, ocorrencia=ocorrencia,
                                          eixo=vp.entrada.eixo)
             vp.protensao = dimensionar(vp.entrada, esf_n, edificio, pav, v,
-                                       edicoes=tuple(tuple(e) for e in (getattr(v, "cabo_edicoes", None) or ())))
+                                       edicoes=tuple(tuple(e) for e in (getattr(v, "cabo_edicoes", None) or ())),
+                                       projeto=projeto)
             par = pv.parametros_da_viga(projeto, edificio, pav, v)
             par = replace(par, fck=vp.protensao.fck)
             vp.dimensionamento = dimensionamento_da_passiva(vp.entrada, vp.esforco, vp.protensao, par)

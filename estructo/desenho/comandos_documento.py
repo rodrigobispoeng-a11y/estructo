@@ -473,6 +473,13 @@ def _mover_vertice_so(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto, 
             raise ComandoRecusado(f"o objeto não tem o vértice {indice}")
         depois = copy.deepcopy(obj)
         (fdz.mover_grip_alinhado if alinhado else fdz.mover_grip)(depois.ferro, indice, ponto)
+        if alinhado and 0 <= indice < len(obj.ferro.pontos):      # a ponta perto de uma borda para no cobrimento
+            ajuste = _encaixe_no_cobrimento(doc, ident, obj.ferro, depois.ferro)
+            if ajuste:
+                (_a, _b, u) = _corpo(depois.ferro)
+                depois = copy.deepcopy(obj)
+                fdz.mover_grip_alinhado(depois.ferro, indice, (float(ponto[0]) + u[0] * ajuste,
+                                                               float(ponto[1]) + u[1] * ajuste))
         _conferir_declarado(obj.ferro, depois.ferro)
         erros = fdz.validar_ferro(depois.ferro)
         if erros:
@@ -634,6 +641,85 @@ def _corpo(f):
     a, b = pts[i], pts[i + 1]
     lf = math.dist(a, b)
     return None if lf < 1e-12 else (a, b, ((b[0] - a[0]) / lf, (b[1] - a[1]) / lf))
+
+
+# pedido do Eng. Rodrigo (23/11/2026 19h35): «arrastar o ferro para próximo de uma borda (linha) deve reconhecer o
+# cobrimento do ferro». A ponta do trecho reto arrastada até perto de uma linha que o cruza (a face da viga, o contorno
+# da peça) para a um cobrimento dela, do lado do ferro.
+CAPTURA_COBRIMENTO_MM = 3.0     # mm de papel: alcance do encaixe no cobrimento
+# cobrimento quando o documento não diz o dele: 3,0 cm, o da viga em CAA II (NBR 6118:2023, Tabela 7.2), a face em que
+# a ponta da barra da laje termina (lajes/armacao.py, D-440 item 2: face externa da viga menos o cobrimento da viga)
+COBRIMENTO_PADRAO = 0.030
+
+
+def cobrimento_do_documento(doc: dd.DocumentoDesenho) -> float:
+    """O cobrimento (m) do elemento do documento: o gravado pelo gerador (`aplicacao["cobrimento"]` ou
+    `aplicacao["dados"]["cobrimento"]`) ou o `COBRIMENTO_PADRAO`."""
+    ap = doc.aplicacao or {}
+    for v in (ap.get("cobrimento"), (ap.get("dados") or {}).get("cobrimento") if isinstance(ap.get("dados"), dict)
+              else None):
+        try:
+            if v is not None and float(v) > 0:
+                return float(v)
+        except (TypeError, ValueError):
+            pass
+    return COBRIMENTO_PADRAO
+
+
+def _segmentos_de_borda(doc, ident: str):
+    """Os segmentos (p, q) das linhas visíveis que podem ser borda: linhas e polilinhas que não são ferro nem faixa."""
+    for o in doc.visiveis():
+        pr = o.primitiva
+        if o.id == ident or pr is None or pr.tipo not in ("Linha", "Polilinha") or len(pr.pontos) < 2:
+            continue
+        if pontas_da_faixa_vazia(o) is not None:
+            continue
+        pts = [tuple(map(float, q)) for q in pr.pontos]
+        if pr.tipo == "Polilinha" and getattr(pr, "fechada", False):
+            pts.append(pts[0])
+        yield from zip(pts, pts[1:])
+
+
+def _encaixe_no_cobrimento(doc, ident: str, antes, depois) -> float:
+    """Quanto (m, ao longo do trecho reto) a ponta arrastada do ferro anda para ficar a um cobrimento da borda mais
+    próxima que cruza o trecho, dentro do alcance; 0 sem borda perto. Só a ponta do trecho reto que andou na direção
+    dele (barra esticada ou encurtada pelo grip)."""
+    ca, cd_ = _corpo(antes), _corpo(depois)
+    if ca is None or cd_ is None or depois.fechada:
+        return 0.0
+    a0, b0, u = ca
+    a1, b1, u1 = cd_
+    if abs(u[0] * u1[1] - u[1] * u1[0]) > 1e-9:
+        return 0.0
+    if math.dist(a0, a1) > 1e-9 and math.dist(b0, b1) <= 1e-9:
+        e, fora = a1, (-u1[0], -u1[1])
+    elif math.dist(b0, b1) > 1e-9 and math.dist(a0, a1) <= 1e-9:
+        e, fora = b1, u1
+    else:
+        return 0.0
+    c = cobrimento_do_documento(doc)
+    alcance = CAPTURA_COBRIMENTO_MM * float(doc.escala) / 1000.0
+    melhor = None
+    for p, q in _segmentos_de_borda(doc, ident):
+        lq = math.dist(p, q)
+        if lq < 1e-12:
+            continue
+        w = ((q[0] - p[0]) / lq, (q[1] - p[1]) / lq)
+        den = fora[0] * w[1] - fora[1] * w[0]
+        if abs(den) < 0.97:                              # só a borda que cruza o trecho (a menos de ~14° do esquadro)
+            continue
+        # e + t·fora = p + s·w
+        dx, dy = p[0] - e[0], p[1] - e[1]
+        t = (dx * w[1] - dy * w[0]) / den
+        sseg = (dx * fora[1] - dy * fora[0]) / den
+        if not -1e-9 <= sseg <= lq + 1e-9:
+            continue
+        ajuste = t - c / abs(den)                        # a ponta fica a c da borda, do lado do ferro
+        if abs(ajuste) <= alcance and (melhor is None or abs(ajuste) < abs(melhor)):
+            melhor = ajuste
+    if melhor is None or abs(melhor) < 1e-9:
+        return 0.0
+    return melhor * (1.0 if fora == u1 else -1.0)        # em coordenada ao longo de u (de a para b)
 
 
 def _fora_do_alinhamento(doc, ident: str, ferro) -> tuple[float, float]:

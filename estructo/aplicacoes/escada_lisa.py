@@ -16,6 +16,24 @@ famílias e o desenho seguem a prancha de escada do escritório (privado/REF-ESC
 Geometria (`modelo.escadas`): tg α = espelho / piso, 1/cos α = `um_sobre_cos`; comprimentos inclinados = projeção ×
 1/cos α. Quantidades: n = ⌊trecho / s⌋ + 1. Comprimentos em cm inteiros arredondados para cima (D-352). Só o lance
 reto sem patamar e sem ajuste de piso; o resto fica fora (aviso).
+
+Com os apoios do corte A-A (`escada_apoios.ApoioNoCorte`), as regras da rotina de escadas do Eng. Rodrigo para o
+AutoCAD (lisa.lsp, escolhidas por ele em 23/11/2026, D-541), no lugar das de cima nas pontas apoiadas:
+
+- N1: entra na viga até a face de fora menos o cobrimento, reta na inclinação do lance (dobra para a horizontal se
+  passaria do topo da viga menos a), com gancho VERTICAL de h − 2c, para cima no pé e para baixo no topo;
+- N2, negativa do pé («superior do patamar inferior»): da face de fora da viga (gancho vertical para baixo) na
+  horizontal a a do topo do apoio até encontrar a linha da armadura de baixo do lance, sobe ℓb ao longo do lance e
+  termina com gancho perpendicular para cima;
+- N4, da chegada («inferior do patamar superior»): da face de fora da viga de cima (gancho vertical para cima) na
+  horizontal a h − a abaixo do topo do apoio até a linha da armadura de cima do lance, desce ℓb ao longo dele e termina
+  com gancho perpendicular para baixo;
+- N5, reforço do canto superior («empuxo ao vazio»): a a + (Ø1 + Ør)/2 do topo do apoio de cima, da horizontal de
+  comprimento ℓr (até a face de fora da viga) ao canto do lance, desce ℓr ao longo dele, ganchos para baixo;
+- ℓb da NBR 6118:2023, 9.4.2.4 (boa aderência, sem redução por gancho, ≥ 25Ø), para cima em cm, como a rotina;
+- C pela soma dos trechos, cada um para cima em cm (padrão TQS da rotina).
+
+Ponta sem apoio no corte fica com o arranjo de partida (não há onde ancorar).
 """
 from __future__ import annotations
 
@@ -38,6 +56,11 @@ class ParametrosEscada:
     fracao_negativa: float = 0.25          # do vão em projeção, a partir de cada ponta (D-352)
     bitola_distribuicao: float = 6.3       # mm, N3
     espacamento_distribuicao: float = 0.20
+    # reforço do canto superior (rotina de escadas do Eng. Rodrigo, padrão ligado, Ø8 C/15 e perna de 60 cm; D-541)
+    reforco: bool = True
+    bitola_reforco: float = 8.0
+    espacamento_reforco: float = 0.15
+    perna_reforco: float = 0.60            # m, ℓr de cada lado do canto
 
 
 @dataclass(frozen=True)
@@ -50,6 +73,9 @@ class PecaEscada:
     reto_cm: float                 # trecho reto (inclinado na N1 e na N2)
     gancho_cm: float               # cada gancho a 90° (0 na reta)
     comprimento_cm: int
+    # D-541: a barra no corte A-A, (s, z) em m (s em projeção a partir do pé, z do perfil da lisa), e os trechos (cm)
+    pontos: tuple = ()
+    trechos_cm: tuple = ()
 
 
 @dataclass
@@ -79,7 +105,145 @@ def _comprimento(reto_cm: float, gancho_cm: float, ganchos: int) -> int:
     return int(math.ceil(round(reto_cm + ganchos * gancho_cm, 1) - 1e-9))
 
 
-def armar(escada, cobrimento: float, par: ParametrosEscada = ParametrosEscada()) -> ArmacaoEscada:
+def _trechos(pts) -> tuple:
+    """Cada trecho da polilinha para cima em cm (rotina do Eng. Rodrigo, esc:compr-tqs)."""
+    return tuple(int(math.ceil(round(math.dist(a, b) * 100.0, 6) - 1e-9)) for a, b in zip(pts, pts[1:]))
+
+
+def _peca_pontos(marca, familia, bitola, s, quantidade, pts, gancho_cm, reto_cm=None) -> PecaEscada:
+    tr = _trechos(pts)
+    reto = reto_cm if reto_cm is not None else float(max(tr))
+    return PecaEscada(marca, familia, bitola, s, quantidade, reto, gancho_cm, sum(tr),
+                      tuple((round(x, 6), round(z, 6)) for x, z in pts), tr)
+
+
+def lb_cm(fck: float, phi_mm: float) -> float:
+    """ℓb (cm, para cima): NBR 6118:2023, 9.4.2.4, boa aderência, CA-50 (CA-60 até Ø5), ≥ 25Ø."""
+    from estructo.concreto.ancoragem import lb
+    return float(math.ceil(lb(fck, phi_mm, "CA-60" if phi_mm <= 5.0 else "CA-50") / 10.0 - 1e-9))
+
+
+def _apoios_da_ponta(apoios, extremo):
+    na = [a for a in apoios if a.extremo == extremo]
+    viga = next((a for a in na if a.tipo in ("Viga", "Pilar")), None)
+    topo = max((a.z_topo for a in na), default=None)
+    return viga, topo, na
+
+
+def armar(escada, cobrimento: float, par: ParametrosEscada = ParametrosEscada(), apoios=(),
+          fck: float | None = None) -> ArmacaoEscada:
+    """Armação de partida da escada lisa `escada` (`modelo.Escada`) com o cobrimento `cobrimento` (m); com `apoios`
+    (corte A-A), as regras da rotina de escadas nas pontas apoiadas (D-541). `fck` (MPa) para o ℓb; None = 20 MPa
+    (hipótese conservadora da D-541: o menor fck dá o maior ℓb)."""
+    if apoios:
+        return _armar_com_apoios(escada, cobrimento, par, tuple(apoios), 20.0 if fck is None else float(fck))
+    return _armar_partida(escada, cobrimento, par)
+
+
+def _armar_com_apoios(escada, cobrimento, par, apoios, fck) -> ArmacaoEscada:
+    """As regras da rotina de escadas do Eng. Rodrigo (lisa.lsp, D-541) no lance reto entre os apoios."""
+    base = _armar_partida(escada, cobrimento, par)
+    h, b, c, L, u = base.espessura, base.largura, base.cobrimento, base.vao, base.um_sobre_cos
+    z0 = es.perfil_da_lisa(escada)[0][1]                # fundo no pé (s = 0)
+    tg = math.sqrt(max(u * u - 1.0, 0.0))
+    d = (1.0 / u, tg / u)                               # ao longo do lance, subindo
+    n = (-d[1], d[0])                                   # normal para cima
+    hk = h - 2 * c
+    gancho = _cm(hk)
+    vi, topo_i, ap_i = _apoios_da_ponta(apoios, "Início")
+    vf, topo_f, ap_f = _apoios_da_ponta(apoios, "Fim")
+
+    def z_linha(s, prof):
+        """Linha paralela ao fundo a `prof` (m, na normal) acima dele."""
+        return z0 + s * tg + prof * u
+
+    def s_linha(z, prof):
+        return (z - z0 - prof * u) / tg
+
+    def soma(p, v, k):
+        return (p[0] + v[0] * k, p[1] + v[1] * k)
+
+    f1, fn, fr = par.bitola_principal / 1000, par.bitola_negativa / 1000, par.bitola_reforco / 1000
+    a1, an = c + f1 / 2, c + fn / 2
+    n_larg = lambda s: _n(b - 2 * c, s)
+    pecas = []
+    # N1: entra nas vigas até a face de fora menos c, ganchos verticais (para cima no pé, para baixo no topo)
+    if vi is not None:
+        sa = vi.s0 + c
+        A = (sa, z_linha(sa, a1))
+        pts = [(sa, A[1] + hk), A]
+    else:
+        A = (c, z_linha(c, a1))
+        pts = [soma(A, n, hk), A]
+    if vf is not None:
+        sb = vf.s1 - c
+        y4 = (topo_f if topo_f is not None else vf.z_topo) - a1
+        if z_linha(sb, a1) > y4:
+            pts += [(s_linha(y4, a1), y4), (sb, y4)]
+        else:
+            pts.append((sb, z_linha(sb, a1)))
+        pts.append((sb, pts[-1][1] - hk))
+    else:
+        E = (L - c, z_linha(L - c, a1))
+        pts += [E, soma(E, n, hk)]
+    trecho_lance = (min(pts[-2][0], L) - max(pts[1][0], 0.0)) * u
+    n1 = _peca_pontos(1, "inferior", par.bitola_principal, par.espacamento_principal, n_larg(par.espacamento_principal),
+                      pts, gancho)
+    pecas.append(n1)
+    # N2: negativa do pé
+    lbn = lb_cm(fck, par.bitola_negativa) / 100
+    if topo_i is not None:
+        y1 = topo_i - an
+        s_ini = (vi.s0 if vi is not None else min(a.s0 for a in ap_i)) + c
+        P = (s_linha(y1, an), y1)
+        Q = soma(P, d, lbn)
+        pts2 = [(s_ini, y1 - hk), (s_ini, y1), P, Q, soma(Q, n, hk)]
+        tr_n2 = lbn
+    else:
+        r2 = base.peca("negativa").reto_cm / 100 / u
+        A2, B2 = (c, z_linha(c, h - an)), (c + r2, z_linha(c + r2, h - an))
+        pts2 = [soma(A2, n, -hk), A2, B2, soma(B2, n, -hk)]
+        tr_n2 = r2 * u
+    pecas.append(_peca_pontos(2, "negativa", par.bitola_negativa, par.espacamento_negativa,
+                              n_larg(par.espacamento_negativa), pts2, gancho))
+    # N4 (chegada) e N5 (reforço do canto) no topo
+    l1 = lb_cm(fck, par.bitola_principal) / 100
+    topo_pecas, tr_topo = [], 0.0
+    if topo_f is not None:
+        s_fim = (vf.s1 if vf is not None else max(a.s1 for a in ap_f)) - c
+        y2 = topo_f - h + a1
+        P = (s_linha(y2, h - a1), y2)
+        Q = soma(P, d, -l1)
+        pts4 = [(s_fim, y2 + hk), (s_fim, y2), P, Q, soma(Q, n, -hk)]
+        topo_pecas.append(("chegada", par.bitola_principal, par.espacamento_principal, pts4))
+        tr_topo = l1
+        if par.reforco:
+            ar = c + (f1 + fr) / 2
+            yr = topo_f - ar
+            pt = (s_linha(yr, h - ar), yr)
+            lr = par.perna_reforco
+            xr = min(pt[0] + lr, s_fim)
+            Qr = soma(pt, d, -lr)
+            pts5 = [(xr, yr - hk), (xr, yr), pt, Qr, soma(Qr, n, -hk)]
+            topo_pecas.append(("reforco", par.bitola_reforco, par.espacamento_reforco, pts5))
+            tr_topo = max(tr_topo, lr)
+    else:
+        r2 = base.peca("negativa").reto_cm / 100 / u
+        A4, B4 = (L - c - r2, z_linha(L - c - r2, h - an)), (L - c, z_linha(L - c, h - an))
+        topo_pecas.append(("negativa topo", par.bitola_negativa, par.espacamento_negativa,
+                           [soma(A4, n, -hk), A4, B4, soma(B4, n, -hk)]))
+        tr_topo = r2 * u
+    sd = par.espacamento_distribuicao
+    n_dist = _n(trecho_lance, sd) + _n(tr_n2, sd) + _n(tr_topo, sd)
+    reto3 = _cm(b - 2 * c)
+    pecas.append(PecaEscada(3, "distribuicao", par.bitola_distribuicao, sd, n_dist, reto3, 0.0,
+                            _comprimento(reto3, 0.0, 0)))
+    for k, (fam, phi, s_, pts_) in enumerate(topo_pecas):
+        pecas.append(_peca_pontos(4 + k, fam, phi, s_, n_larg(s_), pts_, gancho))
+    return ArmacaoEscada(base.nome, b, h, c, L, base.subida, u, pecas)
+
+
+def _armar_partida(escada, cobrimento: float, par: ParametrosEscada = ParametrosEscada()) -> ArmacaoEscada:
     """Armação de partida da escada lisa `escada` (`modelo.Escada`) com o cobrimento `cobrimento` (m)."""
     if es.tipo(escada) != "Lisa":
         raise ForaDoArranjo(f"{escada.nome}: só a escada lisa tem arranjo (D-266)")

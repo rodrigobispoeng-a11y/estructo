@@ -49,6 +49,7 @@ class _Desenho:
         self.t = self.f.t
         self.pecas = {p.familia: p for p in arm.pecas}
         self.faixas: dict[str, list] = {}
+        self.rotina = any(p.pontos for p in arm.pecas)       # D-541: barras pela rotina de escadas (com apoios)
 
     # ------------------------------------------------------------------ planta
     def planta(self) -> None:
@@ -66,19 +67,36 @@ class _Desenho:
         f.texto(N_INDICACAO, "SOBE", (0.6 * t, 0.8 * t), alinhar="esquerda")
         f.cota((0.0, -b / 2), (L, -b / 2), (0.0, -1.0), 1.6 * t, L)
         f.cota((L, -b / 2), (L, b / 2), (1.0, 0.0), 1.6 * t, b)
-        # faixas: a da N1 no meio do lance; as das N2 no meio de cada negativa (1/8 do vão a partir da ponta)
-        n1, n2 = self.pecas["inferior"], self.pecas["negativa"]
         ya, yb = -b / 2 + c, b / 2 - c
-        self.faixas["inferior"] = [(L / 2, ya), (L / 2, yb), n1.espacamento, n1.quantidade]
-        x_neg = el.ParametrosEscada().fracao_negativa * L / 2
-        n_ponta = n2.quantidade // 2
-        self.faixas["negativa pé"] = [(x_neg, ya), (x_neg, yb), n2.espacamento, n_ponta]
-        self.faixas["negativa topo"] = [(L - x_neg, ya), (L - x_neg, yb), n2.espacamento, n_ponta]
+        if self.rotina:
+            # D-541: cada faixa no meio do trecho da barra dentro do lance (o reforço a 4/5 do dele, para não cair
+            # sobre a da chegada)
+            for fam, p_ in self.pecas.items():
+                if not p_.pontos:
+                    continue
+                if fam == "inferior":
+                    x = L / 2
+                else:
+                    (sa_, _za), (sb_, _zb) = p_.pontos[2], p_.pontos[3]
+                    k = 0.8 if fam == "reforco" else 0.5
+                    x = min(max(sa_ + k * (sb_ - sa_), 0.0), L)
+                self.faixas[fam] = [(x, ya), (x, yb), p_.espacamento, p_.quantidade]
+        else:
+            self._faixas_partida(L, ya, yb)
         # marcas do corte A-A no eixo, fora das cotas
         for xa, xb in ((-4.0 * t, -2.4 * t), (L + 4.0 * t, L + 5.6 * t)):
             f.prim(N_CORTE, "Linha", [(xa, 0.0), (xb, 0.0)])
             f.prim(N_CORTE, "Linha", [(xa, 0.0), (xa, -0.8 * t)])
             f.texto(N_CORTE, "A", ((xa + xb) / 2, 0.9 * t), altura_mm=TITULO_MM)
+
+    def _faixas_partida(self, L, ya, yb) -> None:
+        # faixas: a da N1 no meio do lance; as das N2 no meio de cada negativa (1/8 do vão a partir da ponta)
+        n1, n2 = self.pecas["inferior"], self.pecas["negativa"]
+        self.faixas["inferior"] = [(L / 2, ya), (L / 2, yb), n1.espacamento, n1.quantidade]
+        x_neg = el.ParametrosEscada().fracao_negativa * L / 2
+        n_ponta = n2.quantidade // 2
+        self.faixas["negativa pé"] = [(x_neg, ya), (x_neg, yb), n2.espacamento, n_ponta]
+        self.faixas["negativa topo"] = [(L - x_neg, ya), (L - x_neg, yb), n2.espacamento, n_ponta]
 
     # ------------------------------------------------------------------ corte
     def corte(self) -> list:
@@ -100,6 +118,11 @@ class _Desenho:
 
         g = h - 2 * c
         n1, n2, n3 = self.pecas["inferior"], self.pecas["negativa"], self.pecas["distribuicao"]
+        if self.rotina:
+            self._barras_da_rotina(p, d, n, tg, L, h, c)
+            self._faixa_n3(f, t, perfil, d, n, tg, n3)
+            self._cotas(n0, perfil, z0, L, h, p, d, n)
+            return f.objetos[n0:]
         a, bb = p(c, c), p(L - c, c)
         f.prim(N_FERRO, "Polilinha", [(a[0] + n[0] * g, a[1] + n[1] * g), a, bb, (bb[0] + n[0] * g, bb[1] + n[1] * g)])
         reto2 = n2.reto_cm / 100.0 / arm.um_sobre_cos           # em projeção
@@ -118,6 +141,23 @@ class _Desenho:
         for sa, sinal in ((c, 1), (L - c, -1)):
             for i in range(k2):
                 self._ponto(*p(sa + sinal * i * passo, r2), n3.bitola)
+        self._faixa_n3(f, t, perfil, d, n, tg, n3)
+        # dobras inclinadas, paralelas ao lance e afastadas por baixo dele, como na prancha de escada do escritório
+        # (D-352, item 7): a N1 de ponta a ponta e as N2 debaixo da ponta de cada uma
+        # (pedido do Eng. Rodrigo, 15/11/2026): as N2 negativas ficam em cima do gabarito, com os ganchos para baixo,
+        # afastadas da quina dos degraus (h + espelho·cos α na normal) mais o gancho e uma folga
+        alfa = math.atan(tg)
+        acima = h + float(e.espelho) / comp + n2.gancho_cm / 100 + 3.0 * t
+        for peca, faixa, cima, s_ini, off in (
+                (n1, self.faixas["inferior"], True, c, -(4.2 + 3.0) * t - n1.gancho_cm / 100),   # abaixo da faixa
+                (n2, self.faixas["negativa pé"], False, c, acima),
+                (n2, self.faixas["negativa topo"], False, L - c - reto2, acima)):
+            self._inclinar(self.ferro_u(peca, faixa, cima), alfa, p(s_ini, off))
+        self._cotas(n0, perfil, z0, L, h, p, d, n)
+        return f.objetos[n0:]
+
+    def _faixa_n3(self, f, t, perfil, d, n, tg, n3) -> None:
+        (s0, z0), (s1, z1) = perfil[0], perfil[1]
         # faixa da distribuição paralela abaixo do fundo do lance, como na rotina de escadas do Eng. Rodrigo (lisa.lsp,
         # 23/11/2026): linha a 4,2 t do fundo, chamadas do concreto (folga de 0,5 t) até 1 t além da linha, setas abertas
         # nas pontas e «N3 ø 6.3 C/15» acima da linha, a 40 % dela
@@ -135,17 +175,9 @@ class _Desenho:
         rot = f"N{n3.marca} ø {n3.bitola:g} C/{el._cm(n3.espacamento):g}"
         m = (la[0] + 0.4 * (lb_[0] - la[0]) + n[0] * 0.9 * t, la[1] + 0.4 * (lb_[1] - la[1]) + n[1] * 0.9 * t)
         f.texto(N_COTA, rot, m, angulo=math.atan(tg))
-        # dobras inclinadas, paralelas ao lance e afastadas por baixo dele, como na prancha de escada do escritório
-        # (D-352, item 7): a N1 de ponta a ponta e as N2 debaixo da ponta de cada uma
-        # (pedido do Eng. Rodrigo, 15/11/2026): as N2 negativas ficam em cima do gabarito, com os ganchos para baixo,
-        # afastadas da quina dos degraus (h + espelho·cos α na normal) mais o gancho e uma folga
-        alfa = math.atan(tg)
-        acima = h + float(e.espelho) / comp + n2.gancho_cm / 100 + 3.0 * t
-        for peca, faixa, cima, s_ini, off in (
-                (n1, self.faixas["inferior"], True, c, -(4.2 + 3.0) * t - n1.gancho_cm / 100),   # abaixo da faixa
-                (n2, self.faixas["negativa pé"], False, c, acima),
-                (n2, self.faixas["negativa topo"], False, L - c - reto2, acima)):
-            self._inclinar(self.ferro_u(peca, faixa, cima), alfa, p(s_ini, off))
+
+    def _cotas(self, n0, perfil, z0, L, h, p, d, n) -> None:
+        f, t = self.f, self.t
         # cotas: vão em projeção embaixo de tudo, subida à direita, espessura na normal no meio
         # as linhas de chamada das cotas saem de fora do desenho (pedido do Eng. Rodrigo, 23/11/2026: a da subida
         # cruzava a chegada e o ferro, a do vão cortava a viga da base): os pontos medidos ficam na borda da caixa do
@@ -156,7 +188,64 @@ class _Desenho:
         f.cota((cx[2], 0.0), (cx[2], topo), (1.0, 0.0), 1.6 * t, topo)
         m = p(L * 0.3, 0.0)
         f.cota(m, (m[0] + n[0] * h, m[1] + n[1] * h), (d[1], -d[0]), 1.0 * t, h)
-        return f.objetos[n0:]
+
+    def _barras_da_rotina(self, p, d, n, tg, L, h, c) -> None:
+        """D-541 (rotina de escadas do Eng. Rodrigo): as barras no corte pelos pontos da armação, as N3 cortadas sobre a
+        N1 no lance e sob as barras de cima nos trechos ao longo do lance, e as dobras fora, deslocadas na vertical como
+        na normal ao lance (`desl`)."""
+        f, t, arm = self.f, self.t, self.arm
+        n1, n3 = self.pecas["inferior"], self.pecas["distribuicao"]
+        u = arm.um_sobre_cos
+        for p_ in arm.pecas:
+            if p_.pontos:
+                f.prim(N_FERRO, "Polilinha", [tuple(q) for q in p_.pontos])
+        passo = n3.espacamento / u
+        # sobre a N1 no lance
+        r1 = c + (n1.bitola + n3.bitola / 2) / 1000
+        sa, sb = max(n1.pontos[1][0], 0.0), min(n1.pontos[-2][0], L)
+        for i in range(el._n((sb - sa) * u, n3.espacamento)):
+            self._ponto(*p(sa + i * passo, r1), n3.bitola)
+        # sob as barras de cima, nos trechos ao longo do lance (do pé subindo; do topo descendo)
+        neg = self.pecas["negativa"]
+        cima = [q for q in (self.pecas.get(k) for k in ("chegada", "reforco", "negativa topo")) if q is not None]
+        for p_ in [neg] + ([max(cima, key=lambda q: math.dist(q.pontos[2], q.pontos[3]))] if cima else []):
+            (s_a, _z), (s_b, _zb) = p_.pontos[2], p_.pontos[3]
+            sinal = 1.0 if s_b >= s_a else -1.0
+            r2 = h - c - (p_.bitola + n3.bitola / 2) / 1000
+            comp = math.dist(p_.pontos[2], p_.pontos[3])
+            for i in range(el._n(comp, n3.espacamento)):
+                self._ponto(*p(s_a + sinal * i * passo, r2), n3.bitola)
+        # dobras fora, deslocadas na normal ao lance como no arranjo de partida (a rotina desloca 18 t na vertical, o que
+        # no lance longo leva as de cima para junto da planta): as de baixo sob a faixa da N3, a da chegada sob a N1; as
+        # de cima acima da quina dos degraus, mais o gancho e uma folga
+        hk = h - 2 * c
+        abaixo = -(4.2 + 3.0) * t - hk
+        acima = h + float(self.e.espelho) / math.hypot(1.0, tg) + hk + 3.0 * t
+        desl = {"inferior": abaixo, "chegada": abaixo - 2 * hk - 5.0 * t, "negativa": acima, "reforco": acima,
+                "negativa topo": acima}
+        for fam, off in desl.items():
+            p_ = self.pecas.get(fam)
+            if p_ is not None and p_.pontos:
+                self.ferro_polilinha(p_, self.faixas.get(fam), (n[0] * off, n[1] * off))
+
+    def ferro_polilinha(self, peca, faixa, desl: tuple) -> None:
+        """A barra desenhada fora (rotina: esc:barra-fora): a forma do corte deslocada de `desl`, com o comprimento de
+        cada trecho do lado de fora dele."""
+        f, t = self.f, self.t
+        pts = [(x + desl[0], z + desl[1]) for x, z in peca.pontos]
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
+            pontos=pts, bitola=peca.bitola, aco="50A", marca=peca.marca, faixa=faixa,
+            comprimento_cm=peca.comprimento_cm)))
+        cx = sum(q[0] for q in pts) / len(pts)
+        cy = sum(q[1] for q in pts) / len(pts)
+        for (a, b), tr in zip(zip(pts, pts[1:]), peca.trechos_cm):
+            ang = math.atan2(b[1] - a[1], b[0] - a[0])
+            if ang > math.pi / 2 + 1e-9 or ang <= -math.pi / 2 + 1e-9:      # legível
+                ang = ang - math.pi if ang > 0 else ang + math.pi
+            m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+            nx, ny = -math.sin(ang), math.cos(ang)
+            fora = -1.0 if (cx - m[0]) * nx + (cy - m[1]) * ny > 0 else 1.0
+            f.texto(N_COTA, f"{tr}", (m[0] + fora * nx * 0.9 * t, m[1] + fora * ny * 0.9 * t), angulo=ang)
 
     def _apoios(self, perfil) -> None:
         """P.6g3a: os apoios (viga, pilar, laje) nas pontas, unidos e sem o perfil do lance (`escada_apoios`); o nome da

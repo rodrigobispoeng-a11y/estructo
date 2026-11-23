@@ -26,7 +26,7 @@ from estructo.desenho import documento as dd
 ESCALAS = (20, 25, 50)
 BITOLAS_MM = (5.0, 6.3, 8.0, 10.0, 12.5, 16.0, 20.0)       # NBR 7480
 CAMPOS_PARAMETROS = tuple(f.name for f in fields(el.ParametrosEscada))
-CAMPOS_RECONCILIACAO = ("escada", "cobrimento", "multiplicador", "apoios")
+CAMPOS_RECONCILIACAO = ("escada", "cobrimento", "multiplicador", "apoios", "fck")
 
 
 @dataclass
@@ -36,6 +36,7 @@ class DadosEscada:
     parametros: el.ParametrosEscada = field(default_factory=el.ParametrosEscada)
     multiplicador: int = 1
     apoios: tuple = ()                                      # `escada_apoios.ApoioNoCorte` do corte A-A (P.6g3a)
+    fck: float | None = None                                # MPa, para o ℓb da rotina de escadas (D-541)
 
 
 def validar_parametros(p: el.ParametrosEscada) -> list[str]:
@@ -46,6 +47,12 @@ def validar_parametros(p: el.ParametrosEscada) -> list[str]:
     for nome in ("espacamento_principal", "espacamento_negativa", "espacamento_distribuicao"):
         if not 0.05 <= getattr(p, nome) <= 0.50:
             erros.append(f"{nome}: espaçamento entre 5 e 50 cm")
+    if p.bitola_reforco not in BITOLAS_MM:
+        erros.append(f"bitola_reforco: bitola fora da NBR 7480 ({p.bitola_reforco})")
+    if not 0.05 <= p.espacamento_reforco <= 0.50:
+        erros.append("espacamento_reforco: espaçamento entre 5 e 50 cm")
+    if not 0.20 <= p.perna_reforco <= 2.00:
+        erros.append("perna_reforco: entre 0,20 e 2,00 m")
     if not 0.10 <= p.fracao_negativa <= 0.50:
         erros.append("fracao_negativa: entre 0,10 e 0,50 do vão")
     return erros
@@ -56,7 +63,8 @@ def para_dict(d: DadosEscada) -> dict:
     if erros:
         raise ValueError("; ".join(erros))
     return {"escada": asdict(d.escada), "cobrimento": float(d.cobrimento), "parametros": asdict(d.parametros),
-            "multiplicador": int(d.multiplicador), "apoios": eap.para_lista(d.apoios)}
+            "multiplicador": int(d.multiplicador), "apoios": eap.para_lista(d.apoios),
+            **({"fck": float(d.fck)} if d.fck is not None else {})}
 
 
 def _construtor(cls, dados, caminho):
@@ -73,14 +81,15 @@ def de_dict(dados: dict) -> DadosEscada:
     from estructo.modelo.elementos import construir_escada
     if not isinstance(dados, dict):
         raise ValueError("dados da escada: esperado objeto")
-    desconhecidos = set(dados) - {"escada", "cobrimento", "parametros", "multiplicador", "apoios"}
+    desconhecidos = set(dados) - {"escada", "cobrimento", "parametros", "multiplicador", "apoios", "fck"}
     if desconhecidos:
         raise ValueError(f"dados da escada: campos desconhecidos {sorted(desconhecidos)}")
     try:
         escada = construir_escada(copy.deepcopy(dados["escada"]), _construtor)
         par = _construtor(el.ParametrosEscada, dict(dados.get("parametros") or {}), "parametros")
         d = DadosEscada(escada, float(dados["cobrimento"]), par, int(dados.get("multiplicador", 1)),
-                        eap.de_lista(dados.get("apoios", [])))
+                        eap.de_lista(dados.get("apoios", [])),
+                        float(dados["fck"]) if dados.get("fck") is not None else None)
     except (KeyError, TypeError) as erro:
         raise ValueError(f"dados da escada: escada ou arranjo inválidos ({erro})") from erro
     erros = validar_parametros(d.parametros)
@@ -95,7 +104,8 @@ def dados_da_escada(edificio, pavimento, escada, parametros: el.ParametrosEscada
     apoios, _avisos = eap.apoios_no_corte(edificio, pavimento, escada)
     return DadosEscada(copy.deepcopy(escada), el.cobrimento_da_escada(edificio),
                        parametros if parametros is not None else el.ParametrosEscada(),
-                       max(1, int(getattr(pavimento, "repeticoes", 1) or 1)), apoios)
+                       max(1, int(getattr(pavimento, "repeticoes", 1) or 1)), apoios,
+                       float(edificio.fck_do_pavimento(pavimento)))
 
 
 def novo(d: DadosEscada, escala: int | None = None) -> dd.DocumentoDesenho:
@@ -105,7 +115,7 @@ def novo(d: DadosEscada, escala: int | None = None) -> dd.DocumentoDesenho:
     if escala is not None and escala not in ESCALAS:
         raise ValueError("escala da escada deve ser 1:20, 1:25 ou 1:50")
     dados = para_dict(d)
-    doc = ed.documento(d.escada, el.armar(d.escada, d.cobrimento, d.parametros), escala or ed.ESCALA,
+    doc = ed.documento(d.escada, el.armar(d.escada, d.cobrimento, d.parametros, d.apoios, d.fck), escala or ed.ESCALA,
                       apoios=d.apoios)
     doc.multiplicador = max(1, int(d.multiplicador))
     marcar_multiplicador(doc)
@@ -145,7 +155,8 @@ def diferencas(doc: dd.DocumentoDesenho, d: DadosEscada) -> list[str]:
         return ["documento"]
     antes = json.loads(json.dumps(app["dados"]))
     agora = json.loads(json.dumps(para_dict(DadosEscada(d.escada, d.cobrimento, el.ParametrosEscada(**{
-        k: v for k, v in antes.get("parametros", {}).items() if k in CAMPOS_PARAMETROS}), d.multiplicador, d.apoios))))
+        k: v for k, v in antes.get("parametros", {}).items() if k in CAMPOS_PARAMETROS}), d.multiplicador, d.apoios,
+        d.fck))))
     return [c for c in CAMPOS_RECONCILIACAO if antes.get(c) != agora.get(c)]
 
 

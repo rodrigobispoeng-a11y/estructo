@@ -30,6 +30,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from estructo.desenho import documento as dd
+from estructo.desenho import padroes_hachura as ph
 
 FAIXA = " - faixa"               # sufixo da camada da linha da faixa de distribuição de um ferro (sai preta)
 APLICACAO = "ESTRUCTO"
@@ -76,9 +77,6 @@ def espessura_do_nivel(doc, nome_nivel: str) -> int | None:
     return None
 
 
-PADROES_DXF = {"Diagonal": ("ANSI31", 0.0), "Diagonal invertida": ("ANSI31", 90.0), "Cruzada": ("NET", 0.0),
-               "Cruzada diagonal": ("ANSI37", 0.0), "Horizontal": ("LINE", 0.0), "Vertical": ("LINE", 90.0),
-               "Pontilhada": ("DOTS", 0.0)}
 FONTE_ROMANS = "romans.shx"
 METROS_POR_UNIDADE = {"mm": 0.001, "cm": 0.01, "m": 1.0}
 INSUNITS = {"mm": 4, "cm": 5, "m": 6}
@@ -232,19 +230,26 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
                 dim.render()
                 novas.append(dim.dimension)
             elif a.tipo == "Hachura" and len(a.pontos) >= 3:
+                if getattr(a, "fundo_hachura", ""):   # 22/11/2026 21h03: o fundo sólido, por baixo do padrão
+                    fundo = msp.add_hatch(color=256, dxfattribs=atrib)
+                    fundo.rgb = tuple(int(a.fundo_hachura[i:i + 2], 16) for i in (1, 3, 5))
+                    fundo.transparency = 1.0 - max(0.0, min(1.0, float(a.opacidade_fundo)))
+                    fundo.paths.add_polyline_path([pt(q) for q in a.pontos], is_closed=True)
+                    fundo.set_solid_fill(rgb=fundo.rgb)
+                    novas.append(fundo)
                 h = msp.add_hatch(color=256, dxfattribs=atrib)
                 if a.cor:                        # cor própria da hachura (#RRGGBB); vazia = a da camada
                     h.rgb = tuple(int(a.cor[i:i + 2], 16) for i in (1, 3, 5))
                 h.paths.add_polyline_path([pt(q) for q in a.pontos], is_closed=True)
-                if a.padrao_hachura == "Terra":   # Q.9g2: EARTH a 45°, 0,5 mm de papel × escala (a do FundaCalc)
-                    h.set_pattern_fill("EARTH", scale=0.0005 * doc.escala * k, angle=45.0)
-                elif a.padrao_hachura == "Solo":  # 16/11/2026: o aterro do muro, EARTH a 45° três vezes maior
-                    h.set_pattern_fill("EARTH", scale=0.0015 * doc.escala * k, angle=45.0)
-                elif a.padrao_hachura in PADROES_DXF:
-                    # 16/11/2026: antes todo padrão saía sólido (a seção do muro, «Pontilhada», ficava cheia no PDF);
-                    # os padrões ISO do ezdxf estão em mm, então a escala 1 de papel é escala × unidades por mm
-                    nome, angulo = PADROES_DXF[a.padrao_hachura]
-                    h.set_pattern_fill(nome, scale=doc.escala * k / 1000.0, angle=angulo)
+                if a.padrao_hachura in ph.PADROES_CAD and a.padrao_hachura != "Sólida":
+                    # 22/11/2026 20h49: todos os padrões pela tabela do CAD (`padroes_hachura`), os mesmos da tela;
+                    # Terra (Q.9g2) e Solo (muro) com as escalas de antes; os ISO do ezdxf estão em mm
+                    nome, angulo, fator = ph.PADROES_CAD[a.padrao_hachura]
+                    h.set_pattern_fill(nome, scale=fator * getattr(a, "escala_hachura", 1.0) * doc.escala * k / 1000.0,
+                                       angle=angulo + getattr(a, "angulo_hachura", 0.0))
+                borda = _borda_da_hachura(msp, a, atrib, [pt(q) for q in a.pontos])
+                if borda is not None:
+                    novas.append(borda)
                 novas.append(h)
             else:
                 novas.append(msp.add_point(pt(a.pontos[0]) if a.pontos else (0.0, 0.0), dxfattribs=atrib))
@@ -255,6 +260,29 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
     if caminho is not None:
         dxf.saveas(str(Path(caminho)))
     return dxf, rel
+
+
+TIPOS_DE_LINHA_BORDA = {"Tracejada": "DASHED", "Pontilhada": "DOT", "Traço-ponto": "DASHDOT"}
+
+
+def _borda_da_hachura(msp, a, atrib, pontos):
+    """22/11/2026 21h04: a borda da hachura personalizada (cor, espessura ou estilo próprios) sai como polilinha
+    fechada; a borda padrão (contínua, fina, na cor das linhas) e «Sem borda» não geram linha, como antes."""
+    estilo = getattr(a, "borda_hachura", "Contínua")
+    espessura = float(getattr(a, "espessura_borda_hachura", 0.0) or 0.0)
+    cor = getattr(a, "cor_borda", "")
+    if estilo == "Sem borda" or (estilo == "Contínua" and espessura <= 0 and not cor):
+        return None
+    from ezdxf.lldxf.const import VALID_DXF_LINEWEIGHTS
+    linha = msp.add_lwpolyline(pontos, close=True, dxfattribs=dict(atrib))
+    tinta = cor or a.cor
+    if tinta:
+        linha.rgb = tuple(int(tinta[i:i + 2], 16) for i in (1, 3, 5))
+    if espessura > 0:
+        linha.dxf.lineweight = min(VALID_DXF_LINEWEIGHTS, key=lambda v: abs(v - espessura * 100))
+    if estilo in TIPOS_DE_LINHA_BORDA and TIPOS_DE_LINHA_BORDA[estilo] in msp.doc.linetypes:
+        linha.dxf.linetype = TIPOS_DE_LINHA_BORDA[estilo]
+    return linha
 
 
 def _orientacao(pontos) -> str:

@@ -276,6 +276,9 @@ class Edificio:
     # pedido de 11/11/2026 09h20: estilos de anotação (tag, chamada, nota, título da planta), só o que difere dos
     # "Padrão" do programa (estructo.desenho.estilos_anotacao); vão junto no template de edifício
     estilos_anotacao: dict = field(default_factory=dict)
+    # 22/11/2026 21h05/21h07: hachuras do usuário (cor, escala, borda... sobre os padrões originais do CAD), como
+    # dicionários de `estructo.desenho.biblioteca_hachuras.Predefinida`; vão junto no template de edifício
+    hachuras: list = field(default_factory=list)
     # variantes (pedido de 21/11/2026): cópia para teste ou alteração pontual, ligada ao principal pelo id; só o
     # principal emite. Vazio = edifício principal (estructo.modelo.variantes)
     variante_de: str = ""

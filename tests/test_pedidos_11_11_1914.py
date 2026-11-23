@@ -241,10 +241,10 @@ def test_barra_3d_so_ferramentas_da_vista(qtbot):
 def test_hachura_so_no_modo_formas_por_retangulo_e_poligono(qtbot, monkeypatch):
     from estructo.modelo.elementos import validar_desenho
     janela, planta, ed, tipo = _janela(qtbot)
-    assert not janela.iniciar_anotacao("hachura")                  # fora do modo fôrmas
-    janela.registro.executar("ver.plotagem")
+    assert not planta.modo_plotagem
     monkeypatch.setattr(janela, "perguntar_hachura", lambda: ("Cruzada", "#FF0000", 0.5))
     assert janela.iniciar_anotacao("hachura") and planta.comando == "hachura"
+    assert planta.modo_plotagem                                     # 22/11/2026: o comando abre o modo fôrmas
     n = len(tipo.desenhos)
     planta.ponto_escolhido((1.0, 1.0))
     planta.ponto_escolhido((3.0, 2.0))
@@ -256,7 +256,10 @@ def test_hachura_so_no_modo_formas_por_retangulo_e_poligono(qtbot, monkeypatch):
     assert not validar_desenho(h, "h")
     item = planta.itens_desenho[h.id][0]
     from PySide6.QtCore import Qt
-    assert item.brush().style() == Qt.BrushStyle.CrossPattern and item.brush().color().alphaF() == pytest.approx(0.5, abs=0.01)
+    # 22/11/2026 20h49: a tela traça as linhas do padrão do CAD (NET), com a cor e a transparência escolhidas
+    padrao, = [f for f in item.childItems() if f.data(1) == "padrao_hachura"]
+    assert item.brush().style() == Qt.BrushStyle.NoBrush
+    assert padrao.pen().color().alphaF() == pytest.approx(0.5, abs=0.01) and padrao.pen().color().red() == 255
     janela.iniciar_anotacao("hachura")
     for q in ((5.0, 5.0), (7.0, 5.0), (6.0, 7.0)):
         planta.ponto_escolhido(q)

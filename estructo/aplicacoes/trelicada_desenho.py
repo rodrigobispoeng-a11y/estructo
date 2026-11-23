@@ -75,10 +75,9 @@ REL_TITULO, REL_CABECALHO, REL_FABRICANTE, REL_LINHA = 7.1, 13.13, 4.37, 3.5
 EST_COLUNAS = (0.0, 70.0, 90.0, 110.0, 130.0)
 EST_TITULO, EST_CABECALHO, EST_LINHA = 7.1, 6.0, 5.0
 
-# tela soldada (016): designação → (ø mm, espaçamento cm, kg/m²); Q61 = 0,97 kg/m² confere com a prancha 016
-# (266 m² → 258 kg); as demais do catálogo do fabricante, a conferir (D-448)
-TELAS = {"Q61": (3.4, 15, 0.97), "Q75": (3.8, 15, 1.21), "Q92": (4.2, 15, 1.48), "Q113": (3.8, 10, 1.80),
-         "Q138": (4.2, 10, 2.20)}
+# tela soldada (016): designação → (ø mm, espaçamento cm, kg/m²): o catálogo das telas quadradas fica no domínio
+# (`lajes.nervurada.TELAS_Q`; Q61 = 0,97 kg/m² confere com a prancha 016, as demais a conferir, D-448)
+from estructo.lajes.nervurada import TELAS_Q as TELAS  # noqa: E402
 
 
 def _linha(nivel, a, b):
@@ -650,8 +649,11 @@ def area_da_tela(processadas: list) -> float:
     return sum((lp.painel.x1 - lp.painel.x0) * (lp.painel.y1 - lp.painel.y0) for lp in processadas)
 
 
-def documento_tela(pavimento, processadas: list, tela: str, escala: int = ld.E) -> dd.DocumentoDesenho:
-    """«Detalhe genérico de emenda das telas soldadas», o detalhe da tela e o resumo (016)."""
+def documento_tela(pavimento, processadas: list, tela: str, escala: int = ld.E,
+                   nome: str = "Tela soldada das lajes treliçadas",
+                   onde: tuple = ("EXISTENTE EM TODAS AS", "LAJES NERVURADAS.")) -> dd.DocumentoDesenho:
+    """«Detalhe genérico de emenda das telas soldadas», o detalhe da tela e o resumo (016). `nome` e `onde` (as duas
+    linhas abaixo do detalhe): a nervurada usa o mesmo detalhe para a armadura de mesa (D-500 item 11)."""
     mm = escala / 1000.0
     o: list = []
     X = lambda x: x * mm                            # noqa: E731
@@ -696,8 +698,8 @@ def documento_tela(pavimento, processadas: list, tela: str, escala: int = ld.E) 
         o.append(_linha(N_TELA, (X(cx - 11.3), Y(yy)), (X(cx + 11.42), Y(yy))))
         xx = cx - 9.52 + k * 2.128
         o.append(_linha(N_TELA, (X(xx), Y(cy - 11.7)), (X(xx), Y(cy + 11.71))))
-    _txt(o, N_TABELA_TEXTO, "EXISTENTE EM TODAS AS", X(cx), Y(-103.9), 2.4, "c", mm=mm)
-    _txt(o, N_TABELA_TEXTO, "LAJES NERVURADAS.", X(cx), Y(-107.98), 2.4, "c", mm=mm)
+    _txt(o, N_TABELA_TEXTO, onde[0], X(cx), Y(-103.9), 2.4, "c", mm=mm)
+    _txt(o, N_TABELA_TEXTO, onde[1], X(cx), Y(-107.98), 2.4, "c", mm=mm)
     # resumo (colunas do resumo de aço da família)
     area = area_da_tela(processadas)
     peso = area * kg_m2
@@ -721,7 +723,7 @@ def documento_tela(pavimento, processadas: list, tela: str, escala: int = ld.E) 
         _txt(o, N_TABELA_TEXTO, v, XX((cols[k] + cols[k + 1]) / 2), yb, TEXTO_MM, "c", mm=mm)
     _txt(o, N_TABELA_TEXTO, f"Peso Total TELA {tela}   =", XX(2.93), Y(fundo + 0.94), TITULO_TABELA_MM, mm=mm)
     _txt(o, N_TABELA_TEXTO, f"{peso:.1f}".replace(".", ","), XX(76.57), Y(fundo + 0.94), TITULO_TABELA_MM, mm=mm)
-    return _doc(f"{pavimento.nome} - Tela soldada das lajes treliçadas", "tela", escala, o, processadas)
+    return _doc(f"{pavimento.nome} - {nome}", "tela", escala, o, processadas)
 
 
 def documentos_trelicadas(edificio, pavimento, processadas: list, escala: int, titulos_forma: bool, tela: str,

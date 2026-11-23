@@ -429,6 +429,10 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
         if not painel.uma_direcao:
             frac = 0.8 if pos.direcao == painel.direcao_secundaria else 0.2
     u = (xa + frac * (xb - xa), ya + frac * (yb - ya))
+    nerv = getattr(pos, "por_nervura", 0)
+    if nerv:          # nervurada (fatia 6, D-500): a faixa vai da primeira à última nervura do grupo
+        k = 1 if d == "x" else 0
+        f0, f1 = faixa.inicio[k], faixa.fim[k]
     if d == "x":
         ini, fim = (u[0], f0), (u[0], f1)
     else:
@@ -436,7 +440,8 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
     # chamada: ao longo do trecho reto (uma ou duas linhas), centrada nele (ferro_desenho._textos_laje, como o TQS)
     f = Ferro(pontos=pts, bitola=pos.bitola, aco="50A" if pos.bitola > 5.0 else "60A", marca=marca,
               faixa=[ini, fim, pos.espacamento, faixa.quantidade], tipo="generico",
-              comprimento_cm=pos.comprimento_cm, arcos=None if pos.bitola >= BITOLA_COM_ARCO else [])
+              comprimento_cm=pos.comprimento_cm, arcos=None if pos.bitola >= BITOLA_COM_ARCO else [],
+              grupos=max(nerv, 1), por_nervura=bool(nerv), faixa_desenhada=not nerv or faixa.quantidade > 1)
     if pos.papel == dm.NEGATIVA_CONTINUIDADE:
         # o texto não passa sobre as linhas da viga comum (regra de desenho técnico): a chamada e o comprimento do
         # trecho reto no meio da metade de coordenada menor, entre a ponta e a face da viga; a faixa cruza na outra
@@ -462,6 +467,22 @@ def _largura_viga_comum(painel, pos, faixa) -> float:
 
 
 FOLGA_TEXTO_FAIXA_MM = 1.0
+
+
+def _centrar_chamadas_longas(ferros, mm) -> None:
+    """Pedido do Eng. Rodrigo (22/11/2026 18h59 Cuiabá, negativo de continuidade da nervurada): ferro comprido leva a
+    descrição em UMA linha, centrada no trecho reto. O negativo de continuidade só fica com a chamada numa das metades
+    (fora da viga comum, em duas linhas) quando a chamada não cabe numa linha no trecho reto inteiro."""
+    from estructo.desenho import ferro_desenho as fd
+    from estructo.desenho.fonte_romans import largura_do_texto
+    alt = fd._altura("texto.corrente")
+    for f in ferros:
+        if f.meio_chamada is None or f.vao_chamada is None:
+            continue
+        reta = max(math.dist(a, b) for a, b in zip(f.pontos, f.pontos[1:]))
+        if largura_do_texto(fd.texto_chamada(f, formato=fd.FORMATO_LAJE), alt) * mm <= reta:
+            # o comprimento do trecho reto também centrado no ferro (pedido de 22/11/2026 19h22 Cuiabá)
+            f.meio_chamada = f.meio_reta = f.vao_chamada = None
 
 
 def _afastar_textos_das_faixas(ferros, mm) -> None:
@@ -495,14 +516,19 @@ def _reta(f):
     return max(zip(pts, pts[1:]), key=lambda s: math.dist(*s))
 
 
+FOLGA_CHAMADA_CRUZAMENTO_MM = 1.0   # papel livre entre a ponta da chamada e a linha que cruza a barra
+
+
 def _afastar_chamadas_das_barras(ferros, mm) -> None:
     """A chamada fica centrada no trecho reto; se a barra da outra direção ou uma linha de faixa cruza no meio dela,
-    a chamada vai para o meio do maior pedaço livre do trecho (22/11/2026: duas direções, as barras se cruzam perto do centro)."""
+    a chamada vai para o meio do maior pedaço livre do trecho (22/11/2026: duas direções, as barras se cruzam perto do centro).
+    Só sai do centro se a linha cruzar o próprio texto (folga FOLGA_CHAMADA_CRUZAMENTO_MM): pedido de 22/11/2026 19h13
+    Cuiabá, «mantenha o texto centralizado em relação ao ferro» (negativo de continuidade da nervurada)."""
     from estructo.desenho import ferro_desenho as fd
     from estructo.desenho.fonte_romans import largura_do_texto
     alt = fd._altura("texto.corrente")
     for f in ferros:
-        if f.meio_reta is not None:          # negativo de continuidade: posição própria
+        if f.meio_chamada is not None or f.meio_reta is not None:   # continuidade em duas linhas: posição própria
             continue
         (a, b) = _reta(f)
         horizontal = abs(a[1] - b[1]) < 1e-9
@@ -521,7 +547,7 @@ def _afastar_chamadas_das_barras(ferros, mm) -> None:
         if not cruz:
             continue
         cham = fd.texto_chamada(f, formato=fd.FORMATO_LAJE)
-        meia = largura_do_texto(cham, alt) / 2 * mm + 3.0 * mm
+        meia = largura_do_texto(cham, alt) / 2 * mm + FOLGA_CHAMADA_CRUZAMENTO_MM * mm
         meio = (lo + hi) / 2
         if all(abs(x - meio) > meia for x in cruz):
             continue
@@ -573,7 +599,8 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
                     break
         objetos.append(_texto(N_NOME, lp.nome, base, NOME_MM))
         objetos.append(_texto(N_NOME, f"h={round(p.h * 100):d}", (base[0], base[1] - 1.6 * NOME_MM * mm), DIM_MM))
-        if face == dm.SUPERIOR:
+        if face == dm.SUPERIOR or getattr(lp, "nervurada", None) is not None:
+            # nervurada (fatia 6, D-500): as cubetas nas duas plantas, as barras positivas correm entre elas
             # pedido do Eng. Rodrigo (22/11/2026 12h47 Cuiabá): a negativa da treliçada mostra os blocos de EPS em
             # cinza claro, como a positiva (nível «Enchimentos», camada BLOCOEPS cor 9 / #C0C0C0)
             for c in getattr(lp, "cubetas", ()) or ():
@@ -606,6 +633,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
             objetos.append(_texto(N_NOME, a.nome, ((ax0 + ax1) / 2 - w / 2, ay1 - (DIM_MM + 1.5) * mm), DIM_MM))
     if face == dm.SUPERIOR and xs and any(getattr(lp, "vazios_laje", None) for lp in processadas):
         detalhes_dos_shafts(objetos, pavimento, processadas, escala, min(ys) - 2 * AFASTA_DETALHE_MM * mm, min(xs))
+    _centrar_chamadas_longas([o.ferro for o in objetos if o.ferro is not None], mm)
     _afastar_textos_das_faixas([o.ferro for o in objetos if o.ferro is not None], mm)
     _afastar_chamadas_das_barras([o.ferro for o in objetos if o.ferro is not None], mm)
     _deslocar_titulos_das_vigas(objetos, rotulos_viga, [o.ferro for o in objetos if o.ferro is not None], escala, mm)
@@ -683,6 +711,26 @@ def documentos(projeto, edificio) -> tuple[list, list[str]]:
             positivas = [d for d in do_pav if d not in negativas]
             n_015 = 3 if len(tds) > 3 and tds[2].aplicacao.get("formato") == "blocos" else 2
             do_pav = positivas + tds[:n_015] + negativas + tds[n_015:]
+        # fatia 6 (Eng. Rodrigo, 22/11/2026 19h01 Cuiabá): cubeta acima de 60 cm leva armadura de mesa em tela soldada,
+        # com o detalhe e o resumo da tela da treliçada (prancha 016) só para essas lajes
+        mesa = [lp for lp in boas if getattr(lp, "nervurada", None) is not None and lp.nervurada.mesa]
+        # 19h14: a tela de cada laje é a sugerida pelo dimensionamento da mesa à flexão (ou a fixada no critério);
+        # um detalhe por tela
+        por_tela: dict = {}
+        for lp in mesa:
+            md = lp.nervurada.mesa_dim
+            if md is not None and md.tela:
+                por_tela.setdefault(md.tela, []).append(lp)
+        if por_tela:
+            from estructo.aplicacoes import trelicada_desenho as td
+            n_nerv = sum(1 for lp in boas if getattr(lp, "nervurada", None) is not None)
+            for tela_n, lajes_t in sorted(por_tela.items(), key=lambda kv: td.TELAS[kv[0]][2]):
+                if tela_n not in td.TELAS:
+                    continue
+                onde = ("EXISTENTE EM TODAS AS", "LAJES NERVURADAS.") if len(lajes_t) == n_nerv else \
+                    ("EXISTENTE NAS LAJES", ", ".join(lp.nome for lp in lajes_t) + ".")
+                nome = "Armadura de mesa das lajes nervuradas" + (f" ({tela_n})" if len(por_tela) > 1 else "")
+                do_pav.append(td.documento_tela(pav, lajes_t, tela_n, escala, nome, onde))
         for doc in do_pav:
             doc.pavimento_id = pav.id
             docs.append(doc)

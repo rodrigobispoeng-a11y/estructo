@@ -62,16 +62,26 @@ class Arranjo:
 CATALOGO: dict[int, tuple[Arranjo, ...]] = {
     1: (Arranjo("1 estaca", FILAS, (1,)),),
     2: (Arranjo("2 em linha", FILAS, (2,)),),
-    3: (Arranjo("Triangular", FILAS, (1, 2)),),
+    3: (Arranjo("Triangular", FILAS, (1, 2)), Arranjo("3 em linha", FILAS, (3,))),
     4: (Arranjo("Quadrado 2 × 2", FILAS, (2, 2)),),
     5: (Arranjo("Quadrado com estaca central", QUINCONCIO, (2, 1, 2)), Arranjo("3-2", FILAS, (3, 2)),
         Arranjo("Pentágono", POLIGONO, (5,))),
     6: (Arranjo("2 × 3", FILAS, (3, 3)), Arranjo("Hexágono", HEXAGONO)),
     7: (Arranjo("2-3-2", DEFASADAS, (2, 3, 2)),),
-    8: (Arranjo("2-1-2-1-2", QUINCONCIO, (2, 1, 2, 1, 2)),),
+    8: (Arranjo("3-2-3", DEFASADAS, (3, 2, 3)), Arranjo("2-1-2-1-2", QUINCONCIO, (2, 1, 2, 1, 2))),
     9: (Arranjo("3 × 3", FILAS, (3, 3, 3)),),
     10: (Arranjo("3-4-3", DEFASADAS, (3, 4, 3)),),
+    11: (Arranjo("4-3-4", DEFASADAS, (4, 3, 4)),),
     12: (Arranjo("3 × 4", FILAS, (4, 4, 4)),),
+    # 13 a 24 (Eng. Rodrigo, 22/11/2026: catálogo do TQS até 24 estacas): os blocos retangulares do TQS acima de 12
+    # são grades (prints do TQS enviados por ele: 12 3 × 4, 15 3 × 5, 16 4 × 4, 18 3 × 6, 20 4 × 5, 24 4 × 6, aqui
+    # com as filas maiores na horizontal); 20 e 24 também na prancha 006 (B8+B9 e B6). Os números sem grade no TQS
+    # (13, 14, 17, 19, 21, 22, 23) ficam para o bloco livre (D-482).
+    15: (Arranjo("3 × 5", FILAS, (5, 5, 5)),),
+    16: (Arranjo("4 × 4", FILAS, (4, 4, 4, 4)),),
+    18: (Arranjo("3 × 6", FILAS, (6, 6, 6)),),
+    20: (Arranjo("4 × 5", FILAS, (5, 5, 5, 5)),),
+    24: (Arranjo("4 × 6", FILAS, (6, 6, 6, 6)),),
 }
 
 

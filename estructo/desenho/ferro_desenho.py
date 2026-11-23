@@ -104,6 +104,10 @@ class Ferro:
     cotar_ponta: bool = False
     alternancia: float = 0.0
     texto_adicional: str = ""
+    # laje nervurada (fatia 6 de lajes, 22/11/2026, D-500): a faixa conta as nervuras e «C/NERV» substitui o espaçamento
+    # na chamada e no texto da faixa (TQS: «2 x 25 P2 6.3 C/NERV C=500», 25 nervuras com 2 barras; `grupos` = barras
+    # por nervura)
+    por_nervura: bool = False
 
 
 CAMPOS_DOS_GANCHOS = ("bitola", "aco", "pino", "uso")
@@ -381,6 +385,9 @@ def seta_aberta(p, u, mm: float) -> list:
 
 
 AFASTAMENTO_TEXTO_MM = 1.0       # do traço até a base do texto, mm de papel
+# plantas de lajes: textos de ferro e da faixa mais afastados das linhas (regra geral do Eng. Rodrigo, 22/11/2026
+# 20h57 Cuiabá: «verifique os espaçamentos dos textos em relação às linhas de ferro e linhas de cota da faixa»)
+AFASTAMENTO_TEXTO_LAJE_MM = 1.5
 SETA_FAMILIA_MM = 1.2            # seta aberta da faixa no formato da família (0,6 t, SapataCalc cad.seta)
 FONTE_FERRO = "Romans"           # textos de ferro em Romans (pedido de 12/11/2026, ROADMAP P.3)
 
@@ -512,7 +519,8 @@ def _quantidade_escritorio(f: Ferro) -> str:
 def texto_faixa_escritorio(f: Ferro) -> str:
     from estructo.desenho.ferros import texto_bitola
     fx = faixa_de(f)
-    return f"{_quantidade_escritorio(f)} N{f.marca} C/{texto_bitola(fx.espacamento * 100)}"
+    s = "NERV" if f.por_nervura else texto_bitola(fx.espacamento * 100)
+    return f"{_quantidade_escritorio(f)} N{f.marca} C/{s}"
 
 
 def barra_real(f: Ferro):
@@ -543,6 +551,8 @@ def texto_chamada(f: Ferro, convencao: str = "externas", formato: str = "") -> s
     if formato in (FORMATO_ESCRITORIO, FORMATO_LAJE):
         fx = faixa_de(f)
         s = f" C/{texto_bitola(fx.espacamento * 100)}" if fx is not None else ""
+        if fx is not None and f.por_nervura:
+            s = " C/NERV"
         cc = "VAR" if getattr(f, "comprimento_variavel", False) else f"{c:d}"
         extra = f" {f.texto_adicional.strip()}" if getattr(f, "texto_adicional", "").strip() else ""
         return f"{_quantidade_escritorio(f)} N{f.marca} ø {texto_bitola(f.bitola)}{s} C={cc}{extra}"
@@ -608,7 +618,7 @@ def _cruzamento_faixa_barra(f: Ferro, fx):
 
 def recuo_texto_faixa_laje_mm(f: Ferro) -> float:
     """Da ponta direita (no sentido de leitura) da faixa de laje até o fim do texto «(L)», mm de papel."""
-    return SETA_FAIXA_MM + AFASTAMENTO_TEXTO_MM + RECUO_TEXTO_FAIXA_LAJE_MM + float(f.recuo_texto_faixa_mm or 0.0)
+    return SETA_FAIXA_MM + AFASTAMENTO_TEXTO_LAJE_MM + RECUO_TEXTO_FAIXA_LAJE_MM + float(f.recuo_texto_faixa_mm or 0.0)
 
 
 def _textos_laje(f: Ferro, mm: float) -> list:
@@ -630,7 +640,7 @@ def _textos_laje(f: Ferro, mm: float) -> list:
     cy = sum(p[1] for p in pts) / len(pts)
     fora = 1.0 if (meio[0] - cx) * nrm[0] + (meio[1] - cy) * nrm[1] >= -1e-9 else -1.0
     alt = _altura("texto.corrente")
-    af, ent = AFASTAMENTO_TEXTO_MM, 1.6 * alt          # entrelinha
+    af, ent = AFASTAMENTO_TEXTO_LAJE_MM, 1.6 * alt     # entrelinha
 
     def em(base_mm, ponto=meio, ao_longo=0.0):
         return (ponto[0] + nrm[0] * base_mm * mm + u[0] * ao_longo,
@@ -768,8 +778,8 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
         ponta = max((fx.inicio, fx.fim), key=lambda p: p[0] * lx[0] + p[1] * lx[1])
         # recuo além da seta: a faixa do título da viga ao lado da face (2 mm de texto + folga)
         recuo = (recuo_texto_faixa_laje_mm(f) + largura_do_texto(texto, alt) / 2) * mm
-        meio = (ponta[0] - lx[0] * recuo + nrm[0] * AFASTAMENTO_TEXTO_MM * mm,
-                ponta[1] - lx[1] * recuo + nrm[1] * AFASTAMENTO_TEXTO_MM * mm)
+        meio = (ponta[0] - lx[0] * recuo + nrm[0] * AFASTAMENTO_TEXTO_LAJE_MM * mm,
+                ponta[1] - lx[1] * recuo + nrm[1] * AFASTAMENTO_TEXTO_LAJE_MM * mm)
         textos.append(_texto(texto, meio, ang, alt))
     elif fx is not None and f.faixa_desenhada:
         faixa.append(Primitiva("Linha", [fx.inicio, fx.fim]))

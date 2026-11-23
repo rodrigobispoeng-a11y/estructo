@@ -80,12 +80,13 @@ def tornar_principal(projeto, variante) -> None:
 # --- comparação ---------------------------------------------------------------------------------------------------
 
 def _sem_ids(valor):
-    """O conteúdo sem os ids (novos na cópia) e sem as referências por id: o que fica é o que se vê no projeto."""
+    """O conteúdo sem os ids (novos na cópia) e sem as referências por id: o que fica é o que se vê no projeto. As vigas
+    do contorno da laje também são ids (a laje dividida por viga, D-510, as preenche)."""
     if dataclasses.is_dataclass(valor) and not isinstance(valor, type):
         valor = {f.name: getattr(valor, f.name) for f in dataclasses.fields(valor)}
     if isinstance(valor, dict):
         return {k: _sem_ids(v) for k, v in valor.items()
-                if not (k == "id" or k.endswith("_id") or k.endswith("_ids") or k in ("alvo", "religar"))}
+                if not (k == "id" or k.endswith("_id") or k.endswith("_ids") or k in ("alvo", "religar", "vigas_contorno"))}
     if isinstance(valor, (list, tuple)):
         return [_sem_ids(v) for v in valor]
     if isinstance(valor, float):

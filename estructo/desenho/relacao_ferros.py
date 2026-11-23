@@ -139,8 +139,11 @@ def conferir(doc) -> list[Aviso]:
             # editado que se afasta disso deixou o número velho (P.6c4)
             b = real
             eixo = br.comprimento(b, "eixo") * 100
+            # o C das peças soma as medidas externas dos trechos (convenção do escritório e do TQS): com pino grande
+            # (ø ≥ 20, 8ø da Tabela 9.1) passa do eixo em mais de 1 cm por dobra, então o teto é o das externas
+            externas = br.comprimento(b, "externas") * 100
             folga = len(br._trechos(b.pontos, b.fechada)) + 1.0
-            if not (-0.5 <= f.comprimento_cm - eixo <= folga + 0.5):
+            if not (-0.5 <= f.comprimento_cm - eixo and f.comprimento_cm - max(eixo, externas) <= folga + 0.5):
                 avisos.append(Aviso("COMPRIMENTO-DECLARADO", f"N{f.marca}: C declarado de {f.comprimento_cm} cm não "
                                     f"confere com o eixo desenhado ({eixo:.1f} cm); refaça o desenho da aplicação", (i,)))
     return avisos

@@ -1048,6 +1048,19 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     forma (cotas, aterro com hachura de solo, níveis do edifício) e seção de armação sem linhas de chamada; corridos em
     faixa «C=CORR» com dois círculos; croquis no alinhamento; espaçamento em todas as chamadas; ferro de amarração na
     quina da base; contorno e ferros com 0,35 mm.
+  - [x] P.17n Limpar edifício (pedido do Eng. Rodrigo de 22/11/2026): botão em Ferramentas › Modelo que apaga os
+    resultados do processamento, os desenhos de armação (gerados; editados e à mão só se marcados) e os arquivos da
+    pasta de resultados e, se marcadas, as folhas já emitidas (pedido das 19h37), sem tocar no modelo (`estructo/limpeza.py`, D-459)
+  - [x] P.17o Viga ou bordo lançado (ou movido) que cruza uma laje a divide em duas lajes: a parte do título fica com o
+    nome, as outras são lajes novas com as mesmas propriedades; cobertura do edifício-modelo dividida pela V20 (pedido do
+    Eng. Rodrigo de 22/11/2026 19h57, D-510)
+  - [x] P.17p Repetir e Esc no programa todo (pedido de 22/11/2026 20h25): todo comando executado vira o último e o
+    botão direito ou o Enter o repetem, inclusive os que abrem janela; Esc fecha as janelas soltas e cancela o comando
+    com o foco fora da planta (`estructo_ui/teclas_globais.py`, D-511)
+  - [x] P.17q Hachura no modelador (pedidos de 22/11/2026 20h44 a 20h49): o comando abre o modo fôrmas em vez de
+    recusar; hachura retangular (canto oposto no cursor até o 2º clique) e por contorno (vértices; Enter, C ou o 1º
+    vértice fecham); captura em qualquer ponto das faces e linhas; padrões do CAD (sólida, ANSI31, AR-CONC, AR-SAND,
+    madeira, terra, brita, tijolo, aço, isolamento) iguais na tela e no DXF (`estructo/desenho/padroes_hachura.py`, D-512)
 - [ ] P.15 Fluxo lançar → processar → detalhar → editar → emitir no edifício-modelo (nova prioridade do Eng. Rodrigo de
   15/11/2026 19h07 UTC: funcionalidade do modelador, editor de armaduras e emissão com um detalhamento padrão de cada
   elemento)
@@ -1191,6 +1204,7 @@ Esforços importados do TQS antes do solver próprio (G04T); próprios depois do
   Romans, edição com reconciliação B/U/N
 - [ ] L.9 Lajes em 3D e interferências com vigas e pilares (CT-23)
 - [ ] L.10 Demais tipos: lisa e cogumelo, nervurada e treliçada (catálogo D-95); protendida fica no G13
+  - [x] L.10n1 Nervurada bidirecional com cubetas, apoiada em vigas, até a emissão (fatia 6, D-500; APROVADA pelo Eng. Rodrigo em 22/11/2026 19h25 Cuiabá)
 - [ ] L.11 [validação] Aceite do G10L: CT-05, CT-23 e CT-25 contra o TQS, com tolerâncias aprovadas antes
 
 ## Fase Q — Blocos sobre estacas (PLANEJAMENTO 11.7, ADR-0010, gate G10B, pedido de 12/11/2026)
@@ -1393,6 +1407,9 @@ Dúvidas D-200 a D-219.
   - [x] Q.9h Blocos de contorno não retangular (triangular do modelo B2=B3=B22, 5 estacas 3-2 e pentágono regular,
     hexágono): malha C=VAR, tirantes por lado em camadas, cinta em duas barras transpassadas, escoras entre estacas
     (D-481); aprovado pelo Eng. Rodrigo em 22/11/2026; capturas docs/capturas/q9h-*.png
+  - [x] Q.9i Catálogo de blocos até 24 estacas (Eng. Rodrigo, 22/11/2026): 3 em linha no arranjo do BE25 (SB1),
+    3-2-3, 4-3-4 (B13) e as grades do TQS 15, 16, 18, 20 e 24 (D-482); tirantes e gaiolas iguais nas duas direções;
+    aprovado pelo Eng. Rodrigo em 22/11/2026; capturas docs/capturas/catalogo-*.png
   - [ ] Q.9g Detalhamento padrão de cada elemento de fundação no edifício-modelo (ordem do Eng. Rodrigo de 15/11/2026
     19h07 UTC; esta frente: bloco, estaca, sapata e viga alavanca; a frente Emitir coordena o conjunto)
       - [x] Q.9g1 Blocos do modelo: B1 de duas estacas (005), B2 de seis (bloco maior, 006/007) e B3 de uma estaca

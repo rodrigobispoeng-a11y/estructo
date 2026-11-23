@@ -76,3 +76,22 @@ def test_dobras_inclinadas_como_a_referencia(doc):
             assert (yb - ya) / (xb - xa) == pytest.approx(tg, rel=1e-9)
         else:
             assert yb == pytest.approx(ya)
+
+
+def test_faixa_da_distribuicao_no_corte(doc):
+    """Rotina de escadas do Eng. Rodrigo (lisa.lsp, 23/11/2026): a faixa da N3 paralela abaixo do fundo do lance, a 4,2 t
+    (t = 2 mm × 25 = 0,05 m → 0,21 m), com o rótulo «N3 ø 6.3 C/20» e as setas abertas nas duas pontas; a dobra da N3
+    embaixo de tudo, centrada no corte."""
+    textos = [o.anotacao for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
+    rot = [a for a in textos if a.texto.startswith("N3 ø 6.3 C/")]
+    assert len(rot) == 1 and rot[0].angulo != 0.0                    # paralelo ao lance
+    linhas = [o.primitiva for o in doc.objetos if o.primitiva is not None and o.primitiva.tipo == "Linha"
+              and o.nivel == ed.N_COTA]
+    import math
+    from estructo.desenho.ferro_desenho import SETA_FAIXA_MM
+    setas = [q for q in linhas if math.dist(*q.pontos) == pytest.approx(SETA_FAIXA_MM * 0.025, rel=1e-6)]
+    assert len(setas) == 4
+    # a faixa: a linha mais longa do nível, paralela ao rótulo
+    faixa = max(linhas, key=lambda q: math.dist(*q.pontos))
+    (xa, ya), (xb, yb) = faixa.pontos
+    assert math.atan2(yb - ya, xb - xa) == pytest.approx(rot[0].angulo, abs=1e-9)

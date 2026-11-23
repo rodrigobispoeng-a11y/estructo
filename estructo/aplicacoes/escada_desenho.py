@@ -118,8 +118,23 @@ class _Desenho:
         for sa, sinal in ((c, 1), (L - c, -1)):
             for i in range(k2):
                 self._ponto(*p(sa + sinal * i * passo, r2), n3.bitola)
-        q = p(L / 2, -1.0 * t)
-        f.texto(N_COTA, f"N{n3.marca} C/{el._cm(n3.espacamento):g}", q, angulo=math.atan(tg))
+        # faixa da distribuição paralela abaixo do fundo do lance, como na rotina de escadas do Eng. Rodrigo (lisa.lsp,
+        # 23/11/2026): linha a 4,2 t do fundo, chamadas do concreto (folga de 0,5 t) até 1 t além da linha, setas abertas
+        # nas pontas e «N3 ø 6.3 C/15» acima da linha, a 40 % dela
+        from estructo.desenho.ferro_desenho import seta_aberta
+        D = 4.2 * t
+        k1, k2 = (s0, z0), (s1, z1)
+        la, lb_ = ((k[0] - n[0] * D, k[1] - n[1] * D) for k in (k1, k2))
+        f.prim(N_COTA, "Linha", [la, lb_])
+        for k, q in ((k1, la), (k2, lb_)):
+            f.prim(N_COTA, "Linha", [(k[0] - n[0] * 0.5 * t, k[1] - n[1] * 0.5 * t),
+                                     (q[0] - n[0] * 1.0 * t, q[1] - n[1] * 1.0 * t)])
+        for q, u in ((la, (-d[0], -d[1])), (lb_, d)):
+            for r in seta_aberta(q, u, f.mm):
+                f.prim(N_COTA, "Linha", list(r))
+        rot = f"N{n3.marca} ø {n3.bitola:g} C/{el._cm(n3.espacamento):g}"
+        m = (la[0] + 0.4 * (lb_[0] - la[0]) + n[0] * 0.9 * t, la[1] + 0.4 * (lb_[1] - la[1]) + n[1] * 0.9 * t)
+        f.texto(N_COTA, rot, m, angulo=math.atan(tg))
         # dobras inclinadas, paralelas ao lance e afastadas por baixo dele, como na prancha de escada do escritório
         # (D-352, item 7): a N1 de ponta a ponta e as N2 debaixo da ponta de cada uma
         # (pedido do Eng. Rodrigo, 15/11/2026): as N2 negativas ficam em cima do gabarito, com os ganchos para baixo,
@@ -127,7 +142,7 @@ class _Desenho:
         alfa = math.atan(tg)
         acima = h + float(e.espelho) / comp + n2.gancho_cm / 100 + 3.0 * t
         for peca, faixa, cima, s_ini, off in (
-                (n1, self.faixas["inferior"], True, c, -4.5 * t),
+                (n1, self.faixas["inferior"], True, c, -(4.2 + 3.0) * t - n1.gancho_cm / 100),   # abaixo da faixa
                 (n2, self.faixas["negativa pé"], False, c, acima),
                 (n2, self.faixas["negativa topo"], False, L - c - reto2, acima)):
             self._inclinar(self.ferro_u(peca, faixa, cima), alfa, p(s_ini, off))
@@ -218,7 +233,8 @@ def documento(escada, arm: el.ArmacaoEscada, escala: int = ESCALA, apoios=()) ->
     pecas = d.pecas
     objs = d.ferro_reto(pecas["distribuicao"])          # a N3, transversal, reta embaixo do corte
     c = f.caixa(objs)
-    sd._mover_croqui(objs, caixa_aa[0] + 2 * t - c[0], baixo - c[3])
+    # embaixo de tudo, centrada no lance (rotina de escadas do Eng. Rodrigo, 23/11/2026)
+    sd._mover_croqui(objs, (caixa_aa[0] + caixa_aa[2]) / 2 - (c[0] + c[2]) / 2, baixo - c[3])
 
     y1 = f.caixa()[3]
     f.texto(N_VISTAS, "PLANTA", (planta[0], y1 + 1.5 * t), altura_mm=TITULO_MM, alinhar="esquerda")

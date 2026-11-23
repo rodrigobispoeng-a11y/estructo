@@ -66,6 +66,9 @@ NIVEIS = ((N_FERRO, "Armaduras"), (N_TEXTOS, "Contorno, cotas e textos"), (N_TIT
 E, S = 50, 25                       # escala da elevação e do corte (028)
 T = 0.2                             # textos do detalhe (cm de papel)
 T_TITULO, T_SECAO, T_APOIO, T_CORTE, T_ROT_CORTE, T_ESTRIBO = 0.68, 0.3, 0.25, 0.34, 0.18, 0.17
+# textos da faixa de estribos: 1,5 mm de papel da linha dela, acima e abaixo (pedido do Eng. Rodrigo, 23/11/2026: o «23 ø 5
+# (455)» encostava na linha); era 0,9 mm acima e 1,0 mm abaixo
+AFASTA_FAIXA_CIMA, AFASTA_FAIXA_BAIXO = 0.15, 0.15
 Y_ESTRIBOS = 0.85                   # linha dos estribos acima da face de cima
 DY_SUSPENSAO = 0.55                 # linha dos estribos de suspensão, acima da dos estribos da cortante
 Y_SUP, Y_INF, PASSO = 3.95, -2.35, 0.9  # 1ª linha de negativos acima do topo, de positivos abaixo do fundo; entre linhas
@@ -298,17 +301,18 @@ class _Viga:
             topo = [marcas, f"C/{s_txt}"] + ([f"(suspensão {e.suspensao})"] if e.suspensao else [])
             w = pd.comprimento_linha(topo, T_ESTRIBO)
             # pedido do Eng. Rodrigo (23/11/2026): os textos da faixa afastados da linha dela, acima e abaixo
-            d.palavras(N_TEXTOS_ARMACAO, topo, ((a + b) / 2 - w / 2, y + 0.09), T_ESTRIBO)
+            d.palavras(N_TEXTOS_ARMACAO, topo, ((a + b) / 2 - w / 2, y + AFASTA_FAIXA_CIMA), T_ESTRIBO)
             if e.ramos > 2:                      # «(4R)» acima do «N5 C/18», como no V131 da 028 do escritório
                 r = f"({e.ramos}R)"
-                d.texto(N_TEXTOS_ARMACAO, r, ((a + b) / 2 - pd.largura(r, T_ESTRIBO) / 2, y + 0.09 + 0.25),
+                d.texto(N_TEXTOS_ARMACAO, r, ((a + b) / 2 - pd.largura(r, T_ESTRIBO) / 2, y + AFASTA_FAIXA_CIMA + 0.25),
                         T_ESTRIBO)
             # embaixo, o número de posições (V131: «4 ø 8 (62)» com 2x4 estribos na chamada da forma)
             baixo = [str(e.posicoes), f"ø {texto_bitola(e.phi)}", f"({_cm((e.s1 - e.s0) * 100)})"]
             w = pd.comprimento_linha(baixo, T_ESTRIBO)
-            d.palavras(N_TEXTOS_ARMACAO, baixo, ((a + b) / 2 - w / 2, y - 0.27), T_ESTRIBO)
+            d.palavras(N_TEXTOS_ARMACAO, baixo, ((a + b) / 2 - w / 2, y - AFASTA_FAIXA_BAIXO - T_ESTRIBO),
+                         T_ESTRIBO)
             for x in (a, b):
-                d.linha(N_TEXTOS, (x, y - 0.32), (x, y + 0.18))
+                d.linha(N_TEXTOS, (x, y - AFASTA_FAIXA_BAIXO - T_ESTRIBO - 0.05), (x, y + 0.18))
             feitos.append((e, a, b, y))
         return feitos
 

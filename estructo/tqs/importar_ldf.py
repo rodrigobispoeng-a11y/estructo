@@ -10,8 +10,8 @@ edifício do TQS). Regras (D-98):
   da própria planta, que vale para os lances de dentro da repetição, for outra). Nasce na planta do `NAS`; morre na planta abaixo da do `MOR`.
   Blocos de fundação (`FUNDACAO`) ficam fora (o pilar nasce "Vinculado no solo" (D-276) com a HFUN como
   altura da fundação).
-- Viga: o eixo pelos nós do LDF; o Estructo tem uma seção por viga, então a viga com seção variável é dividida onde
-  a seção muda (V2, V2-2, ...), com aviso. `AV<n>` (apoia na viga V<n>) vira apoio declarado (`Viga.apoios`).
+- Viga: o eixo pelos nós do LDF; seção variável numa viga só, a predominante e as outras por trecho (D-411, T.1b
+  D-523); trecho com menos de 1 cm sai do eixo. `AV<n>` (apoia na viga V<n>) vira apoio declarado (`Viga.apoios`).
 - Laje: contorno pelos nós (eixos das vigas), espessura, DFS como rebaixo; nervurada como "Nervurada" com a
   espessura total (a fôrma do catálogo entra no K.3d8). Escada (`LANCE`) vira `Escada` pelos DFS dos quatro cantos
   (K.9b2); sem eles, fica fora com aviso. PAX n (n > 0): viga e laje no nível auxiliar n (K.9a3, D-112).
@@ -89,8 +89,6 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
             avisos.append(f"{nome}: falta em planta intermediária; a seção da planta mais próxima abaixo vale nela")
         if p0.situacao != "NAS":
             avisos.append(f"{nome}: na primeira planta ({pt0.nome}) a situação é {p0.situacao}, não NAS")
-        elif not p0.apoio and i0 > 0:
-            avisos.append(f"{nome}: nasce em {pt0.nome} sem apoio indicado; importado como nascendo na fundação ou solo")
         if iu == i0:
             avisos.append(f"{nome}: só aparece em {pt0.nome}; não importado")
             continue
@@ -206,36 +204,54 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         if nivel < 0:
             avisos.append(f"{pt.nome} {v.nome}: viga com PAX {nivel} não importada (sentido desconhecido, D-98)")
             continue
-        nos_v = list(v.nos)
-        while len(nos_v) > 2 and math.dist(planta.nos[nos_v[-1].no], planta.nos[nos_v[-2].no]) < TRECHO_MINIMO:
-            nos_v.pop(-1)
-            avisos.append(f"{pt.nome} {v.nome}: último trecho com menos de 1 cm descartado")
-        while len(nos_v) > 2 and math.dist(planta.nos[nos_v[0].no], planta.nos[nos_v[1].no]) < TRECHO_MINIMO:
-            nos_v.pop(0)
-            avisos.append(f"{pt.nome} {v.nome}: primeiro trecho com menos de 1 cm descartado")
-        if len(v.secoes) != len(v.nos) - 1:
-            avisos.append(f"{pt.nome} {v.nome}: {len(v.secoes)} seções para {len(v.nos) - 1} trechos; "
+        # T.1b: seção de cada trecho do LDF. O nó repetido (dois apoios no mesmo nó, como em V312 «3RP301 3RV303»)
+        # forma um trecho nulo que não tem seção no LDF; o trecho curto (< 1 cm) às vezes tem
+        todos_nos = list(v.nos)
+        comps = [math.dist(planta.nos[a.no], planta.nos[b.no]) for a, b in zip(todos_nos, todos_nos[1:])]
+        uteis = [k for k, c in enumerate(comps) if c >= TRECHO_MINIMO]
+        if len(v.secoes) == len(comps):
+            secao_do = {k: v.secoes[k] for k in range(len(comps))}
+        elif len(v.secoes) == len(uteis):
+            secao_do = dict(zip(uteis, v.secoes))
+        else:
+            avisos.append(f"{pt.nome} {v.nome}: {len(v.secoes)} seções para {len(comps)} trechos; "
                           "a última seção vale para o resto")
-        inicio = v.nos.index(nos_v[0])
-        secoes = [v.secoes[min(inicio + k, len(v.secoes) - 1)] for k in range(len(nos_v) - 1)]
-        grupos = [[0]]
-        for k in range(1, len(secoes)):
-            if secoes[k] == secoes[k - 1]:
-                grupos[-1].append(k)
-            else:
-                grupos.append([k])
-        if len(grupos) > 1:
-            avisos.append(f"{pt.nome} {v.nome}: seção variável, dividida em {len(grupos)} vigas")
-        pedacos[v.nome], faixas[v.nome] = [], []
-        base = v.nos.index(nos_v[0])
-        for g, trechos in enumerate(grupos):
-            nos = nos_v[trechos[0]:trechos[-1] + 2]
-            b, h = secoes[trechos[0]]
-            nova = Viga(v.nome if g == 0 else f"{v.nome}-{g + 1}", b=b, h=h,
-                        pontos=[planta.nos[a.no] for a in nos], nivel_auxiliar=nivel)
-            pedacos[v.nome].append((nova, [a.no for a in nos]))
-            faixas[v.nome].append((nova, (base + trechos[0], base + trechos[-1] + 1)))
-            pav.vigas.append(nova)
+            secao_do = {k: v.secoes[min(k, len(v.secoes) - 1)] for k in range(len(comps))}
+        # trechos com menos de 1 cm saem do eixo (o nó de cada um se funde ao vizinho)
+        if comps and len(uteis) < len(comps):
+            nulos = len(comps) - len(uteis)
+            avisos.append(f"{pt.nome} {v.nome}: {nulos} trecho(s) com menos de 1 cm descartado(s)")
+        if not uteis:
+            avisos.append(f"{pt.nome} {v.nome}: eixo sem trecho com 1 cm ou mais; não importada")
+            continue
+        manter = [uteis[0]] + uteis           # índices em v.nos: início do 1º trecho útil e fim de cada um
+        nos_v = [todos_nos[uteis[0]]] + [todos_nos[k + 1] for k in uteis]
+        secoes = [secao_do.get(k, v.secoes[-1]) for k in uteis]
+        # T.1b (D-523): uma viga só, como o «Alterar trecho» do TQS (D-411): a seção predominante (a de maior
+        # comprimento somado) é a da viga; as outras ficam em `secoes_trecho`, topo alinhado
+        por_secao: dict[tuple[float, float], float] = {}
+        for k, sec in zip(uteis, secoes):
+            por_secao[sec] = por_secao.get(sec, 0.0) + comps[k]
+        b, h = max(por_secao, key=lambda sec: (por_secao[sec], -secoes.index(sec)))
+        nova = Viga(v.nome, b=b, h=h, pontos=[planta.nos[a.no] for a in nos_v], nivel_auxiliar=nivel,
+                    secoes_trecho=[{"trecho": t, "b": sb, "h": sh} for t, (sb, sh) in enumerate(secoes)
+                                   if (sb, sh) != (b, h)])
+        # T.1b: «DFS x» por nó (viga do patamar, V904): desnível do topo; pontas diferentes viram rampa (dfs_fim)
+        dfs_nos = [a.dfs for a in nos_v if a.dfs is not None]
+        if dfs_nos:
+            nova.dfs = nos_v[0].dfs if nos_v[0].dfs is not None else dfs_nos[0]
+            fim = nos_v[-1].dfs if nos_v[-1].dfs is not None else dfs_nos[-1]
+            if abs(fim - nova.dfs) > TOL:
+                nova.dfs_fim = fim
+            if any(abs(x - nova.dfs) > TOL and abs(x - fim) > TOL for x in dfs_nos):
+                avisos.append(f"{pt.nome} {v.nome}: desnível diferente nos nós do meio; ficam o do início e o do fim")
+        if any(a.tipo == "PF" for a in nos_v):
+            avisos.append(f"{pt.nome} {v.nome}: apoio em pilar fictício do TQS (PF) nos nós "
+                          f"{[a.no for a in nos_v if a.tipo == 'PF']}; o Estructo não tem esse apoio e a viga fica "
+                          "sem apoio nesses pontos (D-523)")
+        pedacos[v.nome] = [(nova, [a.no for a in nos_v])]
+        faixas[v.nome] = [(nova, (manter[0], manter[-1] + 1))]
+        pav.vigas.append(nova)
         for caso, natureza in ((CASO_PERMANENTE, "Permanente"), (CASO_VARIAVEL, "Variável")):
             for c in _cargas(planta, v.nome, caso, "DIS"):
                 for nova, _ in pedacos[v.nome]:
@@ -300,7 +316,12 @@ def _escada(laje, planta: PlantaLDF):
     pe = [planta.nos[vs[k].no] for k in baixo]
     topo = [planta.nos[v.no] for k, v in enumerate(vs) if k not in baixo]
     meio = (lambda a, b: ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))
-    piso, espelho, _n = laje.degraus
+    piso, espelho, n = laje.degraus
+    desnivel = abs(dfs[1] - dfs[0])
+    if n and desnivel > 0:
+        # T.1b (D-523): o espelho do LANCE é o nominal; o TQS recalcula o real pelo desnível entre o pé e o topo
+        # (docs.tqs.com.br id 3801: a calculadora deduz o outro valor a partir do fixo); 19 espelhos em 3,40 m = 17,9 cm
+        espelho = desnivel / n
     # T.1: o nome da escada na fôrma do TQS é o título da laje do lance (`L8001 'E1' GRE LANCE ...`)
     return Escada(laje.titulo or laje.nome, pontos=[meio(*pe), meio(*topo)], largura=math.dist(*pe), espessura=laje.espessura,
                   espelho=espelho, piso=piso, desnivel_inicio=dfs[1], desnivel_fim=dfs[0])
@@ -315,6 +336,9 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
             if isinstance(escada, str):
                 avisos.append(f"{pt.nome} {laje.nome}: escada (LANCE/INC) não importada: {escada}")
                 continue
+            if abs(escada.espelho - laje.degraus[1]) > 5e-4:
+                avisos.append(f"{pt.nome} {escada.nome}: espelho {escada.espelho * 100:.2f} cm pelo desnível "
+                              f"(nominal do lance {laje.degraus[1] * 100:.2f} cm), como o TQS")
             for caso, natureza in ((CASO_PERMANENTE, "Permanente"), (CASO_VARIAVEL, "Variável")):
                 for c in _cargas(planta, laje.nome, caso, "ADI"):
                     escada.cargas.append(CargaAplicada(natureza, c.valor, f"LDF caso {caso}"))
@@ -459,4 +483,29 @@ def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Ed
         _niveis_auxiliares(pav, pt, plantas[k - 1] if k > 0 else None, avisos)
         _conferir_total(pt, avisos)
     _pilares(e, plantas, avisos)
+    _apoio_de_nascimento(e, plantas, avisos)
     return e, avisos
+
+
+def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
+    """T.1b (D-523): o pilar que nasce acima da planta mais baixa se apoia no que estiver embaixo dele, como o TQS acha
+    sozinho: outro pilar (`AP<pilar>` ou seção da planta de baixo), uma viga (de transição) ou uma laje da planta em que
+    nasce, nessa ordem, pela consistência C-05 (`apoio_do_pilar`). Nasce em fundação do TQS (`AP` num elemento
+    `FUNDACAO`): «Vinculado no solo» (D-276). Sem nada embaixo: «Vinculado no solo», com aviso."""
+    from estructo.modelo.consistencia_planta import apoio_do_pilar
+    solo, viga, laje, abaixo = el.APOIOS_PILAR
+    for pil in e.pilares:
+        i0, pt0, p0 = next((i, pt, p) for i, pt in enumerate(plantas) for p in pt.planta.pilares if p.nome == pil.nome)
+        if i0 == 0:
+            continue
+        ref = next((p for p in pt0.planta.pilares if p.nome == p0.apoio), None) if p0.apoio else None
+        if ref is not None and ref.fundacao:
+            continue                      # nasce no bloco ou sapata do TQS (fica «Vinculado no solo», D-276)
+        for candidato in (abaixo, viga, laje):
+            pil.nasce_em = candidato
+            if apoio_do_pilar(e, pil):
+                break
+        else:
+            pil.nasce_em = solo
+            avisos.append(f"{pil.nome}: nasce em {pt0.nome} sem apoio embaixo (pilar, viga ou laje); importado como "
+                          "vinculado no solo")

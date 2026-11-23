@@ -124,16 +124,17 @@ def test_sem_aviso_quando_o_pilar_fica_no_mesmo_eixo(importado):
     assert not any("fora do eixo" in a for a in avisos)
 
 
-def test_viga_dividida_onde_a_secao_muda(importado):
+def test_viga_com_secao_variavel_fica_inteira(importado):
+    """T.1b (D-523): VT1 com S1 15/50 (1 → 5, 2,50 m) e S2 12/30 (5 → 2, 2,50 m) é uma viga só, como o «Alterar
+    trecho» do TQS (D-411): empate de comprimento, fica a primeira (15/50) como seção da viga e o trecho 1 com 12/30."""
     e, avisos = importado
     topo = _pav(e, "Topo")
-    vt1 = [v for v in topo.vigas if v.nome.startswith("VT1")]
-    assert [(v.nome, v.b, v.h, v.pontos) for v in vt1] == [
-        ("VT1", 0.15, 0.50, [(0.0, 0.0), (2.5, 0.0)]), ("VT1-2", 0.12, 0.30, [(2.5, 0.0), (5.0, 0.0)])]
-    assert any("VT1: seção variável" in a for a in avisos)
-    # DIS (caso 3): 0,20 tf/m × 9,80665 = 1,96133 kN/m nos dois pedaços, como permanente
-    for v in vt1:
-        assert [(c.natureza, c.valor) for c in v.cargas] == [("Permanente", pytest.approx(0.20 * FATOR))]
+    (vt1,) = [v for v in topo.vigas if v.nome.startswith("VT1")]
+    assert (vt1.nome, vt1.b, vt1.h, vt1.pontos) == ("VT1", 0.15, 0.50, [(0.0, 0.0), (2.5, 0.0), (5.0, 0.0)])
+    assert vt1.secoes_trecho == [{"trecho": 1, "b": 0.12, "h": 0.30}]
+    assert not any("VT1: seção variável" in a for a in avisos)
+    # DIS (caso 3): 0,20 tf/m × 9,80665 = 1,96133 kN/m na viga inteira, como permanente
+    assert [(c.natureza, c.valor) for c in vt1.cargas] == [("Permanente", pytest.approx(0.20 * FATOR))]
 
 
 def test_carga_parcial_e_apoio_declarado(importado):
@@ -149,7 +150,7 @@ def test_carga_parcial_e_apoio_declarado(importado):
     ids = {v.nome: v.id for v in topo.vigas}
     assert vt3.apoios == [ids["VT1"], ids["VT2"]]               # 5AVT1 (no pedaço VT1) e 6AVT2
     # o trecho 6→7 (3 mm) foi descartado
-    assert vt3.pontos == [(2.5, 0.0), (2.5, 4.0)] and any("VT3: último trecho" in a for a in avisos)
+    assert vt3.pontos == [(2.5, 0.0), (2.5, 4.0)] and any("VT3: 1 trecho(s) com menos de 1 cm" in a for a in avisos)
 
 
 def test_lajes_cargas_e_descartes(importado):
@@ -196,7 +197,8 @@ def test_edificio_valido(importado):
     e, _ = importado
     erros = [p for p in validar(Projeto(obra=Obra("Teste"), edificios=[e])) if p.severidade == "erro"]
     assert erros == []
-    assert sum(len(p.vigas) for p in e.pavimentos) == 1 + 5          # VT4 (PAX 1) entra no nível auxiliar (K.9a3)
+    # VT4 (PAX 1) entra no nível auxiliar (K.9a3); T.1b: a VT1 de seção variável é uma viga só
+    assert sum(len(p.vigas) for p in e.pavimentos) == 1 + 4
 
 
 def test_pax_vira_nivel_auxiliar(importado):
@@ -299,16 +301,27 @@ def test_pilar_poligonal_na_posicao_exata():
 
 
 def test_dip_que_cobre_um_pedaco_e_primeiro_trecho_curto():
-    """VX: 5 → 1 (4 mm, descartado) → 3 → 2, seções 15/40 (trecho curto), 15/40, 12/30: pedaços VX (1→3) e
-    VX-2 (3→2). DIP 1→3 cobre o VX inteiro e só encosta no VX-2: vai só para o VX."""
+    """VX: 5 → 1 (4 mm, descartado) → 3 → 2, seções 15/40 (trecho curto), 15/40, 12/30: viga VX 1 → 3 → 2 com o
+    trecho 1 (3 → 2) em 12/30. DIP 1 → 3 cobre só o trecho 0: carga em trecho de 0 a 2,00 m (D-467)."""
     t = _ldf("", "", "  VX EIXO 5N 1N 3N 2N\n", "  VX S1 15.0/40.0 S2 15.0/40.0 S3 12.0/30.0\n",
              "CARGAS CASO 3\n  VX DIP 1 3 0.50\nFIM\n")
     e, avisos = edificio_de_ldf("T", _plantas(t), 25.0)
-    vx, vx2 = e.pavimentos[0].vigas
-    assert (vx.nome, vx.pontos, vx2.nome) == ("VX", [(0.0, 0.0), (2.0, 0.0)], "VX-2")
-    assert [c.valor for c in vx.cargas] == [pytest.approx(0.50 * FATOR)] and vx2.cargas == []
-    assert any("VX: primeiro trecho" in a for a in avisos)
-    assert not any("cobre só parte" in a for a in avisos)
+    (vx,) = e.pavimentos[0].vigas
+    assert (vx.nome, vx.pontos, vx.b, vx.h) == ("VX", [(0.0, 0.0), (2.0, 0.0), (4.0, 0.0)], 0.15, 0.40)
+    assert vx.secoes_trecho == [{"trecho": 1, "b": 0.12, "h": 0.30}]
+    assert [(c.valor, c.trecho) for c in vx.cargas] == [(pytest.approx(0.50 * FATOR), (0.0, 2.0))]
+    assert any("VX: 1 trecho(s) com menos de 1 cm" in a for a in avisos)
+
+
+def test_no_repetido_no_eixo_sem_secao():
+    """T.1b: como a V312 do Guilherme-Anna («3RP301 3RV303»): «1N 3N 3N 2N», nó 3 repetido = trecho nulo sem seção no
+    LDF; 2 seções para 2 trechos úteis de 2,00 m: 1 → 3 em 19/50 e 3 → 2 em 19/30; empate, fica a primeira."""
+    t = _ldf("", "", "  VY EIXO 1N 3N 3N 2N\n", "  VY S1 19.0/50.0 S2 19.0/30.0\n")
+    e, avisos = edificio_de_ldf("T", _plantas(t), 25.0)
+    (vy,) = e.pavimentos[0].vigas
+    assert (vy.b, vy.h, vy.pontos) == (0.19, 0.50, [(0.0, 0.0), (2.0, 0.0), (4.0, 0.0)])
+    assert vy.secoes_trecho == [{"trecho": 1, "b": 0.19, "h": 0.30}]
+    assert not any("seções para" in a for a in avisos)
 
 
 def test_avisos_de_cota_apoio_descartado_e_bloco():
@@ -322,11 +335,52 @@ def test_avisos_de_cota_apoio_descartado_e_bloco():
     plantas = [PlantaTQS("Base", "Outro", 0.0, 3.0, ler_ldf(base, FATOR)),
                PlantaTQS("Topo", "Outro", 4.0, 3.0, ler_ldf(topo, FATOR)),
                PlantaTQS("Alto", "Outro", 7.0, 3.0, ler_ldf(alto, FATOR))]
-    _, avisos = edificio_de_ldf("T", plantas, 25.0)
+    e, avisos = edificio_de_ldf("T", plantas, 25.0)
     assert any("Base: cota + altura" in a for a in avisos)
     assert any("VA: apoio na VP, que está em outro nível" in a for a in avisos)
     assert any("PB: seção sobre o bloco" in a for a in avisos)
-    assert any("PN: nasce em Topo sem apoio" in a for a in avisos)
+    # T.1b (D-523): PN nasce em Topo no nó 2, ponta da VA: apoio achado como no TQS, a viga (transição), sem aviso
+    assert next(p for p in e.pilares if p.nome == "PN").nasce_em == "Viga"
+    assert not any("PN: nasce em Topo sem apoio" in a for a in avisos)
+
+
+def test_apoio_de_nascimento_como_o_tqs():
+    """T.1b (D-523), como P201 a P206 do Guilherme-Anna: NAS sem apoio fora da planta mais baixa. PS nasce em N1 sobre o
+    PB (mesmo nó, seção do PB em N0 contém o centro) → «Pilar, sapata...»; PL nasce em N1 no meio da laje LQ (nós 1,
+    2, 4' e 5') → «Laje»; PZ nasce no nó 3 de N1 sem nada embaixo → «Vinculado no solo», com aviso."""
+    n0 = _ldf("  PB 1 NAS\n", "  PB R 30.0/30.0 BASE 15.0,15.0\n")
+    n1 = (" 1 0.0, 0.0\n 2 400.0, 0.0\n 3 900.0, 900.0\n 6 400.0, 400.0\n 7 0.0, 400.0\n 8 200.0, 200.0\n"
+          .join(["GEOMETRIA\n", "  PB 1 CON\n  PS 1 NAS\n  PL 8 NAS\n  PZ 3 NAS\n"
+                 "  LQ GRE AREA 1.0 1 2 6 7 ANG 0.000\nFIM\nDIMENSOES\n"
+                 "  PB R 30.0/30.0 BASE 15.0,15.0\n  PS R 20.0/20.0 BASE 10.0,10.0\n"
+                 "  PL R 20.0/20.0 BASE 10.0,10.0\n  PZ R 20.0/20.0 BASE 10.0,10.0\n  LQ 10.000\nFIM\n"]))
+    n2 = (" 1 0.0, 0.0\n 3 900.0, 900.0\n 8 200.0, 200.0\n"
+          .join(["GEOMETRIA\n", "  PB 1 MOR\n  PS 1 MOR\n  PL 8 MOR\n  PZ 3 MOR\nFIM\nDIMENSOES\n"
+                 "  PB R 30.0/30.0 BASE 15.0,15.0\n  PS R 20.0/20.0 BASE 10.0,10.0\n"
+                 "  PL R 20.0/20.0 BASE 10.0,10.0\n  PZ R 20.0/20.0 BASE 10.0,10.0\nFIM\n"]))
+    e, avisos = edificio_de_ldf("T", _plantas(n0, n1, n2), 25.0)
+    nasce = {p.nome: p.nasce_em for p in e.pilares}
+    assert (nasce["PS"], nasce["PL"], nasce["PZ"]) == ("Pilar, sapata, bloco, tubulão ou cortina", "Laje",
+                                                       "Vinculado no solo")
+    assert any("PZ: nasce em N1 sem apoio embaixo" in a for a in avisos)
+    assert not any("PS: nasce" in a or "PL: nasce" in a for a in avisos)
+
+
+def test_viga_ficticia_com_desnivel_por_no():
+    """T.1b (D-523), como a V904 do Guilherme-Anna: «FIC 2 7», nós com pilar fictício «PF 0 0 19 19 0» e «DFS 340»
+    em todos: viga lida, topo 3,40 m abaixo da planta, sem rampa; PF não vira apoio (aviso)."""
+    t = ("GEOMETRIA\n 1 0.0, 0.0\n 2 200.0, 0.0\n 3 400.0, 0.0\n"
+         "  VF EIXO FIC 2 7    1 PF 0 0 19.00 19.00 0 DFS 340.00    2 N -\n"
+         "         DFS 340.00    3 PF 0 0 19.00 19.00 0 DFS 340.00\nFIM\n"
+         "DIMENSOES\n  VF S1 19.0/30.0 S2 19.0/30.0\nFIM\n")
+    planta = ler_ldf(t, FATOR)
+    (vf,) = planta.vigas
+    assert vf.ficticia and [(a.no, a.tipo, a.dfs) for a in vf.nos] == [(1, "PF", 3.4), (2, "N", 3.4), (3, "PF", 3.4)]
+    assert vf.nos[0].ficticio == (0.0, 0.0, 19.0, 19.0, 0.0)
+    e, avisos = edificio_de_ldf("T", _plantas(t), 25.0)
+    (v,) = e.pavimentos[0].vigas
+    assert (v.dfs, v.dfs_fim, v.b, v.h) == (pytest.approx(3.4), None, 0.19, 0.30)
+    assert any("VF: apoio em pilar fictício do TQS (PF) nos nós [1, 3]" in a for a in avisos)
 
 
 def test_caso_total_inclui_o_peso_proprio_explicito():
@@ -371,6 +425,17 @@ def test_lance_vira_escada():
     # só o aviso de conforto (Blondel, decisão de 12/11/2026): 2 × 17,5 + 25 = 60 cm, abaixo de 63
     assert [p.mensagem for p in validar(Projeto(obra=Obra("Teste"), edificios=[e])) if "escadas" in p.caminho] == [
         "E1: conforto (Blondel) 2e + p = 60.0 cm, fora de 63 a 65 cm."]
+
+
+def test_espelho_real_pelo_desnivel():
+    """T.1b (D-523): LANCE com 7 espelhos nominais de 17,5 cm e desnível 140 cm (DFS): o TQS recalcula o espelho real,
+    140 / 7 = 20,0 cm (caso da E1 do Guilherme-Anna: 19 espelhos em 340 cm = 17,89 cm), com aviso."""
+    sete = ESCADA.replace("LANCE 25.00 17.50 8", "LANCE 25.00 17.50 7")
+    plantas = [PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(sete, FATOR))]
+    e, avisos = edificio_de_ldf("Teste", plantas, 25.0)
+    (esc,) = e.pavimentos[0].escadas
+    assert esc.espelho == pytest.approx(0.20)
+    assert any("E1: espelho 20.00 cm pelo desnível (nominal do lance 17.50 cm)" in a for a in avisos)
 
 
 def test_lance_sem_dfs_fica_fora():

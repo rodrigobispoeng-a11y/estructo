@@ -34,7 +34,9 @@ NUMERO = r"[-+]?\d+(?:\.\d+)?"   # no LDF a vírgula separa coordenadas: decimal
 _PAR = re.compile(rf"({NUMERO})\s*,\s*({NUMERO})")
 _NO = re.compile(rf"^(\d+)\s+({NUMERO})\s*,\s*({NUMERO})$")
 _TOKEN = re.compile(r"'[^']*'|\S+")
-_APOIO_VIGA = re.compile(r"(\d+)\s*(RV\S+|AV\S+|CV\S+|RP\S+|P\S+|N)(?=\s|$)")
+_APOIO_VIGA = re.compile(r"(\d+)\s*(RV\S+|AV\S+|CV\S+|RP\S+|PF|P\S+|N)(?=\s|$)"
+                         # T.1b: «PF b0 b1 b h ang» pilar fictício (5 números) e «DFS x» por nó (viga do patamar)
+                         rf"((?:\s+{NUMERO}){{5}}(?=\s|$))?(?:\s+DFS\s+({NUMERO})(?=\s|$))?")
 _INTEIRO = re.compile(r"^\d+$")
 _NUM = re.compile(rf"^{NUMERO}$")
 
@@ -42,8 +44,11 @@ _NUM = re.compile(rf"^{NUMERO}$")
 @dataclass(frozen=True)
 class ApoioViga:
     no: int
-    tipo: str          # "P", "RV", "AV", "N"; T.1: "CV" cruza a viga sem apoio, "RP" recebe o pilar que nasce nela
+    tipo: str          # "P", "RV", "AV", "N"; T.1: "CV" cruza a viga sem apoio, "RP" recebe o pilar que nasce nela;
+    #                    T.1b: "PF" apoio em pilar fictício do TQS
     ref: str           # pilar ("P1") ou viga ("V7"); "" sem apoio
+    dfs: float | None = None                 # m, T.1b: desnível do topo da viga no nó (positivo para baixo)
+    ficticio: tuple[float, ...] = ()         # T.1b: os 5 números do PF (cm, como no LDF)
 
 
 @dataclass
@@ -54,6 +59,7 @@ class VigaLDF:
     secoes: list[tuple[float, float]] = field(default_factory=list)    # m, (b, h) por trecho
     torcao: float | None = None                                         # % da rigidez à torção
     extras: str = ""
+    ficticia: bool = False                                              # T.1b: «FIC» no eixo
 
 
 @dataclass
@@ -349,14 +355,22 @@ class _Leitor:
 
     def viga(self, n, nome, titulo, texto):
         apoios = []
+        # T.1b: «FIC a b» no começo do eixo (viga do patamar do Guilherme-Anna, V904); os dois números não são lidos
+        fic = re.match(rf"\s*FIC((?:\s+{NUMERO}){{2}})(?=\s)", texto)
+        if fic:
+            texto = texto[fic.end():]
         for m in _APOIO_VIGA.finditer(texto):
             suf = m.group(2)
-            tipo = "N" if suf == "N" else next((k for k in ("RV", "AV", "CV", "RP") if suf.startswith(k)), "P")
-            ref = "" if tipo == "N" else (suf if tipo == "P" else ("P" if tipo == "RP" else "V") + suf[2:])
-            apoios.append(ApoioViga(self.no(n, int(m.group(1))), tipo, ref))
+            tipo = "N" if suf == "N" else next((k for k in ("RV", "AV", "CV", "RP", "PF") if suf.startswith(k)), "P")
+            ref = "" if tipo in ("N", "PF") else (suf if tipo == "P" else ("P" if tipo == "RP" else "V") + suf[2:])
+            if m.group(3) and tipo != "PF":
+                raise ValueError(f"linha {n}: eixo da viga {nome} ilegível: {texto.strip()!r}")
+            apoios.append(ApoioViga(self.no(n, int(m.group(1))), tipo, ref,
+                                    dfs=float(m.group(4)) * CM if m.group(4) else None,
+                                    ficticio=tuple(float(x) for x in m.group(3).split()) if m.group(3) else ()))
         if _APOIO_VIGA.sub("", texto).strip() or len(apoios) < 2:
             raise ValueError(f"linha {n}: eixo da viga {nome} ilegível: {texto.strip()!r}")
-        self.registrar(n, nome, VigaLDF(nome, titulo, apoios), self.p.vigas)
+        self.registrar(n, nome, VigaLDF(nome, titulo, apoios, ficticia=bool(fic)), self.p.vigas)
 
     def pilar(self, n, nome, titulo, resto):
         no = self.no(n, int(resto[0]))

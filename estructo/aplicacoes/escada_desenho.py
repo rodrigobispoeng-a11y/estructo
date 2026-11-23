@@ -66,14 +66,19 @@ class _Desenho:
         for s in es.inicios_dos_pisos(e)[1:-1]:
             f.prim(N_FORMA, "Linha", [(s, -b / 2), (s, b / 2)])
         # seta de subida no eixo, ponta no topo (como a planta de fôrmas, `escadas.linhas_da_planta`)
-        f.prim(N_FORMA, "Linha", [(0.0, 0.0), (L, 0.0)])
         perna = min(b / 4, L / 4)
         for sg in (1, -1):
             a = math.radians(30)
             f.prim(N_FORMA, "Linha", [(L, 0.0), (L - perna * math.cos(a), sg * perna * math.sin(a))])
-        f.texto(N_INDICACAO, "SOBE", (0.6 * t, 0.8 * t), alinhar="esquerda")
-        f.cota((0.0, -b / 2), (L, -b / 2), (0.0, -1.0), 1.6 * t, L)
-        f.cota((L, -b / 2), (L, b / 2), (1.0, 0.0), 1.6 * t, b)
+        # cotas (23/11, pedido do Eng. Rodrigo): o texto da cota fica do lado da peça, então a linha vai a 2,5 t para
+        # sobrar 1 t entre o texto e a geometria; a largura de cada degrau em cadeia e o comprimento total por fora
+        sk = es.inicios_dos_pisos(e)
+        for s0, s1 in zip(sk[:-1], sk[1:]):
+            if s1 - s0 > 1e-6:
+                f.cota((s0, -b / 2), (s1, -b / 2), (0.0, -1.0), 2.5 * t, s1 - s0)
+        f.cota((0.0, -b / 2), (L, -b / 2), (0.0, -1.0), 5.0 * t, L)
+        f.cota((L, -b / 2), (L, b / 2), (1.0, 0.0), 2.5 * t, b)
+        self._perna_seta = perna * math.cos(math.radians(30))
         ya, yb = -b / 2 + c, b / 2 - c
         if self.plissada:
             pass                                        # a rotina da plissada não tem faixas na planta (D-542)
@@ -92,11 +97,38 @@ class _Desenho:
                 self.faixas[fam] = [(x, ya), (x, yb), p_.espacamento, p_.quantidade]
         else:
             self._faixas_partida(L, ya, yb)
+        self._afastar_faixas(L)
+        # «SOBE» no começo do eixo, fora dos textos das faixas (escritos à esquerda da linha delas)
+        x_sobe, w_sobe = 0.6 * t, 4.5 * t
+        xs_f = sorted(v[0][0] for v in self.faixas.values())
+        for x in xs_f:
+            if x_sobe + w_sobe > x - 1.8 * t and x_sobe < x + 0.3 * t:
+                x_sobe = x + 0.6 * t
+        f.texto(N_INDICACAO, "SOBE", (x_sobe, 0.8 * t), alinhar="esquerda")
+        # a linha de subida interrompida sob os textos das faixas (texto nunca sobre linha, 23/11)
+        x0 = 0.0
+        for x in xs_f:
+            if x - 1.8 * t > x0:
+                f.prim(N_FORMA, "Linha", [(x0, 0.0), (x - 1.8 * t, 0.0)])
+            x0 = max(x0, x + 0.2 * t)
+        if L > x0:
+            f.prim(N_FORMA, "Linha", [(x0, 0.0), (L, 0.0)])
         # marcas do corte A-A no eixo, fora das cotas
         for xa, xb in ((-4.0 * t, -2.4 * t), (L + 4.0 * t, L + 5.6 * t)):
             f.prim(N_CORTE, "Linha", [(xa, 0.0), (xb, 0.0)])
             f.prim(N_CORTE, "Linha", [(xa, 0.0), (xa, -0.8 * t)])
             f.texto(N_CORTE, "A", ((xa + xb) / 2, 0.9 * t), altura_mm=TITULO_MM)
+
+    def _afastar_faixas(self, L) -> None:
+        """23/11 (texto nunca sobre a geometria): as faixas da planta saem da ponta da seta de subida e ficam a 2 t
+        umas das outras, para o texto de uma (em pé, à esquerda da linha) não cair na outra nem na seta."""
+        t = self.t
+        lim = L - getattr(self, "_perna_seta", 0.0) - 0.4 * t
+        itens = sorted(self.faixas.items(), key=lambda kv: kv[1][0][0])
+        for fam, v in reversed(itens):
+            x = min(v[0][0], lim)
+            v[0], v[1] = (x, v[0][1]), (x, v[1][1])
+            lim = x - 2.0 * t
 
     def _faixas_partida(self, L, ya, yb) -> None:
         # faixas: a da N1 no meio do lance; as das N2 no meio de cada negativa (1/8 do vão a partir da ponta)
@@ -111,6 +143,7 @@ class _Desenho:
     def corte(self) -> list:
         f, t, e, arm = self.f, self.t, self.e, self.arm
         n0 = len(f.objetos)
+        self.ocupacao_desde(n0)
         L, h, c = arm.vao, arm.espessura, arm.cobrimento
         perfil = es.perfil_da_lisa(e)
         if not self.apoios:
@@ -333,16 +366,51 @@ class _Desenho:
             chamada_abaixo_mm=(-2.5 if horizontal else 3.5) * TEXTO_MM)))
         xs, ys = [q[0] for q in pts], [q[1] for q in pts]
         cen = ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
+        # 23/11: nenhum texto sobre a geometria (escada_livre); a chamada, escrita só na representação, fica reservada
+        oc = self._ocupacao()
+        _k, a0, b0 = segs[[x[0] for x in segs].index(best)]
+        ang0 = _legivel(math.atan2(b0[1] - a0[1], b0[0] - a0[0]))
+        dch = (-2.5 if horizontal else 3.5) * TEXTO_MM * f.mm
+        m0 = ((a0[0] + b0[0]) / 2 + math.sin(ang0) * dch, (a0[1] + b0[1]) / 2 - math.cos(ang0) * dch)
+        rot = f"{peca.quantidade} N{peca.marca} ø {peca.bitola:g} C/{peca.espacamento * 100:g} C={peca.comprimento_cm}"
+        oc.reservar(rot, (m0[0] + math.sin(ang0) * t / 2, m0[1] - math.cos(ang0) * t / 2), ang0)
         for _k, a, b in segs:
             ang = _legivel(math.atan2(b[1] - a[1], b[0] - a[0]))
             m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
             q = (cen[0] - m[0], cen[1] - m[1])
             v = math.cos(ang) * q[1] - math.sin(ang) * q[0]
             lado = -1 if v > 0 else 1
-            dd_ = 0.5 * t if lado > 0 else 1.5 * t
-            an = ang + lado * math.pi / 2
-            self._texto_base(N_COTA, str(el._ceil_rotina(math.dist(a, b) * 100.0)),
-                             (m[0] + dd_ * math.cos(an), m[1] + dd_ * math.sin(an)), ang)
+            txt = str(el._ceil_rotina(math.dist(a, b) * 100.0))
+            w = len(txt) * sd.LARGURA_LETRA * t
+            u = (math.cos(ang), math.sin(ang))
+            meia = 0.5 * math.dist(a, b)
+            cand = []
+            # a posição da rotina (0,5 t de pé, 1,5 t de cabeça), o outro lado, mais longe e, por fim, além das pontas
+            for desl in (0.0, meia + 0.5 * w + 0.6 * t, -(meia + 0.5 * w + 0.6 * t)):
+                for folga in (0.5, 1.0, 1.5, 2.5):
+                    for ld in (lado, -lado):
+                        dd_ = folga * t if ld > 0 else (folga + 1.0) * t
+                        an = ang + ld * math.pi / 2
+                        cand.append(((m[0] + u[0] * desl + dd_ * math.cos(an),
+                                      m[1] + u[1] * desl + dd_ * math.sin(an)), ang))
+            base, ang = oc.escolher(txt, cand)
+            oc.reservar(txt, base, ang)
+            self._texto_base(N_COTA, txt, base, ang)
+
+    def ocupacao_desde(self, n0: int) -> None:
+        """Começa a ocupação de novo a partir do objeto n0 (o corte é montado na origem, sobre a planta)."""
+        self._oc, self._oc_ini = None, n0
+
+    def _ocupacao(self):
+        from estructo.aplicacoes.escada_livre import Ocupacao
+        n = len(self.f.objetos)
+        if getattr(self, "_oc", None) is None:
+            self._oc, self._oc_n = Ocupacao(self.f, self.f.objetos[getattr(self, "_oc_ini", 0):]), n
+        else:
+            for o in self.f.objetos[self._oc_n:]:
+                self._oc.acrescentar(o)
+            self._oc_n = n
+        return self._oc
 
     def _apoios(self, perfil) -> None:
         """P.6g3a: os apoios (viga, pilar, laje) nas pontas, unidos e sem o perfil do lance (`escada_apoios`); o nome da

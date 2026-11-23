@@ -39,6 +39,7 @@ def _texto(d, nivel, texto, base, ang=0.0, alt=None, just=1):
 def corte(d, arm) -> None:
     f, t, g = d.f, d.t, arm.geo
     n0 = len(f.objetos)
+    d.ocupacao_desde(n0)
     P = {p.marca: p for p in arm.pecas}
     por_fam = lambda fam: [p for p in arm.pecas if p.familia == fam]
     dd_ = g["dd"]
@@ -57,18 +58,7 @@ def corte(d, arm) -> None:
     # transversais: 3 por dobra
     tr = por_fam("transversal")[0]
     raio = min(0.2 * t, 0.22 * dd_)
-    ang = math.atan2(g["ee"], g["pp"])
-    for (x1, y1), (x2, y2), ex, lado in g["sq"]:
-        cantos = [(x1 + raio, y1 + raio), (x1 + raio, y2 - raio), (x2 - raio, y2 - raio), (x2 - raio, y1 + raio)]
-        for k, q in enumerate(cantos):
-            if k != ex:
-                f.prim(ed.N_CIRCULO, "Círculo", [q], raio=raio)
-        c0 = (0.5 * (x1 + x2), 0.5 * (y1 + y2))
-        off = _polar(c0, ang + lado * 0.5 * math.pi, 4.0 * t)
-        f.prim(ed.N_COTA, "Linha", [c0, off])
-        _texto(d, ed.N_COTA, f"3 N{tr.marca} ø{tr.bitola:g}",
-               _polar(off, ang + lado * 0.5 * math.pi, (0.4 if lado > 0 else 1.4) * t))
-    # pontos e faixas dos patamares
+    # pontos e faixas dos patamares (antes das chamadas das dobras, que desviam delas)
     for (x, y), lado in g["dots"]:
         f.prim(ed.N_CIRCULO, "Círculo", [(x, y + lado * raio)], raio=raio)
     tp = por_fam("transversal patamar")
@@ -77,6 +67,28 @@ def corte(d, arm) -> None:
         for fx in (g["fxI"], g["fxS"]):
             if fx is not None:
                 d._faixa_patamar(tuple(fx[0]), tuple(fx[1]), (0.0, -1.0 if fx[2] < 0 else 1.0), rot)
+    ang = math.atan2(g["ee"], g["pp"])
+    for (x1, y1), (x2, y2), ex, lado in g["sq"]:
+        cantos = [(x1 + raio, y1 + raio), (x1 + raio, y2 - raio), (x2 - raio, y2 - raio), (x2 - raio, y1 + raio)]
+        for k, q in enumerate(cantos):
+            if k != ex:
+                f.prim(ed.N_CIRCULO, "Círculo", [q], raio=raio)
+        c0 = (0.5 * (x1 + x2), 0.5 * (y1 + y2))
+        # a linha de chamada de 4 t da rotina; se o texto cair sobre alguma linha (a faixa do patamar, outra
+        # chamada), a linha cresce de 1 t em 1 t até ele ficar livre (23/11, texto nunca sobre a geometria)
+        rot3, an = f"3 N{tr.marca} ø{tr.bitola:g}", ang + lado * 0.5 * math.pi
+        oc = d._ocupacao()
+        cand = []
+        for comp in (4.0, 5.0, 6.0, 7.0, 8.0, 9.0):
+            off = _polar(c0, an, comp * t)
+            cand.append((_polar(off, an, (0.4 if lado > 0 else 1.4) * t), 0.0))
+        base, _a = oc.escolher(rot3, cand)
+        comp = 4.0 + [c_[0] for c_ in cand].index(base)
+        off = _polar(c0, an, comp * t)
+        f.prim(ed.N_COTA, "Linha", [c0, off])
+        oc.segs.append((c0, off))
+        oc.reservar(rot3, base, 0.0)
+        _texto(d, ed.N_COTA, rot3, base)
     # pontas desenhadas fora
     off = 14.0 * t
     for fam in ("ponta inferior", "ponta superior"):

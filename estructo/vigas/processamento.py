@@ -84,7 +84,7 @@ def parametros_da_viga(projeto, edificio, pavimento, viga) -> dm.ParametrosViga:
 
 
 def parametros_armacao(projeto, edificio, viga) -> am.ParametrosArmacao:
-    """O tipo do estribo da viga e a abertura do vibrador dos critérios (D-522: diâmetro da agulha em mm, só a face de
+    """O tipo do estribo da viga e a abertura do vibrador dos critérios (D-540: diâmetro da agulha em mm, só a face de
     cima por padrão)."""
     from estructo import criterios as cr
     crit = getattr(projeto, "criterios", ()) or ()

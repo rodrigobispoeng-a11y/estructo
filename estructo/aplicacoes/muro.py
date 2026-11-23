@@ -685,9 +685,13 @@ def _base_u(ctx: _Ctx, L: float, posicoes: list) -> None:
 
 def _dente(ctx: _Ctx, L: float, posicoes: list) -> None:
     """Item 8.77 do app: dente em estribo fechado no cobrimento, do fundo do dente até abaixo do U de cima e da
-    distribuição dele, com os ramos por dentro dos ramos dos U; fecho com dois ganchos a 90° em cima (ponta reta
-    máx(10Ø; 7 cm), 9.4.6.1; pino da Tab. 9.2) trespassados de 2Ø; estribos a meio passo do U de baixo. Ancoragem do
-    ramo tracionado: do fundo da base até o início da dobra de cima (α = 0,7 com cobrimento ≥ 3Ø, 9.4.2.5)."""
+    distribuição dele, com os ramos por dentro dos ramos dos U; estribos a meio passo do U de baixo. Ancoragem do
+    ramo tracionado: do fundo da base até o início da dobra de cima (α = 0,7 com cobrimento ≥ 3Ø, 9.4.2.5).
+
+    Forma (pedido do Eng. Rodrigo, 23/11/2026: «o estribo deve ser idêntico ao estribo padrão de vigas»): o estribo
+    fechado das vigas, com os dois ganchos a 135° no canto de cima à esquerda, voltados para dentro a 45° (NBR 6118:2023,
+    9.4.6.1: ponta reta máx(5Ø; 5 cm); pino da Tab. 9.2). Antes: fecho com dois ganchos a 90° descendo no meio do lado de
+    cima, trespassados de 2Ø (MuroCalc)."""
     m = ctx.m
     if not m.dente:
         return
@@ -699,7 +703,7 @@ def _dente(ctx: _Ctx, L: float, posicoes: list) -> None:
     phi, phi_mm, s = bar.diametro / 1000.0, bar.diametro, bar.espacamento
     D = pino_estribo(phi_mm, ctx.aco) or ctx.pino(phi_mm)
     rr = D / 2 + phi / 2
-    leg = perna_gancho_estribo(phi_mm, "90")
+    leg = perna_gancho_estribo(phi_mm, "45")       # gancho a 135° do estribo de viga: máx(5Ø; 5 cm), 9.4.6.1
     fi, fs = ctx.arr.base_inferior.diametro / 1000.0, ctx.arr.base_superior.diametro / 1000.0
     x0 = max(px + ctx.cs + phi / 2, ctx.cs + fi + fs + phi / 2)
     x1 = min(px + w - ctx.cs - phi / 2, ctx.B - ctx.cs - fi - fs - phi / 2)
@@ -719,13 +723,16 @@ def _dente(ctx: _Ctx, L: float, posicoes: list) -> None:
     if not ok:
         ctx.pend.append(f"Dente: ancoragem do estribo na base não cabe (ℓb,nec = {_br(nec * 100)} cm, trecho na base "
                         f"{_br(lv * 100)} cm).")
-    xc, ov = (x0 + x1) / 2, 2 * phi
-    xa, xb = xc + ov / 2, xc - ov / 2
-    cantos = [(xa, y1 - leg), (xa, y1), (x0, y1), (x0, y0), (x1, y0), (x1, y1), (xb, y1), (xb, y1 - leg)]
-    info = dict(forma="estribo fechado", lb=lb, lb_nec=nec, alfa=ag, lv=lv, ok=ok, D=D, raio_eixo=rr, ponta_reta=leg,
-                traspasse=ov, norma="NBR 6118:2023, 9.4.2.4/9.4.2.5, 9.4.6.1 e Tab. 9.2; item 8.77 do MuroCalc")
+    # os ganchos saem do canto de cima à esquerda a 45° para dentro; o vértice do gancho fica a T + ponta do canto,
+    # T = r·tan(135°/2) (tangente da dobra), para o trecho reto ser a ponta da norma
+    k = (rr * math.tan(math.radians(135.0) / 2.0) + leg) / math.sqrt(2.0)
+    canto, gancho = (x0, y1), (x0 + k, y1 - k)
+    cantos = [gancho, canto, (x0, y0), (x1, y0), (x1, y1), canto, gancho]
+    info = dict(forma="estribo fechado de viga", lb=lb, lb_nec=nec, alfa=ag, lv=lv, ok=ok, D=D, raio_eixo=rr,
+                ponta_reta=leg, gancho=135.0,
+                norma="NBR 6118:2023, 9.4.2.4/9.4.2.5, 9.4.6.1 e Tab. 9.2; item 8.77 do MuroCalc")
     posicoes.append(ctx.pos("dente", "Dente, estribo fechado (do fundo do dente ao topo da base)", "ponta", phi_mm, s,
-                            cantos, [rr] * 6, ts, ancoragem=info))
+                            cantos, [rr] * 5, ts, ancoragem=info))
 
 
 # ------------------------------------------------------------------------------------------------- distribuição

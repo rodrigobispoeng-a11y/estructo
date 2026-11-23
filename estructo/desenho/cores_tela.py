@@ -121,6 +121,9 @@ def cores_do_ferro(tipo_aplicacao: str, nome_nivel: str) -> tuple[int, int, int]
 
 def pontilhado_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str) -> bool:
     """O contorno da seção do pilar no detalhe do pilar sai pontilhado (P4 Lance 1, 16/11/2026)."""
+    if objeto == "linha" and (tipo_aplicacao or "").lower() == "escada" and \
+            "projeção dos degraus" in (nome_nivel or "").lower():
+        return True                                     # D-543: degraus atrás da viga do balanço (23/11/2026)
     return (tipo_aplicacao or "").lower() in ("pilar", "pilar_lance") and objeto == "linha" and \
         "pilar" in (nome_nivel or "").lower()
 

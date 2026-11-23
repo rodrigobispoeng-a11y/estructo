@@ -34,9 +34,26 @@ class Detalhe:
     desatualizado: bool = False     # P.15a: editado ou verificado que o cálculo refeito daria diferente
 
 
+# Eng. Rodrigo (23/11/2026): os detalhes de armadura de arrimos e contenções ficam SEMPRE na pasta Contenções, qualquer que
+# seja o tipo gravado (o detalhe do muro nasce como armadura de fundação) ou a pasta escolhida ao salvar
+APLICACOES_DE_CONTENCAO = frozenset({"muro", "cortina", "contencao"})
+
+
+def e_contencao(doc) -> bool:
+    ap = getattr(doc, "aplicacao", None)
+    return doc.tipo == "armadura_muro" or (isinstance(ap, dict) and ap.get("tipo") in APLICACOES_DE_CONTENCAO)
+
+
+def pasta_efetiva(doc) -> str:
+    """A pasta da árvore do documento: Contenções para arrimos e contenções; senão a escolhida ao salvar ou a do tipo."""
+    if e_contencao(doc):
+        return "contencoes"
+    return getattr(doc, "pasta", "") or PASTA_DO_TIPO.get(doc.tipo, "desenhos")
+
+
 def pasta_do_documento(doc, pavimentos_ids=()) -> tuple[str, str]:
     """(pasta, pavimento_id): onde o documento aparece. Pasta do edifício: pavimento_id vazio."""
-    pasta = getattr(doc, "pasta", "") or PASTA_DO_TIPO.get(doc.tipo, "desenhos")
+    pasta = pasta_efetiva(doc)
     if pasta in PASTAS_DO_EDIFICIO:
         return pasta, ""
     if doc.pavimento_id and doc.pavimento_id in pavimentos_ids:
@@ -76,7 +93,7 @@ def detalhes_para_puxar(edificio, pavimento_id=TODOS, pasta=TODOS, so_livres: bo
     saida = []
     for d in edificio.documentos:
         pav = d.pavimento_id if d.pavimento_id in nomes else ""
-        categoria = getattr(d, "pasta", "") or PASTA_DO_TIPO.get(d.tipo, "desenhos")
+        categoria = pasta_efetiva(d)
         if (pavimento_id is not TODOS and pav != pavimento_id) or (pasta is not TODOS and categoria != pasta):
             continue
         if so_livres and d.id in com_vista:

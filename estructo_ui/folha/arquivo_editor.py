@@ -77,7 +77,11 @@ class DialogoDestino(QDialog):
         self.pasta.setObjectName("pastaDestino")
         for chave, rotulo in ae.PASTAS.items():
             self.pasta.addItem(rotulo, chave)
-        self.pasta.setCurrentIndex(max(0, self.pasta.findData(getattr(doc, "pasta", "") or ae.pasta_padrao(doc.tipo))))
+        self.pasta.setCurrentIndex(max(0, self.pasta.findData(ae.pasta_fixa(doc) or getattr(doc, "pasta", "")
+                                                              or ae.pasta_padrao(doc.tipo))))
+        if ae.pasta_fixa(doc):                     # arrimos e contenções: sempre Contenções (23/11/2026)
+            self.pasta.setEnabled(False)
+            self.pasta.setToolTip("Detalhes de arrimos e contenções ficam sempre na pasta Contenções")
         self.pasta.currentIndexChanged.connect(lambda _i: self._pavimento_da_pasta())
         forma.addRow("Nome", self.nome)
         forma.addRow("Pasta", self.pasta)

@@ -14,14 +14,14 @@ Pedidos do Eng. Rodrigo (23/11/2026).
 - Campo novo `DocumentoDesenho.pasta` (vazio = pasta do tipo).
 - Testes: `tests/test_arquivo_editor.py`, `tests/test_menu_arquivo_editor.py`. Captura: `docs/capturas/editor-menu-arquivo.png`.
 
-## Vibrador (D-522)
+## Vibrador (D-540)
 - Arranjo da seção com abertura livre para a agulha; decisão: 45 mm, só na face de cima, nos critérios
   (`vigas_diametro_vibrador`, `vigas_vibrador_todas_as_faces`). Testes: `tests/test_arranjo_vibrador.py`.
 
 ## Pendências
 - Rascunho de viga/pilar sem elemento do modelo: as ferramentas do grupo do elemento (furo, alojamento...) pedem o
   elemento ligado e avisam.
-- Flecha e fissuração fora do processamento usam o padrão do vibrador (ver D-522).
+- Flecha e fissuração fora do processamento usam o padrão do vibrador (ver D-540).
 
 ## Ortogonal e snaps (17h40 UTC)
 - Barra de capturas do modelador no editor (mesmos modos, ícones e botões, lista com todos e «Configurar capturas…");

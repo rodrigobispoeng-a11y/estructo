@@ -35,7 +35,9 @@ def test_escada_mudada_fica_desatualizada_e_o_arranjo_e_do_detalhe():
     e, pav, esc = _modelo()
     par = replace(el.ParametrosEscada(), espacamento_principal=0.125)
     doc = ea.novo(ea.dados_da_escada(e, pav, esc, par))
-    assert next(p for p in doc.aplicacao["pecas"] if p["marca"] == 1)["quantidade"] == 10
+    # com os apoios do modelo vale a rotina de escadas (D-541, 23/11/2026): q = 1 + ⌈(1,20 − 2·0,025)/0,125⌉ =
+    # 1 + ⌈9,2⌉ = 11 (antes, ⌊9,2⌋ + 1 = 10)
+    assert next(p for p in doc.aplicacao["pecas"] if p["marca"] == 1)["quantidade"] == 11
     esc.espessura = 0.14
     hoje = ea.dados_da_escada(e, pav, esc)                       # arranjo de partida: não conta como diferença
     assert ea.diferencas(doc, hoje) == ["escada"]

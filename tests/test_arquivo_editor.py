@@ -58,3 +58,16 @@ def test_pdf_do_documento_na_escala(tmp_path):
     assert largura == pytest.approx(60.0, abs=0.5)
     assert altura == pytest.approx(23.0, abs=0.5)
     assert caminho.read_bytes().startswith(b"%PDF")
+
+
+def test_arrimos_e_contencoes_sempre_na_pasta_contencoes():
+    # o detalhe do muro nasce com tipo «armadura_fundacao» e aplicação «muro» (muro_desenho): vai para Contenções
+    muro = dd.DocumentoDesenho(tipo="armadura_fundacao", nome="M1", aplicacao={"tipo": "muro", "objetos": []})
+    assert pasta_do_documento(muro, {"pav1"}) == ("contencoes", "")
+    muro.pasta = "fundacoes"                                       # nem a pasta gravada tira de Contenções
+    assert pasta_do_documento(muro, {"pav1"}) == ("contencoes", "")
+    novo = ae.novo_documento("Contenção", "M2")
+    salvo = ae.para_salvar(novo, "M2", "pav1", "desenhos")         # a pasta escolhida não vale
+    assert pasta_do_documento(salvo, {"pav1"}) == ("contencoes", "")
+    sapata = dd.DocumentoDesenho(tipo="armadura_fundacao", nome="S1")
+    assert pasta_do_documento(sapata, {"pav1"}) == ("fundacoes", "")

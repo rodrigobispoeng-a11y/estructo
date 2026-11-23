@@ -68,7 +68,7 @@ def arranjar(n: int, phi: float, bw: float, c: float, phi_t: float,
     """Distribui n barras de bitola phi em camadas, o máximo possível na primeira, encostadas
     nos ramos do estribo (as das pontas) e igualmente espaçadas.
 
-    vibrador (cm, D-522): abertura livre para a agulha do vibrador em cada camada (18.3.2.2 pede que o arranjo
+    vibrador (cm, D-540): abertura livre para a agulha do vibrador em cada camada (18.3.2.2 pede que o arranjo
     permita a vibração; o valor é critério do projeto). Com vibrador > 0, uma camada de k barras cabe se
     k·φ + (k − 2)·ah,min + vibrador ≤ largura interna; se o espaçamento igual já deixa a abertura, nada muda;
     senão as barras se juntam em dois grupos (o da esquerda com a barra a mais) e a abertura fica no meio.
@@ -110,7 +110,7 @@ def arranjar(n: int, phi: float, bw: float, c: float, phi_t: float,
 
 
 def _com_abertura(k: int, d: float, livre: float, vibrador: float) -> bool:
-    """A camada de k barras precisa juntar as barras para abrir o vibrador (D-522)?"""
+    """A camada de k barras precisa juntar as barras para abrir o vibrador (D-540)?"""
     return vibrador > 0 and k > 2 and (livre - k * d) / (k - 1) < vibrador - 1e-9
 
 

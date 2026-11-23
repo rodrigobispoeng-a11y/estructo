@@ -207,3 +207,22 @@ def test_lance_isolado_numera_cada_lance_e_a_prumada_numera_o_pilar():
     (doc,) = pdt.documentos("P26", ls, arm, nivel_base="TOPO_FUN", cobrimento=0.025, aco_estribo="CA-60")
     assert _marcas(doc) == sorted(p.numero for p in arm.posicoes)          # a numeração do pilar inteiro
     assert arm.posicoes[0].tipo == "arranque" and arm.posicoes[0].numero == 1
+
+
+@pytest.mark.parametrize("modelo", pdt.MODELOS)
+def test_titulo_alinhado_a_esquerda_e_afastado_da_moldura(modelo):
+    """Pedido do Eng. Rodrigo (23/11/2026): título alinhado à esquerda e afastado da linha de cima da moldura.
+    Oráculo à mão: base do título 0,3 à direita da esquerda da moldura; letras de 0,4 com 0,4 livres até a linha de
+    cima, então a linha fica 0,4 + 0,4 = 0,8 acima da base do título."""
+    ls, arm = _p7()
+    d = pdt.documentos("P7", ls, arm, nivel_base="FUND", cobrimento=0.025, modelo=modelo, escala_elevacao=50,
+                       aco_estribo="CA-50")[0]
+    m = d.escala / 100.0
+    tit = next(t for t in _textos(d) if t[0] == pdt.N_TITULO)
+    molduras = [o for o in d.objetos if o.primitiva is not None and o.nivel == pdt.N_INDICACAO
+                and len(o.primitiva.pontos) == 5]
+    mold = max(molduras, key=lambda o: abs(o.primitiva.pontos[2][0] - o.primitiva.pontos[0][0]))
+    xs = [p[0] / m for p in mold.primitiva.pontos]
+    ys = [p[1] / m for p in mold.primitiva.pontos]
+    assert tit[4][0] - min(xs) == pytest.approx(0.3)
+    assert max(ys) - tit[4][1] == pytest.approx(0.8)

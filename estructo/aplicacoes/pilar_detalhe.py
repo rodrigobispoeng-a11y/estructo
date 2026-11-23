@@ -77,7 +77,8 @@ FAIXA_DEPOIS_BARRA = 1.0     # linha da faixa à direita da última barra
 FAIXA_A, FAIXA_B = -0.06, 0.24   # bases das duas linhas do texto da faixa (uma de cada lado da linha)
 FAIXA_CENTRO = -0.08         # centro do texto da faixa abaixo do meio do lance
 COTA_BARRA = 0.45            # linha de cota do embutimento (e da espera) à esquerda da barra
-MARGEM_TITULO = 0.86         # título centrado na moldura menos isto (lance isolado)
+RECUO_TITULO = 0.3           # título alinhado à esquerda, isto para dentro da moldura (23/11/2026)
+FOLGA_TITULO = 0.4           # do topo das letras do título à linha de cima da moldura (23/11/2026)
 
 
 @dataclass(frozen=True)
@@ -1415,11 +1416,11 @@ def _moldura(d: _Det, x0: float, x1: float, y0: float, y1: float) -> None:
     d.poli(N_INDICACAO, [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)])
 
 
-def _x_titulo(xc: float, w: float, esq: float, x_r: float) -> tuple[float, float]:
-    """(x do título centrado em xc, esquerda da moldura): o título fica 0,2 para dentro da moldura; se não cabe, a
-    moldura cresce para a esquerda."""
-    esq = min(esq, x_r - w - 0.4)
-    return min(max(xc - w / 2, esq + 0.2), x_r - 0.2 - w), esq
+def _x_titulo(w: float, esq: float, x_r: float) -> tuple[float, float]:
+    """(x do título, esquerda da moldura): título alinhado à esquerda, `RECUO_TITULO` para dentro da moldura (pedido do
+    Eng. Rodrigo, 23/11/2026); se não cabe, a moldura cresce para a esquerda."""
+    esq = min(esq, x_r - w - 2 * RECUO_TITULO)
+    return esq + RECUO_TITULO, esq
 
 
 def documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco: str = "CA-50",
@@ -1622,9 +1623,9 @@ def _lance_isolado(E, S, estilo, lances, i, arranjo, la, p_est, q_est, grampos, 
             90.0)
     topo = max(cx[3] + 0.12, info["topo"] + dy + 1.3)
     titulo = f"{nome} Lance {i + 1}"
-    x_t, esq = _x_titulo((esq + x_r) / 2 - MARGEM_TITULO, largura_titulo(titulo, vezes), esq, x_r)
-    y_t = _titulo(d, titulo, vezes, x_t, topo - 0.76)
-    _moldura(d, esq, x_r, fundo, max(topo, y_t + 0.76))
+    x_t, esq = _x_titulo(largura_titulo(titulo, vezes), esq, x_r)
+    y_t = _titulo(d, titulo, vezes, x_t, topo - T_TITULO - FOLGA_TITULO)
+    _moldura(d, esq, x_r, fundo, max(topo, y_t + T_TITULO + FOLGA_TITULO))
     return d
 
 
@@ -1707,9 +1708,9 @@ def _prumada(E, S, estilo, lances, arranjos, partes, cobrimento, aco, aco_estrib
             90.0)
     titulo = (f"{nome} Lance {ini + 1}" if len(lances) == 1 and ini == 0 and cima_do_ultimo is None
               else f"{nome} Lances {ini + 1} - {ini + len(lances)}")
-    x_t, esq = _x_titulo((esq + x_r) / 2 + 0.1, largura_titulo(titulo, vezes), esq, x_r)
+    x_t, esq = _x_titulo(largura_titulo(titulo, vezes), esq, x_r)
     y_tit = _titulo(d, titulo, vezes, x_t, y_tit)
-    _moldura(d, esq, x_r, fundo, max(y_tit + 0.55, cx[3] + 0.12))
+    _moldura(d, esq, x_r, fundo, max(y_tit + T_TITULO + FOLGA_TITULO, cx[3] + 0.12))
     return d
 
 

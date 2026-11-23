@@ -284,6 +284,10 @@ class BarraViga:
     descricao: str
     mrd_barra: float = 0.0            # kN·m por barra (cobertura do diagrama)
     papel: str = ""                   # PRINCIPAL, COMPRIMIDA, PORTA ou PELE (V.6c3b)
+    # armadura lateral do editor (pedido do Eng. Rodrigo, 23/11/2026): espaçamento acima e abaixo do CG (cm); 0 = as
+    # barras igualmente espaçadas entre as camadas extremas, como a pele do cálculo
+    s_acima: float = 0.0
+    s_abaixo: float = 0.0
 
     @property
     def reto(self) -> float:

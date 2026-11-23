@@ -29,7 +29,7 @@ BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
 BOTOES_FERRO = ("Ferro reto", "Estribo", "Estribo circular", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
                 "Tabela de ferros", "Resumo de aço")                                # P.3g2
 # id do botão no ribbon → nome da ferramenta (`ferramentas_documento.FERRAMENTAS`)
-FERRAMENTA_DO_ID = {"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "circulo": "Círculo",
+FERRAMENTA_DO_ID = {"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "circulo": "Círculo",
                     "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
                     "espelhar": "Espelhar", "escalar": "Escalar", "ferro_reto": "Ferro reto", "estribo": "Estribo",
                     "grampo": "Grampo", "ferro_generico": "Ferro genérico", "faixa": "Faixa",
@@ -72,7 +72,9 @@ def ribbon_do_editor(extra=(), tipo_documento: str = ""):
                                 g("adicionar_corte", "Adicionar corte", "adicionar_corte"),
                                 # faixas de estribos (pedido do Eng. Rodrigo, 23/11/2026)
                                 g("faixa_estribos", "Faixa de estribos", "faixa_estribos"),
-                                g("editar_faixa_estribos", "Editar faixa", "editar_faixa_estribos"))),)
+                                g("editar_faixa_estribos", "Editar faixa", "editar_faixa_estribos"),
+                                # pele no trecho escolhido (pedido do Eng. Rodrigo, 23/11/2026)
+                                g("armadura_lateral", "Armadura lateral", "armadura_lateral"))),)
           if tipo_documento == "armadura_viga" else ()),
         # grupo do elemento: o pilar troca o alojamento das barras (pedido do Eng. Rodrigo, 23/11/2026)
         *((GrupoRibbon("Pilar", (g("escolher_alojamento", "Escolher alojamento", "escolher_alojamento"),
@@ -346,6 +348,8 @@ class EdicaoDocumento:
             opcoes["ao_concluir"] = self.faixa_de_estribos_em
         if nome == "Editar faixa de estribos":
             opcoes["ao_concluir"] = self.editar_faixa_em
+        if nome == "Armadura lateral":
+            opcoes["ao_concluir"] = self.armadura_lateral_em
         if nome in ("Juntar ferros", "Agrupar ferros") and self._viga_do_detalhe()[1] is not None:
             opcoes["ao_concluir"] = self.ferros_juntados
         if nome not in fd.FERRAMENTAS:
@@ -825,6 +829,82 @@ class EdicaoDocumento:
             self.accept()
         return True
 
+    def _pele_da_marca(self, marca: int):
+        from estructo.aplicacoes.viga_desenho import PELE_DA_APLICACAO
+        return next((p for p in (self.vista.doc.aplicacao or {}).get(PELE_DA_APLICACAO) or []
+                     if p["marca"] == marca), None)
+
+    def armadura_lateral_em(self, xs) -> bool | None:
+        """«Armadura lateral» (pedido do Eng. Rodrigo, 23/11/2026): o trecho entre os dois pontos; a janela pede bitola,
+        espaçamento acima e abaixo do CG e dobra em cada ponta. A edição fica na viga e o detalhe se refaz."""
+        if self._viga_do_detalhe()[1] is None:
+            self.mensagem.setText("O detalhe não é de uma viga do modelo")
+            return False
+        if abs(xs[1] - xs[0]) < 0.05:
+            self.mensagem.setText("Armadura lateral: os dois pontos precisam estar a pelo menos 5 cm um do outro")
+            return False
+        dados = self.perguntar_lateral({"phi": 8.0, "s_acima": 10.0, "s_abaixo": 10.0, "dobra_e": False,
+                                        "dobra_d": False})
+        if not dados:
+            return False
+        self.juntar_pedido = {"modo": "armadura_lateral", "s0": self._s(xs[0]), "s1": self._s(xs[1]),
+                              **{k: dados[k] for k in ("phi", "s_acima", "s_abaixo", "dobra_e", "dobra_d")}}
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
+
+    def editar_armadura_lateral(self, pele: dict) -> bool:
+        """Duplo clique na barra da pele: os mesmos dados da «Armadura lateral», no trecho da barra."""
+        atual = {"phi": pele["phi"], "s_acima": pele["s_acima"] or 10.0, "s_abaixo": pele["s_abaixo"] or 10.0,
+                 "dobra_e": pele["dobra_e"], "dobra_d": pele["dobra_d"]}
+        dados = self.perguntar_lateral(atual)
+        if not dados:
+            return False
+        self.juntar_pedido = {"modo": "armadura_lateral", "s0": self._s(pele["s0"]), "s1": self._s(pele["s1"]),
+                              **{k: dados[k] for k in ("phi", "s_acima", "s_abaixo", "dobra_e", "dobra_d")}}
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
+
+    def perguntar_lateral(self, atual: dict) -> dict | None:
+        """Janela da armadura lateral: bitola (CA-50 nominais), espaçamentos (cm) e dobras; None = cancelou."""
+        from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout
+
+        from estructo.desenho.ferros import BITOLAS
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Armadura lateral")
+        form = QFormLayout(dlg)
+        bit = QComboBox()
+        for b in BITOLAS["50A"]:
+            if b <= 16:
+                bit.addItem(f"{b:g}".replace(".", ","), b)
+        bit.setCurrentIndex(max(0, bit.findData(atual["phi"])))
+        campos = {}
+        for k, rot in (("s_acima", "Espaçamento acima do CG"), ("s_abaixo", "Espaçamento abaixo do CG")):
+            c = QDoubleSpinBox()
+            c.setRange(5.0, 35.0)
+            c.setDecimals(1)
+            c.setSuffix(" cm")
+            c.setValue(float(atual[k]))
+            campos[k] = c
+        dobras = {k: QCheckBox(rot) for k, rot in (("dobra_e", "Dobra na ponta inicial"),
+                                                   ("dobra_d", "Dobra na ponta final"))}
+        for k, cx in dobras.items():
+            cx.setChecked(bool(atual[k]))
+        form.addRow("Bitola (mm)", bit)
+        form.addRow("Espaçamento acima do CG", campos["s_acima"])
+        form.addRow("Espaçamento abaixo do CG", campos["s_abaixo"])
+        form.addRow(dobras["dobra_e"])
+        form.addRow(dobras["dobra_d"])
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.accepted.connect(dlg.accept)
+        botoes.rejected.connect(dlg.reject)
+        form.addRow(botoes)
+        if not dlg.exec():
+            return None
+        return {"phi": bit.currentData(), "s_acima": campos["s_acima"].value(), "s_abaixo": campos["s_abaixo"].value(),
+                "dobra_e": dobras["dobra_e"].isChecked(), "dobra_d": dobras["dobra_d"].isChecked()}
+
     def perguntar_faixa(self, faixa: dict):
         """Janela da faixa: bitola (mm, as nominais do aço do estribo, NBR 7480) e espaçamento (cm); (φ, s) ou None."""
         from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout
@@ -988,6 +1068,8 @@ class EdicaoDocumento:
         o = next((x for x in self.vista.doc.objetos if x.id == ident and x.ferro is not None), None)
         if o is None:
             return False
+        if self._viga_do_detalhe()[1] is not None and (pele := self._pele_da_marca(o.ferro.marca)) is not None:
+            return self.editar_armadura_lateral(pele)        # pele: a janela da armadura lateral (23/11/2026)
         valores = self.perguntar_forma_ferro(o.ferro)
         if valores is None:
             return False

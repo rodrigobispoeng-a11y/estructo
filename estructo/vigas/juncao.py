@@ -24,6 +24,8 @@ from estructo.vigas import armacao as am
 
 MODOS = ("juntar", "agrupar")
 MODOS_ESTRIBO = ("faixa_estribo", "dividir_estribo", "editar_estribo")
+MODO_LATERAL = "armadura_lateral"
+FOLGA_LATERAL_CM = 2.0                # cm até a camada longitudinal, como a pele do cálculo (`detalhamento.armar_pele`)
 TOLERANCIA = 0.03                     # m, para achar a barra de novo depois do cálculo
 
 
@@ -126,11 +128,72 @@ def _editar_estribo(arm: am.ArmacaoViga, x: float, phi: float, s_cm: float) -> a
     return novo
 
 
+# --- armadura lateral (pedido do Eng. Rodrigo, 23/11/2026) --------------------------------------------------------
+# «Armadura lateral»: ponto inicial e final ao longo da viga; bitola, espaçamento acima e abaixo do CG e dobra ou não em
+# cada ponta. A pele do cálculo que cai no trecho sai (os pedaços fora dele ficam). Posições (D-515, hipótese): as
+# barras a (k − ½)·s do CG para cima e para baixo, até 2 cm da camada longitudinal (n = ⌊zona/s + ½⌋, o vão até a
+# camada fica menor que s); dobra a 90° com ponta reta de 8φ arredondada para cima ao centímetro (9.4.2.3).
+
+def posicoes_lateral(h_cm: float, c_cm: float, s_acima: float, s_abaixo: float) -> list[float]:
+    """Alturas (cm, a partir da face de baixo) das barras de uma face lateral, de baixo para cima."""
+    zona = h_cm / 2 - c_cm - FOLGA_LATERAL_CM
+    if zona <= 0:
+        return []
+    n_b = int(math.floor(zona / s_abaixo + 0.5)) if s_abaixo > 0 else 0
+    n_a = int(math.floor(zona / s_acima + 0.5)) if s_acima > 0 else 0
+    return ([h_cm / 2 - (k - 0.5) * s_abaixo for k in range(n_b, 0, -1)]
+            + [h_cm / 2 + (k - 0.5) * s_acima for k in range(1, n_a + 1)])
+
+
+def perna_lateral(phi_mm: float) -> float:
+    """cm: ponta reta da dobra a 90° (8φ, 9.4.2.3) arredondada para cima ao centímetro."""
+    return float(math.ceil(8 * phi_mm / 10.0 - 1e-9))
+
+
+def _armadura_lateral(arm: am.ArmacaoViga, res, s0: float, s1: float, phi: float, s_acima: float, s_abaixo: float,
+                      dobra_e: bool, dobra_d: bool) -> am.ArmacaoViga:
+    if s1 - s0 < 0.05:
+        raise ValueError("o trecho da armadura lateral precisa ter pelo menos 5 cm")
+    if phi <= 0 or s_acima <= 0 or s_abaixo <= 0:
+        raise ValueError("bitola e espaçamentos precisam ser positivos")
+    ent, pv = res.entrada, res.parametros
+    h = ent.secao(0.5 * (s0 + s1))[1] * am.CM
+    c = pv.cobrimento * am.CM + pv.phi_estribo / 10.0
+    n_face = len(posicoes_lateral(h, c, s_acima, s_abaixo))
+    if n_face == 0:
+        raise ValueError("não há altura livre para a armadura lateral com esses espaçamentos")
+    barras = []
+    for b in arm.barras:
+        if b.face != am.PELE or b.s1 <= s0 + 1e-6 or b.s0 >= s1 - 1e-6:
+            barras.append(b)
+            continue
+        if b.s0 < s0 - 0.05:
+            barras.append(dataclasses.replace(b, s1=round(s0, 4), gancho_d=0.0))
+        if b.s1 > s1 + 0.05:
+            barras.append(dataclasses.replace(b, s0=round(s1, 4), gancho_e=0.0))
+    perna = perna_lateral(phi)
+    nova = am.BarraViga(am.PELE, 2 * n_face, phi, round(s0, 4), round(s1, 4), perna if dobra_e else 0.0,
+                        perna if dobra_d else 0.0, "armadura lateral (as duas faces)", 0.0, am.PELE,
+                        float(s_acima), float(s_abaixo))
+    barras.append(nova)
+    novo = dataclasses.replace(arm, barras=barras, marcas={})
+    novo.numerar()
+    return novo
+
+
 def aplicar(arm: am.ArmacaoViga, res, edicoes) -> tuple[am.ArmacaoViga, list[str]]:
     """As edições gravadas na viga, na ordem; (armação, avisos das que não se aplicam mais)."""
     avisos = []
     for e in edicoes or []:
         modo = e.get("modo") if isinstance(e, dict) else None
+        if modo == MODO_LATERAL:
+            try:
+                arm = _armadura_lateral(arm, res, float(e["s0"]), float(e["s1"]), float(e["phi"]),
+                                        float(e["s_acima"]), float(e["s_abaixo"]), bool(e.get("dobra_e")),
+                                        bool(e.get("dobra_d")))
+            except (KeyError, TypeError, ValueError) as erro:
+                avisos.append(f"Armadura lateral não aplicada: {erro}")
+            continue
         if modo in MODOS_ESTRIBO:
             try:
                 if modo == "faixa_estribo":

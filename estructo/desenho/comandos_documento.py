@@ -723,12 +723,14 @@ class HistoricoDocumento:
 
 
 def _editar_forma_ferro_so(doc: dd.DocumentoDesenho, ident: str, bitola: float | None = None, aco: str | None = None,
-                       medidas: dict | None = None, dobras: list | None = None, **campos) -> DiferencaDocumento:
+                       medidas: dict | None = None, dobras: list | None = None, deslocar=None,
+                       **campos) -> DiferencaDocumento:
     """Janela «Editar ferro» do duplo clique (pedido do Eng. Rodrigo, 22/11/2026): outra bitola ou aço (o gancho no eixo
     se refaz pela norma e as medidas externas ficam, `forma_ferro.com_barra`), a medida dos trechos ({índice: cm},
     `forma_ferro.com_medidas`), dobras novas pelas pontas ([(ponta, ângulo, cm)], `forma_ferro.com_dobras`, aplicadas
-    antes da bitola e das medidas, que contam os trechos já com elas) e os outros campos do `editar_ferro` (marca,
-    quantidade, faixa, pino). Um comando só, com desfazer."""
+    antes da bitola e das medidas, que contam os trechos já com elas), `deslocar` = (dx, dy) em m do documento depois
+    das medidas (a cota da passagem pelo piso do pilar, 22/11/2026, prende a outra ponta) e os outros campos do
+    `editar_ferro` (marca, quantidade, faixa, pino). Um comando só, com desfazer."""
     from estructo.desenho import ferro_desenho as fd
     from estructo.desenho import forma_ferro as ff
     (_, obj), = _escolhidos(doc, [ident])
@@ -742,6 +744,9 @@ def _editar_forma_ferro_so(doc: dd.DocumentoDesenho, ident: str, bitola: float |
         novo = ff.com_barra(base, bitola, aco, campos.pop("pino") if "pino" in campos else ...)
         if medidas:
             novo = ff.com_medidas(novo, {int(k): float(v) for k, v in medidas.items()})
+        if deslocar is not None and (deslocar[0] or deslocar[1]):
+            dx, dy = float(deslocar[0]), float(deslocar[1])
+            novo.pontos = [(x + dx, y + dy) for x, y in novo.pontos]
     except ValueError as erro:
         raise ComandoRecusado(str(erro)) from erro
     for k, v in campos.items():

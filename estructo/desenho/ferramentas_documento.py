@@ -229,6 +229,35 @@ class _AdicionarCorte(_VerificarFuro):
     recusa = "Clique sobre a viga, entre as pontas dela"
 
 
+class _ArmaduraLateral(Ferramenta):
+    """«Armadura lateral» (pedido do Eng. Rodrigo, 23/11/2026): ponto inicial e final ao longo da viga;
+    `ao_concluir((x0, x1))` pede bitola, espaçamentos e dobras e grava na viga; None recusa o ponto."""
+    nome = "Armadura lateral"
+    pedidos = ("Ponto inicial da armadura lateral", "Ponto final da armadura lateral")
+    recusa = "Clique sobre a viga, entre as pontas dela"
+    recusa_repetido = True
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_concluir=None, **_outras) -> None:
+        super().__init__(nivel)
+        self.ao_concluir = ao_concluir
+
+    def previa(self, cursor):
+        if not self.pontos:
+            return []
+        (x0, y0), (x1, _y1) = self.pontos[0], _ponto(cursor)
+        return [Primitiva("Linha", [(x0, y0), (x1, y0)])]
+
+    def _depois_do_clique(self, doc, selecionados):
+        if len(self.pontos) < 2:
+            return None
+        r = self.ao_concluir(tuple(sorted((self.pontos[0][0], self.pontos[1][0])))) if self.ao_concluir else None
+        if r is None:
+            self.pontos.pop()
+            raise cd.ComandoRecusado(self.recusa)
+        self.terminou = bool(r)
+        return None
+
+
 class _FaixaEstribos(Ferramenta):
     """«Adicionar faixa de estribos» (pedido do Eng. Rodrigo, 23/11/2026): dois pontos ao longo da viga, e a faixa
     existente se segmenta, com uma faixa própria entre eles; um ponto e Enter, e a faixa se divide ali (a nova fica à
@@ -425,7 +454,7 @@ class _Escalar(_Edicao):
         return cd.escalar(doc, ids, centro, math.dist(centro, novo) / r)
 
 
-FERRAMENTAS = {c.nome: c for c in (_Linha, _Polilinha, _Retangulo, _Hachura, _FuroNaViga, _VerificarFuro, _EditarFuro, _AdicionarCorte, _FaixaEstribos, _EditarFaixa, _Circulo, _Arco, _Texto, _Mover, _Copiar, _Rodar,
+FERRAMENTAS = {c.nome: c for c in (_Linha, _Polilinha, _Retangulo, _Hachura, _FuroNaViga, _VerificarFuro, _EditarFuro, _AdicionarCorte, _FaixaEstribos, _EditarFaixa, _ArmaduraLateral, _Circulo, _Arco, _Texto, _Mover, _Copiar, _Rodar,
                                      _Espelhar, _Escalar)}
 
 

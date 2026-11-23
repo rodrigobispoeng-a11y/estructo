@@ -43,6 +43,7 @@ class DesenhoFerro(QWidget):
 
     dobraPedida = Signal(str, float, float)
     medidaClicada = Signal(int, QRectF)
+    passagemClicada = Signal(str, QRectF)          # «baixo» ou «cima»: a cota da passagem pelo piso (22/11/2026)
     RAIO_PONTA_PX = 45.0
 
     def __init__(self, parent=None) -> None:
@@ -233,7 +234,8 @@ class DesenhoFerro(QWidget):
             self.update()
             return
         self.previa_dobra = self.dobra_no_cursor(pos)
-        sobre_cota = any(c.contains(pos) for i, c in self.caixas_cotas.items() if i in self.editavel)
+        sobre_cota = (any(c.contains(pos) for i, c in self.caixas_cotas.items() if i in self.editavel)
+                      or any(c.contains(pos) for c in self.caixas_passagens().values()))
         self.setCursor(Qt.CursorShape.IBeamCursor if sobre_cota else
                        Qt.CursorShape.CrossCursor if self.previa_dobra else Qt.CursorShape.ArrowCursor)
         self.update()
@@ -253,6 +255,10 @@ class DesenhoFerro(QWidget):
             if i in self.editavel and caixa.contains(pos):
                 self.medidaClicada.emit(i, caixa)
                 return
+        for qual, caixa in self.caixas_passagens().items():
+            if caixa.contains(pos):
+                self.passagemClicada.emit(qual, caixa)
+                return
         dobra = self.dobra_no_cursor(pos)
         if dobra is not None:
             self.previa_dobra = None
@@ -267,6 +273,18 @@ class DesenhoFerro(QWidget):
         passos = evento.angleDelta().y() / 120.0
         if passos:
             self.ampliar(1.2 ** passos, evento.position())
+
+    def caixas_passagens(self) -> dict[str, QRectF]:
+        """{«baixo»/«cima»: caixa clicável do texto} das cotas de passagem pelos pisos."""
+        if self.ferro is None or not self.niveis:
+            return {}
+        pts = self._pontos_reais()
+        x_dir = max(self.tela(q).x() for q in pts) + 40
+        saida = {}
+        for piso, ponta, _medida in self.passagens():
+            meio = (self.tela((0.0, piso)).y() + self.tela((0.0, ponta)).y()) / 2
+            saida["baixo" if ponta < piso else "cima"] = QRectF(x_dir + 4, meio - 11, 70, 22)
+        return saida
 
     def _pintar_niveis(self, p: QPainter, pts) -> None:
         """Os pisos em linha fina cinza médio, com o nome à esquerda, e a cota de quanto a ponta passa de cada um, à
@@ -530,6 +548,9 @@ class JanelaFormaFerro(QDialog):
         self.campo_cota.editingFinished.connect(self._aplicar_campo_cota)
         self._trecho_no_campo = None
         self.desenho.medidaClicada.connect(self.editar_cota)
+        self.desenho.passagemClicada.connect(self.editar_passagem)
+        self.desloc_y = 0.0                 # m reais: a ponta presa quando a passagem pelo piso muda (22/11/2026)
+        self._ponta_presa = None            # («baixo» ou «cima», cota real da ponta que fica)
         self.desenho.dobraPedida.connect(self.criar_dobra)
         self.resumo = QLabel()
         self.resumo.setObjectName("resumoFormaFerro")
@@ -713,12 +734,62 @@ class JanelaFormaFerro(QDialog):
         c.setFocus()
         c.selectAll()
 
+    def editar_passagem(self, qual: str, caixa: QRectF) -> None:
+        """Clique na cota da passagem pelo piso (pedido do Eng. Rodrigo, 22/11/2026): o campo abre ali com o valor."""
+        atual = {("baixo" if ponta < piso else "cima"): m for piso, ponta, m in self.desenho.passagens()}
+        if qual not in atual:
+            return
+        self._trecho_no_campo = ("passagem", qual)
+        c = self.campo_cota
+        c.blockSignals(True)
+        c.setValue(atual[qual])
+        c.blockSignals(False)
+        c.setFixedWidth(max(70, int(caixa.width())))
+        c.move(int(caixa.left()), int(caixa.center().y() - c.sizeHint().height() / 2))
+        c.show()
+        c.raise_()
+        c.setFocus()
+        c.selectAll()
+
+    def definir_passagem(self, qual: str, cm: float) -> None:
+        """A ponta passa `cm` além do piso («cima»: acima do piso de cima; «baixo»: abaixo do de baixo). O trecho reto
+        mais vertical cresce ou encurta e a outra ponta fica onde está."""
+        pts = self.desenho._pontos_reais()
+        ys = [y for _x, y in pts]
+        niveis = self.desenho.niveis
+        if not niveis:
+            return
+        if qual == "cima":
+            atual = (max(ys) - niveis[-1][0]) * 100.0
+            self._ponta_presa = ("baixo", min(ys))
+        else:
+            atual = (niveis[0][0] - min(ys)) * 100.0
+            self._ponta_presa = ("cima", max(ys))
+        delta = cm - atual
+        verticais = [t for t in ff.trechos(self.atual) if not t.gancho and t.indice in self.trechos
+                     and self.trechos[t.indice].isEnabled()]
+        if not verticais:
+            return
+        k = getattr(self.atual, "ampliacao", 1.0) or 1.0
+        n = len(self.atual.pontos)
+
+        def altura(t):
+            a, b = self.atual.pontos[t.indice], self.atual.pontos[(t.indice + 1) % n]
+            return abs(b[1] - a[1]) / k
+        t = max(verticais, key=altura)
+        s = self.trechos[t.indice]
+        s.setValue(s.value() + delta)
+
     def _aplicar_campo_cota(self) -> None:
         i = self._trecho_no_campo
         if i is None or not self.campo_cota.isVisible():
             return
         self._trecho_no_campo = None
         self.campo_cota.hide()
+        if isinstance(i, tuple):
+            self.definir_passagem(i[1], self.campo_cota.value())
+            self.desenho.setFocus()
+            return
         s = self.trechos.get(i)
         if s is not None:
             s.setValue(self.campo_cota.value())
@@ -745,6 +816,13 @@ class JanelaFormaFerro(QDialog):
             self.erro.setText(str(erro))
             self.botoes.button(QDialogButtonBox.StandardButton.Ok).setEnabled(False)
             return
+        if self._ponta_presa is not None:             # a ponta presa fica onde estava (cota da passagem pelo piso)
+            k = getattr(g, "ampliacao", 1.0) or 1.0
+            ys = [y / k for _x, y in g.pontos]
+            qual, cota = self._ponta_presa
+            self.desloc_y = cota - (min(ys) if qual == "baixo" else max(ys))      # g sai da barra original
+            g.pontos = [(x, y + self.desloc_y * k) for x, y in g.pontos]
+            self._ponta_presa = (qual, cota)
         self.erro.setText("")
         self.botoes.button(QDialogButtonBox.StandardButton.Ok).setEnabled(True)
         self.atual = g
@@ -769,6 +847,9 @@ class JanelaFormaFerro(QDialog):
             v["dobras"] = [list(d) for d in self.dobras]
         if self.pino_escolhido() != self.original.pino:
             v["pino"] = self.pino_escolhido()
+        if abs(self.desloc_y) > 1e-9:
+            k = getattr(self.original, "ampliacao", 1.0) or 1.0
+            v["deslocar"] = [0.0, self.desloc_y * k]
         if self.tipo_estribo is not None and self.tipo_estribo.currentText() != self._tipo_inicial:
             v["tipo_estribo"] = self.tipo_estribo.currentText()
         f = self.original

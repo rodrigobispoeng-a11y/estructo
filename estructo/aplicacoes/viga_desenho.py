@@ -258,8 +258,13 @@ class _Viga:
                 n = b.qtd // 2
                 hb = self.ent.secao(0.5 * (b.s0 + b.s1))[1] * 100           # D-411: a altura do trecho da pele
                 y0 = self.yb(0.5 * (b.s0 + b.s1))
-                for i in range(n):
-                    yp = y0 + (c + (hb - 2 * c) * (i + 1) / (n + 1)) / E
+                if b.s_acima > 0 and b.s_abaixo > 0:   # armadura lateral do editor: a partir do CG (D-515)
+                    from estructo.vigas.juncao import posicoes_lateral
+                    alturas = posicoes_lateral(hb, c, b.s_acima, b.s_abaixo)
+                else:
+                    alturas = [c + (hb - 2 * c) * (i + 1) / (n + 1) for i in range(n)]
+                for a in alturas:
+                    yp = y0 + a / E
                     self.d.linha(N_ELEVACAO, (self.X(b.s0), yp), (self.X(b.s1), yp))
                 continue
             y = (self.yb(0.5 * (b.s0 + b.s1)) + (c + b.phi / 20) / E if b.face == am.INFERIOR
@@ -807,8 +812,15 @@ class _Viga:
         if pele is not None:                     # pele nas duas faces, igualmente espaçada entre as camadas extremas
             n = pele.qtd // 2
             ya, yb_ = y_e0 + r, y_e1 - r
-            for i in range(n):
-                py = ya + (yb_ - ya) * (i + 1) / (n + 1)
+            if pele.s_acima > 0 and pele.s_abaixo > 0:     # armadura lateral do editor: a partir do CG (D-515)
+                from estructo.vigas.juncao import posicoes_lateral
+                hc = self.ent.secao(corte.s)[1] * 100
+                cc = self.par.cobrimento * 100 + self.par.phi_estribo / 10
+                k_ = (yb_ - ya) / max(hc - 2 * cc, 1e-9)             # cm reais → desenho, entre as camadas extremas
+                alturas_pele = [ya + (a - cc) * k_ for a in posicoes_lateral(hc, cc, pele.s_acima, pele.s_abaixo)]
+            else:
+                alturas_pele = [ya + (yb_ - ya) * (i + 1) / (n + 1) for i in range(n)]
+            for py in alturas_pele:
                 for px in (e0 + r, e1 - r):
                     d.circulo(N_PONTOS, (px, py), R_PONTO)
                     ang = [math.radians(a) for a in range(0, 360, 45)]
@@ -816,8 +828,7 @@ class _Viga:
                         tipo="Hachura", pontos=[d.pt((px + R_PONTO * math.cos(t), py + R_PONTO * math.sin(t)))
                                                 for t in ang], padrao_hachura="Sólida"))
             ym = (ya + yb_) / 2
-            for i in range(n):                   # as chamadas da pele convergem num ponto antes do texto (V256)
-                py = ya + (yb_ - ya) * (i + 1) / (n + 1)
+            for py in alturas_pele:              # as chamadas da pele convergem num ponto antes do texto (V256)
                 d.linha(N_COTA_PONTA, (e1 - r, py), (xr - 0.11, ym))
             d.palavras(N_TEXTOS_ARMACAO, [f"{n}x2", f"ø {texto_bitola(pele.phi)}"], (xr, ym - ROT_CORTE_BASE),
                        T_ROT_CORTE)
@@ -1381,11 +1392,17 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
                                    for f in (am.SUPERIOR, am.INFERIOR)},
                      # faixas de estribos no editor (pedido de 23/11/2026): trecho (m, x da elevação), bitola e espaçamento
                      ESTRIBOS_DA_APLICACAO: [{"s0": e.s0, "s1": e.s1, "phi": e.phi, "s": e.s, "aco": arm.aco_estribo}
-                                             for e in arm.estribos if not e.suspensao]}
+                                             for e in arm.estribos if not e.suspensao],
+                     # armadura lateral no editor (pedido de 23/11/2026): a pele por marca, para o duplo clique
+                     PELE_DA_APLICACAO: [{"marca": arm.marca(b), "s0": b.s0, "s1": b.s1, "phi": b.phi,
+                                          "s_acima": b.s_acima, "s_abaixo": b.s_abaixo, "dobra_e": bool(b.gancho_e),
+                                          "dobra_d": bool(b.gancho_d), "n_face": b.qtd // 2}
+                                         for b in arm.barras if b.face == am.PELE]}
     return doc
 
 
 ESTRIBOS_DA_APLICACAO = "estribos"
+PELE_DA_APLICACAO = "pele"
 
 
 def _mesma_forma(a: am.EstriboViga, b: am.EstriboViga) -> bool:

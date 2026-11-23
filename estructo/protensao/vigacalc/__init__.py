@@ -4,7 +4,8 @@ cabos, editor e leitura dos DXF do TQS não foram alterados (regra de 15/11/2026
 
 Módulos: `protensao_calculo` (traçado, perdas, hiperestático, tensões, ELU, cortante, flecha), `protensao_passiva`
 (envoltória da passiva decalada), `protensao_detalhe` (abertura do cabo nas pontas, placas, feixes, seções),
-`protensao_dxf` (elevação dos cabos e cortes), `protensao_editor` (ações do editor de cabos), `protensao_tqs` (cabo
+`protensao_dxf` (elevação dos cabos e cortes), `protensao_3d` (cordoalhas e ancoragens em 3D; trazido em 23/11/2026, W.8, do mesmo commit),
+`protensao_editor` (ações do editor de cabos), `protensao_tqs` (cabo
 médio e tabela do TQS; cabo calculado). Os demais (`esforcos`, `flexao`, `parametros`, `els`, `detalhamento`, `armacao`,
 `cortante`, `torcao`, `furos`, `viga`) são as versões do VigaCalc de que esses módulos dependem, mantidas aqui para não
 misturar com as de `estructo/vigas/`, que já foram adaptadas ao Estructo.

@@ -1789,7 +1789,10 @@ Hipóteses herdadas do app na D-285.
 - [x] W.6 (fatia 1, 23/11/2026) Documento: elevação dos cabos, corte das ancoragens, tabela de protensão, passiva; captura
   (tabela e resumo de protensão no modelo do TQS, só na prancha, abaixo do resumo de aço; hipóteses em D-533)
 - [x] W.7 (fatia 1: biapoiada, motor do VigaCalc, 23/11/2026) Aplicação «Viga protendida», aberta pelo duplo clique na viga protendida e pela etapa Protensão (viga isolada)
-- [ ] W.8 Cordoalhas e ancoragens em 3D; IFC (IfcTendon, IfcTendonAnchor)
+- [x] W.8a (23/11/2026) Cordoalhas e ancoragens em 3D: modelo do VigaCalc (`protensao_3d`, trazido sem mudança) na
+  janela «Ferros em 3D» do editor, com o concreto da viga e a verificação de colisão (cordoalhas em feixe = contato
+  esperado; a ponta na face da ancoragem fora do C3); a passiva da protendida no 3D fica com a das vigas CA
+- [ ] W.8b IFC (IfcTendon, IfcTendonAnchor), depois do ADR do perfil IFC (G03), como o N.6
 - [ ] W.9 [validação] Caso comparativo com o DXF do VigaCalc (elevação dos cabos) nas tolerâncias aceitas
 - [ ] W.10 Calculadora de viga protendida (D-289): seção e esforços na seção, sem geometria de apoios, ligada ao
   botão `calculadora.viga_protendida` do menu Calculadora (P.12c)

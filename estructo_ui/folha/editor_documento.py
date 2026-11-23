@@ -270,7 +270,7 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
             return None
         c = self.colocacao
         j = JanelaArmaduras3D(c.barras, c.hospedeiros, titulo=self.vista.doc.nome,
-                              aplicar=self._aplicar_proposta, contatos=c.contatos)
+                              aplicar=self._aplicar_proposta, contatos=c.contatos, pecas=c.pecas)
         if not c.editavel:
             j.motivo_sem_aceitar = (f"O desenho é da aplicação ({c.origem}) e é refeito pelos dados dela: corrija nos "
                                     "dados da aplicação")
@@ -298,7 +298,7 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
             except ValueError:
                 return
             c = self.colocacao
-            self.janela_3d.recarregar(c.barras, c.hospedeiros, c.contatos)
+            self.janela_3d.recarregar(c.barras, c.hospedeiros, c.contatos, c.pecas)
 
     def _aplicar_proposta(self, proposta) -> None:
         from estructo.colisao import cena as cn

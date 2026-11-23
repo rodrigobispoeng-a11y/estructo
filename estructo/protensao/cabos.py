@@ -230,6 +230,39 @@ def placas_nas_vistas(cortes, det) -> list[dict]:
     return placas
 
 
+# ------------------------------------------------------------------ W.8 (23/11/2026): cordoalhas e ancoragens em 3D
+PASSO_3D = 20.0                 # cm entre os pontos da cordoalha no 3D (o app usa 5; aqui o documento guarda os pontos)
+
+
+def modelo_3d(det, a: dict) -> dict:
+    """Cordoalhas e ancoragens da viga para o 3D, pelo modelo do app (`protensao_3d.cordoalhas` e `ancoragens`), em cm
+    no sistema do detalhe (x da face externa do primeiro apoio, y do fundo, z da face lateral esquerda, 0 a bw). Cada
+    cordoalha vai de face a face da viga: a ponta para o macaco (fora do concreto) não entra no 3D de colisão."""
+    from estructo.protensao.vigacalc import protensao_3d as p3
+    aj = ped.para_ajustes(a)
+    ti = pdet.tipos_ancoragem(det, aj, "ini")
+    tf = pdet.tipos_ancoragem(det, aj, "fim")
+    cabos = p3.cordoalhas(det, ti, tf, passo=PASSO_3D)
+    L = det.comprimento
+    cordoalhas = []
+    for c in cabos:
+        pts = []
+        for p in c["pontos"]:
+            if -1e-6 <= p[0] <= L + 1e-6 and (not pts or p[0] - pts[-1][0] > 0.05):   # sem pontos repetidos
+                pts.append(list(p))
+        if len(pts) >= 2:
+            cordoalhas.append({"pontos": pts, "tipo_ini": c["tipo_ini"], "tipo_fim": c["tipo_fim"]})
+    ancs = []
+    for an in p3.ancoragens(det, cabos):
+        largura, altura = p3.dimensoes_placa(bool(an["deitada"]))
+        ancs.append({"x": an["x"], "s": an["s"], "z": an["z"], "y": an["y"], "tipo": an["tipo"],
+                     "largura": largura, "altura": altura, # corpo da ancoragem: do cabeçote à placa (u da face para dentro, cm)
+                     "u0": next(q[1] for q in p3.PERFIL_ANCORAGEM[an["tipo"]] if q[0] == "cabecote"),
+                     "u1": p3.PLACA[1]})
+    return {"L": L, "bw": det.bw, "h": det.h, "d_aco": p3.D_CORDOALHA_ACO, "d_capa": p3.D_CAPA,
+            "cordoalhas": cordoalhas, "ancoragens": ancs}
+
+
 def gabarito_sem_pilares(gabarito, apoios) -> list:
     """O gabarito da viga sem os trechos de pilar abaixo dela e com a face de baixo aberta sob cada pilar, como na
     forma da passiva (os pilares saem em `pilares_como_na_passiva`)."""

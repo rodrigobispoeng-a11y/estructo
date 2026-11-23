@@ -110,3 +110,24 @@ def test_cargas_soltas_ficam_selecionadas_e_saem_no_delete(qtbot):
     assert c.id in planta.selecao
     assert janela.apagar_selecao() and not tipo.cargas_pontuais
     _fechar(janela)
+
+
+def test_dois_cliques_no_texto_da_carga_da_laje_abrem_a_janela(qtbot):
+    """Pedido de 23/11/2026 11h06: o texto «CD» da carga da laje inteira (que não tem forma própria) também abre a
+    janela da carga."""
+    from PySide6.QtCore import QRectF, Qt
+    janela, planta, ed, tipo = _janela(qtbot)
+    lj, vg = _com_cargas(janela, ed, tipo)
+    xs, ys = [q[0] for q in lj.contorno], [q[1] for q in lj.contorno]
+    planta.canvas.fitInView(QRectF(min(xs) - 0.5, min(ys) - 0.5, max(xs) - min(xs) + 1, max(ys) - min(ys) + 1),
+                            Qt.AspectRatioMode.KeepAspectRatio)
+    sid = ci.id_da_carga(lj.id, "cargas", [0])
+    texto = planta.itens_desenho[sid][1]
+    pixel = planta.canvas.mapFromScene(texto.sceneBoundingRect().center())
+    vistas = []
+    janela.perguntar_carga_area = lambda titulo, onde="", editando=None: vistas.append(editando) or \
+        ("Permanente", 1.5, "revestimento", "")
+    qtbot.mouseDClick(planta.canvas.viewport(), Qt.MouseButton.LeftButton, pos=pixel)
+    assert vistas and vistas[0].valor == 1.0
+    assert lj.cargas[0].valor == 1.5 and lj.cargas[0].descricao == "revestimento"
+    _fechar(janela)

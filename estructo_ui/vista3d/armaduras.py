@@ -14,8 +14,10 @@ from __future__ import annotations
 from dataclasses import replace
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QSplitter,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
+                               QListWidget, QListWidgetItem, QPushButton, QSlider, QSplitter, QVBoxLayout, QWidget)
+
+from estructo.cena3d import CaixaCorte, PlanoCorte
 
 from estructo.colisao import cena as cn
 from estructo.colisao import ocorrencias as oc
@@ -38,7 +40,7 @@ class JanelaArmaduras3D(QWidget):
     sessaoMudou = Signal()                  # aceitar, recusar ou desfazer
 
     def __init__(self, barras, hospedeiros=(), titulo: str = "", aplicar=None, parent=None, contatos=(),
-                 pecas=()) -> None:
+                 pecas=(), nos=()) -> None:
         super().__init__(parent, Qt.WindowType.Window)
         self.setObjectName("janelaArmaduras3d")
         self.setWindowTitle(f"Estructo • Ferros em 3D{' • ' + titulo if titulo else ''}")
@@ -46,6 +48,8 @@ class JanelaArmaduras3D(QWidget):
         self.motivo_sem_aceitar = ""          # P.4e3a: desenho de aplicação, corrigido nos dados dela
         self.sessao = pr.SessaoColisao(list(barras), list(hospedeiros), tuple(contatos))
         self.pecas = list(pecas)              # W.8: sólidos só de vista (ancoragens da protendida), fora da colisão
+        self.nos = list(nos)                  # (nome, mínimo, máximo) das caixas dos nós
+        self.secoes: list[tuple[str, int, float]] = []      # (nome, eixo, posição m) das seções criadas
         linha = QHBoxLayout(self)
         linha.setContentsMargins(0, 0, 0, 0)
         divisor = QSplitter(Qt.Orientation.Horizontal, self)
@@ -54,11 +58,14 @@ class JanelaArmaduras3D(QWidget):
         for acao in (self.vista.acao_em_janela, self.vista.separador_em_janela, self.vista.acao_menu_em_janela):
             acao.setVisible(False)
         self.vista.elementoClicado.connect(self._clicado)
+        if hasattr(self.vista.renderer, "definir_realista"):   # aço com brilho e luz de estúdio (23/11/2026)
+            self.vista.renderer.definir_realista(True)
         divisor.addWidget(self.vista)
 
         painel = QWidget(divisor)
         painel.setObjectName("menuAvisosColisao")
         coluna = QVBoxLayout(painel)
+        coluna.addWidget(self._painel_visualizacao())
         titulo_lista = QLabel("Avisos de colisão")
         titulo_lista.setObjectName("tituloAvisosColisao")
         titulo_lista.setStyleSheet("font-weight:600;")
@@ -127,11 +134,7 @@ class JanelaArmaduras3D(QWidget):
     def _carregar(self, enquadrar: bool = False) -> None:
         pend = self.sessao.pendentes()
         marcados = [(k, i) for k, (i, _p) in enumerate(pend) if self._mostra(i)]
-        solidos = cn.solidos(self.sessao.barras, self.sessao.hospedeiros) + list(self.pecas)
-        cordoalhas = {b.id for b in self.sessao.barras if b.uso == "cordoalha"}
-        if cordoalhas:                        # W.8a: capa de PEAD azul das cordoalhas, a cor do VigaCalc
-            from estructo.protensao.ancoragem_3d import COR_CAPA
-            solidos = [replace(x, cor=COR_CAPA) if x.id in cordoalhas else x for x in solidos]
+        solidos = self.solidos_da_vista()
         for k, item in marcados:                     # o marcador guarda o índice em pendentes()
             m = cn.solidos((), (), [item])[0]
             solidos.append(replace(m, id=f"{cn.PREFIXO_COLISAO}{k}", elemento_id=f"{cn.PREFIXO_COLISAO}{k}"))
@@ -152,6 +155,237 @@ class JanelaArmaduras3D(QWidget):
             self.vista.enquadrar()
         else:
             self.vista.desenhar()
+
+    # --- visualização (frente «Detalhe de armadura em 3D», pedidos do Eng. Rodrigo de 23/11/2026) -----------------
+    def _painel_visualizacao(self) -> QWidget:
+        caixa = QGroupBox("Visualização")
+        caixa.setObjectName("visualizacaoArmaduras3d")
+        g = QGridLayout(caixa)
+        g.addWidget(QLabel("Modo"), 0, 0)
+        self.modo = QComboBox()
+        self.modo.setObjectName("modoVista3d")
+        for chave, texto in (("completa", "Completa"), ("parcial", "Parcial (caixa no terço do meio)"),
+                             ("nos", "Nós")):
+            self.modo.addItem(texto, chave)
+        self.modo.setItemData(2, "Os nós (apoios) do elemento, um de cada vez", Qt.ItemDataRole.ToolTipRole)
+        self.modo.currentIndexChanged.connect(self._modo_mudou)
+        g.addWidget(self.modo, 0, 1, 1, 2)
+        self.escolha_no = QComboBox()
+        self.escolha_no.setObjectName("noVista3d")
+        for nome, _a, _b in self.nos:
+            self.escolha_no.addItem(nome)
+        self.escolha_no.currentIndexChanged.connect(lambda _i: self._modo_mudou())
+        self.escolha_no.setVisible(False)
+        g.addWidget(self.escolha_no, 1, 1, 1, 2)
+        if not self.nos:
+            self.modo.model().item(2).setEnabled(False)
+        g.addWidget(QLabel("Cor"), 2, 0)
+        self.cor = QComboBox()
+        self.cor.setObjectName("corVista3d")
+        self.cor.addItem("Realista (aço)", "aco")
+        self.cor.addItem("Por bitola", "bitola")
+        self.cor.currentIndexChanged.connect(lambda _i: self._carregar())
+        g.addWidget(self.cor, 2, 1, 1, 2)
+        self.legenda = QLabel("")
+        self.legenda.setObjectName("legendaBitolas")
+        self.legenda.setWordWrap(True)
+        self.legenda.setVisible(False)
+        g.addWidget(self.legenda, 3, 0, 1, 3)
+        # visível e transparência por grupo
+        self.grupos_vista: dict[str, tuple[QCheckBox, QSlider]] = {}
+        tem_ativa = any(b.uso == "cordoalha" for b in self.sessao.barras) or bool(self.pecas)
+        linha = 4
+        for chave, texto, opac in (("concreto", "Concreto", 25), ("passiva", "Armadura", 100),
+                                   ("ativa", "Armadura ativa", 100)):
+            if chave == "ativa" and not tem_ativa:
+                continue
+            ver = QCheckBox(texto)
+            ver.setObjectName(f"ver_{chave}")
+            ver.setChecked(True)
+            ver.toggled.connect(lambda _l: self._carregar())
+            barra = QSlider(Qt.Orientation.Horizontal)
+            barra.setObjectName(f"opacidade_{chave}")
+            barra.setRange(5, 100)
+            barra.setValue(opac)
+            barra.setToolTip("Opacidade (%)")
+            barra.valueChanged.connect(lambda _v: self._carregar())
+            g.addWidget(ver, linha, 0)
+            g.addWidget(barra, linha, 1, 1, 2)
+            self.grupos_vista[chave] = (ver, barra)
+            linha += 1
+        # seções, elevação e caixa de vista
+        self.pos_secao = QDoubleSpinBox()
+        self.pos_secao.setObjectName("posicaoSecao3d")
+        self.pos_secao.setDecimals(2)
+        self.pos_secao.setSuffix(" m")
+        self.pos_secao.setRange(-1e4, 1e4)
+        self.pos_secao.setToolTip("Posição da seção ao longo do eixo do elemento")
+        nova = QPushButton("Criar seção")
+        nova.setObjectName("criarSecao3d")
+        nova.setToolTip("Corta uma fatia do elemento na posição dada e olha de frente para ela")
+        nova.clicked.connect(lambda: self.criar_secao(self.pos_secao.value()))
+        g.addWidget(nova, linha, 0)
+        g.addWidget(self.pos_secao, linha, 1, 1, 2)
+        linha += 1
+        self.lista_secoes = QComboBox()
+        self.lista_secoes.setObjectName("secoes3d")
+        self.lista_secoes.setPlaceholderText("Seções criadas")
+        self.lista_secoes.activated.connect(lambda k: self.ir_para_secao(k))
+        g.addWidget(self.lista_secoes, linha, 0, 1, 3)
+        linha += 1
+        elev = QPushButton("Elevação")
+        elev.setObjectName("elevacao3d")
+        elev.setToolTip("Corta no meio da largura e olha de frente, na projeção ortogonal")
+        elev.clicked.connect(self.elevacao)
+        self.botao_caixa = QPushButton("Caixa de vista")
+        self.botao_caixa.setObjectName("caixaVista3d")
+        self.botao_caixa.setCheckable(True)
+        self.botao_caixa.setToolTip("Caixa em volta do elemento; arraste as faces para mostrar só o trecho de dentro")
+        self.botao_caixa.toggled.connect(self.caixa_de_vista)
+        iso = QPushButton("Isométrica")
+        iso.setObjectName("isometrica3d")
+        iso.clicked.connect(self.isometrica)
+        g.addWidget(elev, linha, 0)
+        g.addWidget(self.botao_caixa, linha, 1)
+        g.addWidget(iso, linha, 2)
+        linha += 1
+        self.botao_enquadrar = QPushButton("Enquadrar")         # Eng. Rodrigo, 23/11/2026
+        self.botao_enquadrar.setObjectName("enquadrar3d")
+        self.botao_enquadrar.setToolTip("Enquadra o que está visível, sem mudar a direção da vista")
+        self.botao_enquadrar.clicked.connect(self.enquadrar)
+        g.addWidget(self.botao_enquadrar, linha, 0, 1, 3)
+        return caixa
+
+    def enquadrar(self) -> None:
+        self.vista.enquadrar()
+
+    def _visivel(self, chave: str) -> bool:
+        par = self.grupos_vista.get(chave)
+        return par is None or par[0].isChecked()
+
+    def _opacidade(self, chave: str, padrao: float) -> float:
+        par = self.grupos_vista.get(chave)
+        return padrao if par is None else par[1].value() / 100.0
+
+    def solidos_da_vista(self) -> list:
+        """Os sólidos com os grupos ligados (concreto, armadura, armadura ativa), a cor escolhida e a opacidade de
+        cada grupo."""
+        barras = self.sessao.barras
+        ativas = {b.id for b in barras if b.uso == "cordoalha"}
+        por_bitola = self.cor.currentData() == "bitola"
+        saida = []
+        op_p, op_a = self._opacidade("passiva", 1.0), self._opacidade("ativa", 1.0)
+        for b, x in zip(barras, cn.solidos(barras)):
+            if b.id in ativas:
+                if not self._visivel("ativa"):
+                    continue
+                from estructo.protensao.ancoragem_3d import COR_CAPA     # W.8a: capa de PEAD azul do VigaCalc
+                saida.append(replace(x, cor=cn.cor_da_bitola(b.bitola) if por_bitola else COR_CAPA, opacidade=op_a))
+                continue
+            if not self._visivel("passiva"):
+                continue
+            saida.append(replace(x, cor=cn.cor_da_bitola(b.bitola) if por_bitola else cn.COR_ACO, opacidade=op_p))
+        if self._visivel("concreto"):
+            op_c = self._opacidade("concreto", cn.OPACIDADE_HOSPEDEIRO)
+            saida += [replace(x, opacidade=op_c) for x in cn.solidos((), self.sessao.hospedeiros)]
+        if self._visivel("ativa"):
+            saida += [replace(x, opacidade=min(x.opacidade, op_a)) for x in self.pecas]
+        self.legenda.setVisible(por_bitola)
+        if por_bitola:
+            self.legenda.setText("  ".join(
+                f"<span style='color:rgb({int(c[0] * 255)},{int(c[1] * 255)},{int(c[2] * 255)})'>■</span>"
+                f" ø{phi:g}".replace(".", ",") for phi, c in cn.legenda_bitolas(barras)))
+        return saida
+
+    def _eixos(self) -> tuple[int, tuple, tuple]:
+        """(eixo principal, mínimo, máximo) da caixa das barras: o eixo mais longo é o do elemento."""
+        pts = [p for b in self.sessao.barras for p in b.pontos] or [(0.0, 0.0, 0.0)]
+        mn = tuple(min(p[i] for p in pts) for i in range(3))
+        mx = tuple(max(p[i] for p in pts) for i in range(3))
+        i = max(range(3), key=lambda k: mx[k] - mn[k])
+        return i, mn, mx
+
+    def _modo_mudou(self) -> None:
+        modo = self.modo.currentData()
+        self.escolha_no.setVisible(modo == "nos")
+        i, mn, mx = self._eixos()
+        folga = 0.05
+        if modo == "parcial":
+            a = [c - folga for c in mn]
+            b = [c + folga for c in mx]
+            t = (mx[i] - mn[i]) / 3.0
+            a[i], b[i] = mn[i] + t, mx[i] - t
+            self.vista.ajustar_caixa_corte(tuple(a), tuple(b))
+        elif modo == "nos" and self.nos:
+            _nome, a, b = self.nos[max(0, self.escolha_no.currentIndex())]
+            self.vista.ajustar_caixa_corte(a, b)
+            self.vista.enquadrar()
+        else:
+            self.mostrar_tudo()
+
+    def criar_secao(self, posicao: float, espessura: float = 0.04) -> str:
+        """Seção numa posição (m) do eixo do elemento: uma fatia de `espessura` vista de frente, na ortogonal."""
+        i, _mn, _mx = self._eixos()
+        nome = f"S{len(self.secoes) + 1}"
+        self.secoes.append((nome, i, float(posicao)))
+        self.lista_secoes.addItem(f"{nome}: {'XYZ'[i]} = {posicao:.2f} m".replace(".", ","))
+        self.lista_secoes.setCurrentIndex(len(self.secoes) - 1)
+        self.ir_para_secao(len(self.secoes) - 1, espessura)
+        return nome
+
+    def ir_para_secao(self, k: int, espessura: float = 0.04) -> None:
+        if not (0 <= k < len(self.secoes)):
+            return
+        _nome, i, x = self.secoes[k]
+        _i, mn, mx = self._eixos()
+        a = [c - 0.1 for c in mn]
+        b = [c + 0.1 for c in mx]
+        a[i], b[i] = x - espessura / 2.0, x + espessura / 2.0
+        self.vista.ajustar_caixa_corte(tuple(a), tuple(b))
+        self.vista.vista_padrao(("direita", "tras", "topo")[i])
+        self._enquadrar_caixa(tuple(a), tuple(b), i)
+
+    def _enquadrar_caixa(self, a, b, i: int) -> None:
+        """Câmera ortogonal olhando ao longo do eixo `i`, enquadrando a caixa (a, b) com 20 % de folga."""
+        from dataclasses import replace as _rep
+        cam = self.vista.cena.camera
+        alvo = tuple((a[k] + b[k]) / 2.0 for k in range(3))
+        d = [0.0, 0.0, 0.0]
+        d[i] = 1.0
+        dist = 3.0 * max(b[k] - a[k] for k in range(3))
+        lados = [b[k] - a[k] for k in range(3) if k != i]
+        pos = tuple(alvo[k] + dist * d[k] for k in range(3))
+        cima = (0.0, 1.0, 0.0) if i == 2 else (0.0, 0.0, 1.0)
+        cam = _rep(cam, alvo=alvo, posicao=pos, cima=cima, ortogonal=True, escala_ortogonal=1.2 * max(lados))
+        self.vista.cena.camera = cam
+        self.vista.renderer.definir_camera(cam)
+        self.vista.desenhar()
+
+    def elevacao(self) -> None:
+        """Corte no meio da largura (o lado de trás fica) e a vista de frente, ortogonal."""
+        i, mn, mx = self._eixos()
+        self.botao_caixa.blockSignals(True)
+        self.botao_caixa.setChecked(False)
+        self.botao_caixa.blockSignals(False)
+        if self.vista.caixa_corte.isChecked():
+            self.vista.caixa_corte.setChecked(False)
+        meio = tuple((mn[k] + mx[k]) / 2.0 for k in range(3))
+        if i == 1:                                     # elemento ao longo de Y: olha de +X, fica o lado −X
+            self.vista.cena.cortar(PlanoCorte(meio, (-1.0, 0.0, 0.0)))
+            self.vista.vista_padrao("direita")
+        else:                                          # ao longo de X ou de Z: olha de −Y, fica o lado +Y
+            self.vista.cena.cortar(PlanoCorte(meio, (0.0, 1.0, 0.0)))
+            self.vista.vista_padrao("frente")
+
+    def caixa_de_vista(self, ligada: bool) -> None:
+        self.vista.definir_caixa_corte(ligada)
+        if ligada and not self.vista.caixa_corte.isChecked():
+            self.vista.caixa_corte.blockSignals(True)
+            self.vista.caixa_corte.setChecked(True)
+            self.vista.caixa_corte.blockSignals(False)
+
+    def isometrica(self) -> None:
+        self.vista.vista_padrao("iso")
 
     def recarregar(self, barras, hospedeiros=None, contatos=None, pecas=None) -> None:
         """Barras novas (o documento mudou): verifica de novo; os recusados continuam recusados."""

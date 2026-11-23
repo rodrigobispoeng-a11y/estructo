@@ -29,8 +29,8 @@ from estructo.colisao import ocorrencias as oc
 from estructo.geometria.solidos import SolidoMalha
 from estructo.geometria.triangulacao import triangular
 
-LADOS = 12                          # lados do polígono da seção do tubo
-PASSO_ARCO = math.radians(15.0)     # ângulo máximo entre anéis numa dobra
+LADOS = 24                          # lados do polígono da seção do tubo (23/11/2026: 12 → 24, pedido «preciso»)
+PASSO_ARCO = math.radians(7.5)      # ângulo máximo entre anéis numa dobra (23/11/2026: 15° → 7,5°)
 RAIO_FOCO = 0.25                    # m: meio lado da caixa de corte do "ir para colisão"
 TAMANHO_MARCADOR = 0.03             # m: meia diagonal do octaedro
 
@@ -38,6 +38,23 @@ TIPO_BARRA, TIPO_HOSPEDEIRO, TIPO_COLISAO = "Ferro", "Hospedeiro", "Colisão"
 PREFIXO_HOSPEDEIRO, PREFIXO_COLISAO = "hosp:", "colisao:"
 OPACIDADE_HOSPEDEIRO = 0.25
 COR_BARRA = (0.70, 0.22, 0.16)       # aço: ocre avermelhado
+# frente «Detalhe de armadura em 3D» (23/11/2026): visualização realista, a cor do vergalhão (cinza-aço com um tom de
+# carepa), ou colorida por bitola com legenda (pedido do Eng. Rodrigo)
+COR_ACO = (0.43, 0.42, 0.41)
+CORES_BITOLA = {4.2: (0.62, 0.62, 0.62), 5.0: (0.58, 0.36, 0.80), 6.3: (0.15, 0.40, 0.90), 8.0: (0.05, 0.75, 0.85),
+                10.0: (0.15, 0.65, 0.25), 12.5: (0.98, 0.85, 0.10), 16.0: (0.98, 0.50, 0.05), 20.0: (0.88, 0.15, 0.15),
+                25.0: (0.85, 0.20, 0.60), 32.0: (0.50, 0.30, 0.15), 40.0: (0.20, 0.20, 0.20)}
+
+
+def cor_da_bitola(phi: float) -> tuple:
+    """Cor da bitola (mm) no 3D colorido; bitola fora da tabela fica com a da comercial mais próxima."""
+    k = min(CORES_BITOLA, key=lambda b: abs(b - float(phi)))
+    return CORES_BITOLA[k]
+
+
+def legenda_bitolas(barras) -> list[tuple[float, tuple]]:
+    """(bitola, cor) das bitolas presentes, em ordem crescente (cordoalhas fora: têm a cor da capa)."""
+    return [(phi, cor_da_bitola(phi)) for phi in sorted({b.bitola for b in barras if b.uso != "cordoalha"})]
 COR_HOSPEDEIRO = (0.74, 0.74, 0.72)
 CORES_SEVERIDADE = {"grave": (0.85, 0.10, 0.10), "média": (0.95, 0.55, 0.05), "leve": (0.95, 0.85, 0.10)}
 

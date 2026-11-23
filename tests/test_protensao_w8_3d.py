@@ -49,9 +49,14 @@ def test_colocacao_3d_sem_colisao_grave(caso):
     _vp, doc, m = caso
     c = co.do_documento(doc)
     assert c.origem == "viga protendida" and not c.editavel
-    assert len(c.barras) == len(m["cordoalhas"]) and len({p.elemento_id for p in c.pecas}) == len(m["ancoragens"])
+    # a passiva entra junto (frente «Detalhe de armadura em 3D», 23/11/2026; P.4e3d2), com o mesmo zero em X
+    cordoalhas = [b for b in c.barras if b.papel == "cordoalha"]
+    assert len(cordoalhas) == len(m["cordoalhas"]) and len({p.elemento_id for p in c.pecas}) == len(m["ancoragens"])
+    assert len(c.barras) > len(cordoalhas)
     assert c.hospedeiros[0].comprimento == pytest.approx(m["L"] / 100)
-    ocorr = oc.verificar(c.barras, c.hospedeiros, c.contatos)
+    # as cordoalhas entre si e com o concreto: nada grave (a pele × cordoalha junto das ancoragens é conflito real do
+    # detalhe, que a verificação tem de acusar)
+    ocorr = oc.verificar(cordoalhas, c.hospedeiros, c.contatos)
     graves = [o for o in ocorr if getattr(o, "severidade", "") == "grave"]
     assert graves == [], [type(o).__name__ for o in graves]
 

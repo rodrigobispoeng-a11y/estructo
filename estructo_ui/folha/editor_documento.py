@@ -293,7 +293,8 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
             return None
         c = self.colocacao
         j = JanelaArmaduras3D(c.barras, c.hospedeiros, titulo=self.vista.doc.nome,
-                              aplicar=self._aplicar_proposta, contatos=c.contatos, pecas=c.pecas)
+                              aplicar=self._aplicar_proposta, contatos=c.contatos, pecas=c.pecas,
+                              nos=getattr(c, "nos", ()))
         if not c.editavel:
             j.motivo_sem_aceitar = (f"O desenho é da aplicação ({c.origem}) e é refeito pelos dados dela: corrija nos "
                                     "dados da aplicação")

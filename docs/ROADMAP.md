@@ -731,6 +731,12 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       - [x] P.4e3d5 Engarrafamento no 3D com o encosto do U.13e3b2a (contato declarado; conflito por fora, D-388)
       - [x] P.4e3d6 3D do encosto dentro do estribo (U.13e3b2d) e da bitola de canto diferente (U.13e3d)
       - [ ] P.4e3d2 Viga (elevação e seções) e laje (planta), quando os detalhes deles vierem da aplicação
+        - [x] P.4e3d2a Viga CA no 3D pelo detalhe 2D (`colisao.viga_3d`, guardado no documento) e a passiva junto da
+          protendida; ferro realista (`colisao.realista`: estribo com ganchos de 135° e defasagem, engarrafamento 1:6)
+          também em sapata, alavanca e muro; janela com modos, cor real ou por bitola com legenda, ocultar e
+          transparência, seções, elevação, caixa de vista e luz realista (D-550). Aguarda o ok visual
+        - [ ] P.4e3d2b Pilar e bloco com o estribo realista (assento das barras de canto na dobra, D-550 item 6)
+        - [ ] P.4e3d2c Lajes e estaca no 3D realista; depois escada, cortina e grampos/dobradas/furos da viga
   - [x] P.4f Engarrafamento proposto nas emendas de pilares (`propostas._engarrafar`): a barra de baixo desvia 1:6
     para dentro e encosta na de cima, emenda por contato declarada (D-389)
   - [ ] P.4f2 Engarrafamento nas emendas e nós de vigas, quando o detalhe da viga vier da aplicação (P.4e3d2)

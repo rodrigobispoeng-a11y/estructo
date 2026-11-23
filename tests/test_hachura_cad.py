@@ -287,3 +287,19 @@ def test_janela_e_painel_usam_as_hachuras_do_usuario(qtbot, monkeypatch):
     assert (h.padrao_hachura, h.escala_hachura, h.fundo_hachura, h.borda_hachura) == ("Concreto", 1.5, "#D9D9D9",
                                                                                       "Sem borda")
     assert h.pontos == [(1.0, 1.0), (3.0, 1.0), (3.0, 2.0), (1.0, 2.0)]                 # os vértices ficam
+
+
+def test_f4_move_a_hachura_presa_ao_cursor_com_o_contorno(qtbot, monkeypatch):
+    # pergunta de 22/11/2026 21h20: selecionar a hachura e F4 arrasta como objeto
+    janela, planta, ed, tipo = _janela(qtbot)
+    monkeypatch.setattr(janela, "perguntar_hachura", lambda: ("Concreto", "#000000", 1.0))
+    janela.registro.executar("desenho.hachura_retangulo")
+    planta.ponto_escolhido((1.0, 1.0))
+    planta.ponto_escolhido((3.0, 2.0))
+    h = tipo.desenhos[-1]
+    janela._selecionar_do_3d(frozenset({h.id}))                    # selecionada
+    janela.registro.executar("editar.mover")                       # F4
+    assert planta.comando == "mover" and planta.moveis == [[(1.0, 1.0), (3.0, 1.0), (3.0, 2.0), (1.0, 2.0)]]
+    assert planta.base == (2.0, 1.5)                                # sem cursor: presa pelo centro
+    planta.ponto_escolhido((5.0, 4.5))                              # o clique é a posição final
+    assert tipo.desenhos[-1].pontos == [(4.0, 4.0), (6.0, 4.0), (6.0, 5.0), (4.0, 5.0)]

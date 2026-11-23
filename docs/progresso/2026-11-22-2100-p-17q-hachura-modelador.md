@@ -16,4 +16,8 @@ Pedidos do Eng. Rodrigo de 20h44 a 20h49 (Cuiabá). Hipóteses em D-512.
   painel), hachura só no modo de plotagem, hachuras do usuário (`estructo/desenho/biblioteca_hachuras.py`) no edifício
   e no template, com padrão do usuário e arquivo .HACHURAS (D-512, itens 6 a 9). Capturas
   `p-17q-hachura-personalizada.png` e `p-17q-hachura-janela.png`.
+- 21h19: no modelador (estados modelador e verificação do esquema padrão), o pilar que continua tem as linhas da
+  hachura vermelhas (nível 1, 1 px) e o que morre é cheio vermelho; a hachura clara da variação de seção segue cinza
+  (nível 11). Teste `tests/test_pilar_hachura_vermelha.py`, captura `p-17q-pilares-vermelhos.png`.
+- 21h20: F4 na hachura selecionada já a move presa ao cursor; a prévia passou a seguir o contorno dela (antes, a caixa).
 - Pendente: ok visual do Eng. Rodrigo (PR #575).

@@ -190,6 +190,7 @@ ALFA_BRILHO_TITULO = 150  # pedido de 11/11/2026 18h27: o pontilhado em volta do
 COR_BRILHO_PILAR = "#00E5FF"     # pedido de 11/11/2026 19h17 (19h29: só no pilar): brilho ciano
 ALFA_BRILHO_PILAR = 150   # transparência do brilho ciano do pilar (0–255)
 RAIO_APOIO = 3.5          # J.15b: raio do símbolo de apoio, em unidades de anotação (era 6)
+NIVEL_HACHURA_CLARA = 11      # cinza da hachura clara no modelador (o nível da hachura do pilar até 22/11/2026)
 CHAVES_DO_ESQUEMA = {"vizinho": ("Vizinho", "linha"), "eixo": ("Viga", "eixo"), "texto": ("Texto", "texto"),
                      "titulo": ("Pilar", "titulo"), "nivel": ("Nível", "simbolo"), "apoio": ("Viga", "apoio"),
                      "apoio_circulo": ("Viga", "apoio"), "dim_pilar": ("Pilar", "dimensao"),
@@ -925,6 +926,10 @@ class VistaPlanta(VistaDesenho2D):
         if self.modo_plotagem:
             for chave in ("grade", "grade_forte", "x", "y"):
                 cores[chave] = "#FFFFFF"
+        else:
+            # 22/11/2026 21h19: o pilar que continua e o que morre ficaram vermelhos no modelador; a hachura clara
+            # (variação de seção e desnível) continua no cinza de antes (nível 11)
+            cores["hachura_clara"] = self._cor_do_nivel(NIVEL_HACHURA_CLARA)
         return cores
 
     def fundo_pintado(self) -> QColor:
@@ -2104,8 +2109,11 @@ class VistaPlanta(VistaDesenho2D):
                     filho.setPen(caneta)
                     filho.setBrush(QBrush(QColor(CORES.selecao_vista) if selecionado else QColor(cores["morre"])))
                     continue
+                # 22/11/2026 21h19: linhas do pilar que continua com a espessura da parte (1 px no modelador)
                 fina = QPen(QColor(CORES.selecao_vista) if selecionado else
-                            QColor(cores["hachura"] if f.preenchimento == "hachura" else contorno), 0.9)
+                            QColor(cores["hachura"] if f.preenchimento == "hachura" else contorno),
+                            max(self.parte("Pilar", "hachura_continua").espessura_px, 1) if f.preenchimento == "hachura"
+                            else 0.9)
                 fina.setCosmetic(True)
                 filho.setPen(fina)
             if f.preenchimento == "cheio":
@@ -3949,7 +3957,11 @@ class VistaPlanta(VistaDesenho2D):
     def _contornos_da_selecao(self, ids=None) -> list:
         ids = self.selecao if ids is None else ids
         contornos = [c for f in self.figuras if f.camada == "ativo" and f.elemento_id in ids for c in f.contornos]
+        hachuras = {d.id: d.pontos for d in self._desenhos_visiveis() if d.tipo == "Hachura" and d.id in ids}
         for ident, itens in getattr(self, "itens_desenho", {}).items():   # J.3h: a caixa do texto ou do símbolo
+            if ident in hachuras:                       # 22/11/2026: a hachura segue o mouse com o próprio contorno
+                contornos.append([tuple(q) for q in hachuras[ident]])
+                continue
             if ident in ids and itens:
                 r = itens[0].sceneBoundingRect()
                 for filho in itens[1:]:

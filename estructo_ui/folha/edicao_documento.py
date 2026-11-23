@@ -88,6 +88,21 @@ def ribbon_do_editor(extra=(), tipo_documento: str = ""):
                                  g("verificar_secao", "Verificar seção", "verificar_secao"),
                                  g("efeitos_locais", "Efeitos locais", "efeitos_locais"))),)
           if tipo_documento == "armadura_pilar" else ()),
+        # grupo do elemento: a laje liga e desliga armaduras (vigotas na treliçada), faixas e diagramas da grelha, na
+        # direção escolhida, e edita as faixas de esforços (pedidos do Eng. Rodrigo, 22/11/2026, editor de lajes do TQS)
+        *((GrupoRibbon("Visualizar", (g("ver_armaduras", "Armaduras", "ver_armaduras"),
+                                      g("ver_faixas", "Faixas", "ver_faixas"),
+                                      g("ver_diagramas", "Diagramas", "ver_diagramas"),
+                                      g("momentos_positivos", "Momentos positivos", "momentos_positivos"),
+                                      g("momentos_negativos", "Momentos negativos", "momentos_negativos"),
+                                      p("direcao_x", "Barras em x", "direcao_x"),
+                                      p("direcao_y", "Barras em y", "direcao_y"))),
+           GrupoRibbon("Faixas", (g("explodir_faixa", "Explodir", "explodir_faixa"),
+                                  g("juntar_faixas", "Juntar faixas", "juntar_faixas"),
+                                  g("cortar_faixa", "Cortar faixa", "cortar_faixa"),
+                                  g("restaurar_faixas", "Restaurar", "restaurar_faixas"),
+                                  g("propriedades_faixa", "Propriedades", "propriedades_faixa"))))
+          if tipo_documento == "armadura_laje" else ()),
     ))
     desenhar = AbaRibbon("Desenhar", (
         historico,
@@ -116,7 +131,10 @@ OPCOES_FERRO = ("bitola", "aco", "marca", "quantidade", "gancho_inicio", "gancho
                 "pino")
 
 
-class EdicaoDocumento:
+from estructo_ui.folha.edicao_laje import EdicaoLaje  # noqa: E402
+
+
+class EdicaoDocumento(EdicaoLaje):
     """Mixin de um QDialog com `self.vista` (VistaDocumento). `montar_edicao` põe as barras no layout da janela."""
     TITULO_CONFIRMAR = "Editor de detalhe"
 
@@ -160,6 +178,7 @@ class EdicaoDocumento:
                  "opcoes_ferro": self.escolher_opcoes_ferro, "editar_ferro": self.editar_ferro_selecionado,
                  "escolher_alojamento": self.escolher_alojamento, "adicionar_grampo": self.adicionar_grampo,
                  "verificar_secao": self.verificar_secao, "efeitos_locais": self.efeitos_locais,
+                 **self.acoes_laje(),
                  **{f"extra{k}": acao for k, (_t, _n, acao) in enumerate(extra_desfazer)}}
         nomes_antigos = {"desfazer": "desfazerDetalhe", "refazer": "refazerDetalhe", "enquadrar": "enquadrarDetalhe",
                          "novo_nivel": "novoNivel", "renomear_nivel": "renomearNivel", "apagar_nivel": "apagarNivel",
@@ -182,6 +201,8 @@ class EdicaoDocumento:
             elif local in nomes_antigos:
                 botao.setObjectName(nomes_antigos[local])
         self.ribbon.comandoAcionado.connect(lambda chave: self._acionar(chave, acoes))
+        if getattr(self.vista.doc, "tipo", "") == "armadura_laje":
+            self._iniciar_laje()
 
         self.vista.documentoMudou.connect(self._listar_niveis)
         self.vista.ferroDuploClique.connect(self.editar_forma_ferro)

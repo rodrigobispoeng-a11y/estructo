@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QHBoxLayout,
+    QComboBox,
     QLabel,
     QPushButton,
     QVBoxLayout,
@@ -78,7 +79,26 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
         coluna.addWidget(self.estado)
         self.vista = VistaDocumento(copy.deepcopy(doc))
         self.vista.setObjectName("vistaDocumentoProjeto")
-        self.montar_edicao(coluna, QHBoxLayout())                     # P.3h: níveis, ferramentas, ferros, conferência
+        topo = QHBoxLayout()
+        self.montar_edicao(coluna, topo)                              # P.3h: níveis, ferramentas, ferros, conferência
+        # Eng. Rodrigo, 22/11/2026: na mesma janela, um seletor troca a planta do pavimento (positivas, negativas,
+        # montagem da treliçada, punção/cisalhamento) sem abrir outro desenho; o que foi editado é gravado antes
+        self.trocar_planta_pedido = None
+        self.seletor_planta = None
+        plantas = []
+        if edificio is not None:
+            from estructo.lajes.visualizar import plantas_do_pavimento
+            plantas = plantas_do_pavimento(edificio, doc)
+        if len(plantas) > 1:
+            self.seletor_planta = QComboBox()
+            self.seletor_planta.setObjectName("seletorPlanta")
+            self.seletor_planta.setToolTip("Outra planta do mesmo pavimento, nesta janela (grava o que foi editado)")
+            for rot, ident in plantas:
+                self.seletor_planta.addItem(rot, ident)
+            self.seletor_planta.setCurrentIndex(max(0, self.seletor_planta.findData(doc.id)))
+            self.seletor_planta.activated.connect(lambda _i: self.trocar_planta())
+            topo.insertWidget(0, self.seletor_planta)
+            topo.insertWidget(0, QLabel("Planta"))
         botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         self.verificar_pedido = False
         self.botao_verificar = QPushButton("Salvar e verificar")
@@ -161,6 +181,14 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
         if self.alterado() and not self.confirmar("Descartar as mudanças feitas no detalhe?"):
             return
         super().reject()
+
+    def trocar_planta(self) -> None:
+        """Pede à janela principal a outra planta (grava a edição desta e reabre o editor com a escolhida)."""
+        ident = self.seletor_planta.currentData()
+        if ident == self.original.id:
+            return
+        self.trocar_planta_pedido = ident
+        self.accept()
 
     def salvar_e_verificar(self) -> None:
         self.verificar_pedido = True

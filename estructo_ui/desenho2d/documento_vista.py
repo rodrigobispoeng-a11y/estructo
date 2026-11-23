@@ -417,6 +417,57 @@ class VistaDocumento(VistaDesenho2D):
         return so_na_prancha((self.doc.aplicacao or {}).get("tipo", ""), self._nome_do_nivel(o.nivel),
                              o.tabela is not None)
 
+    # --- só vista: objetos ocultos e sobreposições (grupo «Visualizar» do editor de lajes, 22/11/2026) -----------
+    def ocultar_objetos(self, filtro) -> None:
+        """`filtro(objeto) -> bool`: os objetos que a vista não mostra (None mostra todos); o documento não muda."""
+        self._filtro_oculto = filtro
+        self.redesenhar()
+
+    def _oculto(self, o) -> bool:
+        f = getattr(self, "_filtro_oculto", None)
+        return bool(f is not None and f(o))
+
+    def mostrar_sobreposicao(self, nome: str, sobreposicao) -> None:
+        """Desenha por cima do documento as linhas e os textos de `sobreposicao` (`lajes.visualizar.Sobreposicao`;
+        None apaga a de `nome`). Os itens não entram na seleção nem no snap."""
+        from PySide6.QtGui import QFont, QTransform
+        sobre = self.__dict__.setdefault("_sobreposicoes", {})
+        for item in sobre.pop(nome, []):
+            if item.scene() is not None:
+                self.cena.removeItem(item)
+        if sobreposicao is None:
+            return
+        itens = []
+        for pontos, cor in sobreposicao.linhas:
+            caminho = QPainterPath()
+            caminho.moveTo(*pontos[0])
+            for q in pontos[1:]:
+                caminho.lineTo(*q)
+            item = QGraphicsPathItem(caminho)
+            caneta = QPen(QColor(cor), 1.4)
+            caneta.setCosmetic(True)
+            item.setPen(caneta)
+            item.setZValue(Z_SELECAO - 0.5)
+            self.cena.addItem(item)
+            itens.append(item)
+        for texto, ponto, angulo, altura, cor in sobreposicao.textos:
+            fonte = QFont("Romans")
+            fonte.setPointSizeF(10.0)
+            txt = TextoCad(texto)
+            txt.setFont(fonte)
+            txt.setBrush(QColor(cor))
+            r = txt.boundingRect()
+            txt.setTransform(QTransform().rotate(-math.degrees(angulo)).translate(-r.width() / 2, -r.height()))
+            self.cena.addItem(txt)
+            self._anotacao(txt, altura, fonte)
+            txt.setPos(*ponto)
+            txt.setZValue(Z_SELECAO - 0.4)
+            itens.append(txt)
+        sobre[nome] = itens
+
+    def sobreposicao_ativa(self, nome: str) -> bool:
+        return bool(self.__dict__.get("_sobreposicoes", {}).get(nome))
+
     def redesenhar(self) -> None:
         """Refaz o desenho inteiro (abrir, escala, fôrmas). As edições refazem só os objetos tocados (`_atualizar`)."""
         for ident in list(self.itens):
@@ -426,7 +477,7 @@ class VistaDocumento(VistaDesenho2D):
         antes = list(self.selecionados)
         self.selecionados = [k for k in self.selecionados if self._livre(k, livres)]   # apagado, desfeito, travado
         for o in self.doc.objetos:
-            if o.nivel in visiveis and not self._so_na_prancha(o):
+            if o.nivel in visiveis and not self._so_na_prancha(o) and not self._oculto(o):
                 self._desenhar_objeto(o, self._ordem[o.id], travados, livres)
         self._depois_de_desenhar(antes)
 
@@ -450,7 +501,7 @@ class VistaDocumento(VistaDesenho2D):
         for ident in ids:
             self._remover_item(ident)
             o = self._objetos.get(ident)
-            if o is not None and o.nivel in visiveis and not self._so_na_prancha(o):
+            if o is not None and o.nivel in visiveis and not self._so_na_prancha(o) and not self._oculto(o):
                 self._desenhar_objeto(o, self._ordem[ident], travados, livres)
         self._depois_de_desenhar(antes)
 
@@ -691,6 +742,10 @@ class VistaDocumento(VistaDesenho2D):
 
     def clique_esquerdo(self, pos, somar: bool = False) -> None:
         if self.modo_plotagem:
+            return
+        captura = getattr(self, "captura_clique", None)       # faixas das lajes no editor (22/11/2026)
+        if captura is not None and self.ferramenta is None \
+                and captura(self._modelo_no_pixel(float(pos.x()), float(pos.y())), somar):
             return
         if self.ferramenta is not None:
             ponto, _snap = self.ponto_do_cursor(pos)

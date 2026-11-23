@@ -100,7 +100,8 @@ def test_niveis_travados_por_padrao_menos_ferros_e_distribuicao():
                               objetos=[dd.ObjetoDesenho(220, ferro=Ferro(pontos=[(0.0, 0.0), (1.0, 0.0)]), id="F"),
                                        dd.ObjetoDesenho(222, primitiva=Primitiva("Linha", [(0, 1), (1, 1)]))])
     cd.aplicar(doc, cd.travar_niveis_do_editor(doc))
-    assert {n.numero: n.travado for n in doc.niveis} == {220: False, 221: False, 222: True, 223: True}
+    assert {n.numero: n.travado for n in doc.niveis} == {220: False, 221: False, 222: True, 223: True, 255: False}
+    assert cd.nivel_do_usuario(doc) == 255                                     # «Desenho do usuário»
     vazio = dd.DocumentoDesenho(niveis=[dd.NivelDesenho(0, "Geral")])           # desenho à mão sem ferro: fica
     assert not cd.travar_niveis_do_editor(vazio).propriedades
 

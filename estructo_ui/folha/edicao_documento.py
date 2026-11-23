@@ -33,7 +33,23 @@ FERRAMENTA_DO_ID = {"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Re
                     "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
                     "espelhar": "Espelhar", "escalar": "Escalar", "ferro_reto": "Ferro reto", "estribo": "Estribo",
                     "grampo": "Grampo", "ferro_generico": "Ferro genérico", "faixa": "Faixa",
-                    "tabela_ferros": "Tabela de ferros", "resumo_aco": "Resumo de aço"}
+                    "tabela_ferros": "Tabela de ferros", "resumo_aco": "Resumo de aço",
+                    # anotações do modelador no editor (pedido do Eng. Rodrigo, 23/11/2026)
+                    "chamada": "Texto com chamada", "tag": "Tag", "nota": "Nota", "titulo": "Título",
+                    "nuvem": "Nuvem de revisão", "nivel_planta": "Nível em planta", "nivel_vista": "Nível em vista",
+                    "inclinacao": "Inclinação", "cota_linear": "Cota linear", "cota_alinhada": "Cota alinhada",
+                    "cota_continua": "Cota contínua", "cota_angular": "Cota angular", "cota_arco": "Comprimento de arco",
+                    "cota_raio": "Cota de raio", "cota_diametro": "Cota de diâmetro",
+                    "hachura_contorno": "Hachura por contorno", "hachura_retangulo": "Hachura retangular",
+                    "eixo_horizontal": "Eixo horizontal", "eixo_vertical": "Eixo vertical",
+                    "eixo_inclinado": "Eixo inclinado", "elipse": "Elipse", "poligono": "Polígono"}
+# as que perguntam o texto antes do primeiro clique
+PEDEM_TEXTO = ("Nota", "Título")
+# desenho à mão: no editor de armaduras vai ao nível «Desenho do usuário»
+DESENHO_A_MAO = (*BOTOES_DESENHO, "Hachura", "Texto com chamada", "Tag", "Nota", "Título", "Nuvem de revisão",
+                 "Nível em planta", "Nível em vista", "Inclinação", "Cota linear", "Cota alinhada", "Cota contínua",
+                 "Cota angular", "Comprimento de arco", "Cota de raio", "Cota de diâmetro", "Hachura por contorno",
+                 "Hachura retangular", "Eixo horizontal", "Eixo vertical", "Eixo inclinado", "Elipse", "Polígono")
 
 
 def ribbon_do_editor(extra=(), tipo_documento: str = ""):
@@ -93,6 +109,8 @@ def ribbon_do_editor(extra=(), tipo_documento: str = ""):
         *((GrupoRibbon("Visualizar", (g("ver_armaduras", "Armaduras", "ver_armaduras"),
                                       g("ver_faixas", "Faixas", "ver_faixas"),
                                       g("ver_diagramas", "Diagramas", "ver_diagramas"),
+                                      # só os extremos de cada alinhamento da grelha (23/11/2026)
+                                      p("maximo_minimo", "Máximo/mínimo", "ver_diagramas"),
                                       g("momentos_positivos", "Momentos positivos", "momentos_positivos"),
                                       g("momentos_negativos", "Momentos negativos", "momentos_negativos"),
                                       p("direcao_x", "Barras em x", "direcao_x"),
@@ -107,13 +125,30 @@ def ribbon_do_editor(extra=(), tipo_documento: str = ""):
                                   g("propriedades_faixa", "Propriedades", "propriedades_faixa"))))
           if tipo_documento == "armadura_laje" else ()),
     ))
+    # pedido do Eng. Rodrigo (23/11/2026): as ferramentas de texto, linhas, hachuras, cotas e eixos do modelador também
+    # no editor de armaduras, com os mesmos ícones da aba Desenho do modelador
     desenhar = AbaRibbon("Desenhar", (
         historico,
         GrupoRibbon("Linhas", (g("linha", "Linha", "linha"), g("polilinha", "Polilinha", "polilinha"),
-                               g("retangulo", "Retângulo", "retangulo"))),
-        GrupoRibbon("Curvas", (g("circulo", "Círculo", "circulo"), g("arco", "Arco", "arco"))),
-        GrupoRibbon("Preencher", (g("hachura", "Hachura", "hachura"),)),
-        GrupoRibbon("Anotações", (g("texto", "Texto", "texto"),)),
+                               g("retangulo", "Retângulo", "retangulo"), p("poligono", "Polígono", "poligono"))),
+        GrupoRibbon("Curvas", (g("circulo", "Círculo", "circulo"), g("arco", "Arco", "arco"),
+                               p("elipse", "Elipse", "elipse"))),
+        GrupoRibbon("Preencher", (g("hachura", "Hachura", "hachura"),
+                                  p("hachura_contorno", "Por contorno", "hachura"),
+                                  p("hachura_retangulo", "Retangular", "hachura_retangulo"))),
+        GrupoRibbon("Anotações", (g("texto", "Texto", "texto"), g("chamada", "Texto com chamada", "chamada"),
+                                  g("tag", "Tag", "tag"), p("nota", "Nota", "nota"), p("titulo", "Título", "titulo_planta"),
+                                  p("nuvem", "Nuvem", "nuvem"))),
+        GrupoRibbon("Símbolos", (p("nivel_planta", "Nível em planta", "nivel"),
+                                 p("nivel_vista", "Nível em vista", "nivel_vista"),
+                                 p("inclinacao", "Inclinação", "inclinacao"))),
+        GrupoRibbon("Cotas", (g("cota_linear", "Linear", "cota_linear"), p("cota_alinhada", "Alinhada", "cota_alinhada"),
+                              p("cota_continua", "Contínua", "cota_continua"),
+                              p("cota_angular", "Angular", "cota_angular"), p("cota_arco", "Arco", "cota_arco"),
+                              p("cota_raio", "Raio", "cota_raio"), p("cota_diametro", "Diâmetro", "cota_diametro"))),
+        GrupoRibbon("Eixos", (p("eixo_horizontal", "Horizontal", "inserir_eixo"),
+                              p("eixo_vertical", "Vertical", "inserir_eixo"),
+                              p("eixo_inclinado", "Inclinado", "inserir_eixo"))),
     ))
     modificar = AbaRibbon("Modificar", (
         historico,
@@ -349,6 +384,49 @@ class EdicaoDocumento(EdicaoLaje):
         return numero is not None and self.vista.comando(cd.trocar_nivel, numero)
 
     # --- ações -----------------------------------------------------------------------------------------------------
+    def _opcoes_da_anotacao(self, nome: str) -> dict | None:
+        """O que a planta pergunta numa janela, perguntado antes do primeiro clique (as anotações do modelador no
+        editor, 23/11/2026); cancelado: None. Os campos do estilo de anotação padrão vêm junto."""
+        from estructo.desenho import estilos_anotacao as ea
+        tipo = {"Texto com chamada": "Chamada", "Tag": "Tag", "Nota": "Nota", "Título": "Título"}.get(nome)
+        campos = dict(ea.campos_para_desenho(ea.ler(None), tipo)) if tipo in ea.TIPOS else {}
+        if nome in PEDEM_TEXTO or tipo in ("Chamada", "Tag"):
+            texto = self.perguntar_texto(nome)
+            if texto is None:
+                return None
+            campos["texto"] = texto
+        elif nome == "Nuvem de revisão":
+            texto = self.perguntar_linha("Nuvem de revisão", "Revisão (pode ficar vazio):")
+            if texto is None:
+                return None
+            campos.update(texto=texto, altura_texto=3.0)
+        elif nome == "Inclinação":
+            texto = self.perguntar_linha("Inclinação", "Texto de cima (ex.: i = 1 %):")
+            if texto is None:
+                return None
+            campos["texto"] = texto
+        elif nome in ("Hachura por contorno", "Hachura retangular"):
+            resposta = self.perguntar_hachura()
+            if resposta is None:
+                return None
+            campos.update(resposta)
+        return campos
+
+    def perguntar_linha(self, titulo: str, rotulo: str, atual: str = "") -> str | None:
+        """Uma linha de texto (pode ficar vazia); cancelado: None (gancho dos testes)."""
+        from PySide6.QtWidgets import QInputDialog
+        texto, ok = QInputDialog.getText(self, titulo, rotulo, text=atual)
+        return texto.strip() if ok else None
+
+    def perguntar_hachura(self) -> dict | None:
+        """A janela da hachura do modelador (padrão, escala, ângulo, cores, transparências, fundo); cancelada: None."""
+        from estructo_ui.janelas.hachura import JanelaHachura
+        janela = JanelaHachura(getattr(self, "_ultima_hachura", None), (), self)
+        if not janela.exec():
+            return None
+        self._ultima_hachura = janela.campos()
+        return dict(self._ultima_hachura)
+
     def usar(self, nome: str) -> bool:
         """Liga a ferramenta (o Texto pergunta o texto antes do ponto)."""
         opcoes = {}
@@ -358,6 +436,14 @@ class EdicaoDocumento(EdicaoLaje):
                 self.botao_selecionar.setChecked(True)
                 return False
             opcoes["texto"] = texto
+        extra = self._opcoes_da_anotacao(nome)
+        if extra is None:
+            self.botao_selecionar.setChecked(True)
+            return False
+        opcoes.update(extra)
+        usuario = cd.nivel_do_usuario(self.vista.doc) if getattr(self.vista, "so_armaduras", False) else None
+        if usuario is not None and nome in DESENHO_A_MAO:          # o desenho à mão vai ao nível dele (23/11/2026)
+            opcoes["nivel"] = usuario
         if nome in BOTOES_FERRO:
             opcoes.update({k: v for k, v in self.opcoes_ferro.items() if k in OPCOES_FERRO})
         if nome == "Furo na viga":

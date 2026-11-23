@@ -17,7 +17,7 @@ class EdicaoLaje:
     def _iniciar_laje(self) -> None:
         from estructo.lajes import visualizar as lv
         # faixas positivas ou negativas em cada direção (22/11/2026); de início, as da face da planta
-        self._laje_estado = {"armaduras": True, "faixas": False, "diagramas": False, "direcao": "x",
+        self._laje_estado = {"armaduras": True, "faixas": False, "diagramas": False, "direcao": "x", "extremos": False,
                              "tipo": lv.face_do_documento(self.vista.doc)}
         self._laje_cache = {}                # "grelha" → ProcessamentoGrelha; "lajes" → ProcessamentoLajes
         self._faixa_modo = ""                # "", explodir, juntar, cortar, cortar2, restaurar, propriedades
@@ -27,7 +27,7 @@ class EdicaoLaje:
 
     def acoes_laje(self) -> dict:
         return {"ver_armaduras": self.alternar_armaduras, "ver_faixas": self.alternar_faixas,
-                "ver_diagramas": self.alternar_diagramas,
+                "ver_diagramas": self.alternar_diagramas, "maximo_minimo": self.alternar_extremos,
                 "momentos_positivos": lambda: self.escolher_tipo("M+"),
                 "momentos_negativos": lambda: self.escolher_tipo("M-"),
                 "direcao_x": lambda: self.escolher_direcao("x"), "direcao_y": lambda: self.escolher_direcao("y"),
@@ -38,7 +38,8 @@ class EdicaoLaje:
     def _marcar_botoes_laje(self) -> None:
         e = self._laje_estado
         for local, ligado in (("ver_armaduras", e["armaduras"]), ("ver_faixas", e["faixas"]),
-                              ("ver_diagramas", e["diagramas"]), ("momentos_positivos", e["tipo"] == "M+"),
+                              ("ver_diagramas", e["diagramas"]), ("maximo_minimo", e.get("extremos", False)),
+                              ("momentos_positivos", e["tipo"] == "M+"),
                               ("momentos_negativos", e["tipo"] == "M-"), ("direcao_x", e["direcao"] == "x"),
                               ("direcao_y", e["direcao"] == "y")):
             b = self.ribbon.botoes.get(f"editor.{local}")
@@ -107,6 +108,14 @@ class EdicaoLaje:
         self._laje_estado["faixas"] = not self._laje_estado["faixas"]
         self.redesenhar_faixas()
 
+    def alternar_extremos(self) -> None:
+        """«Máximo/mínimo» (pedido do Eng. Rodrigo, 23/11/2026): só o máximo e o mínimo de cada alinhamento de barras
+        da grelha; liga os diagramas se estavam desligados."""
+        self._laje_estado["extremos"] = not self._laje_estado.get("extremos", False)
+        if self._laje_estado["extremos"]:
+            self._laje_estado["diagramas"] = True
+        self.redesenhar_diagramas()
+
     def alternar_diagramas(self) -> None:
         self._laje_estado["diagramas"] = not self._laje_estado["diagramas"]
         self.redesenhar_diagramas()
@@ -158,8 +167,9 @@ class EdicaoLaje:
             return
         conv, un = self._unidade()
         d = self._laje_estado["direcao"]
+        ext = self._laje_estado.get("extremos", False)
         s = self._esperar("Momentos nas barras da grelha…",
-                          lambda: lv.diagramas(r[0], elementos_da_grelha(self.vista.doc), d, conv, un))
+                          lambda: lv.diagramas(r[0], elementos_da_grelha(self.vista.doc), d, conv, un, ext))
         self.vista.mostrar_sobreposicao("diagramas", s)
         self.mensagem.setText(f"Diagramas de momento fletor das barras em {d} ({un}/m, envoltória de ELU): "
                               "vermelho negativo, ciano positivo")

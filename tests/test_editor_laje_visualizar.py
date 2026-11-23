@@ -57,6 +57,12 @@ def test_diagramas_valor_e_cor_de_cada_barra(caso):
     cores = {cor for _p, cor in s.linhas}
     assert cores == {lv.COR_POSITIVO, lv.COR_NEGATIVO}     # duas lajes contínuas: há positivo e negativo
     assert all(abs(t[2]) < 1e-12 for t in s.textos)       # barras em x: texto horizontal
+    # «Máximo/mínimo» (pedido de 23/11/2026): só o máximo positivo e o mínimo negativo de cada alinhamento; os
+    # extremos do pavimento continuam lá
+    e = lv.diagramas(g, ids, "x", so_extremos=True)
+    ext = [float(t[0].removesuffix("kN·m/m").replace(",", ".")) for t in e.textos]
+    assert len(ext) <= len(lidos) and max(ext) == pytest.approx(max(lidos)) and min(ext) == pytest.approx(min(lidos))
+    assert lv.indices_extremos([1.0, -2.0, 3.0, -0.5]) == [2, 1] and lv.indices_extremos([1.0, 2.0]) == [1]
 
 
 def test_faixas_positivas_ou_negativas_nas_duas_direcoes(caso):

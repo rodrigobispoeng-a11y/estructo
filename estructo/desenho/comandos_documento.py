@@ -884,13 +884,32 @@ def _dist_ao_trecho(p, a, b) -> float:
     return math.dist(p, (a[0] + t * dx, a[1] + t * dy))
 
 
+NOME_NIVEL_USUARIO = "Desenho do usuário"      # o que se desenha à mão no editor (resposta de 23/11/2026: «ok»)
+
+
+def nivel_do_usuario(doc: dd.DocumentoDesenho) -> int | None:
+    return next((n.numero for n in doc.niveis if n.nome == NOME_NIVEL_USUARIO), None)
+
+
+def _numero_livre(doc: dd.DocumentoDesenho) -> int:
+    usados = {n.numero for n in doc.niveis} | {o.nivel for o in doc.objetos}
+    return next(k for k in range(dd.NIVEL_MAX, dd.NIVEL_MIN - 1, -1) if k not in usados)
+
+
 def travar_niveis_do_editor(doc: dd.DocumentoDesenho) -> DiferencaDocumento:
-    """Trava os níveis sem ferro (e destrava os de ferro e o da distribuição); documento sem ferro fica como está."""
+    """Trava os níveis sem ferro (e destrava os de ferro e o da distribuição) e cria, destravado, o nível «Desenho do
+    usuário» (o maior número livre) para o que se desenha à mão; documento sem ferro fica como está."""
     if not any(o.ferro is not None for o in doc.objetos):
         return DiferencaDocumento("Níveis do editor", doc.id)
     livres = niveis_livres_no_editor(doc)
+    usuario = nivel_do_usuario(doc)
+    if usuario is None:
+        usuario = _numero_livre(doc)
+    livres.add(usuario)
 
     def mudar(ns):
+        if not any(n.numero == usuario for n in ns):
+            ns.append(dd.NivelDesenho(usuario, NOME_NIVEL_USUARIO))
         for n in ns:
             n.travado = n.numero not in livres
     dif = _niveis(doc, "Níveis do editor", mudar)

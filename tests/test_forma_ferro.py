@@ -274,3 +274,68 @@ def test_estribo_da_viga_na_janela_com_os_ganchos_e_os_lados_do_croqui(qtbot):
     qtbot.addWidget(j)
     assert [t[5] for t in j.desenho._cotas()] == ["44", "14"]
     assert j.trechos == {} and j.valores()["medidas"] == {}
+
+
+# --- inserir ferro pela face (Eng. Rodrigo, 22/11/2026 19h30 Cuiabá) ----------------------------------------------------
+# Oráculo à mão: viga 20 × 50 em elevação (m), faces y = 0 e y = 0,50, pilares em x = 0 e x = 3,00; c = 3 cm, estribo
+# ø5 (0,5 cm), barra ø10: eixo a 3 + 0,5 + 0,5 = 4,0 cm da face. Clique perto da face de baixo em x = 1,0 → (1,0; 0,04);
+# clique perto da face do pilar da direita, no alto → dobra em (2,96; 0,04) e o ponto (2,96; y do clique).
+def _doc_viga():
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    doc = dd.DocumentoDesenho(niveis=[dd.NivelDesenho(5, "Contorno, cotas e textos"), dd.NivelDesenho(6, "Ferros")])
+    for a, b in (((0.0, 0.0), (3.0, 0.0)), ((0.0, 0.5), (3.0, 0.5)), ((0.0, -0.4), (0.0, 0.5)),
+                 ((3.0, -0.4), (3.0, 0.5))):
+        doc.objetos.append(dd.ObjetoDesenho(5, Primitiva("Linha", [a, b])))
+    doc.aplicacao = {"insercao": {"cobrimento": 0.03, "estribo": 0.005}}
+    return doc
+
+
+def test_afastamento_da_face_e_a_linha_no_cobrimento():
+    from estructo.desenho import insercao_face as ifc
+    doc = _doc_viga()
+    assert len(ifc.faces(doc)) == 4
+    assert ifc.afastamento(doc, 10.0) == pytest.approx(0.04)
+    seg = ifc.face_perto(ifc.faces(doc), (1.0, 0.02), 0.05)
+    assert seg == ((0.0, 0.0), (3.0, 0.0))
+    assert ifc.linha_da_face(seg, (1.0, 0.02), 0.04) == (pytest.approx((0.0, 0.04)), pytest.approx((3.0, 0.04)))
+
+
+def test_ferro_pela_face_cria_a_dobra_no_encontro():
+    from estructo.desenho import ferramentas_documento as fdoc
+    doc = _doc_viga()
+    t = fdoc.FERRAMENTAS["Ferro genérico"](nivel=6, bitola=10.0)
+    t.preparar(doc)
+    t.raio_face = 0.08
+    prev = t.previa((1.0, 0.03))
+    assert prev[0].pontos == [pytest.approx((0.0, 0.04)), pytest.approx((3.0, 0.04))]     # a linha pontilhada
+    t.clicar(doc, [], (1.0, 0.03))
+    t.clicar(doc, [], (2.95, 0.42))                             # perto da face do pilar, no alto
+    assert t.pontos == [pytest.approx((1.0, 0.04)), pytest.approx((2.96, 0.04)), pytest.approx((2.96, 0.42))]
+    t.desfazer_ponto()
+    t.desfazer_ponto()                      # U tira o ponto e a dobra
+    t.clicar(doc, [], (2.0, 0.035))         # ainda na face de baixo: alinhado, sai na conclusão
+    t.clicar(doc, [], (2.95, 0.42))
+    dif = t.concluir(doc)
+    f = dif.criados[0].objeto.ferro
+    assert f.pontos == [pytest.approx((1.0, 0.04)), pytest.approx((2.96, 0.04)), pytest.approx((2.96, 0.42))]
+
+
+def test_pino_da_dobra_nunca_abaixo_do_minimo_da_norma(qtbot):
+    """Pedido do Eng. Rodrigo (22/11/2026 20h02): o raio da dobra segue os limites da NBR 6118:2023 (9.4.2.3, Tabela
+    9.1, CA-50): pino 5φ para φ < 20 mm e 8φ para φ ≥ 20 mm. À mão: ø16 → 80 mm; ø20 → 160 mm. Raio no eixo = D/2 + φ/2:
+    com pino de 120 mm em ø16, 60 + 8 = 68 mm."""
+    from estructo.desenho import barra as br
+    from estructo_ui.janelas.forma_ferro import JanelaFormaFerro
+    f = _u()
+    f.bitola = 16.0
+    j = JanelaFormaFerro(f)
+    qtbot.addWidget(j)
+    assert j.pino.minimum() == pytest.approx(80.0) and j.pino.value() == pytest.approx(80.0)
+    assert "pino" not in j.valores()
+    j.pino.setValue(50.0)                                        # abaixo do mínimo: o campo não aceita
+    assert j.pino.value() == pytest.approx(80.0)
+    j.pino.setValue(120.0)
+    assert j.valores()["pino"] == pytest.approx(120.0)
+    assert br.raio_eixo(fd.barra_de(j.atual)) == pytest.approx(0.068)
+    j.bitola.setCurrentIndex(j.bitola.findData(20.0))           # o mínimo sobe com a bitola
+    assert j.pino.minimum() == pytest.approx(160.0) and j.pino.value() == pytest.approx(160.0)

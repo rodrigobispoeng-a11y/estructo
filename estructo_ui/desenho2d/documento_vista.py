@@ -30,11 +30,15 @@ from estructo_ui.desenho2d.vista import CanvasDesenho2D, VistaDesenho2D
 
 COR_TRAVADO = "#9AA3AB"
 COR_SELECAO = "#2F80ED"
+RAIO_FACE_PX = 25.0     # ferro pela face: a face é reconhecida a até 25 px do cursor (22/11/2026)
 Z_OBJETO, Z_SELECAO, Z_GRIP = 0.0, 5.0, 10.0
 FOLGA_ORDEM = 1e-6     # menor vão de ordem para mais um objeto no meio (z = base + ordem × 1e-6 segue distinto)
 DADO_OBJETO = "objeto"
 # os modos ligados de início: os da planta (SNAPS_PADRAO) sem o "No eixo", que é do eixo das vigas
-SNAPS_PADRAO = ("Extremidade", "Inserção", "Centro", "Centro geométrico", "Quadrante", "Nó", "Interseção")
+# + «Perpendicular» e «Mais próximo» (pedido do Eng. Rodrigo, 22/11/2026: no editor de armaduras os pontos reconhecem
+# vértices, faces e linhas do desenho, como a hachura de canto a canto)
+SNAPS_PADRAO = ("Extremidade", "Inserção", "Centro", "Centro geométrico", "Quadrante", "Nó", "Interseção",
+                "Perpendicular", "Mais próximo")
 
 
 def caminho_da_primitiva(p, caminho: QPainterPath | None = None) -> QPainterPath:
@@ -599,6 +603,8 @@ class VistaDocumento(VistaDesenho2D):
         except cd.ComandoRecusado as erro:
             self.comandoRecusado.emit(str(erro))
             return False
+        if hasattr(ferramenta, "preparar"):              # ferro pela face: as faces do elemento e o cobrimento
+            ferramenta.preparar(self.doc)
         self.ferramenta = ferramenta
         self.pedidoMudou.emit(ferramenta.pedido)
         return True
@@ -622,10 +628,16 @@ class VistaDocumento(VistaDesenho2D):
         remover_itens(self.cena, self._itens_previa)
         self._itens_previa = []
 
+    def _raio_da_face(self) -> None:
+        """«Perto da face» em pixels da tela, levado ao documento pelo zoom atual."""
+        if self.ferramenta is not None and hasattr(self.ferramenta, "raio_face"):
+            self.ferramenta.raio_face = RAIO_FACE_PX / self._escala
+
     def _mostrar_previa(self, cursor) -> None:
         self._limpar_previa()
         if self.ferramenta is None:
             return
+        self._raio_da_face()
         caneta = QPen(QColor(self.cores["marcador"]), 1.0, Qt.PenStyle.DashLine)
         caneta.setCosmetic(True)
         for p in self.ferramenta.previa(cursor):
@@ -653,6 +665,7 @@ class VistaDocumento(VistaDesenho2D):
     def clicar_ponto(self, ponto) -> None:
         """Um ponto (m, já com snap) para a ferramenta ativa."""
         if self.ferramenta is not None:
+            self._raio_da_face()
             self._passo(lambda f: f.clicar(self.doc, self.selecionados, ponto))
             self._mostrar_previa(ponto)
 

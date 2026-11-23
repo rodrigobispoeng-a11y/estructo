@@ -378,6 +378,19 @@ class JanelaFormaFerro(QDialog):
             for w in (self.aco, self.bitola):
                 w.setEnabled(False)
                 w.setToolTip("Croqui esquemático: a bitola muda na posição do desenho principal")
+        # pino de dobra (pedido do Eng. Rodrigo, 22/11/2026): nunca abaixo do mínimo da NBR 6118:2023 (9.4.2.3,
+        # Tabela 9.1; estribos 9.4.6.1); vazio de escolha = o mínimo, que acompanha a bitola
+        self.pino = QDoubleSpinBox()
+        self.pino.setObjectName("pinoFormaFerro")
+        self.pino.setLocale(LOCAL_BR)
+        self.pino.setDecimals(1)
+        self.pino.setSuffix(" mm")
+        self.pino.setRange(1.0, 2000.0)
+        self.pino.setKeyboardTracking(False)
+        self.pino_livre = ferro.pino is None           # sem pino próprio: segue o mínimo da norma
+        self._limites_do_pino(ferro.pino)
+        if getattr(ferro, "esquematico", False):
+            self.pino.setEnabled(False)
         self.marca = QSpinBox()
         self.marca.setObjectName("marcaFormaFerro")
         self.marca.setRange(1, 999)
@@ -410,6 +423,7 @@ class JanelaFormaFerro(QDialog):
             form.addRow("Tipo de estribo", self.tipo_estribo)
         form.addRow("Aço", self.aco)
         form.addRow("Bitola", self.bitola)
+        form.addRow("Pino de dobra", self.pino)
         form.addRow("Posição (N)", self.marca)
         if ferro.faixa is not None:
             form.addRow("Espaçamento", self.espacamento)
@@ -476,7 +490,10 @@ class JanelaFormaFerro(QDialog):
         coluna.setFixedWidth(330)
         corpo.addWidget(coluna)
         self.aco.currentIndexChanged.connect(lambda _k: (self._bitolas(self.bitola.currentData()), self._previa()))
-        self.bitola.currentIndexChanged.connect(self._previa)
+        self.bitola.currentIndexChanged.connect(lambda _k: (self._limites_do_pino(None if self.pino_livre
+                                                                                   else self.pino.value()),
+                                                            self._previa()))
+        self.pino.valueChanged.connect(self._pino_mudou)
         for w in (self.marca, self.quantidade):
             w.valueChanged.connect(self._previa)
         self.espacamento.valueChanged.connect(self._previa)
@@ -493,6 +510,31 @@ class JanelaFormaFerro(QDialog):
         self.bitola.setCurrentIndex(k)
         self.bitola.blockSignals(False)
 
+    def pino_minimo(self) -> float | None:
+        uso = "estribo" if self.original.uso == "estribo" else "longitudinal"
+        return br.pino_minimo(self.bitola.currentData(), self.aco.currentData(), uso)
+
+    def _limites_do_pino(self, valor) -> None:
+        """O mínimo do campo é o da norma para a bitola e o aço; o valor fica o escolhido se ainda couber."""
+        minimo = self.pino_minimo()
+        self.pino.blockSignals(True)
+        self.pino.setMinimum(minimo if minimo is not None else 1.0)
+        self.pino.setValue(max(valor, minimo or 0.0) if valor is not None else (minimo or 1.0))
+        self.pino.setToolTip(f"Mínimo da NBR 6118:2023 (9.4.2.3, Tabela 9.1): {_br(minimo or 0, 1)} mm"
+                             if minimo is not None else "A norma não prevê o pino desta bitola: informe")
+        self.pino.blockSignals(False)
+        if valor is not None and minimo is not None and valor < minimo - 1e-9:
+            self.pino_livre = True
+
+    def _pino_mudou(self, *_args) -> None:
+        minimo = self.pino_minimo()
+        self.pino_livre = minimo is not None and abs(self.pino.value() - minimo) < 1e-6
+        self._previa()
+
+    def pino_escolhido(self):
+        """None = o mínimo da norma (acompanha a bitola); senão o diâmetro do pino em mm."""
+        return None if self.pino_livre else self.pino.value()
+
     def medidas(self) -> dict[int, float]:
         """Só os trechos que o engenheiro mudou (comparados com a barra depois da troca de bitola)."""
         base = {t.indice: t.medida_cm for t in ff.trechos(self._com_barra())}
@@ -504,7 +546,8 @@ class JanelaFormaFerro(QDialog):
         return ff.com_dobras(self.original, self.dobras)
 
     def _com_barra(self):
-        return ff.com_barra(self.base(), self.bitola.currentData(), self.aco.currentData())
+        return ff.com_barra(self.base(), self.bitola.currentData(), self.aco.currentData(),
+                            self.pino_escolhido() if hasattr(self, "pino") else ...)
 
     def _montar_trechos(self, ferro, valores: dict[int, float]) -> None:
         """Uma linha por trecho do `ferro`, com os `valores` já digitados ({índice: cm}) por cima das medidas dele."""
@@ -651,6 +694,8 @@ class JanelaFormaFerro(QDialog):
              "marca": self.marca.value()}
         if self.dobras:
             v["dobras"] = [list(d) for d in self.dobras]
+        if self.pino_escolhido() != self.original.pino:
+            v["pino"] = self.pino_escolhido()
         if self.tipo_estribo is not None and self.tipo_estribo.currentText() != self._tipo_inicial:
             v["tipo_estribo"] = self.tipo_estribo.currentText()
         f = self.original

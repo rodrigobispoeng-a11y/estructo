@@ -17,6 +17,7 @@ import math
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import documento as dd
 from estructo.desenho import ferro_desenho as fdz
+from estructo.desenho import insercao_face as ifc
 from estructo.desenho import tipos_ferro as tf
 from estructo.desenho.detalhes_tipicos import Primitiva
 from estructo.desenho.ferramentas_documento import FERRAMENTAS, Ferramenta, _Edicao, _ponto
@@ -165,14 +166,69 @@ class _Grampo(_FerroBase):
 
 
 class _FerroGenerico(_FerroBase):
+    """Vértices do eixo; Enter conclui, C fecha. Pela face do elemento (pedido do Eng. Rodrigo, 22/11/2026): com o
+    cursor perto de uma face do contorno, a prévia mostra a linha da face no cobrimento (pontilhada) e o clique cai
+    sobre ela; o clique perto de outra face acrescenta a dobra no encontro das duas linhas (`insercao_face`)."""
     nome = "Ferro genérico"
-    pedidos = ("Primeiro ponto do eixo", "Próximo ponto (Enter conclui, C fecha)")
+    pedidos = ("Primeiro ponto do eixo (perto da face: no cobrimento)", "Próximo ponto (Enter conclui, C fecha)")
     recusa_repetido = True
+    raio_face = 0.0                     # a vista diz quanto é «perto» (unidades do documento, pelo zoom)
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.faces: list = []
+        self.afastamento = 0.0
+        self.linhas: list = []          # a linha de face de cada ponto (None = ponto livre)
+
+    def preparar(self, doc) -> None:
+        """As faces do elemento e o afastamento do eixo (c + φt + φ/2) no documento em que se vai desenhar."""
+        self.faces = ifc.faces(doc)
+        self.afastamento = ifc.afastamento(doc, self.bitola)
+
+    def linha_perto(self, cursor):
+        if not self.faces or self.raio_face <= 0:
+            return None
+        seg = ifc.face_perto(self.faces, cursor, self.raio_face)
+        return None if seg is None else ifc.linha_da_face(seg, cursor, self.afastamento)
+
+    def pontos_do_clique(self, cursor):
+        """Os pontos que o clique em `cursor` acrescenta: o ponto sobre a linha da face e, antes dele, a dobra no
+        encontro com a linha do ponto anterior (quando é outra face)."""
+        cursor = _ponto(cursor)
+        linha = self.linha_perto(cursor)
+        if linha is None:
+            return [cursor], None
+        q = ifc.sobre_a_linha(linha, cursor)
+        anterior = self.linhas[-1] if self.linhas else None
+        if anterior is not None and self.pontos:
+            canto = ifc.encontro(anterior, linha)
+            if canto is not None and math.dist(canto, self.pontos[-1]) > 1e-9:
+                return [canto, q], linha
+        return [q], linha
+
+    def clicar(self, doc, selecionados, ponto):
+        novos, linha = self.pontos_do_clique(ponto)
+        if self.pontos and math.dist(self.pontos[-1], novos[-1]) <= 1e-9:
+            raise cd.ComandoRecusado("o ponto repete o anterior")
+        for k, q in enumerate(novos):
+            self.pontos.append(q)
+            # o canto pertence às duas faces; o ponto seguinte continua pela face nova
+            self.linhas.append(linha)
+        return None
+
+    def desfazer_ponto(self) -> None:
+        if self.pontos:
+            self.pontos.pop()
+            self.linhas.pop()
 
     def previa(self, cursor):
-        if not self.pontos:
-            return []
-        return [Primitiva("Polilinha", [*self.pontos, _ponto(cursor)])]
+        novos, linha = self.pontos_do_clique(cursor)
+        saida = []
+        if linha is not None:                          # a face no cobrimento, pontilhada, de ponta a ponta
+            saida.append(Primitiva("Linha", [linha[0], linha[1]]))
+        if self.pontos:
+            saida.append(Primitiva("Polilinha", [*self.pontos, *novos]))
+        return saida
 
     def _com_ganchos(self) -> bool:
         return not self._fechado and super()._com_ganchos()
@@ -184,6 +240,7 @@ class _FerroGenerico(_FerroBase):
 
     def _ferro_generico(self, doc, fechada: bool):
         self._fechado = fechada
+        self.pontos = ifc.sem_alinhados(self.pontos)
         if len(self.pontos) < (3 if fechada else 2):
             raise cd.ComandoRecusado(f"o ferro {'fechado ' if fechada else ''}precisa de "
                                      f"{3 if fechada else 2} pontos ou mais")

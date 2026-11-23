@@ -70,3 +70,34 @@ def test_luz_realista_ligada(janela):
     assert r.realista
     r.definir_realista(False)
     assert not r.realista
+
+
+def test_cubo_de_vistas_e_enquadrar(janela):
+    """Cubo de vistas no canto superior direito (o mesmo da vista 3D do edifício) e o botão Enquadrar."""
+    from estructo_ui.vista3d import cubo_vistas as cv
+    v = janela.vista
+    assert v.cubo_vistas.ren_cubo.GetViewport() == pytest.approx(cv.VIEWPORT)
+    # clique numa face: ortogonal de frente; aresta e vértice: perspectiva na diagonal
+    assert cv.direcao_do_ponto((0.1, -0.5, 0.05)) == (0.0, -1.0, 0.0)
+    assert cv.direcao_do_ponto((0.45, -0.5, 0.1)) == (1.0, -1.0, 0.0)
+    assert cv.direcao_do_ponto((0.4, -0.5, 0.45)) == (1.0, -1.0, 1.0)
+    assert cv.direcao_do_ponto((0.0, 0.0, 0.0)) is None
+    v.orientar((0.0, -1.0, 0.0))
+    cam = v.renderer.camera()
+    d = [cam.posicao[i] - cam.alvo[i] for i in range(3)]
+    assert cam.ortogonal and abs(d[0]) < 1e-9 and d[1] < 0 and abs(d[2]) < 1e-9
+    v.orientar((0.0, 0.0, 1.0))
+    assert v.renderer.camera().cima == pytest.approx((0.0, 1.0, 0.0))
+    v.orientar((1.0, -1.0, 1.0))
+    assert not v.renderer.camera().ortogonal
+    # o cubo segue a câmera principal
+    c2 = v.cubo_vistas.ren_cubo.GetActiveCamera()
+    d2 = [c2.GetPosition()[i] - c2.GetFocalPoint()[i] for i in range(3)]
+    cam = v.renderer.camera()
+    d = [cam.posicao[i] - cam.alvo[i] for i in range(3)]
+    n, n2 = sum(x * x for x in d) ** 0.5, sum(x * x for x in d2) ** 0.5
+    assert [x / n for x in d] == pytest.approx([x / n2 for x in d2], abs=1e-6)
+    janela.criar_secao(2.5)
+    antes = v.renderer.camera()
+    janela.botao_enquadrar.click()
+    assert v.renderer.camera() != antes

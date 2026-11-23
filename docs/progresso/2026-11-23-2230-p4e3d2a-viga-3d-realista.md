@@ -28,3 +28,10 @@ Capturas: `docs/capturas/P4e3d2-viga-*.png`.
 
 Pendências: ok visual do Eng. Rodrigo; D-550; pilar e bloco realistas; lajes, estaca, escada, cortina; grampos,
 dobradas e furos da viga no 3D.
+
+Ajustes de 23/11/2026 18h46–18h49 (Cuiabá), visual aprovado pelo Eng. Rodrigo:
+- Alavanca: o 1º e o último estribo saem da dobra do gancho do topo (D-550, opção A; 7,0 → 11,5 cm no caso padrão);
+  `test_aplicacao_alavanca` e `test_colisao_alavanca` atualizados pela decisão.
+- Cubo de vistas (`estructo_ui/vista3d/cubo_vistas.py`) no canto superior direito de TODA vista 3D (edifício e ferros
+  em 3D), no lugar do marcador de eixos: face = ortogonal de frente, aresta/vértice = perspectiva na diagonal.
+- Botão «Enquadrar» na janela dos ferros em 3D.

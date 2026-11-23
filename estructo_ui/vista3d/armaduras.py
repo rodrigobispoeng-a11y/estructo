@@ -248,7 +248,16 @@ class JanelaArmaduras3D(QWidget):
         g.addWidget(elev, linha, 0)
         g.addWidget(self.botao_caixa, linha, 1)
         g.addWidget(iso, linha, 2)
+        linha += 1
+        self.botao_enquadrar = QPushButton("Enquadrar")         # Eng. Rodrigo, 23/11/2026
+        self.botao_enquadrar.setObjectName("enquadrar3d")
+        self.botao_enquadrar.setToolTip("Enquadra o que está visível, sem mudar a direção da vista")
+        self.botao_enquadrar.clicked.connect(self.enquadrar)
+        g.addWidget(self.botao_enquadrar, linha, 0, 1, 3)
         return caixa
+
+    def enquadrar(self) -> None:
+        self.vista.enquadrar()
 
     def _visivel(self, chave: str) -> bool:
         par = self.grupos_vista.get(chave)

@@ -34,12 +34,21 @@ def _uniao(polis):
             for pol in pc.Execute(pyclipper.CT_UNION, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)]
 
 
-def _faixa_da_viga(arm):
+def _faixa_da_viga(arm, apoios=()):
     """A viga no corte A-A como a laje da lisa com h = h_v: fundo inclinado primeiro (para `escada_apoios._ligacoes`),
-    seguindo pelos patamares com a mesma seção até os apoios."""
+    seguindo pelos patamares com a mesma seção até os apoios. Sem patamar, a viga atravessa a viga de apoio até a face
+    de fora dela (como as barras), com o topo limitado ao nível do piso, para o contorno fechar sem degraus (pedido do
+    Eng. Rodrigo, 23/11/2026: «verifique essas quebras de continuidade»)."""
+    from estructo.aplicacoes import escada_lisa as el
     g = arm.geo
     r, tg, u, hv, dl = g["rotina"], g["tg"], g["u"], g["hv"], g["delta"]
     x0, Xe, ti, ne = r["x0"], r["Xe"], r["topo_i"], r["ne"]
+    vi, _t, _l = el._apoios_da_ponta(apoios, "Início")
+    vf, _t, _l = el._apoios_da_ponta(apoios, "Fim")
+    if not r["temPI"] and vi is not None:
+        x0 = min(x0, vi.s0)
+    if not r["temPS"] and vf is not None:
+        Xe = max(Xe, vf.s1)
 
     def top(s):
         return dl + s * tg
@@ -52,10 +61,14 @@ def _faixa_da_viga(arm):
     pts = [p0, p1]
     if r["temPS"]:
         pts += [(Xe, ne - hv), (Xe, ne), ((ne - dl) / tg, ne)]
+    elif top(Xe) > ne + 1e-9:
+        pts += [(Xe, ne), ((ne - dl) / tg, ne)]
     else:
         pts += [(Xe, top(Xe))]
     if r["temPI"]:
         pts += [((ti - dl) / tg, ti), (x0, ti), (x0, ti - hv)]
+    elif top(x0) > ti + 1e-9:
+        pts += [((ti - dl) / tg, ti), (x0, ti)]
     else:
         pts += [(x0, top(x0))]
     return pts
@@ -66,7 +79,7 @@ def corte_aa(d, arm, apoios) -> None:
     n0 = len(f.objetos)
     d.ocupacao_desde(n0)
     P = {p.familia: p for p in arm.pecas}
-    faixa = _faixa_da_viga(arm)
+    faixa = _faixa_da_viga(arm, apoios)
     polis = [faixa] + [a.retangulo() for a in apoios]
     for ext in dict.fromkeys(a.extremo for a in apoios):
         polis += eap._ligacoes(apoios, faixa, ext)

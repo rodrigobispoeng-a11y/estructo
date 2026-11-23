@@ -2122,11 +2122,6 @@ class VistaPlanta(VistaDesenho2D):
                 fundo = QColor(CORES.selecao_vista)
                 fundo.setAlpha(70)
                 tampa = self.fundo_pintado()
-                if f.tipo == "Pilar" and not self.modo_plotagem and QColor(preenchimento).alpha() > 0:
-                    # 22/11/2026 21h23: no modelador o pilar que continua é cheio no vermelho escuro do preenchimento
-                    # (nível 12), como o que morre, com as linhas vermelhas por cima e a borda vermelho vivo
-                    tampa = QColor(preenchimento)
-                    tampa.setAlpha(255)
                 if f.contorno_abaixo:                       # tampa o cinza de baixo onde a seção continua
                     item.setBrush(QBrush(QColor(CORES.selecao_vista) if selecionado else tampa))
                 elif f.tipo == "Pilar" and f.situacao == "nasce":

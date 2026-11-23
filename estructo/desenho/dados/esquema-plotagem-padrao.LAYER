@@ -34,7 +34,7 @@
     "modelador": {
      "visivel": true,
      "nivel": 252,
-     "hachura_nivel": 12,
+     "hachura_nivel": 252,
      "hachura_transparencia": 0,
      "estilo_linha": "Contínua",
      "espessura_px": 1
@@ -42,7 +42,7 @@
     "verificacao": {
      "visivel": true,
      "nivel": 252,
-     "hachura_nivel": 12,
+     "hachura_nivel": 252,
      "hachura_transparencia": 0,
      "estilo_linha": "Contínua",
      "espessura_px": 1

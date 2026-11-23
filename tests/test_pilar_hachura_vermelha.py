@@ -24,6 +24,6 @@ def test_pilar_que_continua_com_linhas_vermelhas_e_o_que_morre_cheio_vermelho(qt
     linhas = [filho for filho in planta.itens[passa[0].elemento_id][0].childItems() if filho.data(1) == "detalhe"]
     assert linhas and linhas[0].pen().color().name().upper() == vermelho.upper() and linhas[0].pen().widthF() == 1
     assert planta.cores["morre"].upper() == escuro.upper()
-    assert planta.itens[passa[0].elemento_id][0].brush().color().name().upper() == escuro.upper()
+    assert planta.itens[passa[0].elemento_id][0].brush().color().name().upper() not in (escuro.upper(), vermelho.upper())
     assert planta.itens[passa[0].elemento_id][0].pen().color().name().upper() == vermelho.upper()
     assert planta.cores["hachura_clara"].upper() == planta._cor_do_nivel(11).upper()

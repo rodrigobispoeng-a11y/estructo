@@ -25,3 +25,5 @@ Pedidos do Eng. Rodrigo de 20h44 a 20h49 (Cuiabá). Hipóteses em D-512.
 - 21h23: com a captura do TQS, o pilar que morre e o que continua ficam cheios no vermelho escuro (nível 12, #A60000) e
   com a borda no vermelho vivo (nível 1); o que continua mantém as linhas vermelhas de 1 px por cima do cheio. Captura
   `docs/capturas/p-17q-pilares-vermelhos.png`.
+- 21h30: «o pilar que continua não deve ter hachura sólida»: o cheio vermelho escuro fica só no pilar que morre; o que
+  continua volta às linhas vermelhas de 1 px sobre o fundo, com a borda vermelho vivo.

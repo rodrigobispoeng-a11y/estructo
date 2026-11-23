@@ -80,7 +80,9 @@ def ribbon_do_editor(extra=(), tipo_documento: str = ""):
                                  g("juntar_ferros", "Juntar ferros", "juntar_ferros"),
                                  g("agrupar_ferros", "Agrupar", "agrupar_ferros"))),
         GrupoRibbon("Tabelas", (g("tabela_ferros", "Tabela de ferros", "tabela_ferros"),
-                                g("resumo_aco", "Resumo de aço", "resumo_aco"))),
+                                g("resumo_aco", "Resumo de aço", "resumo_aco"),
+                                # «(x2)» ao lado do título e a tabela multiplicada (Eng. Rodrigo, 23/11/2026)
+                                g("multiplicador", "Multiplicador", "multiplicador"))),
         # grupo do elemento: a viga insere e calcula furos (pedido do Eng. Rodrigo, 22/11/2026)
         *((GrupoRibbon("Viga", (g("furo_viga", "Inserir furo", "furo_viga"),
                                 g("editar_furo", "Editar furo", "editar_furo"),
@@ -222,6 +224,7 @@ class EdicaoDocumento(EdicaoLaje):
                  "opcoes_ferro": self.escolher_opcoes_ferro, "editar_ferro": self.editar_ferro_selecionado,
                  "escolher_alojamento": self.escolher_alojamento, "adicionar_grampo": self.adicionar_grampo,
                  "verificar_secao": self.verificar_secao, "efeitos_locais": self.efeitos_locais,
+                 "multiplicador": self.pedir_multiplicador,
                  **self.acoes_laje(),
                  **{f"extra{k}": acao for k, (_t, _n, acao) in enumerate(extra_desfazer)}}
         nomes_antigos = {"desfazer": "desfazerDetalhe", "refazer": "refazerDetalhe", "enquadrar": "enquadrarDetalhe",
@@ -250,6 +253,7 @@ class EdicaoDocumento(EdicaoLaje):
 
         self.vista.documentoMudou.connect(self._listar_niveis)
         self.vista.ferroDuploClique.connect(self.editar_forma_ferro)
+        self.vista.textoDuploClique.connect(self.editar_texto)
         self.vista.pedidoMudou.connect(self._mostrar_pedido)
         self.vista.comandoRecusado.connect(lambda m: self.mensagem.setText(m))
         # P.3g3: conferência contínua dos ferros ao lado do desenho, refeita a cada mudança do documento
@@ -288,6 +292,23 @@ class EdicaoDocumento(EdicaoLaje):
             self.usar(FERRAMENTA_DO_ID[local])
         elif local in acoes:
             acoes[local]()
+
+    def pedir_multiplicador(self) -> bool:
+        """«Multiplicador» do ribbon: quantas vezes o detalhe vale; «(xN)» ao lado do título e a tabela vezes N."""
+        from PySide6.QtWidgets import QInputDialog
+        n, ok = QInputDialog.getInt(self, "Multiplicador", "Quantas vezes o detalhe se repete (1 tira o texto):",
+                                    int(getattr(self.vista.doc, "multiplicador", 1) or 1), 1, 999)
+        return bool(ok) and self.vista.comando_documento(cd.definir_multiplicador, int(n))
+
+    def editar_texto(self, ident: str) -> bool:
+        """Duplo clique num texto: troca o texto (o multiplicador «(xN)» muda a tabela junto)."""
+        o = next((x for x in self.vista.doc.objetos if x.id == ident), None)
+        if o is None or o.anotacao is None:
+            return False
+        novo = self.perguntar_texto("Editar texto", o.anotacao.texto)
+        if novo is None or not novo.strip() or novo == o.anotacao.texto:
+            return False
+        return self.vista.comando_documento(cd.editar_anotacao, ident, texto=novo)
 
     def editar_ferro_selecionado(self) -> bool:
         """«Editar ferro» do ribbon: a janela da forma real do ferro selecionado (a mesma do duplo clique)."""

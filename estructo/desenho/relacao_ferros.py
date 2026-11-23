@@ -18,6 +18,7 @@ Conferência contínua: cada aviso aponta os objetos do documento.
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 from dataclasses import dataclass
 
@@ -90,11 +91,11 @@ def tabela(doc, elemento: str = "") -> list[fe.LinhaTabela]:
     return fe.tabela_ferros(posicoes(doc, elemento))
 
 
-def resumo(doc, elemento: str = "", perdas: float = fe.PERDAS_PADRAO) -> fe.Resumo:
+def resumo(doc, elemento: str = "", perdas: float = fe.PERDAS_PADRAO, vezes: int = 1) -> fe.Resumo:
     """Resumo de aço (7.2) ferro a ferro: cada ferro entra no seu aço e na sua bitola, com a sua quantidade e o seu
     comprimento, mesmo numa marca com ferros diferentes (D-146); assim o peso é sempre o do desenho."""
     linhas = [fe.Posicao(elemento=f"{elemento}#{k}", marca=1, aco=f.aco, bitola_mm=float(f.bitola),
-                         quantidade=fdz.quantidade_total(f), comprimento_cm=_comprimento_cm(f))
+                         quantidade=fdz.quantidade_total(f) * vezes, comprimento_cm=_comprimento_cm(f))
               for k, (_, f) in enumerate(_ferros(doc))]
     return fe.resumo_aco(linhas, perdas)
 
@@ -202,12 +203,18 @@ def desenho_do_objeto(t: TabelaFerros, doc, escala: float) -> DesenhoTabela:
     """O desenho da tabela com os ferros do documento de agora, no modelo do escritório (`tabela_aco`, pedido do Eng.
     Rodrigo de 14/11/2026 para todos os elementos; vale para os dois formatos)."""
     from estructo.desenho import tabela_aco as ta
+    # multiplicador do detalhe (pedido do Eng. Rodrigo, 23/11/2026): «a tabela de quantitativo sai multiplicada»; como
+    # a relação da prancha (P.7n), as quantidades e os comprimentos totais vezes N e «(xN)» no nome
+    m = getattr(doc, "multiplicador", 1)
+    m = m if isinstance(m, int) and m > 1 else 1
+    nome = t.elemento + (f" (x{m})" if m > 1 else "")
+    linhas = [dataclasses.replace(x, quantidade=x.quantidade * m, comprimento_total_cm=x.comprimento_total_cm * m)
+              for x in tabela(doc, t.elemento)]
     if t.tipo == "resumo":
-        return ta.desenho_resumo(resumo(doc, t.elemento, t.perdas), tuple(t.origem), escala)
+        return ta.desenho_resumo(resumo(doc, t.elemento, t.perdas, m), tuple(t.origem), escala)
     if t.tipo == "tabela_resumo":                 # pedido do Eng. Rodrigo (23/11/2026): «tabela + resumo»
-        return ta.desenho([(t.elemento, tabela(doc, t.elemento))], resumo(doc, t.elemento, t.perdas), tuple(t.origem),
-                          escala)
-    return ta.desenho_tabela([(t.elemento, tabela(doc, t.elemento))], tuple(t.origem), escala)
+        return ta.desenho([(nome, linhas)], resumo(doc, t.elemento, t.perdas, m), tuple(t.origem), escala)
+    return ta.desenho_tabela([(nome, linhas)], tuple(t.origem), escala)
 
 
 def caixa_do_objeto(t: TabelaFerros, doc, escala: float) -> tuple[float, float, float, float]:

@@ -161,6 +161,7 @@ class VistaDocumento(VistaDesenho2D):
     comandoRecusado = Signal(str)
     pedidoMudou = Signal(str)            # P.2a: a dica da barra de comando ("" = Selecionar)
     ferroDuploClique = Signal(str)       # id do ferro: abre a janela «Editar ferro» com a forma real (22/11/2026)
+    textoDuploClique = Signal(str)       # id do texto: editar o texto, como um texto comum (23/11/2026)
     # pedido de 16/11/2026: na tela dos editores de desenho, o esquema do CAD (fundo preto e as cores ACI dos níveis,
     # sem inverter); as fôrmas (Ctrl+P), o PDF e a folha seguem como estão
     fundo_escuro = True
@@ -559,6 +560,10 @@ class VistaDocumento(VistaDesenho2D):
             return False
         ident = self.objeto_no_pixel(pos)
         o = next((x for x in self.doc.objetos if x.id == ident), None) if ident else None
+        if o is not None and o.ferro is None and o.anotacao is not None and o.anotacao.tipo == "Texto":
+            self.selecionar([ident])
+            self.textoDuploClique.emit(ident)
+            return True
         if o is None or o.ferro is None:
             return False
         self.selecionar([ident])

@@ -26,8 +26,9 @@ from __future__ import annotations
 import copy
 import dataclasses
 import math
+import re
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from estructo.desenho import documento as dd
@@ -694,10 +695,120 @@ def editar_anotacao(doc: dd.DocumentoDesenho, ident: str, **campos) -> Diferenca
         if k in campos and not (isinstance(campos[k], (int, float)) and 0 <= campos[k] <= 1):
             raise ComandoRecusado(f"{k} vai de 0 a 1")
 
+    vezes = None
+    if e_multiplicador(escolhidos[0][1], doc) and "texto" in campos:     # o «(x2)» editado muda a tabela (23/11/2026)
+        vezes = valor_do_multiplicador(str(campos["texto"]))
+        if vezes is None:
+            raise ComandoRecusado("o multiplicador se escreve (xN), com N inteiro de 1 a 999")
+        campos["texto"] = texto_do_multiplicador(vezes)
+
     def trocar(o: dd.ObjetoDesenho) -> None:
         for k, v in campos.items():
             setattr(o.anotacao, k, copy.deepcopy(v))
-    return _alterar(doc, "Propriedades", escolhidos, trocar)
+    dif = _alterar(doc, "Propriedades", escolhidos, trocar)
+    if vezes is not None and vezes != doc.multiplicador:
+        dif = replace(dif, descricao="Multiplicador", propriedades=(("multiplicador", doc.multiplicador, vezes),))
+    return dif
+
+
+# --- multiplicador do detalhe (pedido do Eng. Rodrigo, 23/11/2026) ----------------------------------------------------
+# «O multiplicador insere um texto ao lado do título do detalhe no estilo (x2) e a tabela de quantitativo sai
+# multiplicada»; «pode ser editado como um texto convencional, e a tabela é atualizada de acordo com o valor». O texto
+# vai para o nível «Indicações» (240, o de `aplicacoes.indicacoes.marcar_multiplicador`), à direita do título, a duas
+# alturas de letra, na largura real da Romans; `doc.multiplicador` acompanha o texto (a relação da prancha já o usa).
+N_MULTIPLICADOR = 240
+NOME_NIVEL_MULTIPLICADOR = "Indicações"
+FOLGA_MULTIPLICADOR = 2.0          # alturas de letra entre o título e o multiplicador
+_RE_MULT = (re.compile(r"^\(\s*[xX]\s*(\d{1,3})\s*\)$"), re.compile(r"^(\d{1,3})\s*[xX]$"))
+
+
+def valor_do_multiplicador(texto: str) -> int | None:
+    """«(x2)», «(X 2)» ou «2X» (o das pranchas antigas) → 2; outro texto → None."""
+    for r in _RE_MULT:
+        m = r.match((texto or "").strip())
+        if m and int(m.group(1)) >= 1:
+            return int(m.group(1))
+    return None
+
+
+def texto_do_multiplicador(vezes: int) -> str:
+    return f"(x{int(vezes)})"
+
+
+def nivel_do_multiplicador(doc: dd.DocumentoDesenho) -> int | None:
+    """O nível «Indicações» do documento (pelo nome: na viga o 240 é o aviso de arranque de pilar), ou None."""
+    return next((n.numero for n in doc.niveis if n.nome.strip().lower() == NOME_NIVEL_MULTIPLICADOR.lower()), None)
+
+
+def _numero_para_multiplicador(doc: dd.DocumentoDesenho) -> int:
+    ocupado = doc.nivel(N_MULTIPLICADOR) is not None or any(o.nivel == N_MULTIPLICADOR for o in doc.objetos)
+    return _numero_livre(doc) if ocupado else N_MULTIPLICADOR
+
+
+def e_multiplicador(o, doc: dd.DocumentoDesenho) -> bool:
+    a = getattr(o, "anotacao", None)
+    return (a is not None and a.tipo == "Texto" and valor_do_multiplicador(a.texto) is not None
+            and o.nivel == nivel_do_multiplicador(doc))
+
+
+def titulo_do_detalhe(doc: dd.DocumentoDesenho):
+    """O texto do título do detalhe: no nível «Título», o igual ao nome do documento (ou que começa por ele); senão o
+    de letra maior do nível."""
+    titulo = {n.numero for n in doc.niveis if n.nome.strip().lower() in ("título", "titulo")}
+    textos = [o for o in doc.objetos if o.nivel in titulo and o.anotacao is not None and o.anotacao.tipo == "Texto"
+              and o.anotacao.pontos and (o.anotacao.texto or "").strip()]
+    nome = (doc.nome or "").strip()
+    for o in textos:
+        if nome and (o.anotacao.texto == nome or o.anotacao.texto.startswith(nome + " ")):
+            return o
+    return max(textos, key=lambda o: float(o.anotacao.altura_texto), default=None)
+
+
+def definir_multiplicador(doc: dd.DocumentoDesenho, vezes: int) -> DiferencaDocumento:
+    """Põe «(xN)» à direita do título (troca o que houver) e `doc.multiplicador` = N; N = 1 tira o texto."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    from estructo.modelo.elementos import DesenhoPlanta
+    if not isinstance(vezes, int) or isinstance(vezes, bool) or not 1 <= vezes <= 999:
+        raise ComandoRecusado("o multiplicador é um inteiro de 1 a 999")
+    apagados = tuple(EntradaDocumento(o.id, k, copy.deepcopy(o)) for k, o in enumerate(doc.objetos)
+                     if e_multiplicador(o, doc))
+    criados, props = (), []
+    if vezes > 1:
+        tit = titulo_do_detalhe(doc)
+        if tit is None:
+            raise ComandoRecusado("o detalhe não tem título para pôr o multiplicador ao lado")
+        a = tit.anotacao
+        mm = float(doc.escala) / 1000.0
+        ang = float(a.angulo)
+        x0, y0 = map(float, a.pontos[0])
+        u = (math.cos(ang), math.sin(ang))
+        h = float(a.altura_texto) * mm
+        # o fim da linha do título: o texto dele e os que seguem na mesma linha («V1  20/50»), para não sobrepor
+        fim = largura_do_texto(a.texto, float(a.altura_texto)) * mm
+        for o in doc.objetos:
+            b = o.anotacao
+            if (o is tit or b is None or b.tipo != "Texto" or not b.pontos or not (b.texto or "").strip()
+                    or e_multiplicador(o, doc) or abs(math.sin(float(b.angulo) - ang)) > 1e-6):
+                continue
+            px, py = float(b.pontos[0][0]) - x0, float(b.pontos[0][1]) - y0
+            t, n = px * u[0] + py * u[1], -px * u[1] + py * u[0]
+            if t >= 0 and abs(n) <= 0.5 * h and t <= fim + 3 * FOLGA_MULTIPLICADOR * h:
+                fim = max(fim, t + largura_do_texto(b.texto, float(b.altura_texto)) * mm)
+        dx = fim + FOLGA_MULTIPLICADOR * h
+        numero = nivel_do_multiplicador(doc)
+        if numero is None:
+            numero = _numero_para_multiplicador(doc)
+            niveis = copy.deepcopy(doc.niveis)
+            niveis.append(dd.NivelDesenho(numero, NOME_NIVEL_MULTIPLICADOR))
+            props.append(("niveis", copy.deepcopy(doc.niveis), niveis))
+        novo = dd.ObjetoDesenho(nivel=numero, anotacao=DesenhoPlanta(
+            tipo="Texto", pontos=[(x0 + dx * math.cos(ang), y0 + dx * math.sin(ang))],
+            texto=texto_do_multiplicador(vezes), altura_texto=a.altura_texto, angulo=a.angulo,
+            fonte=getattr(a, "fonte", "")))
+        criados = (EntradaDocumento(novo.id, len(doc.objetos) - len(apagados), novo),)
+    if vezes != doc.multiplicador:
+        props.append(("multiplicador", doc.multiplicador, vezes))
+    return DiferencaDocumento("Multiplicador", doc.id, criados=criados, apagados=apagados, propriedades=tuple(props))
 
 
 def _editar_ferro_so(doc: dd.DocumentoDesenho, ident: str, **campos) -> DiferencaDocumento:
@@ -921,14 +1032,15 @@ PERTO_DO_FERRO_MM = 3.0        # mm de papel: o texto do nível de cotas encosta
 
 
 def niveis_livres_no_editor(doc: dd.DocumentoDesenho) -> set[int]:
-    return {o.nivel for o in doc.objetos if o.ferro is not None} | {NIVEL_DISTRIBUICAO, *NIVEIS_TEXTO_FERRO}
+    return ({o.nivel for o in doc.objetos if o.ferro is not None}
+            | {NIVEL_DISTRIBUICAO, *NIVEIS_TEXTO_FERRO} | ({nivel_do_multiplicador(doc)} - {None}))
 
 
 def selecionavel_no_editor(doc: dd.DocumentoDesenho, o: dd.ObjetoDesenho) -> bool:
     """No editor de armaduras, a seleção pega: ferro, tabela, objeto desenhado à mão (fora dos que a aplicação gerou),
     texto dos níveis de texto de armação e o texto encostado num ferro ou numa faixa. A forma, o contorno e os textos
     dela não se selecionam."""
-    if o.ferro is not None or o.tabela is not None:
+    if o.ferro is not None or o.tabela is not None or e_multiplicador(o, doc):
         return True
     gerados = set((doc.aplicacao or {}).get("objetos") or ()) if isinstance(doc.aplicacao, dict) else set()
     if gerados and o.id not in gerados:
@@ -1015,6 +1127,8 @@ def criar_nivel(doc: dd.DocumentoDesenho, nome: str, numero: int | None = None) 
     nome = _nome_ok(nome)
     if numero is None:
         numero = max((n.numero for n in doc.niveis), default=0) + 1
+        if numero > dd.NIVEL_MAX:            # o «Desenho do usuário» ocupa o último (23/11/2026): o maior livre
+            numero = _numero_livre(doc)
     if not (isinstance(numero, int) and not isinstance(numero, bool) and dd.NIVEL_MIN <= numero <= dd.NIVEL_MAX):
         raise ComandoRecusado(f"o número do nível vai de {dd.NIVEL_MIN} a {dd.NIVEL_MAX} ({numero})")
     if doc.nivel(numero) is not None:

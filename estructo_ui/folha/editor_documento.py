@@ -81,6 +81,8 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
         self.vista.setObjectName("vistaDocumentoProjeto")
         topo = QHBoxLayout()
         self.montar_edicao(coluna, topo)                              # P.3h: níveis, ferramentas, ferros, conferência
+        # os níveis travados ao abrir (pedido de 23/11/2026) são estado do editor, não edição: a comparação parte deles
+        self._niveis_ao_abrir = copy.deepcopy(self.vista.doc.niveis)
         # Eng. Rodrigo, 22/11/2026: na mesma janela, um seletor troca a planta do pavimento (positivas, negativas,
         # montagem da treliçada, punção/cisalhamento) sem abrir outro desenho; o que foi editado é gravado antes
         self.trocar_planta_pedido = None
@@ -173,8 +175,9 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
 
     def campos_alterados(self) -> dict:
         """P.3h: o que a edição mudou no documento (objetos e níveis), para o comando de domínio da janela principal."""
-        return {c: getattr(self.vista.doc, c) for c in ("objetos", "niveis")
-                if getattr(self.vista.doc, c) != getattr(self.original, c)}
+        antes = {"objetos": self.original.objetos, "niveis": getattr(self, "_niveis_ao_abrir", self.original.niveis),
+                 "multiplicador": getattr(self.original, "multiplicador", 1)}   # multiplicador: 23/11/2026
+        return {c: getattr(self.vista.doc, c) for c in antes if getattr(self.vista.doc, c) != antes[c]}
 
     def reject(self) -> None:
         """Cancelar com edição feita pergunta antes de descartar (P.3h: a janela agora edita de verdade)."""

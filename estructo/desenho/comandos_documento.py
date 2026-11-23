@@ -376,8 +376,10 @@ def _mover_vertice_so(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto, 
             raise ComandoRecusado("; ".join(erros))
         if depois == obj:
             return DiferencaDocumento("Mover vértice", doc.id)
+        _chamada_propria_no_meio(obj.ferro, depois.ferro)
         return DiferencaDocumento("Mover vértice", doc.id,
-                                  alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),))
+                                  alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),
+                                             *_textos_do_ferro(doc, obj, depois)))
     pontos = (obj.primitiva or obj.anotacao).pontos
     if not (isinstance(indice, int) and not isinstance(indice, bool) and 0 <= indice < len(pontos)):
         raise ComandoRecusado(f"o objeto não tem o vértice {indice}")
@@ -392,6 +394,122 @@ def _mover_vertice_so(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto, 
         return DiferencaDocumento("Mover vértice", doc.id)
     return DiferencaDocumento("Mover vértice", doc.id,
                               alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),))
+
+
+# --- a chamada acompanha o ferro esticado (pedido do Eng. Rodrigo, 23/11/2026) -------------------------------------
+# «Ao aumentar ou diminuir o comprimento de um ferro, o texto com a descrição se mantém sempre centralizado.» Vale para
+# a chamada que o ferro desenha (`meio_chamada`, `meio_reta`, `chamada`: a mesma fração do trecho reto mais longo) e
+# para os textos soltos do detalhe calculado (viga: chamada e valor do trecho reto escritos à parte), que andam com o
+# meio do trecho quando estavam centrados nele.
+CENTRO_TEXTO_MM = 1.5          # mm de papel: o texto estava centrado no meio do trecho
+PERTO_TEXTO_MM = 25.0          # mm de papel: até onde, na perpendicular, o texto é do ferro
+ESPACO_PALAVRAS_MM = 5.0       # mm de papel: palavras seguidas na mesma base são uma linha só
+
+
+def _trecho_mais_longo(pts) -> int:
+    comp = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
+    return max(range(len(comp)), key=lambda k: (comp[k], -abs(k - (len(comp) - 1) / 2)))
+
+
+def _mapa_do_trecho(antes, depois):
+    """(função que leva um ponto do trecho reto mais longo de antes ao de depois pela mesma fração, meio de antes, meio
+    de depois, direção unitária); None se os trechos não são paralelos ou se o ferro não tem trecho."""
+    pa = [tuple(map(float, q)) for q in antes.pontos]
+    pd_ = [tuple(map(float, q)) for q in depois.pontos]
+    if len(pa) < 2 or len(pa) != len(pd_):
+        return None
+    i = _trecho_mais_longo(pa)
+    a0, a1, b0, b1 = pa[i], pa[i + 1], pd_[i], pd_[i + 1]
+    la, lb = math.dist(a0, a1), math.dist(b0, b1)
+    if la < 1e-9 or lb < 1e-9:
+        return None
+    u = ((a1[0] - a0[0]) / la, (a1[1] - a0[1]) / la)
+    v = ((b1[0] - b0[0]) / lb, (b1[1] - b0[1]) / lb)
+    if abs(u[0] * v[1] - u[1] * v[0]) > 1e-6 or u[0] * v[0] + u[1] * v[1] < 0:
+        return None
+
+    def levar(p):
+        t = ((p[0] - a0[0]) * u[0] + (p[1] - a0[1]) * u[1]) / la
+        n = (p[0] - a0[0]) * -u[1] + (p[1] - a0[1]) * u[0]
+        return (b0[0] + v[0] * t * lb - v[1] * n, b0[1] + v[1] * t * lb + v[0] * n)
+    meio_a = ((a0[0] + a1[0]) / 2, (a0[1] + a1[1]) / 2)
+    meio_b = ((b0[0] + b1[0]) / 2, (b0[1] + b1[1]) / 2)
+    return levar, meio_a, meio_b, u
+
+
+def _chamada_propria_no_meio(antes, depois) -> None:
+    """Os pontos de chamada do próprio ferro vão para a mesma fração do trecho reto mais longo (centrado continua
+    centrado)."""
+    m = _mapa_do_trecho(antes, depois)
+    if m is None:
+        return
+    levar = m[0]
+    for campo in ("meio_chamada", "meio_reta", "chamada"):
+        p = getattr(antes, campo, None)
+        if p is not None and getattr(depois, campo, None) == p:
+            q = levar((float(p[0]), float(p[1])))
+            setattr(depois, campo, [q[0], q[1]])
+
+
+def _textos_do_ferro(doc, antes_obj, depois_obj) -> list:
+    """As linhas de texto soltas centradas no meio do trecho reto mais longo do ferro (e mais perto dele que de outro
+    ferro centrado ali) andam com o meio: [EntradaDocumento]. Uma linha é o texto inteiro ou as palavras seguidas na
+    mesma base (o detalhe de viga escreve a chamada palavra por palavra, como o modelo do escritório)."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    m = _mapa_do_trecho(antes_obj.ferro, depois_obj.ferro)
+    if m is None:
+        return []
+    _levar, meio_a, meio_b, u = m
+    dx, dy = meio_b[0] - meio_a[0], meio_b[1] - meio_a[1]
+    if abs(dx) + abs(dy) < 1e-9:
+        return []
+    mm = float(doc.escala) / 1000.0
+    ang = math.atan2(u[1], u[0])
+
+    def coords(p, meio, uu):
+        return ((p[0] - meio[0]) * uu[0] + (p[1] - meio[1]) * uu[1],
+                (p[0] - meio[0]) * -uu[1] + (p[1] - meio[1]) * uu[0])
+    textos = []                                          # (objeto, início, fim ao longo, base na perpendicular)
+    for o in doc.objetos:
+        an = o.anotacao
+        if an is None or an.tipo != "Texto" or not an.pontos or not an.texto:
+            continue
+        if abs(math.sin(an.angulo - ang)) > 1e-6:
+            continue
+        w = largura_do_texto(an.texto, float(an.altura_texto)) * mm * (1 if math.cos(an.angulo - ang) > 0 else -1)
+        t0, nb = coords(tuple(map(float, an.pontos[0])), meio_a, u)
+        textos.append((o, min(t0, t0 + w), max(t0, t0 + w), nb))
+    linhas: list[list] = []
+    for item in sorted(textos, key=lambda x: (round(x[3], 6), x[1])):
+        ult = linhas[-1][-1] if linhas else None
+        if ult is not None and abs(ult[3] - item[3]) < 1e-6 and item[1] - ult[2] <= ESPACO_PALAVRAS_MM * mm:
+            linhas[-1].append(item)
+        else:
+            linhas.append([item])
+    outros = []
+    for o in doc.objetos:
+        if o.ferro is None or o.id == antes_obj.id or len(o.ferro.pontos) < 2:
+            continue
+        pts = [tuple(map(float, q)) for q in o.ferro.pontos]
+        i = _trecho_mais_longo(pts)
+        a, b = pts[i], pts[i + 1]
+        if math.dist(a, b) > 1e-9:
+            outros.append(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))
+    saida = []
+    for linha in linhas:
+        centro_t = (min(x[1] for x in linha) + max(x[2] for x in linha)) / 2
+        base = linha[0][3]
+        if abs(centro_t) > CENTRO_TEXTO_MM * mm or abs(base) > PERTO_TEXTO_MM * mm:
+            continue
+        c = (meio_a[0] + u[0] * centro_t - u[1] * base, meio_a[1] + u[1] * centro_t + u[0] * base)
+        if any(abs(coords(c, mo, u)[0]) <= CENTRO_TEXTO_MM * mm and abs(coords(c, mo, u)[1]) < abs(base)
+               for mo in outros):
+            continue                                     # a linha é de outro ferro centrado ali, mais perto
+        for o, *_ in linha:
+            depois = copy.deepcopy(o)
+            depois.anotacao.pontos = [(float(x) + dx, float(y) + dy) for x, y in o.anotacao.pontos]
+            saida.append(EntradaDocumento(o.id, antes=copy.deepcopy(o), depois=depois))
+    return saida
 
 
 def _editar_ferro_so(doc: dd.DocumentoDesenho, ident: str, **campos) -> DiferencaDocumento:

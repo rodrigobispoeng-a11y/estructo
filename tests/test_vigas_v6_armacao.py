@@ -236,11 +236,15 @@ def test_balanco_e_pele():
     eb = next(e for e in arm.estribos if e.vao == 1)
     assert eb.s0 == pytest.approx(C) and eb.s1 == pytest.approx(lbal - 0.1)
     assert eb.qtd == math.ceil((lbal - 0.1 - C) * 100 / eb.s - 1e-9)
-    # pele: 2 faces × 3 φ8 de ponta a ponta, última marca
-    [pele] = [b for b in arm.barras if b.face == am.PELE]
-    assert (pele.qtd, pele.phi) == (6, 8.0)
-    assert pele.s0 == pytest.approx(C) and pele.s1 == pytest.approx(lbal + L + 0.1 - C)
-    assert arm.marca(pele) == max(p.marca for p in arm.posicoes())
+    # pele: 2 faces × 3 φ8, quebrada no apoio interno P1 (eixo em lbal) com o traspasse centrado nele (pedido do Eng.
+    # Rodrigo, 23/11/2026; D-519): ℓ0 = ℓb do φ8 em má aderência (h = 70 cm, a pele a mais de 30 cm acima do fundo):
+    # fctd = 0,21·25^(2/3)/1,4 = 1,2825 MPa; fbd = 2,25·1,0·0,7·1,0·1,2825 = 2,0199 MPa; fyd = 500/1,15 = 434,78 MPa;
+    # ℓb = 8/4·434,78/2,0199 = 430,5 mm → 45 cm (de 5 em 5 para cima): peças de c a 1,50 + 0,225 e de 1,50 − 0,225 ao fim
+    peles = sorted((b for b in arm.barras if b.face == am.PELE), key=lambda b: b.s0)
+    assert [(p.qtd, p.phi) for p in peles] == [(6, 8.0), (6, 8.0)]
+    assert peles[0].s0 == pytest.approx(C) and peles[0].s1 == pytest.approx(lbal + 0.225)
+    assert peles[1].s0 == pytest.approx(lbal - 0.225) and peles[1].s1 == pytest.approx(lbal + L + 0.1 - C)
+    assert max(arm.marca(p) for p in peles) == max(p.marca for p in arm.posicoes())
 
 
 def test_aco_fora_da_tabela_e_recusado():

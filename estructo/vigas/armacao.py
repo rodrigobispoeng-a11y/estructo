@@ -171,6 +171,35 @@ def _grampo_ancoragem(apoio: ApoioViga, direita: bool, as_rst: float, ini: float
     return GrampoAncoragem(apoio.nome, n, phi, s0, s1, sentido, perna, largura, face)
 
 
+COMPRIMENTO_MAXIMO_CM = 1200     # pedido do Eng. Rodrigo (23/11/2026): barra comercial de 12 m, nunca mais longa
+ALFA_0T_TODAS = 2.0              # Tabela 9.4 (9.5.2.2.1): mais de 50 % das barras emendadas na mesma seção
+
+
+def _para_cima_5(v_cm: float) -> int:
+    return int(math.ceil(v_cm / 5.0 - 1e-9) * 5)
+
+
+def emendar(b: BarraViga, l0: float, pontos: list[float]) -> list[BarraViga]:
+    """A barra `b` em peças de no máximo COMPRIMENTO_MAXIMO_CM (medidas externas, ganchos inclusive), emendadas com o
+    traspasse `l0` (m) centrado em cada emenda. Cada emenda fica no ponto de `pontos` mais adiante que ainda deixa a
+    peça dentro do máximo; sem ponto que sirva, no ponto que deixa a peça com o máximo (arredondado a 5 cm para trás).
+    A primeira peça leva o gancho da esquerda; a última, o da direita."""
+    pecas, sa, ge = [], b.s0, b.gancho_e
+    while math.ceil((b.s1 - sa) * CM + ge + b.gancho_d - 1e-6) > COMPRIMENTO_MAXIMO_CM:
+        fim_max = sa + (COMPRIMENTO_MAXIMO_CM - ge) / CM            # ponta direita mais longe da peça (sem gancho)
+        cabe = [p for p in pontos if sa + l0 / 2 + 0.01 < p <= fim_max - l0 / 2 + 1e-9 and p + l0 / 2 < b.s1]
+        if cabe:
+            e = max(cabe)
+        else:
+            e = math.floor((fim_max - l0 / 2) * 20 + 1e-9) / 20      # de 5 em 5 cm para trás
+            if e - l0 / 2 <= sa + 1e-6:
+                raise ValueError("traspasse maior que a barra comercial")
+        pecas.append(dataclasses.replace(b, s0=round(sa, 4), s1=round(e + l0 / 2, 4), gancho_e=ge, gancho_d=0.0))
+        sa, ge = e - l0 / 2, 0.0
+    pecas.append(dataclasses.replace(b, s0=round(sa, 4), gancho_e=ge))
+    return pecas
+
+
 def _juntar_iguais(barras: list[BarraViga]) -> list[BarraViga]:
     """Porta-estribos e barras de torção (papel PORTA) da mesma face, bitola e trecho viram uma peça só, com as
     quantidades somadas (D-408: as de torção coincidiam com os porta-estribos e saíam em duas filas iguais)."""
@@ -1163,7 +1192,16 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
                          min(fim, v.apoio_dir.s1 if v.apoio_dir is not None else v.s1), f", vão {v.indice}")
                         for v in vaos]
     else:
-        trechos_pele = [((bw, h), ini, fim, "")]
+        # pedido do Eng. Rodrigo (23/11/2026): a costela é quebrada nos apoios internos, com o traspasse centrado no eixo
+        # do apoio (ℓ0 = ℓb da barra de pele, 9.4.2.4, em má aderência: HIPÓTESE CONSERVADORA da D-519)
+        internos = [a for a in apoios if a.s0 > ini + 1e-6 and a.s1 < fim - 1e-6]
+        lap_pele = _para_cima_5(lb(par.phi_pele, True) * CM) / CM if internos else 0.0
+        trechos_pele, sa = [], ini
+        for k, a in enumerate(internos):
+            eixo = (a.s0 + a.s1) / 2
+            trechos_pele.append(((bw, h), sa, eixo + lap_pele / 2, f", vão {k + 1}"))
+            sa = eixo - lap_pele / 2
+        trechos_pele.append(((bw, h), sa, fim, f", vão {len(internos) + 1}" if internos else ""))
     for (bwp, hp), p0, p1, sufixo in trechos_pele:
         area_pele = dt.armadura_pele(bwp, hp)
         area_face = max(area_pele or 0.0, area_lateral)
@@ -1173,7 +1211,7 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
         desc = "armadura de pele (as duas faces)" if area_lateral <= (area_pele or 0.0) else \
             "armadura de pele e torção (as duas faces)"
         barra(PELE, 2 * pele.n_face, pele.phi, p0, p1, 0.0, 0.0, desc + sufixo, papel=PELE)
-        if area_lateral > 0.0 and not sufixo:
+        if area_lateral > 0.0 and (not sufixo or sufixo == ", vão 1"):
             comprimentos.append((f"{pele.n_face} Ø{_b(pele.phi)} por face lateral", "viga inteira",
                                  f"máx(pele {_n(area_pele or 0.0)}; torção ΔAsl {_n(area_lateral)}) cm² por face "
                                  "(17.3.5.2.3, 17.5.1.6 b)"))
@@ -1299,6 +1337,27 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
     dob_cortante = _planos_no_desenho(res, ini, fim, avisos, comprimentos)
 
     barras = _juntar_iguais(barras)
+    # pedido do Eng. Rodrigo (23/11/2026): nenhuma barra com mais de 12 m (COMPRIMENTO_MAXIMO_CM); a que passa é
+    # emendada por traspasse (D-519): positivos, pele e porta-estribos sobre o eixo dos apoios internos, negativos no
+    # meio dos vãos; sem apoio ou meio de vão que caiba, no ponto que deixa a peça com o máximo
+    meios = sorted((v.s0 + v.s1) / 2 for v in vaos)
+    eixos = sorted((a.s0 + a.s1) / 2 for a in apoios if a.s0 > ini + 1e-6 and a.s1 < fim - 1e-6)
+    longas = []
+    for b in barras:
+        if b.comprimento <= COMPRIMENTO_MAXIMO_CM:
+            longas.append(b)
+            continue
+        if b.papel in (PELE, PORTA):              # construtivas: ℓ0 = ℓb (como o porta-estribos com os negativos)
+            l0 = lb(b.phi, b.face != INFERIOR)
+        else:                                     # tracionadas: ℓ0t = α0t·ℓb,nec (9.5.2.2.1), todas na mesma seção
+            l0 = max(ALFA_0T_TODAS * lb(b.phi, b.face != INFERIOR), 15.0 * b.phi / 1000.0, 0.20)
+        l0 = _para_cima_5(l0 * CM) / CM
+        pecas = emendar(b, l0, meios if b.face == SUPERIOR and b.papel != PORTA else eixos)
+        longas += pecas
+        avisos.append(f"{b.qtd} Ø{_b(b.phi)} {b.face} de {_n(b.s0, 2)} a {_n(b.s1, 2)} m com {b.comprimento} cm: "
+                      f"emendada em {len(pecas)} peças com traspasse de {_n(l0 * CM, 0)} cm (máximo "
+                      f"{COMPRIMENTO_MAXIMO_CM} cm; D-519).")
+    barras = longas
     aco_est = par.aco_estribo or ("50A" if phit in ferros.BITOLAS["50A"] else "60A")
     arm = ArmacaoViga(ent.nome or ent.viga_id, barras, estribos, ancoragens, comprimentos, avisos,
                       ACO_TABELA[pv.fyk], aco_est, dobradas_cortante=dob_cortante)

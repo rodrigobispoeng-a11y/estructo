@@ -488,13 +488,13 @@ class EdicaoDocumento(EdicaoLaje):
         from estructo.vigas import armacao as am
         from estructo.vigas import juncao
         _pav, viga = self._viga_do_detalhe()
-        topo = self.vista.doc.aplicacao["elevacao_topo"]
+        from estructo.desenho.ferramentas_ferro import categoria_do_ferro
         barras = []
         for i in ids[:2]:
             f = next(o for o in self.vista.doc.objetos if o.id == i).ferro
             xs = [float(p[0]) for p in f.pontos]
-            ys = [float(p[1]) for p in f.pontos]
-            face = am.SUPERIOR if min(ys) > topo else am.INFERIOR
+            # a face pelo trecho reto mais longo: a perna do negativo pode descer abaixo do topo (23/11/2026)
+            face = am.SUPERIOR if categoria_do_ferro(self.vista.doc, f).endswith("negativo") else am.INFERIOR
             barras.append((face, (min(xs), max(xs), float(f.bitola))))
         if barras[0][0] != barras[1][0]:
             self.mensagem.setText("Juntar ferros: só ferros da mesma face (em cima ou embaixo)")

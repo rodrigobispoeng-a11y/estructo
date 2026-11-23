@@ -686,6 +686,40 @@ class VistaDocumento(VistaDesenho2D):
     def _limpar_previa(self) -> None:
         remover_itens(self.cena, self._itens_previa)
         self._itens_previa = []
+        for item in self.__dict__.pop("_ocultos_arrasto", []):
+            item.setVisible(True)
+
+    def _mostrar_arrasto(self, pos) -> None:
+        """Grip arrastado: o ferro como vai ficar, com a chamada e os textos que andam com ele, em tempo real (pedido do
+        Eng. Rodrigo, 23/11/2026: o texto se mantém centralizado enquanto o ferro estica ou encurta)."""
+        self._limpar_previa()
+        ident, k, inicio = self._arrasto_vertice
+        if abs(pos.x() - inicio.x()) + abs(pos.y() - inicio.y()) < ARRASTO_MINIMO_PX:
+            return
+        ponto, _snap = self.ponto_do_cursor(pos)
+        try:
+            dif = cd.mover_vertice(self.doc, ident, k, ponto, alinhado=self.grips_alinhados)
+        except (cd.ComandoRecusado, ValueError):
+            return
+        cor = QColor(COR_SELECAO)
+        caneta = QPen(cor, 2.0)
+        caneta.setCosmetic(True)
+        ocultos = self.__dict__.setdefault("_ocultos_arrasto", [])
+        for e in dif.alterados:
+            o = e.depois
+            if o.ferro is not None:
+                item = self._item_do_ferro(o.ferro, cor)
+            elif o.anotacao is not None:
+                item = self.desenhar_anotacao(o.anotacao, cor)[1][0]
+            else:
+                continue
+            item.setPen(caneta)
+            item.setZValue(Z_GRIP - 1)
+            self._itens_previa.append(item)
+            antigo = self.itens.get(e.id)
+            if antigo is not None and antigo.isVisible():
+                antigo.setVisible(False)
+                ocultos.append(antigo)
 
     def _raio_da_face(self) -> None:
         """«Perto da face» em pixels da tela, levado ao documento pelo zoom atual."""
@@ -705,6 +739,19 @@ class VistaDocumento(VistaDesenho2D):
             item.setZValue(Z_GRIP - 1)
             self.cena.addItem(item)
             self._itens_previa.append(item)
+        # os objetos já escolhidos pelo comando (Juntar, Agrupar, Unir: pedido do Eng. Rodrigo, 23/11/2026) ficam
+        # realçados por uma faixa larga e translúcida na cor da seleção até o comando terminar
+        if hasattr(self.ferramenta, "destacados"):
+            cor = QColor(COR_SELECAO)
+            cor.setAlpha(150)
+            realce = QPen(cor, 9.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+            realce.setCosmetic(True)
+            for p in self.ferramenta.destacados(self.doc):
+                item = QGraphicsPathItem(caminho_da_primitiva(p))
+                item.setPen(realce)
+                item.setZValue(Z_GRIP - 2)
+                self.cena.addItem(item)
+                self._itens_previa.append(item)
 
     def _passo(self, acao) -> None:
         """Roda um passo da ferramenta (clique, Enter, fechar), executa a diferença e volta ao Selecionar no fim."""
@@ -774,6 +821,8 @@ class VistaDocumento(VistaDesenho2D):
             return
         if self._arrasto_vertice is None:
             self.brilhar_grip(self.grip_sob_cursor(pos, self.grips_vertice))
+        else:
+            self._mostrar_arrasto(pos)
 
     def referencias_perto(self, cursor):
         """Referências dos objetos cuja caixa fica a até o raio de snap do cursor, mais as temporárias (P.1e3)."""
@@ -792,6 +841,7 @@ class VistaDocumento(VistaDesenho2D):
             return
         ident, k, inicio = self._arrasto_vertice
         self._arrasto_vertice = None
+        self._limpar_previa()
         if abs(pos.x() - inicio.x()) + abs(pos.y() - inicio.y()) < ARRASTO_MINIMO_PX:
             return                              # clique sem arrasto no grip não muda a geometria
         ponto, _snap = self.ponto_do_cursor(pos)

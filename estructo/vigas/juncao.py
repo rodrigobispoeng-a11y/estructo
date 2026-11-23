@@ -9,7 +9,7 @@ espaçamento livre, cobrimento, barras por camada).
 A edição fica gravada na viga (`Viga.edicoes_armadura`) e é refeita depois de cada cálculo, achando as barras pela face,
 pelo trecho e pela bitola. A que não acha mais (o cálculo mudou) vira aviso.
 
-Ponta que vinha do ferro de bitola menor (hipótese conservadora, D-459): ℓb cresce com φ (NBR 6118:2023, 9.4.2.4,
+Ponta que vinha do ferro de bitola menor (hipótese conservadora, D-518): ℓb cresce com φ (NBR 6118:2023, 9.4.2.4,
 ℓb = φ/4 · fyd/fbd), então
 - ponta reta dentro do vão: o trecho reto avança ℓb(φ maior) − ℓb(φ menor), com má aderência (o maior ℓb);
 - ponta com gancho: a perna cresce na razão φ maior / φ menor (ℓb,nec − trecho no apoio ≤ razão × perna antiga), até

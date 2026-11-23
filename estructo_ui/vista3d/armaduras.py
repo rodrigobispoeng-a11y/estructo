@@ -37,13 +37,15 @@ class JanelaArmaduras3D(QWidget):
     barrasSelecionadas = Signal(list)       # IDs das barras escolhidas no 3D
     sessaoMudou = Signal()                  # aceitar, recusar ou desfazer
 
-    def __init__(self, barras, hospedeiros=(), titulo: str = "", aplicar=None, parent=None, contatos=()) -> None:
+    def __init__(self, barras, hospedeiros=(), titulo: str = "", aplicar=None, parent=None, contatos=(),
+                 pecas=()) -> None:
         super().__init__(parent, Qt.WindowType.Window)
         self.setObjectName("janelaArmaduras3d")
         self.setWindowTitle(f"Estructo • Ferros em 3D{' • ' + titulo if titulo else ''}")
         self._aplicar = aplicar
         self.motivo_sem_aceitar = ""          # P.4e3a: desenho de aplicação, corrigido nos dados dela
         self.sessao = pr.SessaoColisao(list(barras), list(hospedeiros), tuple(contatos))
+        self.pecas = list(pecas)              # W.8: sólidos só de vista (ancoragens da protendida), fora da colisão
         linha = QHBoxLayout(self)
         linha.setContentsMargins(0, 0, 0, 0)
         divisor = QSplitter(Qt.Orientation.Horizontal, self)
@@ -125,7 +127,11 @@ class JanelaArmaduras3D(QWidget):
     def _carregar(self, enquadrar: bool = False) -> None:
         pend = self.sessao.pendentes()
         marcados = [(k, i) for k, (i, _p) in enumerate(pend) if self._mostra(i)]
-        solidos = cn.solidos(self.sessao.barras, self.sessao.hospedeiros)
+        solidos = cn.solidos(self.sessao.barras, self.sessao.hospedeiros) + list(self.pecas)
+        cordoalhas = {b.id for b in self.sessao.barras if b.uso == "cordoalha"}
+        if cordoalhas:                        # W.8a: capa de PEAD azul das cordoalhas, a cor do VigaCalc
+            from estructo.protensao.ancoragem_3d import COR_CAPA
+            solidos = [replace(x, cor=COR_CAPA) if x.id in cordoalhas else x for x in solidos]
         for k, item in marcados:                     # o marcador guarda o índice em pendentes()
             m = cn.solidos((), (), [item])[0]
             solidos.append(replace(m, id=f"{cn.PREFIXO_COLISAO}{k}", elemento_id=f"{cn.PREFIXO_COLISAO}{k}"))
@@ -147,8 +153,10 @@ class JanelaArmaduras3D(QWidget):
         else:
             self.vista.desenhar()
 
-    def recarregar(self, barras, hospedeiros=None, contatos=None) -> None:
+    def recarregar(self, barras, hospedeiros=None, contatos=None, pecas=None) -> None:
         """Barras novas (o documento mudou): verifica de novo; os recusados continuam recusados."""
+        if pecas is not None:
+            self.pecas = list(pecas)
         recusados = set(self.sessao.recusados)
         hosp = self.sessao.hospedeiros if hospedeiros is None else list(hospedeiros)
         cont = self.sessao.contatos if contatos is None else tuple(contatos)

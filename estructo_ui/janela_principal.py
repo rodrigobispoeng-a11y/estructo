@@ -6843,6 +6843,15 @@ class JanelaPrincipal(QMainWindow):
         corte = getattr(janela, "corte_pedido", None)
         if corte and self.adicionar_corte_na_viga(edificio, doc, corte):    # «Adicionar corte» (23/11/2026)
             return self.abrir_documento_do_projeto(edificio, doc.id)
+        prot = getattr(janela, "protensao_pedido", None)
+        if prot and self.aplicar_protensao(edificio, doc, prot):           # aba «Protensão» (W.7, 23/11/2026)
+            return self.abrir_documento_do_projeto(edificio, doc.id)
+        if getattr(janela, "diagramas_pedido", False):                     # «Diagramas» da aba Protensão
+            viga_id = (doc.aplicacao or {}).get("viga_id") if isinstance(doc.aplicacao, dict) else None
+            pav = next((p for p in edificio.pavimentos if any(v.id == viga_id for v in p.vigas)), None)
+            if pav is not None:
+                self.pavimento_atual = pav.id
+                self.abrir_diagramas_viga(viga_id)
         secao = janela.secao_pedido() if hasattr(janela, "secao_pedido") and campos else {}
         if secao:                            # ferramentas de seção do pilar gravadas no modelo (22/11/2026)
             self.gravar_secao_editor(edificio, secao)
@@ -7030,6 +7039,52 @@ class JanelaPrincipal(QMainWindow):
         if not self._executar_dominio(cm.alterar(edificio, viga.id, cortes_extras=[*viga.cortes_extras, dict(corte)])):
             return False
         return self.refazer_detalhe_pelo_calculo(doc.id)
+
+    def aplicar_protensao(self, edificio, doc, acao: dict) -> bool:
+        """Aba «Protensão» do editor de armaduras (pedido do Eng. Rodrigo, 23/11/2026): a ação do editor de cabos vira
+        os campos da viga (`protensao.editor.campos_da_acao`: ajustes do detalhe ou edições do cabo médio, que valem
+        no cálculo), gravados pelo comando `alterar` (desfazer); o detalhe se refaz pelo cálculo."""
+        from estructo.modelo import comandos as cm
+        from estructo.protensao import editor as ped
+        from estructo.protensao import processamento as ppr
+        from estructo.vigas import processamento as pr
+        viga_id = (doc.aplicacao or {}).get("viga_id") if isinstance(doc.aplicacao, dict) else None
+        pav = next((p for p in edificio.pavimentos if any(v.id == viga_id for v in p.vigas)), None)
+        if pav is None:
+            return False
+        viga = next(v for v in pav.vigas if v.id == viga_id)
+        vp = None
+        if acao.get("tipo") not in ("cabo", "restaurar_cabo", "restaurar_detalhe"):
+            try:                  # o detalhe dos cabos de agora (o cabo pode ter sido editado depois do cache)
+                proc = pr.processar_pavimento(self.projeto, edificio, pav.id)
+                ppr.processar_protendidas(self.projeto, edificio, proc, vigas=[viga_id])
+                vp = proc.vigas.get(viga_id)
+            except Exception as erro:                       # noqa: BLE001 (grelha que não monta)
+                self.statusBar().showMessage(f"Protensão: {str(erro)[:160]}", 8000)
+                return False
+            if vp is None or vp.protensao is None:
+                self.statusBar().showMessage(f"Protensão: {viga.nome} sem cálculo de protensão", 8000)
+                return False
+        try:
+            campos = ped.campos_da_acao(viga, vp, acao)
+        except ValueError as erro:
+            self.statusBar().showMessage(f"Protensão: {erro}", 8000)
+            return False
+        if not self._executar_dominio(cm.alterar(edificio, viga.id, **campos)):
+            return False
+        return self.refazer_detalhe_pelo_calculo(doc.id)
+
+    def gravar_cabo_da_viga(self, edificio, viga, edicoes) -> bool:
+        """«Gravar cabo na viga» dos Diagramas da viga protendida (W.8): as edições do cabo médio entram na viga
+        (comando `alterar`, com desfazer); o detalhe dela se refaz pelo cálculo, se já existe."""
+        from estructo.modelo import comandos as cm
+        if not self._executar_dominio(cm.alterar(edificio, viga.id, cabo_edicoes=[list(x) for x in edicoes])):
+            return False
+        doc = next((d for d in edificio.documentos if isinstance(d.aplicacao, dict)
+                    and d.aplicacao.get("viga_id") == viga.id and d.tipo == "armadura_viga"), None)
+        if doc is not None:
+            self.refazer_detalhe_pelo_calculo(doc.id)
+        return True
 
     def aplicar_edicao_armadura(self, edificio, doc, edicao: dict) -> bool:
         """«Juntar ferros»/«Agrupar» do editor de armaduras da viga (pedido do Eng. Rodrigo, 23/11/2026): a edição entra
@@ -7882,7 +7937,17 @@ class JanelaPrincipal(QMainWindow):
         except ValueError as erro:
             self.statusBar().showMessage(str(erro), 8000)
             return None
-        janela = JanelaDiagramasViga(dados, pav.nome)
+        protensao = None
+        vp = proc.vigas[viga_id]
+        if getattr(vp, "protensao", None) is not None:      # viga protendida (W.8, 23/11/2026): cabo, Mp, tensões
+            from estructo.protensao import diagramas as pdg
+            viga = next(v for v in pav.vigas if v.id == viga_id)
+            edicoes = [list(x) for x in (viga.cabo_edicoes or [])]
+            dados.protensao = pdg.montar(vp.protensao, edicoes)
+            protensao = {"prot": vp.protensao, "edicoes": edicoes,
+                         "recalcular": lambda ed_, vp=vp, viga=viga: pdg.recalcular(vp, e, pav, viga, ed_),
+                         "gravar": lambda ed_, viga=viga: self.gravar_cabo_da_viga(e, viga, ed_)}
+        janela = JanelaDiagramasViga(dados, pav.nome, protensao=protensao)
         self.janelas_grelha.append(janela)
         janela.destroyed.connect(lambda *_: self.janelas_grelha.remove(janela) if janela in self.janelas_grelha
                                  else None)

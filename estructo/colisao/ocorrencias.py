@@ -283,6 +283,10 @@ def cobrimentos(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> list[
                             u = _eixo(c)
                             un = abs(sum(u[k] * f.normal[k] for k in range(3)))
                             fator = math.sqrt(max(0.0, 1.0 - un * un))
+                            if b.papel == "cordoalha" and un > 0.99:
+                                # W.8: a ponta da cordoalha de protensão chega à face da ancoragem (placa na face,
+                                # nicho grauteado depois); o cobrimento da face de topo não vale para ela
+                                continue
                         cob = d - c.raio * fator
                         if na_ponta and d > 1e-9 and _na_aresta(pf, ps, f.normal, d):
                             # P.4e3b: o mais perto da ponta plana é uma aresta da face (canto reentrante entre dois

@@ -117,6 +117,8 @@ def _ponto3(p) -> tuple:
 
 def raio_dobra(b: Barra3D) -> float:
     """Raio de dobra no eixo (m), r = D/2 + ø/2 (barra.raio_eixo)."""
+    if b.uso == "cordoalha":       # W.8: cordoalha de protensão não é dobrada (o traçado já é a curva): r = pino/2 + ø/2
+        return ((b.pino or 0.0) + b.bitola) / 2000.0
     return br.raio_eixo(br.Barra(pontos=((0.0, 0.0), (1.0, 0.0)), bitola=b.bitola, aco=b.aco, uso=b.uso, pino=b.pino))
 
 
@@ -135,7 +137,7 @@ def curva(b: Barra3D) -> list:
     for k in cantos:
         u, v = dirs[k - 1], dirs[k]
         th = math.acos(max(-1.0, min(1.0, u[0] * v[0] + u[1] * v[1] + u[2] * v[2])))
-        if th < 1e-9:
+        if th < 1e-6:                  # alinhados (ruído numérico de pontos quase colineares, W.8): sem dobra
             continue
         if th > math.pi - 1e-6:
             raise ValueError("dobra de 180° num só canto: use dois cantos")

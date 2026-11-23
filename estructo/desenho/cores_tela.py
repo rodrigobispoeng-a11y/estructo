@@ -86,6 +86,8 @@ def aci_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str, texto: str = 
         return VERMELHO                                 # o lastro sob a sapata (S2)
     if _tem(n, "cota", "distribui"):
         return VERDE
+    if _tem(n, "costela"):
+        return CIANO                                    # a 2ª linha da armadura lateral, ciano e tracejada (22/11/2026)
     if _tem(n, "gabarito"):
         return CINZA_SOLO                               # os estribos dentro da viga, cinza (18/11/2026)
     if _tem(n, "estribo", "grampo") or _tem(n, "na seção", "na secao") and tipo != "muro":
@@ -117,6 +119,11 @@ def pontilhado_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str) -> boo
     """O contorno da seção do pilar no detalhe do pilar sai pontilhado (P4 Lance 1, 16/11/2026)."""
     return (tipo_aplicacao or "").lower() in ("pilar", "pilar_lance") and objeto == "linha" and \
         "pilar" in (nome_nivel or "").lower()
+
+
+def tracejado_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str) -> bool:
+    """A costela da armadura lateral da viga sai tracejada na tela, como na plotagem (pedido de 22/11/2026)."""
+    return objeto == "linha" and "costela" in (nome_nivel or "").lower()
 
 
 def so_na_prancha(tipo_aplicacao: str, nome_nivel: str, e_tabela: bool) -> bool:

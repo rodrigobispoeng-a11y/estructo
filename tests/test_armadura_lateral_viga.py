@@ -70,3 +70,15 @@ def test_ferramenta_dois_pontos_e_duplo_clique(janela, qtbot):  # noqa: F811
     assert ed2.editar_forma_ferro(o.id)
     assert vistos and vistos[0]["s_acima"] == 10.0
     assert ed2.juntar_pedido == {**PEDIDO, "phi": 10.0, "dobra_e": False}
+
+
+def test_costela_ciano_tracejada_na_tela_e_preta_tracejada_na_plotagem():
+    """Pedido de 22/11/2026: a 2ª linha da armadura lateral tracejada e preta na plotagem; na tela, ciano e tracejada."""
+    from estructo.aplicacoes import viga_desenho as vd
+    from estructo.desenho import cores_tela as ct
+    from estructo.desenho import esquema_plotagem as ep
+    from estructo.desenho.saida_folha import LINHA_TQS_LONGA, tipo_de_linha_do_nivel
+    nome = dict(vd.NIVEIS)[vd.N_COSTELA]
+    assert ct.aci_na_tela("viga", nome, "linha") == ct.CIANO and ct.tracejado_na_tela("viga", nome, "linha")
+    assert tipo_de_linha_do_nivel(nome) == LINHA_TQS_LONGA
+    assert ep.padrao().pena_impressa(vd.N_COSTELA).cor == "#000000"

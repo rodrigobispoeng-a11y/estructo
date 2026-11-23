@@ -258,6 +258,10 @@ class VistaDocumento(VistaDesenho2D):
             if o.primitiva is not None and pontilhado_na_tela((self.doc.aplicacao or {}).get("tipo", ""),
                                                               self._nome_do_nivel(o.nivel), "linha"):
                 caneta.setStyle(Qt.PenStyle.DotLine)
+            from estructo.desenho.cores_tela import tracejado_na_tela
+            if o.primitiva is not None and tracejado_na_tela((self.doc.aplicacao or {}).get("tipo", ""),
+                                                             self._nome_do_nivel(o.nivel), "linha"):
+                caneta.setStyle(Qt.PenStyle.DashLine)     # a costela da pele (22/11/2026)
         if o.tabela is not None:
             item = self._item_da_tabela(o.tabela, QColor(caneta.color()))
         elif o.ferro is not None:

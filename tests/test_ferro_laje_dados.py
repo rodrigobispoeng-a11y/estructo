@@ -93,3 +93,36 @@ def test_janela_e_duplo_clique_no_editor(qtbot):
     assert f2.pontos[-1] == pytest.approx((3.0, 0.30)) and f2.texto_adicional == "ALT" and f2.comprimento_cm == 351
     j.vista.desfazer()
     assert next(x for x in j.vista.doc.objetos if x.id == o.id).ferro.pontos[-1] == pytest.approx((3.0, 0.21))
+
+
+def test_dividir_com_traspasse_e_unir_de_volta():
+    """Traspasse 40φ para cima a 5 cm (D-517): ø8 → 32 → 35 cm; ø10 → 40 cm. Dividir o U 21|300|21 em x = 1,00 m com
+    40 cm: esquerda 21 + (1,00 + 0,20) = 21 + 120 = 141 cm; direita (3,00 − 0,80) + 21 = 220 + 21 = 241 cm."""
+    assert fl.traspasse_padrao_m(8.0) == pytest.approx(0.35) and fl.traspasse_padrao_m(10.0) == pytest.approx(0.40)
+    e, d = fl.dividir(_u(), (1.0, 0.05), 0.40, 4)
+    assert e.pontos == pytest.approx([(0.0, 0.21), (0.0, 0.0), (1.2, 0.0)]) and e.comprimento_cm == 141
+    assert d.pontos == pytest.approx([(0.8, 0.0), (3.0, 0.0), (3.0, 0.21)]) and d.comprimento_cm == 241
+    assert e.marca == 3 and d.marca == 4 and e.faixa[2:] == d.faixa[2:] == [0.125, 24]
+    u = fl.unir(e, d)
+    assert u.pontos == pytest.approx([(0.0, 0.21), (0.0, 0.0), (3.0, 0.0), (3.0, 0.21)]) and u.comprimento_cm == 342
+    assert fl.unir(d, e).pontos == pytest.approx(u.pontos)          # a ordem do clique não muda a forma
+    with pytest.raises(ValueError):
+        fl.dividir(_u(), (0.1, 0.0), 0.40, 4)                       # o traspasse sai do reto
+    torto = Ferro(pontos=[(0.0, 1.0), (2.0, 1.0)], bitola=8.0, marca=9)
+    with pytest.raises(ValueError):
+        fl.unir(_u(), torto)
+
+
+def test_ferramentas_dividir_e_unir_no_documento():
+    from estructo.desenho import comandos_documento as cd
+    from estructo.desenho import ferramentas_documento as fdoc
+    from estructo.desenho.ferramentas_ferro import dividir_no_documento, unir_no_documento
+    assert {"Dividir ferro", "Unir ferros"} <= set(fdoc.FERRAMENTAS)
+    o = dc.ObjetoDesenho(220, ferro=_u())
+    doc = dc.DocumentoDesenho(tipo="armadura_laje", nome="x", objetos=[o])
+    dif = dividir_no_documento(doc, o.id, (1.5, 0.0))
+    cd.aplicar(doc, dif)
+    ferros = [x for x in doc.objetos if x.ferro is not None]
+    assert len(ferros) == 2 and {f.ferro.marca for f in ferros} == {3, 4}
+    cd.aplicar(doc, unir_no_documento(doc, ferros[0].id, ferros[1].id))
+    assert [x.ferro.pontos for x in doc.objetos] == [pytest.approx(_u().pontos)]

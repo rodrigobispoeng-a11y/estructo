@@ -147,3 +147,76 @@ def campos(f, d: DadosFerroLaje) -> dict:
     else:
         saida["quantidade"] = max(1, int(d.quantidade))
     return saida
+
+
+# --- dividir e unir barras da planta (pedido do Eng. Rodrigo, 22/11/2026: as ferramentas de armadura do editor) -------
+def traspasse_padrao_m(bitola_mm: float) -> float:
+    """O traspasse da divisão: 40φ (tabela do escritório, D-422), para cima a 5 cm. Hipótese da D-517."""
+    return math.ceil(40 * bitola_mm / 10 / 5 - 1e-9) * 5 / 100
+
+
+def _comprimento_cm(pts) -> int:
+    return int(math.ceil(sum(math.dist(a, b) for a, b in zip(pts, pts[1:])) * 100 - 1e-6))
+
+
+def _faixa_no_trecho(faixa, a, b):
+    """A faixa de distribuição levada para cruzar o trecho reto a–b: fica onde está se já cruza; senão, a 1/4 dele."""
+    if not faixa:
+        return faixa
+    L = math.dist(a, b)
+    u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+    p0 = tuple(faixa[0])
+    t = (p0[0] - a[0]) * u[0] + (p0[1] - a[1]) * u[1]
+    if -1e-9 <= t <= L + 1e-9:
+        return [list(faixa[0]), list(faixa[1]), *faixa[2:]]
+    d = 0.25 * L - t                                    # a linha da faixa anda ao longo do reto
+    return [[faixa[0][0] + u[0] * d, faixa[0][1] + u[1] * d], [faixa[1][0] + u[0] * d, faixa[1][1] + u[1] * d],
+            *faixa[2:]]
+
+
+def _limpo(f, pontos, **mais):
+    from dataclasses import replace as rp
+    return rp(f, pontos=pontos, comprimento_cm=_comprimento_cm(pontos), meio_chamada=None, meio_reta=None,
+              vao_chamada=None, chamada=None, ganchos_no_eixo=False, pontas_gancho=[0, 0], **mais)
+
+
+def dividir(f, ponto, traspasse_m: float, marca_nova: int):
+    """Divide o ferro no ponto do trecho reto (projetado nele): o da esquerda vai até ponto + traspasse/2 com a dobra
+    dele, o da direita começa em ponto − traspasse/2 com a outra dobra (as duas barras se sobrepõem no traspasse). O da
+    direita leva `marca_nova` (a Renumerar acerta depois)."""
+    pts = [tuple(map(float, p)) for p in f.pontos]
+    i = _reto(pts)
+    a, b = pts[i], pts[i + 1]
+    L = math.dist(a, b)
+    u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+    t = (ponto[0] - a[0]) * u[0] + (ponto[1] - a[1]) * u[1]
+    meio = traspasse_m / 2
+    if t - meio <= 1e-6 or t + meio >= L - 1e-6:
+        raise ValueError("o ponto da divisão (com o traspasse) precisa ficar dentro do trecho reto")
+    fim_e = (a[0] + u[0] * (t + meio), a[1] + u[1] * (t + meio))
+    ini_d = (a[0] + u[0] * (t - meio), a[1] + u[1] * (t - meio))
+    esq = pts[:i + 1] + [fim_e]
+    dir_ = [ini_d] + pts[i + 1:]
+    return (_limpo(f, esq, faixa=_faixa_no_trecho(f.faixa, a, fim_e)),
+            _limpo(f, dir_, marca=marca_nova, faixa=_faixa_no_trecho(f.faixa, ini_d, b)))
+
+
+def unir(fa, fb):
+    """Une dois ferros alinhados num só: do início do reto de um ao fim do reto do outro, com a dobra de fora de cada
+    ponta; fica a marca, a faixa e as opções do primeiro e a maior bitola."""
+    pa, pb = [tuple(map(float, p)) for p in fa.pontos], [tuple(map(float, p)) for p in fb.pontos]
+    ia, ib = _reto(pa), _reto(pb)
+    a0, a1 = pa[ia], pa[ia + 1]
+    L = math.dist(a0, a1)
+    u = ((a1[0] - a0[0]) / L, (a1[1] - a0[1]) / L)
+    fora = lambda p: abs((p[0] - a0[0]) * u[1] - (p[1] - a0[1]) * u[0])       # noqa: E731
+    if fora(pb[ib]) > 1e-4 or fora(pb[ib + 1]) > 1e-4:
+        raise ValueError("os dois ferros precisam estar alinhados")
+    t = lambda p: (p[0] - a0[0]) * u[0] + (p[1] - a0[1]) * u[1]            # noqa: E731
+    pb_ord = pb if t(pb[ib]) <= t(pb[ib + 1]) else pb[::-1]
+    ib = _reto(pb_ord)
+    if t(pb_ord[ib]) >= t(a0):                       # fb à direita: a dobra esquerda de fa e a direita de fb
+        novo = pa[:ia + 1] + pb_ord[ib + 1:]
+    else:                                            # fb à esquerda
+        novo = pb_ord[:ib + 1] + pa[ia + 1:]
+    return _limpo(fa, novo, bitola=max(fa.bitola, fb.bitola))

@@ -481,6 +481,73 @@ class _AgruparFerros(_JuntarFerros):
     somar = False
 
 
+def dividir_no_documento(doc, ident: str, ponto, traspasse_m: float | None = None) -> cd.DiferencaDocumento:
+    """«Dividir ferro» (lajes, 22/11/2026): o ferro vira dois no ponto, com o traspasse (`lajes.ferro_laje.dividir`)."""
+    import copy
+
+    from estructo.lajes import ferro_laje as fl
+    o = next(x for x in doc.objetos if x.id == ident)
+    t = fl.traspasse_padrao_m(o.ferro.bitola) if traspasse_m is None else traspasse_m
+    marca = max((x.ferro.marca for x in doc.objetos if x.ferro is not None), default=0) + 1
+    try:
+        fe, fdir = fl.dividir(o.ferro, ponto, t, marca)
+    except ValueError as erro:
+        raise cd.ComandoRecusado(str(erro)) from erro
+    depois = copy.deepcopy(o)
+    depois.ferro = fe
+    novo = dd.ObjetoDesenho(o.nivel, ferro=fdir)
+    return cd.DiferencaDocumento(f"Dividir N{o.ferro.marca}", doc.id,
+                                 criados=(cd.EntradaDocumento(novo.id, doc.objetos.index(o) + 1, novo),),
+                                 alterados=(cd.EntradaDocumento(o.id, antes=copy.deepcopy(o), depois=depois),))
+
+
+def unir_no_documento(doc, ida: str, idb: str) -> cd.DiferencaDocumento:
+    """«Unir ferros» (lajes, 22/11/2026): dois ferros alinhados viram um, com as dobras de fora."""
+    import copy
+
+    from estructo.lajes import ferro_laje as fl
+    a, b = (next(o for o in doc.objetos if o.id == i) for i in (ida, idb))
+    try:
+        novo = fl.unir(a.ferro, b.ferro)
+    except ValueError as erro:
+        raise cd.ComandoRecusado(str(erro)) from erro
+    depois = copy.deepcopy(a)
+    depois.ferro = novo
+    return cd.DiferencaDocumento("Unir ferros", doc.id,
+                                 alterados=(cd.EntradaDocumento(a.id, antes=copy.deepcopy(a), depois=depois),),
+                                 apagados=(cd.EntradaDocumento(b.id, doc.objetos.index(b), b),))
+
+
+class _DividirFerro(Ferramenta):
+    """«Dividir ferro»: clique no ponto do trecho reto; o traspasse é 40φ (D-517)."""
+    nome = "Dividir ferro"
+    pedidos = ("Ponto da divisão sobre o ferro",)
+    raio_face = 0.05
+
+    def clicar(self, doc, selecionados, ponto):
+        p = _ponto(ponto)
+        o = ferro_perto(doc, p, self.raio_face)
+        if o is None:
+            raise cd.ComandoRecusado("clique sobre um ferro")
+        self.terminou = True
+        return dividir_no_documento(doc, o.id, p)
+
+    def previa(self, cursor):
+        return []
+
+
+class _UnirFerros(_JuntarFerros):
+    """«Unir ferros»: o primeiro e o segundo ferro alinhados, Enter ou botão direito unem."""
+    nome = "Unir ferros"
+    pedidos = ("Primeiro ferro a unir", "Segundo ferro", "Enter ou botão direito para unir")
+
+    def concluir(self, doc):
+        self.terminou = True
+        if len(self.ids) < 2:
+            return None
+        return unir_no_documento(doc, self.ids[0], self.ids[1])
+
+
 def propriedades_do_ferro(f) -> dict:
     """«Ler ferro»: as propriedades que o próximo ferro herda (bitola, aço e espaçamento da faixa ou da chamada)."""
     saida = {"bitola": float(f.bitola), "aco": f.aco}
@@ -681,5 +748,5 @@ class _EstriboCircular(_FerroBase):
 
 
 FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _EstriboCircular, _GrampoManual, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _TabelaFerros,
-                                         _ResumoAco, _JuntarFerros, _AgruparFerros)}
+                                         _ResumoAco, _JuntarFerros, _AgruparFerros, _DividirFerro, _UnirFerros)}
 FERRAMENTAS.update(FERRAMENTAS_FERRO)

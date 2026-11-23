@@ -290,6 +290,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.vista.documentoMudou.connect(self._listar_niveis)
         self.vista.ferroDuploClique.connect(self.editar_forma_ferro)
         self.vista.textoDuploClique.connect(self.editar_texto)
+        self.vista.tituloDuploClique.connect(self.editar_titulo)
         self.vista.duplicarPedido.connect(self.duplicar_ferro)
         self.vista.pedidoMudou.connect(self._mostrar_pedido)
         self.vista.comandoRecusado.connect(lambda m: self.mensagem.setText(m))
@@ -320,6 +321,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         # pedido do comando à esquerda e as capturas do modelador à direita (Eng. Rodrigo, 23/11/2026)
         linha_pedido = QHBoxLayout()
         linha_pedido.addWidget(self.pedido, 1)
+        self.montar_escala(linha_pedido)
         self.montar_capturas(linha_pedido)
         coluna.addLayout(linha_pedido)
         self.mensagem = QLabel("")
@@ -350,6 +352,57 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         if novo is None or not novo.strip() or novo == o.anotacao.texto:
             return False
         return self.vista.comando_documento(cd.editar_anotacao, ident, texto=novo)
+
+    def montar_escala(self, linha) -> None:
+        """Escala do detalhe em edição, como a caixa 1:N do rodapé do modelador (pedido do Eng. Rodrigo, 23/11/2026):
+        da lista ou digitada (1:N e Enter); muda a escala do documento (`definir_escala`, com desfazer), os textos
+        acompanham e ela vai para a prancha."""
+        from PySide6.QtWidgets import QComboBox
+        from estructo import planta as pl
+        self.combo_escala = QComboBox()
+        self.combo_escala.setObjectName("editorEscala")
+        self.combo_escala.setEditable(True)
+        self.combo_escala.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.combo_escala.setToolTip("Escala do detalhe (do desenho impresso): os textos, as cotas e os símbolos "
+                                     "acompanham, e a prancha recebe o detalhe nela. Escolha da lista ou digite 1:N "
+                                     "e Enter.")
+        self.combo_escala.addItems([pl.texto_da_escala(n) for n in pl.ESCALAS])
+        self.combo_escala.setMinimumContentsLength(7)
+        self.combo_escala.activated.connect(lambda i: self.trocar_escala(pl.ESCALAS[i]))
+        self.combo_escala.lineEdit().returnPressed.connect(
+            lambda: self.trocar_escala(pl.ler_escala(self.combo_escala.currentText())))
+        self.vista.escalaMudou.connect(lambda _n: self._mostrar_escala_do_detalhe())
+        self._mostrar_escala_do_detalhe()
+        linha.addWidget(QLabel("Escala"))
+        linha.addWidget(self.combo_escala)
+
+    def _mostrar_escala_do_detalhe(self) -> None:
+        from estructo import planta as pl
+        self.combo_escala.blockSignals(True)
+        self.combo_escala.setCurrentIndex(-1)
+        self.combo_escala.setEditText(pl.texto_da_escala(self.vista.doc.escala))
+        self.combo_escala.blockSignals(False)
+
+    def trocar_escala(self, n) -> bool:
+        if n is None:
+            self.mensagem.setText("Escala: digite 1:N")
+            self._mostrar_escala_do_detalhe()
+            return False
+        feito = self.vista.comando_documento(cd.definir_escala, n)
+        self._mostrar_escala_do_detalhe()
+        if feito:
+            self.mensagem.setText(f"Escala do detalhe: 1:{int(self.vista.doc.escala)}")
+        return feito
+
+    def editar_titulo(self, ident: str) -> bool:
+        """Dois cliques no título do detalhe (pedido do Eng. Rodrigo, 23/11/2026): o texto novo do título."""
+        o = next((x for x in self.vista.doc.objetos if x.id == ident), None)
+        if o is None or o.anotacao is None:
+            return False
+        novo = self.perguntar_texto("Título do detalhe", o.anotacao.texto)
+        if novo is None or not novo.strip() or novo.strip() == o.anotacao.texto:
+            return False
+        return self.vista.comando_documento(cd.editar_titulo, ident, novo)
 
     def editar_ferro_selecionado(self) -> bool:
         """«Editar ferro» do ribbon: a janela da forma real do ferro selecionado (a mesma do duplo clique)."""

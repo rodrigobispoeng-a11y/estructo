@@ -165,6 +165,8 @@ class VistaDocumento(VistaDesenho2D):
     pedidoMudou = Signal(str)            # P.2a: a dica da barra de comando ("" = Selecionar)
     ferroDuploClique = Signal(str)       # id do ferro: abre a janela «Editar ferro» com a forma real (22/11/2026)
     textoDuploClique = Signal(str)       # id do texto: editar o texto, como um texto comum (23/11/2026)
+    escalaMudou = Signal(int)            # N da escala 1:N do documento (comando, desfazer ou refazer)
+    tituloDuploClique = Signal(str)      # id do título do detalhe: reescrever (23/11/2026 19h24)
     snapsMudaram = Signal(object)        # F8/F10 trocou o Ortogonal: a barra de capturas do editor acompanha
     duplicarPedido = Signal(str)         # id do ferro: «Duplicar» no botão direito (23/11/2026 13h00)
     # pedido de 16/11/2026: na tela dos editores de desenho, o esquema do CAD (fundo preto e as cores ACI dos níveis,
@@ -609,6 +611,12 @@ class VistaDocumento(VistaDesenho2D):
             return False
         ident = self.objeto_no_pixel(pos)
         o = next((x for x in self.doc.objetos if x.id == ident), None) if ident else None
+        titulo = ident if o is not None and cd.e_titulo(self.doc, o) else ""
+        if not ident:      # o título fica em nível travado e não se pega com o clique: procura pelo retângulo do texto
+            titulo = cd.titulo_no_ponto(self.doc, self._modelo_no_pixel(float(pos.x()), float(pos.y())))
+        if titulo:
+            self.tituloDuploClique.emit(titulo)
+            return True
         if o is not None and o.ferro is None and o.anotacao is not None and o.anotacao.tipo == "Texto":
             self.selecionar([ident])
             self.textoDuploClique.emit(ident)
@@ -701,6 +709,10 @@ class VistaDocumento(VistaDesenho2D):
     def _refazer_desenho(self, dif: cd.DiferencaDocumento, tocados: set) -> None:
         """Só os objetos tocados; mudou o próprio documento (níveis, P.2b2), o desenho inteiro."""
         if dif.propriedades:
+            if float(self.doc.escala) != float(self.escala_vista):    # «Escala 1:N» do detalhe (23/11/2026)
+                self.escala_vista = float(self.doc.escala)
+                self._mostrar_escala()
+                self.escalaMudou.emit(int(self.doc.escala))
             self.redesenhar()
         else:
             self._atualizar(tocados)

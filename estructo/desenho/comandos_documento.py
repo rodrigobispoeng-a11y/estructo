@@ -751,6 +751,62 @@ CAMPOS_ANOTACAO_EDITAVEIS = ("texto", "altura_texto", "angulo", "cor", "opacidad
                              "borda_hachura", "cor_borda", "terminacao", "forma_tag")
 
 
+def definir_escala(doc: dd.DocumentoDesenho, denominador) -> DiferencaDocumento:
+    """Escala do detalhe 1:N (pedido do Eng. Rodrigo, 23/11/2026): a geometria fica em metros reais e todos os textos,
+    cotas e símbolos, que guardam a altura em mm de papel, saem nessa escala na tela, no DXF e na prancha (a vista da
+    folha nasce com a escala do documento). Fica gravada no documento ao terminar a edição."""
+    try:
+        n = int(round(float(denominador)))
+    except (TypeError, ValueError) as erro:
+        raise ComandoRecusado("escala: digite 1:N, com N inteiro") from erro
+    if not dd.ESCALA_MIN <= n <= dd.ESCALA_MAX or abs(float(denominador) - n) > 1e-9:
+        raise ComandoRecusado(f"escala de 1:{dd.ESCALA_MIN} a 1:{dd.ESCALA_MAX}, com N inteiro")
+    return DiferencaDocumento(f"Escala 1:{n}", doc.id, propriedades=(("escala", doc.escala, n),))
+
+
+def e_titulo(doc: dd.DocumentoDesenho, o: dd.ObjetoDesenho) -> bool:
+    """O texto do título do detalhe («V1», «P5», o nome do bloco): texto num nível chamado «Título»."""
+    nomes = {n.numero: n.nome for n in doc.niveis}
+    nome = (nomes.get(o.nivel) or "").strip().lower()
+    return (o.anotacao is not None and o.anotacao.tipo == "Texto"
+            and (nome.startswith("título") or nome.startswith("titulo")))
+
+
+def titulo_no_ponto(doc: dd.DocumentoDesenho, ponto) -> str:
+    """O ID do título cujo retângulo do texto contém o ponto (m), ou ""."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    mm = float(doc.escala) / 1000.0
+    for o in doc.visiveis():
+        if not e_titulo(doc, o) or not o.anotacao.pontos:
+            continue
+        an = o.anotacao
+        x0, y0 = map(float, an.pontos[0])
+        w = largura_do_texto(an.texto or "", float(an.altura_texto)) * mm
+        h = float(an.altura_texto) * mm
+        c, sn = math.cos(an.angulo), math.sin(an.angulo)
+        dx, dy = float(ponto[0]) - x0, float(ponto[1]) - y0
+        t, v = dx * c + dy * sn, -dx * sn + dy * c
+        if -0.2 * h <= t <= w + 0.2 * h and -0.3 * h <= v <= 1.3 * h:
+            return o.id
+    return ""
+
+
+def editar_titulo(doc: dd.DocumentoDesenho, ident: str, texto: str) -> DiferencaDocumento:
+    """Dois cliques no título do detalhe (pedido do Eng. Rodrigo, 23/11/2026): troca o texto, mesmo com o nível do
+    título travado no editor (o título não se seleciona nem se move, só se reescreve)."""
+    k, o = next(((k, o) for k, o in enumerate(doc.objetos) if o.id == ident), (None, None))
+    if o is None or not e_titulo(doc, o):
+        raise ComandoRecusado("o objeto não é o título do detalhe")
+    if not str(texto).strip():
+        raise ComandoRecusado("o título não pode ficar vazio")
+    depois = copy.deepcopy(o)
+    depois.anotacao.texto = str(texto).strip()
+    if depois == o:
+        return DiferencaDocumento("Título", doc.id)
+    return DiferencaDocumento("Título", doc.id, alterados=(EntradaDocumento(ident, antes=copy.deepcopy(o),
+                                                                            depois=depois),))
+
+
 def editar_anotacao(doc: dd.DocumentoDesenho, ident: str, **campos) -> DiferencaDocumento:
     """Troca campos da anotação (texto, hachura...) de um objeto; um comando só, com desfazer."""
     from estructo.modelo.elementos import PADROES_HACHURA

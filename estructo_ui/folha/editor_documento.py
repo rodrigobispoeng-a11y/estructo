@@ -182,7 +182,8 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
     def campos_alterados(self) -> dict:
         """P.3h: o que a edição mudou no documento (objetos e níveis), para o comando de domínio da janela principal."""
         antes = {"objetos": self.original.objetos, "niveis": getattr(self, "_niveis_ao_abrir", self.original.niveis),
-                 "multiplicador": getattr(self.original, "multiplicador", 1)}   # multiplicador: 23/11/2026
+                 "multiplicador": getattr(self.original, "multiplicador", 1),   # multiplicador: 23/11/2026
+                 "escala": self.original.escala}                     # escala do detalhe (23/11/2026 19h26)
         if getattr(self, "descartar_pedido", False):             # «Não salvar» no menu Arquivo
             return {}
         return {c: getattr(self.vista.doc, c) for c in antes if getattr(self.vista.doc, c) != antes[c]}

@@ -8,6 +8,8 @@
 """
 from __future__ import annotations
 
+import copy
+
 import pytest
 from PySide6.QtCore import QPointF, Qt
 
@@ -196,3 +198,53 @@ def test_texto_na_tela_pela_linha_de_base(qtbot):
     t = item if isinstance(item, TextoCad) else next(c for c in item.childItems() if isinstance(c, TextoCad))
     base = t.mapToScene(QPointF(0.0, t.linha_de_base()))
     assert base.y() == pytest.approx(-1.0, abs=1e-6) or base.y() == pytest.approx(1.0, abs=1e-6)
+
+
+# --- 19h24–19h26: título editável e escala do detalhe ------------------------------------------------------------
+def test_dois_cliques_no_titulo_reescrevem(doc_viga, qtbot):
+    from estructo_ui.desenho2d.documento_vista import VistaDocumento
+    doc = copy.deepcopy(doc_viga)
+    titulo = next(o for o in doc.objetos if cd.e_titulo(doc, o))
+    assert titulo.anotacao.texto == "V1"
+    x, y = titulo.anotacao.pontos[0]
+    h = titulo.anotacao.altura_texto * doc.escala / 1000.0
+    assert cd.titulo_no_ponto(doc, (x + 0.3 * h, y + 0.5 * h)) == titulo.id
+    assert cd.titulo_no_ponto(doc, (x - 5 * h, y)) == ""
+    cd.aplicar(doc, cd.editar_titulo(doc, titulo.id, "V1 = V3"))
+    assert next(o for o in doc.objetos if o.id == titulo.id).anotacao.texto == "V1 = V3"
+    with pytest.raises(cd.ComandoRecusado):
+        cd.editar_titulo(doc, titulo.id, "  ")
+    outro = next(o for o in doc.objetos if o.anotacao is not None and o.anotacao.texto == "20/50")
+    with pytest.raises(cd.ComandoRecusado):
+        cd.editar_titulo(doc, outro.id, "x")
+    v = VistaDocumento(doc)
+    qtbot.addWidget(v)
+    pedidos = []
+    v.tituloDuploClique.connect(pedidos.append)
+    v._modelo_no_pixel = lambda px, py: (x + 0.3 * h, y + 0.5 * h)      # o duplo clique cai sobre o título
+    v.objeto_no_pixel = lambda pos: ""
+    assert v.duplo_clique(QPointF(0, 0)) and pedidos == [titulo.id]
+
+
+def test_escala_do_detalhe_com_desfazer_e_os_textos_acompanham(doc_viga, qtbot):
+    from estructo_ui.desenho2d.documento_vista import VistaDocumento
+    doc = copy.deepcopy(doc_viga)
+    v = VistaDocumento(doc)
+    qtbot.addWidget(v)
+    assert v.escala_vista == 50
+    with pytest.raises(cd.ComandoRecusado):
+        cd.definir_escala(doc, 0)
+    with pytest.raises(cd.ComandoRecusado):
+        cd.definir_escala(doc, 62.5)
+    assert v.comando_documento(cd.definir_escala, 25)
+    assert (doc.escala, v.escala_vista) == (25, 25.0)        # a altura dos textos na tela é mm de papel × 25
+    v.desfazer()
+    assert (doc.escala, v.escala_vista) == (50, 50.0)
+
+
+def test_escala_vai_para_a_vista_da_folha():
+    """A vista nova da folha nasce na escala do documento (`folha.inserir_vista`)."""
+    import inspect
+
+    from estructo.desenho import folha as fo
+    assert "int(escala or doc.escala)" in inspect.getsource(fo.inserir_vista)

@@ -6793,6 +6793,13 @@ class JanelaPrincipal(QMainWindow):
             return False
         return self.refazer_detalhe_pelo_calculo(documento_id)
 
+    def _escala_nas_vistas(self, edificio, documento_id: str, antes: int, depois: int) -> None:
+        """As vistas do detalhe nas folhas que estavam na escala do documento passam para a escala nova (a vista com
+        escala própria, trocada na folha, fica como está)."""
+        from estructo.desenho import folha as fo
+        for v in [v for v in edificio.vistas_folha if v.documento_id == documento_id and int(v.escala) == int(antes)]:
+            self._executar_dominio(fo.alterar_vista(edificio, v.id, escala=int(depois)))
+
     def abrir_documento_do_projeto(self, edificio, documento_id: str):
         """P.7c: duplo clique numa vista da folha abre o documento numa janela do editor gráfico; OK grava a edição
         no projeto por um comando (desfazer da janela) e as folhas que mostram o documento se redesenham."""
@@ -6812,7 +6819,10 @@ class JanelaPrincipal(QMainWindow):
         if janela.verificar_pedido and doc.verificacao != vf.VERIFICADA:
             campos["verificacao"] = vf.VERIFICADA                     # P.7j (DOC-17): salvar e verificar
         if campos:
+            escala_antes = doc.escala
             self._executar_dominio(vf.alterar_detalhe(edificio, doc.id, **campos))
+            if "escala" in campos:                  # a escala do detalhe vai para a prancha (23/11/2026 19h26)
+                self._escala_nas_vistas(edificio, doc.id, escala_antes, int(campos["escala"]))
             self.redesenhar_folhas()
         seguinte = self._pedido_de_arquivo(edificio, janela, doc.id)    # menu Arquivo do editor (23/11/2026)
         if seguinte is not None:

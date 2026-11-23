@@ -29,7 +29,7 @@ BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
 BOTOES_FERRO = ("Ferro reto", "Estribo", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
                 "Tabela de ferros", "Resumo de aço")                                # P.3g2
 # id do botão no ribbon → nome da ferramenta (`ferramentas_documento.FERRAMENTAS`)
-FERRAMENTA_DO_ID = {"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "circulo": "Círculo",
+FERRAMENTA_DO_ID = {"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "circulo": "Círculo",
                     "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
                     "espelhar": "Espelhar", "escalar": "Escalar", "ferro_reto": "Ferro reto", "estribo": "Estribo",
                     "grampo": "Grampo", "ferro_generico": "Ferro genérico", "faixa": "Faixa",
@@ -65,7 +65,9 @@ def ribbon_do_editor(extra=(), tipo_documento: str = ""):
         GrupoRibbon("Tabelas", (g("tabela_ferros", "Tabela de ferros", "tabela_ferros"),
                                 g("resumo_aco", "Resumo de aço", "resumo_aco"))),
         # grupo do elemento: a viga insere e calcula furos (pedido do Eng. Rodrigo, 22/11/2026)
-        *((GrupoRibbon("Viga", (g("furo_viga", "Inserir furo", "furo_viga"),)),)
+        *((GrupoRibbon("Viga", (g("furo_viga", "Inserir furo", "furo_viga"),
+                                g("editar_furo", "Editar furo", "editar_furo"),
+                                g("verificar_furo", "Verificar furo", "verificar_furo"))),)
           if tipo_documento == "armadura_viga" else ()),
     ))
     desenhar = AbaRibbon("Desenhar", (
@@ -309,6 +311,10 @@ class EdicaoDocumento:
             opcoes.update({k: v for k, v in self.opcoes_ferro.items() if k in OPCOES_FERRO})
         if nome == "Furo na viga":
             opcoes["ao_concluir"] = self.furo_desenhado
+        if nome == "Verificar furo":
+            opcoes["ao_concluir"] = self.verificar_furo_em
+        if nome == "Editar furo":
+            opcoes["ao_concluir"] = self.editar_furo_em
         if nome in ("Juntar ferros", "Agrupar ferros") and self._viga_do_detalhe()[1] is not None:
             opcoes["ao_concluir"] = self.ferros_juntados
         if nome not in fd.FERRAMENTAS:
@@ -413,6 +419,99 @@ class EdicaoDocumento:
         if hasattr(self, "accept"):
             self.accept()
         return True
+
+    def _furo_no_ponto(self, ponto):
+        from estructo.aplicacoes.viga_desenho import furo_no_ponto
+        pav, viga = self._viga_do_detalhe()
+        if viga is None:
+            self.mensagem.setText("O detalhe não é de uma viga do modelo")
+            return None, None
+        furo = furo_no_ponto(self.vista.doc, viga, getattr(pav, "furos_viga", []), ponto)
+        if furo is None:
+            self.mensagem.setText("Clique dentro de um furo da viga")
+        return viga, furo
+
+    def verificar_furo_em(self, ponto) -> bool | None:
+        """«Verificar furo» (pedido do Eng. Rodrigo, 23/11/2026): a seção remanescente contra os esforços solicitantes
+        (13.2.5.1 e modelo de dois banzos), pelo processamento global das vigas."""
+        viga, furo = self._furo_no_ponto(ponto)
+        if furo is None:
+            return None
+        dono = self.parent()
+        if not hasattr(dono, "verificacao_do_furo"):
+            self.mensagem.setText("Verificar furo: só com o projeto aberto")
+            return False
+        r = dono.verificacao_do_furo(self.edificio, viga.id, furo.nome)
+        if r is None:
+            self.mensagem.setText(f"Verificar furo: a {viga.nome} não foi dimensionada")
+            return False
+        atende, linhas = r
+        self.mensagem.setText(f"Furo {furo.nome}: {'atende' if atende else 'NÃO atende'}")
+        self.mostrar_verificacao_furo(f"Verificar furo {furo.nome}", atende, linhas)
+        return True
+
+    def mostrar_verificacao_furo(self, titulo: str, atende: bool, linhas) -> None:
+        """A verificação numa janela (gancho dos testes)."""
+        from PySide6.QtWidgets import QMessageBox
+        caixa = QMessageBox(QMessageBox.Icon.Information if atende else QMessageBox.Icon.Warning, titulo,
+                            "\n".join(linhas), QMessageBox.StandardButton.Ok, self)
+        caixa.exec()
+
+    def editar_furo_em(self, ponto) -> bool | None:
+        """«Editar furo» (pedido do Eng. Rodrigo, 23/11/2026): geometria, posição, formato e distância à face superior
+        ou inferior; o editor fecha e quem o abriu altera o furo e refaz o detalhe pelo cálculo."""
+        viga, furo = self._furo_no_ponto(ponto)
+        if furo is None:
+            return None
+        campos = self.perguntar_furo(furo)
+        if not campos:
+            return False
+        self.furo_editado_pedido = (furo.id, campos)
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
+
+    def perguntar_furo(self, furo) -> dict | None:
+        """Janela do furo: formato, posição (m), largura e altura (cm), referência e distância à face (cm)."""
+        from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout)
+
+        from estructo.modelo.elementos import FORMATOS_FURO, REFERENCIAS_FURO
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"Editar furo {furo.nome}")
+        f = QFormLayout(dlg)
+        formato = QComboBox()
+        formato.addItems(list(FORMATOS_FURO))
+        formato.setCurrentText(furo.formato)
+
+        def caixa(valor, mini, maxi, casas=1, sufixo=" cm"):
+            c = QDoubleSpinBox()
+            c.setRange(mini, maxi)
+            c.setDecimals(casas)
+            c.setSuffix(sufixo)
+            c.setValue(valor)
+            return c
+        posicao = caixa(furo.posicao, -1000, 1000, 3, " m")
+        largura = caixa(furo.largura * 100, 1, 500)
+        altura = caixa(furo.altura * 100, 1, 500)
+        referencia = QComboBox()
+        referencia.addItems(list(REFERENCIAS_FURO))
+        referencia.setCurrentText(furo.referencia)
+        distancia = caixa(furo.distancia * 100, -500, 500)
+        formato.currentTextChanged.connect(lambda t: altura.setEnabled(t != "Circular"))
+        altura.setEnabled(furo.formato != "Circular")
+        for rotulo, w in (("Formato", formato), ("Posição do centro ao longo da viga", posicao),
+                          ("Largura (diâmetro no circular)", largura), ("Altura", altura),
+                          ("Distância medida a partir de", referencia), ("Distância à face", distancia)):
+            f.addRow(rotulo, w)
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.accepted.connect(dlg.accept)
+        botoes.rejected.connect(dlg.reject)
+        f.addRow(botoes)
+        if not dlg.exec():
+            return None
+        return {"formato": formato.currentText(), "posicao": round(posicao.value(), 4),
+                "largura": round(largura.value() / 100, 4), "altura": round(altura.value() / 100, 4),
+                "referencia": referencia.currentText(), "distancia": round(distancia.value() / 100, 4)}
 
     def furo_desenhado(self, a, b) -> bool:
         """Furo desenhado na elevação da viga (pedido do Eng. Rodrigo, 22/11/2026): pergunta se o furo também entra na

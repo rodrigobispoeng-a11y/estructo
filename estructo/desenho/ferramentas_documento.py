@@ -195,6 +195,31 @@ class _FuroNaViga(_Retangulo):
         return None
 
 
+class _VerificarFuro(Ferramenta):
+    """«Verificar furo» (pedido do Eng. Rodrigo, 23/11/2026): um clique sobre o furo na elevação; `ao_concluir(ponto)`
+    mostra se a seção remanescente resiste aos esforços. Não muda o documento."""
+    nome = "Verificar furo"
+    pedidos = ("Clique no furo",)
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_concluir=None, **_outras) -> None:
+        super().__init__(nivel)
+        self.ao_concluir = ao_concluir
+
+    def _depois_do_clique(self, doc, selecionados):
+        p = self.pontos.pop()
+        r = self.ao_concluir(p) if self.ao_concluir is not None else None
+        if r is None:
+            raise cd.ComandoRecusado("Clique dentro de um furo da viga")
+        self.terminou = bool(r)
+        return None
+
+
+class _EditarFuro(_VerificarFuro):
+    """«Editar furo» (pedido do Eng. Rodrigo, 23/11/2026): um clique sobre o furo; geometria, posição, formato e
+    distância à face numa janela, e o detalhe se refaz pelo cálculo."""
+    nome = "Editar furo"
+
+
 class _Circulo(Ferramenta):
     nome = "Círculo"
     pedidos = ("Centro", "Ponto do círculo")
@@ -342,7 +367,7 @@ class _Escalar(_Edicao):
         return cd.escalar(doc, ids, centro, math.dist(centro, novo) / r)
 
 
-FERRAMENTAS = {c.nome: c for c in (_Linha, _Polilinha, _Retangulo, _Hachura, _FuroNaViga, _Circulo, _Arco, _Texto, _Mover, _Copiar, _Rodar,
+FERRAMENTAS = {c.nome: c for c in (_Linha, _Polilinha, _Retangulo, _Hachura, _FuroNaViga, _VerificarFuro, _EditarFuro, _Circulo, _Arco, _Texto, _Mover, _Copiar, _Rodar,
                                      _Espelhar, _Escalar)}
 
 

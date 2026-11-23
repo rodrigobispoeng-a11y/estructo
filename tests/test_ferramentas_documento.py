@@ -152,6 +152,6 @@ def test_nomes_e_ferramenta_desconhecida():
                                    "Ferro reto", "Estribo", "Grampo", "Ferro genérico", "Faixa",   # P.3d3
                                    "Tabela de ferros", "Resumo de aço",                            # P.3g2
                                    "Hachura", "Furo na viga",      # editor de armaduras, 22/11/2026
-                                   "Juntar ferros", "Agrupar ferros"}                              # 23/11/2026
+                                   "Juntar ferros", "Agrupar ferros", "Verificar furo", "Editar furo"}   # 23/11/2026
     with pytest.raises(KeyError):
         fd.nova("Elipse")

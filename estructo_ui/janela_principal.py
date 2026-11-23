@@ -6569,6 +6569,9 @@ class JanelaPrincipal(QMainWindow):
         furo = getattr(janela, "furo_pedido", None)
         if furo and self.aplicar_furo_da_viga(edificio, doc.id, *furo):   # furo desenhado no editor (22/11/2026)
             return self.abrir_documento_do_projeto(edificio, doc.id)
+        editado = getattr(janela, "furo_editado_pedido", None)
+        if editado and self.alterar_furo_da_viga(edificio, doc.id, *editado):   # «Editar furo» (23/11/2026)
+            return self.abrir_documento_do_projeto(edificio, doc.id)
         return janela
 
     def aplicar_edicao_armadura(self, edificio, doc, edicao: dict) -> bool:
@@ -6596,7 +6599,52 @@ class JanelaPrincipal(QMainWindow):
             return False
         if not self._executar_dominio(dif):
             return False
-        return self.refazer_detalhe_pelo_calculo(documento_id)
+        if not self.refazer_detalhe_pelo_calculo(documento_id):
+            return False
+        self._avisar_furo(edificio, furo)
+        return True
+
+    def alterar_furo_da_viga(self, edificio, documento_id: str, furo_id: str, campos: dict) -> bool:
+        """«Editar furo» do editor de armaduras (pedido do Eng. Rodrigo, 23/11/2026): comando `alterar` no furo (com
+        desfazer), detalhe refeito pelo cálculo e o aviso se o furo ficou inadequado."""
+        from estructo.modelo import comandos as cm
+        try:
+            dif = cm.alterar(edificio, furo_id, **campos)
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Editar furo: {recusa}", 8000)
+            return False
+        if not self._executar_dominio(dif) or not self.refazer_detalhe_pelo_calculo(documento_id):
+            return False
+        furo = next((f for p in edificio.pavimentos for f in getattr(p, "furos_viga", []) if f.id == furo_id), None)
+        if furo is not None:
+            self._avisar_furo(edificio, furo)
+        return True
+
+    def verificacao_do_furo(self, edificio, viga_id: str, nome_furo: str):
+        """(atende, linhas) do «Verificar furo» (pedido do Eng. Rodrigo, 23/11/2026), pelo processamento global das
+        vigas (janela de andamento); None se a viga não fecha."""
+        from estructo import execucao_global as eg
+        from estructo.vigas import furos as fur
+        pav = next((p for p in edificio.pavimentos if any(v.id == viga_id for v in p.vigas)), None)
+        if pav is None or self.processar_global(eg.DIMENSIONAR["vigas"], "Verificar furo", edificio) is None:
+            return None
+        proc = self.processamentos_vigas.get(pav.id)
+        vp = proc.vigas.get(viga_id) if proc is not None else None
+        if vp is None or not vp.ok:
+            return None
+        v = next((x for x in vp.dimensionamento.furos if x.furo.nome == nome_furo), None)
+        return None if v is None else fur.relatorio(v)
+
+    def _avisar_furo(self, edificio, furo) -> None:
+        """Furo inadequado (pedido do Eng. Rodrigo, 23/11/2026: grande, cortando armadura, junto do cobrimento, na zona
+        comprimida): o relatório da verificação vai para a tela."""
+        r = self.verificacao_do_furo(edificio, furo.viga_id, furo.nome)
+        if r is not None and not r[0]:
+            self.avisar_furo(f"Furo {furo.nome} inadequado", r[1])
+
+    def avisar_furo(self, titulo: str, linhas) -> None:
+        from PySide6.QtWidgets import QMessageBox
+        QMessageBox.warning(self, titulo, "\n".join(linhas))
 
     def igualar_elementos_similares(self, edificio, tipo: str):
         """Pedido do Eng. Rodrigo (21/11/2026): o botão «Igualar elementos similares» do editor de armaduras. Iguala os

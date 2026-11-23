@@ -74,3 +74,64 @@ def test_furo_fora_da_planta_valida_e_e_desfeito(janela):
     janela.pilha_desfazer.undo()     # desfaz o refazer do detalhe
     janela.pilha_desfazer.undo()     # desfaz o furo
     assert ter.furos_viga == []
+
+
+def test_furo_nao_corta_a_armadura_longitudinal(janela):
+    """1ª camada de cima: c + φt + φ = 3 + 0,5 + 1,6 = 5,1 cm da face. Topo do furo a 5 cm: recusa; a 6 cm: aceita."""
+    _, _, ter, v, doc = _detalhe(janela)
+    topo = doc.aplicacao["elevacao_topo"]
+    with pytest.raises(ValueError, match="corta a armadura longitudinal superior"):
+        furo_do_retangulo(doc, v, [], (2.0, topo - 0.05), (2.2, topo - 0.15))
+    assert furo_do_retangulo(doc, v, [], (2.0, topo - 0.06), (2.2, topo - 0.16)).distancia == pytest.approx(0.06)
+
+
+def _com_furo(janela):
+    proj, ed, ter, v, doc = _detalhe(janela)
+    topo = doc.aplicacao["elevacao_topo"]
+    furo = furo_do_retangulo(doc, v, [], (2.0, topo - 0.35), (2.2, topo - 0.15))
+    janela.confirmar_detalhar = lambda texto: True
+    avisos = []
+    janela.avisar_furo = lambda titulo, linhas: avisos.append((titulo, list(linhas)))
+    assert janela.aplicar_furo_da_viga(ed, doc.id, furo, ter.id)
+    return proj, ed, ter, v, doc, furo, avisos
+
+
+def test_verificar_furo_pela_secao_remanescente(janela, qtbot):
+    """Furo 20 × 20 a 15 cm do topo na viga de 50: b) 20 > mín(12; 50/3) = 12 cm, não dispensa (13.2.5.1); banzos
+    à mão: hs = 15, hi = 50 − 15 − 20 = 15 cm, z = 50 − 15/2 − 15/2 = 35 cm."""
+    from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+    proj, ed, ter, v, doc, furo, avisos = _com_furo(janela)
+    ed_j = JanelaDocumentoProjeto(doc, janela, projeto=proj, edificio=ed)
+    qtbot.addWidget(ed_j)
+    assert {"Editar furo", "Verificar furo"} <= set(ed_j.botoes)
+    mostrado = []
+    ed_j.mostrar_verificacao_furo = lambda titulo, atende, linhas: mostrado.append((atende, linhas))
+    ed_j.usar("Verificar furo")
+    topo = doc.aplicacao["elevacao_topo"]
+    ed_j.vista.clicar_ponto((2.1, topo - 0.25))
+    ((atende, linhas),) = mostrado
+    texto = "\n".join(linhas)
+    assert "✗ b) dimensão (retangular)" in texto and "20,0 ≤ 12,0 cm" in texto
+    assert "Banzos: superior 15,0 cm, inferior 15,0 cm, braço z = 35,0 cm" in texto
+    assert ("ATENDE aos esforços" in texto) and atende == ("NÃO ATENDE" not in texto)
+    assert bool(avisos) == (not atende)                  # inadequado: aviso na inserção
+
+
+def test_editar_furo_muda_e_refaz(janela, qtbot):
+    from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+    proj, ed, ter, v, doc, furo, avisos = _com_furo(janela)
+    ed_j = JanelaDocumentoProjeto(doc, janela, projeto=proj, edificio=ed)
+    qtbot.addWidget(ed_j)
+    campos = {"formato": "Circular", "posicao": 1.5, "largura": 0.10, "altura": 0.10, "referencia": "Base",
+              "distancia": 0.20}
+    ed_j.perguntar_furo = lambda f: campos
+    ed_j.usar("Editar furo")
+    topo = doc.aplicacao["elevacao_topo"]
+    ed_j.vista.clicar_ponto((1.0, topo - 0.25))          # fora do furo: nada
+    assert ed_j.furo_editado_pedido is None and "Clique dentro" in ed_j.mensagem.text()
+    ed_j.vista.clicar_ponto((2.15, topo - 0.2))
+    assert ed_j.furo_editado_pedido == (furo.id, campos)
+    assert janela.alterar_furo_da_viga(ed, doc.id, *ed_j.furo_editado_pedido)
+    f = ter.furos_viga[0]
+    assert (f.formato, f.posicao, f.largura, f.referencia, f.distancia) == ("Circular", 1.5, 0.10, "Base", 0.20)
+    assert f.profundidade_topo(v.h) == pytest.approx(0.5 - 0.20 - 0.10)

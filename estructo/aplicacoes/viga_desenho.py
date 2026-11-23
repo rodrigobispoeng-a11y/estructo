@@ -1347,7 +1347,10 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
                      # furo inserido no editor (22/11/2026): y do topo da viga na elevação (m do documento)
                      "elevacao_topo": v.H * d.m,
                      "insercao": {"cobrimento": v.par.cobrimento, "estribo": v.par.phi_estribo / 1000.0,
-                                  "niveis_faces": [N_TEXTOS], "nivel_ferro": N_ELEVACAO, "nivel_copia": N_FERRO}}
+                                  "niveis_faces": [N_TEXTOS], "nivel_ferro": N_ELEVACAO, "nivel_copia": N_FERRO},
+                     # o furo não corta a armadura longitudinal (pedido de 23/11/2026): a maior bitola de cada face (mm)
+                     "phi_faces": {f: max([b.phi for b in arm.barras if b.face == f] or [v.par.phi_long])
+                                   for f in (am.SUPERIOR, am.INFERIOR)}}
     return doc
 
 
@@ -1372,6 +1375,16 @@ def furo_do_retangulo(doc, viga, furos_existentes, a, b, circular: bool = False)
         larg, alt, y1 = d, d, yc + d / 2
     if y1 > topo + 1e-9 or y1 - alt < topo - viga.h - 1e-9:
         raise ValueError("o furo sai da altura da viga")
+    # o furo não pode interromper a armadura longitudinal (pedido do Eng. Rodrigo, 23/11/2026; 13.2.5.1 d): a 1ª
+    # camada ocupa c + φt + φ a partir de cada face
+    ins, phis = ap.get("insercao") or {}, ap.get("phi_faces") or {}
+    if ins:
+        base = float(ins.get("cobrimento", 0.0)) + float(ins.get("estribo", 0.0))
+        for face, folga in (("superior", topo - y1), ("inferior", y1 - alt - (topo - viga.h))):
+            lim = base + float(phis.get(face, 0.0)) / 1000.0
+            if folga < lim - 1e-9:
+                raise ValueError(f"o furo corta a armadura longitudinal {face} (fica a {folga * 100:.1f} cm da face; "
+                                 f"a armadura ocupa {lim * 100:.1f} cm)".replace(".", ","))
     usados = {f.nome for f in furos_existentes}
     k = 1
     while f"F{k}" in usados:
@@ -1379,3 +1392,23 @@ def furo_do_retangulo(doc, viga, furos_existentes, a, b, circular: bool = False)
     return FuroViga(nome=f"F{k}", viga_id=viga.id, posicao=round((x0 + x1) / 2, 4),
                     formato="Circular" if circular else "Retangular", largura=round(larg, 4), altura=round(alt, 4),
                     referencia="Topo", distancia=round(topo - y1, 4))
+
+
+def retangulo_do_furo(doc, viga, furo) -> tuple[float, float, float, float]:
+    """(x0, y0, x1, y1) do furo na elevação do detalhe (m do documento), como o `furo_do_retangulo` o leu."""
+    topo = (doc.aplicacao or {}).get("elevacao_topo", viga.h)
+    a = furo.altura_efetiva()
+    y1 = topo - furo.profundidade_topo(viga.h)
+    return furo.posicao - furo.largura / 2, y1 - a, furo.posicao + furo.largura / 2, y1
+
+
+def furo_no_ponto(doc, viga, furos, ponto, margem: float = 0.05):
+    """O furo da viga cujo retângulo na elevação contém o ponto (com `margem`, m); o mais perto do centro."""
+    achados = []
+    for f in furos:
+        if f.viga_id != viga.id:
+            continue
+        x0, y0, x1, y1 = retangulo_do_furo(doc, viga, f)
+        if x0 - margem <= ponto[0] <= x1 + margem and y0 - margem <= ponto[1] <= y1 + margem:
+            achados.append((abs(ponto[0] - (x0 + x1) / 2) + abs(ponto[1] - (y0 + y1) / 2), f))
+    return min(achados, key=lambda t: t[0])[1] if achados else None

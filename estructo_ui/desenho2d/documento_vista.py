@@ -650,10 +650,11 @@ class VistaDocumento(VistaDesenho2D):
     def _passo(self, acao) -> None:
         """Roda um passo da ferramenta (clique, Enter, fechar), executa a diferença e volta ao Selecionar no fim."""
         f = self.ferramenta
+        recusa = None
         try:
             dif = acao(f)
         except cd.ComandoRecusado as erro:
-            self.comandoRecusado.emit(str(erro))
+            recusa = str(erro)
             dif = None
         if dif is not None:
             self.executar(dif)
@@ -661,6 +662,8 @@ class VistaDocumento(VistaDesenho2D):
             self.ativar_selecionar()
         else:
             self.pedidoMudou.emit(f.pedido)
+        if recusa is not None:           # depois do pedido, para a recusa ficar na barra (o pedido limpa a mensagem)
+            self.comandoRecusado.emit(recusa)
 
     def clicar_ponto(self, ponto) -> None:
         """Um ponto (m, já com snap) para a ferramenta ativa."""

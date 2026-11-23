@@ -2412,6 +2412,9 @@ class JanelaPrincipal(QMainWindow):
         viga = jel.nova_viga(pav, self.projeto.padroes_titulo)
         if ajustar is not None:
             ajustar(viga)
+        if len(viga.pontos) > 1:                       # 22/11/2026 21h25: lançada pela face, o eixo fica no CG
+            from estructo.modelo.comandos_modelador import levar_eixo_ao_cg
+            levar_eixo_ao_cg(viga)
         if not self._executar_dominio(criar(e, viga, pav.id)):
             return None
         if selecionar:

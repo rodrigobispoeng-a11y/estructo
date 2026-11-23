@@ -50,3 +50,13 @@ def test_muro_de_arrimo_pela_referencia_de_16_11():
     assert ct.texto_da_cota_na_tela("17x12 N6 C/12") == ct.VERDE
     assert ct.texto_da_cota_na_tela("250") == 0
     assert ct.aci_na_tela("viga", "Estribos na seção", "linha") == ct.MAGENTA      # a viga não muda
+
+
+def test_contorno_da_viga_branco_e_traco_da_faixa_verde():
+    """Eng. Rodrigo, 23/11/2026 12h42: o gabarito (a forma do elemento) branco na tela; a impressão não muda. Na viga o
+    contorno está no nível «Contorno, cotas e textos», que antes saía verde pelo «cotas» do nome. O traço de chamada
+    da faixa nesse nível, que passa pela ponta (2; 0) da faixa, segue verde; o que não passa, não."""
+    assert ct.aci_na_tela("viga", "Contorno, cotas e textos", "linha") == ct.BRANCO
+    assert ct.aci_na_tela("viga", "Contorno, cotas e textos", "cota") == ct.VERDE
+    assert ct.traco_de_faixa([(2.0, -0.1), (2.0, 0.1)], [(2.0, 0.0)], 0.025)
+    assert not ct.traco_de_faixa([(2.1, -0.1), (2.1, 0.1)], [(2.0, 0.0)], 0.025)

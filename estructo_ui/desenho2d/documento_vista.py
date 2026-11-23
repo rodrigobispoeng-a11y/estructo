@@ -196,7 +196,17 @@ class VistaDocumento(VistaDesenho2D):
             objeto = "hachura" if t == "Hachura" else "cota" if t.startswith("Cota") else \
                 "nivel" if t == "Nível" else "texto"
             return aci_na_tela(tipo, nome, objeto, getattr(o.anotacao, "texto", "") or "")
-        return aci_na_tela(tipo, nome, "linha")
+        aci = aci_na_tela(tipo, nome, "linha")
+        if "contorno" in nome.lower() and o.primitiva is not None and o.primitiva.pontos:
+            # no nível do contorno (branco), a faixa vazia e o traço de chamada das faixas seguem verdes
+            from estructo.desenho.cores_tela import VERDE, traco_de_faixa
+            if cd.pontas_da_faixa_vazia(o) is not None:
+                return VERDE
+            pontas = [tuple(map(float, q)) for x in self.doc.objetos if x.ferro is not None and x.ferro.faixa
+                      for q in x.ferro.faixa[:2]]
+            if pontas and traco_de_faixa(o.primitiva.pontos, pontas, cd.LEADER_TOLERANCIA_MM * self.doc.escala / 1000):
+                return VERDE
+        return aci
 
     def __init__(self, doc: dd.DocumentoDesenho | None = None, parent=None) -> None:
         super().__init__(parent)

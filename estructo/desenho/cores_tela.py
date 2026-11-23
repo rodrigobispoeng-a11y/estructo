@@ -82,6 +82,10 @@ def aci_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str, texto: str = 
             return VERDE
         return BRANCO
     # linhas e polilinhas
+    if _tem(n, "contorno"):
+        # o gabarito, a forma do elemento, branco na tela (Eng. Rodrigo, 23/11/2026 12h42; antes saía verde pelo nome
+        # «Contorno, cotas e textos» da viga); os traços da faixa nesse nível, verdes: `cor_da_linha_no_contorno`
+        return BRANCO
     if _tem(n, "lastro", "magro"):
         return VERMELHO                                 # o lastro sob a sapata (S2)
     if _tem(n, "cota", "distribui"):
@@ -135,3 +139,18 @@ def so_na_prancha(tipo_aplicacao: str, nome_nivel: str, e_tabela: bool) -> bool:
     if not (tipo_aplicacao or "").strip():
         return False
     return e_tabela or (nome_nivel or "").strip().lower().startswith("nota")
+
+
+def traco_de_faixa(pontos, pontas_das_faixas, tolerancia: float) -> bool:
+    """A linha (pontos, m) passa por uma ponta de faixa de distribuição (o traço de chamada da faixa, que fica verde
+    mesmo no nível do contorno)."""
+    import math
+    pts = [tuple(map(float, q)) for q in pontos]
+    for a, b in zip(pts, pts[1:]):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        m2 = dx * dx + dy * dy
+        for p in pontas_das_faixas:
+            t = 0.0 if m2 <= 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / m2))
+            if math.dist(p, (a[0] + t * dx, a[1] + t * dy)) <= tolerancia:
+                return True
+    return False

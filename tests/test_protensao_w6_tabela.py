@@ -64,7 +64,7 @@ def protendida():
 
 def test_linha_do_cabo_da_viga_detalhada(protendida):
     """Uma ancoragem por cordoalha em cada ponta (ativa no início, passiva no fim, o padrão do VigaCalc); comprimento
-    médio = comprimento desenvolvido entre as faces + 0,40 m da ponta ativa; alongamento só na ponta ativa, entre o
+    médio = comprimento desenvolvido entre as faces + 0,90 m da ponta ativa (decisão de 23/11/2026); alongamento só na ponta ativa, entre o
     do cabo reto (Hooke com Pi) e o da força mínima."""
     *_, vp, doc = protendida
     (d,) = doc.aplicacao["protensao"]["tabela"]

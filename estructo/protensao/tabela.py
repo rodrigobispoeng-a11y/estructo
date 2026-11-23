@@ -6,9 +6,9 @@ intermediárias (I), alongamento na ponta inicial e na final; e o resumo de prot
 peso, peso + 4 % e as ancoragens). O desenho segue o módulo único das tabelas da família (`tabela_aco`): largura de
 110 mm, linhas de 3,5 mm, cabeçalho e títulos com 2,5 mm e valores com 2,0 mm, em Romans, centralizados na coluna.
 
-Hipóteses (D-533, adotadas e marcadas como tal):
+Hipóteses (D-533; a ponta para protensão já decidida):
 - comprimento de cada cordoalha = comprimento desenvolvido da camada entre as faces + `PONTA_PROTENSAO` em cada ponta
-  ativa (a «ponta para protensão» > 40 cm do detalhe genérico das ancoragens do escritório);
+  ativa (decidido pelo Eng. Rodrigo em 23/11/2026: 0,90 m; D-533);
 - alongamento teórico de cada ponta ativa = ∫ P(x) dx / (Ep · Ap), com a força após o atrito e antes da acomodação das
   cunhas (NBR 6118:2023, 9.6.3.3.2.2: P(x) = Pi · e^−(μ·Σα + k·x)), até o ponto em que a força da outra ponta passa a
   governar (protensão nas duas pontas);
@@ -23,7 +23,7 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 
-PONTA_PROTENSAO = 0.40          # m por ponta ativa (hipótese D-533)
+PONTA_PROTENSAO = 0.90          # m por ponta ativa (Eng. Rodrigo, 23/11/2026, D-533)
 MASSA_LINEAR = {12.7: 0.890}    # kgf/m, monocordoalha engraxada (hipótese D-533)
 ACRESCIMO_PESO = 0.04           # «kgf+4%» do resumo do TQS
 TIPO = "Monocordoalhas não aderentes"

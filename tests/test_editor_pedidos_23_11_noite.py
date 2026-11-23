@@ -248,3 +248,23 @@ def test_escala_vai_para_a_vista_da_folha():
 
     from estructo.desenho import folha as fo
     assert "int(escala or doc.escala)" in inspect.getsource(fo.inserir_vista)
+
+
+def test_formas_travadas_capturaveis_ao_desenhar(qtbot):
+    """Pedido de 23/11/2026 19h46: a forma num nível travado não se seleciona, mas captura ao desenhar: com a Linha em
+    andamento, o ponto perto do meio da face (travada) cai sobre ela (mais próximo) ou no meio dela."""
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    from estructo_ui.desenho2d.documento_vista import VistaDocumento
+    doc = dd.DocumentoDesenho(niveis=[dd.NivelDesenho(1, "Desenho"), dd.NivelDesenho(2, "Vigas", travado=True)])
+    doc.objetos.append(dd.ObjetoDesenho(2, Primitiva("Linha", [(0.0, 0.0), (10.0, 0.0)]), id="FACE"))
+    v = VistaDocumento(doc)
+    qtbot.addWidget(v)
+    v.resize(800, 600)
+    v.show()
+    v.enquadrar()
+    raio = v.raio_snap_px / v._escala
+    perto = (3.0, 0.3 * raio)
+    assert "FACE" not in {o.id for o in doc.editaveis()}                       # travada: a seleção não pega
+    assert v.iniciar_ferramenta("Linha")
+    ponto, snap = v.capturar(perto, v.referencias_perto(perto), None)
+    assert snap is not None and ponto[1] == pytest.approx(0.0)

@@ -1132,6 +1132,17 @@ class VistaDocumento(VistaDesenho2D):
         self.snaps_ligados = set(self.snaps_ligados) ^ {"Ortogonal"}
         self.snapsMudaram.emit(set(self.snaps_ligados))
 
+    # pedido do Eng. Rodrigo (23/11/2026 19h46): as formas do desenho, mesmo travadas (não selecionáveis), são
+    # capturáveis ao inserir linhas, hachuras, cotas e ferros; como no modelador (22/11/2026 20h48), com uma ferramenta
+    # em andamento o meio, a perpendicular e o ponto mais próximo de qualquer lado entram além das capturas ligadas
+    SNAPS_NAS_FORMAS = frozenset({"Ponto médio", "Perpendicular", "Mais próximo"})
+
+    def snaps_ativos(self) -> set[str]:
+        ativos = set(self.snaps_ligados)
+        if self.ferramenta is not None:
+            ativos |= self.SNAPS_NAS_FORMAS
+        return ativos
+
     def referencias_perto(self, cursor):
         """Referências dos objetos cuja caixa fica a até o raio de snap do cursor, mais as temporárias (P.1e3)."""
         r = self.raio_snap_px / self._escala

@@ -156,3 +156,14 @@ def test_placas_que_nao_cabem_saem_so_com_a_passiva_e_o_motivo():
     pp.processar_protendidas(proj, ed, proc)
     doc = pdes.documento(proc.vigas[v.id], v)
     assert "não cabem" in doc.aplicacao["protensao"]["erro"]
+
+
+def test_detalhamento_do_modelo_sai_com_os_cabos():
+    """O detalhamento das vigas do modelo (o mesmo do processamento global e da emissão) usa o documento da
+    protendida para a viga marcada."""
+    from estructo.aplicacoes import vigas_do_modelo as vm
+    proj, ed, ter, v = _caso()
+    v.b = 0.35
+    docs, _avisos = vm.documentos(proj, ed)
+    (doc,) = [d for d in docs if d.pavimento_id == ter.id]
+    assert doc.aplicacao["protensao"]["objetos_cabos"]

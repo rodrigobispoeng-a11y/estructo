@@ -42,7 +42,15 @@ def documentos(projeto, edificio, grelhas=None) -> tuple[list, list[str]]:
             if not vp.ok:
                 avisos.append(f"{pav.nome} {vp.nome}: não dimensionada ({vp.erro})")
                 continue
-            doc = vd.documento(vp.dimensionamento, vp.armacao, vp.nome, estribos_no_gabarito=gabarito)
+            if getattr(vp, "protensao", None) is not None:     # viga protendida: passiva + cabos (W.6, 23/11/2026)
+                from estructo.protensao import desenho as pdes
+                viga = next((v for v in pav.vigas if v.id == vp.viga_id), None)
+                doc = pdes.documento(vp, viga, estribos_no_gabarito=gabarito)
+                if "erro" in doc.aplicacao.get(pdes.CHAVE_APLICACAO, {}):
+                    avisos.append(f"{pav.nome} {vp.nome}: cabos sem detalhe "
+                                  f"({doc.aplicacao[pdes.CHAVE_APLICACAO]['erro']})")
+            else:
+                doc = vd.documento(vp.dimensionamento, vp.armacao, vp.nome, estribos_no_gabarito=gabarito)
             doc.pavimento_id = pav.id
             docs.append(doc)
             avisos += [f"{pav.nome} {vp.nome}: {a}" for a in vp.avisos]

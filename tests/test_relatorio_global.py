@@ -34,7 +34,10 @@ def _resultado(ed):
     r.avisos_detalhes = ["Lajes maciças e treliçadas (esforços da grelha do pavimento): Cobertura L3: não detalhada "
                          "(laje nervurada fica para a L.10)",
                          "Vigas (esforços da grelha do pavimento): Térreo V1: Vão 1: As calculada (0,65 cm²) menor que "
-                         "As,min (0,90 cm²): adotada As,min."]
+                         "As,min (0,90 cm²): adotada As,min.",
+                         # o mesmo elemento já listado como erro não se repete como «sem dimensionamento»
+                         "Sapatas e vigas alavanca: VA1: sem o dimensionamento (bw < ap1 + 5 cm); sai com a armação "
+                         "de partida"]
     return r
 
 
@@ -51,6 +54,7 @@ def test_lista_todo_elemento_que_nao_fechou():
     assert ("Sapatas", "Edifício", "VA1") in erros
     sem = [o for o in oc if o.gravidade == rg.SEM_DIMENSIONAMENTO]
     assert [(o.etapa, o.local, o.elemento) for o in sem] == [("Lajes maciças e treliçadas", "Cobertura", "L3")]
+    assert sem[0].mensagem == "não detalhada (laje nervurada fica para a L.10)"     # local e elemento em colunas
     aviso = next(o for o in oc if o.gravidade == rg.AVISO)
     assert (aviso.etapa, aviso.local, aviso.elemento) == ("Vigas", "Térreo", "V1")
     # ordem: erros, depois sem dimensionamento, depois avisos

@@ -74,8 +74,16 @@ def ocorrencias(edificio, r) -> list[Ocorrencia]:
     if r.blocos is not None:
         for b in r.blocos.blocos.values():
             if not b.ok:
+                motivo = b.erro
+                if not motivo:
+                    try:      # os ERROS da Central do bloco (estaca acima da admissível, treliça, nós, ancoragem)
+                        from estructo import avisos as av
+                        motivo = "; ".join(f"{a.codigo} {a.mensagem}" for a in b.avisos_central()
+                                           if a.gravidade in (av.ERRO, av.ERRO_GRAVE))
+                    except Exception:                 # noqa: BLE001 (o motivo é só texto; o erro já está listado)
+                        motivo = ""
                 add(ERRO, "Blocos", nomes.get(getattr(b, "pavimento_id", ""), ""), b.nome,
-                    b.erro or "o bloco não atende (ver Central)")
+                    motivo or "o bloco não atende (ver Central)")
     muros = {m.id: (m.nome, p.nome) for p in edificio.pavimentos for m in getattr(p, "muros", None) or []}
     for muro_id, res in r.muros.items():
         if res.erro:
@@ -87,6 +95,13 @@ def ocorrencias(edificio, r) -> list[Ocorrencia]:
         resto = resto or a
         g = SEM_DIMENSIONAMENTO if any(t in resto for t in _SEM_CALCULO) else AVISO
         local, elemento = _local_e_elemento(resto, nomes.values())
+        if elemento and g == SEM_DIMENSIONAMENTO and any(o.gravidade == ERRO and o.elemento == elemento
+                                                          for o in saida):
+            continue                          # o mesmo elemento já está nos erros, com o motivo
+        if elemento:                          # «Tipo L3: não detalhada» → «não detalhada» (local e elemento à parte)
+            cabeca = f"{local} {elemento}:" if local else f"{elemento}:"
+            if resto.startswith(cabeca):
+                resto = resto[len(cabeca):].strip()
         add(g, etapa, local, elemento, resto)
     chave = {g: k for k, g in enumerate(ORDEM_GRAVIDADE)}
     return sorted(saida, key=lambda o: (chave[o.gravidade], o.etapa, o.local, o.elemento))

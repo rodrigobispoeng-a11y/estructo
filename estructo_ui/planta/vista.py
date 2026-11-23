@@ -994,7 +994,11 @@ class VistaPlanta(VistaDesenho2D):
         o desenho fica como está."""
         if diferenca is not None and self.edificio is not None and self.pavimento_ativo and not self.ids_dos_cortes():
             entradas = (*diferenca.criados, *diferenca.alterados, *diferenca.apagados)
-            if entradas and all(e.tipo in self.TIPOS_SO_FIGURAS for e in entradas):
+            # 23/11/2026: carga da laje ou da viga mudou (lançar, mover, editar, apagar): as figuras saem iguais, mas
+            # o desenho das cargas não
+            cargas = any({"cargas", "cargas_lineares"} & set(diferenca.campos_alterados(e.id))
+                         for e in diferenca.alterados)
+            if entradas and not cargas and all(e.tipo in self.TIPOS_SO_FIGURAS for e in entradas):
                 figuras = self._figuras_do_pavimento()
                 if figuras == self.figuras:
                     return
@@ -1059,7 +1063,8 @@ class VistaPlanta(VistaDesenho2D):
                       | self.ids_dos_cortes()
                       | {d.id for d in self._desenhos_do_pavimento()}
                       | {o.id for o in self._volumetria_do_pavimento()}
-                      | {x.id for x in self._eixos_visiveis()})
+                      | {x.id for x in self._eixos_visiveis()}
+                      | self.ids_das_cargas())          # 23/11/2026: as cargas se escolhem como os elementos
         self.selecao = frozenset(i for i in self.selecao if i in existentes or not self.figuras)
         self.referencias = self._referencias_com_linhas()
         self._encontros_guardados = None             # J.2c: recalculados só depois de redesenhar
@@ -2295,6 +2300,18 @@ class VistaPlanta(VistaDesenho2D):
         pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
         return {c.id for c in (*(pav.cortes if pav else ()), *self.edificio.cortes)}
 
+    LISTAS_DE_CARGAS = ("cargas_pontuais", "impactos_pilar", "cargas_reservatorio", "cargas_cobertura")
+
+    def ids_das_cargas(self) -> set[str]:
+        """IDs das cargas da planta ativa que se escolhem (as soltas e as de dentro da laje e da viga)."""
+        if self.edificio is None or not self._cargas_visiveis():
+            return set()
+        pav = self._pavimento_ativo_obj()
+        if pav is None:
+            return set()
+        from estructo.modelo import cargas_internas as ci
+        return {c.id for nome in self.LISTAS_DE_CARGAS for c in getattr(pav, nome, ())} | set(ci.ids_do_pavimento(pav))
+
     def elementos_escolhidos(self) -> frozenset[str]:
         """A seleção sem os cortes (J.1h): o que Mover e Copiar levam."""
         return self.selecao - self.ids_dos_cortes()
@@ -2951,6 +2968,8 @@ class VistaPlanta(VistaDesenho2D):
         from estructo.modelo.enchimentos import objeto_da_laje
         if objeto_da_laje(ident) is not None:           # P.14: cubeta e vigotas justapostas seguem o filtro das lajes
             return bool({"Cubeta", "Laje"} & set(self.filtro_tipos))
+        if "#carga:" in ident:                          # 23/11/2026: carga de dentro da laje ou da viga
+            return bool({"Carga", "Laje", "Viga"} & set(self.filtro_tipos))
         try:
             return localizar(self.edificio, ident)[0] in self.filtro_tipos
         except ComandoRecusado:
@@ -4051,6 +4070,7 @@ class VistaPlanta(VistaDesenho2D):
         ids = self.selecao if ids is None else ids
         contornos = [c for f in self.figuras if f.camada == "ativo" and f.elemento_id in ids for c in f.contornos]
         hachuras = {d.id: d.pontos for d in self._desenhos_visiveis() if d.tipo == "Hachura" and d.id in ids}
+        hachuras.update(self._geometria_das_cargas(ids))  # 23/11/2026: parede e região seguem o mouse com a forma
         for ident, itens in getattr(self, "itens_desenho", {}).items():   # J.3h: a caixa do texto ou do símbolo
             if ident in hachuras:                       # 22/11/2026: a hachura segue o mouse com o próprio contorno
                 contornos.append([tuple(q) for q in hachuras[ident]])
@@ -4062,6 +4082,25 @@ class VistaPlanta(VistaDesenho2D):
                 contornos.append([(r.left(), r.top()), (r.right(), r.top()), (r.right(), r.bottom()),
                                   (r.left(), r.bottom())])
         return contornos
+
+    def _geometria_das_cargas(self, ids) -> dict:
+        """{ID: pontos} das paredes e regiões de carga escolhidas (as que andam com o Mover)."""
+        from estructo.modelo import cargas_internas as ci
+        saida = {}
+        if self.edificio is None:
+            return saida
+        for ident in ids:
+            partes = ci.carga_do_id(ident)
+            if partes is None:
+                continue
+            try:
+                _pav, _dono, lista, _ks, cargas = ci.localizar(self.edificio, ident)
+            except Exception:                           # noqa: BLE001 - ID velho na seleção: fica de fora
+                continue
+            pts = cargas[0].pontos if lista == "cargas_lineares" else getattr(cargas[0], "regiao", None)
+            if pts:
+                saida[ident] = [tuple(map(float, q)) for q in pts]
+        return saida
 
     def _iniciar_comando_de_ponto(self, comando: str) -> None:
         self.auxiliar, self.pontos_auxiliares, self.referencia = None, [], None   # revisor m1 (J.3d)
@@ -4379,16 +4418,22 @@ class VistaPlanta(VistaDesenho2D):
         dois círculos com as componentes na carga pontual. Só no modelador (o modelo de vista «Fôrmas» não mostra
         cargas). A carga pontual vai em `itens_desenho` (o clique escolhe, a seleção pinta, Mover leva)."""
         from estructo.desenho import cargas_planta as cp
+        from estructo.modelo import cargas_internas as ci
         if not self._cargas_visiveis():
             return
         pav = self._pavimento_ativo_obj()
         if pav is None:
             return
         cores = CORES_CARGAS[self.fundo_e_escuro()]
+
+        def escolhivel(item, sid: str, textos) -> None:
+            """23/11/2026: a carga de dentro da laje ou da viga se escolhe, pinta, arrasta e apaga como as soltas."""
+            item.setData(4, sid)
+            self.itens_desenho[sid] = [item, *[t for t in textos if t is not None]]
         mm = lambda v: pl.altura_no_modelo(v, self.escala_vista)       # noqa: E731
         for laje in pav.lajes:
             inteiras = [c for c in laje.cargas if not getattr(c, "regiao", None)]
-            for c in laje.cargas:                       # D-468: região com contorno tracejado, véu e «CD» no centroide
+            for k, c in enumerate(laje.cargas):         # D-468: região com contorno tracejado, véu e «CD» no centroide
                 if getattr(c, "regiao", None) and len(c.regiao) >= 3:
                     pts = [tuple(map(float, q)) for q in c.regiao]
                     item = QGraphicsPolygonItem(QPolygonF([QPointF(*q) for q in pts]))
@@ -4404,8 +4449,9 @@ class VistaPlanta(VistaDesenho2D):
                     # junto do vértice de cima mais à esquerda, por dentro (longe do título da laje, no centro)
                     folga = mm(cp.ALTURA_TEXTO_MM)
                     topo = min(pts, key=lambda q: (-round(q[1], 6), q[0]))
-                    self._texto_carga(cp.rotulo_area([c]), (topo[0] + 0.5 * folga, topo[1] - 1.2 * folga), 0.0,
-                                      cores["texto"], item, alinhar="esquerda")
+                    texto = self._texto_carga(cp.rotulo_area([c]), (topo[0] + 0.5 * folga, topo[1] - 1.2 * folga),
+                                              0.0, cores["texto"], item, alinhar="esquerda")
+                    escolhivel(item, ci.id_da_carga(laje.id, "cargas", k), [texto])
             if inteiras and len(laje.contorno) >= 3:
                 xs, ys = [q[0] for q in laje.contorno], [q[1] for q in laje.contorno]
                 folga = mm(cp.ALTURA_TEXTO_MM)
@@ -4417,8 +4463,11 @@ class VistaPlanta(VistaDesenho2D):
                     raiz.setData(1, "carga_area")
                     raiz.setZValue(Z_ROTULO - 0.6)
                     self.cena.addItem(raiz)
-                    self._texto_carga(cp.rotulo_area(inteiras), ponto, 0.0, cores["texto"], raiz, alinhar=alinhar)
-            for c in getattr(laje, "cargas_lineares", ()) or ():
+                    texto = self._texto_carga(cp.rotulo_area(inteiras), ponto, 0.0, cores["texto"], raiz,
+                                              alinhar=alinhar)
+                    escolhivel(raiz, ci.id_da_carga(laje.id, "cargas", [k for k, c in enumerate(laje.cargas)
+                                                                           if not getattr(c, "regiao", None)]), [texto])
+            for k, c in enumerate(getattr(laje, "cargas_lineares", ()) or ()):
                 pts = [tuple(map(float, q)) for q in c.pontos]
                 if len(pts) < 2:
                     continue
@@ -4437,17 +4486,19 @@ class VistaPlanta(VistaDesenho2D):
                 self.cena.addItem(item)
                 a, b = cp.trecho_mais_longo(pts)
                 meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-                self._texto_carga(cp.rotulo_linear([c]), meio, cp.angulo_legivel(a, b), cores["texto"], item)
+                texto = self._texto_carga(cp.rotulo_linear([c]), meio, cp.angulo_legivel(a, b), cores["texto"], item)
+                escolhivel(item, ci.id_da_carga(laje.id, "cargas_lineares", k), [texto])
         eixos = {f.elemento_id: (f.eixo_centroide or f.eixo) for f in self.figuras
                  if f.camada == "ativo" and f.tipo == "Viga"}
         for viga in pav.vigas:
             inteiras = [c for c in viga.cargas if getattr(c, "trecho", None) is None]
             # D-467: a carga do trecho tem o retângulo e o «CL» só no trecho (pelo eixo do lançamento)
-            grupos = [([tuple(map(float, q)) for q in eixos.get(viga.id, ())], inteiras)] if inteiras else []
-            grupos += [(cp.subpolilinha(viga.pontos, *c.trecho), [c]) for c in viga.cargas
+            ks = [k for k, c in enumerate(viga.cargas) if getattr(c, "trecho", None) is None]
+            grupos = [([tuple(map(float, q)) for q in eixos.get(viga.id, ())], inteiras, ks)] if inteiras else []
+            grupos += [(cp.subpolilinha(viga.pontos, *c.trecho), [c], [k]) for k, c in enumerate(viga.cargas)
                        if getattr(c, "trecho", None) is not None]
             meia = float(viga.b) * (0.5 - cp.RECUO_VIGA)
-            for pts, cargas in grupos:
+            for pts, cargas, ks in grupos:
                 if len(pts) < 2:
                     continue
                 caminho = QPainterPath()
@@ -4465,7 +4516,9 @@ class VistaPlanta(VistaDesenho2D):
                 self.cena.addItem(item)
                 a, b = cp.trecho_mais_longo(pts)
                 meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-                self._texto_carga(cp.rotulo_linear(cargas), meio, cp.angulo_legivel(a, b), cores["texto"], item)
+                texto = self._texto_carga(cp.rotulo_linear(cargas), meio, cp.angulo_legivel(a, b), cores["texto"],
+                                          item)
+                escolhivel(item, ci.id_da_carga(viga.id, "cargas", ks), [texto])
         for c in getattr(pav, "cargas_pontuais", ()):
             if not c.pontos:
                 continue

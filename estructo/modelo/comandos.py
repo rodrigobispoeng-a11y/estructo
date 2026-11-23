@@ -598,7 +598,7 @@ def lajes_presas(edificio, ids: Iterable[str]) -> list[str]:
     sel = set(ids)
     presas = []
     for ident in dict.fromkeys(ids):
-        if "#cubeta:" in ident or "#justaposta:" in ident:   # P.14: anda dentro da laje, não a laje
+        if "#cubeta:" in ident or "#justaposta:" in ident or "#carga:" in ident:   # P.14: anda dentro do dono
             continue
         tipo, _, _, obj = localizar(edificio, ident)
         if tipo == "Laje" and obj.vigas_contorno and not set(obj.vigas_contorno) <= sel:
@@ -696,7 +696,9 @@ def _transladar_linha_da_cota(cota, dx: float, dy: float) -> None:
 
 
 def mover(edificio, ids: Iterable[str], dx: float, dy: float) -> Diferenca:
+    from estructo.modelo import cargas_internas as ci
     from estructo.modelo import enchimentos as en
+    internas, ids = ci.separar(ids)                # 23/11/2026: paredes e regiões de carga andam dentro da laje
     cubetas, ids = en.separar(ids)                 # P.14: cubetas da nervurada (vazios da laje) andam na laje
     alterados = []
     todos, so_linha = grupo_de_mover(edificio, ids) if ids else ([], set())
@@ -710,6 +712,7 @@ def mover(edificio, ids: Iterable[str], dx: float, dy: float) -> Diferenca:
             _excecoes_junto(depois, lambda o: _transladar(o, dx, dy))
         alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
     alterados += en.entradas_mover(edificio, cubetas, dx, dy, fora=[e.id for e in alterados])
+    alterados += ci.entradas_mover(edificio, internas, dx, dy, fora=[e.id for e in alterados])
     return Diferenca(f"Mover {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
 
 
@@ -1860,7 +1863,9 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
     """Apaga os elementos. Se outro elemento depende de um apagado (viga apoiada, laje contornada,
     abertura hospedada), recusa, a não ser com `propagar`: aí as referências saem dos dependentes
     (alterados) e as aberturas de uma laje apagada são apagadas junto."""
+    from estructo.modelo import cargas_internas as ci
     from estructo.modelo import enchimentos as en
+    internas, ids = ci.separar(ids)                # 23/11/2026: a carga sai do dono; o dono fica
     cubetas, alvo = en.separar(ids)                # P.14: a cubeta sai da laje; a laje fica
     if propagar:
         for ident in list(alvo):
@@ -1886,7 +1891,8 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
             depois.pilares = [i for i in depois.pilares if i not in conjunto]
         alterados.append(Entrada(dep.id, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
     alterados += en.entradas_apagar(edificio, cubetas, fora=list(conjunto) + [e.id for e in alterados])
-    n = len(apagados) + sum(1 for _ in cubetas)
+    alterados += ci.entradas_apagar(edificio, internas, fora=list(conjunto) + [e.id for e in alterados])
+    n = len(apagados) + len(cubetas) + len(internas)
     return Diferenca(f"Apagar {n} elemento(s)", edificio.id, alterados=tuple(alterados), apagados=tuple(apagados))
 
 

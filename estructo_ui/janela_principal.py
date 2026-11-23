@@ -168,6 +168,16 @@ class JustapostasLaje:
         self.nome = f"{laje.nome}-VJ{indice + 1}"
 
 
+class CargaInternaPlanta:
+    """23/11/2026: carga que mora numa lista da laje ou da viga (adicional, região, parede, carga na viga), escolhida
+    na planta pelo ID derivado (`cargas_internas.id_da_carga`)."""
+
+    def __init__(self, ident: str, dono, lista: str, indices, cargas) -> None:
+        from estructo.modelo import cargas_internas as ci
+        self.id, self.dono, self.lista, self.indices, self.cargas = ident, dono, lista, tuple(indices), list(cargas)
+        self.nome = ci.nome_da_carga(dono, lista, self.cargas[0]) if self.cargas else dono.nome
+
+
 class CubetaLaje:
     """P.14: cubeta (ou bloco de enchimento) escolhida na planta: é um vazio da laje, não elemento da árvore."""
 
@@ -1727,7 +1737,16 @@ class JanelaPrincipal(QMainWindow):
         return None, None
 
     def _elemento_fora_da_arvore(self, ident: str):
+        from estructo.modelo import cargas_internas as ci
         from estructo.modelo.enchimentos import cubeta_do_id, justaposta_do_id
+        if ci.carga_do_id(ident) is not None:          # 23/11/2026: carga de dentro da laje ou da viga
+            for e in self.projeto.edificios if self.projeto else ():
+                try:
+                    _pav, dono, lista, ks, cargas = ci.localizar(e, ident)
+                except ComandoRecusado:
+                    continue
+                return CargaInternaPlanta(ident, dono, lista, ks, cargas)
+            return None
         grupo = justaposta_do_id(ident)
         if grupo is not None:                          # P.14e: vigotas justapostas da treliçada
             laje = self._elemento_fora_da_arvore(grupo[0])
@@ -1749,7 +1768,9 @@ class JanelaPrincipal(QMainWindow):
             for pav in e.pavimentos:
                 for lista in (pav.lajes, pav.aberturas, pav.bordos, pav.desenhos, pav.furos_viga, pav.volumetria,
                               pav.escadas, pav.blocos, pav.muros, pav.sapatas, pav.vigas_alavanca,
-                              pav.cortinas, pav.sondagens):   # P.6i2, P.6h1, P.17f
+                              pav.cortinas, pav.sondagens,    # P.6i2, P.6h1, P.17f
+                              pav.cargas_pontuais, pav.impactos_pilar, pav.cargas_reservatorio,
+                              pav.cargas_cobertura):          # 23/11/2026: as cargas soltas se escolhem
                     obj = next((o for o in lista if o.id == ident), None)
                     if obj is not None:
                         return obj
@@ -1844,6 +1865,13 @@ class JanelaPrincipal(QMainWindow):
             titulo = o.nome if len(objetos) == 1 else f"{len(objetos)} cubetas"
             self.inspector.mostrar(jel.DESCRICAO_CUBETA, [jel.AtributosCubeta(c.laje, c.indice) for c in objetos],
                                    titulo)
+            return
+        from estructo.modelo.elementos import CargaCobertura, CargaPontual, CargaReservatorio, ImpactoPilar
+        if objetos and all(isinstance(o, (CargaInternaPlanta, CargaPontual, CargaCobertura, CargaReservatorio,
+                                          ImpactoPilar)) for o in objetos):     # 23/11/2026
+            titulo = objetos[0].nome if len(objetos) == 1 else f"{len(objetos)} cargas"
+            self.inspector.limpar(titulo, "Carga: dois cliques editam; arraste ou Mover leva; Delete apaga; Ctrl+Z "
+                                          "desfaz. A carga da laje inteira e a da viga seguem o elemento.")
             return
         if objetos and all(isinstance(o, CortePlanta) for o in objetos):
             titulo = f"Corte {objetos[0].titulo}" if len(objetos) == 1 else f"{len(objetos)} cortes"
@@ -4226,11 +4254,13 @@ class JanelaPrincipal(QMainWindow):
                   if getattr(dados, k) != getattr(carga, k)}
         return not campos or self._executar_dominio(cm.alterar(e, ident, **campos))
 
-    def perguntar_carga_linear(self, titulo: str, onde: str = ""):
-        """Gancho para os testes: a janela da carga linear (D-467); (natureza, valor, descrição, origem, caso) ou None."""
+    def perguntar_carga_linear(self, titulo: str, onde: str = "", editando=None):
+        """Gancho para os testes: a janela da carga linear (D-467); (natureza, valor, descrição, origem, caso) ou None.
+        `editando`: a carga lançada que a janela abre preenchida (23/11/2026)."""
         from estructo_ui.janelas.carga_linear import JanelaCargaLinear
         janela = JanelaCargaLinear(self._edificio_de_trabalho(), self.projeto.perfil_unidades, self, titulo, onde,
-                                   getattr(self, "_ultima_linear", None))
+                                   editando if editando is not None else getattr(self, "_ultima_linear", None),
+                                   editando is not None)
         return janela.carga() if janela.exec() == JanelaCargaLinear.DialogCode.Accepted else None
 
     def criar_parede_laje(self, planta, pontos) -> bool:
@@ -4308,11 +4338,48 @@ class JanelaPrincipal(QMainWindow):
         nova = CargaAplicada(natureza, valor, texto, origem, caso, (s0, s1))
         return self._executar_dominio(cm.alterar(e, viga.id, cargas=[*viga.cargas, nova]))
 
-    def perguntar_carga_area(self, titulo: str, onde: str = ""):
-        """Gancho para os testes: a janela da carga por área (D-468); (natureza, valor, descrição, caso) ou None."""
+    def editar_carga_interna(self, ident: str) -> bool:
+        """23/11/2026: dois cliques numa carga de dentro da laje ou da viga abrem a janela dela, preenchida; OK grava
+        pelo `alterar` do dono (Ctrl+Z desfaz). A posição (pontos, região, trecho) fica; muda-se pelo arrasto."""
+        import dataclasses
+        from estructo.modelo import cargas_internas as ci
+        from estructo.modelo import comandos as cm
+        e = self._edificio_de_trabalho()
+        try:
+            _pav, dono, lista, _ks, cargas = ci.localizar(e, ident)
+        except cm.ComandoRecusado:
+            return False
+        atual = cargas[0]
+        nome = ci.nome_da_carga(dono, lista, atual)
+        linear = lista == "cargas_lineares" or type(dono).__name__ == "Viga"
+        onde = f"{dono.nome}: {len(cargas)} cargas juntas; a janela edita a primeira" if len(cargas) > 1 else ""
+        dados = (self.perguntar_carga_linear if linear else self.perguntar_carga_area)(
+            nome[:1].upper() + nome[1:], onde, editando=atual)     # a janela abre com os valores da carga
+        if dados is None:
+            return False
+        if linear:
+            natureza, valor, texto, origem, caso = dados
+        else:
+            natureza, valor, texto, caso = dados
+            mesma = (natureza, valor) == (atual.natureza, atual.valor)
+            origem = atual.origem if mesma else None  # a janela da área não traz a origem: fica se o valor ficou
+        nova = dataclasses.replace(atual, natureza=natureza, valor=valor, descricao=texto, origem=origem, caso=caso)
+        if nova == atual:
+            return True
+        try:
+            dif = ci.substituir(e, ident, [nova, *cargas[1:]])
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+        return self._executar_dominio(dif)
+
+    def perguntar_carga_area(self, titulo: str, onde: str = "", editando=None):
+        """Gancho para os testes: a janela da carga por área (D-468); (natureza, valor, descrição, caso) ou None.
+        `editando`: a carga lançada que a janela abre preenchida (23/11/2026)."""
         from estructo_ui.janelas.carga_area import JanelaCargaArea
         janela = JanelaCargaArea(self._edificio_de_trabalho(), self.projeto.perfil_unidades, self, titulo, onde,
-                                 getattr(self, "_ultima_area", None))
+                                 editando if editando is not None else getattr(self, "_ultima_area", None),
+                                 editando is not None)
         return janela.carga() if janela.exec() == JanelaCargaArea.DialogCode.Accepted else None
 
     def _laje_no_ponto(self, planta, ponto):
@@ -5547,6 +5614,9 @@ class JanelaPrincipal(QMainWindow):
         if type(obj).__name__ == "CargaReservatorio":
             self.editar_reservatorio(ident)              # D-470
             return
+        if isinstance(obj, CargaInternaPlanta):
+            self.editar_carga_interna(ident)             # 23/11/2026: parede, região, adicional, carga na viga
+            return
         if getattr(obj, "tipo", None) in TIPOS_COM_TEXTO and hasattr(obj, "texto"):
             self.abrir_caixa_texto(ident)
             return
@@ -5702,7 +5772,7 @@ class JanelaPrincipal(QMainWindow):
             return self.apagar_selecao() if resto else True
         existentes = []
         for ident in ids:
-            if "#cubeta:" in ident or "#justaposta:" in ident:   # P.14: objeto da laje: sai só ele
+            if "#cubeta:" in ident or "#justaposta:" in ident or "#carga:" in ident:   # P.14 e cargas: sai só ele
                 existentes.append(ident)
                 continue
             try:

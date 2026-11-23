@@ -502,6 +502,68 @@ def juntar_formas(fa, fb):
     return comeco + final, [int(ini[2][0]), int(fim[2][1])]
 
 
+TEXTO_PERTO_MM = 8.0       # mm de papel: o texto do conjunto até essa distância do croqui é a descrição dele
+
+
+def _textos_da_descricao(doc, obj) -> list:
+    """Os textos soltos que descrevem o ferro `obj` no croqui (chamada «2 N1 ø 16 C=154» e os valores dos trechos): os
+    do conjunto dele perto do eixo; num documento sem conjunto (gravado antes de 23/11/2026), as palavras da linha que
+    tem «N<marca>» perto do eixo."""
+    f = obj.ferro
+    caixa = fdz.caixa(f)
+    if caixa is None:
+        return []
+    folga = TEXTO_PERTO_MM * float(doc.escala) / 1000.0
+    x0, y0, x1, y1 = caixa[0] - folga, caixa[1] - folga, caixa[2] + folga, caixa[3] + folga
+
+    def perto(o):
+        p = o.anotacao.pontos[0]
+        return x0 <= float(p[0]) <= x1 and y0 <= float(p[1]) <= y1
+    textos = [o for o in doc.objetos if o.id != obj.id and o.anotacao is not None and o.anotacao.tipo == "Texto"
+              and o.anotacao.pontos and perto(o)]
+    chaves = cd.chaves_do_conjunto(obj)
+    if chaves:
+        return [o for o in textos if cd.chaves_do_conjunto(o) and cd.chaves_do_conjunto(o) <= chaves]
+    marca = f"N{f.marca}"
+    saida = []
+    for t in textos:
+        if t.anotacao.texto.strip() != marca or cd.chaves_do_conjunto(t):
+            continue
+        base = float(t.anotacao.pontos[0][1])
+        saida += [o for o in textos if not cd.chaves_do_conjunto(o) and abs(float(o.anotacao.pontos[0][1]) - base)
+                  < 1e-6 and abs(float(o.anotacao.pontos[0][0]) - float(t.anotacao.pontos[0][0])) < 2 * folga]
+    return list({id(o): o for o in saida}.values())
+
+
+def _unificar(doc, a, b, novo) -> tuple[list, list, list]:
+    """Juntar/agrupar/unir (pedido do Eng. Rodrigo, 23/11/2026): o ferro novo é um só, com UMA descrição centrada nele
+    com as propriedades novas. Devolve (objeto `a` depois, alterados extras, apagados extras):
+    - os textos soltos que descreviam `a` e `b` no croqui saem;
+    - no formato do TQS (viga, pilar), em que o ferro não escreve a própria chamada, o ferro passa a trazer a chamada
+      numa linha, centrada no trecho reto mais longo, e as medidas dos trechos (`Ferro.cotas_trechos`), que seguem
+      as edições;
+    - o conjunto de `b` (elevação, corte) passa a ser o de `a`: apagar o ferro novo leva os dois."""
+    depois = copy.deepcopy(a)
+    depois.ferro = novo
+    if fdz.formato_dos_ferros(doc) == fdz.FORMATO_TQS:
+        depois.ferro.cotas_trechos = True
+    ka, kb = cd.chaves_do_conjunto(a), cd.chaves_do_conjunto(b)
+    alvo = sorted(ka) or sorted(kb)
+    if not ka and kb:
+        depois.conjunto = cd.chave_conjunto(*alvo)
+    textos = {o.id: o for o in _textos_da_descricao(doc, a) + _textos_da_descricao(doc, b)}
+    apagados = [cd.EntradaDocumento(o.id, k, o) for k, o in enumerate(doc.objetos) if o.id in textos]
+    alterados = []
+    if kb and alvo and set(alvo) != kb:
+        for o in doc.objetos:
+            if o.id in (a.id, b.id) or o.id in textos or not (ch := cd.chaves_do_conjunto(o)) & kb:
+                continue
+            n = copy.deepcopy(o)
+            n.conjunto = cd.chave_conjunto(*sorted((ch - kb) | set(alvo)))
+            alterados.append(cd.EntradaDocumento(o.id, antes=copy.deepcopy(o), depois=n))
+    return depois, alterados, apagados
+
+
 def juntar_no_documento(doc, ida: str, idb: str, somar: bool) -> cd.DiferencaDocumento:
     """Juntar (somar=True) ou agrupar dois ferros da mesma categoria (`categoria_do_ferro`) de um documento sem cálculo
     por trás: um ferro só com a forma de `juntar_formas` e a maior bitola; a quantidade é a soma (juntar) ou a do
@@ -521,11 +583,12 @@ def juntar_no_documento(doc, ida: str, idb: str, somar: bool) -> cd.DiferencaDoc
                                ganchos_no_eixo=bool(fa.ganchos_no_eixo and fb.ganchos_no_eixo),
                                arcos=[] if fa.arcos == [] and fb.arcos == [] else None, meio_chamada=None,
                                meio_reta=None, chamada=None)
-    depois = copy.deepcopy(a)
-    depois.ferro = novo
+    depois, alterados, apagados = _unificar(doc, a, b, novo)
     return cd.DiferencaDocumento("Juntar ferros" if somar else "Agrupar ferros", doc.id,
-                                 alterados=(cd.EntradaDocumento(a.id, antes=copy.deepcopy(a), depois=depois),),
-                                 apagados=(cd.EntradaDocumento(b.id, doc.objetos.index(b), b),))
+                                 alterados=(cd.EntradaDocumento(a.id, antes=copy.deepcopy(a), depois=depois),
+                                            *alterados),
+                                 apagados=tuple(sorted([cd.EntradaDocumento(b.id, doc.objetos.index(b), b), *apagados],
+                                                       key=lambda e: e.indice)))
 
 
 class _JuntarFerros(Ferramenta):
@@ -626,11 +689,12 @@ def unir_no_documento(doc, ida: str, idb: str) -> cd.DiferencaDocumento:
         novo = fl.unir(a.ferro, b.ferro)
     except ValueError as erro:
         raise cd.ComandoRecusado(str(erro)) from erro
-    depois = copy.deepcopy(a)
-    depois.ferro = novo
+    depois, alterados, apagados = _unificar(doc, a, b, novo)
     return cd.DiferencaDocumento("Unir ferros", doc.id,
-                                 alterados=(cd.EntradaDocumento(a.id, antes=copy.deepcopy(a), depois=depois),),
-                                 apagados=(cd.EntradaDocumento(b.id, doc.objetos.index(b), b),))
+                                 alterados=(cd.EntradaDocumento(a.id, antes=copy.deepcopy(a), depois=depois),
+                                            *alterados),
+                                 apagados=tuple(sorted([cd.EntradaDocumento(b.id, doc.objetos.index(b), b), *apagados],
+                                                       key=lambda e: e.indice)))
 
 
 class _DividirFerro(Ferramenta):

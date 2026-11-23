@@ -482,8 +482,10 @@ class VistaDocumento(VistaDesenho2D):
         """Tabelas e notas dos detalhes só saem na prancha (16/11/2026); a plotagem as mostra."""
         if self.modo_plotagem:
             return False
-        return so_na_prancha((self.doc.aplicacao or {}).get("tipo", ""), self._nome_do_nivel(o.nivel),
-                             o.tabela is not None)
+        ap = self.doc.aplicacao or {}
+        # a tabela inserida pelo usuário no detalhe (fora dos objetos que a aplicação gerou) fica na tela (23/11/2026)
+        inserida = o.tabela is not None and o.id not in set(ap.get("objetos", []) or [])
+        return so_na_prancha(ap.get("tipo", ""), self._nome_do_nivel(o.nivel), o.tabela is not None, inserida)
 
     # --- só vista: objetos ocultos e sobreposições (grupo «Visualizar» do editor de lajes, 22/11/2026) -----------
     def ocultar_objetos(self, filtro) -> None:
@@ -773,6 +775,22 @@ class VistaDocumento(VistaDesenho2D):
         self.pedidoMudou.emit(ferramenta.pedido)
         return True
 
+    def mover_flutuante(self) -> bool:
+        """F4 com seleção, como no modelador (pedido do Eng. Rodrigo, 23/11/2026, a tabela de ferros): o Mover já com o
+        ponto base no cursor (sem cursor na vista, no centro da seleção); a seleção segue o mouse e o clique a larga."""
+        if not self.iniciar_ferramenta("Mover"):
+            return False
+        base = getattr(self, "_ultimo_ponto", None)
+        if base is None:
+            caixas = [c for o in self.doc.objetos if o.id in set(self.selecionados)
+                      for c in [dd.caixa_objeto(o)] if c is not None]
+            if not caixas:
+                return True
+            base = ((min(c[0] for c in caixas) + max(c[2] for c in caixas)) / 2,
+                    (min(c[1] for c in caixas) + max(c[3] for c in caixas)) / 2)
+        self.clicar_ponto((float(base[0]), float(base[1])))
+        return True
+
     def nivel_corrente(self) -> int:
         """O nível em que as ferramentas desenham: `nivel_atual`, se estiver visível e destravado; senão, o primeiro
         nível livre do documento (o comando recusa se não houver nenhum)."""
@@ -920,9 +938,83 @@ class VistaDocumento(VistaDesenho2D):
                 self._arrasto_vertice = (alvo[0], k, QPointF(pos))
                 return
         ident = self.objeto_no_pixel(pos)
-        self.selecionar([ident] if ident else [], somar=somar)
+        if ident and self._no_traco(ident, pos):
+            self.selecionar([ident], somar=somar)
+            return
+        # clique no vazio: começa a caixa de seleção (pedido do Eng. Rodrigo, 23/11/2026: «clicar e arrastar o mouse»,
+        # para escolher vários ferros); sem arrasto, ao soltar, limpa a seleção como antes
+        self._caixa = (QPointF(pos), somar)
+
+    _caixa = None
+    item_caixa = None
+
+    def _no_traco(self, ident: str, pos) -> bool:
+        """O clique está mesmo sobre o objeto: a até `RAIO_CLIQUE_PX` do traço, ou dentro do retângulo de um texto. A
+        forma do item do Qt engorda o traço pela largura da caneta em unidades da cena (1 m na caneta cosmética), e
+        o clique no vazio perto de um ferro o escolhia em vez de abrir a caixa de seleção."""
+        from PySide6.QtGui import QPainterPathStroker
+        item = self.itens.get(ident)
+        if item is None:
+            return True
+        ponto = QPointF(self.canvas.mapToScene(round(pos.x()), round(pos.y())))
+        traco = QPainterPathStroker()
+        traco.setWidth(2.0 * sel.RAIO_CLIQUE_PX / max(self._escala, 1e-9))
+        for i in [item, *sel.descendentes(item)]:
+            if not i.isVisible():
+                continue
+            if isinstance(i, TextoCad) or i.__class__.__name__ == "QGraphicsSimpleTextItem":
+                if i.mapToScene(i.boundingRect()).containsPoint(ponto, Qt.FillRule.OddEvenFill):
+                    return True
+            elif isinstance(i, QGraphicsPathItem) and not i.path().isEmpty():
+                if traco.createStroke(i.mapToScene(i.path())).contains(ponto):
+                    return True
+        return False
+
+    def _mostrar_caixa(self, pos) -> None:
+        from PySide6.QtWidgets import QGraphicsRectItem
+        inicio, _somar = self._caixa
+        if (pos - inicio).manhattanLength() < ARRASTO_MINIMO_PX:
+            if self.item_caixa is not None:
+                self.item_caixa.setVisible(False)
+            return
+        if self.item_caixa is None or self.item_caixa.scene() is not self.cena:
+            self.item_caixa = QGraphicsRectItem()
+            self.item_caixa.setZValue(Z_GRIP)
+            self.cena.addItem(self.item_caixa)
+        retangulo, janela = self.retangulo_da_caixa(inicio, pos)
+        self.pintar_caixa(self.item_caixa, retangulo, janela, "#FFFFFF" if self.fundo_escuro else COR_SELECAO)
+
+    def ids_na_caixa(self, retangulo, janela: bool) -> list:
+        """Os objetos escolhíveis que a caixa pega: janela (arrasto para a direita) os que ficam inteiros dentro;
+        cruzamento (para a esquerda) os que ela toca. Na ordem do documento."""
+        saida = []
+        for o in self.doc.objetos:
+            item = self.itens.get(o.id)
+            if item is None or item.data(0) != o.id or not item.isVisible():
+                continue
+            if sel.pega_na_caixa(sel.formas_dos_itens([item], self.cena), retangulo, janela):
+                saida.append(o.id)
+        return saida
+
+    def soltar_caixa(self, pos) -> None:
+        inicio, somar = self._caixa
+        self._caixa = None
+        if self.item_caixa is not None:
+            self.item_caixa.setVisible(False)
+        if (pos - inicio).manhattanLength() < ARRASTO_MINIMO_PX:
+            self.selecionar([], somar=somar)
+            return
+        retangulo, janela = self.retangulo_da_caixa(inicio, pos)
+        ids = self.ids_na_caixa(retangulo, janela)
+        if somar:
+            ids = list(dict.fromkeys([*self.selecionados, *ids]))
+        self.selecionar(ids)
 
     def mover_cursor(self, pos) -> None:
+        self._ultimo_ponto = self.ponto_do_cursor(pos)[0]
+        if self._caixa is not None:
+            self._mostrar_caixa(pos)
+            return
         if self.ferramenta is not None:
             self.apagar_pre_selecao()
             ponto, _snap = self.ponto_do_cursor(pos)
@@ -1038,6 +1130,9 @@ class VistaDocumento(VistaDesenho2D):
         return self.capturar(cursor, self.referencias_perto(cursor), base)   # base: Ortogonal e Perpendicular
 
     def soltar_esquerdo(self, pos) -> None:
+        if self._caixa is not None:
+            self.soltar_caixa(pos)
+            return
         if self._arrasto_vertice is None:
             return
         ident, k, inicio = self._arrasto_vertice
@@ -1062,13 +1157,15 @@ class VistaDocumento(VistaDesenho2D):
         elif ctrl and evento.key() == Qt.Key.Key_P:
             self.alternar_plotagem()
         elif evento.key() == Qt.Key.Key_Delete and self.selecionados and self.ferramenta is None:
-            self.comando(cd.apagar)
+            self.comando(cd.apagar_conjunto)      # o ferro sai inteiro (pedido do Eng. Rodrigo, 23/11/2026)
         elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.ferramenta is not None:
             self.concluir_ferramenta()
         elif evento.key() == Qt.Key.Key_U and self.ferramenta is not None and not ctrl:
             self.desfazer_ponto()
         elif evento.key() == Qt.Key.Key_C and self.ferramenta is not None and not ctrl:
             self.fechar_ferramenta()
+        elif evento.key() == Qt.Key.Key_F4 and self.selecionados and self.ferramenta is None:
+            self.mover_flutuante()
         elif evento.key() in (Qt.Key.Key_F8, Qt.Key.Key_F10):    # como no modelador (23/11/2026)
             self.alternar_ortogonal()
         elif evento.key() == Qt.Key.Key_Escape:

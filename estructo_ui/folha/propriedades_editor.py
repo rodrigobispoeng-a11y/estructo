@@ -6,8 +6,8 @@ desenhado à mão) e os campos do tipo:
 - ferro: marca, bitola, quantidade (sem faixa) ou espaçamento (com faixa), pelo `editar_ferro`;
 - texto, nota, chamada, tag: o texto e a altura; ângulo no texto;
 - hachura: padrão, escala, ângulo, cor, transparência e fundo (os campos da hachura do modelador).
-Cada campo aplica ao terminar a edição, por comando de documento (desfazer). Vários selecionados: só a contagem e o
-nível.
+Cada campo aplica ao terminar a edição, por comando de documento (desfazer). Vários selecionados: a contagem e o
+nível; com dois ou mais ferros, a bitola e a medida das dobras para todos (`editar_ferros`, 23/11/2026).
 """
 from __future__ import annotations
 
@@ -67,6 +67,9 @@ class PainelPropriedades(QGroupBox):
                 return
             self.form.addRow("Objeto", QLabel(_nome_do_objeto(sel[0]) if len(sel) == 1 else f"{len(sel)} objetos"))
             self._nivel(sel)
+            ferros = [o for o in sel if o.ferro is not None]
+            if len(sel) > 1 and len(ferros) > 1:
+                self._varios_ferros(ferros)
             if len(sel) == 1:
                 o = sel[0]
                 if o.ferro is not None:
@@ -145,6 +148,44 @@ class PainelPropriedades(QGroupBox):
             self.campos["espacamento"] = s
         if f.comprimento_cm:
             self.form.addRow("Comprimento", QLabel(f"C = {int(f.comprimento_cm)}"))
+
+    def _varios_ferros(self, ferros) -> None:
+        """Vários ferros (pedido do Eng. Rodrigo, 23/11/2026): a bitola e a medida das dobras das pontas valem para
+        todos (`editar_ferros`); campo em branco = cada um fica com a sua."""
+        from estructo.desenho.ferros import BITOLAS
+        ids = [o.id for o in ferros]
+        self.form.addRow("Ferros", QLabel(f"{len(ferros)} ferros"))
+        bitola = QComboBox()
+        bitola.setObjectName("propBitolaVarios")
+        bitola.addItem("—", None)
+        acos = {o.ferro.aco for o in ferros}
+        for b in sorted({float(b) for a in acos for b in BITOLAS.get(a, ())}):
+            bitola.addItem(f"ø {b:g}", b)
+        iguais = {float(o.ferro.bitola) for o in ferros}
+        if len(iguais) == 1:
+            bitola.setCurrentIndex(max(bitola.findData(iguais.pop()), 0))
+        bitola.currentIndexChanged.connect(
+            lambda _k: bitola.currentData() is not None and self._varios(ids, bitola=bitola.currentData()))
+        self.form.addRow("Bitola", bitola)
+        dobra = QDoubleSpinBox()
+        dobra.setObjectName("propDobrasVarios")
+        dobra.setRange(0.0, 500.0)
+        dobra.setDecimals(0)
+        dobra.setSuffix(" cm")
+        dobra.setSpecialValueText("—")
+        medidas = set()
+        from estructo.desenho import forma_ferro as ff
+        for o in ferros:
+            ts = {t.indice: t for t in ff.trechos(o.ferro)}
+            medidas |= {round(ts[i].medida_cm) for i in cd.dobras_do_ferro(o.ferro)}
+        dobra.setValue(float(medidas.pop()) if len(medidas) == 1 else 0.0)
+        dobra.editingFinished.connect(lambda: dobra.value() > 0 and self._varios(ids, dobra_cm=dobra.value()))
+        self.form.addRow("Dobras", dobra)
+        self.campos.update(bitola_varios=bitola, dobras_varios=dobra)
+
+    def _varios(self, ids, **campos) -> None:
+        if not self._montando:
+            self.vista.comando_documento(cd.editar_ferros, ids, **campos)
 
     def _texto(self, o) -> None:
         a = o.anotacao

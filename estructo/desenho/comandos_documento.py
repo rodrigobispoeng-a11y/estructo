@@ -242,6 +242,79 @@ def apagar(doc: dd.DocumentoDesenho, ids: Iterable[str]) -> DiferencaDocumento:
                               apagados=tuple(EntradaDocumento(o.id, k, o) for k, o in esc))
 
 
+# --- o ferro como conjunto (pedido do Eng. Rodrigo, 23/11/2026) ------------------------------------------------------
+SEPARADOR_CONJUNTO = "|"
+
+
+def chaves_do_conjunto(o: dd.ObjetoDesenho) -> frozenset:
+    """As posições («N1», ...) a que o objeto pertence; vazio = objeto solto."""
+    return frozenset(k for k in (o.conjunto or "").split(SEPARADOR_CONJUNTO) if k)
+
+
+def chave_conjunto(*chaves) -> str:
+    """O texto do campo `conjunto` com as chaves dadas (sem repetir, em ordem)."""
+    return SEPARADOR_CONJUNTO.join(dict.fromkeys(str(k) for k in chaves if k))
+
+
+def membros_do_conjunto(doc: dd.DocumentoDesenho, ids: Iterable[str]) -> list[str]:
+    """Os IDs que saem junto com os escolhidos: o ferro é um conjunto (desenho na elevação, croqui, barras no corte,
+    texto e faixa; pedido do Eng. Rodrigo, 23/11/2026). Entram, na ordem do documento:
+    - os próprios escolhidos;
+    - o ferro vinculado de cada ferro (a vista na elevação e a cópia cotada, `Ferro.vinculo`);
+    - todo objeto cujas posições estão TODAS entre as dos escolhidos (a chamada de uma camada do corte com N1 e N4 só
+      sai junto quando as duas posições saem; um passo só, sem encadear), contando como saída a posição que já não tem
+      objeto só dela no documento.
+    Os membros entram mesmo em nível travado ou escondido: são partes do mesmo ferro."""
+    pedidos = set(dict.fromkeys(ids))
+    por_id = {o.id: o for o in doc.objetos}
+
+    def com_vinculo(conj: set) -> set:
+        saida = set(conj)
+        for k in conj:
+            o = por_id.get(k)
+            if o is not None and o.ferro is not None:
+                par = _parceiro(doc, o)
+                if par is not None:
+                    saida.add(par.id)
+        return saida
+    escolhidos = com_vinculo(pedidos)
+    chaves = set().union(*(chaves_do_conjunto(por_id[k]) for k in escolhidos if k in por_id)) if escolhidos else set()
+    membros = set(escolhidos)
+    if chaves:
+        membros |= {o.id for o in doc.objetos if (ch := chaves_do_conjunto(o)) and ch <= chaves}
+        # a posição que já não tem nada só dela (o N3 apagado antes) não segura a chamada comum: ela sai com o N4
+        vivas = {k for o in doc.objetos if o.id not in membros and len(ch := chaves_do_conjunto(o)) == 1 for k in ch}
+        membros |= {o.id for o in doc.objetos
+                    if (ch := chaves_do_conjunto(o)) & chaves and all(k in chaves or k not in vivas for k in ch)}
+    membros = com_vinculo(membros)
+    return [o.id for o in doc.objetos if o.id in membros]
+
+
+def apagar_conjunto(doc: dd.DocumentoDesenho, ids: Iterable[str]) -> DiferencaDocumento:
+    """Delete do editor: os escolhidos (editáveis, como no `apagar`) e o resto do conjunto de cada ferro
+    (`membros_do_conjunto`), num passo só de desfazer."""
+    esc = _escolhidos(doc, ids)
+    todos = set(membros_do_conjunto(doc, [o.id for _k, o in esc]))
+    saem = [(k, o) for k, o in enumerate(doc.objetos) if o.id in todos]
+    descricao = f"Apagar {len(saem)} objeto(s)"
+    if len(saem) > len(esc):
+        marcas = sorted(set().union(*(chaves_do_conjunto(o) for _k, o in saem)))
+        if marcas:
+            descricao = f"Apagar {', '.join(marcas)} ({len(saem)} objetos)"
+    return DiferencaDocumento(descricao, doc.id, apagados=tuple(EntradaDocumento(o.id, k, o) for k, o in saem))
+
+
+def _conjuntos_novos(objetos) -> None:
+    """Cópias (Copiar, Espelhar sem apagar, Duplicar): cada chave de conjunto das cópias vira uma chave nova, a mesma
+    para todas as cópias que tinham a mesma chave; a cópia não sai junto com o original."""
+    novas: dict = {}
+    for o in objetos:
+        ch = [k for k in (o.conjunto or "").split(SEPARADOR_CONJUNTO) if k]
+        if ch:
+            o.conjunto = chave_conjunto(*(novas.setdefault(k, f"{k.split('~')[0]}~{dd._novo_id()[:8]}")
+                                          for k in ch))
+
+
 def mover(doc: dd.DocumentoDesenho, ids: Iterable[str], dx: float, dy: float) -> DiferencaDocumento:
     from estructo.modelo.comandos import _transladar
     dx, dy = float(dx), float(dy)
@@ -269,6 +342,7 @@ def copiar(doc: dd.DocumentoDesenho, ids: Iterable[str], dx: float, dy: float,
         else:
             _no_ponto(novo.primitiva, lambda q: (q[0] + float(dx), q[1] + float(dy)))
         criados.append(EntradaDocumento(novo.id, len(doc.objetos) + i, novo))
+    _conjuntos_novos([e.objeto for e in criados])
     return DiferencaDocumento(f"{descricao} {len(criados)} objeto(s)", doc.id, criados=tuple(criados))
 
 
@@ -877,7 +951,7 @@ def linha_em_ferro(doc: dd.DocumentoDesenho, ids: Iterable[str], bitola: float =
         erros = fdz.validar_ferro(ferro)
         if erros:
             raise ComandoRecusado("; ".join(erros))
-        depois = dd.ObjetoDesenho(obj.nivel, ferro=ferro, id=obj.id)
+        depois = dd.ObjetoDesenho(obj.nivel, ferro=ferro, id=obj.id, conjunto=obj.conjunto)
         alterados.append(EntradaDocumento(obj.id, antes=copy.deepcopy(obj), depois=depois))
     return DiferencaDocumento(f"Linha em ferro: {len(alterados)} ferro(s)", doc.id, alterados=tuple(alterados))
 
@@ -1349,6 +1423,54 @@ def editar_forma_ferro(doc, *args, **kwargs) -> DiferencaDocumento:
 editar_forma_ferro.__doc__ = (_editar_forma_ferro_so.__doc__ or "") + "\n\n    O ferro vinculado (vista na elevação ou cópia cotada) acompanha."
 
 
+def dobras_do_ferro(f) -> list[int]:
+    """Os trechos das pontas que são dobras (pernas): o primeiro e o último, quando não são o trecho mais longo (o
+    corpo) nem do gancho da norma. Ferro reto ou fechado: nenhum."""
+    from estructo.desenho import forma_ferro as ff
+    if f.fechada:
+        return []
+    ts = ff.trechos(f)
+    if len(ts) < 2:
+        return []
+    corpo = max(ts, key=lambda t: t.medida_cm).indice
+    return [t.indice for t in (ts[0], ts[-1]) if t.indice != corpo and not t.gancho]
+
+
+def editar_ferros(doc: dd.DocumentoDesenho, ids: Iterable[str], bitola: float | None = None,
+                  dobra_cm: float | None = None) -> DiferencaDocumento:
+    """Vários ferros escolhidos, uma propriedade para todos (pedido do Eng. Rodrigo, 23/11/2026: «bitola e comprimento
+    das dobras podem ser aplicados aos ferros selecionados»): a bitola nova (o gancho da norma se refaz) e/ou a medida
+    externa das dobras das pontas (`dobras_do_ferro`), ferro a ferro pelo `editar_forma_ferro` (o vinculado vai junto),
+    num passo só de desfazer. O ferro em que a mudança não cabe fica como está; nenhum mudou: recusa com o motivo."""
+    ferros = [o for o in doc.objetos if o.id in set(ids) and o.ferro is not None]
+    if not ferros:
+        raise ComandoRecusado("Selecione os ferros")
+    alterados: dict = {}
+    motivos = []
+    for o in ferros:
+        kw = {}
+        if bitola is not None:
+            kw["bitola"] = float(bitola)
+        if dobra_cm is not None:
+            medidas = {i: float(dobra_cm) for i in dobras_do_ferro(o.ferro)}
+            if medidas:
+                kw["medidas"] = medidas
+        if not kw:
+            continue
+        try:
+            dif = editar_forma_ferro(doc, o.id, **kw)
+        except ComandoRecusado as erro:
+            motivos.append(f"N{o.ferro.marca}: {erro}")
+            continue
+        for e in dif.alterados:
+            alterados.setdefault(e.id, e)
+    if not alterados:
+        if motivos:
+            raise ComandoRecusado(motivos[0])
+        return DiferencaDocumento("Editar ferros", doc.id)
+    return DiferencaDocumento(f"Editar {len(ferros)} ferros", doc.id, alterados=tuple(alterados.values()))
+
+
 # --- faixa vazia e «Adicionar à faixa» (pedido do Eng. Rodrigo, 23/11/2026 12h35–12h36) --------------------------------
 # «O botão adicionar faixa pode adicionar uma faixa vazia (igual uma cota). Ao clicar com o direito em um ferro ou
 # estribo, pode-se escolher a opção: adicionar à faixa. Ao clicar nessa opção, selecionar a faixa vazia (ou existente)
@@ -1470,6 +1592,7 @@ def duplicar_ferros(doc: dd.DocumentoDesenho, ids: Iterable[str], dx: float, dy:
                     c = copy.deepcopy(objetos[t.id])
                     c.id = dd._novo_id()
                     c.anotacao.id = dd._novo_id()
+                    c.conjunto = novo.conjunto              # a chamada copiada é do ferro novo
                     _transladar(c.anotacao, float(dx), float(dy))
                     if antiga and c.anotacao.texto:
                         c.anotacao.texto = re.sub(rf"\bN{antiga}\b", f"N{nova}", c.anotacao.texto)

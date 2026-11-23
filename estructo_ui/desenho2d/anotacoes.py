@@ -386,10 +386,13 @@ class AnotacoesNucleo:
             t.setFont(fonte)
             t.setBrush(cor)
             bw, bh = t.boundingRect().width(), t.boundingRect().height()
+            # âncora de baixo = a linha de base, como no DXF e no PDF (pedido do Eng. Rodrigo, 23/11/2026: na tela o
+            # texto subia a descendente da fonte e o de baixo da faixa encostava na linha)
+            base = t.linha_de_base() if hasattr(t, "linha_de_base") else bh
             dx = {"baixo-esquerda": 0.0, "centro-baixo": -bw / 2, "centro-cima": -bw / 2, "meio-esquerda": 0.0,
                   "cima-esquerda": 0.0, "centro": -bw / 2, "meio-direita": -bw, "baixo-direita": -bw}
-            dy = {"baixo-esquerda": -bh, "centro-baixo": -bh, "centro-cima": 0.0, "meio-esquerda": -bh / 2,
-                  "cima-esquerda": 0.0, "centro": -bh / 2, "meio-direita": -bh / 2, "baixo-direita": -bh}
+            dy = {"baixo-esquerda": -base, "centro-baixo": -base, "centro-cima": 0.0, "meio-esquerda": -bh / 2,
+                  "cima-esquerda": 0.0, "centro": -bh / 2, "meio-direita": -bh / 2, "baixo-direita": -base}
             t.setTransform(QTransform().rotate(-angulo_graus).translate(dx[ancora], dy[ancora]))
             self._anotacao(t, altura, t.font())
             t.setPos(*ponto)

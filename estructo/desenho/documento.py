@@ -76,6 +76,11 @@ class ObjetoDesenho:
     id: str = field(default_factory=_novo_id)
     ferro: Any = None
     tabela: Any = None             # relacao_ferros.TabelaFerros (P.3g2)
+    # o ferro como CONJUNTO (pedido do Eng. Rodrigo, 23/11/2026): desenho na elevação, croqui, barras no corte, textos e
+    # faixa de uma posição levam a mesma chave («N1»); apagar um deles apaga os outros (`comandos_documento.apagar_
+    # conjunto`). Mais de uma chave separadas por «|» (a chamada «3 ø 16» de uma camada do corte com N1 e N4): o objeto
+    # só sai quando todas as posições dele saem. "" = solto
+    conjunto: str = ""
 
 
 def geometria(o: ObjetoDesenho):
@@ -193,6 +198,8 @@ def validar(doc: DocumentoDesenho, objetos=None) -> list[str]:
     for o in conferir:
         if o.nivel not in validos:
             erros.append(f"objeto {o.id}: nível {o.nivel} não existe")
+        if not isinstance(o.conjunto, str):
+            erros.append(f"objeto {o.id}: conjunto do ferro deve ser texto")
         if sum(x is not None for x in (o.primitiva, o.anotacao, o.ferro, o.tabela)) != 1:
             erros.append(f"objeto {o.id}: uma primitiva, uma anotação, um ferro ou uma tabela, um só "
                          "(não as duas nem nenhuma)")

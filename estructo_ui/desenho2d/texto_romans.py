@@ -23,6 +23,14 @@ class TextoCad(QGraphicsSimpleTextItem):
         fm = QFontMetricsF(self.font())
         return fm.capHeight(), fm.ascent(), fm.height()
 
+    def linha_de_base(self) -> float:
+        """y da linha de base da última linha, em unidades do item (Romans: onde os traços se apoiam; outras fontes:
+        a altura da caixa, como antes)."""
+        if not self._romans():
+            return super().boundingRect().height()
+        _cap, base, alt = self._medidas()
+        return base + (len(self.text().split("\n") or [""]) - 1) * alt
+
     def boundingRect(self) -> QRectF:
         if not self._romans():
             return super().boundingRect()

@@ -2314,10 +2314,26 @@ class VistaPlanta(VistaDesenho2D):
         alinhamento; do outro lado, as pontas trocam (a vista vira, como no desenho do corte)."""
         corte, alca = self._arrasto_corte
         a, b, h = tuple(corte.a), tuple(corte.b), float(corte.profundidade)
-        if alca == "a":
-            a = tuple(ponto)
-        elif alca == "b":
-            b = tuple(ponto)
+        if alca in ("a", "b"):
+            # pedido de 23/11/2026 10h15–10h16: com o ortogonal ligado, a ponta só anda na direção ortogonal; o corte
+            # criado na horizontal ou na vertical continua alinhado ao ser esticado ou encurtado (só a coordenada ao
+            # longo do alinhamento segue o cursor e o snap); inclinado, a ponta trava em 0° ou 90° a partir da outra.
+            # Com o ortogonal desligado, a alça é livre.
+            x, y = float(ponto[0]), float(ponto[1])
+            if "Ortogonal" in self.snaps_ligados:
+                fixa = b if alca == "a" else a
+                if abs(a[1] - b[1]) < 1e-9:
+                    y = a[1]
+                elif abs(a[0] - b[0]) < 1e-9:
+                    x = a[0]
+                elif abs(x - fixa[0]) >= abs(y - fixa[1]):
+                    y = fixa[1]
+                else:
+                    x = fixa[0]
+            if alca == "a":
+                a = (x, y)
+            else:
+                b = (x, y)
         else:
             c = math.dist(a, b)
             n = (-(b[1] - a[1]) / c, (b[0] - a[0]) / c)

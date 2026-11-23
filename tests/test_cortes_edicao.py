@@ -92,7 +92,7 @@ def test_grips_do_corte_editam_pontas_e_profundidade(qtbot):
     grips = {g.data(2): (g.pos().x(), g.pos().y()) for g in planta.grips_corte}
     assert grips["a"] == (5.0, -2.0) and grips["b"] == (5.0, 12.0)
     assert grips["profundidade"][0] == pytest.approx(3.0) and grips["profundidade"][1] == pytest.approx(5.0)
-    planta.ortogonal = False
+    planta.snaps_ligados = planta.snaps_ligados - {"Ortogonal"}
     # arrasto da ponta b até (5; 10): pela geometria, sem depender do snap
     planta._arrasto_corte = (corte, "b")
     alvo = [(5.0, 10.0)]                                 # o ponto do modelo que o cursor dá (sem o arredondamento do pixel)
@@ -287,3 +287,31 @@ def test_na_plotagem_so_o_simbolo_e_a_letra_do_corte(qtbot):
     assert {"seta_corte", "titulo_corte"} <= tipos()
     planta.definir_estado_plotagem("modelador")
     assert {"linha_corte", "escopo_corte"} <= tipos()
+
+
+
+@pytest.mark.parametrize("ortho, pontas, alca, cursor, esperado", [
+    (True, ((5.0, -2.0), (5.0, 12.0)), "b", (5.7, 14.0), (5.0, 14.0)),    # vertical esticado: x fica
+    (True, ((5.0, -2.0), (5.0, 12.0)), "a", (4.6, 1.0), (5.0, 1.0)),      # vertical encurtado pela outra ponta
+    (True, ((-2.0, 3.0), (12.0, 3.0)), "b", (9.0, 2.4), (9.0, 3.0)),      # horizontal encurtado: y fica
+    (True, ((1.0, 1.0), (4.0, 5.0)), "b", (6.0, 7.5), (1.0, 7.5)),        # inclinado: 90° a partir da ponta fixa
+    (False, ((5.0, -2.0), (5.0, 12.0)), "b", (5.7, 14.0), (5.7, 14.0)),   # ortogonal desligado: alça livre
+])
+def test_grip_da_ponta_do_corte_segue_o_ortogonal(qtbot, ortho, pontas, alca, cursor, esperado):
+    """Pedido de 23/11/2026: com o ortogonal ligado, esticar ou encurtar um corte horizontal ou vertical mantém o
+    alinhamento (e a ponta de um corte inclinado trava em 0°/90°); desligado, a alça move livremente."""
+    janela, planta, ed, tipo = _janela(qtbot)
+    planta.botao_corte.setChecked(True)
+    planta.ponto_escolhido(pontas[0])
+    planta.ponto_escolhido(pontas[1])
+    corte = tipo.cortes[0]
+    planta.snaps_ligados = (planta.snaps_ligados | {"Ortogonal"}) if ortho else (planta.snaps_ligados - {"Ortogonal"})
+    planta._arrasto_corte = (corte, alca)
+    planta.resolver_ponto = lambda pos: (cursor, None)
+    planta.soltar_grip_corte(_pixel(planta, *cursor))
+    novo = tipo.cortes[0]
+    assert getattr(novo, alca) == pytest.approx(esperado)
+    outra = "b" if alca == "a" else "a"
+    assert getattr(novo, outra) == pytest.approx(getattr(corte, outra))
+    if janela.vista_principal.vista3d is not None:
+        janela.vista_principal.vista3d.fechar()

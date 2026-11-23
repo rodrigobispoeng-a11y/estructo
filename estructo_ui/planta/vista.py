@@ -55,6 +55,8 @@ COMANDOS_QUE_CONCLUEM = ("viga", "muro", "cortina", "sondagem", "bordo", "abertu
                          "vol_extrusao", "vol_varredura",
                          "enchimento", "cubeta",       # P.14: distribuir enchimentos e inserir cubeta
                          "justapostas",                # P.14e: linha das vigotas justapostas
+                         # 23/11/2026 («nada acontece»): parede sobre laje e carga em região concluem no Enter
+                         "parede_laje", "carga_regiao",
                          *COMANDOS_POLIGONO_MODELADOR)  # Ver e modelador: polígono clicado até o Enter
 # J.3h: comandos que gravam desenho (texto e símbolos) na planta → (tipo do DesenhoPlanta, estilo, cliques)
 COMANDOS_ANOTACAO = {**COMANDOS_PONTO_MODELADOR,"texto": ("Texto", "planta", 1), "nivel": ("Nível", "planta", 1),
@@ -4958,6 +4960,8 @@ class VistaPlanta(VistaDesenho2D):
             return self.concluir_enchimento()
         if self.comando == "hachura":
             return self.concluir_hachura()
+        if self.comando in ("parede_laje", "carga_regiao"):
+            return self.concluir_carga_por_vertices()
         if self.comando in COMANDOS_POLIGONO_MODELADOR:
             return self.concluir_poligono_modelador()
         if self.comando == "vol_extrusao":
@@ -4968,6 +4972,25 @@ class VistaPlanta(VistaDesenho2D):
             return False
         self.concluir_viga()
         self.ativar_selecionar()
+        return True
+
+    def concluir_carga_por_vertices(self) -> bool:
+        """Enter ou botão direito na parede sobre laje (D-467: dois vértices ou mais) e na carga em região da laje
+        (D-468: três ou mais; dois são os cantos opostos de um retângulo). Até 23/11/2026 esses comandos não estavam
+        entre os que concluem, e o Enter não fazia nada."""
+        pontos = [tuple(q) for q in self.cliques_forma]
+        if self.comando == "carga_regiao" and len(pontos) == 2:
+            (x0, y0), (x1, y1) = pontos
+            if abs(x1 - x0) > 1e-9 and abs(y1 - y0) > 1e-9:
+                pontos = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        minimo = 2 if self.comando == "parede_laje" else 3
+        if len(pontos) < minimo:
+            self.cursorMudou.emit("Parede: clique dois vértices ou mais e Enter" if self.comando == "parede_laje"
+                                  else "Região: clique três vértices ou mais (ou dois cantos opostos) e Enter")
+            return False
+        self.cliques_forma, self.base = [], None
+        tipo, estilo, _n = COMANDOS_ANOTACAO[self.comando]
+        self.desenhoPedido.emit(tipo, estilo, pontos)
         return True
 
     def concluir_extrusao(self) -> bool:

@@ -252,13 +252,8 @@ def modelo_3d(det, a: dict) -> dict:
                 pts.append(list(p))
         if len(pts) >= 2:
             cordoalhas.append({"pontos": pts, "tipo_ini": c["tipo_ini"], "tipo_fim": c["tipo_fim"]})
-    ancs = []
-    for an in p3.ancoragens(det, cabos):
-        largura, altura = p3.dimensoes_placa(bool(an["deitada"]))
-        ancs.append({"x": an["x"], "s": an["s"], "z": an["z"], "y": an["y"], "tipo": an["tipo"],
-                     "largura": largura, "altura": altura, # corpo da ancoragem: do cabeçote à placa (u da face para dentro, cm)
-                     "u0": next(q[1] for q in p3.PERFIL_ANCORAGEM[an["tipo"]] if q[0] == "cabecote"),
-                     "u1": p3.PLACA[1]})
+    ancs = [{"x": an["x"], "s": an["s"], "z": an["z"], "y": an["y"], "tipo": an["tipo"], "deitada": bool(an["deitada"])}
+            for an in p3.ancoragens(det, cabos)]
     return {"L": L, "bw": det.bw, "h": det.h, "d_aco": p3.D_CORDOALHA_ACO, "d_capa": p3.D_CAPA,
             "cordoalhas": cordoalhas, "ancoragens": ancs}
 

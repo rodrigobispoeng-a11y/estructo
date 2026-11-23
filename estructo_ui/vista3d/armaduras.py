@@ -128,6 +128,10 @@ class JanelaArmaduras3D(QWidget):
         pend = self.sessao.pendentes()
         marcados = [(k, i) for k, (i, _p) in enumerate(pend) if self._mostra(i)]
         solidos = cn.solidos(self.sessao.barras, self.sessao.hospedeiros) + list(self.pecas)
+        cordoalhas = {b.id for b in self.sessao.barras if b.uso == "cordoalha"}
+        if cordoalhas:                        # W.8a: capa de PEAD azul das cordoalhas, a cor do VigaCalc
+            from estructo.protensao.ancoragem_3d import COR_CAPA
+            solidos = [replace(x, cor=COR_CAPA) if x.id in cordoalhas else x for x in solidos]
         for k, item in marcados:                     # o marcador guarda o índice em pendentes()
             m = cn.solidos((), (), [item])[0]
             solidos.append(replace(m, id=f"{cn.PREFIXO_COLISAO}{k}", elemento_id=f"{cn.PREFIXO_COLISAO}{k}"))

@@ -1261,7 +1261,6 @@ def _pilar_lance(doc) -> Colocacao:
 
 
 # --- W.8 (23/11/2026): viga protendida ----------------------------------------------------------------------------
-COR_ANCORAGEM = (0.25, 0.30, 0.36)
 D_CAPA_MM = 15.0               # envolvente da monocordoalha engraxada (capa de PEAD, `protensao_3d.D_CAPA`)
 
 
@@ -1285,21 +1284,15 @@ def barras_protensao(m: dict) -> tuple[list, list, set, list]:
     hosp = [hp.Prisma("viga", ((0.0, 0.0), (bw, 0.0), (bw, h), (0.0, h)), L, eixo_u=(0.0, 1.0, 0.0),
                       eixo_v=(0.0, 0.0, 1.0), papel="viga")]
     contatos = {frozenset((a.id, b.id)) for i, a in enumerate(barras) for b in barras[i + 1:]}
+    # o bloco realista da ancoragem do VigaCalc, com as cores do app (Eng. Rodrigo, 23/11/2026)
+    from estructo.protensao import ancoragem_3d as a3
     pecas = []
     for k, an in enumerate(m["ancoragens"], start=1):
-        x0 = an["x"] + an["s"] * an["u0"]
-        x1 = an["x"] + an["s"] * an["u1"]
-        xa, xb = sorted((x0 / 100.0, x1 / 100.0))
-        ya, yb = (an["z"] - an["largura"] / 2) / 100.0, (an["z"] + an["largura"] / 2) / 100.0
-        za, zb = (an["y"] - an["altura"] / 2) / 100.0, (an["y"] + an["altura"] / 2) / 100.0
-        v = np.array([(xa, ya, za), (xb, ya, za), (xb, yb, za), (xa, yb, za),
-                      (xa, ya, zb), (xb, ya, zb), (xb, yb, zb), (xa, yb, zb)], dtype=np.float64)
-        tri = [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5),
-               (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7)]
-        are = [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7)]
-        malha = Malha(v, np.asarray(tri, dtype=np.int64), np.asarray(are, dtype=np.int64))
-        nome = f"ancoragem{k}"
-        pecas.append(_solido(nome, nome, "ancoragem", malha, COR_ANCORAGEM))
+        for mat, v, t in a3.malhas_da_ancoragem(an):
+            nome = f"ancoragem{k}"
+            malha = Malha(v, t, np.zeros((0, 2), dtype=np.int64))
+            pecas.append(_solido(f"{nome}:{mat}:{len(pecas)}", nome, "ancoragem", malha, a3.CORES[mat],
+                                 a3.OPACIDADE.get(mat, 1.0)))
     return barras, hosp, contatos, pecas
 
 

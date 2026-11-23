@@ -93,11 +93,43 @@ def test_momento_equivalente_contra_o_bloco_retangular():
     assert pp.momento_equivalente(6.0, 0.25, 0.70, 0.05, 35.0, 500.0) == pytest.approx(md, rel=1e-4)
 
 
-def test_viga_continua_fica_para_a_proxima_fatia():
-    proj, ed, ter, v = _caso(apoios=3)
+def test_viga_continua_dois_tramos_fatia2():
+    """Fatia 2 (23/11/2026): contínua de dois tramos de 8 m. O modelo do VigaCalc tem um tramo entre centros de apoios
+    vizinhos e só as cargas (o salto da cortante sobre o apoio interno é reação, não carga): g = 25 kN/m em 16 m =
+    400 kN = 40 tf. O hiperestático de protensão vem só das reações dos apoios, logo é linear em cada tramo e nulo nas
+    extremidades (Lin & Burns, cap. 10): M_hip(4 m) = M_hip(8 m)/2."""
+    import numpy as np
+    proj, ed, ter, v = _caso(L=16.0, apoios=3)
+    v.b = 0.35
     proc = pr.resolver_grelha(proj, ed, ter.id)
     pp.processar_protendidas(proj, ed, proc)
-    assert "só viga biapoiada" in proc.vigas[v.id].erro
+    vp = proc.vigas[v.id]
+    assert vp.erro is None
+    r = vp.protensao.dimensionamento
+    m = r.cg.modelo
+    assert [t.vao for t in m.tramos] == pytest.approx([8.0, 8.0]) and m.ext == ("apoio", "apoio")
+    assert not m.pontuais
+    g = sum((d.x2 - d.x1) * d.w1 for d in m.distribuidas if d.tipo == "g")
+    assert g == pytest.approx(40.0, rel=1e-6)
+    mh = lambda x: float(np.interp(x, r.x, r.m_hip))         # noqa: E731
+    assert abs(mh(0.0)) < 1e-6 and abs(mh(16.0)) < 1e-6 and abs(mh(8.0)) > 1.0
+    assert mh(4.0) == pytest.approx(mh(8.0) / 2, rel=1e-3) and mh(12.0) == pytest.approx(mh(8.0) / 2, rel=1e-3)
+    from estructo.protensao import desenho as pdes
+    info = pdes.documento(vp, v).aplicacao["protensao"]
+    assert "erro" not in info and info["objetos_cabos"] and info["tabela"][0]["cordoalhas"] == r.n
+
+
+def test_viga_com_balanco_fatia2():
+    """Balanço de 2,5 m depois do P2: o último tramo vai do centro do P2 à ponta livre (extremidade livre)."""
+    proj, ed, ter, v = _caso(L=10.0, g=15.0, q=5.0)
+    v.b = 0.35
+    v.pontos = [(0.0, 0.0), (12.5, 0.0)]
+    proc = pr.resolver_grelha(proj, ed, ter.id)
+    pp.processar_protendidas(proj, ed, proc)
+    vp = proc.vigas[v.id]
+    assert vp.erro is None
+    m = vp.protensao.dimensionamento.cg.modelo
+    assert [t.vao for t in m.tramos] == pytest.approx([10.0, 2.5]) and m.ext == ("apoio", "livre")
 
 
 def test_viga_nao_protendida_fica_com_o_concreto_armado():

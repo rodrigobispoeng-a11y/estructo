@@ -82,7 +82,7 @@ def combinacoes_por_natureza(casos) -> list[cm.CombinacaoAnalise]:
     return saida
 
 
-def cargas_do_diagrama(x, v, a: float, b: float, tipo: str) -> tuple[list[ef.Distribuida], list[ef.Pontual]]:
+def cargas_do_diagrama(x, v, a: float, b: float, tipo: str, apoios=()) -> tuple[list[ef.Distribuida], list[ef.Pontual]]:
     """Cargas (tf, tf/m, x do VigaCalc a partir de `a`) que reproduzem o diagrama de cortante (kN) entre os apoios a e
     b (m, s do eixo): w = −dV/dx em cada trecho, P = V⁻ − V⁺ em cada salto dentro do vão (os saltos sobre os apoios
     são as reações). Carga para baixo positiva (convenção do VigaCalc)."""
@@ -90,7 +90,8 @@ def cargas_do_diagrama(x, v, a: float, b: float, tipo: str) -> tuple[list[ef.Dis
     for k in range(len(x) - 1):
         x0, x1, v0, v1 = float(x[k]), float(x[k + 1]), float(v[k]), float(v[k + 1])
         if x1 - x0 <= TOL_X:
-            if a + 1e-3 < x0 < b - 1e-3 and abs(v0 - v1) > 1e-9:
+            sobre_apoio = any(s0 - 1e-3 <= x0 <= s1 + 1e-3 for s0, s1 in apoios)   # salto = reação (contínua)
+            if a + 1e-3 < x0 < b - 1e-3 and abs(v0 - v1) > 1e-9 and not sobre_apoio:
                 pont.append(ef.Pontual(x0 - a, (v0 - v1) / KN_TF, tipo))
             continue
         lo, hi = max(x0, a), min(x1, b)
@@ -103,19 +104,28 @@ def cargas_do_diagrama(x, v, a: float, b: float, tipo: str) -> tuple[list[ef.Dis
 
 
 def modelo_da_viga(entrada, esf_natureza: EsforcoViga) -> tuple[ef.Modelo, float]:
-    """Modelo do VigaCalc (fatia 1: um tramo biapoiado nos centros dos apoios) e o s do primeiro apoio."""
+    """Modelo do VigaCalc e o s do primeiro nó. Fatia 1 (biapoiada) e fatia 2 (23/11/2026: contínua e balanços): um
+    tramo entre os centros de apoios vizinhos; o balanço vai do centro do apoio extremo à ponta livre (extremidade
+    LIVRE). Apoios simples (rótula) em todos os apoios, como na grelha do pavimento; o hiperestático de protensão sai
+    do próprio modelo do VigaCalc (Naaman, cap. 9; Lin & Burns, cap. 10)."""
     apoios = sorted(entrada.apoios, key=lambda ap: ap.s0)
-    if len(apoios) != 2 or len(entrada.vaos) != 1 or entrada.vaos[0].balanco:
-        raise ErroProtendida(f"{entrada.nome}: a fatia 1 da protensão detalha só viga biapoiada, sem balanço "
-                             f"({len(apoios)} apoio(s)); contínua e balanço vêm nas próximas fatias.")
-    a, b = apoios[0].centro, apoios[1].centro
+    if len(apoios) < 2:
+        raise ErroProtendida(f"{entrada.nome}: a viga protendida precisa de pelo menos dois apoios "
+                             f"({len(apoios)} apoio(s)).")
+    centros = [ap.centro for ap in apoios]
+    livre_ini = any(v.balanco and v.apoio_esq is None for v in entrada.vaos)
+    livre_fim = any(v.balanco and v.apoio_dir is None for v in entrada.vaos)
+    nos = ([entrada.s_inicio] if livre_ini else []) + centros + ([entrada.s_fim] if livre_fim else [])
+    a, b = nos[0], nos[-1]
     distr, pont = [], []
     for d in esf_natureza.diagramas:
         tipo = ef.G if d.nome == "G" else ef.Q
-        dd, pp = cargas_do_diagrama(d.x, d.v, a, b, tipo)
+        dd, pp = cargas_do_diagrama(d.x, d.v, a, b, tipo, [(ap.s0, ap.s1) for ap in apoios])
         distr += dd
         pont += pp
-    return ef.Modelo([ef.Tramo(b - a)], (ef.SIMPLES, ef.SIMPLES), pont, distr), a
+    tramos = [ef.Tramo(x1 - x0) for x0, x1 in zip(nos, nos[1:])]
+    ext = (ef.LIVRE if livre_ini else ef.SIMPLES, ef.LIVRE if livre_fim else ef.SIMPLES)
+    return ef.Modelo(tramos, ext, pont, distr), a
 
 
 # ---------------------------------------------------------------------------------------------- parâmetros

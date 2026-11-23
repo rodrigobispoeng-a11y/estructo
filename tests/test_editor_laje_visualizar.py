@@ -41,14 +41,16 @@ def test_diagramas_valor_e_cor_de_cada_barra(caso):
     barras = [b for b in snap.barras if b.tipo == "grelha_laje" and b.origem[0].elemento_id in ids
               and b.origem[0].motivo.startswith("malha_x") and (b.largura_tributaria or 0) > 0]
     assert barras
-    todos = []
+    todos, por_barra = [], []
     for b in barras:
+        por_barra.append([])
         for e in cm.estacoes(snap, b.id):
             vals = []
             for c in elu:
                 vals.append(-sum(f * float(cm.esforcos_na_estacao(snap, g.resultados[caso], e)[4])
                                  for caso, f in c.parcelas) / b.largura_tributaria)
             todos.append(max(vals, key=abs))
+            por_barra[-1].append(todos[-1])
     lidos = [float(t[0].removesuffix("kN·m/m").replace(",", ".")) for t in s.textos]
     # um valor por trecho de mesmo sinal; o maior positivo e o maior negativo do pavimento estão entre eles
     assert len(lidos) == len(s.linhas)
@@ -57,11 +59,13 @@ def test_diagramas_valor_e_cor_de_cada_barra(caso):
     cores = {cor for _p, cor in s.linhas}
     assert cores == {lv.COR_POSITIVO, lv.COR_NEGATIVO}     # duas lajes contínuas: há positivo e negativo
     assert all(abs(t[2]) < 1e-12 for t in s.textos)       # barras em x: texto horizontal
-    # «Máximo/mínimo» (pedido de 23/11/2026): só o máximo positivo e o mínimo negativo de cada alinhamento; os
-    # extremos do pavimento continuam lá
+    # «Máximo/mínimo» (pedido de 23/11/2026; 11h56: «cada barra da grelha», não o alinhamento): em cada barra, o
+    # máximo positivo e o mínimo negativo (o que existir), recontados à mão das estações acima
     e = lv.diagramas(g, ids, "x", so_extremos=True)
-    ext = [float(t[0].removesuffix("kN·m/m").replace(",", ".")) for t in e.textos]
-    assert len(ext) <= len(lidos) and max(ext) == pytest.approx(max(lidos)) and min(ext) == pytest.approx(min(lidos))
+    ext = sorted(float(t[0].removesuffix("kN·m/m").replace(",", ".")) for t in e.textos)
+    esperado = sorted([round(max(ms), 2) for ms in por_barra if max(ms) > 1e-12]
+                      + [round(min(ms), 2) for ms in por_barra if min(ms) < -1e-12])
+    assert ext == pytest.approx(esperado, abs=0.006)
     assert lv.indices_extremos([1.0, -2.0, 3.0, -0.5]) == [2, 1] and lv.indices_extremos([1.0, 2.0]) == [1]
 
 

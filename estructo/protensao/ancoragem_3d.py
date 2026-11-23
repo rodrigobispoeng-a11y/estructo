@@ -119,13 +119,13 @@ def pecas_da_cunha() -> list[dict]:
 
 # ------------------------------------------------------------------ placa e pocket former (17h05 Cuiabá: «quis dizer,
 # formato da placa de ancoragem, cunha e pocket former»), pelas referências: placa fundida maciça com o cubo
-# cilíndrico do assento da cunha, nervuras nas bordas maiores e furo de prego entre elas em cada ponta;
+# cilíndrico do assento da cunha, nervuras junto ao furo central e furo de prego entre elas em cada ponta;
 # pocket former em tronco de cone azul com a aba larga na fôrma e a cruz de aletas por dentro da boca (sem o bico
 # das fotos: no estado montado o lugar dele é da cunha, que sai do cubo para o nicho). As medidas de encaixe (placa 13 × 5,6, u da placa, do cubo e do nicho) são
 # as do app; as de forma (raios do cubo, espessuras das nervuras e aletas) são só de vista.
 CUBO = (1.85, 0.15)                  # raio externo do cubo e chanfro da boca
 PLACA_ESPESSURA = 0.70               # placa maciça (foto do catálogo, 23/11 17h18 Cuiabá), da face interna para o nicho
-NERVURA_LONGA = 0.55                 # espessura (b) das nervuras ao longo das bordas maiores da placa
+NERVURA_LONGA = 0.55                 # espessura (b) das nervuras ao longo da placa, junto ao furo central
 NERVURA_PONTA = 0.35                 # da ponta da placa até onde a nervura morre (a)
 PREGO = (5.3, 0.0, 0.32)             # furos de prego no eixo, entre as duas nervuras de cada ponta: a, b e raio
 POCKET_PAREDE = 0.22
@@ -137,8 +137,8 @@ POCKET_MIOLO = 0.95                  # raio do miolo das aletas (a cordoalha pas
 def pecas_da_placa() -> list[dict]:
     """Placa como a peça fundida das fotos (Eng. Rodrigo, 23/11/2026, 17h18 Cuiabá: «não está como nos exemplos»):
     placa maciça de cantos arredondados, sem aba de borda; cubo cilíndrico grande do assento da cunha; de cada lado
-    do cubo, duas nervuras nas bordas maiores (em cima e embaixo), altas junto ao cubo e morrendo na ponta, e o furo
-    de prego no eixo, entre as duas (17h29 Cuiabá: «a placa tem duas nervuras em cima e embaixo e um furo entre as
+    do cubo, duas nervuras (em cima e embaixo) quase tangentes ao furo central, altas junto ao cubo e morrendo na
+    ponta, e o furo de prego no eixo, entre as duas (17h29 Cuiabá: «a placa tem duas nervuras em cima e embaixo e um furo entre as
     duas de cada lado»). A face de apoio no concreto (u = 5,62) e o assento da cunha são os
     do app."""
     p1 = p3.PLACA[1]
@@ -157,7 +157,7 @@ def pecas_da_placa() -> list[dict]:
     pecas.append({"parte": "cabecote", "mat": "ferro", "tipo": "rev", "perfil": fora + dentro,
                   "ang0": 0.0, "ang1": 2 * math.pi})
     e = NERVURA_LONGA / 2
-    bn = lb / 2 - e                                  # eixo das nervuras, rente às bordas maiores
+    bn = furo(u_topo) + 0.05 + e                     # quase tangentes ao furo central (17h37 Cuiabá)
     for sinal in (-1, 1):                            # perfil em (a, u): alto junto ao cubo, morre na ponta
         perfil = [(0.0, p0), (sinal * (la / 2 - NERVURA_PONTA), p0), (sinal * (la / 2 - NERVURA_PONTA), p0 - 0.1),
                   (sinal * r, u_topo + 0.45), (0.0, u_topo + 0.45)]

@@ -102,6 +102,8 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     from estructo.modelo import pavimento_tipo as pt
     from estructo.pilares.calculadora import DadosPilar, dimensionar_lance
     from estructo.pilares.calculadora import lance_e_esforcos as _secao
+    from estructo.pilares.alojamento import aceita_do_pilar
+    restricao = aceita_do_pilar(pilar, lance_id, restricao)       # «Escolher alojamento» do editor (23/11/2026)
     planta, _, n = lance_id.partition("#")
     pilar = pt.ler(pilar, planta, int(n) if n else 1)      # a ocorrência com a exceção dela, como o pórtico
     lance = pilar.lance(planta)

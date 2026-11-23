@@ -70,6 +70,9 @@ def ribbon_do_editor(extra=(), tipo_documento: str = ""):
                                 g("verificar_furo", "Verificar furo", "verificar_furo"),
                                 g("adicionar_corte", "Adicionar corte", "adicionar_corte"))),)
           if tipo_documento == "armadura_viga" else ()),
+        # grupo do elemento: o pilar troca o alojamento das barras (pedido do Eng. Rodrigo, 23/11/2026)
+        *((GrupoRibbon("Pilar", (g("escolher_alojamento", "Escolher alojamento", "escolher_alojamento"),)),)
+          if tipo_documento == "armadura_pilar" else ()),
     ))
     desenhar = AbaRibbon("Desenhar", (
         historico,
@@ -140,6 +143,7 @@ class EdicaoDocumento:
                  "apagar_nivel": lambda: self._comando_nivel(cd.apagar_nivel), "levar_ao_nivel": self.levar_ao_nivel,
                  "linha_em_ferro": self.linha_em_ferro, "renumerar": self.renumerar_ferros,
                  "opcoes_ferro": self.escolher_opcoes_ferro, "editar_ferro": self.editar_ferro_selecionado,
+                 "escolher_alojamento": self.escolher_alojamento,
                  **{f"extra{k}": acao for k, (_t, _n, acao) in enumerate(extra_desfazer)}}
         nomes_antigos = {"desfazer": "desfazerDetalhe", "refazer": "refazerDetalhe", "enquadrar": "enquadrarDetalhe",
                          "novo_nivel": "novoNivel", "renomear_nivel": "renomearNivel", "apagar_nivel": "apagarNivel",
@@ -433,6 +437,85 @@ class EdicaoDocumento:
         if furo is None:
             self.mensagem.setText("Clique dentro de um furo da viga")
         return viga, furo
+
+    def pilar_do_detalhe(self):
+        """O pilar do modelo de que o detalhe é a armadura («P1», «P1 Lance 2», «P1=P2»: o primeiro); None se não é."""
+        edificio = getattr(self, "edificio", None)
+        if edificio is None or getattr(self.vista.doc, "tipo", "") != "armadura_pilar":
+            return None
+        ap = self.vista.doc.aplicacao if isinstance(self.vista.doc.aplicacao, dict) else {}
+        nome = (ap.get("pilar") or self.vista.doc.nome).split(" Lance")[0].split("=")[0].strip()
+        return next((p for p in edificio.pilares if p.nome == nome), None)
+
+    def escolher_alojamento(self) -> bool:
+        """«Escolher alojamento» (pedido do Eng. Rodrigo, 23/11/2026): para um lance do pilar, os arranjos de bitolas
+        que atendem aos esforços solicitantes (verificação completa do dimensionamento, não só a área de aço); o
+        escolhido fica no pilar e o detalhe é refeito."""
+        pilar = self.pilar_do_detalhe()
+        dono = self.parent()
+        if pilar is None or not hasattr(dono, "lances_do_pilar"):
+            self.mensagem.setText("Escolher alojamento: o detalhe não é de um pilar do modelo")
+            return False
+        lances = dono.lances_do_pilar(self.edificio, pilar)
+        if not lances:
+            self.mensagem.setText(f"Escolher alojamento: {pilar.nome} não foi dimensionado")
+            return False
+        escolha = self.perguntar_alojamento(pilar, lances, lambda lid: dono.alternativas_de_alojamento(
+            self.edificio, pilar, lid))
+        if not escolha:
+            return False
+        lance_id, arranjo = escolha
+        self.alojamento_pedido = (pilar.id, lance_id, arranjo)
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
+
+    def perguntar_alojamento(self, pilar, lances, alternativas):
+        """Janela: o lance e, nele, os alojamentos que atendem (o atual marcado); (lance, dict do arranjo) ou None.
+        `lances`: [(lance_id, rótulo, arranjo atual)]; `alternativas(lance_id)`: [`alojamento.Alternativa`]."""
+        from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QLabel, QListWidget, QListWidgetItem,
+                                       QVBoxLayout)
+
+        from estructo.pilares import alojamento as al
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"Escolher alojamento — {pilar.nome}")
+        dlg.resize(620, 420)
+        col = QVBoxLayout(dlg)
+        combo = QComboBox()
+        for lid, rotulo, _atual in lances:
+            combo.addItem(rotulo, lid)
+        lista = QListWidget()
+        info = QLabel("Arranjos que atendem aos esforços solicitantes do lance (flexo-compressão com 2ª ordem, "
+                      "espaçamentos, armadura mínima e máxima, estribo), do mais leve ao mais pesado.")
+        info.setWordWrap(True)
+        col.addWidget(QLabel("Lance"))
+        col.addWidget(combo)
+        col.addWidget(info)
+        col.addWidget(lista, 1)
+        dados: dict = {}
+
+        def carregar():
+            lid = combo.currentData()
+            atual = next((a for k, _r, a in lances if k == lid), None)
+            lista.clear()
+            alts = alternativas(lid) or []
+            dados[lid] = alts
+            for a in alts:
+                marca = "  (atual)" if atual is not None and a.arranjo == atual else ""
+                it = QListWidgetItem(a.texto + marca)
+                it.setData(256, al.como_dict(a.arranjo))
+                lista.addItem(it)
+            if not alts:
+                lista.addItem("Nenhum outro arranjo atende a este lance.")
+        combo.currentIndexChanged.connect(lambda _i: carregar())
+        carregar()
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.accepted.connect(dlg.accept)
+        botoes.rejected.connect(dlg.reject)
+        col.addWidget(botoes)
+        if not dlg.exec() or lista.currentItem() is None or lista.currentItem().data(256) is None:
+            return None
+        return combo.currentData(), lista.currentItem().data(256)
 
     def proxima_letra_de_corte(self) -> str:
         """A letra seguinte às dos cortes do detalhe («Corte A» → «B»)."""

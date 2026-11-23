@@ -6569,6 +6569,9 @@ class JanelaPrincipal(QMainWindow):
         furo = getattr(janela, "furo_pedido", None)
         if furo and self.aplicar_furo_da_viga(edificio, doc.id, *furo):   # furo desenhado no editor (22/11/2026)
             return self.abrir_documento_do_projeto(edificio, doc.id)
+        alojamento = getattr(janela, "alojamento_pedido", None)
+        if alojamento and self.aplicar_alojamento(edificio, *alojamento):   # «Escolher alojamento» (23/11/2026)
+            return self.abrir_documento_do_projeto(edificio, doc.id)
         corte = getattr(janela, "corte_pedido", None)
         if corte and self.adicionar_corte_na_viga(edificio, doc, corte):    # «Adicionar corte» (23/11/2026)
             return self.abrir_documento_do_projeto(edificio, doc.id)
@@ -6576,6 +6579,66 @@ class JanelaPrincipal(QMainWindow):
         if editado and self.alterar_furo_da_viga(edificio, doc.id, *editado):   # «Editar furo» (23/11/2026)
             return self.abrir_documento_do_projeto(edificio, doc.id)
         return janela
+
+    def lances_do_pilar(self, edificio, pilar) -> list:
+        """[(lance_id, rótulo, arranjo atual)] dos lances dimensionados do pilar (o processamento dos pilares; sem ele,
+        dimensiona antes, pelo processamento global)."""
+        proc = self.processamentos_pilares.get(edificio.id) or self.dimensionar_pilares(mostrar=False)
+        pp = proc.pilares.get(pilar.id) if proc is not None else None
+        if pp is None:
+            return []
+        return [(la.lance_id, f"Lance até {la.nivel}", la.resultado.escolha.arranjo) for la in pp.lances
+                if la.resultado is not None and not isinstance(la.resultado, Exception)
+                and getattr(la.resultado, "escolha", None) is not None]
+
+    def alternativas_de_alojamento(self, edificio, pilar, lance_id: str) -> list:
+        """Os alojamentos que atendem ao lance (`pilares.alojamento.alternativas`), calculados fora da linha da
+        interface com a janela de espera."""
+        import time
+        from concurrent.futures import ThreadPoolExecutor
+
+        from PySide6.QtWidgets import QApplication, QProgressDialog
+
+        from estructo.pilares import alojamento as al
+        from estructo.pilares.opcoes import opcoes_dos_criterios
+        proc = self.processamentos_pilares.get(edificio.id)
+        if proc is None:
+            return []
+        crit = getattr(self.projeto, "criterios", ()) or ()
+
+        def opcoes(p, planta):
+            return opcoes_dos_criterios(crit, edificio.norma, edificio=edificio.id, pavimento=planta, elemento=p.id)
+        planta = lance_id.partition("#")[0]
+        espera = QProgressDialog(f"Verificando os alojamentos de {pilar.nome}…", "", 0, 0, self)
+        espera.setCancelButton(None)
+        espera.setWindowTitle("Escolher alojamento")
+        espera.show()
+        with ThreadPoolExecutor(1) as ex:
+            fut = ex.submit(al.alternativas, edificio, pilar, lance_id, proc.esforcos,
+                            opcoes=opcoes(pilar, planta))
+            while not fut.done():
+                QApplication.processEvents()
+                time.sleep(0.02)
+        espera.close()
+        try:
+            return fut.result()
+        except ValueError as erro:
+            self.statusBar().showMessage(f"Escolher alojamento: {erro}", 8000)
+            return []
+
+    def aplicar_alojamento(self, edificio, pilar_id: str, lance_id: str, arranjo: dict) -> bool:
+        """«Escolher alojamento» (pedido do Eng. Rodrigo, 23/11/2026): o arranjo escolhido entra no pilar (comando
+        `alterar`, com desfazer), os pilares são dimensionados de novo e os detalhes refeitos."""
+        from estructo.modelo import comandos as cm
+        pilar = next((p for p in edificio.pilares if p.id == pilar_id), None)
+        if pilar is None:
+            return False
+        novos = {**(pilar.alojamentos or {}), lance_id: dict(arranjo)}
+        if not self._executar_dominio(cm.alterar(edificio, pilar.id, alojamentos=novos)):
+            return False
+        if self.dimensionar_pilares(mostrar=False) is None:
+            return False
+        return self.detalhar_elementos(("pilares",)) is not None
 
     def adicionar_corte_na_viga(self, edificio, doc, corte: dict) -> bool:
         """«Adicionar corte» (pedido do Eng. Rodrigo, 23/11/2026): o corte entra na viga (comando `alterar`, com

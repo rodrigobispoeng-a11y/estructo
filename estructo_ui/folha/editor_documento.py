@@ -97,7 +97,8 @@ class JanelaDocumentoProjeto(EdicaoDocumento, QDialog):
         self.tipo_estribo_pedido = None        # janela do estribo: o tipo novo (quem abriu troca e refaz)
         self.juntar_pedido = None              # «Juntar ferros»/«Agrupar» na viga: a edição (quem abriu refaz)
         self.furo_pedido = None
-        self.corte_pedido = None               # «Adicionar corte»: {"s", "nome"}; quem abriu grava na viga e refaz
+        self.corte_pedido = None
+        self.alojamento_pedido = None          # «Escolher alojamento»: (pilar, lance, arranjo); quem abriu refaz               # «Adicionar corte»: {"s", "nome"}; quem abriu grava na viga e refaz
         self.furo_editado_pedido = None        # «Editar furo»: (id do furo, campos); quem abriu altera e refaz                # furo desenhado na elevação: (FuroViga, pavimento_id); quem abriu cria
         self.botao_igualar = QPushButton("Igualar elementos similares")
         self.botao_igualar.setObjectName("igualarSimilares")

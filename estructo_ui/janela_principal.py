@@ -6814,7 +6814,7 @@ class JanelaPrincipal(QMainWindow):
         janela.gravar_para_trocar = lambda j: self._gravar_ao_trocar_planta(edificio, j)
         if not janela.exec():
             return janela
-        doc = janela.original                # a planta trocada na mesma janela é a que fica (23/11/2026)
+        doc = getattr(janela, "original", doc)    # a planta trocada na mesma janela é a que fica (23/11/2026)
         campos = janela.campos_alterados()                         # P.3h: objetos e níveis
         if campos:
             aviso = vf.aviso_de_reedicao(edificio, doc.id)          # P.7j (DOC-22)

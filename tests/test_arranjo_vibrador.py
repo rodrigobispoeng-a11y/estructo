@@ -1,4 +1,4 @@
-"""D-522: abertura para a agulha do vibrador no arranjo da seção da viga (cálculo manual no próprio teste).
+"""D-540: abertura para a agulha do vibrador no arranjo da seção da viga (cálculo manual no próprio teste).
 
 Dados comuns: c = 2,5 cm, estribo ø 5 mm, barras ø 12,5 mm, brita 19 mm.
 ah,min = máx(2; 1,25; 1,2·1,9 = 2,28) = 2,28 cm (NBR 6118:2023, 18.3.2.2).

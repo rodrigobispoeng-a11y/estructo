@@ -79,14 +79,14 @@ class ParametrosArmacao:
     phi_comp: float = 12.5            # As′
     phi_pele: float = 8.0
     brita: float = 19.0
-    # D-522 (pedido do Eng. Rodrigo, 23/11/2026; decisão dele no mesmo dia: 5 cm só na face de cima, por onde a agulha
+    # D-540 (pedido do Eng. Rodrigo, 23/11/2026; decisão dele no mesmo dia: 5 cm só na face de cima, por onde a agulha
     # entra; diâmetro da agulha 45 mm, configurável nos critérios «vigas_diametro_vibrador»): abertura livre (cm) para a
     # agulha em cada camada da face de cima; 0 = sem abertura
     vibrador: float = 4.5
     vibrador_todas_as_faces: bool = False          # True: a abertura também na face de baixo
 
     def vibrador_na(self, face: str) -> float:
-        """Abertura do vibrador (cm) no arranjo da face (D-522)."""
+        """Abertura do vibrador (cm) no arranjo da face (D-540)."""
         return self.vibrador if face == SUPERIOR or self.vibrador_todas_as_faces else 0.0
     aco_estribo: str | None = None    # «50A» ou «60A» na tabela; None: 60A se a bitola não é de CA-50
     suspensao_dobrada: bool = True    # V.6c3a: suspensão em barras dobradas onde couberem (preferência, D-293)

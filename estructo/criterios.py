@@ -525,15 +525,15 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "Vigas: mostrar as linhas dos estribos dentro da viga (gabarito)", "Vigas: detalhamento", False,
                       0.0, 0.0, "adimensional", "critério de desenho (Eng. Rodrigo, 18/11/2026)", _TODOS,
                       ("detalhamento de armaduras",), tipo="sim/não"),
-    # D-522 (Eng. Rodrigo, 23/11/2026): abertura para a agulha do vibrador no arranjo da seção, só na face de cima
+    # D-540 (Eng. Rodrigo, 23/11/2026): abertura para a agulha do vibrador no arranjo da seção, só na face de cima
     DefinicaoCriterio("vigas_diametro_vibrador",
                       "Vigas: diâmetro da agulha do vibrador (abertura livre entre as barras da face de cima)",
                       "Vigas: detalhamento", 45.0, 0.0, 100.0, "comprimento_armadura",
-                      "18.3.2.2 (vibração); valor do escritório (Eng. Rodrigo, 23/11/2026, D-522); 0 = sem abertura",
+                      "18.3.2.2 (vibração); valor do escritório (Eng. Rodrigo, 23/11/2026, D-540); 0 = sem abertura",
                       _TODOS, ("dimensionamento de vigas", "detalhamento de armaduras")),
     DefinicaoCriterio("vigas_vibrador_todas_as_faces",
                       "Vigas: abertura do vibrador também na face de baixo", "Vigas: detalhamento", False,
-                      0.0, 0.0, "adimensional", "D-522 (padrão: só a face de cima, por onde a agulha entra)", _TODOS,
+                      0.0, 0.0, "adimensional", "D-540 (padrão: só a face de cima, por onde a agulha entra)", _TODOS,
                       ("dimensionamento de vigas", "detalhamento de armaduras"), tipo="sim/não"),
     DefinicaoCriterio("pilares_posicao_estribo",
                       "Pilares: estribo rebatido em relação à seção", "Pilares: detalhamento", "Abaixo da seção",

@@ -28,7 +28,7 @@ from test_fatia_viga_continua import X_V2, caso
 
 @pytest.fixture(autouse=True)
 def _sem_abertura_do_vibrador(monkeypatch):
-    """Os oráculos deste arquivo foram feitos à mão sem a abertura do vibrador (antes da D-522, 23/11/2026): o arranjo
+    """Os oráculos deste arquivo foram feitos à mão sem a abertura do vibrador (antes da D-540, 23/11/2026): o arranjo
     aqui segue sem ela; a abertura tem os testes próprios em test_arranjo_vibrador.py."""
     from estructo.vigas import armacao as _am
     monkeypatch.setattr(_am.ParametrosArmacao, "vibrador_na", lambda self, face: 0.0)

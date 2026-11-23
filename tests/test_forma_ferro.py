@@ -257,3 +257,20 @@ def test_editor_tem_linha_retangulo_circulo_e_hachura(qtbot):
     j.vista.clicar_ponto((0.0, 0.0))
     j.vista.clicar_ponto((0.4, 0.3))
     assert [o.anotacao.tipo for o in j.documento().objetos] == ["Hachura"]
+
+
+def test_estribo_da_viga_na_janela_com_os_ganchos_e_os_lados_do_croqui(qtbot):
+    """Pedido do Eng. Rodrigo (22/11/2026 20h): a janela do estribo mostra o formato do croqui, com os ganchos, e as
+    medidas dos lados (largura e altura). Caso à mão: viga 20 × 50, c = 3 cm → lados 14 × 44 (como no croqui)."""
+    from estructo_ui.janelas.forma_ferro import JanelaFormaFerro, croqui_de_estribo, lados_do_croqui
+    k = 2.0                                                    # ampliação do croqui (1:50 / 1:25)
+    x0, y0, w, h, g, wg = 0.0, 0.0, 0.14 * k, 0.44 * k, 0.14 * 0.35 * k, 0.14 * k
+    pts = [(x0 + g, y0 + h), (x0, y0 + h), (x0, y0), (x0 + w, y0), (x0 + w, y0 + h),
+           (x0 + 0.065 * wg, y0 + h + 0.35 * wg), (x0 - 0.06 * wg, y0 + h + 0.02)]
+    f = fd.Ferro(pontos=pts, bitola=5.0, aco="60A", marca=9, tipo="estribo", uso="estribo", comprimento_cm=129,
+                 esquematico=True, ampliacao=k)
+    assert croqui_de_estribo(f) and lados_do_croqui(f) == (14.0, 44.0)
+    j = JanelaFormaFerro(f)
+    qtbot.addWidget(j)
+    assert [t[5] for t in j.desenho._cotas()] == ["44", "14"]
+    assert j.trechos == {} and j.valores()["medidas"] == {}

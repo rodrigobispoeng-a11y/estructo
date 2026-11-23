@@ -123,6 +123,8 @@ class DesenhoFerro(QWidget):
         f = self.ferro
         if f is None or len(f.pontos) < 2:
             return []
+        if croqui_de_estribo(f):
+            return self._cotas_do_croqui()
         pts = self._pontos_reais()
         _esc, _cx, _cy, centro = self._transformacao()
         fonte = QFont(self.font())
@@ -141,6 +143,23 @@ class DesenhoFerro(QWidget):
             texto = _br(t.medida_cm) + (" (gancho)" if t.gancho else "")
             largura = metrica.horizontalAdvance(texto) + 12
             saida.append((t, a, b, n, pos, texto, QRectF(pos.x() - largura / 2, pos.y() - 11, largura, 22)))
+        return saida
+
+    def _cotas_do_croqui(self):
+        """Estribo como no croqui da prancha: só a altura (à esquerda) e a largura (embaixo), os lados do estribo."""
+        pts = self._pontos_reais()
+        b, h = lados_do_croqui(self.ferro)
+        xs, ys = [x for x, _ in pts], [y for _, y in pts]
+        x0, y0 = min(xs), min(ys)
+        saida = []
+        for (a, c), med in ((((x0, y0), (x0, y0 + h / 100.0)), h), (((x0, y0), (x0 + b / 100.0, y0)), b)):
+            ta, tc = self.tela(a), self.tela(c)
+            vertical = abs(ta.x() - tc.x()) < 1e-6
+            n = QPointF(-1.0, 0.0) if vertical else QPointF(0.0, 1.0)
+            pos = (ta + tc) / 2 + n * 22
+            texto = _br(med)
+            t = ff.Trecho(-1, med, False, None)
+            saida.append((t, ta, tc, n, pos, texto, QRectF(pos.x() - 20, pos.y() - 11, 40, 22)))
         return saida
 
     @property
@@ -246,14 +265,15 @@ class DesenhoFerro(QWidget):
         fonte = QFont(self.font())
         fonte.setPointSizeF(10.0)
         p.setFont(fonte)
+        croqui = croqui_de_estribo(f)
         for t, a, b, n, pos, texto, caixa in self._cotas():
             p.setPen(COTA if not t.gancho else TEXTO)
             p.drawText(QRectF(pos.x() - 60, pos.y() - 10, 120, 20), Qt.AlignmentFlag.AlignCenter, texto)
             p.setPen(QPen(COTA, 1))
             p.drawLine(a + n * 10, b + n * 10)
-        # ângulos das dobras
+        # ângulos das dobras (o croqui do estribo não leva, como na prancha)
         p.setPen(TEXTO)
-        for t in ff.trechos(f):
+        for t in ([] if croqui else ff.trechos(f)):
             if t.angulo_fim is None or t.angulo_fim < 1:
                 continue
             q = tela(pts[(t.indice + 1) % len(pts)])
@@ -280,6 +300,20 @@ class DesenhoFerro(QWidget):
         p.setFont(fonte)
         p.setPen(TEXTO)
         p.drawText(QRectF(10, 8, self.width() - 20, 24), Qt.AlignmentFlag.AlignLeft, self.titulo)
+
+
+def croqui_de_estribo(f) -> bool:
+    """Estribo da aplicação desenhado como croqui (ganchos representados, medidas pelos lados): o da viga."""
+    return f is not None and f.tipo == "estribo" and getattr(f, "esquematico", False)
+
+
+def lados_do_croqui(f) -> tuple[float, float]:
+    """(largura, altura) em cm do croqui do estribo: o maior trecho horizontal e o maior vertical."""
+    k = getattr(f, "ampliacao", 1.0) or 1.0
+    pts = [(x / k, y / k) for x, y in f.pontos]
+    hs = [abs(b[0] - a[0]) for a, b in zip(pts, pts[1:]) if abs(b[1] - a[1]) < 1e-9]
+    vs = [abs(b[1] - a[1]) for a, b in zip(pts, pts[1:]) if abs(b[0] - a[0]) < 1e-9]
+    return round(max(hs, default=0.0) * 100.0, 1), round(max(vs, default=0.0) * 100.0, 1)
 
 
 def _caminho_com_dobras(pts, r: float, fechada: bool) -> QPainterPath:
@@ -473,6 +507,16 @@ class JanelaFormaFerro(QDialog):
         grade.addWidget(QLabel("<b>Trecho</b>"), 0, 0)
         grade.addWidget(QLabel("<b>Medida externa</b>"), 0, 1)
         self.trechos = {}
+        if croqui_de_estribo(ferro):           # lados do estribo, como no croqui: seguem o elemento
+            b, h = lados_do_croqui(ferro)
+            for linha, (rot, v) in enumerate((("Largura", b), ("Altura", h)), start=1):
+                grade.addWidget(QLabel(rot), linha, 0)
+                rotulo = QLabel(f"{_br(v)} cm")
+                rotulo.setObjectName(f"ladoEstribo{rot}")
+                rotulo.setToolTip("Os lados do estribo seguem o elemento (seção menos os cobrimentos)")
+                grade.addWidget(rotulo, linha, 1)
+            self.desenho.editavel = set()
+            return
         for linha, t in enumerate(ff.trechos(ferro), start=1):
             s = QDoubleSpinBox()
             s.setObjectName(f"trechoFormaFerro{t.indice + 1}")

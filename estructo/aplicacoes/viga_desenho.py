@@ -347,7 +347,9 @@ class _Viga:
             y_f = self._y_faixa(e)
             w, h = self.sec(e.b), self.sec(e.h)
             a, b = self.X(e.s0), self.X(e.s1)
-            pts = [(a + u, y_f + v) for u, v in ((0.0, 0.0), (w, 0.0), (w, h), (0.0, h), (0.0, 0.0))]   # não se desenha
+            # não se desenha (só a faixa); a forma é a do croqui, com os ganchos, para a janela do estribo mostrar o
+            # formato real (pedido do Eng. Rodrigo, 22/11/2026)
+            pts = self._pontos_forma(e, a, y_f, w, h)
             d.ferro(Ferro(pontos=pts, bitola=e.phi, aco=self.arm.aco_estribo, marca=self.arm.marca(e), tipo="estribo",
                           faixa=[(a * d.m, y_f * d.m), (b * d.m, y_f * d.m), e.s / 100.0, e.qtd],
                           comprimento_cm=e.comprimento, esquematico=True, ampliacao=E / S, forma_desenhada=False))

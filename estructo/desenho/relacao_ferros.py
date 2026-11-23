@@ -150,7 +150,7 @@ def conferir(doc) -> list[Aviso]:
 
 
 # --- a tabela como objeto do documento (P.3g2) ----------------------------------------------------------------------
-TIPOS_TABELA = ("ferros", "resumo")
+TIPOS_TABELA = ("ferros", "resumo", "tabela_resumo")   # tabela_resumo: a tabela e, embaixo, o resumo (23/11/2026)
 
 
 @dataclass
@@ -174,7 +174,7 @@ def validar_tabela(t) -> list[str]:
         return ["tabela inválida"]
     erros = []
     if t.tipo not in TIPOS_TABELA:
-        erros.append(f"tipo de tabela desconhecido ({t.tipo}); ferros ou resumo")
+        erros.append(f"tipo de tabela desconhecido ({t.tipo}); ferros, resumo ou tabela_resumo")
     if not (isinstance(t.origem, (tuple, list)) and len(t.origem) == 2 and all(_numero(c) for c in t.origem)):
         erros.append("origem da tabela deve ser um ponto (x, y)")
     if not isinstance(t.elemento, str):
@@ -204,6 +204,9 @@ def desenho_do_objeto(t: TabelaFerros, doc, escala: float) -> DesenhoTabela:
     from estructo.desenho import tabela_aco as ta
     if t.tipo == "resumo":
         return ta.desenho_resumo(resumo(doc, t.elemento, t.perdas), tuple(t.origem), escala)
+    if t.tipo == "tabela_resumo":                 # pedido do Eng. Rodrigo (23/11/2026): «tabela + resumo»
+        return ta.desenho([(t.elemento, tabela(doc, t.elemento))], resumo(doc, t.elemento, t.perdas), tuple(t.origem),
+                          escala)
     return ta.desenho_tabela([(t.elemento, tabela(doc, t.elemento))], tuple(t.origem), escala)
 
 

@@ -352,9 +352,10 @@ class _Faixa(_Edicao):
 
 
 class _TabelaFerros(Ferramenta):
-    """P.3g2: um clique põe a tabela com o canto de cima à esquerda no ponto; o conteúdo sai dos ferros."""
+    """P.3g2: um clique põe a tabela com o canto de cima à esquerda no ponto; o conteúdo sai dos ferros. Pedido do Eng.
+    Rodrigo (23/11/2026, «tabela + resumo»): a tabela de ferros sai com o resumo de aço embaixo, como na prancha."""
     nome = "Tabela de ferros"
-    tipo_tabela = "ferros"
+    tipo_tabela = "tabela_resumo"
     pedidos = ("Canto de cima à esquerda da tabela",)
 
     def __init__(self, nivel: int = dd.NIVEL_PADRAO, elemento: str = "", **_outras) -> None:

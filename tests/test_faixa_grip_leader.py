@@ -145,3 +145,33 @@ def test_grip_do_meio_desliza_o_ferro_e_o_texto_ao_longo_da_faixa():
     estribo = Ferro(pontos=[(0, 0), (1, 0), (1, 1), (0, 1)], fechada=True, uso="estribo", aco="60A", bitola=5,
                     faixa=[(0, 2), (4, 2), 0.2])
     assert len(pontos_do_grip(estribo)) == 6                      # estribo: sem o grip do meio
+
+
+def test_so_ferros_e_textos_de_ferro_selecionaveis_no_editor():
+    """Pedido de 23/11/2026: «somente o ferro e textos de ferros e faixas são selecionáveis»; a forma não se seleciona.
+    Escala 1:50, 3 mm de papel = 0,15 m: o texto a 0,05 do ferro é dele; o «P1» a 1 m, não; a linha da forma, não; o
+    texto do nível 229 (textos de armação), sim; o objeto desenhado à mão (fora dos gerados), sim."""
+    doc = dd.DocumentoDesenho(objetos=[
+        dd.ObjetoDesenho(220, ferro=Ferro(pontos=[(0.0, 0.0), (4.0, 0.0)]), id="F"),
+        dd.ObjetoDesenho(221, anotacao=DesenhoPlanta(tipo="Texto", pontos=[(1.0, 0.05)], texto="167",
+                                                     altura_texto=2.0), id="V"),
+        dd.ObjetoDesenho(221, anotacao=DesenhoPlanta(tipo="Texto", pontos=[(1.0, -1.0)], texto="P1",
+                                                     altura_texto=2.5), id="P"),
+        dd.ObjetoDesenho(221, primitiva=Primitiva("Linha", [(0, -0.5), (4, -0.5)]), id="C"),
+        dd.ObjetoDesenho(229, anotacao=DesenhoPlanta(tipo="Texto", pontos=[(9.0, 9.0)], texto="N8",
+                                                     altura_texto=2.0), id="A"),
+        dd.ObjetoDesenho(221, primitiva=Primitiva("Linha", [(0, 5), (4, 5)]), id="M")])
+    doc.escala = 50
+    doc.aplicacao = {"objetos": ["F", "V", "P", "C", "A"]}
+    sel = {o.id for o in doc.objetos if cd.selecionavel_no_editor(doc, o)}
+    assert sel == {"F", "V", "A", "M"}
+
+
+def test_ponto_do_meio_na_romans_nao_sai_interrogacao():
+    """Pedido de 23/11/2026: «0,05tf·m/m» saía «0,05tf?m/m». O «·» é o ponto final a 0,4 da altura das maiúsculas:
+    mesma largura que «.», traços do «.» subidos 0,4."""
+    from estructo.desenho.fonte_romans import tracos_do_texto
+    meio, largura = tracos_do_texto("·")
+    ponto, largura_ponto = tracos_do_texto(".")
+    assert largura == pytest.approx(largura_ponto)
+    assert [y for pl in meio for _x, y in pl] == pytest.approx([y + 0.4 for pl in ponto for _x, y in pl])

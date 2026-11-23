@@ -5061,6 +5061,10 @@ class JanelaPrincipal(QMainWindow):
         from estructo_ui.janelas.sapata import JanelaSapata, dados_iniciais
         doc = None
         e, pav, sapata = self._fundacao_selecionada("sapatas")
+        gravado = self._detalhe_gravado(e, "sapata", sapata) if sapata is not None else None
+        if gravado is not None:                          # 23/11/2026: o detalhe gravado abre no editor comum
+            self.abrir_detalhe(gravado)
+            return True
         armadura = self.armadura_calculada_da_sapata(sapata) if sapata is not None else None
         if sapata is not None:
             try:
@@ -5119,6 +5123,9 @@ class JanelaPrincipal(QMainWindow):
         from estructo.fundacoes.muros.central import situacao_do_muro
         situacao = situacao_do_muro(muro, self._calculos_muro[muro.id][1])
         gravados = md.documentos_do_muro(e, muro.id)       # um detalhe por muro: o trecho se troca na janela
+        if gravados:                                       # 23/11/2026: o detalhe gravado abre no editor comum
+            self.abrir_detalhe(gravados[0].id)
+            return True
         try:
             doc = copy.deepcopy(gravados[0]) if gravados else md.novo(dados)
         except ValueError as erro:
@@ -5166,6 +5173,10 @@ class JanelaPrincipal(QMainWindow):
         from estructo_ui.janelas.alavanca import JanelaAlavanca, dados_iniciais, sapata2_inicial
         doc = None
         e, pav, va = self._fundacao_selecionada("vigas_alavanca")
+        gravado = self._detalhe_gravado(e, "alavanca", va) if va is not None else None
+        if gravado is not None:                          # 23/11/2026: o detalhe gravado abre no editor comum
+            self.abrir_detalhe(gravado)
+            return True
         if va is not None:
             d0 = dados_iniciais()
             try:
@@ -6426,18 +6437,18 @@ class JanelaPrincipal(QMainWindow):
         e = next((x for x in self.projeto.edificios if any(d.id == documento_id for d in x.documentos)), None)
         if e is None:
             return None
-        doc = next(d for d in e.documentos if d.id == documento_id)
-        tipo = doc.aplicacao.get("tipo") if isinstance(doc.aplicacao, dict) else None
-        if tipo in ("sapata", "alavanca"):
-            if tipo == "sapata":
-                from estructo_ui.janelas.sapata import JanelaSapata as Janela
-            else:
-                from estructo_ui.janelas.alavanca import JanelaAlavanca as Janela
-            janela = Janela(copy.deepcopy(doc), parent=self, gravar_no_projeto=self.gravar_detalhe_no_projeto)
-            janela.show()
-            self._janela_detalhe = janela
-            return janela
+        # pedido do Eng. Rodrigo (23/11/2026): sapata, viga alavanca, bloco e muro também no editor de armaduras comum
+        # (as janelas antigas das aplicações ficam só para criar o detalhe que ainda não existe no projeto)
         return self.abrir_documento_do_projeto(e, documento_id)
+
+    def _detalhe_gravado(self, e, tipo: str, elemento) -> str | None:
+        """O id do detalhe gravado no projeto do elemento (`tipo` da aplicação e o nome dele), ou None."""
+        nome = getattr(elemento, "nome", None)
+        for d in (e.documentos if e is not None else ()):
+            a = d.aplicacao if isinstance(d.aplicacao, dict) else {}
+            if a.get("tipo") == tipo and (d.nome == nome or (a.get("dados") or {}).get("nome") == nome):
+                return d.id
+        return None
 
     def gravar_detalhe_no_projeto(self, doc) -> str:
         """P.7i: grava o detalhe da aplicação no projeto: o mesmo documento (pelo id) é alterado; um novo entra no

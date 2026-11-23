@@ -148,6 +148,7 @@ class EdicaoDocumento(EdicaoLaje):
         # os travados mantêm as cores (não esmaecem), o editor de armaduras mostra o desenho como ele é
         cd.aplicar(self.vista.doc, cd.travar_niveis_do_editor(self.vista.doc))
         self.vista.esmaecer_travados = False
+        self.vista.so_armaduras = any(o.ferro is not None for o in self.vista.doc.objetos)
         self.vista.redesenhar()
         topo.addWidget(QLabel("Nível"))
         self.nivel = QComboBox()

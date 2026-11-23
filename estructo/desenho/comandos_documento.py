@@ -832,11 +832,56 @@ def _niveis(doc: dd.DocumentoDesenho, descricao: str, mudar) -> DiferencaDocumen
 # pedido do Eng. Rodrigo (23/11/2026): «mantenha por padrão todos os níveis travados, exceto os ferros, no editor de
 # armaduras» e «deixe as faixas de estribos também destravadas». Livres: os níveis que têm ferro e o de distribuição e
 # cotas dos ferros (221, PADRAO-DESENHO-ARMACAO 3.2: linha de chamada e textos da faixa).
+# «Somente o ferro e os textos de ferros e faixas são selecionáveis» (mesmo dia): ficam livres também os textos de
+# armação (229) e a cota da ponta (236); dentro dos livres, `selecionavel_no_editor` filtra o objeto.
 NIVEL_DISTRIBUICAO = 221
+NIVEIS_TEXTO_FERRO = (229, 236)
+PERTO_DO_FERRO_MM = 3.0        # mm de papel: o texto do nível de cotas encostado no ferro ou na faixa é dele
 
 
 def niveis_livres_no_editor(doc: dd.DocumentoDesenho) -> set[int]:
-    return {o.nivel for o in doc.objetos if o.ferro is not None} | {NIVEL_DISTRIBUICAO}
+    return {o.nivel for o in doc.objetos if o.ferro is not None} | {NIVEL_DISTRIBUICAO, *NIVEIS_TEXTO_FERRO}
+
+
+def selecionavel_no_editor(doc: dd.DocumentoDesenho, o: dd.ObjetoDesenho) -> bool:
+    """No editor de armaduras, a seleção pega: ferro, tabela, objeto desenhado à mão (fora dos que a aplicação gerou),
+    texto dos níveis de texto de armação e o texto encostado num ferro ou numa faixa. A forma, o contorno e os textos
+    dela não se selecionam."""
+    if o.ferro is not None or o.tabela is not None:
+        return True
+    gerados = set((doc.aplicacao or {}).get("objetos") or ()) if isinstance(doc.aplicacao, dict) else set()
+    if gerados and o.id not in gerados:
+        return True
+    an = o.anotacao
+    if an is None or an.tipo != "Texto" or not an.pontos:
+        return False
+    if o.nivel in NIVEIS_TEXTO_FERRO:
+        return True
+    from estructo.desenho.fonte_romans import largura_do_texto
+    mm = float(doc.escala) / 1000.0
+    x0, y0 = map(float, an.pontos[0])
+    w = largura_do_texto(an.texto or "", float(an.altura_texto)) * mm
+    h = float(an.altura_texto) * mm
+    c, sn = math.cos(an.angulo), math.sin(an.angulo)
+    amostra = [(x0 + c * w * t - sn * h * v, y0 + sn * w * t + c * h * v) for t in (0.0, 0.5, 1.0) for v in (0.0, 1.0)]
+    tol = PERTO_DO_FERRO_MM * mm
+    for f in (x.ferro for x in doc.objetos if x.ferro is not None):
+        trechos = list(zip(f.pontos, f.pontos[1:]))
+        if f.faixa is not None:
+            trechos.append((f.faixa[0], f.faixa[1]))
+        for a, b in trechos:
+            a, b = tuple(map(float, a)), tuple(map(float, b))
+            for p in amostra:
+                if _dist_ao_trecho(p, a, b) <= tol:
+                    return True
+    return False
+
+
+def _dist_ao_trecho(p, a, b) -> float:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    m2 = dx * dx + dy * dy
+    t = 0.0 if m2 <= 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / m2))
+    return math.dist(p, (a[0] + t * dx, a[1] + t * dy))
 
 
 def travar_niveis_do_editor(doc: dd.DocumentoDesenho) -> DiferencaDocumento:

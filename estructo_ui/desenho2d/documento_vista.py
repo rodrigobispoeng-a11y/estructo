@@ -291,7 +291,7 @@ class VistaDocumento(VistaDesenho2D):
         item.setPen(caneta)
         item.setZValue((Z_SELECAO if selecionado else Z_OBJETO) + k * 1e-6)   # a ordem do documento
         item.setData(1, DADO_OBJETO)
-        if o.nivel in livres:
+        if o.nivel in livres and self._selecionavel(o):
             item.setData(0, o.id)                # só o editável escolhe na seleção
         self.itens[o.id] = item
         self._visiveis[o.id] = o
@@ -366,9 +366,16 @@ class VistaDocumento(VistaDesenho2D):
         trav = {n.numero for n in self.doc.niveis if n.travado}
         return vis, trav, vis - trav
 
+    def _selecionavel(self, o) -> bool:
+        """Editor de armaduras (`so_armaduras`, pedido de 23/11/2026): só ferros, textos deles e das faixas."""
+        if not getattr(self, "so_armaduras", False):
+            return True
+        from estructo.desenho.comandos_documento import selecionavel_no_editor
+        return selecionavel_no_editor(self.doc, o)
+
     def _livre(self, ident: str, livres: set) -> bool:
         o = self._objetos.get(ident)
-        return o is not None and o.nivel in livres
+        return o is not None and o.nivel in livres and self._selecionavel(o)
 
     def _renumerar(self) -> None:
         """Ordem de desenho = posição no documento; `_objetos` = ID → objeto."""

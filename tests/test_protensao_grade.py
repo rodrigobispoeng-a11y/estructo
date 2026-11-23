@@ -98,3 +98,9 @@ def test_sem_grade_reparte_por_igual():
     arr = gr.arranjo_placas(35.0, 70.0, 13, 35.0)
     assert _linhas(arr) == [4, 3, 3, 3]
     assert sorted(z for z, o in arr.placas if o == arr.camadas[1]) == [9.5, 17.5, 25.5]
+
+
+def test_colunas_com_25_cm_livres_entre_capas():
+    # D-535: 2,5 cm livres entre faces das capas → 4 cm entre eixos; faixa útil 35 − 2·(2 + 2,8) = 25,4 cm
+    assert gr._zs_colunas(35.0, 7) is not None                   # 25,4 / 6 = 4,23 ≥ 4
+    assert gr._zs_colunas(35.0, 8) is None                       # 25,4 / 7 = 3,63 < 4

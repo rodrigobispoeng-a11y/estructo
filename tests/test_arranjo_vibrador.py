@@ -45,3 +45,15 @@ def test_espacamento_igual_que_ja_abre_o_vibrador_fica():
     assert a.ah == pytest.approx(5.125)
     # 4 barras: 4·1,25 + 2·2,28 + 5 = 14,56 > 14 → 3 por camada → 3 + 1 não pode → 2 + 2
     assert dt.arranjar(4, PHI, 20.0, C, PHI_T, BRITA, 5.0).por_camada == [2, 2]
+
+
+def test_padrao_45_mm_so_na_face_de_cima():
+    # decisão do Eng. Rodrigo (23/11/2026): agulha de 45 mm, abertura só na face de cima, configurável nos critérios
+    from estructo import criterios as cr
+    from estructo.vigas import armacao as am
+    par = am.ParametrosArmacao()
+    assert par.vibrador_na(am.SUPERIOR) == pytest.approx(4.5)
+    assert par.vibrador_na(am.INFERIOR) == 0.0
+    assert am.ParametrosArmacao(vibrador_todas_as_faces=True).vibrador_na(am.INFERIOR) == pytest.approx(4.5)
+    assert cr.POR_CHAVE["vigas_diametro_vibrador"].padrao == 45.0
+    assert cr.POR_CHAVE["vigas_vibrador_todas_as_faces"].padrao is False

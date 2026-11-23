@@ -22,6 +22,15 @@ from estructo.vigas import dimensionamento as dm
 from estructo.vigas.entrada import PILAR, ApoioViga, VaoViga, VigaEntrada
 from estructo.vigas.esforcos import DIGITADO, ELU, DiagramaViga, EsforcoViga
 
+
+@pytest.fixture(autouse=True)
+def _sem_abertura_do_vibrador(monkeypatch):
+    """Os oráculos deste arquivo foram feitos à mão sem a abertura do vibrador (antes da D-522, 23/11/2026): o arranjo
+    aqui segue sem ela; a abertura tem os testes próprios em test_arranjo_vibrador.py."""
+    from estructo.vigas import armacao as _am
+    monkeypatch.setattr(_am.ParametrosArmacao, "vibrador_na", lambda self, face: 0.0)
+
+
 PASSO = 1.0 / 64.0
 FCK, C, PHI_T, PHI = 25.0, 0.025, 5.0, 12.5
 FYD = 50 / 1.15                                         # kN/cm²

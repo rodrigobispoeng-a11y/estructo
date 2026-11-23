@@ -79,9 +79,15 @@ class ParametrosArmacao:
     phi_comp: float = 12.5            # As′
     phi_pele: float = 8.0
     brita: float = 19.0
-    # D-522 (pedido do Eng. Rodrigo, 23/11/2026): abertura livre (cm) para a agulha do vibrador em cada camada da seção;
-    # 0 = sem abertura (como antes), até a decisão do valor padrão
-    vibrador: float = 0.0
+    # D-522 (pedido do Eng. Rodrigo, 23/11/2026; decisão dele no mesmo dia: 5 cm só na face de cima, por onde a agulha
+    # entra; diâmetro da agulha 45 mm, configurável nos critérios «vigas_diametro_vibrador»): abertura livre (cm) para a
+    # agulha em cada camada da face de cima; 0 = sem abertura
+    vibrador: float = 4.5
+    vibrador_todas_as_faces: bool = False          # True: a abertura também na face de baixo
+
+    def vibrador_na(self, face: str) -> float:
+        """Abertura do vibrador (cm) no arranjo da face (D-522)."""
+        return self.vibrador if face == SUPERIOR or self.vibrador_todas_as_faces else 0.0
     aco_estribo: str | None = None    # «50A» ou «60A» na tabela; None: 60A se a bitola não é de CA-50
     suspensao_dobrada: bool = True    # V.6c3a: suspensão em barras dobradas onde couberem (preferência, D-293)
     alpha_dobra: float = 45.0         # graus, inclinação das barras dobradas de suspensão (D-294)
@@ -754,7 +760,7 @@ def capacidade(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
     def bruto(face: str, n: int, outros: tuple[int, float]) -> float | None:
         if (face, n, outros) not in memo:
             try:
-                arr, princ = arranjo_misto(n, pv.phi_long, outros, bw, pv.cobrimento * CM, pv.phi_estribo, par.brita, par.vibrador)
+                arr, princ = arranjo_misto(n, pv.phi_long, outros, bw, pv.cobrimento * CM, pv.phi_estribo, par.brita, par.vibrador_na(face))
                 ver = fx.verificar(sec, _camadas_de(princ, pv.phi_long, h), conc, aco, positivo=face == INFERIOR,
                                    crit=pv.crit)
                 # x/d além do limite de ductilidade (14.6.4.3) ou As > taxa máxima (17.3.5.2.4): não vale
@@ -895,8 +901,9 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
     def vao_do_lado(apoio: ApoioViga, direita: bool) -> VaoViga | None:
         return next((v for v in vaos if (v.apoio_esq is apoio if direita else v.apoio_dir is apoio)), None)
 
-    def arranjo(n: int, phi_: float, bw_: float | None = None) -> dt.Arranjo:
-        return dt.arranjar(n, phi_, bw if bw_ is None else bw_, c, phit, par.brita, par.vibrador)
+    def arranjo(n: int, phi_: float, bw_: float | None = None, positivo: bool = True) -> dt.Arranjo:
+        return dt.arranjar(n, phi_, bw if bw_ is None else bw_, c, phit, par.brita,
+                           par.vibrador_na(INFERIOR if positivo else SUPERIOR))
 
     def mrd(arr: dt.Arranjo, positivo: bool, bh: tuple[float, float] | None = None) -> float:
         """MRd (kN·m) da seção (bh em cm; None = a da viga) com o arranjo real (17.2.2)."""
@@ -931,12 +938,12 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
 
         def com(phi_: float, n_min: int):
             nb = max(n_min, dt.barras_para_area(as_total, phi_))
-            arr = arranjo(nb, phi_, bw_)
+            arr = arranjo(nb, phi_, bw_, positivo)
             m_rd = mrd(arr, positivo, bh)
             limite = 2 * nb
             while not sf.resultado.armadura_dupla and m_rd < abs(sf.md) * (1 - 1e-9) and nb < limite:
                 try:
-                    novo = arranjo(nb + 1, phi_, bw_)
+                    novo = arranjo(nb + 1, phi_, bw_, positivo)
                 except dt.ErroDetalhamento:
                     break
                 nb, arr, m_rd = nb + 1, novo, mrd(novo, positivo, bh)
@@ -1563,7 +1570,7 @@ def _n_camadas(n: int, phi: float, bw: float, c: float, phi_t: float, brita: flo
 
 
 def _dobradas_que_cabem(arm: ArmacaoViga, pontos: dict[str, list[float]], phi: float, bw: float, c: float,
-                        phi_t: float, brita: float, n_max: int, vibrador: float = 0.0) -> int:
+                        phi_t: float, brita: float, n_max: int, par: "ParametrosArmacao | None" = None) -> int:
     """Quantas barras dobradas de φ entram na 1ª camada de cada face junto com as que já passam em cada ponto (D-294):
     a face tem de continuar com uma camada só, para a dobrada ficar no y da 1ª camada (o da `DobradaViga`) e as
     longitudinais não mudarem de lugar (o d e o MRd da flexão ficam os mesmos). Face já com 2 camadas: nenhuma."""
@@ -1572,7 +1579,8 @@ def _dobradas_que_cabem(arm: ArmacaoViga, pontos: dict[str, list[float]], phi: f
         for face, xs in pontos.items():
             for x in xs:
                 n, f = _na_face(arm, face, x)
-                if _n_camadas(n + k + 1, max(f, phi), bw, c, phi_t, brita, vibrador) != 1:
+                if _n_camadas(n + k + 1, max(f, phi), bw, c, phi_t, brita,
+                              par.vibrador_na(face) if par else 0.0) != 1:
                     return k
         k += 1
     return k
@@ -1699,7 +1707,7 @@ def _suspender_dobradas(arm: ArmacaoViga, res: ResultadoViga, cg: CargaIndireta,
     pontos = {INFERIOR: [cg.s - a, cg.s, cg.s + a],
               SUPERIOR: [molde.s0, (molde.s0 + cg.s - b) / 2.0, cg.s - b, cg.s + b, (cg.s + b + molde.s1) / 2.0,
                          molde.s1]}
-    n = _dobradas_que_cabem(arm, pontos, phi, bw, c, pv.phi_estribo, par.brita, n_nec, par.vibrador)
+    n = _dobradas_que_cabem(arm, pontos, phi, bw, c, pv.phi_estribo, par.brita, n_nec, par)
     if n == 0:
         arm.comprimentos.append((f"Suspensão de {cg.nome}", "barras dobradas",
                                  "não cabem na 1ª camada junto às barras que passam ali: só estribos (D-294)"))
@@ -1841,7 +1849,7 @@ def cortes(arm: ArmacaoViga, res: ResultadoViga, par: ParametrosArmacao = Parame
                 continue
             phi = max(b.phi for b in grupo)
             try:
-                arr = dt.arranjar(n, phi, bw, c, pv.phi_estribo, par.brita, par.vibrador)
+                arr = dt.arranjar(n, phi, bw, c, pv.phi_estribo, par.brita, par.vibrador_na(face))
             except dt.ErroDetalhamento:
                 avisos.append(f"Corte em s = {_n(x)} m: {n} barras {face} (até Ø{_b(phi)}) não cabem na seção.")
                 continue

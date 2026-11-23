@@ -154,3 +154,33 @@ def traco_de_faixa(pontos, pontas_das_faixas, tolerancia: float) -> bool:
             if math.dist(p, (a[0] + t * dx, a[1] + t * dy)) <= tolerancia:
                 return True
     return False
+
+
+def _cruzam(a, b, c, d, tol: float) -> bool:
+    """Os trechos ab e cd se tocam (com tolerância)."""
+    import math
+
+    def dist(p, q, r):
+        dx, dy = r[0] - q[0], r[1] - q[1]
+        m2 = dx * dx + dy * dy
+        t = 0.0 if m2 <= 0 else max(0.0, min(1.0, ((p[0] - q[0]) * dx + (p[1] - q[1]) * dy) / m2))
+        return math.dist(p, (q[0] + t * dx, q[1] + t * dy))
+
+    def lado(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    if lado(a, b, c) * lado(a, b, d) < 0 and lado(c, d, a) * lado(c, d, b) < 0:
+        return True
+    return min(dist(a, c, d), dist(b, c, d), dist(c, a, b), dist(d, a, b)) <= tol
+
+
+def traco_de_cota(pontos, linhas_de_cota, tolerancia: float) -> bool:
+    """A linha (tique ou chamada) cruza ou toca uma linha de cota (`linhas_de_cota`: listas de pontos): no nível do
+    contorno, ela é parte da cota e fica verde."""
+    pts = [tuple(map(float, q)) for q in pontos]
+    for linha in linhas_de_cota:
+        qs = [tuple(map(float, q)) for q in linha]
+        for a, b in zip(pts, pts[1:]):
+            for c, d in zip(qs, qs[1:]):
+                if _cruzam(a, b, c, d, tolerancia):
+                    return True
+    return False

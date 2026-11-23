@@ -45,7 +45,7 @@ class ParametrosCota:
     """O que a geometria precisa do estilo (mm de papel)."""
     simbolo: str = "Tick arquitetônico"
     simbolo_mm: float = 1.5
-    afastamento_texto_mm: float = 0.8
+    afastamento_texto_mm: float = 1.0           # 1 mm do texto à linha (23/11/2026; antes 0,8)
     extensao_mm: float = 1.5
     afastamento_origem_mm: float = 1.0
     unidade: str = "cm"

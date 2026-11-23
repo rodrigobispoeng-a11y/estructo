@@ -92,7 +92,10 @@ GANCHO_U = 0.06                     # gancho a 135° do estribo aberto (cm de pa
 ESTRIBO_Y0 = 0.13                   # base da forma do estribo acima da face de baixo da viga
 ESTRIBO_CHAMADA = 0.75              # base da chamada da forma do estribo abaixo da face de baixo
 FOLGA_CORTE = 0.5                   # folga mínima entre o gancho do estribo e a face de baixo do corte
-COTA_ALEM, COTA_SOBRE_BARRA = 0.18, 0.34   # cota da ponta solta (exemplo V256 do escritório, 18/11/2026)
+COTA_ALEM, COTA_SOBRE_BARRA = 0.18, 0.40   # cota da ponta solta (exemplo V256 do escritório, 18/11/2026)
+# afastamento do texto das cotas (Eng. Rodrigo, 23/11/2026 12h53, regra de 22/11 «texto nunca colado na linha»): 1 mm
+# de papel entre o texto e a linha da cota e entre o texto e a barra; antes 0,6 mm da linha (0,34 = 0,08 + 0,2 + 0,06)
+AFASTA_COTA = 0.10
 PONTA_AMARRADA = 0.05               # m: ponta a menos disso da extremidade da viga está amarrada nela (sem cota)
 SETA = 0.35                         # símbolo do corte (028: seta de 0,35 × 0,24 e rabo de 0,3)
 
@@ -625,7 +628,7 @@ class _Viga:
     def _cota(self, xa: float, xb: float, y: float, txt: str, y_barra: float) -> None:
         """Cota da ponta solta como no exemplo do escritório (V256, 18/11/2026): linha tracejada (ESTILO_TQS_0002, em
         INDICACAO) passando 0,18 além das chamadas; chamadas verticais de 0,1 da barra a 0,18 além da linha; tique de
-        0,15 a 45°; o valor (0,2) centrado entre a barra e a linha, 0,08 acima da barra."""
+        0,15 a 45°; o valor (0,2) centrado entre a barra e a linha, 1 mm de cada (`AFASTA_COTA`, 23/11/2026)."""
         d = self.d
         d.linha(N_COTA_PONTA, (xa - COTA_ALEM, y), (xb + COTA_ALEM, y))
         t = 0.15 * math.sqrt(0.5)                         # projeção do tique de 0,15 a 45°
@@ -635,9 +638,9 @@ class _Viga:
             d.linha(N_TEXTOS, (x, y_barra + (0.1 if acima else -0.1)), (x, y + (COTA_ALEM if acima else -COTA_ALEM)))
         lt = pd.largura(txt)
         if acima:
-            yt = y_barra + 0.08 if abs(y - y_barra - COTA_SOBRE_BARRA) < 1e-6 else y - 0.06 - T
+            yt = y_barra + AFASTA_COTA if abs(y - y_barra - COTA_SOBRE_BARRA) < 1e-6 else y - AFASTA_COTA - T
         else:
-            yt = y - 0.06 - T
+            yt = y - AFASTA_COTA - T
         xt = (xa + xb) / 2 - lt / 2 if xb - xa >= lt + 0.12 else xb + COTA_ALEM + 0.06
         d.texto(N_TEXTOS, txt, (xt, yt))
 
@@ -1026,7 +1029,7 @@ class _Viga:
         for x in (xa, xb):
             d.linha(N_TEXTOS, (x - t / 2, y - t / 2), (x + t / 2, y + t / 2))
         lt = pd.largura(txt)
-        d.texto(N_TEXTOS, txt, ((xa + xb) / 2 - lt / 2, y + 0.05 if acima else y - 0.05 - T))
+        d.texto(N_TEXTOS, txt, ((xa + xb) / 2 - lt / 2, y + AFASTA_COTA if acima else y - AFASTA_COTA - T))
 
     def detalhe_furo(self, fa, x0: float, y_topo: float) -> tuple[float, float]:
         """«Det. Fk» em 1:25 (exemplo V5 do escritório): pedaço da viga entre quebras, o furo com o X, as barras acima e

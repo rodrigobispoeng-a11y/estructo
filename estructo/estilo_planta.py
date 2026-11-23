@@ -42,7 +42,7 @@ class EstiloPlanta:
     cota_espessura_mm: float = 0.18      # espessura impressa das linhas
     cota_simbolo: str = "Tick arquitetônico"   # cotas.SIMBOLOS_COTA
     cota_simbolo_mm: float = 1.5
-    cota_afastamento_texto_mm: float = 0.8     # do texto à linha de cota
+    cota_afastamento_texto_mm: float = 1.0     # do texto à linha de cota (1 mm: Eng. Rodrigo, 23/11/2026; antes 0,8)
     cota_extensao_mm: float = 1.5              # a linha de chamada passa da linha de cota
     cota_afastamento_origem_mm: float = 1.0    # folga entre o ponto medido e a linha de chamada
     cota_unidade: str = "cm"                   # cotas.UNIDADES_COTA

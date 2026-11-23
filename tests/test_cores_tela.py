@@ -60,3 +60,10 @@ def test_contorno_da_viga_branco_e_traco_da_faixa_verde():
     assert ct.aci_na_tela("viga", "Contorno, cotas e textos", "cota") == ct.VERDE
     assert ct.traco_de_faixa([(2.0, -0.1), (2.0, 0.1)], [(2.0, 0.0)], 0.025)
     assert not ct.traco_de_faixa([(2.1, -0.1), (2.1, 0.1)], [(2.0, 0.0)], 0.025)
+
+
+def test_tique_da_cota_cruza_a_linha():
+    """O tique a 45° (0,15 de lado) cruzando a linha de cota em (1; 2) e a chamada vertical que a atravessa: verdes."""
+    assert ct.traco_de_cota([(0.95, 1.95), (1.05, 2.05)], [[(0.8, 2.0), (2.2, 2.0)]], 0.025)
+    assert ct.traco_de_cota([(1.0, 1.8), (1.0, 2.18)], [[(0.8, 2.0), (2.2, 2.0)]], 0.025)
+    assert not ct.traco_de_cota([(3.0, 1.8), (3.0, 2.18)], [[(0.8, 2.0), (2.2, 2.0)]], 0.025)

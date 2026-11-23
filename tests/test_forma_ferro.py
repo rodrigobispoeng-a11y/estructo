@@ -320,22 +320,18 @@ def test_ferro_pela_face_cria_a_dobra_no_encontro():
     assert f.pontos == [pytest.approx((1.0, 0.04)), pytest.approx((2.96, 0.04)), pytest.approx((2.96, 0.42))]
 
 
-def test_pino_da_dobra_nunca_abaixo_do_minimo_da_norma(qtbot):
-    """Pedido do Eng. Rodrigo (22/11/2026 20h02): o raio da dobra segue os limites da NBR 6118:2023 (9.4.2.3, Tabela
-    9.1, CA-50): pino 5φ para φ < 20 mm e 8φ para φ ≥ 20 mm. À mão: ø16 → 80 mm; ø20 → 160 mm. Raio no eixo = D/2 + φ/2:
-    com pino de 120 mm em ø16, 60 + 8 = 68 mm."""
+def test_raio_da_dobra_pelo_pino_minimo_da_norma(qtbot):
+    """Pedido do Eng. Rodrigo (22/11/2026 20h02 e 20h05): o raio da dobra segue os limites da NBR 6118:2023 (9.4.2.3,
+    Tabela 9.1, CA-50: pino 5φ para φ < 20 mm, 8φ para φ ≥ 20 mm), assumido no detalhamento, sem campo na janela. À
+    mão: ø16 → pino 80 mm, raio no eixo 40 + 8 = 48 mm; ø20 → 160 mm, raio 80 + 10 = 90 mm."""
     from estructo.desenho import barra as br
     from estructo_ui.janelas.forma_ferro import JanelaFormaFerro
     f = _u()
     f.bitola = 16.0
     j = JanelaFormaFerro(f)
     qtbot.addWidget(j)
-    assert j.pino.minimum() == pytest.approx(80.0) and j.pino.value() == pytest.approx(80.0)
-    assert "pino" not in j.valores()
-    j.pino.setValue(50.0)                                        # abaixo do mínimo: o campo não aceita
-    assert j.pino.value() == pytest.approx(80.0)
-    j.pino.setValue(120.0)
-    assert j.valores()["pino"] == pytest.approx(120.0)
-    assert br.raio_eixo(fd.barra_de(j.atual)) == pytest.approx(0.068)
-    j.bitola.setCurrentIndex(j.bitola.findData(20.0))           # o mínimo sobe com a bitola
-    assert j.pino.minimum() == pytest.approx(160.0) and j.pino.value() == pytest.approx(160.0)
+    j.show()
+    assert not j.pino.isVisible() and "pino" not in j.valores()
+    assert br.raio_eixo(fd.barra_de(j.atual)) == pytest.approx(0.048)
+    j.bitola.setCurrentIndex(j.bitola.findData(20.0))
+    assert br.raio_eixo(fd.barra_de(j.atual)) == pytest.approx(0.090) and "pino" not in j.valores()

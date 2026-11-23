@@ -423,7 +423,10 @@ class JanelaFormaFerro(QDialog):
             form.addRow("Tipo de estribo", self.tipo_estribo)
         form.addRow("Aço", self.aco)
         form.addRow("Bitola", self.bitola)
-        form.addRow("Pino de dobra", self.pino)
+        # o pino não aparece (Eng. Rodrigo, 22/11/2026 20h05): o detalhamento assume o mínimo da norma; o campo fica
+        # escondido só para levar o pino próprio que o ferro já tiver
+        self.pino.setParent(self)
+        self.pino.hide()
         form.addRow("Posição (N)", self.marca)
         if ferro.faixa is not None:
             form.addRow("Espaçamento", self.espacamento)

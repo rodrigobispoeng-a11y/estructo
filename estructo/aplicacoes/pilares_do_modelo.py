@@ -467,9 +467,18 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
         grupos.setdefault(chave, []).append((p.nome, lances, arranjos, nivel_base, cob, arm))
     docs = []
 
+    por_nome = {p.nome: p for p, *_r in feitos}
+
     def detalhar(nome, membros_n, lances, arranjos, nivel_base, cob, arm):
-        return pdt.documentos(nome, lances, arm, nivel_base=nivel_base, cobrimento=cob, arranjos=arranjos,
-                              vezes=membros_n, altura_max_cm=_altura_util_cm(), **detalhe)
+        docs_ = pdt.documentos(nome, lances, arm, nivel_base=nivel_base, cobrimento=cob, arranjos=arranjos,
+                               vezes=membros_n, altura_max_cm=_altura_util_cm(), **detalhe)
+        # as ferramentas de seção do editor gravadas no pilar voltam ao desenho (22/11/2026)
+        ops = getattr(por_nome.get(nome.split("=")[0]), "secao_editor", None)
+        if ops:
+            from estructo.pilares import editor_secao as es
+            for d in docs_:
+                avisos.extend(f"{nome}: {a}" for a in es.reaplicar(d, ops))
+        return docs_
 
     for chave, membros in grupos.items():
         nome = "=".join(m[0] for m in membros)

@@ -89,3 +89,44 @@ def test_estribo_circular_pela_face_externa():
     assert fe.uso == "estribo" and fe.comprimento_cm == ar._comprimento_estribo_circular_cm(0.30, 6.3, "50A")
     raios = [math.hypot(*p) for p in fe.pontos]
     assert max(raios) == pytest.approx(0.15 * k - 0.0063 / 2 * k, rel=1e-6)   # eixo no raio externo − φ/2
+
+
+def test_ferramentas_de_secao_gravadas_e_refeitas_no_detalhamento():
+    """Pedido de 22/11/2026 («sim, faça isso»): o ferro em corte, as barras em círculo e o estribo circular ficam no
+    pilar e voltam ao desenho refeito. Oráculo: refeito num documento novo do mesmo lance, cada símbolo cai no mesmo
+    ponto (mesmo detalhamento, mesma transformação) e o estribo tem o mesmo raio."""
+    doc = _doc()
+    c = _centro_da_secao(doc)
+    regs = []
+    reg = lambda lance, op, ids: regs.append((lance, op, ids))          # noqa: E731
+    f = fd.nova("Ferro em corte", ao_registrar=reg)
+    cd.aplicar(doc, f.clicar(doc, [], c))
+    b = fd.nova("Barras em círculo", ao_concluir=lambda: 4, ao_registrar=reg)
+    b.clicar(doc, [], c)
+    cd.aplicar(doc, b.clicar(doc, [], (c[0] + 0.04, c[1])))
+    e = fd.nova("Estribo circular", nivel=pdt.N_FERRO, ao_registrar=reg, bitola=6.3, aco="50A")
+    e.clicar(doc, [], c)
+    cd.aplicar(doc, e.clicar(doc, [], (c[0] + 0.08, c[1])))
+    assert [op["tipo"] for _l, op, _i in regs] == ["barras", "barras", "estribo_circular"]
+    assert all(ids for _l, _o, ids in regs)
+    ops = {}
+    for lance, op, _ids in regs:
+        ops.setdefault(lance, []).append(op)
+    def simbolos(d):
+        return {tuple(round(v, 9) for v in dd.geometria(o).pontos[0]) for o in d.objetos
+                if o.nivel == pdt.N_BARRA_CORTE and o.primitiva is not None and o.primitiva.tipo == "Círculo"}
+    base = simbolos(_doc())
+    antes = simbolos(doc) - base
+    novo = _doc()
+    assert es.reaplicar(novo, ops) == []
+    depois = simbolos(novo) - base
+    assert len(antes) == 5 and sorted(depois) == pytest.approx(sorted(antes))
+    est = [o.ferro for o in novo.objetos if o.ferro is not None and o.ferro.esquematico and o.ferro.uso == "estribo"
+           and o.ferro.comprimento_cm == next(x.ferro for x in doc.objetos if x.ferro is not None
+                                               and x.ferro.uso == "estribo" and x.id == regs[2][2][0]).comprimento_cm]
+    assert est
+
+
+def test_pilar_guarda_as_ferramentas_e_o_detalhamento_refaz():
+    from estructo.modelo.elementos import Pilar
+    assert Pilar.__dataclass_fields__["secao_editor"].default_factory() == {}

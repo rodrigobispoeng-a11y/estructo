@@ -341,6 +341,11 @@ class Pilar:
     # k]]}}; "todas": um grampo em cada barra que não é de canto; ("x", k): grampo em pé na k-ésima abscissa das barras
     # das faces paralelas a x (k de 1 a nx − 2), ("y", k): deitado na k-ésima ordenada (`pilares.armacao`)
     grampos_editor: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # ferramentas de seção do editor de armaduras (Eng. Rodrigo, 22/11/2026: «sim, faça isso»): {lance: [operação]},
+    # refeitas no desenho a cada detalhamento (`pilares.editor_secao.reaplicar`); operação = {"tipo": "barras",
+    # "pontos": [[u, v]], "centro": [u, v]} ou {"tipo": "estribo_circular", "centro": [u, v], "raio": r, "bitola": φ,
+    # "aco": aço}, com (u, v) e r nos eixos da seção desenhada (`barras_secao` dx, dy; m)
+    secao_editor: dict[str, list] = field(default_factory=dict)
     cobrimento: float | None = None        # m; None = o do edifício
     ambiente: str = AMBIENTES[0]
     fck: float | None = None               # MPa; None = o da planta ou do edifício

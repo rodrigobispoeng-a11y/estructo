@@ -32,6 +32,8 @@ COR_TRAVADO = "#9AA3AB"
 COR_SELECAO = "#2F80ED"
 RAIO_FACE_PX = 25.0     # ferro pela face: a face é reconhecida a até 25 px do cursor (22/11/2026)
 Z_OBJETO, Z_SELECAO, Z_GRIP = 0.0, 5.0, 10.0
+# o tracejado da costela na tela: o padrão do Qt (4, 2) × 2,5 (pedido de 22/11/2026)
+ESCALA_TRACEJADO_COSTELA = 2.5
 FOLGA_ORDEM = 1e-6     # menor vão de ordem para mais um objeto no meio (z = base + ordem × 1e-6 segue distinto)
 DADO_OBJETO = "objeto"
 # os modos ligados de início: os da planta (SNAPS_PADRAO) sem o "No eixo", que é do eixo das vigas
@@ -261,7 +263,7 @@ class VistaDocumento(VistaDesenho2D):
             from estructo.desenho.cores_tela import tracejado_na_tela
             if o.primitiva is not None and tracejado_na_tela((self.doc.aplicacao or {}).get("tipo", ""),
                                                              self._nome_do_nivel(o.nivel), "linha"):
-                caneta.setStyle(Qt.PenStyle.DashLine)     # a costela da pele (22/11/2026)
+                caneta.setDashPattern([v * ESCALA_TRACEJADO_COSTELA for v in (4.0, 2.0)])  # a costela da pele
         if o.tabela is not None:
             item = self._item_da_tabela(o.tabela, QColor(caneta.color()))
         elif o.ferro is not None:

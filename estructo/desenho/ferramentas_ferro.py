@@ -645,6 +645,18 @@ class _GrampoManual(Ferramenta):
         return None
 
 
+def _registrar(ferramenta, doc, dif, tipo: str, pontos, centro, **extra) -> None:
+    """Avisa quem abriu a ferramenta (o editor) da operação de seção feita, nos eixos da seção, para gravá-la no pilar
+    (`Pilar.secao_editor`, 22/11/2026), com os ids dos objetos criados (desfeitos no editor, ela não vale)."""
+    cb = getattr(ferramenta, "ao_registrar", None)
+    if cb is None or dif is None:
+        return
+    from estructo.pilares import editor_secao as es
+    reg = es.operacao(doc, tipo, pontos, centro, **extra)
+    if reg is not None:
+        cb(reg[0], reg[1], [e.id for e in dif.criados])
+
+
 def _corte_no_documento(doc, pontos, centro_lance):
     """Os objetos de ferro(s) em corte na seção do pilar e o croqui vencendo o lance (`pilares.editor_secao`)."""
     from estructo.aplicacoes import pilar_detalhe as pdt
@@ -671,6 +683,10 @@ class _FerroEmCorte(Ferramenta):
     nome = "Ferro em corte"
     pedidos = ("Posição da barra na seção",)
 
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_registrar=None, **_outras) -> None:
+        super().__init__(nivel)
+        self.ao_registrar = ao_registrar
+
     def _depois_do_clique(self, doc, selecionados):
         p = self.pontos[-1]
         try:
@@ -679,6 +695,7 @@ class _FerroEmCorte(Ferramenta):
             self.pontos.pop()
             raise
         self.terminou = True
+        _registrar(self, doc, dif, "barras", [p], p)
         return dif
 
 
@@ -689,10 +706,11 @@ class _BarrasPolares(Ferramenta):
     pedidos = ("Centro da distribuição", "Posição da primeira barra")
 
     def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_concluir=None, quantidade: int | None = None,
-                 **_outras) -> None:
+                 ao_registrar=None, **_outras) -> None:
         super().__init__(nivel)
         self.ao_concluir = ao_concluir
         self.quantidade = quantidade
+        self.ao_registrar = ao_registrar
 
     def previa(self, cursor):
         if not self.pontos:
@@ -711,6 +729,7 @@ class _BarrasPolares(Ferramenta):
         try:
             pts = es.pontos_polares(c, p, int(n))
             dif = _corte_no_documento(doc, pts, c)
+            _registrar(self, doc, dif, "barras", pts, c)
         except (ValueError, cd.ComandoRecusado) as erro:
             self.pontos.pop()
             raise cd.ComandoRecusado(str(erro)) from None
@@ -725,6 +744,10 @@ class _EstriboCircular(_FerroBase):
     tipo = "estribo"
     uso_padrao = "estribo"
     pedidos = ("Centro do estribo", "Ponto da face externa")
+
+    def __init__(self, *args, ao_registrar=None, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.ao_registrar = ao_registrar
 
     def previa(self, cursor):
         if not self.pontos:
@@ -744,7 +767,10 @@ class _EstriboCircular(_FerroBase):
         f.quantidade = self.quantidade
         f.marca = self.marca if self.marca is not None else marca_automatica(doc, f)
         self.terminou = True
-        return self._criar(doc, dd.ObjetoDesenho(self.nivel, ferro=f))
+        dif = self._criar(doc, dd.ObjetoDesenho(self.nivel, ferro=f))
+        _registrar(self, doc, dif, "estribo_circular", [], c, raio_doc=math.dist(c, p), bitola=float(self.bitola),
+                   aco=self.aco, nivel=self.nivel)
+        return dif
 
 
 FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _EstriboCircular, _GrampoManual, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _TabelaFerros,

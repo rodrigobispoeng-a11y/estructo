@@ -374,6 +374,8 @@ class EdicaoDocumento(EdicaoLaje):
             opcoes["ao_concluir"] = self.editar_faixa_em
         if nome == "Armadura lateral":
             opcoes["ao_concluir"] = self.armadura_lateral_em
+        if nome in ("Ferro em corte", "Barras em círculo", "Estribo circular") and self.pilar_do_detalhe() is not None:
+            opcoes["ao_registrar"] = self._registrar_secao        # gravadas no pilar ao sair (22/11/2026)
         if nome in ("Juntar ferros", "Agrupar ferros") and self._viga_do_detalhe()[1] is not None:
             opcoes["ao_concluir"] = self.ferros_juntados
         if nome not in fd.FERRAMENTAS:
@@ -509,6 +511,21 @@ class EdicaoDocumento(EdicaoLaje):
         if furo is None:
             self.mensagem.setText("Clique dentro de um furo da viga")
         return viga, furo
+
+    def _registrar_secao(self, lance_id: str, op: dict, ids) -> None:
+        pilar = self.pilar_do_detalhe()
+        if pilar is not None:
+            self.__dict__.setdefault("_secao_registros", []).append((pilar.id, lance_id, op, list(ids)))
+
+    def secao_pedido(self) -> dict:
+        """{pilar: {lance: [operação]}} das ferramentas de seção que continuam no desenho (as desfeitas saem), para
+        quem abriu o editor gravar no pilar (`Pilar.secao_editor`)."""
+        vivos = {o.id for o in self.vista.doc.objetos}
+        saida: dict = {}
+        for pid, lance, op, ids in self.__dict__.get("_secao_registros", []):
+            if ids and all(i in vivos for i in ids):
+                saida.setdefault(pid, {}).setdefault(lance, []).append(op)
+        return saida
 
     def pilar_do_detalhe(self):
         """O pilar do modelo de que o detalhe é a armadura («P1», «P1 Lance 2», «P1=P2»: o primeiro); None se não é."""

@@ -149,3 +149,75 @@ def estribo_circular(doc, centro, ponto_face, bitola: float, aco: str = "CA-50")
     return Ferro(pontos=pts, bitola=bitola, aco=aco_f, uso="estribo", tipo="estribo", quantidade=1,
                  comprimento_cm=_comprimento_estribo_circular_cm(d_real, bitola, aco_f), arcos=[], esquematico=True,
                  ampliacao=k)
+
+
+# --- as ferramentas de seção gravadas no pilar (Eng. Rodrigo, 22/11/2026: «sim, faça isso») ---------------------------
+def ajuste_da_secao(doc, lance_id: str):
+    """(origem, k) da seção desenhada do lance: ponto do documento = origem + k·(dx, dy), pelos símbolos do detalhe
+    (`aplicacao["barras_secao"]`, mesma escala nos dois eixos, como em `pilares.verificar_secao`); None sem dois."""
+    mapa = (doc.aplicacao or {}).get("barras_secao") if isinstance(doc.aplicacao, dict) else None
+    if not mapa:
+        return None
+    por_id = {o.id: o for o in doc.objetos}
+    ref = [(dd.geometria(por_id[k]).pontos[0], (v["dx"], v["dy"])) for k, v in mapa.items()
+           if v.get("lance") == lance_id and "dx" in v and k in por_id]
+    if len(ref) < 2:
+        return None
+    (p0, q0), (p1, q1) = max(((a, b) for a in ref for b in ref), key=lambda ab: math.dist(ab[0][1], ab[1][1]))
+    if math.dist(q0, q1) < 1e-12:
+        return None
+    k = math.dist(p0, p1) / math.dist(q0, q1)
+    return (p0[0] - k * q0[0], p0[1] - k * q0[1]), k
+
+
+def para_secao(ajuste, p) -> list[float]:
+    (ox, oy), k = ajuste
+    return [(p[0] - ox) / k, (p[1] - oy) / k]
+
+
+def para_documento(ajuste, q) -> tuple[float, float]:
+    (ox, oy), k = ajuste
+    return ox + k * q[0], oy + k * q[1]
+
+
+def operacao(doc, tipo: str, pontos, centro, **extra) -> tuple[str, dict] | None:
+    """(lance, operação nos eixos da seção) do que a ferramenta fez no documento, para gravar no pilar."""
+    lance = lance_no_ponto(doc, centro)
+    if lance is None:
+        return None
+    aj = ajuste_da_secao(doc, lance["lance"])
+    if aj is None:
+        return None
+    op = {"tipo": tipo, "centro": para_secao(aj, centro)}
+    if tipo == "barras":
+        op["pontos"] = [para_secao(aj, p) for p in pontos]
+    else:
+        op["raio"] = extra["raio_doc"] / aj[1]
+        op.update({k: v for k, v in extra.items() if k != "raio_doc"})
+    return lance["lance"], op
+
+
+def reaplicar(doc, operacoes: dict) -> list[str]:
+    """Refaz no documento recém-detalhado as operações gravadas no pilar (`Pilar.secao_editor`), pelas mesmas funções
+    das ferramentas; devolve os avisos das que não couberam (seção que mudou)."""
+    from estructo.desenho import comandos_documento as cd
+    from estructo.desenho.ferramentas_ferro import _corte_no_documento, marca_automatica
+    avisos = []
+    for lance_id, ops in (operacoes or {}).items():
+        aj = ajuste_da_secao(doc, lance_id)
+        if aj is None:
+            continue
+        for op in ops:
+            try:
+                c = para_documento(aj, op["centro"])
+                if op["tipo"] == "barras":
+                    cd.aplicar(doc, _corte_no_documento(doc, [para_documento(aj, q) for q in op["pontos"]], c))
+                elif op["tipo"] == "estribo_circular":
+                    from estructo.aplicacoes import pilar_detalhe as pdt
+                    face = (c[0] + op["raio"] * aj[1], c[1])
+                    f = estribo_circular(doc, c, face, float(op["bitola"]), op.get("aco", "CA-50"))
+                    f.marca = marca_automatica(doc, f)
+                    cd.aplicar(doc, cd.criar(doc, [dd.ObjetoDesenho(int(op.get("nivel", pdt.N_FERRO)), ferro=f)]))
+            except (ValueError, cd.ComandoRecusado, KeyError) as erro:
+                avisos.append(f"ferramenta de seção do lance {lance_id} não refeita: {erro}")
+    return avisos

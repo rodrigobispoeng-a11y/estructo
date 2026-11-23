@@ -6578,6 +6578,9 @@ class JanelaPrincipal(QMainWindow):
         corte = getattr(janela, "corte_pedido", None)
         if corte and self.adicionar_corte_na_viga(edificio, doc, corte):    # «Adicionar corte» (23/11/2026)
             return self.abrir_documento_do_projeto(edificio, doc.id)
+        secao = janela.secao_pedido() if hasattr(janela, "secao_pedido") and campos else {}
+        if secao:                            # ferramentas de seção do pilar gravadas no modelo (22/11/2026)
+            self.gravar_secao_editor(edificio, secao)
         planta = getattr(janela, "trocar_planta_pedido", None)
         if planta:                           # seletor de plantas do pavimento no editor de lajes (22/11/2026)
             return self.abrir_documento_do_projeto(edificio, planta)
@@ -6654,6 +6657,21 @@ class JanelaPrincipal(QMainWindow):
         if self.dimensionar_pilares(mostrar=False) is None:
             return False
         return self.detalhar_elementos(("pilares",)) is not None
+
+    def gravar_secao_editor(self, edificio, pedido: dict) -> bool:
+        """Ferro em corte, barras em círculo e estribo circular do editor (Eng. Rodrigo, 22/11/2026: «sim, faça isso»)
+        entram no pilar (comando `alterar`, com desfazer) e são refeitos a cada detalhamento; o desenho já os tem."""
+        from estructo.modelo import comandos as cm
+        ok = True
+        for pid, por_lance in pedido.items():
+            pilar = next((p for p in edificio.pilares if p.id == pid), None)
+            if pilar is None:
+                continue
+            novos = {k: [dict(o) for o in v] for k, v in (pilar.secao_editor or {}).items()}
+            for lance, ops in por_lance.items():
+                novos.setdefault(lance, []).extend(ops)
+            ok = bool(self._executar_dominio(cm.alterar(edificio, pilar.id, secao_editor=novos))) and ok
+        return ok
 
     def aplicar_grampo(self, edificio, pilar_id: str, lance_id: str, pedido: dict) -> bool:
         """«Adicionar grampo» (pedido do Eng. Rodrigo, 22/11/2026): em todas as barras menos as de canto

@@ -64,6 +64,16 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes treliçadas: cobrimento de fábrica dos banzos inferiores (vista 3D)", "Lajes: detalhamento",
                       0.015, 0.005, 0.03, "comprimento", "Eng. Rodrigo, 24/11/2026 (D-553 item 1)",
                       ("escritório", "edifício"), ("detalhamento de armaduras",)),
+    # P.4e3d2d (Eng. Rodrigo, 24/11/2026): na laje sempre há regularização e revestimento (ou impermeabilização e
+    # proteção mecânica) por cima; o 3D aceita cobrimentos menores que o nominal (D-553 item 10)
+    DefinicaoCriterio("lajes_cobrimento_aceito_3d",
+                      "Lajes: menor cobrimento aceito na verificação 3D", "Lajes: detalhamento",
+                      0.015, 0.005, 0.05, "comprimento", "Eng. Rodrigo, 24/11/2026 (D-553 item 10)",
+                      ("escritório", "edifício"), ("detalhamento de armaduras",)),
+    DefinicaoCriterio("lajes_tela_cobrimento_aceito_3d",
+                      "Lajes: menor cobrimento aceito da tela soldada na verificação 3D", "Lajes: detalhamento",
+                      0.013, 0.005, 0.05, "comprimento", "Eng. Rodrigo, 24/11/2026 (D-553 item 10)",
+                      ("escritório", "edifício"), ("detalhamento de armaduras",)),
     # fatia 6 de lajes (22/11/2026): laje nervurada bidirecional com cubetas; hipóteses na D-500
     DefinicaoCriterio("lajes_nervurada_bitolas",
                       "Lajes nervuradas: bitolas das barras das nervuras (mm)", "Lajes: dimensionamento",
@@ -280,7 +290,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_titulos_forma", "lajes_faixas_pm1", "lajes_faixas_pm2", "lajes_faixas_demais",
                                "lajes_faixas_economia_minima", "lajes_faixas_largura_minima", "lajes_trelicas",
                                "lajes_trelicada_bitolas_adicional", "lajes_trelicada_tela",
-                               "lajes_trelicada_cobrimento_vigota", "lajes_nervurada_bitolas", "lajes_nervurada_barras_por_nervura",
+                               "lajes_trelicada_cobrimento_vigota", "lajes_cobrimento_aceito_3d",
+                               "lajes_tela_cobrimento_aceito_3d", "lajes_nervurada_bitolas", "lajes_nervurada_barras_por_nervura",
                                "lajes_nervurada_mesa_intereixo", "lajes_nervurada_tela",
                                "lajes_trelicada_reforco_bitola_minima", "lajes_trelicada_reforco_alem_da_face",
                                "puncao_armadura", "puncao_bitola", "puncao_bitola_flexao", "puncao_rho_flexao",

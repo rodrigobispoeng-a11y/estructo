@@ -1605,6 +1605,12 @@ def barras_vigotas(l: dict) -> tuple[list, set]:
     return barras, contatos
 
 
+def _direcao(b) -> str:
+    """A direção em planta (x ou y) do trecho reto da barra de laje."""
+    xs, ys = [p[0] for p in b.pontos], [p[1] for p in b.pontos]
+    return "x" if max(xs) - min(xs) >= max(ys) - min(ys) else "y"
+
+
 def barras_tela(l: dict, vigotas: list, negativos: list = ()) -> tuple[list, set]:
     """Tela soldada da capa no 3D (P.4e3d2d; D-553): fios de ø a s nas duas direções (catálogo Q, `TELAS_Q`), de face
     a face das vigas, o primeiro a s/2 da face. Treliçada: a camada de baixo (transversal às vigotas) apoiada nos banzos
@@ -1622,7 +1628,12 @@ def barras_tela(l: dict, vigotas: list, negativos: list = ()) -> tuple[list, set
     vig = l.get("vigotas") or ()
     d_vig = vig[0]["d"] if vig else "x"
     baixo = "y" if d_vig == "x" else "x"                # os fios de baixo cruzam as vigotas
-    if vig:
+    # treliçada com negativos: a tela vai por cima dos negativos (eles ficam no topo do banzo superior;
+    # Eng. Rodrigo, 24/11/2026: a tela pode ficar com 1,3 cm, D-553 item 10)
+    sobre = list(negativos) if vig else []
+    if sobre:
+        z0 = max(max(p[2] for p in b.pontos) + b.bitola / 2000.0 for b in sobre) + phi / 2.0
+    elif vig:
         z_bs = max(b.pontos[0][2] + b.bitola / 2000.0 for b in vigotas if ".BS#" in b.id)
         z0 = z_bs + phi / 2.0
     elif negativos:
@@ -1642,10 +1653,13 @@ def barras_tela(l: dict, vigotas: list, negativos: list = ()) -> tuple[list, set
                                      elemento=l["nome"], uso="longitudinal", papel="longitudinal"))
             ids[camada].append(bid)
     contatos = {frozenset((a, b)) for a in ids["baixo"] for b in ids["cima"]}
-    if vig:
+    if sobre:
+        contatos |= {frozenset((a, b.id)) for a in ids["baixo"] for b in sobre}
+    elif vig:
         bss = [b.id for b in vigotas if ".BS#" in b.id]
         contatos |= {frozenset((a, b)) for a in ids["baixo"] for b in bss}
-    contatos |= {frozenset((a, b.id)) for a in ids["cima"] for b in negativos}
+    else:
+        contatos |= {frozenset((a, b.id)) for a in ids["cima"] for b in negativos}
     return barras, contatos
 
 
@@ -1855,22 +1869,31 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
         if positiva:
             continue
         negs = [b for b in barras if b.elemento == l["nome"] and b.id.startswith("N")]
-        tb, tc = barras_tela(l, vb, negs) if l.get("tela") else ([], set())
         if vb and negs:
-            # treliçada (D-553 item 9): os negativos apoiados na tela (ou, sem tela, nos banzos superiores), não no
-            # cobrimento de cima; o cobrimento que sobra aparece no C3
-            apoio = tb or [b for b in vb if ".BS#" in b.id]
-            topo = max(b.pontos[0][2] + b.bitola / 2000.0 for b in apoio)
-            fundo = min(min(p[2] for p in b.pontos[1:-1] or b.pontos) - b.bitola / 2000.0 for b in negs)
-            dz = topo - fundo
-            if dz > 1e-9:
-                novas = {b.id: replace(b, pontos=tuple((p[0], p[1], p[2] + dz) for p in b.pontos)) for b in negs}
-                barras = [novas.get(b.id, b) for b in barras]
-                negs = list(novas.values())
-            if not tb:
-                contatos |= {frozenset((b.id, a.id)) for b in negs for a in apoio}
+            # treliçada (Eng. Rodrigo, 24/11/2026, D-553 item 10): os negativos na altura do topo dos banzos
+            # superiores (os que cruzam as vigotas apoiados neles); a tela por cima dos negativos
+            bss = [b for b in vb if ".BS#" in b.id]
+            topo = max(b.pontos[0][2] + b.bitola / 2000.0 for b in bss)
+            d_vig = l["vigotas"][0]["d"]
+            novas = {}
+            for b in negs:
+                alvo = topo + b.bitola / 2000.0
+                atual = min(p[2] for p in b.pontos[1:-1] or b.pontos)
+                dz = alvo - atual
+                novas[b.id] = replace(b, pontos=tuple((p[0], p[1], p[2] + dz) for p in b.pontos))
+            barras = [novas.get(b.id, b) for b in barras]
+            negs = list(novas.values())
+            contatos |= {frozenset((b.id, a.id)) for b in negs if _direcao(b) != d_vig for a in bss}
+        tb, tc = barras_tela(l, vb, negs) if l.get("tela") else ([], set())
         barras += tb
         contatos |= tc
+    # cobrimento aceito (Eng. Rodrigo, 24/11/2026: sempre há revestimento por cima da laje; D-553 item 10)
+    por_nome = {l["nome"]: l for l in lajes}
+    for i, b in enumerate(barras):
+        l = por_nome.get(b.elemento)
+        chave = "cobrimento_aceito_tela" if b.id.startswith("TELA") else "cobrimento_aceito"
+        if l is not None and l.get(chave) is not None:
+            barras[i] = replace(b, cobrimento_aceito=float(l[chave]))
     return barras, hosp, contatos, grupos
 
 

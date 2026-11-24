@@ -304,12 +304,13 @@ def cobrimentos(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> list[
                             cob = max(cob, _ponta_a_arestas(ps, _eixo(c), c.raio, borda, d + c.raio))
                         sentido = _sentido(pf, ps) if d > 1e-9 else tuple(-x for x in f.normal)
                         _guardar(menor, envm, h.id, cob, cob - extra * fator, ps, sentido)
-        # P.4e3d2d (D-553 item 1): a barra de uma peça pré-moldada (dentro dela) vale com o cobrimento de fábrica
+        # P.4e3d2d (D-553 item 1): a barra de uma peça pré-moldada (dentro dela) vale com o cobrimento de fábrica; a
+        # barra com cobrimento aceito próprio (lajes com revestimento por cima, Eng. Rodrigo 24/11/2026) vale com ele
         pm = [h.cobrimento for h in hospedeiros if getattr(h, "papel", "") == PRE_MOLDADO and h.id in menor]
         for h in hospedeiros:
             if h.id not in menor:
                 continue
-            nominal = min([h.cobrimento, *pm])
+            nominal = min([h.cobrimento, *pm, *([b.cobrimento_aceito] if b.cobrimento_aceito is not None else [])])
             cob, ponto, sentido = menor[h.id]
             if cob < nominal - TOL:
                 sev, valor, nota = "grave", cob, "."

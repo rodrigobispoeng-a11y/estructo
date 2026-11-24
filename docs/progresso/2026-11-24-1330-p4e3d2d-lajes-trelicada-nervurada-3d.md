@@ -24,4 +24,5 @@
   no detalhe e no 3D (`armacao.armar(negativo_dobra_no_vao=False)`, `armar_continuidade(dobra_no_vao=False)`).
 - D-553 item 9 (hipótese): na treliçada os negativos apoiam na tela.
 - Item 8 (oráculo da maciça, −0,06685) aprovado.
+- D-553 item 10 (13h20 UTC): cobrimento aceito 1,5 cm (laje) e 1,3 cm (tela) no 3D, critérios novos; na treliçada o negativo no topo do banzo superior e a tela por cima.
 - Pendência: ok visual.

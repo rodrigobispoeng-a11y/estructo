@@ -70,33 +70,35 @@ def test_vigota_trelicada_a_mao(trelicada):
 
 def test_trelicada_mostra_os_achados(trelicada):
     """O 3D acusa, sem esconder (D-553). Positiva sem conflito: os banzos inferiores ficam na base pré-moldada com o
-    cobrimento de fábrica (1,5 cm) e o banzo superior a 16 − 1,5 − 12 = 2,5 cm do topo. Negativa: a tela Q61 apoiada
-    no banzo superior fica com 2,5 − 2 × 0,34 = 1,82 cm em cima (C3) e o negativo apoiado nela com
-    1,82 − 0,5 = 1,32 cm (C3); a camada de cima da tela e o negativo paralelos ao banzo superior, a menos de 2 cm
-    dele na vertical (C2). Sem dobra no vão (D-553 item 2), o negativo não entra mais no EPS nem cruza as diagonais."""
+    cobrimento de fábrica (1,5 cm) e o banzo superior a 16 − 1,5 − 12 = 2,5 cm do topo. Negativa (Eng. Rodrigo,
+    24/11/2026, D-553 item 10): o negativo ø5 no topo do banzo superior, com 2,5 − 0,5 = 2,0 cm em cima, e a tela Q61
+    por cima dele, com 2,0 − 2 × 0,34 = 1,32 cm; aceitos, porque na laje sempre há revestimento por cima (critérios
+    `lajes_cobrimento_aceito_3d` = 1,5 cm e `lajes_tela_cobrimento_aceito_3d` = 1,3 cm): sem C3. Ficam os C2 (média):
+    o negativo e a camada de cima da tela paralelos ao banzo superior e entre si, a menos do espaço livre mínimo."""
     pos, neg = trelicada
     assert _achados(pos) == set()
-    assert _achados(neg) == {("C3", ("L1", "N1")), ("C3", ("L1", "TELA")), ("C2", ("BS", "N1")),
-                             ("C2", ("BS", "TELA"))}
-    n1 = next(o for o in oc.verificar(neg.barras, neg.hospedeiros, neg.contatos)
-              if o.classe == "C3" and o.ids[0].startswith("N1#"))
-    assert n1.distancia == pytest.approx(0.0132, abs=1e-6)
+    assert _achados(neg) == {("C2", ("BS", "N1")), ("C2", ("BS", "TELA")), ("C2", ("N1", "TELA"))}
+    n1 = next(b for b in neg.barras if b.id == "N1#1")
+    assert -(n1.pontos[1][2] + 0.0025) == pytest.approx(0.020)
+    tela = [b for b in neg.barras if b.id.startswith("TELA")]
+    assert -max(b.pontos[0][2] + 0.0017 for b in tela) == pytest.approx(0.0132)
+    assert {b.cobrimento_aceito for b in tela} == {0.013} and n1.cobrimento_aceito == 0.015
 
 
 def test_tela_da_trelicada_apoiada_nos_banzos(trelicada):
-    """Q61 (ø3,4 a 15 cm): fios de baixo em y (cruzam as vigotas) sobre o banzo superior, −2,8 + 0,3 + 0,17 = −2,33;
-    os de cima encostados neles, −1,99; de face a face das vigas (0,10 a 2,30 em y; 0,10 a 2,90 em x), o primeiro a
-    7,5 cm da face: ⌊2,80/0,15⌋ = 18 fios em y e ⌊2,20/0,15⌋ = 14 em x. O negativo ø5 apoiado na tela (D-553 item 9):
-    −1,99 + 0,17 + 0,25 = −1,57."""
+    """Q61 (ø3,4 a 15 cm) por cima dos negativos ø5, que ficam no topo do banzo superior (−2,5): negativo em
+    −2,5 + 0,25 = −2,25; fios de baixo da tela em y (cruzam as vigotas) em −2,5 + 0,5 + 0,17 = −1,83, os de cima
+    encostados neles, −1,49; de face a face das vigas (0,10 a 2,30 em y; 0,10 a 2,90 em x), o primeiro a 7,5 cm da
+    face: ⌊2,80/0,15⌋ = 18 fios em y e ⌊2,20/0,15⌋ = 14 em x."""
     _pos, neg = trelicada
     t = [b for b in neg.barras if b.id.startswith("TELA")]
     ty = [b for b in t if "-y#" in b.id]
     tx = [b for b in t if "-x#" in b.id]
     assert (len(ty), len(tx)) == (18, 14)
-    assert _plano(ty[0].pontos) == pytest.approx([0.175, 0.10, -0.0233, 0.175, 2.30, -0.0233], abs=1e-9)
-    assert tx[0].pontos[0][2] == pytest.approx(-0.0199)
+    assert _plano(ty[0].pontos) == pytest.approx([0.175, 0.10, -0.0183, 0.175, 2.30, -0.0183], abs=1e-9)
+    assert tx[0].pontos[0][2] == pytest.approx(-0.0149)
     n1 = next(b for b in neg.barras if b.id == "N1#1")
-    assert n1.pontos[1][2] == pytest.approx(-0.0157)
+    assert n1.pontos[1][2] == pytest.approx(-0.0225)
 
 
 def test_nervurada_duas_barras_por_nervura_a_mao(nervurada):

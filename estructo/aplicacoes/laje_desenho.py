@@ -829,8 +829,12 @@ def documentos(projeto, edificio, grelhas=None) -> tuple[list, list[str]]:
                                           pavimento=pav.id).valor)
         c_fab = float(cr.valor_efetivo("lajes_trelicada_cobrimento_vigota", crit, edificio.norma, edificio=edificio.id,
                                        pavimento=pav.id).valor)
+        aceitos = {k: float(cr.valor_efetivo(ch, crit, edificio.norma, edificio=edificio.id, pavimento=pav.id).valor)
+                   for k, ch in (("cobrimento_aceito", "lajes_cobrimento_aceito_3d"),
+                                 ("cobrimento_aceito_tela", "lajes_tela_cobrimento_aceito_3d"))}
         for doc in do_pav:
             for l3 in (doc.aplicacao or {}).get("lajes_3d") or ():
+                l3.update(aceitos)
                 if l3["id"] in telas:
                     l3["tela"] = telas[l3["id"]]
                 if l3.get("vigotas"):

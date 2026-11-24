@@ -1,4 +1,4 @@
-# 24/11/2026 06h00 — Revisão de otimização, item 10a: janela principal em módulos
+## 24/11/2026 06h00 — Revisão de otimização, item 10a: janela principal em módulos
 
 **O que mudou.** `estructo_ui/janela_principal.py` caiu de 10 328 para 5 317 linhas. Cinco seções da
 `JanelaPrincipal` viraram mixins em `estructo_ui/principal/`, herdados pela janela antes do `QMainWindow`:

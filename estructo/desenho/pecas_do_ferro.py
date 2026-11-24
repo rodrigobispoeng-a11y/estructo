@@ -1,0 +1,446 @@
+"""Peças do desenho que pertencem a um ferro e o acompanham nas edições (pedidos do Eng. Rodrigo, 24/11/2026). Sem Qt.
+
+1. «A cota deve acompanhar ao mover uma ponta de ferro no editor»: a cota da ponta solta do detalhe de viga (modelo
+   V256 do escritório, `viga_desenho._cota`) é desenhada em peças soltas do conjunto do ferro:
+   - a linha de cota, paralela à barra;
+   - uma chamada perpendicular na ponta da barra e outra na face do pilar;
+   - os tiques a 45° nas duas chamadas;
+   - o valor em cm.
+   As peças são achadas pela geometria (a chamada encosta na ponta do trecho reto). Quando a ponta anda, as peças da
+   ponta andam junto, a linha de cota acompanha e o valor é refeito. Se a ponta chega à face, a cota sai.
+2. «Espaçamento e quantidade de estribos acompanham o comprimento da faixa»: os textos da faixa de estribos da viga
+   («N8 C/16» em cima, «26 ø 5 (410)» embaixo, `viga_desenho._faixa_estribo`) são refeitos pelo ferro. A quantidade
+   segue a regra da armação, teto(L/s) posições (`vigas.armacao`, trecho / s), e o comprimento é o da faixa.
+
+O documento está em m; as tolerâncias são em mm de papel (× escala / 1000).
+"""
+from __future__ import annotations
+
+import copy
+import math
+import re
+from dataclasses import dataclass, field
+
+TOL_MM = 0.5                   # a chamada passa pela ponta
+CHAMADA_PERTO_MM = 3.0         # a chamada começa até aqui da barra (no modelo, 1 mm)
+TIQUE_MAX_MM = 4.0             # o tique tem 1,5 mm
+TEXTO_PERTO_MM = 6.0           # o valor fica a até 6 mm da linha de cota
+TEXTO_FORA_MM = 15.0           # o valor fora das chamadas (cota curta) fica até aqui além delas
+FOLGA_TEXTO_MM = 1.2           # o valor centrado precisa disto de folga entre as chamadas (`viga_desenho._cota`)
+AFASTA_TEXTO_FORA_MM = 0.6     # o valor fora: além da linha de cota (`viga_desenho._cota`: + 0,06 cm de papel)
+_NUMERO = re.compile(r"^\d+$")
+
+
+def chaves(o) -> frozenset:
+    return frozenset(k for k in (getattr(o, "conjunto", "") or "").split("|") if k)
+
+
+def trecho_do_corpo(f) -> int | None:
+    """O índice do trecho reto mais longo do ferro; None sem trecho."""
+    pts = [tuple(map(float, q)) for q in f.pontos]
+    if len(pts) < 2:
+        return None
+    comp = [math.dist(p, q) for p, q in zip(pts, pts[1:])]
+    return max(range(len(comp)), key=lambda i: (comp[i], -abs(i - (len(comp) - 1) / 2)))
+
+
+def corpo(f, k: int | None = None):
+    """(a, b, u) do trecho reto mais longo do ferro (ou do trecho `k`); None sem trecho."""
+    pts = [tuple(map(float, q)) for q in f.pontos]
+    if k is None:
+        k = trecho_do_corpo(f)
+    if k is None or not 0 <= k < len(pts) - 1:
+        return None
+    a, b = pts[k], pts[k + 1]
+    lc = math.dist(a, b)
+    if lc < 1e-12:
+        return None
+    return a, b, ((b[0] - a[0]) / lc, (b[1] - a[1]) / lc)
+
+
+def _mesmo_conjunto(doc, obj):
+    """As peças soltas que podem ser do ferro: as do conjunto dele; sem conjunto, as soltas."""
+    ch = chaves(obj)
+    for o in doc.objetos:
+        if o.id == obj.id or o.ferro is not None or o.tabela is not None:
+            continue
+        co = chaves(o)
+        if (ch and co and co <= ch) or (not ch and not co):
+            yield o
+
+
+def _da_chamada(doc, obj):
+    """As peças soltas da chamada do ferro: as do conjunto dele e as da chamada comum com outra posição («N2|N3», o
+    estribo e o grampo do pilar numa chamada só); sem conjunto, as soltas."""
+    ch = chaves(obj)
+    for o in doc.objetos:
+        if o.id == obj.id or o.ferro is not None or o.tabela is not None:
+            continue
+        co = chaves(o)
+        if (ch and co and co & ch) or (not ch and not co):
+            yield o
+
+
+@dataclass
+class CotaDaPonta:
+    """As peças da cota da ponta solta, em coordenadas da barra (t ao longo de u a partir da ponta, n na normal)."""
+    ponta: tuple
+    u: tuple
+    linha: object                       # ObjetoDesenho
+    chamada: object
+    face: object
+    tiques: list = field(default_factory=list)       # os da ponta
+    texto: object = None
+    t_face: float = 0.0
+    alem: float = 0.0                   # quanto a linha de cota passa das chamadas
+
+    @property
+    def ids(self) -> list[str]:
+        saida = [self.linha.id, self.chamada.id, self.face.id, *(o.id for o in self.tiques)]
+        return saida + ([self.texto.id] if self.texto is not None else [])
+
+    def todas(self, doc) -> list[str]:
+        """Os ids de todas as peças, com os tiques da face (para apagar a cota inteira)."""
+        tn = _tn(self.ponta, self.u)
+        mm = float(doc.escala) / 1000.0
+        n_l = tn(self.linha.primitiva.pontos[0])[1]
+        extra = [o.id for o in _linhas(doc.objetos) if o.id not in self.ids and _e_tique(o, tn, self.t_face, n_l, mm)]
+        return self.ids + extra
+
+
+def _tn(p0, u):
+    def f(q):
+        dx, dy = float(q[0]) - p0[0], float(q[1]) - p0[1]
+        return dx * u[0] + dy * u[1], -dx * u[1] + dy * u[0]
+    return f
+
+
+def _linhas(objetos):
+    return [o for o in objetos if o.primitiva is not None and o.primitiva.tipo == "Linha"
+            and len(o.primitiva.pontos) == 2]
+
+
+def _e_tique(o, tn, t, n, mm) -> bool:
+    (t0, n0), (t1, n1) = (tn(q) for q in o.primitiva.pontos)
+    return (math.hypot(t1 - t0, n1 - n0) <= TIQUE_MAX_MM * mm and abs((t0 + t1) / 2 - t) <= TOL_MM * mm
+            and abs((n0 + n1) / 2 - n) <= TOL_MM * mm and abs(t1 - t0) > 1e-9 and abs(n1 - n0) > 1e-9)
+
+
+def cota_da_ponta(doc, obj, ponta, u) -> CotaDaPonta | None:
+    """A cota da ponta solta do ferro `obj` na `ponta` (do trecho reto, direção `u` da barra), ou None."""
+    mm = float(doc.escala) / 1000.0
+    tol = TOL_MM * mm
+    ponta = (float(ponta[0]), float(ponta[1]))
+    tn = _tn(ponta, u)
+    pecas = list(_mesmo_conjunto(doc, obj))
+    linhas = _linhas(pecas)
+    perp, para = [], []
+    for o in linhas:
+        (t0, n0), (t1, n1) = (tn(q) for q in o.primitiva.pontos)
+        if abs(t1 - t0) < tol and abs(n1 - n0) > tol:
+            perp.append((o, (t0 + t1) / 2, *sorted((n0, n1), key=abs)))
+        elif abs(n1 - n0) < tol and abs(t1 - t0) > tol:
+            para.append((o, (n0 + n1) / 2, min(t0, t1), max(t0, t1)))
+    for c, tc, perto, longe in perp:
+        if abs(tc) > tol or abs(perto) > CHAMADA_PERTO_MM * mm or perto * longe < 0:
+            continue
+        lado = 1.0 if longe > 0 else -1.0
+        # a linha de cota corta a chamada entre a barra e a ponta de longe, do mesmo lado
+        linhas_c = [(lo, nl, ta, tb) for lo, nl, ta, tb in para
+                    if nl * lado > abs(perto) and abs(nl) < abs(longe) + tol and ta < -tol and tb > tol]
+        for lo, nl, ta, tb in sorted(linhas_c, key=lambda x: abs(abs(longe) - abs(x[1]))):
+            faces = [(fo, tf) for fo, tf, fp, fl in perp if fo is not c and abs(tf) > tol and ta - tol <= tf <= tb + tol
+                     and abs(fl - longe) < tol and fp * lado >= 0 and abs(fp) <= abs(nl)]
+            if not faces:
+                continue
+            face, t_face = min(faces, key=lambda x: abs(x[1]))
+            alem = max(tb - max(0.0, t_face), min(0.0, t_face) - ta)
+            tiques = [o for o in linhas if o is not lo and o is not c and o is not face and _e_tique(o, tn, 0.0, nl, mm)]
+            # o valor: o número perto da linha de cota; entre vários (a quantidade da chamada «2 N2» fica perto), o
+            # que vale a distância medida e, empatando, o mais perto do meio da cota
+            lo_t, hi_t = min(0.0, t_face), max(0.0, t_face)
+            valor = round(abs(t_face) * 100.0)
+            cands = []
+            for o in pecas:
+                an = o.anotacao
+                if an is None or an.tipo != "Texto" or not an.pontos or not _NUMERO.match((an.texto or "").strip()):
+                    continue
+                tt, nt = tn(an.pontos[0])
+                if abs(nt - nl) <= TEXTO_PERTO_MM * mm and lo_t - TEXTO_FORA_MM * mm <= tt <= hi_t + TEXTO_FORA_MM * mm:
+                    cands.append((int(an.texto.strip()) != valor, abs(nt - nl), abs(tt - (lo_t + hi_t) / 2), o))
+            texto = min(cands, key=lambda x: x[:3])[3] if cands else None
+            return CotaDaPonta(ponta, u, lo, c, face, tiques, texto, t_face, alem)
+    return None
+
+
+def _mover(o, dx, dy):
+    d = copy.deepcopy(o)
+    alvo = d.primitiva if d.primitiva is not None else d.anotacao
+    alvo.pontos = [(float(x) + dx, float(y) + dy) for x, y in alvo.pontos]
+    return d
+
+
+def acompanhar_cota(doc, cota: CotaDaPonta, nova_ponta) -> tuple[dict, list]:
+    """As peças da cota com a ponta em `nova_ponta`: ({id: objeto depois}, [ids que saem]). A ponta que chega à face
+    (menos de 1 cm) leva a cota embora."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    mm = float(doc.escala) / 1000.0
+    u = cota.u
+    nrm = (-u[1], u[0])
+    d = (float(nova_ponta[0]) - cota.ponta[0], float(nova_ponta[1]) - cota.ponta[1])
+    du = d[0] * u[0] + d[1] * u[1]
+    dn = d[0] * nrm[0] + d[1] * nrm[1]
+    dist = abs(cota.t_face - du)
+    valor = round(dist * 100.0)               # o documento está em m; a cota em cm (`viga_desenho`)
+    if valor < 1:
+        return {}, cota.todas(doc)
+    sx, sy = nrm[0] * dn, nrm[1] * dn         # a fila da barra mudou: a cota inteira vai junto
+    saida = {}
+    for o in [cota.face] + [doc_o for doc_o in doc.objetos if doc_o.id in set(cota.todas(doc)) - set(cota.ids)]:
+        saida[o.id] = _mover(o, sx, sy)
+    for o in [cota.chamada, *cota.tiques]:
+        saida[o.id] = _mover(o, sx + u[0] * du, sy + u[1] * du)
+    tn = _tn(cota.ponta, u)
+    linha = copy.deepcopy(cota.linha)
+    n_l = tn(cota.linha.primitiva.pontos[0])[1] + dn
+    lo, hi = min(du, cota.t_face) - cota.alem, max(du, cota.t_face) + cota.alem
+
+    def ponto(t, n):
+        return (cota.ponta[0] + u[0] * t + nrm[0] * n, cota.ponta[1] + u[1] * t + nrm[1] * n)
+    linha.primitiva.pontos = [ponto(lo, n_l), ponto(hi, n_l)]
+    saida[linha.id] = linha
+    if cota.texto is not None:
+        t = copy.deepcopy(cota.texto)
+        an = t.anotacao
+        an.texto = str(valor)
+        _tt, nt = tn(an.pontos[0])
+        lt = largura_do_texto(an.texto, float(an.altura_texto)) * mm
+        a, b = min(du, cota.t_face), max(du, cota.t_face)
+        if b - a >= lt + FOLGA_TEXTO_MM * mm:
+            tt = (a + b) / 2 - lt / 2
+        else:
+            tt = b + cota.alem + AFASTA_TEXTO_FORA_MM * mm
+        an.pontos = [ponto(tt, nt + dn)] + list(an.pontos[1:])
+        saida[t.id] = t
+    return saida, []
+
+
+def cotas_das_pontas(doc, obj) -> list[CotaDaPonta]:
+    """As cotas das duas pontas do trecho reto do ferro (as que existem)."""
+    c = corpo(obj.ferro) if obj.ferro is not None else None
+    if c is None:
+        return []
+    a, b, u = c
+    return [k for k in (cota_da_ponta(doc, obj, a, u), cota_da_ponta(doc, obj, b, u)) if k is not None]
+
+
+# --- textos da faixa de estribos ---------------------------------------------------------------------------------------
+_MARCA = re.compile(r"^N\d+(/N\d+)?$")
+_ESPACAMENTO = re.compile(r"^C/[\d.,]+$")
+_BITOLA = re.compile(r"^ø\s*[\d.,]+$")
+_COMPRIMENTO = re.compile(r"^\(\d+\)$")
+FAIXA_TEXTO_PERTO_MM = 6.0     # os textos da faixa ficam a até 6 mm da linha dela (`viga_desenho._faixa_estribo`)
+
+
+def _texto_bitola(v: float) -> str:
+    return f"{v:.1f}".rstrip("0").rstrip(".")
+
+
+def _cm(v: float) -> str:
+    """Como `viga_desenho._cm`: inteiro, para cima se tem fração."""
+    return f"{math.ceil(v - 1e-6):d}" if abs(v - round(v)) > 1e-6 else f"{round(v):d}"
+
+
+def e_faixa_de_estribos(f) -> bool:
+    return f is not None and f.faixa is not None and (f.uso == "estribo" or f.tipo == "estribo")
+
+
+def _regra(faixa) -> tuple[int, int]:
+    """(estribos por posição, posições além de teto(L/s)) com que a faixa foi contada: a viga conta teto(L/s) posições
+    (`vigas.armacao`); outro detalhe pode somar uma. Sem quantidade gravada, (1, 0)."""
+    if len(faixa) != 4:
+        return 1, 0
+    la = math.dist(tuple(map(float, faixa[0])), tuple(map(float, faixa[1])))
+    s, n = float(faixa[2]), int(faixa[3])
+    base = max(1, math.ceil(la / s - 1e-9)) if s > 0 else 1
+    pp = max(1, round(n / base))
+    return pp, max(0, n // pp - base)
+
+
+def quantidade_pela_faixa(antes, depois) -> list | None:
+    """A faixa nova do estribo quando o comprimento ou o espaçamento mudou, contada pela mesma regra da faixa de antes
+    (`_regra`: na viga, teto(L/s) posições vezes os estribos por posição). None se nada mudou."""
+    fa, fb = antes.faixa, depois.faixa
+    la = math.dist(tuple(map(float, fa[0])), tuple(map(float, fa[1])))
+    lb = math.dist(tuple(map(float, fb[0])), tuple(map(float, fb[1])))
+    sa, sb = float(fa[2]), float(fb[2])
+    if len(fa) != 4:
+        return None                    # sem quantidade gravada, a faixa conta pela regra dela (`ferro_desenho.faixa_de`)
+    if abs(la - lb) < 1e-9 and abs(sa - sb) < 1e-12 and len(fb) == 4:
+        return None
+    pp, extra = _regra(fa)
+    n = (max(1, math.ceil(lb / sb - 1e-9)) + extra) * pp
+    return [fb[0], fb[1], sb, n]
+
+
+_CHAMADA_INTEIRA = re.compile(r"^(\d+)\s*N(\d+)\b(.*)$")
+_ESPACAMENTO_NO_MEIO = re.compile(r"C/\s*\d+(?:[.,]\d+)?")
+
+
+def _reescrito(tx: str, novos: dict) -> str:
+    if _MARCA.match(tx):
+        if tx.split("/", 1)[0] != novos.get("marca_antiga", tx.split("/", 1)[0]):
+            return tx                                   # a outra posição da chamada comum («N2 N3»): fica
+        resto = tx.split("/", 1)[1] if "/" in tx else ""
+        return novos["marca"] + (f"/{resto}" if resto else "")
+    if _ESPACAMENTO.match(tx):
+        return novos["espacamento"]
+    if _NUMERO.match(tx):
+        return novos["quantidade"]
+    if _BITOLA.match(tx):
+        return novos["bitola"]
+    if _COMPRIMENTO.match(tx):
+        return novos["comprimento"]
+    return tx
+
+
+def textos_da_faixa(doc, antes_obj, depois_obj) -> dict:
+    """Os textos da faixa de estribos refeitos pelo ferro `depois_obj` e centrados na faixa nova: {id: objeto depois}.
+    Os textos são os do conjunto do ferro perto da linha da faixa (antes), uma linha por base."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    fa, f = antes_obj.ferro, depois_obj.ferro
+    if not (e_faixa_de_estribos(fa) and e_faixa_de_estribos(f)):
+        return {}
+    mm = float(doc.escala) / 1000.0
+    a0, a1 = tuple(map(float, fa.faixa[0])), tuple(map(float, fa.faixa[1]))
+    la = math.dist(a0, a1)
+    if la < 1e-12:
+        return {}
+    u = ((a1[0] - a0[0]) / la, (a1[1] - a0[1]) / la)
+    tn = _tn(a0, u)
+    linhas: dict = {}
+    for o in _da_chamada(doc, antes_obj):
+        an = o.anotacao
+        if an is None or an.tipo != "Texto" or not an.pontos or not an.texto:
+            continue
+        t, n = tn(an.pontos[0])
+        if abs(n) > FAIXA_TEXTO_PERTO_MM * mm or not -5 * mm <= t <= la + 5 * mm:
+            continue
+        linhas.setdefault(round(n, 6), []).append((t, o))
+    b0, b1 = tuple(map(float, f.faixa[0])), tuple(map(float, f.faixa[1]))
+    lb = math.dist(b0, b1)
+    if lb < 1e-12:
+        return {}
+    v = ((b1[0] - b0[0]) / lb, (b1[1] - b0[1]) / lb)
+    nv = (-v[1], v[0])
+    s = float(f.faixa[2])
+    q = int(f.faixa[3]) if len(f.faixa) == 4 else max(1, math.ceil(lb / s - 1e-9))
+    por_posicao, _extra = _regra(fa.faixa)
+    novos = {"marca": f"N{f.marca}", "marca_antiga": f"N{fa.marca}", "espacamento": f"C/{_texto_bitola(s * 100.0)}",
+             "quantidade": str(max(1, q // por_posicao)), "bitola": f"ø {_texto_bitola(float(f.bitola))}",
+             "comprimento": f"({_cm(lb * 100.0)})"}
+    saida = {}
+    for n, palavras in linhas.items():
+        palavras.sort(key=lambda x: x[0])
+        # a linha segue a direção do próprio texto (no pilar, o texto da faixa vertical lê de baixo para cima)
+        ang = float(palavras[0][1].anotacao.angulo)
+        dirt = (math.cos(ang), math.sin(ang))
+        if abs(dirt[0] * v[1] - dirt[1] * v[0]) > 1e-6:
+            continue                                     # texto atravessado na faixa: fica como está
+        sentido = 1.0 if dirt[0] * u[0] + dirt[1] * u[1] >= 0 else -1.0
+        palavras.sort(key=lambda x: sentido * x[0])
+        textos = [_reescrito(o.anotacao.texto.strip(), novos) for _t, o in palavras]
+        larg_a = [largura_do_texto(o.anotacao.texto, float(o.anotacao.altura_texto)) * mm for _t, o in palavras]
+        larg_b = [largura_do_texto(tx, float(o.anotacao.altura_texto)) * mm for tx, (_t, o) in zip(textos, palavras)]
+        vaos = [max(0.0, abs(palavras[i + 1][0] - palavras[i][0]) - larg_a[i]) for i in range(len(palavras) - 1)]
+        total = sum(larg_b) + sum(vaos)
+        meio = ((b0[0] + b1[0]) / 2 + nv[0] * n, (b0[1] + b1[1]) / 2 + nv[1] * n)
+        x = -total / 2
+        for i, ((_t0, o), tx) in enumerate(zip(palavras, textos)):
+            d = copy.deepcopy(o)
+            d.anotacao.texto = tx
+            d.anotacao.pontos = [(meio[0] + dirt[0] * x, meio[1] + dirt[1] * x)]
+            if d != o:
+                saida[o.id] = d
+            x += larg_b[i] + (vaos[i] if i < len(vaos) else 0.0)
+    # a chamada inteira num texto só, longe da faixa («4 N1 C/15» no corte do bloco): quantidade e espaçamento novos
+    feitos = {o.id for pal in linhas.values() for _t, o in pal}
+    for o in _da_chamada(doc, antes_obj):
+        an = o.anotacao
+        if o.id in feitos or an is None or an.tipo != "Texto" or not an.texto:
+            continue
+        m = _CHAMADA_INTEIRA.match(an.texto.strip())
+        if not m or m.group(2) != str(int(fa.marca)):
+            continue
+        tx = f"{novos['quantidade']} N{int(f.marca)}{m.group(3)}"
+        tx = _ESPACAMENTO_NO_MEIO.sub(novos["espacamento"], tx)
+        if tx != an.texto:
+            d = copy.deepcopy(o)
+            d.anotacao.texto = tx
+            saida[o.id] = d
+    return saida
+
+
+def faixas_irmas(doc, antes_obj, depois_obj) -> dict:
+    """Os ferros da mesma chamada comum com a faixa sobre a do ferro (no pilar, o grampo «N3» na faixa do estribo
+    «N2», chamada «N2 N3 / 24 ø 5 C/12»): a faixa deles acompanha as pontas novas e a quantidade segue a regra
+    (varredura de 24/11/2026). {id: objeto depois}."""
+    fa, f = antes_obj.ferro, depois_obj.ferro
+    if fa.faixa is None or f.faixa is None:
+        return {}
+    a0, a1 = tuple(map(float, fa.faixa[0])), tuple(map(float, fa.faixa[1]))
+    b0, b1 = tuple(map(float, f.faixa[0])), tuple(map(float, f.faixa[1]))
+    if math.dist(a0, b0) + math.dist(a1, b1) < 1e-12:
+        return {}
+    ch = chaves(antes_obj)
+    if not ch:
+        return {}
+    comuns = set()
+    for o in doc.objetos:
+        co = chaves(o)
+        if o.anotacao is not None and len(co) > 1 and co & ch:
+            comuns |= co - ch
+    saida = {}
+    for o in doc.objetos:
+        g = o.ferro
+        if (g is None or o.id == antes_obj.id or g.faixa is None or not chaves(o) & comuns
+                or math.dist(tuple(map(float, g.faixa[0])), a0) > 1e-6
+                or math.dist(tuple(map(float, g.faixa[1])), a1) > 1e-6):
+            continue
+        d = copy.deepcopy(o)
+        d.ferro.faixa = [b0, b1, *g.faixa[2:]]
+        nova = quantidade_pela_faixa(g, d.ferro) if e_faixa_de_estribos(g) else None
+        if nova is not None:
+            d.ferro.faixa = nova
+        saida[o.id] = d
+    return saida
+
+
+def textos_do_comprimento(doc, antes_obj, depois_obj) -> dict:
+    """O «C=» escrito à parte (viga e pilar no formato do TQS: «C=481» ou «6 N5 ø 10 C=328») com o comprimento novo
+    do ferro esticado ou encurtado (pedido do Eng. Rodrigo, 24/11/2026). Só os textos do conjunto do ferro que estão
+    mais perto dele que de outro ferro da mesma posição. {id: objeto depois}."""
+    from estructo.desenho import comandos_documento as cd
+    from estructo.desenho import ferro_desenho as fdz
+    try:
+        ca, cb = fdz.comprimento_cm(antes_obj.ferro), fdz.comprimento_cm(depois_obj.ferro)
+    except (TypeError, ValueError, IndexError):
+        return {}
+    if ca == cb:
+        return {}
+    padrao = re.compile(rf"C=\s*{ca}(?!\d)")
+    ch = chaves(antes_obj)
+    mesmos = [o for o in doc.objetos if o.ferro is not None and (chaves(o) == ch if ch else o.id == antes_obj.id)]
+    saida = {}
+    for o in _mesmo_conjunto(doc, antes_obj):
+        an = o.anotacao
+        if an is None or an.tipo != "Texto" or not an.texto or not an.pontos or not padrao.search(an.texto):
+            continue
+        if len(mesmos) > 1:
+            d = {f.id: cd._dist_ao_ferro(o, f.ferro) for f in mesmos}
+            if d.get(antes_obj.id, math.inf) > min(d.values()) + 1e-9:
+                continue
+        n = copy.deepcopy(o)
+        n.anotacao.texto = padrao.sub(f"C={cb}", an.texto)
+        saida[o.id] = n
+    return saida

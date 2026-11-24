@@ -127,9 +127,17 @@ def test_apagar_o_ferro_leva_a_barra_os_circulos_e_os_textos(todos):
             alvo = next((o for o in doc.objetos if o.nivel in visiveis and o.ferro is not None
                          and o.ferro.marca == marca), None) or next(
                 o for o in doc.objetos if o.nivel in visiveis and cd.chaves_do_conjunto(o) == {k})
+            outros = [o.id for o in doc.objetos if o.ferro is not None and o.ferro.marca == marca and o.id != alvo.id
+                      and o.ferro.vinculo != alvo.id and alvo.ferro is not None and alvo.ferro.vinculo != o.id]
             cd.aplicar(doc, cd.apagar_conjunto(doc, [alvo.id]))
             ids = {o.id for o in doc.objetos}
-            assert not any(o.id in ids for o in dela), (d0.nome, k)
-            assert not any(o.ferro is not None and o.ferro.marca == marca for o in doc.objetos), (d0.nome, k)
-            # as outras posições continuam com os ferros delas
-            assert {o.ferro.marca for o in doc.objetos if o.ferro is not None} == marcas - {marca}, (d0.nome, k)
+            if not outros:
+                assert not any(o.id in ids for o in dela), (d0.nome, k)
+                assert not any(o.ferro is not None and o.ferro.marca == marca for o in doc.objetos), (d0.nome, k)
+                # as outras posições continuam com os ferros delas
+                assert {o.ferro.marca for o in doc.objetos if o.ferro is not None} == marcas - {marca}, (d0.nome, k)
+            else:
+                # a mesma posição em outro ferro (o estribo de outro lance, o N2 do outro lado; pedido do Eng.
+                # Rodrigo, 24/11/2026: «quando apago um ferro, outros ferros estão sendo afetados»): só o escolhido sai
+                assert alvo.id not in ids and set(outros) <= ids, (d0.nome, k)
+                assert {o.ferro.marca for o in doc.objetos if o.ferro is not None} == marcas, (d0.nome, k)

@@ -26,6 +26,8 @@ MODOS = ("juntar", "agrupar")
 MODOS_ESTRIBO = ("faixa_estribo", "dividir_estribo", "editar_estribo")
 MODO_LATERAL = "armadura_lateral"
 MODO_DUPLICAR = "duplicar"
+MODO_APAGAR = "apagar"
+MODO_INSERIR = "inserir"
 FOLGA_LATERAL_CM = 2.0                # cm até a camada longitudinal, como a pele do cálculo (`detalhamento.armar_pele`)
 TOLERANCIA = 0.03                     # m, para achar a barra de novo depois do cálculo
 
@@ -203,6 +205,46 @@ def duplicar(arm: am.ArmacaoViga, a: am.BarraViga) -> am.ArmacaoViga:
     return novo
 
 
+# --- apagar e inserir ferros (pedido do Eng. Rodrigo, 24/11/2026) ---------------------------------------------------
+# «Apagar ou inserir ferros na viga deve mudar a seção transversal correspondente»: como o duplicar, a barra sai da
+# armação (ou entra nela) e o detalhamento refaz a elevação, os croquis e os cortes pelo arranjo da seção.
+
+def especificacao_apagar(face: str, a: tuple[float, float, float]) -> dict:
+    return {"modo": MODO_APAGAR, "face": face, "a": [round(float(x), 4) for x in a]}
+
+
+def apagar(arm: am.ArmacaoViga, a: am.BarraViga) -> am.ArmacaoViga:
+    novo = dataclasses.replace(arm, barras=[x for x in arm.barras if x is not a], marcas={})
+    novo.numerar()
+    return novo
+
+
+def especificacao_inserir(face: str, s0: float, s1: float, phi: float, qtd: int, gancho_e: float = 0.0,
+                          gancho_d: float = 0.0) -> dict:
+    """A barra desenhada no editor: face, trecho reto (m, medida externa), bitola (mm), quantidade e pernas (cm)."""
+    if face not in (am.SUPERIOR, am.INFERIOR):
+        raise ValueError("só se inserem ferros longitudinais em cima ou embaixo")
+    if not s1 > s0 or int(qtd) < 1 or phi <= 0 or gancho_e < 0 or gancho_d < 0:
+        raise ValueError("ferro inserido inválido")
+    return {"modo": MODO_INSERIR, "face": face, "s0": round(float(s0), 4), "s1": round(float(s1), 4),
+            "phi": float(phi), "qtd": int(qtd), "gancho_e": round(float(gancho_e), 1),
+            "gancho_d": round(float(gancho_d), 1)}
+
+
+def inserir(arm: am.ArmacaoViga, e: dict) -> am.ArmacaoViga:
+    """A barra nova entra com o papel da barra da mesma face que mais se sobrepõe a ela (o corte arranja as barras por
+    papel, `armacao.cortes`); sem nenhuma, como principal."""
+    s0, s1 = float(e["s0"]), float(e["s1"])
+    vizinhas = [(min(s1, x.s1) - max(s0, x.s0), x.papel) for x in arm.barras if x.face == e["face"] and x.papel]
+    papel = max(vizinhas)[1] if vizinhas and max(vizinhas)[0] > 0 else am.PRINCIPAL
+    b = am.BarraViga(face=e["face"], qtd=int(e["qtd"]), phi=float(e["phi"]), s0=s0, s1=s1,
+                     gancho_e=float(e.get("gancho_e", 0.0)), gancho_d=float(e.get("gancho_d", 0.0)),
+                     descricao="inserida no editor", papel=papel)
+    novo = dataclasses.replace(arm, barras=[*arm.barras, b], marcas={})
+    novo.numerar()
+    return novo
+
+
 def aplicar(arm: am.ArmacaoViga, res, edicoes) -> tuple[am.ArmacaoViga, list[str]]:
     """As edições gravadas na viga, na ordem; (armação, avisos das que não se aplicam mais)."""
     avisos = []
@@ -225,6 +267,22 @@ def aplicar(arm: am.ArmacaoViga, res, edicoes) -> tuple[am.ArmacaoViga, list[str
                     arm = duplicar(arm, a)
             except (KeyError, TypeError, ValueError) as erro:
                 avisos.append(f"Duplicar ferro não aplicado: {erro}")
+            continue
+        if modo == MODO_APAGAR:
+            try:
+                a = achar(arm, e["face"], *e["a"])
+                if a is None:
+                    avisos.append("Apagar ferro: a barra não existe mais no cálculo de agora; nada foi apagado")
+                else:
+                    arm = apagar(arm, a)
+            except (KeyError, TypeError, ValueError) as erro:
+                avisos.append(f"Apagar ferro não aplicado: {erro}")
+            continue
+        if modo == MODO_INSERIR:
+            try:
+                arm = inserir(arm, e)
+            except (KeyError, TypeError, ValueError) as erro:
+                avisos.append(f"Inserir ferro não aplicado: {erro}")
             continue
         if modo in MODOS_ESTRIBO:
             try:

@@ -222,10 +222,15 @@ def grupo_do_vertice(f: Ferro, indice: int) -> list[int]:
     return [indice]
 
 
+def e_estribo(f: Ferro) -> bool:
+    """Estribo pelo uso ou pela forma (a faixa de estribos da viga grava o tipo «estribo» com o uso longitudinal)."""
+    return f.uso == "estribo" or f.tipo == "estribo"
+
+
 def desliza_na_faixa(f: Ferro) -> bool:
     """O ferro aberto com faixa tem o grip do meio, que o leva com o texto ao longo da faixa (pedido do Eng. Rodrigo,
     23/11/2026: «adicione grips para deslocar o ferro e o texto como um todo, ao longo da faixa»)."""
-    return (f.faixa is not None and not f.fechada and f.uso != "estribo" and len(f.pontos) >= 2
+    return (f.faixa is not None and not f.fechada and not e_estribo(f) and f.forma_desenhada and len(f.pontos) >= 2
             and math.dist(tuple(f.faixa[0]), tuple(f.faixa[1])) > 1e-12)
 
 
@@ -320,7 +325,7 @@ def direcao_da_distribuicao(f: Ferro):
     a, b = tuple(map(float, f.faixa[0])), tuple(map(float, f.faixa[1]))
     lf = math.dist(a, b)
     propria = None if lf < 1e-12 else ((b[0] - a[0]) / lf, (b[1] - a[1]) / lf)
-    if f.faixa_inclinada or f.fechada or f.uso == "estribo" or len(f.pontos) < 2:
+    if f.faixa_inclinada or f.fechada or e_estribo(f) or len(f.pontos) < 2:
         return propria
     pts = [tuple(map(float, q)) for q in f.pontos]
     k = max(range(len(pts) - 1), key=lambda i: math.dist(pts[i], pts[i + 1]))
@@ -429,6 +434,16 @@ def pontos_do_grip(f: Ferro) -> list:
         return pontos_de(f)
     corpo, faixa = meio_do_corpo(f), meio_da_faixa(f)
     return pontos_de(f) + [corpo] + ([faixa] if math.dist(corpo, faixa) > 1e-6 else [])
+
+
+def grips_escondidos(f: Ferro) -> set:
+    """Os índices dos grips que não se mostram (pedido do Eng. Rodrigo, 24/11/2026: «a faixa de estribos está com grips
+    estranhos e não funciona quando arrasto»): a forma que não se desenha (os outros trechos de estribo da viga, cuja
+    forma está embaixo do corte) não tem grips; ficam os da faixa. Sem eles, a ponta da faixa não disputa o clique com
+    o canto do estribo escondido, que caía no mesmo lugar."""
+    if f.faixa is None or f.forma_desenhada:
+        return set()
+    return set(range(len(f.pontos)))
 
 
 def pontos_de(f: Ferro) -> list:

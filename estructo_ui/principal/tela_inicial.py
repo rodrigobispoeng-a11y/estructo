@@ -927,8 +927,9 @@ class TelaInicialMixin:
         viga = next((v for p in edificio.pavimentos for v in p.vigas if v.id == viga_id), None)
         if viga is None:
             return False
+        novas = list(edicao) if isinstance(edicao, (list, tuple)) else [edicao]    # apagar vários (24/11/2026)
         if not self._executar_dominio(cm.alterar(edificio, viga.id,
-                                                 edicoes_armadura=[*viga.edicoes_armadura, edicao])):
+                                                 edicoes_armadura=[*viga.edicoes_armadura, *novas])):
             return False
         return self.refazer_detalhe_pelo_calculo(doc.id)
 

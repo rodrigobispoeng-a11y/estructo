@@ -269,6 +269,10 @@ class VistaDocumento(VistaDesenho2D):
         self.itens: dict[str, QGraphicsPathItem] = {}
         self.selecionados: list[str] = []
         self.grips_vertice: list = []
+        # quem abriu a vista pode tratar o Delete (`ao_apagar(ids) -> bool`, True = tratado) e os ferros novos
+        # (`ao_criar(dif) -> None`): o detalhe calculado da viga leva a edição à armação (24/11/2026)
+        self.ao_apagar = None
+        self.ao_criar = None
         self._arrasto_vertice: tuple[str, int, QPointF] | None = None   # objeto, vértice e pixel do pressionar
         self._refs = None
         self.indice = IndiceEspacial()          # P.1e3: objetos visíveis por região, para o snap perto do cursor
@@ -717,6 +721,13 @@ class VistaDocumento(VistaDesenho2D):
         alvo = self.vertices_do_grip()
         if alvo is not None:
             self.grips_vertice = self.criar_grips(alvo[1], COR_SELECAO, z=Z_GRIP)
+            o = next((x for x in self.doc.objetos if x.id == alvo[0]), None)
+            if o is not None and o.ferro is not None:        # a forma que não se desenha não tem grips (24/11/2026)
+                from estructo.desenho.ferro_desenho import grips_escondidos
+                fora = grips_escondidos(o.ferro)
+                if fora:
+                    gr.remover_itens(self.cena, [g for g in self.grips_vertice if g.data(2) in fora])
+                    self.grips_vertice = [g for g in self.grips_vertice if g.data(2) not in fora]
 
     # --- comandos -------------------------------------------------------------------------------------------------
     def executar(self, dif: cd.DiferencaDocumento) -> bool:
@@ -734,6 +745,8 @@ class VistaDocumento(VistaDesenho2D):
                 self.selecionados = criados
             self._refazer_desenho(dif, tocados)
             self.documentoMudou.emit()
+            if criados and self.ao_criar is not None:
+                self.ao_criar(dif)
         return feito
 
     def _refazer_desenho(self, dif: cd.DiferencaDocumento, tocados: set) -> None:
@@ -1210,7 +1223,10 @@ class VistaDocumento(VistaDesenho2D):
         elif ctrl and evento.key() == Qt.Key.Key_P:
             self.alternar_plotagem()
         elif evento.key() == Qt.Key.Key_Delete and self.selecionados and self.ferramenta is None:
-            self.comando(cd.apagar_conjunto)      # o ferro sai inteiro (pedido do Eng. Rodrigo, 23/11/2026)
+            # o ferro sai inteiro (pedido do Eng. Rodrigo, 23/11/2026); no detalhe calculado da viga, a barra sai da
+            # armação e o detalhe se refaz, com a seção transversal (`ao_apagar`, 24/11/2026)
+            if self.ao_apagar is None or not self.ao_apagar(list(self.selecionados)):
+                self.comando(cd.apagar_conjunto)
         elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.ferramenta is not None:
             self.concluir_ferramenta()
         elif evento.key() == Qt.Key.Key_U and self.ferramenta is not None and not ctrl:

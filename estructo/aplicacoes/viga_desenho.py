@@ -1108,11 +1108,12 @@ class _Viga:
         ys, yi = hy1 + sec(2.75), hy0 - sec(2.75)
         for p, y, dy in ((sup, ys, 0.05), (inf, yi, -0.25)):
             bx0, bx1 = xc - sec(p.reto / 2), xc + sec(p.reto / 2)
-            d.ferro(Ferro(pontos=[(bx0, y), (bx1, y)], bitola=p.phi, aco=self.arm.aco, marca=self.arm.marca(p),
-                          quantidade=p.qtd, tipo="reto", comprimento_cm=p.comprimento, esquematico=True,
-                          ampliacao=E / S))
-            d.palavras(N_TEXTOS_ARMACAO, [str(p.qtd), f"N{self.arm.marca(p)}", f"ø {texto_bitola(p.phi)}",
-                                          f"C={p.comprimento}"], (bx0 + 0.18, y + dy))
+            with d.no_conjunto(f"N{self.arm.marca(p)}"):     # a barra do furo e a chamada dela (varredura 24/11)
+                d.ferro(Ferro(pontos=[(bx0, y), (bx1, y)], bitola=p.phi, aco=self.arm.aco, marca=self.arm.marca(p),
+                              quantidade=p.qtd, tipo="reto", comprimento_cm=p.comprimento, esquematico=True,
+                              ampliacao=E / S))
+                d.palavras(N_TEXTOS_ARMACAO, [str(p.qtd), f"N{self.arm.marca(p)}", f"ø {texto_bitola(p.phi)}",
+                                              f"C={p.comprimento}"], (bx0 + 0.18, y + dy))
         # o trecho além do furo, à altura do meio do furo, com as linhas de chamada até a barra de cima (V5: «22»)
         yc_f = (hy0 + hy1) / 2
         for xa, xb, xe in ((xc - sec(sup.reto / 2), hx0, xc - sec(sup.reto / 2)),
@@ -1169,6 +1170,10 @@ class _Viga:
     def _forma_furo(self, p, x0: float, y0: float) -> float:
         """Forma de um estribo do furo (normal: gancho em cima à esquerda) com o canto de baixo à esquerda em (x0, y0),
         a altura à esquerda, a largura sobre o gancho e a chamada à direita; devolve a x direita da chamada."""
+        with self.d.no_conjunto(f"N{self.arm.marca(p)}"):      # o croqui, as medidas e a chamada (varredura 24/11)
+            return self._forma_furo_so(p, x0, y0)
+
+    def _forma_furo_so(self, p, x0: float, y0: float) -> float:
         d = self.d
         w, h = self.sec(p.b), self.sec(p.h)
         tipo = type("Normal", (), {"em_c": False, "aberto": False, "fechado": False})
@@ -1224,20 +1229,22 @@ class _Viga:
             ey0, ey1 = (hy1 + sec(2.0), y_topo - sec(c)) if papel == "sup" else (yb + sec(c), hy0 - sec(2.0))
             if e is not None:
                 rc = self.sec((3.0 * e.phi / 20.0) + e.phi / 20.0)
-                d.poli(N_NA_SECAO, _retangulo_arredondado(x0 + sec(c), ey0, x1 - sec(c), ey1, rc))
+                with d.no_conjunto(f"N{self.arm.marca(e)}"):            # o estribo na seção (varredura 24/11)
+                    d.poli(N_NA_SECAO, _retangulo_arredondado(x0 + sec(c), ey0, x1 - sec(c), ey1, rc))
                 direita = max(direita, self._forma_furo(e, x_formas, ey0))
             yp = ey0 + r if papel == "sup" else ey1 - r
-            for px in (x0 + sec(ce) + r, x1 - sec(ce) - r):
-                d.circulo(N_PONTOS, (px, yp), R_PONTO)
-                ang = [math.radians(t) for t in range(0, 360, 45)]
-                d._add(N_PONTOS, anotacao=DesenhoPlanta(
-                    tipo="Hachura", pontos=[d.pt((px + R_PONTO * math.cos(t), yp + R_PONTO * math.sin(t)))
-                                            for t in ang], padrao_hachura="Sólida"))
-            px = x0 + sec(ce) + r
-            d.linha(N_COTA_PONTA, (px, yp), (x0 - 0.2, yp))
-            txt = [str(p.qtd), f"ø {texto_bitola(p.phi)}"]
-            d.palavras(N_TEXTOS_ARMACAO, txt, (x0 - 0.25 - pd.comprimento_linha(txt, T_ROT_CORTE),
-                                               yp - ROT_CORTE_BASE), T_ROT_CORTE)
+            with d.no_conjunto(f"N{self.arm.marca(p)}"):                # as barras cortadas e a chamada delas
+                for px in (x0 + sec(ce) + r, x1 - sec(ce) - r):
+                    d.circulo(N_PONTOS, (px, yp), R_PONTO)
+                    ang = [math.radians(t) for t in range(0, 360, 45)]
+                    d._add(N_PONTOS, anotacao=DesenhoPlanta(
+                        tipo="Hachura", pontos=[d.pt((px + R_PONTO * math.cos(t), yp + R_PONTO * math.sin(t)))
+                                                for t in ang], padrao_hachura="Sólida"))
+                px = x0 + sec(ce) + r
+                d.linha(N_COTA_PONTA, (px, yp), (x0 - 0.2, yp))
+                txt = [str(p.qtd), f"ø {texto_bitola(p.phi)}"]
+                d.palavras(N_TEXTOS_ARMACAO, txt, (x0 - 0.25 - pd.comprimento_linha(txt, T_ROT_CORTE),
+                                                   yp - ROT_CORTE_BASE), T_ROT_CORTE)
         # cotas verticais à direita da seção (V5: 20 / 15 / 15)
         xq = x1 + 0.6
         ys = [yb, hy0, hy1, y_topo]

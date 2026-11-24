@@ -52,11 +52,18 @@ class ProcessamentoMixin:
         janela.exec()
         self.janela_andamento = None
         r = janela.resultado
+        fim = getattr(janela, "_fim", None)
+        duracao = None if fim is None else fim - janela._inicio
+        # a janela fechada sai de vez, com a linha do cálculo terminada (pedido do Eng. Rodrigo, 24/11/2026: «ao
+        # inserir um furo na viga, o programa travava e fechava»): a janela ficava filha da principal sem a referência
+        # do Python, e a memória se corrompia (o Inserir furo roda o global duas vezes seguidas)
+        janela.linha.wait()
+        janela.setParent(None)
+        janela.deleteLater()
         if r is None:
             return None
         self._aplicar_global(e, r)
-        fim = getattr(janela, "_fim", None)
-        self.mostrar_relatorio_global(e, r, titulo, None if fim is None else fim - janela._inicio)
+        self.mostrar_relatorio_global(e, r, titulo, duracao)
         return r
 
     def mostrar_relatorio_global(self, e, r, titulo: str = "Processamento global", duracao: float | None = None):

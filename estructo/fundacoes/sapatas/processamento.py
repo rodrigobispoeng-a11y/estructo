@@ -127,7 +127,10 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoSapatas:
     snap, resultados, combs, avisos = portico if portico is not None else pm.portico_resolvido(projeto, edificio, "sapatas")
     avisos = list(avisos)
     por_sapata = combinacoes_das_sapatas(edificio, snap, resultados, combs)
+    from estructo.desenho import ferros
     from estructo.fundacoes.sapatas import motor_alavanca as ma
+    from estructo.fundacoes.sapatas.sapatacalc import rules
+    disponiveis = ferros.bitolas_disponiveis(projeto, edificio.norma)   # otimização, item 6
     sapatas, alavancas_proc = {}, {}
     for pav in edificio.pavimentos:
         alavancas = list(getattr(pav, "vigas_alavanca", []) or [])
@@ -138,7 +141,8 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoSapatas:
             item = SapataProcessada(s.id, s.nome, pav.id, por_sapata.get(s.id, []))
             if item.combinacoes:
                 gc, gr = gamas(projeto, edificio, s)
-                item.resultado = sk.calcular_sapata(edificio, pav.id, s, item.combinacoes, gc, gr, pelo_motor=True)
+                item.resultado = sk.calcular_sapata(edificio, pav.id, s, item.combinacoes, gc, gr, pelo_motor=True,
+                                                    bitolas=disponiveis)
             else:
                 avisos.append(f"{s.nome}: nenhum pilar com base nesta sapata no pórtico")
             sapatas[s.id] = item
@@ -148,8 +152,9 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoSapatas:
             try:
                 s1 = next(s for s in pav.sapatas if s.id == va.sapata_divisa)
                 gc, gr = gamas(projeto, edificio, s1)
-                item.calculo = ma.calcular(edificio, pav, va, por_sapata.get(va.sapata_divisa, []),
-                                           por_sapata.get(va.equilibrio, []), gc, gr, sk.PHI_PADRAO)
+                with rules.bitolas_permitidas(disponiveis):
+                    item.calculo = ma.calcular(edificio, pav, va, por_sapata.get(va.sapata_divisa, []),
+                                               por_sapata.get(va.equilibrio, []), gc, gr, sk.PHI_PADRAO)
                 res = item.calculo["resultado"]
                 ruins = ma.falhas(res)
                 if ruins:

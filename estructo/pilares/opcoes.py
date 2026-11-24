@@ -67,13 +67,16 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
     def v(chave):
         return valor_efetivo(chave, sobrescritas, norma, **escopo).valor
 
-    escritorio = set(v("bitolas_disponiveis"))            # preferência geral do escritório (P.8a)
-    bitolas = tuple(b for b in sorted(v("pilares_bitolas_longitudinais")) if b in escritorio)
-    if not bitolas:
-        raise ValueError("nenhuma bitola longitudinal disponível nos critérios de pilares e do escritório")
-    estribos = tuple(b for b in sorted(v("pilares_bitolas_estribos")) if b in escritorio)
-    if not estribos:
-        raise ValueError("nenhuma bitola de estribo disponível nos critérios de pilares e do escritório")
+    from estructo.desenho import ferros
+    escritorio = v("bitolas_disponiveis")                 # preferência geral do escritório (P.8a)
+    try:
+        bitolas = ferros.filtrar(sorted(v("pilares_bitolas_longitudinais")), escritorio)
+    except ValueError:
+        raise ValueError("nenhuma bitola longitudinal disponível nos critérios de pilares e do escritório") from None
+    try:
+        estribos = ferros.filtrar(sorted(v("pilares_bitolas_estribos")), escritorio)
+    except ValueError:
+        raise ValueError("nenhuma bitola de estribo disponível nos critérios de pilares e do escritório") from None
     return OpcoesPilar(
         caso_d=v("pilares_alfa_b_caso_d"),
         altera_mb_tqs=v("pilares_m1d_min_altera_mb"),

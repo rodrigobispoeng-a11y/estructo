@@ -91,7 +91,10 @@ def parametros_armacao(projeto, edificio, viga) -> am.ParametrosArmacao:
 
     def v(chave):
         return cr.valor_efetivo(chave, crit, edificio.norma, edificio=edificio.id, elemento=viga.id).valor
+    from estructo.desenho import ferros
+    from estructo.vigas import parametros as vpm
     return am.ParametrosArmacao(tipo_estribo=getattr(viga, "tipo_estribo", "Automático"),
+                                bitolas=ferros.filtrar(vpm.BITOLAS_MM, ferros.bitolas_disponiveis(projeto, edificio.norma)),
                                 vibrador=float(v("vigas_diametro_vibrador")) / 10.0,
                                 vibrador_todas_as_faces=bool(v("vigas_vibrador_todas_as_faces")))
 

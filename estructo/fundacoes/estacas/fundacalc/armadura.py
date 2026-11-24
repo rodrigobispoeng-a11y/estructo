@@ -550,7 +550,7 @@ N_BARRAS_MAX = 40
 
 
 def armadura_minima(res: calc.Resultado, base: Armadura, par: pm.Parametros,
-                    cargas: Cargas | None = None, wk=None) -> Armadura | None:
+                    cargas: Cargas | None = None, wk=None, bitolas=None) -> Armadura | None:
     """O arranjo com menos barras (a partir de 6) que atende às verificações que dependem das
     barras e, com esse número, a menor bitola, até a armadura máxima de 4 % Ac; prefere-se
     6 φ 20 a 17 φ 10, mais trabalhoso de montar. Cobrimento, agregado e comprimento vêm de
@@ -575,7 +575,7 @@ def armadura_minima(res: calc.Resultado, base: Armadura, par: pm.Parametros,
 
     for n in range(6, N_BARRAS_MAX + 1):
         candidatos = []
-        for phi in sorted(BITOLAS_LONGITUDINAIS):
+        for phi in sorted(bitolas if bitolas is not None else BITOLAS_LONGITUDINAIS):
             phi_t, s = ESTRIBOS[phi]
             a = replace(base, n_barras=n, phi_l_mm=phi, phi_t_mm=phi_t, s_cm=s)
             if a.as_cm2 <= 0.04 * ac + 1e-9:

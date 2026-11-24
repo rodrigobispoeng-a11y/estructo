@@ -8,6 +8,7 @@ e ajusta a formatação (Em. 1, p. 13-14) e em 22.1 só reescreve a simbologia d
 numeração das cláusulas igual). NBR 8681:2025.
 Unidades: MPa nas resistências, m e kN nos esforços.
 """
+import contextvars as _cv
 from math import sqrt, pi
 
 from estructo.concreto import ancoragem as _anc
@@ -22,6 +23,27 @@ RHO_MIN = ((20, .150), (25, .150), (30, .150), (35, .164), (40, .179), (45, .194
 TABELA_K = ((.5, .45), (1., .60), (2., .70), (3., .80))
 
 BITOLAS = (8., 10., 12.5, 16., 20., 25., 32.)      # mm
+# Estructo (revisão de otimização, item 6): as bitolas disponíveis do escritório restringem as do app dentro de
+# `with bitolas_permitidas(lista):` (o adaptador `sapatas.calculo`); fora dele, todas as BITOLAS, como no app.
+_PERMITIDAS = _cv.ContextVar("estructo_sapatas_bitolas", default=None)
+
+
+class bitolas_permitidas:
+    def __init__(self, lista):
+        self.lista = lista
+
+    def __enter__(self):
+        self._tok = _PERMITIDAS.set(self.lista)
+        return self
+
+    def __exit__(self, *exc):
+        _PERMITIDAS.reset(self._tok)
+
+
+def bitolas():
+    """As BITOLAS do app restritas às permitidas (`ferros.filtrar`)."""
+    from estructo.desenho import ferros
+    return ferros.filtrar(BITOLAS, _PERMITIDAS.get())
 ESPACAMENTO_MAX = .20     # m; 20.1: s ≤ 2h e ≤ 20 cm na armadura principal de lajes
 DMAX_AGREGADO = .019      # m; brita 1, para o espaçamento livre mínimo (18.3.2.2)
 NU_CONCRETO = .2          # 8.2.9

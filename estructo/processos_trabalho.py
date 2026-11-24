@@ -1,0 +1,131 @@
+"""Processos de trabalho do processamento global sem travar a máquina (relato do Eng. Rodrigo, 23/11/2026). Sem Qt.
+
+Relato: «o processamento global está demorado e causou o completo travamento do sistema (qualquer outro aplicativo
+aberto travou)». Causas no código de 22/11 (PR #571), todas de uso de recurso, nenhuma de cálculo:
+
+1. Um processo de trabalho por processador lógico, e cada um com a biblioteca de álgebra linear do numpy/scipy
+   (OpenBLAS) abrindo outra vez um fio por processador lógico: N processos × N fios disputando N processadores.
+2. Os processos de trabalho na prioridade normal do Windows, a mesma da área de trabalho e dos outros programas.
+3. Nenhum limite pela memória: cada processo recebe o projeto inteiro e monta grelha e pórtico; com muitos processos
+   a memória física acaba, o Windows passa a paginar no disco e a máquina toda para.
+
+O que muda aqui (D-560): o número de processos é o dos processadores lógicos menos um (fica um para a tela e para o
+sistema), limitado pela memória livre; cada processo de trabalho roda com UM fio de álgebra linear e em prioridade
+abaixo do normal. Com a prioridade baixa, os processadores continuam todos ocupados quando a máquina está livre
+(pedido de 22/11, «utilizando todos os processadores»), mas qualquer outro programa passa na frente.
+O resultado do cálculo não muda (as mesmas chamadas, em outro processo).
+"""
+from __future__ import annotations
+
+import os
+import sys
+
+# Memória reservada por processo de trabalho (hipótese conservadora, D-560): o processo leva o interpretador, numpy,
+# scipy, o projeto e uma grelha ou o pórtico montados. Medir no Predator e ajustar (D-560).
+MEMORIA_POR_PROCESSO_MB = 1024
+# Fração da memória física livre que o global pode ocupar; o resto fica para o sistema e os outros programas.
+FRACAO_DA_MEMORIA_LIVRE = 0.6
+
+# Bibliotecas de álgebra linear: um fio por processo de trabalho (o paralelismo já vem dos processos).
+VARIAVEIS_FIOS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS",
+                  "NUMEXPR_NUM_THREADS")
+
+BELOW_NORMAL_PRIORITY_CLASS = 0x00004000   # Windows, SetPriorityClass
+NICE_ABAIXO_DO_NORMAL = 10                 # POSIX (CI fora do Windows)
+
+
+def memoria_livre_mb() -> float | None:
+    """Memória física livre em MB, ou None se não der para ler (aí só o número de processadores limita)."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            class _Estado(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+            estado = _Estado()
+            estado.dwLength = ctypes.sizeof(_Estado)
+            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(estado)):
+                return None
+            return estado.ullAvailPhys / 2**20
+        with open("/proc/meminfo", encoding="ascii") as f:
+            for linha in f:
+                if linha.startswith("MemAvailable:"):
+                    return int(linha.split()[1]) / 1024
+    except (OSError, ValueError, AttributeError):
+        return None
+    return None
+
+
+def numero_de_processos(processadores: int | None, memoria_mb: float | None) -> int:
+    """Processos de trabalho do global: processadores lógicos menos um, limitado por
+    `FRACAO_DA_MEMORIA_LIVRE` × memória livre / `MEMORIA_POR_PROCESSO_MB`; nunca menos de 1."""
+    n = max(1, (processadores or 1) - 1)
+    if memoria_mb is not None:
+        n = min(n, int(memoria_mb * FRACAO_DA_MEMORIA_LIVRE // MEMORIA_POR_PROCESSO_MB))
+    return max(1, n)
+
+
+def limitar_fios_de_algebra() -> None:
+    """Um fio de álgebra linear nos processos que este processo abrir (as variáveis passam ao filho na criação; o
+    processo principal já carregou o numpy e não muda). Valor já definido pelo usuário é respeitado."""
+    for v in VARIAVEIS_FIOS:
+        os.environ.setdefault(v, "1")
+
+
+def _kernel32():
+    """kernel32 com os tipos declarados: sem eles o ctypes passa o HANDLE de 64 bits como int de 32 e a chamada falha
+    em silêncio (CI de 24/11/2026: GetPriorityClass devolvia 0)."""
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.GetCurrentProcess.restype = wintypes.HANDLE
+    k32.GetCurrentProcess.argtypes = []
+    k32.SetPriorityClass.restype = wintypes.BOOL
+    k32.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    k32.GetPriorityClass.restype = wintypes.DWORD
+    k32.GetPriorityClass.argtypes = [wintypes.HANDLE]
+    return k32
+
+
+def prioridade_atual() -> int:
+    """Classe de prioridade do processo atual (Windows) ou o nice (POSIX)."""
+    if sys.platform == "win32":
+        k32 = _kernel32()
+        return int(k32.GetPriorityClass(k32.GetCurrentProcess()))
+    return os.nice(0)
+
+
+# Com esta variável em "1" os processos de trabalho ficam na prioridade normal. Só a suíte de testes liga (conftest):
+# lá os processos do global disputam a máquina com os outros testes em paralelo, todos na prioridade normal, e abaixo
+# do normal quase não recebem processador (CI de 24/11/2026 parado 21 min em 93 % e cortado no limite de 1 h).
+VARIAVEL_PRIORIDADE_NORMAL = "ESTRUCTO_PRIORIDADE_NORMAL"
+
+
+def baixar_prioridade() -> bool:
+    """Põe o processo atual abaixo do normal. Devolve se conseguiu (falha não impede o cálculo)."""
+    if os.environ.get(VARIAVEL_PRIORIDADE_NORMAL) == "1":
+        return False
+    try:
+        if sys.platform == "win32":
+            k32 = _kernel32()
+            return bool(k32.SetPriorityClass(k32.GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS))
+        atual = os.nice(0)
+        if atual < NICE_ABAIXO_DO_NORMAL:
+            os.nice(NICE_ABAIXO_DO_NORMAL - atual)
+        return True
+    except (OSError, AttributeError):
+        return False
+
+
+def preparar_processo_de_trabalho() -> None:
+    """Chamada no início de todo processo de trabalho do global (os `initializer` dos `ProcessPoolExecutor`)."""
+    baixar_prioridade()
+    try:                                   # se o numpy já veio carregado antes das variáveis, limita agora
+        from threadpoolctl import threadpool_limits  # opcional; não está no requirements
+        threadpool_limits(1)
+    except ImportError:
+        pass

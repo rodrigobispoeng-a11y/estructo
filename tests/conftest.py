@@ -4,6 +4,9 @@ import os
 # Pedido do Eng. Rodrigo (09/11/2026): no Windows os testes não abrem janelas na tela. A plataforma
 # "offscreen" do Qt desenha em memória; para ver as janelas, rode com QT_QPA_PLATFORM=windows.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# D-560: nos testes, os processos de trabalho do global ficam na prioridade normal (abaixo do normal eles perdem para
+# os outros testes em paralelo e a suíte para; ver `estructo.processos_trabalho.VARIAVEL_PRIORIDADE_NORMAL`).
+os.environ.setdefault("ESTRUCTO_PRIORIDADE_NORMAL", "1")
 
 import pytest  # noqa: E402
 from PySide6.QtCore import QSettings

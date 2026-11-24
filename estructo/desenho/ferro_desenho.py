@@ -251,13 +251,43 @@ def deslizar_na_faixa(f: Ferro, ponto) -> None:
             setattr(f, campo, [float(q[0]) + dx, float(q[1]) + dy])
 
 
+def meio_da_faixa(f: Ferro):
+    a, b = tuple(map(float, f.faixa[0])), tuple(map(float, f.faixa[1]))
+    return ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+
+
+def deslocar_faixa(f: Ferro, ponto) -> None:
+    """A linha da faixa anda inteira, paralela a si mesma, ao longo do trecho reto do ferro até o meio dela ficar na
+    projeção de `ponto` (pedido do Eng. Rodrigo, 23/11/2026 19h32: «mover a própria linha da faixa das lajes, para
+    tirar de sobreposição de textos»). O comprimento e as pontas de face a face ficam; a faixa não sai de cima do
+    trecho reto do ferro. O ferro fica."""
+    pts = [tuple(map(float, q)) for q in f.pontos]
+    k = max(range(len(pts) - 1), key=lambda i: math.dist(pts[i], pts[i + 1]))
+    a, b = pts[k], pts[k + 1]
+    lc = math.dist(a, b)
+    if lc < 1e-12:
+        return
+    w = ((b[0] - a[0]) / lc, (b[1] - a[1]) / lc)
+    m = meio_da_faixa(f)
+    t = (float(ponto[0]) - m[0]) * w[0] + (float(ponto[1]) - m[1]) * w[1]
+    s_m = (m[0] - a[0]) * w[0] + (m[1] - a[1]) * w[1]          # onde a faixa cruza o trecho, de a para b
+    t = max(-s_m, min(lc - s_m, t))
+    dx, dy = w[0] * t, w[1] * t
+    f.faixa = [(float(f.faixa[0][0]) + dx, float(f.faixa[0][1]) + dy),
+               (float(f.faixa[1][0]) + dx, float(f.faixa[1][1]) + dy), *f.faixa[2:]]
+
+
 def mover_grip(f: Ferro, indice: int, ponto) -> None:
     """Grip do ferro: índices 0..n−1 são os vértices do eixo (o gancho anda inteiro, `grupo_do_vertice`); n e n+1 são
-    as pontas da faixa; n+2, o meio do corpo do ferro com faixa (`desliza_na_faixa`)."""
+    as pontas da faixa; n+2, o meio do corpo do ferro com faixa (`desliza_na_faixa`); n+3, o meio da linha da faixa,
+    que a leva inteira ao longo do ferro (`deslocar_faixa`)."""
     n = len(f.pontos)
     p = (float(ponto[0]), float(ponto[1]))
     if indice == n + 2 and desliza_na_faixa(f):
         deslizar_na_faixa(f, p)
+        return
+    if indice == n + 3 and desliza_na_faixa(f):
+        deslocar_faixa(f, p)
         return
     if f.faixa is not None and indice in (n, n + 1):
         faixa = list(f.faixa)
@@ -328,7 +358,7 @@ def mover_grip_alinhado(f: Ferro, indice: int, ponto) -> None:
     if f.faixa is not None and indice in (n, n + 1):
         mover_grip(f, indice, ponto_na_distribuicao(f, indice - n, ponto))
         return
-    if indice == n + 2 and desliza_na_faixa(f):
+    if indice in (n + 2, n + 3) and desliza_na_faixa(f):
         mover_grip(f, indice, ponto)
         return
     if f.fechada or n < 2:
@@ -393,8 +423,12 @@ def _girar_gancho(pts, antes, canto: int, vizinho: int, gancho) -> None:
 
 
 def pontos_do_grip(f: Ferro) -> list:
-    """Os grips do ferro: os vértices do eixo, as pontas da faixa e, no ferro que desliza na faixa, o meio do corpo."""
-    return pontos_de(f) + ([meio_do_corpo(f)] if desliza_na_faixa(f) else [])
+    """Os grips do ferro: os vértices do eixo, as pontas da faixa e, no ferro que desliza na faixa, o meio do corpo e o
+    meio da linha da faixa (fora do meio do corpo; em cima dele, o grip é o do corpo)."""
+    if not desliza_na_faixa(f):
+        return pontos_de(f)
+    corpo, faixa = meio_do_corpo(f), meio_da_faixa(f)
+    return pontos_de(f) + [corpo] + ([faixa] if math.dist(corpo, faixa) > 1e-6 else [])
 
 
 def pontos_de(f: Ferro) -> list:

@@ -23,6 +23,14 @@ class TextoCad(QGraphicsSimpleTextItem):
         fm = QFontMetricsF(self.font())
         return fm.capHeight(), fm.ascent(), fm.height()
 
+    def linha_de_base(self) -> float:
+        """y da linha de base da última linha, em unidades do item (Romans: onde os traços se apoiam; outras fontes:
+        a altura da caixa, como antes)."""
+        if not self._romans():
+            return super().boundingRect().height()
+        _cap, base, alt = self._medidas()
+        return base + (len(self.text().split("\n") or [""]) - 1) * alt
+
     def boundingRect(self) -> QRectF:
         if not self._romans():
             return super().boundingRect()
@@ -53,10 +61,13 @@ class TextoCad(QGraphicsSimpleTextItem):
         caneta.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         painter.setPen(caneta)
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        for i, linha in enumerate(self.text().split("\n")):
+        linhas = self.text().split("\n")
+        largura = max(largura_do_texto(l, cap) for l in linhas) if getattr(self, "centrar_linhas", False) else 0.0
+        for i, linha in enumerate(linhas):
             y0 = base + i * alt
-            polis, _largura = tracos_do_texto(linha, cap)
+            polis, larg = tracos_do_texto(linha, cap)
+            dx = (largura - larg) / 2 if largura else 0.0      # tag do ferro: linhas centradas (23/11/2026)
             for pl in polis:
                 if len(pl) < 2:
                     continue
-                painter.drawPolyline([QPointF(x, y0 - y) for x, y in pl])
+                painter.drawPolyline([QPointF(dx + x, y0 - y) for x, y in pl])

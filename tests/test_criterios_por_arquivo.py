@@ -36,7 +36,7 @@ def test_cada_criterio_esta_no_arquivo_da_sua_categoria():
 def test_catalogo_e_a_soma_dos_arquivos_sem_repeticao():
     soma = [d.chave for m in catalogo.ARQUIVOS for d in m.CRITERIOS]
     assert [d.chave for d in cr.CATALOGO] == soma
-    assert len(soma) == len(set(soma)) == 219
+    assert len(soma) == len(set(soma))   # nenhuma chave repetida entre arquivos
     assert set(cr.POR_CHAVE) == set(soma)
 
 

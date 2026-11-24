@@ -104,6 +104,8 @@ def aci_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str, texto: str = 
         return BRANCO
     if _tem(n, "armadura", "ferro", "barra"):
         return CIANO
+    if _tem(n, "pilar no corte"):
+        return BRANCO                                   # o pilar no corte, branco como a forma (24/11/2026)
     if _tem(n, "pilar") and tipo not in ("pilar", "pilar_lance"):
         return LARANJA                                  # o pilar na planta da fundação (B10 e S2)
     return BRANCO

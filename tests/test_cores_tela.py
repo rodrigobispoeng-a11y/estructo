@@ -78,3 +78,11 @@ def test_sapatas_e_blocos_ferro_ciano_em_tudo():
     assert ct.aci_na_tela("sapata", "Barras na planta e no corte", "linha") == ct.CIANO
     assert ct.aci_na_tela("sapata", "Ferros", "ferro") == ct.CIANO
     assert ct.aci_na_tela("pilar", "Estribos e grampos na seção", "linha") == ct.MAGENTA
+
+
+def test_pilar_no_corte_da_sapata_branco():
+    """Eng. Rodrigo, 24/11/2026: o pilar nos cortes da sapata (e da viga alavanca) sai branco, a mesma cor da forma; na
+    planta segue laranja."""
+    assert ct.aci_na_tela("sapata", "Pilar no corte", "linha") == ct.BRANCO
+    assert ct.aci_na_tela("alavanca", "Pilar no corte", "linha") == ct.BRANCO
+    assert ct.aci_na_tela("sapata", "Pilares", "linha") == ct.LARANJA

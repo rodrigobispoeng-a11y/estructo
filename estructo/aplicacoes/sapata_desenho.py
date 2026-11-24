@@ -42,6 +42,9 @@ N_FORMA, N_PILAR, N_BARRA, N_BARRA_SUP = 253, 254, 239, 211
 N_FERRO, N_COTA, N_TITULO, N_TABELA, N_NOTAS = 220, 221, 222, 219, 1
 N_SECAO, N_BARRA_CORTE, N_CORTE, N_MAGRO = 225, 224, 226, 227
 N_ARRANQUE = 212
+# o pilar nos cortes, branco na tela como a forma (Eng. Rodrigo, 24/11/2026); a planta segue laranja. A palavra «pilar»
+# mantém a camada do pilar no DXF
+N_PILAR_CORTE = 250
 NIVEIS = ((N_FORMA, "Forma"), (N_PILAR, "Pilares"), (N_BARRA, "Barras na planta e no corte"),
           (N_BARRA_SUP, "Barras superiores e arranques (ocultas)"), (N_FERRO, "Ferros"),
           (N_COTA, "Distribuição e cotas"), (N_TITULO, "Título"), (N_TABELA, "Tabela de ferros"), (N_NOTAS, "Notas"),
@@ -49,7 +52,8 @@ NIVEIS = ((N_FORMA, "Forma"), (N_PILAR, "Pilares"), (N_BARRA, "Barras na planta 
           (N_MAGRO, "Lastro de concreto magro"),
           # pedido do Eng. Rodrigo (20/11/2026): arranques tracejados como na prancha 006 do escritório (traço de
           # 7 mm e vão de 3 mm no papel, o ESTILO_TQS_0001; camada FERROLONG pela palavra «arranque»)
-          (N_ARRANQUE, "Arranques dos pilares (tracejada longa TQS)"))
+          (N_ARRANQUE, "Arranques dos pilares (tracejada longa TQS)"),
+          (N_PILAR_CORTE, "Pilar no corte"))
 COR_PILAR = "#808080"           # cinza do pilar em planta (ACI 8 no DXF do SapataCalc)
 PASSO_MAGRO_MM = 1.2             # linhas do magro a cada 1,2 mm de papel (6 cm em 1:50 no DXF do SapataCalc)
 MAGRO_PADRAO = 0.05               # m, lastro sob a sapata, só no desenho (SapataCalc)
@@ -752,17 +756,17 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
             vistos, us = vista_alem(cn, eixo, v)
             for u0, u1 in _menos(vistos, trechos):
                 vistas.append((u0, u1))
-                f.prim(N_PILAR, "Linha", [(u0, topo), (u1, topo)])
+                f.prim(N_PILAR_CORTE, "Linha", [(u0, topo), (u1, topo)])
                 for u in us:
                     if u0 - 1e-9 <= u <= u1 + 1e-9 and not any(abs(u - a) < 1e-9 or abs(u - b) < 1e-9
                                                                 for a, b in trechos):
-                        f.prim(N_PILAR, "Linha", [(u, h), (u, topo)])
+                        f.prim(N_PILAR_CORTE, "Linha", [(u, h), (u, topo)])
     for k, (u0, u1) in enumerate(trechos):
         topo = h + toco
         m = u1 - u0
-        f.prim(N_PILAR, "Linha", [(u0, h), (u0, topo)])
-        f.prim(N_PILAR, "Linha", [(u1, h), (u1, topo)])
-        f.prim(N_PILAR, "Polilinha", [(u0 - 0.15 * m, topo), (u0 + 0.4 * m, topo), (u0 + 0.47 * m, topo + 0.6 * t),
+        f.prim(N_PILAR_CORTE, "Linha", [(u0, h), (u0, topo)])
+        f.prim(N_PILAR_CORTE, "Linha", [(u1, h), (u1, topo)])
+        f.prim(N_PILAR_CORTE, "Polilinha", [(u0 - 0.15 * m, topo), (u0 + 0.4 * m, topo), (u0 + 0.47 * m, topo + 0.6 * t),
                                       (u0 + 0.53 * m, topo - 0.6 * t), (u0 + 0.6 * m, topo), (u1 + 0.15 * m, topo)])
         o = min(0.04, 0.25 * m)                 # arranques ocultos: do toco até sobre a malha, gancho para fora
         # o gancho do arranque passa acima do círculo das barras cortadas (maior que o ø fora do modo SapataCalc),

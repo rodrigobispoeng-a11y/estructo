@@ -119,9 +119,9 @@ def _contorno_sob_pilares(f, pontos, vaos):
 def _toco(f, u0, u1, base, altura, nome):
     """Toco de pilar com a linha de interrupção e o nome (SapataCalc _toco)."""
     t, topo, m = f.t, base + altura, u1 - u0
-    f.prim(N_PILAR, "Linha", [(u0, base), (u0, topo)])
-    f.prim(N_PILAR, "Linha", [(u1, base), (u1, topo)])
-    f.prim(N_PILAR, "Polilinha", [(u0 - 0.15 * m, topo), (u0 + 0.4 * m, topo), (u0 + 0.47 * m, topo + 0.6 * t),
+    f.prim(sd.N_PILAR_CORTE, "Linha", [(u0, base), (u0, topo)])
+    f.prim(sd.N_PILAR_CORTE, "Linha", [(u1, base), (u1, topo)])
+    f.prim(sd.N_PILAR_CORTE, "Polilinha", [(u0 - 0.15 * m, topo), (u0 + 0.4 * m, topo), (u0 + 0.47 * m, topo + 0.6 * t),
                                   (u0 + 0.53 * m, topo - 0.6 * t), (u0 + 0.6 * m, topo), (u1 + 0.15 * m, topo)])
     if nome:
         f.texto(N_PILAR, nome, (u1 + 0.4 * t, base + 0.55 * altura), alinhar="esquerda")

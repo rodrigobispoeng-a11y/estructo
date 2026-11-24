@@ -99,8 +99,16 @@ def prioridade_atual() -> int:
     return os.nice(0)
 
 
+# Com esta variável em "1" os processos de trabalho ficam na prioridade normal. Só a suíte de testes liga (conftest):
+# lá os processos do global disputam a máquina com os outros testes em paralelo, todos na prioridade normal, e abaixo
+# do normal quase não recebem processador (CI de 24/11/2026 parado 21 min em 93 % e cortado no limite de 1 h).
+VARIAVEL_PRIORIDADE_NORMAL = "ESTRUCTO_PRIORIDADE_NORMAL"
+
+
 def baixar_prioridade() -> bool:
     """Põe o processo atual abaixo do normal. Devolve se conseguiu (falha não impede o cálculo)."""
+    if os.environ.get(VARIAVEL_PRIORIDADE_NORMAL) == "1":
+        return False
     try:
         if sys.platform == "win32":
             k32 = _kernel32()

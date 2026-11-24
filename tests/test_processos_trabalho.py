@@ -38,11 +38,17 @@ def test_fios_passam_ao_processo_filho(monkeypatch):
     assert saida == ["1", "3"]
 
 
-def test_processo_de_trabalho_abaixo_do_normal():
+def test_processo_de_trabalho_abaixo_do_normal(monkeypatch):
     from concurrent.futures import ProcessPoolExecutor
+    monkeypatch.delenv(pt.VARIAVEL_PRIORIDADE_NORMAL, raising=False)   # o conftest liga a prioridade normal
     with ProcessPoolExecutor(1, initializer=pt.preparar_processo_de_trabalho) as ex:
         prio = ex.submit(pt.prioridade_atual).result()
     if sys.platform == "win32":
         assert prio == pt.BELOW_NORMAL_PRIORITY_CLASS
     else:
         assert prio >= pt.NICE_ABAIXO_DO_NORMAL
+
+
+def test_prioridade_normal_nos_testes(monkeypatch):
+    monkeypatch.setenv(pt.VARIAVEL_PRIORIDADE_NORMAL, "1")
+    assert pt.baixar_prioridade() is False

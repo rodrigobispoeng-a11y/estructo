@@ -1207,9 +1207,18 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
                 return v, 0.0
             return sum(vals) / len(vals), max(incl, key=abs)
 
+        # D-550 item 3 (Eng. Rodrigo, 23/11/2026): pino do estribo = máx(mínimo da Tabela 9.2; ø da barra de canto),
+        # para o gancho de 135° abraçar a barra de canto; com a barra maior que o pino mínimo ela não assenta (dl = 0)
+        # e continua tangente aos dois lados
+        if la.forma != "circular":
+            _ae = ACO_FERRO[la.aco_estribo or dados["aco_estribo"]]
+            _canto = max(la.bitola_mm, getattr(la, "bitola_canto_mm", None) or 0.0)
+            pino_est = max(pino_minimo(la.estribo_mm, _ae, "estribo") or 0.0, _canto)
+        else:
+            pino_est = None
         for z in zs:
             est = nova(p_est, tuple((u, v, z) for u, v in contorno_est), aco_t, hid, uso="estribo",
-                       fechada=True, papel="estribo")
+                       fechada=True, papel="estribo", pino=pino_est)
             for v in em_pe:                       # por cima do estribo; os deitados por baixo: não se cruzam (D-388)
                 zg = z + phi_t
                 p_g = por_medida[round((la.h - 2 * c) * 100.0, 1)]
@@ -1331,20 +1340,21 @@ APLICACOES = {"viga": _viga, "sapata": _sapata, "alavanca": _alavanca, "bloco": 
               "pilar_lance": _pilar_lance}
 
 
-REALISTA = ("sapata", "alavanca", "muro")
+REALISTA = ("sapata", "alavanca", "muro", "pilar", "bloco")
 
 
-def do_documento(doc) -> Colocacao:
+def do_documento(doc, realista: bool = True) -> Colocacao:
     """A colocação 3D do documento: pela aplicação que o gerou, se conhecida; senão os ferros no plano do desenho."""
     tipo = (doc.aplicacao or {}).get("tipo")
     if tipo in APLICACOES:
         c = APLICACOES[tipo](doc)
-        if c.origem in REALISTA:
+        if realista and c.origem in REALISTA:
             # ferro realista (23/11/2026): estribos fechados com ganchos de 135° e defasagem (NBR 6118:2023 9.4.6.1;
-            # Manual de boas práticas cap. 7); a viga já sai assim do seu modelo. Pilar e bloco ficam no anel até o
-            # assento das barras de canto na dobra maior (como na viga, D-550): com o gancho elas colidem
+            # Manual de boas práticas cap. 7); a viga já sai assim do seu modelo. Pilar e bloco: defasagem só no fim
+            # do lado que fecha e gancho no canto livre, abraçando a barra que encosta na de canto (D-551)
             from estructo.colisao import realista as rl
-            c.barras = rl.realista(c.barras)
+            pb = c.origem in ("pilar", "bloco")
+            c.barras = rl.realista(c.barras, local=pb, livrar=pb, contatos=c.contatos if pb else ())
         return c
     barras = cn.barras_do_documento(doc)
     return Colocacao(barras, [], {b.id: (b.id,) for b in barras})

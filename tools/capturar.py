@@ -893,7 +893,9 @@ def criar(nome: str):
                    (PilarNoBloco("P1", 0.0, 0.0, retangulo(0.50, 0.20)),), embutimento=0.05, cobrimento=0.04)
         nec = arb.Necessidades(as_dist_x=1.0, as_dist_y=1.0, as_face=0.5,
                                faixas=tuple(arb.Faixa(dr, v, 3.0) for dr in ("x", "y") for v in (-0.375, 0.375)))
-        doc = bdz.documento(bl, arb.armar(bl, nec, arb.Parametros()))
+        # D-384: folgas ligadas por padrão (23/11/2026); ESTRUCTO_BLOCO_FOLGAS=0 mostra o modelo do escritório
+        doc = bdz.documento(bl, arb.armar(bl, nec, arb.Parametros(
+            folgas_3d=os.environ.get("ESTRUCTO_BLOCO_FOLGAS", "1") == "1")))
         ed = JanelaDocumentoProjeto(doc)
         ed.resize(1500, 950)
         ed.show()

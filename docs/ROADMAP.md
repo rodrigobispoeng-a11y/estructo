@@ -735,7 +735,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
           protendida; ferro realista (`colisao.realista`: estribo com ganchos de 135° e defasagem, engarrafamento 1:6)
           também em sapata, alavanca e muro; janela com modos, cor real ou por bitola com legenda, ocultar e
           transparência, seções, elevação, caixa de vista e luz realista (D-550). Aguarda o ok visual
-        - [ ] P.4e3d2b Pilar e bloco com o estribo realista (assento das barras de canto na dobra, D-550 item 6)
+        - [x] P.4e3d2b Pilar e bloco com o estribo realista: ganchos de 135°, defasagem só no fim do lado que fecha,
+          pino pela barra de canto, gancho no canto livre e abraço da barra que encosta na de canto (D-551, opção A).
+          Aguarda o ok visual
         - [ ] P.4e3d2c Lajes e estaca no 3D realista; depois escada, cortina e grampos/dobradas/furos da viga
   - [x] P.4f Engarrafamento proposto nas emendas de pilares (`propostas._engarrafar`): a barra de baixo desvia 1:6
     para dentro e encosta na de cima, emenda por contato declarada (D-389)

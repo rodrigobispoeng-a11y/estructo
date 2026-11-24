@@ -42,7 +42,9 @@ _POS_DOBRA_FIM = 0xA4
 _POS_COBRIMENTO = 0x108  # 2,5 no Mod-Padrão: o estribo 14/35 sai 9 × 30 no desenho do TQS
 _POS_ESTRIBO_B = 0x120
 _POS_ESTRIBO_H = 0x128
-_POS_NUM_FAIXAS = 0x1BC
+_POS_NUM_VARIAVEIS = 0x1B8  # ferro de comprimento variável: quantidade de comprimentos (doubles) antes das faixas
+_POS_NUM_FAIXAS = 0x1BC     # sem comprimentos variáveis; com eles, 8 bytes adiante por comprimento
+_POS_ESPACAMENTO_FERRO = 0x68  # espaçamento do ferro distribuído (laje: N3 16 ø6,3 c/20 na ARP0003H do Mod-Padrão)
 _POS_GRAMPO_N = 0x178  # 1 quando há trecho reto do grampo
 _POS_GRAMPO_RETO = 0x17C
 _POS_GRAMPO_GANCHO = 0x184
@@ -124,6 +126,9 @@ class FerroTQS:
     # ferro poligonal (código 4, estribo e grampo do pilar): vértices em cm no referencial da seção; o vão dos
     # vértices é a medida externa (P1 20/50 do Mod-Padrão, c = 2,5: 45 × 15 o estribo e 15 o grampo)
     poligono: tuple[tuple[float, float], ...] = ()
+    # ferro de comprimento variável (laje e bloco não retangular): o reto de cada barra, cm
+    comprimentos: tuple[float, ...] = ()
+    espacamento: float | None = None  # cm, do ferro distribuído (0x68); None = não informado
 
     @property
     def comprimento_total(self) -> float:
@@ -228,10 +233,19 @@ def _poligono(b: bytes, inicio: int) -> tuple[tuple[float, float], ...]:
 def _ferro(b: bytes) -> FerroTQS:
     codigo = _i32(b, _POS_TIPO)
     estribo = codigo == 2
-    n_faixas = _i32(b, _POS_NUM_FAIXAS)
+    # o registro [próximo = +12][4] de 0x1A8 anda quando o ferro tem um texto próprio antes dele (ARN0003V N6, «...M
+    # DUPLA», 15 bytes adiante): os campos daí em diante andam junto
+    desl = next((o - 0x1A8 for o in range(0x1A8, min(len(b) - 8, 0x1A8 + 256))
+                 if _i32(b, o) == o + 12 and _i32(b, o + 4) == 4), 0)
+    n_var = _i32(b, _POS_NUM_VARIAVEIS + desl)
+    if n_var < 0 or n_var > 1000:
+        raise ErroDWGTQS(f"quantidade de comprimentos variáveis inválida: {n_var}")
+    comprimentos = tuple(_f64(b, _POS_NUM_FAIXAS + desl + 8 * k) for k in range(n_var))
+    pos_faixas = _POS_NUM_FAIXAS + desl + 8 * n_var
+    n_faixas = _i32(b, pos_faixas)
     if n_faixas < 0 or n_faixas > 1000:
         raise ErroDWGTQS(f"quantidade de faixas inválida: {n_faixas}")
-    q, faixas = _POS_NUM_FAIXAS + 4, []
+    q, faixas = pos_faixas + 4, []
     for _ in range(n_faixas):
         prox = _registro(b, q, _TAM_FAIXA)
         textos, _fim = _textos(b, q + 8 + 48)  # 6 coordenadas e a lista de textos dentro do registro
@@ -255,7 +269,8 @@ def _ferro(b: bytes) -> FerroTQS:
         except ErroDWGTQS:
             textos = ()
     return FerroTQS(
-        poligono=_poligono(b, q) if codigo == 4 else (),
+        poligono=_poligono(b, q) if codigo == 4 else (), comprimentos=comprimentos,
+        espacamento=_f64(b, _POS_ESPACAMENTO_FERRO) or None,
         posicao=_i32(b, _POS_POSICAO), tipo=TIPOS_FERRO.get(codigo, "outro"), codigo_tipo=codigo,
         quantidade=_i32(b, _POS_QUANTIDADE), multiplicador=_i32(b, _POS_MULTIPLICADOR),
         bitola=round(_f64(b, _POS_BITOLA), 3), comprimento_reto=_f64(b, _POS_COMPRIMENTO),

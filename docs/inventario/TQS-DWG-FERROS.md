@@ -30,6 +30,7 @@ vai até 0x1BC e depois vêm registros encadeados `[próximo deslocamento int32]
 | 0x58 | int32 | quantidade | V1 N4 = 30 (15 + 15 nas duas faixas) |
 | 0x5C | int32 | multiplicador («4x1») | V8 N12 = 4 |
 | 0x60 | double | bitola, mm | |
+| 0x68 | double | espaçamento do ferro distribuído, cm (laje) | ARP0003H N3 16 ø6,3 c/20 |
 | 0x90 | int32 | 1 = face de cima (dobras para baixo) | negativos 1, positivos 0 |
 | 0x94 | double | trecho reto, cm | V1 N1 = 620 |
 | 0x9C, 0xA4 | double | dobra no início e no fim, cm | V1 N1 15 e 25 → C = 660 como no TQS |
@@ -38,7 +39,8 @@ vai até 0x1BC e depois vêm registros encadeados `[próximo deslocamento int32]
 | 0x120, 0x128 | double | seção do estribo b e h, cm (14/35) | |
 | 0x178 | int32 | 1 quando o grampo tem trecho reto | |
 | 0x17C, 0x184 | double | grampo: reto e dobra, cm (V8 N12: 63 e 9) | |
-| 0x1BC | int32 | número de faixas de distribuição | |
+| 0x1B8 | int32 | quantidade de comprimentos variáveis (C=VAR); os doubles vêm a partir de 0x1BC | lajes e blocos de bordas inclinadas |
+| 0x1BC (+ 8 por comprimento variável) | int32 | número de faixas de distribuição | |
 
 - Faixa: registro de 156 bytes declarados com x1, y1, x2, y2 e o ponto do texto (6 doubles), a lista de textos e o
   espaçamento em cm 0x88 bytes antes do fim do registro (o `próximo`). Na viga isso cai a 0x134 do início (V8 N13:
@@ -52,6 +54,16 @@ vai até 0x1BC e depois vêm registros encadeados `[próximo deslocamento int32]
   `[próximo][36][x][y]...` (cm, referencial da seção). O vão dos vértices é a medida externa: P1 20/50 com c = 2,5
   tem o estribo (−1, 1), (−1, −14), (44, −14), (44, 1) = 45 × 15 e o grampo (0, 14), (0, −1) = 15. O bloco não é
   alinhado em 4 bytes, por isso a marca é procurada byte a byte.
+
+- Ferro com texto próprio (ARN0003V N6 do Mod-Padrão): o registro `[próximo = +12][4]` de 0x1A8 anda (15 bytes no
+  exemplo) e os campos de 0x1B8 em diante andam junto; o leitor procura o registro byte a byte a partir de 0x1A8.
+
+## Lajes (`<planta>\ARP<nnnn>H/V`, `ARN<nnnn>H/V`)
+
+- Positivos (ARP) e negativos (ARN), barras horizontais (H) e verticais (V); cada desenho numera a partir de N1.
+- Coordenadas da planta em cm, as mesmas do LDF (L2 de x = −617 a −302; o N3 da ARP0003H corre de −622 a −297).
+- Linha do ferro: ponto de início e ângulo (0° ou 90° no Mod-Padrão); faixa de distribuição com x1, y1, x2, y2.
+- A ARN0003H tem o N15 12 ø5 C=1140 desenhado abaixo da planta, sem faixa (D-526).
 
 ## Pilares (`<edifício>\PILAR`)
 

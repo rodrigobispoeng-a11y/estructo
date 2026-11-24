@@ -1,0 +1,92 @@
+"""T.5N3c — as posições do Ferro Inteligente das plantas de armação de lajes do TQS (ARP/ARN) viram os ferros das
+plantas de armação de lajes do Estructo (`tqs.armadura_lajes`).
+
+Arquivos sintéticos (nenhum desenho do TQS no repositório), com a disposição conferida no Mod-Padrão (Tipo, 24/11/2026):
+coordenadas da planta em cm, as mesmas do LDF (L2 de x = −617 a −302; N3 da ARP0003H de −622 a −297). Oráculo à mão:
+- positiva horizontal N1 16 ø6,3 c/20 em (−622; 100), reto 325, sem dobras → de (−6,22; 1,00) a (−2,97; 1,00) m, C=325;
+- positiva vertical (ARP…V) N1 10 ø8 c/15 em (−500; 0) a 90°, reto 300, dobra 10 no início → numerada N2 na planta
+  (D-526: depois do maior N da horizontal); dobra para a esquerda: (−5,10; 0,00), (−5,00; 0,00), (−5,00; 3,00), C=310;
+- negativa horizontal N1 5 ø10 c/15 em (−400; 50), reto 200, dobras 8 e 8 → dobras para baixo: y = 0,50 − 0,08 = 0,42;
+  C = 200 + 16 = 216; ø10 < 12,5 → cantos vivos;
+- C=VAR: comprimentos 144, 120 e 96 → o maior, 144, e a marca «variável».
+"""
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+from test_tqs_dwg_ferros import _dwg, _ferro
+
+from estructo.tqs import armadura_lajes as al
+
+
+def _pasta(tmp_path):
+    (tmp_path / "ARP0001H.DWG").write_bytes(_dwg([
+        _ferro(1, 0, 16, 1, 6.3, reto=325.0, esp=20.0, linhas=((-622.0, 100.0),),
+               faixas_xy=((-600.0, 10.0, -600.0, 330.0, 0.0),))]))
+    (tmp_path / "ARP0001V.DWG").write_bytes(_dwg([
+        _ferro(1, 0, 10, 1, 8.0, reto=300.0, dobras=(10.0, 0.0), esp=15.0, angulo=90.0, linhas=((-500.0, 0.0),))]))
+    (tmp_path / "ARN0001H.DWG").write_bytes(_dwg([
+        _ferro(1, 0, 5, 1, 10.0, reto=200.0, dobras=(8.0, 8.0), esp=15.0, linhas=((-400.0, 50.0),)),
+        _ferro(2, 0, 5, 1, 6.3, reto=144.0, variaveis=(144.0, 120.0, 96.0), desl=15, linhas=((0.0, 0.0),))]))
+    (tmp_path / "LIXO.DWG").write_bytes(b"nao e dwg do tqs")
+    return tmp_path
+
+
+def test_ler_planta_numera_a_vertical_depois_da_horizontal(tmp_path):
+    dados = al.ler_planta(_pasta(tmp_path))
+    pos = dados[al.INFERIOR]
+    assert pos["arquivos"] == ["ARP0001H.DWG", "ARP0001V.DWG"]
+    assert [(f["n"], f["n_tqs"]) for f in pos["ferros"]] == [(1, 1), (2, 1)]
+    assert any("N1 a N1 do TQS numeradas a partir de N2" in a and "D-526" in a for a in pos["avisos"])
+    assert [f["n"] for f in dados[al.SUPERIOR]["ferros"]] == [1, 2]
+    assert dados[al.SUPERIOR]["ferros"][1]["variaveis"] == [144.0, 120.0, 96.0]
+
+
+def test_ferros_da_planta_contra_a_conta_a_mao(tmp_path):
+    dados = al.ler_planta(_pasta(tmp_path))
+    n1, n2 = al.ferros_da_planta(dados[al.INFERIOR], al.INFERIOR)
+    assert n1.pontos == [pytest.approx((-6.22, 1.0)), pytest.approx((-2.97, 1.0))]
+    assert (n1.marca, n1.quantidade, n1.bitola, n1.comprimento_cm) == (1, 16, 6.3, 325)
+    assert n1.faixa[0] == pytest.approx((-6.0, 0.1)) and n1.faixa[1] == pytest.approx((-6.0, 3.3))
+    assert n1.faixa[2:] == [pytest.approx(0.20), 16]
+    assert n2.marca == 2 and n2.comprimento_cm == 310
+    assert [pytest.approx(p, abs=1e-9) for p in n2.pontos] == [(-5.10, 0.0), (-5.0, 0.0), (-5.0, 3.0)]
+    neg, var = al.ferros_da_planta(dados[al.SUPERIOR], al.SUPERIOR)
+    assert neg.pontos[0] == pytest.approx((-4.0, 0.42)) and neg.pontos[-1] == pytest.approx((-2.0, 0.42))
+    assert neg.comprimento_cm == 216 and neg.arcos == []
+    assert var.comprimento_variavel and var.comprimento_cm == 144
+
+
+def test_planta_do_estructo_desenha_os_ferros_do_tqs_so_na_face_importada(tmp_path):
+    from test_fatia_laje import caso
+
+    from estructo.aplicacoes import laje_desenho as ld
+    proj, ed, ter, _laje = caso(carga=2.0)
+    ter.armadura_lajes_tqs = {al.INFERIOR: al.ler_planta(_pasta(tmp_path))[al.INFERIOR]}
+    docs, _avisos = ld.documentos(proj, ed)
+    pos, neg = docs
+    assert sorted((f.marca, f.quantidade) for o in pos.objetos if (f := o.ferro) is not None) == [(1, 16), (2, 10)]
+    assert any(o.ferro is not None for o in neg.objetos)             # a negativa continua a do Estructo
+
+
+def test_armacao_das_lajes_fica_gravada_no_arquivo(tmp_path):
+    from test_fatia_laje import caso
+
+    from estructo.modelo import arquivo as arq
+    proj, _ed, ter, _laje = caso(carga=2.0)
+    ter.armadura_lajes_tqs = al.ler_planta(_pasta(tmp_path))
+    lido = arq.abrir(arq.salvar(proj, tmp_path / ("obra" + arq.EXTENSAO)))
+    pav = next(p for p in lido.edificios[0].pavimentos if p.id == ter.id)
+    assert pav.armadura_lajes_tqs == ter.armadura_lajes_tqs
+
+
+def test_importacao_grava_a_armacao_na_planta(tmp_path):
+    from estructo.modelo import Edificio, Pavimento
+    from estructo.tqs.edificio_pasta import armaduras_das_lajes
+    _pasta(tmp_path)
+    ed = SimpleNamespace(plantas=[SimpleNamespace(nome="Tipo", ldf=tmp_path / "TIPO.LDF")])
+    edificio = Edificio(nome="x", pavimentos=[Pavimento(nome="Tipo")])
+    avisos = armaduras_das_lajes(ed, edificio)
+    assert set(edificio.pavimentos[0].armadura_lajes_tqs) == {al.INFERIOR, al.SUPERIOR}
+    assert any("ARP0001H.DWG, ARP0001V.DWG" in a for a in avisos)

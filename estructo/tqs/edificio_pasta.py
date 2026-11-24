@@ -257,6 +257,7 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     if ed.armaduras:
         avisos += armaduras_das_vigas(ed, edificio)
         avisos += armaduras_dos_pilares(ed, edificio)
+        avisos += armaduras_das_lajes(ed, edificio)
     return edificio, [*ed.avisos, *avisos_tabela, *avisos]
 
 
@@ -287,6 +288,28 @@ def armaduras_das_vigas(ed: EdificioPasta, edificio) -> list[str]:
         sem = sorted(v.nome for v in pav.vigas if v.nome not in mapa)
         avisos.append(f"{p.nome}: armadura de {lidas} viga(s) importada dos desenhos do TQS"
                       + (f"; sem desenho: {', '.join(sem)}" if sem else ""))
+    return avisos
+
+
+def armaduras_das_lajes(ed: EdificioPasta, edificio) -> list[str]:
+    """T.5N3c: grava em cada planta importada a armação das lajes dos desenhos ARP/ARN do TQS da pasta da planta. Só
+    lê os desenhos. Devolve os avisos (um resumo por planta e os desenhos que não puderam ser lidos)."""
+    from estructo.tqs.armadura_lajes import ler_planta
+    from estructo.tqs.dwg_ferros import ErroDWGTQS
+    avisos: list[str] = []
+    for p in ed.plantas:
+        pav = next((x for x in edificio.pavimentos if x.nome == p.nome), None)
+        if pav is None:
+            continue
+        try:
+            dados = ler_planta(p.ldf.parent)
+        except (OSError, ErroDWGTQS) as erro:
+            avisos.append(f"{p.nome}: armação das lajes não lida ({erro})")
+            continue
+        if dados:
+            pav.armadura_lajes_tqs = dados
+            arqs = [a for d in dados.values() for a in d["arquivos"]]
+            avisos.append(f"{p.nome}: armação das lajes importada dos desenhos do TQS ({', '.join(arqs)})")
     return avisos
 
 

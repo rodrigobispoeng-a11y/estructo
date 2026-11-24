@@ -1845,7 +1845,7 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [ ] T.5N2c Conferência lado a lado da armadura do TQS com a armação calculada pelo Estructo
   - [x] T.5N3a Pilares pelo desenho do TQS (`<edifício>\PILAR`, NUMPIL.DAT; estribo e grampo poligonais, faixas por lance; D-525)
   - [ ] T.5N3b Blocos e sapatas pelo mesmo leitor (`FUNDAC`, NOMBLOF.DAT)
-  - [ ] T.5N3c Lajes pelo mesmo leitor (ARP/ARN da planta)
+  - [x] T.5N3c Lajes pelo mesmo leitor (ARP/ARN da planta; vertical numerada depois da horizontal, D-526)
   - [ ] T.5N3d Trava «importado do TQS» também no editor do pilar
 - [ ] T.5 Leitor de armadura do DXF de elemento: chamadas (TEXTs separados, `quantidade N<marca> ø <bitola> [C/<esp>]
   C=<comp>`), polilinhas das barras rebatidas e medidas dos trechos, faixas de estribos e seções; chamada ligada à barra

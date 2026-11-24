@@ -32,7 +32,7 @@ def test_oraculos_a_mao():
     assert anc.lb(30, 16) == pytest.approx(533.7, abs=0.1)
     assert anc.lb(60, 16) == pytest.approx(400.0)
     assert anc.eta3(32) == pytest.approx(1.0) and anc.eta3(40) == pytest.approx(0.92)
-    assert anc.eta1(500.0) == 2.25 and anc.eta1(600.0) == 1.0 and anc.eta1(450.0) is None
+    assert anc.eta1(500.0) == 2.25 and anc.eta1(600.0) == 1.4 and anc.eta1(450.0) is None
 
 
 @pytest.mark.parametrize("fck", [25.0, 30.0, 50.0, 55.0, 60.0, 90.0])
@@ -67,12 +67,13 @@ def test_blocos_lb_do_tirante():
 
 
 def test_eta1_um_so_valor():
-    """D-572: CA-60 com η1 = 1,0 (liso, conservador) em todo motor."""
+    """D-572 (Eng. Rodrigo, 24/11/2026): o CA-60 do escritório é entalhado, η1 = 1,4 (NBR 6118:2023, tabela 8.2) em
+    todo motor."""
     from estructo.fundacoes.muros.motor import dimensionamento as md
     from estructo.fundacoes.sapatas.sapatacalc import rules
     from estructo.vigas import els
-    assert rules.ETA1 == md.ETA1 == {250.0: 1.0, 500.0: 2.25, 600.0: 1.0}
-    assert els.ETA1 == {"CA-50": 2.25, "CA-60": 1.0}
+    assert rules.ETA1 == md.ETA1 == {250.0: 1.0, 500.0: 2.25, 600.0: 1.4}
+    assert els.ETA1 == {"CA-50": 2.25, "CA-60": 1.4}
 
 
 # expressões de 8.2.5 e 8.2.8 escritas à mão; só o ponto único (e o artigo de Araújo da pele dos blocos, que é a

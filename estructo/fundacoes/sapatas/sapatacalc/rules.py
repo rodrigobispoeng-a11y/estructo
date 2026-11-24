@@ -70,7 +70,7 @@ FSG_ANALITICO, GAMMA_M_ANALITICO = 3., 2.15      # NBR 6122, Tabela 1
 GAMMA_M_DESLIZAMENTO = 1.4                      # NBR 6122, 6.2.1.1.2
 ETA1_NERVURADA = 2.25           # Tabela 8.2 (CA-50)
 # 9.3.2.1: «η1 conforme a Tabela 8.2»; Tabela 8.2 (8.3.2, p. 29): CA-25 1,00; CA-50 2,25; CA-60 1,00
-ETA1 = {f: _anc.ETA1[a] for a, f in _anc.FYK.items()}   # `concreto.ancoragem` (D-572: CA-60 liso)
+ETA1 = {f: _anc.ETA1[a] for a, f in _anc.FYK.items()}   # `concreto.ancoragem` (D-572: CA-60 entalhado)
 CATEGORIA_ACO = {250.: 'CA-25', 500.: 'CA-50', 600.: 'CA-60'}
 # Tabela 9.1: diâmetro do pino de dobramento dos ganchos, em Ø: (Ø < 20 mm, Ø ≥ 20 mm)
 PINO_GANCHO = {250.: (4., 5.), 500.: (5., 8.), 600.: (6., None)}

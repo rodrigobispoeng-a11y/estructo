@@ -132,3 +132,51 @@ def test_alavanca_no_3d_com_estribos_realistas():
     novos = graves(c.barras) - graves(anel)
     assert novos == set()
     assert est[0].pontos[2][0] == pytest.approx(0.115)
+
+
+def test_defasagem_local_so_no_fim_do_lado_que_fecha():
+    """D-551 (pilar e bloco): o estribo fica no plano até 3r + 6d antes do vértice do gancho do fim; aí sobe d em rampa
+    1:6 e segue a d do plano. À mão, ø8 50A (r = 16 mm), d = 1,15 · 8 = 9,2 mm: comprimento = o do estribo com ganchos
+    no plano + o inclinado da rampa (√(36d² + d²) − 6d) + as duas dobras de θ = atan(1/6) com raio r (rθ − 2r·tg(θ/2)
+    cada)."""
+    r, d = 0.016, 1.15 * 0.008
+    anel = 1.40 - 4 * (2 * r - math.pi * r / 2)
+    th = math.atan(1.0 / 6.0)
+    esperado = (anel - math.pi * r / 2 + 2 * 3 * math.pi * r / 4 + 2 * 0.05 + (math.hypot(6 * d, d) - 6 * d)
+                + 2 * (r * th - 2 * r * math.tan(th / 2)))
+    e = rl.estribo_com_ganchos(_anel(), local=True)
+    assert b3.comprimento_desenvolvido(e) == pytest.approx(esperado, abs=1e-9)
+    # canto dos ganchos (0; 0,20; 0,50), o lado que chega vem de (0; 0,20; 0): no plano até z = 0,50 + √2r − 3r − 6d
+    v2 = 0.50 + math.sqrt(2) * r
+    no_plano = [p for p in e.pontos if abs(p[0]) < 1e-12]
+    fora = [p for p in e.pontos if abs(p[0] - d) < 1e-12]
+    assert len(no_plano) + len(fora) == len(e.pontos)
+    assert any(p[1] == pytest.approx(0.20) and p[2] == pytest.approx(v2 - 3 * r - 6 * d) for p in no_plano)
+    assert any(p[1] == pytest.approx(0.20) and p[2] == pytest.approx(v2 - 3 * r) for p in fora)
+    assert len(fora) == 3                                                 # fim da rampa, vértice e ponta do gancho
+
+
+def test_gancho_abraca_a_barra_que_encosta_na_de_canto():
+    """D-551 opção A (Eng. Rodrigo, 23/11/2026): a barra ø16 que encosta na de canto ao longo do lado de cima faz o
+    gancho do fim virar 90° no canto e 45° depois dela; a ponta entra depois das duas.
+
+    À mão, estribo ø8 (r = 16 mm), canto dos ganchos (y, z) = (0,20; 0,50), lado que sai para −y, lado que chega +z.
+    Barra de canto ø16 no centro da dobra (0,184; 0,484); a que encosta nela, tangente ao lado de cima, (0,168; 0,488):
+    a = 0,032, c = 0,012, u = a − c = 0,020. A ponta do gancho sem abraço passaria em u = √2·r = 0,022627, a
+    |0,020 − 0,022627|/√2 = 1,9 mm do eixo dela (< (8 + 16)/2 = 12 mm): abraço = u = 0,020 (r = 16 ≥ 12), e o vértice
+    dos 45° em y = 0,20 − 0,022627 − 0,020 = 0,157373. O outro gancho não muda."""
+    barras = [b3.Barra3D(i, ((-0.5, y, z), (0.5, y, z)), bitola=16.0, uso="longitudinal", papel="longitudinal")
+              for i, (y, z) in (("c", (0.184, 0.484)), ("x", (0.168, 0.488)))]
+    ini, fim = rl._abraco(_anel(), 2, barras)
+    assert ini == 0.0 and fim == pytest.approx(0.020, abs=2e-5)
+    e = rl.estribo_com_ganchos(_anel(), canto=2, local=True, abraco_fim=fim)
+    w2 = e.pontos[-2]
+    assert (w2[1], w2[2]) == pytest.approx((0.157373, 0.50), abs=5e-5)
+    # 90° no canto (o vértice do canto está na cadeia) e 45° em w2: a ponta paralela à bissetriz (−y, −z)
+    assert (e.pontos[-3][1], e.pontos[-3][2]) == pytest.approx((0.20, 0.50))
+    t = e.pontos[-1]
+    assert (w2[1] - t[1]) == pytest.approx(w2[2] - t[2]) and w2[1] > t[1]
+    from estructo.colisao import ocorrencias as oc
+    assert [o for o in oc.interpenetracoes([e] + barras) if "e" in o.ids] == []
+    sem = rl.estribo_com_ganchos(_anel(), canto=2, local=True)
+    assert [o for o in oc.interpenetracoes([sem] + barras) if "e" in o.ids] != []     # sem o abraço, cruza

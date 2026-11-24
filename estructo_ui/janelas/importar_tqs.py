@@ -8,9 +8,25 @@ do TQS só é lida, nunca gravada.
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout,
-                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSpinBox,
-                               QTableWidget, QTableWidgetItem, QVBoxLayout)
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QPushButton,
+    QSpinBox,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+)
 
 from estructo.modelo import TIPOS_PAVIMENTO
 from estructo.tqs import edificio_pasta as ep
@@ -51,6 +67,10 @@ class DialogoImportarTQS(QDialog):
         self.fck.setValue(fck)
         form.addRow("Nome do edifício", self.nome)
         form.addRow("fck (vigas, lajes, pilares e fundações)", self.fck)
+        self.armaduras = QCheckBox("Importar a armadura das vigas dos desenhos do TQS (DWG da pasta VIGAS)")
+        self.armaduras.setObjectName("importarTqsArmaduras")
+        self.armaduras.setChecked(True)
+        form.addRow("", self.armaduras)
         caixa.addLayout(form)
         self.tabela = QTableWidget(0, len(COLUNAS))
         self.tabela.setObjectName("importarTqsPlantas")
@@ -133,4 +153,5 @@ class DialogoImportarTQS(QDialog):
             p.cota = self.tabela.cellWidget(k, 4).value()
             p.altura = self.tabela.cellWidget(k, 5).value()
             p.repeticoes = self.tabela.cellWidget(k, 6).value()
+        ed.armaduras = self.armaduras.isChecked()
         return ed, self.nome.text().strip() or ed.nome, self.fck.value()

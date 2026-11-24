@@ -34,7 +34,7 @@ PROTENSAO_DO_ID = {"prot_eixo": "Eixo", "prot_secao": "Seção", "prot_cota": "C
                    "prot_encontro": "Encontro", "prot_mover_eixo": "Mover eixo", "prot_mover_secao": "Mover seção",
                    "prot_camada": "Mover camada", "prot_curva": "Curva", "prot_apagar": "Apagar",
                    "prot_elevacao": "Elevação do cabo", "prot_trecho": "Trecho reto do cabo"}
-FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()},"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "dividir_ferro": "Dividir ferro", "unir_ferros": "Unir ferros", "circulo": "Círculo",
+FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()},"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "tag_ferro": "Tag do ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "dividir_ferro": "Dividir ferro", "unir_ferros": "Unir ferros", "circulo": "Círculo",
                     "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
                     "espelhar": "Espelhar", "escalar": "Escalar", "ferro_reto": "Ferro reto", "estribo": "Estribo",
                     "grampo": "Grampo", "ferro_generico": "Ferro genérico", "faixa": "Faixa",
@@ -84,7 +84,9 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                                  # Eng. Rodrigo, 23/11/2026: juntar (soma as quantidades) e agrupar (a do 1º ferro)
                                  g("juntar_ferros", "Juntar ferros", "juntar_ferros"),
                                  g("agrupar_ferros", "Agrupar", "agrupar_ferros"),
-                                 g("duplicar_ferro", "Duplicar ferro", "duplicar_ferro"))),     # 23/11/2026
+                                 g("duplicar_ferro", "Duplicar ferro", "duplicar_ferro"),      # 23/11/2026
+                                 # a descrição do ferro com linha de chamada nascendo nele (23/11/2026 19h47)
+                                 g("tag_ferro", "TAG", "tag"))),
         GrupoRibbon("Tabelas", (g("tabela_ferros", "Tabela de ferros", "tabela_ferros"),
                                 g("resumo_aco", "Resumo de aço", "resumo_aco"),
                                 # «(x2)» ao lado do título e a tabela multiplicada (Eng. Rodrigo, 23/11/2026)
@@ -166,7 +168,8 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
     ))
     exibir = AbaRibbon("Exibir", (
         GrupoRibbon("Vista", (g("enquadrar", "Enquadrar", "enquadrar"),)),
-        GrupoRibbon("Níveis", (g("novo_nivel", "Novo nível", "nivel"), g("renomear_nivel", "Renomear", "texto"),
+        GrupoRibbon("Níveis", (g("quadro_niveis", "Níveis", "camadas"),
+                               g("novo_nivel", "Novo nível", "nivel"), g("renomear_nivel", "Renomear", "texto"),
                                g("apagar_nivel", "Apagar nível", "apagar"),
                                p("levar_ao_nivel", "Levar ao nível", "camadas"))),
     ))
@@ -202,6 +205,9 @@ from estructo_ui.folha.capturas_editor import CapturasEditor  # noqa: E402
 from estructo_ui.folha.edicao_laje import EdicaoLaje  # noqa: E402
 
 
+
+LARGURA_BARRA_LATERAL = 300     # px: propriedades e conferência, fixa (23/11/2026)
+
 class EdicaoDocumento(CapturasEditor, EdicaoLaje):
     """Mixin de um QDialog com `self.vista` (VistaDocumento). `montar_edicao` põe as barras no layout da janela."""
     TITULO_CONFIRMAR = "Editor de detalhe"
@@ -215,13 +221,22 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.vista.esmaecer_travados = False
         self.vista.so_armaduras = any(o.ferro is not None for o in self.vista.doc.objetos)
         self.vista.redesenhar()
-        topo.addWidget(QLabel("Nível"))
+        # pedido do Eng. Rodrigo (23/11/2026 19h43): no editor de armaduras o desenho à mão já vai sozinho ao nível
+        # «Desenho do usuário», então a escolha do nível sai da linha de cima e fica no quadro «Níveis» (aba Exibir),
+        # que mostra, esconde e trava um nível inteiro; o nível de um objeto se troca nas propriedades
+        from PySide6.QtWidgets import QFrame as _QFrame
+        self.quadro_niveis = _QFrame(self, Qt.WindowType.Popup) if self.vista.so_armaduras else None
+        linha_niveis = QHBoxLayout(self.quadro_niveis) if self.quadro_niveis is not None else topo
+        if self.quadro_niveis is not None:
+            self.quadro_niveis.setObjectName("quadroNiveis")
+            self.quadro_niveis.setFrameShape(_QFrame.Shape.StyledPanel)
+        linha_niveis.addWidget(QLabel("Nível"))
         self.nivel = QComboBox()
         self.nivel.setObjectName("nivelCorrente")
         self.nivel.setToolTip("Nível em que as ferramentas desenham")
         self.nivel.setMinimumWidth(260)
         self.nivel.currentIndexChanged.connect(self._trocar_nivel)
-        topo.addWidget(self.nivel)
+        linha_niveis.addWidget(self.nivel)
         # P.2b2: níveis por comando de documento (desfazer)
         self.ver_nivel = QCheckBox("Visível")
         self.ver_nivel.setObjectName("nivelVisivel")
@@ -229,8 +244,8 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.travar_nivel = QCheckBox("Travado")
         self.travar_nivel.setObjectName("nivelTravado")
         self.travar_nivel.clicked.connect(lambda v: self._comando_nivel(cd.definir_nivel, travado=v))
-        topo.addWidget(self.ver_nivel)
-        topo.addWidget(self.travar_nivel)
+        linha_niveis.addWidget(self.ver_nivel)
+        linha_niveis.addWidget(self.travar_nivel)
         topo.addStretch(1)
         coluna.addLayout(topo)
         # pedido do Eng. Rodrigo (22/11/2026): grade de ferramentas em cima, em abas com ícones (o ribbon do app)
@@ -251,6 +266,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                  "desfazer": lambda: self.vista.desfazer(), "refazer": lambda: self.vista.refazer(),
                  "enquadrar": lambda: self.vista.enquadrar(),
                  "novo_nivel": self.novo_nivel, "renomear_nivel": self.renomear_nivel,
+                 "quadro_niveis": self.mostrar_quadro_niveis,
                  "apagar_nivel": lambda: self._comando_nivel(cd.apagar_nivel), "levar_ao_nivel": self.levar_ao_nivel,
                  "linha_em_ferro": self.linha_em_ferro, "renumerar": self.renumerar_ferros,
                  "opcoes_ferro": self.escolher_opcoes_ferro, "editar_ferro": self.editar_ferro_selecionado,
@@ -290,17 +306,23 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.vista.documentoMudou.connect(self._listar_niveis)
         self.vista.ferroDuploClique.connect(self.editar_forma_ferro)
         self.vista.textoDuploClique.connect(self.editar_texto)
+        self.vista.tituloDuploClique.connect(self.editar_titulo)
         self.vista.duplicarPedido.connect(self.duplicar_ferro)
         self.vista.pedidoMudou.connect(self._mostrar_pedido)
         self.vista.comandoRecusado.connect(lambda m: self.mensagem.setText(m))
         # P.3g3: conferência contínua dos ferros ao lado do desenho, refeita a cada mudança do documento
         meio = QHBoxLayout()
         meio.addWidget(self.vista, 1)
-        lateral = QVBoxLayout()
+        # a barra lateral com largura constante, com ou sem algo selecionado (pedido do Eng. Rodrigo, 23/11/2026 19h39)
+        from PySide6.QtWidgets import QWidget as _QWidget
+        self.barra_lateral = _QWidget()
+        self.barra_lateral.setObjectName("barraLateralEditor")
+        self.barra_lateral.setFixedWidth(LARGURA_BARRA_LATERAL)
+        lateral = QVBoxLayout(self.barra_lateral)
+        lateral.setContentsMargins(0, 0, 0, 0)
         # pedido do Eng. Rodrigo (23/11/2026): as propriedades do selecionado na barra lateral, editáveis na hora
         from estructo_ui.folha.propriedades_editor import PainelPropriedades
         self.propriedades = PainelPropriedades(self.vista, self)
-        self.propriedades.setMaximumWidth(280)
         lateral.addWidget(self.propriedades)
         self.titulo_conferencia = QLabel("Conferência")
         self.titulo_conferencia.setObjectName("tituloConferencia")
@@ -308,10 +330,9 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.conferencia = QListWidget()
         self.conferencia.setObjectName("conferenciaFerros")
         self.conferencia.setWordWrap(True)
-        self.conferencia.setMaximumWidth(280)
         self.conferencia.itemClicked.connect(self._selecionar_aviso)
         lateral.addWidget(self.conferencia, 1)
-        meio.addLayout(lateral)
+        meio.addWidget(self.barra_lateral)
         coluna.addLayout(meio, 1)
         self.vista.documentoMudou.connect(self._conferir)
 
@@ -320,6 +341,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         # pedido do comando à esquerda e as capturas do modelador à direita (Eng. Rodrigo, 23/11/2026)
         linha_pedido = QHBoxLayout()
         linha_pedido.addWidget(self.pedido, 1)
+        self.montar_escala(linha_pedido)
         self.montar_capturas(linha_pedido)
         coluna.addLayout(linha_pedido)
         self.mensagem = QLabel("")
@@ -350,6 +372,57 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         if novo is None or not novo.strip() or novo == o.anotacao.texto:
             return False
         return self.vista.comando_documento(cd.editar_anotacao, ident, texto=novo)
+
+    def montar_escala(self, linha) -> None:
+        """Escala do detalhe em edição, como a caixa 1:N do rodapé do modelador (pedido do Eng. Rodrigo, 23/11/2026):
+        da lista ou digitada (1:N e Enter); muda a escala do documento (`definir_escala`, com desfazer), os textos
+        acompanham e ela vai para a prancha."""
+        from PySide6.QtWidgets import QComboBox
+        from estructo import planta as pl
+        self.combo_escala = QComboBox()
+        self.combo_escala.setObjectName("editorEscala")
+        self.combo_escala.setEditable(True)
+        self.combo_escala.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.combo_escala.setToolTip("Escala do detalhe (do desenho impresso): os textos, as cotas e os símbolos "
+                                     "acompanham, e a prancha recebe o detalhe nela. Escolha da lista ou digite 1:N "
+                                     "e Enter.")
+        self.combo_escala.addItems([pl.texto_da_escala(n) for n in pl.ESCALAS])
+        self.combo_escala.setMinimumContentsLength(7)
+        self.combo_escala.activated.connect(lambda i: self.trocar_escala(pl.ESCALAS[i]))
+        self.combo_escala.lineEdit().returnPressed.connect(
+            lambda: self.trocar_escala(pl.ler_escala(self.combo_escala.currentText())))
+        self.vista.escalaMudou.connect(lambda _n: self._mostrar_escala_do_detalhe())
+        self._mostrar_escala_do_detalhe()
+        linha.addWidget(QLabel("Escala"))
+        linha.addWidget(self.combo_escala)
+
+    def _mostrar_escala_do_detalhe(self) -> None:
+        from estructo import planta as pl
+        self.combo_escala.blockSignals(True)
+        self.combo_escala.setCurrentIndex(-1)
+        self.combo_escala.setEditText(pl.texto_da_escala(self.vista.doc.escala))
+        self.combo_escala.blockSignals(False)
+
+    def trocar_escala(self, n) -> bool:
+        if n is None:
+            self.mensagem.setText("Escala: digite 1:N")
+            self._mostrar_escala_do_detalhe()
+            return False
+        feito = self.vista.comando_documento(cd.definir_escala, n)
+        self._mostrar_escala_do_detalhe()
+        if feito:
+            self.mensagem.setText(f"Escala do detalhe: 1:{int(self.vista.doc.escala)}")
+        return feito
+
+    def editar_titulo(self, ident: str) -> bool:
+        """Dois cliques no título do detalhe (pedido do Eng. Rodrigo, 23/11/2026): o texto novo do título."""
+        o = next((x for x in self.vista.doc.objetos if x.id == ident), None)
+        if o is None or o.anotacao is None:
+            return False
+        novo = self.perguntar_texto("Título do detalhe", o.anotacao.texto)
+        if novo is None or not novo.strip() or novo.strip() == o.anotacao.texto:
+            return False
+        return self.vista.comando_documento(cd.editar_titulo, ident, novo)
 
     def editar_ferro_selecionado(self) -> bool:
         """«Editar ferro» do ribbon: a janela da forma real do ferro selecionado (a mesma do duplo clique)."""
@@ -432,6 +505,17 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         if not feito:
             self._trocar_nivel(self.nivel.currentIndex())        # recusado: as caixas voltam ao estado do nível
         return feito
+
+    def mostrar_quadro_niveis(self) -> bool:
+        """O quadro «Níveis» (nível, Visível, Travado) aberto sob o cursor; sem quadro (fora do editor de armaduras),
+        a escolha já está na linha de cima."""
+        if getattr(self, "quadro_niveis", None) is None:
+            return False
+        from PySide6.QtGui import QCursor
+        self.quadro_niveis.adjustSize()
+        self.quadro_niveis.move(QCursor.pos())
+        self.quadro_niveis.show()
+        return True
 
     def novo_nivel(self) -> bool:
         nome = self.perguntar_texto("Nome do nível novo")

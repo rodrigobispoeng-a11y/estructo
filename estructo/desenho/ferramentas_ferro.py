@@ -355,7 +355,8 @@ class _Faixa(_Edicao):
             raise cd.ComandoRecusado("Selecione um ferro só para a faixa (sem seleção: faixa vazia)")
         # no nível das faixas de distribuição, quando o documento tem (verde, como a faixa dos estribos)
         nivel = cd.NIVEL_DISTRIBUICAO if doc.nivel(cd.NIVEL_DISTRIBUICAO) is not None else self.nivel
-        return cd.criar(doc, [dd.ObjetoDesenho(nivel, primitiva=cd.primitiva_faixa_vazia(a, b, doc.escala))])
+        seta = (doc.aplicacao or {}).get("tipo") == "laje"          # como a faixa dos ferros da laje (23/11/2026)
+        return cd.criar(doc, [dd.ObjetoDesenho(nivel, primitiva=cd.primitiva_faixa_vazia(a, b, doc.escala, seta))])
 
 
 class _DuplicarFerro(_Edicao):
@@ -440,6 +441,113 @@ def ferro_perto(doc, ponto, raio: float, fora=()) -> dd.ObjetoDesenho | None:
     return None if melhor is None else melhor[1]
 
 
+def _ponto_no_ferro(f, ponto):
+    """O ponto do eixo do ferro mais perto de `ponto`."""
+    pts = [tuple(map(float, q)) for q in f.pontos]
+    melhor = None
+    for a, b in zip(pts, pts[1:]):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        m2 = dx * dx + dy * dy
+        t = 0.0 if m2 <= 0 else max(0.0, min(1.0, ((ponto[0] - a[0]) * dx + (ponto[1] - a[1]) * dy) / m2))
+        q = (a[0] + t * dx, a[1] + t * dy)
+        if melhor is None or math.dist(ponto, q) < math.dist(ponto, melhor):
+            melhor = q
+    return melhor
+
+
+ESTILO_TAG_FERRO = "ferro"      # DesenhoPlanta.estilo da chamada que é a descrição de um ferro (linhas centradas)
+NOME_NIVEL_TEXTOS_ARMACAO = "Textos de armação"
+
+
+def texto_da_tag(doc, f) -> str:
+    """A descrição completa do ferro, como a chamada dele no formato do documento («18 N2 ø 5 C/12 C=534»)."""
+    formato = fdz.formato_dos_ferros(doc) or fdz.FORMATO_ESCRITORIO
+    return fdz.texto_chamada(f, formato=formato)
+
+
+class _TagFerro(Ferramenta):
+    """«Tag do ferro» (pedido do Eng. Rodrigo, 23/11/2026 19h47): como o «Texto com chamada», mas o texto é a descrição
+    do ferro e a seta nasce no próprio ferro. 1º clique no ferro (a ponta da seta vai ao ponto do eixo mais perto),
+    2º clique onde vai a descrição. A tag entra no conjunto do ferro (o Delete leva junto)."""
+    nome = "Tag do ferro"
+    pedidos = ("Clique no ferro", "Onde vai a descrição")
+    RAIO_MM = 3.0
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, **_outras) -> None:
+        super().__init__(nivel)
+        self.ferro_id = ""
+
+    def previa(self, cursor):
+        if not self.pontos:
+            return []
+        return [Primitiva("Linha", [tuple(self.pontos[0]), (float(cursor[0]), float(cursor[1]))])]
+
+    def _depois_do_clique(self, doc, selecionados):
+        if len(self.pontos) == 1:
+            o = ferro_perto(doc, self.pontos[0], self.RAIO_MM * float(doc.escala) / 1000.0)
+            if o is None:
+                self.pontos.pop()
+                raise cd.ComandoRecusado("Clique sobre um ferro")
+            self.ferro_id = o.id
+            self.pontos[0] = _ponto_no_ferro(o.ferro, self.pontos[0])
+            return None
+        from estructo.modelo.elementos import DesenhoPlanta
+        o = next((x for x in doc.objetos if x.id == self.ferro_id), None)
+        if o is None:
+            raise cd.ComandoRecusado("o ferro não existe mais")
+        a, b = tuple(self.pontos[0]), tuple(self.pontos[1])
+        if math.dist(a, b) <= 1e-9:
+            self.pontos.pop()
+            raise cd.ComandoRecusado("A descrição precisa ficar fora do ponto do ferro")
+        nivel = next((n.numero for n in doc.niveis if n.nome == NOME_NIVEL_TEXTOS_ARMACAO and not n.travado),
+                     self.nivel)
+        tag = dd.ObjetoDesenho(nivel, anotacao=DesenhoPlanta(
+            tipo="Chamada", pontos=[a, b], texto=texto_da_tag(doc, o.ferro), estilo=ESTILO_TAG_FERRO,
+            altura_texto=fdz._altura("texto.corrente")),
+            conjunto=o.conjunto or f"N{int(o.ferro.marca)}")
+        self.terminou = True
+        return cd.criar(doc, [tag])
+
+
+def quebrar_tag_no_ponto(doc, ident: str, ponto) -> "cd.DiferencaDocumento":
+    """Dois cliques num trecho da descrição da tag do ferro (pedido do Eng. Rodrigo, 23/11/2026 19h48): o que está à
+    direita do clique desce para a linha de baixo, centrado. A quebra cai no espaço entre palavras mais perto do
+    clique; clicar na 2ª linha junta as linhas de novo."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    o = next((x for x in doc.objetos if x.id == ident), None)
+    if o is None or o.anotacao is None or o.anotacao.tipo != "Chamada" or o.anotacao.estilo != ESTILO_TAG_FERRO:
+        raise cd.ComandoRecusado("dois cliques na descrição de uma tag de ferro")
+    an = o.anotacao
+    linhas = (an.texto or "").split("\n")
+    if len(linhas) > 1:
+        return cd.editar_anotacao(doc, ident, texto=" ".join(linhas))
+    texto = linhas[0]
+    mm = float(doc.escala) / 1000.0
+    alt = float(an.altura_texto)
+    inicio, fim = x_do_texto_da_tag(an, mm)
+    w = largura_do_texto(texto, alt) * mm
+    lado = 1.0 if an.pontos[1][0] >= an.pontos[0][0] else -1.0
+    x0 = inicio if lado > 0 else inicio - w
+    pos = float(ponto[0]) - x0                         # metros a partir do começo do texto
+    espacos = [k for k, c in enumerate(texto) if c == " "]
+    if not espacos:
+        raise cd.ComandoRecusado("a descrição não tem onde quebrar")
+    k = min(espacos, key=lambda i: abs(largura_do_texto(texto[:i], alt) * mm - pos))
+    return cd.editar_anotacao(doc, ident, texto=texto[:k].rstrip() + "\n" + texto[k + 1:].lstrip())
+
+
+# patamar e folga até o texto da chamada, mm de papel: os mesmos da tela (estructo_ui/desenho2d/anotacoes.py,
+# CHAMADA_MM; um teste confere)
+PATAMAR_CHAMADA_MM, FOLGA_CHAMADA_MM = 2.0, 1.0
+
+
+def x_do_texto_da_tag(an, mm: float) -> tuple[float, float]:
+    """(x do começo do texto do lado da seta, y) da chamada: o fim do patamar mais a folga."""
+    (ax, _ay), (bx, by) = an.pontos
+    lado = 1.0 if bx >= ax else -1.0
+    return bx + lado * (PATAMAR_CHAMADA_MM + FOLGA_CHAMADA_MM) * mm, by
+
+
 def categoria_do_ferro(doc, ferro) -> str:
     """A categoria do ferro para juntar e agrupar (pedido do Eng. Rodrigo, 23/11/2026: «qualquer tipo de ferro pode ser
     juntado, desde que seja da mesma categoria: negativo com negativo e positivo com positivo»): o uso do ferro e, na
@@ -502,6 +610,68 @@ def juntar_formas(fa, fb):
     return comeco + final, [int(ini[2][0]), int(fim[2][1])]
 
 
+TEXTO_PERTO_MM = 8.0       # mm de papel: o texto do conjunto até essa distância do croqui é a descrição dele
+
+
+def _textos_da_descricao(doc, obj) -> list:
+    """Os textos soltos que descrevem o ferro `obj` no croqui (chamada «2 N1 ø 16 C=154» e os valores dos trechos): os
+    do conjunto dele perto do eixo; num documento sem conjunto (gravado antes de 23/11/2026), as palavras da linha que
+    tem «N<marca>» perto do eixo."""
+    f = obj.ferro
+    caixa = fdz.caixa(f)
+    if caixa is None:
+        return []
+    folga = TEXTO_PERTO_MM * float(doc.escala) / 1000.0
+    x0, y0, x1, y1 = caixa[0] - folga, caixa[1] - folga, caixa[2] + folga, caixa[3] + folga
+
+    def perto(o):
+        p = o.anotacao.pontos[0]
+        return x0 <= float(p[0]) <= x1 and y0 <= float(p[1]) <= y1
+    textos = [o for o in doc.objetos if o.id != obj.id and o.anotacao is not None and o.anotacao.tipo == "Texto"
+              and o.anotacao.pontos and perto(o)]
+    chaves = cd.chaves_do_conjunto(obj)
+    if chaves:
+        return [o for o in textos if cd.chaves_do_conjunto(o) and cd.chaves_do_conjunto(o) <= chaves]
+    marca = f"N{f.marca}"
+    saida = []
+    for t in textos:
+        if t.anotacao.texto.strip() != marca or cd.chaves_do_conjunto(t):
+            continue
+        base = float(t.anotacao.pontos[0][1])
+        saida += [o for o in textos if not cd.chaves_do_conjunto(o) and abs(float(o.anotacao.pontos[0][1]) - base)
+                  < 1e-6 and abs(float(o.anotacao.pontos[0][0]) - float(t.anotacao.pontos[0][0])) < 2 * folga]
+    return list({id(o): o for o in saida}.values())
+
+
+def _unificar(doc, a, b, novo) -> tuple[list, list, list]:
+    """Juntar/agrupar/unir (pedido do Eng. Rodrigo, 23/11/2026): o ferro novo é um só, com UMA descrição centrada nele
+    com as propriedades novas. Devolve (objeto `a` depois, alterados extras, apagados extras):
+    - os textos soltos que descreviam `a` e `b` no croqui saem;
+    - no formato do TQS (viga, pilar), em que o ferro não escreve a própria chamada, o ferro passa a trazer a chamada
+      numa linha, centrada no trecho reto mais longo, e as medidas dos trechos (`Ferro.cotas_trechos`), que seguem
+      as edições;
+    - o conjunto de `b` (elevação, corte) passa a ser o de `a`: apagar o ferro novo leva os dois."""
+    depois = copy.deepcopy(a)
+    depois.ferro = novo
+    if fdz.formato_dos_ferros(doc) == fdz.FORMATO_TQS:
+        depois.ferro.cotas_trechos = True
+    ka, kb = cd.chaves_do_conjunto(a), cd.chaves_do_conjunto(b)
+    alvo = sorted(ka) or sorted(kb)
+    if not ka and kb:
+        depois.conjunto = cd.chave_conjunto(*alvo)
+    textos = {o.id: o for o in _textos_da_descricao(doc, a) + _textos_da_descricao(doc, b)}
+    apagados = [cd.EntradaDocumento(o.id, k, o) for k, o in enumerate(doc.objetos) if o.id in textos]
+    alterados = []
+    if kb and alvo and set(alvo) != kb:
+        for o in doc.objetos:
+            if o.id in (a.id, b.id) or o.id in textos or not (ch := cd.chaves_do_conjunto(o)) & kb:
+                continue
+            n = copy.deepcopy(o)
+            n.conjunto = cd.chave_conjunto(*sorted((ch - kb) | set(alvo)))
+            alterados.append(cd.EntradaDocumento(o.id, antes=copy.deepcopy(o), depois=n))
+    return depois, alterados, apagados
+
+
 def juntar_no_documento(doc, ida: str, idb: str, somar: bool) -> cd.DiferencaDocumento:
     """Juntar (somar=True) ou agrupar dois ferros da mesma categoria (`categoria_do_ferro`) de um documento sem cálculo
     por trás: um ferro só com a forma de `juntar_formas` e a maior bitola; a quantidade é a soma (juntar) ou a do
@@ -521,11 +691,12 @@ def juntar_no_documento(doc, ida: str, idb: str, somar: bool) -> cd.DiferencaDoc
                                ganchos_no_eixo=bool(fa.ganchos_no_eixo and fb.ganchos_no_eixo),
                                arcos=[] if fa.arcos == [] and fb.arcos == [] else None, meio_chamada=None,
                                meio_reta=None, chamada=None)
-    depois = copy.deepcopy(a)
-    depois.ferro = novo
+    depois, alterados, apagados = _unificar(doc, a, b, novo)
     return cd.DiferencaDocumento("Juntar ferros" if somar else "Agrupar ferros", doc.id,
-                                 alterados=(cd.EntradaDocumento(a.id, antes=copy.deepcopy(a), depois=depois),),
-                                 apagados=(cd.EntradaDocumento(b.id, doc.objetos.index(b), b),))
+                                 alterados=(cd.EntradaDocumento(a.id, antes=copy.deepcopy(a), depois=depois),
+                                            *alterados),
+                                 apagados=tuple(sorted([cd.EntradaDocumento(b.id, doc.objetos.index(b), b), *apagados],
+                                                       key=lambda e: e.indice)))
 
 
 class _JuntarFerros(Ferramenta):
@@ -626,11 +797,12 @@ def unir_no_documento(doc, ida: str, idb: str) -> cd.DiferencaDocumento:
         novo = fl.unir(a.ferro, b.ferro)
     except ValueError as erro:
         raise cd.ComandoRecusado(str(erro)) from erro
-    depois = copy.deepcopy(a)
-    depois.ferro = novo
+    depois, alterados, apagados = _unificar(doc, a, b, novo)
     return cd.DiferencaDocumento("Unir ferros", doc.id,
-                                 alterados=(cd.EntradaDocumento(a.id, antes=copy.deepcopy(a), depois=depois),),
-                                 apagados=(cd.EntradaDocumento(b.id, doc.objetos.index(b), b),))
+                                 alterados=(cd.EntradaDocumento(a.id, antes=copy.deepcopy(a), depois=depois),
+                                            *alterados),
+                                 apagados=tuple(sorted([cd.EntradaDocumento(b.id, doc.objetos.index(b), b), *apagados],
+                                                       key=lambda e: e.indice)))
 
 
 class _DividirFerro(Ferramenta):
@@ -889,5 +1061,6 @@ class _EstriboCircular(_FerroBase):
 
 
 FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _EstriboCircular, _GrampoManual, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _AdicionarAFaixa, _DuplicarFerro, _TabelaFerros,
-                                         _ResumoAco, _JuntarFerros, _AgruparFerros, _DividirFerro, _UnirFerros)}
+                                         _ResumoAco, _JuntarFerros, _AgruparFerros, _DividirFerro, _UnirFerros,
+                                         _TagFerro)}
 FERRAMENTAS.update(FERRAMENTAS_FERRO)

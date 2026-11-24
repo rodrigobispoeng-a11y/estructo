@@ -142,8 +142,14 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                 vp.esforco = esf.em_verdadeira_grandeza(vp.esforco, 1.0 / math.cos(vp.entrada.inclinacao))
             par = parametros_da_viga(projeto, edificio, pav, v)
             vp.dimensionamento = dm.dimensionar_viga(vp.entrada, vp.esforco, par)
-            vp.armacao = am.armar_viga(vp.dimensionamento, parametros_armacao(projeto, edificio, v))
-            if getattr(v, "edicoes_armadura", None):           # «Juntar ferros»/«Agrupar» do editor (23/11/2026)
+            if getattr(v, "armadura_tqs", None):              # T.5N2: posições do TQS no lugar da armação calculada
+                from estructo.tqs.armadura_vigas import armacao_importada
+                pv = vp.dimensionamento.parametros
+                vp.armacao = armacao_importada(vp.entrada, v.armadura_tqs, am.ACO_TABELA.get(pv.fyk, "50A"),
+                                               pv.cobrimento * am.CM)
+            else:
+                vp.armacao = am.armar_viga(vp.dimensionamento, parametros_armacao(projeto, edificio, v))
+            if getattr(v, "edicoes_armadura", None) and not getattr(v, "armadura_tqs", None):           # «Juntar ferros»/«Agrupar» do editor (23/11/2026)
                 from estructo.vigas import juncao
                 vp.armacao, avisos_juncao = juncao.aplicar(vp.armacao, vp.dimensionamento, v.edicoes_armadura)
                 vp.avisos += avisos_juncao
@@ -285,6 +291,8 @@ _PROJETO_DO_PROCESSO = None
 
 def iniciar_processo(projeto) -> None:
     global _PROJETO_DO_PROCESSO
+    from estructo.processos_trabalho import preparar_processo_de_trabalho
+    preparar_processo_de_trabalho()               # prioridade abaixo do normal, um fio de álgebra (D-560)
     _PROJETO_DO_PROCESSO = projeto
 
 

@@ -67,11 +67,17 @@ def canto_de_cima(pts) -> int:
 
 
 def estribo_com_ganchos(b: b3.Barra3D, canto: int | None = None, defasagem: float | None = None,
-                        voltas_extra: int = 0, sentido: float = 1.0) -> b3.Barra3D:
+                        voltas_extra: int = 0, sentido: float = 1.0, local: bool = False, abraco_ini: float = 0.0,
+                        abraco_fim: float = 0.0) -> b3.Barra3D:
     """O estribo fechado `b` (polígono convexo de cantos retos, `fechada=True`) aberto no `canto` com dois ganchos de
     135°. `voltas_extra`: lados repetidos depois do canto (estribo fechado de torção com o lado de cima sobreposto,
     exemplo do escritório «C = normal + b»). `sentido` (±1) escolhe o lado da defasagem em relação à normal do plano
-    (para dentro da peça no estribo da ponta). Devolve uma barra aberta com o mesmo id."""
+    (para dentro da peça no estribo da ponta). `local`: a defasagem só no fim do lado que chega ao canto, em rampa
+    1:`INCLINACAO_ENGARRAFAMENTO` (o resto do estribo fica no plano: grampos que deitam no estribo não são cruzados,
+    D-551). `abraco_ini`/`abraco_fim` (m): o gancho do início (perna no lado que sai do canto) / do fim (lado que chega)
+    passa além do canto essa distância a mais, para abraçar também a barra que encosta na de canto pelo outro lado
+    (engarrafada ou de encosto; D-551 opção A, a ponta entra depois das duas). Devolve uma barra aberta com o mesmo
+    id."""
     pts = [tuple(float(c) for c in p) for p in b.pontos]
     n = len(pts)
     if not b.fechada or n < 3:
@@ -88,6 +94,16 @@ def estribo_com_ganchos(b: b3.Barra3D, canto: int | None = None, defasagem: floa
     v2 = _m(pts[0], s_in, math.sqrt(2.0) * r)
     perna = r * math.tan(math.radians(67.5)) + ponta_135(b.bitola)
     t1, t2 = _m(v1, bis, perna), _m(v2, bis, perna)
+    # abraço (D-551 opção A): a dobra de 135° vira 90° no canto + 45° depois da barra que encosta; o vértice dos 45°
+    # fica no outro lado, a √2·r + abraço do canto (a ponta, paralela à bissetriz, passa a r do eixo dessa barra)
+    inicio = [t1, v1]
+    if abraco_ini > 0.0:
+        w1 = _m(pts[0], s_in, -(math.sqrt(2.0) * r + abraco_ini))
+        inicio = [_m(w1, bis, perna), w1, pts[0]]
+    fim = [v2, t2]
+    if abraco_fim > 0.0:
+        w2 = _m(pts[0], s_out, math.sqrt(2.0) * r + abraco_fim)
+        fim = [pts[0], w2, _m(w2, bis, perna)]
     extra = [pts[(1 + j) % n] for j in range(voltas_extra)]
     if voltas_extra:                                  # o lado sobreposto termina no canto seguinte, onde fecha
         v2 = _m(pts[voltas_extra % n], _u(_v(pts[(voltas_extra - 1) % n], pts[voltas_extra % n])), math.sqrt(2.0) * r)
@@ -95,19 +111,33 @@ def estribo_com_ganchos(b: b3.Barra3D, canto: int | None = None, defasagem: floa
         s_prox = _u(_v(pts[voltas_extra % n], pts[(voltas_extra + 1) % n]))
         t2 = _m(v2, _u(_v(s_fim, s_prox)), perna)
         extra = extra[:-1]
+        inicio, fim = [t1, v1], [v2, t2]
     d = ((b.diametro(True) / 1000.0 + FOLGA_DEFASAGEM) if defasagem is None else defasagem) * sentido
     # a defasagem entra no lado oposto ao canto (do canto 1 ao 2 de 4): o trecho do fecho fica todo a d do início
+    if local and not voltas_extra:
+        lado = math.dist(pts[-1], pts[0]) - math.sqrt(2.0) * r     # trecho reto do lado que chega (até v2)
+        # a dobra de 135° pede r·tg 67,5° = 2,41r de reta antes dela; o gancho do início abraçando corre neste lado
+        reto = min(3.0 * r + (math.sqrt(2.0) * r + abraco_ini if abraco_ini > 0.0 else 0.0), 0.45 * lado)
+        rampa = min(INCLINACAO_ENGARRAFAMENTO * abs(d), 0.9 * lado - reto)
+        e2 = fim[0]                                                  # onde acaba a reta do lado que chega
+        q1 = _m(_m(e2, s_in, -reto), nrm, d)                         # fim da rampa, já a d do plano
+        q0 = _m(e2, s_in, -(reto + rampa))                           # início da rampa, ainda no plano
+        cadeia = inicio + pts[1:] + [q0, q1] + [_m(p, nrm, d) for p in fim]
+        return replace(b, pontos=tuple(_sem_colineares(cadeia)), fechada=False)
     meio = max(2, n // 2)
-    cadeia = [t1, v1] + pts[1:meio]
-    fecho = pts[meio:] + ([pts[0]] + extra if voltas_extra else []) + [v2, t2]
+    cadeia = inicio + pts[1:meio]
+    fecho = pts[meio:] + ([pts[0]] + extra if voltas_extra else []) + fim
     cadeia += [_m(p, nrm, d) for p in fecho]
     return replace(b, pontos=tuple(cadeia), fechada=False)
 
 
-def realista(barras) -> list:
+def realista(barras, sentido: float | None = None, local: bool = False, livrar: bool = False, contatos=()) -> list:
     """Os estribos fechados (papel «estribo», uso «estribo», 4 cantos) com ganchos de 135° e defasagem; o resto igual.
     A defasagem vai para o lado do meio da distribuição (o centro dos estribos paralelos do mesmo elemento): o primeiro
-    e o último estribo não avançam para as dobras das barras na ponta da peça (D-550)."""
+    e o último estribo não avançam para as dobras das barras na ponta da peça (D-550). `sentido` (±1 na normal do
+    plano, de componente dominante positiva) fixa o lado. `local`: defasagem só no fim do lado que fecha (D-551).
+    `livrar`: o gancho vai para o primeiro canto (a partir do de cima, no sentido do polígono) cujas pontas não cruzam
+    as outras barras (barra engarrafada que entra na diagonal do canto, estribos que se cruzam no bloco; D-551)."""
     alvo = [b for b in barras if b.fechada and b.papel == "estribo" and b.uso == "estribo" and len(b.pontos) == 4]
     grupos: dict = {}
     for b in alvo:
@@ -115,19 +145,131 @@ def realista(barras) -> list:
         chave = (b.elemento, tuple(round(x, 3) for x in nrm))
         grupos.setdefault(chave, []).append(sum(_esc(p, nrm) for p in b.pontos) / 4.0)
     saida = []
-    for b in barras:
+    for i_b, b in enumerate(barras):
         if any(b is a for a in alvo):
             nrm = normal_do_plano(b.pontos)
             pos = grupos[(b.elemento, tuple(round(x, 3) for x in nrm))]
             proprio = sum(_esc(p, nrm) for p in b.pontos) / 4.0
             meio = 0.5 * (min(pos) + max(pos))
-            sentido = -1.0 if meio < proprio - 1e-9 else 1.0
-            try:
-                b = estribo_com_ganchos(b, sentido=sentido)
-            except (ValueError, ZeroDivisionError):
-                pass                                   # trecho curto demais para a dobra: fica o anel
+            lado = sentido if sentido is not None else (-1.0 if meio < proprio - 1e-9 else 1.0)
+            k0 = canto_de_cima(b.pontos)
+            novo = None
+            outras = saida + list(barras[i_b + 1:])   # como estão: as já abertas nos ganchos e as que ainda vêm
+            achou = False
+            # ordem de preferência: o lado da defasagem do D-550, o gancho justo no canto, o canto de cima; só então
+            # o abraço (D-551 opção A) e, por fim, a defasagem para o outro lado
+            for sinal in ((lado, -lado) if livrar else (lado,)):
+                for abracar in ((False, True) if livrar else (False,)):
+                    for j in range(4 if livrar else 1):
+                        ab = _abraco(b, k0 + j, outras) if abracar else (0.0, 0.0)
+                        if abracar and not any(ab):
+                            continue
+                        try:
+                            cand = estribo_com_ganchos(b, canto=k0 + j, sentido=sinal, local=local,
+                                                       abraco_ini=ab[0], abraco_fim=ab[1])
+                            b3.curva(cand)             # as dobras cabem
+                        except (ValueError, ZeroDivisionError):
+                            continue                   # trecho curto demais para a dobra
+                        if novo is None:
+                            novo = cand
+                        if not livrar or _ganchos_livres(cand, outras, contatos):
+                            novo, achou = cand, True
+                            break
+                    if achou:
+                        break
+                if achou:
+                    break
+            b = novo if novo is not None else b
         saida.append(b)
     return saida
+
+
+def _abraco(b: b3.Barra3D, canto: int, outras) -> tuple[float, float]:
+    """Quanto cada gancho do canto vai além para abraçar a barra que a ponta cruzaria (D-551 opção A).
+
+    No plano do estribo, a partir do vértice do canto: a = avanço ao longo do lado que sai, c = ao longo do lado que
+    chega (para dentro); a barra de canto assentada tem a = c, e u = a − c mede o quanto ela se afasta da diagonal. A
+    ponta do gancho do fim corre paralela à bissetriz em u = √2·r + abraço; a do início em u = −(√2·r + abraço). Uma
+    barra que corta o plano perto do canto com eixo a menos de (øe + øl)/2 da reta da ponta faz o gancho ir até
+    abraço = |u| + √2·máx(0; (øe + øl)/2 − r) (a ponta passa a máx(r; (øe + øl)/2) do eixo), repetido até nenhuma
+    cruzar. Devolve (abraco_ini, abraco_fim) em m."""
+    pts = [tuple(float(c) for c in p) for p in b.pontos]
+    n = len(pts)
+    k = canto % n
+    c, s_out, s_in = pts[k], _u(_v(pts[k], pts[(k + 1) % n])), _u(_v(pts[k - 1], pts[k]))
+    nrm = normal_do_plano(pts)
+    h = _esc(c, nrm)
+    r = b3.raio_dobra(b)
+    perna = r * math.tan(math.radians(67.5)) + ponta_135(b.bitola)
+    perto = []                                           # (u, w ao longo da bissetriz, mínimo entre eixos)
+    for lb in outras:
+        if lb.id == b.id or lb.papel == "estribo" or len(lb.pontos) < 2:
+            continue
+        for p0, p1 in zip(lb.pontos, lb.pontos[1:]):
+            d0, d1 = _esc(p0, nrm) - h, _esc(p1, nrm) - h
+            if d0 * d1 > 0 or abs(d0 - d1) < 1e-9:
+                continue                                 # o trecho não corta o plano (ou corre nele)
+            t = d0 / (d0 - d1)
+            d = _v(c, tuple(p0[i] + t * (p1[i] - p0[i]) for i in range(3)))
+            a, cc = _esc(d, s_out), -_esc(d, s_in)
+            if -0.002 < a < 0.08 and -0.002 < cc < 0.08:
+                perto.append((a - cc, (a + cc) / math.sqrt(2.0), (b.bitola + lb.bitola) / 2000.0))
+    ini = fim = 0.0
+    for _ in range(4):
+        antes = (ini, fim)
+        for u, w, lim in perto:
+            if w > perna + 2.0 * r:
+                continue                                 # além do alcance da ponta
+            falta = math.sqrt(2.0) * (lim - r)           # barra maior que a de canto: a ponta passa a lim, não a r
+            if u > 0.0 and abs(u - (math.sqrt(2.0) * r + fim)) / math.sqrt(2.0) < lim - 1e-6:
+                fim = max(fim, u + max(0.0, falta) + 1e-5)
+            if u < 0.0 and abs(-u - (math.sqrt(2.0) * r + ini)) / math.sqrt(2.0) < lim - 1e-6:
+                ini = max(ini, -u + max(0.0, falta) + 1e-5)
+        if (ini, fim) == antes:
+            break
+    return (ini, fim)
+
+
+def _ganchos_livres(e: b3.Barra3D, outras, contatos=()) -> bool:
+    """Os ganchos e o trecho defasado de `e` sem interpenetração (C1 exato, o mesmo da verificação, com os contatos
+    declarados da colocação) com as barras que passam perto deles."""
+    from estructo.colisao import ocorrencias as oc
+    pts = list(e.pontos[:3]) + list(e.pontos[-5:])
+    folga = 0.03
+    lo = [min(p[k] for p in pts) - folga for k in range(3)]
+    hi = [max(p[k] for p in pts) + folga for k in range(3)]
+    perto = []
+    for lb in outras:
+        if lb.id == e.id:
+            continue
+        if any(max(p[k] for p in lb.pontos) < lo[k] or min(p[k] for p in lb.pontos) > hi[k] for k in range(3)):
+            continue
+        perto.append(lb)
+    if not perto:
+        return True
+    return not any(e.id in o.ids for o in oc.interpenetracoes([e] + perto, contatos))
+
+
+def _pontas_livres(e: b3.Barra3D, outras) -> bool:
+    """As pontas dos ganchos (do vértice da dobra à ponta) longe das outras barras: eixos a (øe + øl)/2, sem envolvente."""
+    from estructo.colisao import distancia as dist
+    pontas = ((e.pontos[0], e.pontos[1]), (e.pontos[-2], e.pontos[-1]))
+    pts_p = [p for par in pontas for p in par]
+    folga = 0.03
+    lo = [min(p[k] for p in pts_p) - folga for k in range(3)]
+    hi = [max(p[k] for p in pts_p) + folga for k in range(3)]
+    for lb in outras:                              # de qualquer elemento: a barra de baixo engarrafa no lance de cima
+        if lb.id == e.id:
+            continue
+        lim = (e.bitola + lb.bitola) / 2000.0 - 1e-6
+        pts = list(lb.pontos) + ([lb.pontos[0]] if lb.fechada else [])
+        for a, z in zip(pts, pts[1:]):
+            if any(max(a[k], z[k]) < lo[k] or min(a[k], z[k]) > hi[k] for k in range(3)):
+                continue
+            for p, q in pontas:
+                if dist.segmentos(p, q, a, z)[0] < lim:
+                    return False
+    return True
 
 
 def _esc(p, n) -> float:

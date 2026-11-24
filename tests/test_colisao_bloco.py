@@ -30,6 +30,11 @@ from tests.test_blocos_armacao import NEC, _b4
 from tests.test_blocos_uma_estaca import _bloco
 
 
+
+def _anel(b) -> bool:
+    """Estribo (o anel fechado, ou aberto nos ganchos de 135° no 3D realista, D-550/D-551); o grampo tem 2 pontos."""
+    return b.papel == "estribo" and len(b.pontos) > 2
+
 def _b4_doc(nec=NEC):
     b = _b4()
     return bd.documento(b, ar.armar(b, nec), estribo_lados_cm=(44, 14))
@@ -134,9 +139,9 @@ def test_faixa_mais_grossa_que_a_malha_levanta_a_camada_de_cima():
 
 
 def test_posicoes_do_bloco_sobre_uma_estaca():
-    col = co.do_documento(_b35_doc())
+    col = co.do_documento(_b35_doc(), realista=False)       # o anel (o realista: test_armadura_3d_realista)
     b = _por_id(col)
-    assert len(col.barras) == 4 + 3 + 3 and all(x.fechada and x.papel == "estribo" for x in col.barras)
+    assert len(col.barras) == 4 + 3 + 3 and all(_anel(x) and x.papel == "estribo" for x in col.barras)
     assert _ok(_pts(b["N1#1"]), [(-0.31685, -0.31685, 0.06315), (0.31685, -0.31685, 0.06315),
                                              (0.31685, 0.31685, 0.06315), (-0.31685, 0.31685, 0.06315)])
     assert _pts(b["N1#4"])[0][2] == pytest.approx(0.06315 + 0.45)

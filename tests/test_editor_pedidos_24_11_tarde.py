@@ -137,6 +137,13 @@ def test_pilar_faixa_encurtada_muda_a_quantidade_do_croqui_do_lance(outro_conjun
                     and abs(x.anotacao.pontos[0][1] - y) < 0.05 and x.anotacao.pontos[0][0] < 0.2)
     assert (croqui(0.97), croqui(3.97), croqui(7.04)) == ("44", "35", "40")
 
+    def grampo(y):                           # a quantidade do croqui do grampo N3 do lance («2x40», «40»), em pé
+        return next(x.anotacao.texto for x in doc.objetos if x.anotacao is not None and x.conjunto == "N3"
+                    and x.anotacao.texto[:1].isdigit() and "C" not in x.anotacao.texto
+                    and abs(x.anotacao.pontos[0][1] - y) < 0.05 and abs(x.anotacao.pontos[0][0] - 1.131) < 0.01)
+    # o grampo do lance segue a faixa do estribo (chamada comum «N2 N3»); o do outro lance fica
+    assert (grampo(1.577), grampo(4.577)) == ("2x40", "35")
+
 
 def test_pilar_apagar_barra_de_um_lance_leva_a_secao_e_a_legenda_dele():
     doc = _pilar()

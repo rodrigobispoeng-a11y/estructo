@@ -15,4 +15,9 @@ Retorno do Eng. Rodrigo depois de testar o PR #614 no computador dele:
 Testes: `tests/test_editor_pedidos_24_11_tarde.py` (novos casos), `tests/test_ferramentas_ferro.py` (dois testes
 antigos passaram ao formato novo do estribo, pedido do Eng. Rodrigo), mais os testes de apagar/juntar/forma do ferro.
 
-Pendente: grampo «1x36» do pilar ainda não segue a faixa.
+Pendente: nenhum desta rodada.
+
+Complemento (Eng. Rodrigo «Concordo»): o croqui do grampo do pilar («2x36 N3», «36 N3») acompanha a faixa do estribo
+do lance (`pecas_do_ferro.faixas_irmas` chama `_quantidade_do_croqui`, que agora aceita «GxQ»). Os testes de grips do
+estribo passam a criar o estribo real direto (a ferramenta grava o croqui padrão); «Quebrar ferro» entrou na lista de
+ferramentas do teste de nomes.

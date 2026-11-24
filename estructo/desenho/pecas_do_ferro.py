@@ -392,6 +392,9 @@ def textos_da_faixa(doc, antes_obj, depois_obj) -> dict:
     return saida
 
 
+_QUANTIDADE_DO_CROQUI = re.compile(r"^(\d+[xX])?(\d+)$")    # «36» ou «2x36» (grampos na seção × no lance)
+
+
 def _quantidade_do_croqui(doc, antes_obj, feitos: set, marca: int, delta: int, mm: float) -> dict:
     from estructo.desenho.fonte_romans import largura_do_texto
     textos = [o for o in _da_chamada(doc, antes_obj) if o.id not in feitos and o.anotacao is not None
@@ -409,7 +412,8 @@ def _quantidade_do_croqui(doc, antes_obj, feitos: set, marca: int, delta: int, m
     saida = {}
     for o in textos:
         an = o.anotacao
-        if not an.texto.strip().isdigit():
+        m = _QUANTIDADE_DO_CROQUI.match(an.texto.strip())
+        if not m:
             continue
         if irmas and na_altura(o, antes_obj.ferro) >= min(na_altura(o, f) for f in irmas):
             continue
@@ -425,7 +429,7 @@ def _quantidade_do_croqui(doc, antes_obj, feitos: set, marca: int, delta: int, m
                    for p in marcas):
             continue
         d = copy.deepcopy(o)
-        d.anotacao.texto = str(max(1, int(an.texto.strip()) + delta))
+        d.anotacao.texto = (m.group(1) or "") + str(max(1, int(m.group(2)) + delta))
         saida[o.id] = d
     return saida
 
@@ -462,6 +466,15 @@ def faixas_irmas(doc, antes_obj, depois_obj) -> dict:
         if nova is not None:
             d.ferro.faixa = nova
         saida[o.id] = d
+        # o croqui do grampo («2x36 N3», «36 N3») acompanha a faixa como o do estribo (pedido do Eng. Rodrigo,
+        # 24/11/2026: o «1x36» do grampo não seguia a faixa)
+        if e_faixa_de_estribos(g) and e_faixa_de_estribos(d.ferro) and g.marca:
+            pp, _x = _regra(g.faixa)
+            qa, qb = (int(x.faixa[3]) if len(x.faixa) == 4 else None for x in (g, d.ferro))
+            if qa is not None and qb is not None and max(1, qb // pp) != max(1, qa // pp):
+                delta = max(1, qb // pp) - max(1, qa // pp)
+                saida.update(_quantidade_do_croqui(doc, o, set(saida), int(g.marca), delta,
+                                                   float(doc.escala) / 1000.0))
     return saida
 
 

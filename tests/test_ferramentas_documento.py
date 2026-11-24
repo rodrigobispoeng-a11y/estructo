@@ -152,6 +152,7 @@ def test_nomes_e_ferramenta_desconhecida():
                                    "Ferro reto", "Estribo", "Grampo", "Ferro genérico", "Faixa",   # P.3d3
                                    "Tabela de ferros", "Resumo de aço",                            # P.3g2
                                    "Hachura", "Furo na viga",      # editor de armaduras, 22/11/2026
+                                   "Quebrar ferro",                # pedido do Eng. Rodrigo, 24/11/2026
                                    "Juntar ferros", "Agrupar ferros", "Verificar furo", "Editar furo",
                                    "Dividir ferro", "Unir ferros", "Armadura lateral",   # 22-23/11/2026
                                    "Adicionar corte", "Ler ferro", "Tag do ferro",   # 23/11/2026

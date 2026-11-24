@@ -20,9 +20,13 @@ from __future__ import annotations
 import os
 import sys
 
-# Memória reservada por processo de trabalho (hipótese conservadora, D-560): o processo leva o interpretador, numpy,
-# scipy, o projeto e uma grelha ou o pórtico montados. Medir no Predator e ajustar (D-560).
-MEMORIA_POR_PROCESSO_MB = 1024
+# Memória reservada por processo de trabalho (D-560): o processo leva o interpretador, numpy, scipy, o projeto e uma
+# grelha ou os lances de pilar. Medido em 24/11/2026 no edifício-modelo: pico de 204 MB por processo nas grelhas e
+# 122 MB nos pilares; reserva-se o dobro do maior, arredondado.
+MEMORIA_POR_PROCESSO_MB = 400
+# Teto de processos (Eng. Rodrigo, 24/11/2026: com 6 processos no Predator o global caiu à metade e a máquina seguiu
+# respondendo normalmente; «vamos fazer isso»).
+PROCESSOS_MAXIMO = 6
 # Fração da memória física livre que o global pode ocupar; o resto fica para o sistema e os outros programas.
 FRACAO_DA_MEMORIA_LIVRE = 0.6
 
@@ -61,9 +65,9 @@ def memoria_livre_mb() -> float | None:
 
 
 def numero_de_processos(processadores: int | None, memoria_mb: float | None) -> int:
-    """Processos de trabalho do global: processadores lógicos menos um, limitado por
+    """Processos de trabalho do global: processadores lógicos menos um, até `PROCESSOS_MAXIMO`, limitado por
     `FRACAO_DA_MEMORIA_LIVRE` × memória livre / `MEMORIA_POR_PROCESSO_MB`; nunca menos de 1."""
-    n = max(1, (processadores or 1) - 1)
+    n = min(PROCESSOS_MAXIMO, max(1, (processadores or 1) - 1))
     if memoria_mb is not None:
         n = min(n, int(memoria_mb * FRACAO_DA_MEMORIA_LIVRE // MEMORIA_POR_PROCESSO_MB))
     return max(1, n)

@@ -1,7 +1,8 @@
 """D-560: processos de trabalho do global sem travar a máquina (relato do Eng. Rodrigo, 23/11/2026).
 
-Oráculo: contas feitas à mão com as regras do módulo (processadores lógicos − 1; teto = 0,6 × memória livre / 1024 MB,
-truncado; mínimo 1)."""
+Oráculo: contas feitas à mão com as regras do módulo (processadores lógicos − 1, até 6; teto = 0,6 × memória livre /
+400 MB, truncado; mínimo 1). Os 400 MB e o teto de 6 são a decisão do Eng. Rodrigo de 24/11/2026 (D-560), depois da
+medida no Predator; antes eram 1024 MB e sem teto."""
 import subprocess
 import sys
 
@@ -11,10 +12,12 @@ from estructo import processos_trabalho as pt
 
 
 @pytest.mark.parametrize("cpus, mem, esperado", [
-    (16, None, 15),            # 16 lógicos, memória ilegível: 16 − 1
-    (16, 32768, 15),           # 32 GB livres: 0,6 × 32768 / 1024 = 19,2 → 19; fica 15
-    (16, 8192, 4),             # 8 GB livres: 0,6 × 8192 / 1024 = 4,8 → 4
-    (16, 1024, 1),             # 1 GB livre: 0,6 → 0, mínimo 1
+    (16, None, 6),             # 16 lógicos, memória ilegível: 16 − 1 = 15, teto 6
+    (16, 32768, 6),            # 32 GB livres: 0,6 × 32768 / 400 = 49,2 → 49; fica o teto 6
+    (16, 4096, 6),             # 4 GB livres: 0,6 × 4096 / 400 = 6,1 → 6
+    (16, 3000, 4),             # 3 GB livres: 0,6 × 3000 / 400 = 4,5 → 4
+    (4, 8192, 3),              # 4 lógicos: 4 − 1 = 3 (abaixo do teto e da memória)
+    (16, 600, 1),              # 600 MB livres: 0,6 × 600 / 400 = 0,9 → 0, mínimo 1
     (1, 65536, 1),             # um processador: 1 − 1 = 0, mínimo 1
     (None, None, 1),           # os.cpu_count() desconhecido
 ])

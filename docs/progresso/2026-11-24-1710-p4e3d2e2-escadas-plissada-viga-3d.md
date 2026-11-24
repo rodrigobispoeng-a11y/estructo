@@ -10,3 +10,4 @@
   arranjo (D-554 itens 12 a 15), inclusive a principal da viga no balanço com viga sob o 1º degrau fora do concreto
   (erro do 2D).
 - Testes: `tests/test_armadura_3d_escada.py` (oráculos à mão). Capturas: `docs/capturas/P.4e3d2e-{pli,esp,bal}*.png`.
+- 16h55 UTC: D-554 item 15 decidido (Eng. Rodrigo, «pode fazer»): principal da viga no balanço com viga sob o 1º degrau pela linha do fundo, no 2D e no 3D; teste em `test_escada_viga_d543.py`.

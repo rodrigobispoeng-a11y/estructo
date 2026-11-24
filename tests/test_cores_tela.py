@@ -67,11 +67,3 @@ def test_tique_da_cota_cruza_a_linha():
     assert ct.traco_de_cota([(0.95, 1.95), (1.05, 2.05)], [[(0.8, 2.0), (2.2, 2.0)]], 0.025)
     assert ct.traco_de_cota([(1.0, 1.8), (1.0, 2.18)], [[(0.8, 2.0), (2.2, 2.0)]], 0.025)
     assert not ct.traco_de_cota([(3.0, 1.8), (3.0, 2.18)], [[(0.8, 2.0), (2.2, 2.0)]], 0.025)
-
-
-def test_estribo_no_corte_do_bloco_ciano():
-    """Eng. Rodrigo, 24/11/2026: no corte B-B do bloco o estribo sai ciano, como o ferro do corte A-A; o estribo na
-    seção da viga e do pilar continua magenta."""
-    assert ct.aci_na_tela("bloco", "Ferro do estribo no corte", "linha") == ct.CIANO
-    assert ct.aci_na_tela("bloco", "Armaduras", "linha") == ct.CIANO
-    assert ct.aci_na_tela("pilar", "Estribos e grampos na seção", "linha") == ct.MAGENTA

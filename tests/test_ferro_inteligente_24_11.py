@@ -276,10 +276,12 @@ def test_delete_na_viga_calculada_vai_para_a_armacao(janela, qtbot):
 def test_faixa_do_pilar_refaz_a_chamada_comum_do_estribo_e_do_grampo():
     """No pilar o estribo e o grampo têm uma chamada só («N2 N3 / 24 ø 5 C/12», conjunto N2|N3), vertical ao lado da
     faixa. A faixa de 2,88 m tem 24 = 2,88/0,12 estribos; encurtada para 2,16 m, 2,16/0,12 = 18. O «N3» do grampo
-    fica como está."""
+    fica como está, e a faixa do grampo, sobre a do estribo, vai junto."""
     f = Ferro(pontos=[(0.0, 0.0), (0.3, 0.0), (0.3, 0.3), (0.0, 0.3)], bitola=5.0, aco="60A", marca=2,
               tipo="estribo", uso="estribo", faixa=[(2.9, 14.52), (2.9, 17.40), 0.12, 24])
-    objs = [dd.ObjetoDesenho(220, ferro=f, id="E", conjunto="N2")]
+    g = Ferro(pontos=[(0.0, 0.15), (0.3, 0.15)], bitola=5.0, aco="60A", marca=3, tipo="grampo", uso="estribo",
+              faixa=[(2.9, 14.52), (2.9, 17.40), 0.12, 24])
+    objs = [dd.ObjetoDesenho(220, ferro=f, id="E", conjunto="N2"), dd.ObjetoDesenho(220, ferro=g, id="G", conjunto="N3")]
     meia = math.pi / 2
     objs += [_texto("N2", 2.94, 15.8, "N2|N3", meia, ident="n2"), _texto("N3", 2.94, 16.0, "N2|N3", meia, ident="n3"),
              _texto("24", 3.01, 15.6, "N2|N3", meia, ident="q"), _texto("ø 5", 3.01, 15.8, "N2|N3", meia, ident="b"),
@@ -292,6 +294,8 @@ def test_faixa_do_pilar_refaz_a_chamada_comum_do_estribo_e_do_grampo():
     assert novo == 18
     t = _textos(doc)
     assert t["n2"] == "N2" and t["n3"] == "N3" and t["q"] == "18" and t["s"] == "C/12"
+    # o grampo da mesma chamada acompanha a faixa do estribo
+    assert next(o for o in doc.objetos if o.id == "G").ferro.faixa == [(2.9, 14.52), (2.9, 16.68), 0.12, 18]
 
 
 def test_faixa_refaz_a_chamada_inteira_longe_dela():

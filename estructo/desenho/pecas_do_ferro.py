@@ -379,3 +379,38 @@ def textos_da_faixa(doc, antes_obj, depois_obj) -> dict:
             d.anotacao.texto = tx
             saida[o.id] = d
     return saida
+
+
+def faixas_irmas(doc, antes_obj, depois_obj) -> dict:
+    """Os ferros da mesma chamada comum com a faixa sobre a do ferro (no pilar, o grampo «N3» na faixa do estribo
+    «N2», chamada «N2 N3 / 24 ø 5 C/12»): a faixa deles acompanha as pontas novas e a quantidade segue a regra
+    (varredura de 24/11/2026). {id: objeto depois}."""
+    fa, f = antes_obj.ferro, depois_obj.ferro
+    if fa.faixa is None or f.faixa is None:
+        return {}
+    a0, a1 = tuple(map(float, fa.faixa[0])), tuple(map(float, fa.faixa[1]))
+    b0, b1 = tuple(map(float, f.faixa[0])), tuple(map(float, f.faixa[1]))
+    if math.dist(a0, b0) + math.dist(a1, b1) < 1e-12:
+        return {}
+    ch = chaves(antes_obj)
+    if not ch:
+        return {}
+    comuns = set()
+    for o in doc.objetos:
+        co = chaves(o)
+        if o.anotacao is not None and len(co) > 1 and co & ch:
+            comuns |= co - ch
+    saida = {}
+    for o in doc.objetos:
+        g = o.ferro
+        if (g is None or o.id == antes_obj.id or g.faixa is None or not chaves(o) & comuns
+                or math.dist(tuple(map(float, g.faixa[0])), a0) > 1e-6
+                or math.dist(tuple(map(float, g.faixa[1])), a1) > 1e-6):
+            continue
+        d = copy.deepcopy(o)
+        d.ferro.faixa = [b0, b1, *g.faixa[2:]]
+        nova = quantidade_pela_faixa(g, d.ferro) if e_faixa_de_estribos(g) else None
+        if nova is not None:
+            d.ferro.faixa = nova
+        saida[o.id] = d
+    return saida

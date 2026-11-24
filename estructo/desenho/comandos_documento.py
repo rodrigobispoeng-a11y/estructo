@@ -701,6 +701,7 @@ def _pecas_que_acompanham(doc, antes_obj, depois_obj) -> tuple[dict, list]:
                 alterados.update(alt)
                 fora += sai
     alterados.update(pf.textos_da_faixa(doc, antes_obj, depois_obj))
+    alterados.update(pf.faixas_irmas(doc, antes_obj, depois_obj))
     return alterados, fora
 
 

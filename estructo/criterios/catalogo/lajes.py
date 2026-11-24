@@ -58,6 +58,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "adimensional", "prancha 016 do escritório: Q61 em todas as lajes nervuradas (D-448)",
                       ("escritório", "edifício"), ("detalhamento de armaduras",), tipo="escolha",
                       opcoes=("Q61", "Q75", "Q92", "Q113", "Q138", "Nenhuma")),
+    # P.4e3d2d (Eng. Rodrigo, 24/11/2026, D-553 item 1): no 3D os banzos inferiores ficam no cobrimento de fábrica
+    # da vigota, dentro da base pré-moldada; o dimensionamento continua com o cobrimento da laje
+    DefinicaoCriterio("lajes_trelicada_cobrimento_vigota",
+                      "Lajes treliçadas: cobrimento de fábrica dos banzos inferiores (vista 3D)", "Lajes: detalhamento",
+                      0.015, 0.005, 0.03, "comprimento", "Eng. Rodrigo, 24/11/2026 (D-553 item 1)",
+                      ("escritório", "edifício"), ("detalhamento de armaduras",)),
     # fatia 6 de lajes (22/11/2026): laje nervurada bidirecional com cubetas; hipóteses na D-500
     DefinicaoCriterio("lajes_nervurada_bitolas",
                       "Lajes nervuradas: bitolas das barras das nervuras (mm)", "Lajes: dimensionamento",
@@ -274,7 +280,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_titulos_forma", "lajes_faixas_pm1", "lajes_faixas_pm2", "lajes_faixas_demais",
                                "lajes_faixas_economia_minima", "lajes_faixas_largura_minima", "lajes_trelicas",
                                "lajes_trelicada_bitolas_adicional", "lajes_trelicada_tela",
-                               "lajes_nervurada_bitolas", "lajes_nervurada_barras_por_nervura",
+                               "lajes_trelicada_cobrimento_vigota", "lajes_nervurada_bitolas", "lajes_nervurada_barras_por_nervura",
                                "lajes_nervurada_mesa_intereixo", "lajes_nervurada_tela",
                                "lajes_trelicada_reforco_bitola_minima", "lajes_trelicada_reforco_alem_da_face",
                                "puncao_armadura", "puncao_bitola", "puncao_bitola_flexao", "puncao_rho_flexao",

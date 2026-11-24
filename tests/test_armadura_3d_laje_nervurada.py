@@ -1,6 +1,6 @@
 """Lajes treliçada e nervurada no 3D (frente «Detalhe de armadura em 3D», P.4e3d2d, 24/11/2026): vigotas (treliça e
-adicional), barras por nervura, negativos e tela da capa, com a capa, as nervuras trapezoidais e os enchimentos
-(D-553). Oráculos à mão no próprio teste."""
+adicional) com a base pré-moldada, barras por nervura, negativos (sem dobra no vão) e tela da capa, com a capa, as
+nervuras trapezoidais e os enchimentos (D-553). Oráculos à mão no próprio teste."""
 import math
 
 import pytest
@@ -44,54 +44,59 @@ def nervurada():
 def test_vigota_trelicada_a_mao(trelicada):
     """L1 3,00 × 2,40, h = 16 (capa 4 + enchimento 12), c = 2,5, vigas 20 × 50; vigotas em x, VT1A: 5 vigotas em
     y = 0,21 a 1,89 (intereixo 42), LapE = LapD = 10, Liv = 280 → de x = 0,10 − 0,10 = 0 a 3,00; TR12645 (H = 12,
-    ø6 em cima, ø4,2 nas diagonais, 2 ø5 embaixo), adicional 1 ø5 (dobras de 10ø = 5 cm). À mão (cm):
-    - banzos inferiores a ±4 do eixo, eixo em −16 + 2,5 + 0,25 = −13,25;
-    - banzo superior no eixo: −13,25 − 0,25 + 12 − 0,3 = −1,8;
+    ø6 em cima, ø4,2 nas diagonais, 2 ø5 embaixo), adicional 1 ø5 (dobras de 10ø = 5 cm). Banzos inferiores no
+    cobrimento de fábrica da vigota, 1,5 cm (critério `lajes_trelicada_cobrimento_vigota`; decisão do Eng. Rodrigo,
+    24/11/2026, D-553 item 1: só no 3D, o cálculo segue com c = 2,5). À mão (cm):
+    - banzos inferiores a ±4 do eixo, eixo em −16 + 1,5 + 0,25 = −14,25;
+    - banzo superior no eixo: −14,25 − 0,25 + 12 − 0,3 = −2,8 (topo a 2,5 do topo da laje);
     - diagonal: embaixo por dentro do banzo, 4 − (0,5 + 0,42)/2 = 3,54 do eixo; em cima a 0,21 do eixo, abaixo do
-      banzo superior √(0,51² − 0,21²) = 0,46476 → −2,26476; nós a cada 10 cm: 300/10 + 1 = 31 pontos;
-    - adicional ø5 no eixo, na altura dos banzos (−13,25), de 0,25 a 299,75 (eixo das dobras), dobra de 5 − 0,5 = 4,5
-      → topo em −8,75."""
+      banzo superior √(0,51² − 0,21²) = 0,46476 → −3,26476; nós a cada 10 cm: 300/10 + 1 = 31 pontos;
+    - adicional ø5 no eixo, na altura dos banzos (−14,25), de 0,25 a 299,75 (eixo das dobras), dobra de 5 − 0,5 = 4,5
+      → topo em −9,75."""
     pos, _neg = trelicada
     b = {x.id.split("#")[0]: x for x in pos.barras}
     assert len([k for k in b if k.endswith(".BS")]) == 5
-    assert _plano(b["VT1A.1.BI1"].pontos) == pytest.approx([0, 0.17, -0.1325, 3.0, 0.17, -0.1325], abs=1e-9)
-    assert _plano(b["VT1A.1.BI2"].pontos) == pytest.approx([0, 0.25, -0.1325, 3.0, 0.25, -0.1325], abs=1e-9)
-    assert _plano(b["VT1A.1.BS"].pontos) == pytest.approx([0, 0.21, -0.018, 3.0, 0.21, -0.018], abs=1e-9)
+    assert _plano(b["VT1A.1.BI1"].pontos) == pytest.approx([0, 0.17, -0.1425, 3.0, 0.17, -0.1425], abs=1e-9)
+    assert _plano(b["VT1A.1.BI2"].pontos) == pytest.approx([0, 0.25, -0.1425, 3.0, 0.25, -0.1425], abs=1e-9)
+    assert _plano(b["VT1A.1.BS"].pontos) == pytest.approx([0, 0.21, -0.028, 3.0, 0.21, -0.028], abs=1e-9)
     d1 = b["VT1A.1.D1"]
     assert len(d1.pontos) == 31 and d1.bitola == 4.2
-    z_c = -0.018 - math.sqrt(0.0051 ** 2 - 0.0021 ** 2)
-    assert _plano(d1.pontos[:2]) == pytest.approx([0, 0.21 - 0.0354, -0.1325, 0.1, 0.21 - 0.0021, z_c], abs=1e-9)
+    z_c = -0.028 - math.sqrt(0.0051 ** 2 - 0.0021 ** 2)
+    assert _plano(d1.pontos[:2]) == pytest.approx([0, 0.21 - 0.0354, -0.1425, 0.1, 0.21 - 0.0021, z_c], abs=1e-9)
     assert d1.pontos[-1][0] == pytest.approx(3.0)
     assert _plano(b["VT1A.1.AD1"].pontos) == pytest.approx(
-        [0.0025, 0.21, -0.0875, 0.0025, 0.21, -0.1325, 2.9975, 0.21, -0.1325, 2.9975, 0.21, -0.0875], abs=1e-9)
+        [0.0025, 0.21, -0.0975, 0.0025, 0.21, -0.1425, 2.9975, 0.21, -0.1425, 2.9975, 0.21, -0.0975], abs=1e-9)
 
 
 def test_trelicada_mostra_os_achados(trelicada):
-    """O 3D acusa, sem esconder (D-553): com o banzo inferior no cobrimento da laje (2,5 cm, o d do cálculo), a TR12 no
-    enchimento de 12 cm deixa o banzo superior a 16 − 2,5 − 12 = 1,5 cm do topo (C3, cobrimento 15 mm < 25 mm), e a
-    tela Q61 apoiada nele também (C3); a dobra do negativo no vão desce no EPS (C5) e cruza uma diagonal (C1). As
-    diagonais passam: a dobra do nó de cima (pino mínimo do ø4,2, raio no eixo 3ø = 1,26 cm, desvio de ~98°) desce o
-    topo delas ~0,66 cm abaixo do vértice, a ~2,7 cm do topo."""
+    """O 3D acusa, sem esconder (D-553). Positiva sem conflito: os banzos inferiores ficam na base pré-moldada com o
+    cobrimento de fábrica (1,5 cm) e o banzo superior a 16 − 1,5 − 12 = 2,5 cm do topo. Negativa: a tela Q61 apoiada
+    no banzo superior fica com 2,5 − 2 × 0,34 = 1,82 cm em cima (C3) e o negativo apoiado nela com
+    1,82 − 0,5 = 1,32 cm (C3); a camada de cima da tela e o negativo paralelos ao banzo superior, a menos de 2 cm
+    dele na vertical (C2). Sem dobra no vão (D-553 item 2), o negativo não entra mais no EPS nem cruza as diagonais."""
     pos, neg = trelicada
-    assert _achados(pos) == {("C3", ("BS", "L1"))}
-    a = _achados(neg)
-    assert {("C3", ("L1", "TELA")), ("C5", ("N1",)), ("C1", ("D1", "N1"))} <= a
-    bs = next(o for o in oc.verificar(pos.barras, pos.hospedeiros, pos.contatos)
-              if o.classe == "C3" and ".BS#" in o.ids[0])
-    assert bs.distancia == pytest.approx(0.015, abs=1e-6)
+    assert _achados(pos) == set()
+    assert _achados(neg) == {("C3", ("L1", "N1")), ("C3", ("L1", "TELA")), ("C2", ("BS", "N1")),
+                             ("C2", ("BS", "TELA"))}
+    n1 = next(o for o in oc.verificar(neg.barras, neg.hospedeiros, neg.contatos)
+              if o.classe == "C3" and o.ids[0].startswith("N1#"))
+    assert n1.distancia == pytest.approx(0.0132, abs=1e-6)
 
 
 def test_tela_da_trelicada_apoiada_nos_banzos(trelicada):
-    """Q61 (ø3,4 a 15 cm): fios de baixo em y (cruzam as vigotas) sobre o banzo superior, −1,8 + 0,3 + 0,17 = −1,33;
-    os de cima encostados neles, −0,99; de face a face das vigas (0,10 a 2,30 em y; 0,10 a 2,90 em x), o primeiro a
-    7,5 cm da face: ⌊2,80/0,15⌋ = 18 fios em y e ⌊2,20/0,15⌋ = 14 em x."""
+    """Q61 (ø3,4 a 15 cm): fios de baixo em y (cruzam as vigotas) sobre o banzo superior, −2,8 + 0,3 + 0,17 = −2,33;
+    os de cima encostados neles, −1,99; de face a face das vigas (0,10 a 2,30 em y; 0,10 a 2,90 em x), o primeiro a
+    7,5 cm da face: ⌊2,80/0,15⌋ = 18 fios em y e ⌊2,20/0,15⌋ = 14 em x. O negativo ø5 apoiado na tela (D-553 item 9):
+    −1,99 + 0,17 + 0,25 = −1,57."""
     _pos, neg = trelicada
     t = [b for b in neg.barras if b.id.startswith("TELA")]
     ty = [b for b in t if "-y#" in b.id]
     tx = [b for b in t if "-x#" in b.id]
     assert (len(ty), len(tx)) == (18, 14)
-    assert _plano(ty[0].pontos) == pytest.approx([0.175, 0.10, -0.0133, 0.175, 2.30, -0.0133], abs=1e-9)
-    assert tx[0].pontos[0][2] == pytest.approx(-0.0099)
+    assert _plano(ty[0].pontos) == pytest.approx([0.175, 0.10, -0.0233, 0.175, 2.30, -0.0233], abs=1e-9)
+    assert tx[0].pontos[0][2] == pytest.approx(-0.0199)
+    n1 = next(b for b in neg.barras if b.id == "N1#1")
+    assert n1.pontos[1][2] == pytest.approx(-0.0157)
 
 
 def test_nervurada_duas_barras_por_nervura_a_mao(nervurada):
@@ -108,10 +113,44 @@ def test_nervurada_duas_barras_por_nervura_a_mao(nervurada):
     assert n1[1].pontos[0][0] == pytest.approx(0.2704)
 
 
-def test_nervurada_positiva_sem_conflito_e_negativa_com_os_achados(nervurada):
-    """Positiva sem conflito grave. Negativa (D-553): a dobra do negativo no vão desce 15 cm dentro da cubeta (C5) e,
-    nos cantos, a dobra de um negativo cruza o de outra direção (C1). A tela de mesa (Q61) fica logo abaixo dos
-    negativos, encostada: sem conflito com eles."""
+def test_nervurada_positiva_e_negativa_sem_conflito(nervurada):
+    """Positiva sem conflito grave. Negativa: sem a dobra no vão (Eng. Rodrigo, 24/11/2026, D-553 item 2) o negativo
+    não desce mais na cubeta (era C5) nem cruza o da outra direção nos cantos (era C1). A tela de mesa (Q61) fica
+    logo abaixo dos negativos, encostada: sem conflito com eles."""
     pos, neg = nervurada
     assert _achados(pos) == set()
-    assert _achados(neg) == {("C5", ("N1",)), ("C1", ("N1", "N1"))}
+    assert _achados(neg) == set()
+
+
+def test_negativo_sem_dobra_no_vao_na_nervurada():
+    """Pedido do Eng. Rodrigo (24/11/2026, D-553 item 2): na treliçada e na nervurada o negativo só dobra na viga; a
+    ponta dentro da laje fica reta. Duas nervuradas 6,00 × 5,00 lado a lado, h = 26, c = 2,5, vigas 20 × 50. À mão:
+    - borda (x0): dobra na viga máx(h − 2c = 21; 15) = 21; reta da face de fora da viga − 3 (x = −0,07) até
+      0,10 + 0,15 × 5,00 = 0,85: 92; C = 21 + 92 = 113 → submúltiplo de 1200 ≥ 113: 120 → reta 99; [21, 99, 0]
+      (com a dobra de 21 no vão seriam 134 → 150, reta 108);
+    - continuidade (x = 6,00): reta de 6 − 0,10 − 0,25 × 5,00 = 4,65 a 7,35: 270 → 300 (1200/4), os 30 a mais
+      divididos: de 4,50 a 7,50; [0, 300, 0]."""
+    from estructo.lajes import dimensionamento as dm
+    from estructo.lajes import processamento as lpr
+    proj, ed, cob = caso_nervurada(lajes=2)
+    l1 = lpr.processar_pavimento(proj, ed, cob.id).lajes[cob.lajes[0].id]
+    borda = next(p for p in l1.armacao.posicoes if p.papel == dm.NEGATIVA_BORDA and p.direcao == "x")
+    cont = next(p for p in l1.armacao.posicoes if p.papel == dm.NEGATIVA_CONTINUIDADE)
+    assert borda.trechos == [21, 99, 0] and cont.trechos == [0, 300, 0]
+    assert _plano(cont.faixas[0].eixo) == pytest.approx([4.5, 2.5, 7.5, 2.5], abs=1e-9)
+
+
+def test_base_pre_moldada_da_vigota(trelicada):
+    """Pedido do Eng. Rodrigo (24/11/2026): a base pré-moldada da vigota (sapata) no 3D. Largura = intereixo − largura
+    de baixo do bloco (D-96): 42 − 30 = 12 cm nesta fôrma de teste (13 no bloco do escritório, 49 − 36); altura do
+    critério `lajes_enchimento_altura_vigota`, 3 cm; de x = 0 a 3,00, embaixo (z de −16 a −13). A nervura moldada no
+    local começa no topo dela, com a largura do trapézio ali: 12 − (12 − 9)·3/12 = 11,25 cm."""
+    pos, _neg = trelicada
+    bases = [h for h in pos.hospedeiros if "-vigota-" in h.id]
+    assert len(bases) == 5 and all(h.papel == oc.PRE_MOLDADO for h in bases)
+    b = bases[0]
+    assert _plano(sorted(b.contorno)) == pytest.approx(
+        _plano(sorted(((-0.06, -0.16), (0.06, -0.16), (0.06, -0.13), (-0.06, -0.13)))), abs=1e-9)
+    assert (b.comprimento, b.origem) == (pytest.approx(3.0), pytest.approx((0.0, 0.21, 0.0)))
+    n = next(h for h in pos.hospedeiros if h.id.endswith("nervura-1"))
+    assert sorted(n.contorno)[0] == pytest.approx((-0.05625, -0.13))

@@ -12,4 +12,16 @@
 - Achados (D-553): banzo superior da TR12 a 1,5 cm do topo; dobra do negativo no enchimento; cruzamento dos
   negativos nos cantos da nervurada.
 - Testes: `tests/test_armadura_3d_laje_nervurada.py`. Capturas: `docs/capturas/P.4e3d2d-*.png`.
-- AGUARDA VALIDAÇÃO: ok visual, opções da D-553 e a correção do item 8.
+- AGUARDA VALIDAÇÃO: ok visual (D-553 itens 1, 2 e 8 decididos em 24/11).
+
+### 24/11/2026 13h30 UTC — ajustes pedidos pelo Eng. Rodrigo
+
+- Base pré-moldada da vigota (13 × 3) no 3D, peça própria (`ocorrencias.PRE_MOLDADO`, cinza mais escuro); a nervura
+  moldada no local começa no topo dela.
+- D-553 item 1 (opção A): banzos inferiores no cobrimento de fábrica (critério novo `lajes_trelicada_cobrimento_vigota`,
+  1,5 cm), só no 3D; o C3 das barras dentro da peça pré-moldada usa esse cobrimento.
+- D-553 item 2b: negativo da treliçada e da nervurada sem dobra no vão (só a dobra na viga de borda; continuidade reta),
+  no detalhe e no 3D (`armacao.armar(negativo_dobra_no_vao=False)`, `armar_continuidade(dobra_no_vao=False)`).
+- D-553 item 9 (hipótese): na treliçada os negativos apoiam na tela.
+- Item 8 (oráculo da maciça, −0,06685) aprovado.
+- Pendência: ok visual.

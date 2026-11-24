@@ -110,7 +110,8 @@ def submultiplo_usina(c_cm: int, minimo_cm: int = 100, barra_cm: int = 1200) -> 
 
 
 def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_submultiplo: bool = True,
-          negativo_minimo_cm: int = 100, negativo_dobra_viga_cm: int = 15) -> ArmacaoLaje:
+          negativo_minimo_cm: int = 100, negativo_dobra_viga_cm: int = 15,
+          negativo_dobra_no_vao: bool = True) -> ArmacaoLaje:
     painel, par = dim.painel, dim.parametros
     h, c = painel.h, par.cobrimento
     arm = ArmacaoLaje(painel, dim)
@@ -168,8 +169,12 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
             # a dobra que entra na viga fica com pelo menos `negativo_dobra_viga_cm` (critério do escritório, Eng.
             # Rodrigo, 22/11/2026: «pelo menos 15 cm»); a da ponta dentro da laje fica com h − 2c
             dobra_viga = max(dobra, int(negativo_dobra_viga_cm))
+            # treliçada e nervurada (Eng. Rodrigo, 24/11/2026, D-553 item 2): a ponta dentro da laje fica reta, sem
+            # dobra (ela desceria no enchimento ou na cubeta); só a dobra da viga de borda
+            dobra_vao = dobra if negativo_dobra_no_vao else 0
             if negativo_submultiplo:           # a reta cresce para dentro da laje até o C submúltiplo de 1200 cm
-                reta += submultiplo_usina(dobra + dobra_viga + reta, negativo_minimo_cm) - (dobra + dobra_viga + reta)
+                total = dobra_vao + dobra_viga + reta
+                reta += submultiplo_usina(total, negativo_minimo_cm) - total
             if lado in ("x0", "y0"):
                 b = a + reta / 100
             else:
@@ -180,7 +185,7 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
             faixa.chave = lado
             # [dobra na viga, reta, dobra na laje]; a planta vira a barra conforme o lado (as quatro bordas iguais
             # continuam com uma marca só)
-            trechos = [dobra_viga, reta, dobra]
+            trechos = [dobra_viga, reta, dobra_vao]
         soltas.append(PosicaoLaje(0, cam.papel, cam.face, d, cam.bitola, cam.espacamento, trechos, [faixa]))
     # marcas: iguais (face, bitola, espaçamento, trechos) dividem a marca
     for p in soltas:
@@ -206,13 +211,15 @@ def avisos_corte_dobra(posicoes) -> list:
 
 
 def armar_continuidade(pa, lado_a: str, pb, cam, cobrimento: float, negativo_submultiplo: bool = True,
-                       negativo_minimo_cm: int = 100, fracao_vao: float = 0.25) -> PosicaoLaje:
+                       negativo_minimo_cm: int = 100, fracao_vao: float = 0.25,
+                       dobra_no_vao: bool = True) -> PosicaoLaje:
     """A barra do negativo de continuidade sobre a viga do lado `lado_a` de `pa` (com `pb` do outro lado), fatia 3
     (22/11/2026):
     - reta da face da viga até `fracao_vao` × o maior dos menores vãos das duas lajes além de cada face (critério
       `lajes_negativo_continuidade_fracao`, padrão 0,25: Carvalho e Figueiredo Filho, 4ª ed., 2014, item 3.11;
       a NBR 6118:2023 19.3.3.3 remete ao diagrama, hipótese da D-443);
     - as duas pontas dobradas para baixo, até o cobrimento de baixo de cada laje (h − 2c);
+      treliçada e nervurada (`dobra_no_vao` falso, Eng. Rodrigo, 24/11/2026, D-553 item 2): as duas pontas retas;
     - C submúltiplo de 1200 cm (D-441): a reta cresce igualmente para os dois lados;
     - distribuída no vão livre do lado, como o negativo de borda."""
     d = cam.direcao
@@ -220,7 +227,7 @@ def armar_continuidade(pa, lado_a: str, pb, cam, cobrimento: float, negativo_sub
     b = pa.apoios[lado_a].b
     ext = fracao_vao * max(pa.lx, pb.lx)
     menor, maior = (pa, pb) if lado_a in ("x1", "y1") else (pb, pa)       # a laje de coordenada menor primeiro
-    d0, d1 = _cm(menor.h - 2 * cobrimento), _cm(maior.h - 2 * cobrimento)
+    d0, d1 = (_cm(menor.h - 2 * cobrimento), _cm(maior.h - 2 * cobrimento)) if dobra_no_vao else (0, 0)
     a, z = e - b / 2 - ext, e + b / 2 + ext
     reta = _cm(z - a)
     if negativo_submultiplo:

@@ -181,6 +181,7 @@ DMAX_PADRAO = 19.0             # mm, dimensão máxima do agregado graúdo (brit
 # P.4e3d2d (D-553): enchimento da laje nervurada ou treliçada (EPS, lajota, cubeta): não é concreto (a barra dentro dele
 # está fora do concreto), mas a face do concreto encostada nele não é face externa para o cobrimento
 ENCHIMENTO = "enchimento"
+PRE_MOLDADO = "pre_moldado"    # P.4e3d2d: base da vigota treliçada (concreto de fábrica)
 
 
 def _concreto(hospedeiros) -> list:
@@ -303,19 +304,22 @@ def cobrimentos(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> list[
                             cob = max(cob, _ponta_a_arestas(ps, _eixo(c), c.raio, borda, d + c.raio))
                         sentido = _sentido(pf, ps) if d > 1e-9 else tuple(-x for x in f.normal)
                         _guardar(menor, envm, h.id, cob, cob - extra * fator, ps, sentido)
+        # P.4e3d2d (D-553 item 1): a barra de uma peça pré-moldada (dentro dela) vale com o cobrimento de fábrica
+        pm = [h.cobrimento for h in hospedeiros if getattr(h, "papel", "") == PRE_MOLDADO and h.id in menor]
         for h in hospedeiros:
             if h.id not in menor:
                 continue
+            nominal = min([h.cobrimento, *pm])
             cob, ponto, sentido = menor[h.id]
-            if cob < h.cobrimento - TOL:
+            if cob < nominal - TOL:
                 sev, valor, nota = "grave", cob, "."
-            elif envm[h.id][0] < h.cobrimento - TOL:
+            elif envm[h.id][0] < nominal - TOL:
                 (valor, ponto, sentido), sev, nota = envm[h.id], "leve", " (com o diâmetro envolvente)."
             else:
                 continue
-            saida.append(Ocorrencia("C3", sev, (b.id, h.id), ponto, valor, h.cobrimento,
+            saida.append(Ocorrencia("C3", sev, (b.id, h.id), ponto, valor, nominal,
                                     f"{b.id} em {h.id}: cobrimento {valor * 1000:.1f} mm < "
-                                    f"{h.cobrimento * 1000:.0f} mm{nota}", b.id, sentido))
+                                    f"{nominal * 1000:.0f} mm{nota}", b.id, sentido))
     return saida
 
 
@@ -473,7 +477,7 @@ def concretagem(barras, hospedeiros, vibrador: float = VIBRADOR) -> list[Ocorren
     saida = []
     cos1 = math.cos(math.radians(1.0))
     for h in hospedeiros:
-        if not _horizontal(h) or getattr(h, "papel", "") in ("laje", ENCHIMENTO):    # lajes: D-152
+        if not _horizontal(h) or getattr(h, "papel", "") in ("laje", ENCHIMENTO, PRE_MOLDADO):  # lajes: D-152
             continue
         ih, iv = _eixos_secao(h)
         w = h.base[2]

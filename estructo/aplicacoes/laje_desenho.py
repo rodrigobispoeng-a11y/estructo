@@ -581,6 +581,7 @@ def _nervuras_3d(lp, edificio, tipo: str) -> dict:
     """P.4e3d2d: a capa, as nervuras (trapézio da fôrma: largura embaixo e em cima, ao longo de cada alinhamento), as
     faixas maciças entre as vigas e os enchimentos e, na treliçada, as vigotas (treliça e adicional de cada uma)."""
     from estructo.lajes import nervurada as nv
+    from estructo.modelo.enchimentos import base_da_vigota
     from estructo.modelo.formas_nervura import secao_da_nervura
     p = lp.painel
     laje = next((x for pav in (getattr(edificio, "pavimentos", None) or ()) for x in pav.lajes if x.id == lp.laje_id),
@@ -607,6 +608,7 @@ def _nervuras_3d(lp, edificio, tipo: str) -> dict:
                     linhas.append({"d": d, "coord": float(coord), "a": a, "b": b, "inf": sec.bw_inferior,
                                    "sup": sec.bw_superior})
                     vigotas.append({"tipo": t.nome, "d": d, "coord": float(coord), "a": a, "b": b,
+                                    "base": float(base_da_vigota(nerv.forma)),
                                     "trelica": t.trelica, "adicional": list(t.adicional),
                                     "prolongamento": t.prolongamento})
         else:
@@ -822,10 +824,18 @@ def documentos(projeto, edificio, grelhas=None) -> tuple[list, list[str]]:
         telas = {lp.laje_id: tela for lp in trel} if trel else {}
         telas.update({lp.laje_id: lp.nervurada.mesa_dim.tela for lp in mesa
                       if lp.nervurada.mesa_dim is not None and lp.nervurada.mesa_dim.tela})
+        # a base pré-moldada da vigota (sapata, padrão 13 × 3 cm do Eng. Rodrigo): a altura do critério
+        alt_base = float(cr.valor_efetivo("lajes_enchimento_altura_vigota", crit, edificio.norma, edificio=edificio.id,
+                                          pavimento=pav.id).valor)
+        c_fab = float(cr.valor_efetivo("lajes_trelicada_cobrimento_vigota", crit, edificio.norma, edificio=edificio.id,
+                                       pavimento=pav.id).valor)
         for doc in do_pav:
             for l3 in (doc.aplicacao or {}).get("lajes_3d") or ():
                 if l3["id"] in telas:
                     l3["tela"] = telas[l3["id"]]
+                if l3.get("vigotas"):
+                    l3["altura_base_vigota"] = alt_base
+                    l3["cobrimento_vigota"] = c_fab
             doc.pavimento_id = pav.id
             docs.append(doc)
     return docs, avisos

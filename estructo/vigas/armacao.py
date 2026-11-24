@@ -128,6 +128,9 @@ class ParametrosArmacao:
     # escolha do editor de armaduras (D-413, `Viga.tipo_estribo`): «Automático», «Normal», «Fechado», «Aberto», «Em C»
     tipo_estribo: str = "Automático"
     phi_min_vertices: float = 10.0
+    # bitolas para trocar a φ por menores de área equivalente (D-412): as da NBR 7480 do VigaCalc restritas às
+    # disponíveis do escritório (`processamento.parametros_armacao`, otimização item 6)
+    bitolas: tuple[float, ...] = pm.BITOLAS_MM
 
 
 # ---------------------------------------------------------------- ancoragem (armacao.py do VigaCalc)
@@ -952,7 +955,7 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
         if ramos <= 2 or not par.barra_nos_vertices:
             return com(phi, 2)
         opcoes = []
-        for phi_ in [x for x in pm.BITOLAS_MM if par.phi_min_vertices - 1e-9 <= x <= phi + 1e-9]:
+        for phi_ in [x for x in par.bitolas if par.phi_min_vertices - 1e-9 <= x <= phi + 1e-9]:
             try:
                 nb, arr, m_rd, _f = com(phi_, ramos)
             except dt.ErroDetalhamento:

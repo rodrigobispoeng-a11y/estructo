@@ -20,6 +20,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from estructo.concreto import ancoragem as anc
 from estructo.lajes import dimensionamento as dm
 
 BITOLAS_NERVURA = (8.0, 10.0, 12.5, 16.0)      # mm, barras de baixo (2 por nervura)
@@ -93,7 +94,7 @@ def armar_nervura(b: float, h: float, comprimento: float, md_pos: float, md_neg:
     # cortante sem estribos (19.4.1): τRd = 0,25·fctd, fctd = 0,7·0,3·fck^(2/3)/γc (8.2.5), k = |1,6 − d| ≥ 1 (barras
     # de baixo de apoio a apoio), ρ1 = As1/(bw·d) ≤ 0,02, VRd1 = τRd·k·(1,2 + 40ρ1)·bw·d
     d = h - d_linha
-    fctd = 0.7 * 0.3 * min(fck, 50.0) ** (2.0 / 3.0) / 1.4
+    fctd = anc.fctd(min(fck, 50.0))               # `concreto.ancoragem` (otimização, item 5)
     rho1 = min(a.n_inf * dm.area_barra(a.phi_inf) * 1e-4 / (b * d), 0.02)
     a.vrd1 = 0.25 * fctd * 1000.0 * max(1.0, 1.6 - d) * (1.2 + 40 * rho1) * b * d
     if vd > a.vrd1 + 1e-9:

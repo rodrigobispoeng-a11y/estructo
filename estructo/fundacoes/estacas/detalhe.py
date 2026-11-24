@@ -56,8 +56,11 @@ class Estaca:
     fck: float | None = None        # None = fck mínimo do tipo (NBR 6122:2022, tabela 4)
 
 
-def dimensionar(e: Estaca, par: pm.Parametros | None = None):
-    """(resultado, verificação da armadura, parâmetros) do FundaCalc. ValueError se nenhum arranjo atende."""
+def dimensionar(e: Estaca, par: pm.Parametros | None = None, disponiveis=None):
+    """(resultado, verificação da armadura, parâmetros) do FundaCalc. ValueError se nenhum arranjo atende.
+    `disponiveis`: bitolas do escritório (`ferros.bitolas_disponiveis`); as longitudinais do FundaCalc ficam restritas
+    a elas (otimização, item 6)."""
+    from estructo.desenho import ferros
     if e.tipo not in TIPO_DO_NOME:
         raise ValueError(f"tipo de estaca sem detalhe pelo FundaCalc: {e.tipo}")
     par = par or pm.Parametros()
@@ -70,7 +73,8 @@ def dimensionar(e: Estaca, par: pm.Parametros | None = None):
     res = calc.Resultado(estaca, geo, [], None, None, est, None, est.padm, est.padm, "estrutural", None, 0.0,
                          tracao, avisos)
     cargas = arm.Cargas(fz=e.carga)
-    a = arm.armadura_minima(res, arm.Armadura(), par, cargas)
+    a = arm.armadura_minima(res, arm.Armadura(), par, cargas,
+                            bitolas=ferros.filtrar(arm.BITOLAS_LONGITUDINAIS, disponiveis))
     if a is None:
         raise ValueError(f"estaca Ø{e.diametro * 100:g}: nenhum arranjo de armadura atende (FundaCalc)")
     ra = arm.verificar(res, a, par, cargas)
@@ -93,7 +97,7 @@ def pecas(res, ra, qtd: int = 1) -> list[tuple[int, float, int, int]]:
 
 
 def documento(e: Estaca, qtd: int = 1, nome: str | None = None, par: pm.Parametros | None = None,
-              escala: int = dx.ESCALA_PADRAO):
+              escala: int = dx.ESCALA_PADRAO, disponiveis=None):
     """`DocumentoDesenho` do detalhe da estaca, exatamente o DXF do FundaCalc (sem a tabela de aço dele)."""
     import io
 
@@ -102,7 +106,7 @@ def documento(e: Estaca, qtd: int = 1, nome: str | None = None, par: pm.Parametr
     from estructo.desenho import documento as dd
     from estructo.desenho import importar_dxf_detalhe as imp
     from estructo.desenho.ferro_desenho import Ferro
-    res, ra, par = dimensionar(e, par)
+    res, ra, par = dimensionar(e, par, disponiveis)
     dados = dx.gerar_dxf(res, ra, par, qtd, "", escala, com_tabelas=False)
     fonte = ezdxf.read(io.StringIO(dados.decode("utf-8") if isinstance(dados, bytes) else dados))
     nome = nome or f"Estacas Ø{e.diametro * 100:g}"

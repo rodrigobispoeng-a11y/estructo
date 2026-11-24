@@ -166,9 +166,8 @@ def arranjo_do_bloco(dims: list[dict], s_estacas: float, phi_inf: float, phi_sup
 
 
 def _bitolas_do_escritorio(projeto) -> tuple[float, ...]:
-    from estructo import criterios as cr
-    crit = getattr(projeto, "criterios", None) or []
-    return tuple(float(b) for b in cr.valor_efetivo("bitolas_disponiveis", crit, "").valor)
+    from estructo.desenho import ferros
+    return ferros.bitolas_disponiveis(projeto, "")
 
 
 ETAPA_GLOBAL = "Modelo global (envoltória das etapas)"

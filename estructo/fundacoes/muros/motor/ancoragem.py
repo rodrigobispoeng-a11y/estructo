@@ -36,6 +36,7 @@ Hipóteses e escolhas: docs/DUVIDAS.md D-36.
 """
 import math
 
+from estructo.concreto import ancoragem as _anc
 from estructo.fundacoes.muros.motor import armadura as _AR
 from estructo.fundacoes.muros.motor import dimensionamento as _D
 from estructo.fundacoes.muros.motor import esforcos as _ES
@@ -99,7 +100,7 @@ def eta2(boa=True):
 
 def eta3(phi_mm):
     """NBR 6118:2026, 9.3.2.1: η3 = 1,0 (Ø < 32 mm) ou (132 − Ø)/100 (Ø ≥ 32 mm)."""
-    return 1. if phi_mm < 32. else (132. - phi_mm) / 100.
+    return _anc.eta3(phi_mm)
 
 
 def fbd(fck, gamma_c, fyk, phi_mm, boa=True):

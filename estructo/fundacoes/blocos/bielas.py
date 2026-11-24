@@ -48,6 +48,7 @@ from scipy.optimize import linprog, minimize
 from scipy.spatial import ConvexHull, Delaunay
 
 from estructo.fundacoes.blocos.contrato import Bloco, Carregamento
+from estructo.normas import materiais_6118 as mt
 from estructo.fundacoes.blocos.geometria import dividir_secao, integrais, recortar
 from estructo.fundacoes.blocos.reacoes import ForaDoDominio, ResultadoReacoes, rigido_6gl
 
@@ -71,7 +72,7 @@ def limites_nos(fck: float, gama_c: float = GAMA_C) -> dict:
 
 def modulo_ecs(fck: float) -> float:
     """Ecs em kPa (NBR 6118:2023, 8.2.8, agregado granítico αE = 1,0): Eci = 5600·√fck; αi = 0,8 + 0,2·fck/80 ≤ 1."""
-    return min(1.0, 0.8 + 0.2 * fck / 80.0) * 5600.0 * math.sqrt(fck) * 1000.0
+    return mt.ecs(fck) * 1000.0                     # `normas.materiais_6118` (otimização, item 5)
 
 
 # ----------------------------------------------------------------------------------------------------- B1 Blévot

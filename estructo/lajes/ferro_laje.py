@@ -220,3 +220,37 @@ def unir(fa, fb):
     else:                                            # fb à esquerda
         novo = pb_ord[:ib + 1] + pa[ia + 1:]
     return _limpo(fa, novo, bitola=max(fa.bitola, fb.bitola))
+
+
+# --- cota da ponta do ferro (D-516, 24/11/2026; TQS: Armaduras › Alterar dados › Cotagem da ponta do ferro) ---------
+AFASTAMENTO_COTA_MM = 6.0          # mm de papel entre o ferro e a linha da cota da ponta
+
+
+def ponta_mais_proxima(f, ponto):
+    """A ponta do trecho reto do ferro mais perto de `ponto` e a direção do reto (unitária, de dentro para a ponta)."""
+    pts = [tuple(map(float, p)) for p in f.pontos]
+    i = _reto(pts)
+    a, b = pts[i], pts[i + 1]
+    L = math.dist(a, b)
+    if math.dist(a, ponto) <= math.dist(b, ponto):
+        return a, ((a[0] - b[0]) / L, (a[1] - b[1]) / L)
+    return b, ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+
+
+def cota_da_ponta(f, ponto_no_ferro, referencia, escala: int):
+    """A cota alinhada da ponta do trecho reto (a mais perto do clique) até a referência (a face do apoio, um eixo),
+    medida na direção do reto: o segundo ponto é a projeção da referência na linha do ferro. A linha da cota fica
+    `AFASTAMENTO_COTA_MM` ao lado do ferro, do lado da referência. ValueError se a referência cai na ponta."""
+    from estructo.modelo.elementos import DesenhoPlanta
+    p, u = ponta_mais_proxima(f, ponto_no_ferro)
+    t = (referencia[0] - p[0]) * u[0] + (referencia[1] - p[1]) * u[1]
+    if abs(t) < 1e-4:
+        raise ValueError("a referência está na ponta do ferro")
+    q = (p[0] + u[0] * t, p[1] + u[1] * t)
+    n = (-u[1], u[0])
+    lado = (referencia[0] - p[0]) * n[0] + (referencia[1] - p[1]) * n[1]
+    if lado < 0:
+        n = (-n[0], -n[1])
+    d = AFASTAMENTO_COTA_MM / 1000 * escala
+    meio = ((p[0] + q[0]) / 2 + n[0] * d, (p[1] + q[1]) / 2 + n[1] * d)
+    return DesenhoPlanta(tipo="Cota alinhada", pontos=[p, q, meio])

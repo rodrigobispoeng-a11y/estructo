@@ -36,7 +36,8 @@ PROTENSAO_DO_ID = {"prot_eixo": "Eixo", "prot_secao": "Seção", "prot_cota": "C
                    "prot_elevacao": "Elevação do cabo", "prot_trecho": "Trecho reto do cabo"}
 FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()},"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "tag_ferro": "Tag do ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "dividir_ferro": "Dividir ferro", "unir_ferros": "Unir ferros", "circulo": "Círculo",
                     "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
-                    "espelhar": "Espelhar", "escalar": "Escalar", "estender": "Estender", "ferro_reto": "Ferro reto", "estribo": "Estribo",
+                    "espelhar": "Espelhar", "escalar": "Escalar", "estender": "Estender", "cotar_ponta": "Cotar ponta do ferro",
+                    "ferro_reto": "Ferro reto", "estribo": "Estribo",
                     "grampo": "Grampo", "ferro_generico": "Ferro genérico", "faixa": "Faixa",
                     "tabela_ferros": "Tabela de ferros", "resumo_aco": "Resumo de aço",
                     # anotações do modelador no editor (pedido do Eng. Rodrigo, 23/11/2026)
@@ -131,7 +132,8 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                                       p("direcao_x", "Barras em x", "direcao_x"),
                                       p("direcao_y", "Barras em y", "direcao_y"))),
            # ferramentas de armadura da planta de lajes (22/11/2026): dividir (com traspasse) e unir barras alinhadas
-           GrupoRibbon("Barras", (g("dividir_ferro", "Dividir ferro", "dividir_ferro"),
+           GrupoRibbon("Barras", (g("cotar_ponta", "Cotar ponta", "cota_alinhada"),     # D-516 (24/11/2026)
+                                  g("dividir_ferro", "Dividir ferro", "dividir_ferro"),
                                   g("unir_ferros", "Unir ferros", "unir_ferros"))),
            GrupoRibbon("Faixas", (g("explodir_faixa", "Explodir", "explodir_faixa"),
                                   g("juntar_faixas", "Juntar faixas", "juntar_faixas"),
@@ -1583,6 +1585,9 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                 self.accept()
             return True
         feito = self.vista.comando_documento(cd.editar_forma_ferro, ident, **valores)
+        if feito and valores.get("cotar_ponta") is False and cd.cotas_da_ponta(self.vista.doc, ident):
+            # «Cotar ponta do ferro» desmarcado: as cotas da ponta saem (D-516; ligar é pela ferramenta, como o TQS)
+            self.vista.comando_documento(cd.descotar_ponta, ident)
         if feito:
             self.mensagem.setText(f"N{valores.get('marca', o.ferro.marca)}: ferro alterado")
         return feito

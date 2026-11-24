@@ -636,7 +636,7 @@ def _quantidade_escritorio(f: Ferro) -> str:
 def texto_faixa_escritorio(f: Ferro) -> str:
     from estructo.desenho.ferros import texto_bitola
     fx = faixa_de(f)
-    s = "NERV" if f.por_nervura else texto_bitola(fx.espacamento * 100)
+    s = "NERV" if por_nervura(f) else texto_bitola(fx.espacamento * 100)
     return f"{_quantidade_escritorio(f)} N{f.marca} C/{s}"
 
 
@@ -653,8 +653,27 @@ def comprimento_cm(f: Ferro, convencao: str = "externas") -> int:
     """C do ferro em cm inteiros: o declarado pela aplicação (`Ferro.comprimento_cm`) ou o da convenção, com o meio
     centímetro subindo (D-139)."""
     if f.comprimento_cm is not None:
-        return int(f.comprimento_cm)
-    return math.floor(br.comprimento(barra_real(f), convencao) * 100 + 0.5)
+        c = int(f.comprimento_cm)
+    else:
+        c = math.floor(br.comprimento(barra_real(f), convencao) * 100 + 0.5)
+    return com_alternancia(c, getattr(f, "alternancia", 0.0))
+
+
+def com_alternancia(c_cm: int, fator: float) -> int:
+    """Fator de alternância do ferro de laje (D-516, como o TQS: o fator é a fração tirada do comprimento, 0,15 →
+    barra de 0,85·C, para acompanhar o diagrama de momentos que não é retangular); 0 = sem alternância. Arredonda
+    para cima, a favor da segurança."""
+    fator = float(fator or 0.0)
+    if fator <= 0.0:
+        return int(c_cm)
+    if fator >= 1.0:
+        raise ValueError("o fator de alternância deve ser menor que 1")
+    return int(math.ceil(c_cm * (1.0 - fator) - 1e-9))
+
+
+def por_nervura(f) -> bool:
+    """«Ferro em nervura» da janela da laje (D-516, como o C/NERV do TQS) ou o ferro da nervurada (D-500)."""
+    return bool(getattr(f, "por_nervura", False) or getattr(f, "nervura", False))
 
 
 def texto_chamada(f: Ferro, convencao: str = "externas", formato: str = "") -> str:
@@ -670,7 +689,7 @@ def texto_chamada(f: Ferro, convencao: str = "externas", formato: str = "") -> s
         s = f" C/{texto_bitola(fx.espacamento * 100)}" if fx is not None else ""
         if fx is None and f.espacamento_chamada:        # sem faixa (distribuição da escada, rotina D-541)
             s = f" C/{texto_bitola(f.espacamento_chamada * 100)}"
-        if fx is not None and f.por_nervura:
+        if fx is not None and por_nervura(f):
             s = " C/NERV"
         cc = "VAR" if getattr(f, "comprimento_variavel", False) else f"{c:d}"
         extra = f" {f.texto_adicional.strip()}" if getattr(f, "texto_adicional", "").strip() else ""

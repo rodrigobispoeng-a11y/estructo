@@ -291,7 +291,7 @@ class _Duas(bd._Desenho):
         pts = bd._u(reto, perna, para_cima)
         base = 0.0 if para_cima else -perna            # a linha mais baixa do croqui
         f.objetos.append(dd.ObjetoDesenho(nivel=bd.N_FERRO, ferro=Ferro(ponta_faixa="seta", 
-            pontos=pts, bitola=peca.bitola, aco="50A", marca=peca.marca, faixa=faixa,
+            pontos=pts, bitola=peca.bitola, aco=bd.aco_da_bitola(peca.bitola), marca=peca.marca, faixa=faixa,
             quantidade=1 if faixa else peca.quantidade, comprimento_cm=peca.comprimento_cm,
             arcos=None if arredondado else [], chamada=[reto / 2.0, -CHAMADA_U_MM * f.mm],    # medida do reto (BE25)
            
@@ -342,7 +342,7 @@ def _croqui_fechado(f, peca: ar.Peca, faixa, inclinar: str = "esquerda") -> list
     else:
         pts = [(-a + ph, h - d), (-a, h - d), (0.0, 0.0), (b, 0.0), (b, h), (0.0, h), (0.0, h - pv)]
     f.objetos.append(dd.ObjetoDesenho(nivel=bd.N_FERRO, ferro=Ferro(ponta_faixa="seta",
-        pontos=pts, bitola=peca.bitola, aco="50A" if peca.bitola >= 6.3 else "60A", uso="estribo", fechada=False,
+        pontos=pts, bitola=peca.bitola, aco=bd.aco_da_bitola(peca.bitola) if peca.bitola >= 6.3 else "60A", uso="estribo", fechada=False,
         arcos=[], marca=peca.marca, quantidade=1 if faixa else peca.quantidade, tipo="estribo",
         comprimento_cm=peca.comprimento_cm, faixa=faixa, esquematico=True,
         chamada=[b / 2.0, -CHAMADA_FECHADO_MM * f.mm], chamada_uma_linha=True)))

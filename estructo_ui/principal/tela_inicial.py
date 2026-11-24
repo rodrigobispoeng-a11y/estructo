@@ -877,14 +877,24 @@ class TelaInicialMixin:
         return True
 
     def liberar_armadura_tqs(self, edificio, doc) -> bool:
-        """«Liberar armadura do TQS» do editor (T.5N2b, 24/11/2026): apaga a armadura importada da viga (comando
-        `alterar`, com desfazer) e refaz o detalhe pelo cálculo do Estructo."""
+        """«Liberar armadura do TQS» do editor (T.5N2b e T.5N3d, 24/11/2026): apaga a armadura importada do elemento
+        do detalhe (viga, pilar e bloco pelo comando `alterar`; a face das lajes no pavimento), com desfazer, e refaz o
+        detalhe pelo cálculo do Estructo."""
         from estructo.modelo import comandos as cm
-        viga_id = (doc.aplicacao or {}).get("viga_id") if isinstance(doc.aplicacao, dict) else None
-        viga = next((v for p in edificio.pavimentos for v in p.vigas if v.id == viga_id), None)
-        if viga is None or not viga.armadura_tqs:
+        from estructo.tqs.trava import armadura_do_detalhe, lajes_sem_a_face
+        achada = armadura_do_detalhe(edificio, doc)
+        if achada is None:
             return False
-        if not self._executar_dominio(cm.alterar(edificio, viga.id, armadura_tqs={})):
+        if achada.tipo == "laje":
+            from estructo_ui.desfazer import AlterarValor
+            pav = achada.pavimento
+
+            def escrever(valor, pav=pav):
+                pav.armadura_lajes_tqs = valor
+            self.pilha_desfazer.push(AlterarValor(f"Liberar armadura do TQS ({pav.nome})", f"lajes_tqs:{pav.id}",
+                                                  lambda pav=pav: dict(pav.armadura_lajes_tqs), escrever,
+                                                  lajes_sem_a_face(pav, achada.face)))
+        elif not self._executar_dominio(cm.alterar(edificio, achada.elemento.id, armadura_tqs={})):
             return False
         return self.refazer_detalhe_pelo_calculo(doc.id)
 

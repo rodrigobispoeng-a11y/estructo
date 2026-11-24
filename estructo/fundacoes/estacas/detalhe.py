@@ -56,6 +56,15 @@ class Estaca:
     fck: float | None = None        # None = fck mínimo do tipo (NBR 6122:2022, tabela 4)
 
 
+def _aco_da_bitola(aco: str, phi: float) -> str:
+    """O aço da estaca para as bitolas dele; a que só existe em CA-60 (o ø5 do estribo helicoidal, NBR 7480 Tabela B.1)
+    vai como 60A, como o bloco faz na tabela (`ArmacaoBloco.posicoes`)."""
+    from estructo.desenho.ferros import BITOLAS
+    if aco in BITOLAS and not any(abs(phi - b) < 1e-6 for b in BITOLAS[aco]):
+        return "60A"
+    return aco
+
+
 def dimensionar(e: Estaca, par: pm.Parametros | None = None, disponiveis=None):
     """(resultado, verificação da armadura, parâmetros) do FundaCalc. ValueError se nenhum arranjo atende.
     `disponiveis`: bitolas do escritório (`ferros.bitolas_disponiveis`); as longitudinais do FundaCalc ficam restritas
@@ -124,7 +133,7 @@ def documento(e: Estaca, qtd: int = 1, nome: str | None = None, par: pm.Parametr
     aco = f"{par.tipos[res.estaca.tipo]['fyk'] / 10:g}A"
     for marca, phi, q, c in pecas(res, ra, qtd):
         objetos.append(dd.ObjetoDesenho(N_RELACAO, ferro=Ferro(
-            pontos=[(0.0, 0.0), (c / 100.0, 0.0)], bitola=phi, aco=aco, marca=marca, quantidade=q,
+            pontos=[(0.0, 0.0), (c / 100.0, 0.0)], bitola=phi, aco=_aco_da_bitola(aco, phi), marca=marca, quantidade=q,
             comprimento_cm=c, esquematico=True, so_relacao=True), conjunto=f"N{marca}"))
     lista = [dd.NivelDesenho(n, niveis[n]) for n in sorted(niveis)]
     lista.append(dd.NivelDesenho(N_RELACAO, NOME_RELACAO, visivel=False))

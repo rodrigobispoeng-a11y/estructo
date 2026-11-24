@@ -566,7 +566,7 @@ class _Maior(bd._Desenho):
         n0 = len(f.objetos)
         perna, reto = peca.trechos[0] / 100.0, peca.trechos[1] / 100.0
         f.objetos.append(dd.ObjetoDesenho(nivel=bd.N_FERRO, ferro=Ferro(
-            ponta_faixa="seta", pontos=bd._u(reto, perna, True), bitola=peca.bitola, aco="50A", marca=peca.marca,
+            ponta_faixa="seta", pontos=bd._u(reto, perna, True), bitola=peca.bitola, aco=bd.aco_da_bitola(peca.bitola), marca=peca.marca,
             faixa=faixa, quantidade=1 if faixa else quantidade, grupos=grupos, comprimento_cm=peca.comprimento_cm,
             arcos=None if arredondado else [], chamada=[reto / 2.0, -b2.CHAMADA_U_MM * mm], chamada_uma_linha=True)))
         f.texto(bd.N_COTA, str(peca.trechos[1]), (reto / 2.0, b2.MEDIDA_MM * mm))

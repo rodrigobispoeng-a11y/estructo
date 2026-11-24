@@ -162,3 +162,16 @@ def test_bloco_importado_sai_com_os_numeros_do_tqs(tmp_path):
     assert [p.marca for p in arm.pecas] == [1, 2, 3, 4]
     lido = arq.abrir(arq.salvar(Projeto(obra=Obra("x"), edificios=[e]), tmp_path / ("obra" + arq.EXTENSAO)))
     assert next(b for b in lido.edificios[0].pavimentos[0].blocos if b.nome == "B1").armadura_tqs == DADOS
+
+
+def test_malha_de_5_mm_do_tqs_vai_como_ca60_no_desenho():
+    """B6 e B9 do Mod-Padrão: malha y «10 ø5» do TQS. O ø5 só existe em CA-60 (NBR 7480); com 50A a validação recusava o
+    «Detalhar» de todo o edifício («ø 5.0 não é bitola nominal do 50A»)."""
+    from estructo.aplicacoes import bloco_poligonal_desenho as bp
+    from estructo.desenho import ferros
+    dados = {**DADOS_3, "ferros": [dict(f, phi=5.0) if f["n"] == 4 else f for f in DADOS_3["ferros"]]}
+    c = _contrato(3)
+    arm, _ = tb.armacao_importada(c, dados, base=_base(c))
+    fs = [o.ferro for o in bp.documento(c, arm).objetos if o.ferro is not None]
+    assert {f.aco for f in fs if f.bitola == 5.0} == {"60A"}
+    assert all(any(abs(f.bitola - b) < 1e-6 for b in ferros.BITOLAS[f.aco]) for f in fs)

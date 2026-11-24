@@ -554,7 +554,10 @@ ETAPAS: tuple[Etapa, ...] = (
                                                                _g("bim.bcf", "BCF", "bcf",
                                                                   palavras=("conflitos", "coordenação")))),)),
         AbaRibbon("TQS", (GrupoRibbon("TQS", (_g("bim.importar_tqs", "Importar do TQS", "importar_tqs",
-                                              palavras=("G04T", "baseline")),)),)),
+                                              palavras=("G04T", "baseline")),
+                                           # T.5N2c (24/11/2026): armadura do TQS × armação calculada pelo Estructo
+                                           _g("bim.conferir_tqs", "Conferir com o Estructo", "importar_tqs",
+                                              palavras=("TQS", "armadura", "peso de aço", "comparar")))),)),
         # N.2 (PLANEJAMENTO 15.4, pedido de 10/11/2026): sólidos sem caráter estrutural, só para o IFC e a
         # compatibilização; criados na planta; Mover, Copiar, Rodar, Espelhar e Escalar são os da aba Modelo
         AbaRibbon("Volumetria", (

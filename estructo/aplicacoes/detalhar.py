@@ -20,31 +20,59 @@ então elementos que passam a ser iguais ou deixam de ser viram detalhes novos e
 from __future__ import annotations
 
 import copy
+import re
 from dataclasses import asdict, dataclass, field, replace
+from typing import Callable
 
 from estructo.desenho import documento as dd
 from estructo.desenho import verificacao as vf
 from estructo.modelo import comandos as cm
 
-TIPOS = ("pilares", "blocos", "sapatas", "muros", "escadas", "vigas", "lajes", "puncao")
+# Contrato único de detalhador (item 9 da revisão de otimização, 24/11/2026): cada tipo do «Detalhar elementos» é um
+# `Detalhador` registrado em `DETALHADORES`, com os documentos que gera a partir do `Contexto` (projeto, edifício e os
+# processamentos já feitos) e, quando o tipo admite «Igualar elementos similares», as chaves de igualação (id do
+# elemento → chave de geometria e armação). `gerar`, `refazer_pelo_calculo`, `aplicacoes.igualar` e a janela leem o
+# registro; tipo novo entra aqui, sem código novo nesses lugares. TIPOS, ROTULOS e DETALHES_DO_TIPO são vistas dele.
+
+
+@dataclass
+class Contexto:
+    """O que um detalhador recebe: o projeto, o edifício e os processamentos que o global (ou a janela) já fez.
+    `grelhas` ({id do pavimento: ProcessamentoGrelha}) e `muros` ({id do muro: ResultadoMuro}) são preenchidos pelo
+    detalhador com o que faltar, para o tipo seguinte não resolver de novo."""
+    projeto: object
+    edificio: object
+    pilares: object = None
+    sapatas: object = None
+    blocos: object = None
+    grelhas: dict | None = None
+    muros: dict | None = None
+
+    # o processamento que cada tipo usa (o mesmo campo serve vigas, lajes e punção: a grelha do pavimento)
+    CAMPO = {"pilares": "pilares", "sapatas": "sapatas", "blocos": "blocos", "muros": "muros", "vigas": "grelhas",
+             "lajes": "grelhas", "puncao": "grelhas"}
+
+    @classmethod
+    def do_tipo(cls, projeto, edificio, tipo: str, proc=None) -> "Contexto":
+        """O contexto com o processamento `proc` do tipo no campo certo (o botão «Igualar» da janela)."""
+        campo = cls.CAMPO.get(tipo)
+        return cls(projeto, edificio, **({campo: proc} if campo and proc is not None else {}))
+
+
+@dataclass(frozen=True)
+class Detalhador:
+    tipo: str
+    rotulo: str
+    detalhes: frozenset                     # (tipo do documento, tipo da aplicação) que o tipo gera
+    documentos: Callable                    # (Contexto) -> (documentos com pavimento_id, avisos)
+    chaves_de_igualacao: Callable | None = None   # (Contexto) -> {id do elemento: chave}; None = sem igualação
+    igualaveis: tuple = ()                  # tipos da aplicação cujo editor mostra «Igualar elementos similares»
+
+
 # o padrão das chamadas sem `tipos` não processa as grelhas (fatia 1, 17/11/2026): as vigas pedem o cálculo do
 # pavimento e entram quando escolhidas (a janela «Detalhar elementos» mostra todas marcadas)
 PADRAO = ("pilares", "blocos", "sapatas", "escadas")
-ROTULOS = {"pilares": "Pilares", "blocos": "Blocos de coroamento", "sapatas": "Sapatas e vigas alavanca",
-           "muros": "Muros de arrimo (MuroCalc)", "escadas": "Escadas lisas", "vigas": "Vigas (esforços da grelha do pavimento)",
-           "lajes": "Lajes maciças e treliçadas (esforços da grelha do pavimento)",
-           "puncao": "Punção em lajes lisas (PunçãoCalc, esforços da grelha do pavimento)"}
 CAMPOS_DO_DESENHO = ("escala", "niveis", "objetos", "aplicacao", "multiplicador")
-# os detalhes que cada tipo gera: (tipo do documento, tipo da aplicação)
-# o pilar no modelo DET-PILARES gera também «pilar_lance»: os lances isolados e os trechos de prumada depois do 1º
-DETALHES_DO_TIPO = {"pilares": {("armadura_pilar", "pilar"), ("armadura_pilar", "pilar_lance")},
-                    "blocos": {("armadura_fundacao", "bloco"), ("armadura_fundacao", "estaca")},
-                    "sapatas": {("armadura_fundacao", "sapata"), ("armadura_fundacao", "alavanca")},
-                    "muros": {("armadura_fundacao", "muro")},
-                    "escadas": {("armadura_escada", "escada")},
-                    "vigas": {("armadura_viga", "viga")},
-                    "lajes": {("armadura_laje", "laje")},
-                    "puncao": {("puncao", "puncao")}}
 
 
 @dataclass
@@ -91,18 +119,14 @@ def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=No
     vez e guardado no mesmo dicionário (lajes e punção da mesma planta usam a mesma grelha). `muros`: {id do muro:
     `ResultadoMuro`} já calculados (os que faltam são calculados aqui e guardados). `andamento(tipo, k, n)` é chamado
     antes de cada tipo (janela de andamento; a exceção dele, o cancelamento, interrompe)."""
+    ctx = Contexto(projeto, edificio, pilares, sapatas, blocos, grelhas, muros)
     docs, avisos = [], []
     for k, tipo in enumerate(tipos):
-        if tipo not in TIPOS:
+        if tipo not in DETALHADORES:
             raise ValueError(f"tipo de detalhamento desconhecido: {tipo}")
         if andamento is not None:
             andamento(tipo, k, len(tipos))
-        feitos, av = (_pilares(projeto, edificio, pilares) if tipo == "pilares"
-                      else _sapatas(projeto, edificio, sapatas) if tipo == "sapatas"
-                      else _blocos(projeto, edificio, blocos) if tipo == "blocos"
-                      else _muros(projeto, edificio, muros) if tipo == "muros"
-                      else _GERADORES[tipo](projeto, edificio, grelhas) if tipo in ("vigas", "lajes", "puncao")
-                      else _GERADORES[tipo](projeto, edificio))
+        feitos, av = DETALHADORES[tipo].documentos(ctx)
         docs += feitos
         avisos += [f"{ROTULOS[tipo]}: {a}" for a in av]
     return docs, avisos
@@ -327,9 +351,69 @@ def _muros(projeto, edificio, calculados=None):
     return docs, avisos
 
 
-_GERADORES = {"pilares": _pilares, "blocos": _blocos, "sapatas": _sapatas, "muros": _muros, "escadas": _escadas,
-              "vigas": _vigas,
-              "lajes": _lajes, "puncao": _puncao}
+def _chaves_blocos(ctx) -> dict:
+    from estructo.aplicacoes import blocos_do_modelo as bm
+    criterios = getattr(ctx.projeto, "criterios", ()) or ()
+    saida = {}
+    for pav in ctx.edificio.pavimentos:
+        if getattr(pav, "blocos", None):
+            saida.update({i: (pav.id, c) for i, c in
+                          bm.chaves_de_igualacao(ctx.edificio, pav, criterios, ctx.blocos).items()})
+    return saida
+
+
+def _chaves_pilares(ctx) -> dict:
+    from estructo import criterios as cr
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    criterios = getattr(ctx.projeto, "criterios", ()) or ()
+    traspasse = cr.valor_efetivo("pilares_estribos_traspasse", criterios, ctx.edificio.norma,
+                                 edificio=ctx.edificio.id).valor
+    proc = ctx.pilares
+    res, esf = (proc.resultados, proc.esforcos) if proc is not None else (None, None)
+    return pm.chaves_de_igualacao(ctx.edificio, res, esf, traspasse, pm.opcoes_de_arranque(ctx.projeto, ctx.edificio))
+
+
+def _chaves_vigas(ctx) -> dict:
+    from estructo.aplicacoes import vigas_do_modelo as vm
+    if ctx.grelhas is None:
+        ctx.grelhas = {}
+    return vm.chaves_de_igualacao(ctx.projeto, ctx.edificio, ctx.grelhas)
+
+
+def _det(tipo, rotulo, detalhes, documentos, chaves=None, igualaveis=()) -> Detalhador:
+    return Detalhador(tipo, rotulo, frozenset(detalhes), documentos, chaves, tuple(igualaveis))
+
+
+# o pilar no modelo DET-PILARES gera também «pilar_lance»: os lances isolados e os trechos de prumada depois do 1º.
+# Lajes e punção saem em planta por pavimento (não por elemento) e muros e escadas por trecho: sem igualação.
+DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
+    _det("pilares", "Pilares", {("armadura_pilar", "pilar"), ("armadura_pilar", "pilar_lance")},
+         lambda c: _pilares(c.projeto, c.edificio, c.pilares), _chaves_pilares, ("pilar", "pilar_lance")),
+    _det("blocos", "Blocos de coroamento", {("armadura_fundacao", "bloco"), ("armadura_fundacao", "estaca")},
+         lambda c: _blocos(c.projeto, c.edificio, c.blocos), _chaves_blocos, ("bloco",)),
+    _det("sapatas", "Sapatas e vigas alavanca", {("armadura_fundacao", "sapata"), ("armadura_fundacao", "alavanca")},
+         lambda c: _sapatas(c.projeto, c.edificio, c.sapatas), lambda c: chaves_sapatas(c.edificio, c.sapatas),
+         ("sapata",)),
+    _det("muros", "Muros de arrimo (MuroCalc)", {("armadura_fundacao", "muro")},
+         lambda c: _muros(c.projeto, c.edificio, _guardar(c, "muros"))),
+    _det("escadas", "Escadas lisas", {("armadura_escada", "escada")}, lambda c: _escadas(c.projeto, c.edificio)),
+    _det("vigas", "Vigas (esforços da grelha do pavimento)", {("armadura_viga", "viga")},
+         lambda c: _vigas(c.projeto, c.edificio, c.grelhas), _chaves_vigas, ("viga",)),
+    _det("lajes", "Lajes maciças e treliçadas (esforços da grelha do pavimento)", {("armadura_laje", "laje")},
+         lambda c: _lajes(c.projeto, c.edificio, c.grelhas)),
+    _det("puncao", "Punção em lajes lisas (PunçãoCalc, esforços da grelha do pavimento)", {("puncao", "puncao")},
+         lambda c: _puncao(c.projeto, c.edificio, c.grelhas)),
+)}
+TIPOS = tuple(DETALHADORES)
+ROTULOS = {t: d.rotulo for t, d in DETALHADORES.items()}
+DETALHES_DO_TIPO = {t: set(d.detalhes) for t, d in DETALHADORES.items()}
+
+
+def _guardar(ctx, campo: str) -> dict:
+    """O dicionário do contexto onde o detalhador guarda o que calculou (criado na primeira vez)."""
+    if getattr(ctx, campo) is None:
+        setattr(ctx, campo, {})
+    return getattr(ctx, campo)
 
 
 # --- comparação e comando ----------------------------------------------------------------------------------------------
@@ -366,6 +450,34 @@ def mesmo_calculo(atual, novo) -> bool:
     e o multiplicador. É o que decide a marca ⚠ do editado ou verificado (D-391, item 3)."""
     return (_aplicacao_sem_objetos(atual) == _aplicacao_sem_objetos(novo)
             and atual.multiplicador == novo.multiplicador)
+
+
+def _canonico(v):
+    """Os números arredondados a 1e-6 (resíduos de ponto flutuante entre elementos iguais não diferenciam)."""
+    if isinstance(v, float):
+        return round(v, 6) + 0.0
+    if isinstance(v, dict):
+        return {k: _canonico(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_canonico(x) for x in v]
+    return v
+
+
+def assinatura_documento(doc, nome: str = "", outros_nomes=()) -> str:
+    """O desenho do documento sem os ids (nem os `*_id` da aplicação), com os objetos em qualquer ordem, os números
+    arredondados a 1e-6, o nome do elemento trocado por «#» e os
+    `outros_nomes` (os dos apoios, por exemplo) por «@» (contrato do detalhador, item 9): dois elementos com a mesma
+    assinatura saem no mesmo detalhe. Os nomes são trocados só como palavra inteira («V1» não mexe em «V12»)."""
+    d = dd.para_dict(doc)
+    partes = {c: _canonico(_sem_ids(d[c])) for c in CAMPOS_DO_DESENHO if c not in ("aplicacao", "multiplicador")}
+    partes["objetos"] = sorted(repr(o) for o in partes["objetos"])     # a ordem de desenho não diferencia
+    aplicacao = {k: v for k, v in _aplicacao_sem_objetos(doc).items() if not k.endswith("_id")}   # viga_id etc.
+    conteudo = repr([partes, _canonico(aplicacao)])
+    trocas = [(nome, "#")] if nome else []
+    trocas += [(n, "@") for n in sorted(set(outros_nomes) - {nome, ""}, key=len, reverse=True)]
+    for n, marca in trocas:
+        conteudo = re.sub(rf"(?<![\w]){re.escape(n)}(?![\w])", marca, conteudo)
+    return conteudo
 
 
 def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=None, sapatas=None,

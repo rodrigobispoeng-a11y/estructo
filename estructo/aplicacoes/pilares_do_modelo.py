@@ -518,6 +518,12 @@ def _armados(edificio, resultados=None, esforcos=None, estribos_traspasse: str =
                 avisos.append(f"{p.nome}: {erro}")
                 continue
         lances, arranjos, nivel_base, cob, arm = feito
+        if getattr(p, "armadura_tqs", None):         # T.5N3: posições do desenho do pilar do TQS
+            from estructo.tqs.armadura_pilares import armacao_importada
+            lances, arm, _av = armacao_importada(lances, arm, p.armadura_tqs, [i.nome for i in edificio.instancias()])
+            arranjos = [la.arranjo for la in lances]
+            if p.armadura_tqs.get("cobrimento"):     # o do desenho do TQS (2,5 no Mod-Padrão), como na viga
+                cob = p.armadura_tqs["cobrimento"] / 100.0
         if arm.embutimento_arranque is None and not arm.tirante:
             # D-418 (aberta): sem bloco ou sapata lançados que listem o pilar, não há onde ancorar o arranque
             avisos.append(f"{p.nome}: sem bloco ou sapata lançados embaixo; sai sem arranque (D-418)")

@@ -110,6 +110,21 @@ PRUMADA_ALTERNA = 0.4        # barras de lances vizinhos (prumada)
 PRUMADA_NIVEL = 3.98         # começo da linha do nível depois do canto esquerdo da seção (prumada)
 
 
+def _vezes(grupos: int, quantidade: int) -> str:
+    """«2x31» com dois grampos na seção; com um só, «31», como o TQS (P1 do Mod-Padrão, Eng. Rodrigo 24/11/2026)."""
+    return f"{grupos}x{quantidade}" if grupos > 1 else str(quantidade)
+
+
+def _q_grampo(p_g, la, grupos: int, q_est: int) -> int:
+    """Grampos de cada um dos `grupos` no lance: os da posição no lance; na armação do TQS incluem os da fundação
+    (P1 do Mod-Padrão: «31 N4» com 28 camadas no lance e 3 na fundação)."""
+    try:
+        q = p_g.quantidades[p_g.lances.index(la.nivel)]
+    except (ValueError, IndexError):
+        return q_est
+    return q // grupos if grupos and q % grupos == 0 else q_est
+
+
 def largura(texto: str, h: float = T) -> float:
     """Largura de um texto no modelo: h por letra menos 0,2 h (medido nas cotas: «30» 0,36; «120» 0,56)."""
     return h * (len(texto) - 0.2)
@@ -752,7 +767,7 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
         ferros_grampo.append((fg, grupos))
         txt = f"{p_g.medidas_cm[0]:g}"
         d.texto(N_TEXTOS_ARMACAO, txt, (cp + Lg / 2 - largura(txt) / 2, y_top + MEDIDA_DIST))
-        l1 = [f"{grupos}x{q_est}", f"N{p_g.numero}", palavras_bitola(p_g.bitola_mm)]
+        l1 = [_vezes(grupos, _q_grampo(p_g, la, grupos, q_est)), f"N{p_g.numero}", palavras_bitola(p_g.bitola_mm)]
         l2 = [f"C/{s_txt}", f"C={p_g.comprimento_cm}"]
         y_leg = y_ch_g - CHAMADA_CROQUI
         if comprimento_linha(l1 + l2) <= Lg + 0.4:
@@ -820,7 +835,7 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
             d.texto(N_TEXTOS_ARMACAO, txt, (x_g - 0.1, yc - largura(txt) / 2), T, 90.0)
             xa = x_g + 2 * r + GRAMPO_CHAMADA
             y0 = yc - Lg / 2 - GRAMPO_CHAMADA_ABAIXO
-            d.palavras(N_TEXTOS_ARMACAO, [f"{grupos}x{q_est}", f"N{p_g.numero}", palavras_bitola(p_g.bitola_mm)], (xa, y0),
+            d.palavras(N_TEXTOS_ARMACAO, [_vezes(grupos, _q_grampo(p_g, la, grupos, q_est)), f"N{p_g.numero}", palavras_bitola(p_g.bitola_mm)], (xa, y0),
                        T, 90.0)
             d.palavras(N_TEXTOS_ARMACAO, [f"C/{s_txt}", f"C={p_g.comprimento_cm}"], (xa + LINHA2, y0), T, 90.0)
             x_g = xa + LINHA2 + GRAMPO_AFAST
@@ -923,7 +938,7 @@ def _croqui_aberto(d: "_Det", sec: dict, la, p_est, q_est: int, q_fund: int, gra
             d.texto(N_TEXTOS_ARMACAO, txt, (x_g - 0.1, yc - largura(txt) / 2), T, 90.0)
             xa = x_g + 2 * r + GRAMPO_CHAMADA
             y0 = yc - Lg / 2 - GRAMPO_CHAMADA_ABAIXO
-            d.palavras(N_TEXTOS_ARMACAO, [f"{grupos}x{q_est}", f"N{p_g.numero}", palavras_bitola(p_g.bitola_mm)],
+            d.palavras(N_TEXTOS_ARMACAO, [_vezes(grupos, _q_grampo(p_g, la, grupos, q_est)), f"N{p_g.numero}", palavras_bitola(p_g.bitola_mm)],
                        (xa, y0), T, 90.0)
             d.palavras(N_TEXTOS_ARMACAO, [f"C/{s_txt}", f"C={p_g.comprimento_cm}"], (xa + LINHA2, y0), T, 90.0)
             x_g = xa + LINHA2 + GRAMPO_AFAST
@@ -1269,7 +1284,7 @@ def _grupo_secao_composta(E: int, S: int, estilo: Estilo, la, barras_lance, estr
             continue
         d.conjunto = "|".join(_n(p_g))
         for o in ("v",) if "v" in da_pos else ("h",):
-            l1 = [f"{n}x{q_est}", f"N{p_g.numero}", palavras_bitola(p_g.bitola_mm)]
+            l1 = [_vezes(n, q_est), f"N{p_g.numero}", palavras_bitola(p_g.bitola_mm)]
             l2 = [f"C/{s_txt}", f"C={p_g.comprimento_cm}"]
             txt = f"{p_g.medidas_cm[0]:g}"
             if o == "h":
@@ -1481,7 +1496,7 @@ def _texto_faixa(d: _Det, x_f: float, y0: float, y1: float, q: int, marca: int, 
     """Texto da faixa em duas linhas centradas no meio do lance − 0,08, uma de cada lado da linha: à esquerda
     «Nk nXNg», à direita «q ø φ C/s» (P7: «N2 4XN3» / «17 ø 6.3 C/18»). `outros`: os outros estribos da camada (L e
     U, um por retângulo; P5: «N2 8XN3 N4»)."""
-    a = [f"{pecas}XN{marca}" if pecas > 1 else f"N{marca}"] + [f"{g}XN{m}" for m, g in grampos] + [f"{k}XN{m}" if k > 1 else f"N{m}" for m, k in outros]
+    a = [f"{pecas}XN{marca}" if pecas > 1 else f"N{marca}"] + [f"{g}XN{m}" if g > 1 else f"N{m}" for m, g in grampos] + [f"{k}XN{m}" if k > 1 else f"N{m}" for m, k in outros]
     b = [str(q), palavras_bitola(phi_t), f"C/{s_txt}"]
     centro = (y0 + y1) / 2 + FAIXA_CENTRO
     d.palavras(N_TEXTOS, a, (x_f + FAIXA_A, centro - comprimento_linha(a) / 2), T, 90.0)
@@ -1596,7 +1611,33 @@ def _faixa(d: _Det, info, x_f: float, y0: float, y1: float, s_m: float, q_est: i
         fg.faixa = [(d.p(x_f), d.p(y0)), (d.p(x_f), d.p(y1)), s_m, q_est]
 
 
-def _faixa_da_fundacao(d: _Det, arm, p_est, la, x_f: float, yb: float, E: int, s_m: float):
+def _grampos_de_topo(d: _Det, arm, la, x: float, yt: float) -> None:
+    """Grampo de topo em U sobre as barras do último lance (armação importada do TQS, P1 N7 do Mod-Padrão): a perna em
+    pé do nível para baixo, com a medida à esquerda, a largura a 45° no topo e a chamada em pé à direita, como no
+    desenho do TQS («3 N7 ø 5 C/22.5 C=95»)."""
+    if arm is None:
+        return
+    for p in arm.posicoes:
+        if p.tipo != "grampo_topo" or la.nivel not in p.lances:
+            continue
+        perna, larg = p.medidas_cm
+        q = p.quantidades[p.lances.index(la.nivel)]
+        y1 = yt - 0.06
+        y0 = y1 - perna / d.E
+        w = larg / d.E / math.sqrt(2.0)
+        d.ferro(Ferro(pontos=[(x, y0), (x, y1), (x + w, y1 + w)], bitola=p.bitola_mm, aco=ACO_FERRO["CA-60"]
+                      if p.bitola_mm in (4.2, 5.0, 6.0) else ACO_FERRO["CA-50"], marca=p.numero, quantidade=q,
+                      tipo="generico", comprimento_cm=p.comprimento_cm, arcos=[]))
+        _cota_vertical(d, x, y0, y1, f"{perna:g}")
+        d.texto(N_TEXTOS, f"{larg:g}", (x + w + 0.05, y1 + w + 0.03), T)    # acima da linha do nível
+        palavras = [str(q), f"N{p.numero}", palavras_bitola(p.bitola_mm)]
+        l2 = ([f"C/{texto_bitola(p.espacamento_cm)}"] if p.espacamento_cm else []) + [f"C={p.comprimento_cm}"]
+        topo_txt = y1 - 0.15
+        d.palavras(N_TEXTOS, palavras, (x + CHAMADA_BARRA, topo_txt - comprimento_linha(palavras)), T, 90.0)
+        d.palavras(N_TEXTOS, l2, (x + CHAMADA_BARRA + LINHA2, topo_txt - comprimento_linha(l2)), T, 90.0)
+
+
+def _faixa_da_fundacao(d: _Det, arm, p_est, la, x_f: float, yb: float, E: int, s_m: float, grampos=()):
     """D-420 (modelo P26): o trecho da faixa abaixo do nível da base, com o texto «Nk» / «q ø φ C/s» dos estribos
     dentro da fundação. Devolve (fundo, q) para a `_faixa`, ou None sem arranque."""
     q = arm.estribos_fundacao
@@ -1608,7 +1649,8 @@ def _faixa_da_fundacao(d: _Det, arm, p_est, la, x_f: float, yb: float, E: int, s
     L = max(comprimento_linha([f"N{p_est.numero}"]), comprimento_linha([str(q), palavras_bitola(la.estribo_mm),
                                                                        f"C/{s_txt}"]))
     centro = min((fundo + yb) / 2 + FAIXA_CENTRO, yb - 0.1 - L / 2)
-    _texto_faixa(d, x_f, centro - FAIXA_CENTRO, centro - FAIXA_CENTRO, q, p_est.numero, la.estribo_mm, s_txt, [],
+    marcas_g = [(p.numero, g) for p, g in grampos] if getattr(arm, "grampos_fundacao", False) else []
+    _texto_faixa(d, x_f, centro - FAIXA_CENTRO, centro - FAIXA_CENTRO, q, p_est.numero, la.estribo_mm, s_txt, marcas_g,
                  pecas=2 if getattr(p_est, "aberto", False) else 1)
     return fundo, q
 
@@ -1677,6 +1719,8 @@ def documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, ac
         grampos = []
         for p_g in (p for p in arm.posicoes if p.tipo == "grampo" and la.nivel in p.lances):
             q_g = p_g.quantidades[p_g.lances.index(la.nivel)]
+            if i == 0 and getattr(arm, "grampos_fundacao", False):
+                q_g -= q_g // (q_est + arm.estribos_fundacao) * arm.estribos_fundacao   # TQS: também na fundação
             if q_g % q_est:
                 raise ValueError(f"grampos do lance {la.nivel} fora das camadas de estribo")
             grampos.append((p_g, q_g // q_est))
@@ -1736,7 +1780,7 @@ def documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, ac
     return _com_niveis(docs, lances, nivel_base)
 
 
-_ORDEM_DO_LANCE = {"arranque": 0, "longitudinal": 1, "chumbador": 1.5, "estribo": 2, "grampo": 3}
+_ORDEM_DO_LANCE = {"arranque": 0, "longitudinal": 1, "chumbador": 1.5, "estribo": 2, "grampo": 3, "grampo_topo": 4}
 
 
 def numeracao_do_lance(arm, nivel: str | None = None):
@@ -1810,8 +1854,9 @@ def _lance_isolado(E, S, estilo, lances, i, arranjo, la, p_est, q_est, grampos, 
             _espera(d, b, x, yb, yt, com_simbolo)
         else:
             _barra_em_pe(d, b, x, yb, yt, aco, com_simbolo, x_detalhe=x_r + 0.25)
+    _grampos_de_topo(d, arm, la, min(xs) - 1.0, yt)   # armação do TQS: à esquerda das barras, no topo
     s_m = (p_est.espacamento_cm or la.s_estribo * 100) / 100.0
-    fund = _faixa_da_fundacao(d, arm, p_est, la, x_f, yb, E, s_m) if arm is not None and i == 0 else None
+    fund = _faixa_da_fundacao(d, arm, p_est, la, x_f, yb, E, s_m, grampos) if arm is not None and i == 0 else None
     _faixa(d, info, x_f, yb, yt, s_m, q_est, fund)
     _texto_faixa(d, x_f, yb, yt, q_est, p_est.numero, la.estribo_mm, texto_bitola(s_m * 100),
                  [(p.numero, gr) for p, gr in grampos], _outros(ests), info.get("pecas", 1))
@@ -1899,8 +1944,10 @@ def _prumada(E, S, estilo, lances, arranjos, partes, cobrimento, aco, aco_estrib
                 x -= GAP_COTA_LONGA       # a cota do trecho reto da engarrafada / do chumbador, à esquerda dela
             _barra_em_pe(d, b, x, yb, yt, aco, com_simbolo, x_detalhe=x_r + 0.25, acima_a_esquerda=True)
             x -= 0.8
+        _grampos_de_topo(d, arm, la, x - 0.2, yt)     # armação do TQS: à esquerda das barras, no topo
         s_m = (p_est.espacamento_cm or la.s_estribo * 100) / 100.0
-        fund = _faixa_da_fundacao(d, arm, p_est, la, x_f, yb, E, s_m) if arm is not None and ini + i == 0 else None
+        fund = _faixa_da_fundacao(d, arm, p_est, la, x_f, yb, E, s_m, grampos) \
+            if arm is not None and ini + i == 0 else None
         _faixa(d, info, x_f, yb, yt, s_m, q_est, fund)
         _texto_faixa(d, x_f, yb, yt, q_est, p_est.numero, la.estribo_mm, texto_bitola(s_m * 100),
                      [(p.numero, gr) for p, gr in grampos], _outros(ests), info.get("pecas", 1))

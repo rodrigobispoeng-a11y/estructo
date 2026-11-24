@@ -88,6 +88,13 @@ def _armados(edificio, pavimento, criterios=(), proc=None) -> tuple[list, list[s
                 item = proc.blocos.get(b.id)
                 avisos.append(f"{b.nome}: sem a armação dimensionada ({item.erro if item else 'não processado'}); "
                               "sai com a de partida")
+            if getattr(b, "armadura_tqs", None):       # T.5N3b: posições do desenho do bloco do TQS
+                from estructo.tqs.armadura_blocos import armacao_importada
+                try:
+                    base = _armar(contrato, int(limite), dimensionada)[0]     # o arranjo (linhas, níveis)
+                    dimensionada, _av = armacao_importada(contrato, b.armadura_tqs, base=base)
+                except ForaDoDominio as erro:
+                    avisos.append(f"{b.nome}: {erro}")
             arm, desenhar = _armar(contrato, int(limite), dimensionada)
         except (ForaDoDominio, ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
             avisos.append(f"{b.nome}: {erro}")

@@ -44,7 +44,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 from scipy.linalg import null_space
-from scipy.optimize import linprog, minimize
+from scipy.optimize import linprog, minimize, nnls
 from scipy.spatial import ConvexHull, Delaunay
 
 from estructo.fundacoes.blocos.contrato import Bloco, Carregamento
@@ -856,11 +856,15 @@ def _elastica(B, f, L, barras, area_b, ec, fyd, iteracoes) -> tuple[np.ndarray, 
         H = Z.T @ (w[:, None] * Z)
         g = Z.T @ (w * t0)
         if bi.size:
-            res = minimize(lambda y: 0.5 * y @ H @ y + g @ y, y, jac=lambda y: H @ y + g, method="SLSQP",
-                           constraints=[{"type": "ineq", "fun": lambda y: lim - A @ y, "jac": lambda y: -A}],
-                           options={"ftol": 1e-14, "maxiter": 1000})
-            y = _voltar_ao_viavel(res.x, A, lim)
-            convergiu = bool(res.success)
+            exato = _qp_por_distancia_minima(H, g, A, lim)
+            if exato is not None:
+                y, convergiu = _voltar_ao_viavel(exato, A, lim), True
+            else:                                                # H não fatorável: o caminho antigo (SLSQP)
+                res = minimize(lambda y: 0.5 * y @ H @ y + g @ y, y, jac=lambda y: H @ y + g, method="SLSQP",
+                               constraints=[{"type": "ineq", "fun": lambda y: lim - A @ y, "jac": lambda y: -A}],
+                               options={"ftol": 1e-14, "maxiter": 1000})
+                y = _voltar_ao_viavel(res.x, A, lim)
+                convergiu = bool(res.success)
         else:
             y = np.linalg.solve(H, -g)
         t = t0 + Z @ y
@@ -870,6 +874,38 @@ def _elastica(B, f, L, barras, area_b, ec, fyd, iteracoes) -> tuple[np.ndarray, 
             break
         As = novo
     return t0 + Z @ y, convergiu
+
+
+def _qp_por_distancia_minima(H, g, A, lim) -> np.ndarray | None:
+    """Mínimo exato de ½·yᵀHy + gᵀy com A·y ≤ lim (H simétrica positiva definida), pela distância mínima (LDP) e
+    mínimos quadrados não negativos: Lawson e Hanson, «Solving Least Squares Problems» (1974), cap. 23. Com H = L·Lᵀ
+    e u = Lᵀy + L⁻¹g, o problema vira min ½|u|² com G·u ≥ h (G = −A·L⁻ᵀ, h = −lim − A·L⁻ᵀ·L⁻¹g); o NNLS de
+    [Gᵀ; hᵀ]·v ≈ (0, …, 0, 1) dá u = −r[:n]/r[n], r = resíduo. Diferente do SLSQP, não depende do ponto de partida
+    (no Windows o SLSQP parava antes do mínimo e o bloco simétrico de 4 estacas saía com tirantes de 398,8 a 410,2 kN,
+    24/11/2026). Devolve None se H não for fatorável ou o NNLS não achar solução (aí fica o SLSQP)."""
+    escala = max(float(np.abs(g).max(initial=0.0)), float(np.abs(lim).max(initial=0.0)), 1.0)
+    g, lim = g / escala, lim / escala                           # forças da ordem de 1: a tolerância do NNLS é absoluta
+    try:
+        L = np.linalg.cholesky(H)
+    except np.linalg.LinAlgError:
+        return None
+    Li = np.linalg.solve(L, np.eye(len(H)))                     # L⁻¹
+    c = Li @ g
+    G = -A @ Li.T
+    h = -lim - A @ (Li.T @ c)
+    n = G.shape[1]
+    E = np.vstack([G.T, h[None, :]])
+    f = np.zeros(n + 1)
+    f[n] = 1.0
+    try:
+        v, _ = nnls(E, f, maxiter=50 * (E.shape[1] + 10))
+    except RuntimeError:
+        return None
+    r = E @ v - f
+    if abs(r[n]) < 1e-12:                                       # restrições incompatíveis (não ocorre: há ponto viável)
+        return None
+    u = -r[:n] / r[n]
+    return escala * (Li.T @ (u - c))
 
 
 def _voltar_ao_viavel(y, A, lim) -> np.ndarray:

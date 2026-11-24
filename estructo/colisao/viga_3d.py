@@ -50,7 +50,7 @@ def modelo(res, arm) -> dict:
     peles = [b for b in arm.barras if b.face == am.PELE]
     meios_e = [round(0.5 * (e.s0 + e.s1), 6) for e in arm.estribos]
     # P.4e3d2e3: cortes nas dobradas (trecho de baixo), nos grampos e nos furos
-    meios_x = ([round(d.s, 6) for d in arm.dobradas] + [round(s, 6) for d in arm.dobradas_cortante for s in (d.s_inf, d.s_sup)]
+    meios_x = ([round(d.s, 6) for d in arm.dobradas] + [round(s, 6) for d in arm.dobradas_cortante for s in (d.s_inf, d.s_sup, _meio_inf(d))]
                + [round(0.5 * (g.s0 + g.s1), 6) for g in [*arm.grampos, *arm.grampos_ancoragem]])
     extras = tuple((m, f"3D{k}") for k, m in enumerate(meios + [round(0.5 * (b.s0 + b.s1), 6) for b in peles]
                                                          + meios_e + meios_x))
@@ -172,6 +172,11 @@ def modelo(res, arm) -> dict:
             "altura": H, "furos": furos3d}
 
 
+def _meio_inf(d) -> float:
+    """s (m) do meio do trecho reto de baixo da dobrada da cortante."""
+    return d.s_inf + d.sentido * d.reto_inf / 200.0
+
+
 def _face(corte, cima: bool) -> list:
     return [q for q in (corte.barras if corte else ()) if (q.y > 0.5 * corte.h) == cima]
 
@@ -222,6 +227,18 @@ def _complementos(arm, ent, par, cortes, fundo, pecas, avisos, phi_l) -> list:
         candidatos = sorted({y_min, y_max} | {0.5 * (a + b) for a, b in zip(ys_f, ys_f[1:]) if y_min <= 0.5 * (a + b) <= y_max}
                             | {y_min + (y_max - y_min) * k / 100.0 for k in range(101)})
         meio = 0.5 * bw
+        # D-554 item 17 (Eng. Rodrigo, 24/11/2026): o arranjo reserva o lugar da dobrada na 1ª camada do positivo;
+        # a posição (y) e a altura do trecho de baixo vêm do corte no meio dele (sem ele, o vão mais folgado)
+        c_inf = cortes.get(round(_meio_inf(d), 6))
+        no_corte = sorted((q for q in _face(c_inf, False) if q.marca == marca), key=lambda q: q.x)[:d.qtd]
+        if len(no_corte) == d.qtd:
+            for q in no_corte:
+                ocupado.append((xa, xb, q.x, d.phi))
+                pts = [(x, q.x, fundo(x / 100.0) + (q.y if abs(z - d.y_inf) < 1e-6 else z)) for x, z in pts_s]
+                pecas.append({"id": f"N{marca}:dobrada:{len(pecas)}", "marca": marca, "pontos": pts, "phi": d.phi,
+                              "aco": arm.aco, "uso": "longitudinal", "papel": "longitudinal",
+                              "lado": [0.0, 0.0, 1.0], "sem_engarrafar": True})
+            continue
         for _ in range(d.qtd):
             outros = fixos + [(y, f) for x0o, x1o, y, f in ocupado if x0o < xb and x1o > xa]
 

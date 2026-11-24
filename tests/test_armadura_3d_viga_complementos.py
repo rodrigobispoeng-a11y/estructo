@@ -92,22 +92,27 @@ def test_grampo_de_ancoragem_apoiado_na_camada_a_mao():
     assert not _graves(col)
 
 
-def test_dobradas_da_cortante_no_vao_mais_folgado_a_mao():
-    """q = 50: 2 + 2 dobradas ø12,5 (P1 e P2). 1ª camada de baixo ø12,5 em y = 3,625; 7,875; 12,125; 16,375, em
-    cima ø10 em 3,5 e 16,5. Folga de y: mín(|y − yo| − (env_o + 14,375)/20): no meio dos vãos (5,75; 10; 14,25)
-    2,125 − 1,4375 = 0,6875; empate pelo mais perto do meio da seção → 10; a 2ª, com a 1ª em 10, empata em 5,75 e 14,25
-    (4,25 do meio) → 14,25, do lado oposto ao gancho dos estribos (em cima à esquerda). Os pontos do 2D com x = 100·s + 10. O arranjo não reserva lugar para as
-    dobradas na 1ª camada: o C2 entre elas e as barras é achado real (D-554 item 17), C1 não."""
+def test_dobradas_da_cortante_com_lugar_reservado_a_mao():
+    """D-554 item 17 (Eng. Rodrigo, 24/11/2026): o arranjo reserva a vaga das dobradas na 1ª camada, logo depois dos
+    cantos, e a coluna acima dela fica livre. q = 50: dobradas ø12,5 2 no P1 e 2 no P2 (não se sobrepõem: 2 vagas);
+    8 barras ø12,5 de positivo. Em bw = 20, 4 por camada, de 3,625 a 16,375 a cada 4,25: cantos 3,625 e 16,375, vagas
+    7,875 e 12,125; as colunas das vagas ficam vazias nas camadas de cima, então as 8 barras vão aos cantos de 4
+    camadas (3,625; 6,875; 10,125; 13,375). As dobradas em y = 7,875 e 12,125, o trecho de baixo na 1ª camada
+    (z = 3,625), os pontos do 2D com x = 100·s + 10. Sem conflito com as dobradas; ficam o C1 das pernas dos ganchos
+    das duas N2 empilhadas no canto e o C4 da camada de cima no apoio, achados do arranjo."""
     import test_vigas_v6c3c_dobradas_cortante as tc
     res = tc._res(50, dobradas=True)
     arm = am.armar_viga(res)
+    corte = next(cc for cc in am.cortes(arm, res) if cc.rotulo.startswith("Vão") or cc.s == pytest.approx(2.5))
+    assert sorted({q.x for q in corte.barras if q.y < 25}) == pytest.approx([3.625, 16.375])
+    assert sorted({q.y for q in corte.barras if q.y < 25}) == pytest.approx([3.625, 6.875, 10.125, 13.375])
     m, col = _doc(res, arm)
     d = _pecas(m, "dobrada")
-    assert [p["pontos"][0][1] for p in d] == pytest.approx([10.0, 14.25, 10.0, 14.25])
+    assert [p["pontos"][0][1] for p in d] == pytest.approx([7.875, 12.125, 7.875, 12.125])
     dc = arm.dobradas_cortante[0]
-    assert _pl(d[0]["pontos"]) == pytest.approx(_pl([(100 * s + 10, 10.0, z) for s, z in dc.pontos()]), abs=1e-4)
-    assert d[0]["pontos"][3] == pytest.approx((69.125, 10.0, 3.625))
-    assert {o.classe for o in _graves(col)} == {"C2"}
+    assert _pl(d[0]["pontos"]) == pytest.approx(_pl([(100 * s + 10, 7.875, z) for s, z in dc.pontos()]), abs=1e-4)
+    assert d[0]["pontos"][3] == pytest.approx((69.125, 7.875, 3.625))
+    assert not [o for o in _graves(col) if any("dobrada" in i for i in o.ids) and o.classe != "C4"]
 
 
 def test_furo_reforco_a_mao():

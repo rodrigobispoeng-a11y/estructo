@@ -1842,6 +1842,11 @@ def cortes(arm: ArmacaoViga, res: ResultadoViga, par: ParametrosArmacao = Parame
             por_papel = {p: sorted((b for b in aqui if b.papel == p), key=lambda b: -(b.s1 - b.s0))
                          for p in (PRINCIPAL, COMPRIMIDA, PORTA, CANTO)}
             dob = [d for d in arm.dobradas if _dobrada_na_face(d, face, x)]
+            # D-554 item 17 (Eng. Rodrigo, 24/11/2026): as dobradas da cortante têm lugar reservado na 1ª camada do
+            # positivo, logo depois das barras de canto, em todos os cortes (as barras corridas não mudam de lugar
+            # ao longo da viga), e a coluna acima da vaga fica livre (a parte inclinada sobe por ela); a vaga só
+            # aparece com barra onde passa o trecho reto de baixo da dobrada
+            vagas = _vagas_dobradas(arm) if face == INFERIOR else []
             grupo = por_papel[PRINCIPAL] + dob + por_papel[COMPRIMIDA] + por_papel[PORTA]
             grupo = grupo + por_papel[CANTO]
             n = sum(b.qtd for b in grupo)
@@ -1850,17 +1855,34 @@ def cortes(arm: ArmacaoViga, res: ResultadoViga, par: ParametrosArmacao = Parame
             if n < 2:
                 avisos.append(f"Corte em s = {_n(x)} m: {n} barra {face} não forma arranjo; fica fora do corte.")
                 continue
-            phi = max(b.phi for b in grupo)
+            phi = max([b.phi for b in grupo] + [d.phi for v in vagas for d in v])
+            est_x = next((e for e in arm.estribos if not e.suspensao and e.s0 - 1e-6 <= x <= e.s1 + 1e-6), None)
+            n += len(vagas)
+            bloq, extra, arr = set(), 0, None
             try:
-                arr = dt.arranjar(n, phi, bw, c, pv.phi_estribo, par.brita, par.vibrador_na(face))
+                for _ in range(12):
+                    arr = dt.arranjar(n + extra, phi, bw, c, pv.phi_estribo, par.brita, par.vibrador_na(face))
+                    pos = _posicoes_no_corte(arr, est_x.ramos if est_x else 2)
+                    xs_v = [pos[i][0] for i in range(2, min(2 + len(vagas), len(pos)))]
+                    bloq = {i for i in range(2 + len(vagas), len(pos))
+                            if any(abs(pos[i][0] - xv) < phi / 10.0 for xv in xs_v)}
+                    if len(bloq) <= extra:
+                        break
+                    extra = len(bloq)
             except dt.ErroDetalhamento:
                 avisos.append(f"Corte em s = {_n(x)} m: {n} barras {face} (até Ø{_b(phi)}) não cabem na seção.")
                 continue
+            if vagas and (arr.por_camada[0] if arr.por_camada else 0) < 2 + len(vagas):
+                avisos.append(f"Corte em s = {_n(x)} m: as {len(vagas)} dobradas da cortante não cabem na 1ª camada "
+                              f"com as barras de canto.")
             donos = [b for b in grupo if getattr(b, "papel", "") != CANTO for _ in range(b.qtd)]
             # a barra do canto sem continuidade ocupa o 2º canto da 1ª camada (V40 do escritório: N3)
             donos[1:1] = [b for b in por_papel[CANTO] for _ in range(b.qtd)]
-            est_x = next((e for e in arm.estribos if not e.suspensao and e.s0 - 1e-6 <= x <= e.s1 + 1e-6), None)
-            for (px, prof), dono in zip(_posicoes_no_corte(arr, est_x.ramos if est_x else 2), donos):
+            donos[2:2] = [next((d for d in v if _dobrada_cortante_embaixo(d, x)), None) for v in vagas]
+            livres = [q for i, q in enumerate(_posicoes_no_corte(arr, est_x.ramos if est_x else 2)) if i not in bloq]
+            for (px, prof), dono in zip(livres, donos):
+                if dono is None:                                    # vaga de dobrada da cortante, vazia aqui
+                    continue
                 y = prof if face == INFERIOR else h - prof
                 pecas.append(BarraNoCorte(arm.marca(dono), round(px, 3), round(y, 3), dono.phi))
         est = next((e for e in arm.estribos if not e.suspensao and e.s0 - 1e-6 <= x <= e.s1 + 1e-6), None)
@@ -1883,6 +1905,27 @@ def _secao_do_corte(ent, x: float, rotulo: str) -> tuple[float, float]:
     if v is not None and len(ent.subtrechos(v)) > 1:                   # o trecho do vão (exemplo V40)
         return ent.secao(x)
     return ent.secao_vao(v) if v is not None else ent.secao(x)
+
+
+def _vagas_dobradas(arm) -> list[list]:
+    """D-554 item 17: as vagas da 1ª camada do positivo para as dobradas da cortante. Uma vaga recebe dobradas que não
+    se sobrepõem no comprimento (extensão inteira, das pontas de cima às de baixo); o número de vagas é o maior número de
+    barras dobradas ao mesmo tempo. Devolve, por vaga, as dobradas que a usam (cada uma ocupa `qtd` vagas)."""
+    vagas: list[list] = []
+    for d in sorted(getattr(arm, "dobradas_cortante", ()), key=lambda d: d.s0):
+        livres = [v for v in vagas if all(d.s0 >= b - 1e-9 or d.s1 <= a + 1e-9 for a, b, _d in v)]
+        for k in range(d.qtd):
+            if k < len(livres):
+                livres[k].append((d.s0, d.s1, d))
+            else:
+                vagas.append([(d.s0, d.s1, d)])
+    return [[d for _a, _b, d in v] for v in vagas]
+
+
+def _dobrada_cortante_embaixo(d: DobradaCortante, x: float) -> bool:
+    """x no trecho reto de baixo da dobrada da cortante (da dobra até a ponta, para o lado do vão)."""
+    a, b = sorted((d.s_inf, d.s_inf + d.sentido * d.reto_inf / CM))
+    return a - 1e-6 <= x <= b + 1e-6
 
 
 def _dobrada_na_face(d: DobradaViga, face: str, x: float) -> bool:

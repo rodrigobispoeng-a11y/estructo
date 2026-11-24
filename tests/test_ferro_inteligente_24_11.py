@@ -353,3 +353,26 @@ def test_detalhe_do_furo_da_viga_e_de_conjuntos():
     chamadas = [o for o in doc.objetos if o.anotacao is not None and o.anotacao.texto
                 and o.anotacao.texto.startswith("C=")]
     assert chamadas and all(o.conjunto for o in chamadas)
+
+
+# --- o «C=» acompanha a barra esticada (pedido do Eng. Rodrigo, 24/11/2026: «isso deve ser corrigido») ---------------
+def test_c_da_viga_acompanha_a_barra_esticada():
+    """Croqui esquemático da viga com o C da aplicação (481): esticada 0,50 m pelo grip, C = 481 + 50 = 531 no ferro
+    e no texto dele; o «C=481» do outro N3, mais perto do outro ferro, fica."""
+    def n3(y, ident):
+        return dd.ObjetoDesenho(220, ferro=Ferro(pontos=[(7.0, y), (11.8, y)], bitola=16.0, marca=3, tipo="reto",
+                                                 comprimento_cm=481, esquematico=True), id=ident, conjunto="N3")
+    doc = _doc([n3(3.475, "A"), _texto("C=481", 9.7, 3.3, "N3", ident="ca"),
+                n3(1.0, "B"), _texto("C=481", 9.7, 0.82, "N3", ident="cb")])
+    cd.aplicar(doc, cd.mover_vertice(doc, "A", 1, (12.3, 3.475), alinhado=True))
+    assert doc.objetos[0].ferro.comprimento_cm == 531
+    assert _textos(doc) == {"ca": "C=531", "cb": "C=481"}
+
+
+def test_c_do_pilar_acompanha_a_barra_esticada():
+    """Pilar (C pela geometria): barra de 3,28 m esticada 0,30 m → «6 N5 ø 10 C=358»."""
+    doc = _doc([dd.ObjetoDesenho(220, ferro=Ferro(pontos=[(2.485, 14.52), (2.485, 17.80)], bitola=10.0, marca=5,
+                                                  tipo="reto"), id="A", conjunto="N5"),
+                _texto("6 N5 ø 10 C=328", 2.6, 15.0, "N5", math.pi / 2, ident="t")], tipo="armadura_pilar")
+    cd.aplicar(doc, cd.mover_vertice(doc, "A", 1, (2.485, 18.10), alinhado=True))
+    assert _textos(doc)["t"] == "6 N5 ø 10 C=358"

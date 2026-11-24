@@ -31,4 +31,11 @@ Delete do desenho da estaca leva o conjunto inteiro (conferido).
 Testes: `tests/test_ferro_inteligente_24_11.py` (19), `test_conjunto_geradores` ajustado (com outro ferro da mesma
 posição, o Delete leva só o escolhido, pedido de 24/11). Testes relacionados do editor passando.
 
-Pendências: o «C=» do formato TQS não acompanha quando a barra estica (a chamada é texto solto); fica para a próxima.
+Depois (24/11/2026, 10h24 a 10h25, pedidos do Eng. Rodrigo):
+- «Ao inserir um furo na viga [no editor de armadura], o programa travava e fechava»: reproduzido (o Inserir furo roda
+  o processamento global duas vezes; a janela de andamento ficava filha da principal sem referência do Python, com a
+  linha do cálculo dentro, e a memória se corrompia: «malloc(): unaligned tcache chunk»). A janela fechada agora sai
+  de vez, com a linha terminada (`processar_global`); teste `test_janela_de_andamento_sai_de_vez_depois_do_global`
+  (falha sem a correção).
+- «C=» da viga e do pilar acompanha a barra esticada: no croqui esquemático (C da aplicação) o C anda com a medida
+  real do grip; o texto «C=» do conjunto, mais perto do ferro, passa ao comprimento novo.

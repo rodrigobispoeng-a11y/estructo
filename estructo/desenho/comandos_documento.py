@@ -577,6 +577,13 @@ def _mover_vertice_so(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto, 
                 fdz.mover_grip_alinhado(depois.ferro, indice, (float(ponto[0]) + u[0] * ajuste,
                                                                float(ponto[1]) + u[1] * ajuste))
         _conferir_declarado(obj.ferro, depois.ferro)
+        if (0 <= indice < len(obj.ferro.pontos) and obj.ferro.comprimento_cm is not None
+                and depois.ferro.comprimento_cm is not None):
+            # o croqui esquemático guarda o C da aplicação; esticado ou encurtado pelo grip, o C anda com a medida real
+            # (pedido do Eng. Rodrigo, 24/11/2026: o «C=» da viga e do pilar deve acompanhar a barra esticada)
+            delta = _eixo_m(depois.ferro) - _eixo_m(obj.ferro)
+            if abs(delta) > 1e-6:
+                depois.ferro.comprimento_cm = max(1, int(round(obj.ferro.comprimento_cm + delta * 100.0)))
         erros = fdz.validar_ferro(depois.ferro)
         if erros:
             raise ComandoRecusado("; ".join(erros))
@@ -716,6 +723,16 @@ def _com_pecas(doc, descricao: str, principal: EntradaDocumento, outros=()) -> D
             continue
         antes = entradas[k].antes if k in entradas else copy.deepcopy(por_id[k])
         entradas[k] = EntradaDocumento(k, antes=antes, depois=depois)
+    from estructo.desenho import pecas_do_ferro as pf
+    for k, d in pf.textos_do_comprimento(doc, principal.antes, principal.depois).items():
+        if k in fora:                                    # o «C=» com o comprimento novo (24/11/2026)
+            continue
+        if k in entradas:                                # o texto que já anda com o ferro: só o C muda
+            novo = copy.deepcopy(entradas[k].depois)
+            novo.anotacao.texto = d.anotacao.texto
+            entradas[k] = EntradaDocumento(k, antes=entradas[k].antes, depois=novo)
+        else:
+            entradas[k] = EntradaDocumento(k, antes=copy.deepcopy(por_id[k]), depois=d)
     apagados = tuple(EntradaDocumento(o.id, i, o) for i, o in enumerate(doc.objetos) if o.id in set(fora))
     return DiferencaDocumento(descricao, doc.id, alterados=(principal, *entradas.values()), apagados=apagados)
 

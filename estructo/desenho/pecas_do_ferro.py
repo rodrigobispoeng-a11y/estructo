@@ -414,3 +414,33 @@ def faixas_irmas(doc, antes_obj, depois_obj) -> dict:
             d.ferro.faixa = nova
         saida[o.id] = d
     return saida
+
+
+def textos_do_comprimento(doc, antes_obj, depois_obj) -> dict:
+    """O «C=» escrito à parte (viga e pilar no formato do TQS: «C=481» ou «6 N5 ø 10 C=328») com o comprimento novo
+    do ferro esticado ou encurtado (pedido do Eng. Rodrigo, 24/11/2026). Só os textos do conjunto do ferro que estão
+    mais perto dele que de outro ferro da mesma posição. {id: objeto depois}."""
+    from estructo.desenho import comandos_documento as cd
+    from estructo.desenho import ferro_desenho as fdz
+    try:
+        ca, cb = fdz.comprimento_cm(antes_obj.ferro), fdz.comprimento_cm(depois_obj.ferro)
+    except (TypeError, ValueError, IndexError):
+        return {}
+    if ca == cb:
+        return {}
+    padrao = re.compile(rf"C=\s*{ca}(?!\d)")
+    ch = chaves(antes_obj)
+    mesmos = [o for o in doc.objetos if o.ferro is not None and (chaves(o) == ch if ch else o.id == antes_obj.id)]
+    saida = {}
+    for o in _mesmo_conjunto(doc, antes_obj):
+        an = o.anotacao
+        if an is None or an.tipo != "Texto" or not an.texto or not an.pontos or not padrao.search(an.texto):
+            continue
+        if len(mesmos) > 1:
+            d = {f.id: cd._dist_ao_ferro(o, f.ferro) for f in mesmos}
+            if d.get(antes_obj.id, math.inf) > min(d.values()) + 1e-9:
+                continue
+        n = copy.deepcopy(o)
+        n.anotacao.texto = padrao.sub(f"C={cb}", an.texto)
+        saida[o.id] = n
+    return saida

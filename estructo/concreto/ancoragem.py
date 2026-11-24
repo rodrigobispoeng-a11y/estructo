@@ -2,7 +2,7 @@
 
 Unidades: MPa para resistências, mm para φ e comprimentos (como na norma).
   fct,m = 0,3·fck^(2/3) (fck ≤ 50) ou 2,12·ln[1 + 0,1·(fck + 8)] (fck > 50); fctk,inf = 0,7·fct,m (8.2.5)
-  fctd = fctk,inf/γc; fbd = η1·η2·η3·fctd (9.3.2.1); η1 da tabela 8.2 (CA-25 1,00; CA-50 2,25; CA-60 1,00);
+  fctd = fctk,inf/γc; fbd = η1·η2·η3·fctd (9.3.2.1); η1 da tabela 8.2 (CA-25 1,00; CA-50 2,25; CA-60 1,40, entalhado);
   η2 = 1,0 (boa aderência) ou 0,7 (má); η3 = 1,0 (φ < 32) ou (132 − φ)/100 (φ ≥ 32 mm)
   ℓb = (φ/4)·(fyd/fbd) ≥ 25φ (9.4.2.4)
   ℓb,nec = α·ℓb·As,calc/As,ef ≥ ℓb,mín = max(0,3·ℓb; 10φ; 100 mm) (9.4.2.5); α = 1,0 sem gancho, 0,7 com gancho e
@@ -13,8 +13,8 @@ from __future__ import annotations
 from estructo.normas import materiais_6118 as mt
 
 # NBR 6118:2023, tabela 8.2: η1 pela superfície (lisa 1,0; entalhada 1,4; nervurada 2,25). CA-50 é nervurado; o CA-60
-# pode ser liso ou entalhado (NBR 7480) e fica com 1,0, liso, a hipótese conservadora (D-572).
-ETA1 = {"CA-25": 1.00, "CA-50": 2.25, "CA-60": 1.00}
+# do escritório é entalhado (Eng. Rodrigo, 24/11/2026, D-572): 1,4.
+ETA1 = {"CA-25": 1.00, "CA-50": 2.25, "CA-60": 1.40}
 FYK = {"CA-25": 250.0, "CA-50": 500.0, "CA-60": 600.0}     # MPa
 GAMA_C, GAMA_S = 1.4, 1.15                                 # 12.4.1, combinações normais
 

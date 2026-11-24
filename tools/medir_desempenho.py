@@ -31,6 +31,28 @@ def _maquina() -> dict:
             "processadores": os.cpu_count()}
 
 
+def _log(texto: str) -> None:
+    """Andamento na tela durante a medida (o global leva minutos; sem isso o terminal fica mudo)."""
+    print(f"[{time.strftime('%H:%M:%S')}] {texto}", flush=True)
+
+
+def relator_do_global(escrever=_log, intervalo_s: float = 15.0, relogio=time.monotonic):
+    """`aviso` para `execucao_global.executar`: escreve quando o passo muda, quando termina e, dentro do passo,
+    no máximo a cada `intervalo_s` segundos (feitos/total)."""
+    estado = {"passo": None, "ultimo": -1e9}
+
+    def aviso(a) -> None:
+        agora = relogio()
+        novo = a.passo != estado["passo"]
+        fim = a.estado != "rodando"
+        if not (novo or fim or agora - estado["ultimo"] >= intervalo_s):
+            return
+        estado["passo"], estado["ultimo"] = a.passo, agora
+        conta = f" {a.feitos}/{a.total}" if a.total else ""
+        escrever(f"global: {a.passo}{conta} {a.texto} ({a.estado})".rstrip())
+    return aviso
+
+
 def medir(caminho: str | None, processos: int | None = None, com_global: bool = True,
           com_emissao: bool = True) -> dict:
     from PySide6.QtWidgets import QApplication
@@ -41,6 +63,7 @@ def medir(caminho: str | None, processos: int | None = None, com_global: bool = 
     from estructo.modelo import arquivo
 
     medidas: dict = {"maquina": _maquina(), "arquivo": caminho or "tools/exemplo_3d.projeto_exemplo()"}
+    _log(f"abrindo {caminho or 'o edifício-modelo'}")
     t = time.perf_counter()
     if caminho:
         projeto = arquivo.abrir(caminho)
@@ -61,6 +84,7 @@ def medir(caminho: str | None, processos: int | None = None, com_global: bool = 
     vista.show()
     planta = []
     for pav in ed.pavimentos:
+        _log(f"planta: {pav.nome}")
         t = time.perf_counter()
         vista.carregar(ed, pav.id)
         app.processEvents()
@@ -75,8 +99,9 @@ def medir(caminho: str | None, processos: int | None = None, com_global: bool = 
     # 3. global
     if com_global:
         n = processos or eg.processos_disponiveis()
+        _log(f"processamento global com {n} processos (leva minutos)")
         t = time.perf_counter()
-        r = eg.executar(projeto, ed, prc.ESFORCOS_E_ARMADURAS, processos=n, detalhar=True)
+        r = eg.executar(projeto, ed, prc.ESFORCOS_E_ARMADURAS, aviso=relator_do_global(), processos=n, detalhar=True)
         medidas["global"] = {"processos": n, "total_s": time.perf_counter() - t,
                              "passos_s": {k: float(v) for k, v in r.duracao.items()},
                              "erros": {k: str(v)[:200] for k, v in r.erros.items()},
@@ -101,6 +126,7 @@ def medir(caminho: str | None, processos: int | None = None, com_global: bool = 
             return v.escala_vista
 
         with tempfile.TemporaryDirectory() as pasta:
+            _log(f"emissão de {len(folhas)} folhas")
             t = time.perf_counter()
             re = emt.emitir(projeto, ed, [f.id for f in folhas], pasta, "24/11/2026", gravar_planta=gravar_planta)
             medidas["emissao"] = {"folhas": len(folhas), "total_s": time.perf_counter() - t,

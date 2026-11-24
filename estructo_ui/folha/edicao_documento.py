@@ -30,7 +30,8 @@ BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
 TRAVADOS_TQS = frozenset({"ferro_reto", "ferro_generico", "linha_em_ferro", "estribo", "grampo", "faixa", "editar_ferro",
                           "renumerar", "juntar_ferros", "agrupar_ferros", "duplicar_ferro", "furo_viga", "editar_furo",
                           "faixa_estribos", "editar_faixa_estribos", "armadura_lateral", "grampo_manual",
-                          "dividir_ferro", "unir_ferros"})
+                          "dividir_ferro", "unir_ferros", "escolher_alojamento", "adicionar_grampo",
+                          "ferro_em_corte", "barras_em_circulo", "estribo_circular"})
 BOTOES_FERRO = ("Ferro reto", "Estribo", "Estribo circular", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
                 "Tabela de ferros", "Resumo de aço")                                # P.3g2
 # id do botão no ribbon → nome da ferramenta (`ferramentas_documento.FERRAMENTAS`)
@@ -127,6 +128,9 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                                  g("verificar_secao", "Verificar seção", "verificar_secao"),
                                  g("efeitos_locais", "Efeitos locais", "efeitos_locais"))),)
           if tipo_documento == "armadura_pilar" else ()),
+        # T.5N3d (24/11/2026): pilar, bloco e lajes importados do TQS também ficam travados até serem liberados
+        *((GrupoRibbon("TQS", (g("liberar_tqs", "Liberar armadura do TQS", "editar_ferro"),)),)
+          if tipo_documento in ("armadura_pilar", "armadura_fundacao", "armadura_laje") else ()),
         # grupo do elemento: a laje liga e desliga armaduras (vigotas na treliçada), faixas e diagramas da grelha, na
         # direção escolhida, e edita as faixas de esforços (pedidos do Eng. Rodrigo, 22/11/2026, editor de lajes do TQS)
         *((GrupoRibbon("Visualizar", (g("ver_armaduras", "Armaduras", "ver_armaduras"),
@@ -377,9 +381,11 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.avisar_trava_tqs()
 
     def armadura_tqs(self) -> dict:
-        """A armadura importada do TQS da viga do detalhe (T.5N2); vazio se a armação é a do Estructo."""
-        _pav, viga = self._viga_do_detalhe()
-        return dict(getattr(viga, "armadura_tqs", None) or {}) if viga is not None else {}
+        """A armadura importada do TQS do elemento do detalhe (viga T.5N2b; pilar, bloco e lajes T.5N3d); vazio se a
+        armação é a do Estructo."""
+        from estructo.tqs.trava import armadura_do_detalhe
+        achada = armadura_do_detalhe(getattr(self, "edificio", None), self.vista.doc)
+        return achada.dados if achada is not None else {}
 
     def avisar_trava_tqs(self) -> None:
         tqs = self.armadura_tqs()
@@ -388,10 +394,10 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                                   "«Liberar armadura do TQS» volta à armação calculada pelo Estructo.")
 
     def liberar_tqs(self) -> bool:
-        """«Liberar armadura do TQS»: quem abriu o editor apaga a armadura importada da viga (com desfazer) e refaz
-        o detalhe pelo cálculo."""
+        """«Liberar armadura do TQS»: quem abriu o editor apaga a armadura importada do elemento (com desfazer) e
+        refaz o detalhe pelo cálculo."""
         if not self.armadura_tqs():
-            self.mensagem.setText("Esta viga não tem armadura importada do TQS")
+            self.mensagem.setText("Este detalhe não tem armadura importada do TQS")
             return False
         self.liberar_tqs_pedido = True
         if hasattr(self, "accept"):

@@ -206,7 +206,7 @@ class _Poligonal(bd._Desenho):
         perna, reto = peca.trechos[0] / 100.0, peca.trechos[1] / 100.0
         var = bool(peca.variaveis)
         f.objetos.append(dd.ObjetoDesenho(nivel=bd.N_FERRO, ferro=Ferro(
-            ponta_faixa="seta", pontos=bd._u(reto, perna, True), bitola=peca.bitola, aco="50A", marca=peca.marca,
+            ponta_faixa="seta", pontos=bd._u(reto, perna, True), bitola=peca.bitola, aco=bd.aco_da_bitola(peca.bitola), marca=peca.marca,
             faixa=faixa, quantidade=1 if faixa else quantidade, grupos=grupos, comprimento_cm=peca.comprimento_cm,
             arcos=[], chamada=[reto / 2.0, -b2.CHAMADA_U_MM * mm], chamada_uma_linha=True,
             comprimento_variavel=var, esquematico=var)))
@@ -238,7 +238,7 @@ class _Poligonal(bd._Desenho):
             segs, medidas, linha = list(zip(pts, pts[1:] + pts[:1])), self._lados_cinta(pts), pts + [pts[0]]
         xs, ys = [q[0] for q in pts], [q[1] for q in pts]
         f.objetos.append(dd.ObjetoDesenho(nivel=bd.N_FERRO, ferro=Ferro(
-            ponta_faixa="seta", pontos=linha, bitola=p.bitola, aco="50A", marca=p.marca, faixa=faixa,
+            ponta_faixa="seta", pontos=linha, bitola=p.bitola, aco=bd.aco_da_bitola(p.bitola), marca=p.marca, faixa=faixa,
             quantidade=1 if faixa else p.quantidade, comprimento_cm=p.comprimento_cm, arcos=[], esquematico=True,
             chamada=[(min(xs) + max(xs)) / 2.0, min(ys) - 3.0 * t], chamada_uma_linha=True)))
         gx, gy = sum(xs) / len(xs), sum(ys) / len(ys)

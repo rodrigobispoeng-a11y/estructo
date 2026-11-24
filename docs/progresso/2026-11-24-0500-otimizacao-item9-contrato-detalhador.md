@@ -1,4 +1,4 @@
-# 24/11/2026 05h00 — Revisão de otimização, item 9: contrato único de detalhador e igualar nas vigas
+## 24/11/2026 05h00 — Revisão de otimização, item 9: contrato único de detalhador e igualar nas vigas
 
 **O que mudou.**
 

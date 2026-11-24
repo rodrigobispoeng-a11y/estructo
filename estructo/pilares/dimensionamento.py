@@ -209,6 +209,8 @@ _EDIFICIO_DO_PROCESSO = None
 
 def _iniciar_processo(edificio) -> None:
     global _EDIFICIO_DO_PROCESSO
+    from estructo.processos_trabalho import preparar_processo_de_trabalho
+    preparar_processo_de_trabalho()               # prioridade abaixo do normal, um fio de álgebra (D-560)
     _EDIFICIO_DO_PROCESSO = edificio
 
 
@@ -255,6 +257,8 @@ def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
             andamento(feitos, len(chaves))
     if processos > 1 and len(chaves) > 1:
         from concurrent.futures import ProcessPoolExecutor
+        from estructo.processos_trabalho import limitar_fios_de_algebra
+        limitar_fios_de_algebra()                 # antes de abrir os processos (D-560)
         saida, ops = {}, {}
         for k in chaves:                          # opções no processo principal; o erro delas é o resultado do lance,
             try:                                  # como no serial

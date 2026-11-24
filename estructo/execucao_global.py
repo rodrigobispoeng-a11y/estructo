@@ -20,7 +20,9 @@ linha da interface: a tela congelava minutos no edifício-modelo. Aqui fica a se
 Desempenho («garantir um processamento rápido, pilares em paralelo, utilizando todos os processadores», 22/11/2026):
 com `processos` > 1, as flechas das vigas (grelha não linear de Branson por viga, o passo mais demorado das grelhas)
 rodam em paralelo num `ProcessPoolExecutor` e os lances de pilar também (`pilares.dimensionamento`). O resultado é o
-mesmo do serial (as mesmas chamadas, em outro processo).
+mesmo do serial (as mesmas chamadas, em outro processo). Travamento da máquina relatado em 23/11/2026 (D-560): os
+processos de trabalho são os processadores lógicos menos um, limitados pela memória livre, com um fio de álgebra
+linear cada e prioridade abaixo do normal (`estructo.processos_trabalho`).
 
 Quem chama (a janela de andamento) roda isto fora da linha da interface e recebe o andamento por `aviso`; o
 cancelamento é cooperativo (`cancelar()` consultado entre os passos e a cada lance de pilar). Um passo que falha não
@@ -117,9 +119,11 @@ def passos_do_plano(edificio, grupos, detalhar: bool = False) -> tuple[str, ...]
 
 
 def processos_disponiveis() -> int:
-    """Todos os processadores lógicos da máquina (pedido do Eng. Rodrigo, 22/11/2026)."""
+    """Processos de trabalho do global: os processadores lógicos menos um, limitados pela memória livre (D-560,
+    travamento da máquina relatado em 23/11/2026; `estructo.processos_trabalho`)."""
     import os
-    return max(1, os.cpu_count() or 1)
+    from estructo import processos_trabalho as pt
+    return pt.numero_de_processos(os.cpu_count(), pt.memoria_livre_mb())
 
 
 def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | None = None,
@@ -134,6 +138,9 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
     from estructo.pilares import processamento as pp
     from estructo.vigas import processamento as pv
 
+    from estructo import processos_trabalho as pt
+    if processos > 1:
+        pt.limitar_fios_de_algebra()               # um fio de álgebra linear por processo de trabalho (D-560)
     passos = passos_do_plano(edificio, grupos, detalhar)
     r = ResultadoGlobal(passos)
     paralelo = None                                # ProcessPoolExecutor das flechas, criado no primeiro uso

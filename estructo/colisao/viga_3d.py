@@ -49,8 +49,11 @@ def modelo(res, arm) -> dict:
     meios = [round(0.5 * (b.s0 + b.s1), 6) for b in longas]
     peles = [b for b in arm.barras if b.face == am.PELE]
     meios_e = [round(0.5 * (e.s0 + e.s1), 6) for e in arm.estribos]
+    # P.4e3d2e3: cortes nas dobradas (trecho de baixo), nos grampos e nos furos
+    meios_x = ([round(d.s, 6) for d in arm.dobradas] + [round(s, 6) for d in arm.dobradas_cortante for s in (d.s_inf, d.s_sup, _meio_inf(d))]
+               + [round(0.5 * (g.s0 + g.s1), 6) for g in [*arm.grampos, *arm.grampos_ancoragem]])
     extras = tuple((m, f"3D{k}") for k, m in enumerate(meios + [round(0.5 * (b.s0 + b.s1), 6) for b in peles]
-                                                         + meios_e))
+                                                         + meios_e + meios_x))
     ent2 = dataclasses.replace(ent, cortes_extras=tuple(getattr(ent, "cortes_extras", ()) or ()) + extras)
     res2 = dataclasses.replace(res, entrada=ent2)
     cortes = {round(cc.s, 6): cc for cc in am.cortes(arm, res2) if cc.secao == am.CORTE_PEDIDO}
@@ -148,12 +151,7 @@ def modelo(res, arm) -> dict:
                 p["pino"] = pino_estribo(e.phi, arm.aco_estribo, phi_l)
                 p["sentido"] = 1.0 if x < 50.0 * (ent.s_inicio + ent.s_fim) else -1.0
                 pecas.append(p)
-    for d in [*arm.dobradas_cortante, *arm.dobradas]:
-        avisos.append(f"N{arm.marca(d)}: barra dobrada ainda fora do 3D")
-    for g in [*arm.grampos, *arm.grampos_ancoragem]:
-        avisos.append(f"N{arm.marca(g)}: grampo ainda fora do 3D")
-    if arm.furos:
-        avisos.append("reforço dos furos ainda fora do 3D")
+    furos3d = _complementos(arm, ent, par, cortes, fundo, pecas, avisos, phi_l)
     if abs(getattr(ent, "inclinacao", 0.0)) > 1e-9:
         avisos.append("viga inclinada: o 3D mostra a viga na horizontal")
     trechos = sorted({ent.s_inicio, ent.s_fim} | {s for s, _b, _h in ent.secoes if ent.s_inicio < s < ent.s_fim})
@@ -168,8 +166,225 @@ def modelo(res, arm) -> dict:
         p["pontos"] = [(q[0] - x0, q[1], q[2]) for q in p["pontos"]]
     for cc in concreto + apoios:
         cc["x0"], cc["x1"] = cc["x0"] - x0, cc["x1"] - x0
+    for f in furos3d:
+        f["x0"], f["x1"] = f["x0"] - x0, f["x1"] - x0
     return {"versao": VERSAO, "pecas": pecas, "concreto": concreto, "avisos": avisos, "origem_s": x0, "apoios": apoios,
-            "altura": H}
+            "altura": H, "furos": furos3d}
+
+
+def _meio_inf(d) -> float:
+    """s (m) do meio do trecho reto de baixo da dobrada da cortante."""
+    return d.s_inf + d.sentido * d.reto_inf / 200.0
+
+
+def _face(corte, cima: bool) -> list:
+    return [q for q in (corte.barras if corte else ()) if (q.y > 0.5 * corte.h) == cima]
+
+
+def _x_livre(x: float, phi: float, estribos_x: list, folga_extra: float = 0.0) -> float:
+    """x (cm) da peça transversal (grampo, estribo do furo) afastado dos estribos da viga: encostado (envolventes)
+    no do lado em que já estava, se cair em cima de um (D-554 item 16)."""
+    for xe, te in sorted(estribos_x, key=lambda q: abs(q[0] - x)):
+        lim = (b3.diametro_envolvente(phi) + b3.diametro_envolvente(te)) / 20.0 + folga_extra
+        if abs(x - xe) < lim:
+            x = xe + (lim if x >= xe else -lim)
+    return x
+
+
+def _complementos(arm, ent, par, cortes, fundo, pecas, avisos, phi_l) -> list:
+    """P.4e3d2e3 (hipóteses na D-554 itens 16 a 20): barras dobradas de suspensão e da cortante, grampos de suspensão
+    e de ancoragem e o reforço dos furos, no lugar real; devolve os furos (cm) para o concreto."""
+    c = par.cobrimento * 100.0
+    t = par.phi_estribo / 10.0
+    estribos_x = [(p["pontos"][0][0], p["phi"]) for p in pecas if p["uso"] == "estribo"]
+    # dobradas de suspensão: a posição na seção é a do corte no trecho de baixo (o arranjo põe a dobrada na 1ª camada)
+    for d in arm.dobradas:
+        marca = arm.marca(d)
+        corte = cortes.get(round(d.s, 6))
+        xs = sorted(q.x for q in _face(corte, False) if q.marca == marca)[:d.qtd]
+        if len(xs) < d.qtd:
+            avisos.append(f"N{marca}: {d.qtd - len(xs)} dobrada(s) sem posição no corte em s = {d.s:.2f} m")
+        for y in xs:
+            pts = [(_cm(s), y, fundo(s) + z) for s, z in d.pontos()]
+            pecas.append({"id": f"N{marca}:dobrada:{len(pecas)}", "marca": marca, "pontos": pts, "phi": d.phi,
+                          "aco": arm.aco, "uso": "longitudinal", "papel": "longitudinal", "lado": [0.0, 0.0, 1.0],
+                          "sem_engarrafar": True})
+    # dobradas da cortante: o arranjo não as põe no corte; no 3D, cada par no plano vertical (y) mais folgado entre as
+    # barras de baixo (todas as camadas, por onde a parte inclinada passa), as de cima e as outras dobradas que se
+    # sobrepõem a ela no comprimento; no empate, o mais perto do meio e depois o do lado oposto ao gancho dos
+    # estribos (em cima à esquerda, y pequeno) (D-554 item 17)
+    ocupado = []                                             # (x0, x1, y, φ mm) das dobradas da cortante já postas
+    for d in arm.dobradas_cortante:
+        marca = arm.marca(d)
+        pts_s = [(_cm(s), z) for s, z in d.pontos()]
+        xa, xb = min(p[0] for p in pts_s), max(p[0] for p in pts_s)
+        bw = ent.secao(d.s_inf)[0] * 100.0
+        fixos = [(q.x, q.phi) for s in (d.s_inf, d.s_sup) for q in (cortes.get(round(s, 6)).barras
+                                                                     if cortes.get(round(s, 6)) else ())]
+        env_d = b3.diametro_envolvente(d.phi)
+        y_min, y_max = c + t + d.phi / 20.0, bw - c - t - d.phi / 20.0
+        ys_f = sorted(y for y, _f in fixos)
+        candidatos = sorted({y_min, y_max} | {0.5 * (a + b) for a, b in zip(ys_f, ys_f[1:]) if y_min <= 0.5 * (a + b) <= y_max}
+                            | {y_min + (y_max - y_min) * k / 100.0 for k in range(101)})
+        meio = 0.5 * bw
+        # D-554 item 17 (Eng. Rodrigo, 24/11/2026): o arranjo reserva o lugar da dobrada na 1ª camada do positivo;
+        # a posição (y) e a altura do trecho de baixo vêm do corte no meio dele (sem ele, o vão mais folgado)
+        c_inf = cortes.get(round(_meio_inf(d), 6))
+        no_corte = sorted((q for q in _face(c_inf, False) if q.marca == marca), key=lambda q: q.x)[:d.qtd]
+        if len(no_corte) == d.qtd:
+            for q in no_corte:
+                ocupado.append((xa, xb, q.x, d.phi))
+                pts = [(x, q.x, fundo(x / 100.0) + (q.y if abs(z - d.y_inf) < 1e-6 else z)) for x, z in pts_s]
+                pecas.append({"id": f"N{marca}:dobrada:{len(pecas)}", "marca": marca, "pontos": pts, "phi": d.phi,
+                              "aco": arm.aco, "uso": "longitudinal", "papel": "longitudinal",
+                              "lado": [0.0, 0.0, 1.0], "sem_engarrafar": True})
+            continue
+        for _ in range(d.qtd):
+            outros = fixos + [(y, f) for x0o, x1o, y, f in ocupado if x0o < xb and x1o > xa]
+
+            def folga(y):
+                return min((abs(y - yo) - (b3.diametro_envolvente(fo) + env_d) / 20.0 for yo, fo in outros),
+                           default=1e9)
+            y = max(candidatos, key=lambda v: (round(folga(v), 3), -round(abs(v - meio), 6), v))
+            if folga(y) < 0:
+                avisos.append(f"N{marca}: dobrada da cortante sem vão livre entre as barras (s = {d.s_inf:.2f} m)")
+            ocupado.append((xa, xb, y, d.phi))
+            pts = [(x, y, fundo(x / 100.0) + z) for x, z in pts_s]
+            pecas.append({"id": f"N{marca}:dobrada:{len(pecas)}", "marca": marca, "pontos": pts, "phi": d.phi,
+                          "aco": arm.aco, "uso": "longitudinal", "papel": "longitudinal", "lado": [0.0, 0.0, 1.0],
+                          "sem_engarrafar": True})
+    # grampos de suspensão (D-405): U aberto em cima, por dentro do estribo, o fundo por baixo da 1ª camada e as pernas
+    # até as barras de cima, com os ganchos a 90° para dentro, por cima delas (D-554 item 18)
+    for g in arm.grampos:
+        marca = arm.marca(g)
+        m = round(0.5 * (g.s0 + g.s1), 6)
+        corte = cortes.get(m)
+        bw = ent.secao(m)[0] * 100.0
+        fg = g.phi / 10.0
+        baixo, cima = _face(corte, False), _face(corte, True)
+        z0 = fundo(m)
+        zb = z0 + (min(q.y - q.phi / 20.0 for q in baixo) - fg / 2.0 if baixo else c + t + fg / 2.0)
+        # em cima, por cima das barras de canto, abraçando-as como em baixo (a perna do 2D vai até o cobrimento)
+        zt = z0 + max(q.y + q.phi / 20.0 for q in cima) + fg / 2.0 if cima else zb + g.perna - fg
+        pino = max((q.phi for q in baixo), default=g.phi)
+        # pernas por fora das barras de canto, encostadas (o grampo abraça a armadura; com φ maior que o do estribo o
+        # cobrimento cai para c + φt − φg, achado esperado, D-554 item 18)
+        ya = (min(q.x - q.phi / 20.0 for q in baixo) - fg / 2.0) if baixo else (bw - g.largura) / 2.0
+        yb = (max(q.x + q.phi / 20.0 for q in baixo) + fg / 2.0) if baixo else bw - ya
+        gk = max(g.gancho - fg / 2.0, 0.0)
+        for i in range(g.qtd):
+            x = _x_livre(_cm(g.s0) + (i + 0.5) * _cm(g.s1 - g.s0) / g.qtd, g.phi, estribos_x)
+            pts = ([(x, ya + gk, zt)] if gk else []) + [(x, ya, zt), (x, ya, zb), (x, yb, zb), (x, yb, zt)] + \
+                ([(x, yb - gk, zt)] if gk else [])
+            pecas.append({"id": f"N{marca}:grampo:{len(pecas)}", "marca": marca, "pontos": pts, "phi": g.phi,
+                          "aco": arm.aco, "uso": "longitudinal", "papel": "estribo", "pino": pino,
+                          "lado": [0.0, 0.0, 1.0], "sem_engarrafar": True,
+                          # aceito pelo Eng. Rodrigo em 24/11/2026 (D-554 item 18): c + φt − φg na zona de suspensão
+                          "cobrimento_aceito": min(c, c + t - fg)})
+            estribos_x.append((x, g.phi))
+    # grampos de ancoragem (D-409): U horizontal, a curva junto à face de fora do apoio, as pernas por dentro dos
+    # estribos, apoiado na 1ª camada (por cima dela embaixo, por baixo em cima; D-554 item 19)
+    for g in arm.grampos_ancoragem:
+        marca = arm.marca(g)
+        m = round(0.5 * (g.s0 + g.s1), 6)
+        corte = cortes.get(m)
+        bw = ent.secao(m)[0] * 100.0
+        fg = g.phi / 10.0
+        cima = g.face == "superior"
+        face = _face(corte, cima)
+        z0 = fundo(m)
+        if face:
+            borda = max(q.y for q in face) if cima else min(q.y for q in face)
+            phi_f = max(q.phi for q in face if abs(q.y - borda) < 1e-6)
+            z = z0 + borda + (-1.0 if cima else 1.0) * (b3.diametro_envolvente(phi_f)
+                                                         + b3.diametro_envolvente(g.phi)) / 20.0
+        else:
+            z = z0 + (ent.secao(m)[1] * 100.0 - c - t - fg / 2.0 if cima else c + t + fg / 2.0)
+        # pernas por dentro dos estribos, encostadas (a largura do 2D é de eixo a eixo com o cobrimento; D-554 item 19)
+        ya = c + t + b3.diametro_envolvente(g.phi) / 20.0
+        yb = bw - ya
+        xc, xp = (_cm(g.s0) + fg / 2.0, _cm(g.s1)) if g.sentido > 0 else (_cm(g.s1) - fg / 2.0, _cm(g.s0))
+        for i in range(g.qtd):
+            dz = (-1.0 if cima else 1.0) * i * b3.diametro_envolvente(g.phi) / 10.0
+            pecas.append({"id": f"N{marca}:grampo:{len(pecas)}", "marca": marca, "phi": g.phi, "aco": arm.aco,
+                          "pontos": [(xp, ya, z + dz), (xc, ya, z + dz), (xc, yb, z + dz), (xp, yb, z + dz)],
+                          "uso": "longitudinal", "papel": "longitudinal", "lado": [0.0, 0.0, 1.0],
+                          "sem_engarrafar": True, "encosta_face": "superior" if cima else "inferior"})
+    # furos (V.6c4b2, exemplo V5 do escritório, detalhe e corte do furo): barras nos cantos dos estribos dos banzos,
+    # estribos dos banzos (do cobrimento a 2 cm do furo) e de suspensão (o 1º a 2 cm da borda, os outros a cada 5 cm)
+    furos3d = []
+    for fa in arm.furos:
+        f = next((x for x in ent.furos if x.nome == fa.nome), None)
+        bw, h = (v * 100.0 for v in ent.secao(fa.s))
+        z0 = fundo(fa.s)
+        top = z0 + h
+        hz1 = top - fa.topo
+        hz0 = hz1 - fa.altura
+        hx0, hx1 = _cm(fa.s) - fa.largura / 2.0, _cm(fa.s) + fa.largura / 2.0
+        furos3d.append({"nome": fa.nome, "x0": hx0, "x1": hx1, "z0": hz0, "z1": hz1, "circular": fa.circular})
+        for papel in ("sup", "inf"):
+            e = fa.peca(papel, "estribo")
+            te = (e.phi if e is not None else par.phi_estribo) / 10.0
+            b = fa.peca(papel, "barra")
+            fb = b.phi / 10.0 if b is not None else 0.0
+            # o estribo do banzo: b × h externos do 2D (bw − 2c, h do banzo − 2c), do cobrimento da face da viga ao
+            # cobrimento da face do furo; sem estribo, as barras ficam a c + φt da face do furo
+            if papel == "sup":
+                ez1 = top - c - te / 2.0
+                ez0 = ez1 - (e.h - te) if e is not None else hz1 + c - te / 2.0
+            else:
+                ez0 = z0 + c + te / 2.0
+                ez1 = ez0 + (e.h - te) if e is not None else hz0 - c + te / 2.0
+            if e is not None:
+                me = arm.marca(e)
+                for i in range(e.qtd):
+                    x = hx0 + (i + 0.5) * fa.largura / e.qtd
+                    p = _estribo_furo(e, me, x, c + te / 2.0, bw - c - te / 2.0, ez0, ez1, arm.aco_estribo,
+                                      len(pecas), b.phi if b is not None else phi_l)
+                    pecas.append(p)
+            if b is None:
+                continue
+            mb = arm.marca(b)
+            # nos cantos, tangentes por dentro da dobra do estribo (pino do estribo, D-550); as do meio apoiadas na
+            # perna: a meia soma das bitolas do eixo do estribo (D-554 item 20)
+            pino = pino_estribo(e.phi if e is not None else par.phi_estribo, arm.aco_estribo, b.phi) / 10.0
+            dc = (pino + te) / 2.0 - (pino - fb) / (2.0 * math.sqrt(2.0))
+            dm = (te + fb) / 2.0
+            y0, y1 = c + te / 2.0 + dc, bw - c - te / 2.0 - dc
+            ys = [0.5 * (y0 + y1)] if b.qtd == 1 else [y0 + (y1 - y0) * k / (b.qtd - 1) for k in range(b.qtd)]
+            xa, xb = _cm(fa.s) - b.reto / 2.0 + fb / 2.0, _cm(fa.s) + b.reto / 2.0 - fb / 2.0
+            for k, y in enumerate(ys):
+                d_ = dc if k in (0, len(ys) - 1) and b.qtd > 1 else dm
+                zb = ez0 + d_ if papel == "sup" else ez1 - d_
+                pecas.append({"id": f"N{mb}:furo:{len(pecas)}", "marca": mb, "pontos": [(xa, y, zb), (xb, y, zb)],
+                              "phi": b.phi, "aco": arm.aco, "uso": "longitudinal", "papel": "longitudinal",
+                              "lado": [0.0, 0.0, 1.0], "sem_engarrafar": True})
+        s = fa.peca("suspensao", "estribo")
+        if s is not None:
+            ms = arm.marca(s)
+            ts = s.phi / 10.0
+            n_lado = s.qtd // 2
+            passo = min(5.0, max(0.0, fa.faixa - 2.0) / max(1, n_lado - 1)) if n_lado > 1 else 0.0
+            for i in range(n_lado):
+                # o 1º com o cobrimento até a face do furo (o 2D desenha a 2 cm, V5), os outros a cada passo; o
+                # gancho para o lado de fora do furo (D-554 item 20)
+                dx = max(2.0, c) + i * passo + ts / 2.0
+                for x, sentido in ((hx0 - dx, -1.0), (hx1 + dx, 1.0)):
+                    p = _estribo_furo(s, ms, x, c + ts / 2.0, bw - c - ts / 2.0, z0 + c + ts / 2.0,
+                                      top - c - ts / 2.0, arm.aco_estribo, len(pecas), phi_l)
+                    p["sentido"] = sentido
+                    pecas.append(p)
+        del f
+    return furos3d
+
+
+def _estribo_furo(e, marca, x, ya, yb, z0, z1, aco, k, phi_l) -> dict:
+    """Estribo fechado do furo (PecaFuro «estribo»), gancho em cima à esquerda como os da viga."""
+    p = {"id": f"N{marca}:estribo:{k}", "marca": marca, "phi": e.phi, "aco": aco, "uso": "estribo",
+         "papel": "estribo", "tipo": "normal", "pontos": [(x, ya, z0), (x, yb, z0), (x, yb, z1), (x, ya, z1)]}
+    p["pino"] = pino_estribo(e.phi, aco, phi_l)
+    p["sentido"] = 1.0
+    return p
 
 
 FOLGA_NO = 0.30          # m: a caixa do nó passa a face do apoio de cada lado (o trecho das ancoragens e ganchos)
@@ -353,11 +568,19 @@ def _barra_estribo(p: dict) -> list:
 
 def barras(m: dict) -> tuple[list, list, set]:
     """(barras, hospedeiros, contatos) do modelo da viga."""
-    longas, estribos = [], []
+    longas, estribos, soltas = [], [], []
     lados = {}
     for p in m["pecas"]:
         if p["uso"] == "estribo":
             estribos += _barra_estribo(p)
+            continue
+        if p.get("sem_engarrafar"):                 # dobradas, grampos e barras dos furos (P.4e3d2e3)
+            soltas.append(b3.Barra3D(p["id"], tuple(tuple(v / 100.0 for v in q) for q in p["pontos"]),
+                                     bitola=p["phi"], aco=p["aco"], uso=p.get("papel", "longitudinal"),
+                                     papel=p.get("papel", "longitudinal"), marca=p["marca"], elemento="viga",
+                                     pino=p.get("pino"),
+                                     cobrimento_aceito=(p["cobrimento_aceito"] / 100.0 - 1e-6
+                                                        if p.get("cobrimento_aceito") is not None else None)))
             continue
         pts = tuple(tuple(v / 100.0 for v in q) for q in p["pontos"])
         b = b3.Barra3D(p["id"], pts, bitola=p["phi"], aco=p["aco"], uso="longitudinal", papel="longitudinal",
@@ -386,11 +609,29 @@ def barras(m: dict) -> tuple[list, list, set]:
             z = tuple(tuple(p[q] + o1[q] for q in range(3)) for p in z)
             b = dataclasses.replace(b, pontos=a + tuple(b.pontos) + z)
         longas.append(b)
+    for p in m["pecas"]:                            # grampo de ancoragem apoiado na 1ª camada (D-554 item 19)
+        if p.get("encosta_face"):
+            contatos |= {frozenset((p["id"], b.id)) for b in longas if f":{p['encosta_face']}:" in b.id}
     hosp = []
-    for k, cc in enumerate(m["concreto"]):
-        bw, z0, z1 = cc["bw"] / 100.0, cc["z0"] / 100.0, cc["z1"] / 100.0
-        hosp.append(hp.Prisma(f"viga{k}" if k else "viga", ((0.0, z0), (bw, z0), (bw, z1), (0.0, z1)),
-                              (cc["x1"] - cc["x0"]) / 100.0, origem=(cc["x0"] / 100.0, 0.0, 0.0),
-                              eixo_u=(0.0, 1.0, 0.0), eixo_v=(0.0, 0.0, 1.0), cobrimento=cc["cobrimento"] / 100.0,
-                              papel="viga"))
-    return longas + estribos, hosp, contatos
+    for cc in m["concreto"]:
+        bw, cob = cc["bw"] / 100.0, cc["cobrimento"] / 100.0
+        # os furos atravessam a alma (P.4e3d2e3): o trecho vira blocos em volta deles (o circular pelo quadrado
+        # circunscrito, D-554 item 20)
+        blocos = [(cc["x0"], cc["x1"], cc["z0"], cc["z1"])]
+        for f in m.get("furos", ()):
+            novos = []
+            for x0, x1, z0, z1 in blocos:
+                if f["x1"] <= x0 or f["x0"] >= x1:
+                    novos.append((x0, x1, z0, z1))
+                    continue
+                a, b = max(x0, f["x0"]), min(x1, f["x1"])
+                novos += [q for q in ((x0, a, z0, z1), (b, x1, z0, z1), (a, b, z0, min(z1, f["z0"])),
+                                      (a, b, max(z0, f["z1"]), z1)) if q[1] - q[0] > 1e-6 and q[3] - q[2] > 1e-6]
+            blocos = novos
+        for x0, x1, z0, z1 in blocos:
+            k = len(hosp)
+            z0, z1 = z0 / 100.0, z1 / 100.0
+            hosp.append(hp.Prisma(f"viga{k}" if k else "viga", ((0.0, z0), (bw, z0), (bw, z1), (0.0, z1)),
+                                  (x1 - x0) / 100.0, origem=(x0 / 100.0, 0.0, 0.0), eixo_u=(0.0, 1.0, 0.0),
+                                  eixo_v=(0.0, 0.0, 1.0), cobrimento=cob, papel="viga"))
+    return longas + soltas + estribos, hosp, contatos

@@ -298,6 +298,27 @@ class _Viga:
         pts += [(x1, y + sinal * b.gancho_d / E)] if b.gancho_d else []
         self.d.poli(N_ELEVACAO, pts)
 
+    def _trechos_rebatidos(self, dob, pts, n) -> None:
+        """Os trechos da dobrada rebatida com o valor (cm, para cima) paralelo a cada um e a chamada sob o mais baixo."""
+        d = self.d
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            dx, dy = x1 - x0, y1 - y0
+            L = math.hypot(dx, dy)
+            if L < 1e-9:
+                continue
+            txt = str(math.ceil(L * E - 1e-6))
+            w = pd.largura(txt)
+            rot = math.degrees(math.atan2(dy, dx))
+            if rot > 90.0 or rot <= -90.0:
+                rot -= math.copysign(180.0, rot)
+            c, sn = math.cos(math.radians(rot)), math.sin(math.radians(rot))
+            cx, cy = (x0 + x1) / 2 - sn * RETO_TEXTO, (y0 + y1) / 2 + c * RETO_TEXTO
+            d.texto(N_TEXTOS_ARMACAO, txt, (cx - c * w / 2, cy - sn * w / 2), T, rot)
+        q = [str(dob.qtd), f"N{n}", f"ø {texto_bitola(dob.phi)}", f"C={dob.comprimento}"]
+        w = pd.comprimento_linha(q)
+        x_b = sum(x for x, _y in pts) / len(pts)
+        d.palavras(N_TEXTOS_ARMACAO, q, (x_b - w / 2, min(y for _x, y in pts) - CHAMADA_INF))
+
     def _dobradas(self) -> list:
         return sorted([*getattr(self.arm, "dobradas_cortante", []), *self.arm.dobradas], key=lambda d: d.s0)
 
@@ -448,6 +469,11 @@ class _Viga:
                 n = self.arm.marca(dob)
                 d.ferro(Ferro(pontos=pts, bitola=dob.phi, aco=self.arm.aco, marca=n, quantidade=dob.qtd, tipo="reto",
                               comprimento_cm=dob.comprimento, esquematico=True))
+                if len(pts) != 6:
+                    # dobrada da cortante (V.6c3c: reto de cima, inclinado, reto de baixo e o gancho opcional): o
+                    # valor de cada trecho no meio dele e a chamada embaixo (antes o desenho quebrava, P.4e3d2e3)
+                    self._trechos_rebatidos(dob, pts, n)
+                    continue
                 (xa, _), (xb, _), (xc, _), (xd, _), (xe, _), (xf, _) = pts
                 for txt, xm in ((_cm(dob.reto_sup), (xa + xb) / 2), (_cm(dob.reto_sup), (xe + xf) / 2)):
                     d.texto(N_TEXTOS_ARMACAO, txt, (xm - pd.largura(txt) / 2, y_cima + RETO_TEXTO))

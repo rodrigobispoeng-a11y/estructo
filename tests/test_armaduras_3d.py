@@ -168,3 +168,33 @@ def test_documento_de_sapata_liga_pela_marca_e_nao_aceita(qtbot):
     j.mostrar_leves.setChecked(True)
     assert j.lista.count() > n
     j.close()
+
+
+def test_3d_abre_com_o_editor_modal(qtbot):
+    """Eng. Rodrigo, 24/11/2026 («a janela de ferros em 3D não está abrindo», vigas): o editor do documento abre modal
+    (exec); uma janela sem pai fica bloqueada atrás dele. O 3D é janela filha do editor (Qt.Window), fora do bloqueio."""
+    from PySide6.QtCore import Qt
+    from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+    ed = JanelaDocumentoProjeto(_doc())
+    qtbot.addWidget(ed)
+    ed.setWindowModality(Qt.WindowModality.ApplicationModal)
+    ed.show()
+    j = ed.abrir_3d()
+    assert j.isVisible() and j.isWindow() and j.parentWidget() is ed
+
+
+def test_3d_vem_para_a_frente_ao_abrir_e_reabrir(qtbot, monkeypatch):
+    """Eng. Rodrigo, 24/11/2026 («ao abrir a janela com o 3D ela fica atrás de outras janelas»): ao abrir, e ao pedir
+    o 3D de novo com ele aberto (até minimizado), a janela sobe e é ativada."""
+    from estructo_ui.folha import editor_documento as edm
+    from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+    chamadas = []
+    monkeypatch.setattr(JanelaArmaduras3D, "raise_", lambda self: chamadas.append("raise"))
+    monkeypatch.setattr(JanelaArmaduras3D, "activateWindow", lambda self: chamadas.append("ativa"))
+    ed = edm.JanelaDocumentoProjeto(_doc())
+    qtbot.addWidget(ed)
+    ed.show()
+    j = ed.abrir_3d()
+    assert chamadas == ["raise", "ativa"]
+    j.showMinimized()
+    assert ed.abrir_3d() is j and not j.isMinimized() and chamadas == ["raise", "ativa"] * 2

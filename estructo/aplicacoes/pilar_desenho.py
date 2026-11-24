@@ -631,8 +631,23 @@ def dados_da_aplicacao(nome: str, lances, arm, arranjos, *, nivel_base: str, cob
                         # fatia 7 (tirante): a dobra no topo da viga de cima
                         "gancho_topo_cm": getattr(arm, "gancho_topo_cm", 0),
                         "tirante": bool(getattr(arm, "tirante", False)),
+                        # D-420: os estribos (e, do TQS, os grampos) dentro da fundação, somados no 1º lance; sem eles
+                        # o 3D punha os estribos todos no lance e recusava os grampos (Eng. Rodrigo, 24/11/2026)
+                        "estribos_fundacao": int(getattr(arm, "estribos_fundacao", 0) or 0),
+                        "grampos_fundacao": bool(getattr(arm, "grampos_fundacao", False)),
                         # U.13e3b (frente Pilares): engarrafamento na seção que diminui, quando a armação o tiver
                         "engarrafamentos": [asdict(e) for e in getattr(arm, "engarrafamentos", ())]}}
+
+
+def _estribos_fundacao(a: dict, lances) -> int:
+    """Os estribos dentro da fundação (D-420). Documento gravado antes de 24/11/2026 não os tem: o modelo sempre os
+    põe com arranque (`pilares_do_modelo`, estribos_fundacao=True), menos no tirante; refaz pela mesma conta."""
+    if "estribos_fundacao" in a:
+        return int(a["estribos_fundacao"])
+    from estructo.pilares import armacao as ar
+    if a.get("embutimento_arranque") is None or a.get("tirante") or not lances:
+        return 0
+    return ar.estribos_na_fundacao(a["embutimento_arranque"], lances[0].s_estribo * 100.0)
 
 
 def de_dados(dados: dict) -> dict:
@@ -653,6 +668,7 @@ def de_dados(dados: dict) -> dict:
         tuple(ar.EmendaPilar(**e) for e in a["emendas"]), tuple(a["pendencias"]), a["embutimento_arranque"],
         a["gancho_arranque_cm"],
         gancho_topo_cm=int(a.get("gancho_topo_cm", 0)), tirante=bool(a.get("tirante", False)),
+        estribos_fundacao=_estribos_fundacao(a, lances), grampos_fundacao=bool(a.get("grampos_fundacao", False)),
         **({"engarrafamentos": tuple(ar.Engarrafamento(**e) for e in a["engarrafamentos"])}
            if a.get("engarrafamentos") else {}))
     return {**dados, "lances": lances, "armacao": arm, "arranjos": [tuple(x) for x in dados["arranjos"]]}

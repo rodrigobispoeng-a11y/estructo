@@ -98,3 +98,17 @@ def test_sem_apoios_fica_fora_do_arranjo():
     esc, _ap, par, c = _caso("Espinha de peixe")
     with pytest.raises(el.ForaDoArranjo):
         el.armar(esc, c, par, (), 25.0)
+
+
+def test_balanco_viga_sob_o_1o_degrau_principal_no_fundo_da_viga():
+    """D-554 item 15 (Eng. Rodrigo, 24/11/2026: «pode fazer»): no balanço com viga sob o 1º degrau o fundo da viga
+    inclinada já passa acima de yb na ponta, então a principal começa na linha do fundo. À mão: tg α = 17,5/30,
+    1/cos α = √(1 + tg²) = 1,157705, δ = e + d = 0,175, h_v = 0,40, a = 0,025 + 0,004 = 0,029; xa = s0 da viga + a =
+    (0,12 − 0,20) + 0,029 = −0,051; yI(xa) = −0,051·tg + 0,175 − 0,371·1,157705 = −0,284259; o gancho do pé sobe
+    h_v − 2c = 0,35 até o concreto. Sem ponto repetido, e o trecho reto na linha do fundo até xb = 2,681."""
+    esc, ap, par, c = _caso("Balanço", {"ai": 2, "as": 2})
+    p = _p(el.armar(esc, c, par, ap, 25.0), "viga inferior").pontos
+    assert p[1] == pytest.approx((-0.051, -0.284259), abs=1e-6)
+    assert p[2][0] == pytest.approx(2.681) and p[2][1] == pytest.approx(2.681 * 17.5 / 30 + 0.175 - 0.371 * 1.157705,
+                                                                           abs=2e-6)
+    assert len(set(p)) == len(p) and p[0][0] == pytest.approx(-0.051) and p[0][1] > p[1][1]

@@ -133,3 +133,17 @@ def test_planos_que_nao_alcancam_deixam_os_estribos_inteiros():
     assert t.cortante.asw == pytest.approx((145 - VC0) / BRACO, rel=1e-3) == sem.cortante[0].cortante.asw
     assert t.estribos.s == sem.cortante[0].estribos.s
     assert any("não chegam até onde a cortante cabe" in a and "108,6 kN" in a for a in r.avisos)
+
+
+def test_detalhe_com_dobradas_da_cortante_nao_quebra():
+    """P.4e3d2e3 (24/11/2026): o detalhe da viga com dobradas da cortante quebrava na rebatida (esperava a forma de
+    6 pontos da dobrada de suspensão). Cada trecho rebatido leva o valor dele: 4 planos de reto + inclinado + reto
+    (+ gancho), e a chamada «n Nk ø φ C=…» de cada plano."""
+    from estructo.aplicacoes import viga_desenho as vd
+    from estructo.vigas import armacao as am
+    r = _res(dobradas=True)
+    arm = am.armar_viga(r)
+    doc = vd.documento(r, arm, "V1")
+    textos = [o.anotacao.texto for o in doc.objetos if getattr(o.anotacao, "tipo", "") == "Texto"]
+    for d in arm.dobradas_cortante:
+        assert f"C={d.comprimento}" in textos

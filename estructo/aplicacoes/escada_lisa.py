@@ -234,12 +234,14 @@ def _armar_com_apoios(escada, cobrimento, par, apoios, fck, delta: float = 0.0) 
     xa = vi.s0 + a if vi is not None else x0 + a
     xb = vf.s1 - a if vf is not None else Xe - a
     # principal: gancho para cima no pé, inferior do patamar inferior + lance, topo do patamar superior, gancho para baixo
-    mP = [(xa, yb), (max(xa, xI(yb)), yb)]
+    # o fundo do lance passa acima de yb já na ponta (balanço com viga sob o 1º degrau, topo deslocado δ): a barra
+    # começa na linha do fundo, sem o trecho horizontal (pedido do Eng. Rodrigo, 24/11/2026, D-554 item 15)
+    mP = [(xa, yb), (xI(yb), yb)] if xI(yb) > xa + 1e-9 else [(xa, yI(xa))]
     if xI(y4) <= xb:
         mP += [(xI(y4), y4), (xb, y4)]
     else:
         mP += [(xb, yI(xb))]
-    nP = [(xa, yb + hk)] + mP + [(mP[-1][0], mP[-1][1] - hk)]
+    nP = [(mP[0][0], mP[0][1] + hk)] + mP + [(mP[-1][0], mP[-1][1] - hk)]
     # inferior do patamar superior: da viga até o topo do lance, desce ℓb e gancho para o fundo
     nS = None
     if temPS:

@@ -8,7 +8,12 @@ os pisos 0, 1 e 2 em y = 0; 171,4; 342,9. Oráculo à mão:
 - N3 poligonal ø5 de vértices (−1, 1), (−1, −14), (44, −14), (44, 1) → estribo de vão 45 × 15 (medida externa);
   31 no lance 1, faixa c/12; 25 no lance 2, faixas c/7 (curta, traspasse) e c/14 (a mais comprida) → s = 14;
 - N4 poligonal ø5 de vértices (0, 14), (0, −1) → grampo de 15, 31 e 25: 1 grampo por camada; 6 barras com 1 grampo
-  → 3 barras na face de 50 e 2 na de 20 (arranjo (3, 2), b = 50 paralelo a x).
+  → 3 barras na face de 50 e 2 na de 20 (arranjo (3, 2), b = 50 paralelo a x);
+- N7 grampo (código 3) 3 ø5 c/22,5 no piso 2, reto 40 e dobra 15 → grampo de topo em U no lance 2, C = 2 · 40 + 15 = 95
+  (o C=95 do P1 N7 no desenho do TQS enviado pelo Eng. Rodrigo, 24/11/2026);
+- escala da elevação pelo lance 2: 300 / 171,5 = 1,749; arranque 23,4 abaixo do piso 0 → 23,4 · 1,749 = 40,9 ≈ 41 cm
+  (o «41» do desenho do TQS); faixa c/12 de −20,6 a 0 → 36,0 / 12 = 3 estribos na fundação («3 N3 N4» do TQS);
+- com o piso 1 em y = 191,5 (P1 do Mod-Padrão): lance 1 = 191,5 · 1,749 = 335 cm (o «335» do TQS: 300 + DFS 35).
 """
 from __future__ import annotations
 
@@ -52,9 +57,9 @@ def test_faixas_e_niveis_do_desenho():
     assert dados["ferros"] == []
 
 
-def _f(n, codigo, qtd, phi, y, reto=0.0, poligono=()):
+def _f(n, codigo, qtd, phi, y, reto=0.0, poligono=(), **k):
     return {"n": n, "tipo": "", "codigo": codigo, "qtd": qtd, "mult": 1, "phi": phi, "reto": reto, "dobra_ini": 0.0,
-            "dobra_fim": 0.0, "y": y, "poligono": [list(p) for p in poligono]}
+            "dobra_fim": 0.0, "y": y, "poligono": [list(p) for p in poligono], **k}
 
 
 EST = [(-1, 1), (-1, -14), (44, -14), (44, 1)]
@@ -65,7 +70,8 @@ DADOS = {"arquivo": "00010101.DWG", "avisos": [], "cobrimento": 2.5,
          "ferros": [_f(1, 0, 6, 10.0, 0.0, 375.0), _f(2, 0, 6, 10.0, -23.4, 81.0),
                     _f(3, 4, 31, 5.0, 83.3, poligono=EST), _f(4, 4, 31, 5.0, 111.8, poligono=GR),
                     _f(3, 4, 25, 5.0, 264.7, poligono=EST), _f(4, 4, 25, 5.0, 293.2, poligono=GR),
-                    _f(5, 0, 6, 10.0, 171.4, 298.0), _f(7, 3, 3, 5.0, 342.9)]}
+                    _f(5, 0, 6, 10.0, 171.4, 298.0),
+                    _f(7, 3, 3, 5.0, 342.9, grampo_reto=40.0, grampo_dobra=15.0, esp=22.5)]}
 
 
 def _lances():
@@ -77,7 +83,10 @@ def test_posicoes_do_tqs_no_pilar():
     arm = ap.ArmacaoPilar(posicoes=(), traspasses_cm={})
     lances, arm2, avisos = tp.armacao_importada(_lances(), arm, DADOS, ["Fundacao", "Tipo 1", "Tipo 2"])
     por_n = {p.numero: p for p in arm2.posicoes}
-    assert sorted(por_n) == [1, 2, 3, 4, 5]
+    assert sorted(por_n) == [1, 2, 3, 4, 5, 7]
+    n7 = por_n[7]
+    assert (n7.tipo, n7.comprimento_cm, n7.quantidade, n7.lances, n7.medidas_cm, n7.espacamento_cm) == \
+        ("grampo_topo", 95, 3, ["Tipo 2"], (40.0, 15.0), 22.5)
     assert (por_n[2].tipo, por_n[2].comprimento_cm, por_n[2].lances) == ("arranque", 81, ["Tipo 1"])
     assert (por_n[1].tipo, por_n[1].comprimento_cm, por_n[1].lances) == ("longitudinal", 375, ["Tipo 1"])
     assert (por_n[5].comprimento_cm, por_n[5].lances) == (298, ["Tipo 2"])
@@ -88,8 +97,26 @@ def test_posicoes_do_tqs_no_pilar():
     assert n3.espacamento_cm == 12.0
     assert [(la.n_barras, la.bitola_mm, la.estribo_mm, la.arranjo) for la in lances] == [(6, 10.0, 5.0, (3, 2))] * 2
     assert [la.s_estribo for la in lances] == pytest.approx([0.12, 0.14])
-    assert any("N7" in a and "D-525" in a for a in avisos)
+    assert not any("N7" in a for a in avisos)
+    assert arm2.embutimento_arranque == pytest.approx(0.41) and arm2.estribos_fundacao == 3 and arm2.grampos_fundacao
+    assert [(la.cota_base, la.cota_topo) for la in lances] == [(0.0, 3.0), (3.0, 6.0)]
     assert avisos[0] == "armadura importada do TQS (00010101.DWG)"
+
+
+def test_lance_1_mais_alto_no_tqs_pelo_dfs_da_fundacao():
+    niveis = [[0, 0.0], [1, 191.5], [2, 363.0]]
+    ferros = [{**f, "y": f["y"] + 20.1 if f["y"] > 0 else f["y"]} for f in DADOS["ferros"]]
+    dados = {**DADOS, "niveis": niveis, "ferros": ferros}
+    lances, _arm, avisos = tp.armacao_importada(_lances(), ap.ArmacaoPilar(posicoes=(), traspasses_cm={}), dados,
+                                                ["Fundacao", "Tipo 1", "Tipo 2"])
+    assert lances[0].cota_base == pytest.approx(3.0 - 3.35) and lances[0].cota_topo == 3.0
+    assert lances[1].cota_base == 3.0
+    assert any("335 cm no desenho do TQS e 300 no Estructo" in a for a in avisos)
+
+
+def test_croqui_e_faixa_sem_1x_com_um_grampo():
+    from estructo.aplicacoes import pilar_detalhe as pd
+    assert (pd._vezes(1, 31), pd._vezes(2, 31)) == ("31", "2x31")
 
 
 def test_lance_sem_desenho_fica_com_a_armacao_do_estructo():

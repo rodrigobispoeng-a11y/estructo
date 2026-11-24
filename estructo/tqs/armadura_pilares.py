@@ -18,6 +18,7 @@ Grampo do código 3 no pilar (3 peças no topo do P1) ainda sem leitura conferid
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from itertools import pairwise
 from pathlib import Path
@@ -49,6 +50,7 @@ def dados_do_pilar(desenho: DesenhoTQS, arquivo: str = "") -> dict:
             "n": f.posicao, "tipo": f.tipo, "codigo": f.codigo_tipo, "qtd": f.quantidade, "mult": f.multiplicador,
             "phi": f.bitola, "reto": f.comprimento_reto, "dobra_ini": f.dobra_inicio, "dobra_fim": f.dobra_fim,
             "y": f.linhas[0].y if f.linhas else None, "poligono": [list(p) for p in f.poligono],
+            "grampo_reto": f.grampo_reto, "grampo_dobra": f.grampo_dobra, "esp": f.espacamento,
         })
     return {"origem": ORIGEM, "arquivo": arquivo, "ferros": ferros, "faixas": sorted(faixas),
             "niveis": _niveis(desenho), "avisos": list(desenho.avisos),
@@ -133,10 +135,21 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
         return por_nivel.get(niveis[j]) if 0 < j < len(niveis) else None
 
     grupos: dict[int, dict] = {}
+    topo: list = []
     for f in dados.get("ferros", []):
         n, y = int(f["n"]), f.get("y")
         if f["codigo"] == 3:
-            avisos.append(f"N{n}: grampo do pilar ainda sem leitura conferida; não importado (D-525)")
+            # grampo de topo em U sobre as barras do último lance (P1 N7 3 ø5 c/22,5: pernas 40 e largura 15, C = 2 ·
+            # 40 + 15 = 95 como no desenho do TQS enviado pelo Eng. Rodrigo, 24/11/2026; mesma conta do N12 da V8)
+            perna, larg = f.get("grampo_reto"), f.get("grampo_dobra")
+            k = next((k for k, yk in y_do_piso.items() if y is not None and abs(yk - y) < 1.0), None)
+            i = lance_estructo(k) if k else None
+            if not perna or not larg or i is None:
+                avisos.append(f"N{n}: grampo do pilar sem forma ou fora de um nível do desenho do TQS; não importado")
+                continue
+            qtd = int(f["qtd"]) * max(1, int(f["mult"]))
+            topo.append(ap.PosicaoPilar(n, "grampo_topo", float(f["phi"]), round(2 * perna + larg), qtd,
+                                        [lances[i].nivel], (round(perna, 1), round(larg, 1)), f.get("esp"), [qtd]))
             continue
         if f["codigo"] not in (0, 4):
             avisos.append(f"N{n}: ferro do tipo {f['codigo']} do TQS ainda não importado no pilar (D-524)")
@@ -194,7 +207,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
             morrem |= {n for _c, n in sorted(aqui)[:-1]}
     posicoes = tuple(ap.PosicaoPilar(n, g["tipo"], g["phi"], int(g["c"]), sum(g["qtds"]), list(g["lances"]),
                                      g["medidas"], g["esp"], list(g["qtds"]), morre=n in morrem)
-                     for n, g in sorted(grupos.items()))
+                     for n, g in sorted(grupos.items())) + tuple(topo)
     # lances sem armadura no desenho do TQS (P2 «Pilar sem dimensionamento» no lance 1): ficam as posições do Estructo
     # nesses lances, numeradas depois das do TQS
     com_tqs = {nv for p in posicoes for nv in p.lances}
@@ -238,4 +251,35 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
             if esp or p_e.espacamento_cm:            # o do lance (P3: c/14 no lance 1, c/12 nos de cima)
                 mud["s_estribo"] = (esp or p_e.espacamento_cm) / 100.0
         novos.append(replace(la, **mud))
-    return novos, replace(arm, posicoes=posicoes, pendencias=tuple(arm.pendencias) + tuple(avisos)), avisos
+    # escala da elevação (1:35 numa folha 1:20 no Mod-Padrão): altura do lance do Estructo / vão entre os pisos no
+    # desenho, nos lances de cima (o primeiro pode descer abaixo do nível da fundação, DFS do pilar no LDF)
+    razoes = []
+    for j in range(2, len(niveis)):
+        i = lance_estructo(j)
+        if i is not None and j in y_do_piso and j - 1 in y_do_piso and y_do_piso[j] - y_do_piso[j - 1] > 1e-6:
+            razoes.append((lances[i].cota_topo - lances[i].cota_base) * 100.0 / (y_do_piso[j] - y_do_piso[j - 1]))
+    escala = sorted(razoes)[len(razoes) // 2] if razoes else None
+    i1 = lance_estructo(1)
+    if escala and i1 is not None and 0 in y_do_piso and 1 in y_do_piso:
+        # P1 do Mod-Padrão: 335 no TQS (300 de pé-direito e o DFS 35 do pilar na fundação), 300 no Estructo
+        alt = round((y_do_piso[1] - y_do_piso[0]) * escala)
+        la = novos[i1]
+        if la.nivel not in sem_tqs and abs(alt - (la.cota_topo - la.cota_base) * 100.0) > 0.5:
+            avisos.append(f"lance {la.nivel}: {alt} cm no desenho do TQS e {(la.cota_topo - la.cota_base) * 100:.0f} "
+                          "no Estructo (o pilar nasce abaixo do nível da fundação); fica o do TQS")
+            novos[i1] = replace(la, cota_base=la.cota_topo - alt / 100.0)
+    extra_arm = {}
+    ys_arr = [f["y"] for f in dados.get("ferros", []) if f["codigo"] == 0 and f.get("y") is not None
+              and _lance_do_tqs(f["y"], marcas) == 0]
+    if escala and ys_arr and 0 in y_do_piso:
+        # arranque do TQS: embutimento = o quanto a barra desce abaixo do piso 0 (P1: 41 cm, C=81); estribos e grampos
+        # dentro da fundação pelas faixas abaixo do piso 0 (P1: c/12 de −36 a 0 → 3, somados no lance 1 pelo TQS)
+        extra_arm["embutimento_arranque"] = round((y_do_piso[0] - min(ys_arr)) * escala) / 100.0
+        n_fund = 0
+        for y1, y2, esp in dados.get("faixas", []):
+            if esp and y1 < y_do_piso[0] - 1e-6:
+                n_fund += math.ceil(round((min(y2, y_do_piso[0]) - y1) * escala) / esp - 1e-6)   # cm inteiros
+        extra_arm["estribos_fundacao"] = n_fund
+        extra_arm["grampos_fundacao"] = True
+    return novos, replace(arm, posicoes=posicoes, pendencias=tuple(arm.pendencias) + tuple(avisos),
+                          **extra_arm), avisos

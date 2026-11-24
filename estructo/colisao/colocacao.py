@@ -31,6 +31,8 @@ from estructo.colisao.ocorrencias import ENCHIMENTO as ENCH
 
 ALTURA_BASE_VIGOTA = 0.03     # m, sem o critério `lajes_enchimento_altura_vigota` (padrão 13 × 3 cm)
 COBRIMENTO_VIGOTA = 0.015     # m, sem o critério `lajes_trelicada_cobrimento_vigota` (D-553 item 1)
+FOLGA_FAMILIAS_ESCADA = 0.001   # m, entre famílias lado a lado na escada: a corda das dobras é conservadora (D-554)
+COBRIMENTO_ACEITO_LAJE = 0.015  # m, padrão de `lajes_cobrimento_aceito_3d` (Eng. Rodrigo 24/11; escada: D-554 item 4)
 
 
 @dataclass
@@ -1902,9 +1904,136 @@ def _laje(doc) -> Colocacao:
     barras, hosp, contatos, grupos = barras_laje(doc)
     return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="laje")
 
+# --- escada lisa (P.4e3d2e, fatia 5a; hipóteses na D-554) -----------------------------------------------------------
+def _normal_da_linha(pts, s: float) -> tuple:
+    """A normal para cima (ns, nz) do trecho da polilinha (s, z) `pts` que contém s."""
+    for (s0, z0), (s1, z1) in zip(pts, pts[1:]):
+        if s0 - 1e-9 <= s <= s1 + 1e-9 and s1 - s0 > 1e-12:
+            ln = math.hypot(s1 - s0, z1 - z0)
+            return (-(z1 - z0) / ln, (s1 - s0) / ln)
+    return (0.0, 1.0)
+
+
+def _ao_longo(pts, k: int) -> list:
+    """k pontos (s, z) igualmente espaçados ao longo da polilinha, o 1º e o último a meio passo das pontas."""
+    comp = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
+    total = sum(comp)
+    saida = []
+    for i in range(k):
+        alvo, acum = (i + 0.5) * total / k, 0.0
+        for (a, b), ln in zip(zip(pts, pts[1:]), comp):
+            if acum + ln >= alvo - 1e-12 and ln > 0:
+                f = (alvo - acum) / ln
+                saida.append((a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])))
+                break
+            acum += ln
+    return saida
+
+
+def barras_escada(escada, arm, apoios=()) -> tuple[list, list, set]:
+    """Escada lisa no 3D (P.4e3d2e; hipóteses na D-554), no sistema do corte A-A: x = s (projeção a partir do pé),
+    y na largura (0 a b), z do perfil (0 no piso do pé). Pela armação da rotina de escadas (D-541):
+    - barras longitudinais (principal, chegada, negativa, reforço): a polilinha (s, z) do eixo de cada peça, repetida
+      nas q posições da peça, de c + ø/2 a b − c − ø/2 na largura, igualmente espaçadas; as pernas das pontas de
+      famílias diferentes caem no mesmo s na rotina, então cada família fica ao lado da anterior (principal, depois
+      as outras na ordem das marcas), ao lado ((ø + ø_anterior)/2 + 1 mm; a última barra, pelo outro lado);
+    - distribuição: barras na largura (de fora a fora b − 2c, ganchos de hkd), apoiadas na principal (centro a
+      (ø1 + ød)/2 do eixo dela, na normal), ganchos para cima; k posições ao longo da linha da distribuição
+      (`rotina["linha_distribuicao"]`), a meio passo das pontas; as do topo dos patamares ficam para a fatia seguinte
+      (D-554 item 3);
+    - concreto: o perfil do lance (`escadas.perfil_da_lisa`) e os apoios do corte (vigas e lajes) na largura b."""
+    from estructo.modelo import escadas as es
+    b, c = float(arm.largura), float(arm.cobrimento)
+    barras, contatos = [], set()
+    baixo, cima = [], []
+    pecas = {p.familia: p for p in arm.pecas}
+    de_baixo = [p for p in arm.pecas if p.familia in ("inferior", "chegada") and p.pontos]
+    longas = [p for p in arm.pecas if p.familia != "distribuicao" and p.pontos]
+    base = pecas.get("inferior") if pecas.get("inferior") in longas else (longas[0] if longas else None)
+    # D-554 item 2: as pernas das pontas de famílias diferentes caem no mesmo s na rotina (xa, xb); no 3D cada
+    # família fica ao lado da anterior na largura, encostada ((ø + ø_anterior)/2), a última barra pelo outro lado
+    desvio, ant, acum = {}, None, 0.0
+    for p in ([base] if base else []) + [q for q in longas if q is not base]:
+        phi = float(p.bitola) / 1000.0
+        acum += 0.0 if ant is None else (phi + ant) / 2.0 + FOLGA_FAMILIAS_ESCADA
+        desvio[p.marca], ant = acum, phi
+    phi_max = max((float(q.bitola) / 1000.0 for q in longas), default=0.0)
+    ids_por_marca: dict = {}
+    for p in longas:
+        phi = float(p.bitola) / 1000.0
+        n = max(int(p.quantidade), 1)
+        y0, y1 = c + phi_max / 2.0, b - c - phi_max / 2.0
+        ys = [(y0 + y1) / 2.0] if n == 1 else [y0 + (y1 - y0) * j / (n - 1) for j in range(n)]
+        o = desvio.get(p.marca, 0.0)
+        if o > 0:
+            ys = [y + o for y in ys[:-1]] + [ys[-1] - o] if n > 1 else [ys[0] + o]
+        for j, y in enumerate(ys, start=1):
+            bid = f"N{p.marca}#{j}"
+            barras.append(b3.Barra3D(bid, tuple((s_, y, z) for s_, z in p.pontos), bitola=float(p.bitola),
+                                     aco="50A", marca=p.marca, elemento=arm.nome, uso="longitudinal",
+                                     papel="longitudinal", cobrimento_aceito=COBRIMENTO_ACEITO_LAJE, sem_c2=True))
+            (baixo if p in de_baixo else cima).append(bid)
+            ids_por_marca.setdefault(p.marca, []).append(bid)
+    # famílias vizinhas na largura encostadas, posição a posição: contato
+    marcas = list(desvio)
+    for m0, m1 in zip(marcas, marcas[1:]):
+        for i0, i1 in zip(ids_por_marca.get(m0, []), ids_por_marca.get(m1, [])):
+            contatos.add(frozenset((i0, i1)))
+    pd_ = pecas.get("distribuicao")
+    linha = (arm.rotina or {}).get("linha_distribuicao")
+    p1 = pecas.get("inferior")
+    if pd_ is not None and linha and p1 is not None:
+        fd, f1 = float(pd_.bitola) / 1000.0, float(p1.bitola) / 1000.0
+        perna = max(float(pd_.gancho_cm) / 100.0 - fd, 0.0)
+        r = (f1 + fd) / 2.0 + 1e-6      # encostada (+ 0,001 mm: os pontos da rotina vêm arredondados a 1 µm)
+        k = max(_n_pontos_linha(linha, float(pd_.espacamento)), 1)
+        for j, (s_, z) in enumerate(_ao_longo(list(linha), k), start=1):
+            ns, nz = _normal_da_linha(list(linha), s_)
+            sc, zc = s_ + ns * r, z + nz * r
+            ya, yb = c + fd / 2.0, b - c - fd / 2.0
+            pts = ((sc + ns * perna, ya, zc + nz * perna), (sc, ya, zc), (sc, yb, zc),
+                   (sc + ns * perna, yb, zc + nz * perna))
+            bid = f"N{pd_.marca}#{j}"
+            barras.append(b3.Barra3D(bid, pts, bitola=float(pd_.bitola), aco="50A" if pd_.bitola > 5 else "60A",
+                                     marca=pd_.marca, elemento=arm.nome, uso="longitudinal", papel="longitudinal",
+                                     cobrimento_aceito=COBRIMENTO_ACEITO_LAJE, sem_c2=True))
+            # apoiada na de baixo; a negativa do pé corre na linha da de baixo no ℓb (rotina, D-541): também encosta
+            contatos |= {frozenset((bid, x)) for x in baixo + cima}
+    # o lance e os apoios numa peça só, como no corte do detalhe (`escada_apoios.contorno_unido`, pedido de 23/11/2026)
+    from estructo.aplicacoes import escada_apoios as eap
+    perfil = es.perfil_da_lisa(escada)
+    pecas_c = eap.contorno_unido(apoios, perfil) if apoios else [perfil]
+    hosp = [hp.Prisma(arm.nome if k == 0 else f"{arm.nome}-{k + 1}", tuple(pol), b, origem=(0.0, b, 0.0),
+                      eixo_u=(1.0, 0.0, 0.0), eixo_v=(0.0, 0.0, 1.0), cobrimento=c, papel="laje")
+            for k, pol in enumerate(pecas_c)]
+    return barras, hosp, contatos
+
+
+def _n_pontos_linha(linha, s: float) -> int:
+    """Posições da distribuição na linha: máx(1, ⌊ℓ / s⌋) (rotina de escadas, esc:pontos; `escada_lisa._n_pontos`)."""
+    from estructo.aplicacoes.escada_lisa import _n_pontos
+    return _n_pontos(sum(math.dist(a, b) for a, b in zip(linha, linha[1:])), s)
+
+
+def _escada(doc) -> Colocacao:
+    from estructo.aplicacoes import escada_aplicacao as ea
+    from estructo.aplicacoes import escada_lisa as el
+    from estructo.modelo import escadas as es
+    if not isinstance((doc.aplicacao or {}).get("dados"), dict):
+        raise ValueError("documento da escada sem os dados da aplicação (refaça o detalhe)")
+    d = ea.dados(doc)
+    if es.tipo(d.escada) != "Lisa":
+        raise ValueError(f"escada {es.tipo(d.escada).lower()} no 3D fica para a próxima fatia (P.4e3d2e)")
+    arm = el.armar(d.escada, d.cobrimento, d.parametros, d.apoios, d.fck)
+    barras, hosp, contatos = barras_escada(d.escada, arm, d.apoios)
+    marcas = _objetos_por_marca(doc)
+    grupos = {b.id: tuple(marcas.get(b.marca, ())) for b in barras}
+    return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="escada")
+
+
 APLICACOES = {"viga": _viga, "sapata": _sapata, "alavanca": _alavanca, "bloco": _bloco, "muro": _muro, "pilar": _pilar,
               "pilar_lance": _pilar_lance, "estaca": _estaca,
-              "laje": _laje}
+              "laje": _laje, "escada": _escada}
 
 
 REALISTA = ("sapata", "alavanca", "muro", "pilar", "bloco")

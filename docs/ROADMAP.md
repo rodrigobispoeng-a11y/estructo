@@ -743,6 +743,11 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
         - [x] P.4e3d2d Lajes treliçadas (vigotas, adicional, tela) e nervuradas (barras por nervura, tela de mesa) no
           3D, com capa, nervuras e enchimentos (D-553). Aguarda o ok visual
         - [ ] P.4e3d2e Escada, cortina e grampos/dobradas/furos da viga
+          - [x] P.4e3d2e1 Escada lisa no 3D (lance e apoios do corte A-A numa peça, armação da rotina D-541; D-554).
+            Aguarda o ok visual
+          - [ ] P.4e3d2e2 Escadas plissada, espinha de peixe e em balanço
+          - [ ] P.4e3d2e3 Viga: grampos, barras dobradas e furos
+          - [ ] P.4e3d2e4 Cortina (falta o detalhe de armadura da cortina no editor)
   - [x] P.4f Engarrafamento proposto nas emendas de pilares (`propostas._engarrafar`): a barra de baixo desvia 1:6
     para dentro e encosta na de cima, emenda por contato declarada (D-389)
   - [ ] P.4f2 Engarrafamento nas emendas e nós de vigas, quando o detalhe da viga vier da aplicação (P.4e3d2)

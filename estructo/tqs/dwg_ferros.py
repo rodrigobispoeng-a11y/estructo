@@ -39,6 +39,7 @@ _POS_DOBRA_PARA_BAIXO = 0x90
 _POS_COMPRIMENTO = 0x94
 _POS_DOBRA_INICIO = 0x9C
 _POS_DOBRA_FIM = 0xA4
+_POS_COBRIMENTO = 0x108  # 2,5 no Mod-Padrão: o estribo 14/35 sai 9 × 30 no desenho do TQS
 _POS_ESTRIBO_B = 0x120
 _POS_ESTRIBO_H = 0x128
 _POS_NUM_FAIXAS = 0x1BC
@@ -110,6 +111,7 @@ class FerroTQS:
     dobras_para_baixo: bool
     estribo_b: float | None  # cm, só estribo
     estribo_h: float | None
+    cobrimento: float | None = None  # cm
     grampo_reto: float | None = None  # cm, trecho reto do grampo (ex.: 63 na costela 4x1 ø8 da V8)
     grampo_dobra: float | None = None  # cm
     faixas: tuple[FaixaFerro, ...] = ()
@@ -230,6 +232,7 @@ def _ferro(b: bytes) -> FerroTQS:
         dobras_para_baixo=_i32(b, _POS_DOBRA_PARA_BAIXO) == 1,
         estribo_b=_f64(b, _POS_ESTRIBO_B) if estribo else None,
         estribo_h=_f64(b, _POS_ESTRIBO_H) if estribo else None,
+        cobrimento=_f64(b, _POS_COBRIMENTO),
         grampo_reto=_f64(b, _POS_GRAMPO_RETO) if codigo == 3 and _i32(b, _POS_GRAMPO_N) == 1 else None,
         grampo_dobra=_f64(b, _POS_GRAMPO_GANCHO) if codigo == 3 and _i32(b, _POS_GRAMPO_N) == 1 else None,
         faixas=tuple(faixas), linhas=tuple(linhas), textos=textos,

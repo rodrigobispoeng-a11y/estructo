@@ -93,6 +93,8 @@ class EdificioPasta:
     titulo: str
     plantas: list[PlantaPasta] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
+    # T.5N2 (pedido de 23/11/2026): ler também a armadura das vigas dos desenhos DWG do TQS (pasta VIGAS da planta)
+    armaduras: bool = True
 
 
 def _normal(texto: str) -> str:
@@ -252,7 +254,39 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
                                  ler_ldf(p.ldf.read_bytes(), fator, tabela or None, tolerante=True),
                                  int(p.repeticoes)))
     edificio, avisos = edificio_de_ldf(nome or ed.nome, plantas, fck)
+    if ed.armaduras:
+        avisos += armaduras_das_vigas(ed, edificio)
     return edificio, [*ed.avisos, *avisos_tabela, *avisos]
+
+
+def armaduras_das_vigas(ed: EdificioPasta, edificio) -> list[str]:
+    """T.5N2: grava em cada viga importada a armadura do desenho DWG do TQS (`<planta>\\VIGAS`, pelo NOMVIG.DAT).
+    Só lê os desenhos. Devolve os avisos (um resumo por planta e os desenhos que não puderam ser lidos)."""
+    from estructo.tqs.armadura_vigas import ler_viga, mapa_de_vigas
+    from estructo.tqs.dwg_ferros import ErroDWGTQS
+    avisos: list[str] = []
+    for p in ed.plantas:
+        pasta = next((d for d in p.ldf.parent.iterdir() if d.is_dir() and d.name.upper() == "VIGAS"), None)
+        if pasta is None:
+            continue
+        mapa = mapa_de_vigas(pasta)
+        pav = next((x for x in edificio.pavimentos if x.nome == p.nome), None)
+        if pav is None or not mapa:
+            continue
+        lidas = 0
+        for v in pav.vigas:
+            arq = mapa.get(v.nome)
+            if arq is None:
+                continue
+            try:
+                v.armadura_tqs = ler_viga(arq)
+                lidas += 1
+            except (OSError, ErroDWGTQS) as erro:
+                avisos.append(f"{p.nome}: armadura de {v.nome} não lida do {arq.name} ({erro})")
+        sem = sorted(v.nome for v in pav.vigas if v.nome not in mapa)
+        avisos.append(f"{p.nome}: armadura de {lidas} viga(s) importada dos desenhos do TQS"
+                      + (f"; sem desenho: {', '.join(sem)}" if sem else ""))
+    return avisos
 
 
 def ler_tabela_cargas(pasta: str | Path) -> tuple[dict[str, tuple[float, float]] | None, list[str]]:

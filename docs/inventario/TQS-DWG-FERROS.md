@@ -33,7 +33,8 @@ vai até 0x1BC e depois vêm registros encadeados `[próximo deslocamento int32]
 | 0x90 | int32 | 1 = face de cima (dobras para baixo) | negativos 1, positivos 0 |
 | 0x94 | double | trecho reto, cm | V1 N1 = 620 |
 | 0x9C, 0xA4 | double | dobra no início e no fim, cm | V1 N1 15 e 25 → C = 660 como no TQS |
-| 0x100, 0x108 | double | 16 e 2,5 em todos (prováveis pino e cobrimento; não usados) | |
+| 0x100 | double | 16 em todos (provável pino; não usado) | |
+| 0x108 | double | cobrimento, cm (2,5) | estribo 14/35 desenhado 9 × 30 na V1 e V8 |
 | 0x120, 0x128 | double | seção do estribo b e h, cm (14/35) | |
 | 0x178 | int32 | 1 quando o grampo tem trecho reto | |
 | 0x17C, 0x184 | double | grampo: reto e dobra, cm (V8 N12: 63 e 9) | |

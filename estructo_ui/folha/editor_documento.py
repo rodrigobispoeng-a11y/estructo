@@ -127,6 +127,7 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         self.corte_pedido = None
         self.protensao_pedido = None           # aba «Protensão»: ação do editor de cabos; quem abriu grava e refaz
         self.diagramas_pedido = False          # «Diagramas» da aba Protensão
+        self.copiar_lance_pedido = None        # «Copiar lance»: (pilar, lance de destino, campos); quem abriu refaz
         self.alojamento_pedido = None          # «Escolher alojamento»: (pilar, lance, arranjo); quem abriu refaz               # «Adicionar corte»: {"s", "nome"}; quem abriu grava na viga e refaz
         self.furo_editado_pedido = None        # «Editar furo»: (id do furo, campos); quem abriu altera e refaz                # furo desenhado na elevação: (FuroViga, pavimento_id); quem abriu cria
         self.botao_igualar = QPushButton("Igualar elementos similares")

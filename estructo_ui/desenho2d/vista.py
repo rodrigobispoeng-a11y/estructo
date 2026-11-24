@@ -238,16 +238,17 @@ class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucle
         self._enquadrar_pendente = False
         self.canvas.viewport().update()
 
-    def enquadrar(self, margem: float = 0.08) -> None:
+    def enquadrar(self, margem: float = 0.08, caixa=None) -> None:
+        """Enquadra o desenho todo ou a `caixa` (x0, y0, x1, y1, m do modelo), como o lance do pilar no editor."""
         self.limpar_linhas_temporarias()             # zoom (enquadrar também): as linhas de construção somem
-        caixa = self._caixa_total()
+        caixa = self._caixa_total() if caixa is None else caixa
         largura = max(caixa[2] - caixa[0], 1.0)
         altura = max(caixa[3] - caixa[1], 1.0)
         vp = self.canvas.viewport().rect()
         self._aplicar_escala(min(vp.width() / largura, vp.height() / altura) * (1 - 2 * margem))
         self._mover_centro((caixa[0] + caixa[2]) / 2, (caixa[1] + caixa[3]) / 2)
         self.canvas.viewport().update()
-        if self.isVisible():
+        if self.isVisible() or caixa is not None:
             self._enquadrar_pendente = False
 
     # --- escala 1:N -----------------------------------------------------------------------------------------------

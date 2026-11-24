@@ -6793,7 +6793,14 @@ class JanelaPrincipal(QMainWindow):
             return False
         return self.refazer_detalhe_pelo_calculo(documento_id)
 
-    def abrir_documento_do_projeto(self, edificio, documento_id: str):
+    def _escala_nas_vistas(self, edificio, documento_id: str, antes: int, depois: int) -> None:
+        """As vistas do detalhe nas folhas que estavam na escala do documento passam para a escala nova (a vista com
+        escala própria, trocada na folha, fica como está)."""
+        from estructo.desenho import folha as fo
+        for v in [v for v in edificio.vistas_folha if v.documento_id == documento_id and int(v.escala) == int(antes)]:
+            self._executar_dominio(fo.alterar_vista(edificio, v.id, escala=int(depois)))
+
+    def abrir_documento_do_projeto(self, edificio, documento_id: str, continuar=None):
         """P.7c: duplo clique numa vista da folha abre o documento numa janela do editor gráfico; OK grava a edição
         no projeto por um comando (desfazer da janela) e as folhas que mostram o documento se redesenham."""
         from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
@@ -6802,8 +6809,12 @@ class JanelaPrincipal(QMainWindow):
             return None
         from estructo.desenho import verificacao as vf
         janela = JanelaDocumentoProjeto(doc, self, projeto=self.projeto, edificio=edificio)
+        if continuar is not None:            # outra planta do pavimento: mesma janela e mesmo zoom (23/11/2026)
+            janela.continuar_de(continuar)
+        janela.gravar_para_trocar = lambda j: self._gravar_ao_trocar_planta(edificio, j)
         if not janela.exec():
             return janela
+        doc = getattr(janela, "original", doc)    # a planta trocada na mesma janela é a que fica (23/11/2026)
         campos = janela.campos_alterados()                         # P.3h: objetos e níveis
         if campos:
             aviso = vf.aviso_de_reedicao(edificio, doc.id)          # P.7j (DOC-22)
@@ -6812,7 +6823,10 @@ class JanelaPrincipal(QMainWindow):
         if janela.verificar_pedido and doc.verificacao != vf.VERIFICADA:
             campos["verificacao"] = vf.VERIFICADA                     # P.7j (DOC-17): salvar e verificar
         if campos:
+            escala_antes = doc.escala
             self._executar_dominio(vf.alterar_detalhe(edificio, doc.id, **campos))
+            if "escala" in campos:                  # a escala do detalhe vai para a prancha (23/11/2026 19h26)
+                self._escala_nas_vistas(edificio, doc.id, escala_antes, int(campos["escala"]))
             self.redesenhar_folhas()
         seguinte = self._pedido_de_arquivo(edificio, janela, doc.id)    # menu Arquivo do editor (23/11/2026)
         if seguinte is not None:
@@ -6857,11 +6871,29 @@ class JanelaPrincipal(QMainWindow):
             self.gravar_secao_editor(edificio, secao)
         planta = getattr(janela, "trocar_planta_pedido", None)
         if planta:                           # seletor de plantas do pavimento no editor de lajes (22/11/2026)
-            return self.abrir_documento_do_projeto(edificio, planta)
+            return self.abrir_documento_do_projeto(edificio, planta, getattr(janela, "vista_ao_trocar", None))
         editado = getattr(janela, "furo_editado_pedido", None)
         if editado and self.alterar_furo_da_viga(edificio, doc.id, *editado):   # «Editar furo» (23/11/2026)
             return self.abrir_documento_do_projeto(edificio, doc.id)
         return janela
+
+    def _gravar_ao_trocar_planta(self, edificio, janela) -> bool:
+        """Troca de planta na mesma janela do editor (23/11/2026 19h41): grava a edição da planta atual como o OK faria
+        (aviso de reedição, comando de domínio, escala nas vistas, folhas redesenhadas). False = o usuário desistiu."""
+        from estructo.desenho import verificacao as vf
+        doc = janela.original
+        campos = janela.campos_alterados()
+        if not campos:
+            return True
+        aviso = vf.aviso_de_reedicao(edificio, doc.id)
+        if aviso and not self._confirmar_reedicao(doc.nome, aviso):
+            return False
+        escala_antes = doc.escala
+        self._executar_dominio(vf.alterar_detalhe(edificio, doc.id, **campos))
+        if "escala" in campos:
+            self._escala_nas_vistas(edificio, doc.id, escala_antes, int(campos["escala"]))
+        self.redesenhar_folhas()
+        return True
 
     def _pedido_de_arquivo(self, edificio, janela, documento_id: str | None):
         """Menu Arquivo do editor de armaduras (pedido do Eng. Rodrigo, 23/11/2026): Salvar como (cópia no projeto,

@@ -440,6 +440,9 @@ class Viga:
     # médio que valem no cálculo (`Tracado.edicoes`: ["ponto", x m, y cm] | ["trecho", x1, x2, y cm])
     protensao_ajustes: dict[str, Any] = field(default_factory=dict)
     cabo_edicoes: list[list[Any]] = field(default_factory=list)
+    # «Igualar elementos similares» (vigas desde 24/11/2026, item 9 da revisão de otimização): id da primeira viga do
+    # grupo igualado; "" = detalhe próprio (padrão). Só o comando `modelo.igualacao` mexe
+    igualado: str = ""
     # m, deslocamento do título na planta em relação à posição automática (grip, pedido de 09/11/2026); None = automática
     deslocamento_titulo: tuple[float, float] | None = None
     # m, deslocamento da dimensão (seção) em relação ao lugar automático junto do título; o título leva a dimensão

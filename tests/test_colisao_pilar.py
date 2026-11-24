@@ -42,6 +42,11 @@ from test_pilar_desenho import _doc
 D = 0.0075 - 0.0025 / math.sqrt(2.0) - 0.005          # δ do canto na dobra
 
 
+
+def _anel(b) -> bool:
+    """Estribo (o anel fechado, ou aberto nos ganchos de 135° no 3D realista, D-550/D-551); o grampo tem 2 pontos."""
+    return b.papel == "estribo" and len(b.pontos) > 2
+
 def _acusados(col):
     return sorted((o.classe, o.ids) for o in oc.verificar(col.barras, col.hospedeiros, col.contatos)
                   if o.severidade != "leve")
@@ -88,7 +93,7 @@ def test_documento_antigo_sem_dados_e_recusado():
 
 def test_barras_e_estribos_do_p39_a_mao():
     _ls, _arm, doc = _doc()
-    b = {x.id: x for x in co.do_documento(doc).barras}
+    b = {x.id: x for x in co.do_documento(doc, realista=False).barras}   # o anel (o realista: test_armadura_3d_realista)
     xc, yc, g = 0.115 - D, 0.035 - D, 0.20 / math.sqrt(2.0)
     n1 = next(x for x in b.values() if x.id.startswith("N1#") and x.pontos[1][0] > 0 and x.pontos[1][1] > 0)
     assert [c for p in n1.pontos for c in p] == pytest.approx([xc + g, yc + g, -0.35, xc, yc, -0.35, xc, yc, 3.75])
@@ -100,7 +105,7 @@ def test_barras_e_estribos_do_p39_a_mao():
     n4 = [(x.pontos[0][2], x.pontos[1][2]) for x in b.values() if x.id.startswith("N4#")]
     assert [c for p in n4 for c in p] == pytest.approx([6.50, 9.20] * 4)
     est = sorted((x for x in b.values() if x.papel == "estribo"), key=lambda x: x.pontos[0][2])
-    assert all(x.fechada for x in est)
+    assert all(_anel(x) for x in est)
     assert [c for p in est[0].pontos for c in p] == pytest.approx(
         [-0.1225, -0.0425, 0.0275, 0.1225, -0.0425, 0.0275, 0.1225, 0.0425, 0.0275, -0.1225, 0.0425, 0.0275])
     z = [x.pontos[0][2] for x in est]
@@ -191,8 +196,8 @@ def test_grampos_nos_dois_sentidos_nao_se_cruzam():
     3,7725 + 0,0025 = 3,775 = 3,80 − c."""
     col = co.do_documento(_armar([ar.LanceArmacao("L1", 0.0, 3.00, 0.60, 0.60, 12, 12.5, 5.0, 0.15,
                                                   arranjo=(4, 4))]))
-    est = sorted((x for x in col.barras if x.fechada), key=lambda x: x.pontos[0][2])
-    gr = [x for x in col.barras if x.papel == "estribo" and not x.fechada]
+    est = sorted((x for x in col.barras if _anel(x)), key=lambda x: x.pontos[0][2])
+    gr = [x for x in col.barras if x.papel == "estribo" and not _anel(x)]
     assert len(est) == 26 and len(gr) == 104
     assert [x.pontos[0][2] for x in est] == pytest.approx([0.0275 + 0.1496 * k for k in range(26)])
     em_pe = sorted((round(x.pontos[0][0], 6), round(x.pontos[0][2] - 0.005, 6)) for x in gr
@@ -234,7 +239,7 @@ def test_aco_do_estribo_por_lance_e_quatro_lances_com_reducao():
     doc = _armar(ls, embutimento_arranque=0.35)
     col = co.do_documento(doc)
     arm = pdz.de_dados(doc.aplicacao["dados"])["armacao"]
-    est = [x for x in col.barras if x.fechada]
+    est = [x for x in col.barras if _anel(x)]
     for la in ls:
         q = sum(p.quantidades[p.lances.index(la.nivel)] for p in arm.posicoes
                 if p.tipo == "estribo" and la.nivel in p.lances)
@@ -336,7 +341,7 @@ def test_estribos_a_mais_na_dobra_do_engarrafamento():
     arm, doc = _engarrafado(8, 12.5, arranjo=(2, 4))
     assert [(g.desvio_cm, g.altura_cm, g.estribos_extra) for g in arm.engarrafamentos] == [(8.0, 49, 3)]
     col = co.do_documento(doc)
-    zs = sorted(b.pontos[0][2] for b in col.barras if b.fechada and b.elemento == "P7-L1")
+    zs = sorted(b.pontos[0][2] for b in col.barras if _anel(b) and b.elemento == "P7-L1")
     fora = [0.0275 + 0.15 * k for k in range(20) if not 2.36 <= 0.0275 + 0.15 * k <= 2.66]
     esperado = sorted(fora + [2.3525, 2.4275, 2.5025, 2.5775, 2.6525])
     assert len(esperado) == 23
@@ -385,7 +390,7 @@ def test_engarrafamento_com_arranjos_diferentes():
         if o.classe == "C2":
             assert len(inter) == 2
         else:
-            assert o.classe == "C1" and any(x.papel == "estribo" and not x.fechada for x in (a, b)), o   # grampo
+            assert o.classe == "C1" and any(x.papel == "estribo" and not _anel(x) for x in (a, b)), o   # grampo
 
 
 def test_engarrafamento_com_bitolas_diferentes():
@@ -431,8 +436,8 @@ def test_pilar_circular_em_3d():
     arr = next(b for b in col.barras if b.elemento == "P7-L1" and b.papel == "longitudinal"
                and b.pontos[1][0] == pytest.approx(r))
     assert arr.pontos[0][:2] == pytest.approx((r + 0.20, 0.0), abs=1e-9)             # gancho de 20 cm na radial
-    est = [b for b in col.barras if b.fechada]
-    assert not any(b.papel == "estribo" and not b.fechada for b in col.barras)       # sem grampos
+    est = [b for b in col.barras if _anel(b)]
+    assert not any(b.papel == "estribo" and not _anel(b) for b in col.barras)       # sem grampos
     e = est[0]
     assert len(e.pontos) == 48
     raios = {round(math.hypot(x, y), 6) for x, y, _z in e.pontos}
@@ -485,7 +490,7 @@ def test_circular_com_arranjo_informado_ignora_grampos():
     ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.60, 0.60, 8, 12.5, 5.0, 0.15, forma="circular", arranjo=(3, 3)),
           ar.LanceArmacao("L2", 3.00, 6.00, 0.60, 0.60, 8, 12.5, 5.0, 0.15, forma="circular", arranjo=(3, 3))]
     col = co.do_documento(_armar(ls))
-    assert not any(b.papel == "estribo" and not b.fechada for b in col.barras)
+    assert not any(b.papel == "estribo" and not _anel(b) for b in col.barras)
     assert sum(b.papel == "longitudinal" for b in col.barras) == 16
 
 
@@ -552,7 +557,7 @@ def test_grampos_seguem_as_barras_na_rampa():
     arm, doc = _engarrafado(8, 12.5, arranjo=(2, 4))
     assert arm.engarrafamentos[0].camadas_na_rampa == 7
     col = co.do_documento(doc)
-    deit = [b for b in col.barras if b.elemento == "P7-L1" and b.papel == "estribo" and not b.fechada
+    deit = [b for b in col.barras if b.elemento == "P7-L1" and b.papel == "estribo" and not _anel(b)
             and b.pontos[0][1] < 0 and abs(b.pontos[0][1]) < 0.15]
     em = {round(b.pontos[0][2], 4): b.pontos[0][1] for b in deit}
     assert em[2.6475] == pytest.approx(-0.080344, abs=1e-6)

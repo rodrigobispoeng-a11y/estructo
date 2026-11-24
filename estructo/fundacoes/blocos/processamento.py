@@ -141,7 +141,8 @@ def _armar(item: BlocoProcessado, contrato, crit) -> None:
             return
         nec = ar.necessidades(item.resultado)
         item.avisos += list(nec.avisos)
-        item.armacao = ar.armar_bloco(contrato, nec, crit.armacao())   # 2 estacas: prancha 007 (D-429)
+        # 2 estacas: arranjo da prancha 007 (D-429); folgas do detalhe pelo critério (D-384)
+        item.armacao = ar.armar_bloco(contrato, nec, crit.armacao())
         item.resultado = ancoragem_detalhada(item.resultado, contrato, item.armacao, nec, crit)
     except (ForaDoDominio, ValueError, RuntimeError) as erro:
         item.erro_armacao = f"armação: {erro}"

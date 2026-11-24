@@ -23,7 +23,8 @@ Quantidades: malha inferior para a distribuição (22.7.4.1.2) e as faixas; malh
 faces por metro (Q.6b, Araújo 2012). Bitola mínima e espaçamento máximo também vêm do modelo (∅10 C/25 embaixo, ∅6,3
 C/20 em cima e na pele). Trechos retos arredondados para cima e pernas ao cm mais próximo (meio para cima).
 
-Opção `folgas_3d` (D-384, desligada por padrão; o padrão continua igual ao modelo do escritório): as recomendações do
+Opção `folgas_3d` (D-384; ligada como padrão pelo Eng. Rodrigo em 23/11/2026, critério blocos_folgas_3d; desligada,
+o detalhe volta aos comprimentos do modelo do escritório): as recomendações do
 editor para o detalhe não ter choque de barras no 3D. Camada "de fora" de cada malha é a mais perto da face (inferior:
 a paralela a x; superior: a paralela a y); D é o pino de dobramento da camada de fora (NBR 6118:2023, Tabela 9.1).
 1. pele por fora das malhas, com o cobrimento até ela: reto da pele = lado − 2c; as malhas entram ø_pele (reto =
@@ -98,7 +99,7 @@ class Parametros:
     folga_pele: float = 2.0             # cm a mais no trecho reto da pele (D-249)
     traspasse_pele: float = 40.0        # ℓ0 = 40·φ entre os dois U da pele (D-249)
     aco: str = "50A"
-    folgas_3d: bool = False             # D-384: recomendações do editor para o 3D sem choque (aguarda o Eng. Rodrigo)
+    folgas_3d: bool = True              # D-384: folgas do detalhe sem choque de barras (Eng. Rodrigo, 23/11/2026: padrão)
     # perna do tirante do bloco maior «como no TQS» (Eng. Rodrigo, 21/11/2026; D-435): fator·ℓb, contado da face de fora
     # da estaca da ponta; 1,4 reproduz as pernas do B10 da prancha 006 (121 com ø25, 73 com ø16, fck 25)
     fator_ancoragem_tirante: float = 1.4

@@ -303,3 +303,14 @@ def test_f4_move_a_hachura_presa_ao_cursor_com_o_contorno(qtbot, monkeypatch):
     assert planta.base == (2.0, 1.5)                                # sem cursor: presa pelo centro
     planta.ponto_escolhido((5.0, 4.5))                              # o clique é a posição final
     assert tipo.desenhos[-1].pontos == [(4.0, 4.0), (6.0, 4.0), (6.0, 5.0), (4.0, 5.0)]
+
+
+def test_editor_hachura_retangular_mostra_o_retangulo_na_previa():
+    """Pedido do Eng. Rodrigo (23/11/2026 19h45): no editor, a prévia da hachura retangular é o retângulo inteiro do
+    primeiro canto ao cursor, como no modelador, e não a diagonal."""
+    from estructo.desenho.ferramentas_anotacao import HachuraRetangular
+    h = HachuraRetangular()
+    h.pontos = [(0.0, 0.0)]
+    (p,) = h.previa((2.0, 1.0))
+    assert p.tipo == "Polilinha" and p.fechada
+    assert p.pontos == [(0.0, 0.0), (2.0, 0.0), (2.0, 1.0), (0.0, 1.0)]

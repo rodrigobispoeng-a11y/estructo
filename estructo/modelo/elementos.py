@@ -432,6 +432,9 @@ class Viga:
     # «Adicionar corte» do editor (23/11/2026): os cortes além dos automáticos, {"s": m na elevação do detalhe,
     # "nome": a letra sugerida na sequência ou o nome dado pelo engenheiro}
     cortes_extras: list[dict[str, Any]] = field(default_factory=list)
+    # T.5N2 (pedido do Eng. Rodrigo, 23/11/2026): armadura importada do DWG nativo do TQS (`tqs.armadura_vigas`); com
+    # ela, o processamento usa as posições do TQS no lugar da armação calculada; vazio = armação do Estructo
+    armadura_tqs: dict[str, Any] = field(default_factory=dict)
     # viga protendida (aba «Protensão» do editor, 23/11/2026): os ajustes do detalhe dos cabos (o dicionário do editor
     # de cabos do VigaCalc, `protensao_editor.ajustes_padrao`, só as chaves mudadas) e as edições da elevação do cabo
     # médio que valem no cálculo (`Tracado.edicoes`: ["ponto", x m, y cm] | ["trecho", x1, x2, y cm])
@@ -794,6 +797,7 @@ TIPOS_DESENHO = ("Texto", "Nível", "Inclinação", "Nota", "Título", "Nuvem", 
                  "Hachura",      # pedido de 11/11/2026 19h27: polígono fechado ou retângulo, padrão, cor e transparência
                  "Detalhe")      # J.20 (pedido de 11/11/2026 20h22): detalhe típico inserido (estructo.desenho.detalhes_tipicos)
 ESTILOS_NIVEL = ("planta", "vista")
+ESTILO_CHAMADA_FERRO = "ferro"          # Chamada: TAG do ferro (descrição com as linhas centradas)
 PONTOS_DO_DESENHO = {"Texto": 1, "Nível": 1, "Inclinação": 2, "Nota": 1, "Título": 1, "Nuvem": 2, "Chamada": 2,
                      "Tag": 2, "Cota linear": 3, "Cota alinhada": 3, "Cota angular": 4, "Cota de arco": 4,
                      "Cota de raio": 2, "Cota de diâmetro": 2, "Hachura": 3, "Detalhe": 1}
@@ -1517,7 +1521,8 @@ def validar_desenho(d: DesenhoPlanta, base: str) -> list:
     for campo in ("inclinacao", "angulo"):
         if not _finito(getattr(d, campo)):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{rotulo}: {campo} deve ser número."))
-    if d.estilo not in ESTILOS_NIVEL:
+    # a TAG do ferro (23/11/2026) é uma Chamada de estilo «ferro» (linhas do texto centradas)
+    if d.estilo not in ESTILOS_NIVEL and not (d.tipo == "Chamada" and d.estilo == ESTILO_CHAMADA_FERRO):
         p.append(Problema(ERRO, f"{base}.estilo", f"{rotulo}: estilo desconhecido ({d.estilo})."))
     if not (isinstance(d.cor_fundo, str) and len(d.cor_fundo) == 7 and d.cor_fundo[0] == "#"
             and all(c in "0123456789abcdefABCDEF" for c in d.cor_fundo[1:])):

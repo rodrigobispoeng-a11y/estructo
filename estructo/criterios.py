@@ -822,6 +822,11 @@ CATALOGO: tuple[DefinicaoCriterio, ...] = (
                       "D-210 e D-246 (1 e 2 estacas ou estacas alinhadas: o momento vai às vigas de travamento, cada "
                       "pilar com a sua contribuição ao momento; ou recusar o bloco)", _B_ESC, _BLOCOS, tipo="escolha",
                       opcoes=("travamento", "recusar")),
+    DefinicaoCriterio("blocos_folgas_3d", "Blocos: folgas do detalhe para as barras não se cruzarem (pele por fora "
+                      "das malhas, camada de dentro após a dobra, superior por dentro da inferior)",
+                      "Blocos sobre estacas", True, 0.0, 0.0, "adimensional",
+                      "D-384 (Eng. Rodrigo, 23/11/2026: ligada como padrão); NBR 6118:2023 Tabela 9.1 e 18.3.2.2",
+                      _B_ESC, _BLOCOS, tipo="sim/não"),
     DefinicaoCriterio("blocos_fator_horizontal", "Blocos: fator da carga admissível nas combinações com ação "
                       "horizontal", "Blocos sobre estacas", 1.0, 1.0, 1.3, "adimensional",
                       "hipótese conservadora até a D-201", _B_ESC, _BLOCOS),

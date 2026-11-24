@@ -184,6 +184,14 @@ class HachuraRetangular(HachuraContorno):
     cliques = 2
     pedidos = ("Primeiro canto", "Canto oposto")
 
+    def previa(self, cursor):
+        """O retângulo inteiro do primeiro canto até o cursor (pedido do Eng. Rodrigo, 23/11/2026 19h45), não só a
+        diagonal."""
+        if not self.pontos:
+            return []
+        (x0, y0), (x1, y1) = _ponto(self.pontos[0]), _ponto(cursor)
+        return [Primitiva("Polilinha", [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], fechada=True)]
+
     def _depois_do_clique(self, doc, selecionados):
         if len(self.pontos) < 2:
             return None

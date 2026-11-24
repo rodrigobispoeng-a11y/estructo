@@ -102,6 +102,9 @@ class AnotacoesNucleo:
     `self.denominador()` e `self._anotacao` (núcleo)."""
 
     estilo_projeto: EstiloPlanta = EstiloPlanta()
+    # âncora de baixo pela linha de base do texto (como no DXF e no PDF): ligada no editor de armaduras
+    # (`VistaDocumento`, pedido de 23/11/2026); a planta do modelador segue com o pé da caixa do texto
+    texto_pela_base: bool = False
     z_anotacao = 5.0
     z_hachura = 0.5
     mostrar_cadeado = True       # J.15g1; o documento solto não tem cota paramétrica (D-135)
@@ -388,7 +391,7 @@ class AnotacoesNucleo:
             bw, bh = t.boundingRect().width(), t.boundingRect().height()
             # âncora de baixo = a linha de base, como no DXF e no PDF (pedido do Eng. Rodrigo, 23/11/2026: na tela o
             # texto subia a descendente da fonte e o de baixo da faixa encostava na linha)
-            base = t.linha_de_base() if hasattr(t, "linha_de_base") else bh
+            base = t.linha_de_base() if self.texto_pela_base and hasattr(t, "linha_de_base") else bh
             dx = {"baixo-esquerda": 0.0, "centro-baixo": -bw / 2, "centro-cima": -bw / 2, "meio-esquerda": 0.0,
                   "cima-esquerda": 0.0, "centro": -bw / 2, "meio-direita": -bw, "baixo-direita": -bw}
             dy = {"baixo-esquerda": -base, "centro-baixo": -base, "centro-cima": 0.0, "meio-esquerda": -bh / 2,

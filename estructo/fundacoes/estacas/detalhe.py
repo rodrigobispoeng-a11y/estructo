@@ -124,5 +124,12 @@ def documento(e: Estaca, qtd: int = 1, nome: str | None = None, par: pm.Parametr
     lista = [dd.NivelDesenho(n, niveis[n]) for n in sorted(niveis)]
     lista.append(dd.NivelDesenho(N_RELACAO, NOME_RELACAO, visivel=False))
     doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome=nome, escala=escala, niveis=lista, objetos=objetos)
-    doc.aplicacao = {"tipo": "estaca", "formato": "FundaCalc", "escala": escala}
+    a, dt = ra.armadura, dx.detalhe(res, ra)
+    # geometria da armação para o 3D (frente «Detalhe de armadura em 3D», P.4e3d2c): cm, como o `Detalhe` do FundaCalc
+    dados = {"d": dt.d, "L": dt.L, "comp": dt.comp, "arranque": dt.arranque, "r_est": dt.r_est, "r_bar": dt.r_bar,
+             "cone": dt.cone, "r_ponta": dt.r_ponta, "n_estribos": dt.n_estribos, "y_x": list(dt.y_x),
+             "z_cone": list(dt.z_cone), "n_barras": a.n_barras, "phi_l": a.phi_l_mm, "phi_t": a.phi_t_mm,
+             "s": a.s_cm, "cobrimento": a.cobrimento_cm, "aco": aco, "phi_anel": dx.PHI_ANEL,
+             "x_altura": dx.X_ALTURA, "x_perna": dx.X_PERNA}
+    doc.aplicacao = {"tipo": "estaca", "formato": "FundaCalc", "escala": escala, "dados": dados}
     return doc, res, ra

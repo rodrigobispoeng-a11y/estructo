@@ -1336,8 +1336,111 @@ def _viga(doc) -> Colocacao:
     return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem=origem, pecas=pecas, nos=nos)
 
 
+
+
+
+def _poligono_fase(raio: float, m: int, fase: float) -> tuple:
+    """Polígono de `m` lados circunscrito ao círculo de `raio`, com o meio do primeiro lado no ângulo `fase` (rad)."""
+    rv = raio / math.cos(math.pi / m)
+    return tuple((rv * math.cos(fase + math.pi * (2 * j + 1) / m), rv * math.sin(fase + math.pi * (2 * j + 1) / m))
+                 for j in range(m))
+
+
+def barras_estaca(dados: dict) -> tuple[list, list, set]:
+    """Barras 3D, hospedeiros e contatos da armação da estaca pelo FundaCalc (`fundacoes.estacas.detalhe`, D-254),
+    com a geometria do `dxf_armadura.Detalhe` (cm). Referencial: eixo da estaca em z, z = 0 no fundo do bloco.
+    - N2 (longitudinais): n barras no raio r_bar, a 1ª em −90° (como a elevação do FundaCalc), de +arranque (40φ no
+      bloco) até o fim da armadura (−comp); com cone, de −(comp − cone) convergem até o raio r_ponta em −comp;
+    - N1 (estribos circulares): anéis fechados no raio r_est (por fora das barras), do fundo do bloco para baixo a cada
+      s (nenhum no trecho embutido no bloco), polígono de LADOS_POR_VAO lados por vão entre barras, com as barras no meio dos lados (como o pilar circular);
+    - N5 (no cone): anéis no raio r_est_em(z), o mesmo espaçamento; N4: anel φ8 por dentro das barras na ponta;
+    - N3 (enrijecedores em X): duas barras por X no plano das barras extremas, cada uma com as pernas X_PERNA soldadas
+      por dentro das barras e a diagonal vencendo X_ALTURA; as duas do X a φ do plano uma da outra (não se cruzam);
+      soldas = contato declarado.
+    Hospedeiros: o fuste (−L a 0) e o bloco fictício acima do fundo do bloco, para o arranque."""
+    d = dados
+    cm = 0.01
+    n, phi_l, phi_t = int(d["n_barras"]), float(d["phi_l"]), float(d["phi_t"])
+    r_bar, r_est, r_ponta = d["r_bar"] * cm, d["r_est"] * cm, d["r_ponta"] * cm
+    comp, arr, cone, s = d["comp"] * cm, d["arranque"] * cm, d["cone"] * cm, d["s"] * cm
+    aco = d["aco"]
+    fase = -math.pi / 2.0
+    m_lados = max(n, 1) * LADOS_POR_VAO
+    angs = [fase + 2.0 * math.pi * i / n for i in range(n)]
+    barras, contatos = [], set()
+    cont: dict = {}
+
+    def nova(marca, pts, phi, **kw):
+        cont[marca] = cont.get(marca, 0) + 1
+        b = b3.Barra3D(f"N{marca}#{cont[marca]}", tuple(pts), bitola=phi, aco=aco if phi > 5.0 else "60A",
+                       marca=marca, elemento="estaca", **kw)
+        barras.append(b)
+        return b
+    longs = []
+    for a in angs:
+        c, sn = math.cos(a), math.sin(a)
+        pts = [(r_bar * c, r_bar * sn, arr), (r_bar * c, r_bar * sn, -(comp - cone))]
+        if cone > 0:
+            pts.append((r_ponta * c, r_ponta * sn, -comp))
+        longs.append(nova(2, pts, phi_l, uso="longitudinal", papel="longitudinal"))
+
+    def anel(marca, r, z, phi):
+        return nova(marca, [(x, y, z) for x, y in _poligono_fase(r, m_lados, fase)], phi, uso="estribo",
+                    fechada=True, papel="estribo")
+    for k in range(int(d["n_estribos"])):
+        anel(1, r_est, -k * s, phi_t)
+    # no cone as barras inclinam (tg α = (r_bar − r_ponta)/cone): o anel encosta nelas na perpendicular, a
+    # (r_est − r_bar)/cos α do eixo na horizontal (o FundaCalc mede na horizontal; diferença de décimos de mm)
+    cos_a = math.cos(math.atan2(r_bar - r_ponta, cone)) if cone > 0 else 1.0
+    for zc in d["z_cone"]:
+        t = min(max((zc * cm - (comp - cone)) / cone, 0.0), 1.0) if cone else 0.0
+        anel(5, r_bar - (r_bar - r_ponta) * t + (r_est - r_bar) / cos_a, -zc * cm, phi_t)
+    if cone > 0:
+        phi_a = float(d["phi_anel"])
+        anel(4, r_ponta - phi_l / 2000.0 - phi_a / 2000.0, -comp + 0.006, phi_a)
+    # enrijecedores: no plano das barras extremas em x (como a elevação), por dentro delas
+    xs = sorted(range(n), key=lambda i: math.cos(angs[i]))
+    ia, ib = xs[0], xs[-1]
+    ua = (math.cos(angs[ia]), math.sin(angs[ia]))
+    ub = (math.cos(angs[ib]), math.sin(angs[ib]))
+    rx = r_bar - phi_l / 1000.0                           # eixo a φl do eixo da barra, encostado por dentro
+    h, pe = d["x_altura"] * cm / 2.0, d["x_perna"] * cm
+    # normal ao plano do X (horizontal, perpendicular à corda entre as duas barras)
+    cx, cy = ub[0] - ua[0], ub[1] - ua[1]
+    nn = math.hypot(cx, cy) or 1.0
+    nx, ny = -cy / nn, cx / nn
+    for yx in d["y_x"]:
+        zm = arr - yx * cm
+        for sinal, (u0, u1) in ((1.0, (ua, ub)), (-1.0, (ub, ua))):
+            off = sinal * phi_l / 2000.0
+            p0 = (rx * u0[0] + off * nx, rx * u0[1] + off * ny)
+            p1 = (rx * u1[0] + off * nx, rx * u1[1] + off * ny)
+            x = nova(3, [(p0[0], p0[1], zm + h + pe), (p0[0], p0[1], zm + h), (p1[0], p1[1], zm - h),
+                         (p1[0], p1[1], zm - h - pe)], phi_l, uso="longitudinal", papel="longitudinal")
+            for lb in (longs[ia], longs[ib]):
+                contatos.add(frozenset((x.id, lb.id)))
+        # as duas barras do X se cruzam no meio, a φ uma da outra: encostadas (amarradas/soldadas)
+        contatos.add(frozenset((barras[-1].id, barras[-2].id)))
+    raio = d["d"] * cm / 2.0
+    hosp = [hp.Prisma("estaca", _poligono_fase(raio, m_lados, fase), d["L"] * cm, origem=(0.0, 0.0, -d["L"] * cm),
+                      cobrimento=d["cobrimento"] * cm, papel="fundacao")]
+    m = raio + FOLGA_FUNDACAO
+    hosp.append(hp.Prisma("bloco", ((-m, -m), (m, -m), (m, m), (-m, m)), arr + FOLGA_FUNDACAO,
+                          origem=(0.0, 0.0, 0.0), cobrimento=d["cobrimento"] * cm, papel="fundacao"))
+    return barras, hosp, contatos
+
+
+def _estaca(doc) -> Colocacao:
+    dados = (doc.aplicacao or {}).get("dados")
+    if dados is None:
+        raise ValueError("documento da estaca sem a geometria da armação (refaça o detalhe)")
+    barras, hosp, contatos = barras_estaca(dados)
+    marcas = _objetos_por_marca(doc)
+    grupos = {b.id: tuple(marcas.get(b.marca, ())) for b in barras}
+    return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="estaca")
+
 APLICACOES = {"viga": _viga, "sapata": _sapata, "alavanca": _alavanca, "bloco": _bloco, "muro": _muro, "pilar": _pilar,
-              "pilar_lance": _pilar_lance}
+              "pilar_lance": _pilar_lance, "estaca": _estaca}
 
 
 REALISTA = ("sapata", "alavanca", "muro", "pilar", "bloco")

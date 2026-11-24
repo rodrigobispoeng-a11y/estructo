@@ -8,8 +8,8 @@ edifício do TQS). Regras (D-98):
   usa a seção da planta seguinte (ou, se o pilar falta nela, a da mais próxima abaixo); posição e ângulo do pilar
   vêm da seção do primeiro lance. Planta repetida: todos os lances dela usam a seção da planta de cima (aviso se a
   da própria planta, que vale para os lances de dentro da repetição, for outra). Nasce na planta do `NAS`; morre na planta abaixo da do `MOR`.
-  Blocos de fundação (`FUNDACAO`) ficam fora (o pilar nasce "Vinculado no solo" (D-276) com a HFUN como
-  altura da fundação).
+  O pilar sobre bloco de fundação (`FUNDACAO`) nasce "Vinculado no solo" (D-276) com a HFUN como altura da fundação;
+  o bloco vira `BlocoEstacas` da planta (T.1c, D-527): contorno do LDF, altura, DFS e estacas do catálogo.
 - Viga: o eixo pelos nós do LDF; seção variável numa viga só, a predominante e as outras por trecho (D-411, T.1b
   D-523); trecho com menos de 1 cm sai do eixo. `AV<n>` (apoia na viga V<n>) vira apoio declarado (`Viga.apoios`).
 - Laje: contorno pelos nós (eixos das vigas), espessura, DFS como rebaixo; nervurada como "Nervurada" com a
@@ -33,6 +33,7 @@ from estructo.unidades import KN_POR_TF
 from estructo.tqs.ldf import PilarLDF, PlantaLDF
 
 CASO_PERMANENTE, CASO_VARIAVEL, CASO_TOTAL, CASO_PESO_PROPRIO = 3, 4, 1, 2
+CM_LDF = 0.01   # m por cm (dados numéricos do LDF)
 TOL = 1e-3      # m
 TRECHO_MINIMO = 0.01    # m: trecho de eixo menor que isto (dentro do pilar, no fim de viga curva) é descartado
 
@@ -484,7 +485,89 @@ def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Ed
         _conferir_total(pt, avisos)
     _pilares(e, plantas, avisos)
     _apoio_de_nascimento(e, plantas, avisos)
+    _blocos(e, plantas, avisos)
     return e, avisos
+
+
+# T.1c: dados do bloco do TQS depois da palavra FUNDACAO no LDF (Mod-Padrão, conferidos nos 12 blocos com a listagem
+# BLOCO.LST e o desenho FUNDAC\0001B0NN.DWG): 5 números de controle, dimensões L e B do retângulo envolvente (cm),
+# altura H, número de estacas, forma (0 retangular, 1 triangular/poligonal), 2 números não usados, espaçamento entre
+# eixos em x e em y (cm), diâmetro da estaca (cm), carga da estaca e ângulo do arranjo (graus)
+_F_ALTURA, _F_N, _F_SX, _F_SY, _F_D = 7, 8, 12, 13, 14
+
+
+def _numeros_fundacao(extras: str) -> list[float] | None:
+    m = re.search(r"(?<!\S)FUNDACAO\s+(.*)$", extras)
+    if not m:
+        return None
+    nums = []
+    for t in m.group(1).split():
+        try:
+            nums.append(float(t))
+        except ValueError:
+            break
+    return nums
+
+
+def _area_centroide(poli):
+    return pg.centroide(poli) if abs(pg.area_assinada(poli)) > 1e-12 else _centro(poli)
+
+
+def _dentro(poli, x, y) -> float:
+    """Distância com sinal de (x, y) ao contorno (positiva dentro)."""
+    menor = math.inf
+    for (x0, y0), (x1, y1) in zip(poli, poli[1:] + poli[:1]):
+        dx, dy = x1 - x0, y1 - y0
+        t = max(0.0, min(1.0, ((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy or 1.0)))
+        menor = min(menor, math.hypot(x - x0 - t * dx, y - y0 - t * dy))
+    return menor if pg.ponto_no_poligono((x, y), poli) != pg.FORA else -menor
+
+
+def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
+    """T.1c: os blocos de fundação do TQS (elementos `FUNDACAO` do LDF) viram `BlocoEstacas` da planta, com o contorno
+    do LDF, a altura, o desnível do topo (DFS) e as estacas do arranjo do catálogo com o número, o diâmetro e o
+    espaçamento do TQS, giradas para ficarem dentro do contorno (o arranjo e o giro de maior folga até a borda)."""
+    from estructo.fundacoes.blocos import arranjos as ar
+    from estructo.fundacoes.blocos.contrato import Estaca
+    por_nome = {p.nome: p for p in e.pilares}
+    for pt in plantas:
+        pav = next(p for p in e.pavimentos if p.nome == pt.nome)
+        for p in pt.planta.pilares:
+            if not p.fundacao:
+                continue
+            nome = p.titulo or p.nome
+            nums = _numeros_fundacao(p.extras)
+            if not nums or len(nums) <= _F_D:
+                avisos.append(f"{pt.nome}: fundação {nome} sem os dados do bloco no LDF; não importada")
+                continue
+            n, d = int(nums[_F_N]), nums[_F_D] * CM_LDF
+            sx = nums[_F_SX] * CM_LDF or 3.0 * d
+            if n < 1 or d <= 0 or n not in ar.CATALOGO:
+                avisos.append(f"{pt.nome}: bloco {nome} com {n} estacas de ø{d * 100:g} fora do catálogo; não importado")
+                continue
+            cont = pt.planta.contorno_pilar(p)
+            ox, oy = _area_centroide(cont)
+            local = [(x - ox, y - oy) for x, y in cont]
+            melhor = None
+            for arr in ar.CATALOGO[n]:
+                pts = arr.coordenadas(d, sx / d)
+                for k in range(24):
+                    a = math.radians(15.0 * k)
+                    c, s = math.cos(a), math.sin(a)
+                    rod = [(c * x - s * y, s * x + c * y) for x, y in pts]
+                    folga = min(_dentro(local, x, y) for x, y in rod)
+                    if melhor is None or folga > melhor[0] + 1e-6:
+                        melhor = (folga, arr, rod)
+            folga, arr, rod = melhor
+            if folga < d / 2 - 1e-3:
+                avisos.append(f"{pt.nome}: bloco {nome}: as estacas do arranjo não cabem no contorno do TQS; confira")
+            pilares = [por_nome[q.nome].id for q in pt.planta.pilares
+                       if q.apoio == p.nome and q.nome in por_nome]
+            pav.blocos.append(el.BlocoEstacas(
+                nome=nome, origem=(ox, oy), angulo=0.0, contorno=local, altura=nums[_F_ALTURA] * CM_LDF,
+                desnivel_topo=p.dfs or 0.0, embutimento=0.05,
+                estacas=[Estaca(f"E{i}", x, y, d) for i, (x, y) in enumerate(rod, 1)], pilares=pilares,
+                arranjo=arr.nome, espacamento_d=round(sx / d, 4), folga_borda=round(folga - d / 2, 4)))
 
 
 def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:

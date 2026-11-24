@@ -1,0 +1,77 @@
+"""T.1c — blocos de fundação do TQS (elementos FUNDACAO do LDF) viram `BlocoEstacas` (`importar_ldf._blocos`).
+
+LDF inventados com os números do Mod-Padrão (B1 e B4, conferidos com a BLOCO.LST e a planta de fôrmas do TQS).
+Oráculo à mão:
+- B1: R 135/60 com BASE 67,5/30 no nó (0; 0) → contorno centrado no nó; 2 estacas ø30 a 75 cm → x = ±0,375 m;
+  espaçamento 75/30 = 2,5 D; folga da face da estaca à borda = 135/2 − 37,5 − 15 = 15 cm; altura 50; DFS 35;
+- B4: polígono de 6 vértices do TQS (triângulo de cantos cortados, lado reto em x = −793,649): 3 estacas a 75 cm, as
+  duas do lado reto a 15 + 15 = 30 cm dele (x = −763,649) e a terceira na ponta, a 75·√3/2 = 64,95 cm delas.
+"""
+import math
+
+import pytest
+
+from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
+from estructo.tqs.ldf import ler_ldf
+
+DADOS_B1 = "FUNDACAO 1 0 0.0 0.0 0 135.00 60.00 50.00 2 0 25.00 5.00 75.00 0.00 30.00 800.00 0.000 1.950 0.405"
+DADOS_B4 = "FUNDACAO 1 0 0.0 0.0 0 144.28 124.95 50.00 3 1 25.00 5.00 75.00 0.00 30.00 800.00 270.000 2.164 0.615"
+B4 = ("-793.649046,592.319443; -793.649046,482.678427; -763.649046,465.357919; -668.697141,520.178427; "
+      "-668.697141,554.819443; -763.649046,609.639951;")
+
+BASE = f"""GEOMETRIA
+ 1 0.0, 0.0
+ 2 -724.498412, 537.498935
+  PA 1 NAS AP9001
+  P9001 'B1' 1 FUNDACAO RPA
+  PB 2 NAS AP9004
+  P9004 'B4' 2 FUNDACAO RPB
+FIM
+DIMENSOES
+  PA R 50.000/20.000 BASE 25.000000,10.000000 HFUN 45.000 DFS 35.000
+  P9001 R 135.000/60.000 BASE 67.500000,30.000000 DFS 35.000 {DADOS_B1}
+  PB R 35.000/14.000 BASE 17.500000,7.000000 HFUN 45.000 DFS 35.000
+  P9004 G {B4} BASE -724.498412,537.498935 DFS 35.000 {DADOS_B4}
+FIM
+"""
+TOPO = """GEOMETRIA
+ 1 0.0, 0.0
+ 2 -724.498412, 537.498935
+  PA 1 MOR
+  PB 2 MOR
+FIM
+DIMENSOES
+  PA R 50.000/20.000 BASE 25.000000,10.000000
+  PB R 35.000/14.000 BASE 17.500000,7.000000
+FIM
+"""
+
+
+def _edificio():
+    plantas = [PlantaTQS("Fundacao", "Fundação", 0.0, 3.0, ler_ldf(BASE, 9.80665)),
+               PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(TOPO, 9.80665))]
+    return edificio_de_ldf("T", plantas, 25.0)
+
+
+def test_bloco_de_2_estacas_retangular():
+    e, avisos = _edificio()
+    b1 = next(b for b in e.pavimentos[0].blocos if b.nome == "B1")
+    assert b1.origem == pytest.approx((0.0, 0.0), abs=1e-9)
+    assert sorted((round(s.x, 4), round(s.y, 4)) for s in b1.estacas) == [(-0.375, 0.0), (0.375, 0.0)]
+    assert [s.diametro for s in b1.estacas] == pytest.approx([0.30, 0.30])
+    assert b1.altura == pytest.approx(0.50) and b1.desnivel_topo == pytest.approx(0.35) and b1.arranjo == "2 em linha"
+    assert b1.espacamento_d == pytest.approx(2.5) and b1.folga_borda == pytest.approx(0.15)
+    pa = next(p for p in e.pilares if p.nome == "PA")
+    assert b1.pilares == [pa.id]
+    assert not any("B1" in a for a in avisos)
+
+
+def test_bloco_triangular_pelo_poligono_do_tqs():
+    e, _avisos = _edificio()
+    b4 = next(b for b in e.pavimentos[0].blocos if b.nome == "B4")
+    assert b4.arranjo == "Triangular"
+    pts = sorted((b4.origem[0] + s.x, b4.origem[1] + s.y) for s in b4.estacas)
+    assert [round(x, 4) for x, _y in pts[:2]] == [-7.6365, -7.6365]           # 30 cm do lado reto
+    assert pts[2][0] == pytest.approx(-7.63649 + 0.75 * math.sqrt(3) / 2, abs=1e-4)
+    assert all(math.dist(a, b) == pytest.approx(0.75, abs=1e-6) for a in pts for b in pts if a != b)
+    assert b4.folga_borda == pytest.approx(0.15, abs=1e-3)

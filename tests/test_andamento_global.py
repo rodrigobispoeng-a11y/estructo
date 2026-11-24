@@ -237,3 +237,24 @@ def test_grelha_que_nao_fecha_aparece_no_andamento(monkeypatch):
     fim = next(a for a in vistos if a.passo == eg.VIGAS and a.estado == "erro")
     esperado = "; ".join(f"{p.nome} (mecanismo (teste))" for p in ed.pavimentos if p.vigas)
     assert fim.texto == f"grelha não resolvida em {esperado}" and not r.ok
+
+
+def test_janela_de_andamento_sai_de_vez_depois_do_global(qtbot, monkeypatch):
+    """«Ao inserir um furo na viga, o programa travava e fechava» (Eng. Rodrigo, 24/11/2026): o Inserir furo roda o
+    global duas vezes (refazer o detalhe e verificar o furo); cada janela de andamento ficava filha da principal sem
+    referência do Python, com a linha do cálculo dentro, e a memória se corrompia (reproduzido fora dos testes:
+    «malloc(): unaligned tcache chunk»). Depois do global, nenhuma janela de andamento fica pendurada na principal e a
+    linha do cálculo já terminou."""
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.janelas import andamento as ja
+    linhas = []
+    original = ja.JanelaAndamento.executar_aqui
+    monkeypatch.setattr(ja.JanelaAndamento, "exec", lambda self: linhas.append(self.linha) or original(self))
+    proj, ed = _caso()
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.definir_projeto(proj)
+    for _ in range(2):
+        assert j.processar_global((eg.VIGAS,), "Verificar furo", ed) is not None
+    assert j.findChildren(ja.JanelaAndamento) == []
+    assert len(linhas) == 2 and not any(linha.isRunning() for linha in linhas)

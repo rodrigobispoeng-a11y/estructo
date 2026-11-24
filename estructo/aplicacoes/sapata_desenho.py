@@ -42,9 +42,6 @@ N_FORMA, N_PILAR, N_BARRA, N_BARRA_SUP = 253, 254, 239, 211
 N_FERRO, N_COTA, N_TITULO, N_TABELA, N_NOTAS = 220, 221, 222, 219, 1
 N_SECAO, N_BARRA_CORTE, N_CORTE, N_MAGRO = 225, 224, 226, 227
 N_ARRANQUE = 212
-# o ferro no plano dos cortes A e B, magenta na tela como o ferro dentro da seção das vigas e pilares (Eng. Rodrigo,
-# 24/11/2026); a planta segue em «Barras na planta e no corte» (ciano); a camada do DXF é a mesma (FERRO, pela palavra)
-N_BARRA_NO_CORTE = 244
 NIVEIS = ((N_FORMA, "Forma"), (N_PILAR, "Pilares"), (N_BARRA, "Barras na planta e no corte"),
           (N_BARRA_SUP, "Barras superiores e arranques (ocultas)"), (N_FERRO, "Ferros"),
           (N_COTA, "Distribuição e cotas"), (N_TITULO, "Título"), (N_TABELA, "Tabela de ferros"), (N_NOTAS, "Notas"),
@@ -52,8 +49,7 @@ NIVEIS = ((N_FORMA, "Forma"), (N_PILAR, "Pilares"), (N_BARRA, "Barras na planta 
           (N_MAGRO, "Lastro de concreto magro"),
           # pedido do Eng. Rodrigo (20/11/2026): arranques tracejados como na prancha 006 do escritório (traço de
           # 7 mm e vão de 3 mm no papel, o ESTILO_TQS_0001; camada FERROLONG pela palavra «arranque»)
-          (N_ARRANQUE, "Arranques dos pilares (tracejada longa TQS)"),
-          (N_BARRA_NO_CORTE, "Barras no corte"))
+          (N_ARRANQUE, "Arranques dos pilares (tracejada longa TQS)"))
 COR_PILAR = "#808080"           # cinza do pilar em planta (ACI 8 no DXF do SapataCalc)
 PASSO_MAGRO_MM = 1.2             # linhas do magro a cada 1,2 mm de papel (6 cm em 1:50 no DXF do SapataCalc)
 MAGRO_PADRAO = 0.05               # m, lastro sob a sapata, só no desenho (SapataCalc)
@@ -915,7 +911,7 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
                         pa = max(pa, zt)
                     if abs(uq - b) < rq + 0.12 * t:
                         pb = max(pb, zt)
-            f.prim(N_BARRA_NO_CORTE if (pos.face == "inferior" or novo) else N_BARRA_SUP, "Polilinha",
+            f.prim(N_BARRA if (pos.face == "inferior" or novo) else N_BARRA_SUP, "Polilinha",
                    [(a, pa), (a, z), (b, z), (b, pb)])
         else:
             # pedido do Eng. Rodrigo (20/11/2026): círculo maior, ~0,9 mm de diâmetro no papel, como na prancha 006
@@ -951,9 +947,9 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
             pa, pb, ua, ub, hh = pa / 100, pb / 100, ua / 100, ub / 100, hh / 100
             if abs(pa - v) < 0.02 and abs(pb - v) < 0.02 and abs(ub - ua) > 0.01:
                 a, b = min(ua, ub) - est.phi / 2000, max(ua, ub) + est.phi / 2000
-                f.prim(N_BARRA_NO_CORTE, "Polilinha", [(a, c), (b, c), (b, c + hh), (a, c + hh)], fechada=True)
+                f.prim(N_BARRA, "Polilinha", [(a, c), (b, c), (b, c + hh), (a, c + hh)], fechada=True)
             elif min(pa, pb) - 1e-6 <= v <= max(pa, pb) + 1e-6 and abs(ub - ua) <= 0.01:
-                f.prim(N_BARRA_NO_CORTE, "Linha", [(ua, c), (ua, c + hh)])
+                f.prim(N_BARRA, "Linha", [(ua, c), (ua, c + hh)])
     f.conjunto = ""
 
     zs = ([-magro] if magro > 1e-9 else []) + [0.0, hb] + ([h] if d.h0 is not None else [])

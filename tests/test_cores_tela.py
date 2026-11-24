@@ -69,13 +69,12 @@ def test_tique_da_cota_cruza_a_linha():
     assert not ct.traco_de_cota([(3.0, 1.8), (3.0, 2.18)], [[(0.8, 2.0), (2.2, 2.0)]], 0.025)
 
 
-def test_ferro_nos_cortes_de_blocos_e_sapatas_magenta():
-    """Eng. Rodrigo, 24/11/2026: nos cortes A e B dos blocos e das sapatas o ferro sai magenta na tela, como o ferro
-    dentro da seção das vigas e dos pilares; a planta e os croquis seguem ciano."""
-    assert ct.aci_na_tela("bloco", "Armaduras", "linha") == ct.MAGENTA
-    assert ct.aci_na_tela("bloco", "Ferro do estribo no corte", "linha") == ct.MAGENTA
-    assert ct.aci_na_tela("bloco", "Barras em planta", "linha") == ct.CIANO
+def test_sapatas_e_blocos_ferro_ciano_em_tudo():
+    """Eng. Rodrigo, 24/11/2026: nas sapatas e nos blocos o ferro sai ciano em tudo (planta, cortes A e B, estribo do
+    corte e croquis); nas vigas e nos pilares o estribo na seção continua magenta."""
+    for nivel in ("Armaduras", "Ferro do estribo no corte", "Barras em planta", "Armaduras: 2º U da pele"):
+        assert ct.aci_na_tela("bloco", nivel, "linha") == ct.CIANO, nivel
     assert ct.aci_na_tela("bloco", "Armaduras", "ferro") == ct.CIANO
-    assert ct.aci_na_tela("sapata", "Barras no corte", "linha") == ct.MAGENTA
     assert ct.aci_na_tela("sapata", "Barras na planta e no corte", "linha") == ct.CIANO
     assert ct.aci_na_tela("sapata", "Ferros", "ferro") == ct.CIANO
+    assert ct.aci_na_tela("pilar", "Estribos e grampos na seção", "linha") == ct.MAGENTA

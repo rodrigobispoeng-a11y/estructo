@@ -26,10 +26,10 @@ ARMADURA = {
     "Armaduras", "Barras cortadas", "Estribos e grampos na seção", "Textos de armação",
     # sapata e viga alavanca
     "Barras na planta e no corte", "Barras cortadas da sapata", "Barras cortadas no corte", "Ferros",
-    "Barras superiores e arranques (ocultas)", "Barras no corte",
+    "Barras superiores e arranques (ocultas)",
     # blocos
     "Barras em planta", "Círculos das barras cortadas do bloco", "Ferro do estribo no corte",
-    "Armaduras: 2º U da pele", "Armadura em planta",
+    "Armaduras: 2º U da pele",
     # muro
     "Barras na seção",
     # escadas

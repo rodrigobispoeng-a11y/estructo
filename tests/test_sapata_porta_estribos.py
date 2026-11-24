@@ -63,7 +63,7 @@ def test_circulos_dos_cortes_nao_sobrepoem_linhas_de_ferro():
     segs = []
     for o in doc.objetos:
         p = o.primitiva
-        if o.nivel not in (sd.N_BARRA, sd.N_BARRA_NO_CORTE) or p is None or p.tipo not in ("Linha", "Polilinha"):
+        if o.nivel != sd.N_BARRA or p is None or p.tipo not in ("Linha", "Polilinha"):
             continue
         pts = list(p.pontos) + ([p.pontos[0]] if getattr(p, "fechada", False) else [])
         segs += list(zip(pts, pts[1:]))

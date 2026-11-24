@@ -1,4 +1,4 @@
-# 24/11/2026 03h30 — Revisão de otimização, item 8: critérios em um arquivo por categoria
+## 24/11/2026 03h30 — Revisão de otimização, item 8: critérios em um arquivo por categoria
 
 **O que mudou.** `estructo/criterios.py` (1 381 linhas) virou o pacote `estructo/criterios/`:
 

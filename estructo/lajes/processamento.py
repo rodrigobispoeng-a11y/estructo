@@ -183,7 +183,8 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
         lp.trelicada.avisos += avisos_trechos
         lp.dimensionamento = dm.DimensionamentoLaje(lp.painel, lp.momentos, par, list(lp.trelicada.negativos))
         lp.armacao = am.armar(lp.dimensionamento, dobra_extremo=dobra, negativo_submultiplo=submultiplo,
-                              negativo_minimo_cm=minimo, negativo_dobra_viga_cm=dobra_viga)
+                              negativo_minimo_cm=minimo, negativo_dobra_viga_cm=dobra_viga,
+                              negativo_dobra_no_vao=False)
         if posicoes:
             # S.5 (pedido de 22/11/2026): armadura das nervuras transversais e reforço das aberturas na capa (D-447)
             from estructo.aplicacoes.trelicada_desenho import TELAS
@@ -240,7 +241,8 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
                                            "conferir a mesa sob a parede")
         lp.dimensionamento = dm.DimensionamentoLaje(lp.painel, lp.momentos, par, list(lp.nervurada.negativos))
         lp.armacao = am.armar(lp.dimensionamento, dobra_extremo=dobra, negativo_submultiplo=submultiplo,
-                              negativo_minimo_cm=minimo, negativo_dobra_viga_cm=dobra_viga)
+                              negativo_minimo_cm=minimo, negativo_dobra_viga_cm=dobra_viga,
+                              negativo_dobra_no_vao=False)
         # os positivos por nervura primeiro (N1, N2...), depois os negativos
         positivos = nv.armar_positivos(lp.nervurada, par.cobrimento, dobra)
         lp.armacao.posicoes = positivos + lp.armacao.posicoes
@@ -300,7 +302,10 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float) -> N
                 cam = dm.dimensionar_continuidade(lp.painel, lado, lp.momentos.negativo.get(lado, 0.0), lb.painel,
                                                   lado_b, lb.momentos.negativo.get(lado_b, 0.0), par)
             lp.dimensionamento.camadas.append(cam)
-            pos = am.armar_continuidade(lp.painel, lado, lb.painel, cam, par.cobrimento, submultiplo, minimo, fracao)
+            # treliçada e nervurada: pontas retas, sem dobra na laje (D-553 item 2)
+            capa = any(q.trelicada is not None or q.nervurada is not None for q in (lp, lb))
+            pos = am.armar_continuidade(lp.painel, lado, lb.painel, cam, par.cobrimento, submultiplo, minimo, fracao,
+                                        dobra_no_vao=not capa)
             pos.marca = len(lp.armacao.posicoes) + 1
             lp.armacao.posicoes.append(pos)
             novos = [f"{cam.papel} {lado}: {a}" for a in cam.avisos] + am.avisos_corte_dobra([pos])

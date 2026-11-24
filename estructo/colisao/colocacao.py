@@ -21,11 +21,16 @@ Sapata (`aplicacoes.sapata`, origem no centro da base, z = 0 no fundo), medidas 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.colisao import barra3d as b3
 from estructo.colisao import cena as cn
 from estructo.colisao import hospedeiro as hp
+from estructo.colisao import ocorrencias as oc
+from estructo.colisao.ocorrencias import ENCHIMENTO as ENCH
+
+ALTURA_BASE_VIGOTA = 0.03     # m, sem o critério `lajes_enchimento_altura_vigota` (padrão 13 × 3 cm)
+COBRIMENTO_VIGOTA = 0.015     # m, sem o critério `lajes_trelicada_cobrimento_vigota` (D-553 item 1)
 
 
 @dataclass
@@ -1440,6 +1445,241 @@ def _estaca(doc) -> Colocacao:
     return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="estaca")
 
 
+def _no_plano(d: str, u: float, t: float, z: float) -> tuple:
+    """Ponto 3D de uma barra que corre na direção `d`: u ao longo, t transversal."""
+    return (u, t, z) if d == "x" else (t, u, z)
+
+
+def _hospedeiros_nervuras(l: dict, caixa: tuple) -> list:
+    """Concreto da laje nervurada ou treliçada (P.4e3d2d): a capa (até a metade das vigas), cada nervura como prisma
+    de seção trapezoidal (a largura de baixo e a de cima da fôrma) ao longo do alinhamento e as faixas maciças entre
+    as vigas e os enchimentos. Os enchimentos (EPS, cubetas) não são concreto."""
+    x0, y0, x1, y1 = caixa
+    h, hf, c = l["h"], l["capa"], l["cobrimento"]
+    hosp = [hp.Prisma(f"{l['nome']}-capa", ((x0, y0), (x1, y0), (x1, y1), (x0, y1)), hf, origem=(0.0, 0.0, -hf),
+                      cobrimento=c, papel="laje")]
+    bases = {(round(v["coord"], 6), round(v["a"], 6)): v.get("base", 0.0) for v in l.get("vigotas") or ()}
+    hb = float(l.get("altura_base_vigota", ALTURA_BASE_VIGOTA))
+    c_fab = float(l.get("cobrimento_vigota", COBRIMENTO_VIGOTA))      # concreto de fábrica (D-553 item 1)
+    for k, r in enumerate(l.get("nervuras") or ()):
+        bi, bs = r["inf"] / 2.0, r["sup"] / 2.0
+        sec = ((-bi, -h), (bi, -h), (bs, -hf), (-bs, -hf))
+        base = bases.get((round(r["coord"], 6), round(r["a"], 6)), 0.0)
+        if base > 0 and hb > 0:
+            # treliçada: a base pré-moldada da vigota (sapata base × hb, Eng. Rodrigo: 13 × 3 cm) embaixo e a nervura
+            # moldada no local por cima dela, com o trapézio da fôrma a partir do topo da base
+            bm = bi + (bs - bi) * hb / (h - hf)
+            sec = ((-bm, -h + hb), (bm, -h + hb), (bs, -hf), (-bs, -hf))
+            meia = base / 2.0
+            sb = ((-meia, -h), (meia, -h), (meia, -h + hb), (-meia, -h + hb))
+            if r["d"] == "x":
+                hosp.append(hp.Prisma(f"{l['nome']}-vigota-{k + 1}", sb, r["b"] - r["a"],
+                                      origem=(r["a"], r["coord"], 0.0), eixo_u=(0.0, 1.0, 0.0),
+                                      eixo_v=(0.0, 0.0, 1.0), cobrimento=c_fab, papel=oc.PRE_MOLDADO))
+            else:
+                hosp.append(hp.Prisma(f"{l['nome']}-vigota-{k + 1}", sb, r["b"] - r["a"],
+                                      origem=(r["coord"], r["a"], 0.0), eixo_u=(-1.0, 0.0, 0.0),
+                                      eixo_v=(0.0, 0.0, 1.0), cobrimento=c_fab, papel=oc.PRE_MOLDADO))
+        if r["d"] == "x":
+            hosp.append(hp.Prisma(f"{l['nome']}-nervura-{k + 1}", sec, r["b"] - r["a"], origem=(r["a"], r["coord"], 0.0),
+                                  eixo_u=(0.0, 1.0, 0.0), eixo_v=(0.0, 0.0, 1.0), cobrimento=c, papel="laje"))
+        else:                                          # (−1, 0, 0) × (0, 0, 1) = (0, 1, 0): ao longo de y
+            hosp.append(hp.Prisma(f"{l['nome']}-nervura-{k + 1}", sec, r["b"] - r["a"], origem=(r["coord"], r["a"], 0.0),
+                                  eixo_u=(-1.0, 0.0, 0.0), eixo_v=(0.0, 0.0, 1.0), cobrimento=c, papel="laje"))
+    for k, (a0, b0, a1, b1) in enumerate(l.get("macicas") or ()):
+        hosp.append(hp.Prisma(f"{l['nome']}-macica-{k + 1}", ((a0, b0), (a1, b0), (a1, b1), (a0, b1)), h - hf,
+                              origem=(0.0, 0.0, -h), cobrimento=c, papel="laje"))
+    return hosp + _enchimentos(l)
+
+
+def _enchimentos(l: dict) -> list:
+    """Os enchimentos entre as nervuras (D-553), como hospedeiros de papel «enchimento» (`ocorrencias.ENCHIMENTO`):
+    não são concreto, mas encostam nas faces das nervuras e da capa. Uma direção (treliçada): o prisma trapezoidal
+    entre duas nervuras vizinhas (e entre a da ponta e a face da viga), ao longo do vão de face a face. Duas
+    (nervurada): uma caixa por cubeta, entre as nervuras das duas direções, na largura de baixo (a maior abertura)."""
+    v = l.get("vigas") or {}
+    faces = {"x": (l["x0"] + v.get("x0", 0.0) / 2.0, l["x1"] - v.get("x1", 0.0) / 2.0),
+             "y": (l["y0"] + v.get("y0", 0.0) / 2.0, l["y1"] - v.get("y1", 0.0) / 2.0)}
+    h, hf = l["h"], l["capa"]
+    linhas = l.get("nervuras") or ()
+    por_d = {d: sorted({(round(r["coord"], 6), r["inf"], r["sup"]) for r in linhas if r["d"] == d}) for d in "xy"}
+    ma = l.get("macicas") or ()
+    lim = {"x": (max([faces["x"][0]] + [r[2] for r in ma if r[0] <= faces["x"][0] + 1e-6 and r[2] - r[0] < r[3] - r[1]]),
+                 min([faces["x"][1]] + [r[0] for r in ma if r[2] >= faces["x"][1] - 1e-6 and r[2] - r[0] < r[3] - r[1]])),
+           "y": (max([faces["y"][0]] + [r[3] for r in ma if r[1] <= faces["y"][0] + 1e-6 and r[3] - r[1] < r[2] - r[0]]),
+                 min([faces["y"][1]] + [r[1] for r in ma if r[3] >= faces["y"][1] - 1e-6 and r[3] - r[1] < r[2] - r[0]]))}
+    saida = []
+    nome = l["nome"]
+    if por_d["x"] and por_d["y"]:                       # nervurada nas duas direções: uma caixa por cubeta
+        # a pegada da cubeta é a de cima; embaixo o vazio é maior quando a nervura alarga para cima (a caixa cobre o
+        # vazio de baixo, para encostar nas faces inclinadas das nervuras)
+        ex = max([0.0] + [(r[2] - r[1]) / 2.0 for r in por_d["y"]])
+        ey = max([0.0] + [(r[2] - r[1]) / 2.0 for r in por_d["x"]])
+        for k, (x0, y0, x1, y1) in enumerate(l.get("cubetas") or ()):
+            x0, y0, x1, y1 = x0 - ex, y0 - ey, x1 + ex, y1 + ey
+            saida.append(hp.Prisma(f"{nome}-enchimento-{k + 1}", ((x0, y0), (x1, y0), (x1, y1), (x0, y1)), h - hf,
+                                   origem=(0.0, 0.0, -h), cobrimento=0.0, papel=ENCH))
+        return saida
+    for d in "xy":
+        rs = por_d[d]
+        if not rs:
+            continue
+        outra = "y" if d == "x" else "x"
+        ua, ub = faces[d]
+        ta, tb = lim[outra]
+        # as bordas: da face da viga (ou da faixa maciça) à nervura da ponta, com a face da viga reta
+        cortes = [(ta, 0.0, 0.0)] + rs + [(tb, 0.0, 0.0)]
+        for k, ((t0, i0, s0), (t1, i1, s1)) in enumerate(zip(cortes, cortes[1:])):
+            sec = ((t0 + i0 / 2.0, -h), (t1 - i1 / 2.0, -h), (t1 - s1 / 2.0, -hf), (t0 + s0 / 2.0, -hf))
+            if sec[1][0] - sec[0][0] < 1e-6 or sec[2][0] - sec[3][0] < 1e-6:
+                continue
+            if d == "x":
+                saida.append(hp.Prisma(f"{nome}-enchimento-{k + 1}", sec, ub - ua, origem=(ua, 0.0, 0.0),
+                                       eixo_u=(0.0, 1.0, 0.0), eixo_v=(0.0, 0.0, 1.0), cobrimento=0.0, papel=ENCH))
+            else:
+                sec = tuple((-q[0], q[1]) for q in sec)
+                saida.append(hp.Prisma(f"{nome}-enchimento-{k + 1}", sec, ub - ua, origem=(0.0, ua, 0.0),
+                                       eixo_u=(-1.0, 0.0, 0.0), eixo_v=(0.0, 0.0, 1.0), cobrimento=0.0, papel=ENCH))
+    return saida
+
+
+def barras_vigotas(l: dict) -> tuple[list, set]:
+    """Vigotas treliçadas no 3D (P.4e3d2d; hipóteses na D-553). Por vigota, do início ao fim dela (Ltot = LapE + Liv +
+    LapD, apoios de b/2 nas vigas, D-447):
+    - banzos inferiores (2 fios ø_i) a ±LARGURA_BANZOS/2 do eixo da vigota, eixo a c_fab + ø_i/2 do fundo, dentro da
+      base pré-moldada (cobrimento de fábrica, critério `lajes_trelicada_cobrimento_vigota`, Eng. Rodrigo, 24/11/2026,
+      D-553 item 1; o dimensionamento continua com o cobrimento da laje);
+    - banzo superior (ø_s) no eixo, topo a H do fundo dos inferiores (H = altura nominal da treliça, NBR 14862: de fora
+      a fora dos banzos);
+    - diagonais (ø_d) em zigue-zague nos dois planos inclinados, nós a cada PASSO_DIAGONAL/2 alternando embaixo e em
+      cima, soldadas nos banzos (contato declarado);
+    - adicional: n barras ø entre os banzos inferiores, na altura deles, igualmente espaçadas; reta de Ltot de fora a
+      fora com as dobras de 10ø para cima nas pontas (DE e DD da prancha 016, `TipoVigota.prolongamento`)."""
+    from estructo.lajes import trelicada as tl
+    barras, contatos = [], set()
+    h = l["h"]
+    c = float(l.get("cobrimento_vigota", COBRIMENTO_VIGOTA))
+    cont: dict = {}
+    for v in l.get("vigotas") or ():
+        tr = tl.trelica_do_nome(v["trelica"])
+        d, t0, ua, ub = v["d"], v["coord"], v["a"], v["b"]
+        fi, fs, fd = tr.phi_inferior / 1000.0, tr.phi_superior / 1000.0, tr.phi_diagonal / 1000.0
+        z_i = -h + c + fi / 2.0
+        z_s = (z_i - fi / 2.0) + tr.altura - fs / 2.0
+        meia = tl.LARGURA_BANZOS / 2.0
+        cont[v["tipo"]] = cont.get(v["tipo"], 0) + 1
+        pre = f"{v['tipo']}.{cont[v['tipo']]}"
+        el = l["nome"]
+
+        def nova(sufixo, pts, phi, aco="60A"):
+            b = b3.Barra3D(f"{pre}.{sufixo}#1", tuple(pts), bitola=phi, aco=aco, elemento=el, uso="longitudinal",
+                           papel="longitudinal")
+            barras.append(b)
+            return b.id
+        bi = [nova(f"BI{j + 1}", [_no_plano(d, ua, t0 + s * meia, z_i), _no_plano(d, ub, t0 + s * meia, z_i)],
+                   tr.phi_inferior) for j, s in enumerate((-1, 1))]
+        bs = nova("BS", [_no_plano(d, ua, t0, z_s), _no_plano(d, ub, t0, z_s)], tr.phi_superior)
+        passo = tl.PASSO_DIAGONAL / 2.0
+        nos = int(math.floor((ub - ua) / passo + 1e-9))
+        # nós soldados: embaixo, por dentro do banzo inferior, encostado ((ø_i + ø_d)/2 entre eixos); em cima, as duas
+        # diagonais lado a lado (ø_d entre eixos) por baixo do banzo superior, encostadas nele
+        t_bx = meia - (fi + fd) / 2.0
+        dz_c = math.sqrt(max(((fs + fd) / 2.0) ** 2 - (fd / 2.0) ** 2, 0.0))
+        dis = []
+        for j, s in enumerate((-1, 1)):
+            pts = [_no_plano(d, ua + k * passo, t0 + s * (t_bx if k % 2 == 0 else fd / 2.0),
+                             z_i if k % 2 == 0 else z_s - dz_c) for k in range(nos + 1)]
+            dis.append(nova(f"D{j + 1}", pts, tr.phi_diagonal))
+            contatos |= {frozenset((dis[-1], bi[j])), frozenset((dis[-1], bs))}
+        contatos.add(frozenset(dis))
+        n, phi_a = int(v["adicional"][0]), float(v["adicional"][1])
+        if n:
+            fa = phi_a / 1000.0
+            sobe = v["prolongamento"] / 100.0 - fa
+            za = -h + c + fa / 2.0
+            for j in range(n):
+                t = t0 - meia + 2 * meia * (j + 1) / (n + 1)
+                pts = [_no_plano(d, ua + fa / 2.0, t, za + sobe), _no_plano(d, ua + fa / 2.0, t, za),
+                       _no_plano(d, ub - fa / 2.0, t, za), _no_plano(d, ub - fa / 2.0, t, za + sobe)]
+                nova(f"AD{j + 1}", pts, phi_a, aco="50A" if phi_a > 5.0 else "60A")
+    return barras, contatos
+
+
+def _direcao(b) -> str:
+    """A direção em planta (x ou y) do trecho reto da barra de laje."""
+    xs, ys = [p[0] for p in b.pontos], [p[1] for p in b.pontos]
+    return "x" if max(xs) - min(xs) >= max(ys) - min(ys) else "y"
+
+
+def barras_tela(l: dict, vigotas: list, negativos: list = ()) -> tuple[list, set]:
+    """Tela soldada da capa no 3D (P.4e3d2d; D-553): fios de ø a s nas duas direções (catálogo Q, `TELAS_Q`), de face
+    a face das vigas, o primeiro a s/2 da face. Treliçada: a camada de baixo (transversal às vigotas) apoiada nos banzos
+    superiores, a outra por cima dela. Nervurada (armadura de mesa): logo abaixo da camada de baixo dos negativos,
+    encostada nela (d da tela ≥ hf/2 do dimensionamento da mesa: a favor da segurança); sem negativos, no meio da capa.
+    Fios soldados entre si, sobre os banzos e encostados nos negativos: contato declarado."""
+    from estructo.lajes.nervurada import TELAS_Q
+    if l["tela"] not in TELAS_Q:
+        return [], set()
+    phi_mm, s_cm, _a = TELAS_Q[l["tela"]]
+    phi, s = phi_mm / 1000.0, s_cm / 100.0
+    v = l.get("vigas") or {}
+    fx = (l["x0"] + v.get("x0", 0.0) / 2.0, l["x1"] - v.get("x1", 0.0) / 2.0)
+    fy = (l["y0"] + v.get("y0", 0.0) / 2.0, l["y1"] - v.get("y1", 0.0) / 2.0)
+    vig = l.get("vigotas") or ()
+    d_vig = vig[0]["d"] if vig else "x"
+    baixo = "y" if d_vig == "x" else "x"                # os fios de baixo cruzam as vigotas
+    # treliçada com negativos: a tela vai por cima dos negativos (eles ficam no topo do banzo superior;
+    # Eng. Rodrigo, 24/11/2026: a tela pode ficar com 1,3 cm, D-553 item 10)
+    sobre = list(negativos) if vig else []
+    if sobre:
+        z0 = max(max(p[2] for p in b.pontos) + b.bitola / 2000.0 for b in sobre) + phi / 2.0
+    elif vig:
+        z_bs = max(b.pontos[0][2] + b.bitola / 2000.0 for b in vigotas if ".BS#" in b.id)
+        z0 = z_bs + phi / 2.0
+    elif negativos:
+        fundo = min(max(p[2] for p in b.pontos) - b.bitola / 2000.0 for b in negativos)
+        z0 = fundo - phi - phi / 2.0
+    else:
+        z0 = -l["capa"] / 2.0 - phi / 2.0
+    barras, ids = [], {"baixo": [], "cima": []}
+    for camada, d, z in (("baixo", baixo, z0), ("cima", "y" if baixo == "x" else "x", z0 + phi)):
+        ua, ub = fx if d == "x" else fy
+        ta, tb = fy if d == "x" else fx
+        n = max(int(math.floor((tb - ta) / s + 1e-9)), 1)
+        for k in range(n):
+            t = ta + s / 2.0 + k * s
+            bid = f"TELA-{l['nome']}-{d}#{k + 1}"
+            barras.append(b3.Barra3D(bid, (_no_plano(d, ua, t, z), _no_plano(d, ub, t, z)), bitola=phi_mm, aco="60A",
+                                     elemento=l["nome"], uso="longitudinal", papel="longitudinal"))
+            ids[camada].append(bid)
+    contatos = {frozenset((a, b)) for a in ids["baixo"] for b in ids["cima"]}
+    if sobre:
+        contatos |= {frozenset((a, b.id)) for a in ids["baixo"] for b in sobre}
+    elif vig:
+        bss = [b.id for b in vigotas if ".BS#" in b.id]
+        contatos |= {frozenset((a, b)) for a in ids["baixo"] for b in bss}
+    else:
+        contatos |= {frozenset((a, b.id)) for a in ids["cima"] for b in negativos}
+    return barras, contatos
+
+
+def _na_nervura(f, laje, d, phi, c) -> list:
+    """Deslocamentos (transversal, vertical; m) das barras de uma posição: uma só na laje maciça e na treliçada; na
+    nervurada, as `grupos` barras de cada nervura (D-500 item 3, 18.3.2.2): lado a lado, centradas, com a folga
+    ah = máx(2 cm; ø; 1,2·dmáx) entre elas, se cabem na largura de baixo da nervura com o cobrimento dos dois lados;
+    senão uma sobre a outra, com av = máx(2 cm; ø; 0,5·dmáx)."""
+    n = int(getattr(f, "grupos", 1) or 1) if getattr(f, "por_nervura", False) else 1
+    if n <= 1:
+        return [(0.0, 0.0)]
+    from estructo.lajes import nervurada as nv
+    larg = min((r["inf"] for r in laje.get("nervuras") or () if r["d"] == d), default=0.0)
+    if nv.cabem_lado_a_lado(n, phi * 1000.0, larg, c):
+        ah = max(0.02, phi, 1.2 * nv.DMAX_BRITA)
+        return [((j - (n - 1) / 2.0) * (phi + ah), 0.0) for j in range(n)]
+    av = max(0.02, phi, 0.5 * nv.DMAX_BRITA)
+    return [(0.0, j * (phi + av)) for j in range(n)]
+
+
 def _posicoes_laje(o, f, d, app) -> list:
     """Posições (coordenada transversal, m) das barras de uma faixa de laje, como em `barras_laje`."""
     ini, fim, s, n = f.faixa[0], f.faixa[1], float(f.faixa[2]), max(int(f.faixa[3]), 1)
@@ -1496,9 +1736,9 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
     - lajes nervuradas e treliçadas ficam de fora (fatia seguinte).
     Hospedeiros: cada laje do eixo das vigas até a face de fora delas (largura da viga/2 além do eixo), na espessura."""
     app = doc.aplicacao or {}
-    lajes = [l for l in app.get("lajes_3d") or () if l.get("tipo") == "maciça"]
+    lajes = [l for l in app.get("lajes_3d") or () if l.get("tipo") == "maciça" or l.get("capa")]
     if not lajes:
-        raise ValueError("planta de lajes sem a geometria para o 3D (refaça o desenho) ou sem laje maciça")
+        raise ValueError("planta de lajes sem a geometria para o 3D (refaça o desenho)")
     positiva = app.get("face") != "superior"
     tol = 1e-6
 
@@ -1560,26 +1800,40 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
                 q = list(p)
                 q[eixo] = t
                 return q
-            pa, pb = em(a), em(b)
-            pts3 = [(pa[0], pa[1], z), (pb[0], pb[1], z)]
-            def ponta(perna, q):
-                zp = z + sobe * (perna - phi)
-                # positiva: a dobra fica na laje (no máximo até o cobrimento de cima); a negativa desce na viga e, no
-                # vão (fora das vigas), para no cobrimento de baixo da laje
-                if positiva:
-                    return min(zp, topo_perna)
-                return max(zp, -h + c + phi / 2.0) if no_vao(q, laje) else zp
-            if pernas[0] > 1e-6:
-                pts3.insert(0, (pa[0], pa[1], ponta(pernas[0], pa)))
-            if pernas[1] > 1e-6:
-                pts3.append((pb[0], pb[1], ponta(pernas[1], pb)))
-            cont[f.marca] = cont.get(f.marca, 0) + 1
-            bid = f"N{f.marca}#{cont[f.marca]}"
-            barras.append(b3.Barra3D(bid, tuple(pts3), bitola=float(f.bitola), aco=f.aco or "50A", marca=f.marca,
-                                     elemento=laje["nome"], uso="longitudinal", papel="longitudinal"))
-            (primeira if de_fora else segunda).add(f"N{f.marca}")
-            grupos[bid] = (o.id,)
-            ids_por_ferro.setdefault(o.id, []).append(bid)
+            for g, (dt, dz) in enumerate(_na_nervura(f, laje, d, phi, c)):
+                zb = z + dz
+                pa, pb = em(a), em(b)
+                pa[eixo] += dt
+                pb[eixo] += dt
+                # a cota do detalhe é de fora a fora: com dobra, o eixo da perna fica ø/2 para dentro da ponta
+                ao_longo = 1 - eixo
+                sentido = 1.0 if pb[ao_longo] >= pa[ao_longo] else -1.0
+                if pernas[0] > 1e-6:
+                    pa[ao_longo] += sentido * phi / 2.0
+                if pernas[1] > 1e-6:
+                    pb[ao_longo] -= sentido * phi / 2.0
+                pts3 = [(pa[0], pa[1], zb), (pb[0], pb[1], zb)]
+
+                def ponta(perna, q):
+                    zp = zb + sobe * (perna - phi)
+                    # positiva: a dobra fica na laje (no máximo até o cobrimento de cima); a negativa desce na viga e,
+                    # no vão (fora das vigas), para no cobrimento de baixo da laje
+                    if positiva:
+                        return min(zp, topo_perna)
+                    return max(zp, -h + c + phi / 2.0) if no_vao(q, laje) else zp
+                if pernas[0] > 1e-6:
+                    pts3.insert(0, (pa[0], pa[1], ponta(pernas[0], pa)))
+                if pernas[1] > 1e-6:
+                    pts3.append((pb[0], pb[1], ponta(pernas[1], pb)))
+                cont[f.marca] = cont.get(f.marca, 0) + 1
+                bid = f"N{f.marca}#{cont[f.marca]}"
+                barras.append(b3.Barra3D(bid, tuple(pts3), bitola=float(f.bitola), aco=f.aco or "50A",
+                                         marca=f.marca, elemento=laje["nome"], uso="longitudinal",
+                                         papel="longitudinal"))
+                (primeira if de_fora else segunda).add(f"N{f.marca}")
+                grupos[bid] = (o.id,)
+                if g == 0:                              # o encosto na viga comum conta pela 1ª barra da posição
+                    ids_por_ferro.setdefault(o.id, []).append(bid)
     contatos = contatos_de_malha(barras, primeira, segunda)
     for (oa, ja), (ob, jb) in encostos:                # as duas positivas lado a lado na viga comum: encosto
         ia, ib = ids_por_ferro.get(oa, []), ids_por_ferro.get(ob, [])
@@ -1590,8 +1844,11 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
         v = l.get("vigas") or {}
         x0, x1 = l["x0"] - v.get("x0", 0.0) / 2.0, l["x1"] + v.get("x1", 0.0) / 2.0
         y0, y1 = l["y0"] - v.get("y0", 0.0) / 2.0, l["y1"] + v.get("y1", 0.0) / 2.0
-        hosp.append(hp.Prisma(l["nome"], ((x0, y0), (x1, y0), (x1, y1), (x0, y1)), l["h"],
-                              origem=(0.0, 0.0, -l["h"]), cobrimento=l["cobrimento"], papel="laje"))
+        if l.get("capa"):                              # nervurada e treliçada: a capa, as nervuras e as faixas maciças
+            hosp += _hospedeiros_nervuras(l, (x0, y0, x1, y1))
+        else:
+            hosp.append(hp.Prisma(l["nome"], ((x0, y0), (x1, y0), (x1, y1), (x0, y1)), l["h"],
+                                  origem=(0.0, 0.0, -l["h"]), cobrimento=l["cobrimento"], papel="laje"))
         # as vigas de apoio (onde a dobra do negativo de borda desce), na altura delas, ao longo do lado
         for lado, hv in (l.get("alturas_vigas") or {}).items():
             bv = v.get(lado, 0.0)
@@ -1605,6 +1862,39 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
                 ret = ((x0, yc - bv / 2), (x1, yc - bv / 2), (x1, yc + bv / 2), (x0, yc + bv / 2))
             hosp.append(hp.Prisma(f"{l['nome']}-viga-{lado}", ret, hv, origem=(0.0, 0.0, -hv),
                                   cobrimento=l["cobrimento"], papel="viga"))
+    for l in lajes:                                    # treliçada: as vigotas nas duas plantas; a tela na negativa
+        vb, vc = barras_vigotas(l)
+        barras += vb
+        contatos |= vc
+        if positiva:
+            continue
+        negs = [b for b in barras if b.elemento == l["nome"] and b.id.startswith("N")]
+        if vb and negs:
+            # treliçada (Eng. Rodrigo, 24/11/2026, D-553 item 10): os negativos na altura do topo dos banzos
+            # superiores (os que cruzam as vigotas apoiados neles); a tela por cima dos negativos
+            bss = [b for b in vb if ".BS#" in b.id]
+            topo = max(b.pontos[0][2] + b.bitola / 2000.0 for b in bss)
+            d_vig = l["vigotas"][0]["d"]
+            novas = {}
+            for b in negs:
+                alvo = topo + b.bitola / 2000.0
+                atual = min(p[2] for p in b.pontos[1:-1] or b.pontos)
+                dz = alvo - atual
+                novas[b.id] = replace(b, pontos=tuple((p[0], p[1], p[2] + dz) for p in b.pontos))
+            barras = [novas.get(b.id, b) for b in barras]
+            negs = list(novas.values())
+            contatos |= {frozenset((b.id, a.id)) for b in negs if _direcao(b) != d_vig for a in bss}
+        tb, tc = barras_tela(l, vb, negs) if l.get("tela") else ([], set())
+        barras += tb
+        contatos |= tc
+    # cobrimento aceito (Eng. Rodrigo, 24/11/2026: sempre há revestimento por cima da laje; D-553 itens 10 e 11)
+    por_nome = {l["nome"]: l for l in lajes}
+    for i, b in enumerate(barras):
+        l = por_nome.get(b.elemento)
+        chave = "cobrimento_aceito_tela" if b.id.startswith("TELA") else "cobrimento_aceito"
+        aceito = float(l[chave]) if l is not None and l.get(chave) is not None else b.cobrimento_aceito
+        # o espaço livre mínimo (C2) não vale entre as armaduras da laje (Eng. Rodrigo, 24/11/2026, D-553 item 11)
+        barras[i] = replace(b, cobrimento_aceito=aceito, sem_c2=True)
     return barras, hosp, contatos, grupos
 
 

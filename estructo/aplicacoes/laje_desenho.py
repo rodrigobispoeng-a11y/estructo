@@ -568,10 +568,66 @@ def _laje_3d(lp, edificio=None) -> dict:
     tipo = "nervurada" if getattr(lp, "nervurada", None) is not None else (
         "treliçada" if getattr(lp, "trelicada", None) is not None else "maciça")
     altura = {v.id: float(v.h) for pav in (getattr(edificio, "pavimentos", None) or ()) for v in pav.vigas}
-    return {"id": lp.laje_id, "nome": lp.nome, "x0": p.x0, "y0": p.y0, "x1": p.x1, "y1": p.y1, "h": p.h,
-            "cobrimento": c, "direcao_principal": p.direcao_principal, "tipo": tipo,
-            "vigas": {lado: float(a.b) for lado, a in p.apoios.items()},
-            "alturas_vigas": {lado: altura.get(a.viga_id, p.h) for lado, a in p.apoios.items()}}
+    dados = {"id": lp.laje_id, "nome": lp.nome, "x0": p.x0, "y0": p.y0, "x1": p.x1, "y1": p.y1, "h": p.h,
+             "cobrimento": c, "direcao_principal": p.direcao_principal, "tipo": tipo,
+             "vigas": {lado: float(a.b) for lado, a in p.apoios.items()},
+             "alturas_vigas": {lado: altura.get(a.viga_id, p.h) for lado, a in p.apoios.items()}}
+    if tipo != "maciça":
+        dados.update(_nervuras_3d(lp, edificio, tipo))
+    return dados
+
+
+def _nervuras_3d(lp, edificio, tipo: str) -> dict:
+    """P.4e3d2d: a capa, as nervuras (trapézio da fôrma: largura embaixo e em cima, ao longo de cada alinhamento), as
+    faixas maciças entre as vigas e os enchimentos e, na treliçada, as vigotas (treliça e adicional de cada uma)."""
+    from estructo.lajes import nervurada as nv
+    from estructo.modelo.enchimentos import base_da_vigota
+    from estructo.modelo.formas_nervura import secao_da_nervura
+    p = lp.painel
+    laje = next((x for pav in (getattr(edificio, "pavimentos", None) or ()) for x in pav.lajes if x.id == lp.laje_id),
+                None)
+    nerv = getattr(laje, "nervura", None)
+    if nerv is None:
+        return {}
+    trel = getattr(lp, "trelicada", None)
+    linhas = []
+    vigotas = []
+    for d in ("x", "y"):
+        sec = secao_da_nervura(nerv.forma, nv.direcao_da_forma(nerv, d), nerv.capa)
+        if sec is None:
+            continue
+        if tipo == "treliçada":
+            if trel is None or trel.direcao != d:
+                continue
+            fa = p.faces(d)[0]
+            for t in trel.tipos:
+                inicios = t.inicios or [None] * len(t.coords)
+                for coord, ini in zip(t.coords, inicios):
+                    a = (fa if ini is None else float(ini)) - t.lap_e / 100.0
+                    b = a + t.ltot / 100.0
+                    linhas.append({"d": d, "coord": float(coord), "a": a, "b": b, "inf": sec.bw_inferior,
+                                   "sup": sec.bw_superior})
+                    vigotas.append({"tipo": t.nome, "d": d, "coord": float(coord), "a": a, "b": b,
+                                    "base": float(base_da_vigota(nerv.forma)),
+                                    "trelica": t.trelica, "adicional": list(t.adicional),
+                                    "prolongamento": t.prolongamento})
+        else:
+            a, b = p.eixos(d)
+            for n in (getattr(lp, "nervurada", None).nervuras.get(d, ()) if getattr(lp, "nervurada", None) else ()):
+                linhas.append({"d": d, "coord": float(n.coord), "a": a, "b": b, "inf": sec.bw_inferior,
+                               "sup": sec.bw_superior})
+    # faixas maciças: das faces das vigas até os enchimentos (a caixa das cubetas), na altura toda
+    macicas = []
+    cubs = [c.contorno for c in (getattr(lp, "cubetas", ()) or ()) if len(c.contorno) >= 3]
+    if cubs:
+        cx0, cx1 = min(q[0] for c in cubs for q in c), max(q[0] for c in cubs for q in c)
+        cy0, cy1 = min(q[1] for c in cubs for q in c), max(q[1] for c in cubs for q in c)
+        for r in ((p.x0, p.y0, cx0, p.y1), (cx1, p.y0, p.x1, p.y1), (p.x0, p.y0, p.x1, cy0), (p.x0, cy1, p.x1, p.y1)):
+            if r[2] - r[0] > 1e-6 and r[3] - r[1] > 1e-6:
+                macicas.append([float(v) for v in r])
+    caixas = [[min(q[0] for q in c), min(q[1] for q in c), max(q[0] for q in c), max(q[1] for q in c)] for c in cubs]
+    return {"capa": float(nerv.capa), "nervuras": linhas, "macicas": macicas, "vigotas": vigotas,
+            "cubetas": [[float(v) for v in cx] for cx in caixas]}
 
 
 def documento(edificio, pavimento, processadas: list, face: str, escala: int = E,
@@ -763,7 +819,27 @@ def documentos(projeto, edificio, grelhas=None) -> tuple[list, list[str]]:
                     ("EXISTENTE NAS LAJES", ", ".join(lp.nome for lp in lajes_t) + ".")
                 nome = "Armadura de mesa das lajes nervuradas" + (f" ({tela_n})" if len(por_tela) > 1 else "")
                 do_pav.append(td.documento_tela(pav, lajes_t, tela_n, escala, nome, onde))
+        # 3D (P.4e3d2d): a tela da capa de cada laje (treliçada: a do critério; nervurada com armadura de mesa: a do
+        # dimensionamento da mesa)
+        telas = {lp.laje_id: tela for lp in trel} if trel else {}
+        telas.update({lp.laje_id: lp.nervurada.mesa_dim.tela for lp in mesa
+                      if lp.nervurada.mesa_dim is not None and lp.nervurada.mesa_dim.tela})
+        # a base pré-moldada da vigota (sapata, padrão 13 × 3 cm do Eng. Rodrigo): a altura do critério
+        alt_base = float(cr.valor_efetivo("lajes_enchimento_altura_vigota", crit, edificio.norma, edificio=edificio.id,
+                                          pavimento=pav.id).valor)
+        c_fab = float(cr.valor_efetivo("lajes_trelicada_cobrimento_vigota", crit, edificio.norma, edificio=edificio.id,
+                                       pavimento=pav.id).valor)
+        aceitos = {k: float(cr.valor_efetivo(ch, crit, edificio.norma, edificio=edificio.id, pavimento=pav.id).valor)
+                   for k, ch in (("cobrimento_aceito", "lajes_cobrimento_aceito_3d"),
+                                 ("cobrimento_aceito_tela", "lajes_tela_cobrimento_aceito_3d"))}
         for doc in do_pav:
+            for l3 in (doc.aplicacao or {}).get("lajes_3d") or ():
+                l3.update(aceitos)
+                if l3["id"] in telas:
+                    l3["tela"] = telas[l3["id"]]
+                if l3.get("vigotas"):
+                    l3["altura_base_vigota"] = alt_base
+                    l3["cobrimento_vigota"] = c_fab
             doc.pavimento_id = pav.id
             docs.append(doc)
     return docs, avisos

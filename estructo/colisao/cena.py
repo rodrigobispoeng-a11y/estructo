@@ -56,6 +56,10 @@ def legenda_bitolas(barras) -> list[tuple[float, tuple]]:
     """(bitola, cor) das bitolas presentes, em ordem crescente (cordoalhas fora: têm a cor da capa)."""
     return [(phi, cor_da_bitola(phi)) for phi in sorted({b.bitola for b in barras if b.uso != "cordoalha"})]
 COR_HOSPEDEIRO = (0.74, 0.74, 0.72)
+COR_ENCHIMENTO = (0.96, 0.96, 0.94)          # EPS, lajota, cubeta (P.4e3d2d)
+OPACIDADE_ENCHIMENTO = 0.12
+COR_PRE_MOLDADO = (0.55, 0.57, 0.60)         # base pré-moldada da vigota (P.4e3d2d)
+OPACIDADE_PRE_MOLDADO = 0.45
 CORES_SEVERIDADE = {"grave": (0.85, 0.10, 0.10), "média": (0.95, 0.55, 0.05), "leve": (0.95, 0.85, 0.10)}
 
 
@@ -209,12 +213,21 @@ def _severidade(item) -> str:
     return "grave" if isinstance(item, oc.NoVigaPilar) else item.severidade
 
 
+def _cor_hospedeiro(h) -> tuple:
+    papel = getattr(h, "papel", "")
+    if papel == oc.ENCHIMENTO:
+        return COR_ENCHIMENTO, OPACIDADE_ENCHIMENTO
+    if papel == oc.PRE_MOLDADO:
+        return COR_PRE_MOLDADO, OPACIDADE_PRE_MOLDADO
+    return COR_HOSPEDEIRO, OPACIDADE_HOSPEDEIRO
+
+
 def solidos(barras, hospedeiros=(), itens=()) -> list[SolidoMalha]:
     """Sólidos da cena: um tubo por barra (elemento_id = id da barra), um prisma por hospedeiro
     (`hosp:<id>`) e um marcador por item verificado (`colisao:<índice>`, na ordem recebida)."""
     saida = [_solido(b.id, b.id, TIPO_BARRA, tubo(b), COR_BARRA) for b in barras]
     saida += [_solido(PREFIXO_HOSPEDEIRO + h.id, PREFIXO_HOSPEDEIRO + h.id, TIPO_HOSPEDEIRO, malha_hospedeiro(h),
-                      COR_HOSPEDEIRO, OPACIDADE_HOSPEDEIRO) for h in hospedeiros]
+                      *_cor_hospedeiro(h)) for h in hospedeiros]
     for k, item in enumerate(itens):
         item = item[0] if isinstance(item, tuple) else item
         saida.append(_solido(f"{PREFIXO_COLISAO}{k}", f"{PREFIXO_COLISAO}{k}", TIPO_COLISAO,

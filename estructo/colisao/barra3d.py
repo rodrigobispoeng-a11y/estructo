@@ -46,6 +46,8 @@ class Barra3D:
     envolvente: float | None = None      # mm; None = diametro_envolvente(bitola)
     marca: int | None = None
     elemento: str | None = None          # viga, pilar ou laje a que a barra pertence (id do hospedeiro, se houver)
+    cobrimento_aceito: float | None = None   # m; P.4e3d2d: menor cobrimento aceito para a barra no C3 (lajes, tela)
+    sem_c2: bool = False                 # P.4e3d2d: armadura de laje; o C2 não vale entre duas barras assim (Eng. Rodrigo)
 
     def diametro(self, envolvente: bool = True) -> float:
         """mm: o envolvente (choque físico) ou o nominal (regras normativas)."""

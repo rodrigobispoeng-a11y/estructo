@@ -1846,7 +1846,7 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] T.5N2 Posições lidas viram a armação da viga importada (`tqs.armadura_vigas`, `Viga.armadura_tqs`), com os
     números do TQS, no lugar da armação calculada; opção na janela «Importar do TQS» (pasta VIGAS, NOMVIG.DAT)
   - [x] T.5N2b Trava «importado do TQS» no editor de armaduras, com «Liberar armadura do TQS» (24/11/2026)
-  - [ ] T.5N2c Conferência lado a lado da armadura do TQS com a armação calculada pelo Estructo
+  - [x] T.5N2c Conferência lado a lado da armadura do TQS com a armação calculada pelo Estructo («TQS › Conferir com o Estructo», 24/11/2026)
   - [x] T.5N3a Pilares pelo desenho do TQS (`<edifício>\PILAR`, NUMPIL.DAT; estribo e grampo poligonais, faixas por lance; D-525)
   - [ ] T.5N3b Blocos e sapatas pelo mesmo leitor (`FUNDAC`, NOMBLOF.DAT)
     - [x] T.5N3b1 Blocos de 2 estacas nas famílias do arranjo da prancha 007 (anel, tirante, superior, estribos; 24/11)

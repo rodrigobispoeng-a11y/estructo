@@ -26,8 +26,9 @@ def _primeiro_nome(nome: str) -> str:
     return (nome or "").split(" ")[0].split("=")[0]
 
 
-def armadura_do_detalhe(edificio, doc) -> ArmaduraDoDetalhe | None:
-    """A armadura do TQS do elemento do detalhe `doc`; None se o detalhe não tem armadura importada."""
+def elemento_do_detalhe(edificio, doc) -> tuple[str, Any, Any, str] | None:
+    """(tipo, elemento, pavimento, face) do elemento do modelo de que o detalhe `doc` é a armadura (viga, pilar, bloco
+    ou planta de armação de lajes), com ou sem armadura do TQS; None nos outros detalhes."""
     if edificio is None or doc is None:
         return None
     ap = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
@@ -36,26 +37,35 @@ def armadura_do_detalhe(edificio, doc) -> ArmaduraDoDetalhe | None:
         for p in edificio.pavimentos:
             v = next((v for v in p.vigas if v.id == ap["viga_id"]), None)
             if v is not None:
-                return ArmaduraDoDetalhe("viga", v, p, dict(v.armadura_tqs)) if v.armadura_tqs else None
+                return "viga", v, p, ""
         return None
     if doc.tipo == "armadura_pilar":
         nome = _primeiro_nome(doc.nome)
         pil = next((x for x in edificio.pilares if x.nome == nome), None)
-        if pil is not None and getattr(pil, "armadura_tqs", None):
-            return ArmaduraDoDetalhe("pilar", pil, None, dict(pil.armadura_tqs))
-        return None
+        return ("pilar", pil, None, "") if pil is not None else None
     if doc.tipo == "armadura_fundacao" and ap.get("tipo") == "bloco":
         nome = _primeiro_nome(doc.nome)
         for p in ([pav] if pav is not None else edificio.pavimentos):
             b = next((b for b in getattr(p, "blocos", []) if b.nome == nome or b.id == doc.nome), None)
             if b is not None:
-                return ArmaduraDoDetalhe("bloco", b, p, dict(b.armadura_tqs)) if b.armadura_tqs else None
+                return "bloco", b, p, ""
         return None
     if doc.tipo == "armadura_laje" and pav is not None:
-        face = ap.get("face", "")
-        dados = (getattr(pav, "armadura_lajes_tqs", None) or {}).get(face)
-        return ArmaduraDoDetalhe("laje", pav, pav, dict(dados), face) if dados else None
+        return "laje", pav, pav, ap.get("face", "")
     return None
+
+
+def armadura_do_detalhe(edificio, doc) -> ArmaduraDoDetalhe | None:
+    """A armadura do TQS do elemento do detalhe `doc`; None se o detalhe não tem armadura importada."""
+    achado = elemento_do_detalhe(edificio, doc)
+    if achado is None:
+        return None
+    tipo, elem, pav, face = achado
+    if tipo == "laje":
+        dados = (getattr(pav, "armadura_lajes_tqs", None) or {}).get(face)
+    else:
+        dados = getattr(elem, "armadura_tqs", None)
+    return ArmaduraDoDetalhe(tipo, elem, pav, dict(dados), face) if dados else None
 
 
 def lajes_sem_a_face(pavimento, face: str) -> dict:

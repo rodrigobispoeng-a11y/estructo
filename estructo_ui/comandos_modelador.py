@@ -86,6 +86,7 @@ class ComandosModelador:
         r.definir_acao("fundacoes.cota", self.cota_fundacao)
         r.definir_acao("fundacoes.importar", self.importar_fundacao)
         r.definir_acao("bim.importar_tqs", self.importar_tqs)      # T.1 (22/11/2026)
+        r.definir_acao("bim.conferir_tqs", self.conferir_tqs)      # T.5N2c (24/11/2026)
         # lote 4: Lajes
         r.definir_acao("lajes.vinculacoes", self.vinculacoes_das_lajes)
         r.definir_acao("lajes.furo_capa", lambda: j.iniciar_abertura("Furo em laje"))
@@ -393,6 +394,7 @@ class ComandosModelador:
                         for lance in pilar.lances:
                             lance.b, lance.h = op["b"], op["h"]
                     if op:
+                        from estructo.modelo import elementos as el
                         pilar.angulo, pilar.insercao = op["angulo"], op["insercao"]
                         el.definir_forma(pilar, op["forma"])
                         pilar.trabalho = op["trabalho"]
@@ -558,6 +560,27 @@ class ComandosModelador:
         self.avisar(f"{novo.nome} importado do TQS ({len(novo.pavimentos)} plantas)", 6000)
         self.mostrar_consulta(f"Importar do TQS: {novo.nome}", resumo_importacao(novo, avisos),
                               f"Pasta lida: {lido.pasta}. Nada foi gravado na pasta do TQS.")
+        return True
+
+    def conferir_tqs(self) -> bool:
+        """TQS › Conferir com o Estructo (T.5N2c): o peso de aço de cada detalhe com armadura importada do TQS, ao lado
+        do da armação calculada pelo Estructo, por bitola (`tqs.conferencia`); com os processamentos que o global já
+        fez."""
+        from estructo.tqs.conferencia import conferir, linhas_da_conferencia
+        j = self.j
+        e = j._edificio_de_trabalho() if j.projeto is not None else None
+        if e is None:
+            self.avisar("Conferir com o Estructo: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            return False
+        confs, avisos = conferir(j.projeto, e, pilares=j.processamentos_pilares.get(e.id),
+                                 sapatas=j.processamentos_sapatas.get(e.id), blocos=j.processamentos_blocos.get(e.id))
+        if not confs:
+            self.avisar("Conferir com o Estructo: nenhum detalhe com armadura importada do TQS", 6000)
+            return False
+        nota = ("Peso de aço sem perdas, pelos ferros dos dois detalhes (o do TQS e o que o Estructo faria). Sem o "
+                "processamento global, pilares e fundações do Estructo saem com a armação de partida.")
+        linhas = linhas_da_conferencia(confs) + [("Aviso", a) for a in avisos]
+        self.mostrar_consulta(f"Conferir com o Estructo: {e.nome}", linhas, nota)
         return True
 
     # --- Ver › Consultar --------------------------------------------------------------------------------------------

@@ -10,7 +10,9 @@ Oráculo (regra do pedido, independente do código dos geradores):
 3. apagar o ferro de uma posição tira do desenho todos os objetos dela, a barra no corte e os círculos inclusive, e
    mantém os ferros de todas as outras posições.
 Forma, cotas gerais, estacas, lastro, títulos e tabela ficam fora de conjunto de propósito (não são de um ferro).
-As estacas (FundaCalc) não estão no pedido e ficam para depois.
+Estacas (FundaCalc, 24/11/2026, «prossiga»): o gerador grava a chave no XDATA de cada entidade e o detalhe a lê; no
+nível «Textos de armação» da estaca também estão as notas e os níveis (não são de um ferro), por isso nela só as
+«Armaduras» são conferidas.
 """
 from __future__ import annotations
 
@@ -43,7 +45,7 @@ def docs_do_exemplo():
     from tools.exemplo_3d import projeto_exemplo
     pr = projeto_exemplo()
     docs, _av = dt.gerar(pr, pr.edificios[0], tipos=("pilares", "sapatas", "blocos", "muros", "escadas"))
-    return [d for d in docs if (d.aplicacao or {}).get("tipo") != "estaca"]
+    return docs
 
 
 def _escadas_avulsas():
@@ -72,13 +74,17 @@ def todos(docs_do_exemplo):
     return docs_do_exemplo + _escadas_avulsas() + [_bloco_uma_estaca()]
 
 
+def _armadura(doc):
+    return {"Armaduras"} if (doc.aplicacao or {}).get("tipo") == "estaca" else ARMADURA
+
+
 def _nomes(doc):
     return {n.numero: n.nome for n in doc.niveis}
 
 
 def test_o_exemplo_tem_todos_os_geradores(todos):
     tipos = {(d.aplicacao or {}).get("tipo") for d in todos}
-    assert {"sapata", "alavanca", "bloco", "muro", "escada"} <= tipos
+    assert {"sapata", "alavanca", "bloco", "estaca", "muro", "escada"} <= tipos
     assert any(t and t.startswith("pilar") for t in tipos)
 
 
@@ -87,7 +93,7 @@ def test_nada_da_armadura_fica_solto(todos):
     for d in todos:
         nomes = _nomes(d)
         for o in d.objetos:
-            if nomes.get(o.nivel) in ARMADURA and not o.conjunto:
+            if nomes.get(o.nivel) in _armadura(d) and not o.conjunto:
                 soltos.append((d.nome, nomes[o.nivel]))
     assert soltos == []
 
@@ -115,8 +121,12 @@ def test_apagar_o_ferro_leva_a_barra_os_circulos_e_os_textos(todos):
         for marca in sorted(marcas):
             doc = copy.deepcopy(d0)
             k = f"N{marca}"
-            dela = [o for o in doc.objetos if nomes.get(o.nivel) in ARMADURA and cd.chaves_do_conjunto(o) == {k}]
-            alvo = next(o for o in doc.objetos if o.ferro is not None and o.ferro.marca == marca)
+            dela = [o for o in doc.objetos if nomes.get(o.nivel) in _armadura(d0) and cd.chaves_do_conjunto(o) == {k}]
+            # o escolhido: um objeto visível da posição (na estaca, os ferros só da relação ficam num nível escondido)
+            visiveis = {n.numero for n in doc.niveis if n.visivel and not n.travado}
+            alvo = next((o for o in doc.objetos if o.nivel in visiveis and o.ferro is not None
+                         and o.ferro.marca == marca), None) or next(
+                o for o in doc.objetos if o.nivel in visiveis and cd.chaves_do_conjunto(o) == {k})
             cd.aplicar(doc, cd.apagar_conjunto(doc, [alvo.id]))
             ids = {o.id for o in doc.objetos}
             assert not any(o.id in ids for o in dela), (d0.nome, k)

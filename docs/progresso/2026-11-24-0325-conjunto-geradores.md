@@ -20,6 +20,12 @@ ferro, no croqui, nos círculos das barras cortadas, nos textos e nas faixas; o 
 - Escadas: lisa (corte e corte da rotina, faixas, barras fora), plissada (estribos, pontas, transversais, patamar) e
   espinha de peixe / balanço (barras da viga, negativas, distribuição, estribo).
 
+- Estacas (FundaCalc, «prossiga» de 24/11/2026): o gerador do DXF grava a chave no XDATA (app ESTRUCTO) de cada
+  entidade do ferro (elevação, seção, croquis, faixas, chamadas); `estacas.detalhe.documento` importa por camada e
+  conjunto e grava a chave nos objetos e nos ferros da relação.
+- Tela (24/11/2026): sapatas e blocos com o ferro ciano em tudo; pilar nos cortes da sapata e da alavanca branco
+  (nível «Pilar no corte», camada do pilar no DXF).
+
 ## Testes
 
 - `tests/test_conjunto_geradores.py` (novo): no edifício-modelo e nas escadas avulsas, nada nos níveis de armadura fica
@@ -30,5 +36,4 @@ ferro, no croqui, nos círculos das barras cortadas, nos textos e nas faixas; o 
 
 ## Pendências
 
-- Estacas (FundaCalc) ainda sem conjunto: fora do pedido.
 - Forma, cotas gerais, lastro, títulos e tabela ficam fora de conjunto de propósito.

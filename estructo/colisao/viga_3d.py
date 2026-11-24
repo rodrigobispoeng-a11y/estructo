@@ -237,7 +237,7 @@ def _complementos(arm, ent, par, cortes, fundo, pecas, avisos, phi_l) -> list:
                           "aco": arm.aco, "uso": "longitudinal", "papel": "longitudinal", "lado": [0.0, 0.0, 1.0],
                           "sem_engarrafar": True})
     # grampos de suspensão (D-405): U aberto em cima, por dentro do estribo, o fundo por baixo da 1ª camada e as pernas
-    # até as barras de cima, com a dobra a 90° para dentro, por baixo delas (D-554 item 18)
+    # até as barras de cima, com os ganchos a 90° para dentro, por cima delas (D-554 item 18)
     for g in arm.grampos:
         marca = arm.marca(g)
         m = round(0.5 * (g.s0 + g.s1), 6)
@@ -261,7 +261,9 @@ def _complementos(arm, ent, par, cortes, fundo, pecas, avisos, phi_l) -> list:
                 ([(x, yb - gk, zt)] if gk else [])
             pecas.append({"id": f"N{marca}:grampo:{len(pecas)}", "marca": marca, "pontos": pts, "phi": g.phi,
                           "aco": arm.aco, "uso": "longitudinal", "papel": "estribo", "pino": pino,
-                          "lado": [0.0, 0.0, 1.0], "sem_engarrafar": True})
+                          "lado": [0.0, 0.0, 1.0], "sem_engarrafar": True,
+                          # aceito pelo Eng. Rodrigo em 24/11/2026 (D-554 item 18): c + φt − φg na zona de suspensão
+                          "cobrimento_aceito": min(c, c + t - fg)})
             estribos_x.append((x, g.phi))
     # grampos de ancoragem (D-409): U horizontal, a curva junto à face de fora do apoio, as pernas por dentro dos
     # estribos, apoiado na 1ª camada (por cima dela embaixo, por baixo em cima; D-554 item 19)
@@ -559,7 +561,9 @@ def barras(m: dict) -> tuple[list, list, set]:
             soltas.append(b3.Barra3D(p["id"], tuple(tuple(v / 100.0 for v in q) for q in p["pontos"]),
                                      bitola=p["phi"], aco=p["aco"], uso=p.get("papel", "longitudinal"),
                                      papel=p.get("papel", "longitudinal"), marca=p["marca"], elemento="viga",
-                                     pino=p.get("pino")))
+                                     pino=p.get("pino"),
+                                     cobrimento_aceito=(p["cobrimento_aceito"] / 100.0 - 1e-6
+                                                        if p.get("cobrimento_aceito") is not None else None)))
             continue
         pts = tuple(tuple(v / 100.0 for v in q) for q in p["pontos"])
         b = b3.Barra3D(p["id"], pts, bitola=p["phi"], aco=p["aco"], uso="longitudinal", papel="longitudinal",

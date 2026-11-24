@@ -63,7 +63,8 @@ def test_grampo_de_suspensao_abraca_as_barras_a_mao():
     estribos de 231,2 e 250,4: 2,9 cm > (11,5 + 5,75)/20). As barras de canto embaixo ø12,5 em c + φt + φ/2 = 3,625;
     o grampo por fora delas: perna em 3,625 − 0,625 − 0,5 = 2,5 (e 20 − 2,5 = 17,5), fundo em z = 2,5; em cima por
     cima das barras ø10 (eixo 50 − 3,5 = 46,5): 46,5 + 0,5 + 0,5 = 47,5; gancho para dentro 12 − 0,5 = 11,5 → 14,0 e
-    6,0; pino = ø da barra de canto (12,5). Cobrimento 2,5 − 0,5 = 2,0 cm: o achado esperado (D-554 item 18)."""
+    6,0; pino = ø da barra de canto (12,5). Cobrimento 2,5 + 0,5 − 1,0 = 2,0 cm, aceito pelo Eng. Rodrigo na zona de suspensão (D-554 item
+    18, 24/11/2026): sem achado."""
     res, arm = _suspensa(True)
     m, col = _doc(res, arm)
     g = _pecas(m, "grampo")
@@ -71,7 +72,8 @@ def test_grampo_de_suspensao_abraca_as_barras_a_mao():
     assert _pl(q[1:] for q in g[0]["pontos"]) == pytest.approx(_pl([(14.0, 47.5), (2.5, 47.5), (2.5, 2.5), (17.5, 2.5),
                                                                     (17.5, 47.5), (6.0, 47.5)]), abs=1e-6)
     assert g[0]["pino"] == 12.5 and g[0]["papel"] == "estribo"
-    assert _graves(col) and all(o.classe == "C3" and "20.0 mm" in o.mensagem for o in _graves(col))
+    assert g[0]["cobrimento_aceito"] == pytest.approx(2.0)
+    assert not _graves(col)
 
 
 def test_grampo_de_ancoragem_apoiado_na_camada_a_mao():

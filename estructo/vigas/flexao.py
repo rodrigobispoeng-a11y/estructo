@@ -21,6 +21,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field, replace
 
+from estructo.concreto import ancoragem as anc
 from estructo.vigas import parametros as pm
 
 EPS_SU = 10.0e-3          # alongamento máximo do aço (domínios 1 e 2)
@@ -63,14 +64,13 @@ def concreto(fck: float, crit: pm.Criterios = pm.PADRAO) -> Concreto:
         raise ErroEntrada("A NBR 6118 abrange concretos de 20 a 90 MPa.")
     if fck <= 50.0:
         lam, alpha_c, eps_c2, eps_cu, xd_lim = 0.8, 0.85, 2.0e-3, 3.5e-3, 0.45
-        fctm = 0.3 * fck ** (2.0 / 3.0)
     else:
         lam = 0.8 - (fck - 50.0) / 400.0
         alpha_c = 0.85 * (1.0 - (fck - 50.0) / 200.0)
         eps_c2 = (2.0 + 0.085 * (fck - 50.0) ** 0.53) * 1e-3
         eps_cu = (2.6 + 35.0 * ((90.0 - fck) / 100.0) ** 4) * 1e-3
         xd_lim = 0.35
-        fctm = 2.12 * math.log(1.0 + 0.1 * (fck + 8.0))
+    fctm = anc.fctm(fck)                           # 8.2.5 (2023), `concreto.ancoragem` (otimização, item 5)
     eta_c = (40.0 / fck) ** (1.0 / 3.0) if fck > 40.0 else 1.0
     return Concreto(fck=fck, fcd=fck / crit.gama_c / 10.0, lam=lam, alpha_c=alpha_c,
                     eta_c=eta_c, eps_c2=eps_c2, eps_cu=eps_cu, xd_lim=xd_lim, fctm=fctm,

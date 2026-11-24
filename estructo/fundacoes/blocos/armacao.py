@@ -53,6 +53,7 @@ import math
 from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 
+from estructo.concreto import ancoragem as anc
 from estructo.desenho import barra as br
 from estructo.desenho import ferros
 from estructo.desenho import tabela_aco
@@ -69,6 +70,15 @@ DMAX_AGREGADO = 1.9                 # cm, brita 1 (hipótese até vir dos crité
 # (Eng. Rodrigo, 21/11/2026: «sempre mantenha no mínimo 2,5 cm entre as faces das barras»)
 LIVRE_MIN = 2.5
 FYK = {"50A": 500.0, "60B": 600.0, "60A": 600.0}   # MPa
+
+
+def lb_tirante_cm(fck: float, phi_mm: float, aco: str) -> float:
+    """ℓb (cm) dos tirantes e das pernas «como no TQS» (D-435): NBR 6118:2023 9.4.2.4, boa aderência e η1 = 2,25 (a
+    hipótese de antes), fbd de 9.3.2.1 pelo ponto único `concreto.ancoragem` (otimização, item 5): ℓb =
+    (φ/4)·(fyd/fbd) ≥ 25φ, com fyd = fyk/1,15, η3 de 9.3.2.1 e o fct,m da 2023 acima de C50. A conta local de antes não
+    tinha o piso de 25φ, o η3 (φ ≥ 32) nem o fct,m acima de C50; até C45 e φ < 32 o valor é o mesmo."""
+    fbd = anc.fbd_eta1(fck, phi_mm, 2.25, True)
+    return max(phi_mm / 4.0 * (FYK[aco] / 1.15) / fbd, 25.0 * phi_mm) / 10.0
 # o arranjo do modelo de 14/11 (`armar`, blocos fora da D-429 e da D-433) segue com 2 cm até ser refeito (D-434)
 LIVRE_MIN_MODELO_14_11 = 2.0
 MIN_AS = 1e-3                       # cm²: tirante com área menor é resíduo numérico
@@ -826,8 +836,7 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros(),
             (reto/2 − ø/2 do centro); a maior das linhas da direção (faixas iguais), nunca menos que o gancho de 90°
             (9.4.2.3)."""
             from estructo.aplicacoes.sapata import perna_minima_gancho
-            fctd = 0.7 * 0.3 * bloco.fck ** (2.0 / 3.0) / 1.4
-            lb = phi / 10.0 / 4.0 * (FYK[par.aco] / 1.15) / (2.25 * fctd)
+            lb = lb_tirante_cm(bloco.fck, phi, par.aco)
             cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
             eixo_perna = reto / 2.0 - phi / 20.0
             pernas = []

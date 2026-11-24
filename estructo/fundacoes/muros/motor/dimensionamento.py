@@ -30,6 +30,7 @@ Hipóteses e escolhas normativas: docs/DUVIDAS.md D-35 (e D-03, D-34).
 """
 import math
 
+from estructo.concreto import ancoragem as _anc
 from estructo.fundacoes.muros.motor import armadura as _AR
 from estructo.fundacoes.muros.motor import empuxo as _E
 from estructo.fundacoes.muros.motor import esforcos as _ES
@@ -59,7 +60,7 @@ RHO_MIN_TABELA = ((20, .150), (25, .150), (30, .150), (35, .164), (40, .179), (4
                   (80, .245), (85, .251), (90, .256))
 # NBR 6118:2026, 8.3.2, Tabela 8.2 (coeficiente de aderência η1; valores do SapataCalc,
 # conferidos lá contra o texto da norma): CA-25 1,00; CA-50 2,25; CA-60 1,00
-ETA1 = {250.: 1.0, 500.: 2.25, 600.: 1.0}
+ETA1 = {f: _anc.ETA1[a] for a, f in _anc.FYK.items()}   # `concreto.ancoragem` (D-572: CA-60 liso)
 # NBR 6118:2026, Tabela 13.4: abertura característica máxima de fissuras (mm), concreto armado,
 # ELS-W, combinação frequente
 WK_LIMITE = {'I': .4, 'II': .3, 'III': .3, 'IV': .2}
@@ -101,7 +102,7 @@ def _cm2(v):
 def fctm(fck):
     """NBR 6118:2026, 8.2.5 (MPa): fct,m = 0,3·fck^(2/3) (fck ≤ 50) ou 2,12·ln[1 + 0,1·(fck + 8)]
     (50 < fck ≤ 90)."""
-    return .3 * fck ** (2 / 3) if fck <= 50 else 2.12 * math.log(1 + .1 * (fck + 8))
+    return _anc.fctm(fck)                # ponto único, `concreto.ancoragem` (otimização, item 5)
 
 
 def fctd(fck, gamma_c):

@@ -18,7 +18,7 @@ import estructo.protensao.vigacalc as vc
 from estructo.protensao import processamento as pp
 from estructo.protensao.vigacalc import protensao_calculo as pc
 from estructo.protensao.vigacalc import protensao_passiva as ppas
-from estructo.vigas import detalhamento, els, flexao, parametros
+from estructo.vigas import detalhamento, flexao, parametros
 
 PASTA = Path(vc.__file__).parent
 
@@ -32,7 +32,7 @@ def test_copia_do_motor_nao_volta(modulo):
 
 def test_protensao_importa_o_motor_das_vigas():
     assert pc.fx is flexao and pc.pm is parametros
-    assert ppas.fx is flexao and ppas.pm is parametros and ppas.dt is detalhamento and ppas.els is els
+    assert ppas.fx is flexao and ppas.pm is parametros and ppas.dt is detalhamento
     assert pp.fx is flexao
 
 

@@ -33,6 +33,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from estructo.concreto import ancoragem as anc
 from estructo.vigas import flexao as fx
 from estructo.vigas import parametros as pm
 
@@ -81,10 +82,9 @@ def fctm(fck: float) -> float:
 
     D-570 (decidida pelo Eng. Rodrigo em 23/11/2026: «use a da NBR 6118:2023»): acima de 50 MPa,
     fct,m = 2,12·ln[1 + 0,1·(fck + 8)] (NBR 6118:2023, 8.2.5), a mesma de `flexao.concreto` e de
-    `normas.materiais_6118`; o app trazia 2,12·ln(1 + 0,11·fck), a fórmula da edição de 2014."""
-    if fck <= 50.0:
-        return 0.3 * fck ** (2.0 / 3.0)
-    return 2.12 * math.log(1.0 + 0.1 * (fck + 8.0))
+    `normas.materiais_6118`; o app trazia 2,12·ln(1 + 0,11·fck), a fórmula da edição de 2014. Ponto único:
+    `concreto.ancoragem.fctm` (otimização, item 5)."""
+    return anc.fctm(fck)
 
 
 def _interp_tab(xs, ys, x):

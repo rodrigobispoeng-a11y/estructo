@@ -30,8 +30,8 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from estructo.concreto import ancoragem as anc
 from estructo.vigas import detalhamento as dt
-from estructo.vigas import els
 from estructo.vigas import flexao as fx
 from estructo.vigas import parametros as pm
 
@@ -110,7 +110,7 @@ def detalhar(r: pc.Dimensionamento, nome: str, apoios: list[tuple[str, float]],
     fck = fck if fck is not None else 30.0
     conc = fx.concreto(fck)
     aco = fx.aco(pm.ACOS.get(op.aco, 500.0))
-    eta1 = els.ETA1.get(op.aco, 2.25)
+    eta1 = anc.ETA1.get(op.aco, 2.25)
     t = [0.0 if not m.apoiado(j) else float(apoios[j][1]) for j in range(n + 1)]
     nomes = [apoios[j][0] for j in range(n + 1)]
     t0 = t[0]

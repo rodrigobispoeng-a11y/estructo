@@ -1887,13 +1887,14 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
         tb, tc = barras_tela(l, vb, negs) if l.get("tela") else ([], set())
         barras += tb
         contatos |= tc
-    # cobrimento aceito (Eng. Rodrigo, 24/11/2026: sempre há revestimento por cima da laje; D-553 item 10)
+    # cobrimento aceito (Eng. Rodrigo, 24/11/2026: sempre há revestimento por cima da laje; D-553 itens 10 e 11)
     por_nome = {l["nome"]: l for l in lajes}
     for i, b in enumerate(barras):
         l = por_nome.get(b.elemento)
         chave = "cobrimento_aceito_tela" if b.id.startswith("TELA") else "cobrimento_aceito"
-        if l is not None and l.get(chave) is not None:
-            barras[i] = replace(b, cobrimento_aceito=float(l[chave]))
+        aceito = float(l[chave]) if l is not None and l.get(chave) is not None else b.cobrimento_aceito
+        # o espaço livre mínimo (C2) não vale entre as armaduras da laje (Eng. Rodrigo, 24/11/2026, D-553 item 11)
+        barras[i] = replace(b, cobrimento_aceito=aceito, sem_c2=True)
     return barras, hosp, contatos, grupos
 
 

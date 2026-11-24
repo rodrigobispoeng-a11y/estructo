@@ -12,7 +12,7 @@
 - Achados (D-553): banzo superior da TR12 a 1,5 cm do topo; dobra do negativo no enchimento; cruzamento dos
   negativos nos cantos da nervurada.
 - Testes: `tests/test_armadura_3d_laje_nervurada.py`. Capturas: `docs/capturas/P.4e3d2d-*.png`.
-- AGUARDA VALIDAÇÃO: ok visual (D-553 itens 1, 2 e 8 decididos em 24/11).
+- Ok visual do Eng. Rodrigo em 24/11/2026 13h26 UTC (D-553 itens 1, 2, 8, 10 e 11 decididos).
 
 ### 24/11/2026 13h30 UTC — ajustes pedidos pelo Eng. Rodrigo
 
@@ -25,4 +25,5 @@
 - D-553 item 9 (hipótese): na treliçada os negativos apoiam na tela.
 - Item 8 (oráculo da maciça, −0,06685) aprovado.
 - D-553 item 10 (13h20 UTC): cobrimento aceito 1,5 cm (laje) e 1,3 cm (tela) no 3D, critérios novos; na treliçada o negativo no topo do banzo superior e a tela por cima.
-- Pendência: ok visual.
+- D-553 item 11: C2 desligado entre as armaduras da laje (`Barra3D.sem_c2`).
+- Ok visual dado em 24/11 13h26 UTC.

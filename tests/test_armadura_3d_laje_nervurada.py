@@ -2,6 +2,7 @@
 adicional) com a base pré-moldada, barras por nervura, negativos (sem dobra no vão) e tela da capa, com a capa, as
 nervuras trapezoidais e os enchimentos (D-553). Oráculos à mão no próprio teste."""
 import math
+from dataclasses import replace
 
 import pytest
 
@@ -73,11 +74,16 @@ def test_trelicada_mostra_os_achados(trelicada):
     cobrimento de fábrica (1,5 cm) e o banzo superior a 16 − 1,5 − 12 = 2,5 cm do topo. Negativa (Eng. Rodrigo,
     24/11/2026, D-553 item 10): o negativo ø5 no topo do banzo superior, com 2,5 − 0,5 = 2,0 cm em cima, e a tela Q61
     por cima dele, com 2,0 − 2 × 0,34 = 1,32 cm; aceitos, porque na laje sempre há revestimento por cima (critérios
-    `lajes_cobrimento_aceito_3d` = 1,5 cm e `lajes_tela_cobrimento_aceito_3d` = 1,3 cm): sem C3. Ficam os C2 (média):
-    o negativo e a camada de cima da tela paralelos ao banzo superior e entre si, a menos do espaço livre mínimo."""
+    `lajes_cobrimento_aceito_3d` = 1,5 cm e `lajes_tela_cobrimento_aceito_3d` = 1,3 cm): sem C3. O espaço livre mínimo
+    (C2) não vale entre as armaduras da laje (D-553 item 11): o negativo e a tela paralelos ao banzo superior, a menos
+    de 2,3 cm dele, não geram aviso."""
     pos, neg = trelicada
     assert _achados(pos) == set()
-    assert _achados(neg) == {("C2", ("BS", "N1")), ("C2", ("BS", "TELA")), ("C2", ("N1", "TELA"))}
+    assert _achados(neg) == set()
+    assert all(b.sem_c2 for b in neg.barras)
+    assert [o for o in oc.espacamentos(neg.barras, neg.contatos)] == []
+    sem = [replace(b, sem_c2=False) for b in neg.barras]
+    assert {o.classe for o in oc.espacamentos(sem, neg.contatos)} == {"C2"}
     n1 = next(b for b in neg.barras if b.id == "N1#1")
     assert -(n1.pontos[1][2] + 0.0025) == pytest.approx(0.020)
     tela = [b for b in neg.barras if b.id.startswith("TELA")]

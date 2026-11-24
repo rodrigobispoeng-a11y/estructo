@@ -417,6 +417,8 @@ def espacamentos(barras, contatos=(), dmax_mm: float = DMAX_PADRAO, erro_corda: 
             continue
         d, p, q = dist.segmentos(ci.a, ci.b, cj.a, cj.b)
         a, b = por_id[ci.barra], por_id[cj.barra]
+        if a.sem_c2 and b.sem_c2:              # armaduras de laje entre si (Eng. Rodrigo, 24/11/2026, D-553 item 11)
+            continue
         livre = d - (a.bitola + b.bitola) / 2000.0
         if livre < -TOL:
             continue

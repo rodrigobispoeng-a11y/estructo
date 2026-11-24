@@ -746,7 +746,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
           - [x] P.4e3d2e1 Escada lisa no 3D (lance e apoios do corte A-A numa peça, armação da rotina D-541; D-554).
             Aguarda o ok visual
           - [x] P.4e3d2e2 Escadas plissada, espinha de peixe e em balanço (D-554 itens 8 a 15). Aguarda o ok visual
-          - [ ] P.4e3d2e3 Viga: grampos, barras dobradas e furos
+          - [x] P.4e3d2e3 Viga: grampos, barras dobradas e furos (D-554 itens 16 a 20)
           - [ ] P.4e3d2e4 Cortina (falta o detalhe de armadura da cortina no editor)
   - [x] P.4f Engarrafamento proposto nas emendas de pilares (`propostas._engarrafar`): a barra de baixo desvia 1:6
     para dentro e encosta na de cima, emenda por contato declarada (D-389)

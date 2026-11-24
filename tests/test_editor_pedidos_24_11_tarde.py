@@ -112,12 +112,19 @@ def _pilar():
                           embutimento_arranque=0.57)[0]
 
 
-def test_pilar_faixa_encurtada_muda_a_quantidade_do_croqui_do_lance():
+@pytest.mark.parametrize("outro_conjunto", [False, True])
+def test_pilar_faixa_encurtada_muda_a_quantidade_do_croqui_do_lance(outro_conjunto):
+    """Também com as faixas dos outros lances gravadas noutro conjunto («N2|N3»): o croqui deles não muda (pedido do
+    Eng. Rodrigo, 24/11/2026: «a faixa está alterando quantitativo de outros lances»)."""
     from estructo.desenho import pecas_do_ferro as pf
     doc = _pilar()
     est = [o for o in doc.objetos if o.ferro is not None and pf.e_faixa_de_estribos(o.ferro) and o.conjunto == "N2"]
     o = min((x for x in est if min(p[1] for p in x.ferro.faixa[:2]) > 2.9), key=lambda x: x.ferro.faixa[0][1])
     assert o.ferro.faixa[3] == 40
+    if outro_conjunto:
+        for x in est:
+            if x is not o:
+                x.conjunto = "N2|N3"
     n = len(o.ferro.pontos)
     k = n if o.ferro.faixa[0][1] > o.ferro.faixa[1][1] else n + 1
     topo = max(o.ferro.faixa[:2], key=lambda p: p[1])
@@ -216,3 +223,59 @@ def test_apagar_croqui_do_bloco_leva_as_barras_em_corte_dele():
     meus = [o for o in circ if cd._dist_ao_ferro(o, n3[0].ferro) < cd._dist_ao_ferro(o, n3[1].ferro)]
     assert meus and all(o.id in saem for o in meus)
     assert all(o.id not in saem for o in circ if o not in meus)
+
+
+def test_pilar_gravado_sem_conjunto_apagar_leva_a_secao_do_lance():
+    """Pilar gravado antes dos conjuntos (o exemplo de 23/11): apagar a barra da cobertura (N6, de 6 a 9 m) leva as
+    barras da seção e os símbolos daquele lance (nível 224) que ficam na altura só dela; os dos outros lances ficam."""
+    doc = _pilar()
+    for o in doc.objetos:
+        o.conjunto = ""
+    n6 = next(o for o in doc.objetos if o.ferro is not None and o.ferro.marca == 6)
+    y0, y1 = (f(p[1] for p in n6.ferro.pontos) for f in (min, max))
+    outros = [o.ferro for o in doc.objetos if o.ferro is not None and o is not n6 and not o.ferro.faixa
+              and o.ferro.tipo != "estribo"]
+    saem = {e.id for e in cd.apagar_conjunto(doc, [n6.id]).apagados}
+
+    def y(o):
+        ys = [p[1] for p in o.primitiva.pontos]
+        return (min(ys) + max(ys)) / 2
+    simb = [o for o in doc.objetos if o.nivel == 224 and o.primitiva is not None]
+    so_dela = [o for o in simb if y0 <= y(o) <= y1
+               and all(y(o) < min(p[1] for p in f.pontos) or y(o) > max(p[1] for p in f.pontos) for f in outros)]
+    assert so_dela and all(o.id in saem for o in so_dela)
+    assert all(o.id not in saem for o in simb if y(o) < y0 - 1e-9)
+
+
+def test_quebrar_no_pilar_defasa_a_barra_e_a_chamada_fica_em_pe():
+    """Barra do pilar (vertical, 0 a 3 m, ø 10) quebrada em y = 1,5: a parte nova vai uma fila para a direita
+    (0,9 mm × 50 = 0,045 m) e a chamada de cada parte fica ao longo dela (90°), não deitada."""
+    f = Ferro(pontos=[(2.0, 0.0), (2.0, 3.0)], bitola=10.0, marca=4, tipo="reto")
+    doc = _doc([dd.ObjetoDesenho(220, ferro=f, id="A", conjunto="N4")], tipo="armadura_pilar")
+    doc.aplicacao = {"formato": "tqs"}
+    dif = ffe.quebrar_no_documento(doc, "A", (2.0, 1.5))
+    (novo,) = [e.objeto for e in dif.criados]
+    assert {round(p[0], 4) for p in novo.ferro.pontos} == {round(2.0 + cd.PASSO_FILA_MM * 50 / 1000, 4)}
+    from estructo.desenho import ferro_desenho as fdz
+    rep = fdz.representacao(novo.ferro, 50, fdz.FORMATO_TQS)
+    chamada = [t for t in rep.textos if "N5" in t.texto]
+    assert chamada and all(abs(t.angulo - math.pi / 2) < 1e-6 for t in chamada)
+
+
+# --- ferramenta Estribo no formato padrão do escritório (pedido de 24/11/2026, fim da tarde) -----------------------
+@pytest.mark.parametrize("tipo", ["armadura_viga", "armadura_pilar"])
+def test_ferramenta_estribo_usa_o_croqui_padrao_com_o_c_do_real(tipo):
+    from estructo.desenho import tipos_ferro as tf
+    doc = _doc([], tipo=tipo)
+    e = tf.estribo_retangular(0.2, 0.4, 5.0, "60A")
+    from estructo.desenho import ferro_desenho as fdz
+    b = tf.generico([(x + 1.0, y + 2.0) for x, y in e.pontos], e.bitola, e.aco, "estribo", pino=e.pino)
+    real = fdz.Ferro(pontos=list(b.pontos), bitola=b.bitola, aco=b.aco, uso="estribo", pino=b.pino, tipo="estribo",
+                     ganchos_no_eixo=True, pontas_gancho=[1, 1])
+    croqui = ffe.croqui_do_estribo(doc, real, 1.0, 2.0, 0.2, 0.4)
+    # o C é o do estribo real, declarado no croqui (esquemático)
+    assert croqui.esquematico and croqui.comprimento_cm == fdz.comprimento_cm(real)
+    # o croqui é aberto (com os ganchos desenhados), não o retângulo fechado da ferramenta antiga
+    assert not croqui.fechada and len(croqui.pontos) > 4
+    xs, ys = [p[0] for p in croqui.pontos], [p[1] for p in croqui.pontos]
+    assert min(xs) >= 1.0 - 0.02 and min(ys) >= 2.0 - 0.02     # só a ponta do gancho passa um pouco

@@ -320,11 +320,38 @@ def membros_do_conjunto(doc: dd.DocumentoDesenho, ids: Iterable[str]) -> list[st
     membros = com_vinculo(membros)
     membros = _sem_os_outros_ferros(doc, membros, com_vinculo(escolhidos), lambda o: cache[o.id], com_vinculo)
     membros |= _resto_sem_conjunto(doc, membros, cache)
+    membros |= _simbolos_do_lance_sem_conjunto(doc, membros, escolhidos, cache)
     # a cota da ponta do ferro de laje (D-516, 24/11/2026) é do ferro: sai com ele
     membros |= {o.id for o in doc.objetos if o.anotacao is not None
                 and str(getattr(o.anotacao, "nome", "")).startswith(PREFIXO_COTA_PONTA)
                 and o.anotacao.nome[len(PREFIXO_COTA_PONTA):] in membros}
     return [o.id for o in doc.objetos if o.id in membros]
+
+
+N_BARRA_CORTE_PILAR = 224       # `pilar_detalhe.N_BARRA_CORTE`: as barras na seção e os símbolos ○ ● ⌀ ◇
+
+
+def _simbolos_do_lance_sem_conjunto(doc, membros: set, escolhidos: set, cache) -> set:
+    """Pilar gravado antes dos conjuntos (23/11/2026): a barra longitudinal apagada leva as barras da seção e os
+    símbolos (nível 224, sem conjunto) do lance dela, os que ficam na altura dela e não na de outra barra longitudinal
+    (pedido do Eng. Rodrigo, 24/11/2026: «apagar um ferro ainda está mantendo a indicação na seção»)."""
+    if getattr(doc, "tipo", "") != "armadura_pilar":
+        return set()
+    por_id = {o.id: o for o in doc.objetos}
+    saem = [por_id[k].ferro for k in escolhidos if k in por_id and por_id[k].ferro is not None
+            and not por_id[k].ferro.faixa and not por_id[k].ferro.fechada and not chaves_do_conjunto(por_id[k])]
+    if not saem:
+        return set()
+    outros = [o.ferro for o in doc.objetos if o.ferro is not None and o.id not in membros and not o.ferro.faixa
+              and not o.ferro.fechada and o.ferro.tipo != "estribo" and len(o.ferro.pontos) >= 2]
+    saida = set()
+    for o in doc.objetos:
+        if o.id in membros or o.nivel != N_BARRA_CORTE_PILAR or cache[o.id] or o.primitiva is None:
+            continue
+        d = min(_dist_vertical(o, f) for f in saem)
+        if d < min((_dist_vertical(o, f) for f in outros), default=math.inf):
+            saida.add(o.id)
+    return saida
 
 
 # A mesma posição em mais de um ferro desenhado (pedido do Eng. Rodrigo, 24/11/2026: «quando apago um ferro, outros

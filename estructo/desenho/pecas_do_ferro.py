@@ -398,9 +398,9 @@ def _quantidade_do_croqui(doc, antes_obj, feitos: set, marca: int, delta: int, m
               and o.anotacao.tipo == "Texto" and o.anotacao.pontos and o.anotacao.texto]
     marcas = [o for o in textos if o.anotacao.texto.strip() == f"N{marca}"]
     # com a posição em vários lances (pilar), só o croqui do lance da faixa: o que fica na altura dela
-    ch = chaves(antes_obj)
+    # as outras faixas da mesma posição (outros lances), pela marca: o conjunto gravado pode ser outro em cada lance
     irmas = [x.ferro for x in doc.objetos if x.id != antes_obj.id and x.ferro is not None
-             and e_faixa_de_estribos(x.ferro) and ch and chaves(x) == ch]
+             and e_faixa_de_estribos(x.ferro) and int(x.ferro.marca or 0) == marca]
 
     def na_altura(o, f) -> float:
         y = float(o.anotacao.pontos[0][1])
@@ -413,6 +413,8 @@ def _quantidade_do_croqui(doc, antes_obj, feitos: set, marca: int, delta: int, m
             continue
         if irmas and na_altura(o, antes_obj.ferro) >= min(na_altura(o, f) for f in irmas):
             continue
+        if not irmas and getattr(doc, "tipo", "") == "armadura_pilar" and na_altura(o, antes_obj.ferro) > 0.0:
+            continue                         # pilar sem outra faixa: só o croqui na altura da faixa editada
         ang = float(an.angulo)
         u = (math.cos(ang), math.sin(ang))
         tn = _tn(tuple(map(float, an.pontos[0])), u)

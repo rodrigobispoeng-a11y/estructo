@@ -886,8 +886,17 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
                 chamada = (meio[0], meio[1] - (AFASTAMENTO_TEXTO_MM + altura) * mm)
             else:
                 chamada = (meio[0], meio[1] + (AFASTAMENTO_TEXTO_MM + altura) * mm)
-        rep = representacao(dataclasses.replace(f, cotas_trechos=False, chamada=chamada, chamada_uma_linha=True),
-                            escala, FORMATO_ESCRITORIO)
+        extra = {}
+        if len(f.pontos) >= 2 and abs(b[1] - a[1]) > abs(b[0] - a[0]):
+            # trecho mais longo em pé (barra do pilar): a chamada ao longo dele, lendo de baixo para cima, do lado
+            # esquerdo, como a do detalhe (pedido do Eng. Rodrigo, 24/11/2026: «o quebrar ferro está mudando a
+            # orientação do texto»)
+            segs = list(zip(f.pontos, f.pontos[1:]))
+            extra = {"chamada": None, "chamada_abaixo_mm": -AFASTAMENTO_TEXTO_MM,
+                     "chamada_trecho": max(range(len(segs)), key=lambda i: math.dist(*segs[i]))}
+        kw = {"cotas_trechos": False, "chamada": chamada, "chamada_uma_linha": True}
+        kw.update(extra)
+        rep = representacao(dataclasses.replace(f, **kw), escala, FORMATO_ESCRITORIO)
         return Representacao(rep.eixo, rep.faixa, textos_das_cotas(f, escala) + [t for t in rep.textos])
     mm = escala / 1000.0
     familia = formato == FORMATO_FAMILIA

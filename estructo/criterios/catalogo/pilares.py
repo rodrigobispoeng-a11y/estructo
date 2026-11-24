@@ -1,0 +1,225 @@
+"""Critérios do catálogo: Pilares.
+
+Item 8 da revisão de otimização (24/11/2026): o catálogo de `estructo.criterios` fica em um arquivo por
+categoria; o pacote soma os arquivos na ordem de `catalogo.ARQUIVOS`. Sem Qt.
+"""
+from __future__ import annotations
+
+from estructo.criterios.base import DefinicaoCriterio, _TODOS
+
+CRITERIOS: tuple[DefinicaoCriterio, ...] = (
+    # U.10e: opções do dimensionamento de pilares (regra do Eng. Rodrigo, 13/11/2026: toda opção configurável vai
+    # para os critérios). Coeficientes do M1d,mín só podem subir (abaixo do valor da 11.3.3.4.3 não é permitido).
+    DefinicaoCriterio("pilares_alfa_b_caso_d",
+                      "Pilares: αb no caso d) com momentos abaixo do mínimo", "Pilares: 2ª ordem local",
+                      "maior_extremo", 0.0, 0.0, "adimensional", "15.8.2 d) (D-227)", _TODOS,
+                      ("dimensionamento de pilares",), tipo="escolha",
+                      opcoes=("maior_extremo", "qualquer_extremo")),   # maior extremo (como o TQS) ou qualquer um
+    DefinicaoCriterio("pilares_m1d_min_altera_mb",
+                      "Pilares: M1d,mín altera o M_B no cálculo do αb",
+                      "Pilares: 2ª ordem local", False, 0.0, 0.0, "adimensional", "15.8.2 e 11.3.3.4.3 (D-227)",
+                      _TODOS, ("dimensionamento de pilares",), tipo="sim/não"),
+    DefinicaoCriterio("pilares_m1d_min_parcela_fixa",
+                      "Pilares: M1d,mín = Nd·(a + b·h): parcela fixa a (m)", "Pilares: 2ª ordem local",
+                      0.015, 0.015, 0.10, "comprimento", "11.3.3.4.3", _TODOS, ("dimensionamento de pilares",)),
+    DefinicaoCriterio("pilares_m1d_min_parcela_h",
+                      "Pilares: M1d,mín = Nd·(a + b·h): coeficiente b da altura", "Pilares: 2ª ordem local",
+                      0.03, 0.03, 0.20, "adimensional", "11.3.3.4.3", _TODOS, ("dimensionamento de pilares",)),
+    DefinicaoCriterio("pilares_gama_f_max_m0",
+                      "Pilares: γf usado para tirar o N com γf = 1,0 do M0 da cortante quando ele não vem da "
+                      "combinação", "Pilares: cortante", 1.5, 1.5, 2.0, "adimensional",
+                      "17.4.2.2 e NBR 8681 (D-238)", _TODOS, ("dimensionamento de pilares",)),
+    DefinicaoCriterio("pilares_emenda_traspasse",
+                      "Pilares: As,máx de 8 % conferido na emenda por traspasse, com 2·As",
+                      "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional", "17.3.5.3.2",
+                      _TODOS, ("dimensionamento de pilares",), tipo="sim/não"),
+    DefinicaoCriterio("pilares_tolerancia_vertice",
+                      "Pilares: barra no vértice até k·√2·(c + φt + φℓ/2) do vértice: fator k",
+                      "Pilares: armadura longitudinal", 1.25, 1.0, 3.0, "adimensional", "18.4.2.2 (D-237)",
+                      _TODOS, ("dimensionamento de pilares",)),
+    # φℓ ≥ 10 mm (18.4.2.1); vale a interseção com as `bitolas_disponiveis` do escritório (P.8a)
+    DefinicaoCriterio("pilares_bitolas_longitudinais",
+                      "Pilares: bitolas longitudinais para a busca do arranjo (mm)", "Pilares: armadura longitudinal",
+                      (10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0), 0.0, 0.0, "adimensional",
+                      "18.4.2.1 e NBR 7480 (D-228)", ("escritório", "edifício"), ("dimensionamento de pilares",),
+                      tipo="lista", opcoes=(10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0)),
+    # U.10b2b: cantos com bitola maior que as intermediárias (0 = todas as barras com a mesma bitola)
+    DefinicaoCriterio("pilares_bitolas_mistas_saltos",
+                      "Pilares: bitolas mistas no arranjo: cantos até n bitolas da lista acima das intermediárias "
+                      "(0 = bitola única)", "Pilares: armadura longitudinal", 0, 0, 3, "adimensional",
+                      "18.4.2.2 e critério de detalhamento (U.10b2b, D-228)", _TODOS, ("dimensionamento de pilares",)),
+    # U.10b2n (D-228): uniformização da armadura longitudinal entre lances (`pilares.uniformizacao`)
+    DefinicaoCriterio("pilares_lance_superior_nao_excede",
+                      "Pilares: lance de cima nunca com bitola maior nem mais barras que o lance de baixo",
+                      "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
+                      "critério de detalhamento (Eng. Rodrigo, 15/11/2026; D-228)", _TODOS,
+                      ("dimensionamento de pilares",), tipo="sim/não"),
+    # fatia 2 de pilares (19/11/2026, D-419): mesma distribuição das barras nas faces entre lances seguidos
+    DefinicaoCriterio("pilares_mesma_distribuicao_lances",
+                      "Pilares: lances seguidos com as mesmas barras ficam com a mesma distribuição nas faces",
+                      "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
+                      "critério de detalhamento (D-419)", _TODOS, ("dimensionamento de pilares",), tipo="sim/não"),
+    DefinicaoCriterio("pilares_selecao_bitolas_lances",
+                      "Pilares: seleção das bitolas entre lances",
+                      "Pilares: armadura longitudinal", "Por lance", 0.0, 0.0, "adimensional",
+                      "critério de detalhamento (D-228)", _TODOS, ("dimensionamento de pilares",), tipo="escolha",
+                      opcoes=("Por lance", "Intervalos de suavização", "Intervalo único")),
+    DefinicaoCriterio("pilares_porcentagem_admissivel_lances",
+                      "Pilares: porcentagem admissível de área a mais para uniformizar a bitola entre lances (%)",
+                      "Pilares: armadura longitudinal", 10.0, 0.0, 100.0, "adimensional",
+                      "critério de detalhamento (D-228)", _TODOS, ("dimensionamento de pilares",)),
+    # U.13e3b (D-312): engarrafamento na seção que diminui; 0 = esperas sempre (padrão, CONSERVADOR)
+    DefinicaoCriterio("pilares_engarrafamento_inclinacao",
+                      "Pilares: engarrafamento na seção que diminui: inclinação máxima da dobra, horizontal/vertical "
+                      "(0 = sem engarrafamento, esperas)", "Pilares: armadura longitudinal", 0.0, 0.0, 1.0 / 6.0,
+                      "adimensional", "ACI 318-19 10.7.4 por analogia (D-312)", _TODOS,
+                      ("dimensionamento de pilares",)),
+    # padrão (Eng. Rodrigo, 19/11/2026 17h48-17h49 Cuiabá): arranque separado (barra curta saindo da fundação, traspasse
+    # a partir do nível dela) e junto só a partir de um limite configurável: pé-direito do primeiro lance até 2,00 m
+    # (P26 do modelo, 1,10 m, junto; fatia 2, 3,00 m, separado) e qualquer bitola (D-421)
+    # U.13e3f (D-317): arranque junto com as barras do primeiro lance (escritório, prancha-modelo D-311) ou separado,
+    # como o critério "Juntar armadura do arranque e primeiro lance" do TQS-Pilar (bitola mínima e pé-direito máximo)
+    DefinicaoCriterio("pilares_juntar_arranque",
+                      "Pilares: arranque junto com as barras do primeiro lance",
+                      "Pilares: armadura longitudinal", "Pela bitola e pelo pé-direito", 0.0, 0.0, "adimensional",
+                      "critério de detalhamento (D-311, D-317; padrão separado: Eng. Rodrigo, 19/11/2026)", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="escolha",
+                      opcoes=("Sempre junto ao primeiro lance", "Sempre separado", "Pela bitola e pelo pé-direito")),
+    DefinicaoCriterio("pilares_juntar_arranque_bitola_min",
+                      "Pilares: bitola mínima para juntar o arranque ao primeiro lance (mm)",
+                      "Pilares: armadura longitudinal", 5.0, 5.0, 40.0, "adimensional",
+                      "critério de detalhamento (D-317, D-421)", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras")),
+    DefinicaoCriterio("pilares_juntar_arranque_pe_direito_max",
+                      "Pilares: arranque junto ao primeiro lance até este pé-direito",
+                      "Pilares: armadura longitudinal", 2.0, 0.5, 12.0, "comprimento",
+                      "critério de detalhamento (D-317, D-421)", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras")),
+    # pedido do Eng. Rodrigo de 15/11/2026 13h10 Cuiabá (D-356): faixa de estribos constante no lance, sem trecho
+    # adensado no traspasse; o espaçamento do lance já sai o menor entre o do lance e o da emenda (9.5.2.4)
+    # tabela «Transpasse (para fck ≥ 30 MPa)» do escritório (Eng. Rodrigo, 19/11/2026, D-422): 40φ em todo traspasse
+    DefinicaoCriterio("pilares_traspasse_escritorio",
+                      "Pilares: traspasse pela tabela do escritório (40φ com fck ≥ 30 MPa) em vez do da norma",
+                      "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
+                      "critério do escritório (D-422); a norma: 9.5.2.2 e 9.5.2.3", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="sim/não"),
+    # D-309 (Eng. Rodrigo, 19/11/2026): sem lance acima, a barra morre no nível de cima menos o cobrimento
+    DefinicaoCriterio("pilares_fim_no_topo",
+                      "Pilares: barras do último lance terminam no nível de cima menos o cobrimento",
+                      "Pilares: armadura longitudinal", True, 0.0, 0.0, "adimensional",
+                      "critério do escritório (D-309); 7.4.7", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="sim/não"),
+    # fatia 5 de pilares (20/11/2026), seção que muda entre lances (redução, rotação, deslocamento), três opções do
+    # Eng. Rodrigo: (1) todas morrem e as de cima descem como esperas (D-312); (2) as de baixo dentro do estribo de
+    # cima seguem e emendam, as outras morrem, engarrafamento até 5 cm (P45, prancha 011; padrão); (3) chumbadores se
+    # a redução passa de 5 cm. Com rotação da seção, todas morrem e entram chumbadores em qualquer opção (PE44).
+    DefinicaoCriterio("pilares_variacao_secao",
+                      "Pilares: seção que muda entre lances (redução, rotação, deslocamento)",
+                      "Pilares: armadura longitudinal", "Seguem as que cabem; as demais morrem", 0.0, 0.0,
+                      "adimensional", "critério do escritório (P45 da prancha 011, PE44; D-312, D-424)", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="escolha",
+                      opcoes=("Todas morrem; as de cima descem como esperas", "Seguem as que cabem; as demais morrem",
+                              "Chumbadores")),
+    # fatia 6 de pilares (Eng. Rodrigo, 20/11/2026, exemplo «2x8 N3 ø 8 C/20 C=231» e «12x8 N4»): no pilar-parede
+    # retangular (14.4.2.4), 2 estribos abertos em U por camada e grampo em toda barra que não é de canto (D-425)
+    DefinicaoCriterio("pilares_estribo_parede",
+                      "Pilares: estribo do pilar-parede (alongado)",
+                      "Pilares: armadura transversal", "Aberto: 2 estribos em U", 0.0, 0.0,
+                      "adimensional", "critério do escritório (exemplo de 20/11/2026; D-425)", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="escolha",
+                      opcoes=("Aberto: 2 estribos em U", "Fechado")),
+    # grampos (Eng. Rodrigo, 20/11/2026, D-425): o que envolve o estribo segue a 18.2.4 (contenção até 20φt de uma
+    # barra travada); o que não envolve vai em toda barra que não é de canto
+    DefinicaoCriterio("pilares_grampos",
+                      "Pilares: grampos das barras longitudinais",
+                      "Pilares: armadura transversal", "Envolvendo o estribo: pela 18.2.4 (20φt)", 0.0, 0.0,
+                      "adimensional", "NBR 6118, 18.2.4; critério do escritório (D-425)", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="escolha",
+                      opcoes=("Envolvendo o estribo: pela 18.2.4 (20φt)", "Sem envolver o estribo: em toda barra")),
+    # fatia 7 de pilares (Eng. Rodrigo, 20/11/2026, D-426): tirante. Sem a combinação frequente, Nk = Nd / γf na
+    # fissuração (17.3.3.3); traspasse de tração «majorado» pelo α0t (9.5.2.2, Tabela 9.4: 2,0 com mais de 50 %)
+    DefinicaoCriterio("pilares_tirante_gama_f",
+                      "Pilares: tirante sem combinação frequente: Nk = Nd / γf (fissuração)",
+                      "Pilares: armadura longitudinal", 1.4, 1.0, 2.0, "adimensional",
+                      "17.3.3.3; critério do escritório (D-426)", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras")),
+    DefinicaoCriterio("pilares_tirante_alfa_0t",
+                      "Pilares: tirante: coeficiente α0t do traspasse (majoração)",
+                      "Pilares: armadura longitudinal", 2.0, 2.0, 4.0, "adimensional",
+                      "9.5.2.2, Tabela 9.4; critério do escritório (D-426)", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras")),
+    DefinicaoCriterio("pilares_estribos_traspasse",
+                      "Pilares: estribos na região do traspasse",
+                      "Pilares: armadura transversal", "Faixa constante no lance", 0.0, 0.0, "adimensional",
+                      "9.5.2.4 e critério de detalhamento (D-356)", _TODOS,
+                      ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="escolha",
+                      opcoes=("Faixa constante no lance", "Mais estribos no traspasse")),
+    # modelo de detalhamento de pilares do escritório (DXF «DET-PILARES», pedidos do Eng. Rodrigo de 15/11/2026 14h41
+    # a 14h56 Cuiabá): lance isolado ou prumada inteira; estribo rebatido embaixo ou ao lado da seção; escalas da seção
+    # (1:25) e da vertical, entre níveis (1:35)
+    # pedido do Eng. Rodrigo (19/11/2026, fatia de pilares): igualar no mesmo detalhe («P1=P2») os pilares com a mesma
+    # seção, o mesmo pé-direito e a mesma armadura é uma opção, desligada por padrão (um detalhe por pilar)
+    DefinicaoCriterio("pilares_igualar_iguais",
+                      "Pilares: igualar no mesmo detalhe os pilares de mesma seção, pé-direito e armadura",
+                      "Pilares: detalhamento", False, 0.0, 0.0, "adimensional",
+                      "critério de detalhamento (Eng. Rodrigo, 19/11/2026)", _TODOS, ("detalhamento de armaduras",),
+                      tipo="sim/não"),
+    DefinicaoCriterio("pilares_modelo_detalhamento",
+                      "Pilares: modelo do detalhamento", "Pilares: detalhamento", "Prumada inteira", 0.0, 0.0,
+                      "adimensional", "modelo do escritório (DET-PILARES, 15/11/2026)", _TODOS,
+                      ("detalhamento de armaduras",), tipo="escolha", opcoes=("Prumada inteira", "Lance isolado")),
+    DefinicaoCriterio("pilares_posicao_estribo",
+                      "Pilares: estribo rebatido em relação à seção", "Pilares: detalhamento", "Abaixo da seção",
+                      0.0, 0.0, "adimensional", "modelo do escritório (DET-PILARES, 15/11/2026)", _TODOS,
+                      ("detalhamento de armaduras",), tipo="escolha", opcoes=("Abaixo da seção", "Ao lado da seção")),
+    DefinicaoCriterio("pilares_escala_secao",
+                      "Pilares: escala da seção transversal (1:N)", "Pilares: detalhamento", "1:25", 0.0, 0.0,
+                      "adimensional", "modelo do escritório (DET-PILARES, 15/11/2026)", _TODOS,
+                      ("detalhamento de armaduras",), tipo="escolha", opcoes=("1:20", "1:25", "1:35", "1:50")),
+    DefinicaoCriterio("pilares_escala_elevacao",
+                      "Pilares: escala da vertical, entre níveis (1:N)", "Pilares: detalhamento", "1:35", 0.0, 0.0,
+                      "adimensional", "modelo do escritório (DET-PILARES, 15/11/2026)", _TODOS,
+                      ("detalhamento de armaduras",), tipo="escolha", opcoes=("1:25", "1:35", "1:50", "1:75")),
+    DefinicaoCriterio("pilares_bitolas_estribos",
+                      "Pilares: bitolas de estribo para a escolha do estribo do lance (mm)",
+                      "Pilares: armadura transversal", (5.0, 6.3, 8.0, 10.0), 0.0, 0.0, "adimensional",
+                      "18.4.3 e NBR 7480 (U.10c2)", ("escritório", "edifício"), ("dimensionamento de pilares",),
+                      tipo="lista", opcoes=(5.0, 6.3, 8.0, 10.0, 12.5)),
+    DefinicaoCriterio("pilares_passo_espacamento_estribos",
+                      "Pilares: passo de arredondamento do espaçamento dos estribos (para baixo)",
+                      "Pilares: armadura transversal", 0.01, 0.005, 0.05, "comprimento",
+                      "critério de detalhamento (U.10c2)", _TODOS, ("dimensionamento de pilares",)),
+)
+
+# Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
+ELEMENTOS: dict[str, tuple[str, ...]] = {
+    "pilares_alfa_b_caso_d": ("Pilares",),
+    "pilares_m1d_min_altera_mb": ("Pilares",),
+    "pilares_m1d_min_parcela_fixa": ("Pilares",),
+    "pilares_m1d_min_parcela_h": ("Pilares",),
+    "pilares_gama_f_max_m0": ("Pilares",),
+    "pilares_emenda_traspasse": ("Pilares",),
+    "pilares_tolerancia_vertice": ("Pilares",),
+    "pilares_bitolas_longitudinais": ("Pilares",),
+    "pilares_bitolas_mistas_saltos": ("Pilares",),
+    "pilares_lance_superior_nao_excede": ("Pilares",),
+    "pilares_mesma_distribuicao_lances": ("Pilares",),
+    "pilares_selecao_bitolas_lances": ("Pilares",),
+    "pilares_porcentagem_admissivel_lances": ("Pilares",),
+    "pilares_engarrafamento_inclinacao": ("Pilares",),
+    "pilares_estribos_traspasse": ("Pilares",),
+    "pilares_traspasse_escritorio": ("Pilares",),
+    "pilares_fim_no_topo": ("Pilares",),
+    "pilares_variacao_secao": ("Pilares",),
+    "pilares_estribo_parede": ("Pilares",),
+    "pilares_grampos": ("Pilares",),
+    "pilares_tirante_gama_f": ("Pilares",),
+    "pilares_tirante_alfa_0t": ("Pilares",),
+    "pilares_juntar_arranque": ("Pilares",),
+    "pilares_juntar_arranque_bitola_min": ("Pilares",),
+    "pilares_juntar_arranque_pe_direito_max": ("Pilares",),
+    **{c: ("Pilares",) for c in ("pilares_igualar_iguais", "pilares_modelo_detalhamento", "pilares_posicao_estribo", "pilares_escala_secao",
+                                 "pilares_escala_elevacao")},
+    "pilares_bitolas_estribos": ("Pilares",),
+    "pilares_passo_espacamento_estribos": ("Pilares",),
+}

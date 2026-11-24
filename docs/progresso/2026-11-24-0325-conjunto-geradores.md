@@ -1,4 +1,4 @@
-# 24/11/2026 03h25 UTC: o ferro como conjunto em todos os geradores
+## 24/11/2026 — o ferro como conjunto em todos os geradores
 
 Pedido do Eng. Rodrigo (23/11/2026, «pode fazer» de 24/11/2026): o que a viga já fazia vale para pilar, sapata e viga
 alavanca, blocos, muro e escada. Cada gerador grava `ObjetoDesenho.conjunto` («N1», ou «N3|N4» na chamada comum) no

@@ -263,7 +263,10 @@ def _regra(faixa) -> tuple[int, int]:
     la = math.dist(tuple(map(float, faixa[0])), tuple(map(float, faixa[1])))
     s, n = float(faixa[2]), int(faixa[3])
     base = max(1, math.ceil(la / s - 1e-9)) if s > 0 else 1
-    pp = max(1, round(n / base))
+    # estribos por posição só quando a quantidade é múltiplo exato das posições (viga: 2 estribos por posição); senão
+    # um por posição e as que sobram são a mais (no pilar, 40 = 25 + 15 no traspasse: com «round» davam 2 por
+    # posição e a faixa encurtada não mudava a quantidade, 24/11/2026)
+    pp = n // base if n >= base and n % base == 0 else 1
     return pp, max(0, n // pp - base)
 
 
@@ -378,6 +381,56 @@ def textos_da_faixa(doc, antes_obj, depois_obj) -> dict:
             d = copy.deepcopy(o)
             d.anotacao.texto = tx
             saida[o.id] = d
+        feitos.add(o.id)
+    # a chamada do croqui em palavras soltas («36» «N2» «ø» «5» no pilar): a quantidade soma a diferença da faixa,
+    # que é uma das faixas do croqui (pedido do Eng. Rodrigo, 24/11/2026: «a quantidade de estribos deve ser
+    # atualizada de acordo com a alteração do comprimento da faixa»)
+    qa = int(fa.faixa[3]) if len(fa.faixa) == 4 else max(1, math.ceil(la / float(fa.faixa[2]) - 1e-9))
+    delta = max(1, q // por_posicao) - max(1, qa // por_posicao)
+    if delta:
+        saida.update(_quantidade_do_croqui(doc, antes_obj, feitos, int(fa.marca), delta, mm))
+    return saida
+
+
+_QUANTIDADE_DO_CROQUI = re.compile(r"^(\d+[xX])?(\d+)$")    # «36» ou «2x36» (grampos na seção × no lance)
+
+
+def _quantidade_do_croqui(doc, antes_obj, feitos: set, marca: int, delta: int, mm: float) -> dict:
+    from estructo.desenho.fonte_romans import largura_do_texto
+    textos = [o for o in _da_chamada(doc, antes_obj) if o.id not in feitos and o.anotacao is not None
+              and o.anotacao.tipo == "Texto" and o.anotacao.pontos and o.anotacao.texto]
+    marcas = [o for o in textos if o.anotacao.texto.strip() == f"N{marca}"]
+    # com a posição em vários lances (pilar), só o croqui do lance da faixa: o que fica na altura dela
+    # as outras faixas da mesma posição (outros lances), pela marca: o conjunto gravado pode ser outro em cada lance
+    irmas = [x.ferro for x in doc.objetos if x.id != antes_obj.id and x.ferro is not None
+             and e_faixa_de_estribos(x.ferro) and int(x.ferro.marca or 0) == marca]
+
+    def na_altura(o, f) -> float:
+        y = float(o.anotacao.pontos[0][1])
+        ys = [float(f.faixa[0][1]), float(f.faixa[1][1])]
+        return max(min(ys) - y, y - max(ys), 0.0)
+    saida = {}
+    for o in textos:
+        an = o.anotacao
+        m = _QUANTIDADE_DO_CROQUI.match(an.texto.strip())
+        if not m:
+            continue
+        if irmas and na_altura(o, antes_obj.ferro) >= min(na_altura(o, f) for f in irmas):
+            continue
+        if not irmas and getattr(doc, "tipo", "") == "armadura_pilar" and na_altura(o, antes_obj.ferro) > 0.0:
+            continue                         # pilar sem outra faixa: só o croqui na altura da faixa editada
+        ang = float(an.angulo)
+        u = (math.cos(ang), math.sin(ang))
+        tn = _tn(tuple(map(float, an.pontos[0])), u)
+        fim = largura_do_texto(an.texto, float(an.altura_texto)) * mm
+        if not any(abs(math.sin(float(p.anotacao.angulo) - ang)) < 1e-6
+                   and abs(tn(p.anotacao.pontos[0])[1]) < 1e-6
+                   and 0.0 < tn(p.anotacao.pontos[0])[0] - fim <= 3.0 * float(an.altura_texto) * mm
+                   for p in marcas):
+            continue
+        d = copy.deepcopy(o)
+        d.anotacao.texto = (m.group(1) or "") + str(max(1, int(m.group(2)) + delta))
+        saida[o.id] = d
     return saida
 
 
@@ -413,6 +466,15 @@ def faixas_irmas(doc, antes_obj, depois_obj) -> dict:
         if nova is not None:
             d.ferro.faixa = nova
         saida[o.id] = d
+        # o croqui do grampo («2x36 N3», «36 N3») acompanha a faixa como o do estribo (pedido do Eng. Rodrigo,
+        # 24/11/2026: o «1x36» do grampo não seguia a faixa)
+        if e_faixa_de_estribos(g) and e_faixa_de_estribos(d.ferro) and g.marca:
+            pp, _x = _regra(g.faixa)
+            qa, qb = (int(x.faixa[3]) if len(x.faixa) == 4 else None for x in (g, d.ferro))
+            if qa is not None and qb is not None and max(1, qb // pp) != max(1, qa // pp):
+                delta = max(1, qb // pp) - max(1, qa // pp)
+                saida.update(_quantidade_do_croqui(doc, o, set(saida), int(g.marca), delta,
+                                                   float(doc.escala) / 1000.0))
     return saida
 
 

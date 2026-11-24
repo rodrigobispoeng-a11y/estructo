@@ -115,6 +115,25 @@ class _FerroReto(_FerroBase):
             raise
 
 
+def croqui_do_estribo(doc, real: fdz.Ferro, x0: float, y0: float, w: float, h: float) -> fdz.Ferro:
+    """O estribo `real` (medidas externas w × h, m) desenhado como o croqui padrão do escritório, com o canto de baixo
+    à esquerda em (x0, y0): no pilar o `pilar_detalhe.croqui_estribo` (perna inclinada, ganchos de 7 cm ou 10φ, raio
+    2,5φ); nos outros detalhes o croqui do estribo normal da viga. O C é o do estribo real (esquemático)."""
+    import dataclasses
+    c = fdz.comprimento_cm(real)
+    if getattr(doc, "tipo", "") == "armadura_pilar":
+        from estructo.aplicacoes import pilar_detalhe as pdt
+        r, g = pdt.raio_dobra_cm(real.bitola) / 100.0, pdt.gancho_cm(real.bitola) / 100.0
+        em_pe = h > w + 1e-9
+        pts, arcos, _perna = pdt.croqui_estribo(max(w, h), min(w, h), r, g, em_pe=em_pe)
+    else:
+        from estructo.aplicacoes.viga_desenho import forma_estribo_normal
+        pts, arcos = forma_estribo_normal(0.0, 0.0, w, h), None
+    return dataclasses.replace(real, pontos=[(x0 + x, y0 + y) for x, y in pts], esquematico=True, comprimento_cm=c,
+                               ganchos_no_eixo=False, pontas_gancho=[0, 0], fechada=False, arcos=arcos,
+                               tipo="estribo", uso="estribo")
+
+
 class _Estribo(_FerroBase):
     nome = "Estribo"
 
@@ -139,14 +158,22 @@ class _Estribo(_FerroBase):
         (x0, y0), (x1, y1) = self.pontos
         xa, ya = min(x0, x1), min(y0, y1)
 
-        def gerar():
-            e = tf.estribo_retangular(abs(x1 - x0), abs(y1 - y0), self.bitola, self.aco, self.gancho, self.pino)
-            return tf.generico([(x + xa, y + ya) for x, y in e.pontos], e.bitola, e.aco, "estribo", pino=e.pino)
+        w, h = abs(x1 - x0), abs(y1 - y0)
         try:
-            return self._gerar(doc, gerar)
-        except cd.ComandoRecusado:
+            e = tf.estribo_retangular(w, h, self.bitola, self.aco, self.gancho, self.pino)
+            real = self._ferro(doc, tf.generico([(x + xa, y + ya) for x, y in e.pontos], e.bitola, e.aco, "estribo",
+                                                pino=e.pino))
+            # o formato padrão do escritório (pedido do Eng. Rodrigo, 24/11/2026): o croqui do estribo do elemento (no
+            # pilar, a perna inclinada com os ganchos; nos outros, o da viga), com o C do estribo real
+            ferro = croqui_do_estribo(doc, real, xa, ya, w, h)
+        except ValueError as erro:
             self.pontos.pop()
-            raise
+            raise cd.ComandoRecusado(str(erro)) from None
+        erros = fdz.validar_ferro(ferro)
+        if erros:
+            self.pontos.pop()
+            raise cd.ComandoRecusado("; ".join(erros))
+        return self._criar(doc, dd.ObjetoDesenho(self.nivel, ferro=ferro))
 
 
 class _Grampo(_FerroBase):
@@ -847,6 +874,54 @@ def dividir_no_documento(doc, ident: str, ponto, traspasse_m: float | None = Non
                                  alterados=(cd.EntradaDocumento(o.id, antes=copy.deepcopy(o), depois=depois),))
 
 
+def quebrar_no_documento(doc, ident: str, ponto) -> cd.DiferencaDocumento:
+    """«Quebrar ferro» (pedido do Eng. Rodrigo, 24/11/2026): o ferro vira dois no ponto clicado do trecho reto, com o
+    traspasse automático (40φ, `lajes.ferro_laje.traspasse_padrao_m`, D-517); a parte da direita ganha a próxima
+    posição. Nos detalhes do formato do TQS (viga, pilar), a chamada solta do ferro inteiro sai e cada parte escreve a
+    própria chamada e as medidas dos trechos; na viga, a parte nova vai para uma fila livre (não sobrepõe a outra no
+    traspasse)."""
+    import copy
+    o = next((x for x in doc.objetos if x.id == ident and x.ferro is not None), None)
+    if o is None:
+        raise cd.ComandoRecusado("clique sobre um ferro")
+    if fdz.e_estribo(o.ferro) or o.ferro.fechada:
+        raise cd.ComandoRecusado("estribo e ferro fechado não se quebram")
+    base = dividir_no_documento(doc, ident, ponto)
+    (esq,) = [e for e in base.alterados if e.id == ident]
+    (cri,) = base.criados
+    novo = copy.deepcopy(cri.objeto)
+    novo.conjunto = cd.chave_conjunto(f"N{novo.ferro.marca}") if o.conjunto else ""
+    depois = copy.deepcopy(esq.depois)
+    apagados = []
+    if fdz.formato_dos_ferros(doc) == fdz.FORMATO_TQS:
+        depois.ferro.cotas_trechos = True
+        novo.ferro.cotas_trechos = True
+        textos = {x.id: x for x in _textos_da_descricao(doc, o)}
+        textos.update(_resto_das_chamadas(doc, textos, o, o))
+        apagados = [cd.EntradaDocumento(x.id, k, x) for k, x in enumerate(doc.objetos) if x.id in textos]
+        sem = dataclasses.replace(doc, objetos=[depois if x.id == ident else x for x in doc.objetos
+                                                if x.id not in textos])
+        desvio = cd._fora_do_alinhamento(sem, novo.id, novo.ferro)
+    else:
+        desvio = (0.0, 0.0)
+    if desvio == (0.0, 0.0):
+        # fora das filas da viga (pilar e os outros detalhes): a parte nova vai uma fila para o lado, para o
+        # traspasse não ficar uma barra sobre a outra (pedido do Eng. Rodrigo, 24/11/2026: «deve haver uma defasagem
+        # automática no alinhamento das barras»); em pé, para a direita (como o lance de cima no pilar), deitada,
+        # para baixo
+        c = cd._corpo(novo.ferro)
+        if c is not None:
+            u = c[2]
+            passo = cd.PASSO_FILA_MM * float(doc.escala) / 1000.0
+            desvio = (passo, 0.0) if abs(u[1]) > abs(u[0]) else (0.0, -passo)
+    if desvio != (0.0, 0.0):
+        cd._deslocar_ferro(novo.ferro, desvio)
+    return cd.DiferencaDocumento(f"Quebrar N{o.ferro.marca}", doc.id,
+                                 criados=(cd.EntradaDocumento(novo.id, cri.indice, novo),),
+                                 alterados=(cd.EntradaDocumento(ident, antes=copy.deepcopy(o), depois=depois),),
+                                 apagados=tuple(apagados))
+
+
 def unir_no_documento(doc, ida: str, idb: str) -> cd.DiferencaDocumento:
     """«Unir ferros» (lajes, 22/11/2026): dois ferros alinhados viram um, com as dobras de fora."""
     import copy
@@ -881,6 +956,20 @@ class _DividirFerro(Ferramenta):
 
     def previa(self, cursor):
         return []
+
+
+class _QuebrarFerro(_DividirFerro):
+    """«Quebrar ferro» (pedido do Eng. Rodrigo, 24/11/2026): clique no ponto do trecho reto; o traspasse é automático."""
+    nome = "Quebrar ferro"
+    pedidos = ("Ponto da quebra sobre o ferro",)
+
+    def clicar(self, doc, selecionados, ponto):
+        p = _ponto(ponto)
+        o = ferro_perto(doc, p, self.raio_face)
+        if o is None:
+            raise cd.ComandoRecusado("clique sobre um ferro")
+        self.terminou = True
+        return quebrar_no_documento(doc, o.id, p)
 
 
 class _UnirFerros(_JuntarFerros):
@@ -1121,6 +1210,6 @@ class _EstriboCircular(_FerroBase):
 
 
 FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _EstriboCircular, _GrampoManual, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _AdicionarAFaixa, _DuplicarFerro, _TabelaFerros,
-                                         _ResumoAco, _JuntarFerros, _AgruparFerros, _DividirFerro, _UnirFerros,
+                                         _ResumoAco, _JuntarFerros, _AgruparFerros, _DividirFerro, _QuebrarFerro, _UnirFerros,
                                          _TagFerro)}
 FERRAMENTAS.update(FERRAMENTAS_FERRO)

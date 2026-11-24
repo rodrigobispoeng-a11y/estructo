@@ -942,8 +942,7 @@ class _Viga:
             # Rodrigo, 18/11/2026: «o comprimento da perna deve ser maior»)
             return [(x1 - g, y1 - 0.03), (x1 - g, y1), (x0, y1), (x0, y0), (x1, y0), (x1, y1),
                     (x0 + 0.065 * wg, y1 + 0.35 * wg), (x0 - 0.06 * wg, y1 + 0.02)]
-        return [(x0 + g, y1), (x0, y1), (x0, y0), (x1, y0), (x1, y1),
-                (x0 + 0.065 * wg, y1 + 0.35 * wg), (x0 - 0.06 * wg, y1 + 0.02)]
+        return forma_estribo_normal(x0, y0, w, h)
 
     def forma_estribo(self, e: am.EstriboViga, x0: float, y_corte: float | None = None) -> tuple[float, float]:
         """`_forma_estribo` no conjunto do estribo (e do interno, nos 6 ramos): o croqui, as medidas e a chamada saem
@@ -1554,6 +1553,16 @@ def retangulo_do_furo(doc, viga, furo) -> tuple[float, float, float, float]:
     a = furo.altura_efetiva()
     y1 = topo - furo.profundidade_topo(viga.h)
     return furo.posicao - furo.largura / 2, y1 - a, furo.posicao + furo.largura / 2, y1
+
+
+def forma_estribo_normal(x0: float, y0: float, w: float, h: float) -> list:
+    """O croqui do estribo normal do escritório (gancho em cima à esquerda, a perna de cima inclinada), canto de baixo
+    à esquerda em (x0, y0); também o do «Estribo» desenhado no editor (pedido do Eng. Rodrigo, 24/11/2026)."""
+    y1, x1 = y0 + h, x0 + w
+    wg = min(w, 0.4)
+    g = min(0.35 * wg, 0.14)
+    return [(x0 + g, y1), (x0, y1), (x0, y0), (x1, y0), (x1, y1),
+            (x0 + 0.065 * wg, y1 + 0.35 * wg), (x0 - 0.06 * wg, y1 + 0.02)]
 
 
 def furo_no_ponto(doc, viga, furos, ponto, margem: float = 0.05):

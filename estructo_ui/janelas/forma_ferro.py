@@ -57,6 +57,8 @@ class DesenhoFerro(QWidget):
         self.zoom = 1.0
         self.desloc = QPointF(0.0, 0.0)
         self.previa_dobra = None          # (ponta, ângulo, medida_cm, ponto inicial e final na tela)
+        # pedido do Eng. Rodrigo (24/11/2026): a dobra pelo mouse só com o botão «Criar dobra» ligado na janela
+        self.criar_dobras = False
         self.editavel: set[int] = set()   # trechos cuja cota abre o campo (não os ganchos nem o estribo)
         self._arrasto = None
         # ferro longitudinal de pilar (pedido do Eng. Rodrigo, 22/11/2026): escala vertical reduzida (a altura vale
@@ -199,7 +201,7 @@ class DesenhoFerro(QWidget):
     def dobra_no_cursor(self, pos: QPointF):
         """(ponta, ângulo, medida_cm) da dobra que o clique em `pos` criaria, ou None (longe das pontas livres)."""
         f = self.ferro
-        if f is None or len(f.pontos) < 2:
+        if f is None or len(f.pontos) < 2 or not self.criar_dobras:
             return None
         pts = self._pontos_reais()
         melhor = None
@@ -527,12 +529,20 @@ class JanelaFormaFerro(QDialog):
         self._montar_trechos(ferro, {})
         caixa_trechos = QGroupBox("Trechos e dobras")
         caixa_trechos.setLayout(grade)
+        self.botao_dobra = QToolButton()
+        self.botao_dobra.setObjectName("criarDobraFormaFerro")
+        self.botao_dobra.setText("Criar dobra")
+        self.botao_dobra.setCheckable(True)
+        self.botao_dobra.setToolTip("Ligado: aproxime o mouse de uma ponta livre e clique para criar a dobra. "
+                                    "Desliga sozinho depois da dobra criada.")
+        self.botao_dobra.toggled.connect(self._ligar_dobra)
         self.tirar_dobra = QToolButton()
         self.tirar_dobra.setObjectName("tirarDobraFormaFerro")
         self.tirar_dobra.setText("Tirar a última dobra nova")
         self.tirar_dobra.setEnabled(False)
         self.tirar_dobra.clicked.connect(self.desfazer_dobra)
-        self.dica = QLabel("Aproxime o mouse de uma ponta para criar uma dobra; clique numa cota para mudar a medida "
+        self.dica = QLabel("«Criar dobra» e clique perto de uma ponta para criar uma dobra; clique numa cota para mudar "
+                           "a medida "
                            "(Enter redesenha). Roda do mouse: zoom; botão do meio: arrastar.")
         self.dica.setObjectName("dicaFormaFerro")
         self.dica.setWordWrap(True)
@@ -543,6 +553,13 @@ class JanelaFormaFerro(QDialog):
         self.campo_cota.setRange(1.0, 2000.0)
         self.campo_cota.setDecimals(1)
         self.campo_cota.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
+        # pedido do Eng. Rodrigo (24/11/2026: «o editor sempre aparece vazio»): com a folha de estilo do tema, a caixa de
+        # texto do campo sem setas ficava com 1 px de largura; sem as setas na folha, o valor aparece inteiro
+        self.campo_cota.setStyleSheet("QDoubleSpinBox#campoCotaFormaFerro { padding: 0px 4px; }"
+                                      " QDoubleSpinBox#campoCotaFormaFerro::up-button,"
+                                      " QDoubleSpinBox#campoCotaFormaFerro::down-button"
+                                      " { subcontrol-origin: border; width: 0px; border: none; }")
+        self.campo_cota.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.campo_cota.setKeyboardTracking(False)
         self.campo_cota.hide()
         self.campo_cota.editingFinished.connect(self._aplicar_campo_cota)
@@ -566,7 +583,11 @@ class JanelaFormaFerro(QDialog):
             self.laje = CamposLaje(ferro, self.espacamento)
             lado.addWidget(self.laje)
         lado.addWidget(caixa_trechos)
-        lado.addWidget(self.tirar_dobra)
+        linha_dobra = QHBoxLayout()
+        linha_dobra.addWidget(self.botao_dobra)
+        linha_dobra.addWidget(self.tirar_dobra)
+        linha_dobra.addStretch(1)
+        lado.addLayout(linha_dobra)
         lado.addWidget(self.resumo)
         lado.addWidget(self.erro)
         lado.addStretch(1)
@@ -687,6 +708,12 @@ class JanelaFormaFerro(QDialog):
         self.desenho.editavel = {i for i, s in self.trechos.items() if s.isEnabled()}
 
     # --- edição direto no desenho (pedido do Eng. Rodrigo, 22/11/2026) ----------------------------------------------
+    def _ligar_dobra(self, ligado: bool) -> None:
+        self.desenho.criar_dobras = bool(ligado)
+        if not ligado:
+            self.desenho.previa_dobra = None
+        self.desenho.update()
+
     def criar_dobra(self, ponta: str, angulo: float, medida: float) -> bool:
         """Dobra nova na ponta (clique perto dela); o campo da medida abre logo sobre a cota do trecho novo."""
         digitados = self.medidas()
@@ -697,6 +724,7 @@ class JanelaFormaFerro(QDialog):
             return False
         self.dobras.append((ponta, angulo, medida))
         self.desenho.previa_dobra = None
+        self.botao_dobra.setChecked(False)          # uma dobra por vez: a prévia não persegue o mouse depois
         desloca = 1 if ponta == "inicio" else 0
         self._montar_trechos(self._com_barra(), {i + desloca: v for i, v in digitados.items()})
         self.tirar_dobra.setEnabled(True)

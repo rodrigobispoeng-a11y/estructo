@@ -28,6 +28,7 @@ MODO_LATERAL = "armadura_lateral"
 MODO_DUPLICAR = "duplicar"
 MODO_APAGAR = "apagar"
 MODO_INSERIR = "inserir"
+MODO_EDITAR = "editar"
 FOLGA_LATERAL_CM = 2.0                # cm até a camada longitudinal, como a pele do cálculo (`detalhamento.armar_pele`)
 TOLERANCIA = 0.03                     # m, para achar a barra de novo depois do cálculo
 
@@ -245,6 +246,35 @@ def inserir(arm: am.ArmacaoViga, e: dict) -> am.ArmacaoViga:
     return novo
 
 
+# --- editar a barra no croqui (pedido do Eng. Rodrigo, 24/11/2026) ----------------------------------------------------
+# «Os cortes ainda não estão sendo atualizados com o ferro definido/alterado no croqui»: esticar ou encurtar a barra
+# pelo grip, criar dobra, trocar a bitola ou a quantidade e quebrar a barra mudam a barra da armação, e o detalhamento
+# refaz a elevação (cada barra numa fila livre, sem sobreposição), os croquis e os cortes.
+
+def especificacao_editar(face: str, a: tuple[float, float, float], s0: float, s1: float, phi: float, qtd: int,
+                         gancho_e: float | None = None, gancho_d: float | None = None) -> dict:
+    """A barra `a` = (s0, s1, φ) de antes passa a ter o trecho reto (m), a bitola (mm), a quantidade e as pernas (cm)
+    dadas; perna None fica a da barra."""
+    if face not in (am.SUPERIOR, am.INFERIOR):
+        raise ValueError("só se editam assim os ferros longitudinais de cima e de baixo")
+    if not s1 > s0 or int(qtd) < 1 or phi <= 0 or any(g is not None and g < 0 for g in (gancho_e, gancho_d)):
+        raise ValueError("ferro editado inválido")
+    return {"modo": MODO_EDITAR, "face": face, "a": [round(float(x), 4) for x in a], "s0": round(float(s0), 4),
+            "s1": round(float(s1), 4), "phi": float(phi), "qtd": int(qtd),
+            "gancho_e": None if gancho_e is None else round(float(gancho_e), 1),
+            "gancho_d": None if gancho_d is None else round(float(gancho_d), 1)}
+
+
+def editar(arm: am.ArmacaoViga, a: am.BarraViga, e: dict) -> am.ArmacaoViga:
+    ge, gd = e.get("gancho_e"), e.get("gancho_d")
+    nova = dataclasses.replace(a, qtd=int(e["qtd"]), phi=float(e["phi"]), s0=float(e["s0"]), s1=float(e["s1"]),
+                               gancho_e=a.gancho_e if ge is None else float(ge),
+                               gancho_d=a.gancho_d if gd is None else float(gd))
+    novo = dataclasses.replace(arm, barras=[nova if x is a else x for x in arm.barras], marcas={})
+    novo.numerar()
+    return novo
+
+
 def aplicar(arm: am.ArmacaoViga, res, edicoes) -> tuple[am.ArmacaoViga, list[str]]:
     """As edições gravadas na viga, na ordem; (armação, avisos das que não se aplicam mais)."""
     avisos = []
@@ -277,6 +307,16 @@ def aplicar(arm: am.ArmacaoViga, res, edicoes) -> tuple[am.ArmacaoViga, list[str
                     arm = apagar(arm, a)
             except (KeyError, TypeError, ValueError) as erro:
                 avisos.append(f"Apagar ferro não aplicado: {erro}")
+            continue
+        if modo == MODO_EDITAR:
+            try:
+                a = achar(arm, e["face"], *e["a"])
+                if a is None:
+                    avisos.append("Editar ferro: a barra não existe mais no cálculo de agora; a edição não foi aplicada")
+                else:
+                    arm = editar(arm, a, e)
+            except (KeyError, TypeError, ValueError) as erro:
+                avisos.append(f"Editar ferro não aplicado: {erro}")
             continue
         if modo == MODO_INSERIR:
             try:

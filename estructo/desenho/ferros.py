@@ -20,6 +20,29 @@ BITOLAS = {
 FACES = ("", "inf", "sup")
 
 
+# a bitola num texto de ferro («ø 16», «2 N1 ø 16», «%%c12.5»): pedido do Eng. Rodrigo (24/11/2026), a edição da
+# bitola pelo texto só escolhe entre as bitolas reais, nunca um valor digitado
+_RE_BITOLA = __import__("re").compile(r"(ø|Ø|φ|%%[cC])(\s*)(\d+(?:[.,]\d+)?)")
+
+
+def bitola_do_texto(texto: str) -> float | None:
+    """A bitola (mm) escrita no texto depois do símbolo ø; None se não há."""
+    m = _RE_BITOLA.search(texto or "")
+    return float(m.group(3).replace(",", ".")) if m else None
+
+
+def texto_com_bitola(texto: str, bitola: float) -> str:
+    """O texto com a bitola trocada (o símbolo e o espaço ficam como estavam)."""
+    return _RE_BITOLA.sub(lambda m: f"{m.group(1)}{m.group(2)}{float(bitola):g}", texto, count=1)
+
+
+def aco_da_bitola(bitola: float, aco_atual: str = "50A") -> str:
+    """O aço da bitola escolhida: o atual se ela é dele; senão o que a tem (ø 5 é fio CA-60, NBR 7480)."""
+    if any(abs(b - bitola) < 1e-6 for b in BITOLAS.get(aco_atual, ())):
+        return aco_atual
+    return next((a for a in ACOS if any(abs(b - bitola) < 1e-6 for b in BITOLAS[a])), aco_atual)
+
+
 def bitolas_disponiveis(projeto=None, norma: str = "NBR 6118:2023") -> tuple[float, ...]:
     """As bitolas do escritório (critério `bitolas_disponiveis`, NBR 7480, Central › Armações; P.8a). Sem projeto, o
     padrão do catálogo. Revisão de otimização, item 6: ponto único para todos os elementos."""

@@ -30,12 +30,13 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from estructo.vigas import detalhamento as dt
+from estructo.vigas import els
+from estructo.vigas import flexao as fx
+from estructo.vigas import parametros as pm
+
 from . import armacao as am
-from . import detalhamento as dt
-from . import els
 from . import esforcos as ef
-from . import flexao as fx
-from . import parametros as pm
 from . import protensao_calculo as pc
 
 
@@ -278,7 +279,6 @@ def detalhar(r: pc.Dimensionamento, nome: str, apoios: list[tuple[str, float]],
         barra(am.PELE, 2 * arr.n_face, arr.phi, c, total - c, 0.0, 0.0,
               "armadura de pele (as duas faces)")
 
-    from .viga import _juntar_iguais, _secao_no_corte
     posicoes[:] = _juntar_iguais(posicoes)
     v_ns = SimpleNamespace(c=c, phit=op.phit, bw=bw, h=h, brita=op.brita)
     cortes = []
@@ -300,6 +300,70 @@ def detalhar(r: pc.Dimensionamento, nome: str, apoios: list[tuple[str, float]],
     if not p.cobre:
         arm.avisos.append("As barras não cobrem todo o diagrama decalado: confira a bitola.")
     return p
+
+
+# `_juntar_iguais` e `_secao_no_corte` vieram de `viga.py` do VigaCalc sem mudança (24/11/2026): eram as únicas
+# funções de lá que a passiva usava; o resto do `viga.py` (a página de cálculo do app) é o motor das vigas, que no
+# Estructo é `estructo/vigas/` (motor único, revisão de otimização item 4).
+
+def _juntar_iguais(posicoes: list[am.Posicao]) -> list[am.Posicao]:
+    """Barras da mesma face, bitola e forma no mesmo trecho (os negativos de dois apoios
+    próximos, por exemplo) viram uma posição só, com as quantidades somadas."""
+    saida: list[am.Posicao] = []
+    for p in posicoes:
+        chave = (p.face, p.phi, round(p.x0, 1), round(p.reto, 1), p.gancho_e, p.gancho_d)
+        igual = next((q for q in saida if (q.face, q.phi, round(q.x0, 1), round(q.reto, 1),
+                                           q.gancho_e, q.gancho_d) == chave), None)
+        if igual is None or p.face == am.PELE:
+            saida.append(p)
+        else:
+            igual.qtd += p.qtd
+            igual.descricao += f" + {p.descricao}"
+    return saida
+
+
+def _secao_no_corte(posicoes: list[am.Posicao], x: float, v: SimpleNamespace,
+                    pele: dt.Pele | None) -> list[tuple[float, float, float, bool]]:
+    """Barras que o corte em x atravessa, tiradas das posições da elevação: em cada face, as
+    mais grossas na primeira camada (nos cantos do estribo) e o que não cabe nas seguintes,
+    com os espaçamentos livres mínimos do 18.3.2.2. (x, prof a partir do topo, Ø, pele)."""
+    interno = v.c + v.phit / 10.0
+    livre = v.bw - 2.0 * interno
+    barras: list[tuple[float, float, float, bool]] = []
+    for face in (am.SUPERIOR, am.INFERIOR):
+        phis = sorted((p.phi for p in posicoes if p.face == face
+                       and p.x0 - 1e-6 <= x <= p.x1 + 1e-6 for _ in range(p.qtd)),
+                      reverse=True)
+        if not phis:
+            continue
+        ah, av = dt.espacamentos(phis[0], v.brita)
+        camadas: list[list[float]] = []
+        for phi in phis:
+            atual = camadas[-1] if camadas else None
+            if atual is not None and sum(atual) / 10.0 + phi / 10.0 + len(atual) * ah \
+                    <= livre + 1e-9:
+                atual.append(phi)
+            else:
+                camadas.append([phi])
+        if len(camadas) > 1 and len(camadas[-1]) == 1 and len(camadas[-2]) > 2:
+            camadas[-1].insert(0, camadas[-2].pop())      # nenhuma camada com uma barra só
+        prof = interno
+        for i, cam in enumerate(camadas):
+            d_max = max(cam) / 10.0
+            prof += (d_max / 2.0) if i == 0 else (av + d_max / 2.0)
+            # as duas mais grossas nos cantos, as outras entre elas
+            ordem = [cam[0], *cam[2:], cam[1]] if len(cam) > 1 else cam
+            folga = (livre - sum(ordem) / 10.0) / (len(ordem) - 1) if len(ordem) > 1 else 0.0
+            xb = interno
+            for phi in ordem:
+                y = prof if face == am.SUPERIOR else v.h - prof
+                barras.append((xb + phi / 20.0, y, phi, False))
+                xb += phi / 10.0 + folga
+            prof += d_max / 2.0
+    if pele is not None and any(p.face == am.PELE and p.x0 - 1e-6 <= x <= p.x1 + 1e-6
+                                for p in posicoes):
+        barras += [(b.x, b.prof, b.phi, True) for b in pele.barras]
+    return barras
 
 
 def _capacidade(arm: am.Armacao, face: str, xs: np.ndarray) -> np.ndarray:

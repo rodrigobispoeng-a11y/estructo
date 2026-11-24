@@ -33,11 +33,14 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from . import esforcos as ef
-from . import flexao as fx
-from . import parametros as pm
+from estructo.vigas import flexao as fx
+from estructo.vigas import parametros as pm
 
-KN_TF = pm.PADRAO.kn_por_tf
+from . import esforcos as ef
+
+# Conversão tf → kN do app (D2 do VigaCalc, `Criterios.kn_por_tf` = 10). O motor único de `estructo/vigas` não tem esse
+# campo (a borda do Estructo é kN, D-17); a convenção do app fica aqui, no ponto em que ele lê tf.
+KN_TF = 10.0
 
 # NBR 6118, Tabela 8.2: φ(t∞, t0) e εcs(t∞, t0) (‰) por umidade U (%), espessura fictícia
 # 2Ac/u (20 e 60 cm) e idade t0 (5, 30 e 60 dias)
@@ -1215,7 +1218,7 @@ def dimensionar(m: ef.Modelo, sec: fx.Secao, fck: float, par: Parametros = Param
     tracado_base: o traçado automático já calculado (sem edições); as edições são aplicadas
     sobre ele, então o cabo fora do trecho editado fica exatamente como estava (antes a primeira
     edição devolvia todos os tramos à flecha máxima)."""
-    from . import els
+    from estructo.vigas import els
     sp = SecaoProt(sec)
     if pp is None:
         pp = par.gama_pp * sp.area / 1e4

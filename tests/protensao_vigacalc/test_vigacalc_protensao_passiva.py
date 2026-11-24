@@ -5,7 +5,7 @@ import pytest
 
 from estructo.protensao.vigacalc import armacao as am
 from estructo.protensao.vigacalc import esforcos as ef
-from estructo.protensao.vigacalc import flexao as fx
+from estructo.vigas import flexao as fx
 from estructo.protensao.vigacalc import protensao_calculo as pc
 from estructo.protensao.vigacalc import protensao_passiva as pp
 

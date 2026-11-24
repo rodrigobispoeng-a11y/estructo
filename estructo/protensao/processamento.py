@@ -34,14 +34,12 @@ from estructo.analitico import combinacoes as cm
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.modelo import elementos as el
 from estructo.protensao.vigacalc import esforcos as ef
-from estructo.protensao.vigacalc import flexao as vfx
-from estructo.protensao.vigacalc import parametros as vpm
 from estructo.protensao.vigacalc import protensao_calculo as pc
 from estructo.vigas import dimensionamento as dm
 from estructo.vigas import flexao as fx
 from estructo.vigas.esforcos import ELU, DiagramaViga, EsforcoViga
 
-KN_TF = vpm.PADRAO.kn_por_tf          # 10 kN/tf, a convenção do VigaCalc (D2 do app): kN ÷ 10 entra, × 10 sai
+KN_TF = pc.KN_TF   # 10 kN/tf, a convenção do VigaCalc (D2 do app): kN ÷ 10 entra, × 10 sai
 TOL_X = 1e-6
 
 
@@ -53,7 +51,7 @@ class ErroProtendida(ValueError):
 class ProtensaoDaViga:
     """O que a protensão produziu para uma viga: o modelo e o resultado do VigaCalc e as cargas tiradas da grelha."""
     modelo: ef.Modelo
-    secao: vfx.Secao
+    secao: fx.Secao
     fck: float
     parametros: pc.Parametros
     dimensionamento: pc.Dimensionamento
@@ -204,11 +202,11 @@ def dimensionar(entrada, esf_natureza: EsforcoViga, edificio, pavimento, viga,
         par = parametros_da_viga(edificio, viga, projeto, pavimento)
         par = replace(par, reto_ancoragem=reto_do_eixo(entrada, reto_da_face(projeto, edificio, pavimento, viga)))
     b, h = entrada.b * 100.0, entrada.h * 100.0
-    sec = vfx.secao(b, h)
+    sec = fx.secao(b, h)
     fck = float(edificio.fck_protendido(pavimento))
     try:
         r = pc.dimensionar(m, sec, fck, par, edicoes=tuple(edicoes))
-    except (pc.ErroProtensao, vfx.ErroEntrada, ef.ErroCargas) as erro:
+    except (pc.ErroProtensao, fx.ErroEntrada, ef.ErroCargas) as erro:
         raise ErroProtendida(f"{entrada.nome}: {erro}") from None
     return ProtensaoDaViga(m, sec, fck, par, r, s0, list(r.avisos), esforco_natureza=esf_natureza)
 

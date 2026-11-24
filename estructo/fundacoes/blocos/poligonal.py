@@ -500,7 +500,6 @@ def armar_poligonal(bloco: Bloco, nec: ar.Necessidades, par: ar.Parametros = ar.
     # tirantes
     lados = lados_do_bloco(bloco, nec)
     niveis = _niveis(lados)
-    fctd = 0.7 * 0.3 * bloco.fck ** (2.0 / 3.0) / 1.4
     tirantes = []
     escolhas = []
     for lado in lados:
@@ -521,7 +520,7 @@ def armar_poligonal(bloco: Bloco, nec: ar.Necessidades, par: ar.Parametros = ar.
         # trecho em comum das barras, ao longo do eixo do feixe a partir do meio (para a ancoragem)
         cordas = [(ta - phi / 2000.0, tb + phi / 2000.0) for _p, _u, ta, tb in barras_f]
         # ancoragem «como no TQS» (D-435): fator·ℓb menos o trecho reto além da face de fora da estaca da ponta
-        lb = phi / 10.0 / 4.0 * (ar.FYK[par.aco] / 1.15) / (2.25 * fctd)
+        lb = ar.lb_tirante_cm(bloco.fck, phi, par.aco)
         t0 = max(t[0] for t in cordas)
         t1 = min(t[1] for t in cordas)
         ta, tb = -comp / 2.0, comp / 2.0          # centros das estacas ao longo do eixo

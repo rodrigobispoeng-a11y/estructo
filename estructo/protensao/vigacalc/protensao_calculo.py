@@ -33,11 +33,15 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from . import esforcos as ef
-from . import flexao as fx
-from . import parametros as pm
+from estructo.concreto import ancoragem as anc
+from estructo.vigas import flexao as fx
+from estructo.vigas import parametros as pm
 
-KN_TF = pm.PADRAO.kn_por_tf
+from . import esforcos as ef
+
+# Conversão tf → kN do app (D2 do VigaCalc, `Criterios.kn_por_tf` = 10). O motor único de `estructo/vigas` não tem esse
+# campo (a borda do Estructo é kN, D-17); a convenção do app fica aqui, no ponto em que ele lê tf.
+KN_TF = 10.0
 
 # NBR 6118, Tabela 8.2: φ(t∞, t0) e εcs(t∞, t0) (‰) por umidade U (%), espessura fictícia
 # 2Ac/u (20 e 60 cm) e idade t0 (5, 30 e 60 dias)
@@ -78,10 +82,9 @@ def fctm(fck: float) -> float:
 
     D-570 (decidida pelo Eng. Rodrigo em 23/11/2026: «use a da NBR 6118:2023»): acima de 50 MPa,
     fct,m = 2,12·ln[1 + 0,1·(fck + 8)] (NBR 6118:2023, 8.2.5), a mesma de `flexao.concreto` e de
-    `normas.materiais_6118`; o app trazia 2,12·ln(1 + 0,11·fck), a fórmula da edição de 2014."""
-    if fck <= 50.0:
-        return 0.3 * fck ** (2.0 / 3.0)
-    return 2.12 * math.log(1.0 + 0.1 * (fck + 8.0))
+    `normas.materiais_6118`; o app trazia 2,12·ln(1 + 0,11·fck), a fórmula da edição de 2014. Ponto único:
+    `concreto.ancoragem.fctm` (otimização, item 5)."""
+    return anc.fctm(fck)
 
 
 def _interp_tab(xs, ys, x):
@@ -1215,7 +1218,7 @@ def dimensionar(m: ef.Modelo, sec: fx.Secao, fck: float, par: Parametros = Param
     tracado_base: o traçado automático já calculado (sem edições); as edições são aplicadas
     sobre ele, então o cabo fora do trecho editado fica exatamente como estava (antes a primeira
     edição devolvia todos os tramos à flecha máxima)."""
-    from . import els
+    from estructo.vigas import els
     sp = SecaoProt(sec)
     if pp is None:
         pp = par.gama_pp * sp.area / 1e4

@@ -1099,6 +1099,10 @@ Aceite: nenhuma divergência geométrica conhecida entre representações; erros
 - [v0.13] Lajes maciças: faixas, dimensionamento e detalhamento com esforços importados do TQS (11.6, G10L, D-130).
 - Federação IFC, medições e vistas salvas.
 - [v0.19] Importação de edifício detalhado do TQS (13.8, G11T, ROADMAP fase T), depois da edição e da emissão.
+- [futuro, 24/11/2026] Caminho inverso: exportar para o TQS um edifício montado no Estructo (no mínimo pavimentos e
+  elementos lançados no Modelador Estrutural do TQS), pela ponte Python com o TQS do Eng. Rodrigo (ROADMAP T.11).
+  Pausado por ele em 24/11/2026; nada implementado. Ao retomar: estudo de viabilidade com o código da ponte; gravar na
+  pasta do TQS só com liberação explícita dele.
 - [v0.10] Servidor MCP de leitura e modelagem (10.1), depois do G05A e do ADR.
 - [v0.11] Objetos de volumetria (15.4): sólidos, transformações e objetos paramétricos; booleanas depois do kernel
   geométrico e IFC depois do perfil IFC (G03).

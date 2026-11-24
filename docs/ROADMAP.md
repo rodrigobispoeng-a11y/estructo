@@ -738,7 +738,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
         - [x] P.4e3d2b Pilar e bloco com o estribo realista: ganchos de 135°, defasagem só no fim do lado que fecha,
           pino pela barra de canto, gancho no canto livre e abraço da barra que encosta na de canto (D-551, opção A).
           Aguarda o ok visual
-        - [ ] P.4e3d2c Lajes e estaca no 3D realista; depois escada, cortina e grampos/dobradas/furos da viga
+        - [x] P.4e3d2c Lajes maciças (positiva e negativa) e estaca do FundaCalc no 3D realista (D-552). Aguarda o ok
+          visual
+        - [ ] P.4e3d2d Lajes nervuradas e treliçadas; depois escada, cortina e grampos/dobradas/furos da viga
   - [x] P.4f Engarrafamento proposto nas emendas de pilares (`propostas._engarrafar`): a barra de baixo desvia 1:6
     para dentro e encosta na de cima, emenda por contato declarada (D-389)
   - [ ] P.4f2 Engarrafamento nas emendas e nós de vigas, quando o detalhe da viga vier da aplicação (P.4e3d2)
@@ -1875,6 +1877,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
 - [ ] T.10 [validação] Aceite do G11T nos edifícios do T.0 (PLANEJAMENTO 13.8): fôrmas, posições contra as tabelas do
   TQS, fração que caiu na reserva por tipo, pranchas emitidas em DXF e PDF com capturas, tempo e ações medidos num
   pavimento
+- [ ] T.11 [futuro, pausado pelo Eng. Rodrigo em 24/11/2026] Caminho inverso: criar no TQS um edifício montado no Estructo
+  (pavimentos e elementos lançados no Modelador Estrutural), pela ponte Python com o TQS do Eng. Rodrigo. Primeiro passo
+  ao retomar: estudo de viabilidade (onde está a ponte, o que ela faz, quais elementos e pavimentos dá para criar).
+  Gravar na pasta do TQS só com liberação explícita do Eng. Rodrigo (CLAUDE.md)
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.

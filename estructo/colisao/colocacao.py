@@ -1336,8 +1336,285 @@ def _viga(doc) -> Colocacao:
     return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem=origem, pecas=pecas, nos=nos)
 
 
+
+
+
+def _poligono_fase(raio: float, m: int, fase: float) -> tuple:
+    """Polígono de `m` lados circunscrito ao círculo de `raio`, com o meio do primeiro lado no ângulo `fase` (rad)."""
+    rv = raio / math.cos(math.pi / m)
+    return tuple((rv * math.cos(fase + math.pi * (2 * j + 1) / m), rv * math.sin(fase + math.pi * (2 * j + 1) / m))
+                 for j in range(m))
+
+
+def barras_estaca(dados: dict) -> tuple[list, list, set]:
+    """Barras 3D, hospedeiros e contatos da armação da estaca pelo FundaCalc (`fundacoes.estacas.detalhe`, D-254),
+    com a geometria do `dxf_armadura.Detalhe` (cm). Referencial: eixo da estaca em z, z = 0 no fundo do bloco.
+    - N2 (longitudinais): n barras no raio r_bar, a 1ª em −90° (como a elevação do FundaCalc), de +arranque (40φ no
+      bloco) até o fim da armadura (−comp); com cone, de −(comp − cone) convergem até o raio r_ponta em −comp;
+    - N1 (estribos circulares): anéis fechados no raio r_est (por fora das barras), do fundo do bloco para baixo a cada
+      s (nenhum no trecho embutido no bloco), polígono de LADOS_POR_VAO lados por vão entre barras, com as barras no meio dos lados (como o pilar circular);
+    - N5 (no cone): anéis no raio r_est_em(z), o mesmo espaçamento; N4: anel φ8 por dentro das barras na ponta;
+    - N3 (enrijecedores em X): duas barras por X no plano das barras extremas, cada uma com as pernas X_PERNA soldadas
+      por dentro das barras e a diagonal vencendo X_ALTURA; as duas do X a φ do plano uma da outra (não se cruzam);
+      soldas = contato declarado.
+    Hospedeiros: o fuste (−L a 0) e o bloco fictício acima do fundo do bloco, para o arranque."""
+    d = dados
+    cm = 0.01
+    n, phi_l, phi_t = int(d["n_barras"]), float(d["phi_l"]), float(d["phi_t"])
+    r_bar, r_est, r_ponta = d["r_bar"] * cm, d["r_est"] * cm, d["r_ponta"] * cm
+    comp, arr, cone, s = d["comp"] * cm, d["arranque"] * cm, d["cone"] * cm, d["s"] * cm
+    aco = d["aco"]
+    fase = -math.pi / 2.0
+    m_lados = max(n, 1) * LADOS_POR_VAO
+    angs = [fase + 2.0 * math.pi * i / n for i in range(n)]
+    barras, contatos = [], set()
+    cont: dict = {}
+
+    def nova(marca, pts, phi, **kw):
+        cont[marca] = cont.get(marca, 0) + 1
+        b = b3.Barra3D(f"N{marca}#{cont[marca]}", tuple(pts), bitola=phi, aco=aco if phi > 5.0 else "60A",
+                       marca=marca, elemento="estaca", **kw)
+        barras.append(b)
+        return b
+    longs = []
+    for a in angs:
+        c, sn = math.cos(a), math.sin(a)
+        pts = [(r_bar * c, r_bar * sn, arr), (r_bar * c, r_bar * sn, -(comp - cone))]
+        if cone > 0:
+            pts.append((r_ponta * c, r_ponta * sn, -comp))
+        longs.append(nova(2, pts, phi_l, uso="longitudinal", papel="longitudinal"))
+
+    def anel(marca, r, z, phi):
+        return nova(marca, [(x, y, z) for x, y in _poligono_fase(r, m_lados, fase)], phi, uso="estribo",
+                    fechada=True, papel="estribo")
+    for k in range(int(d["n_estribos"])):
+        anel(1, r_est, -k * s, phi_t)
+    # no cone as barras inclinam (tg α = (r_bar − r_ponta)/cone): o anel encosta nelas na perpendicular, a
+    # (r_est − r_bar)/cos α do eixo na horizontal (o FundaCalc mede na horizontal; diferença de décimos de mm)
+    cos_a = math.cos(math.atan2(r_bar - r_ponta, cone)) if cone > 0 else 1.0
+    for zc in d["z_cone"]:
+        t = min(max((zc * cm - (comp - cone)) / cone, 0.0), 1.0) if cone else 0.0
+        anel(5, r_bar - (r_bar - r_ponta) * t + (r_est - r_bar) / cos_a, -zc * cm, phi_t)
+    if cone > 0:
+        phi_a = float(d["phi_anel"])
+        anel(4, r_ponta - phi_l / 2000.0 - phi_a / 2000.0, -comp + 0.006, phi_a)
+    # enrijecedores: no plano das barras extremas em x (como a elevação), por dentro delas
+    xs = sorted(range(n), key=lambda i: math.cos(angs[i]))
+    ia, ib = xs[0], xs[-1]
+    ua = (math.cos(angs[ia]), math.sin(angs[ia]))
+    ub = (math.cos(angs[ib]), math.sin(angs[ib]))
+    rx = r_bar - phi_l / 1000.0                           # eixo a φl do eixo da barra, encostado por dentro
+    h, pe = d["x_altura"] * cm / 2.0, d["x_perna"] * cm
+    # normal ao plano do X (horizontal, perpendicular à corda entre as duas barras)
+    cx, cy = ub[0] - ua[0], ub[1] - ua[1]
+    nn = math.hypot(cx, cy) or 1.0
+    nx, ny = -cy / nn, cx / nn
+    for yx in d["y_x"]:
+        zm = arr - yx * cm
+        for sinal, (u0, u1) in ((1.0, (ua, ub)), (-1.0, (ub, ua))):
+            off = sinal * phi_l / 2000.0
+            p0 = (rx * u0[0] + off * nx, rx * u0[1] + off * ny)
+            p1 = (rx * u1[0] + off * nx, rx * u1[1] + off * ny)
+            x = nova(3, [(p0[0], p0[1], zm + h + pe), (p0[0], p0[1], zm + h), (p1[0], p1[1], zm - h),
+                         (p1[0], p1[1], zm - h - pe)], phi_l, uso="longitudinal", papel="longitudinal")
+            for lb in (longs[ia], longs[ib]):
+                contatos.add(frozenset((x.id, lb.id)))
+        # as duas barras do X se cruzam no meio, a φ uma da outra: encostadas (amarradas/soldadas)
+        contatos.add(frozenset((barras[-1].id, barras[-2].id)))
+    raio = d["d"] * cm / 2.0
+    hosp = [hp.Prisma("estaca", _poligono_fase(raio, m_lados, fase), d["L"] * cm, origem=(0.0, 0.0, -d["L"] * cm),
+                      cobrimento=d["cobrimento"] * cm, papel="fundacao")]
+    m = raio + FOLGA_FUNDACAO
+    hosp.append(hp.Prisma("bloco", ((-m, -m), (m, -m), (m, m), (-m, m)), arr + FOLGA_FUNDACAO,
+                          origem=(0.0, 0.0, 0.0), cobrimento=d["cobrimento"] * cm, papel="fundacao"))
+    return barras, hosp, contatos
+
+
+def _estaca(doc) -> Colocacao:
+    dados = (doc.aplicacao or {}).get("dados")
+    if dados is None:
+        raise ValueError("documento da estaca sem a geometria da armação (refaça o detalhe)")
+    barras, hosp, contatos = barras_estaca(dados)
+    marcas = _objetos_por_marca(doc)
+    grupos = {b.id: tuple(marcas.get(b.marca, ())) for b in barras}
+    return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="estaca")
+
+
+def _posicoes_laje(o, f, d, app) -> list:
+    """Posições (coordenada transversal, m) das barras de uma faixa de laje, como em `barras_laje`."""
+    ini, fim, s, n = f.faixa[0], f.faixa[1], float(f.faixa[2]), max(int(f.faixa[3]), 1)
+    eixo = 1 if d == "x" else 0
+    dist = (app.get("distribuicao_3d") or {}).get(o.id)
+    if dist is not None:
+        t0, t1 = float(dist[0][eixo]), float(dist[1][eixo])
+        return [t0 + (t1 - t0) * j / (n - 1) for j in range(n)] if n > 1 else [(t0 + t1) / 2.0]
+    lo, hi = sorted((float(ini[eixo]), float(fim[eixo])))
+    return [(lo + hi) / 2.0 + (j - (n - 1) / 2.0) * s for j in range(n)]
+
+
+def _defasar_na_viga_comum(itens, app, fora, positiva) -> tuple[dict, list]:
+    """Positivas de duas lajes contínuas que param depois da ancoragem dentro da viga comum (D-552, opção do Eng.
+    Rodrigo em 24/11/2026): onde as pontas das duas se sobrepõem no mesmo alinhamento, a barra da segunda laje
+    (na ordem dos ferros) desvia de lado até encostar na da primeira, (øa + øb)/2 entre eixos (camadas defasadas).
+    Devolve as posições deslocadas por ferro e os pares que se encostam ((ferro, índice), (ferro, índice))."""
+    if not positiva:
+        return {}, []
+    linhas = []                                         # (ferro, d, laje, z, intervalo ao longo, phi, posições)
+    for o, f, a, b, d, laje, _p in itens:
+        phi = float(f.bitola) / 1000.0
+        extra = 0.0 if d == laje["direcao_principal"] else fora.get(laje["id"], 0.0) / 1000.0
+        z = -laje["h"] + laje["cobrimento"] + extra + phi / 2.0
+        k = 0 if d == "x" else 1
+        linhas.append([o, d, laje["id"], z, tuple(sorted((a[k], b[k]))), phi, _posicoes_laje(o, f, d, app)])
+    deslocadas, encostos = {}, []
+    for i, la in enumerate(linhas):
+        for lb in linhas[i + 1:]:
+            if la[1] != lb[1] or la[2] == lb[2] or abs(la[3] - lb[3]) > (la[5] + lb[5]) / 2.0:
+                continue
+            if min(la[4][1], lb[4][1]) - max(la[4][0], lb[4][0]) <= 1e-9:      # as pontas não se sobrepõem
+                continue
+            dmin = (la[5] + lb[5]) / 2.0
+            for jb, tb in enumerate(lb[6]):
+                for ja, ta in enumerate(la[6]):
+                    if abs(tb - ta) < dmin - 1e-9:
+                        lb[6][jb] = ta + (dmin if tb >= ta else -dmin)
+                        encostos.append(((la[0].id, ja), (lb[0].id, jb)))
+                        break
+            deslocadas[lb[0].id] = lb[6]
+    return deslocadas, encostos
+
+
+def barras_laje(doc) -> tuple[list, list, set, dict]:
+    """Barras 3D, hospedeiros, contatos e grupos da planta de armação de lajes maciças (`aplicacoes.laje_desenho`,
+    positiva ou negativa), pelos ferros do documento (o que o editor mostra). Hipóteses da D-552:
+    - topo de todas as lajes em z = 0 (o nível da planta), x e y do modelo;
+    - positiva: a camada da direção principal (menor vão) embaixo, eixo a c + ø/2 do fundo, a outra apoiada nela
+      (c + ø_principal + ø/2), como o d1/d2 do dimensionamento; dobras para cima;
+    - negativa: a direção principal por cima, eixo a c + ø/2 do topo, a outra logo abaixo; dobras para baixo;
+    - a barra representativa (trecho reto = o maior trecho do ferro na planta, dobras rebatidas) se repete nas n
+      posições da faixa, a s uma da outra, centradas entre as faces da faixa desenhada;
+    - lajes nervuradas e treliçadas ficam de fora (fatia seguinte).
+    Hospedeiros: cada laje do eixo das vigas até a face de fora delas (largura da viga/2 além do eixo), na espessura."""
+    app = doc.aplicacao or {}
+    lajes = [l for l in app.get("lajes_3d") or () if l.get("tipo") == "maciça"]
+    if not lajes:
+        raise ValueError("planta de lajes sem a geometria para o 3D (refaça o desenho) ou sem laje maciça")
+    positiva = app.get("face") != "superior"
+    tol = 1e-6
+
+    def da_laje(m):
+        for l in lajes:
+            if l["x0"] - tol <= m[0] <= l["x1"] + tol and l["y0"] - tol <= m[1] <= l["y1"] + tol:
+                return l
+        return None
+    def no_vao(q, l):
+        v = l.get("vigas") or {}
+        return (l["x0"] + v.get("x0", 0.0) / 2.0 < q[0] < l["x1"] - v.get("x1", 0.0) / 2.0
+                and l["y0"] + v.get("y0", 0.0) / 2.0 < q[1] < l["y1"] - v.get("y1", 0.0) / 2.0)
+    itens = []
+    for o in doc.objetos:
+        f = o.ferro
+        if f is None or not getattr(f, "faixa", None) or len(f.pontos) < 2 or getattr(f, "so_relacao", False):
+            continue
+        pts = [tuple(map(float, p[:2])) for p in f.pontos]
+        k = max(range(len(pts) - 1), key=lambda i: math.dist(pts[i], pts[i + 1]))
+        a, b = pts[k], pts[k + 1]
+        d = "x" if abs(b[0] - a[0]) >= abs(b[1] - a[1]) else "y"
+        laje = da_laje(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))
+        if laje is None:
+            continue
+        pernas = (sum(math.dist(pts[i], pts[i + 1]) for i in range(k)),
+                  sum(math.dist(pts[i], pts[i + 1]) for i in range(k + 1, len(pts) - 1)))
+        itens.append((o, f, a, b, d, laje, pernas))
+    # bitola da camada de fora de cada laje (a da direção principal), para apoiar a outra nela
+    fora: dict = {}
+    for _o, f, _a, _b, d, laje, _p in itens:
+        if d == laje["direcao_principal"]:
+            fora[laje["id"]] = max(fora.get(laje["id"], 0.0), float(f.bitola))
+    deslocadas, encostos = _defasar_na_viga_comum(itens, app, fora, positiva)
+    barras, cont, primeira, segunda = [], {}, set(), set()
+    grupos: dict = {}
+    ids_por_ferro: dict = {}
+    for o, f, a, b, d, laje, pernas in itens:
+        phi = float(f.bitola) / 1000.0
+        h, c = laje["h"], laje["cobrimento"]
+        de_fora = d == laje["direcao_principal"]
+        extra = 0.0 if de_fora else fora.get(laje["id"], 0.0) / 1000.0
+        z = (-h + c + extra + phi / 2.0) if positiva else (-c - extra - phi / 2.0)
+        sobe = 1.0 if positiva else -1.0
+        ini, fim, s, n = f.faixa[0], f.faixa[1], float(f.faixa[2]), max(int(f.faixa[3]), 1)
+        eixo = 1 if d == "x" else 0                     # coordenada que muda de uma barra para a outra
+        dist = (app.get("distribuicao_3d") or {}).get(o.id)
+        if dist is not None:                            # a 1ª e a última barra da faixa (armação da laje)
+            t0, t1 = float(dist[0][eixo]), float(dist[1][eixo])
+            posicoes = [t0 + (t1 - t0) * j / (n - 1) for j in range(n)] if n > 1 else [(t0 + t1) / 2.0]
+        else:                                           # ferro editado: centradas entre as faces da faixa desenhada
+            lo, hi = sorted((float(ini[eixo]), float(fim[eixo])))
+            posicoes = [(lo + hi) / 2.0 + (j - (n - 1) / 2.0) * s for j in range(n)]
+        # a dobra (medida de fora a fora, h − 2c) no eixo: perna − ø, limitada ao cobrimento da outra face
+        topo_perna = -c - phi / 2.0
+        posicoes = deslocadas.get(o.id, posicoes)
+        for t in posicoes:
+
+            def em(p):
+                q = list(p)
+                q[eixo] = t
+                return q
+            pa, pb = em(a), em(b)
+            pts3 = [(pa[0], pa[1], z), (pb[0], pb[1], z)]
+            def ponta(perna, q):
+                zp = z + sobe * (perna - phi)
+                # positiva: a dobra fica na laje (no máximo até o cobrimento de cima); a negativa desce na viga e, no
+                # vão (fora das vigas), para no cobrimento de baixo da laje
+                if positiva:
+                    return min(zp, topo_perna)
+                return max(zp, -h + c + phi / 2.0) if no_vao(q, laje) else zp
+            if pernas[0] > 1e-6:
+                pts3.insert(0, (pa[0], pa[1], ponta(pernas[0], pa)))
+            if pernas[1] > 1e-6:
+                pts3.append((pb[0], pb[1], ponta(pernas[1], pb)))
+            cont[f.marca] = cont.get(f.marca, 0) + 1
+            bid = f"N{f.marca}#{cont[f.marca]}"
+            barras.append(b3.Barra3D(bid, tuple(pts3), bitola=float(f.bitola), aco=f.aco or "50A", marca=f.marca,
+                                     elemento=laje["nome"], uso="longitudinal", papel="longitudinal"))
+            (primeira if de_fora else segunda).add(f"N{f.marca}")
+            grupos[bid] = (o.id,)
+            ids_por_ferro.setdefault(o.id, []).append(bid)
+    contatos = contatos_de_malha(barras, primeira, segunda)
+    for (oa, ja), (ob, jb) in encostos:                # as duas positivas lado a lado na viga comum: encosto
+        ia, ib = ids_por_ferro.get(oa, []), ids_por_ferro.get(ob, [])
+        if ja < len(ia) and jb < len(ib):
+            contatos.add(frozenset((ia[ja], ib[jb])))
+    hosp = []
+    for l in lajes:
+        v = l.get("vigas") or {}
+        x0, x1 = l["x0"] - v.get("x0", 0.0) / 2.0, l["x1"] + v.get("x1", 0.0) / 2.0
+        y0, y1 = l["y0"] - v.get("y0", 0.0) / 2.0, l["y1"] + v.get("y1", 0.0) / 2.0
+        hosp.append(hp.Prisma(l["nome"], ((x0, y0), (x1, y0), (x1, y1), (x0, y1)), l["h"],
+                              origem=(0.0, 0.0, -l["h"]), cobrimento=l["cobrimento"], papel="laje"))
+        # as vigas de apoio (onde a dobra do negativo de borda desce), na altura delas, ao longo do lado
+        for lado, hv in (l.get("alturas_vigas") or {}).items():
+            bv = v.get(lado, 0.0)
+            if bv <= 0 or hv <= l["h"] + 1e-9:
+                continue
+            if lado in ("x0", "x1"):
+                xc = l[lado]
+                ret = ((xc - bv / 2, y0), (xc + bv / 2, y0), (xc + bv / 2, y1), (xc - bv / 2, y1))
+            else:
+                yc = l[lado]
+                ret = ((x0, yc - bv / 2), (x1, yc - bv / 2), (x1, yc + bv / 2), (x0, yc + bv / 2))
+            hosp.append(hp.Prisma(f"{l['nome']}-viga-{lado}", ret, hv, origem=(0.0, 0.0, -hv),
+                                  cobrimento=l["cobrimento"], papel="viga"))
+    return barras, hosp, contatos, grupos
+
+
+def _laje(doc) -> Colocacao:
+    barras, hosp, contatos, grupos = barras_laje(doc)
+    return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="laje")
+
 APLICACOES = {"viga": _viga, "sapata": _sapata, "alavanca": _alavanca, "bloco": _bloco, "muro": _muro, "pilar": _pilar,
-              "pilar_lance": _pilar_lance}
+              "pilar_lance": _pilar_lance, "estaca": _estaca,
+              "laje": _laje}
 
 
 REALISTA = ("sapata", "alavanca", "muro", "pilar", "bloco")

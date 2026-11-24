@@ -66,10 +66,17 @@ def cobrimento_da_laje(edificio) -> float:
                               controle_rigoroso=edificio.controle_rigoroso).valor / 1000.0
 
 
+def _bitolas(projeto, edificio, chave, pavimento=None) -> tuple[float, ...]:
+    """Bitolas do critério de lajes restritas às disponíveis do escritório (`ferros.filtrar`, otimização item 6)."""
+    from estructo.desenho import ferros
+    return ferros.filtrar(tuple(float(b) for b in _crit(projeto, edificio, chave, pavimento)),
+                          ferros.bitolas_disponiveis(projeto, edificio.norma))
+
+
 def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
     return dm.ParametrosLaje(
         fck=float(edificio.fck_do_pavimento(pavimento)), cobrimento=cobrimento_da_laje(edificio),
-        bitolas=tuple(float(b) for b in _crit(projeto, edificio, "lajes_bitolas", pavimento.id)),
+        bitolas=_bitolas(projeto, edificio, "lajes_bitolas", pavimento.id),
         espacamento_minimo=float(_crit(projeto, edificio, "lajes_espacamento_minimo", pavimento.id)),
         negativo_de_borda=bool(_crit(projeto, edificio, "lajes_negativo_de_borda", pavimento.id)),
         faixas_economia_minima=float(_crit(projeto, edificio, "lajes_faixas_economia_minima", pavimento.id)),
@@ -98,9 +105,9 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     demais = str(_crit(projeto, edificio, "lajes_faixas_demais", pav.id))
     dobra_viga = round(float(_crit(projeto, edificio, "lajes_negativo_dobra_viga", pav.id)) * 100)
     trelicas = tuple(str(t) for t in _crit(projeto, edificio, "lajes_trelicas", pav.id))
-    adicionais = tuple(float(b) for b in _crit(projeto, edificio, "lajes_trelicada_bitolas_adicional", pav.id))
+    adicionais = _bitolas(projeto, edificio, "lajes_trelicada_bitolas_adicional", pav.id)
     tela = str(_crit(projeto, edificio, "lajes_trelicada_tela", pav.id))
-    nervuradas = (tuple(float(b) for b in _crit(projeto, edificio, "lajes_nervurada_bitolas", pav.id)),
+    nervuradas = (_bitolas(projeto, edificio, "lajes_nervurada_bitolas", pav.id),
                   int(round(float(_crit(projeto, edificio, "lajes_nervurada_barras_por_nervura", pav.id)))),
                   float(_crit(projeto, edificio, "lajes_nervurada_mesa_intereixo", pav.id)),
                   str(_crit(projeto, edificio, "lajes_nervurada_tela", pav.id)))

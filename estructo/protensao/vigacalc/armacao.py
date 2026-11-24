@@ -13,6 +13,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from estructo.concreto import ancoragem as anc
+
 
 INFERIOR, SUPERIOR, PELE, ESTRIBO = "inferior", "superior", "pele", "estribo"
 DOBRADA = "dobrada"
@@ -295,8 +297,7 @@ def boa_aderencia(y_barra: float, h: float) -> bool:
 def fbd(fctm_mpa: float, gama_c: float, eta1: float, boa: bool, phi: float) -> float:
     """fbd = η1·η2·η3·fctd (9.3.2.1), em kN/cm²."""
     eta2 = 1.0 if boa else 0.7
-    eta3 = 1.0 if phi < 32.0 else (132.0 - phi) / 100.0
-    return eta1 * eta2 * eta3 * 0.7 * fctm_mpa / gama_c / 10.0
+    return eta1 * eta2 * anc.eta3(phi) * 0.7 * fctm_mpa / gama_c / 10.0
 
 
 def pino(phi: float, aco: str = "CA-50") -> float:

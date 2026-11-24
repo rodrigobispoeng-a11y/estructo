@@ -35,6 +35,8 @@ D_SECAO = 40.0         # diâmetro da seção transversal desenhada (mm de papel
 ARRANQUE_PHI = 40      # arranque para o bloco: 40·φl
 X_ALTURA = 80.0        # cm: altura vencida pela diagonal do enrijecedor
 X_PERNA = 20.0         # cm: pernas do enrijecedor soldadas nas barras
+X_L_MIN = 400.0        # cm: estaca mais curta que isso fica sem enrijecedor em X (regra do escritório, Eng.
+                       # Rodrigo em 24/11/2026)
 CONE = 100.0          # cm: cone (afunilamento) da ponta da armadura (hélice contínua)
 PHI_ANEL = 8.0         # mm: estribo final N4 (anel na ponta do cone)
 COTA = "FUNDACALC"     # estilo de cota
@@ -122,7 +124,7 @@ def detalhe(res: calc.Resultado, ra: arm.ResultadoArmadura) -> Detalhe:
     r_ponta = round(0.6 * r_bar, 1)
     n_est = int((comp - cone) // a.s_cm) + 1 if a.s_cm > 0 else 0  # fora do bloco
     c_est = round(2 * math.pi * r_est)
-    n_x = 0 if comp < 150 else max(1 if comp < 300 else 2, round(comp / 450))
+    n_x = 0 if comp < 150 or L < X_L_MIN else max(1 if comp < 300 else 2, round(comp / 450))
     c_x = round(2 * X_PERNA + math.hypot(X_ALTURA, 2 * r_bar))
     util, vao = total - cone, X_ALTURA + 2 * X_PERNA
     lo, hi = arranque + 50 + vao / 2, util - vao / 2

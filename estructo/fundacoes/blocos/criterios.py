@@ -7,7 +7,7 @@ tipos de critério do P.8a.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from estructo import criterios as cr
 
@@ -34,6 +34,7 @@ class ParametrosBlocos:
     folgas_3d: bool = True              # D-384: folgas do detalhe (Eng. Rodrigo, 23/11/2026: ligada como padrão)
     tg_altura: float = 0.57             # D-247: tg θ alvo das bielas na altura automática (provisório)
     estacas_bloco_maior: float = 4.0    # D-253: acima disto, desenho de bloco maior (pranchas 006/007)
+    bitolas_disponiveis: tuple | None = None   # bitolas do escritório (P.8a; otimização, item 6); None = todas
 
     def reacoes(self):
         """Função de reações do critério (assinatura `f(bloco, carga)`)."""
@@ -69,6 +70,13 @@ class ParametrosBlocos:
         return dict(fracao_distribuicao=self.fracao_distribuicao, consumo_cimento=self.consumo_cimento,
                     phi_pele=self.phi_pele, wk_pele=self.wk_pele)
 
+    def armacao(self):
+        """`armacao.Parametros` com as bitolas do motor restritas às disponíveis do escritório (otimização, item 6)."""
+        from estructo.desenho import ferros
+        from estructo.fundacoes.blocos import armacao as ar
+        base = ar.Parametros(folgas_3d=bool(self.folgas_3d))
+        return replace(base, bitolas=ferros.filtrar(base.bitolas, self.bitolas_disponiveis))
+
     def ancoragem(self) -> dict:
         """Argumentos de `nos.verificar` (bitola do tirante, mm)."""
         return dict(phi_tirante=self.phi_tirante)
@@ -91,4 +99,5 @@ def parametros(sobrescritas=(), norma: str = "NBR 6118:2023", edificio: str | No
     """Valores efetivos para um bloco (`elemento` = id do bloco)."""
     v = {campo: cr.valor_efetivo(chave, sobrescritas, norma, edificio=edificio, elemento=elemento).valor
          for campo, chave in _CAMPOS.items()}
+    v["bitolas_disponiveis"] = tuple(float(b) for b in cr.valor_efetivo("bitolas_disponiveis", sobrescritas, norma).valor)
     return ParametrosBlocos(**v)

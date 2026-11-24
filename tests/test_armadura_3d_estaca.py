@@ -59,10 +59,20 @@ def test_estaca_sem_conflito_grave(e40):
 
 def test_estaca_curta_mostra_os_achados_do_detalhe():
     """ø30 com 3 m (armadura integral até a ponta): o 3D acusa, sem esconder, o que vem do detalhe do FundaCalc: as
-    barras chegam à ponta da estaca (C3 no fundo) e os dois X (centros a 150 e 180 cm, 120 cm de altura cada) se
-    sobrepõem (C1 N3 × N3)."""
+    barras chegam à ponta da estaca (C3 no fundo). Sem reforço em X: estaca com menos de 4 m não leva enrijecedor
+    (Eng. Rodrigo, 24/11/2026)."""
     doc, _res, _ra = de.documento(de.Estaca(0.30, 3.0))
     c = co.do_documento(doc)
+    assert not [b for b in c.barras if b.marca == 3]
     occ = [o for o in oc.verificar(c.barras, c.hospedeiros, c.contatos) if o.severidade != "leve"]
     tipos = {(o.classe, tuple(sorted(i.split("#")[0] for i in o.ids))) for o in occ}
-    assert tipos == {("C3", ("N2", "estaca")), ("C3", ("N4", "estaca")), ("C1", ("N3", "N3"))}
+    assert tipos == {("C3", ("N2", "estaca")), ("C3", ("N4", "estaca"))}
+
+
+@pytest.mark.parametrize("comprimento,tem_x", [(3.99, False), (4.0, True)])
+def test_reforco_em_x_so_a_partir_de_4_m(comprimento, tem_x):
+    """Regra do escritório (Eng. Rodrigo, 24/11/2026): estaca com menos de 4 m não leva o enrijecedor em X (N3)."""
+    from estructo.fundacoes.estacas.fundacalc import dxf_armadura as dx
+    _doc, res, ra = de.documento(de.Estaca(0.30, comprimento))
+    assert (dx.detalhe(res, ra).n_x > 0) is tem_x
+    assert any(p.pos == "3" for p in dx.posicoes(res, ra)) is tem_x

@@ -222,8 +222,10 @@ class JanelaSapataDoModelo(QWidget):
                 self.faixa_estado.definir(FALHA, f"Sem resultado: {str(erro).rstrip('.')}.")
             return False
         self.erro.setText("\n".join(f"⚠ {a}" for a in avisos))
+        # revisão de 23/11/2026 (item 1 da fila de otimização): pelo motor do SapataCalc, o mesmo do processamento
+        # global e do detalhe (antes a isolada caía no porte P.6i3d e podia mostrar outra armadura)
         r = sk.calcular_sapata(self.edificio, self.pavimento_id, self.sapata, sc.combinacoes_dos_casos(combs, casos),
-                               self.gama_c, self.gama_reaterro)
+                               self.gama_c, self.gama_reaterro, pelo_motor=True)
         self.resultado = r
         self._mostrar(r)
         self.calculado.emit(r)

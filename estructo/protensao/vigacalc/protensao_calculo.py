@@ -74,10 +74,14 @@ class ErroProtensao(ValueError):
 
 def fctm(fck: float) -> float:
     """fct,m (MPa) de 8.2.5, também para o fckj do ato abaixo de 20 MPa (antes o app usava o
-    fctm de 20 MPa para qualquer fckj menor, o que superestimava o limite de tração do ato)."""
+    fctm de 20 MPa para qualquer fckj menor, o que superestimava o limite de tração do ato).
+
+    D-570 (decidida pelo Eng. Rodrigo em 23/11/2026: «use a da NBR 6118:2023»): acima de 50 MPa,
+    fct,m = 2,12·ln[1 + 0,1·(fck + 8)] (NBR 6118:2023, 8.2.5), a mesma de `flexao.concreto` e de
+    `normas.materiais_6118`; o app trazia 2,12·ln(1 + 0,11·fck), a fórmula da edição de 2014."""
     if fck <= 50.0:
         return 0.3 * fck ** (2.0 / 3.0)
-    return 2.12 * math.log(1.0 + 0.11 * fck)
+    return 2.12 * math.log(1.0 + 0.1 * (fck + 8.0))
 
 
 def _interp_tab(xs, ys, x):

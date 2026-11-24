@@ -64,10 +64,14 @@ def test_calculadora_calcula_e_mantem_os_esforcos(qtbot):
     c.h0.setValue(0.5)
     assert c.aplicar()
     assert c.calculo.calcular()
+    # revisão de 23/11/2026 (item 1 da fila de otimização; troca do valor esperado autorizada pelo Eng. Rodrigo): a
+    # calculadora usa o motor do SapataCalc, o mesmo do detalhe. O momento confere com o mesmo oráculo (CEB-70, S1 a
+    # 0,15·bx da face); a armadura sai pela regra de bitola do SapataCalc (As,mín 15 cm² → 13 Ø 12,5), não mais
+    # 20 Ø 10 do porte P.6i3d (que segue testado em test_modelo_provisorio_e_o_calculo_da_sapata_lancada)
     arr, _comb = c.resultado.armadura["x"]
-    assert arr.n == 20
-    elu = next(e for e in c.resultado.elu if e.flexao is not None)
-    assert elu.flexao.secoes[0].M == pytest.approx(250 * 2 * 0.86 ** 2 / 2, rel=1e-6)
+    assert (arr.n, arr.phi) == (13, pytest.approx(12.5))
+    res = next(x for x in c.resultado.motor["analise"]["results"] if x.get("case") == _comb)   # a que governa
+    assert res["design"]["armaduras"]["inferior_x"]["Md"] == pytest.approx(250 * 2 * 0.86 ** 2 / 2, rel=1e-4)
     casos = c.calculo.casos()                      # o esforço digitado continua lá depois do Aplicar
     assert casos[0].esforcos[si.PILAR].N == pytest.approx(1000.0 / 1.4)
 
@@ -98,7 +102,7 @@ def test_editor_recebe_a_malha_do_calculo(qtbot):
     c = CalculadoraSapata(esforcos={"G": Esforcos(N=1000.0 / 1.4)})
     qtbot.addWidget(c)
     j = c.abrir_editor()
-    assert j is not None and "malha inferior do cálculo" in j.windowTitle()
+    assert j is not None and "armaduras do SapataCalc" in j.windowTitle()     # motor único (revisão de 23/11/2026)
     j.close()
 
 

@@ -1906,14 +1906,23 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
 ERROS_QUE_NAO_RECUSAM = ("C-04:", "C-05:", "C-08:", "C-09:", "C-10:", "C-11:")   # K.10f: escadas
 
 
-def _erros(projeto) -> Counter:
+def _erros(projeto, documentos: bool = True) -> Counter:
     """Erros contados pela chave estável (IDs, quando o problema tem; senão a mensagem). O caminho tem índices, que
-    mudam ao apagar; a mensagem com o nome mudaria ao renomear (revisão de 10/11/2026, m1)."""
+    mudam ao apagar; a mensagem com o nome mudaria ao renomear (revisão de 10/11/2026, m1). `documentos`: ver
+    `mexe_em_documento`."""
     from estructo.modelo import ERRO, validar
-    erros = [p for p in validar(projeto) if p.severidade == ERRO and not p.chave.startswith(ERROS_QUE_NAO_RECUSAM)]
+    erros = [p for p in validar(projeto, documentos)
+             if p.severidade == ERRO and not p.chave.startswith(ERROS_QUE_NAO_RECUSAM)]
     contagem = Counter(p.chave or p.mensagem for p in erros)
     contagem.mensagens = {p.chave or p.mensagem: p.mensagem for p in erros}   # para o texto da recusa
     return contagem
+
+
+def mexe_em_documento(dif: Diferenca) -> bool:
+    """Revisão de 23/11/2026 (item 2 da fila de otimização): a diferença cria, altera ou apaga documento de desenho?
+    Se não, a conferência interna dos documentos (que só depende de cada documento) dá o mesmo antes e depois e fica
+    fora da recusa do comando; as relações entre vistas e documentos continuam conferidas sempre."""
+    return any(e.tipo == "DocumentoDesenho" for e in (*dif.criados, *dif.alterados, *dif.apagados))
 
 
 def _estado(edificio, ident: str):
@@ -2015,10 +2024,11 @@ class Historico:
             localizar(edificio, e.id)
         instantaneo = _instantaneo(edificio)
         estado_antes = {i: _estado(edificio, i) for i in _ids_da(dif)}
+        docs = mexe_em_documento(dif)
         try:
-            antes = _erros(self.projeto)
+            antes = _erros(self.projeto, docs)
             aplicar(edificio, dif)
-            depois = _erros(self.projeto)
+            depois = _erros(self.projeto, docs)
             novos = sorted(depois.mensagens[k] for k in (depois - antes).elements())
         except Exception as erro:  # noqa: BLE001 (rollback de qualquer falha)
             _restaurar(edificio, instantaneo)
@@ -2092,10 +2102,11 @@ class Historico:
                 raise ComandoRecusado(f"“{dif.descricao}” mexe em elementos alterados depois em outro pavimento; "
                                       "desfaça lá primeiro")
             instantaneo = _instantaneo(edificio)
-            erros_antes = _erros(self.projeto)
+            docs = mexe_em_documento(dif)
+            erros_antes = _erros(self.projeto, docs)
             try:
                 reverter(edificio, dif) if desfazendo else aplicar(edificio, dif)
-                erros_depois = _erros(self.projeto)
+                erros_depois = _erros(self.projeto, docs)
             except Exception as erro:  # noqa: BLE001 (rollback de qualquer falha)
                 _restaurar(edificio, instantaneo)
                 raise ComandoRecusado(f"“{dif.descricao}” não volta ({type(erro).__name__}: {erro})") from erro

@@ -566,3 +566,40 @@ def test_grampos_seguem_as_barras_na_rampa():
     assert andadas == {2.5725, 2.6475, 2.7225, 2.8725}
     assert len(andadas) <= arm.engarrafamentos[0].camadas_na_rampa
     assert _graves(col) == []
+
+
+def _dados(ls, arm):
+    return pdz.dados_da_aplicacao("P2", ls, arm, [la.arranjo for la in ls], nivel_base="FUN", cobrimento=0.025,
+                                  aco="CA-50", aco_estribo="CA-60", embutimento_arranque=0.35)
+
+
+def test_estribos_dentro_da_fundacao_ficam_abaixo_do_nivel():
+    """D-420 no 3D (Eng. Rodrigo, 24/11/2026: o 3D de 8 pilares do edifício-modelo não abria). O P2 de cima com
+    arranque de 35 cm de embutimento e os estribos dentro da fundação: ⌊35/15⌋ = 2, somados na quantidade do lance
+    (26 + 2 = 28) e não nos grampos (52). O documento grava os 2; no 3D ficam abaixo do nível da base, no passo do
+    lance, a partir da 1ª camada: 0,0275 − 0,15 = −0,1225 e −0,2725 (acima do pé do arranque, −0,35); as 26 do lance
+    como antes, de 0,0275 a cada 0,1498, e os grampos só nelas."""
+    ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, 8, 12.5, 5.0, 0.15, arranjo=(2, 4))]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, embutimento_arranque=0.35,
+                         estribos_fundacao=True)
+    assert arm.estribos_fundacao == 2
+    assert [p.quantidades[0] for p in arm.posicoes if p.tipo in ("estribo", "grampo")] == [28, 52]
+    dados = json.loads(json.dumps(_dados(ls, arm)))               # como o documento do modelo grava (pilar_detalhe)
+    assert pdz.de_dados(dados)["armacao"].estribos_fundacao == 2
+    barras = co.barras_pilar(pdz.de_dados(dados))[0]
+    marca = next(p.numero for p in arm.posicoes if p.tipo == "estribo")
+    est = sorted((x for x in barras if x.marca == marca and _anel(x)), key=lambda x: x.pontos[0][2])
+    gr = [x for x in barras if x.papel == "estribo" and not _anel(x)]
+    assert [x.pontos[0][2] for x in est[:3]] == pytest.approx([-0.2725, -0.1225, 0.0275])
+    assert [x.pontos[0][2] for x in est[2:]] == pytest.approx([0.0275 + 0.1498 * k for k in range(26)])
+    assert len(gr) == 52 and min(x.pontos[0][2] for x in gr) > 0.0
+
+
+def test_documento_antigo_sem_estribos_da_fundacao_refaz_a_conta():
+    """Documento gravado antes de 24/11/2026 (sem a chave): com arranque, ⌊embutimento/s⌋ como o modelo faz."""
+    ls = [ar.LanceArmacao("L1", 0.0, 3.00, 0.30, 0.60, 8, 12.5, 5.0, 0.15, arranjo=(2, 4))]
+    arm = ar.armar_pilar(ls, fck=25.0, cobrimento=0.025, prolongamento_topo=0.80, embutimento_arranque=0.35,
+                         estribos_fundacao=True)
+    dados = json.loads(json.dumps(_dados(ls, arm)))
+    del dados["armacao"]["estribos_fundacao"]
+    assert pdz.de_dados(dados)["armacao"].estribos_fundacao == 2

@@ -1147,6 +1147,11 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
                 encostos.append((b_l.id, i + 1, par[k]))
         # estribos e grampos
         p_est, q_est = posicao("estribo", la.nivel)
+        # D-420: os estribos ao longo do arranque, dentro da fundação, já estão somados na quantidade do 1º lance; no
+        # 3D ficam abaixo do nível da base, no espaçamento do lance (os grampos só com `grampos_fundacao`, TQS)
+        q_fund = (getattr(arm, "estribos_fundacao", 0) or 0) if i == 0 and getattr(arm, "embutimento_arranque",
+                                                                                    None) is not None else 0
+        q_est -= q_fund
         a = c + phi_t / 2.0
         topo = fim if ultimo else la.cota_topo
         e_pe = emendas.get(la.nivel)
@@ -1185,7 +1190,8 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
         por_medida = {}
         for p_g, q_g in grampos:
             por_medida[round(p_g.medidas_cm[0], 1)] = p_g
-            if q_g != q_est * sum(1 for m in ([la.h - 2 * c] * len(em_pe) + [la.b - 2 * c] * len(deit))
+            n_cam = q_est + (q_fund if getattr(arm, "grampos_fundacao", False) else 0)
+            if q_g != n_cam * sum(1 for m in ([la.h - 2 * c] * len(em_pe) + [la.b - 2 * c] * len(deit))
                                   if abs(m * 100.0 - p_g.medidas_cm[0]) < 0.06):
                 raise ValueError(f"grampos do lance {la.nivel} diferentes da armação")
         lado = (phi_l + phi_t) / 2.0
@@ -1223,9 +1229,13 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
             pino_est = max(pino_minimo(la.estribo_mm, _ae, "estribo") or 0.0, _canto)
         else:
             pino_est = None
-        for z in zs:
+        zs_fund = [la.cota_base + a - k * la.s_estribo for k in range(1, q_fund + 1)]
+        com_grampo = set(zs) | (set(zs_fund) if getattr(arm, "grampos_fundacao", False) else set())
+        for z in sorted(zs_fund) + list(zs):
             est = nova(p_est, tuple((u, v, z) for u, v in contorno_est), aco_t, hid, uso="estribo",
                        fechada=True, papel="estribo", pino=pino_est)
+            if z not in com_grampo:
+                continue
             for v in em_pe:                       # por cima do estribo; os deitados por baixo: não se cruzam (D-388)
                 zg = z + phi_t
                 p_g = por_medida[round((la.h - 2 * c) * 100.0, 1)]
@@ -1739,6 +1749,10 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
     Hospedeiros: cada laje do eixo das vigas até a face de fora delas (largura da viga/2 além do eixo), na espessura."""
     app = doc.aplicacao or {}
     lajes = [l for l in app.get("lajes_3d") or () if l.get("tipo") == "maciça" or l.get("capa")]
+    if not lajes and app.get("formato"):
+        # tabela ou detalhe genérico (tela, fabricação, enchimento): os ferros estão nas plantas de armação
+        raise ValueError("este detalhe não tem planta de armação: a tela e os ferros aparecem no 3D da armadura "
+                         "positiva ou negativa das lajes")
     if not lajes:
         raise ValueError("planta de lajes sem a geometria para o 3D (refaça o desenho)")
     positiva = app.get("face") != "superior"

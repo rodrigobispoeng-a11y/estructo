@@ -1,4 +1,4 @@
-# 24/11/2026 02h15 UTC — T.5N2 Armadura do TQS na viga importada
+## 24/11/2026 02h15 UTC — T.5N2 Armadura do TQS na viga importada
 
 - `estructo/tqs/armadura_vigas.py`: `mapa_de_vigas` (NOMVIG.DAT → DWG), `ler_viga`, `dados_da_viga` (forma gravável) e
   `armacao_importada` (barras, estribos por faixa, grampos de ancoragem, com os números de posição do TQS). Origem da

@@ -55,6 +55,14 @@ def pavimento_dos_elementos(edificio, ids) -> str | None:
     return None
 
 
+def _para_frente(janela) -> None:
+    """Traz a janela para a frente e lhe dá o foco: restaura se estiver minimizada, sobe acima das irmãs e ativa."""
+    if janela.isMinimized():
+        janela.showNormal()
+    janela.raise_()
+    janela.activateWindow()
+
+
 class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
     TITULO_CONFIRMAR = "Detalhe do elemento"
 
@@ -333,7 +341,7 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         from estructo.colisao import colocacao as co
         from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
         if self.janela_3d is not None and self.janela_3d.isVisible():
-            self.janela_3d.raise_()
+            _para_frente(self.janela_3d)
             return self.janela_3d
         try:
             self.colocacao = co.do_documento(self.vista.doc)
@@ -355,6 +363,9 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         j.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.janela_3d = j
         j.show()
+        # Eng. Rodrigo, 24/11/2026 («ao abrir a janela com o 3D ela fica atrás de outras janelas»): a montagem do 3D
+        # leva alguns segundos e o Windows não deixa uma janela nova roubar o foco; o show() sozinho a deixava atrás
+        _para_frente(j)
         self._selecao_para_3d(list(self.vista.selecionados))
         return j
 

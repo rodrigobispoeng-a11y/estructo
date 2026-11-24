@@ -1826,6 +1826,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [ ] T.1b Edifício completo (D-523): viga de seção variável inteira com a seção por trecho na planta, trecho nulo,
     espelho real da escada, apoio do pilar que nasce, viga fictícia (FIC/PF), PAX conferido no E3D, pilar em sapata de planta
     intermediária no solo com a HFUN (decisão de 23/11). Os dois edifícios entram sem erros
+  - [x] T.1c (24/11/2026) Blocos de fundação do TQS (`FUNDACAO` do LDF) viram `BlocoEstacas`: contorno, altura, DFS,
+    estacas do catálogo com o número, o diâmetro e o espaçamento do TQS (D-527). Os 12 blocos do Mod-Padrão entram
 - [ ] T.2 Fôrmas pelo DXF (reserva e conferência): leitor da planta de fôrmas pelas camadas do `LAYERST.DAT` de fôrmas
   e pelas etiquetas (`V12 15×50`, `P5 20×60`, laje e espessura); pilares (contorno e nome, reaproveitando o
   reconhecimento do CalcPunc `importacao_tqs/`), vigas (faces paralelas e etiqueta), lajes (região fechada e etiqueta),
@@ -1843,8 +1845,14 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     linhas do ferro; conferido nas 10 vigas do Mod-Padrão e contra as capturas da V1 e da V8
   - [x] T.5N2 Posições lidas viram a armação da viga importada (`tqs.armadura_vigas`, `Viga.armadura_tqs`), com os
     números do TQS, no lugar da armação calculada; opção na janela «Importar do TQS» (pasta VIGAS, NOMVIG.DAT)
-  - [ ] T.5N2b Trava «importado do TQS» no editor de armaduras e conferência lado a lado com a armação calculada
-  - [ ] T.5N3 Pilares, sapatas, blocos e lajes pelo mesmo leitor
+  - [x] T.5N2b Trava «importado do TQS» no editor de armaduras, com «Liberar armadura do TQS» (24/11/2026)
+  - [ ] T.5N2c Conferência lado a lado da armadura do TQS com a armação calculada pelo Estructo
+  - [x] T.5N3a Pilares pelo desenho do TQS (`<edifício>\PILAR`, NUMPIL.DAT; estribo e grampo poligonais, faixas por lance; D-525)
+  - [ ] T.5N3b Blocos e sapatas pelo mesmo leitor (`FUNDAC`, NOMBLOF.DAT)
+    - [x] T.5N3b1 Blocos de 2 estacas nas famílias do arranjo da prancha 007 (anel, tirante, superior, estribos; 24/11)
+    - [x] T.5N3b2 Blocos de 3 estacas (malhas C=VAR, tirantes nos lados, cinta em anel) e de 4 em grade (pele, tirantes e gaiolas); D-528
+  - [x] T.5N3c Lajes pelo mesmo leitor (ARP/ARN da planta; vertical numerada depois da horizontal, D-526)
+  - [ ] T.5N3d Trava «importado do TQS» também no editor do pilar
 - [ ] T.5 Leitor de armadura do DXF de elemento: chamadas (TEXTs separados, `quantidade N<marca> ø <bitola> [C/<esp>]
   C=<comp>`), polilinhas das barras rebatidas e medidas dos trechos, faixas de estribos e seções; chamada ligada à barra
   por proximidade e pela soma dos trechos igual ao `C=`; saída em lista de posições com grau de confiança. Perfis de

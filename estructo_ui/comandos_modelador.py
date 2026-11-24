@@ -761,9 +761,10 @@ def resumo_importacao(edificio, avisos: list[str]) -> list[tuple[str, str]]:
         cargas = (sum(len(v.cargas) for v in p.vigas) + sum(len(lj.cargas) + len(lj.cargas_lineares) for lj in p.lajes)
                   + len(p.cargas_pontuais))
         rep = f" × {p.repeticoes}" if p.repeticoes > 1 else ""
+        blocos = f", {len(p.blocos)} blocos" if p.blocos else ""        # T.1c
         linhas.append((f"{p.nome} ({p.tipo}, cota {p.cota:.2f} m, altura {p.altura:.2f} m{rep})",
                        f"{len(p.vigas)} vigas, {len(p.lajes)} lajes, {len(p.escadas)} escadas, {pilares} pilares "
-                       f"nascendo, {cargas} cargas"))
+                       f"nascendo{blocos}, {cargas} cargas"))
     linhas.append(("Total", f"{len(edificio.pilares)} pilares"))
     linhas += [(f"Aviso {k}", a) for k, a in enumerate(avisos, start=1)]
     return linhas

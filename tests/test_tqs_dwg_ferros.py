@@ -28,12 +28,14 @@ def _textos(base, pontos):
 
 
 def _ferro(posicao, tipo, quantidade, mult, bitola, reto=0.0, dobras=(0.0, 0.0), baixo=False,
-           secao=(0.0, 0.0), grampo=None, faixas=(), linhas=((0.0, 0.0),)):
-    b = bytearray(0x1BC)
+           secao=(0.0, 0.0), grampo=None, faixas=(), linhas=((0.0, 0.0),), variaveis=(), desl=0, esp=0.0,
+           angulo=0.0, faixas_xy=()):
+    b = bytearray(0x1BC + desl)
     struct.pack_into("<i", b, 0x48, 2)
     struct.pack_into("<i", b, 0x4C, 99)  # ordem de criação, não é a posição
     struct.pack_into("<iiii", b, 0x50, tipo, posicao, quantidade, mult)
     struct.pack_into("<d", b, 0x60, bitola)
+    struct.pack_into("<d", b, 0x68, esp)
     struct.pack_into("<i", b, 0x90, 1 if baixo else 0)
     struct.pack_into("<3d", b, 0x94, reto, dobras[0], 0.0)
     struct.pack_into("<d", b, 0xA4, dobras[1])
@@ -43,19 +45,22 @@ def _ferro(posicao, tipo, quantidade, mult, bitola, reto=0.0, dobras=(0.0, 0.0),
         struct.pack_into("<i", b, 0x178, 1)
         struct.pack_into("<d", b, 0x17C, grampo[0])
         struct.pack_into("<d", b, 0x184, grampo[1])
-    struct.pack_into("<ii", b, 0x1A8, 0x1B4, 4)
-    b += struct.pack("<i", len(faixas))
-    for x1, x2, y, esp in faixas:
+    struct.pack_into("<ii", b, 0x1A8 + desl, 0x1B4 + desl, 4)   # desl: texto próprio do ferro antes (ARN0003V N6)
+    struct.pack_into("<i", b, 0x1B8 + desl, len(variaveis))
+    b = b[:0x1BC + desl] + b"".join(struct.pack("<d", c) for c in variaveis)
+    todas = [(x1, y, x2, y, e) for x1, x2, y, e in faixas] + list(faixas_xy)
+    b += struct.pack("<i", len(todas))
+    for x1, y1, x2, y2, e in todas:
         q = len(b)
-        corpo = struct.pack("<6d", x1, y, x2, y, x1, y + 26)
-        corpo += _textos(q + 8 + 48, [(x1 + 99, y + 28, 0.2, 0.0)])
+        corpo = struct.pack("<6d", x1, y1, x2, y2, x1, y1 + 26)
+        corpo += _textos(q + 8 + 48, [(x1 + 99, y1 + 28, 0.2, 0.0)])
         corpo += b"\0" * (0x134 - 8 - len(corpo))
-        corpo += struct.pack("<d", esp) + b"\0" * 0x40
+        corpo += struct.pack("<d", e) + b"\0" * 0x80          # 0x88 antes do fim, como no DWG do TQS
         b += _reg(q + 8 + len(corpo), 156) + corpo
     b += struct.pack("<i", len(linhas))
     for x, y in linhas:
         q = len(b)
-        b += _reg(q + 76, 68) + struct.pack("<5d", x, y, 0.0, 0.0, 1.0) + b"\0" * 28
+        b += _reg(q + 76, 68) + struct.pack("<5d", x, y, angulo, 0.0, 1.0) + b"\0" * 28
     b += b"\0" * 64
     return bytes(b)
 
@@ -118,6 +123,18 @@ def test_entidades_comuns_e_ordem_pela_posicao():
     assert [f.posicao for f in des.ferros] == [1, 3]
     assert des.linhas[0].x2 == 100
     assert des.textos[0].texto == "2 ø 10"  # «{» é o ø na fonte do TQS
+
+
+def test_ferro_de_laje_com_comprimento_variavel_e_texto_proprio():
+    """Ferro da laje com bordas inclinadas (C=VAR): 3 comprimentos antes das faixas; espaçamento c/15 em 0x68; o
+    registro de 0x1A8 andando 15 bytes quando o ferro tem texto próprio (ARN0003V N6 do Mod-Padrão)."""
+    f = _ferro(4, 0, 5, 1, 6.3, reto=144.0, dobras=(6.0, 6.0), variaveis=(144.0, 120.0, 96.0), desl=15, esp=15.0,
+               angulo=90.0, faixas_xy=((-700.0, 10.0, -640.0, 10.0, 0.0),), linhas=((-690.0, -20.0),))
+    (n4,) = ler_dwg_tqs(_dwg([f])).ferros
+    assert n4.comprimentos == (144.0, 120.0, 96.0)
+    assert n4.espacamento == 15.0
+    assert [(a.x1, a.y1, a.x2, a.y2) for a in n4.faixas] == [(-700.0, 10.0, -640.0, 10.0)]
+    assert n4.linhas[0].angulo == 90.0 and n4.linhas[0].y == -20.0
 
 
 def test_arquivo_que_nao_e_dwg_do_tqs():

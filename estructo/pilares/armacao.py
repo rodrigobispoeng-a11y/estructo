@@ -290,6 +290,8 @@ class ArmacaoPilar:
     # fatia 7 (tirante): perna horizontal da dobra no topo da viga de cima (cm; 0 = sem dobra) e se é tirante
     gancho_topo_cm: int = 0
     tirante: bool = False
+    # armação importada do TQS: os grampos também seguem dentro da fundação («3 N3 N4» do P1 do Mod-Padrão)
+    grampos_fundacao: bool = False
 
     def da_posicao(self, numero: int) -> PosicaoPilar:
         return next(p for p in self.posicoes if p.numero == numero)

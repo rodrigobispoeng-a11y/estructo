@@ -585,6 +585,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     xs, ys = [], []
     proxima = 0
     marcas: dict = {}
+    tqs_face = (getattr(pavimento, "armadura_lajes_tqs", None) or {}).get(face)
     distribuicao: dict = {}
     for lp in processadas:
         p = lp.painel
@@ -622,6 +623,8 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
             for c in getattr(lp, "cubetas", ()) or ():
                 objetos.append(dd.ObjetoDesenho(nivel=N_ENCHIMENTO, primitiva=Primitiva(
                     "Polilinha", [tuple(q) for q in c.contorno], fechada=True)))
+        if tqs_face:
+            continue                          # T.5N3c: os ferros da face vêm do desenho do TQS, logo abaixo
         for pos in lp.armacao.da_face(face):
             # numeração por planta (como o TQS: N1, N2... na positiva e de novo na negativa), na ordem das lajes
             chave = (pos.face, pos.bitola, tuple(pos.trechos))      # a mesma barra em outra laje: a mesma marca
@@ -637,6 +640,10 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
                 objetos.append(ob)
                 # 3D (P.4e3d2c): a primeira e a última barra da faixa, na linha da distribuição
                 distribuicao[ob.id] = [list(map(float, faixa.inicio)), list(map(float, faixa.fim))]
+    if tqs_face:                              # T.5N3c: armação importada do TQS (ARP/ARN da planta)
+        from estructo.tqs.armadura_lajes import ferros_da_planta
+        objetos += [dd.ObjetoDesenho(nivel=N_FERRO, ferro=f) for f in ferros_da_planta(tqs_face, face)]
+        proxima = max([proxima] + [int(f["n"]) for f in tqs_face.get("ferros", [])])
     for lp in processadas:                    # S.5: nervuras dos shafts e reforço das aberturas (treliçada)
         if face == dm.SUPERIOR and getattr(lp, "trelicada", None) is not None:
             novos, proxima = ferros_das_nervuras(lp, face, proxima, escala)

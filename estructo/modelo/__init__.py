@@ -189,6 +189,9 @@ class Pavimento:
     cargas_cobertura: list[CargaCobertura] = field(default_factory=list)   # D-464: retângulos de cobertura
     impactos_pilar: list[ImpactoPilar] = field(default_factory=list)       # D-465: impacto de veículo no pilar
     cargas_reservatorio: list[CargaReservatorio] = field(default_factory=list)   # D-470: caixas d'água circulares
+    # T.5N3c: armação das lajes lida dos desenhos ARP/ARN do TQS (`tqs.armadura_lajes.ler_planta`), {face: dados};
+    # vazio = a armação das lajes do Estructo
+    armadura_lajes_tqs: dict[str, Any] = field(default_factory=dict)
 
 
 def desnivel_do_nivel(pavimento: Pavimento, numero: Any) -> float:

@@ -128,7 +128,7 @@ def test_processar_do_plano_aplica_os_detalhes(qtbot, monkeypatch):
     from estructo_ui.janela_principal import JanelaPrincipal
     from estructo_ui.janelas import andamento as ja
     monkeypatch.setattr(ja.JanelaAndamento, "exec", ja.JanelaAndamento.executar_aqui)
-    monkeypatch.setattr(eg, "processos_disponiveis", lambda: 1)
+    monkeypatch.setattr(eg, "processos_disponiveis", lambda fixo=0: 1)
     proj, ed = _caso()
     j = JanelaPrincipal()
     qtbot.addWidget(j)

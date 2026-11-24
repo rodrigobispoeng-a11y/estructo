@@ -55,3 +55,18 @@ def test_processo_de_trabalho_abaixo_do_normal(monkeypatch):
 def test_prioridade_normal_nos_testes(monkeypatch):
     monkeypatch.setenv(pt.VARIAVEL_PRIORIDADE_NORMAL, "1")
     assert pt.baixar_prioridade() is False
+
+
+@pytest.mark.parametrize("fixo, processadores, memoria, esperado", [
+    (6, 16, 1697, 6),      # Predator em 24/11/2026: 1,7 GB livres; o automático daria 2, o fixo dá 6
+    (6, 16, None, 6),
+    (15, 4, 600, 15),      # o fixo vale como está: a escolha é do usuário
+    (1, 16, 65536, 1),
+    (0, 16, 1697, 2),      # 0 = automático: ⌊0,6 × 1697 / 400⌋ = ⌊2,55⌋ = 2
+    (0, 16, None, 6),      # automático sem memória lida: min(6, 16 − 1)
+    (16, 16, 1697, 2),     # fora da faixa 1 a 15 volta ao automático
+    (-1, 16, 1697, 2),
+])
+def test_numero_fixo_das_configuracoes(fixo, processadores, memoria, esperado):
+    # Eng. Rodrigo, 24/11/2026 (cartão «Critério com número fixo»): número fixo nas Configurações, sem olhar a memória
+    assert pt.processos_escolhidos(fixo, processadores, memoria) == esperado

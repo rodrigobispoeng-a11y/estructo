@@ -121,3 +121,26 @@ def test_novo_projeto_usa_perfil_das_preferencias(qtbot):
     a = AssistenteNovoProjeto(None, "SI")
     qtbot.addWidget(a)
     assert a.perfil.currentData() == "SI"
+
+
+def test_processos_do_global_fixo_ida_e_volta(qtbot, tmp_path):
+    # Eng. Rodrigo, 24/11/2026: «Processos do global» em Configurações › Geral, automático (0) ou 1 a 15
+    c = _config(tmp_path)
+    assert pref.ler(c).processos_global == 0
+    pref.gravar(c, pref.Preferencias(processos_global=6))
+    assert pref.ler(_config(tmp_path)).processos_global == 6
+    c.setValue("preferencias/processos_global", 40)
+    assert pref.ler(c).processos_global == 0          # fora das opções volta ao automático
+    j = _janela(qtbot, tmp_path, pref.Preferencias(processos_global=6))
+    assert j.processos_global.currentData() == 6
+    j.processos_global.setCurrentIndex(j.processos_global.findData(0))
+    assert j.preferencias().processos_global == 0
+    assert j.processos_global.itemText(0).startswith("Automático")
+
+
+def test_processar_global_usa_o_numero_fixo(monkeypatch):
+    from estructo import execucao_global as eg
+    from estructo import processos_trabalho as pt
+    monkeypatch.setattr(pt, "memoria_livre_mb", lambda: 1697.0)
+    assert eg.processos_disponiveis(6) == 6
+    assert eg.processos_disponiveis(0) == pt.numero_de_processos(__import__("os").cpu_count(), 1697.0)

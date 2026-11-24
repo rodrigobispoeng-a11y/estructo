@@ -45,7 +45,8 @@ class ProcessamentoMixin:
         if e is None or self.projeto is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return None
-        processos = eg.processos_disponiveis()
+        # Configurações › Geral › Processos do global (24/11/2026): 0 = automático, 1 a 15 = número fixo
+        processos = eg.processos_disponiveis(int(getattr(self.preferencias, "processos_global", 0) or 0))
         self.janela_andamento = janela = JanelaAndamento(self.projeto, e, grupos, self, processos=processos,
                                                          titulo=titulo, configuracoes=self.configuracoes,
                                                          detalhar=detalhar)

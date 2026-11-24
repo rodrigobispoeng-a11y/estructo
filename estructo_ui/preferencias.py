@@ -18,6 +18,7 @@ TEMAS = (("Claro", "claro"),)               # escuro entra quando houver tokens 
 INTERVALOS_RECUPERACAO = (1, 2, 5, 10, 15, 30)   # minutos
 INTERVALOS_SALVAMENTO = (1, 2, 5, 10, 15, 30, 60)   # minutos (J.23)
 VERSOES_SALVAMENTO = (1, 3, 5, 10, 20)               # versões numeradas guardadas ao lado do projeto (J.23)
+PROCESSOS_GLOBAL = (0,) + tuple(range(1, 16))        # 0 = automático (D-560); 1 a 15 = número fixo (24/11/2026)
 
 
 def pasta_recuperacao_padrao() -> str:
@@ -43,6 +44,9 @@ class Preferencias:
     # M.2b2 (ADR-0008, 3): servidor MCP para a IA, desligado por padrão; ligar ao abrir e nível inicial da sessão
     ia_mcp_ao_abrir: bool = False
     ia_mcp_nivel: str = "Proposta"
+    # Processos do global (Eng. Rodrigo, 24/11/2026): 0 = automático pela memória livre (D-560); 1 a 15 = número fixo,
+    # usado sempre, sem olhar a memória. É da máquina, não do projeto.
+    processos_global: int = 0
 
     def pasta_recuperacao_efetiva(self) -> str:
         return self.pasta_recuperacao or pasta_recuperacao_padrao()
@@ -61,6 +65,8 @@ def _valido(nome: str, valor) -> bool:
         return valor in INTERVALOS_SALVAMENTO
     if nome == "versoes_salvamento":
         return valor in VERSOES_SALVAMENTO
+    if nome == "processos_global":
+        return valor in PROCESSOS_GLOBAL
     if nome == "ia_mcp_nivel":
         return valor in ("Leitura", "Proposta", "Execução")
     return True

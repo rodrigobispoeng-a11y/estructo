@@ -12,7 +12,7 @@ from estructo.unidades import GRANDEZAS, PERFIS, unidade_de_apresentacao
 from estructo_ui.comandos import RegistroComandos
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.preferencias import (
-    IDIOMAS, INTERVALOS_RECUPERACAO, INTERVALOS_SALVAMENTO, TEMAS, VERSOES_SALVAMENTO, Preferencias,
+    IDIOMAS, INTERVALOS_RECUPERACAO, INTERVALOS_SALVAMENTO, PROCESSOS_GLOBAL, TEMAS, VERSOES_SALVAMENTO, Preferencias,
     pasta_recuperacao_padrao,
 )
 from estructo_ui.tema import CORES
@@ -105,6 +105,19 @@ class JanelaConfiguracoes(QDialog):
         for w in (self.intervalo_salvamento, self.versoes):
             self.salvamento.toggled.connect(w.setEnabled)
             w.setEnabled(preferencias.salvamento_automatico)
+        # Processos do global (Eng. Rodrigo, 24/11/2026): automático pela memória livre ou um número fixo
+        self.processos_global = QComboBox()
+        self.processos_global.setObjectName("processosGlobal")
+        for n in PROCESSOS_GLOBAL:
+            self.processos_global.addItem("Automático (pela memória livre)" if n == 0 else
+                                          f"{n} processo" if n == 1 else f"{n} processos", n)
+        self.processos_global.setCurrentIndex(max(self.processos_global.findData(preferencias.processos_global), 0))
+        f.addRow("Processos do global", self.processos_global)
+        nota_proc = QLabel("Automático: processadores menos um, até 6, limitados pela memória livre. Um número fixo é "
+                           "usado sempre, sem olhar a memória; cada processo roda abaixo da prioridade normal.")
+        nota_proc.setWordWrap(True)
+        nota_proc.setStyleSheet(f"color:{CORES.texto_secundario};")
+        f.addRow(nota_proc)
         self.abas.addTab(geral, "Geral")
 
         # Pastas e recuperação
@@ -179,7 +192,7 @@ class JanelaConfiguracoes(QDialog):
         self.perfil.currentIndexChanged.connect(lambda *_: self._mostrar_unidades())
         self._mostrar_unidades()
         for sinal in (self.perfil.activated, self.intervalo.activated, self.intervalo_salvamento.activated,
-                      self.versoes.activated):
+                      self.versoes.activated, self.processos_global.activated):
             sinal.connect(lambda *_: self._atualizar())
         self.recuperacao.toggled.connect(lambda *_: self._atualizar())
         self.salvamento.toggled.connect(lambda *_: self._atualizar())
@@ -225,7 +238,7 @@ class JanelaConfiguracoes(QDialog):
                             self.pasta_recuperacao.text().strip(), self.vista_escura.isChecked(),
                             self.salvamento.isChecked(), int(self.intervalo_salvamento.currentData()),
                             int(self.versoes.currentData()), self.ia_ao_abrir.isChecked(),
-                            str(self.ia_nivel.currentData()))
+                            str(self.ia_nivel.currentData()), int(self.processos_global.currentData()))
 
     def atalhos(self) -> dict[str, str]:
         return {c.id: _normalizar(self.tabela_atalhos.item(r, 2).text()) for r, c in enumerate(self.comandos)}

@@ -1,0 +1,53 @@
+# DWG nativo do TQS e o «Ferro Inteligente» (IPOFER)
+
+Estudo de 23/11/2026 (Fase T, T.5N), só leitura, sobre os desenhos de vigas do edifício-exemplo Mod-Padrão do TQS V22
+(`Tipo\VIGAS\0003000N.DWG`, 10 vigas), conferido contra a listagem RELGER e contra as capturas da V1 e da V8 enviadas
+pelo Eng. Rodrigo. Nenhum arquivo do TQS vai para o repositório; os testes montam arquivos sintéticos
+(`tests/test_tqs_dwg_ferros.py`). Leitor: `estructo/tqs/dwg_ferros.py`.
+
+## Arquivo
+
+- Assinatura `AC1006` (DWG R10, formato anterior ao R13). Cabeçalho: em 0x14 o início e o fim da seção de entidades
+  (int32). A seção de blocos vem vazia nas vigas; a maior parte do arquivo é a tabela de camadas (256 × 0x140 bytes).
+- Entidades comuns: `[tipo u8][flags u8][tamanho u16][camada u16][opções u16]` e os dados. Vistas nas vigas: linha (1,
+  4 doubles x1 y1 x2 y2), texto (7: x, y, altura, u16 tamanho e o texto em cp1252; com opções & 1, a rotação em
+  radianos depois do texto), inserção (14), polilinha (19), vértice (20: x, y), fim de sequência (17).
+- O caractere `{` nos textos é o ø da fonte do TQS.
+- Entidades próprias do TQS: tipo 22 com tamanho 264 e o nome da aplicação em +8 (`IPOFER` = Ferro Inteligente TQS,
+  `IPOCOT` = cotagem associativa); depois do cabeçalho, int32 com o tamanho do bloco de dados e o bloco. Nas vigas não há
+  entidade com tamanho fora do padrão (a varredura das 10 vigas fecha exatamente no fim da seção).
+
+## Bloco do IPOFER
+
+Começa com dois textos com tamanho (`TQS Modelador Estrutural`, `IPOFER Ferro Inteligente TQS`); o cabeçalho do ferro
+vai até 0x1BC e depois vêm registros encadeados `[próximo deslocamento int32][tamanho int32][dados]`.
+
+| Deslocamento | Tipo | Campo | Conferência |
+|---|---|---|---|
+| 0x4C | int32 | ordem de criação no desenho | não é a posição (V1: 1, 2, 3, 4 para N3, N1, N2, N4) |
+| 0x50 | int32 | tipo: 0 reto com dobras ortogonais, 2 estribo, 3 grampo | N12 da V8 é grampo (Eng. Rodrigo) |
+| 0x54 | int32 | número da posição (N) | V1 e V8 batem com o desenho |
+| 0x58 | int32 | quantidade | V1 N4 = 30 (15 + 15 nas duas faixas) |
+| 0x5C | int32 | multiplicador («4x1») | V8 N12 = 4 |
+| 0x60 | double | bitola, mm | |
+| 0x90 | int32 | 1 = face de cima (dobras para baixo) | negativos 1, positivos 0 |
+| 0x94 | double | trecho reto, cm | V1 N1 = 620 |
+| 0x9C, 0xA4 | double | dobra no início e no fim, cm | V1 N1 15 e 25 → C = 660 como no TQS |
+| 0x100, 0x108 | double | 16 e 2,5 em todos (prováveis pino e cobrimento; não usados) | |
+| 0x120, 0x128 | double | seção do estribo b e h, cm (14/35) | |
+| 0x178 | int32 | 1 quando o grampo tem trecho reto | |
+| 0x17C, 0x184 | double | grampo: reto e dobra, cm (V8 N12: 63 e 9) | |
+| 0x1BC | int32 | número de faixas de distribuição | |
+
+- Faixa: registro de 156 bytes com x1, y1, x2, y2 e o ponto do texto (6 doubles), a lista de textos e, a 0x134 do
+  início do registro, o espaçamento em cm (V8 N13: c/10, c/12, c/18, c/12, c/10, igual ao desenho). O `próximo` do
+  registro leva à faixa seguinte.
+- Depois das faixas: int32 com o número de linhas do ferro e os registros de 68 bytes (x, y, ângulo, —, escala). A
+  primeira é o ferro desenhado abaixo da elevação; as demais são as representações dentro da elevação (camada 239).
+- Lista de textos: `[próximo][4][quantidade]` e registros de 36 bytes (x, y, altura de plotagem, ângulo em graus).
+
+## O que ainda não está lido (D-524)
+
+- Fórmula do `C=` do estribo e do grampo no TQS (V1 N4 C = 93 com 14/35; V8 N12 C = 135 com reto 63 e dobra 9).
+- Raio de dobra mostrado como «R=8» e a posição da chamada de texto do ferro.
+- Ferros genéricos (formato qualquer) e padronizados, que não aparecem nas vigas do Mod-Padrão.

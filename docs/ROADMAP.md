@@ -1831,6 +1831,14 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   sem aceite
 - [ ] T.4 Planta de fôrmas do Estructo gerada do modelo importado e comparada automaticamente com a do TQS (contornos,
   cotas, etiquetas), com relatório de diferenças
+- [ ] T.5N Armadura pelo DWG NATIVO do TQS (decisão do Eng. Rodrigo em 23/11/2026: «a partir dos DWG nativo do TQS, sem
+  ser em DXF»): ler o «Ferro Inteligente» (IPOFER) direto do DWG R10 do TQS; formato em
+  `docs/inventario/TQS-DWG-FERROS.md`; dúvidas na D-524
+  - [x] T.5N1 Leitor do DWG e do Ferro Inteligente das vigas (`estructo/tqs/dwg_ferros.py`): posição, tipo (reto,
+    estribo, grampo), quantidade, multiplicador, bitola, reto e dobras, face, seção do estribo, faixas com espaçamento,
+    linhas do ferro; conferido nas 10 vigas do Mod-Padrão e contra as capturas da V1 e da V8
+  - [ ] T.5N2 Posições lidas viram a armação da viga importada no editor de armaduras (origem «importado do TQS»)
+  - [ ] T.5N3 Pilares, sapatas, blocos e lajes pelo mesmo leitor
 - [ ] T.5 Leitor de armadura do DXF de elemento: chamadas (TEXTs separados, `quantidade N<marca> ø <bitola> [C/<esp>]
   C=<comp>`), polilinhas das barras rebatidas e medidas dos trechos, faixas de estribos e seções; chamada ligada à barra
   por proximidade e pela soma dos trechos igual ao `C=`; saída em lista de posições com grau de confiança. Perfis de

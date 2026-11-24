@@ -25,7 +25,7 @@ vai até 0x1BC e depois vêm registros encadeados `[próximo deslocamento int32]
 | Deslocamento | Tipo | Campo | Conferência |
 |---|---|---|---|
 | 0x4C | int32 | ordem de criação no desenho | não é a posição (V1: 1, 2, 3, 4 para N3, N1, N2, N4) |
-| 0x50 | int32 | tipo: 0 reto com dobras ortogonais, 2 estribo, 3 grampo | N12 da V8 é grampo (Eng. Rodrigo) |
+| 0x50 | int32 | tipo: 0 reto com dobras ortogonais, 2 estribo, 3 grampo, 4 poligonal (estribo e grampo do pilar), 5 linha de distribuição sem posição (faixas do pilar) | N12 da V8 é grampo (Eng. Rodrigo); 4 e 5 nos 12 pilares do Mod-Padrão |
 | 0x54 | int32 | número da posição (N) | V1 e V8 batem com o desenho |
 | 0x58 | int32 | quantidade | V1 N4 = 30 (15 + 15 nas duas faixas) |
 | 0x5C | int32 | multiplicador («4x1») | V8 N12 = 4 |
@@ -40,12 +40,28 @@ vai até 0x1BC e depois vêm registros encadeados `[próximo deslocamento int32]
 | 0x17C, 0x184 | double | grampo: reto e dobra, cm (V8 N12: 63 e 9) | |
 | 0x1BC | int32 | número de faixas de distribuição | |
 
-- Faixa: registro de 156 bytes com x1, y1, x2, y2 e o ponto do texto (6 doubles), a lista de textos e, a 0x134 do
-  início do registro, o espaçamento em cm (V8 N13: c/10, c/12, c/18, c/12, c/10, igual ao desenho). O `próximo` do
-  registro leva à faixa seguinte.
+- Faixa: registro de 156 bytes declarados com x1, y1, x2, y2 e o ponto do texto (6 doubles), a lista de textos e o
+  espaçamento em cm 0x88 bytes antes do fim do registro (o `próximo`). Na viga isso cai a 0x134 do início (V8 N13:
+  c/10, c/12, c/18, c/12, c/10, igual ao desenho); na faixa do pilar (tipo 5, 5 textos) o registro é maior que o
+  declarado e só a conta pelo fim acerta (P1: c/12 em todos os lances; P3: c/14, c/7 no traspasse, c/14). O `próximo`
+  leva à faixa seguinte.
 - Depois das faixas: int32 com o número de linhas do ferro e os registros de 68 bytes (x, y, ângulo, —, escala). A
   primeira é o ferro desenhado abaixo da elevação; as demais são as representações dentro da elevação (camada 239).
 - Lista de textos: `[próximo][4][quantidade]` e registros de 36 bytes (x, y, altura de plotagem, ângulo em graus).
+- Ferro poligonal (tipo 4): depois da marca int32 `220, −1, −1` vêm a quantidade de vértices e registros de 36 bytes
+  `[próximo][36][x][y]...` (cm, referencial da seção). O vão dos vértices é a medida externa: P1 20/50 com c = 2,5
+  tem o estribo (−1, 1), (−1, −14), (44, −14), (44, 1) = 45 × 15 e o grampo (0, 14), (0, −1) = 15. O bloco não é
+  alinhado em 4 bytes, por isso a marca é procurada byte a byte.
+
+## Pilares (`<edifício>\PILAR`)
+
+- Desenho do pilar `<projeto>01<nn>.DWG`, com `nn` o número do pilar em `NUMPIL.DAT` (pares número / nome). Os
+  `<projeto>07<nn>.DWG` são lances desenhados à parte (P4, P5, P7 e P8 do Mod-Padrão) e não são lidos ainda.
+- Elevação em escala própria (1:35 numa folha 1:20: 300 cm de lance = 171,4 no desenho). As linhas de distribuição
+  (tipo 5) dão os lances: uma ou mais faixas por lance, de baixo para cima, começando em y = 0 no pé do primeiro lance;
+  as faixas abaixo de 0 são os estribos dentro da fundação.
+- Cada posição tem uma representação por lance em que aparece (linha do ferro com o y do pé); o reto abaixo de 0 é o
+  arranque (P1 N2 6 ø10 C=81).
 
 ## O que ainda não está lido (D-524)
 

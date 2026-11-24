@@ -50,7 +50,7 @@ def _ferro(posicao, tipo, quantidade, mult, bitola, reto=0.0, dobras=(0.0, 0.0),
         corpo = struct.pack("<6d", x1, y, x2, y, x1, y + 26)
         corpo += _textos(q + 8 + 48, [(x1 + 99, y + 28, 0.2, 0.0)])
         corpo += b"\0" * (0x134 - 8 - len(corpo))
-        corpo += struct.pack("<d", esp) + b"\0" * 0x40
+        corpo += struct.pack("<d", esp) + b"\0" * 0x80          # 0x88 antes do fim, como no DWG do TQS
         b += _reg(q + 8 + len(corpo), 156) + corpo
     b += struct.pack("<i", len(linhas))
     for x, y in linhas:

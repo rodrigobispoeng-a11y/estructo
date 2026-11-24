@@ -1,0 +1,122 @@
+"""T.5N3 — as posições do desenho do pilar do TQS viram a armação do pilar (`tqs.armadura_pilares`).
+
+Arquivos e dados sintéticos (nenhum arquivo do TQS no repositório), na disposição conferida nos 12 pilares do
+Mod-Padrão (formato em docs/inventario/TQS-DWG-FERROS.md). Caso: P1 20/50, c = 2,5, dois lances de 300 cm; no desenho
+os pisos 0, 1 e 2 em y = 0; 171,4; 342,9. Oráculo à mão:
+- N2 6 ø10 reto 81 em y = −23,4 (abaixo do piso 0) → arranque no lance 1, C = 81;
+- N1 6 ø10 reto 375 em y = 0 → longitudinal do lance 1 (pisos 0 a 1); N5 6 ø10 reto 298 em y = 171,4 → lance 2;
+- N3 poligonal ø5 de vértices (−1, 1), (−1, −14), (44, −14), (44, 1) → estribo de vão 45 × 15 (medida externa);
+  31 no lance 1, faixa c/12; 25 no lance 2, faixas c/7 (curta, traspasse) e c/14 (a mais comprida) → s = 14;
+- N4 poligonal ø5 de vértices (0, 14), (0, −1) → grampo de 15, 31 e 25: 1 grampo por camada; 6 barras com 1 grampo
+  → 3 barras na face de 50 e 2 na de 20 (arranjo (3, 2), b = 50 paralelo a x).
+"""
+from __future__ import annotations
+
+import struct
+
+import pytest
+from test_tqs_dwg_ferros import _dwg, _ferro, _texto
+
+from estructo.pilares import armacao as ap
+from estructo.tqs import armadura_pilares as tp
+from estructo.tqs.dwg_ferros import ler_dwg_tqs
+
+
+def _poligonal(n, qtd, phi, pontos, y):
+    """Ferro poligonal (código 4): o bloco do reto com o código trocado e a marca 220, −1, −1 com os vértices."""
+    b = bytearray(_ferro(n, 4, qtd, 1, phi, linhas=((16.2, y),)))
+    q = len(b) + 16
+    b += struct.pack("<3ii", 220, -1, -1, len(pontos))
+    for x, yy in pontos:
+        b += struct.pack("<ii", q + 44, 36) + struct.pack("<2d", x, yy) + b"\0" * 20
+        q += 44
+    return bytes(b + b"\0" * 32)
+
+
+def test_poligono_do_estribo_e_do_grampo_do_pilar():
+    est = _poligonal(3, 31, 5.0, [(-1, 1), (-1, -14), (44, -14), (44, 1)], 83.3)
+    gr = _poligonal(4, 31, 5.0, [(0, 14), (0, -1)], 111.8)
+    des = ler_dwg_tqs(_dwg([est, gr]))
+    n3, n4 = des.ferros
+    assert (n3.tipo, n3.codigo_tipo, n3.quantidade) == ("poligonal", 4, 31)
+    assert n3.poligono == ((-1, 1), (-1, -14), (44, -14), (44, 1))
+    assert n4.poligono == ((0, 14), (0, -1))
+
+
+def test_faixas_e_niveis_do_desenho():
+    faixa = _ferro(0, 5, 0, 1, 0.0, faixas=((178.8, 178.8, 0.0, 12.0),), linhas=())
+    pisos = b"".join(_texto(194.6, y, 2.0, str(k)) for k, y in ((0, 0.0), (1, 171.4), (2, 342.9)))
+    dados = tp.dados_do_pilar(ler_dwg_tqs(_dwg([faixa], extras=pisos + _texto(110.0, 88.0, 2.0, "300"))), "x.DWG")
+    assert dados["niveis"] == [[0, 0.0], [1, 171.4], [2, 342.9]]
+    assert [f[2] for f in dados["faixas"]] == [12.0]
+    assert dados["ferros"] == []
+
+
+def _f(n, codigo, qtd, phi, y, reto=0.0, poligono=()):
+    return {"n": n, "tipo": "", "codigo": codigo, "qtd": qtd, "mult": 1, "phi": phi, "reto": reto, "dobra_ini": 0.0,
+            "dobra_fim": 0.0, "y": y, "poligono": [list(p) for p in poligono]}
+
+
+EST = [(-1, 1), (-1, -14), (44, -14), (44, 1)]
+GR = [(0, 14), (0, -1)]
+DADOS = {"arquivo": "00010101.DWG", "avisos": [], "cobrimento": 2.5,
+         "niveis": [[0, 0.0], [1, 171.4], [2, 342.9]],
+         "faixas": [[-20.6, 0.0, 12.0], [0.0, 171.4, 12.0], [171.4, 200.0, 7.0], [200.0, 342.9, 14.0]],
+         "ferros": [_f(1, 0, 6, 10.0, 0.0, 375.0), _f(2, 0, 6, 10.0, -23.4, 81.0),
+                    _f(3, 4, 31, 5.0, 83.3, poligono=EST), _f(4, 4, 31, 5.0, 111.8, poligono=GR),
+                    _f(3, 4, 25, 5.0, 264.7, poligono=EST), _f(4, 4, 25, 5.0, 293.2, poligono=GR),
+                    _f(5, 0, 6, 10.0, 171.4, 298.0), _f(7, 3, 3, 5.0, 342.9)]}
+
+
+def _lances():
+    return [ap.LanceArmacao(nv, z0, z1, 0.50, 0.20, 4, 12.5, 6.3, 0.15, arranjo=(2, 2))
+            for nv, z0, z1 in (("Tipo 1", 0.0, 3.0), ("Tipo 2", 3.0, 6.0))]
+
+
+def test_posicoes_do_tqs_no_pilar():
+    arm = ap.ArmacaoPilar(posicoes=(), traspasses_cm={})
+    lances, arm2, avisos = tp.armacao_importada(_lances(), arm, DADOS, ["Fundacao", "Tipo 1", "Tipo 2"])
+    por_n = {p.numero: p for p in arm2.posicoes}
+    assert sorted(por_n) == [1, 2, 3, 4, 5]
+    assert (por_n[2].tipo, por_n[2].comprimento_cm, por_n[2].lances) == ("arranque", 81, ["Tipo 1"])
+    assert (por_n[1].tipo, por_n[1].comprimento_cm, por_n[1].lances) == ("longitudinal", 375, ["Tipo 1"])
+    assert (por_n[5].comprimento_cm, por_n[5].lances) == (298, ["Tipo 2"])
+    n3, n4 = por_n[3], por_n[4]
+    assert (n3.tipo, n3.medidas_cm, n3.quantidades, n3.quantidade) == ("estribo", (45.0, 15.0), [31, 25], 56)
+    assert n3.comprimento_cm == ap._comprimento_estribo_cm(0.45, 0.15, 5.0, "60A")   # C do Estructo (D-524)
+    assert (n4.tipo, n4.medidas_cm) == ("grampo", (15.0,))
+    assert n3.espacamento_cm == 12.0
+    assert [(la.n_barras, la.bitola_mm, la.estribo_mm, la.arranjo) for la in lances] == [(6, 10.0, 5.0, (3, 2))] * 2
+    assert [la.s_estribo for la in lances] == pytest.approx([0.12, 0.14])
+    assert any("N7" in a and "D-525" in a for a in avisos)
+    assert avisos[0] == "armadura importada do TQS (00010101.DWG)"
+
+
+def test_lance_sem_desenho_fica_com_a_armacao_do_estructo():
+    est = ap.PosicaoPilar(1, "estribo", 6.3, 100, 40, ["Tipo 1", "Tipo 2"], (44.0, 14.0), 15.0, [20, 20])
+    arm = ap.ArmacaoPilar(posicoes=(est,), traspasses_cm={})
+    dados = {**DADOS, "ferros": [f for f in DADOS["ferros"] if f["y"] >= 171.4]}     # só o lance 2 no TQS
+    lances, arm2, avisos = tp.armacao_importada(_lances(), arm, dados, ["Fundacao", "Tipo 1", "Tipo 2"])
+    extra = [p for p in arm2.posicoes if p.lances == ["Tipo 1"]]
+    assert [(p.numero, p.tipo, p.quantidades) for p in extra] == [(8, "estribo", [20])]
+    assert lances[0].n_barras == 4
+    assert "lance Tipo 1: sem armadura no desenho do TQS; fica a do Estructo" in avisos
+
+
+def test_mapa_pelo_numpil(tmp_path):
+    (tmp_path / "NUMPIL.DAT").write_bytes(b"         1\r\nP1  \r\n         2\r\nP2  \r\n      8001\r\nB1  \r\n")
+    for nome in ("00010101.DWG", "00010102.DWG", "00010704.DWG"):
+        (tmp_path / nome).write_bytes(b"")
+    assert {k: v.name for k, v in tp.mapa_de_pilares(tmp_path).items()} == {"P1": "00010101.DWG",
+                                                                           "P2": "00010102.DWG"}
+
+
+def test_armadura_do_tqs_do_pilar_fica_gravada_no_arquivo(tmp_path):
+    from test_fatia_viga_grelha import caso
+
+    from estructo.modelo import arquivo as arq
+    proj, ed, _ter, _v = caso(q=20.0)
+    p = ed.pilares[0]
+    p.armadura_tqs = DADOS
+    lido = arq.abrir(arq.salvar(proj, tmp_path / ("obra" + arq.EXTENSAO)))
+    assert next(x for x in lido.edificios[0].pilares if x.id == p.id).armadura_tqs == DADOS

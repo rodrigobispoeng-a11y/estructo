@@ -349,6 +349,9 @@ class Pilar:
     # "pontos": [[u, v]], "centro": [u, v]} ou {"tipo": "estribo_circular", "centro": [u, v], "raio": r, "bitola": φ,
     # "aco": aço}, com (u, v) e r nos eixos da seção desenhada (`barras_secao` dx, dy; m)
     secao_editor: dict[str, list] = field(default_factory=dict)
+    # T.5N3: posições lidas do desenho do pilar do TQS (`tqs.armadura_pilares.dados_do_pilar`); vazio = a armação do
+    # Estructo. Com ela, o detalhe sai com os números de posição e os lances do TQS
+    armadura_tqs: dict[str, Any] = field(default_factory=dict)
     cobrimento: float | None = None        # m; None = o do edifício
     ambiente: str = AMBIENTES[0]
     fck: float | None = None               # MPa; None = o da planta ou do edifício

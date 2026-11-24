@@ -256,6 +256,7 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
     edificio, avisos = edificio_de_ldf(nome or ed.nome, plantas, fck)
     if ed.armaduras:
         avisos += armaduras_das_vigas(ed, edificio)
+        avisos += armaduras_dos_pilares(ed, edificio)
     return edificio, [*ed.avisos, *avisos_tabela, *avisos]
 
 
@@ -286,6 +287,33 @@ def armaduras_das_vigas(ed: EdificioPasta, edificio) -> list[str]:
         sem = sorted(v.nome for v in pav.vigas if v.nome not in mapa)
         avisos.append(f"{p.nome}: armadura de {lidas} viga(s) importada dos desenhos do TQS"
                       + (f"; sem desenho: {', '.join(sem)}" if sem else ""))
+    return avisos
+
+
+def armaduras_dos_pilares(ed: EdificioPasta, edificio) -> list[str]:
+    """T.5N3: grava em cada pilar importado a armadura do desenho DWG do TQS (`<edifício>\\PILAR`, pelo NUMPIL.DAT).
+    Só lê os desenhos. Devolve os avisos (um resumo e os desenhos que não puderam ser lidos)."""
+    from estructo.tqs.armadura_pilares import ler_pilar, mapa_de_pilares
+    from estructo.tqs.dwg_ferros import ErroDWGTQS
+    pasta = next((d for d in ed.pasta.iterdir() if d.is_dir() and d.name.upper() == "PILAR"), None)
+    mapa = mapa_de_pilares(pasta) if pasta is not None else {}
+    if not mapa:
+        return []
+    avisos: list[str] = []
+    pilares = [p for p in getattr(edificio, "pilares", [])]
+    lidos = 0
+    for p in pilares:
+        arq = mapa.get(p.nome)
+        if arq is None:
+            continue
+        try:
+            p.armadura_tqs = ler_pilar(arq)
+            lidos += 1
+        except (OSError, ErroDWGTQS) as erro:
+            avisos.append(f"armadura de {p.nome} não lida do {arq.name} ({erro})")
+    sem = sorted(p.nome for p in pilares if p.nome not in mapa)
+    avisos.append(f"armadura de {lidos} pilar(es) importada dos desenhos do TQS" + (f"; sem desenho: {', '.join(sem)}"
+                                                                                 if sem else ""))
     return avisos
 
 

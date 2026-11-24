@@ -178,7 +178,7 @@ def test_barras_nos_cortes():
     # A-A: N1 em U, reta 1,90 entre eixos das pernas, de z = c = 5 cm até a ponta hb − c = 55 cm (altura 0,50);
     # N2 cortada: 15 pontos, centro em c + ø_x + ø/2 = 5 + 1,25 + 0,625 = 6,875 cm acima da base do perfil
     doc = _doc()
-    us = [p for p in _nivel(doc, sd.N_BARRA, "Polilinha") if len(p.pontos) == 4]
+    us = [p for p in _nivel(doc, sd.N_BARRA_NO_CORTE, "Polilinha") if len(p.pontos) == 4]
     larg = sorted(round(max(x for x, _ in p.pontos) - min(x for x, _ in p.pontos), 6) for p in us)
     alt = sorted(round(max(y for _, y in p.pontos) - min(y for _, y in p.pontos), 6) for p in us)
     # B-B girado: N2 de 2,90 ao longo de y; pernas em x da 2ª camada, de z = c + ø_x = 6,25 cm até 55: 48,75 cm
@@ -300,7 +300,7 @@ def test_faixas_no_desenho():
     linhas = [o.primitiva.pontos for o in doc.objetos if o.nivel == sd.N_BARRA and o.primitiva.tipo == "Linha"]
     assert any(p == [pytest.approx((-0.95, -1.0)), pytest.approx((0.95, -1.0))] for p in linhas)
     # A-A pelo meio dos dois pilares (y = 0): não corta as faixas; os U do A-A são só N1 → 1 U de 1,90 de largura
-    us = [p for p in _nivel(doc, sd.N_BARRA, "Polilinha") if len(p.pontos) == 4]
+    us = [p for p in _nivel(doc, sd.N_BARRA_NO_CORTE, "Polilinha") if len(p.pontos) == 4]
     larg = sorted(round(max(x for x, _ in p.pontos) - min(x for x, _ in p.pontos), 6) for p in us)
     assert larg.count(1.9) == 1
     # B-B por x = 0 corta as faixas em ponto: 5 + 5 pontos de ø16, mais os 30 de N1
@@ -339,10 +339,10 @@ def test_estribos_no_desenho():
     planta = [p for p in _nivel(doc, sd.N_BARRA, "Linha") if abs(math.dist(*p.pontos) - 0.15) < 1e-9]
     assert len(planta) == 3 and len(_nivel(doc, sd.N_BARRA_CORTE, "Círculo")) >= 6
     # no plano: retângulo b × h externos = (0,15 + 0,008) × 0,50 nos dois cortes; atravessado: ramo de 0,50
-    rets = [p for p in _nivel(doc, sd.N_BARRA, "Polilinha") if p.fechada and len(p.pontos) == 4]
+    rets = [p for p in _nivel(doc, sd.N_BARRA_NO_CORTE, "Polilinha") if p.fechada and len(p.pontos) == 4]
     lados = sorted(sorted(round(math.dist(p.pontos[k], p.pontos[k + 1]), 6) for k in (0, 1)) for p in rets)
     assert lados == [[0.158, 0.5], [0.158, 0.5]]
-    assert len([p for p in _nivel(doc, sd.N_BARRA, "Linha") if abs(math.dist(*p.pontos) - 0.5) < 1e-9]) == 1
+    assert len([p for p in _nivel(doc, sd.N_BARRA_NO_CORTE, "Linha") if abs(math.dist(*p.pontos) - 0.5) < 1e-9]) == 1
     (fe,) = [o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.tipo == "estribo"]
     assert (fe.marca, fe.quantidade, fe.bitola, fe.uso) == (3, 3, 8.0, "estribo")
     linhas = {p.marca: p for p in rf.posicoes(doc, "S1")}

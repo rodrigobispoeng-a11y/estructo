@@ -31,7 +31,9 @@ from estructo.fundacoes.blocos.contrato import Bloco, bloco_para_dict
 from estructo.fundacoes.blocos.uma_estaca import ParametrosUmaEstaca
 
 N_LASTRO = bd.N_LASTRO
-NIVEIS = bd.NIVEIS                # com o do lastro (Q.9e4: o bloco de várias estacas também tem)
+# o N1 em planta num nível próprio, ciano na tela; o «Armaduras» é o ferro dos cortes, magenta (Eng. Rodrigo, 24/11/2026)
+N_N1_PLANTA = 242
+NIVEIS = bd.NIVEIS + ((N_N1_PLANTA, "Armadura em planta"),)   # com o do lastro (Q.9e4)
 LASTRO = bd.LASTRO
 FUNDO_N3, FUNDO_N2 = 0.05, 0.08   # m, base do N3 e do N2 acima do fundo do bloco (medidas do modelo, D-250)
 AFAST_COTA_MM = 6.0               # papel: cotas dos cortes afastadas da face (Eng. Rodrigo, 22/11/2026, blocos)
@@ -61,7 +63,7 @@ class _DesenhoUmaEstaca(bd._Desenho):
         f.prim(bd.N_EIXO, "Linha", [(e.x - 1.375 * r, e.y), (e.x + 1.375 * r, e.y)])
         f.prim(bd.N_EIXO, "Linha", [(e.x, e.y - 1.375 * r), (e.x, e.y + 1.375 * r)])
         with f.no_conjunto(f"N{self.n1.marca}"):
-            f.prim(bd.N_FERRO, "Polilinha", [(x0 + c, y0 + c), (x1 - c, y0 + c), (x1 - c, y1 - c), (x0 + c, y1 - c)],
+            f.prim(N_N1_PLANTA, "Polilinha", [(x0 + c, y0 + c), (x1 - c, y0 + c), (x1 - c, y1 - c), (x0 + c, y1 - c)],
                    fechada=True)
         f.cota((x0, y0), (x1, y0), (0.0, -1.0), 2.2 * t, x1 - x0)
         f.cota((x1, y0), (x1, y1), (1.0, 0.0), 2.2 * t, y1 - y0)

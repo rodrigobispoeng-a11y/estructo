@@ -258,6 +258,7 @@ def importar(ed: EdificioPasta, fck: float, nome: str | None = None, fator_tf_kn
         avisos += armaduras_das_vigas(ed, edificio)
         avisos += armaduras_dos_pilares(ed, edificio)
         avisos += armaduras_das_lajes(ed, edificio)
+        avisos += armaduras_dos_blocos(ed, edificio)
     return edificio, [*ed.avisos, *avisos_tabela, *avisos]
 
 
@@ -288,6 +289,31 @@ def armaduras_das_vigas(ed: EdificioPasta, edificio) -> list[str]:
         sem = sorted(v.nome for v in pav.vigas if v.nome not in mapa)
         avisos.append(f"{p.nome}: armadura de {lidas} viga(s) importada dos desenhos do TQS"
                       + (f"; sem desenho: {', '.join(sem)}" if sem else ""))
+    return avisos
+
+
+def armaduras_dos_blocos(ed: EdificioPasta, edificio) -> list[str]:
+    """T.5N3b: grava em cada bloco importado a armação do desenho DWG do TQS (`<edifício>\\FUNDAC`, pelo NOMBLOF.DAT).
+    Só lê os desenhos. Devolve os avisos (um resumo e os desenhos que não puderam ser lidos)."""
+    from estructo.tqs.armadura_blocos import ler_bloco, mapa_de_blocos
+    from estructo.tqs.dwg_ferros import ErroDWGTQS
+    pasta = next((d for d in ed.pasta.iterdir() if d.is_dir() and d.name.upper() == "FUNDAC"), None)
+    mapa = mapa_de_blocos(pasta) if pasta is not None else {}
+    blocos = [b for p in edificio.pavimentos for b in getattr(p, "blocos", [])]
+    if not mapa or not blocos:
+        return []
+    avisos: list[str] = []
+    lidos = 0
+    for b in blocos:
+        arq = mapa.get(b.nome)
+        if arq is None:
+            continue
+        try:
+            b.armadura_tqs = ler_bloco(arq)
+            lidos += 1
+        except (OSError, ErroDWGTQS) as erro:
+            avisos.append(f"armadura de {b.nome} não lida do {arq.name} ({erro})")
+    avisos.append(f"armadura de {lidos} bloco(s) lida dos desenhos do TQS")
     return avisos
 
 

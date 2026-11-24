@@ -58,6 +58,9 @@ def test_bloco_de_2_estacas_retangular():
     b1 = next(b for b in e.pavimentos[0].blocos if b.nome == "B1")
     assert b1.origem == pytest.approx((0.0, 0.0), abs=1e-9)
     assert sorted((round(s.x, 4), round(s.y, 4)) for s in b1.estacas) == [(-0.375, 0.0), (0.375, 0.0)]
+    assert b1.angulo == 0.0
+    assert sorted((round(x, 6), round(y, 6)) for x, y in b1.contorno) == [(-0.675, -0.3), (-0.675, 0.3), (0.675, -0.3),
+                                                                         (0.675, 0.3)]
     assert [s.diametro for s in b1.estacas] == pytest.approx([0.30, 0.30])
     assert b1.altura == pytest.approx(0.50) and b1.desnivel_topo == pytest.approx(0.35) and b1.arranjo == "2 em linha"
     assert b1.espacamento_d == pytest.approx(2.5) and b1.folga_borda == pytest.approx(0.15)
@@ -66,11 +69,24 @@ def test_bloco_de_2_estacas_retangular():
     assert not any("B1" in a for a in avisos)
 
 
+def test_bloco_de_2_estacas_em_y_gira_o_sistema_local():
+    """B2 do Mod-Padrão: R 135/60 com ANG 90 → as estacas ficam ao longo do x local, com o bloco girado de 90°."""
+    texto = BASE.replace("P9001 R 135.000/60.000 BASE", "P9001 R 135.000/60.000 ANG 90.000 BASE")
+    plantas = [PlantaTQS("Fundacao", "Fundação", 0.0, 3.0, ler_ldf(texto, 9.80665)),
+               PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(TOPO, 9.80665))]
+    e, _ = edificio_de_ldf("T", plantas, 25.0)
+    b1 = next(b for b in e.pavimentos[0].blocos if b.nome == "B1")
+    assert b1.angulo == pytest.approx(math.pi / 2)
+    assert sorted((round(s.x, 4), round(s.y, 4)) for s in b1.estacas) == [(-0.375, 0.0), (0.375, 0.0)]
+    assert max(x for x, _ in b1.contorno) == pytest.approx(0.675)
+
+
 def test_bloco_triangular_pelo_poligono_do_tqs():
     e, _avisos = _edificio()
     b4 = next(b for b in e.pavimentos[0].blocos if b.nome == "B4")
     assert b4.arranjo == "Triangular"
-    pts = sorted((b4.origem[0] + s.x, b4.origem[1] + s.y) for s in b4.estacas)
+    c, s_ = math.cos(b4.angulo), math.sin(b4.angulo)
+    pts = sorted((b4.origem[0] + c * e.x - s_ * e.y, b4.origem[1] + s_ * e.x + c * e.y) for e in b4.estacas)
     assert [round(x, 4) for x, _y in pts[:2]] == [-7.6365, -7.6365]           # 30 cm do lado reto
     assert pts[2][0] == pytest.approx(-7.63649 + 0.75 * math.sqrt(3) / 2, abs=1e-4)
     assert all(math.dist(a, b) == pytest.approx(0.75, abs=1e-6) for a in pts for b in pts if a != b)

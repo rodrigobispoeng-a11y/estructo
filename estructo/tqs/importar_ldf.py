@@ -557,16 +557,20 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                     rod = [(c * x - s * y, s * x + c * y) for x, y in pts]
                     folga = min(_dentro(local, x, y) for x, y in rod)
                     if melhor is None or folga > melhor[0] + 1e-6:
-                        melhor = (folga, arr, rod)
-            folga, arr, rod = melhor
+                        melhor = (folga, arr, pts, a)
+            folga, arr, pts, a = melhor
+            # sistema local do bloco no do arranjo (as 2 estacas ao longo do x local, como o lançamento do Estructo):
+            # o contorno do TQS girado de −a; as estacas nas coordenadas do catálogo
+            c, s = math.cos(a), math.sin(a)
+            local = [(round(c * x + s * y, 9) + 0.0, round(-s * x + c * y, 9) + 0.0) for x, y in local]
             if folga < d / 2 - 1e-3:
                 avisos.append(f"{pt.nome}: bloco {nome}: as estacas do arranjo não cabem no contorno do TQS; confira")
             pilares = [por_nome[q.nome].id for q in pt.planta.pilares
                        if q.apoio == p.nome and q.nome in por_nome]
             pav.blocos.append(el.BlocoEstacas(
-                nome=nome, origem=(ox, oy), angulo=0.0, contorno=local, altura=nums[_F_ALTURA] * CM_LDF,
+                nome=nome, origem=(ox, oy), angulo=a, contorno=local, altura=nums[_F_ALTURA] * CM_LDF,
                 desnivel_topo=p.dfs or 0.0, embutimento=0.05,
-                estacas=[Estaca(f"E{i}", x, y, d) for i, (x, y) in enumerate(rod, 1)], pilares=pilares,
+                estacas=[Estaca(f"E{i}", x, y, d) for i, (x, y) in enumerate(pts, 1)], pilares=pilares,
                 arranjo=arr.nome, espacamento_d=round(sx / d, 4), folga_borda=round(folga - d / 2, 4)))
 
 

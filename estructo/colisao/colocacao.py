@@ -38,6 +38,7 @@ class Colocacao:
     origem: str = "plano"                             # "plano" ou o tipo da aplicação
     plano: cn.PlanoDocumento = field(default_factory=cn.PlanoDocumento)
     pecas: list = field(default_factory=list)          # W.8: sólidos só de vista (ancoragens), fora da colisão
+    nos: list = field(default_factory=list)            # (nome, mínimo, máximo) m: caixas dos nós para o modo «Nós»
 
     def objetos_de(self, ids_barras) -> list:
         saida = []
@@ -1299,23 +1300,51 @@ def barras_protensao(m: dict) -> tuple[list, list, set, list]:
 def _viga(doc) -> Colocacao:
     """Viga: a protendida mostra as cordoalhas e as ancoragens (W.8); a passiva das vigas de concreto armado ainda não
     tem colocação própria (os ferros ficam no plano do desenho, como antes)."""
-    m = ((doc.aplicacao or {}).get("protensao") or {}).get("modelo_3d")
-    if not m:
+    ap = doc.aplicacao or {}
+    m = (ap.get("protensao") or {}).get("modelo_3d")
+    passiva = ap.get("modelo_3d")
+    if passiva and "erro" in passiva:
+        raise ValueError(f"armação da viga sem 3D ({passiva['erro']})")
+    if not m and not passiva:
         barras = cn.barras_do_documento(doc)
         return Colocacao(barras, [], {b.id: (b.id,) for b in barras})
-    barras, hosp, contatos, pecas = barras_protensao(m)
-    return Colocacao(barras, hosp, {b.id: () for b in barras}, contatos, editavel=False, origem="viga protendida",
-                     pecas=pecas)
+    barras, hosp, contatos, pecas, grupos = [], [], set(), [], {}
+    nos = []
+    if passiva:                                   # P.4e3d2 (23/11/2026): a armação da viga no lugar real
+        from estructo.colisao import viga_3d
+        bp, hosp, contatos = viga_3d.barras(passiva)
+        nos = viga_3d.nos(passiva)
+        por_marca = _objetos_por_marca(doc)
+        grupos = {b.id: tuple(por_marca.get(b.marca, ())) for b in bp}
+        barras += bp
+    if m:                                         # W.8: cordoalhas e ancoragens (armadura ativa)
+        ba, ha, ca, pecas = barras_protensao(m)
+        barras += ba
+        hosp = hosp or ha
+        contatos |= ca
+        grupos.update({b.id: () for b in ba})
+    origem = "viga protendida" if m else "viga"
+    return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem=origem, pecas=pecas, nos=nos)
 
 
 APLICACOES = {"viga": _viga, "sapata": _sapata, "alavanca": _alavanca, "bloco": _bloco, "muro": _muro, "pilar": _pilar,
               "pilar_lance": _pilar_lance}
 
 
+REALISTA = ("sapata", "alavanca", "muro")
+
+
 def do_documento(doc) -> Colocacao:
     """A colocação 3D do documento: pela aplicação que o gerou, se conhecida; senão os ferros no plano do desenho."""
     tipo = (doc.aplicacao or {}).get("tipo")
     if tipo in APLICACOES:
-        return APLICACOES[tipo](doc)
+        c = APLICACOES[tipo](doc)
+        if c.origem in REALISTA:
+            # ferro realista (23/11/2026): estribos fechados com ganchos de 135° e defasagem (NBR 6118:2023 9.4.6.1;
+            # Manual de boas práticas cap. 7); a viga já sai assim do seu modelo. Pilar e bloco ficam no anel até o
+            # assento das barras de canto na dobra maior (como na viga, D-550): com o gancho elas colidem
+            from estructo.colisao import realista as rl
+            c.barras = rl.realista(c.barras)
+        return c
     barras = cn.barras_do_documento(doc)
     return Colocacao(barras, [], {b.id: (b.id,) for b in barras})

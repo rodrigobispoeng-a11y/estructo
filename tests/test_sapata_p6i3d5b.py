@@ -76,7 +76,8 @@ def janela(qtbot):
 
 def test_calcular_sapata_selecionada(janela):
     """Sem sapata selecionada, avisa. Com ela: uma linha por pilar e caso, os esforços viram kN na borda (100 tf =
-    980,665 kN) e Calcular mostra a armadura (20 Ø 10 nos dois sentidos), o resumo e os avisos (SAP-03 sem σadm)."""
+    980,665 kN) e Calcular mostra a armadura (13 Ø 12,5 nos dois sentidos, pelo motor do SapataCalc desde a revisão de
+    23/11/2026, troca autorizada pelo Eng. Rodrigo; antes 20 Ø 10 do porte P.6i3d), o resumo e os avisos (SAP-03)."""
     j, ed, fund, s = janela
     j._selecionar_do_3d(frozenset())
     assert j.calcular_sapata_selecionada() is None
@@ -84,8 +85,8 @@ def test_calcular_sapata_selecionada(janela):
     j._selecionar_do_3d(frozenset({s.id}))
     w = j.calcular_sapata_selecionada({("P1", "G"): Esforcos(N=500.0), ("P1", "Q"): Esforcos(N=214.3)})
     assert w is not None and w.tabela.rowCount() == 4 and w.resultado is not None
-    assert w.resultado.armadura["x"][0].n == 20 and w.resultado.armadura["y"][0].n == 20
-    assert "20 Ø 10" in w.armadura.text() and w.resumo.rowCount() == len(sk.linhas_do_resultado(w.resultado))
+    assert w.resultado.armadura["x"][0].n == 13 and w.resultado.armadura["y"][0].n == 13
+    assert "13 Ø 12,5" in w.armadura.text() and w.resumo.rowCount() == len(sk.linhas_do_resultado(w.resultado))
     assert any(w.avisos.item(i).text().startswith("SAP-03") for i in range(w.avisos.count()))
     assert w.gama_c == pytest.approx(25.0) and w.gama_reaterro == pytest.approx(18.0)       # critérios padrão
     i = next(k for k, (pid, _n, caso) in enumerate(w.linhas) if pid == "P1" and caso[0] == "Q")

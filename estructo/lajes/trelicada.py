@@ -22,7 +22,7 @@ Seção da vigota (D-446), NBR 6118:2023:
 - adicional reta do comprimento da vigota (Ltot) com uma dobra de 10φ arredondada ao cm em cada ponta (DE e DD da
   prancha 016 do escritório: φ5 → 5, φ6,3 → 6, φ8 → 8, φ10 → 10 cm; C = Ltot + DE + DD);
 - cortante, 13.2.4.2 (intereixo ≤ 65 cm: nervura verificada como laje) e 19.4.1: VRd1 = τRd·k·(1,2 + 40·ρ1)·bw·d,
-  τRd = 0,25·fctd, fctd = 0,7·0,3·fck^(2/3)/γc, k = |1,6 − d| ≥ 1, ρ1 = As/(bw·d) ≤ 0,02; V por vigota = v·intereixo.
+  τRd = 0,25·fctd, fctd = 0,7·fct,m/γc (8.2.5; D-571), k = |1,6 − d| ≥ 1, ρ1 = As/(bw·d) ≤ 0,02; V por vigota = v·intereixo.
 
 Vigota (D-447): apoio de b/2 em cada viga (LapE e LapD; o exemplo L_3_10 do TQS tem 10 cm em vigas de 20); Liv = vão
 livre entre faces; tipos por laje com o mesmo comprimento e a mesma armação (VT + número da laje + A, B, C...).
@@ -134,8 +134,11 @@ def distancia_a(l: float, continuas: int) -> float:
 
 
 def fctd(fck: float) -> float:
-    """MPa: fctk,inf/γc = 0,7·0,3·fck^(2/3)/γc (8.2.5)."""
-    return 0.7 * 0.3 * fck ** (2.0 / 3.0) / GAMA_C
+    """MPa: fctk,inf/γc = 0,7·fct,m/γc (8.2.5), com o fct,m da NBR 6118:2023 também acima de 50 MPa
+    (`concreto.ancoragem.fctm`). D-571 (revisão de 23/11/2026): antes usava 0,3·fck^(2/3) para qualquer fck, o que em
+    C55 e C60 superestimava τRd (3 % e 5,6 %), contra a segurança."""
+    from estructo.concreto.ancoragem import fctm
+    return 0.7 * fctm(fck) / GAMA_C
 
 
 def vrd1(bw: float, d: float, as_cm2: float, fck: float) -> float:

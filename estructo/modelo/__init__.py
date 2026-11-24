@@ -662,15 +662,20 @@ def _problemas_das_referencias_de_nivel(pav: Pavimento, b: str) -> list[Problema
     return p
 
 
-def validar(projeto: Projeto) -> list[Problema]:
-    """Problemas do projeto. ERRO deixa o projeto incompleto; AVISO só informa."""
+def validar(projeto: Projeto, documentos: bool = True) -> list[Problema]:
+    """Problemas do projeto. ERRO deixa o projeto incompleto; AVISO só informa.
+
+    `documentos=False` pula a conferência interna de cada documento de desenho (`desenho.documento.validar`), que só
+    depende do próprio documento. O `Historico` usa assim na recusa de um comando que não mexe em documento: os erros
+    dos documentos são os mesmos antes e depois e não mudam a recusa (revisão de 23/11/2026, item 2 da fila de
+    otimização: 97 % do tempo de cada comando no edifício-modelo ia nessa conferência)."""
     from estructo.modelo import consistencia_planta as cp
     memo = cp.memo_atual()
     with cp.memorizado({} if memo is None else memo):   # J.7: a mesma consistência é pedida mais de uma vez aqui
-        return _validar(projeto)
+        return _validar(projeto, documentos)
 
 
-def _validar(projeto: Projeto) -> list[Problema]:
+def _validar(projeto: Projeto, documentos: bool = True) -> list[Problema]:
     p: list[Problema] = []
     if not projeto.obra.nome.strip():
         p.append(Problema(ERRO, "obra.nome", "Nome da obra não informado."))
@@ -854,7 +859,7 @@ def _validar(projeto: Projeto) -> list[Problema]:
                                   f"{e.nome}: a folha {folha.titulo} é de uma planta que não existe mais."))
         ids_folhas = {f.id for f in e.folhas}
         ids_documentos = {getattr(d, "id", None) for d in e.documentos}
-        for k, d in enumerate(e.documentos):           # P.7a: documentos de desenho do projeto (D-262)
+        for k, d in enumerate(e.documentos if documentos else ()):   # P.7a: documentos do projeto (D-262)
             from estructo.desenho.documento import validar as validar_documento
             p.extend(Problema(ERRO, f"{base}.documentos[{k}]", f"{e.nome}: documento {getattr(d, 'nome', '')}: {m}")
                      for m in validar_documento(d))

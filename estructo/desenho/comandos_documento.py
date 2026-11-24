@@ -279,6 +279,9 @@ def chaves_efetivas(doc: dd.DocumentoDesenho, o: dd.ObjetoDesenho, gerados=None)
     return frozenset()
 
 
+PREFIXO_COTA_PONTA = "cota_ponta:"        # + id do ferro: a cota da ponta do ferro de laje (D-516)
+
+
 def membros_do_conjunto(doc: dd.DocumentoDesenho, ids: Iterable[str]) -> list[str]:
     """Os IDs que saem junto com os escolhidos: o ferro é um conjunto (desenho na elevação, croqui, barras no corte,
     texto e faixa; pedido do Eng. Rodrigo, 23/11/2026). Entram, na ordem do documento:
@@ -315,6 +318,10 @@ def membros_do_conjunto(doc: dd.DocumentoDesenho, ids: Iterable[str]) -> list[st
         membros |= {o.id for o in doc.objetos
                     if (ch := chaves_do_conjunto(o)) & chaves and all(k in chaves or k not in vivas for k in ch)}
     membros = com_vinculo(membros)
+    # a cota da ponta do ferro de laje (D-516, 24/11/2026) é do ferro: sai com ele
+    membros |= {o.id for o in doc.objetos if o.anotacao is not None
+                and str(getattr(o.anotacao, "nome", "")).startswith(PREFIXO_COTA_PONTA)
+                and o.anotacao.nome[len(PREFIXO_COTA_PONTA):] in membros}
     return [o.id for o in doc.objetos if o.id in membros]
 
 
@@ -1923,3 +1930,38 @@ def duplicar_ferros(doc: dd.DocumentoDesenho, ids: Iterable[str], dx: float, dy:
                     textos.append(c)
     n0 = len(doc.objetos)
     return replace(dif, criados=tuple(EntradaDocumento(o.id, n0 + k, o) for k, o in enumerate(criados + textos)))
+
+
+# --- cota da ponta do ferro de laje (D-516, pedido do Eng. Rodrigo, 24/11/2026: «faça», como o TQS) ------------------
+def cotas_da_ponta(doc: dd.DocumentoDesenho, ferro_id: str) -> list:
+    return [o for o in doc.objetos if o.anotacao is not None
+            and getattr(o.anotacao, "nome", "") == PREFIXO_COTA_PONTA + ferro_id]
+
+
+def cotar_ponta(doc: dd.DocumentoDesenho, ferro_id: str, ponto, referencia) -> DiferencaDocumento:
+    """«Cotar ponta do ferro»: a cota da ponta do trecho reto (a mais perto de `ponto`) até a `referencia`, no nível do
+    ferro e do conjunto dele, ligada a ele (sai com o Delete do ferro); o ferro fica com `cotar_ponta`. Num passo só."""
+    from estructo.lajes import ferro_laje as fl
+    (_k, obj), = _escolhidos(doc, [ferro_id])
+    if obj.ferro is None:
+        raise ComandoRecusado("Cotar ponta: escolha um ferro")
+    try:
+        cota = fl.cota_da_ponta(obj.ferro, ponto, referencia, int(doc.escala))
+    except ValueError as erro:
+        raise ComandoRecusado(f"Cotar ponta: {erro}") from erro
+    cota.nome = PREFIXO_COTA_PONTA + ferro_id
+    novo = dd.ObjetoDesenho(obj.nivel, anotacao=cota, conjunto=obj.conjunto)
+    criados = (EntradaDocumento(novo.id, len(doc.objetos), novo),)
+    alterados = ()
+    if not obj.ferro.cotar_ponta:
+        depois = copy.deepcopy(obj)
+        depois.ferro.cotar_ponta = True
+        alterados = (EntradaDocumento(obj.id, antes=copy.deepcopy(obj), depois=depois),)
+    return DiferencaDocumento("Cotar ponta do ferro", doc.id, criados=criados, alterados=alterados)
+
+
+def descotar_ponta(doc: dd.DocumentoDesenho, ferro_id: str) -> DiferencaDocumento:
+    """«Cotar ponta do ferro» desmarcado na janela do ferro (o TQS só desliga por ali): as cotas da ponta saem."""
+    saem = [(k, o) for k, o in enumerate(doc.objetos) if o in cotas_da_ponta(doc, ferro_id)]
+    return DiferencaDocumento("Tirar a cota da ponta", doc.id,
+                              apagados=tuple(EntradaDocumento(o.id, k, o) for k, o in saem))

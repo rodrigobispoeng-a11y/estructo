@@ -916,6 +916,10 @@ class CamposLaje(QGroupBox):
             c = QCheckBox(rotulo)
             c.setObjectName(f"{chave}Laje")
             c.setChecked(bool(valor))
+            if chave == "cotar_ponta" and not valor:
+                # como o TQS, a janela só desliga a cota da ponta; ligar é pela ferramenta «Cotar ponta» (D-516)
+                c.setEnabled(False)
+                c.setToolTip("Para cotar a ponta, use «Cotar ponta» no grupo Barras e clique a referência")
             form.addRow(c)
             self.opcoes[chave] = c
         self.alternancia = QDoubleSpinBox()

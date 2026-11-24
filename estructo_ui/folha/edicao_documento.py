@@ -42,7 +42,8 @@ PROTENSAO_DO_ID = {"prot_eixo": "Eixo", "prot_secao": "Seção", "prot_cota": "C
                    "prot_elevacao": "Elevação do cabo", "prot_trecho": "Trecho reto do cabo"}
 FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()},"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "tag_ferro": "Tag do ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "dividir_ferro": "Dividir ferro", "unir_ferros": "Unir ferros", "circulo": "Círculo",
                     "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
-                    "espelhar": "Espelhar", "escalar": "Escalar", "ferro_reto": "Ferro reto", "estribo": "Estribo",
+                    "espelhar": "Espelhar", "escalar": "Escalar", "estender": "Estender", "cotar_ponta": "Cotar ponta do ferro",
+                    "ferro_reto": "Ferro reto", "estribo": "Estribo",
                     "grampo": "Grampo", "ferro_generico": "Ferro genérico", "faixa": "Faixa",
                     "tabela_ferros": "Tabela de ferros", "resumo_aco": "Resumo de aço",
                     # anotações do modelador no editor (pedido do Eng. Rodrigo, 23/11/2026)
@@ -111,6 +112,11 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                                 g("liberar_tqs", "Liberar armadura do TQS", "editar_ferro"))),)
           if tipo_documento == "armadura_viga" else ()),
         # grupo do elemento: o pilar troca o alojamento das barras (pedido do Eng. Rodrigo, 23/11/2026)
+        # navegar entre os lances e copiar a armadura de um lance para outro (pedido do Eng. Rodrigo, 24/11/2026)
+        *((GrupoRibbon("Lances", (g("lance_anterior", "Lance abaixo", "seta_baixo"),
+                                  g("proximo_lance", "Lance acima", "seta_cima"),
+                                  g("copiar_lance", "Copiar lance", "copiar"))),)
+          if tipo_documento == "armadura_pilar" else ()),
         *((GrupoRibbon("Pilar", (g("escolher_alojamento", "Escolher alojamento", "escolher_alojamento"),
                                  # grampo em todas as barras (menos os cantos) ou à mão (Eng. Rodrigo, 22/11/2026)
                                  g("adicionar_grampo", "Adicionar grampo", "adicionar_grampo"),
@@ -137,7 +143,8 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                                       p("direcao_x", "Barras em x", "direcao_x"),
                                       p("direcao_y", "Barras em y", "direcao_y"))),
            # ferramentas de armadura da planta de lajes (22/11/2026): dividir (com traspasse) e unir barras alinhadas
-           GrupoRibbon("Barras", (g("dividir_ferro", "Dividir ferro", "dividir_ferro"),
+           GrupoRibbon("Barras", (g("cotar_ponta", "Cotar ponta", "cota_alinhada"),     # D-516 (24/11/2026)
+                                  g("dividir_ferro", "Dividir ferro", "dividir_ferro"),
                                   g("unir_ferros", "Unir ferros", "unir_ferros"))),
            GrupoRibbon("Faixas", (g("explodir_faixa", "Explodir", "explodir_faixa"),
                                   g("juntar_faixas", "Juntar faixas", "juntar_faixas"),
@@ -175,7 +182,12 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
         historico,
         GrupoRibbon("Posição", (g("mover", "Mover", "mover"), g("copiar", "Copiar", "copiar"),
                                 g("rodar", "Rodar", "rodar"))),
-        GrupoRibbon("Forma", (g("espelhar", "Espelhar", "espelhar"), g("escalar", "Escalar", "escalar"))),
+        GrupoRibbon("Forma", (g("espelhar", "Espelhar", "espelhar"), g("escalar", "Escalar", "escalar"),
+                              # do modelador no editor (pedido do Eng. Rodrigo, 24/11/2026)
+                              g("estender", "Estender", "estender"))),
+        GrupoRibbon("Seleção", (g("apagar", "Apagar", "apagar"),
+                                g("semelhantes", "Selecionar semelhantes", "semelhantes"))),
+        GrupoRibbon("Biblioteca", (g("detalhe_tipico", "Detalhe típico", "detalhe_tipico"),)),
     ))
     exibir = AbaRibbon("Exibir", (
         GrupoRibbon("Vista", (g("enquadrar", "Enquadrar", "enquadrar"),)),
@@ -282,6 +294,10 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                  "linha_em_ferro": self.linha_em_ferro, "renumerar": self.renumerar_ferros,
                  "opcoes_ferro": self.escolher_opcoes_ferro, "editar_ferro": self.editar_ferro_selecionado,
                  "escolher_alojamento": self.escolher_alojamento, "adicionar_grampo": self.adicionar_grampo,
+                 "lance_anterior": lambda: self.navegar_lance(-1), "proximo_lance": lambda: self.navegar_lance(+1),
+                 "copiar_lance": self.copiar_lance,
+                 "apagar": self.apagar_selecao, "semelhantes": self.selecionar_semelhantes,
+                 "detalhe_tipico": self.inserir_detalhe_tipico,
                  "verificar_secao": self.verificar_secao, "efeitos_locais": self.efeitos_locais,
                  "multiplicador": self.pedir_multiplicador, "duplicar_ferro": self.duplicar_ferro_selecionado,
                  **self.acoes_laje(),
@@ -867,6 +883,142 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         ap = self.vista.doc.aplicacao if isinstance(self.vista.doc.aplicacao, dict) else {}
         nome = (ap.get("pilar") or self.vista.doc.nome).split(" Lance")[0].split("=")[0].strip()
         return next((p for p in edificio.pilares if p.nome == nome), None)
+
+    # --- do modelador no editor (pedido do Eng. Rodrigo, 24/11/2026) -----------------------------------------------
+    def apagar_selecao(self) -> bool:
+        """«Apagar» na ribbon: como o Delete, o ferro sai inteiro (o conjunto dele)."""
+        if not self.vista.selecionados:
+            self.mensagem.setText("Apagar: selecione o que apagar")
+            return False
+        return bool(self.vista.comando(cd.apagar_conjunto))
+
+    def selecionar_semelhantes(self) -> bool:
+        """«Selecionar semelhantes»: os ferros da mesma bitola e aço, ou os objetos do mesmo tipo no mesmo nível."""
+        from estructo.desenho import editor_modificar as em
+        try:
+            ids = em.semelhantes(self.vista.doc, self.vista.selecionados)
+        except cd.ComandoRecusado as erro:
+            self.mensagem.setText(str(erro))
+            return False
+        self.vista.selecionar(ids)              # a vista deixa só o que se escolhe no editor
+        self.mensagem.setText(f"Selecionar semelhantes: {len(self.vista.selecionados)} objeto(s)")
+        return True
+
+    def perguntar_detalhe_tipico(self):
+        """A biblioteca de detalhes típicos do escritório (a mesma do modelador); devolve o escolhido ou None."""
+        from estructo_ui.janelas.detalhes_tipicos import JanelaDetalhesTipicos
+        dono = self.parent()
+        if dono is None or not hasattr(dono, "caminho_detalhes_tipicos"):
+            self.mensagem.setText("Detalhe típico: a biblioteca abre pela janela principal")
+            return None
+        janela = JanelaDetalhesTipicos(dono.caminho_detalhes_tipicos(), None, pode_inserir=True, parent=self)
+        janela.exec()
+        return janela.escolhido
+
+    def inserir_detalhe_tipico(self) -> bool:
+        """«Detalhe típico»: escolhido na biblioteca, entra no clique (canto de baixo à esquerda), solto, no nível do
+        desenho do usuário."""
+        detalhe = self.perguntar_detalhe_tipico()
+        if detalhe is None:
+            self.botao_selecionar.setChecked(True)
+            return False
+        opcoes = {"detalhe": detalhe}
+        usuario = cd.nivel_do_usuario(self.vista.doc)
+        if usuario is not None:
+            opcoes["nivel"] = usuario
+        return bool(self.vista.iniciar_ferramenta("Detalhe típico", **opcoes))
+
+    # --- lances do pilar (pedido do Eng. Rodrigo, 24/11/2026) ------------------------------------------------------
+    def lances_do_pilar_no_editor(self) -> list:
+        """[(id do documento, lance)] do pilar do detalhe, de baixo para cima, em todos os documentos dele."""
+        import copy
+
+        from estructo.pilares import lances_editor as le
+        if getattr(self.vista.doc, "tipo", "") != le.TIPO_DOCUMENTO:
+            return []
+        doc = self.vista.doc
+        original = getattr(self, "original", None)
+        if original is not None and original.id != doc.id:
+            doc = copy.copy(doc)
+            doc.id = original.id
+        return le.lances_do_pilar(getattr(getattr(self, "edificio", None), "documentos", ()), doc)
+
+    def _id_do_documento(self) -> str:
+        original = getattr(self, "original", None)
+        return original.id if original is not None else self.vista.doc.id
+
+    def mostrar_lance(self, lance: dict) -> None:
+        """Enquadra o lance no desenho e diz qual é."""
+        from estructo.pilares import lances_editor as le
+        self.lance_atual = lance["lance"]
+        self.vista.enquadrar(caixa=le.caixa_do_lance(lance, self.vista._caixa_total()))
+        lista = self.lances_do_pilar_no_editor()
+        k = le.indice(lista, self._id_do_documento(), lance["lance"])
+        self.mensagem.setText(f"Lance até {lance['nivel']} ({k + 1} de {len(lista)})")
+
+    def navegar_lance(self, passo: int) -> bool:
+        """«Lance abaixo» e «Lance acima»: o lance vizinho do pilar, nesta janela. No mesmo documento, o desenho
+        enquadra o lance; em outro documento do pilar, a edição deste é gravada (como a troca de planta da laje) e o
+        outro entra no lugar."""
+        from estructo.pilares import lances_editor as le
+        lista = self.lances_do_pilar_no_editor()
+        if not lista:
+            self.mensagem.setText("Lances: o detalhe não é de um pilar")
+            return False
+        alvo = le.vizinho(lista, self._id_do_documento(), getattr(self, "lance_atual", None), passo)
+        if alvo is None:
+            self.mensagem.setText("Já está no último lance" if passo > 0 else "Já está no primeiro lance")
+            return False
+        doc_id, lance = alvo
+        if doc_id != self._id_do_documento():
+            novo = next((d for d in getattr(self.edificio, "documentos", ()) if d.id == doc_id), None)
+            gravar = getattr(self, "gravar_para_trocar", None)
+            if novo is None or gravar is None or not hasattr(self, "trocar_documento"):
+                self.mensagem.setText("Lances: o outro lance está em outro desenho; abra-o pela lista de detalhes")
+                return False
+            if not gravar(self):
+                return False
+            novo = next(d for d in self.edificio.documentos if d.id == doc_id)
+            self.trocar_documento(novo)
+        self.mostrar_lance(lance)
+        return True
+
+    def copiar_lance(self) -> bool:
+        """«Copiar lance»: a armadura de um lance (alojamento, grampos e ferramentas de seção) vai para outro lance de
+        seção igual; quem abriu o editor grava no pilar, dimensiona de novo e refaz o detalhe."""
+        from estructo.pilares import alojamento as al
+        from estructo.pilares import lances_editor as le
+        pilar = self.pilar_do_detalhe()
+        dono = self.parent()
+        if pilar is None or not hasattr(dono, "lances_do_pilar"):
+            self.mensagem.setText("Copiar lance: o detalhe não é de um pilar do modelo")
+            return False
+        lances = dono.lances_do_pilar(self.edificio, pilar)
+        if len(lances) < 2:
+            self.mensagem.setText(f"Copiar lance: {pilar.nome} precisa de dois lances dimensionados")
+            return False
+        itens = [(lid, rot) for lid, rot, _arr in lances]
+        origem = self.perguntar_lance_grampo(itens, "Copiar lance: de qual lance")
+        if origem is None:
+            return False
+        destinos = [(lid, rot) for lid, rot in itens if lid != origem and le.secoes_iguais(pilar, origem, lid)]
+        if not destinos:
+            self.mensagem.setText("Copiar lance: nenhum outro lance tem a mesma seção")
+            return False
+        destino = self.perguntar_lance_grampo(destinos, "Copiar lance: para qual lance")
+        if destino is None:
+            return False
+        arr = next(a for lid, _r, a in lances if lid == origem)
+        try:
+            campos = le.campos_da_copia(pilar, origem, destino,
+                                        al.como_dict(arr) if getattr(arr, "nx", None) is not None else None)
+        except ValueError as erro:
+            self.mensagem.setText(f"Copiar lance: {erro}")
+            return False
+        self.copiar_lance_pedido = (pilar.id, destino, campos)
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
 
     def escolher_alojamento(self) -> bool:
         """«Escolher alojamento» (pedido do Eng. Rodrigo, 23/11/2026): para um lance do pilar, os arranjos de bitolas
@@ -1482,6 +1634,9 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                 self.accept()
             return True
         feito = self.vista.comando_documento(cd.editar_forma_ferro, ident, **valores)
+        if feito and valores.get("cotar_ponta") is False and cd.cotas_da_ponta(self.vista.doc, ident):
+            # «Cotar ponta do ferro» desmarcado: as cotas da ponta saem (D-516; ligar é pela ferramenta, como o TQS)
+            self.vista.comando_documento(cd.descotar_ponta, ident)
         if feito:
             self.mensagem.setText(f"N{valores.get('marca', o.ferro.marca)}: ferro alterado")
         return feito

@@ -609,6 +609,9 @@ class TelaInicialMixin:
         alojamento = getattr(janela, "alojamento_pedido", None)
         if alojamento and self.aplicar_alojamento(edificio, *alojamento):   # «Escolher alojamento» (23/11/2026)
             return self.abrir_documento_do_projeto(edificio, doc.id)
+        copia = getattr(janela, "copiar_lance_pedido", None)
+        if copia and self.aplicar_copia_de_lance(edificio, *copia):         # «Copiar lance» (24/11/2026)
+            return self.abrir_documento_do_projeto(edificio, doc.id)
         grampo = getattr(janela, "grampo_pedido", None)
         if grampo and self.aplicar_grampo(edificio, *grampo):             # «Adicionar grampo» (22/11/2026)
             return self.abrir_documento_do_projeto(edificio, doc.id)
@@ -780,6 +783,24 @@ class TelaInicialMixin:
             return False
         if self.dimensionar_pilares(mostrar=False) is None:
             return False
+        return self.detalhar_elementos(("pilares",)) is not None
+
+    def aplicar_copia_de_lance(self, edificio, pilar_id: str, destino: str, campos: dict) -> bool:
+        """«Copiar lance» do editor do pilar (pedido do Eng. Rodrigo, 24/11/2026): a armadura copiada entra no pilar
+        (comando `alterar`, com desfazer), os pilares são dimensionados de novo e os detalhes refeitos. O alojamento
+        copiado é o único aceito no destino: se não atende aos esforços de lá, o aviso diz e o erro fica na Central."""
+        from estructo.modelo import comandos as cm
+        pilar = next((p for p in edificio.pilares if p.id == pilar_id), None)
+        if pilar is None:
+            return False
+        if not self._executar_dominio(cm.alterar(edificio, pilar.id, **campos)):
+            return False
+        if self.dimensionar_pilares(mostrar=False) is None:
+            return False
+        la = self.lance_processado(edificio, pilar, destino)
+        if la is None or getattr(la.resultado, "escolha", None) is None:
+            self.statusBar().showMessage(f"Copiar lance: a armadura copiada não atende ao lance de destino de "
+                                         f"{pilar.nome}; veja a Central de avisos (Desfazer volta como estava)", 12000)
         return self.detalhar_elementos(("pilares",)) is not None
 
     def gravar_secao_editor(self, edificio, pedido: dict) -> bool:

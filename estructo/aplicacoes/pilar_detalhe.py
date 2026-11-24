@@ -1582,6 +1582,13 @@ def _com_niveis(docs, lances, nivel_base: str):
     return docs
 
 
+def _lances_ap(lances) -> list[dict]:
+    """Os lances desenhados no documento, para o editor navegar entre eles (pedido do Eng. Rodrigo, 24/11/2026): o id
+    do lance (o mesmo das barras na seção), o nível do topo e as cotas (m), que são também a ordenada no desenho."""
+    return [{"lance": getattr(la, "lance_id", "") or la.nivel, "nivel": la.nivel, "base": la.cota_base,
+             "topo": la.cota_topo} for la in lances]
+
+
 def _documento(nome, titulo, d: _Det, E, S, modelo, aplicacao) -> dd.DocumentoDesenho:
     doc = dd.DocumentoDesenho(tipo="armadura_pilar", nome=nome, escala=E,
                               niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=d.objetos)
@@ -1734,7 +1741,8 @@ def documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, ac
                                lances[i - 1].nivel if i else nivel_base, nome, vezes, arm)
             titulo = f"{nome} Lance {i + 1}"
             ap = {"dados": dados} if i == 0 else {"tipo": "pilar_lance", "pilar": nome}
-            docs.append(_documento(f"{nome} Lance {i + 1}", titulo, d, E, S, modelo, ap))
+            docs.append(_documento(f"{nome} Lance {i + 1}", titulo, d, E, S, modelo,
+                                   {**ap, "lances": _lances_ap([la])}))
         return _com_niveis(docs, lances, nivel_base)
 
     def prumada(a, b):
@@ -1762,12 +1770,13 @@ def documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, ac
     if len(trechos) == 1:
         # um lance só: «P1 Lance 1», como o título do modelo do lance isolado («P7 Lance 4»), não «Lances 1 - 1»
         t = f"{nome} Lance 1" if len(lances) == 1 else f"{nome} Lances 1 - {len(lances)}"
-        return _com_niveis([_documento(nome, t, trechos[0][2], E, S, modelo, {"dados": dados})], lances, nivel_base)
+        return _com_niveis([_documento(nome, t, trechos[0][2], E, S, modelo,
+                                       {"dados": dados, "lances": _lances_ap(lances)})], lances, nivel_base)
     docs = []
     for a, b, d in trechos:
         t = f"{nome} Lances {a + 1} - {b}"
         ap = {"dados": dados} if a == 0 else {"tipo": "pilar_lance", "pilar": nome}
-        docs.append(_documento(t, t, d, E, S, modelo, ap))
+        docs.append(_documento(t, t, d, E, S, modelo, {**ap, "lances": _lances_ap(lances[a:b])}))
     return _com_niveis(docs, lances, nivel_base)
 
 

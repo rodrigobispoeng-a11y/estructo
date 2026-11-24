@@ -11,7 +11,8 @@ As de edição (Mover, Copiar, Rodar, Espelhar, Escalar) agem sobre a seleção 
 - Mover e Copiar: ponto base e destino;
 - Rodar: centro e um ponto na direção nova (o ângulo é o de +x até ele, anti-horário);
 - Espelhar: dois pontos do eixo (cópia espelhada; o original fica);
-- Escalar: centro, ponto de referência e ponto novo (fator = |novo − centro| / |referência − centro|).
+- Escalar: centro, ponto de referência e ponto novo (fator = |novo − centro| / |referência − centro|);
+- Estender: dois cantos da janela, ponto base e destino (os vértices da seleção dentro da janela andam).
 """
 from __future__ import annotations
 
@@ -454,7 +455,103 @@ class _Escalar(_Edicao):
         return cd.escalar(doc, ids, centro, math.dist(centro, novo) / r)
 
 
-FERRAMENTAS = {c.nome: c for c in (_Linha, _Polilinha, _Retangulo, _Hachura, _FuroNaViga, _VerificarFuro, _EditarFuro, _AdicionarCorte, _FaixaEstribos, _EditarFaixa, _ArmaduraLateral, _Circulo, _Arco, _Texto, _Mover, _Copiar, _Rodar,
+class _Estender(_Edicao):
+    """Estender (stretch, como o modelador; editor de armaduras, 24/11/2026): na seleção, os vértices dentro da janela
+    de dois cantos andam do ponto base ao destino (`comandos_documento.estender`)."""
+    nome = "Estender"
+    pedidos = ("Primeiro canto da janela", "Segundo canto da janela", "Ponto base", "Ponto de destino")
+    n_pontos = 4
+
+    def previa(self, cursor):
+        c = _ponto(cursor)
+        if len(self.pontos) == 1:
+            (x0, y0), (x1, y1) = self.pontos[0], c
+            return [Primitiva("Polilinha", [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], fechada=True)]
+        if len(self.pontos) == 3:
+            return [Primitiva("Linha", [self.pontos[2], c])]
+        return []
+
+    def _planejar(self, doc, ids, a, b, base, destino):
+        if abs(a[0] - b[0]) <= TOLERANCIA or abs(a[1] - b[1]) <= TOLERANCIA:
+            raise cd.ComandoRecusado("a janela precisa de largura e altura")
+        return cd.estender(doc, ids, (*a, *b), destino[0] - base[0], destino[1] - base[1])
+
+
+class _DetalheTipico(Ferramenta):
+    """O detalhe típico escolhido na biblioteca, inserido no ponto clicado (editor de armaduras, 24/11/2026)."""
+    nome = "Detalhe típico"
+    pedidos = ("Ponto de inserção (canto de baixo à esquerda do detalhe)",)
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, detalhe=None) -> None:
+        super().__init__(nivel)
+        if detalhe is None:
+            raise cd.ComandoRecusado("Escolha o detalhe típico na biblioteca")
+        self.detalhe = detalhe
+
+    def previa(self, cursor):
+        return []
+
+    def _depois_do_clique(self, doc, selecionados):
+        from estructo.desenho import editor_modificar as em
+        try:
+            dif = em.inserir_detalhe(doc, self.detalhe, self.pontos[-1], self.nivel)
+        except cd.ComandoRecusado:
+            self.pontos.pop()
+            raise
+        self.terminou = True
+        return dif
+
+
+class _CotarPonta(Ferramenta):
+    """«Cotar ponta do ferro» do ferro de laje (D-516, como o TQS: escolher o ferro perto da ponta e o ponto de
+    referência); a cota é ligada ao ferro (`comandos_documento.cotar_ponta`)."""
+    nome = "Cotar ponta do ferro"
+    pedidos = ("Clique o ferro perto da ponta", "Ponto de referência (face do apoio)")
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO) -> None:
+        super().__init__(nivel)
+        self.ferro_id = ""
+
+    def _depois_do_clique(self, doc, selecionados):
+        if len(self.pontos) == 1:
+            o = _ferro_mais_proximo(doc, self.pontos[0])
+            if o is None:
+                self.pontos.pop()
+                raise cd.ComandoRecusado("Clique um ferro perto da ponta")
+            self.ferro_id = o.id
+            return None
+        try:
+            dif = cd.cotar_ponta(doc, self.ferro_id, self.pontos[0], self.pontos[1])
+        except cd.ComandoRecusado:
+            self.pontos.pop()
+            raise
+        self.terminou = True
+        return dif
+
+
+def _ferro_mais_proximo(doc, ponto, tolerancia: float | None = None):
+    """O ferro editável cujo eixo passa mais perto do ponto (até 1 cm de papel por padrão)."""
+    livres = {n.numero for n in doc.niveis if n.visivel and not n.travado}
+    tol = tolerancia if tolerancia is not None else 0.01 * float(doc.escala)
+    melhor, d_min = None, tol
+    for o in doc.objetos:
+        if o.ferro is None or o.nivel not in livres:
+            continue
+        for a, b in zip(o.ferro.pontos, o.ferro.pontos[1:]):
+            d = _dist_seg(ponto, a, b)
+            if d <= d_min:
+                melhor, d_min = o, d
+    return melhor
+
+
+def _dist_seg(p, a, b) -> float:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    L2 = dx * dx + dy * dy
+    t = 0.0 if L2 <= 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2))
+    return math.dist(p, (a[0] + t * dx, a[1] + t * dy))
+
+
+FERRAMENTAS = {c.nome: c for c in (_Estender, _DetalheTipico, _CotarPonta, _Linha, _Polilinha, _Retangulo, _Hachura, _FuroNaViga, _VerificarFuro, _EditarFuro, _AdicionarCorte, _FaixaEstribos, _EditarFaixa, _ArmaduraLateral, _Circulo, _Arco, _Texto, _Mover, _Copiar, _Rodar,
                                      _Espelhar, _Escalar)}
 
 

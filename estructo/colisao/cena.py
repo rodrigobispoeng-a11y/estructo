@@ -56,6 +56,8 @@ def legenda_bitolas(barras) -> list[tuple[float, tuple]]:
     """(bitola, cor) das bitolas presentes, em ordem crescente (cordoalhas fora: têm a cor da capa)."""
     return [(phi, cor_da_bitola(phi)) for phi in sorted({b.bitola for b in barras if b.uso != "cordoalha"})]
 COR_HOSPEDEIRO = (0.74, 0.74, 0.72)
+COR_ENCHIMENTO = (0.96, 0.96, 0.94)          # EPS, lajota, cubeta (P.4e3d2d)
+OPACIDADE_ENCHIMENTO = 0.12
 CORES_SEVERIDADE = {"grave": (0.85, 0.10, 0.10), "média": (0.95, 0.55, 0.05), "leve": (0.95, 0.85, 0.10)}
 
 
@@ -214,7 +216,8 @@ def solidos(barras, hospedeiros=(), itens=()) -> list[SolidoMalha]:
     (`hosp:<id>`) e um marcador por item verificado (`colisao:<índice>`, na ordem recebida)."""
     saida = [_solido(b.id, b.id, TIPO_BARRA, tubo(b), COR_BARRA) for b in barras]
     saida += [_solido(PREFIXO_HOSPEDEIRO + h.id, PREFIXO_HOSPEDEIRO + h.id, TIPO_HOSPEDEIRO, malha_hospedeiro(h),
-                      COR_HOSPEDEIRO, OPACIDADE_HOSPEDEIRO) for h in hospedeiros]
+                      *((COR_ENCHIMENTO, OPACIDADE_ENCHIMENTO) if getattr(h, "papel", "") == oc.ENCHIMENTO
+                        else (COR_HOSPEDEIRO, OPACIDADE_HOSPEDEIRO))) for h in hospedeiros]
     for k, item in enumerate(itens):
         item = item[0] if isinstance(item, tuple) else item
         saida.append(_solido(f"{PREFIXO_COLISAO}{k}", f"{PREFIXO_COLISAO}{k}", TIPO_COLISAO,

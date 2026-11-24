@@ -178,11 +178,19 @@ def interpenetracoes(barras, contatos=(), erro_corda: float = b3.ERRO_CORDA) -> 
 from estructo.colisao import hospedeiro as hp  # noqa: E402
 
 DMAX_PADRAO = 19.0             # mm, dimensão máxima do agregado graúdo (brita 1): D-151, dado do projeto
+# P.4e3d2d (D-553): enchimento da laje nervurada ou treliçada (EPS, lajota, cubeta): não é concreto (a barra dentro dele
+# está fora do concreto), mas a face do concreto encostada nele não é face externa para o cobrimento
+ENCHIMENTO = "enchimento"
+
+
+def _concreto(hospedeiros) -> list:
+    return [h for h in hospedeiros if getattr(h, "papel", "") != ENCHIMENTO]
 
 
 def fora_do_concreto(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> list[Ocorrencia]:
     """C5: trecho do eixo da barra fora da união dos hospedeiros (grave). Uma por barra, no maior trecho de fora."""
     saida = []
+    hospedeiros = _concreto(hospedeiros)
     for b in barras:
         pior = None
         for c in b3.capsulas(b, erro_corda, envolvente=False):
@@ -237,8 +245,9 @@ def cobrimentos(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> list[
     dos hospedeiros (faces de todos, sem os furos), não só às faces do hospedeiro onde o trecho está."""
     # a superfície externa é a borda da união: as faces de TODOS os hospedeiros, cada uma sem os furos dos vizinhos
     todas = []
+    vizinhos, hospedeiros = list(hospedeiros), _concreto(hospedeiros)
     for h in hospedeiros:
-        for f in hp.faces(h, hospedeiros):
+        for f in hp.faces(h, vizinhos):
             borda = f.borda()
             pts = [f.para_3d(q) for q in f.poligono]
             todas.append((f, borda, tuple(min(p[k] for p in pts) for k in range(3))
@@ -464,7 +473,7 @@ def concretagem(barras, hospedeiros, vibrador: float = VIBRADOR) -> list[Ocorren
     saida = []
     cos1 = math.cos(math.radians(1.0))
     for h in hospedeiros:
-        if not _horizontal(h):
+        if not _horizontal(h) or getattr(h, "papel", "") in ("laje", ENCHIMENTO):    # lajes: D-152
             continue
         ih, iv = _eixos_secao(h)
         w = h.base[2]

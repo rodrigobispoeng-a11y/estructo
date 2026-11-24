@@ -18,16 +18,19 @@ def l1():
 
 def test_positiva_a_mao(l1):
     """Laje 7,00 × 3,00 em uma direção (principal em y, o menor vão), h = 10 cm, c = 2,5 cm. À mão:
-    - N1 ø6,3 (principal) embaixo: eixo em z = −10 + 2,5 + 0,315 = −7,185 cm; ponta na face de fora da viga menos o
-      cobrimento dela, y = −(0,10 − 0,03) = −0,07 a 3,07 (reto 314); dobra h − 2c = 5 de fora a fora: no eixo
-      5 − 0,63 = 4,37 → topo em −7,185 + 4,37 = −2,815 = −(2,5 + 0,315) (o cobrimento de cima);
+    - N1 ø6,3 (principal) embaixo: eixo em z = −10 + 2,5 + 0,315 = −7,185 cm; ponta (a face de fora da barra) na face
+      de fora da viga menos o cobrimento dela, y = −(0,10 − 0,03) = −0,07 a 3,07 (reto 314, de fora a fora): o eixo
+      da dobra fica ø/2 para dentro, y = −0,07 + 0,00315 = −0,06685 e 3,07 − 0,00315 = 3,06685 (correção de 24/11:
+      antes o eixo estava na ponta); dobra h − 2c = 5 de fora a fora: no eixo 5 − 0,63 = 4,37 → topo em
+      −7,185 + 4,37 = −2,815 = −(2,5 + 0,315) (o cobrimento de cima);
     - 53 barras de x = 0,165 a 6,835 (a faixa da armação);
     - N2 ø5 (secundária) apoiada na N1: z = −10 + 2,5 + 0,63 + 0,25 = −6,62; dobra 4 − 0,5 = 3,5 → topo em −3,12."""
     pos = l1[0]
     n1 = [b for b in pos.barras if b.marca == 1]
     n2 = [b for b in pos.barras if b.marca == 2]
     assert len(n1) == 53 and len(n2) == 14
-    esperado = ((0.165, -0.07, -0.02815), (0.165, -0.07, -0.07185), (0.165, 3.07, -0.07185), (0.165, 3.07, -0.02815))
+    esperado = ((0.165, -0.06685, -0.02815), (0.165, -0.06685, -0.07185), (0.165, 3.06685, -0.07185),
+                (0.165, 3.06685, -0.02815))
     assert [c for p in n1[0].pontos for c in p] == pytest.approx([c for p in esperado for c in p], abs=1e-9)
     assert n1[-1].pontos[1][0] == pytest.approx(6.835)
     assert n2[0].pontos[1][2] == pytest.approx(-0.0662) and n2[0].pontos[0][2] == pytest.approx(-0.0312)

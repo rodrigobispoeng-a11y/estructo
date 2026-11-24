@@ -740,7 +740,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
           Aguarda o ok visual
         - [x] P.4e3d2c Lajes maciças (positiva e negativa) e estaca do FundaCalc no 3D realista (D-552). Aguarda o ok
           visual
-        - [ ] P.4e3d2d Lajes nervuradas e treliçadas; depois escada, cortina e grampos/dobradas/furos da viga
+        - [x] P.4e3d2d Lajes treliçadas (vigotas, adicional, tela) e nervuradas (barras por nervura, tela de mesa) no
+          3D, com capa, nervuras e enchimentos (D-553). Aguarda o ok visual
+        - [ ] P.4e3d2e Escada, cortina e grampos/dobradas/furos da viga
   - [x] P.4f Engarrafamento proposto nas emendas de pilares (`propostas._engarrafar`): a barra de baixo desvia 1:6
     para dentro e encosta na de cima, emenda por contato declarada (D-389)
   - [ ] P.4f2 Engarrafamento nas emendas e nós de vigas, quando o detalhe da viga vier da aplicação (P.4e3d2)

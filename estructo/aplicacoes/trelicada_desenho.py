@@ -326,7 +326,9 @@ def documento_montagem(edificio, pavimento, processadas: list, escala: int = ld.
     doc = dd.DocumentoDesenho(tipo=TIPO_MONTAGEM, nome=nome, escala=escala,
                               niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS_MONTAGEM], objetos=objetos)
     doc.aplicacao = {"tipo": ld.TIPO, "formato": "montagem", "formato_ferros": ld.FORMATO_LAJE, "escala": escala,
-                     "lajes": [lp.laje_id for lp in processadas], "objetos": [o.id for o in doc.objetos]}
+                     "lajes": [lp.laje_id for lp in processadas], "objetos": [o.id for o in doc.objetos],
+                     # 3D (P.4e3d2d): as vigotas (treliça e adicional) sobre as nervuras, com a capa
+                     "face": ld.dm.INFERIOR, "lajes_3d": [ld._laje_3d(lp, edificio) for lp in processadas]}
     return doc
 
 

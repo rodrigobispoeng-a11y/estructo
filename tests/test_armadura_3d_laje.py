@@ -50,17 +50,23 @@ def test_negativa_dobra_desce_na_viga_e_para_no_cobrimento_no_vao(l1):
     assert b.pontos[-1][2] == pytest.approx(max(z_reto - 0.045, -0.0725))
 
 
-def test_continuidade_mostra_os_achados_do_detalhe():
-    """Duas lajes 3,00 × 12,00 contínuas sobre a V4 (20 × 60): o 3D acusa, sem esconder (D-552), o que vem do
-    detalhe em planta: as positivas N1 e N3 das duas lajes vão até a face de fora da viga comum, a de cada lado,
-    e se cruzam ponta com ponta dentro dela (C1 N1 × N3); a dobra do negativo de continuidade N2 desce e cruza a
-    N1 de borda da camada de baixo da armação negativa (C1 N1 × N2)."""
+def test_continuidade_positivas_param_apos_a_ancoragem_e_encostam():
+    """Duas lajes 3,00 × 12,00 contínuas sobre a V4 (20 × 60, eixo em x = 3,00). Opção do Eng. Rodrigo (D-552,
+    24/11/2026): a positiva para depois da ancoragem na viga comum. À mão, ø6,3: máx(4 cm além do eixo (20.1);
+    10ø − b/2 = 6,3 − 10 = −3,7 cm) = 4 cm → a N1 da L1 vai até x = 3,04 e a N3 da L2 começa em 2,96. Nos 8 cm em que
+    as duas se sobrepõem, a da L2 desvia de lado (6,3 + 6,3)/2 = 6,3 mm e encosta na da L1 (y 0,165 → 0,1713).
+    A positiva fica sem conflito grave; a negativa mostra, sem esconder, a dobra do negativo de continuidade N2
+    cruzando a N1 de borda da camada de baixo (C1 N1 × N2)."""
     from test_fatia_laje_continuidade import caso_duas
     proj, ed, _ter = caso_duas(carga=2.0, hv=0.6)
     docs, _av = ld.documentos(proj, ed)
+    cs = [co.do_documento(d) for d in docs]
+    n1 = next(b for b in cs[0].barras if b.marca == 1)
+    n3 = next(b for b in cs[0].barras if b.marca == 3)
+    assert n1.pontos[-1][0] == pytest.approx(3.04) and n3.pontos[0][0] == pytest.approx(2.96)
+    assert n1.pontos[-1][1] == pytest.approx(0.165) and n3.pontos[0][1] == pytest.approx(0.1713)
     achados = []
-    for d in docs:
-        c = co.do_documento(d)
+    for c in cs:
         occ = [o for o in oc.verificar(c.barras, c.hospedeiros, c.contatos) if o.severidade != "leve"]
         achados.append({(o.classe, tuple(sorted(i.split("#")[0] for i in o.ids))) for o in occ})
-    assert achados == [{("C1", ("N1", "N3"))}, {("C1", ("N1", "N2"))}]
+    assert achados == [set(), {("C1", ("N1", "N2"))}]

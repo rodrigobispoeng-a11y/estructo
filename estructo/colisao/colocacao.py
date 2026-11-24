@@ -1440,6 +1440,50 @@ def _estaca(doc) -> Colocacao:
     return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="estaca")
 
 
+def _posicoes_laje(o, f, d, app) -> list:
+    """Posições (coordenada transversal, m) das barras de uma faixa de laje, como em `barras_laje`."""
+    ini, fim, s, n = f.faixa[0], f.faixa[1], float(f.faixa[2]), max(int(f.faixa[3]), 1)
+    eixo = 1 if d == "x" else 0
+    dist = (app.get("distribuicao_3d") or {}).get(o.id)
+    if dist is not None:
+        t0, t1 = float(dist[0][eixo]), float(dist[1][eixo])
+        return [t0 + (t1 - t0) * j / (n - 1) for j in range(n)] if n > 1 else [(t0 + t1) / 2.0]
+    lo, hi = sorted((float(ini[eixo]), float(fim[eixo])))
+    return [(lo + hi) / 2.0 + (j - (n - 1) / 2.0) * s for j in range(n)]
+
+
+def _defasar_na_viga_comum(itens, app, fora, positiva) -> tuple[dict, list]:
+    """Positivas de duas lajes contínuas que param depois da ancoragem dentro da viga comum (D-552, opção do Eng.
+    Rodrigo em 24/11/2026): onde as pontas das duas se sobrepõem no mesmo alinhamento, a barra da segunda laje
+    (na ordem dos ferros) desvia de lado até encostar na da primeira, (øa + øb)/2 entre eixos (camadas defasadas).
+    Devolve as posições deslocadas por ferro e os pares que se encostam ((ferro, índice), (ferro, índice))."""
+    if not positiva:
+        return {}, []
+    linhas = []                                         # (ferro, d, laje, z, intervalo ao longo, phi, posições)
+    for o, f, a, b, d, laje, _p in itens:
+        phi = float(f.bitola) / 1000.0
+        extra = 0.0 if d == laje["direcao_principal"] else fora.get(laje["id"], 0.0) / 1000.0
+        z = -laje["h"] + laje["cobrimento"] + extra + phi / 2.0
+        k = 0 if d == "x" else 1
+        linhas.append([o, d, laje["id"], z, tuple(sorted((a[k], b[k]))), phi, _posicoes_laje(o, f, d, app)])
+    deslocadas, encostos = {}, []
+    for i, la in enumerate(linhas):
+        for lb in linhas[i + 1:]:
+            if la[1] != lb[1] or la[2] == lb[2] or abs(la[3] - lb[3]) > (la[5] + lb[5]) / 2.0:
+                continue
+            if min(la[4][1], lb[4][1]) - max(la[4][0], lb[4][0]) <= 1e-9:      # as pontas não se sobrepõem
+                continue
+            dmin = (la[5] + lb[5]) / 2.0
+            for jb, tb in enumerate(lb[6]):
+                for ja, ta in enumerate(la[6]):
+                    if abs(tb - ta) < dmin - 1e-9:
+                        lb[6][jb] = ta + (dmin if tb >= ta else -dmin)
+                        encostos.append(((la[0].id, ja), (lb[0].id, jb)))
+                        break
+            deslocadas[lb[0].id] = lb[6]
+    return deslocadas, encostos
+
+
 def barras_laje(doc) -> tuple[list, list, set, dict]:
     """Barras 3D, hospedeiros, contatos e grupos da planta de armação de lajes maciças (`aplicacoes.laje_desenho`,
     positiva ou negativa), pelos ferros do documento (o que o editor mostra). Hipóteses da D-552:
@@ -1487,8 +1531,10 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
     for _o, f, _a, _b, d, laje, _p in itens:
         if d == laje["direcao_principal"]:
             fora[laje["id"]] = max(fora.get(laje["id"], 0.0), float(f.bitola))
+    deslocadas, encostos = _defasar_na_viga_comum(itens, app, fora, positiva)
     barras, cont, primeira, segunda = [], {}, set(), set()
     grupos: dict = {}
+    ids_por_ferro: dict = {}
     for o, f, a, b, d, laje, pernas in itens:
         phi = float(f.bitola) / 1000.0
         h, c = laje["h"], laje["cobrimento"]
@@ -1507,6 +1553,7 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
             posicoes = [(lo + hi) / 2.0 + (j - (n - 1) / 2.0) * s for j in range(n)]
         # a dobra (medida de fora a fora, h − 2c) no eixo: perna − ø, limitada ao cobrimento da outra face
         topo_perna = -c - phi / 2.0
+        posicoes = deslocadas.get(o.id, posicoes)
         for t in posicoes:
 
             def em(p):
@@ -1532,7 +1579,12 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
                                      elemento=laje["nome"], uso="longitudinal", papel="longitudinal"))
             (primeira if de_fora else segunda).add(f"N{f.marca}")
             grupos[bid] = (o.id,)
+            ids_por_ferro.setdefault(o.id, []).append(bid)
     contatos = contatos_de_malha(barras, primeira, segunda)
+    for (oa, ja), (ob, jb) in encostos:                # as duas positivas lado a lado na viga comum: encosto
+        ia, ib = ids_por_ferro.get(oa, []), ids_por_ferro.get(ob, [])
+        if ja < len(ia) and jb < len(ib):
+            contatos.add(frozenset((ia[ja], ib[jb])))
     hosp = []
     for l in lajes:
         v = l.get("vigas") or {}

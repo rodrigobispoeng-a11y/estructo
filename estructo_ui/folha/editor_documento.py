@@ -341,8 +341,10 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
             self.vista.comandoRecusado.emit(f"Ferros em 3D: {erro}")
             return None
         c = self.colocacao
+        # filha desta janela (Qt.Window): o editor abre modal (exec) e uma janela sem pai fica bloqueada atrás dele,
+        # sem receber clique (Eng. Rodrigo, 24/11/2026: «a janela de ferros em 3D não está abrindo»)
         j = JanelaArmaduras3D(c.barras, c.hospedeiros, titulo=self.vista.doc.nome,
-                              aplicar=self._aplicar_proposta, contatos=c.contatos, pecas=c.pecas,
+                              aplicar=self._aplicar_proposta, parent=self, contatos=c.contatos, pecas=c.pecas,
                               nos=getattr(c, "nos", ()))
         if not c.editavel:
             j.motivo_sem_aceitar = (f"O desenho é da aplicação ({c.origem}) e é refeito pelos dados dela: corrija nos "

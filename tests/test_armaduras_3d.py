@@ -168,3 +168,16 @@ def test_documento_de_sapata_liga_pela_marca_e_nao_aceita(qtbot):
     j.mostrar_leves.setChecked(True)
     assert j.lista.count() > n
     j.close()
+
+
+def test_3d_abre_com_o_editor_modal(qtbot):
+    """Eng. Rodrigo, 24/11/2026 («a janela de ferros em 3D não está abrindo», vigas): o editor do documento abre modal
+    (exec); uma janela sem pai fica bloqueada atrás dele. O 3D é janela filha do editor (Qt.Window), fora do bloqueio."""
+    from PySide6.QtCore import Qt
+    from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+    ed = JanelaDocumentoProjeto(_doc())
+    qtbot.addWidget(ed)
+    ed.setWindowModality(Qt.WindowModality.ApplicationModal)
+    ed.show()
+    j = ed.abrir_3d()
+    assert j.isVisible() and j.isWindow() and j.parentWidget() is ed

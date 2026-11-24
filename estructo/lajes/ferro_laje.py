@@ -219,7 +219,8 @@ def unir(fa, fb):
         novo = pa[:ia + 1] + pb_ord[ib + 1:]
     else:                                            # fb à esquerda
         novo = pb_ord[:ib + 1] + pa[ia + 1:]
-    return _limpo(fa, novo, bitola=max(fa.bitola, fb.bitola))
+    maior = fb if fb.bitola > fa.bitola else fa          # a bitola maior vem com o aço dela
+    return _limpo(fa, novo, bitola=maior.bitola, aco=maior.aco)
 
 
 # --- cota da ponta do ferro (D-516, 24/11/2026; TQS: Armaduras › Alterar dados › Cotagem da ponta do ferro) ---------

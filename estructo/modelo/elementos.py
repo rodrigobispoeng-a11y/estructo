@@ -1673,8 +1673,11 @@ def validar_viga(viga: Viga, base: str) -> list:
     for k, e in enumerate(viga.edicoes_armadura or []):
         estribo = isinstance(e, dict) and e.get("modo") in ("faixa_estribo", "dividir_estribo", "editar_estribo",
                                                                  "armadura_lateral")
-        duplicar = (isinstance(e, dict) and e.get("modo") == "duplicar" and e.get("face")      # 23/11/2026
+        duplicar = (isinstance(e, dict) and e.get("modo") in ("duplicar", "apagar") and e.get("face")   # 23 e 24/11
                     and isinstance(e.get("a"), (list, tuple)) and len(e["a"]) == 3)
+        duplicar = duplicar or (isinstance(e, dict) and e.get("modo") == "inserir" and e.get("face")     # 24/11/2026
+                                and all(isinstance(e.get(c), (int, float)) and not isinstance(e.get(c), bool)
+                                        for c in ("s0", "s1", "phi", "qtd")))
         if not estribo and not duplicar and not (
                 isinstance(e, dict) and e.get("modo") in ("juntar", "agrupar") and e.get("face")
                 and all(isinstance(e.get(c), (list, tuple)) and len(e[c]) == 3 for c in ("a", "b"))):

@@ -4,6 +4,8 @@ tabela e resumo), opções e edição do ferro, linha em ferro, renumerar, confe
 barra de pedido do comando. Toda mudança passa pelos comandos do documento (desfazer da vista)."""
 from __future__ import annotations
 
+import math
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -242,6 +244,8 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         # os travados mantêm as cores (não esmaecem), o editor de armaduras mostra o desenho como ele é
         cd.aplicar(self.vista.doc, cd.travar_niveis_do_editor(self.vista.doc))
         self.vista.esmaecer_travados = False
+        self.vista.ao_apagar = self.apagar_na_viga            # 24/11/2026: apagar e inserir mudam a seção da viga
+        self.vista.ao_criar = self.inserir_na_viga
         self.vista.so_armaduras = any(o.ferro is not None for o in self.vista.doc.objetos)
         self.vista.redesenhar()
         # pedido do Eng. Rodrigo (23/11/2026 19h43): no editor de armaduras o desenho à mão já vai sozinho ao nível
@@ -890,7 +894,87 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         if not self.vista.selecionados:
             self.mensagem.setText("Apagar: selecione o que apagar")
             return False
+        if self.apagar_na_viga(list(self.vista.selecionados)):
+            return True
         return bool(self.vista.comando(cd.apagar_conjunto))
+
+    # --- apagar e inserir ferros no detalhe calculado da viga (pedido do Eng. Rodrigo, 24/11/2026) --------------------
+    # «Apagar ou inserir ferros na viga deve mudar a seção transversal correspondente»: como o «Duplicar», a edição vai
+    # para a armação da viga (`vigas.juncao`, gravada em `Viga.edicoes_armadura`) e quem abriu o editor refaz o detalhe
+    # pelo cálculo, com os cortes. Vale para as barras longitudinais de cima e de baixo; estribos, pele, textos e o que
+    # não é de viga do modelo seguem o Delete de sempre.
+    def _barra_longitudinal(self, o):
+        """(face, (s0, s1, φ)) da barra longitudinal desenhada pelo ferro `o`, ou None."""
+        from estructo.desenho import pecas_do_ferro as pf
+        from estructo.desenho.ferramentas_ferro import categoria_do_ferro
+        from estructo.vigas import armacao as am
+        f = o.ferro
+        if f is None or f.fechada or pf.e_faixa_de_estribos(f) or f.tipo == "estribo" or f.uso == "estribo":
+            return None
+        if self._pele_da_marca(f.marca) is not None or len(f.pontos) < 2:
+            return None
+        cat = categoria_do_ferro(self.vista.doc, f)
+        if not cat.endswith(("negativo", "positivo")):
+            return None
+        xs = [float(p[0]) for p in f.pontos]
+        face = am.SUPERIOR if cat.endswith("negativo") else am.INFERIOR
+        return face, (min(xs), max(xs), float(f.bitola))
+
+    def apagar_na_viga(self, ids) -> bool:
+        """Delete no detalhe calculado da viga: as barras escolhidas saem da armação (True = tratado aqui)."""
+        from estructo.vigas import juncao
+        if self._viga_do_detalhe()[1] is None:
+            return False
+        por_id = {o.id: o for o in self.vista.doc.objetos}
+        escolhidos = [por_id[k] for k in ids if k in por_id]
+        if any(o.ferro is None for o in escolhidos):
+            return False                                  # textos e linhas: o Delete de sempre
+        barras = [self._barra_longitudinal(o) for o in escolhidos]
+        if not barras or any(b is None for b in barras):
+            return False
+        self.juntar_pedido = [juncao.especificacao_apagar(face, a) for face, a in barras]
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
+
+    def inserir_na_viga(self, dif) -> bool:
+        """Ferro novo no detalhe calculado da viga (desenhado, copiado): a barra entra na armação."""
+        from estructo.desenho import pecas_do_ferro as pf
+        from estructo.vigas import juncao
+        if self._viga_do_detalhe()[1] is None:
+            return False
+        pedidos = []
+        for e in dif.criados:
+            o = e.depois if getattr(e, "depois", None) is not None else e.antes
+            if o is None or o.ferro is None:
+                continue
+            barra = self._barra_longitudinal(o)
+            k = pf.trecho_do_corpo(o.ferro)
+            if barra is None or k is None:
+                continue
+            pts = [tuple(map(float, q)) for q in o.ferro.pontos]
+            esq, dir_ = (k, k + 1) if pts[k][0] <= pts[k + 1][0] else (k + 1, k)
+
+            def perna(i, passo):
+                total, j = 0.0, i
+                while 0 <= j + passo < len(pts):
+                    total += math.dist(pts[j], pts[j + passo])
+                    j += passo
+                return total * 100.0
+            g_e = perna(esq, -1 if esq == k else 1)
+            g_d = perna(dir_, 1 if dir_ == k + 1 else -1)
+            s0, s1 = sorted((pts[k][0], pts[k + 1][0]))
+            try:
+                pedidos.append(juncao.especificacao_inserir(barra[0], s0, s1, float(o.ferro.bitola),
+                                                            int(o.ferro.quantidade), g_e, g_d))
+            except ValueError as erro:
+                self.mensagem.setText(f"Inserir ferro: {erro}")
+        if not pedidos:
+            return False
+        self.juntar_pedido = pedidos
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
 
     def selecionar_semelhantes(self) -> bool:
         """«Selecionar semelhantes»: os ferros da mesma bitola e aço, ou os objetos do mesmo tipo no mesmo nível."""

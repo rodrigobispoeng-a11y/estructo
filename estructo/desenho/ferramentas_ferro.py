@@ -15,6 +15,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import math
+import re
 
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import documento as dd
@@ -643,6 +644,34 @@ def _textos_da_descricao(doc, obj) -> list:
     return list({id(o): o for o in saida}.values())
 
 
+def _resto_das_chamadas(doc, textos: dict, a, b) -> dict:
+    """As linhas empilhadas das chamadas achadas (`comandos_documento.bloco_do_texto`: a 2ª linha «C=163») do mesmo
+    conjunto, e, no documento sem conjunto, os valores dos trechos (número puro) encostados em `a` ou `b` e mais perto
+    deles que de outro ferro."""
+    por_id = {o.id: o for o in doc.objetos}
+    chaves = cd.chaves_do_conjunto(a) | cd.chaves_do_conjunto(b)
+    saida = {}
+    for k in list(textos):
+        for j in cd.bloco_do_texto(doc, k):
+            o = por_id[j]
+            cj = cd.chaves_do_conjunto(o)
+            if j not in textos and ((chaves and cj and cj <= chaves) or (not chaves and not cj)):
+                saida[j] = o
+    if chaves:
+        return saida
+    perto = TEXTO_PERTO_MM * float(doc.escala) / 1000.0 / 4.0          # 2 mm de papel: o valor em cima da barra
+    ferros = [o for o in doc.objetos if o.ferro is not None]
+    for o in doc.objetos:
+        an = o.anotacao
+        if (an is None or an.tipo != "Texto" or not an.pontos or not (an.texto or "").strip().isdigit()
+                or cd.chaves_do_conjunto(o) or o.id in textos):
+            continue
+        d = {f.id: cd._dist_ao_ferro(o, f.ferro) for f in ferros}
+        if min(d[a.id], d[b.id]) <= perto and min(d[a.id], d[b.id]) <= min(d.values()):
+            saida[o.id] = o
+    return saida
+
+
 def _unificar(doc, a, b, novo) -> tuple[list, list, list]:
     """Juntar/agrupar/unir (pedido do Eng. Rodrigo, 23/11/2026): o ferro novo é um só, com UMA descrição centrada nele
     com as propriedades novas. Devolve (objeto `a` depois, alterados extras, apagados extras):
@@ -660,15 +689,45 @@ def _unificar(doc, a, b, novo) -> tuple[list, list, list]:
     if not ka and kb:
         depois.conjunto = cd.chave_conjunto(*alvo)
     textos = {o.id: o for o in _textos_da_descricao(doc, a) + _textos_da_descricao(doc, b)}
+    # pedido do Eng. Rodrigo (24/11/2026: «mesclar ou juntar dois ferros ainda está deixando resquícios»): a chamada
+    # inteira sai (a 2ª linha «C=163» fica a mais de 8 mm da barra), as cotas das pontas que deixam de ser pontas saem,
+    # e o ferro novo vai para uma fila livre, levando as cotas das pontas que ficam
+    textos.update(_resto_das_chamadas(doc, textos, a, b))
+    from estructo.desenho import pecas_do_ferro as pf
+    corpo = pf.corpo(depois.ferro)
+    pontas_novas = (corpo[0], corpo[1]) if corpo is not None else ()
+    ficam, sai = [], set()
+    for o in (a, b):
+        for cota in pf.cotas_das_pontas(doc, o):
+            if any(math.dist(cota.ponta, p) < 1e-6 for p in pontas_novas):
+                ficam.append(cota)
+            else:
+                sai |= set(cota.todas(doc))
+    guardados = {k for c in ficam for k in c.ids}
+    textos = {k: o for k, o in textos.items() if k not in guardados}
+    for k in sai - guardados:
+        textos.setdefault(k, next(o for o in doc.objetos if o.id == k))
+    por_id = {o.id: o for o in doc.objetos}
+    novos: dict = {}                     # id → objeto depois (as cotas que andam com a fila e o conjunto novo)
+    sem_b = dataclasses.replace(doc, objetos=[o for o in doc.objetos if o.id not in (b.id, a.id)])
+    desvio = cd._fora_do_alinhamento(sem_b, a.id, depois.ferro)
+    if desvio != (0.0, 0.0):
+        cd._deslocar_ferro(depois.ferro, desvio)
+        for cota in ficam:
+            mexidas, _sai = pf.acompanhar_cota(doc, cota, (cota.ponta[0] + desvio[0], cota.ponta[1] + desvio[1]))
+            novos.update({k: n for k, n in mexidas.items() if k not in textos})
     apagados = [cd.EntradaDocumento(o.id, k, o) for k, o in enumerate(doc.objetos) if o.id in textos]
-    alterados = []
     if kb and alvo and set(alvo) != kb:
         for o in doc.objetos:
             if o.id in (a.id, b.id) or o.id in textos or not (ch := cd.chaves_do_conjunto(o)) & kb:
                 continue
-            n = copy.deepcopy(o)
+            n = copy.deepcopy(novos.get(o.id, o))
             n.conjunto = cd.chave_conjunto(*sorted((ch - kb) | set(alvo)))
-            alterados.append(cd.EntradaDocumento(o.id, antes=copy.deepcopy(o), depois=n))
+            if n.anotacao is not None and n.anotacao.texto and b.ferro.marca != a.ferro.marca:
+                # a chamada que fica (a da seção do pilar, «4 N3 ø 12.5») passa a dizer a posição do ferro novo
+                n.anotacao.texto = re.sub(rf"\bN{int(b.ferro.marca)}\b", f"N{int(a.ferro.marca)}", n.anotacao.texto)
+            novos[o.id] = n
+    alterados = [cd.EntradaDocumento(k, antes=copy.deepcopy(por_id[k]), depois=n) for k, n in novos.items()]
     return depois, alterados, apagados
 
 
@@ -685,7 +744,8 @@ def juntar_no_documento(doc, ida: str, idb: str, somar: bool) -> cd.DiferencaDoc
         pontos, pontas = juntar_formas(fa, fb)
     except ValueError as erro:
         raise cd.ComandoRecusado(str(erro)) from erro
-    novo = dataclasses.replace(fa, pontos=pontos, bitola=max(fa.bitola, fb.bitola), comprimento_cm=None,
+    maior = fb if fb.bitola > fa.bitola else fa         # a bitola maior vem com o aço dela (ø 6.3 é do 50A, não do 60A)
+    novo = dataclasses.replace(fa, pontos=pontos, bitola=maior.bitola, aco=maior.aco, comprimento_cm=None,
                                quantidade=fa.quantidade + fb.quantidade if somar else fa.quantidade,
                                pontas_gancho=pontas if fa.ganchos_no_eixo and fb.ganchos_no_eixo else [0, 0],
                                ganchos_no_eixo=bool(fa.ganchos_no_eixo and fb.ganchos_no_eixo),

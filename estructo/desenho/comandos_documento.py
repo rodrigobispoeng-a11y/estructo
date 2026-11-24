@@ -318,11 +318,100 @@ def membros_do_conjunto(doc: dd.DocumentoDesenho, ids: Iterable[str]) -> list[st
         membros |= {o.id for o in doc.objetos
                     if (ch := chaves_do_conjunto(o)) & chaves and all(k in chaves or k not in vivas for k in ch)}
     membros = com_vinculo(membros)
+    membros = _sem_os_outros_ferros(doc, membros, com_vinculo(escolhidos), lambda o: cache[o.id], com_vinculo)
+    membros |= _resto_sem_conjunto(doc, membros, cache)
     # a cota da ponta do ferro de laje (D-516, 24/11/2026) é do ferro: sai com ele
     membros |= {o.id for o in doc.objetos if o.anotacao is not None
                 and str(getattr(o.anotacao, "nome", "")).startswith(PREFIXO_COTA_PONTA)
                 and o.anotacao.nome[len(PREFIXO_COTA_PONTA):] in membros}
     return [o.id for o in doc.objetos if o.id in membros]
+
+
+# A mesma posição em mais de um ferro desenhado (pedido do Eng. Rodrigo, 24/11/2026: «quando apago um ferro, outros
+# ferros estão sendo afetados»: o N2 de cada lado da viga, os trechos da faixa de estribos): a posição continua com o
+# ferro que fica. Sai o ferro escolhido e, das peças da posição (chamada, valores, cota da ponta), só as que estão perto
+# dele (até PECAS_DO_FERRO_MM de papel) e mais perto dele que dos ferros que ficam; o corte e o croqui ficam.
+PECAS_DO_FERRO_MM = 25.0
+
+
+def _dist_ao_ferro(o: dd.ObjetoDesenho, f) -> float:
+    """Menor distância (m) dos pontos do objeto ao eixo e à linha da faixa do ferro `f`."""
+    pts = list((o.primitiva or o.anotacao).pontos) if (o.primitiva or o.anotacao) is not None else []
+    if not pts:
+        return math.inf
+    eixo = [tuple(map(float, q)) for q in f.pontos]
+    trechos = (list(zip(eixo, eixo[1:])) or [(eixo[0], eixo[0])]) if eixo else []
+    if f.faixa is not None:
+        trechos.append((tuple(map(float, f.faixa[0])), tuple(map(float, f.faixa[1]))))
+    return min((_dist_ao_trecho(tuple(map(float, p)), a, b) for p in pts for a, b in trechos), default=math.inf)
+
+
+def _sem_os_outros_ferros(doc, membros: set, escolhidos: set, chaves, com_vinculo) -> set:
+    por_id = {o.id: o for o in doc.objetos}
+    ferros = [k for k in membros if por_id[k].ferro is not None]
+    alvo = [por_id[k] for k in escolhidos if k in por_id]
+    ficam = set()
+    for chave in set().union(*(chaves(por_id[k]) for k in ferros)) if ferros else ():
+        da_chave = [k for k in ferros if chave in chaves(por_id[k]) and not por_id[k].ferro.so_relacao]
+        relacao = [k for k in ferros if chave in chaves(por_id[k]) and por_id[k].ferro.so_relacao]
+        saem_k = [k for k in da_chave if k in escolhidos]
+        if not saem_k:
+            # escolhido um texto ou o corte: com um ferro só na posição, sai tudo; com vários, o mais perto dele
+            if len(da_chave) <= 1:
+                continue
+            saem_k = [min(da_chave, key=lambda k: min((_dist_ao_ferro(o, por_id[k].ferro) for o in alvo),
+                                                      default=math.inf))]
+        saem_k = com_vinculo(set(saem_k))
+        resto = {k for k in da_chave if k not in saem_k}
+        ficam |= resto | (set(relacao) if resto else set())     # o ferro só da relação fica com a posição viva
+        escolhidos = set(escolhidos) | saem_k
+    if not ficam:
+        return membros
+    ficam = com_vinculo(ficam) - escolhidos
+    partilhadas = set().union(*(chaves(por_id[k]) for k in ficam))
+    saem = [por_id[k].ferro for k in escolhidos if k in por_id and por_id[k].ferro is not None]
+    outros = [por_id[k].ferro for k in ficam]
+    limite = PECAS_DO_FERRO_MM * float(doc.escala) / 1000.0
+    saida = set()
+    for k in membros - ficam:
+        o = por_id[k]
+        if k in escolhidos or o.ferro is not None or not chaves(o) & partilhadas:
+            saida.add(k)
+            continue
+        d_sai = min((_dist_ao_ferro(o, f) for f in saem), default=math.inf)
+        if d_sai <= limite and d_sai < min((_dist_ao_ferro(o, f) for f in outros), default=math.inf):
+            saida.add(k)
+    return saida
+
+
+# Documento gravado sem o conjunto (antes de 24/11/2026; pedido do Eng. Rodrigo: «apagar um grampo ou estribo não apaga
+# o restante das informações»): a posição só se deduz pela palavra «N3»; o resto da chamada (as palavras da mesma linha
+# e as linhas empilhadas, «1x36», «ø 5», «C/8 C=31») sai com ela, e os valores dos trechos do croqui (número puro) até
+# VALOR_DO_CROQUI_MM do ferro que sai, quando ele é o ferro mais perto.
+VALOR_DO_CROQUI_MM = 5.0
+
+
+def _resto_sem_conjunto(doc, membros: set, cache) -> set:
+    por_id = {o.id: o for o in doc.objetos}
+    soltos = {o.id for o in doc.objetos if not o.conjunto}
+    extra = set()
+    for k in [k for k in membros if k in soltos and por_id[k].anotacao is not None]:
+        for j in bloco_do_texto(doc, k):
+            if j in soltos and j not in membros and (not cache[j] or cache[j] <= cache[k]):
+                extra.add(j)
+    saem = [por_id[k] for k in membros if por_id[k].ferro is not None and k in soltos]
+    if saem:
+        limite = VALOR_DO_CROQUI_MM * float(doc.escala) / 1000.0
+        ferros = [o for o in doc.objetos if o.ferro is not None]
+        for o in doc.objetos:
+            an = o.anotacao
+            if (o.id in membros or o.id not in soltos or cache[o.id] or an is None or an.tipo != "Texto"
+                    or not an.pontos or not (an.texto or "").strip().isdigit()):
+                continue
+            d_sai = min(_dist_ao_ferro(o, f.ferro) for f in saem)
+            if d_sai <= limite and d_sai <= min(_dist_ao_ferro(o, f.ferro) for f in ferros):
+                extra.add(o.id)
+    return extra
 
 
 def apagar_conjunto(doc: dd.DocumentoDesenho, ids: Iterable[str]) -> DiferencaDocumento:
@@ -495,9 +584,13 @@ def _mover_vertice_so(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto, 
             return DiferencaDocumento("Mover vértice", doc.id)
         n = len(obj.ferro.pontos)
         if obj.ferro.faixa is not None and indice in (n, n + 1):     # ponta da faixa: chamada da cota e textos
-            return DiferencaDocumento("Mover vértice", doc.id,
-                                      alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),
-                                                 *_acompanham_faixa(doc, obj, depois, indice - n)))
+            from estructo.desenho import pecas_do_ferro as pf
+            if pf.e_faixa_de_estribos(depois.ferro):                 # a quantidade acompanha o comprimento
+                nova = pf.quantidade_pela_faixa(obj.ferro, depois.ferro)
+                if nova is not None:
+                    depois.ferro.faixa = nova
+            return _com_pecas(doc, "Mover vértice", EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),
+                              _acompanham_faixa(doc, obj, depois, indice - n))
         _chamada_propria_no_meio(obj.ferro, depois.ferro)
         if indice == n + 3:                                           # a linha da faixa anda ao longo do ferro
             return DiferencaDocumento("Mover faixa", doc.id,
@@ -506,9 +599,8 @@ def _mover_vertice_so(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto, 
         desvio = _fora_do_alinhamento(doc, ident, depois.ferro) if alinhado and not desliza else (0.0, 0.0)
         if desvio != (0.0, 0.0):
             _deslocar_ferro(depois.ferro, desvio)
-        return DiferencaDocumento("Mover vértice", doc.id,
-                                  alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),
-                                             *_textos_do_ferro(doc, obj, depois)))
+        return _com_pecas(doc, "Mover vértice", EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),
+                          _textos_do_ferro(doc, obj, depois))
     pontos = (obj.primitiva or obj.anotacao).pontos
     if not (isinstance(indice, int) and not isinstance(indice, bool) and 0 <= indice < len(pontos)):
         raise ComandoRecusado(f"o objeto não tem o vértice {indice}")
@@ -589,6 +681,42 @@ def _textos_do_ferro(doc, antes_obj, depois_obj) -> list:
         return []
     _levar, meio_a, meio_b, u = m
     return _textos_centrados(doc, meio_a, meio_b, u, antes_obj.id)
+
+
+# --- peças soltas que acompanham o ferro (pedidos do Eng. Rodrigo, 24/11/2026): `pecas_do_ferro` -------------------
+def _pecas_que_acompanham(doc, antes_obj, depois_obj) -> tuple[dict, list]:
+    """A cota da ponta solta que anda com a ponta do trecho reto e os textos da faixa de estribos refeitos pelo ferro:
+    ({id: objeto depois}, [ids que saem])."""
+    from estructo.desenho import pecas_do_ferro as pf
+    alterados, fora = {}, []
+    k = pf.trecho_do_corpo(antes_obj.ferro)
+    if k is not None and len(antes_obj.ferro.pontos) == len(depois_obj.ferro.pontos):
+        ca, cb = pf.corpo(antes_obj.ferro, k), pf.corpo(depois_obj.ferro, k)
+        if ca is not None and cb is not None:
+            for cota in pf.cotas_das_pontas(doc, antes_obj):
+                nova = cb[0] if math.dist(cota.ponta, ca[0]) < 1e-9 else cb[1]
+                if math.dist(nova, cota.ponta) < 1e-12:
+                    continue
+                alt, sai = pf.acompanhar_cota(doc, cota, nova)
+                alterados.update(alt)
+                fora += sai
+    alterados.update(pf.textos_da_faixa(doc, antes_obj, depois_obj))
+    return alterados, fora
+
+
+def _com_pecas(doc, descricao: str, principal: EntradaDocumento, outros=()) -> DiferencaDocumento:
+    """A diferença do ferro editado com as peças que o acompanham (as do `_pecas_que_acompanham` valem sobre as dos
+    textos centrados `outros`)."""
+    por_id = {o.id: o for o in doc.objetos}
+    alterados, fora = _pecas_que_acompanham(doc, principal.antes, principal.depois)
+    entradas = {e.id: e for e in outros if e.id not in fora}
+    for k, depois in alterados.items():
+        if k in fora or k == principal.id:
+            continue
+        antes = entradas[k].antes if k in entradas else copy.deepcopy(por_id[k])
+        entradas[k] = EntradaDocumento(k, antes=antes, depois=depois)
+    apagados = tuple(EntradaDocumento(o.id, i, o) for i, o in enumerate(doc.objetos) if o.id in set(fora))
+    return DiferencaDocumento(descricao, doc.id, alterados=(principal, *entradas.values()), apagados=apagados)
 
 
 # --- o texto selecionável como um bloco inteiro (pedido do Eng. Rodrigo, 23/11/2026) -------------------------------
@@ -740,6 +868,10 @@ def _fora_do_alinhamento(doc, ident: str, ferro) -> tuple[float, float]:
     if nrm[1] < 0 or (abs(nrm[1]) < 1e-12 and nrm[0] < 0):
         nrm = (-nrm[0], -nrm[1])                          # normal para cima (ou para a direita, na vertical)
     cat = categoria_do_ferro(doc, ferro)
+    if not cat.endswith(("positivo", "negativo")):
+        # só na elevação da viga, que tem filas (pedido do Eng. Rodrigo, 24/11/2026: no pilar, esticar a barra até o
+        # alinhamento da do lance de cima a jogava para o lado; as barras dos lances ficam na mesma vertical)
+        return (0.0, 0.0)
     sentido = -1.0 if cat.endswith("positivo") else 1.0  # para fora da peça
     passo = PASSO_FILA_MM * float(doc.escala) / 1000.0
     t0, t1 = sorted((a[0] * u[0] + a[1] * u[1], b[0] * u[0] + b[1] * u[1]))
@@ -786,10 +918,19 @@ def _textos_centrados(doc, meio_a, meio_b, u, proprio: str) -> list:
     def coords(p, meio, uu):
         return ((p[0] - meio[0]) * uu[0] + (p[1] - meio[1]) * uu[1],
                 (p[0] - meio[0]) * -uu[1] + (p[1] - meio[1]) * uu[0])
+    # só os textos do próprio ferro (pedido do Eng. Rodrigo, 24/11/2026: no pilar, o «288» do pé-direito e o texto
+    # dos estribos andavam com a barra): os do conjunto dele; o ferro sem conjunto leva só textos soltos
+    dono = next((o for o in doc.objetos if o.id == proprio), None)
+    ch_dono = chaves_do_conjunto(dono) if dono is not None else frozenset()
+    if not ch_dono and (doc.aplicacao or {}).get("tipo") == "laje":
+        return []                       # na laje a chamada é do próprio ferro; o texto solto é o nome da laje (varredura 24/11)
     textos = []                                          # (objeto, início, fim ao longo, base na perpendicular)
     for o in doc.objetos:
         an = o.anotacao
         if an is None or an.tipo != "Texto" or not an.pontos or not an.texto:
+            continue
+        ch = chaves_do_conjunto(o)
+        if (ch_dono and not (ch and ch <= ch_dono)) or (not ch_dono and ch):
             continue
         if abs(math.sin(an.angulo - ang)) > 1e-6:
             continue
@@ -1190,13 +1331,23 @@ def _editar_ferro_so(doc: dd.DocumentoDesenho, ident: str, **campos) -> Diferenc
             raise
         except (TypeError, ValueError, IndexError):
             pass                                     # ferro inválido: a validação abaixo recusa com a mensagem certa
+    _faixa_de_estribos_pela_regra(obj.ferro, depois.ferro)
     erros = fd.validar_ferro(depois.ferro)
     if erros:
         raise ComandoRecusado("; ".join(erros))
     if depois == obj:
         return DiferencaDocumento("Editar ferro", doc.id)
-    return DiferencaDocumento(f"Editar ferro N{depois.ferro.marca}", doc.id,
-                              alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),))
+    return _com_pecas(doc, f"Editar ferro N{depois.ferro.marca}",
+                      EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois))
+
+
+def _faixa_de_estribos_pela_regra(antes, depois) -> None:
+    """Faixa de estribos com outro comprimento ou espaçamento: a quantidade pela regra da armação (24/11/2026)."""
+    from estructo.desenho import pecas_do_ferro as pf
+    if pf.e_faixa_de_estribos(antes) and pf.e_faixa_de_estribos(depois):
+        nova = pf.quantidade_pela_faixa(antes, depois)
+        if nova is not None:
+            depois.faixa = nova
 
 
 def linha_em_ferro(doc: dd.DocumentoDesenho, ids: Iterable[str], bitola: float = 10.0, aco: str = "50A",
@@ -1617,6 +1768,7 @@ def _editar_forma_ferro_so(doc: dd.DocumentoDesenho, ident: str, bitola: float |
         raise ComandoRecusado(str(erro)) from erro
     for k, v in campos.items():
         setattr(novo, k, copy.deepcopy(v))
+    _faixa_de_estribos_pela_regra(obj.ferro, novo)
     erros = fd.validar_ferro(novo)
     if erros:
         raise ComandoRecusado("; ".join(erros))
@@ -1624,8 +1776,8 @@ def _editar_forma_ferro_so(doc: dd.DocumentoDesenho, ident: str, bitola: float |
     depois.ferro = novo
     if depois == obj:
         return DiferencaDocumento("Editar ferro", doc.id)
-    return DiferencaDocumento(f"Editar ferro N{novo.marca}", doc.id,
-                              alterados=(EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),))
+    return _com_pecas(doc, f"Editar ferro N{novo.marca}", EntradaDocumento(ident, antes=copy.deepcopy(obj),
+                                                                          depois=depois))
 
 
 # --- ferro e a vista dele na elevação, vinculados (pedido do Eng. Rodrigo, 22/11/2026) -------------------------------

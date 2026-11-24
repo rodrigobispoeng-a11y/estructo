@@ -60,3 +60,81 @@ def test_lance_e_apoios_numa_peca_sem_conflito(e1):
     sem conflito grave (ponta do gancho da N1 no pé a 2,1 cm do topo: aceito, 1,5 cm nas lajes, D-554 item 4)."""
     assert [h.id for h in e1.hospedeiros] == ["E1"]
     assert [o for o in oc.verificar(e1.barras, e1.hospedeiros, e1.contatos) if o.severidade != "leve"] == []
+
+
+# --- P.4e3d2e2: plissada, espinha de peixe e balanço (casos da rotina em test_escada_plissada_d542 e _viga_d543) ----
+def _col(cs, tipo=None, **extra):
+    import dataclasses
+    import test_escada_plissada_d542 as tp
+    esc, ap, par, c = tp._caso(cs)
+    if tipo:
+        esc = dataclasses.replace(esc, tipo=tipo, espessura=0.08, **extra)
+    return co.do_documento(ea.novo(ea.DadosEscada(esc, c, par, 1, ap, 25.0)))
+
+
+@pytest.fixture(scope="module")
+def plissada():
+    return _col({})
+
+
+def test_plissada_a_mao(plissada):
+    """Caso padrão da rotina (p 30, e 17,5, h 12, b 115, c 2,5, Ø8 em tudo; laje de piso no pé, patamar com viga no
+    topo). Seis famílias no corte (N1, N2 pontas de baixo; N3 estribo de espelho; N4 de piso; N5, N6 pontas de cima),
+    ao lado umas das outras: desvios 0, 9, …, 45 mm, centrados: −22,5; −13,5; −4,5; 4,5; 13,5; 22,5 mm. Posições de
+    c + ø/2 + 22,5 = 0,0515 a 1,15 − 0,029 − 0,0225 = 1,0985, 8 na largura:
+    - N3 (estribo do 2º espelho, geo["er"][0]) em y = 0,0515 − 0,0045 = 0,047; a última, 1,0985 − 0,0045 = 1,094;
+    - N7 (transversal da 1ª dobra, quadrado (0,025; 0,08)–(0,095; 0,15), canto 0) a (8 + 8)/2 = 8 mm dos dois lados:
+      (0,033; 0,088), de c + ø/2 = 0,029 a 1,121;
+    - N8 (patamar de cima): s = (8·30 + 9,5)/100 + 0,15 = 2,645; z = yt = 9·0,175 − 0,025 = 1,55 menos 8 mm = 1,542 e
+      yb = 1,575 − 0,12 + 0,025 = 1,48 mais 8 mm = 1,488. Sem conflito."""
+    b = {x.id: x for x in plissada.barras}
+    assert _plano(b["N3#1"].pontos) == pytest.approx(_plano([(0.325, 0.047, 0.08), (0.395, 0.047, 0.08),
+                                                              (0.395, 0.047, 0.325), (0.325, 0.047, 0.325)]), abs=1e-9)
+    assert b["N3#1"].fechada and b["N3#8"].pontos[0][1] == pytest.approx(1.094)
+    assert len([k for k in b if k.startswith("N3#")]) == 64 and len([k for k in b if k.startswith("N7#")]) == 54
+    assert _plano(b["N7#1"].pontos) == pytest.approx([0.033, 0.029, 0.088, 0.033, 1.121, 0.088], abs=2e-6)
+    assert _plano(b["N8#1"].pontos) == pytest.approx([2.645, 0.029, 1.542, 2.645, 1.121, 1.542], abs=2e-6)
+    assert _plano(b["N8#2"].pontos) == pytest.approx([2.645, 0.029, 1.488, 2.645, 1.121, 1.488], abs=2e-6)
+    assert oc.verificar(plissada.barras, plissada.hospedeiros, plissada.contatos) == []
+
+
+@pytest.fixture(scope="module")
+def espinha():
+    return _col({"ai": 0, "as": 0}, "Espinha de peixe")
+
+
+def test_espinha_a_mao(espinha):
+    """Espinha (placa 8 cm, viga 20 × 40, patamares com viga): tg α = 17,5/30, 1/cos α = 1,157767, topo da viga no pé
+    δ = −0,08 (sem espelho).
+    - estribo ø6,3 por fora das barras: eixo a c − ø/2 − 0,5 mm (flecha das cordas) = 21,35 mm das faces; lados
+      0,2 − 2·0,02135 = 0,1573 e 0,4 − 0,0427 = 0,3573; plano perpendicular ao eixo; 20 estribos (D-543);
+    - negativa do degrau 1 (k = 0, k_meio = 4): z = (4 + 1)·0,175 − 0,029 − 4·0,175 = 0,146, gancho de 8 − 5 = 3 cm,
+      y = ±(0,575 − 0,025) = ±0,55; 3 por degrau em s = 0,029; 0,15; 0,271;
+    - distribuição embaixo, encostada: y = −0,55 + (8 + 6,3)/2 mm = −0,54285, z = 0,146 − 0,00715 = 0,13885, de s =
+      0,025 a 0,275; 5 por degrau, 40.
+    Só o achado do reforço (gancho a 1,3 cm do topo, D-554 item 7)."""
+    import math as m
+    b = {x.id: x for x in espinha.barras}
+    tg, u = 17.5 / 30, m.sqrt(1 + (17.5 / 30) ** 2)
+    e = b["N6#1"].pontos
+    assert m.dist(e[0], e[1]) == pytest.approx(0.1573, abs=1e-9) and m.dist(e[0], e[3]) == pytest.approx(0.3573, abs=1e-9)
+    assert (e[3][2] - e[0][2]) / (e[0][0] - e[3][0]) == pytest.approx(1 / tg, rel=1e-9)
+    assert (e[0][2] - (-0.08 + e[0][0] * tg - 0.4 * u)) / u == pytest.approx(0.02135, abs=1e-9)
+    assert len([k for k in b if k.startswith("N6#")]) == 20
+    assert _plano(b["N7#1"].pontos) == pytest.approx(_plano([(0.029, -0.55, 0.116), (0.029, -0.55, 0.146),
+                                                              (0.029, 0.55, 0.146), (0.029, 0.55, 0.116)]), abs=1e-9)
+    assert [b[f"N7#{k}"].pontos[0][0] for k in (2, 3)] == pytest.approx([0.15, 0.271])
+    assert _plano(b["N8#1"].pontos) == pytest.approx([0.025, -0.54285, 0.13885, 0.275, -0.54285, 0.13885], abs=2e-6)
+    assert len([k for k in b if k.startswith("N8#")]) == 40
+    oco = oc.verificar(espinha.barras, espinha.hospedeiros, espinha.contatos)
+    assert {(o.classe, o.ids[0].split("#")[0]) for o in oco} == {("C3", "N5")}
+
+
+def test_balanco_degraus_entram_na_viga():
+    """Balanço com a viga à esquerda (y de 0,575 a 0,775): a negativa do degrau vai da ponta livre (−0,55) à face de
+    trás da viga − c (0,75); o concreto cobre a viga, os degraus e os apoios (sem C5 nas barras dos degraus)."""
+    col = _col({"ai": 0, "as": 0}, "Balanço")
+    b = {x.id: x for x in col.barras}
+    assert [round(p[1], 6) for p in b["N7#1"].pontos] == [-0.55, -0.55, 0.75, 0.75]
+    oco = oc.verificar(col.barras, col.hospedeiros, col.contatos)
+    assert not [o for o in oco if o.classe == "C5"]

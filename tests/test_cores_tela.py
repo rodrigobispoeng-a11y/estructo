@@ -67,3 +67,22 @@ def test_tique_da_cota_cruza_a_linha():
     assert ct.traco_de_cota([(0.95, 1.95), (1.05, 2.05)], [[(0.8, 2.0), (2.2, 2.0)]], 0.025)
     assert ct.traco_de_cota([(1.0, 1.8), (1.0, 2.18)], [[(0.8, 2.0), (2.2, 2.0)]], 0.025)
     assert not ct.traco_de_cota([(3.0, 1.8), (3.0, 2.18)], [[(0.8, 2.0), (2.2, 2.0)]], 0.025)
+
+
+def test_sapatas_e_blocos_ferro_ciano_em_tudo():
+    """Eng. Rodrigo, 24/11/2026: nas sapatas e nos blocos o ferro sai ciano em tudo (planta, cortes A e B, estribo do
+    corte e croquis); nas vigas e nos pilares o estribo na seção continua magenta."""
+    for nivel in ("Armaduras", "Ferro do estribo no corte", "Barras em planta", "Armaduras: 2º U da pele"):
+        assert ct.aci_na_tela("bloco", nivel, "linha") == ct.CIANO, nivel
+    assert ct.aci_na_tela("bloco", "Armaduras", "ferro") == ct.CIANO
+    assert ct.aci_na_tela("sapata", "Barras na planta e no corte", "linha") == ct.CIANO
+    assert ct.aci_na_tela("sapata", "Ferros", "ferro") == ct.CIANO
+    assert ct.aci_na_tela("pilar", "Estribos e grampos na seção", "linha") == ct.MAGENTA
+
+
+def test_pilar_no_corte_da_sapata_branco():
+    """Eng. Rodrigo, 24/11/2026: o pilar nos cortes da sapata (e da viga alavanca) sai branco, a mesma cor da forma; na
+    planta segue laranja."""
+    assert ct.aci_na_tela("sapata", "Pilar no corte", "linha") == ct.BRANCO
+    assert ct.aci_na_tela("alavanca", "Pilar no corte", "linha") == ct.BRANCO
+    assert ct.aci_na_tela("sapata", "Pilares", "linha") == ct.LARANJA

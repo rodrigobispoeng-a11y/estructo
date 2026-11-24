@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import copy
 import math
+from functools import wraps
 
 from estructo.aplicacoes import alavanca as av
 from estructo.aplicacoes import sapata as sp
@@ -52,6 +53,16 @@ ROT_DX_MM, ROT_BASE_MM, T_ROT_MM = 3.6, 0.9, 1.8   # viga_desenho ROT_CORTE_DX/B
 
 
 # ---------------------------------------------------------------- utilitários
+
+
+def _do_conjunto_p(fn):
+    """O que a função desenha na folha (1º argumento) é do conjunto da posição `p` (2º argumento, «N1»): o ferro como
+    conjunto (pedido do Eng. Rodrigo de 23/11/2026)."""
+    @wraps(fn)
+    def g(f, p, *r, **k):
+        with f.no_conjunto(getattr(p, "nome", None)):
+            return fn(f, p, *r, **k)
+    return g
 
 
 def _ret(f, nivel, x0, y0, x1, y1, hachura=False):
@@ -108,9 +119,9 @@ def _contorno_sob_pilares(f, pontos, vaos):
 def _toco(f, u0, u1, base, altura, nome):
     """Toco de pilar com a linha de interrupção e o nome (SapataCalc _toco)."""
     t, topo, m = f.t, base + altura, u1 - u0
-    f.prim(N_PILAR, "Linha", [(u0, base), (u0, topo)])
-    f.prim(N_PILAR, "Linha", [(u1, base), (u1, topo)])
-    f.prim(N_PILAR, "Polilinha", [(u0 - 0.15 * m, topo), (u0 + 0.4 * m, topo), (u0 + 0.47 * m, topo + 0.6 * t),
+    f.prim(sd.N_PILAR_CORTE, "Linha", [(u0, base), (u0, topo)])
+    f.prim(sd.N_PILAR_CORTE, "Linha", [(u1, base), (u1, topo)])
+    f.prim(sd.N_PILAR_CORTE, "Polilinha", [(u0 - 0.15 * m, topo), (u0 + 0.4 * m, topo), (u0 + 0.47 * m, topo + 0.6 * t),
                                   (u0 + 0.53 * m, topo - 0.6 * t), (u0 + 0.6 * m, topo), (u1 + 0.15 * m, topo)])
     if nome:
         f.texto(N_PILAR, nome, (u1 + 0.4 * t, base + 0.55 * altura), alinhar="esquerda")
@@ -155,12 +166,14 @@ def _por_em(f, n0, x, y_topo, alinhar="esquerda"):
 # ---------------------------------------------------------------- croquis (ferros)
 
 
+@_do_conjunto_p
 def _ferro(f, p: av.PosicaoAlavanca, aco, pontos, faixa=None, **kw):
     f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
         pontos=pontos, bitola=p.phi, aco=aco, marca=int(p.nome[1:]), faixa=faixa,
         quantidade=1 if faixa is not None else p.quantidade, ponta_faixa="seta", **kw)))  # 21/11/2026: seta aberta
 
 
+@_do_conjunto_p
 def _croqui_barra(f, p: av.PosicaoAlavanca, aco, faixa=None):
     """Barra reta, em U (pernas para cima) ou em U invertido (topo: pernas para baixo), a reta começando em x = 0, com
     as medidas dos trechos (externas, como `sapata_desenho._u_local`)."""
@@ -179,6 +192,7 @@ def _croqui_barra(f, p: av.PosicaoAlavanca, aco, faixa=None):
     f.texto(N_COTA, str(b), (R + 0.9 * t, s * B / 2))
 
 
+@_do_conjunto_p
 def _croqui_estribo(f, p: av.PosicaoAlavanca, aco, compativel: bool = True):
     """Estribo b × h externos com os ganchos a 135° (`tipos_ferro`, como `sapata_desenho._croqui_estribo`) ou o grampo
     em pé com os ganchos para a esquerda. Fora do modo SapataCalc, o estribo sai exatamente na forma do estribo de viga
@@ -298,6 +312,7 @@ def _secao_viga(f, d, por_tipo, nv, ramos, costura):
     pe = por_tipo.get("estribo")
     out = {"topo": [], "fundo": [], "pele": [], "costura": []}
     if d.compativel_sapatacalc:
+        f.conjunto = pe.nome if pe else ""
         if pe:
             o = c + pe.phi / 2000
             ob = o + nv.get("apoio", 0.0)                      # D-383: o ramo de baixo apoiado na malha das sapatas
@@ -313,6 +328,7 @@ def _secao_viga(f, d, por_tipo, nv, ramos, costura):
         for chave in ("topo", "fundo"):
             p = por_tipo.get(chave)
             if p:
+                f.conjunto = p.nome
                 for z, us in nv[chave]:
                     for u in us:
                         f.prim(N_BARRA_CORTE, "Círculo", [(u, z)], raio=max(p.phi / 2000, 0.13 * t))
@@ -320,16 +336,19 @@ def _secao_viga(f, d, por_tipo, nv, ramos, costura):
         for chave in (("pele", "costura") if costura else ("pele",)):
             p = por_tipo.get(chave)
             if p:
+                f.conjunto = p.nome
                 for z in nv[chave]:
                     for s in (-1, 1):
                         f.prim(N_BARRA_CORTE, "Círculo", [(s * nv["u_face"], z)], raio=max(p.phi / 2000, 0.1 * t))
                         out[chave].append((s * nv["u_face"], z))
+        f.conjunto = ""
         return out
     from estructo.aplicacoes.viga_desenho import _retangulo_arredondado
     phi_t = pe.phi if pe else d.phi_t
     o = c + phi_t / 2000
     e0, e1 = -b2 + o, b2 - o
     ze0, ze1 = o + nv.get("apoio", 0.0), hv - o
+    f.conjunto = pe.nome if pe else ""
     if pe:
         rc = ((3.0 if phi_t <= 10.0 + 1e-9 else 5.0) * phi_t / 2 + phi_t / 2) / 1000
         k = max(1, ramos // 2)
@@ -341,6 +360,7 @@ def _secao_viga(f, d, por_tipo, nv, ramos, costura):
     rr = (PENA_MM / 2 + R_PONTO_MM) * f.mm     # centro da barra da quina: meia pena + o raio do ponto
     for chave, zq in (("topo", ze1 - rr), ("fundo", ze0 + rr)):
         if por_tipo.get(chave):
+            f.conjunto = por_tipo[chave].nome
             for _z, us in nv[chave]:
                 lo, hi = min(us), max(us)
                 for u in us:
@@ -351,10 +371,12 @@ def _secao_viga(f, d, por_tipo, nv, ramos, costura):
                     out[chave].append((uq, zq))
     for chave in (("pele", "costura") if costura else ("pele",)):
         if por_tipo.get(chave):
+            f.conjunto = por_tipo[chave].nome
             for z in nv[chave]:
                 for uq in (e0 + rr, e1 - rr):
                     _ponto_cheio(f, (uq, z))
                     out[chave].append((uq, z))
+    f.conjunto = ""
     return out
 
 
@@ -376,6 +398,7 @@ def _chamadas_secao_viga(f, d, por_tipo, pontos, x_face):
             x += altura * mm * (len(w) + 1)
     pele = por_tipo.get("pele")
     if pele and pontos["pele"]:
+        f.conjunto = pele.nome
         dir_ = sorted((p for p in pontos["pele"] if p[0] > 0), key=lambda p: p[1])
         ym = (dir_[0][1] + dir_[-1][1]) / 2
         for u, z in dir_:
@@ -384,9 +407,11 @@ def _chamadas_secao_viga(f, d, por_tipo, pontos, x_face):
     for chave in ("topo", "fundo"):
         p = por_tipo.get(chave)
         if p and pontos[chave]:
+            f.conjunto = p.nome
             u, z = max(pontos[chave])
             f.prim(N_CHAMADA_SECAO, "Linha", [(u, z), (xr - ROT_BASE_MM * mm, z)])
             texto(f"{len(pontos[chave])}|ø {texto_bitola(p.phi)}", z - ROT_BASE_MM * mm)
+    f.conjunto = ""
 
 
 # ---------------------------------------------------------------- blocos
@@ -441,6 +466,7 @@ def _planta(f, d: av.AlavancaDados, d2: sp.SapataDados | None, por_tipo: dict, a
     faixas = {}
     pp = por_tipo.get("principal")
     if pp:
+        f.conjunto = pp.nome                     # a barra, a linha e o ponto da faixa (23/11/2026)
         xs = [x / 100 for x in pp.coordenadas]
         ocupa = (d.f - 0.01, d.f + d.p1.bx + 0.01)
         livres = [x for x in xs if not ocupa[0] < x < ocupa[1]] or xs
@@ -453,6 +479,7 @@ def _planta(f, d: av.AlavancaDados, d2: sp.SapataDados | None, por_tipo: dict, a
         faixas[pp.nome] = [(xs[0], ye), (xs[-1], ye), pp.espacamento / 100, pp.quantidade]
     pdist = por_tipo.get("distribuicao")
     if pdist:
+        f.conjunto = pdist.nome
         ys = [y / 100 for y in pdist.coordenadas]
         livres = [y for y in ys if abs(y) > d.bw / 2 + 0.01] or ys
         yr = min(livres, key=lambda y: abs(y + 0.5 * a1))
@@ -462,6 +489,7 @@ def _planta(f, d: av.AlavancaDados, d2: sp.SapataDados | None, por_tipo: dict, a
         f.prim(N_COTA, "Linha", [(x0, yr), (xe - 0.4 * t, yr)])
         f.prim(N_COTA, "Círculo", [(xe, yr)], raio=0.15 * t)
         faixas[pdist.nome] = [(xe, ys[0]), (xe, ys[-1]), pdist.espacamento / 100, pdist.quantidade]
+    f.conjunto = ""
     return faixas
 
 
@@ -482,12 +510,14 @@ def _corte_b(f, d: av.AlavancaDados, por_tipo: dict, nv: dict, magro: float) -> 
     pp, pdist = por_tipo.get("principal"), por_tipo.get("distribuicao")
     zd = c
     if pp:
+        f.conjunto = pp.nome
         z0 = c + pp.phi / 2000
         # pernas na altura da borda (inclinada: h0 − 2c), como o croqui
         f.prim(N_BARRA, "Polilinha", [(-a2 + c, c + pp.segmentos[0] / 100), (-a2 + c, z0), (a2 - c, z0),
                                       (a2 - c, c + pp.segmentos[2] / 100)])
         zd = c + pp.phi / 1000
     if pdist:
+        f.conjunto = pdist.nome
         zc = zd + pdist.phi / 2000
         r = max(pdist.phi / 2000, 0.13 * t)
         if pp and not d.compativel_sapatacalc:
@@ -504,6 +534,7 @@ def _corte_b(f, d: av.AlavancaDados, por_tipo: dict, nv: dict, magro: float) -> 
             dz = max(0.0, zc + r + 0.12 * t - (c + pe.phi / 2000 + nv.get("apoio", 0.0)))
             if dz > 1e-9:
                 nv = dict(nv, apoio=nv.get("apoio", 0.0) + dz, fundo=[(z + dz, us) for z, us in nv["fundo"]])
+    f.conjunto = ""
     _secao_viga(f, d, por_tipo, nv, d.estribos_sapata.ramos, True)
     f.cota((-a2, 0.0), (a2, 0.0), (0.0, -1.0), magro + 4.5 * t, d.A1)
     for u, v in zip([-a2, -b2, b2], [-b2, b2, a2]):
@@ -543,6 +574,7 @@ def _corte_longitudinal(f, d, d2, por_tipo, nv, magro) -> dict:
     _toco(f, d.x_p2 - d.p2.bx / 2, d.x_p2 + d.p2.bx / 2, hv, toco, d.p2.id)
     p = por_tipo.get("topo")
     if p and nv["topo"]:
+        f.conjunto = p.nome                      # cada barra no corte com o conjunto dela (23/11/2026)
         z = nv["topo"][0][0]
         f.prim(N_BARRA_SUP, "Polilinha", [(c, hv - c - p.segmentos[0] / 100), (c, z), (xend - c, z),
                                           (xend - c, hv - c - p.segmentos[2] / 100)])
@@ -550,18 +582,22 @@ def _corte_longitudinal(f, d, d2, por_tipo, nv, magro) -> dict:
     zb = c + nv.get("apoio", 0.0)
     p = por_tipo.get("fundo")
     if p and nv["fundo"]:
+        f.conjunto = p.nome
         z, o = nv["fundo"][0][0], (0.4 * t if xp <= c + 1e-9 else 0.0)
         z0 = c if xp <= c + 1e-9 else z - p.phi / 2000            # D-383: a perna conta da face de baixo da barra
         f.prim(N_BARRA, "Polilinha", [(xp + o, z0 + p.segmentos[0] / 100), (xp + o, z), (xend - xp - o, z),
                                       (xend - xp - o, z0 + p.segmentos[2] / 100)])
     if "pele" in por_tipo:
+        f.conjunto = por_tipo["pele"].nome
         for z in nv["pele"]:
             f.prim(N_BARRA, "Linha", [(xp, z), (xend - xp, z)])
     pc = por_tipo.get("costura")
     if pc:
+        f.conjunto = pc.nome
         for z in nv["costura"]:
             f.prim(N_BARRA, "Linha", [(xp, z), (xp + pc.segmentos[0] / 100, z)])
     pe = por_tipo["estribo"]
+    f.conjunto = pe.nome
     for x in pe.coordenadas:
         f.prim(N_BARRA, "Linha", [(x / 100, zb), (x / 100, hv - c)])
     # marcas N das longitudinais entre dois estribos do trecho além da sapata
@@ -569,12 +605,15 @@ def _corte_longitudinal(f, d, d2, por_tipo, nv, magro) -> dict:
     fim = x2a if x2a is not None else d.x_p2 - d.p2.bx / 2
     meios = [(a + b) / 2 for a, b in zip(xs, xs[1:]) if a >= d.B1 - 1e-6 and b <= fim + 1e-6] or [(d.B1 + fim) / 2]
     k = len(meios) // 2
+    f.conjunto = ""
     for tipo, z, dz in (("topo", (nv["topo"] or [(0, 0)])[0][0], -1.0), ("fundo", (nv["fundo"] or [(0, 0)])[0][0], 1.0),
                         ("pele", nv["pele"][len(nv["pele"]) // 2] if nv["pele"] else 0.0, 1.0)):
         if tipo in por_tipo and (nv.get(tipo) if tipo != "pele" else nv["pele"]):
-            f.texto(N_COTA, por_tipo[tipo].nome, (meios[k], z + dz * 0.9 * t))
+            with f.no_conjunto(por_tipo[tipo].nome):
+                f.texto(N_COTA, por_tipo[tipo].nome, (meios[k], z + dz * 0.9 * t))
     if pc and nv["costura"]:
-        f.texto(N_COTA, pc.nome, ((d.f + d.p1.bx + d.B1) / 2, nv["costura"][0] + 0.9 * t))
+        with f.no_conjunto(pc.nome):
+            f.texto(N_COTA, pc.nome, ((d.f + d.p1.bx + d.B1) / 2, nv["costura"][0] + 0.9 * t))
     xa = meios[max(k - 1, 0)] if len(meios) > 1 else meios[0]
     _marca_corte(f, xa, -magro, hv, "A", d.compativel_sapatacalc)
     _marca_corte(f, d.x_p1, -magro, hv + toco + 0.8 * t, "B", d.compativel_sapatacalc)
@@ -585,7 +624,8 @@ def _corte_longitudinal(f, d, d2, por_tipo, nv, magro) -> dict:
         x0, x1 = x0 / 100, x1 / 100
         if x1 - x0 < 1e-6:
             x0, x1 = x0 - s / 200, x0 + s / 200
-        _cota(f, (x0, 0.0), (x1, 0.0), (0.0, -1.0), af, f"{n} {pe.nome} C/{int(math.floor(s + 1e-6))}")
+        with f.no_conjunto(pe.nome):             # as zonas de estribos («12 N5 C/15») são do estribo
+            _cota(f, (x0, 0.0), (x1, 0.0), (0.0, -1.0), af, f"{n} {pe.nome} C/{int(math.floor(s + 1e-6))}")
     af += 2.6 * t
     pts = [0.0, d.B1, xend] + ([x2b] if x2b > xend + 1e-6 else [])
     for u, v in zip(pts, pts[1:]):

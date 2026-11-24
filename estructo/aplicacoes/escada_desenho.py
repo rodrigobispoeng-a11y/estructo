@@ -20,6 +20,7 @@ origem e a subida em +x; corte em (s, z) com o pé em z = 0.
 from __future__ import annotations
 
 import math
+from functools import wraps
 from dataclasses import asdict
 
 from estructo.aplicacoes import escada_lisa as el
@@ -47,6 +48,16 @@ def _legivel(ang: float) -> float:
     """esc:ang-leg: ângulo entre −90° e +90° (texto de pé)."""
     ang = ang % (2 * math.pi)
     return ang - math.pi if math.pi / 2 < ang <= 1.5 * math.pi else (ang - 2 * math.pi if ang > 1.5 * math.pi else ang)
+
+
+def _da_peca(fn):
+    """O que o método desenha é do conjunto da peça (1º argumento depois de self, «N<marca>»): o ferro como conjunto
+    (pedido do Eng. Rodrigo de 23/11/2026: a barra, o croqui, os círculos do corte e os textos saem juntos)."""
+    @wraps(fn)
+    def g(self, peca, *a, **k):
+        with self.f.no_conjunto(f"N{peca.marca}"):
+            return fn(self, peca, *a, **k)
+    return g
 
 
 class _Desenho:
@@ -173,24 +184,28 @@ class _Desenho:
             self._corte_da_rotina(math.atan(tg))
             return f.objetos[n0:]
         a, bb = p(c, c), p(L - c, c)
-        f.prim(N_FERRO, "Polilinha", [(a[0] + n[0] * g, a[1] + n[1] * g), a, bb, (bb[0] + n[0] * g, bb[1] + n[1] * g)])
+        with f.no_conjunto(f"N{n1.marca}"):              # o ferro como conjunto (23/11/2026)
+            f.prim(N_FERRO, "Polilinha", [(a[0] + n[0] * g, a[1] + n[1] * g), a, bb,
+                                          (bb[0] + n[0] * g, bb[1] + n[1] * g)])
         reto2 = n2.reto_cm / 100.0 / arm.um_sobre_cos           # em projeção
         for sa, sb in ((c, c + reto2), (L - c - reto2, L - c)):
             a, bb = p(sa, h - c), p(sb, h - c)
-            f.prim(N_FERRO, "Polilinha", [(a[0] - n[0] * g, a[1] - n[1] * g), a, bb,
-                                          (bb[0] - n[0] * g, bb[1] - n[1] * g)])
+            with f.no_conjunto(f"N{n2.marca}"):
+                f.prim(N_FERRO, "Polilinha", [(a[0] - n[0] * g, a[1] - n[1] * g), a, bb,
+                                              (bb[0] - n[0] * g, bb[1] - n[1] * g)])
         # N3 cortadas: sobre a N1 em todo o lance e sob a N2 nas pontas, no espaçamento ao longo da rampa
         r1 = c + (n1.bitola + n3.bitola / 2) / 1000
         r2 = h - c - (n2.bitola + n3.bitola / 2) / 1000
         passo = n3.espacamento / arm.um_sobre_cos
         k = el._n((L - 2 * c) * arm.um_sobre_cos, n3.espacamento)
-        for i in range(k):
-            self._ponto(*p(c + i * passo, r1), n3.bitola)
-        k2 = el._n(reto2 * arm.um_sobre_cos, n3.espacamento)
-        for sa, sinal in ((c, 1), (L - c, -1)):
-            for i in range(k2):
-                self._ponto(*p(sa + sinal * i * passo, r2), n3.bitola)
-        self._faixa_n3(f, t, perfil, d, n, tg, n3)
+        with f.no_conjunto(f"N{n3.marca}"):
+            for i in range(k):
+                self._ponto(*p(c + i * passo, r1), n3.bitola)
+            k2 = el._n(reto2 * arm.um_sobre_cos, n3.espacamento)
+            for sa, sinal in ((c, 1), (L - c, -1)):
+                for i in range(k2):
+                    self._ponto(*p(sa + sinal * i * passo, r2), n3.bitola)
+            self._faixa_n3(f, t, perfil, d, n, tg, n3)
         # dobras inclinadas, paralelas ao lance e afastadas por baixo dele, como na prancha de escada do escritório
         # (D-352, item 7): a N1 de ponta a ponta e as N2 debaixo da ponta de cada uma
         # (pedido do Eng. Rodrigo, 15/11/2026): as N2 negativas ficam em cima do gabarito, com os ganchos para baixo,
@@ -258,18 +273,20 @@ class _Desenho:
         dist = P["distribuicao"]
         for p_ in arm.pecas:
             if p_.familia != "distribuicao":
-                f.prim(N_FERRO, "Polilinha", [tuple(q) for q in p_.pontos])
+                with f.no_conjunto(f"N{p_.marca}"):          # o ferro como conjunto (23/11/2026)
+                    f.prim(N_FERRO, "Polilinha", [tuple(q) for q in p_.pontos])
         # círculos da distribuição
         f1 = P["inferior"].bitola
         raio = 0.2 * t
         off = raio + (f1 + dist.bitola) / 4000.0
         x0, Xe, xi, xs, ne, ti = r["x0"], r["Xe"], r["xi"], r["xs"], r["ne"], r["topo_i"]
         a = r["a"]
-        self._pontos_dist(r["linha_distribuicao"], dist.espacamento, raio, off, 1)
-        if r["temPI"]:
-            self._pontos_dist([(x0, ti - a), (xi, ti - a)], dist.espacamento, raio, off, -1)
-        if r["temPS"]:
-            self._pontos_dist([(xs, ne - a), (Xe, ne - a)], dist.espacamento, raio, off, -1)
+        with f.no_conjunto(f"N{dist.marca}"):
+            self._pontos_dist(r["linha_distribuicao"], dist.espacamento, raio, off, 1)
+            if r["temPI"]:
+                self._pontos_dist([(x0, ti - a), (xi, ti - a)], dist.espacamento, raio, off, -1)
+            if r["temPS"]:
+                self._pontos_dist([(xs, ne - a), (Xe, ne - a)], dist.espacamento, raio, off, -1)
         # faixa da distribuição no lance
         from estructo.desenho.ferro_desenho import seta_aberta
         baixo = (math.sin(al), -math.cos(al))
@@ -279,11 +296,12 @@ class _Desenho:
         pa = (k1[0] + baixo[0] * D, k1[1] + baixo[1] * D)
         pc = (k2[0] + baixo[0] * D, k2[1] + baixo[1] * D)
         rot = f"N{dist.marca} ø {dist.bitola:g} C/{el._cm(dist.espacamento):g}"
-        self._faixa(k1, k2, pa, pc, baixo, rot)
-        if r["temPI"]:
-            self._faixa_patamar((x0, ti - h), (xi, ti - h), (0.0, -1.0), rot)
-        if r["temPS"]:
-            self._faixa_patamar((xs, ne), (Xe, ne), (0.0, 1.0), rot)
+        with f.no_conjunto(f"N{dist.marca}"):
+            self._faixa(k1, k2, pa, pc, baixo, rot)
+            if r["temPI"]:
+                self._faixa_patamar((x0, ti - h), (xi, ti - h), (0.0, -1.0), rot)
+            if r["temPS"]:
+                self._faixa_patamar((xs, ne), (Xe, ne), (0.0, 1.0), rot)
         # barras desenhadas fora
         Dv = 18.0 * t
         desl = {"chegada": -2 * Dv, "inferior": -Dv, "negativa": 2 * Dv, "reforco": 2 * Dv}
@@ -358,6 +376,7 @@ class _Desenho:
         m = ((pa[0] + pc[0]) / 2, (pa[1] + pc[1]) / 2)
         self._texto_base(N_COTA, rot, (m[0], m[1] + 0.4 * t), 0.0)
 
+    @_da_peca
     def _barra_fora(self, peca, pts, faixa, horizontal: bool = False) -> None:
         """esc:barra-fora: o ferro, a medida de cada trecho (para cima em cm) do lado de fora em relação ao centro da
         caixa dele, a 0,5 t (de pé) ou 1,5 t (de cabeça) do trecho, e a chamada 3,5 t abaixo do trecho mais longo (o
@@ -453,6 +472,7 @@ class _Desenho:
         sd._mover(objetos, girar, alfa)
 
     # ------------------------------------------------------------------ dobras
+    @_da_peca
     def ferro_u(self, peca: el.PecaEscada, faixa, para_cima: bool) -> list:
         f, t = self.f, self.t
         n0 = len(f.objetos)
@@ -467,6 +487,7 @@ class _Desenho:
             f.texto(N_COTA, f"{peca.gancho_cm:g}", (u, s * perna / 2), angulo=math.pi / 2)
         return f.objetos[n0:]
 
+    @_da_peca
     def ferro_reto(self, peca: el.PecaEscada) -> list:
         f, t = self.f, self.t
         n0 = len(f.objetos)

@@ -110,21 +110,22 @@ def documento(e: Estaca, qtd: int = 1, nome: str | None = None, par: pm.Parametr
     dados = dx.gerar_dxf(res, ra, par, qtd, "", escala, com_tabelas=False)
     fonte = ezdxf.read(io.StringIO(dados.decode("utf-8") if isinstance(dados, bytes) else dados))
     nome = nome or f"Estacas Ø{e.diametro * 100:g}"
-    por_camada: dict[str, list] = {}
+    # por camada e por conjunto do ferro (XDATA gravado pelo gerador, pedido de 23/11/2026: o ferro como conjunto)
+    por_camada: dict[tuple, list] = {}
     for ent in fonte.modelspace():
-        por_camada.setdefault(ent.dxf.get("layer", "0"), []).append(ent)
+        por_camada.setdefault((ent.dxf.get("layer", "0"), dx.conjunto_da(ent)), []).append(ent)
     objetos, niveis = [], {}
-    for camada, ents in por_camada.items():
+    for (camada, conjunto), ents in por_camada.items():
         numero, nome_nivel = NIVEL_DA_CAMADA.get(camada, (11, camada.title()))
         detalhe, _rel = imp.importar(fonte, nome, "Fundações", escala, entidades=ents, no_canto=False)
         niveis[numero] = nome_nivel
-        objetos += [dd.ObjetoDesenho(numero, primitiva=p) for p in detalhe.primitivas]
-        objetos += [dd.ObjetoDesenho(numero, anotacao=a) for a in detalhe.anotacoes]
+        objetos += [dd.ObjetoDesenho(numero, primitiva=p, conjunto=conjunto) for p in detalhe.primitivas]
+        objetos += [dd.ObjetoDesenho(numero, anotacao=a, conjunto=conjunto) for a in detalhe.anotacoes]
     aco = f"{par.tipos[res.estaca.tipo]['fyk'] / 10:g}A"
     for marca, phi, q, c in pecas(res, ra, qtd):
         objetos.append(dd.ObjetoDesenho(N_RELACAO, ferro=Ferro(
             pontos=[(0.0, 0.0), (c / 100.0, 0.0)], bitola=phi, aco=aco, marca=marca, quantidade=q,
-            comprimento_cm=c, esquematico=True, so_relacao=True)))
+            comprimento_cm=c, esquematico=True, so_relacao=True), conjunto=f"N{marca}"))
     lista = [dd.NivelDesenho(n, niveis[n]) for n in sorted(niveis)]
     lista.append(dd.NivelDesenho(N_RELACAO, NOME_RELACAO, visivel=False))
     doc = dd.DocumentoDesenho(tipo="armadura_fundacao", nome=nome, escala=escala, niveis=lista, objetos=objetos)

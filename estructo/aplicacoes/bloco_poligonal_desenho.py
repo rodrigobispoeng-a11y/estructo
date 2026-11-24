@@ -78,7 +78,8 @@ class _Poligonal(bd._Desenho):
         # só os tirantes em barras (modelo B2=B3=B22): o trecho reto de cada barra
         for _p, fam, pts, _k in self.barras:
             if fam == "tirante lado":
-                f.prim(bd.N_BARRA_PLANTA, "Linha", [pts[1][:2], pts[2][:2]])
+                with f.no_conjunto(f"N{_p.marca}"):     # cada barra do conjunto dela (23/11/2026)
+                    f.prim(bd.N_BARRA_PLANTA, "Linha", [pts[1][:2], pts[2][:2]])
         # cotas: uma alinhada por medida distinta de lado, por fora; a de baixo antes das totais
         lados = list(zip(self.contorno, self.contorno[1:] + self.contorno[:1]))
         feitos = set()
@@ -155,11 +156,12 @@ class _Poligonal(bd._Desenho):
         idx = {}
         for p, fm, pts, ch in self.barras:
             if fm == fam:
-                idx.setdefault(ch[1], []).append(pts)
+                idx.setdefault(ch[1], []).append((pts, p))
         if idx:
-            melhor = min(idx, key=lambda i: abs(idx[i][0][0][k] - v))
-            for pts in idx[melhor]:
-                f.prim(bd.N_FERRO, "Polilinha", [(q[1 - k], q[2]) for q in pts])
+            melhor = min(idx, key=lambda i: abs(idx[i][0][0][0][k] - v))
+            for pts, p in idx[melhor]:
+                with f.no_conjunto(f"N{p.marca}"):        # cada barra no corte com o conjunto dela (23/11/2026)
+                    f.prim(bd.N_FERRO, "Polilinha", [(q[1 - k], q[2]) for q in pts])
         feixes: dict = {}
         for p, fm, pts, ch in self.barras:
             if fm == "tirante lado" and abs(pts[1][k] - pts[2][k]) <= 1e-6:
@@ -169,12 +171,14 @@ class _Poligonal(bd._Desenho):
             r = grupo[0][0].bitola / 2000.0
             if min(ws) - r - 1e-6 <= v <= max(ws) + r + 1e-6:       # o plano passa pelo feixe
                 _p, pts = min(grupo, key=lambda g: abs(g[1][1][k] - v))
-                f.prim(bd.N_FERRO, "Polilinha", [(q[1 - k], q[2]) for q in pts])
+                with f.no_conjunto(f"N{_p.marca}"):
+                    f.prim(bd.N_FERRO, "Polilinha", [(q[1 - k], q[2]) for q in pts])
         # cortadas: o que atravessa o plano
         cortados, _ = pg.cortes_3d(self.barras, eixo, v)
         z_topo_malha = emb
         for u, z, p in cortados:
-            self._ponto(u, z, p.bitola)
+            with f.no_conjunto(f"N{p.marca}"):
+                self._ponto(u, z, p.bitola)
             if p.familia.startswith("malha") and z < h / 2:
                 z_topo_malha = max(z_topo_malha, z + self._r(p.bitola))
         if "arranque" not in self.pecas:
@@ -192,6 +196,7 @@ class _Poligonal(bd._Desenho):
         return f.objetos[n0:]
 
     # ------------------------------------------------------------------ croquis
+    @bd._da_peca
     def croqui_u(self, peca: ar.Peca, faixa=None, quantidade: int = 1, grupos: int = 1) -> list:
         """U com as pernas para cima, como o modelo: reto por dentro («VAR» na peça variável), pernas ao lado, chamada
         numa linha embaixo."""
@@ -216,6 +221,11 @@ class _Poligonal(bd._Desenho):
         f, t = self.f, self.t
         n0 = len(f.objetos)
         p = peca or self.cinta
+        with f.no_conjunto(f"N{p.marca}"):             # a barra da cinta e as medidas (23/11/2026)
+            self._croqui_cinta(f, t, p, faixa)
+        return f.objetos[n0:]
+
+    def _croqui_cinta(self, f, t, p, faixa) -> None:
         if p.lados:
             curta = p.lados == pg.lados_cinta(self.contorno)[0]
             pts = pg.polilinha_cinta(self.contorno, p.lados, self.b.cobrimento, p.bitola / 1000.0, curta,
@@ -242,7 +252,6 @@ class _Poligonal(bd._Desenho):
             if ang > math.pi / 2 + 1e-9 or ang < -math.pi / 2 - 1e-9:
                 ang += math.pi
             f.texto(bd.N_COTA, str(medida), (mx_ + nx * 0.9 * t, my_ + ny * 0.9 * t), angulo=ang)
-        return f.objetos[n0:]
 
     def cintas_na_ordem_da_planta(self) -> list:
         """As barras da cinta de cima para baixo, pela altura do meio de cada uma na planta."""
@@ -258,6 +267,7 @@ class _Poligonal(bd._Desenho):
         return [ar._mais_proximo(100 * math.hypot(b_[0] - a[0], b_[1] - a[1]))
                 for a, b_ in zip(pts, pts[1:] + pts[:1])]
 
+    @bd._da_peca
     def tabela_var(self, peca: ar.Peca, faixa_n: int | None = None) -> list:
         """Tabela dos comprimentos da peça variável: cabeçalho «2x10 N1 ø6.3 C/20» e uma linha por barra
         («N1A 259»), com a moldura, como o modelo."""
@@ -319,6 +329,7 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA) -> dd
     # a faixa da cinta também no B-B, só a linha e o texto (a quantidade conta no A-A)
     xb = d.faixa_pele[0][0] + dx_bb
     cinta_bb = next((p for p in d.cintas if p.marca == d.marca_pele.get("y")), d.cinta)
+    f.conjunto = f"N{cinta_bb.marca}"               # o texto e a linha da faixa da cinta (23/11/2026)
     f.texto(bd.N_COTA, f"{cinta_bb.quantidade} N{cinta_bb.marca} C/{cinta_bb.espacamento_cm}", (xb - 0.6 * t, (d.faixa_pele[0][1] + d.faixa_pele[1][1]) / 2 + dy),
             angulo=math.pi / 2)
     pa, pb = (xb, d.faixa_pele[0][1] + dy), (xb, d.faixa_pele[1][1] + dy)
@@ -326,6 +337,7 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA) -> dd
     for p_, u_ in ((pa, (0.0, -1.0)), (pb, (0.0, 1.0))):
         for ramo in seta_aberta(p_, u_, f.mm):
             f.prim(bd.N_COTA, "Linha", list(ramo))
+    f.conjunto = ""
 
     # cinta à direita da planta, o topo na face de cima da forma; em duas barras, uma embaixo da outra na posição da
     # planta (a curta embaixo quando o lado maior é o de baixo, croqui do Eng. Rodrigo de 22/11/2026); a da faixa do

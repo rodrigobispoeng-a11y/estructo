@@ -367,19 +367,22 @@ class _Maior(bd._Desenho):
             self._gaiola_planta()
         for d in ("x", "y"):
             for peca in self.tirantes[d]:
-                for v in self.posicoes_tirante(peca):
-                    if d == "x":
-                        f.prim(bd.N_BARRA_PLANTA, "Linha", [(x0 + self.o_gx, v), (x1 - self.o_gx, v)])
-                    else:
-                        f.prim(bd.N_BARRA_PLANTA, "Linha", [(v, y0 + self.o_gy), (v, y1 - self.o_gy)])
+                with f.no_conjunto(f"N{peca.marca}"):     # o tirante em planta é do conjunto dele (23/11/2026)
+                    for v in self.posicoes_tirante(peca):
+                        if d == "x":
+                            f.prim(bd.N_BARRA_PLANTA, "Linha", [(x0 + self.o_gx, v), (x1 - self.o_gx, v)])
+                        else:
+                            f.prim(bd.N_BARRA_PLANTA, "Linha", [(v, y0 + self.o_gy), (v, y1 - self.o_gy)])
 
     def _gaiola_planta(self) -> None:
         x0, y0, x1, y1 = self.caixa
         f = self.f
-        for y in self.posicoes_gaiola("x"):
-            f.prim(bd.N_BARRA_PLANTA, "Linha", [(x0 + self.o_gx, y), (x1 - self.o_gx, y)])
-        for x in self.posicoes_gaiola("y"):
-            f.prim(bd.N_BARRA_PLANTA, "Linha", [(x, y0 + self.o_gy), (x, y1 - self.o_gy)])
+        with f.no_conjunto(f"N{self.gx.marca}"):
+            for y in self.posicoes_gaiola("x"):
+                f.prim(bd.N_BARRA_PLANTA, "Linha", [(x0 + self.o_gx, y), (x1 - self.o_gx, y)])
+        with f.no_conjunto(f"N{self.gy.marca}"):
+            for x in self.posicoes_gaiola("y"):
+                f.prim(bd.N_BARRA_PLANTA, "Linha", [(x, y0 + self.o_gy), (x, y1 - self.o_gy)])
 
     # ------------------------------------------------------------------ cortes
     def corte(self, eixo: str) -> list:
@@ -402,9 +405,11 @@ class _Maior(bd._Desenho):
         perna = g.trechos[0] / 100.0
         # gaiola em vista: o ∩ de cima (pernas por fora) e o U de baixo (pernas um ø para dentro), sobrepostas
         ua, ub = u0 + o, u1 - o
-        f.prim(bd.N_FERRO, "Polilinha", [(ua, zt + fg / 2 - perna), (ua, zt), (ub, zt), (ub, zt + fg / 2 - perna)])
-        f.prim(bd.N_FERRO, "Polilinha", [(ua + fg, zb - fg / 2 + perna), (ua + fg, zb), (ub - fg, zb),
-                                         (ub - fg, zb - fg / 2 + perna)])
+        with f.no_conjunto(f"N{g.marca}"):           # cada barra no corte com o conjunto dela (23/11/2026)
+            f.prim(bd.N_FERRO, "Polilinha", [(ua, zt + fg / 2 - perna), (ua, zt), (ub, zt),
+                                             (ub, zt + fg / 2 - perna)])
+            f.prim(bd.N_FERRO, "Polilinha", [(ua + fg, zb - fg / 2 + perna), (ua + fg, zb), (ub - fg, zb),
+                                             (ub - fg, zb - fg / 2 + perna)])
         # malha no fundo e tirantes por cima dela (Eng. Rodrigo, 21/11/2026). Barras da outra direção cortadas,
         # tangentes às linhas em vista sem sobrepor (regra das sapatas): no A-A a gaiola y sobre o U da gaiola x e o
         # tirante y sobre o tirante x; no B-B a gaiola x sob o U da gaiola y e o tirante x entre a malha e o tirante y
@@ -435,13 +440,17 @@ class _Maior(bd._Desenho):
             topo_malha = zb + fg / 2 + 2 * max(cap_g, default=0.0)
         else:
             topo_malha = zb + fg / 2
-            for (u, b_), r in zip(fila_g, cap_g):
-                self.f.prim(bd.N_CIRCULO, "Círculo", [(u, zb - fg / 2 - r)], raio=r)
+            with f.no_conjunto(f"N{go.marca}"):
+                for (u, b_), r in zip(fila_g, cap_g):
+                    self.f.prim(bd.N_CIRCULO, "Círculo", [(u, zb - fg / 2 - r)], raio=r)
         if eixo == "x":
-            for (u, b_), r in zip(fila_g, cap_g):
-                self.f.prim(bd.N_CIRCULO, "Círculo", [(u, zb + fg / 2 + r)], raio=r)
-        fila_t = sorted((u, peca.bitola) for peca in self.tirantes[outra] if peca.camada != 2
-                        for u in self.posicoes_tirante(peca))
+            with f.no_conjunto(f"N{go.marca}"):
+                for (u, b_), r in zip(fila_g, cap_g):
+                    self.f.prim(bd.N_CIRCULO, "Círculo", [(u, zb + fg / 2 + r)], raio=r)
+        fila_t3 = sorted((u, peca.bitola, peca.marca) for peca in self.tirantes[outra] if peca.camada != 2
+                         for u in self.posicoes_tirante(peca))
+        fila_t = [(u, b_) for u, b_, _m in fila_t3]
+        marcas_t = [m for _u, _b, m in fila_t3]
         cap_t = _caber(fila_t)
         r1 = max(cap_t, default=0.0)
         meio_u = (u0 + u1) / 2.0
@@ -457,8 +466,9 @@ class _Maior(bd._Desenho):
                 r = (ar._pino(peca.bitola, "50A") / 2.0 + peca.bitola / 20.0) / 100.0
                 m = self.meia_tirante(peca)
                 z = max(self.z_tirante(peca), z_min + ft / 2)
-                f.prim(bd.N_FERRO, "Polilinha", b2._u_arredondado(meio_u - m, z, meio_u + m,
-                                                                  z - ft / 2 + peca.trechos[0] / 100.0, r))
+                with f.no_conjunto(f"N{peca.marca}"):
+                    f.prim(bd.N_FERRO, "Polilinha", b2._u_arredondado(meio_u - m, z, meio_u + m,
+                                                                      z - ft / 2 + peca.trechos[0] / 100.0, r))
                 topo = max(topo, z + ft / 2)
             return topo
 
@@ -467,12 +477,14 @@ class _Maior(bd._Desenho):
             zc = z_base + r1
             topo = z_base + 2 * r1
             notas: list = []
-            for (u, b_), r in zip(fila_t, cap_t):
-                self.f.prim(bd.N_CIRCULO, "Círculo", [(u, zc)], raio=r)
+            for (u, b_), r, m_ in zip(fila_t, cap_t, marcas_t):
+                with f.no_conjunto(f"N{m_}"):
+                    self.f.prim(bd.N_CIRCULO, "Círculo", [(u, zc)], raio=r)
             for peca in self.tirantes[outra]:      # a 2ª camada do tirante (Q.9f5) logo acima da 1ª
                 if peca.camada != 2:
                     continue
                 us = self.posicoes_tirante(peca)
+                f.conjunto = f"N{peca.marca}"      # a 2ª camada, o leque e a marca dela (23/11/2026)
                 r = self._r(peca.bitola)
                 if len(us) > 1:
                     r = min(r, (us[1] - us[0]) * livre / 2.0)
@@ -488,11 +500,14 @@ class _Maior(bd._Desenho):
                 for u in us:
                     f.prim(bd.N_LEQUE, "Linha", [(peca.posicao, zr), (u, z2 + r)])
                 f.texto(bd.N_COTA, f"N{peca.marca}", (peca.posicao, zr + FOLGA_MARCA_T * t))
+                f.conjunto = ""
                 if baixo is not None:
+                    f.conjunto = f"N{baixo.marca}"
                     zl = -1.2 * t                  # logo abaixo do fundo do bloco, na estaca (prancha 006)
                     for u in self.posicoes_tirante(baixo):
                         f.prim(bd.N_LEQUE, "Linha", [(baixo.posicao, zl), (u, zc - r1)])
                     f.texto(bd.N_COTA, f"N{baixo.marca}", (baixo.posicao + (FOLGA_MARCA_T + 0.3) * t, zl - 0.2 * t))   # ao lado: abaixo fica a quebra da estaca
+                f.conjunto = ""
                 if not notas:
                     notas.append(1)
                     self._nota_2_camadas(peca, zr + (FOLGA_MARCA_T + 1.2) * t)
@@ -502,9 +517,10 @@ class _Maior(bd._Desenho):
             _tirantes_cortados(_tirante_em_vista(topo_malha))
         else:               # B-B: tirante x cortado sobre a malha, tirante y em vista sobre ele
             _tirante_em_vista(_tirantes_cortados(topo_malha))
-        for u in self.posicoes_gaiola_cima(outra):
-            if ua + fg < u < ub - fg:
-                self._ponto(u, zt - s * (fg / 2 + ro), go.bitola)
+        with f.no_conjunto(f"N{go.marca}"):
+            for u in self.posicoes_gaiola_cima(outra):
+                if ua + fg < u < ub - fg:
+                    self._ponto(u, zt - s * (fg / 2 + ro), go.bitola)
         # sem o arranque do pilar no corte (Eng. Rodrigo, 21/11/2026: «elimine a representação do arranque»)
         # pele cortada nas faces, por fora das pernas da gaiola e tangente a elas
         pele = self.pele
@@ -512,9 +528,10 @@ class _Maior(bd._Desenho):
         rp = self._r(pele.bitola)
         za, zz = zb + 4 * ro, zt - 4 * ro
         passo = (zz - za) / (n - 1) if n > 1 else 0.0
-        for i in range(n):
-            for u in (ua - fg / 2 - rp, ub + fg / 2 + rp):
-                self._ponto(u, za + i * passo, pele.bitola)
+        with f.no_conjunto(f"N{pele.marca}"):
+            for i in range(n):
+                for u in (ua - fg / 2 - rp, ub + fg / 2 + rp):
+                    self._ponto(u, za + i * passo, pele.bitola)
         self.faixa_pele = [(u0 - 1.4 * t, za), (u0 - 1.4 * t, zz), (pele.espacamento_cm or 1) / 100.0, n]
         f.cota((u1, -bd.LASTRO), (u1, 0.0), (1.0, 0.0), self.afast_cota_corte, bd.LASTRO)
         f.cota((u1, 0.0), (u1, h), (1.0, 0.0), self.afast_cota_corte, h)
@@ -537,6 +554,7 @@ class _Maior(bd._Desenho):
         f.prim(bd.N_COTA, "Linha", [alvo, (alvo[0] + 0.25 * t, alvo[1] + 0.6 * t)])
 
     # ------------------------------------------------------------------ croquis
+    @bd._da_peca
     def croqui(self, peca: ar.Peca, faixa=None, quantidade: int = 1, grupos: int = 1, arredondado: bool = False,
                altura_gaiola: float | None = None) -> list:
         """U com as pernas para cima como o B10 e o BE25: medida do reto por dentro, junto da linha, pernas ao lado,
@@ -590,6 +608,7 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA) -> dd
     f.texto(bd.N_VISTAS, "CORTE  B - B", (caixa_bb[0], caixa_bb[3] + 2.5 * t), altura_mm=bd.TITULO_MM,
             alinhar="esquerda")
     xb = d.faixa_pele[0][0] + dx_bb
+    f.conjunto = f"N{d.pele.marca}"                 # o texto e a linha da faixa da pele (23/11/2026)
     f.texto(bd.N_COTA, bd._texto_faixa_pele(d.pele), (xb - 0.6 * t, (caixa_bb[1] + caixa_bb[3]) / 2),
             angulo=math.pi / 2)
     # a linha da faixa da pele também no B-B, com a seta aberta nas pontas (Eng. Rodrigo, 21/11/2026)
@@ -599,6 +618,7 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA) -> dd
     for p_, u_ in ((pa, (0.0, -1.0)), (pb, (0.0, 1.0))):
         for ramo in seta_aberta(p_, u_, f.mm):
             f.prim(bd.N_COTA, "Linha", list(ramo))
+    f.conjunto = ""
 
     # pele à direita da planta, o topo na face de cima da forma (com o 2º U da camada)
     novos = d.ferro_u(d.pele, faixa_pele, para_cima=True, grupos=d.pele.grupos)

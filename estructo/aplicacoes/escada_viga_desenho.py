@@ -111,18 +111,21 @@ def corte_aa(d, arm, apoios) -> None:
     # barras da viga inteiras
     for p in arm.pecas:
         if p.familia.startswith("viga"):
-            f.prim(ed.N_FERRO, "Polilinha", [tuple(q) for q in p.pontos])
+            with f.no_conjunto(f"N{p.marca}"):            # o ferro como conjunto (23/11/2026)
+                f.prim(ed.N_FERRO, "Polilinha", [tuple(q) for q in p.pontos])
     # negativas dos degraus cortadas e a distribuição embaixo delas
     ng, ds = P["degrau negativa"], P["degrau distribuição"]
     c, q = arm.cobrimento, g["q_degrau"]
     for k in range(n - 1):
         T = (k + 1) * e
         a, b = s_k[k] + c + ng.bitola / 2000, s_k[k + 1] - c - ng.bitola / 2000
-        for j in range(q):
-            d._ponto(a + (b - a) * j / max(1, q - 1), T - g["ad"], ng.bitola)
+        with f.no_conjunto(f"N{ng.marca}"):
+            for j in range(q):
+                d._ponto(a + (b - a) * j / max(1, q - 1), T - g["ad"], ng.bitola)
         if arm.tipo == "Espinha de peixe":
             z = T - g["ad"] - (ng.bitola + ds.bitola) / 2000
-            f.prim(ed.N_FERRO, "Linha", [(s_k[k] + c, z), (s_k[k + 1] - c, z)])
+            with f.no_conjunto(f"N{ds.marca}"):
+                f.prim(ed.N_FERRO, "Linha", [(s_k[k] + c, z), (s_k[k + 1] - c, z)])
     # faixa dos estribos 4,2 t abaixo do fundo, no trecho inclinado
     est = P["estribo viga"]
     al = math.atan(g["tg"])
@@ -136,7 +139,8 @@ def corte_aa(d, arm, apoios) -> None:
     k1, k2 = (s1_, fundo(s1_)), (L, fundo(L))
     D = 4.2 * t
     pa, pc = (k1[0] + dirv[0] * D, k1[1] + dirv[1] * D), (k2[0] + dirv[0] * D, k2[1] + dirv[1] * D)
-    d._faixa(k1, k2, pa, pc, dirv, f"N{est.marca} ø {est.bitola:g} C/{est.espacamento * 100:g}")
+    with f.no_conjunto(f"N{est.marca}"):
+        d._faixa(k1, k2, pa, pc, dirv, f"N{est.marca} ø {est.bitola:g} C/{est.espacamento * 100:g}")
     # barras da viga fora (D = 18 t na vertical, como a lisa)
     Dv = 18.0 * t
     desl = {"viga chegada": -2, "viga inferior": -1, "viga porta-estribo": 1, "viga negativa": 2, "viga reforço": 2}
@@ -165,21 +169,25 @@ def corte_bb(d, arm) -> list:
     zt_v = viga[2][1]
     est, ng, ds = P["estribo viga"], P["degrau negativa"], P["degrau distribuição"]
     ye0, ye1, ze0, ze1 = yv0 + c, yv1 - c, zb + c, zt_v - c
-    f.prim(ed.N_FERRO, "Polilinha", [(ye0, ze0), (ye1, ze0), (ye1, ze1), (ye0, ze1)], fechada=True)
+    with f.no_conjunto(f"N{est.marca}"):
+        f.prim(ed.N_FERRO, "Polilinha", [(ye0, ze0), (ye1, ze0), (ye1, ze1), (ye0, ze1)], fechada=True)
     # barras da viga: a principal embaixo, os porta-estribos em cima, tangentes ao estribo
     inf, pe = P["viga inferior"], P["viga porta-estribo"]
     for p_, z in ((inf, ze0 + (est.bitola + inf.bitola / 2) / 1000), (pe, ze1 - (est.bitola + pe.bitola / 2) / 1000)):
         r = est.bitola / 1000 + p_.bitola / 2000
-        for j in range(p_.quantidade):
-            d._ponto(ye0 + r + (ye1 - ye0 - 2 * r) * j / max(1, p_.quantidade - 1), z, p_.bitola)
+        with f.no_conjunto(f"N{p_.marca}"):
+            for j in range(p_.quantidade):
+                d._ponto(ye0 + r + (ye1 - ye0 - 2 * r) * j / max(1, p_.quantidade - 1), z, p_.bitola)
     # a negativa do degrau inteira e a distribuição cortada embaixo dela
     pts_ng = [(-y, zz) for y, zz in ng.pontos]
-    f.prim(ed.N_FERRO, "Polilinha", pts_ng)
+    with f.no_conjunto(f"N{ng.marca}"):
+        f.prim(ed.N_FERRO, "Polilinha", pts_ng)
     k = g["k_dist"]
     z = T - g["ad"] - (ng.bitola + ds.bitola) / 2000
     a, bb = -b / 2 + c + ds.bitola / 2000, b / 2 - c - ds.bitola / 2000
-    for j in range(k):
-        d._ponto(a + (bb - a) * j / max(1, k - 1), z, ds.bitola)
+    with f.no_conjunto(f"N{ds.marca}"):
+        for j in range(k):
+            d._ponto(a + (bb - a) * j / max(1, k - 1), z, ds.bitola)
     # a negativa fora, 14 t abaixo do fundo da viga
     off = (zb - 14.0 * t) - min(zz for _y, zz in pts_ng)
     d._barra_fora(ng, [(y, zz + off) for y, zz in pts_ng], None)

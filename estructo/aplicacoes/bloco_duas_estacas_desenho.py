@@ -99,8 +99,9 @@ class _Duas(bd._Desenho):
             f.prim(bd.N_EIXO, "Linha", [(e.x, e.y + 1.3 * r), (e.x, e.y - 1.3 * r)])
         # o anel da pele em planta, por dentro da forma (BE25: FERRO a 3 cm da face)
         o = c + self.fp / 2.0
-        f.prim(bd.N_BARRA_PLANTA, "Polilinha", [(x0 + o, y0 + o), (x1 - o, y0 + o), (x1 - o, y1 - o),
-                                                (x0 + o, y1 - o)], fechada=True)
+        with f.no_conjunto(f"N{self.pele.marca}"):     # o anel da pele em planta (23/11/2026)
+            f.prim(bd.N_BARRA_PLANTA, "Polilinha", [(x0 + o, y0 + o), (x1 - o, y0 + o), (x1 - o, y1 - o),
+                                                    (x0 + o, y1 - o)], fechada=True)
         f.cota((x0, y0), (x1, y0), (0.0, -1.0), 1.6 * t, x1 - x0)
         f.cota((x1, y0), (x1, y1), (1.0, 0.0), 1.6 * t, y1 - y0)
         # faixas: estribos em cima (com o croqui do N4); à esquerda o tirante (perto) e o superior (longe)
@@ -110,8 +111,9 @@ class _Duas(bd._Desenho):
         s_s = (self.sup.espacamento_cm or 20) / 100.0
         self.faixa_sup = [(x0 - FAIXA_LONGE_T * t, y0 + c), (x0 - FAIXA_LONGE_T * t, y1 - c), s_s,
                           self.sup.quantidade]
-        self._faixa_texto((x0 - FAIXA_PERTO_T * t, y0 + c), (x0 - FAIXA_PERTO_T * t, y1 - c),
-                          f"{self.tir.quantidade} N{self.tir.marca}")
+        with f.no_conjunto(f"N{self.tir.marca}"):
+            self._faixa_texto((x0 - FAIXA_PERTO_T * t, y0 + c), (x0 - FAIXA_PERTO_T * t, y1 - c),
+                              f"{self.tir.quantidade} N{self.tir.marca}")
         self._marcas2(x0, y0, x1, y1)
 
     def _faixa_texto(self, a, b, texto: str) -> None:
@@ -158,13 +160,15 @@ class _Duas(bd._Desenho):
         perna_t = self.tir.trechos[0] / 100.0
         r_t = (_pino_cm(self.tir.bitola) / 2.0 + self.tir.bitola / 20.0) / 100.0
         topo_t = self.z_t - self.ft / 2.0 + perna_t
-        f.prim(bd.N_FERRO, "Polilinha", _u_arredondado(cx - self.x_perna_t, self.z_t, cx + self.x_perna_t, topo_t,
-                                                        r_t))
+        with f.no_conjunto(f"N{self.tir.marca}"):    # cada barra no corte com o conjunto dela (23/11/2026)
+            f.prim(bd.N_FERRO, "Polilinha", _u_arredondado(cx - self.x_perna_t, self.z_t, cx + self.x_perna_t,
+                                                            topo_t, r_t))
         # superior (N3): pernas curtas para baixo, cantos vivos (BE25)
         perna_s = self.sup.trechos[0] / 100.0
         ponta_s = self.z_s + self.fs / 2.0 - perna_s
-        f.prim(bd.N_FERRO, "Polilinha", [(cx - self.x_perna_s, ponta_s), (cx - self.x_perna_s, self.z_s),
-                                         (cx + self.x_perna_s, self.z_s), (cx + self.x_perna_s, ponta_s)])
+        with f.no_conjunto(f"N{self.sup.marca}"):
+            f.prim(bd.N_FERRO, "Polilinha", [(cx - self.x_perna_s, ponta_s), (cx - self.x_perna_s, self.z_s),
+                                             (cx + self.x_perna_s, self.z_s), (cx + self.x_perna_s, ponta_s)])
         # estribos cortados: um círculo por estribo embaixo do tirante e em cima do superior, tangentes às linhas e
         # por dentro das pernas do tirante (sem sobrepor linha, regra das sapatas de 20/11/2026)
         r_e = self._r(self.est.bitola)
@@ -173,14 +177,16 @@ class _Duas(bd._Desenho):
         xs = [cx + max(-lim, min(lim, x - cx)) for x in xs]
         if len(xs) > 1:
             xs = [xs[0] + (xs[-1] - xs[0]) * i / (len(xs) - 1) for i in range(len(xs))]
-        for x in xs:
-            self._ponto(x, self.z_t - self.ft / 2.0 - r_e, self.est.bitola)
-            self._ponto(x, self.z_s + self.fs / 2.0 + r_e, self.est.bitola)
+        with f.no_conjunto(f"N{self.est.marca}"):
+            for x in xs:
+                self._ponto(x, self.z_t - self.ft / 2.0 - r_e, self.est.bitola)
+                self._ponto(x, self.z_s + self.fs / 2.0 + r_e, self.est.bitola)
         # pele cortada nas faces, por fora das pernas do tirante e tangente a elas
         r_p = self._r(self.pele.bitola)
-        for z in self.z_pele:
-            for s in (-1.0, 1.0):
-                self._ponto(cx + s * (self.x_perna_t + self.ft / 2.0 + r_p), z, self.pele.bitola)
+        with f.no_conjunto(f"N{self.pele.marca}"):
+            for z in self.z_pele:
+                for s in (-1.0, 1.0):
+                    self._ponto(cx + s * (self.x_perna_t + self.ft / 2.0 + r_p), z, self.pele.bitola)
         self.faixa_pele = [(x0 - FAIXA_CORTE_T * t, 0.0), (x0 - FAIXA_CORTE_T * t, h),
                            (self.pele.espacamento_cm or 15) / 100.0, self.pele.quantidade]
         if "arranque" not in self.pecas:
@@ -207,25 +213,30 @@ class _Duas(bd._Desenho):
         rc = ((3.0 if phi <= 10.0 + 1e-9 else 5.0) * phi / 2.0 + phi / 2.0) / 1000.0
         e0, e1 = cy - self.b_e / 2.0 + self.fe / 2.0, cy + self.b_e / 2.0 - self.fe / 2.0
         ze0, ze1 = emb + self.fe / 2.0, emb + self.h_e - self.fe / 2.0
-        f.prim(N_EST_SECAO, "Polilinha", _retangulo_arredondado(e0, ze0, e1, ze1, rc), fechada=True)
+        with f.no_conjunto(f"N{self.est.marca}"):
+            f.prim(N_EST_SECAO, "Polilinha", _retangulo_arredondado(e0, ze0, e1, ze1, rc), fechada=True)
         rr = (PENA_MM / 2.0 + R_PONTO_MM) * mm         # centro da barra da quina: meia pena + o raio do ponto
         pontos = {"tirante": [], "superior": [], "pele": []}
         for chave, peca, z in (("tirante", self.tir, ze0 + rr), ("superior", self.sup, ze1 - rr)):
             n = peca.quantidade
+            f.conjunto = f"N{peca.marca}"
             for i in range(n):
                 u = e0 + rr + ((e1 - e0 - 2 * rr) * i / (n - 1) if n > 1 else (e1 - e0) / 2 - rr)
                 self._ponto_cheio((u, z))
                 pontos[chave].append((u, z))
+        f.conjunto = f"N{self.pele.marca}"
         for z in self.z_pele:                           # a pele por fora do estribo, tangente a ele
             for u in (e0 - rr, e1 + rr):
                 self._ponto_cheio((u, z))
                 pontos["pele"].append((u, z))
+        f.conjunto = ""
         if "arranque" not in self.pecas:
             self._arranques(trechos, topo, ze0 + rr + R_PONTO_MM * mm, indicacao=False)
         # sem as chamadas das barras no corte B-B, como o BE25 (pedido de 21/11/2026)
         # faixa da pele à esquerda (BE25: «5 N1 C/15» também no B-B) e as cotas à direita, depois das chamadas
-        self._faixa_texto((y0 - FAIXA_CORTE_T * t, 0.0), (y0 - FAIXA_CORTE_T * t, h),
-                          f"{self.pele.quantidade} N{self.pele.marca} C/{self.pele.espacamento_cm}")
+        with f.no_conjunto(f"N{self.pele.marca}"):
+            self._faixa_texto((y0 - FAIXA_CORTE_T * t, 0.0), (y0 - FAIXA_CORTE_T * t, h),
+                              f"{self.pele.quantidade} N{self.pele.marca} C/{self.pele.espacamento_cm}")
         xc = self.f.caixa(f.objetos[n0:])[2] + 1.0 * t      # a Romans é mais larga que a estimativa da caixa
         f.cota((xc, -bd.LASTRO), (xc, 0.0), (1.0, 0.0), 1.6 * t, bd.LASTRO)
         f.cota((xc, 0.0), (xc, h), (1.0, 0.0), 1.6 * t, h)
@@ -257,17 +268,21 @@ class _Duas(bd._Desenho):
                 x += T_ROT_MM * mm * (len(w) + 1)
         dir_ = sorted((p for p in pontos["pele"] if p[0] > self.cy), key=lambda p: p[1])
         if dir_:
+            f.conjunto = f"N{self.pele.marca}"
             ym = (dir_[0][1] + dir_[-1][1]) / 2.0
             for u, z in dir_:
                 f.prim(N_CHAMADA_SECAO, "Linha", [(u, z), (xr - 1.1 * mm, ym)])
             texto([f"{len(dir_)}x2", f"ø {texto_bitola(self.pele.bitola)}"], ym - ROT_BASE_MM * mm)
         for chave, peca in (("tirante", self.tir), ("superior", self.sup)):
             if pontos[chave]:
+                f.conjunto = f"N{peca.marca}"
                 u, z = max(pontos[chave])
                 f.prim(N_CHAMADA_SECAO, "Linha", [(u, z), (xr - ROT_BASE_MM * mm, z)])
                 texto([str(len(pontos[chave])), f"ø {texto_bitola(peca.bitola)}"], z - ROT_BASE_MM * mm)
+        f.conjunto = ""
 
     # ------------------------------------------------------------------ croquis
+    @bd._da_peca
     def croqui_u(self, peca: ar.Peca, para_cima: bool, faixa=None, arredondado: bool = False) -> list:
         """Dobra do U como o BE25: medida do reto em cima da linha, pernas ao lado, chamada numa linha embaixo."""
         f, t = self.f, self.t
@@ -287,6 +302,7 @@ class _Duas(bd._Desenho):
             f.texto(bd.N_COTA, str(peca.trechos[0]), (u, (1 if para_cima else -1) * perna / 2.0), angulo=math.pi / 2)
         return f.objetos[n0:]
 
+    @bd._da_peca
     def croqui_fechado(self, peca: ar.Peca, faixa) -> list:
         """Estribo e anel da pele como o BE25 (`croqui_fechado`)."""
         return croqui_fechado(self.f, peca, faixa)
@@ -303,6 +319,12 @@ PONTA_HORIZONTAL_MM, PONTA_VERTICAL_MM = 1.6, 1.5     # as pontas do fecho do N1
 
 
 def croqui_fechado(f, peca: ar.Peca, faixa, inclinar: str = "esquerda") -> list:
+    """Estribo e anel da pele no conjunto da peça («N<marca>», pedido de 23/11/2026); o desenho é `_croqui_fechado`."""
+    with f.no_conjunto(f"N{peca.marca}"):
+        return _croqui_fechado(f, peca, faixa, inclinar)
+
+
+def _croqui_fechado(f, peca: ar.Peca, faixa, inclinar: str = "esquerda") -> list:
     """Estribo e anel da pele como o BE25 (pedido de 21/11/2026, «verifique o formato da dobra dos estribos»):
     retângulo a × b, cantos vivos, o lado esquerdo aberto 2,8 mm para fora no topo terminando numa ponta curta
     horizontal para dentro, e o lado de cima terminando no canto esquerdo numa ponta curta para baixo (as duas

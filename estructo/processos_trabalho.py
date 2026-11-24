@@ -73,6 +73,19 @@ def numero_de_processos(processadores: int | None, memoria_mb: float | None) -> 
     return max(1, n)
 
 
+# Número fixo escolhido nas Configurações (Eng. Rodrigo, 24/11/2026: o Predator informa só cerca de 1,7 GB livres, e a
+# regra automática caía para 2 processos; com 6 a máquina seguiu respondendo normalmente). 0 = automático.
+PROCESSOS_FIXOS = tuple(range(1, 16))
+
+
+def processos_escolhidos(fixo: int, processadores: int | None, memoria_mb: float | None) -> int:
+    """Processos do global: `fixo` (1 a 15, Configurações › Desempenho) usado como está, sem olhar a memória livre;
+    0 ou fora da faixa = regra automática de `numero_de_processos`."""
+    if fixo in PROCESSOS_FIXOS:
+        return int(fixo)
+    return numero_de_processos(processadores, memoria_mb)
+
+
 def limitar_fios_de_algebra() -> None:
     """Um fio de álgebra linear nos processos que este processo abrir (as variáveis passam ao filho na criação; o
     processo principal já carregou o numpy e não muda). Valor já definido pelo usuário é respeitado."""

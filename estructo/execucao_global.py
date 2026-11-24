@@ -118,12 +118,13 @@ def passos_do_plano(edificio, grupos, detalhar: bool = False) -> tuple[str, ...]
     return tuple(passos)
 
 
-def processos_disponiveis() -> int:
-    """Processos de trabalho do global: os processadores lógicos menos um, limitados pela memória livre (D-560,
-    travamento da máquina relatado em 23/11/2026; `estructo.processos_trabalho`)."""
+def processos_disponiveis(fixo: int = 0) -> int:
+    """Processos de trabalho do global: o número `fixo` das Configurações (1 a 15) ou, com 0, os processadores lógicos
+    menos um, limitados pela memória livre (D-560, travamento da máquina relatado em 23/11/2026;
+    `estructo.processos_trabalho`)."""
     import os
     from estructo import processos_trabalho as pt
-    return pt.numero_de_processos(os.cpu_count(), pt.memoria_livre_mb())
+    return pt.processos_escolhidos(fixo, os.cpu_count(), pt.memoria_livre_mb())
 
 
 def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | None = None,

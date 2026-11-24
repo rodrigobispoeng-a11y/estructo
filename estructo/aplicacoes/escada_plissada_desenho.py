@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import math
+from functools import wraps
 from dataclasses import asdict
 
 from estructo.aplicacoes import escada_desenho as ed
@@ -44,51 +45,41 @@ def corte(d, arm) -> None:
     por_fam = lambda fam: [p for p in arm.pecas if p.familia == fam]
     dd_ = g["dd"]
     f.prim(ed.N_FORMA, "Polilinha", [tuple(q) for q in g["conc"]], fechada=True)
-    for r in g["er"] + g["et"]:
-        f.prim(ed.N_FERRO, "Polilinha", [tuple(q) for q in r], fechada=True)
-    for r in g["pI"] + g["pS"]:
-        f.prim(ed.N_FERRO, "Polilinha", [tuple(q) for q in r])
-    # nomes dos estribos dentro
+    # o ferro como conjunto (pedido de 23/11/2026): cada barra no corte com o nome dela
     a = min(t, 0.75 * dd_)
     for r, mk in zip(g["er"], g["er_marca"]):
-        _texto(d, ed.N_COTA, f"N{mk}", (r[0][0] + 0.5 * (dd_ + a), 0.5 * (r[0][1] + r[2][1])), math.pi / 2, a)
+        with f.no_conjunto(f"N{mk}"):
+            f.prim(ed.N_FERRO, "Polilinha", [tuple(q) for q in r], fechada=True)
     for r in g["et"]:
-        _texto(d, ed.N_COTA, f"N{g['et_marca']}", (0.5 * (r[0][0] + r[2][0] + dd_), 0.5 * (r[0][1] + r[2][1]) - 0.5 * a),
-               0.0, a)
+        with f.no_conjunto(f"N{g['et_marca']}"):
+            f.prim(ed.N_FERRO, "Polilinha", [tuple(q) for q in r], fechada=True)
+    for r, p_ in zip(g["pI"] + g["pS"], por_fam("ponta inferior") + por_fam("ponta superior")):
+        with f.no_conjunto(f"N{p_.marca}"):
+            f.prim(ed.N_FERRO, "Polilinha", [tuple(q) for q in r])
+    # nomes dos estribos dentro
+    for r, mk in zip(g["er"], g["er_marca"]):
+        with f.no_conjunto(f"N{mk}"):
+            _texto(d, ed.N_COTA, f"N{mk}", (r[0][0] + 0.5 * (dd_ + a), 0.5 * (r[0][1] + r[2][1])), math.pi / 2, a)
+    for r in g["et"]:
+        with f.no_conjunto(f"N{g['et_marca']}"):
+            _texto(d, ed.N_COTA, f"N{g['et_marca']}",
+                   (0.5 * (r[0][0] + r[2][0] + dd_), 0.5 * (r[0][1] + r[2][1]) - 0.5 * a), 0.0, a)
     # transversais: 3 por dobra
     tr = por_fam("transversal")[0]
     raio = min(0.2 * t, 0.22 * dd_)
     # pontos e faixas dos patamares (antes das chamadas das dobras, que desviam delas)
-    for (x, y), lado in g["dots"]:
-        f.prim(ed.N_CIRCULO, "Círculo", [(x, y + lado * raio)], raio=raio)
     tp = por_fam("transversal patamar")
-    if tp:
-        rot = f"N{tp[0].marca} ø {tp[0].bitola:g} C/{tp[0].espacamento * 100:g}"
-        for fx in (g["fxI"], g["fxS"]):
-            if fx is not None:
-                d._faixa_patamar(tuple(fx[0]), tuple(fx[1]), (0.0, -1.0 if fx[2] < 0 else 1.0), rot)
+    with f.no_conjunto(f"N{tp[0].marca}" if tp else None):
+        for (x, y), lado in g["dots"]:
+            f.prim(ed.N_CIRCULO, "Círculo", [(x, y + lado * raio)], raio=raio)
+        if tp:
+            rot = f"N{tp[0].marca} ø {tp[0].bitola:g} C/{tp[0].espacamento * 100:g}"
+            for fx in (g["fxI"], g["fxS"]):
+                if fx is not None:
+                    d._faixa_patamar(tuple(fx[0]), tuple(fx[1]), (0.0, -1.0 if fx[2] < 0 else 1.0), rot)
     ang = math.atan2(g["ee"], g["pp"])
-    for (x1, y1), (x2, y2), ex, lado in g["sq"]:
-        cantos = [(x1 + raio, y1 + raio), (x1 + raio, y2 - raio), (x2 - raio, y2 - raio), (x2 - raio, y1 + raio)]
-        for k, q in enumerate(cantos):
-            if k != ex:
-                f.prim(ed.N_CIRCULO, "Círculo", [q], raio=raio)
-        c0 = (0.5 * (x1 + x2), 0.5 * (y1 + y2))
-        # a linha de chamada de 4 t da rotina; se o texto cair sobre alguma linha (a faixa do patamar, outra
-        # chamada), a linha cresce de 1 t em 1 t até ele ficar livre (23/11, texto nunca sobre a geometria)
-        rot3, an = f"3 N{tr.marca} ø{tr.bitola:g}", ang + lado * 0.5 * math.pi
-        oc = d._ocupacao()
-        cand = []
-        for comp in (4.0, 5.0, 6.0, 7.0, 8.0, 9.0):
-            off = _polar(c0, an, comp * t)
-            cand.append((_polar(off, an, (0.4 if lado > 0 else 1.4) * t), 0.0))
-        base, _a = oc.escolher(rot3, cand)
-        comp = 4.0 + [c_[0] for c_ in cand].index(base)
-        off = _polar(c0, an, comp * t)
-        f.prim(ed.N_COTA, "Linha", [c0, off])
-        oc.segs.append((c0, off))
-        oc.reservar(rot3, base, 0.0)
-        _texto(d, ed.N_COTA, rot3, base)
+    _transversais(d, g, tr, raio, ang)
+
     # pontas desenhadas fora
     off = 14.0 * t
     for fam in ("ponta inferior", "ponta superior"):
@@ -113,6 +104,43 @@ def corte(d, arm) -> None:
         _reta_fora(d, p, [(x0, y), (x0 + larg, y)], (x0 + 0.5 * larg, y + 0.5 * t), (x0 + 0.5 * larg, y - 1.8 * t))
 
 
+def _transversais(d, g, tr, raio, ang) -> None:
+    """As transversais nas dobras (3 por dobra) com a linha de chamada, no conjunto da posição (23/11/2026)."""
+    f, t = d.f, d.t
+    with f.no_conjunto(f"N{tr.marca}"):
+        for (x1, y1), (x2, y2), ex, lado in g["sq"]:
+            cantos = [(x1 + raio, y1 + raio), (x1 + raio, y2 - raio), (x2 - raio, y2 - raio), (x2 - raio, y1 + raio)]
+            for k, q in enumerate(cantos):
+                if k != ex:
+                    f.prim(ed.N_CIRCULO, "Círculo", [q], raio=raio)
+            c0 = (0.5 * (x1 + x2), 0.5 * (y1 + y2))
+            # a linha de chamada de 4 t da rotina; se o texto cair sobre alguma linha (a faixa do patamar, outra
+            # chamada), a linha cresce de 1 t em 1 t até ele ficar livre (23/11, texto nunca sobre a geometria)
+            rot3, an = f"3 N{tr.marca} ø{tr.bitola:g}", ang + lado * 0.5 * math.pi
+            oc = d._ocupacao()
+            cand = []
+            for comp in (4.0, 5.0, 6.0, 7.0, 8.0, 9.0):
+                off = _polar(c0, an, comp * t)
+                cand.append((_polar(off, an, (0.4 if lado > 0 else 1.4) * t), 0.0))
+            base, _a = oc.escolher(rot3, cand)
+            comp = 4.0 + [c_[0] for c_ in cand].index(base)
+            off = _polar(c0, an, comp * t)
+            f.prim(ed.N_COTA, "Linha", [c0, off])
+            oc.segs.append((c0, off))
+            oc.reservar(rot3, base, 0.0)
+            _texto(d, ed.N_COTA, rot3, base)
+
+
+def _da_posicao(fn):
+    """O que a função desenha é do conjunto da posição (2º argumento, «N<marca>», pedido de 23/11/2026)."""
+    @wraps(fn)
+    def g(d, p, *a, **k):
+        with d.f.no_conjunto(f"N{p.marca}"):
+            return fn(d, p, *a, **k)
+    return g
+
+
+@_da_posicao
 def _estribo_fora(d, p, x_esq, y_topo) -> None:
     """O croqui do estribo igual ao estribo padrão de vigas (pedido do Eng. Rodrigo, 23/11/2026: «ajuste o formato do
     estribo (estribo igual ao de viga)»; o mesmo do dente do muro, `muro_desenho._ficha_estribo_viga`): o retângulo
@@ -142,6 +170,7 @@ def _estribo_fora(d, p, x_esq, y_topo) -> None:
                             oy + (ya + yb) / 2 + (0.6 * mm + 0.5 * t) * ny), angulo=ang)
 
 
+@_da_posicao
 def _reta_fora(d, p, pts, base_rot, base_comp) -> None:
     f = d.f
     f.objetos.append(dd.ObjetoDesenho(nivel=ed.N_FERRO, ferro=Ferro(

@@ -60,13 +60,16 @@ class _DesenhoUmaEstaca(bd._Desenho):
             f.prim(bd.N_ESTACA, "Polilinha", e.contorno_secao(), fechada=True)
         f.prim(bd.N_EIXO, "Linha", [(e.x - 1.375 * r, e.y), (e.x + 1.375 * r, e.y)])
         f.prim(bd.N_EIXO, "Linha", [(e.x, e.y - 1.375 * r), (e.x, e.y + 1.375 * r)])
-        f.prim(bd.N_FERRO, "Polilinha", [(x0 + c, y0 + c), (x1 - c, y0 + c), (x1 - c, y1 - c), (x0 + c, y1 - c)],
-               fechada=True)
+        with f.no_conjunto(f"N{self.n1.marca}"):
+            f.prim(bd.N_FERRO, "Polilinha", [(x0 + c, y0 + c), (x1 - c, y0 + c), (x1 - c, y1 - c), (x0 + c, y1 - c)],
+                   fechada=True)
         f.cota((x0, y0), (x1, y0), (0.0, -1.0), 2.2 * t, x1 - x0)
         f.cota((x1, y0), (x1, y1), (1.0, 0.0), 2.2 * t, y1 - y0)
         # faixas dos estribos verticais no lado útil: N2 (plano xz, distribuído em y) à esquerda, N3 em cima
-        self._rotulo((x0 - 1.1 * t, y0 + c), (x0 - 1.1 * t, y1 - c), f"{self.n2.quantidade} N{self.n2.marca}")
-        self._rotulo((x0 + c, y1 + 1.1 * t), (x1 - c, y1 + 1.1 * t), f"{self.n3.quantidade} N{self.n3.marca}")
+        with f.no_conjunto(f"N{self.n2.marca}"):
+            self._rotulo((x0 - 1.1 * t, y0 + c), (x0 - 1.1 * t, y1 - c), f"{self.n2.quantidade} N{self.n2.marca}")
+        with f.no_conjunto(f"N{self.n3.marca}"):
+            self._rotulo((x0 + c, y1 + 1.1 * t), (x1 - c, y1 + 1.1 * t), f"{self.n3.quantidade} N{self.n3.marca}")
         # a marca B de cima acima do título «PLANTA», que fica na face esquerda da forma, como no BE25
         self._marcas(x0, y0, x1, y1, acima_t=7.4)
 
@@ -108,8 +111,9 @@ class _DesenhoUmaEstaca(bd._Desenho):
         zo = FUNDO_N3 if eixo == "x" else FUNDO_N2
         hv, ho = visto.trechos[1] / 100, outro.trechos[1] / 100
         rv = (u1 - u0 - visto.trechos[0] / 100) / 2          # centrado: a largura da peça (D-436)
-        f.prim(bd.N_FERRO, "Polilinha", [(u0 + rv, zv), (u1 - rv, zv), (u1 - rv, zv + hv), (u0 + rv, zv + hv)],
-               fechada=True)
+        with f.no_conjunto(f"N{visto.marca}"):
+            f.prim(bd.N_FERRO, "Polilinha", [(u0 + rv, zv), (u1 - rv, zv), (u1 - rv, zv + hv), (u0 + rv, zv + hv)],
+                   fechada=True)
         meio = (u0 + u1) / 2
         so = self.par.s_vertical / 100
         # os círculos das barras cortadas tangentes à linha do estribo em vista, do lado em que a barra está, sem
@@ -120,17 +124,19 @@ class _DesenhoUmaEstaca(bd._Desenho):
         z_o = []
         for zo_, zv_ in ((zo, zv), (zo + ho, zv + hv)):
             z_o.append(zv_ - ev - ro if zo_ < zv_ else zv_ + ev + ro)
-        for i in range(outro.quantidade):
-            u = meio + (i - (outro.quantidade - 1) / 2) * so
-            for z in z_o:
-                self._ponto(u, z, outro.bitola)
+        with f.no_conjunto(f"N{outro.marca}"):
+            for i in range(outro.quantidade):
+                u = meio + (i - (outro.quantidade - 1) / 2) * so
+                for z in z_o:
+                    self._ponto(u, z, outro.bitola)
         # N1 cortado nas duas faces, do fundo_n1 para cima
         s1 = (self.n1.espacamento_cm or 1) / 100
         z1 = [self.par.fundo_n1 / 100 + i * s1 for i in range(self.n1.quantidade)]
-        for z in z1:
-            r1 = self._r(self.n1.bitola)
-            for u in (u0 + rv - ev - r1, u1 - rv + ev + r1):
-                self._ponto(u, z, self.n1.bitola)
+        with f.no_conjunto(f"N{self.n1.marca}"):
+            for z in z1:
+                r1 = self._r(self.n1.bitola)
+                for u in (u0 + rv - ev - r1, u1 - rv + ev + r1):
+                    self._ponto(u, z, self.n1.bitola)
         self.faixa_n1 = [(u0 - 1.4 * t, z1[0]), (u0 - 1.4 * t, z1[-1]), s1, self.n1.quantidade]
         # cotas à direita como o BE4 (22/11/2026): no A-A o lastro e a altura; no B-B o embutimento e o resto
         a_ = AFAST_COTA_MM * f.mm
@@ -177,12 +183,13 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA,
     xb = d.faixa_n1[0][0] + dx_bb
     zb = (d.faixa_n1[0][1] + d.faixa_n1[1][1]) / 2 + dy_cortes
     s = d.n1.espacamento_cm
-    f.texto(bd.N_COTA, f"{d.n1.quantidade} N{d.n1.marca} C/{s}", (xb - 0.6 * t, zb), angulo=math.pi / 2)
-    pa, pb = (xb, d.faixa_n1[0][1] + dy_cortes), (xb, d.faixa_n1[1][1] + dy_cortes)
-    f.prim(bd.N_COTA, "Linha", [pa, pb])
-    for p_, u_ in ((pa, (0.0, -1.0)), (pb, (0.0, 1.0))):        # seta aberta nas pontas, como no A-A (BE4)
-        for ramo in seta_aberta(p_, u_, f.mm):
-            f.prim(bd.N_COTA, "Linha", list(ramo))
+    with f.no_conjunto(f"N{d.n1.marca}"):
+        f.texto(bd.N_COTA, f"{d.n1.quantidade} N{d.n1.marca} C/{s}", (xb - 0.6 * t, zb), angulo=math.pi / 2)
+        pa, pb = (xb, d.faixa_n1[0][1] + dy_cortes), (xb, d.faixa_n1[1][1] + dy_cortes)
+        f.prim(bd.N_COTA, "Linha", [pa, pb])
+        for p_, u_ in ((pa, (0.0, -1.0)), (pb, (0.0, 1.0))):        # seta aberta nas pontas, como no A-A (BE4)
+            for ramo in seta_aberta(p_, u_, f.mm):
+                f.prim(bd.N_COTA, "Linha", list(ramo))
 
     # N1 à direita da planta, alinhado com o B-B; N2 e N3 embaixo dos cortes
     # croquis dos estribos como o BE25 e o BE4 (Eng. Rodrigo, 22/11/2026: «verifique a dobra do estribo»)

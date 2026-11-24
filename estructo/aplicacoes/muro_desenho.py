@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import copy
 import math
+from functools import wraps
 
 from estructo.aplicacoes import muro as am
 from estructo.aplicacoes import sapata_desenho as sd
@@ -291,32 +292,35 @@ def _secao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> None:
     _terreno(f, d)
     # barras de perfil pelo eixo com o raio de dobra e os pontos das corridas em corte
     for p in det.posicoes:
-        if p.corrida:
-            r = max(p.phi / 2000, 0.13 * t)
-            for x, y in p.linhas:
-                f.prim(N_BARRA_CORTE, "Círculo", [(x, y)], raio=r)
-        else:
-            _prim_ferro(f.objetos, _ferro(d, [p], p.perfil), N_BARRA)
+        with f.no_conjunto(p.N):
+            if p.corrida:
+                r = max(p.phi / 2000, 0.13 * t)
+                for x, y in p.linhas:
+                    f.prim(N_BARRA_CORTE, "Círculo", [(x, y)], raio=r)
+            else:
+                _prim_ferro(f.objetos, _ferro(d, [p], p.perfil), N_BARRA)
     # rótulos em leque, uma coluna de cada lado: ordenados por y, afastados de 2,5 alturas de texto e acima do piso (P.6c5c)
     colunas = {True: [], False: []}
     for p in det.posicoes:
         anc = _ancora(p)
         colunas[p.papel not in LADO_ESQUERDO].append(dict(
-            y=sum(q[1] for q in anc) / len(anc), rotulo=p.rotulo, anc=anc,
+            y=sum(q[1] for q in anc) / len(anc), rotulo=p.rotulo, anc=anc, N=p.N,
             raio=max(p.phi / 2000, 0.13 * t) if p.corrida else 0.0))
     # piso: o pé do texto (meia altura abaixo do centro) no fundo da seção, mais um quarto de altura de folga
     piso = (-float(m.dente_altura) if m.dente else 0.0) + 0.75 * TEXTO_MM * f.mm
     for direita, itens in colunas.items():
         x = B + 6.0 * t if direita else -14.0 * t
         for it in empilhar_rotulos(itens, 2.5 * TEXTO_MM * f.mm, piso):
-            _leque(f, it["rotulo"], (x, it["ylab"]), it["anc"], it["raio"], direita)
+            with f.no_conjunto(it["N"]):
+                _leque(f, it["rotulo"], (x, it["ylab"]), it["anc"], it["raio"], direita)
     # cota da distribuição da face livre "28x15 N8 C/15" (MuroCalc): n × s na vertical, à esquerda da face
     for p in det.posicoes:
         if p.papel == "dist_fuste_livre" and len(p.linhas) > 1:
             ys = sorted(q[1] for q in p.linhas)
             s_cm = int(round(p.espacamento * 100))
             xd = p.linhas[0][0]
-            f.cota((xd, ys[0]), (xd, ys[-1]), (-1.0, 0.0), 3.0 * t, ys[-1] - ys[0])
+            with f.no_conjunto(p.N):
+                f.cota((xd, ys[0]), (xd, ys[-1]), (-1.0, 0.0), 3.0 * t, ys[-1] - ys[0])
             f.objetos[-1].anotacao.texto = f"{len(ys)}x{s_cm} {p.N} C/{s_cm}"
     _cotas(f, d)
     # níveis à direita das colunas de rótulos; o do topo cai sobre a linha do aterro
@@ -475,6 +479,11 @@ def _faixa_corrida(f: sd._Folha, d: am.MuroDados, p: am.PosicaoMuro, juntas: lis
                    extra: float = 0.0) -> None:
     """A faixa de distribuição dos corridos: a linha de cota pelos pontos, por fora da face, com a descrição.
     `juntas`: as camadas do mesmo N na base (de cima e de baixo), numa faixa só, por baixo (pedido do Rodrigo, 16/11)."""
+    with f.no_conjunto(*dict.fromkeys(g.N for g in (juntas or [p]))):
+        _faixa_corrida_(f, d, p, juntas, extra)
+
+
+def _faixa_corrida_(f: sd._Folha, d: am.MuroDados, p: am.PosicaoMuro, juntas: list | None, extra: float) -> None:
     t = f.t
     grupo = juntas or [p]
     pts = [tuple(q) for g in grupo for q in g.linhas]
@@ -576,19 +585,20 @@ def _secao_armacao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> list
     _estacas_secao(f, d, N_SECAO)
     base: dict = {}                                  # corridos horizontais (base) por N: uma faixa só, por baixo
     for p in det.posicoes:
-        if p.corrida:
-            r = max(p.phi / 2000, 0.13 * t)
-            for x, y in p.linhas:
-                f.prim(N_BARRA_CORTE, "Círculo", [(x, y)], raio=r)
-            xs, ys = zip(*p.linhas)
-            if len(p.linhas) > 1 and (max(xs) - min(xs)) > (max(ys) - min(ys)):
-                base.setdefault((p.phi, p.espacamento), []).append(p)   # mesma bitola e passo: uma faixa só
+        with f.no_conjunto(p.N):                     # o ferro como conjunto (23/11/2026)
+            if p.corrida:
+                r = max(p.phi / 2000, 0.13 * t)
+                for x, y in p.linhas:
+                    f.prim(N_BARRA_CORTE, "Círculo", [(x, y)], raio=r)
+                xs, ys = zip(*p.linhas)
+                if len(p.linhas) > 1 and (max(xs) - min(xs)) > (max(ys) - min(ys)):
+                    base.setdefault((p.phi, p.espacamento), []).append(p)   # mesma bitola e passo: uma faixa só
+                else:
+                    _faixa_corrida(f, d, p)
+            elif p.papel == "dente":
+                _prim_ferro(f.objetos, _ferro(d, [p], _retangulo_dente(p)), N_BARRA)
             else:
-                _faixa_corrida(f, d, p)
-        elif p.papel == "dente":
-            _prim_ferro(f.objetos, _ferro(d, [p], _retangulo_dente(p)), N_BARRA)
-        else:
-            _prim_ferro(f.objetos, _ferro(d, [p], p.perfil), N_BARRA)
+                _prim_ferro(f.objetos, _ferro(d, [p], p.perfil), N_BARRA)
     for k, grupo in enumerate(base.values()):
         _faixa_corrida(f, d, grupo[0], juntas=grupo, extra=3.0 * t * k)
     secao = f.caixa(f.objetos[n0:])
@@ -639,8 +649,9 @@ def _corridos(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho, x: float, y:
         s = sd.texto_cm(p.espacamento).replace(".", ",")
         texto = f"{p.N} ø {am._bitola(p.phi)} C/{s} C=CORR"
         w = max(_largura(f, texto) + 4.0 * t, 20.0 * t)
-        f.prim(N_FERRO, "Linha", [(x, y), (x + w, y)])
-        f.texto(N_COTA, texto, (x + w / 2, y + 1.0 * t))
+        with f.no_conjunto(p.N):
+            f.prim(N_FERRO, "Linha", [(x, y), (x + w, y)])
+            f.texto(N_COTA, texto, (x + w / 2, y + 1.0 * t))
         y -= 4.0 * t
     return y
 
@@ -651,12 +662,24 @@ def _ferros_da_relacao(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho, ori
         p = g[0]
         if p.corrida:
             fer = _ferro(d, g, [origem, (origem[0] + p.comprimento, origem[1])], so_relacao=True)
-            f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=fer))
+            with f.no_conjunto(p.N):
+                f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=fer))
 
 
 # ---------------------------------------------------------------- fichas
 
 
+def _do_grupo(fn):
+    """O que a função desenha é do conjunto do N do grupo (3º argumento, «N6»): o ferro como conjunto (pedido do
+    Eng. Rodrigo de 23/11/2026: a barra, o croqui, os círculos e os textos saem juntos)."""
+    @wraps(fn)
+    def g(f, d, grupo, *a, **k):
+        with f.no_conjunto(grupo[0].N):
+            return fn(f, d, grupo, *a, **k)
+    return g
+
+
+@_do_grupo
 def _ficha(f: sd._Folha, d: am.MuroDados, grupo: list) -> list:
     """O croqui do N com as pernas cotadas (D-42), na origem (canto de baixo à esquerda da caixa em 0,0); devolve os
     objetos criados, para o arranjo levá-los ao lugar."""
@@ -717,6 +740,7 @@ def _x_croqui_dente(f: sd._Folha, d: am.MuroDados, det: am.DetalheTrecho) -> flo
     return x + 2.0 * mm + 1.5 * f.t                  # 2 mm de folga e a altura do croqui, girada, à esquerda dele
 
 
+@_do_grupo
 def _ficha_estribo_viga(f: sd._Folha, d: am.MuroDados, grupo: list, W: float, H: float) -> list:
     """Croqui do estribo do dente idêntico ao do estribo padrão de vigas (pedido do Eng. Rodrigo, 23/11/2026;
     `viga_desenho._pontos_forma` e `forma_estribo`): o retângulo em verdadeira grandeza com o gancho em cima à esquerda
@@ -745,6 +769,7 @@ def _ficha_estribo_viga(f: sd._Folha, d: am.MuroDados, grupo: list, W: float, H:
     return f.objetos[n0:]
 
 
+@_do_grupo
 def _ficha_estribo(f: sd._Folha, d: am.MuroDados, grupo: list, W: float, H: float) -> list:
     """Croqui do estribo fechado do bloco no formato do Eng. Rodrigo (17/11/2026 03h04 UTC), o mesmo do estribo do pilar
     (`pilar_detalhe.croqui_estribo`): o lado esquerdo desenhado como perna inclinada saindo do canto de baixo a 120°

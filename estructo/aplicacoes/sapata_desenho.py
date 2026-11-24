@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import copy
 import math
+from contextlib import contextmanager
 
 from estructo.aplicacoes import sapata as sp
 from estructo.desenho import documento as dd
@@ -86,6 +87,32 @@ def quebrar(texto: str, n: int = NOTA_MAX) -> list[str]:
     return linhas + ([atual] if atual else [])
 
 
+class _Objetos(list):
+    """A lista de objetos da folha: o objeto novo sem conjunto entra no conjunto corrente da folha (o ferro como
+    conjunto, pedido do Eng. Rodrigo de 23/11/2026: a barra, o croqui, os círculos do corte e os textos saem juntos)."""
+
+    def __init__(self, itens=(), folha=None):
+        super().__init__(itens)                     # como list(itens): `dataclasses.asdict` refaz a lista assim
+        self.folha = folha
+
+    def append(self, o):
+        if self.folha is not None and self.folha.conjunto and isinstance(o, dd.ObjetoDesenho) and not o.conjunto:
+            o.conjunto = self.folha.conjunto
+        super().append(o)
+
+    # o documento fica com esta lista (objetos acrescentados depois de criado o documento, como a tabela, entram nele):
+    # copiada ou serializada, vira uma lista comum, sem a folha
+    def __deepcopy__(self, memo):
+        import copy
+        return [copy.deepcopy(o, memo) for o in self]
+
+    def __copy__(self):
+        return list(self)
+
+    def __reduce__(self):
+        return (list, (list(self),))
+
+
 class _Folha:
     """Os objetos do documento em montagem e a caixa ocupada (m)."""
 
@@ -93,7 +120,18 @@ class _Folha:
         self.escala = escala
         self.mm = escala / 1000.0
         self.t = T_MM * self.mm
-        self.objetos: list = []
+        self.conjunto = ""
+        self.objetos: list = _Objetos(folha=self)
+
+    @contextmanager
+    def no_conjunto(self, *chaves):
+        """Os objetos criados dentro do bloco são do conjunto das posições dadas («N1»); sem chave, soltos."""
+        from estructo.desenho.comandos_documento import chave_conjunto
+        antes, self.conjunto = self.conjunto, chave_conjunto(*chaves)
+        try:
+            yield
+        finally:
+            self.conjunto = antes
 
     def prim(self, nivel, tipo, pontos, fechada=False, raio=0.0):
         self.objetos.append(dd.ObjetoDesenho(nivel=nivel, primitiva=Primitiva(tipo, [tuple(p) for p in pontos],
@@ -242,6 +280,7 @@ def _planta(f: _Folha, arm: sp.ArmacaoSapata) -> dict:
             f.texto(N_PILAR, nome, ((min(xs) + max(xs)) / 2, min(ys) - 1.0 * t))
     faixas, pilha = {}, {"x": 0, "y": 0}
     for pos in arm.posicoes:
+        f.conjunto = pos.nome                      # a barra na planta e a linha até a faixa (23/11/2026)
         i = representativa(pos, d, 0.0 if arm.compativel_sapatacalc else 1.8 * t * 100)
         dd_ = pos.coordenadas[i] / 100
         meia_reta, cb = pos.reta / 200, pos.centro / 100
@@ -261,6 +300,7 @@ def _planta(f: _Folha, arm: sp.ArmacaoSapata) -> dict:
         _ponto_cheio(f, _ponto(pos, e, dd_), 0.15 * t)
         c0, c1 = min(pos.coordenadas) / 100, max(pos.coordenadas) / 100
         faixas[pos.nome] = [_ponto(pos, e, c0), _ponto(pos, e, c1), _espacamento_escrito(pos), pos.quantidade]
+    f.conjunto = ""
     _estribos_planta(f, arm)
     return faixas
 
@@ -279,6 +319,7 @@ def _estribos_planta(f: _Folha, arm: sp.ArmacaoSapata) -> None:
     e a chamada curta "3 N5" junto ao estribo mais afastado do centro, no quadrante +x +y quando houver."""
     t = f.t
     for est in arm.estribos:
+        f.conjunto = est.nome                      # o traço, os pontos e a chamada do estribo (23/11/2026)
         r = max(est.phi / 2000, 0.1 * t)
         tracos = [tuple(v / 100 for v in q) for q in est.tracos]
         for x0, y0, x1, y1 in tracos:
@@ -305,6 +346,7 @@ def _estribos_planta(f: _Folha, arm: sp.ArmacaoSapata) -> None:
             xc -= 0.25 * t
         f.prim(N_COTA, "Linha", [(xm, ym + r), (xc, ytopo + 0.5 * t)])
         f.texto(N_COTA, rot, (xc, ytopo + 1.1 * t))
+    f.conjunto = ""
 
 
 def _u_local(pos: sp.Posicao) -> list:
@@ -844,6 +886,7 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
                 topos_inf += [(u / 100, zq + rq + 0.12 * t, rq) for u in q.coordenadas]
 
     for pos in arm.posicoes:
+        f.conjunto = pos.nome                      # a barra no corte e os círculos dela (23/11/2026)
         z = z_eixo = nivel_z[(pos.face, pos.direcao)]
         if pos.direcao == eixo and pos.face in z_linha:
             z = z_linha[pos.face]           # a ponta das pernas não muda (o comprimento é o da barra)
@@ -898,6 +941,7 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
     # estribos (SapataCalc): no plano do corte (os dois ramos a menos de 2 cm dele), o estribo inteiro; atravessados
     # pelo corte, um ramo vertical
     for est in arm.estribos:
+        f.conjunto = est.nome
         for (x0, y0, x1, y1), hh in zip(est.tracos, est.alturas):
             pa, pb, ua, ub = ((y0, y1, x0, x1) if eixo == "x" else (x0, x1, y0, y1))
             pa, pb, ua, ub, hh = pa / 100, pb / 100, ua / 100, ub / 100, hh / 100
@@ -906,6 +950,7 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
                 f.prim(N_BARRA, "Polilinha", [(a, c), (b, c), (b, c + hh), (a, c + hh)], fechada=True)
             elif min(pa, pb) - 1e-6 <= v <= max(pa, pb) + 1e-6 and abs(ub - ua) <= 0.01:
                 f.prim(N_BARRA, "Linha", [(ua, c), (ua, c + hh)])
+    f.conjunto = ""
 
     zs = ([-magro] if magro > 1e-9 else []) + [0.0, hb] + ([h] if d.h0 is not None else [])
     for a, b in zip(zs, zs[1:]):
@@ -958,7 +1003,8 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
     direita = f.caixa()[2]
     for pos in _por_direcao(arm, "y"):
         n0 = len(f.objetos)
-        _croqui(f, pos, d.aco, faixas[pos.nome], (0.0, 0.0), girado=True)
+        with f.no_conjunto(pos.nome):
+            _croqui(f, pos, d.aco, faixas[pos.nome], (0.0, 0.0), girado=True)
         novos = f.objetos[n0:]
         cx = f.caixa(novos)
         _mover_croqui(novos, direita + vao - cx[0], -(cx[1] + cx[3]) / 2)
@@ -974,7 +1020,8 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
     baixo = f.caixa(f.objetos[n_baixo:])[1]
     for pos in _por_direcao(arm, "x"):
         n0 = len(f.objetos)
-        _croqui(f, pos, d.aco, faixas[pos.nome], (0.0, 0.0), girado=False)
+        with f.no_conjunto(pos.nome):
+            _croqui(f, pos, d.aco, faixas[pos.nome], (0.0, 0.0), girado=False)
         novos = f.objetos[n0:]
         cx = f.caixa(novos)
         _mover_croqui(novos, -(cx[0] + cx[2]) / 2, baixo - vao - cx[3])
@@ -984,7 +1031,8 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
     xe = f.caixa(f.objetos[n_baixo:])[0]
     for est in arm.estribos:
         n0 = len(f.objetos)
-        _croqui_estribo(f, est, d.aco, arm.compativel_sapatacalc)
+        with f.no_conjunto(est.nome):
+            _croqui_estribo(f, est, d.aco, arm.compativel_sapatacalc)
         novos = f.objetos[n0:]
         cx = f.caixa(novos)
         _mover_croqui(novos, xe - cx[0], baixo - vao - cx[3])

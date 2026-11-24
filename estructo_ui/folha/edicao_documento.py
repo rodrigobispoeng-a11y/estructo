@@ -36,7 +36,7 @@ PROTENSAO_DO_ID = {"prot_eixo": "Eixo", "prot_secao": "Seção", "prot_cota": "C
                    "prot_elevacao": "Elevação do cabo", "prot_trecho": "Trecho reto do cabo"}
 FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()},"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "tag_ferro": "Tag do ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "dividir_ferro": "Dividir ferro", "unir_ferros": "Unir ferros", "circulo": "Círculo",
                     "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
-                    "espelhar": "Espelhar", "escalar": "Escalar", "ferro_reto": "Ferro reto", "estribo": "Estribo",
+                    "espelhar": "Espelhar", "escalar": "Escalar", "estender": "Estender", "ferro_reto": "Ferro reto", "estribo": "Estribo",
                     "grampo": "Grampo", "ferro_generico": "Ferro genérico", "faixa": "Faixa",
                     "tabela_ferros": "Tabela de ferros", "resumo_aco": "Resumo de aço",
                     # anotações do modelador no editor (pedido do Eng. Rodrigo, 23/11/2026)
@@ -169,7 +169,12 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
         historico,
         GrupoRibbon("Posição", (g("mover", "Mover", "mover"), g("copiar", "Copiar", "copiar"),
                                 g("rodar", "Rodar", "rodar"))),
-        GrupoRibbon("Forma", (g("espelhar", "Espelhar", "espelhar"), g("escalar", "Escalar", "escalar"))),
+        GrupoRibbon("Forma", (g("espelhar", "Espelhar", "espelhar"), g("escalar", "Escalar", "escalar"),
+                              # do modelador no editor (pedido do Eng. Rodrigo, 24/11/2026)
+                              g("estender", "Estender", "estender"))),
+        GrupoRibbon("Seleção", (g("apagar", "Apagar", "apagar"),
+                                g("semelhantes", "Selecionar semelhantes", "semelhantes"))),
+        GrupoRibbon("Biblioteca", (g("detalhe_tipico", "Detalhe típico", "detalhe_tipico"),)),
     ))
     exibir = AbaRibbon("Exibir", (
         GrupoRibbon("Vista", (g("enquadrar", "Enquadrar", "enquadrar"),)),
@@ -278,6 +283,8 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                  "escolher_alojamento": self.escolher_alojamento, "adicionar_grampo": self.adicionar_grampo,
                  "lance_anterior": lambda: self.navegar_lance(-1), "proximo_lance": lambda: self.navegar_lance(+1),
                  "copiar_lance": self.copiar_lance,
+                 "apagar": self.apagar_selecao, "semelhantes": self.selecionar_semelhantes,
+                 "detalhe_tipico": self.inserir_detalhe_tipico,
                  "verificar_secao": self.verificar_secao, "efeitos_locais": self.efeitos_locais,
                  "multiplicador": self.pedir_multiplicador, "duplicar_ferro": self.duplicar_ferro_selecionado,
                  **self.acoes_laje(),
@@ -825,6 +832,50 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         ap = self.vista.doc.aplicacao if isinstance(self.vista.doc.aplicacao, dict) else {}
         nome = (ap.get("pilar") or self.vista.doc.nome).split(" Lance")[0].split("=")[0].strip()
         return next((p for p in edificio.pilares if p.nome == nome), None)
+
+    # --- do modelador no editor (pedido do Eng. Rodrigo, 24/11/2026) -----------------------------------------------
+    def apagar_selecao(self) -> bool:
+        """«Apagar» na ribbon: como o Delete, o ferro sai inteiro (o conjunto dele)."""
+        if not self.vista.selecionados:
+            self.mensagem.setText("Apagar: selecione o que apagar")
+            return False
+        return bool(self.vista.comando(cd.apagar_conjunto))
+
+    def selecionar_semelhantes(self) -> bool:
+        """«Selecionar semelhantes»: os ferros da mesma bitola e aço, ou os objetos do mesmo tipo no mesmo nível."""
+        from estructo.desenho import editor_modificar as em
+        try:
+            ids = em.semelhantes(self.vista.doc, self.vista.selecionados)
+        except cd.ComandoRecusado as erro:
+            self.mensagem.setText(str(erro))
+            return False
+        self.vista.selecionar(ids)              # a vista deixa só o que se escolhe no editor
+        self.mensagem.setText(f"Selecionar semelhantes: {len(self.vista.selecionados)} objeto(s)")
+        return True
+
+    def perguntar_detalhe_tipico(self):
+        """A biblioteca de detalhes típicos do escritório (a mesma do modelador); devolve o escolhido ou None."""
+        from estructo_ui.janelas.detalhes_tipicos import JanelaDetalhesTipicos
+        dono = self.parent()
+        if dono is None or not hasattr(dono, "caminho_detalhes_tipicos"):
+            self.mensagem.setText("Detalhe típico: a biblioteca abre pela janela principal")
+            return None
+        janela = JanelaDetalhesTipicos(dono.caminho_detalhes_tipicos(), None, pode_inserir=True, parent=self)
+        janela.exec()
+        return janela.escolhido
+
+    def inserir_detalhe_tipico(self) -> bool:
+        """«Detalhe típico»: escolhido na biblioteca, entra no clique (canto de baixo à esquerda), solto, no nível do
+        desenho do usuário."""
+        detalhe = self.perguntar_detalhe_tipico()
+        if detalhe is None:
+            self.botao_selecionar.setChecked(True)
+            return False
+        opcoes = {"detalhe": detalhe}
+        usuario = cd.nivel_do_usuario(self.vista.doc)
+        if usuario is not None:
+            opcoes["nivel"] = usuario
+        return bool(self.vista.iniciar_ferramenta("Detalhe típico", **opcoes))
 
     # --- lances do pilar (pedido do Eng. Rodrigo, 24/11/2026) ------------------------------------------------------
     def lances_do_pilar_no_editor(self) -> list:

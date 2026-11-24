@@ -738,7 +738,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
         - [x] P.4e3d2b Pilar e bloco com o estribo realista: ganchos de 135°, defasagem só no fim do lado que fecha,
           pino pela barra de canto, gancho no canto livre e abraço da barra que encosta na de canto (D-551, opção A).
           Aguarda o ok visual
-        - [ ] P.4e3d2c Lajes e estaca no 3D realista; depois escada, cortina e grampos/dobradas/furos da viga
+        - [x] P.4e3d2c Lajes maciças (positiva e negativa) e estaca do FundaCalc no 3D realista (D-552). Aguarda o ok
+          visual
+        - [ ] P.4e3d2d Lajes nervuradas e treliçadas; depois escada, cortina e grampos/dobradas/furos da viga
   - [x] P.4f Engarrafamento proposto nas emendas de pilares (`propostas._engarrafar`): a barra de baixo desvia 1:6
     para dentro e encosta na de cima, emenda por contato declarada (D-389)
   - [ ] P.4f2 Engarrafamento nas emendas e nós de vigas, quando o detalhe da viga vier da aplicação (P.4e3d2)

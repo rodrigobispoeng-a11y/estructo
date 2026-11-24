@@ -75,6 +75,13 @@ class ArmacaoLaje:
         return [p for p in self.posicoes if p.face == face]
 
 
+def alem_do_eixo_continuidade(ap, bitola_mm: float) -> float:
+    """Quanto (m) a positiva passa do eixo da viga comum com a laje vizinha (D-552, opção do Eng. Rodrigo em
+    24/11/2026): o maior entre 4 cm além do eixo (20.1) e 10ø além da face do apoio (18.3.2.4.1, por analogia com a
+    viga, hipótese conservadora), sem passar da face de fora menos o cobrimento da viga."""
+    return min(max(0.04, 10 * bitola_mm / 1000 - ap.b / 2), ap.b / 2 - ap.cobrimento)
+
+
 def _cm(v_m: float) -> int:
     return int(math.ceil(v_m * 100 - 1e-6))
 
@@ -118,6 +125,12 @@ def armar(dim: dm.DimensionamentoLaje, dobra_extremo: bool = True, negativo_subm
         o0, o1 = painel.eixos(outra)
         if cam.face == dm.INFERIOR:
             a, b = e0 - (apa.b / 2 - apa.cobrimento), e1 + (apb.b / 2 - apb.cobrimento)
+            # na viga comum com a laje vizinha a barra para depois da ancoragem, não na face de fora (Eng. Rodrigo,
+            # 24/11/2026, D-552): as positivas das duas lajes se cruzariam ponta com ponta dentro da viga
+            if apa.vizinha_id:
+                a = max(a, e0 - alem_do_eixo_continuidade(apa, cam.bitola))
+            if apb.vizinha_id:
+                b = min(b, e1 + alem_do_eixo_continuidade(apb, cam.bitola))
             for ap in (apa, apb):
                 if ap.b / 2 - ap.cobrimento < 0.04 - 1e-9:
                     arm.avisos.append(f"{cam.papel}: a barra passa menos de 4 cm do eixo da viga {ap.viga} "

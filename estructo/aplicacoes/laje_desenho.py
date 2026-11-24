@@ -559,6 +559,21 @@ def _afastar_chamadas_das_barras(ferros, mm) -> None:
         f.meio_chamada = [novo, a[1]] if horizontal else [a[0], novo]
 
 
+def _laje_3d(lp, edificio=None) -> dict:
+    """Geometria da laje para o 3D (frente «Detalhe de armadura em 3D», P.4e3d2c): o retângulo dos eixos, a espessura,
+    o cobrimento, a direção principal (a camada de baixo, d1 do dimensionamento) e a largura das vigas de cada lado."""
+    p = lp.painel
+    dim = getattr(lp, "dimensionamento", None)
+    c = float(dim.parametros.cobrimento) if dim is not None else 0.025
+    tipo = "nervurada" if getattr(lp, "nervurada", None) is not None else (
+        "treliçada" if getattr(lp, "trelicada", None) is not None else "maciça")
+    altura = {v.id: float(v.h) for pav in (getattr(edificio, "pavimentos", None) or ()) for v in pav.vigas}
+    return {"id": lp.laje_id, "nome": lp.nome, "x0": p.x0, "y0": p.y0, "x1": p.x1, "y1": p.y1, "h": p.h,
+            "cobrimento": c, "direcao_principal": p.direcao_principal, "tipo": tipo,
+            "vigas": {lado: float(a.b) for lado, a in p.apoios.items()},
+            "alturas_vigas": {lado: altura.get(a.viga_id, p.h) for lado, a in p.apoios.items()}}
+
+
 def documento(edificio, pavimento, processadas: list, face: str, escala: int = E,
               titulos_forma: bool = True) -> dd.DocumentoDesenho:
     """Documento «armadura_laje» da planta `face` (inferior = positiva, superior = negativa) do `pavimento`, com as
@@ -570,6 +585,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     xs, ys = [], []
     proxima = 0
     marcas: dict = {}
+    distribuicao: dict = {}
     for lp in processadas:
         p = lp.painel
         xs += [p.x0, p.x1]
@@ -617,7 +633,10 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
                 hd = h_dobra
                 if pos.papel == dm.NEGATIVA_BORDA and faixa.lado in ("x1", "y1"):   # negativo: [viga, reta, laje] a partir
                     hd = h_dobra[::-1]                                       # da viga; no lado 1 a viga fica em b
-                objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(faixa, pos, p, hd, marcas[chave])))
+                ob = dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(faixa, pos, p, hd, marcas[chave]))
+                objetos.append(ob)
+                # 3D (P.4e3d2c): a primeira e a última barra da faixa, na linha da distribuição
+                distribuicao[ob.id] = [list(map(float, faixa.inicio)), list(map(float, faixa.fim))]
     for lp in processadas:                    # S.5: nervuras dos shafts e reforço das aberturas (treliçada)
         if face == dm.SUPERIOR and getattr(lp, "trelicada", None) is not None:
             novos, proxima = ferros_das_nervuras(lp, face, proxima, escala)
@@ -663,7 +682,8 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
                               ([dd.NivelDesenho(N_ENCHIMENTO, "Enchimentos")]
                                if any(o.nivel == N_ENCHIMENTO for o in objetos) else []), objetos=objetos)
     doc.aplicacao = {"tipo": TIPO, "formato": FORMATO_LAJE, "escala": escala, "face": face,
-                     "lajes": [lp.laje_id for lp in processadas], "objetos": [o.id for o in doc.objetos]}
+                     "lajes": [lp.laje_id for lp in processadas], "objetos": [o.id for o in doc.objetos],
+                     "lajes_3d": [_laje_3d(lp, edificio) for lp in processadas], "distribuicao_3d": distribuicao}
     return doc
 
 

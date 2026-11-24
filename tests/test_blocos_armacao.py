@@ -31,7 +31,7 @@ NEC = ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, as_face=0.5, arranque=ar.Arr
 
 
 def test_modelo_do_escritorio():
-    arm = ar.armar(_b4(), NEC)
+    arm = ar.armar(_b4(), NEC, ar.Parametros(folgas_3d=False))
     pos = {p.marca: p for p in arm.posicoes()}
     assert [ferros.chamada(pos[m]) for m in sorted(pos)] == [
         "6  N1  ø 6.3  C/20  C=283",
@@ -53,7 +53,7 @@ def test_malha_maior_e_faixa_sobre_a_estaca():
     ∅10 → ⌈3,0/0,7854⌉ = 4 barras; 4·1,0 + 3·máx(2; 1,0; 1,2·1,9 = 2,28) = 10,84 ≤ 36: cabem. Mesma peça da malha (N3)
     com espaçamentos diferentes: a posição da tabela fica sem C/."""
     nec = ar.Necessidades(as_dist_x=6.0, as_dist_y=1.0, as_face=0.5, faixas=(ar.Faixa("x", 0.375, 3.0),))
-    arm = ar.armar(_b4(), nec)
+    arm = ar.armar(_b4(), nec, ar.Parametros(folgas_3d=False))
     inf_x = next(p for p in arm.pecas if p.familia == "inferior x")
     assert (inf_x.bitola, inf_x.espacamento_cm, inf_x.quantidade) == (10.0, 18, 8)
     faixa = next(p for p in arm.pecas if p.familia == "faixa x")
@@ -69,25 +69,25 @@ def test_faixa_troca_a_bitola_quando_nao_cabe():
     ∅20 (3,1416) → 13 barras, 7 por camada: 14 + 6·2,28 = 27,7 ≤ 36: cabe. Com 70 cm² nem ∅25 em duas camadas
     (15 barras, 8 por camada: 20 + 7·2,5 = 37,5 > 36): recusa. Uma peça por camada (D-253 d): 7 na de baixo e 6 na de
     cima."""
-    arm = ar.armar(_b4(), ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, faixas=(ar.Faixa("y", -0.375, 12.0),)))
+    arm = ar.armar(_b4(), ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, faixas=(ar.Faixa("y", -0.375, 12.0),)), ar.Parametros(folgas_3d=False))
     faixa = next(p for p in arm.pecas if p.familia == "faixa y")
     assert (faixa.bitola, faixa.quantidade, faixa.camadas) == (12.5, 10, 1)
-    arm = ar.armar(_b4(), ar.Necessidades(faixas=(ar.Faixa("y", -0.375, 40.0),)))
+    arm = ar.armar(_b4(), ar.Necessidades(faixas=(ar.Faixa("y", -0.375, 40.0),)), ar.Parametros(folgas_3d=False))
     faixas = [(p.bitola, p.quantidade, p.camadas, p.camada) for p in arm.pecas if p.familia == "faixa y"]
     assert faixas == [(20.0, 7, 2, 1), (20.0, 6, 2, 2)]
     with pytest.raises(ForaDoDominio, match="não comporta"):
-        ar.armar(_b4(), ar.Necessidades(faixas=(ar.Faixa("y", -0.375, 70.0),)))
+        ar.armar(_b4(), ar.Necessidades(faixas=(ar.Faixa("y", -0.375, 70.0),)), ar.Parametros(folgas_3d=False))
 
 
 def test_recusas():
     with pytest.raises(ForaDoDominio, match="retangular"):
-        ar.armar(_b4(((-0.675, -0.675), (0.675, -0.675), (0.0, 0.675))), NEC)
+        ar.armar(_b4(((-0.675, -0.675), (0.675, -0.675), (0.0, 0.675))), NEC, ar.Parametros(folgas_3d=False))
     with pytest.raises(ForaDoDominio, match="direções x e y"):
-        ar.armar(_b4(), ar.Necessidades(faixas=(ar.Faixa("diagonal", 0.0, 1.0),)))
+        ar.armar(_b4(), ar.Necessidades(faixas=(ar.Faixa("diagonal", 0.0, 1.0),)), ar.Parametros(folgas_3d=False))
 
 
 def test_tabela_pelo_modulo_unico():
-    d = ar.tabela(ar.armar(_b4(), NEC), (0.0, 0.0), 25.0)
+    d = ar.tabela(ar.armar(_b4(), NEC, ar.Parametros(folgas_3d=False)), (0.0, 0.0), 25.0)
     textos = " ".join(t.texto for t in d.textos)
     assert "B4" in textos and "RESUMO DE AÇO" in textos
 
@@ -110,7 +110,7 @@ def test_necessidades_do_calculo_completo():
     assert all(f.as_cm2 == pytest.approx(tir) for f in nec.faixas)
     cp = r.combinacoes[0].complementares
     assert nec.as_dist_x == pytest.approx(1e4 * cp.as_dist_x) and nec.as_face == pytest.approx(1e4 * cp.pele.as_face)
-    arm = ar.armar(b, nec)
+    arm = ar.armar(b, nec, ar.Parametros(folgas_3d=False))
     assert {p.familia for p in arm.pecas} >= {"pele", "superior x", "inferior x", "inferior y", "superior y"}
 
 
@@ -165,7 +165,7 @@ def test_folgas_3d_da_d384():
     assert fam["inferior x"].trechos == (26, 125, 26)
     assert fam["superior x"].trechos == (48, 117, 48) and fam["superior y"].trechos == (49, 117, 49)
     assert any("D-384" in a for a in arm.avisos) and arm.folgas_3d
-    assert ar.Parametros().folgas_3d is False and ar.armar(_b4(), NEC).avisos == ()
+    assert ar.Parametros().folgas_3d is True and ar.armar(_b4(), NEC, ar.Parametros(folgas_3d=False)).avisos == ()
 
 
 def test_folgas_3d_faixa_com_reto_para_baixo():
@@ -174,7 +174,7 @@ def test_folgas_3d_faixa_com_reto_para_baixo():
     nec = ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, as_face=0.5, faixas=(ar.Faixa("x", 0.375, 2.0),))
     fx = next(p for p in ar.armar(_b4(), nec, ar.Parametros(folgas_3d=True)).pecas if p.familia == "faixa x")
     assert fx.trechos[1] == 125
-    assert next(p for p in ar.armar(_b4(), nec).pecas if p.familia == "faixa x").trechos[1] == 127
+    assert next(p for p in ar.armar(_b4(), nec, ar.Parametros(folgas_3d=False)).pecas if p.familia == "faixa x").trechos[1] == 127
 
 
 def test_folgas_3d_faixa_mais_grossa_que_a_malha():
@@ -216,7 +216,7 @@ def test_folgas_3d_faixa_nos_vaos_da_malha():
     assert (fam["faixa x"].bitola, fam["faixa x"].quantidade) == (16.0, 6)
     assert fam["inferior y"].quantidade == 6
     assert fam["superior x"].trechos == (47, 113, 47) and fam["superior y"].trechos == (48, 117, 48)
-    padrao = {p.familia: p for p in ar.armar(_b4(), nec).pecas}
+    padrao = {p.familia: p for p in ar.armar(_b4(), nec, ar.Parametros(folgas_3d=False)).pecas}
     assert (padrao["faixa x"].bitola, padrao["faixa x"].quantidade) == (12.5, 10)
 
 
@@ -238,7 +238,7 @@ def test_faixa_em_duas_camadas_quando_nao_cabe_numa():
     - duas camadas, menor bitola: ø16 pede 25 barras, 13 por camada: 13·1,6 + 12·2,28 = 48,2 > 36; ø20 (3,1416 cm²)
       pede 16 barras, 8 por camada: 8·2,0 + 7·2,28 = 31,96 ≤ 36. Resultado: 16 ø20 em 2 camadas.
     Faixa que cabe numa camada continua numa (3 cm²: 4 ø10, camadas = 1)."""
-    arm = ar.armar(_b4(), ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, faixas=(ar.Faixa("x", 0.375, 50.0),)))
+    arm = ar.armar(_b4(), ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, faixas=(ar.Faixa("x", 0.375, 50.0),)), ar.Parametros(folgas_3d=False))
     f1, f2 = [p for p in arm.pecas if p.familia == "faixa x"]
     assert (f1.bitola, f1.quantidade, f1.camadas, f1.camada) == (20.0, 8, 2, 1)
     assert (f2.bitola, f2.quantidade, f2.camadas, f2.camada) == (20.0, 8, 2, 2)
@@ -247,6 +247,6 @@ def test_faixa_em_duas_camadas_quando_nao_cabe_numa():
     # 2 + 2 = 4 cm mais curta (av = máx(2; φ; 0,5·1,9)), as pontas na mesma altura
     assert f1.marca != f2.marca
     assert f2.trechos == (f1.trechos[0] - 4, f1.trechos[1] - 9, f1.trechos[2] - 4)
-    arm = ar.armar(_b4(), ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, faixas=(ar.Faixa("x", 0.375, 3.0),)))
+    arm = ar.armar(_b4(), ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, faixas=(ar.Faixa("x", 0.375, 3.0),)), ar.Parametros(folgas_3d=False))
     (f,) = [p for p in arm.pecas if p.familia == "faixa x"]
     assert (f.bitola, f.quantidade, f.camadas) == (10.0, 4, 1)

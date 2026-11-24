@@ -37,7 +37,7 @@ def _anel(b) -> bool:
 
 def _b4_doc(nec=NEC):
     b = _b4()
-    return bd.documento(b, ar.armar(b, nec), estribo_lados_cm=(44, 14))
+    return bd.documento(b, ar.armar(b, nec, ar.Parametros(folgas_3d=False)), estribo_lados_cm=(44, 14))
 
 
 def _b35_doc():
@@ -120,7 +120,7 @@ def test_faixa_mais_grossa_que_a_malha_levanta_a_camada_de_cima():
                 enumerate([(-0.375, -0.375), (0.375, -0.375), (0.375, 0.375), (-0.375, 0.375)], 1))
     bl = Bloco("B4", ((-0.675, -0.675), (0.675, -0.675), (0.675, 0.675), (-0.675, 0.675)), 0.60, est,
                (PilarNoBloco("P1", 0.0, 0.0, retangulo(0.50, 0.20)),), embutimento=0.05, cobrimento=0.04)
-    arm = ar.armar(bl, replace(NEC, faixas=(ar.Faixa("x", -0.375, 7.0),)))
+    arm = ar.armar(bl, replace(NEC, faixas=(ar.Faixa("x", -0.375, 7.0),)), ar.Parametros(folgas_3d=False))
     faixa = next(p for p in arm.pecas if p.familia == "faixa x")
     assert faixa.bitola == 12.5
     col = co.do_documento(bd.documento(bl, arm, estribo_lados_cm=(44, 14)))
@@ -271,7 +271,7 @@ def test_faixa_em_duas_camadas_na_colocacao():
     from estructo.fundacoes.blocos import armacao as ar
     from tests.test_blocos_armacao import _b4
     b = _b4()
-    arm = ar.armar(b, ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, faixas=(ar.Faixa("x", 0.375, 50.0),)))
+    arm = ar.armar(b, ar.Necessidades(as_dist_x=1.0, as_dist_y=1.0, faixas=(ar.Faixa("x", 0.375, 50.0),)), ar.Parametros(folgas_3d=False))
     origem = {}
     barras, _h, _c = barras_bloco(b, list(arm.pecas), False, origem)
     faixa = [x for x in barras if origem[x.id].familia == "faixa x"]

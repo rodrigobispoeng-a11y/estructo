@@ -26,6 +26,11 @@ from estructo.desenho import ferramentas_documento as fd
 
 BOTOES_DESENHO = ("Linha", "Polilinha", "Retângulo", "Círculo", "Arco", "Texto")
 BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
+# T.5N2b (pedido do Eng. Rodrigo, 24/11/2026): com a armadura importada do TQS, os botões que mudam ferros ficam travados
+TRAVADOS_TQS = frozenset({"ferro_reto", "ferro_generico", "linha_em_ferro", "estribo", "grampo", "faixa", "editar_ferro",
+                          "renumerar", "juntar_ferros", "agrupar_ferros", "duplicar_ferro", "furo_viga", "editar_furo",
+                          "faixa_estribos", "editar_faixa_estribos", "armadura_lateral", "grampo_manual",
+                          "dividir_ferro", "unir_ferros"})
 BOTOES_FERRO = ("Ferro reto", "Estribo", "Estribo circular", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
                 "Tabela de ferros", "Resumo de aço")                                # P.3g2
 # id do botão no ribbon → nome da ferramenta (`ferramentas_documento.FERRAMENTAS`)
@@ -100,7 +105,9 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                                 g("faixa_estribos", "Faixa de estribos", "faixa_estribos"),
                                 g("editar_faixa_estribos", "Editar faixa", "editar_faixa_estribos"),
                                 # pele no trecho escolhido (pedido do Eng. Rodrigo, 23/11/2026)
-                                g("armadura_lateral", "Armadura lateral", "armadura_lateral"))),)
+                                g("armadura_lateral", "Armadura lateral", "armadura_lateral"),
+                                # T.5N2b: a armadura importada do TQS fica travada até ser liberada (24/11/2026)
+                                g("liberar_tqs", "Liberar armadura do TQS", "editar_ferro"))),)
           if tipo_documento == "armadura_viga" else ()),
         # grupo do elemento: o pilar troca o alojamento das barras (pedido do Eng. Rodrigo, 23/11/2026)
         *((GrupoRibbon("Pilar", (g("escolher_alojamento", "Escolher alojamento", "escolher_alojamento"),
@@ -304,10 +311,12 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             self._iniciar_laje()
 
         self.vista.documentoMudou.connect(self._listar_niveis)
-        self.vista.ferroDuploClique.connect(self.editar_forma_ferro)
+        self.vista.ferroDuploClique.connect(
+            lambda *a: self.avisar_trava_tqs() if self.armadura_tqs() else self.editar_forma_ferro(*a))
         self.vista.textoDuploClique.connect(self.editar_texto)
         self.vista.tituloDuploClique.connect(self.editar_titulo)
-        self.vista.duplicarPedido.connect(self.duplicar_ferro)
+        self.vista.duplicarPedido.connect(
+            lambda *a: self.avisar_trava_tqs() if self.armadura_tqs() else self.duplicar_ferro(*a))
         self.vista.pedidoMudou.connect(self._mostrar_pedido)
         self.vista.comandoRecusado.connect(lambda m: self.mensagem.setText(m))
         # P.3g3: conferência contínua dos ferros ao lado do desenho, refeita a cada mudança do documento
@@ -348,9 +357,39 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.mensagem.setObjectName("mensagemEditorDetalhe")
         self.mensagem.setWordWrap(True)
         coluna.addWidget(self.mensagem)
+        self.liberar_tqs_pedido = False
+        self.avisar_trava_tqs()
+
+    def armadura_tqs(self) -> dict:
+        """A armadura importada do TQS da viga do detalhe (T.5N2); vazio se a armação é a do Estructo."""
+        _pav, viga = self._viga_do_detalhe()
+        return dict(getattr(viga, "armadura_tqs", None) or {}) if viga is not None else {}
+
+    def avisar_trava_tqs(self) -> None:
+        tqs = self.armadura_tqs()
+        if tqs:
+            self.mensagem.setText(f"Armadura importada do TQS ({tqs.get('arquivo') or 'DWG'}): travada. "
+                                  "«Liberar armadura do TQS» volta à armação calculada pelo Estructo.")
+
+    def liberar_tqs(self) -> bool:
+        """«Liberar armadura do TQS»: quem abriu o editor apaga a armadura importada da viga (com desfazer) e refaz
+        o detalhe pelo cálculo."""
+        if not self.armadura_tqs():
+            self.mensagem.setText("Esta viga não tem armadura importada do TQS")
+            return False
+        self.liberar_tqs_pedido = True
+        if hasattr(self, "accept"):
+            self.accept()
+        return True
 
     def _acionar(self, chave: str, acoes: dict) -> None:
         local = chave.split(".", 1)[1]
+        if local in TRAVADOS_TQS and self.armadura_tqs():
+            self.avisar_trava_tqs()
+            return
+        if local == "liberar_tqs":
+            self.liberar_tqs()
+            return
         if local in FERRAMENTA_DO_ID:
             self.usar(FERRAMENTA_DO_ID[local])
         elif local in acoes:
@@ -580,6 +619,10 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
 
     def usar(self, nome: str) -> bool:
         """Liga a ferramenta (o Texto pergunta o texto antes do ponto)."""
+        if nome in {FERRAMENTA_DO_ID.get(k) for k in TRAVADOS_TQS} and self.armadura_tqs():     # T.5N2b
+            self.avisar_trava_tqs()
+            self.botao_selecionar.setChecked(True)
+            return False
         opcoes = {}
         if nome == "Texto":
             texto = self.perguntar_texto("Texto")

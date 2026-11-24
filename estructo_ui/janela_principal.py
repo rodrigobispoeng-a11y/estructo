@@ -6842,6 +6842,8 @@ class JanelaPrincipal(QMainWindow):
             viga = next((v for p in edificio.pavimentos for v in p.vigas if v.id == viga_id), None)
             if viga is not None and self.aplicar_tipo_estribo(edificio, viga, doc.id, tipo_estribo):
                 return self.abrir_documento_do_projeto(edificio, doc.id)
+        if getattr(janela, "liberar_tqs_pedido", False) and self.liberar_armadura_tqs(edificio, doc):   # T.5N2b
+            return self.abrir_documento_do_projeto(edificio, doc.id)
         juntar = getattr(janela, "juntar_pedido", None)
         if juntar and self.aplicar_edicao_armadura(edificio, doc, juntar):    # juntar/agrupar ferros (23/11/2026)
             return self.abrir_documento_do_projeto(edificio, doc.id)
@@ -7117,6 +7119,18 @@ class JanelaPrincipal(QMainWindow):
         if doc is not None:
             self.refazer_detalhe_pelo_calculo(doc.id)
         return True
+
+    def liberar_armadura_tqs(self, edificio, doc) -> bool:
+        """«Liberar armadura do TQS» do editor (T.5N2b, 24/11/2026): apaga a armadura importada da viga (comando
+        `alterar`, com desfazer) e refaz o detalhe pelo cálculo do Estructo."""
+        from estructo.modelo import comandos as cm
+        viga_id = (doc.aplicacao or {}).get("viga_id") if isinstance(doc.aplicacao, dict) else None
+        viga = next((v for p in edificio.pavimentos for v in p.vigas if v.id == viga_id), None)
+        if viga is None or not viga.armadura_tqs:
+            return False
+        if not self._executar_dominio(cm.alterar(edificio, viga.id, armadura_tqs={})):
+            return False
+        return self.refazer_detalhe_pelo_calculo(doc.id)
 
     def aplicar_edicao_armadura(self, edificio, doc, edicao: dict) -> bool:
         """«Juntar ferros»/«Agrupar» do editor de armaduras da viga (pedido do Eng. Rodrigo, 23/11/2026): a edição entra

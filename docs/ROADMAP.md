@@ -1841,7 +1841,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     linhas do ferro; conferido nas 10 vigas do Mod-Padrão e contra as capturas da V1 e da V8
   - [x] T.5N2 Posições lidas viram a armação da viga importada (`tqs.armadura_vigas`, `Viga.armadura_tqs`), com os
     números do TQS, no lugar da armação calculada; opção na janela «Importar do TQS» (pasta VIGAS, NOMVIG.DAT)
-  - [ ] T.5N2b Trava «importado do TQS» no editor de armaduras e conferência lado a lado com a armação calculada
+  - [x] T.5N2b Trava «importado do TQS» no editor de armaduras, com «Liberar armadura do TQS» (24/11/2026)
+  - [ ] T.5N2c Conferência lado a lado da armadura do TQS com a armação calculada pelo Estructo
   - [ ] T.5N3 Pilares, sapatas, blocos e lajes pelo mesmo leitor
 - [ ] T.5 Leitor de armadura do DXF de elemento: chamadas (TEXTs separados, `quantidade N<marca> ø <bitola> [C/<esp>]
   C=<comp>`), polilinhas das barras rebatidas e medidas dos trechos, faixas de estribos e seções; chamada ligada à barra

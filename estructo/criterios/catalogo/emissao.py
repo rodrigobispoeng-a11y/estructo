@@ -1,0 +1,37 @@
+"""Critérios do catálogo: Emissão do memorial.
+
+Item 8 da revisão de otimização (24/11/2026): o catálogo de `estructo.criterios` fica em um arquivo por
+categoria; o pacote soma os arquivos na ordem de `catalogo.ARQUIVOS`. Sem Qt.
+"""
+from __future__ import annotations
+
+from estructo.criterios.base import DefinicaoCriterio
+
+# P.9e: critérios de emissão do memorial (pela regra do P.8). Hipótese provisória até o modelo do Eng. Rodrigo (D-267):
+# o formato fica isolado em `desenho/memorial_pdf.py`; estes valores só escolhem o que entra.
+SECOES_MEMORIAL = ("Objeto e escopo", "Dados de entrada", "Armadura e detalhamento", "Avisos do detalhamento",
+                   "Hipóteses e pendências")
+
+CRITERIOS: tuple[DefinicaoCriterio, ...] = (
+    DefinicaoCriterio("memorial_nivel", "Memorial: nível de detalhe padrão", "Emissão do memorial", "Resumido",
+                      0.0, 0.0, "adimensional", "critério de emissão (P.9e; hipótese provisória, D-267)",
+                      ("escritório", "edifício"), (), tipo="escolha", opcoes=("Resumido", "Detalhado")),
+    DefinicaoCriterio("memorial_agrupamento", "Memorial: agrupamento dos elementos", "Emissão do memorial",
+                      "Por tipo de elemento", 0.0, 0.0, "adimensional",
+                      "critério de emissão (P.9e; hipótese provisória, D-267)", ("escritório", "edifício"), (),
+                      tipo="escolha", opcoes=("Por tipo de elemento", "Por pavimento")),
+    DefinicaoCriterio("memorial_secoes", "Memorial detalhado: seções de cada elemento", "Emissão do memorial",
+                      SECOES_MEMORIAL, 0.0, 0.0, "adimensional",
+                      "critério de emissão (P.9e; hipótese provisória, D-267)", ("escritório", "edifício"), (),
+                      tipo="lista", opcoes=SECOES_MEMORIAL),
+    DefinicaoCriterio("memorial_formato", "Memorial: formato do arquivo", "Emissão do memorial", "PDF",
+                      0.0, 0.0, "adimensional",
+                      "critério de emissão (P.9e; exportação só em DXF e PDF, decisão de 14/11/2026)",
+                      ("escritório", "edifício"), (), tipo="escolha", opcoes=("PDF",)),
+)
+
+# Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
+ELEMENTOS: dict[str, tuple[str, ...]] = {
+    **{c: ("Emissão",) for c in ("memorial_nivel", "memorial_agrupamento", "memorial_secoes",
+                                 "memorial_formato")},                # P.9e
+}

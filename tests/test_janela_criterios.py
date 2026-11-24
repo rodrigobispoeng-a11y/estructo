@@ -1,4 +1,5 @@
 """C.7: janela de critérios (valor efetivo, origem, sobrescritas por escopo, invalidação, norma)."""
+from estructo import criterios as cr
 from estructo.modelo import Criterio, Edificio, Obra, Pavimento, Projeto
 from estructo_ui.janelas.criterios import JanelaCriterios
 
@@ -47,7 +48,8 @@ def test_sobrescrita_do_escritorio_muda_efetivo_e_mostra_invalidados(qtbot):
 def test_sobrescrita_por_pavimento_usa_id_e_aparece_na_origem(qtbot):
     projeto = _projeto()
     j = _janela(qtbot, projeto)
-    j.lista.selectRow(15)   # inercia_vigas (depois de γg favorável, ψ0–ψ2 e estações, S.4a, dos 3 do S.4c e dos 3 da D-471)
+    # linha pela posição no catálogo (item 8: o catálogo é a soma dos arquivos por categoria, em catalogo.ARQUIVOS)
+    j.lista.selectRow([d.chave for d in cr.CATALOGO].index("inercia_vigas"))
     assert j.chave_atual() == "inercia_vigas"
     j.adicionar()
     m = j.tabelas["inercia_vigas"].modelo

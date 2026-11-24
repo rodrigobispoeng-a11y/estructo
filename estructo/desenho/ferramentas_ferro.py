@@ -847,6 +847,42 @@ def dividir_no_documento(doc, ident: str, ponto, traspasse_m: float | None = Non
                                  alterados=(cd.EntradaDocumento(o.id, antes=copy.deepcopy(o), depois=depois),))
 
 
+def quebrar_no_documento(doc, ident: str, ponto) -> cd.DiferencaDocumento:
+    """«Quebrar ferro» (pedido do Eng. Rodrigo, 24/11/2026): o ferro vira dois no ponto clicado do trecho reto, com o
+    traspasse automático (40φ, `lajes.ferro_laje.traspasse_padrao_m`, D-517); a parte da direita ganha a próxima
+    posição. Nos detalhes do formato do TQS (viga, pilar), a chamada solta do ferro inteiro sai e cada parte escreve a
+    própria chamada e as medidas dos trechos; na viga, a parte nova vai para uma fila livre (não sobrepõe a outra no
+    traspasse)."""
+    import copy
+    o = next((x for x in doc.objetos if x.id == ident and x.ferro is not None), None)
+    if o is None:
+        raise cd.ComandoRecusado("clique sobre um ferro")
+    if fdz.e_estribo(o.ferro) or o.ferro.fechada:
+        raise cd.ComandoRecusado("estribo e ferro fechado não se quebram")
+    base = dividir_no_documento(doc, ident, ponto)
+    (esq,) = [e for e in base.alterados if e.id == ident]
+    (cri,) = base.criados
+    novo = copy.deepcopy(cri.objeto)
+    novo.conjunto = cd.chave_conjunto(f"N{novo.ferro.marca}") if o.conjunto else ""
+    depois = copy.deepcopy(esq.depois)
+    apagados = []
+    if fdz.formato_dos_ferros(doc) == fdz.FORMATO_TQS:
+        depois.ferro.cotas_trechos = True
+        novo.ferro.cotas_trechos = True
+        textos = {x.id: x for x in _textos_da_descricao(doc, o)}
+        textos.update(_resto_das_chamadas(doc, textos, o, o))
+        apagados = [cd.EntradaDocumento(x.id, k, x) for k, x in enumerate(doc.objetos) if x.id in textos]
+        sem = dataclasses.replace(doc, objetos=[depois if x.id == ident else x for x in doc.objetos
+                                                if x.id not in textos])
+        desvio = cd._fora_do_alinhamento(sem, novo.id, novo.ferro)
+        if desvio != (0.0, 0.0):
+            cd._deslocar_ferro(novo.ferro, desvio)
+    return cd.DiferencaDocumento(f"Quebrar N{o.ferro.marca}", doc.id,
+                                 criados=(cd.EntradaDocumento(novo.id, cri.indice, novo),),
+                                 alterados=(cd.EntradaDocumento(ident, antes=copy.deepcopy(o), depois=depois),),
+                                 apagados=tuple(apagados))
+
+
 def unir_no_documento(doc, ida: str, idb: str) -> cd.DiferencaDocumento:
     """«Unir ferros» (lajes, 22/11/2026): dois ferros alinhados viram um, com as dobras de fora."""
     import copy
@@ -881,6 +917,20 @@ class _DividirFerro(Ferramenta):
 
     def previa(self, cursor):
         return []
+
+
+class _QuebrarFerro(_DividirFerro):
+    """«Quebrar ferro» (pedido do Eng. Rodrigo, 24/11/2026): clique no ponto do trecho reto; o traspasse é automático."""
+    nome = "Quebrar ferro"
+    pedidos = ("Ponto da quebra sobre o ferro",)
+
+    def clicar(self, doc, selecionados, ponto):
+        p = _ponto(ponto)
+        o = ferro_perto(doc, p, self.raio_face)
+        if o is None:
+            raise cd.ComandoRecusado("clique sobre um ferro")
+        self.terminou = True
+        return quebrar_no_documento(doc, o.id, p)
 
 
 class _UnirFerros(_JuntarFerros):
@@ -1121,6 +1171,6 @@ class _EstriboCircular(_FerroBase):
 
 
 FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _EstriboCircular, _GrampoManual, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _AdicionarAFaixa, _DuplicarFerro, _TabelaFerros,
-                                         _ResumoAco, _JuntarFerros, _AgruparFerros, _DividirFerro, _UnirFerros,
+                                         _ResumoAco, _JuntarFerros, _AgruparFerros, _DividirFerro, _QuebrarFerro, _UnirFerros,
                                          _TagFerro)}
 FERRAMENTAS.update(FERRAMENTAS_FERRO)

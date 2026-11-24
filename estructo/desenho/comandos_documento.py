@@ -372,16 +372,41 @@ def _sem_os_outros_ferros(doc, membros: set, escolhidos: set, chaves, com_vincul
     saem = [por_id[k].ferro for k in escolhidos if k in por_id and por_id[k].ferro is not None]
     outros = [por_id[k].ferro for k in ficam]
     limite = PECAS_DO_FERRO_MM * float(doc.escala) / 1000.0
+    pilar = getattr(doc, "tipo", "") == "armadura_pilar"
     saida = set()
     for k in membros - ficam:
         o = por_id[k]
         if k in escolhidos or o.ferro is not None or not chaves(o) & partilhadas:
             saida.add(k)
             continue
+        if pilar:
+            # no pilar a posição se repete nos lances (o N5 do térreo e o do primeiro): a peça (a barra na seção, o
+            # símbolo e a legenda dela, o ● do nível) é do lance do ferro apagado quando fica na altura dele e não na
+            # de outro (pedido do Eng. Rodrigo, 24/11/2026: «se os ferros de um lance não existem, na seção
+            # transversal também não deveria existir»)
+            d_sai = min((_dist_vertical(o, f) for f in saem), default=math.inf)
+            if d_sai < min((_dist_vertical(o, f) for f in outros), default=math.inf):
+                saida.add(k)
+            continue
         d_sai = min((_dist_ao_ferro(o, f) for f in saem), default=math.inf)
-        if d_sai <= limite and d_sai < min((_dist_ao_ferro(o, f) for f in outros), default=math.inf):
+        # a barra em corte (o círculo) do ferro apagado sai mesmo longe do croqui, se é dele o croqui mais perto
+        # (pedido do Eng. Rodrigo, 24/11/2026: «apagar o croqui de um ferro deve apagar a indicação do ferro em corte
+        # do elemento», em viga, pilar, sapata, bloco...)
+        corte = o.primitiva is not None and o.primitiva.tipo == "Círculo"
+        if (d_sai <= limite or corte) and d_sai < min((_dist_ao_ferro(o, f) for f in outros), default=math.inf):
             saida.add(k)
     return saida
+
+
+def _dist_vertical(o: dd.ObjetoDesenho, f) -> float:
+    """Distância (m) na vertical do meio do objeto ao trecho de alturas do ferro (0 dentro dele)."""
+    pts = list((o.primitiva or o.anotacao).pontos) if (o.primitiva or o.anotacao) is not None else []
+    if not pts or not f.pontos:
+        return math.inf
+    ys = [float(q[1]) for q in pts]
+    y = (min(ys) + max(ys)) / 2
+    y0, y1 = min(float(q[1]) for q in f.pontos), max(float(q[1]) for q in f.pontos)
+    return max(y0 - y, y - y1, 0.0)
 
 
 # Documento gravado sem o conjunto (antes de 24/11/2026; pedido do Eng. Rodrigo: «apagar um grampo ou estribo não apaga
@@ -940,6 +965,7 @@ def _textos_centrados(doc, meio_a, meio_b, u, proprio: str) -> list:
     # dos estribos andavam com a barra): os do conjunto dele; o ferro sem conjunto leva só textos soltos
     dono = next((o for o in doc.objetos if o.id == proprio), None)
     ch_dono = chaves_do_conjunto(dono) if dono is not None else frozenset()
+    marca = int(dono.ferro.marca) if dono is not None and dono.ferro is not None and dono.ferro.marca else None
     if not ch_dono and (doc.aplicacao or {}).get("tipo") == "laje":
         return []                       # na laje a chamada é do próprio ferro; o texto solto é o nome da laje (varredura 24/11)
     textos = []                                          # (objeto, início, fim ao longo, base na perpendicular)
@@ -976,6 +1002,11 @@ def _textos_centrados(doc, meio_a, meio_b, u, proprio: str) -> list:
         centro_t = (min(x[1] for x in linha) + max(x[2] for x in linha)) / 2
         base = linha[0][3]
         if abs(centro_t) > CENTRO_TEXTO_MM * mm or abs(base) > PERTO_TEXTO_MM * mm:
+            continue
+        if not ch_dono and marca is not None and not any(
+                re.search(rf"\bN{marca}\b", x[0].anotacao.texto) for x in linha):
+            # o ferro sem conjunto (pilar) leva só a linha que diz a posição dele («6 N6 ø 10 C=127»): o «300» do
+            # pé-direito e a descrição dos estribos ficam (pedido do Eng. Rodrigo, 24/11/2026)
             continue
         c = (meio_a[0] + u[0] * centro_t - u[1] * base, meio_a[1] + u[1] * centro_t + u[0] * base)
         if any(abs(coords(c, mo, u)[0]) <= CENTRO_TEXTO_MM * mm and abs(coords(c, mo, u)[1]) < abs(base)
@@ -1794,8 +1825,50 @@ def _editar_forma_ferro_so(doc: dd.DocumentoDesenho, ident: str, bitola: float |
     depois.ferro = novo
     if depois == obj:
         return DiferencaDocumento("Editar ferro", doc.id)
-    return _com_pecas(doc, f"Editar ferro N{novo.marca}", EntradaDocumento(ident, antes=copy.deepcopy(obj),
-                                                                          depois=depois))
+    dif = _com_pecas(doc, f"Editar ferro N{novo.marca}", EntradaDocumento(ident, antes=copy.deepcopy(obj),
+                                                                         depois=depois))
+    novos = _medidas_das_dobras_novas(doc, obj, novo, dobras) if dobras else []
+    if novos:
+        dif = replace(dif, criados=tuple(EntradaDocumento(o.id, len(doc.objetos) + k, objeto=o)
+                                         for k, o in enumerate(novos)))
+    return dif
+
+
+def _medidas_das_dobras_novas(doc, obj, novo, dobras) -> list:
+    """A medida do trecho criado pela dobra nova (pedido do Eng. Rodrigo, 24/11/2026: «ao criar uma dobra, o
+    comprimento da dobra não aparece»): no formato do TQS as medidas dos trechos são textos soltos do conjunto do
+    ferro; o trecho novo ganha o dele, do lado de fora da forma, no nível e na altura das outras palavras do ferro."""
+    from estructo.desenho import ferro_desenho as fd
+    from estructo.desenho.fonte_romans import largura_do_texto
+    if fd.formato_dos_ferros(doc) != fd.FORMATO_TQS or novo.cotas_trechos:
+        return []
+    n_ini = sum(1 for d in dobras if d[0] == "inicio")
+    n_fim = sum(1 for d in dobras if d[0] == "fim")
+    ult = len(novo.pontos) - 1
+    novos_trechos = set(range(n_ini)) | set(range(ult - n_fim, ult))
+    from estructo.desenho import forma_ferro as ff
+    medidas = {t.indice: t for t in ff.trechos(novo) if not t.gancho}
+    textos = fd.textos_das_cotas(novo, float(doc.escala))
+    ch = chaves_do_conjunto(obj)
+    irmaos = [o for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto" and o.anotacao.texto
+              and (chaves_do_conjunto(o) == ch if ch else False)]
+    nivel = irmaos[0].nivel if irmaos else obj.nivel
+    mm = float(doc.escala) / 1000.0
+    saida = []
+    for indice, t in zip(sorted(medidas), textos):
+        if indice not in novos_trechos:
+            continue
+        altura = float(irmaos[0].anotacao.altura_texto) if irmaos else float(t.altura_texto)
+        w = largura_do_texto(t.texto, altura) * mm
+        ux, uy = math.cos(t.angulo), math.sin(t.angulo)
+        cx, cy = t.pontos[0]
+        an = copy.deepcopy(t)
+        an.altura_texto = altura
+        an.pontos = [(cx - ux * w / 2, cy - uy * w / 2)]      # a âncora do texto solto é o começo da base
+        if irmaos:
+            an.fonte = irmaos[0].anotacao.fonte
+        saida.append(dd.ObjetoDesenho(nivel, anotacao=an, conjunto=obj.conjunto))
+    return saida
 
 
 # --- ferro e a vista dele na elevação, vinculados (pedido do Eng. Rodrigo, 22/11/2026) -------------------------------

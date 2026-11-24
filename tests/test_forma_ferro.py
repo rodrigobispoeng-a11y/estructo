@@ -204,9 +204,13 @@ def test_janela_cria_a_dobra_pelo_desenho_e_a_cota_edita_com_enter(qtbot):
     d = j.desenho
     ponta = d.tela((1.9, 0.5))
     perto = QPointF(ponta.x() - 60, ponta.y())                   # à esquerda da ponta do fim: dobra para −x
+    assert d.dobra_no_cursor(perto) is None                      # 24/11/2026: só com «Criar dobra» ligado
+    j.botao_dobra.setChecked(True)
     assert d.dobra_no_cursor(perto)[:2] == ("fim", 180.0)
     assert j.criar_dobra("fim", 180.0, 10.0)
     assert len(j.trechos) == 4 and j.campo_cota.isVisible()     # o campo abre sobre a cota nova
+    assert not j.botao_dobra.isChecked() and d.dobra_no_cursor(perto) is None    # desliga depois da dobra
+    assert j.campo_cota.text().strip() == "10,0"                 # o campo mostra a medida (24/11/2026)
     j.campo_cota.setValue(20.0)
     qtbot.keyClick(j.campo_cota, Qt.Key.Key_Return)             # Enter redesenha e não fecha a janela
     assert j.isVisible() and not j.campo_cota.isVisible()

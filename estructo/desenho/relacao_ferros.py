@@ -199,6 +199,16 @@ def tabela_de_dict(dados, caminho: str = "tabela") -> TabelaFerros:
     return t
 
 
+def nome_do_elemento(doc) -> str:
+    """O nome do elemento do detalhe: o do documento ou, sem ele, o texto do título («V4»)."""
+    nome = (getattr(doc, "nome", "") or "").strip()
+    if nome:
+        return nome
+    from estructo.desenho.comandos_documento import titulo_do_detalhe
+    tit = titulo_do_detalhe(doc)
+    return (tit.anotacao.texto or "").strip() if tit is not None else ""
+
+
 def desenho_do_objeto(t: TabelaFerros, doc, escala: float) -> DesenhoTabela:
     """O desenho da tabela com os ferros do documento de agora, no modelo do escritório (`tabela_aco`, pedido do Eng.
     Rodrigo de 14/11/2026 para todos os elementos; vale para os dois formatos)."""
@@ -207,13 +217,16 @@ def desenho_do_objeto(t: TabelaFerros, doc, escala: float) -> DesenhoTabela:
     # a relação da prancha (P.7n), as quantidades e os comprimentos totais vezes N e «(xN)» no nome
     m = getattr(doc, "multiplicador", 1)
     m = m if isinstance(m, int) and m > 1 else 1
-    nome = t.elemento + (f" (x{m})" if m > 1 else "")
+    # o nome do elemento sempre na tabela (pedido do Eng. Rodrigo, 24/11/2026: saía só «(x2)»): o da tabela ou, sem
+    # ele, o do detalhe
+    elemento = (t.elemento or "").strip() or nome_do_elemento(doc)
+    nome = elemento + (f" (x{m})" if m > 1 else "")
     linhas = [dataclasses.replace(x, quantidade=x.quantidade * m, comprimento_total_cm=x.comprimento_total_cm * m)
-              for x in tabela(doc, t.elemento)]
+              for x in tabela(doc, elemento)]
     if t.tipo == "resumo":
-        return ta.desenho_resumo(resumo(doc, t.elemento, t.perdas, m), tuple(t.origem), escala)
+        return ta.desenho_resumo(resumo(doc, elemento, t.perdas, m), tuple(t.origem), escala)
     if t.tipo == "tabela_resumo":                 # pedido do Eng. Rodrigo (23/11/2026): «tabela + resumo»
-        return ta.desenho([(nome, linhas)], resumo(doc, t.elemento, t.perdas, m), tuple(t.origem), escala)
+        return ta.desenho([(nome, linhas)], resumo(doc, elemento, t.perdas, m), tuple(t.origem), escala)
     return ta.desenho_tabela([(nome, linhas)], tuple(t.origem), escala)
 
 

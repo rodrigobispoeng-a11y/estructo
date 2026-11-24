@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import ferramentas_documento as fd
+from estructo.desenho import ferros as fe
 
 BOTOES_DESENHO = ("Linha", "Polilinha", "Retângulo", "Círculo", "Arco", "Texto")
 BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
@@ -32,7 +33,7 @@ BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
 TRAVADOS_TQS = frozenset({"ferro_reto", "ferro_generico", "linha_em_ferro", "estribo", "grampo", "faixa", "editar_ferro",
                           "renumerar", "juntar_ferros", "agrupar_ferros", "duplicar_ferro", "furo_viga", "editar_furo",
                           "faixa_estribos", "editar_faixa_estribos", "armadura_lateral", "grampo_manual",
-                          "dividir_ferro", "unir_ferros", "escolher_alojamento", "adicionar_grampo",
+                          "dividir_ferro", "quebrar_ferro", "unir_ferros", "escolher_alojamento", "adicionar_grampo",
                           "ferro_em_corte", "barras_em_circulo", "estribo_circular"})
 BOTOES_FERRO = ("Ferro reto", "Estribo", "Estribo circular", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
                 "Tabela de ferros", "Resumo de aço")                                # P.3g2
@@ -42,7 +43,7 @@ PROTENSAO_DO_ID = {"prot_eixo": "Eixo", "prot_secao": "Seção", "prot_cota": "C
                    "prot_encontro": "Encontro", "prot_mover_eixo": "Mover eixo", "prot_mover_secao": "Mover seção",
                    "prot_camada": "Mover camada", "prot_curva": "Curva", "prot_apagar": "Apagar",
                    "prot_elevacao": "Elevação do cabo", "prot_trecho": "Trecho reto do cabo"}
-FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()},"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "tag_ferro": "Tag do ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "dividir_ferro": "Dividir ferro", "unir_ferros": "Unir ferros", "circulo": "Círculo",
+FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()},"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "tag_ferro": "Tag do ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "dividir_ferro": "Dividir ferro", "quebrar_ferro": "Quebrar ferro", "unir_ferros": "Unir ferros", "circulo": "Círculo",
                     "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
                     "espelhar": "Espelhar", "escalar": "Escalar", "estender": "Estender", "cotar_ponta": "Cotar ponta do ferro",
                     "ferro_reto": "Ferro reto", "estribo": "Estribo",
@@ -94,6 +95,8 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                                  g("juntar_ferros", "Juntar ferros", "juntar_ferros"),
                                  g("agrupar_ferros", "Agrupar", "agrupar_ferros"),
                                  g("duplicar_ferro", "Duplicar ferro", "duplicar_ferro"),      # 23/11/2026
+                                 # dois ferros com o traspasse automático (pedido do Eng. Rodrigo, 24/11/2026)
+                                 g("quebrar_ferro", "Quebrar ferro", "dividir_ferro"),
                                  # a descrição do ferro com linha de chamada nascendo nele (23/11/2026 19h47)
                                  g("tag_ferro", "TAG", "tag"))),
         GrupoRibbon("Tabelas", (g("tabela_ferros", "Tabela de ferros", "tabela_ferros"),
@@ -433,10 +436,50 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         o = next((x for x in self.vista.doc.objetos if x.id == ident), None)
         if o is None or o.anotacao is None:
             return False
+        if fe.bitola_do_texto(o.anotacao.texto) is not None:
+            return self.editar_bitola_do_texto(o)
         novo = self.perguntar_texto("Editar texto", o.anotacao.texto)
         if novo is None or not novo.strip() or novo == o.anotacao.texto:
             return False
         return self.vista.comando_documento(cd.editar_anotacao, ident, texto=novo)
+
+    def editar_bitola_do_texto(self, o) -> bool:
+        """Duplo clique na bitola de um ferro («ø 16», pedido do Eng. Rodrigo, 24/11/2026): só a lista das bitolas
+        reais, nunca um valor digitado. O ferro do conjunto do texto troca de bitola (na viga calculada, a barra da
+        armação, e o detalhe se refaz com os cortes) e o texto acompanha."""
+        atual = fe.bitola_do_texto(o.anotacao.texto)
+        ferro = self._ferro_do_texto(o)
+        try:
+            lista = sorted(set(fe.bitolas_disponiveis(getattr(self, "edificio", None))) | {float(atual)})
+        except Exception:                                        # noqa: BLE001 - critério ausente: o catálogo
+            lista = sorted(set(fe.BITOLAS["50A"]) | {5.0, float(atual)})
+        nova = self.perguntar_bitola(lista, float(atual))
+        if nova is None or abs(nova - atual) < 1e-9:
+            return False
+        if ferro is not None:
+            aco = fe.aco_da_bitola(nova, ferro.ferro.aco)
+            feito = self.vista.comando_documento(cd.editar_forma_ferro, ferro.id, bitola=nova, aco=aco)
+            if not feito or getattr(self, "juntar_pedido", None):
+                return feito                                     # a viga calculada se refaz pelo cálculo
+        texto = fe.texto_com_bitola(o.anotacao.texto, nova)
+        alvo = next((x for x in self.vista.doc.objetos if x.id == o.id), None)
+        if alvo is None or alvo.anotacao is None or alvo.anotacao.texto == texto:
+            return True
+        return self.vista.comando_documento(cd.editar_anotacao, o.id, texto=texto)
+
+    def _ferro_do_texto(self, o):
+        """O ferro do conjunto do texto (o croqui da posição), ou None."""
+        chaves = cd.chaves_do_conjunto(o)
+        if not chaves:
+            return None
+        ferros = [x for x in self.vista.doc.objetos if x.ferro is not None and cd.chaves_do_conjunto(x) & chaves]
+        return ferros[0] if len(ferros) == 1 else None
+
+    def perguntar_bitola(self, lista, atual: float) -> float | None:
+        rotulos = [f"ø {b:g}" for b in lista]
+        k = min(range(len(lista)), key=lambda i: abs(lista[i] - atual))
+        t, ok = QInputDialog.getItem(self, "Bitola", "Bitola (mm):", rotulos, k, False)
+        return lista[rotulos.index(t)] if ok and t in rotulos else None
 
     def montar_escala(self, linha) -> None:
         """Escala do detalhe em edição, como a caixa 1:N do rodapé do modelador (pedido do Eng. Rodrigo, 23/11/2026):
@@ -937,36 +980,65 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             self.accept()
         return True
 
-    def inserir_na_viga(self, dif) -> bool:
-        """Ferro novo no detalhe calculado da viga (desenhado, copiado): a barra entra na armação."""
+    def _medidas_da_barra(self, o):
+        """(s0, s1, gancho_e cm, gancho_d cm) do ferro `o` da elevação: o trecho reto mais longo e as pernas de cada
+        lado dele; None se não há trecho reto."""
         from estructo.desenho import pecas_do_ferro as pf
+        k = pf.trecho_do_corpo(o.ferro)
+        if k is None:
+            return None
+        pts = [tuple(map(float, q)) for q in o.ferro.pontos]
+        esq, dir_ = (k, k + 1) if pts[k][0] <= pts[k + 1][0] else (k + 1, k)
+
+        def perna(i, passo):
+            total, j = 0.0, i
+            while 0 <= j + passo < len(pts):
+                total += math.dist(pts[j], pts[j + passo])
+                j += passo
+            return total * 100.0
+        s0, s1 = sorted((pts[k][0], pts[k + 1][0]))
+        return s0, s1, perna(esq, -1 if esq == k else 1), perna(dir_, 1 if dir_ == k + 1 else -1)
+
+    def inserir_na_viga(self, dif) -> bool:
+        """Ferro novo ou editado no detalhe calculado da viga (desenhado, copiado, esticado pelo grip, com dobra nova,
+        bitola ou quantidade trocadas, quebrado): a barra entra na armação ou muda nela, e quem abriu o editor refaz o
+        detalhe, com os cortes e cada barra numa fila livre (pedidos do Eng. Rodrigo, 24/11/2026)."""
         from estructo.vigas import juncao
         if self._viga_do_detalhe()[1] is None:
             return False
         pedidos = []
+        for e in dif.alterados:                  # antes as edições: a quebra encurta a barra e cria o pedaço novo
+            antes, depois = e.antes, e.depois
+            if antes is None or depois is None or antes.ferro is None or depois.ferro is None:
+                continue
+            barra = self._barra_longitudinal(antes)
+            m0, m1 = self._medidas_da_barra(antes), self._medidas_da_barra(depois)
+            if barra is None or m0 is None or m1 is None:
+                continue
+            fa, fd = antes.ferro, depois.ferro
+            if max(abs(x - y) for x, y in zip(m0[:2], m1[:2])) < 1e-4 and all(abs(x - y) < 0.5 for x, y in
+                                                                              zip(m0[2:], m1[2:])) \
+                    and float(fa.bitola) == float(fd.bitola) and int(fa.quantidade) == int(fd.quantidade):
+                continue                         # só andou (fila, texto): o desenho fica como está
+            # a perna que não mudou fica a da armação (None): o desenho pode ter a perna fora de escala
+            g_e = None if abs(m0[2] - m1[2]) < 0.5 else m1[2]
+            g_d = None if abs(m0[3] - m1[3]) < 0.5 else m1[3]
+            try:
+                pedidos.append(juncao.especificacao_editar(barra[0], barra[1], m1[0], m1[1], float(fd.bitola),
+                                                           int(fd.quantidade), g_e, g_d))
+            except ValueError as erro:
+                self.mensagem.setText(f"Editar ferro: {erro}")
         for e in dif.criados:
             o = e.depois if getattr(e, "depois", None) is not None else e.antes
             if o is None or o.ferro is None:
                 continue
             barra = self._barra_longitudinal(o)
-            k = pf.trecho_do_corpo(o.ferro)
-            if barra is None or k is None:
+            m = self._medidas_da_barra(o)
+            if barra is None or m is None:
                 continue
-            pts = [tuple(map(float, q)) for q in o.ferro.pontos]
-            esq, dir_ = (k, k + 1) if pts[k][0] <= pts[k + 1][0] else (k + 1, k)
-
-            def perna(i, passo):
-                total, j = 0.0, i
-                while 0 <= j + passo < len(pts):
-                    total += math.dist(pts[j], pts[j + passo])
-                    j += passo
-                return total * 100.0
-            g_e = perna(esq, -1 if esq == k else 1)
-            g_d = perna(dir_, 1 if dir_ == k + 1 else -1)
-            s0, s1 = sorted((pts[k][0], pts[k + 1][0]))
             try:
-                pedidos.append(juncao.especificacao_inserir(barra[0], s0, s1, float(o.ferro.bitola),
-                                                            int(o.ferro.quantidade), g_e, g_d))
+                pedidos.append(juncao.especificacao_inserir(barra[0], m[0], m[1], float(o.ferro.bitola),
+                                                            int(o.ferro.quantidade), m[2], m[3]))
             except ValueError as erro:
                 self.mensagem.setText(f"Inserir ferro: {erro}")
         if not pedidos:

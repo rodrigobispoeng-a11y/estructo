@@ -265,8 +265,13 @@ def _ajustar_declarado(f, g) -> None:
     """C declarado pela aplicação (P.6c4): acompanha a mudança do comprimento medido (mesma convenção do resto)."""
     if f.comprimento_cm is None:
         return
-    antes = math.floor(br.comprimento(fd.barra_real(_sem_declarado(f))) * 100 + 0.5)
-    depois = math.floor(br.comprimento(fd.barra_real(_sem_declarado(g))) * 100 + 0.5)
+    if getattr(f, "esquematico", False):
+        # croqui esquemático: as medidas dos trechos já são as externas (a dobra de 30 soma 30 ao C, 24/11/2026)
+        antes = math.floor(sum(t.medida_cm for t in trechos(f)) + 0.5)
+        depois = math.floor(sum(t.medida_cm for t in trechos(g)) + 0.5)
+    else:
+        antes = math.floor(br.comprimento(fd.barra_real(_sem_declarado(f))) * 100 + 0.5)
+        depois = math.floor(br.comprimento(fd.barra_real(_sem_declarado(g))) * 100 + 0.5)
     g.comprimento_cm = int(f.comprimento_cm) + (depois - antes)
 
 
@@ -320,6 +325,8 @@ def com_dobra(f, ponta: str, angulo: float, medida_cm: float):
         raise ValueError("a dobra nova volta sobre a barra")
     k = _k(f)
     e = f.bitola / 2000.0 * math.tan(teta / 2.0)             # m: ø/2·tg(θ/2) de cada lado da dobra (D-139)
+    if getattr(f, "esquematico", False):
+        e = 0.0          # croqui esquemático: o desenho já está nas medidas externas (como `trechos`), 24/11/2026
     pts = [tuple(p) for p in f.pontos]
     tip = pts[-1] if ponta == "fim" else pts[0]
     canto = (tip[0] - u[0] * e * k, tip[1] - u[1] * e * k)

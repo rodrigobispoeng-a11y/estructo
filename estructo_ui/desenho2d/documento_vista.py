@@ -745,7 +745,10 @@ class VistaDocumento(VistaDesenho2D):
                 self.selecionados = criados
             self._refazer_desenho(dif, tocados)
             self.documentoMudou.emit()
-            if criados and self.ao_criar is not None:
+            # o ferro novo ou editado (grip, dobra, bitola, quebra) no detalhe calculado da viga vai à armação
+            # (24/11/2026: os cortes seguem o croqui)
+            if self.ao_criar is not None and (criados or any(
+                    e.depois is not None and e.depois.ferro is not None for e in dif.alterados)):
                 self.ao_criar(dif)
         return feito
 
@@ -975,8 +978,23 @@ class VistaDocumento(VistaDesenho2D):
             self.ferramenta.desfazer_ponto()
             self.pedidoMudou.emit(self.ferramenta.pedido)
 
+    _grip_preso = False
+
     def clique_esquerdo(self, pos, somar: bool = False) -> None:
         if self.modo_plotagem:
+            return
+        if self._grip_preso and self._arrasto_vertice is not None:
+            # 2º clique do grip preso ao cursor (pedido do Eng. Rodrigo, 24/11/2026): o ponto final, com o snap
+            ident, k, _inicio = self._arrasto_vertice
+            self._arrasto_vertice, self._grip_preso = None, False
+            self._limpar_previa()
+            ponto, _snap = self.ponto_do_cursor(pos)
+            try:
+                dif = cd.mover_vertice(self.doc, ident, k, ponto, alinhado=self.grips_alinhados)
+            except (cd.ComandoRecusado, ValueError) as erro:
+                self.comandoRecusado.emit(str(erro))
+                return
+            self.executar(dif)
             return
         captura = getattr(self, "captura_clique", None)       # faixas das lajes no editor (22/11/2026)
         if captura is not None and self.ferramenta is None \
@@ -1205,7 +1223,10 @@ class VistaDocumento(VistaDesenho2D):
         self._arrasto_vertice = None
         self._limpar_previa()
         if abs(pos.x() - inicio.x()) + abs(pos.y() - inicio.y()) < ARRASTO_MINIMO_PX:
-            return                              # clique sem arrasto no grip não muda a geometria
+            # clique sem arrasto no grip (pedido do Eng. Rodrigo, 24/11/2026): o grip fica preso ao cursor, deslizando,
+            # até o clique no ponto final (com os snaps de face, vértice, meio...); Esc solta sem mudar nada
+            self._arrasto_vertice, self._grip_preso = (ident, k, inicio), True
+            return
         ponto, _snap = self.ponto_do_cursor(pos)
         try:
             dif = cd.mover_vertice(self.doc, ident, k, ponto, alinhado=self.grips_alinhados)
@@ -1238,7 +1259,10 @@ class VistaDocumento(VistaDesenho2D):
         elif evento.key() in (Qt.Key.Key_F8, Qt.Key.Key_F10):    # como no modelador (23/11/2026)
             self.alternar_ortogonal()
         elif evento.key() == Qt.Key.Key_Escape:
-            if self.ferramenta is not None:
+            if self._grip_preso:
+                self._arrasto_vertice, self._grip_preso = None, False
+                self._limpar_previa()
+            elif self.ferramenta is not None:
                 self.ativar_selecionar()
             else:
                 self.selecionar([])

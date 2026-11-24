@@ -2,7 +2,6 @@
 
 Oráculo: contas feitas à mão com as regras do módulo (processadores lógicos − 1; teto = 0,6 × memória livre / 1024 MB,
 truncado; mínimo 1)."""
-import os
 import subprocess
 import sys
 
@@ -42,14 +41,8 @@ def test_fios_passam_ao_processo_filho(monkeypatch):
 def test_processo_de_trabalho_abaixo_do_normal():
     from concurrent.futures import ProcessPoolExecutor
     with ProcessPoolExecutor(1, initializer=pt.preparar_processo_de_trabalho) as ex:
-        if sys.platform == "win32":
-            prio = ex.submit(_prioridade_windows).result()
-            assert prio == pt.BELOW_NORMAL_PRIORITY_CLASS
-        else:
-            assert ex.submit(os.nice, 0).result() >= pt.NICE_ABAIXO_DO_NORMAL
-
-
-def _prioridade_windows():
-    import ctypes
-    k32 = ctypes.windll.kernel32
-    return k32.GetPriorityClass(k32.GetCurrentProcess())
+        prio = ex.submit(pt.prioridade_atual).result()
+    if sys.platform == "win32":
+        assert prio == pt.BELOW_NORMAL_PRIORITY_CLASS
+    else:
+        assert prio >= pt.NICE_ABAIXO_DO_NORMAL

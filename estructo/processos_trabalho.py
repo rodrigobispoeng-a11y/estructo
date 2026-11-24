@@ -76,12 +76,34 @@ def limitar_fios_de_algebra() -> None:
         os.environ.setdefault(v, "1")
 
 
+def _kernel32():
+    """kernel32 com os tipos declarados: sem eles o ctypes passa o HANDLE de 64 bits como int de 32 e a chamada falha
+    em silêncio (CI de 24/11/2026: GetPriorityClass devolvia 0)."""
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.GetCurrentProcess.restype = wintypes.HANDLE
+    k32.GetCurrentProcess.argtypes = []
+    k32.SetPriorityClass.restype = wintypes.BOOL
+    k32.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    k32.GetPriorityClass.restype = wintypes.DWORD
+    k32.GetPriorityClass.argtypes = [wintypes.HANDLE]
+    return k32
+
+
+def prioridade_atual() -> int:
+    """Classe de prioridade do processo atual (Windows) ou o nice (POSIX)."""
+    if sys.platform == "win32":
+        k32 = _kernel32()
+        return int(k32.GetPriorityClass(k32.GetCurrentProcess()))
+    return os.nice(0)
+
+
 def baixar_prioridade() -> bool:
     """Põe o processo atual abaixo do normal. Devolve se conseguiu (falha não impede o cálculo)."""
     try:
         if sys.platform == "win32":
-            import ctypes
-            k32 = ctypes.windll.kernel32
+            k32 = _kernel32()
             return bool(k32.SetPriorityClass(k32.GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS))
         atual = os.nice(0)
         if atual < NICE_ABAIXO_DO_NORMAL:

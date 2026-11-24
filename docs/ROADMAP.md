@@ -1867,6 +1867,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
 - [ ] T.10 [validação] Aceite do G11T nos edifícios do T.0 (PLANEJAMENTO 13.8): fôrmas, posições contra as tabelas do
   TQS, fração que caiu na reserva por tipo, pranchas emitidas em DXF e PDF com capturas, tempo e ações medidos num
   pavimento
+- [ ] T.11 [futuro, pausado pelo Eng. Rodrigo em 24/11/2026] Caminho inverso: criar no TQS um edifício montado no Estructo
+  (pavimentos e elementos lançados no Modelador Estrutural), pela ponte Python com o TQS do Eng. Rodrigo. Primeiro passo
+  ao retomar: estudo de viabilidade (onde está a ponte, o que ela faz, quais elementos e pavimentos dá para criar).
+  Gravar na pasta do TQS só com liberação explícita do Eng. Rodrigo (CLAUDE.md)
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.

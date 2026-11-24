@@ -75,6 +75,13 @@ VAO = 4.0                                         # t entre as vistas
 TOCO_MM, QUEBRA_MM, EIXO_PILAR_MM = 6.0, 1.8, 7.2
 
 
+
+def aco_da_bitola(phi: float) -> str:
+    """50A, ou 60A na bitola que só existe em CA-60 (o ø5 das malhas do TQS nos blocos B6 e B9 do Mod-Padrão, NBR 7480),
+    como a tabela de ferros do bloco (`ArmacaoBloco.posicoes`)."""
+    from estructo.desenho.ferros import BITOLAS
+    return "50A" if any(abs(phi - b) < 1e-6 for b in BITOLAS["50A"]) else "60A"
+
 def _u(reto: float, perna: float, para_cima: bool) -> list:
     """Eixo do U (m) com a base em y = 0 e a ponta esquerda em x = 0."""
     s = 1.0 if para_cima else -1.0
@@ -464,7 +471,7 @@ class _Desenho:
         perna, reto = peca.trechos[0] / 100, peca.trechos[1] / 100
         pts = _u(reto, perna, para_cima)
         f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(ponta_faixa="seta", 
-            pontos=pts, bitola=peca.bitola, aco="50A", marca=peca.marca, faixa=faixa, quantidade=quantidade,
+            pontos=pts, bitola=peca.bitola, aco=aco_da_bitola(peca.bitola), marca=peca.marca, faixa=faixa, quantidade=quantidade,
             grupos=grupos, comprimento_cm=peca.comprimento_cm)))
         s = 1.0 if para_cima else -1.0
         # a medida do trecho reto vai por dentro do U; a chamada do ferro sai do lado de fora (`representacao`)
@@ -497,7 +504,7 @@ class _Desenho:
         n0 = len(f.objetos)
         L = peca.comprimento_cm / 100
         f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(ponta_faixa="seta", 
-            pontos=[(0.0, 0.0), (0.0, L)], bitola=peca.bitola, aco="50A", marca=peca.marca,
+            pontos=[(0.0, 0.0), (0.0, L)], bitola=peca.bitola, aco=aco_da_bitola(peca.bitola), marca=peca.marca,
             quantidade=peca.quantidade, tipo="reto", comprimento_cm=peca.comprimento_cm)))
         return f.objetos[n0:]
 

@@ -102,6 +102,9 @@ class AnotacoesNucleo:
     `self.denominador()` e `self._anotacao` (núcleo)."""
 
     estilo_projeto: EstiloPlanta = EstiloPlanta()
+    # âncora de baixo pela linha de base do texto (como no DXF e no PDF): ligada no editor de armaduras
+    # (`VistaDocumento`, pedido de 23/11/2026); a planta do modelador segue com o pé da caixa do texto
+    texto_pela_base: bool = False
     z_anotacao = 5.0
     z_hachura = 0.5
     mostrar_cadeado = True       # J.15g1; o documento solto não tem cota paramétrica (D-135)
@@ -386,10 +389,13 @@ class AnotacoesNucleo:
             t.setFont(fonte)
             t.setBrush(cor)
             bw, bh = t.boundingRect().width(), t.boundingRect().height()
+            # âncora de baixo = a linha de base, como no DXF e no PDF (pedido do Eng. Rodrigo, 23/11/2026: na tela o
+            # texto subia a descendente da fonte e o de baixo da faixa encostava na linha)
+            base = t.linha_de_base() if self.texto_pela_base and hasattr(t, "linha_de_base") else bh
             dx = {"baixo-esquerda": 0.0, "centro-baixo": -bw / 2, "centro-cima": -bw / 2, "meio-esquerda": 0.0,
                   "cima-esquerda": 0.0, "centro": -bw / 2, "meio-direita": -bw, "baixo-direita": -bw}
-            dy = {"baixo-esquerda": -bh, "centro-baixo": -bh, "centro-cima": 0.0, "meio-esquerda": -bh / 2,
-                  "cima-esquerda": 0.0, "centro": -bh / 2, "meio-direita": -bh / 2, "baixo-direita": -bh}
+            dy = {"baixo-esquerda": -base, "centro-baixo": -base, "centro-cima": 0.0, "meio-esquerda": -bh / 2,
+                  "cima-esquerda": 0.0, "centro": -bh / 2, "meio-direita": -bh / 2, "baixo-direita": -base}
             t.setTransform(QTransform().rotate(-angulo_graus).translate(dx[ancora], dy[ancora]))
             self._anotacao(t, altura, t.font())
             t.setPos(*ponto)
@@ -575,8 +581,10 @@ class AnotacoesNucleo:
                     lado = 1.0 if bx >= ax else -1.0
                     fim = (bx + lado * mm(CHAMADA_MM["patamar"]), by)
                     ponto_texto = (fim[0] + lado * mm(CHAMADA_MM["folga"]), by)
-                    texto_simples(d.texto, ponto_texto, d.altura_texto,
-                                  ancora="meio-esquerda" if lado > 0 else "meio-direita")
+                    t_cham = texto_simples(d.texto, ponto_texto, d.altura_texto,
+                                           ancora="meio-esquerda" if lado > 0 else "meio-direita")
+                    if d.estilo == "ferro":            # tag do ferro (23/11/2026): a 2ª linha centrada na 1ª
+                        t_cham.centrar_linhas = True
                     inicio_linha = (bx, by)
                     caminho.moveTo(*fim)
                     caminho.lineTo(bx, by)

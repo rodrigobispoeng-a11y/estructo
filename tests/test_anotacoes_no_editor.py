@@ -114,3 +114,47 @@ def test_propriedades_do_selecionado_na_barra_lateral(qtbot, tmp_path):
     assert h.padrao_hachura == "Concreto" and h.opacidade == pytest.approx(0.6)
     ed.vista.desfazer()
     assert next(o for o in ed.vista.doc.objetos if o.id == "H").anotacao.opacidade == pytest.approx(0.45)   # a de antes (padrão)
+
+
+def test_barra_lateral_largura_constante_e_faixa_com_quantidade(qtbot, tmp_path):
+    """Pedidos de 23/11/2026 19h38–19h39: a barra lateral não muda de largura com ou sem seleção; no ferro com faixa, o
+    espaçamento recalcula a quantidade e a quantidade, o espaçamento (oráculo em test_espacamento_quantidade_faixa)."""
+    from estructo.desenho.ferro_desenho import Ferro, faixa_de
+    from estructo_ui.folha.edicao_documento import LARGURA_BARRA_LATERAL
+    from tests.test_editor_detalhe import _editor
+    _j, ed = _editor(qtbot, tmp_path)
+    doc = ed.vista.doc
+    doc.objetos.append(dd.ObjetoDesenho(doc.niveis[0].numero, ferro=Ferro(
+        pontos=[(0.0, 0.0), (5.0, 0.0)], bitola=5.0, aco="60A", marca=2, faixa=[(1.0, -1.0), (1.0, 1.0), 0.12, 18]),
+        id="F"))
+    ed.vista.redesenhar()
+    larguras = [ed.barra_lateral.width()]
+    ed.vista.selecionar(["F"])
+    larguras.append(ed.barra_lateral.width())
+    p = ed.propriedades
+    p.campos["espacamento"].setValue(10.0)
+    p.campos["espacamento"].editingFinished.emit()
+    assert faixa_de(next(o for o in ed.vista.doc.objetos if o.id == "F").ferro).quantidade == 22
+    ed.vista.selecionar([])
+    larguras.append(ed.barra_lateral.width())
+    assert larguras == [LARGURA_BARRA_LATERAL] * 3
+
+
+def test_editor_de_armaduras_sem_escolha_de_nivel_no_topo(qtbot, tmp_path):
+    """Pedido de 23/11/2026 19h43: no editor de armaduras o desenho à mão vai sozinho ao «Desenho do usuário»; a escolha
+    do nível sai da linha de cima e fica no quadro «Níveis» (aba Exibir)."""
+    from estructo.desenho.ferro_desenho import Ferro
+    from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+    doc = dd.DocumentoDesenho(niveis=[dd.NivelDesenho(220, "Armaduras"), dd.NivelDesenho(221, "Nome das lajes")])
+    doc.objetos.append(dd.ObjetoDesenho(220, ferro=Ferro(pontos=[(0.0, 0.0), (2.0, 0.0)], marca=1), id="F"))
+    j = JanelaDocumentoProjeto(doc)
+    qtbot.addWidget(j)
+    j.show()
+    assert j.quadro_niveis is not None and j.nivel.window() is j.quadro_niveis and not j.nivel.isVisible()
+    assert j.mostrar_quadro_niveis() and j.nivel.isVisible()
+    j.quadro_niveis.hide()
+    j.usar("Linha")
+    j.vista.clicar_ponto((0.0, 1.0))
+    j.vista.clicar_ponto((1.0, 1.0))
+    j.vista.concluir_ferramenta()
+    assert j.vista.doc.nivel(j.vista.doc.objetos[-1].nivel).nome == "Desenho do usuário"

@@ -133,13 +133,17 @@ def tracejado_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str) -> bool
     return objeto == "linha" and "costela" in (nome_nivel or "").lower()
 
 
-def so_na_prancha(tipo_aplicacao: str, nome_nivel: str, e_tabela: bool) -> bool:
+def so_na_prancha(tipo_aplicacao: str, nome_nivel: str, e_tabela: bool, inserida: bool = False) -> bool:
     """Objetos que a tela dos editores e a prévia não mostram, porque só saem na emissão da prancha: a tabela de
     ferros, o resumo e as notas ao lado do detalhe (pedido do Eng. Rodrigo de 16/11/2026, captura da S3, estendido
     no mesmo dia a todos os detalhes). Continuam no documento: a prancha usa as tabelas com «Relação por elemento»
     e as notas com «Notas de cada detalhe» (`folha.na_folha`). Vale para o detalhe de um elemento (com aplicação);
-    no desenho livre, a tabela que o usuário insere pelo botão do editor continua na tela."""
+    no desenho livre, a tabela que o usuário insere pelo botão do editor continua na tela. A tabela que o usuário
+    insere no detalhe de um elemento (`inserida`, fora dos objetos gerados pela aplicação) também aparece na tela, para
+    ser vista e movida (pedido do Eng. Rodrigo, 23/11/2026)."""
     if not (tipo_aplicacao or "").strip():
+        return False
+    if e_tabela and inserida:
         return False
     return e_tabela or (nome_nivel or "").strip().lower().startswith("nota")
 

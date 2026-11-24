@@ -163,6 +163,25 @@ def test_seletor_de_plantas_do_pavimento(qtbot, caso):
         j.seletor_planta.setCurrentIndex(1)
         j.trocar_planta()
         assert j.trocar_planta_pedido == plantas[1][1]
+        # na mesma janela (pedido de 23/11/2026 19h41): quem abriu grava a edição e a outra planta entra no lugar,
+        # com o mesmo zoom e centro; a janela não fecha
+        j2 = JanelaDocumentoProjeto(docs[0], projeto=proj, edificio=ed)
+        qtbot.addWidget(j2)
+        j2.show()
+        gravados = []
+        j2.gravar_para_trocar = lambda jan: gravados.append(jan.original.id) or True
+        j2.vista.restaurar_vista((37.0, (1.5, 2.5)))
+        zoom = j2.vista.estado_da_vista()
+        j2.seletor_planta.setCurrentIndex(1)
+        j2.trocar_planta()
+        assert gravados == [docs[0].id] and j2.trocar_planta_pedido is None and j2.isVisible()
+        assert j2.original.id == plantas[1][1] and j2.vista.doc.id == plantas[1][1]
+        assert j2.vista.estado_da_vista()[0] == pytest.approx(zoom[0])
+        assert j2.vista.estado_da_vista()[1] == pytest.approx(zoom[1], abs=2.0 / zoom[0])     # até 2 pixels
+        j2.seletor_planta.setCurrentIndex(0)
+        j2.gravar_para_trocar = lambda jan: False                # desistiu de gravar: fica na planta
+        j2.trocar_planta()
+        assert j2.original.id == plantas[1][1] and j2.seletor_planta.currentData() == plantas[1][1]
     finally:
         for d in docs:
             ed.documentos.remove(d)

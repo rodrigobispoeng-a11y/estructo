@@ -182,7 +182,8 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
     def campos_alterados(self) -> dict:
         """P.3h: o que a edição mudou no documento (objetos e níveis), para o comando de domínio da janela principal."""
         antes = {"objetos": self.original.objetos, "niveis": getattr(self, "_niveis_ao_abrir", self.original.niveis),
-                 "multiplicador": getattr(self.original, "multiplicador", 1)}   # multiplicador: 23/11/2026
+                 "multiplicador": getattr(self.original, "multiplicador", 1),   # multiplicador: 23/11/2026
+                 "escala": self.original.escala}                     # escala do detalhe (23/11/2026 19h26)
         if getattr(self, "descartar_pedido", False):             # «Não salvar» no menu Arquivo
             return {}
         return {c: getattr(self.vista.doc, c) for c in antes if getattr(self.vista.doc, c) != antes[c]}
@@ -212,8 +213,55 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         ident = self.seletor_planta.currentData()
         if ident == self.original.id:
             return
+        novo = next((d for d in getattr(self.edificio, "documentos", ()) if d.id == ident), None)
+        gravar = getattr(self, "gravar_para_trocar", None)
+        if (gravar is not None and novo is not None and novo.tipo == self.vista.doc.tipo
+                and not getattr(self, "rascunho", False)):
+            # na mesma janela, sem fechar (pedido do Eng. Rodrigo, 23/11/2026 19h41: «parece que a janela é fechada e
+            # outra aberta»): quem abriu grava a edição desta planta e a outra entra no lugar, com o mesmo zoom
+            if not gravar(self):
+                self.seletor_planta.setCurrentIndex(max(0, self.seletor_planta.findData(self.original.id)))
+                return
+            novo = next(d for d in self.edificio.documentos if d.id == ident)
+            self.trocar_documento(novo)
+            return
         self.trocar_planta_pedido = ident
+        self.vista_ao_trocar = self.estado_da_janela()
         self.accept()
+
+    def trocar_documento(self, doc) -> None:
+        """Põe o documento `doc` nesta janela no lugar do atual (já gravado), mantendo o zoom e o centro."""
+        vista = self.vista.estado_da_vista()
+        self.original = doc
+        self.vista.abrir(copy.deepcopy(doc))
+        self._niveis_ao_abrir = copy.deepcopy(self.vista.doc.niveis)
+        self.setWindowTitle(f"{doc.nome} — documento do projeto")
+        estado = getattr(doc, "verificacao", "Gerada")
+        cadeado = "🔒 " if estado == "Verificada" else ""
+        self.estado.setText(f"{cadeado}{doc.nome}, escala 1:{doc.escala} • {estado}. As folhas que mostram este "
+                            f"documento mudam junto ao gravar.")
+        self.botao_verificar.setEnabled(estado != "Verificada")
+        self.vista.restaurar_vista(vista)
+        for refazer in ("_listar_niveis", "_conferir", "_mostrar_escala_do_detalhe"):
+            if hasattr(self, refazer):
+                getattr(self, refazer)()
+        self.vista.documentoMudou.emit()
+
+    def estado_da_janela(self) -> tuple:
+        """Geometria, maximizada e zoom/centro do desenho: a outra planta abre onde esta estava, como a troca de nível
+        no modelador (pedido do Eng. Rodrigo, 23/11/2026 19h41)."""
+        return (self.saveGeometry(), self.isMaximized(), self.vista.estado_da_vista())
+
+    def continuar_de(self, estado) -> None:
+        """Abre como a janela anterior estava (`estado_da_janela`): o tamanho e o lugar já, o zoom e o centro assim
+        que o desenho aparece (o enquadramento inicial não roda)."""
+        from PySide6.QtCore import QTimer
+        geometria, maximizada, vista = estado
+        self.restoreGeometry(geometria)
+        if maximizada:
+            self.setWindowState(self.windowState() | Qt.WindowState.WindowMaximized)
+        self.vista.restaurar_vista(vista)
+        QTimer.singleShot(0, lambda: self.vista.restaurar_vista(vista))
 
     def salvar_e_verificar(self) -> None:
         self.verificar_pedido = True

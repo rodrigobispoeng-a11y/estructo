@@ -189,3 +189,23 @@ def test_so_o_desenho_a_mao_troca_de_nivel():
     assert next(o for o in doc.objetos if o.id == "M").nivel == 220
     with pytest.raises(cd.ComandoRecusado, match="nível padrão"):
         cd.trocar_nivel(doc, ["G"], 220)
+
+
+def test_face_da_viga_e_traco_de_outro_ferro_ficam():
+    """Pedido do Eng. Rodrigo (23/11/2026 19h29, laje): «ao arrastar a faixa da laje, a linha da viga está
+    acompanhando». A face da viga passa pela ponta da faixa, mas é longa (6 m = 120 mm de papel a 1:50, mais que os
+    20 mm de um traço de chamada): fica. Um traço curto de outro ferro (conjunto N9) também fica; o do próprio (N8) anda."""
+    doc, _w = _doc()
+    doc.objetos[0].conjunto = "N8"
+    o = {x.id: x for x in doc.objetos}
+    o["LD"].conjunto = "N8"
+    doc.objetos += [
+        dd.ObjetoDesenho(1, primitiva=Primitiva("Linha", [(4.0, -1.0), (4.0, 5.0)]), id="VIGA"),
+        dd.ObjetoDesenho(1, primitiva=Primitiva("Linha", [(4.0, 1.9), (4.0, 2.1)]), id="N9", conjunto="N9"),
+    ]
+    n = len(doc.objetos[0].ferro.pontos)
+    cd.aplicar(doc, cd.mover_vertice(doc, "E", n + 1, (5.0, 2.0), alinhado=True))
+    o = {x.id: x for x in doc.objetos}
+    assert [v for p in o["LD"].primitiva.pontos for v in p] == pytest.approx([5.0, 1.8, 5.0, 2.2])
+    assert [v for p in o["VIGA"].primitiva.pontos for v in p] == pytest.approx([4.0, -1.0, 4.0, 5.0])
+    assert [v for p in o["N9"].primitiva.pontos for v in p] == pytest.approx([4.0, 1.9, 4.0, 2.1])

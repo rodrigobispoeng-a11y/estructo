@@ -20,6 +20,7 @@ cotas, faixa e textos em TEXTARM (50), níveis, moldura e o contorno tracejado d
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
 from dataclasses import dataclass
 from itertools import pairwise
 
@@ -142,6 +143,8 @@ class _Det:
         self.objetos: list = []
         self.barras_secao: dict = {}           # id do símbolo da barra na seção → lance e índices (editor, 22/11)
         self.nascem_secao: list = []           # ids dos círculos ⌀ (barras do lance de cima): fora da verificação
+        # o ferro como conjunto (pedido do Eng. Rodrigo, 23/11/2026): a chave («N1») que os objetos criados levam
+        self.conjunto: str = ""
 
     def p(self, v_cm: float) -> float:
         return v_cm * self.m
@@ -151,7 +154,20 @@ class _Det:
         return v_m * 100.0 / self.S
 
     def _add(self, nivel, primitiva=None, anotacao=None, ferro=None):
-        self.objetos.append(dd.ObjetoDesenho(nivel=nivel, primitiva=primitiva, anotacao=anotacao, ferro=ferro))
+        self.objetos.append(dd.ObjetoDesenho(nivel=nivel, primitiva=primitiva, anotacao=anotacao, ferro=ferro,
+                                             conjunto=self.conjunto))
+
+    @contextmanager
+    def no_conjunto(self, *chaves):
+        """Os objetos criados dentro do bloco são do conjunto das posições dadas («N1», ou N1 e N4 juntas); sem
+        chave (None, ""), soltos."""
+        antes = self.conjunto
+        from estructo.desenho.comandos_documento import chave_conjunto
+        self.conjunto = chave_conjunto(*chaves)
+        try:
+            yield
+        finally:
+            self.conjunto = antes
 
     # tudo em cm de papel a partir daqui
     def linha(self, nivel, a, b):

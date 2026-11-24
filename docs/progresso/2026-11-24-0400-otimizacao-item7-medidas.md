@@ -1,4 +1,4 @@
-# 24/11/2026 04h00 — Revisão de otimização, item 7: medida de planta, global e emissão
+## 24/11/2026 04h00 — Revisão de otimização, item 7: medida de planta, global e emissão
 
 **O que mudou.** Novo `tools/medir_desempenho.py`, que mede no mesmo projeto e na mesma máquina:
 

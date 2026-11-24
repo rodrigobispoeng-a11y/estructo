@@ -1,4 +1,4 @@
-# 24/11/2026 17h25 UTC — P.4e3d2e3: viga com dobradas, grampos e furos no 3D
+## 24/11/2026 — P.4e3d2e3: viga com dobradas, grampos e furos no 3D
 
 Frente «Detalhe de armadura em 3D», fatia 5c (PR #611, rascunho).
 

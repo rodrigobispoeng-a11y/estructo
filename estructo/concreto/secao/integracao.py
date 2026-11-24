@@ -41,14 +41,35 @@ class Esforcos:
     tangente: np.ndarray
 
 
+def _geometria(secao: SecaoConcreto):
+    """Dados fixos da seção para a integração, guardados nela (desempenho do dimensionamento dos pilares, 24/11/2026):
+    a escala, os lados de cada anel (início e fim, sem o `np.roll` a cada plano), as barras por aço e a memória dos
+    planos de ruína já integrados (`elu._ruina`). A chave é a identidade do concreto, dos anéis e das barras e o
+    desconto do concreto nas barras: trocar qualquer um refaz o cache; alterar um anel no lugar não é usado em
+    nenhum ponto do código."""
+    chave = (id(secao.concreto), secao.descontar_concreto_nas_barras, tuple(map(id, secao.contornos)),
+             tuple(map(id, secao.furos)), tuple(map(id, secao.barras)))
+    g = secao.__dict__.get("_geometria_integracao")
+    if g is not None and g[0] == chave:
+        return g[1]
+    pts = secao.extremos()
+    escala = float(np.ptp(pts[:, 0]) + np.ptp(pts[:, 1])) or 1.0
+    lados = []
+    for anel in secao.contornos + secao.furos:
+        x0, y0 = np.ascontiguousarray(anel[:, 0], dtype=float), np.ascontiguousarray(anel[:, 1], dtype=float)
+        lados.append((x0, y0, np.roll(x0, -1), np.roll(y0, -1)))
+    dados = (escala, lados, _agrupar_barras(secao), {})
+    secao.__dict__["_geometria_integracao"] = (chave, dados)
+    return dados
+
+
 def _integrais_concreto(secao: SecaoConcreto, plano: PlanoDeformacao, funcao, quebras, grau: int = 2) -> np.ndarray:
     """Devolve I[a, b] = ∫∫ f(ε)·x^a·y^b dA para a + b ≤ `grau` (matriz 3×3 com a, b em 0..2; com grau 1, só N e os
     momentos, os termos de grau 2 ficam zero)."""
     gx, gy = plano.phi_y, plano.phi_x          # gradiente de ε em (x, y)
     g = float(np.hypot(gx, gy))
     I = np.zeros((3, 3))
-    pts = secao.extremos()
-    escala = float(np.ptp(pts[:, 0]) + np.ptp(pts[:, 1])) or 1.0
+    escala, lados = _geometria(secao)[:2]
     if g * escala < 1e-13:                     # deformação uniforme
         A, Sx, Sy, Ixx, Iyy, Ixy = secao.momentos_de_area()
         s = float(funcao(np.array([plano.e0]))[0])
@@ -59,12 +80,11 @@ def _integrais_concreto(secao: SecaoConcreto, plano: PlanoDeformacao, funcao, qu
     nos, pesos = _GL[8] if bool(getattr(funcao, "n_inteiro", True)) else _GL[16]
     J = np.zeros((3, 3))                       # J[p, q] = ∫∫ f·u^p·v^q dA
     qs = np.sort(np.asarray(uq, dtype=float))
-    for anel in secao.contornos + secao.furos:
+    for x0, y0, x1, y1 in lados:
         # todos os lados do anel de uma vez (mesma conta do lado a lado: Green por trechos entre as quebras do
         # diagrama, Gauss-Legendre em cada trecho; trecho de comprimento nulo pesa zero)
-        x0, y0 = anel[:, 0], anel[:, 1]
         u0, v0 = c * x0 + s_ * y0, -s_ * x0 + c * y0
-        u1, v1 = np.roll(u0, -1), np.roll(v0, -1)
+        u1, v1 = c * x1 + s_ * y1, -s_ * x1 + c * y1
         ok = np.abs(u1 - u0) >= 1e-15
         ua, va, ub, vb = u0[ok], v0[ok], u1[ok], v1[ok]
         if ua.size == 0:
@@ -147,6 +167,11 @@ def esforcos(secao: SecaoConcreto, plano: PlanoDeformacao) -> Esforcos:
     return Esforcos(n + nb, mx + mxb, my + myb, K + Kb)
 
 
+def memoria(secao: SecaoConcreto) -> dict:
+    """Dicionário da seção para guardar resultados que só dependem dela (zerado quando a seção muda)."""
+    return _geometria(secao)[3]
+
+
 def resultantes(secao: SecaoConcreto, plano: PlanoDeformacao) -> tuple[float, float, float]:
     """(N, Mx, My) de `esforcos` sem a tangente: as mesmas contas da tensão no concreto e nas barras, só sem a
     integral da tangente, que o ELU (curvas e aproveitamentos) não usa (desempenho do dimensionamento do modelo).
@@ -165,7 +190,11 @@ def resultantes(secao: SecaoConcreto, plano: PlanoDeformacao) -> tuple[float, fl
 
 
 def _barras_por_aco(secao: SecaoConcreto) -> dict:
-    """{aço: (x, y, área)} das barras, em vetores (como o `_barras`)."""
+    """{aço: (x, y, área)} das barras, em vetores (como o `_barras`), do cache da seção."""
+    return _geometria(secao)[2]
+
+
+def _agrupar_barras(secao: SecaoConcreto) -> dict:
     grupos: dict = {}
     for b in secao.barras:
         grupos.setdefault(b.aco, []).append(b)

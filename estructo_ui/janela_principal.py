@@ -7160,7 +7160,7 @@ class JanelaPrincipal(QMainWindow):
 
     def igualar_elementos_similares(self, edificio, tipo: str):
         """Pedido do Eng. Rodrigo (21/11/2026): o botão «Igualar elementos similares» do editor de armaduras. Iguala os
-        elementos de `tipo` («blocos», «sapatas», «pilares») com a mesma geometria e armação, até 5 por grupo (comando
+        elementos de `tipo` («blocos», «sapatas», «pilares», «vigas») com a mesma geometria e armação, até 5 por grupo (comando
         de domínio, com desfazer), e refaz os detalhes desse tipo (os igualados com a tarja). Devolve o
         `detalhar.Resultado` (None se nada mudou ou não deu)."""
         from estructo.aplicacoes import detalhar as dtl
@@ -7168,8 +7168,8 @@ class JanelaPrincipal(QMainWindow):
         procs = {"pilares": self.processamentos_pilares.get(edificio.id),
                  "sapatas": self.processamentos_sapatas.get(edificio.id),
                  "blocos": self.processamentos_blocos.get(edificio.id)}
-        try:
-            dif = ig.diferenca(self.projeto, edificio, tipo, procs[tipo])
+        try:     # vigas (item 9): sem processamento guardado, a grelha de cada planta é resolvida no contrato
+            dif = ig.diferenca(self.projeto, edificio, tipo, procs.get(tipo))
         except ValueError as erro:
             self.statusBar().showMessage(f"Igualar elementos similares: {erro}", 8000)
             return None

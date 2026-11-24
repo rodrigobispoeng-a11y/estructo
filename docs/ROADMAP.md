@@ -1848,7 +1848,7 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] T.5N3a Pilares pelo desenho do TQS (`<edifício>\PILAR`, NUMPIL.DAT; estribo e grampo poligonais, faixas por lance; D-525)
   - [ ] T.5N3b Blocos e sapatas pelo mesmo leitor (`FUNDAC`, NOMBLOF.DAT)
     - [x] T.5N3b1 Blocos de 2 estacas nas famílias do arranjo da prancha 007 (anel, tirante, superior, estribos; 24/11)
-    - [ ] T.5N3b2 Blocos de 3 estacas (cinta poligonal, C=VAR) e de 4 ou mais (malha e faixas)
+    - [x] T.5N3b2 Blocos de 3 estacas (malhas C=VAR, tirantes nos lados, cinta em anel) e de 4 em grade (pele, tirantes e gaiolas); D-528
   - [x] T.5N3c Lajes pelo mesmo leitor (ARP/ARN da planta; vertical numerada depois da horizontal, D-526)
   - [ ] T.5N3d Trava «importado do TQS» também no editor do pilar
 - [ ] T.5 Leitor de armadura do DXF de elemento: chamadas (TEXTs separados, `quantidade N<marca> ø <bitola> [C/<esp>]

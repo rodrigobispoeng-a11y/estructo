@@ -91,7 +91,8 @@ def _armados(edificio, pavimento, criterios=(), proc=None) -> tuple[list, list[s
             if getattr(b, "armadura_tqs", None):       # T.5N3b: posições do desenho do bloco do TQS
                 from estructo.tqs.armadura_blocos import armacao_importada
                 try:
-                    dimensionada, _av = armacao_importada(contrato, b.armadura_tqs)
+                    base = _armar(contrato, int(limite), dimensionada)[0]     # o arranjo (linhas, níveis)
+                    dimensionada, _av = armacao_importada(contrato, b.armadura_tqs, base=base)
                 except ForaDoDominio as erro:
                     avisos.append(f"{b.nome}: {erro}")
             arm, desenhar = _armar(contrato, int(limite), dimensionada)

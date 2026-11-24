@@ -48,9 +48,95 @@ def test_bloco_de_2_estacas_nas_familias_do_estructo():
     assert avisos[0] == "armadura importada do TQS (0001B001.DWG)"
 
 
-def test_bloco_de_4_estacas_fica_com_a_armacao_do_estructo():
+def test_bloco_de_4_estacas_sem_a_armacao_do_estructo_fica_com_ela():
     with pytest.raises(ForaDoDominio, match="4 estacas"):
         tb.armacao_importada(_contrato(4), DADOS)
+
+
+def _base(contrato):
+    from estructo.aplicacoes import blocos_do_modelo as bm
+    return bm._armar(contrato, 4, None)[0]
+
+
+def _g(n, qtd, mult, phi, reto, dobra, esp, faixa=None, variaveis=(), codigo=0, poligono=()):
+    f = _f(n, codigo, qtd, phi, reto, (dobra, dobra), esp=esp)
+    f.update(mult=mult, variaveis=list(variaveis), poligono=[list(p) for p in poligono],
+             faixas=[list(faixa)] if faixa else [])
+    return f
+
+
+VERTICAL, HORIZONTAL = (54.1, 306.0, 54.1, 436.0), (56.6, 438.5, 186.6, 438.5)    # faixas na planta do desenho
+
+# B8 do Mod-Padrão (4 estacas, BLOCO.LST: Prin.X/Y 3 ø20, Susp.X/Y 7 ø12,5 C/20, Laterl 4 ø10 C/15): o TQS numera a
+# gaiola x (N2) antes do tirante x (N3)
+DADOS_4 = {"origem": "TQS", "arquivo": "0001B008.DWG", "avisos": [], "ferros": [
+    _g(1, 4, 2, 10.0, 130.0, 85.0, 15.0), _g(2, 7, 2, 12.5, 127.5, 46.0, 20.0, VERTICAL),
+    _g(3, 3, 2, 20.0, 127.5, 41.0, 6.25, VERTICAL), _g(4, 3, 2, 20.0, 127.5, 43.0, 6.25, HORIZONTAL),
+    _g(5, 7, 2, 12.5, 127.5, 47.5, 20.0, HORIZONTAL)]}
+
+
+def test_bloco_de_4_estacas_pele_tirantes_e_gaiolas():
+    """Oráculo: a BLOCO.LST do B8 (pele = N1; em cada direção o de faixa mais estreita, 3 × 6,25 = 19 contra 7 × 20 =
+    140, é o tirante, um sobre cada uma das 2 linhas de estacas; o outro é a gaiola ∩ + U)."""
+    c = _contrato(4)
+    arm, avisos = tb.armacao_importada(c, DADOS_4, base=_base(c))
+    fam = [(p.familia, p.marca) for p in arm.pecas]
+    assert fam == [("pele", 1), ("faixa x", 3), ("faixa x", 3), ("gaiola x", 2), ("faixa y", 4), ("faixa y", 4),
+                   ("gaiola y", 5)]
+    por = {p.familia: p for p in arm.pecas}
+    assert (por["pele"].quantidade, por["pele"].grupos, por["pele"].trechos) == (4, 2, (85, 130, 85))
+    ys = sorted({round(e.y, 6) for e in c.estacas})
+    assert sorted(p.posicao for p in arm.pecas if p.familia == "faixa x") == ys
+    assert (por["faixa x"].bitola, por["faixa x"].quantidade, por["faixa x"].trechos) == (20.0, 3, (41, 128, 41))
+    assert (por["gaiola y"].grupos, por["gaiola y"].espacamento_cm, por["gaiola y"].trechos) == (2, 20, (48, 128, 48))
+    tab = {q.marca: q.quantidade for q in arm.posicoes()}
+    assert tab == {1: 8, 2: 14, 3: 6, 4: 6, 5: 14}          # 2x4, 2x7, 2x3, 2x3, 2x7
+    assert avisos[0] == "armadura importada do TQS (0001B008.DWG)"
+
+
+def test_bloco_de_4_estacas_com_faixas_a_mais_fica_com_a_do_estructo():
+    dados = {**DADOS_4, "ferros": [dict(f, mult=3) if f["n"] == 3 else f for f in DADOS_4["ferros"]]}
+    c = _contrato(4)
+    with pytest.raises(ForaDoDominio, match="3 faixas do TQS e 2 linhas"):
+        tb.armacao_importada(c, dados, base=_base(c))
+
+
+# B4 do Mod-Padrão (3 estacas, BLOCO.LST: Prin.X 4 ø12,5 por alinhamento, Susp.X 8 ø6,3 C/15, Susp.Y 7 ø6,3 C/20,
+# Laterl 3 ø10 C/20)
+HEXAGONO = ((-53.4, 2.5), (53.4, 2.5), (69.3, 30.0), (15.9, 122.4), (-15.9, 122.4), (-69.3, 30.0))
+DADOS_3 = {"origem": "TQS", "arquivo": "0001B004.DWG", "avisos": [], "ferros": [
+    _g(1, 8, 2, 6.3, 118.63, 32.0, 15.0, VERTICAL, (116.2, 133.5, 127.8, 110.4, 93.1, 75.8, 58.5, 41.2)),
+    _g(2, 4, 3, 12.5, 117.55, 32.0, 8.33),
+    _g(3, 3, 1, 10.0, 0.0, 0.0, 20.0, codigo=4, poligono=HEXAGONO),
+    _g(4, 7, 2, 6.3, 117.63, 33.0, 20.0, HORIZONTAL, (37.1, 80.7, 115.3, 119.9, 115.3, 80.7, 37.1))]}
+
+
+def test_bloco_de_3_estacas_malhas_tirantes_e_cinta():
+    """Oráculo: a BLOCO.LST do B4; os 3 tirantes nos lados das estacas («3x4 N2», as linhas do arranjo do Estructo);
+    a cinta em anel no hexágono do TQS: lados 106,8 / 31,8 (√(15,9² + 27,5²)) / 106,7 …, perímetro
+    3 · 106,8 + 3 · 31,77 = 415,7 cm, + 40 · 1,0 = 455,7 → C = 456 (D-528)."""
+    c = _contrato(3)
+    base = _base(c)
+    arm, _ = tb.armacao_importada(c, DADOS_3, base=base)
+    assert [(p.familia, p.marca) for p in arm.pecas] == [("malha x", 1), ("tirante lado", 2), ("tirante lado", 2),
+                                                         ("tirante lado", 2), ("cinta", 3), ("malha y", 4)]
+    por = {p.familia: p for p in arm.pecas}
+    assert por["malha x"].variaveis == (116, 134, 128, 110, 93, 76, 58, 41)
+    assert (por["malha x"].quantidade, por["malha x"].grupos, por["malha x"].trechos) == (8, 2, (32, 134, 32))
+    assert por["malha y"].variaveis == (37, 81, 115, 120, 115, 81, 37)
+    linhas = [p.linha for p in base.pecas if p.familia == "tirante lado"]
+    assert [p.linha for p in arm.pecas if p.familia == "tirante lado"] == linhas
+    assert {(p.bitola, p.quantidade, p.trechos) for p in arm.pecas if p.familia == "tirante lado"} == {
+        (12.5, 4, (32, 118, 32))}
+    assert (por["cinta"].comprimento_cm, por["cinta"].lados, por["cinta"].quantidade) == (456, (), 3)
+    assert {q.marca: q.quantidade for q in arm.posicoes()} == {1: 16, 2: 12, 3: 3, 4: 14}
+
+
+def test_bloco_de_3_estacas_com_tirantes_a_menos_fica_com_a_do_estructo():
+    dados = {**DADOS_3, "ferros": [dict(f, mult=2) if f["n"] == 2 else f for f in DADOS_3["ferros"]]}
+    c = _contrato(3)
+    with pytest.raises(ForaDoDominio, match="poligonal"):
+        tb.armacao_importada(c, dados, base=_base(c))
 
 
 def test_mapa_pelo_nomblof(tmp_path):

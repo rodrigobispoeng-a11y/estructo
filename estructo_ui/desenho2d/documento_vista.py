@@ -732,7 +732,7 @@ class VistaDocumento(VistaDesenho2D):
         if len(ids) == 2:
             acoes += [("Juntar", fazer("juntar")), ("Agrupar", fazer("agrupar"))]
         acoes.append(("Apagar", fazer("apagar")))
-        if len(ids) == 1:
+        if len(ids) == 1 and cd.aceita_faixa(self.doc, por_id[ids[0]]):   # viga/pilar: não a longitudinal gerada
             acoes.append(("Adicionar à faixa", fazer("faixa")))
         return acoes
 

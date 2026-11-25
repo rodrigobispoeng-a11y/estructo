@@ -378,6 +378,7 @@ class _Faixa(_Edicao):
     def _planejar(self, doc, ids, a, b):
         ferros = [o for o in doc.objetos if o.id in set(ids) and o.ferro is not None]
         if len(ids) == 1 and len(ferros) == 1:
+            cd._recusar_longitudinal_na_faixa(doc, ferros[0])          # viga e pilar: só estribo e grampo (23h21)
             return cd.editar_ferro(doc, ferros[0].id, faixa=[a, b, self.espacamento])
         if ids:
             raise cd.ComandoRecusado("Selecione um ferro só para a faixa (sem seleção: faixa vazia)")

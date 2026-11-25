@@ -2172,6 +2172,7 @@ def atribuir_faixa(doc: dd.DocumentoDesenho, ferro_id: str, alvo_id: str) -> Dif
         raise ComandoRecusado("escolha um ferro para pôr na faixa")
     if alvo is None or alvo.id == ferro_id:
         raise ComandoRecusado("clique numa faixa vazia ou na faixa de outro ferro")
+    _recusar_longitudinal_na_faixa(doc, o)
     s = espacamento_do_ferro(o.ferro)
     if s is None or s <= 0:
         raise ComandoRecusado(f"N{o.ferro.marca}: defina o espaçamento do ferro antes de pô-lo numa faixa")
@@ -2187,6 +2188,27 @@ def atribuir_faixa(doc: dd.DocumentoDesenho, ferro_id: str, alvo_id: str) -> Dif
     fx = alvo.ferro.faixa
     return replace(editar_ferro(doc, ferro_id, faixa=[tuple(map(float, fx[0])), tuple(map(float, fx[1])), s],
                                 faixa_desenhada=False), descricao="Adicionar à faixa")
+
+
+DOCUMENTOS_SO_ESTRIBO_NA_FAIXA = ("armadura_viga", "armadura_pilar")
+
+
+def aceita_faixa(doc: dd.DocumentoDesenho, o) -> bool:
+    """Pedidos do Eng. Rodrigo (24/11/2026 23h21 e 23h22): no detalhe de viga e de pilar, a barra longitudinal GERADA
+    pelo dimensionamento (objeto do gerador, `aplicacao["objetos"]`) não vai para uma faixa (não faz sentido
+    distribuí-la); estribos e grampos sim, e o ferro criado no editor também. Nos outros detalhes, qualquer ferro."""
+    if doc.tipo not in DOCUMENTOS_SO_ESTRIBO_NA_FAIXA or o.ferro is None:
+        return True
+    from estructo.desenho.ferramentas_ferro import categoria_do_ferro
+    if categoria_do_ferro(doc, o.ferro) in ("estribo", "grampo"):
+        return True
+    return o.id not in set((doc.aplicacao or {}).get("objetos") or ())
+
+
+def _recusar_longitudinal_na_faixa(doc, o) -> None:
+    if not aceita_faixa(doc, o):
+        raise ComandoRecusado(f"N{o.ferro.marca}: a barra longitudinal do dimensionamento não vai para uma faixa (na "
+                              f"viga e no pilar, só estribos, grampos e ferros criados no editor)")
 
 
 def faixa_perto(doc: dd.DocumentoDesenho, ponto, raio: float, fora=()) -> str | None:

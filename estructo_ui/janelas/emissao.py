@@ -124,6 +124,7 @@ class JanelaListaEmissao(QDialog):
         self.setWindowTitle(f"Lista de emissão — {edificio.nome}")
         self.resize(980, 520)
         self.edificio = edificio
+        self.criterios = getattr(projeto, "criterios_pranchas", None)
         self.folhas: list[Folha] = copy.deepcopy(edificio.folhas)
         self._original = copy.deepcopy(edificio.folhas)
         self.plantas = {p.id: p.nome for p in edificio.pavimentos}
@@ -214,10 +215,19 @@ class JanelaListaEmissao(QDialog):
 
     def emitir_escolhidas(self, data: str | None = None) -> None:
         """Emitidas em dia não sobem revisão de novo; as outras vão para a revisão seguinte."""
+        from estructo.desenho import folha as fl
+        travadas = []
         for f in self.escolhidas():
             if f.status != "Emitida":
+                original = next((x for x in self.edificio.folhas if x.id == f.id), f)
+                if fl.conflitos_da_folha(self.edificio, original, self.criterios):    # pedido de 25/11/2026
+                    travadas.append(f.titulo)
+                    continue
                 emitir(f, data or self.hoje)
         self._listar(manter=True)
+        if travadas:
+            self.resumo.setText("Emissão travada (desenho fora da prancha, sobreposto ou no carimbo; abra a folha e "
+                                "resolva): " + ", ".join(travadas) + ". " + self.resumo.text())
 
     def atualizar_escolhidas(self, data: str | None = None) -> None:
         """P.7g (DOC-21): as escolhidas a atualizar ganham a revisão seguinte, com a descrição das alterações."""

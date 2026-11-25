@@ -302,7 +302,8 @@ class TelaInicialMixin:
                        atualizar=lambda fid, data, e=edificio: self.atualizar_detalhamento_da_folha(e, fid, data),
                        salvar=lambda fid, e=edificio: self.salvar_folha(e, fid),
                        criar_folhas=lambda folhas, e=edificio: self.criar_folhas_de_continuacao(e, folhas),
-                       sair_e_salvar=self.sair_e_salvar_folha)
+                       sair_e_salvar=self.sair_e_salvar_folha,
+                       escolher_detalhe=self.escolher_detalhe_tipico)
         aba.vista.abrirDocumento.connect(lambda doc_id, e=edificio: self.abrir_documento_do_projeto(e, doc_id))
         aba.vista.selecaoMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
         aba.vista.folhaMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
@@ -310,6 +311,15 @@ class TelaInicialMixin:
         self.abas_centrais.setTabToolTip(indice, f"{EDITOR_FOLHAS} • {folha.formato} • {folha.status}")
         self.abas_centrais.setCurrentIndex(indice)
         return aba
+
+    def escolher_detalhe_tipico(self):
+        """Pedido de 25/11/2026: a biblioteca de detalhes típicos do escritório para a folha (gancho dos testes);
+        devolve a lista dos escolhidos (vazia se nada)."""
+        from estructo_ui.janelas.detalhes_tipicos import JanelaDetalhesTipicos
+        janela = JanelaDetalhesTipicos(self.caminho_detalhes_tipicos(), None, pode_inserir=True, parent=self,
+                                       varios=True)
+        janela.exec()
+        return janela.escolhidos
 
     def sair_e_salvar_folha(self, aba) -> bool:
         """Pedido de 25/11/2026: «Sair e salvar» na folha grava o projeto (pede o arquivo se for o primeiro) e fecha a

@@ -102,6 +102,12 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
         if not planta and not any(v.folha_id == f.id for v in edificio.vistas_folha):
             resultado.avisos.append(f"{f.titulo}: folha vazia; puxe os detalhes antes de emitir.")
             continue
+        if not planta:                                   # pedido de 25/11/2026: conflito trava a emissão
+            from estructo.desenho import folha as fl
+            conflitos = fl.conflitos_da_folha(edificio, f, criterios)
+            if conflitos:
+                resultado.avisos.append(f"{f.titulo}: emissão travada até resolver: " + " ".join(conflitos))
+                continue
         gravou = False
         if planta:
             gravou = _emitir_planta(projeto, edificio, alvo, pasta, formatos, criterios, gravar_planta, resultado)

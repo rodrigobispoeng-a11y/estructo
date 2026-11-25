@@ -21,3 +21,14 @@ Testes: `tests/test_folha_navegacao_25_11.py` (novo) e `tests/test_folha_p7c.py`
 Capturas: `docs/capturas/emissao-*.png`.
 
 Pendências: validação visual do Rodrigo.
+
+## 03h35 UTC — segunda rodada (pedidos de 23h27–23h31 Cuiabá)
+- Alinhamento ao mover (`folha.alinhar`): bordas e centros dos desenhos vizinhos, a 8 px de tela; linhas auxiliares
+  tracejadas enquanto alinhado; ao soltar (arrastar, Mover, Copiar) o desenho fica na posição alinhada.
+- «Adicionar detalhe típico»: vários de uma vez na biblioteca (Ctrl/Shift, OK); cada um vira documento do projeto
+  e entra como detalhe da prancha: faixa livre do pé (área reservada, se houver), senão onde couber, senão do lado de
+  fora à direita do papel. Vista inteira fora do papel não sai no DXF, no PDF, na relação do aço nem na escala do
+  carimbo (`folha.vistas_impressas`).
+- Conflitos (`folha.conflitos_da_folha`): desenho fora da prancha, sobre outro desenho, sobre o carimbo, sobre área
+  reservada ou sobre a relação do aço. O detalhe fica todo em vermelho e a folha não salva, não «sai e salva», não
+  emite (Emitir pula com aviso; «Emitir escolhidas» da lista também). O típico inteiro fora do papel não é conflito.

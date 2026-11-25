@@ -24,7 +24,24 @@ from estructo_ui.desenho2d.vista import CanvasDesenho2D, VistaDesenho2D
 COR_PAPEL, COR_FORA = "#FFFFFF", "#D9DEDC"
 COR_MOLDURA, COR_CARIMBO, COR_RESERVA = "#000000", "#202D29", "#8A9590"
 COR_VISTA, COR_SELECAO, COR_DOC = "#28604D", "#2F80ED", "#1F2A26"
+COR_GUIA = "#E0457B"
+COR_CONFLITO = "#D11A1A"        # quadro da vista em conflito (fora, sobreposta ou no carimbo): trava salvar e emitir            # linhas auxiliares de alinhamento (pedido de 25/11/2026)
+TOLERANCIA_ALINHAR_PX = 8.0     # distância na tela em que o desenho movido encosta no alinhamento dos vizinhos
 ARRASTO_MINIMO_PX = 3.0
+
+
+def _pintar(item, cor: QColor) -> None:
+    """Todas as linhas, textos e preenchimentos do desenho na cor dada (o detalhe em conflito, em vermelho)."""
+    from PySide6.QtWidgets import QAbstractGraphicsShapeItem, QGraphicsLineItem
+    for filho in [item, *item.childItems()]:
+        if isinstance(filho, (QAbstractGraphicsShapeItem, QGraphicsLineItem)):
+            caneta = filho.pen()
+            caneta.setColor(cor)
+            filho.setPen(caneta)
+        if isinstance(filho, QAbstractGraphicsShapeItem) and filho.brush().style() != Qt.BrushStyle.NoBrush:
+            pincel = filho.brush()
+            pincel.setColor(cor)
+            filho.setBrush(pincel)
 
 
 class _CanvasFolha(CanvasDesenho2D):
@@ -149,6 +166,10 @@ class VistaFolha(VistaDesenho2D):
     def vistas(self) -> list:
         return fl.vistas_da_folha(self.edificio, self.folha_id)
 
+    def conflitos(self) -> list[str]:
+        """Pedido de 25/11/2026: o que trava salvar e emitir a folha (desenho fora, sobreposto ou no carimbo)."""
+        return fl.conflitos_da_folha(self.edificio, self.folha, self.criterios) if self.folha is not None else []
+
     def avisos(self) -> list[str]:
         return fl.problemas_da_folha(self.edificio, self.folha, self.criterios) if self.folha is not None else []
 
@@ -158,6 +179,7 @@ class VistaFolha(VistaDesenho2D):
 
     # --- desenho ----------------------------------------------------------------------------------------------------
     def redesenhar(self) -> None:
+        self._guias = []
         self.cena.clear()
         self.itens_vista = {}
         folha = self.folha
@@ -192,16 +214,18 @@ class VistaFolha(VistaDesenho2D):
                             COR_RESERVA if e.rotulo else COR_CARIMBO)
         self._desenhar_relacao(folha)
         docs = self._documentos()
+        em_conflito = fl.vistas_em_conflito(self.edificio, folha, self.criterios)
         for v in self.vistas():
             doc = docs.get(v.documento_id)
             caixa = fl.caixa_no_papel(v, doc) if doc is not None else None
             if caixa is None:
                 continue
-            self._desenhar_documento(v, doc)
+            self._desenhar_documento(v, doc, conflito=v.id in em_conflito)
             ret = QGraphicsRectItem(QRectF(caixa[0], caixa[1], caixa[2] - caixa[0], caixa[3] - caixa[1]))
             selecionada = v.id == self.selecionada
-            caneta = QPen(QColor(COR_SELECAO if selecionada else COR_VISTA), 0)
-            if not selecionada:
+            cor = COR_CONFLITO if v.id in em_conflito else (COR_SELECAO if selecionada else COR_VISTA)
+            caneta = QPen(QColor(cor), 0)
+            if not selecionada and v.id not in em_conflito:
                 caneta.setStyle(Qt.PenStyle.DotLine)
             ret.setPen(caneta)
             ret.setData(0, v.id)
@@ -238,7 +262,7 @@ class VistaFolha(VistaDesenho2D):
         self.cena.addItem(item)
         return item
 
-    def _desenhar_documento(self, v, doc) -> None:
+    def _desenhar_documento(self, v, doc, conflito: bool = False) -> None:
         """P.7c2: o desenho do documento como sai na folha (o DXF da vista, com textos, cotas, ferros, hachuras e
         tabelas, `desenho_vista`), levado ao papel: p_papel = posição + (p − origem) × 1000 / N. Sem o desenho do
         ezdxf (erro), as primitivas e os eixos dos ferros, como na P.7c1."""
@@ -264,6 +288,8 @@ class VistaFolha(VistaDesenho2D):
                 return
             item = QGraphicsPathItem(t.map(caminho))
             item.setPen(QPen(QColor(COR_DOC), 0))
+        if conflito:                        # pedido de 25/11/2026: o detalhe em conflito fica todo em vermelho
+            _pintar(item, QColor(COR_CONFLITO))
         if v.recorte:                       # o recorte limita o que aparece: um quadro que corta os filhos
             a, b = fl.para_papel(v, v.recorte[:2]), fl.para_papel(v, v.recorte[2:])
             quadro = QGraphicsRectItem(QRectF(QPointF(*a), QPointF(*b)).normalized())
@@ -327,13 +353,45 @@ class VistaFolha(VistaDesenho2D):
         vista, inicio, px = self._pressao
         if (QPointF(pixel) - px).manhattanLength() < ARRASTO_MINIMO_PX and self._deslocamento == (0.0, 0.0):
             return
-        dx, dy = ponto.x() - inicio.x(), ponto.y() - inicio.y()
+        dx, dy = self._alinhado(vista, ponto.x() - inicio.x(), ponto.y() - inicio.y())
         item = self.itens_vista.get(vista)
         if item is not None:
             item.setPos(dx, dy)                 # prévia: só o quadro anda até soltar
         self._deslocamento = (dx, dy)
 
+    # --- alinhamento ao mover (pedido de 25/11/2026) ------------------------------------------------------------------
+    def _alinhado(self, vista_id: str, dx: float, dy: float) -> tuple[float, float]:
+        """O deslocamento ajustado ao alinhamento dos outros desenhos (bordas e centros), com as linhas auxiliares
+        na tela enquanto alinhado."""
+        self._limpar_guias()
+        docs = self._documentos()
+        caixas = {v.id: fl.caixa_no_papel(v, docs[v.documento_id]) for v in self.vistas() if v.documento_id in docs}
+        r = caixas.get(vista_id)
+        if r is None:
+            return dx, dy
+        outros = [c for i, c in caixas.items() if c is not None and i != vista_id]
+        a = fl.alinhar((r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy), outros,
+                       TOLERANCIA_ALINHAR_PX / max(self.escala(), 1e-9))
+        caneta = QPen(QColor(COR_GUIA), 0)
+        caneta.setStyle(Qt.PenStyle.DashLine)
+        for x0, y0, x1, y1 in a.guias:
+            g = self.cena.addLine(x0, y0, x1, y1, caneta)
+            g.setZValue(20)
+            self._guias.append(g)
+        return dx + a.dx, dy + a.dy
+
+    def _limpar_guias(self) -> None:
+        for g in getattr(self, "_guias", []):
+            if g.scene() is self.cena:
+                self.cena.removeItem(g)
+        self._guias = []
+
+    def guias(self) -> list:
+        """As linhas auxiliares à mostra (x0, y0, x1, y1)."""
+        return [(g.line().x1(), g.line().y1(), g.line().x2(), g.line().y2()) for g in getattr(self, "_guias", [])]
+
     def soltar(self, ponto: QPointF) -> None:
+        self._limpar_guias()
         pressao, self._pressao = self._pressao, None
         dx, dy = self._deslocamento
         self._deslocamento = (0.0, 0.0)
@@ -387,9 +445,10 @@ class VistaFolha(VistaDesenho2D):
 
     def seguir(self, ponto: QPointF) -> None:
         vista, base, _ = self._movimento
+        dx, dy = self._alinhado(vista, ponto.x() - base.x(), ponto.y() - base.y())
         item = self.itens_vista.get(vista)
         if item is not None:
-            item.setPos(ponto.x() - base.x(), ponto.y() - base.y())
+            item.setPos(dx, dy)
 
     def cancelar_movimento(self) -> None:
         self._movimento = None
@@ -398,9 +457,11 @@ class VistaFolha(VistaDesenho2D):
 
     def colocar(self, ponto: QPointF) -> bool:
         vista, base, copiar = self._movimento
+        dx, dy = self._alinhado(vista, ponto.x() - base.x(), ponto.y() - base.y())
+        self._limpar_guias()
         self._movimento = None
         self.canvas.viewport().unsetCursor()
-        dx, dy = round(ponto.x() - base.x(), 1), round(ponto.y() - base.y(), 1)
+        dx, dy = round(dx, 1), round(dy, 1)
         if not copiar:
             return self.mover(vista, dx, dy)
         import copy as _copy
@@ -433,13 +494,15 @@ class AbaFolha(QWidget):
     """Aba do editor de folhas: barra (inserir documento, escala da vista, Enquadrar, avisos) e a folha."""
 
     def __init__(self, projeto, edificio, folha_id: str, executar, parent=None, atualizar=None,
-                 salvar=None, criar_folhas=None, sair_e_salvar=None) -> None:
+                 salvar=None, criar_folhas=None, sair_e_salvar=None, escolher_detalhe=None) -> None:
         super().__init__(parent)
         self.setObjectName("abaFolha")
         self.folha_id = folha_id
         # pedido de 25/11/2026: «Sair e salvar» grava o projeto e fecha a aba; `sair_e_salvar(aba) -> bool` é da
         # janela principal (sem ela, o botão fica escondido)
         self._sair_e_salvar = sair_e_salvar
+        # pedido de 25/11/2026: `escolher_detalhe() -> DetalheTipico | None` abre a biblioteca do escritório
+        self._escolher_detalhe = escolher_detalhe
         # «Puxar detalhes» com as folhas de continuação: `criar_folhas(folhas) -> bool` põe as folhas novas na lista
         # de emissão (a janela principal, no desfazer das configurações); sem ela, entram direto no edifício
         self._criar_folhas = criar_folhas
@@ -483,6 +546,12 @@ class AbaFolha(QWidget):
         self.redistribuir.setToolTip("Reorganiza os desenhos que estão na folha pela regra da montagem automática "
                                      "(por exemplo, depois de excluir um detalhe)")
         linha.addWidget(self.redistribuir)
+        self.botao_tipico = QPushButton("Adicionar detalhe típico")
+        self.botao_tipico.setObjectName("adicionarDetalheTipico")
+        self.botao_tipico.setToolTip("Escolhe um detalhe da biblioteca de detalhes típicos e o põe na folha, na área "
+                                     "reservada aos detalhes típicos (pé da folha) quando couber")
+        self.botao_tipico.setVisible(escolher_detalhe is not None)
+        linha.addWidget(self.botao_tipico)
         linha.addSpacing(16)
         linha.addWidget(QLabel("Escala da vista 1:"))
         self.escala = QComboBox()
@@ -522,6 +591,7 @@ class AbaFolha(QWidget):
         self.montar.clicked.connect(self.montar_automaticamente)
         self.puxar.clicked.connect(self._pedir_detalhes)
         self.redistribuir.clicked.connect(lambda: self.redistribuir_folha())
+        self.botao_tipico.clicked.connect(lambda: self.adicionar_detalhe_tipico())
         self.botao_salvar.clicked.connect(lambda: self.salvar_folha())
         self.botao_sair.clicked.connect(lambda: self.sair_e_salvar())
         enquadrar.clicked.connect(self.vista.enquadrar)
@@ -581,6 +651,9 @@ class AbaFolha(QWidget):
             self.documentos.setCurrentIndex(self.documentos.findData(atual))
         self.inserir.setEnabled(self.documentos.count() > 0)
         avisos = vista.avisos()
+        conflitos = vista.conflitos()
+        if conflitos:
+            avisos = ["Emissão travada até resolver os conflitos (em vermelho): " + " ".join(conflitos)] + avisos
         self.avisos.setText("  •  ".join(avisos))
         self.avisos.setVisible(bool(avisos))
 
@@ -623,6 +696,37 @@ class AbaFolha(QWidget):
             avisos.append("Nenhum documento novo para montar: todos já estão em alguma folha.")
         if avisos:
             self.avisos.setText("  •  ".join(avisos + self.vista.avisos()))
+            self.avisos.setVisible(True)
+        return ok
+
+    def adicionar_detalhe_tipico(self, detalhes=None) -> bool:
+        """Pedido de 25/11/2026: os detalhes típicos escolhidos na biblioteca (vários de uma vez) entram na folha como
+        detalhes da prancha: na faixa livre do pé; senão, onde couber; senão, do lado de fora do papel (não saem na
+        emissão). Um Ctrl+Z desfaz tudo."""
+        from estructo.modelo.comandos import ComandoRecusado
+        if detalhes is None and self._escolher_detalhe is not None:
+            detalhes = self._escolher_detalhe()
+        if detalhes is not None and not isinstance(detalhes, (list, tuple)):
+            detalhes = [detalhes]
+        if not detalhes:
+            return False
+        try:
+            dif, fora = fl.adicionar_detalhes_tipicos(self.vista.edificio, self.folha_id, detalhes,
+                                                      self.vista.criterios)
+        except ComandoRecusado as recusa:
+            self.avisos.setText(f"Não foi possível: {recusa}")
+            self.avisos.setVisible(True)
+            return False
+        ok = bool(self.vista.executar(dif))
+        self.vista.redesenhar()
+        self._atualizar()
+        novas = [e.id for e in dif.criados if e.tipo == "VistaFolha"]
+        if ok and novas:
+            self.vista.selecionar_vista(novas[-1])
+        if ok and fora:
+            nomes = {e.id: getattr(e.objeto, "nome", "") for e in dif.criados}
+            self.avisos.setText("Sem lugar na folha, ficaram do lado de fora (à direita) e não saem na emissão: "
+                                + ", ".join(nomes.get(i, i) for i in fora) + ".  •  " + self.avisos.text())
             self.avisos.setVisible(True)
         return ok
 
@@ -693,6 +797,8 @@ class AbaFolha(QWidget):
             self.avisos.setText("A folha está vazia: puxe os detalhes antes de salvar.")
             self.avisos.setVisible(True)
             return False
+        if not self._sem_conflitos("salvar"):
+            return False
         ok = bool(self._gravar_salvar(self.folha_id)) if self._gravar_salvar is not None else salvar_folha(folha)
         self._atualizar()
         if ok:
@@ -702,7 +808,19 @@ class AbaFolha(QWidget):
 
     def sair_e_salvar(self) -> bool:
         """Pedido de 25/11/2026: grava o projeto e fecha a aba da folha (cancelado o arquivo, a folha fica aberta)."""
+        if not self._sem_conflitos("sair e salvar"):
+            return False
         return bool(self._sair_e_salvar(self)) if self._sair_e_salvar is not None else False
+
+    def _sem_conflitos(self, acao: str) -> bool:
+        """Pedido de 25/11/2026: com desenho fora da prancha, sobreposto ou no carimbo, a folha não salva nem emite
+        até o conflito ser resolvido; o aviso diz qual."""
+        conflitos = self.vista.conflitos()
+        if not conflitos:
+            return True
+        self.avisos.setText(f"Não é possível {acao}: resolva os conflitos da folha (em vermelho). " + " ".join(conflitos))
+        self.avisos.setVisible(True)
+        return False
 
     def _pedir_arquivo(self, formato: str) -> None:
         from PySide6.QtWidgets import QFileDialog

@@ -32,7 +32,7 @@ def aba(qtbot):
     a.resize(1200, 800)
     a.show()
     qtbot.waitExposed(a)
-    a.hist, a.s1, a.ed = hist, s1, ed
+    a.hist, a.s1, a.ed, a.projeto_teste = hist, s1, ed, projeto
     return a
 
 
@@ -166,3 +166,123 @@ def test_secao_com_hachura_cheia_mostra_as_barras(qtbot, monkeypatch):
     escuros = [imagem.pixelColor(x, y).lightness() < 80 for x in (100,) for y in (100, 300)]
     assert any(escuros), "a barra ficou embaixo da hachura"
     assert imagem.pixelColor(100, 200).lightness() > 200               # a hachura em si continua clara
+
+
+# --- alinhamento ao mover e detalhe típico (pedidos de 25/11/2026, 23h27 Cuiabá) ----------------------------------
+def test_alinhar_bordas_e_centros():
+    """Cálculo manual. Vizinho V = (100, 3, 150, 23) mm; tolerância 5 mm.
+    - R = (0, 0, 40, 20), à esquerda de V: base 0 contra base 3 (3 mm), centro 10 contra 13 (3), topo 20 contra 23
+      (3); vale o primeiro par mais próximo, base com base: dy = +3; em x nenhum par a 5 mm (0/20/40 contra
+      100/125/150): dx = 0. Guia horizontal em y = 3, de x = 0 a 150.
+    - R = (98, 40, 138, 60), acima de V: esquerda 98 contra 100 (2 mm): dx = +2; guia vertical em x = 100, de y = 3
+      a 60. Em y nada a 5 mm (40/50/60 contra 3/13/23).
+    - Longe de tudo (dx, dy) = (0, 0) e nenhuma guia."""
+    viz = [(100.0, 3.0, 150.0, 23.0)]
+    a = fl.alinhar((0.0, 0.0, 40.0, 20.0), viz, 5.0)
+    assert (a.dx, a.dy) == pytest.approx((0.0, 3.0)) and a.guias == [pytest.approx((0.0, 3.0, 150.0, 3.0))]
+    b = fl.alinhar((98.0, 40.0, 138.0, 60.0), viz, 5.0)
+    assert (b.dx, b.dy) == pytest.approx((2.0, 0.0)) and b.guias == [pytest.approx((100.0, 3.0, 100.0, 60.0))]
+    c = fl.alinhar((300.0, 300.0, 340.0, 320.0), viz, 5.0)
+    assert (c.dx, c.dy, c.guias) == (0.0, 0.0, [])
+
+
+def test_arrastar_encosta_no_alinhamento_e_mostra_a_guia(aba):
+    """S1 (40 × 20 mm) em (35, 554) e S2 inserida à direita em (95, 554). Arrastar S2 3 mm para baixo e 100 mm para
+    baixo... só 3 mm: base 551 contra 554 da S1 (3 mm, dentro dos 8 px da tela) volta a 554; ao soltar fica em
+    (95, 554) com a guia sumindo."""
+    vista = aba.vista
+    aba.hist.executar(fl.documento_no_projeto(aba.ed, _doc("S2")))
+    aba._atualizar()
+    assert aba.montar_automaticamente()
+    nomes = {d.id: d.nome for d in aba.ed.documentos}
+    s2 = next(v for v in vista.vistas() if nomes[v.documento_id] == "S2")
+    assert s2.posicao == pytest.approx((95.0, 554.0))
+    vista.enquadrar()
+    tol = 8.0 / vista.escala()
+    assert tol > 3.0                                   # a tela da folha A1 inteira: 8 px valem mais de 3 mm
+    vista.pressionar(QPointF(105.0, 564.0), QPointF(100, 100))
+    vista.arrastar_vista(QPointF(135.0, 561.0), QPointF(160, 106))     # 30 mm à direita, 3 mm para baixo
+    assert vista.guias()                                               # linha auxiliar na tela
+    vista.soltar(QPointF(135.0, 561.0))
+    s2 = next(v for v in vista.vistas() if v.id == s2.id)
+    assert s2.posicao[1] == pytest.approx(554.0) and not vista.guias()
+
+
+def test_adicionar_detalhe_tipico_no_pe_da_folha(aba):
+    """Detalhe típico de 2 × 1 m a 1:20 = 100 × 50 mm. Folha A1 de armação sem área reservada aos típicos: moldura
+    (25, 10, 831, 584), afastamento 10 mm; o primeiro lugar de baixo para cima, da esquerda para a direita, é
+    (35, 20), longe do carimbo (canto direito). Entra como vista comum (um documento novo do projeto, tipo
+    detalhe_tipico), escolhida; um Ctrl+Z tira a vista e o documento."""
+    from estructo.desenho import detalhes_tipicos as dt
+    tipico = dt.DetalheTipico(nome="Gancho típico", escala=20,
+                              primitivas=[dt.Primitiva("Linha", [(0.0, 0.0), (2.0, 1.0)])])
+    p = fl.papel_da_folha(aba.vista.folha, aba.vista.criterios)
+    assert "detalhes_tipicos" not in (p.reservas or {}) and p.moldura == (25.0, 10.0, 831.0, 584.0)
+    n_docs = len(aba.ed.documentos)
+    assert aba.adicionar_detalhe_tipico(tipico)
+    doc = aba.ed.documentos[-1]
+    assert doc.tipo == "detalhe_tipico" and doc.nome == "Gancho típico" and doc.id != tipico.id
+    v = next(x for x in aba.vista.vistas() if x.documento_id == doc.id)
+    caixa = fl.caixa_no_papel(v, doc)
+    assert caixa == pytest.approx((35.0, 20.0, 135.0, 70.0)) and aba.vista.selecionada == v.id
+    assert aba.adicionar_detalhe_tipico(tipico)                       # o mesmo detalhe de novo: outra cópia
+    assert len(aba.ed.documentos) == n_docs + 2
+    aba.hist.desfazer()
+    aba.hist.desfazer()
+    assert len(aba.ed.documentos) == n_docs and not any(x.documento_id == doc.id for x in aba.ed.vistas_folha)
+
+
+def test_detalhe_tipico_na_area_reservada():
+    """Com a área reservada aos típicos no pé (critério ligado), ele entra no canto dela: (x0 + 10, y0 + 10)."""
+    import dataclasses
+
+    from estructo.desenho import detalhes_tipicos as dt
+    from estructo.modelo.pranchas import CriteriosPranchas
+    projeto, ed, folha, hist, s1, executar = _montar()
+    c = dataclasses.replace(CriteriosPranchas(), reservar_detalhes_tipicos=True,
+                            altura_detalhes_tipicos_armaduras=100.0, altura_detalhes_tipicos=100.0)
+    area = fl.papel_da_folha(folha, c).reservas["detalhes_tipicos"]
+    tipico = dt.DetalheTipico(nome="T", escala=20, primitivas=[dt.Primitiva("Linha", [(0.0, 0.0), (2.0, 1.0)])])
+    hist.executar(fl.adicionar_detalhe_tipico(ed, folha.id, tipico, c))
+    v = ed.vistas_folha[-1]
+    r = fl.caixa_no_papel(v, ed.documentos[-1])
+    assert (r[0], r[1]) == pytest.approx((area[0] + 10.0, area[1] + 10.0))
+    assert not any("detalhes típicos" in a for a in fl.problemas_da_folha(ed, folha, c))
+
+
+def test_detalhes_tipicos_varios_com_fora_da_folha():
+    """Folha A4 de armação (297 × 210 mm). Detalhe de 2 × 1 m a 1:20 = 100 × 50 mm. A área útil (moldura menos o
+    carimbo e o afastamento) dá lugar a poucos; os que sobram ficam do lado de fora, à direita do papel
+    (x = 297 + 20 = 317), não saem nas vistas impressas e não são conflito."""
+    from estructo.desenho import detalhes_tipicos as dt
+    projeto, ed, folha, hist, s1, executar = _montar()
+    folha.formato = "A4"
+    tipicos = [dt.DetalheTipico(nome=f"T{k}", escala=20, primitivas=[dt.Primitiva("Linha", [(0.0, 0.0), (2.0, 1.0)])])
+               for k in range(8)]
+    dif, fora = fl.adicionar_detalhes_tipicos(ed, folha.id, tipicos)
+    hist.executar(dif)
+    assert fora and len(ed.documentos) == 1 + 8
+    docs = {d.id: d for d in ed.documentos}
+    fora_vistas = fl.fora_do_papel(ed, folha)
+    assert {v.documento_id for v in fora_vistas} == set(fora)
+    assert all(fl.caixa_no_papel(v, docs[v.documento_id])[0] == pytest.approx(317.0) for v in fora_vistas)
+    assert not {v.id for v in fora_vistas} & {v.id for v in fl.vistas_impressas(ed, folha)}
+    assert fl.conflitos_da_folha(ed, folha) == []                    # fora do papel não trava; dentro, sem sobrepor
+
+
+def test_conflito_trava_salvar_e_emitir(aba, tmp_path):
+    """S1 inserida em (35, 554); arrastada para cima do carimbo / fora da prancha / sobre a S2: a folha mostra o
+    conflito em vermelho, não salva e a emissão pula a folha. Tirando o conflito, salva."""
+    from estructo.desenho import emitir as emt
+    vista = aba.vista
+    assert aba.inserir_documento()
+    v = vista.vistas()[0]
+    assert vista.mover(v.id, 900.0, 0.0)                              # fora da prancha (à direita do papel)
+    assert vista.conflitos() and "fora da prancha" in vista.conflitos()[0]
+    assert v.id in fl.vistas_em_conflito(aba.ed, vista.folha)
+    assert not aba.salvar_folha() and "resolva os conflitos" in aba.avisos.text()
+    r = emt.emitir(aba.projeto_teste, aba.ed, [vista.folha.id], tmp_path, "25/11/2026")
+    assert not r.arquivos and any("travada" in a for a in r.avisos)
+    aba.hist.desfazer()
+    vista.redesenhar()
+    assert vista.conflitos() == [] and aba.salvar_folha()

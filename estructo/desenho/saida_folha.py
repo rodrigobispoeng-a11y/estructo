@@ -492,7 +492,8 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None, escala:
                                                                          "style": ESTILO_ROMANS})
             e.set_placement(t.pontos[0], align=TextEntityAlignment.CENTER)
     docs = {d.id: d for d in edificio.documentos}
-    for k, v in enumerate(fl.vistas_da_folha(edificio, folha.id), 1):
+    # 25/11/2026: a vista inteira do lado de fora do papel não sai (o detalhe típico que não coube)
+    for k, v in enumerate(fl.vistas_impressas(edificio, folha, criterios), 1):
         doc = docs.get(v.documento_id)
         if doc is None:
             continue

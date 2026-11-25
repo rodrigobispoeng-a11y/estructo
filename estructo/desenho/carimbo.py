@@ -112,8 +112,8 @@ def _fck(edificio, folha, pavimento) -> float:
 
 
 def _escala(edificio, folha) -> str:
-    from estructo.desenho.folha import vistas_da_folha
-    escalas = {v.escala for v in vistas_da_folha(edificio, folha.id)}
+    from estructo.desenho.folha import vistas_impressas
+    escalas = {v.escala for v in vistas_impressas(edificio, folha)}     # a vista fora do papel não conta (25/11)
     if not escalas:
         return "—"
     return f"1:{escalas.pop()}" if len(escalas) == 1 else "INDICADA"

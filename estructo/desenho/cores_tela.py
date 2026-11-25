@@ -38,7 +38,7 @@ def aci_na_tela(tipo_aplicacao: str, nome_nivel: str, objeto: str, texto: str = 
     textos do ferro: `cores_do_ferro`)."""
     n = (nome_nivel or "").strip().lower()
     tipo = (tipo_aplicacao or "").lower()
-    if "igualado" in n:
+    if "igualado" in n or "fora do projeto" in n:
         return VERMELHO                                 # a tarja «Elemento IGUALADO» (21/11/2026)
     if objeto == "hachura":
         if tipo == "muro" and _tem(n, "terreno", "aterro"):

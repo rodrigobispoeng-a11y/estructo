@@ -32,6 +32,7 @@ def aba(qtbot):
     a.resize(1200, 800)
     a.show()
     qtbot.waitExposed(a)
+    a.vista.confirmar_exclusao = lambda _texto: True
     a.hist, a.s1, a.ed, a.projeto_teste = hist, s1, ed, projeto
     return a
 
@@ -129,6 +130,7 @@ def test_delete_e_sair_e_salvar_na_janela(qtbot, tmp_path, monkeypatch):
     j.definir_projeto(projeto)
     aba = j.abrir_folha(ed.id, ed.folhas[0].id)
     assert isinstance(aba, AbaFolha) and aba.botao_sair.isVisibleTo(aba)
+    aba.vista.confirmar_exclusao = lambda _texto: True
     assert aba.inserir_documento() and len(ed.vistas_folha) == 1
     assert j.apagar_selecao() and ed.vistas_folha == []                # Delete com o detalhe escolhido
     j.pilha_desfazer.undo()
@@ -286,3 +288,34 @@ def test_conflito_trava_salvar_e_emitir(aba, tmp_path):
     aba.hist.desfazer()
     vista.redesenhar()
     assert vista.conflitos() == [] and aba.salvar_folha()
+
+
+
+def test_excluir_pede_confirmacao_e_poe_a_tarja(aba):
+    """Pedido de 25/11/2026: excluir o detalhe da folha pede confirmação (sem ela, nada muda); confirmado, o detalhe de
+    armadura que ficou sem folha ganha a tarja «Desenho fora do projeto» (nível 248, que não vai à folha), a montagem
+    automática não o traz de volta e um Ctrl+Z desfaz a exclusão e a tarja juntas. Inserido de novo, a tarja sai."""
+    from estructo.desenho import montagem as mt
+    from estructo.desenho import tarja_igualado as tj
+    vista = aba.vista
+    assert aba.inserir_documento()
+    perguntas = []
+    vista.confirmar_exclusao = lambda texto: perguntas.append(texto) or False
+    assert not vista.apagar_selecionada() and len(vista.vistas()) == 1          # cancelado
+    assert "FORA DA EMISSÃO" in perguntas[0]
+    vista.confirmar_exclusao = lambda _texto: True
+    assert vista.apagar_selecionada() and not vista.vistas()
+    doc = next(d for d in aba.ed.documentos if d.id == aba.s1.id)
+    assert tj.fora_do_projeto(doc)
+    assert any(o.anotacao is not None and o.anotacao.texto == tj.TEXTO_FORA for o in doc.objetos)
+    assert all(o.nivel != tj.N_TARJA_FORA for o in fl.na_folha(doc).objetos)
+    assert mt.montar(aba.ed, [vista.folha.id]).diferenca.vazia                   # não volta sozinho
+    aba.hist.desfazer()
+    doc = next(d for d in aba.ed.documentos if d.id == aba.s1.id)
+    assert len(vista.vistas()) == 1 and not tj.fora_do_projeto(doc)
+    vista.selecionar_vista(vista.vistas()[0].id)
+    assert vista.apagar_selecionada() and tj.fora_do_projeto(next(d for d in aba.ed.documentos if d.id == aba.s1.id))
+    assert aba.inserir_documento()                                              # de volta à folha: sem tarja
+    doc = next(d for d in aba.ed.documentos if d.id == aba.s1.id)
+    assert not tj.fora_do_projeto(doc)
+    assert fl.caixa_no_papel(vista.vistas()[0], doc) == pytest.approx((35.0, 554.0, 75.0, 574.0))

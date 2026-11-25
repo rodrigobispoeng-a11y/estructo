@@ -126,8 +126,10 @@ def na_folha(doc, criterios=None):
     c = criterios or CriteriosPranchas()
     tirar_tabela = not c.relacao_por_elemento
     tirar_notas = not c.notas_dos_detalhes
+    from estructo.desenho.tarja_igualado import N_TARJA_FORA     # a tarja «Desenho fora do projeto» nunca vai à folha
     objetos = [o for o in getattr(doc, "objetos", [])
-               if not (tirar_tabela and o.tabela is not None) and not (tirar_notas and _nivel_de_notas(doc, o.nivel))]
+               if not (tirar_tabela and o.tabela is not None) and not (tirar_notas and _nivel_de_notas(doc, o.nivel))
+               and o.nivel != N_TARJA_FORA]
     if len(objetos) == len(getattr(doc, "objetos", [])):
         return doc
     saida = copy.copy(doc)
@@ -336,7 +338,7 @@ def inserir_vista(edificio, folha_id: str, documento_id: str, escala: int | None
             raise cm.ComandoRecusado(f"{doc.nome} a 1:{escala} não cabe na folha {folha.titulo}")
     vista = VistaFolha(folha_id, documento_id, escala, (float(posicao[0]), float(posicao[1])), origem,
                        nome=f"{doc.nome} 1:{escala}")
-    return cm.criar(edificio, vista)
+    return _sem_tarja_fora(edificio, documento_id, cm.criar(edificio, vista))
 
 
 def mover_vista(edificio, vista_id: str, dx: float, dy: float):
@@ -362,9 +364,41 @@ def alterar_vista(edificio, vista_id: str, **campos):
     return cm.alterar(edificio, vista_id, **campos)
 
 
-def apagar_vista(edificio, vista_id: str):
+def apagar_vista(edificio, vista_id: str, fora_do_projeto: bool = True):
+    """Tira a vista da folha. Pedido de 25/11/2026: o detalhe de armadura que fica sem nenhuma vista (fora da
+    emissão, confirmado pelo usuário) ganha a tarja «Desenho fora do projeto», na mesma diferença (um Ctrl+Z volta
+    os dois). O detalhe típico, que é só uma cópia da biblioteca, não ganha tarja."""
+    import copy
+
+    from estructo.desenho import tarja_igualado as tj
     from estructo.modelo import comandos as cm
-    return cm.apagar(edificio, [vista_id])
+    dif = cm.apagar(edificio, [vista_id])
+    v = cm.localizar(edificio, vista_id)[3]
+    doc = next((d for d in edificio.documentos if d.id == v.documento_id), None)
+    outras = [x for x in edificio.vistas_folha if x.documento_id == v.documento_id and x.id != vista_id]
+    if not fora_do_projeto or doc is None or outras or doc.tipo == "detalhe_tipico" or tj.fora_do_projeto(doc):
+        return dif
+    novo = copy.deepcopy(doc)
+    if not tj.tarjar_fora(novo):
+        return dif
+    marca = cm.alterar(edificio, doc.id, niveis=novo.niveis, objetos=novo.objetos)
+    return cm.Diferenca(f"Tirar {v.nome or 'a vista'} da folha (desenho fora do projeto)", edificio.id,
+                        alterados=marca.alterados, apagados=dif.apagados)
+
+
+def _sem_tarja_fora(edificio, documento_id: str, dif):
+    """A vista nova do documento que estava fora do projeto: a tarja sai na mesma diferença (25/11/2026)."""
+    import copy
+
+    from estructo.desenho import tarja_igualado as tj
+    from estructo.modelo import comandos as cm
+    doc = next((d for d in edificio.documentos if d.id == documento_id), None)
+    if doc is None or not tj.fora_do_projeto(doc):
+        return dif
+    novo = copy.deepcopy(doc)
+    tj.tirar_tarja_fora(novo)
+    tira = cm.alterar(edificio, doc.id, niveis=novo.niveis, objetos=novo.objetos)
+    return cm.Diferenca(dif.descricao, edificio.id, criados=dif.criados, alterados=tira.alterados)
 
 
 

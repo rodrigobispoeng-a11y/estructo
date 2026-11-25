@@ -41,6 +41,7 @@ def aba(qtbot):
     qtbot.addWidget(a)
     a.resize(1200, 800)
     a.show()
+    a.vista.confirmar_exclusao = lambda _texto: True     # 25/11/2026: a exclusão pede confirmação
     a.hist, a.s1, a.ed = hist, s1, ed
     return a
 

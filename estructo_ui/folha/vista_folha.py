@@ -480,8 +480,34 @@ class VistaFolha(VistaDesenho2D):
             self.selecionar_vista(nova.id)
         return ok
 
+    def confirmar_exclusao(self, texto: str) -> bool:
+        """Gancho dos testes: a pergunta de confirmação da exclusão (pedido de 25/11/2026)."""
+        from PySide6.QtWidgets import QMessageBox
+        caixa = QMessageBox(QMessageBox.Icon.Warning, "Excluir da folha", texto,
+                            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self)
+        caixa.setObjectName("caixaExcluirDaFolha")
+        caixa.button(QMessageBox.StandardButton.Yes).setText("Excluir e deixar fora da emissão")
+        caixa.button(QMessageBox.StandardButton.No).setText("Cancelar")
+        caixa.setDefaultButton(QMessageBox.StandardButton.No)
+        return caixa.exec() == QMessageBox.StandardButton.Yes
+
     def apagar_selecionada(self) -> bool:
+        """Delete ou «Excluir»: pede confirmação (pedido de 25/11/2026), porque o detalhe sai da emissão; o de
+        armadura que fica sem folha ganha a tarja «Desenho fora do projeto»."""
         if not self.selecionada:
+            return False
+        v = next((x for x in self.vistas() if x.id == self.selecionada), None)
+        doc = self._documentos().get(v.documento_id) if v is not None else None
+        nome = (v.nome if v is not None else "") or "o desenho"
+        outras = [x for x in self.edificio.vistas_folha
+                  if v is not None and x.documento_id == v.documento_id and x.id != v.id]
+        if doc is not None and doc.tipo != "detalhe_tipico" and not outras:
+            texto = (f"«{nome}» vai sair desta folha e ficar FORA DA EMISSÃO: não está em nenhuma outra folha.\n\n"
+                     "O desenho continua no projeto com a tarja «Desenho fora do projeto» até voltar para uma folha.\n\n"
+                     "Confirma que é intencional?")
+        else:
+            texto = f"Tirar «{nome}» desta folha?"
+        if not self.confirmar_exclusao(texto):
             return False
         ok = self.executar(fl.apagar_vista(self.edificio, self.selecionada))
         if ok:

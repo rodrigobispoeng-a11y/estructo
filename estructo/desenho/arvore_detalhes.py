@@ -32,6 +32,7 @@ class Detalhe:
     em_folha: bool          # já tem vista em alguma folha
     verificacao: str = "Gerada"     # P.7j: o estado do ciclo de verificação do documento
     desatualizado: bool = False     # P.15a: editado ou verificado que o cálculo refeito daria diferente
+    fora_do_projeto: bool = False   # 25/11/2026: tirado da folha de propósito (tarja «Desenho fora do projeto»)
 
 
 # Eng. Rodrigo (23/11/2026): os detalhes de armadura de arrimos e contenções ficam SEMPRE na pasta Contenções, qualquer que
@@ -74,7 +75,8 @@ def detalhes_da_pasta(edificio, pasta: str, pavimento_id: str = "") -> list[Deta
             continue
         tipo = TIPOS_DOCUMENTO.get(d.tipo, ("", d.tipo))[1]
         saida.append(Detalhe(d.id, d.nome or "(sem nome)", f"{tipo} • 1:{d.escala}", nomes.get(d.pavimento_id, ""),
-                             d.id in com_vista, d.verificacao, d.desatualizado))
+                             d.id in com_vista, d.verificacao, d.desatualizado,
+                             d.nivel(248) is not None))
     return sorted(saida, key=lambda x: (chave_natural(x.nome), x.documento_id))
 
 
@@ -101,7 +103,8 @@ def detalhes_para_puxar(edificio, pavimento_id=TODOS, pasta=TODOS, so_livres: bo
         tipo = TIPOS_DOCUMENTO.get(d.tipo, ("", d.tipo))[1]
         saida.append((ordem_pav.get(pav, len(ordem_pav)), categoria, chave_natural(d.nome), d.id,
                       Detalhe(d.id, d.nome or "(sem nome)", f"{tipo} • 1:{d.escala}", nomes.get(pav, ""),
-                              d.id in com_vista, d.verificacao, d.desatualizado)))
+                              d.id in com_vista, d.verificacao, d.desatualizado,
+                             d.nivel(248) is not None)))
     saida.sort(key=lambda x: x[:4])
     return [x[-1] for x in saida]
 

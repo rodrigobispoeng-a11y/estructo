@@ -78,6 +78,7 @@ ESTADOS = {
     "detalhe_desatualizado": ("⚠", "Desatualizado: o cálculo refeito daria outro desenho; o detalhe editado ou "
                                    "verificado não foi sobrescrito"),
     "editado": ("✎", "Editado à mão depois do processamento"),
+    "fora_do_projeto": ("⛔", "Desenho fora do projeto: tirado da folha de propósito, não sai na emissão"),
     "sem_calculo": ("○", "Sem processamento"),
     # P.7j (DOC-17, DOC-22): o detalhe verificado (símbolo verde, cadeado na miniatura) e o que mudou depois disso
     "verificado": ("✓", "Verificado e detalhado: cadeado contra edição acidental"),
@@ -241,6 +242,9 @@ def produto_do_detalhe(detalhe, local: str) -> Produto:
     estado = ESTADO_DO_DETALHE.get(getattr(detalhe, "verificacao", ""), "editado")
     if getattr(detalhe, "desatualizado", False):     # P.15a: o cálculo refeito daria outro desenho (não sobrescrito)
         estado = "detalhe_desatualizado"
+    if getattr(detalhe, "fora_do_projeto", False):   # 25/11/2026: tirado da folha de propósito
+        estado = "fora_do_projeto"
+        descricao += " • fora do projeto"
     return Produto(detalhe.nome, descricao, Alvo(detalhe.nome, local, EDITOR_ARMADURAS, 6, "documento",
                                                  detalhe.documento_id), estado)
 

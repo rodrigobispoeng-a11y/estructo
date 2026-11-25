@@ -32,3 +32,9 @@ Pendências: validação visual do Rodrigo.
 - Conflitos (`folha.conflitos_da_folha`): desenho fora da prancha, sobre outro desenho, sobre o carimbo, sobre área
   reservada ou sobre a relação do aço. O detalhe fica todo em vermelho e a folha não salva, não «sai e salva», não
   emite (Emitir pula com aviso; «Emitir escolhidas» da lista também). O típico inteiro fora do papel não é conflito.
+
+## 03h45 UTC — exclusão com confirmação e tarja «Desenho fora do projeto»
+- Delete/Excluir na folha pede confirmação; o detalhe de armadura que fica sem nenhuma folha ganha a tarja diagonal
+  vermelha «Desenho fora do projeto» (nível 248, mesma geometria da tarja IGUALADO), na mesma diferença da exclusão.
+- A tarja nunca vai à folha (`na_folha`), a montagem automática não traz o desenho de volta, a árvore mostra ⛔ «fora
+  do projeto»; inserir o desenho numa folha de novo tira a tarja.

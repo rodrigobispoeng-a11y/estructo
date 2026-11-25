@@ -599,10 +599,12 @@ def estender(doc: dd.DocumentoDesenho, ids: Iterable[str], caixa, dx: float, dy:
     return _alterar(doc, "Estender", _escolhidos(doc, ids), lambda o: _transformar(o, prim, anot, anda))
 
 
-def _mover_vertice_so(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto, alinhado: bool = False) -> DiferencaDocumento:
+def _mover_vertice_so(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto, alinhado: bool = False,
+                      cobrimento: bool = True) -> DiferencaDocumento:
     """Grip de vértice: o ponto `indice` do objeto vai para `ponto`. No círculo e no arco o único ponto é o centro.
     `alinhado` (o editor de armaduras, 22/11/2026): o ferro estica ou encurta na própria direção
-    (`ferro_desenho.mover_grip_alinhado`)."""
+    (`ferro_desenho.mover_grip_alinhado`). `cobrimento=False`: a ponta não encaixa no cobrimento da borda perto
+    («Mover ponta com traspasse», 24/11/2026: a ponta vai exatamente ao ponto mais o traspasse)."""
     (_, obj), = _escolhidos(doc, [ident])
     _sem_ancoras(obj)
     if obj.tabela is not None:                 # P.3g2: um grip só, a origem
@@ -621,7 +623,7 @@ def _mover_vertice_so(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto, 
             raise ComandoRecusado(f"o objeto não tem o vértice {indice}")
         depois = copy.deepcopy(obj)
         (fdz.mover_grip_alinhado if alinhado else fdz.mover_grip)(depois.ferro, indice, ponto)
-        if alinhado and 0 <= indice < len(obj.ferro.pontos):      # a ponta perto de uma borda para no cobrimento
+        if alinhado and cobrimento and 0 <= indice < len(obj.ferro.pontos):   # perto de uma borda: no cobrimento
             ajuste = _encaixe_no_cobrimento(doc, ident, obj.ferro, depois.ferro)
             if ajuste:
                 (_a, _b, u) = _corpo(depois.ferro)

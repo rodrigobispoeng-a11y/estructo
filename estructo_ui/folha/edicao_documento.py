@@ -33,7 +33,7 @@ BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
 TRAVADOS_TQS = frozenset({"ferro_reto", "ferro_generico", "linha_em_ferro", "estribo", "grampo", "faixa", "editar_ferro",
                           "renumerar", "juntar_ferros", "agrupar_ferros", "duplicar_ferro", "furo_viga", "editar_furo",
                           "faixa_estribos", "editar_faixa_estribos", "armadura_lateral", "grampo_manual",
-                          "dividir_ferro", "quebrar_ferro", "unir_ferros", "escolher_alojamento", "adicionar_grampo",
+                          "dividir_ferro", "quebrar_ferro", "mover_ponta", "mover_ponta_traspasse", "unir_ferros", "escolher_alojamento", "adicionar_grampo",
                           "ferro_em_corte", "barras_em_circulo", "estribo_circular"})
 BOTOES_FERRO = ("Ferro reto", "Estribo", "Estribo circular", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
                 "Tabela de ferros", "Resumo de aço")                                # P.3g2
@@ -43,7 +43,7 @@ PROTENSAO_DO_ID = {"prot_eixo": "Eixo", "prot_secao": "Seção", "prot_cota": "C
                    "prot_encontro": "Encontro", "prot_mover_eixo": "Mover eixo", "prot_mover_secao": "Mover seção",
                    "prot_camada": "Mover camada", "prot_curva": "Curva", "prot_apagar": "Apagar",
                    "prot_elevacao": "Elevação do cabo", "prot_trecho": "Trecho reto do cabo"}
-FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()},"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "tag_ferro": "Tag do ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "dividir_ferro": "Dividir ferro", "quebrar_ferro": "Quebrar ferro", "unir_ferros": "Unir ferros", "circulo": "Círculo",
+FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()},"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "tag_ferro": "Tag do ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "dividir_ferro": "Dividir ferro", "quebrar_ferro": "Quebrar ferro", "mover_ponta": "Mover ponta", "mover_ponta_traspasse": "Mover ponta com traspasse", "unir_ferros": "Unir ferros", "circulo": "Círculo",
                     "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
                     "espelhar": "Espelhar", "escalar": "Escalar", "estender": "Estender", "cotar_ponta": "Cotar ponta do ferro",
                     "ferro_reto": "Ferro reto", "estribo": "Estribo",
@@ -97,6 +97,9 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                                  g("duplicar_ferro", "Duplicar ferro", "duplicar_ferro"),      # 23/11/2026
                                  # dois ferros com o traspasse automático (pedido do Eng. Rodrigo, 24/11/2026)
                                  g("quebrar_ferro", "Quebrar ferro", "dividir_ferro"),
+                                 # como o grip (com o cobrimento) e até o ponto mais o traspasse (24/11/2026 22h50)
+                                 g("mover_ponta", "Mover ponta", "estender"),
+                                 g("mover_ponta_traspasse", "Ponta com traspasse", "estender"),
                                  # a descrição do ferro com linha de chamada nascendo nele (23/11/2026 19h47)
                                  g("tag_ferro", "TAG", "tag"))),
         GrupoRibbon("Tabelas", (g("tabela_ferros", "Tabela de ferros", "tabela_ferros"),
@@ -760,6 +763,9 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             opcoes["ao_concluir"] = self.armadura_lateral_em
         if nome in ("Ferro em corte", "Barras em círculo", "Estribo circular") and self.pilar_do_detalhe() is not None:
             opcoes["ao_registrar"] = self._registrar_secao        # gravadas no pilar ao sair (22/11/2026)
+        if nome == "Mover ponta com traspasse":
+            opcoes["fck"] = self.fck_do_detalhe()
+            opcoes["ao_concluir"] = lambda tr: self.mensagem.setText("Ponta movida com " + tr.texto())
         if nome in ("Juntar ferros", "Agrupar ferros") and self._viga_do_detalhe()[1] is not None:
             opcoes["ao_concluir"] = self.ferros_juntados
         if nome not in fd.FERRAMENTAS:
@@ -769,6 +775,19 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             self.botao_selecionar.setChecked(True)
             return False
         return True
+
+    def fck_do_detalhe(self):
+        """fck (MPa) do elemento do detalhe: o do pavimento do documento (o dos pilares no detalhe de pilar), senão o do
+        edifício; None sem edifício (o traspasse usa então o do documento ou o menor fck, `mover_ponta`)."""
+        ed = getattr(self, "edificio", None)
+        if ed is None:
+            return None
+        doc = self.vista.doc
+        pilares = doc.tipo == "armadura_pilar"
+        pav = next((p for p in ed.pavimentos if p.id == getattr(doc, "pavimento_id", None)), None)
+        if pav is not None:
+            return float(ed.fck_do_pavimento(pav, pilares=pilares))
+        return float(ed.fck_pilares if pilares else ed.fck)
 
     def ferro_lido(self, props: dict) -> None:
         """«Ler ferro»: bitola, aço e espaçamento do ferro clicado passam a ser as opções dos próximos ferros."""

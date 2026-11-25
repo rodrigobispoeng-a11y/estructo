@@ -403,6 +403,50 @@ class _DuplicarFerro(_Edicao):
         return cd.duplicar_ferros(doc, ids, destino[0] - base[0], destino[1] - base[1])
 
 
+class _MoverPonta(_Edicao):
+    """«Mover ponta» (pedido do Eng. Rodrigo, 24/11/2026 22h50): clique perto da ponta do ferro e no ponto novo; como o
+    grip, estica ou encurta no alinhamento e encaixa no cobrimento da borda perto, sem traspasse."""
+    nome = "Mover ponta"
+    pedidos = ("Ponta do ferro a mover", "Ponto novo da ponta")
+    so_ferro = escolha_unica = True             # sem seleção, o clique no ferro o escolhe
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, fck=None, ao_concluir=None, **_outras) -> None:
+        super().__init__(nivel)
+        self.fck, self.ao_concluir = fck, ao_concluir
+
+    def previa(self, cursor):
+        return []
+
+    @staticmethod
+    def _um_ferro(doc, ids) -> str:
+        ferros = [o.id for o in doc.objetos if o.id in set(ids) and o.ferro is not None]
+        if len(ferros) != 1:
+            raise cd.ComandoRecusado("escolha um ferro só")
+        return ferros[0]
+
+    def _planejar(self, doc, ids, ponta, destino):
+        from estructo.desenho import mover_ponta as mp
+        return mp.mover_ponta(doc, self._um_ferro(doc, ids), ponta, destino)
+
+
+class _MoverPontaComTraspasse(_MoverPonta):
+    """«Mover ponta com traspasse»: a ponta vai ao ponto clicado (projetado no alinhamento) mais o ℓ0t da bitola, do
+    fck e da região de aderência (`mover_ponta.traspasse_do_ferro`); `ao_concluir(Traspasse)` diz o usado."""
+    nome = "Mover ponta com traspasse"
+    pedidos = ("Ponta do ferro a mover", "Ponto de referência (a ponta vai até ele mais o traspasse)")
+
+    def _planejar(self, doc, ids, ponta, destino):
+        from estructo.desenho import mover_ponta as mp
+        dif, self.traspasse = mp.mover_ponta_com_traspasse(doc, self._um_ferro(doc, ids), ponta, destino, self.fck)
+        return dif
+
+    def _depois_do_clique(self, doc, selecionados):
+        dif = super()._depois_do_clique(doc, selecionados)
+        if self.terminou and self.ao_concluir is not None:
+            self.ao_concluir(self.traspasse)
+        return dif
+
+
 class _AdicionarAFaixa(Ferramenta):
     """«Adicionar à faixa» (botão direito no ferro, pedido do Eng. Rodrigo, 23/11/2026): com o ferro selecionado, um
     clique na faixa vazia ou na faixa de outro ferro; o ferro passa a ela com o espaçamento que já tem."""
@@ -1233,7 +1277,7 @@ class _EstriboCircular(_FerroBase):
         return dif
 
 
-FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _EstriboCircular, _GrampoManual, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _AdicionarAFaixa, _DuplicarFerro, _TabelaFerros,
+FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _EstriboCircular, _GrampoManual, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _AdicionarAFaixa, _DuplicarFerro, _MoverPonta, _MoverPontaComTraspasse, _TabelaFerros,
                                          _ResumoAco, _JuntarFerros, _AgruparFerros, _DividirFerro, _QuebrarFerro, _UnirFerros,
                                          _TagFerro)}
 FERRAMENTAS.update(FERRAMENTAS_FERRO)

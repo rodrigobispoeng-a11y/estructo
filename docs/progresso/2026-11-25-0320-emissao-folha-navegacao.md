@@ -40,7 +40,7 @@ Pendências: validação visual do Rodrigo.
   do projeto»; inserir o desenho numa folha de novo tira a tarja.
 
 ## 03h50 UTC — espaçamentos à mão
-- Linha «Espaçamentos (mm)» sob a barra da folha: entre desenhos ↔ e ↕ e até a borda (os critérios de pranchas
+- Menu «Espaçamentos» na barra da folha (23h40: menu próprio, não uma linha fixa; «Aplicar» grava): entre desenhos ↔ e ↕ e até a borda (os critérios de pranchas
   `espacamento_horizontal`, `espacamento_vertical`, `afastamento_moldura`), com predefinições nomeadas
   (`estructo/desenho/espacamentos_folha.py`, arquivo `espacamentos-folha.json` na pasta das bibliotecas, ao lado dos
   detalhes típicos) e «Salvar como…». Mudou um valor ou escolheu uma predefinição: pergunta se reorganiza a folha

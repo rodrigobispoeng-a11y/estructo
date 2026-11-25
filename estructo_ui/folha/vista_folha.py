@@ -593,6 +593,19 @@ class AbaFolha(QWidget):
         linha.addWidget(self.escala)
         enquadrar = QPushButton("Enquadrar")
         linha.addWidget(enquadrar)
+        # pedido de 25/11/2026 (23h40): os espaçamentos num menu próprio, fora da barra
+        from PySide6.QtWidgets import QMenu, QWidgetAction
+        self.botao_espacamentos = QPushButton("Espaçamentos")
+        self.botao_espacamentos.setObjectName("botaoEspacamentos")
+        self.botao_espacamentos.setToolTip("Espaçamento entre os desenhos e até a borda, com predefinições salvas")
+        self.menu_espacamentos = QMenu(self.botao_espacamentos)
+        self.menu_espacamentos.setObjectName("menuEspacamentos")
+        acao = QWidgetAction(self.menu_espacamentos)
+        acao.setDefaultWidget(self._barra_espacamentos())
+        self.menu_espacamentos.addAction(acao)
+        self.menu_espacamentos.aboutToShow.connect(self._mostrar_espacamentos)
+        self.botao_espacamentos.setMenu(self.menu_espacamentos)
+        linha.addWidget(self.botao_espacamentos)
         linha.addStretch(1)
         self.exportar_dxf = QPushButton("Exportar DXF")
         self.exportar_dxf.setObjectName("exportarFolhaDxf")
@@ -611,7 +624,6 @@ class AbaFolha(QWidget):
         self.botao_sair.setVisible(sair_e_salvar is not None)
         linha.addWidget(self.botao_sair)
         coluna.addWidget(barra)
-        coluna.addWidget(self._barra_espacamentos())
         self.vista = VistaFolha(projeto, edificio, folha_id, executar, self)
         coluna.addWidget(self.vista, 1)
         self.avisos = QLabel()
@@ -639,43 +651,45 @@ class AbaFolha(QWidget):
 
     # --- espaçamentos à mão (pedido de 25/11/2026) --------------------------------------------------------------------
     def _barra_espacamentos(self) -> QWidget:
-        from PySide6.QtWidgets import QDoubleSpinBox
+        """O painel do menu «Espaçamentos»: os três números (mm), as predefinições e «Aplicar»."""
+        from PySide6.QtWidgets import QDoubleSpinBox, QFormLayout
 
         from estructo.modelo.pranchas import FAIXAS
-        barra = QWidget()
-        barra.setObjectName("barraEspacamentos")
-        linha = QHBoxLayout(barra)
-        linha.setContentsMargins(6, 0, 6, 4)
-        linha.addWidget(QLabel("Espaçamentos (mm):"))
+        painel = QWidget()
+        painel.setObjectName("painelEspacamentos")
+        forma = QFormLayout(painel)
+        forma.setContentsMargins(10, 8, 10, 8)
         self.campos_espacamento = {}
-        for chave, rotulo, campo in (("horizontal", "entre desenhos ↔", "espacamento_horizontal"),
-                                     ("vertical", "entre desenhos ↕", "espacamento_vertical"),
-                                     ("borda", "até a borda", "afastamento_moldura")):
-            linha.addWidget(QLabel(rotulo))
+        for chave, rotulo, campo in (("horizontal", "Entre desenhos, lado a lado (mm)", "espacamento_horizontal"),
+                                     ("vertical", "Entre desenhos, um sobre o outro (mm)", "espacamento_vertical"),
+                                     ("borda", "Dos desenhos até a borda (mm)", "afastamento_moldura")):
             caixa = QDoubleSpinBox()
             caixa.setObjectName(f"espacamento_{chave}")
             caixa.setDecimals(1)
             caixa.setSingleStep(5.0)
             caixa.setRange(*FAIXAS[campo])
-            caixa.setKeyboardTracking(False)          # aplica ao sair do campo ou nas setas, não a cada tecla
-            caixa.valueChanged.connect(lambda *_: self.aplicar_espacamentos())
-            linha.addWidget(caixa)
+            forma.addRow(rotulo, caixa)
             self.campos_espacamento[chave] = caixa
-        linha.addSpacing(12)
-        linha.addWidget(QLabel("Predefinição"))
         self.predefinicoes = QComboBox()
         self.predefinicoes.setObjectName("predefinicaoEspacamentos")
-        self.predefinicoes.setMinimumWidth(160)
+        self.predefinicoes.setMinimumWidth(180)
         self.predefinicoes.activated.connect(lambda i: self.usar_predefinicao(self.predefinicoes.itemText(i)))
-        linha.addWidget(self.predefinicoes)
+        forma.addRow("Predefinição", self.predefinicoes)
+        botoes = QHBoxLayout()
         self.salvar_predefinicao = QPushButton("Salvar como…")
         self.salvar_predefinicao.setObjectName("salvarPredefinicaoEspacamentos")
         self.salvar_predefinicao.setToolTip("Guarda estes espaçamentos com um nome, para usar em outras folhas e "
                                             "outros projetos (pasta das bibliotecas)")
         self.salvar_predefinicao.clicked.connect(lambda: self.salvar_espacamentos())
-        linha.addWidget(self.salvar_predefinicao)
-        linha.addStretch(1)
-        return barra
+        self.botao_aplicar_espacamentos = QPushButton("Aplicar")
+        self.botao_aplicar_espacamentos.setObjectName("aplicarEspacamentos")
+        self.botao_aplicar_espacamentos.setDefault(True)
+        self.botao_aplicar_espacamentos.clicked.connect(lambda: self.aplicar_espacamentos())
+        botoes.addWidget(self.salvar_predefinicao)
+        botoes.addStretch(1)
+        botoes.addWidget(self.botao_aplicar_espacamentos)
+        forma.addRow(botoes)
+        return painel
 
     def _criterios_atuais(self):
         from estructo.modelo.pranchas import CriteriosPranchas
@@ -718,6 +732,8 @@ class AbaFolha(QWidget):
         """Grava nos critérios de pranchas do projeto os espaçamentos dos campos (ou `valores`, um Espacamentos) e
         pergunta se reorganiza a folha (Redistribuir). Devolve se os critérios mudaram."""
         from estructo.desenho import espacamentos_folha as ef
+        if getattr(self, "menu_espacamentos", None) is not None:
+            self.menu_espacamentos.close()
         antes = self._criterios_atuais()
         novo = valores or ef.Espacamentos("", *(self.campos_espacamento[k].value() for k in ef.CAMPOS))
         if ef.iguais(novo, ef.dos_criterios(antes)):

@@ -339,15 +339,19 @@ def test_espacamentos_na_barra_reorganizam_a_folha(aba):
     posicoes = _tres_na_folha(aba)
     perguntas = []
     aba.perguntar_reorganizar = lambda: perguntas.append(1) or True
+    assert aba.menu_espacamentos.actions() and aba.botao_espacamentos.menu() is aba.menu_espacamentos
     aba.campos_espacamento["horizontal"].setValue(30.0)
+    aba.aplicar_espacamentos()
     assert aba.vista.criterios.espacamento_horizontal == 30.0 and perguntas
     assert posicoes() == {"S1": pytest.approx((35.0, 554.0)), "S2": pytest.approx((105.0, 554.0)),
                           "S10": pytest.approx((175.0, 554.0))}
     aba.campos_espacamento["borda"].setValue(20.0)
+    aba.aplicar_espacamentos()
     assert posicoes() == {"S1": pytest.approx((45.0, 544.0)), "S2": pytest.approx((115.0, 544.0)),
                           "S10": pytest.approx((185.0, 544.0))}
     aba.perguntar_reorganizar = lambda: False
     aba.campos_espacamento["vertical"].setValue(40.0)
+    aba.aplicar_espacamentos()
     assert aba.vista.criterios.espacamento_vertical == 40.0
     assert posicoes()["S10"] == pytest.approx((185.0, 544.0))
 
@@ -364,10 +368,12 @@ def test_predefinicoes_de_espacamento(qtbot, tmp_path):
     a.perguntar_reorganizar = lambda: False
     a.campos_espacamento["horizontal"].setValue(15.0)
     a.campos_espacamento["borda"].setValue(5.0)
+    assert a.aplicar_espacamentos()                                  # «Aplicar» do menu
     assert a.salvar_espacamentos("Compacto")
     assert [(e.nome, e.horizontal, e.vertical, e.borda) for e in ef.abrir(arquivo)] == [("Compacto", 15.0, 20.0, 5.0)]
     assert a.predefinicoes.itemText(0) == "Compacto"                     # a atual é igual a ela
     a.campos_espacamento["horizontal"].setValue(40.0)
+    a.aplicar_espacamentos()
     assert a.predefinicoes.itemText(0) == "(personalizado)"
     assert a.usar_predefinicao("Compacto")
     c = projeto.criterios_pranchas

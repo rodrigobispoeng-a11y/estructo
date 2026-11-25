@@ -46,10 +46,12 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            "nuvem_revisao", "camada_nuvem", "cor_nuvem", "pasta_por_emissao",
            # pedido de 22/11/2026 10h44 Cuiabá: blocos de EPS da treliçada em cinza claro (BLOCOEPS, cor 9)
            "camada_enchimentos", "cor_enchimentos", "cor_enchimentos_pdf"}
+# pedido de 25/11/2026: nomenclatura das folhas, numa janela própria (Documentação › Folhas)
+NOMENCLATURA = {"nomes_folhas", "formatos_folhas"}
 
 
 def test_todos_os_itens_do_doc05():
-    assert {f.name for f in fields(CriteriosPranchas)} == PEDIDOS
+    assert {f.name for f in fields(CriteriosPranchas)} == PEDIDOS | NOMENCLATURA
     assert {c for _, chaves in GRUPOS for c in chaves} == PEDIDOS      # cada um tem campo na janela
     assert ORDENACOES == ("Manter a sequência numérica", "Otimizar a área útil")
 

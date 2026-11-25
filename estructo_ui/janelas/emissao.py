@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 from estructo.modelo import Edificio, Projeto
 from estructo.modelo.emissao import (
     ATUALIZAR, CONTEUDOS_FOLHA, FORMATOS_FOLHA, ROTULO_ATUALIZAR, STATUS_EMISSAO, Folha, atualizar_detalhamento,
-    contagem_por_status, descricao_das_alteracoes, emitir, titulo_sugerido,
+    contagem_por_status, descricao_das_alteracoes, emitir, formatos_preferidos, titulo_sugerido,
 )
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
@@ -56,8 +56,9 @@ def _hoje() -> str:
 
 class DialogoCriarFolha(QDialog):
     def __init__(self, edificio: Edificio, pavimento_id: str = "", pai: QWidget | None = None,
-                 escritorio: bool = False) -> None:
+                 escritorio: bool = False, criterios=None) -> None:
         super().__init__(pai)
+        self.criterios = criterios        # 25/11/2026: nome padrão e formato preferido por conteúdo
         self.escritorio = escritorio      # P.7o: título sugerido no modelo do escritório («Det. armadura das vigas»)
         self.setObjectName("dialogoCriarFolha")
         self.setWindowTitle(f"Criar folha — {edificio.nome}")
@@ -90,11 +91,13 @@ class DialogoCriarFolha(QDialog):
         self.barra.botao_aplicar.setText("Criar")
         form.addRow(self.barra)
         self.conteudo.currentIndexChanged.connect(lambda *_: self._sugerir())
+        self.conteudo.currentIndexChanged.connect(lambda *_: self._formato_preferido())
         self.planta.currentIndexChanged.connect(lambda *_: self._sugerir())
         self.titulo.textEdited.connect(self._editou_titulo)
         self.barra.aplicar.connect(self.accept)
         self.barra.cancelar.connect(self.reject)
         self._sugerir()
+        self._formato_preferido()
 
     def _editou_titulo(self, texto: str) -> None:
         self._titulo_editado = bool(texto.strip())
@@ -104,8 +107,11 @@ class DialogoCriarFolha(QDialog):
         if not self._titulo_editado:
             nome = self.planta.currentText() if self.planta.currentData() else ""
             self.titulo.setText(titulo_sugerido(self.conteudo.currentText(), nome, self.edificio.folhas,
-                                                self.escritorio, self.planta.currentData() or ""))
+                                                self.escritorio, self.planta.currentData() or "", self.criterios))
         self._atualizar_ok()
+
+    def _formato_preferido(self) -> None:
+        self.formato.setCurrentText(formatos_preferidos(self.conteudo.currentText(), self.criterios)[0])
 
     def _atualizar_ok(self) -> None:
         ok = bool(self.titulo.text().strip())

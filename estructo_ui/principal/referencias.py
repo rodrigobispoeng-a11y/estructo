@@ -298,7 +298,7 @@ class ReferenciasExternasMixin:
         dado = self.modelo_arvore.itemFromIndex(indices[0]).data() if indices else None
         planta = dado[2] if isinstance(dado, tuple) and dado[0] in ("pavimento", "grupo", "folha") else self.pavimento_atual
         escritorio = getattr(self.projeto.criterios_pranchas, "modelo_carimbo", "") == "Escritório"
-        dialogo = DialogoCriarFolha(e, planta or "", self, escritorio)
+        dialogo = DialogoCriarFolha(e, planta or "", self, escritorio, self.projeto.criterios_pranchas)
         if not dialogo.exec():
             return None
         folha = dialogo.folha()
@@ -400,6 +400,19 @@ class ReferenciasExternasMixin:
         janela = JanelaCriteriosPranchas(self.projeto, self)
         if janela.exec() and janela.alterado():
             self._configurar(SubstituirCriteriosPranchas(self.projeto, janela.criterios()))
+
+    def editar_nomenclatura_folhas(self) -> None:
+        """Documentação › Folhas › Nomenclatura das folhas (pedido de 25/11/2026): nome padrão e formatos preferidos
+        por conteúdo, nos critérios de pranchas."""
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        from estructo_ui.janelas.criterios_pranchas import SubstituirCriteriosPranchas
+        from estructo_ui.janelas.nomenclatura_folhas import JanelaNomenclaturaFolhas
+        self.janela_nomenclatura = janela = JanelaNomenclaturaFolhas(self.projeto, self)
+        if janela.exec() and janela.alterado():
+            self._configurar(SubstituirCriteriosPranchas(self.projeto, janela.criterios()))
+        self.janela_nomenclatura = None
 
     def abrir_memorial(self) -> None:
         e = self._edificio_selecionado() if self.projeto else None

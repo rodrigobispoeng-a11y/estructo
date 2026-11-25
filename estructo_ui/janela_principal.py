@@ -606,6 +606,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.itens.verificarPedido.connect(lambda alvo: self.verificar_detalhe(alvo.ref))
         self.itens.refazerPedido.connect(lambda alvo: self.refazer_detalhe_pelo_calculo(alvo.ref))   # P.15b
         self.itens.tipoEstriboPedido.connect(lambda alvo: self.escolher_tipo_estribo(alvo.ref))      # D-413
+        self.itens.voltarFolhaPedido.connect(lambda alvo: self.voltar_desenho_para_folha(alvo.ref))   # 25/11/2026
+        self.itens.folhaNovaPedido.connect(lambda alvo: self.por_desenho_em_folha_nova(alvo.ref))
         self.itens.memorialPedido.connect(lambda alvos: self.memorial_detalhado([a.ref for a in alvos]))
         self.itens.pastaEscolhida.connect(self.selecionar_na_arvore)
         return self.itens
@@ -4291,6 +4293,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("documentacao.lista_emissao", self.editar_lista_emissao)
         r.definir_acao("documentacao.memorial", self.abrir_memorial)
         r.definir_acao("documentacao.criterios_pranchas", self.editar_criterios_pranchas)   # D.2O.3
+        r.definir_acao("documentacao.nomenclatura_folhas", self.editar_nomenclatura_folhas)   # 25/11/2026
         r.definir_acao("ferramentas.compactar", lambda: self.compactar_modelo())      # FER-01 (H.5)
         r.definir_acao("ferramentas.restaurar", lambda: self.restaurar_modelo())
         r.definir_acao("ferramentas.limpar_edificio", lambda: self.limpar_edificio())   # 22/11/2026, D-459

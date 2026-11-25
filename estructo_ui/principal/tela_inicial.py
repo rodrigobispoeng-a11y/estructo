@@ -525,6 +525,56 @@ class TelaInicialMixin:
     def confirmar_detalhar(self, texto: str) -> bool:
         return QMessageBox.question(self, "Detalhar elementos", texto) == QMessageBox.StandardButton.Yes
 
+    def _edificio_do_documento(self, documento_id: str):
+        return next((x for x in (self.projeto.edificios if self.projeto else [])
+                     if any(d.id == documento_id for d in x.documentos)), None)
+
+    def voltar_desenho_para_folha(self, documento_id: str) -> bool:
+        """Botão direito no desenho fora do projeto (⛔), pedido de 25/11/2026: volta para a folha de onde saiu, que se
+        reorganiza na ordem da numeração (`folha.voltar_para_folha`), e a folha abre."""
+        from estructo.desenho import folha as fl
+        from estructo.modelo import comandos as cm
+        e = self._edificio_do_documento(documento_id)
+        if e is None:
+            return False
+        try:
+            dif = fl.voltar_para_folha(e, documento_id, self.projeto.criterios_pranchas)
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não voltou para a folha: {recusa}", 8000)
+            return False
+        if not self._executar_dominio(dif):
+            return False
+        folha_id = next(x.objeto.folha_id for x in dif.criados if x.tipo == "VistaFolha")
+        self.abrir_folha(e.id, folha_id)
+        self.statusBar().showMessage(dif.descricao, 5000)
+        return True
+
+    def por_desenho_em_folha_nova(self, documento_id: str):
+        """Botão direito no desenho fora do projeto (⛔), pedido de 25/11/2026: cria a folha no formato preferido do
+        tipo e com o nome padrão (Nomenclatura das folhas), põe o desenho nela e abre. Devolve a folha (None se não)."""
+        from estructo.desenho import folha as fl
+        from estructo.modelo import comandos as cm
+        from estructo_ui.janelas.emissao import SubstituirFolhas
+        e = self._edificio_do_documento(documento_id)
+        if e is None:
+            return None
+        criterios = self.projeto.criterios_pranchas
+        folha = fl.folha_nova_para(e, documento_id, criterios)
+        e.folhas.append(folha)                         # a vista precisa da folha para achar o lugar
+        try:
+            dif = fl.inserir_vista(e, folha.id, documento_id, criterios=criterios)
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não coube numa folha nova: {recusa}", 8000)
+            return None
+        finally:
+            e.folhas.remove(folha)
+        self._configurar(SubstituirFolhas(self.projeto, e, e.folhas + [folha], f"Criar folha {folha.titulo}"))
+        if not self._executar_dominio(dif):
+            return None
+        self.abrir_folha(e.id, folha.id)
+        self.statusBar().showMessage(f"Folha {folha.titulo} ({folha.formato}) criada com o desenho", 6000)
+        return folha
+
     def refazer_detalhe_pelo_calculo(self, documento_id: str) -> bool:
         """P.15b (D-391): o detalhe volta ao cálculo de agora («Gerada», sem a marca); a edição se perde, por isso
         confirma; em folha emitida, a folha passa a «Atualizar detalhamento»."""

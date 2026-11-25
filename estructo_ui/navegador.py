@@ -459,6 +459,8 @@ class PainelItens(QWidget):
     verificarPedido = Signal(object)  # P.7j: menu do detalhe, Verificar (Alvo)
     refazerPedido = Signal(object)    # P.15b: menu do detalhe, Refazer pelo cálculo (Alvo)
     tipoEstriboPedido = Signal(object)  # D-413: menu do detalhe de viga, Tipo de estribo (Alvo)
+    voltarFolhaPedido = Signal(object)  # 25/11/2026: desenho fora do projeto (⛔), Voltar para a folha de origem (Alvo)
+    folhaNovaPedido = Signal(object)    # 25/11/2026: desenho fora do projeto (⛔), Pôr em folha nova (Alvo)
     memorialPedido = Signal(list)     # P.9d: menu do detalhe, memorial detalhado dos escolhidos (lista de Alvo)
     pastaEscolhida = Signal(object)   # clique no caminho: dado do nó da árvore
 
@@ -529,6 +531,10 @@ class PainelItens(QWidget):
         if not isinstance(produto, Produto):
             return []
         acoes = [("Abrir", lambda: self.itemAberto.emit(produto.alvo))]
+        if produto.estado == "fora_do_projeto":
+            # pedido de 25/11/2026: o desenho tirado da folha volta por aqui
+            acoes.append(("Voltar para a folha de origem", lambda: self.voltarFolhaPedido.emit(produto.alvo)))
+            acoes.append(("Pôr em folha nova", lambda: self.folhaNovaPedido.emit(produto.alvo)))
         if produto.alvo.editor == EDITOR_ARMADURAS:
             if produto.estado == "verificado":
                 acoes.append(("Verificado ✓", None))

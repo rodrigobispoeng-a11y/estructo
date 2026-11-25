@@ -45,3 +45,14 @@ Pendências: validação visual do Rodrigo.
   (`estructo/desenho/espacamentos_folha.py`, arquivo `espacamentos-folha.json` na pasta das bibliotecas, ao lado dos
   detalhes típicos) e «Salvar como…». Mudou um valor ou escolheu uma predefinição: pergunta se reorganiza a folha
   (Redistribuir).
+
+## 6ª rodada (25/11/2026, 23h40 Cuiabá): desenho fora do projeto pela árvore e nomenclatura das folhas
+- Botão direito no ⛔ (Itens da pasta): «Voltar para a folha de origem» (o documento guarda `folha_de_origem` ao sair
+  da folha; volta e a folha se reorganiza pela numeração, `folha.voltar_para_folha`, um Ctrl+Z) e «Pôr em folha nova»
+  (`folha.folha_nova_para`: conteúdo pela categoria, nome padrão, primeiro formato preferido em que o desenho cabe).
+- Documentação › Folhas › «Nomenclatura das folhas»: por conteúdo, nome padrão (com {planta}) e formatos em ordem de
+  preferência (`CriteriosPranchas.nomes_folhas`, `formatos_folhas`); «Criar folha» passa a sugerir os dois. A janela
+  dos critérios de distribuição não apaga mais campos que ela não mostra (`replace`).
+- Testes: tests/test_folha_fora_do_projeto_25_11.py (7). Capturas emissao-14 a emissao-16.
+- Pendente (pedidos da mesma noite): fase da folha na lista de emissão (estudo preliminar, básico, executivo,
+  liberado para obra); folhas montadas só em «Gerar detalhamento», com escolha livre do que gerar.

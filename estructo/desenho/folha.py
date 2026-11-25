@@ -381,7 +381,7 @@ def apagar_vista(edificio, vista_id: str, fora_do_projeto: bool = True):
     novo = copy.deepcopy(doc)
     if not tj.tarjar_fora(novo):
         return dif
-    marca = cm.alterar(edificio, doc.id, niveis=novo.niveis, objetos=novo.objetos)
+    marca = cm.alterar(edificio, doc.id, niveis=novo.niveis, objetos=novo.objetos, folha_de_origem=v.folha_id)
     return cm.Diferenca(f"Tirar {v.nome or 'a vista'} da folha (desenho fora do projeto)", edificio.id,
                         alterados=marca.alterados, apagados=dif.apagados)
 
@@ -397,8 +397,73 @@ def _sem_tarja_fora(edificio, documento_id: str, dif):
         return dif
     novo = copy.deepcopy(doc)
     tj.tirar_tarja_fora(novo)
-    tira = cm.alterar(edificio, doc.id, niveis=novo.niveis, objetos=novo.objetos)
+    tira = cm.alterar(edificio, doc.id, niveis=novo.niveis, objetos=novo.objetos, folha_de_origem="")
     return cm.Diferenca(dif.descricao, edificio.id, criados=dif.criados, alterados=tira.alterados)
+
+
+def voltar_para_folha(edificio, documento_id: str, criterios=None):
+    """Botão direito no desenho fora do projeto (⛔) da árvore, pedido de 25/11/2026: o desenho volta para a folha de
+    onde saiu e a folha é reorganizada pela regra da montagem (ordem natural da numeração, `montagem.redistribuir`),
+    de modo que ele cai na sequência em que estava. A tarja sai e a folha de origem é esquecida. Uma diferença só (um
+    Ctrl+Z desfaz tudo). Recusa sem folha de origem, com a folha apagada ou quando ele não cabe mais nela."""
+    from estructo.desenho import montagem as mt
+    from estructo.modelo import comandos as cm
+    doc = next((d for d in edificio.documentos if d.id == documento_id), None)
+    if doc is None or not doc.folha_de_origem:
+        raise cm.ComandoRecusado("o desenho não tem folha de origem (use «Pôr em folha nova»)")
+    folha = next((f for f in edificio.folhas if f.id == doc.folha_de_origem), None)
+    if folha is None:
+        raise cm.ComandoRecusado(f"a folha de origem de {doc.nome} não existe mais (use «Pôr em folha nova»)")
+    ins = inserir_vista(edificio, folha.id, documento_id, posicao=(0.0, 0.0), criterios=criterios)
+    vista = next(e.objeto for e in ins.criados if e.tipo == "VistaFolha")
+    cm.aplicar(edificio, ins)
+    try:
+        r = mt.redistribuir(edificio, folha.id, criterios)
+    finally:
+        cm.reverter(edificio, ins)
+    if vista.id in r.nao_couberam:
+        raise cm.ComandoRecusado(f"{doc.nome} não cabe mais na folha {folha.titulo} (use «Pôr em folha nova»)")
+    final = next((e.depois for e in r.diferenca.alterados if e.id == vista.id), vista)
+    criados = tuple(cm.Entrada(e.id, e.tipo, e.pavimento_id, e.indice, final if e.id == vista.id else e.objeto)
+                    for e in ins.criados)
+    outros = tuple(e for e in r.diferenca.alterados if e.id != vista.id)
+    return cm.Diferenca(f"Voltar {doc.nome} para a folha {folha.titulo}", edificio.id, criados=criados,
+                        alterados=ins.alterados + outros)
+
+
+def folha_nova_para(edificio, documento_id: str, criterios=None):
+    """«Pôr em folha nova» (pedido de 25/11/2026): a folha que recebe o desenho fora do projeto. O conteúdo vem da
+    categoria do desenho (vigas → «Armação de vigas»...), o nome do padrão de nomenclatura dos critérios
+    (`emissao.titulo_sugerido`) e o formato do primeiro da lista de preferência do conteúdo em que o desenho cabe
+    (`emissao.formatos_preferidos`; nenhum cabe → o primeiro, e a inserção recusa). Pavimento: o do desenho (vazio
+    nas pastas do edifício). Não muda o edifício: a tela põe a folha e depois a vista."""
+    from estructo.desenho import arvore_detalhes as ad
+    from estructo.desenho import documento as dd
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import emissao as em
+    doc = next((d for d in edificio.documentos if d.id == documento_id), None)
+    if doc is None:
+        raise cm.ComandoRecusado("documento que não existe")
+    pasta = ad.pasta_efetiva(doc)
+    conteudo = CONTEUDO_DA_PASTA.get(pasta, "Detalhes")
+    nomes = {p.id: p.nome for p in edificio.pavimentos}
+    pav = "" if pasta in ad.PASTAS_DO_EDIFICIO or doc.pavimento_id not in nomes else doc.pavimento_id
+    escritorio = getattr(criterios, "modelo_carimbo", "") == "Escritório"
+    titulo = em.titulo_sugerido(conteudo, nomes.get(pav, ""), edificio.folhas, escritorio, pav, criterios)
+    c = dd.caixa(na_folha(doc)) or (0.0, 0.0, 0.0, 0.0)
+    largura, altura = (c[2] - c[0]) * 1000.0 / doc.escala, (c[3] - c[1]) * 1000.0 / doc.escala
+    formatos = em.formatos_preferidos(conteudo, criterios)
+    for formato in formatos:
+        folha = em.Folha(titulo, conteudo, formato, pav)
+        if lugar_livre(edificio, folha, largura, altura, criterios) is not None:
+            return folha
+    return em.Folha(titulo, conteudo, formatos[0], pav)
+
+
+# a categoria do desenho na árvore → o conteúdo da folha nova
+CONTEUDO_DA_PASTA = {"vigas": "Armação de vigas", "lajes": "Armação de lajes", "pilares": "Armação de pilares",
+                     "fundacoes": "Armação de fundações", "contencoes": "Armação de fundações",
+                     "escadas": "Escadas e reservatórios", "desenhos": "Detalhes"}
 
 
 

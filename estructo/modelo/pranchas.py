@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 
-from estructo.modelo.emissao import FORMATOS_FOLHA
+from estructo.modelo.emissao import CONTEUDOS_FOLHA, FORMATOS_FOLHA
 
 ORDENACOES = ("Manter a sequência numérica", "Otimizar a área útil")
 # P.7m5: o carimbo do escritório (referências 004/006, pedido de 15/11/2026) ou o provisório da P.7b (D-263)
@@ -169,6 +169,11 @@ class CriteriosPranchas:
     camada_enchimentos: str = "BLOCOEPS"
     cor_enchimentos: int = 9              # ACI, cinza claro
     cor_enchimentos_pdf: str = "#C0C0C0"
+    # pedido do Eng. Rodrigo (25/11/2026, Documentação › Folhas › «Nomenclatura das folhas»): por conteúdo da folha
+    # («Armação de vigas»...), o nome padrão das folhas novas (modelo com {planta}; vazio = o nome de sempre) e os
+    # formatos em ordem de preferência («A1», ou «A0, A1»: o primeiro em que o desenho cabe; vazio = `formato`)
+    nomes_folhas: dict = field(default_factory=dict)
+    formatos_folhas: dict = field(default_factory=dict)
 
 
 def _numero(v) -> bool:
@@ -211,8 +216,34 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
         except (KeyError, IndexError, ValueError, AttributeError):
             erros.append(("modelo_codigo", "modelo do código usa campo desconhecido (use {disciplina}, {pavimento}, "
                                            "{numero}, {total} e {formato})."))
+    erros += _erros_nomenclatura(c)
     if not erros and c.largura_campo_pecas > c.largura_selo:
         erros.append(("largura_campo_pecas", "o campo \"Peças detalhadas\" não cabe na largura do selo."))
     if not erros and c.caderno and FORMATOS_FOLHA.index(c.formato_caderno) <= FORMATOS_FOLHA.index(c.formato):
         erros.append(("formato_caderno", "o caderno usa uma folha menor que a da prancha."))
+    return erros
+
+
+def _erros_nomenclatura(c: CriteriosPranchas) -> list[tuple[str, str]]:
+    """Nomes e formatos por conteúdo da folha (pedido de 25/11/2026)."""
+    erros = []
+    if not isinstance(c.nomes_folhas, dict) or not isinstance(c.formatos_folhas, dict):
+        return [("nomes_folhas", "nomes e formatos das folhas são tabelas por conteúdo.")]
+    for conteudo, nome in c.nomes_folhas.items():
+        if conteudo not in CONTEUDOS_FOLHA:
+            erros.append(("nomes_folhas", f"conteúdo de folha desconhecido ({conteudo})."))
+        elif not isinstance(nome, str):
+            erros.append(("nomes_folhas", f"{conteudo}: o nome é texto."))
+        else:
+            try:
+                nome.format(planta="", conteudo="")
+            except (KeyError, IndexError, ValueError, AttributeError):
+                erros.append(("nomes_folhas", f"{conteudo}: o nome usa campo desconhecido (use {{planta}} e "
+                                              "{conteudo})."))
+    for conteudo, lista in c.formatos_folhas.items():
+        if conteudo not in CONTEUDOS_FOLHA:
+            erros.append(("formatos_folhas", f"conteúdo de folha desconhecido ({conteudo})."))
+        elif (not isinstance(lista, list) or not lista or any(f not in FORMATOS_FOLHA for f in lista)
+              or len(set(lista)) != len(lista)):
+            erros.append(("formatos_folhas", f"{conteudo}: formatos de {', '.join(FORMATOS_FOLHA)}, sem repetir."))
     return erros

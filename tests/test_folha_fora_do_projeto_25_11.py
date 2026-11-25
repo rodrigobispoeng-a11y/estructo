@@ -1,0 +1,206 @@
+"""Pedidos de 25/11/2026 (thread EMISSÃO): o desenho tirado da folha (tarja «Desenho fora do projeto», ⛔ na árvore)
+volta pela árvore, com o botão direito: «Voltar para a folha de origem» (a folha de onde saiu, reorganizada na ordem
+da numeração) ou «Pôr em folha nova» (no formato preferido do tipo de elemento e com o nome padrão). E a
+«Nomenclatura das folhas» da Documentação: nome padrão e formatos em ordem de preferência por conteúdo da folha.
+
+Oráculos (cálculo manual, mesma montagem da P.7c: documentos de 2 × 1 m a 1:50 = 40 × 20 mm, 20 mm entre eles,
+primeiro lugar em (35, 554) na A1):
+- S1, S2, S10 montados: (35, 554), (95, 554), (155, 554). Tira-se a S2 e redistribui: S10 em (95, 554). A S2 volta à
+  folha de origem e a folha é reorganizada pela numeração: S1 (35), S2 (95), S10 (155), todos em y = 554.
+- Folha nova: S2 é armadura de fundação → conteúdo «Armação de fundações», do edifício (sem planta). Formatos
+  «A2, A0»: o detalhe de 40 × 20 mm cabe na A2 (a primeira); o de 40 × 25 m a 1:50 = 800 × 500 mm não cabe na A2
+  (594 × 420 mm) e cabe na A0 (1189 × 841 mm, área útil ≈ 1189 − 35 − 180 − 20 = 954 mm de largura).
+"""
+from __future__ import annotations
+
+import pytest
+
+from estructo.desenho import folha as fl
+from estructo.desenho import montagem as mt
+from estructo.desenho import tarja_igualado as tj
+from estructo.modelo import comandos as cm
+from estructo.modelo import emissao as em
+from estructo.modelo.pranchas import CriteriosPranchas, validar_criterios_pranchas
+from tests.test_folha_p7a import _doc
+from tests.test_folha_p7c import _montar
+
+
+def _tres():
+    projeto, ed, folha, hist, s1, executar = _montar()
+    for nome in ("S2", "S10"):
+        hist.executar(fl.documento_no_projeto(ed, _doc(nome)))
+    hist.executar(mt.montar(ed, [folha.id]).diferenca)
+    ids = {d.nome: d.id for d in ed.documentos}
+
+    def posicoes():
+        return {next(d.nome for d in ed.documentos if d.id == v.documento_id): v.posicao
+                for v in fl.vistas_da_folha(ed, folha.id)}
+    return ed, folha, hist, ids, posicoes
+
+
+def _doc_de(ed, nome):
+    return next(d for d in ed.documentos if d.nome == nome)
+
+
+def test_tirar_da_folha_lembra_a_origem():
+    ed, folha, hist, ids, posicoes = _tres()
+    v2 = next(v for v in ed.vistas_folha if v.documento_id == ids["S2"])
+    hist.executar(fl.apagar_vista(ed, v2.id))
+    assert _doc_de(ed, "S2").folha_de_origem == folha.id and tj.fora_do_projeto(_doc_de(ed, "S2"))
+    hist.desfazer()
+    assert _doc_de(ed, "S2").folha_de_origem == ""
+
+
+def test_voltar_para_a_folha_de_origem_na_ordem_da_numeracao():
+    ed, folha, hist, ids, posicoes = _tres()
+    assert posicoes() == {"S1": pytest.approx((35.0, 554.0)), "S2": pytest.approx((95.0, 554.0)),
+                          "S10": pytest.approx((155.0, 554.0))}
+    v2 = next(v for v in ed.vistas_folha if v.documento_id == ids["S2"])
+    hist.executar(fl.apagar_vista(ed, v2.id))
+    hist.executar(mt.redistribuir(ed, folha.id).diferenca)
+    assert posicoes()["S10"] == pytest.approx((95.0, 554.0))
+    hist.executar(fl.voltar_para_folha(ed, ids["S2"]))
+    assert posicoes() == {"S1": pytest.approx((35.0, 554.0)), "S2": pytest.approx((95.0, 554.0)),
+                          "S10": pytest.approx((155.0, 554.0))}
+    s2 = _doc_de(ed, "S2")
+    assert not tj.fora_do_projeto(s2) and s2.folha_de_origem == ""
+    hist.desfazer()                                   # um Ctrl+Z: volta tudo
+    assert "S2" not in posicoes() and posicoes()["S10"] == pytest.approx((95.0, 554.0))
+    assert tj.fora_do_projeto(_doc_de(ed, "S2")) and _doc_de(ed, "S2").folha_de_origem == folha.id
+
+
+def test_voltar_recusa_sem_origem_ou_com_a_folha_apagada():
+    ed, folha, hist, ids, posicoes = _tres()
+    with pytest.raises(cm.ComandoRecusado, match="folha nova"):
+        fl.voltar_para_folha(ed, ids["S2"])           # está na folha: não tem origem
+    v2 = next(v for v in ed.vistas_folha if v.documento_id == ids["S2"])
+    hist.executar(fl.apagar_vista(ed, v2.id))
+    ed.folhas.remove(folha)
+    with pytest.raises(cm.ComandoRecusado, match="não existe mais"):
+        fl.voltar_para_folha(ed, ids["S2"])
+
+
+def test_folha_nova_no_formato_preferido_e_com_o_nome_padrao():
+    ed, folha, hist, ids, posicoes = _tres()
+    nova = fl.folha_nova_para(ed, ids["S2"])
+    assert (nova.titulo, nova.conteudo, nova.formato, nova.pavimento_id) == (
+        "Armação de fundações", "Armação de fundações", "A1", "")
+    c = CriteriosPranchas(nomes_folhas={"Armação de fundações": "FUND {planta}"},
+                          formatos_folhas={"Armação de fundações": ["A2", "A0"]})
+    assert not validar_criterios_pranchas(c)
+    nova = fl.folha_nova_para(ed, ids["S2"], c)
+    assert (nova.titulo, nova.formato) == ("FUND", "A2")
+    ed.folhas.append(nova)
+    grande = _doc("S20", largura=40.0, altura=25.0)
+    hist.executar(fl.documento_no_projeto(ed, grande))
+    outra = fl.folha_nova_para(ed, grande.id, c)
+    assert (outra.titulo, outra.formato) == ("FUND (2)", "A0")
+    ed.folhas.append(outra)
+    hist.executar(fl.inserir_vista(ed, outra.id, grande.id, criterios=c))
+    assert len(fl.vistas_da_folha(ed, outra.id)) == 1
+
+
+def test_nomenclatura_e_formatos_por_conteudo():
+    c = CriteriosPranchas(nomes_folhas={"Armação de vigas": "VIGAS — {planta}"},
+                          formatos_folhas={"Armação de vigas": ["A0", "A1"]})
+    assert em.titulo_sugerido("Armação de vigas", "Tipo", [], criterios=c) == "VIGAS — Tipo"
+    assert em.titulo_sugerido("Armação de vigas", "", [], criterios=c) == "VIGAS"
+    assert em.titulo_sugerido("Formas", "Tipo", [], criterios=c) == "Formas — Tipo"          # sem nome: o de sempre
+    assert em.titulo_sugerido("Armação de vigas", "Tipo", [], escritorio=True) == "Det. armadura das vigas"
+    assert em.formatos_preferidos("Armação de vigas", c) == ["A0", "A1"]
+    assert em.formatos_preferidos("Formas", c) == ["A1"]
+    assert em.formatos_preferidos("Formas", CriteriosPranchas(caderno=True, formato_caderno="A3")) == ["A3"]
+    for ruim in (CriteriosPranchas(formatos_folhas={"Armação de vigas": ["A1", "A1"]}),
+                 CriteriosPranchas(formatos_folhas={"Armação de vigas": ["B2"]}),
+                 CriteriosPranchas(formatos_folhas={"Armação de vigas": []}),
+                 CriteriosPranchas(nomes_folhas={"Vigas": "x"}),
+                 CriteriosPranchas(nomes_folhas={"Armação de vigas": "{pavimento}"})):
+        assert validar_criterios_pranchas(ruim)
+
+
+def _itens(lista):
+    return [lista.topLevelItem(i).child(k) for i in range(lista.topLevelItemCount())
+            for k in range(lista.topLevelItem(i).childCount())]
+
+
+def test_botao_direito_no_desenho_fora_do_projeto(qtbot):
+    """Na pasta Fundações, o S2 tirado da folha (⛔) tem «Voltar para a folha de origem» e «Pôr em folha nova»; o
+    S1, que está na folha, não tem. Voltar: o S2 entra de novo na folha de origem, que abre. Folha nova: «Armação de
+    fundações (2)»... aqui, com o nome padrão «FUND», a folha «FUND» em A2 com o S10, que abre."""
+    from estructo.modelo import Obra, Projeto, adicionar_edificio
+    from estructo.modelo.emissao import Folha
+    from estructo_ui.folha.vista_folha import AbaFolha
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from tests.test_elementos_fisicos import _edificio
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.show()
+    projeto = Projeto(obra=Obra("X", autores=["A"]))
+    ed = adicionar_edificio(projeto, _edificio())
+    ed.folhas.append(Folha("Fundações", "Armação de fundações", "A1"))
+    for nome in ("S1", "S2", "S10"):
+        ed.documentos.append(_doc(nome))
+    cm.aplicar(ed, mt.montar(ed, [ed.folhas[0].id]).diferenca)
+    for nome in ("S2", "S10"):
+        v = next(x for x in ed.vistas_folha if x.documento_id == _doc_de(ed, nome).id)
+        cm.aplicar(ed, fl.apagar_vista(ed, v.id))
+    projeto.criterios_pranchas = CriteriosPranchas(nomes_folhas={"Armação de fundações": "FUND"},
+                                                   formatos_folhas={"Armação de fundações": ["A2", "A1"]})
+    j.definir_projeto(projeto)
+    j.selecionar_na_arvore(("pasta_edificio", ed.id, "fundacoes"))
+    itens = {i.text(0).split("\n")[0]: i for i in _itens(j.itens.lista)}
+    assert itens["S2"].text(1) == "⛔"
+    assert "Voltar para a folha de origem" not in dict(j.itens.acoes_do_item(itens["S1"]))
+    acoes = dict(j.itens.acoes_do_item(itens["S2"]))
+    acoes["Voltar para a folha de origem"]()
+    assert len(fl.vistas_da_folha(ed, ed.folhas[0].id)) == 2 and not tj.fora_do_projeto(_doc_de(ed, "S2"))
+    assert isinstance(j.abas_centrais.currentWidget(), AbaFolha)
+    j.selecionar_na_arvore(("pasta_edificio", ed.id, "fundacoes"))
+    itens = {i.text(0).split("\n")[0]: i for i in _itens(j.itens.lista)}
+    dict(j.itens.acoes_do_item(itens["S10"]))["Pôr em folha nova"]()
+    nova = ed.folhas[-1]
+    assert (nova.titulo, nova.formato, nova.conteudo) == ("FUND", "A2", "Armação de fundações")
+    assert [v.documento_id for v in fl.vistas_da_folha(ed, nova.id)] == [_doc_de(ed, "S10").id]
+    assert j.abas_centrais.currentWidget().vista.folha.id == nova.id
+
+
+def test_janela_de_nomenclatura_na_documentacao(qtbot, monkeypatch):
+    """Documentação › Folhas › «Nomenclatura das folhas»: vigas «VIGAS — {planta}» em «A0 e A1»; OK grava nos
+    critérios de pranchas; formato errado trava o OK. O Criar folha passa a sugerir o nome e o formato do conteúdo,
+    e a janela dos critérios de distribuição não apaga a nomenclatura."""
+    from estructo.modelo import Obra, Projeto, adicionar_edificio
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.janelas.criterios_pranchas import JanelaCriteriosPranchas
+    from estructo_ui.janelas.emissao import DialogoCriarFolha
+    from estructo_ui.janelas.nomenclatura_folhas import JanelaNomenclaturaFolhas
+    from estructo_ui.ribbon import ETAPAS
+    from tests.test_elementos_fisicos import _edificio
+    ids = [b.id for e in ETAPAS if e.nome == "Documentação" for a in e.abas for g in a.grupos for b in g.itens]
+    assert "documentacao.nomenclatura_folhas" in ids
+    projeto = Projeto(obra=Obra("X", autores=["A"]))
+    ed = adicionar_edificio(projeto, _edificio())
+    janela = JanelaNomenclaturaFolhas(projeto)
+    qtbot.addWidget(janela)
+    janela.definir("Armação de vigas", "VIGAS — {planta}", "A0 e A1")
+    assert janela.barra.botao_aplicar.isEnabled() and janela.alterado()
+    c = janela.criterios()
+    assert c.nomes_folhas == {"Armação de vigas": "VIGAS — {planta}"}
+    assert c.formatos_folhas == {"Armação de vigas": ["A0", "A1"]}
+    janela.definir("Armação de lajes", formatos="A1, A7")
+    assert not janela.barra.botao_aplicar.isEnabled() and "Armação de lajes" in janela.barra.motivo.text()
+    janela.definir("Armação de lajes", formatos="")
+    projeto.criterios_pranchas = janela.criterios()
+    dialogo = DialogoCriarFolha(ed, ed.pavimentos[0].id, None, False, projeto.criterios_pranchas)
+    qtbot.addWidget(dialogo)
+    dialogo.conteudo.setCurrentText("Armação de vigas")
+    assert dialogo.formato.currentText() == "A0"
+    assert dialogo.titulo.text() == f"VIGAS — {ed.pavimentos[0].nome}"
+    criterios = JanelaCriteriosPranchas(projeto)
+    qtbot.addWidget(criterios)
+    assert criterios.criterios().formatos_folhas == {"Armação de vigas": ["A0", "A1"]}
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.definir_projeto(projeto)
+    monkeypatch.setattr(JanelaNomenclaturaFolhas, "exec", lambda self: (self.definir("Formas", "FORMAS"), 1)[1])
+    j.editar_nomenclatura_folhas()
+    assert j.projeto.criterios_pranchas.nomes_folhas["Formas"] == "FORMAS"

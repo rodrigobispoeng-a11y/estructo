@@ -526,7 +526,11 @@ ETAPAS: tuple[Etapa, ...] = (
                                                     # D.2O.3 (DOC-05): critérios da distribuição automática
                                                     _p("documentacao.criterios_pranchas", "Critérios de distribuição",
                                                        "criterios_pranchas", palavras=("margens", "selo", "caderno",
-                                                                              "relação do aço", "resumo do aço")))),)),
+                                                                              "relação do aço", "resumo do aço")),
+                                                    # 25/11/2026: nome padrão e formatos preferidos por conteúdo
+                                                    _p("documentacao.nomenclatura_folhas", "Nomenclatura das folhas",
+                                                       "criterios_pranchas", palavras=("nome da folha", "formato",
+                                                                              "A0", "A1", "tamanho da folha")))),)),
         AbaRibbon("Anotar", (GrupoRibbon("Anotar", (_g("documentacao.cotas", "Cotas", "cotas"),
                                                    _p("documentacao.textos", "Textos", "textos"))),
                              # D.2O.1 (ANO-01): pendências de revisão do edifício

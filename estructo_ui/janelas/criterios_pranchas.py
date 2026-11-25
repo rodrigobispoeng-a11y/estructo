@@ -7,7 +7,7 @@ projeto; a distribuição automática que os usa vem no G11A. OK grava numa alte
 from __future__ import annotations
 
 import copy
-from dataclasses import fields
+from dataclasses import fields, replace
 
 from PySide6.QtCore import QLocale
 from PySide6.QtGui import QUndoCommand
@@ -212,7 +212,7 @@ class JanelaCriteriosPranchas(QDialog):
                 valores[chave] = campo.text()
             else:
                 valores[chave] = round(campo.value(), 1)
-        return CriteriosPranchas(**valores)
+        return replace(self._original, **valores)     # os campos de outras janelas (nomenclatura) ficam
 
     def alterado(self) -> bool:
         return self.criterios() != self._original

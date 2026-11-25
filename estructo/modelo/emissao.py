@@ -278,15 +278,38 @@ TITULOS_ESCRITORIO = {
 }
 
 
+def nome_padrao(conteudo: str, escritorio: bool = False, criterios=None) -> str:
+    """O modelo do nome das folhas novas do conteúdo (pedido de 25/11/2026, «Nomenclatura das folhas»): o dos
+    critérios de pranchas quando preenchido; senão o do escritório (P.7o) ou «{conteudo} — {planta}»."""
+    proprio = (getattr(criterios, "nomes_folhas", None) or {}).get(conteudo, "")
+    if proprio.strip():
+        return proprio.strip()
+    return TITULOS_ESCRITORIO.get(conteudo, conteudo) if escritorio else "{conteudo} — {planta}"
+
+
+def formatos_preferidos(conteudo: str, criterios=None) -> list[str]:
+    """Os formatos das folhas novas do conteúdo, em ordem de preferência (pedido de 25/11/2026): os dos critérios de
+    pranchas; senão só o formato da prancha (o do caderno, com o caderno ligado)."""
+    lista = list((getattr(criterios, "formatos_folhas", None) or {}).get(conteudo, []))
+    if lista:
+        return lista
+    if criterios is None:
+        return ["A1"]
+    return [criterios.formato_caderno if criterios.caderno else criterios.formato]
+
+
 def titulo_sugerido(conteudo: str, nome_planta: str, folhas: list[Folha], escritorio: bool = False,
-                    pavimento_id: str = "") -> str:
+                    pavimento_id: str = "", criterios=None) -> str:
     """"Formas — Tipo", e com número quando já existe ("Formas — Tipo (2)"). No modelo do escritório (P.7o), o título
-    da referência («Det. armadura das vigas»), numerado só quando o mesmo pavimento já tem uma folha com ele."""
-    if escritorio:
-        base = TITULOS_ESCRITORIO.get(conteudo, conteudo)
+    da referência («Det. armadura das vigas»), numerado só quando o mesmo pavimento já tem uma folha com ele. O nome
+    padrão do conteúdo nos critérios (pedido de 25/11/2026) substitui os dois; {planta} vazio leva o separador junto."""
+    modelo = nome_padrao(conteudo, escritorio, criterios)
+    base = modelo.format(conteudo=conteudo, planta=nome_planta or "")
+    if not nome_planta:
+        base = base.replace(" —  ", " ").strip(" —-")
+    base = " ".join(base.split()) or conteudo
+    if escritorio or "{planta}" not in modelo:
         folhas = [f for f in folhas if f.pavimento_id == pavimento_id]
-    else:
-        base = f"{conteudo} — {nome_planta}" if nome_planta else conteudo
     titulos = {f.titulo for f in folhas}
     if base not in titulos:
         return base

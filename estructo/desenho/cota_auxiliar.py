@@ -8,8 +8,9 @@ face de apoio mais perto, pelas regras da cota da ponta solta da viga (`aplicaco
 - a cota não atravessa outro apoio (a ponta pode estar dentro do próprio pilar da face);
 - a ponta amarrada na extremidade da viga (a menos de 5 cm) não se cota;
 - valor em cm inteiros (round); abaixo de 1 cm, sem cota;
-- a linha fica 4 mm de papel acima da barra (COTA_SOBRE_BARRA), passa 1,8 mm além das pontas (COTA_ALEM), com tiques
-  de 45° e linhas de chamada da barra e da face.
+- o desenho é o da cota da ponta do detalhe (`viga_desenho._Viga._cota`): linha tracejada no nível 236, 4 mm acima da
+  barra, 1,8 mm além das chamadas; chamadas de 1 mm da barra a 1,8 mm além da linha; tique de 1,5 mm a 45°; o valor
+  (2 mm) entre a barra e a linha.
 As faces vêm de `aplicacao["apoios_elevacao"]` (detalhes novos de viga); nos detalhes antigos, das linhas auxiliares das
 faces (nível 234, traço longo-traço curto) que cruzam a altura da barra, todas tratadas como face de pilar.
 """
@@ -31,7 +32,8 @@ class CotaAuxiliar:
     face: float                    # x da face (m do documento)
     valor: int                     # cm
     linhas: list                   # Primitiva («Linha»)
-    texto: tuple                   # (texto, ponto centro-baixo, altura mm)
+    texto: tuple                   # (texto, canto de baixo à esquerda, altura mm)
+    objetos: list = None           # ObjetoDesenho nos níveis da cota da ponta (236 a linha, 221 chamadas e texto)
 
 
 def _apoios(doc, y: float):
@@ -89,14 +91,19 @@ def cota_da_ponta_movida(doc, ferro, ponta) -> CotaAuxiliar | None:
     valor = round(dist * 100.0)
     if valor < 1:
         return None
-    mm = float(doc.escala) / 1000.0
-    yc = py + COTA_SOBRE_BARRA_MM * mm
+    # o mesmo desenho da cota da ponta do detalhe (Eng. Rodrigo, 24/11/2026 23h11: «no mesmo padrão da cota que cota
+    # as pontas de ferro hoje»): `viga_desenho._Viga._cota`, em cm de papel, com os mesmos níveis e o mesmo tracejado
+    from types import SimpleNamespace
+
+    from estructo.aplicacoes import pilar_detalhe as pd
+    from estructo.aplicacoes import viga_desenho as vd
+    det = pd._Det(int(doc.escala), int(doc.escala), pd.ESTILOS[pd.MODELO_LANCE])
+    m = det.m                                        # m do documento por cm de papel
     a, b = sorted((px, face))
-    alem = COTA_ALEM_MM * mm
-    t = TIQUE_MM * mm / math.sqrt(2.0)
-    linhas = [Primitiva("Linha", [(a - alem, yc), (b + alem, yc)]),
-              Primitiva("Linha", [(px, py + 0.5 * mm), (px, yc + alem)]),
-              Primitiva("Linha", [(face, py), (face, yc + alem)])]
-    linhas += [Primitiva("Linha", [(x - t, yc - t), (x + t, yc + t)]) for x in (a, b)]
-    texto = (str(valor), ((a + b) / 2, yc + AFASTA_TEXTO_MM * mm), ALTURA_TEXTO_MM)
-    return CotaAuxiliar((px, py), face, valor, linhas, texto)
+    yc = py + vd.COTA_SOBRE_BARRA * m
+    vd._Viga._cota(SimpleNamespace(d=det), a / m, b / m, yc / m, str(valor), py / m)
+    objetos = det.objetos
+    linhas = [o.primitiva for o in objetos if o.primitiva is not None]
+    t = next(o.anotacao for o in objetos if o.anotacao is not None)
+    texto = (t.texto, tuple(t.pontos[0]), t.altura_texto)
+    return CotaAuxiliar((px, py), face, valor, linhas, texto, objetos)

@@ -385,8 +385,7 @@ class _Faixa(_Edicao):
         nivel = cd.NIVEL_DISTRIBUICAO if doc.nivel(cd.NIVEL_DISTRIBUICAO) is not None else self.nivel
         seta = (doc.aplicacao or {}).get("tipo") == "laje"          # como a faixa dos ferros da laje (23/11/2026)
         estribos = not seta and fdz.formato_dos_ferros(doc) == fdz.FORMATO_TQS      # viga e pilar (24/11/2026 22h42)
-        return cd.criar(doc, [dd.ObjetoDesenho(nivel, primitiva=cd.primitiva_faixa_vazia(a, b, doc.escala, seta,
-                                                                                         estribos))])
+        return cd.criar(doc, cd.objetos_da_faixa_vazia(a, b, doc.escala, nivel, seta, estribos))
 
 
 class _DuplicarFerro(_Edicao):
@@ -629,6 +628,12 @@ def categoria_do_ferro(doc, ferro) -> str:
     juntado, desde que seja da mesma categoria: negativo com negativo e positivo com positivo»): o uso do ferro e, na
     elevação da viga, a face (o trecho reto mais longo acima do topo é negativo; abaixo, positivo)."""
     ap = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
+    # estribo e grampo são de outra camada que a barra longitudinal (Eng. Rodrigo, 24/11/2026 23h11: «não deve ser
+    # possível juntar, agrupar, etc. ferro longitudinal com estribo»); na viga o croqui do estribo vem com uso
+    # «longitudinal», então vale o tipo e a faixa de estribos
+    from estructo.desenho import pecas_do_ferro as pf
+    if ferro.tipo in ("estribo", "grampo") or ferro.fechada or pf.e_faixa_de_estribos(ferro):
+        return "grampo" if ferro.tipo == "grampo" else "estribo"
     cat = str(ferro.uso or "")
     topo = ap.get("elevacao_topo")
     if topo is not None and len(ferro.pontos) >= 2:

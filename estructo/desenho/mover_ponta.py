@@ -20,7 +20,7 @@ from dataclasses import dataclass
 
 from estructo.desenho import comandos_documento as cd
 
-ALFA_0T_EDITOR = 2.0        # tabela 9.4: proporção de barras emendadas na mesma seção > 50 % (D-574)
+ALFA_0T_EDITOR = 2.0        # tabela 9.4, todas na mesma seção: decidido pelo Eng. Rodrigo em 24/11/2026 (D-574 a)
 FCK_SEM_ELEMENTO = 20.0     # MPa: 8.2.1, o menor fck do concreto armado (maior ℓ0t), quando o elemento não diz o dele
 SENO_45 = math.sin(math.radians(45.0))
 

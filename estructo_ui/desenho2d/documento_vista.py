@@ -241,7 +241,8 @@ class VistaDocumento(VistaDesenho2D):
                 "nivel" if t == "Nível" else "texto"
             return aci_na_tela(tipo, nome, objeto, getattr(o.anotacao, "texto", "") or "")
         aci = aci_na_tela(tipo, nome, "linha")
-        if o.primitiva is not None and cd.pontas_da_faixa_vazia(o) is not None:
+        if o.primitiva is not None and (cd.pontas_da_faixa_vazia(o) is not None
+                                        or (o.conjunto or "").startswith(cd.PREFIXO_FAIXA_VAZIA)):
             from estructo.desenho.cores_tela import VERDE
             return VERDE                       # a faixa vazia é verde em qualquer nível, como a faixa dos ferros
         if "contorno" in nome.lower() and o.primitiva is not None and o.primitiva.pontos:
@@ -644,6 +645,7 @@ class VistaDocumento(VistaDesenho2D):
         livres = self._niveis()[2]
         if getattr(self, "so_armaduras", False) and len(ids) == 1:    # o texto inteiro, não a palavra (23/11/2026)
             ids = cd.bloco_do_texto(self.doc, ids[0])
+        ids = cd.da_mesma_faixa_vazia(self.doc, ids)              # a faixa vazia com os círculos (24/11/2026 23h12)
         novos = [k for k in ids if self._livre(k, livres)]
         antes = list(self.selecionados)
         if somar:
@@ -705,6 +707,12 @@ class VistaDocumento(VistaDesenho2D):
             ids = [i for i in self.selecionados if i in por_id and por_id[i].ferro is not None]
         else:
             ids = [ident]
+        if len(ids) > 1:
+            # só ferros da mesma camada juntos (Eng. Rodrigo, 24/11/2026 23h11): negativo com negativo, positivo com
+            # positivo, estribo com estribo; misturados, o menu é o do ferro clicado sozinho
+            from estructo.desenho.ferramentas_ferro import categoria_do_ferro
+            if len({categoria_do_ferro(self.doc, por_id[i].ferro) for i in ids}) > 1:
+                ids = [ident]
 
         def fazer(acao):
             def rodar():
@@ -1022,22 +1030,24 @@ class VistaDocumento(VistaDesenho2D):
         self.cota_auxiliar = cota
         if cota is None:
             return
-        caneta = QPen(QColor("#00FF00"), 1.0)
-        caneta.setCosmetic(True)
-        for p in cota.linhas:
-            item = QGraphicsPathItem(caminho_da_primitiva(p))
+        # no padrão da cota da ponta do detalhe (24/11/2026 23h11): os mesmos objetos, com a cor e o tipo de linha do
+        # nível na tela, como `_desenhar_objeto` (sem entrar no documento nem no índice)
+        from estructo.desenho.esquema_plotagem import cor_aci
+        for o in cota.objetos or ():
+            aci = self._aci_na_tela(o)
+            cor = QColor(cor_aci(aci, True)) if aci else QColor("#00FF00")
+            caneta = self.caneta_do_nivel(o.nivel, cor)
+            if o.primitiva is not None:
+                padrao = padrao_de_linha_na_tela(self._nome_do_nivel(o.nivel))
+                if padrao:
+                    caneta.setDashPattern(padrao)
+                item = QGraphicsPathItem(caminho_da_primitiva(o.primitiva))
+                self.cena.addItem(item)
+            else:
+                item = self.desenhar_anotacao(o.anotacao, cor)[1][0]
             item.setPen(caneta)
             item.setZValue(Z_GRIP - 1)
-            self.cena.addItem(item)
             self._itens_previa.append(item)
-        from estructo.modelo.elementos import DesenhoPlanta
-        texto, (x, y), altura = cota.texto
-        from estructo.desenho.fonte_romans import largura_do_texto
-        w = largura_do_texto(texto, altura) * float(self.doc.escala) / 1000.0
-        an = DesenhoPlanta(tipo="Texto", pontos=[(x - w / 2, y)], texto=texto, altura_texto=altura)
-        raiz = self.desenhar_anotacao(an, QColor("#FFFF00"))[1][0]
-        raiz.setZValue(Z_GRIP - 1)
-        self._itens_previa.append(raiz)
 
     def _raio_da_face(self) -> None:
         """«Perto da face» em pixels da tela, levado ao documento pelo zoom atual."""

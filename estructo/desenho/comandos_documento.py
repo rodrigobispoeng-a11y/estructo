@@ -2100,6 +2100,38 @@ def primitiva_faixa_vazia(a, b, escala: float, seta: bool = False, como_estribos
                                    (b[0] + d[0], b[1] + d[1]), (b[0] - d[0], b[1] - d[1])])
 
 
+PREFIXO_FAIXA_VAZIA = "faixa:"          # + id da polilinha: os círculos da faixa vazia andam com ela (24/11 23h12)
+
+
+def objetos_da_faixa_vazia(a, b, escala: float, nivel: int, seta: bool = False,
+                           como_estribos: bool = False) -> list:
+    """Os objetos da faixa vazia: a polilinha (`primitiva_faixa_vazia`) e, como a faixa dos estribos no formato TQS
+    (pedido do Eng. Rodrigo, 24/11/2026 23h12: «falta os dois círculos concêntricos na extremidade»), os dois círculos
+    concêntricos de cada ponta (`ferro_desenho.FAIXA_TQS_RAIOS_MM`), no mesmo conjunto da polilinha."""
+    from estructo.desenho.ferro_desenho import FAIXA_TQS_ALEM_MM, FAIXA_TQS_RAIOS_MM
+    linha = dd.ObjetoDesenho(nivel, primitiva=primitiva_faixa_vazia(a, b, escala, seta, como_estribos))
+    if not como_estribos:
+        return [linha]
+    linha.conjunto = PREFIXO_FAIXA_VAZIA + linha.id
+    mm = float(escala) / 1000.0
+    a, b = tuple(map(float, a)), tuple(map(float, b))
+    u = ((b[0] - a[0]) / math.dist(a, b), (b[1] - a[1]) / math.dist(a, b))
+    e = FAIXA_TQS_ALEM_MM * mm                       # a linha passa 1,8 mm das pontas, como a dos estribos
+    alem = [dd.ObjetoDesenho(nivel, primitiva=Primitiva("Linha", [p, (p[0] + sg * u[0] * e, p[1] + sg * u[1] * e)]),
+                             conjunto=linha.conjunto) for p, sg in ((a, -1.0), (b, 1.0))]
+    circulos = [dd.ObjetoDesenho(nivel, primitiva=Primitiva("Círculo", [p], raio=r * mm), conjunto=linha.conjunto)
+                for p in (a, b) for r in FAIXA_TQS_RAIOS_MM]
+    return [linha, *circulos, *alem]
+
+
+def da_mesma_faixa_vazia(doc: dd.DocumentoDesenho, ids) -> list[str]:
+    """Os ids e os objetos da faixa vazia de algum deles (polilinha e círculos), na ordem do documento."""
+    chaves = {o.conjunto for o in doc.objetos if o.id in set(ids) and (o.conjunto or "").startswith(PREFIXO_FAIXA_VAZIA)}
+    if not chaves:
+        return list(ids)
+    return list(dict.fromkeys([*ids, *(o.id for o in doc.objetos if o.conjunto in chaves)]))
+
+
 def pontas_da_faixa_vazia(o) -> tuple | None:
     """(a, b) da faixa vazia desenhada por `primitiva_faixa_vazia`; outro objeto, None."""
     p = getattr(o, "primitiva", None)
@@ -2146,9 +2178,10 @@ def atribuir_faixa(doc: dd.DocumentoDesenho, ferro_id: str, alvo_id: str) -> Dif
     pontas = pontas_da_faixa_vazia(alvo)
     if pontas is not None:
         dif = editar_ferro(doc, ferro_id, faixa=[tuple(pontas[0]), tuple(pontas[1]), s], faixa_desenhada=True)
-        (k, _), = [(k, x) for k, x in enumerate(doc.objetos) if x.id == alvo_id]
+        saem = set(da_mesma_faixa_vazia(doc, [alvo_id]))          # a polilinha e os círculos dela
         return replace(dif, descricao="Adicionar à faixa",
-                       apagados=(*dif.apagados, EntradaDocumento(alvo_id, k, copy.deepcopy(alvo))))
+                       apagados=(*dif.apagados, *(EntradaDocumento(x.id, k, copy.deepcopy(x))
+                                                  for k, x in enumerate(doc.objetos) if x.id in saem)))
     if alvo.ferro is None or alvo.ferro.faixa is None:
         raise ComandoRecusado("clique numa faixa vazia ou na faixa de outro ferro")
     fx = alvo.ferro.faixa

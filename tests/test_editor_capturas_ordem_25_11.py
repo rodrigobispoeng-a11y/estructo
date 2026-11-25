@@ -145,6 +145,14 @@ def test_cota_auxiliar_ate_a_face_mais_perto_pelas_regras():
     assert c.valor == 80 and c.face == pytest.approx(4.0)
     (a, b) = c.linhas[0].pontos
     assert a == pytest.approx((3.11, 1.2)) and b == pytest.approx((4.09, 1.2))
+    # no padrão da cota da ponta do detalhe (24/11 23h11): linha no nível 236; chamada de 1 mm da barra (1,05) a 1,8 mm
+    # além da linha (1,29); o valor «80» 1 mm acima da barra, centrado entre 3,20 e 4,00 (largura 1,8 mm de papel)
+    assert c.objetos[0].nivel == 236 and {o.nivel for o in c.objetos[1:]} == {221}
+    chamadas = [o.primitiva.pontos for o in c.objetos[1:] if o.primitiva is not None
+                and abs(o.primitiva.pontos[0][0] - o.primitiva.pontos[1][0]) < 1e-9]
+    assert sorted(round(p[0][0], 6) for p in chamadas) == [3.2, 4.0]
+    assert all(p[0][1] == pytest.approx(1.05) and p[1][1] == pytest.approx(1.29) for p in chamadas)
+    assert c.texto[0] == "80" and c.texto[1] == pytest.approx((3.6 - 0.09, 1.05)) and c.texto[2] == pytest.approx(2.0)
     c = ca.cota_da_ponta_movida(doc, Ferro(pontos=[(1.0, 1.0), (1.8, 1.0)]), (1.0, 1.0))
     assert c.valor == 80 and c.face == pytest.approx(0.2)
     assert ca.cota_da_ponta_movida(doc, Ferro(pontos=[(0.03, 1.0), (1.8, 1.0)]), (0.03, 1.0)) is None
@@ -176,6 +184,17 @@ def test_faixa_vazia_na_viga_igual_a_dos_estribos():
     p = dif.criados[0].objeto.primitiva
     assert p.pontos[0] == pytest.approx((0.0, 1.9)) and p.pontos[1] == pytest.approx((0.0, 2.1))
     assert cd.pontas_da_faixa_vazia(dif.criados[0].objeto) == ((0.0, 2.0), (3.0, 2.0))   # continua recebendo ferro
+    # os dois círculos concêntricos em cada ponta (24/11 23h12), 0,25 e 0,12 mm de papel = 0,0125 e 0,006 m a 1:50, no
+    # conjunto da polilinha: a seleção da faixa leva os círculos
+    circ = [c.objeto for c in dif.criados[1:5]]
+    assert [(tuple(o.primitiva.pontos[0]), round(o.primitiva.raio, 6)) for o in circ] == \
+        [((0.0, 2.0), 0.0125), ((0.0, 2.0), 0.006), ((3.0, 2.0), 0.0125), ((3.0, 2.0), 0.006)]
+    assert {o.conjunto for o in circ} == {dif.criados[0].objeto.conjunto}
+    doc.objetos += [c.objeto for c in dif.criados]
+    # e passa 1,8 mm (0,09 m) além das pontas, como a linha da faixa dos estribos
+    alem = [tuple(round(v, 9) for q in c.objeto.primitiva.pontos for v in q) for c in dif.criados[5:]]
+    assert alem == [(0.0, 2.0, -0.09, 2.0), (3.0, 2.0, 3.09, 2.0)]
+    assert len(cd.da_mesma_faixa_vazia(doc, [dif.criados[0].objeto.id])) == 7
 
 
 # --- 6. prévia presa ao cursor ------------------------------------------------------------------------------------

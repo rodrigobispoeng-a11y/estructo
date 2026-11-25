@@ -172,6 +172,10 @@ class CriteriosPranchas:
     # pedido do Eng. Rodrigo (25/11/2026, Documentação › Folhas › «Nomenclatura das folhas»): por conteúdo da folha
     # («Armação de vigas»...), o nome padrão das folhas novas (modelo com {planta}; vazio = o nome de sempre) e os
     # formatos em ordem de preferência («A1», ou «A0, A1»: o primeiro em que o desenho cabe; vazio = `formato`)
+    # pedido de 25/11/2026: a tarja «PROJETO NÃO LIBERADO PARA EXECUÇÃO!» (desenho do escritório, TARJA.dxf) sobre o
+    # carimbo das folhas que não estão «Liberado para obra», na tela, no DXF (camada própria) e no PDF (na cor dela)
+    tarja_nao_liberado: bool = True
+    camada_nao_liberado: str = "NAOLIBERADO"
     nomes_folhas: dict = field(default_factory=dict)
     formatos_folhas: dict = field(default_factory=dict)
 
@@ -204,7 +208,7 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
             erros.append((campo, f"{campo.replace('_', ' ')} deve ser #RRGGBB."))
     for campo in ("camada_ferro", "camada_textos", "camada_arranques", "camada_barras_cortadas", "camada_indicacao",
                   "camada_hachura_pilar", "camada_titulos", "camada_faixa", "camada_nuvem",
-                  "camada_estribos_gabarito", "camada_enchimentos"):
+                  "camada_estribos_gabarito", "camada_enchimentos", "camada_nao_liberado"):
         if not (isinstance(getattr(c, campo), str) and re.fullmatch(r"[A-Za-z0-9_$\-]{1,255}", getattr(c, campo))):
             erros.append((campo, f"{campo.replace('_', ' ')}: nome de camada inválido."))
     for campo in ("disciplina_codigo", "modelo_codigo"):

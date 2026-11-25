@@ -212,6 +212,7 @@ class VistaFolha(VistaDesenho2D):
             else:
                 self._texto(e.texto, e.pontos[0][0], e.pontos[0][1], e.altura,
                             COR_RESERVA if e.rotulo else COR_CARIMBO)
+        self._desenhar_tarja(folha, p)
         self._desenhar_relacao(folha)
         docs = self._documentos()
         em_conflito = fl.vistas_em_conflito(self.edificio, folha, self.criterios)
@@ -261,6 +262,26 @@ class VistaFolha(VistaDesenho2D):
         item.setPos(x, y + item.boundingRect().height() * k * 0.78)
         self.cena.addItem(item)
         return item
+
+    def _desenhar_tarja(self, folha, p) -> None:
+        """25/11/2026: a tarja «PROJETO NÃO LIBERADO PARA EXECUÇÃO!» sobre o carimbo até «Liberado para obra»."""
+        from estructo.desenho import tarja_liberacao as tl
+        self.tarja = None
+        if not tl.vai_na_folha(folha, self.criterios):
+            return
+        try:
+            from estructo_ui.folha.desenho_vista import grupo_da_tarja
+            grupo = grupo_da_tarja()
+        except Exception:  # noqa: BLE001 (sem a tarja, a folha continua de pé)
+            grupo = None
+        if grupo is None:
+            return
+        x0, y0, x1, _ = tl.retangulo(p, self.criterios)
+        k = (x1 - x0) / tl.LARGURA
+        grupo.setTransform(QTransform(k, 0.0, 0.0, k, x0, y0))
+        grupo.setZValue(5)
+        self.cena.addItem(grupo)
+        self.tarja = grupo
 
     def _desenhar_documento(self, v, doc, conflito: bool = False) -> None:
         """P.7c2: o desenho do documento como sai na folha (o DXF da vista, com textos, cotas, ferros, hachuras e

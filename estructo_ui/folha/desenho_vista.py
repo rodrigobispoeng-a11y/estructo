@@ -89,6 +89,27 @@ def grupo_do_documento(doc, criterios=None, traco: QColor | None = PRETO) -> QGr
     return grupo
 
 
+def grupo_da_tarja() -> QGraphicsItemGroup | None:
+    """A tarja «projeto não liberado» (25/11/2026) nas cores do desenho, em mm do desenho (canto na origem)."""
+    from ezdxf.addons.drawing import Frontend, RenderContext
+    from ezdxf.addons.drawing.config import ColorPolicy, Configuration
+    from ezdxf.addons.drawing.pyqt import PyQtBackend
+
+    from estructo.desenho import tarja_liberacao as tl
+    dxf = tl.desenho()
+    temporaria = QGraphicsScene()
+    Frontend(RenderContext(dxf), PyQtBackend(temporaria), config=Configuration(color_policy=ColorPolicy.COLOR)
+             ).draw_layout(dxf.modelspace(), finalize=True)
+    itens = [i for i in temporaria.items(Qt.SortOrder.AscendingOrder) if i.parentItem() is None]
+    if not itens:
+        return None
+    grupo = QGraphicsItemGroup()
+    for item in itens:
+        temporaria.removeItem(item)
+        grupo.addToGroup(item)
+    return grupo
+
+
 _PREVIAS: dict = {}
 _CENAS: dict = {}       # 16/11/2026: o desenho do detalhe (DXF → cena) feito uma vez; mudar o tamanho só repinta
 

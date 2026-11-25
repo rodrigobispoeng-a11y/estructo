@@ -21,13 +21,13 @@ from PySide6.QtWidgets import (
 
 from estructo.modelo import Edificio, Projeto
 from estructo.modelo.emissao import (
-    ATUALIZAR, CONTEUDOS_FOLHA, FORMATOS_FOLHA, ROTULO_ATUALIZAR, STATUS_EMISSAO, Folha, atualizar_detalhamento,
+    ATUALIZAR, CONTEUDOS_FOLHA, FASES_FOLHA, FORMATOS_FOLHA, LIBERADO_OBRA, ROTULO_ATUALIZAR, STATUS_EMISSAO, Folha, atualizar_detalhamento,
     contagem_por_status, descricao_das_alteracoes, emitir, formatos_preferidos, titulo_sugerido,
 )
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
 
-COLUNAS = ("Folha", "Planta", "Formato", "Status", "Revisão", "Emitida em")
+COLUNAS = ("Folha", "Planta", "Formato", "Status", "Revisão", "Emitida em", "Fase")
 VERMELHO = "#C62828"                 # sinal de «atualizar detalhamento» (DOC-20)
 TODOS_STATUS = "Todos os status"
 DO_EDIFICIO = "— (edifício todo)"
@@ -160,6 +160,16 @@ class JanelaListaEmissao(QDialog):
         self.novo_status.setObjectName("novoStatusEmissao")
         self.novo_status.addItems(STATUS_EMISSAO[:2])     # emitida e atualizar vêm de Emitir e do G11A
         self.botao_status = QPushButton("Trocar status")
+        # pedido de 25/11/2026: a fase do projeto em cada folha, trocada nas escolhidas de uma vez; antes de «Liberado
+        # para obra», a folha sai com a tarja «PROJETO NÃO LIBERADO PARA EXECUÇÃO!»
+        self.nova_fase = QComboBox()
+        self.nova_fase.setObjectName("novaFaseEmissao")
+        self.nova_fase.addItems(FASES_FOLHA)
+        self.nova_fase.setCurrentText(LIBERADO_OBRA)
+        self.botao_fase = QPushButton("Trocar fase")
+        self.botao_fase.setObjectName("trocarFaseEmissao")
+        self.botao_fase.setToolTip("A fase das folhas escolhidas (várias com Ctrl ou Shift). Antes de «Liberado para "
+                                   "obra», a folha sai com a tarja «Projeto não liberado para execução».")
         self.botao_emitir = QPushButton("Emitir escolhidas")
         self.botao_atualizar = QPushButton(ROTULO_ATUALIZAR)
         self.botao_atualizar.setObjectName("atualizarFolhas")
@@ -174,6 +184,8 @@ class JanelaListaEmissao(QDialog):
         self.folha_para_abrir: str | None = None
         botoes.addWidget(self.novo_status)
         botoes.addWidget(self.botao_status)
+        botoes.addWidget(self.nova_fase)
+        botoes.addWidget(self.botao_fase)
         botoes.addWidget(self.botao_atualizar)
         botoes.addWidget(self.botao_emitir)
         botoes.addStretch(1)
@@ -192,6 +204,7 @@ class JanelaListaEmissao(QDialog):
         self.filtro.currentIndexChanged.connect(lambda *_: self._listar())
         self.tabela.itemSelectionChanged.connect(self._atualizar_botoes)
         self.botao_status.clicked.connect(lambda: self.trocar_status(self.novo_status.currentText()))
+        self.botao_fase.clicked.connect(lambda: self.trocar_fase(self.nova_fase.currentText()))
         self.botao_emitir.clicked.connect(lambda: self.emitir_escolhidas())
         self.botao_atualizar.clicked.connect(lambda: self.atualizar_escolhidas())
         self.botao_excluir.clicked.connect(self.excluir)
@@ -218,6 +231,16 @@ class JanelaListaEmissao(QDialog):
         if ignoradas:
             self.resumo.setText(f"{ignoradas} folha(s) já emitida(s) mantida(s): o status delas vem da emissão "
                                 "e das alterações do modelo (G11A). " + self.resumo.text())
+
+    def trocar_fase(self, fase: str) -> int:
+        """A fase das escolhidas (pedido de 25/11/2026); devolve quantas mudaram. Não muda status nem revisão."""
+        n = 0
+        for f in self.escolhidas():
+            if f.fase != fase:
+                f.fase = fase
+                n += 1
+        self._listar(manter=True)
+        return n
 
     def emitir_escolhidas(self, data: str | None = None) -> None:
         """Emitidas em dia não sobem revisão de novo; as outras vão para a revisão seguinte."""
@@ -273,7 +296,7 @@ class JanelaListaEmissao(QDialog):
             planta = self.plantas.get(f.pavimento_id, "(planta removida)") if f.pavimento_id else "Edifício"
             a_atualizar = f.status == ATUALIZAR
             status = f"● {ROTULO_ATUALIZAR}" if a_atualizar else f.status
-            for k, texto in enumerate((f.titulo, planta, f.formato, status, f.rotulo_revisao, f.data_emissao)):
+            for k, texto in enumerate((f.titulo, planta, f.formato, status, f.rotulo_revisao, f.data_emissao, f.fase)):
                 item = QTableWidgetItem(texto)
                 if a_atualizar:
                     item.setForeground(QColor(VERMELHO))
@@ -294,7 +317,7 @@ class JanelaListaEmissao(QDialog):
 
     def _atualizar_botoes(self) -> None:
         tem = bool(self.escolhidas())
-        for b in (self.botao_status, self.botao_emitir, self.botao_excluir):
+        for b in (self.botao_status, self.botao_fase, self.botao_emitir, self.botao_excluir):
             b.setEnabled(tem)
         self.botao_atualizar.setEnabled(any(f.status == ATUALIZAR for f in self.escolhidas()))
         self.botao_abrir.setEnabled(len(self.escolhidas()) == 1)

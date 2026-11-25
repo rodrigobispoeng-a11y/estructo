@@ -45,7 +45,9 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            # P.7p: emissão (nuvem de revisão e pasta por emissão)
            "nuvem_revisao", "camada_nuvem", "cor_nuvem", "pasta_por_emissao",
            # pedido de 22/11/2026 10h44 Cuiabá: blocos de EPS da treliçada em cinza claro (BLOCOEPS, cor 9)
-           "camada_enchimentos", "cor_enchimentos", "cor_enchimentos_pdf"}
+           "camada_enchimentos", "cor_enchimentos", "cor_enchimentos_pdf",
+           # pedido de 25/11/2026: tarja «Projeto não liberado para execução» até a fase «Liberado para obra»
+           "tarja_nao_liberado", "camada_nao_liberado"}
 # pedido de 25/11/2026: nomenclatura das folhas, numa janela própria (Documentação › Folhas)
 NOMENCLATURA = {"nomes_folhas", "formatos_folhas"}
 

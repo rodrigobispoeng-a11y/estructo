@@ -204,3 +204,69 @@ def test_janela_de_nomenclatura_na_documentacao(qtbot, monkeypatch):
     monkeypatch.setattr(JanelaNomenclaturaFolhas, "exec", lambda self: (self.definir("Formas", "FORMAS"), 1)[1])
     j.editar_nomenclatura_folhas()
     assert j.projeto.criterios_pranchas.nomes_folhas["Formas"] == "FORMAS"
+
+
+# --- fase da folha e tarja «projeto não liberado» (pedidos de 25/11/2026, 23h44–23h51 Cuiabá) -----------------------
+def test_fase_da_folha_e_tarja_nao_liberado():
+    """A folha nova é do projeto executivo (hipótese) e sai com a tarja; «Liberado para obra» tira a tarja. Posição no
+    carimbo do escritório (oráculo: o TARJA.dxf do escritório, 7,5 unidades por mm, inserção do bloco a 75×): canto
+    inferior esquerdo a (85,3; 61,2) mm do canto do carimbo, 76,5 × 64,35 mm. No DXF, o bloco na camada NAOLIBERADO;
+    a folha liberada não tem a inserção. Fase desconhecida é erro de validação."""
+    import ezdxf  # noqa: F401
+    from estructo.desenho import saida_folha as sf
+    from estructo.desenho import tarja_liberacao as tl
+    projeto, ed, folha, hist, s1, executar = _montar()
+    c = CriteriosPranchas(modelo_carimbo="Escritório")
+    assert em.Folha().fase == "Projeto executivo"
+    folha.fase = em.Folha().fase
+    assert folha.fase == "Projeto executivo" and not folha.liberada and tl.vai_na_folha(folha, c)
+    p = fl.papel_da_folha(folha, c)
+    x0, y0 = p.carimbo[0], p.carimbo[1]
+    r = tl.retangulo(p, c)
+    assert r == pytest.approx((x0 + 85.3, y0 + 61.2, x0 + 85.3 + 76.5, y0 + 61.2 + 64.35))
+    dxf = sf.dxf_da_folha(projeto, ed, folha, c)
+    tarjas = [e for e in dxf.modelspace() if e.dxftype() == "INSERT" and e.dxf.name == tl.NOME_BLOCO]
+    assert len(tarjas) == 1 and tarjas[0].dxf.layer == "NAOLIBERADO"
+    assert tuple(tarjas[0].dxf.insert)[:2] == pytest.approx(r[:2])
+    textos = {e.dxf.text for e in dxf.blocks[tl.NOME_BLOCO] if e.dxftype() == "TEXT"}
+    assert {t.strip() for t in textos} == {"PROJETO NÃO LIBERADO", "PARA EXECUÇÃO!"}
+    folha.fase = em.LIBERADO_OBRA
+    assert not tl.vai_na_folha(folha, c)
+    dxf = sf.dxf_da_folha(projeto, ed, folha, c)
+    assert not [e for e in dxf.modelspace() if e.dxftype() == "INSERT" and e.dxf.name == tl.NOME_BLOCO]
+    folha.fase = "Executivo"
+    assert any("fase" in m for m in em.validar_folha(folha))
+    folha.fase = em.FASES_FOLHA[0]
+    assert not tl.vai_na_folha(folha, CriteriosPranchas(tarja_nao_liberado=False))
+
+
+def test_lista_de_emissao_troca_a_fase_das_escolhidas(qtbot):
+    from PySide6.QtCore import QItemSelectionModel
+
+    from estructo_ui.folha.vista_folha import AbaFolha
+    from estructo_ui.janelas.emissao import COLUNAS, JanelaListaEmissao
+    projeto, ed, folha, hist, s1, executar = _montar()
+    folha.fase = em.FASE_PADRAO
+    ed.folhas.append(em.Folha("Vigas", "Armação de vigas", "A1"))
+    ed.folhas.append(em.Folha("Lajes", "Armação de lajes", "A1"))
+    j = JanelaListaEmissao(projeto, ed)
+    qtbot.addWidget(j)
+    col = COLUNAS.index("Fase")
+    linhas = {j.tabela.item(r, 0).text(): r for r in range(j.tabela.rowCount())}
+    for nome in ("Fundações", "Vigas"):
+        j.tabela.selectionModel().select(j.tabela.model().index(linhas[nome], 0),
+                                         QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows)
+    assert j.botao_fase.isEnabled()
+    assert j.trocar_fase(em.LIBERADO_OBRA) == 2
+    fases = {f.titulo: f.fase for f in j.folhas}
+    assert fases == {"Fundações": em.LIBERADO_OBRA, "Vigas": em.LIBERADO_OBRA, "Lajes": "Projeto executivo"}
+    linhas = {j.tabela.item(r, 0).text(): r for r in range(j.tabela.rowCount())}
+    assert j.tabela.item(linhas["Vigas"], col).text() == em.LIBERADO_OBRA
+    assert ed.folhas[0].fase == "Projeto executivo" and j.alterado()      # só ao OK (a lista guarda cópias)
+    # na tela: a folha não liberada mostra a tarja; liberada, não
+    a = AbaFolha(projeto, ed, folha.id, executar)
+    qtbot.addWidget(a)
+    assert a.vista.tarja is not None
+    folha.fase = em.LIBERADO_OBRA
+    a.vista.redesenhar()
+    assert a.vista.tarja is None

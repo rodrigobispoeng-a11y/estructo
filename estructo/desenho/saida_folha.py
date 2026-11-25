@@ -483,6 +483,9 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None, escala:
         elif e.texto:
             t = msp.add_text(e.texto, height=e.altura, dxfattribs={"layer": carimbo, "style": ESTILO_ROMANS})
             t.set_placement(e.pontos[0], align=TextEntityAlignment.LEFT)
+    from estructo.desenho import tarja_liberacao as tl
+    if tl.vai_na_folha(folha, c):            # 25/11/2026: a tarja «projeto não liberado» sobre o carimbo
+        tl.inserir_no_dxf(dxf, p, c)
     relacao = rp.desenho(edificio, folha, criterios)
     if relacao is not None:
         for l in relacao.linhas:
@@ -566,6 +569,7 @@ class _FundoReportLab(BackendInterface):
         self.camada_faixa, self.cor_faixa = "22", "#A9A9A9"
         self.camada_estribos_gabarito, self.cor_estribos_gabarito = "ESTRIBOGAB", "#C0C0C0"
         self.camada_enchimentos, self.cor_enchimentos = "BLOCOEPS", "#C0C0C0"
+        self.camada_nao_liberado = "NAOLIBERADO"            # a tarja do escritório, na cor do desenho (25/11/2026)
         self.camada_titulos, self.camada_arranques, self._camada = "TITULOS", "FERROLONG", ""
         self._cor_propria = None
         self._e_ferro = False
@@ -584,7 +588,8 @@ class _FundoReportLab(BackendInterface):
         self._e_ferro = camada == self.camada_ferro
         self._camada = camada
         # (a hachura do pilar é a única com cor ACI própria: as outras ficam pela camada)
-        self._colorida = camada == self.camada_ferro or colorida(entity, self.camada_ferro) or (
+        self._colorida = camada in (self.camada_ferro, self.camada_nao_liberado.upper()) or colorida(
+            entity, self.camada_ferro) or (
             self.cinzas and entity.dxftype() == "HATCH" and _e_cinza(properties.color))
         self._cor_propria = self.cor_pilar if (not self.cinzas and cor_da_hachura(entity) is not None) else None
         if _e_hachura_de_solo(entity):
@@ -751,6 +756,7 @@ def _desenhar_pdf(dxf, caminho, largura: float, altura: float, titulo: str, crit
     fundo.camada_titulos, fundo.camada_arranques = cr.camada_titulos.upper(), cr.camada_arranques.upper()
     fundo.cor_estribos_gabarito = cr.cor_estribos_gabarito_pdf
     fundo.camada_enchimentos, fundo.cor_enchimentos = cr.camada_enchimentos, cr.cor_enchimentos_pdf
+    fundo.camada_nao_liberado = cr.camada_nao_liberado
     config = Configuration(color_policy=ColorPolicy.COLOR)
     # o padrão das linhas do escritório (ESTILO_TQS_*) é de papel e no DXF vai com ltscale = escala da vista, para o CAD
     # (que aplica o ltscale nas coordenadas do bloco); o desenho do ezdxf aplica o padrão já no papel: durante o PDF o

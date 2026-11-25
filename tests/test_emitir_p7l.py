@@ -22,8 +22,9 @@ from tests.test_detalhes_arvore_p7i import _com_detalhes, _pav
 
 def _montado():
     projeto, e, s1 = _com_detalhes()
-    e.folhas.append(em.Folha("Fundações", "Armação de fundações", "A1", _pav(e, "Fundação").id))
-    e.folhas.append(em.Folha("Fôrmas do Tipo", "Formas", "A1", _pav(e, "Tipo").id))
+    # liberadas para obra: a tarja «projeto não liberado» (25/11/2026) tem teste próprio
+    e.folhas.append(em.Folha("Fundações", "Armação de fundações", "A1", _pav(e, "Fundação").id, fase=em.LIBERADO_OBRA))
+    e.folhas.append(em.Folha("Fôrmas do Tipo", "Formas", "A1", _pav(e, "Tipo").id, fase=em.LIBERADO_OBRA))
     cm.aplicar(e, ad.puxar(e, e.folhas[0].id, [s1.id]).diferenca)
     em.salvar_folha(e.folhas[0])
     return projeto, e, s1

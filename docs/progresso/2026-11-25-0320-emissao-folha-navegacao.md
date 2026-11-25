@@ -56,3 +56,13 @@ Pendências: validação visual do Rodrigo.
 - Testes: tests/test_folha_fora_do_projeto_25_11.py (7). Capturas emissao-14 a emissao-16.
 - Pendente (pedidos da mesma noite): fase da folha na lista de emissão (estudo preliminar, básico, executivo,
   liberado para obra); folhas montadas só em «Gerar detalhamento», com escolha livre do que gerar.
+
+## 7ª rodada: fase da folha e tarja «projeto não liberado»
+- `Folha.fase` (estudo preliminar, projeto básico, projeto executivo, liberado para obra; padrão executivo, hipótese);
+  lista de emissão com a coluna «Fase» e «Trocar fase» nas escolhidas.
+- Tarja do escritório (bloco «TARJA-NÃO-LIBERADO» do TARJA.dxf enviado pelo Eng. Rodrigo, só o bloco, em
+  `estructo/desenho/dados/tarja-nao-liberado.dxf`, gravação no repositório autorizada por ele) sobre o carimbo até
+  «Liberado para obra»: tela, DXF (bloco na camada NAOLIBERADO) e PDF (cores do desenho). Critérios
+  `tarja_nao_liberado` e `camada_nao_liberado`.
+- Os fixtures das saídas antigas (P.7a, P.7c, P.7l) passam a criar a folha liberada para obra: o que eles conferem
+  (camadas, cores, posições) não muda; a tarja tem teste próprio. Nenhum oráculo mudou.

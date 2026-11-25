@@ -22,7 +22,8 @@ def _montar():
     from tests.test_elementos_fisicos import _edificio
     projeto = Projeto(obra=Obra("Obra", autores=["A"]))
     ed = adicionar_edificio(projeto, _edificio())
-    ed.folhas.append(Folha("Fundações", "Armação de fundações", "A1"))
+    # liberada para obra: a tarja «projeto não liberado» (25/11/2026) tem teste próprio e não entra na cena destes
+    ed.folhas.append(Folha("Fundações", "Armação de fundações", "A1", fase="Liberado para obra"))
     hist = cm.Historico(projeto)
     s1 = _doc("S1")
     hist.executar(fl.documento_no_projeto(ed, s1))

@@ -18,6 +18,11 @@ from estructo.modelo.elementos import _novo_id
 FORMATOS_FOLHA = ("A0", "A1", "A2", "A3", "A4")
 EM_EDICAO, AGUARDANDO, EMITIDA, ATUALIZAR = "Em edição", "Aguardando emissão", "Emitida", "Atualizar"
 STATUS_EMISSAO = (EM_EDICAO, AGUARDANDO, EMITIDA, ATUALIZAR)
+# pedido do Eng. Rodrigo (25/11/2026): a fase do projeto em cada folha, escolhida na lista de emissão; enquanto não é
+# «Liberado para obra», a folha sai com a tarja «PROJETO NÃO LIBERADO PARA EXECUÇÃO!» sobre o carimbo
+FASES_FOLHA = ("Estudo preliminar", "Projeto básico", "Projeto executivo", "Liberado para obra")
+LIBERADO_OBRA = FASES_FOLHA[3]
+FASE_PADRAO = FASES_FOLHA[2]       # hipótese: a folha nova é do projeto executivo (troca-se na lista de emissão)
 # Conteúdo da folha, só para nomear e ordenar até o G11A (padrão de nomenclatura do escritório no G11A)
 CONTEUDOS_FOLHA = ("Formas", "Locação", "Cargas", "Armação de pilares", "Armação de vigas", "Armação de lajes",
                    "Armação de fundações", "Escadas e reservatórios", "Detalhes", "Memorial de cálculo", "Outro")
@@ -75,6 +80,11 @@ class Folha:
     id: str = field(default_factory=_novo_id)
     revisoes: list = field(default_factory=list)     # RevisaoFolha, da primeira à última (P.7g)
     alteracoes: list = field(default_factory=list)   # [natureza, tipo, nome] desde a última revisão (P.7g)
+    fase: str = FASE_PADRAO        # 25/11/2026: estudo preliminar, básico, executivo ou liberado para obra
+
+    @property
+    def liberada(self) -> bool:
+        return self.fase == LIBERADO_OBRA
 
     @property
     def rotulo_revisao(self) -> str:
@@ -120,7 +130,7 @@ def validar_vista(v: VistaFolha) -> list[str]:
 
 
 def validar_folha(f: Folha) -> list[str]:
-    textos = ("titulo", "conteudo", "formato", "pavimento_id", "status", "data_emissao")
+    textos = ("titulo", "conteudo", "formato", "pavimento_id", "status", "data_emissao", "fase")
     errados = [c for c in textos if not isinstance(getattr(f, c), str)]
     if errados:
         return [f"Folha com campos que deveriam ser texto: {', '.join(errados)}."]
@@ -128,7 +138,8 @@ def validar_folha(f: Folha) -> list[str]:
     nome = f.titulo or "Folha"
     if not f.titulo.strip():
         erros.append("Folha sem título.")
-    for campo, lista in (("conteudo", CONTEUDOS_FOLHA), ("formato", FORMATOS_FOLHA), ("status", STATUS_EMISSAO)):
+    for campo, lista in (("conteudo", CONTEUDOS_FOLHA), ("formato", FORMATOS_FOLHA), ("status", STATUS_EMISSAO),
+                         ("fase", FASES_FOLHA)):
         if getattr(f, campo) not in lista:
             erros.append(f"{nome}: {campo} desconhecido ({getattr(f, campo)}).")
     if not isinstance(f.revisao, int) or isinstance(f.revisao, bool) or f.revisao < -1:

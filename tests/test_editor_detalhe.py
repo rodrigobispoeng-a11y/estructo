@@ -42,7 +42,10 @@ def test_editar_desenhar_e_salvar_na_biblioteca(qtbot, tmp_path):
 
 def test_recusa_avisa_e_fechar_pergunta_com_mudanca(qtbot, tmp_path):
     j, ed = _editor(qtbot, tmp_path)
-    assert not ed.usar("Mover") and "Selecione" in ed.mensagem.text() and ed.botao_selecionar.isChecked()
+    # pedido de 24/11 22h40: sem seleção, o comando pede o objeto em vez de recusar; Esc volta ao Selecionar
+    assert ed.usar("Mover") and ed.vista._escolha is not None
+    ed.vista.ativar_selecionar()
+    assert ed.vista._escolha is None
     ed.vista.selecionar([ed.vista.doc.objetos[0].id])
     ed.vista.setFocus()
     ed.vista.comando(cd.apagar)
@@ -188,7 +191,8 @@ def test_ferros_no_editor_opcoes_faixa_editar_e_salvar(qtbot, tmp_path):
 
 def test_editar_ferro_pede_um_ferro(qtbot, tmp_path):
     _j, ed = _editor(qtbot, tmp_path)
-    assert not ed.editar_ferro() and "ferro" in ed.mensagem.text()
+    # pedido de 24/11 22h40: sem seleção, o botão pede o ferro (clique) em vez de recusar
+    assert ed.editar_ferro() and ed.vista._escolha is not None and ed.vista._escolha[2]
 
 
 def test_janela_do_ferro_valores(qtbot):

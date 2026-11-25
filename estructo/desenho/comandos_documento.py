@@ -599,10 +599,12 @@ def estender(doc: dd.DocumentoDesenho, ids: Iterable[str], caixa, dx: float, dy:
     return _alterar(doc, "Estender", _escolhidos(doc, ids), lambda o: _transformar(o, prim, anot, anda))
 
 
-def _mover_vertice_so(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto, alinhado: bool = False) -> DiferencaDocumento:
+def _mover_vertice_so(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto, alinhado: bool = False,
+                      cobrimento: bool = True) -> DiferencaDocumento:
     """Grip de vértice: o ponto `indice` do objeto vai para `ponto`. No círculo e no arco o único ponto é o centro.
     `alinhado` (o editor de armaduras, 22/11/2026): o ferro estica ou encurta na própria direção
-    (`ferro_desenho.mover_grip_alinhado`)."""
+    (`ferro_desenho.mover_grip_alinhado`). `cobrimento=False`: a ponta não encaixa no cobrimento da borda perto
+    («Mover ponta com traspasse», 24/11/2026: a ponta vai exatamente ao ponto mais o traspasse)."""
     (_, obj), = _escolhidos(doc, [ident])
     _sem_ancoras(obj)
     if obj.tabela is not None:                 # P.3g2: um grip só, a origem
@@ -621,7 +623,7 @@ def _mover_vertice_so(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto, 
             raise ComandoRecusado(f"o objeto não tem o vértice {indice}")
         depois = copy.deepcopy(obj)
         (fdz.mover_grip_alinhado if alinhado else fdz.mover_grip)(depois.ferro, indice, ponto)
-        if alinhado and 0 <= indice < len(obj.ferro.pontos):      # a ponta perto de uma borda para no cobrimento
+        if alinhado and cobrimento and 0 <= indice < len(obj.ferro.pontos):   # perto de uma borda: no cobrimento
             ajuste = _encaixe_no_cobrimento(doc, ident, obj.ferro, depois.ferro)
             if ajuste:
                 (_a, _b, u) = _corpo(depois.ferro)
@@ -2066,7 +2068,10 @@ def editar_ferros(doc: dd.DocumentoDesenho, ids: Iterable[str], bitola: float | 
 TIQUE_FAIXA_MM = 1.5               # meio tique da faixa vazia, em mm de papel
 
 
-def primitiva_faixa_vazia(a, b, escala: float, seta: bool = False) -> Primitiva:
+TIQUE_FAIXA_ESTRIBO_MM = 2.0       # meio traço da faixa vazia como a dos estribos (perpendicular, mm de papel)
+
+
+def primitiva_faixa_vazia(a, b, escala: float, seta: bool = False, como_estribos: bool = False) -> Primitiva:
     """A faixa vazia: linha com tique a 45° nas pontas (como a faixa dos estribos) ou, com `seta` (planta de lajes,
     pedido do Eng. Rodrigo, 23/11/2026 19h33: «mesmo formato da faixa dos ferros, linha verde com seta aberta»), com a
     seta aberta da faixa dos ferros (`ferro_desenho.seta_aberta`), numa polilinha só: ramo, ponta, ramo, ponta, outra
@@ -2081,11 +2086,50 @@ def primitiva_faixa_vazia(a, b, escala: float, seta: bool = False) -> Primitiva:
         (_, wa1), (_, wa2) = seta_aberta(a, (-u[0], -u[1]), mm)
         (_, wb1), (_, wb2) = seta_aberta(b, u, mm)
         return Primitiva("Polilinha", [wa1, a, wa2, a, b, wb1, b, wb2])
-    h = TIQUE_FAIXA_MM * float(escala) / 1000.0
     ux, uy = (b[0] - a[0]) / math.dist(a, b), (b[1] - a[1]) / math.dist(a, b)
-    d = (h * (ux - uy) / math.sqrt(2), h * (uy + ux) / math.sqrt(2))       # 45° da linha
+    if como_estribos:
+        # pedido do Eng. Rodrigo (24/11/2026 22h42): «o botão de adicionar faixa deve criar uma faixa igual à de
+        # estribos, mas vazia»: no detalhe de viga e pilar (formato TQS), o traço das pontas cruza a linha em
+        # perpendicular, como as pontas da faixa dos estribos da viga (`viga_desenho._faixa_estribo`)
+        h = TIQUE_FAIXA_ESTRIBO_MM * float(escala) / 1000.0
+        d = (-uy * h, ux * h)
+    else:
+        h = TIQUE_FAIXA_MM * float(escala) / 1000.0
+        d = (h * (ux - uy) / math.sqrt(2), h * (uy + ux) / math.sqrt(2))       # 45° da linha
     return Primitiva("Polilinha", [(a[0] - d[0], a[1] - d[1]), (a[0] + d[0], a[1] + d[1]), a, b,
                                    (b[0] + d[0], b[1] + d[1]), (b[0] - d[0], b[1] - d[1])])
+
+
+PREFIXO_FAIXA_VAZIA = "faixa:"          # + id da polilinha: os círculos da faixa vazia andam com ela (24/11 23h12)
+
+
+def objetos_da_faixa_vazia(a, b, escala: float, nivel: int, seta: bool = False,
+                           como_estribos: bool = False) -> list:
+    """Os objetos da faixa vazia: a polilinha (`primitiva_faixa_vazia`) e, como a faixa dos estribos no formato TQS
+    (pedido do Eng. Rodrigo, 24/11/2026 23h12: «falta os dois círculos concêntricos na extremidade»), os dois círculos
+    concêntricos de cada ponta (`ferro_desenho.FAIXA_TQS_RAIOS_MM`), no mesmo conjunto da polilinha."""
+    from estructo.desenho.ferro_desenho import FAIXA_TQS_ALEM_MM, FAIXA_TQS_RAIOS_MM
+    linha = dd.ObjetoDesenho(nivel, primitiva=primitiva_faixa_vazia(a, b, escala, seta, como_estribos))
+    if not como_estribos:
+        return [linha]
+    linha.conjunto = PREFIXO_FAIXA_VAZIA + linha.id
+    mm = float(escala) / 1000.0
+    a, b = tuple(map(float, a)), tuple(map(float, b))
+    u = ((b[0] - a[0]) / math.dist(a, b), (b[1] - a[1]) / math.dist(a, b))
+    e = FAIXA_TQS_ALEM_MM * mm                       # a linha passa 1,8 mm das pontas, como a dos estribos
+    alem = [dd.ObjetoDesenho(nivel, primitiva=Primitiva("Linha", [p, (p[0] + sg * u[0] * e, p[1] + sg * u[1] * e)]),
+                             conjunto=linha.conjunto) for p, sg in ((a, -1.0), (b, 1.0))]
+    circulos = [dd.ObjetoDesenho(nivel, primitiva=Primitiva("Círculo", [p], raio=r * mm), conjunto=linha.conjunto)
+                for p in (a, b) for r in FAIXA_TQS_RAIOS_MM]
+    return [linha, *circulos, *alem]
+
+
+def da_mesma_faixa_vazia(doc: dd.DocumentoDesenho, ids) -> list[str]:
+    """Os ids e os objetos da faixa vazia de algum deles (polilinha e círculos), na ordem do documento."""
+    chaves = {o.conjunto for o in doc.objetos if o.id in set(ids) and (o.conjunto or "").startswith(PREFIXO_FAIXA_VAZIA)}
+    if not chaves:
+        return list(ids)
+    return list(dict.fromkeys([*ids, *(o.id for o in doc.objetos if o.conjunto in chaves)]))
 
 
 def pontas_da_faixa_vazia(o) -> tuple | None:
@@ -2128,20 +2172,43 @@ def atribuir_faixa(doc: dd.DocumentoDesenho, ferro_id: str, alvo_id: str) -> Dif
         raise ComandoRecusado("escolha um ferro para pôr na faixa")
     if alvo is None or alvo.id == ferro_id:
         raise ComandoRecusado("clique numa faixa vazia ou na faixa de outro ferro")
+    _recusar_longitudinal_na_faixa(doc, o)
     s = espacamento_do_ferro(o.ferro)
     if s is None or s <= 0:
         raise ComandoRecusado(f"N{o.ferro.marca}: defina o espaçamento do ferro antes de pô-lo numa faixa")
     pontas = pontas_da_faixa_vazia(alvo)
     if pontas is not None:
         dif = editar_ferro(doc, ferro_id, faixa=[tuple(pontas[0]), tuple(pontas[1]), s], faixa_desenhada=True)
-        (k, _), = [(k, x) for k, x in enumerate(doc.objetos) if x.id == alvo_id]
+        saem = set(da_mesma_faixa_vazia(doc, [alvo_id]))          # a polilinha e os círculos dela
         return replace(dif, descricao="Adicionar à faixa",
-                       apagados=(*dif.apagados, EntradaDocumento(alvo_id, k, copy.deepcopy(alvo))))
+                       apagados=(*dif.apagados, *(EntradaDocumento(x.id, k, copy.deepcopy(x))
+                                                  for k, x in enumerate(doc.objetos) if x.id in saem)))
     if alvo.ferro is None or alvo.ferro.faixa is None:
         raise ComandoRecusado("clique numa faixa vazia ou na faixa de outro ferro")
     fx = alvo.ferro.faixa
     return replace(editar_ferro(doc, ferro_id, faixa=[tuple(map(float, fx[0])), tuple(map(float, fx[1])), s],
                                 faixa_desenhada=False), descricao="Adicionar à faixa")
+
+
+DOCUMENTOS_SO_ESTRIBO_NA_FAIXA = ("armadura_viga", "armadura_pilar")
+
+
+def aceita_faixa(doc: dd.DocumentoDesenho, o) -> bool:
+    """Pedidos do Eng. Rodrigo (24/11/2026 23h21 e 23h22): no detalhe de viga e de pilar, a barra longitudinal GERADA
+    pelo dimensionamento (objeto do gerador, `aplicacao["objetos"]`) não vai para uma faixa (não faz sentido
+    distribuí-la); estribos e grampos sim, e o ferro criado no editor também. Nos outros detalhes, qualquer ferro."""
+    if doc.tipo not in DOCUMENTOS_SO_ESTRIBO_NA_FAIXA or o.ferro is None:
+        return True
+    from estructo.desenho.ferramentas_ferro import categoria_do_ferro
+    if categoria_do_ferro(doc, o.ferro) in ("estribo", "grampo"):
+        return True
+    return o.id not in set((doc.aplicacao or {}).get("objetos") or ())
+
+
+def _recusar_longitudinal_na_faixa(doc, o) -> None:
+    if not aceita_faixa(doc, o):
+        raise ComandoRecusado(f"N{o.ferro.marca}: a barra longitudinal do dimensionamento não vai para uma faixa (na "
+                              f"viga e no pilar, só estribos, grampos e ferros criados no editor)")
 
 
 def faixa_perto(doc: dd.DocumentoDesenho, ponto, raio: float, fora=()) -> str | None:

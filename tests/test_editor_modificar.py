@@ -91,4 +91,4 @@ def test_botoes_na_aba_modificar_e_apagar(qtbot):
     assert j.apagar_selecao()
     assert all(o.id != "C" for o in j.vista.doc.objetos)
     j.vista.selecionar([])
-    assert not j.apagar_selecao()
+    assert j.apagar_selecao() and j.vista._escolha is not None   # sem seleção, pede o objeto (pedido 24/11)

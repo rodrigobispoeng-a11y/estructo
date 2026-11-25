@@ -61,8 +61,8 @@ def test_menu_do_botao_direito_no_ferro(qtbot):
     vista = VistaDocumento(doc)
     qtbot.addWidget(vista)
     acoes = vista.acoes_de_contexto("N3")
-    # «Duplicar» entrou no mesmo menu a pedido do Eng. Rodrigo (23/11/2026)
-    assert [t for t, _a in acoes] == ["Duplicar", "Adicionar à faixa"]
+    # «Duplicar» entrou no mesmo menu a pedido do Eng. Rodrigo (23/11/2026); «Apagar» em 24/11/2026 22h41
+    assert [t for t, _a in acoes] == ["Duplicar", "Apagar", "Adicionar à faixa"]
     dict(acoes)["Adicionar à faixa"]()
     assert vista.selecionados == ["N3"] and vista.ferramenta is not None
     vista.clicar_ponto((1.0, 5.0))                                  # na faixa de N2

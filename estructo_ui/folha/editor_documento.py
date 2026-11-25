@@ -113,6 +113,7 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
             self.seletor_planta.activated.connect(lambda _i: self.trocar_planta())
             topo.insertWidget(0, self.seletor_planta)
             topo.insertWidget(0, QLabel("Planta"))
+        self.montar_seletor_detalhe(topo)
         botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         self.verificar_pedido = False
         self.botao_verificar = QPushButton("Salvar e verificar")
@@ -238,6 +239,97 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         self.vista_ao_trocar = self.estado_da_janela()
         self.accept()
 
+    # --- Eng. Rodrigo, 24/11/2026 22h47: lista dos detalhes da pasta (as vigas do pavimento, os pilares...) com ▲/▼,
+    # como o seletor de pavimentos, para trocar o detalhe em edição; com edição feita, pergunta se salva -------------
+    def detalhes_da_pasta_no_editor(self) -> list:
+        """(nome, id) dos detalhes da mesma pasta da árvore e do mesmo tipo do detalhe aberto, em ordem natural."""
+        from estructo.desenho import arvore_detalhes as ad
+        ed = self.edificio
+        if ed is None or getattr(self, "rascunho", False):
+            return []
+        ids = {p.id for p in ed.pavimentos}
+        pasta, pav = ad.pasta_do_documento(self.original, ids)
+        tipos = {d.id: d.tipo for d in ed.documentos}
+        return [(d.nome, d.documento_id) for d in ad.detalhes_da_pasta(ed, pasta, pav)
+                if tipos.get(d.documento_id) == self.original.tipo]
+
+    def montar_seletor_detalhe(self, topo: QHBoxLayout) -> None:
+        from PySide6.QtCore import QSize
+        from PySide6.QtWidgets import QToolButton
+
+        from estructo_ui.tema.qt import icone
+        self.seletor_detalhe = None
+        self.botoes_detalhe = {}
+        if len(self.detalhes_da_pasta_no_editor()) < 2:
+            return
+        combo = QComboBox()
+        combo.setObjectName("seletorDetalhe")
+        combo.setMinimumWidth(120)
+        combo.setToolTip("Outro detalhe da mesma pasta, nesta janela (pergunta se salva o que foi editado)")
+        combo.activated.connect(lambda _i: self.trocar_detalhe(combo.currentData()))
+        self.seletor_detalhe = combo
+        self._listar_detalhes()
+        widgets = [QLabel("Detalhe"), combo]
+        for passo, nome_icone, dica in ((-1, "pavimento_acima", "Detalhe anterior da lista"),
+                                        (1, "pavimento_abaixo", "Próximo detalhe da lista")):
+            botao = QToolButton()
+            botao.setObjectName(f"detalhe_{'anterior' if passo < 0 else 'proximo'}")
+            botao.setIcon(icone(nome_icone))
+            botao.setIconSize(QSize(18, 18))
+            botao.setAutoRaise(True)
+            botao.setToolTip(dica)
+            botao.clicked.connect(lambda _=False, p=passo: self.navegar_detalhe(p))
+            self.botoes_detalhe[passo] = botao
+            widgets.append(botao)
+        for k, w in enumerate(widgets):
+            topo.insertWidget(k, w)
+
+    def _listar_detalhes(self) -> None:
+        combo = getattr(self, "seletor_detalhe", None)
+        if combo is None:
+            return
+        combo.blockSignals(True)
+        combo.clear()
+        for nome, ident in self.detalhes_da_pasta_no_editor():
+            combo.addItem(nome, ident)
+        combo.setCurrentIndex(max(0, combo.findData(self.original.id)))
+        combo.blockSignals(False)
+
+    def perguntar_salvar_alteracoes(self, nome: str):
+        """«sim», «nao» ou None (cancelar). Gancho dos testes."""
+        from PySide6.QtWidgets import QMessageBox
+        b = QMessageBox.StandardButton
+        r = QMessageBox.question(self, "Trocar de detalhe", f"Salvar as alterações feitas em {nome}?",
+                                 b.Yes | b.No | b.Cancel, b.Yes)
+        return {b.Yes: "sim", b.No: "nao"}.get(r)
+
+    def navegar_detalhe(self, passo: int) -> bool:
+        lista = [i for _n, i in self.detalhes_da_pasta_no_editor()]
+        if self.original.id not in lista:
+            return False
+        k = lista.index(self.original.id) + passo
+        if not 0 <= k < len(lista):
+            self.mensagem.setText("Já está no " + ("primeiro" if passo < 0 else "último") + " detalhe da pasta")
+            return False
+        return self.trocar_detalhe(lista[k])
+
+    def trocar_detalhe(self, ident) -> bool:
+        """O detalhe `ident` entra nesta janela no lugar do atual; com edição feita, pergunta se salva antes."""
+        if ident is None or ident == self.original.id:
+            return False
+        if self.edificio is None or not any(d.id == ident for d in self.edificio.documentos):
+            return False
+        if self.alterado():
+            resposta = self.perguntar_salvar_alteracoes(self.original.nome)
+            gravar = getattr(self, "gravar_para_trocar", None)
+            if resposta is None or (resposta == "sim" and (gravar is None or not gravar(self))):
+                self._listar_detalhes()                       # desistiu: fica no detalhe atual
+                return False
+        novo = next(d for d in self.edificio.documentos if d.id == ident)
+        self.trocar_documento(novo)
+        self.vista.enquadrar()                                # outro elemento: enquadra o desenho todo
+        return True
+
     def trocar_documento(self, doc) -> None:
         """Põe o documento `doc` nesta janela no lugar do atual (já gravado), mantendo o zoom e o centro."""
         vista = self.vista.estado_da_vista()
@@ -251,7 +343,7 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
                             f"documento mudam junto ao gravar.")
         self.botao_verificar.setEnabled(estado != "Verificada")
         self.vista.restaurar_vista(vista)
-        for refazer in ("_listar_niveis", "_conferir", "_mostrar_escala_do_detalhe"):
+        for refazer in ("_listar_niveis", "_conferir", "_mostrar_escala_do_detalhe", "_listar_detalhes"):
             if hasattr(self, refazer):
                 getattr(self, refazer)()
         self.vista.documentoMudou.emit()

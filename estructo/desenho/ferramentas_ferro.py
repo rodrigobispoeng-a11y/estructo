@@ -378,13 +378,15 @@ class _Faixa(_Edicao):
     def _planejar(self, doc, ids, a, b):
         ferros = [o for o in doc.objetos if o.id in set(ids) and o.ferro is not None]
         if len(ids) == 1 and len(ferros) == 1:
+            cd._recusar_longitudinal_na_faixa(doc, ferros[0])          # viga e pilar: só estribo e grampo (23h21)
             return cd.editar_ferro(doc, ferros[0].id, faixa=[a, b, self.espacamento])
         if ids:
             raise cd.ComandoRecusado("Selecione um ferro só para a faixa (sem seleção: faixa vazia)")
         # no nível das faixas de distribuição, quando o documento tem (verde, como a faixa dos estribos)
         nivel = cd.NIVEL_DISTRIBUICAO if doc.nivel(cd.NIVEL_DISTRIBUICAO) is not None else self.nivel
         seta = (doc.aplicacao or {}).get("tipo") == "laje"          # como a faixa dos ferros da laje (23/11/2026)
-        return cd.criar(doc, [dd.ObjetoDesenho(nivel, primitiva=cd.primitiva_faixa_vazia(a, b, doc.escala, seta))])
+        estribos = not seta and fdz.formato_dos_ferros(doc) == fdz.FORMATO_TQS      # viga e pilar (24/11/2026 22h42)
+        return cd.criar(doc, cd.objetos_da_faixa_vazia(a, b, doc.escala, nivel, seta, estribos))
 
 
 class _DuplicarFerro(_Edicao):
@@ -392,6 +394,7 @@ class _DuplicarFerro(_Edicao):
     posição nova (N seguinte)."""
     nome = "Duplicar ferro"
     pedidos = ("Ponto base", "Ponto de destino")
+    so_ferro = escolha_unica = True             # sem seleção, o clique no ferro o escolhe (24/11/2026 22h39)
 
     def previa(self, cursor):
         return [] if not self.pontos else super().previa(cursor)
@@ -400,12 +403,57 @@ class _DuplicarFerro(_Edicao):
         return cd.duplicar_ferros(doc, ids, destino[0] - base[0], destino[1] - base[1])
 
 
+class _MoverPonta(_Edicao):
+    """«Mover ponta» (pedido do Eng. Rodrigo, 24/11/2026 22h50): clique perto da ponta do ferro e no ponto novo; como o
+    grip, estica ou encurta no alinhamento e encaixa no cobrimento da borda perto, sem traspasse."""
+    nome = "Mover ponta"
+    pedidos = ("Ponta do ferro a mover", "Ponto novo da ponta")
+    so_ferro = escolha_unica = True             # sem seleção, o clique no ferro o escolhe
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, fck=None, ao_concluir=None, **_outras) -> None:
+        super().__init__(nivel)
+        self.fck, self.ao_concluir = fck, ao_concluir
+
+    def previa(self, cursor):
+        return []
+
+    @staticmethod
+    def _um_ferro(doc, ids) -> str:
+        ferros = [o.id for o in doc.objetos if o.id in set(ids) and o.ferro is not None]
+        if len(ferros) != 1:
+            raise cd.ComandoRecusado("escolha um ferro só")
+        return ferros[0]
+
+    def _planejar(self, doc, ids, ponta, destino):
+        from estructo.desenho import mover_ponta as mp
+        return mp.mover_ponta(doc, self._um_ferro(doc, ids), ponta, destino)
+
+
+class _MoverPontaComTraspasse(_MoverPonta):
+    """«Mover ponta com traspasse»: a ponta vai ao ponto clicado (projetado no alinhamento) mais o ℓ0t da bitola, do
+    fck e da região de aderência (`mover_ponta.traspasse_do_ferro`); `ao_concluir(Traspasse)` diz o usado."""
+    nome = "Mover ponta com traspasse"
+    pedidos = ("Ponta do ferro a mover", "Ponto de referência (a ponta vai até ele mais o traspasse)")
+
+    def _planejar(self, doc, ids, ponta, destino):
+        from estructo.desenho import mover_ponta as mp
+        dif, self.traspasse = mp.mover_ponta_com_traspasse(doc, self._um_ferro(doc, ids), ponta, destino, self.fck)
+        return dif
+
+    def _depois_do_clique(self, doc, selecionados):
+        dif = super()._depois_do_clique(doc, selecionados)
+        if self.terminou and self.ao_concluir is not None:
+            self.ao_concluir(self.traspasse)
+        return dif
+
+
 class _AdicionarAFaixa(Ferramenta):
     """«Adicionar à faixa» (botão direito no ferro, pedido do Eng. Rodrigo, 23/11/2026): com o ferro selecionado, um
     clique na faixa vazia ou na faixa de outro ferro; o ferro passa a ela com o espaçamento que já tem."""
     nome = "Adicionar à faixa"
     pedidos = ("Clique na faixa (vazia ou de outro ferro)",)
     de_edicao = True
+    so_ferro = escolha_unica = True             # sem seleção, o clique no ferro o escolhe (24/11/2026 22h39)
     RAIO_MM = 2.0
 
     def _depois_do_clique(self, doc, selecionados):
@@ -581,6 +629,12 @@ def categoria_do_ferro(doc, ferro) -> str:
     juntado, desde que seja da mesma categoria: negativo com negativo e positivo com positivo»): o uso do ferro e, na
     elevação da viga, a face (o trecho reto mais longo acima do topo é negativo; abaixo, positivo)."""
     ap = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
+    # estribo e grampo são de outra camada que a barra longitudinal (Eng. Rodrigo, 24/11/2026 23h11: «não deve ser
+    # possível juntar, agrupar, etc. ferro longitudinal com estribo»); na viga o croqui do estribo vem com uso
+    # «longitudinal», então vale o tipo e a faixa de estribos
+    from estructo.desenho import pecas_do_ferro as pf
+    if ferro.tipo in ("estribo", "grampo") or ferro.fechada or pf.e_faixa_de_estribos(ferro):
+        return "grampo" if ferro.tipo == "grampo" else "estribo"
     cat = str(ferro.uso or "")
     topo = ap.get("elevacao_topo")
     if topo is not None and len(ferro.pontos) >= 2:
@@ -824,6 +878,18 @@ class _JuntarFerros(Ferramenta):
         if self.ids:
             self.ids.pop()
 
+    def com_selecao(self, doc, selecionados):
+        """Ferros já selecionados antes do botão (pedido do Eng. Rodrigo, 24/11/2026 22h39: a ordem não importa): o
+        primeiro e o segundo ferro saem da seleção; com os dois, o comando conclui na hora."""
+        por_id = {o.id: o for o in doc.objetos}
+        ferros = [i for i in selecionados if i in por_id and por_id[i].ferro is not None][:2]
+        if len(ferros) == 2 and self.so_mesma_categoria and (categoria_do_ferro(doc, por_id[ferros[0]].ferro)
+                                                             != categoria_do_ferro(doc, por_id[ferros[1]].ferro)):
+            raise cd.ComandoRecusado("escolha ferros da mesma categoria (negativo com negativo, positivo com "
+                                     "positivo)")
+        self.ids = ferros
+        return self.concluir(doc) if len(ferros) == 2 else None
+
     def previa(self, cursor):
         return []
 
@@ -1009,11 +1075,19 @@ class _LerFerro(Ferramenta):
         o = ferro_perto(doc, _ponto(ponto), self.raio_face)
         if o is None:
             raise cd.ComandoRecusado("clique sobre um ferro")
+        return self._ler(o)
+
+    def _ler(self, o):
         self.lido = propriedades_do_ferro(o.ferro)
         self.terminou = True
         if self.ao_concluir is not None:
             self.ao_concluir(self.lido)
         return None
+
+    def com_selecao(self, doc, selecionados):
+        """O ferro já selecionado antes do botão é o lido (a ordem não importa, 24/11/2026 22h39)."""
+        ferros = [o for o in doc.objetos if o.id in set(selecionados) and o.ferro is not None]
+        return self._ler(ferros[0]) if len(ferros) == 1 else None
 
 
 def barra_da_secao_perto(doc, ponto, raio: float, fora=()) -> str | None:
@@ -1209,7 +1283,7 @@ class _EstriboCircular(_FerroBase):
         return dif
 
 
-FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _EstriboCircular, _GrampoManual, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _AdicionarAFaixa, _DuplicarFerro, _TabelaFerros,
+FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _EstriboCircular, _GrampoManual, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _AdicionarAFaixa, _DuplicarFerro, _MoverPonta, _MoverPontaComTraspasse, _TabelaFerros,
                                          _ResumoAco, _JuntarFerros, _AgruparFerros, _DividirFerro, _QuebrarFerro, _UnirFerros,
                                          _TagFerro)}
 FERRAMENTAS.update(FERRAMENTAS_FERRO)

@@ -377,10 +377,12 @@ def traspasse_compressao_cm(fck: float, bitola_mm: float, aco: str = "CA-50", *,
 
 
 def traspasse_tracao_cm(fck: float, bitola_mm: float, aco: str = "CA-50", *, n_phi: int = TRASPASSE_N_PHI,
-                        alfa_0t: float = ALFA_0T, gama_c: float = anc.GAMA_C, gama_s: float = anc.GAMA_S) -> int:
-    """cm: máx(ℓ0t da 9.5.2.2.1 = α0t·ℓb,nec ≥ máx(0,3·α0t·ℓb; 15φ; 200 mm); n·φ), de 5 em 5 cm para cima."""
-    lb = anc.lb(fck, bitola_mm, aco, True, gama_c, gama_s)
-    lb_nec = anc.lb_nec(fck, bitola_mm, 1.0, 1.0, aco, True, gama_c, gama_s)
+                        alfa_0t: float = ALFA_0T, gama_c: float = anc.GAMA_C, gama_s: float = anc.GAMA_S,
+                        boa_aderencia: bool = True) -> int:
+    """cm: máx(ℓ0t da 9.5.2.2.1 = α0t·ℓb,nec ≥ máx(0,3·α0t·ℓb; 15φ; 200 mm); n·φ), de 5 em 5 cm para cima.
+    `boa_aderencia` (9.3.1): a barra do pilar é vertical (boa); o editor de armaduras passa a região da barra."""
+    lb = anc.lb(fck, bitola_mm, aco, boa_aderencia, gama_c, gama_s)
+    lb_nec = anc.lb_nec(fck, bitola_mm, 1.0, 1.0, aco, boa_aderencia, gama_c, gama_s)
     l0t = max(alfa_0t * lb_nec, 0.3 * alfa_0t * lb, 15.0 * bitola_mm, 200.0)
     return _para_cima(max(l0t, n_phi * bitola_mm) / 10.0)
 

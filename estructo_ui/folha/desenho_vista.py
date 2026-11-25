@@ -76,7 +76,10 @@ def grupo_do_documento(doc, criterios=None, traco: QColor | None = PRETO) -> QGr
         Configuration(color_policy=ColorPolicy.COLOR, background_policy=BackgroundPolicy.BLACK)
     Frontend(RenderContext(dxf), fundo, config=config).draw_layout(
         dxf.modelspace(), finalize=True)
-    itens = [i for i in temporaria.items() if i.parentItem() is None]
+    # pedido de 25/11/2026 (seção transversal sem os ferros em corte): `items()` vem de cima para baixo; o grupo
+    # empilha na ordem em que recebe, então a lista vai de baixo para cima, para a hachura cheia (a primeira do DXF)
+    # ficar embaixo das barras e do estribo, como no DXF e no PDF
+    itens = [i for i in temporaria.items(Qt.SortOrder.AscendingOrder) if i.parentItem() is None]
     if not itens:
         return None
     grupo = QGraphicsItemGroup()

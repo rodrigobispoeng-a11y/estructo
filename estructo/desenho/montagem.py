@@ -137,3 +137,66 @@ def montar(edificio, folha_ids, documento_ids=None, criterios=None, ordem=None) 
             cm.reverter(edificio, dif)
     resultado.diferenca = cm._juntar("Montar folhas", edificio, feitas)
     return resultado
+
+
+def redistribuir(edificio, folha_id: str, criterios=None) -> ResultadoMontagem:
+    """Pedido de 25/11/2026: «Redistribuir» reorganiza as vistas que já estão na folha (por exemplo, depois de apagar
+    um detalhe), pela mesma regra da montagem automática: ordem natural do nome (ou do maior para o menor, com
+    «Otimizar a área útil»), cada vista no primeiro lugar livre de `folha.lugar_livre`, longe da coluna da relação do
+    aço. A escala e o recorte de cada vista ficam; só a posição muda. Uma diferença só (um Ctrl+Z desfaz tudo). A vista
+    que não cabe mais fica onde estava e volta em `nao_couberam` (ids das vistas)."""
+    from estructo.desenho import relacao_ferros as rf
+    from estructo.desenho import relacao_prancha as rp
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.pranchas import ORDENACOES, CriteriosPranchas
+    c = criterios or CriteriosPranchas()
+    folha = next((f for f in edificio.folhas if f.id == folha_id), None)
+    resultado = ResultadoMontagem(cm.Diferenca("Redistribuir a folha", edificio.id))
+    if folha is None:
+        return resultado
+    docs = {d.id: d for d in edificio.documentos}
+    vistas = [v for v in fl.vistas_da_folha(edificio, folha_id) if v.documento_id in docs]
+    if not vistas:
+        return resultado
+    caixas = {v.id: fl.caixa_no_papel(v, docs[v.documento_id]) for v in vistas}
+    if c.ordenacao == ORDENACOES[1]:
+        vistas.sort(key=lambda v: (-(caixas[v.id][2] - caixas[v.id][0]) * (caixas[v.id][3] - caixas[v.id][1])
+                                   if caixas[v.id] else 0.0, chave_natural(docs[v.documento_id].nome)))
+    else:
+        vistas.sort(key=lambda v: chave_natural(docs[v.documento_id].nome))
+    feitas = []
+    novas: dict[str, tuple[float, float]] = {}
+    try:
+        tirar = cm.apagar(edificio, [v.id for v in vistas])        # a folha fica vazia para o planejamento
+        cm.aplicar(edificio, tirar)
+        feitas.append(tirar)
+        for v in vistas:
+            r = caixas[v.id]
+            if r is None:
+                continue
+            largura, altura = r[2] - r[0], r[3] - r[1]
+            evitar = [rp.coluna(folha, c)] if rf._ferros(docs[v.documento_id]) else []
+            pos = fl.lugar_livre(edificio, folha, largura, altura, c, evitar)
+            if pos is None:
+                resultado.nao_couberam.append(v.id)
+                pos = (r[0], r[1])                          # fica onde estava
+            nova = (round(pos[0] + v.posicao[0] - r[0], 1), round(pos[1] + v.posicao[1] - r[1], 1))
+            novas[v.id] = nova
+            volta = cm.criar(edificio, _com_posicao(v, nova))   # a próxima vista vê esta
+            cm.aplicar(edificio, volta)
+            feitas.append(volta)
+    finally:
+        for dif in reversed(feitas):
+            cm.reverter(edificio, dif)
+    difs = [cm.alterar(edificio, v.id, posicao=novas[v.id]) for v in vistas
+            if v.id in novas and tuple(novas[v.id]) != tuple(v.posicao)]
+    resultado.diferenca = cm.Diferenca("Redistribuir a folha", edificio.id,
+                                       alterados=tuple(e for d in difs for e in d.alterados))
+    return resultado
+
+
+def _com_posicao(vista, posicao):
+    import copy
+    nova = copy.deepcopy(vista)
+    nova.posicao = posicao
+    return nova

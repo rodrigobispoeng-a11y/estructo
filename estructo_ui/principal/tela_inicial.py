@@ -301,7 +301,8 @@ class TelaInicialMixin:
         aba = AbaFolha(self.projeto, edificio, folha_id, self._executar_dominio,
                        atualizar=lambda fid, data, e=edificio: self.atualizar_detalhamento_da_folha(e, fid, data),
                        salvar=lambda fid, e=edificio: self.salvar_folha(e, fid),
-                       criar_folhas=lambda folhas, e=edificio: self.criar_folhas_de_continuacao(e, folhas))
+                       criar_folhas=lambda folhas, e=edificio: self.criar_folhas_de_continuacao(e, folhas),
+                       sair_e_salvar=self.sair_e_salvar_folha)
         aba.vista.abrirDocumento.connect(lambda doc_id, e=edificio: self.abrir_documento_do_projeto(e, doc_id))
         aba.vista.selecaoMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
         aba.vista.folhaMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
@@ -309,6 +310,16 @@ class TelaInicialMixin:
         self.abas_centrais.setTabToolTip(indice, f"{EDITOR_FOLHAS} • {folha.formato} • {folha.status}")
         self.abas_centrais.setCurrentIndex(indice)
         return aba
+
+    def sair_e_salvar_folha(self, aba) -> bool:
+        """Pedido de 25/11/2026: «Sair e salvar» na folha grava o projeto (pede o arquivo se for o primeiro) e fecha a
+        aba. Cancelado o arquivo ou com erro, a folha continua aberta."""
+        if not self.salvar_projeto():
+            return False
+        indice = self.abas_centrais.indexOf(aba)
+        if indice > 0:
+            self.fechar_editor(indice)
+        return True
 
     def propriedades_da_folha(self, aba) -> None:
         """Pedido de 14/11/2026: com a aba da folha à frente e nenhuma vista escolhida, o painel Propriedades mostra a

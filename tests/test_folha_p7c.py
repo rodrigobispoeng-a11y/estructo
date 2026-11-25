@@ -54,7 +54,7 @@ def test_inserir_selecionar_arrastar_escala_e_apagar(aba, qtbot):
     assert vista.vista_em(QPointF(45.0, 574.0)) == v.id and vista.vista_em(QPointF(400.0, 300.0)) == ""
     # arrastar: pressionar dentro, mover, soltar
     vista.pressionar(QPointF(45.0, 574.0), QPointF(100, 100))
-    vista.arrastar(QPointF(145.0, 524.0), QPointF(300, 200))
+    vista.arrastar_vista(QPointF(145.0, 524.0), QPointF(300, 200))
     vista.soltar(QPointF(145.0, 524.0))
     assert vista.vistas()[0].posicao == pytest.approx((135.0, 504.0))
     aba.hist.desfazer()

@@ -4,7 +4,8 @@ as áreas reservadas e as vistas vivas dos documentos do projeto.
 A cena fica em mm de papel (y para cima, como a folha). Cada vista desenha o documento na escala dela, pela
 conversão de `estructo.desenho.folha`; mudar o documento redesenha a folha. Clique seleciona a vista, arrastar com o
 botão esquerdo move (um comando `mover_vista` ao soltar), Delete apaga a vista e o duplo clique pede para abrir o
-documento. Toda mudança passa pelos comandos de domínio (PLANEJAMENTO 10.1): a aba só chama `executar`.
+documento. Como no editor de armaduras: roda dá zoom, arrastar com a roda pressionada faz o Pan e dois cliques na roda
+enquadram a folha inteira (pedido de 25/11/2026). Toda mudança passa pelos comandos de domínio (PLANEJAMENTO 10.1): a aba só chama `executar`.
 """
 from __future__ import annotations
 
@@ -28,6 +29,10 @@ ARRASTO_MINIMO_PX = 3.0
 
 class _CanvasFolha(CanvasDesenho2D):
     def mousePressEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        if evento.button() == Qt.MouseButton.LeftButton and self.dona.movendo():
+            self.dona.colocar(self.mapToScene(evento.position().toPoint()))
+            evento.accept()
+            return
         if evento.button() == Qt.MouseButton.LeftButton:
             self.dona.pressionar(self.mapToScene(evento.position().toPoint()), evento.position())
             evento.accept()
@@ -35,8 +40,10 @@ class _CanvasFolha(CanvasDesenho2D):
         super().mousePressEvent(evento)
 
     def mouseMoveEvent(self, evento) -> None:  # noqa: N802
+        if self.dona.movendo() and self._arrasto is None:
+            self.dona.seguir(self.mapToScene(evento.position().toPoint()))
         if self.dona.arrastando():
-            self.dona.arrastar(self.mapToScene(evento.position().toPoint()), evento.position())
+            self.dona.arrastar_vista(self.mapToScene(evento.position().toPoint()), evento.position())
             evento.accept()
             return
         super().mouseMoveEvent(evento)
@@ -78,7 +85,17 @@ class _CanvasFolha(CanvasDesenho2D):
         else:
             evento.ignore()
 
+    def contextMenuEvent(self, evento) -> None:  # noqa: N802
+        menu = self.dona.menu_da_vista(self.mapToScene(evento.pos()))
+        if menu is not None:
+            menu.exec(evento.globalPos())
+        evento.accept()
+
     def keyPressEvent(self, evento) -> None:  # noqa: N802
+        if evento.key() == Qt.Key.Key_Escape and self.dona.movendo():
+            self.dona.cancelar_movimento()
+            evento.accept()
+            return
         if evento.key() == Qt.Key.Key_Delete:
             self.dona.apagar_selecionada()
             evento.accept()
@@ -110,6 +127,7 @@ class VistaFolha(VistaDesenho2D):
         self.selecionada = ""
         self.itens_vista: dict[str, QGraphicsRectItem] = {}
         self._pressao = None               # (vista_id, ponto da cena no pressionar, pixel)
+        self._movimento = None             # «Mover» ou «Copiar» do menu: (vista_id, ponto base, copiar)
         self._deslocamento = (0.0, 0.0)
         self.redesenhar()
 
@@ -303,7 +321,9 @@ class VistaFolha(VistaDesenho2D):
         self._pressao = (vista, ponto, QPointF(pixel)) if vista else None
         self._deslocamento = (0.0, 0.0)
 
-    def arrastar(self, ponto: QPointF, pixel) -> None:
+    # pedido de 25/11/2026: o nome `arrastar(dx, dy)` é o Pan da `VistaDesenho2D` (botão do meio); o arrasto da vista
+    # com o botão esquerdo tem nome próprio para não esconder o Pan
+    def arrastar_vista(self, ponto: QPointF, pixel) -> None:
         vista, inicio, px = self._pressao
         if (QPointF(pixel) - px).manhattanLength() < ARRASTO_MINIMO_PX and self._deslocamento == (0.0, 0.0):
             return
@@ -332,6 +352,73 @@ class VistaFolha(VistaDesenho2D):
         if v is not None:
             self.abrirDocumento.emit(v.documento_id)
 
+    # --- menu do botão direito (pedido de 25/11/2026): Excluir, Abrir no editor, Mover, Copiar -----------------------
+    def menu_da_vista(self, ponto: QPointF):
+        """O menu da vista sob o ponto (mm de papel), já escolhida; None fora das vistas."""
+        from PySide6.QtWidgets import QMenu
+        vista = self.vista_em(ponto)
+        if not vista:
+            return None
+        self.selecionar_vista(vista)
+        menu = QMenu(self.canvas)
+        menu.setObjectName("menuVistaFolha")
+        menu.addAction("Abrir no editor", lambda: self.abrir_no_editor(vista))
+        menu.addSeparator()
+        menu.addAction("Mover", lambda: self.comecar_movimento(vista, ponto))
+        menu.addAction("Copiar", lambda: self.comecar_movimento(vista, ponto, copiar=True))
+        menu.addSeparator()
+        menu.addAction("Excluir", lambda: self.apagar_selecionada())
+        return menu
+
+    def abrir_no_editor(self, vista_id: str) -> None:
+        v = next((x for x in self.vistas() if x.id == vista_id), None)
+        if v is not None:
+            self.abrirDocumento.emit(v.documento_id)
+
+    def movendo(self) -> bool:
+        return self._movimento is not None
+
+    def comecar_movimento(self, vista_id: str, base: QPointF, copiar: bool = False) -> None:
+        """Mover ou Copiar como no CAD: a vista segue o cursor a partir do ponto base; o clique esquerdo coloca, Esc
+        cancela."""
+        self._movimento = (vista_id, QPointF(base), copiar)
+        self.canvas.viewport().setCursor(Qt.CursorShape.SizeAllCursor)
+        self.canvas.setFocus()
+
+    def seguir(self, ponto: QPointF) -> None:
+        vista, base, _ = self._movimento
+        item = self.itens_vista.get(vista)
+        if item is not None:
+            item.setPos(ponto.x() - base.x(), ponto.y() - base.y())
+
+    def cancelar_movimento(self) -> None:
+        self._movimento = None
+        self.canvas.viewport().unsetCursor()
+        self.redesenhar()
+
+    def colocar(self, ponto: QPointF) -> bool:
+        vista, base, copiar = self._movimento
+        self._movimento = None
+        self.canvas.viewport().unsetCursor()
+        dx, dy = round(ponto.x() - base.x(), 1), round(ponto.y() - base.y(), 1)
+        if not copiar:
+            return self.mover(vista, dx, dy)
+        import copy as _copy
+
+        from estructo.modelo import comandos as cm
+        from estructo.modelo.emissao import VistaFolha as Vista
+        v = next((x for x in self.vistas() if x.id == vista), None)
+        if v is None:
+            self.redesenhar()
+            return False
+        nova = Vista(v.folha_id, v.documento_id, v.escala, (v.posicao[0] + dx, v.posicao[1] + dy),
+                     tuple(v.origem), _copy.deepcopy(v.recorte), v.nome)
+        ok = bool(self.executar(cm.criar(self.edificio, nova)))
+        self.redesenhar()
+        if ok:
+            self.selecionar_vista(nova.id)
+        return ok
+
     def apagar_selecionada(self) -> bool:
         if not self.selecionada:
             return False
@@ -346,10 +433,13 @@ class AbaFolha(QWidget):
     """Aba do editor de folhas: barra (inserir documento, escala da vista, Enquadrar, avisos) e a folha."""
 
     def __init__(self, projeto, edificio, folha_id: str, executar, parent=None, atualizar=None,
-                 salvar=None, criar_folhas=None) -> None:
+                 salvar=None, criar_folhas=None, sair_e_salvar=None) -> None:
         super().__init__(parent)
         self.setObjectName("abaFolha")
         self.folha_id = folha_id
+        # pedido de 25/11/2026: «Sair e salvar» grava o projeto e fecha a aba; `sair_e_salvar(aba) -> bool` é da
+        # janela principal (sem ela, o botão fica escondido)
+        self._sair_e_salvar = sair_e_salvar
         # «Puxar detalhes» com as folhas de continuação: `criar_folhas(folhas) -> bool` põe as folhas novas na lista
         # de emissão (a janela principal, no desfazer das configurações); sem ela, entram direto no edifício
         self._criar_folhas = criar_folhas
@@ -388,6 +478,11 @@ class AbaFolha(QWidget):
         self.puxar.setToolTip("Escolhe os detalhes por pavimento e categoria (por exemplo, as vigas de um pavimento) e "
                               "os coloca nesta folha, separados por pavimento (DOC-18)")
         linha.addWidget(self.puxar)
+        self.redistribuir = QPushButton("Redistribuir")
+        self.redistribuir.setObjectName("redistribuirFolha")
+        self.redistribuir.setToolTip("Reorganiza os desenhos que estão na folha pela regra da montagem automática "
+                                     "(por exemplo, depois de excluir um detalhe)")
+        linha.addWidget(self.redistribuir)
         linha.addSpacing(16)
         linha.addWidget(QLabel("Escala da vista 1:"))
         self.escala = QComboBox()
@@ -409,6 +504,12 @@ class AbaFolha(QWidget):
         linha.addWidget(self.botao_salvar)
         linha.addWidget(self.exportar_dxf)
         linha.addWidget(self.exportar_pdf)
+        linha.addSpacing(16)
+        self.botao_sair = QPushButton("Sair e salvar")
+        self.botao_sair.setObjectName("sairSalvarFolha")
+        self.botao_sair.setToolTip("Grava o projeto e fecha a folha")
+        self.botao_sair.setVisible(sair_e_salvar is not None)
+        linha.addWidget(self.botao_sair)
         coluna.addWidget(barra)
         self.vista = VistaFolha(projeto, edificio, folha_id, executar, self)
         coluna.addWidget(self.vista, 1)
@@ -420,7 +521,9 @@ class AbaFolha(QWidget):
         self.inserir.clicked.connect(self.inserir_documento)
         self.montar.clicked.connect(self.montar_automaticamente)
         self.puxar.clicked.connect(self._pedir_detalhes)
+        self.redistribuir.clicked.connect(lambda: self.redistribuir_folha())
         self.botao_salvar.clicked.connect(lambda: self.salvar_folha())
+        self.botao_sair.clicked.connect(lambda: self.sair_e_salvar())
         enquadrar.clicked.connect(self.vista.enquadrar)
         self.exportar_dxf.clicked.connect(lambda: self._pedir_arquivo("dxf"))
         self.exportar_pdf.clicked.connect(lambda: self._pedir_arquivo("pdf"))
@@ -523,6 +626,25 @@ class AbaFolha(QWidget):
             self.avisos.setVisible(True)
         return ok
 
+    def redistribuir_folha(self) -> bool:
+        """Pedido de 25/11/2026: as vistas da folha reorganizadas pela regra da montagem (um Ctrl+Z desfaz)."""
+        from estructo.desenho import montagem as mt
+        ed = self.vista.edificio
+        r = mt.redistribuir(ed, self.folha_id, criterios=self.vista.criterios)
+        ok = bool(not r.diferenca.vazia and self.vista.executar(r.diferenca))
+        self.vista.redesenhar()
+        nomes = {v.id: v.nome for v in self.vista.vistas()}
+        avisos = []
+        if r.nao_couberam:
+            avisos.append("Ficaram onde estavam (não cabem na redistribuição): "
+                          + ", ".join(nomes.get(i, i) for i in r.nao_couberam) + ".")
+        if not ok and not avisos:
+            avisos.append("Nada a redistribuir: os desenhos já estão na ordem da montagem.")
+        if avisos:
+            self.avisos.setText("  •  ".join(avisos + self.vista.avisos()))
+            self.avisos.setVisible(True)
+        return ok
+
     def _pedir_detalhes(self) -> None:
         dialogo = DialogoPuxarDetalhes(self.vista.edificio, getattr(self.vista.folha, "pavimento_id", ""), self)
         if dialogo.exec():
@@ -577,6 +699,10 @@ class AbaFolha(QWidget):
             self.avisos.setText(f"Folha {folha.titulo} salva: aguardando emissão.")
             self.avisos.setVisible(True)
         return ok
+
+    def sair_e_salvar(self) -> bool:
+        """Pedido de 25/11/2026: grava o projeto e fecha a aba da folha (cancelado o arquivo, a folha fica aberta)."""
+        return bool(self._sair_e_salvar(self)) if self._sair_e_salvar is not None else False
 
     def _pedir_arquivo(self, formato: str) -> None:
         from PySide6.QtWidgets import QFileDialog

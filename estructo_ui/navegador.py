@@ -78,6 +78,7 @@ ESTADOS = {
     "detalhe_desatualizado": ("⚠", "Desatualizado: o cálculo refeito daria outro desenho; o detalhe editado ou "
                                    "verificado não foi sobrescrito"),
     "editado": ("✎", "Editado à mão depois do processamento"),
+    "fora_do_projeto": ("⛔", "Desenho fora do projeto: tirado da folha de propósito, não sai na emissão"),
     "sem_calculo": ("○", "Sem processamento"),
     # P.7j (DOC-17, DOC-22): o detalhe verificado (símbolo verde, cadeado na miniatura) e o que mudou depois disso
     "verificado": ("✓", "Verificado e detalhado: cadeado contra edição acidental"),
@@ -241,6 +242,9 @@ def produto_do_detalhe(detalhe, local: str) -> Produto:
     estado = ESTADO_DO_DETALHE.get(getattr(detalhe, "verificacao", ""), "editado")
     if getattr(detalhe, "desatualizado", False):     # P.15a: o cálculo refeito daria outro desenho (não sobrescrito)
         estado = "detalhe_desatualizado"
+    if getattr(detalhe, "fora_do_projeto", False):   # 25/11/2026: tirado da folha de propósito
+        estado = "fora_do_projeto"
+        descricao += " • fora do projeto"
     return Produto(detalhe.nome, descricao, Alvo(detalhe.nome, local, EDITOR_ARMADURAS, 6, "documento",
                                                  detalhe.documento_id), estado)
 
@@ -455,6 +459,8 @@ class PainelItens(QWidget):
     verificarPedido = Signal(object)  # P.7j: menu do detalhe, Verificar (Alvo)
     refazerPedido = Signal(object)    # P.15b: menu do detalhe, Refazer pelo cálculo (Alvo)
     tipoEstriboPedido = Signal(object)  # D-413: menu do detalhe de viga, Tipo de estribo (Alvo)
+    voltarFolhaPedido = Signal(object)  # 25/11/2026: desenho fora do projeto (⛔), Voltar para a folha de origem (Alvo)
+    folhaNovaPedido = Signal(object)    # 25/11/2026: desenho fora do projeto (⛔), Pôr em folha nova (Alvo)
     memorialPedido = Signal(list)     # P.9d: menu do detalhe, memorial detalhado dos escolhidos (lista de Alvo)
     pastaEscolhida = Signal(object)   # clique no caminho: dado do nó da árvore
 
@@ -525,6 +531,10 @@ class PainelItens(QWidget):
         if not isinstance(produto, Produto):
             return []
         acoes = [("Abrir", lambda: self.itemAberto.emit(produto.alvo))]
+        if produto.estado == "fora_do_projeto":
+            # pedido de 25/11/2026: o desenho tirado da folha volta por aqui
+            acoes.append(("Voltar para a folha de origem", lambda: self.voltarFolhaPedido.emit(produto.alvo)))
+            acoes.append(("Pôr em folha nova", lambda: self.folhaNovaPedido.emit(produto.alvo)))
         if produto.alvo.editor == EDITOR_ARMADURAS:
             if produto.estado == "verificado":
                 acoes.append(("Verificado ✓", None))

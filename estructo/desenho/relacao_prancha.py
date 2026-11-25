@@ -29,10 +29,13 @@ class BlocoRelacao:
 
 def documentos_da_folha(edificio, folha_id: str) -> list:
     """Os documentos com vista na folha, cada um uma vez, na ordem da primeira vista."""
-    from estructo.desenho.folha import vistas_da_folha
+    from estructo.desenho.folha import vistas_da_folha, vistas_impressas
     docs = {d.id: d for d in edificio.documentos}
     saida, vistos = [], set()
-    for v in vistas_da_folha(edificio, folha_id):
+    folha = next((f for f in edificio.folhas if f.id == folha_id), None)
+    # 25/11/2026: a vista inteira do lado de fora do papel não sai na emissão e não entra na relação do aço
+    vistas = vistas_impressas(edificio, folha) if folha is not None else vistas_da_folha(edificio, folha_id)
+    for v in vistas:
         if v.documento_id in docs and v.documento_id not in vistos:
             vistos.add(v.documento_id)
             saida.append(docs[v.documento_id])

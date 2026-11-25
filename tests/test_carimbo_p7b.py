@@ -41,7 +41,7 @@ def test_campos_do_carimbo():
     f1, f2 = ed.folhas
     d1, d2 = cb.dados_do_carimbo(projeto, ed, f1), cb.dados_do_carimbo(projeto, ed, f2)
     assert (d1["folha"], d2["folha"]) == ("1/2", "2/2")
-    assert (d1["codigo"], d2["codigo"]) == ("EST-GER-01", "EST-TER-02")
+    assert (d1["codigo"], d2["codigo"]) == ("EST-PE-GER-01", "EST-PE-TER-02")
     assert d1["obra"] == "Residencial Aurora" and d1["cliente"] == "Construtora X" and d1["local"] == "Cuiabá/MT"
     assert d1["autores"] == "Eng. A, Eng. B" and d1["formato"] == "A1"
     assert (d1["revisao"], d1["data"], d1["escala"]) == ("—", "", "—")
@@ -108,7 +108,7 @@ def test_texto_longo_encolhe_ou_corta():
 
 def test_criterios_do_carimbo():
     c = CriteriosPranchas()
-    assert (c.disciplina_codigo, c.modelo_codigo) == ("EST", "{disciplina}-{pavimento}-{numero:02d}")
+    assert (c.disciplina_codigo, c.modelo_codigo) == ("EST", "{disciplina}-{fase}-{pavimento}-{numero:02d}")
     assert (c.altura_texto_carimbo, c.altura_titulo_carimbo) == (2.5, 3.5)
     assert validar_criterios_pranchas(CriteriosPranchas(modelo_codigo="{bloco}"))
     assert validar_criterios_pranchas(CriteriosPranchas(altura_texto_carimbo=0.5))

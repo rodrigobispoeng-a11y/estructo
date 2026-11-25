@@ -42,7 +42,7 @@ def test_dxf_da_folha_multiescala(tmp_path):
     fim = i.matrix44().transform(linha.dxf.end)
     assert (fim.x, fim.y) == pytest.approx((75.0, 574.0))
     textos = {t.dxf.text for t in msp.query("TEXT")}
-    assert {"EST-GER-01", "001"} <= textos                  # P.7m5: a folha «001» no carimbo do escritório
+    assert {"EST-LO-GER-01", "001"} <= textos                  # P.7m5: a folha «001» no carimbo do escritório
     # pedido de 15/11/2026 01h38 Cuiabá (referência 004, P.7m3): a folha e o carimbo na camada TEXTARM, cor 50
     camadas = {e.dxf.layer for e in msp}
     assert "TEXTARM" in camadas and dxf.layers.get("TEXTARM").dxf.color == 50

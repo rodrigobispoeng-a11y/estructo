@@ -301,7 +301,11 @@ class TelaInicialMixin:
         aba = AbaFolha(self.projeto, edificio, folha_id, self._executar_dominio,
                        atualizar=lambda fid, data, e=edificio: self.atualizar_detalhamento_da_folha(e, fid, data),
                        salvar=lambda fid, e=edificio: self.salvar_folha(e, fid),
-                       criar_folhas=lambda folhas, e=edificio: self.criar_folhas_de_continuacao(e, folhas))
+                       criar_folhas=lambda folhas, e=edificio: self.criar_folhas_de_continuacao(e, folhas),
+                       sair_e_salvar=self.sair_e_salvar_folha,
+                       escolher_detalhe=self.escolher_detalhe_tipico,
+                       alterar_criterios=self.alterar_criterios_pranchas,
+                       caminho_espacamentos=self.caminho_espacamentos_folha())
         aba.vista.abrirDocumento.connect(lambda doc_id, e=edificio: self.abrir_documento_do_projeto(e, doc_id))
         aba.vista.selecaoMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
         aba.vista.folhaMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
@@ -309,6 +313,37 @@ class TelaInicialMixin:
         self.abas_centrais.setTabToolTip(indice, f"{EDITOR_FOLHAS} • {folha.formato} • {folha.status}")
         self.abas_centrais.setCurrentIndex(indice)
         return aba
+
+    def caminho_espacamentos_folha(self):
+        """Pedido de 25/11/2026: as predefinições de espaçamento da folha ficam na pasta das bibliotecas (com os
+        detalhes típicos), para valerem em qualquer projeto."""
+        from estructo.desenho import espacamentos_folha as ef
+        return self.caminho_detalhes_tipicos().parent / ef.NOME_ARQUIVO
+
+    def alterar_criterios_pranchas(self, criterios) -> bool:
+        """Os critérios de pranchas novos, com desfazer (os espaçamentos mudados na barra da folha)."""
+        from estructo_ui.janelas.criterios_pranchas import SubstituirCriteriosPranchas
+        self._configurar(SubstituirCriteriosPranchas(self.projeto, criterios))
+        return True
+
+    def escolher_detalhe_tipico(self):
+        """Pedido de 25/11/2026: a biblioteca de detalhes típicos do escritório para a folha (gancho dos testes);
+        devolve a lista dos escolhidos (vazia se nada)."""
+        from estructo_ui.janelas.detalhes_tipicos import JanelaDetalhesTipicos
+        janela = JanelaDetalhesTipicos(self.caminho_detalhes_tipicos(), None, pode_inserir=True, parent=self,
+                                       varios=True)
+        janela.exec()
+        return janela.escolhidos
+
+    def sair_e_salvar_folha(self, aba) -> bool:
+        """Pedido de 25/11/2026: «Sair e salvar» na folha grava o projeto (pede o arquivo se for o primeiro) e fecha a
+        aba. Cancelado o arquivo ou com erro, a folha continua aberta."""
+        if not self.salvar_projeto():
+            return False
+        indice = self.abas_centrais.indexOf(aba)
+        if indice > 0:
+            self.fechar_editor(indice)
+        return True
 
     def propriedades_da_folha(self, aba) -> None:
         """Pedido de 14/11/2026: com a aba da folha à frente e nenhuma vista escolhida, o painel Propriedades mostra a
@@ -489,6 +524,56 @@ class TelaInicialMixin:
 
     def confirmar_detalhar(self, texto: str) -> bool:
         return QMessageBox.question(self, "Detalhar elementos", texto) == QMessageBox.StandardButton.Yes
+
+    def _edificio_do_documento(self, documento_id: str):
+        return next((x for x in (self.projeto.edificios if self.projeto else [])
+                     if any(d.id == documento_id for d in x.documentos)), None)
+
+    def voltar_desenho_para_folha(self, documento_id: str) -> bool:
+        """Botão direito no desenho fora do projeto (⛔), pedido de 25/11/2026: volta para a folha de onde saiu, que se
+        reorganiza na ordem da numeração (`folha.voltar_para_folha`), e a folha abre."""
+        from estructo.desenho import folha as fl
+        from estructo.modelo import comandos as cm
+        e = self._edificio_do_documento(documento_id)
+        if e is None:
+            return False
+        try:
+            dif = fl.voltar_para_folha(e, documento_id, self.projeto.criterios_pranchas)
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não voltou para a folha: {recusa}", 8000)
+            return False
+        if not self._executar_dominio(dif):
+            return False
+        folha_id = next(x.objeto.folha_id for x in dif.criados if x.tipo == "VistaFolha")
+        self.abrir_folha(e.id, folha_id)
+        self.statusBar().showMessage(dif.descricao, 5000)
+        return True
+
+    def por_desenho_em_folha_nova(self, documento_id: str):
+        """Botão direito no desenho fora do projeto (⛔), pedido de 25/11/2026: cria a folha no formato preferido do
+        tipo e com o nome padrão (Nomenclatura das folhas), põe o desenho nela e abre. Devolve a folha (None se não)."""
+        from estructo.desenho import folha as fl
+        from estructo.modelo import comandos as cm
+        from estructo_ui.janelas.emissao import SubstituirFolhas
+        e = self._edificio_do_documento(documento_id)
+        if e is None:
+            return None
+        criterios = self.projeto.criterios_pranchas
+        folha = fl.folha_nova_para(e, documento_id, criterios)
+        e.folhas.append(folha)                         # a vista precisa da folha para achar o lugar
+        try:
+            dif = fl.inserir_vista(e, folha.id, documento_id, criterios=criterios)
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não coube numa folha nova: {recusa}", 8000)
+            return None
+        finally:
+            e.folhas.remove(folha)
+        self._configurar(SubstituirFolhas(self.projeto, e, e.folhas + [folha], f"Criar folha {folha.titulo}"))
+        if not self._executar_dominio(dif):
+            return None
+        self.abrir_folha(e.id, folha.id)
+        self.statusBar().showMessage(f"Folha {folha.titulo} ({folha.formato}) criada com o desenho", 6000)
+        return folha
 
     def refazer_detalhe_pelo_calculo(self, documento_id: str) -> bool:
         """P.15b (D-391): o detalhe volta ao cálculo de agora («Gerada», sem a marca); a edição se perde, por isso

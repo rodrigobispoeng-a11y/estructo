@@ -123,6 +123,9 @@ class DocumentoDesenho:
     # menu Arquivo do editor de armaduras (Eng. Rodrigo, 23/11/2026): a pasta da árvore escolhida ao salvar; vazio = a
     # pasta do tipo (`arvore_detalhes.PASTA_DO_TIPO`)
     pasta: str = ""
+    # pedido de 25/11/2026: a folha de onde o detalhe foi tirado (tarja «Desenho fora do projeto»), para o botão direito
+    # «Voltar para a folha de origem» na árvore; vazio quando o detalhe está numa folha ou nunca esteve
+    folha_de_origem: str = ""
 
     @property
     def tabela_camadas(self) -> str:
@@ -180,6 +183,8 @@ def validar(doc: DocumentoDesenho, objetos=None) -> list[str]:
         erros.append("pavimento do documento deve ser texto")
     if not isinstance(doc.pasta, str):
         erros.append("pasta do documento deve ser texto")
+    if not isinstance(doc.folha_de_origem, str):
+        erros.append("folha de origem do documento deve ser texto")
     if doc.verificacao not in ESTADOS_VERIFICACAO:
         erros.append(f"verificação do documento: uma de {', '.join(ESTADOS_VERIFICACAO)}")
     if not isinstance(doc.aplicacao, dict):

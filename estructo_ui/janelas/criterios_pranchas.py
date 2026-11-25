@@ -7,7 +7,7 @@ projeto; a distribuição automática que os usa vem no G11A. OK grava numa alte
 from __future__ import annotations
 
 import copy
-from dataclasses import fields
+from dataclasses import fields, replace
 
 from PySide6.QtCore import QLocale
 from PySide6.QtGui import QUndoCommand
@@ -73,6 +73,8 @@ ROTULOS = {
     "camada_enchimentos": "Camada dos blocos de enchimento",
     "cor_enchimentos": "Cor dos blocos de enchimento (DXF, ACI)",
     "cor_enchimentos_pdf": "Cor dos blocos de enchimento (PDF e tela)",
+    "tarja_nao_liberado": "Tarja «Projeto não liberado» até a fase «Liberado para obra»",
+    "camada_nao_liberado": "Camada da tarja «Projeto não liberado»",
 }
 OPCOES = {"modelo_carimbo": MODELOS_CARIMBO, "formato": FORMATOS_FOLHA, "formato_caderno": FORMATOS_FOLHA, "ordenacao": ORDENACOES,
           "tipo_relacao": TIPOS_RELACAO, "apresentacao_resumo": APRESENTACOES_RESUMO,
@@ -88,7 +90,8 @@ GRUPOS = (
     ("Representação e protensão", ("representar_curvatura", "acrescimo_peso_protensao")),
     ("Carimbo", ("modelo_carimbo", "escritorio_nome", "escritorio_endereco", "escritorio_contato", "desenhista",
                  "observacoes_armacao", "camada_faixa", "cor_faixa", "cor_faixa_pdf")),
-    ("Emissão", ("nuvem_revisao", "camada_nuvem", "cor_nuvem", "pasta_por_emissao")),
+    ("Emissão", ("nuvem_revisao", "camada_nuvem", "cor_nuvem", "pasta_por_emissao", "tarja_nao_liberado",
+                 "camada_nao_liberado")),
     ("Carimbo (provisório)", ("altura_texto_carimbo", "altura_titulo_carimbo", "disciplina_codigo", "modelo_codigo")),
     ("Áreas reservadas da folha", ("reservar_notas", "largura_notas", "reservar_corte", "largura_corte",
                                    "altura_corte", "reservar_detalhes_tipicos", "altura_detalhes_tipicos",
@@ -173,7 +176,8 @@ class JanelaCriteriosPranchas(QDialog):
         elif tipo == "str":
             campo = QLineEdit(valor)
             if chave == "modelo_codigo":
-                campo.setToolTip("Campos: {disciplina}, {pavimento} (sigla), {numero}, {total} e {formato}; "
+                campo.setToolTip("Campos: {disciplina}, {fase} (EP, PB, PE, LO), {pavimento} (sigla), {numero}, {total} e "
+                                 "{formato}; "
                                  "{numero:02d} escreve o número com dois dígitos.")
             campo.textChanged.connect(lambda *_: self._atualizar())
         elif tipo == "int":
@@ -212,7 +216,7 @@ class JanelaCriteriosPranchas(QDialog):
                 valores[chave] = campo.text()
             else:
                 valores[chave] = round(campo.value(), 1)
-        return CriteriosPranchas(**valores)
+        return replace(self._original, **valores)     # os campos de outras janelas (nomenclatura) ficam
 
     def alterado(self) -> bool:
         return self.criterios() != self._original

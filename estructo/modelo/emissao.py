@@ -18,6 +18,12 @@ from estructo.modelo.elementos import _novo_id
 FORMATOS_FOLHA = ("A0", "A1", "A2", "A3", "A4")
 EM_EDICAO, AGUARDANDO, EMITIDA, ATUALIZAR = "Em edição", "Aguardando emissão", "Emitida", "Atualizar"
 STATUS_EMISSAO = (EM_EDICAO, AGUARDANDO, EMITIDA, ATUALIZAR)
+# pedido do Eng. Rodrigo (25/11/2026): a fase do projeto em cada folha, escolhida na lista de emissão; enquanto não é
+# «Liberado para obra», a folha sai com a tarja «PROJETO NÃO LIBERADO PARA EXECUÇÃO!» sobre o carimbo
+FASES_FOLHA = ("Estudo preliminar", "Projeto básico", "Projeto executivo", "Liberado para obra")
+LIBERADO_OBRA = FASES_FOLHA[3]
+SIGLAS_FASE = dict(zip(FASES_FOLHA, ("EP", "PB", "PE", "LO")))   # no código da folha (decisão de 25/11/2026)
+FASE_PADRAO = FASES_FOLHA[2]       # hipótese: a folha nova é do projeto executivo (troca-se na lista de emissão)
 # Conteúdo da folha, só para nomear e ordenar até o G11A (padrão de nomenclatura do escritório no G11A)
 CONTEUDOS_FOLHA = ("Formas", "Locação", "Cargas", "Armação de pilares", "Armação de vigas", "Armação de lajes",
                    "Armação de fundações", "Escadas e reservatórios", "Detalhes", "Memorial de cálculo", "Outro")
@@ -27,6 +33,8 @@ CONTEUDO_MEMORIAL = "Memorial de cálculo"
 
 # alteração pendente: [natureza, tipo, nome]; natureza = o que mudou na folha
 DETALHAMENTO, FORMA, ANOTACAO, DISPOSICAO, DADOS = "detalhamento", "forma", "anotacao", "disposicao", "dados"
+LIBERACAO = "liberacao"            # 25/11/2026: a folha passou para «Liberado para obra» (entra como revisão)
+FRASE_LIBERACAO = "Liberado para obra"
 ROTULO_ATUALIZAR = "Atualizar detalhamento"          # o status "Atualizar" na tela (DOC-20)
 PRIMEIRA_EMISSAO = "Emissão inicial da prancha"      # pedido de 07/11/2026
 # tipo (dos comandos ou do documento) → (plural, singular, artigo) para a descrição da revisão
@@ -75,6 +83,11 @@ class Folha:
     id: str = field(default_factory=_novo_id)
     revisoes: list = field(default_factory=list)     # RevisaoFolha, da primeira à última (P.7g)
     alteracoes: list = field(default_factory=list)   # [natureza, tipo, nome] desde a última revisão (P.7g)
+    fase: str = FASE_PADRAO        # 25/11/2026: estudo preliminar, básico, executivo ou liberado para obra
+
+    @property
+    def liberada(self) -> bool:
+        return self.fase == LIBERADO_OBRA
 
     @property
     def rotulo_revisao(self) -> str:
@@ -120,7 +133,7 @@ def validar_vista(v: VistaFolha) -> list[str]:
 
 
 def validar_folha(f: Folha) -> list[str]:
-    textos = ("titulo", "conteudo", "formato", "pavimento_id", "status", "data_emissao")
+    textos = ("titulo", "conteudo", "formato", "pavimento_id", "status", "data_emissao", "fase")
     errados = [c for c in textos if not isinstance(getattr(f, c), str)]
     if errados:
         return [f"Folha com campos que deveriam ser texto: {', '.join(errados)}."]
@@ -128,7 +141,8 @@ def validar_folha(f: Folha) -> list[str]:
     nome = f.titulo or "Folha"
     if not f.titulo.strip():
         erros.append("Folha sem título.")
-    for campo, lista in (("conteudo", CONTEUDOS_FOLHA), ("formato", FORMATOS_FOLHA), ("status", STATUS_EMISSAO)):
+    for campo, lista in (("conteudo", CONTEUDOS_FOLHA), ("formato", FORMATOS_FOLHA), ("status", STATUS_EMISSAO),
+                         ("fase", FASES_FOLHA)):
         if getattr(f, campo) not in lista:
             erros.append(f"{nome}: {campo} desconhecido ({getattr(f, campo)}).")
     if not isinstance(f.revisao, int) or isinstance(f.revisao, bool) or f.revisao < -1:
@@ -165,6 +179,8 @@ def descricao_das_alteracoes(alteracoes) -> str:
             frase = "Alterada a disposição dos detalhes na folha"
         elif natureza == DADOS:
             frase = "Alterados os dados do edifício"
+        elif natureza == LIBERACAO:
+            frase = FRASE_LIBERACAO
         else:
             nomes = grupos.setdefault((natureza, tipo), [])
             if nome and nome not in nomes:
@@ -196,6 +212,20 @@ def registrar_alteracao(f: Folha, natureza: str, tipo: str, nome: str) -> bool:
     if item not in f.alteracoes:
         f.alteracoes.append(item)
     return True
+
+
+def trocar_fase(f: Folha, fase: str) -> bool:
+    """A fase da folha (pedido do Eng. Rodrigo, 25/11/2026). Passar para «Liberado para obra» entra como revisão: a
+    folha emitida passa a «Atualizar» com «Liberado para obra» na descrição (a que nunca saiu leva a liberação na
+    primeira emissão). As outras trocas (estudo preliminar, básico, executivo) não geram revisão: só mudam a
+    nomenclatura da prancha. Devolve se a troca pede revisão."""
+    if fase not in FASES_FOLHA:
+        raise ValueError(f"fase desconhecida: {fase}")
+    revisao = fase == LIBERADO_OBRA and f.fase != LIBERADO_OBRA
+    f.fase = fase
+    if revisao:
+        registrar_alteracao(f, LIBERACAO, "", "")
+    return revisao
 
 
 def elementos_alterados(alteracoes) -> list[str]:
@@ -278,15 +308,38 @@ TITULOS_ESCRITORIO = {
 }
 
 
+def nome_padrao(conteudo: str, escritorio: bool = False, criterios=None) -> str:
+    """O modelo do nome das folhas novas do conteúdo (pedido de 25/11/2026, «Nomenclatura das folhas»): o dos
+    critérios de pranchas quando preenchido; senão o do escritório (P.7o) ou «{conteudo} — {planta}»."""
+    proprio = (getattr(criterios, "nomes_folhas", None) or {}).get(conteudo, "")
+    if proprio.strip():
+        return proprio.strip()
+    return TITULOS_ESCRITORIO.get(conteudo, conteudo) if escritorio else "{conteudo} — {planta}"
+
+
+def formatos_preferidos(conteudo: str, criterios=None) -> list[str]:
+    """Os formatos das folhas novas do conteúdo, em ordem de preferência (pedido de 25/11/2026): os dos critérios de
+    pranchas; senão só o formato da prancha (o do caderno, com o caderno ligado)."""
+    lista = list((getattr(criterios, "formatos_folhas", None) or {}).get(conteudo, []))
+    if lista:
+        return lista
+    if criterios is None:
+        return ["A1"]
+    return [criterios.formato_caderno if criterios.caderno else criterios.formato]
+
+
 def titulo_sugerido(conteudo: str, nome_planta: str, folhas: list[Folha], escritorio: bool = False,
-                    pavimento_id: str = "") -> str:
+                    pavimento_id: str = "", criterios=None) -> str:
     """"Formas — Tipo", e com número quando já existe ("Formas — Tipo (2)"). No modelo do escritório (P.7o), o título
-    da referência («Det. armadura das vigas»), numerado só quando o mesmo pavimento já tem uma folha com ele."""
-    if escritorio:
-        base = TITULOS_ESCRITORIO.get(conteudo, conteudo)
+    da referência («Det. armadura das vigas»), numerado só quando o mesmo pavimento já tem uma folha com ele. O nome
+    padrão do conteúdo nos critérios (pedido de 25/11/2026) substitui os dois; {planta} vazio leva o separador junto."""
+    modelo = nome_padrao(conteudo, escritorio, criterios)
+    base = modelo.format(conteudo=conteudo, planta=nome_planta or "")
+    if not nome_planta:
+        base = base.replace(" —  ", " ").strip(" —-")
+    base = " ".join(base.split()) or conteudo
+    if escritorio or "{planta}" not in modelo:
         folhas = [f for f in folhas if f.pavimento_id == pavimento_id]
-    else:
-        base = f"{conteudo} — {nome_planta}" if nome_planta else conteudo
     titulos = {f.titulo for f in folhas}
     if base not in titulos:
         return base

@@ -675,6 +675,10 @@ class DetalhesTipicosMixin:
         """Delete: apaga do modelo os elementos selecionados, como ação do modelo (Ctrl+Z desfaz). Quem depende deles
         perde a referência (viga apoiada, laje contornada) e as aberturas de uma laje apagada saem junto."""
         from estructo.modelo import comandos as cm
+        from estructo_ui.folha.vista_folha import AbaFolha
+        aba = self.abas_centrais.currentWidget() if hasattr(self, "abas_centrais") else None
+        if isinstance(aba, AbaFolha):                # pedido de 25/11/2026: na folha, Delete tira o detalhe escolhido
+            return aba.vista.apagar_selecionada()
         vista = next((v for v in self._vistas_3d() if getattr(v, "icone_plano_escolhido", False)), None)
         if vista is not None:                        # ícone do plano de corte escolhido: sai o plano (10/11/2026)
             return vista.excluir_plano()

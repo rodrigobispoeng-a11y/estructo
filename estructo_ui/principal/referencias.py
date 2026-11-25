@@ -298,7 +298,7 @@ class ReferenciasExternasMixin:
         dado = self.modelo_arvore.itemFromIndex(indices[0]).data() if indices else None
         planta = dado[2] if isinstance(dado, tuple) and dado[0] in ("pavimento", "grupo", "folha") else self.pavimento_atual
         escritorio = getattr(self.projeto.criterios_pranchas, "modelo_carimbo", "") == "Escritório"
-        dialogo = DialogoCriarFolha(e, planta or "", self, escritorio)
+        dialogo = DialogoCriarFolha(e, planta or "", self, escritorio, self.projeto.criterios_pranchas)
         if not dialogo.exec():
             return None
         folha = dialogo.folha()
@@ -400,6 +400,47 @@ class ReferenciasExternasMixin:
         janela = JanelaCriteriosPranchas(self.projeto, self)
         if janela.exec() and janela.alterado():
             self._configurar(SubstituirCriteriosPranchas(self.projeto, janela.criterios()))
+
+    def gerar_detalhamento(self):
+        """Documentação › Folhas › Gerar detalhamento (pedido de 25/11/2026): o usuário escolhe livremente o que vira
+        folha (fôrmas, armaduras de fundações, pilares, vigas, lajes...) e de quais pavimentos; as folhas novas entram
+        na lista de emissão e as vistas numa ação só do desfazer. Devolve o `ResultadoGerar` (None se cancelado)."""
+        e = self._edificio_selecionado() if self.projeto else None
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
+            return None
+        from estructo.desenho import gerar_folhas as gf
+        from estructo_ui.janelas.emissao import SubstituirFolhas
+        from estructo_ui.janelas.gerar_detalhamento import JanelaGerarDetalhamento
+        self.janela_gerar = janela = JanelaGerarDetalhamento(e, self)
+        if not janela.exec():
+            self.janela_gerar = None
+            return None
+        self.janela_gerar = None
+        r = gf.gerar(e, janela.categorias(), janela.pavimentos(), self.projeto.criterios_pranchas)
+        if r.novas:
+            self._configurar(SubstituirFolhas(self.projeto, e, e.folhas + list(r.novas),
+                                              "Gerar detalhamento: " + ", ".join(f.titulo for f in r.novas)))
+        if not r.diferenca.vazia and not self._executar_dominio(r.diferenca):
+            return None
+        partes = r.resumo or ["nada novo a pôr em folha"]
+        if r.nao_couberam:
+            partes.append("maiores que uma folha vazia: " + ", ".join(r.nao_couberam))
+        self.statusBar().showMessage("Gerar detalhamento: " + "; ".join(partes), 15000)
+        return r
+
+    def editar_nomenclatura_folhas(self) -> None:
+        """Documentação › Folhas › Nomenclatura das folhas (pedido de 25/11/2026): nome padrão e formatos preferidos
+        por conteúdo, nos critérios de pranchas."""
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        from estructo_ui.janelas.criterios_pranchas import SubstituirCriteriosPranchas
+        from estructo_ui.janelas.nomenclatura_folhas import JanelaNomenclaturaFolhas
+        self.janela_nomenclatura = janela = JanelaNomenclaturaFolhas(self.projeto, self)
+        if janela.exec() and janela.alterado():
+            self._configurar(SubstituirCriteriosPranchas(self.projeto, janela.criterios()))
+        self.janela_nomenclatura = None
 
     def abrir_memorial(self) -> None:
         e = self._edificio_selecionado() if self.projeto else None

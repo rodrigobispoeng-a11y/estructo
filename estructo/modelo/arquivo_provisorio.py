@@ -212,6 +212,9 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                                        for i, t in enumerate(bruto["padroes_titulo"])]
         if "criterios_pranchas" in bruto:      # arquivos anteriores ao D.2O.3 ficam com os iniciais
             bruto["criterios_pranchas"] = _construir(CriteriosPranchas, bruto["criterios_pranchas"], "criterios_pranchas")
+            # 25/11/2026: o código antigo do padrão ganha a fase (EST-PE-TER-09); o código que o usuário mudou fica
+            if bruto["criterios_pranchas"].modelo_codigo == "{disciplina}-{pavimento}-{numero:02d}":
+                bruto["criterios_pranchas"].modelo_codigo = CriteriosPranchas().modelo_codigo
         if "modelos_vista" in bruto:           # arquivos anteriores ao D.2M ficam com os iniciais
             bruto["modelos_vista"] = [_construir(ModeloVista, m, f"modelos_vista[{i}]")
                                       for i, m in enumerate(bruto["modelos_vista"])]

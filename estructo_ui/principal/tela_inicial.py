@@ -509,7 +509,10 @@ class TelaInicialMixin:
         texto = f"Refazer {doc.nome} pelo cálculo de agora? A edição feita no detalhe se perde."
         if vf.folhas_emitidas_com(e, documento_id):
             texto += " Ele está em folha emitida: a folha passa a «Atualizar detalhamento»."
-        if not self.confirmar_detalhar(texto) or not self._executar_dominio(dif):
+        if getattr(self, "_refazer_sem_perguntar", False):     # edição feita no editor (24/11/2026): sem pergunta
+            if not self._executar_dominio(dif):
+                return False
+        elif not self.confirmar_detalhar(texto) or not self._executar_dominio(dif):
             return False
         self.statusBar().showMessage(f"{doc.nome} refeito pelo cálculo", 5000)
         self.atualizar_pasta()
@@ -568,6 +571,7 @@ class TelaInicialMixin:
         if continuar is not None:            # outra planta do pavimento: mesma janela e mesmo zoom (23/11/2026)
             janela.continuar_de(continuar)
         janela.gravar_para_trocar = lambda j: self._gravar_ao_trocar_planta(edificio, j)
+        janela.aplicar_no_modelo = lambda j: self.aplicar_no_editor(edificio, j)
         if not janela.exec():
             return janela
         doc = getattr(janela, "original", doc)    # a planta trocada na mesma janela é a que fica (23/11/2026)
@@ -592,34 +596,7 @@ class TelaInicialMixin:
             tipo = tipo_igualavel(doc)
             if tipo is not None:
                 self.igualar_elementos_similares(edificio, tipo)
-        tipo_estribo = getattr(janela, "tipo_estribo_pedido", None)
-        if tipo_estribo:                     # janela do estribo (22/11/2026): troca o tipo, refaz e reabre o editor
-            viga_id = (doc.aplicacao or {}).get("viga_id") if isinstance(doc.aplicacao, dict) else None
-            viga = next((v for p in edificio.pavimentos for v in p.vigas if v.id == viga_id), None)
-            if viga is not None and self.aplicar_tipo_estribo(edificio, viga, doc.id, tipo_estribo):
-                return self.abrir_documento_do_projeto(edificio, doc.id)
-        if getattr(janela, "liberar_tqs_pedido", False) and self.liberar_armadura_tqs(edificio, doc):   # T.5N2b
-            return self.abrir_documento_do_projeto(edificio, doc.id)
-        juntar = getattr(janela, "juntar_pedido", None)
-        if juntar and self.aplicar_edicao_armadura(edificio, doc, juntar):    # juntar/agrupar ferros (23/11/2026)
-            return self.abrir_documento_do_projeto(edificio, doc.id)
-        furo = getattr(janela, "furo_pedido", None)
-        if furo and self.aplicar_furo_da_viga(edificio, doc.id, *furo):   # furo desenhado no editor (22/11/2026)
-            return self.abrir_documento_do_projeto(edificio, doc.id)
-        alojamento = getattr(janela, "alojamento_pedido", None)
-        if alojamento and self.aplicar_alojamento(edificio, *alojamento):   # «Escolher alojamento» (23/11/2026)
-            return self.abrir_documento_do_projeto(edificio, doc.id)
-        copia = getattr(janela, "copiar_lance_pedido", None)
-        if copia and self.aplicar_copia_de_lance(edificio, *copia):         # «Copiar lance» (24/11/2026)
-            return self.abrir_documento_do_projeto(edificio, doc.id)
-        grampo = getattr(janela, "grampo_pedido", None)
-        if grampo and self.aplicar_grampo(edificio, *grampo):             # «Adicionar grampo» (22/11/2026)
-            return self.abrir_documento_do_projeto(edificio, doc.id)
-        corte = getattr(janela, "corte_pedido", None)
-        if corte and self.adicionar_corte_na_viga(edificio, doc, corte):    # «Adicionar corte» (23/11/2026)
-            return self.abrir_documento_do_projeto(edificio, doc.id)
-        prot = getattr(janela, "protensao_pedido", None)
-        if prot and self.aplicar_protensao(edificio, doc, prot):           # aba «Protensão» (W.7, 23/11/2026)
+        if self._aplicar_pedidos_do_editor(edificio, janela, doc):
             return self.abrir_documento_do_projeto(edificio, doc.id)
         if getattr(janela, "diagramas_pedido", False):                     # «Diagramas» da aba Protensão
             viga_id = (doc.aplicacao or {}).get("viga_id") if isinstance(doc.aplicacao, dict) else None
@@ -633,10 +610,64 @@ class TelaInicialMixin:
         planta = getattr(janela, "trocar_planta_pedido", None)
         if planta:                           # seletor de plantas do pavimento no editor de lajes (22/11/2026)
             return self.abrir_documento_do_projeto(edificio, planta, getattr(janela, "vista_ao_trocar", None))
-        editado = getattr(janela, "furo_editado_pedido", None)
-        if editado and self.alterar_furo_da_viga(edificio, doc.id, *editado):   # «Editar furo» (23/11/2026)
-            return self.abrir_documento_do_projeto(edificio, doc.id)
         return janela
+
+    def _aplicar_pedidos_do_editor(self, edificio, janela, doc) -> bool:
+        """Os pedidos do editor que mudam o elemento do modelo (comando de domínio, com desfazer) e refazem o detalhe
+        pelo cálculo. True quando um pedido foi aplicado."""
+        tipo_estribo = getattr(janela, "tipo_estribo_pedido", None)
+        if tipo_estribo:                     # janela do estribo (22/11/2026): troca o tipo e refaz
+            viga_id = (doc.aplicacao or {}).get("viga_id") if isinstance(doc.aplicacao, dict) else None
+            viga = next((v for p in edificio.pavimentos for v in p.vigas if v.id == viga_id), None)
+            if viga is not None and self.aplicar_tipo_estribo(edificio, viga, doc.id, tipo_estribo):
+                return True
+        if getattr(janela, "liberar_tqs_pedido", False) and self.liberar_armadura_tqs(edificio, doc):   # T.5N2b
+            return True
+        juntar = getattr(janela, "juntar_pedido", None)
+        if juntar and self.aplicar_edicao_armadura(edificio, doc, juntar):    # juntar/agrupar/apagar/inserir (23-24/11)
+            return True
+        furo = getattr(janela, "furo_pedido", None)
+        if furo and self.aplicar_furo_da_viga(edificio, doc.id, *furo):   # furo desenhado no editor (22/11/2026)
+            return True
+        alojamento = getattr(janela, "alojamento_pedido", None)
+        if alojamento and self.aplicar_alojamento(edificio, *alojamento):   # «Escolher alojamento» (23/11/2026)
+            return True
+        copia = getattr(janela, "copiar_lance_pedido", None)
+        if copia and self.aplicar_copia_de_lance(edificio, *copia):         # «Copiar lance» (24/11/2026)
+            return True
+        grampo = getattr(janela, "grampo_pedido", None)
+        if grampo and self.aplicar_grampo(edificio, *grampo):             # «Adicionar grampo» (22/11/2026)
+            return True
+        corte = getattr(janela, "corte_pedido", None)
+        if corte and self.adicionar_corte_na_viga(edificio, doc, corte):    # «Adicionar corte» (23/11/2026)
+            return True
+        prot = getattr(janela, "protensao_pedido", None)
+        if prot and self.aplicar_protensao(edificio, doc, prot):           # aba «Protensão» (W.7, 23/11/2026)
+            return True
+        editado = getattr(janela, "furo_editado_pedido", None)
+        return bool(editado and self.alterar_furo_da_viga(edificio, doc.id, *editado))   # «Editar furo» (23/11/2026)
+
+    def aplicar_no_editor(self, edificio, janela) -> bool:
+        """Pedido do editor aplicado SEM fechar a janela (Eng. Rodrigo, 24/11/2026 22h26 Cuiabá: «a janela do editor
+        está fechando ao fazer alterações nas armaduras»; ao apagar um ferro, fechava e perguntava se refazia o
+        detalhe). A edição à mão é gravada como na troca de planta, o pedido vai ao modelo e o detalhe refeito pelo
+        cálculo entra na mesma janela, com o mesmo zoom. A edição é do próprio engenheiro: não se pergunta se refaz."""
+        doc = janela.original
+        if not self._gravar_ao_trocar_planta(edificio, janela):
+            janela.limpar_pedidos_do_modelo()
+            return False
+        self._refazer_sem_perguntar = True
+        try:
+            feito = self._aplicar_pedidos_do_editor(edificio, janela, doc)
+        finally:
+            self._refazer_sem_perguntar = False
+            janela.limpar_pedidos_do_modelo()
+        atual = next((d for d in edificio.documentos if d.id == doc.id), None)
+        if atual is None:                    # o detalhe saiu do projeto (grupo de iguais dividido, D-391)
+            janela.accept()
+            return feito
+        janela.trocar_documento(atual)       # refeito, ou de volta ao gravado se o pedido foi recusado
+        return feito
 
     def _gravar_ao_trocar_planta(self, edificio, janela) -> bool:
         """Troca de planta na mesma janela do editor (23/11/2026 19h41): grava a edição da planta atual como o OK faria

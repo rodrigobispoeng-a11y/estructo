@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -236,6 +236,12 @@ from estructo_ui.folha.edicao_laje import EdicaoLaje  # noqa: E402
 
 LARGURA_BARRA_LATERAL = 300     # px: propriedades e conferência, fixa (23/11/2026)
 
+# pedidos do editor que mudam o elemento do modelo e refazem o detalhe (aplicados sem fechar a janela, 24/11/2026)
+PEDIDOS_AO_MODELO = ("tipo_estribo_pedido", "liberar_tqs_pedido", "juntar_pedido", "furo_pedido",
+                     "alojamento_pedido", "copiar_lance_pedido", "grampo_pedido", "corte_pedido",
+                     "protensao_pedido", "furo_editado_pedido")
+
+
 class EdicaoDocumento(CapturasEditor, EdicaoLaje):
     """Mixin de um QDialog com `self.vista` (VistaDocumento). `montar_edicao` põe as barras no layout da janela."""
     TITULO_CONFIRMAR = "Editor de detalhe"
@@ -407,8 +413,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             self.mensagem.setText("Este detalhe não tem armadura importada do TQS")
             return False
         self.liberar_tqs_pedido = True
-        if hasattr(self, "accept"):
-            self.accept()
+        self.pedir_ao_modelo()
         return True
 
     def _acionar(self, chave: str, acoes: dict) -> None:
@@ -576,6 +581,24 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         return QMessageBox.question(self, self.TITULO_CONFIRMAR, texto) == QMessageBox.StandardButton.Yes
 
     # --- pedido, níveis e ações ------------------------------------------------------------------------------
+    def pedir_ao_modelo(self) -> None:
+        """Pedido que muda o elemento do modelo (juntar, apagar, inserir ou editar barra da viga, estribos, grampo,
+        alojamento, corte, furo, protensão...). Pedido do Eng. Rodrigo (24/11/2026 22h26 Cuiabá): o editor NÃO fecha
+        e não pergunta se refaz o detalhe; quem abriu aplica o pedido no modelo e o detalhe refeito entra nesta mesma
+        janela, com o mesmo zoom (`aplicar_no_modelo`). Sem quem aplique (editor solto), fecha como antes. Adiado
+        para o laço de eventos: o pedido nasce dentro de um evento da vista, que não pode trocar de documento ali."""
+        aplicar = getattr(self, "aplicar_no_modelo", None)
+        if aplicar is not None:
+            QTimer.singleShot(0, lambda: aplicar(self))
+        elif hasattr(self, "accept"):
+            self.accept()
+
+    def limpar_pedidos_do_modelo(self) -> None:
+        """Os pedidos ao modelo já aplicados na mesma janela (o OK depois não os repete)."""
+        for nome in PEDIDOS_AO_MODELO:
+            if hasattr(self, nome):
+                setattr(self, nome, False if nome == "liberar_tqs_pedido" else None)
+
     def _mostrar_pedido(self, texto: str) -> None:
         nome = self.vista.ferramenta.nome if self.vista.ferramenta is not None else ""
         (self.botoes.get(nome) or self.botao_selecionar).setChecked(True)
@@ -862,8 +885,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             negativo = categoria_do_ferro(self.vista.doc, f).endswith("negativo")
             face = am.SUPERIOR if negativo else am.INFERIOR
             self.juntar_pedido = juncao.especificacao_duplicar(face, (min(xs), max(xs), float(f.bitola)))
-            if hasattr(self, "accept"):
-                self.accept()
+            self.pedir_ao_modelo()
             return True
         pts = [tuple(map(float, q)) for q in o.ferro.pontos]
         i = max(range(len(pts) - 1), key=lambda k: (pts[k + 1][0] - pts[k][0]) ** 2 + (pts[k + 1][1] - pts[k][1]) ** 2)
@@ -892,8 +914,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             self.mensagem.setText("Juntar ferros: só ferros da mesma face (em cima ou embaixo)")
             return False
         self.juntar_pedido = juncao.especificacao(modo, barras[0][0], barras[0][1], barras[1][1])
-        if hasattr(self, "accept"):
-            self.accept()
+        self.pedir_ao_modelo()
         return True
 
     def _furo_no_ponto(self, ponto):
@@ -976,8 +997,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         if not barras or any(b is None for b in barras):
             return False
         self.juntar_pedido = [juncao.especificacao_apagar(face, a) for face, a in barras]
-        if hasattr(self, "accept"):
-            self.accept()
+        self.pedir_ao_modelo()
         return True
 
     def _medidas_da_barra(self, o):
@@ -1044,8 +1064,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         if not pedidos:
             return False
         self.juntar_pedido = pedidos
-        if hasattr(self, "accept"):
-            self.accept()
+        self.pedir_ao_modelo()
         return True
 
     def selecionar_semelhantes(self) -> bool:
@@ -1172,8 +1191,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             self.mensagem.setText(f"Copiar lance: {erro}")
             return False
         self.copiar_lance_pedido = (pilar.id, destino, campos)
-        if hasattr(self, "accept"):
-            self.accept()
+        self.pedir_ao_modelo()
         return True
 
     def escolher_alojamento(self) -> bool:
@@ -1195,8 +1213,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             return False
         lance_id, arranjo = escolha
         self.alojamento_pedido = (pilar.id, lance_id, arranjo)
-        if hasattr(self, "accept"):
-            self.accept()
+        self.pedir_ao_modelo()
         return True
 
     def adicionar_grampo(self) -> bool:
@@ -1221,8 +1238,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         if lance_id is None:
             return False
         self.grampo_pedido = (pilar.id, lance_id, {"todas": True})
-        if hasattr(self, "accept"):
-            self.accept()
+        self.pedir_ao_modelo()
         return True
 
     def secao_do_desenho(self, comando: str):
@@ -1369,8 +1385,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         if pilar is None:
             return "o detalhe não é de um pilar do modelo"
         self.grampo_pedido = (pilar.id, a["lance"], {"par": list(par)})
-        if hasattr(self, "accept"):
-            self.accept()
+        self.pedir_ao_modelo()
         return True
 
     def perguntar_alojamento(self, pilar, lances, alternativas):
@@ -1448,8 +1463,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         if not nome:
             return False
         self.corte_pedido = {"s": round(float(ponto[0]), 3), "nome": nome.strip()}
-        if hasattr(self, "accept"):
-            self.accept()
+        self.pedir_ao_modelo()
         return True
 
     # --- aba «Protensão» (W.7, 23/11/2026) -------------------------------------------------------------------------
@@ -1469,8 +1483,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
 
     def pedir_protensao(self, acao: dict) -> bool:
         self.protensao_pedido = acao
-        if hasattr(self, "accept"):
-            self.accept()
+        self.pedir_ao_modelo()
         return True
 
     def diagramas_da_protendida(self) -> bool:
@@ -1514,8 +1527,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             self.juntar_pedido = {"modo": "faixa_estribo", "s0": self._s(xs[0]), "s1": self._s(xs[1])}
         else:
             self.juntar_pedido = {"modo": "dividir_estribo", "s": self._s(xs[0])}
-        if hasattr(self, "accept"):
-            self.accept()
+        self.pedir_ao_modelo()
         return True
 
     def editar_faixa_em(self, ponto) -> bool | None:
@@ -1534,8 +1546,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         phi, s_cm = r
         self.juntar_pedido = {"modo": "editar_estribo", "s": self._s(ponto[0]), "phi": float(phi),
                               "espacamento": float(s_cm)}
-        if hasattr(self, "accept"):
-            self.accept()
+        self.pedir_ao_modelo()
         return True
 
     def _pele_da_marca(self, marca: int):
@@ -1558,8 +1569,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             return False
         self.juntar_pedido = {"modo": "armadura_lateral", "s0": self._s(xs[0]), "s1": self._s(xs[1]),
                               **{k: dados[k] for k in ("phi", "s_acima", "s_abaixo", "dobra_e", "dobra_d")}}
-        if hasattr(self, "accept"):
-            self.accept()
+        self.pedir_ao_modelo()
         return True
 
     def editar_armadura_lateral(self, pele: dict) -> bool:
@@ -1571,8 +1581,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             return False
         self.juntar_pedido = {"modo": "armadura_lateral", "s0": self._s(pele["s0"]), "s1": self._s(pele["s1"]),
                               **{k: dados[k] for k in ("phi", "s_acima", "s_abaixo", "dobra_e", "dobra_d")}}
-        if hasattr(self, "accept"):
-            self.accept()
+        self.pedir_ao_modelo()
         return True
 
     def perguntar_lateral(self, atual: dict) -> dict | None:
@@ -1685,8 +1694,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         if not campos:
             return False
         self.furo_editado_pedido = (furo.id, campos)
-        if hasattr(self, "accept"):
-            self.accept()
+        self.pedir_ao_modelo()
         return True
 
     def perguntar_furo(self, furo) -> dict | None:
@@ -1755,8 +1763,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         furo.em_planta = self.perguntar_sim_nao(
             "Inserir furo", f"{furo.titulo()} na {viga.nome}.\n\nAdicionar o furo também na planta do modelador?")
         self.furo_pedido = (furo, pav.id)
-        if hasattr(self, "accept"):
-            self.accept()
+        self.pedir_ao_modelo()
         return True
 
     def tipos_de_estribo(self):
@@ -1786,8 +1793,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         if tipo is not None:
             # o tipo do estribo é do elemento: a janela fecha e quem abriu o editor troca e refaz o detalhe
             self.tipo_estribo_pedido = tipo
-            if hasattr(self, "accept"):
-                self.accept()
+            self.pedir_ao_modelo()
             return True
         feito = self.vista.comando_documento(cd.editar_forma_ferro, ident, **valores)
         if feito and valores.get("cotar_ponta") is False and cd.cotas_da_ponta(self.vista.doc, ident):

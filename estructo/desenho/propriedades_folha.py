@@ -27,6 +27,8 @@ class PropriedadesFolha:
     elementos: list = field(default_factory=list)    # [(nome do documento, escala da vista 1:N)]
     pendente: bool = False                           # status Atualizar: a marcação vermelha embaixo
     aviso: str = ""                                  # o texto da marcação vermelha
+    # pedido de 25/11/2026: os elementos com erro, {nome: motivo}; a tela escreve «(com erro)» ao lado do nome
+    com_erro: dict = field(default_factory=dict)
 
 
 def _nome_do_pavimento(edificio, pavimento_id: str) -> str:
@@ -66,4 +68,54 @@ def propriedades_da_folha(projeto, edificio, folha, criterios=None) -> Proprieda
         descricao = descricao_das_alteracoes(folha.alteracoes)
         aviso = f"● {ROTULO_ATUALIZAR}: a folha {folha.rotulo_revisao} mudou depois da emissão" + (
             f". {descricao}." if descricao else ".")
-    return PropriedadesFolha([("Folha", folha_grupo), ("Carimbo", carimbo)], elementos, pendente, aviso)
+    return PropriedadesFolha([("Folha", folha_grupo), ("Carimbo", carimbo)], elementos, pendente, aviso,
+                             erros_dos_elementos(edificio, folha, c))
+
+
+def _ids_do_elemento(doc) -> set[str]:
+    """Os ids do modelo ligados ao detalhe: os «…_id» da aplicação (viga_id, escada_id...)."""
+    ap = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
+    return {v for k, v in ap.items() if k.endswith("_id") and isinstance(v, str) and v}
+
+
+def _nome_base(nome: str) -> str:
+    """«P1 Lances 1 - 6» → «P1»; «V1» → «V1»: o nome do elemento no começo do nome do detalhe."""
+    return (nome or "").split(" ")[0].strip().upper()
+
+
+def erros_dos_elementos(edificio, folha, criterios=None) -> dict[str, str]:
+    """Pedido de 25/11/2026: os elementos detalhados da folha que têm erro, {nome do detalhe: motivo}. Erro é (1) o
+    desenho em conflito na folha (fora da prancha, sobreposto ou no carimbo, que trava a emissão) e (2) erro ou erro
+    grave da Central de avisos no elemento do detalhe (pelo id ligado ao detalhe ou, sem ele, pelo nome do elemento)."""
+    from estructo import avisos as av
+    from estructo.desenho import folha as fl
+    from estructo.modelo import comandos as cm
+    documentos = {d.id: d for d in edificio.documentos}
+    vistas = [v for v in edificio.vistas_folha if v.folha_id == folha.id and v.documento_id in documentos]
+    saida: dict[str, str] = {}
+    em_conflito = fl.vistas_em_conflito(edificio, folha, criterios)
+    for v in vistas:
+        if v.id in em_conflito:
+            saida[documentos[v.documento_id].nome] = "conflito na folha (fora, sobreposto ou no carimbo)"
+    try:
+        central = av.central_do_registro(getattr(edificio, "processamento", None))
+        erros = [a for a in central.avisos() if a.gravidade in (av.ERRO, av.ERRO_GRAVE) and a.elemento_id]
+    except Exception:  # noqa: BLE001 (sem registro de processamento: só os conflitos)
+        erros = []
+    if not erros:
+        return saida
+    nomes_do_id: dict[str, str] = {}
+    for a in erros:
+        try:
+            nomes_do_id[a.elemento_id] = _nome_base(getattr(cm.localizar(edificio, a.elemento_id)[3], "nome", ""))
+        except Exception:  # noqa: BLE001 (elemento apagado depois do processamento)
+            nomes_do_id[a.elemento_id] = ""
+    for v in vistas:
+        doc = documentos[v.documento_id]
+        ids = _ids_do_elemento(doc)
+        for a in erros:
+            if a.elemento_id in ids or (not ids and nomes_do_id[a.elemento_id]
+                                        and nomes_do_id[a.elemento_id] == _nome_base(doc.nome)):
+                saida.setdefault(doc.nome, a.mensagem)
+                break
+    return saida

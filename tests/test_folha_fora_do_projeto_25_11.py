@@ -270,3 +270,146 @@ def test_lista_de_emissao_troca_a_fase_das_escolhidas(qtbot):
     folha.fase = em.LIBERADO_OBRA
     a.vista.redesenhar()
     assert a.vista.tarja is None
+
+
+# --- «Gerar detalhamento» com escolha livre (pedido de 25/11/2026, 23h45–23h46 Cuiabá) --------------------------------
+def _para_gerar():
+    from estructo.modelo import Obra, Projeto, adicionar_edificio
+    from tests.test_elementos_fisicos import _edificio
+    projeto = Projeto(obra=Obra("X", autores=["A"]))
+    ed = adicionar_edificio(projeto, _edificio())
+    pav = sorted(ed.pavimentos, key=lambda p: -p.cota)[0]
+    hist = cm.Historico(projeto)
+    for nome in ("S10", "S2", "S1"):
+        hist.executar(fl.documento_no_projeto(ed, _doc(nome)))
+    for nome in ("V2", "V1"):
+        d = _doc(nome)
+        d.tipo, d.pavimento_id = "armadura_viga", pav.id
+        hist.executar(fl.documento_no_projeto(ed, d))
+    return projeto, ed, pav, hist
+
+
+def test_gerar_detalhamento_so_o_que_foi_escolhido():
+    """Oráculo (contagem e montagem da P.7c): escolhidas só as fundações, uma folha «Armação de fundações» com S1, S2,
+    S10 em (35, 554), (95, 554), (155, 554), nada de vigas nem fôrmas. Depois vigas e fôrmas: «Armação de vigas —
+    <planta>» com V1 e V2 e uma folha «Formas» por pavimento. Gerar de novo não cria nada (já estão em folha); o desenho
+    fora do projeto não entra."""
+    from estructo.desenho import gerar_folhas as gf
+    projeto, ed, pav, hist = _para_gerar()
+    r = gf.gerar(ed, {"fundacoes"})
+    assert [(f.titulo, f.conteudo, f.pavimento_id) for f in r.novas] == [
+        ("Armação de fundações", "Armação de fundações", "")]
+    ed.folhas.extend(r.novas)
+    hist.executar(r.diferenca)
+    assert {_doc_de(ed, n).nome: v.posicao for v in fl.vistas_da_folha(ed, r.novas[0].id)
+            for n in ("S1", "S2", "S10") if _doc_de(ed, n).id == v.documento_id} == {
+        "S1": pytest.approx((35.0, 554.0)), "S2": pytest.approx((95.0, 554.0)), "S10": pytest.approx((155.0, 554.0))}
+    assert all(v.documento_id not in {_doc_de(ed, n).id for n in ("V1", "V2")} for v in ed.vistas_folha)
+    # tira o S2 de propósito: não volta pelo gerar
+    v2 = next(v for v in ed.vistas_folha if v.documento_id == _doc_de(ed, "S2").id)
+    hist.executar(fl.apagar_vista(ed, v2.id))
+    r = gf.gerar(ed, {"vigas", "formas", "fundacoes"})
+    formas = [f for f in r.novas if f.conteudo == "Formas"]
+    assert len(formas) == len(ed.pavimentos)
+    vigas = [f for f in r.novas if f.conteudo == "Armação de vigas"]
+    assert [(f.titulo, f.pavimento_id) for f in vigas] == [(f"Armação de vigas — {pav.nome}", pav.id)]
+    ed.folhas.extend(r.novas)
+    hist.executar(r.diferenca)
+    assert len(fl.vistas_da_folha(ed, vigas[0].id)) == 2
+    assert not any(v.documento_id == _doc_de(ed, "S2").id for v in ed.vistas_folha)
+    r = gf.gerar(ed, {c for c, _ in gf.CATEGORIAS})
+    assert not r.novas and r.diferenca.vazia
+
+
+def test_gerar_detalhamento_por_pavimento_e_na_tela(qtbot, monkeypatch):
+    from estructo.desenho import gerar_folhas as gf
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.janelas.gerar_detalhamento import JanelaGerarDetalhamento
+    from estructo_ui.ribbon import ETAPAS
+    projeto, ed, pav, hist = _para_gerar()
+    outro = next(p for p in ed.pavimentos if p.id != pav.id)
+    r = gf.gerar(ed, {"vigas"}, pavimentos=[outro.id])
+    assert not r.novas                                      # as vigas são do outro pavimento
+    ids = [b.id for e in ETAPAS if e.nome == "Documentação" for a in e.abas for g in a.grupos for b in g.itens]
+    assert "documentacao.gerar_detalhamento" in ids
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.definir_projeto(projeto)
+
+    def escolher(self):
+        self.marcar({"vigas", "fundacoes"})
+        return 1
+    monkeypatch.setattr(JanelaGerarDetalhamento, "exec", escolher)
+    r = j.gerar_detalhamento()
+    assert r is not None and {f.conteudo for f in ed.folhas} == {"Armação de fundações", "Armação de vigas"}
+    assert len(ed.vistas_folha) == 5
+    j.pilha_desfazer.undo()                                 # um Ctrl+Z tira as vistas
+    assert not ed.vistas_folha
+
+
+# --- «(com erro)» nos elementos detalhados (pedido de 25/11/2026, 23h53 Cuiabá) ------------------------------------
+def test_elementos_detalhados_com_erro(qtbot):
+    """S1 sobre o carimbo (conflito que trava a emissão) e V1 com erro da Central no elemento ligado ao detalhe
+    (`viga_id`) saem «(com erro)»; S2, sem nada, sai só com o nome."""
+    from estructo import avisos as av
+    from estructo.desenho.propriedades_folha import propriedades_da_folha
+    from estructo_ui.folha.vista_folha import AbaFolha
+    projeto, ed, folha, hist, s1, executar = _montar()
+    hist.executar(fl.documento_no_projeto(ed, _doc("S2")))
+    v1 = _doc("V1")
+    v1.tipo, v1.aplicacao = "armadura_viga", {"tipo": "viga", "viga_id": "viga-x", "objetos": []}
+    hist.executar(fl.documento_no_projeto(ed, v1))
+    hist.executar(mt.montar(ed, [folha.id]).diferenca)
+    p = fl.papel_da_folha(folha)
+    vs1 = next(v for v in ed.vistas_folha if v.documento_id == s1.id)
+    r = fl.caixa_no_papel(vs1, s1)
+    hist.executar(fl.mover_vista(ed, vs1.id, p.carimbo[0] + 5 - r[0], p.carimbo[1] + 5 - r[1]))
+    central = av.Central()
+    central.registrar(av.VIGAS, [av.Aviso("V-01", av.ERRO, "viga não dimensionada", "viga-x", av.VIGAS)])
+    av.gravar_no_registro(ed.processamento, central)
+    pr = propriedades_da_folha(projeto, ed, folha)
+    assert set(pr.com_erro) == {"S1", "V1"} and "conflito" in pr.com_erro["S1"]
+    assert pr.com_erro["V1"] == "viga não dimensionada"
+    a = AbaFolha(projeto, ed, folha.id, executar)
+    qtbot.addWidget(a)
+    a.propriedades.atualizar()
+    assert sorted(a.propriedades.elementos) == ["S1  (com erro)", "S2", "V1  (com erro)"]
+
+
+def test_liberar_para_obra_entra_como_revisao():
+    """Pedido de 25/11/2026 (00h01–00h02 Cuiabá): de executivo para «Liberado para obra», a folha emitida (R00) passa a
+    «Atualizar» e a revisão seguinte (R01) diz «Liberado para obra»; de estudo preliminar para básico ou executivo,
+    nada de revisão (status e revisão iguais)."""
+    f = em.Folha("Vigas", "Armação de vigas", "A1", fase=em.FASES_FOLHA[0])
+    em.emitir(f, "01/11/2026")
+    assert (f.rotulo_revisao, f.status) == ("R00", em.EMITIDA)
+    assert not em.trocar_fase(f, "Projeto básico") and not em.trocar_fase(f, "Projeto executivo")
+    assert (f.rotulo_revisao, f.status, f.alteracoes) == ("R00", em.EMITIDA, [])
+    assert em.trocar_fase(f, em.LIBERADO_OBRA)
+    assert f.status == em.ATUALIZAR and em.descricao_das_alteracoes(f.alteracoes) == "Liberado para obra"
+    em.atualizar_detalhamento(f, "25/11/2026")
+    em.emitir(f, "25/11/2026")
+    assert (f.rotulo_revisao, f.revisoes[-1].descricao) == ("R01", "Liberado para obra")
+    assert not em.trocar_fase(f, em.LIBERADO_OBRA)          # já liberada: nada
+    nova = em.Folha("Lajes", "Armação de lajes", "A1")
+    assert em.trocar_fase(nova, em.LIBERADO_OBRA) and nova.status == em.EM_EDICAO   # nunca emitida: vai na 1ª
+    with pytest.raises(ValueError):
+        em.trocar_fase(nova, "Executivo")
+
+
+def test_fase_no_codigo_da_folha():
+    """Decisão do Eng. Rodrigo (25/11/2026, cartão): a sigla da fase no código, EST-<fase>-<pavimento>-<nº>; EP, PB,
+    PE, LO. Trocar a fase muda o código; o projeto salvo com o código antigo do padrão passa ao novo."""
+    from estructo.desenho import carimbo as cb
+    from estructo.modelo.arquivo_provisorio import de_dicionario, para_dicionario
+    projeto, ed, folha, hist, s1, executar = _montar()
+    siglas = []
+    for fase in em.FASES_FOLHA:
+        folha.fase = fase
+        siglas.append(cb.dados_do_carimbo(projeto, ed, folha)["codigo"])
+    assert siglas == ["EST-EP-GER-01", "EST-PB-GER-01", "EST-PE-GER-01", "EST-LO-GER-01"]
+    projeto.criterios_pranchas = CriteriosPranchas(modelo_codigo="{disciplina}-{pavimento}-{numero:02d}")
+    dados = para_dicionario(projeto)
+    assert de_dicionario(dados).criterios_pranchas.modelo_codigo == "{disciplina}-{fase}-{pavimento}-{numero:02d}"
+    projeto.criterios_pranchas = CriteriosPranchas(modelo_codigo="{numero:03d}-{disciplina}")
+    assert de_dicionario(para_dicionario(projeto)).criterios_pranchas.modelo_codigo == "{numero:03d}-{disciplina}"

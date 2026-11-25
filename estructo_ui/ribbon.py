@@ -527,6 +527,10 @@ ETAPAS: tuple[Etapa, ...] = (
                                                     _p("documentacao.criterios_pranchas", "Critérios de distribuição",
                                                        "criterios_pranchas", palavras=("margens", "selo", "caderno",
                                                                               "relação do aço", "resumo do aço")),
+                                                    # 25/11/2026: as folhas só nascem aqui, com escolha livre
+                                                    _g("documentacao.gerar_detalhamento", "Gerar detalhamento",
+                                                       "pranchas", palavras=("montar folhas", "gerar folhas",
+                                                                             "pranchas automáticas")),
                                                     # 25/11/2026: nome padrão e formatos preferidos por conteúdo
                                                     _p("documentacao.nomenclatura_folhas", "Nomenclatura das folhas",
                                                        "criterios_pranchas", palavras=("nome da folha", "formato",

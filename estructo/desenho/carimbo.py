@@ -13,6 +13,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from estructo.modelo.emissao import SIGLAS_FASE
+
 LARGURA_BASE, ALTURA_BASE = 180.0, 120.0
 # célula: (rótulo, xmin, ymin, xmax, ymax) em mm do selo de 180 × 120, a partir do canto inferior esquerdo
 LAYOUT: dict[str, tuple[str, float, float, float, float]] = {
@@ -128,7 +130,8 @@ def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
     numero = next((k for k, f in enumerate(edificio.folhas, 1) if f.id == folha.id), 1)
     total = max(len(edificio.folhas), numero)
     campos_codigo = {"disciplina": c.disciplina_codigo, "pavimento": _sigla(edificio, folha.pavimento_id),
-                     "numero": numero, "total": total, "formato": folha.formato}
+                     "numero": numero, "total": total, "formato": folha.formato,
+                     "fase": SIGLAS_FASE.get(getattr(folha, "fase", ""), "")}     # 25/11/2026
     linhas = folha.titulo.split("\n", 1)
     if len(linhas) == 1 and getattr(c, "modelo_carimbo", "") == "Escritório":
         # P.7o, referências 005, 011 e 028: o pavimento (ou, sem ele, o elemento da prancha) em cima e o título embaixo

@@ -45,7 +45,7 @@ FAIXAS = {
     "cor_enchimentos": (1, 255),
 }
 # P.7b: campos que o modelo do código da folha pode usar (`modelo_codigo`, formatação do Python)
-CAMPOS_CODIGO = {"disciplina": "EST", "pavimento": "TER", "numero": 1, "total": 1, "formato": "A1"}
+CAMPOS_CODIGO = {"disciplina": "EST", "pavimento": "TER", "numero": 1, "total": 1, "formato": "A1", "fase": "PE"}
 
 
 @dataclass
@@ -107,7 +107,9 @@ class CriteriosPranchas:
     altura_texto_carimbo: float = 2.5     # mm, valores das células
     altura_titulo_carimbo: float = 3.5    # mm, título da folha
     disciplina_codigo: str = "EST"
-    modelo_codigo: str = "{disciplina}-{pavimento}-{numero:02d}"
+    # 25/11/2026 (decisão do Eng. Rodrigo no cartão: a fase vai no código da folha): EST-PE-TER-09; siglas da fase em
+    # `emissao.SIGLAS_FASE` (EP, PB, PE, LO)
+    modelo_codigo: str = "{disciplina}-{fase}-{pavimento}-{numero:02d}"
     # áreas reservadas da folha (pedido do Eng. Rodrigo, 14/11/2026 02h07 UTC, croqui sobre a folha A1): notas na
     # coluna acima do carimbo, até o topo da moldura; corte esquemático à esquerda do carimbo, no pé da folha;
     # detalhes típicos na faixa do pé, da margem esquerda até o corte. Medidas iniciais tiradas do croqui (hipótese)
@@ -218,7 +220,7 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
         try:
             c.modelo_codigo.format(**CAMPOS_CODIGO)
         except (KeyError, IndexError, ValueError, AttributeError):
-            erros.append(("modelo_codigo", "modelo do código usa campo desconhecido (use {disciplina}, {pavimento}, "
+            erros.append(("modelo_codigo", "modelo do código usa campo desconhecido (use {disciplina}, {fase}, {pavimento}, "
                                            "{numero}, {total} e {formato})."))
     erros += _erros_nomenclatura(c)
     if not erros and c.largura_campo_pecas > c.largura_selo:

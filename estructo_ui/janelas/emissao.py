@@ -233,11 +233,13 @@ class JanelaListaEmissao(QDialog):
                                 "e das alterações do modelo (G11A). " + self.resumo.text())
 
     def trocar_fase(self, fase: str) -> int:
-        """A fase das escolhidas (pedido de 25/11/2026); devolve quantas mudaram. Não muda status nem revisão."""
+        """A fase das escolhidas (pedido de 25/11/2026); devolve quantas mudaram. Só «Liberado para obra» gera revisão
+        (a folha emitida vai a «Atualizar detalhamento»); as outras fases só mudam a nomenclatura."""
+        from estructo.modelo.emissao import trocar_fase
         n = 0
         for f in self.escolhidas():
             if f.fase != fase:
-                f.fase = fase
+                trocar_fase(f, fase)      # «Liberado para obra» entra como revisão na folha emitida
                 n += 1
         self._listar(manter=True)
         return n

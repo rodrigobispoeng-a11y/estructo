@@ -66,3 +66,16 @@ Pendências: validação visual do Rodrigo.
   `tarja_nao_liberado` e `camada_nao_liberado`.
 - Os fixtures das saídas antigas (P.7a, P.7c, P.7l) passam a criar a folha liberada para obra: o que eles conferem
   (camadas, cores, posições) não muda; a tarja tem teste próprio. Nenhum oráculo mudou.
+
+## 8ª rodada: Gerar detalhamento, «(com erro)», revisão na liberação e fase no código
+- Documentação › Folhas › «Gerar detalhamento» (`desenho/gerar_folhas.py`): escolha livre (fôrmas, armaduras de
+  fundações, pilares, vigas, lajes, escadas, contenções) e pavimentos; usa a folha não emitida do mesmo conteúdo e
+  pavimento ou cria com a nomenclatura; continuação; uma ação do desfazer. O processamento global não cria folhas
+  (nunca criou: as 26 folhas do exemplo vêm do script do modelo).
+- Propriedades da folha: «(com erro)» em vermelho ao lado do elemento em conflito na folha ou com erro da Central no
+  elemento ligado ao detalhe (`propriedades_folha.erros_dos_elementos`).
+- `emissao.trocar_fase`: passar a «Liberado para obra» põe a folha emitida em «Atualizar» com «Liberado para obra» na
+  revisão; as outras trocas não geram revisão.
+- Decisão do Eng. Rodrigo (cartão, 25/11/2026): a fase no código da folha. Padrão `{disciplina}-{fase}-{pavimento}-
+  {numero:02d}` (EST-PE-TER-09; EP, PB, PE, LO); projeto salvo com o código antigo do padrão passa ao novo ao abrir.
+  As expectativas de código dos testes P.7b, P.7c, P.7f e P.7l mudaram por essa decisão (critério aprovado por ele).

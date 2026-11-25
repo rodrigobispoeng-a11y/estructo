@@ -1129,8 +1129,13 @@ class PainelPropriedadesFolha(QWidget):
         grupo = GrupoRecolhivel("Elementos detalhados")
         if p.elementos:
             for nome, escala in p.elementos:
-                grupo.formulario.addRow(QLabel(f"{nome}  (1:{escala})"))
-                self.elementos.append(nome)
+                rotulo = QLabel(f"{nome}  (1:{escala})")
+                if nome in p.com_erro:                   # pedido de 25/11/2026: «(com erro)» ao lado do nome
+                    rotulo.setText(f"{nome}  (1:{escala})  (com erro)")
+                    rotulo.setStyleSheet(f"color:{COR_CONFLITO};")
+                    rotulo.setToolTip(p.com_erro[nome])
+                grupo.formulario.addRow(rotulo)
+                self.elementos.append(rotulo.text().replace(f"  (1:{escala})", ""))
         else:
             vazio = QLabel("Nenhum: arraste um detalhe da árvore ou use Inserir na folha.")
             vazio.setWordWrap(True)

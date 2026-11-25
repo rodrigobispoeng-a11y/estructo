@@ -176,7 +176,8 @@ class JanelaCriteriosPranchas(QDialog):
         elif tipo == "str":
             campo = QLineEdit(valor)
             if chave == "modelo_codigo":
-                campo.setToolTip("Campos: {disciplina}, {pavimento} (sigla), {numero}, {total} e {formato}; "
+                campo.setToolTip("Campos: {disciplina}, {fase} (EP, PB, PE, LO), {pavimento} (sigla), {numero}, {total} e "
+                                 "{formato}; "
                                  "{numero:02d} escreve o número com dois dígitos.")
             campo.textChanged.connect(lambda *_: self._atualizar())
         elif tipo == "int":

@@ -22,6 +22,7 @@ STATUS_EMISSAO = (EM_EDICAO, AGUARDANDO, EMITIDA, ATUALIZAR)
 # «Liberado para obra», a folha sai com a tarja «PROJETO NÃO LIBERADO PARA EXECUÇÃO!» sobre o carimbo
 FASES_FOLHA = ("Estudo preliminar", "Projeto básico", "Projeto executivo", "Liberado para obra")
 LIBERADO_OBRA = FASES_FOLHA[3]
+SIGLAS_FASE = dict(zip(FASES_FOLHA, ("EP", "PB", "PE", "LO")))   # no código da folha (decisão de 25/11/2026)
 FASE_PADRAO = FASES_FOLHA[2]       # hipótese: a folha nova é do projeto executivo (troca-se na lista de emissão)
 # Conteúdo da folha, só para nomear e ordenar até o G11A (padrão de nomenclatura do escritório no G11A)
 CONTEUDOS_FOLHA = ("Formas", "Locação", "Cargas", "Armação de pilares", "Armação de vigas", "Armação de lajes",
@@ -32,6 +33,8 @@ CONTEUDO_MEMORIAL = "Memorial de cálculo"
 
 # alteração pendente: [natureza, tipo, nome]; natureza = o que mudou na folha
 DETALHAMENTO, FORMA, ANOTACAO, DISPOSICAO, DADOS = "detalhamento", "forma", "anotacao", "disposicao", "dados"
+LIBERACAO = "liberacao"            # 25/11/2026: a folha passou para «Liberado para obra» (entra como revisão)
+FRASE_LIBERACAO = "Liberado para obra"
 ROTULO_ATUALIZAR = "Atualizar detalhamento"          # o status "Atualizar" na tela (DOC-20)
 PRIMEIRA_EMISSAO = "Emissão inicial da prancha"      # pedido de 07/11/2026
 # tipo (dos comandos ou do documento) → (plural, singular, artigo) para a descrição da revisão
@@ -176,6 +179,8 @@ def descricao_das_alteracoes(alteracoes) -> str:
             frase = "Alterada a disposição dos detalhes na folha"
         elif natureza == DADOS:
             frase = "Alterados os dados do edifício"
+        elif natureza == LIBERACAO:
+            frase = FRASE_LIBERACAO
         else:
             nomes = grupos.setdefault((natureza, tipo), [])
             if nome and nome not in nomes:
@@ -207,6 +212,20 @@ def registrar_alteracao(f: Folha, natureza: str, tipo: str, nome: str) -> bool:
     if item not in f.alteracoes:
         f.alteracoes.append(item)
     return True
+
+
+def trocar_fase(f: Folha, fase: str) -> bool:
+    """A fase da folha (pedido do Eng. Rodrigo, 25/11/2026). Passar para «Liberado para obra» entra como revisão: a
+    folha emitida passa a «Atualizar» com «Liberado para obra» na descrição (a que nunca saiu leva a liberação na
+    primeira emissão). As outras trocas (estudo preliminar, básico, executivo) não geram revisão: só mudam a
+    nomenclatura da prancha. Devolve se a troca pede revisão."""
+    if fase not in FASES_FOLHA:
+        raise ValueError(f"fase desconhecida: {fase}")
+    revisao = fase == LIBERADO_OBRA and f.fase != LIBERADO_OBRA
+    f.fase = fase
+    if revisao:
+        registrar_alteracao(f, LIBERACAO, "", "")
+    return revisao
 
 
 def elementos_alterados(alteracoes) -> list[str]:

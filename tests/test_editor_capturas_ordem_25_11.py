@@ -232,3 +232,41 @@ def test_cota_auxiliar_na_posicao_livre_da_v1(qtbot):
     fixa = [o.primitiva.pontos[0][1] for o in doc.objetos if o.nivel == 236 and o.primitiva.pontos[0][0] < 1.0
             and o.primitiva.pontos[0][1] > 1.0]                    # a «69» do N2, na ponta esquerda
     assert fixa == [pytest.approx(2.05)]
+
+
+# --- 7. valor digitado no grip preso (24/11 23h23) ------------------------------------------------------------------
+def _prender_e_digitar(v, qtbot, ident, k, mouse, valor):
+    v._arrasto_vertice, v._grip_preso = (ident, k, QPointF(0, 0)), True
+    v._ultimo_ponto = mouse
+    v.setFocus()
+    qtbot.keyClicks(v, valor)
+    assert v._valor_no_grip == valor
+    qtbot.keyClick(v, Qt.Key.Key_Return)
+
+
+def test_valor_digitado_estende_a_ponta_na_direcao_do_mouse(vista, qtbot):
+    """F1 (0; 0)-(2; 0): ponta 1 presa, mouse em (3; 0,1) e «100» (cm) → a ponta vai a 3,00 no alinhamento da barra; com
+    o mouse antes da ponta (1,5; 0), «50» encurta de 3,00 para 2,50."""
+    _prender_e_digitar(vista, qtbot, "F1", 1, (3.0, 0.1), "100")
+    f1 = next(o for o in vista.doc.objetos if o.id == "F1").ferro
+    assert [tuple(p) for p in f1.pontos] == [(0.0, 0.0), pytest.approx((3.0, 0.0))]
+    assert not vista._grip_preso
+    _prender_e_digitar(vista, qtbot, "F1", 1, (1.5, 0.0), "50")
+    f1 = next(o for o in vista.doc.objetos if o.id == "F1").ferro
+    assert tuple(f1.pontos[1]) == pytest.approx((2.5, 0.0))
+
+
+def test_valor_digitado_na_ponta_da_faixa_de_estribos(qtbot):
+    """Estribo com faixa de (0; 2) a (3; 2): a ponta final da faixa (grip n + 1) presa, mouse em (4; 2,3) e «50» → a
+    faixa vai até 3,50."""
+    from estructo_ui.desenho2d.documento_vista import VistaDocumento
+    doc = _doc()
+    est = Ferro(pontos=[(0.0, 0.0), (0.0, 0.5), (0.2, 0.5), (0.2, 0.0)], marca=3, tipo="estribo", fechada=True,
+                bitola=5.0, aco="60A", faixa=[(0.0, 2.0), (3.0, 2.0), 0.15])
+    doc.objetos.append(dd.ObjetoDesenho(220, ferro=est, id="E1"))
+    v = VistaDocumento(doc)
+    qtbot.addWidget(v)
+    v.show()
+    _prender_e_digitar(v, qtbot, "E1", len(est.pontos) + 1, (4.0, 2.3), "50")
+    fx = next(o for o in v.doc.objetos if o.id == "E1").ferro.faixa
+    assert tuple(fx[0]) == pytest.approx((0.0, 2.0)) and tuple(fx[1]) == pytest.approx((3.5, 2.0))

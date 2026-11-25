@@ -1485,6 +1485,82 @@ class VistaDocumento(VistaDesenho2D):
             return
         self.executar(dif)
 
+    # --- valor digitado no grip preso (pedido do Eng. Rodrigo, 24/11/2026 23h23): «clicar numa ponta do ferro para
+    # estender e em seguida digitar um valor (ex.: 100) move a ponta na direção do mouse pelo valor digitado»; «o mesmo
+    # vale para faixas de estribos». O valor é na unidade de coordenada da tela (cm por padrão) --------------------------
+    _valor_no_grip = ""
+
+    def _digitar_no_grip(self, evento) -> bool:
+        texto = evento.text()
+        if evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self._valor_no_grip:
+            valor, self._valor_no_grip = self._valor_no_grip, ""
+            try:
+                self.estender_grip_por(float(valor.replace(",", ".")))
+            except ValueError:
+                self.comandoRecusado.emit(f"valor inválido: {valor}")
+            return True
+        if evento.key() == Qt.Key.Key_Backspace and self._valor_no_grip:
+            self._valor_no_grip = self._valor_no_grip[:-1]
+        elif texto and (texto.isdigit() or (texto in ",." and not any(c in self._valor_no_grip for c in ",."))):
+            self._valor_no_grip += texto
+        else:
+            return False
+        self.pedidoMudou.emit(f"Distância: {self._valor_no_grip} (Enter aplica, Esc cancela)")
+        return True
+
+    def _direcao_do_grip(self, ferro, k: int, p0, cursor):
+        """A direção em que o grip anda: no ferro alinhado, a do trecho que termina no vértice (ou a da linha da faixa,
+        na ponta dela), no sentido do mouse; nos outros, a do mouse."""
+        mouse = (cursor[0] - p0[0], cursor[1] - p0[1])
+        eixo = None
+        n = len(ferro.pontos)
+        if ferro.faixa is not None and k in (n, n + 1):
+            a, b = ferro.faixa[0], ferro.faixa[1]
+            eixo = (b[0] - a[0], b[1] - a[1])
+        elif self.grips_alinhados and not ferro.fechada and n >= 2 and 0 <= k < n:
+            viz = ferro.pontos[k - 1] if k == n - 1 else ferro.pontos[k + 1] if k == 0 else None
+            if viz is not None:
+                eixo = (p0[0] - viz[0], p0[1] - viz[1])
+        if eixo is not None and math.hypot(*eixo) > 1e-12:
+            m = math.hypot(*eixo)
+            u = (eixo[0] / m, eixo[1] / m)
+            return u if mouse[0] * u[0] + mouse[1] * u[1] >= 0 else (-u[0], -u[1])
+        m = math.hypot(*mouse)
+        return None if m < 1e-12 else (mouse[0] / m, mouse[1] / m)
+
+    def estender_grip_por(self, valor) -> bool:
+        """A ponta do grip preso anda `valor` (unidade de coordenada da tela) na direção do mouse, sem encaixe no
+        cobrimento (o valor é exato)."""
+        from estructo.desenho import ferro_desenho as fdz
+        if self._arrasto_vertice is None:
+            return False
+        ident, k, _inicio = self._arrasto_vertice
+        o = next((x for x in self.doc.objetos if x.id == ident), None)
+        if o is None:
+            return False
+        pontos = fdz.pontos_do_grip(o.ferro) if o.ferro is not None else None
+        if not pontos or not 0 <= k < len(pontos):
+            self.comandoRecusado.emit("o valor digitado vale para a ponta do ferro ou da faixa")
+            return False
+        p0 = tuple(map(float, pontos[k]))
+        cursor = getattr(self, "_ultimo_ponto", None) or p0
+        u = self._direcao_do_grip(o.ferro, k, p0, cursor)
+        if u is None:
+            self.comandoRecusado.emit("leve o mouse para o lado em que a ponta deve andar")
+            return False
+        _t, d = self.entrada_em_metros(("distancia", float(valor)))
+        alvo = (p0[0] + u[0] * d, p0[1] + u[1] * d)
+        self._arrasto_vertice, self._grip_preso = None, False
+        self._limpar_previa()
+        try:
+            dif = cd.mover_vertice(self.doc, ident, k, alvo, alinhado=self.grips_alinhados, cobrimento=False)
+        except (cd.ComandoRecusado, ValueError) as erro:
+            self.comandoRecusado.emit(str(erro))
+            return False
+        self.pedidoMudou.emit("")
+        self.executar(dif)
+        return True
+
     def keyPressEvent(self, evento) -> None:  # noqa: N802
         ctrl = bool(evento.modifiers() & Qt.KeyboardModifier.ControlModifier)
         if ctrl and evento.key() == Qt.Key.Key_Z:
@@ -1498,6 +1574,8 @@ class VistaDocumento(VistaDesenho2D):
             # armação e o detalhe se refaz, com a seção transversal (`ao_apagar`, 24/11/2026)
             if self.ao_apagar is None or not self.ao_apagar(list(self.selecionados)):
                 self.comando(cd.apagar_conjunto)
+        elif self._grip_preso and self._arrasto_vertice is not None and self._digitar_no_grip(evento):
+            pass                                 # o valor digitado no grip preso (24/11/2026 23h23)
         elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and (self.ferramenta is not None
                                                                         or self._escolha is not None):
             self.concluir_ferramenta()
@@ -1512,6 +1590,7 @@ class VistaDocumento(VistaDesenho2D):
         elif evento.key() == Qt.Key.Key_Escape:
             if self._grip_preso:
                 self._arrasto_vertice, self._grip_preso = None, False
+                self._valor_no_grip = ""
                 self._limpar_previa()
             elif self.ferramenta is not None or self._escolha is not None:
                 self.ativar_selecionar()

@@ -1,4 +1,4 @@
-# 25/11/2026 03h20 UTC — Folha da lista de emissão: Pan, enquadrar, menu, Redistribuir, Sair e salvar
+## 25/11/2026 03h20 UTC — Folha da lista de emissão: Pan, enquadrar, menu, Redistribuir, Sair e salvar
 
 Pedidos do Eng. Rodrigo (thread «EMISSÃO», 24/11 23h15 Cuiabá).
 
@@ -35,7 +35,7 @@ Pendências: validação visual do Rodrigo.
 
 ## 03h45 UTC — exclusão com confirmação e tarja «Desenho fora do projeto»
 - Delete/Excluir na folha pede confirmação; o detalhe de armadura que fica sem nenhuma folha ganha a tarja diagonal
-  vermelha «Desenho fora do projeto» (nível 248, mesma geometria da tarja IGUALADO), na mesma diferença da exclusão.
+  vermelha «Desenho fora do projeto» (nível 251, mesma geometria da tarja IGUALADO), na mesma diferença da exclusão.
 - A tarja nunca vai à folha (`na_folha`), a montagem automática não traz o desenho de volta, a árvore mostra ⛔ «fora
   do projeto»; inserir o desenho numa folha de novo tira a tarja.
 

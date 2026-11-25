@@ -58,7 +58,8 @@ def test_dois_cliques_na_roda_enquadram_a_folha(aba):
     vp = canvas.viewport().rect()
     p = vista.papel()
     assert vista.escala() == pytest.approx(min(vp.width() / p.largura, vp.height() / p.altura) * 0.84)
-    assert vista._centro() == pytest.approx((p.largura / 2, p.altura / 2), abs=1.0)
+    k = vista.escala()                                 # centerOn arredonda ao pixel (no Windows, ~0,7 px)
+    assert vista._centro() == pytest.approx((p.largura / 2, p.altura / 2), abs=2.0 / k)
 
 
 def test_redistribuir_depois_de_apagar(aba):
@@ -293,7 +294,7 @@ def test_conflito_trava_salvar_e_emitir(aba, tmp_path):
 
 def test_excluir_pede_confirmacao_e_poe_a_tarja(aba):
     """Pedido de 25/11/2026: excluir o detalhe da folha pede confirmação (sem ela, nada muda); confirmado, o detalhe de
-    armadura que ficou sem folha ganha a tarja «Desenho fora do projeto» (nível 248, que não vai à folha), a montagem
+    armadura que ficou sem folha ganha a tarja «Desenho fora do projeto» (nível 251, que não vai à folha), a montagem
     automática não o traz de volta e um Ctrl+Z desfaz a exclusão e a tarja juntas. Inserido de novo, a tarja sai."""
     from estructo.desenho import montagem as mt
     from estructo.desenho import tarja_igualado as tj

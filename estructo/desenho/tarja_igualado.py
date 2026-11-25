@@ -40,7 +40,7 @@ def tarjar(doc: dd.DocumentoDesenho, grupo: str = "") -> bool:
 # --- tarja «Desenho fora do projeto» (pedido do Eng. Rodrigo, 25/11/2026) -------------------------------------------
 # O detalhe tirado da folha de propósito (Delete/Excluir com confirmação) fica fora da emissão; para ficar bem claro, o
 # desenho leva a mesma tarja diagonal vermelha, com outro texto, num nível próprio. Volta para uma folha: a tarja sai.
-N_TARJA_FORA = 248
+N_TARJA_FORA = 251                  # 248 é o dos blocos de EPS da treliçada (N_ENCHIMENTO)
 NOME_NIVEL_FORA = "Tarja FORA DO PROJETO"
 TEXTO_FORA = "Desenho fora do projeto"
 

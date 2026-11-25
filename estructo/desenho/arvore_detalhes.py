@@ -76,7 +76,7 @@ def detalhes_da_pasta(edificio, pasta: str, pavimento_id: str = "") -> list[Deta
         tipo = TIPOS_DOCUMENTO.get(d.tipo, ("", d.tipo))[1]
         saida.append(Detalhe(d.id, d.nome or "(sem nome)", f"{tipo} • 1:{d.escala}", nomes.get(d.pavimento_id, ""),
                              d.id in com_vista, d.verificacao, d.desatualizado,
-                             d.nivel(248) is not None))
+                             _fora(d)))
     return sorted(saida, key=lambda x: (chave_natural(x.nome), x.documento_id))
 
 
@@ -104,7 +104,7 @@ def detalhes_para_puxar(edificio, pavimento_id=TODOS, pasta=TODOS, so_livres: bo
         saida.append((ordem_pav.get(pav, len(ordem_pav)), categoria, chave_natural(d.nome), d.id,
                       Detalhe(d.id, d.nome or "(sem nome)", f"{tipo} • 1:{d.escala}", nomes.get(pav, ""),
                               d.id in com_vista, d.verificacao, d.desatualizado,
-                             d.nivel(248) is not None)))
+                             _fora(d))))
     saida.sort(key=lambda x: x[:4])
     return [x[-1] for x in saida]
 
@@ -180,3 +180,9 @@ def puxar_com_continuacao(edificio, folha_id: str, documento_ids, criterios=None
                        alterados=tuple(e for d in feitas for e in d.alterados),
                        apagados=tuple(e for d in feitas for e in d.apagados))
     return ResultadoPuxar([copy.deepcopy(f) for f in novas], dif, resto, reduzidos)
+
+
+def _fora(d) -> bool:
+    """O documento tirado da folha de propósito (tarja «Desenho fora do projeto», `tarja_igualado.N_TARJA_FORA`)."""
+    from estructo.desenho.tarja_igualado import fora_do_projeto
+    return fora_do_projeto(d)

@@ -994,15 +994,19 @@ class VistaDocumento(VistaDesenho2D):
             if antigo is not None and antigo.isVisible():
                 antigo.setVisible(False)
                 ocultos.append(antigo)
-            if e.id == ident and o.ferro is not None and not self._ponta_ja_cotada(ident):
+            if e.id == ident and o.ferro is not None and not self._ponta_ja_cotada(ident, k):
                 self._mostrar_cota_auxiliar(o.ferro, ponto)
 
-    def _ponta_ja_cotada(self, ident: str) -> bool:
-        """O ferro já tem a cota da ponta desenhada (ela acompanha o grip; a auxiliar não se repete)."""
+    def _ponta_ja_cotada(self, ident: str, k: int) -> bool:
+        """A ponta arrastada (vértice `k`) já tem a cota da ponta desenhada, que acompanha o grip: a auxiliar não se
+        repete. A outra ponta cotada não conta (a viga cota uma ponta só da barra interna)."""
         from estructo.desenho import pecas_do_ferro as pf
         o = next((x for x in self.doc.objetos if x.id == ident), None)
+        if o is None or o.ferro is None or not 0 <= k < len(o.ferro.pontos):
+            return False
+        vertice = tuple(map(float, o.ferro.pontos[k]))
         try:
-            return o is not None and bool(pf.cotas_das_pontas(self.doc, o))
+            return any(math.dist(tuple(map(float, c.ponta)), vertice) < 1e-6 for c in pf.cotas_das_pontas(self.doc, o))
         except (AttributeError, TypeError, ValueError):
             return False
 

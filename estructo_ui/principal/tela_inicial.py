@@ -303,7 +303,9 @@ class TelaInicialMixin:
                        salvar=lambda fid, e=edificio: self.salvar_folha(e, fid),
                        criar_folhas=lambda folhas, e=edificio: self.criar_folhas_de_continuacao(e, folhas),
                        sair_e_salvar=self.sair_e_salvar_folha,
-                       escolher_detalhe=self.escolher_detalhe_tipico)
+                       escolher_detalhe=self.escolher_detalhe_tipico,
+                       alterar_criterios=self.alterar_criterios_pranchas,
+                       caminho_espacamentos=self.caminho_espacamentos_folha())
         aba.vista.abrirDocumento.connect(lambda doc_id, e=edificio: self.abrir_documento_do_projeto(e, doc_id))
         aba.vista.selecaoMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
         aba.vista.folhaMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
@@ -311,6 +313,18 @@ class TelaInicialMixin:
         self.abas_centrais.setTabToolTip(indice, f"{EDITOR_FOLHAS} • {folha.formato} • {folha.status}")
         self.abas_centrais.setCurrentIndex(indice)
         return aba
+
+    def caminho_espacamentos_folha(self):
+        """Pedido de 25/11/2026: as predefinições de espaçamento da folha ficam na pasta das bibliotecas (com os
+        detalhes típicos), para valerem em qualquer projeto."""
+        from estructo.desenho import espacamentos_folha as ef
+        return self.caminho_detalhes_tipicos().parent / ef.NOME_ARQUIVO
+
+    def alterar_criterios_pranchas(self, criterios) -> bool:
+        """Os critérios de pranchas novos, com desfazer (os espaçamentos mudados na barra da folha)."""
+        from estructo_ui.janelas.criterios_pranchas import SubstituirCriteriosPranchas
+        self._configurar(SubstituirCriteriosPranchas(self.projeto, criterios))
+        return True
 
     def escolher_detalhe_tipico(self):
         """Pedido de 25/11/2026: a biblioteca de detalhes típicos do escritório para a folha (gancho dos testes);

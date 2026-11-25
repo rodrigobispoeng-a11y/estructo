@@ -319,3 +319,65 @@ def test_excluir_pede_confirmacao_e_poe_a_tarja(aba):
     doc = next(d for d in aba.ed.documentos if d.id == aba.s1.id)
     assert not tj.fora_do_projeto(doc)
     assert fl.caixa_no_papel(vista.vistas()[0], doc) == pytest.approx((35.0, 554.0, 75.0, 574.0))
+
+
+# --- espaçamentos à mão (pedido de 25/11/2026, 23h36 Cuiabá) ---------------------------------------------------------
+def _tres_na_folha(aba):
+    for nome in ("S2", "S10"):
+        aba.hist.executar(fl.documento_no_projeto(aba.ed, _doc(nome)))
+    aba._atualizar()
+    assert aba.montar_automaticamente()
+    nomes = {d.id: d.nome for d in aba.ed.documentos}
+    return lambda: {nomes[v.documento_id]: v.posicao for v in aba.vista.vistas()}
+
+
+def test_espacamentos_na_barra_reorganizam_a_folha(aba):
+    """S1, S2, S10 (40 × 20 mm) montadas com 20 mm entre desenhos em (35, 554), (95, 554), (155, 554). Mudando o
+    espaçamento entre desenhos para 30 mm e aceitando reorganizar: S2 em 35 + 40 + 30 = 105 e S10 em 105 + 70 = 175.
+    Depois a borda para 20 mm: x0 = 25 + 20 = 45 e topo 584 − 20 = 564, base 564 − 20 = 544: S1 (45, 544),
+    S2 (115, 544), S10 (185, 544). Recusando a pergunta, os critérios mudam e os desenhos ficam onde estão."""
+    posicoes = _tres_na_folha(aba)
+    perguntas = []
+    aba.perguntar_reorganizar = lambda: perguntas.append(1) or True
+    aba.campos_espacamento["horizontal"].setValue(30.0)
+    assert aba.vista.criterios.espacamento_horizontal == 30.0 and perguntas
+    assert posicoes() == {"S1": pytest.approx((35.0, 554.0)), "S2": pytest.approx((105.0, 554.0)),
+                          "S10": pytest.approx((175.0, 554.0))}
+    aba.campos_espacamento["borda"].setValue(20.0)
+    assert posicoes() == {"S1": pytest.approx((45.0, 544.0)), "S2": pytest.approx((115.0, 544.0)),
+                          "S10": pytest.approx((185.0, 544.0))}
+    aba.perguntar_reorganizar = lambda: False
+    aba.campos_espacamento["vertical"].setValue(40.0)
+    assert aba.vista.criterios.espacamento_vertical == 40.0
+    assert posicoes()["S10"] == pytest.approx((185.0, 544.0))
+
+
+def test_predefinicoes_de_espacamento(qtbot, tmp_path):
+    """«Salvar como…» guarda os três números com nome num arquivo reutilizável; escolher a predefinição aplica os
+    três de uma vez (e pergunta se reorganiza). O mesmo nome substitui; valor fora da faixa dos critérios é recusado."""
+    from estructo.desenho import espacamentos_folha as ef
+    from estructo_ui.folha.vista_folha import AbaFolha
+    projeto, ed, folha, hist, s1, executar = _montar()
+    arquivo = tmp_path / ef.NOME_ARQUIVO
+    a = AbaFolha(projeto, ed, folha.id, executar, caminho_espacamentos=arquivo)
+    qtbot.addWidget(a)
+    a.perguntar_reorganizar = lambda: False
+    a.campos_espacamento["horizontal"].setValue(15.0)
+    a.campos_espacamento["borda"].setValue(5.0)
+    assert a.salvar_espacamentos("Compacto")
+    assert [(e.nome, e.horizontal, e.vertical, e.borda) for e in ef.abrir(arquivo)] == [("Compacto", 15.0, 20.0, 5.0)]
+    assert a.predefinicoes.itemText(0) == "Compacto"                     # a atual é igual a ela
+    a.campos_espacamento["horizontal"].setValue(40.0)
+    assert a.predefinicoes.itemText(0) == "(personalizado)"
+    assert a.usar_predefinicao("Compacto")
+    c = projeto.criterios_pranchas
+    assert (c.espacamento_horizontal, c.espacamento_vertical, c.afastamento_moldura) == (15.0, 20.0, 5.0)
+    ef.salvar_como(arquivo, ef.Espacamentos("compacto", 10.0, 10.0, 10.0))      # mesmo nome: substitui
+    assert [(e.nome, e.horizontal) for e in ef.abrir(arquivo)] == [("compacto", 10.0)]
+    with pytest.raises(ValueError):
+        ef.salvar_como(arquivo, ef.Espacamentos("Grande", 500.0, 20.0, 10.0))
+    # outra folha, outro projeto: a mesma predefinição aparece
+    projeto2, ed2, folha2, *_ = _montar()
+    b = AbaFolha(projeto2, ed2, folha2.id, lambda d: True, caminho_espacamentos=arquivo)
+    qtbot.addWidget(b)
+    assert "compacto" in [b.predefinicoes.itemText(i) for i in range(b.predefinicoes.count())]

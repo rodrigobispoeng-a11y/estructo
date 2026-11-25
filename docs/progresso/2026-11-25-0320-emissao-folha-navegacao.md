@@ -38,3 +38,10 @@ Pendências: validação visual do Rodrigo.
   vermelha «Desenho fora do projeto» (nível 248, mesma geometria da tarja IGUALADO), na mesma diferença da exclusão.
 - A tarja nunca vai à folha (`na_folha`), a montagem automática não traz o desenho de volta, a árvore mostra ⛔ «fora
   do projeto»; inserir o desenho numa folha de novo tira a tarja.
+
+## 03h50 UTC — espaçamentos à mão
+- Linha «Espaçamentos (mm)» sob a barra da folha: entre desenhos ↔ e ↕ e até a borda (os critérios de pranchas
+  `espacamento_horizontal`, `espacamento_vertical`, `afastamento_moldura`), com predefinições nomeadas
+  (`estructo/desenho/espacamentos_folha.py`, arquivo `espacamentos-folha.json` na pasta das bibliotecas, ao lado dos
+  detalhes típicos) e «Salvar como…». Mudou um valor ou escolheu uma predefinição: pergunta se reorganiza a folha
+  (Redistribuir).

@@ -520,7 +520,8 @@ class AbaFolha(QWidget):
     """Aba do editor de folhas: barra (inserir documento, escala da vista, Enquadrar, avisos) e a folha."""
 
     def __init__(self, projeto, edificio, folha_id: str, executar, parent=None, atualizar=None,
-                 salvar=None, criar_folhas=None, sair_e_salvar=None, escolher_detalhe=None) -> None:
+                 salvar=None, criar_folhas=None, sair_e_salvar=None, escolher_detalhe=None,
+                 alterar_criterios=None, caminho_espacamentos=None) -> None:
         super().__init__(parent)
         self.setObjectName("abaFolha")
         self.folha_id = folha_id
@@ -529,6 +530,10 @@ class AbaFolha(QWidget):
         self._sair_e_salvar = sair_e_salvar
         # pedido de 25/11/2026: `escolher_detalhe() -> DetalheTipico | None` abre a biblioteca do escritório
         self._escolher_detalhe = escolher_detalhe
+        # pedido de 25/11/2026: os espaçamentos da folha à mão; `alterar_criterios(criterios) -> bool` grava os
+        # critérios de pranchas (a janela principal, com desfazer); `caminho_espacamentos` é o arquivo das predefinições
+        self._alterar_criterios = alterar_criterios
+        self._caminho_espacamentos = caminho_espacamentos
         # «Puxar detalhes» com as folhas de continuação: `criar_folhas(folhas) -> bool` põe as folhas novas na lista
         # de emissão (a janela principal, no desfazer das configurações); sem ela, entram direto no edifício
         self._criar_folhas = criar_folhas
@@ -606,6 +611,7 @@ class AbaFolha(QWidget):
         self.botao_sair.setVisible(sair_e_salvar is not None)
         linha.addWidget(self.botao_sair)
         coluna.addWidget(barra)
+        coluna.addWidget(self._barra_espacamentos())
         self.vista = VistaFolha(projeto, edificio, folha_id, executar, self)
         coluna.addWidget(self.vista, 1)
         self.avisos = QLabel()
@@ -629,6 +635,137 @@ class AbaFolha(QWidget):
         self.vista.folhaMudou.connect(self._atualizar)
         self.botao_atualizar.clicked.connect(lambda: self.atualizar_detalhamento())
         self._atualizar()
+        self._mostrar_espacamentos()
+
+    # --- espaçamentos à mão (pedido de 25/11/2026) --------------------------------------------------------------------
+    def _barra_espacamentos(self) -> QWidget:
+        from PySide6.QtWidgets import QDoubleSpinBox
+
+        from estructo.modelo.pranchas import FAIXAS
+        barra = QWidget()
+        barra.setObjectName("barraEspacamentos")
+        linha = QHBoxLayout(barra)
+        linha.setContentsMargins(6, 0, 6, 4)
+        linha.addWidget(QLabel("Espaçamentos (mm):"))
+        self.campos_espacamento = {}
+        for chave, rotulo, campo in (("horizontal", "entre desenhos ↔", "espacamento_horizontal"),
+                                     ("vertical", "entre desenhos ↕", "espacamento_vertical"),
+                                     ("borda", "até a borda", "afastamento_moldura")):
+            linha.addWidget(QLabel(rotulo))
+            caixa = QDoubleSpinBox()
+            caixa.setObjectName(f"espacamento_{chave}")
+            caixa.setDecimals(1)
+            caixa.setSingleStep(5.0)
+            caixa.setRange(*FAIXAS[campo])
+            caixa.setKeyboardTracking(False)          # aplica ao sair do campo ou nas setas, não a cada tecla
+            caixa.valueChanged.connect(lambda *_: self.aplicar_espacamentos())
+            linha.addWidget(caixa)
+            self.campos_espacamento[chave] = caixa
+        linha.addSpacing(12)
+        linha.addWidget(QLabel("Predefinição"))
+        self.predefinicoes = QComboBox()
+        self.predefinicoes.setObjectName("predefinicaoEspacamentos")
+        self.predefinicoes.setMinimumWidth(160)
+        self.predefinicoes.activated.connect(lambda i: self.usar_predefinicao(self.predefinicoes.itemText(i)))
+        linha.addWidget(self.predefinicoes)
+        self.salvar_predefinicao = QPushButton("Salvar como…")
+        self.salvar_predefinicao.setObjectName("salvarPredefinicaoEspacamentos")
+        self.salvar_predefinicao.setToolTip("Guarda estes espaçamentos com um nome, para usar em outras folhas e "
+                                            "outros projetos (pasta das bibliotecas)")
+        self.salvar_predefinicao.clicked.connect(lambda: self.salvar_espacamentos())
+        linha.addWidget(self.salvar_predefinicao)
+        linha.addStretch(1)
+        return barra
+
+    def _criterios_atuais(self):
+        from estructo.modelo.pranchas import CriteriosPranchas
+        return self.vista.criterios or CriteriosPranchas()
+
+    def _listar_predefinicoes(self) -> list:
+        from estructo.desenho import espacamentos_folha as ef
+        return ef.abrir(self._caminho_espacamentos) if self._caminho_espacamentos else []
+
+    def _mostrar_espacamentos(self) -> None:
+        from estructo.desenho import espacamentos_folha as ef
+        atual = ef.dos_criterios(self._criterios_atuais())
+        for k, caixa in self.campos_espacamento.items():
+            caixa.blockSignals(True)
+            caixa.setValue(getattr(atual, k))
+            caixa.blockSignals(False)
+        self.predefinicoes.blockSignals(True)
+        self.predefinicoes.clear()
+        lista = self._listar_predefinicoes()
+        igual = next((e.nome for e in lista if ef.iguais(e, atual)), "")
+        self.predefinicoes.addItem("(personalizado)" if not igual else igual)
+        for e in lista:
+            if e.nome != igual:
+                self.predefinicoes.addItem(e.nome)
+        self.predefinicoes.setCurrentIndex(0)
+        self.predefinicoes.setEnabled(bool(lista))
+        self.salvar_predefinicao.setEnabled(self._caminho_espacamentos is not None)
+        self.predefinicoes.blockSignals(False)
+
+    def perguntar_reorganizar(self) -> bool:
+        """Gancho dos testes: depois de mudar os espaçamentos, reorganizar a folha por eles?"""
+        from PySide6.QtWidgets import QMessageBox
+        r = QMessageBox.question(self, "Espaçamentos da folha",
+                                 "Os espaçamentos mudaram. Reorganizar os desenhos desta folha de acordo com eles?",
+                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                 QMessageBox.StandardButton.Yes)
+        return r == QMessageBox.StandardButton.Yes
+
+    def aplicar_espacamentos(self, valores=None) -> bool:
+        """Grava nos critérios de pranchas do projeto os espaçamentos dos campos (ou `valores`, um Espacamentos) e
+        pergunta se reorganiza a folha (Redistribuir). Devolve se os critérios mudaram."""
+        from estructo.desenho import espacamentos_folha as ef
+        antes = self._criterios_atuais()
+        novo = valores or ef.Espacamentos("", *(self.campos_espacamento[k].value() for k in ef.CAMPOS))
+        if ef.iguais(novo, ef.dos_criterios(antes)):
+            return False
+        try:
+            criterios = ef.nos_criterios(antes, novo)
+        except ValueError as erro:
+            self.avisos.setText(f"Espaçamento inválido: {erro}")
+            self.avisos.setVisible(True)
+            self._mostrar_espacamentos()
+            return False
+        if self._alterar_criterios is not None:
+            ok = bool(self._alterar_criterios(criterios))
+        else:
+            self.vista.projeto.criterios_pranchas = criterios
+            ok = True
+        self._mostrar_espacamentos()
+        self.vista.redesenhar()
+        self._atualizar()
+        if ok and self.vista.vistas() and self.perguntar_reorganizar():
+            self.redistribuir_folha()
+        return ok
+
+    def usar_predefinicao(self, nome: str) -> bool:
+        e = next((x for x in self._listar_predefinicoes() if x.nome == nome), None)
+        return self.aplicar_espacamentos(e) if e is not None else False
+
+    def pedir_nome_predefinicao(self) -> str:
+        """Gancho dos testes: o nome da predefinição nova."""
+        from PySide6.QtWidgets import QInputDialog
+        nome, ok = QInputDialog.getText(self, "Salvar espaçamentos", "Nome da predefinição:")
+        return nome if ok else ""
+
+    def salvar_espacamentos(self, nome: str | None = None) -> bool:
+        from estructo.desenho import espacamentos_folha as ef
+        if self._caminho_espacamentos is None:
+            return False
+        nome = self.pedir_nome_predefinicao() if nome is None else nome
+        if not nome.strip():
+            return False
+        try:
+            ef.salvar_como(self._caminho_espacamentos, ef.dos_criterios(self._criterios_atuais(), nome))
+        except (OSError, ValueError) as erro:
+            self.avisos.setText(f"Não foi possível salvar a predefinição: {erro}")
+            self.avisos.setVisible(True)
+            return False
+        self._mostrar_espacamentos()
+        return True
 
     def showEvent(self, evento) -> None:  # noqa: N802 (nome do Qt): o modelador pode ter mudado com a aba escondida
         super().showEvent(evento)

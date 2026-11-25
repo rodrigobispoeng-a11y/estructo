@@ -207,3 +207,28 @@ def test_previa_do_mover_acompanha_o_cursor(vista):
     original = vista.itens["F1"].sceneBoundingRect().center()
     centro = vista._itens_previa[0].sceneBoundingRect().center()
     assert (centro.x() - original.x(), centro.y() - original.y()) == pytest.approx((1.0, 0.5), abs=1e-6)
+
+
+def test_cota_auxiliar_na_posicao_livre_da_v1(qtbot):
+    """Caso real (pedido de 24/11 23h20): V1 calculada de `test_juntar_ferros`, N2 ø 10 de cima em y = 2,475 com a
+    chamada «2 N1 ø 16 / C=154» logo acima. Arrastada a ponta direita a 4,55, a cota (35 cm até a face 4,90) não fica
+    4 mm acima da barra (bateria no «C=154»): vai à 1ª posição livre, abaixo da chamada do N2, y − (0,65 + 0,20) cm de
+    papel = 2,475 − 0,425 = 2,05, a mesma altura da cota fixa «69» da outra ponta."""
+    from estructo_ui.desenho2d.documento_vista import VistaDocumento
+    from estructo_ui.janela_principal import JanelaPrincipal
+
+    from test_juntar_ferros import caso
+    proj, ed, _ter, _v = caso(q=20.0)
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.definir_projeto(proj)
+    j.detalhar_elementos(("vigas",))
+    doc = next(d for d in ed.documentos if d.tipo == "armadura_viga")
+    n2 = next(o for o in doc.objetos if o.ferro is not None and o.ferro.marca == 2)
+    ferro = n2.ferro.__class__(**{**n2.ferro.__dict__, "pontos": [(0.7943, 2.475), (4.55, 2.475)]})
+    c = ca.cota_da_ponta_movida(doc, ferro, (4.55, 2.475), n2.id)
+    assert c.valor == 35 and c.face == pytest.approx(4.9)
+    assert c.linhas[0].pontos[0][1] == pytest.approx(2.05)
+    fixa = [o.primitiva.pontos[0][1] for o in doc.objetos if o.nivel == 236 and o.primitiva.pontos[0][0] < 1.0
+            and o.primitiva.pontos[0][1] > 1.0]                    # a «69» do N2, na ponta esquerda
+    assert fixa == [pytest.approx(2.05)]

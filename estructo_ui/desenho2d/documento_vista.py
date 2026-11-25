@@ -1026,15 +1026,20 @@ class VistaDocumento(VistaDesenho2D):
         from estructo.desenho import cota_auxiliar as ca
         pontas = [tuple(map(float, q)) for q in ferro.pontos]
         perto = min(pontas, key=lambda q: math.dist(q, ponto)) if pontas else None
-        cota = ca.cota_da_ponta_movida(self.doc, ferro, perto) if perto is not None else None
+        ident = self._arrasto_vertice[0] if self._arrasto_vertice is not None else ""
+        cota = ca.cota_da_ponta_movida(self.doc, ferro, perto, ident) if perto is not None else None
         self.cota_auxiliar = cota
         if cota is None:
             return
         # no padrão da cota da ponta do detalhe (24/11/2026 23h11): os mesmos objetos, com a cor e o tipo de linha do
         # nível na tela, como `_desenhar_objeto` (sem entrar no documento nem no índice)
         from estructo.desenho.esquema_plotagem import cor_aci
-        for o in cota.objetos or ():
-            aci = self._aci_na_tela(o)
+        objetos = list(cota.objetos or ())
+        # tiques e chamadas com a cor da linha da cota, como os da cota fixa (`_aci_na_tela`: os traços que cruzam a
+        # linha de uma cota ficam verdes; esta linha não está no documento)
+        aci_linha = self._aci_na_tela(objetos[0]) if objetos else 0
+        for o in objetos:
+            aci = aci_linha if o.primitiva is not None else self._aci_na_tela(o)
             cor = QColor(cor_aci(aci, True)) if aci else QColor("#00FF00")
             caneta = self.caneta_do_nivel(o.nivel, cor)
             if o.primitiva is not None:

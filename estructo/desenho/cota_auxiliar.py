@@ -53,7 +53,7 @@ def _apoios(doc, y: float):
     return [(x, x, True) for x in sorted(xs)]
 
 
-def cota_da_ponta_movida(doc, ferro, ponta) -> CotaAuxiliar | None:
+def cota_da_ponta_movida(doc, ferro, ponta, ident: str = "") -> CotaAuxiliar | None:
     """A cota auxiliar da `ponta` (m) do ferro já com a ponta nova; None se a barra não é horizontal, a ponta está
     amarrada na extremidade, não há face de pilar alcançável ou o valor fica abaixo de 1 cm."""
     pts = [tuple(map(float, q)) for q in getattr(ferro, "pontos", ()) or ()]
@@ -100,10 +100,63 @@ def cota_da_ponta_movida(doc, ferro, ponta) -> CotaAuxiliar | None:
     det = pd._Det(int(doc.escala), int(doc.escala), pd.ESTILOS[pd.MODELO_LANCE])
     m = det.m                                        # m do documento por cm de papel
     a, b = sorted((px, face))
-    yc = py + vd.COTA_SOBRE_BARRA * m
+    yc = _posicao_livre(doc, ferro, ident, a, b, py, m)
     vd._Viga._cota(SimpleNamespace(d=det), a / m, b / m, yc / m, str(valor), py / m)
     objetos = det.objetos
     linhas = [o.primitiva for o in objetos if o.primitiva is not None]
     t = next(o.anotacao for o in objetos if o.anotacao is not None)
     texto = (t.texto, tuple(t.pontos[0]), t.altura_texto)
     return CotaAuxiliar((px, py), face, valor, linhas, texto, objetos)
+
+
+def _caixas_ocupadas(doc, ident: str, m: float) -> list:
+    """(x0, x1, y0, y1) em cm de papel dos objetos visíveis, fora o ferro movido: os textos pela largura em Romans."""
+    from estructo.desenho import documento as dd
+    from estructo.desenho import ferro_desenho as fdz
+    from estructo.desenho.fonte_romans import largura_do_texto
+    mm = m / 10.0                                    # m do documento por mm de papel
+    saida = []
+    for o in doc.visiveis():
+        if o.id == ident:
+            continue
+        an = o.anotacao
+        if an is not None and an.tipo == "Texto" and an.texto and an.pontos:
+            x, y = map(float, an.pontos[0])
+            h = float(an.altura_texto or 2.0)
+            c = (x, y, x + largura_do_texto(an.texto, h) * mm, y + h * mm)
+        elif o.ferro is not None:
+            c = fdz.caixa(o.ferro)
+        else:
+            c = dd.caixa_objeto(o)
+        if c is not None:
+            saida.append((c[0] / m, c[2] / m, c[1] / m, c[3] / m))
+    return saida
+
+
+def _posicao_livre(doc, ferro, ident: str, a: float, b: float, py: float, m: float) -> float:
+    """A altura (m) da linha da cota como o gerador a escolhe (`viga_desenho._Viga._colocar_cota`, pedido do Eng.
+    Rodrigo, 24/11/2026 23h20: «a cota deve ocupar uma posição livre para não se sobrepor ao texto do ferro de cima»):
+    logo acima da barra e, se bater, mais longe; na barra de cima, também abaixo da chamada (como a «69» da V1); a
+    primeira sem choque com texto, ferro ou linha, senão a de menos choques."""
+    from estructo.aplicacoes import viga_desenho as vd
+    from estructo.desenho.ferramentas_ferro import categoria_do_ferro
+    y = py / m
+    xa, xb = a / m, b / m
+    cand = [y + vd.COTA_SOBRE_BARRA, y + 0.75, y + 1.05, y + 1.4, y + 1.75]
+    if categoria_do_ferro(doc, ferro).endswith("negativo"):
+        cand += [y - vd.CHAMADA_SUP_2 - 0.2, y - vd.CHAMADA_SUP_2 - 0.55]
+    else:
+        cand += [y - vd.CHAMADA_INF - 0.2, y - vd.CHAMADA_INF - 0.55, y - vd.CHAMADA_INF - 0.9]
+    ocupado = _caixas_ocupadas(doc, ident, m)
+
+    def caixas(yc):
+        cx = [(xa - 0.25, xb + 0.25 + (0.5 if xb - xa < 0.5 else 0.0),
+               y + 0.05 if abs(yc - y - vd.COTA_SOBRE_BARRA) < 1e-6 else yc - 0.32, yc + 0.12)]
+        lo, hi = sorted((yc, y))
+        return cx + [(x - 0.03, x + 0.03, lo + 0.13, hi - 0.06) for x in (xa, xb)]
+
+    def choques(yc):
+        return sum(c[0] < o[1] and o[0] < c[1] and c[2] < o[3] and o[2] < c[3] for c in caixas(yc) for o in ocupado)
+
+    melhor = min(cand, key=lambda c: (choques(c), cand.index(c)))
+    return melhor * m

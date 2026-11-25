@@ -2066,7 +2066,10 @@ def editar_ferros(doc: dd.DocumentoDesenho, ids: Iterable[str], bitola: float | 
 TIQUE_FAIXA_MM = 1.5               # meio tique da faixa vazia, em mm de papel
 
 
-def primitiva_faixa_vazia(a, b, escala: float, seta: bool = False) -> Primitiva:
+TIQUE_FAIXA_ESTRIBO_MM = 2.0       # meio traço da faixa vazia como a dos estribos (perpendicular, mm de papel)
+
+
+def primitiva_faixa_vazia(a, b, escala: float, seta: bool = False, como_estribos: bool = False) -> Primitiva:
     """A faixa vazia: linha com tique a 45° nas pontas (como a faixa dos estribos) ou, com `seta` (planta de lajes,
     pedido do Eng. Rodrigo, 23/11/2026 19h33: «mesmo formato da faixa dos ferros, linha verde com seta aberta»), com a
     seta aberta da faixa dos ferros (`ferro_desenho.seta_aberta`), numa polilinha só: ramo, ponta, ramo, ponta, outra
@@ -2081,9 +2084,16 @@ def primitiva_faixa_vazia(a, b, escala: float, seta: bool = False) -> Primitiva:
         (_, wa1), (_, wa2) = seta_aberta(a, (-u[0], -u[1]), mm)
         (_, wb1), (_, wb2) = seta_aberta(b, u, mm)
         return Primitiva("Polilinha", [wa1, a, wa2, a, b, wb1, b, wb2])
-    h = TIQUE_FAIXA_MM * float(escala) / 1000.0
     ux, uy = (b[0] - a[0]) / math.dist(a, b), (b[1] - a[1]) / math.dist(a, b)
-    d = (h * (ux - uy) / math.sqrt(2), h * (uy + ux) / math.sqrt(2))       # 45° da linha
+    if como_estribos:
+        # pedido do Eng. Rodrigo (24/11/2026 22h42): «o botão de adicionar faixa deve criar uma faixa igual à de
+        # estribos, mas vazia»: no detalhe de viga e pilar (formato TQS), o traço das pontas cruza a linha em
+        # perpendicular, como as pontas da faixa dos estribos da viga (`viga_desenho._faixa_estribo`)
+        h = TIQUE_FAIXA_ESTRIBO_MM * float(escala) / 1000.0
+        d = (-uy * h, ux * h)
+    else:
+        h = TIQUE_FAIXA_MM * float(escala) / 1000.0
+        d = (h * (ux - uy) / math.sqrt(2), h * (uy + ux) / math.sqrt(2))       # 45° da linha
     return Primitiva("Polilinha", [(a[0] - d[0], a[1] - d[1]), (a[0] + d[0], a[1] + d[1]), a, b,
                                    (b[0] + d[0], b[1] + d[1]), (b[0] - d[0], b[1] - d[1])])
 

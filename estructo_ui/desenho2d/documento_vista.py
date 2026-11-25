@@ -92,16 +92,38 @@ def caixa_do_snap(o) -> tuple[float, float, float, float] | None:
 def referencias_do_documento(doc: dd.DocumentoDesenho) -> sn.Referencias:
     """Snaps do desenho visível: pontas e vértices, lados (meio, interseção, perpendicular), círculos e arcos (centro,
     quadrante, tangente) com as pontas do arco, e o ponto de inserção das anotações."""
-    return referencias_dos_objetos(doc.visiveis())
+    return referencias_dos_objetos(doc.visiveis(), doc.escala)
 
 
-def referencias_dos_objetos(objetos) -> sn.Referencias:
+def _linhas_da_anotacao(anotacao, escala: float) -> list:
+    """Os traços de uma anotação que dão snap (pedido do Eng. Rodrigo, 24/11/2026 22h38: «as capturas devem ficar
+    sempre habilitadas para todos os objetos do desenho»): na cota (inclusive a faixa de distribuição dos ferros), a
+    linha de cota e as linhas de chamada da geometria da cota; nas outras anotações de vários pontos (chamada,
+    inclinação), os lados entre os pontos. O texto só dá o ponto de inserção."""
+    from estructo.desenho import cotas as ct
+    pts = [(float(x), float(y)) for x, y in (anotacao.pontos or ())]
+    if anotacao.tipo in ct.PONTOS_COTA:
+        try:
+            g = ct.geometria(anotacao.tipo, pts, ct.ParametrosCota(), lambda v: v * float(escala) / 1000.0,
+                             getattr(anotacao, "orientacao", ""), modo=getattr(anotacao, "modo_cota", ""))
+        except (ValueError, ZeroDivisionError):
+            g = None
+        return [] if g is None else [(tuple(a), tuple(b)) for a, b in g.linhas]
+    if anotacao.tipo in ("Texto", "Nota", "Nível") or len(pts) < 2:
+        return []
+    return list(zip(pts, pts[1:]))
+
+
+def referencias_dos_objetos(objetos, escala: float = 50.0) -> sn.Referencias:
     """As referências de snap só desses objetos (os perto do cursor, pelo índice espacial, P.1e3)."""
     pontos, segmentos, circulos, insercoes = [], [], [], []
     for o in objetos:
         if o.anotacao is not None:
             if o.anotacao.pontos:
                 insercoes.append(tuple(o.anotacao.pontos[0]))
+            linhas = _linhas_da_anotacao(o.anotacao, escala)
+            segmentos += linhas
+            pontos += [p for seg in linhas for p in seg]
             continue
         if o.tabela is not None:                  # P.3g2: a tabela dá snap no ponto de inserção
             insercoes.append(tuple(o.tabela.origem))
@@ -132,7 +154,8 @@ class _CanvasDocumento(CanvasDesenho2D):
     """Botão esquerdo: grip de vértice (arrasta com snap e solta com o comando) ou seleção (Shift soma)."""
 
     def mousePressEvent(self, evento) -> None:  # noqa: N802
-        if evento.button() == Qt.MouseButton.RightButton and self.dona.ferramenta is not None:
+        if evento.button() == Qt.MouseButton.RightButton and (self.dona.ferramenta is not None
+                                                               or self.dona._escolha is not None):
             self.dona.concluir_ferramenta()      # botão direito conclui o comando (regra de 11/11/2026)
             evento.accept()
             return
@@ -272,6 +295,7 @@ class VistaDocumento(VistaDesenho2D):
         # quem abriu a vista pode tratar o Delete (`ao_apagar(ids) -> bool`, True = tratado) e os ferros novos
         # (`ao_criar(dif) -> None`): o detalhe calculado da viga leva a edição à armação (24/11/2026)
         self.ao_apagar = None
+        self.ao_menu = None          # botão direito: `ao_menu(acao, ids) -> bool` (True = tratado), 24/11/2026 22h41
         self.ao_criar = None
         self._arrasto_vertice: tuple[str, int, QPointF] | None = None   # objeto, vértice e pixel do pressionar
         self._refs = None
@@ -669,20 +693,40 @@ class VistaDocumento(VistaDesenho2D):
         self.canvas.viewport().update()
 
     def acoes_de_contexto(self, ident: str) -> list:
-        """[(texto, ação)] do menu do botão direito no objeto: no ferro e no estribo, «Adicionar à faixa» (pedido do
-        Eng. Rodrigo, 23/11/2026 12h35): o ferro fica selecionado e o comando pede a faixa vazia ou a de outro ferro."""
+        """[(texto, ação)] do menu do botão direito no ferro. Pedido do Eng. Rodrigo (24/11/2026 22h41): com dois ferros
+        selecionados, o botão direito sobre um deles dá Duplicar, Juntar, Agrupar e Apagar (a seleção fica); com um,
+        Duplicar, Apagar e «Adicionar à faixa» (23/11/2026 12h35). Quem abriu a vista faz a ação (`ao_menu(acao,
+        ids)`); sem ela, Duplicar e Apagar vão pelo documento."""
         o = next((x for x in self.doc.objetos if x.id == ident), None) if ident else None
         if o is None or o.ferro is None or self.modo_plotagem:
             return []
+        por_id = {x.id: x for x in self.doc.objetos}
+        if ident in self.selecionados:
+            ids = [i for i in self.selecionados if i in por_id and por_id[i].ferro is not None]
+        else:
+            ids = [ident]
 
-        def adicionar():
-            self.selecionar([ident])
-            self.iniciar_ferramenta("Adicionar à faixa")
-
-        def duplicar():
-            self.selecionar([ident])
-            self.duplicarPedido.emit(ident)
-        return [("Duplicar", duplicar), ("Adicionar à faixa", adicionar)]
+        def fazer(acao):
+            def rodar():
+                self.selecionar(list(ids))
+                if self.ao_menu is not None and self.ao_menu(acao, list(ids)):
+                    return
+                if acao == "duplicar":
+                    for i in ids:
+                        self.duplicarPedido.emit(i)
+                elif acao == "apagar":
+                    if self.ao_apagar is None or not self.ao_apagar(list(ids)):
+                        self.comando(cd.apagar_conjunto)
+                elif acao == "faixa":
+                    self.iniciar_ferramenta("Adicionar à faixa")
+            return rodar
+        acoes = [("Duplicar", fazer("duplicar"))]
+        if len(ids) == 2:
+            acoes += [("Juntar", fazer("juntar")), ("Agrupar", fazer("agrupar"))]
+        acoes.append(("Apagar", fazer("apagar")))
+        if len(ids) == 1:
+            acoes.append(("Adicionar à faixa", fazer("faixa")))
+        return acoes
 
     def menu_de_contexto(self, pos) -> bool:
         if self.ferramenta is not None:
@@ -821,8 +865,6 @@ class VistaDocumento(VistaDesenho2D):
         opcoes.setdefault("nivel", self.nivel_corrente())
         try:
             ferramenta = fd.nova(nome, **opcoes)
-            if ferramenta.de_edicao and not self.selecionados:
-                raise cd.ComandoRecusado("Selecione os objetos antes do comando")
         except cd.ComandoRecusado as erro:
             self.comandoRecusado.emit(str(erro))
             return False
@@ -830,8 +872,53 @@ class VistaDocumento(VistaDesenho2D):
             ferramenta.preparar(self.doc)
         self.ferramenta = ferramenta
         self.apagar_pre_selecao()
+        # a ordem não importa (pedido do Eng. Rodrigo, 24/11/2026 22h39): com o ferro já selecionado, o comando o usa;
+        # sem seleção, o comando pede o ferro (ou os objetos) antes e segue
+        if self.selecionados and hasattr(ferramenta, "com_selecao"):
+            self._passo(lambda f: f.com_selecao(self.doc, list(self.selecionados)))
+            if self.ferramenta is None:
+                return True
+        if ferramenta.de_edicao and not self.selecionados:
+            so_ferro = bool(getattr(ferramenta, "so_ferro", False))
+            self.escolher_antes(("Clique no ferro" if so_ferro else "Selecione os objetos") +
+                                ("" if getattr(ferramenta, "escolha_unica", False) else " (Enter conclui)"),
+                                so_ferro=so_ferro, unica=bool(getattr(ferramenta, "escolha_unica", False)))
+            return True
         self.pedidoMudou.emit(ferramenta.pedido)
         return True
+
+    # --- escolher antes do comando (pedido do Eng. Rodrigo, 24/11/2026 22h39: «a ordem de utilização de um comando não
+    # importa: posso estar com o ferro selecionado e então clicar no botão, ou clicar primeiro no botão e então clicar
+    # no ferro a ser modificado») -----------------------------------------------------------------------------------
+    _escolha = None          # (pedido, ao_escolher, só ferro, um clique só) enquanto o comando espera o objeto
+
+    def escolher_antes(self, pedido: str, ao_escolher=None, so_ferro: bool = False, unica: bool = True) -> None:
+        """O comando espera o objeto: o clique escolhe (com a pré-seleção sob o cursor); um clique só conclui a escolha,
+        ou Enter/botão direito, com vários. Depois `ao_escolher()` (botões do editor) ou a ferramenta segue."""
+        self._escolha = (pedido, ao_escolher, so_ferro, unica)
+        self.pedidoMudou.emit(pedido)
+
+    def _clique_na_escolha(self, pos, somar: bool) -> None:
+        _pedido, _ao, so_ferro, unica = self._escolha
+        ident = self.objeto_no_pixel(pos)
+        if not ident or not self._no_traco(ident, pos):
+            self.comandoRecusado.emit("clique sobre um ferro" if so_ferro else "clique sobre um objeto")
+            return
+        o = next((x for x in self.doc.objetos if x.id == ident), None)
+        if o is None or (so_ferro and o.ferro is None):
+            self.comandoRecusado.emit("clique sobre um ferro")
+            return
+        self.selecionar([ident], somar=not unica or somar)
+        if unica:
+            self._terminar_escolha()
+
+    def _terminar_escolha(self) -> None:
+        _pedido, ao, _so, _un = self._escolha
+        self._escolha = None
+        self.apagar_pre_selecao()
+        self.pedidoMudou.emit(self.ferramenta.pedido if self.ferramenta is not None else "")
+        if ao is not None:
+            ao()
 
     def mover_flutuante(self) -> bool:
         """F4 com seleção, como no modelador (pedido do Eng. Rodrigo, 23/11/2026, a tabela de ferros): o Mover já com o
@@ -860,6 +947,9 @@ class VistaDocumento(VistaDesenho2D):
     def ativar_selecionar(self) -> None:
         """Esc e todo comando concluído: volta ao Selecionar (regra de 11/11/2026)."""
         self._limpar_previa()
+        if self._escolha is not None:
+            self._escolha = None
+            self.pedidoMudou.emit("")
         if self.ferramenta is not None:
             self.ferramenta = None
             self.pedidoMudou.emit("")
@@ -904,6 +994,46 @@ class VistaDocumento(VistaDesenho2D):
             if antigo is not None and antigo.isVisible():
                 antigo.setVisible(False)
                 ocultos.append(antigo)
+            if e.id == ident and o.ferro is not None and not self._ponta_ja_cotada(ident):
+                self._mostrar_cota_auxiliar(o.ferro, ponto)
+
+    def _ponta_ja_cotada(self, ident: str) -> bool:
+        """O ferro já tem a cota da ponta desenhada (ela acompanha o grip; a auxiliar não se repete)."""
+        from estructo.desenho import pecas_do_ferro as pf
+        o = next((x for x in self.doc.objetos if x.id == ident), None)
+        try:
+            return o is not None and bool(pf.cotas_das_pontas(self.doc, o))
+        except (AttributeError, TypeError, ValueError):
+            return False
+
+    cota_auxiliar = None
+
+    def _mostrar_cota_auxiliar(self, ferro, ponto) -> None:
+        """A cota da ponta até a face mais perto enquanto o grip anda (pedido do Eng. Rodrigo, 24/11/2026 22h41), só
+        na tela, com as regras da cota da ponta solta (`desenho.cota_auxiliar`)."""
+        from estructo.desenho import cota_auxiliar as ca
+        pontas = [tuple(map(float, q)) for q in ferro.pontos]
+        perto = min(pontas, key=lambda q: math.dist(q, ponto)) if pontas else None
+        cota = ca.cota_da_ponta_movida(self.doc, ferro, perto) if perto is not None else None
+        self.cota_auxiliar = cota
+        if cota is None:
+            return
+        caneta = QPen(QColor("#00FF00"), 1.0)
+        caneta.setCosmetic(True)
+        for p in cota.linhas:
+            item = QGraphicsPathItem(caminho_da_primitiva(p))
+            item.setPen(caneta)
+            item.setZValue(Z_GRIP - 1)
+            self.cena.addItem(item)
+            self._itens_previa.append(item)
+        from estructo.modelo.elementos import DesenhoPlanta
+        texto, (x, y), altura = cota.texto
+        from estructo.desenho.fonte_romans import largura_do_texto
+        w = largura_do_texto(texto, altura) * float(self.doc.escala) / 1000.0
+        an = DesenhoPlanta(tipo="Texto", pontos=[(x - w / 2, y)], texto=texto, altura_texto=altura)
+        raiz = self.desenhar_anotacao(an, QColor("#FFFF00"))[1][0]
+        raiz.setZValue(Z_GRIP - 1)
+        self._itens_previa.append(raiz)
 
     def _raio_da_face(self) -> None:
         """«Perto da face» em pixels da tela, levado ao documento pelo zoom atual."""
@@ -917,6 +1047,7 @@ class VistaDocumento(VistaDesenho2D):
         self._raio_da_face()
         caneta = QPen(QColor(self.cores["marcador"]), 1.0, Qt.PenStyle.DashLine)
         caneta.setCosmetic(True)
+        self._previa_dos_objetos(cursor)
         for p in self.ferramenta.previa(cursor):
             item = QGraphicsPathItem(caminho_da_primitiva(p))
             item.setPen(caneta)
@@ -936,6 +1067,40 @@ class VistaDocumento(VistaDesenho2D):
                 item.setZValue(Z_GRIP - 2)
                 self.cena.addItem(item)
                 self._itens_previa.append(item)
+
+    def _previa_dos_objetos(self, cursor) -> None:
+        """Mover, Copiar, Duplicar ferro, Rodar e Espelhar: os objetos escolhidos como vão ficar, presos ao cursor
+        (pedido do Eng. Rodrigo, 24/11/2026 22h44: «ao mover um elemento, a prévia deve ficar junto ao cursor»). A
+        diferença do próprio comando com o cursor no ponto final, desenhada na cor da seleção."""
+        f = self.ferramenta
+        if (f is None or not getattr(f, "de_edicao", False) or getattr(f, "n_pontos", 0) != 2 or len(f.pontos) != 1
+                or not self.selecionados or not hasattr(f, "_planejar") or self._escolha is not None):
+            return
+        try:
+            dif = f._planejar(self.doc, list(self.selecionados), f.pontos[0], (float(cursor[0]), float(cursor[1])))
+        except (cd.ComandoRecusado, ValueError, ZeroDivisionError):
+            return
+        if dif is None:
+            return
+        cor = QColor(COR_SELECAO)
+        caneta = QPen(cor, 1.5)
+        caneta.setCosmetic(True)
+        for e in (*dif.alterados, *dif.criados):
+            o = getattr(e, "depois", None) or getattr(e, "objeto", None)
+            if o is None:
+                continue
+            if o.ferro is not None:
+                item = self._item_do_ferro(o.ferro, cor)
+            elif o.anotacao is not None:
+                item = self.desenhar_anotacao(o.anotacao, cor)[1][0]
+            elif o.primitiva is not None:
+                item = QGraphicsPathItem(caminho_da_primitiva(o.primitiva))
+                self.cena.addItem(item)
+            else:
+                continue
+            item.setPen(caneta)
+            item.setZValue(Z_GRIP - 1)
+            self._itens_previa.append(item)
 
     def _passo(self, acao) -> None:
         """Roda um passo da ferramenta (clique, Enter, fechar), executa a diferença e volta ao Selecionar no fim."""
@@ -964,6 +1129,12 @@ class VistaDocumento(VistaDesenho2D):
 
     def concluir_ferramenta(self) -> None:
         """Enter ou botão direito: conclui o comando (Linha e Polilinha criam o que juntaram)."""
+        if self._escolha is not None:            # termina a escolha dos objetos; sem nenhum, desiste do comando
+            if self.selecionados:
+                self._terminar_escolha()
+            else:
+                self.ativar_selecionar()
+            return
         if self.ferramenta is not None:
             self._passo(lambda f: f.concluir(self.doc))
 
@@ -995,6 +1166,9 @@ class VistaDocumento(VistaDesenho2D):
                 self.comandoRecusado.emit(str(erro))
                 return
             self.executar(dif)
+            return
+        if self._escolha is not None:            # o comando espera o objeto (24/11/2026 22h39)
+            self._clique_na_escolha(pos, somar)
             return
         captura = getattr(self, "captura_clique", None)       # faixas das lajes no editor (22/11/2026)
         if captura is not None and self.ferramenta is None \
@@ -1087,6 +1261,10 @@ class VistaDocumento(VistaDesenho2D):
         self._ultimo_ponto = self.ponto_do_cursor(pos)[0]
         if self._caixa is not None:
             self._mostrar_caixa(pos)
+            return
+        if self._escolha is not None:            # escolhendo o objeto do comando: a pré-seleção sob o cursor
+            self._limpar_previa()
+            self.pre_selecionar(self.objeto_no_pixel(pos))
             return
         if self.ferramenta is not None:
             self.apagar_pre_selecao()
@@ -1197,21 +1375,74 @@ class VistaDocumento(VistaDesenho2D):
 
     def snaps_ativos(self) -> set[str]:
         ativos = set(self.snaps_ligados)
-        if self.ferramenta is not None:
+        # pedido do Eng. Rodrigo (24/11/2026 22h38): as capturas valem também ao mover a ponta de um ferro pelo grip
+        if self.ferramenta is not None or self._arrasto_vertice is not None:
             ativos |= self.SNAPS_NAS_FORMAS
         return ativos
 
-    def referencias_perto(self, cursor):
-        """Referências dos objetos cuja caixa fica a até o raio de snap do cursor, mais as temporárias (P.1e3)."""
+    def referencias_perto(self, cursor, sem=()):
+        """Referências dos objetos cuja caixa fica a até o raio de snap do cursor, mais as temporárias (P.1e3). `sem`:
+        objetos que não dão snap (o ferro cujo grip está sendo arrastado não captura a si mesmo)."""
         r = self.raio_snap_px / self._escala
-        perto = self.indice.consultar((cursor[0] - r, cursor[1] - r, cursor[0] + r, cursor[1] + r))
-        return self.referencias_temporarias(referencias_dos_objetos(self._visiveis[k] for k in perto))
+        perto = [k for k in self.indice.consultar((cursor[0] - r, cursor[1] - r, cursor[0] + r, cursor[1] + r))
+                 if k not in sem and k in self._visiveis]
+        return self.referencias_temporarias(referencias_dos_objetos((self._visiveis[k] for k in perto),
+                                                                    self.doc.escala))
+
+    def _base_do_grip(self):
+        """(id, vértice vizinho) do grip arrastado: o vértice vizinho é a base do Ortogonal e da Perpendicular, como a
+        ponta fixa do ferro no AutoCAD."""
+        if self._arrasto_vertice is None:
+            return None, None
+        ident, k = self._arrasto_vertice[0], self._arrasto_vertice[1]
+        o = next((x for x in self.doc.objetos if x.id == ident), None)
+        if o is None:
+            return ident, None
+        try:
+            pts = [tuple(map(float, q)) for q in dd.geometria(o).pontos]
+        except (AttributeError, TypeError, ValueError):
+            return ident, None
+        if len(pts) < 2 or not 0 <= k < len(pts):
+            return ident, None
+        return ident, pts[k - 1] if k > 0 else pts[1]
 
     def ponto_do_cursor(self, pos):
-        """Ponto (m) do cursor com os snaps do documento perto dele e das temporárias."""
+        """Ponto (m) do cursor com os snaps do documento perto dele e das temporárias; o símbolo do snap aparece no
+        ponto capturado (como no modelador)."""
         cursor = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
         base = self.ferramenta.pontos[-1] if self.ferramenta is not None and self.ferramenta.pontos else None
-        return self.capturar(cursor, self.referencias_perto(cursor), base)   # base: Ortogonal e Perpendicular
+        sem = ()
+        if self.ferramenta is None:
+            ident, vizinho = self._base_do_grip()
+            if ident is not None:
+                sem, base = (ident,), vizinho
+        ponto, snap = self.capturar(cursor, self.referencias_perto(cursor, sem), base)   # base: Ortogonal, Perpendicular
+        self.ultimo_snap = snap
+        self._mostrar_marcador_snap(snap)
+        return ponto, snap
+
+    ultimo_snap = None
+    item_marcador_snap = None
+
+    def _mostrar_marcador_snap(self, snap) -> None:
+        """O símbolo do modo de captura no ponto capturado (os do modelador, J.19), do tamanho fixo da tela."""
+        from PySide6.QtWidgets import QGraphicsItem
+        from estructo_ui.planta.vista import _marcador
+        if snap is None or self.modo_plotagem:
+            if self.item_marcador_snap is not None and self.item_marcador_snap.scene() is self.cena:
+                self.item_marcador_snap.setVisible(False)
+            return
+        if self.item_marcador_snap is None or self.item_marcador_snap.scene() is not self.cena:
+            self.item_marcador_snap = QGraphicsPathItem()
+            self.item_marcador_snap.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
+            self.item_marcador_snap.setZValue(Z_GRIP + 1)
+            self.cena.addItem(self.item_marcador_snap)
+        caneta = QPen(QColor(self.cores["marcador"]), 1.6)
+        caneta.setCosmetic(True)
+        self.item_marcador_snap.setPen(caneta)
+        self.item_marcador_snap.setPath(_marcador(snap.tipo))
+        self.item_marcador_snap.setPos(*snap.ponto)
+        self.item_marcador_snap.setVisible(True)
 
     def soltar_esquerdo(self, pos) -> None:
         if self._caixa is not None:
@@ -1248,7 +1479,8 @@ class VistaDocumento(VistaDesenho2D):
             # armação e o detalhe se refaz, com a seção transversal (`ao_apagar`, 24/11/2026)
             if self.ao_apagar is None or not self.ao_apagar(list(self.selecionados)):
                 self.comando(cd.apagar_conjunto)
-        elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.ferramenta is not None:
+        elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and (self.ferramenta is not None
+                                                                        or self._escolha is not None):
             self.concluir_ferramenta()
         elif evento.key() == Qt.Key.Key_U and self.ferramenta is not None and not ctrl:
             self.desfazer_ponto()
@@ -1262,7 +1494,7 @@ class VistaDocumento(VistaDesenho2D):
             if self._grip_preso:
                 self._arrasto_vertice, self._grip_preso = None, False
                 self._limpar_previa()
-            elif self.ferramenta is not None:
+            elif self.ferramenta is not None or self._escolha is not None:
                 self.ativar_selecionar()
             else:
                 self.selecionar([])

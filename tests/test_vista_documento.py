@@ -296,7 +296,11 @@ def test_ferramenta_linha_pelos_cliques_enter_e_volta_ao_selecionar(vista, qtbot
 def test_ferramenta_de_edicao_pede_selecao_e_botao_direito_e_esc(vista, qtbot):
     avisos = []
     vista.comandoRecusado.connect(avisos.append)
-    assert not vista.iniciar_ferramenta("Mover") and "Selecione" in avisos[-1]
+    # sem seleção, o Mover pede os objetos antes (pedido do Eng. Rodrigo, 24/11/2026 22h39: «a ordem de utilização de
+    # um comando não importa»; antes recusava com «Selecione os objetos antes do comando»); Esc desiste
+    assert vista.iniciar_ferramenta("Mover") and vista._escolha is not None
+    qtbot.keyClick(vista, Qt.Key.Key_Escape)
+    assert vista.ferramenta is None and vista._escolha is None
     vista.selecionar(["C"])
     assert vista.iniciar_ferramenta("Mover")
     vista.clicar_ponto((4.0, 0.5))

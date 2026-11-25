@@ -254,6 +254,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         cd.aplicar(self.vista.doc, cd.travar_niveis_do_editor(self.vista.doc))
         self.vista.esmaecer_travados = False
         self.vista.ao_apagar = self.apagar_na_viga            # 24/11/2026: apagar e inserir mudam a seção da viga
+        self.vista.ao_menu = self.acao_do_menu                # botão direito com ferros selecionados (24/11/2026)
         self.vista.ao_criar = self.inserir_na_viga
         self.vista.so_armaduras = any(o.ferro is not None for o in self.vista.doc.objetos)
         self.vista.redesenhar()
@@ -540,6 +541,9 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
     def editar_ferro_selecionado(self) -> bool:
         """«Editar ferro» do ribbon: a janela da forma real do ferro selecionado (a mesma do duplo clique)."""
         sel = [o for o in self.vista.doc.objetos if o.id in set(self.vista.selecionados) and o.ferro is not None]
+        if not self.vista.selecionados:          # a ordem não importa (24/11/2026 22h39): o botão pede o ferro
+            self.vista.escolher_antes("Editar ferro: clique no ferro", self.editar_ferro_selecionado, so_ferro=True)
+            return True
         if len(self.vista.selecionados) != 1 or len(sel) != 1:
             self.mensagem.setText("Selecione um ferro só para editar")
             return False
@@ -803,6 +807,9 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
     def editar_ferro(self) -> bool:
         """O ferro selecionado (um só) na janela do ferro; as mudanças vão pelo comando `editar_ferro` (desfazer)."""
         sel = [o for o in self.vista.doc.objetos if o.id in set(self.vista.selecionados) and o.ferro is not None]
+        if not self.vista.selecionados:          # a ordem não importa (24/11/2026 22h39): o botão pede o ferro
+            self.vista.escolher_antes("Editar ferro: clique no ferro", self.editar_ferro, so_ferro=True)
+            return True
         if len(self.vista.selecionados) != 1 or len(sel) != 1:
             self.mensagem.setText("Selecione um ferro só para editar")
             return False
@@ -863,10 +870,49 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
 
     def duplicar_ferro_selecionado(self) -> bool:
         sel = [o.id for o in self.vista.doc.objetos if o.id in set(self.vista.selecionados) and o.ferro is not None]
+        if not self.vista.selecionados:          # a ordem não importa (24/11/2026 22h39): o botão pede o ferro
+            self.vista.escolher_antes("Duplicar ferro: clique no ferro", self.duplicar_ferro_selecionado, so_ferro=True)
+            return True
         if len(sel) != 1:
             self.mensagem.setText("Duplicar ferro: selecione um ferro só")
             return False
         return self.duplicar_ferro(sel[0])
+
+    def acao_do_menu(self, acao: str, ids) -> bool:
+        """Botão direito nos ferros selecionados (pedido do Eng. Rodrigo, 24/11/2026 22h41): Duplicar, Juntar, Agrupar,
+        Apagar e Adicionar à faixa. Juntar e Agrupar usam os dois ferros já escolhidos (o comando conclui na hora)."""
+        if self.armadura_tqs() and acao != "faixa":
+            self.avisar_trava_tqs()
+            return True
+        if acao == "duplicar":
+            return self.duplicar_ferros(list(ids)) or True
+        if acao in ("juntar", "agrupar"):
+            self.usar("Juntar ferros" if acao == "juntar" else "Agrupar ferros")
+            return True
+        if acao == "apagar":
+            if not self.apagar_na_viga(list(ids)):
+                self.vista.comando(cd.apagar_conjunto)
+            return True
+        return False
+
+    def duplicar_ferros(self, ids) -> bool:
+        """Duplicar vários ferros de uma vez: na viga, todas as cópias num pedido só ao modelo (um refazer)."""
+        if len(ids) == 1:
+            return self.duplicar_ferro(ids[0])
+        _pav, viga = self._viga_do_detalhe()
+        if viga is None:
+            return all([self.duplicar_ferro(i) for i in ids])
+        from estructo.vigas import juncao
+        pedidos = []
+        for i in ids:
+            b = self._barra_longitudinal(next(o for o in self.vista.doc.objetos if o.id == i))
+            if b is not None:
+                pedidos.append(juncao.especificacao_duplicar(*b))
+        if not pedidos:
+            return False
+        self.juntar_pedido = pedidos
+        self.pedir_ao_modelo()
+        return True
 
     def duplicar_ferro(self, ident: str) -> bool:
         """«Duplicar» (pedido do Eng. Rodrigo, 23/11/2026 12h58–13h00): na viga, a cópia entra na armação (outra barra
@@ -955,9 +1001,9 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
     # --- do modelador no editor (pedido do Eng. Rodrigo, 24/11/2026) -----------------------------------------------
     def apagar_selecao(self) -> bool:
         """«Apagar» na ribbon: como o Delete, o ferro sai inteiro (o conjunto dele)."""
-        if not self.vista.selecionados:
-            self.mensagem.setText("Apagar: selecione o que apagar")
-            return False
+        if not self.vista.selecionados:          # a ordem não importa (24/11/2026 22h39): o botão pede o objeto
+            self.vista.escolher_antes("Apagar: clique no que apagar", self.apagar_selecao)
+            return True
         if self.apagar_na_viga(list(self.vista.selecionados)):
             return True
         return bool(self.vista.comando(cd.apagar_conjunto))

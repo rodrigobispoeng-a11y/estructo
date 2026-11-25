@@ -1472,6 +1472,10 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
                      # da viga; o ferro desenhado vai para as barras na elevação e a cópia cotada para as armaduras
                      # furo inserido no editor (22/11/2026): y do topo da viga na elevação (m do documento)
                      "elevacao_topo": v.H * d.m,
+                     # cota auxiliar ao mover a ponta de um ferro (pedido do Eng. Rodrigo, 24/11/2026 22h41): as faces
+                     # dos apoios e o comprimento da viga na elevação (m do documento, x = s)
+                     "apoios_elevacao": [{"s0": a.s0, "s1": a.s1, "pilar": a.tipo == "pilar"} for a in ent.apoios],
+                     "comprimento_elevacao": ent.comprimento,
                      "insercao": {"cobrimento": v.par.cobrimento, "estribo": v.par.phi_estribo / 1000.0,
                                   "niveis_faces": [N_TEXTOS], "nivel_ferro": N_ELEVACAO, "nivel_copia": N_FERRO},
                      # o furo não corta a armadura longitudinal (pedido de 23/11/2026): a maior bitola de cada face (mm)

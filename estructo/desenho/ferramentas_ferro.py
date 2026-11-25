@@ -384,7 +384,9 @@ class _Faixa(_Edicao):
         # no nível das faixas de distribuição, quando o documento tem (verde, como a faixa dos estribos)
         nivel = cd.NIVEL_DISTRIBUICAO if doc.nivel(cd.NIVEL_DISTRIBUICAO) is not None else self.nivel
         seta = (doc.aplicacao or {}).get("tipo") == "laje"          # como a faixa dos ferros da laje (23/11/2026)
-        return cd.criar(doc, [dd.ObjetoDesenho(nivel, primitiva=cd.primitiva_faixa_vazia(a, b, doc.escala, seta))])
+        estribos = not seta and fdz.formato_dos_ferros(doc) == fdz.FORMATO_TQS      # viga e pilar (24/11/2026 22h42)
+        return cd.criar(doc, [dd.ObjetoDesenho(nivel, primitiva=cd.primitiva_faixa_vazia(a, b, doc.escala, seta,
+                                                                                         estribos))])
 
 
 class _DuplicarFerro(_Edicao):
@@ -392,6 +394,7 @@ class _DuplicarFerro(_Edicao):
     posição nova (N seguinte)."""
     nome = "Duplicar ferro"
     pedidos = ("Ponto base", "Ponto de destino")
+    so_ferro = escolha_unica = True             # sem seleção, o clique no ferro o escolhe (24/11/2026 22h39)
 
     def previa(self, cursor):
         return [] if not self.pontos else super().previa(cursor)
@@ -406,6 +409,7 @@ class _AdicionarAFaixa(Ferramenta):
     nome = "Adicionar à faixa"
     pedidos = ("Clique na faixa (vazia ou de outro ferro)",)
     de_edicao = True
+    so_ferro = escolha_unica = True             # sem seleção, o clique no ferro o escolhe (24/11/2026 22h39)
     RAIO_MM = 2.0
 
     def _depois_do_clique(self, doc, selecionados):
@@ -824,6 +828,18 @@ class _JuntarFerros(Ferramenta):
         if self.ids:
             self.ids.pop()
 
+    def com_selecao(self, doc, selecionados):
+        """Ferros já selecionados antes do botão (pedido do Eng. Rodrigo, 24/11/2026 22h39: a ordem não importa): o
+        primeiro e o segundo ferro saem da seleção; com os dois, o comando conclui na hora."""
+        por_id = {o.id: o for o in doc.objetos}
+        ferros = [i for i in selecionados if i in por_id and por_id[i].ferro is not None][:2]
+        if len(ferros) == 2 and self.so_mesma_categoria and (categoria_do_ferro(doc, por_id[ferros[0]].ferro)
+                                                             != categoria_do_ferro(doc, por_id[ferros[1]].ferro)):
+            raise cd.ComandoRecusado("escolha ferros da mesma categoria (negativo com negativo, positivo com "
+                                     "positivo)")
+        self.ids = ferros
+        return self.concluir(doc) if len(ferros) == 2 else None
+
     def previa(self, cursor):
         return []
 
@@ -1009,11 +1025,19 @@ class _LerFerro(Ferramenta):
         o = ferro_perto(doc, _ponto(ponto), self.raio_face)
         if o is None:
             raise cd.ComandoRecusado("clique sobre um ferro")
+        return self._ler(o)
+
+    def _ler(self, o):
         self.lido = propriedades_do_ferro(o.ferro)
         self.terminou = True
         if self.ao_concluir is not None:
             self.ao_concluir(self.lido)
         return None
+
+    def com_selecao(self, doc, selecionados):
+        """O ferro já selecionado antes do botão é o lido (a ordem não importa, 24/11/2026 22h39)."""
+        ferros = [o for o in doc.objetos if o.id in set(selecionados) and o.ferro is not None]
+        return self._ler(ferros[0]) if len(ferros) == 1 else None
 
 
 def barra_da_secao_perto(doc, ponto, raio: float, fora=()) -> str | None:

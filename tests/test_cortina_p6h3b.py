@@ -102,6 +102,7 @@ def test_valores_da_cortina():
     t = r.trechos[0]
     assert campos["TIPOLOGIA"] == "JUSTAPOSTAS" and campos["ESTACAS"] == "E1 ATÉ E11"
     assert campos["ESCAVACAO"] == "6,00m" and campos["FICHA"] == f"{t.ficha:.2f} m".replace(".", ",")
+    assert campos["NIVEL_TERRENO"] == "+0,00m" and campos["NIVEL_TOPO_NOME"] == "NÍVEL FUNDAÇÃO"
     assert campos["NIVEL_TOPO"] == "+0,00m" and campos["COTA_PONTA"] == f"{t.cota_pe:+.2f}m".replace(".", ",")
     # D-601: sem pavimento entre o topo e o pé, o fundo da escavação
     assert (campos["NIVEL_1_NOME"], campos["NIVEL_1"]) == ("FUNDO DA ESCAVAÇÃO", "-6,00m")
@@ -155,3 +156,46 @@ def test_detalhe_maior_que_a_folha_vai_para_folha_a0():
     ed.folhas += r.novas
     cm.aplicar(ed, r.diferenca)
     assert [v.folha_id for v in ed.vistas_folha] == [r.novas[0].id]
+
+
+def test_regiao_condicional_e_texto_inteiro(tmp_path):
+    """«Isso varia se é estaca espaçada, justaposta ou secante» (27/11/2026): o item 5 só na espaçada; sem ele, o que está
+    abaixo na mesma coluna sobe o tanto pedido (oráculo: 100 cm a 1:50 → 1,00 m). «=VAR» troca só o texto «VAR» inteiro."""
+    caminho = tmp_path / "cond.dxf"
+    doc = ezdxf.new()
+    msp = doc.modelspace()
+    msp.add_text("5.3 - CROQUI DAS ESTACAS ESPAÇADAS", height=12.5).set_placement((0, 150))
+    msp.add_circle((50, 120), 20)
+    msp.add_text("OBS.: ALINHAMENTO", height=12.5).set_placement((0, 0))
+    msp.add_text("VAR", height=10).set_placement((500, 150))
+    msp.add_text("VARIAÇÃO", height=10).set_placement((500, 100))
+    doc.saveas(caminho)
+    m = tp.de_regiao_dxf(caminho, (-10, -50, 800, 200), "x", "Gerais", 50, "cm", [("=VAR", "{NIVEL_TERRENO}")],
+                         condicionais=[{"campo": "TIPOLOGIA", "valores": ["ESPAÇADAS"], "caixa": (-10, 90, 300, 200),
+                                        "sobe": 100}])
+    esp = _textos(tp.preencher(m, {"TIPOLOGIA": "ESPAÇADAS", "NIVEL_TERRENO": "+0,00m"}))
+    assert "5.3 - CROQUI DAS ESTACAS ESPAÇADAS" in esp and "+0,00m" in esp and "VARIAÇÃO" in esp
+    jus = tp.preencher(m, {"TIPOLOGIA": "JUSTAPOSTAS"})
+    tj = _textos(jus)
+    assert "5.3 - CROQUI DAS ESTACAS ESPAÇADAS" not in tj
+    assert not any(o.primitiva is not None and o.primitiva.tipo == "Círculo" for o in jus.objetos)
+    assert tj["OBS.: ALINHAMENTO"].pontos[0][1] == pytest.approx(esp["OBS.: ALINHAMENTO"].pontos[0][1] + 1.0)
+    assert tj["{NIVEL_TERRENO}"].pontos[0][1] == pytest.approx(2.0)          # fora da faixa da caixa: não sobe
+
+
+def test_arrasamento_em_cinza_claro(tmp_path):
+    """«Deixe hachura cinza clara» (27/11/2026): a hachura sólida na caixa pedida vai a cinza claro, num nível da
+    categoria dos enchimentos (cor 9 no DXF, cinza claro no PDF); a de fora continua como estava."""
+    from estructo.desenho import saida_folha as sf
+    caminho = tmp_path / "solido.dxf"
+    doc = ezdxf.new()
+    msp = doc.modelspace()
+    msp.add_solid([(0, 0), (40, 0), (0, 40), (40, 40)])
+    msp.add_solid([(200, 0), (210, 0), (200, 10), (210, 10)])
+    doc.saveas(caminho)
+    m = tp.de_regiao_dxf(caminho, (-10, -10, 300, 100), "x", "Gerais", 50, "cm", cinza_claro=[(-5, -5, 50, 50)])
+    hach = [(a.cor, n) for a, n in zip(m.anotacoes, m.nivel_objetos[len(m.primitivas):])]
+    nomes = dict((n, nome) for n, nome in m.niveis)
+    assert sorted(c for c, _ in hach) == ["", tp.COR_CINZA_CLARO]
+    claro = next(n for c, n in hach if c)
+    assert sf.categoria_do_nivel(nomes[claro]) == "enchimentos"

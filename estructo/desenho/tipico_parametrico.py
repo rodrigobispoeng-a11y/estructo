@@ -40,26 +40,39 @@ def transladar(detalhe: dt.DetalheTipico, dx: float, dy: float) -> None:
 
 
 def trocar_textos(detalhe: dt.DetalheTipico, trocas) -> dict[str, int]:
-    """Troca, em cada texto, cada `antes` (trecho exato) por `depois`; devolve quantas vezes cada `antes` foi achado
+    """Troca, em cada texto, cada `antes` (trecho exato; «=TEXTO», o texto inteiro) por `depois`; devolve quantas vezes cada `antes` foi achado
     (a importação recusa troca que não achou nada: o modelo mudou)."""
     achados = {antes: 0 for antes, _ in trocas}
     for a in detalhe.anotacoes:
         if a.tipo != "Texto" or not a.texto:
             continue
         for antes, depois in trocas:
-            if antes in a.texto:
+            if antes.startswith("="):                       # «=TEXTO»: só o texto inteiro («VAR» sozinho)
+                if a.texto.strip() == antes[1:]:
+                    a.texto = depois
+                    achados[antes] += 1
+            elif antes in a.texto:
                 a.texto = a.texto.replace(antes, depois)
                 achados[antes] += 1
     return achados
 
 
+COR_CINZA_CLARO = "#C0C0C0"  # cor 9 do CAD, a do EPS da treliçada (camada BLOCOEPS)
+NIVEL_CINZA_CLARO = "Enchimento: hachura cinza clara do modelo"
+
+
 def de_regiao_dxf(origem, caixa, nome: str, categoria: str, escala: int, unidade: str = "cm", trocas=(),
-                  tabelas=(), descricao: str = "") -> dt.DetalheTipico:
+                  tabelas=(), descricao: str = "", cinza_claro=(), condicionais=()) -> dt.DetalheTipico:
     """O detalhe típico paramétrico de uma região do DXF: as entidades inteiras dentro de `caixa` = (x0, y0, x1, y1),
     nas unidades do desenho (as que cruzam a borda, como a moldura, ficam de fora). `trocas`: [(texto do modelo,
     texto com campo)]. `tabelas`: [{"nome", "colunas": [x...], "y_dados": y da linha de baixo do cabeçalho,
     "linhas_modelo": linhas de dados do modelo, "altura_linha", "altura_texto_mm", "mesclar_primeira": bool,
-    "x_desloca": (x0, x1) da faixa que desce junto}] nas unidades do desenho."""
+    "x_desloca": (x0, x1) da faixa que desce junto}] nas unidades do desenho. `cinza_claro`: [(x0, y0, x1, y1)] onde a
+    hachura sólida do modelo fica cinza claro (pedido do Eng. Rodrigo, 27/11/2026: o arrasamento das estacas vinha
+    preto, «deixe hachura cinza clara»); as pontas de seta fora dessas caixas continuam pretas. `condicionais`:
+    [{"campo", "valores", "caixa": (x0, y0, x1, y1), "sobe"}]: o que está inteiro na caixa só fica quando o campo tem um
+    dos valores (pedido de 27/11/2026: o preenchimento entre as estacas «varia se é estaca espaçada, justaposta ou
+    secante»); quando sai, o que está abaixo da caixa, na faixa x dela, sobe `sobe` (unidades do desenho)."""
     import ezdxf
     from ezdxf import bbox
 
@@ -77,6 +90,24 @@ def de_regiao_dxf(origem, caixa, nome: str, categoria: str, escala: int, unidade
     detalhe, _rel = imp.importar(doc, nome, categoria, escala, unidade=unidade, entidades=dentro, no_canto=False)
     u = imp.METROS_POR_UNIDADE[unidade]
     transladar(detalhe, -x0 * u, -y0 * u)
+    claras = set()
+    for cx0, cy0, cx1, cy1 in cinza_claro:
+        a0, b0, a1, b1 = (cx0 - x0) * u, (cy0 - y0) * u, (cx1 - x0) * u, (cy1 - y0) * u
+        for k, a in enumerate(detalhe.anotacoes):
+            if (a.tipo == "Hachura" and a.padrao_hachura == "Sólida"
+                    and all(a0 <= x <= a1 and b0 <= y <= b1 for x, y in a.pontos)):
+                a.cor = COR_CINZA_CLARO
+                claras.add(k)
+    if claras:
+        # num nível de categoria «enchimentos» (`saida_folha.categoria_do_nivel`): no DXF a camada e a cor 9 dos
+        # enchimentos dos critérios, no PDF cinza claro e por baixo das linhas, como o EPS da treliçada
+        niveis = detalhe.niveis or [[1, "Geral"]]
+        base = detalhe.nivel_objetos or [1] * (len(detalhe.primitivas) + len(detalhe.anotacoes) + len(detalhe.ferros))
+        n_clara = max(n for n, _ in niveis) + 1
+        detalhe.niveis = [list(n) for n in niveis] + [[n_clara, NIVEL_CINZA_CLARO]]
+        np_ = len(detalhe.primitivas)
+        detalhe.nivel_objetos = [n_clara if np_ <= i < np_ + len(detalhe.anotacoes) and i - np_ in claras else n
+                                 for i, n in enumerate(base)]
     achados = trocar_textos(detalhe, trocas)
     faltam = [antes for antes, n in achados.items() if n == 0]
     if faltam:
@@ -89,8 +120,14 @@ def de_regiao_dxf(origem, caixa, nome: str, categoria: str, escala: int, unidade
         s["altura_linha"] = t["altura_linha"] * u
         s["x_desloca"] = [(x - x0) * u for x in t.get("x_desloca", (t["colunas"][0], t["colunas"][-1]))]
         specs.append(s)
+    conds = []
+    for cnd in condicionais:
+        cx0, cy0, cx1, cy1 = cnd["caixa"]
+        conds.append({"campo": cnd["campo"], "valores": list(cnd["valores"]),
+                      "caixa": [(cx0 - x0) * u, (cy0 - y0) * u, (cx1 - x0) * u, (cy1 - y0) * u],
+                      "sobe": float(cnd.get("sobe", 0.0)) * u})
     detalhe.descricao = descricao
-    detalhe.parametros = {"tabelas": specs}
+    detalhe.parametros = {"tabelas": specs, "condicionais": conds}
     return detalhe
 
 
@@ -127,6 +164,21 @@ def _mover(o, dy):
         o.anotacao.pontos = [(x, y + dy) for x, y in o.anotacao.pontos]
     if o.ferro is not None:
         o.ferro.pontos = [(x, y + dy) for x, y in o.ferro.pontos]
+
+
+def _tirar(doc, caixa, sobe: float) -> None:
+    """Tira o que está inteiro na caixa; o que está abaixo dela, na faixa x dela, sobe `sobe`."""
+    x0, y0, x1, y1 = caixa
+    fica = []
+    for o in doc.objetos:
+        c = _caixa(o)
+        if c is not None and x0 - EPS <= c[0] and c[2] <= x1 + EPS:
+            if y0 - EPS <= c[1] and c[3] <= y1 + EPS:
+                continue
+            if sobe and c[3] <= y0 + EPS:
+                _mover(o, sobe)
+        fica.append(o)
+    doc.objetos = fica
 
 
 def _tabela(doc, spec: dict, linhas: list[list[str]]) -> None:
@@ -188,6 +240,9 @@ def preencher(detalhe: dt.DetalheTipico, campos: dict, tabelas: dict | None = No
         a = o.anotacao
         if a is not None and a.tipo == "Texto" and a.texto and "{" in a.texto:
             a.texto = CAMPO.sub(lambda m: str(campos[m.group(1)]) if m.group(1) in campos else m.group(0), a.texto)
+    for cnd in (detalhe.parametros or {}).get("condicionais", []):
+        if campos.get(cnd["campo"]) not in cnd["valores"]:
+            _tirar(doc, cnd["caixa"], cnd["sobe"])
     for spec in (detalhe.parametros or {}).get("tabelas", []):
         if tabelas and spec["nome"] in tabelas:
             _tabela(doc, spec, tabelas[spec["nome"]])

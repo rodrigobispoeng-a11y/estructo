@@ -21,7 +21,8 @@ from estructo.desenho import tipico_parametrico as tp  # noqa: E402
 def main(dxf: str, config: str, biblioteca: str) -> None:
     c = json.loads(Path(config).read_text(encoding="utf-8"))
     det = tp.de_regiao_dxf(dxf, tuple(c["caixa"]), c["nome"], c["categoria"], int(c["escala"]), c.get("unidade", "cm"),
-                           [tuple(t) for t in c.get("trocas", [])], c.get("tabelas", []), c.get("descricao", ""))
+                           [tuple(t) for t in c.get("trocas", [])], c.get("tabelas", []), c.get("descricao", ""),
+                           [tuple(r) for r in c.get("cinza_claro", [])], c.get("condicionais", []))
     bib = dt.abrir(biblioteca) if Path(biblioteca).exists() else dt.BibliotecaDetalhes()
     if det.categoria not in bib.categorias:
         dt.criar_categoria(bib, det.categoria)

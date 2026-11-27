@@ -9,7 +9,11 @@ dos trechos, a sequência de escavação e o arrasamento. Aqui só os valores do
 - TIPOLOGIA: «ESPAÇADAS» ou «JUSTAPOSTAS» (o título do método executivo e o item 2);
 - ESTACAS: «E1 ATÉ En», n = as estacas de todos os trechos;
 - ESCAVACAO e FICHA: as do trecho de maior escavação («solução para o trecho» do corte genérico);
-- NIVEL_TOPO e COTA_PONTA: o topo da viga de coroamento e o pé mais fundo, em cota absoluta;
+- NIVEL_TOPO e COTA_PONTA: o topo da viga de coroamento e o pé mais fundo, em cota absoluta; NIVEL_TOPO_NOME, o nome
+  do pavimento da cortina («NÍVEL TÉRREO» no modelo); NIVEL_TERRENO, o nível do terreno na obra («VAR» no modelo) =
+  o topo (o solo contido chega ao topo da viga, como no corte típico);
+- o item 5 (preenchimento do vão entre as estacas, com os croquis) só na espaçada (pedido do Eng. Rodrigo, 27/11/2026:
+  «isso varia se é estaca espaçada, justaposta ou secante»): região condicional do modelo;
 - NIVEL_1/NIVEL_2 (e os nomes): os pavimentos do edifício entre o topo e o pé da cortina, de cima para baixo; sem
   pavimento, o fundo da escavação (D-601, hipótese); COTA_VIGAS_k: o nível menos a maior altura das vigas dele (a cota
   de escavação para executar a linha de vigas; no modelo, −3,06 − 0,80 = −3,86);
@@ -42,6 +46,12 @@ def _niveis(edificio, topo: float, pe: float) -> list[tuple[str, float, float]]:
     return saida
 
 
+def _nome_do_topo(edificio, cota_planta: float) -> str:
+    """«NÍVEL <pavimento>» do pavimento da cortina (no modelo, «NÍVEL TÉRREO»)."""
+    pav = min(edificio.pavimentos, key=lambda p: abs(p.cota - cota_planta), default=None)
+    return f"NÍVEL {pav.nome.upper()}" if pav is not None else "NÍVEL DO TOPO"
+
+
 def valores(edificio, cortina, resultado, cota_planta: float) -> tuple[dict, dict]:
     """(campos, tabelas) do modelo para a cortina dimensionada."""
     segs = resultado.projeto_app["segments"]
@@ -61,7 +71,8 @@ def valores(edificio, cortina, resultado, cota_planta: float) -> tuple[dict, dic
         "ESTACAS": f"E1 ATÉ E{total}",
         "ESCAVACAO": f"{rege['H']:.2f}m".replace(".", ","),
         "FICHA": f"{rege['ficha']:.2f} m".replace(".", ","),
-        "NIVEL_TOPO": _m(topo), "COTA_PONTA": _m(pe),
+        "NIVEL_TOPO": _m(topo), "COTA_PONTA": _m(pe), "NIVEL_TERRENO": _m(topo),
+        "NIVEL_TOPO_NOME": _nome_do_topo(edificio, cota_planta),
         "NIVEL_1_NOME": n1[0], "NIVEL_1": _m(n1[1]), "COTA_VIGAS_1": _m(n1[2]),
         "NIVEL_2_NOME": n2[0], "NIVEL_2": _m(n2[1]) if n2[1] is not None else "",
         "COTA_VIGAS_2": _m(n2[2]) if n2[2] is not None else "",

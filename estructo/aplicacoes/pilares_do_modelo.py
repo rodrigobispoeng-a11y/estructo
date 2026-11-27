@@ -19,7 +19,10 @@ o desenho (U.13c), não as armaduras. Hipóteses da partida (D-353, todas marcad
   pilar (`dimensionamento.cobrimento_do_pilar`);
 - arranque: embutido na fundação onde o pilar nasce (bloco ou sapata do pavimento de nascimento que lista o pilar),
   até a altura dela menos o cobrimento dela (`modelo.blocos.cobrimento_do_bloco`), com o gancho de 20 cm no pé (D-311);
-  pilar sem fundação embaixo fica sem arranque;
+  pilar sem fundação embaixo (pedido do Eng. Rodrigo de 26/11/2026, D-581): arranque reto, sem gancho e sem estribos
+  abaixo do nível, com o comprimento do critério `pilares_arranque_sem_fundacao`: pela bitola, ℓb,nec da 9.4.2.5
+  (As,calc/As,ef = 1, α = 1 da barra reta, boa aderência) de 5 em 5 cm para cima, ou o valor fixo; a ancoragem no
+  elemento de apoio fica como pendência (não verificada);
 - prolongamento acima do último nível = ℓb,nec da barra do último lance (9.4.2.5, As,calc/As,ef = 1, boa aderência),
   de 5 em 5 cm para cima: a ancoragem do topo fica coberta enquanto a D-309 não diz o critério do escritório;
 - grampos (18.2.4) pela armação do pilar (U.13e1), com o arranjo (nx, ny) de cada lance.
@@ -99,6 +102,7 @@ def lances_do_pilar(edificio, pilar) -> tuple[list[LanceArmacao], list[tuple[int
     insts = edificio.instancias()
     plantas = {la.pavimento_id for la in pilar.lances}
     lances, arranjos, cobs = [], [], set()
+    esticar = am._ao_longo_do_eixo(edificio, pilar)          # D-576: o inclinado em verdadeira grandeza
     for k, inst in enumerate(insts[:-1]):
         if inst.pavimento_id not in plantas:
             continue
@@ -110,7 +114,7 @@ def lances_do_pilar(edificio, pilar) -> tuple[list[LanceArmacao], list[tuple[int
         cob = cobrimento_do_pilar(edificio, ocorrencia)
         cobs.add(round(cob, 6))
         phi, nx, ny, phi_t, s = arranjo_de_partida(sec.b, sec.h, cob)
-        lances.append(LanceArmacao(topo.nome, inst.cota, topo.cota, sec.b, sec.h, 2 * nx + 2 * (ny - 2), phi, phi_t,
+        lances.append(LanceArmacao(topo.nome, esticar(inst.cota), esticar(topo.cota), sec.b, sec.h, 2 * nx + 2 * (ny - 2), phi, phi_t,
                                    s, tracionadas=True, aco_estribo=_aco_do_estribo(phi_t), arranjo=(nx, ny),
                                    origem=am.origem_do_lance(pilar, sec.b, sec.h)))   # fatia 5
         arranjos.append((nx, ny))
@@ -141,6 +145,33 @@ def embutimento_de_partida(edificio, pilar) -> float | None:
     return round(float(f.altura) - cobrimento_do_bloco(edificio, f), 6)
 
 
+ARRANQUE_PELA_BITOLA, ARRANQUE_VALOR_FIXO = "Pela bitola (ℓb,nec)", "Valor fixo"     # D-581
+
+
+def arranque_sem_fundacao_m(fck: float, phi_mm: float, arranque: dict | None = None, aco: str = "CA-50") -> float:
+    """m: comprimento do arranque do pilar sem fundação lançada (D-581, cabeçalho): critério
+    `pilares_arranque_sem_fundacao` (`sem_fundacao` nas `opcoes_de_arranque`) e o valor fixo
+    `pilares_arranque_sem_fundacao_comprimento` (`sem_fundacao_m`); o que faltar = o padrão dos critérios."""
+    from estructo import criterios as cr
+    a = arranque or {}
+    modo = a.get("sem_fundacao", cr.POR_CHAVE["pilares_arranque_sem_fundacao"].padrao)
+    if modo == ARRANQUE_VALOR_FIXO:
+        return float(a.get("sem_fundacao_m", cr.POR_CHAVE["pilares_arranque_sem_fundacao_comprimento"].padrao))
+    return prolongamento_de_partida(fck, phi_mm, aco)        # ℓb,nec reta (α = 1), de 5 em 5 cm para cima
+
+
+def arranque_do_pilar(edificio, pilar, fck: float, phi_mm: float, arranque: dict | None = None):
+    """(embutimento em m, gancho em cm, estribos na fundação, pendências) do arranque: na fundação lançada, o da
+    partida (D-311, D-420); sem ela, o reto da D-581 (cabeçalho), com a pendência da ancoragem no apoio."""
+    from estructo.pilares.armacao import GANCHO_ARRANQUE_CM
+    emb = embutimento_de_partida(edificio, pilar)
+    if emb is not None:
+        return emb, GANCHO_ARRANQUE_CM, True, []
+    emb = arranque_sem_fundacao_m(fck, phi_mm, arranque)
+    return emb, 0, False, [f"sem bloco ou sapata lançados embaixo: arranque reto de {emb * 100:.0f} cm (D-581); "
+                           "ancoragem no elemento de apoio não verificada"]
+
+
 def prolongamento_de_partida(fck: float, phi_mm: float, aco: str = "CA-50") -> float:
     """m: ℓb,nec (9.4.2.5, As,calc/As,ef = 1, α = 1, boa aderência) de 5 em 5 cm para cima."""
     from estructo.concreto import ancoragem as anc
@@ -167,7 +198,8 @@ def arranque_junto(lances, arranque: dict | None) -> bool:
               "pe_direito_max": float(cr.POR_CHAVE["pilares_juntar_arranque_pe_direito_max"].padrao)}
     a = {**padrao, **{k: v for k, v in (arranque or {}).items() if k not in ("traspasse_escritorio", "fim_no_topo",
                                                                           "variacao_secao", "estribo_parede", "grampos",
-                                                                          "tirante_gama_f", "tirante_alfa_0t")}}
+                                                                          "tirante_gama_f", "tirante_alfa_0t",
+                                                                          "sem_fundacao", "sem_fundacao_m")}}
     la = lances[0]
     return juntar_arranque(a.pop("criterio"), la.bitola_max_mm, la.altura, **a)
 
@@ -296,17 +328,21 @@ def armar(edificio, pilar, estribos_traspasse: str = TRASPASSE_CONSTANTE, arranq
     critério `pilares_estribos_traspasse` (padrão: faixa constante no lance, D-356); `arranque`: ver `arranque_junto`."""
     lances, arranjos, nivel_base, cob = lances_do_pilar(edificio, pilar)
     fck = _fck(edificio, pilar)
-    emb = embutimento_de_partida(edificio, pilar)
+    emb, gancho, na_fundacao, pend_arr = arranque_do_pilar(edificio, pilar, fck, lances[0].bitola_max_mm,
+                                                           arranque)                   # D-581
     tir, pend = tirante_do_pilar(edificio, pilar, lances, fck, alfa_0t=tirante_alfa_0t(arranque))   # fatia 7
     arm = armar_pilar(lances, fck=fck, cobrimento=cob, prolongamento_topo=prolongamento_de_partida(
-        fck, lances[-1].bitola_mm), embutimento_arranque=emb, estribos_traspasse=estribos_traspasse,
-        arranque_junto=arranque_junto(lances, arranque), estribos_fundacao=True,        # D-420
+        fck, lances[-1].bitola_mm), embutimento_arranque=emb, gancho_arranque_cm=gancho,
+        estribos_traspasse=estribos_traspasse,
+        arranque_junto=arranque_junto(lances, arranque), estribos_fundacao=na_fundacao,  # D-420
         traspasse_escritorio=traspasse_do_escritorio(arranque),                       # D-422
         fim_no_topo=fim_no_topo(arranque),                                             # D-309
         variacao_secao=variacao_secao(arranque),                             # fatia 5
         estribo_parede=estribo_parede(arranque),                             # fatia 6
         grampos=grampos(arranque),                                           # D-425
         tirante=tir)                                                         # fatia 7
+    if tir is None and pend_arr:
+        arm = replace(arm, pendencias=arm.pendencias + tuple(pend_arr))
     if tir is not None:
         pend.append("tirante: fissuração (17.3.3.3) não verificada na armação de partida, sem esforços (D-426)")
         arm = replace(arm, pendencias=arm.pendencias + tuple(pend))
@@ -322,19 +358,23 @@ def armar_dimensionado(edificio, pilar, resultados: dict, esforcos, estribos_tra
     lances, cob = am.lances_de_armacao(edificio, pilar, resultados, esforcos)
     arranjos = am.arranjos_do_modelo(edificio, pilar, resultados, esforcos)
     fck = _fck(edificio, pilar)
+    emb, gancho, na_fundacao, pend_arr = arranque_do_pilar(edificio, pilar, fck, lances[0].bitola_max_mm,
+                                                           arranque)                   # D-581
     tir, pend = tirante_do_pilar(edificio, pilar, lances, fck, esforcos, tirante_alfa_0t(arranque))  # fatia 7
     arm = am.armar_pilar_do_modelo(edificio, pilar, resultados, esforcos,
                                    prolongamento_topo=prolongamento_de_partida(fck, lances[-1].bitola_mm),
-                                   embutimento_arranque=embutimento_de_partida(edificio, pilar),
+                                   embutimento_arranque=emb, gancho_arranque_cm=gancho,
                                    estribos_traspasse=estribos_traspasse,
                                    arranque_junto=arranque_junto(lances, arranque),
-                                   estribos_fundacao=True,                              # D-420
+                                   estribos_fundacao=na_fundacao,                       # D-420
                                    traspasse_escritorio=traspasse_do_escritorio(arranque),  # D-422
                                    fim_no_topo=fim_no_topo(arranque),                       # D-309
                                    variacao_secao=variacao_secao(arranque),       # fatia 5
                                    estribo_parede=estribo_parede(arranque),       # fatia 6
                                    grampos=grampos(arranque),                     # D-425
                                    tirante=tir)                                   # fatia 7
+    if tir is None and pend_arr:
+        arm = replace(arm, pendencias=arm.pendencias + tuple(pend_arr))
     if tir is not None:
         pend += fissuracao_do_tirante(pilar, lances, cob, esforcos, tirante_gama_f(arranque))
         arm = replace(arm, pendencias=arm.pendencias + tuple(pend))
@@ -423,7 +463,9 @@ def opcoes_de_arranque(projeto, edificio) -> dict:
             "estribo_parede": str(v("pilares_estribo_parede")),            # fatia 6
             "grampos": str(v("pilares_grampos")),                          # D-425
             "tirante_gama_f": float(v("pilares_tirante_gama_f")),           # D-426
-            "tirante_alfa_0t": float(v("pilares_tirante_alfa_0t"))}         # D-426
+            "tirante_alfa_0t": float(v("pilares_tirante_alfa_0t")),        # D-426
+            "sem_fundacao": str(v("pilares_arranque_sem_fundacao")),        # D-581
+            "sem_fundacao_m": float(v("pilares_arranque_sem_fundacao_comprimento"))}   # D-581
 
 
 def _altura_util_cm() -> float:
@@ -473,7 +515,17 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
         docs_ = pdt.documentos(nome, lances, arm, nivel_base=nivel_base, cobrimento=cob, arranjos=arranjos,
                                vezes=membros_n, altura_max_cm=_altura_util_cm(), **detalhe)
         # as ferramentas de seção do editor gravadas no pilar voltam ao desenho (22/11/2026)
-        ops = getattr(por_nome.get(nome.split("=")[0]), "secao_editor", None)
+        dono = por_nome.get(nome.split("=")[0])
+        if dono is not None and getattr(dono, "inclinado", False) and getattr(dono, "estiramento", None):
+            # D-576 (Eng. Rodrigo, 27/11/2026 23h40): o detalhe desenhado na mesma inclinação do pilar
+            from estructo.modelo import pilar_inclinado as pinc
+            from estructo.pilares.detalhe_inclinado import inclinar
+            # o lado real do topo (Eng. Rodrigo, 27/11/2026 23h46): α negativo desenha para a esquerda
+            alfa = pinc.geometria(edificio, dono)["alfa"] * pinc.sentido_no_detalhe(dono)
+            for d in docs_:
+                nv = (d.aplicacao or {}).get("niveis") or [{"cota": lances[0].cota_base}]
+                inclinar(d, alfa, float(nv[0]["cota"]))
+        ops = getattr(dono, "secao_editor", None)
         if ops:
             from estructo.pilares import editor_secao as es
             for d in docs_:
@@ -524,9 +576,6 @@ def _armados(edificio, resultados=None, esforcos=None, estribos_traspasse: str =
             arranjos = [la.arranjo for la in lances]
             if p.armadura_tqs.get("cobrimento"):     # o do desenho do TQS (2,5 no Mod-Padrão), como na viga
                 cob = p.armadura_tqs["cobrimento"] / 100.0
-        if arm.embutimento_arranque is None and not arm.tirante:
-            # D-418 (aberta): sem bloco ou sapata lançados que listem o pilar, não há onde ancorar o arranque
-            avisos.append(f"{p.nome}: sem bloco ou sapata lançados embaixo; sai sem arranque (D-418)")
         feitos.append((p, lances, arranjos, nivel_base, cob, arm))
     return feitos, avisos
 

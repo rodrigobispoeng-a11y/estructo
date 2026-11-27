@@ -99,9 +99,11 @@ def para_contrato(edificio, pavimento_id: str, bloco):
     from estructo.fundacoes.blocos.contrato import Bloco
     fck = float(bloco.fck) if bloco.fck is not None else float(edificio.fck_fundacoes)
     fyk = float(bloco.fyk) if bloco.fyk is not None else FYK_PADRAO
+    from estructo.fundacoes.blocos.edicao_trelica import EdicaoBarra
+    edicao = tuple(EdicaoBarra.de_dict(e) for e in (getattr(bloco, "edicao_trelica", None) or ()))
     return Bloco(bloco.id, tuple(tuple(p) for p in bloco.contorno), float(bloco.altura), tuple(bloco.estacas),
                  pilares_no_bloco(edificio, pavimento_id, bloco), float(bloco.embutimento), fck, fyk,
-                 cobrimento_do_bloco(edificio, bloco))
+                 cobrimento_do_bloco(edificio, bloco), edicao_trelica=edicao)
 
 
 def validar_bloco(bloco, base: str, edificio=None, pavimento=None) -> list:

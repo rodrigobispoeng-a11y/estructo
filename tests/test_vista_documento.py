@@ -351,7 +351,8 @@ def test_ferro_aparece_pelo_eixo_com_snap_grips_e_mover(qtbot):
     ref = dv.referencias_do_documento(doc)
     assert (1.0, 0.0) in [tuple(p) for p in ref.pontos]
     v.selecionar(["F"])
-    assert v.vertices_do_grip() == ("F", [(0.0, 0.0), (1.0, 0.0), (1.0, 0.5)])
+    # os vértices e o meio do corpo (o grip que leva a barra na perpendicular, pedido de 26/11/2026)
+    assert v.vertices_do_grip() == ("F", [(0.0, 0.0), (1.0, 0.0), (1.0, 0.5), (0.5, 0.0)])
     v.comando_documento(cd.mover, ["F"], 1.0, 0.0)
     assert doc.objetos[0].ferro.pontos[0] == (1.0, 0.0)
     v.desfazer()

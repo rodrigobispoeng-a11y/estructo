@@ -1,0 +1,49 @@
+name: validacao-longa
+
+# VI.1 (plano de validação independente, camadas C6 e C1): rodada longa dos testes de propriedade (Hypothesis, perfil
+# «longa», 20 000 exemplos por propriedade, semente fixa) e relatório de cobertura normativa. Fora do CI do PR: roda à
+# noite no Predator e quando pedida à mão (Actions → validacao-longa → Run workflow, com outra semente se quiser).
+# Horário: 02h de Cuiabá (06h UTC), quando o Predator está livre das frentes (D-659). Contraexemplo achado vira teste
+# fixo com o caso mínimo (plano, C6).
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      semente:
+        description: "Semente do Hypothesis (mesma semente = mesma rodada)"
+        required: false
+        default: "20261126"
+
+concurrency:
+  group: validacao-longa
+  cancel-in-progress: false
+
+jobs:
+  rodada-longa:
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 240
+    env:
+      QT_QPA_PLATFORM: offscreen
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      ESTRUCTO_HIPOTESE_PERFIL: longa
+      SEMENTE: ${{ github.event.inputs.semente || '20261126' }}
+    defaults:
+      run:
+        shell: cmd
+    steps:
+      - uses: actions/checkout@v4
+      - run: py -3.13 -m venv .venv-ci
+      - run: .venv-ci\Scripts\python -m pip install -r requirements-dev.txt
+      - name: propriedades (perfil longa)
+        run: .venv-ci\Scripts\python -m pytest -q -n 3 -m propriedade --hypothesis-profile=longa --hypothesis-seed=%SEMENTE% --basetemp="%RUNNER_TEMP%\pytest"
+      - name: relatório de cobertura normativa
+        if: always()
+        run: .venv-ci\Scripts\python -m tools.validacao.cobertura_normativa --saida "logs\cobertura-normativa.md"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cobertura-normativa
+          path: logs/cobertura-normativa.md

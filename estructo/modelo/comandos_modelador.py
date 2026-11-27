@@ -326,6 +326,45 @@ def inserir_estaca(edificio, bloco_id: str, ponto: Ponto, espacamento_min: float
                      alterados=alterar(edificio, bloco_id, estacas=estacas, arranjo="").alterados)
 
 
+def _no_do_bloco(bloco, ref: str) -> bool:
+    """`ref` cita uma estaca ou um pilar do bloco, ou um nó derivado deles (`<pilar>.k`, `S.<nó>`, `A.<nó>`,
+    `<estaca>.M…`), na convenção de nomes de `bielas.montar`."""
+    base = ref[2:] if ref[:2] in ("S.", "A.") else ref
+    donos = [e.id for e in bloco.estacas] + list(bloco.pilares)
+    return any(base == d or base.startswith(d + ".") for d in donos)
+
+
+def editar_trelica_bloco(edificio, bloco_id: str, acao: str, de: str, para: str, tipo: str = "") -> Diferenca:
+    """Q.5e: liga, desliga ou acrescenta barras da treliça (B3) do bloco. A operação entra no fim da lista
+    `edicao_trelica` do bloco e vale em todas as combinações (`blocos.edicao_trelica`); os extremos são ids de estaca,
+    de pilar (todos os nós dele no topo) ou de um nó da treliça. Desfazer tira a operação."""
+    from estructo.fundacoes.blocos.edicao_trelica import EdicaoBarra
+    tipo_el, _p, _i, bloco = localizar(edificio, bloco_id)
+    if tipo_el != "BlocoEstacas":
+        raise ComandoRecusado("escolha um bloco sobre estacas")
+    try:
+        e = EdicaoBarra(str(acao), str(de).strip(), str(para).strip(), str(tipo or ""))
+    except ValueError as erro:
+        raise ComandoRecusado(str(erro)) from erro
+    fora = [r for r in (e.de, e.para) if not _no_do_bloco(bloco, r)]
+    if fora:
+        raise ComandoRecusado(f"{bloco.nome}: {', '.join(fora)} não é estaca, pilar nem nó da treliça deste bloco")
+    lista = [dict(x) for x in bloco.edicao_trelica] + [e.para_dict()]
+    return Diferenca(f"Treliça de {bloco.nome}: {e.descricao()}", edificio.id,
+                     alterados=alterar(edificio, bloco_id, edicao_trelica=lista).alterados)
+
+
+def limpar_edicao_trelica(edificio, bloco_id: str) -> Diferenca:
+    """Q.5e: volta à treliça automática do bloco (apaga todas as edições)."""
+    tipo_el, _p, _i, bloco = localizar(edificio, bloco_id)
+    if tipo_el != "BlocoEstacas":
+        raise ComandoRecusado("escolha um bloco sobre estacas")
+    if not bloco.edicao_trelica:
+        raise ComandoRecusado(f"{bloco.nome}: a treliça já é a automática")
+    return Diferenca(f"Treliça de {bloco.nome}: voltar à automática", edificio.id,
+                     alterados=alterar(edificio, bloco_id, edicao_trelica=[]).alterados)
+
+
 def sapatas_do_sapatacalc(edificio, pavimento_id: str, dados: dict) -> Diferenca:
     """Fundações › Importar de outros programas: o projeto do SapataCalc (JSON do app da família, `schema_version` 4)
     vira uma sapata na planta, sob os pilares do modelo com os mesmos nomes dos pilares do app (`columns[].id`), que

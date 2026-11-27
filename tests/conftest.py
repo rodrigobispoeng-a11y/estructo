@@ -1,5 +1,6 @@
 """Configuração comum dos testes."""
 import os
+import zlib
 
 # Pedido do Eng. Rodrigo (09/11/2026): no Windows os testes não abrem janelas na tela. A plataforma
 # "offscreen" do Qt desenha em memória; para ver as janelas, rode com QT_QPA_PLATFORM=windows.
@@ -10,6 +11,20 @@ os.environ.setdefault("ESTRUCTO_PRIORIDADE_NORMAL", "1")
 
 import pytest  # noqa: E402
 from PySide6.QtCore import QSettings
+
+# VI.1 (plano de validação independente, camada C6): perfis do Hypothesis. «padrao» na suíte de todo dia e no CI do PR
+# (200 exemplos por propriedade, sorteio derivado do próprio teste: mesma entrada em toda máquina e toda rodada, sem
+# banco de exemplos); «longa» na rodada noturna do Predator (tools/validacao/rodada_longa.cmd e o workflow
+# validacao-longa), com 20 000 exemplos e a semente fixa passada por --hypothesis-seed. Sem prazo por exemplo
+# (deadline): no Windows com testes em paralelo o tempo varia e o prazo daria falha falsa. Trocar o perfil:
+# ESTRUCTO_HIPOTESE_PERFIL=longa ou --hypothesis-profile=longa.
+from hypothesis import HealthCheck, settings as _hip  # noqa: E402
+
+_hip.register_profile("padrao", max_examples=200, derandomize=True, database=None, deadline=None,
+                      print_blob=True)
+_hip.register_profile("longa", max_examples=20_000, derandomize=False, database=None, deadline=None,
+                      print_blob=True, suppress_health_check=[HealthCheck.too_slow])
+_hip.load_profile(os.environ.get("ESTRUCTO_HIPOTESE_PERFIL", "padrao"))
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -129,11 +144,22 @@ TESTES_SERIAIS = {
     # 20/11/2026 (PR #545): com -n 3 no Windows, o selectRow da tabela de pilares não chegou à seleção da janela em
     # duas rodadas seguidas (passa num processo só e no Linux); o PR não mexe na tela
     "tests/test_tabelas_painel.py::test_selecao_cruzada_com_a_arvore_e_o_painel",
+    # 27/11/2026 (CI no Linux em partes): segfault em TextoCad.paint no fim de test_arrasto_do_grip_mostra_a_cota_auxiliar
+    # e de test_valor_digitado_na_ponta_da_faixa_de_estribos quando rodam depois de certa sequência de testes no mesmo
+    # processo (reproduzido no Linux, -n 2 e num processo só; sozinhos passam). Defeito de vida dos itens da prévia,
+    # em aberto no editor de armaduras; até a correção o arquivo roda num processo próprio.
+    "tests/test_editor_capturas_ordem_25_11.py",
 }
 
 
 def _na_lista(nodeid: str, lista) -> bool:
     return any(nodeid == item or nodeid.startswith(item + "::") for item in lista)
+
+
+def parte_do_teste(nodeid: str, partes: int) -> int:
+    """Parte (0 a partes-1) em que o teste roda quando o CI divide a suíte em jobs paralelos (27/11/2026). Pelo nome
+    do teste, para dar sempre a mesma parte em toda máquina e em todo processo do xdist."""
+    return zlib.crc32(nodeid.encode()) % partes
 
 
 def pytest_collection_modifyitems(config, items):
@@ -142,6 +168,14 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(pytest.mark.lento)
         if _na_lista(item.nodeid, TESTES_SERIAIS):
             item.add_marker(pytest.mark.serial)
+    # CI_PARTE="i/N" (CI no Linux, 27/11/2026): este job roda só a parte i (1 a N) da suíte.
+    parte = os.environ.get("CI_PARTE", "").strip()
+    if parte:
+        i, n = (int(x) for x in parte.split("/"))
+        fora = [item for item in items if parte_do_teste(item.nodeid, n) != i - 1]
+        if fora:
+            config.hook.pytest_deselected(items=fora)
+            items[:] = [item for item in items if parte_do_teste(item.nodeid, n) == i - 1]
 
 
 # P.6c8a: fixtures dos testes vindos do MuroCalc (tests/test_muro_motor_*.py), as do `tests/conftest.py` do app, com o

@@ -49,6 +49,13 @@ def e_armadura(conteudo: str) -> bool:
 
 
 def papel_da_folha(folha, criterios=None) -> Papel:
+    area = tuple(getattr(folha, "area_corte", ()) or ())
+    if len(area) == 2:                 # 27/11/2026: a área do corte ajustada nesta folha (até A4)
+        from dataclasses import replace
+
+        from estructo.modelo.pranchas import CriteriosPranchas
+        criterios = replace(criterios or CriteriosPranchas(), largura_corte=float(area[0]),
+                            altura_corte=float(area[1]))
     return papel(folha.formato, criterios, getattr(folha, "conteudo", ""))
 
 
@@ -241,6 +248,9 @@ def problemas_da_folha(edificio, folha, criterios=None) -> list[str]:
         if getattr(docs[v.documento_id], "tipo", "") == "detalhe_tipico" and _dentro(r, (p.reservas or {}).get(
                 "detalhes_tipicos", (0.0, 0.0, -1.0, -1.0))):
             invadidos = [i for i in invadidos if i != NOMES_RESERVAS["detalhes_tipicos"]]   # o lugar dele (25/11)
+        if getattr(docs[v.documento_id], "tipo", "") == "corte_esquematico" and _dentro(r, (p.reservas or {}).get(
+                "corte", (0.0, 0.0, -1.0, -1.0))):
+            invadidos = [i for i in invadidos if i != NOMES_RESERVAS["corte"]]              # o lugar dele (27/11)
         if invadidos:
             saida.append(f"{v.nome or 'Vista'} na folha {folha.titulo}: {', '.join(invadidos)}.")
         if relacao is not None and _cruza(r, relacao):
@@ -701,8 +711,10 @@ def conflitos_da_posicao(edificio, folha, vista_id: str, posicao, criterios=None
     if _cruza(r, p.carimbo):
         saida.append("sobre o carimbo")
     nota = (getattr(doc, "aplicacao", None) or {}).get("tipo") == "perspectiva_nota"   # G.10: a NOTA é das notas
+    corte = getattr(doc, "tipo", "") == "corte_esquematico"          # 27/11/2026: o corte é do lugar dele
     for k, area in (p.reservas or {}).items():
-        if _cruza(r, area) and not (tipico and k == "detalhes_tipicos") and not (nota and k == "notas"):
+        if _cruza(r, area) and not (tipico and k == "detalhes_tipicos") and not (nota and k == "notas") \
+                and not (corte and k == "corte" and _dentro(r, area)):
             saida.append(f"sobre a área de {NOMES_RESERVAS[k]}")
     relacao = caixa_da_relacao(edificio, folha, criterios)
     if relacao is not None and _cruza(r, relacao):

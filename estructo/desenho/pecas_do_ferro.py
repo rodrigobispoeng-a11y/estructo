@@ -196,7 +196,10 @@ def acompanhar_cota(doc, cota: CotaDaPonta, nova_ponta) -> tuple[dict, list]:
         return {}, cota.todas(doc)
     sx, sy = nrm[0] * dn, nrm[1] * dn         # a fila da barra mudou: a cota inteira vai junto
     saida = {}
-    for o in [cota.face] + [doc_o for doc_o in doc.objetos if doc_o.id in set(cota.todas(doc)) - set(cota.ids)]:
+    # os tiques da face: o conjunto calculado uma vez (dentro da compreensão era refeito a cada objeto do documento, e a
+    # prévia do grip travava a janela nas vigas grandes; pedido do Eng. Rodrigo, 26/11/2026)
+    da_face = set(cota.todas(doc)) - set(cota.ids)
+    for o in [cota.face] + [doc_o for doc_o in doc.objetos if doc_o.id in da_face]:
         saida[o.id] = _mover(o, sx, sy)
     for o in [cota.chamada, *cota.tiques]:
         saida[o.id] = _mover(o, sx + u[0] * du, sy + u[1] * du)
@@ -307,6 +310,48 @@ def _reescrito(tx: str, novos: dict) -> str:
     return tx
 
 
+_GAP_BLOCOS_MM = 4.0           # entre palavras da chamada da faixa há ~1 altura de texto; mais que 4 mm: outro bloco
+
+
+def _so_o_bloco_do_meio(linhas: dict, u, la: float, mm: float, largura) -> tuple:
+    """(linhas só com o bloco de texto mais perto do meio da faixa, ids dos outros blocos, soma das quantidades dos
+    outros blocos, distância do centro do bloco ao meio da faixa ao longo dela; 0 com um bloco só). Bloco: textos cujos trechos ao longo da faixa se tocam (a menos de `_GAP_BLOCOS_MM`)."""
+    itens = []
+    for n, pal in linhas.items():
+        for t, o in pal:
+            an = o.anotacao
+            c = math.cos(float(an.angulo)) * u[0] + math.sin(float(an.angulo)) * u[1]
+            w = largura(an.texto, float(an.altura_texto)) * mm * c
+            itens.append((min(t, t + w), max(t, t + w), n, t, o))
+    if not itens:
+        return linhas, set(), 0, 0.0
+    itens.sort(key=lambda x: x[0])
+    blocos = [[itens[0]]]
+    fim = itens[0][1]
+    for it in itens[1:]:
+        if it[0] - fim > _GAP_BLOCOS_MM * mm:
+            blocos.append([it])
+        else:
+            blocos[-1].append(it)
+        fim = max(fim, it[1])
+    if len(blocos) == 1:
+        return linhas, set(), 0, 0.0
+    meio = max(blocos, key=lambda b: -abs((min(x[0] for x in b) + max(x[1] for x in b)) / 2 - la / 2))
+    saida: dict = {}
+    for _a, _b, n, t, o in meio:
+        saida.setdefault(n, []).append((t, o))
+    outros = {x[4].id for b in blocos if b is not meio for x in b}
+    q = 0
+    for b in blocos:
+        if b is meio:
+            continue
+        nums = [int(x[4].anotacao.texto.strip()) for x in b if x[4].anotacao.texto.strip().isdigit()]
+        q += nums[0] if nums else 0
+    # o bloco do meio guarda a distância ao meio da faixa (no pilar, o texto do lance fica no meio do lance, não da
+    # faixa inteira que desce na fundação)
+    return saida, outros, q, (min(x[0] for x in meio) + max(x[1] for x in meio)) / 2 - la / 2
+
+
 def textos_da_faixa(doc, antes_obj, depois_obj) -> dict:
     """Os textos da faixa de estribos refeitos pelo ferro `depois_obj` e centrados na faixa nova: {id: objeto depois}.
     Os textos são os do conjunto do ferro perto da linha da faixa (antes), uma linha por base."""
@@ -330,6 +375,11 @@ def textos_da_faixa(doc, antes_obj, depois_obj) -> dict:
         if abs(n) > FAIXA_TEXTO_PERTO_MM * mm or not -5 * mm <= t <= la + 5 * mm:
             continue
         linhas.setdefault(round(n, 6), []).append((t, o))
+    # a faixa pode ter mais de um bloco de texto ao longo dela: no pilar, o «Nk / q ø φ C/s» dos estribos dentro da
+    # fundação (D-420) fica no trecho abaixo do nível da base, separado do texto do lance. Só o bloco do meio da faixa
+    # se refaz e se centra; os outros ficam onde estão, com a quantidade deles, que sai da conta do bloco do meio
+    # (pedido do Eng. Rodrigo, 26/11/2026: «arrastar a faixa no editor de pilar desloca também a faixa de baixo»)
+    linhas, outros_blocos, q_outros, desvio_meio = _so_o_bloco_do_meio(linhas, u, la, mm, largura_do_texto)
     b0, b1 = tuple(map(float, f.faixa[0])), tuple(map(float, f.faixa[1]))
     lb = math.dist(b0, b1)
     if lb < 1e-12:
@@ -340,7 +390,7 @@ def textos_da_faixa(doc, antes_obj, depois_obj) -> dict:
     q = int(f.faixa[3]) if len(f.faixa) == 4 else max(1, math.ceil(lb / s - 1e-9))
     por_posicao, _extra = _regra(fa.faixa)
     novos = {"marca": f"N{f.marca}", "marca_antiga": f"N{fa.marca}", "espacamento": f"C/{_texto_bitola(s * 100.0)}",
-             "quantidade": str(max(1, q // por_posicao)), "bitola": f"ø {_texto_bitola(float(f.bitola))}",
+             "quantidade": str(max(1, q // por_posicao - q_outros)), "bitola": f"ø {_texto_bitola(float(f.bitola))}",
              "comprimento": f"({_cm(lb * 100.0)})"}
     saida = {}
     for n, palavras in linhas.items():
@@ -357,7 +407,7 @@ def textos_da_faixa(doc, antes_obj, depois_obj) -> dict:
         larg_b = [largura_do_texto(tx, float(o.anotacao.altura_texto)) * mm for tx, (_t, o) in zip(textos, palavras)]
         vaos = [max(0.0, abs(palavras[i + 1][0] - palavras[i][0]) - larg_a[i]) for i in range(len(palavras) - 1)]
         total = sum(larg_b) + sum(vaos)
-        meio = ((b0[0] + b1[0]) / 2 + nv[0] * n, (b0[1] + b1[1]) / 2 + nv[1] * n)
+        meio = ((b0[0] + b1[0]) / 2 + nv[0] * n + v[0] * desvio_meio, (b0[1] + b1[1]) / 2 + nv[1] * n + v[1] * desvio_meio)
         x = -total / 2
         for i, ((_t0, o), tx) in enumerate(zip(palavras, textos)):
             d = copy.deepcopy(o)
@@ -367,7 +417,7 @@ def textos_da_faixa(doc, antes_obj, depois_obj) -> dict:
                 saida[o.id] = d
             x += larg_b[i] + (vaos[i] if i < len(vaos) else 0.0)
     # a chamada inteira num texto só, longe da faixa («4 N1 C/15» no corte do bloco): quantidade e espaçamento novos
-    feitos = {o.id for pal in linhas.values() for _t, o in pal}
+    feitos = {o.id for pal in linhas.values() for _t, o in pal} | outros_blocos
     for o in _da_chamada(doc, antes_obj):
         an = o.anotacao
         if o.id in feitos or an is None or an.tipo != "Texto" or not an.texto:
@@ -434,6 +484,24 @@ def _quantidade_do_croqui(doc, antes_obj, feitos: set, marca: int, delta: int, m
     return saida
 
 
+def _na_linha(p, a, b, tol: float = 1e-6) -> bool:
+    """O ponto `p` sobre a reta de `a` a `b`."""
+    lab = math.dist(a, b)
+    if lab < 1e-12:
+        return math.dist(p, a) <= tol
+    return abs((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / lab <= tol
+
+
+def _sobre(g0, g1, a0, a1) -> bool:
+    """A faixa de `g0` a `g1` sobre a de `a0` a `a1`: na mesma reta e com um trecho comum (não só uma ponta)."""
+    la = math.dist(a0, a1)
+    if la < 1e-12 or not (_na_linha(g0, a0, a1) and _na_linha(g1, a0, a1)):
+        return False
+    u = ((a1[0] - a0[0]) / la, (a1[1] - a0[1]) / la)
+    t0, t1 = sorted(((p[0] - a0[0]) * u[0] + (p[1] - a0[1]) * u[1]) for p in (g0, g1))
+    return min(t1, la) - max(t0, 0.0) > 1e-6
+
+
 def faixas_irmas(doc, antes_obj, depois_obj) -> dict:
     """Os ferros da mesma chamada comum com a faixa sobre a do ferro (no pilar, o grampo «N3» na faixa do estribo
     «N2», chamada «N2 N3 / 24 ø 5 C/12»): a faixa deles acompanha as pontas novas e a quantidade segue a regra
@@ -456,12 +524,25 @@ def faixas_irmas(doc, antes_obj, depois_obj) -> dict:
     saida = {}
     for o in doc.objetos:
         g = o.ferro
-        if (g is None or o.id == antes_obj.id or g.faixa is None or not chaves(o) & comuns
-                or math.dist(tuple(map(float, g.faixa[0])), a0) > 1e-6
-                or math.dist(tuple(map(float, g.faixa[1])), a1) > 1e-6):
+        if g is None or o.id == antes_obj.id or g.faixa is None or not chaves(o) & comuns:
+            continue
+        # cada ponta da faixa irmã que coincide com uma ponta da faixa editada vai com ela; no pilar com estribos na
+        # fundação (D-420) o grampo começa no nível da base e só o topo é comum (pedido do Eng. Rodrigo, 26/11/2026)
+        g0, g1 = tuple(map(float, g.faixa[0])), tuple(map(float, g.faixa[1]))
+        if not _sobre(g0, g1, a0, a1):
+            continue                    # a faixa do lance de cima só encosta na ponta: não é irmã
+        da = (b0[0] - a0[0], b0[1] - a0[1])
+        if math.dist(da, (b1[0] - a1[0], b1[1] - a1[1])) <= 1e-9:
+            # a faixa inteira andou (sem mudar de tamanho): a irmã sobre a mesma linha anda junto, inteira
+            if not (_na_linha(g0, a0, a1) and _na_linha(g1, a0, a1)):
+                continue
+            novas = [(g0[0] + da[0], g0[1] + da[1]), (g1[0] + da[0], g1[1] + da[1])]
+        else:
+            novas = [b0 if math.dist(gp, a0) <= 1e-6 else b1 if math.dist(gp, a1) <= 1e-6 else gp for gp in (g0, g1)]
+        if (novas[0], novas[1]) == (g0, g1) or math.dist(novas[0], novas[1]) < 1e-9:
             continue
         d = copy.deepcopy(o)
-        d.ferro.faixa = [b0, b1, *g.faixa[2:]]
+        d.ferro.faixa = [novas[0], novas[1], *g.faixa[2:]]
         nova = quantidade_pela_faixa(g, d.ferro) if e_faixa_de_estribos(g) else None
         if nova is not None:
             d.ferro.faixa = nova

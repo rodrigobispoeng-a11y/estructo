@@ -662,6 +662,8 @@ class BlocoEstacas:
     espacamento_d: float | None = None                 # entre eixos, em diâmetros
     folga_borda: float | None = None                   # m, da face da estaca à face do contorno do arranjo
     altura_automatica: bool = False                    # altura pela D-211 e D-247 (refeita na edição)
+    # Q.9j: forma do contorno do bloco livre (`arranjos.FORMAS_CONTORNO`); "" = a do catálogo
+    forma_contorno: str = ""
     fck: float | None = None                           # MPa; None = fck das fundações do edifício
     fyk: float | None = None                           # MPa; None = 500 (CA-50)
     cobrimento: float | None = None                    # m; None = o do edifício (em contato com o solo)

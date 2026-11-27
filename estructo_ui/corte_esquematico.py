@@ -26,7 +26,7 @@ import math
 from dataclasses import dataclass
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QTransform
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QPolygonF, QTransform
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
 from estructo.desenho.fonte_romans import largura_do_texto, tracos_do_texto
@@ -85,7 +85,12 @@ class Andar:
 @dataclass(frozen=True)
 class PecaFundacao:
     tipo: str                # "bloco", "estaca", "sapata" ou "radier"
-    retangulo: QRectF
+    retangulo: QRectF        # caixa envolvente
+    contorno: tuple[QPointF, ...] = ()   # a forma em elevação (sapata em tronco de pirâmide); vazio = o retângulo
+
+    def poligono(self) -> list[QPointF]:
+        r = self.retangulo
+        return list(self.contorno) or [r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft()]
 
 
 @dataclass(frozen=True)
@@ -105,6 +110,9 @@ class Geometria:
     x: object                # função unidade do modelo DXF → pixel
     com_nomes: bool
     escala_y: float = 0.0    # px por metro na vertical (a altura dos textos segue o desenho)
+    # 27/11/2026 00h19: o solo contorna a parte enterrada (subsolos, base e fundação) dos dois lados e por baixo
+    solo: tuple[QPointF, ...] = ()
+    x_solo_direita: tuple[float, float] = (0.0, 0.0)    # linha do terreno à direita (de, até)
 
 
 def _formas(instancias, tipos: dict[str, str]) -> list[str]:
@@ -138,6 +146,8 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
     escala_x_max = (largura - 2 * MARGEM) / (X_MAX - x_min)        # px por cm de desenho
     topo_px = MARGEM + ALTURA_TITULO + 16           # espaço para o nome da cobertura
     faixa_fundacao = max(altura * 0.06, 16.0)       # abaixo da base: blocos e estacas ou sapatas
+    if edificio.fundacao == "Blocos sobre estacas":  # as estacas pedem mais altura (27/11/2026 00h20)
+        faixa_fundacao = max(altura * 0.10, 24.0)
     fundo_px = altura - MARGEM - faixa_fundacao
 
     # de baixo para cima; uma linha ainda sem cota ou altura válida não entra no desenho
@@ -253,13 +263,28 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
     x_face = x(LIMITES["largo"][0]) if subsolos else x(0)          # encostado na face do subsolo
     terreno = QRectF(x_terreno, y_terreno, x_face - x_terreno, max(faixa, base.top() - y_terreno))
     niveis = [Nivel(y(c), c) for c in cotas]
-    pecas = _fundacao(edificio.fundacao, x, escala_x, base.bottom(), y_fundo)
-    return Geometria(andares, pecas, terreno, y_terreno, niveis, base, x, com_nomes, escala_y)
+    # o solo vai até o fundo da faixa da fundação; as peças ficam acima dele, envolvidas pelo solo (27/11/2026 00h19)
+    folga_solo = max(min(0.25 * (y_fundo - base.bottom()), 0.8 * escala_y), 3.0)
+    pecas = _fundacao(edificio.fundacao, x, escala_x, base.bottom(), y_fundo - folga_solo)
+    # solo contornando a parte enterrada: à esquerda (a faixa de sempre), por baixo da base e das peças e à direita,
+    # com a mesma largura da esquerda sem passar da linha de cotas (pedido de 27/11/2026 00h19)
+    x_face_dir = x(LIMITES["largo"][1]) if subsolos else x(2700)
+    x_solo_dir = min(x_face_dir + (x_face - x_terreno), x(X_COTA - 150))   # livre do pé-direito cotado
+    y_solo = max(y_fundo, base.bottom() + faixa)
+    topo_base = min(base.top(), max(y_terreno, base.top()))
+    solo = (QPointF(x_terreno, y_terreno), QPointF(x_face, y_terreno), QPointF(x_face, topo_base),
+            QPointF(x(0), topo_base), QPointF(x(0), base.bottom()), QPointF(x(2700), base.bottom()),
+            QPointF(x(2700), topo_base), QPointF(x_face_dir, topo_base), QPointF(x_face_dir, y_terreno),
+            QPointF(x_solo_dir, y_terreno), QPointF(x_solo_dir, y_solo), QPointF(x_terreno, y_solo))
+    return Geometria(andares, pecas, terreno, y_terreno, niveis, base, x, com_nomes, escala_y, solo,
+                     (x_face_dir, x_solo_dir))
 
 
 def _fundacao(tipo: str, x, escala_x: float, y_base: float, y_fundo: float) -> list[PecaFundacao]:
     """Sob a base: bloco com duas estacas ou sapata em cada pilar, ou o radier contínuo; "Não definido"
-    não desenha nada (pedido de 09/11/2026). Esquema, sem dimensão real."""
+    não desenha nada (pedido de 09/11/2026). Esquema, sem dimensão real; a forma em elevação lembra a peça (27/11/2026
+    00h20): sapata com rodapé reto e faces inclinadas até o colarinho do pilar; bloco retangular com as estacas de
+    largura própria descendo dele."""
     folga = max(y_fundo - y_base, 6.0)
     if tipo == "Radier":                  # laje contínua sob toda a base
         return [PecaFundacao("radier", QRectF(x(0.0), y_base, x(2700.0) - x(0.0), max(folga * 0.35, 4.0)))]
@@ -268,16 +293,22 @@ def _fundacao(tipo: str, x, escala_x: float, y_base: float, y_fundo: float) -> l
     pecas = []
     for eixo in PILARES_DA_FUNDACAO:
         cx = x(eixo)
-        if tipo == "Sapatas":             # sapatas: base larga e baixa
-            meia = 160 * escala_x
-            pecas.append(PecaFundacao("sapata", QRectF(cx - meia, y_base, 2 * meia, max(folga * 0.45, 4.0))))
-        else:                             # blocos sobre estacas
+        if tipo == "Sapatas":             # sapata: rodapé reto e faces inclinadas até o colarinho (5 cm além do pilar)
+            meia, colar = 160 * escala_x, (PILAR / 2 + 5) * escala_x
+            altura = max(folga * 0.6, 5.0)
+            rodape = altura * 0.35
+            fundo = y_base + altura
+            contorno = (QPointF(cx - colar, y_base), QPointF(cx + colar, y_base), QPointF(cx + meia, fundo - rodape),
+                        QPointF(cx + meia, fundo), QPointF(cx - meia, fundo), QPointF(cx - meia, fundo - rodape))
+            pecas.append(PecaFundacao("sapata", QRectF(cx - meia, y_base, 2 * meia, altura), contorno))
+        else:                             # bloco sobre duas estacas
             meia = 110 * escala_x
-            bloco = QRectF(cx - meia, y_base, 2 * meia, max(folga * 0.3, 3.0))
+            bloco = QRectF(cx - meia, y_base, 2 * meia, max(folga * 0.25, 3.0))
             pecas.append(PecaFundacao("bloco", bloco))
+            raio = max(20 * escala_x, 1.0)       # estaca de 40 cm de diâmetro
             for dx in (-0.55 * meia, 0.55 * meia):
-                pecas.append(PecaFundacao("estaca", QRectF(cx + dx - 1.0, bloco.bottom(), 2.0,
-                                                           y_fundo - bloco.bottom())))
+                pecas.append(PecaFundacao("estaca", QRectF(cx + dx - raio, bloco.bottom(), 2 * raio,
+                                                           max(y_fundo - bloco.bottom(), 1.0))))
     return pecas
 
 
@@ -489,18 +520,20 @@ def _texto(p, cap: float, caixa: QRectF, alinhamento, texto: str) -> None:
 ESCALA_SOLO = 100.0          # o padrão «Solo» (EARTH a 45°) desenhado como numa vista 1:100
 
 
-def _solo(p, retangulo: QRectF, escala_y: float, caneta: QPen) -> None:
-    """Hachura de solo no retângulo: o padrão «Solo» do CAD (EARTH a 45°, `estructo.desenho.padroes_hachura`), com o
-    tamanho em metros de uma vista 1:100 (cresce com o desenho). No DXF, o HATCH EARTH com a mesma escala."""
-    if retangulo.width() <= 0 or retangulo.height() <= 0 or escala_y <= 0:
+def _solo(p, contorno, escala_y: float, caneta: QPen, buracos=()) -> None:
+    """Hachura de solo no polígono (QRectF ou lista de QPointF): o padrão «Solo» do CAD (EARTH a 45°,
+    `estructo.desenho.padroes_hachura`), com o tamanho em metros de uma vista 1:100 (cresce com o desenho). No DXF, o
+    HATCH EARTH com a mesma escala, com as peças da fundação (`buracos`) fora dele."""
+    if isinstance(contorno, QRectF):
+        contorno = [contorno.topLeft(), contorno.topRight(), contorno.bottomRight(), contorno.bottomLeft()]
+    if len(contorno) < 3 or escala_y <= 0:
         return
     if isinstance(p, _PintorDxf):
-        p.hachura_solo(retangulo, ESCALA_SOLO)
+        p.hachura_solo(list(contorno), [list(b) for b in buracos], ESCALA_SOLO)
         return
     from estructo.desenho import padroes_hachura as ph
     k = escala_y
-    poligono = [(retangulo.left() / k, -retangulo.top() / k), (retangulo.right() / k, -retangulo.top() / k),
-                (retangulo.right() / k, -retangulo.bottom() / k), (retangulo.left() / k, -retangulo.bottom() / k)]
+    poligono = [(q.x() / k, -q.y() / k) for q in contorno]
     p.save()
     p.setPen(caneta)
     for (x0, y0), (x1, y1) in ph.segmentos(poligono, "Solo", ESCALA_SOLO):
@@ -542,17 +575,21 @@ def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float) -> None:
         alt_txt = metricas.height()
         cap = metricas.capHeight()
         romans = _MedidasRomans(cap)         # textos em Romans, como nos desenhos (26/11/2026 23h14)
-        # terreno: linha no nível do térreo e hachura de solo à esquerda da base
-        _solo(p, g.terreno, g.escala_y, fina)   # hachura de solo (EARTH a 45°, 26/11/2026 23h18)
+        # terreno: linha no nível do térreo e hachura de solo (EARTH a 45°, 26/11/2026 23h18) contornando a parte
+        # enterrada dos dois lados e por baixo da fundação (27/11/2026 00h19)
+        _solo(p, g.solo or g.terreno, g.escala_y, fina, [peca.poligono() for peca in g.pecas])
         p.drawLine(QPointF(g.terreno.left(), g.y_terreno), QPointF(g.terreno.right(), g.y_terreno))
-        # fundação sob a base
+        if g.solo:
+            p.drawLine(QPointF(g.x_solo_direita[0], g.y_terreno), QPointF(g.x_solo_direita[1], g.y_terreno))
+        # fundação sob a base: peças de concreto (cinza da estrutura) com contorno, sobre o solo
         for peca in g.pecas:
-            if peca.tipo == "estaca":
-                p.drawLine(QPointF(peca.retangulo.center().x(), peca.retangulo.top()),
-                           QPointF(peca.retangulo.center().x(), peca.retangulo.bottom()))
-            else:
-                p.fillRect(peca.retangulo, QColor(CORES.fundo_vista))
-                p.drawRect(peca.retangulo)
+            caminho = QPainterPath()
+            caminho.addPolygon(QPolygonF(peca.poligono()))
+            caminho.closeSubpath()
+            p.fillPath(caminho, QColor(CORES.no_corte))
+            p.setPen(linha)
+            p.drawPath(caminho)
+        p.setPen(linha)
         # estrutura: lajes, vigas e pilares numa só peça cinza clara, sem linhas de encontro;
         # só o contorno externo e os vãos (aberturas entre pilares, sob a laje) têm linha
         faixas: list[tuple[QRectF, QRectF | None, tuple[QRectF, ...], bool]] = []   # de baixo para cima
@@ -730,13 +767,14 @@ class _PintorDxf:
         for poligono in poligonos:
             h.paths.add_polyline_path(poligono, is_closed=True)
 
-    def hachura_solo(self, r: QRectF, escala_vista: float) -> None:
+    def hachura_solo(self, contorno: list[QPointF], buracos: list[list[QPointF]], escala_vista: float) -> None:
         from estructo.desenho import padroes_hachura as ph
         padrao, angulo, _f = ph.PADROES_CAD["Solo"]
         h = self.msp.add_hatch(color=256, dxfattribs={"layer": "CORTE-TERRENO"})
         h.set_pattern_fill(padrao, scale=ph.escala_dxf("Solo", escala_vista, 1.0), angle=angulo)
-        h.paths.add_polyline_path([self._m(q) for q in (r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft())],
-                                  is_closed=True)
+        h.paths.add_polyline_path([self._m(q) for q in contorno], is_closed=True)
+        for b in buracos:                          # as peças da fundação ficam fora da hachura (ilhas)
+            h.paths.add_polyline_path([self._m(q) for q in b], is_closed=True)
 
     def fillRect(self, r: QRectF, pincel) -> None:  # noqa: N802
         p = QPainterPath()

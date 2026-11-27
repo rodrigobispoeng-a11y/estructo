@@ -102,6 +102,7 @@ def lances_do_pilar(edificio, pilar) -> tuple[list[LanceArmacao], list[tuple[int
     insts = edificio.instancias()
     plantas = {la.pavimento_id for la in pilar.lances}
     lances, arranjos, cobs = [], [], set()
+    esticar = am._ao_longo_do_eixo(edificio, pilar)          # D-576: o inclinado em verdadeira grandeza
     for k, inst in enumerate(insts[:-1]):
         if inst.pavimento_id not in plantas:
             continue
@@ -113,7 +114,7 @@ def lances_do_pilar(edificio, pilar) -> tuple[list[LanceArmacao], list[tuple[int
         cob = cobrimento_do_pilar(edificio, ocorrencia)
         cobs.add(round(cob, 6))
         phi, nx, ny, phi_t, s = arranjo_de_partida(sec.b, sec.h, cob)
-        lances.append(LanceArmacao(topo.nome, inst.cota, topo.cota, sec.b, sec.h, 2 * nx + 2 * (ny - 2), phi, phi_t,
+        lances.append(LanceArmacao(topo.nome, esticar(inst.cota), esticar(topo.cota), sec.b, sec.h, 2 * nx + 2 * (ny - 2), phi, phi_t,
                                    s, tracionadas=True, aco_estribo=_aco_do_estribo(phi_t), arranjo=(nx, ny),
                                    origem=am.origem_do_lance(pilar, sec.b, sec.h)))   # fatia 5
         arranjos.append((nx, ny))

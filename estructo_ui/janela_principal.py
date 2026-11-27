@@ -119,7 +119,7 @@ class CubetaLaje:
 # P.16a: «Dados da fundação» e «Alterar fundação» abrem a janela do lançamento destes, preenchida
 FUNDACOES_EDITAVEIS = ("BlocoEstacas", "Sapata", "VigaAlavanca")
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
-REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "geotecnia.muro_arrimo", "geotecnia.cortina_estacas", "geotecnia.sondagem", "modelagem.abertura", "lajes.furo_capa", "vigas.apoios", "editar.mover", "editar.copiar",
+REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "pilares.inclinado", "geotecnia.muro_arrimo", "geotecnia.cortina_estacas", "geotecnia.sondagem", "modelagem.abertura", "lajes.furo_capa", "vigas.apoios", "editar.mover", "editar.copiar",
                         "editar.espelhar", "editar.rodar", "editar.escalar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
                         *(f"desenho.{c}" for c in ANOTACOES_DESENHO)})
 from estructo_ui.tema import CORES
@@ -2359,6 +2359,84 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self._ultimo_comando = "lajes.escada"
         return True
 
+    def iniciar_pilar_inclinado(self) -> bool:
+        """Pilar inclinado (Eng. Rodrigo, 27/11/2026; D-576): a janela pede os pavimentos inicial e final e a seção;
+        Aplicar segue para os cliques (`comecar_pilar_inclinado`)."""
+        planta = self._planta_de_trabalho()
+        if planta is None or planta.edificio is None or not planta.pavimento_ativo:
+            self.statusBar().showMessage("Abra o modelador na planta para lançar o pilar inclinado", 4000)
+            return False
+        if len(planta.edificio.pavimentos) < 2:
+            self.statusBar().showMessage("Pilar inclinado: o edifício precisa de dois pavimentos ou mais", 5000)
+            return False
+        from estructo_ui.janelas.lancamento_pilar_inclinado import DialogoPilarInclinado
+        dialogo = DialogoPilarInclinado(planta.edificio, planta.pavimento_ativo,
+                                        getattr(self, "_secao_inclinado", (0.20, 0.40, "Retangular")), self)
+        self._dialogo_pilar_inclinado = dialogo
+
+        def ao_fechar(resultado, d=dialogo):
+            if resultado == QDialog.DialogCode.Accepted:
+                self.comecar_pilar_inclinado(*d.pavimentos(), d.secao())
+        dialogo.finished.connect(ao_fechar)
+        dialogo.open()
+        self._ultimo_comando = "pilares.inclinado"
+        return True
+
+    def comecar_pilar_inclinado(self, inicial_id: str, final_id: str, secao) -> bool:
+        """D-576: vai ao pavimento inicial e conduz os cliques (`_passo_pilar_inclinado`), como a escada (K.10h)."""
+        planta = self._planta_de_trabalho()
+        if planta is None:
+            return False
+        self._secao_inclinado = tuple(secao)
+        self._fluxo_inclinado = {"inicial": inicial_id, "final": final_id, "secao": tuple(secao), "fase": "base",
+                                 "p0": None}
+        self._ir_para_pavimento(inicial_id)
+        planta.iniciar_lancamento("PilarInclinado")
+        planta.secao_inclinado = tuple(secao)
+        planta.fluxo_escada = self._passo_pilar_inclinado
+        self._ultimo_comando = "pilares.inclinado"
+        self.statusBar().showMessage("Pilar inclinado: clique o ponto de inserção da base; Esc sai", 8000)
+        return True
+
+    def _passo_pilar_inclinado(self, evento: str, ponto) -> None:
+        """D-576: 1º clique trava a base (a ponta de cima fica presa ao mouse), botão direito ou Enter sobe para o
+        pavimento final, 2º clique lança pelo comando `lancar_pilar_inclinado`."""
+        from estructo.modelo import comandos as cmd_mod
+        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        f = getattr(self, "_fluxo_inclinado", None)
+        planta = self._planta_de_trabalho()
+        if f is None or planta is None:
+            return
+        e = planta.edificio
+        if evento == "clique" and f["fase"] in ("base", "aguarda_direito"):
+            f["p0"], f["fase"] = (float(ponto[0]), float(ponto[1])), "aguarda_direito"
+            planta.pontos_viga, planta.base = [f["p0"]], f["p0"]
+            self.statusBar().showMessage("Pilar inclinado: base marcada. Botão direito ou Enter: sobe para "
+                                         f"{self._nome_do_pavimento(f['final'])}", 8000)
+        elif evento == "direito" and f["fase"] == "aguarda_direito":
+            self._ir_para_pavimento(f["final"])
+            planta.pontos_viga, planta.base = [f["p0"]], f["p0"]     # a base fica presa na planta de chegada
+            f["fase"] = "topo"
+            self.statusBar().showMessage("Pilar inclinado: clique o ponto de inserção do topo", 8000)
+        elif evento == "clique" and f["fase"] == "topo":
+            b, h, forma = f["secao"]
+            nome = proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo if self.projeto else [], "Pilar"),
+                                  [x.nome for x in e.pilares])
+            novo = el.Pilar(nome=nome, forma=forma, insercao="Centro", lances=[el.LancePilar("", b, h)])
+            self._fluxo_inclinado = None
+            planta.fluxo_escada = None
+            planta.pontos_viga, planta.base = [], None
+            try:
+                dif = cmd_mod.lancar_pilar_inclinado(e, novo, f["inicial"], f["final"], f["p0"], ponto)
+            except cmd_mod.ComandoRecusado as recusa:
+                self.statusBar().showMessage(f"Pilar inclinado: {recusa}", 6000)
+                planta.ativar_selecionar()
+                return
+            if self._executar_dominio(dif):
+                self.statusBar().showMessage(f"{nome} lançado, inclinado de {self._nome_do_pavimento(f['inicial'])} a "
+                                             f"{self._nome_do_pavimento(f['final'])}", 6000)
+            planta.ativar_selecionar()
+
     def _ir_para_pavimento(self, pavimento_id: str) -> None:
         combo = self.barra_topo.pavimento
         i = combo.findData(pavimento_id)
@@ -4189,6 +4267,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("ferramentas.estilos_planta", self.editar_estilos_planta)   # 10/11/2026 05h11
         r.definir_acao("lajes.bordo", self.iniciar_bordo)
         r.definir_acao("lajes.escada", self.iniciar_escada)
+        r.definir_acao("pilares.inclinado", self.iniciar_pilar_inclinado)        # D-576
         from estructo_ui import enchimentos_planta as ench          # P.14: enchimentos das lajes
         r.definir_acao("lajes.enchimentos", lambda: ench.abrir_catalogo(self))
         r.definir_acao("lajes.distribuir_nervuras", lambda: ench.iniciar_distribuir(self))

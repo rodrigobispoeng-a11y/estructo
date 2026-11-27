@@ -115,6 +115,10 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
         raise ValueError(f"{pilar.nome}: lance sem esforços de ELU")
     cota_base = min(e.cota for e in es if e.estacao == "base")
     comprimento = max(e.cota for e in es if e.estacao == "topo") - cota_base
+    if getattr(pilar, "inclinado", False) and getattr(pilar, "estiramento", None):
+        # D-576: pilar inclinado; o comprimento do lance é o do eixo, ℓ = Δz · L/H (= Δz / cos α), e o de flambagem
+        # vem dele (NBR 6118, 15.6: ℓe pela distância entre os eixos dos elementos que vinculam o pilar)
+        comprimento *= pilar.estiramento[0]
     beta = max(pilar.flambagem_x, pilar.flambagem_y)              # D-304: hipótese conservadora (cabeçalho)
     pav = next((p for p in edificio.pavimentos if p.id == planta), None)
     if pav is None:

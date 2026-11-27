@@ -938,6 +938,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     (Bowles 9-3; D-620)
   - [ ] P.6j2 Associada centrada na resultante sem divisa (cargas muito diferentes)
   - [ ] P.6j3 Sapata corrida sob pilar-parede ou parede (carga linear)
+    - [x] P.6j3a Cálculo por metro (largura pela σadm, rigidez 22.6.1, flexão CEB-70, cortante, distribuição;
+      `fundacoes.sapatas.corrida`, oráculo manual)
+    - [ ] P.6j3b Elemento no modelo e lançamento (aguarda a escolha do Eng. Rodrigo: sob parede ou pilar-parede)
+    - [ ] P.6j3c Detalhe (seção transversal, planta de um trecho, croquis) e prancha
 - [ ] P.13 (regra do Eng. Rodrigo de 13/11/2026 14h22 Cuiabá, para o app todo) Central de avisos e erros: erro grave
   (consistência: laje sem apoio, viga solta, escada não apoiada) bloqueia o processamento global; erro e aviso vão para
   a Central depois do processamento. Contrato para as frentes em `docs/interface/CENTRAL-AVISOS.md`

@@ -6,11 +6,10 @@ adaptado ao número de pavimentos do edifício:
 - como no corte do TQS (26/11/2026): cada nível é uma linha, de baixo para cima a fundação, o térreo e os demais, com
   o nome logo acima dela; entre dois níveis, uma faixa com três vãos separados por pilares e a laje do de cima (a
   altura da faixa é o pé-direito do de cima, até o pavimento de baixo);
-- a faixa entre a fundação e o térreo é a base mais larga que o edifício (um vão a mais de cada lado), com o terreno
-  hachurado à esquerda no nível do térreo;
-- térreo, garagem e subsolo são mais largos que o tipo; só ático, barrilete e reservatório ficam
-  reduzidos ao vão central (pedido de 09/11/2026); a cobertura do topo é só a laje final, com o nome
-  acima;
+- a faixa da fundação é a base, no alinhamento dos pavimentos acima (27/11/2026 00h47: sem o avanço de antes), com
+  sapatas ou blocos sobre estacas centrados nos pilares e o solo contornando a parte enterrada;
+- térreo, garagem, subsolo e sobressolo na largura do tipo; ático, barrilete, casa de máquinas e reservatório
+  reduzidos ao vão central;
 - à esquerda, o nome de cada planta na primeira ocorrência; no vão central, a sigla de três letras do
   padrão de nomenclatura (TER, 01P, ATC...; 09/11/2026) e o número do andar (0 = o mais baixo); à direita, a linha de cotas com o pé-direito de cada andar e o
   nível de cada piso.
@@ -30,7 +29,7 @@ from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPaint
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
 from estructo.desenho.fonte_romans import largura_do_texto, tracos_do_texto
-from estructo.modelo import TIPOS_FUNDACAO, TIPOS_LARGOS, TIPOS_REDUZIDOS, Edificio, nome_automatico, siglas_das_ocorrencias
+from estructo.modelo import TIPOS_FUNDACAO, TIPOS_REDUZIDOS, Edificio, nome_automatico, siglas_das_ocorrencias
 from estructo.unidades import formatar_numero
 from estructo_ui.tema import CORES
 
@@ -41,21 +40,20 @@ ALTURA_LAJE = 0.40            # m, espessura desenhada da laje (a do modelo DXF)
 ALTURA_FUNDACAO_PADRAO = 1.0  # m, base desenhada quando o edifício não tem pavimento Fundação
 BASE_MINIMA = 16.0            # px, altura mínima da base (cabe o nome)
 ALTURA_TEXTO = 0.40           # m, altura das maiúsculas no desenho (proporção do corte do TQS: ~1/7 do pé-direito)
-# 26/11/2026 22h46: faixas largas só no térreo, nos subsolos (e em tudo abaixo do térreo) e no sobressolo
-TIPOS_LARGOS_CORTE = ("Subsolo", "Térreo", "Sobressolo")
 # 27/11/2026 00h08: a casa de máquinas também fica estreita (vão central), como o barrilete e o reservatório
 TIPOS_REDUZIDOS_CORTE = (*TIPOS_REDUZIDOS, "Casa de Máquinas")
 
 # Posições horizontais nas unidades do modelo DXF (cm de desenho). Edifício de 450 a 2250, com
-# pilares de 50 e três vãos; topo reduzido ao vão central; base de 0 a 2700.
+# pilares de 50 e três vãos; topo reduzido ao vão central. 27/11/2026 00h47: sem avanço abaixo do sobressolo; térreo,
+# subsolos e a base da fundação no mesmo alinhamento dos pavimentos acima.
 PILAR = 50.0
 COLUNAS = {
     "normal": (450.0, 900.0, 1750.0, 2200.0),
-    "largo": (225.0, 450.0, 900.0, 1750.0, 2200.0, 2425.0),
     "reduzido": (900.0, 1750.0),
-    "fundacao": (0.0, 450.0, 900.0, 1750.0, 2200.0, 2650.0),
+    "fundacao": (450.0, 900.0, 1750.0, 2200.0),
 }
-LIMITES = {"normal": (450.0, 2250.0), "largo": (225.0, 2475.0), "reduzido": (900.0, 1800.0), "fundacao": (0.0, 2700.0)}
+LIMITES = {"normal": (450.0, 2250.0), "reduzido": (900.0, 1800.0), "fundacao": (450.0, 2250.0)}
+B_ESQ, B_DIR = LIMITES["fundacao"]
 VAO_CENTRAL = (950.0, 1750.0)
 PILARES_DA_FUNDACAO = (475.0, 925.0, 1775.0, 2225.0)   # eixos dos pilares do edifício sobre a base
 X_NIVEIS = (2740.0, 3200.0)     # a linha vai pelo menos até aqui; passa do símbolo quando o valor é mais largo
@@ -116,9 +114,8 @@ class Geometria:
 
 
 def _formas(instancias, tipos: dict[str, str]) -> list[str]:
-    """Forma de cada ocorrência, de baixo para cima (pedido de 09/11/2026): a fundação é a base; o
-    térreo, a garagem e o subsolo são mais largos que o tipo; só o ático, o barrilete e o reservatório
-    ficam reduzidos ao vão central. Pedido de 21/11/2026: a cobertura do topo deixou de ser só a laje final (o nome
+    """Forma de cada ocorrência, de baixo para cima (pedido de 09/11/2026): a fundação é a base; o ático, o barrilete,
+    a casa de máquinas e o reservatório ficam reduzidos ao vão central; os outros, na largura do tipo (27/11/2026). Pedido de 21/11/2026: a cobertura do topo deixou de ser só a laje final (o nome
     acima dela era hachurado quando a cobertura estava em edição); é um andar como os outros, com o seu pé-direito."""
     n = len(instancias)
     formas = []
@@ -128,8 +125,6 @@ def _formas(instancias, tipos: dict[str, str]) -> list[str]:
             formas.append("fundacao")
         elif t in TIPOS_REDUZIDOS_CORTE:
             formas.append("reduzido")
-        elif t in TIPOS_LARGOS:
-            formas.append("largo")
         else:
             formas.append("normal")
     return formas
@@ -216,16 +211,14 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
         pe = 0.0 if k == 0 and not fundacao_sintetica else inst.pe_direito
         if k + 1 < n:                                # faixa acima do nível, com a laje do de cima
             de_cima = tipos.get(instancias[k + 1].pavimento_id, "Tipo")
-            # a faixa é do pavimento de cima (o pé-direito dele, 26/11/2026 22h46): larga só no térreo e abaixo dele
-            # (subsolos) e no sobressolo; reduzida ao vão central na cobertura, no barrilete, na casa de máquinas,
-            # no reservatório e no ático; nos outros, a largura do tipo
+            # a faixa é do pavimento de cima (o pé-direito dele, 26/11/2026 22h46): reduzida ao vão central na
+            # cobertura, no barrilete, na casa de máquinas, no reservatório e no ático; nos outros, a largura do tipo
+            # (27/11/2026 00h47: térreo, subsolos e sobressolo sem o avanço de antes)
             cota_cima = cotas[k + 1]
             if formas[k] == "fundacao":
                 forma = "fundacao"
             elif de_cima in TIPOS_REDUZIDOS_CORTE or de_cima == "Cobertura":
                 forma = "reduzido"
-            elif de_cima in TIPOS_LARGOS_CORTE or (cota_terreo is not None and cota_cima <= cota_terreo + 1e-9):
-                forma = "largo"
             else:
                 forma = "normal"
             y_piso, y_teto = y(inst.cota), y(cotas[k + 1])
@@ -245,9 +238,9 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
 
     # base mais larga: a faixa entre a fundação e o de cima ou, sem fundação, uma base de 1 m sob o mais baixo
     if fundacao_sintetica:
-        base = QRectF(x(0), y(c_base), x(2700) - x(0), y(baixo) - y(c_base))
+        base = QRectF(x(B_ESQ), y(c_base), x(B_DIR) - x(B_ESQ), y(baixo) - y(c_base))
     else:
-        base = QRectF(x(0), y(c_base), x(2700) - x(0), y(baixo) - y(c_base))
+        base = QRectF(x(B_ESQ), y(c_base), x(B_DIR) - x(B_ESQ), y(baixo) - y(c_base))
     # terreno à esquerda, no nível do térreo; sem térreo, no nível do subsolo mais alto ou no topo da base. Pedido de
     # 21/11/2026: o subsolo fica abaixo do terreno, então a hachura de solo desce ao lado dos subsolos até a base
     terreos = [a for a in andares if tipos.get(a.pavimento_id) == "Térreo"]
@@ -260,7 +253,7 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
         y_terreno = base.top()
     x_terreno = x(X_TERRENO[com_nomes])
     faixa = max(min(0.8 * escala_y, 24.0), 6.0)
-    x_face = x(LIMITES["largo"][0]) if subsolos else x(0)          # encostado na face do subsolo
+    x_face = x(B_ESQ)                                              # encostado na face dos subsolos e da base
     terreno = QRectF(x_terreno, y_terreno, x_face - x_terreno, max(faixa, base.top() - y_terreno))
     niveis = [Nivel(y(c), c) for c in cotas]
     # o solo vai até o fundo da faixa da fundação; as peças ficam acima dele, envolvidas pelo solo (27/11/2026 00h19)
@@ -270,13 +263,11 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
     pecas = _fundacao(edificio.fundacao, x, escala_x, base.bottom(), y_fundo - folga_solo, eixos)
     # solo contornando a parte enterrada: à esquerda (a faixa de sempre), por baixo da base e das peças e à direita,
     # com a mesma largura da esquerda sem passar da linha de cotas (pedido de 27/11/2026 00h19)
-    x_face_dir = x(LIMITES["largo"][1]) if subsolos else x(2700)
+    x_face_dir = x(B_DIR)
     x_solo_dir = min(x_face_dir + (x_face - x_terreno), x(X_COTA - 150))   # livre do pé-direito cotado
     y_solo = max(y_fundo, base.bottom() + faixa)
-    topo_base = min(base.top(), max(y_terreno, base.top()))
-    solo = (QPointF(x_terreno, y_terreno), QPointF(x_face, y_terreno), QPointF(x_face, topo_base),
-            QPointF(x(0), topo_base), QPointF(x(0), base.bottom()), QPointF(x(2700), base.bottom()),
-            QPointF(x(2700), topo_base), QPointF(x_face_dir, topo_base), QPointF(x_face_dir, y_terreno),
+    solo = (QPointF(x_terreno, y_terreno), QPointF(x_face, y_terreno), QPointF(x_face, base.bottom()),
+            QPointF(x_face_dir, base.bottom()), QPointF(x_face_dir, y_terreno),
             QPointF(x_solo_dir, y_terreno), QPointF(x_solo_dir, y_solo), QPointF(x_terreno, y_solo))
     return Geometria(andares, pecas, terreno, y_terreno, niveis, base, x, com_nomes, escala_y, solo,
                      (x_face_dir, x_solo_dir))
@@ -290,7 +281,7 @@ def _fundacao(tipo: str, x, escala_x: float, y_base: float, y_fundo: float,
     largura própria descendo dele."""
     folga = max(y_fundo - y_base, 6.0)
     if tipo == "Radier":                  # laje contínua sob toda a base
-        return [PecaFundacao("radier", QRectF(x(0.0), y_base, x(2700.0) - x(0.0), max(folga * 0.35, 4.0)))]
+        return [PecaFundacao("radier", QRectF(x(B_ESQ), y_base, x(B_DIR) - x(B_ESQ), max(folga * 0.35, 4.0)))]
     if tipo not in ("Sapatas", "Blocos sobre estacas"):
         return []
     pecas = []
@@ -299,25 +290,18 @@ def _fundacao(tipo: str, x, escala_x: float, y_base: float, y_fundo: float,
         cx = x(eixo)
         vizinhos = [abs(eixo - eixos[j]) for j in (k - 1, k + 1) if 0 <= j < len(eixos)]
         passo = min(vizinhos, default=900.0)
-        # pilar da ponta: a peça não passa da face da base (como a de divisa), com o centro deslocado para dentro
+        # peça centrada no pilar, também nas pontas (27/11/2026 00h47)
         meia_u = min(160.0 if tipo == "Sapatas" else 110.0, 0.45 * passo)
-        a_u, b_u = eixo - meia_u, eixo + meia_u
-        if a_u < 0.0:
-            a_u, b_u = 0.0, 2 * meia_u
-        elif b_u > 2700.0:
-            a_u, b_u = 2700.0 - 2 * meia_u, 2700.0
-        esq, dir_ = x(a_u), x(b_u)
+        esq, dir_ = x(eixo - meia_u), x(eixo + meia_u)
         if tipo == "Sapatas":             # sapata: rodapé reto e faces inclinadas até o colarinho (5 cm além do pilar)
             colar = (PILAR / 2 + 5) * escala_x
-            c_esq, c_dir = max(cx - colar, esq), min(cx + colar, dir_)   # na ponta, a face de fora fica a prumo
+            c_esq, c_dir = cx - colar, cx + colar
             altura = max(folga * 0.6, 5.0)
             rodape = altura * 0.35
             fundo = y_base + altura
             contorno = (QPointF(c_esq, y_base), QPointF(c_dir, y_base), QPointF(dir_, fundo - rodape),
                         QPointF(dir_, fundo), QPointF(esq, fundo), QPointF(esq, fundo - rodape))
-            pecas.append(PecaFundacao("sapata", QRectF(esq, y_base, dir_ - esq, altura),
-                                      tuple(dict.fromkeys((q.x(), q.y()) for q in contorno)) and
-                                      tuple(QPointF(*q) for q in dict.fromkeys((q.x(), q.y()) for q in contorno))))
+            pecas.append(PecaFundacao("sapata", QRectF(esq, y_base, dir_ - esq, altura), contorno))
         else:                             # bloco sobre duas estacas
             bloco = QRectF(esq, y_base, dir_ - esq, max(folga * 0.25, 3.0))
             pecas.append(PecaFundacao("bloco", bloco))

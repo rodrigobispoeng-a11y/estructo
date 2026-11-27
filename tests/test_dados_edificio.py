@@ -275,7 +275,8 @@ def test_corte_esquematico_segue_o_modelo_dxf():
     assert [a.numero for a in g.andares] == list(range(22))
     base, terreo = g.andares[0].retangulo, g.andares[1].retangulo
     tipo, atico, cobertura = g.andares[5].retangulo, g.andares[19].retangulo, g.andares[21].retangulo
-    assert base.left() < terreo.left() and base.right() > terreo.right()          # base mais larga
+    # 27/11/2026 00h47: a base no mesmo alinhamento dos pavimentos acima (sem o avanço)
+    assert base.left() == pytest.approx(terreo.left()) and base.right() == pytest.approx(terreo.right())
     assert terreo.width() == pytest.approx(tipo.width()) and terreo.center().x() == pytest.approx(tipo.center().x())
     # topo reduzido ao vão central: metade da largura do edifício (900 a 1800 de 450 a 2250 no DXF)
     assert atico.width() == pytest.approx(tipo.width() / 2) and atico.center().x() == pytest.approx(tipo.center().x())
@@ -285,13 +286,13 @@ def test_corte_esquematico_segue_o_modelo_dxf():
     assert len(g.niveis) == 22 and g.niveis[-1].cota == pytest.approx(61.85)
     # a base é a faixa entre a fundação (a linha mais baixa) e o térreo
     assert base.bottom() == pytest.approx(g.niveis[0].y) and base.top() == pytest.approx(terreo.bottom())
-    assert len(g.andares[5].pilares) == 4 and len(g.andares[19].pilares) == 2 and len(g.andares[0].pilares) == 6
+    assert len(g.andares[5].pilares) == 4 and len(g.andares[19].pilares) == 2 and len(g.andares[0].pilares) == 4
     assert len(g.andares[1].pilares) == 4              # 22h46: acima do térreo (lazer), a largura do tipo
     # nome da planta só na primeira ocorrência
     assert [a.planta for a in g.andares[3:6]] == ["Tipo", "", ""]
-    # sem pavimento Fundação: a base continua desenhada, mais larga, sob o piso mais baixo
+    # sem pavimento Fundação: a base continua desenhada sob o piso mais baixo, no mesmo alinhamento
     g2 = geometria(_torre(), 320, 600, None)
-    assert g2.base is not None and g2.base.width() > g2.andares[0].retangulo.width()
+    assert g2.base is not None and g2.base.width() == pytest.approx(g2.andares[0].retangulo.width())
     # o nível mais alto, só a linha, com a largura da faixa de baixo
     assert g2.andares[-1].forma == "cobertura"
     assert g2.andares[-1].retangulo.width() == pytest.approx(g2.andares[-2].retangulo.width())
@@ -539,7 +540,8 @@ def test_subsolo_abaixo_do_terreno_e_sobressolo():
     assert siglas_das_ocorrencias([p.tipo for p in e.pavimentos for _ in range(p.repeticoes)]) == [
         "FUN", "2SS", "1SS", "TER", "1SB", "2SB", "01P", "02P", "COB"]
     g = geometria(e, 520, 900, None)
-    assert [a.forma for a in g.andares][1:6] == ["largo"] * 4 + ["normal"]     # até o sobressolo 2; o tipo, não
+    # 27/11/2026 00h47: sem o avanço; subsolos, térreo e sobressolos no alinhamento do tipo
+    assert [a.forma for a in g.andares][1:6] == ["normal"] * 5
     sub2, terreo = g.andares[1].retangulo, g.andares[3].retangulo
     assert g.y_terreno == pytest.approx(terreo.bottom())              # 26/11/2026: no nível do térreo
     assert g.terreno.bottom() == pytest.approx(sub2.bottom()) and g.terreno.right() == pytest.approx(sub2.left())

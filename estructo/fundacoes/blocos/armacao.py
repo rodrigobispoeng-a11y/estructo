@@ -151,6 +151,29 @@ class EstriboArranque:
 
 
 @dataclass(frozen=True)
+class TiranteSuperior:
+    """Q.9c1 (D-668): tirante superior da treliça B3 numa direção das barras (x ou y). `as_cm2`: a maior soma, num
+    corte perpendicular à direção, das componentes das áreas dos tirantes superiores tracionados que o atravessam
+    (As = T/fyd), como `secoes_uniformes`; `faixa`: largura (m) em que as barras da malha superior contam para ele, a
+    menor dimensão, perpendicular à direção, das seções (pilar ou estaca) em que esses tirantes chegam (hipótese
+    conservadora da D-668: só as barras sobre o pilar)."""
+    direcao: str
+    as_cm2: float
+    faixa: float
+
+
+def as_superior_total(nec: "Necessidades", d: str, largura_cm: float) -> float:
+    """cm², total na largura `largura_cm` da armadura superior de barras paralelas a `d`: a do bloco flexível (Q.7) e
+    a do tirante superior (Q.9c1, D-668), esta com a mesma taxa por metro na largura toda que a faixa precisa:
+    As·largura/faixa (nunca menos que As)."""
+    base = nec.as_superior_x if d == "x" else nec.as_superior_y
+    for t in nec.superiores:
+        if t.direcao == d and t.as_cm2 > 0:
+            base = max(base, t.as_cm2 * max(1.0, largura_cm / (100.0 * t.faixa)))
+    return base
+
+
+@dataclass(frozen=True)
 class Necessidades:
     as_dist_x: float = 0.0              # cm², malha inferior de barras paralelas a x (total na largura)
     as_dist_y: float = 0.0
@@ -165,6 +188,13 @@ class Necessidades:
     avisos: tuple[str, ...] = ()
     # D-481: os tirantes por linha de estacas em qualquer direção (blocos de contorno não retangular)
     lados: tuple[Lado, ...] = ()
+    # Q.7 (D-650): cm², armadura superior pelo momento negativo do bloco flexível (barras paralelas a x / a y, total na
+    # largura); no bloco maior vai no ∩ de cima da gaiola
+    as_superior_x: float = 0.0
+    as_superior_y: float = 0.0
+    flexivel: bool = False              # Q.7: armação pelo bloco flexível (malha uniforme no fundo, D-650)
+    # Q.9c1 (D-668): tirantes superiores tracionados da treliça, por direção das barras (`TiranteSuperior`)
+    superiores: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -251,6 +281,7 @@ def necessidades(res, arranque: Arranque | None = None, estribos: EstriboArranqu
     dist_x = dist_y = face = uni_x = uni_y = 0.0
     linhas: dict[tuple[str, float], float] = {}
     lados: dict[tuple, Lado] = {}
+    sups: dict[tuple, TiranteSuperior] = {}
     avisos: set[str] = set()
     for c in res.combinacoes:
         if c.complementares.suspensao_exigida:
@@ -258,8 +289,12 @@ def necessidades(res, arranque: Arranque | None = None, estribos: EstriboArranqu
         dist_x = max(dist_x, 1e4 * c.complementares.as_dist_x)
         dist_y = max(dist_y, 1e4 * c.complementares.as_dist_y)
         face = max(face, 1e4 * c.complementares.pele.as_face)
+        for t in tirantes_superiores(c.trelica, getattr(res, "bloco", None)):
+            k = (t.direcao,)
+            if k not in sups or t.as_cm2 > sups[k].as_cm2 or (t.as_cm2 == sups[k].as_cm2 and t.faixa < sups[k].faixa):
+                sups[k] = t
         for b in c.trelica.barras:
-            if b.forca > 0 and 1e4 * b.as_nec >= MIN_AS and b.barra.tipo in ("superior", "suspensao", "arranque"):
+            if b.forca > 0 and 1e4 * b.as_nec >= MIN_AS and b.barra.tipo in ("suspensao", "arranque"):
                 raise ForaDoDominio(f"tirante {b.barra.tipo} tracionado na combinação {c.combinacao}: o detalhe "
                                     "automático ainda não arma esse tirante (Q.9c)")
         for chave, a in linhas_tirantes(c.trelica).items():
@@ -270,8 +305,11 @@ def necessidades(res, arranque: Arranque | None = None, estribos: EstriboArranqu
             if chave not in lados or lado.as_cm2 > lados[chave].as_cm2:
                 lados[chave] = lado
     faixas = tuple(Faixa(d, p, a) for (d, p), a in sorted(linhas.items()))
+    if sups:
+        avisos.add("tirante superior armado pela malha superior com a taxa da faixa sobre o pilar na largura toda "
+                   "(hipótese conservadora, D-668)")
     return Necessidades(dist_x, dist_y, faixas, face, uni_x, uni_y, arranque, estribos, tuple(sorted(avisos)),
-                        tuple(lados[k] for k in sorted(lados)))
+                        tuple(lados[k] for k in sorted(lados)), superiores=tuple(sups[k] for k in sorted(sups)))
 
 
 def lados_tirantes(trelica) -> dict[tuple, Lado]:
@@ -309,10 +347,15 @@ def secoes_uniformes(trelica) -> tuple[float, float]:
     das áreas dos tirantes inferiores tracionados (As = T/fyd, B3) que atravessam um corte perpendicular a ela, os
     cortes no meio entre as coordenadas distintas dos nós (equilíbrio da seção da treliça de Blévot; Fusco, Técnica de
     armar as estruturas de concreto, 1995, cap. 13: a armadura do tirante pode ser distribuída na largura do bloco)."""
+    return _secoes(trelica, "tirante")
+
+
+def _secoes(trelica, tipo: str) -> tuple[float, float]:
+    """A maior soma por corte de `secoes_uniformes`, para as barras de aço do `tipo` da treliça."""
     nos = trelica.modelo.nos
     tir = []
     for b in trelica.barras:
-        if b.barra.tipo != "tirante" or b.forca <= 0 or 1e4 * b.as_nec < MIN_AS:
+        if b.barra.tipo != tipo or b.forca <= 0 or 1e4 * b.as_nec < MIN_AS:
             continue
         (xi, yi, _), (xj, yj, _) = nos[b.barra.i].xyz, nos[b.barra.j].xyz
         comp = math.hypot(xj - xi, yj - yi)
@@ -330,6 +373,32 @@ def secoes_uniformes(trelica) -> tuple[float, float]:
             melhor = max(melhor, soma)
         res.append(melhor)
     return res[0], res[1]
+
+
+def tirantes_superiores(trelica, bloco: Bloco) -> tuple[TiranteSuperior, ...]:
+    """Q.9c1 (D-668): os tirantes superiores tracionados da treliça por direção das barras: a maior soma por corte
+    (`_secoes`, As = T/fyd) e a faixa, a menor largura perpendicular das seções em que eles chegam (pilar: extensão do
+    contorno; estaca: diâmetro)."""
+    nos = trelica.modelo.nos
+    usadas = [b for b in trelica.barras if b.barra.tipo == "superior" and b.forca > 0 and 1e4 * b.as_nec >= MIN_AS]
+    if not usadas:
+        return ()
+    pilares = {p.id: p for p in bloco.pilares}
+    estacas = {e.id: e for e in bloco.estacas}
+    def largura(dono, k):                       # k = 1: perpendicular a x (extensão em y); k = 0: em x
+        if dono in pilares:
+            pts = pilares[dono].contorno()
+            return max(p[k] for p in pts) - min(p[k] for p in pts)
+        return estacas[dono].diametro
+    ax, ay = _secoes(trelica, "superior")
+    saida = []
+    for d, a_s, k, comp in (("x", ax, 1, 0), ("y", ay, 0, 1)):
+        if a_s < MIN_AS:
+            continue
+        donos = {nos[i].dono for b in usadas for i in (b.barra.i, b.barra.j)
+                 if abs(nos[b.barra.j].xyz[comp] - nos[b.barra.i].xyz[comp]) > 1e-9}
+        saida.append(TiranteSuperior(d, a_s, min(largura(o, k) for o in donos)))
+    return tuple(saida)
 
 
 def em_grade(bloco: Bloco) -> bool:
@@ -522,7 +591,8 @@ def armar(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> Ar
                                                       + py / 10.0))
                     borda_2 = (ly - reto_y_cm) / 2.0 + py / 10.0 + _pino(py, par.aco) / 2.0
                     largura_n = min(largura_n, ly - 2 * borda_2)
-            sup[d] = _malha(nec.as_face * largura / 100.0, largura_n, par, phi_min, par.s_max_superior, folga)
+            sup[d] = _malha(max(nec.as_face * largura / 100.0, as_superior_total(nec, d, largura)), largura_n, par,
+                            phi_min, par.s_max_superior, folga)
             if sup[d][0] <= phi_min + 1e-9 or not folga:
                 break
             phi_min = sup[d][0]          # a bitola subiu: refaz a folga ah com ela
@@ -643,8 +713,9 @@ def armar_duas_estacas(bloco: Bloco, nec: Necessidades, par: Parametros = Parame
         return _meio_para_cima(2 * (a + b) + 2 * g)
 
     # estribos verticais: armadura das faces (cm²/m) em cada ramo, ao longo de lx − 2c
-    phi_e, s_e, n_e = _malha(nec.as_face * (lx - 2 * c) / 100.0, lx - 2 * c, par, par.bitola_min_superior,
-                             S_ESTRIBO_DUAS)
+    # Q.9c1 (D-668): o ramo de cima dos estribos (barras em y) leva também o tirante superior em y
+    phi_e, s_e, n_e = _malha(max(nec.as_face * (lx - 2 * c) / 100.0, as_superior_total(nec, "y", lx - 2 * c)),
+                             lx - 2 * c, par, par.bitola_min_superior, S_ESTRIBO_DUAS)
     b_e = _meio_para_cima(ly - 2 * c - 2 * phi_p / 10.0 - 2 * phi_e / 10.0)
     h_e = _meio_para_cima(h - emb - 2 * c)
     # tirante: a maior área da linha das estacas, na largura livre dentro do estribo
@@ -657,7 +728,8 @@ def armar_duas_estacas(bloco: Bloco, nec: Necessidades, par: Parametros = Parame
     perna_t = _meio_para_cima(h - emb - c - FOLGA_TIRANTE - phi_t / 10.0)
     # superior: armadura das faces na largura do estribo
     largura_s = ly - 2 * c
-    phi_s, s_s, n_s = _malha(nec.as_face * largura_s / 100.0, largura_s, par, par.bitola_min_superior, S_SUPERIOR_DUAS)
+    phi_s, s_s, n_s = _malha(max(nec.as_face * largura_s / 100.0, as_superior_total(nec, "x", largura_s)), largura_s,
+                             par, par.bitola_min_superior, S_SUPERIOR_DUAS)
     reto_s = int(math.ceil(lx - 2 * c - 2 * phi_p / 10.0 - phi_s / 10.0 - 1e-6))
     perna_s = _meio_para_cima(perna_minima_gancho(phi_s, par.aco))
     pecas = [
@@ -784,7 +856,10 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros(),
         # direções (Nakajima, Martins e Martins, Manual de boas práticas: montagem das armaduras, 2025, cap. 4)
         dist = max(nec.as_dist_x, nec.as_dist_y)
         uni = max(nec.as_uniforme_x, nec.as_uniforme_y)
-        nec = replace(nec, as_dist_x=dist, as_dist_y=dist, as_uniforme_x=uni, as_uniforme_y=uni)
+        sup = max(nec.as_superior_x, nec.as_superior_y)
+        nec = replace(nec, as_dist_x=dist, as_dist_y=dist, as_uniforme_x=uni, as_uniforme_y=uni, as_superior_x=sup,
+                      as_superior_y=sup, superiores=tuple(TiranteSuperior(dd, t.as_cm2, t.faixa)
+                                                          for t in nec.superiores for dd in ("x", "y")))
     # pele: pares de U como `armar`, mas com a face de fora no cobrimento, sem a folga do modelo Fun_4_4 (o N1 do B10:
     # reto 390 − 2·3 = 384, pernas (240 − 2·3 + 40·1,25)/2 = 142)
     altura_pele = h - emb - c
@@ -800,10 +875,13 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros(),
     def _gaiola(d, largura_):
         """(φ, s, n) da gaiola: com tirantes ela é a distribuição inferior; com a malha uniforme (D-437), construtiva,
         com a bitola e o espaçamento da pele."""
+        sup = as_superior_total(nec, d, largura_)   # Q.7: momento negativo do flexível; Q.9c1: tirante superior
         if uniforme:
+            if sup > nec.as_face * largura_ / 100.0:
+                return _malha(sup, largura_, par, par.bitola_min_superior, par.s_max_superior)
             return _malha(max(nec.as_face * largura_ / 100.0, MIN_AS), largura_, par, par.bitola_min_pele,
                           par.s_max_pele)
-        as_g = max(nec.as_dist_x if d == "x" else nec.as_dist_y, nec.as_face * largura_ / 100.0, MIN_AS)
+        as_g = max(nec.as_dist_x if d == "x" else nec.as_dist_y, nec.as_face * largura_ / 100.0, sup, MIN_AS)
         return _malha(as_g, largura_, par, par.bitola_min_inferior, par.s_max_inferior)
     for d in ("x", "y"):
         comp_, larg_ = (ly, lx) if d == "x" else (lx, ly)
@@ -968,7 +1046,7 @@ def armar_bloco(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros())
         return armar_poligonal(bloco, nec, par)
     if em_linha_x(bloco) and all(f.direcao == "x" for f in nec.faixas):
         return armar_duas_estacas(bloco, nec, par)
-    if len(bloco.estacas) >= ESTACAS_BLOCO_MAIOR_B10 and _e_retangulo(bloco) and not em_grade(bloco):
+    if len(bloco.estacas) >= ESTACAS_BLOCO_MAIOR_B10 and _e_retangulo(bloco) and (nec.flexivel or not em_grade(bloco)):
         return armar_maior(bloco, nec, par, uniforme=True)       # D-437: fora de grade, malha uniforme
     if len(bloco.estacas) >= ESTACAS_BLOCO_MAIOR_B10 and _e_retangulo(bloco) \
             and all(f.direcao in ("x", "y") for f in nec.faixas):

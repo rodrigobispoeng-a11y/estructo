@@ -1,0 +1,146 @@
+"""P.6h4 [validação]: a mesma cortina lançada no Estructo e digitada no MuroCalc (projeto inicial do app,
+`trocar_tipologia` para CORTINA sem pré-dimensionamento, os mesmos dados de solo e cortina, o resto nos padrões do app).
+
+Uso: python tools/comparar_cortina_murocalc.py <pasta do repositório murocalc> <saída.json>
+Imprime, por caso e trecho, os valores dos dois e as entradas do trecho que diferem; os números do MuroCalc são os
+oráculos de `tests/test_cortina_p6h4.py`. O MuroCalc só é lido (nunca editado).
+"""
+import copy
+import json
+import math
+import sys
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(RAIZ), sys.argv[1]]
+from murocalc import project as MP
+from murocalc.secao import trocar_tipologia
+from murocalc.cortina import armadura_auto as MAA, verificacao as MV, detalhamento as MD
+from estructo.fundacoes.cortinas import dimensionamento as dc
+from estructo.modelo import Edificio, Pavimento, Projeto
+from estructo.modelo import cortinas as ct
+
+CASOS = {
+ "C1 justaposta D60 H6 (Murthy 20.1)": dict(tipologia="Justaposta", diametro=0.60, espacamento=0.60, altura_escavacao=6.0,
+                                         gama=17.0, phi=30.0, coesao=0.0, sobrecarga=0.0, metodo="Rankine"),
+ "C2 espaçada D60 s1,20 H4 q10": dict(tipologia="Espaçada", diametro=0.60, espacamento=1.20, altura_escavacao=4.0,
+                                   gama=18.0, phi=30.0, coesao=0.0, sobrecarga=10.0, metodo="Rankine"),
+ "C3 justaposta D50 H3 c10 q20 Coulomb": dict(tipologia="Justaposta", diametro=0.50, espacamento=0.50, altura_escavacao=3.0,
+                                         gama=19.0, phi=28.0, coesao=10.0, sobrecarga=20.0, metodo="Coulomb"),
+ "C4 espaçada D80 s1,50 H5 φ32": dict(tipologia="Espaçada", diametro=0.80, espacamento=1.50, altura_escavacao=5.0,
+                                    gama=18.0, phi=32.0, coesao=5.0, sobrecarga=10.0, metodo="Rankine"),
+ "C5 espaçada D70 s1,40 H4,5, dois trechos": dict(tipologia="Espaçada", diametro=0.70, espacamento=1.40, altura_escavacao=4.5,
+                                              gama=18.0, phi=30.0, coesao=0.0, sobrecarga=15.0, metodo="Rankine",
+                                              pontos=[(0.0, 0.0), (8.0, 0.0), (8.0, 5.0)]),
+}
+
+def estructo(d):
+    """A cortina lançada no Estructo (largura da viga pela `largura_viga_inicial`, como no lançamento)."""
+    ed = Edificio("Cortina", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação")])
+    proj = Projeto(edificios=[ed])
+    k = dict(d); k["phi"] = math.radians(k["phi"])
+    gsat = k.pop("gama_sat", None)
+    c = ct.CortinaEstacas(nome="CE1", id="CE1", pontos=k.pop("pontos", [(0.0, 0.0), (6.0, 0.0)]), integrado=False,
+                          largura_viga=ct.largura_viga_inicial(k["diametro"], k.get("diametro_primaria")), **k)
+    if gsat is not None:
+        c.gama_sat = gsat
+    ed.pavimentos[0].cortinas.append(c)
+    r = dc.dimensionar_cortina(ed, c, proj)
+    assert r.erro is None, r.erro
+    return r
+
+def murocalc(d, r_est):
+    """O engenheiro no MuroCalc: projeto inicial, alinhamento da cortina, trecho → CORTINA (pré-dimensionamento desligado,
+    os campos digitados), solo e cortina com os mesmos dados; resto nos padrões do app."""
+    pts = d.get("pontos", [(0.0, 0.0), (6.0, 0.0)])
+    p = MP.projeto_inicial()
+    base = p["segments"][0]
+    p["alignment"] = dict(vertices=[dict(x=x, y=y) for x, y in pts], closed=False)
+    segs = []
+    H = d["altura_escavacao"]
+    for i in range(len(pts) - 1):
+        s = copy.deepcopy(base); s["name"] = f"T{i+1}"
+        trocar_tipologia(s, "CORTINA", predimensionar_cortina=False)
+        s["base_level"] = -H
+        s["section"]["wall_height"] = H
+        s["soil"].update(h_soil=H, gamma=d["gama"], phi=d["phi"], c=d["coesao"], q=d["sobrecarga"], beta=0.0,
+                         water_level=None, layers=[])
+        if d.get("nivel_agua") is not None:
+            s["soil"]["gamma_sat"] = d["gama_sat"]
+            s["cortina"]["na_contido"] = d["nivel_agua"]
+        s["criteria"]["method"] = d["metodo"]
+        c = s["cortina"]
+        c.update(tipo={"Espaçada": "ESPACADA", "Justaposta": "JUSTAPOSTA", "Secante": "SECANTE"}[d["tipologia"]],
+                 D=d["diametro"], D_primaria=d.get("diametro_primaria"),
+                 s=d["espacamento"], H=H)
+        c["viga"].update(b=round(max(d["diametro"], d.get("diametro_primaria") or 0.0) + 0.20, 9))
+        c["armadura"]["automatica"] = True
+        segs.append(s)
+    p["segments"] = segs
+    p = MP.validate(p)
+    p = MAA.aplicar_automatica(p)
+    out = []
+    for i in range(len(segs)):
+        a = MV.analisar_cortina(p, i)
+        a["resumo"]["status"] = a["resumo"].get("status")
+        out.append((a["resumo"], p["segments"][i]["cortina"]["armadura"], p))
+    return out
+
+CASOS["C6 justaposta D60 H5 com NA a −2,00"] = dict(tipologia="Justaposta", diametro=0.60, espacamento=0.60,
+    altura_escavacao=5.0, gama=18.0, phi=30.0, coesao=0.0, sobrecarga=10.0, metodo="Rankine", nivel_agua=-2.0,
+    gama_sat=20.0)
+
+CASOS["C7 secante D60/Dp60 s0,45 H4 q10"] = dict(tipologia="Secante", diametro=0.60, espacamento=0.45,
+    altura_escavacao=4.0, gama=18.0, phi=30.0, coesao=0.0, sobrecarga=10.0, metodo="Rankine")
+CASOS["C8 secante D60/Dp80 s0,60 H5"] = dict(tipologia="Secante", diametro=0.60, diametro_primaria=0.80,
+    espacamento=0.60, altura_escavacao=5.0, gama=18.0, phi=30.0, coesao=0.0, sobrecarga=10.0, metodo="Rankine")
+
+CHAVES = ["n_estacas", "n_armadas", "s", "ficha", "comprimento", "Md", "Vd", "Mk", "Vk", "desloc_topo", "delta_topo", "z_pe"]
+
+def resumo(res, arm):
+    v = {k: res.get(k) for k in CHAVES if k in res}
+    dz = res.get("deslocamento") or {}
+    v["desloc_topo"] = dz.get("delta"); v["desloc_estado"] = dz.get("estado"); v["status"] = res.get("status")
+    v["armadura"] = f"{arm['n']} ø{arm['diameter']:g} + espiral ø{arm['espiral']['diameter']:g} c/{arm['espiral']['passo']*100:g}"
+    return v
+
+def diferencas_de_entrada(pe, pm):
+    """Chaves do trecho que diferem entre o projeto que o Estructo monta e o digitado no MuroCalc."""
+    dif = []
+    def rec(a, b, cam):
+        if isinstance(a, dict) and isinstance(b, dict):
+            for k in sorted(set(a) | set(b)):
+                rec(a.get(k), b.get(k), cam + [str(k)])
+        elif isinstance(a, float) or isinstance(b, float):
+            try:
+                if abs(float(a) - float(b)) > 1e-9: dif.append((".".join(cam), a, b))
+            except TypeError:
+                dif.append((".".join(cam), a, b))
+        elif a != b:
+            dif.append((".".join(cam), a, b))
+    rec(pe, pm, [])
+    return dif
+
+saida = {}
+for nome, d in CASOS.items():
+    r = estructo(d)
+    m = murocalc(d, r)
+    linhas = []
+    for t, (res_m, arm_m, pm) in zip(r.trechos, m):
+        ve = resumo(t.analise["resumo"], t.armadura)
+        vm = resumo(res_m, arm_m)
+        linhas.append(dict(trecho=t.nome, estructo=ve, murocalc=vm))
+    i0 = 0
+    dif = diferencas_de_entrada(r.projeto_app["segments"][i0], m[0][2]["segments"][i0])
+    dif = [x for x in dif if not x[0].startswith(("section.", "reinforcement.", "foundation", "armadura_auto", "drainage"))]
+    saida[nome] = dict(trechos=linhas, entradas_diferentes=[list(map(str, x)) for x in dif])
+json.dump(saida, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False, indent=1, default=str)
+for nome, v in saida.items():
+    print("==", nome)
+    for l in v["trechos"]:
+        for k in l["estructo"]:
+            a, b = l["estructo"][k], l["murocalc"].get(k)
+            ok = (a == b) if not isinstance(a, float) else (b is not None and abs(a - b) <= 1e-6 * max(1, abs(a)))
+            print(f"  {l['trecho']} {k:12s} E={a!s:40.40s} M={b!s:40.40s} {'ok' if ok else 'DIFERE'}")
+    for x in v["entradas_diferentes"]:
+        print("  entrada:", x)

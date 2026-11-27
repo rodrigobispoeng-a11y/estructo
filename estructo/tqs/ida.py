@@ -1,0 +1,201 @@
+"""T.11b: pacote de ida Estructo → TQS. Sem Qt e sem o pacote `TQS`.
+
+O edifício do Estructo vira um dicionário neutro (gravado em JSON) que o script de montagem
+(`tools/tqs_ponte/montar_no_tqs.py`, T.11c) lê no Python de 32 bits da ponte do escritório e lança no Modelador
+Estrutural pelo pacote `TQS` (`docs/inventario/TQS-PONTE-PYTHON.md`). Esta fatia não grava nada no TQS.
+
+Regras (T.11a; dúvidas D-656 a D-658):
+- Unidades do Modelador do TQS na borda: coordenadas, seções, rebaixos e trechos em cm; pé-direito em m (como o
+  `TQSBuild.FloorsPlan.CreateAbove`); forças em tf, momentos em tf·m, cargas lineares em tf/m e por área em tf/m²,
+  com 1 tf = 9,80665 kN (D-17, `estructo.unidades.KN_POR_TF`); ângulos em graus.
+- Plantas de baixo para cima, com o pé-direito até a de baixo (convenção do TQS e do Estructo desde 26/11/2026) e as
+  repetições do pavimento tipo. Classe do piso (`ICLxxx` do TQSBuild) pelo tipo do pavimento (tabela `CLASSES`).
+- Pilar: seção do lance na planta a que ele chega (D-590, a mesma convenção do TQS); retangular e circular pelo centro,
+  b, h e ângulo; as outras formas pelo polígono, com aviso (o lançamento delas fica para depois da sonda, D-657).
+- Viga: eixo pelo centroide da seção (`solidos.eixo_no_centroide`), para não depender da convenção de sinal da
+  excentricidade do TQS; viga inclinada (rampa) sai com aviso.
+- Laje: ponto interno (o `CreateSlab` do TQS acha o contorno pelas vigas e pilares em volta) e o contorno, para os
+  contornos auxiliares onde não houver viga; carga por área da laje inteira somada por caso; carga numa região e
+  carga linear sobre a laje (parede) saem como cargas da planta.
+- Casos: o permanente e o variável padrão viram «G» e «Q»; os do usuário levam o nome e a natureza.
+- Fundações (blocos, sapatas), muros, cortinas, escadas e demais elementos: fora desta fatia, com aviso contado.
+"""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+from estructo.geometria import poligonos as pg
+from estructo.geometria import solidos
+from estructo.modelo.casos_carga import caso_da_carga, padrao
+from estructo.modelo.elementos import NATUREZAS_CARGA
+from estructo.unidades import KN_POR_TF
+
+FORMATO = "estructo-ida-tqs"
+VERSAO = 1
+CM = 100.0          # cm por m
+
+# ICLxxx do TQSBuild (1 Fundação, 2 Subsolo, 3 Térreo, 4 Mezanino, 6 Primeiro, 7 Tipo, 8 Cobertura, 9 Ático);
+# Garagem como Subsolo, Sobressolo como Primeiro, Penthouse e Outro como Tipo, Barrilete, Casa de Máquinas e
+# Reservatório como Ático: hipótese (D-658), o TQS só usa a classe para títulos e critérios por classe
+CLASSES = {"Fundação": 1, "Subsolo": 2, "Garagem": 2, "Térreo": 3, "Mezanino": 4, "Sobressolo": 6, "Primeiro": 6,
+           "Tipo": 7, "Penthouse": 7, "Outro": 7, "Cobertura": 8, "Ático": 9, "Barrilete": 9, "Casa de Máquinas": 9,
+           "Reservatório": 9}
+CLASSE_PADRAO = 7
+
+UNIDADES = {"coordenada": "cm", "secao": "cm", "pe_direito": "m", "forca": "tf", "momento": "tf·m",
+            "carga_linear": "tf/m", "carga_area": "tf/m²", "angulo": "°", "fck": "MPa"}
+
+FORA_DA_FATIA = ("blocos", "sapatas", "vigas_alavanca", "muros", "cortinas", "escadas", "cargas_cobertura",
+                 "impactos_pilar", "cargas_reservatorio", "aberturas", "furos_viga")
+
+
+def _cm(v: float) -> float:
+    return round(float(v) * CM, 4)
+
+
+def _xy(p) -> list[float]:
+    return [_cm(p[0]), _cm(p[1])]
+
+
+def _tf(v: float) -> float:
+    return round(float(v) / KN_POR_TF, 6)
+
+
+def nome_do_caso(edificio, carga) -> str:
+    """«G», «Q» ou o nome do caso do usuário (D-460); id desconhecido cai no padrão da natureza."""
+    caso = caso_da_carga(edificio, carga)
+    if not caso.id:
+        return "G" if caso.natureza == NATUREZAS_CARGA[0] else "Q"
+    return caso.nome
+
+
+class _Parcela:
+    """Parcela de uma carga pontual (D-462) no formato que `caso_da_carga` lê."""
+    def __init__(self, caso: str, natureza: str):
+        self.caso, self.natureza = caso, natureza
+
+
+def ponto_interno(poligono) -> tuple[float, float]:
+    """Ponto no interior do polígono simples: o centroide quando ele cai dentro; senão, o meio do maior intervalo
+    interno de uma horizontal (meia altura, depois quartos e oitavos)."""
+    pts = [tuple(map(float, p)) for p in poligono]
+    c = pg.centroide(pts)
+    if pg.ponto_no_poligono(c, pts) == pg.DENTRO:
+        return c
+    ys = [p[1] for p in pts]
+    y0, y1 = min(ys), max(ys)
+    for frac in (0.5, 0.25, 0.75, 0.125, 0.375, 0.625, 0.875):
+        y = y0 + frac * (y1 - y0)
+        xs = sorted(x1 + (y - a) * (x2 - x1) / (b - a)
+                    for (x1, a), (x2, b) in zip(pts, pts[1:] + pts[:1]) if (a > y) != (b > y))
+        pares = [(xs[k], xs[k + 1]) for k in range(0, len(xs) - 1, 2)]
+        if pares:
+            xa, xb = max(pares, key=lambda par: par[1] - par[0])
+            p = ((xa + xb) / 2, y)
+            if pg.ponto_no_poligono(p, pts) == pg.DENTRO:
+                return p
+    raise ValueError("polígono sem interior")
+
+
+def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
+    vigas = []
+    for v in pav.vigas:
+        eixo = solidos.eixo_no_centroide(v.pontos, v.b, v.alinhamento, v.excentricidade)
+        if v.dfs_fim is not None:
+            avisos.append(f"{pav.nome}, {v.nome}: viga inclinada sai horizontal, com o DFS do início")
+        cargas = []
+        for c in v.cargas:
+            cargas.append({"caso": nome_do_caso(edificio, c), "valor": _tf(c.valor),
+                           "trecho": None if c.trecho is None else [_cm(c.trecho[0]), _cm(c.trecho[1])]})
+        vigas.append({"nome": v.nome, "pontos": [_xy(p) for p in eixo], "b": _cm(v.b), "h": _cm(v.h),
+                      "dfs": _cm(v.dfs), "nivel_auxiliar": v.nivel_auxiliar, "trabalho": v.trabalho,
+                      "sem_peso_proprio": v.sem_peso_proprio, "cargas": cargas})
+    lajes, cargas_planta = [], []
+    for laje in pav.lajes:
+        if len(laje.contorno) < 3:
+            avisos.append(f"{pav.nome}, {laje.nome}: laje sem contorno fica fora")
+            continue
+        if laje.tipo != "Maciça":
+            avisos.append(f"{pav.nome}, {laje.nome}: laje {laje.tipo.lower()} sai como maciça de {_cm(laje.espessura):g} cm")
+        por_caso: dict[str, float] = {}
+        for c in laje.cargas:
+            caso = nome_do_caso(edificio, c)
+            if c.regiao:
+                cargas_planta.append({"tipo": "area", "caso": caso, "valor": _tf(c.valor),
+                                      "poligono": [_xy(p) for p in c.regiao]})
+            else:
+                por_caso[caso] = round(por_caso.get(caso, 0.0) + _tf(c.valor), 6)
+        for c in laje.cargas_lineares:
+            cargas_planta.append({"tipo": "linear", "caso": nome_do_caso(edificio, c), "valor": _tf(c.valor),
+                                  "pontos": [_xy(p) for p in c.pontos]})
+        lajes.append({"nome": laje.nome, "tipo": laje.tipo, "ponto": _xy(ponto_interno(laje.contorno)),
+                      "contorno": [_xy(p) for p in laje.contorno], "espessura": _cm(laje.espessura),
+                      "rebaixo": _cm(laje.rebaixo), "nivel_auxiliar": laje.nivel_auxiliar, "cargas": por_caso})
+    for c in pav.cargas_pontuais:
+        for natureza, valores in ((NATUREZAS_CARGA[0], c.permanente), (NATUREZAS_CARGA[1], c.variavel)):
+            if not any(abs(x) > 0 for x in valores):
+                continue
+            nome = nome_do_caso(edificio, _Parcela(c.caso(natureza), natureza))
+            cargas_planta.append({"tipo": "concentrada", "caso": nome, "nome": c.nome, "ponto": _xy(c.ponto),
+                                  "fx": _tf(valores[0]), "fy": _tf(valores[1]), "fz": _tf(valores[2]),
+                                  "mx": _tf(valores[3]), "my": _tf(valores[4])})
+    for lista in FORA_DA_FATIA:
+        n = len(getattr(pav, lista, ()) or ())
+        if n:
+            avisos.append(f"{pav.nome}: {n} {lista.replace('_', ' ')} fora desta fatia da ida")
+    return {"nome": pav.nome, "tipo": pav.tipo, "classe": CLASSES.get(pav.tipo, CLASSE_PADRAO),
+            "pe_direito": round(float(pav.pe_direito), 4), "repeticoes": int(pav.repeticoes),
+            "cota": round(float(pav.cota), 4),
+            "fck": edificio.fck_do_pavimento(pav), "fck_pilares": edificio.fck_do_pavimento(pav, pilares=True),
+            "vigas": vigas, "lajes": lajes, "cargas": cargas_planta}
+
+
+def _pilar(pilar, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:
+    lances = []
+    for lc in pilar.lances:
+        planta = nomes.get(lc.pavimento_id, "")
+        if pilar.forma in ("Retangular", "Circular") and not lc.poligono:
+            b = lc.b
+            h = lc.b if pilar.forma == "Circular" else lc.h
+            cantos = solidos.retangulo_pilar(pilar.x, pilar.y, b, h, pilar.angulo, pilar.insercao)
+            centro = (sum(q[0] for q in cantos) / 4, sum(q[1] for q in cantos) / 4)
+            lances.append({"planta": planta, "secao": "C" if pilar.forma == "Circular" else "R",
+                           "b": _cm(b), "h": _cm(h), "angulo": round(math.degrees(pilar.angulo), 6),
+                           "centro": _xy(centro)})
+        else:
+            contorno = solidos.contorno_do_pilar(pilar, lc)
+            avisos.append(f"{pilar.nome} ({planta}): seção {pilar.forma.lower()} sai como polígono")
+            lances.append({"planta": planta, "secao": "P", "poligono": [_xy(p) for p in contorno],
+                           "centro": _xy(pg.centroide(contorno))})
+    if pilar.inclinado:
+        avisos.append(f"{pilar.nome}: pilar inclinado sai vertical, com a seção de cada lance")
+    return {"nome": pilar.nome, "nasce": nomes.get(pilar.nasce_pavimento_id, ""),
+            "morre": nomes.get(pilar.morre_pavimento_id, ""), "nasce_em": pilar.nasce_em,
+            "trabalho": pilar.trabalho, "lances": lances}
+
+
+def pacote(edificio) -> dict[str, Any]:
+    """O pacote de ida do edifício (dicionário pronto para JSON)."""
+    avisos: list[str] = []
+    nomes = {p.id: p.nome for p in edificio.pavimentos}
+    casos = [{"nome": "G", "natureza": padrao(NATUREZAS_CARGA[0]).natureza},
+             {"nome": "Q", "natureza": padrao(NATUREZAS_CARGA[1]).natureza}]
+    casos += [{"nome": c.nome, "natureza": c.natureza} for c in getattr(edificio, "casos_carga", ()) or ()]
+    plantas = [_planta(edificio, pav, nomes, avisos) for pav in edificio.pavimentos]
+    pilares = [_pilar(p, nomes, avisos) for p in edificio.pilares]
+    return {"formato": FORMATO, "versao": VERSAO, "unidades": dict(UNIDADES),
+            "edificio": {"nome": edificio.nome, "modelo_estrutural": edificio.modelo_estrutural,
+                         "fck_vigas_lajes": edificio.fck, "fck_pilares": edificio.fck_pilares,
+                         "fck_fundacoes": edificio.fck_fundacoes, "caa": edificio.caa},
+            "casos": casos, "plantas": plantas, "pilares": pilares, "avisos": avisos}
+
+
+def gravar(edificio, caminho) -> dict[str, Any]:
+    """Grava o pacote em JSON (UTF-8) e devolve o dicionário. Nunca grava na pasta do TQS: quem chama escolhe o
+    arquivo; a montagem no TQS é outra etapa (T.11c)."""
+    dados = pacote(edificio)
+    Path(caminho).write_text(json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8")
+    return dados

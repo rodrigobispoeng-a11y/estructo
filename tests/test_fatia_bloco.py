@@ -229,3 +229,25 @@ def test_altura_automatica_sobe_5_cm_ate_a_trelica_fechar():
     assert pb.diferencas_das_alturas(ed, proc) == []
     hist.desfazer()
     assert sorted(b.altura for b in fund.blocos) == pytest.approx([0.55, 0.60])
+
+
+def test_fissuracao_com_a_armacao_adotada(processado):
+    """Q.6e na Central: as combinações frequentes da análise chegam ao bloco (sem entrar na envoltória) e a abertura
+    de fissuras da faixa adotada (4 ø10) sai pela 17.3.3.2 com a tração da treliça de serviço. Oráculo à mão da
+    tensão: σs = T/(4·0,785) e wk2 = φ/(12,5·2,25)·σs/Es·3σs/fctm, C30 (fctm = 0,3·30^(2/3) = 2,8965 MPa); limite
+    0,3 mm da CAA II."""
+    from estructo.fundacoes.blocos import fissuracao as fs
+    _proj, _ed, proc = processado
+    for b in proc.ordenados():
+        assert b.frequentes and all(c.finalidade == "frequente" for c in b.frequentes)
+        assert all(c.nome not in b.resultado.envoltoria.por_combinacao for c in b.frequentes)
+        conf = b.fissuracao
+        assert conf is not None and len(conf.tirantes) == 1, conf
+        t = conf.tirantes[0]
+        t_freq = fs.tracoes_frequentes(b.resultado.bloco, b.frequentes)
+        assert t.t == pytest.approx(max(v for v, _c in t_freq.values()), rel=1e-9)
+        assert (t.n, t.phi, t.wk_lim) == (4, 10.0, 0.3)
+        sigma = t.t / (4 * A_10)
+        assert t.sigma_s == pytest.approx(sigma, rel=1e-9)
+        assert t.wk2 == pytest.approx(10 / (12.5 * 2.25) * sigma / 21000 * 3 * sigma / 0.28965, rel=1e-4)
+        assert t.ok and "BLO-21" not in {a.codigo for a in b.avisos_central()}

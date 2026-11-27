@@ -1,0 +1,352 @@
+"""T.11e: monta no TQS V26 o edifício do pacote de ida (`ida.json`, `estructo.tqs.ida`). Roda no Python do TQS.
+
+Pedido do Eng. Rodrigo (27/11/2026): «para a V26», «o mais fácil possível, utilizando um modelo padrão». Os critérios
+(vento, segunda ordem, combinações, critérios de vigas e pilares) vêm do modelo padrão; o Estructo só lança plantas,
+pilares, vigas, lajes e cargas.
+
+Uso (no Prompt, com o Python que vem com o TQS V26):
+
+    python montar_no_tqs.py C:\\caminho\\EST-Obra-20261127-1800\\ida.json
+        ensaio: só lista o que faria; não importa o pacote TQS e não grava nada (padrão)
+    python montar_no_tqs.py ...\\ida.json --gravar [--modelo MODELO-PADRÃO-ESTRUCTO] [--nome EST-OBRA]
+        cria o edifício NOVO na árvore do TQS e lança os elementos
+    python montar_no_tqs.py ...\\ida.json --tudo
+        cria, lança e processa em lote (T.11f); grava tqs_edificio.json ao lado do ida.json
+    Mais fácil: dois cliques no MONTAR-NO-TQS.bat que o «Enviar ao TQS» grava na pasta.
+
+Regras (D-681):
+- Nunca abre nem grava por cima de edifício existente: recusa se a pasta do nome novo já existe na árvore.
+- Modelo padrão: um edifício da árvore do TQS (aberto e salvo com o nome novo, que o duplica com os critérios) ou,
+  se não houver edifício com esse nome, um modelo de edifício cadastrado (`TQSBuild.Building(nomodelo)`).
+- Plantas refeitas de baixo para cima (`FloorsPlan.Clear` e `CreateAbove`), com pé-direito, classe e repetições.
+- Pilar: um lançamento por trecho de lances com a mesma seção, na primeira planta do trecho, com a lista de plantas
+  do trecho (a do nascimento entra no primeiro trecho; D-590, a seção da planta é a do lance que chega a ela);
+  retangular e circular pelo centro; poligonal fica para depois, com aviso.
+- Viga pelo eixo no centroide (alinhamento «Eixo», sem excentricidade), b, h e rebaixo do pacote; carga da viga inteira.
+- Laje maciça pelo ponto interno, espessura, rebaixo e carga por área (caso 1: permanente e variável).
+- Cargas da planta: concentrada FZ e linear; a por área sobre a laje fica para depois, com aviso.
+- O pacote está em cm e tf (`ida.UNIDADES`), as unidades do Modelador: nenhuma conversão aqui.
+
+Este arquivo não traz nada do pacote `TQS` (licença: uso só com o TQS); ele é importado na hora, na máquina do TQS.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+MODELO_PADRAO = "MODELO-PADRÃO-ESTRUCTO"
+NATUREZA_VARIAVEL = ("Variável", "Variavel", "Acidental")
+
+
+# --- plano (puro: testado sem o TQS) ---------------------------------------------------------------------------------
+
+def numero_e_titulo(nome: str, prefixo: str) -> tuple[int, str]:
+    """«P12» → (12, ""): o TQS numera; outro nome (P12A, PA) → (0, nome) e vai como título."""
+    m = re.fullmatch(prefixo + r"(\d+)", (nome or "").strip(), flags=re.IGNORECASE)
+    return (int(m.group(1)), "") if m else (0, nome)
+
+
+def _variavel(casos: dict[str, str], caso: str) -> bool:
+    return caso == "Q" or casos.get(caso, "") in NATUREZA_VARIAVEL
+
+
+def _soma(itens, casos) -> tuple[float, float]:
+    """(permanente, variável) do caso 1 do TQS, somando os casos do Estructo pela natureza."""
+    g = q = 0.0
+    for caso, valor in itens:
+        if _variavel(casos, caso):
+            q += valor
+        else:
+            g += valor
+    return round(g, 6), round(q, 6)
+
+
+def trechos_do_pilar(pilar: dict, ordem: list[str]) -> list[dict]:
+    """Lances consecutivos com a mesma seção viram um lançamento: {secao, b, h, angulo, centro, plantas}."""
+    pos = {n: i for i, n in enumerate(ordem)}
+    lances = sorted((lc for lc in pilar["lances"] if lc["planta"] in pos), key=lambda lc: pos[lc["planta"]])
+    trechos: list[dict] = []
+    for lc in lances:
+        chave = (lc["secao"], lc.get("b"), lc.get("h"), lc.get("angulo"), tuple(lc["centro"]))
+        if trechos and trechos[-1]["_chave"] == chave and pos[lc["planta"]] == pos[trechos[-1]["plantas"][-1]] + 1:
+            trechos[-1]["plantas"].append(lc["planta"])
+        else:
+            trechos.append({"_chave": chave, "secao": lc["secao"], "b": lc.get("b"), "h": lc.get("h"),
+                            "angulo": lc.get("angulo", 0.0), "centro": lc["centro"], "plantas": [lc["planta"]],
+                            "poligono": lc.get("poligono")})
+    if trechos and pilar.get("nasce") in pos and pos[pilar["nasce"]] < pos[trechos[0]["plantas"][0]]:
+        trechos[0]["plantas"].insert(0, pilar["nasce"])
+    for t in trechos:
+        del t["_chave"]
+    return trechos
+
+
+def plano(dados: dict) -> tuple[list[tuple], list[str]]:
+    """Operações em ordem (tuplas com nome e parâmetros, nas unidades do Modelador) e avisos."""
+    if dados.get("formato") != "estructo-ida-tqs":
+        raise ValueError("não é um pacote de ida do Estructo (ida.json)")
+    casos = {c["nome"]: c.get("natureza", "") for c in dados.get("casos", ())}
+    avisos = list(dados.get("avisos", ()))
+    ops: list[tuple] = []
+    ordem = [p["nome"] for p in dados["plantas"]]
+    for p in dados["plantas"]:
+        ops.append(("planta", p["nome"], p["pe_direito"], p["classe"], p["repeticoes"], p.get("fck")))
+    for pil in dados["pilares"]:
+        num, tit = numero_e_titulo(pil["nome"], "P")
+        for t in trechos_do_pilar(pil, ordem):
+            if t["secao"] == "P":
+                avisos.append(f"{pil['nome']} ({t['plantas'][0]}): seção poligonal não lançada; lance à mão")
+                continue
+            ops.append(("pilar", t["plantas"][0], pil["nome"], num, tit, t["secao"], t["b"], t["h"], t["angulo"],
+                        tuple(t["centro"]), t["plantas"][0], t["plantas"][-1], pil.get("trabalho", "")))
+    for p in dados["plantas"]:
+        for v in p["vigas"]:
+            num, tit = numero_e_titulo(v["nome"], "V")
+            g, q = _soma([(c["caso"], c["valor"]) for c in v.get("cargas", ()) if c.get("trecho") is None], casos)
+            if any(c.get("trecho") is not None for c in v.get("cargas", ())):
+                avisos.append(f"{p['nome']}, {v['nome']}: carga em trecho de viga não lançada; lance à mão")
+            ops.append(("viga", p["nome"], v["nome"], num, tit, tuple(tuple(x) for x in v["pontos"]), v["b"], v["h"],
+                        v.get("dfs", 0.0), g, q))
+        for lj in p["lajes"]:
+            num, tit = numero_e_titulo(lj["nome"], "L")
+            g, q = _soma(lj.get("cargas", {}).items(), casos)
+            ops.append(("laje", p["nome"], lj["nome"], num, tit, tuple(lj["ponto"]), lj["espessura"],
+                        lj.get("rebaixo", 0.0), g, q))
+        for c in p.get("cargas", ()):
+            g, q = _soma([(c["caso"], c.get("fz", c.get("valor", 0.0)))], casos)
+            if c["tipo"] == "concentrada":
+                if any(abs(c.get(k, 0.0)) > 0 for k in ("fx", "fy", "mx", "my")):
+                    avisos.append(f"{p['nome']}, {c.get('nome', 'carga')}: só a FZ é lançada")
+                ops.append(("carga_concentrada", p["nome"], tuple(c["ponto"]), g, q))
+            elif c["tipo"] == "linear":
+                for a, b in zip(c["pontos"], c["pontos"][1:]):
+                    ops.append(("carga_linear", p["nome"], tuple(a), tuple(b), g, q))
+            else:
+                avisos.append(f"{p['nome']}: carga por área numa região não lançada; lance à mão")
+    return ops, avisos
+
+
+def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
+    linhas = []
+    for op in ops:
+        tipo = op[0]
+        if tipo == "planta":
+            linhas.append(f"PLANTA {op[1]}: pé-direito {op[2]:g} m, classe {op[3]}, {op[4]} repetição(ões)")
+        elif tipo == "pilar":
+            sec = f"Ø{op[6]:g}" if op[5] == "C" else f"{op[6]:g} × {op[7]:g} a {op[8]:g}°"
+            linhas.append(f"  {op[1]}: pilar {op[2]} {sec} cm, centro ({op[9][0]:g}; {op[9][1]:g}), "
+                          f"de {op[10]} a {op[11]}")
+        elif tipo == "viga":
+            pts = " → ".join(f"({x:g}; {y:g})" for x, y in op[5])
+            linhas.append(f"  {op[1]}: viga {op[2]} {op[6]:g}/{op[7]:g} cm, {pts}, G {op[9]:g} Q {op[10]:g} tf/m")
+        elif tipo == "laje":
+            linhas.append(f"  {op[1]}: laje {op[2]} h = {op[6]:g} cm pelo ponto ({op[5][0]:g}; {op[5][1]:g}), "
+                          f"G {op[8]:g} Q {op[9]:g} tf/m²")
+        elif tipo == "carga_concentrada":
+            linhas.append(f"  {op[1]}: carga concentrada em ({op[2][0]:g}; {op[2][1]:g}), G {op[3]:g} Q {op[4]:g} tf")
+        elif tipo == "carga_linear":
+            linhas.append(f"  {op[1]}: carga linear ({op[2][0]:g}; {op[2][1]:g}) → ({op[3][0]:g}; {op[3][1]:g}), "
+                          f"G {op[4]:g} Q {op[5]:g} tf/m")
+    linhas += [f"AVISO: {a}" for a in avisos]
+    return "\n".join(linhas)
+
+
+# --- execução no TQS (só com --gravar) -------------------------------------------------------------------------------
+
+class Montador:
+    """Traduz as operações do plano em chamadas do pacote `TQS` (TQSBuild e TQSModel, V26)."""
+
+    def __init__(self, TQSBuild, TQSModel, log=print):
+        self.B, self.M, self.log = TQSBuild, TQSModel, log
+
+    def edificio(self, nome: str, modelo: str, plantas: list[tuple]) -> None:
+        B = self.B
+        raiz = Path(B.BuildingRoot())
+        if (raiz / nome).exists():
+            raise FileExistsError(f"já existe {raiz / nome}; nada foi gravado")
+        ed = B.Building()
+        ed.file.SuppressMessages(1)
+        if modelo and ed.file.Open(modelo) == 0:
+            self.log(f"modelo padrão: edifício {modelo} (duplicado com o nome {nome})")
+        elif modelo:
+            ed = B.Building(modelo)
+            ed.file.SuppressMessages(1)
+            self.log(f"modelo padrão: modelo de edifício cadastrado {modelo}")
+        ed.RootFolder(nome)
+        fp = ed.floorsplan
+        fp.Clear()
+        for i, (_, nome_pl, pd, classe, rep, fck) in enumerate(plantas):
+            fp.CreateAbove(nome_pl, float(pd), int(classe))
+            if int(rep) > 1:
+                fp.SetRepetition(i, int(rep))
+            if fck:
+                ed.materials.SetFloorPlanConcreteStrength(i, f"C{fck:g}")
+        if ed.file.SaveAs(nome) != 0:
+            raise RuntimeError(f"o TQS não gravou o edifício {nome}")
+        self.log(f"edifício {nome} gravado com {len(plantas)} plantas em {raiz / nome}")
+
+    @staticmethod
+    def _ident(ident, numero: int, titulo: str) -> None:
+        ident.objectNumber = numero
+        ident.objectTitle = titulo
+
+    def _carga(self, floor, tipo: int, g: float, q: float) -> None:
+        carga = floor.current.floorLoadData.GetLoad(tipo)
+        carga.SetAlpha(1, 0)
+        carga.SetMainLoad(1, g)
+        carga.SetLiveLoad(1, q)
+
+    def modelo(self, ops: list[tuple]) -> None:
+        M = self.M
+        modelo = M.Model()
+        if modelo.file.OpenNewModel() != 0:
+            raise RuntimeError("o TQS não abriu o modelo novo")
+        pisos: dict[str, object] = {}
+
+        def piso(nome):
+            if nome not in pisos:
+                pisos[nome] = modelo.floors.GetFloor(nome)
+            return pisos[nome]
+        for op in ops:
+            tipo = op[0]
+            if tipo == "pilar":
+                _, pl, nome, num, tit, sec, b, h, ang, centro, de, ate, trabalho = op
+                dados = modelo.current.globalColumnData.columnData
+                geo = dados.columnGeometry
+                geo.sectionType = M.COLUMNTYPE_C if sec == "C" else M.COLUMNTYPE_R
+                geo.sectionB1 = b
+                geo.sectionH1 = h
+                geo.sectionAngle = 0.0 if sec == "C" else ang
+                dados.columnInsertion.insertionType = 0                      # pelo centro
+                dados.columnStarts = M.COLUMNSTART_NASCEDIRT
+                dados.columnModel = {"Tirante": M.COLUMNUSE_TIRANTE}.get(trabalho, M.COLUMNUSE_COMPRESSAO)
+                self._ident(dados.columnIdent, num, tit)
+                f = piso(pl)
+                lista = f.current.floorColumnData.columnFloorNames
+                lista.Clear()
+                lista.EnterFloor(0, de)
+                lista.EnterFloor(1, ate)
+                f.create.CreateColumn(centro[0], centro[1])
+                self.log(f"{pl}: pilar {nome} ({de} a {ate}; lista com {lista.floorNumber} plantas)")
+            elif tipo == "viga":
+                _, pl, nome, num, tit, pontos, b, h, dfs, g, q = op
+                f = piso(pl)
+                dv = f.current.floorBeamData
+                geo = dv.beamGeometry
+                geo.width, geo.depth, geo.eccentricity, geo.recess = b, h, 0.0, dfs
+                dv.beamInsertion.insertBy = 2                                 # pelo eixo
+                self._ident(dv.beamIdent, num, tit)
+                self._carga(f, M.TPLOAD_CARVIG, g, q)
+                f.create.CreateBeam(pontos)
+                self.log(f"{pl}: viga {nome}")
+            elif tipo == "laje":
+                _, pl, nome, num, tit, ponto, esp, reb, g, q = op
+                f = piso(pl)
+                dl = f.current.floorSlabData
+                geo = dl.slabGeometry
+                geo.type, geo.thickness, geo.recess = M.SLABTYPE_MACICA, esp, reb
+                self._ident(dl.slabIdent, num, tit)
+                self._carga(f, M.TPLOAD_CARLAJ, g, q)
+                f.create.CreateSlab(ponto[0], ponto[1], 0.0)
+                self.log(f"{pl}: laje {nome}")
+            elif tipo == "carga_concentrada":
+                _, pl, ponto, g, q = op
+                f = piso(pl)
+                self._carga(f, M.TPLOAD_FORCFZ, g, q)
+                f.create.CreateConcentratedLoad(ponto[0], ponto[1])
+            elif tipo == "carga_linear":
+                _, pl, a, b_, g, q = op
+                f = piso(pl)
+                self._carga(f, M.TPLOAD_CARLIN, g, q)
+                f.create.CreateLinearyDistributedLoad(a[0], a[1], b_[0], b_[1])
+        if modelo.file.Save() != 0:
+            raise RuntimeError("o TQS não salvou o modelo")
+        modelo.file.Close()
+        self.log("modelo salvo")
+
+
+# T.11f: processamento em lote na V26 (TQSExec) e o arquivo que liga a pasta da ida ao edifício montado
+PROCESSAMENTO = dict(floorPlan=2, slabs=1, beams=2, columnsData=1, columns=1, columnsReport=1, gridModel=1,
+                     gridDraw=0, gridExtr=1, gridAnalysis=1, gridSlabsTrnsf=1, frameModel=1, frameAnalysis=1,
+                     frameBeamsTrnsf=1, frameColumnsTrnsf=1, foundations=1)
+MONTADO = "tqs_edificio.json"
+
+
+def processar(TQSExec, nome: str) -> None:
+    """Processamento global do edifício novo pelo gerenciador do TQS em lote: plantas, grelha, pórtico, vigas
+    (dimensionamento: RELGER), pilares (LISPIL) e fundações (BLOCO.LST), as listagens que o «Comparar resultados» lê.
+    O `Job` grava o GERENCIADOR.DAT na pasta atual, que é a do edifício novo."""
+    job = TQSExec.Job()
+    job.EnterTask(TQSExec.TaskFolder(nome, TQSExec.TaskFolder.FOLDER_FRAMES))
+    job.EnterTask(TQSExec.TaskGlobalProc(**PROCESSAMENTO))
+    job.Execute()
+
+
+def gravar_montado(pasta_ida: Path, nome: str, pasta_tqs: str, processado: bool) -> Path:
+    """`tqs_edificio.json` ao lado do ida.json: o Estructo acha sozinho o edifício montado («TQS › Trazer do TQS»)."""
+    import datetime
+    arq = Path(pasta_ida) / MONTADO
+    arq.write_text(json.dumps({"formato": "estructo-tqs-montado", "versao": 1, "edificio": nome, "pasta": pasta_tqs,
+                               "processado": processado,
+                               "data": datetime.datetime.now().strftime("%Y-%m-%d %H:%M")},
+                              ensure_ascii=False, indent=1), encoding="utf-8")
+    return arq
+
+
+def importar_tqs():
+    """O pacote `TQS` do Python do TQS; se este Python não o enxerga, procura nas pastas vizinhas do executável."""
+    try:
+        from TQS import TQSBuild, TQSExec, TQSModel
+        return TQSBuild, TQSModel, TQSExec
+    except ImportError:
+        exe = Path(sys.executable).resolve()
+        for pasta in (exe.parent, exe.parent.parent, exe.parent.parent / "Python", exe.parent.parent.parent / "Python"):
+            if (pasta / "TQS" / "__init__.py").is_file():
+                sys.path.insert(0, str(pasta))
+                from TQS import TQSBuild, TQSExec, TQSModel
+                return TQSBuild, TQSModel, TQSExec
+        raise SystemExit("não achei o pacote TQS: rode com o Python que vem com o TQS V26 (veja MONTAR-NO-TQS.bat)")
+
+
+def nome_do_edificio(dados: dict) -> str:
+    base = re.sub(r"[^\w-]+", "-", dados["edificio"]["nome"]).strip("-").upper() or "EDIFICIO"
+    return f"EST-{base}"[:40]
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Monta no TQS V26 o edifício do pacote de ida do Estructo")
+    ap.add_argument("ida", help="ida.json gravado por «TQS › Enviar ao TQS»")
+    ap.add_argument("--gravar", action="store_true", help="cria o edifício (sem isto, só o ensaio)")
+    ap.add_argument("--modelo", default=MODELO_PADRAO, help=f"modelo padrão (padrão: {MODELO_PADRAO})")
+    ap.add_argument("--nome", help="nome do edifício novo (padrão: EST-<nome do edifício>)")
+    ap.add_argument("--processar", action="store_true", help="depois de montar, processa no TQS em lote")
+    ap.add_argument("--tudo", action="store_true", help="o mesmo que --gravar --processar")
+    args = ap.parse_args(argv)
+    if args.tudo:
+        args.gravar = args.processar = True
+    dados = json.loads(Path(args.ida).read_text(encoding="utf-8"))
+    ops, avisos = plano(dados)
+    nome = args.nome or nome_do_edificio(dados)
+    print(f"Edifício novo: {nome}; modelo padrão: {args.modelo or '(nenhum)'}")
+    print(texto_do_plano(ops, avisos))
+    if not args.gravar:
+        print("\nENSAIO: nada foi gravado. Para criar o edifício, rode de novo com --gravar.")
+        return 0
+    TQSBuild, TQSModel, TQSExec = importar_tqs()          # só na máquina do TQS
+    m = Montador(TQSBuild, TQSModel)
+    m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"])
+    m.modelo([op for op in ops if op[0] != "planta"])
+    pasta_tqs = str(Path(TQSBuild.BuildingRoot()) / nome)
+    if args.processar:
+        print("processando no TQS (lote)...")
+        processar(TQSExec, nome)
+    gravar_montado(Path(args.ida).resolve().parent, nome, pasta_tqs, args.processar)
+    print(f"\nPronto: {pasta_tqs}. No Estructo, «TQS › Trazer do TQS» confere a montagem e compara os resultados.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -89,6 +89,7 @@ class ComandosModelador:
         r.definir_acao("bim.conferir_tqs", self.conferir_tqs)      # T.5N2c (24/11/2026)
         r.definir_acao("bim.enviar_tqs", self.enviar_ao_tqs)       # T.11c (27/11/2026)
         r.definir_acao("bim.conferir_montagem_tqs", self.conferir_montagem_tqs)   # T.11d (27/11/2026)
+        r.definir_acao("bim.trazer_tqs", self.trazer_do_tqs)                     # T.11f (27/11/2026)
         r.definir_acao("bim.comparar_tqs", self.comparar_tqs)      # T.12a (26/11/2026)
         # lote 4: Lajes
         r.definir_acao("lajes.vinculacoes", self.vinculacoes_das_lajes)
@@ -625,6 +626,10 @@ class ComandosModelador:
         if script.is_file():
             import shutil
             shutil.copyfile(script, destino / script.name)
+            from estructo.tqs.ida_roteiro import script_bat
+            (destino / "MONTAR-NO-TQS.bat").write_bytes(script_bat().encode("ascii"))
+        from estructo_ui.janela_principal import configuracoes_do_usuario
+        configuracoes_do_usuario().setValue("tqs/ultima_ida", str(destino))     # T.11f: o «Trazer do TQS» a acha
         planta = j._planta_de_trabalho()
         dxfs, falhas = 0, []
         if planta is not None and getattr(planta, "edificio", None) is e:
@@ -661,9 +666,6 @@ class ComandosModelador:
         """TQS › Conferir a montagem (T.11d): lê a pasta do edifício que foi montado no TQS (a mesma janela do Importar
         do TQS, para conferir cotas e repetições) e compara as plantas, os pilares, as vigas e as lajes com o edifício
         de trabalho, pelo pacote de ida dos dois (`tqs.conferir_ida`, 1 mm). Não cria edifício nem grava nada."""
-        from estructo.tqs import ida
-        from estructo.tqs.conferir_ida import conferir, linhas
-        from estructo.tqs.edificio_pasta import importar
         j = self.j
         e = j._edificio_de_trabalho() if j.projeto is not None else None
         if e is None:
@@ -673,17 +675,82 @@ class ComandosModelador:
         if pedido is None:
             return False
         lido, _nome, fck = pedido
+        res = self._conferir_montagem(e, lido, fck)
+        return res is not None and res.confere
+
+    def _conferir_montagem(self, e, lido, fck):
+        """A conferência de um edifício do TQS já lido (`EdificioPasta`) contra `e`, mostrada na janela de consulta."""
+        from estructo.tqs import ida
+        from estructo.tqs.conferir_ida import conferir, linhas
+        from estructo.tqs.edificio_pasta import importar
         try:
             montado, avisos_leitura = importar(lido, fck)
         except (OSError, ValueError) as erro:
             self.avisar(f"Conferir a montagem: {erro}")
-            return False
+            return None
         res = conferir(ida.pacote(e), ida.pacote(montado))
         nota = (f"Pasta lida: {lido.pasta}. Nada foi gravado na pasta do TQS. Os dois edifícios em cm, pelo centro do "
                 "pilar e pelo eixo da viga no centroide da seção; tolerância de 1 mm (item 1).")
         self.mostrar_consulta(f"Conferir a montagem no TQS: {e.nome}",
                               linhas(res) + [("Leitura", a) for a in avisos_leitura], nota)
-        return res.confere
+        return res
+
+    def escolher_pasta_trazer(self) -> str:
+        """Gancho dos testes: a pasta da ida (a que o «Enviar ao TQS» criou)."""
+        from PySide6.QtWidgets import QFileDialog
+        return QFileDialog.getExistingDirectory(self.j, "Trazer do TQS: a pasta EST-… do «Enviar ao TQS»")
+
+    def trazer_do_tqs(self, pasta_ida: str | None = None) -> bool:
+        """TQS › Trazer do TQS (T.11f, pedido de 27/11/2026: «o mínimo esforço»): pela pasta da ida (a última enviada,
+        sem perguntar), acha o edifício que o script montou e processou no TQS (`tqs_edificio.json`), confere a
+        montagem e abre o «Comparar resultados» já nessa pasta. Só lê a pasta do TQS."""
+        import json
+        from pathlib import Path
+        from estructo.tqs.edificio_pasta import ler_pasta
+        from estructo_ui.janela_principal import configuracoes_do_usuario
+        j = self.j
+        e = j._edificio_de_trabalho() if j.projeto is not None else None
+        if e is None:
+            self.avisar("Trazer do TQS: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            return False
+        conf = configuracoes_do_usuario()
+        if pasta_ida is None:
+            pasta_ida = str(conf.value("tqs/ultima_ida", "") or "")
+            if not (Path(pasta_ida) / "tqs_edificio.json").is_file():
+                pasta_ida = self.escolher_pasta_trazer()
+                if not pasta_ida:
+                    return False
+        arq = Path(pasta_ida) / "tqs_edificio.json"
+        if not arq.is_file():
+            self.avisar(f"Trazer do TQS: {arq} não existe; monte o edifício no TQS pelo MONTAR-NO-TQS.bat dessa pasta",
+                        10000)
+            return False
+        montado = json.loads(arq.read_text(encoding="utf-8"))
+        pasta_tqs = montado.get("pasta", "")
+        try:
+            lido = ler_pasta(pasta_tqs)
+        except (OSError, ValueError) as erro:
+            self.avisar(f"Trazer do TQS: {erro}")
+            return False
+        faltam = [p.nome for p in lido.plantas if p.cota is None or p.altura is None]
+        if faltam:
+            self.avisar(f"Trazer do TQS: sem as listagens de pisos de {', '.join(faltam)}; processe o edifício no TQS "
+                        "e traga de novo", 10000)
+            return False
+        if self._conferir_montagem(e, lido, e.fck) is None:
+            return False
+        conf.setValue("tqs/pasta_resultados", pasta_tqs)
+        if not montado.get("processado"):
+            self.avisar("Trazer do TQS: o edifício foi montado sem processar; processe no TQS para comparar os "
+                        "resultados", 10000)
+            return True
+        # o Estructo também precisa do processamento dele: se faltar, roda o global (vigas, pilares e fundações) antes
+        if j.processamentos_pilares.get(e.id) is None or not any(p.id in j.processamentos_vigas for p in e.pavimentos):
+            grupos = ("formas", "grelhas", "portico", "vigas", "pilares", "fundacoes")    # DIMENSIONAR, juntos
+            if j.processar_global(grupos, "Processamento global para comparar com o TQS", e) is None:
+                return True
+        self.comparar_tqs()
+        return True
 
     def janela_comparar_tqs(self, comparar, pavimentos, pasta, pavimento_atual, comparar_pilares=None,
                             comparar_fundacoes=None, comparar_equilibrio=None):

@@ -666,7 +666,7 @@ class ProcessamentoMixin:
                                 angulo=bloco.angulo, embutimento=bloco.embutimento)
             dif = cm.alterar(e, ident, contorno=novo.contorno, estacas=novo.estacas, altura=novo.altura,
                              arranjo=novo.arranjo, espacamento_d=novo.espacamento_d, folga_borda=novo.folga_borda,
-                             altura_automatica=novo.altura_automatica)
+                             altura_automatica=novo.altura_automatica, forma_contorno=novo.forma_contorno)
         except (ValueError, cm.ComandoRecusado) as erro:
             self.statusBar().showMessage(f"{bloco.nome}: {erro}", 6000)
             return False

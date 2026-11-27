@@ -41,7 +41,7 @@ def estructo(d):
     k = dict(d); k["phi"] = math.radians(k["phi"])
     gsat = k.pop("gama_sat", None)
     c = ct.CortinaEstacas(nome="CE1", id="CE1", pontos=k.pop("pontos", [(0.0, 0.0), (6.0, 0.0)]), integrado=False,
-                          largura_viga=ct.largura_viga_inicial(k["diametro"]), **k)
+                          largura_viga=ct.largura_viga_inicial(k["diametro"], k.get("diametro_primaria")), **k)
     if gsat is not None:
         c.gama_sat = gsat
     ed.pavimentos[0].cortinas.append(c)
@@ -70,9 +70,10 @@ def murocalc(d, r_est):
             s["cortina"]["na_contido"] = d["nivel_agua"]
         s["criteria"]["method"] = d["metodo"]
         c = s["cortina"]
-        c.update(tipo={"Espaçada": "ESPACADA", "Justaposta": "JUSTAPOSTA"}[d["tipologia"]], D=d["diametro"],
+        c.update(tipo={"Espaçada": "ESPACADA", "Justaposta": "JUSTAPOSTA", "Secante": "SECANTE"}[d["tipologia"]],
+                 D=d["diametro"], D_primaria=d.get("diametro_primaria"),
                  s=d["espacamento"], H=H)
-        c["viga"].update(b=round(d["diametro"] + 0.20, 9))
+        c["viga"].update(b=round(max(d["diametro"], d.get("diametro_primaria") or 0.0) + 0.20, 9))
         c["armadura"]["automatica"] = True
         segs.append(s)
     p["segments"] = segs
@@ -89,7 +90,12 @@ CASOS["C6 justaposta D60 H5 com NA a −2,00"] = dict(tipologia="Justaposta", di
     altura_escavacao=5.0, gama=18.0, phi=30.0, coesao=0.0, sobrecarga=10.0, metodo="Rankine", nivel_agua=-2.0,
     gama_sat=20.0)
 
-CHAVES = ["n_estacas", "s", "ficha", "comprimento", "Md", "Vd", "Mk", "Vk", "desloc_topo", "delta_topo", "z_pe"]
+CASOS["C7 secante D60/Dp60 s0,45 H4 q10"] = dict(tipologia="Secante", diametro=0.60, espacamento=0.45,
+    altura_escavacao=4.0, gama=18.0, phi=30.0, coesao=0.0, sobrecarga=10.0, metodo="Rankine")
+CASOS["C8 secante D60/Dp80 s0,60 H5"] = dict(tipologia="Secante", diametro=0.60, diametro_primaria=0.80,
+    espacamento=0.60, altura_escavacao=5.0, gama=18.0, phi=30.0, coesao=0.0, sobrecarga=10.0, metodo="Rankine")
+
+CHAVES = ["n_estacas", "n_armadas", "s", "ficha", "comprimento", "Md", "Vd", "Mk", "Vk", "desloc_topo", "delta_topo", "z_pe"]
 
 def resumo(res, arm):
     v = {k: res.get(k) for k in CHAVES if k in res}

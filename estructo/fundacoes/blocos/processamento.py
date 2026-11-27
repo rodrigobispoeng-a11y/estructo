@@ -282,6 +282,9 @@ def ancoragem_detalhada(resultado, contrato, arm, nec, crit):
                  if p.familia == f"faixa {f.direcao}" and p.posicao is not None and abs(p.posicao - f.posicao) < 1e-6)
         razao = max(razao, 1.0 if ef <= 0 else min(1.0, f.as_cm2 / ef))
     args = {**crit.ancoragem(), "phi_tirante": phi, "as_calc_sobre_as_ef": razao}
+    superiores = [p.bitola for p in arm.pecas if p.familia.startswith("superior")]
+    if superiores:      # Q.9c1 (D-668): o tirante superior com a bitola da malha superior detalhada
+        args["phi_superior"] = max(superiores)
     combs = []
     for c in resultado.combinacoes:
         if c.trelica is None:

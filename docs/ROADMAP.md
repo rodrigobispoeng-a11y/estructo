@@ -903,8 +903,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.6h4 [validação] Comparação com o MuroCalc: 6 casos (espaçada, justaposta, Coulomb, coesão, NA, dois trechos)
     iguais ao app em 91 de 91 valores (`tests/test_cortina_p6h4.py`, `tools/comparar_cortina_murocalc.py`); aceita pelo
     Eng. Rodrigo em 27/11/2026
-- [ ] P.6h5 Cortina secante (D-600: a fatia 1 recusa): primária e secundária (D e Dp), sobreposição pelo motor do app
-  (`cortina/secante`), detalhe das duas estacas, típicos com «SECANTES»
+- [x] P.6h5 Cortina secante (D-600: a fatia 1 recusava): primária e secundária (D e Dp) pelo motor do app, igual ao
+  MuroCalc em 2 casos (`tests/test_cortina_p6h5.py`); detalhe só das secundárias (armadas), primárias sem armadura no
+  corte típico; típicos com «SECANTES»
 - [ ] P.6h6 Cortina com as camadas da sondagem (D-600: hoje solo homogêneo do empuxo efetivo)
 - [ ] P.6h7 Cortina integrada ao pórtico (D-600: hoje calculada isolada com aviso) e travada pelas lajes dos subsolos
 - [ ] P.6h8 Cortina atirantada (linhas de tirantes do app)
@@ -1465,6 +1466,9 @@ Dúvidas D-200 a D-219.
         em `test_faixa_em_duas_camadas_sem_colisao_com_folgas_3d`): conferir a faixa nas posições reais da malha
   - [ ] Q.9c Conferência com o modelo do escritório (fora do repositório), detalhe de blocos não retangulares e dos
     tirantes superior, de suspensão e de arranque
+    - [x] Q.9c1 Tirante superior entre pilares: As pela maior soma num corte, na malha superior (ou no ramo de cima
+      dos estribos do bloco de 2 estacas) com a taxa da faixa sobre o pilar, e ancoragem do nó à face com a aderência
+      da 9.3.1 (D-668, hipóteses conservadoras)
   - [x] Q.9h Blocos de contorno não retangular (triangular do modelo B2=B3=B22, 5 estacas 3-2 e pentágono regular,
     hexágono): malha C=VAR, tirantes por lado em camadas, cinta em duas barras transpassadas, escoras entre estacas
     (D-481); aprovado pelo Eng. Rodrigo em 22/11/2026; capturas docs/capturas/q9h-*.png
@@ -1943,9 +1947,12 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] T.11c (27/11) Caminho escolhido pelo Eng. Rodrigo (D-657): V22 com o DWG de fôrmas. Como o Modelador só usa o
     DWG como referência e o lançamento é à mão, «TQS › Enviar ao TQS» grava numa pasta nova (fora do TQS) o DXF de
     fôrmas de cada planta, o roteiro de lançamento em cm e tf (`estructo/tqs/ida_roteiro.py`) e o pacote
-  - [ ] T.11d Conferir a geometria lançada no TQS: importar o LDF do edifício montado (importador do K.7b) e comparar com
-    o edifício de origem (posições e seções, item 1 das tolerâncias); processar em lote e fechar o ciclo com «Comparar
-    resultados»
+  - [x] T.11d1 (27/11) «TQS › Conferir a montagem» (`estructo/tqs/conferir_ida.py`): lê a pasta do edifício montado no
+    TQS (LDF, importador do K.7b), passa os dois edifícios pelo pacote de ida e compara plantas, pilares (centro e seção),
+    vigas (b, h, DFS, eixo, carga linear) e lajes (espessura, rebaixo, contorno, cargas), 1 mm (item 1); translação
+    comum da planta descontada e informada (D-680)
+  - [ ] T.11d2 Processar no TQS e fechar o ciclo com «Comparar resultados» no edifício montado; o lote automático
+    (`TQS.EXE -CMD:`, grava `GERENCIADOR.DAT` na pasta do edifício) só com a liberação do Eng. Rodrigo
 - [ ] T.12 Ponte de RESULTADOS com o TQS (pedido do Eng. Rodrigo em 26/11/2026: «facilitar as análises dos resultados»):
   ler as listagens de resultados do TQS e comparar com o Estructo por elemento, com as tolerâncias v1 e o quadro das
   hipóteses dos dois programas (o TQS é referência de comparação, não gabarito). A ponte Python do escritório
@@ -2037,8 +2044,15 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   L, U), propriedades da L e da U à mão, relações metamórficas (simetria da L, vazado = cheio − miolo); recusa da
   fluência com Nsg colado em Ne (antes `OverflowError`); D-662
 - [ ] VI.2d Pilares, 4ª parte: IBRACON, *Comentários e exemplos* (falta o livro), com fonte A para L e U; CT-D6 (TQS)
-- [ ] VI.3 Reforço com fonte A das verificações apoiadas só em apostila (vigas: flexão, cortante, torção; sapatas;
-  lajes), sem apagar nem alterar os testes existentes
+- [x] VI.3a Vigas com fonte A: IBRACON v. 1 (B07 flexão, B08 cortante, B09 torção) contra o motor de vigas, ao lado do
+  Bastos. Feito em 27/11/2026: 18 testes em `tests/test_vi3_vigas_ibracon.py`; fichas 17.2.2, 17.4.2 e 17.5.1;
+  D-664 (arredondamentos e erros do livro; TRd2 sem sen 2θ)
+- [x] VI.3b Sapatas com fonte A: IBRACON v. 2, B14 (14.3.2.4 e 14.3.2.5) contra o motor de sapata. Feito em
+  27/11/2026: 11 testes em `tests/test_vi3b_sapatas_ibracon.py` (contato, momento em S1, armadura, contorno C);
+  fichas 19.5.2 e 22.6; D-665 (o livro não desconta a reação sob o pilar; arredondamentos; ábaco sem equilíbrio)
+- [x] VI.3c Lajes com fonte A: IBRACON v. 1, B07 ex. 9 (vigota), 10 (balanço com γn) e 12 (Tabelas 7.13 e 7.14).
+  Feito em 27/11/2026: 16 testes em `tests/test_vi3c_lajes_ibracon.py`; fichas 13.2.4.1, 14.6.2.2 e 19.3.3.2; D-667
+  (mínima do negativo de continuidade pela maior espessura, a decidir; γn fica para a L.7c)
 - [ ] VI.4 Propriedades gerais da análise: equilíbrio, simetria da rigidez, invariância, superposição, determinismo,
   convergência de malha
 - [ ] VI.5 Pairwise por elemento (pilares, vigas, lajes, blocos, sapatas, muros) com relações metamórficas; mesmo

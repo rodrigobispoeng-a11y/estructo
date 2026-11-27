@@ -183,10 +183,10 @@ ETAPAS: tuple[Etapa, ...] = (
             GrupoRibbon("Camadas CAD", (_g("programa.camadas", "Camadas CAD", "camadas",
                                            palavras=("LAYERST", "layer", "DXF")),
                                         # J.14c: níveis, hachuras, linhas e penas dos três estados
-                                        _p("projeto.esquema_plotagem", "Esquema de plotagem", "pranchas",
+                                        _p("projeto.esquema_plotagem", "Esquema de plotagem", "plotagem",
                                            palavras=(".LAYER", "penas", "níveis", "cores", "plotagem", "CTB")),
                                         # J.14d: layer, cor, tipo de linha e espessura no DWG
-                                        _p("projeto.config_dwg", "Configuração do DWG", "camadas",
+                                        _p("projeto.config_dwg", "Configuração do DWG", "config_dwg",
                                            palavras=("DWG", "DXF", "layer", "lineweight", "exportar")))),
         )),
     )),
@@ -229,7 +229,7 @@ ETAPAS: tuple[Etapa, ...] = (
                                             palavras=("auditoria", "erros", "avisos")),
                                          _g("modelo.processar_pavimento", "Processar o pavimento", "processar"),
                                          _p("modelagem.verificar", "Verificar", "verificar"),
-                                         _p("modelagem.marcadores", "Marcadores na planta e no 3D", "aviso",
+                                         _p("modelagem.marcadores", "Marcadores na planta e no 3D", "marcadores",
                                             palavras=("marcador", "ocorrências", "consistência", "erros")),
                                          _p("modelagem.central", "Central de avisos", "aviso",
                                             palavras=("central", "avisos", "erros", "pendências")),
@@ -255,7 +255,7 @@ ETAPAS: tuple[Etapa, ...] = (
         # Lajes, Fundações); "pilares nos cruzamentos de eixos" e "renumerar pilares" vêm do mesmo menu do TQS
         AbaRibbon("Pilares", (
             GrupoRibbon("Criar", (_g("modelagem.pilar", "Pilar", "pilar"),
-                                  _p("pilares.inclinado", "Pilar inclinado", "pilar",      # D-576 (27/11/2026)
+                                  _p("pilares.inclinado", "Pilar inclinado", "pilar_inclinado",      # D-576 (27/11/2026)
                                      palavras=("inclinado", "oblíquo", "pavimento inicial", "pavimento final")),
                                   _p("pilares.inserir_em_eixos", "Pilares nos cruzamentos de eixos", "pilares_em_eixos"))),
             GrupoRibbon("Dados", (_g("pilares.dados", "Dados do pilar", "dados_pilar", palavras=("propriedades", "seção")),
@@ -324,13 +324,13 @@ ETAPAS: tuple[Etapa, ...] = (
             GrupoRibbon("Dados", (_g("fundacoes.dados", "Dados da fundação", "dados_fundacao", palavras=("bloco", "sapata", "tubulão")),
                                   _p("fundacoes.cota", "Fixar cota de topo ou base", "cota_fundacao"),
                                   _p("fundacoes.alterar", "Alterar fundação", "alterar_fundacao"))),
-            GrupoRibbon("Calcular", (_g("fundacoes.calcular_bloco", "Calcular bloco", "fundacoes",
+            GrupoRibbon("Calcular", (_g("fundacoes.calcular_bloco", "Calcular bloco", "calcular_bloco",
                                         palavras=("bielas", "reações", "estacas", "bloco selecionado")),
-                                     _g("fundacoes.calcular_sapata", "Calcular sapata", "fundacoes",
+                                     _g("fundacoes.calcular_sapata", "Calcular sapata", "calcular_sapata",
                                         palavras=("sapata selecionada", "pressão no solo", "punção", "flexão")))),
             GrupoRibbon("Pré-dimensionar", (_p("fundacoes.predimensionar_selecao", "Seleção", "predim_selecao"),
                                             _p("fundacoes.predimensionar_todos", "Todos", "predim_todos"),
-                                            _p("fundacoes.pilares_associados", "Pilares associados", "pilares_associados"))),
+                                            _p("fundacoes.pilares_associados", "Pilares associados", "predim_associados"))),
             GrupoRibbon("Importar", (_p("fundacoes.importar", "Importar de outros programas", "importar_fundacao"),)),
         )),
         AbaRibbon("Instalações", (
@@ -408,11 +408,11 @@ ETAPAS: tuple[Etapa, ...] = (
                                   _p("desenho.eixos_pilares", "Eixos pelos pilares", "pilares_em_eixos",
                                      palavras=("EP", "eixos automáticos", "locação", "pilares", "cotagem acumulada")),
                                   # pedido de 11/11/2026 09h04: três tipos de eixo
-                                  _p("desenho.eixo_horizontal", "Eixo horizontal", "inserir_eixo",
+                                  _p("desenho.eixo_horizontal", "Eixo horizontal", "eixo_horizontal",
                                      palavras=("EH", "eixo de locação", "horizontal")),
-                                  _p("desenho.eixo_vertical", "Eixo vertical", "inserir_eixo",
+                                  _p("desenho.eixo_vertical", "Eixo vertical", "eixo_vertical",
                                      palavras=("EV", "eixo de locação", "vertical")),
-                                  _p("desenho.eixo", "Eixo inclinado", "inserir_eixo",
+                                  _p("desenho.eixo", "Eixo inclinado", "eixo_inclinado",
                                      palavras=("EI", "eixo de locação", "inclinado")))),
         )),
     )),
@@ -422,21 +422,21 @@ ETAPAS: tuple[Etapa, ...] = (
                                   _p("modelagem.carga_pontual", "Carga pontual", "carga_pontual", palavras=("concentrada",)),
                                   _p("modelagem.carga_distribuida", "Carga distribuída", "carga_distribuida",
                                      palavras=("linear", "área")),
-                                  _p("cargas.parede_laje", "Parede sobre laje", "carga_distribuida",       # D-467
+                                  _p("cargas.parede_laje", "Parede sobre laje", "parede_laje",       # D-467
                                      palavras=("alvenaria", "linear", "parede")),
-                                  _p("cargas.linear_viga", "Carga em trecho de viga", "carga_distribuida",   # D-467
+                                  _p("cargas.linear_viga", "Carga em trecho de viga", "carga_trecho_viga",   # D-467
                                      palavras=("linear", "parcial", "trecho")),
                                   _p("cargas.adicional_laje", "Adicional em laje", "carga_adicional_laje",
                                      palavras=("área", "clique")),                                       # D-468
-                                  _p("cargas.area_regiao", "Carga em região da laje", "carga_adicional_laje",  # D-468
+                                  _p("cargas.area_regiao", "Carga em região da laje", "carga_regiao_laje",  # D-468
                                      palavras=("área", "polígono", "região")),
-                                  _p("cargas.reservatorio", "Reservatório", "carga_pontual",               # D-470
+                                  _p("cargas.reservatorio", "Reservatório", "carga_reservatorio",               # D-470
                                      palavras=("caixa d'água", "água", "tanque", "Fortlev", "circular")),
                                   _p("cargas.area_viga_faixa", "Por área sobre viga-faixa", "carga_area_viga_faixa"))),
             # D.2L, pedidos MOD-14 a MOD-16 de 07/11/2026
             GrupoRibbon("Elementos", (_g("cargas.ler", "Ler cargas", "ler_cargas", palavras=("cargas do modelo", "listar")),
                                       _p("cargas.pilares", "Cargas em pilares", "cargas_pilares"),
-                                      _p("cargas.impacto", "Impacto em pilares", "cargas_pilares",       # D-465
+                                      _p("cargas.impacto", "Impacto em pilares", "impacto_pilar",       # D-465
                                          palavras=("estacionamento", "veículo", "garagem", "choque")),
                                       _p("cargas.peitoris", "Peitoris", "peitoril", palavras=("parapeito", "platibanda")),
                                       _p("cargas.empuxo", "Empuxo", "empuxo", palavras=("solo", "água")),
@@ -449,7 +449,7 @@ ETAPAS: tuple[Etapa, ...] = (
                    palavras=("caixa d'água", "boiler", "catálogo")))),
         )),
         AbaRibbon("Casos e combinações", (
-            GrupoRibbon("Combinações", (_g("cargas.casos", "Casos de carga", "combinacoes",      # D-460
+            GrupoRibbon("Combinações", (_g("cargas.casos", "Casos de carga", "casos_carga",      # D-460
                                            palavras=("caso", "permanente", "acidental", "variável")),
                                         _g("modelagem.combinacoes", "Combinações", "combinacoes",
                                            palavras=("casos", "ELU", "ELS"))), ("gama_f",)),
@@ -471,7 +471,7 @@ ETAPAS: tuple[Etapa, ...] = (
             GrupoRibbon("Resultados", (_g("analise.diagramas", "Diagramas", "diagramas", palavras=("esforços",)),
                                        _p("analise.deformada", "Deformada", "deformada"),
                                        _p("analise.reacoes", "Reações", "reacoes"),
-                                       _p("analise.diagramas_viga", "Diagramas da viga", "diagramas",
+                                       _p("analise.diagramas_viga", "Diagramas da viga", "diagramas_viga",
                                           palavras=("viga isolada", "esforços da viga", "combinação")))),
         )),
         AbaRibbon("Estabilidade", (
@@ -493,14 +493,14 @@ ETAPAS: tuple[Etapa, ...] = (
         AbaRibbon("Editor", (
             GrupoRibbon("Editor", (_g("detalhamento.armaduras", "Armaduras", "armaduras", palavras=("barras", "ferros")),
                                    # P.15a: os detalhes de todos os elementos do edifício pelas aplicações
-                                   _g("armaduras.detalhar", "Detalhar elementos", "armaduras",
+                                   _g("armaduras.detalhar", "Detalhar elementos", "detalhar",
                                       palavras=("gerar detalhes", "detalhamento", "pilares", "blocos", "sapatas",
                                                 "escadas")))),
             # P.6a3b: aplicações da família no editor gráfico
-            GrupoRibbon("Aplicações", (_g("armaduras.sapata", "Sapata", "fundacoes",
+            GrupoRibbon("Aplicações", (_g("armaduras.sapata", "Sapata", "sapata",
                                           palavras=("SapataCalc", "fundação", "malha", "detalhamento")),
                                        # P.6a4d2c: sapata de divisa com viga alavanca
-                                       _g("armaduras.alavanca", "Viga alavanca", "fundacoes",
+                                       _g("armaduras.alavanca", "Viga alavanca", "viga_alavanca",
                                           palavras=("SapataCalc", "divisa", "viga de equilíbrio", "fundação")),
                                        # P.6c5a: o muro escolhido na planta, com o arranjo do cálculo
                                        _g("armaduras.muro", "Muro", "muro_arrimo",
@@ -531,11 +531,11 @@ ETAPAS: tuple[Etapa, ...] = (
                                                                               "relação do aço", "resumo do aço")),
                                                     # 25/11/2026: as folhas só nascem aqui, com escolha livre
                                                     _g("documentacao.gerar_detalhamento", "Gerar detalhamento",
-                                                       "pranchas", palavras=("montar folhas", "gerar folhas",
+                                                       "detalhar", palavras=("montar folhas", "gerar folhas",
                                                                              "pranchas automáticas")),
                                                     # 25/11/2026: nome padrão e formatos preferidos por conteúdo
                                                     _p("documentacao.nomenclatura_folhas", "Nomenclatura das folhas",
-                                                       "criterios_pranchas", palavras=("nome da folha", "formato",
+                                                       "nomenclatura_folhas", palavras=("nome da folha", "formato",
                                                                               "A0", "A1", "tamanho da folha")))),)),
         AbaRibbon("Anotar", (GrupoRibbon("Anotar", (_g("documentacao.cotas", "Cotas", "cotas"),
                                                    _p("documentacao.textos", "Textos", "textos"))),
@@ -547,7 +547,7 @@ ETAPAS: tuple[Etapa, ...] = (
         AbaRibbon("Emitir", (GrupoRibbon("Emitir", (_g("documentacao.exportar", "Emitir folhas", "exportar",   # P.7l
                                                        palavras=("DWG", "DXF", "PDF", "plotar", "exportar", "revisão")),
                                                     # P.7l1: a planta do pavimento como sai nas fôrmas (Ctrl+P)
-                                                    _p("documentacao.planta_dxf", "Planta de fôrmas em DXF", "exportar",
+                                                    _p("documentacao.planta_dxf", "Planta de fôrmas em DXF", "exportar_dxf",
                                                        palavras=("DXF", "fôrmas", "planta", "LAYERST", "layer")),
                                                     # D.2O.2 (DOC-02, MEM-01)
                                                     _g("documentacao.lista_emissao", "Lista de emissão", "lista_emissao",
@@ -566,7 +566,7 @@ ETAPAS: tuple[Etapa, ...] = (
         AbaRibbon("TQS", (GrupoRibbon("TQS", (_g("bim.importar_tqs", "Importar do TQS", "importar_tqs",
                                               palavras=("G04T", "baseline")),
                                            # T.5N2c (24/11/2026): armadura do TQS × armação calculada pelo Estructo
-                                           _g("bim.conferir_tqs", "Conferir com o Estructo", "importar_tqs",
+                                           _g("bim.conferir_tqs", "Conferir com o Estructo", "conferir_tqs",
                                               palavras=("TQS", "armadura", "peso de aço", "comparar")))),)),
         # N.2 (PLANEJAMENTO 15.4, pedido de 10/11/2026): sólidos sem caráter estrutural, só para o IFC e a
         # compatibilização; criados na planta; Mover, Copiar, Rodar, Espelhar e Escalar são os da aba Modelo
@@ -661,22 +661,22 @@ ETAPAS = ETAPAS + (
         AbaRibbon("Calculadora", (
             GrupoRibbon("Concreto armado", (_g("calculadora.viga", "Viga", "viga", palavras=("VigaCalc", "isolada")),
                                             _g("calculadora.pilar", "Pilar", "pilar", palavras=("isolado", "flexão")),
-                                            _p("calculadora.secao_obliqua", "Seção oblíqua", "pilar",
+                                            _p("calculadora.secao_obliqua", "Seção oblíqua", "verificar_secao",
                                                palavras=("flexão composta oblíqua", "interação", "seção avulsa")),
                                             _g("calculadora.laje", "Laje", "laje", palavras=("isolada",)))),
             GrupoRibbon("Lajes", (_g("calculadora.puncao", "Punção", "laje_ponto_interno",
                                      palavras=("CalcPunc", "pilar", "laje lisa")),)),
-            GrupoRibbon("Fundações", (_g("calculadora.sapata", "Sapata", "fundacoes", palavras=("SapataCalc",)),
-                                      _g("calculadora.alavanca", "Viga alavanca", "fundacoes",
+            GrupoRibbon("Fundações", (_g("calculadora.sapata", "Sapata", "sapata", palavras=("SapataCalc",)),
+                                      _g("calculadora.alavanca", "Viga alavanca", "viga_alavanca",
                                          palavras=("divisa", "SapataCalc")),
-                                      _g("calculadora.bloco", "Bloco sobre estacas", "fundacoes",
+                                      _g("calculadora.bloco", "Bloco sobre estacas", "bloco_estacas",
                                          palavras=("FundaCalc", "Nokkentved", "estacas")))),
             GrupoRibbon("Contenções", (_g("calculadora.muro", "Muro de arrimo", "muro_arrimo",
                                           palavras=("MuroCalc", "empuxo")),)),
             GrupoRibbon("Escadas", (_g("calculadora.escada", "Escada", "escada", palavras=("lance",)),)),
             GrupoRibbon("Protensão", (_g("calculadora.viga_protendida", "Viga protendida", "cabos",
                                          palavras=("FNSvigas", "cabos")),
-                                      _g("calculadora.laje_protendida", "Laje protendida", "cabos",
+                                      _g("calculadora.laje_protendida", "Laje protendida", "laje_protendida",
                                          palavras=("cordoalhas", "cabos")))),
         )),
     )),
@@ -855,8 +855,8 @@ class _Grupo(QWidget):
             # ⚙ no canto do grupo (3.1.2): abre a Central filtrada nos critérios deste grupo
             self.lancador = QToolButton()
             self.lancador.setObjectName("lancadorCriterios")
-            self.lancador.setIcon(icone("criterios"))
-            self.lancador.setIconSize(QSize(12, 12))
+            self.lancador.setIcon(icone("lancador"))     # canto com seta, como o lançador de caixa do Office
+            self.lancador.setIconSize(QSize(10, 10))
             self.lancador.setAutoRaise(True)
             self.lancador.setToolTip(f"Critérios de {grupo.nome}")
             self.lancador.clicked.connect(lambda _=False: ao_pedir_criterios(grupo.nome, grupo.criterios))
@@ -900,7 +900,8 @@ class _Grupo(QWidget):
                     acao.setText(texto if ok else f"{texto} (em construção)")
                 pronto = pronto or any(implementado(a.data()) for a in menu.actions())
             botao.setEnabled(pronto)
-            botao.setToolTip(dica if pronto else f"{self.rotulos.get(id_, dica)}: em construção")
+            rotulo = self.rotulos.get(id_, dica)
+            botao.setToolTip(dica if pronto else f"<b>{rotulo}</b><br>Comando ainda em construção")
 
 
 class _LinhaSemAperto(QHBoxLayout):
@@ -1033,7 +1034,7 @@ class Ribbon(QTabWidget):
             if i:
                 separador = QFrame()
                 separador.setFrameShape(QFrame.Shape.VLine)
-                separador.setStyleSheet("color:#D3D8E0;")
+                separador.setObjectName("separadorGrupoRibbon")    # cor pelo tema (QSS), também no escuro
                 linha.addWidget(separador)
             widget = _Grupo(grupo, self.comandoAcionado.emit, self.criteriosPedidos.emit, tamanhos[i])
             self._grupos.append(widget)
@@ -1057,6 +1058,19 @@ class Ribbon(QTabWidget):
             self.implementado = implementado
         for grupo in self._grupos:
             grupo.marcar_em_construcao(self.implementado)
+
+    def definir_dicas(self, dicas: dict[str, str]) -> None:
+        """Dicas ricas dos botões e das opções das listas (nome, atalho, o que faz, onde mora), por id de comando."""
+        for grupo in self._grupos:
+            for id_ in grupo.botoes:
+                if id_ in dicas:
+                    grupo.dica_original[id_] = dicas[id_]
+            for menu in grupo.listas.values():
+                menu.setToolTipsVisible(True)
+                for acao in menu.actions():
+                    if acao.data() in dicas:
+                        acao.setToolTip(dicas[acao.data()])
+        self.marcar_em_construcao()
 
     def aplicar_funcionalidades(self, ligadas: set[str] | None) -> None:
         """Esconde abas e botões de funcionalidades desligadas (3.12); None mostra tudo."""

@@ -10,14 +10,14 @@ Lacuna = item citado no código sem ficha na matriz normativa, ou ficha sem test
 |---|---:|---:|---:|---:|---:|
 | NBR 5629 | 6 | 21 | 3 | 0 | 0 |
 | NBR 5891 | 0 | 1 | 0 | 0 | 0 |
-| NBR 6118 | 874 | 278 | 159 | 15 | 11 |
+| NBR 6118 | 879 | 278 | 160 | 15 | 11 |
 | NBR 6120 | 0 | 36 | 0 | 0 | 0 |
-| NBR 6122 | 74 | 166 | 12 | 0 | 0 |
+| NBR 6122 | 76 | 166 | 13 | 0 | 0 |
 | NBR 6123 | 3 | 12 | 2 | 0 | 0 |
 | NBR 6484 | 0 | 20 | 0 | 0 | 0 |
 | NBR 7480 | 0 | 82 | 0 | 0 | 0 |
 | NBR 7483 | 0 | 2 | 0 | 0 | 0 |
-| NBR 8681 | 32 | 88 | 12 | 0 | 0 |
+| NBR 8681 | 32 | 89 | 12 | 0 | 0 |
 | NBR 8953 | 0 | 2 | 0 | 0 | 0 |
 | NBR 9050 | 5 | 1 | 1 | 0 | 0 |
 | NBR 9061 | 0 | 10 | 0 | 0 | 0 |
@@ -31,7 +31,7 @@ Lacuna = item citado no código sem ficha na matriz normativa, ou ficha sem test
 | NBR 14931 | 0 | 2 | 0 | 0 | 0 |
 | NBR 15200 | 0 | 5 | 0 | 0 | 0 |
 | NBR 15421 | 0 | 1 | 0 | 0 | 0 |
-| **Total** | 1001 | 808 | 193 | 15 | 11 |
+| **Total** | 1008 | 809 | 195 | 15 | 11 |
 
 ## Itens citados no código
 
@@ -79,7 +79,7 @@ Lacuna = item citado no código sem ficha na matriz normativa, ou ficha sem test
 | NBR 6118 | 11.8.2 | 2023 | 1 | — | — | `estructo/fundacoes/muros/integrado.py` |
 | NBR 6118 | 11.8.2.4 | 2023 | 3 | — | — | `estructo/analitico/combinacoes.py`, `estructo/fundacoes/blocos/cargas.py` |
 | NBR 6118 | 11.8.3 | 2026 | 5 | — | — | `estructo/fundacoes/cortinas/motor/esforcos.py`, `estructo/fundacoes/cortinas/motor/memoria.py`, `estructo/fundacoes/cortinas/motor/memoria_cortina.py` e mais 1 |
-| NBR 6118 | 11.8.3.1 | 2026 | 8 | — | — | `estructo/fundacoes/cortinas/motor/cortina/deslocamento.py`, `estructo/fundacoes/cortinas/motor/cortina/fissuracao_circular.py`, `estructo/fundacoes/cortinas/motor/cortina/vedacao.py` e mais 1 |
+| NBR 6118 | 11.8.3.1 | 2023, 2026 | 9 | — | — | `estructo/fundacoes/blocos/fissuracao.py`, `estructo/fundacoes/cortinas/motor/cortina/deslocamento.py`, `estructo/fundacoes/cortinas/motor/cortina/fissuracao_circular.py` e mais 2 |
 | NBR 6118 | 12.3 | 2026 | 1 | — | — | `estructo/fundacoes/cortinas/motor/memoria.py` |
 | NBR 6118 | 12.3.2 | 2026 | 2 | — | — | `estructo/fundacoes/cortinas/motor/dimensionamento.py`, `estructo/fundacoes/muros/motor/dimensionamento.py` |
 | NBR 6118 | 12.4 | — | 1 | — | — | `estructo/fundacoes/blocos/uma_estaca.py` |
@@ -161,10 +161,11 @@ Lacuna = item citado no código sem ficha na matriz normativa, ou ficha sem test
 | NBR 6118 | 21.2.1 | 2026 | 4 | — | — | `estructo/fundacoes/blocos/central.py`, `estructo/fundacoes/sapatas/sapatacalc/detalhamento.py`, `estructo/fundacoes/sapatas/sapatacalc/rules.py` e mais 1 |
 | NBR 6118 | 21.2.3 | 2023 | 1 | — | — | `estructo/protensao/fretagem.py` |
 | NBR 6118 | 22.3 | 2023, 2026 | 4 | — | — | `estructo/fundacoes/blocos/processamento.py`, `estructo/fundacoes/cortinas/motor/bloco_estacas.py`, `estructo/fundacoes/muros/motor/bloco_estacas.py` e mais 1 |
-| NBR 6118 | 22.3.1 | 2023, 2026 | 12 | — | — | `estructo/criterios/catalogo/fundacoes.py`, `estructo/fundacoes/blocos/bielas.py`, `estructo/fundacoes/blocos/central.py` e mais 6 |
+| NBR 6118 | 22.3.1 | 2023, 2026 | 13 | — | — | `estructo/criterios/catalogo/fundacoes.py`, `estructo/fundacoes/blocos/bielas.py`, `estructo/fundacoes/blocos/central.py` e mais 7 |
 | NBR 6118 | 22.3.2 | 2023, 2026 | 17 | — | — | `estructo/fundacoes/blocos/bielas.py`, `estructo/fundacoes/blocos/central.py`, `estructo/fundacoes/blocos/nos.py` e mais 4 |
 | NBR 6118 | 22.4 | 2026 | 2 | — | — | `estructo/fundacoes/cortinas/motor/bloco_estacas.py`, `estructo/fundacoes/muros/motor/bloco_estacas.py` |
 | NBR 6118 | 22.4.1 | 2026 | 4 | — | — | `estructo/fundacoes/cortinas/motor/bloco_estacas.py`, `estructo/fundacoes/muros/motor/bloco_estacas.py` |
+| NBR 6118 | 22.6 | 2023 | 1 | — | — | `estructo/fundacoes/sapatas/corrida.py` |
 | NBR 6118 | 22.6.1 | 2023, 2026 | 3 | — | — | `estructo/fundacoes/sapatas/flexao.py`, `estructo/fundacoes/sapatas/sapatacalc/project.py`, `estructo/fundacoes/sapatas/sapatacalc/rules.py` |
 | NBR 6118 | 22.6.2.2 | 2026 | 5 | — | — | `estructo/fundacoes/sapatas/sapatacalc/alavanca.py`, `estructo/fundacoes/sapatas/sapatacalc/rules.py`, `estructo/fundacoes/sapatas/sapatacalc/structure.py` |
 | NBR 6118 | 22.6.2.3 | 2026 | 2 | — | — | `estructo/fundacoes/sapatas/sapatacalc/rules.py` |
@@ -197,15 +198,16 @@ Lacuna = item citado no código sem ficha na matriz normativa, ou ficha sem test
 | NBR 6118 | tabela 13.4 | 2023, 2026 | 3 | — | — | `estructo/fundacoes/cortinas/motor/dimensionamento.py`, `estructo/fundacoes/muros/motor/dimensionamento.py`, `estructo/protensao/processamento.py` |
 | NBR 6118 | tabela 17.2 | 2026 | 2 | — | — | `estructo/fundacoes/cortinas/motor/dimensionamento.py`, `estructo/fundacoes/muros/motor/dimensionamento.py` |
 | NBR 6118 | tabela 17.3 | 2026 | 2 | — | — | `estructo/fundacoes/cortinas/motor/dimensionamento.py`, `estructo/fundacoes/muros/motor/dimensionamento.py` |
-| NBR 6118 | tabela 19.1 | 2023, 2026 | 3 | — | — | `estructo/fundacoes/sapatas/sapatacalc/rules.py`, `estructo/lajes/dimensionamento.py`, `estructo/protensao/vigacalc/protensao_calculo.py` |
+| NBR 6118 | tabela 19.1 | 2023, 2026 | 5 | — | — | `estructo/aplicacoes/sapata.py`, `estructo/fundacoes/sapatas/sapatacalc/rules.py`, `estructo/lajes/dimensionamento.py` e mais 1 |
 | NBR 6118 | tabela 19.2 | 2023 | 1 | — | — | `estructo/fundacoes/sapatas/puncao.py` |
 | NBR 6122 | 3.37 | 2022 | 1 | — | — | `estructo/fundacoes/sapatas/sapatacalc/rules.py` |
+| NBR 6122 | 5.6 | 2022 | 1 | — | — | `estructo/fundacoes/sapatas/corrida.py` |
 | NBR 6122 | 5.7 | 2022 | 7 | — | — | `estructo/fundacoes/sapatas/motor_alavanca.py`, `estructo/fundacoes/sapatas/sapatacalc/alavanca.py` |
 | NBR 6122 | 6.2.1.1.1 | 2022 | 3 | — | — | `estructo/fundacoes/sapatas/sapatacalc/admissivel.py`, `estructo/fundacoes/sapatas/sapatacalc/analysis.py`, `estructo/fundacoes/sapatas/sapatacalc/rules.py` |
 | NBR 6122 | 6.2.1.1.2 | 2022 | 9 | — | — | `estructo/fundacoes/sapatas/sapatacalc/analysis.py`, `estructo/fundacoes/sapatas/sapatacalc/combinacoes.py`, `estructo/fundacoes/sapatas/sapatacalc/rules.py` |
 | NBR 6122 | 6.2.2.1 | 2022 | 3 | — | — | `estructo/fundacoes/sapatas/sapatacalc/combinacoes.py` |
 | NBR 6122 | 6.3.2 | 2022 | 7 | — | — | `estructo/fundacoes/sapatas/contato.py`, `estructo/fundacoes/sapatas/sapatacalc/analysis.py`, `estructo/fundacoes/sapatas/sapatacalc/combinacoes.py` e mais 1 |
-| NBR 6122 | 7.6.2 | 2022 | 13 | — | — | `estructo/fundacoes/sapatas/cargas.py`, `estructo/fundacoes/sapatas/central.py`, `estructo/fundacoes/sapatas/contato.py` e mais 3 |
+| NBR 6122 | 7.6.2 | 2022 | 14 | — | — | `estructo/fundacoes/sapatas/cargas.py`, `estructo/fundacoes/sapatas/central.py`, `estructo/fundacoes/sapatas/contato.py` e mais 4 |
 | NBR 6122 | 8.2.1.2 | 2022 | 7 | — | — | `estructo/fundacoes/estacas/fundacalc/calculo.py`, `estructo/fundacoes/estacas/fundacalc/parametros.py` |
 | NBR 6122 | 8.3 | 2022 | 6 | — | — | `estructo/fundacoes/estacas/fundacalc/calculo.py`, `estructo/fundacoes/estacas/fundacalc/parametros.py` |
 | NBR 6122 | 8.6.2 | 2022 | 2 | — | — | `estructo/fundacoes/cortinas/motor/cortina/processo.py` |

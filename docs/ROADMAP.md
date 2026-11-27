@@ -940,6 +940,18 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
           avisos SAP-01 a SAP-10 na Central (origem "sapatas")
         - [x] P.6i3d5b Janela "Calcular sapata" (esforços por pilar e caso, resultado só leitura), σadm e Df na tela
         - [x] P.6i3d5c Armadura calculada levada ao editor da sapata (P.6i3c)
+- [ ] P.6j Sapatas especiais (pedido do Eng. Rodrigo de 27/11/2026): um tipo por fatia, do cálculo à emissão
+  - [x] P.6j1 Associada de divisa (pilar na divisa e pilar interno, sem alavanca) e «Centrar a base na resultante»
+    (Bowles 9-3; D-620)
+  - [x] P.6j2 Associada centrada na resultante sem divisa (cargas muito diferentes): a base cresce até a aba
+  - [x] P.6j3 Sapata corrida sob pilar-parede ou parede (carga linear)
+    - [x] P.6j3a Cálculo por metro (largura pela σadm, rigidez 22.6.1, flexão CEB-70, cortante, distribuição;
+      `fundacoes.sapatas.corrida`, oráculo manual)
+    - [x] P.6j3b Sob parede no modelo (Eng. Rodrigo, 27/11: «as duas, nessa ordem»): tipo «Corrida», Fundações ›
+      Sapata corrida por cliques do eixo, processamento por metro, tabela de resultados, detalhe (D-622)
+    - [x] P.6j3d Sob pilar-parede (cargas do pórtico por metro, momento transversal, pressão trapezoidal)
+    - [x] P.6j3e Carga das paredes do pavimento de cima e corrida contínua em L (D-622 respondida)
+    - [x] P.6j3c Detalhe (planta do trecho, cortes A-A e B-B, croquis) e prancha; sem arranques sob a parede
 - [ ] P.13 (regra do Eng. Rodrigo de 13/11/2026 14h22 Cuiabá, para o app todo) Central de avisos e erros: erro grave
   (consistência: laje sem apoio, viga solta, escada não apoiada) bloqueia o processamento global; erro e aviso vão para
   a Central depois do processamento. Contrato para as frentes em `docs/interface/CENTRAL-AVISOS.md`
@@ -1285,7 +1297,8 @@ Dúvidas D-200 a D-219.
   estacas e pelo contorno, estacas como molas com a rigidez informada (D-207), pressão linear sob o pilar e peso
   próprio com resultante exata, sem tração; opção "Placa sobre molas (R4)" no critério e no visualizador. Passo h/2
   provisório até o Q.3f; contorno não retangular com rigidez pela fração de área; placa delgada (MITC4 no Q.7)
-- [ ] Q.3e R5 sólido 3D elástico próprio (patch test, cubo, viga) e estacas como barras ou molas
+- [x] Q.3e R5 sólido 3D elástico próprio (patch test, cubo, viga) e estacas como barras ou molas (`blocos/solido.py`,
+  #556: patch do campo linear, viga de Timoshenko, Bavaresco 2016, estacas como molas em discos rígidos; 27/11/2026)
 - [x] Q.3f Quadro comparativo de reações (R1 a R4) e convergência de malha (Richardson), tolerâncias aprovadas em
   14/11/2026 (1 %; 5 % e 10 %): `blocos/comparacao.py`, quadro por combinação ELU no cálculo completo (com a rigidez das
   estacas informada) e aviso BLO-15 na Central; a tela do quadro fica no Q.8b (comparação lado a lado)
@@ -1339,11 +1352,17 @@ Dúvidas D-200 a D-219.
 - [x] Q.5f Verificação dos nós (CCC, CCT, CTT), ângulos e ancoragem dos tirantes, arranques e suspensões (D-240);
   aba "Nós e ancoragem" no visualizador
 - [ ] Q.5g B4 integração de tensões do sólido e B5 otimização topológica, para comparar e visualizar
+  - [x] Q.5g1 B4: tirante do fundo pela integração das tensões do sólido, na largura toda e por faixa de linha de
+    estacas (`blocos/integracao.py`, D-651), com oráculo da flexão linear à mão
+  - [ ] Q.5g2 B4 no visualizador do sólido e no quadro ao lado da treliça (B3) e do CEB-70 (B2), depois do #635
+  - [ ] Q.5g3 B5 otimização topológica, só para comparar
 - [x] Q.6a Armaduras complementares (distribuição, exigência de suspensão, laterais e superior) e pressão de contato
   sob o pilar (21.2.1) (D-241)
 - [x] Q.6b Armadura de pele das faces laterais e do topo por Araújo (2012), quantidade da 22.7.4.1.5 (D-241)
 - [x] Q.6c Efeito de grupo das estacas (G3, Converse-Labarre) e espaçamento (parte do E13) (D-242); a tração na estaca
   (G2) já sai na envoltória do Q.4c
+- [x] Q.6e Abertura de fissuras nos tirantes (S1, 17.3.3.2) com a tração das combinações frequentes pela treliça;
+  a ligação à Central e à armação adotada fica com a do fendilhamento (Q.6d)
 - [ ] Q.6 Verificações complementares restantes: G4 (D-201), arranque do pilar, fendilhamento,
   estaca tracionada, geometria mínima, travamento (D-210), fissuração
 - [ ] Q.7 Bloco flexível (D-247 d; o Eng. Rodrigo ainda vai analisar o bloco flexível com calma: o método todo é
@@ -1947,7 +1966,7 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
 - [x] VI.1 Infraestrutura: gerador pairwise determinístico com restrições, Hypothesis com semente fixa, rodada longa
   no Predator fora do CI do PR, relatório de cobertura normativa (itens citados × fichas × fronteiras). Feito em
   27/11/2026: `tools/validacao/` (pairwise.py, cobertura_normativa.py, rodada_longa.cmd), workflow `validacao-longa`,
-  perfis do Hypothesis em `tests/conftest.py`, propriedades-piloto dos empuxos, levantamento de fontes (D-651)
+  perfis do Hypothesis em `tests/conftest.py`, propriedades-piloto dos empuxos, levantamento de fontes (D-659)
 - [x] VI.2 Pilares: fichas C1 e fronteiras (e1,mín, λ1, α_b, ρ), exemplos A de flexo-compressão normal e oblíqua
   (Araújo v. 3, Carvalho e Pinheiro v. 2, IBRACON), propriedades da envoltória. Feito em 27/11/2026: 13 fichas em
   `matriz-normativa/NBR-6118.md`, 19 testes de fronteira, 40 casos dos dois livros com cálculo independente, 7

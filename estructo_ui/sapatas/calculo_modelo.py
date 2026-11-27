@@ -12,8 +12,8 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QHBoxLayout, QHeaderView, QLabel, QListWidget, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget,
-    QVBoxLayout, QWidget)
+    QHBoxLayout, QHeaderView, QLabel, QListWidget, QPushButton, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem,
+    QTabWidget, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
 from estructo.fundacoes.blocos import cargas as cg
@@ -51,6 +51,9 @@ class JanelaSapataDoModelo(QWidget):
     kN} para preencher a tabela (testes, e o processamento quando entregar). `gama_c` e `gama_reaterro` em kN/m³.
     `calculado(ResultadoSapata)` sai a cada cálculo (P.6i3d5c: a malha inferior vai para o editor da sapata)."""
     calculado = Signal(object)
+    # sapatas especiais, fatia 1 (27/11/2026): «Centrar a base na resultante» da associada; sai com os campos do comando
+    # `alterar` (`modelo.sapatas.campos_na_resultante`) e quem abriu a janela executa (desfazer) e chama `trocar_sapata`
+    base_na_resultante = Signal(dict)
 
     def __init__(self, edificio, pavimento_id: str, sapata, gama_c: float = 25.0, gama_reaterro: float = 18.0,
                  esforcos: dict | None = None, parent: QWidget | None = None, coeficientes=None,
@@ -103,6 +106,14 @@ class JanelaSapataDoModelo(QWidget):
         self.calcular_bt = botao_principal("Calcular")
         self.calcular_bt.setDefault(True)
         self.calcular_bt.clicked.connect(self.calcular)
+        self.centrar_bt = QPushButton("Centrar a base na resultante")
+        self.centrar_bt.setObjectName("centrarBaseSapata")
+        self.centrar_bt.setToolTip("Associada: a base passa a ter o centro na resultante das cargas da combinação "
+                                   "característica de maior N total (pressão uniforme no solo; Bowles, 9-3). Na "
+                                   "associada de divisa, a base continua na divisa e o comprimento sai do cálculo; a "
+                                   "largura fica a atual. Ctrl+Z desfaz.")
+        self.centrar_bt.setVisible(sapata.tipo == "Associada")
+        self.centrar_bt.clicked.connect(self.centrar_na_resultante)
         self.erro = QLabel()
         self.erro.setWordWrap(True)
         self.erro.setObjectName("textoErro")
@@ -148,6 +159,7 @@ class JanelaSapataDoModelo(QWidget):
         raiz.setSpacing(0)
         if not embutida:
             cab_ = CabecalhoFerramenta(f"Sapata {sapata.nome} — cálculo")
+            cab_.adicionar_acao(self.centrar_bt)
             cab_.adicionar_acao(self.calcular_bt)
             raiz.addWidget(cab_)
             corpo = QWidget()
@@ -230,6 +242,35 @@ class JanelaSapataDoModelo(QWidget):
         self._mostrar(r)
         self.calculado.emit(r)
         return True
+
+    def cargas_da_resultante(self) -> dict:
+        """{id do pilar: N (kN)} da combinação característica de maior N total, gerada dos esforços da tabela."""
+        casos = self.casos()
+        if not casos:
+            raise ValueError("informe os esforços de ao menos um caso de carga")
+        combs, _avisos = cg.gerar(casos, self.coef, finalidades=(cg.CARACTERISTICA,))
+        combs = sc.combinacoes_dos_casos(combs, casos)
+        if not combs:
+            raise ValueError("sem combinação característica com esses esforços")
+        maior = max(combs, key=lambda c: sum(e.N for e in c.esforcos.values()))
+        return {pid: float(e.N) for pid, e in maior.esforcos.items()}
+
+    def centrar_na_resultante(self) -> dict | None:
+        """Os campos da base centrada na resultante (sai em `base_na_resultante`); None com o motivo na tela."""
+        from estructo.modelo import sapatas as sp
+        try:
+            campos = sp.campos_na_resultante(self.edificio, self.pavimento_id, self.sapata, self.cargas_da_resultante())
+        except ValueError as erro:
+            self.erro.setText(f"⚠ {erro}")
+            return None
+        self.erro.setText("")
+        self.base_na_resultante.emit(campos)
+        return campos
+
+    def trocar_sapata(self, sapata) -> None:
+        """A sapata alterada no modelo (o comando troca o objeto): recalcula com ela."""
+        self.sapata = sapata
+        self.calcular()
 
     def _mostrar(self, r: sk.ResultadoSapata) -> None:
         if r.erro:

@@ -30,7 +30,7 @@ O que mudou:
 - `docs/validacao/LEVANTAMENTO-FONTES.md`: normas disponíveis no escritório (a NBR 8681 é a de 2025, o código cita a
   de 2003), livros não achados nas pastas acessíveis (pedido), programas (adotada a recomendação do plano: FTOOL,
   OpenSees, CAST), edifícios do C10 (escolha do Eng. Rodrigo, para o VI.9).
-- D-651 (decidida pelo Eng. Rodrigo em 27/11, «ok»): horário e tamanho da rodada longa e gerador próprio em vez do PICT/allpairspy.
+- D-659 (decidida pelo Eng. Rodrigo em 27/11, «ok»): horário e tamanho da rodada longa e gerador próprio em vez do PICT/allpairspy.
 
 Achado da primeira rodada (C6 funcionando): o `ka_rankine` do motor dos muros perde precisão com φ' → 0 (subtração
 cos²β − cos²φ' cancela): φ' = 1,2e-7° dá Ka = 1 em vez de 1 − 4e-9. Erro absoluto abaixo de 1e-7, sem efeito em

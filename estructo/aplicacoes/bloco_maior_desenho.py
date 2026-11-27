@@ -571,6 +571,30 @@ class _Maior(bd._Desenho):
                                                         (xc - ma, yc + mb)], fechada=True)
                 f.texto(bd.N_FERRO, f"N{p.marca}", (xc + ma + 0.8 * t, yc + mb + 0.6 * t), alinhar="esquerda")
 
+    @bd._da_peca
+    def estribo_como_viga(self, peca: ar.Peca) -> list:
+        """Croqui do estribo no padrão do estribo das vigas (Eng. Rodrigo, 27/11/2026: «mesmo padrão de estribo de
+        vigas»): `viga_desenho.forma_estribo_normal` (gancho em cima à esquerda, a perna de cima inclinada), a medida
+        do lado vertical girada à esquerda e a do lado de cima paralela ao gancho inclinado, por cima dele; canto de
+        baixo à esquerda em (0, 0), medidas externas b × h da peça em verdadeira grandeza."""
+        from estructo.aplicacoes.viga_desenho import forma_estribo_normal
+        f, t = self.f, self.t
+        n0 = len(f.objetos)
+        b_cm, h_cm = peca.trechos[0], peca.trechos[1]
+        w, h = b_cm / 100.0, h_cm / 100.0
+        f.objetos.append(dd.ObjetoDesenho(nivel=bd.N_FERRO, ferro=Ferro(
+            ponta_faixa="seta", pontos=forma_estribo_normal(0.0, 0.0, w, h), bitola=peca.bitola,
+            aco=bd.aco_da_bitola(peca.bitola), marca=peca.marca, quantidade=peca.quantidade, tipo="estribo",
+            uso="estribo", esquematico=True, comprimento_cm=peca.comprimento_cm,
+            chamada=[w / 2.0, -b2.CHAMADA_U_MM * f.mm], chamada_uma_linha=True)))
+        f.texto(bd.N_COTA, f"{h_cm:g}", (-0.9 * t, h / 2), angulo=math.pi / 2)
+        wg = min(w, 0.4)
+        xa, ya, xb, yb = w, h, 0.065 * wg, h + 0.35 * wg
+        ang = math.atan2(ya - yb, xa - xb)
+        ux, uy = math.cos(ang), math.sin(ang)
+        f.texto(bd.N_COTA, f"{b_cm:g}", ((xa + xb) / 2 - uy * 1.3 * t, (ya + yb) / 2 + ux * 1.3 * t), angulo=ang)
+        return f.objetos[n0:]
+
     def _nota_2_camadas(self, peca: ar.Peca, z_alvo: float) -> None:
         """Nota da faixa em duas camadas (prancha 006): «GARANTIR ESPAÇAMENTO (HORIZONTAL E VERTICAL) DE NO MÍNIMO a cm
         ENTRE AS BARRAS», com seta para o grupo de cima; a = máx(2,5 cm do Eng. Rodrigo, 21/11/2026; ø; 1,2·dmáx)
@@ -669,7 +693,7 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA) -> dd
     for ps in por_marca.values():
         from dataclasses import replace as _rep
         peca = _rep(ps[0], quantidade=sum(q.quantidade for q in ps))
-        novos = d.estribo(peca, *peca.trechos)
+        novos = d.estribo_como_viga(peca)
         c = f.caixa(novos)
         b2._mover(novos, x_croqui - c[0], topo_croqui - c[3])
         x_croqui = f.caixa(novos)[2] + 2 * vao

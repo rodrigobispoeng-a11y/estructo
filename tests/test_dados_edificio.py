@@ -605,3 +605,34 @@ def test_corte_esquematico_exporta_dxf(qtbot, tmp_path):
     # pé-direito do tipo (2,88) escrito ao longo da linha de cotas, girado 90°
     assert textos["2,88"].dxf.rotation == pytest.approx(90.0)
     assert len(msp.query("HATCH")) >= 1 and len(msp.query("LWPOLYLINE")) > 10
+
+
+def test_corte_esquematico_texto_com_altura_constante_na_tela(qtbot):
+    """Pedido de 26/11/2026 23h01: com zoom, o desenho cresce e o texto fica com a mesma altura na tela. A fonte no
+    desenho é a da tela dividida pelo zoom: × 4 de zoom → 1/4 do tamanho, e o produto tamanho × zoom não muda."""
+    from PySide6.QtGui import QFont
+
+    from estructo_ui.corte_esquematico import _PintorDxf, desenhar, geometria
+
+    class Registro(_PintorDxf):
+        def __init__(self):
+            super().__init__(None, lambda q: (q.x(), q.y()), 1.0)
+            self.tamanhos = []
+
+        def setFont(self, fonte):  # noqa: N802
+            super().setFont(fonte)
+            self.tamanhos.append(fonte.pointSizeF())
+
+        def __getattribute__(self, nome):
+            if nome in ("drawLine", "drawRect", "drawPath", "fillRect", "fillPath", "drawText"):
+                return lambda *a, **k: None
+            return super().__getattribute__(nome)
+
+    g = geometria(_torre(), 520.0, 700.0, None)
+    fonte = QFont()
+    fonte.setPointSizeF(9.0)
+    um, quatro = Registro(), Registro()
+    desenhar(um, g, fonte, 520.0, 1.0)
+    desenhar(quatro, g, fonte, 520.0, 4.0)
+    assert um.tamanhos == pytest.approx([10.5, 7.5])            # título 9 − 1,5 + 3 e texto 9 − 1,5
+    assert [t * 4.0 for t in quatro.tamanhos] == pytest.approx(um.tamanhos)

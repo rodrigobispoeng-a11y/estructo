@@ -14,7 +14,7 @@ planta de baixo, do piso dela até o de cima, e o pilar morre na planta do últi
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel,
                                QRadioButton, QVBoxLayout)
 
@@ -91,11 +91,15 @@ class EsquemaNasceMorre(CorteEsquematico):
         if no_trecho:
             baixo, cima = no_trecho[0], no_trecho[-1]
             x = max(r.right() for r in (baixo.pilares[len(baixo.pilares) // 2], cima.pilares[len(cima.pilares) // 2]))
-            altura = p.fontMetrics().height()
+            u = 1.0 / self.zoom                         # texto com a mesma altura na tela, com qualquer zoom
+            fonte = QFont(self.font())
+            fonte.setPointSizeF(fonte.pointSizeF() * u)
+            p.setFont(fonte)
+            altura = QFontMetricsF(fonte).height()
             p.setPen(QPen(cor.darker(150)))
-            p.drawText(QRectF(x + 4, baixo.retangulo.bottom() - altura, 80, altura),
+            p.drawText(QRectF(x + 4 * u, baixo.retangulo.bottom() - altura, 80 * u, altura),
                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "Nasce")
-            p.drawText(QRectF(x + 4, cima.retangulo.top() + (cima.laje.height() if cima.laje else 0), 80, altura),
+            p.drawText(QRectF(x + 4 * u, cima.retangulo.top() + (cima.laje.height() if cima.laje else 0), 80 * u, altura),
                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "Morre")
         p.end()
 

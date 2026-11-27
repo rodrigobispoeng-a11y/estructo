@@ -200,7 +200,9 @@ def estilo_pre_definido(nome: str) -> EstiloPerspectiva:
         return EstiloPerspectiva(estilo="Esquemático", sombras=False, oclusao=False, textura="Nenhuma")
     if nome == "Realista":
         cores = {g: COR_CONCRETO_REALISTA for g in GRUPOS} | {"Fundações": "#C9C3A8"}
-        return EstiloPerspectiva(estilo="Realista", cores=cores, arestas=False, cor_aresta="#5A5A5A")
+        # textura padrão: a foto «Concreto granular» (escolha do Eng. Rodrigo em 27/11/2026 00h42)
+        return EstiloPerspectiva(estilo="Realista", cores=cores, arestas=False, cor_aresta="#5A5A5A",
+                                 textura="Concreto granular")
     raise ValueError(f"estilo '{nome}' desconhecido")
 
 

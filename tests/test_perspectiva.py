@@ -85,7 +85,7 @@ def test_cor_da_face_esquematico_como_a_referencia():
 def test_estilo_valida_e_volta_do_dict():
     e = pv.estilo_pre_definido("Realista")
     assert e.validar() == []
-    assert e.sombras and e.oclusao and e.textura == "Concreto aparente"
+    assert e.sombras and e.oclusao and e.textura == "Concreto granular"   # escolha de 27/11/2026
     f = pv.EstiloPerspectiva.de_dict(e.para_dict())
     assert f == e
     ruim = pv.EstiloPerspectiva(estilo="X", cores={"Lajes": "vermelho"}, sol_altura=2.0, dpi=1000, textura="?")

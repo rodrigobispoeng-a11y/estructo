@@ -109,6 +109,23 @@ class Puncao:
         return self.tau <= self.limite + 1e-9
 
 
+@dataclass(frozen=True)
+class AncoragemSolido:
+    """D-650 b) (Eng. Rodrigo, 27/11/2026: «compare os dois»): a força que a malha inferior ancora numa estaca de
+    ponta, pelo sólido. A ancoragem começa na face interna da estaca (22.7.4.1.1, como na treliça); a força nesse ponto
+    é a do momento decalado de a_l = d para dentro do bloco (17.4.2.2 c e 18.3.2.3.1, a_l ≤ d; hipótese
+    conservadora), Fs = As,calc·fyd com As,calc da flexão simples na largura toda do corte. Disponível = alcance da
+    estaca para dentro + distância do eixo à face do bloco − cobrimento (o mesmo comprimento da treliça, `nos`)."""
+    estaca: str
+    eixo: str                   # direção das barras
+    sentido: int                # +1: a face do bloco fica para +eixo
+    secao: float                # m, posição da seção decalada
+    M: float                    # kN·m na seção decalada (> 0 traciona o fundo)
+    as_calc: float              # m², na largura toda do corte
+    Fs: float                   # kN
+    lb_disp: float              # m
+
+
 @dataclass
 class ResultadoFlexivel:
     carga: str
@@ -121,6 +138,7 @@ class ResultadoFlexivel:
     local: list                 # ceb70.CortanteLocal
     avisos: list[str] = field(default_factory=list)
     reacoes: dict = field(default_factory=dict)     # estaca -> (Rx, Ry, Rz) kN, Rz > 0 comprime
+    ancoragens: list = field(default_factory=list)  # AncoragemSolido das estacas de ponta (D-650 b)
 
     @property
     def atende(self) -> bool:
@@ -335,6 +353,7 @@ class _Geometria:
     cortes_v: list
     s1: list
     extras: tuple
+    ancoragem: list = field(default_factory=list)
 
 
 def md_min(b: float, h: float, fck: float) -> float:
@@ -355,7 +374,37 @@ def _geometria(bloco: Bloco, d_linha: float | None) -> _Geometria:
            + [f for _p, _l, a, _s, _pos, _m, fx_, _c in cortes_v if a == 1 for f in fx_],
            [s for eixo, _a, s, _o in s1 if eixo == "y"] + [pos for _p, _l, a, _s, pos, *_r in cortes_v if a == 1]
            + [f for _p, _l, a, _s, _pos, _m, fx_, _c in cortes_v if a == 0 for f in fx_])
-    return _Geometria(dl, d, d_sup, mat, cortes_v, s1, ext)
+    anc = _secoes_ancoragem(bloco, d)
+    ext = (ext[0] + [q[3] for q in anc if q[1] == "x"], ext[1] + [q[3] for q in anc if q[1] == "y"])
+    return _Geometria(dl, d, d_sup, mat, cortes_v, s1, ext, anc)
+
+
+def _secoes_ancoragem(bloco: Bloco, d: float) -> list[tuple[str, str, int, float, float]]:
+    """(estaca, eixo, sentido, seção decalada, ℓb,disp) de cada estaca de ponta em cada direção (D-650 b): a estaca
+    sem outra além dela, na faixa da sua largura, até a face do bloco naquele sentido (as barras da malha terminam
+    ali). Seção = face interna da estaca − sentido·d (decalagem a_l = d), sem passar do centro das estacas."""
+    from estructo.fundacoes.blocos.nos import distancia_ate_face
+    saida = []
+    for e in bloco.estacas:
+        for eixo, a in (("x", 0), ("y", 1)):
+            c, t = (e.x, e.y)[a], (e.y, e.x)[a]
+            for sg in (1, -1):
+                u = (sg, 0.0) if a == 0 else (0.0, sg)
+                alem = [o for o in bloco.estacas if o is not e and sg * ((o.x, o.y)[a] - c) > 1e-6
+                        and abs((o.y, o.x)[a] - t) < (e.largura_minima + o.largura_minima) / 2]
+                if alem:
+                    continue
+                dist = distancia_ate_face(bloco.contorno, (e.x, e.y), u)
+                if not math.isfinite(dist):
+                    continue
+                r_in = e.alcance((-u[0], -u[1]))
+                disp = r_in + dist - bloco.cobrimento
+                # sem passar do centro das estacas na direção, onde fica o maior momento do vão
+                meio = sum((o.x, o.y)[a] for o in bloco.estacas) / len(bloco.estacas)
+                pos = c - sg * (r_in + d)
+                pos = max(pos, meio) if sg > 0 else min(pos, meio)
+                saida.append((e.id, eixo, sg, pos, disp))
+    return saida
 
 
 def calcular(bloco: Bloco, carga: Carregamento, passo: float | None = None, d_linha: float | None = None,
@@ -463,7 +512,18 @@ def _dimensionar(bloco: Bloco, carga: Carregamento, g: _Geometria, malha_xy, res
         local.append(cl)
         if not cl.atende:
             avisos.append(f"estaca {e.id}: R = {_n(R)} kN > Rm = {_n(cl.limite)} kN (CEB-70, 6.4)")
-    return ResultadoFlexivel(carga.nome, d, solido, secoes, final, cortantes, pun, local, avisos, dict(reac))
+    ancs = []
+    for est, eixo, sg, pos, disp in g.ancoragem:
+        # a linha da malha mais perto (a malha junta linhas próximas; nela a resultante sai pelo equilíbrio exato)
+        linhas = malha_xy[0 if eixo == "x" else 1]
+        pos = float(min(linhas, key=lambda v: (abs(v - pos), sg * v)))
+        M_ = res(eixo, pos)[3]
+        b = ceb70._corda(cont, (1.0, 0.0) if eixo == "x" else (0.0, 1.0), pos)
+        arm = fx.armadura_retangular(max(M_, 0.0), b, d, h, mat)
+        as_c = arm.As if arm.As is not None else math.inf
+        ancs.append(AncoragemSolido(est, eixo, sg, pos, M_, as_c, as_c * mat.fyd, disp))
+    return ResultadoFlexivel(carga.nome, d, solido, secoes, final, cortantes, pun, local, avisos, dict(reac),
+                             ancs)
 
 
 # --------------------------------------------------------------------------------- várias combinações
@@ -516,6 +576,17 @@ class Envoltoria:
                 if a.startswith(("cortante", "punção", "estaca ")) or "x/d" in a:
                     out.append(f"{r.carga}: {a}")
         return out
+
+    def ancoragens(self) -> list:
+        """A maior força de ancoragem pelo sólido de cada estaca de ponta e direção, entre as combinações:
+        [(AncoragemSolido, combinação)]."""
+        melhor: dict = {}
+        for r in self.resultados:
+            for a in r.ancoragens:
+                k = (a.estaca, a.eixo, a.sentido)
+                if k not in melhor or a.Fs > melhor[k][0].Fs:
+                    melhor[k] = (a, r.carga)
+        return list(melhor.values())
 
     def critica(self) -> str | None:
         """A combinação de maior armadura inferior (soma das duas direções), para abrir o visualizador."""

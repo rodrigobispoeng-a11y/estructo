@@ -10,8 +10,10 @@ Oráculos independentes:
   negativo), com as reações do modelo: estacas E3 e E6 (x = 1,5, braço 1,30), P2 (x = 0,9, braço 0,70), peso do
   trecho 0,20 ≤ x ≤ 1,85 (γg·25·1,90·0,60·1,65 no braço 0,825), o momento My do P2 e as forças horizontais Vx do P2 no
   topo e ΣRx das estacas no fundo, a h/2 do centro da seção:
-  M = (R3 + R6)·1,30 − N2·0,70 − P·0,825 − My2 − Vx2·h/2 − (Rx3 + Rx6)·h/2 (M > 0 traciona o fundo; My e Vx na
-  convenção do contrato do bloco). Tolerância 0,5 %: a reação horizontal sai no nó do centro da estaca.
+  M = (R3 + R6)·1,30 − N2·0,70 − P·0,825 − My2 − Vx2·h/2 + (Rx3 + Rx6)·h/2 (M > 0 traciona o fundo; My e Vx na
+  convenção do contrato do bloco; Vx no topo puxa a fibra de cima da parte isolada, Rx no fundo a de baixo, por isso
+  os sinais opostos; o sinal do Rx estava trocado na primeira versão, 27/11/2026, e passava pela tolerância porque
+  Rx é pequeno). Tolerância 0,5 %: a reação horizontal sai no nó do centro da estaca.
 """
 from __future__ import annotations
 
@@ -86,7 +88,7 @@ def test_momento_entre_os_pilares_pela_estatica(processado):
         R = r.reacoes
         peso = c.carregamento.fator_peso_proprio * 25.0 * 1.90 * H * 1.65
         M = ((R["E3"][2] + R["E6"][2]) * 1.30 - e2.N * 0.70 - peso * 0.825 - e2.My - e2.Vx * H / 2
-             - (R["E3"][0] + R["E6"][0]) * H / 2)
+             + (R["E3"][0] + R["E6"][0]) * H / 2)
         s = next(s for s in r.secoes if s.eixo == "x" and abs(s.posicao - 0.20) < 1e-6)
         assert s.M == pytest.approx(M, rel=5e-3), c.nome
 

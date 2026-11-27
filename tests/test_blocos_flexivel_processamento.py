@@ -195,3 +195,51 @@ def test_negativo_abaixo_do_md_min_sem_armadura_superior(flexivel_processado):
             else:
                 assert -dr.superior.M >= fl.md_min(dr.superior.b, H_FLEX, fck) - 1e-9
     assert vistos                                   # o caso tem negativos pequenos no balanço
+
+
+def test_ancoragem_solido_x_trelica_a_mao(flexivel_processado):
+    """D-650 b) (Eng. Rodrigo, 27/11/2026: «compare os dois»), estaca E3 (x = 1,2, y = −0,6), malha x para +x, à mão:
+    - face interna da estaca em x = 1,2 − 0,2 = 1,0; seção decalada de a_l = d (17.4.2.2 c): s = 1,0 − d;
+    - estática da parte x > s (pilar 50 em x só até 0,25 < s): M = (R3 + R6)·(1,2 − s) − γg·25·1,90·0,60·(1,55 − s)²/2
+      + (Rx3 + Rx6)·h/2 (Rx > 0 empurra o bloco para +x no fundo, a h/2 do centro da seção: alonga a fibra de baixo
+      da parte isolada à direita, momento positivo);
+    - As pela flexão simples na largura 1,90: λx = d − √(d² − 2M/(0,85·fcd·b)), As = M/(fyd·(d − λx/2)); Fs = As·fyd;
+    - ℓb (9.4.2.4): fbd = 2,25·1·1·0,7·0,3·fck^(2/3)/1,4; ℓb = φ/4·fyd/fbd; ℓb,nec = máx(ℓb·As/As,ef; 0,3ℓb; 10φ;
+      100 mm), As,ef = malha x inteira;
+    - disponível = 0,20 + (1,55 − 1,20) − cobrimento.
+    Na Central, o BLO-19 (ou o BLO-06) traz as duas taxas."""
+    _proj, _ed, b, proc = flexivel_processado
+    item = proc.ordenados()[0]
+    env = item.flexivel
+    fck, c = env.bloco.fck, env.bloco.cobrimento
+    fyd = 500 / 1.15 * 1000
+    linha = next(x for x in item.ancoragem_flexivel if x.estaca == "E3" and x.eixo == "x")
+    melhor = (-1.0, None)
+    for cb, r in zip([c_ for c_ in item.combinacoes if c_.finalidade == "ELU"], env.resultados):
+        d = r.d
+        s = next(a.secao for a in r.ancoragens if a.estaca == "E3" and a.eixo == "x")
+        assert abs(s - (1.0 - d)) <= 0.01 and s > 0.25           # a linha da malha mais perto de 1,0 − d
+        R = r.reacoes
+        g = cb.carregamento.fator_peso_proprio
+        M = ((R["E3"][2] + R["E6"][2]) * (1.2 - s) - g * 25 * 1.90 * H_FLEX * (1.55 - s) ** 2 / 2
+             + (R["E3"][0] + R["E6"][0]) * H_FLEX / 2)
+        lx = d - math.sqrt(d * d - 2 * M / (0.85 * fck / 1.4 * 1000 * 1.90))
+        As = M / (fyd * (d - lx / 2))
+        if As * fyd > melhor[0]:
+            melhor = (As * fyd, cb.nome, As)
+    assert linha.Fs_solido == pytest.approx(melhor[0], rel=5e-3) and linha.combinacao_solido == melhor[1]
+    malha = next(p for p in item.armacao.pecas if p.familia == "malha x")
+    phi = malha.bitola
+    fbd = 2.25 * 0.7 * 0.3 * fck ** (2 / 3) / 1.4
+    lb = phi / 4 * 500 / 1.15 / fbd / 1000                     # m
+    as_ef = malha.quantidade * math.pi * (phi / 1000) ** 2 / 4
+    lbn = max(lb * min(1.0, melhor[2] / as_ef), 0.3 * lb, 10 * phi / 1000, 0.10)
+    assert linha.lb_nec_solido == pytest.approx(lbn, rel=5e-3)
+    assert linha.lb_disp == pytest.approx(0.20 + 0.35 - c)
+    # treliça com a mesma barra: As,calc/As,ef = F/(As,ef·fyd)
+    assert linha.F_trelica is not None
+    lbt = max(lb * min(1.0, linha.F_trelica / (as_ef * fyd)), 0.3 * lb, 10 * phi / 1000, 0.10)
+    assert linha.lb_nec_trelica == pytest.approx(lbt, rel=5e-3)
+    assert linha.taxa == pytest.approx(max(lbn, lbt) / linha.lb_disp, rel=5e-3)
+    av = [a for a in item.avisos_central() if a.codigo in ("BLO-19", "BLO-06") and "disp: sólido" in a.mensagem]
+    assert av and "treliça" in av[0].mensagem

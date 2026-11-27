@@ -1,4 +1,4 @@
-## 27/11/2026 — Arranque do pilar sem fundação lançada (D-575)
+## 27/11/2026 — Arranque do pilar sem fundação lançada (D-581)
 
 **Pedido:** do Eng. Rodrigo em 26/11/2026, 23h07 em Cuiabá. O pilar passa a ter arranque mesmo sem fundação definida,
 com o comprimento de ancoragem pela bitola ou com um valor fixo dos critérios.
@@ -19,4 +19,4 @@ com o comprimento de ancoragem pela bitola ou com um valor fixo dos critérios.
 
 **Captura:** /mnt/project-files/estructo/pilar-arranque-sem-fundacao/.
 
-**Pendências:** as hipóteses da D-575.
+**Pendências:** as hipóteses da D-581.

@@ -30,7 +30,7 @@ def test_padroes_iguais_aos_dos_motores():
     with pytest.raises(ValueError):
         momento_minimo(1000.0, 0.30, (0.010, 0.03))               # o motor também recusa abaixo da norma
     pilares = [d for d in cr.CATALOGO if d.chave.startswith("pilares_")]
-    assert len(pilares) == 37 and all("Pilares" in d.elementos for d in pilares)   # + 2 do arranque sem fundação (D-575), + estribo do pilar-parede (fatia 6), + variação de seção (fatia 5, 20/11/2026), + fim no topo (D-309), + traspasse do escritório (D-422), + mesma distribuição entre lances (D-419), + igualar pilares iguais (19/11/2026), + 3 da junção do arranque (U.13e3f), + 4 do modelo de detalhamento (DET-PILARES, 15/11/2026: modelo, posição do estribo, escalas da seção e da vertical) + bitolas mistas (U.10b2b), mapa 3D (U.12g), opacidade 3D (14/11), 3 da uniformização entre lances (U.10b2n), engarrafamento (U.13e3b), estribos no traspasse (D-356)
+    assert len(pilares) == 37 and all("Pilares" in d.elementos for d in pilares)   # + 2 do arranque sem fundação (D-581), + estribo do pilar-parede (fatia 6), + variação de seção (fatia 5, 20/11/2026), + fim no topo (D-309), + traspasse do escritório (D-422), + mesma distribuição entre lances (D-419), + igualar pilares iguais (19/11/2026), + 3 da junção do arranque (U.13e3f), + 4 do modelo de detalhamento (DET-PILARES, 15/11/2026: modelo, posição do estribo, escalas da seção e da vertical) + bitolas mistas (U.10b2b), mapa 3D (U.12g), opacidade 3D (14/11), 3 da uniformização entre lances (U.10b2n), engarrafamento (U.13e3b), estribos no traspasse (D-356)
     # U.13e3b: engarrafamento desligado por padrão, como no motor (`armar_pilar`)
     import inspect
 

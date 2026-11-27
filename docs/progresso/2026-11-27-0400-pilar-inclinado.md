@@ -20,7 +20,7 @@ Pedido do Eng. Rodrigo de 27/11/2026, com o roteiro de lançamento dele. As hip�
   deslocamentos do topo.
 - **Dimensionamento e detalhe.** O comprimento é o do eixo, ℓ = Δz · L/H. Por pedido do Rodrigo das 23h40, o detalhe é
   desenhado na mesma inclinação do pilar (`pilares/detalhe_inclinado.py`), com os níveis horizontais. Às 23h46 ele pediu que a inclinação siga o lado real do topo em planta (`pilar_inclinado.sentido_no_detalhe`): para a direita ou para a esquerda, pelo sentido de leitura das vigas (23h50). O texto da escala fica vertical (23h49).
-- **Teste da fatia 1 de pilares.** Passou a esperar o arranque do D-575, que é a N1.
+- **Teste da fatia 1 de pilares.** Passou a esperar o arranque do D-581, que é a N1.
 
 **Testes:** `tests/test_pilar_inclinado.py`, com o modelo à mão no cabeçalho (H = 6 m, d = 0,80 m, L/H = 1,008850).
 

@@ -200,7 +200,7 @@ def test_criterio_de_juntar_o_arranque_chega_ao_detalhe():
                                                  "estribo_parede": "Aberto: 2 estribos em U",
                                                  "grampos": "Envolvendo o estribo: pela 18.2.4 (20φt)",
                                                  "tirante_gama_f": 1.4, "tirante_alfa_0t": 2.0,
-                                                 "sem_fundacao": "Pela bitola (ℓb,nec)", "sem_fundacao_m": 0.6}   # D-575; D-421, D-422, D-309: 3,00 m > 2,00 m, separado; fatia 5
+                                                 "sem_fundacao": "Pela bitola (ℓb,nec)", "sem_fundacao_m": 0.6}   # D-581; D-421, D-422, D-309: 3,00 m > 2,00 m, separado; fatia 5
     _l, _a, _b, _c, jun = pm.armar(ed, ed.pilares[0], "Faixa constante no lance", pm.opcoes_de_arranque(proj, ed))
     _l, _a, _b, _c, sep = pm.armar(ed0, ed0.pilares[0], "Faixa constante no lance", pm.opcoes_de_arranque(proj0, ed0))
     assert _posicoes(sep, "arranque")[0].comprimento_cm < _posicoes(jun, "arranque")[0].comprimento_cm

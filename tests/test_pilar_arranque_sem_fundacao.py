@@ -1,4 +1,4 @@
-"""D-575 (pedido do Eng. Rodrigo de 26/11/2026 23h07 Cuiabá): arranque também no pilar sem fundação lançada, com o
+"""D-581 (pedido do Eng. Rodrigo de 26/11/2026 23h07 Cuiabá): arranque também no pilar sem fundação lançada, com o
 comprimento de ancoragem pela bitola ou um valor fixo dos critérios. Arranque reto, sem gancho e sem estribos abaixo
 do nível; a ancoragem no elemento de apoio fica como pendência.
 
@@ -35,7 +35,7 @@ def test_pilar_sem_fundacao_ganha_arranque_reto():
     *_, arm = pm.armar_dimensionado(ed, p, res, es)
     assert (arm.embutimento_arranque, arm.gancho_arranque_cm, arm.estribos_fundacao) == (pytest.approx(0.40), 0, 0)
     assert _arranque(arm) == [(40 + 40, 4)]
-    assert any("arranque reto de 40 cm (D-575)" in t for t in arm.pendencias)
+    assert any("arranque reto de 40 cm (D-581)" in t for t in arm.pendencias)
     fixo = {"sem_fundacao": pm.ARRANQUE_VALOR_FIXO, "sem_fundacao_m": 0.75}
     *_, arm = pm.armar_dimensionado(ed, p, res, es, arranque=fixo)
     assert _arranque(arm) == [(75 + 40, 4)]

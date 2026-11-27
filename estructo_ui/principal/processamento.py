@@ -378,6 +378,8 @@ class ProcessamentoMixin:
     def definir_projeto(self, projeto: Projeto | None, caminho=None) -> None:
         self.barra_opcoes.cancelar()   # seções e unidades eram do projeto anterior (revisão D.2B)
         self.projeto, self.caminho_projeto = projeto, caminho
+        self.miniaturas_modelo().definir_projeto(str(caminho) if caminho else None)   # 26/11/2026
+        self._miniaturas_pedidas, self._miniaturas_feitas = [], set()
         self.historico = Historico(projeto) if projeto is not None else None   # comandos de domínio (H.2)
         self._escolha_apoio_escada = None                # K.10c: a espera do clique era do projeto anterior
         if hasattr(self, "central_avisos"):              # P.13b: a Central era do projeto anterior
@@ -524,6 +526,8 @@ class ProcessamentoMixin:
             return False
         self._apagar_recuperacao()   # a cópia de recuperação perde a razão de existir
         self.caminho_projeto = caminho
+        self.miniaturas_modelo().projeto_salvo_em(str(caminho))   # 26/11/2026: refaz as miniaturas do modelo
+        self.refazer_miniaturas()
         from estructo_ui import recentes as rec
         rec.registrar(self.configuracoes, self.projeto, str(caminho))
         for pilha in self._pilhas_do_modelo():

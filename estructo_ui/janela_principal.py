@@ -372,6 +372,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.vista_principal = VistaPrincipal()
         self.vista_principal.abrirEditor.connect(self.abrir_editor)
         self.vista_principal.miniatura_de = self._miniatura_do_detalhe     # P.7i
+        self.vista_principal.miniatura_modelo = self._miniatura_do_modelo  # 26/11/2026: planta guardada do pavimento
         self.vista_principal.previa_de = self._previa_do_detalhe          # 14/11/2026: o detalhe em quase toda a área
         # I.4: seleção cruzada árvore ↔ vistas 3D (lajes e aberturas ainda não estão na árvore: ficam à parte)
         self._selecao_3d: frozenset[str] = frozenset()
@@ -601,6 +602,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         """Coluna ao lado da árvore com os produtos da pasta escolhida (Gerenciador do TQS)."""
         self.itens = PainelItens()
         self.itens.miniatura_de = self._miniatura_do_detalhe              # P.7i: o desenho do detalhe
+        self.itens.miniatura_modelo = self._miniatura_do_modelo           # 26/11/2026: 3D do edifício, planta
         self.itens.itemEscolhido.connect(self.vista_principal.mostrar)
         self.itens.itemAberto.connect(self.abrir_editor)
         self.itens.verificarPedido.connect(lambda alvo: self.verificar_detalhe(alvo.ref))
@@ -1348,6 +1350,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _ligar_planta(self, planta) -> None:
         self._seletor_de_pavimento_na_barra(planta)
+        if planta.edificio is not None and planta.pavimento_ativo:       # 26/11/2026: miniatura da planta aberta
+            self.pedir_miniatura(("pavimento", planta.edificio.id, planta.pavimento_ativo))
         planta.botao_grade.setChecked(self.botao_grade.isChecked())   # a grade segue o botão da barra de estado
         planta.medidaFeita.connect(lambda m, p=planta: self.statusBar().showMessage(
             f"Distância medida: {p._formatar_coordenada(m)} {unidade_de_apresentacao('coordenada')}", 15000))
@@ -4929,6 +4933,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _ao_trocar_pavimento(self, _indice: int) -> None:
         self.pavimento_atual = self.barra_topo.pavimento.currentData()
+        planta = self._planta_de_trabalho()
+        if planta is not None and planta.edificio is not None and self.pavimento_atual:   # 26/11/2026: planta aberta
+            self.pedir_miniatura(("pavimento", planta.edificio.id, self.pavimento_atual))
         self._ativar_pilha_do_pavimento()
         self._atualizar_tabelas()
         if self.inspector.descricao is not None and self.inspector.descricao.tipo == "Pilar":

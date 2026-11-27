@@ -19,7 +19,7 @@ o desenho (U.13c), não as armaduras. Hipóteses da partida (D-353, todas marcad
   pilar (`dimensionamento.cobrimento_do_pilar`);
 - arranque: embutido na fundação onde o pilar nasce (bloco ou sapata do pavimento de nascimento que lista o pilar),
   até a altura dela menos o cobrimento dela (`modelo.blocos.cobrimento_do_bloco`), com o gancho de 20 cm no pé (D-311);
-  pilar sem fundação embaixo (pedido do Eng. Rodrigo de 26/11/2026, D-575): arranque reto, sem gancho e sem estribos
+  pilar sem fundação embaixo (pedido do Eng. Rodrigo de 26/11/2026, D-581): arranque reto, sem gancho e sem estribos
   abaixo do nível, com o comprimento do critério `pilares_arranque_sem_fundacao`: pela bitola, ℓb,nec da 9.4.2.5
   (As,calc/As,ef = 1, α = 1 da barra reta, boa aderência) de 5 em 5 cm para cima, ou o valor fixo; a ancoragem no
   elemento de apoio fica como pendência (não verificada);
@@ -145,11 +145,11 @@ def embutimento_de_partida(edificio, pilar) -> float | None:
     return round(float(f.altura) - cobrimento_do_bloco(edificio, f), 6)
 
 
-ARRANQUE_PELA_BITOLA, ARRANQUE_VALOR_FIXO = "Pela bitola (ℓb,nec)", "Valor fixo"     # D-575
+ARRANQUE_PELA_BITOLA, ARRANQUE_VALOR_FIXO = "Pela bitola (ℓb,nec)", "Valor fixo"     # D-581
 
 
 def arranque_sem_fundacao_m(fck: float, phi_mm: float, arranque: dict | None = None, aco: str = "CA-50") -> float:
-    """m: comprimento do arranque do pilar sem fundação lançada (D-575, cabeçalho): critério
+    """m: comprimento do arranque do pilar sem fundação lançada (D-581, cabeçalho): critério
     `pilares_arranque_sem_fundacao` (`sem_fundacao` nas `opcoes_de_arranque`) e o valor fixo
     `pilares_arranque_sem_fundacao_comprimento` (`sem_fundacao_m`); o que faltar = o padrão dos critérios."""
     from estructo import criterios as cr
@@ -162,13 +162,13 @@ def arranque_sem_fundacao_m(fck: float, phi_mm: float, arranque: dict | None = N
 
 def arranque_do_pilar(edificio, pilar, fck: float, phi_mm: float, arranque: dict | None = None):
     """(embutimento em m, gancho em cm, estribos na fundação, pendências) do arranque: na fundação lançada, o da
-    partida (D-311, D-420); sem ela, o reto da D-575 (cabeçalho), com a pendência da ancoragem no apoio."""
+    partida (D-311, D-420); sem ela, o reto da D-581 (cabeçalho), com a pendência da ancoragem no apoio."""
     from estructo.pilares.armacao import GANCHO_ARRANQUE_CM
     emb = embutimento_de_partida(edificio, pilar)
     if emb is not None:
         return emb, GANCHO_ARRANQUE_CM, True, []
     emb = arranque_sem_fundacao_m(fck, phi_mm, arranque)
-    return emb, 0, False, [f"sem bloco ou sapata lançados embaixo: arranque reto de {emb * 100:.0f} cm (D-575); "
+    return emb, 0, False, [f"sem bloco ou sapata lançados embaixo: arranque reto de {emb * 100:.0f} cm (D-581); "
                            "ancoragem no elemento de apoio não verificada"]
 
 
@@ -329,7 +329,7 @@ def armar(edificio, pilar, estribos_traspasse: str = TRASPASSE_CONSTANTE, arranq
     lances, arranjos, nivel_base, cob = lances_do_pilar(edificio, pilar)
     fck = _fck(edificio, pilar)
     emb, gancho, na_fundacao, pend_arr = arranque_do_pilar(edificio, pilar, fck, lances[0].bitola_max_mm,
-                                                           arranque)                   # D-575
+                                                           arranque)                   # D-581
     tir, pend = tirante_do_pilar(edificio, pilar, lances, fck, alfa_0t=tirante_alfa_0t(arranque))   # fatia 7
     arm = armar_pilar(lances, fck=fck, cobrimento=cob, prolongamento_topo=prolongamento_de_partida(
         fck, lances[-1].bitola_mm), embutimento_arranque=emb, gancho_arranque_cm=gancho,
@@ -359,7 +359,7 @@ def armar_dimensionado(edificio, pilar, resultados: dict, esforcos, estribos_tra
     arranjos = am.arranjos_do_modelo(edificio, pilar, resultados, esforcos)
     fck = _fck(edificio, pilar)
     emb, gancho, na_fundacao, pend_arr = arranque_do_pilar(edificio, pilar, fck, lances[0].bitola_max_mm,
-                                                           arranque)                   # D-575
+                                                           arranque)                   # D-581
     tir, pend = tirante_do_pilar(edificio, pilar, lances, fck, esforcos, tirante_alfa_0t(arranque))  # fatia 7
     arm = am.armar_pilar_do_modelo(edificio, pilar, resultados, esforcos,
                                    prolongamento_topo=prolongamento_de_partida(fck, lances[-1].bitola_mm),
@@ -464,8 +464,8 @@ def opcoes_de_arranque(projeto, edificio) -> dict:
             "grampos": str(v("pilares_grampos")),                          # D-425
             "tirante_gama_f": float(v("pilares_tirante_gama_f")),           # D-426
             "tirante_alfa_0t": float(v("pilares_tirante_alfa_0t")),        # D-426
-            "sem_fundacao": str(v("pilares_arranque_sem_fundacao")),        # D-575
-            "sem_fundacao_m": float(v("pilares_arranque_sem_fundacao_comprimento"))}   # D-575
+            "sem_fundacao": str(v("pilares_arranque_sem_fundacao")),        # D-581
+            "sem_fundacao_m": float(v("pilares_arranque_sem_fundacao_comprimento"))}   # D-581
 
 
 def _altura_util_cm() -> float:

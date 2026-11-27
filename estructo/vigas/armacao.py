@@ -114,6 +114,9 @@ class ParametrosArmacao:
     # furos (V.6c4b2, exemplo V5 do escritório, 18/11/2026: «2 N7 ø 8», banzos «3 N9 ø 5», suspensão do φ dos estribos)
     phi_furo: float = 8.0             # barras horizontais acima e abaixo do furo
     phi_banzo_furo: float = 5.0       # estribos dos banzos
+    # barras numa camada do banzo do furo: passando disso, a bitola sobe até caber (Eng. Rodrigo, 27/11/2026, D-554
+    # item 20: 5 ø8 em bw = 20 não deixavam vão para o vibrador; «aumente a bitola nesse caso»)
+    max_barras_banzo_furo: int = 4
     s_banzo_furo: float = 15.0        # cm, espaçamento máximo dos estribos dos banzos (HIPÓTESE, D-416)
     banzo_furo_min: float = 15.0      # cm: furo mais estreito que isso não leva estribos nos banzos (V5: F11, D-416)
     # D-416 (exemplo V5 do escritório, 18/11/2026: o F11 de ø10 dispensa a verificação da 13.2.5.1 e mesmo assim tem o
@@ -1422,16 +1425,23 @@ def _furos_armados(res: ResultadoViga, par: ParametrosArmacao, estribos: list, a
         est_viga = next((e for e in estribos if not e.suspensao and e.s0 - 1e-6 <= f.s <= e.s1 + 1e-6), None)
         phit = est_viga.phi if est_viga else pv.phi_estribo
         pecas = []
-        a1 = pm.area_barra(par.phi_furo)
         for papel, y_barra, tracionado in (("sup", h - hs, not arm_f.tracionado_embaixo),
                                            ("inf", hi, arm_f.tracionado_embaixo)):
+            phi = par.phi_furo
+            a1 = pm.area_barra(phi)
             n = max(2, math.ceil(arm_f.as_long / a1 - 1e-9)) if tracionado else 2
+            # D-554 item 20: mais que `max_barras_banzo_furo` barras sobem para a bitola seguinte da lista, até caber
+            maiores = sorted(x for x in par.bitolas if x > phi)
+            while n > par.max_barras_banzo_furo and maiores:
+                phi = maiores.pop(0)
+                a1 = pm.area_barra(phi)
+                n = max(2, math.ceil(arm_f.as_long / a1 - 1e-9))
             as_calc = arm_f.as_long if tracionado and not getattr(arm_f, "construtivo", False) else n * a1
             boa = boa_aderencia(y_barra, h)
-            lbn = anc.lb_nec(pv.fck, par.phi_furo, min(1.0, as_calc / (n * a1)), 1.0, ACO_ANCORAGEM[pv.fyk], boa,
+            lbn = anc.lb_nec(pv.fck, phi, min(1.0, as_calc / (n * a1)), 1.0, ACO_ANCORAGEM[pv.fyk], boa,
                              pv.crit.gama_c, pv.crit.gama_s) / 10.0
             lbn = math.ceil(lbn - 1e-6)
-            pecas.append(PecaFuro(f.nome, papel, "barra", n, par.phi_furo, reto=a + 2 * lbn, ancoragem=lbn))
+            pecas.append(PecaFuro(f.nome, papel, "barra", n, phi, reto=a + 2 * lbn, ancoragem=lbn))
         if a >= par.banzo_furo_min - 1e-9:
             a1b = pm.area_barra(par.phi_banzo_furo)
             for papel, hb, asw in (("sup", hs, arm_f.asw_sup), ("inf", hi, arm_f.asw_inf)):

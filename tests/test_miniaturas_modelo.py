@@ -1,0 +1,127 @@
+"""Miniaturas estáticas do modelo nos «Itens da pasta» (pedido do Eng. Rodrigo, 26/11/2026): o item «Estrutura 3D»
+mostra o 3D do edifício e a «Planta de formas» mostra a planta do pavimento; nascem quando o 3D ou a planta é aberto e
+são refeitas ao salvar. Teste de tela, sem cálculo; oráculos: pixels do fundo nos cantos e do modelo no meio, arquivos
+gravados na pasta do projeto, a lista com o ícone novo."""
+from __future__ import annotations
+
+from PySide6.QtGui import QColor, QImage
+
+from estructo_ui.principal import miniaturas_modelo as mm
+
+
+def _modelo():
+    from tools.exemplo_3d import projeto_exemplo
+    p = projeto_exemplo(recursos_recentes=False)
+    return p, p.edificios[0]
+
+
+def _difere(a: QColor, b: QColor, tol: int = 24) -> bool:
+    return max(abs(a.red() - b.red()), abs(a.green() - b.green()), abs(a.blue() - b.blue())) > tol
+
+
+def test_guarda_na_memoria_e_na_pasta_do_projeto_salvo(qtbot, tmp_path):
+    g = mm.MiniaturasModelo()
+    img = QImage(mm.LARGURA, mm.ALTURA, QImage.Format.Format_RGB32)
+    img.fill(QColor(10, 200, 30))
+    g.definir_projeto(None)                          # projeto ainda sem arquivo: só a memória
+    g.guardar(mm.chave_edificio("E1"), img)
+    assert g.obter(mm.chave_edificio("E1"), 72, 54) is not None and g.obter("outra", 72, 54) is None
+    obra = tmp_path / "Obra.estr"
+    g.projeto_salvo_em(str(obra))                    # o primeiro Salvar leva as da memória para a pasta
+    pasta = mm.MiniaturasModelo.pasta_do_projeto(str(obra))
+    assert (pasta / "edificio-E1.png").is_file()
+    h = mm.MiniaturasModelo()                        # reabrir o projeto: lê da pasta
+    h.definir_projeto(str(obra))
+    lida = h.obter_imagem(mm.chave_edificio("E1"))
+    assert lida is not None and lida.pixelColor(5, 5) == QColor(10, 200, 30)
+    pix = h.obter(mm.chave_edificio("E1"), 72, 54)
+    assert pix.devicePixelRatio() == 2 and pix.width() == 144 and pix.height() == 108
+    assert mm.chave_da_origem(("pavimento", "E1", "P2")) == "pavimento-E1-P2"
+    assert mm.chave_da_origem(("folha", "x")) is None
+
+
+def test_planta_do_pavimento_sem_grade_e_enquadrada(qtbot):
+    _p, e = _modelo()
+    pav = e.pavimentos[1]
+    img = mm.imagem_planta(e, pav.id)
+    assert (img.width(), img.height()) == (mm.LARGURA, mm.ALTURA)
+    fundo = img.pixelColor(2, 2)
+    assert all(img.pixelColor(x, y) == fundo for x, y in ((mm.LARGURA - 3, 2), (2, mm.ALTURA - 3)))   # sem grade
+    # o modelo ocupa o quadro: há desenho em mais de um terço das colunas
+    colunas = sum(1 for x in range(0, mm.LARGURA, 4)
+                  if any(_difere(img.pixelColor(x, y), fundo) for y in range(0, mm.ALTURA, 4)))
+    assert colunas > mm.LARGURA / 4 / 3
+    assert mm.imagem_planta(e, "nao-existe") is None
+
+
+def test_3d_do_edificio(qtbot):
+    _p, e = _modelo()
+    img = mm.imagem_3d(e)
+    assert img is not None and (img.width(), img.height()) == (mm.LARGURA, mm.ALTURA)
+    fundo = img.pixelColor(1, 1)
+    meio = [img.pixelColor(mm.LARGURA // 2 + dx, mm.ALTURA // 2 + dy) for dx in (-20, 0, 20) for dy in (-20, 0, 20)]
+    assert any(_difere(c, fundo) for c in meio)
+
+
+def test_janela_abre_o_3d_e_a_planta_e_a_lista_mostra_as_miniaturas(qtbot, tmp_path):
+    from PySide6.QtCore import Qt
+
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.navegador import Produto
+    p, e = _modelo()
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.show()
+    j.definir_projeto(p)
+    j.selecionar_na_arvore(("edificio", e.id))                       # Início com o 3D do edifício
+    qtbot.waitUntil(lambda: j.miniaturas_modelo().obter_imagem(mm.chave_edificio(e.id)) is not None, timeout=20000)
+    lista = j.itens.lista
+    item = next(lista.topLevelItem(i).child(k) for i in range(lista.topLevelItemCount())
+                for k in range(lista.topLevelItem(i).childCount())
+                if isinstance(lista.topLevelItem(i).child(k).data(0, Qt.ItemDataRole.UserRole), Produto))
+    assert item.data(0, Qt.ItemDataRole.UserRole).alvo.origem == ("edificio", e.id)
+    # o ícone deixou de ser o esquema fixo do edifício: é o desenho do 3D
+    from estructo_ui.navegador import miniatura
+    icone = item.icon(0).pixmap(72, 54).toImage()
+    esquema = miniatura("edificio", 72).toImage().scaled(icone.size())
+    diferentes = sum(1 for x in range(0, icone.width(), 3) for y in range(0, icone.height(), 3)
+                     if _difere(icone.pixelColor(x, y), esquema.pixelColor(x, y)))
+    assert diferentes > 0.05 * (icone.width() // 3) * (icone.height() // 3)
+    # a planta aberta no modelador vira a miniatura do pavimento
+    pav = e.pavimentos[0]
+    j.pedir_miniatura(("pavimento", e.id, pav.id))
+    qtbot.waitUntil(lambda: j.miniaturas_modelo().obter_imagem(mm.chave_pavimento(e.id, pav.id)) is not None,
+                    timeout=20000)
+    # salvar grava as miniaturas na pasta do projeto e as refaz
+    obra = tmp_path / "Obra.estr"
+    j.caminho_projeto = str(obra)
+    assert j.salvar_projeto()
+    pasta = mm.MiniaturasModelo.pasta_do_projeto(str(obra))
+    qtbot.waitUntil(lambda: (pasta / f"pavimento-{e.id}-{pav.id}.png").is_file(), timeout=20000)
+    assert (pasta / f"edificio-{e.id}.png").is_file()
+    j.close()
+
+
+def test_miniatura_espera_o_menu_aberto_fechar(qtbot):
+    """O desenho da planta abre uma janela fora da tela: com menu aberto ele espera, e o menu continua aberto."""
+    from PySide6.QtWidgets import QApplication, QMenu
+
+    from estructo_ui.janela_principal import JanelaPrincipal
+    p, e = _modelo()
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.show()
+    j.definir_projeto(p)
+    menu = QMenu(j)
+    menu.addAction("x")
+    menu.popup(j.mapToGlobal(j.rect().center()))
+    qtbot.waitUntil(lambda: menu.isVisible())
+    pav = e.pavimentos[0]
+    j.pedir_miniatura(("pavimento", e.id, pav.id))
+    qtbot.wait(800)
+    assert QApplication.activePopupWidget() is menu
+    assert j.miniaturas_modelo().obter_imagem(mm.chave_pavimento(e.id, pav.id)) is None
+    menu.close()
+    qtbot.waitUntil(lambda: j.miniaturas_modelo().obter_imagem(mm.chave_pavimento(e.id, pav.id)) is not None,
+                    timeout=20000)
+    j.close()

@@ -98,18 +98,18 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # pedido do Eng. Rodrigo de 15/11/2026 13h10 Cuiabá (D-356): faixa de estribos constante no lance, sem trecho
     # adensado no traspasse; o espaçamento do lance já sai o menor entre o do lance e o da emenda (9.5.2.4)
     # tabela «Transpasse (para fck ≥ 30 MPa)» do escritório (Eng. Rodrigo, 19/11/2026, D-422): 40φ em todo traspasse
-    # pedido do Eng. Rodrigo de 26/11/2026 23h07 Cuiabá (D-575): arranque também no pilar sem fundação lançada, com
+    # pedido do Eng. Rodrigo de 26/11/2026 23h07 Cuiabá (D-581): arranque também no pilar sem fundação lançada, com
     # o comprimento de ancoragem pela bitola (ℓb,nec da 9.4.2.5, barra reta) ou um valor fixo
     DefinicaoCriterio("pilares_arranque_sem_fundacao",
                       "Pilares: comprimento do arranque do pilar sem fundação lançada",
                       "Pilares: armadura longitudinal", "Pela bitola (ℓb,nec)", 0.0, 0.0, "adimensional",
-                      "9.4.2.5; critério de detalhamento (D-575)", _TODOS,
+                      "9.4.2.5; critério de detalhamento (D-581)", _TODOS,
                       ("dimensionamento de pilares", "detalhamento de armaduras"), tipo="escolha",
                       opcoes=("Pela bitola (ℓb,nec)", "Valor fixo")),
     DefinicaoCriterio("pilares_arranque_sem_fundacao_comprimento",
                       "Pilares: comprimento fixo do arranque do pilar sem fundação lançada",
                       "Pilares: armadura longitudinal", 0.60, 0.20, 3.0, "comprimento",
-                      "critério de detalhamento (D-575)", _TODOS,
+                      "critério de detalhamento (D-581)", _TODOS,
                       ("dimensionamento de pilares", "detalhamento de armaduras")),
     DefinicaoCriterio("pilares_traspasse_escritorio",
                       "Pilares: traspasse pela tabela do escritório (40φ com fck ≥ 30 MPa) em vez do da norma",

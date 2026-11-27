@@ -165,7 +165,7 @@ def test_detalhe_dimensionado_editado_verificado_na_folha_e_emitido(processado, 
     assert doc.aplicacao["titulo"] == "P1=P2 Lance 1" and doc.multiplicador == 2
     pos = doc.aplicacao["dados"]["armacao"]["posicoes"]
     arr = proc.ordenados()[0].lances[0].resultado.escolha.arranjo
-    # D-575 (pedido do Eng. Rodrigo de 26/11/2026 23h07): o pilar sem fundação lançada ganha o arranque, N1
+    # D-581 (pedido do Eng. Rodrigo de 26/11/2026 23h07): o pilar sem fundação lançada ganha o arranque, N1
     assert [p["tipo"] for p in pos][:3] == ["arranque", "longitudinal", "estribo"] and [p["numero"] for p in pos] == list(
         range(1, len(pos) + 1))
     assert (pos[1]["quantidade"], pos[1]["bitola_mm"]) == (arr.n_barras, arr.bitola_mm)     # por pilar; «(X2)» na tabela

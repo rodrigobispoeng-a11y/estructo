@@ -77,15 +77,18 @@ def _texto_obj(doc, texto):
 
 
 def test_titulos_no_padrao_da_viga():
-    """«Compatibilize os tamanhos de texto dos títulos» (27/11/2026): o corte e as estacas com o título da viga (6,8 mm,
-    complemento 3 mm, na mesma base), sem o cabeçalho do FundaCalc."""
+    """«Compatibilize os tamanhos de texto dos títulos» e «diminua um pouco esses títulos (mesmo tamanho de títulos de
+    detalhes de vigas e pilares)» (27/11/2026): corte, estacas e viga com o título de 4 mm do detalhe de pilares
+    (`pilar_detalhe.T_TITULO` = 0,4 cm), complemento 2,5 mm na mesma base, sem o cabeçalho do FundaCalc."""
+    from estructo.aplicacoes import pilar_detalhe as pd
     r, docs = _docs()
     est, viga = docs
     tx = _textos(est)
     assert not any(t.startswith("ARMAÇÃO DAS ESTACAS") or t.startswith("FundaCalc v") for t in tx)
     t_viga = _texto_obj(viga, "CE1 VIGA DE COROAMENTO")
     t_corte, t_est = _texto_obj(est, "CE1 CORTE TÍPICO"), _texto_obj(est, "CE1 ESTACAS ø60")
-    assert t_corte.altura_texto == t_est.altura_texto == pytest.approx(t_viga.altura_texto) == pytest.approx(6.8)
+    assert t_corte.altura_texto == t_est.altura_texto == pytest.approx(t_viga.altura_texto)
+    assert t_viga.altura_texto == pytest.approx(pd.T_TITULO * 10.0) == pytest.approx(4.0)
     assert t_corte.pontos[0][1] == pytest.approx(t_est.pontos[0][1])
     assert _texto_obj(est, "x11").altura_texto == pytest.approx(_texto_obj(viga, "80/75").altura_texto)
     # o título do corte termina antes do das estacas

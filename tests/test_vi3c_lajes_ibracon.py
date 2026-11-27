@@ -13,7 +13,7 @@ Fonte (cópia de trabalho na pasta privada do projeto, nunca no repositório):
 Os momentos das lajes do ex. 12 vêm das tabelas de Czerny no livro; no Estructo vêm da grelha (D-131: tabelas só como
 oráculo, já usadas em `tests/test_fatia_laje.py`). Aqui o oráculo é a passagem Md → x → As, que é a mesma.
 
-Divergências e achados (D-666): o livro dimensiona a vigota com CA-60 (As = 0,37 cm²), o motor da treliçada usa
+Divergências e achados (D-667): o livro dimensiona a vigota com CA-60 (As = 0,37 cm²), o motor da treliçada usa
 fyk = 500 MPa (0,44 cm², a favor da segurança); a mínima dos negativos de continuidade usa no livro a MAIOR espessura
 das duas lajes (L1/L2: 0,15 %·9 = 1,35 cm²/m), no motor a menor (1,20); o γn da laje em balanço (13.2.4.1) não está no
 motor de lajes porque a laje com borda livre ainda não é dimensionada (L.7c) — o ex. 10 fica como oráculo para ela.
@@ -74,7 +74,7 @@ def test_ex10_laje_em_balanco_com_gama_n():
     """[IB1] B07 ex. 10 (p. 498 e 499): γn = 1,95 − 0,05·12 = 1,35 (13.2.4.1); Md = 1,4·1,35·13,88 = 26,23 kN·m/m;
     d = 9 cm, C25: x = 1,25·9·(1 − √(1 − 2623/(0,425·100·81·2,5/1,4))) = 2,73 cm (domínio 3: x23 = 2,33 < x < x34 =
     5,65); As = 2623/(43,48·(9 − 0,4·2,73)) = 7,62 cm²/m > 0,15 %·12 = 1,80. O motor de lajes ainda não aplica γn (a
-    laje com borda livre é a L.7c, D-666): aqui γn entra à mão no Md."""
+    laje com borda livre é a L.7c, D-667): aqui γn entra à mão no Md."""
     gama_n = 1.95 - 0.05 * 12
     md = 1.4 * gama_n * 13.88
     assert md == pytest.approx(26.23, abs=0.01)
@@ -98,7 +98,7 @@ def test_ex9_vigota_largura_colaborante():
 def test_ex9_vigota_armadura_ca60_e_ca50():
     """[IB1] B07 ex. 9 (p. 494 e 495): p = 1,3 + 1 + 3 = 5,3 kN/m², pn = 5,3·0,42 = 2,23 kN/m, Mk = 2,23·2²/8 =
     1,12 kN·m, Md = 1,6 kN·m; d = 8,5 cm, bf = 42 cm: 0,85·(2/1,4)·42·0,8x·(8,5 − 0,4x) = 160 → x = 0,47 cm (na mesa);
-    CA-60: As = 160/(52,17·(8,5 − 0,19)) = 0,37 cm². O motor da treliçada usa fyk = 500 MPa: 0,44 cm² (D-666)."""
+    CA-60: As = 160/(52,17·(8,5 − 0,19)) = 0,37 cm². O motor da treliçada usa fyk = 500 MPa: 0,44 cm² (D-667)."""
     assert 5.3 * 0.42 * 2 ** 2 / 8 * 1.4 == pytest.approx(1.6, abs=0.05)
     r60 = fx.dimensionar_md(0.09, 0.10, 0.015, 20, 1.6, 600, 0.42, 0.035)
     assert r60.x == pytest.approx(0.47, abs=0.01)

@@ -1,6 +1,6 @@
 # Cobertura normativa
 
-Gerado por `python -m tools.validacao.cobertura_normativa` (item VI.1; plano de validação independente, camada C1 e seção 6). Data: 27/11/2026.
+Gerado por `python -m tools.validacao.cobertura_normativa` (item VI.1; plano de validação independente, camada C1 e seção 6).
 
 Lacuna = item citado no código sem ficha na matriz normativa, ou ficha sem teste de fronteira. A citação genérica (norma sem número de item) não entra nas lacunas, mas é contada. Limite conhecido: item citado sem o nome da norma na mesma linha (por exemplo «(17.4.2.2)» ou o campo `item` dos critérios) não é contado; ao criar a ficha, citar a norma junto do item no código.
 
@@ -10,7 +10,7 @@ Lacuna = item citado no código sem ficha na matriz normativa, ou ficha sem test
 |---|---:|---:|---:|---:|---:|
 | NBR 5629 | 6 | 21 | 3 | 0 | 0 |
 | NBR 5891 | 0 | 1 | 0 | 0 | 0 |
-| NBR 6118 | 874 | 278 | 159 | 13 | 11 |
+| NBR 6118 | 874 | 278 | 159 | 15 | 11 |
 | NBR 6120 | 0 | 36 | 0 | 0 | 0 |
 | NBR 6122 | 74 | 166 | 12 | 0 | 0 |
 | NBR 6123 | 3 | 12 | 2 | 0 | 0 |
@@ -31,7 +31,7 @@ Lacuna = item citado no código sem ficha na matriz normativa, ou ficha sem test
 | NBR 14931 | 0 | 2 | 0 | 0 | 0 |
 | NBR 15200 | 0 | 5 | 0 | 0 | 0 |
 | NBR 15421 | 0 | 1 | 0 | 0 | 0 |
-| **Total** | 1001 | 808 | 193 | 13 | 11 |
+| **Total** | 1001 | 808 | 193 | 15 | 11 |
 
 ## Itens citados no código
 
@@ -105,9 +105,9 @@ Lacuna = item citado no código sem ficha na matriz normativa, ou ficha sem test
 | NBR 6118 | 15.8.3.1 | 2023 | 1 | ✓ | ✓ | `estructo/pilares/esbeltez.py` |
 | NBR 6118 | 15.8.3.2 | 2023 | 3 | ✓ | ✓ | `estructo/pilares/esbeltez.py`, `estructo/pilares/metodo_geral.py`, `estructo/pilares/metodo_geral_obliquo.py` |
 | NBR 6118 | 15.8.3.3.2 | 2023 | 2 | ✓ | ✓ | `estructo/pilares/pilar_padrao.py` |
-| NBR 6118 | 15.8.3.3.3 | 2023 | 2 | — | — | `estructo/pilares/pilar_padrao.py` |
+| NBR 6118 | 15.8.3.3.3 | 2023 | 2 | ✓ | — | `estructo/pilares/pilar_padrao.py` |
 | NBR 6118 | 15.8.3.3.5 | 2023 | 1 | — | — | `estructo/pilares/obliqua.py` |
-| NBR 6118 | 15.8.4 | 2023 | 1 | — | — | `estructo/pilares/fluencia.py` |
+| NBR 6118 | 15.8.4 | 2023 | 1 | ✓ | — | `estructo/pilares/fluencia.py` |
 | NBR 6118 | 17.2 | 2023, 2026 | 11 | — | — | `estructo/fundacoes/cortinas/motor/contrafortes.py`, `estructo/fundacoes/cortinas/motor/cortina/tirantes.py`, `estructo/fundacoes/estacas/fundacalc/armadura.py` e mais 3 |
 | NBR 6118 | 17.2.2 | 2023, 2026 | 30 | ✓ | — | `estructo/concreto/secao/elu.py`, `estructo/fundacoes/blocos/arranque.py`, `estructo/fundacoes/blocos/ceb70.py` e mais 11 |
 | NBR 6118 | 17.2.4.3 | 2023 | 1 | — | — | `estructo/protensao/fretagem.py` |
@@ -233,6 +233,9 @@ Lacuna = item citado no código sem ficha na matriz normativa, ou ficha sem test
 
 ## Fichas sem teste de fronteira
 
+- NBR 6118, 15.8.3.3.3
+- NBR 6118, 15.8.3.3.4
+- NBR 6118, 15.8.4
 - NBR 6118, 17.2.2
 - NBR 6118, 17.2.5
 
@@ -240,4 +243,4 @@ Lacuna = item citado no código sem ficha na matriz normativa, ou ficha sem test
 
 Pode ser item verificado só nos testes ou citação escrita fora do padrão no código; conferir.
 
-Nenhuma.
+- NBR 6118, 15.8.3.3.4

@@ -1916,7 +1916,11 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     passam, ASnec, λ, esforço que selecionou a armadura, critérios do lance) e `ESPACIAL\CARPIL.LST` (caso 1 do pórtico,
     só verticais, N no topo e no pé por piso); comparação lance a lance de baixo para cima (D-590) com o N das verticais
     do Estructo (pórtico guardado no processamento); escolha Vigas / Pilares na janela «Comparar resultados»; D-655
-  - [ ] T.12d Fundações (ESPACIAL\PORLID.TXT e FUNDAC\BLOCO.LST)
+  - [x] T.12d (27/11) Fundações, blocos sobre estacas: `FUNDAC\BLOCO.LST` (casos Dim/Rmin/TEst, geometria, FEq/Fmx/Fmn,
+    armaduras, avisos) e `ESPACIAL\PORLID.TXT` (FZ máx e mín da envoltória que o TQS passa às fundações, pelo
+    cabeçalho); geometria (item 1) e Nk máx/mín no bloco × combinações características do Estructo (item 5); estaca
+    mais solicitada e armaduras informativas (Blévot × treliça); opção «Fundações» na janela. Sapatas ficam para
+    quando houver um edifício do TQS com sapatas
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.

@@ -586,11 +586,12 @@ class ComandosModelador:
         self.mostrar_consulta(f"Conferir com o Estructo: {e.nome}", linhas, nota)
         return True
 
-    def janela_comparar_tqs(self, comparar, pavimentos, pasta, pavimento_atual, comparar_pilares=None):
+    def janela_comparar_tqs(self, comparar, pavimentos, pasta, pavimento_atual, comparar_pilares=None,
+                            comparar_fundacoes=None):
         """Gancho dos testes: abre a janela da comparação (os testes trocam por uma que não bloqueia)."""
         from estructo_ui.janelas.comparar_tqs import JanelaCompararTQS
         janela = JanelaCompararTQS(comparar, pavimentos, pasta, pavimento_atual, self.j,
-                                   comparar_pilares=comparar_pilares)
+                                   comparar_pilares=comparar_pilares, comparar_fundacoes=comparar_fundacoes)
         if pasta:
             janela.executar()
         janela.exec()
@@ -599,7 +600,7 @@ class ComandosModelador:
     def comparar_tqs(self) -> bool:
         """TQS › Comparar resultados (T.12a): esforços, reações, flexão e cisalhamento das vigas da planta do TQS (listagens
         VGESFS e RELGER) ao lado das do Estructo, com as hipóteses dos dois; pilares por lance (T.12c: SELEC, LISPIL,
-        CARPIL). Usa o processamento das vigas já feito
+        CARPIL) e blocos (T.12d: BLOCO.LST, PORLID.TXT). Usa o processamento das vigas já feito
         pelo global (cálculo nunca na linha da interface); a pasta do TQS só é lida."""
         from estructo import __version__
         from estructo.tqs import comparar_vigas as cv
@@ -642,9 +643,23 @@ class ComandosModelador:
             comps, mais = cp.comparar_edificio(selec, lispil, carpil, estructo, versao_estructo=str(__version__))
             return comps, avisos + mais
 
+        def comparar_fundacoes(pasta):
+            """T.12d: blocos sobre estacas do edifício (BLOCO.LST e PORLID.TXT do TQS)."""
+            from estructo.tqs import comparar_fundacoes as cf
+            if not pasta:
+                raise ValueError("escolha a pasta do edifício do TQS")
+            conf.setValue("tqs/pasta_resultados", pasta)
+            proc = j.processamentos_blocos.get(e.id)
+            if proc is None:
+                raise ValueError("as fundações ainda não foram processadas no Estructo: rode o Processamento global "
+                                 "(Dimensionar) e compare de novo")
+            blocos, cargas, avisos = cf.ler_fundacoes(pasta)
+            comps, mais = cf.comparar_edificio(blocos, cargas, cf.blocos_do_estructo(proc))
+            return comps, avisos + mais
+
         pavs = [(p.id, p.nome) for p in sorted(e.pavimentos, key=lambda p: p.cota)]
         self.janela_comparar_tqs(comparar, pavs, str(conf.value("tqs/pasta_resultados", "") or ""), j.pavimento_atual,
-                                 comparar_pilares)
+                                 comparar_pilares, comparar_fundacoes)
         return True
 
     # --- Ver › Consultar --------------------------------------------------------------------------------------------

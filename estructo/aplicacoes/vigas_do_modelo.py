@@ -19,11 +19,14 @@ def estribos_no_gabarito(projeto, edificio) -> bool:
 
 
 def criterios_protensao(projeto, edificio) -> dict:
-    """W.6: ponta para protensão e massa da monocordoalha da tabela de protensão (critérios de 23/11/2026, D-533)."""
+    """W.6: ponta para protensão e massa da monocordoalha da tabela de protensão (critérios de 23/11/2026, D-533) e a
+    fretagem atrás das placas (φ, γp e mínimo de grampos, 27/11/2026, D-536)."""
     from estructo import criterios as cr
     crit = getattr(projeto, "criterios", ()) or ()
     v = lambda k: float(cr.valor_efetivo(k, crit, edificio.norma, edificio=edificio.id).valor)   # noqa: E731
-    return {"ponta_protensao": v("protensao_ponta_protensao"), "massa_cordoalha": v("protensao_massa_cordoalha")}
+    return {"ponta_protensao": v("protensao_ponta_protensao"), "massa_cordoalha": v("protensao_massa_cordoalha"),
+            "fretagem": {"phi": v("protensao_fretagem_phi"), "gama_p": v("protensao_fretagem_gama_p"),
+                         "minimo": int(round(v("protensao_fretagem_min")))}}
 
 
 def _dimensionadas(projeto, edificio, grelhas=None):

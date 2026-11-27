@@ -79,3 +79,49 @@ def test_bloco_realista_da_ancoragem_do_vigacalc(caso):
     assert {mat for mat, _v, _t in pecas} == {"ferro", "cunha", "cap", "tubo", "pocket"}     # ativa: com o pocket
     assert a3.CORES["ferro"] == pytest.approx((0x8D / 255, 0x94 / 255, 0x9A / 255))
     assert a3.CORES["cap"] == pytest.approx((0xF2 / 255, 0xC2 / 255, 0x30 / 255))
+
+
+# --- 27/11/2026: a «Elevação» da janela «Ferros em 3D» corta as ancoragens --------------------------------------
+def _arestas_abertas(t) -> int:
+    from collections import Counter
+    c = Counter(tuple(sorted(par)) for a, b, k in t for par in ((a, b), (b, k), (k, a)))
+    return sum(1 for n in c.values() if n != 2)
+
+
+@pytest.mark.parametrize("tipo", ["A", "P"])
+def test_pecas_da_ancoragem_sao_malhas_fechadas(tipo):
+    """Oráculo topológico: num sólido fechado cada aresta é de exatamente dois triângulos. A metade da cunha (arco de
+    π − 2·fenda) tem as tampas planas presas aos vértices do perfil nas pontas do arco."""
+    from estructo.protensao import ancoragem_3d as a3
+    for mat, _v, t in a3.pecas_locais(tipo):
+        assert _arestas_abertas(t) == 0, mat
+
+
+def test_perfil_da_cunha_e_poligono_simples():
+    """A parede da ponta fina da cunha é r(c1) − 0,66 ≈ 0,07 cm: a ponta de fora não pode entrar no furo (raio
+    FURO_CUNHA), senão o perfil se cruza. Oráculo: polígono simples de n vértices triangula em n − 2 triângulos, e o
+    último ponto de fora (logo antes do 1º dente, no furo) tem r > FURO_CUNHA."""
+    from estructo.protensao import ancoragem_3d as a3
+    perfil = a3.perfil_da_cunha()
+    _pts, tris = a3.triangular(perfil)
+    assert len(tris) == len(perfil) - 2
+    i_furo = next(i for i, (r, _u) in enumerate(perfil) if r == a3.FURO_CUNHA)
+    assert perfil[i_furo - 1][0] > a3.FURO_CUNHA
+
+
+def test_corte_da_vista_3d_passa_pelas_ancoragens(caso):
+    """Planos em toda a ancoragem (as três direções, 19 posições cada): a seção do corte da vista 3D sempre sai
+    (antes a cunha aberta e cruzada fazia a «Elevação» falhar com «polígono não triangulável»)."""
+    import numpy as np
+    from estructo.geometria import secao_corte as sc
+    from estructo.protensao import ancoragem_3d as a3
+    _vp, _doc, m = caso
+    for an in m["ancoragens"][:2]:
+        for _mat, v, t in a3.malhas_da_ancoragem(an):
+            for eixo in range(3):
+                n = np.zeros(3)
+                n[eixo] = 1.0
+                for f in np.linspace(0.05, 0.95, 19):
+                    p = np.zeros(3)
+                    p[eixo] = v[:, eixo].min() + f * np.ptp(v[:, eixo])
+                    sc.secoes_da_malha(v, t, np.zeros(len(t), dtype=np.int64), p, n)

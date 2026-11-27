@@ -26,24 +26,26 @@ def criterios_protensao(projeto, edificio) -> dict:
     return {"ponta_protensao": v("protensao_ponta_protensao"), "massa_cordoalha": v("protensao_massa_cordoalha")}
 
 
-def _dimensionadas(projeto, edificio, grelhas=None):
+def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=True):
     """[(pavimento, [(viga do modelo ou None, viga processada, desenhar(nome) -> documento)])], avisos: as vigas
     dimensionadas de cada planta, em ordem natural. `grelhas`: {id do pavimento: ProcessamentoGrelha} do
-    processamento global, com as vigas já dimensionadas; a planta que falta é processada aqui e guardada nele."""
+    processamento global, com as vigas já dimensionadas; a planta que falta é processada aqui e guardada nele.
+    `pavimentos` (ids): só essas plantas (o «Refazer pelo cálculo» de um detalhe, revisão do editor de 27/11/2026);
+    `servico=False` não calcula as flechas, que o detalhe não usa (o ELS fica para o processamento global)."""
     from estructo.vigas import processamento as pr
     plantas, avisos = [], []
     gabarito = estribos_no_gabarito(projeto, edificio)
     protensao = None
     for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
-        if not pav.vigas:
+        if not pav.vigas or (pavimentos is not None and pav.id not in pavimentos):
             continue
         try:
             proc = grelhas.get(pav.id) if grelhas is not None else None
             if proc is None or not proc.vigas:
-                proc = pr.processar_pavimento(projeto, edificio, pav.id)
+                proc = pr.processar_pavimento(projeto, edificio, pav.id, servico=servico)
                 from estructo.protensao import processamento as ppr     # protendidas (23/11/2026)
                 ppr.processar_protendidas(projeto, edificio, proc)
-                if grelhas is not None:
+                if grelhas is not None and servico:     # sem flechas não serve ao global
                     grelhas[pav.id] = proc
         except Exception as erro:                 # grelha que não monta ou mecanismo: o pavimento inteiro fica de fora
             avisos.append(f"{pav.nome}: grelha não resolvida ({str(erro)[:160]})")
@@ -82,17 +84,17 @@ def _nomes_de_apoio(edificio) -> set[str]:
             | {v.nome for pav in edificio.pavimentos for v in pav.vigas})
 
 
-def chaves_de_igualacao(projeto, edificio, grelhas=None) -> dict[str, tuple]:
+def chaves_de_igualacao(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -> dict[str, tuple]:
     """«Igualar elementos similares» das vigas (item 9 da revisão de otimização, 24/11/2026): id da viga →
     (pavimento, assinatura do detalhe sem o nome e sem os rótulos dos apoios). Duas vigas iguais têm o mesmo desenho."""
     from estructo.aplicacoes import detalhar as dtl
-    plantas, _ = _dimensionadas(projeto, edificio, grelhas)
+    plantas, _ = _dimensionadas(projeto, edificio, grelhas, pavimentos, servico)
     apoios = _nomes_de_apoio(edificio)
     return {viga.id: (pav.id, dtl.assinatura_documento(desenhar(vp.nome), vp.nome, apoios))
             for pav, feitas in plantas for viga, vp, desenhar in feitas if viga is not None}
 
 
-def documentos(projeto, edificio, grelhas=None) -> tuple[list, list[str]]:
+def documentos(projeto, edificio, grelhas=None, pavimentos=None, servico=True) -> tuple[list, list[str]]:
     """Os detalhes das vigas e os avisos. `grelhas`: {id do pavimento: ProcessamentoGrelha} do processamento global.
 
     Igualação (como blocos, sapatas e pilares, item 9 da revisão de otimização): por padrão cada viga sai no seu
@@ -102,7 +104,7 @@ def documentos(projeto, edificio, grelhas=None) -> tuple[list, list[str]]:
     from estructo.aplicacoes import detalhar as dtl
     from estructo.aplicacoes.indicacoes import marcar_multiplicador
     from estructo.desenho.tarja_igualado import tarjar
-    plantas, avisos = _dimensionadas(projeto, edificio, grelhas)
+    plantas, avisos = _dimensionadas(projeto, edificio, grelhas, pavimentos, servico)
     docs = []
     for pav, feitas in plantas:
         proprios = {}

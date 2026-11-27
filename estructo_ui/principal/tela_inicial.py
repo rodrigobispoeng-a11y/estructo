@@ -680,8 +680,10 @@ class TelaInicialMixin:
         if e is None:
             return False
         doc = next(d for d in e.documentos if d.id == documento_id)
-        try:
-            dif = dtl.refazer_pelo_calculo(self.projeto, e, documento_id)
+        from estructo_ui.janelas import em_segundo_plano
+        try:      # a grelha do pavimento leva segundos: fora da linha da interface (revisão do editor, 27/11/2026)
+            dif = em_segundo_plano.executar(lambda: dtl.refazer_pelo_calculo(self.projeto, e, documento_id),
+                                            f"Refazendo {doc.nome} pelo cálculo…", QApplication.activeWindow() or self)
         except cm.ComandoRecusado as recusa:
             self.statusBar().showMessage(f"Refazer pelo cálculo: {recusa}", 8000)
             return False

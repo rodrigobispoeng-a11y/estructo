@@ -144,3 +144,65 @@ def test_recusa_do_modelo_aparece_no_editor(principal, qtbot, monkeypatch):
     monkeypatch.setattr(dtl, "refazer_pelo_calculo", recusa)
     ed, v, doc, ed_j = _apagar_n2(principal, qtbot)
     qtbot.waitUntil(lambda: "não gera este detalhe" in ed_j.mensagem.text(), timeout=20000)
+
+
+# --- item 3: refazer a viga resolve só a grelha do pavimento dela, sem as flechas ------------------------------------
+def test_refazer_a_viga_processa_so_o_pavimento_dela_sem_flechas(monkeypatch):
+    """Viga biapoiada de `test_fatia_viga_grelha` (Térreo) e uma segunda planta «Cobertura» com outra viga. Antes o
+    «Refazer pelo cálculo» chamava `gerar` e resolvia as grelhas de TODAS as plantas com as flechas (ELS não linear,
+    D-287): 352 s no edifício-exemplo. Agora resolve só o Térreo, com `servico=False` (o detalhe não usa as flechas), e o
+    desenho sai igual ao do Detalhar elementos completo (mesma assinatura)."""
+    import copy as cp
+    from estructo.aplicacoes import detalhar as dtl
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import elementos as el
+    from estructo.modelo import Pavimento
+    from estructo.vigas import processamento as pr
+    from test_fatia_viga_grelha import caso
+    proj, ed, ter, v = caso(q=20.0)
+    cob = Pavimento("Cobertura", 6.0, 3.0, "Tipo")
+    cob.vigas.append(el.Viga("V9", b=v.b, h=v.h, pontos=list(v.pontos)))
+    ed.pavimentos.append(cob)
+    cm.aplicar(ed, dtl.detalhar(proj, ed, tipos=("vigas",)).diferenca)
+    doc = next(d for d in ed.documentos if d.tipo == "armadura_viga" and d.pavimento_id == ter.id)
+    completo = dtl.assinatura_documento(doc)
+    chamadas = []
+    original = pr.processar_pavimento
+
+    def espiao(projeto, edificio, pavimento_id, *a, **k):
+        chamadas.append((pavimento_id, k.get("servico", True)))
+        return original(projeto, edificio, pavimento_id, *a, **k)
+    monkeypatch.setattr(pr, "processar_pavimento", espiao)
+    antes = cp.deepcopy(doc)
+    dif = dtl.refazer_pelo_calculo(proj, ed, doc.id)
+    assert chamadas == [(ter.id, False)]
+    assert dtl.assinatura_documento(dif.alterados[0].depois) == completo
+    assert dif.alterados[0].antes == antes
+
+
+def test_calculo_do_refazer_fora_da_linha_da_interface(qtbot):
+    """`em_segundo_plano.executar`: a função roda em outra linha (a da interface continua tratando eventos: o
+    temporizador de 10 ms dispara enquanto o cálculo de 0,3 s espera), o resultado volta, e a recusa também."""
+    import threading
+    import time
+    from PySide6.QtCore import QTimer
+    from estructo_ui.janelas import em_segundo_plano as sp
+    from estructo.modelo import comandos as cm
+    principal = threading.get_ident()
+    batidas, linhas = [], []
+    relogio = QTimer()
+    relogio.timeout.connect(lambda: batidas.append(1))
+    relogio.start(10)
+
+    def calculo():
+        linhas.append(threading.get_ident())
+        time.sleep(0.3)
+        return 42
+    assert sp.executar(calculo, "teste") == 42
+    relogio.stop()
+    assert linhas and linhas[0] != principal and len(batidas) >= 5
+
+    def recusa():
+        raise cm.ComandoRecusado("o cálculo de agora não gera este detalhe")
+    with pytest.raises(cm.ComandoRecusado, match="não gera"):
+        sp.executar(recusa, "teste")

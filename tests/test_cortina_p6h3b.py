@@ -104,9 +104,29 @@ def test_valores_da_cortina():
     assert campos["ESCAVACAO"] == "6,00m" and campos["FICHA"] == f"{t.ficha:.2f} m".replace(".", ",")
     assert campos["NIVEL_TERRENO"] == "+0,00m" and campos["NIVEL_TOPO_NOME"] == "NÍVEL FUNDAÇÃO"
     assert campos["NIVEL_TOPO"] == "+0,00m" and campos["COTA_PONTA"] == f"{t.cota_pe:+.2f}m".replace(".", ",")
-    # D-601: sem pavimento entre o topo e o pé, o fundo da escavação
-    assert (campos["NIVEL_1_NOME"], campos["NIVEL_1"]) == ("FUNDO DA ESCAVAÇÃO", "-6,00m")
+    # pedido de 27/11/2026: o nível de baixo dos cortes é o fundo da escavação; o do meio, o pavimento intermediário
+    # (em branco sem pavimento, D-601)
+    assert (campos["NIVEL_2_NOME"], campos["NIVEL_2"], campos["COTA_VIGAS_2"]) == ("FUNDO DA ESCAVAÇÃO", "-6,00m",
+                                                                                   "-6,00m")
+    assert (campos["NIVEL_1_NOME"], campos["NIVEL_1"], campos["COTA_VIGAS_1"]) == ("", "", "")
     assert tabelas == {"trechos": [["CE1", "E1 À E11", "-0,75", "+0,00 m"]]}
+
+
+def test_valores_com_subsolos():
+    """Subsolo 1 no nível do meio; o subsolo 2, no fundo da escavação (−6,00), no de baixo com o nome dele.
+    Oráculo manual: cota das vigas = nível − maior h das vigas da planta (−3,06 − 0,80 = −3,86, como no modelo)."""
+    from estructo.modelo import Pavimento, Viga
+    proj, ed, c = _caso()
+    _gama_na_ficha(proj, ed)
+    s1 = Pavimento("Subsolo 01", -3.06, 3.06, "Subsolo")
+    s1.vigas.append(Viga(nome="V1", b=0.20, h=0.80))
+    ed.pavimentos += [s1, Pavimento("Subsolo 02", -6.00, 2.94, "Subsolo")]
+    r = dc.dimensionar_cortina(ed, c, proj)
+    campos, tabelas = ct.valores(ed, c, r, 0.0)
+    assert (campos["NIVEL_1_NOME"], campos["NIVEL_1"], campos["COTA_VIGAS_1"]) == ("NÍVEL SUBSOLO 01", "-3,06m",
+                                                                                   "-3,86m")
+    assert (campos["NIVEL_2_NOME"], campos["NIVEL_2"]) == ("NÍVEL SUBSOLO 02", "-6,00m")
+    assert ["CE1", "E1 À E11", "-3,86", "-3,06 m"] in tabelas["trechos"]
 
 
 def test_detalhar_com_e_sem_o_modelo_na_biblioteca(tmp_path):

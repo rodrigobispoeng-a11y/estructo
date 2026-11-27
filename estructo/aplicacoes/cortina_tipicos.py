@@ -14,8 +14,8 @@ dos trechos, a sequência de escavação e o arrasamento. Aqui só os valores do
   o topo (o solo contido chega ao topo da viga, como no corte típico);
 - o item 5 (preenchimento do vão entre as estacas, com os croquis) só na espaçada (pedido do Eng. Rodrigo, 27/11/2026:
   «isso varia se é estaca espaçada, justaposta ou secante»): região condicional do modelo;
-- NIVEL_1/NIVEL_2 (e os nomes): os pavimentos do edifício entre o topo e o pé da cortina, de cima para baixo; sem
-  pavimento, o fundo da escavação (D-601, hipótese); COTA_VIGAS_k: o nível menos a maior altura das vigas dele (a cota
+- NIVEL_1/NIVEL_2 (e os nomes): o do meio (subsolo 1 no modelo) é o pavimento intermediário acima do fundo, em
+  branco sem pavimento; o de baixo, o fundo da escavação (pedido do Eng. Rodrigo, 27/11/2026); COTA_VIGAS_k: o nível menos a maior altura das vigas dele (a cota
   de escavação para executar a linha de vigas; no modelo, −3,06 − 0,80 = −3,86);
 - tabela «trechos»: por trecho, a viga de coroamento (escavação = topo − h, execução = topo) e, por pavimento
   intermediário, a linha de vigas dele (escavação = nível − h das vigas, execução = nível).
@@ -61,10 +61,13 @@ def valores(edificio, cortina, resultado, cota_planta: float) -> tuple[dict, dic
     pe = min(d["pe"] for d in dados)
     rege = max(dados, key=lambda d: d["H"])
     niveis = _niveis(edificio, topo, pe)
-    # D-601 (hipótese): sem pavimento entre o topo e o pé (cortina em balanço), o fundo da escavação no lugar do 1º
-    reserva = [("FUNDO DA ESCAVAÇÃO", rege["fundo"], rege["fundo"])]
-    n1 = (niveis + reserva)[0]
-    n2 = (niveis + reserva)[1] if len(niveis) >= 1 else ("", None, None)
+    # Pedido do Eng. Rodrigo (27/11/2026): o nível de BAIXO dos cortes (o 2º, «subsolo 02» no modelo) é o fundo da
+    # escavação; o do meio, o pavimento intermediário acima dele (em branco sem pavimento, cortina em balanço; D-601)
+    fundo = rege["fundo"]
+    acima = [nv for nv in niveis if nv[1] > fundo + FOLGA]
+    no_fundo = [nv for nv in niveis if abs(nv[1] - fundo) <= FOLGA]
+    n2 = no_fundo[0] if no_fundo else ("FUNDO DA ESCAVAÇÃO", fundo, fundo)
+    n1 = acima[-1] if acima else ("", None, None)
     total = sum(d["n_estacas"] for d in dados)
     campos = {
         "TIPOLOGIA": TIPOLOGIA.get(cortina.tipologia, cortina.tipologia.upper()),
@@ -73,7 +76,8 @@ def valores(edificio, cortina, resultado, cota_planta: float) -> tuple[dict, dic
         "FICHA": f"{rege['ficha']:.2f} m".replace(".", ","),
         "NIVEL_TOPO": _m(topo), "COTA_PONTA": _m(pe), "NIVEL_TERRENO": _m(topo),
         "NIVEL_TOPO_NOME": _nome_do_topo(edificio, cota_planta),
-        "NIVEL_1_NOME": n1[0], "NIVEL_1": _m(n1[1]), "COTA_VIGAS_1": _m(n1[2]),
+        "NIVEL_1_NOME": n1[0], "NIVEL_1": _m(n1[1]) if n1[1] is not None else "",
+        "COTA_VIGAS_1": _m(n1[2]) if n1[2] is not None else "",
         "NIVEL_2_NOME": n2[0], "NIVEL_2": _m(n2[1]) if n2[1] is not None else "",
         "COTA_VIGAS_2": _m(n2[2]) if n2[2] is not None else "",
     }

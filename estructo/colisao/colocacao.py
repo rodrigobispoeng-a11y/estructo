@@ -2281,9 +2281,10 @@ def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
                                      pino=phi_v * 1000.0, cobrimento_aceito=COBRIMENTO_ACEITO_LAJE, sem_c2=True))
             contatos |= {frozenset((bid, x)) for x in ids_viga}
     # D-575: os trechos não horizontais das barras longitudinais da viga (pernas e diagonais da negativa, da chegada e do
-    # reforço) também desviam a negativa do degrau, como as pernas dos estribos
+    # reforço, e as barras laterais no lance) também desviam a negativa do degrau, como as pernas dos estribos
+    marcas_viga = {p.marca for p in longas} | ({pl.marca} if pl is not None else set())
     for bv_ in barras:
-        if bv_.uso != "longitudinal" or bv_.marca not in {p.marca for p in longas}:
+        if bv_.uso != "longitudinal" or bv_.marca not in marcas_viga:
             continue
         for q0, q1 in zip(bv_.pontos, bv_.pontos[1:]):
             if abs(q1[2] - q0[2]) > 1e-6:

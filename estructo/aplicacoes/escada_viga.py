@@ -175,9 +175,6 @@ def armar(escada, cobrimento: float, par: el.ParametrosEscada, apoios, fck: floa
         # ponta livre RETA, sem gancho (Eng. Rodrigo, 27/11/2026, D-575): a barra desce por baixo das de cima da viga e
         # o gancho que sobrava (~2 cm) era mais curto que a dobra do pino; 3 cm passariam do cobrimento da placa
         dg = [(ya, T + rel), (yb, T + rel), (yb, T + rel - perna)]
-        # D-575: a maior profundidade (na normal, do topo da viga) em que a negativa do degrau atravessa a viga; as
-        # barras laterais ficam abaixo dela
-        prof_neg = max((z_topo(s_k[k + 1] - c - fnm / 2.0) - ((k + 1) * e + rel)) / u for k in range(n - 1))
     q_d = el._qtd_rotina(p - 2 * c, sn)
     nova("degrau negativa", fn, sn, q_d * (n - 1), _trechos_cm(dg), dg, n - 1)
     k_dist = el._n_pontos(b - 2 * c, sd)
@@ -192,8 +189,7 @@ def armar(escada, cobrimento: float, par: el.ParametrosEscada, apoios, fck: floa
     arm = ArmacaoViga(escada.nome, tipo, b, placa, c, L, viga.subida, pecas)
     arm.geo = {"rotina": r, "delta": delta, "tg": tg, "u": u, "bv": bv, "hv": hv, "faixa": (yv0, yv1), "s_k": s_k,
                "e": e, "p": p, "n": n, "km": km, "sm": sm, "T": T, "zt": zt, "zb": zb, "q_degrau": q_d,
-               "k_dist": k_dist, "k_lados": k_lados, "ad": ad, "espelho": es.com_espelho(escada),
-               "prof_negativa": prof_neg if tipo == "Balanço" else None}
+               "k_dist": k_dist, "k_lados": k_lados, "ad": ad, "espelho": es.com_espelho(escada)}
     _ganchos_no_concreto(arm, apoios)
     # estribos em toda a viga, também nos trechos horizontais (Eng. Rodrigo, 26/11/2026: «os trechos horizontais
     # também devem receber estribos»; antes só no lance inclinado, D-554 item 11)
@@ -285,13 +281,14 @@ def _pele(arm, res, par, linha_topo, a: float) -> None:
     g = arm.geo
     bv, hv, c = g["bv"], g["hv"], arm.cobrimento
     fp = par.bitola_pele
-    y_sup = c * 100 + 2.0
-    if g.get("prof_negativa") is not None:             # balanço: abaixo da negativa do degrau que atravessa a viga
-        y_sup = max(y_sup, g["prof_negativa"] * 100.0 + 1.0)
-    pele = vdet.armar_pele(area, fp, bv * 100, c * 100, par.bitola_estribo, y_sup, hv * 100 - c * 100 - 2.0)
-    profs = sorted({round(b_.prof / 100.0, 6) for b_ in pele.barras})
+    # espaçamento regular na altura toda (Eng. Rodrigo, 27/11/2026); no 3D a negativa do degrau do balanço que cairia
+    # numa barra lateral anda ao longo do degrau (`colocacao._fora_das_pernas`)
+    y_sup, y_inf = c * 100 + 2.0, hv * 100 - c * 100 - 2.0
+    pele = vdet.armar_pele(area, fp, bv * 100, c * 100, par.bitola_estribo, y_sup, y_inf)
+    n = pele.n_face
+    profs = [round((y_sup + (y_inf - y_sup) * (i + 1) / (n + 1)) / 100.0, 6) for i in range(n)]
     linhas = [tuple((round(x, 6), round(z, 6)) for x, z in _paralela(linha_topo, prof - a)) for prof in profs]
-    g["pele"] = {"linhas": linhas, "profs": profs, "n_face": pele.n_face, "area_face": area}
+    g["pele"] = {"linhas": linhas, "profs": profs, "n_face": n, "area_face": area}
     arm.pecas.append(PosicaoPlissada(len(arm.pecas) + 1, "viga pele", fp, 0.0, 2 * len(profs),
                                      max(_trechos_cm(x) for x in linhas), linhas[0], 1))
 

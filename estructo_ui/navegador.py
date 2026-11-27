@@ -132,6 +132,9 @@ class Alvo:
     etapa: int           # etapa em que o editor trabalha (ACESSO-FERRAMENTAS 3.3)
     miniatura: str       # tipo de miniatura
     ref: str = ""        # P.7i: id do documento de desenho (detalhe de armadura) que o editor abre
+    # 26/11/2026: nó do modelo ("edificio", id) ou ("pavimento", id do edifício, id), para a miniatura estática do
+    # próprio modelo (3D do edifício, planta do pavimento); fora da comparação e da chave da aba
+    origem: tuple = field(default=(), compare=False)
 
     @property
     def modelador(self) -> bool:
@@ -195,9 +198,9 @@ def alvo_do_item(dado, rotulos: dict[str, str]) -> Alvo | None:
     if chave == "edificios":
         return Alvo("Estrutura 3D", rotulos.get("", "Todos os edifícios"), MODELADOR, 2, "edificio")
     if chave in ("edificio", "pavimentos"):
-        return Alvo("Estrutura 3D", local, MODELADOR, 2, "edificio")
+        return Alvo("Estrutura 3D", local, MODELADOR, 2, "edificio", origem=("edificio", dado[1]))
     if chave == "pavimento":
-        return Alvo("Planta de formas", local, MODELADOR, 2, "formas")
+        return Alvo("Planta de formas", local, MODELADOR, 2, "formas", origem=("pavimento", dado[1], dado[2]))
     if chave == "espacial":
         return Alvo("Pórtico espacial", local, "Visualizador de pórtico", 4, "edificio")
     if chave in ("plantas", "volumetria", "referencias", "referencia_externa"):   # N.2 e P.17g: na planta
@@ -524,6 +527,9 @@ class PainelItens(QWidget):
         self.setMinimumWidth(260)
         # P.7i: (alvo, tamanho, escuro) -> QPixmap | None, a miniatura do desenho do detalhe (a janela principal liga)
         self.miniatura_de = None
+        # 26/11/2026: (origem, largura, altura) -> QPixmap | None, a miniatura estática do modelo (3D do edifício,
+        # planta do pavimento); sem ela, o esquema fixo
+        self.miniatura_modelo = None
 
     def acoes_do_item(self, item) -> list[tuple[str, object]]:
         """P.7j: (rótulo, função) do menu do botão direito; o detalhe de armadura tem Abrir e Verificar."""
@@ -576,7 +582,19 @@ class PainelItens(QWidget):
 
     def _miniatura(self, alvo: Alvo, tamanho: int = TAMANHO_MINIATURA) -> QPixmap:
         figura = self.miniatura_de(alvo, tamanho, False) if (alvo.ref and self.miniatura_de) else None
+        if figura is None and alvo.origem and self.miniatura_modelo:
+            figura = self.miniatura_modelo(alvo.origem, tamanho, tamanho * 3 // 4)
         return figura if figura is not None else miniatura(alvo.miniatura, tamanho)
+
+    def atualizar_miniaturas(self) -> None:
+        """26/11/2026: uma miniatura do modelo nasceu ou foi refeita: os ícones da lista acompanham."""
+        for i in range(self.lista.topLevelItemCount()):
+            cab = self.lista.topLevelItem(i)
+            for j in range(cab.childCount()):
+                item = cab.child(j)
+                produto = item.data(0, Qt.ItemDataRole.UserRole)
+                if isinstance(produto, Produto) and produto.alvo.origem:
+                    item.setIcon(0, QIcon(self._miniatura(produto.alvo)))
 
     # --- conteúdo --------------------------------------------------------------------------
     def mostrar(self, caminho: list[tuple[str, object]], secoes: list[Secao], atual: Alvo | None = None) -> None:
@@ -776,6 +794,7 @@ class VistaPrincipal(QWidget):
         self.setObjectName("vistaPrincipal")
         self.alvo: Alvo | None = None
         self.miniatura_de = None          # P.7i: miniatura do desenho do detalhe (a janela principal liga)
+        self.miniatura_modelo = None      # 26/11/2026: miniatura estática do modelo (planta do pavimento)
         # pedido de 14/11/2026: (alvo, largura, altura, escuro) -> QPixmap | None, o detalhe em quase toda a área
         self.previa_de = None
         self.fundo_escuro = False
@@ -889,9 +908,13 @@ class VistaPrincipal(QWidget):
         figura = self._previa(alvo)
         if figura is None and alvo.ref and self.miniatura_de:
             figura = self.miniatura_de(alvo, 140, self.fundo_escuro)
+        do_modelo = False
+        if figura is None and alvo.origem and self.miniatura_modelo:   # 26/11/2026: a planta guardada do pavimento
+            figura = self.miniatura_modelo(alvo.origem, 288, 216)
+            do_modelo = figura is not None
         self.figura.setPixmap(figura if figura is not None else miniatura(alvo.miniatura, 140, self.fundo_escuro))
         lista = alvo.editor in (ANOTACOES, COMPATIBILIZACAO)   # D.2O.1: janela de lista, sem desenho
-        self.aviso.setVisible(not lista and not alvo.ref)      # P.7i: o detalhe mostra o próprio desenho
+        self.aviso.setVisible(not lista and not alvo.ref and not do_modelo)   # P.7i: o detalhe mostra o próprio desenho
         if lista:
             self.botao_abrir.setText("Abrir lista")
             self.dica.setText(f"Duplo clique ou “Abrir lista” abre a lista de {alvo.editor.lower()}")

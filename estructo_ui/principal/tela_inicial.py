@@ -79,11 +79,72 @@ class TelaInicialMixin:
         pav = self.pavimento_atual if edificio is not None and any(p.id == self.pavimento_atual
                                                                     for p in edificio.pavimentos) else None
         self.vista_principal.definir_modelo(edificio, pav)
+        if edificio is not None:                       # 26/11/2026: o 3D do edifício aberto vira a miniatura dele
+            self.pedir_miniatura(("edificio", edificio.id))
         filhos = [item.child(i).data() for i in range(item.rowCount())]
         self._item_da_pasta = item
         self.itens.mostrar(self._caminho(item), produtos_da_pasta(item.data(), self._rotulos, filhos,
                                                                   self._detalhes_da_pasta(item.data())), atual=alvo)
         self._atualizar_estado_navegacao()
+
+    # --- miniaturas estáticas do modelo (pedido do Eng. Rodrigo, 26/11/2026) ------------------------------------------
+    def miniaturas_modelo(self):
+        if getattr(self, "_miniaturas_modelo", None) is None:
+            from estructo_ui.principal.miniaturas_modelo import MiniaturasModelo
+            self._miniaturas_modelo = MiniaturasModelo()
+            self._miniaturas_pedidas: list[tuple] = []
+            self._miniaturas_feitas: set[tuple] = set()      # já desenhadas nesta sessão (abrir de novo não refaz)
+        return self._miniaturas_modelo
+
+    def _miniatura_do_modelo(self, origem: tuple, largura: int, altura: int):
+        from estructo_ui.principal.miniaturas_modelo import chave_da_origem
+        chave = chave_da_origem(origem)
+        return self.miniaturas_modelo().obter(chave, largura, altura) if chave else None
+
+    def pedir_miniatura(self, origem: tuple, refazer: bool = False) -> None:
+        """O 3D do edifício ou a planta do pavimento foi aberto: desenha a miniatura dele (na volta seguinte do laço
+        de eventos, uma por vez, para não atrasar a abertura). `refazer`: mesmo já feita nesta sessão (salvar)."""
+        self.miniaturas_modelo()
+        if (not refazer and origem in self._miniaturas_feitas) or origem in self._miniaturas_pedidas:
+            return
+        self._miniaturas_pedidas.append(origem)
+        if len(self._miniaturas_pedidas) == 1:
+            QTimer.singleShot(150, self._desenhar_miniatura_pedida)
+
+    def refazer_miniaturas(self) -> None:
+        """Projeto salvo: refaz todas as miniaturas que o projeto já tem (as dos itens abertos alguma vez)."""
+        from estructo_ui.principal.miniaturas_modelo import chave_edificio, chave_pavimento
+        guardadas = self.miniaturas_modelo().chaves()
+        for e in (self.projeto.edificios if self.projeto else []):
+            if chave_edificio(e.id) in guardadas or ("edificio", e.id) in self._miniaturas_feitas:
+                self.pedir_miniatura(("edificio", e.id), refazer=True)
+            for p in e.pavimentos:
+                if chave_pavimento(e.id, p.id) in guardadas or ("pavimento", e.id, p.id) in self._miniaturas_feitas:
+                    self.pedir_miniatura(("pavimento", e.id, p.id), refazer=True)
+
+    def _desenhar_miniatura_pedida(self) -> None:
+        from estructo_ui.principal import miniaturas_modelo as mm
+        if not getattr(self, "_miniaturas_pedidas", None):
+            return
+        origem = self._miniaturas_pedidas.pop(0)
+        e = next((x for x in (self.projeto.edificios if self.projeto else []) if x.id == origem[1]), None)
+        img = None
+        if e is not None:
+            escuro = self.vista_principal.fundo_escuro
+            try:
+                img = mm.imagem_3d(e, escuro) if origem[0] == "edificio" else mm.imagem_planta(e, origem[2], escuro)
+            except Exception as erro:     # noqa: BLE001  a miniatura nunca derruba a janela: fica o esquema
+                self.statusBar().showMessage(f"Miniatura não desenhada ({erro})", 4000)
+        if img is not None and not img.isNull():
+            self.miniaturas_modelo().guardar(mm.chave_da_origem(origem), img)
+            self._miniaturas_feitas.add(origem)
+            if shiboken6.isValid(self.itens):
+                self.itens.atualizar_miniaturas()
+            alvo = self.vista_principal.alvo
+            if alvo is not None and alvo.origem == origem and self.vista_principal.edificio is None:
+                self.vista_principal.mostrar(alvo)
+        if self._miniaturas_pedidas:
+            QTimer.singleShot(0, self._desenhar_miniatura_pedida)
 
     def _miniatura_do_detalhe(self, alvo, tamanho: int, escuro: bool):
         from estructo_ui.folha.miniatura_documento import miniatura_do_alvo

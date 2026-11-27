@@ -106,6 +106,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PYTHONUTF8: "1"
+          # PRs testados juntos na vez (padrão 3, decisão de 27/11/2026); ajustável na variável do repositório
+          FILA_NA_VEZ: ${{ vars.FILA_NA_VEZ }}
           PR_VERDE: ${{ job.status == 'success' && (github.event.pull_request.number || inputs.pr) || '' }}
           SHA_VERDE: ${{ github.event.pull_request.head.sha || github.sha }}
         run: "py -3.13 tools\\ci\\fila.py --verde \"%PR_VERDE%\" %SHA_VERDE%"

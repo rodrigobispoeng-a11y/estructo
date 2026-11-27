@@ -1471,6 +1471,8 @@ Dúvidas D-200 a D-219.
     - [x] Q.9c1 Tirante superior entre pilares: As pela maior soma num corte, na malha superior (ou no ramo de cima
       dos estribos do bloco de 2 estacas) com a taxa da faixa sobre o pilar, e ancoragem do nó à face com a aderência
       da 9.3.1 (D-668, hipóteses conservadoras)
+    - [x] Q.9c2 Faixa do tirante superior = pilar + d e ponta da malha superior como gancho (α = 0,7), decisões do
+      Eng. Rodrigo (D-668)
   - [x] Q.9h Blocos de contorno não retangular (triangular do modelo B2=B3=B22, 5 estacas 3-2 e pentágono regular,
     hexágono): malha C=VAR, tirantes por lado em camadas, cinta em duas barras transpassadas, escoras entre estacas
     (D-481); aprovado pelo Eng. Rodrigo em 22/11/2026; capturas docs/capturas/q9h-*.png

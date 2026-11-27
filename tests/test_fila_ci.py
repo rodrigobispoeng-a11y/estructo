@@ -29,8 +29,9 @@ def _pr(n, sha, rotulos=("pronto",), draft=False, ref=None):
             "head": {"sha": sha, "ref": ref or f"ramo-{n}"}, "labels": [{"name": r} for r in rotulos]}
 
 
-def _rodada(id_, conclusao, status="completed", criada="2026-11-27T10:00:00Z", titulo="testes"):
-    return {"id": id_, "status": status, "conclusion": conclusao, "created_at": criada, "display_title": titulo}
+def _rodada(id_, conclusao, status="completed", criada="2026-11-27T10:00:00Z", titulo="testes", tentativa=1):
+    return {"id": id_, "status": status, "conclusion": conclusao, "created_at": criada, "display_title": titulo,
+            "run_attempt": tentativa}
 
 
 class ApiFalsa:
@@ -92,6 +93,13 @@ class ApiFalsa:
         self.atras[novo] = 0
 
     recusar_disparo = ()
+    falhas_por_rodada = {}
+
+    def passos_que_falharam(self, run_id):
+        return self.falhas_por_rodada.get(run_id, ["pytest (PR, sem os lentos)"])
+
+    def refazer(self, run_id):
+        self.acoes.append(("refazer", run_id))
 
     def disparar(self, ref, entradas):
         if ref in self.recusar_disparo:
@@ -334,3 +342,25 @@ def test_comparacao_cortada_nao_conta_como_sem_interseccao():
     api.arquivos_entre = lambda base, topo: None
     _avancar(api, verde=(11, "s11"))
     assert not [a for a in api.acoes if a[0] == "mesclar"]
+
+
+
+def test_ci_que_caiu_com_o_runner_e_refeito_uma_vez():
+    # 27/11: os runners do DESKTOP-ROD caíram juntos; a rodada falhou sem nenhum passo de teste vermelho
+    api = ApiFalsa([_pr(10, "s10")], rodadas={"s10": [_rodada(77, "failure")]})
+    api.falhas_por_rodada = {77: []}
+    _avancar(api)
+    assert api.acoes == [("refazer", 77)]
+
+
+def test_ci_que_caiu_com_o_runner_pela_segunda_vez_nao_e_refeito_de_novo():
+    api = ApiFalsa([_pr(10, "s10")], rodadas={"s10": [_rodada(77, "failure", tentativa=2)]})
+    api.falhas_por_rodada = {77: ["Set up job"]}
+    _avancar(api)
+    assert api.acoes == []
+
+
+def test_falha_de_teste_nao_e_refeita():
+    api = ApiFalsa([_pr(10, "s10")], rodadas={"s10": [_rodada(77, "failure")]})
+    _avancar(api)
+    assert api.acoes == []

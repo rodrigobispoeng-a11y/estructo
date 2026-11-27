@@ -51,6 +51,7 @@ class Contexto:
     # «Refazer pelo cálculo» de um detalhe (revisão do editor, 27/11/2026): só as grelhas destes pavimentos (ids), sem
     # as flechas, que o detalhe não usa; None = todos, com o ELS (o Detalhar elementos e o global)
     pavimentos: frozenset | None = None
+    detalhe: str | None = None            # e, nos pilares, só o detalhe deste nome (o pilar ou o grupo dele)
 
     # o processamento que cada tipo usa (o mesmo campo serve vigas, lajes e punção: a grelha do pavimento)
     CAMPO = {"pilares": "pilares", "sapatas": "sapatas", "blocos": "blocos", "muros": "muros", "cortinas": "cortinas", "vigas": "grelhas",
@@ -109,7 +110,7 @@ class Resultado:
 
 # --- geração ---------------------------------------------------------------------------------------------------------
 def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=None, grelhas=None, muros=None,
-          andamento=None, cortinas=None, pavimentos=None) -> tuple[list, list[str]]:
+          andamento=None, cortinas=None, pavimentos=None, detalhe=None) -> tuple[list, list[str]]:
     """Os documentos que as aplicações fazem hoje para o edifício (cada um com o `pavimento_id`), e os avisos.
     `pilares`: o `pilares.processamento.ProcessamentoPilares` do Dimensionar (fatia de pilares); com ele os pilares
     saem com a armação dimensionada, sem ele com a de partida (D-353). `sapatas`: o
@@ -122,8 +123,9 @@ def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=No
     vigas dimensionadas: vigas, lajes e punção saem delas sem resolver de novo; o pavimento que falta é resolvido uma
     vez e guardado no mesmo dicionário (lajes e punção da mesma planta usam a mesma grelha). `muros`: {id do muro:
     `ResultadoMuro`} já calculados (os que faltam são calculados aqui e guardados). `andamento(tipo, k, n)` é chamado
-    antes de cada tipo (janela de andamento; a exceção dele, o cancelamento, interrompe)."""
-    ctx = Contexto(projeto, edificio, pilares, sapatas, blocos, grelhas, muros, cortinas, pavimentos)
+    antes de cada tipo (janela de andamento; a exceção dele, o cancelamento, interrompe). `pavimentos` e `detalhe`
+    restringem ao que o «Refazer pelo cálculo» de um detalhe precisa (ver `Contexto`)."""
+    ctx = Contexto(projeto, edificio, pilares, sapatas, blocos, grelhas, muros, cortinas, pavimentos, detalhe)
     docs, avisos = [], []
     for k, tipo in enumerate(tipos):
         if tipo not in DETALHADORES:
@@ -136,7 +138,7 @@ def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=No
     return docs, avisos
 
 
-def _pilares(projeto, edificio, proc=None):
+def _pilares(projeto, edificio, proc=None, so_do_detalhe=None):
     from estructo import criterios as cr
     from estructo.aplicacoes import pilares_do_modelo as pm
     traspasse = cr.valor_efetivo("pilares_estribos_traspasse", getattr(projeto, "criterios", ()) or (), edificio.norma,
@@ -145,7 +147,8 @@ def _pilares(projeto, edificio, proc=None):
     # do estribo, escalas); sem ele, a armação de partida (D-353)
     res, esf = (proc.resultados, proc.esforcos) if proc is not None else (None, None)
     docs, avisos = pm.documentos(edificio, res, esf, traspasse, detalhe=pm.opcoes_de_detalhamento(projeto, edificio),
-                                 arranque=pm.opcoes_de_arranque(projeto, edificio))     # U.13e3f (D-317)
+                                 arranque=pm.opcoes_de_arranque(projeto, edificio),     # U.13e3f (D-317)
+                                 so_do_detalhe=so_do_detalhe)
     for d in docs:
         d.pavimento_id = ""                                          # folha do edifício
     return docs, avisos
@@ -432,7 +435,7 @@ def _det(tipo, rotulo, detalhes, documentos, chaves=None, igualaveis=()) -> Deta
 # Lajes e punção saem em planta por pavimento (não por elemento) e muros e escadas por trecho: sem igualação.
 DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
     _det("pilares", "Pilares", {("armadura_pilar", "pilar"), ("armadura_pilar", "pilar_lance")},
-         lambda c: _pilares(c.projeto, c.edificio, c.pilares), _chaves_pilares, ("pilar", "pilar_lance")),
+         lambda c: _pilares(c.projeto, c.edificio, c.pilares, c.detalhe), _chaves_pilares, ("pilar", "pilar_lance")),
     _det("blocos", "Blocos de coroamento", {("armadura_fundacao", "bloco"), ("armadura_fundacao", "estaca")},
          lambda c: _blocos(c.projeto, c.edificio, c.blocos), _chaves_blocos, ("bloco",)),
     _det("sapatas", "Sapatas e vigas alavanca", {("armadura_fundacao", "sapata"), ("armadura_fundacao", "alavanca")},
@@ -634,7 +637,8 @@ def refazer_pelo_calculo(projeto, edificio, documento_id: str) -> cm.Diferenca:
     # só o pavimento do detalhe, sem as flechas (antes `gerar` refazia as grelhas de todas as plantas com o ELS
     # não linear: 352 s no edifício-exemplo para refazer uma viga; revisão do editor, 27/11/2026)
     pavimentos = frozenset({doc.pavimento_id}) if doc.pavimento_id else None
-    docs, _ = gerar(projeto, edificio, tipos, pavimentos=pavimentos)
+    # e, nos pilares (folha do edifício), só o pilar ou o grupo do detalhe: 1,5 s → 0,2 s no exemplo
+    docs, _ = gerar(projeto, edificio, tipos, pavimentos=pavimentos, detalhe=doc.nome)
     novo = next((d for d in docs if chave(d) == chave(doc)), None)
     if novo is None:
         raise cm.ComandoRecusado(f"{doc.nome}: o cálculo de agora não gera este detalhe (elemento apagado ou grupo "

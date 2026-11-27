@@ -61,3 +61,24 @@ def test_dica_do_botao_tem_nome_atalho_explicacao_e_lugar(qtbot):
     assert menus and all(m.toolTipsVisible() for m in menus)
     acao = next(a for m in menus for a in m.actions() if a.toolTip().startswith("<p"))
     assert "<b>" in acao.toolTip()
+
+
+def test_todo_comando_pronto_do_ribbon_tem_explicacao_propria(qtbot):
+    """Lote 2 (D-640): nenhum comando que já funciona mostra a frase genérica «Abre X: preencha ou confira…»."""
+    from estructo_ui.dicas_botoes import DICAS_BOTOES
+    from estructo_ui.dicas_comandos import DICAS, dica
+    from estructo_ui.janela_principal import JanelaPrincipal
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    extras = j.dicas_extras()
+    sem = []
+    for id_ in j.ribbon.botoes:
+        try:
+            comando = j.registro.obter(id_)
+        except KeyError:
+            continue
+        if j.registro.implementado(id_) and not (id_ in DICAS or id_ in extras or id_ in DICAS_BOTOES):
+            sem.append(id_)
+    assert sem == []
+    assert all(len(t) <= 260 for t in DICAS_BOTOES.values())
+    assert "Clique dois cantos opostos do radier" in dica(j.registro.obter("lajes.radier"))

@@ -107,7 +107,8 @@ DICAS = {
 
 def dica(comando, extras: dict[str, str] | None = None) -> str:
     """A dica do comando: a escrita para ele, a das anotações (`extras`) ou a geral pelo tipo."""
-    texto = DICAS.get(comando.id) or (extras or {}).get(comando.id)
+    from estructo_ui.dicas_botoes import DICAS_BOTOES
+    texto = DICAS.get(comando.id) or (extras or {}).get(comando.id) or DICAS_BOTOES.get(comando.id)
     if texto:
         return texto
     onde = f" (em {comando.caminho})" if getattr(comando, "caminho", "") else ""

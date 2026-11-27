@@ -1039,13 +1039,25 @@ class ProcessamentoMixin:
         from estructo_ui.janelas.calculo_muro import JanelaCalculoMuro
         e, pav, muro = self._fundacao_selecionada("muros")
         if muro is None:
-            self.statusBar().showMessage("Selecione um muro de arrimo na planta para calcular", 5000)
+            e, pav, cortina = self._fundacao_selecionada("cortinas")        # P.6h3: a cortina de estacas
+            if cortina is not None:
+                return self.calcular_cortina(e, pav, cortina)
+            self.statusBar().showMessage("Selecione um muro de arrimo ou uma cortina de estacas na planta para calcular",
+                                         5000)
             return None
         janela = JanelaCalculoMuro(self.projeto, e, pav.id, muro)
         self._janela_calculo_muro = janela
         janela.calculado.connect(lambda r, m=muro: self._guardar_calculo_muro(m, r))
         if janela.resultado is not None:
             self._guardar_calculo_muro(muro, janela.resultado)
+        janela.show()
+        return janela
+
+    def calcular_cortina(self, e, pav, cortina):
+        """P.6h3: a janela de cálculo da cortina de estacas (`fundacoes.cortinas.dimensionamento`, motor do MuroCalc)."""
+        from estructo_ui.janelas.calculo_cortina import JanelaCalculoCortina
+        janela = JanelaCalculoCortina(self.projeto, e, pav.id, cortina)
+        self._janela_calculo_cortina = janela
         janela.show()
         return janela
 

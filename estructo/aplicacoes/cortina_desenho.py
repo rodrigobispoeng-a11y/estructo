@@ -266,15 +266,15 @@ def documento_viga(d: dict, nome: str) -> dd.DocumentoDesenho:
 
 
 def documentos(d: dict, nome: str) -> list[dd.DocumentoDesenho]:
-    """Os três documentos do trecho, com a aplicação «cortina» (`parte`: corte, estaca, viga) e os dados gravados."""
+    """Os três documentos do trecho, com a aplicação «cortina» (`parte`: corte, estaca, viga) e os dados em `cortina`."""
     docs = []
     for parte, fn in (("corte", documento_corte), ("estaca", documento_estacas), ("viga", documento_viga)):
         doc = fn(d, nome)
-        cortina = {"parte": parte, "dados": d}
-        if parte == "corte":
-            doc.aplicacao = {"tipo": "cortina", "objetos": [o.id for o in doc.objetos], "cortina": cortina}
-        else:                     # a estaca (FundaCalc) e a viga (vigas) ficam com a aplicação do detalhador delas
-            doc.aplicacao = dict(doc.aplicacao or {}, cortina=cortina)
+        # tipo «cortina» nos três (pasta Contenções da árvore, chave própria no Detalhar elementos: a viga não se
+        # confunde com as do pavimento nem a estaca com as dos blocos); a estaca (FundaCalc) e a viga (vigas) levam o
+        # resto da aplicação do detalhador delas (o 3D, as faixas de estribos, a inserção pela face)
+        doc.aplicacao = dict(doc.aplicacao or {}, tipo="cortina", parte=parte, cortina=d,
+                             objetos=[o.id for o in doc.objetos])
         docs.append(doc)
     return docs
 

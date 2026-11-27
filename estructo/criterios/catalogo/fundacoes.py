@@ -84,6 +84,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                               "Estaca Franki (fuste apiloado)")),
     DefinicaoCriterio("estacas_comprimento", "Estacas: comprimento quando a estaca não o tem", "Blocos sobre estacas",
                       12.0, 1.0, 60.0, "comprimento", "D-255 (hipótese, só para o detalhe)", _B_ESC, _BLOCOS),
+    # Q.7 (D-650, hipóteses até a resposta): bloco flexível pelo modelo sólido sobre as molas das estacas
+    DefinicaoCriterio("blocos_flexivel", "Blocos: dimensionamento do bloco flexível", "Blocos sobre estacas",
+                      "automático (D-211)", 0.0, 0.0, "adimensional",
+                      "NBR 6118:2023, 22.7.1 e 22.7.2.2 (flexível pede a análise da distribuição de esforços); "
+                      "classificação pela D-211; modelo sólido D-438, critérios D-439, processamento D-650",
+                      _B_ESC, _BLOCOS, tipo="escolha",
+                      opcoes=("automático (D-211)", "só bielas e tirantes", "sempre pelo sólido")),
     # Muros de arrimo (P.6c7c; decisão do Eng. Rodrigo de 13/11/2026 na D-271: 20 kN/m³, mas configurável). Vale
     # quando o γsat do edifício e o do muro estão vazios (`estructo.modelo.empuxo`); só entra no cálculo com NA.
     # P.6i3d2 (D-278, hipótese): γ do solo de reaterro sobre a sapata, o padrão do SapataCalc (18 kN/m³); entra só na
@@ -100,6 +107,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                    "blocos_phi_pele", "blocos_phi_tirante", "blocos_phi_d_linha",
                                    "blocos_metodo_reacoes", "blocos_estacas_sem_tracao", "blocos_solucao_trelica",
                                    "blocos_tirantes", "blocos_momento_nao_absorvido", "estacas_tipo",
+                                   "blocos_flexivel",
                                    "estacas_comprimento")},
     "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2
 }

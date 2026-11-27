@@ -270,3 +270,28 @@ def test_campo_em_duas_linhas(tmp_path):
     assert a.pontos[0][0] == pytest.approx(b.pontos[0][0])
     assert a.pontos[0][1] - b.pontos[0][1] == pytest.approx(1.6 * b.altura_texto * 50 / 1000)
     assert b.altura_texto == pytest.approx(2.5, abs=0.05)
+
+
+def test_regiao_tirada_acima_leva_junto_a_tabela_e_as_caixas_de_baixo(tmp_path):
+    """D-601 (a), 27/11/2026: o detalhe da ligação das vigas sai na balanço e o que está abaixo, na mesma coluna, sobe,
+    com a tabela dos trechos e a caixa condicional do item 5 (as caixas estão nas coordenadas do modelo). Oráculo à mão,
+    1:50 em cm, origem da região em (−10, −400): sem o título e o item 2 (y 40 a 200) e subindo 100 cm, a tabela de 1
+    linha (y_dados −100, 45 cm) é preenchida a partir de −100 + 100 = 0 cm, abaixo do cabeçalho «TRECHO» (y −50 →
+    (−50 + 100 + 400)/100 = 4,50 m); o item 5 (y −300) sai pela caixa dele mesmo depois de subir."""
+    caminho = tmp_path / "modelo.dxf"
+    _dxf(caminho)
+    m = tp.de_regiao_dxf(
+        caminho, (-10, -400, 1800, 200), ct.NOME_MODELO, ct.CATEGORIA, 50, "cm",
+        [("CORTINA EM ESTACAS ESPAÇADAS", "CORTINA EM ESTACAS {TIPOLOGIA}"), ("E1 ATÉ E169", "{ESTACAS}")],
+        [{"nome": "trechos", "colunas": COLS, "y_dados": Y_DADOS, "linhas_modelo": 2, "altura_linha": H,
+          "altura_texto_mm": 3.0, "mesclar_primeira": True, "x_desloca": (-10, 1300)}],
+        condicionais=[{"campo": "TIPOLOGIA", "valores": ["ESPAÇADAS"], "caixa": (-10, -320, 1300, -280), "sobe": 0},
+                      {"campo": "TRAVAMENTO", "valores": ["SUBSOLOS"], "caixa": (-10, 40, 1300, 200), "sobe": 100}])
+    doc = tp.preencher(m, {"TIPOLOGIA": "JUSTAPOSTAS", "ESTACAS": "E1 ATÉ E11", "TRAVAMENTO": "BALANÇO"},
+                       {"trechos": [["CE1", "E1 À E11", "-0,75", "+0,00 m"]]})
+    tx = _textos(doc)
+    assert not any("MÉTODO" in t or "EXECUÇÃO DAS ESTACAS" in t or "PREENCHIMENTO" in t for t in tx)
+    assert "E1 À E169" not in tx and {"CE1", "E1 À E11", "-0,75"} <= set(tx)
+    assert tx["TRECHO"].pontos[0][1] == pytest.approx((-50 + 100 + 400) / 100)
+    assert tx["E1 À E11"].pontos[0][1] < tx["TRECHO"].pontos[0][1] - 0.30
+    assert tx["ARRASAMENTO"].pontos[0][1] == pytest.approx((-300 + 400) / 100)        # outra coluna: não sobe

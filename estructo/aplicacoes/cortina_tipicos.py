@@ -18,8 +18,8 @@ dos trechos, a sequência de escavação e o arrasamento. Aqui só os valores do
   branco sem pavimento; o de baixo, o fundo da escavação (pedido do Eng. Rodrigo, 27/11/2026); COTA_VIGAS_k: o nível menos a maior altura das vigas dele (a cota
   de escavação para executar a linha de vigas; no modelo, −3,06 − 0,80 = −3,86);
 - TRAVAMENTO: «BALANÇO» (o escopo de hoje) ou «SUBSOLOS» (cortina travada pelas lajes, fatia futura). Na balanço saem
-  os itens da sequência de escavação que falam do travamento pelos subsolos (6, 6.1, 8, 11 e 12, com os croquis), região
-  condicional do modelo (D-601 (a), Eng. Rodrigo, 27/11/2026: «sim, pode tirar»); N_FUNDACOES e N_CRITERIO renumeram os
+  os itens da sequência de escavação que falam do travamento pelos subsolos (6, 6.1, 8, 11 e 12, com os croquis) e o detalhe da ligação das vigas com
+  a contenção, regiões condicionais do modelo (D-601 (a), Eng. Rodrigo, 27/11/2026: «sim, pode tirar»; a ligação, «sim»); N_FUNDACOES e N_CRITERIO renumeram os
   itens que ficam (execução das fundações e critério de projeto) em seguida aos de cima;
 - tabela «trechos»: por trecho, a viga de coroamento (escavação = topo − h, execução = topo) e, por pavimento
   intermediário, a linha de vigas dele (escavação = nível − h das vigas, execução = nível).

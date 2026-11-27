@@ -35,6 +35,12 @@ LARGURA_CONTORNO_CORTE = 2.0
 COR_PREVIA = (0.95, 0.55, 0.10)        # prévia fantasma do lançamento (J.2g): laranja translúcido
 OPACIDADE_PREVIA = 0.35
 RAIO_ESCOLHA = 5                      # px: tolerância do clique (barra fina entre muitas)
+# pré-seleção (Eng. Rodrigo, 27/11/2026: «ao aproximar o mouse de uma barra no 3D, gere o brilho de pré-seleção»): o
+# elemento sob o cursor fica com a cor dele clareada em direção ao branco, contorno claro e mais grosso, na frente
+CLAREAR_PRESELECAO = 0.55
+COR_PRESELECAO = (1.0, 0.93, 0.55)
+COR_ARESTA_PRESELECAO = (1.0, 1.0, 0.85)
+LARGURA_ARESTA_PRESELECAO = 2.5
 
 
 @dataclass
@@ -104,6 +110,12 @@ class RendererVTK:
         self.lote_selecao = Lote(("", "selecao"))
         self.lote_transparente = Lote(("", "transparente"))
         self.lote_previa = Lote(("", "previa"))
+        self.lote_contexto = Lote(("", "contexto"))     # transparentes dos tipos sem escolha (concreto do 3D da armadura)
+        self.lote_preselecao = Lote(("", "preselecao"))
+        self.preselecao: str | None = None
+        self.tipos_sem_escolha: frozenset[str] = frozenset()   # o clique e a pré-seleção atravessam esses tipos
+        self.cores_vivas = False                 # metal colorido (por bitola): menos brilho branco, mais cor
+        self.cor_selecao: tuple | None = None    # None = COR_SELECAO; a janela da armadura troca no fundo escuro
         self.escondidos: frozenset[str] = frozenset()
         self.transparentes: frozenset[str] = frozenset()
         self.cores: dict[str, tuple] = {}
@@ -166,10 +178,19 @@ class RendererVTK:
             nrm.Update()
             ms.SetInputConnection(nrm.GetOutputPort())
             pr.SetInterpolationToPhong()
-            pr.SetAmbient(0.12)
-            pr.SetDiffuse(0.80)
-            pr.SetSpecular(0.55)
-            pr.SetSpecularPower(45.0)
+            if self.cores_vivas:
+                # cor por bitola (Eng. Rodrigo, 27/11/2026: «cores mais vibrantes e um contraste maior»): o reflexo
+                # branco forte do aço lavava a cor; luz ambiente maior (o lado na sombra não escurece até o
+                # marrom), difusa plena e um brilho pequeno e concentrado, só para dar volume ao tubo
+                pr.SetAmbient(0.32)
+                pr.SetDiffuse(0.90)
+                pr.SetSpecular(0.18)
+                pr.SetSpecularPower(70.0)
+            else:
+                pr.SetAmbient(0.12)
+                pr.SetDiffuse(0.80)
+                pr.SetSpecular(0.55)
+                pr.SetSpecularPower(45.0)
             pr.SetSpecularColor(1.0, 1.0, 1.0)
         else:
             pr.SetAmbient(0.25)
@@ -217,6 +238,55 @@ class RendererVTK:
     def definir_selecao(self, ids: frozenset[str]) -> None:
         self.selecao = frozenset(ids)
         self._selecao_suja = True
+
+    def definir_cores_vivas(self, ligado: bool) -> None:
+        """Acabamento do metal colorido (cor por bitola): refaz os lotes de metal."""
+        if ligado == self.cores_vivas:
+            return
+        self.cores_vivas = ligado
+        for lote in self.lotes.values():
+            if lote.chave[1] in self.TIPOS_METAL:
+                lote.sujo = True
+        self._transparente_sujo = self._selecao_suja = True
+
+    def definir_preselecao(self, elemento_id: str | None) -> bool:
+        """Brilho de pré-seleção no elemento sob o cursor (None tira); devolve se mudou. O selecionado não ganha
+        pré-seleção (já está destacado)."""
+        elemento_id = elemento_id or None
+        if elemento_id in self.selecao:
+            elemento_id = None
+        if elemento_id == self.preselecao:
+            return False
+        self.preselecao = elemento_id
+        self._montar_preselecao()
+        return True
+
+    def _montar_preselecao(self) -> None:
+        from dataclasses import replace as substituir
+        lote = self.lote_preselecao
+        ident = self.preselecao
+        prismas = [] if ident is None else [
+            p for todos in self.lotes.values() for p in todos.prismas.values()
+            if p.elemento_id == ident and ident not in self.escondidos
+            and self.estados.get(p.pavimento_id, NORMAL) != OCULTO]
+        brilho = []
+        for p in prismas:
+            base = self.cores.get(p.elemento_id, getattr(p, "cor", None)) or COR_PRESELECAO
+            cor = tuple(c + (1.0 - c) * CLAREAR_PRESELECAO for c in base)
+            try:
+                brilho.append(substituir(p, cor=cor, opacidade=1.0))
+            except TypeError:                  # prisma sem cor própria: a cor do lote
+                brilho.append(p)
+        lote.prismas = {p.id: p for p in brilho}
+        self._montar(lote, COR_PRESELECAO, LARGURA_ARESTA_PRESELECAO, COR_ARESTA_PRESELECAO, brilho)
+        if lote.solido is None:
+            return
+        lote.solido.PickableOff()
+        lote.solido.GetProperty().SetAmbient(0.7)             # brilha: quase não depende da luz
+        for ator in (lote.solido, lote.linhas):
+            m = ator.GetMapper()
+            m.SetRelativeCoincidentTopologyPolygonOffsetParameters(-3.0, -6.0)
+            m.SetRelativeCoincidentTopologyLineOffsetParameters(-3.0, -8.0)
 
     def definir_corte(self, corte: Corte | None) -> None:
         """Plano (fica o lado da normal) ou caixa (seis planos para dentro), em todos os mappers."""
@@ -317,7 +387,8 @@ class RendererVTK:
         picker = vtkCellPicker()
         picker.SetTolerance(0.0005)
         picker.PickFromListOn()
-        for lote in (*self.lotes.values(), self.lote_transparente, self.lote_selecao, *self.lotes_corte):
+        for lote in (*self.lotes.values(), self.lote_transparente, self.lote_contexto, self.lote_selecao,
+                     *self.lotes_corte):
             if lote.solido is not None and lote.solido.GetVisibility():
                 picker.AddPickList(lote.solido)
         if not picker.Pick(x, y, 0.0, self.ren) or picker.GetCellId() < 0:
@@ -435,9 +506,14 @@ class RendererVTK:
         if self._transparente_sujo:
             self._montar_transparente()
             self._transparente_sujo = False
+        refez_selecao = self._selecao_suja
         if self._selecao_suja:
             self._montar_selecao()
             self._selecao_suja = False
+        if self.preselecao is not None and (refeitos or refez_selecao):   # a geometria pode ter mudado com a cena
+            if self.preselecao in self.selecao:
+                self.preselecao = None
+            self._montar_preselecao()
         if refeitos and self._planos:
             self._corte_sujo = True
         if self._corte_sujo:
@@ -484,7 +560,8 @@ class RendererVTK:
 
     def _todos_os_lotes(self):
         # a prévia (J.2g) entra para receber o corte e sair do desenho da escolha pelo clique (não é escolhível)
-        return (*self.lotes.values(), self.lote_transparente, self.lote_selecao, self.lote_previa)
+        return (*self.lotes.values(), self.lote_transparente, self.lote_contexto, self.lote_selecao,
+                self.lote_previa, self.lote_preselecao)
 
     def _desenhados(self, lote: Lote) -> list:
         """Prismas do lote que entram no desenho normal (sem os escondidos e os transparentes)."""
@@ -523,7 +600,7 @@ class RendererVTK:
         ms.SetInputData(poly)
         ms.ScalarVisibilityOff()
         ms.SetRelativeCoincidentTopologyPolygonOffsetParameters(*DESLOCAMENTO_FACES)
-        transparente = lote is self.lote_transparente
+        transparente = lote is self.lote_transparente or lote is self.lote_contexto
         if lote is not self.lote_selecao and (transparente or any(p.elemento_id in self.cores
                                                                   or hasattr(p, "cor") for p in prismas)):
             # cor por triângulo (VIS-05): a do elemento, ou a do lote (no transparente, a do tipo de cada um); no
@@ -576,11 +653,14 @@ class RendererVTK:
         sel.prismas = {p.id: p for lote in self.lotes.values() for p in lote.prismas.values()
                        if p.elemento_id in self.selecao and p.elemento_id not in self.escondidos
                        and self.estados.get(p.pavimento_id, NORMAL) != OCULTO}
-        self._montar(sel, COR_SELECAO, LARGURA_ARESTA_SELECAO, tuple(c * 0.45 for c in COR_SELECAO),
+        cor = self.cor_selecao or COR_SELECAO
+        self._montar(sel, cor, LARGURA_ARESTA_SELECAO, tuple(c * 0.45 for c in cor),
                      list(sel.prismas.values()))
         if sel.solido is None:
             return
         sel.solido.PickableOff()       # só realce: o clique vai ao lote do pavimento (o esmaecido não conta, D-27)
+        if self.cor_selecao is not None:
+            sel.solido.GetProperty().SetAmbient(0.8)      # a cor de seleção própria acesa, quase sem sombra
         for ator in (sel.solido, sel.linhas):
             m = ator.GetMapper()
             m.SetRelativeCoincidentTopologyPolygonOffsetParameters(-2.0, -4.0)
@@ -588,13 +668,19 @@ class RendererVTK:
 
     def _montar_transparente(self) -> None:
         """Elementos transparentes dos pavimentos normais, num lote só (no esmaecido ficam no lote do pavimento)."""
-        tr = self.lote_transparente
-        tr.prismas = {p.id: p for lote in self.lotes.values() for p in lote.prismas.values()
-                      if self._transparente(p) and p.elemento_id not in self.escondidos
-                      and self.estados.get(p.pavimento_id, NORMAL) == NORMAL}
-        self._montar(tr, COR_PADRAO, prismas=list(tr.prismas.values()))
-        if tr.solido is not None:
-            tr.linhas.GetProperty().SetColor(*COR_ARESTA_ESMAECIDA)
+        todos = [p for lote in self.lotes.values() for p in lote.prismas.values()
+                 if self._transparente(p) and p.elemento_id not in self.escondidos
+                 and self.estados.get(p.pavimento_id, NORMAL) == NORMAL]
+        # os tipos sem escolha (o concreto translúcido do 3D da armadura, 27/11/2026) vão num lote à parte, fora do
+        # clique: a barra dentro do concreto é escolhida através dele
+        for lote, prismas in ((self.lote_transparente, [p for p in todos if p.tipo not in self.tipos_sem_escolha]),
+                              (self.lote_contexto, [p for p in todos if p.tipo in self.tipos_sem_escolha])):
+            lote.prismas = {p.id: p for p in prismas}
+            self._montar(lote, COR_PADRAO, prismas=prismas)
+            if lote.solido is not None:
+                lote.linhas.GetProperty().SetColor(*COR_ARESTA_ESMAECIDA)
+                if lote is self.lote_contexto:
+                    lote.solido.PickableOff()
 
     def _aplicar_estado(self, lote: Lote) -> None:
         if lote.solido is None:
@@ -604,7 +690,8 @@ class RendererVTK:
         lote.solido.SetVisibility(visivel)
         lote.linhas.SetVisibility(visivel)
         esmaecido = estado == ESMAECIDO
-        lote.solido.SetPickable(not esmaecido)       # D-27: o esmaecido é contexto, o clique passa por ele
+        # D-27: o esmaecido é contexto, o clique passa por ele; os tipos sem escolha também
+        lote.solido.SetPickable(not esmaecido and lote.chave[1] not in self.tipos_sem_escolha)
         lote.solido.GetProperty().SetOpacity(OPACIDADE_ESMAECIDA if esmaecido else self.estilo.opacidade(lote.chave[1]))
         lote.linhas.GetProperty().SetColor(*(COR_ARESTA_ESMAECIDA if esmaecido else COR_ARESTA))
 

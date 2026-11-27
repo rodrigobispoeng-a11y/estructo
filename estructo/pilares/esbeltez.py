@@ -6,6 +6,7 @@ para λ > 90 e método geral para λ > 140) e 11.3.3.4.3 (M1d,mín e envoltória
 Direção: tudo é por direção de flexão. Para o momento Mx (vetor ao longo de x, compressão do lado +y, mesma
 convenção do núcleo de seção), a altura h é a dimensão da seção ao longo de y e o raio de giração vem de Ixx.
 Unidades: kN, m, kN·m, kPa.
+Matriz normativa (VI.2): NBR 6118:2023, itens 11.3.3.4.3, 15.8.1, 15.8.2, 15.8.3.1 e 15.8.3.2.
 """
 from __future__ import annotations
 

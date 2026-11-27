@@ -112,11 +112,23 @@ class ApiFalsa:
     def comentar(self, n, texto):
         self.acoes.append(("comentar", n))
 
+    conflito_no_lote = ()
+
+    def mover_ramo(self, ramo, sha):
+        self.acoes.append(("mover_ramo", ramo, sha))
+
+    def juntar(self, ramo, sha, mensagem):
+        if any(sha == self.prs[n]["head"]["sha"] for n in self.conflito_no_lote if n in self.prs):
+            return False
+        self.acoes.append(("juntar", ramo, sha))
+        return True
+
 
 @pytest.fixture(autouse=True)
 def _um_na_vez_por_padrao(monkeypatch):
     # a maior parte dos casos confere a regra com 1 PR na vez; os de 3 juntos ajustam FILA_NA_VEZ
     monkeypatch.setenv("FILA_NA_VEZ", "1")
+    monkeypatch.setenv("FILA_LOTE", "0")  # o lote tem testes próprios
 
 
 def _avancar(api, **kw):
@@ -400,3 +412,75 @@ def test_pr_vai_para_o_predator_se_ha_runner_livre_senao_para_o_linux():
     assert escolher(ocupados, 2) == "linux"
     assert escolher(1, 2) == "windows"
     assert escolher(0, 2) == "windows"
+
+
+
+# --- lote (27/11/2026, Eng. Rodrigo: «agrupar vários PRs e rodar os testes uma única vez») -------------------------
+@pytest.fixture
+def lote(monkeypatch):
+    monkeypatch.setenv("FILA_LOTE", "1")
+
+
+def _tipos(api, tipo):
+    return [a for a in api.acoes if a[0] == tipo]
+
+
+def test_lote_texto_de_ida_e_volta():
+    membros = [(623, "e51ab477c0de99"), (638, "0d7d7c54aaaa11")]
+    assert fila.texto_do_lote(membros) == "#623@e51ab477c0de,#638@0d7d7c54aaaa"
+    assert fila.ler_lote("#623@e51ab477c0de,#638@0d7d7c54aaaa") == [(623, "e51ab477c0de"), (638, "0d7d7c54aaaa")]
+    assert fila.ler_lote("") == [] and fila.ler_lote("lixo") == []
+
+
+def test_prs_atras_da_main_vao_juntos_num_lote_sem_mexer_nos_ramos(lote):
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b"), _pr(3, "c")], atras={"a": 2, "b": 3, "c": 1},
+                   rodadas={"a": [_rodada(10, "success")], "c": [_rodada(11, "failure")]})
+    _avancar(api)
+    assert _tipos(api, "mover_ramo") == [("mover_ramo", "fila/lote", "m1")]
+    assert [a[2] for a in _tipos(api, "juntar")] == ["a", "b", "c"]
+    assert _tipos(api, "disparar") == [("disparar", "fila/lote", {"escopo": "pr", "lote": "#1@a,#2@b,#3@c"})]
+    assert not _tipos(api, "atualizar")                      # os ramos das frentes não são tocados
+
+
+def test_lote_verde_mescla_todos_na_ordem_e_dispara_os_lentos_uma_vez(lote):
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b"), _pr(3, "c")], atras={"a": 2, "b": 3, "c": 1})
+    _avancar(api, lote_verde=[(1, "a"), (2, "b"), (3, "c")])
+    assert [a[1] for a in _tipos(api, "mesclar")] == [1, 2, 3]
+    assert _tipos(api, "disparar").count(("disparar", "main", {"escopo": "lentos"})) == 1
+
+
+def test_lote_verde_nao_mescla_quem_mudou_de_commit(lote):
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "x9")], atras={"a": 2, "x9": 0})
+    _avancar(api, lote_verde=[(1, "a"), (2, "b")])
+    assert [a[1] for a in _tipos(api, "mesclar")] == [1]
+
+
+def test_conflito_ao_entrar_no_lote_segue_um_a_um_e_e_rotulado(lote):
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b"), _pr(3, "c")], atras={"a": 2, "b": 3, "c": 1}, conflito={3})
+    api.conflito_no_lote = (3,)
+    _avancar(api)
+    assert _tipos(api, "disparar")[0][2]["lote"] == "#1@a,#2@b"
+    assert ("rotular", 3, fila.ROTULO_CONFLITO) in api.acoes   # o um a um traz a main e acha o conflito
+
+
+def test_lote_vermelho_os_membros_seguem_um_a_um(lote):
+    vermelho = _rodada(50, "failure", titulo="fila lote #1@a,#2@b")
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b")], atras={"a": 2, "b": 3}, em_curso=[vermelho])
+    _avancar(api)
+    assert not _tipos(api, "juntar")
+    assert ("atualizar", 1, "a") in api.acoes                 # um a um: main trazida e CI do PR disparado
+    assert ("disparar", "ramo-1", {"escopo": "pr", "pr": "1"}) in api.acoes
+
+
+def test_lote_em_curso_os_novos_esperam_o_proximo(lote):
+    rodando = _rodada(60, None, status="in_progress", titulo="fila lote #1@a,#2@b")
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b"), _pr(3, "c"), _pr(4, "d")], atras={"c": 1, "d": 1}, em_curso=[rodando],
+                   rodadas={"a": [], "b": []})
+    _avancar(api)
+    assert not _tipos(api, "juntar") and not _tipos(api, "atualizar") and not _tipos(api, "disparar")
+
+
+def test_um_so_candidato_segue_um_a_um(lote):
+    api = ApiFalsa([_pr(1, "a")], atras={"a": 2})
+    _avancar(api)
+    assert not _tipos(api, "juntar") and ("atualizar", 1, "a") in api.acoes

@@ -1,6 +1,6 @@
 name: testes
 # Rodada disparada pela fila de mesclagem aparece como «fila PR #N» (a fila conta por esse nome que só um PR está na vez).
-run-name: "${{ inputs.pr && format('fila PR #{0}', inputs.pr) || (inputs.escopo == 'lentos' && 'main: lentos e seriais após a fila' || (github.event.pull_request.title || github.event.head_commit.message || github.workflow)) }}"
+run-name: "${{ inputs.lote && format('fila lote {0}', inputs.lote) || inputs.pr && format('fila PR #{0}', inputs.pr) || (inputs.escopo == 'lentos' && 'main: lentos e seriais após a fila' || (github.event.pull_request.title || github.event.head_commit.message || github.workflow)) }}"
 
 # Quando roda (decisão de 13/11/2026, para aliviar os runners do Predator):
 # - push no main: sempre (suíte completa a cada merge feito à mão);
@@ -25,6 +25,10 @@ on:
         default: completa
       pr:
         description: "número do PR quando a fila dispara o CI dele"
+        type: string
+        default: ""
+      lote:
+        description: "PRs juntos no ramo fila/lote (#N@sha,...), quando a fila testa vários numa rodada só"
         type: string
         default: ""
 
@@ -131,7 +135,7 @@ jobs:
       # Fila de mesclagem (tools/ci/fila.py): PR verde que já contém a main é mesclado; os demais entram na vez um
       # de cada vez. Roda ao fim de toda execução, verde ou não, para a fila nunca parar.
       - name: fila de mesclagem
-        if: always() && (github.event_name == 'pull_request' || inputs.pr != '' || github.ref == 'refs/heads/main')
+        if: always() && (github.event_name == 'pull_request' || inputs.pr != '' || inputs.lote != '' || github.ref == 'refs/heads/main')
         # erro da fila nunca deixa vermelho um CI cujos testes passaram
         continue-on-error: true
         env:
@@ -141,7 +145,8 @@ jobs:
           FILA_NA_VEZ: ${{ vars.FILA_NA_VEZ }}
           PR_VERDE: ${{ job.status == 'success' && (github.event.pull_request.number || inputs.pr) || '' }}
           SHA_VERDE: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: "py -3.13 tools\\ci\\fila.py --verde \"%PR_VERDE%\" %SHA_VERDE%"
+          LOTE_VERDE: ${{ job.status == 'success' && inputs.lote || '' }}
+        run: "py -3.13 tools\\ci\\fila.py --verde \"%PR_VERDE%\" %SHA_VERDE% --lote \"%LOTE_VERDE%\""
 
   # CI do PR nos runners Linux do GitHub (27/11/2026, pedido do Eng. Rodrigo): os runners do escritório atrapalhavam o
   # trabalho nos computadores. Repositório continua privado; minuto do Linux padrão (2 núcleos, 8 GB) é o mais barato.
@@ -222,4 +227,5 @@ jobs:
           FILA_NA_VEZ: ${{ vars.FILA_NA_VEZ }}
           PR_VERDE: ${{ needs.pytest-linux.result == 'success' && (github.event.pull_request.number || inputs.pr) || '' }}
           SHA_VERDE: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: python3 tools/ci/fila.py --verde "$PR_VERDE" "$SHA_VERDE"
+          LOTE_VERDE: ${{ needs.pytest-linux.result == 'success' && inputs.lote || '' }}
+        run: python3 tools/ci/fila.py --verde "$PR_VERDE" "$SHA_VERDE" --lote "$LOTE_VERDE"

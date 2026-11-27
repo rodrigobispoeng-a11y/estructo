@@ -1,4 +1,4 @@
-## 27/11/2026 — VI.0: plano de validação independente do TQS
+## 26/11/2026 — VI.0: plano de validação independente do TQS
 
 Thread «Planejar validação independente do TQS», pedido do Eng. Rodrigo de 26/11/2026: validar o programa sem
 depender só da comparação com o TQS, para que ele não fique «viciado» em critérios e hipóteses do TQS.

@@ -687,6 +687,19 @@ class TelaInicialMixin:
         except cm.ComandoRecusado as recusa:
             self.statusBar().showMessage(f"Refazer pelo cálculo: {recusa}", 8000)
             return False
+        reaplicar = getattr(self, "_reaplicar", None)
+        if reaplicar is not None and reaplicar[0] == documento_id:      # ação no modelo feita do editor (27/11/2026)
+            from estructo.aplicacoes import reaplicar_edicao as ra
+            depois = dif.alterados[0].depois
+            try:
+                r = ra.reaplicar(reaplicar[1], reaplicar[2], depois)
+            except Exception as erro:   # noqa: BLE001 (o detalhe refeito entra mesmo assim; a edição vira aviso)
+                self._avisos_reaplicacao = [f"{doc.nome}: edição à mão não reaplicada ({type(erro).__name__}: {erro})"]
+            else:
+                depois.objetos, depois.niveis, depois.escala = r.objetos, r.niveis, r.escala
+                if r.editado:
+                    depois.verificacao = vf.EDITADA
+                self._avisos_reaplicacao = [f"{doc.nome}: {a}" for a in r.avisos]
         texto = f"Refazer {doc.nome} pelo cálculo de agora? A edição feita no detalhe se perde."
         if vf.folhas_emitidas_com(e, documento_id):
             texto += " Ele está em folha emitida: a folha passa a «Atualizar detalhamento»."
@@ -834,9 +847,21 @@ class TelaInicialMixin:
         detalhe). A edição à mão é gravada como na troca de planta, o pedido vai ao modelo e o detalhe refeito pelo
         cálculo entra na mesma janela, com o mesmo zoom. A edição é do próprio engenheiro: não se pergunta se refaz."""
         doc = janela.original
+        from estructo.desenho import verificacao as vf
+        antes = copy.deepcopy(next((d for d in edificio.documentos if d.id == doc.id), doc))
         if not self._gravar_ao_trocar_planta(edificio, janela):
             janela.limpar_pedidos_do_modelo()
             return False
+        # a edição à mão volta no detalhe refeito (decisão do Eng. Rodrigo, 27/11/2026: «ser reaplicada»): a base é o
+        # detalhe do cálculo antes da ação (o gravado, se ainda «Gerada»; senão o cálculo de agora, antes da ação)
+        editado = copy.deepcopy(next((d for d in edificio.documentos if d.id == doc.id), doc))
+        self._reaplicar, self._avisos_reaplicacao = None, []
+        if antes.verificacao != vf.GERADA or antes.desatualizado or editado.objetos != antes.objetos:
+            base = antes
+            if antes.verificacao != vf.GERADA or antes.desatualizado:
+                base = self._detalhe_do_calculo(edificio, doc)
+            if base is not None:
+                self._reaplicar = (doc.id, base, editado)
         # revisão de 27/11/2026: o pedido e o detalhe refeito são uma ação só na pilha do modelo, que o Ctrl+Z do
         # editor desfaz (antes a pilha do editor recomeçava vazia e o Ctrl+Z não voltava nada)
         pilha = self.pilha_desfazer
@@ -849,9 +874,11 @@ class TelaInicialMixin:
             feito = self._aplicar_pedidos_do_editor(edificio, janela, doc)
         finally:
             self._refazer_sem_perguntar = False
+            self._reaplicar = None
             pilha.endMacro()
             janela.limpar_pedidos_do_modelo()
         recusa = "" if feito else self.statusBar().currentMessage()
+        avisos_reaplicacao, self._avisos_reaplicacao = getattr(self, "_avisos_reaplicacao", []), []
         atual = next((d for d in edificio.documentos if d.id == doc.id), None)
         if atual is None:                    # o detalhe saiu do projeto (grupo de iguais dividido, D-391)
             janela.accept()
@@ -876,7 +903,22 @@ class TelaInicialMixin:
         elif recusa and hasattr(janela, "mensagem"):
             # a recusa do modelo aparece no editor (antes ficava na barra da janela principal, atrás do editor)
             janela.mensagem.setText(recusa)
+        if feito and avisos_reaplicacao and hasattr(janela, "mensagem"):
+            janela.mensagem.setText("; ".join(avisos_reaplicacao))
         return feito
+
+    def _detalhe_do_calculo(self, edificio, doc):
+        """O detalhe que o cálculo desenha agora (a base da reaplicação quando o gravado já tinha edição); None se o
+        cálculo não o gera."""
+        from estructo.aplicacoes import detalhar as dtl
+        from estructo.modelo import comandos as cm
+        from estructo_ui.janelas import em_segundo_plano
+        try:
+            dif = em_segundo_plano.executar(lambda: dtl.refazer_pelo_calculo(self.projeto, edificio, doc.id),
+                                            f"Lendo o cálculo de {doc.nome}…", QApplication.activeWindow() or self)
+        except cm.ComandoRecusado:
+            return None
+        return dif.alterados[0].depois
 
     def _gravar_ao_trocar_planta(self, edificio, janela) -> bool:
         """Troca de planta na mesma janela do editor (23/11/2026 19h41): grava a edição da planta atual como o OK faria

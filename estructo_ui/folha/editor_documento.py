@@ -196,7 +196,18 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
                  "escala": self.original.escala}                     # escala do detalhe (23/11/2026 19h26)
         if getattr(self, "descartar_pedido", False):             # «Não salvar» no menu Arquivo
             return {}
-        return {c: getattr(self.vista.doc, c) for c in antes if getattr(self.vista.doc, c) != antes[c]}
+        campos = {c: getattr(self.vista.doc, c) for c in antes if getattr(self.vista.doc, c) != antes[c]}
+        if "objetos" in campos and "niveis" not in campos:
+            # revisão de 27/11/2026: o nível «Desenho do usuário» nasce no editor (estado de abertura, fora da
+            # comparação); o desenhado nele ia gravado sem o nível e o modelo recusava («nível 255 não existe»)
+            existentes = {n.numero for n in self.original.niveis}
+            usados = {o.nivel for o in campos["objetos"]}
+            novos = [copy.deepcopy(n) for n in self.vista.doc.niveis if n.numero in usados - existentes]
+            for n in novos:
+                n.travado = False
+            if novos:
+                campos["niveis"] = copy.deepcopy(self.original.niveis) + novos
+        return campos
 
     def reject(self) -> None:
         """Cancelar com edição feita pergunta antes de descartar (P.3h: a janela agora edita de verdade)."""

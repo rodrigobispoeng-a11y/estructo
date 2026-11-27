@@ -283,3 +283,70 @@ def test_posicao_unica_ou_editada_junto_mantem_a_marca():
         passo = -0.20 if o is esq else 0.20
         cd.aplicar(doc, mp.mover_ponta(doc, o.id, ponta, (ponta[0] + passo, ponta[1])))
     assert [next(x for x in doc.objetos if x.id == o.id).ferro.marca for o in (esq, dir_)] == [7, 1]
+
+
+# --- item 1: a edição à mão volta no detalhe refeito pelo cálculo ----------------------------------------------------
+def test_edicao_a_mao_reaplicada_depois_da_acao_no_modelo(principal, qtbot):
+    """Viga de `test_juntar_ferros` aberta no editor: o engenheiro desenha um texto «NOTA» no nível do usuário e
+    afasta 5 cm a chamada da barra de baixo (que o cálculo não muda); depois apaga a barra ø 10 de cima (ação no
+    modelo, o detalhe é refeito). Antes as duas edições se perdiam; agora o «NOTA» e a chamada afastada estão no
+    detalhe refeito, que fica «Editada», e a barra ø 10 saiu."""
+    from estructo.desenho import verificacao as vf
+    from estructo.modelo.elementos import DesenhoPlanta
+    from test_editor_nao_fecha_25_11 import _de_cima, _editor
+    ed, v, doc, ed_j = _editor(principal, qtbot)
+    principal.confirmar_detalhar = lambda texto: False
+    vista = ed_j.vista
+    d = vista.doc
+    usuario = cd.nivel_do_usuario(d)
+    nota = dd.ObjetoDesenho(usuario, anotacao=DesenhoPlanta(tipo="Texto", pontos=[(1.0, -1.0)], texto="NOTA"))
+    assert vista.executar(cd.criar(d, [nota]))
+    topo = d.aplicacao["elevacao_topo"]
+    de_baixo = min((o for o in d.objetos if o.ferro is not None and o.ferro.tipo == "reto"),
+                   key=lambda o: min(p[1] for p in o.ferro.pontos))
+    marca = de_baixo.ferro.marca
+    texto = next(o for o in d.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"
+                 and o.anotacao.texto == f"N{marca}" and o.conjunto == f"N{marca}")
+    x0, y0 = texto.anotacao.pontos[0]
+    assert vista.executar(cd.mover(d, [texto.id], 0.0, -0.05))
+    n2 = next(o for o in _de_cima(d) if o.ferro.bitola == 10)
+    assert vista.ao_apagar([n2.id])
+    qtbot.waitUntil(lambda: len(v.edicoes_armadura) == 1, timeout=20000)
+    qtbot.wait(50)
+    gravado = next(x for x in ed.documentos if x.id == doc.id)
+    assert 10.0 not in [o.ferro.bitola for o in _de_cima(gravado)]
+    assert [o.anotacao.texto for o in gravado.objetos if o.anotacao is not None
+            and getattr(o.anotacao, "texto", "") == "NOTA"] == ["NOTA"]
+    # a fila de cima saiu, as posições foram renumeradas e o desenho de baixo subiu: a chamada continua 5 cm abaixo
+    # de onde o cálculo a põe, isto é, na mesma posição relativa à barra que ela chama (a mesma barra, mesma forma)
+    forma = [(x - de_baixo.ferro.pontos[0][0], y - de_baixo.ferro.pontos[0][1]) for x, y in de_baixo.ferro.pontos]
+    barra = next(o for o in gravado.objetos if o.ferro is not None and len(o.ferro.pontos) == len(forma)
+                 and all(abs(x - o.ferro.pontos[0][0] - a) < 1e-6 and abs(y - o.ferro.pontos[0][1] - b) < 1e-6
+                         for (x, y), (a, b) in zip(o.ferro.pontos, forma)))
+    nova = barra.ferro.marca
+    rx, ry = barra.ferro.pontos[0][0] - de_baixo.ferro.pontos[0][0], barra.ferro.pontos[0][1] - de_baixo.ferro.pontos[0][1]
+    chamadas = [o.anotacao.pontos[0] for o in gravado.objetos if o.anotacao is not None
+                and o.anotacao.tipo == "Texto" and o.anotacao.texto == f"N{nova}" and o.conjunto == f"N{nova}"]
+    assert any(abs(p[0] - (x0 + rx)) < 1e-6 and abs(p[1] - (y0 + ry - 0.05)) < 1e-6 for p in chamadas)
+    assert ed_j.mensagem.text() == ""                                     # tudo reaplicado, sem aviso
+    assert gravado.verificacao == vf.EDITADA
+    assert topo == gravado.aplicacao["elevacao_topo"]
+
+
+def test_edicao_em_barra_que_o_calculo_mudou_vira_aviso():
+    """Base: N1 de 2,00 m e N2 de 1,00 m. À mão: N1 movido 10 cm para cima e N2 apagado. O cálculo novo encurta o N1
+    para 1,80 m (mudou a barra) e mantém o N2: a edição do N1 não se reaplica (aviso com «N1») e o N2 sai."""
+    import copy as cp
+    from estructo.aplicacoes import reaplicar_edicao as ra
+    n1 = dd.ObjetoDesenho(220, ferro=Ferro(pontos=[(0.0, 0.0), (2.0, 0.0)], marca=1), conjunto="N1")
+    n2 = dd.ObjetoDesenho(220, ferro=Ferro(pontos=[(0.0, -0.5), (1.0, -0.5)], marca=2), conjunto="N2")
+    base = _doc([n1, n2], tipo="armadura_viga")
+    editado = cp.deepcopy(base)
+    cd.aplicar(editado, cd.mover(editado, [n1.id], 0.0, 0.10))
+    cd.aplicar(editado, cd.apagar(editado, [n2.id]))
+    novo = _doc([dd.ObjetoDesenho(220, ferro=Ferro(pontos=[(0.0, 0.0), (1.8, 0.0)], marca=1), conjunto="N1"),
+                 dd.ObjetoDesenho(220, ferro=Ferro(pontos=[(0.0, -0.5), (1.0, -0.5)], marca=2), conjunto="N2")],
+                tipo="armadura_viga")
+    r = ra.reaplicar(base, editado, novo)
+    assert [(o.ferro.marca, o.ferro.pontos) for o in r.objetos] == [(1, [(0.0, 0.0), (1.8, 0.0)])]
+    assert r.reaplicadas == 1 and len(r.avisos) == 1 and "N1" in r.avisos[0]

@@ -55,6 +55,14 @@ def _grade():
     return b, bm.documento(b, ar.armar_bloco(b, nec))
 
 
+def _livre():
+    """Q.9j: bloco livre de 6 estacas (contorno poligonal da D-483), detalhe dos poligonais."""
+    import tests.test_blocos_livre as tl
+    from estructo.aplicacoes import bloco_poligonal_desenho as bp
+    b = tl._contrato()
+    return b, bp.documento(b, ar.armar_bloco(b, ar.Necessidades()))
+
+
 def _comum():
     import tests.test_blocos_desenho as td
     return td._doc()
@@ -71,8 +79,8 @@ def _caixa(a, mm):
     return x - h, y, x, y + w
 
 
-@pytest.mark.parametrize("fabrica", [_uma, _duas, _tres_em_linha, _maior, _grade, _comum],
-                         ids=["1 estaca", "2 estacas", "3 em linha", "B10", "grade 3x3", "B4"])
+@pytest.mark.parametrize("fabrica", [_uma, _duas, _tres_em_linha, _maior, _grade, _livre, _comum],
+                         ids=["1 estaca", "2 estacas", "3 em linha", "B10", "grade 3x3", "livre", "B4"])
 def test_planta_na_face_esquerda_logo_acima_da_planta(fabrica):
     b, doc = fabrica()
     mm = doc.aplicacao["escala"] / 1000.0

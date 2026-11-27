@@ -442,6 +442,22 @@ class ReferenciasExternasMixin:
             self._configurar(SubstituirCriteriosPranchas(self.projeto, janela.criterios()))
         self.janela_nomenclatura = None
 
+    def editar_estilo_perspectivas(self) -> None:
+        """Documentação › Folhas › Estilo das perspectivas (G.10, pedido de 26/11/2026 23h22 Cuiabá): cores e
+        realismo das perspectivas da folha «Perspectivas», nos critérios de pranchas."""
+        if self.projeto is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        from estructo_ui.janelas.criterios_pranchas import SubstituirCriteriosPranchas
+        from estructo_ui.janelas.estilo_perspectiva import JanelaEstiloPerspectiva
+        self.janela_estilo_perspectiva = janela = JanelaEstiloPerspectiva(
+            self.projeto, self, self._edificio_selecionado())
+        if janela.exec() and janela.alterado():
+            self._configurar(SubstituirCriteriosPranchas(self.projeto, janela.criterios()))
+            if hasattr(self, "redesenhar_folhas"):          # as folhas abertas refazem as imagens
+                self.redesenhar_folhas()
+        self.janela_estilo_perspectiva = None
+
     def abrir_memorial(self) -> None:
         e = self._edificio_selecionado() if self.projeto else None
         if e is None:

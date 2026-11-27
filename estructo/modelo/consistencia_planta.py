@@ -30,20 +30,37 @@ TOL_CONTATO = 1e-3
 
 
 def _secoes(edificio, pav) -> dict[str, tuple]:
-    from estructo.geometria.solidos import contorno_do_pilar
+    """Seções dos pilares que sobem do nível da planta (D-590: o lance da planta de cima, ou o da própria entre as
+    repetições dela)."""
+    from estructo.modelo.elementos import lances_no_nivel
+    saida = {}
+    for p in edificio.pilares:
+        sobe = lances_no_nivel(edificio, p, pav.id)[1]
+        _guardar(saida, p, p.lance(sobe.topo.pavimento_id) if sobe is not None else None)
+    return saida
+
+
+def _secoes_do_lance(edificio, pav) -> dict[str, tuple]:
+    """Seções dos lances guardados na planta: os que chegam ao nível dela, de baixo (D-590)."""
     from estructo.modelo.elementos import plantas_do_pilar
     saida = {}
     for p in edificio.pilares:
-        lance = p.lance(pav.id)
-        if lance is None or pav.id not in {x.id for x in plantas_do_pilar(edificio, p)}:
-            continue
-        try:
-            sec = contorno_do_pilar(p, lance)
-        except (TypeError, ValueError):
-            continue
-        if _secao_valida(tuple(tuple(q) for q in sec)):
-            saida[p.id] = sec
+        if pav.id in {x.id for x in plantas_do_pilar(edificio, p)}:
+            _guardar(saida, p, p.lance(pav.id))
     return saida
+
+
+def _guardar(saida: dict, p, lance, topo: bool = True) -> None:
+    """A seção do lance no nível da planta em que ele chega (`topo`, o corte do inclinado lá, D-576)."""
+    from estructo.geometria.solidos import contorno_do_pilar
+    if lance is None:
+        return
+    try:
+        sec = contorno_do_pilar(p, lance, topo=topo)
+    except (TypeError, ValueError):
+        return
+    if _secao_valida(tuple(tuple(q) for q in sec)):
+        saida[p.id] = sec
 
 
 @functools.lru_cache(maxsize=4096)
@@ -72,12 +89,16 @@ def _caixas_longe(a, b) -> bool:
 
 
 def pilares_encostados(edificio, pav) -> list[tuple[str, str]]:
+    from estructo.modelo.pilar_inclinado import apoiado_em_pilar
     secoes = list(_secoes(edificio, pav).items())
     caixas = [_caixa(s) for _i, s in secoes]
+    por_id = {p.id: p for p in edificio.pilares}
     pares = []
     for i in range(len(secoes)):
         for j in range(i + 1, len(secoes)):
             if _caixas_longe(caixas[i], caixas[j]):
+                continue
+            if apoiado_em_pilar(edificio, por_id[secoes[i][0]], por_id[secoes[j][0]], pav.id):   # D-576
                 continue
             if _distancia_poligonos(secoes[i][1], secoes[j][1]) <= TOL_CONTATO:
                 pares.append((secoes[i][0], secoes[j][0]))
@@ -187,34 +208,21 @@ def _secoes_no_nivel(edificio, pav, nivel: int) -> dict[str, tuple]:
     from estructo.modelo import desnivel_do_nivel
     z = pav.cota - desnivel_do_nivel(pav, nivel)
     por_id = {p.id: p for p in edificio.pavimentos}
-    for inst in edificio.instancias():
-        if inst.cota + TOL_CONTATO < z < inst.cota + inst.altura - TOL_CONTATO and inst.pavimento_id in por_id:
-            return _secoes(edificio, por_id[inst.pavimento_id])
+    for inst in edificio.instancias():           # o lance de cada ocorrência vai do nível de baixo até ela (D-590)
+        if inst.cota - inst.pe_direito + TOL_CONTATO < z < inst.cota - TOL_CONTATO and inst.pavimento_id in por_id:
+            return _secoes_do_lance(edificio, por_id[inst.pavimento_id])
     return {}
 
 
 def _secoes_que_chegam(edificio, pav) -> dict[str, tuple]:
-    """Seções dos pilares que morrem na planta logo abaixo e cujo último lance chega à cota de `pav` (o pilar sustenta
-    a planta de cima: `janelas.elementos.novo_pilar` faz o pilar morrer na penúltima planta, «a de cima é a cobertura
-    que ele sustenta»). Fatia da viga (17/11/2026): a viga da última planta apoiada só nesses pilares não é solta,
-    como na grelha, que acha o pilar pelo lance logo abaixo da cota (`analitico.grelha._Gerador.lances`)."""
-    from estructo.geometria.solidos import contorno_do_pilar
-    from estructo.modelo.elementos import plantas_do_pilar
-    abaixo = [p for p in edificio.pavimentos if p.cota < pav.cota - TOL_CONTATO
-              and abs(p.cota + p.altura * max(1, int(getattr(p, "repeticoes", 1) or 1)) - pav.cota) <= TOL_CONTATO]
+    """Seções dos pilares que morrem na planta: o último lance chega à cota de `pav` (o pilar sustenta a planta).
+    Fatia da viga (17/11/2026): a viga da última planta apoiada só nesses pilares não é solta, como na grelha."""
+    from estructo.modelo.elementos import lances_no_nivel
     saida = {}
-    for de_baixo in abaixo:
-        for p in edificio.pilares:
-            plantas = plantas_do_pilar(edificio, p)
-            lance = p.lance(de_baixo.id)
-            if not plantas or plantas[-1].id != de_baixo.id or lance is None:
-                continue
-            try:
-                sec = contorno_do_pilar(p, lance)
-            except (TypeError, ValueError):
-                continue
-            if _secao_valida(tuple(tuple(q) for q in sec)):
-                saida[p.id] = sec
+    for p in edificio.pilares:
+        chega, sobe = lances_no_nivel(edificio, p, pav.id)
+        if chega is not None and sobe is None:
+            _guardar(saida, p, p.lance(pav.id), topo=True)       # D-576: o inclinado chega deslocado
     return saida
 
 
@@ -330,9 +338,8 @@ def apoio_do_pilar(edificio, pilar) -> bool:
     if pilar.nasce_em == apoio_abaixo:
         if _sobre_muro(pav, centro):
             return True
-        k = plantas.index(pav)
-        return k > 0 and any(pg.ponto_no_poligono(centro, list(s)) != pg.FORA
-                             for pid, s in _secoes(edificio, plantas[k - 1]).items() if pid != pilar.id)
+        return any(pg.ponto_no_poligono(centro, list(s)) != pg.FORA         # os lances que chegam ao nível (D-590)
+                   for pid, s in _secoes_do_lance(edificio, pav).items() if pid != pilar.id)
     return True                           # apoio desconhecido: a validação do pilar acusa
 
 

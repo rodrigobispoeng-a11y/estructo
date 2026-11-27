@@ -26,6 +26,7 @@ def _projeto(pavimentos):
 
 def _pilar(ed, nome, x, y, b, h, nasce, morre, **kw):
     p = el.Pilar(nome, x=x, y=y, nasce_pavimento_id=nasce.id, morre_pavimento_id=morre.id, **kw)
+    el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
     el.sincronizar_lances(ed, p)
     for lc in p.lances:
         lc.b, lc.h = b, h
@@ -188,8 +189,10 @@ def test_pavimento_tipo_repetido_e_rebaixo_da_base():
     """Fundação (0 a 1,5 m) e tipo com 3 repetições de 3 m (1,5; 4,5; 7,5); pilar com rebaixo de 0,5 m na base e
     viga no tipo. Nós do pilar: −0,5 (base), 0 (planta da fundação, nó próprio do ajuste), 1,5; 4,5; 7,5 e o topo
     10,5 = 6 nós por pilar → 12; barras de pilar: 5 por pilar → 10; vigas: uma por ocorrência → 3."""
-    proj, ed = _projeto([Pavimento("Fundação", 0.0, 1.5, "Fundação"), Pavimento("Tipo", 1.5, 3.0, "Tipo", repeticoes=3)])
-    fund, tipo = ed.pavimentos
+    # D-590: o lance do último tipo (7,5 → 10,5) chega a uma planta própria, a Cobertura em 10,5, sem elementos
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 1.5, "Fundação"), Pavimento("Tipo", 1.5, 3.0, "Tipo", repeticoes=3),
+                         Pavimento("Cobertura", 10.5, 3.0, "Cobertura")])
+    fund, tipo, _cob = ed.pavimentos
     p1 = _pilar(ed, "P1", 0.0, 0.0, 0.40, 0.20, fund, tipo, rebaixo_base=0.5)
     _pilar(ed, "P2", 5.0, 0.0, 0.40, 0.20, fund, tipo)
     tipo.vigas.append(el.Viga("V1", b=0.15, h=0.50, pontos=[(0.0, 0.0), (5.0, 0.0)]))
@@ -481,6 +484,7 @@ def test_sem_secao_t_e_diafragma():
 # --- K.2c: pilar poligonal e canto em L face a face ---------------------------------------------------------------
 def _pilar_poligonal(ed, nome, x, y, vertices, nasce, morre):
     p = el.Pilar(nome, x=x, y=y, nasce_pavimento_id=nasce.id, morre_pavimento_id=morre.id, forma="Poligonal")
+    el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
     el.sincronizar_lances(ed, p)
     for lc in p.lances:
         lc.poligono = list(vertices)

@@ -63,7 +63,7 @@ TEXTO_MM = 2.0                    # corpo (PADRAO-DESENHO-ARMACAO 4.1)
 TITULO_MM = 2.5
 # formato da família (DXF de referência do SapataCalc, 12/11/2026, D-149): nome da sapata 4,8 mm, títulos dos cortes
 # 2,8 mm, letras das marcas 2,4 mm (24, 14 e 12 em 1:50)
-NOME_MM = 4.8
+NOME_MM = 4.0            # título do detalhe com 4 mm em todo detalhe de armadura (Eng. Rodrigo, 27/11/2026)
 TITULO_CORTE_MM = 2.8
 LETRA_CORTE_MM = 2.4
 FORMATO = "familia"

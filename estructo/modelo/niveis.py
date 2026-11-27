@@ -96,7 +96,7 @@ def cota_da_planta(edificio, pavimento_id: str, indice: int = 1) -> float:
     pav = _pavimento(edificio, pavimento_id)
     if not isinstance(indice, int) or not 1 <= indice <= repeticoes(pav):
         raise ValueError(f"{pav.nome} não tem a ocorrência {indice}")
-    return float(pav.cota) + (indice - 1) * float(pav.altura)
+    return float(pav.cota) + (indice - 1) * float(pav.pe_direito)
 
 
 def ocorrencia_do_alvo(edificio, nivel: NivelVinculado, pavimento_id: str, indice: int = 1) -> tuple[str, int]:

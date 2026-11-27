@@ -255,6 +255,8 @@ ETAPAS: tuple[Etapa, ...] = (
         # Lajes, Fundações); "pilares nos cruzamentos de eixos" e "renumerar pilares" vêm do mesmo menu do TQS
         AbaRibbon("Pilares", (
             GrupoRibbon("Criar", (_g("modelagem.pilar", "Pilar", "pilar"),
+                                  _p("pilares.inclinado", "Pilar inclinado", "pilar",      # D-576 (27/11/2026)
+                                     palavras=("inclinado", "oblíquo", "pavimento inicial", "pavimento final")),
                                   _p("pilares.inserir_em_eixos", "Pilares nos cruzamentos de eixos", "pilares_em_eixos"))),
             GrupoRibbon("Dados", (_g("pilares.dados", "Dados do pilar", "dados_pilar", palavras=("propriedades", "seção")),
                                   _p("pilares.secoes_por_planta", "Seções por planta", "secoes_por_planta",
@@ -537,7 +539,11 @@ ETAPAS: tuple[Etapa, ...] = (
                                                     # 25/11/2026: nome padrão e formatos preferidos por conteúdo
                                                     _p("documentacao.nomenclatura_folhas", "Nomenclatura das folhas",
                                                        "criterios_pranchas", palavras=("nome da folha", "formato",
-                                                                              "A0", "A1", "tamanho da folha")))),)),
+                                                                              "A0", "A1", "tamanho da folha")),
+                                                    # G.10 (26/11/2026): cores e realismo das perspectivas da folha
+                                                    _p("documentacao.estilo_perspectivas", "Estilo das perspectivas",
+                                                       "criterios_pranchas", palavras=("perspectiva", "3D", "sombra",
+                                                                              "realista", "textura", "sol")))),)),
         AbaRibbon("Anotar", (GrupoRibbon("Anotar", (_g("documentacao.cotas", "Cotas", "cotas"),
                                                    _p("documentacao.textos", "Textos", "textos"))),
                              # D.2O.1 (ANO-01): pendências de revisão do edifício

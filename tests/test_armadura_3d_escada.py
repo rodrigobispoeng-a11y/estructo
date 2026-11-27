@@ -107,34 +107,95 @@ def test_espinha_a_mao(espinha):
     """Espinha (placa 8 cm, viga 20 × 40, patamares com viga): tg α = 17,5/30, 1/cos α = 1,157767, topo da viga no pé
     δ = −0,08 (sem espelho).
     - estribo ø6,3 por fora das barras: eixo a c − ø/2 − 0,5 mm (flecha das cordas) = 21,35 mm das faces; lados
-      0,2 − 2·0,02135 = 0,1573 e 0,4 − 0,0427 = 0,3573; plano perpendicular ao eixo; 20 estribos (D-543);
+      0,2 − 2·0,02135 = 0,1573 e 0,4 − 0,0427 = 0,3573; em TODA a viga (Eng. Rodrigo, 26/11/2026, D-575), em três
+      trechos (sen α = 0,503871, cos α = 0,863779, sen α·h_v = 0,201548, c·cos α = 0,021594; quebras do fundo
+      xi = 0,245283 e xs = 2,945283, do topo (0 + 0,08)/tg = 0,137143 e (1,575 + 0,08)/tg = 2,837143; busca a 1 mm):
+      · patamar de baixo, verticais: da face da V1 + c (−0,975) até mín(xi; 0,137143) − c = 0,112143 → 0,112;
+        1 + ⌈108,7/15⌉ = 9;
+      · lance, perpendiculares: base ≥ xi + c·cos α = 0,266877 e topo s − 0,201548 ≥ 0,137143 + 0,021594 → s ≥
+        0,360285 → 0,361; base ≤ xs − 0,021594 = 2,923689 → 2,923; ℓ = 2,562·u = 2,9661 → 1 + ⌈19,77⌉ = 21;
+      · patamar de cima, verticais: de máx(xs; 2,837143) + c = 2,970283 → 2,971 até a face da V2 − c (3,375);
+        1 + ⌈40,4/15⌉ = 4; total 34 (eram 20, só no lance);
     - negativa do degrau 1 (k = 0, k_meio = 4): z = (4 + 1)·0,175 − 0,029 − 4·0,175 = 0,146, gancho de 8 − 5 = 3 cm,
       y = ±(0,575 − 0,025) = ±0,55; 3 por degrau em s = 0,029; 0,15; 0,271;
     - distribuição embaixo, encostada: y = −0,55 + (8 + 6,3)/2 mm = −0,54285, z = 0,146 − 0,00715 = 0,13885, de s =
       0,025 a 0,275; 5 por degrau, 40.
-    Só o achado do reforço (gancho a 1,3 cm do topo, D-554 item 7)."""
+    Sem achado: o gancho do reforço, que ficava a 1,3 cm da face (C3), agora termina na altura da perna da principal
+    (D-554 item 7, decidido pelo Eng. Rodrigo em 27/11/2026)."""
     import math as m
     b = {x.id: x for x in espinha.barras}
     tg, u = 17.5 / 30, m.sqrt(1 + (17.5 / 30) ** 2)
-    e = b["N6#1"].pontos
+    ns = sorted((k for k in b if k.startswith("N6#")), key=lambda k: int(k.split("#")[1]))
+    assert len(ns) == 34
+    v0, v8, i0, i20, s0, s3 = (b[ns[k]].pontos for k in (0, 8, 9, 29, 30, 33))
+    assert [v0[0][0], v8[0][0], s0[0][0], s3[0][0]] == pytest.approx([-0.975, 0.112, 2.971, 3.375], abs=1e-6)
+    assert v0[0][2] == pytest.approx(-0.4 + 0.02135, abs=1e-9) and v0[3][2] == pytest.approx(-0.02135, abs=1e-9)
+    assert v0[0][0] == v0[3][0]                                        # vertical no patamar
+    e = i0
     assert m.dist(e[0], e[1]) == pytest.approx(0.1573, abs=1e-9) and m.dist(e[0], e[3]) == pytest.approx(0.3573, abs=1e-9)
     assert (e[3][2] - e[0][2]) / (e[0][0] - e[3][0]) == pytest.approx(1 / tg, rel=1e-9)
     assert (e[0][2] - (-0.08 + e[0][0] * tg - 0.4 * u)) / u == pytest.approx(0.02135, abs=1e-9)
-    assert len([k for k in b if k.startswith("N6#")]) == 20
+    # a base (no fundo) volta ao eixo pela perpendicular: 0,361 e 2,923
+    assert [i0[0][0] + 0.02135 * m.sin(m.atan(tg)), i20[0][0] + 0.02135 * m.sin(m.atan(tg))] == pytest.approx(
+        [0.361, 2.923], abs=1e-6)
     assert _plano(b["N7#1"].pontos) == pytest.approx(_plano([(0.029, -0.55, 0.116), (0.029, -0.55, 0.146),
                                                               (0.029, 0.55, 0.146), (0.029, 0.55, 0.116)]), abs=1e-9)
     assert [b[f"N7#{k}"].pontos[0][0] for k in (2, 3)] == pytest.approx([0.15, 0.271])
     assert _plano(b["N8#1"].pontos) == pytest.approx([0.025, -0.54285, 0.13885, 0.275, -0.54285, 0.13885], abs=2e-6)
     assert len([k for k in b if k.startswith("N8#")]) == 40
     oco = oc.verificar(espinha.barras, espinha.hospedeiros, espinha.contatos)
-    assert {(o.classe, o.ids[0].split("#")[0]) for o in oco} == {("C3", "N5")}
+    assert not oco
 
 
 def test_balanco_degraus_entram_na_viga():
-    """Balanço com a viga à esquerda (y de 0,575 a 0,775): a negativa do degrau vai da ponta livre (−0,55) à face de
-    trás da viga − c (0,75); o concreto cobre a viga, os degraus e os apoios (sem C5 nas barras dos degraus)."""
+    """Balanço com a viga à esquerda (y de 0,575 a 0,775), D-554 item 12 decidido pelo Eng. Rodrigo em 27/11/2026: a
+    negativa do degrau entra na viga POR BAIXO das barras de cima, por dentro do estribo, e desce a perna no meio da
+    viga (0,675), entre as barras dos dois lados. Contas à mão (p 30, e 17,5, placa 8, c 2,5, Ø8 em tudo, estribo
+    ø6,3, viga 20 × 40, fck 25; tg α = 0,583333, u = 1,157704; topo da viga no pé δ = 0,175, s_k = 0,3·k):
+    - a principal da viga é Ø10 (D-575: 4 Ø10 da conta em test_escada_viga_d575; 6 Ø8 não cabem numa camada), então
+      a = c + 10/2 mm = 0,030;
+    - barras de cima: a mais funda é o reforço, a a + (10 + 8)/2 mm = 0,039 do topo, face de baixo a 0,043; a negativa
+      passa a 0,043 + 0,004 + 0,001 (folga) = 0,048 na normal, 0,048·u = 0,055570 na vertical;
+    - topo da viga na 1ª negativa do degrau k (s = 0,3k + 0,029): 0,175 + 0,175k + 0,016917; menos T_k = 0,175(k + 1)
+      dá 0,016917 em todo degrau: rel = 0,016917 − 0,055570 = −0,038653 (antes −a = −0,029);
+    - fundo: estribo de baixo c + ø_t = 0,0313 + 0,004 = 0,0353 → 0,040867 na vertical, sobre o fundo na última
+      negativa (s = 0,3(k + 1) − 0,029): 0,175 − 0,016917 − 0,4·u = −0,304998 do topo do degrau → limite −0,264131;
+      espaço 0,225478; ℓb(Ø8, fck 25) = 31 cm (9.4.2.4), perna = mín(0,2255; máx(0,03; 0,31 − 0,10)) = 0,21;
+    - no degrau do meio (T = 0,875): (−0,55; 0,836347) → (0,675; 0,836347) → (0,675; 0,626347),
+      C = 123 + 21 = 144: a ponta livre fica reta, sem gancho (Eng. Rodrigo, 27/11/2026, D-575; o gancho de
+      0,020347 era mais curto que a dobra e 3 cm passariam do cobrimento da placa).
+    A negativa que cai em cima da perna inclinada de um estribo anda em s até encostar (item 16). Sem conflito; o
+    concreto cobre a viga, os degraus e os apoios."""
+    import dataclasses
+    import test_escada_plissada_d542 as tp
+    from estructo.aplicacoes import escada_viga as ev
+    esc, ap, par, c = tp._caso({"ai": 0, "as": 0})
+    arm = ev.armar(dataclasses.replace(esc, tipo="Balanço", espessura=0.08), c, par, ap, 25.0)
+    ng = arm.peca("degrau negativa")
+    assert _plano(ng.pontos) == pytest.approx([-0.55, 0.836347, 0.675, 0.836347, 0.675, 0.626347],
+                                             abs=2e-6)
+    assert ng.comprimento_cm == 144
     col = _col({"ai": 0, "as": 0}, "Balanço")
     b = {x.id: x for x in col.barras}
-    assert [round(p[1], 6) for p in b["N7#1"].pontos] == [-0.55, -0.55, 0.75, 0.75]
-    oco = oc.verificar(col.barras, col.hospedeiros, col.contatos)
-    assert not [o for o in oco if o.classe == "C5"]
+    assert [round(p[1], 6) for p in b["N7#1"].pontos] == [-0.55, 0.675, 0.675]
+    assert b["N7#1"].pontos[1][2] == pytest.approx(0.836347 - 4 * 0.175, abs=2e-6)
+    assert [o for o in oc.verificar(col.barras, col.hospedeiros, col.contatos) if o.severidade != "leve"] == []
+
+
+def test_espinha_degrau_macico_distribuicao_fora_da_viga():
+    """D-554 item 13 (Eng. Rodrigo, 27/11/2026, «pode fazer»): espinha com degrau maciço (com espelho), viga 20 × 40
+    centrada (y de −0,10 a 0,10), b = 1,15, c = 2,5, distribuição ø6,3 C/20 só fora da largura da viga:
+    - por lado: −0,10 + 0,575 − 0,025 = 0,45 → máx(1, ⌊45/20⌋) = 2; 4 por degrau, 8 degraus: 32 (antes 5 por degrau,
+      uma delas em y = 0, cruzando o ramo de cima dos estribos);
+    - de fora: −0,575 + 0,025 + (8 + 6,3)/2 mm = −0,54285 (por dentro do gancho da negativa); até a face da viga menos
+      meio ø: −0,10 − 0,00315 = −0,10315; o outro lado espelhado.
+    Sem conflito: o do último estribo com a chegada na quebra do topo saiu com os estribos em toda a viga (D-575: o
+    estribo do lance só vai até onde a seção dele encosta nas faces inclinadas)."""
+    col = _col({"ai": 0, "as": 0}, "Espinha de peixe", degraus_com_espelho=True)
+    b = {x.id: x for x in col.barras}
+    ns = [k for k in b if k.startswith("N8#")]
+    assert len(ns) == 32
+    assert sorted({round(b[k].pontos[0][1], 6) for k in ns}) == pytest.approx([-0.54285, -0.10315, 0.10315, 0.54285], abs=2e-6)
+    oco = [o for o in oc.verificar(col.barras, col.hospedeiros, col.contatos) if o.severidade != "leve"]
+    assert not [o for o in oco if any(i.startswith("N8#") for i in o.ids)]
+    assert oco == []

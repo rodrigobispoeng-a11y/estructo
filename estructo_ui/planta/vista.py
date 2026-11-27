@@ -499,7 +499,7 @@ class _Canvas(CanvasDesenho2D):
             self.dona.alternar_ortogonal()
         elif evento.key() == Qt.Key.Key_Escape:
             self.dona.cancelar()
-        elif (evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando == "escada"
+        elif (evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando in ("escada", "pilar_inclinado")
               and self.dona.fluxo_escada is not None):
             self.dona.fluxo_escada("direito", None)     # K.10h: Enter faz o mesmo que o botão direito
         elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.dona.comando in COMANDOS_QUE_CONCLUEM:
@@ -2266,8 +2266,8 @@ class VistaPlanta(VistaDesenho2D):
     def botao_direito(self, pos, global_pos=None) -> bool:
         """Botão direito: no comando, fica para a confirmação (J.2e); sem comando, sobre um elemento fora da seleção
         seleciona só ele, e com seleção pede o menu (Propriedades, Mover, Copiar, Apagar, propriedades, Ponto fixo)."""
-        if self.comando == "escada" and self.fluxo_escada is not None:
-            self.fluxo_escada("direito", None)          # K.10h: troca para a planta onde a escada morre
+        if self.comando in ("escada", "pilar_inclinado") and self.fluxo_escada is not None:
+            self.fluxo_escada("direito", None)          # K.10h e D-576: troca para a planta de chegada
             return True
         if self.comando in COMANDOS_QUE_CONCLUEM:
             self.concluir_e_selecionar()                # PLA-39: conclui; desde 11/11/2026 volta ao Selecionar
@@ -2540,7 +2540,8 @@ class VistaPlanta(VistaDesenho2D):
         if eixo is not None:                             # pedido de 10/11/2026 05h11: as pontas do eixo de locação
             return ident, [tuple(p) for p in eixo.pontos]
         pilar = next((p for p in self.edificio.pilares if p.id == ident), None)
-        lance = pilar.lance(self.pavimento_ativo) if pilar is not None else None
+        from estructo.modelo.elementos import lance_no_nivel
+        lance = lance_no_nivel(self.edificio, pilar, self.pavimento_ativo, preferir="chega") if pilar is not None else None
         if lance is None:
             return None
         return ident, [tuple(p) for p in contorno_do_pilar(pilar, lance)]
@@ -3096,7 +3097,8 @@ class VistaPlanta(VistaDesenho2D):
 
     def pontos_em_andamento(self) -> list[tuple[float, float]]:
         """Vértices já clicados da poligonal em andamento (viga, bordo, abertura, contorno de laje, linha, polilinha)."""
-        if self.comando in ("viga", "muro", "corrida", "cortina", "bordo", "abertura", "laje", "escada"):
+        if self.comando in ("viga", "muro", "corrida", "cortina", "bordo", "abertura", "laje", "escada",
+                            "pilar_inclinado"):
             return [tuple(p) for p in self.pontos_viga]
         if self.comando in ("linha", "polilinha", "hachura"):      # 22/11/2026: a hachura também (snap e C)
             return list(self.cliques_forma)
@@ -3674,8 +3676,8 @@ class VistaPlanta(VistaDesenho2D):
                 self.elementoLancado.emit({"bordo": "Bordo", "abertura": "Abertura"}[self.comando], pontos)
                 self.ativar_selecionar()                # 11/11/2026: concluído, volta ao Selecionar
                 return
-        elif self.comando == "escada" and self.fluxo_escada is not None:
-            self.fluxo_escada("clique", ponto)          # K.10h: a janela principal conduz (apoio, troca de planta)
+        elif self.comando in ("escada", "pilar_inclinado") and self.fluxo_escada is not None:
+            self.fluxo_escada("clique", ponto)          # K.10h e D-576: a janela principal conduz (troca de planta)
             return
         elif self.comando == "escada":                  # K.9b3: pé e topo da linha de subida; o segundo clique lança
             if not self.pontos_viga:
@@ -4052,7 +4054,7 @@ class VistaPlanta(VistaDesenho2D):
                 botao.setChecked(False)
                 botao.blockSignals(False)
         self.comando = {"Pilar": "pilar", "Viga": "viga", "Muro": "muro", "Corrida": "corrida", "Cortina": "cortina", "Sondagem": "sondagem", "Laje": "laje", "Bordo": "bordo", "Abertura": "abertura",
-                        "Escada": "escada"}[tipo]
+                        "Escada": "escada", "PilarInclinado": "pilar_inclinado"}[tipo]
         self.lancamento = {"tipo": tipo}
         self.pontos_viga = []
         com_forma = self.comando in self.formas_por_comando
@@ -5246,6 +5248,22 @@ class VistaPlanta(VistaDesenho2D):
             if forma is not None:
                 caminho.addPolygon(QPolygonF([QPointF(*q) for q in forma.pontos]))
                 caminho.closeSubpath()
+        elif self.comando == "pilar_inclinado" and self.ponto_cursor is not None:
+            # D-576 (Eng. Rodrigo, 27/11/2026): a seção no cursor; depois do 1º clique, a ponta de cima presa ao mouse,
+            # com a linha do eixo desde a base
+            b_, h_, forma_ = getattr(self, "secao_inclinado", None) or (0.20, 0.40, "Retangular")
+            pontos_sec = [tuple(self.ponto_cursor)] + ([tuple(self.pontos_viga[0])] if self.pontos_viga else [])
+            for c in pontos_sec:
+                if forma_ == "Circular":
+                    from estructo.geometria.solidos import circulo_pilar
+                    cantos = circulo_pilar(c[0], c[1], b_, 0.0)
+                else:
+                    cantos = retangulo_pilar(c[0], c[1], b_, h_, 0.0, "Centro")
+                caminho.addPolygon(QPolygonF([QPointF(*q) for q in cantos]))
+                caminho.closeSubpath()
+            if self.pontos_viga:
+                caminho.moveTo(*self.pontos_viga[0])
+                caminho.lineTo(*self.ponto_cursor)
         elif self.comando == "escada" and self.pontos_viga and self.ponto_cursor is not None:
             a, b = self.pontos_viga[0], self.ponto_cursor   # K.9b3: o lance com a largura da barra, e a linha de subida
             comp = math.dist(a, b)
@@ -5393,7 +5411,7 @@ class VistaPlanta(VistaDesenho2D):
         self.previa.setPen(caneta)
         cor = QColor(self.cores["marcador"])
         cor.setAlpha(60)
-        self.previa.setBrush(QBrush(cor) if self.comando == "pilar" else Qt.BrushStyle.NoBrush)
+        self.previa.setBrush(QBrush(cor) if self.comando in ("pilar", "pilar_inclinado") else Qt.BrushStyle.NoBrush)
         self.previa.setVisible(not caminho.isEmpty())
         # pedido de 10/11/2026 01h08: a viga em lançamento mostra a faixa (largura b) transparente, na posição da
         # referência (eixo ou face) em relação aos pontos clicados

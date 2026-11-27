@@ -1,6 +1,6 @@
 name: testes
 # Rodada disparada pela fila de mesclagem aparece como «fila PR #N» (a fila conta por esse nome que só um PR está na vez).
-run-name: ${{ inputs.pr && format('fila PR #{0}', inputs.pr) || (inputs.escopo == 'lentos' && 'main: lentos e seriais após a fila' || (github.event.pull_request.title || github.event.head_commit.message || github.workflow)) }}
+run-name: "${{ inputs.pr && format('fila PR #{0}', inputs.pr) || (inputs.escopo == 'lentos' && 'main: lentos e seriais após a fila' || (github.event.pull_request.title || github.event.head_commit.message || github.workflow)) }}"
 
 # Quando roda (decisão de 13/11/2026, para aliviar os runners do Predator):
 # - push no main: sempre (suíte completa a cada merge feito à mão);

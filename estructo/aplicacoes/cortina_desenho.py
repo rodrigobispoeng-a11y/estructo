@@ -26,7 +26,7 @@ from types import SimpleNamespace
 from estructo.aplicacoes import muro_desenho as md
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes import viga_desenho as vd
-from estructo.aplicacoes.sapata_desenho import N_COTA, N_SECAO, N_TITULO, TEXTO_MM, TITULO_MM, VAO
+from estructo.aplicacoes.sapata_desenho import N_COTA, N_SECAO, N_TITULO, TEXTO_MM, VAO
 from estructo.desenho import documento as dd
 from estructo.vigas import armacao as am
 from estructo.vigas import entrada as en
@@ -120,7 +120,7 @@ def _concreto(f: sd._Folha, poligono: list) -> None:
 
 
 def documento_corte(d: dict, nome: str) -> dd.DocumentoDesenho:
-    """CORTE TÍPICO do trecho (1:50)."""
+    """CORTE TÍPICO do trecho (1:50), sem título (vai no documento das estacas, `documento_corte_e_estacas`)."""
     f = sd._Folha(ESCALA_CORTE)
     t = f.t
     D, b, h = d["D"], d["viga"]["b"], d["viga"]["h"]
@@ -165,13 +165,6 @@ def documento_corte(d: dict, nome: str) -> dd.DocumentoDesenho:
     texto_est = f"ESTACA {d['tipo_estaca'].upper()} ø{sd.texto_cm(D)}"
     f.texto(N_COTA, texto_est, (0.0, meio), angulo=math.pi / 2)
     f.texto(N_COTA, f"L={_cm_br(d['comprimento_estaca'])} cm", (0.0, (pe + fundo) / 2), angulo=math.pi / 2)
-    caixa = f.caixa()
-    x0 = caixa[0]
-    y1 = caixa[3] + 2.0 * t
-    s = f"{d['tipologia'].upper()} - {d['n_estacas']} ESTACAS ø{sd.texto_cm(D)} C/{sd.texto_cm(d['s'])}"
-    f.texto(N_TITULO, f"(ESCALA 1:{ESCALA_CORTE})", (x0, y1 + 1.5 * t), alinhar="esquerda")
-    f.texto(N_TITULO, s, (x0, y1 + 3.3 * t), alinhar="esquerda")
-    f.texto(N_TITULO, f"{nome} - CORTE TÍPICO", (x0, y1 + 5.1 * t), altura_mm=TITULO_MM, alinhar="esquerda")
     return dd.DocumentoDesenho(tipo="armadura_fundacao", nome=f"{nome} CORTE", escala=ESCALA_CORTE,
                                niveis=[dd.NivelDesenho(n, x) for n, x in NIVEIS_CORTE], objetos=list(f.objetos))
 
@@ -204,8 +197,83 @@ def documento_estacas(d: dict, nome: str) -> dd.DocumentoDesenho:
                             comprimento_m=float(d["comprimento_estaca"]))
     ra = arm.verificar(res, armadura, par, arm.Cargas())
     doc = de.documento_de_resultado(res, ra, par, int(d["n_estacas"]), f"{nome} ESTACAS", ESCALA_ESTACA,
-                                    apoio="VIGA", cota_topo=float(d["arrasamento"]))
+                                    apoio="VIGA", cota_topo=float(d["arrasamento"]), titulos=False)
     return doc
+
+
+# ------------------------------------------------------------------------------------------------- títulos
+
+
+# o padrão de título dos detalhes da prancha é o do detalhador de vigas (prancha 028 do escritório, aprovado): o nome a
+# 6,8 mm e o complemento a 3 mm na mesma linha (pedido do Eng. Rodrigo, 27/11/2026: «compatibilize os tamanhos de texto
+# dos títulos»; antes o corte tinha 2,5 mm, o cabeçalho do FundaCalc 4 mm e a viga 6,8 mm)
+TITULO_DETALHE_MM = vd.T_TITULO * 10.0
+COMPLEMENTO_MM = vd.T_SECAO * 10.0
+ACIMA_TITULO_MM = 10.0            # do alto do desenho à base do título (a linha de baixo do título cabe no meio), mm
+ENTRE_VISTAS_MM = 20.0            # do corte típico ao detalhe das estacas, em mm de papel
+
+
+def _largura_titulo(escala: int, nome: str, lado: str = "", abaixo: str = "") -> float:
+    """Largura (m) do título de `_titulo`."""
+    mm = escala / 1000.0
+    w = _largura_romans(nome, TITULO_DETALHE_MM * mm)
+    if lado:
+        w += 4.0 * mm + _largura_romans(lado, COMPLEMENTO_MM * mm)
+    return max(w, _largura_romans(abaixo, COMPLEMENTO_MM * mm) if abaixo else 0.0)
+
+
+def _titulo(f: sd._Folha, x: float, y: float, nome: str, lado: str = "", abaixo: str = "") -> None:
+    """Título com a base em (x, y): o nome (nível do título), o complemento ao lado na mesma base e, se houver, uma linha
+    abaixo (nível dos textos, como o «80/75» da viga)."""
+    h, hc = TITULO_DETALHE_MM * f.mm, COMPLEMENTO_MM * f.mm
+    f.texto(N_TITULO, nome, (x, y + h / 2), altura_mm=TITULO_DETALHE_MM, alinhar="esquerda")
+    if lado:
+        f.texto(N_COTA, lado, (x + _largura_romans(nome, h) + 4.0 * f.mm, y + hc / 2), altura_mm=COMPLEMENTO_MM,
+                alinhar="esquerda")
+    if abaixo:
+        f.texto(N_COTA, abaixo, (x, y - 2.0 * f.mm - hc / 2), altura_mm=COMPLEMENTO_MM, alinhar="esquerda")
+
+
+def _largura_romans(texto: str, h: float) -> float:
+    from estructo.aplicacoes import pilar_detalhe as pd
+    return pd.largura(texto, h)
+
+
+def y_nivel_do_arrasamento(doc_estacas: dd.DocumentoDesenho) -> float:
+    """O y (m) da linha do nível do fundo da viga no detalhe do FundaCalc: o topo da armadura menos o arranque
+    (`dxf_armadura.gerar_dxf`, em mm de papel × escala)."""
+    from estructo.fundacoes.estacas.fundacalc import dxf_armadura as dx
+    k = doc_estacas.escala / 1000.0
+    return dx.Y_TOPO_ARMADURA * k - float(doc_estacas.aplicacao["dados"]["arranque"]) / 100.0
+
+
+def documento_corte_e_estacas(d: dict, nome: str) -> dd.DocumentoDesenho:
+    """CORTE TÍPICO e ESTACAS num documento só, com os níveis alinhados (pedido do Eng. Rodrigo, 27/11/2026: «mantenha os
+    níveis do detalhe alinhados»): o corte (y = cota absoluta) desce até a linha do fundo da viga dele cair na do detalhe
+    do FundaCalc (as duas vistas a 1:50, em verdadeira grandeza na vertical) e fica à esquerda do detalhe; os dois
+    títulos na mesma base, no padrão da viga."""
+    from estructo.desenho import folha as fl
+    est = documento_estacas(d, nome)
+    corte = documento_corte(d, nome)
+    dy = y_nivel_do_arrasamento(est) - float(d["arrasamento"])
+    ce = fl.caixa_ocupada(est)
+    cc = fl.caixa_ocupada(corte)
+    k = est.escala / 1000.0
+    D = d["D"]
+    tipologia = f"{d['tipologia'].upper()} - {d['n_estacas']} ESTACAS ø{sd.texto_cm(D)} C/{sd.texto_cm(d['s'])}"
+    t_corte = (f"{nome} CORTE TÍPICO", f"(ESCALA 1:{ESCALA_CORTE})", tipologia)
+    t_est = (f"{nome} ESTACAS ø{sd.texto_cm(D)}", f"x{d['n_estacas']}", f"(ESCALA 1:{est.escala})")
+    # o corte à esquerda do detalhe, afastado o bastante para o título dele não chegar no das estacas
+    dx = ce[0] - ENTRE_VISTAS_MM * k - max(cc[2], cc[0] + _largura_titulo(est.escala, *t_corte))
+    sd._transladar(corte.objetos, dx, dy)
+    f = sd._Folha(est.escala)
+    y_t = max(ce[3], cc[3] + dy) + ACIMA_TITULO_MM * k
+    _titulo(f, cc[0] + dx, y_t, *t_corte)
+    _titulo(f, ce[0], y_t, *t_est)
+    numeros = {n.numero for n in est.niveis}
+    est.niveis = list(est.niveis) + [n for n in corte.niveis if n.numero not in numeros]
+    est.objetos = list(est.objetos) + list(corte.objetos) + list(f.objetos)
+    return est
 
 
 # ------------------------------------------------------------------------------------------------- viga
@@ -266,11 +334,12 @@ def documento_viga(d: dict, nome: str) -> dd.DocumentoDesenho:
 
 
 def documentos(d: dict, nome: str) -> list[dd.DocumentoDesenho]:
-    """Os três documentos do trecho, com a aplicação «cortina» (`parte`: corte, estaca, viga) e os dados em `cortina`."""
+    """Os dois documentos do trecho, com a aplicação «cortina» (`parte`: estaca, com o corte típico; viga) e os dados em
+    `cortina`."""
     docs = []
-    for parte, fn in (("corte", documento_corte), ("estaca", documento_estacas), ("viga", documento_viga)):
+    for parte, fn in (("estaca", documento_corte_e_estacas), ("viga", documento_viga)):
         doc = fn(d, nome)
-        # tipo «cortina» nos três (pasta Contenções da árvore, chave própria no Detalhar elementos: a viga não se
+        # tipo «cortina» nos dois (pasta Contenções da árvore, chave própria no Detalhar elementos: a viga não se
         # confunde com as do pavimento nem a estaca com as dos blocos); a estaca (FundaCalc) e a viga (vigas) levam o
         # resto da aplicação do detalhador delas (o 3D, as faixas de estribos, a inserção pela face)
         doc.aplicacao = dict(doc.aplicacao or {}, tipo="cortina", parte=parte, cortina=d,

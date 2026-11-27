@@ -142,7 +142,7 @@ LARGURA_LETRA = 0.8        # largura média da letra Romans com o espaço, em al
 
 def caixa_ocupada(doc, criterios=None):
     """A caixa (m) que o documento ocupa na folha: a dos objetos (`documento.caixa`) mais o comprimento dos textos
-    horizontais além da direita e a altura deles acima (27/11/2026: o título «ARMAÇÃO DAS ESTACAS…» e as notas do detalhe
+    horizontais além da direita e a altura deles acima, e o comprimento dos textos em pé acima (27/11/2026: o título «ARMAÇÃO DAS ESTACAS…» e as notas do detalhe
     do FundaCalc passavam da caixa, que conta só o ponto de inserção do texto, e a vista seguinte caía em cima). O canto
     de baixo à esquerda não muda: a origem da vista (`_referencia`) é a mesma."""
     import math as _m
@@ -156,12 +156,16 @@ def caixa_ocupada(doc, criterios=None):
     k = getattr(doc, "escala", 50) / 1000.0
     for o in d.visiveis():
         a = o.anotacao
-        if a is None or a.tipo != "Texto" or not a.texto or not a.pontos or abs(_m.sin(a.angulo or 0.0)) > 1e-6:
+        if a is None or a.tipo != "Texto" or not a.texto or not a.pontos:
             continue
         alt = (a.altura_texto or 2.5) * k
         larg = LARGURA_LETRA * alt * max(len(linha) for linha in a.texto.splitlines() or [""])
         x, y = a.pontos[0]
-        x1, y1 = max(x1, x + larg), max(y1, y + alt)
+        sen = _m.sin(a.angulo or 0.0)
+        if abs(sen) < 1e-6:
+            x1, y1 = max(x1, x + larg), max(y1, y + alt)
+        elif sen > 1.0 - 1e-6:              # em pé, lido de baixo para cima (as notas em pé do detalhe do FundaCalc)
+            y1 = max(y1, y + larg)
     return (c[0], c[1], x1, y1)
 
 

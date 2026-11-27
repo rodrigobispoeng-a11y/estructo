@@ -677,8 +677,7 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = ESCALA,
             cx = f.caixa(novos)
             # as pernas do U embaixo das da forma no corte (o croqui começa em x = 0 e tem o reto de largura)
             _mover(novos, meio - peca.trechos[1] / 200.0, baixo - cx[3])
-            # Eng. Rodrigo, 27/11/2026: o U de baixo (pernas para cima) colava na chamada do ∩ de cima; dois vãos
-            baixo = f.caixa(novos)[1] - 2 * vao
+            baixo = f.caixa(novos)[1] - vao
     xd = f.caixa()[2] + vao
     # arranque e estribo à direita
     topo = caixa_aa[1]

@@ -358,9 +358,10 @@ def test_corte_esquematico_tipos_novos_no_topo_ficam_reduzidos():
         Pavimento("Cobertura", 24.0, 1.0, "Cobertura")])
     formas = [a.forma for a in geometria(e, 330, 700, None).andares]
     # 09/11/2026: só ático, barrilete e reservatório reduzem; térreo, garagem e subsolo alargam
-    # 26/11/2026 22h46: a faixa é do pavimento de cima; reduzida só no ático, barrilete, reservatório e cobertura
+    # 26/11/2026 22h46: a faixa é do pavimento de cima; reduzida no ático, barrilete, reservatório e cobertura;
+    # 27/11/2026 00h08: e na casa de máquinas
     assert formas == (["fundacao", "normal", "normal"] + ["normal"] * 3
-                      + ["reduzido", "normal", "reduzido", "reduzido", "cobertura"])
+                      + ["reduzido", "reduzido", "reduzido", "reduzido", "cobertura"])
     # 21/11/2026: a cobertura do topo é um andar como os outros (a regra da «só laje final» foi eliminada)
 
 

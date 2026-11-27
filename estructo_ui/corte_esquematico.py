@@ -43,6 +43,8 @@ BASE_MINIMA = 16.0            # px, altura mínima da base (cabe o nome)
 ALTURA_TEXTO = 0.40           # m, altura das maiúsculas no desenho (proporção do corte do TQS: ~1/7 do pé-direito)
 # 26/11/2026 22h46: faixas largas só no térreo, nos subsolos (e em tudo abaixo do térreo) e no sobressolo
 TIPOS_LARGOS_CORTE = ("Subsolo", "Térreo", "Sobressolo")
+# 27/11/2026 00h08: a casa de máquinas também fica estreita (vão central), como o barrilete e o reservatório
+TIPOS_REDUZIDOS_CORTE = (*TIPOS_REDUZIDOS, "Casa de Máquinas")
 
 # Posições horizontais nas unidades do modelo DXF (cm de desenho). Edifício de 450 a 2250, com
 # pilares de 50 e três vãos; topo reduzido ao vão central; base de 0 a 2700.
@@ -116,7 +118,7 @@ def _formas(instancias, tipos: dict[str, str]) -> list[str]:
         t = tipos.get(i.pavimento_id, "Tipo")
         if k == 0 and t == "Fundação":
             formas.append("fundacao")
-        elif t in TIPOS_REDUZIDOS:
+        elif t in TIPOS_REDUZIDOS_CORTE:
             formas.append("reduzido")
         elif t in TIPOS_LARGOS:
             formas.append("largo")
@@ -205,12 +207,12 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
         if k + 1 < n:                                # faixa acima do nível, com a laje do de cima
             de_cima = tipos.get(instancias[k + 1].pavimento_id, "Tipo")
             # a faixa é do pavimento de cima (o pé-direito dele, 26/11/2026 22h46): larga só no térreo e abaixo dele
-            # (subsolos) e no sobressolo; reduzida ao vão central na cobertura, no barrilete, no reservatório e no
-            # ático; nos outros, a largura do tipo
+            # (subsolos) e no sobressolo; reduzida ao vão central na cobertura, no barrilete, na casa de máquinas,
+            # no reservatório e no ático; nos outros, a largura do tipo
             cota_cima = cotas[k + 1]
             if formas[k] == "fundacao":
                 forma = "fundacao"
-            elif de_cima in TIPOS_REDUZIDOS or de_cima == "Cobertura":
+            elif de_cima in TIPOS_REDUZIDOS_CORTE or de_cima == "Cobertura":
                 forma = "reduzido"
             elif de_cima in TIPOS_LARGOS_CORTE or (cota_terreo is not None and cota_cima <= cota_terreo + 1e-9):
                 forma = "largo"

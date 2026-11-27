@@ -933,6 +933,11 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
           avisos SAP-01 a SAP-10 na Central (origem "sapatas")
         - [x] P.6i3d5b Janela "Calcular sapata" (esforços por pilar e caso, resultado só leitura), σadm e Df na tela
         - [x] P.6i3d5c Armadura calculada levada ao editor da sapata (P.6i3c)
+- [ ] P.6j Sapatas especiais (pedido do Eng. Rodrigo de 27/11/2026): um tipo por fatia, do cálculo à emissão
+  - [x] P.6j1 Associada de divisa (pilar na divisa e pilar interno, sem alavanca) e «Centrar a base na resultante»
+    (Bowles 9-3; D-620)
+  - [ ] P.6j2 Associada centrada na resultante sem divisa (cargas muito diferentes)
+  - [ ] P.6j3 Sapata corrida sob pilar-parede ou parede (carga linear)
 - [ ] P.13 (regra do Eng. Rodrigo de 13/11/2026 14h22 Cuiabá, para o app todo) Central de avisos e erros: erro grave
   (consistência: laje sem apoio, viga solta, escada não apoiada) bloqueia o processamento global; erro e aviso vão para
   a Central depois do processamento. Contrato para as frentes em `docs/interface/CENTRAL-AVISOS.md`

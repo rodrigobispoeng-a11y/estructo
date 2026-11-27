@@ -229,18 +229,19 @@ def _faixas_pilares(d: sp.SapataDados, eixo_distribuicao: str) -> list:
     return [(min(q[k] for q in c) * 100, max(q[k] for q in c) * 100) for _, c in d.pilares]
 
 
-def representativa(pos: sp.Posicao, d: sp.SapataDados, folga_cota: float = 0.0) -> int:
+def representativa(pos: sp.Posicao, d: sp.SapataDados, folga_cota: float = 0.0, folga_nome: float = 0.0) -> int:
     """Índice da barra desenhada na planta: a mais perto de meio balanço do lado negativo (positivo na malha superior),
     fora dos pilares com 1 cm de folga (SapataCalc). `folga_cota` (cm): fora também da faixa da cota do pilar (à
     esquerda dele nas barras paralelas a y, acima nas paralelas a x), para a barra não cair sobre a linha de cota
-    (regras de desenho técnico, Eng. Rodrigo, 20/11/2026)."""
+    (regras de desenho técnico, Eng. Rodrigo, 20/11/2026). `folga_nome` (cm): fora também do nome do pilar, escrito
+    abaixo dele na associada (barras paralelas a x; sapatas especiais, fatia 1, 27/11/2026: texto nunca sobre linha)."""
     meia = (d.L if pos.direcao == "x" else d.B) * 50
     alvo = (-0.5 if pos.face == "inferior" else 0.5) * meia
     if pos.pilar is not None:                      # faixa sob pilar: a última barra (SapataCalc)
         alvo = max(pos.coordenadas)
     faixas = _faixas_pilares(d, "y" if pos.direcao == "x" else "x")
     ordem = sorted(range(len(pos.coordenadas)), key=lambda i: abs(pos.coordenadas[i] - alvo))
-    antes, depois = (folga_cota, 0.0) if pos.direcao == "y" else (0.0, folga_cota)
+    antes, depois = (folga_cota, 0.0) if pos.direcao == "y" else (folga_nome, folga_cota)
     return next((i for i in ordem if not any(a - 1.0 - antes < pos.coordenadas[i] < b + 1.0 + depois
                                              for a, b in faixas)), ordem[0])
 
@@ -285,7 +286,8 @@ def _planta(f: _Folha, arm: sp.ArmacaoSapata) -> dict:
     faixas, pilha = {}, {"x": 0, "y": 0}
     for pos in arm.posicoes:
         f.conjunto = pos.nome                      # a barra na planta e a linha até a faixa (23/11/2026)
-        i = representativa(pos, d, 0.0 if arm.compativel_sapatacalc else 1.8 * t * 100)
+        i = representativa(pos, d, 0.0 if arm.compativel_sapatacalc else 1.8 * t * 100,
+                           0.0 if arm.compativel_sapatacalc or len(d.pilares) < 2 else 2.2 * t * 100)
         dd_ = pos.coordenadas[i] / 100
         meia_reta, cb = pos.reta / 200, pos.centro / 100
         if e_porta_estribos(pos):

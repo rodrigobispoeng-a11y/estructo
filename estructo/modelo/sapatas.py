@@ -144,19 +144,21 @@ LADOS_DIVISA = ("Esquerda", "Direita", "Abaixo", "Acima")   # lado da divisa no 
 
 
 def contorno_local(tipo: str, secoes_locais, aba: float | None = None, dimensoes=None,
-                   lado_divisa: str = LADOS_DIVISA[0]) -> list[tuple[float, float]]:
+                   lado_divisa: str = LADOS_DIVISA[0], com_divisa: bool | None = None) -> list[tuple[float, float]]:
     """P.6i2: retângulo da base (local, anti-horário) em volta da envoltória das seções dos pilares (u0..u1, v0..v1).
     - `aba` (m): a base passa a aba da envoltória em todos os lados; na de divisa, menos no lado da divisa, em que a
       face da sapata fica na face do pilar;
     - `dimensoes` (B em x local, L em y local, m): retângulo B × L centrado na envoltória; na de divisa, encostado na
       face do pilar do lado da divisa e centrado na outra direção.
+    `com_divisa` None = só a de divisa encosta na divisa; True também na associada de divisa (sapatas especiais,
+    fatia 1, 27/11/2026: pilar na divisa e pilar interno na mesma base, sem viga alavanca).
     ValueError se a base não cobrir os pilares ou se faltar medida."""
     us = [q[0] for s in secoes_locais for q in s]
     vs = [q[1] for s in secoes_locais for q in s]
     if not us:
         raise ValueError("sem pilares para a sapata")
     u0, u1, v0, v1 = min(us), max(us), min(vs), max(vs)
-    divisa = tipo == "Divisa"
+    divisa = (tipo == "Divisa") if com_divisa is None else bool(com_divisa)
     if divisa and lado_divisa not in LADOS_DIVISA:
         raise ValueError(f"lado da divisa desconhecido ({lado_divisa})")
     if dimensoes is not None:
@@ -180,12 +182,73 @@ def contorno_local(tipo: str, secoes_locais, aba: float | None = None, dimensoes
     return [(a[0], c[0]), (a[1], c[0]), (a[1], c[1]), (a[0], c[1])]
 
 
+def _de_5_em_5(m: float) -> float:
+    import math
+    return math.ceil(round(m / 0.05, 6)) * 0.05
+
+
+def contorno_na_resultante(secoes_locais, cargas, aba: float | None = None, dimensoes=None,
+                           lado_divisa: str | None = None) -> list[tuple[float, float]]:
+    """Sapatas especiais, fatia 1 (27/11/2026): base retangular (local, anti-horário) com o centroide na resultante das
+    cargas verticais dos pilares, para a pressão no solo ficar uniforme (Bowles, Foundation Analysis and Design, 5ª ed.,
+    1996, §9-3, sapata associada retangular). `cargas`: N (kN, > 0 compressão) de cada seção, na mesma ordem.
+    - direção da divisa (`lado_divisa`): a base começa na face do pilar mais próxima da divisa e vai até o simétrico
+      dela em relação à resultante (comprimento = 2 × distância da divisa à resultante); essa medida sai do cálculo, a
+      de `dimensoes` nessa direção é ignorada. Se a base não cobrir os pilares, recusa: caso de viga alavanca;
+    - direção sem divisa: base simétrica em relação à resultante, com a `aba` do pilar mais afastado dela, ou com a
+      medida de `dimensoes` (B em u, L em v), que precisa cobrir os pilares.
+    Medidas calculadas (comprimento pela resultante, largura pela aba) arredondadas para cima de 5 em 5 cm, como as
+    sapatas do escritório (pranchas 004/006); a excentricidade que sobra é de no máximo 2,5 cm e entra na verificação.
+    Hipótese D-620: só N entra na resultante (os momentos na base dos pilares ficam para a verificação das tensões no
+    solo, que o motor do SapataCalc faz com eles)."""
+    secoes = [list(s) for s in secoes_locais]
+    ns = [float(n) for n in cargas]
+    if not secoes or len(ns) != len(secoes):
+        raise ValueError("informe uma carga para cada pilar da sapata")
+    if not all(_finito(n) and n >= 0 for n in ns) or sum(ns) <= 0:
+        raise ValueError("as cargas dos pilares devem ser de compressão, com soma positiva")
+    if lado_divisa is not None and lado_divisa not in LADOS_DIVISA:
+        raise ValueError(f"lado da divisa desconhecido ({lado_divisa})")
+    if dimensoes is None and (aba is None or not (_finito(aba) and aba >= 0)):
+        raise ValueError("a aba da sapata deve ser um número não negativo")
+    centros = [pg.centroide(s) for s in secoes]
+    total = sum(ns)
+    resultante = (sum(n * c[0] for n, c in zip(ns, centros)) / total,
+                  sum(n * c[1] for n, c in zip(ns, centros)) / total)
+    limites = []
+    for eixo, (menor, maior) in enumerate((("Esquerda", "Direita"), ("Abaixo", "Acima"))):
+        vals = [q[eixo] for s in secoes for q in s]
+        lo, hi, r = min(vals), max(vals), resultante[eixo]
+        if lado_divisa in (menor, maior):
+            face = lo if lado_divisa == menor else hi
+            comprimento = _de_5_em_5(2 * abs(r - face))
+            a, b = (face, face + comprimento) if lado_divisa == menor else (face - comprimento, face)
+            if a > lo + 1e-9 or b < hi - 1e-9:
+                raise ValueError("a resultante das cargas fica perto demais da divisa: a base centrada nela não cobre "
+                                 "todos os pilares (use a viga alavanca)")
+        else:
+            meia = max(r - lo, hi - r)
+            if dimensoes is not None:
+                dado = float(dimensoes[eixo])
+                if not _positivo(dado) or dado / 2 < meia - 1e-9:
+                    raise ValueError("a medida dada não cobre os pilares com a base centrada na resultante")
+                meia = dado / 2
+            else:
+                meia = _de_5_em_5(2 * (meia + float(aba))) / 2
+            a, b = r - meia, r + meia
+        limites.append((a, b))
+    (a0, a1), (c0, c1) = limites
+    return [(a0, c0), (a1, c0), (a1, c1), (a0, c1)]
+
+
 def sapata_sob_pilares(edificio, pavimento_id: str, ids_pilares, tipo: str = "Isolada", aba: float | None = 0.40,
                        dimensoes=None, lado_divisa: str = LADOS_DIVISA[0], altura: float = 0.60,
-                       altura_borda: float = 0.25, nome: str = "S1"):
+                       altura_borda: float = 0.25, nome: str = "S1", com_divisa: bool | None = None, cargas=None):
     """P.6i2: sapata sob o pilar (isolada, de divisa) ou os pilares (associada) que nascem na planta. Origem no centro
     das seções e eixo x pelo pilar (um) ou pela direção entre os dois centros mais afastados (vários), como o bloco
-    (`modelo.blocos.centro_dos_pilares`, `angulo_dos_pilares`); base por `contorno_local`. ValueError com o motivo."""
+    (`modelo.blocos.centro_dos_pilares`, `angulo_dos_pilares`); base por `contorno_local`. ValueError com o motivo.
+    `com_divisa`: ver `contorno_local` (associada de divisa). `cargas` (N por pilar, na ordem de `ids_pilares`): base
+    centrada na resultante (`contorno_na_resultante`), com a divisa em `lado_divisa` se `com_divisa`."""
     from estructo.modelo.blocos import angulo_dos_pilares, centro_dos_pilares
     from estructo.modelo.elementos import TIPOS_SAPATA, Sapata
     if tipo not in TIPOS_SAPATA:
@@ -210,7 +273,12 @@ def sapata_sob_pilares(edificio, pavimento_id: str, ids_pilares, tipo: str = "Is
     sapata = Sapata(nome=nome, tipo=tipo, origem=centro_dos_pilares(secoes), angulo=angulo_dos_pilares(pilares, secoes),
                     altura=float(altura), altura_borda=float(altura_borda), pilares=[p.id for p in pilares])
     locais = [[para_local(sapata, q) for q in s] for s in secoes]
-    sapata.contorno = [(float(u), float(v)) for u, v in contorno_local(tipo, locais, aba, dimensoes, lado_divisa)]
+    divisa = (tipo == "Divisa") if com_divisa is None else bool(com_divisa)
+    if cargas is not None:
+        base = contorno_na_resultante(locais, cargas, aba, dimensoes, lado_divisa if divisa else None)
+    else:
+        base = contorno_local(tipo, locais, aba, dimensoes, lado_divisa, com_divisa)
+    sapata.contorno = [(float(u), float(v)) for u, v in base]
     return sapata
 
 
@@ -286,13 +354,16 @@ def parametros_da_sapata(edificio, pavimento_id: str, sapata) -> dict:
     a0, a1, c0, c1 = _caixa(sapata.contorno)
     abas = {"Esquerda": u0 - a0, "Direita": a1 - u1, "Abaixo": v0 - c0, "Acima": c1 - v1}
     lado = LADOS_DIVISA[0]
-    if sapata.tipo == "Divisa":
-        lado = next((k for k in LADOS_DIVISA if abs(abas[k]) < 1e-6), LADOS_DIVISA[0])
-    outras = [v for k, v in abas.items() if not (sapata.tipo == "Divisa" and k == lado)]
+    rentes = [k for k in LADOS_DIVISA if abs(abas[k]) < 1e-6]
+    # associada de divisa (sapatas especiais, fatia 1): um lado só rente à face dos pilares
+    divisa = sapata.tipo == "Divisa" or (sapata.tipo == "Associada" and len(rentes) == 1)
+    if divisa:
+        lado = rentes[0] if rentes else LADOS_DIVISA[0]
+    outras = [v for k, v in abas.items() if not (divisa and k == lado)]
     por_aba = all(abs(v - outras[0]) < 1e-6 for v in outras) and outras[0] >= -1e-9
-    if sapata.tipo == "Divisa" and abs(abas[lado]) >= 1e-6:
+    if divisa and abs(abas[lado]) >= 1e-6:
         por_aba = False
-    return {"tipo": sapata.tipo, "modo": "aba" if por_aba else "dimensoes",
+    return {"tipo": sapata.tipo, "modo": "aba" if por_aba else "dimensoes", "divisa": divisa,
             "aba": round(max(outras[0], 0.0), 9) if por_aba else 0.40,
             "b": round(a1 - a0, 9), "l": round(c1 - c0, 9), "lado_divisa": lado,
             "altura": float(sapata.altura), "altura_borda": float(sapata.altura_borda), "folga": float(sapata.folga)}
@@ -318,11 +389,30 @@ def campos_redimensionados(edificio, pavimento_id: str, sapata, valores: dict) -
     if not (_finito(folga) and folga >= 0):
         raise ValueError("a folga deve ser um número não negativo")
     por_aba = valores.get("modo", "aba") == "aba"
+    com_divisa = True if tipo == "Divisa" else (tipo == "Associada" and bool(valores.get("divisa", False)))
     contorno = contorno_local(tipo, locais, valores.get("aba") if por_aba else None,
                               None if por_aba else (valores["b"], valores["l"]),
-                              valores.get("lado_divisa", LADOS_DIVISA[0]))
+                              valores.get("lado_divisa", LADOS_DIVISA[0]), com_divisa)
     return {"tipo": tipo, "contorno": [(float(u), float(v)) for u, v in contorno], "altura": h1, "altura_borda": h0,
             "folga": folga}
+
+
+def campos_na_resultante(edificio, pavimento_id: str, sapata, cargas: dict) -> dict:
+    """Sapatas especiais, fatia 1 (27/11/2026): «Centrar a base na resultante» da associada. `cargas`: {id do pilar: N
+    (kN)}, as da combinação característica escolhida. A base fica com o centroide na resultante
+    (`contorno_na_resultante`), no sistema local atual: na associada de divisa (lado rente lido por
+    `parametros_da_sapata`), a base continua na divisa e o comprimento sai do cálculo; a outra medida fica a atual.
+    Devolve os campos do comando `alterar`. ValueError com o motivo."""
+    if sapata.tipo != "Associada":
+        raise ValueError("só a sapata associada se centra na resultante das cargas")
+    pilares, locais = secoes_no_sistema_da_sapata(edificio, pavimento_id, sapata)
+    faltam = [p.nome for p in pilares if p.id not in cargas]
+    if faltam:
+        raise ValueError(f"sem a carga de {', '.join(faltam)}")
+    par = parametros_da_sapata(edificio, pavimento_id, sapata)
+    contorno = contorno_na_resultante(locais, [cargas[p.id] for p in pilares], dimensoes=(par["b"], par["l"]),
+                                      lado_divisa=par["lado_divisa"] if par["divisa"] else None)
+    return {"contorno": [(float(u), float(v)) for u, v in contorno]}
 
 
 # --- P.6i3a: forma em 3D e em planta --------------------------------------------------------------------------------

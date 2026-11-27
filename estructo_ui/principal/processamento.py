@@ -1014,10 +1014,29 @@ class ProcessamentoMixin:
                                       coeficientes=coeficientes_do_projeto(self.projeto, e))
         self._janela_calculo_sapata = janela
         janela.calculado.connect(lambda r, s=sapata: self._guardar_calculo_sapata(s, r))
+        janela.base_na_resultante.connect(lambda campos, j=janela: self._centrar_sapata_na_resultante(j, campos))
         if janela.resultado is not None:
             self._guardar_calculo_sapata(sapata, janela.resultado)
         janela.show()
         return janela
+
+    def _centrar_sapata_na_resultante(self, janela, campos: dict) -> bool:
+        """Sapatas especiais, fatia 1 (27/11/2026): a base da associada centrada na resultante pelo comando `alterar`
+        (desfazer); a janela de cálculo recalcula com a sapata nova."""
+        from estructo.modelo import comandos as cm
+        e = self._edificio_de_trabalho()
+        try:
+            dif = cm.alterar(e, janela.sapata.id, **campos)
+        except cm.ComandoRecusado as erro:
+            self.statusBar().showMessage(f"{janela.sapata.nome}: {erro}", 6000)
+            return False
+        if not self._executar_dominio(dif):
+            return False
+        nova = next((s for pav in e.pavimentos for s in getattr(pav, "sapatas", ()) if s.id == janela.sapata.id), None)
+        if nova is not None:
+            janela.trocar_sapata(nova)
+        self.statusBar().showMessage(f"{janela.sapata.nome}: base centrada na resultante das cargas", 6000)
+        return True
 
     def _assinatura_sapata(self, sapata):
         """P.6i3d5c: o que o cálculo da sapata usou do modelo: ela mesma, os materiais efetivos (fck, fyk, cobrimento,

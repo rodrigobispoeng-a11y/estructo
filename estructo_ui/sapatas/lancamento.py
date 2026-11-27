@@ -10,7 +10,8 @@ from __future__ import annotations
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget)
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QVBoxLayout,
+    QWidget)
 
 from estructo.modelo import sapatas as sp
 from estructo.modelo.elementos import TIPOS_SAPATA
@@ -140,6 +141,12 @@ class DialogoSapata(QDialog):
         self.lado.setCurrentIndex(max(self.lado.findData(v.get("lado_divisa", "Esquerda")), 0))
         self.lado.setToolTip("Lado da divisa no eixo do pilar (x local = eixo b do pilar): a face da sapata fica na face "
                              "do pilar")
+        # sapatas especiais, fatia 1 (27/11/2026): associada de divisa (pilar na divisa e pilar interno, sem alavanca)
+        self.na_divisa = QCheckBox("Pilar na divisa")
+        self.na_divisa.setChecked(bool(v.get("divisa", False)))
+        self.na_divisa.setToolTip("Associada de divisa: a face da sapata fica na face do pilar do lado da divisa. "
+                                  "Depois de calcular, «Centrar a base na resultante» acerta o comprimento para a "
+                                  "pressão no solo ficar uniforme")
         self.modo = QComboBox()
         for chave, nome in MODOS:
             self.modo.addItem(nome, chave)
@@ -157,6 +164,7 @@ class DialogoSapata(QDialog):
         self.folga.setToolTip("Da face dos pilares à borda da plataforma do topo, na chanfrada (D-277: 5 cm, o mínimo "
                               "construtivo)")
         form.addRow("Tipo", self.tipo)
+        form.addRow("", self.na_divisa)
         form.addRow("Lado da divisa", self.lado)
         form.addRow("Base", self.modo)
         form.addRow("Aba", self.aba)
@@ -184,6 +192,7 @@ class DialogoSapata(QDialog):
         self.botoes.accepted.connect(self.accept)
         self.botoes.rejected.connect(self.reject)
         col.addWidget(self.botoes)
+        self.na_divisa.toggled.connect(self._atualizar)
         for sinal in (self.tipo.currentIndexChanged, self.lado.currentIndexChanged, self.modo.currentIndexChanged,
                       self.aba.valueChanged, self.b.valueChanged, self.l.valueChanged, self.h1.valueChanged,
                       self.h0.valueChanged, self.folga.valueChanged):
@@ -191,15 +200,17 @@ class DialogoSapata(QDialog):
         self._atualizar()
 
     def _atualizar(self, *_args) -> None:
-        divisa = self.tipo.currentData() == "Divisa"
+        associada = self.tipo.currentData() == "Associada"
+        divisa = self.tipo.currentData() == "Divisa" or (associada and self.na_divisa.isChecked())
         por_aba = self.modo.currentData() == "aba"
+        self.na_divisa.setVisible(associada)
         for campo, ativo in ((self.lado, divisa), (self.aba, por_aba), (self.b, not por_aba), (self.l, not por_aba)):
             campo.setEnabled(ativo)
         v = self.valores()
         motivo = ""
         try:
             contorno = sp.contorno_local(v["tipo"], self.secoes, v["aba"] if por_aba else None,
-                                         None if por_aba else (v["b"], v["l"]), v["lado_divisa"])
+                                         None if por_aba else (v["b"], v["l"]), v["lado_divisa"], divisa)
         except ValueError as erro:
             contorno, motivo = [], str(erro)
         if not motivo and v["altura_borda"] > v["altura"]:
@@ -211,6 +222,7 @@ class DialogoSapata(QDialog):
         """As escolhas da janela (serializáveis), guardadas para o próximo lançamento."""
         return {"tipo": self.tipo.currentData(), "modo": self.modo.currentData(), "aba": self.aba.value(),
                 "b": self.b.value(), "l": self.l.value(), "lado_divisa": self.lado.currentData(),
+                "divisa": self.tipo.currentData() == "Associada" and self.na_divisa.isChecked(),
                 "altura": self.h1.value(), "altura_borda": self.h0.value(), "folga": self.folga.value()}
 
 
@@ -221,7 +233,9 @@ def montar_sapata(valores: dict, edificio, pavimento_id: str, ids_pilares, nome:
                                  aba=valores["aba"] if por_aba else None,
                                  dimensoes=None if por_aba else (valores["b"], valores["l"]),
                                  lado_divisa=valores.get("lado_divisa", "Esquerda"), altura=valores["altura"],
-                                 altura_borda=valores["altura_borda"], nome=nome)
+                                 altura_borda=valores["altura_borda"], nome=nome,
+                                 com_divisa=True if (tipo or valores["tipo"]) == "Divisa" else
+                                 (tipo or valores["tipo"]) == "Associada" and bool(valores.get("divisa", False)))
     sapata.folga = float(valores.get("folga", sapata.folga))                  # P.6i3b (D-277)
     return sapata
 

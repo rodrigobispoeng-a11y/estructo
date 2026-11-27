@@ -74,7 +74,7 @@ def test_todo_comando_pronto_do_ribbon_tem_explicacao_propria(qtbot):
     sem = []
     for id_ in j.ribbon.botoes:
         try:
-            comando = j.registro.obter(id_)
+            j.registro.obter(id_)
         except KeyError:
             continue
         if j.registro.implementado(id_) and not (id_ in DICAS or id_ in extras or id_ in DICAS_BOTOES):

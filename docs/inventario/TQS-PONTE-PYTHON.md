@@ -119,3 +119,11 @@ está invertido: a V22 tem só a leitura do modelo, e o que falta é a criação
 3. V22: gravar direto os arquivos do modelo do TQS. Descartado: formato binário não documentado, risco de corromper.
 
 O pacote de ida (T.11b, JSON em cm/tf) serve aos caminhos 1 e 2.
+
+## 6. Conferência da montagem (T.11d1, 27/11/2026)
+
+«TQS › Conferir a montagem» lê a pasta do edifício montado no TQS (LDF de cada planta, pelo importador do K.7b), gera o
+pacote de ida dele e o do edifício de trabalho e compara os dois (`estructo/tqs/conferir_ida.py`): plantas (pé-direito,
+repetições), pilares (nasce, morre, seção e centro por lance), vigas (b, h, DFS, eixo, carga linear) e lajes
+(espessura, rebaixo, contorno, cargas por área), com 1 mm. A translação comum de uma planta (DXF inserido fora da
+origem) é informada e descontada. Hipóteses em D-680. Só lê a pasta do TQS.

@@ -13,7 +13,11 @@ Ancoragem (9.4.2.5, com ℓb de 9.4.2.4 em `estructo.concreto.ancoragem`):
   da estaca + distância do eixo da estaca à face do bloco na direção do tirante − cobrimento;
 - arranque do pilar: da face superior do bloco até a cota do tirante, h − d' (hipótese conservadora); com o arranque
   vindo do pilar (Q.5d3), φ e aço da barra e As,calc/As,ef = força da treliça / (As da barra · fyd), limitado a 1;
-- suspensão da estaca tracionada: da cabeça da estaca até a face superior do bloco, menos o cobrimento.
+- suspensão da estaca tracionada: da cabeça da estaca até a face superior do bloco, menos o cobrimento;
+- tirante superior (Q.9c1, D-668, hipótese conservadora): em cada ponta, do nó até a face do bloco na direção do
+  tirante, menos o cobrimento (a perna do U da malha superior não entra); aderência pela posição da barra no bloco,
+  h − c − φ/2 acima do fundo (9.3.1: boa só com h < 60 cm e a barra até 30 cm do fundo, ou h ≥ 60 cm e a barra a 30 cm
+  ou mais abaixo do topo; senão má, η2 = 0,7).
 As,calc/As,ef e α entram como parâmetros (α = 1,0 sem gancho; a barra da 22.7.4.1.1 termina em gancho, mas o α = 0,7
 exige cobrimento ≥ 3φ no plano normal ao gancho, que o detalhamento do Q.9 confirma).
 """
@@ -104,9 +108,15 @@ def distancia_ate_face(contorno, p, u) -> float:
     return melhor
 
 
+def boa_aderencia(h: float, z: float) -> bool:
+    """Barra horizontal a z (m) do fundo de uma peça de altura h (m) em boa aderência (NBR 6118:2023, 9.3.1 b)."""
+    return z <= 0.30 + 1e-9 if h < 0.60 - 1e-9 else h - z >= 0.30 - 1e-9
+
+
 def verificar(res: ResultadoBT, bloco: Bloco, phi_tirante: float = 20.0, phi_arranque: float = 20.0,
               phi_estaca: float = 16.0, as_calc_sobre_as_ef: float = 1.0, alfa: float = 1.0,
-              aco: str = "CA-50") -> ResultadoNos:
+              aco: str = "CA-50", phi_superior: float | None = None,
+              superior_calc_sobre_ef: float = 1.0) -> ResultadoNos:
     m = res.modelo
     lim = limites_nos(bloco.fck)
     cls = classes(res)
@@ -132,6 +142,7 @@ def verificar(res: ResultadoBT, bloco: Bloco, phi_tirante: float = 20.0, phi_arr
     ancs, avisos = [], []
     lb = lambda phi: mm_para_m(an.lb_nec(bloco.fck, phi, as_calc_sobre_as_ef, alfa, aco))
     sem_verificar = []
+    ma_aderencia = False
     for r in res.barras:
         if r.barra.tipo not in ACO or r.forca <= TOL:
             continue
@@ -165,7 +176,19 @@ def verificar(res: ResultadoBT, bloco: Bloco, phi_tirante: float = 20.0, phi_arr
                 ancs.append(VerificacaoAncoragem(nome, topo.id, r.forca, topo.bitola, lbn, disp))
             else:
                 ancs.append(VerificacaoAncoragem(nome, topo.id, r.forca, phi_arranque, lb(phi_arranque), disp))
-        elif r.barra.tipo == "superior" or (a.tipo == "arranque" and b.tipo == "arranque"):
+        elif r.barra.tipo == "superior":
+            phi_s = phi_tirante if phi_superior is None else phi_superior
+            boa = boa_aderencia(bloco.altura, bloco.altura - bloco.cobrimento - mm_para_m(phi_s) / 2)
+            ma_aderencia = ma_aderencia or not boa
+            lbn = mm_para_m(an.lb_nec(bloco.fck, phi_s, superior_calc_sobre_ef, 1.0, aco, boa_aderencia=boa))   # sem gancho
+            for no, outro in ((a, b), (b, a)):
+                v = np.array(no.xyz[:2]) - np.array(outro.xyz[:2])
+                if np.linalg.norm(v) < 1e-9:
+                    continue
+                d = distancia_ate_face(bloco.contorno, no.xyz[:2], v / np.linalg.norm(v))
+                disp = max(0.0, d - bloco.cobrimento) if math.isfinite(d) else 0.0
+                ancs.append(VerificacaoAncoragem(nome, no.id, r.forca, phi_s, lbn, disp))
+        elif a.tipo == "arranque" and b.tipo == "arranque":
             sem_verificar.append(nome)
         elif r.barra.tipo == "suspensao":
             no = a if a.tipo == "estaca" else b
@@ -178,8 +201,11 @@ def verificar(res: ResultadoBT, bloco: Bloco, phi_tirante: float = 20.0, phi_arr
         if not c.atende:
             avisos.append(f"{c.barra} em {c.no}: ℓb,nec = {c.lb_nec:.3f} m > disponível {c.lb_disp:.3f} m (9.4.2.5)")
     if sem_verificar:
-        avisos.append(f"ancoragem não verificada aqui ({len(sem_verificar)} barra(s): tirante superior e tirantes entre "
-                      "arranques): fica para o Q.6")
+        avisos.append(f"ancoragem não verificada aqui ({len(sem_verificar)} barra(s): tirantes entre arranques): fica "
+                      "para o Q.6")
+    if ma_aderencia:
+        avisos.append("tirante superior em zona de má aderência (NBR 6118, 9.3.1), η2 = 0,7; ancoragem do nó à face, "
+                      "sem a perna do U (hipótese conservadora, D-668)")
     if any(n.classe == "CTT" and n.tipo == "estaca" for n in saida_nos):
         avisos.append("nó de estaca com dois ou mais tirantes tratado como CTT (fcd2), critério do projeto (D-240)")
     if any(r.barra.tipo == "arranque" and m.nos[r.barra.i].bitola == m.nos[r.barra.j].bitola == 0

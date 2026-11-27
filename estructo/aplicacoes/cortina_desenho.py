@@ -63,6 +63,11 @@ def _bitola(phi: float) -> str:
     return f"{phi:g}".replace(".", ",")
 
 
+def _armadas(d: dict) -> int:
+    """Estacas armadas do trecho: todas, ou só as secundárias na secante (P.6h5; documentos antigos sem o campo: todas)."""
+    return int(d.get("n_armadas") or d["n_estacas"])
+
+
 def nome_trecho(cortina, k: int, n: int) -> str:
     return cortina.nome if n == 1 else f"{cortina.nome}-T{k + 1}"
 
@@ -82,6 +87,9 @@ def dados_do_trecho(cortina, trecho, seg: dict, cota_planta: float) -> dict:
         "cortina_id": cortina.id, "nome": cortina.nome, "trecho": trecho.nome, "tipologia": cortina.tipologia,
         "tipo_estaca": cortina.tipo_estaca, "D": float(c["D"]), "s": float(trecho.s_real), "H": H,
         "n_estacas": int(trecho.n_estacas), "comprimento_trecho": float(trecho.comprimento),
+        # P.6h5: na secante só as secundárias são armadas (o motor, `resumo["n_armadas"]`); as primárias, de Dp, só concreto
+        "n_armadas": int(trecho.analise["resumo"].get("n_armadas") or trecho.n_estacas),
+        "Dp": float(c.get("D_primaria") or c["D"]),
         "topo": topo, "fundo": topo - H, "arrasamento": topo - float(viga["h"]),
         "pe": float(trecho.cota_pe), "ficha": float(trecho.ficha), "comprimento_estaca": float(trecho.comprimento_estaca),
         "na_contido": c.get("na_contido"), "na_escavado": c.get("na_escavado"),
@@ -197,7 +205,7 @@ def documento_estacas(d: dict, nome: str) -> dd.DocumentoDesenho:
                             cobrimento_cm=round(float(a["cobrimento"]) * 100, 6),
                             comprimento_m=float(d["comprimento_estaca"]))
     ra = arm.verificar(res, armadura, par, arm.Cargas())
-    doc = de.documento_de_resultado(res, ra, par, int(d["n_estacas"]), f"{nome} ESTACAS", ESCALA_ESTACA,
+    doc = de.documento_de_resultado(res, ra, par, _armadas(d), f"{nome} ESTACAS", ESCALA_ESTACA,
                                     apoio="VIGA", cota_topo=float(d["arrasamento"]), titulos=False)
     return doc
 
@@ -263,9 +271,16 @@ def documento_corte_e_estacas(d: dict, nome: str) -> dd.DocumentoDesenho:
     cc = fl.caixa_ocupada(corte)
     k = est.escala / 1000.0
     D = d["D"]
-    tipologia = f"{d['tipologia'].upper()} - {d['n_estacas']} ESTACAS ø{sd.texto_cm(D)} C/{sd.texto_cm(d['s'])}"
+    if d["tipologia"] == "Secante":
+        # P.6h5: secundárias (armadas, ø D) e primárias (só concreto, ø Dp), alternadas, secundária nas pontas
+        n_p = int(d["n_estacas"]) - _armadas(d)
+        tipologia = (f"SECANTE - {_armadas(d)} SECUNDÁRIAS ø{sd.texto_cm(D)} + {n_p} PRIMÁRIAS "
+                     f"ø{sd.texto_cm(d.get('Dp', D))} (SEM ARMADURA) C/{sd.texto_cm(d['s'])}")
+        t_est = (f"{nome} ESTACAS SECUNDÁRIAS ø{sd.texto_cm(D)}", f"x{_armadas(d)}", f"(ESCALA 1:{est.escala})")
+    else:
+        tipologia = f"{d['tipologia'].upper()} - {d['n_estacas']} ESTACAS ø{sd.texto_cm(D)} C/{sd.texto_cm(d['s'])}"
+        t_est = (f"{nome} ESTACAS ø{sd.texto_cm(D)}", f"x{d['n_estacas']}", f"(ESCALA 1:{est.escala})")
     t_corte = (f"{nome} CORTE TÍPICO", f"(ESCALA 1:{ESCALA_CORTE})", tipologia)
-    t_est = (f"{nome} ESTACAS ø{sd.texto_cm(D)}", f"x{d['n_estacas']}", f"(ESCALA 1:{est.escala})")
     # o corte à esquerda do detalhe, afastado o bastante para o título dele não chegar no das estacas
     dx = ce[0] - ENTRE_VISTAS_MM * k - max(cc[2], cc[0] + _largura_titulo(est.escala, *t_corte))
     sd._transladar(corte.objetos, dx, dy)

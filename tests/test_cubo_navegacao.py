@@ -70,10 +70,14 @@ def test_imagem_transparente_fora_e_brilho_amarelo_no_destaque(qtbot):
 @pytest.fixture
 def janela_vtk(qtbot):
     pytest.importorskip("vtkmodules.vtkRenderingOpenGL2")
-    from vtkmodules.vtkRenderingCore import vtkRenderer, vtkRenderWindow
-    from vtkmodules.vtkRenderingUI import vtkGenericRenderWindowInteractor
     from vtkmodules.vtkFiltersSources import vtkCubeSource
-    from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+    from vtkmodules.vtkRenderingCore import (
+        vtkActor,
+        vtkPolyDataMapper,
+        vtkRenderer,
+        vtkRenderWindow,
+    )
+    from vtkmodules.vtkRenderingUI import vtkGenericRenderWindowInteractor
     j = vtkRenderWindow()
     j.SetOffScreenRendering(1)
     j.SetSize(400, 300)
@@ -111,7 +115,7 @@ def test_transparencia_e_canto_superior_direito(janela_vtk):
 
 
 def test_clique_na_face_e_na_quina_orienta_e_nao_chega_a_janela(janela_vtk):
-    j, ren, it, cubo = janela_vtk
+    _j, ren, it, cubo = janela_vtk
     chegou = []
     it.AddObserver("LeftButtonPressEvent", lambda *_: chegou.append(1), 0.0)
     cubo.orientar((0.0, -1.0, 0.0))

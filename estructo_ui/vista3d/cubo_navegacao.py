@@ -219,9 +219,17 @@ class DesenhoCubo:
     def imagem(self, base, destaque: tuple | None = None, escala_px: float = 1.0):
         """QImage ARGB (fundo transparente) do cubo, dos botões e dos eixos; `destaque` = alvo sob o mouse."""
         from PySide6.QtCore import QPointF, QRectF, Qt
-        from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPolygonF, QTransform
+        from PySide6.QtGui import (
+            QColor,
+            QFont,
+            QImage,
+            QPainter,
+            QPen,
+            QPolygonF,
+            QTransform,
+        )
 
-        lado = max(8, int(round(self.lado * escala_px)))
+        lado = max(8, round(self.lado * escala_px))
         img = QImage(lado, lado, QImage.Format.Format_ARGB32_Premultiplied)
         img.fill(Qt.GlobalColor.transparent)
         pt = QPainter(img)
@@ -355,6 +363,7 @@ class CuboNavegacao:
     def __init__(self, janela, ren_principal, interator=None, *, rotulos: dict | None = None, orientar=None,
                  projecao=None, enquadrar=None, depois=None, widget=None) -> None:
         from vtkmodules.vtkRenderingCore import vtkActor2D, vtkImageMapper, vtkRenderer
+
         from estructo.criterios import valor_efetivo
 
         norma = "NBR 6118:2023 + Emenda 2026"
@@ -394,13 +403,13 @@ class CuboNavegacao:
         return 1.0
 
     def lado_px(self) -> int:
-        return max(8, int(round(self.desenho.lado * self.escala_px())))
+        return max(8, round(self.desenho.lado * self.escala_px()))
 
     def quadro(self) -> tuple[int, int, int]:
         """(x0, y0 de baixo, lado) do quadro do cubo em pixels do VTK: canto superior direito, margem de 4 px."""
         w, h = (max(1, v) for v in self.janela.GetSize())
         s = self.lado_px()
-        m = int(round(4 * self.escala_px()))
+        m = round(4 * self.escala_px())
         return w - s - m, h - s - m, s
 
     def base(self):

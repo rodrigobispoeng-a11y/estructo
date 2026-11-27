@@ -225,3 +225,61 @@ def test_estribos_da_viga_saem_com_uso_estribo_sem_aviso_falso_de_pino():
     assert estribos and {o.ferro.uso for o in estribos} == {"estribo"}
     ids = {o.id for o in estribos}
     assert [a for a in rf.conferir(doc) if a.codigo == "BARRA" and ids & set(a.ids)] == []
+
+
+# --- item 2: barra de posição repetida editada vira posição nova ------------------------------------------------------
+def _v2_com_n1_nas_duas_pontas():
+    """A V2 da viga contínua com balanço (`test_fatia_viga_continua`): o N1 (2 ø, C=185, dobra de 23 cm) aparece nas
+    duas pontas, em x de −0,07 a 1,54 m e de 4,46 a 6,07 m, cada um com a chamada «N1» centrada no corpo."""
+    import re
+    from estructo.aplicacoes import detalhar as dtl
+    from estructo.desenho import ferro_desenho as fdz
+    from test_fatia_viga_continua import caso
+    proj, ed, *_ = caso()
+    docs, _ = dtl.gerar(proj, ed, ("vigas",))
+    doc = next(d for d in docs if d.nome == "V2")
+    n1 = sorted((o for o in doc.objetos if o.ferro is not None and o.ferro.marca == 1 and not fdz.e_estribo(o.ferro)),
+                key=lambda o: o.ferro.pontos[0][0])
+    assert len(n1) == 2 and {fdz.comprimento_cm(o.ferro) for o in n1} == {185}
+    textos = lambda d, n: sorted(round(o.anotacao.pontos[0][0], 3) for o in d.objetos       # noqa: E731
+                                 if o.anotacao is not None and o.anotacao.tipo == "Texto"
+                                 and re.fullmatch(rf"N{n}", o.anotacao.texto or ""))
+    return doc, n1, textos
+
+
+def test_encurtar_um_n1_das_duas_pontas_vira_posicao_nova():
+    """Encurtar o N1 da esquerda 20 cm (ponta do corpo de 1,544 para 1,344 m): ele vira N7 (a maior N do detalhe é 6),
+    C = 185 − 20 = 165, com a chamada «N7»; o N1 da direita fica N1, C=185. A relação tem as duas linhas (antes só
+    N1 com o C da maior)."""
+    from estructo.desenho import ferro_desenho as fdz
+    from estructo.desenho import relacao_ferros as rf
+    doc, (esq, dir_), textos = _v2_com_n1_nas_duas_pontas()
+    assert max(o.ferro.marca for o in doc.objetos if o.ferro is not None) == 6
+    x0 = textos(doc, 1)
+    ponta = esq.ferro.pontos[-1]
+    dif = mp.mover_ponta(doc, esq.id, ponta, (ponta[0] - 0.20, ponta[1]))
+    cd.aplicar(doc, dif)
+    f_esq = next(o for o in doc.objetos if o.id == esq.id).ferro
+    f_dir = next(o for o in doc.objetos if o.id == dir_.id).ferro
+    assert (f_esq.marca, fdz.comprimento_cm(f_esq)) == (7, 165)
+    assert (f_dir.marca, fdz.comprimento_cm(f_dir)) == (1, 185)
+    assert next(o for o in doc.objetos if o.id == esq.id).conjunto == "N7"
+    assert textos(doc, 1) == [x0[1]] and len(textos(doc, 7)) == 1
+    linhas = {p.marca: p for p in rf.posicoes(doc)}
+    assert linhas[1].comprimento_cm == 185 and linhas[7].comprimento_cm == 165
+    assert "posição nova: N1 → N7" in dif.descricao
+    cd.reverter(doc, dif)                                        # desfazer volta ao N1
+    assert next(o for o in doc.objetos if o.id == esq.id).ferro.marca == 1 and textos(doc, 1) == x0
+
+
+def test_posicao_unica_ou_editada_junto_mantem_a_marca():
+    """A marca fica quando a forma não muda (só a quantidade) e quando não sobra outra barra igual com a mesma N (o
+    segundo N1 encurtado depois do primeiro, que já virou N7: o da direita é o único N1 e continua N1)."""
+    doc, (esq, dir_), _textos = _v2_com_n1_nas_duas_pontas()
+    dif = cd.editar_ferro(doc, esq.id, quantidade=3)
+    assert {e.depois.ferro.marca for e in dif.alterados if e.depois.ferro is not None} == {1}
+    for o in (esq, dir_):
+        ponta = next(x for x in doc.objetos if x.id == o.id).ferro.pontos[-1 if o is esq else 0]
+        passo = -0.20 if o is esq else 0.20
+        cd.aplicar(doc, mp.mover_ponta(doc, o.id, ponta, (ponta[0] + passo, ponta[1])))
+    assert [next(x for x in doc.objetos if x.id == o.id).ferro.marca for o in (esq, dir_)] == [7, 1]

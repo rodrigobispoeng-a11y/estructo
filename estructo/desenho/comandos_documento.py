@@ -1944,10 +1944,88 @@ def _com_vinculo(doc: dd.DocumentoDesenho, dif: DiferencaDocumento) -> Diferenca
     return dataclasses.replace(dif, alterados=tuple(dif.alterados) + tuple(extras))
 
 
+def _posicao_nova_se_repetida(doc: dd.DocumentoDesenho, dif: DiferencaDocumento) -> DiferencaDocumento:
+    """Revisão do editor (decisão do Eng. Rodrigo, 27/11/2026: «vira posição nova»): a barra editada de uma posição
+    repetida (o N1 das duas pontas da viga, o N4 de cada lance) que muda de forma, bitola, aço ou comprimento fica com
+    a próxima N livre; as outras barras da posição ficam como estavam. Antes a edição mantinha a marca e a tabela
+    juntava as duas com o C da maior (V2: C=102 desenhado, 162 na tabela). Vale para barra longitudinal; o estribo, o
+    croqui e as faixas dele são uma peça só. A chamada (palavras centradas no trecho mais longo) e o conjunto da
+    barra vão para a posição nova; o ferro vinculado (vista e cópia cotada) vai junto, com a mesma N."""
+    from estructo.desenho import ferro_desenho as fdz
+    entradas = {e.id: e for e in dif.alterados}
+    candidatos = [e for e in dif.alterados
+                  if e.antes is not None and e.depois is not None and e.antes.ferro is not None
+                  and e.depois.ferro is not None and e.antes.ferro.marca
+                  and e.depois.ferro.marca == e.antes.ferro.marca
+                  and not fdz.e_estribo(e.antes.ferro) and not fdz.e_estribo(e.depois.ferro)]
+    if not candidatos:
+        return dif
+    chaves: dict = {}
+
+    def chave(o):
+        if o.id not in chaves:
+            try:
+                chaves[o.id] = _chave_do_ferro(o.ferro)
+            except ValueError:
+                chaves[o.id] = None
+        return chaves[o.id]
+    proxima = max((int(o.ferro.marca or 0) for o in doc.objetos if o.ferro is not None), default=0) + 1
+    novas: dict = {}
+    trocados = []
+    for e in candidatos:
+        m = int(e.antes.ferro.marca)
+        ka = chave(e.antes)
+        if ka is None or _chave_do_ferro(e.depois.ferro) == ka:
+            continue
+        iguais = [o for o in doc.objetos if o.ferro is not None and o.id not in entradas and o.ferro.marca == m
+                  and not fdz.e_estribo(o.ferro) and chave(o) == ka]
+        if not iguais:
+            continue
+        n = novas.setdefault(m, proxima + len(novas))
+        trocados.append((e, m, n))
+    if not trocados:
+        return dif
+    por_id = {o.id: o for o in doc.objetos}
+    extras = {}
+
+    def renumerar(obj, m, n):
+        if obj.ferro is not None:
+            obj.ferro.marca = n
+        ch = chaves_do_conjunto(obj)
+        if f"N{m}" in ch:
+            obj.conjunto = chave_conjunto(*[f"N{n}" if k == f"N{m}" else k
+                                            for k in (obj.conjunto or "").split(SEPARADOR_CONJUNTO)])
+        if obj.anotacao is not None and obj.anotacao.texto:
+            obj.anotacao.texto = re.sub(rf"\bN{m}\b", f"N{n}", obj.anotacao.texto)
+    for e, m, n in trocados:
+        renumerar(e.depois, m, n)
+        pts = [tuple(map(float, q)) for q in e.antes.ferro.pontos]
+        if len(pts) < 2:
+            continue
+        i = _trecho_mais_longo(pts)
+        a, b = pts[i], pts[i + 1]
+        la = math.dist(a, b)
+        if la < 1e-9:
+            continue
+        u = ((b[0] - a[0]) / la, (b[1] - a[1]) / la)
+        meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        # só para achar as palavras da chamada da barra (o deslocamento de teste não vale)
+        for t in _textos_centrados(doc, meio, (meio[0] + 1.0, meio[1]), u, e.id):
+            if t.id in entradas:
+                renumerar(entradas[t.id].depois, m, n)
+            elif t.id not in extras:
+                depois = copy.deepcopy(por_id[t.id])
+                renumerar(depois, m, n)
+                extras[t.id] = EntradaDocumento(t.id, antes=copy.deepcopy(por_id[t.id]), depois=depois)
+    texto = ", ".join(f"N{m} → N{n}" for m, n in novas.items())
+    return dataclasses.replace(dif, descricao=f"{dif.descricao} (posição nova: {texto})",
+                               alterados=tuple(dif.alterados) + tuple(extras.values()))
+
+
 def mover_vertice(doc, *args, **kwargs) -> DiferencaDocumento:
     """`_mover_vertice_so` e o ferro vinculado junto (`_com_vinculo`)."""
     try:
-        return _com_vinculo(doc, _mover_vertice_so(doc, *args, **kwargs))
+        return _posicao_nova_se_repetida(doc, _com_vinculo(doc, _mover_vertice_so(doc, *args, **kwargs)))
     except ValueError as erro:                       # ComandoRecusado é um ValueError
         # revisão de 27/11/2026: a ponta levada ao próprio vértice vizinho (snap no fim da dobra) deixava o trecho sem
         # comprimento e o erro do Python escapava da ferramenta; é uma recusa como as outras, em palavras simples
@@ -1964,7 +2042,7 @@ mover_vertice.__doc__ = (_mover_vertice_so.__doc__ or "") + "\n\n    O ferro vin
 
 def editar_ferro(doc, *args, **kwargs) -> DiferencaDocumento:
     """`_editar_ferro_so` e o ferro vinculado junto (`_com_vinculo`)."""
-    return _com_vinculo(doc, _editar_ferro_so(doc, *args, **kwargs))
+    return _posicao_nova_se_repetida(doc, _com_vinculo(doc, _editar_ferro_so(doc, *args, **kwargs)))
 
 
 editar_ferro.__doc__ = (_editar_ferro_so.__doc__ or "") + "\n\n    O ferro vinculado (vista na elevação ou cópia cotada) acompanha."
@@ -1972,7 +2050,7 @@ editar_ferro.__doc__ = (_editar_ferro_so.__doc__ or "") + "\n\n    O ferro vincu
 
 def editar_forma_ferro(doc, *args, **kwargs) -> DiferencaDocumento:
     """`_editar_forma_ferro_so` e o ferro vinculado junto (`_com_vinculo`)."""
-    return _com_vinculo(doc, _editar_forma_ferro_so(doc, *args, **kwargs))
+    return _posicao_nova_se_repetida(doc, _com_vinculo(doc, _editar_forma_ferro_so(doc, *args, **kwargs)))
 
 
 editar_forma_ferro.__doc__ = (_editar_forma_ferro_so.__doc__ or "") + "\n\n    O ferro vinculado (vista na elevação ou cópia cotada) acompanha."
@@ -2067,7 +2145,8 @@ def editar_ferros(doc: dd.DocumentoDesenho, ids: Iterable[str], bitola: float | 
         if motivos:
             raise ComandoRecusado(motivos[0])
         return DiferencaDocumento("Editar ferros", doc.id)
-    return DiferencaDocumento(f"Editar {len(ferros)} ferros", doc.id, alterados=tuple(alterados.values()))
+    return _posicao_nova_se_repetida(doc, DiferencaDocumento(f"Editar {len(ferros)} ferros", doc.id,
+                                                             alterados=tuple(alterados.values())))
 
 
 # --- faixa vazia e «Adicionar à faixa» (pedido do Eng. Rodrigo, 23/11/2026 12h35–12h36) --------------------------------

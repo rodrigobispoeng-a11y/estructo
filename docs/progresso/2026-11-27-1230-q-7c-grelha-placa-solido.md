@@ -1,4 +1,4 @@
-# 27/11/2026 — Q.7c: grelha e placa × sólido no bloco flexível; casos novos para outros programas
+## 27/11/2026 — Q.7c: grelha e placa × sólido no bloco flexível; casos novos para outros programas
 
 ## O que mudou
 - `comparacao.quadro_flexivel`: as reações da grelha (R3) e da placa (R4) sobre molas, com a convergência de malha do

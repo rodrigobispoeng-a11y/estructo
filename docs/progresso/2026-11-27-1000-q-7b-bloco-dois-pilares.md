@@ -1,4 +1,4 @@
-# 27/11/2026 — Q.7b: bloco flexível sob vários pilares, do pórtico à emissão
+## 27/11/2026 — Q.7b: bloco flexível sob vários pilares, do pórtico à emissão
 
 ## O que mudou
 - Sólido mais rápido: o gradiente conjugado ganhou um pré-condicionador em dois níveis. O nível grosso usa os modos

@@ -607,32 +607,22 @@ def test_corte_esquematico_exporta_dxf(qtbot, tmp_path):
     assert len(msp.query("HATCH")) >= 1 and len(msp.query("LWPOLYLINE")) > 10
 
 
-def test_corte_esquematico_texto_com_altura_constante_na_tela(qtbot):
-    """Pedido de 26/11/2026 23h01: com zoom, o desenho cresce e o texto fica com a mesma altura na tela. A fonte no
-    desenho é a da tela dividida pelo zoom: × 4 de zoom → 1/4 do tamanho, e o produto tamanho × zoom não muda."""
-    from PySide6.QtGui import QFont
+def test_corte_esquematico_texto_cresce_com_o_zoom(qtbot, monkeypatch):
+    """26/11/2026 23h04: o texto é do desenho, como no CAD. Com zoom na tela, o corte é pintado com a mesma fonte do
+    desenho sem zoom (escala do texto 1) e a transformação da tela amplia tudo junto, texto inclusive."""
+    import estructo_ui.corte_esquematico as ce
+    chamadas = []
+    original = ce.desenhar
 
-    from estructo_ui.corte_esquematico import _PintorDxf, desenhar, geometria
-
-    class Registro(_PintorDxf):
-        def __init__(self):
-            super().__init__(None, lambda q: (q.x(), q.y()), 1.0)
-            self.tamanhos = []
-
-        def setFont(self, fonte):  # noqa: N802
-            super().setFont(fonte)
-            self.tamanhos.append(fonte.pointSizeF())
-
-        def __getattribute__(self, nome):
-            if nome in ("drawLine", "drawRect", "drawPath", "fillRect", "fillPath", "drawText"):
-                return lambda *a, **k: None
-            return super().__getattribute__(nome)
-
-    g = geometria(_torre(), 520.0, 700.0, None)
-    fonte = QFont()
-    fonte.setPointSizeF(9.0)
-    um, quatro = Registro(), Registro()
-    desenhar(um, g, fonte, 520.0, 1.0)
-    desenhar(quatro, g, fonte, 520.0, 4.0)
-    assert um.tamanhos == pytest.approx([10.5, 7.5])            # título 9 − 1,5 + 3 e texto 9 − 1,5
-    assert [t * 4.0 for t in quatro.tamanhos] == pytest.approx(um.tamanhos)
+    def registrar(p, g, fonte, largura, zoom=1.0):
+        chamadas.append((zoom, p.transform().m11()))
+        original(p, g, fonte, largura, zoom)
+    monkeypatch.setattr(ce, "desenhar", registrar)
+    w = ce.CorteEsquematico()
+    qtbot.addWidget(w)
+    w.resize(520, 700)
+    w.mostrar(_torre(), None)
+    w.grab()
+    w.aproximar(3.0, w.rect().center().toPointF())
+    w.grab()
+    assert chamadas[0] == (1.0, 1.0) and chamadas[-1] == (1.0, 3.0)

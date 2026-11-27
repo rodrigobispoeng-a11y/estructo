@@ -385,7 +385,7 @@ class CorteEsquematico(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.fillRect(self.rect(), QColor(CORES.fundo_vista))
         p.setTransform(self.transformacao())
-        desenhar(p, self.geometria(), self.font(), self.width(), self.zoom)
+        desenhar(p, self.geometria(), self.font(), self.width())     # texto fixo no desenho: cresce com o zoom
         p.end()
 
 
@@ -421,8 +421,9 @@ class CorteEsquematico(QWidget):
 
 
 def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float, zoom: float = 1.0) -> None:
-    """O corte inteiro com o pintor `p` (a tela ou o `_PintorDxf`). Com zoom, o desenho cresce e o texto (e o símbolo
-    de nível, que segue a altura do texto) fica com a mesma altura na tela, como no CAD (pedido de 26/11/2026 23h01)."""
+    """O corte inteiro com o pintor `p` (a tela ou o `_PintorDxf`). O texto é do desenho, como no CAD: com o zoom da
+    tela ele cresce junto com o corte (26/11/2026 23h04). `zoom` ≠ 1 só para desenhar o texto com altura fixa na tela
+    (a tela não usa)."""
     if True:
         fonte = QFont(fonte_base)
         tamanho = max(fonte.pointSizeF() - 1.5, 6.5)

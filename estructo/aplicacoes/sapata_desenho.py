@@ -502,6 +502,17 @@ def corte_xy(d: sp.SapataDados) -> tuple:
     return ((y0 + y1) / 2, (x0 + x1) / 2)
 
 
+def corte_no_meio(d: sp.SapataDados) -> float | None:
+    """x (m) do corte transversal no meio do vão da associada (pedido do Eng. Rodrigo, 27/11/2026: «dois cortes: um
+    no pilar e outro no meio»): o meio do vão livre entre as faces dos dois primeiros pilares em x. None com um pilar
+    só ou sem vão livre entre eles."""
+    if len(d.pilares) < 2:
+        return None
+    caixas = sorted((_caixa(c) for _, c in d.pilares), key=lambda q: (q[0] + q[1]) / 2)
+    a, b = caixas[0][1], caixas[1][0]
+    return (a + b) / 2 if b - a > 1e-6 else None
+
+
 def intervalo_corte(contorno, eixo: str, v: float) -> tuple | None:
     """Trecho (u0, u1) do pilar cortado pela reta do corte: eixo "x" corta em y = v (u = x); "y", em x = v (u = y)."""
     us = []
@@ -681,8 +692,10 @@ def _marcas_corte(f: _Folha, d: sp.SapataDados, caixa: tuple, letras: tuple = ("
     if not d.compativel_sapatacalc:
         for p, u in (((x0, yc), (-1.0, 0.0)), ((x1, yc), (1.0, 0.0))):
             simbolo_corte(f, p, u, (0.0, 1.0), letras[0])           # A-A: olha para +y
-        for p, u in (((xc, y0), (0.0, -1.0)), ((xc, y1), (0.0, 1.0))):
-            simbolo_corte(f, p, u, (-1.0, 0.0), letras[1])          # B-B: olha para −x
+        transversais = [(xc, letras[1])] + ([(corte_no_meio(d), letras[2])] if len(letras) > 2 else [])
+        for xv, letra in transversais:
+            for p, u in (((xv, y0), (0.0, -1.0)), ((xv, y1), (0.0, 1.0))):
+                simbolo_corte(f, p, u, (-1.0, 0.0), letra)          # B-B (e C-C no meio): olha para −x
         return
     L, k = 1.6 * t, 0.8 * t
     for xa, xb, xe in ((x0 - L, x0, x0 - L), (x1, x1 + L, x1 + L)):
@@ -695,13 +708,13 @@ def _marcas_corte(f: _Folha, d: sp.SapataDados, caixa: tuple, letras: tuple = ("
         f.texto(N_CORTE, letras[1], (xc + k + 0.3 * t, ye), altura_mm=LETRA_CORTE_MM, alinhar="esquerda")
 
 
-def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
+def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float, plano: float | None = None) -> list:
     """O corte em coordenadas locais (u ao longo do corte, z para cima, base da sapata em z = 0). Devolve os objetos
-    criados, para o arranjo levá-los ao lugar."""
+    criados, para o arranjo levá-los ao lugar. `plano`: a posição do corte (m; padrão, pelo pilar, `corte_xy`)."""
     d, t = arm.dados, f.t
     n0 = len(f.objetos)
     yc, xc = corte_xy(d)
-    v = yc if eixo == "x" else xc
+    v = (yc if eixo == "x" else xc) if plano is None else plano
     S = d.B if eixo == "x" else d.L
     x0, x1, y0, y1 = plataforma(d) if d.h0 is not None else (-d.B / 2, d.B / 2, -d.L / 2, d.L / 2)
     p0, p1 = (x0, x1) if eixo == "x" else (y0, y1)
@@ -758,7 +771,14 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float) -> list:
             vistos, us = vista_alem(cn, eixo, v)
             for u0, u1 in _menos(vistos, trechos):
                 vistas.append((u0, u1))
-                f.prim(N_PILAR_CORTE, "Linha", [(u0, topo), (u1, topo)])
+                if not trechos:
+                    # pilar só em vista (corte C-C no meio do vão, 27/11/2026): o toco com a linha de interrupção
+                    m = u1 - u0
+                    f.prim(N_PILAR_CORTE, "Polilinha", [
+                        (u0 - 0.15 * m, topo), (u0 + 0.4 * m, topo), (u0 + 0.47 * m, topo + 0.6 * t),
+                        (u0 + 0.53 * m, topo - 0.6 * t), (u0 + 0.6 * m, topo), (u1 + 0.15 * m, topo)])
+                else:
+                    f.prim(N_PILAR_CORTE, "Linha", [(u0, topo), (u1, topo)])
                 for u in us:
                     if u0 - 1e-9 <= u <= u1 + 1e-9 and not any(abs(u - a) < 1e-9 or abs(u - b) < 1e-9
                                                                 for a, b in trechos):
@@ -997,16 +1017,22 @@ def documento(arm: sp.ArmacaoSapata, escala: int | None = None, magro: float = M
     vao = VAO * t
     faixas = _planta(f, arm)
     _cotas_planta(f, d, arm.compativel_sapatacalc)
-    _marcas_corte(f, d, f.caixa(), letras)
+    meio = None if arm.compativel_sapatacalc else corte_no_meio(d)
+    if meio is not None and len(letras) < 3:
+        letras = (*letras, chr(ord(letras[1]) + 1))
+    _marcas_corte(f, d, f.caixa(), letras if meio is not None else letras[:2])
     planta = f.caixa()
 
-    # CORTE B-B girado à direita da planta; u = y fica alinhado com a planta
-    bb = _corte(f, arm, "y", magro)
-    _girar_90(bb)
-    cx = f.caixa(bb)
-    _transladar(bb, planta[2] + vao - cx[0], 0.0)
-    _titulo_corte(f, bb, f"CORTE {letras[1]}-{letras[1]}")
-    direita = f.caixa()[2]
+    # CORTE B-B girado à direita da planta; u = y fica alinhado com a planta. Na associada, o C-C no meio do vão ao
+    # lado (pedido do Eng. Rodrigo, 27/11/2026)
+    direita = planta[2]
+    for plano, letra in [(None, letras[1])] + ([(meio, letras[2])] if meio is not None else []):
+        bb = _corte(f, arm, "y", magro, plano)
+        _girar_90(bb)
+        cx = f.caixa(bb)
+        _transladar(bb, direita + vao - cx[0], 0.0)
+        _titulo_corte(f, bb, f"CORTE {letra}-{letra}")
+        direita = f.caixa()[2]
     for pos in _por_direcao(arm, "y"):
         n0 = len(f.objetos)
         with f.no_conjunto(pos.nome):

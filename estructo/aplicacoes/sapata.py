@@ -518,6 +518,33 @@ def porta_estribos(d: SapataDados) -> Malha | None:
                  vao=(-d.L / 2, d.L / 2))
 
 
+def superior_construtiva(d: SapataDados) -> tuple[str, Malha] | None:
+    """Pedido do Eng. Rodrigo (27/11/2026, sapatas especiais): com armadura superior de cálculo numa direção só, a outra
+    direção do topo recebe armadura construtiva (secundária), para fechar a malha superior. Regra da armadura
+    secundária de flexão (NBR 6118:2023, Tabela 19.1, a mesma do SapataCalc na distribuição da sapata de divisa,
+    `sapatacalc.alavanca`): As/m ≥ 20 % da principal por metro, ≥ 0,9 cm²/m e ≥ 0,5·ρmín·h; espaçamento ≤ 33 cm
+    (20.1). Bitola: a da superior de cálculo (hipótese D-621). Barras de cobrimento a cobrimento, distribuídas na
+    largura inteira. None sem superior de cálculo, com as duas direções ou na trapezoidal (topo inclinado)."""
+    from estructo.fundacoes.sapatas.sapatacalc import rules
+    sup = [k for k in ("superior_x", "superior_y") if k in d.malhas]
+    if len(sup) != 1 or d.h0 is not None:
+        return None
+    principal = d.malhas[sup[0]]
+    if principal.trecho is not None or principal.vao is not None:
+        return None
+    eixo = sup[0][-1]
+    outra = "y" if eixo == "x" else "x"
+    largura_principal = d.L if eixo == "x" else d.B          # barras paralelas a x distribuídas ao longo de y
+    largura = d.B if outra == "y" else d.L                    # as construtivas, paralelas a `outra`, ao longo dela
+    ab = rules.area_barra(principal.phi)
+    fyk = 600.0 if str(d.aco).startswith("60") else 500.0
+    rho_min = rules.rho_min_material(float(d.fck or 20.0), fyk, 1.4, 1.15)
+    as_m = max(principal.n * ab / largura_principal / 5, 0.9e-4, 0.5 * rho_min * d.h)
+    util = largura - 2 * d.cobrimento - principal.phi / 1000
+    n = max(2, math.ceil(as_m * largura / ab - 1e-9), math.ceil(util / 0.33 - 1e-9) + 1)
+    return f"superior_{outra}", Malha(phi=float(principal.phi), n=n, s=util / (n - 1))
+
+
 def detalhar(d: SapataDados, compativel_sapatacalc: bool | None = None) -> ArmacaoSapata:
     """Posições e estribos da sapata. D-382 (recomendações adotadas em 15/11/2026, aguardam o Eng. Rodrigo):
     - a perna que vai até o cobrimento é arredondada para baixo (o SapataCalc arredonda para cima e a ponta come até
@@ -537,6 +564,9 @@ def detalhar(d: SapataDados, compativel_sapatacalc: bool | None = None) -> Armac
     porta = None if compativel_sapatacalc or d.h0 is not None else porta_estribos(d)
     if porta is not None:
         d = replace(d, malhas={**d.malhas, "superior_y": porta})
+    construtiva = None if compativel_sapatacalc else superior_construtiva(d)
+    if construtiva is not None:
+        d = replace(d, malhas={**d.malhas, construtiva[0]: construtiva[1]})
     B, L, cob = d.B * 100, d.L * 100, d.cobrimento * 100
     trap = d.h0 is not None
     hb = (d.h0 if trap else d.h) * 100
@@ -608,6 +638,9 @@ def detalhar(d: SapataDados, compativel_sapatacalc: bool | None = None) -> Armac
             pos.origem = "Porta-estribos (construtiva, D-427): uma barra no topo em cada linha de ramos dos estribos"
             avisos.append(f"{pos.nome}: porta-estribos construtivos no topo, nos cantos de cima dos estribos (D-427, "
                           "decidida pelo Eng. Rodrigo em 20/11/2026).")
+        if construtiva is not None and chave == construtiva[0]:
+            pos.origem = ("Construtiva (armadura secundária, NBR 6118 Tabela 19.1: ≥ 20 % da principal, ≥ 0,9 cm²/m, "
+                          "≥ 0,5·ρmín·h; s ≤ 33 cm; D-621)")
         posicoes.append(pos)
         if pos.comprimento > BARRA_COMERCIAL + 1e-6:
             avisos.append(f"{pos.nome}: C = {pos.comprimento} cm passa da barra comercial de 12 m; emendas por "

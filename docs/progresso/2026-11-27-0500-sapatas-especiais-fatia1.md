@@ -14,3 +14,10 @@
   q9g4, divisa sem alavanca). Suíte completa só depois do ok do Rodrigo.
 - Pendências: D-620 (hipóteses); fatias 2 (associada na resultante sem divisa, já coberta pelo mesmo botão; falta a
   captura) e 3 (sapata corrida).
+
+## Ajustes pedidos pelo Eng. Rodrigo (27/11/2026, 0h03–0h04 Cuiabá)
+- Armadura construtiva na face superior (N4 em y na S1): `aplicacoes.sapata.superior_construtiva` (D-621).
+- Dois cortes transversais na associada: B-B no pilar e C-C no meio do vão livre (`sapata_desenho.corte_no_meio`); o
+  pilar só em vista leva a linha de interrupção no toco.
+- Testes: `tests/test_sapata_superior_construtiva.py` (4); `test_sapata_porta_estribos` ajustado ao pedido (a y
+  recebe a construtiva, não o porta-estribos).

@@ -2038,8 +2038,13 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   L, U), propriedades da L e da U à mão, relações metamórficas (simetria da L, vazado = cheio − miolo); recusa da
   fluência com Nsg colado em Ne (antes `OverflowError`); D-662
 - [ ] VI.2d Pilares, 4ª parte: IBRACON, *Comentários e exemplos* (falta o livro), com fonte A para L e U; CT-D6 (TQS)
-- [ ] VI.3 Reforço com fonte A das verificações apoiadas só em apostila (vigas: flexão, cortante, torção; sapatas;
-  lajes), sem apagar nem alterar os testes existentes
+- [x] VI.3a Vigas com fonte A: IBRACON v. 1 (B07 flexão, B08 cortante, B09 torção) contra o motor de vigas, ao lado do
+  Bastos. Feito em 27/11/2026: 18 testes em `tests/test_vi3_vigas_ibracon.py`; fichas 17.2.2, 17.4.2 e 17.5.1;
+  D-664 (arredondamentos e erros do livro; TRd2 sem sen 2θ)
+- [x] VI.3b Sapatas com fonte A: IBRACON v. 2, B14 (14.3.2.4 e 14.3.2.5) contra o motor de sapata. Feito em
+  27/11/2026: 11 testes em `tests/test_vi3b_sapatas_ibracon.py` (contato, momento em S1, armadura, contorno C);
+  fichas 19.5.2 e 22.6; D-665 (o livro não desconta a reação sob o pilar; arredondamentos; ábaco sem equilíbrio)
+- [ ] VI.3c Lajes com fonte A (IBRACON v. 1, B07 ex. 9 a 12 e B08), sem apagar nem alterar os testes existentes
 - [ ] VI.4 Propriedades gerais da análise: equilíbrio, simetria da rigidez, invariância, superposição, determinismo,
   convergência de malha
 - [ ] VI.5 Pairwise por elemento (pilares, vigas, lajes, blocos, sapatas, muros) com relações metamórficas; mesmo

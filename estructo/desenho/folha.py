@@ -137,6 +137,34 @@ def na_folha(doc, criterios=None):
     return saida
 
 
+LARGURA_LETRA = 0.8        # largura média da letra Romans com o espaço, em alturas (como `ferramentas_ferro`)
+
+
+def caixa_ocupada(doc, criterios=None):
+    """A caixa (m) que o documento ocupa na folha: a dos objetos (`documento.caixa`) mais o comprimento dos textos
+    horizontais além da direita e a altura deles acima (27/11/2026: o título «ARMAÇÃO DAS ESTACAS…» e as notas do detalhe
+    do FundaCalc passavam da caixa, que conta só o ponto de inserção do texto, e a vista seguinte caía em cima). O canto
+    de baixo à esquerda não muda: a origem da vista (`_referencia`) é a mesma."""
+    import math as _m
+
+    from estructo.desenho import documento as dd
+    d = na_folha(doc, criterios)
+    c = dd.caixa(d)
+    if c is None:
+        return None
+    x1, y1 = c[2], c[3]
+    k = getattr(doc, "escala", 50) / 1000.0
+    for o in d.visiveis():
+        a = o.anotacao
+        if a is None or a.tipo != "Texto" or not a.texto or not a.pontos or abs(_m.sin(a.angulo or 0.0)) > 1e-6:
+            continue
+        alt = (a.altura_texto or 2.5) * k
+        larg = LARGURA_LETRA * alt * max(len(linha) for linha in a.texto.splitlines() or [""])
+        x, y = a.pontos[0]
+        x1, y1 = max(x1, x + larg), max(y1, y + alt)
+    return (c[0], c[1], x1, y1)
+
+
 def _referencia(doc) -> tuple[float, float]:
     from estructo.desenho import documento as dd
     c = dd.caixa(na_folha(doc))
@@ -157,7 +185,7 @@ def do_papel(vista: VistaFolha, ponto) -> tuple[float, float]:
 def caixa_no_papel(vista: VistaFolha, doc) -> Retangulo | None:
     """O retângulo (mm) que a vista ocupa: o recorte, ou a caixa do documento, levado ao papel."""
     from estructo.desenho import documento as dd
-    r = tuple(vista.recorte) if vista.recorte else dd.caixa(na_folha(doc))
+    r = tuple(vista.recorte) if vista.recorte else caixa_ocupada(doc)
     if r is None:
         return None
     a, b = para_papel(vista, (r[0], r[1])), para_papel(vista, (r[2], r[3]))
@@ -331,7 +359,7 @@ def inserir_vista(edificio, folha_id: str, documento_id: str, escala: int | None
     origem = _referencia(doc)
     if posicao is None:
         from estructo.desenho import documento as dd
-        c = dd.caixa(na_folha(doc)) or (0.0, 0.0, 0.0, 0.0)
+        c = caixa_ocupada(doc) or (0.0, 0.0, 0.0, 0.0)
         largura, altura = (c[2] - c[0]) * 1000.0 / escala, (c[3] - c[1]) * 1000.0 / escala
         posicao = lugar_livre(edificio, folha, largura, altura, criterios)
         if posicao is None:
@@ -450,7 +478,7 @@ def folha_nova_para(edificio, documento_id: str, criterios=None):
     pav = "" if pasta in ad.PASTAS_DO_EDIFICIO or doc.pavimento_id not in nomes else doc.pavimento_id
     escritorio = getattr(criterios, "modelo_carimbo", "") == "Escritório"
     titulo = em.titulo_sugerido(conteudo, nomes.get(pav, ""), edificio.folhas, escritorio, pav, criterios)
-    c = dd.caixa(na_folha(doc)) or (0.0, 0.0, 0.0, 0.0)
+    c = caixa_ocupada(doc) or (0.0, 0.0, 0.0, 0.0)
     largura, altura = (c[2] - c[0]) * 1000.0 / doc.escala, (c[3] - c[1]) * 1000.0 / doc.escala
     formatos = em.formatos_preferidos(conteudo, criterios)
     for formato in formatos:
@@ -608,7 +636,7 @@ def adicionar_detalhes_tipicos(edificio, folha_id: str, detalhes, criterios=None
             criar_doc = documento_no_projeto(edificio, doc)
             cm.aplicar(edificio, criar_doc)
             feitas.append(criar_doc)
-            c = dd.caixa(na_folha(doc)) or (0.0, 0.0, 0.0, 0.0)
+            c = caixa_ocupada(doc) or (0.0, 0.0, 0.0, 0.0)
             largura, altura = (c[2] - c[0]) * 1000.0 / doc.escala, (c[3] - c[1]) * 1000.0 / doc.escala
             posicao = (lugar_no_pe(edificio, folha, largura, altura, criterios)
                        or lugar_livre(edificio, folha, largura, altura, criterios))

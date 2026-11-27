@@ -16,3 +16,7 @@ Pedidos do Eng. Rodrigo (12h50–12h59): «para o corte, a escala deve ser de ta
   `emissao-32-pdf-corte-area-ajustada.png`.
 
 Pendências: D-645 (hipóteses de escala e da área).
+
+13h15: «diminua os espaços horizontais do corte esquemático»: nomes a 2,5 m do prédio (antes 7,1 m) e a linha dos níveis
+a 1,5 m (antes 4,9 m); vale para o corte dos Dados do edifício e o da folha. Captura
+`docs/capturas/emissao-33-corte-espacos-menores.png`.

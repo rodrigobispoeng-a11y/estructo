@@ -56,12 +56,14 @@ LIMITES = {"normal": (450.0, 2250.0), "reduzido": (900.0, 1800.0), "fundacao": (
 B_ESQ, B_DIR = LIMITES["fundacao"]
 VAO_CENTRAL = (950.0, 1750.0)
 PILARES_DA_FUNDACAO = (475.0, 925.0, 1775.0, 2225.0)   # eixos dos pilares do edifício sobre a base
-X_NIVEIS = (2740.0, 3200.0)     # a linha vai pelo menos até aqui; passa do símbolo quando o valor é mais largo
-X_COTA = 2900.0
-X_MAX = 3300.0
-X_MIN_COM_NOMES, X_MIN_SEM_NOMES = -900.0, -320.0
-X_NOMES = -260.0          # nome da planta alinhado à direita aqui
-X_TERRENO = {True: -230.0, False: -300.0}   # com nomes, à direita da coluna deles (26/11/2026)
+# 27/11/2026 13h08 (pedido do Eng. Rodrigo: «diminua os espaços horizontais do corte esquemático»): os nomes, o prédio
+# e a coluna dos níveis mais juntos; antes, 7,1 m dos nomes ao prédio e 4,9 m do prédio à linha dos níveis
+X_NIVEIS = (2400.0, 2860.0)     # a linha vai pelo menos até aqui; passa do símbolo quando o valor é mais largo
+X_COTA = 2560.0
+X_MAX = 2960.0
+X_MIN_COM_NOMES, X_MIN_SEM_NOMES = -440.0, 130.0
+X_NOMES = 200.0           # nome da planta alinhado à direita aqui
+X_TERRENO = {True: 230.0, False: 150.0}     # com nomes, à direita da coluna deles (26/11/2026)
 
 
 @dataclass(frozen=True)

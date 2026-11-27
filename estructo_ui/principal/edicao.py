@@ -221,7 +221,8 @@ class EdicaoPlantaMixin:
         def chave(obj):
             tipo = type(obj).__name__
             if tipo == "Pilar":
-                lance = obj.lance(pav.id)
+                from estructo.modelo.elementos import lance_no_nivel
+                lance = lance_no_nivel(e, obj, pav.id, preferir="chega")      # o que a planta mostra (D-590)
                 if lance is None:
                     return None
                 return tipo, round(lance.b, 4), round(lance.h, 4), tuple(lance.poligono or ())
@@ -1131,7 +1132,8 @@ class EdicaoPlantaMixin:
         pav_id = getattr(planta, "pavimento_ativo", None) if planta is not None and not todo_edificio else None
         centros = []
         for p in edificio.pilares:
-            lances = [p.lance(pav_id)] if pav_id else list(p.lances)
+            from estructo.modelo.elementos import lance_no_nivel
+            lances = [lance_no_nivel(edificio, p, pav_id, preferir="chega")] if pav_id else list(p.lances)
             for lance in lances:
                 if lance is None:
                     continue

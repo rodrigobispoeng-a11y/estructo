@@ -3,6 +3,7 @@ import math
 
 import pytest
 
+from estructo.modelo import elementos as el  # noqa: E402
 from estructo import corte_rebatido as cr
 from estructo.geometria.solidos import Prisma
 from tools.exemplo_3d import edificio_exemplo
@@ -173,6 +174,7 @@ def _predio_da_vista():
     e = Edificio("Vista", pavimentos=[terreo, tipo, cob])
     for nome, x, y in (("P1", 2.0, 2.0), ("P2", 8.0, 2.0), ("P3", 5.0, 8.0)):
         p = Pilar(nome, x=x, y=y, nasce_pavimento_id=terreo.id, morre_pavimento_id=cob.id)
+        el.converter_pilar_antigo(e, p)   # D-590: montado na convenção antiga
         sincronizar_lances(e, p)
         for lc in p.lances:
             lc.b, lc.h = 0.20, 0.40
@@ -211,7 +213,7 @@ def test_pilar_que_morre_no_nivel_sem_interrupcao_em_cima():
     e, tipo = _predio_da_vista()
     cob = e.pavimentos[2]
     p1 = e.pilares[0]
-    p1.morre_pavimento_id = tipo.id
+    p1.morre_pavimento_id = cob.id                  # D-590: o morre é a planta a que o último lance chega
     sincronizar_lances(e, p1)
     for lc in p1.lances:
         lc.b, lc.h = 0.20, 0.40

@@ -829,7 +829,7 @@ def resumo_importacao(edificio, avisos: list[str]) -> list[tuple[str, str]]:
                   + len(p.cargas_pontuais))
         rep = f" × {p.repeticoes}" if p.repeticoes > 1 else ""
         blocos = f", {len(p.blocos)} blocos" if p.blocos else ""        # T.1c
-        linhas.append((f"{p.nome} ({p.tipo}, cota {p.cota:.2f} m, altura {p.altura:.2f} m{rep})",
+        linhas.append((f"{p.nome} ({p.tipo}, cota {p.cota:.2f} m, pé-direito {p.pe_direito:.2f} m{rep})",
                        f"{len(p.vigas)} vigas, {len(p.lajes)} lajes, {len(p.escadas)} escadas, {pilares} pilares "
                        f"nascendo{blocos}, {cargas} cargas"))
     linhas.append(("Total", f"{len(edificio.pilares)} pilares"))

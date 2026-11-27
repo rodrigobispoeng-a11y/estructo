@@ -65,7 +65,10 @@ def papel(formato: str, criterios=None, conteudo: str = "") -> Papel:
     carimbo = (moldura[2] - ls, moldura[1], moldura[2], moldura[1] + hs)
     acima = (moldura[0], carimbo[3], moldura[2], moldura[3])
     esquerda = (moldura[0], moldura[1], carimbo[0], moldura[3])
-    return Papel(formato, w, h, moldura, carimbo, (acima, esquerda), _reservas(moldura, carimbo, c, e_armadura(conteudo)))
+    reservas = _reservas(moldura, carimbo, c, e_armadura(conteudo))
+    if conteudo == "Perspectivas":       # G.10: a folha das perspectivas não tem corte nem detalhes típicos no pé
+        reservas = {k: r for k, r in reservas.items() if k == "notas"}
+    return Papel(formato, w, h, moldura, carimbo, (acima, esquerda), reservas)
 
 
 def tamanho_do_carimbo(c, moldura=None) -> tuple[float, float]:
@@ -137,6 +140,38 @@ def na_folha(doc, criterios=None):
     return saida
 
 
+LARGURA_LETRA = 0.8        # largura média da letra Romans com o espaço, em alturas (como `ferramentas_ferro`)
+
+
+def caixa_ocupada(doc, criterios=None):
+    """A caixa (m) que o documento ocupa na folha: a dos objetos (`documento.caixa`) mais o comprimento dos textos
+    horizontais além da direita e a altura deles acima, e o comprimento dos textos em pé acima (27/11/2026: o título «ARMAÇÃO DAS ESTACAS…» e as notas do detalhe
+    do FundaCalc passavam da caixa, que conta só o ponto de inserção do texto, e a vista seguinte caía em cima). O canto
+    de baixo à esquerda não muda: a origem da vista (`_referencia`) é a mesma."""
+    import math as _m
+
+    from estructo.desenho import documento as dd
+    d = na_folha(doc, criterios)
+    c = dd.caixa(d)
+    if c is None:
+        return None
+    x1, y1 = c[2], c[3]
+    k = getattr(doc, "escala", 50) / 1000.0
+    for o in d.visiveis():
+        a = o.anotacao
+        if a is None or a.tipo != "Texto" or not a.texto or not a.pontos:
+            continue
+        alt = (a.altura_texto or 2.5) * k
+        larg = LARGURA_LETRA * alt * max(len(linha) for linha in a.texto.splitlines() or [""])
+        x, y = a.pontos[0]
+        sen = _m.sin(a.angulo or 0.0)
+        if abs(sen) < 1e-6:
+            x1, y1 = max(x1, x + larg), max(y1, y + alt)
+        elif sen > 1.0 - 1e-6:              # em pé, lido de baixo para cima (as notas em pé do detalhe do FundaCalc)
+            y1 = max(y1, y + larg)
+    return (c[0], c[1], x1, y1)
+
+
 def _referencia(doc) -> tuple[float, float]:
     from estructo.desenho import documento as dd
     c = dd.caixa(na_folha(doc))
@@ -157,7 +192,7 @@ def do_papel(vista: VistaFolha, ponto) -> tuple[float, float]:
 def caixa_no_papel(vista: VistaFolha, doc) -> Retangulo | None:
     """O retângulo (mm) que a vista ocupa: o recorte, ou a caixa do documento, levado ao papel."""
     from estructo.desenho import documento as dd
-    r = tuple(vista.recorte) if vista.recorte else dd.caixa(na_folha(doc))
+    r = tuple(vista.recorte) if vista.recorte else caixa_ocupada(doc)
     if r is None:
         return None
     a, b = para_papel(vista, (r[0], r[1])), para_papel(vista, (r[2], r[3]))
@@ -327,11 +362,16 @@ def inserir_vista(edificio, folha_id: str, documento_id: str, escala: int | None
     doc = next((d for d in edificio.documentos if d.id == documento_id), None)
     if folha is None or doc is None:
         raise cm.ComandoRecusado("folha ou documento que não existe")
+    # pedido do Eng. Rodrigo (26/11/2026 22h16 Cuiabá): o mesmo desenho não entra duas vezes nas folhas
+    ja = next((v for v in edificio.vistas_folha if v.documento_id == documento_id), None)
+    if ja is not None:
+        onde = next((f.titulo for f in edificio.folhas if f.id == ja.folha_id), "outra folha")
+        raise cm.ComandoRecusado(f"{doc.nome} já está na folha {onde}")
     escala = int(escala or doc.escala)
     origem = _referencia(doc)
     if posicao is None:
         from estructo.desenho import documento as dd
-        c = dd.caixa(na_folha(doc)) or (0.0, 0.0, 0.0, 0.0)
+        c = caixa_ocupada(doc) or (0.0, 0.0, 0.0, 0.0)
         largura, altura = (c[2] - c[0]) * 1000.0 / escala, (c[3] - c[1]) * 1000.0 / escala
         posicao = lugar_livre(edificio, folha, largura, altura, criterios)
         if posicao is None:
@@ -450,7 +490,7 @@ def folha_nova_para(edificio, documento_id: str, criterios=None):
     pav = "" if pasta in ad.PASTAS_DO_EDIFICIO or doc.pavimento_id not in nomes else doc.pavimento_id
     escritorio = getattr(criterios, "modelo_carimbo", "") == "Escritório"
     titulo = em.titulo_sugerido(conteudo, nomes.get(pav, ""), edificio.folhas, escritorio, pav, criterios)
-    c = dd.caixa(na_folha(doc)) or (0.0, 0.0, 0.0, 0.0)
+    c = caixa_ocupada(doc) or (0.0, 0.0, 0.0, 0.0)
     largura, altura = (c[2] - c[0]) * 1000.0 / doc.escala, (c[3] - c[1]) * 1000.0 / doc.escala
     formatos = em.formatos_preferidos(conteudo, criterios)
     for formato in formatos:
@@ -608,7 +648,7 @@ def adicionar_detalhes_tipicos(edificio, folha_id: str, detalhes, criterios=None
             criar_doc = documento_no_projeto(edificio, doc)
             cm.aplicar(edificio, criar_doc)
             feitas.append(criar_doc)
-            c = dd.caixa(na_folha(doc)) or (0.0, 0.0, 0.0, 0.0)
+            c = caixa_ocupada(doc) or (0.0, 0.0, 0.0, 0.0)
             largura, altura = (c[2] - c[0]) * 1000.0 / doc.escala, (c[3] - c[1]) * 1000.0 / doc.escala
             posicao = (lugar_no_pe(edificio, folha, largura, altura, criterios)
                        or lugar_livre(edificio, folha, largura, altura, criterios))
@@ -660,8 +700,9 @@ def conflitos_da_posicao(edificio, folha, vista_id: str, posicao, criterios=None
         saida.append("fora da prancha")
     if _cruza(r, p.carimbo):
         saida.append("sobre o carimbo")
+    nota = (getattr(doc, "aplicacao", None) or {}).get("tipo") == "perspectiva_nota"   # G.10: a NOTA é das notas
     for k, area in (p.reservas or {}).items():
-        if _cruza(r, area) and not (tipico and k == "detalhes_tipicos"):
+        if _cruza(r, area) and not (tipico and k == "detalhes_tipicos") and not (nota and k == "notas"):
             saida.append(f"sobre a área de {NOMES_RESERVAS[k]}")
     relacao = caixa_da_relacao(edificio, folha, criterios)
     if relacao is not None and _cruza(r, relacao):

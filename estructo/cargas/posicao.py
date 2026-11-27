@@ -19,14 +19,9 @@ def _dentro(ponto, contorno) -> bool:
 
 def _contornos_dos_pilares(edificio, pav):
     from estructo.geometria.solidos import contorno_do_pilar
-    from estructo.modelo.elementos import plantas_do_pilar
-    ordem = sorted(edificio.pavimentos, key=lambda p: p.cota)
-    ids = [p.id for p in ordem]
-    abaixo = ids[ids.index(pav.id) - 1] if pav.id in ids and ids.index(pav.id) > 0 else None
+    from estructo.modelo.elementos import lance_no_nivel
     for pilar in edificio.pilares:
-        plantas = [p.id for p in plantas_do_pilar(edificio, pilar)]
-        ref = pav.id if pav.id in plantas else abaixo if abaixo in plantas else None
-        lance = pilar.lance(ref) if ref is not None else None
+        lance = lance_no_nivel(edificio, pilar, pav.id)          # o que sobe ou, se morre aqui, o que chega
         if lance is None:
             continue
         try:

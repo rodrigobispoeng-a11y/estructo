@@ -29,7 +29,8 @@ AutoCAD (lisa.lsp, escolhidas por ele em 23/11/2026, D-541), no lugar das de cim
   horizontal a h − a abaixo do topo do apoio até a linha da armadura de cima do lance, desce ℓb ao longo dele e termina
   com gancho perpendicular para baixo;
 - N5, reforço do canto superior («empuxo ao vazio»): a a + (Ø1 + Ør)/2 do topo do apoio de cima, da horizontal de
-  comprimento ℓr (até a face de fora da viga) ao canto do lance, desce ℓr ao longo dele, ganchos para baixo;
+  comprimento ℓr (até a face de fora da viga) ao canto do lance, desce ℓr ao longo dele, ganchos para baixo de
+  hk − (Ø1 + Ør)/2, terminando na altura da perna da principal (D-554 item 7, 27/11/2026);
 - ℓb da NBR 6118:2023, 9.4.2.4 (boa aderência, sem redução por gancho, ≥ 25Ø), para cima em cm, como a rotina;
 - C pela soma dos trechos, cada um para cima em cm (padrão TQS da rotina).
 
@@ -73,6 +74,9 @@ class ParametrosEscada:
     bitola_estribo: float = 6.3            # mm
     espacamento_estribo: float = 0.15      # m
     bitola_porta_estribo: float = 6.3      # mm, 2 barras no topo da viga
+    bitola_pele: float = 8.0               # mm, pele e torção nas faces da viga inclinada (D-575; padrão do VigaCalc)
+    espacamento_minimo_estribo: float = 0.07   # m: abaixo disso o estribo da viga inclinada sobe de bitola (D-575)
+    bitola_maxima_viga: float = 10.0       # mm, a maior bitola da principal da viga inclinada na troca automática (D-575)
 
 
 @dataclass(frozen=True)
@@ -260,7 +264,11 @@ def _armar_com_apoios(escada, cobrimento, par, apoios, fck, delta: float = 0.0) 
         pt = (xT(yr, ar), yr)
         xr = min(pt[0] + par.perna_reforco, xb)
         mR = [(xr, yr), pt, polar(pt, al + math.pi, par.perna_reforco)]
-        nR = [(xr, yr - hk)] + mR + [polar(mR[-1], al - math.pi / 2, hk)]
+        # ganchos que terminam na altura da ponta da perna da principal (eixo a `a` + hk do topo): o reforço corre
+        # (Ø1 + Ør)/2 abaixo dela, então o gancho é hk − (Ø1 + Ør)/2 (= h − 2c − Ø com bitolas iguais); com hk a ponta
+        # ficava a menos que o cobrimento da face de baixo (Eng. Rodrigo, 27/11/2026, D-554 item 7: «faça isso»)
+        hkr = hk - (f1 + fr) / 2000.0
+        nR = [(xr, yr - hkr)] + mR + [polar(mR[-1], al - math.pi / 2, hkr)]
     # distribuição: círculos na inferior em toda a laje e na superior dos patamares; quantidade = soma dos trechos
     sd = par.espacamento_distribuicao
     lst = ([(x0, yb), (xI(yb), yb)] if temPI else [(x0, yI(x0))]) + \
@@ -285,7 +293,8 @@ def _armar_com_apoios(escada, cobrimento, par, apoios, fck, delta: float = 0.0) 
         if fam == "distribuicao":
             pecas.append(_peca_pontos(k, fam, phi, s_, kD, pts, _cm(hkd)))
         else:
-            pecas.append(_peca_pontos(k, fam, phi, s_, _qtd_rotina(larg, s_), pts, gancho))
+            g = _cm(hk - (f1 + fr) / 2000.0) if fam == "reforco" else gancho
+            pecas.append(_peca_pontos(k, fam, phi, s_, _qtd_rotina(larg, s_), pts, g))
     arm = ArmacaoEscada(base.nome, b, h, c, L, base.subida, u, pecas)
     arm.rotina = {"temPI": temPI, "temPS": temPS, "x0": x0, "Xe": Xe, "xi": xi, "xs": xs, "ne": ne,
                   "topo_i": topo_i, "a": a, "linha_distribuicao": lst}

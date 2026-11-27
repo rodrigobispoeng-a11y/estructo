@@ -30,6 +30,8 @@ ESCALAS = (25, 50, 75)  # escalas de impressão oferecidas (1/25, 1/50, 1/75)
 ESCALA_PADRAO = 50
 ALT_TEXTO = 2.5        # alturas em mm de papel
 ALT_TITULO = 4.0
+Y_TOPO_ARMADURA = -45.0     # mm de papel: o topo da armadura (arranque) na elevação; o nível do fundo do bloco/viga fica
+                            # `arranque` abaixo (Estructo, P.6h3: a cortina alinha o corte típico por esse nível)
 ALT_COTA = 2.2         # texto das cotas, igual aos demais textos de 2,2 mm
 D_SECAO = 40.0         # diâmetro da seção transversal desenhada (mm de papel)
 ARRANQUE_PHI = 40      # arranque para o bloco: 40·φl
@@ -295,13 +297,18 @@ def volume_concreto(res: calc.Resultado) -> float:
 
 def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros,
               qtd_estacas: int = 1, obra: str = "", escala: int = ESCALA_PADRAO,
-              com_tabelas: bool = True) -> bytes:
+              com_tabelas: bool = True, apoio: str = "BLOCO",
+              cota_topo: float = 0.0, titulos: bool = True) -> bytes:
     """DXF da armação da estaca verificada em `ra` (resultado de armadura.verificar), com a
     disposição da prancha de referência: níveis, seção e estribo à esquerda; elevação com
     hachura de solo; chamadas, enrijecedor e observações à direita; ponta e anéis embaixo.
 
     Estructo (Q.9g2): `com_tabelas=False` deixa de fora a tabela e o resumo de aço (no Estructo a tabela de ferros é
-    a geral da folha, pelo módulo único `desenho.tabela_aco`); o resto do desenho não muda."""
+    a geral da folha, pelo módulo único `desenho.tabela_aco`); o resto do desenho não muda.
+
+    Estructo (P.6h3, cortina de estacas): `titulos=False` deixa de fora o cabeçalho («ARMAÇÃO DAS ESTACAS…», a linha do
+    FundaCalc e o bloco «ESTACAS Ø / ESCALA / x»); quem chama põe o título no padrão dos outros detalhes da prancha
+    (pedido do Eng. Rodrigo, 27/11/2026: «compatibilize os tamanhos de texto dos títulos»)."""
     if not ra.aplicavel:
         raise ValueError(ra.motivo or "Estaca sem armadura a detalhar.")
     qtd_estacas = max(int(qtd_estacas), 1)
@@ -320,7 +327,7 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     meia = dt.d / 2 * fx
     xc = 150.0
     xe, xd = xc - meia, xc + meia
-    y_ct = -45.0                          # topo da armadura (arranque)
+    y_ct = Y_TOPO_ARMADURA                # topo da armadura (arranque)
     y0 = y_ct - dt.arranque * fy          # fundo do bloco
     y_cb = y0 - dt.comp * fy              # término da armadura
     y_cone = y_cb + dt.cone * fy          # início do cone
@@ -331,14 +338,15 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
 
     # ------------------------------------------------------------ título
     nome_tipo = pm.NOME_TIPO[res.estaca.tipo].upper()
-    f.texto(f"ARMAÇÃO DAS ESTACAS TIPO {nome_tipo}", (xc, 14), ALT_TITULO, A.MIDDLE_CENTER,
-            camada=TITULOS)
-    info = f"FundaCalc v{pm.VERSAO} - {date.today():%d/%m/%Y}"
-    f.texto((f"OBRA: {obra.upper()} - " if obra.strip() else "") + info, (xc, 8.5), 2.0,
-            A.MIDDLE_CENTER)
-    f.texto(f"ESTACAS Ø{_n(dt.d)}", (xe - solo, -18), 4.0, A.MIDDLE_LEFT, camada=TITULOS)
-    f.texto(f"ESCALA 1/{escala}", (xe - solo, -23), 2.2, A.MIDDLE_LEFT, camada=TITULOS)
-    f.texto(f"x{qtd_estacas}", (xe - solo, -27.5), 2.2, A.MIDDLE_LEFT, camada=TITULOS)
+    if titulos:
+        f.texto(f"ARMAÇÃO DAS ESTACAS TIPO {nome_tipo}", (xc, 14), ALT_TITULO, A.MIDDLE_CENTER,
+                camada=TITULOS)
+        info = f"FundaCalc v{pm.VERSAO} - {date.today():%d/%m/%Y}"
+        f.texto((f"OBRA: {obra.upper()} - " if obra.strip() else "") + info, (xc, 8.5), 2.0,
+                A.MIDDLE_CENTER)
+        f.texto(f"ESTACAS Ø{_n(dt.d)}", (xe - solo, -18), 4.0, A.MIDDLE_LEFT, camada=TITULOS)
+        f.texto(f"ESCALA 1/{escala}", (xe - solo, -23), 2.2, A.MIDDLE_LEFT, camada=TITULOS)
+        f.texto(f"x{qtd_estacas}", (xe - solo, -27.5), 2.2, A.MIDDLE_LEFT, camada=TITULOS)
 
     # ------------------------------------------------------------ fuste, solo e níveis
     if interrompe:                        # trecho longo de concreto simples interrompido
@@ -366,10 +374,11 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     # em xe - solo - 24: largura do bloco + folga para o texto da barra
     largura_esq = max(27.0 + 14, 14 + max(dt.d * fx / 2 + 3, 13))   # 14: valor do nível
     x_niv = xe - solo - 31 - largura_esq
-    f.nivel(xd + solo + 8, y0, "NÍVEL FUNDO\nDO BLOCO", x_niv, 0.0)
+    rotulo_topo = "NÍVEL FUNDO\nDO BLOCO" if apoio == "BLOCO" else f"NÍVEL FUNDO\nDA {apoio}"
+    f.nivel(xd + solo + 8, y0, rotulo_topo, x_niv, cota_topo)
     if resto > 1e-6:
-        f.nivel(xd + solo + 8, y_cb, "TÉRMINO\nARMADURA", x_niv, -dt.comp / 100)
-    f.nivel(xd + solo + 8, y_pb, "NÍVEL PONTA\nDA ESTACA", x_niv, -dt.L / 100)
+        f.nivel(xd + solo + 8, y_cb, "TÉRMINO\nARMADURA", x_niv, cota_topo - dt.comp / 100)
+    f.nivel(xd + solo + 8, y_pb, "NÍVEL PONTA\nDA ESTACA", x_niv, cota_topo - dt.L / 100)
 
     # ------------------------------------------------------------ armação na elevação
     xs = sorted({round(dt.r_bar * math.cos(2 * math.pi * i / a.n_barras - math.pi / 2), 4)
@@ -570,7 +579,7 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     notas += ["", "ESTRIBOS NORMAIS OU HELICOIDAIS", "AMARRADOS NA ARMADURA",
               "LONGITUDINAL.  PERMITIDO", "FECHAMENTO DO ESTRIBO POR", "TRASPASSE SOLDADO",
               "", f"COBRIMENTO NOMINAL {_n(a.cobrimento_cm)} cm",
-              f"ARRANQUE 40Ø = {_n(dt.arranque)} cm NO BLOCO",
+              f"ARRANQUE 40Ø = {_n(dt.arranque)} cm " + ("NO BLOCO" if apoio == "BLOCO" else f"NA {apoio}"),
                             "COTAS EM cm, SEM GANCHOS E TRASPASSES"]
     for k, s in enumerate(notas):
         if s:

@@ -79,11 +79,76 @@ class TelaInicialMixin:
         pav = self.pavimento_atual if edificio is not None and any(p.id == self.pavimento_atual
                                                                     for p in edificio.pavimentos) else None
         self.vista_principal.definir_modelo(edificio, pav)
+        if edificio is not None:                       # 26/11/2026: o 3D do edifício aberto vira a miniatura dele
+            self.pedir_miniatura(("edificio", edificio.id))
         filhos = [item.child(i).data() for i in range(item.rowCount())]
         self._item_da_pasta = item
         self.itens.mostrar(self._caminho(item), produtos_da_pasta(item.data(), self._rotulos, filhos,
                                                                   self._detalhes_da_pasta(item.data())), atual=alvo)
         self._atualizar_estado_navegacao()
+
+    # --- miniaturas estáticas do modelo (pedido do Eng. Rodrigo, 26/11/2026) ------------------------------------------
+    def miniaturas_modelo(self):
+        if getattr(self, "_miniaturas_modelo", None) is None:
+            from estructo_ui.principal.miniaturas_modelo import MiniaturasModelo
+            self._miniaturas_modelo = MiniaturasModelo()
+            self._miniaturas_pedidas: list[tuple] = []
+            self._miniaturas_feitas: set[tuple] = set()      # já desenhadas nesta sessão (abrir de novo não refaz)
+        return self._miniaturas_modelo
+
+    def _miniatura_do_modelo(self, origem: tuple, largura: int, altura: int):
+        from estructo_ui.principal.miniaturas_modelo import chave_da_origem
+        chave = chave_da_origem(origem)
+        return self.miniaturas_modelo().obter(chave, largura, altura) if chave else None
+
+    def pedir_miniatura(self, origem: tuple, refazer: bool = False) -> None:
+        """O 3D do edifício ou a planta do pavimento foi aberto: desenha a miniatura dele (na volta seguinte do laço
+        de eventos, uma por vez, para não atrasar a abertura). `refazer`: mesmo já feita nesta sessão (salvar)."""
+        self.miniaturas_modelo()
+        if (not refazer and origem in self._miniaturas_feitas) or origem in self._miniaturas_pedidas:
+            return
+        self._miniaturas_pedidas.append(origem)
+        if len(self._miniaturas_pedidas) == 1:
+            QTimer.singleShot(150, self._desenhar_miniatura_pedida)
+
+    def refazer_miniaturas(self) -> None:
+        """Projeto salvo: refaz todas as miniaturas que o projeto já tem (as dos itens abertos alguma vez)."""
+        from estructo_ui.principal.miniaturas_modelo import chave_edificio, chave_pavimento
+        guardadas = self.miniaturas_modelo().chaves()
+        for e in (self.projeto.edificios if self.projeto else []):
+            if chave_edificio(e.id) in guardadas or ("edificio", e.id) in self._miniaturas_feitas:
+                self.pedir_miniatura(("edificio", e.id), refazer=True)
+            for p in e.pavimentos:
+                if chave_pavimento(e.id, p.id) in guardadas or ("pavimento", e.id, p.id) in self._miniaturas_feitas:
+                    self.pedir_miniatura(("pavimento", e.id, p.id), refazer=True)
+
+    def _desenhar_miniatura_pedida(self) -> None:
+        from estructo_ui.principal import miniaturas_modelo as mm
+        if not getattr(self, "_miniaturas_pedidas", None):
+            return
+        from estructo_ui.mcp_sessao import interface_ocupada
+        if interface_ocupada():           # o desenho abre uma janela fora da tela e fecharia o menu ou o gesto aberto
+            QTimer.singleShot(500, self._desenhar_miniatura_pedida)
+            return
+        origem = self._miniaturas_pedidas.pop(0)
+        e = next((x for x in (self.projeto.edificios if self.projeto else []) if x.id == origem[1]), None)
+        img = None
+        if e is not None:
+            escuro = self.vista_principal.fundo_escuro
+            try:
+                img = mm.imagem_3d(e, escuro) if origem[0] == "edificio" else mm.imagem_planta(e, origem[2], escuro)
+            except Exception as erro:     # noqa: BLE001  a miniatura nunca derruba a janela: fica o esquema
+                self.statusBar().showMessage(f"Miniatura não desenhada ({erro})", 4000)
+        if img is not None and not img.isNull():
+            self.miniaturas_modelo().guardar(mm.chave_da_origem(origem), img)
+            self._miniaturas_feitas.add(origem)
+            if shiboken6.isValid(self.itens):
+                self.itens.atualizar_miniaturas()
+            alvo = self.vista_principal.alvo
+            if alvo is not None and alvo.origem == origem and self.vista_principal.edificio is None:
+                self.vista_principal.mostrar(alvo)
+        if self._miniaturas_pedidas:
+            QTimer.singleShot(0, self._desenhar_miniatura_pedida)
 
     def _miniatura_do_detalhe(self, alvo, tamanho: int, escuro: bool):
         from estructo_ui.folha.miniatura_documento import miniatura_do_alvo
@@ -298,7 +363,15 @@ class TelaInicialMixin:
             if isinstance(aba, AbaFolha) and aba.folha_id == folha_id:
                 self.abas_centrais.setCurrentIndex(i)
                 return aba
-        aba = AbaFolha(self.projeto, edificio, folha_id, self._executar_dominio,
+        registro: list = []          # 26/11/2026: o que esta aba fez (pilha, índice depois), para «Descartar»
+
+        def executar(diferenca, registro=registro):
+            ok = self._executar_dominio(diferenca)
+            if ok:
+                pilha = self.pilha_desfazer
+                registro.append((pilha, pilha.index()))
+            return ok
+        aba = AbaFolha(self.projeto, edificio, folha_id, executar,
                        atualizar=lambda fid, data, e=edificio: self.atualizar_detalhamento_da_folha(e, fid, data),
                        salvar=lambda fid, e=edificio: self.salvar_folha(e, fid),
                        criar_folhas=lambda folhas, e=edificio: self.criar_folhas_de_continuacao(e, folhas),
@@ -306,6 +379,7 @@ class TelaInicialMixin:
                        escolher_detalhe=self.escolher_detalhe_tipico,
                        alterar_criterios=self.alterar_criterios_pranchas,
                        caminho_espacamentos=self.caminho_espacamentos_folha())
+        aba.registro = registro
         aba.vista.abrirDocumento.connect(lambda doc_id, e=edificio: self.abrir_documento_do_projeto(e, doc_id))
         aba.vista.selecaoMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
         aba.vista.folhaMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
@@ -336,13 +410,33 @@ class TelaInicialMixin:
         return janela.escolhidos
 
     def sair_e_salvar_folha(self, aba) -> bool:
-        """Pedido de 25/11/2026: «Sair e salvar» na folha grava o projeto (pede o arquivo se for o primeiro) e fecha a
-        aba. Cancelado o arquivo ou com erro, a folha continua aberta."""
+        """«Sair» da folha (pedido de 26/11/2026 22h56 Cuiabá, que juntou «Salvar folha» e «Sair e salvar»): fecha a
+        aba; com alterações pergunta antes (`_pode_fechar_folha`). Cancelado, a folha continua aberta."""
+        indice = self.abas_centrais.indexOf(aba)
+        if indice <= 0 or not self._pode_fechar_folha(aba):
+            return False
+        self._remover_aba(indice)
+        return True
+
+    def _pode_fechar_folha(self, aba) -> bool:
+        """Sem nada a salvar, fecha. Salvar: sem conflitos, a folha em edição com desenhos passa a aguardar emissão e
+        o projeto é gravado (pede o arquivo se for o primeiro; cancelado, não fecha). Descartar: desfaz o que a aba
+        fez e fecha. Cancelar: fica."""
+        from estructo.modelo.emissao import EM_EDICAO
+        if not aba.precisa_salvar():
+            return True
+        resposta = aba.perguntar_sair()
+        if resposta == "descartar":
+            aba.descartar_alteracoes()
+            return True
+        if resposta != "salvar" or not aba._sem_conflitos("salvar"):
+            return False
+        folha = aba.vista.folha
+        if folha is not None and folha.status == EM_EDICAO and aba.vista.vistas():
+            self.salvar_folha(aba.vista.edificio, folha.id)
         if not self.salvar_projeto():
             return False
-        indice = self.abas_centrais.indexOf(aba)
-        if indice > 0:
-            self.fechar_editor(indice)
+        aba.registro = []
         return True
 
     def propriedades_da_folha(self, aba) -> None:
@@ -1185,10 +1279,18 @@ class TelaInicialMixin:
                 aba.vista.redesenhar()
 
     def fechar_editor(self, indice: int) -> None:
+        from estructo_ui.folha.vista_folha import AbaFolha
         if indice > 0:
             editor = self.abas_centrais.widget(indice)
             if isinstance(editor, EditorEmConstrucao) and not self._pode_sair_do_modelador():
                 return
+            if isinstance(editor, AbaFolha) and not self._pode_fechar_folha(editor):   # o X da aba = «Sair»
+                return
+            self._remover_aba(indice)
+
+    def _remover_aba(self, indice: int) -> None:
+        if indice > 0:
+            editor = self.abas_centrais.widget(indice)
             self.abas_centrais.removeTab(indice)
             if isinstance(editor, EditorEmConstrucao):
                 editor.fechar_vistas3d()

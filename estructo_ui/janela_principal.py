@@ -119,7 +119,7 @@ class CubetaLaje:
 # P.16a: «Dados da fundação» e «Alterar fundação» abrem a janela do lançamento destes, preenchida
 FUNDACOES_EDITAVEIS = ("BlocoEstacas", "Sapata", "VigaAlavanca")
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
-REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "geotecnia.muro_arrimo", "geotecnia.cortina_estacas", "geotecnia.sondagem", "modelagem.abertura", "lajes.furo_capa", "vigas.apoios", "editar.mover", "editar.copiar",
+REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "pilares.inclinado", "geotecnia.muro_arrimo", "geotecnia.cortina_estacas", "geotecnia.sondagem", "modelagem.abertura", "lajes.furo_capa", "vigas.apoios", "editar.mover", "editar.copiar",
                         "editar.espelhar", "editar.rodar", "editar.escalar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
                         *(f"desenho.{c}" for c in ANOTACOES_DESENHO)})
 from estructo_ui.tema import CORES
@@ -339,6 +339,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             botao_par.setCheckable(True)
             botao_par.setChecked(self.cota_parametrica)
         self.preferencias = pref.ler(self.configuracoes)
+        self.caminho_detalhes_tipicos()        # P.6h3b: a biblioteca do escritório fica conhecida do detalhamento
         from estructo_ui.tema.qt import registrar_fontes
         # pedido de 11/11/2026 21h22: as GOST que vão com o programa e as TrueType da pasta de fontes do usuário
         registrar_fontes(getattr(self.preferencias, "pasta_fontes_shx", ""))
@@ -372,6 +373,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.vista_principal = VistaPrincipal()
         self.vista_principal.abrirEditor.connect(self.abrir_editor)
         self.vista_principal.miniatura_de = self._miniatura_do_detalhe     # P.7i
+        self.vista_principal.miniatura_modelo = self._miniatura_do_modelo  # 26/11/2026: planta guardada do pavimento
         self.vista_principal.previa_de = self._previa_do_detalhe          # 14/11/2026: o detalhe em quase toda a área
         # I.4: seleção cruzada árvore ↔ vistas 3D (lajes e aberturas ainda não estão na árvore: ficam à parte)
         self._selecao_3d: frozenset[str] = frozenset()
@@ -601,6 +603,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         """Coluna ao lado da árvore com os produtos da pasta escolhida (Gerenciador do TQS)."""
         self.itens = PainelItens()
         self.itens.miniatura_de = self._miniatura_do_detalhe              # P.7i: o desenho do detalhe
+        self.itens.miniatura_modelo = self._miniatura_do_modelo           # 26/11/2026: 3D do edifício, planta
         self.itens.itemEscolhido.connect(self.vista_principal.mostrar)
         self.itens.itemAberto.connect(self.abrir_editor)
         self.itens.verificarPedido.connect(lambda alvo: self.verificar_detalhe(alvo.ref))
@@ -887,6 +890,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         aplicar_tema(QApplication.instance(), nome)
         self.configuracoes.setValue("interface/tema", nome)
         self.vista_principal.definir_fundo_escuro(self.vista_principal.fundo_escuro)
+        self.atualizar_dicas_ribbon()                      # o cinza das dicas acompanha o tema
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
@@ -1348,6 +1352,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _ligar_planta(self, planta) -> None:
         self._seletor_de_pavimento_na_barra(planta)
+        if planta.edificio is not None and planta.pavimento_ativo:       # 26/11/2026: miniatura da planta aberta
+            self.pedir_miniatura(("pavimento", planta.edificio.id, planta.pavimento_ativo))
         planta.botao_grade.setChecked(self.botao_grade.isChecked())   # a grade segue o botão da barra de estado
         planta.medidaFeita.connect(lambda m, p=planta: self.statusBar().showMessage(
             f"Distância medida: {p._formatar_coordenada(m)} {unidade_de_apresentacao('coordenada')}", 15000))
@@ -2081,6 +2087,23 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.statusBar().showMessage(f"{criado.nome} lançada entre {a.nome} e {b.nome} (Enter repete)", 5000)
         return True
 
+    def abrir_ajuda_comandos(self, inicial: str | None = None):
+        """F1 (D-640, lote 3): a ajuda dos comandos, aberta no botão sob o mouse ou no último comando usado."""
+        from PySide6.QtGui import QCursor
+        from PySide6.QtWidgets import QApplication, QToolButton
+
+        from estructo_ui.ajuda_comandos import JanelaAjudaComandos
+        if inicial is None:
+            sob = QApplication.widgetAt(QCursor.pos())
+            while sob is not None and not isinstance(sob, QToolButton):
+                sob = sob.parentWidget()
+            nome = sob.objectName() if sob is not None else ""
+            inicial = nome if nome in {c.id for c in self.registro.todos()} else (self._ultimo_comando or "")
+        janela = JanelaAjudaComandos(self.registro, self, extras=self.dicas_extras(), inicial=inicial)
+        self._janela_ajuda = janela
+        janela.open()
+        return janela
+
     def _lembrar_comando(self, id_comando: str) -> None:
         """22/11/2026 20h25: o comando executado pelo registro (inclusive o que abre janela) é o último, para o botão
         direito e o Enter repetirem; navegação, arquivo e liga/desliga da interface ficam fora (`teclas_globais`)."""
@@ -2358,6 +2381,84 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         dialogo.open()
         self._ultimo_comando = "lajes.escada"
         return True
+
+    def iniciar_pilar_inclinado(self) -> bool:
+        """Pilar inclinado (Eng. Rodrigo, 27/11/2026; D-576): a janela pede os pavimentos inicial e final e a seção;
+        Aplicar segue para os cliques (`comecar_pilar_inclinado`)."""
+        planta = self._planta_de_trabalho()
+        if planta is None or planta.edificio is None or not planta.pavimento_ativo:
+            self.statusBar().showMessage("Abra o modelador na planta para lançar o pilar inclinado", 4000)
+            return False
+        if len(planta.edificio.pavimentos) < 2:
+            self.statusBar().showMessage("Pilar inclinado: o edifício precisa de dois pavimentos ou mais", 5000)
+            return False
+        from estructo_ui.janelas.lancamento_pilar_inclinado import DialogoPilarInclinado
+        dialogo = DialogoPilarInclinado(planta.edificio, planta.pavimento_ativo,
+                                        getattr(self, "_secao_inclinado", (0.20, 0.40, "Retangular")), self)
+        self._dialogo_pilar_inclinado = dialogo
+
+        def ao_fechar(resultado, d=dialogo):
+            if resultado == QDialog.DialogCode.Accepted:
+                self.comecar_pilar_inclinado(*d.pavimentos(), d.secao())
+        dialogo.finished.connect(ao_fechar)
+        dialogo.open()
+        self._ultimo_comando = "pilares.inclinado"
+        return True
+
+    def comecar_pilar_inclinado(self, inicial_id: str, final_id: str, secao) -> bool:
+        """D-576: vai ao pavimento inicial e conduz os cliques (`_passo_pilar_inclinado`), como a escada (K.10h)."""
+        planta = self._planta_de_trabalho()
+        if planta is None:
+            return False
+        self._secao_inclinado = tuple(secao)
+        self._fluxo_inclinado = {"inicial": inicial_id, "final": final_id, "secao": tuple(secao), "fase": "base",
+                                 "p0": None}
+        self._ir_para_pavimento(inicial_id)
+        planta.iniciar_lancamento("PilarInclinado")
+        planta.secao_inclinado = tuple(secao)
+        planta.fluxo_escada = self._passo_pilar_inclinado
+        self._ultimo_comando = "pilares.inclinado"
+        self.statusBar().showMessage("Pilar inclinado: clique o ponto de inserção da base; Esc sai", 8000)
+        return True
+
+    def _passo_pilar_inclinado(self, evento: str, ponto) -> None:
+        """D-576: 1º clique trava a base (a ponta de cima fica presa ao mouse), botão direito ou Enter sobe para o
+        pavimento final, 2º clique lança pelo comando `lancar_pilar_inclinado`."""
+        from estructo.modelo import comandos as cmd_mod
+        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        f = getattr(self, "_fluxo_inclinado", None)
+        planta = self._planta_de_trabalho()
+        if f is None or planta is None:
+            return
+        e = planta.edificio
+        if evento == "clique" and f["fase"] in ("base", "aguarda_direito"):
+            f["p0"], f["fase"] = (float(ponto[0]), float(ponto[1])), "aguarda_direito"
+            planta.pontos_viga, planta.base = [f["p0"]], f["p0"]
+            self.statusBar().showMessage("Pilar inclinado: base marcada. Botão direito ou Enter: sobe para "
+                                         f"{self._nome_do_pavimento(f['final'])}", 8000)
+        elif evento == "direito" and f["fase"] == "aguarda_direito":
+            self._ir_para_pavimento(f["final"])
+            planta.pontos_viga, planta.base = [f["p0"]], f["p0"]     # a base fica presa na planta de chegada
+            f["fase"] = "topo"
+            self.statusBar().showMessage("Pilar inclinado: clique o ponto de inserção do topo", 8000)
+        elif evento == "clique" and f["fase"] == "topo":
+            b, h, forma = f["secao"]
+            nome = proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo if self.projeto else [], "Pilar"),
+                                  [x.nome for x in e.pilares])
+            novo = el.Pilar(nome=nome, forma=forma, insercao="Centro", lances=[el.LancePilar("", b, h)])
+            self._fluxo_inclinado = None
+            planta.fluxo_escada = None
+            planta.pontos_viga, planta.base = [], None
+            try:
+                dif = cmd_mod.lancar_pilar_inclinado(e, novo, f["inicial"], f["final"], f["p0"], ponto)
+            except cmd_mod.ComandoRecusado as recusa:
+                self.statusBar().showMessage(f"Pilar inclinado: {recusa}", 6000)
+                planta.ativar_selecionar()
+                return
+            if self._executar_dominio(dif):
+                self.statusBar().showMessage(f"{nome} lançado, inclinado de {self._nome_do_pavimento(f['inicial'])} a "
+                                             f"{self._nome_do_pavimento(f['final'])}", 6000)
+            planta.ativar_selecionar()
 
     def _ir_para_pavimento(self, pavimento_id: str) -> None:
         combo = self.barra_topo.pavimento
@@ -3598,7 +3699,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             if indice >= 0:
                 janela.abas.setCurrentIndex(indice)
         if janela.exec():
-            self._configurar(SubstituirEdificio(self.projeto, alvo, janela.edificio()))
+            if janela.edificio_alterado():   # só a obra mudou: nada de passo de desfazer vazio no modelo
+                self._configurar(SubstituirEdificio(self.projeto, alvo, janela.edificio()))
             self._aplicar_obra(janela)
 
     def abrir_calculadora_viga(self) -> None:
@@ -3794,8 +3896,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela = JanelaConfiguracoes(self.preferencias, self.registro, self)
         if janela.exec():
             janela.aplicar_atalhos()
+            self.atualizar_dicas_ribbon()
             antes = self.preferencias
             self.preferencias = janela.preferencias()
+            self.ribbon.definir_ocultar_em_construcao(self.preferencias.ocultar_em_construcao)
+            self.caminho_detalhes_tipicos()
             self.vista_principal.definir_fundo_escuro(self.preferencias.vista_escura)
             pref.gravar(self.configuracoes, self.preferencias)
             self._aplicar_opcoes_ia(antes, self.preferencias)
@@ -4119,6 +4224,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.ribbon.criteriosPedidos.connect(self.editar_criterios)
         r.definir_acao("programa.configuracoes", self.abrir_configuracoes)
         r.definir_acao("programa.sobre", self.abrir_sobre)
+        r.definir_acao("programa.ajuda", self.abrir_ajuda_comandos)          # D-640: F1
         self.barra_topo.versao.clicked.connect(self._clicar_versao)
         r.definir_acao("programa.camadas", self.editar_camadas)
         r.definir_acao("projeto.tabela_cargas", self.editar_tabela_cargas)
@@ -4189,6 +4295,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("ferramentas.estilos_planta", self.editar_estilos_planta)   # 10/11/2026 05h11
         r.definir_acao("lajes.bordo", self.iniciar_bordo)
         r.definir_acao("lajes.escada", self.iniciar_escada)
+        r.definir_acao("pilares.inclinado", self.iniciar_pilar_inclinado)        # D-576
         from estructo_ui import enchimentos_planta as ench          # P.14: enchimentos das lajes
         r.definir_acao("lajes.enchimentos", lambda: ench.abrir_catalogo(self))
         r.definir_acao("lajes.distribuir_nervuras", lambda: ench.iniciar_distribuir(self))
@@ -4294,6 +4401,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("documentacao.memorial", self.abrir_memorial)
         r.definir_acao("documentacao.criterios_pranchas", self.editar_criterios_pranchas)   # D.2O.3
         r.definir_acao("documentacao.nomenclatura_folhas", self.editar_nomenclatura_folhas)   # 25/11/2026
+        r.definir_acao("documentacao.estilo_perspectivas", self.editar_estilo_perspectivas)   # G.10
         r.definir_acao("documentacao.gerar_detalhamento", self.gerar_detalhamento)            # 25/11/2026
         r.definir_acao("ferramentas.compactar", lambda: self.compactar_modelo())      # FER-01 (H.5)
         r.definir_acao("ferramentas.restaurar", lambda: self.restaurar_modelo())
@@ -4309,6 +4417,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.emConstrucao.connect(self._comando_em_construcao)
         # P.10 (Eng. Rodrigo, 13/11/2026): botão em construção bloqueado para clique; o atalho e a linha de comando
         # continuam avisando «em construção» pelo registro
+        self.ribbon.ocultar_em_construcao = self.preferencias.ocultar_em_construcao
         self.ribbon.marcar_em_construcao(r.implementado)
         r.acaoDefinida.connect(lambda _i: self.ribbon.marcar_em_construcao())
         r.executado.connect(lambda i: setattr(self, "_ultimo_comando", i) if i in REPETIVEIS else None)
@@ -4342,14 +4451,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 self.addAction(acao)
         for id_, botao in self.barra_topo.botoes.items():
             botao.setToolTip(f"{r.obter(id_).rotulo} ({r.atalho(id_)})" if r.atalho(id_) else r.obter(id_).rotulo)
-        for id_, botao in self.ribbon.botoes.items():
-            if r.atalho(id_):
-                botao.setToolTip(f"{botao.text()} ({r.atalho(id_)})")
+        self.atualizar_dicas_ribbon()
         self.menu_arquivo = QMenu("Arquivo", self)
         self.menu_arquivo.setObjectName("menuArquivo")
         # 16/11/2026: o grupo Interface saiu da aba Ver; tema e layout ficam também à mão no Arquivo
         for id_ in ("projeto.novo", "projeto.abrir", "projeto.salvar", None, "programa.configuracoes", "ver.tema",
-                    "janela.restaurar_layout", None, "programa.sobre"):
+                    "janela.restaurar_layout", None, "programa.ajuda", "programa.sobre"):
             if id_ is None:
                 self.menu_arquivo.addSeparator()
             else:
@@ -4850,6 +4957,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _ao_trocar_pavimento(self, _indice: int) -> None:
         self.pavimento_atual = self.barra_topo.pavimento.currentData()
+        planta = self._planta_de_trabalho()
+        if planta is not None and planta.edificio is not None and self.pavimento_atual:   # 26/11/2026: planta aberta
+            self.pedir_miniatura(("pavimento", planta.edificio.id, self.pavimento_atual))
         self._ativar_pilha_do_pavimento()
         self._atualizar_tabelas()
         if self.inspector.descricao is not None and self.inspector.descricao.tipo == "Pilar":

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QDialog, QGroupBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QVBoxLayout, QWidget,
+    QCheckBox, QDialog, QGroupBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout,
+    QWidget,
 )
 
 from estructo.desenho.gerar_folhas import CATEGORIAS
@@ -37,6 +38,8 @@ class JanelaGerarDetalhamento(QDialog):
             lista.addWidget(c)
             self.caixas[chave] = c
         lista.addStretch(1)
+        # pedido do Eng. Rodrigo (26/11/2026 22h12 Cuiabá): «Marcar todos» e «Desmarcar todos» no pé da lista
+        lista.addLayout(_botoes_todos(self, "gerar", lambda v: self._todas_categorias(v)))
         linha.addWidget(caixa)
         caixa_pav = QGroupBox("Pavimentos")
         lp = QVBoxLayout(caixa_pav)
@@ -49,6 +52,7 @@ class JanelaGerarDetalhamento(QDialog):
             self.lista_pavimentos.addItem(item)
         self.lista_pavimentos.itemChanged.connect(lambda *_: self._atualizar())
         lp.addWidget(self.lista_pavimentos)
+        lp.addLayout(_botoes_todos(self, "pavimentos", lambda v: self._todos_pavimentos(v)))
         nota = QLabel("Pilares, fundações e contenções são do edifício e saem sempre.")
         nota.setWordWrap(True)
         nota.setStyleSheet(f"color:{CORES.texto_secundario};")
@@ -71,6 +75,15 @@ class JanelaGerarDetalhamento(QDialog):
             ligado = pavimentos is None or item.data(Qt.ItemDataRole.UserRole) in pavimentos
             item.setCheckState(Qt.CheckState.Checked if ligado else Qt.CheckState.Unchecked)
 
+    def _todas_categorias(self, ligado: bool) -> None:
+        for c in self.caixas.values():
+            c.setChecked(ligado)
+
+    def _todos_pavimentos(self, ligado: bool) -> None:
+        estado = Qt.CheckState.Checked if ligado else Qt.CheckState.Unchecked
+        for k in range(self.lista_pavimentos.count()):
+            self.lista_pavimentos.item(k).setCheckState(estado)
+
     def categorias(self) -> set[str]:
         return {k for k, c in self.caixas.items() if c.isChecked()}
 
@@ -83,3 +96,14 @@ class JanelaGerarDetalhamento(QDialog):
         ok = bool(self.categorias())
         self.barra.botao_aplicar.setEnabled(ok)
         self.barra.motivo.setText("" if ok else "Escolha ao menos um item.")
+
+
+def _botoes_todos(pai: QWidget, prefixo: str, acao) -> QHBoxLayout:
+    """«Marcar todos» e «Desmarcar todos» lado a lado (nomes `<prefixo>_marcar_todos` / `<prefixo>_desmarcar_todos`)."""
+    linha = QHBoxLayout()
+    for nome, rotulo, valor in (("marcar_todos", "Marcar todos", True), ("desmarcar_todos", "Desmarcar todos", False)):
+        b = QPushButton(rotulo, pai)
+        b.setObjectName(f"{prefixo}_{nome}")
+        b.clicked.connect(lambda _=False, v=valor: acao(v))
+        linha.addWidget(b)
+    return linha

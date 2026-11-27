@@ -292,6 +292,13 @@ class LancePilar:
     # [aba ao longo do x local, aba ao longo do y local]; Em U: [alma ao longo do x, aba da esquerda, aba da direita]
     # (as abas ao longo do y, com o comprimento total contando a alma). b e h viram a caixa envolvente.
     abas: list[tuple[float, float]] | None = None
+    # pilar inclinado (Eng. Rodrigo, 27/11/2026; D-576): deslocamento (m) do ponto de inserção na base do lance e no
+    # topo em relação ao x; y do pilar. Derivados de `Pilar.topo_dx`/`topo_dy` por `pilar_inclinado.atualizar` (chamado
+    # por `sincronizar_lances`); 0 no pilar vertical
+    dx: float = 0.0
+    dy: float = 0.0
+    dx_topo: float = 0.0
+    dy_topo: float = 0.0
 
     def __post_init__(self) -> None:
         if self.poligono is not None:
@@ -312,12 +319,18 @@ class Pilar:
     insercao: str = INSERCOES_PILAR[0]
     revestimento: float = 0.0          # m
     nasce_em: str = APOIOS_PILAR[0]
-    nasce_pavimento_id: str = ""       # planta em que nasce (a de baixo do primeiro lance)
-    morre_pavimento_id: str = ""       # planta em que morre (a do último lance)
+    nasce_pavimento_id: str = ""       # planta em cujo nível nasce (a de baixo do primeiro lance)
+    morre_pavimento_id: str = ""       # planta em cujo nível morre (chega o último lance; D-590)
     lances: list[LancePilar] = field(default_factory=list)
     trabalho: str = TRABALHO_PILAR[0]
     recebe_vento: bool = True
     inclinado: bool = False
+    # pilar inclinado (Eng. Rodrigo, 27/11/2026; D-576): deslocamento (m) do ponto de inserção no topo do pilar (o nível
+    # da planta em que ele morre, D-590) em relação ao da base (x; y, na planta em que nasce); vale com `inclinado`
+    topo_dx: float = 0.0
+    topo_dy: float = 0.0
+    # derivado (`pilar_inclinado.atualizar`): (L/H, ux, uy), o esticamento da seção transversal no corte horizontal
+    estiramento: tuple[float, float, float] | None = None
     verificar_interferencias: bool = True
     pilar_parede: str = PILAR_PAREDE[0]
     nao_linearidade: str = NAO_LINEARIDADE_PILAR[0]
@@ -649,6 +662,8 @@ class BlocoEstacas:
     espacamento_d: float | None = None                 # entre eixos, em diâmetros
     folga_borda: float | None = None                   # m, da face da estaca à face do contorno do arranjo
     altura_automatica: bool = False                    # altura pela D-211 e D-247 (refeita na edição)
+    # Q.9j: forma do contorno do bloco livre (`arranjos.FORMAS_CONTORNO`); "" = a do catálogo
+    forma_contorno: str = ""
     fck: float | None = None                           # MPa; None = fck das fundações do edifício
     fyk: float | None = None                           # MPa; None = 500 (CA-50)
     cobrimento: float | None = None                    # m; None = o do edifício (em contato com o solo)
@@ -1078,13 +1093,82 @@ def validar_furo_viga(furo: FuroViga, viga: Viga | None, base: str) -> list:
 
 # --- nasce / morre e seções por planta --------------------------------------------------------
 def plantas_do_pilar(edificio, pilar: Pilar) -> list:
-    """Plantas (pavimentos) do pilar, de baixo para cima, da que ele nasce até a que morre."""
+    """Plantas (pavimentos) com lance do pilar, de baixo para cima.
+
+    Convenção do TQS (pedido do Eng. Rodrigo, 26/11/2026; D-590): o lance «da planta X» é o que fica ABAIXO dela, do
+    nível de baixo até X (a planta de fôrmas é uma vista inferior). O pilar nasce no nível da planta `nasce` e morre
+    (chega) no da planta `morre`: as plantas com lance são as de cima da que nasce até a que morre, mais a própria que
+    nasce quando ela se repete (os lances entre as repetições dela)."""
     ordenadas = sorted(edificio.pavimentos, key=lambda p: p.cota)
     ids = [p.id for p in ordenadas]
     if pilar.nasce_pavimento_id not in ids or pilar.morre_pavimento_id not in ids:
         return []
     i, j = ids.index(pilar.nasce_pavimento_id), ids.index(pilar.morre_pavimento_id)
-    return ordenadas[i:j + 1] if i <= j else []
+    if i > j or (i == j and _repeticoes(ordenadas[i]) < 2):
+        return []
+    return ordenadas[i if _repeticoes(ordenadas[i]) > 1 else i + 1:j + 1]
+
+
+def _repeticoes(pav) -> int:
+    r = getattr(pav, "repeticoes", 1)
+    return r if isinstance(r, int) and not isinstance(r, bool) and r >= 1 else 1
+
+
+@dataclass(frozen=True)
+class TrechoPilar:
+    """Um lance físico do pilar: da ocorrência `base` até a `topo` (D-590). O lance é guardado na planta do topo
+    (`topo.pavimento_id`) e a exceção do pavimento tipo vale na ocorrência do topo (`topo.indice`)."""
+    base: Any        # InstanciaPavimento de baixo
+    topo: Any        # InstanciaPavimento de cima (a dona do lance)
+
+    @property
+    def z0(self) -> float:
+        return self.base.cota
+
+    @property
+    def z1(self) -> float:
+        return self.topo.cota
+
+
+def trechos_do_pilar(edificio, pilar: Pilar) -> list[TrechoPilar]:
+    """Lances físicos do pilar, de baixo para cima: um por ocorrência acima da primeira ocorrência da planta em que
+    nasce até a última da planta em que morre (`Edificio.instancias`)."""
+    if not plantas_do_pilar(edificio, pilar):
+        return []
+    inst = edificio.instancias()
+    k0 = next(k for k, i in enumerate(inst) if i.pavimento_id == pilar.nasce_pavimento_id)
+    k1 = max(k for k, i in enumerate(inst) if i.pavimento_id == pilar.morre_pavimento_id)
+    return [TrechoPilar(inst[k - 1], inst[k]) for k in range(k0 + 1, k1 + 1)]
+
+
+def lances_no_nivel(edificio, pilar: Pilar, pavimento_id: str, indice: int = 1) -> tuple:
+    """(o que chega, o que sobe) no nível da ocorrência `indice` da planta: cada um é o `TrechoPilar` ou None (D-590).
+    O que chega é o lance «da planta» (guardado nela); o que sobe é o da planta de cima (ou o da própria, entre as
+    repetições dela)."""
+    chega = sobe = None
+    for t in trechos_do_pilar(edificio, pilar):
+        if (t.topo.pavimento_id, t.topo.indice) == (pavimento_id, indice):
+            chega = t
+        if (t.base.pavimento_id, t.base.indice) == (pavimento_id, indice):
+            sobe = t
+    return chega, sobe
+
+
+def lance_no_nivel(edificio, pilar: Pilar, pavimento_id: str, preferir: str = "sobe"):
+    """O lance do pilar no nível da planta (ocorrência 1): o que sobe dele ou, sem ele, o que chega (`preferir` =
+    "sobe"), ou o contrário ("chega"). None se o pilar não toca o nível (D-590)."""
+    chega, sobe = lances_no_nivel(edificio, pilar, pavimento_id)
+    t = (sobe or chega) if preferir == "sobe" else (chega or sobe)
+    return None if t is None else pilar.lance(t.topo.pavimento_id)
+
+
+def planta_vizinha(edificio, pavimento_id: str, passo: int) -> str:
+    """Id da planta logo acima (`passo` = +1) ou logo abaixo (−1) de `pavimento_id`, pela cota; "" se não há."""
+    ids = [p.id for p in sorted(edificio.pavimentos, key=lambda p: p.cota)]
+    if pavimento_id not in ids:
+        return ""
+    k = ids.index(pavimento_id) + passo
+    return ids[k] if 0 <= k < len(ids) else ""
 
 
 def sincronizar_lances(edificio, pilar: Pilar) -> None:
@@ -1103,6 +1187,8 @@ def sincronizar_lances(edificio, pilar: Pilar) -> None:
         novos.append(lc)
         anterior = lc
     pilar.lances = novos
+    from estructo.modelo import pilar_inclinado
+    pilar_inclinado.atualizar(edificio, pilar)
 
 
 CANTOS_ABAS = ("Canto 1", "Canto 2", "Canto 3", "Canto 4")
@@ -1177,6 +1263,8 @@ def alterar_secao(pilar: Pilar, pavimento_id: str, b: float | None = None, h: fl
     if escopo not in ESCOPOS_SECAO:
         raise ValueError(f"escopo desconhecido: {escopo}")
     atual = pilar.lance(pavimento_id)
+    if atual is None and pilar.nasce_pavimento_id == pavimento_id and pilar.lances:
+        atual = pilar.lances[0]               # D-590: na planta em que nasce, o lance que sobe dela
     if atual is None:
         raise KeyError(f"{pilar.nome} não passa pela planta {pavimento_id}")
     alvos = [atual] if escopo == "atual" else [lc for lc in pilar.lances
@@ -1252,6 +1340,102 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
 
 
 # --- leitura de arquivo ------------------------------------------------------------------------
+def converter_lances_antigos(pavimentos: list, pilares: list) -> list:
+    """Pilares gravados antes de 27/11/2026 (D-590): o lance ficava na planta de BAIXO (do nível dela ao de cima) e o
+    `morre` era a planta do último lance. Agora o lance fica na planta de CIMA (onde chega) e o `morre` é o nível em
+    que o pilar chega. Converte os dicionários: `morre` sobe uma planta, cada planta com lance recebe a seção do lance
+    que chegava a ela, e as exceções do pavimento tipo (`<planta>#<n>`) passam para a ocorrência de cima. O último
+    lance de um pilar que morria na planta mais alta não tem onde ficar e sai (a validação acusa se não sobrar
+    lance). Dicionário com dado inválido passa como está (a validação acusa)."""
+    def rep(p):
+        r = p.get("repeticoes", 1)
+        return r if isinstance(r, int) and not isinstance(r, bool) and r >= 1 else 1
+    validos = [p for p in pavimentos if isinstance(p, dict) and isinstance(p.get("id"), str)
+               and isinstance(p.get("cota"), (int, float)) and not isinstance(p.get("cota"), bool)]
+    ordem = [p["id"] for p in sorted(validos, key=lambda p: p["cota"])]
+    reps = {p["id"]: rep(p) for p in validos}
+    ocorrencias = [(pid, k) for pid in ordem for k in range(1, reps[pid] + 1)]
+
+    def de_cima(pid):
+        k = ordem.index(pid) + 1
+        return ordem[k] if k < len(ordem) else ""
+
+    saida = []
+    for d in pilares:
+        if not isinstance(d, dict) or d.get("nasce_pavimento_id") not in ordem or d.get("morre_pavimento_id") not in ordem:
+            saida.append(d)
+            continue
+        d = dict(d)
+        nasce, morre_antigo = d["nasce_pavimento_id"], d["morre_pavimento_id"]
+        morre = de_cima(morre_antigo) or morre_antigo
+        d["morre_pavimento_id"] = morre
+        antigos = {lc.get("pavimento_id"): lc for lc in d.get("lances", []) if isinstance(lc, dict)}
+        i, j = ordem.index(nasce), ordem.index(morre)
+        novas = ordem[i if reps[nasce] > 1 else i + 1:j + 1] if i <= j else []
+        lances = []
+        for pid in novas:
+            k = ordem.index(pid)
+            origem = antigos.get(ordem[k - 1]) if k > 0 and ordem[k - 1] in antigos and pid != nasce else antigos.get(pid)
+            origem = origem or (next(iter(antigos.values())) if antigos else None)
+            if origem is not None:
+                lances.append({**origem, "pavimento_id": pid})
+        d["lances"] = lances
+        excecoes = d.get("excecoes")
+        if isinstance(excecoes, dict):
+            novas_exc = {}
+            for chave, valor in excecoes.items():
+                pid, sep, n = chave.partition("#") if isinstance(chave, str) else ("", "", "")
+                if sep and n.isdigit() and (pid, int(n)) in ocorrencias:
+                    m = ocorrencias.index((pid, int(n))) + 1
+                    if m < len(ocorrencias):
+                        novas_exc[f"{ocorrencias[m][0]}#{ocorrencias[m][1]}"] = valor
+                    continue
+                novas_exc[chave] = valor
+            d["excecoes"] = novas_exc
+        # o que o editor de armaduras guarda por lance ("<planta>" ou "<planta>#<n>") passa para a chave nova
+        contagem = {pid: (reps[pid] - 1 if pid == nasce else reps[pid]) for pid in novas}
+        for campo in ("alojamentos", "grampos_editor", "secao_editor"):
+            valor = d.get(campo)
+            if not isinstance(valor, dict):
+                continue
+            remapeado = {}
+            for chave, conteudo in valor.items():
+                pid, sep, n = chave.partition("#") if isinstance(chave, str) else ("", "", "")
+                k = int(n) if sep and n.isdigit() else 1 if not sep else 0
+                if (pid, k) in ocorrencias and ocorrencias.index((pid, k)) + 1 < len(ocorrencias):
+                    pid2, k2 = ocorrencias[ocorrencias.index((pid, k)) + 1]
+                    remapeado[pid2 if contagem.get(pid2, 1) == 1 else f"{pid2}#{k2}"] = conteudo
+            d[campo] = remapeado
+        saida.append(d)
+    return saida
+
+
+def converter_pilar_antigo(edificio, pilar: Pilar) -> Pilar:
+    """O mesmo que `converter_lances_antigos`, no objeto (pilar montado na convenção anterior a 27/11/2026, D-590):
+    altera o pilar no lugar e o devolve. Serve aos modelos montados em código antes da mudança."""
+    import copy
+    pavs = [{"id": p.id, "cota": p.cota, "repeticoes": p.repeticoes} for p in edificio.pavimentos]
+    d = {"nasce_pavimento_id": pilar.nasce_pavimento_id, "morre_pavimento_id": pilar.morre_pavimento_id,
+         "lances": [{"pavimento_id": lc.pavimento_id, "_objeto": lc} for lc in pilar.lances],
+         "excecoes": dict(pilar.excecoes)}
+    for campo in ("alojamentos", "grampos_editor", "secao_editor"):
+        if isinstance(getattr(pilar, campo, None), dict):
+            d[campo] = dict(getattr(pilar, campo))
+    (n,) = converter_lances_antigos(pavs, [d])
+    pilar.morre_pavimento_id = n["morre_pavimento_id"]
+    lances = []
+    for lc in n["lances"]:
+        novo = copy.deepcopy(lc["_objeto"])
+        novo.pavimento_id = lc["pavimento_id"]
+        lances.append(novo)
+    pilar.lances = lances
+    pilar.excecoes = n["excecoes"]
+    for campo in ("alojamentos", "grampos_editor", "secao_editor"):
+        if campo in n:
+            setattr(pilar, campo, n[campo])
+    return pilar
+
+
 def construir_pilar(dados: dict[str, Any], construir) -> Pilar:
     """`construir(classe, dados, caminho)` é o construtor estrito do formato (campos conhecidos)."""
     bruto = dict(dados)
@@ -1261,6 +1445,8 @@ def construir_pilar(dados: dict[str, Any], construir) -> Pilar:
     for campo in ("deslocamento_titulo", "deslocamento_dimensao", "deslocamento_titulo_nascimento"):
         if isinstance(bruto.get(campo), list) and len(bruto[campo]) == 2:
             bruto[campo] = tuple(bruto[campo])
+    if isinstance(bruto.get("estiramento"), list) and len(bruto["estiramento"]) == 3:     # D-576
+        bruto["estiramento"] = tuple(bruto["estiramento"])
     return construir(Pilar, bruto, "pilar")
 
 
@@ -1619,7 +1805,7 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
     if pilar.morre_pavimento_id not in ids_pav:
         p.append(Problema(ERRO, f"{base}.morre_pavimento_id", f"{nome}: planta em que morre não definida."))
     if pilar.nasce_pavimento_id in ids_pav and pilar.morre_pavimento_id in ids_pav and not plantas:
-        p.append(Problema(ERRO, f"{base}.morre_pavimento_id", f"{nome}: morre abaixo da planta em que nasce."))
+        p.append(Problema(ERRO, f"{base}.morre_pavimento_id", f"{nome}: morre no nível em que nasce ou abaixo dele."))
     if pilar.forma in FORMAS_COM_ABAS and pilar.canto_abas not in CANTOS_ABAS:
         p.append(Problema(ERRO, f"{base}.canto_abas", f"{nome}: canto das abas desconhecido ({pilar.canto_abas})."))
     for k, lc in enumerate(pilar.lances):
@@ -2070,13 +2256,12 @@ def validar_abertura(abertura: Abertura, base: str) -> list:
 
 # --- H.1: relações por ID ---------------------------------------------------------------------
 def extensao_vertical(edificio, pilar: Pilar) -> tuple[float, float] | None:
-    """Cotas (m) da base e do topo do pilar: da cota da planta em que nasce até o topo do último
-    lance (cota da planta em que morre + altura × repetições)."""
-    plantas = plantas_do_pilar(edificio, pilar)
-    if not plantas:
+    """Cotas (m) da base e do topo do pilar: do nível da planta em que nasce ao da última repetição da planta em que
+    morre (D-590)."""
+    trechos = trechos_do_pilar(edificio, pilar)
+    if not trechos:
         return None
-    topo = plantas[-1]
-    return plantas[0].cota, topo.cota + topo.altura * max(int(topo.repeticoes), 1)
+    return trechos[0].z0, trechos[-1].z1
 
 
 def pilar_alcanca(edificio, pilar: Pilar, pavimento) -> bool:

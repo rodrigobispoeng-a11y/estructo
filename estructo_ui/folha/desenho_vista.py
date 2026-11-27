@@ -28,6 +28,11 @@ def _fundo(traco: QColor | None = PRETO):
             entidade, _ = self.entity_stack[-1]
             return sf.colorida(entidade, self.camada_ferro)
 
+        def draw_solid_lines(self, lines, properties):
+            if self.entity_stack and self.entity_stack[-1][0].dxftype() == "IMAGE":
+                return                           # G.10: sem a borda da imagem da perspectiva
+            super().draw_solid_lines(lines, properties)
+
         def _get_pen(self, properties):
             caneta = super()._get_pen(properties)
             if traco is None:                    # tela do CAD: traço fino de 1 px em qualquer zoom, como no CAD
@@ -50,24 +55,28 @@ def _fundo(traco: QColor | None = PRETO):
     return Fundo
 
 
-def dxf_da_vista(doc, criterios=None):
+DPI_TELA_PERSPECTIVA = 120     # G.10: a imagem da perspectiva na tela (a emissão usa a resolução do estilo)
+
+
+def dxf_da_vista(doc, criterios=None, edificio=None):
     from estructo.desenho import saida_folha as sf
-    chave = (doc.id, doc.revisao, len(doc.objetos), repr(criterios))
+    chave = (doc.id, doc.revisao, len(doc.objetos), repr(criterios), id(edificio))
     if chave not in _CACHE:
         if len(_CACHE) > 200:
             _CACHE.clear()
-        _CACHE[chave] = sf.dxf_da_vista(doc, criterios)
+        _CACHE[chave] = sf.dxf_da_vista(doc, criterios, edificio=edificio, dpi=DPI_TELA_PERSPECTIVA)
     return _CACHE[chave]
 
 
-def grupo_do_documento(doc, criterios=None, traco: QColor | None = PRETO) -> QGraphicsItemGroup | None:
+def grupo_do_documento(doc, criterios=None, traco: QColor | None = PRETO,
+                       edificio=None) -> QGraphicsItemGroup | None:
     """Os itens do desenho do documento (mm do modelo) num grupo fora de cena; None se não há o que desenhar.
     `traco` None: as cores das camadas sobre fundo preto (a cor 7 sai branca), só para a tela dos editores."""
     from ezdxf.addons.drawing import Frontend, RenderContext
     from ezdxf.addons.drawing.config import BackgroundPolicy, ColorPolicy, Configuration
 
     from estructo.modelo.pranchas import CriteriosPranchas
-    dxf = dxf_da_vista(doc, criterios)
+    dxf = dxf_da_vista(doc, criterios) if edificio is None else dxf_da_vista(doc, criterios, edificio)
     temporaria = QGraphicsScene()
     fundo = _fundo(traco)(temporaria)
     fundo.camada_ferro = (criterios or CriteriosPranchas()).camada_ferro

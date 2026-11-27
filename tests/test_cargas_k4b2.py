@@ -146,9 +146,9 @@ def test_portico_lance_com_altura_de_fundacao_reparte_pela_altura():
 
 def test_ocorrencias_do_tipo_carregam_cada_uma_as_suas_vigas():
     """Tipo com 3 repetições (cotas 3, 6 e 9 m) e pilares da Fundação ao Tipo: o pórtico leva as vigas das três
-    ocorrências (3 × 30,5 = 91,5 kN de PP) e os quatro lances de cada pilar (0–3, 3–6, 6–9 e 9–12 m; o último, acima da
-    planta mais alta, pesa nela, D-58): 4 lances × 4 pilares × 0,12 m³ × 25 = 48 kN. Total 139,5 kN, igual à soma do
-    somatório das ocorrências sem as lajes."""
+    ocorrências (3 × 30,5 = 91,5 kN de PP) e os três lances de cada pilar (0–3, 3–6 e 6–9 m; D-590: não há lance acima
+    da planta mais alta): 3 lances × 4 pilares × 0,12 m³ × 25 = 36 kN. Total 127,5 kN, igual à soma do somatório das
+    ocorrências sem as lajes."""
     proj, ed, tipo, _laje = _caso(repeticoes=3)
     _pilares(ed)
     for pl in ed.pilares:
@@ -160,7 +160,7 @@ def test_ocorrencias_do_tipo_carregam_cada_uma_as_suas_vigas():
     esperado = sum(som.somar(proj, ed, i.pavimento_id, i.indice).total("PP") - 26.22 * (i.pavimento_id == tipo.id)
                    for i in ed.instancias())
     assert cg.balanco(p)["PP"][0] == pytest.approx(esperado, rel=1e-12)
-    assert esperado == pytest.approx(139.5, rel=1e-12)
+    assert esperado == pytest.approx(127.5, rel=1e-12)
 
 
 def test_carga_deterministica_e_rastreavel():
@@ -228,6 +228,7 @@ def test_grelha_fator_negativo_cai_para_so_a_resultante():
         v.pontos = eixos[v.nome]
     fund = ed.pavimentos[0]
     pilar = el.Pilar("P9", x=1.0, y=0.5, nasce_pavimento_id=fund.id, morre_pavimento_id=fund.id)
+    el.converter_pilar_antigo(ed, pilar)   # D-590: montado na convenção antiga
     el.sincronizar_lances(ed, pilar)
     for lc in pilar.lances:
         lc.b, lc.h = 1.8, 1.0

@@ -1,0 +1,193 @@
+"""Miniaturas estáticas do modelo nos «Itens da pasta» (pedido do Eng. Rodrigo, 26/11/2026, thread «Padronizar view
+cube nas janelas 3D»): o item «Estrutura 3D» do edifício mostra a vista 3D do próprio edifício e a «Planta de formas»
+de cada pavimento mostra a planta dele, no lugar do esquema fixo.
+
+A miniatura é estática: nasce quando o 3D do edifício ou a planta do pavimento é aberto e é refeita sempre que o
+projeto é salvo. Fica na memória e, para o projeto já salvo em arquivo, numa pasta do usuário (fora do `.estr`, que
+não muda de formato), uma subpasta por arquivo de projeto. Sem miniatura guardada, o item segue com o esquema fixo.
+
+O desenho é fora da tela: a cena 3D do edifício (o mesmo estilo do Início, isométrica, sem cubo nem barras) e uma
+planta de lançamento do pavimento (a mesma da janela do modelador, enquadrada), cada uma do tamanho da miniatura.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QImage, QPixmap
+
+LARGURA, ALTURA = 288, 216           # px gravados: 2× o ícone de 144 × 108 da lista (telas de alta densidade)
+PASTA_BASE: Path | None = None       # None: pasta de dados do usuário (os testes apontam para uma temporária)
+
+
+def chave_edificio(edificio_id: str) -> str:
+    return f"edificio-{edificio_id}"
+
+
+def chave_pavimento(edificio_id: str, pavimento_id: str) -> str:
+    return f"pavimento-{edificio_id}-{pavimento_id}"
+
+
+def chave_da_origem(origem: tuple) -> str | None:
+    """("edificio", id) ou ("pavimento", id do edifício, id do pavimento) → chave; outro nó: None."""
+    if len(origem) == 2 and origem[0] == "edificio":
+        return chave_edificio(origem[1])
+    if len(origem) == 3 and origem[0] == "pavimento":
+        return chave_pavimento(origem[1], origem[2])
+    return None
+
+
+def _pasta_base() -> Path:
+    if PASTA_BASE is not None:
+        return Path(PASTA_BASE)
+    from PySide6.QtCore import QStandardPaths
+    base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
+    return Path(base or Path.home() / ".estructo") / "miniaturas"
+
+
+def _nome_arquivo(chave: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", chave) + ".png"
+
+
+class MiniaturasModelo:
+    """Guarda das miniaturas do projeto aberto: memória + pasta do arquivo do projeto (quando já salvo)."""
+
+    def __init__(self) -> None:
+        self._memoria: dict[str, QImage] = {}
+        self._pasta: Path | None = None
+
+    # ------------------------------------------------------------------ projeto
+    def definir_projeto(self, caminho: str | None) -> None:
+        """Projeto novo ou aberto: esquece as da memória e passa a ler as do arquivo."""
+        self._memoria.clear()
+        self._pasta = self.pasta_do_projeto(caminho)
+
+    @staticmethod
+    def pasta_do_projeto(caminho: str | None) -> Path | None:
+        if not caminho:
+            return None
+        ident = hashlib.sha1(str(Path(caminho).resolve()).lower().encode("utf-8")).hexdigest()[:16]
+        return _pasta_base() / ident
+
+    def projeto_salvo_em(self, caminho: str) -> None:
+        """Salvar (ou Salvar como): as miniaturas passam a ser do arquivo salvo."""
+        nova = self.pasta_do_projeto(caminho)
+        if nova != self._pasta:
+            antigas = {c: self.obter_imagem(c) for c in self.chaves()}
+            self._pasta = nova
+            for c, img in antigas.items():
+                if img is not None:
+                    self.guardar(c, img)
+
+    # ------------------------------------------------------------------ leitura e gravação
+    def chaves(self) -> set[str]:
+        out = set(self._memoria)
+        if self._pasta is not None and self._pasta.is_dir():
+            out |= {p.stem for p in self._pasta.glob("*.png")}
+        return out
+
+    def obter_imagem(self, chave: str) -> QImage | None:
+        img = self._memoria.get(chave)
+        if img is None and self._pasta is not None:
+            arq = self._pasta / _nome_arquivo(chave)
+            if arq.is_file():
+                lida = QImage(str(arq))
+                if not lida.isNull():
+                    self._memoria[chave] = img = lida
+        return img
+
+    def obter(self, chave: str, largura: int, altura: int) -> QPixmap | None:
+        """A miniatura no tamanho pedido (px lógicos), nítida em tela de alta densidade; None se não há."""
+        img = self.obter_imagem(chave)
+        if img is None:
+            return None
+        k = 2
+        pix = QPixmap.fromImage(img.scaled(largura * k, altura * k, Qt.AspectRatioMode.KeepAspectRatio,
+                                           Qt.TransformationMode.SmoothTransformation))
+        pix.setDevicePixelRatio(k)
+        return pix
+
+    def guardar(self, chave: str, img: QImage) -> None:
+        self._memoria[chave] = img
+        if self._pasta is not None:
+            try:
+                self._pasta.mkdir(parents=True, exist_ok=True)
+                img.save(str(self._pasta / _nome_arquivo(chave)), "PNG")
+            except OSError:
+                pass               # sem gravar: fica só na memória até a próxima vez
+
+
+# --- desenho fora da tela ---------------------------------------------------------------------------------------------
+def imagem_3d(edificio, escuro: bool = False, largura: int = LARGURA, altura: int = ALTURA) -> QImage | None:
+    """A vista 3D isométrica do edifício inteiro, no estilo do projeto, fora da tela."""
+    try:
+        import vtkmodules.vtkRenderingOpenGL2  # noqa: F401
+        from vtkmodules.util.numpy_support import vtk_to_numpy
+        from vtkmodules.vtkRenderingCore import vtkRenderWindow, vtkWindowToImageFilter
+    except ImportError:
+        return None
+    from estructo.cena3d import Cena3D
+    from estructo_ui.tema import CORES
+    from estructo_ui.vista3d.renderer_vtk import RendererVTK
+    from estructo_ui.vista3d.widget import Vista3D, _rgb
+
+    janela = vtkRenderWindow()
+    janela.SetOffScreenRendering(1)
+    janela.SetMultiSamples(0)
+    janela.SetSize(largura, altura)
+    try:
+        r = RendererVTK(janela, ssao=False)
+        r.fundos_do_tema = (_rgb(CORES.fundo_vista), _rgb(CORES.fundo_vista_escuro))
+        r.definir_fundo_escuro(escuro)
+        cena = Cena3D(r)
+        cena.definir_estilo(Vista3D.estilo_projeto)
+        cena.carregar(edificio)
+        cena.definir_modo("edificio", None)
+        cena.vista_padrao("iso")
+        r.atualizar()
+        r.ren.GetActiveCamera().Zoom(1.12)            # a miniatura é pequena: o edifício ocupa o quadro
+        r.ren.ResetCameraClippingRange()
+        janela.Render()
+        f = vtkWindowToImageFilter()
+        f.SetInput(janela)
+        f.ReadFrontBufferOff()
+        f.Update()
+        dados = f.GetOutput()
+        w, h, _ = dados.GetDimensions()
+        arr = vtk_to_numpy(dados.GetPointData().GetScalars()).reshape(h, w, -1)[::-1].copy()
+        formato = QImage.Format.Format_RGB888 if arr.shape[2] == 3 else QImage.Format.Format_RGBA8888
+        return QImage(arr.data, w, h, w * arr.shape[2], formato).copy()
+    finally:
+        janela.Finalize()
+
+
+def imagem_planta(edificio, pavimento_id: str, escuro: bool = False, largura: int = LARGURA,
+                  altura: int = ALTURA) -> QImage | None:
+    """A planta de lançamento do pavimento (a do modelador), enquadrada, fora da tela."""
+    from estructo_ui.planta.vista import VistaPlanta
+    if not any(p.id == pavimento_id for p in edificio.pavimentos):
+        return None
+    from PySide6.QtWidgets import QApplication
+    vista = VistaPlanta(None, escuro)
+    try:
+        vista.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+        vista.grade_ligada = False                   # só o modelo: sem a grade e sem os eixos da origem
+        vista.eixos_ligados = False
+        for barra in (vista.canvas.setHorizontalScrollBarPolicy, vista.canvas.setVerticalScrollBarPolicy):
+            barra(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        vista.resize(largura, altura)
+        vista.show()
+        QApplication.processEvents()
+        vp = vista.canvas.viewport().size()              # a barra da planta come uma parte da altura
+        vista.resize(largura + largura - vp.width(), altura + altura - vp.height())
+        QApplication.processEvents()
+        vista.carregar(edificio, pavimento_id)
+        vista.enquadrar()
+        img = vista.canvas.viewport().grab().toImage()
+        return img.scaled(largura, altura, Qt.AspectRatioMode.IgnoreAspectRatio,
+                          Qt.TransformationMode.SmoothTransformation) if img.size() != (largura, altura) else img
+    finally:
+        vista.hide()
+        vista.deleteLater()

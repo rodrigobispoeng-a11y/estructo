@@ -88,7 +88,7 @@ def test_ligar_desligar_referencias_e_capturas(janela):
 
 def test_consistencia_separa_impedimentos_de_observacoes():
     impedimentos, observacoes = consistencia(_projeto(completo=False))
-    assert any("altura" in p.caminho for p in impedimentos)
+    assert any("pe_direito" in p.caminho for p in impedimentos)
     impedimentos, observacoes = consistencia(_projeto())
     assert impedimentos == []
     assert observacoes and all(p.severidade != "erro" for p in observacoes)

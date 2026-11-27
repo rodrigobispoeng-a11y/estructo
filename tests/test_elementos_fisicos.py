@@ -67,6 +67,7 @@ def _pav(e, nome):
 
 def _pilar(e, nome, nasce, morre, x=0.0, y=0.0):
     p = el.Pilar(nome, x=x, y=y, nasce_pavimento_id=_pav(e, nasce).id, morre_pavimento_id=_pav(e, morre).id)
+    el.converter_pilar_antigo(e, p)   # D-590: montado na convenção antiga
     el.sincronizar_lances(e, p)
     e.pilares.append(p)
     return p
@@ -217,8 +218,9 @@ def test_contrato_elemento_fisico():
     p1 = ind[e.pilares[0].id]
     tipo = _pav(e, "Tipo")
     assert (p1.tipo, p1.revisao, p1.nome) == ("Pilar", 0, "P1")
-    assert p1.pavimento_ids == tuple(_pav(e, n).id for n in ("Fundação", "Térreo", "Tipo"))
-    assert p1.material == (40.0, 50.0, 40.0)              # fck por planta: Térreo diferenciado
+    # D-590: cada lance fica na planta a que chega e tem o fck dela (como no TQS)
+    assert p1.pavimento_ids == tuple(_pav(e, n).id for n in ("Térreo", "Tipo", "Cobertura"))
+    assert p1.material == (50.0, 40.0, 40.0)              # fck por planta: Térreo diferenciado
     assert p1.secao == ((0.20, 0.40, (), ()),) * 3      # (b, h, polígono, abas): retangular, sem polígono nem abas (K.2e3)
     laje = ind[tipo.lajes[0].id]
     assert (laje.tipo, laje.secao, laje.material) == ("Laje", (0.12,), (30.0,))

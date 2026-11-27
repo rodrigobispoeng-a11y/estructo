@@ -41,8 +41,9 @@ def _caso(com_muro=True):
 
 
 def _pe_direito_da_fundacao(j, valor):
+    """A distância da fundação ao térreo: o pé-direito do TÉRREO, até o pavimento de baixo (26/11/2026)."""
     modelo = j.tabela.modelo
-    r = next(i for i, l in enumerate(modelo.linhas) if l.get("id") == "FUN")
+    r = next(i for i, l in enumerate(modelo.linhas) if l.get("id") == "TER")
     modelo.setData(modelo.index(r, 3), valor)
 
 

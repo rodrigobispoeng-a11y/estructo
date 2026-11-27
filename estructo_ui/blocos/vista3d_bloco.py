@@ -12,6 +12,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
+from estructo import unidades as un
 from estructo.fundacoes.blocos import vista as vb
 
 COR_BLOCO = (0.72, 0.74, 0.76)
@@ -26,6 +27,8 @@ def _tela_tem_opengl() -> bool:
 
 
 class Vista3DBloco(QWidget):
+    ROTULOS_CUBO: dict | None = None             # nomes das faces do cubo de navegação (None: Topo, Frente...)
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         from vtkmodules.vtkRenderingCore import vtkRenderer
@@ -57,6 +60,10 @@ class Vista3DBloco(QWidget):
         self.ren.SetBackground2(0.86, 0.88, 0.90)
         self.ren.GradientBackgroundOn()
         self.janela.AddRenderer(self.ren)
+        # cubo de navegação: o modelo único de todas as janelas 3D (Eng. Rodrigo, 26/11/2026)
+        from estructo_ui.vista3d.cubo_navegacao import CuboNavegacao
+        self.cubo_navegacao = CuboNavegacao(self.janela, self.ren, self.interator, rotulos=self.ROTULOS_CUBO,
+                                            widget=self.interator or self)
         self.cena: vb.CenaBloco | None = None
         self.camadas = {"bielas", "tirantes", "nodal", "rotulos", "setas"}
         self.transparencia = 0.82
@@ -193,7 +200,7 @@ class Vista3DBloco(QWidget):
             pelo_criterio = abs(b.forca) >= limite * cena.fmax and not self.rotulos_so_destaque
             if "rotulos" in self.camadas and (escolhida or pelo_criterio) and b.tipo != "nodal":
                 meio = tuple((b.a[k] + b.b[k]) / 2 for k in range(3))
-                saida.append(texto(meio, f"{b.forca:.0f}", vb.cor_forca(b.forca, cena.fmax)))
+                saida.append(texto(meio, un.formatar_grandeza(b.forca, "forca"), vb.cor_forca(b.forca, cena.fmax)))
         if "setas" in self.camadas:
             for s in cena.setas:
                 f = seta(s.p, s.v, 0.22 * dim)

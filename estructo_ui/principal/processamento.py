@@ -378,6 +378,8 @@ class ProcessamentoMixin:
     def definir_projeto(self, projeto: Projeto | None, caminho=None) -> None:
         self.barra_opcoes.cancelar()   # seções e unidades eram do projeto anterior (revisão D.2B)
         self.projeto, self.caminho_projeto = projeto, caminho
+        self.miniaturas_modelo().definir_projeto(str(caminho) if caminho else None)   # 26/11/2026
+        self._miniaturas_pedidas, self._miniaturas_feitas = [], set()
         self.historico = Historico(projeto) if projeto is not None else None   # comandos de domínio (H.2)
         self._escolha_apoio_escada = None                # K.10c: a espera do clique era do projeto anterior
         if hasattr(self, "central_avisos"):              # P.13b: a Central era do projeto anterior
@@ -524,6 +526,8 @@ class ProcessamentoMixin:
             return False
         self._apagar_recuperacao()   # a cópia de recuperação perde a razão de existir
         self.caminho_projeto = caminho
+        self.miniaturas_modelo().projeto_salvo_em(str(caminho))   # 26/11/2026: refaz as miniaturas do modelo
+        self.refazer_miniaturas()
         from estructo_ui import recentes as rec
         rec.registrar(self.configuracoes, self.projeto, str(caminho))
         for pilha in self._pilhas_do_modelo():
@@ -666,7 +670,7 @@ class ProcessamentoMixin:
                                 angulo=bloco.angulo, embutimento=bloco.embutimento)
             dif = cm.alterar(e, ident, contorno=novo.contorno, estacas=novo.estacas, altura=novo.altura,
                              arranjo=novo.arranjo, espacamento_d=novo.espacamento_d, folga_borda=novo.folga_borda,
-                             altura_automatica=novo.altura_automatica)
+                             altura_automatica=novo.altura_automatica, forma_contorno=novo.forma_contorno)
         except (ValueError, cm.ComandoRecusado) as erro:
             self.statusBar().showMessage(f"{bloco.nome}: {erro}", 6000)
             return False
@@ -1039,13 +1043,25 @@ class ProcessamentoMixin:
         from estructo_ui.janelas.calculo_muro import JanelaCalculoMuro
         e, pav, muro = self._fundacao_selecionada("muros")
         if muro is None:
-            self.statusBar().showMessage("Selecione um muro de arrimo na planta para calcular", 5000)
+            e, pav, cortina = self._fundacao_selecionada("cortinas")        # P.6h3: a cortina de estacas
+            if cortina is not None:
+                return self.calcular_cortina(e, pav, cortina)
+            self.statusBar().showMessage("Selecione um muro de arrimo ou uma cortina de estacas na planta para calcular",
+                                         5000)
             return None
         janela = JanelaCalculoMuro(self.projeto, e, pav.id, muro)
         self._janela_calculo_muro = janela
         janela.calculado.connect(lambda r, m=muro: self._guardar_calculo_muro(m, r))
         if janela.resultado is not None:
             self._guardar_calculo_muro(muro, janela.resultado)
+        janela.show()
+        return janela
+
+    def calcular_cortina(self, e, pav, cortina):
+        """P.6h3: a janela de cálculo da cortina de estacas (`fundacoes.cortinas.dimensionamento`, motor do MuroCalc)."""
+        from estructo_ui.janelas.calculo_cortina import JanelaCalculoCortina
+        janela = JanelaCalculoCortina(self.projeto, e, pav.id, cortina)
+        self._janela_calculo_cortina = janela
         janela.show()
         return janela
 

@@ -9,7 +9,8 @@ Procedimento (pesquisa de 22/11/2026, `docs/blocos/REVISAO-BLOCOCALC-FLEXIVEL.md
 2. Flexão, armadura inferior, em cada direção: maior momento positivo (tração no fundo) entre as seções S1 de cada
    lado de cada pilar (CEB-70, Boletim 73, Ap. 4, item 3.1: 0,15·a para dentro da face) e as seções de toda a
    varredura fora do miolo dos pilares (entre pilares e nos balanços), largura toda do bloco no corte (item 3.1).
-   Armadura superior: maior momento negativo da mesma varredura (item 3.2, fig. 9). As pela flexão simples
+   Armadura superior: maior momento negativo da mesma varredura (item 3.2, fig. 9), só onde |Md| ≥ Md,mín
+   (17.3.5.2.1, D-650 a); abaixo disso, só a pele. As pela flexão simples
    (NBR 17.2.2, `sapatas.flexao.armadura_retangular`), As,mín da Tabela 17.3 na seção b × h; regra de 1/5 entre as
    direções da armadura inferior (CEB-70, 3.2).
 3. Cortante de uma direção em cada face de cada pilar (CEB-70, item 6): seção a d/2 da face, ou na face quando uma
@@ -336,6 +337,12 @@ class _Geometria:
     extras: tuple
 
 
+def md_min(b: float, h: float, fck: float) -> float:
+    """Md,mín = 0,8·W0·fctk,sup (NBR 6118:2023, 17.3.5.2.1), W0 = b·h²/6, fctk,sup = 1,3·fctm (8.2.5); kN·m."""
+    from estructo.concreto.ancoragem import fctm
+    return 0.8 * b * h * h / 6.0 * 1.3 * fctm(fck) * 1000.0
+
+
 def _geometria(bloco: Bloco, d_linha: float | None) -> _Geometria:
     dl = d_linha if d_linha is not None else max(bloco.cobrimento, bloco.embutimento) + PHI_PADRAO / 2
     h = bloco.altura
@@ -390,7 +397,9 @@ def _dimensionar(bloco: Bloco, carga: Carregamento, g: _Geometria, malha_xy, res
     for eixo in ("x", "y"):
         sx = [s for s in secoes if s.eixo == eixo]
         pos_ = [s for s in sx if s.M >= 0]
-        neg_ = [s for s in sx if s.M < -TOL]
+        # D-650 a) (Eng. Rodrigo, 27/11/2026): armadura superior de flexão só com |Md| ≥ Md,mín = 0,8·W0·fctk,sup
+        # (17.3.5.2.1, W0 = b·h²/6, fctk,sup = 1,3·fctm, 8.2.5); abaixo disso a seção não fissura e fica a pele
+        neg_ = [s for s in sx if s.M < -TOL and -s.M >= md_min(s.b, h, bloco.fck)]
         if pos_:
             inf = max(pos_, key=lambda s: (s.armadura.As if s.armadura.As is not None else math.inf, s.M))
         else:                                            # sem tração no fundo: só o As,mín

@@ -171,3 +171,27 @@ def test_resultados_abrem_o_solido_na_combinacao_critica(flexivel_processado, qt
     r = next(x for x in env.resultados if x.carga == env.critica())
     for e, v in r.reacoes.items():
         assert w.resultado.solido.reacoes[e][2] == pytest.approx(v[2], rel=1e-6)
+
+
+def test_md_min_a_mao():
+    """D-650 a) (Eng. Rodrigo, 27/11/2026): Md,mín = 0,8·W0·fctk,sup (NBR 6118:2023, 17.3.5.2.1). À mão, seção
+    1,90 × 0,60, fck 30: fctm = 0,3·30^(2/3) = 2,8965 MPa (8.2.5); fctk,sup = 1,3·2,8965 = 3,7654 MPa;
+    W0 = 1,90·0,60²/6 = 0,114 m³; Md,mín = 0,8·0,114·3765,4 = 343,4 kN·m."""
+    assert fl.md_min(1.90, 0.60, 30.0) == pytest.approx(343.4, rel=1e-3)
+
+
+def test_negativo_abaixo_do_md_min_sem_armadura_superior(flexivel_processado):
+    """D-650 a): o negativo pequeno do balanço (|M| < Md,mín da seção) não pede As,mín em cima; antes pedia 27,9 cm²
+    por −0,7 kN·m. Onde houver As superior, a seção que o pede tem |M| ≥ Md,mín."""
+    item = flexivel_processado[3].ordenados()[0]
+    fck = item.flexivel.bloco.fck
+    vistos = 0
+    for r in item.flexivel.resultados:
+        for e, dr in r.direcoes.items():
+            negs = [s for s in r.secoes if s.eixo == e and s.M < -1e-6]
+            vistos += len(negs)
+            if all(-s.M < fl.md_min(s.b, H_FLEX, fck) for s in negs):
+                assert dr.superior is None and dr.as_sup == 0.0
+            else:
+                assert -dr.superior.M >= fl.md_min(dr.superior.b, H_FLEX, fck) - 1e-9
+    assert vistos                                   # o caso tem negativos pequenos no balanço

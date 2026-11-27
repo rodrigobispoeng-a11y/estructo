@@ -112,7 +112,8 @@ def test_espinha_a_mao(espinha):
       y = ±(0,575 − 0,025) = ±0,55; 3 por degrau em s = 0,029; 0,15; 0,271;
     - distribuição embaixo, encostada: y = −0,55 + (8 + 6,3)/2 mm = −0,54285, z = 0,146 − 0,00715 = 0,13885, de s =
       0,025 a 0,275; 5 por degrau, 40.
-    Só o achado do reforço (gancho a 1,3 cm do topo, D-554 item 7)."""
+    Sem achado: o gancho do reforço, que ficava a 1,3 cm da face (C3), agora termina na altura da perna da principal
+    (D-554 item 7, decidido pelo Eng. Rodrigo em 27/11/2026)."""
     import math as m
     b = {x.id: x for x in espinha.barras}
     tg, u = 17.5 / 30, m.sqrt(1 + (17.5 / 30) ** 2)
@@ -127,7 +128,7 @@ def test_espinha_a_mao(espinha):
     assert _plano(b["N8#1"].pontos) == pytest.approx([0.025, -0.54285, 0.13885, 0.275, -0.54285, 0.13885], abs=2e-6)
     assert len([k for k in b if k.startswith("N8#")]) == 40
     oco = oc.verificar(espinha.barras, espinha.hospedeiros, espinha.contatos)
-    assert {(o.classe, o.ids[0].split("#")[0]) for o in oco} == {("C3", "N5")}
+    assert not oco
 
 
 def test_balanco_degraus_entram_na_viga():

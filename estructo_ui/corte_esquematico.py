@@ -56,10 +56,9 @@ COLUNAS = {
 LIMITES = {"normal": (450.0, 2250.0), "largo": (225.0, 2475.0), "reduzido": (900.0, 1800.0), "fundacao": (0.0, 2700.0)}
 VAO_CENTRAL = (950.0, 1750.0)
 PILARES_DA_FUNDACAO = (475.0, 925.0, 1775.0, 2225.0)   # eixos dos pilares do edifício sobre a base
-X_NIVEIS = (2740.0, 3300.0)
+X_NIVEIS = (2740.0, 3200.0)     # a linha vai pelo menos até aqui; passa do símbolo quando o valor é mais largo
 X_COTA = 2900.0
-X_MAX = 3360.0
-X_SIMBOLO = 3220.0        # vértice do símbolo de nível, um pouco à esquerda da ponta da linha (26/11/2026 23h14)
+X_MAX = 3300.0
 X_MIN_COM_NOMES, X_MIN_SEM_NOMES = -900.0, -320.0
 X_NOMES = -260.0          # nome da planta alinhado à direita aqui
 X_TERRENO = {True: -230.0, False: -300.0}   # com nomes, à direita da coluna deles (26/11/2026)
@@ -485,6 +484,34 @@ def _texto(p, cap: float, caixa: QRectF, alinhamento, texto: str) -> None:
     p.restore()
 
 
+ESCALA_SOLO = 100.0          # o padrão «Solo» (EARTH a 45°) desenhado como numa vista 1:100
+
+
+def _solo(p, retangulo: QRectF, escala_y: float, caneta: QPen) -> None:
+    """Hachura de solo no retângulo: o padrão «Solo» do CAD (EARTH a 45°, `estructo.desenho.padroes_hachura`), com o
+    tamanho em metros de uma vista 1:100 (cresce com o desenho). No DXF, o HATCH EARTH com a mesma escala."""
+    if retangulo.width() <= 0 or retangulo.height() <= 0 or escala_y <= 0:
+        return
+    if isinstance(p, _PintorDxf):
+        p.hachura_solo(retangulo, ESCALA_SOLO)
+        return
+    from estructo.desenho import padroes_hachura as ph
+    k = escala_y
+    poligono = [(retangulo.left() / k, -retangulo.top() / k), (retangulo.right() / k, -retangulo.top() / k),
+                (retangulo.right() / k, -retangulo.bottom() / k), (retangulo.left() / k, -retangulo.bottom() / k)]
+    p.save()
+    p.setPen(caneta)
+    for (x0, y0), (x1, y1) in ph.segmentos(poligono, "Solo", ESCALA_SOLO):
+        p.drawLine(QPointF(x0 * k, -y0 * k), QPointF(x1 * k, -y1 * k))
+    p.restore()
+
+
+def texto_do_nivel(cota: float) -> str:
+    """«+3,00 m», «0,00 m», «−3,00 m»: a positiva com o sinal e todas com a unidade (26/11/2026 23h19)."""
+    texto = formatar_numero(cota, 2)
+    return ("+" if round(cota, 2) > 0 else "") + texto + " m"
+
+
 def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float) -> None:
     """O corte inteiro com o pintor `p` (a tela ou o `_PintorDxf`). O texto é do desenho, como no CAD e no corte do
     TQS (26/11/2026 23h05): a altura das letras é ALTURA_TEXTO metros, cerca de 1/7 do pé-direito do tipo, e cresce
@@ -498,7 +525,6 @@ def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float) -> None:
         fina = QPen(QColor(CORES.texto_secundario), 0.8)
         fina.setCosmetic(True)
         tracejada = QPen(fina)               # pontilhada, como a linha de estilo «ponto» do TQS (26/11/2026 23h18)
-        tracejada.setWidthF(1.0)
         tracejada.setDashPattern([1.0, 3.0])
         p.setFont(titulo)
         p.setPen(linha)
@@ -515,7 +541,7 @@ def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float) -> None:
         cap = metricas.capHeight()
         romans = _MedidasRomans(cap)         # textos em Romans, como nos desenhos (26/11/2026 23h14)
         # terreno: linha no nível do térreo e hachura de solo à esquerda da base
-        p.fillRect(g.terreno, QBrush(QColor(CORES.borda_forte), Qt.BrushStyle.BDiagPattern))
+        _solo(p, g.terreno, g.escala_y, fina)   # hachura de solo (EARTH a 45°, 26/11/2026 23h18)
         p.drawLine(QPointF(g.terreno.left(), g.y_terreno), QPointF(g.terreno.right(), g.y_terreno))
         # fundação sob a base
         for peca in g.pecas:
@@ -568,13 +594,18 @@ def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float) -> None:
         if g.niveis:
             p.drawLine(QPointF(x(X_COTA), g.niveis[0].y), QPointF(x(X_COTA), g.niveis[-1].y))
         livres: list[float] = []
+        # 26/11/2026 23h19: o símbolo logo depois do valor mais largo, todos alinhados, perto da linha de cotas
+        t = alt_txt * 0.6
+        textos_niveis = {id(nv): texto_do_nivel(nv.cota) for nv in g.niveis}
+        mais_largo = max((romans.horizontalAdvance(tx) for tx in textos_niveis.values()), default=0.0)
+        cx = x(X_COTA) + 6 * u + mais_largo + t * 0.6
+        fim_linha = max(x(X_NIVEIS[1]), cx + t * 0.6 + 4 * u)
         for nv in sorted(g.niveis, key=lambda n: n.y):
             # linha de referência do nível pontilhada, como no corte do TQS (26/11/2026 23h14 e 23h18)
             p.setPen(tracejada)
-            p.drawLine(QPointF(x(X_NIVEIS[0]), nv.y), QPointF(x(X_NIVEIS[1]), nv.y))
+            p.drawLine(QPointF(x(X_NIVEIS[0]), nv.y), QPointF(fim_linha, nv.y))
             p.setPen(fina)
             p.drawLine(QPointF(x(X_COTA) - 3 * u, nv.y + 3 * u), QPointF(x(X_COTA) + 3 * u, nv.y - 3 * u))   # tique
-            t = alt_txt * 0.6
             if any(abs(nv.y - o) < alt_txt - u for o in livres):
                 continue
             # o valor fica em cima do símbolo; sem lugar (o nível de cima perto), ao lado dele, na altura da linha
@@ -582,7 +613,6 @@ def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float) -> None:
             livres.append(nv.y)
             # símbolo de nível em elevação (26/11/2026 22h48, como no corte do TQS): triângulo com o vértice na linha
             # do nível, metade cheia, e o valor em cima dele
-            cx = x(X_SIMBOLO)
             tri = QPainterPath(QPointF(cx, nv.y))
             tri.lineTo(QPointF(cx - t * 0.6, nv.y - t))
             tri.lineTo(QPointF(cx + t * 0.6, nv.y - t))
@@ -593,7 +623,7 @@ def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float) -> None:
             metade.closeSubpath()
             p.fillPath(metade, QColor(CORES.texto_secundario))
             p.drawPath(tri)
-            texto_nivel = formatar_numero(nv.cota, 2)
+            texto_nivel = textos_niveis[id(nv)]
             # a caixa termina no símbolo e tem pelo menos a largura do valor (num corte estreito ele não se corta)
             direita = cx - t * 0.6 - 3 * u if ao_lado else cx + t * 0.6
             largura_caixa = max(direita - x(X_COTA) - 2 * u, romans.horizontalAdvance(texto_nivel) + 2 * u)
@@ -697,6 +727,14 @@ class _PintorDxf:
             h.set_pattern_fill("ANSI31", scale=0.08)
         for poligono in poligonos:
             h.paths.add_polyline_path(poligono, is_closed=True)
+
+    def hachura_solo(self, r: QRectF, escala_vista: float) -> None:
+        from estructo.desenho import padroes_hachura as ph
+        padrao, angulo, _f = ph.PADROES_CAD["Solo"]
+        h = self.msp.add_hatch(color=256, dxfattribs={"layer": "CORTE-TERRENO"})
+        h.set_pattern_fill(padrao, scale=ph.escala_dxf("Solo", escala_vista, 1.0), angle=angulo)
+        h.paths.add_polyline_path([self._m(q) for q in (r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft())],
+                                  is_closed=True)
 
     def fillRect(self, r: QRectF, pincel) -> None:  # noqa: N802
         p = QPainterPath()

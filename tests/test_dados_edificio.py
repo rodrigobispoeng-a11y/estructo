@@ -320,7 +320,8 @@ def test_corte_esquematico_sem_distorcao_e_dentro_da_area(largura, altura):
     _dentro(g, largura, altura)
     # centrado na horizontal quando a altura é que limita
     x_min = -900.0 if g.com_nomes else -320.0          # limites horizontais do desenho (modelo DXF)
-    assert g.x(x_min) == pytest.approx(largura - g.x(3360.0), abs=1e-6)
+    from estructo_ui.corte_esquematico import X_MAX
+    assert g.x(x_min) == pytest.approx(largura - g.x(X_MAX), abs=1e-6)
 
 
 def test_corte_esquematico_com_repeticoes_sobrepostas_fica_na_tela():
@@ -594,7 +595,7 @@ def test_corte_esquematico_exporta_dxf(qtbot, tmp_path):
     msp = doc.modelspace()
     textos = {t.dxf.text: t for t in msp.query("TEXT")}
     assert "CORTE ESQUEMÁTICO" in textos
-    for nivel in ("0,00", "3,00", "26,04"):
+    for nivel in ("0,00 m", "+3,00 m", "+26,04 m"):           # cota positiva com o sinal; em metros
         assert nivel in textos
     assert all(t.dxf.style == "Romans" for t in textos.values())
     # linhas horizontais de nível (camada das cotas) nas cotas 0,00, 3,00 e 26,04

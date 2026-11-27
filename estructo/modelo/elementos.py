@@ -702,6 +702,10 @@ class Sapata:
     # fundação, hipótese D-622) e largura da parede (m). Só no tipo «Corrida», que não tem pilares
     carga_linear: float | None = None
     largura_parede: float = 0.20
+    # corrida contínua em L (Eng. Rodrigo, 27/11/2026: «em L»): o eixo da parede, 3 pontos locais com a quina em
+    # ângulo reto; vazio = corrida reta ao longo do y local. Carga linear None sob parede = a das paredes do
+    # pavimento de cima (`modelo.sapatas.carga_das_paredes_acima`, mesma data)
+    eixo_parede: list[tuple[float, float]] = field(default_factory=list)
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 

@@ -1129,6 +1129,10 @@ def _figuras_sapatas(edificio, pavimento, camada: str) -> list[Figura]:
         # pedido de 21/11/2026 22h58: título; dimensão em planta "B/L"; "HF=altura/H0=borda" (H0 só na trapezoidal)
         lx = max(q[0] for q in s.contorno) - min(q[0] for q in s.contorno)
         ly = max(q[1] for q in s.contorno) - min(q[1] for q in s.contorno)
+        if getattr(s, "eixo_parede", None):          # corrida em L (27/11/2026): largura/comprimento do eixo
+            from estructo.fundacoes.sapatas.processamento import largura_da_corrida
+            lx = largura_da_corrida(s)
+            ly = sum(math.dist(a, b) for a, b in zip(s.eixo_parede, s.eixo_parede[1:]))
         alturas = f"HF={_cm(s.altura)}" + (f"/H0={_cm(s.altura_borda)}" if plat is not None else "")
         saida.append(Figura(s.id, "Bloco", s.nome, (contorno,), camada=camada, eixo=(tuple(s.origem),), titulo=s.nome,
                             dimensao=f"{_cm(lx)}/{_cm(ly)}", dimensao_superior=alturas,

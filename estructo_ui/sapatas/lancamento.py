@@ -269,6 +269,10 @@ class DialogoCorrida(QDialog):
                             "do pórtico e a corrida segue o pilar escolhido na planta")
         self.bw = _campo(0.05, 1.0, v.get("largura_parede", 0.20), passo=0.01)
         self.bw.setToolTip("Largura da parede (alvenaria) apoiada na corrida")
+        self.das_paredes = QCheckBox("Carga das paredes do pavimento de cima")
+        self.das_paredes.setChecked(bool(v.get("das_paredes", True)))
+        self.das_paredes.setToolTip("A carga linear sai das paredes lançadas nas lajes da planta de cima, sobre o eixo "
+                                    "da corrida (Eng. Rodrigo, 27/11/2026); desmarcada, vale a carga informada")
         self.q = _campo(1.0, 2000.0, v.get("carga_linear", 100.0), " kN/m", 5.0)
         self.q.setToolTip("Carga característica da parede no topo da sapata, por metro (a parede não é barra do "
                           "pórtico na fundação, D-622)")
@@ -284,6 +288,7 @@ class DialogoCorrida(QDialog):
         self.info.setObjectName("textoSecundario")
         form.addRow("Sob", self.sob)
         form.addRow("Largura da parede", self.bw)
+        form.addRow("", self.das_paredes)
         form.addRow("Carga da parede", self.q)
         form.addRow("σadm", self.sigma)
         form.addRow("Df", self.df)
@@ -302,23 +307,29 @@ class DialogoCorrida(QDialog):
         self.botoes.rejected.connect(self.reject)
         col.addWidget(self.botoes)
         for sinal in (self.bw.valueChanged, self.q.valueChanged, self.sigma.valueChanged, self.df.valueChanged,
-                      self.h.valueChanged, self.b.valueChanged, self.calcular_b.toggled, self.sob.currentIndexChanged):
+                      self.h.valueChanged, self.b.valueChanged, self.calcular_b.toggled, self.sob.currentIndexChanged,
+                      self.das_paredes.toggled):
             sinal.connect(self._atualizar)
         self._atualizar()
 
     def _atualizar(self, *_args) -> None:
         v = self.valores()
         pilar = v["sob"] == "Pilar-parede"
-        for campo in (self.bw, self.q, self.calcular_b):
+        for campo in (self.bw, self.calcular_b, self.das_paredes):
             campo.setEnabled(not pilar)
+        self.q.setEnabled(not pilar and not v["das_paredes"])
         self.b.setEnabled(pilar or not v["largura_calculada"])
         self.nota.setText(
             "Ao aplicar, selecione na planta o pilar-parede e tecle Enter ou o botão direito. A largura e a carga vêm "
             "do pilar e do pórtico; o processamento confere a pressão e diz a largura mínima." if pilar else
             "Ao aplicar, clique na planta os pontos do eixo da parede; Enter ou o botão direito concluem, U desfaz o "
-            "ponto, Esc sai. Cada trecho reto vira uma sapata corrida.")
+            "ponto, Esc sai. Três pontos em esquadro fazem uma corrida contínua em L; os demais, um trecho reto cada.")
         if pilar:
             self.info.setText("B dada (a carga vem do pórtico)")
+            self.botoes.button(QDialogButtonBox.StandardButton.Ok).setEnabled(True)
+            return
+        if v["das_paredes"] and v["largura_calculada"]:
+            self.info.setText("B pela carga das paredes de cima, no lançamento")
             self.botoes.button(QDialogButtonBox.StandardButton.Ok).setEnabled(True)
             return
         try:
@@ -334,17 +345,62 @@ class DialogoCorrida(QDialog):
         self.botoes.button(QDialogButtonBox.StandardButton.Ok).setEnabled(ok)
 
     def valores(self) -> dict:
-        return {"sob": self.sob.currentData(), "largura_parede": self.bw.value(), "carga_linear": self.q.value(),
+        return {"sob": self.sob.currentData(), "das_paredes": self.das_paredes.isChecked(),
+                "largura_parede": self.bw.value(), "carga_linear": self.q.value(),
                 "tensao_admissivel": self.sigma.value(), "profundidade": self.df.value(), "altura": self.h.value(),
                 "largura_calculada": self.calcular_b.isChecked(), "largura": self.b.value()}
 
 
-def montar_corridas(valores: dict, pontos, nomes) -> list:
-    """Uma corrida por trecho reto do eixo clicado (`nomes`: um por trecho). ValueError com o motivo."""
-    return [sp.sapata_corrida(a, b, valores["largura_parede"], valores["carga_linear"], valores["altura"], nome,
-                              largura=None if valores.get("largura_calculada", True) else valores["largura"],
+def montar_corridas(valores: dict, pontos, nomes, edificio=None, pavimento_id: str = "") -> list:
+    """As corridas do eixo clicado (`nomes`: um por corrida, no máximo um por trecho): três pontos em esquadro fazem
+    uma corrida contínua em L (Eng. Rodrigo, 27/11/2026); senão, uma por trecho reto. Com «Carga das paredes do
+    pavimento de cima», a carga fica a do modelo (None na sapata) e a largura calculada usa a maior das paredes
+    sobre os trechos (`modelo.sapatas.carga_das_paredes_acima`). ValueError com o motivo."""
+    pontos = [tuple(p) for p in pontos]
+    das_paredes = bool(valores.get("das_paredes", False))
+    calculada = valores.get("largura_calculada", True)
+
+    def carga(trechos):
+        if not das_paredes:
+            return valores["carga_linear"]
+        if edificio is None:
+            raise ValueError("sem o modelo para ler as paredes de cima")
+        qs = [sp.carga_das_paredes_acima(edificio, pavimento_id, a, b, valores["largura_parede"]) for a, b in trechos]
+        if any(q is None for q in qs):
+            raise ValueError("sem parede no pavimento de cima sobre o eixo clicado (informe a carga)")
+        return max(qs)
+
+    def largura(q):
+        if not calculada:
+            return valores["largura"]
+        from estructo.fundacoes.sapatas import corrida as cr
+        dados = cr.DadosCorrida(q=float(q), bw=valores["largura_parede"], h=valores["altura"],
+                                sigma_adm=valores["tensao_admissivel"], profundidade=valores["profundidade"])
+        return max(cr.largura_minima(dados), valores["largura_parede"])
+
+    def em_esquadro(a, b, c):
+        u = (b[0] - a[0], b[1] - a[1])
+        w = (c[0] - b[0], c[1] - b[1])
+        n = (u[0] ** 2 + u[1] ** 2) ** 0.5 * (w[0] ** 2 + w[1] ** 2) ** 0.5
+        return n > 1e-9 and abs(u[0] * w[0] + u[1] * w[1]) / n < 1e-6
+    if len(pontos) == 3 and em_esquadro(*pontos):
+        trechos = list(zip(pontos, pontos[1:]))
+        q = carga(trechos)
+        s = sp.sapata_corrida_em_l(*pontos, valores["largura_parede"], q, valores["altura"], nomes[0],
+                                   largura=largura(q), tensao_admissivel=valores["tensao_admissivel"],
+                                   profundidade=valores["profundidade"])
+        if das_paredes:
+            s.carga_linear = None
+        return [s]
+    saida = []
+    for (a, b), nome in zip(zip(pontos, pontos[1:]), nomes):
+        q = carga([(a, b)])
+        s = sp.sapata_corrida(a, b, valores["largura_parede"], q, valores["altura"], nome, largura=largura(q),
                               tensao_admissivel=valores["tensao_admissivel"], profundidade=valores["profundidade"])
-            for (a, b), nome in zip(zip(pontos, pontos[1:]), nomes)]
+        if das_paredes:
+            s.carga_linear = None
+        saida.append(s)
+    return saida
 
 
 class DialogoVigaAlavanca(QDialog):

@@ -197,6 +197,9 @@ def _sapatas(projeto, edificio, proc=None):
             docs.append(doc)
         feitos, av = dados_das_sapatas(edificio, pav, em_alavanca, proc)
         avisos += av
+        docs_l, av = documentos_corridas_l(edificio, pav, proc)
+        docs += docs_l
+        avisos += av
         chaves = {s.id: assinatura_sapata(d) for s, d in feitos}
         grupos: dict[str, list] = {}
         for s, d in feitos:
@@ -240,17 +243,52 @@ def guardar_exigido(doc, exigido: dict) -> None:
         doc.aplicacao["exigido"] = exigido
 
 
-def _dados_da_corrida(edificio, pav, s, proc, feitos, avisos):
-    """Corrida sob parede (27/11/2026): o detalhe da sapata com o cálculo por metro (`sapata.dados_da_corrida`). Sem
-    processamento, calcula com os critérios padrão do projeto vazio; sem cálculo que feche, fica de fora, avisada."""
-    from estructo.aplicacoes import sapata as sp
+def _corrida_calculada(edificio, pav, s, proc):
     from estructo.fundacoes.sapatas import processamento as ps
     item = (getattr(proc, "corridas", {}) or {}).get(s.id) if proc is not None else None
     if item is None:
         from estructo.modelo import Projeto
         item = ps.calcular_corrida(Projeto(edificios=[edificio]), edificio, pav.id, s)
+    return item
+
+
+def documentos_corridas_l(edificio, pav, proc=None) -> tuple[list, list[str]]:
+    """Corridas contínuas em L (Eng. Rodrigo, 27/11/2026): um documento cada (`corrida_l_desenho`), com o cálculo
+    do processamento (ou feito aqui, com os critérios padrão); a que não fecha fica de fora, avisada."""
+    from estructo.aplicacoes import corrida_l_desenho as cl
+    from estructo.fundacoes.sapatas import calculo as sk
+    from estructo.modelo.blocos import cobrimento_do_bloco
+    docs, avisos = [], []
+    for s in getattr(pav, "sapatas", []) or []:
+        if s.tipo != "Corrida" or not getattr(s, "eixo_parede", None):
+            continue
+        item = _corrida_calculada(edificio, pav, s, proc)
+        if item.resultado is None or item.erro:
+            avisos.append(f"{s.nome}: detalhe não gerado ({item.erro or 'sem cálculo'})")
+            continue
+        try:
+            doc = cl.documento(s.nome, item.resultado, [tuple(q) for q in s.eixo_parede], float(s.largura_parede),
+                               float(s.altura), cobrimento_do_bloco(edificio, s),
+                               float(s.fck) if s.fck is not None else float(edificio.fck_fundacoes),
+                               float(sk.PHI_PADRAO))
+        except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
+            avisos.append(f"{s.nome}: {erro}")
+            continue
+        doc.pavimento_id = pav.id
+        docs.append(doc)
+    return docs, avisos
+
+
+def _dados_da_corrida(edificio, pav, s, proc, feitos, avisos):
+    """Corrida sob parede (27/11/2026): o detalhe da sapata com o cálculo por metro (`sapata.dados_da_corrida`). Sem
+    processamento, calcula com os critérios padrão do projeto vazio; sem cálculo que feche, fica de fora, avisada."""
+    from estructo.aplicacoes import sapata as sp
+    from estructo.fundacoes.sapatas import processamento as ps
+    item = _corrida_calculada(edificio, pav, s, proc)
     if item.resultado is None or item.erro:
         avisos.append(f"{s.nome}: detalhe não gerado ({item.erro or 'sem cálculo'})")
+        return
+    if getattr(s, "eixo_parede", None):        # a em L tem o detalhe próprio (`documentos_corridas_l`)
         return
     ys = [y for _x, y in s.contorno]
     from estructo.modelo.blocos import cobrimento_do_bloco

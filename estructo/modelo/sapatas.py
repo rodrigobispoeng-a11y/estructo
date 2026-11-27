@@ -42,13 +42,13 @@ def _validar_corrida(sapata, base, nome, contorno) -> list:
     if len(pilares) > 1:
         p.append(Problema(ERRO, f"{base}.pilares", f"{nome}: a sapata corrida fica sob a parede ou sob um pilar-parede."))
     q = getattr(sapata, "carga_linear", None)
-    if not pilares and not _positivo(q):
+    if not pilares and q is not None and not _positivo(q):    # None: a das paredes do pavimento de cima
         p.append(Problema(ERRO, f"{base}.carga_linear", f"{nome}: carga linear da parede (kN/m) deve ser positiva."))
     bw = getattr(sapata, "largura_parede", None)
     if not _positivo(bw):
         p.append(Problema(ERRO, f"{base}.largura_parede", f"{nome}: largura da parede deve ser positiva."))
-    elif contorno is not None and (min(x for x, _ in contorno) > -bw / 2 + 1e-9
-                                   or max(x for x, _ in contorno) < bw / 2 - 1e-9):
+    elif contorno is not None and not getattr(sapata, "eixo_parede", None) and (
+            min(x for x, _ in contorno) > -bw / 2 + 1e-9 or max(x for x, _ in contorno) < bw / 2 - 1e-9):
         p.append(Problema(ERRO, f"{base}.largura_parede", f"{nome}: a base é mais estreita que a parede."))
     return p
 
@@ -381,6 +381,105 @@ def sapata_corrida_sob_pilar(edificio, pavimento_id: str, pilar_id: str, largura
                   contorno=[(-b2, -c2), (b2, -c2), (b2, c2), (-b2, c2)], altura=float(altura),
                   altura_borda=float(altura), pilares=[pilar.id], tensao_admissivel=tensao_admissivel,
                   profundidade=profundidade, carga_linear=None, largura_parede=bw)
+
+
+def carga_das_paredes_acima(edificio, pavimento_id: str, p0, p1, largura_parede: float) -> float | None:
+    """Carga linear característica (kN/m) das paredes do pavimento de cima sobre o trecho reto p0–p1 (planta) da
+    corrida (Eng. Rodrigo, 27/11/2026: a carga da parede vem das paredes do pavimento de cima). Entram as cargas
+    lineares das lajes da planta imediatamente acima (`Laje.cargas_lineares`, permanentes e variáveis) com trecho
+    paralelo ao eixo e a no máximo bw/2 dele, na parte que se sobrepõe; vale o maior total por metro ao longo do
+    trecho (as paredes que se somam no mesmo ponto somam). None sem parede sobre o eixo."""
+    from estructo.modelo.comandos import pavimento_acima
+    acima = pavimento_acima(edificio, pavimento_id)
+    if acima is None:
+        return None
+    (x0, y0), (x1, y1) = p0, p1
+    comp = math.hypot(x1 - x0, y1 - y0)
+    if comp < 1e-9:
+        return None
+    ux, uy = (x1 - x0) / comp, (y1 - y0) / comp
+    tol = float(largura_parede) / 2 + 1e-6
+    trechos = []                                     # (s0, s1, valor) ao longo do eixo
+    for laje in getattr(acima, "lajes", []) or []:
+        for c in getattr(laje, "cargas_lineares", []) or []:
+            for a, b in zip(c.pontos, c.pontos[1:]):
+                sa = (a[0] - x0) * ux + (a[1] - y0) * uy
+                sb = (b[0] - x0) * ux + (b[1] - y0) * uy
+                da = -(a[0] - x0) * uy + (a[1] - y0) * ux
+                db = -(b[0] - x0) * uy + (b[1] - y0) * ux
+                if abs(da) > tol or abs(db) > tol:
+                    continue                         # fora da faixa da parede ou atravessando
+                lo, hi = max(min(sa, sb), 0.0), min(max(sa, sb), comp)
+                if hi - lo > 1e-6:
+                    trechos.append((lo, hi, float(c.valor)))
+    if not trechos:
+        return None
+    pontos = sorted({v for lo, hi, _ in trechos for v in (lo, hi)})
+    meios = [(a + b) / 2 for a, b in zip(pontos, pontos[1:])]
+    return max(sum(v for lo, hi, v in trechos if lo <= m <= hi) for m in meios)
+
+
+def contorno_em_l(p0, p1, p2, largura: float) -> list[tuple[float, float]]:
+    """Contorno da corrida em L (anti-horário quando a quina vira à esquerda): o eixo p0–p1–p2 (ângulo reto em p1)
+    afastado B/2 dos dois lados, com a quina em esquadro e as pontas retas em p0 e p2. ValueError fora do esquadro."""
+    def unit(a, b):
+        n = math.hypot(b[0] - a[0], b[1] - a[1])
+        if n < 1e-6:
+            raise ValueError("a parede precisa de pontos distintos")
+        return ((b[0] - a[0]) / n, (b[1] - a[1]) / n)
+    d1, d2 = unit(p0, p1), unit(p1, p2)
+    if abs(d1[0] * d2[0] + d1[1] * d2[1]) > 1e-6:
+        raise ValueError("a corrida contínua em L pede a quina em ângulo reto")
+    b = float(largura) / 2
+    n1, n2 = (-d1[1], d1[0]), (-d2[1], d2[0])
+
+    def p(c, *termos):
+        return (c[0] + sum(k * v[0] for k, v in termos), c[1] + sum(k * v[1] for k, v in termos))
+    pts = [p(p0, (b, n1)), p(p1, (b, n1), (b, n2)), p(p2, (b, n2)), p(p2, (-b, n2)), p(p1, (-b, n1), (-b, n2)),
+           p(p0, (-b, n1))]
+    area = sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]))
+    return pts if area > 0 else pts[::-1]
+
+
+def sapata_corrida_em_l(p0, p1, p2, largura_parede: float, carga_linear: float | None, altura: float = 0.40,
+                        nome: str = "SC1", largura: float | None = None, tensao_admissivel: float | None = None,
+                        profundidade: float | None = None, gama_c: float = 25.0, gama_solo: float = 18.0):
+    """Corrida contínua em L sob parede (Eng. Rodrigo, 27/11/2026: «em L»): uma sapata só, eixo p0–p1–p2 com a
+    quina em ângulo reto em p1 (origem na quina, ângulo zero: local = planta − p1). Largura B dada ou a mínima pela
+    carga (`corrida.largura_minima`), a mesma nos dois trechos. `carga_linear` None = das paredes do pavimento de
+    cima (a largura, então, precisa ser dada ou calculada antes por quem chama)."""
+    from estructo.fundacoes.sapatas import corrida as cr
+    from estructo.modelo.elementos import Sapata
+    if not (_positivo(largura_parede) and _positivo(altura)):
+        raise ValueError("largura da parede e altura devem ser positivas")
+    if largura is None:
+        if tensao_admissivel is None or not _positivo(carga_linear):
+            raise ValueError("sem a tensão admissível e a carga, informe a largura da corrida")
+        dados = cr.DadosCorrida(q=float(carga_linear), bw=float(largura_parede), h=float(altura),
+                                sigma_adm=float(tensao_admissivel),
+                                profundidade=float(profundidade if profundidade is not None else altura),
+                                gama_c=gama_c, gama_solo=gama_solo)
+        largura = max(cr.largura_minima(dados), float(largura_parede))
+    if largura < largura_parede - 1e-9:
+        raise ValueError("a corrida é mais estreita que a parede")
+    planta = contorno_em_l(p0, p1, p2, largura)
+    ox, oy = p1
+    return Sapata(nome=nome, tipo="Corrida", origem=(float(ox), float(oy)), angulo=0.0,
+                  contorno=[(x - ox, y - oy) for x, y in planta], altura=float(altura), altura_borda=float(altura),
+                  pilares=[], tensao_admissivel=tensao_admissivel, profundidade=profundidade,
+                  carga_linear=float(carga_linear) if carga_linear is not None else None,
+                  largura_parede=float(largura_parede),
+                  eixo_parede=[(p[0] - ox, p[1] - oy) for p in (p0, p1, p2)])
+
+
+def trechos_da_corrida(sapata) -> list:
+    """Os trechos retos do eixo da corrida sob parede, na planta: o eixo em L, ou o y local da reta."""
+    if getattr(sapata, "eixo_parede", None):
+        pts = [para_planta(sapata, q) for q in sapata.eixo_parede]
+    else:
+        ys = [y for _x, y in sapata.contorno]
+        pts = [para_planta(sapata, (0.0, min(ys))), para_planta(sapata, (0.0, max(ys)))]
+    return list(zip(pts, pts[1:]))
 
 
 def eixo_da_viga_alavanca(edificio, pav, va):

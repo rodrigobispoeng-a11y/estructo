@@ -943,6 +943,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     - [x] P.6j3b Sob parede no modelo (Eng. Rodrigo, 27/11: «as duas, nessa ordem»): tipo «Corrida», Fundações ›
       Sapata corrida por cliques do eixo, processamento por metro, tabela de resultados, detalhe (D-622)
     - [x] P.6j3d Sob pilar-parede (cargas do pórtico por metro, momento transversal, pressão trapezoidal)
+    - [x] P.6j3e Carga das paredes do pavimento de cima e corrida contínua em L (D-622 respondida)
     - [x] P.6j3c Detalhe (planta do trecho, cortes A-A e B-B, croquis) e prancha; sem arranques sob a parede
 - [ ] P.13 (regra do Eng. Rodrigo de 13/11/2026 14h22 Cuiabá, para o app todo) Central de avisos e erros: erro grave
   (consistência: laje sem apoio, viga solta, escada não apoiada) bloqueia o processamento global; erro e aviso vão para

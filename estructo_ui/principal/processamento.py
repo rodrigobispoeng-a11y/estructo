@@ -823,13 +823,14 @@ class ProcessamentoMixin:
         for _ in range(len(pontos) - 1):
             nomes.append(proximo_titulo(padrao, existentes + nomes))
         try:
-            corridas = montar_corridas(valores, [(float(x), float(y)) for x, y in pontos], nomes)
+            corridas = montar_corridas(valores, [(float(x), float(y)) for x, y in pontos], nomes, e, pav.id)
         except ValueError as erro:
             self.statusBar().showMessage(f"Sapata corrida: {erro}", 6000)
             return False
         for sapata in corridas:
             if not self._executar_dominio(criar(e, sapata, pav.id)):
                 return False
+        nomes = [c.nome for c in corridas]
         self.statusBar().showMessage(f"{', '.join(nomes)} lançada(s); clique a próxima parede (Esc encerra)", 4000)
         return True
 

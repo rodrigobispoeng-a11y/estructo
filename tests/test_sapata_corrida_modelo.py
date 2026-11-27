@@ -46,7 +46,9 @@ def test_corrida_valida_sem_pilares_e_pede_a_carga():
     from estructo.modelo import ERRO
     assert not [p for p in sm.validar_sapata(_corrida(), "s") if p.severidade == ERRO]
     sem_carga = _corrida()
-    sem_carga.carga_linear = None
+    sem_carga.carga_linear = None              # Eng. Rodrigo (27/11/2026): sem carga, a das paredes de cima
+    assert not [p for p in sm.validar_sapata(sem_carga, "s") if p.severidade == ERRO]
+    sem_carga.carga_linear = -10.0
     assert any("carga" in p.mensagem for p in sm.validar_sapata(sem_carga, "s") if p.severidade == ERRO)
     larga = _corrida()
     larga.contorno = [(-0.05, -2.0), (0.05, -2.0), (0.05, 2.0), (-0.05, 2.0)]
@@ -102,11 +104,13 @@ from tests.test_lancamento import janela_planta  # noqa: E402,F401  (fixture: Ti
 
 
 def test_comando_sapata_corrida_por_cliques(janela_planta):
-    """Fundações › Sapata corrida: a janela da parede (B calculada = 1,15 m no caso do oráculo) e os cliques do eixo
-    como o muro; dois trechos viram duas corridas; Ctrl+Z desfaz."""
+    """Fundações › Sapata corrida: a janela da parede (B calculada = 1,15 m no caso do oráculo, com a carga
+    informada) e os cliques do eixo como o muro. Três pontos em esquadro fazem uma corrida contínua em L (Eng.
+    Rodrigo, 27/11/2026: «em L»); dois pontos, a reta. Ctrl+Z desfaz."""
     janela, planta, ed, tipo = janela_planta
 
     def aceitar(dialogo):
+        dialogo.das_paredes.setChecked(False)
         dialogo.bw.setValue(0.20)
         dialogo.q.setValue(200.0)
         dialogo.sigma.setValue(200.0)
@@ -119,11 +123,16 @@ def test_comando_sapata_corrida_por_cliques(janela_planta):
     for p in ((30.0, 40.0), (34.0, 40.0), (34.0, 43.0)):
         planta.ponto_escolhido(p)
     assert planta.concluir_e_selecionar()
-    novas = tipo.sapatas[antes:]
-    assert [s.tipo for s in novas] == ["Corrida", "Corrida"]
-    assert [s.carga_linear for s in novas] == [200.0, 200.0]
-    assert max(y for _x, y in sm.contorno_na_planta(novas[0])) == pytest.approx(40.575)
-    assert max(x for x, _y in sm.contorno_na_planta(novas[1])) == pytest.approx(34.575)
+    (l,) = tipo.sapatas[antes:]
+    assert l.tipo == "Corrida" and l.carga_linear == 200.0
+    assert [tuple(sm.para_planta(l, q)) for q in l.eixo_parede] == [(30.0, 40.0), (34.0, 40.0), (34.0, 43.0)]
+    planta_l = sm.contorno_na_planta(l)
+    assert (max(x for x, _y in planta_l), max(y for _x, y in planta_l)) == (pytest.approx(34.575), pytest.approx(43.0))
+    assert janela.lancar_sapata_corrida(aceitar)
+    for p in ((30.0, 50.0), (34.0, 50.0)):
+        planta.ponto_escolhido(p)
+    assert planta.concluir_e_selecionar()
+    assert len(tipo.sapatas) == antes + 2 and not tipo.sapatas[-1].eixo_parede
     janela.pilha_desfazer.undo()
     assert len(tipo.sapatas) == antes + 1
 

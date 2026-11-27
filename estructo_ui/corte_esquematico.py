@@ -265,9 +265,8 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
     niveis = [Nivel(y(c), c) for c in cotas]
     # o solo vai até o fundo da faixa da fundação; as peças ficam acima dele, envolvidas pelo solo (27/11/2026 00h19)
     folga_solo = max(min(0.25 * (y_fundo - base.bottom()), 0.8 * escala_y), 3.0)
-    # uma peça sob cada pilar que chega à base, inclusive os das faces dos subsolos (27/11/2026 00h25)
-    acima_da_base = next((a.forma for a in andares if a.forma not in ("fundacao", "cobertura")), "normal")
-    eixos = tuple(c + PILAR / 2 for c in COLUNAS[acima_da_base])
+    # uma peça sob cada pilar da base, inclusive os das pontas (27/11/2026 00h25 e 00h44)
+    eixos = tuple(c + PILAR / 2 for c in COLUNAS["fundacao"])
     pecas = _fundacao(edificio.fundacao, x, escala_x, base.bottom(), y_fundo - folga_solo, eixos)
     # solo contornando a parte enterrada: à esquerda (a faixa de sempre), por baixo da base e das peças e à direita,
     # com a mesma largura da esquerda sem passar da linha de cotas (pedido de 27/11/2026 00h19)
@@ -300,21 +299,32 @@ def _fundacao(tipo: str, x, escala_x: float, y_base: float, y_fundo: float,
         cx = x(eixo)
         vizinhos = [abs(eixo - eixos[j]) for j in (k - 1, k + 1) if 0 <= j < len(eixos)]
         passo = min(vizinhos, default=900.0)
+        # pilar da ponta: a peça não passa da face da base (como a de divisa), com o centro deslocado para dentro
+        meia_u = min(160.0 if tipo == "Sapatas" else 110.0, 0.45 * passo)
+        a_u, b_u = eixo - meia_u, eixo + meia_u
+        if a_u < 0.0:
+            a_u, b_u = 0.0, 2 * meia_u
+        elif b_u > 2700.0:
+            a_u, b_u = 2700.0 - 2 * meia_u, 2700.0
+        esq, dir_ = x(a_u), x(b_u)
         if tipo == "Sapatas":             # sapata: rodapé reto e faces inclinadas até o colarinho (5 cm além do pilar)
-            meia, colar = min(160.0, 0.45 * passo) * escala_x, (PILAR / 2 + 5) * escala_x
+            colar = (PILAR / 2 + 5) * escala_x
+            c_esq, c_dir = max(cx - colar, esq), min(cx + colar, dir_)   # na ponta, a face de fora fica a prumo
             altura = max(folga * 0.6, 5.0)
             rodape = altura * 0.35
             fundo = y_base + altura
-            contorno = (QPointF(cx - colar, y_base), QPointF(cx + colar, y_base), QPointF(cx + meia, fundo - rodape),
-                        QPointF(cx + meia, fundo), QPointF(cx - meia, fundo), QPointF(cx - meia, fundo - rodape))
-            pecas.append(PecaFundacao("sapata", QRectF(cx - meia, y_base, 2 * meia, altura), contorno))
+            contorno = (QPointF(c_esq, y_base), QPointF(c_dir, y_base), QPointF(dir_, fundo - rodape),
+                        QPointF(dir_, fundo), QPointF(esq, fundo), QPointF(esq, fundo - rodape))
+            pecas.append(PecaFundacao("sapata", QRectF(esq, y_base, dir_ - esq, altura),
+                                      tuple(dict.fromkeys((q.x(), q.y()) for q in contorno)) and
+                                      tuple(QPointF(*q) for q in dict.fromkeys((q.x(), q.y()) for q in contorno))))
         else:                             # bloco sobre duas estacas
-            meia = min(110.0, 0.45 * passo) * escala_x
-            bloco = QRectF(cx - meia, y_base, 2 * meia, max(folga * 0.25, 3.0))
+            bloco = QRectF(esq, y_base, dir_ - esq, max(folga * 0.25, 3.0))
             pecas.append(PecaFundacao("bloco", bloco))
             raio = max(20 * escala_x, 1.0)       # estaca de 40 cm de diâmetro
+            meio, meia = bloco.center().x(), bloco.width() / 2
             for dx in (-0.55 * meia, 0.55 * meia):
-                pecas.append(PecaFundacao("estaca", QRectF(cx + dx - raio, bloco.bottom(), 2 * raio,
+                pecas.append(PecaFundacao("estaca", QRectF(meio + dx - raio, bloco.bottom(), 2 * raio,
                                                            max(y_fundo - bloco.bottom(), 1.0))))
     return pecas
 

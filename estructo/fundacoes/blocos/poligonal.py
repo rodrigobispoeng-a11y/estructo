@@ -107,6 +107,19 @@ def envoltoria_estacas(bloco: Bloco) -> list:
     return list(zip(env, env[1:] + env[:1]))
 
 
+def estacas_internas(bloco: Bloco) -> set[int]:
+    """Q.9j (bloco livre, D-483 c): índices das estacas dentro do polígono das estacas, fora dos lados dele (a mais
+    de 1 mm de todos)."""
+    from estructo.geometria.poligonos import distancia_ponto_segmento
+    lados = envoltoria_estacas(bloco)
+    est = bloco.estacas
+    if len(lados) < 3:
+        return set()
+    return {k for k, e in enumerate(est)
+            if min(distancia_ponto_segmento((e.x, e.y), (est[i].x, est[i].y), (est[j].x, est[j].y))
+                   for i, j in lados) > 1e-3}
+
+
 def lado_maior(poli) -> int:
     """Índice do lado (poli[i] → poli[i+1], anti-horário) onde fica a barra curta da cinta: o mais longo (ao cm), o mais
     horizontal entre os iguais e, entre esses, o de baixo (a base do triângulo, a face longa do 3-2)."""
@@ -261,8 +274,12 @@ def feixes(bloco: Bloco, specs: list[dict], dentro) -> list[tuple[int, list]]:
     entre os eixos das pernas). Cada barra cabe na corda do polígono `dentro` e, nas camadas de cima, para antes das
     pernas das camadas de baixo que ficam na faixa dela (a menos de ø/2 + ø'/2 + 0,5 cm da reta; senão a perna de baixo
     atravessaria a barra de cima onde os feixes se cruzam sobre a estaca). Reto do feixe = o menor eixo + ø (medida
-    externa), ao cm para baixo; cada barra centrada no trecho livre dela."""
+    externa), ao cm para baixo; cada barra centrada no trecho livre dela.
+    Q.9j (D-483 c): na ponta que cai numa estaca interna (bloco livre), a barra não segue até o contorno do outro lado
+    do bloco: o eixo da perna fica logo além da face de fora da estaca (D/2 + ø/2 do eixo dela), e a ancoragem conta da
+    face da estaca (NBR 6118:2023 22.7.4.1.1), pela perna."""
     ordem = sorted(range(len(specs)), key=lambda k: (specs[k]["nivel"], k))
+    internas = estacas_internas(bloco)
     pernas: list[tuple[int, tuple, float]] = []           # (nível, ponto do eixo, raio)
     saida: list = [None] * len(specs)
     for k in ordem:
@@ -274,27 +291,47 @@ def feixes(bloco: Bloco, specs: list[dict], dentro) -> list[tuple[int, list]]:
         nrm = (-u[1], u[0])
         mx_, my_ = (xa + xb) / 2.0, (ya + yb) / 2.0
         ea = min(bloco.estacas, key=lambda e: math.hypot(e.x - xa, e.y - ya))
+        k_a, k_b = (min(range(len(bloco.estacas)), key=lambda i: math.hypot(bloco.estacas[i].x - px,
+                                                                            bloco.estacas[i].y - py))
+                    for px, py in ((xa, ya), (xb, yb)))
         larg = largura_feixe(100 * ea.diametro, sp["quantidade"], sp["bitola"])
-        livres = []
+        livres, sem_corte = [], []
         for o in offsets_feixe(larg, sp["quantidade"], sp["bitola"]):
             ponto = (mx_ + o * nrm[0], my_ + o * nrm[1])
             tr = corda(dentro, ponto, u)
             if tr is None:
                 raise ForaDoDominio("feixe do tirante fora do contorno do bloco (D-481)")
             t0, t1 = tr[0] + f / 2.0, tr[1] - f / 2.0              # eixos das pernas no limite
-            for nv, q, rq in pernas:
+            for sinal, (px, py) in ((-1, (xa, ya)), (1, (xb, yb))):
+                k_e = min(range(len(bloco.estacas)),
+                          key=lambda i: math.hypot(bloco.estacas[i].x - px, bloco.estacas[i].y - py))
+                if k_e in internas:
+                    ext = comp / 2.0 + bloco.estacas[k_e].diametro / 2.0 + f / 2.0
+                    t0, t1 = (max(t0, -ext), t1) if sinal < 0 else (t0, min(t1, ext))
+            t0_corda, t1_corda = t0, t1
+            for nv, q, rq, dobra in pernas:
                 if nv >= sp["nivel"]:
                     continue
-                dq = (q[0] - ponto[0], q[1] - ponto[1])
                 folga = f / 2.0 + rq + 0.005
-                if abs(dq[0] * u[1] - dq[1] * u[0]) >= folga:
+                # a perna de baixo e a curva da dobra dela (Q.9j: o trecho em planta do eixo da perna até o fim da
+                # curva, raio do pino + ø, NBR 6118:2023 Tabela 9.1), que avança para dentro da barra de baixo
+                fim = (q[0] + dobra[0], q[1] + dobra[1])
+                laterais = [(r[0] - ponto[0]) * u[1] - (r[1] - ponto[1]) * u[0] for r in (q, fim)]
+                if min(abs(v) for v in laterais) >= folga and laterais[0] * laterais[1] > 0:
                     continue
-                tq = dq[0] * u[0] + dq[1] * u[1]
-                if tq >= 0:
-                    t1 = min(t1, tq - folga)
-                else:
-                    t0 = max(t0, tq + folga)
+                for r in (q, fim):
+                    tq = (r[0] - ponto[0]) * u[0] + (r[1] - ponto[1]) * u[1]
+                    if tq >= 0:
+                        t1 = min(t1, tq - folga)
+                    else:
+                        t0 = max(t0, tq + folga)
             livres.append((ponto, t0, t1))
+            sem_corte.append((ponto, t0_corda, t1_corda))
+        if min(t1 - t0 for _p, t0, t1 in livres) < comp / 2.0:
+            # Q.9j (D-483 c): cortada pelas pernas de baixo, a barra ficaria com menos da metade da distância entre
+            # as estacas (bloco livre com muitas linhas cruzando nas estacas; chegou a 2 cm, sem lugar para as
+            # dobras): fica pela corda, e a conferência 3D acusa o cruzamento para o engenheiro resolver no editor
+            livres = sem_corte
         reto = sp.get("reto")
         if reto is None:
             reto = int(math.floor(100 * (min(t1 - t0 for _p, t0, t1 in livres) + f) + 1e-6))
@@ -303,8 +340,10 @@ def feixes(bloco: Bloco, specs: list[dict], dentro) -> list[tuple[int, list]]:
         for ponto, t0, t1 in livres:
             meio = (t0 + t1) / 2.0
             barras.append((ponto, u, meio - eixo / 2.0, meio + eixo / 2.0))
-            for t in (meio - eixo / 2.0, meio + eixo / 2.0):
-                pernas.append((sp["nivel"], (ponto[0] + t * u[0], ponto[1] + t * u[1]), f / 2.0))
+            curva = ar._pino(sp["bitola"], sp.get("aco", "50A")) / 200.0 + f      # m: raio do pino + ø
+            for t, sentido in ((meio - eixo / 2.0, 1.0), (meio + eixo / 2.0, -1.0)):
+                pernas.append((sp["nivel"], (ponto[0] + t * u[0], ponto[1] + t * u[1]), f / 2.0,
+                               (sentido * curva * u[0], sentido * curva * u[1])))
         saida[k] = (reto, barras)
     return saida
 
@@ -366,6 +405,16 @@ def pernas_malha_x(bloco: Bloco, mx: ar.Peca, phi_cinta: float) -> list[tuple[fl
     return pts
 
 
+def _atravessa_perna(v: float, tr, phi_m: float, evitar, phi_x_m: float) -> bool:
+    """Q.9j (bloco livre): o trecho reto da barra y passa no plano de uma perna da malha x (face do contorno quase
+    paralela a y, onde as pernas da x ficam ao longo da barra y). Essa barra sai, como as de corda curta: a cinta
+    cobre a face."""
+    if not evitar:
+        return False
+    dmin = phi_x_m + phi_m
+    return any(abs(px - v) < dmin and tr[0] + dmin < py < tr[1] - dmin for px, py in evitar)
+
+
 def _desviar(v: float, tr: tuple[float, float], phi_m: float, evitar, phi_x_m: float) -> tuple[float, float]:
     """Pontas da barra y (eixos das pernas do ∩ em tr; o U um ø por dentro) recuadas de meio ø em meio ø enquanto uma
     perna dela cair a menos de ø_x + ø_y, nas duas direções da planta, de uma perna da malha x (nos cantos do
@@ -408,7 +457,7 @@ def _malha_var(bloco: Bloco, interno, d: str, as_g: float, par: ar.Parametros, a
             continue
         tr = _desviar(v, tr, 2 * f, evitar, phi_x_m)
         r = int(math.floor(100 * (tr[1] - tr[0] + 2 * f) + 1e-6))      # medida externa: eixo a eixo + ø
-        if r >= RETO_MINIMO:
+        if r >= RETO_MINIMO and not _atravessa_perna(v, tr, 2 * f, evitar, phi_x_m):
             retos.append(r)
     altura = h - emb - c - abaixo_cm
     perna = int(math.ceil((altura + par.traspasse_pele * phi / 10.0) / 2.0 - 1e-6))
@@ -430,7 +479,8 @@ def posicoes_malha(bloco: Bloco, peca: ar.Peca, interno, dentro_m: float = 0.0,
         tr = corda(eixos, (0.0, v) if d == "x" else (v, 0.0), u)
         if tr is not None:
             tr = _desviar(v, tr, 2 * f, evitar, phi_x_m)
-        if tr is None or 100 * (tr[1] - tr[0] + 2 * f) + 1e-6 < RETO_MINIMO:
+        if tr is None or 100 * (tr[1] - tr[0] + 2 * f) + 1e-6 < RETO_MINIMO \
+                or _atravessa_perna(v, tr, 2 * f, evitar, phi_x_m):
             continue
         saida.append((v, tr[0] - f, tr[1] + f))
     return saida
@@ -510,7 +560,8 @@ def armar_poligonal(bloco: Bloco, nec: ar.Necessidades, par: ar.Parametros = ar.
     for lado, nv, (phi, n, _pe) in zip(lados, niveis, escolhas):
         phi_max[nv] = max(phi_max.get(nv, 0.0), phi)
     dentro = recuar(interno, 2 * max(mx.bitola, my.bitola) / 1000.0 + ar.LIVRE_MIN / 100.0)
-    specs = [{"linha": (*lado["pontos"][0], *lado["pontos"][1]), "nivel": nv, "quantidade": n, "bitola": phi}
+    specs = [{"linha": (*lado["pontos"][0], *lado["pontos"][1]), "nivel": nv, "quantidade": n, "bitola": phi,
+              "aco": par.aco}
              for lado, nv, (phi, n, _pe) in zip(lados, niveis, escolhas)]
     geo = feixes(bloco, specs, dentro)
     for lado, nv, (phi, n, phi_e), (reto, barras_f) in zip(lados, niveis, escolhas, geo):

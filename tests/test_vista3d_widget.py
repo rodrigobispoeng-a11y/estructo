@@ -183,7 +183,7 @@ def test_configuracao_que_muda_cota_remonta_o_3d_sem_mexer_na_camera(qtbot):
     from estructo_ui.desfazer import AlterarValor
     janela, e = _janela_com_edificio(qtbot)
     vista = janela.vista_principal.vista3d
-    tipo = sorted(e.pavimentos, key=lambda p: p.cota)[-1]
+    tipo = sorted(e.pavimentos, key=lambda p: p.cota)[1]
     viga = tipo.vigas[0]
     z1 = max(p.z1 for p in vista.cena.por_elemento[viga.id])
     cam = vista.renderer.camera()
@@ -328,7 +328,7 @@ def test_plano_e_caixa_de_corte_da_barra(qtbot):
     from estructo.cena3d import CaixaCorte, PlanoCorte
     janela, e = _janela_com_edificio(qtbot)
     vista = janela.vista_principal.vista3d
-    terreo, tipo = sorted(e.pavimentos, key=lambda p: p.cota)
+    terreo, tipo, _cob = sorted(e.pavimentos, key=lambda p: p.cota)
     vista.definir_pavimento(tipo.id)
     vista.plano_corte.setChecked(True)
     # forma do tipo (cota 3,00): vigas com topo em 3,00 − dfs 0,10 = 2,90 na 1ª ocorrência; corte em 2,91, normal para

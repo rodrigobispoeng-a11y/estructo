@@ -1,0 +1,267 @@
+"""Folha «PERSPECTIVAS DA ESTRUTURA» (G.10, DOC-12; pedido do Eng. Rodrigo de 26/11/2026 23h20 Cuiabá). Sem Qt.
+
+O documento das perspectivas (tipo «perspectiva») guarda, em `aplicacao["dados"]`, o estilo e as figuras
+(`estructo.perspectiva.Perspectiva`: vista, pavimentos e a caixa em m do documento). Cada figura tem no documento um
+retângulo no nível «Moldura da perspectiva», que dá o tamanho da vista na folha (montagem, conflitos, recorte); na
+saída (`imagens_no_dxf`) o retângulo sai e entra a imagem renderizada, com o mesmo tamanho. Sem renderizador (sem VTK
+ou sem OpenGL) a moldura fica, com o nome da vista no meio, para a folha continuar montável.
+
+Arranjo como a prancha 001 do escritório: as quatro quinas do edifício numa grade, título «PERSPECTIVAS DA
+ESTRUTURA» no canto superior esquerdo, e a NOTA (perspectiva só ilustrativa) acima do carimbo.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import tempfile
+from dataclasses import asdict
+
+from estructo import perspectiva as pv
+from estructo.desenho import detalhes_tipicos as dt
+from estructo.desenho import documento as dd
+
+TIPO_APLICACAO = "perspectiva"
+NIVEL_MOLDURA, NIVEL_TITULO, NIVEL_TEXTOS = 9, 124, 7
+NOME_NIVEL_MOLDURA = "Moldura da perspectiva"
+TITULO = "PERSPECTIVAS DA ESTRUTURA"
+ALTURA_TITULO_MM, ALTURA_NOTA_MM = 7.0, 2.5
+ESPACO_FIGURAS_MM = 15.0         # entre as figuras, no papel (mínimo; as colunas se espalham na largura)
+PASSO_ESCALA = 5                 # as perspectivas gerais não têm escala impressa: escala livre de 5 em 5
+NOTA = ("NOTA",
+        "ESSA PERSPECTIVA 3D DEVE SERVIR APENAS A TÍTULO DE ILUSTRAÇÃO DA",
+        "ESTRUTURA. A ESTRUTURA DEVERÁ SER EXECUTADA CONFORME PLANTAS DE FÔRMAS,",
+        "DETALHAMENTOS DE FUNDAÇÕES, PILARES, VIGAS E LAJES E CORTES INTEGRANTES",
+        "DESTE PROJETO. QUALQUER INCOMPATIBILIDADE DEVERÁ SER COMUNICADA AO",
+        "PROJETISTA RESPONSÁVEL.")
+
+
+def e_perspectiva(doc) -> bool:
+    return (getattr(doc, "aplicacao", None) or {}).get("tipo") == TIPO_APLICACAO
+
+
+def figuras(doc) -> list[pv.Perspectiva]:
+    dados = (doc.aplicacao or {}).get("dados", {})
+    return [pv.Perspectiva(**{**f, "pavimentos": tuple(f.get("pavimentos", ())), "caixa": tuple(f["caixa"])})
+            for f in dados.get("figuras", [])]
+
+
+def estilo_do_documento(doc, criterios=None) -> pv.EstiloPerspectiva:
+    """O estilo dos critérios de pranchas (vale para as folhas já montadas: trocar o estilo refaz as imagens); sem
+    estilo nos critérios, o gravado no documento quando ele nasceu."""
+    proprio = getattr(criterios, "estilo_perspectiva", None)
+    if proprio:
+        return pv.EstiloPerspectiva.de_dict(proprio)
+    return pv.EstiloPerspectiva.de_dict((doc.aplicacao or {}).get("dados", {}).get("estilo"))
+
+
+# --- arranjo ------------------------------------------------------------------------------------------------------
+def arranjo(tamanhos: list[tuple[float, float]], largura_mm: float, altura_mm: float, reserva_topo_mm: float = 0.0,
+            espaco_mm: float = ESPACO_FIGURAS_MM) -> tuple[int, int]:
+    """(colunas, escala 1:N) da grade que deixa as figuras maiores: para cada número de colunas, a escala que faz a
+    soma das larguras de cada linha (mais os espaços) caber na largura e a soma das alturas das linhas (mais os
+    espaços e o título) caber na altura; fica a de menor N (empate: menos colunas)."""
+    n = len(tamanhos)
+    melhor = None
+    for colunas in range(1, n + 1):
+        linhas = [tamanhos[k:k + colunas] for k in range(0, n, colunas)]
+        livre_l = largura_mm - (colunas - 1) * espaco_mm
+        livre_a = altura_mm - reserva_topo_mm - (len(linhas) - 1) * espaco_mm
+        if livre_l <= 0 or livre_a <= 0:
+            continue
+        soma_l = max(sum(w for w, _ in lin) for lin in linhas)
+        soma_a = sum(max(h for _, h in lin) for lin in linhas)
+        escala = pv.escala_que_cabe(soma_l, soma_a, livre_l, livre_a, passo=PASSO_ESCALA)
+        if melhor is None or escala < melhor[1]:
+            melhor = (colunas, escala)
+    if melhor is None:
+        raise ValueError("a área da folha não comporta as figuras")
+    return melhor
+
+
+def documento(edificio, largura_mm: float, altura_mm: float, estilo: pv.EstiloPerspectiva | None = None,
+              vistas=pv.VISTAS_PADRAO, pavimentos=(), nome: str = "Perspectivas da estrutura") -> dd.DocumentoDesenho:
+    """O documento das perspectivas para uma área de largura × altura mm de papel: as `vistas` em grade (`arranjo`),
+    o título no alto à esquerda. Em m do documento, com a escala escolhida."""
+    estilo = estilo or pv.EstiloPerspectiva()
+    prismas = pv.prismas_da_perspectiva(edificio, pavimentos)
+    if not prismas:
+        raise ValueError("o edifício não tem elementos para a perspectiva")
+    pontos = pv.vertices_dos_prismas(prismas)
+    extensoes = [pv.extensao_projetada(pontos, v) for v in vistas]
+    tamanhos = [(e[2] - e[0], e[3] - e[1]) for e in extensoes]
+    reserva = ALTURA_TITULO_MM * 2.5
+    colunas, escala = arranjo(tamanhos, largura_mm, altura_mm, reserva)
+    m = escala / 1000.0                                       # m do documento por mm de papel
+    espaco = ESPACO_FIGURAS_MM * m
+    # cada figura centrada na sua coluna, as colunas dividindo a largura da área por igual (como a prancha 001);
+    # se a soma das larguras passar da coluna igual, fica o espaço mínimo entre elas
+    celula = largura_mm * m / colunas
+    iguais = all(tamanhos[i][0] <= celula - espaco for i in range(len(vistas)))
+    doc = dd.DocumentoDesenho(tipo="perspectiva", nome=nome, escala=escala, niveis=[
+        dd.NivelDesenho(NIVEL_TEXTOS, "Textos"), dd.NivelDesenho(NIVEL_MOLDURA, NOME_NIVEL_MOLDURA),
+        dd.NivelDesenho(NIVEL_TITULO, "Título")])
+    linhas = [list(range(k, min(k + colunas, len(vistas)))) for k in range(0, len(vistas), colunas)]
+    altura_linhas = [max(tamanhos[i][1] for i in lin) for lin in linhas]
+    y = sum(altura_linhas) + espaco * (len(linhas) - 1)
+    figs, ids = [], []
+    for lin, h in zip(linhas, altura_linhas):
+        y -= h
+        x = 0.0
+        for j, i in enumerate(lin):
+            w, hf = tamanhos[i]
+            if iguais:
+                x = celula * j + (celula - w) / 2
+            caixa = (x, y + (h - hf) / 2, x + w, y + (h - hf) / 2 + hf)   # centrada na altura da linha
+            ret = dt.Primitiva("Polilinha", [(caixa[0], caixa[1]), (caixa[2], caixa[1]), (caixa[2], caixa[3]),
+                                             (caixa[0], caixa[3])], fechada=True)
+            o = dd.ObjetoDesenho(NIVEL_MOLDURA, primitiva=ret)
+            doc.objetos.append(o)
+            ids.append(o.id)
+            figs.append(asdict(pv.Perspectiva(vista=vistas[i], pavimentos=tuple(pavimentos), caixa=caixa)))
+            x += w + espaco
+        y -= espaco
+    topo = sum(altura_linhas) + espaco * (len(linhas) - 1)
+    doc.objetos.append(_texto(TITULO, 0.0, topo + ALTURA_TITULO_MM * 1.5 * m, ALTURA_TITULO_MM, NIVEL_TITULO,
+                              negrito=True))
+    doc.aplicacao = {"tipo": TIPO_APLICACAO, "objetos": ids,
+                     "dados": {"estilo": estilo.para_dict(), "figuras": figs, "pavimentos": list(pavimentos)}}
+    return doc
+
+
+def _texto(texto: str, x: float, y: float, altura_mm: float, nivel: int, negrito: bool = False):
+    """Texto alinhado à esquerda em (x, y) (o Texto do documento sai no DXF alinhado à esquerda)."""
+    from estructo.modelo.elementos import DesenhoPlanta
+    a = DesenhoPlanta(tipo="Texto", pontos=[(x, y)], texto=texto, altura_texto=altura_mm, negrito=negrito)
+    return dd.ObjetoDesenho(nivel, anotacao=a)
+
+
+def documento_da_nota(escala: int = 50, nome: str = "Nota das perspectivas") -> dd.DocumentoDesenho:
+    """A NOTA da referência (perspectiva só ilustrativa), em linhas alinhadas à esquerda."""
+    m = escala / 1000.0
+    doc = dd.DocumentoDesenho(tipo="perspectiva", nome=nome, escala=escala,
+                              niveis=[dd.NivelDesenho(NIVEL_TEXTOS, "Textos")])
+    passo = ALTURA_NOTA_MM * 1.7 * m
+    for k, linha in enumerate(NOTA):
+        doc.objetos.append(_texto(linha, 0.0, -k * passo, ALTURA_NOTA_MM * (1.2 if k == 0 else 1.0),
+                                  NIVEL_TEXTOS, negrito=k == 0))
+    doc.aplicacao = {"tipo": "perspectiva_nota", "objetos": []}
+    return doc
+
+
+# --- imagem -------------------------------------------------------------------------------------------------------
+_PASTA: list[str] = []
+_IMAGENS: dict[str, str] = {}
+
+
+def _pasta() -> str:
+    if not _PASTA:
+        _PASTA.append(tempfile.mkdtemp(prefix="estructo-perspectivas-"))
+    return _PASTA[0]
+
+
+def arquivo_da_figura(edificio, figura: pv.Perspectiva, estilo: pv.EstiloPerspectiva, largura_mm: float,
+                      altura_mm: float) -> str | None:
+    """O PNG da figura para largura × altura mm de papel na resolução do estilo (guardado enquanto o modelo, a
+    figura e o estilo não mudam). None sem renderizador."""
+    funcao = pv.renderizador()
+    if funcao is None or edificio is None:
+        return None
+    prismas = pv.prismas_da_perspectiva(edificio, figura.pavimentos)
+    if not prismas:
+        return None
+    lw, la = pv.pixels(largura_mm, estilo.dpi), pv.pixels(altura_mm, estilo.dpi)
+    chave = hashlib.sha1(repr((tuple(prismas), asdict(figura), estilo.para_dict(), lw, la)).encode()).hexdigest()
+    caminho = _IMAGENS.get(chave)
+    if caminho and os.path.exists(caminho):
+        return caminho
+    pontos = pv.vertices_dos_prismas(prismas)
+    ext = pv.extensao_projetada(pontos, figura.vista, figura.elevacao)
+    # a caixa da figura foi feita com a extensão de todos os pavimentos dela: a mesma extensão aqui
+    dados = funcao(prismas, figura.vista, estilo, lw, la, figura.elevacao, ext)
+    caminho = os.path.join(_pasta(), f"{chave[:16]}.png")
+    with open(caminho, "wb") as f:
+        f.write(dados)
+    _IMAGENS[chave] = caminho
+    return caminho
+
+
+def imagens_no_dxf(dxf, doc, edificio, escala_papel: float, k_mm: float = 1000.0, dx: float = 0.0,
+                   dy: float = 0.0, msp=None, tirar_molduras: bool = True, por_imagens: bool = True,
+                   camada: str | None = None, dpi: int | None = None, criterios=None) -> int:
+    """Troca as molduras das figuras do `doc` pela imagem renderizada (IMAGE do DXF), em `msp` (padrão: o espaço do
+    modelo do `dxf`). Coordenadas: ponto do documento (m) · k_mm + (dx, dy). `escala_papel`: N da vista (o tamanho
+    em mm de papel = caixa · 1000 / N). Sem imagem, a moldura fica com o nome da vista no meio. A folha tira as
+    molduras do bloco da vista (`por_imagens` False) e põe as imagens no papel (`tirar_molduras` False), porque o
+    bloco não leva IMAGE. Devolve quantas imagens entraram."""
+    from ezdxf.enums import TextEntityAlignment
+
+    from estructo.desenho import dxf_documento as dxd
+    msp = msp if msp is not None else dxf.modelspace()
+    if dxf.filename is None:            # o desenho do ezdxf só acha a imagem com a pasta do documento
+        dxf.filename = os.path.join(_pasta(), "vista.dxf")
+    dxf.set_raster_variables(frame=0, quality=1, units="mm")     # sem a borda da imagem no CAD (IMAGEFRAME 0)
+    ids = list((doc.aplicacao or {}).get("objetos", []))
+    figs = figuras(doc)
+    estilo = estilo_do_documento(doc, criterios)
+    if dpi:                                         # a tela usa uma resolução menor que a da emissão
+        estilo.dpi = int(dpi)
+    molduras = {}
+    for e in list(msp):
+        x = dxd._ler_xdata(e)
+        if x and x[-1] in ids:
+            molduras[x[-1]] = e
+    entram = 0
+    for ident, f in zip(ids, figs):
+        moldura = molduras.get(ident)
+        lay = camada or (moldura.dxf.layer if moldura is not None else "0")
+        caminho = None
+        x0, y0, x1, y1 = f.caixa
+        if por_imagens:
+            lmm, amm = (x1 - x0) * 1000.0 / escala_papel, (y1 - y0) * 1000.0 / escala_papel
+            caminho = arquivo_da_figura(edificio, f, estilo, lmm, amm)
+        ins = (x0 * k_mm + dx, y0 * k_mm + dy)
+        tam = ((x1 - x0) * k_mm, (y1 - y0) * k_mm)
+        if caminho is None and por_imagens:
+            if tirar_molduras:                          # sem renderizador: a moldura fica e o nome da vista no meio
+                t = msp.add_text(f"PERSPECTIVA {f.vista.upper()}", height=min(tam) * 0.04, dxfattribs={"layer": lay})
+                t.set_placement((ins[0] + tam[0] / 2, ins[1] + tam[1] / 2), align=TextEntityAlignment.MIDDLE_CENTER)
+            continue
+        if caminho is not None:
+            from PIL import Image
+            with Image.open(caminho) as im:
+                px = im.size
+            nome = os.path.basename(caminho)
+            definicao = next((d for d in dxf.objects.query("IMAGEDEF") if d.dxf.filename == caminho), None) or \
+                dxf.add_image_def(filename=caminho, size_in_pixel=px, name=nome)
+            msp.add_image(definicao, insert=ins, size_in_units=tam, dxfattribs={"layer": lay})
+            entram += 1
+        if tirar_molduras and moldura is not None:
+            msp.delete_entity(moldura)
+    return entram
+
+
+def copiar_imagens(dxf, pasta_destino, prefixo: str) -> list[str]:
+    """Na emissão: os PNGs das IMAGE vão para `pasta_destino` com nome do arquivo da folha e o DXF passa a apontar
+    para eles pelo nome (caminho relativo, a pasta da emissão viaja inteira)."""
+    import shutil
+    saida = []
+    for k, d in enumerate(dxf.objects.query("IMAGEDEF"), 1):
+        origem = d.dxf.filename
+        if not os.path.exists(origem):
+            continue
+        nome = f"{prefixo}-perspectiva-{k}.png"
+        shutil.copyfile(origem, os.path.join(str(pasta_destino), nome))
+        d.dxf.filename = nome
+        saida.append(nome)
+    return saida
+
+
+def largura_texto_mm(texto: str, altura_mm: float) -> float:
+    """Largura do texto na Romans do Estructo (a mesma que o DXF e o PDF desenham)."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    return largura_do_texto(texto, altura_mm)
+
+
+def tamanho_da_nota_mm() -> tuple[float, float]:
+    larg = max(largura_texto_mm(l, ALTURA_NOTA_MM * (1.2 if k == 0 else 1.0)) for k, l in enumerate(NOTA))
+    return larg, ALTURA_NOTA_MM * 1.7 * (len(NOTA) - 1) + ALTURA_NOTA_MM * 1.2

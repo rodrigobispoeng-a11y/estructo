@@ -69,15 +69,15 @@ def edificio_exemplo() -> Edificio:
             canto = i in (0, len(XS) - 1) and j in (0, len(YS) - 1)
             fachada = (j in (0, len(YS) - 1)) and not canto
             centro = (i, j) in NUCLEO
-            morre = cobertura if centro else tipo        # último lance: chega à planta de cima
+            morre = reservatorio if centro else cobertura    # D-590: planta a que chega o último lance
             p = Pilar(f"P{n}", x=x, y=y, nasce_pavimento_id=fundacao.id, morre_pavimento_id=morre.id,
                       angulo=math.pi / 2 if fachada else 0.0)
             sincronizar_lances(e, p)
             b, h = (0.30, 0.60) if centro else (0.20, 0.40) if canto else (0.20, 0.50)
             for lc in p.lances:
                 lc.b, lc.h = b, h
-                if centro and lc.pavimento_id == cobertura.id:
-                    lc.b, lc.h = 0.25, 0.50          # seção reduzida no topo
+                if centro and lc.pavimento_id == reservatorio.id:
+                    lc.b, lc.h = 0.25, 0.50          # seção reduzida no topo (lance que chega ao reservatório)
             e.pilares.append(p)
 
     def vigas_da_malha(pav, b, h, prefixo=1):

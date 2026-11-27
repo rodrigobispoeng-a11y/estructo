@@ -93,6 +93,7 @@ def _pilar_isolado(angulo=0.0):
     fund = ed.pavimentos[0]
     p = el.Pilar("P1", x=0.0, y=0.0, angulo=angulo, nasce_pavimento_id=fund.id, morre_pavimento_id=fund.id,
                  vinculo="Elástico contínuo")
+    el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
     el.sincronizar_lances(ed, p)
     for lc in p.lances:
         lc.b, lc.h = 0.20, 0.60
@@ -226,6 +227,7 @@ def _pilar_de_canto():
     fund, tipo = ed.pavimentos[0], ed.pavimentos[1]
     p = el.Pilar("P1", x=0.0, y=0.0, nasce_pavimento_id=fund.id, morre_pavimento_id=tipo.id,
                  vinculo="Elástico contínuo")
+    el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
     el.sincronizar_lances(ed, p)
     p.lances[0].b, p.lances[0].h = 0.20, 0.60
     p.lances[1].b, p.lances[1].h = 0.20, 0.40
@@ -292,6 +294,7 @@ def _portico_canto_com_diafragma():
     for i, (x, y) in enumerate(((0.0, 0.0), (4.0, 0.0), (4.0, 2.5), (0.0, 2.5)), start=1):
         p = el.Pilar(f"P{i}", x=x, y=y, nasce_pavimento_id=fund.id, morre_pavimento_id=tipo.id,
                      vinculo="Elástico contínuo")
+        el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
         el.sincronizar_lances(ed, p)
         p.lances[0].b, p.lances[0].h = 0.20, 0.60
         p.lances[1].b, p.lances[1].h = 0.20, (0.40 if i == 1 else 0.60)

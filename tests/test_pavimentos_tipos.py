@@ -76,14 +76,15 @@ def test_janela_renomeia_pelo_tipo_e_mantem_a_sequencia(qtbot):
 
 
 def test_adicionar_acima_e_abaixo_da_linha_escolhida(qtbot):
-    """Pedido do Eng. Rodrigo (21/11/2026): o pavimento novo (pé-direito 3,00) entra logo acima ou logo abaixo da
-    linha escolhida, que fica na cota dela. Tabela de cima para baixo: P4 6,2 (3,0), P3 3,2 (3,0), P2 0,0 (3,2),
-    Fundação −1,0 (1,0). Escolhido o P2 (linha 2):
-    - acima: novo na linha 2 com cota 0,0 + 3,2 = 3,2; P3 sobe para 3,2 + 3,0 = 6,2 e P4 para 9,2; P2 e Fundação ficam;
-    - abaixo: novo na linha 3 com cota 0,0 − 3,0 = −3,0; a Fundação desce para −3,0 − 1,0 = −4,0; P2, P3, P4 ficam."""
+    """Pedido do Eng. Rodrigo (21/11/2026): o pavimento novo entra logo acima ou logo abaixo da linha escolhida, que
+    fica na cota dela, com 3,00 entre os dois. Pé-direito até o de baixo (26/11/2026). Tabela de cima para baixo:
+    P4 6,2 (pé-direito 3,0), P3 3,2 (3,2), P2 0,0 (1,0), Fundação −1,0 (0). Escolhido o P2 (linha 2):
+    - acima: novo na linha 2 com cota 0,0 + 3,2 = 3,2 (herda os 3,2 do P3); P3 fica a 3,0 dele, 6,2, e P4 9,2;
+    - abaixo: novo na linha 3 com cota 0,0 − 3,0 = −3,0 (o P2 fica com 3,0); o novo herda o 1,0 do P2 e a Fundação
+      desce para −3,0 − 1,0 = −4,0; P2, P3, P4 ficam."""
     def janela():
-        e = _edificio(("Fundação", -1.0, 1.0, "Fundação"), ("P2", 0.0, 3.2, "Tipo"),
-                      ("P3", 3.2, 3.0, "Tipo"), ("P4", 6.2, 3.0, "Tipo"))
+        e = _edificio(("Fundação", -1.0, 0.0, "Fundação"), ("P2", 0.0, 1.0, "Tipo"),
+                      ("P3", 3.2, 3.2, "Tipo"), ("P4", 6.2, 3.0, "Tipo"))
         j = JanelaEdificio(e, projeto=Projeto(obra=Obra("O", autores=["A"])))
         qtbot.addWidget(j)
         return j
@@ -91,13 +92,13 @@ def test_adicionar_acima_e_abaixo_da_linha_escolhida(qtbot):
     j.tabela.selectRow(2)
     j.botao_adicionar.click()
     assert [l["cota"] for l in j.tabela.modelo.linhas] == pytest.approx([9.2, 6.2, 3.2, 0.0, -1.0])
-    assert j.tabela.modelo.linhas[2]["altura"] == pytest.approx(3.0)
+    assert [l["pe_direito"] for l in j.tabela.modelo.linhas] == pytest.approx([3.0, 3.0, 3.2, 1.0, 0.0])
     assert j.tabela.currentIndex().row() == 2
     j = janela()
     j.tabela.selectRow(2)
     j.botao_adicionar_abaixo.click()
     assert [l["cota"] for l in j.tabela.modelo.linhas] == pytest.approx([6.2, 3.2, 0.0, -3.0, -4.0])
-    assert j.tabela.modelo.linhas[3]["altura"] == pytest.approx(3.0)
+    assert [l["pe_direito"] for l in j.tabela.modelo.linhas] == pytest.approx([3.0, 3.2, 3.0, 1.0, 0.0])
     assert j.tabela.modelo.linhas[4]["tipo"] == "Fundação"
 
 
@@ -206,3 +207,27 @@ def test_obra_com_varios_clientes_cpf_cnpj_e_autores_com_crea(qtbot):
     nova = j.obra()
     assert nova.clientes == ["Antigo | 529.982.247-25", "Construtora Alfa | 11.222.333/0001-81"]
     assert nova.cliente == "Antigo" and nova.autores == ["Eng. Rodrigo | CREA 1234567/D-MT"]
+
+
+def test_so_a_obra_alterada_habilita_o_ok(qtbot):
+    """Defeito relatado pelo Eng. Rodrigo (26/11/2026): editar só cliente e autor nos Dados do edifício deixava o OK
+    cinza com «Nada alterado». Mudar a obra (campo, UF, cliente, autor) conta como alteração."""
+    projeto = Projeto(obra=Obra("Residencial A", cliente="C", autores=["Eng. Rodrigo"], cidade="Cuiabá", uf="MT"))
+    j = JanelaEdificio(_edificio(("Fundação", -1.0, 0.0, "Fundação")), projeto=projeto)
+    qtbot.addWidget(j)
+    j.uso.setCurrentIndex(0)                 # o uso é obrigatório; deixa o resto como está
+    j._originais = j._resumo(j.edificio())
+    j._atualizar()
+    assert not j.barra.botao_aplicar.isEnabled() and j.barra.motivo.text() == "Nada alterado"
+    j.clientes_obra.adicionar("teste", "52998224725")
+    assert j.barra.botao_aplicar.isEnabled() and j.barra.motivo.text() == ""
+    assert not j.edificio_alterado() and j.obra().clientes[-1].startswith("teste")
+    j.clientes_obra.tabela.setCurrentCell(1, 0)
+    j.clientes_obra.remover()
+    assert not j.barra.botao_aplicar.isEnabled()
+    qtbot.keyClicks(j.campos_obra["cidade"], "x")
+    assert j.barra.botao_aplicar.isEnabled()
+    j.campos_obra["cidade"].setText("Cuiabá")
+    j._atualizar()
+    j.uf_obra.setCurrentIndex(j.uf_obra.findData("SP"))
+    assert j.barra.botao_aplicar.isEnabled()

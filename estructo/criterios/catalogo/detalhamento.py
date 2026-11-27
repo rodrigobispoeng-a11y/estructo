@@ -17,9 +17,16 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       (5.0, 6.3, 8.0, 10.0, 12.5, 16.0, 20.0, 22.0, 25.0, 32.0, 40.0), 0.0, 0.0, "adimensional",
                       "NBR 7480:2022 (diâmetros nominais)", ("escritório",), ("detalhamento de armaduras",),
                       tipo="lista", opcoes=tuple(sorted(set(_BITOLAS_7480["50A"]) | set(_BITOLAS_7480["60A"])))),
+    # pedido do Eng. Rodrigo de 26/11/2026 23h16 Cuiabá: nos níveis dos detalhes (fundação, térreo...), a opção de
+    # escrever só as iniciais (FUN, TER, TIP, COB); `modelo.iniciais_do_nivel`
+    DefinicaoCriterio("detalhamento_nome_nivel", "Detalhamento: nome dos níveis dos pavimentos", "Detalhamento",
+                      "Nome completo", 0.0, 0.0, "adimensional", "critério do escritório (desenho)",
+                      ("escritório", "edifício"), ("detalhamento de armaduras",), tipo="escolha",
+                      opcoes=("Nome completo", "Iniciais (FUN, TER, TIP, COB)")),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
 ELEMENTOS: dict[str, tuple[str, ...]] = {
     "bitolas_disponiveis": ("Armações", "Preferências do usuário"),   # P.8a
+    "detalhamento_nome_nivel": ("Armações", "Pilares", "Desenho"),
 }

@@ -227,7 +227,15 @@ def pode_mesclar(api: Api, main: str, pr: dict, atras: int) -> bool:
     base = api.base_comum(main, pr["head"]["sha"])
     da_main = api.arquivos_entre(base, main)
     do_pr = api.arquivos_do_pr(pr["number"])
-    return da_main is not None and do_pr is not None and not (da_main & do_pr)
+    if da_main is None or do_pr is None:
+        return False
+    return not {a for a in da_main & do_pr if not so_documentacao(a)}
+
+
+def so_documentacao(caminho: str) -> bool:
+    """docs/ e .md não entram no CI (paths-ignore do testes.yml); ROADMAP e diários mexidos por todo PR não seguram a
+    entrada (27/11: #643 e #649 só tinham docs/ROADMAP.md em comum com a main)."""
+    return caminho.startswith("docs/") or caminho.endswith(".md")
 
 
 def _esperar_novo_head(api: Api, numero: int, sha_antigo: str, tentativas: int = 30, pausa: float = 2.0) -> str:

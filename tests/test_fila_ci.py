@@ -364,3 +364,39 @@ def test_falha_de_teste_nao_e_refeita():
     api = ApiFalsa([_pr(10, "s10")], rodadas={"s10": [_rodada(77, "failure")]})
     _avancar(api)
     assert api.acoes == []
+
+
+
+def test_documentacao_em_comum_nao_segura_a_entrada():
+    api = ApiFalsa([_pr(11, "s11")], atras={"s11": 1}, arquivos={11: {"b.py", "docs/ROADMAP.md"}},
+                   arquivos_main={"a.py", "docs/ROADMAP.md", "README.md"})
+    _avancar(api, verde=(11, "s11"))
+    assert api.acoes[0] == ("mesclar", 11, "s11", "PR 11")
+
+
+def test_partes_do_ci_cobrem_cada_teste_uma_vez():
+    """CI no Linux em partes paralelas (27/11/2026): cada teste cai em exatamente uma parte, sempre a mesma."""
+    from tests.conftest import parte_do_teste
+    nomes = [f"tests/test_x{i}.py::test_{j}" for i in range(50) for j in range(20)]
+    partes = [parte_do_teste(n, 4) for n in nomes]
+    assert set(partes) == {0, 1, 2, 3}
+    assert partes == [parte_do_teste(n, 4) for n in nomes]
+    assert min(partes.count(p) for p in range(4)) > 0.2 * len(nomes)  # nenhuma parte fica quase vazia
+
+
+def test_pr_vai_para_o_predator_se_ha_runner_livre_senao_para_o_linux():
+    """tools/ci/onde.py (27/11/2026): o Linux pago só entra quando os runners do Predator estão todos ocupados."""
+    from tools.ci.onde import escolher, jobs_no_predator
+    rodadas = [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 9}]
+    jobs = {
+        1: [{"status": "in_progress", "labels": ["self-hosted", "Windows", "X64"]}],
+        2: [{"status": "queued", "labels": ["self-hosted", "Windows", "X64"]},
+            {"status": "completed", "labels": ["self-hosted", "Windows", "X64"]}],
+        3: [{"status": "in_progress", "labels": ["ubuntu-latest"]}],  # parte no Linux não ocupa o Predator
+        9: [{"status": "queued", "labels": ["self-hosted", "Windows", "X64"]}],  # a própria rodada não conta
+    }
+    ocupados = jobs_no_predator(rodadas, jobs.__getitem__, ignorar_id=9)
+    assert ocupados == 2
+    assert escolher(ocupados, 2) == "linux"
+    assert escolher(1, 2) == "windows"
+    assert escolher(0, 2) == "windows"

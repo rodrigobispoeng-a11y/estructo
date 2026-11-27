@@ -106,6 +106,7 @@ class Vista3D(QWidget):
     cameraMudou = Signal()
     elementoClicado = Signal(str, bool)      # ID do elemento ("" = vazio) e se é Ctrl + clique
     duploCliqueVazio = Signal()              # 10/11/2026: dois cliques no vazio maximizam a vista no editor
+    elementoSobCursor = Signal(str)          # pré-seleção (27/11/2026): elemento sob o mouse ("" = nada)
     abrirEmJanela = Signal()                 # I.6: pedir a vista 3D em janela própria (VIS-05)
     pedirEstilos = Signal(object)            # I.6d: abrir Estilos de visualização para esta vista (VIS-07)
     # barra flutuante (pedido de 10/11/2026 04h54): comandos de edição do modelo pedidos à janela pelo ID do ribbon
@@ -599,6 +600,45 @@ class Vista3D(QWidget):
 
     # --- interação -----------------------------------------------------------------------------
     rotacao_livre = False                   # K.5: trackball livre em vez da órbita com Z vertical
+    preselecao_ligada = False               # 27/11/2026: brilho no elemento sob o mouse (janela «Ferros em 3D»)
+    ATRASO_PRESELECAO_MS = 35               # a escolha pelo buffer de IDs redesenha a cena: no máximo ~30 por segundo
+
+    def ligar_preselecao(self, ligada: bool = True) -> None:
+        """Brilho de pré-seleção (Eng. Rodrigo, 27/11/2026: «ao aproximar o mouse de uma barra no 3D, gere o brilho
+        de pré-seleção»): parado o mouse sobre um elemento escolhível, ele brilha; fora dele, apaga."""
+        self.preselecao_ligada = ligada
+        if not hasattr(self, "_tempo_preselecao"):
+            self._tempo_preselecao = QTimer(self)
+            self._tempo_preselecao.setSingleShot(True)
+            self._tempo_preselecao.timeout.connect(self._atualizar_preselecao)
+            self._pos_preselecao = None
+        if not ligada:
+            self.preselecionar_no_pixel(None)
+
+    def _pedir_preselecao(self, x: int, y: int) -> None:
+        self._pos_preselecao = (x, y)
+        if not self._tempo_preselecao.isActive():
+            self._tempo_preselecao.start(self.ATRASO_PRESELECAO_MS)
+
+    def _atualizar_preselecao(self) -> None:
+        if self._pos_preselecao is not None:
+            self.preselecionar_no_pixel(*self._pos_preselecao)
+
+    def preselecionar_no_pixel(self, x: int | None, y: int | None = None) -> str:
+        """Pré-seleção no pixel (VTK) ou nenhuma (x None); devolve o elemento ("" = nada)."""
+        elemento = ""
+        if x is not None and self.cena.tem_conteudo:
+            elemento = self.renderer.escolher(x, y) or ""
+        if self.renderer.definir_preselecao(elemento or None):
+            self.elementoSobCursor.emit(elemento)
+            self.renderer.desenhar()
+        return elemento
+
+    def leaveEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        if self.preselecao_ligada:
+            self._pos_preselecao = None
+            self.preselecionar_no_pixel(None)
+        super().leaveEvent(evento)
 
     def _configurar_interacao(self) -> None:
         from vtkmodules.vtkInteractionStyle import vtkInteractorStyleTrackballCamera
@@ -656,6 +696,10 @@ class Vista3D(QWidget):
                     self.previa_de_medicao(*interator.GetEventPosition())
                 elif self.modo_volumetria is not None and estilo.GetState() == 0:   # N.2b: prévia do sólido
                     self.previa_de_volumetria(*interator.GetEventPosition())
+                elif self.preselecao_ligada and estilo.GetState() == 0:          # 27/11/2026: pré-seleção
+                    self._pedir_preselecao(*interator.GetEventPosition())
+                elif self.preselecao_ligada and self.renderer.preselecao is not None:   # girando: apaga
+                    self.preselecionar_no_pixel(None)
                 return
             x, y = interator.GetEventPosition()
             x0, y0 = interator.GetLastEventPosition()

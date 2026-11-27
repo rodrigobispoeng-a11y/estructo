@@ -10,12 +10,12 @@ Lacuna = item citado no código sem ficha na matriz normativa, ou ficha sem test
 |---|---:|---:|---:|---:|---:|
 | NBR 5629 | 6 | 21 | 3 | 0 | 0 |
 | NBR 5891 | 0 | 1 | 0 | 0 | 0 |
-| NBR 6118 | 879 | 278 | 160 | 15 | 11 |
+| NBR 6118 | 881 | 279 | 160 | 15 | 11 |
 | NBR 6120 | 0 | 36 | 0 | 0 | 0 |
 | NBR 6122 | 76 | 166 | 13 | 0 | 0 |
 | NBR 6123 | 3 | 12 | 2 | 0 | 0 |
 | NBR 6484 | 0 | 20 | 0 | 0 | 0 |
-| NBR 7480 | 0 | 82 | 0 | 0 | 0 |
+| NBR 7480 | 0 | 84 | 0 | 0 | 0 |
 | NBR 7483 | 0 | 2 | 0 | 0 | 0 |
 | NBR 8681 | 32 | 89 | 12 | 0 | 0 |
 | NBR 8953 | 0 | 2 | 0 | 0 | 0 |
@@ -31,7 +31,7 @@ Lacuna = item citado no código sem ficha na matriz normativa, ou ficha sem test
 | NBR 14931 | 0 | 2 | 0 | 0 | 0 |
 | NBR 15200 | 0 | 5 | 0 | 0 | 0 |
 | NBR 15421 | 0 | 1 | 0 | 0 | 0 |
-| **Total** | 1008 | 809 | 195 | 15 | 11 |
+| **Total** | 1010 | 812 | 195 | 15 | 11 |
 
 ## Itens citados no código
 
@@ -59,7 +59,7 @@ Lacuna = item citado no código sem ficha na matriz normativa, ou ficha sem test
 | NBR 6118 | 9.4.1.1 | 2026 | 2 | — | — | `estructo/fundacoes/cortinas/motor/ancoragem.py`, `estructo/fundacoes/muros/motor/ancoragem.py` |
 | NBR 6118 | 9.4.2 | 2026 | 7 | — | — | `estructo/fundacoes/cortinas/motor/contrafortes.py`, `estructo/fundacoes/cortinas/motor/detalhamento.py` |
 | NBR 6118 | 9.4.2.1 | 2023 | 1 | — | — | `estructo/colisao/realista.py` |
-| NBR 6118 | 9.4.2.3 | 2023, 2026 | 29 | — | — | `estructo/aplicacoes/alavanca.py`, `estructo/aplicacoes/escada_viga.py`, `estructo/aplicacoes/muro.py` e mais 10 |
+| NBR 6118 | 9.4.2.3 | 2023, 2026 | 30 | — | — | `estructo/aplicacoes/alavanca.py`, `estructo/aplicacoes/escada_viga.py`, `estructo/aplicacoes/muro.py` e mais 11 |
 | NBR 6118 | 9.4.2.4 | 2023, 2026 | 21 | — | — | `estructo/aplicacoes/escada_lisa.py`, `estructo/aplicacoes/muro.py`, `estructo/concreto/ancoragem.py` e mais 7 |
 | NBR 6118 | 9.4.2.5 | 2023, 2026 | 15 | — | — | `estructo/aplicacoes/muro.py`, `estructo/concreto/ancoragem.py`, `estructo/fundacoes/blocos/processamento.py` e mais 3 |
 | NBR 6118 | 9.4.6 | 2023 | 1 | — | — | `estructo/aplicacoes/sapata.py` |
@@ -161,7 +161,7 @@ Lacuna = item citado no código sem ficha na matriz normativa, ou ficha sem test
 | NBR 6118 | 21.2.1 | 2026 | 4 | — | — | `estructo/fundacoes/blocos/central.py`, `estructo/fundacoes/sapatas/sapatacalc/detalhamento.py`, `estructo/fundacoes/sapatas/sapatacalc/rules.py` e mais 1 |
 | NBR 6118 | 21.2.3 | 2023 | 1 | — | — | `estructo/protensao/fretagem.py` |
 | NBR 6118 | 22.3 | 2023, 2026 | 4 | — | — | `estructo/fundacoes/blocos/processamento.py`, `estructo/fundacoes/cortinas/motor/bloco_estacas.py`, `estructo/fundacoes/muros/motor/bloco_estacas.py` e mais 1 |
-| NBR 6118 | 22.3.1 | 2023, 2026 | 13 | — | — | `estructo/criterios/catalogo/fundacoes.py`, `estructo/fundacoes/blocos/bielas.py`, `estructo/fundacoes/blocos/central.py` e mais 7 |
+| NBR 6118 | 22.3.1 | 2023, 2026 | 14 | — | — | `estructo/criterios/catalogo/fundacoes.py`, `estructo/fundacoes/blocos/bielas.py`, `estructo/fundacoes/blocos/central.py` e mais 8 |
 | NBR 6118 | 22.3.2 | 2023, 2026 | 17 | — | — | `estructo/fundacoes/blocos/bielas.py`, `estructo/fundacoes/blocos/central.py`, `estructo/fundacoes/blocos/nos.py` e mais 4 |
 | NBR 6118 | 22.4 | 2026 | 2 | — | — | `estructo/fundacoes/cortinas/motor/bloco_estacas.py`, `estructo/fundacoes/muros/motor/bloco_estacas.py` |
 | NBR 6118 | 22.4.1 | 2026 | 4 | — | — | `estructo/fundacoes/cortinas/motor/bloco_estacas.py`, `estructo/fundacoes/muros/motor/bloco_estacas.py` |

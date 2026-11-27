@@ -110,7 +110,9 @@ def test_duas_implementacoes_independentes_do_ka_concordam(phi, fracao, theta):
 @given(PHI_POS, st.floats(min_value=0.0, max_value=1.0))
 def test_coulomb_vertical_com_delta_igual_a_beta_e_rankine_inclinado(phi, fracao):
     beta = fracao * phi
-    assert _rel(ka_coulomb(phi, delta=beta, beta=beta, theta=0.0), ka_rankine(phi, beta), tol=1e-9)
+    # TOL_RANKINE: com β → φ' a raiz do Rankine cancela como com φ' → 0 (achado da rodada longa de 27/11, φ' = 16°)
+    assert math.isclose(ka_coulomb(phi, delta=beta, beta=beta, theta=0.0), ka_rankine(phi, beta),
+                        rel_tol=0.0, abs_tol=TOL_RANKINE)
 
 
 @given(PHI, PHI)

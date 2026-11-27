@@ -27,7 +27,7 @@ from estructo_ui.desenho2d.vista import CanvasDesenho2D
 COMANDOS_DESENHO = ("linha", "polilinha", "retangulo", "poligono", "circulo", "arco", "elipse")
 # Enter ou botão direito concluem e voltam ao Selecionar (pedidos de 11/11/2026: o Selecionar é a base); o pilar,
 # lançado a cada clique, termina assim
-COMANDOS_QUE_CONCLUEM = ("viga", "muro", "cortina", "sondagem", "bordo", "abertura", "linha", "polilinha", "pilar", "cota_continua", "hachura",
+COMANDOS_QUE_CONCLUEM = ("viga", "muro", "corrida", "cortina", "sondagem", "bordo", "abertura", "linha", "polilinha", "pilar", "cota_continua", "hachura",
                          "vol_extrusao", "vol_varredura",
                          "enchimento", "cubeta",       # P.14: distribuir enchimentos e inserir cubeta
                          "justapostas",                # P.14e: linha das vigotas justapostas

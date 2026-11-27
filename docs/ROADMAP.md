@@ -1461,6 +1461,9 @@ Dúvidas D-200 a D-219.
         em `test_faixa_em_duas_camadas_sem_colisao_com_folgas_3d`): conferir a faixa nas posições reais da malha
   - [ ] Q.9c Conferência com o modelo do escritório (fora do repositório), detalhe de blocos não retangulares e dos
     tirantes superior, de suspensão e de arranque
+    - [x] Q.9c1 Tirante superior entre pilares: As pela maior soma num corte, na malha superior (ou no ramo de cima
+      dos estribos do bloco de 2 estacas) com a taxa da faixa sobre o pilar, e ancoragem do nó à face com a aderência
+      da 9.3.1 (D-668, hipóteses conservadoras)
   - [x] Q.9h Blocos de contorno não retangular (triangular do modelo B2=B3=B22, 5 estacas 3-2 e pentágono regular,
     hexágono): malha C=VAR, tirantes por lado em camadas, cinta em duas barras transpassadas, escoras entre estacas
     (D-481); aprovado pelo Eng. Rodrigo em 22/11/2026; capturas docs/capturas/q9h-*.png

@@ -24,6 +24,7 @@ P.6c3a (D-270): o arranjo das armaduras vem do dimensionamento (P.6c8), não do 
 """
 from __future__ import annotations
 
+from estructo.desenho.titulos import TITULO_DETALHE_MM
 import copy
 import math
 from functools import wraps
@@ -861,11 +862,13 @@ def _montar(d: am.MuroDados, det: am.DetalheTrecho, trecho: int, escala_pedida, 
     esquerda = bloco[0]
     y1 += 2.0 * t                                    # acima do texto das cotas de cima (Romans)
     # a escala embaixo do título do trecho (pedido de 16/11/2026)
-    f.texto(N_TITULO, f"(ESCALA 1:{escala})", (esquerda, y1 + 1.5 * t), alinhar="esquerda")
-    f.texto(N_TITULO, f"{det.nome}  L = {sd.texto_cm(det.comprimento)} cm", (esquerda, y1 + 3.3 * t),
+    # subtítulo e escala sem o traço do título (Eng. Rodrigo, 27/11/2026: «não ficam em negrito»)
+    f.texto(N_COTA, f"(ESCALA 1:{escala})", (esquerda, y1 + 1.5 * t), alinhar="esquerda")
+    f.texto(N_COTA, f"{det.nome}  L = {sd.texto_cm(det.comprimento)} cm", (esquerda, y1 + 3.3 * t),
             alinhar="esquerda")
     f.texto(N_TITULO, f"MURO DE ARRIMO EM {d.muro.tipologia} H={sd.texto_cm(float(d.muro.altura))}",
-            (esquerda, y1 + 5.1 * t), altura_mm=TITULO_MM, alinhar="esquerda")
+            (esquerda, y1 + 5.1 * t + (TITULO_DETALHE_MM - TEXTO_MM) * f.mm), altura_mm=TITULO_DETALHE_MM,
+            alinhar="esquerda")                     # título de 4 mm de todo detalhe (Eng. Rodrigo, 27/11/2026)
     doc.aplicacao = {"tipo": "muro", "dados": am.para_dict(d), "trecho": trecho, "escala": escala_pedida,
                      "perdas": perdas, "formato": "", "objetos": [o.id for o in doc.objetos]}
     return doc

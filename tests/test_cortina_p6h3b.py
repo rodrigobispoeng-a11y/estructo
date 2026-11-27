@@ -106,7 +106,7 @@ def test_valores_da_cortina():
     assert campos["NIVEL_TOPO"] == "+0,00m" and campos["COTA_PONTA"] == f"{t.cota_pe:+.2f}m".replace(".", ",")
     # pedido de 27/11/2026: o nível de baixo dos cortes é o fundo da escavação; o do meio, o pavimento intermediário
     # (em branco sem pavimento, D-601)
-    assert (campos["NIVEL_2_NOME"], campos["NIVEL_2"], campos["COTA_VIGAS_2"]) == ("FUNDO DA ESCAVAÇÃO", "-6,00m",
+    assert (campos["NIVEL_2_NOME"], campos["NIVEL_2"], campos["COTA_VIGAS_2"]) == ("FUNDO DA\nESCAVAÇÃO", "-6,00m",
                                                                                    "-6,00m")
     assert (campos["NIVEL_1_NOME"], campos["NIVEL_1"], campos["COTA_VIGAS_1"]) == ("", "", "")
     assert tabelas == {"trechos": [["CE1", "E1 À E11", "-0,75", "+0,00 m"]]}
@@ -219,3 +219,15 @@ def test_arrasamento_em_cinza_claro(tmp_path):
     assert sorted(c for c, _ in hach) == ["", tp.COR_CINZA_CLARO]
     claro = next(n for c, n in hach if c)
     assert sf.categoria_do_nivel(nomes[claro]) == "enchimentos"
+
+
+def test_campo_em_duas_linhas(tmp_path):
+    """«FUNDO DA\\nESCAVAÇÃO» (Eng. Rodrigo, 27/11/2026: «quebre o texto em duas linhas»): a 2ª linha fica no lugar do
+    texto do modelo e a 1ª sobe 1,6 × altura. Oráculo: texto de 12,5 cm a 1:50 = 2,5 mm → passo 1,6·2,5·50/1000 = 0,20 m."""
+    m = _modelo(tmp_path)
+    doc = tp.preencher(m, {"TIPOLOGIA": "ESPAÇADAS", "ESTACAS": "FUNDO DA\nESCAVAÇÃO"})
+    t = _textos(doc)
+    a, b = t["2 - EXECUÇÃO DAS ESTACAS FUNDO DA"], t["ESCAVAÇÃO DE CONTENÇÃO"]
+    assert a.pontos[0][0] == pytest.approx(b.pontos[0][0])
+    assert a.pontos[0][1] - b.pontos[0][1] == pytest.approx(1.6 * b.altura_texto * 50 / 1000)
+    assert b.altura_texto == pytest.approx(2.5, abs=0.05)

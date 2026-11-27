@@ -66,7 +66,7 @@ def valores(edificio, cortina, resultado, cota_planta: float) -> tuple[dict, dic
     fundo = rege["fundo"]
     acima = [nv for nv in niveis if nv[1] > fundo + FOLGA]
     no_fundo = [nv for nv in niveis if abs(nv[1] - fundo) <= FOLGA]
-    n2 = no_fundo[0] if no_fundo else ("FUNDO DA ESCAVAÇÃO", fundo, fundo)
+    n2 = no_fundo[0] if no_fundo else ("FUNDO DA\nESCAVAÇÃO", fundo, fundo)   # em duas linhas (Eng. Rodrigo, 27/11)
     n1 = acima[-1] if acima else ("", None, None)
     total = sum(d["n_estacas"] for d in dados)
     campos = {

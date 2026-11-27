@@ -17,6 +17,7 @@ Coordenadas do detalhe em m (como `detalhes_tipicos`), com a origem no canto de 
 from __future__ import annotations
 
 import copy
+import math
 import re
 import uuid
 
@@ -227,6 +228,32 @@ def _tabela(doc, spec: dict, linhas: list[list[str]]) -> None:
         k = fim
 
 
+ENTRELINHA = 1.6   # × altura do texto (espaçamento de linhas do MTEXT do CAD)
+
+
+def _quebrar_linhas(doc):
+    """Valor de campo com «\\n» vira textos empilhados: a última linha fica no lugar do texto do modelo (junto da linha
+    de nível) e as anteriores sobem (pedido do Eng. Rodrigo, 27/11/2026: «quebre o texto em duas linhas»)."""
+    novos = []
+    for o in doc.objetos:
+        a = o.anotacao
+        if a is None or a.tipo != "Texto" or not a.texto or "\n" not in a.texto:
+            continue
+        linhas = a.texto.split("\n")
+        a.texto = linhas[-1]
+        passo = ENTRELINHA * float(a.altura_texto or 0.0) * doc.escala / 1000.0
+        nx, ny = -math.sin(a.angulo or 0.0), math.cos(a.angulo or 0.0)
+        x0, y0 = a.pontos[0]
+        for k, txt in enumerate(reversed(linhas[:-1]), start=1):
+            c = copy.deepcopy(o)
+            c.anotacao.texto = txt
+            c.anotacao.pontos = [(x0 + k * passo * nx, y0 + k * passo * ny)] + list(a.pontos[1:])
+            if hasattr(c, "id"):
+                c.id = uuid.uuid4().hex[:12]
+            novos.append(c)
+    doc.objetos.extend(novos)
+
+
 def preencher(detalhe: dt.DetalheTipico, campos: dict, tabelas: dict | None = None, nome: str | None = None):
     """O `DocumentoDesenho` do detalhe com os campos trocados e as tabelas preenchidas ({nome da tabela: linhas}).
     Campo sem valor fica como está («{NOME}»), para aparecer na conferência."""
@@ -240,6 +267,7 @@ def preencher(detalhe: dt.DetalheTipico, campos: dict, tabelas: dict | None = No
         a = o.anotacao
         if a is not None and a.tipo == "Texto" and a.texto and "{" in a.texto:
             a.texto = CAMPO.sub(lambda m: str(campos[m.group(1)]) if m.group(1) in campos else m.group(0), a.texto)
+    _quebrar_linhas(doc)
     for cnd in (detalhe.parametros or {}).get("condicionais", []):
         if campos.get(cnd["campo"]) not in cnd["valores"]:
             _tirar(doc, cnd["caixa"], cnd["sobe"])

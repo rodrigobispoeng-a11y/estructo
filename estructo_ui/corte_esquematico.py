@@ -29,6 +29,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
+from estructo.desenho.fonte_romans import largura_do_texto, tracos_do_texto
 from estructo.modelo import TIPOS_FUNDACAO, TIPOS_LARGOS, TIPOS_REDUZIDOS, Edificio, nome_automatico, siglas_das_ocorrencias
 from estructo.unidades import formatar_numero
 from estructo_ui.tema import CORES
@@ -433,6 +434,57 @@ def fonte_do_desenho(fonte_base: QFont, escala_y: float) -> QFont:
     return fonte
 
 
+class _MedidasRomans:
+    """Largura e corte de texto na fonte Romans (traço único de `estructo.desenho.fonte_romans`) com maiúsculas `cap`."""
+
+    def __init__(self, cap: float) -> None:
+        self.cap = cap
+
+    def horizontalAdvance(self, texto: str) -> float:  # noqa: N802
+        return largura_do_texto(texto, self.cap)
+
+    def elidedText(self, texto: str, _modo, largura: float) -> str:  # noqa: N802
+        if self.horizontalAdvance(texto) <= largura:
+            return texto
+        while texto and self.horizontalAdvance(texto + "..") > largura:
+            texto = texto[:-1]
+        return texto + ".." if texto else ""
+
+
+def _texto(p, cap: float, caixa: QRectF, alinhamento, texto: str) -> None:
+    """Texto em Romans na caixa, como `drawText`. Na tela, com os traços da fonte e a caneta atual; no DXF, uma
+    entidade TEXT no estilo Romans (`_PintorDxf.drawText`)."""
+    if isinstance(p, _PintorDxf):
+        p.drawText(caixa, alinhamento, texto)
+        return
+    if not texto:
+        return
+    al = Qt.AlignmentFlag(alinhamento)
+    polis, larg = tracos_do_texto(texto, cap)
+    if al & Qt.AlignmentFlag.AlignRight:
+        x0 = caixa.right() - larg
+    elif al & Qt.AlignmentFlag.AlignHCenter:
+        x0 = caixa.center().x() - larg / 2
+    else:
+        x0 = caixa.left()
+    if al & Qt.AlignmentFlag.AlignBottom:
+        base = caixa.bottom() - cap * 0.25
+    elif al & Qt.AlignmentFlag.AlignTop:
+        base = caixa.top() + cap * 1.25
+    else:
+        base = caixa.center().y() + cap / 2
+    caneta = QPen(p.pen())
+    caneta.setCapStyle(Qt.PenCapStyle.RoundCap)
+    caneta.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.save()
+    p.setPen(caneta)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    for pl in polis:
+        if len(pl) > 1:
+            p.drawPolyline([QPointF(x0 + x, base - y) for x, y in pl])
+    p.restore()
+
+
 def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float) -> None:
     """O corte inteiro com o pintor `p` (a tela ou o `_PintorDxf`). O texto é do desenho, como no CAD e no corte do
     TQS (26/11/2026 23h05): a altura das letras é ALTURA_TEXTO metros, cerca de 1/7 do pé-direito do tipo, e cresce
@@ -459,6 +511,8 @@ def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float) -> None:
         p.setFont(fonte)
         metricas = QFontMetricsF(fonte)      # em fração de px: fonte pequena num prédio alto
         alt_txt = metricas.height()
+        cap = metricas.capHeight()
+        romans = _MedidasRomans(cap)         # textos em Romans, como nos desenhos (26/11/2026 23h14)
         # terreno: linha no nível do térreo e hachura de solo à esquerda da base
         p.fillRect(g.terreno, QBrush(QColor(CORES.borda_forte), Qt.BrushStyle.BDiagPattern))
         p.drawLine(QPointF(g.terreno.left(), g.y_terreno), QPointF(g.terreno.right(), g.y_terreno))
@@ -500,14 +554,14 @@ def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float) -> None:
             caixa = QRectF(esq_txt, y - alt_txt, dir_txt - esq_txt, alt_txt)
             p.setPen(linha)
             numero = str(a.numero)
-            livre = caixa.width() - metricas.horizontalAdvance(numero) - 4 * u
-            p.drawText(caixa, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                       metricas.elidedText(a.sigla or a.nome.upper(), Qt.TextElideMode.ElideRight, max(livre, 0.0)))
-            p.drawText(caixa, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, numero)
+            livre = caixa.width() - romans.horizontalAdvance(numero) - 4 * u
+            _texto(p, cap, caixa, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                       romans.elidedText(a.sigla or a.nome.upper(), Qt.TextElideMode.ElideRight, max(livre, 0.0)))
+            _texto(p, cap, caixa, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, numero)
             if g.com_nomes and a.planta:
                 coluna = QRectF(MARGEM, y - alt_txt, x(X_NOMES) - MARGEM, alt_txt)
-                p.drawText(coluna, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                           metricas.elidedText(a.planta.upper(), Qt.TextElideMode.ElideRight, coluna.width()))
+                _texto(p, cap, coluna, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                           romans.elidedText(a.planta.upper(), Qt.TextElideMode.ElideRight, coluna.width()))
         # linha de cotas: níveis à direita e pé-direito de cada andar
         p.setPen(fina)
         if g.niveis:
@@ -541,23 +595,23 @@ def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float) -> None:
             texto_nivel = formatar_numero(nv.cota, 2)
             # a caixa termina no símbolo e tem pelo menos a largura do valor (num corte estreito ele não se corta)
             direita = cx - t * 0.6 - 3 * u if ao_lado else cx + t * 0.6
-            largura_caixa = max(direita - x(X_COTA) - 2 * u, metricas.horizontalAdvance(texto_nivel) + 2 * u)
+            largura_caixa = max(direita - x(X_COTA) - 2 * u, romans.horizontalAdvance(texto_nivel) + 2 * u)
             caixa = QRectF(direita - largura_caixa, nv.y - alt_txt if ao_lado else nv.y - t - alt_txt, largura_caixa,
                            alt_txt)
-            p.drawText(caixa, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom, texto_nivel)
+            _texto(p, cap, caixa, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom, texto_nivel)
             if not ao_lado:          # 22h50: o valor sobre uma linha horizontal, no topo do triângulo (como no TQS)
-                largura_txt = metricas.horizontalAdvance(texto_nivel)
+                largura_txt = romans.horizontalAdvance(texto_nivel)
                 p.drawLine(QPointF(caixa.right() - largura_txt - 2 * u, nv.y - t), QPointF(cx + t * 0.6, nv.y - t))
         for a, de_cima in zip(g.andares, g.andares[1:]):     # a faixa entre dois níveis: o pé-direito do de cima
             if de_cima.cota - a.cota <= 0:
                 continue
             texto = formatar_numero(de_cima.cota - a.cota, 2)
-            if metricas.horizontalAdvance(texto) + 2 * u > a.retangulo.height():
+            if romans.horizontalAdvance(texto) + 2 * u > a.retangulo.height():
                 continue
             p.save()
             p.translate(x(X_COTA) - 2 * u, a.retangulo.center().y())
             p.rotate(-90)
-            p.drawText(QRectF(-a.retangulo.height() / 2, -alt_txt, a.retangulo.height(), alt_txt),
+            _texto(p, cap, QRectF(-a.retangulo.height() / 2, -alt_txt, a.retangulo.height(), alt_txt),
                        Qt.AlignmentFlag.AlignCenter, texto)
             p.restore()
 

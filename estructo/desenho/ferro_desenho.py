@@ -288,6 +288,9 @@ def mover_grip(f: Ferro, indice: int, ponto) -> None:
     que a leva inteira ao longo do ferro (`deslocar_faixa`)."""
     n = len(f.pontos)
     p = (float(ponto[0]), float(ponto[1]))
+    if indice == n and anda_na_normal(f):
+        mover_na_normal(f, p)
+        return
     if indice == n + 2 and desliza_na_faixa(f):
         deslizar_na_faixa(f, p)
         return
@@ -363,7 +366,7 @@ def mover_grip_alinhado(f: Ferro, indice: int, ponto) -> None:
     if f.faixa is not None and indice in (n, n + 1):
         mover_grip(f, indice, ponto_na_distribuicao(f, indice - n, ponto))
         return
-    if indice in (n + 2, n + 3) and desliza_na_faixa(f):
+    if (indice in (n + 2, n + 3) and desliza_na_faixa(f)) or (indice == n and anda_na_normal(f)):
         mover_grip(f, indice, ponto)
         return
     if f.fechada or n < 2:
@@ -427,9 +430,34 @@ def _girar_gancho(pts, antes, canto: int, vizinho: int, gancho) -> None:
         pts[k] = (cx + c * x - s * y, cy + s * x + c * y)
 
 
+def anda_na_normal(f: Ferro) -> bool:
+    """O ferro aberto sem faixa (barra longitudinal) tem o grip do meio do corpo, que o leva inteiro só na direção
+    perpendicular ao corpo, para fora do gabarito: no pilar (barra em pé) na horizontal, na viga na vertical (pedido
+    do Eng. Rodrigo, 26/11/2026)."""
+    return (f.faixa is None and not f.fechada and not e_estribo(f) and len(f.pontos) >= 2
+            and max(math.dist(tuple(a), tuple(b)) for a, b in zip(f.pontos, f.pontos[1:])) > 1e-9)
+
+
+def mover_na_normal(f: Ferro, ponto) -> None:
+    """O ferro inteiro (eixo e chamada) anda na perpendicular ao corpo até o meio do corpo ficar na projeção de
+    `ponto` nessa perpendicular; ao longo do corpo não anda."""
+    pts = [tuple(map(float, q)) for q in f.pontos]
+    k = max(range(len(pts) - 1), key=lambda i: math.dist(pts[i], pts[i + 1]))
+    a, b = pts[k], pts[k + 1]
+    lab = math.dist(a, b)
+    nrm = (-(b[1] - a[1]) / lab, (b[0] - a[0]) / lab)
+    m = meio_do_corpo(f)
+    d = (float(ponto[0]) - m[0]) * nrm[0] + (float(ponto[1]) - m[1]) * nrm[1]
+    if abs(d) > 1e-12:
+        transformar(f, lambda q: (q[0] + nrm[0] * d, q[1] + nrm[1] * d))
+
+
 def pontos_do_grip(f: Ferro) -> list:
     """Os grips do ferro: os vértices do eixo, as pontas da faixa e, no ferro que desliza na faixa, o meio do corpo e o
-    meio da linha da faixa (fora do meio do corpo; em cima dele, o grip é o do corpo)."""
+    meio da linha da faixa (fora do meio do corpo; em cima dele, o grip é o do corpo). A barra sem faixa ganha o meio do
+    corpo (índice n), que a leva na perpendicular (`anda_na_normal`)."""
+    if anda_na_normal(f):
+        return pontos_de(f) + [meio_do_corpo(f)]
     if not desliza_na_faixa(f):
         return pontos_de(f)
     corpo, faixa = meio_do_corpo(f), meio_da_faixa(f)

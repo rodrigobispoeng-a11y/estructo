@@ -441,7 +441,8 @@ def opcoes_de_detalhamento(projeto, edificio) -> dict:
         return int(str(txt).split(":")[-1])
     return {"igualar": bool(v("pilares_igualar_iguais")),
             "modelo": v("pilares_modelo_detalhamento"), "posicao_estribo": v("pilares_posicao_estribo"),
-            "escala_secao": n(v("pilares_escala_secao")), "escala_elevacao": n(v("pilares_escala_elevacao"))}
+            "escala_secao": n(v("pilares_escala_secao")), "escala_elevacao": n(v("pilares_escala_elevacao")),
+            "nome_nivel": str(v("detalhamento_nome_nivel"))}                 # 26/11/2026
 
 
 def opcoes_de_arranque(projeto, edificio) -> dict:

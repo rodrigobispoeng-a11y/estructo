@@ -90,7 +90,7 @@ def parametros_do_edificio(edificio) -> tuple[float, int]:
     pavs = sorted(edificio.pavimentos, key=lambda p: p.cota)
     if not pavs:
         raise ValueError("edifício sem pavimentos")
-    altura = pavs[-1].cota - pavs[0].cota if len(pavs) > 1 else pavs[0].altura
+    altura = pavs[-1].cota - pavs[0].cota if len(pavs) > 1 else pavs[0].pe_direito
     n = sum(1 for p in edificio.pilares
             if p.nasce_pavimento_id == pavs[0].id and p.morre_pavimento_id in (pavs[-1].id, pavs[-2].id if len(pavs) > 1 else ""))
     return altura, max(n, 1)

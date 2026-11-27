@@ -24,7 +24,7 @@ import math
 import re
 from dataclasses import dataclass, field
 
-from estructo.modelo import Edificio, Pavimento
+from estructo.modelo import Edificio, Pavimento, pes_direitos_de_alturas
 from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
 from estructo.modelo.elementos import CargaAplicada, CargaLinearLaje, CargaPontual, LancePilar, Laje, NervuraLaje, Pilar, VazioLaje, Viga
@@ -469,8 +469,11 @@ def _niveis_auxiliares(pav: Pavimento, pt: PlantaTQS, baixo: PlantaTQS | None, a
 def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Edificio, list[str]]:
     """Edifício com as plantas dadas (de baixo para cima) e os avisos da importação."""
     plantas = sorted(plantas, key=lambda p: p.cota)
-    e = Edificio(nome, pavimentos=[Pavimento(p.nome, p.cota, p.altura, p.tipo, repeticoes=p.repeticoes)
-                                   for p in plantas], fck=fck, fck_pilares=fck, fck_fundacoes=fck)
+    # a altura da planta (até a de cima) vira o pé-direito do Estructo, até a de baixo, como no TQS (26/11/2026)
+    pes = pes_direitos_de_alturas([p.cota for p in plantas], [p.altura for p in plantas],
+                                  [p.repeticoes for p in plantas])
+    e = Edificio(nome, pavimentos=[Pavimento(p.nome, p.cota, pd, p.tipo, repeticoes=p.repeticoes)
+                                   for p, pd in zip(plantas, pes)], fck=fck, fck_pilares=fck, fck_fundacoes=fck)
     avisos: list[str] = []
     for baixo, cima in zip(plantas, plantas[1:]):
         if abs(baixo.cota + baixo.altura * max(baixo.repeticoes, 1) - cima.cota) > TOL:

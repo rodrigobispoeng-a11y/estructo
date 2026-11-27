@@ -95,7 +95,7 @@ def test_planta_nova_na_configuracao_recomeca_o_historico_e_nao_deixa_o_pilar_in
                                                morre_pavimento_id=e.pavimentos[1].id))
     assert janela._executar_dominio(cm.alterar(e, p.id, nome="P9"))
     novo = copy.deepcopy(e)
-    novo.pavimentos[0].altura = 1.5
+    novo.pavimentos[0].pe_direito = 0.0          # pé-direito até o de baixo (26/11/2026): o mais baixo tem zero
     novo.pavimentos.insert(1, Pavimento("Mezanino", 1.5, 1.5, "Tipo"))
     for pilar in novo.pilares:
         sincronizar_lances(novo, pilar)

@@ -128,7 +128,7 @@ def test_janela_do_edificio_marca_as_folhas(qapp, ctx):
     from estructo_ui.janelas.edificio import SubstituirEdificio
     proj, e, h, tipo = ctx
     novo = copy.deepcopy(e)
-    _pav(novo, "Tipo").altura = 3.00                # pé-direito: muda a forma (D-16)
+    _pav(novo, "Tipo").pe_direito = 3.00            # pé-direito: muda a forma (D-16)
     _pav(novo, "Cobertura").cota = 27.0
     comando = SubstituirEdificio(proj, e, novo)
     comando.redo()

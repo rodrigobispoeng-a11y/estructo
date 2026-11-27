@@ -81,11 +81,11 @@ def listar_edificios(projeto) -> list[dict]:
     return [{"id": e.id, "nome": e.nome, "pavimentos": len(e.pavimentos)} for e in projeto.edificios]
 
 
-@registrar("listar_pavimentos", LEITURA, "Pavimentos do edifício, de baixo para cima (cota e altura em m).",
-           {"cota": "m", "altura": "m"})
+@registrar("listar_pavimentos", LEITURA, "Pavimentos do edifício, de baixo para cima (cota e pé-direito em m; pé-direito até o pavimento de baixo, "
+           "zero no mais baixo).", {"cota": "m", "pe_direito": "m"})
 def listar_pavimentos(projeto, edificio_id: str = "") -> list[dict]:
     e = edificio_do_projeto(projeto, edificio_id)
-    return [{"id": p.id, "nome": p.nome, "cota": p.cota, "altura": p.altura, "repeticoes": p.repeticoes}
+    return [{"id": p.id, "nome": p.nome, "cota": p.cota, "pe_direito": p.pe_direito, "repeticoes": p.repeticoes}
             for p in sorted(e.pavimentos, key=lambda p: p.cota)]
 
 

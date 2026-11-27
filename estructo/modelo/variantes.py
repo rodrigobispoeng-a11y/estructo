@@ -123,7 +123,7 @@ ROTULOS = {"b": "a largura b", "h": "a altura h", "x": "a posição x", "y": "a 
            "pontos": "a geometria", "espessura": "a espessura", "lances": "as seções", "cargas": "as cargas",
            "fck": "o fck", "fck_pilares": "o fck dos pilares", "fck_fundacoes": "o fck das fundações",
            "fck_protendidos": "o fck dos protendidos", "protendido": "a marca de protendido",
-           "cota": "a cota", "altura": "o pé-direito", "tipo": "o tipo", "repeticoes": "as repetições",
+           "cota": "a cota", "pe_direito": "o pé-direito", "altura": "a altura", "tipo": "o tipo", "repeticoes": "as repetições",
            "uso": "o uso", "fundacao": "a fundação", "modelo_estrutural": "o modelo estrutural", "norma": "a norma",
            "caa": "a CAA", "controle_rigoroso": "o controle rigoroso", "cobrimentos_usuario": "os cobrimentos",
            "vento": "o vento", "empuxo": "o empuxo"}

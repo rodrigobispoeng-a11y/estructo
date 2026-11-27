@@ -95,8 +95,9 @@ def _pav(e, nome):
 
 def test_pavimentos_em_ordem_de_cota(importado):
     e, _ = importado
-    assert [(p.nome, p.cota, p.altura, p.tipo) for p in e.pavimentos] == [
-        ("Base", 0.0, 3.0, "Fundação"), ("Topo", 3.0, 2.0, "Cobertura")]
+    # pé-direito até a planta de baixo (26/11/2026): a Base, a mais baixa, zero; o Topo, 3,00 acima dela
+    assert [(p.nome, p.cota, p.pe_direito, p.tipo) for p in e.pavimentos] == [
+        ("Base", 0.0, 0.0, "Fundação"), ("Topo", 3.0, 3.0, "Cobertura")]
     assert e.fck == e.fck_pilares == 25.0
 
 

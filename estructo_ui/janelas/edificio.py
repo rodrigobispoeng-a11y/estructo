@@ -93,11 +93,31 @@ def _fck_do_texto(texto) -> float | None:
     return None
 
 
+PE_DIREITO_NOVO = 3.0   # m, pé-direito do pavimento acrescentado pelos botões
+
+
+def _guardar_primeiros(linhas: list[dict]) -> None:
+    """Guarda em cada linha (chave interna `_primeiro`, fora das colunas) a distância da primeira repetição dela até a
+    última repetição da linha de baixo, pelas cotas atuais. O encadeamento a mantém no pavimento que se repete (o
+    pé-direito dele é a distância entre as repetições). Linhas de cima para baixo, como na tabela."""
+    for k in range(len(linhas) - 1):
+        cima, baixo = linhas[k], linhas[k + 1]
+        c, b = cima.get("cota"), baixo.get("cota")
+        pe, rep = baixo.get("pe_direito"), baixo.get("repeticoes")
+        if all(isinstance(v, float) for v in (c, b, pe, rep)):
+            cima["_primeiro"] = round(c - (b + pe * (max(rep, 1.0) - 1)), 9)
+        else:
+            cima.pop("_primeiro", None)
+    if linhas:
+        linhas[-1].pop("_primeiro", None)
+
 COLUNAS_PAVIMENTOS = [
     Coluna("nome", "Pavimento", obrigatorio=True),
     Coluna("tipo", "Tipo", opcoes=TIPOS_PAVIMENTO),
     Coluna("cota", "Cota", grandeza="comprimento", casas=3, obrigatorio=True),
-    Coluna("altura", "Pé-direito", grandeza="comprimento", casas=3, minimo=0.001, obrigatorio=True),
+    # pé-direito ATÉ O PAVIMENTO DE BAIXO, como no TQS (pedido do Eng. Rodrigo, 26/11/2026): o da fundação, que não tem
+    # pavimento abaixo, é zero; o do térreo é a distância da fundação ao térreo
+    Coluna("pe_direito", "Pé-direito", grandeza="comprimento", casas=3, minimo=0.0, obrigatorio=True),
     Coluna("repeticoes", "Repetições", grandeza="adimensional", casas=0, minimo=1, obrigatorio=True),
     # fck diferenciado por planta, escolhido na lista das classes (pedido de 09/11/2026);
     # "Do edifício" = o da aba Materiais
@@ -685,6 +705,7 @@ class JanelaEdificio(QDialog):
         self.fundacao_acrescentada = garantir_fundacao(com_fundacao) is not None   # conta como alteração
         linhas = [self._linha(p) for p in sorted(com_fundacao.pavimentos, key=lambda p: -p.cota)]
         self.tabela = TabelaEditavel(COLUNAS_PAVIMENTOS, linhas)
+        _guardar_primeiros(self.tabela.modelo.linhas)
         self.tabela.setObjectName("tabelaPavimentos")
         self.tabela.resizeColumnsToContents()
         self.tabela.setToolTip("fck vigas/lajes e fck pilares: escolha a classe; \"Do edifício\" usa o da aba Materiais")
@@ -938,6 +959,7 @@ class JanelaEdificio(QDialog):
                 tabela.modelo.remover_linha(tabela.modelo.rowCount() - 1)
             for linha in linhas:
                 tabela.modelo.adicionar_linha(linha)
+        _guardar_primeiros(self.tabela.modelo.linhas)
         nomes = {c.id: c.nome for c in e.corpos}
         while self.tabela_juntas.modelo.rowCount():
             self.tabela_juntas.modelo.remover_linha(self.tabela_juntas.modelo.rowCount() - 1)
@@ -1297,7 +1319,7 @@ class JanelaEdificio(QDialog):
     def _linha(p: Pavimento) -> dict:
         def real(v):    # a tabela só aceita float (um int vindo do código vira "inválido")
             return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else v
-        return {"nome": p.nome, "tipo": p.tipo, "cota": real(p.cota), "altura": real(p.altura),
+        return {"nome": p.nome, "tipo": p.tipo, "cota": real(p.cota), "pe_direito": real(p.pe_direito),
                 "repeticoes": float(p.repeticoes), "fck": _fck_para_texto(p.fck),
                 "fck_pilares": _fck_para_texto(p.fck_pilares), "protendido": "Sim" if p.protendido else "Não",
                 "niveis_auxiliares": niveis_para_texto(p.niveis_auxiliares), "id": p.id}
@@ -1321,7 +1343,7 @@ class JanelaEdificio(QDialog):
             rep = linha.get("repeticoes")
             pav = Pavimento(
                 nome=str(linha.get("nome") or ""), cota=linha.get("cota") if isinstance(linha.get("cota"), float) else float("nan"),
-                altura=linha.get("altura") if isinstance(linha.get("altura"), float) else float("nan"),
+                pe_direito=linha.get("pe_direito") if isinstance(linha.get("pe_direito"), float) else float("nan"),
                 tipo=str(linha.get("tipo") or "Tipo"),
                 repeticoes=int(round(rep)) if isinstance(rep, float) else 0,
                 fck=_fck_do_texto(linha.get("fck")), fck_pilares=_fck_do_texto(linha.get("fck_pilares")),
@@ -1402,7 +1424,12 @@ class JanelaEdificio(QDialog):
     def adicionar_pavimento(self, abaixo: bool = False) -> None:
         """«Adicionar acima» e «Adicionar abaixo» (pedido do Eng. Rodrigo, 21/11/2026): o pavimento novo (pé-direito
         3,00 m) entra logo acima ou logo abaixo da linha escolhida, que fica na cota dela; os pavimentos do outro lado
-        se deslocam (acima sobem, abaixo descem). Sem linha escolhida: acima vai ao topo e abaixo, ao pé do edifício."""
+        se deslocam (acima sobem, abaixo descem). Sem linha escolhida: acima vai ao topo e abaixo, ao pé do edifício.
+        Pé-direito até o pavimento de baixo (26/11/2026): o novo abaixo fica 3,00 m abaixo da linha escolhida (que
+        passa a ter esse pé-direito) e herda a distância que ela tinha até o de baixo (zero, se ela era a mais baixa);
+        o novo acima herda a distância da linha escolhida até a de cima, que passa a ficar 3,00 m acima dele (no topo,
+        o novo fica 3,00 m acima). Linha que se repete guarda o pé-direito dela (a distância entre as repetições) e
+        muda só a distância da primeira repetição."""
         linhas = self.tabela.modelo.linhas
         escolhidas = sorted({i.row() for i in self.tabela.selectionModel().selectedRows()}) \
             if self.tabela.selectionModel() is not None else []
@@ -1410,24 +1437,48 @@ class JanelaEdificio(QDialog):
             ref = escolhidas[-1] if abaixo else escolhidas[0]
         else:
             ref = len(linhas) - 1 if abaixo else 0
-        cota = 0.0
+        def distancia_abaixo(k: int) -> float | None:
+            """Da primeira repetição da linha k até a última da linha de baixo (None sem linha de baixo)."""
+            if k + 1 >= len(linhas):
+                return None
+            c, b = linhas[k].get("cota"), linhas[k + 1].get("cota")
+            pe_b, rep_b = linhas[k + 1].get("pe_direito"), linhas[k + 1].get("repeticoes")
+            if not all(isinstance(v, float) for v in (c, b, pe_b, rep_b)):
+                return None
+            return max(c - (b + pe_b * (max(rep_b, 1.0) - 1)), 0.0)
+
+        def afastar(k: int) -> None:
+            """A linha k passa a ficar 3,00 m acima da de baixo (o pé-direito; na que se repete, a primeira repetição)."""
+            rep_k = linhas[k].get("repeticoes") if isinstance(linhas[k].get("repeticoes"), float) else 1.0
+            if rep_k <= 1:
+                linhas[k]["pe_direito"] = PE_DIREITO_NOVO
+            linhas[k]["_primeiro"] = PE_DIREITO_NOVO
+
+        cota, pe_novo = 0.0, PE_DIREITO_NOVO
         if linhas and 0 <= ref < len(linhas) and isinstance(linhas[ref].get("cota"), float):
             atual = linhas[ref]
+            pe = atual.get("pe_direito") if isinstance(atual.get("pe_direito"), float) else 0.0
+            rep = atual.get("repeticoes") if isinstance(atual.get("repeticoes"), float) else 1.0
             if abaixo:
-                cota = atual["cota"] - 3.0
-            elif isinstance(atual.get("altura"), float):
-                rep = atual.get("repeticoes") if isinstance(atual.get("repeticoes"), float) else 1.0
-                cota = atual["cota"] + atual["altura"] * rep
+                d = distancia_abaixo(ref)
+                pe_novo = 0.0 if d is None else d              # abaixo do mais baixo: o novo é o mais baixo
+                afastar(ref)
+                cota = atual["cota"] - PE_DIREITO_NOVO
             else:
-                cota = atual["cota"] + 3.0
+                d = distancia_abaixo(ref - 1) if ref > 0 else None
+                if d is not None and d > 0:
+                    pe_novo = d
+                    afastar(ref - 1)
+                cota = atual["cota"] + pe * (rep - 1) + pe_novo
         posicao = (ref + 1 if abaixo else ref) if linhas else 0
         # abaixo do térreo ou de um subsolo, o novo é subsolo (o nome segue a sequência 1SS, 2SS…)
         tipo = "Subsolo" if abaixo and linhas and linhas[ref].get("tipo") in ("Térreo", "Subsolo") else "Tipo"
         modelo = self.tabela.modelo
         nome = ""                                   # automático: recebe o número na sequência
         modelo.beginInsertRows(modelo.index(0, 0).parent(), posicao, posicao)
-        linhas.insert(posicao, {"nome": nome, "tipo": tipo, "cota": cota, "altura": 3.0, "repeticoes": 1.0,
-                                "fck": FCK_DO_EDIFICIO, "fck_pilares": FCK_DO_EDIFICIO, "protendido": "Não"})
+        linhas.insert(posicao, {"nome": nome, "tipo": tipo, "cota": cota, "pe_direito": pe_novo if linhas else 0.0,
+                                "repeticoes": 1.0, "fck": FCK_DO_EDIFICIO, "fck_pilares": FCK_DO_EDIFICIO,
+                                "protendido": "Não"})
         modelo.erros = {(r + 1 if r >= posicao else r, k): e for (r, k), e in modelo.erros.items()}
         modelo.endInsertRows()
         modelo.dadosAlterados.emit()
@@ -1449,18 +1500,23 @@ class JanelaEdificio(QDialog):
         if not linhas:
             return
         de_baixo = list(reversed(range(len(linhas))))           # índices das linhas, de baixo para cima
-        alturas, reps = [], []
-        for r in de_baixo:
-            h, rep = linhas[r].get("altura"), linhas[r].get("repeticoes")
-            if not isinstance(h, float) or not isinstance(rep, float) or h <= 0:
+        pes, reps = [], []
+        for n, r in enumerate(de_baixo):
+            h, rep = linhas[r].get("pe_direito"), linhas[r].get("repeticoes")
+            # pé-direito até o de baixo (26/11/2026): só o mais baixo pode ter zero (a fundação não tem pavimento abaixo)
+            if not isinstance(h, float) or not isinstance(rep, float) or h < 0 or (h <= 0 and (n > 0 or rep > 1)):
                 return
-            alturas.append(h)
+            pes.append(h)
             reps.append(max(int(round(rep)), 1))
         ancora = len(linhas) - 1 if linha_ancora is None else linha_ancora
         cota_ancora = linhas[ancora].get("cota")
         if not isinstance(cota_ancora, float):
             return
-        cotas = cotas_encadeadas(alturas, reps, de_baixo.index(ancora), cota_ancora)
+        # o que se repete guarda a distância da primeira repetição até o de baixo (o tipo com pé-direito 2,88 m a
+        # 3,00 m do térreo), a do último encadeamento (`_guardar_primeiros`; a cota recém-digitada não a muda)
+        primeiros = [linhas[r].get("_primeiro") if isinstance(linhas[r].get("_primeiro"), float) else None
+                     for r in de_baixo]
+        cotas = cotas_encadeadas(pes, reps, de_baixo.index(ancora), cota_ancora, primeiros)
         k = next(i for i, c in enumerate(modelo.colunas) if c.chave == "cota")
         self._encadeando = True
         try:
@@ -1468,6 +1524,13 @@ class JanelaEdificio(QDialog):
                 linhas[r]["cota"] = z
                 modelo.erros.pop((r, k), None)
             modelo.dataChanged.emit(modelo.index(0, k), modelo.index(len(linhas) - 1, k))
+            _guardar_primeiros(linhas)
+            # o mais baixo (a fundação) não tem pavimento abaixo: pé-direito zero (26/11/2026); o que se repete guarda o
+            # dele, que é a distância entre as repetições
+            kp = next(i for i, c in enumerate(modelo.colunas) if c.chave == "pe_direito")
+            if reps[0] == 1 and pes[0] != 0.0:
+                linhas[de_baixo[0]]["pe_direito"] = 0.0
+                modelo.dataChanged.emit(modelo.index(de_baixo[0], kp), modelo.index(de_baixo[0], kp))
             self._renomear_automaticos()
             modelo.dadosAlterados.emit()
         finally:
@@ -1498,7 +1561,7 @@ class JanelaEdificio(QDialog):
         chave = self.tabela.modelo.colunas[inicio.column()].chave
         if chave == "cota":
             self.encadear_cotas(inicio.row())
-        elif chave in ("altura", "repeticoes"):
+        elif chave in ("pe_direito", "repeticoes"):
             self.encadear_cotas()
         elif chave == "tipo":
             self._encadeando = True

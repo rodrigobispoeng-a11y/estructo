@@ -73,7 +73,7 @@ def test_secao_da_planta_de_trabalho_com_escopo(janela, qtbot):
     combo = janela.barra_topo.pavimento
     combo.setCurrentIndex(combo.findData(e.pavimentos[1].id))                       # Tipo
     insp = janela.inspector
-    assert insp.campos["planta_secao"].text() == "Tipo"
+    assert insp.campos["planta_secao"].text() == "de Tipo a Cobertura"            # o lance que sobe do tipo (26/11/2026)
     _escolher(insp.campos["escopo"], "atual")
     _digitar(qtbot, insp.campos["b"], "40")                                         # 40 cm só no tipo
     insp.barra.botao_aplicar.click()

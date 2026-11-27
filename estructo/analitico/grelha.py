@@ -204,7 +204,7 @@ class _Gerador:
             # D1-4 do CT-D1 (D-183): a grelha do pavimento repetido é uma só, a da repetição típica: o TQS V26 usa o
             # pé-direito do tipo dos dois lados (Σ = 2/h), em qualquer ocorrência, e o pavimento acima da última não
             # entra. O lance de baixo da primeira ocorrência também vira h (o .LST só lista um pé-direito; hipótese)
-            h = float(self.pav.altura)
+            h = float(self.pav.pe_direito)
             return (h if abaixo else None), (h if acima else None)
         mais_baixa = min((i.cota for i in self.ed.instancias()), default=self.z)
         if (fundacao and abaixo is None and abs(self.z - mais_baixa) <= pg.TOL

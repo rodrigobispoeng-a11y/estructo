@@ -5,8 +5,11 @@ num andar escolhe a planta em que o pilar nasce; o clique seguinte, a planta em 
 diz qual vem). Os andares em que o pilar existe ficam com o pilar central na cor da seleção, com "Nasce" e "Morre"
 escritos ao lado. As duas listas embaixo mostram e também mudam a escolha.
 
-Convenção do modelo (elementos.plantas_do_pilar): um lance por planta, do piso da planta até o piso de cima; o pilar
-nasce na planta do primeiro lance e morre na do último.
+Convenção do TQS na tela (pedido do Eng. Rodrigo, 26/11/2026): cada andar do esquema é a faixa ABAIXO da planta (do
+piso de baixo até a laje dela); o pilar nasce na planta do pé do primeiro lance (a fundação, por exemplo) e morre na
+planta em que o último lance chega (a cobertura, por exemplo). No modelo (elementos.plantas_do_pilar) o lance fica na
+planta de baixo, do piso dela até o de cima, e o pilar morre na planta do último lance: a janela converte
+(`elementos.planta_vizinha`).
 """
 from __future__ import annotations
 
@@ -16,6 +19,7 @@ from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QDialogButtonBo
                                QRadioButton, QVBoxLayout)
 
 from estructo.modelo import Edificio
+from estructo.modelo.elementos import planta_vizinha
 from estructo_ui.corte_esquematico import CorteEsquematico
 from estructo_ui.tema import CORES
 
@@ -30,21 +34,22 @@ class EsquemaNasceMorre(CorteEsquematico):
         self.setMinimumSize(360, 420)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.nasce_id = ""
-        self.morre_id = ""
+        self.morre_id = ""               # planta em que o último lance chega (convenção do TQS)
 
     def definir_trecho(self, nasce_id: str, morre_id: str) -> None:
         self.nasce_id, self.morre_id = nasce_id, morre_id
         self.update()
 
     def plantas_do_trecho(self) -> list[str]:
-        """IDs das plantas entre nasce e morre (pela cota); vazio se a escolha não forma trecho."""
+        """IDs das plantas cujas faixas (abaixo delas) o pilar ocupa: as de cima da planta em que nasce até a em que
+        morre (pela cota); vazio se a escolha não forma trecho."""
         if self.edificio is None:
             return []
         ids = [p.id for p in sorted(self.edificio.pavimentos, key=lambda p: p.cota)]
         if self.nasce_id not in ids or self.morre_id not in ids:
             return []
         i, j = ids.index(self.nasce_id), ids.index(self.morre_id)
-        return ids[i:j + 1] if i <= j else []
+        return ids[i + 1:j + 1] if i < j else []
 
     def andar_no_ponto(self, ponto: QPointF) -> str:
         g = self.geometria()
@@ -140,7 +145,9 @@ class JanelaNasceMorre(QDialog):
         self.botoes.rejected.connect(self.reject)
         layout.addWidget(self.botoes)
         self._colocar(self.nasce, nasce_id or (plantas[0].id if plantas else ""))
-        self._colocar(self.morre, morre_id or (plantas[-1].id if plantas else ""))
+        # o modelo guarda a planta do último lance; a tela mostra a de cima, onde ele chega (convenção do TQS)
+        morre_tela = planta_vizinha(edificio, morre_id, +1) if morre_id else ""
+        self._colocar(self.morre, morre_tela or morre_id or (plantas[-1].id if plantas else ""))
         self.nasce.currentIndexChanged.connect(self._atualizar)
         self.morre.currentIndexChanged.connect(self._atualizar)
         self.esquema.andarClicado.connect(self.clicar_andar)
@@ -154,20 +161,23 @@ class JanelaNasceMorre(QDialog):
             combo.setCurrentIndex(k)
 
     def clicar_andar(self, pavimento_id: str) -> None:
-        """Clique num andar: a planta vai para a escolha da vez; depois do Nasce, a vez é do Morre."""
+        """Clique num andar (a faixa abaixo da planta): no Nasce, a planta do pé da faixa (a de baixo; na base da
+        fundação, a própria fundação); no Morre, a planta da faixa, onde o pilar chega. Depois do Nasce, a vez é do
+        Morre."""
         if self.opcao_nasce.isChecked():
-            self._colocar(self.nasce, pavimento_id)
+            self._colocar(self.nasce, planta_vizinha(self.edificio, pavimento_id, -1) or pavimento_id)
             self.opcao_morre.setChecked(True)
         else:
             self._colocar(self.morre, pavimento_id)
             self.opcao_nasce.setChecked(True)
 
     def escolha(self) -> tuple[str, str]:
-        return self.nasce.currentData() or "", self.morre.currentData() or ""
+        """(nasce, morre) no modelo: o morre da tela (onde o pilar chega) vira a planta de baixo, a do último lance."""
+        morre = self.morre.currentData() or ""
+        return self.nasce.currentData() or "", planta_vizinha(self.edificio, morre, -1) if morre else ""
 
     def _atualizar(self) -> None:
-        nasce, morre = self.escolha()
-        self.esquema.definir_trecho(nasce, morre)
+        self.esquema.definir_trecho(self.nasce.currentData() or "", self.morre.currentData() or "")
         trecho = self.esquema.plantas_do_trecho()
         n = len(trecho)
         ok = n > 0
@@ -175,7 +185,7 @@ class JanelaNasceMorre(QDialog):
         repetidas = [p.nome for p in self.edificio.pavimentos
                      if p.id in trecho and isinstance(p.repeticoes, int) and p.repeticoes > 1]
         texto = (f"{n} planta{'s' if n != 1 else ''} ({andares} andar{'es' if andares != 1 else ''}) com o pilar."
-                 if ok else "A planta em que o pilar morre está abaixo da que ele nasce.")
+                 if ok else "A planta em que o pilar morre precisa ficar acima da que ele nasce.")
         if ok and repetidas:                             # nasce e morre são por planta (revisão)
             texto += (f" {', '.join(repetidas)} vale para todas as repetições: o pilar não nasce nem morre numa "
                       "repetição só.")

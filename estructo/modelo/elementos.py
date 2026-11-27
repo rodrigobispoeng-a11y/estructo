@@ -1087,6 +1087,20 @@ def plantas_do_pilar(edificio, pilar: Pilar) -> list:
     return ordenadas[i:j + 1] if i <= j else []
 
 
+def planta_vizinha(edificio, pavimento_id: str, passo: int) -> str:
+    """Id da planta logo acima (`passo` = +1) ou logo abaixo (−1) de `pavimento_id`, pela cota; "" se não há.
+
+    Convenção do TQS para o usuário (pedido do Eng. Rodrigo, 26/11/2026): o pé-direito de uma planta e o lance de
+    pilar «dela» ficam ABAIXO dela (a planta de fôrmas é uma vista inferior). No modelo, o lance guardado na planta X
+    vai de X até a planta de cima; na tela, esse lance é o da planta de cima (`planta_vizinha(e, X, +1)`) e o pilar que
+    o usuário diz morrer na planta Y morre, no modelo, na planta de baixo de Y."""
+    ids = [p.id for p in sorted(edificio.pavimentos, key=lambda p: p.cota)]
+    if pavimento_id not in ids:
+        return ""
+    k = ids.index(pavimento_id) + passo
+    return ids[k] if 0 <= k < len(ids) else ""
+
+
 def sincronizar_lances(edificio, pilar: Pilar) -> None:
     """Um lance por planta entre nasce e morre. Planta nova copia a seção da planta vizinha de
     baixo (ou a primeira); lance fora do intervalo sai."""
@@ -2071,12 +2085,12 @@ def validar_abertura(abertura: Abertura, base: str) -> list:
 # --- H.1: relações por ID ---------------------------------------------------------------------
 def extensao_vertical(edificio, pilar: Pilar) -> tuple[float, float] | None:
     """Cotas (m) da base e do topo do pilar: da cota da planta em que nasce até o topo do último
-    lance (cota da planta em que morre + altura × repetições)."""
+    lance (a ocorrência de cima da última repetição da planta em que morre, `Edificio.instancias`)."""
     plantas = plantas_do_pilar(edificio, pilar)
     if not plantas:
         return None
-    topo = plantas[-1]
-    return plantas[0].cota, topo.cota + topo.altura * max(int(topo.repeticoes), 1)
+    ultima = edificio.instancias_de(plantas[-1].id)[-1]
+    return plantas[0].cota, ultima.cota + ultima.altura
 
 
 def pilar_alcanca(edificio, pilar: Pilar, pavimento) -> bool:

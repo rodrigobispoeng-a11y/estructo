@@ -271,7 +271,13 @@ class AtributosPilar(_NaOcorrencia):
             return getattr(lance, chave) if lance else None
         if chave == "planta_secao":
             lance = self._lance()
-            return self._nome_planta(lance.pavimento_id) if lance else "—"
+            if lance is None:
+                return "—"
+            # convenção do TQS (26/11/2026): o lance que sobe da planta X é o da planta de cima, abaixo dela
+            acima = el.planta_vizinha(self.edificio, lance.pavimento_id, +1)
+            if not acima:
+                return self._nome_planta(lance.pavimento_id)
+            return f"de {self._nome_planta(lance.pavimento_id)} a {self._nome_planta(acima)}"
         if chave == "plantas":
             n = len(self.pilar.lances)
             return f"{n} planta{'s' if n != 1 else ''}" if n else "nenhuma (defina nasce e morre)"

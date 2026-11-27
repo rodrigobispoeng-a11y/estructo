@@ -57,13 +57,15 @@ def test_edificio_sempre_tem_pavimento_fundacao():
     """Pedido de 08/11/2026: não existe edifício sem o pavimento Fundação."""
     from estructo.modelo import garantir_fundacao, problemas_fundacao
     e = edificio_padrao(_projeto(), "Torre")
-    assert [(p.nome, p.tipo, p.cota, p.altura) for p in e.pavimentos] == [("Fundação", "Fundação", -1.0, 1.0)]
+    # pé-direito até o pavimento de baixo (26/11/2026): a fundação não tem pavimento abaixo, zero
+    assert [(p.nome, p.tipo, p.cota, p.pe_direito) for p in e.pavimentos] == [("Fundação", "Fundação", -1.0, 0.0)]
     assert problemas_fundacao(e) == []
     t = _torre()                                    # edifício antigo, sem Fundação
     assert problemas_fundacao(t) == ["O edifício precisa de um pavimento Fundação."]
     garantir_fundacao(t)
     funda = min(t.pavimentos, key=lambda p: p.cota)
-    assert (funda.tipo, funda.cota, funda.altura) == ("Fundação", -1.0, 1.0)
+    assert (funda.tipo, funda.cota, funda.pe_direito) == ("Fundação", -1.0, 0.0)
+    assert next(p for p in t.pavimentos if p.tipo == "Térreo").pe_direito == 1.0   # o térreo fica a 1,00 da fundação
     assert problemas_fundacao(t) == []
     garantir_fundacao(t)                            # não duplica
     assert sum(p.tipo == "Fundação" for p in t.pavimentos) == 1
@@ -246,9 +248,11 @@ def test_corte_esquematico_hachura_o_pavimento_em_edicao_e_desenha_a_fundacao():
     radier = geometria(e, 320, 600, None)
     assert [p.tipo for p in radier.pecas] == ["radier"]
     assert radier.pecas[0].retangulo.width() == pytest.approx(radier.base.width())   # sob toda a base
-    # cada andar tem altura proporcional: Térreo 3,00 m e Tipo 2,88 m
-    terreo, tipo1 = g.andares[0].retangulo.height(), g.andares[1].retangulo.height()
-    assert tipo1 / terreo == pytest.approx(2.88 / 3.0)
+    # cada andar é a faixa abaixo da laje dele (pé-direito até o de baixo, 26/11/2026), proporcional: Tipo 1 a 3,00 m
+    # do térreo e Tipo 2 a 2,88 m do Tipo 1
+    tipo1, tipo2 = g.andares[1].retangulo.height(), g.andares[2].retangulo.height()
+    assert tipo2 / tipo1 == pytest.approx(2.88 / 3.0)
+    assert g.andares[1].retangulo.bottom() == pytest.approx(g.andares[0].retangulo.top())
 
 
 def test_corte_esquematico_segue_o_modelo_dxf():
@@ -271,8 +275,10 @@ def test_corte_esquematico_segue_o_modelo_dxf():
     # topo reduzido ao vão central: metade da largura do edifício (900 a 1800 de 450 a 2250 no DXF)
     assert atico.width() == pytest.approx(tipo.width() / 2) and atico.center().x() == pytest.approx(tipo.center().x())
     assert cobertura.width() == pytest.approx(tipo.width())        # 21/11/2026: andar normal, não só a laje
-    assert g.y_terreno == pytest.approx(terreo.bottom()) and g.terreno.right() <= base.left() + 1e-6
-    assert len(g.niveis) == 23 and g.niveis[-1].cota == pytest.approx(64.85)       # o topo da cobertura (+3,00)
+    # 26/11/2026: o terreno fica no nível do térreo, no topo da faixa dele; o nível mais alto é o da cobertura
+    assert g.y_terreno == pytest.approx(terreo.top()) and g.terreno.right() <= base.left() + 1e-6
+    assert len(g.niveis) == 22 and g.niveis[-1].cota == pytest.approx(61.85)
+    assert base.bottom() > terreo.bottom() and base.top() == pytest.approx(terreo.bottom())   # base abaixo da fundação
     assert len(g.andares[5].pilares) == 4 and len(g.andares[19].pilares) == 2 and len(g.andares[0].pilares) == 6
     assert len(g.andares[1].pilares) == 6                                          # térreo largo: um pilar a mais de cada lado
     # nome da planta só na primeira ocorrência
@@ -321,7 +327,7 @@ def test_corte_esquematico_com_repeticoes_sobrepostas_fica_na_tela():
     _dentro(g, 330, 700)
     cotas = [a.cota for a in g.andares]
     assert cotas == sorted(cotas)
-    assert max(nv.cota for nv in g.niveis) == pytest.approx(24.0)      # o Pavimento 4 5 termina em 24 m
+    assert max(nv.cota for nv in g.niveis) == pytest.approx(21.0)      # o Pavimento 4 5 fica em 9 + 4 × 3 = 21 m
 
 
 def test_corte_esquematico_ignora_linha_sem_cota_e_aceita_cota_inteira(qtbot):
@@ -525,7 +531,7 @@ def test_subsolo_abaixo_do_terreno_e_sobressolo():
     g = geometria(e, 520, 900, None)
     assert [a.forma for a in g.andares][1:6] == ["largo"] * 5
     sub2, terreo = g.andares[1].retangulo, g.andares[3].retangulo
-    assert g.y_terreno == pytest.approx(terreo.bottom())
+    assert g.y_terreno == pytest.approx(terreo.top())                 # 26/11/2026: no nível do térreo
     assert g.terreno.bottom() == pytest.approx(sub2.bottom()) and g.terreno.right() == pytest.approx(sub2.left())
     # sem térreo, o terreno fica no topo do subsolo mais alto
     sem_terreo = Edificio("T", "Residencial", pavimentos=[

@@ -13,7 +13,7 @@ from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Any
 
-from estructo.modelo import NOMES_ANTIGOS_NORMA, uso_da_lista
+from estructo.modelo import NOMES_ANTIGOS_NORMA, converter_altura_antiga, uso_da_lista
 from estructo.modelo.anotacoes import Anotacao
 from estructo.modelo.emissao import Folha
 from estructo.modelo.pranchas import CriteriosPranchas
@@ -170,7 +170,7 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                 **e,
                 "pavimentos": [_construir(Pavimento, _com_vigas(p, f"edificios[{i}].pavimentos[{k}]"),
                                           f"edificios[{i}].pavimentos[{k}]")
-                               for k, p in enumerate(e.get("pavimentos", []))],
+                               for k, p in enumerate(converter_altura_antiga(e.get("pavimentos", [])))],
                 "pilares": [construir_pilar(pl, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].pilares[{k}].{cam}"))
                             for k, pl in enumerate(e.get("pilares", []))],
                 "corpos": [_construir(Corpo, c, f"edificios[{i}].corpos[{k}]")

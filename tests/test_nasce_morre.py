@@ -1,5 +1,9 @@
 """Nasce / morre pelo esquema dos pavimentos (pedido de 10/11/2026): o clique num andar escolhe a planta em que o pilar
-nasce e o seguinte a planta em que morre; os lances acompanham (um por planta do trecho); um Ctrl+Z desfaz."""
+nasce e o seguinte a planta em que morre; os lances acompanham (um por planta do trecho); um Ctrl+Z desfaz.
+
+Convenção do TQS na tela (26/11/2026): cada andar do esquema é a faixa abaixo da planta; o clique no Nasce escolhe a
+planta do pé da faixa e o no Morre, a planta da faixa (onde o pilar chega). O modelo guarda o morre na planta de baixo,
+a do último lance."""
 from PySide6.QtCore import QPointF
 
 from estructo.modelo.elementos import plantas_do_pilar
@@ -29,9 +33,11 @@ def test_nasce_morre_pelo_esquema_com_desfazer(janela_planta):  # noqa: F811
 
     def escolher(j):
         assert j.esquema.edificio is ed
-        _clicar_no_andar(j, nasce)                         # 1º clique: nasce; a vez passa ao morre
+        _clicar_no_andar(j, plantas[2].id)                 # a faixa acima do 2º piso: nasce nele; a vez passa ao morre
         assert j.opcao_morre.isChecked()
-        _clicar_no_andar(j, morre)
+        assert j.nasce.currentData() == nasce
+        _clicar_no_andar(j, plantas[-1].id)                # a faixa do último piso: o pilar chega nele
+        assert j.morre.currentData() == plantas[-1].id     # a tela mostra onde o pilar chega
         assert j.escolha() == (nasce, morre)
         n = len(j.esquema.plantas_do_trecho())
         assert n == len(plantas) - 2 and j.botoes.button(j.botoes.StandardButton.Ok).isEnabled()
@@ -58,7 +64,7 @@ def test_morre_abaixo_de_nasce_nao_aceita(janela_planta):  # noqa: F811
         j._colocar(j.nasce, plantas[-1].id)
         j._colocar(j.morre, plantas[0].id)
         assert not j.botoes.button(j.botoes.StandardButton.Ok).isEnabled()
-        assert "abaixo" in j.aviso.text()
+        assert "acima" in j.aviso.text()
         return False                                       # cancelado
     assert not janela.nascer_morrer(invertido)
     janela._selecionar_do_3d(frozenset())

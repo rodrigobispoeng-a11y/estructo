@@ -200,8 +200,11 @@ def _secoes_que_chegam(edificio, pav) -> dict[str, tuple]:
     como na grelha, que acha o pilar pelo lance logo abaixo da cota (`analitico.grelha._Gerador.lances`)."""
     from estructo.geometria.solidos import contorno_do_pilar
     from estructo.modelo.elementos import plantas_do_pilar
-    abaixo = [p for p in edificio.pavimentos if p.cota < pav.cota - TOL_CONTATO
-              and abs(p.cota + p.altura * max(1, int(getattr(p, "repeticoes", 1) or 1)) - pav.cota) <= TOL_CONTATO]
+    # a planta da ocorrência logo abaixo, quando é a última repetição dela (o lance dela sobe até `pav`)
+    insts = [i for i in edificio.instancias() if i.cota < pav.cota - TOL_CONTATO]
+    ultima = max(insts, key=lambda i: i.cota) if insts else None
+    abaixo = [p for p in edificio.pavimentos if ultima is not None and p.id == ultima.pavimento_id
+              and ultima.indice == max(1, int(getattr(p, "repeticoes", 1) or 1))]
     saida = {}
     for de_baixo in abaixo:
         for p in edificio.pilares:

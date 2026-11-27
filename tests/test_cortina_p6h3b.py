@@ -1,0 +1,157 @@
+"""P.6h3b: detalhes típicos e método executivo da cortina de estacas, «exatamente como no modelo» do escritório (pedido do
+Eng. Rodrigo de 27/11/2026), pelo detalhe típico paramétrico (`desenho.tipico_parametrico`).
+
+O modelo do escritório não vai para o repositório: os testes usam um DXF sintético com o mesmo arranjo (título com a
+tipologia, item com a faixa de estacas, tabela de trechos com 2 linhas de dados de 45 cm a 1:50, item abaixo da tabela,
+moldura cruzando a região). Oráculos à mão:
+- a tabela com n linhas de dados termina em y_dados − n·45 cm; o que estava abaixo dela anda (2 − n)·45 cm;
+- caso do P.6h2 (`test_cortina_p6h2._caso`, justaposta C/60 em 6 m, topo 0,00, viga 80×75, H = 6,00): 11 estacas →
+  «E1 ATÉ E11»; linha da tabela: escavação para executar a viga = 0,00 − 0,75 = −0,75, execução = +0,00.
+"""
+import ezdxf
+import pytest
+
+from estructo.aplicacoes import cortina_tipicos as ct
+from estructo.desenho import detalhes_tipicos as dt
+from estructo.desenho import tipico_parametrico as tp
+from estructo.fundacoes.cortinas import dimensionamento as dc
+from test_cortina_p6h2 import _caso, _gama_na_ficha
+
+COLS = [0.0, 300.0, 600.0, 900.0, 1200.0]
+Y_DADOS, H = -100.0, 45.0
+
+
+def _dxf(caminho):
+    doc = ezdxf.new()
+    msp = doc.modelspace()
+    msp.add_text("MÉTODO EXECUTIVO - CORTINA EM ESTACAS ESPAÇADAS", height=22.5).set_placement((0, 100))
+    msp.add_text("2 - EXECUÇÃO DAS ESTACAS E1 ATÉ E169 DE CONTENÇÃO", height=12.5).set_placement((0, 50))
+    for y in (0.0, Y_DADOS, Y_DADOS - H, Y_DADOS - 2 * H):                 # cabeçalho e 2 linhas de dados
+        msp.add_line((COLS[0], y), (COLS[-1], y))
+    for x in COLS:
+        msp.add_line((x, 0.0), (x, Y_DADOS - 2 * H))
+    msp.add_text("TRECHO", height=15).set_placement((50, -50))
+    msp.add_text("E1 À E169", height=15).set_placement((350, Y_DADOS - 30))
+    msp.add_text("E1 À E169", height=15).set_placement((350, Y_DADOS - 75))
+    msp.add_text("5 - PREENCHIMENTO", height=12.5).set_placement((0, -300))
+    msp.add_text("ARRASAMENTO", height=12.5).set_placement((1500, -300))  # outra coluna: não anda
+    msp.add_lwpolyline([(-50, -500), (2000, -500), (2000, 300), (-50, 300)], close=True)   # moldura: cruza
+    doc.saveas(caminho)
+
+
+def _modelo(tmp_path):
+    caminho = tmp_path / "modelo.dxf"
+    _dxf(caminho)
+    return tp.de_regiao_dxf(
+        caminho, (-10, -400, 1800, 200), ct.NOME_MODELO, ct.CATEGORIA, 50, "cm",
+        [("CORTINA EM ESTACAS ESPAÇADAS", "CORTINA EM ESTACAS {TIPOLOGIA}"), ("E1 ATÉ E169", "{ESTACAS}")],
+        [{"nome": "trechos", "colunas": COLS, "y_dados": Y_DADOS, "linhas_modelo": 2, "altura_linha": H,
+          "altura_texto_mm": 3.0, "mesclar_primeira": True, "x_desloca": (-10, 1300)}])
+
+
+def _textos(doc):
+    return {o.anotacao.texto: o.anotacao for o in doc.objetos if o.anotacao is not None and o.anotacao.texto}
+
+
+def test_importacao_da_regiao_com_campos(tmp_path):
+    m = _modelo(tmp_path)
+    assert tp.campos_do_detalhe(m) == {"TIPOLOGIA", "ESTACAS"}
+    assert not any(p.fechada for p in m.primitivas)                        # a moldura que cruza a região ficou fora
+    # a origem é o canto de baixo à esquerda da região: (−10, −400) cm → (0, 0)
+    assert m.parametros["tabelas"][0]["y_dados"] == pytest.approx((Y_DADOS + 400) / 100)
+    with pytest.raises(ValueError, match="não achados"):
+        tp.de_regiao_dxf(tmp_path / "modelo.dxf", (-10, -400, 1800, 200), "x", "Gerais", 50, "cm",
+                         [("TEXTO QUE NÃO EXISTE", "{X}")])
+
+
+def test_tabela_cresce_e_o_que_esta_abaixo_desce(tmp_path):
+    m = _modelo(tmp_path)
+    linhas = [["CE1", "E1 À E11", "-0,75", "+0,00 m"], ["CE1", "E1 À E11", "-3,86", "-3,06 m"],
+              ["CE2", "E12 À E20", "-0,75", "+0,00 m"]]
+    doc = tp.preencher(m, {"TIPOLOGIA": "JUSTAPOSTAS", "ESTACAS": "E1 ATÉ E20"}, {"trechos": linhas})
+    tx = _textos(doc)
+    assert "MÉTODO EXECUTIVO - CORTINA EM ESTACAS JUSTAPOSTAS" in tx and "2 - EXECUÇÃO DAS ESTACAS E1 ATÉ E20 DE CONTENÇÃO" in tx
+    assert "E1 À E169" not in tx and "TRECHO" in tx                         # os dados do modelo saem, o cabeçalho fica
+    assert {"CE1", "CE2", "E12 À E20", "-3,86", "-3,06 m"} <= set(tx)
+    yd, h = (Y_DADOS + 400) / 100, H / 100
+    fim = yd - 3 * h
+    # as verticais da grade descem até o novo fim; a linha de baixo é inteira
+    verticais = [o.primitiva for o in doc.objetos if o.primitiva is not None and o.primitiva.tipo == "Linha"
+                 and abs(o.primitiva.pontos[0][0] - o.primitiva.pontos[1][0]) < 1e-9]
+    assert len(verticais) == 5 and all(min(y for _, y in p.pontos) == pytest.approx(fim) for p in verticais)
+    horiz = sorted((round(p.pontos[0][1], 6), round(min(x for x, _ in p.pontos), 6))
+                   for o in doc.objetos for p in [o.primitiva] if p is not None and p.tipo == "Linha"
+                   and abs(p.pontos[0][1] - p.pontos[1][1]) < 1e-9)
+    assert (round(fim, 6), 0.1) in horiz
+    # CE1 mesclada: a linha entre as duas linhas de CE1 começa na 2ª coluna
+    assert (round(yd - h, 6), round((COLS[1] + 10) / 100, 6)) in horiz
+    # o item 5 desceu uma linha (3 − 2); o arrasamento, em outra coluna, não
+    assert tx["5 - PREENCHIMENTO"].pontos[0][1] == pytest.approx((-300 + 400) / 100 - h)
+    assert tx["ARRASAMENTO"].pontos[0][1] == pytest.approx((-300 + 400) / 100)
+
+
+def _resultado(**k):
+    proj, ed, c = _caso(**k)
+    _gama_na_ficha(proj, ed)
+    return proj, ed, c, dc.dimensionar_cortina(ed, c, proj)
+
+
+def test_valores_da_cortina():
+    proj, ed, c, r = _resultado()
+    campos, tabelas = ct.valores(ed, c, r, 0.0)
+    t = r.trechos[0]
+    assert campos["TIPOLOGIA"] == "JUSTAPOSTAS" and campos["ESTACAS"] == "E1 ATÉ E11"
+    assert campos["ESCAVACAO"] == "6,00m" and campos["FICHA"] == f"{t.ficha:.2f} m".replace(".", ",")
+    assert campos["NIVEL_TOPO"] == "+0,00m" and campos["COTA_PONTA"] == f"{t.cota_pe:+.2f}m".replace(".", ",")
+    # D-601: sem pavimento entre o topo e o pé, o fundo da escavação
+    assert (campos["NIVEL_1_NOME"], campos["NIVEL_1"]) == ("FUNDO DA ESCAVAÇÃO", "-6,00m")
+    assert tabelas == {"trechos": [["CE1", "E1 À E11", "-0,75", "+0,00 m"]]}
+
+
+def test_detalhar_com_e_sem_o_modelo_na_biblioteca(tmp_path):
+    from estructo.aplicacoes import detalhar as dtl
+    proj, ed, c = _caso()
+    _gama_na_ficha(proj, ed)
+    dt.definir_biblioteca_do_escritorio(None)
+    docs, avisos = dtl.gerar(proj, ed, ("cortinas",))
+    assert [d.nome for d in docs] == ["CE1 ESTACAS", "CE1 VIGA DE COROAMENTO"]
+    assert any(ct.AVISO_SEM_MODELO in a for a in avisos)
+    bib = dt.BibliotecaDetalhes()
+    dt.criar_categoria(bib, ct.CATEGORIA)
+    dt.adicionar(bib, _modelo(tmp_path))
+    dt.gravar(bib, tmp_path / ("detalhes-tipicos" + dt.EXTENSAO))
+    try:
+        dt.definir_biblioteca_do_escritorio(tmp_path / ("detalhes-tipicos" + dt.EXTENSAO))
+        docs, avisos = dtl.gerar(proj, ed, ("cortinas",))
+        tip = next(d for d in docs if d.aplicacao.get("parte") == "tipicos")
+        assert tip.nome == "CE1 DETALHES TÍPICOS" and tip.aplicacao["tipo"] == "cortina"
+        assert "MÉTODO EXECUTIVO - CORTINA EM ESTACAS JUSTAPOSTAS" in _textos(tip)
+        assert not any(ct.AVISO_SEM_MODELO in a for a in avisos)
+        # refazer sem mudança: iguais
+        from estructo.modelo import comandos as cm
+        cm.aplicar(ed, dtl.detalhar(proj, ed, ("cortinas",)).diferenca)
+        de_novo = dtl.detalhar(proj, ed, ("cortinas",))
+        assert "CE1 DETALHES TÍPICOS" in de_novo.iguais and not de_novo.novos
+    finally:
+        dt.definir_biblioteca_do_escritorio(None)
+
+
+def test_detalhe_maior_que_a_folha_vai_para_folha_a0():
+    """«Se preciso, crie mais pranchas ou coloque em A0» (27/11/2026): o desenho que não cabe na A1 vazia vai para uma
+    folha de continuação A0. Oráculo: um retângulo de 900 × 600 mm de papel não cabe na A1 (841 × 594), cabe na A0 (1189 × 841)."""
+    from estructo.desenho import arvore_detalhes as ar
+    from estructo.desenho import documento as dd
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import emissao as em
+    proj, ed, c = _caso()
+    grande = dd.DocumentoDesenho(tipo="detalhe_tipico", nome="GRANDE", escala=50, objetos=[dd.ObjetoDesenho(
+        1, primitiva=dt.Primitiva("Polilinha", [(0, 0), (45, 0), (45, 30), (0, 30)], fechada=True))])
+    grande.pavimento_id = ed.pavimentos[0].id
+    ed.documentos.append(grande)
+    f = em.Folha("Cortina CE1", "Armação de fundações", "A1", ed.pavimentos[0].id)
+    ed.folhas.append(f)
+    r = ar.puxar_com_continuacao(ed, f.id, [grande.id])
+    assert r.nao_couberam == [] and [(n.titulo, n.formato) for n in r.novas] == [("Cortina CE1 2", "A0")]
+    ed.folhas += r.novas
+    cm.aplicar(ed, r.diferenca)
+    assert [v.folha_id for v in ed.vistas_folha] == [r.novas[0].id]

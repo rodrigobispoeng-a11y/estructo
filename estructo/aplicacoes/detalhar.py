@@ -355,9 +355,11 @@ def _muros(projeto, edificio, calculados=None):
 def _cortinas(projeto, edificio, calculados=None):
     """Cortinas de estacas (P.6h3, pedido do Eng. Rodrigo de 27/11/2026: «da mesma forma que os muros»): o
     dimensionamento pelo motor do MuroCalc (`fundacoes.cortinas.dimensionamento`) e o detalhe padrão
-    (`cortina_desenho`: corte típico, estacas pelo FundaCalc, viga de coroamento pelo detalhador de vigas), três
-    documentos por trecho. A cortina que o motor não resolve (secante, dado inválido) não tem detalhe e vira aviso."""
+    (`cortina_desenho`: corte típico e estacas pelo FundaCalc, viga de coroamento pelo detalhador de vigas), dois
+    documentos por trecho, e os detalhes típicos com o método executivo do modelo do escritório (`cortina_tipicos`,
+    P.6h3b), um por cortina, quando o modelo está na biblioteca de detalhes típicos. A cortina que o motor não resolve (secante, dado inválido) não tem detalhe e vira aviso."""
     from estructo.aplicacoes import cortina_desenho as cd
+    from estructo.aplicacoes import cortina_tipicos as ct
     from estructo.fundacoes.cortinas import dimensionamento as dc
     docs, avisos = [], []
     calculados = {} if calculados is None else calculados
@@ -374,6 +376,12 @@ def _cortinas(projeto, edificio, calculados=None):
             except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
                 avisos.append(f"{c.nome}: não detalhada ({erro})")
                 continue
+            # P.6h3b: os detalhes típicos e o método executivo do modelo do escritório, um por cortina
+            tipicos = ct.documento(edificio, c, res, pav.cota)
+            if tipicos is None:
+                avisos.append(f"{c.nome}: {ct.AVISO_SEM_MODELO}")
+            else:
+                feitos.append(tipicos)
             for d in feitos:
                 d.pavimento_id = pav.id
             docs += feitos
@@ -430,7 +438,7 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
     _det("muros", "Muros de arrimo (MuroCalc)", {("armadura_fundacao", "muro")},
          lambda c: _muros(c.projeto, c.edificio, _guardar(c, "muros"))),
     _det("cortinas", "Cortinas de estacas (MuroCalc)",
-         {("armadura_fundacao", "cortina"), ("armadura_viga", "cortina")},
+         {("armadura_fundacao", "cortina"), ("armadura_viga", "cortina"), ("detalhe_tipico", "cortina")},
          lambda c: _cortinas(c.projeto, c.edificio, _guardar(c, "cortinas"))),
     _det("escadas", "Escadas lisas", {("armadura_escada", "escada")}, lambda c: _escadas(c.projeto, c.edificio)),
     _det("vigas", "Vigas (esforços da grelha do pavimento)", {("armadura_viga", "viga")},

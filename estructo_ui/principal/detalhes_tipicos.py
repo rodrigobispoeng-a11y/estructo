@@ -35,7 +35,9 @@ class DetalhesTipicosMixin:
         usuário, que sempre existe."""
         from estructo.desenho import detalhes_tipicos as dt
         pasta = self.preferencias.pasta_bibliotecas or self.preferencias.pasta_recuperacao_efetiva()
-        return Path(pasta) / ("detalhes-tipicos" + dt.EXTENSAO)
+        caminho = Path(pasta) / ("detalhes-tipicos" + dt.EXTENSAO)
+        dt.definir_biblioteca_do_escritorio(caminho)      # P.6h3b: os detalhes típicos paramétricos do detalhamento
+        return caminho
 
     def perguntar_detalhe_tipico(self, planta=None):
         """Abre a janela da biblioteca (gancho dos testes); devolve o detalhe escolhido para inserir, ou None."""

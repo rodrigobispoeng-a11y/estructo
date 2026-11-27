@@ -50,12 +50,13 @@ def _secoes_do_lance(edificio, pav) -> dict[str, tuple]:
     return saida
 
 
-def _guardar(saida: dict, p, lance) -> None:
+def _guardar(saida: dict, p, lance, topo: bool = True) -> None:
+    """A seção do lance no nível da planta em que ele chega (`topo`, o corte do inclinado lá, D-576)."""
     from estructo.geometria.solidos import contorno_do_pilar
     if lance is None:
         return
     try:
-        sec = contorno_do_pilar(p, lance)
+        sec = contorno_do_pilar(p, lance, topo=topo)
     except (TypeError, ValueError):
         return
     if _secao_valida(tuple(tuple(q) for q in sec)):
@@ -88,12 +89,16 @@ def _caixas_longe(a, b) -> bool:
 
 
 def pilares_encostados(edificio, pav) -> list[tuple[str, str]]:
+    from estructo.modelo.pilar_inclinado import apoiado_em_pilar
     secoes = list(_secoes(edificio, pav).items())
     caixas = [_caixa(s) for _i, s in secoes]
+    por_id = {p.id: p for p in edificio.pilares}
     pares = []
     for i in range(len(secoes)):
         for j in range(i + 1, len(secoes)):
             if _caixas_longe(caixas[i], caixas[j]):
+                continue
+            if apoiado_em_pilar(edificio, por_id[secoes[i][0]], por_id[secoes[j][0]], pav.id):   # D-576
                 continue
             if _distancia_poligonos(secoes[i][1], secoes[j][1]) <= TOL_CONTATO:
                 pares.append((secoes[i][0], secoes[j][0]))
@@ -217,7 +222,7 @@ def _secoes_que_chegam(edificio, pav) -> dict[str, tuple]:
     for p in edificio.pilares:
         chega, sobe = lances_no_nivel(edificio, p, pav.id)
         if chega is not None and sobe is None:
-            _guardar(saida, p, p.lance(pav.id))
+            _guardar(saida, p, p.lance(pav.id), topo=True)       # D-576: o inclinado chega deslocado
     return saida
 
 

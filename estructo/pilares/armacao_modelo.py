@@ -81,6 +81,19 @@ def _cotas(esforcos, pid: str) -> dict:
     return out
 
 
+def _ao_longo_do_eixo(edificio, pilar):
+    """D-576: no pilar inclinado as cotas dos lances passam a medir ao longo do eixo, a partir da base dele:
+    z' = z_base + (z − z_base) · L/H. Os comprimentos de barras e estribos saem em verdadeira grandeza (o detalhe é o
+    do pilar rebatido no plano vertical do eixo). No pilar vertical, a identidade."""
+    from estructo.modelo import pilar_inclinado as pi
+    est = getattr(pilar, "estiramento", None)
+    if not (getattr(pilar, "inclinado", False) and est):
+        return lambda z: z
+    nv = pi.niveis(edificio, pilar)
+    zb, k = (nv[0] if nv else 0.0), est[0]
+    return lambda z: zb + (z - zb) * k
+
+
 def _nivel(edificio, cota_topo: float, lance_id: str) -> str:
     """Nome da ocorrência de pavimento na cota do topo (`Edificio.instancias`: "nome k" no pavimento tipo); sem
     ocorrência nessa cota, o id do lance."""
@@ -130,6 +143,7 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
     for a, b in pairwise(chaves):
         if abs(cotas[a[1]][1] - cotas[b[1]][0]) > TOL_COTA:
             raise ArmacaoNaoCoberta(f"{pilar.nome}: lances {a[1]} e {b[1]} não se encadeiam (lance sem esforços?)")
+    esticar = _ao_longo_do_eixo(edificio, pilar)
     for k in chaves:
         lance_id = k[1]
         r = resultados[k]
@@ -144,14 +158,16 @@ def lances_de_armacao(edificio, pilar, resultados: dict, esforcos) -> tuple[list
         ocorrencia = pt.ler(pilar, planta, int(n) if n else 1)
         lance = ocorrencia.lance(planta)
         base, topo = cotas[lance_id]
+        nivel = _nivel(edificio, topo, lance_id)
+        base, topo = esticar(base), esticar(topo)
         if poligonal:
-            out.append((_lance_poligonal(pilar, lance, r, _nivel(edificio, topo, lance_id), base, topo, t,
+            out.append((_lance_poligonal(pilar, lance, r, nivel, base, topo, t,
                                          cobrimento_do_pilar(edificio, ocorrencia)),
                         cobrimento_do_pilar(edificio, ocorrencia)))
             continue
         # circular: D = b (K.2e1, D-81), sem arranjo por face
         h = lance.b if circular else lance.h
-        out.append((LanceArmacao(_nivel(edificio, topo, lance_id), base, topo, lance.b, h, arr.n_barras,
+        out.append((LanceArmacao(nivel, base, topo, lance.b, h, arr.n_barras,
                                  arr.bitola_mm, t.phi_t, t.s / 1000.0, tracionadas=barras_tracionadas(r),
                                  aco_estribo=aco_do_estribo(t.phi_t),
                                  arranjo=None if circular else (arr.nx, arr.ny),

@@ -206,33 +206,40 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
         lance = p.lance(planta.id)
         if lance is None:
             continue
-        base = _anti_horario(contorno_do_pilar(p, lance))
+        # D-576/D-590: o lance mostrado chega à planta (corte no topo dele); no que nasce, o que sobe (corte na base)
+        topo = situacao != "nasce"
+        base = _anti_horario(contorno_do_pilar(p, lance, topo=topo))
+        ix, iy = (p.x + lance.dx_topo, p.y + lance.dy_topo) if topo else (p.x + lance.dx, p.y + lance.dy)
         dimensao = _dimensao_pilar(pilar, lance)
         abaixo, superior = (), ""
         if situacao == "passa":           # variação de seção: a do lance que chega e a do que sobe "(sup)"
             de_cima = _lance_que_sobe(edificio, pilar, pavimento.id)
             if de_cima is not None:
                 pc, lc_ = de_cima
-                outra = _anti_horario(contorno_do_pilar(pc, lc_))
+                outra = _anti_horario(contorno_do_pilar(pc, lc_))           # a base do de cima, no nível da planta
                 if any(math.dist(a, b) > pg.TOL for a, b in zip(sorted(outra), sorted(base))):
                     # o de cima hachurado por cima, o que chega (o da planta) cinza embaixo
                     abaixo, base, p = base, outra, pc
                     superior = f"{_dimensao_pilar(pc, lc_)} (sup)"
         pontos = base + abaixo
         posicao = (max(q[0] for q in pontos), min(q[1] for q in pontos))       # baixo à direita
+        if situacao == "nasce" and getattr(p, "inclinado", False) and getattr(p, "estiramento", None):
+            # D-576: o inclinado nasce sobre outro pilar (seções sobrepostas): o título vai ao lado, no alto à direita,
+            # para não cair sobre o título do pilar de baixo
+            posicao = (max(q[0] for q in pontos), max(q[1] for q in pontos))
         desl = pilar.deslocamento_titulo
         campo = "deslocamento_titulo"
         if situacao == "nasce" and pilar.deslocamento_titulo_nascimento is not None:   # 21/11/2026 23h37
             desl, campo = pilar.deslocamento_titulo_nascimento, "deslocamento_titulo_nascimento"
         if desl is not None:                       # título movido pelo grip (PLA-37)
             posicao = (posicao[0] + desl[0], posicao[1] + desl[1])
-        saida.append(Figura(pilar.id, "Pilar", pilar.nome, (base,), situacao=situacao, eixo=((p.x, p.y),),
+        saida.append(Figura(pilar.id, "Pilar", pilar.nome, (base,), situacao=situacao, eixo=((ix, iy),),
                             titulo=pilar.nome, dimensao=dimensao, contorno_abaixo=abaixo, dimensao_superior=superior,
                             # alinhado ao rótulo da fundação (23h37): sem linha de chamada
                             posicao_rotulo=posicao, titulo_movido=desl is not None and campo == "deslocamento_titulo",
                             campo_titulo=campo,
                             deslocamento_dimensao=_vetor_ou_none(pilar.deslocamento_dimensao),
-                            ponto_fixo=(p.x, p.y) if p.insercao != "Centro" else None))
+                            ponto_fixo=(ix, iy) if p.insercao != "Centro" else None))
     return saida
 
 

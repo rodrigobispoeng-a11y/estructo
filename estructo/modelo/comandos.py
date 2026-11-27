@@ -148,9 +148,12 @@ def aplicar(edificio, dif: Diferenca) -> None:
     # P.6c7d e K.10a: o vínculo de nível é vivo; o que volta pelo desfazer (ou chega pelo refazer) é recalculado com as
     # cotas atuais dos pavimentos, que podem ter mudado depois da ação (Dados do edifício, fora deste histórico)
     from estructo.modelo.niveis import NIVEIS_DO_TIPO, sincronizar_elemento
+    from estructo.modelo import pilar_inclinado
     for e in (*dif.alterados, *dif.criados):
         if e.tipo in NIVEIS_DO_TIPO:
             sincronizar_elemento(edificio, localizar(edificio, e.id)[3], e.pavimento_id)
+        if e.tipo == "Pilar":                          # D-576: cortes do inclinado pelas pontas e níveis atuais
+            pilar_inclinado.atualizar(edificio, localizar(edificio, e.id)[3])
 
 
 def reverter(edificio, dif: Diferenca) -> None:
@@ -714,6 +717,66 @@ def mover(edificio, ids: Iterable[str], dx: float, dy: float) -> Diferenca:
     alterados += en.entradas_mover(edificio, cubetas, dx, dy, fora=[e.id for e in alterados])
     alterados += ci.entradas_mover(edificio, internas, dx, dy, fora=[e.id for e in alterados])
     return Diferenca(f"Mover {len(alterados)} elemento(s)", edificio.id, alterados=tuple(alterados))
+
+
+def lancar_pilar_inclinado(edificio, pilar, inicial_id: str, final_id: str, base, topo) -> Diferenca:
+    """Pilar inclinado (Eng. Rodrigo, 27/11/2026): a base no ponto `base` da planta inicial e o topo no ponto `topo` da
+    planta final; o pilar nasce na inicial e morre na final (D-590: o último lance chega ao nível dela e fica guardado
+    nela). Parâmetros serializáveis (PLANEJAMENTO 10.1): IDs das plantas e pontos (m)."""
+    from estructo.modelo import pilar_inclinado as pi
+    ordem = sorted(edificio.pavimentos, key=lambda p: p.cota)
+    ids = [p.id for p in ordem]
+    if inicial_id not in ids or final_id not in ids:
+        raise ComandoRecusado("pavimento inicial ou final inexistente")
+    i, j = ids.index(inicial_id), ids.index(final_id)
+    if j <= i:
+        raise ComandoRecusado("o pavimento final tem que ficar acima do inicial")
+    novo = copy.deepcopy(pilar)
+    novo.inclinado = True
+    novo.x, novo.y = float(base[0]), float(base[1])
+    novo.topo_dx, novo.topo_dy = float(topo[0]) - novo.x, float(topo[1]) - novo.y
+    novo.nasce_pavimento_id, novo.morre_pavimento_id = inicial_id, final_id    # D-590: morre na planta final
+    novo.nasce_em = _apoio_da_base_inclinada(edificio, ordem, i, novo.x, novo.y, novo.nasce_em)
+    el.sincronizar_lances(edificio, novo)
+    if not pi.eh_inclinado(novo):
+        novo.inclinado = False                       # pontas no mesmo lugar: pilar vertical comum
+    return criar(edificio, novo)
+
+
+def _apoio_da_base_inclinada(edificio, ordem, i: int, x: float, y: float, padrao: str) -> str:
+    """«Nasce em» do pilar inclinado pelo ponto da base (D-576): sobre outro pilar (que chega da planta de baixo ou
+    continua) → «Pilar, sapata, bloco, tubulão ou cortina» (pedido de 27/11/2026: nasce em outro pilar); sobre viga →
+    «Viga»; na planta mais baixa ou de fundação, o padrão."""
+    from estructo.modelo.consistencia_planta import _secoes
+    pav = ordem[i]
+    if i == 0 or pav.tipo == "Fundação":
+        return padrao
+    secoes = list(_secoes(edificio, ordem[i - 1]).values()) + list(_secoes(edificio, pav).values())
+    if any(pg.ponto_no_poligono((x, y), list(sec)) != pg.FORA for sec in secoes):
+        return el.APOIOS_PILAR[3]
+    if any(pg.distancia_ponto_segmento((x, y), tuple(a), tuple(b)) <= v.b / 2 + 1e-6
+           for v in pav.vigas for a, b in zip(v.pontos, v.pontos[1:])):
+        return el.APOIOS_PILAR[1]
+    return padrao
+
+
+def mover_ponta_pilar(edificio, ident: str, ponta: str, dx: float, dy: float) -> Diferenca:
+    """Ajuste de uma ponta do pilar inclinado, independente da outra (Eng. Rodrigo, 27/11/2026): `ponta` "base" (na
+    planta em que nasce) ou "topo" (na planta final); o pilar se refaz pela nova posição."""
+    from estructo.modelo import pilar_inclinado as pi
+    tipo, pav_id, _, obj = localizar(edificio, ident)
+    if tipo != "Pilar":
+        raise ComandoRecusado("só o pilar tem pontas")
+    depois = copy.deepcopy(obj)
+    if not depois.inclinado:
+        depois.inclinado, depois.topo_dx, depois.topo_dy = True, 0.0, 0.0
+    try:
+        pi.mover_ponta(depois, ponta, float(dx), float(dy))
+    except ValueError as erro:
+        raise ComandoRecusado(str(erro)) from None
+    pi.atualizar(edificio, depois)
+    return Diferenca(f"Ajustar a ponta de {obj.nome}", edificio.id,
+                     alterados=(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois),))
 
 
 def _na_caixa(p, caixa) -> bool:
@@ -1374,6 +1437,7 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         obj.x, obj.y = ponto((obj.x, obj.y))
     elif isinstance(obj, el.Pilar):
         obj.x, obj.y = ponto((obj.x, obj.y))
+        obj.topo_dx, obj.topo_dy = vetor((obj.topo_dx, obj.topo_dy))          # D-576: o topo do inclinado
         obj.angulo = (2 * th - obj.angulo) % (2 * math.pi)
         obj.insercao = _CANTO_ESPELHADO.get(obj.insercao, obj.insercao)
         for lc in obj.lances:
@@ -1527,6 +1591,7 @@ def _girar_objeto(obj: Any, centro, angulo: float, girar_secao: bool = True) -> 
         obj.x, obj.y = ponto((obj.x, obj.y))
     elif isinstance(obj, el.Pilar):
         obj.x, obj.y = ponto((obj.x, obj.y))
+        obj.topo_dx, obj.topo_dy = vetor((obj.topo_dx, obj.topo_dy))          # D-576: o topo do inclinado
         if girar_secao:
             obj.angulo = (obj.angulo + angulo) % (2 * math.pi)
             for lc in obj.lances:

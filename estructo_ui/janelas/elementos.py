@@ -73,6 +73,11 @@ def descricao_pilar(edificio: Edificio) -> DescricaoObjeto:
         Propriedade("trabalho", "Trabalha em", "Modelo", ESCOLHA, opcoes=_opcoes(el.TRABALHO_PILAR)),
         Propriedade("recebe_vento", "Recebe vento", "Modelo", ESCOLHA, opcoes=SIM_NAO),
         Propriedade("inclinado", "Inclinado", "Modelo", ESCOLHA, opcoes=SIM_NAO),
+        # D-576: deslocamento do topo em relação à base (o pilar inclinado; as pontas também se ajustam na planta)
+        Propriedade("topo_dx", "Inclinado: deslocamento do topo em x", "Modelo", NUMERO, grandeza="comprimento",
+                    casas=3),
+        Propriedade("topo_dy", "Inclinado: deslocamento do topo em y", "Modelo", NUMERO, grandeza="comprimento",
+                    casas=3),
         Propriedade("verificar_interferencias", "Verificar interferências", "Modelo", ESCOLHA, opcoes=SIM_NAO),
         Propriedade("pilar_parede", "Pilar-parede", "Modelo", ESCOLHA, opcoes=_opcoes(el.PILAR_PAREDE)),
         Propriedade("nao_linearidade", "Não linearidade física", "Modelo", ESCOLHA,
@@ -332,6 +337,9 @@ class AtributosPilar(_NaOcorrencia):
                     el.definir_abas(self.pilar, lc, None)
             if chave in ("nasce_pavimento_id", "morre_pavimento_id"):
                 el.sincronizar_lances(self.edificio, self.pilar)
+            elif chave in ("inclinado", "topo_dx", "topo_dy"):     # D-576: os cortes nas plantas se refazem
+                from estructo.modelo import pilar_inclinado
+                pilar_inclinado.atualizar(self.edificio, self.pilar)
 
 
 AJUDA_REBAIXO = ("Rebaixo da laje em relação ao nível do pavimento. <b>Positivo</b>: a face de cima fica "

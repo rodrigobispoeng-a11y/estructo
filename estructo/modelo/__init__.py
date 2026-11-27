@@ -367,6 +367,10 @@ class Edificio:
             ultima = anterior.cota + anterior.pe_direito * (max(anterior.repeticoes, 1) - 1)
             primeiro = primeiros[k] if max(atual.repeticoes, 1) > 1 and primeiros[k] > 0 else atual.pe_direito
             atual.cota = round(ultima + primeiro, 9)
+        from estructo.modelo import pilar_inclinado          # D-576: o corte do inclinado depende das cotas
+        for p in getattr(self, "pilares", []):
+            if getattr(p, "inclinado", False):
+                pilar_inclinado.atualizar(self, p)
 
 
 # --- nomes e ordem dos pavimentos (pedido do Eng. Rodrigo, 09/11/2026) -------------------------

@@ -24,6 +24,10 @@ from estructo.geometria.poligonos import FORA, distancia_ponto_segmento, ponto_n
 
 ESPACAMENTO_MIN_D = 3.0     # aviso (D-242; o FundaCalc avisa abaixo de 3·D em estaca moldada in loco)
 FOLGA_BORDA = 0.15          # m além de D/2, do eixo da estaca à borda (FundaCalc/Nokkentved, `arranjos.distancia_borda`)
+# Q.6f (E13 da proposta), hipóteses da D-653 até a resposta: embutimento mínimo da cabeça da estaca no bloco de 5 cm
+# (o das pranchas do escritório, D-249) e altura mínima do bloco de 0,40 m (a menor que o lançamento propõe, D-245)
+EMBUTIMENTO_MIN = 0.05      # m
+ALTURA_MIN = 0.40           # m
 
 
 @dataclass(frozen=True)
@@ -38,11 +42,17 @@ class EfeitoGrupo:
 
 
 def efeito_grupo(bloco: Bloco, espacamento_min_d: float = ESPACAMENTO_MIN_D,
-                 folga_borda: float = FOLGA_BORDA) -> EfeitoGrupo:
+                 folga_borda: float = FOLGA_BORDA, embutimento_min: float = EMBUTIMENTO_MIN,
+                 altura_min: float = ALTURA_MIN) -> EfeitoGrupo:
     est = bloco.estacas
     pts = [(e.x, e.y) for e in est]
     d = max(2 * e.raio_circunscrito for e in est)   # φ; poligonal: diagonal, hipótese conservadora (D-251, item 7)
     avisos = []
+    if bloco.embutimento < embutimento_min - 1e-9:      # E13 (D-653): a cabeça da estaca entra no bloco
+        avisos.append(f"embutimento das estacas de {bloco.embutimento * 100:.0f} cm, abaixo de "
+                      f"{embutimento_min * 100:.0f} cm (D-653)")
+    if bloco.altura < altura_min - 1e-9:                # E13 (D-653): altura mínima construtiva
+        avisos.append(f"altura do bloco de {bloco.altura:.2f} m, abaixo de {altura_min:.2f} m (D-653)")
     if any(e.secao is not None for e in est):
         avisos.append("estaca poligonal: borda pelo raio circunscrito e espaçamento pela diagonal (hipóteses "
                       "conservadoras da D-251)")

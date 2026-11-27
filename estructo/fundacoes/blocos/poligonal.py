@@ -541,7 +541,8 @@ def armar_poligonal(bloco: Bloco, nec: ar.Necessidades, par: ar.Parametros = ar.
     def as_malha(d):
         k = 1 if d == "x" else 0
         larg = 100 * (max(p[k] for p in interno) - min(p[k] for p in interno))
-        return max(nec.as_dist_x if d == "x" else nec.as_dist_y, nec.as_face * larg / 100.0, ar.MIN_AS)
+        return max(nec.as_dist_x if d == "x" else nec.as_dist_y, nec.as_face * larg / 100.0,
+                   ar.as_superior_total(nec, d, larg), ar.MIN_AS)
     mx = _malha_var(bloco, interno, "x", as_malha("x"), par, extremos=extremos_malha(bloco, "x", phi_p))
     my = _malha_var(bloco, interno, "y", as_malha("y"), par, abaixo_cm=2 * mx.bitola / 10.0,
                     dentro_m=mx.bitola / 1000.0, extremos=extremos_malha(bloco, "y", phi_p, mx.bitola),

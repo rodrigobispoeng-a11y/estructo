@@ -35,6 +35,8 @@ class ParametrosBlocos:
     tg_altura: float = 0.57             # D-247: tg θ alvo das bielas na altura automática (provisório)
     estacas_bloco_maior: float = 4.0    # D-253: acima disto, desenho de bloco maior (pranchas 006/007)
     bitolas_disponiveis: tuple | None = None   # bitolas do escritório (P.8a; otimização, item 6); None = todas
+    embutimento_min: float = 0.05       # m, aviso (D-653)
+    altura_min: float = 0.40            # m, aviso (D-653)
     flexivel: str = "automático (D-211)"   # Q.7, D-650: "automático (D-211)", "só bielas e tirantes", "sempre pelo sólido"
     estacas_comprimento: float = 12.0   # m, D-255: comprimento da estaca sem comprimento (rigidez axial do flexível)
 
@@ -103,7 +105,8 @@ _CAMPOS = {"espacamento_min_d": "blocos_espacamento_min_d", "folga_borda": "bloc
            "estacas_sem_tracao": "blocos_estacas_sem_tracao", "solucao_trelica": "blocos_solucao_trelica",
            "tirantes": "blocos_tirantes", "momento_nao_absorvido": "blocos_momento_nao_absorvido",
            "tg_altura": "blocos_tg_altura", "estacas_bloco_maior": "blocos_estacas_bloco_maior",
-           "folgas_3d": "blocos_folgas_3d", "flexivel": "blocos_flexivel",
+           "folgas_3d": "blocos_folgas_3d", "embutimento_min": "blocos_embutimento_min",
+           "altura_min": "blocos_altura_min", "flexivel": "blocos_flexivel",
            "estacas_comprimento": "estacas_comprimento"}
 
 

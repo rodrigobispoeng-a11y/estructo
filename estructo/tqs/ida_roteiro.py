@@ -38,6 +38,9 @@ def roteiro(pacote: dict[str, Any]) -> str:
               f"Concreto: vigas e lajes C{_n(ed['fck_vigas_lajes'])}, pilares C{_n(ed['fck_pilares'])}, "
               f"fundações C{_n(ed['fck_fundacoes'])}; CAA {ed['caa']}.",
               "Casos: " + ", ".join(f"{c['nome']} ({c['natureza'].lower()})" for c in pacote["casos"]), "",
+              "NA V26 (automático): no Python do TQS, nesta pasta, rode «python montar_no_tqs.py ida.json» (ensaio, "
+              "não grava) e depois com --gravar (cria o edifício novo a partir do modelo padrão). Na V22: à mão, "
+              "abaixo.", "",
               "PLANTAS (Gerenciador › Edifício › Plantas, de baixo para cima)"]
     for p in pacote["plantas"]:
         rep = f", {p['repeticoes']} repetições" if p["repeticoes"] > 1 else ""

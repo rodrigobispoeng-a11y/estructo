@@ -373,10 +373,28 @@ class CorteEsquematico(QWidget):
         for nv in sorted(g.niveis, key=lambda n: n.y):
             p.drawLine(QPointF(x(X_NIVEIS[0]), nv.y), QPointF(x(X_NIVEIS[1]), nv.y))
             p.drawLine(QPointF(x(X_COTA) - 3, nv.y + 3), QPointF(x(X_COTA) + 3, nv.y - 3))   # tique
+            t = max(min(alt_txt * 0.6, 8.0), 5.0)
             if any(abs(nv.y - o) < alt_txt - 1 for o in livres):
                 continue
+            # o valor fica em cima do símbolo; sem lugar (o nível de cima perto), ao lado dele, na altura da linha
+            ao_lado = any(abs(nv.y - o) < alt_txt + t for o in livres)
             livres.append(nv.y)
-            p.drawText(QRectF(x(X_COTA) + 2, nv.y - alt_txt, x(X_MAX) - x(X_COTA) - 2, alt_txt),
+            # símbolo de nível em elevação (26/11/2026 22h48, como no corte do TQS): triângulo com o vértice na linha
+            # do nível, metade cheia, e o valor em cima dele
+            cx = x(X_MAX) - t
+            tri = QPainterPath(QPointF(cx, nv.y))
+            tri.lineTo(QPointF(cx - t * 0.6, nv.y - t))
+            tri.lineTo(QPointF(cx + t * 0.6, nv.y - t))
+            tri.closeSubpath()
+            metade = QPainterPath(QPointF(cx, nv.y))
+            metade.lineTo(QPointF(cx, nv.y - t))
+            metade.lineTo(QPointF(cx + t * 0.6, nv.y - t))
+            metade.closeSubpath()
+            p.fillPath(metade, QColor(CORES.texto_secundario))
+            p.drawPath(tri)
+            caixa = (QRectF(x(X_COTA) + 2, nv.y - alt_txt, cx - t * 0.6 - 3 - x(X_COTA) - 2, alt_txt) if ao_lado
+                     else QRectF(x(X_COTA) + 2, nv.y - t - alt_txt, cx + t * 0.6 - x(X_COTA) - 2, alt_txt))
+            p.drawText(caixa,
                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom, formatar_numero(nv.cota, 2))
         for a, de_cima in zip(g.andares, g.andares[1:]):     # a faixa entre dois níveis: o pé-direito do de cima
             if de_cima.cota - a.cota <= 0:

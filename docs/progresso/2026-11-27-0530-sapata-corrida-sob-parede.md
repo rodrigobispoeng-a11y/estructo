@@ -9,3 +9,11 @@
 - Testes do item: test_sapata_corrida_modelo (7), superior_construtiva, janela_sapata (expectativa da construtiva),
   p6i1 (tipo inválido de exemplo trocado: «Corrida» virou tipo válido). Suíte completa só depois do ok.
 - Pendências: D-622 aberta; corrida sob pilar-parede (P.6j3d); captura da fatia 2.
+
+## P.6j3d Sob pilar-parede (mesmo dia)
+
+- `corrida.calcular` com momento transversal e envoltória de combinações (`cargas_k`, `cargas_d`), oráculo à mão
+  B = 1,55 m com m = 20 kN·m/m; `sapata_corrida_sob_pilar`; `cargas_por_metro` e `calcular_corrida` pelo pórtico;
+  detalhe com o pilar e os arranques; a janela da corrida ganha «Sob: Parede / Pilar-parede».
+- Testes do item: test_sapata_corrida (8), test_sapata_corrida_modelo (10); suíte das sapatas (só os arquivos de
+  sapata) passando.

@@ -791,6 +791,16 @@ class ProcessamentoMixin:
         if not ok:
             return False
         self._valores_corrida = dialogo.valores()
+        if self._valores_corrida["sob"] == "Pilar-parede":      # como a sapata: a planta pede o pilar
+            self._sapata_por_selecao = {**self._valores_corrida, "tipo": "Corrida"}
+            self._ultimo_comando = "fundacoes.sapata_corrida"
+            for p in self._plantas():
+                p.ativar_selecionar()
+                p.confirma_selecao = True
+            self.mostrar_dica("fundacoes.sapata_corrida", "Selecione o pilar-parede e tecle Enter ou o botão direito. "
+                                                          "Esc cancela.")
+            planta.canvas.setFocus()
+            return True
         planta.iniciar_lancamento("Corrida")
         self._ultimo_comando = "fundacoes.sapata_corrida"
         self.mostrar_dica("fundacoes.sapata_corrida", "Clique os pontos do eixo da parede; Enter ou o botão direito "

@@ -255,10 +255,16 @@ def _dados_da_corrida(edificio, pav, s, proc, feitos, avisos):
     ys = [y for _x, y in s.contorno]
     from estructo.modelo.blocos import cobrimento_do_bloco
     from estructo.fundacoes.sapatas import calculo as sk
-    feitos.append((s, sp.dados_da_corrida(
+    d = sp.dados_da_corrida(
         s.nome, item.resultado, max(ys) - min(ys), float(s.largura_parede), float(s.altura),
         cobrimento_do_bloco(edificio, s), float(s.fck) if s.fck is not None else float(edificio.fck_fundacoes),
-        float(sk.PHI_PADRAO))))
+        float(sk.PHI_PADRAO))
+    if s.pilares:                     # sob pilar-parede: o pilar no lugar da parede, com os arranques
+        from dataclasses import replace
+        from estructo.aplicacoes import do_modelo as dm
+        geral = dm.dados_da_sapata(edificio, pav.id, s, sp.dados_iniciais())
+        d = replace(d, pilares=geral.pilares, parede=False, aco=geral.aco)
+    feitos.append((s, d))
 
 
 def dados_das_sapatas(edificio, pav, em_alavanca=(), proc=None) -> tuple[list, list[str]]:

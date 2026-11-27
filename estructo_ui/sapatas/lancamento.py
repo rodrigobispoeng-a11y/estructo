@@ -228,7 +228,15 @@ class DialogoSapata(QDialog):
 
 
 def montar_sapata(valores: dict, edificio, pavimento_id: str, ids_pilares, nome: str, tipo: str | None = None):
-    """Sapata do domínio com as escolhas da janela sob os pilares escolhidos na planta (ValueError com o motivo)."""
+    """Sapata do domínio com as escolhas da janela sob os pilares escolhidos na planta (ValueError com o motivo). A
+    corrida sob pilar-parede (`valores["tipo"] == "Corrida"`, da `DialogoCorrida`) segue o pilar escolhido."""
+    if (tipo or valores["tipo"]) == "Corrida":
+        ids = list(ids_pilares)
+        if len(ids) != 1:
+            raise ValueError("a corrida sob pilar-parede é de um pilar só")
+        return sp.sapata_corrida_sob_pilar(edificio, pavimento_id, ids[0], valores["largura"], valores["altura"], nome,
+                                           tensao_admissivel=valores["tensao_admissivel"],
+                                           profundidade=valores["profundidade"])
     por_aba = valores.get("modo", "aba") == "aba"
     sapata = sp.sapata_sob_pilares(edificio, pavimento_id, list(ids_pilares), tipo or valores["tipo"],
                                  aba=valores["aba"] if por_aba else None,
@@ -253,6 +261,12 @@ class DialogoCorrida(QDialog):
         self.setWindowTitle("Sapata corrida")
         col = QVBoxLayout(self)
         form = QFormLayout()
+        self.sob = QComboBox()
+        for chave in ("Parede", "Pilar-parede"):
+            self.sob.addItem(chave, chave)
+        self.sob.setCurrentIndex(max(self.sob.findData(v.get("sob", "Parede")), 0))
+        self.sob.setToolTip("Parede: a carga linear entra aqui e o eixo se clica na planta. Pilar-parede: a carga vem "
+                            "do pórtico e a corrida segue o pilar escolhido na planta")
         self.bw = _campo(0.05, 1.0, v.get("largura_parede", 0.20), passo=0.01)
         self.bw.setToolTip("Largura da parede (alvenaria) apoiada na corrida")
         self.q = _campo(1.0, 2000.0, v.get("carga_linear", 100.0), " kN/m", 5.0)
@@ -268,6 +282,7 @@ class DialogoCorrida(QDialog):
         self.b.setToolTip("Largura da corrida, transversal à parede")
         self.info = QLabel()
         self.info.setObjectName("textoSecundario")
+        form.addRow("Sob", self.sob)
         form.addRow("Largura da parede", self.bw)
         form.addRow("Carga da parede", self.q)
         form.addRow("σadm", self.sigma)
@@ -277,8 +292,7 @@ class DialogoCorrida(QDialog):
         form.addRow("Largura B", self.b)
         form.addRow("", self.info)
         col.addLayout(form)
-        nota = QLabel("Ao aplicar, clique na planta os pontos do eixo da parede; Enter ou o botão direito concluem, U "
-                      "desfaz o ponto, Esc sai. Cada trecho reto vira uma sapata corrida.")
+        nota = self.nota = QLabel()
         nota.setWordWrap(True)
         nota.setObjectName("textoSecundario")
         col.addWidget(nota)
@@ -288,13 +302,25 @@ class DialogoCorrida(QDialog):
         self.botoes.rejected.connect(self.reject)
         col.addWidget(self.botoes)
         for sinal in (self.bw.valueChanged, self.q.valueChanged, self.sigma.valueChanged, self.df.valueChanged,
-                      self.h.valueChanged, self.b.valueChanged, self.calcular_b.toggled):
+                      self.h.valueChanged, self.b.valueChanged, self.calcular_b.toggled, self.sob.currentIndexChanged):
             sinal.connect(self._atualizar)
         self._atualizar()
 
     def _atualizar(self, *_args) -> None:
         v = self.valores()
-        self.b.setEnabled(not v["largura_calculada"])
+        pilar = v["sob"] == "Pilar-parede"
+        for campo in (self.bw, self.q, self.calcular_b):
+            campo.setEnabled(not pilar)
+        self.b.setEnabled(pilar or not v["largura_calculada"])
+        self.nota.setText(
+            "Ao aplicar, selecione na planta o pilar-parede e tecle Enter ou o botão direito. A largura e a carga vêm "
+            "do pilar e do pórtico; o processamento confere a pressão e diz a largura mínima." if pilar else
+            "Ao aplicar, clique na planta os pontos do eixo da parede; Enter ou o botão direito concluem, U desfaz o "
+            "ponto, Esc sai. Cada trecho reto vira uma sapata corrida.")
+        if pilar:
+            self.info.setText("B dada (a carga vem do pórtico)")
+            self.botoes.button(QDialogButtonBox.StandardButton.Ok).setEnabled(True)
+            return
         try:
             B = sp.sapata_corrida((0.0, 0.0), (1.0, 0.0), v["largura_parede"], v["carga_linear"], v["altura"],
                                   largura=None if v["largura_calculada"] else v["largura"],
@@ -308,7 +334,7 @@ class DialogoCorrida(QDialog):
         self.botoes.button(QDialogButtonBox.StandardButton.Ok).setEnabled(ok)
 
     def valores(self) -> dict:
-        return {"largura_parede": self.bw.value(), "carga_linear": self.q.value(),
+        return {"sob": self.sob.currentData(), "largura_parede": self.bw.value(), "carga_linear": self.q.value(),
                 "tensao_admissivel": self.sigma.value(), "profundidade": self.df.value(), "altura": self.h.value(),
                 "largura_calculada": self.calcular_b.isChecked(), "largura": self.b.value()}
 

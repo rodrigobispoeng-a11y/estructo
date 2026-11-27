@@ -34,14 +34,15 @@ def fundacao_do_pilar(pav, pilar_id: str):
 
 
 def _validar_corrida(sapata, base, nome, contorno) -> list:
-    """Corrida sob parede: sem pilares, carga linear positiva e a parede (largura bw, centrada no y local) dentro da
-    base."""
+    """Corrida sob parede (sem pilares, carga linear positiva) ou sob pilar-parede (um pilar, a carga do pórtico); a
+    parede (largura bw, centrada no y local) dentro da base."""
     from estructo.modelo import ERRO, Problema
     p = []
-    if sapata.pilares:
-        p.append(Problema(ERRO, f"{base}.pilares", f"{nome}: a sapata corrida fica sob a parede, sem pilares."))
+    pilares = sapata.pilares if isinstance(sapata.pilares, list) else []
+    if len(pilares) > 1:
+        p.append(Problema(ERRO, f"{base}.pilares", f"{nome}: a sapata corrida fica sob a parede ou sob um pilar-parede."))
     q = getattr(sapata, "carga_linear", None)
-    if not _positivo(q):
+    if not pilares and not _positivo(q):
         p.append(Problema(ERRO, f"{base}.carga_linear", f"{nome}: carga linear da parede (kN/m) deve ser positiva."))
     bw = getattr(sapata, "largura_parede", None)
     if not _positivo(bw):
@@ -337,6 +338,44 @@ def sapata_corrida(p0, p1, largura_parede: float, carga_linear: float, altura: f
                   angulo=math.atan2(y1 - y0, x1 - x0) - math.pi / 2, contorno=[(-b, -c), (b, -c), (b, c), (-b, c)],
                   altura=float(altura), altura_borda=float(altura), pilares=[], tensao_admissivel=tensao_admissivel,
                   profundidade=profundidade, carga_linear=float(carga_linear), largura_parede=float(largura_parede))
+
+
+def sapata_corrida_sob_pilar(edificio, pavimento_id: str, pilar_id: str, largura: float, altura: float = 0.40,
+                             nome: str = "SC1", tensao_admissivel: float | None = None,
+                             profundidade: float | None = None):
+    """Sapata corrida sob pilar-parede (sapatas especiais, fatia 3, 27/11/2026, a segunda pedida): o y local ao longo
+    do maior lado da seção, origem no centro dela; largura B dada (o cálculo diz a mínima, `calcular_corrida`) e o
+    comprimento do pilar mais a mesma aba (B − bw)/2 nas pontas, como a aba transversal (hipótese D-622). A carga vem
+    do pórtico (o pilar nasce na corrida). ValueError com o motivo."""
+    from estructo.modelo.elementos import Sapata
+    pilar = next((p for p in edificio.pilares if p.id == pilar_id), None)
+    if pilar is None:
+        raise ValueError(f"pilar inexistente ({pilar_id})")
+    if pilar.nasce_pavimento_id != pavimento_id:
+        raise ValueError(f"o pilar {pilar.nome} não nasce nesta planta")
+    secao = secao_do_pilar(edificio, pilar, pavimento_id)
+    lados = [(math.dist(a, b), a, b) for a, b in zip(secao, secao[1:] + secao[:1])]
+    _comp, a, b = max(lados, key=lambda t: t[0])
+    angulo = math.atan2(b[1] - a[1], b[0] - a[0]) - math.pi / 2
+    u = (math.cos(angulo), math.sin(angulo))
+    v = (-u[1], u[0])
+    cx = sum(x for x, _y in secao) / len(secao)
+    cy = sum(y for _x, y in secao) / len(secao)
+    proj_u = [(x - cx) * u[0] + (y - cy) * u[1] for x, y in secao]
+    proj_v = [(x - cx) * v[0] + (y - cy) * v[1] for x, y in secao]
+    bw, comp = max(proj_u) - min(proj_u), max(proj_v) - min(proj_v)
+    if not (_positivo(largura) and _positivo(altura)):
+        raise ValueError("largura e altura devem ser positivas")
+    if largura < bw - 1e-9:
+        raise ValueError("a corrida é mais estreita que o pilar-parede")
+    aba = (float(largura) - bw) / 2
+    b2, c2 = float(largura) / 2, comp / 2 + aba
+    uc, vc = (max(proj_u) + min(proj_u)) / 2, (max(proj_v) + min(proj_v)) / 2
+    origem = (cx + uc * u[0] + vc * v[0], cy + uc * u[1] + vc * v[1])
+    return Sapata(nome=nome, tipo="Corrida", origem=origem, angulo=angulo,
+                  contorno=[(-b2, -c2), (b2, -c2), (b2, c2), (-b2, c2)], altura=float(altura),
+                  altura_borda=float(altura), pilares=[pilar.id], tensao_admissivel=tensao_admissivel,
+                  profundidade=profundidade, carga_linear=None, largura_parede=bw)
 
 
 def eixo_da_viga_alavanca(edificio, pav, va):

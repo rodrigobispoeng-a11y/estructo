@@ -937,12 +937,12 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.6j1 Associada de divisa (pilar na divisa e pilar interno, sem alavanca) e «Centrar a base na resultante»
     (Bowles 9-3; D-620)
   - [ ] P.6j2 Associada centrada na resultante sem divisa (cargas muito diferentes)
-  - [ ] P.6j3 Sapata corrida sob pilar-parede ou parede (carga linear)
+  - [x] P.6j3 Sapata corrida sob pilar-parede ou parede (carga linear)
     - [x] P.6j3a Cálculo por metro (largura pela σadm, rigidez 22.6.1, flexão CEB-70, cortante, distribuição;
       `fundacoes.sapatas.corrida`, oráculo manual)
     - [x] P.6j3b Sob parede no modelo (Eng. Rodrigo, 27/11: «as duas, nessa ordem»): tipo «Corrida», Fundações ›
       Sapata corrida por cliques do eixo, processamento por metro, tabela de resultados, detalhe (D-622)
-    - [ ] P.6j3d Sob pilar-parede (a carga do pilar no comprimento dele)
+    - [x] P.6j3d Sob pilar-parede (cargas do pórtico por metro, momento transversal, pressão trapezoidal)
     - [x] P.6j3c Detalhe (planta do trecho, cortes A-A e B-B, croquis) e prancha; sem arranques sob a parede
 - [ ] P.13 (regra do Eng. Rodrigo de 13/11/2026 14h22 Cuiabá, para o app todo) Central de avisos e erros: erro grave
   (consistência: laje sem apoio, viga solta, escada não apoiada) bloqueia o processamento global; erro e aviso vão para

@@ -96,12 +96,26 @@ pasta do edifício e o «TQS › Comparar resultados» fecha o ciclo.
 Ordem de um ciclo completo, na máquina do Eng. Rodrigo: Estructo › processar → «TQS › Enviar ao TQS» (grava o
 JSON) → script no `py32` monta e processa → «TQS › Comparar resultados» na pasta nova.
 
-## 5. O que falta saber (só se resolve na máquina com o TQS)
+## 5. Resultado da sonda na V22 do Eng. Rodrigo (27/11/2026, leitura liberada por ele)
 
-- Se as funções que a montagem usa existem na V22 (o «leitura do Modelador» do LEIAME pode atingir
-  `FINTME.DLL`) e se o `TQS.EXE` da V22 aceita `-RLST -CMD:`. A sonda responde as duas coisas lendo só as
-  tabelas de exportação e o texto do executável, sem carregar DLL e sem gravar:
-  `python tools\tqs_ponte\sondar_v22.py C:\TQSW\EXEC`. Dúvida D-657.
-- Se a V26 (referência de paridade desde 13/11) estiver instalada, o pacote `TQS` roda nela direto, em 64 bits,
-  sem a ponte. Mesma sonda, apontada para a pasta `EXEC\X64` da V26.
-- Nome e local da pasta nova e o modelo de edifício (template) a usar: D-656 e D-658.
+Sonda rodada sobre cópias de `FINTME.DLL`, `EAGME.DLL`, `ACESSOL.DLL` e `TQS.EXE` da `C:\TQSW\EXEC` (só leitura):
+
+| Peça | Resultado |
+|---|---|
+| `NEDILIB.DLL` (TQSBuild: edifício, plantas, materiais, cargas) | **Não existe na V22** |
+| `FINTME.DLL` (TQSModel sem janela) | 44 exportações, todas de **leitura** (`INTME_ABRIRMODELOESP`, `INTME_LERPILGEO`, `INTME_LERVIGATRE`, `INTME_LERLAJEGEO`…); das 1.186 funções que o pacote chama, só 2 existem. Nenhuma de criação (`BASME_*_CRIAR`, `INTME_SALVARMODELO`, `INTME_ABRIRMODELONOVOESP`) |
+| `EAGME.DLL` (TQSModel dentro do editor) | 281 exportações, nenhuma das que o pacote usa |
+| `ACESSOL.DLL` | As 2 usadas existem |
+| `TQS.EXE` | Tem a opção `-CMD:` (mensagens «-CMD: Comando indefinido», «-CMD: Erro lendo»): o **processamento em lote existe**; `-RLST` não aparece no texto |
+
+Conclusão: **na V22 a ponte não consegue criar o edifício nem lançar elementos** (o «leitura do Modelador» do LEIAME
+está invertido: a V22 tem só a leitura do modelo, e o que falta é a criação). O que funciona na V22: ler o modelo
+(conferência de geometria) e processar em lote um edifício já montado. A montagem pelo pacote `TQS` exige a V25/V26
+(64 bits), onde ele é nativo. Caminhos, para decisão do Eng. Rodrigo (D-657):
+
+1. V26 (referência de paridade desde 13/11): montar pelo pacote `TQS` nativo, sem a ponte. Recomendado, se estiver
+   instalada na máquina.
+2. V22: o Estructo gera o que o TQS importa (DWG/DXF de fôrmas para o Modelador) e o lançamento é conferido à mão.
+3. V22: gravar direto os arquivos do modelo do TQS. Descartado: formato binário não documentado, risco de corromper.
+
+O pacote de ida (T.11b, JSON em cm/tf) serve aos caminhos 1 e 2.

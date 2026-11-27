@@ -471,7 +471,10 @@ ETAPAS: tuple[Etapa, ...] = (
                         RIGIDEZ),
         )),
         AbaRibbon("Resultados", (
-            GrupoRibbon("Resultados", (_g("analise.diagramas", "Diagramas", "diagramas", palavras=("esforços",)),
+            GrupoRibbon("Resultados", (_g("analise.visualizador_esforcos", "Visualizador de esforços",
+                                          "visualizador_esforcos",
+                                          palavras=("pórtico", "grelha", "3D", "diagramas", "deformada", "TQS")),
+                                       _g("analise.diagramas", "Diagramas", "diagramas", palavras=("esforços",)),
                                        _p("analise.deformada", "Deformada", "deformada"),
                                        _p("analise.reacoes", "Reações", "reacoes"),
                                        _p("analise.diagramas_viga", "Diagramas da viga", "diagramas_viga",

@@ -1,0 +1,184 @@
+"""Visualizador de esforços 3D (pórtico e grelha), pedido de 27/11/2026 (thread «TQS vs ESTRUCTO»).
+
+Oráculo independente, cálculo à mão: pilar 20×60 em balanço, L = 3 m, engastado na base, carga lateral uniforme
+q = 2 kN/m na direção global Y (a dimensão de 0,60 trabalha; I = 0,20·0,60³/12 = 3,6·10⁻³ m⁴).
+- momento na seção a x da base: M(x) = q·(L − x)²/2 → base 9,0 kN·m, meio 2,25, topo 0;
+- cortante: V(x) = q·(L − x) → base 6,0 kN;
+- flecha no topo (Euler-Bernoulli): δ = q·L⁴/(8·E·I).
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import replace
+
+import pytest
+
+from estructo.analitico import contrato as ct
+from estructo.analitico import combinacoes as cm
+from estructo.analitico import visualizador_esforcos as ve
+from estructo.analitico import visualizador_grelha as vg
+from test_solver_snapshot import _pilar_isolado
+
+Q, L = 2.0, 3.0
+I_FORTE = 0.20 * 0.60 ** 3 / 12
+
+
+def _balanco():
+    s = _pilar_isolado()
+    b = s.barras[0]
+    s = ct.com_hash(replace(s, casos=(ct.CasoAnalise("Lateral", "ELS", "teste"),),
+                            cargas=(ct.CargaBarra("Q1", "Lateral", b.id, (0.0, Q, 0.0), ()),)))
+    return s, b, cm.resolver_casos(s)
+
+
+def _momento(cena):
+    return max(abs(cena.maximo), abs(cena.minimo))
+
+
+def test_momento_e_cortante_do_balanco_em_3d():
+    s, b, r = _balanco()
+    c = vg.combinacao_do_caso("Lateral")
+    # o momento da carga em Y flete em torno de um eixo local; o outro fica nulo
+    m = {g: ve.cena(s, r, c, g, divisoes=4) for g in ("My", "Mz")}
+    forte = max(m.values(), key=_momento)
+    fraco = min(m.values(), key=_momento)
+    assert _momento(forte) == pytest.approx(Q * L * L / 2, rel=1e-9)
+    assert _momento(fraco) == pytest.approx(0.0, abs=1e-9)
+    d = forte.diagramas[b.id]
+    assert d.tipo == "pilar"
+    for p in d.pontos:
+        assert abs(p.valor) == pytest.approx(Q * (L - p.t) ** 2 / 2, abs=1e-9)
+        # estação sobre o eixo do pilar (0, 0, z) e o diagrama desenhado perpendicular a ele
+        assert p.base[:2] == pytest.approx((0.0, 0.0), abs=1e-9) and p.base[2] == pytest.approx(p.t, abs=1e-9)
+        assert p.direcao[2] == pytest.approx(0.0, abs=1e-9)
+        assert math.hypot(*p.direcao) == pytest.approx(1.0)
+    # o cortante que acompanha esse momento está no mesmo plano de desenho
+    v = max((ve.cena(s, r, c, g) for g in ("Vy", "Vz")), key=_momento)
+    assert _momento(v) == pytest.approx(Q * L, rel=1e-9)
+    par = {"My": "Vz", "Mz": "Vy"}[forte.grandeza]
+    assert v.grandeza == par
+
+
+def test_deformada_do_balanco():
+    s, b, r = _balanco()
+    c = vg.combinacao_do_caso("Lateral")
+    cena = ve.cena(s, r, c, "D", divisoes=4)
+    E = next(iter(r["Lateral"].modulos.values()))[0]
+    topo = max(cena.diagramas[b.id].pontos, key=lambda p: p.t)
+    assert topo.valor == pytest.approx(Q * L ** 4 / (8 * E * I_FORTE), rel=1e-6)
+    assert topo.direcao[1] == pytest.approx(1.0, abs=1e-9)            # deslocado na direção da carga
+    base = min(cena.diagramas[b.id].pontos, key=lambda p: p.t)
+    assert base.valor == pytest.approx(0.0, abs=1e-12)
+    # a linha desenhada é a deformada: topo deslocado em Y pela escala
+    linha = cena.diagramas[b.id].desenho(100.0)
+    assert linha[-1][1] == pytest.approx(100.0 * topo.valor, rel=1e-9)
+
+
+def test_filtro_de_pavimentos_tipos_e_escala():
+    s, b, r = _balanco()
+    c = vg.combinacao_do_caso("Lateral")
+    assert ve.barras_entre_pavimentos(s, 0.0, 3.0) == {b.id}
+    assert ve.barras_entre_pavimentos(s, 0.0, 1.0) == set()
+    assert ve.cena(s, r, c, "My", barras=set()).diagramas == {}
+    assert ve.cena(s, r, c, "My", tipos=("viga",)).diagramas == {}
+    m = max((ve.cena(s, r, c, g) for g in ("My", "Mz")), key=_momento)
+    # escala automática: o maior valor vira 6 % da diagonal
+    k = m.escala_automatica(10.0)
+    assert k * _momento(m) == pytest.approx(0.6)
+
+
+def test_escala_de_cores_da_legenda():
+    assert ve.cor(0.0, 0.0, 1.0) == (0.0, 0.0, 1.0)              # mínimo azul
+    assert ve.cor(1.0, 0.0, 1.0) == (1.0, 0.0, 0.0)              # máximo vermelho
+    assert ve.cor(0.5, 0.0, 1.0) == (0.0, 1.0, 0.0)              # meio verde
+    assert ve.cor(0.375, 0.0, 1.0) == pytest.approx((0.0, 1.0, 0.5))
+    assert ve.cor(3.0, 1.0, 1.0) == (0.0, 1.0, 0.0)              # faixa nula
+    with pytest.raises(ValueError):
+        ve.cena(*_balanco()[::2], vg.combinacao_do_caso("Lateral"), "X")
+
+
+# --- a janela (regiões do TQS), com o balanço resolvido injetado -------------------------------------------------------
+def _janela(qtbot):
+    from estructo.fundacoes.blocos import cargas as cb
+    from estructo.modelo import Edificio, Pavimento, Projeto
+    from estructo.modelo import elementos as el
+    from estructo.analitico import portico
+    from estructo_ui.janelas.visualizador_esforcos import VisualizadorEsforcos
+    from test_solver_snapshot import _engastado
+    ed = Edificio("P", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                  Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
+    proj = Projeto(edificios=[ed])
+    p = el.Pilar("P1", x=0.0, y=0.0, nasce_pavimento_id=ed.pavimentos[0].id, morre_pavimento_id=ed.pavimentos[0].id,
+                 vinculo="Elástico contínuo")
+    el.converter_pilar_antigo(ed, p)
+    el.sincronizar_lances(ed, p)
+    for lc in p.lances:
+        lc.b, lc.h = 0.20, 0.60
+    ed.pilares.append(p)
+    s = _engastado(portico.gerar(proj, ed))
+    b = s.barras[0]
+    s = ct.com_hash(replace(s, casos=(ct.CasoAnalise("Lateral", "ELS", "teste"),),
+                            cargas=(ct.CargaBarra("Q1", "Lateral", b.id, (0.0, Q, 0.0), ()),)))
+    combs = [cm.CombinacaoAnalise("ELU1", cb.ELU, (("Lateral", 1.4),), "teste")]
+    r = cm.resolver_casos(s)
+    j = VisualizadorEsforcos(proj, ed, "", "My", resolver=lambda *_a: (s, r, combs, []), em_segundo_plano=False)
+    qtbot.addWidget(j)
+    return j, p, b
+
+
+def test_janela_nas_quatro_regioes_do_tqs(qtbot):
+    j, p, b = _janela(qtbot)
+    # região 2: menu superior (Selecionar, Visualizar) e acesso rápido
+    assert j.botao_selecionar.text() == "Selecionar" and j.botao_visualizar.text() == "Visualizar"
+    assert j.combinacao.itemText(0).startswith("Envoltória ELU")
+    assert {j.resultado.itemData(i) for i in range(j.resultado.count())} == set(ve.GRANDEZAS)
+    assert j.piso_inicial.isEnabled() and j.piso_final.currentText() == "Cobertura"
+    # região 1: diagrama cheio, contorno, valores e legenda; o rótulo «Unidades: m, kN/m» do modelo não aparece
+    assert {"cheio", "linha", "valores", "legenda"} <= set(j._atores)
+    assert j.vista._rotulo is None
+    # resultado My ou Mz da carga em Y: escolhe o que tem momento e confere o pico de 1,4·qL²/2 na legenda
+    for g in ("My", "Mz"):
+        j.resultado.setCurrentIndex(j.resultado.findData(g))
+        if max(abs(j.cena.maximo), abs(j.cena.minimo)) > 1e-6:
+            break
+    assert max(abs(j.cena.maximo), abs(j.cena.minimo)) == pytest.approx(1.4 * Q * L * L / 2, rel=1e-9)
+    # região 3 e 4: árvore com o pilar; escolher preenche a tabela de estações e destaca as barras
+    raiz = j.arvore.topLevelItem(0)
+    assert raiz.child(0).text(0) == "Pilares (1)"
+    j.escolher(p.id)
+    assert j.tabela.rowCount() == 5 and j.tabela.horizontalHeaderItem(0).text() == "Trecho"
+    assert "selecao" in j._atores
+    assert j.titulo_dados.text().startswith("P1 • ELU1") or j.titulo_dados.text().startswith("P1 • Envoltória")
+
+
+def test_controles_de_exibicao(qtbot):
+    j, p, b = _janela(qtbot)
+    # gradiente desligado: duas cores (positivo/negativo) e sem legenda
+    j.acao_gradiente.setChecked(False)
+    assert "legenda" not in j._atores
+    j.acao_gradiente.setChecked(True)
+    assert "legenda" in j._atores
+    # texto: nenhum valor / todos
+    j._valores_mudaram("nenhum")
+    assert "valores" not in j._atores
+    j._valores_mudaram("todos")
+    assert j._atores["valores"][0].n_rotulos == 5
+    # discretização e zoom
+    j.discretizacao.setValue(8)
+    assert len(j.cena.diagramas[b.id].pontos) == 9
+    e0 = j.escala()
+    j.zoom.setValue(200)
+    assert j.escala() == pytest.approx(2 * e0)
+    # deformada: só a linha (sem o cheio), com a legenda em cm
+    j.resultado.setCurrentIndex(j.resultado.findData("D"))
+    assert "cheio" not in j._atores and "linha" in j._atores
+    # piso inicial e final que não pegam o lance: nada desenhado
+    j.piso_final.setCurrentIndex(0)
+    assert j.cena.diagramas == {}
+    # ocultar o elemento escolhido e mostrar todos
+    j.piso_final.setCurrentIndex(1)
+    j.escolher(p.id)
+    j.ocultar_selecionado()
+    assert j.cena.diagramas == {}
+    j.mostrar_todos()
+    assert b.id in j.cena.diagramas

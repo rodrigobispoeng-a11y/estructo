@@ -1,0 +1,730 @@
+"""Visualizador de esforços e deslocamentos do pórtico espacial e das grelhas, em 3D, no layout do TQS.
+
+Pedido do Eng. Rodrigo (27/11/2026, thread «TQS vs ESTRUCTO»): «quero que o nosso visualizador do pórtico espacial e
+grelha tenha uma aparência e fluidez similar ao do TQS» (layout, forma de exibição). Referência: docs.tqs.com.br,
+«Visualizador de Esforços e Deslocamentos» (id 396712721, reformulado na V24), parafraseado. A janela tem as regiões
+do TQS:
+1. área gráfica 3D (a `VistaAnalitica3D`, com o cubo de vistas): roda = zoom no cursor, roda apertada = pan, Shift com
+   a roda apertada = órbita (como no TQS, já é a navegação da vista 3D do Estructo);
+2. barra de seleção no alto: menu superior com os grupos «Selecionar» (o que e como mostrar: resultado, elementos,
+   gradiente de cores, valores, zoom dos diagramas, discretização) e «Visualizar» (o que mais aparece: nós, vínculos,
+   cargas, nomes, modelo 3D por cima com transparência, fundo), e a área de acesso rápido, sempre visível: modelo,
+   caso ou combinação, pavimento inicial e final e o resultado;
+3. árvore do edifício e dos elementos do modelo, à esquerda;
+4. dados do elemento escolhido (na área gráfica ou na árvore), embaixo da árvore: a tabela das estações.
+
+Os diagramas são desenhados sobre as barras em 3D, cheios, com o gradiente de cores e a legenda (azul no mínimo,
+vermelho no máximo) ou em duas cores (positivo vermelho, negativo azul); os valores aparecem nos máximos e mínimos de
+cada barra (padrão) ou em todas as estações («Mostrar todos»), sem sobreposição. Tudo de uma vez num só objeto do VTK
+por camada, para a rotação continuar fluida em modelos grandes.
+
+O dado vem de `estructo.analitico.visualizador_esforcos` (sem Qt); esta tela só pinta. Valores na unidade de
+apresentação do projeto (tf, tf·m; deslocamentos em cm). Faixa de aviso: resultados ainda não comparados com o TQS.
+"""
+from __future__ import annotations
+
+import math
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QAction, QActionGroup
+from PySide6.QtWidgets import (
+    QComboBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QMenu, QSlider, QSplitter, QTableWidget, QTableWidgetItem,
+    QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QWidgetAction)
+
+from estructo import unidades as un
+from estructo.analitico import visualizador_esforcos as ve
+from estructo.analitico import visualizador_grelha as vg
+from estructo.analitico import vista as va
+from estructo_ui.tema import CORES
+from estructo_ui.vista3d.analitico import VistaAnalitica3D
+
+RESULTADOS = tuple((rot, chave) for chave, (rot, *_r) in ve.GRANDEZAS.items())
+COR_POSITIVO, COR_NEGATIVO = (0.91, 0.36, 0.31), (0.31, 0.63, 0.91)
+COR_SELECAO = (1.0, 1.0, 1.0)
+VALORES = (("Máximos e mínimos", "extremos"), ("Mostrar todos", "todos"), ("Nenhum", "nenhum"))
+CAMADAS_PADRAO = {"laje", "viga", "pilar", "apoios"}
+OPACIDADE_DIAGRAMA = 0.85
+
+
+def apresentar(valor: float, grandeza: str) -> tuple[float, str]:
+    """Valor interno → (valor, unidade) da tela: tf e tf·m no perfil TQS; deslocamento em cm, como o TQS."""
+    fisica = ve.GRANDEZAS[grandeza][3]
+    if fisica == "comprimento":
+        return valor * 100.0, "cm"
+    u = un.unidade_de_apresentacao(fisica)
+    return un.de_interna(valor, fisica, u), u
+
+
+def _fmt(v: float, casas: int = 2) -> str:
+    v = round(v, casas)
+    return un.formatar_numero(v + 0.0 if v != 0 else 0.0, casas)
+
+
+def tabela_de_cores():
+    """A tabela de cores do VTK com as paradas da legenda do TQS (`ve.PARADAS`)."""
+    from vtkmodules.vtkCommonCore import vtkLookupTable
+    lut = vtkLookupTable()
+    n = 256
+    lut.SetNumberOfTableValues(n)
+    for i in range(n):
+        lut.SetTableValue(i, *ve.cor(i / (n - 1), 0.0, 1.0), 1.0)
+    lut.Build()
+    return lut
+
+
+def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valores: str = "extremos",
+                     texto: int = 11, selecionadas: frozenset[str] = frozenset()) -> dict[str, list]:
+    """Atores VTK dos diagramas (sem Qt): «cheio» (faixas entre o eixo e a linha do diagrama, ou a deformada), «linha»
+    (contorno), «valores» (rótulos com controle de sobreposição), «selecao» (as barras do elemento escolhido) e
+    «legenda» (barra de cores). Uma única malha por camada: é o que mantém a rotação fluida."""
+    from vtkmodules.vtkCommonCore import vtkDoubleArray, vtkPoints, vtkStringArray, vtkIntArray
+    from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
+    from vtkmodules.vtkRenderingCore import vtkActor, vtkActor2D, vtkPolyDataMapper
+    from vtkmodules.vtkRenderingAnnotation import vtkScalarBarActor
+    from vtkmodules.vtkRenderingLabel import vtkLabelPlacementMapper, vtkPointSetToLabelHierarchy
+
+    deformada = cena.grandeza == "D"
+    lo, hi = (apresentar(cena.minimo, cena.grandeza)[0], apresentar(cena.maximo, cena.grandeza)[0])
+    unidade = apresentar(0.0, cena.grandeza)[1]
+    lut = tabela_de_cores()
+    lut.SetTableRange(lo, hi if hi > lo else lo + 1e-9)
+
+    pts, polis, linhas = vtkPoints(), vtkCellArray(), vtkCellArray()
+    esc = vtkDoubleArray()
+    esc.SetName("valor")
+    cores_sinal = vtkDoubleArray()
+    cores_sinal.SetNumberOfComponents(3)
+    cores_sinal.SetName("sinal")
+    rot_pts, rot_txt, rot_pri = vtkPoints(), vtkStringArray(), vtkIntArray()
+    rot_txt.SetName("rotulos")
+    rot_pri.SetName("prioridade")
+    sel_pts, sel_lin = vtkPoints(), vtkCellArray()
+    vmax = max(abs(cena.maximo), abs(cena.minimo)) or 1.0
+
+    def ponto(p, v):
+        i = pts.InsertNextPoint(*p)
+        esc.InsertNextValue(v)
+        cores_sinal.InsertNextTuple3(*(COR_POSITIVO if v >= 0 else COR_NEGATIVO))
+        return i
+
+    for bid, d in cena.diagramas.items():
+        desenho = d.desenho(escala)
+        vals = [apresentar(p.valor, cena.grandeza)[0] for p in d.pontos]
+        topo = [ponto(q, v) for q, v in zip(desenho, vals)]
+        linhas.InsertNextCell(len(topo))
+        for i in topo:
+            linhas.InsertCellPoint(i)
+        if not deformada:
+            base = [ponto(p.base, v) for p, v in zip(d.pontos, vals)]
+            for k in range(len(topo) - 1):
+                polis.InsertNextCell(4)
+                for i in (base[k], base[k + 1], topo[k + 1], topo[k]):
+                    polis.InsertCellPoint(i)
+            for b, t in zip(base, topo):            # as hachuras do diagrama em cada estação, como no TQS
+                linhas.InsertNextCell(2)
+                linhas.InsertCellPoint(b)
+                linhas.InsertCellPoint(t)
+        if bid in selecionadas:
+            a = sel_pts.InsertNextPoint(*d.pontos[0].base)
+            b = sel_pts.InsertNextPoint(*d.pontos[-1].base)
+            sel_lin.InsertNextCell(2)
+            sel_lin.InsertCellPoint(a)
+            sel_lin.InsertCellPoint(b)
+        if valores == "nenhum":
+            continue
+        if valores == "todos":
+            marcas = range(len(d.pontos))
+        else:                                       # máximo e mínimo da barra, se não forem ~0 (os do TQS)
+            i_max = max(range(len(vals)), key=lambda i: vals[i])
+            i_min = min(range(len(vals)), key=lambda i: vals[i])
+            # barras de laje da grelha (muitas): só os picos que passam de 30 % do maior valor, para não cobrir a planta
+            minimo = (0.30 if d.tipo == "laje" else 0.02) * vmax
+            marcas = {i for i in (i_max, i_min) if abs(d.pontos[i].valor) >= minimo}
+        for i in marcas:
+            rot_pts.InsertNextPoint(*desenho[i])
+            rot_txt.InsertNextValue(_fmt(vals[i]))
+            rot_pri.InsertNextValue(int(1000 * abs(d.pontos[i].valor) / vmax))
+
+    saida: dict[str, list] = {}
+    for chave, celulas, tipo in (("cheio", polis, "poli"), ("linha", linhas, "linha")):
+        if celulas.GetNumberOfCells() == 0:
+            continue
+        poly = vtkPolyData()
+        poly.SetPoints(pts)
+        poly.SetPolys(celulas) if tipo == "poli" else poly.SetLines(celulas)
+        mapper = vtkPolyDataMapper()
+        mapper.SetInputData(poly)
+        if colorido or deformada:
+            poly.GetPointData().SetScalars(esc)
+            mapper.SetLookupTable(lut)
+            mapper.SetScalarRange(lut.GetTableRange())
+            mapper.SetColorModeToMapScalars()
+        else:
+            poly.GetPointData().SetScalars(cores_sinal)
+            mapper.SetColorModeToDirectScalars()
+        mapper.ScalarVisibilityOn()
+        a = vtkActor()
+        a.SetMapper(mapper)
+        pr = a.GetProperty()
+        pr.LightingOff()
+        if tipo == "poli":
+            pr.SetOpacity(OPACIDADE_DIAGRAMA)
+        else:
+            pr.SetLineWidth(3.0 if deformada else 1.2)
+        saida[chave] = [a]
+    if sel_lin.GetNumberOfCells():
+        poly = vtkPolyData()
+        poly.SetPoints(sel_pts)
+        poly.SetLines(sel_lin)
+        m = vtkPolyDataMapper()
+        m.SetInputData(poly)
+        a = vtkActor()
+        a.SetMapper(m)
+        a.GetProperty().SetColor(*COR_SELECAO)
+        a.GetProperty().SetLineWidth(5.0)
+        a.GetProperty().LightingOff()
+        saida["selecao"] = [a]
+    if rot_pts.GetNumberOfPoints():
+        poly = vtkPolyData()
+        poly.SetPoints(rot_pts)
+        poly.GetPointData().AddArray(rot_txt)
+        poly.GetPointData().AddArray(rot_pri)
+        hier = vtkPointSetToLabelHierarchy()
+        hier.SetInputData(poly)
+        hier.SetLabelArrayName("rotulos")
+        hier.SetPriorityArrayName("prioridade")
+        tp = hier.GetTextProperty()
+        tp.SetFontSize(int(texto))
+        tp.SetColor(0.93, 0.95, 0.97)
+        tp.SetBold(False)
+        tp.SetShadow(True)
+        mapper = vtkLabelPlacementMapper()               # recusa rótulo que se sobrepõe (o de menor valor sai)
+        mapper.SetInputConnection(hier.GetOutputPort())
+        a = vtkActor2D()
+        a.SetMapper(mapper)
+        a.n_rotulos = rot_pts.GetNumberOfPoints()
+        saida["valores"] = [a]
+    if colorido or deformada:
+        barra = vtkScalarBarActor()
+        barra.SetLookupTable(lut)
+        barra.SetTitle(f"{ve.GRANDEZAS[cena.grandeza][0]} ({unidade})")
+        barra.UnconstrainedFontSizeOn()
+        barra.SetVerticalTitleSeparation(8)
+        barra.SetNumberOfLabels(9)
+        barra.SetLabelFormat("%-#6.2f")
+        barra.SetMaximumWidthInPixels(90)
+        barra.SetMaximumHeightInPixels(360)
+        barra.GetPositionCoordinate().SetCoordinateSystemToNormalizedViewport()
+        barra.GetPositionCoordinate().SetValue(0.90, 0.25)
+        barra.SetWidth(0.08)
+        barra.SetHeight(0.5)
+        for tp in (barra.GetTitleTextProperty(), barra.GetLabelTextProperty()):
+            tp.SetColor(0.93, 0.95, 0.97)
+            tp.SetFontSize(int(texto))
+            tp.SetItalic(False)
+            tp.SetShadow(False)
+        barra.GetTitleTextProperty().SetBold(True)
+        saida["legenda"] = [barra]
+    return saida
+
+
+class VistaEsforcos(VistaAnalitica3D):
+    """A vista analítica sem o rótulo de unidades do modelo (m, kN/m): aqui as unidades estão na legenda e na
+    tabela, na apresentação do projeto, e o aviso de validação fica na barra de seleção."""
+
+    mostrar_solido = False
+
+    def desenhar(self) -> None:
+        """Com o modelo 3D desligado, nenhum lote do sólido aparece (nem o das repetições do pavimento tipo, que a
+        visibilidade por elemento não alcança)."""
+        super().desenhar()
+        for lote in self.renderer.lotes.values():
+            if self.mostrar_solido:
+                self.renderer._aplicar_estado(lote)      # volta à visibilidade do modo (pavimento isolado ou todos)
+                continue
+            for a in (getattr(lote, "solido", None), getattr(lote, "linhas", None)):
+                if a is not None:
+                    a.SetVisibility(False)
+
+    def redesenhar_analitico(self) -> None:
+        super().redesenhar_analitico()
+        if self._rotulo is not None:
+            self.renderer.ren.RemoveActor(self._rotulo)
+            self._rotulo = None
+            self.desenhar()
+
+
+def resolver_modelo(projeto, edificio, chave: str):
+    """(snapshot, resultados, combinações, avisos) do modelo: pórtico (chave "") ou grelha do pavimento."""
+    if not chave:
+        from estructo.aplicacoes.pilares_do_modelo import portico_resolvido
+        return portico_resolvido(projeto, edificio, "visualizador")
+    from estructo.vigas import processamento as pr
+    pav_id, nivel = va.chave_da_grelha(chave)
+    if nivel:
+        snap = va.gerar_modelo(projeto, edificio, chave)
+        from estructo.analitico import combinacoes as cm
+        coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
+        combs, av = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio))
+        return snap, cm.resolver_casos(snap), list(combs), list(av)
+    p = pr.resolver_grelha(projeto, edificio, pav_id)
+    return p.snapshot, p.resultados, p.combinacoes, list(p.avisos)
+
+
+class VisualizadorEsforcos(QWidget):
+    """Janela do visualizador de esforços e deslocamentos (pórtico e grelhas), nas quatro regiões do TQS."""
+    fechada = Signal(object)
+
+    def __init__(self, projeto, edificio, modelo: str = "", resultado: str = "My", resolver=None,
+                 em_segundo_plano: bool = True, parent=None) -> None:
+        super().__init__(parent, Qt.WindowType.Window)
+        self.setObjectName("visualizadorEsforcos")
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self.projeto, self.edificio = projeto, edificio
+        self._resolver = resolver or resolver_modelo
+        self._segundo_plano = em_segundo_plano
+        self.setWindowTitle(f"Estructo • Visualizador de esforços e deslocamentos • {edificio.nome}")
+        self._cache: dict[str, tuple] = {}
+        self._atores: dict[str, list] = {}
+        self.dados = None                       # (snap, resultados, combinações, avisos)
+        self.cena: ve.Cena3D | None = None
+        self.selecionado = ""
+        self.colorido = True
+        self.modo_valores = "extremos"
+        self.tipos = {"pilar", "viga", "laje"}
+
+        # --- região 2: barra de seleção (menu superior + acesso rápido)
+        barra = QFrame()
+        barra.setObjectName("barraSelecaoEsforcos")
+        barra.setFrameShape(QFrame.Shape.StyledPanel)
+        linhas = QVBoxLayout(barra)
+        linhas.setContentsMargins(6, 4, 6, 4)
+        linhas.setSpacing(4)
+        menu_sup = QHBoxLayout()
+        self.botao_selecionar = self._botao_menu("Selecionar", self._menu_selecionar())
+        self.botao_visualizar = self._botao_menu("Visualizar", self._menu_visualizar())
+        menu_sup.addWidget(self.botao_selecionar)
+        menu_sup.addWidget(self.botao_visualizar)
+        menu_sup.addStretch(1)
+        self.aviso = QLabel(ve.AVISO)
+        self.aviso.setObjectName("avisoEsforcos")
+        self.aviso.setStyleSheet(f"background: {CORES.ambar}; color: #1A1A1A; padding: 2px 8px; border-radius: 3px;")
+        menu_sup.addWidget(self.aviso)
+        linhas.addLayout(menu_sup)
+
+        rapido = QHBoxLayout()
+        self.modelo = QComboBox()
+        self.modelo.setObjectName("modeloEsforcos")
+        for rotulo, chave in va.modelos_do_edificio(edificio):
+            self.modelo.addItem(rotulo, chave)
+        self.combinacao = QComboBox()
+        self.combinacao.setObjectName("combinacaoEsforcos")
+        self.combinacao.setMinimumWidth(240)
+        self.piso_inicial, self.piso_final = QComboBox(), QComboBox()
+        self.piso_inicial.setObjectName("pisoInicialEsforcos")
+        self.piso_final.setObjectName("pisoFinalEsforcos")
+        for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
+            for c in (self.piso_inicial, self.piso_final):
+                c.addItem(pav.nome, float(pav.cota))
+        self.piso_final.setCurrentIndex(self.piso_final.count() - 1)
+        self.resultado = QComboBox()
+        self.resultado.setObjectName("resultadoEsforcos")
+        for rotulo, chave in RESULTADOS:
+            self.resultado.addItem(rotulo, chave)
+        for rotulo, w in (("Modelo", self.modelo), ("Caso ou combinação", self.combinacao),
+                          ("Piso inicial", self.piso_inicial), ("Piso final", self.piso_final),
+                          ("Resultado", self.resultado)):
+            rapido.addWidget(QLabel(rotulo))
+            rapido.addWidget(w)
+        rapido.addStretch(1)
+        linhas.addLayout(rapido)
+
+        # --- regiões 3 e 4: árvore e dados do elemento
+        self.arvore = QTreeWidget()
+        self.arvore.setObjectName("arvoreEsforcos")
+        self.arvore.setHeaderLabel("Edifício")
+        dados = QWidget()
+        dl = QVBoxLayout(dados)
+        dl.setContentsMargins(4, 4, 4, 4)
+        self.titulo_dados = QLabel("Dados do elemento: clique numa barra ou na árvore")
+        self.titulo_dados.setObjectName("tituloDadosEsforcos")
+        self.titulo_dados.setWordWrap(True)
+        self.titulo_dados.setStyleSheet("font-weight: 600;")
+        self.tabela = QTableWidget(0, 0)
+        self.tabela.setObjectName("tabelaEsforcos")
+        self.tabela.verticalHeader().setVisible(False)
+        self.tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        dl.addWidget(self.titulo_dados)
+        dl.addWidget(self.tabela, 1)
+        esquerda = QSplitter(Qt.Orientation.Vertical)
+        esquerda.addWidget(self.arvore)
+        esquerda.addWidget(dados)
+        esquerda.setSizes([420, 380])
+
+        # --- região 1: área gráfica
+        self.vista = VistaEsforcos(None, True)
+        self.vista.opcoes.camadas = set(CAMADAS_PADRAO)
+        self.vista.opcoes.nomes = set()
+        self.vista.barraClicada.connect(lambda el, _b: self.escolher(el))
+
+        divisao = QSplitter(Qt.Orientation.Horizontal)
+        divisao.addWidget(esquerda)
+        divisao.addWidget(self.vista)
+        divisao.setStretchFactor(1, 1)
+        divisao.setSizes([300, 1200])
+        col = QVBoxLayout(self)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(0)
+        col.addWidget(barra)
+        col.addWidget(divisao, 1)
+
+        self.vista.carregar(edificio, None, modo="edificio")
+        self.vista.cena.definir_solido("desligado")
+        self.vista.nomes_elementos = self._nomes()
+        i = self.modelo.findData(modelo)
+        self.modelo.setCurrentIndex(max(0, i))
+        self.resultado.setCurrentIndex(max(0, self.resultado.findData(resultado)))
+        self.modelo.currentIndexChanged.connect(lambda _i: self.carregar())
+        self.combinacao.currentIndexChanged.connect(lambda _i: self.redesenhar())
+        self.resultado.currentIndexChanged.connect(lambda _i: self._resultado_mudou())
+        for c in (self.piso_inicial, self.piso_final):
+            c.currentIndexChanged.connect(lambda _i: self.redesenhar())
+        self.arvore.itemClicked.connect(lambda it, _c: self.escolher(it.data(0, Qt.ItemDataRole.UserRole) or ""))
+        self.resize(1600, 900)
+        self.carregar()
+
+    # --- menus da barra de seleção --------------------------------------------------------------------------------
+    @staticmethod
+    def _botao_menu(texto: str, menu: QMenu) -> QToolButton:
+        b = QToolButton()
+        b.setText(texto)
+        b.setObjectName(f"menu{texto}")
+        b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        b.setMenu(menu)
+        return b
+
+    def _deslizante_no_menu(self, menu: QMenu, rotulo: str, minimo: int, maximo: int, valor: int, ao_mudar):
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(24, 2, 8, 2)
+        h.addWidget(QLabel(rotulo))
+        s = QSlider(Qt.Orientation.Horizontal)
+        s.setRange(minimo, maximo)
+        s.setValue(valor)
+        s.setMinimumWidth(140)
+        s.valueChanged.connect(lambda _v: ao_mudar())
+        h.addWidget(s)
+        acao = QWidgetAction(menu)
+        acao.setDefaultWidget(w)
+        menu.addAction(acao)
+        return s
+
+    def _menu_selecionar(self) -> QMenu:
+        m = QMenu(self)
+        m.setObjectName("menuSelecionarEsforcos")
+        sub = m.addMenu("Resultado")
+        self.acoes_resultado = QActionGroup(self)
+        for rotulo, chave in RESULTADOS:
+            a = QAction(rotulo, self, checkable=True)
+            a.setData(chave)
+            a.triggered.connect(lambda _c=False, k=chave: self.resultado.setCurrentIndex(self.resultado.findData(k)))
+            self.acoes_resultado.addAction(a)
+            sub.addAction(a)
+        sub = m.addMenu("Elementos")
+        self.acoes_tipos: dict[str, QAction] = {}
+        for chave, rotulo in (("pilar", "Pilares"), ("viga", "Vigas"), ("laje", "Lajes")):
+            a = QAction(rotulo, self, checkable=True, checked=True)
+            a.toggled.connect(lambda _v: self._tipos_mudaram())
+            sub.addAction(a)
+            self.acoes_tipos[chave] = a
+        m.addSeparator()
+        self.acao_gradiente = QAction("Gradiente de cores", self, checkable=True, checked=True)
+        self.acao_gradiente.setObjectName("gradienteEsforcos")
+        self.acao_gradiente.setToolTip("Diagramas na escala de cores da legenda; desligado: positivo vermelho e "
+                                       "negativo azul")
+        self.acao_gradiente.toggled.connect(self._gradiente_mudou)
+        m.addAction(self.acao_gradiente)
+        sub = m.addMenu("Texto")
+        self.acoes_valores = QActionGroup(self)
+        for rotulo, chave in VALORES:
+            a = QAction(rotulo, self, checkable=True, checked=chave == "extremos")
+            a.triggered.connect(lambda _c=False, k=chave: self._valores_mudaram(k))
+            self.acoes_valores.addAction(a)
+            sub.addAction(a)
+        self.texto = self._deslizante_no_menu(sub, "Tamanho", 8, 20, 11, self._desenhar_diagramas)
+        sub = m.addMenu("Diagramas")
+        self.zoom = self._deslizante_no_menu(sub, "Zoom dos diagramas", 10, 500, 100, self._desenhar_diagramas)
+        self.zoom.setObjectName("zoomDiagramas")
+        self.discretizacao = self._deslizante_no_menu(sub, "Discretização", 1, 20, 4, self.redesenhar)
+        self.discretizacao.setObjectName("discretizacaoDiagramas")
+        return m
+
+    def _menu_visualizar(self) -> QMenu:
+        m = QMenu(self)
+        m.setObjectName("menuVisualizarEsforcos")
+        sub = m.addMenu("Modelo")
+        self.acoes_camadas: dict[str, QAction] = {}
+        for chave, rotulo in (("nos", "Nós"), ("apoios", "Vínculos"), ("cargas", "Cargas do caso"),
+                              ("rigido", "Trechos rígidos"), ("diafragma", "Diafragma")):
+            a = QAction(rotulo, self, checkable=True, checked=chave in CAMADAS_PADRAO)
+            a.toggled.connect(lambda _v: self._camadas_mudaram())
+            sub.addAction(a)
+            self.acoes_camadas[chave] = a
+        sub = m.addMenu("Nomes nas barras")
+        self.acoes_nomes: dict[str, QAction] = {}
+        for chave, rotulo in (("pilar", "Pilares"), ("viga", "Vigas"), ("laje", "Lajes")):
+            a = QAction(rotulo, self, checkable=True)
+            a.toggled.connect(lambda _v: self._nomes_mudaram())
+            sub.addAction(a)
+            self.acoes_nomes[chave] = a
+        sub = m.addMenu("3D")
+        self.acao_solido = QAction("Modelo 3D", self, checkable=True)
+        self.acao_solido.setObjectName("modelo3DEsforcos")
+        self.acao_solido.toggled.connect(lambda _v: self._solido_mudou())
+        sub.addAction(self.acao_solido)
+        self.transparencia = self._deslizante_no_menu(sub, "Transparência", 5, 95, 85, self._solido_mudou)
+        self.acao_fundo = QAction("Fundo escuro", self, checkable=True, checked=True)
+        self.acao_fundo.toggled.connect(lambda v: self.vista.definir_fundo_escuro(v))
+        m.addAction(self.acao_fundo)
+        sub = m.addMenu("Isolamento")
+        a = QAction("Ocultar o elemento escolhido", self)
+        a.triggered.connect(self.ocultar_selecionado)
+        sub.addAction(a)
+        a = QAction("Mostrar todos", self)
+        a.triggered.connect(self.mostrar_todos)
+        sub.addAction(a)
+        sub = m.addMenu("Utilitários")
+        a = QAction("Medir distância", self)
+        a.triggered.connect(lambda: self.vista.definir_modo_medicao(next(iter(self.vista.modos_medicao), None)))
+        sub.addAction(a)
+        return m
+
+    # --- dados ------------------------------------------------------------------------------------------------------
+    def _nomes(self) -> dict[str, str]:
+        nomes = {p.id: p.nome for p in self.edificio.pilares}
+        for pav in self.edificio.pavimentos:
+            nomes.update({v.id: v.nome for v in pav.vigas})
+            nomes.update({x.id: x.nome for x in pav.lajes})
+        return nomes
+
+    def _calcular(self, chave: str):
+        funcao = lambda: self._resolver(self.projeto, self.edificio, chave)     # noqa: E731
+        if not self._segundo_plano:
+            return funcao()
+        from estructo_ui.janelas.em_segundo_plano import executar
+        texto = "Resolvendo o pórtico espacial" if not chave else "Resolvendo a grelha do pavimento"
+        return executar(funcao, texto, self)
+
+    def carregar(self) -> None:
+        chave = self.modelo.currentData() or ""
+        if chave not in self._cache:
+            self._cache[chave] = self._calcular(chave)
+        self.dados = self._cache[chave]
+        snap, _res, combs, _av = self.dados
+        self.combinacao.blockSignals(True)
+        self.combinacao.clear()
+        self._envoltorias = vg.envoltorias(combs)
+        for i, e in enumerate(self._envoltorias):
+            self.combinacao.addItem(e.nome, ("env", i))
+        for c in combs:
+            self.combinacao.addItem(f"{c.nome} ({c.finalidade})", ("comb", c.nome))
+        for c in snap.casos:
+            self.combinacao.addItem(f"Caso {c.id}", ("caso", c.id))
+        self.combinacao.setCurrentIndex(0)
+        self.combinacao.blockSignals(False)
+        pav = va.chave_da_grelha(chave)[0] if chave else None
+        for c in (self.piso_inicial, self.piso_final):          # grelha: um pavimento só
+            c.setEnabled(not pav)
+        self.vista.cena.definir_modo("isolado" if pav else "edificio", pav)
+        self._solido_mudou()                      # o modo refaz a cena: o sólido volta ao que o menu diz
+        self.vista.opcoes.ocultos = set()
+        self.vista.mostrar(va.montar([snap], caso=self._caso_das_cargas(), eixos=False))
+        self._arvore()
+        self.redesenhar()
+        self.vista.vista_padrao("iso")            # grelha também em perspectiva: os diagramas ficam em pé, como no TQS
+        if pav:
+            p = next((x for x in self.edificio.pavimentos if x.id == pav), None)
+            ids = [e.id for e in (*p.vigas, *p.lajes)] if p else []
+            if ids:
+                self.vista.enquadrar(ids)
+
+    def _caso_das_cargas(self):
+        dados = self.combinacao.currentData()
+        if dados and dados[0] == "caso":
+            return dados[1]
+        snap = self.dados[0] if self.dados else None
+        return snap.casos[0].id if snap and snap.casos else None
+
+    def _combinacao(self):
+        tipo, nome = self.combinacao.currentData()
+        if tipo == "env":
+            return self._envoltorias[nome]
+        if tipo == "comb":
+            return next(c for c in self.dados[2] if c.nome == nome)
+        return vg.combinacao_do_caso(nome)
+
+    def _arvore(self) -> None:
+        self.arvore.clear()
+        snap = self.dados[0]
+        com_barra = {o.elemento_id for b in snap.barras for o in b.origem if o.papel == "barra"}
+        raiz = QTreeWidgetItem([self.edificio.nome])
+        self.arvore.addTopLevelItem(raiz)
+        pilares = [p for p in self.edificio.pilares if p.id in com_barra]
+        if pilares:
+            g = QTreeWidgetItem([f"Pilares ({len(pilares)})"])
+            raiz.addChild(g)
+            for p in sorted(pilares, key=lambda x: x.nome):
+                it = QTreeWidgetItem([p.nome])
+                it.setData(0, Qt.ItemDataRole.UserRole, p.id)
+                g.addChild(it)
+        for pav in sorted(self.edificio.pavimentos, key=lambda p: -p.cota):
+            vigas = [v for v in pav.vigas if v.id in com_barra]
+            lajes = [x for x in pav.lajes if x.id in com_barra]
+            if not (vigas or lajes):
+                continue
+            gp = QTreeWidgetItem([pav.nome])
+            raiz.addChild(gp)
+            for rotulo, lista in (("Vigas", vigas), ("Lajes", lajes)):
+                if not lista:
+                    continue
+                g = QTreeWidgetItem([f"{rotulo} ({len(lista)})"])
+                gp.addChild(g)
+                for e in sorted(lista, key=lambda x: x.nome):
+                    it = QTreeWidgetItem([e.nome])
+                    it.setData(0, Qt.ItemDataRole.UserRole, e.id)
+                    g.addChild(it)
+        raiz.setExpanded(True)
+
+    def _barras_visiveis(self) -> set[str] | None:
+        if not self.piso_inicial.isEnabled():
+            return None
+        snap = self.dados[0]
+        return ve.barras_entre_pavimentos(snap, self.piso_inicial.currentData(), self.piso_final.currentData())
+
+    def redesenhar(self) -> None:
+        if self.dados is None or self.combinacao.currentData() is None:
+            return
+        snap, res, _c, _a = self.dados
+        grandeza = self.resultado.currentData()
+        barras = self._barras_visiveis()
+        ocultas = {b.id for b in snap.barras for o in b.origem if o.elemento_id in self.vista.opcoes.ocultos}
+        if ocultas:
+            barras = (barras if barras is not None else {b.id for b in snap.barras}) - ocultas
+        self.cena = ve.cena(snap, res, self._combinacao(), grandeza, divisoes=self.discretizacao.value(),
+                            tipos=tuple(self.tipos), barras=barras)
+        for a in self.acoes_resultado.actions():
+            a.setChecked(a.data() == grandeza)
+        self._desenhar_diagramas()
+        if self.selecionado:
+            self.escolher(self.selecionado)
+
+    def escala(self) -> float:
+        if self.cena is None:
+            return 1.0
+        snap = self.dados[0]
+        xs = [(n.x, n.y, n.z) for n in snap.nos] or [(0.0, 0.0, 0.0)]
+        diag = math.dist(tuple(min(p[k] for p in xs) for k in range(3)), tuple(max(p[k] for p in xs) for k in range(3)))
+        grelha = not self.piso_inicial.isEnabled()
+        fracao = 0.10 if self.cena.grandeza == "D" else (0.08 if grelha else 0.04)
+        return self.cena.escala_automatica(max(diag, 1.0), fracao) * self.zoom.value() / 100.0
+
+    def _desenhar_diagramas(self) -> None:
+        ren = self.vista.renderer.ren
+        for lista in self._atores.values():
+            for a in lista:
+                ren.RemoveViewProp(a)
+        self._atores = {}
+        if self.cena is not None:
+            sel = frozenset(b for b, d in self.cena.diagramas.items() if d.elemento_id == self.selecionado)
+            self._atores = atores_diagramas(self.cena, self.escala(), self.colorido, self.modo_valores,
+                                            self.texto.value(), sel)
+            for lista in self._atores.values():
+                for a in lista:
+                    ren.AddViewProp(a)
+        self.vista.desenhar()
+
+    # --- controles --------------------------------------------------------------------------------------------------
+    def _resultado_mudou(self) -> None:
+        self.redesenhar()
+
+    def _tipos_mudaram(self) -> None:
+        self.tipos = {k for k, a in self.acoes_tipos.items() if a.isChecked()}
+        self.redesenhar()
+
+    def _gradiente_mudou(self, ligado: bool) -> None:
+        self.colorido = bool(ligado)
+        self._desenhar_diagramas()
+
+    def _valores_mudaram(self, modo: str) -> None:
+        self.modo_valores = modo
+        self._desenhar_diagramas()
+
+    def _camadas_mudaram(self) -> None:
+        base = {"laje", "viga", "pilar"}
+        self.vista.opcoes.camadas = base | {k for k, a in self.acoes_camadas.items() if a.isChecked()}
+        self.vista.redesenhar_analitico()
+
+    def _nomes_mudaram(self) -> None:
+        self.vista.opcoes.nomes = {k for k, a in self.acoes_nomes.items() if a.isChecked()}
+        self.vista.redesenhar_analitico()
+
+    def _solido_mudou(self) -> None:
+        self.vista.mostrar_solido = self.acao_solido.isChecked()
+        modo = "transparente" if self.vista.mostrar_solido else "desligado"
+        self.vista.cena.definir_solido(modo, 1.0 - self.transparencia.value() / 100.0)
+        self.vista.desenhar()
+
+    def ocultar_selecionado(self) -> None:
+        if self.selecionado:
+            self.vista.opcoes.ocultos.add(self.selecionado)
+            self.selecionado = ""
+            self.vista.redesenhar_analitico()
+            self.redesenhar()
+
+    def mostrar_todos(self) -> None:
+        self.vista.opcoes.ocultos = set()
+        self.vista.redesenhar_analitico()
+        self.redesenhar()
+
+    # --- região 4: dados do elemento --------------------------------------------------------------------------------
+    def escolher(self, elemento_id: str) -> None:
+        mudou = elemento_id != self.selecionado
+        self.selecionado = elemento_id
+        if mudou:
+            self._desenhar_diagramas()
+        if not elemento_id or self.dados is None:
+            self.titulo_dados.setText("Dados do elemento: clique numa barra ou na árvore")
+            self.tabela.setRowCount(0)
+            return
+        snap, res, _c, _a = self.dados
+        barras = vg.barras_do_elemento(snap, elemento_id)
+        nome = self._nomes().get(elemento_id, elemento_id)
+        c = self._combinacao()
+        self.titulo_dados.setText(f"{nome} • {c.nome} • {len(barras)} barra(s)")
+        chaves = [k for k in ve.GRANDEZAS if k != "D"]
+        cenas = {k: ve.cena(snap, res, c, k, divisoes=self.discretizacao.value(), barras=set(barras)) for k in chaves}
+        cab = ["Trecho", "s (m)"] + [f"{k} ({apresentar(0.0, k)[1]})" for k in chaves]
+        self.tabela.setColumnCount(len(cab))
+        self.tabela.setHorizontalHeaderLabels(cab)
+        linhas, s0, n = [], 0.0, 0
+        for bid in barras:
+            d0 = cenas[chaves[0]].diagramas.get(bid)
+            if d0 is None:
+                continue
+            n += 1
+            for i, p in enumerate(d0.pontos):
+                linhas.append([str(n), _fmt(s0 + p.t)] + [_fmt(apresentar(cenas[k].diagramas[bid].pontos[i].valor,
+                                                                           k)[0]) for k in chaves])
+            s0 += max(p.t for p in d0.pontos)
+        self.tabela.setRowCount(len(linhas))
+        for r, linha in enumerate(linhas):
+            for col, txt in enumerate(linha):
+                it = QTableWidgetItem(txt)
+                it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                self.tabela.setItem(r, col, it)
+
+    def closeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        self.vista.fechar()
+        self.fechada.emit(self)
+        super().closeEvent(evento)

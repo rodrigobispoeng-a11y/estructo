@@ -4377,6 +4377,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("documentacao.memorial", self.abrir_memorial)
         r.definir_acao("documentacao.criterios_pranchas", self.editar_criterios_pranchas)   # D.2O.3
         r.definir_acao("documentacao.nomenclatura_folhas", self.editar_nomenclatura_folhas)   # 25/11/2026
+        r.definir_acao("documentacao.estilo_perspectivas", self.editar_estilo_perspectivas)   # G.10
         r.definir_acao("documentacao.gerar_detalhamento", self.gerar_detalhamento)            # 25/11/2026
         r.definir_acao("ferramentas.compactar", lambda: self.compactar_modelo())      # FER-01 (H.5)
         r.definir_acao("ferramentas.restaurar", lambda: self.restaurar_modelo())

@@ -65,7 +65,10 @@ def papel(formato: str, criterios=None, conteudo: str = "") -> Papel:
     carimbo = (moldura[2] - ls, moldura[1], moldura[2], moldura[1] + hs)
     acima = (moldura[0], carimbo[3], moldura[2], moldura[3])
     esquerda = (moldura[0], moldura[1], carimbo[0], moldura[3])
-    return Papel(formato, w, h, moldura, carimbo, (acima, esquerda), _reservas(moldura, carimbo, c, e_armadura(conteudo)))
+    reservas = _reservas(moldura, carimbo, c, e_armadura(conteudo))
+    if conteudo == "Perspectivas":       # G.10: a folha das perspectivas não tem corte nem detalhes típicos no pé
+        reservas = {k: r for k, r in reservas.items() if k == "notas"}
+    return Papel(formato, w, h, moldura, carimbo, (acima, esquerda), reservas)
 
 
 def tamanho_do_carimbo(c, moldura=None) -> tuple[float, float]:
@@ -665,8 +668,9 @@ def conflitos_da_posicao(edificio, folha, vista_id: str, posicao, criterios=None
         saida.append("fora da prancha")
     if _cruza(r, p.carimbo):
         saida.append("sobre o carimbo")
+    nota = (getattr(doc, "aplicacao", None) or {}).get("tipo") == "perspectiva_nota"   # G.10: a NOTA é das notas
     for k, area in (p.reservas or {}).items():
-        if _cruza(r, area) and not (tipico and k == "detalhes_tipicos"):
+        if _cruza(r, area) and not (tipico and k == "detalhes_tipicos") and not (nota and k == "notas"):
             saida.append(f"sobre a área de {NOMES_RESERVAS[k]}")
     relacao = caixa_da_relacao(edificio, folha, criterios)
     if relacao is not None and _cruza(r, relacao):

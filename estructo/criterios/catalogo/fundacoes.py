@@ -15,6 +15,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("blocos_folga_borda", "Blocos: folga do eixo da estaca à borda além de D/2",
                       "Blocos sobre estacas", 0.15, 0.0, 1.0, "comprimento",
                       "FundaCalc/Nokkentved (distância à borda); D-242", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_embutimento_min", "Blocos: embutimento mínimo da cabeça da estaca no bloco, para aviso",
+                      "Blocos sobre estacas", 0.05, 0.0, 0.30, "comprimento",
+                      "pranchas do escritório (D-249); decisão do Eng. Rodrigo, 27/11/2026 (D-653)", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_altura_min", "Blocos: altura mínima do bloco, para aviso", "Blocos sobre estacas",
+                      0.40, 0.20, 2.0, "comprimento", "D-245 (menor altura do lançamento); D-653", _B_ESC, _BLOCOS),
     DefinicaoCriterio("blocos_eficiencia_grupo", "Blocos: verificar o grupo pela eficiência de Converse-Labarre",
                       "Blocos sobre estacas", True, 0.0, 0.0, "adimensional",
                       "Converse-Labarre (FundaCalc); decisão D-242", _B_ESC, _BLOCOS, tipo="sim/não"),
@@ -94,7 +99,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
 ELEMENTOS: dict[str, tuple[str, ...]] = {
-    **{k: ("Fundações",) for k in ("blocos_espacamento_min_d", "blocos_folga_borda", "blocos_eficiencia_grupo",
+    **{k: ("Fundações",) for k in ("blocos_espacamento_min_d", "blocos_folga_borda", "blocos_embutimento_min",
+                                   "blocos_altura_min", "blocos_eficiencia_grupo",
                                    "blocos_fator_horizontal", "blocos_beta_bielas", "blocos_tg_min", "blocos_tg_altura",
                                    "blocos_fracao_distribuicao", "blocos_consumo_cimento", "blocos_wk_pele",
                                    "blocos_phi_pele", "blocos_phi_tirante", "blocos_phi_d_linha",

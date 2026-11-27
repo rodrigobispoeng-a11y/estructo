@@ -50,7 +50,8 @@ def calcular_bloco(bloco: Bloco, combinacoes: list[Combinacao], criterios=None,
     crit = parametros() if criterios is None else criterios
     solucao = crit.solucao_trelica if solucao is None else solucao
     extra = dict(tg_min=crit.tg_min, momento_nao_absorvido=crit.momento_nao_absorvido,
-                 grupo=gt.efeito_grupo(bloco, crit.espacamento_min_d, crit.folga_borda) if bloco.estacas else None)
+                 grupo=gt.efeito_grupo(bloco, crit.espacamento_min_d, crit.folga_borda, crit.embutimento_min,
+                                       crit.altura_min) if bloco.estacas else None)
     # RuntimeError: iteração sem convergir nas reações (estacas sem tração) ou na treliça; vira recusa com o motivo,
     # para um bloco não derrubar o processamento inteiro
     try:

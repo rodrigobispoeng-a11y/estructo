@@ -8,4 +8,5 @@ O que mudou:
 Testes (`tests/test_blocos_geometria_minima.py`): sem aviso no bloco padrão; embutimento de 3 cm e altura de 0,35 m
 avisam; os limites mudam pelo parâmetro; os avisos vão para BLO-13, não para os erros.
 
-Pendências: levar os dois valores aos critérios de Fundações depois que o #635 mesclar; D-653 aberta.
+Critérios de Fundações `blocos_embutimento_min` (0,05 m) e `blocos_altura_min` (0,40 m), pela decisão do Eng. Rodrigo
+na D-653 (27/11/2026); o cálculo do bloco usa os valores efetivos.

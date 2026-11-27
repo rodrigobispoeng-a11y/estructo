@@ -37,3 +37,18 @@ def test_vai_para_os_avisos_e_nao_para_os_erros_da_central():
     g = gt.efeito_grupo(replace(bloco_quatro(), embutimento=0.0, altura=0.30))
     erros, avisos = central._geometria(SimpleNamespace(grupo=g))
     assert not erros and sum("D-653" in a for a in avisos) == 2
+
+
+def test_limites_pelos_criterios_de_fundacoes():
+    """Decisão do Eng. Rodrigo (27/11/2026, D-653): 5 cm de embutimento, configurável nos critérios de Fundações; a
+    altura mínima também. O cálculo do bloco usa os valores efetivos."""
+    from estructo import criterios as cr
+    from estructo.fundacoes.blocos.calculo import calcular_bloco
+    from estructo.fundacoes.blocos.criterios import parametros
+    from estructo.modelo import Criterio
+    assert (parametros().embutimento_min, parametros().altura_min) == (0.05, 0.40)
+    assert "Fundações" in cr.POR_CHAVE["blocos_embutimento_min"].elementos
+    crit = parametros([Criterio("blocos_embutimento_min", 0.10)])
+    assert crit.embutimento_min == 0.10
+    r = calcular_bloco(bloco_quatro(), [], crit)                 # embutimento 5 cm < 10 cm do critério
+    assert any("embutimento" in a and "10 cm" in a for a in r.grupo.avisos)

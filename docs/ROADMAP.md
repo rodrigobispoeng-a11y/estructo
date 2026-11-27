@@ -1374,6 +1374,8 @@ Dúvidas D-200 a D-219.
   a ligação à Central e à armação adotada fica com a do fendilhamento (Q.6d)
 - [x] Q.6f Geometria mínima (E13): embutimento mínimo da estaca e altura mínima do bloco como avisos BLO-13
   (D-653: 5 cm e 0,40 m, critérios `blocos_embutimento_min` e `blocos_altura_min`)
+- [x] Q.6g Fendilhamento sob o pilar conferido com a pele (D-652 «conferir primeiro», hipóteses da D-654) em toda
+  combinação ELU do bloco com vários pilares, mesmo sem treliça; Central BLO-20 com os estribos horizontais que faltam
 - [x] Q.6e2 Fissuração na Central com a armação adotada: combinações frequentes da análise no bloco, barras da faixa
   (ou da malha uniforme), wk,lim da Tabela 13.4 pela CAA do edifício, BLO-21
 - [ ] Q.6 Verificações complementares restantes: G4 (D-201), arranque do pilar, fendilhamento,
@@ -1951,6 +1953,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     TQS (LDF, importador do K.7b), passa os dois edifícios pelo pacote de ida e compara plantas, pilares (centro e seção),
     vigas (b, h, DFS, eixo, carga linear) e lajes (espessura, rebaixo, contorno, cargas), 1 mm (item 1); translação
     comum da planta descontada e informada (D-680)
+  - [x] T.11e (27/11) Montagem automática na V26 (pedido do Eng. Rodrigo: «para a V26», «o mais fácil possível,
+    utilizando um modelo padrão»): `tools/tqs_ponte/montar_no_tqs.py`, roda no Python do TQS; ensaio por padrão,
+    `--gravar` cria o edifício NOVO a partir do modelo padrão (`MODELO-PADRÃO-ESTRUCTO`) e lança plantas, pilares,
+    vigas, lajes e cargas; vai junto na pasta do «Enviar ao TQS» (D-681). Falta a primeira rodada na V26
   - [ ] T.11d2 Processar no TQS e fechar o ciclo com «Comparar resultados» no edifício montado; o lote automático
     (`TQS.EXE -CMD:`, grava `GERENCIADOR.DAT` na pasta do edifício) só com a liberação do Eng. Rodrigo
 - [ ] T.12 Ponte de RESULTADOS com o TQS (pedido do Eng. Rodrigo em 26/11/2026: «facilitar as análises dos resultados»):

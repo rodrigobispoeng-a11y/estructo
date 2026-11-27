@@ -1,0 +1,136 @@
+"""T.11e: script de montagem no TQS V26 (`tools/tqs_ponte/montar_no_tqs.py`).
+
+Sem o pacote `TQS`: o plano é puro e a execução é conferida com módulos falsos que registram as chamadas. Oráculos à
+mão sobre o edifício de `test_tqs_ida.edificio_exemplo` (unidades do Modelador, cm e tf):
+- P1 tem lance 20 × 40 no Tipo e 20 × 30 na Cobertura, inserido pelo canto 1 em (100; 200): centros (110; 220) e
+  (110; 215). Dois lançamentos: Fundação–Tipo (a planta de nascimento entra no primeiro trecho) e Cobertura.
+- P2 circular Ø30 em (500; 0), Fundação–Tipo.
+- V1 no Tipo: eixo (0; −7) → (500; −7), 14/50, G 1 tf/m. L1: ponto (100; 200), 12 cm, G 2 + 0,5 (Paredes,
+  permanente) = 2,5 tf/m², Q 1,5 tf/m². Carga C1: FZ 10 tf permanente em (300; 300).
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from estructo.tqs import ida
+from tests.test_tqs_ida import edificio_exemplo
+
+RAIZ = Path(__file__).resolve().parents[1]
+_spec = importlib.util.spec_from_file_location("montar_no_tqs", RAIZ / "tools" / "tqs_ponte" / "montar_no_tqs.py")
+mt = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(mt)
+
+
+def _plano():
+    return mt.plano(ida.pacote(edificio_exemplo()))
+
+
+def test_numero_e_titulo():
+    assert mt.numero_e_titulo("P12", "P") == (12, "")
+    assert mt.numero_e_titulo("p3", "P") == (3, "")
+    assert mt.numero_e_titulo("P12A", "P") == (0, "P12A")
+    assert mt.numero_e_titulo("VB1", "V") == (0, "VB1")
+
+
+def test_plantas_e_pilares_em_trechos_de_mesma_secao():
+    ops, _ = _plano()
+    assert [op[1:5] for op in ops if op[0] == "planta"] == [
+        ("Fundação", 0.0, 1, 1), ("Tipo", 3.0, 7, 2), ("Cobertura", 2.8, 8, 1)]
+    pilares = [op for op in ops if op[0] == "pilar"]
+    assert [(op[2], op[5], op[6], op[7], op[10], op[11]) for op in pilares] == [
+        ("P1", "R", 20.0, 40.0, "Fundação", "Tipo"), ("P1", "R", 20.0, 30.0, "Cobertura", "Cobertura"),
+        ("P2", "C", 30.0, 30.0, "Fundação", "Tipo")]
+    assert pilares[0][9] == pytest.approx((110.0, 220.0)) and pilares[1][9] == pytest.approx((110.0, 215.0))
+    assert pilares[0][1] == "Fundação" and pilares[0][3] == 1           # lançado na 1ª planta do trecho, número 1
+
+
+def test_viga_laje_e_cargas_no_caso_1():
+    ops, _ = _plano()
+    viga = next(op for op in ops if op[0] == "viga")
+    assert viga[1:3] == ("Tipo", "V1") and viga[5] == (pytest.approx((0.0, -7.0)), pytest.approx((500.0, -7.0)))
+    assert viga[6:] == (14.0, 50.0, 0.0, pytest.approx(1.0), 0.0)
+    laje = next(op for op in ops if op[0] == "laje")
+    assert laje[5] == pytest.approx((100.0, 200.0)) and laje[6] == 12.0
+    assert laje[8:] == (pytest.approx(2.5), pytest.approx(1.5))
+    conc = next(op for op in ops if op[0] == "carga_concentrada")
+    assert conc[2] == pytest.approx((300.0, 300.0)) and conc[3:] == (pytest.approx(10.0), 0.0)
+
+
+def test_texto_do_ensaio():
+    texto = mt.texto_do_plano(*_plano())
+    assert "PLANTA Tipo: pé-direito 3 m, classe 7, 2 repetição(ões)" in texto
+    assert "  Tipo: viga V1 14/50 cm, (0; -7) → (500; -7), G 1 Q 0 tf/m" in texto
+
+
+def test_main_em_ensaio_nao_importa_o_tqs(tmp_path, capsys):
+    arq = tmp_path / "ida.json"
+    arq.write_text(json.dumps(ida.pacote(edificio_exemplo())), encoding="utf-8")
+    assert mt.main([str(arq)]) == 0
+    saida = capsys.readouterr().out
+    assert "Edifício novo: EST-IDA" in saida and "ENSAIO: nada foi gravado" in saida
+
+
+def test_pacote_errado():
+    with pytest.raises(ValueError):
+        mt.plano({"formato": "outro"})
+
+
+class _Gravador:
+    """Objeto falso: atributos viram filhos, atribuições e chamadas são registradas."""
+
+    def __init__(self, log, nome="tqs"):
+        object.__setattr__(self, "_log", log)
+        object.__setattr__(self, "_nome", nome)
+        object.__setattr__(self, "_filhos", {})
+
+    def __getattr__(self, k):
+        filhos = object.__getattribute__(self, "_filhos")
+        if k not in filhos:
+            filhos[k] = _Gravador(self._log, f"{self._nome}.{k}")
+        return filhos[k]
+
+    def __setattr__(self, k, v):
+        self._log.append((f"{self._nome}.{k}", "=", v))
+
+    def __call__(self, *a):
+        self._log.append((self._nome, a))
+        return self if self._nome.endswith(("GetFloor", "GetLoad")) else 0   # objetos; o resto, istat 0
+
+
+def test_montador_chama_o_pacote_tqs(tmp_path):
+    log: list = []
+    raiz = tmp_path / "TQS"
+    raiz.mkdir()
+    ed = _Gravador(log, "ed")
+    B = SimpleNamespace(BuildingRoot=lambda: str(raiz), Building=lambda nomodelo="": ed)
+    modelo = _Gravador(log, "mod")
+    M = SimpleNamespace(Model=lambda: modelo, COLUMNTYPE_R=0, COLUMNTYPE_C=3, COLUMNSTART_NASCEDIRT=0,
+                        COLUMNUSE_COMPRESSAO=0, COLUMNUSE_TIRANTE=4, TPLOAD_CARVIG=0, TPLOAD_CARLAJ=1,
+                        TPLOAD_FORCFZ=4, TPLOAD_CARLIN=12, SLABTYPE_MACICA=0)
+    ops, _ = _plano()
+    m = mt.Montador(B, M, log=lambda s: None)
+    m.edificio("EST-IDA", "MODELO-PADRÃO-ESTRUCTO", [op for op in ops if op[0] == "planta"])
+    m.modelo([op for op in ops if op[0] != "planta"])
+    chamadas = [c for c in log if len(c) == 2]
+    assert ("ed.file.Open", ("MODELO-PADRÃO-ESTRUCTO",)) in chamadas
+    assert ("ed.floorsplan.CreateAbove", ("Tipo", 3.0, 7)) in chamadas
+    assert ("ed.floorsplan.SetRepetition", (1, 2)) in chamadas
+    assert ("ed.file.SaveAs", ("EST-IDA",)) in chamadas
+    assert ("mod.floors.GetFloor.create.CreateColumn", (pytest.approx(110.0), pytest.approx(220.0))) in chamadas
+    assert ("mod.floors.GetFloor.create.CreateBeam", (((0.0, -7.0), (500.0, -7.0)),)) in chamadas
+    assert ("mod.floors.GetFloor.create.CreateSlab", (100.0, 200.0, 0.0)) in chamadas
+    assert ("mod.current.globalColumnData.columnData.columnGeometry.sectionType", "=", 3) in log   # P2 circular
+    assert ("mod.floors.GetFloor.current.floorBeamData.beamInsertion.insertBy", "=", 2) in log   # pelo eixo
+    assert chamadas[-2:] == [("mod.file.Save", ()), ("mod.file.Close", ())]
+
+
+def test_montador_recusa_edificio_existente(tmp_path):
+    (tmp_path / "EST-IDA").mkdir()
+    B = SimpleNamespace(BuildingRoot=lambda: str(tmp_path), Building=lambda nomodelo="": None)
+    with pytest.raises(FileExistsError):
+        mt.Montador(B, None).edificio("EST-IDA", "", [])

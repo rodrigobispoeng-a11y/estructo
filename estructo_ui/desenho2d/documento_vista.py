@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainterPath, QPen
 from PySide6.QtWidgets import QGraphicsPathItem, QGraphicsScene, QVBoxLayout
 
@@ -311,6 +311,7 @@ class VistaDocumento(VistaDesenho2D):
 
     # --- documento ------------------------------------------------------------------------------------------------
     def abrir(self, doc: dd.DocumentoDesenho) -> None:
+        QTimer.singleShot(0, _aquecer_modulos)
         self.doc = doc
         self.historico = cd.HistoricoDocumento(doc)
         self.desfazer_externo = None
@@ -1608,3 +1609,20 @@ class VistaDocumento(VistaDesenho2D):
                 self.selecionar([])
         else:
             super().keyPressEvent(evento)
+
+
+# os módulos que a primeira prévia do grip, o Mover ponta e a conferência carregam (revisão do editor, 27/11/2026: o
+# primeiro movimento do grip na viga levava 128 ms, quase tudo na carga do detalhe da viga); carregados logo depois de
+# abrir, com a tela já desenhada, o primeiro arrasto fica como os outros (cerca de 20 ms)
+MODULOS_DO_EDITOR = ("estructo.aplicacoes.viga_desenho", "estructo.desenho.cota_auxiliar", "estructo.desenho.mover_ponta",
+                     "estructo.desenho.pecas_do_ferro", "estructo.desenho.relacao_ferros", "estructo.desenho.forma_ferro",
+                     "estructo.desenho.ferramentas_ferro")
+
+
+def _aquecer_modulos() -> None:
+    import importlib
+    for nome in MODULOS_DO_EDITOR:
+        try:
+            importlib.import_module(nome)
+        except ImportError:          # módulo que saiu do projeto: só deixa de aquecer
+            pass

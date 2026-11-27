@@ -372,3 +372,13 @@ def test_documentacao_em_comum_nao_segura_a_entrada():
                    arquivos_main={"a.py", "docs/ROADMAP.md", "README.md"})
     _avancar(api, verde=(11, "s11"))
     assert api.acoes[0] == ("mesclar", 11, "s11", "PR 11")
+
+
+def test_partes_do_ci_cobrem_cada_teste_uma_vez():
+    """CI no Linux em partes paralelas (27/11/2026): cada teste cai em exatamente uma parte, sempre a mesma."""
+    from tests.conftest import parte_do_teste
+    nomes = [f"tests/test_x{i}.py::test_{j}" for i in range(50) for j in range(20)]
+    partes = [parte_do_teste(n, 4) for n in nomes]
+    assert set(partes) == {0, 1, 2, 3}
+    assert partes == [parte_do_teste(n, 4) for n in nomes]
+    assert min(partes.count(p) for p in range(4)) > 0.2 * len(nomes)  # nenhuma parte fica quase vazia

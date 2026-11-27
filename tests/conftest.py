@@ -1,5 +1,6 @@
 """Configuração comum dos testes."""
 import os
+import zlib
 
 # Pedido do Eng. Rodrigo (09/11/2026): no Windows os testes não abrem janelas na tela. A plataforma
 # "offscreen" do Qt desenha em memória; para ver as janelas, rode com QT_QPA_PLATFORM=windows.
@@ -136,12 +137,26 @@ def _na_lista(nodeid: str, lista) -> bool:
     return any(nodeid == item or nodeid.startswith(item + "::") for item in lista)
 
 
+def parte_do_teste(nodeid: str, partes: int) -> int:
+    """Parte (0 a partes-1) em que o teste roda quando o CI divide a suíte em jobs paralelos (27/11/2026). Pelo nome
+    do teste, para dar sempre a mesma parte em toda máquina e em todo processo do xdist."""
+    return zlib.crc32(nodeid.encode()) % partes
+
+
 def pytest_collection_modifyitems(config, items):
     for item in items:
         if item.nodeid in TESTES_LENTOS:
             item.add_marker(pytest.mark.lento)
         if _na_lista(item.nodeid, TESTES_SERIAIS):
             item.add_marker(pytest.mark.serial)
+    # CI_PARTE="i/N" (CI no Linux, 27/11/2026): este job roda só a parte i (1 a N) da suíte.
+    parte = os.environ.get("CI_PARTE", "").strip()
+    if parte:
+        i, n = (int(x) for x in parte.split("/"))
+        fora = [item for item in items if parte_do_teste(item.nodeid, n) != i - 1]
+        if fora:
+            config.hook.pytest_deselected(items=fora)
+            items[:] = [item for item in items if parte_do_teste(item.nodeid, n) == i - 1]
 
 
 # P.6c8a: fixtures dos testes vindos do MuroCalc (tests/test_muro_motor_*.py), as do `tests/conftest.py` do app, com o

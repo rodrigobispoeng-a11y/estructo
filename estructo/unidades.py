@@ -182,3 +182,16 @@ def formatar_numero(valor: float, casas: int = 2) -> str:
     """Formato brasileiro: vírgula decimal, ponto de milhar."""
     texto = f"{valor:,.{casas}f}"
     return texto.replace(",", "\u0000").replace(".", ",").replace("\u0000", ".")
+
+
+def em_apresentacao(valor: float, nome_grandeza: str) -> float:
+    """Valor interno na unidade da tela (a do projeto aberto): kN → tf no perfil TQS (item 11 da revisão de
+    otimização, 27/11/2026: tf na tela, kN no cálculo)."""
+    return de_interna(valor, nome_grandeza, unidade_de_apresentacao(nome_grandeza))
+
+
+def formatar_grandeza(valor: float, nome_grandeza: str, casas: int = 1, com_unidade: bool = False) -> str:
+    """Valor interno escrito na unidade da tela, com vírgula decimal (`formatar_numero`); `com_unidade` acrescenta a
+    unidade depois de um espaço."""
+    texto = formatar_numero(em_apresentacao(valor, nome_grandeza), casas)
+    return f"{texto} {unidade_de_apresentacao(nome_grandeza)}" if com_unidade else texto

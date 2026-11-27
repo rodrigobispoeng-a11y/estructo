@@ -97,6 +97,8 @@ COMANDOS_EXTRAS = (
     Comando("projeto.salvar", "Salvar projeto", "salvar", "Arquivo"),
     Comando("programa.configuracoes", "Preferências", "menu", "Arquivo",
             palavras=("configurações", "opções", "atalhos", "unidades", "recuperação")),
+    Comando("programa.ajuda", "Ajuda dos comandos", "por_que", "Arquivo",          # D-640, lote 3 (27/11/2026)
+            palavras=("ajuda", "help", "explicação", "como usar", "manual")),
     Comando("programa.sobre", "Sobre o Estructo", "info", "Arquivo",
             palavras=("versão", "novidades", "atualização", "changelog")),
     Comando("editar.desfazer", "Desfazer", "desfazer", "Barra superior"),
@@ -116,6 +118,7 @@ ATALHOS_PADRAO.update({f"etapa.{e.numero}": f"Ctrl+{e.numero % 10}" for e in ETA
 ATALHOS_PADRAO["analise.processar"] = "F5"
 ATALHOS_PADRAO["ver.minimizar_ribbon"] = "Ctrl+F1"   # D.2R, como no Office e no Revit
 ATALHOS_PADRAO["ver.area_maxima"] = "F11"
+ATALHOS_PADRAO["programa.ajuda"] = "F1"     # como no Windows: a ajuda do comando sob o mouse
 ATALHOS_PADRAO["ver.plotagem"] = "Ctrl+P"          # pedido de 11/11/2026: visualização de plotagem
 ATALHOS_PADRAO["ver.verificacao"] = "Ctrl+Shift+V"   # J.14b: estado verificação do esquema de plotagem
 # Ids da fila de 10 abas (B.2) que viraram outro comando no ADR-0003: continuam valendo.

@@ -10,7 +10,7 @@ Arranjo das barras (hipótese D-622, o usual da corrida com quina):
 
 Desenho no padrão do detalhe da sapata (`sapata_desenho`): planta com o contorno único (sem junta na quina, peça
 monolítica), a parede hachurada, a barra representativa de cada posição com a linha até a faixa; corte A-A típico do
-trecho 1; croquis, tabela, resumo e notas.
+trecho 1 e B-B do trecho 2, lado a lado, cada um com a sua U alinhada embaixo; croquis, tabela, resumo e notas.
 """
 from __future__ import annotations
 
@@ -130,6 +130,12 @@ def documento(nome: str, resultado, eixo, bw: float, h: float, cobrimento: float
         de_fora = (s * n1[0] * fora[1][0] + s * n1[1] * fora[1][1]) > 0
         m = b + (afasta if de_fora else 0.0) + 1.5 * t
         sd.simbolo_corte(f, _soma(meio, (s * m, n1)), (s * n1[0], s * n1[1]), d1, "A")
+    # marcas do corte B-B no meio do trecho 2 (depois da quina), olhando para a quina
+    meio = _soma(p1, (b + (l2 - b) / 2, d2))
+    for s in (-1.0, 1.0):
+        de_fora = (s * n2[0] * fora[2][0] + s * n2[1] * fora[2][1]) > 0
+        m = b + (afasta if de_fora else 0.0) + 1.5 * t
+        sd.simbolo_corte(f, _soma(meio, (s * m, n2)), (s * n2[0], s * n2[1]), (-d2[0], -d2[1]), "B")
     planta = f.caixa()
 
     # pedido do Eng. Rodrigo (27/11/2026, «mostre cada ferro no alinhamento correspondente»): a distribuição de cada
@@ -157,26 +163,28 @@ def documento(nome: str, resultado, eixo, bw: float, h: float, cobrimento: float
             dy = caixa_planta[1] - vao - cx[3] if lado[1] <= 0 else caixa_planta[3] + vao - cx[1]
         sd._mover_croqui(novos, dx, dy)
 
+    # pedidos do Eng. Rodrigo (27/11/2026): um corte por trecho (A-A no 1, B-B no 2), os dois lado a lado, e a U de
+    # cada trecho logo abaixo do seu corte, alinhada com a barra da seção (mesma escala, reta sob a reta)
     n_grupo = len(f.objetos)
-    aa = sd._corte(f, arm, "x", magro)
-    sd._titulo_corte(f, aa, "CORTE A-A")
-    grupo = f.objetos[n_grupo:]
-    baixo = f.caixa(grupo)[1]
-    xs_croquis, n_croquis = [], len(f.objetos)
-    for pos, _c, papel, _k in g["trechos"]:        # N1 e N2 lado a lado sob o corte (o vazio do L é baixo)
-        if papel != "transversal":
-            continue
+    por_trecho = {k: [pos for pos, _c, _p, kk in g["trechos"] if kk == k] for k in (1, 2)}
+    x_livre = 0.0
+    for k, letra in ((1, "A"), (2, "B")):
+        trans = [p for p in por_trecho[k] if p.direcao == "x"][0]
+        arm_k = replace(arm, posicoes=por_trecho[k])
         n0 = len(f.objetos)
-        with f.no_conjunto(pos.nome):
-            sd._croqui(f, pos, aco, faixas[pos.nome], (0.0, 0.0), girado=False)
-        novos = f.objetos[n0:]
-        cx = f.caixa(novos)
-        x0 = xs_croquis[-1] + vao if xs_croquis else 0.0
-        sd._mover_croqui(novos, x0 - cx[0], baixo - vao / 2 - cx[3])
-        xs_croquis.append(f.caixa(novos)[2])
-    croquis = f.objetos[n_croquis:]
-    cx, ca = f.caixa(croquis), f.caixa(f.objetos[n_grupo:n_croquis])
-    sd._mover_croqui(croquis, (ca[0] + ca[2]) / 2 - (cx[0] + cx[2]) / 2, 0.0)
+        sec = sd._corte(f, arm_k, "x", magro)
+        sd._titulo_corte(f, sec, f"CORTE {letra}-{letra}")
+        baixo = f.caixa(f.objetos[n0:])[1]
+        n1c = len(f.objetos)
+        with f.no_conjunto(trans.nome):
+            # a U com a reta de centro − R/2 a centro + R/2, como a barra no corte (u = 0 no meio da seção)
+            sd._croqui(f, trans, aco, faixas[trans.nome], (trans.centro / 100 - trans.reta / 200, 0.0), girado=False)
+        novos = f.objetos[n1c:]
+        sd._mover_croqui(novos, 0.0, baixo - vao / 2 - f.caixa(novos)[3])
+        bloco = f.objetos[n0:]
+        cb = f.caixa(bloco)
+        sd._mover_croqui(bloco, x_livre - cb[0], 0.0)
+        x_livre = f.caixa(bloco)[2] + vao
     grupo = f.objetos[n_grupo:]
     # o vazio do L: da borda de dentro de um trecho à do outro, até as pontas, menos a folga das marcas de corte
     q = _soma(p1, (-b, d1), (b, d2))

@@ -45,6 +45,9 @@ class ArmacaoViga:
         return next(p for p in self.pecas if p.familia == familia)
 
 
+FOLGA = 0.001          # m, entre a negativa do degrau e as barras de cima da viga (como as famílias, D-554 item 2)
+
+
 def _trechos_cm(pts) -> int:
     return sum(el._trechos(pts))
 
@@ -124,14 +127,44 @@ def armar(escada, cobrimento: float, par: el.ParametrosEscada, apoios, fck: floa
     if tipo == "Espinha de peixe":
         dg = [(-b / 2 + c, T - ad - hkd), (-b / 2 + c, T - ad), (b / 2 - c, T - ad), (b / 2 - c, T - ad - hkd)]
     else:
+        # balanço (Eng. Rodrigo, 27/11/2026, D-554 item 12, «pode fazer»): a negativa do degrau entra na viga POR BAIXO
+        # das barras de cima da viga, por dentro do estribo, e desce a perna de ancoragem no meio da largura da viga,
+        # no vão entre as barras longitudinais dos dois lados (`colocacao._ys_familias`); antes ela corria na altura
+        # das barras de cima (reforço) e descia na face de trás, em cima do ramo do estribo
         lb = el.lb_cm(fck, fn) / 100.0
-        disp = (T - ad) - (zb + c)
-        perna = min(disp, max(hkd, lb - (bv - c)))
-        if yv0 >= b / 2 - 1e-9:                         # viga à esquerda (+y)
-            ya, yb = -b / 2 + c, yv1 - c
-        else:                                           # viga à direita (−y)
-            ya, yb = b / 2 - c, yv0 + c
-        dg = [(ya, T - ad - hkd), (ya, T - ad), (yb, T - ad), (yb, T - ad - perna)]
+        fnm, ft = fn / 1000.0, par.bitola_estribo / 1000.0
+        f1, fr = par.bitola_principal / 1000.0, par.bitola_reforco / 1000.0
+        d_cima = a + max(f1, fn / 1000.0, par.bitola_porta_estribo / 1000.0) / 2.0     # face de baixo das de cima
+        if any(pc.familia == "reforco" for pc in viga.pecas):
+            d_cima = max(d_cima, a + (f1 + fr) / 2.0 + fr / 2.0)
+        d_baixo = c + ft                                # face de cima do ramo de baixo do estribo
+
+        def z_topo(s_):                                 # topo da viga no corte A-A (vertical)
+            z = delta + s_ * tg
+            z = min(z, r["ne"]) if r["temPS"] else z
+            return max(z, r["topo_i"]) if r["temPI"] else z
+
+        def z_fundo(s_):
+            z = delta + s_ * tg - hv * u
+            z = min(z, r["ne"] - hv) if r["temPS"] else z
+            return max(z, r["topo_i"] - hv) if r["temPI"] else z
+
+        # o mesmo desenho em todos os degraus (agrupados «n×q»): a altura (relativa ao topo T do degrau) que passa por
+        # baixo das barras de cima em todos, na 1ª negativa de cada degrau (onde o topo da viga é mais baixo), e o
+        # fundo da perna acima das barras de baixo na última (onde o fundo é mais alto); a inclinação conta por u
+        rel = -ad
+        lim = -1e9
+        for k in range(n - 1):
+            Tk = (k + 1) * e
+            rel = min(rel, z_topo(s_k[k] + c + fnm / 2.0) - (d_cima + fnm / 2.0 + FOLGA) * u - Tk)
+            lim = max(lim, z_fundo(s_k[k + 1] - c - fnm / 2.0) + (d_baixo + fnm / 2.0) * u - Tk)
+        rel = max(rel, -(placa - c - fnm / 2.0))       # dentro da placa do degrau (o arranjo não desce além)
+        yb = (yv0 + yv1) / 2.0                          # meio da viga
+        ya = -b / 2 + c if yv0 >= b / 2 - 1e-9 else b / 2 - c       # ponta livre (viga à esquerda, +y, ou à direita)
+        disp = rel - lim
+        perna = min(disp, max(hkd, lb - bv / 2.0))
+        gancho = max(hkd - (-ad - rel), 0.0)          # o gancho da ponta livre encurta o que a barra desceu
+        dg = [(ya, T + rel - gancho), (ya, T + rel), (yb, T + rel), (yb, T + rel - perna)]
     q_d = el._qtd_rotina(p - 2 * c, sn)
     nova("degrau negativa", fn, sn, q_d * (n - 1), _trechos_cm(dg), dg, n - 1)
     k_dist = el._n_pontos(b - 2 * c, sd)

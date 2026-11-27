@@ -132,10 +132,33 @@ def test_espinha_a_mao(espinha):
 
 
 def test_balanco_degraus_entram_na_viga():
-    """Balanço com a viga à esquerda (y de 0,575 a 0,775): a negativa do degrau vai da ponta livre (−0,55) à face de
-    trás da viga − c (0,75); o concreto cobre a viga, os degraus e os apoios (sem C5 nas barras dos degraus)."""
+    """Balanço com a viga à esquerda (y de 0,575 a 0,775), D-554 item 12 decidido pelo Eng. Rodrigo em 27/11/2026: a
+    negativa do degrau entra na viga POR BAIXO das barras de cima, por dentro do estribo, e desce a perna no meio da
+    viga (0,675), entre as barras dos dois lados. Contas à mão (p 30, e 17,5, placa 8, c 2,5, Ø8 em tudo, estribo
+    ø6,3, viga 20 × 40, fck 25; tg α = 0,583333, u = 1,157704; topo da viga no pé δ = 0,175, s_k = 0,3·k):
+    - barras de cima: a mais funda é o reforço, a a + (8 + 8)/2 mm = 0,037 do topo, face de baixo a 0,041; a negativa
+      passa a 0,041 + 0,004 + 0,001 (folga) = 0,046 na normal, 0,046·u = 0,053254 na vertical;
+    - topo da viga na 1ª negativa do degrau k (s = 0,3k + 0,029): 0,175 + 0,175k + 0,016917; menos T_k = 0,175(k + 1)
+      dá 0,016917 em todo degrau: rel = 0,016917 − 0,053254 = −0,036338 (antes −a = −0,029);
+    - fundo: estribo de baixo c + ø_t = 0,0313 + 0,004 = 0,0353 → 0,040867 na vertical, sobre o fundo na última
+      negativa (s = 0,3(k + 1) − 0,029): 0,175 − 0,016917 − 0,4·u = −0,304998 do topo do degrau → limite −0,264131;
+      espaço 0,227793; ℓb(Ø8, fck 25) = 31 cm (9.4.2.4), perna = mín(0,2278; máx(0,03; 0,31 − 0,10)) = 0,21;
+    - gancho da ponta livre 0,03 − 0,007338 = 0,022662 (a ponta fica onde estava, T − 0,029 − 0,03);
+    - no degrau do meio (T = 0,875): (−0,55; 0,816) → (−0,55; 0,838662) → (0,675; 0,838662) → (0,675; 0,628662),
+      C = 3 + 123 + 21 = 147.
+    A negativa que cai em cima da perna inclinada de um estribo anda em s até encostar (item 16). Sem conflito; o
+    concreto cobre a viga, os degraus e os apoios."""
+    import dataclasses
+    import test_escada_plissada_d542 as tp
+    from estructo.aplicacoes import escada_viga as ev
+    esc, ap, par, c = tp._caso({"ai": 0, "as": 0})
+    arm = ev.armar(dataclasses.replace(esc, tipo="Balanço", espessura=0.08), c, par, ap, 25.0)
+    ng = arm.peca("degrau negativa")
+    assert _plano(ng.pontos) == pytest.approx([-0.55, 0.816, -0.55, 0.838662, 0.675, 0.838662, 0.675, 0.628662],
+                                             abs=2e-6)
+    assert ng.comprimento_cm == 147
     col = _col({"ai": 0, "as": 0}, "Balanço")
     b = {x.id: x for x in col.barras}
-    assert [round(p[1], 6) for p in b["N7#1"].pontos] == [-0.55, -0.55, 0.75, 0.75]
-    oco = oc.verificar(col.barras, col.hospedeiros, col.contatos)
-    assert not [o for o in oco if o.classe == "C5"]
+    assert [round(p[1], 6) for p in b["N7#1"].pontos] == [-0.55, -0.55, 0.675, 0.675]
+    assert b["N7#1"].pontos[1][2] == pytest.approx(0.838662 - 4 * 0.175, abs=2e-6)
+    assert [o for o in oc.verificar(col.barras, col.hospedeiros, col.contatos) if o.severidade != "leve"] == []

@@ -6,9 +6,12 @@ Oráculo à mão (caso padrão da plissada, h da placa = 8 cm, c = 2,5 cm, b = 1
   q = 1 + ⌈(277,85 − 5)/15⌉ = 1 + ⌈18,19⌉ = 20;
 - negativa do degrau, espinha: 3 + (115 − 5) + 3 = 116 (ganchos 8 − 5 = 3); 1 + ⌈(30 − 5)/15⌉ = 3 por degrau, 8 degraus:
   8x3 (24 barras);
-- negativa do degrau, balanço à esquerda: da ponta livre (−55) à face de trás da viga − c (57,5 + 20 − 2,5 = 75): 130;
-  ℓb ø8, fck 25 (NBR 6118:2023, 9.4.2.4): fctd = 0,21·25^(2/3)/1,4 = 1,282 MPa, fbd = 2,25·1,282 = 2,885 MPa,
-  ℓb = 0,8/4 · 434,8/2,885 = 30,1 → 31 cm; perna = 31 − (20 − 2,5) = 13,5 → 14; C = 3 + 130 + 14 = 147;
+- negativa do degrau, balanço à esquerda (D-554 item 12, Eng. Rodrigo 27/11/2026: entra na viga por baixo das barras
+  de cima, por dentro do estribo, e desce a perna no meio da viga; antes ia à face de trás − c, 75): da ponta livre
+  (−55) ao meio da viga (57,5 + 10 = 67,5): 122,5 → 123; ℓb ø8, fck 25 (NBR 6118:2023, 9.4.2.4): fctd =
+  0,21·25^(2/3)/1,4 = 1,282 MPa, fbd = 2,25·1,282 = 2,885 MPa, ℓb = 0,8/4 · 434,8/2,885 = 30,1 → 31 cm; perna =
+  31 − 10 = 21 (cabe: 22,8 cm até o estribo de baixo, conta em test_armadura_3d_escada); gancho 2,27 → 3;
+  C = 3 + 123 + 21 = 147;
 - distribuição do degrau: máx(1, ⌊110/20⌋) = 5 por degrau, 40 barras de 25 (30 − 5);
 - viga: 2 barras em cada posição (1 + ⌈(20 − 5)/15⌉ = 2), porta-estribos 2.
 """
@@ -50,7 +53,7 @@ def test_balanco_a_mao():
     esc, ap, par, c = _caso("Balanço")
     ng = _p(el.armar(esc, c, par, ap, 25.0), "degrau negativa")
     assert ng.comprimento_cm == 147
-    assert [round(x * 100, 1) for x, _z in ng.pontos] == [-55.0, -55.0, 75.0, 75.0]
+    assert [round(x * 100, 1) for x, _z in ng.pontos] == [-55.0, -55.0, 67.5, 67.5]
 
 
 def test_viga_igual_a_lisa_com_o_topo_deslocado():

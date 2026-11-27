@@ -2207,6 +2207,7 @@ def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
     placa = float(arm.espessura)
     P = {p.familia: p for p in arm.pecas}
     barras, contatos = [], set()
+    pernas_est: list = []                              # pernas dos estribos da viga: (ø, y, (s, z) base, (s, z) topo)
     # viga: as famílias da lisa na largura da viga
     longas = [p for p in arm.pecas if p.familia.startswith("viga")]
     familias = [(p.marca, float(p.bitola) / 1000.0, p.quantidade) for p in longas]
@@ -2261,6 +2262,7 @@ def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
             base = (s0 - sen * dn, zf + cos_ * dn)
             topo = (s0 - sen * (hv - dn), zf + cos_ * (hv - dn))
             pts = ((base[0], ya, base[1]), (base[0], yb, base[1]), (topo[0], yb, topo[1]), (topo[0], ya, topo[1]))
+            pernas_est += [(ft, ya, base, topo), (ft, yb, base, topo)]
             bid = f"N{est.marca}#{i + 1}"
             barras.append(b3.Barra3D(bid, pts, bitola=float(est.bitola), aco="50A" if est.bitola > 5 else "60A",
                                      marca=est.marca, elemento=arm.nome, uso="estribo", fechada=True, papel="estribo",
@@ -2278,6 +2280,7 @@ def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
             a0, a1 = s_k[k] + c + fn / 2.0, s_k[k + 1] - c - fn / 2.0
             for i in range(q_d):
                 s_ = a0 + (a1 - a0) * (i / (q_d - 1) if q_d > 1 else 0.5)
+                s_ = _fora_das_pernas(s_, ng.pontos, dz, fn, pernas_est)
                 j += 1
                 bid = f"N{ng.marca}#{j}"
                 # dobrada em volta da distribuição de fora (pino = ø dela, como o estribo na barra de canto, D-550)
@@ -2322,6 +2325,24 @@ def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
     hosp += _prismas_yz(arm.nome, degraus, -b / 2.0, b / 2.0, c)
     hosp = [replace(h, id=arm.nome if k == 0 else f"{arm.nome}-{k + 1}") for k, h in enumerate(hosp)]
     return barras, hosp, contatos
+
+
+def _fora_das_pernas(s_, pontos, dz, phi, pernas) -> float:
+    """D-554 itens 12 e 16: a negativa do degrau (plano s = `s_`, trechos horizontais de `pontos` (y, z) mais `dz`)
+    que cai em cima da perna inclinada de um estribo da viga anda em s até encostar nela, do lado em que já estava
+    (como as peças transversais da viga, `viga_3d`)."""
+    horiz = [(min(p[0], q[0]), max(p[0], q[0]), p[1] + dz) for p, q in zip(pontos, pontos[1:]) if abs(p[1] - q[1]) < 1e-9]
+    for ft, y, (sb, zb), (st, zt) in pernas:
+        for y0, y1, z in horiz:
+            if not (y0 - 1e-9 <= y <= y1 + 1e-9) or not (min(zb, zt) <= z <= max(zb, zt)) or abs(zt - zb) < 1e-12:
+                continue
+            s_perna = sb + (st - sb) * (z - zb) / (zt - zb)
+            folga = (phi + ft) / 2.0 + b3.ERRO_CORDA + 1e-4
+            # a distância ao eixo da perna inclinada é Δs·|Δz|/ℓ: o passo em s que dá a folga
+            ds = folga * math.hypot(st - sb, zt - zb) / abs(zt - zb)
+            if abs(s_ - s_perna) < ds:
+                s_ = s_perna + math.copysign(ds, s_ - s_perna if abs(s_ - s_perna) > 1e-12 else 1.0)
+    return s_
 
 
 def _n_pontos_linha(linha, s: float) -> int:

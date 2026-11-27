@@ -118,20 +118,20 @@ jobs:
         run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -n %PYTEST_N% %PYTEST_XDIST% --maxfail=10 -m \"not lento and not serial\""
       - name: pytest (PR, testes seriais)
         if: env.ESCOPO == 'pr'
-        run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -m \"serial and not lento\""
+        run: "%PY% tools\\ci\\serial.py -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -m \"serial and not lento\""
       - name: pytest (main, suíte completa)
         if: env.ESCOPO == 'completa'
         run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -n %PYTEST_N% %PYTEST_XDIST% -m \"not serial\""
       - name: pytest (main, testes seriais)
         if: env.ESCOPO == 'completa'
-        run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -m serial"
+        run: "%PY% tools\\ci\\serial.py -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -m serial"
       # Depois de um merge da fila: o PR acabou de passar na mesma árvore sem os lentos; faltam só eles.
       - name: pytest (main, lentos)
         if: env.ESCOPO == 'lentos'
         run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -n %PYTEST_N% %PYTEST_XDIST% -m \"lento and not serial\""
       - name: pytest (main, lentos seriais)
         if: env.ESCOPO == 'lentos'
-        run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -m \"lento and serial\" || if errorlevel 5 exit /b 0"
+        run: "%PY% tools\\ci\\serial.py -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -m \"lento and serial\""
       # Fila de mesclagem (tools/ci/fila.py): PR verde que já contém a main é mesclado; os demais entram na vez um
       # de cada vez. Roda ao fim de toda execução, verde ou não, para a fila nunca parar.
       - name: fila de mesclagem
@@ -210,7 +210,7 @@ jobs:
         run: python -m pytest -q -p no:cacheprovider -n 2 --dist worksteal --maxfail=10 -m "not lento and not serial"
       - name: pytest (PR, testes seriais)
         # parte sem teste serial: pytest sai com 5 (nada coletado), que não é falha
-        run: python -m pytest -q -p no:cacheprovider -m "serial and not lento" || [ $? -eq 5 ]
+        run: python tools/ci/serial.py -q -p no:cacheprovider -m "serial and not lento"
 
   # Fila de mesclagem depois das partes do CI do PR (tools/ci/fila.py): roda sempre, verde ou não, para a fila nunca parar.
   fila:

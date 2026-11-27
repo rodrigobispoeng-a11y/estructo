@@ -484,3 +484,12 @@ def test_um_so_candidato_segue_um_a_um(lote):
     api = ApiFalsa([_pr(1, "a")], atras={"a": 2})
     _avancar(api)
     assert not _tipos(api, "juntar") and ("atualizar", 1, "a") in api.acoes
+
+
+def test_seriais_rodam_um_arquivo_por_processo():
+    """tools/ci/serial.py (27/11/2026): o que um arquivo serial deixa para o coletor de lixo não derruba o outro."""
+    from tools.ci.serial import arquivos_coletados
+    q = "tests/test_b.py::test_1\ntests/test_a.py::test_2[x]\ntests/test_b.py::test_3\n\n3 tests collected in 0.1s\n"
+    assert arquivos_coletados(q) == ["tests/test_b.py", "tests/test_a.py"]
+    qq = "tests/test_editor.py: 14\ntests/test_mcp_m2b.py: 14\n\n28/9000 tests collected (8972 deselected) in 7s\n"
+    assert arquivos_coletados(qq) == ["tests/test_editor.py", "tests/test_mcp_m2b.py"]

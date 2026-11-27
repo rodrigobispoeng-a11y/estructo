@@ -99,18 +99,15 @@ def lances_do_pilar(edificio, pilar) -> tuple[list[LanceArmacao], list[tuple[int
     from estructo.pilares.dimensionamento import cobrimento_do_pilar
     if pilar.forma != "Retangular":
         raise ArmacaoNaoCoberta(f"pilar {pilar.forma.lower()} (U.13e)")
-    insts = edificio.instancias()
-    plantas = {la.pavimento_id for la in pilar.lances}
+    from estructo.modelo.elementos import trechos_do_pilar
     lances, arranjos, cobs = [], [], set()
     esticar = am._ao_longo_do_eixo(edificio, pilar)          # D-576: o inclinado em verdadeira grandeza
-    for k, inst in enumerate(insts[:-1]):
-        if inst.pavimento_id not in plantas:
-            continue
-        ocorrencia = pt.ler(pilar, inst.pavimento_id, inst.indice)
-        sec = ocorrencia.lance(inst.pavimento_id)
+    for t in trechos_do_pilar(edificio, pilar):          # D-590: o lance guardado na ocorrência do topo
+        inst, topo = t.base, t.topo
+        ocorrencia = pt.ler(pilar, topo.pavimento_id, topo.indice)
+        sec = ocorrencia.lance(topo.pavimento_id)
         if sec is None:
             continue
-        topo = insts[k + 1]
         cob = cobrimento_do_pilar(edificio, ocorrencia)
         cobs.add(round(cob, 6))
         phi, nx, ny, phi_t, s = arranjo_de_partida(sec.b, sec.h, cob)
@@ -520,12 +517,14 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
         if dono is not None and getattr(dono, "inclinado", False) and getattr(dono, "estiramento", None):
             # D-576 (Eng. Rodrigo, 27/11/2026 23h40): o detalhe desenhado na mesma inclinação do pilar
             from estructo.modelo import pilar_inclinado as pinc
-            from estructo.pilares.detalhe_inclinado import inclinar
+            from estructo.pilares.detalhe_inclinado import anotar, inclinar
             # o lado real do topo (Eng. Rodrigo, 27/11/2026 23h46): α negativo desenha para a esquerda
             alfa = pinc.geometria(edificio, dono)["alfa"] * pinc.sentido_no_detalhe(dono)
             for d in docs_:
                 nv = (d.aplicacao or {}).get("niveis") or [{"cota": lances[0].cota_base}]
                 inclinar(d, alfa, float(nv[0]["cota"]))
+                anotar(d, alfa, dono.topo_dx, dono.topo_dy,         # nota «PILAR INCLINADO» (23h55)
+                       escala=float(detalhe.get("escala_elevacao") or 35.0))
         ops = getattr(dono, "secao_editor", None)
         if ops:
             from estructo.pilares import editor_secao as es

@@ -106,14 +106,14 @@ def test_estados_selecao_corte_e_camera(renderer):
     cena = Cena3D(renderer)
     cena.carregar(e)
     renderer.atualizar()
-    terreo, tipo = sorted(e.pavimentos, key=lambda p: p.cota)
+    terreo, tipo, _cob = sorted(e.pavimentos, key=lambda p: p.cota)
     cena.definir_modo("isolado", terreo.id)
     for (pav, _), lote in renderer.lotes.items():
         assert bool(lote.solido.GetVisibility()) == (pav == terreo.id)
-    cena.definir_modo("vizinhos", terreo.id)
+    cena.definir_modo("vizinhos", tipo.id)          # o de baixo (Térreo) e o de cima (Cobertura) esmaecidos
     for (pav, _), lote in renderer.lotes.items():
         assert lote.solido.GetVisibility()
-        assert lote.solido.GetProperty().GetOpacity() == pytest.approx(1.0 if pav == terreo.id else 0.25)
+        assert lote.solido.GetProperty().GetOpacity() == pytest.approx(1.0 if pav == tipo.id else 0.25)
     pilar = e.pilares[0].id
     cena.selecionar([pilar])
     renderer.atualizar()
@@ -279,21 +279,21 @@ def test_entre_duas_barras_finas_no_raio_a_mais_perto_ganha(renderer):
 
 
 def test_cor_por_elemento_pinta_so_os_triangulos_dele_e_refaz_so_o_lote(renderer):
-    """Oráculo: a cor vai por triângulo; no lote do pilar do térreo (1 prisma, caixa: 12 triângulos) todos ficam
-    vermelhos (255, 0, 0); os outros lotes não são refeitos."""
+    """Oráculo: a cor vai por triângulo; no lote do pilar da cobertura (D-590: o lance que chega a ela, 1 prisma,
+    caixa: 12 triângulos) todos ficam vermelhos (255, 0, 0); os outros lotes não são refeitos."""
     from vtkmodules.util.numpy_support import vtk_to_numpy
     e, cena, pilar, viga, laje = _cena_topo(renderer)
-    terreo = sorted(e.pavimentos, key=lambda p: p.cota)[0]
+    cob = sorted(e.pavimentos, key=lambda p: p.cota)[-1]
     cena.definir_cor([pilar], (1.0, 0.0, 0.0))
-    assert renderer.atualizar() == 2                               # lotes do pilar no térreo e no tipo
-    lote = renderer.lotes[(terreo.id, "Pilar")]
+    assert renderer.atualizar() == 2                               # lotes do pilar no tipo e na cobertura
+    lote = renderer.lotes[(cob.id, "Pilar")]
     rgb = vtk_to_numpy(lote.solido.GetMapper().GetInput().GetCellData().GetScalars())
     assert rgb.shape == (12, 3) and (rgb == [255, 0, 0]).all()
     assert lote.solido.GetMapper().GetScalarVisibility()
     assert renderer.escolher(*_tela(renderer, (1.0, 2.0, 0.0)), raio=0) == pilar   # a escolha não muda
     cena.definir_cor([pilar], None)
     assert renderer.atualizar() == 2
-    assert not renderer.lotes[(terreo.id, "Pilar")].solido.GetMapper().GetScalarVisibility()
+    assert not renderer.lotes[(cob.id, "Pilar")].solido.GetMapper().GetScalarVisibility()
 
 
 def test_cor_por_elemento_vale_no_lote_transparente(renderer):

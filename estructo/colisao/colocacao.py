@@ -1311,6 +1311,19 @@ def barras_protensao(m: dict) -> tuple[list, list, set, list]:
     hosp = [hp.Prisma("viga", ((0.0, 0.0), (bw, 0.0), (bw, h), (0.0, h)), L, eixo_u=(0.0, 1.0, 0.0),
                       eixo_v=(0.0, 0.0, 1.0), papel="viga")]
     contatos = {frozenset((a.id, b.id)) for i, a in enumerate(barras) for b in barras[i + 1:]}
+    # fretagem atrás das placas (27/11/2026, D-536): grampos U e barras transversais, armadura passiva (CA-50); a
+    # transversal encosta por dentro do canto do U (contato declarado, como a barra no canto do estribo)
+    fret = m.get("fretagem") or {}
+    phi = float(fret.get("phi", 10.0))
+    us, ts = [], []
+    for k, g in enumerate(fret.get("grampos", ()), start=1):
+        pts = tuple((x / 100.0, z / 100.0, y / 100.0) for x, y, z in g["pontos"])
+        us.append(b3.Barra3D(f"fretagemU{k}", pts, bitola=phi, aco="50A", marca=None, elemento="viga"))
+    for k, t in enumerate(fret.get("transversais", ()), start=1):
+        pts = tuple((x / 100.0, z / 100.0, y / 100.0) for x, y, z in t["pontos"])
+        ts.append(b3.Barra3D(f"fretagemT{k}", pts, bitola=phi, aco="50A", marca=None, elemento="viga"))
+    contatos |= {frozenset((u.id, t.id)) for u in us for t in ts}
+    barras += us + ts
     # o bloco realista da ancoragem do VigaCalc, com as cores do app (Eng. Rodrigo, 23/11/2026)
     from estructo.protensao import ancoragem_3d as a3
     pecas = []
@@ -2281,9 +2294,10 @@ def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
                                      pino=phi_v * 1000.0, cobrimento_aceito=COBRIMENTO_ACEITO_LAJE, sem_c2=True))
             contatos |= {frozenset((bid, x)) for x in ids_viga}
     # D-575: os trechos não horizontais das barras longitudinais da viga (pernas e diagonais da negativa, da chegada e do
-    # reforço) também desviam a negativa do degrau, como as pernas dos estribos
+    # reforço, e as barras laterais no lance) também desviam a negativa do degrau, como as pernas dos estribos
+    marcas_viga = {p.marca for p in longas} | ({pl.marca} if pl is not None else set())
     for bv_ in barras:
-        if bv_.uso != "longitudinal" or bv_.marca not in {p.marca for p in longas}:
+        if bv_.uso != "longitudinal" or bv_.marca not in marcas_viga:
             continue
         for q0, q1 in zip(bv_.pontos, bv_.pontos[1:]):
             if abs(q1[2] - q0[2]) > 1e-6:

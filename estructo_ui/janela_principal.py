@@ -339,6 +339,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             botao_par.setCheckable(True)
             botao_par.setChecked(self.cota_parametrica)
         self.preferencias = pref.ler(self.configuracoes)
+        self.caminho_detalhes_tipicos()        # P.6h3b: a biblioteca do escritório fica conhecida do detalhamento
         from estructo_ui.tema.qt import registrar_fontes
         # pedido de 11/11/2026 21h22: as GOST que vão com o programa e as TrueType da pasta de fontes do usuário
         registrar_fontes(getattr(self.preferencias, "pasta_fontes_shx", ""))
@@ -889,6 +890,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         aplicar_tema(QApplication.instance(), nome)
         self.configuracoes.setValue("interface/tema", nome)
         self.vista_principal.definir_fundo_escuro(self.vista_principal.fundo_escuro)
+        self.atualizar_dicas_ribbon()                      # o cinza das dicas acompanha o tema
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
@@ -2084,6 +2086,23 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             p.elementoClicado.emit("", False)          # a seleção dos pilares sai
         self.statusBar().showMessage(f"{criado.nome} lançada entre {a.nome} e {b.nome} (Enter repete)", 5000)
         return True
+
+    def abrir_ajuda_comandos(self, inicial: str | None = None):
+        """F1 (D-640, lote 3): a ajuda dos comandos, aberta no botão sob o mouse ou no último comando usado."""
+        from PySide6.QtGui import QCursor
+        from PySide6.QtWidgets import QApplication, QToolButton
+
+        from estructo_ui.ajuda_comandos import JanelaAjudaComandos
+        if inicial is None:
+            sob = QApplication.widgetAt(QCursor.pos())
+            while sob is not None and not isinstance(sob, QToolButton):
+                sob = sob.parentWidget()
+            nome = sob.objectName() if sob is not None else ""
+            inicial = nome if nome in {c.id for c in self.registro.todos()} else (self._ultimo_comando or "")
+        janela = JanelaAjudaComandos(self.registro, self, extras=self.dicas_extras(), inicial=inicial)
+        self._janela_ajuda = janela
+        janela.open()
+        return janela
 
     def _lembrar_comando(self, id_comando: str) -> None:
         """22/11/2026 20h25: o comando executado pelo registro (inclusive o que abre janela) é o último, para o botão
@@ -3680,7 +3699,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             if indice >= 0:
                 janela.abas.setCurrentIndex(indice)
         if janela.exec():
-            self._configurar(SubstituirEdificio(self.projeto, alvo, janela.edificio()))
+            if janela.edificio_alterado():   # só a obra mudou: nada de passo de desfazer vazio no modelo
+                self._configurar(SubstituirEdificio(self.projeto, alvo, janela.edificio()))
             self._aplicar_obra(janela)
 
     def abrir_calculadora_viga(self) -> None:
@@ -3876,8 +3896,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela = JanelaConfiguracoes(self.preferencias, self.registro, self)
         if janela.exec():
             janela.aplicar_atalhos()
+            self.atualizar_dicas_ribbon()
             antes = self.preferencias
             self.preferencias = janela.preferencias()
+            self.ribbon.definir_ocultar_em_construcao(self.preferencias.ocultar_em_construcao)
+            self.caminho_detalhes_tipicos()
             self.vista_principal.definir_fundo_escuro(self.preferencias.vista_escura)
             pref.gravar(self.configuracoes, self.preferencias)
             self._aplicar_opcoes_ia(antes, self.preferencias)
@@ -4201,6 +4224,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.ribbon.criteriosPedidos.connect(self.editar_criterios)
         r.definir_acao("programa.configuracoes", self.abrir_configuracoes)
         r.definir_acao("programa.sobre", self.abrir_sobre)
+        r.definir_acao("programa.ajuda", self.abrir_ajuda_comandos)          # D-640: F1
         self.barra_topo.versao.clicked.connect(self._clicar_versao)
         r.definir_acao("programa.camadas", self.editar_camadas)
         r.definir_acao("projeto.tabela_cargas", self.editar_tabela_cargas)
@@ -4377,6 +4401,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("documentacao.memorial", self.abrir_memorial)
         r.definir_acao("documentacao.criterios_pranchas", self.editar_criterios_pranchas)   # D.2O.3
         r.definir_acao("documentacao.nomenclatura_folhas", self.editar_nomenclatura_folhas)   # 25/11/2026
+        r.definir_acao("documentacao.estilo_perspectivas", self.editar_estilo_perspectivas)   # G.10
         r.definir_acao("documentacao.gerar_detalhamento", self.gerar_detalhamento)            # 25/11/2026
         r.definir_acao("ferramentas.compactar", lambda: self.compactar_modelo())      # FER-01 (H.5)
         r.definir_acao("ferramentas.restaurar", lambda: self.restaurar_modelo())
@@ -4392,6 +4417,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.emConstrucao.connect(self._comando_em_construcao)
         # P.10 (Eng. Rodrigo, 13/11/2026): botão em construção bloqueado para clique; o atalho e a linha de comando
         # continuam avisando «em construção» pelo registro
+        self.ribbon.ocultar_em_construcao = self.preferencias.ocultar_em_construcao
         self.ribbon.marcar_em_construcao(r.implementado)
         r.acaoDefinida.connect(lambda _i: self.ribbon.marcar_em_construcao())
         r.executado.connect(lambda i: setattr(self, "_ultimo_comando", i) if i in REPETIVEIS else None)
@@ -4425,14 +4451,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 self.addAction(acao)
         for id_, botao in self.barra_topo.botoes.items():
             botao.setToolTip(f"{r.obter(id_).rotulo} ({r.atalho(id_)})" if r.atalho(id_) else r.obter(id_).rotulo)
-        for id_, botao in self.ribbon.botoes.items():
-            if r.atalho(id_):
-                botao.setToolTip(f"{botao.text()} ({r.atalho(id_)})")
+        self.atualizar_dicas_ribbon()
         self.menu_arquivo = QMenu("Arquivo", self)
         self.menu_arquivo.setObjectName("menuArquivo")
         # 16/11/2026: o grupo Interface saiu da aba Ver; tema e layout ficam também à mão no Arquivo
         for id_ in ("projeto.novo", "projeto.abrir", "projeto.salvar", None, "programa.configuracoes", "ver.tema",
-                    "janela.restaurar_layout", None, "programa.sobre"):
+                    "janela.restaurar_layout", None, "programa.ajuda", "programa.sobre"):
             if id_ is None:
                 self.menu_arquivo.addSeparator()
             else:

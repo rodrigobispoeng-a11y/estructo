@@ -17,6 +17,7 @@ peças são externas, arredondadas para cima em cm inteiros.
 
 from __future__ import annotations
 
+from estructo.desenho.titulos import TITULO_DETALHE_MM
 import math
 import unicodedata
 from dataclasses import dataclass, field, replace
@@ -2481,7 +2482,8 @@ def _titulo(f: _Folha, nome: str, escala: int) -> None:
     t = f.t
     base = y1 + 2.0 * t
     f.por([Texto(TEXTOS, x0, base, f"ESCALA 1:{escala}", t),
-           Texto(TEXTOS, x0, base + 1.8 * t, f"ARMADURA DE PUNÇÃO – {nome}", 1.6 * t)])
+           Texto(TEXTOS, x0, base + 1.8 * t, f"ARMADURA DE PUNÇÃO – {nome}",
+                 TITULO_DETALHE_MM / 2.0 * t)])          # 4 mm (t = 2 mm), título de todo detalhe (27/11/2026)
 
 
 def _cota_alinhada(p, q, lado: tuple[float, float], afastamento: float, texto: str) -> Cota:

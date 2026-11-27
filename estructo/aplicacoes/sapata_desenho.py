@@ -25,6 +25,7 @@ Os valores das cotas saem escritos em cm.
 """
 from __future__ import annotations
 
+from estructo.desenho.titulos import TITULO_DETALHE_MM
 import copy
 import math
 from contextlib import contextmanager
@@ -63,7 +64,7 @@ TEXTO_MM = 2.0                    # corpo (PADRAO-DESENHO-ARMACAO 4.1)
 TITULO_MM = 2.5
 # formato da família (DXF de referência do SapataCalc, 12/11/2026, D-149): nome da sapata 4,8 mm, títulos dos cortes
 # 2,8 mm, letras das marcas 2,4 mm (24, 14 e 12 em 1:50)
-NOME_MM = 4.8
+NOME_MM = TITULO_DETALHE_MM       # título do detalhe, 4 mm (Eng. Rodrigo, 27/11/2026; antes 4,8)
 TITULO_CORTE_MM = 2.8
 LETRA_CORTE_MM = 2.4
 FORMATO = "familia"

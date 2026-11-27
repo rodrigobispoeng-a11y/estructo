@@ -75,6 +75,10 @@ class DetalheTipico:
     # P.17g (Eng. Rodrigo, 21/11/2026, D-392 item 10): a referência externa fica ligada ao arquivo DXF e guarda a
     # configuração dela (estructo.desenho.referencia_externa.CONFIG_PADRAO); vazio nos outros detalhes
     referencia: dict = field(default_factory=dict)
+    # P.6h3b (cortina de estacas, pedido do Eng. Rodrigo de 27/11/2026: «adicione os detalhes típicos e sequência
+    # executiva, exatamente como no modelo»): detalhe típico PARAMÉTRICO; os textos levam campos «{NOME}» e
+    # `parametros["tabelas"]` descreve as tabelas que crescem com os dados (`desenho.tipico_parametrico`); vazio nos outros
+    parametros: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -473,3 +477,35 @@ def expandir(desenho, escala_planta: float) -> tuple[list[Primitiva], list[tuple
 def _orientacao_local(p1, p2, pos) -> str:
     from estructo.desenho.cotas import orientacao_linear
     return orientacao_linear(p1, p2, pos)
+
+
+# ------------------------------------------------------------------------------------------------- biblioteca do escritório
+# P.6h3b: o detalhamento (sem Qt) usa os detalhes típicos paramétricos da biblioteca do escritório (a cortina de estacas
+# com os detalhes típicos e o método executivo do modelo do escritório). A interface diz onde ela está
+# (`caminho_detalhes_tipicos`, pasta das bibliotecas nas Configurações); lida uma vez por data de modificação.
+_ESCRITORIO: dict = {"caminho": None, "lida": None, "mtime": None}
+
+
+def definir_biblioteca_do_escritorio(caminho) -> None:
+    _ESCRITORIO.update(caminho=None if caminho is None else Path(caminho), lida=None, mtime=None)
+
+
+def biblioteca_do_escritorio() -> BibliotecaDetalhes | None:
+    """A biblioteca do escritório, ou None (sem caminho, arquivo que não existe ou inválido)."""
+    caminho = _ESCRITORIO["caminho"]
+    if caminho is None or not caminho.exists():
+        return None
+    mtime = caminho.stat().st_mtime
+    if _ESCRITORIO["lida"] is None or _ESCRITORIO["mtime"] != mtime:
+        try:
+            _ESCRITORIO.update(lida=abrir(caminho), mtime=mtime)
+        except (ArquivoInvalido, OSError, ValueError):
+            return None
+    return _ESCRITORIO["lida"]
+
+
+def procurar(biblioteca: BibliotecaDetalhes | None, nome: str, categoria: str | None = None) -> DetalheTipico | None:
+    if biblioteca is None:
+        return None
+    return next((d for d in biblioteca.detalhes if d.nome == nome and (categoria is None or d.categoria == categoria)),
+                None)

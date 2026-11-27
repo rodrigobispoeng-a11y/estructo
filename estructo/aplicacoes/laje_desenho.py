@@ -20,6 +20,7 @@ Coordenadas do documento: as do modelo (m), em 1:E.
 """
 from __future__ import annotations
 
+from estructo.desenho.titulos import TITULO_DETALHE_MM
 import math
 from dataclasses import replace
 
@@ -35,7 +36,7 @@ N_ENCHIMENTO = 248                    # blocos da treliçada (o mesmo nível da 
 NIVEIS = ((N_FORMA, "Vigas (forma de fundo)"), (N_PILAR, "Pilares"), (N_FERRO, "Armaduras"), (N_NOME, "Nome das lajes"),
           (N_TITULO, "Título"), (N_ESCALA, "Escala do título"), (N_ROTULO, "Títulos de vigas e pilares"))
 E = 50
-TITULO_MM, ESCALA_MM, NOME_MM, DIM_MM = 4.0, 2.0, 3.0, 2.0
+TITULO_MM, ESCALA_MM, NOME_MM, DIM_MM = TITULO_DETALHE_MM, 2.0, 3.0, 2.0
 DIMENSAO_MM = DIM_MM              # dimensão de viga e pilar, igual à da laje (2 mm; pedido de 22/11/2026)
 AFASTA_TITULO_VIGA_MM = 1.0      # do título da viga até a linha da face
 ROTULO_MM = NOME_MM                # título de vigas e pilares, igual ao da laje (3 mm; pedido de 22/11/2026)
@@ -750,7 +751,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     return doc
 
 
-def documentos(projeto, edificio, grelhas=None) -> tuple[list, list[str]]:
+def documentos(projeto, edificio, grelhas=None, pavimentos=None) -> tuple[list, list[str]]:
     """As plantas positiva e negativa de cada pavimento com lajes maciças processadas. `grelhas`: {id do pavimento:
     grelha resolvida} do processamento global; a que falta é resolvida aqui e guardada no dicionário."""
     from estructo import criterios as cr
@@ -759,7 +760,7 @@ def documentos(projeto, edificio, grelhas=None) -> tuple[list, list[str]]:
     docs, avisos = [], []
     crit = getattr(projeto, "criterios", ()) or ()
     for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
-        if not pav.lajes:
+        if not pav.lajes or (pavimentos is not None and pav.id not in pavimentos):   # `pavimentos`: só essas (refazer)
             continue
         try:
             proc = grelhas.get(pav.id) if grelhas is not None else None

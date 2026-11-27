@@ -11,7 +11,9 @@ Tipos de arranjo (coordenadas em relação ao centro do estaqueamento, x horizon
   quinconcio  colunas alternadas de 1 e 2 estacas a 45° (ex.: 2-1-2 = quadrado com estaca central);
   hexagono    6 estacas nos vértices de um hexágono regular de lado e;
   poligono    n = forma[0] estacas nos vértices de um polígono regular de lado e, um vértice em cima (D-481: o
-              pentagonal de 5 estacas).
+              pentagonal de 5 estacas);
+  livre       Q.9j (bloco livre, D-483): as estacas nas posições dadas pelo usuário (`pontos`, m, em relação ao
+              centro dos pilares, sem centrar nem mudar de escala), com o contorno `contorno_livre`.
 Contorno: sempre a D/2 + folga dos eixos; 3 estacas em triângulo com lados paralelos e cantos cortados pela bissetriz;
 envoltória assimétrica (3-2) com o lado inclinado chanfrado; demais, retângulo.
 """
@@ -24,6 +26,13 @@ from estructo.fundacoes.blocos.contrato import Bloco, Estaca, PilarNoBloco, reta
 from estructo.fundacoes.blocos.geotecnia import ESPACAMENTO_MIN_D, FOLGA_BORDA
 
 FILAS, DEFASADAS, QUINCONCIO, HEXAGONO, POLIGONO = "filas", "defasadas", "quinconcio", "hexagono", "poligono"
+LIVRE = "livre"
+NOME_LIVRE = "Livre"
+# Q.9j (D-483): forma do contorno do bloco livre
+CONTORNO_POLIGONAL, CONTORNO_RETANGULAR = "poligonal", "retangular"
+FORMAS_CONTORNO = ((CONTORNO_POLIGONAL, "Poligonal (envoltória das estacas)"),
+                   (CONTORNO_RETANGULAR, "Retangular"))
+ESTACAS_MIN_LIVRE = 3              # 1 e 2 estacas: os do catálogo (o detalhe de 2 estacas pede a linha em x, D-429)
 
 
 @dataclass(frozen=True)
@@ -31,13 +40,20 @@ class Arranjo:
     nome: str
     tipo: str
     forma: tuple[int, ...] = ()
+    pontos: tuple[tuple[float, float], ...] = ()     # livre: os eixos (m) em relação ao centro dos pilares
+    contorno: str = CONTORNO_POLIGONAL               # livre: forma do contorno (`FORMAS_CONTORNO`)
 
     @property
     def n(self) -> int:
+        if self.tipo == LIVRE:
+            return len(self.pontos)
         return 6 if self.tipo == HEXAGONO else sum(self.forma)
 
     def coordenadas(self, diametro: float, fator: float = ESPACAMENTO_MIN_D) -> list[tuple[float, float]]:
-        """Eixos das estacas (m) em relação ao centro, numerados de cima para baixo e da esquerda para a direita."""
+        """Eixos das estacas (m) em relação ao centro, numerados de cima para baixo e da esquerda para a direita. No
+        livre, os pontos dados, na ordem dada (o diâmetro e o espaçamento não mexem neles)."""
+        if self.tipo == LIVRE:
+            return [(float(x), float(y)) for x, y in self.pontos]
         e = fator * diametro
         if self.tipo in (FILAS, DEFASADAS):
             pontos, y = [], 0.0
@@ -132,6 +148,100 @@ def contorno(pontos, diametro: float, folga: float = FOLGA_BORDA) -> list[tuple[
         if abs(nx) > 1e-9 and abs(ny) > 1e-9:
             poli = _cortar(poli, nx, ny, nx * ax + ny * ay + c)
     return poli
+
+
+def livre(pontos, contorno: str = CONTORNO_POLIGONAL) -> Arranjo:
+    """Arranjo do bloco livre (Q.9j) com os eixos dados (m, em relação ao centro dos pilares)."""
+    return Arranjo(NOME_LIVRE, LIVRE, pontos=tuple((float(x), float(y)) for x, y in pontos), contorno=contorno)
+
+
+def problemas_livre(pontos, diametro: float) -> list[str]:
+    """Motivos para recusar as posições do bloco livre (vazio = aceitas): no mínimo `ESTACAS_MIN_LIVRE` estacas, todas
+    com posição finita e nenhuma sobre outra (eixos a menos de um diâmetro: as estacas se cortam). O espaçamento
+    mínimo do critério (3·D, D-242) e a folga de borda não recusam: as posições são escolha do usuário e o cálculo do
+    bloco avisa (`geotecnia.efeito_grupo`; D-483 b)."""
+    erros = []
+    pts = [(float(x), float(y)) for x, y in pontos]
+    if len(pts) < ESTACAS_MIN_LIVRE:
+        erros.append(f"o bloco livre precisa de pelo menos {ESTACAS_MIN_LIVRE} estacas (1 e 2 estacas: use o catálogo)")
+    if not all(math.isfinite(v) for q in pts for v in q):
+        erros.append("posição de estaca inválida")
+        return erros
+    for i, a in enumerate(pts):
+        for j in range(i + 1, len(pts)):
+            if math.dist(a, pts[j]) < diametro - 1e-9:
+                erros.append(f"as estacas E{i + 1} e E{j + 1} se cortam (eixos a {math.dist(a, pts[j]):.2f} m, menos "
+                             f"que o diâmetro {diametro:.2f} m)".replace(".", ","))
+    return erros
+
+
+def contorno_livre(pontos, diametro: float, folga: float = FOLGA_BORDA,
+                   forma: str = CONTORNO_POLIGONAL) -> list[tuple[float, float]]:
+    """Q.9j (D-483 a): contorno do bloco livre a c = D/2 + folga dos eixos (anti-horário).
+    - retangular: o retângulo de lados paralelos a x e y que envolve os eixos, afastado c;
+    - poligonal: a envoltória convexa das estacas com cada lado afastado c para fora (faces paralelas aos lados do
+      polígono das estacas, como o pentágono da D-481) e, nos vértices de ângulo interno menor que 90° (onde o canto
+      ficaria a mais de c·√2 do eixo), o canto cortado pela perpendicular à bissetriz a c do eixo (como o triangular
+      do catálogo); estacas alinhadas: o retângulo da linha, girado com ela. Com as estacas numa grade retangular
+      sai o mesmo retângulo do catálogo; com o triângulo equilátero, o mesmo triangular de cantos cortados."""
+    pts = [(float(x), float(y)) for x, y in pontos]
+    c = diametro / 2 + folga
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    if forma == CONTORNO_RETANGULAR:
+        return [(min(xs) - c, min(ys) - c), (max(xs) + c, min(ys) - c), (max(xs) + c, max(ys) + c),
+                (min(xs) - c, max(ys) + c)]
+    if forma != CONTORNO_POLIGONAL:
+        raise ValueError(f"forma de contorno desconhecida: {forma}")
+    env = [p for p in _envoltoria(pts)]
+    # tira os vértices quase alinhados (lado de menos de 1 mm ou ângulo de quase 180°)
+    limpo = True
+    while limpo and len(env) >= 3:
+        limpo = False
+        for i in range(len(env)):
+            a, b, q = env[i - 1], env[i], env[(i + 1) % len(env)]
+            cruz = (b[0] - a[0]) * (q[1] - b[1]) - (b[1] - a[1]) * (q[0] - b[0])
+            if math.dist(a, b) < 1e-3 or abs(cruz) < 1e-6 * max(math.dist(a, q), 1e-9):
+                env.pop(i)
+                limpo = True
+                break
+    if len(env) < 3:                                   # alinhadas: retângulo da linha
+        a, b = max(((p, q) for p in pts for q in pts), key=lambda pq: math.dist(*pq))
+        comp = math.dist(a, b)
+        ux, uy = ((b[0] - a[0]) / comp, (b[1] - a[1]) / comp) if comp > 1e-12 else (1.0, 0.0)
+        if abs(uy) < 1e-9 or abs(ux) < 1e-9:
+            return contorno_livre(pts, diametro, folga, CONTORNO_RETANGULAR)
+        if ux < 0:
+            ux, uy, a, b = -ux, -uy, b, a
+        nx, ny = -uy, ux
+        return [(a[0] - c * ux - c * nx, a[1] - c * uy - c * ny), (b[0] + c * ux - c * nx, b[1] + c * uy - c * ny),
+                (b[0] + c * ux + c * nx, b[1] + c * uy + c * ny), (a[0] - c * ux + c * nx, a[1] - c * uy + c * ny)]
+    semiplanos = []                                    # n·p ≤ d, n unitária para fora
+    for i in range(len(env)):
+        (ax, ay), (bx, by) = env[i], env[(i + 1) % len(env)]
+        comp = math.hypot(bx - ax, by - ay)
+        nx, ny = (by - ay) / comp, -(bx - ax) / comp
+        semiplanos.append((nx, ny, nx * ax + ny * ay + c))
+    for i in range(len(env)):
+        a, b, q = env[i - 1], env[i], env[(i + 1) % len(env)]
+        u1 = ((a[0] - b[0]) / math.dist(a, b), (a[1] - b[1]) / math.dist(a, b))
+        u2 = ((q[0] - b[0]) / math.dist(q, b), (q[1] - b[1]) / math.dist(q, b))
+        if u1[0] * u2[0] + u1[1] * u2[1] > 1e-9:       # cos > 0: ângulo interno menor que 90°
+            sx, sy = -(u1[0] + u2[0]), -(u1[1] + u2[1])
+            m = math.hypot(sx, sy)
+            semiplanos.append((sx / m, sy / m, sx / m * b[0] + sy / m * b[1] + c))
+    grande = 10 * (max(xs) - min(xs) + max(ys) - min(ys) + c)
+    poli = [(min(xs) - grande, min(ys) - grande), (max(xs) + grande, min(ys) - grande),
+            (max(xs) + grande, max(ys) + grande), (min(xs) - grande, max(ys) + grande)]
+    for nx, ny, d in semiplanos:
+        poli = _cortar(poli, nx, ny, d)
+    saida = []
+    for p in poli:                                     # sem vértices repetidos (corte que passa num canto)
+        if not saida or math.dist(p, saida[-1]) > 1e-9:
+            saida.append(p)
+    if len(saida) > 1 and math.dist(saida[0], saida[-1]) < 1e-9:
+        saida.pop()
+    limpar = lambda v: 0.0 if round(v, 9) == 0 else round(v, 9)
+    return [(limpar(x), limpar(y)) for x, y in saida]
 
 
 def bloco_padrao(arranjo: Arranjo, diametro: float, altura: float, pilar_bx: float, pilar_by: float,

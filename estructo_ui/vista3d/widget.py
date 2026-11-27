@@ -294,6 +294,8 @@ class Vista3D(QWidget):
         self._previa_medicao = None                 # J.21: (ponto, como) sob o mouse
         self.marcadores: list = []                 # J.6: (consistencia_planta.Marcador, ponto 3D)
         self._atores_marcadores: list = []
+        self._atores_rotulos: list = []
+        self._chave_rotulos = None
         self.separador_em_janela = self.barra.addSeparator()
         self.em_janela = QToolButton()
         self.em_janela.setText("Janela própria")
@@ -1235,6 +1237,40 @@ class Vista3D(QWidget):
             self.renderer.ren.AddActor(ator)
             self._atores_marcadores.append(ator)
 
+    def _desenhar_rotulos_inclinados(self) -> None:
+        """Título e seção de cada pilar inclinado no 3D (D-576, Eng. Rodrigo, 27/11/2026 23h55), só dos que estão
+        à mostra. O texto vem do domínio (`pilar_inclinado.rotulos_3d`)."""
+        edificio = self.cena.edificio
+        rotulos = []
+        if edificio is not None:
+            from estructo.modelo import pilar_inclinado as pinc
+            mostrados = {p.elemento_id for lote in self.renderer.lotes.values() for p in lote.prismas.values()}
+            rotulos = [r for r in pinc.rotulos_3d(edificio)
+                       if r[0] in mostrados and r[0] not in self.renderer.escondidos]
+        chave = tuple((t, tuple(round(c, 6) for c in pt)) for _i, t, pt in rotulos)
+        if chave == self._chave_rotulos:
+            return
+        self._chave_rotulos = chave
+        from vtkmodules.vtkRenderingCore import vtkBillboardTextActor3D
+        for ator in self._atores_rotulos:
+            self.renderer.ren.RemoveActor(ator)
+        self._atores_rotulos = []
+        for _i, texto, ponto in rotulos:
+            ator = vtkBillboardTextActor3D()
+            ator.SetInput(texto)
+            ator.SetPosition(*ponto)
+            ator.SetDisplayOffset(10, 0)            # px para a direita, para o texto sair de trás da face do pilar
+            ator.PickableOff()
+            tp = ator.GetTextProperty()
+            tp.SetFontSize(13)
+            tp.SetColor(*_rgb(CORES.texto))
+            tp.SetBackgroundColor(*_rgb(CORES.fundo_vista))
+            tp.SetBackgroundOpacity(0.75)
+            tp.SetJustificationToLeft()
+            tp.SetVerticalJustificationToCentered()
+            self.renderer.ren.AddActor(ator)
+            self._atores_rotulos.append(ator)
+
     def pixel_do_ponto(self, ponto) -> tuple[float, float]:
         ren = self.renderer.ren
         ren.SetWorldPoint(*ponto, 1.0)
@@ -1540,6 +1576,7 @@ class Vista3D(QWidget):
             # o modelador aberto) não refaz lotes nem desenha; a cena fica em dia e o quadro sai quando ela aparece
             self._suja_escondida = True
             return
+        self._desenhar_rotulos_inclinados()
         self.renderer.atualizar()
         if not self._quadro_pendente:
             self._quadro_pendente = True

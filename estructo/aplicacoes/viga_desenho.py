@@ -28,6 +28,7 @@ decide (várias linhas de barras, vãos múltiplos) fica como hipótese na D-403
 """
 from __future__ import annotations
 
+from estructo.desenho.titulos import TITULO_DETALHE_MM
 import math
 from dataclasses import asdict
 
@@ -66,7 +67,8 @@ NIVEIS = ((N_FERRO, "Armaduras"), (N_TEXTOS, "Contorno, cotas e textos"), (N_TIT
           (N_VER_DET, "Região do detalhe do furo (tracejada TQS)"))
 E, S = 50, 25                       # escala da elevação e do corte (028)
 T = 0.2                             # textos do detalhe (cm de papel)
-T_TITULO, T_SECAO, T_APOIO, T_CORTE, T_ROT_CORTE, T_ESTRIBO = 0.68, 0.3, 0.25, 0.34, 0.18, 0.17
+# título com 4 mm, o dos detalhes de pilares e da cortina (Eng. Rodrigo, 27/11/2026: «sim», igualar a 4 mm; antes 6,8 mm)
+T_TITULO, T_SECAO, T_APOIO, T_CORTE, T_ROT_CORTE, T_ESTRIBO = TITULO_DETALHE_MM / 10.0, 0.3, 0.25, 0.34, 0.18, 0.17
 # textos da faixa de estribos: 1,5 mm de papel da linha dela, acima e abaixo (pedido do Eng. Rodrigo, 23/11/2026: o «23 ø 5
 # (455)» encostava na linha); era 0,9 mm acima e 1,0 mm abaixo
 AFASTA_FAIXA_CIMA, AFASTA_FAIXA_BAIXO = 0.15, 0.15
@@ -412,7 +414,7 @@ class _Viga:
             pts = self._pontos_forma(e, a, y_f, w, h)
             with d.no_conjunto(*self.chave(e)):
                 d.ferro(Ferro(pontos=pts, bitola=e.phi, aco=self.arm.aco_estribo, marca=self.arm.marca(e),
-                              tipo="estribo", faixa=[(a * d.m, y_f * d.m), (b * d.m, y_f * d.m), e.s / 100.0, e.qtd],
+                              tipo="estribo", uso="estribo", faixa=[(a * d.m, y_f * d.m), (b * d.m, y_f * d.m), e.s / 100.0, e.qtd],
                               comprimento_cm=e.comprimento, esquematico=True, ampliacao=E / S, forma_desenhada=False))
 
     # ------------------------------------------------------------------------------------------- rebatidas
@@ -985,7 +987,7 @@ class _Viga:
                 continue
             desenhadas.add(id(peca))
             d.ferro(Ferro(pontos=pts, bitola=peca.phi, aco=self.arm.aco_estribo, marca=self.arm.marca(peca),
-                          tipo="estribo", faixa=[(a * self.d.m, y_f * self.d.m), (b * self.d.m, y_f * self.d.m),
+                          tipo="estribo", uso="estribo", faixa=[(a * self.d.m, y_f * self.d.m), (b * self.d.m, y_f * self.d.m),
                                                  peca.s / 100.0, peca.qtd],
                           comprimento_cm=peca.comprimento, esquematico=True, ampliacao=E / S))
         if e.em_c:                                             # a outra peça, oposta, tracejada (D-413)
@@ -1204,7 +1206,8 @@ class _Viga:
         tipo = type("Normal", (), {"em_c": False, "aberto": False, "fechado": False})
         pts = self._pontos_forma(tipo, x0, y0, w, h)
         d.ferro(Ferro(pontos=pts, bitola=p.phi, aco="50A" if p.phi in BITOLAS["50A"] else "60A",
-                      marca=self.arm.marca(p), quantidade=p.qtd, tipo="estribo", comprimento_cm=p.comprimento,
+                      marca=self.arm.marca(p), quantidade=p.qtd, tipo="estribo", uso="estribo",
+                      comprimento_cm=p.comprimento,
                       esquematico=True, ampliacao=E / S))
         x1, y1 = x0 + w, y0 + h
         hh, ww = _cm(p.h), _cm(p.b)

@@ -26,6 +26,7 @@ INDICACAO na prancha-modelo: a ligação fica com o Emitir.
 """
 from __future__ import annotations
 
+from estructo.desenho.titulos import TITULO_DETALHE_MM
 import math
 
 from estructo.aplicacoes import sapata_desenho as sd
@@ -56,7 +57,7 @@ NIVEIS = ((N_FORMA, "Forma"), (N_FERRO, "Armaduras"), (N_COTA, "Cotas"), (N_TITU
           (N_VISTAS, "Textos e escalas"))
 ESCALA = 50
 K_SECAO = 2.0                          # 1:25 dentro do documento em 1:50
-TITULO_MM, NIVEL_MM, PE_DIREITO_MM, ESCALA_MM, TEXTO_MM = 4.0, 3.0, 2.5, 3.0, 2.0
+TITULO_MM, NIVEL_MM, PE_DIREITO_MM, ESCALA_MM, TEXTO_MM = TITULO_DETALHE_MM, 3.0, 2.5, 3.0, 2.0
 # posições na coluna, em mm de papel a partir do canto esquerdo das seções (prancha-modelo, D-311)
 X_NIVEL_MM = 66.8                      # setas do pé-direito e marca do nível
 X_BARRA_MM = 85.0                      # barras da elevação (mais perto da cota do pé-direito, pedido de 15/11/2026 14h16)

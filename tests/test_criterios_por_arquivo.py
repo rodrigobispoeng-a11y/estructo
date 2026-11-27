@@ -11,7 +11,7 @@ from estructo.criterios import catalogo
 ARQUIVO_DO_GRUPO = {
     "Coeficientes de ponderação": "gerais", "Serviço": "gerais", "Cargas": "gerais",
     "Análise global": "analise", "Modelo de grelha": "analise", "Pórtico espacial": "analise",
-    "Blocos sobre estacas": "fundacoes", "Sapatas": "fundacoes", "Muros de arrimo": "muros", "Escadas": "escadas",
+    "Blocos sobre estacas": "fundacoes", "Sapatas": "fundacoes", "Muros de arrimo": "muros", "Cortinas de estacas": "muros", "Escadas": "escadas",
     "Aparência": "modelagem", "Formas": "modelagem", "Modelagem": "modelagem",
     "Detalhamento": "detalhamento", "Emissão do memorial": "emissao",
 }

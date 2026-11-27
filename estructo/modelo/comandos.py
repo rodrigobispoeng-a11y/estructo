@@ -721,8 +721,8 @@ def mover(edificio, ids: Iterable[str], dx: float, dy: float) -> Diferenca:
 
 def lancar_pilar_inclinado(edificio, pilar, inicial_id: str, final_id: str, base, topo) -> Diferenca:
     """Pilar inclinado (Eng. Rodrigo, 27/11/2026): a base no ponto `base` da planta inicial e o topo no ponto `topo` da
-    planta final; o pilar nasce na inicial e morre na planta logo abaixo da final (o último lance chega ao nível
-    dela). Parâmetros serializáveis (PLANEJAMENTO 10.1): IDs das plantas e pontos (m)."""
+    planta final; o pilar nasce na inicial e morre na final (D-590: o último lance chega ao nível dela e fica guardado
+    nela). Parâmetros serializáveis (PLANEJAMENTO 10.1): IDs das plantas e pontos (m)."""
     from estructo.modelo import pilar_inclinado as pi
     ordem = sorted(edificio.pavimentos, key=lambda p: p.cota)
     ids = [p.id for p in ordem]
@@ -735,7 +735,7 @@ def lancar_pilar_inclinado(edificio, pilar, inicial_id: str, final_id: str, base
     novo.inclinado = True
     novo.x, novo.y = float(base[0]), float(base[1])
     novo.topo_dx, novo.topo_dy = float(topo[0]) - novo.x, float(topo[1]) - novo.y
-    novo.nasce_pavimento_id, novo.morre_pavimento_id = inicial_id, ids[j - 1]
+    novo.nasce_pavimento_id, novo.morre_pavimento_id = inicial_id, final_id    # D-590: morre na planta final
     novo.nasce_em = _apoio_da_base_inclinada(edificio, ordem, i, novo.x, novo.y, novo.nasce_em)
     el.sincronizar_lances(edificio, novo)
     if not pi.eh_inclinado(novo):
@@ -2309,7 +2309,7 @@ def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str], destino_id
     # (o que sobe da planta de cima e o que morre nela; a âncora tem de existir lá)
     from estructo.desenho.cotas import mapa_de_ancoras
     pilares_no_destino = {p.id for p in edificio.pilares
-                          if destino.id in {x.id for x in el.plantas_do_pilar(edificio, p)}}
+                          if any(t is not None for t in el.lances_no_nivel(edificio, p, destino.id))}
     no_destino = set(mapa_de_ancoras(edificio, destino)) if any(
         d.ancoras for t, d in objetos if t == "DesenhoPlanta") else set()
     for tipo, obj in objetos:

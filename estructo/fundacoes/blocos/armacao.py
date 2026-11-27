@@ -170,6 +170,23 @@ class Necessidades:
     as_superior_x: float = 0.0
     as_superior_y: float = 0.0
     flexivel: bool = False              # Q.7: armação pelo bloco flexível (malha uniforme no fundo, D-650)
+    # Q.6g2 (D-666): estribos horizontais do fendilhamento sob cada pilar que a pele não cobre (BLO-20)
+    fendilhamento: tuple["Fendilhamento", ...] = ()
+
+
+@dataclass(frozen=True)
+class Fendilhamento:
+    """O que a pele não cobre sob um pilar (Q.6g, D-652/D-654): As dos estribos horizontais (cm², a maior das
+    combinações) para a tração em x e em y, a largura do prisma de difusão (b, m) em cada direção e a zona de tração,
+    de 0,1·b a b abaixo do topo (m)."""
+    pilar: str
+    x: float
+    y: float
+    as_x: float
+    as_y: float
+    bx: float
+    by: float
+    zona: tuple[float, float]           # m, profundidade abaixo do topo (início, fim)
 
 
 @dataclass(frozen=True)
@@ -196,6 +213,9 @@ class Peca:
     # cinta do bloco poligonal em duas barras abertas transpassadas (pedido do Eng. Rodrigo, 22/11/2026): os índices
     # dos lados do contorno (anti-horário) que a barra percorre, em ordem; vazio = anel fechado
     lados: tuple[int, ...] = ()
+    # D-666: estribo horizontal do fendilhamento sob o pilar: centro em planta (m) e zona (profundidade abaixo do topo, m)
+    centro: tuple[float, float] | None = None
+    zona: tuple[float, float] | None = None
 
     @property
     def comprimentos_cm(self) -> tuple[int, ...]:
@@ -276,7 +296,73 @@ def necessidades(res, arranque: Arranque | None = None, estribos: EstriboArranqu
                 lados[chave] = lado
     faixas = tuple(Faixa(d, p, a) for (d, p), a in sorted(linhas.items()))
     return Necessidades(dist_x, dist_y, faixas, face, uni_x, uni_y, arranque, estribos, tuple(sorted(avisos)),
-                        tuple(lados[k] for k in sorted(lados)))
+                        tuple(lados[k] for k in sorted(lados)), fendilhamento=fendilhamento_das_combinacoes(res))
+
+
+def fendilhamento_das_combinacoes(res) -> tuple[Fendilhamento, ...]:
+    """Q.6g2 (D-666): por pilar, a maior falta de armadura do fendilhamento nas combinações (`as_estribos` das
+    conferências com a pele), nas duas direções; pilar coberto pela pele em todas fica de fora."""
+    por: dict[str, dict] = {}
+    faltas = [f for c in res.combinacoes for f in getattr(c, "fendilhamento", ()) or () if not f.coberto]
+    if not faltas:
+        return ()
+    pilares = {p.id: p for p in res.bloco.pilares}
+    for f in faltas:
+        if f.fend.pilar not in pilares:
+            continue
+        d = por.setdefault(f.fend.pilar, {"x": 0.0, "y": 0.0, "bx": 0.0, "by": 0.0})
+        d[f.fend.eixo] = max(d[f.fend.eixo], 1e4 * f.as_estribos)
+        d["b" + f.fend.eixo] = max(d["b" + f.fend.eixo], f.fend.b)
+    saida = []
+    for pid, d in sorted(por.items()):
+        p = pilares[pid]
+        bx, by = d["bx"] or d["by"], d["by"] or d["bx"]
+        # zona: 0,1·b a b abaixo do topo (Leonhardt e Mönnig, vol. 2; `fendilhamento.ZONA_INICIO/ZONA_FIM`), a união
+        # das duas direções, cortada na altura útil do bloco (acima do embutimento e do cobrimento do fundo)
+        fim = min(max(bx, by), res.bloco.altura - res.bloco.embutimento - res.bloco.cobrimento)
+        saida.append(Fendilhamento(pid, p.x, p.y, d["x"], d["y"], bx, by, (0.1 * min(bx, by), fim)))
+    return tuple(saida)
+
+
+S_MIN_FENDILHAMENTO = 5     # cm entre camadas: o livre de 2,5 cm entre faces (LIVRE_MIN) com folga para a bitola
+
+
+def estribos_fendilhamento(bloco: Bloco, nec: Necessidades, par: Parametros) -> tuple[list["Peca"], list[str]]:
+    """D-666 (Eng. Rodrigo, 27/11/2026: «estribo fechado em volta do pilar»): estribos horizontais fechados sob cada
+    pilar que a pele não cobre (BLO-20). Cada estribo tem dois ramos em cada direção, então n camadas dão 2·n·Aφ em x
+    e em y: n = máx(⌈As,x/(2Aφ)⌉; ⌈As,y/(2Aφ)⌉; 2). Medidas externas = largura do prisma de difusão (b) em cada
+    direção, limitada ao bloco menos os cobrimentos e a pele, ao cm para baixo; camadas distribuídas na zona de 0,1·b
+    a b abaixo do topo com espaçamento ⌊zona/(n − 1)⌋, a menor bitola (a partir da mínima da superior) que deixa
+    espaçamento de pelo menos 5 cm. Comprimento com os dois ganchos a 135° (`aplicacoes.sapata.gancho_estribo_cm`,
+    9.4.6.1)."""
+    from estructo.aplicacoes.sapata import gancho_estribo_cm
+    if not nec.fendilhamento:
+        return [], []
+    x0, x1, y0, y1 = _retangulo(bloco)
+    c = 100 * bloco.cobrimento
+    pecas, avisos = [], []
+    for f in nec.fendilhamento:
+        a_max = 100 * (x1 - x0) - 2 * c - 2 * par.bitola_min_pele / 10.0
+        b_max = 100 * (y1 - y0) - 2 * c - 2 * par.bitola_min_pele / 10.0
+        a, b = _baixo(min(100 * f.bx, a_max)), _baixo(min(100 * f.by, b_max))
+        zona = 100 * (f.zona[1] - f.zona[0])
+        escolha = None
+        for phi in sorted(x for x in par.bitolas if x >= par.bitola_min_superior - 1e-9):
+            n = max(math.ceil(f.as_x / (2 * _area(phi)) - 1e-9), math.ceil(f.as_y / (2 * _area(phi)) - 1e-9), 2)
+            s = _baixo(zona / (n - 1)) if zona > 0 else 0
+            escolha = (phi, n, s)
+            if s >= S_MIN_FENDILHAMENTO:
+                break
+        phi, n, s = escolha
+        if s < S_MIN_FENDILHAMENTO:
+            avisos.append(f"estribos do fendilhamento sob o pilar {f.pilar}: {n} camadas de ø{phi:g} não cabem na zona "
+                          f"de {zona:.0f} cm (D-666); revisar no editor")
+        g = gancho_estribo_cm(phi, par.aco)
+        if g is None:
+            raise ForaDoDominio(f"sem pino de dobramento para o estribo ø{phi:g} (Tabela 9.2)")
+        pecas.append(Peca("estribo fendilhamento", phi, n, s, (a, b), comprimento=_meio_para_cima(2 * (a + b) + 2 * g),
+                          centro=(f.x, f.y), zona=f.zona))
+    return pecas, avisos
 
 
 def lados_tirantes(trelica) -> dict[tuple, Lado]:
@@ -909,8 +995,10 @@ def armar_maior(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros(),
     if nec.estribos is not None:
         e = nec.estribos
         pecas.append(Peca("estribo", e.bitola, e.quantidade, e.espacamento_cm, (e.comprimento_cm,)))
+    fend, av_fend = estribos_fendilhamento(bloco, nec, par)      # D-666: estribos horizontais sob o pilar (BLO-20)
+    pecas += fend
     numeradas = tuple(_numerar(pecas))
-    return ArmacaoBloco(bloco.id, numeradas, tuple(nec.avisos) + avisos_corte_dobra(numeradas), False)
+    return ArmacaoBloco(bloco.id, numeradas, tuple(nec.avisos) + tuple(av_fend) + avisos_corte_dobra(numeradas), False)
 
 
 def _pernas_iguais(xs: list, ys: list) -> tuple[list, list]:
@@ -973,6 +1061,14 @@ def armar_bloco(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros())
     (triangular, 2-3, pentagonal, hexagonal) pela D-481 (modelo do escritório B2=B3=B22), e também o de 3 estacas fora
     de linha em contorno retangular (bloco livre, Q.9j, D-483 d); os demais pelo modelo de 14/11/2026."""
     tres_fora_da_linha = (len(bloco.estacas) == 3 and not em_linha_x(bloco))   # Q.9j: livre retangular de 3
+    maior = len(bloco.estacas) >= ESTACAS_BLOCO_MAIOR_B10 and _e_retangulo(bloco) and (
+        nec.flexivel or not em_grade(bloco) or all(f.direcao in ("x", "y") for f in nec.faixas))
+    if nec.fendilhamento and not maior:
+        # D-666: os estribos do fendilhamento só saem no arranjo do bloco maior (B10); nos outros, o detalhe fica
+        # sem eles e a Central (BLO-20) diz o As que falta
+        nec = replace(nec, fendilhamento=(), avisos=tuple(nec.avisos) + (
+            "estribos do fendilhamento sob o pilar (BLO-20) não detalhados neste arranjo de bloco: detalhar no "
+            "editor (D-666)",))
     if len(bloco.estacas) >= 3 and (not _e_retangulo(bloco) or tres_fora_da_linha):
         from estructo.fundacoes.blocos.poligonal import armar_poligonal
         return armar_poligonal(bloco, nec, par)

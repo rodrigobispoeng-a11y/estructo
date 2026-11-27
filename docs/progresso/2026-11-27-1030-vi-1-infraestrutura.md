@@ -30,17 +30,21 @@ O que mudou:
 - `docs/validacao/LEVANTAMENTO-FONTES.md`: normas disponíveis no escritório (a NBR 8681 é a de 2025, o código cita a
   de 2003), livros não achados nas pastas acessíveis (pedido), programas (adotada a recomendação do plano: FTOOL,
   OpenSees, CAST), edifícios do C10 (escolha do Eng. Rodrigo, para o VI.9).
-- D-651 (aberta): horário e tamanho da rodada longa e gerador próprio em vez do PICT/allpairspy.
+- D-651 (decidida pelo Eng. Rodrigo em 27/11, «ok»): horário e tamanho da rodada longa e gerador próprio em vez do PICT/allpairspy.
 
 Achado da primeira rodada (C6 funcionando): o `ka_rankine` do motor dos muros perde precisão com φ' → 0 (subtração
 cos²β − cos²φ' cancela): φ' = 1,2e-7° dá Ka = 1 em vez de 1 − 4e-9. Erro absoluto abaixo de 1e-7, sem efeito em
 projeto. A tolerância das propriedades que usam esse Ka foi fixada em 1e-7 pela análise do arredondamento, com a
 nota no teste. Melhoria possível, fora deste item: escrever a raiz como √(sen(φ' − β)·sen(φ' + β)), sem cancelamento.
+A rodada longa (perfil «longa», semente 20261126, 6 min no Linux da nuvem, um processo) achou o mesmo cancelamento no
+outro extremo, β → φ' (φ' = 16°, β = φ'·(1 − 1e-16)): Rankine 0,96126170 contra 0,96126169 do Coulomb e da forma
+com senos (erro 1,1e-8). A propriedade passou a usar a mesma tolerância de 1e-7. O teste do próprio gerador pairwise
+leva 4 min dos 6 nessa rodada.
 Outro achado, do próprio teste: `estructo.analitico.empuxo_muro` usa ângulos em rad e o motor em graus (a 1ª versão do
 teste chamou o K0 com graus; corrigido no teste, o código está certo e documentado).
 
 Testes (só os do item, sem a suíte completa até o ok do Eng. Rodrigo): `tests/test_vi1_pairwise.py`,
-`tests/test_vi1_cobertura_normativa.py`, `tests/test_vi1_propriedades_empuxo.py`: 40 passaram. Rodada longa medida
-no Linux da nuvem: ver o PR.
+`tests/test_vi1_cobertura_normativa.py`, `tests/test_vi1_propriedades_empuxo.py`: 38 passaram. Rodada longa: 6 min no Linux da
+nuvem; 1 contraexemplo (o cancelamento acima), corrigida a tolerância e repetida.
 
-Pendências: D-651; livros para o VI.2 (Araújo v. 3, Carvalho e Pinheiro v. 2, IBRACON); três edifícios do C10.
+Pendências: livros para o VI.2 (Araújo v. 3, Carvalho e Pinheiro v. 2, IBRACON); três edifícios do C10.

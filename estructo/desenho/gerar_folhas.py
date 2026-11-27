@@ -60,7 +60,8 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
           planta=None, corte=None) -> ResultadoGerar:
     """As folhas das `categorias` (chaves de `CATEGORIAS`) para os `pavimentos` (ids; None = todos).
 
-    Fôrmas (27/11/2026): `planta(pavimento_id) -> (dxf em mm do modelo, N da escala 1:N)` e `corte(pavimento_id) ->
+    Fôrmas (27/11/2026): `planta(pavimento_id, escala=None) -> (dxf em mm do modelo, N da escala 1:N)` (com
+    `escala`, a planta feita nessa escala) e `corte(pavimento_id) ->
     dxf em mm` são da tela (o traçado sai da vista da planta e do corte esquemático); com elas, cada folha de fôrmas
     escolhida (nova ou já existente) recebe a planta e o corte como desenhos, se ainda não os tem (`planta_folha`)."""
     from estructo.desenho import arvore_detalhes as ad
@@ -156,21 +157,30 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
             cm.aplicar(edificio, dif)
             difs.append(dif)
             return escala
+        cm.reverter(edificio, difs.pop())          # não entrou na folha: o documento não fica solto no projeto
         return None
 
     if planta is not None and plf.TIPO_PLANTA not in tem:
         dxf, n = planta(pavimento.id)
-        doc = plf.documento(plf.TIPO_PLANTA, f"Planta de fôrmas — {pavimento.nome}", dxf, int(n), pavimento.id)
-        cx = dd.caixa(doc)
-        largura, altura = cx[2] - cx[0], cx[3] - cx[1]
-        escalas = [int(n)] + [e for e in plf.ESCALAS_PLANTA if e > n]
-        posicoes = [(e, fl.lugar_livre(edificio, folha, largura * 1000.0 / e, altura * 1000.0 / e, c))
-                    for e in escalas]
-        usada = por(doc, [(e, pos) for e, pos in posicoes if pos is not None])
+        n = int(n)
+        nome = f"Planta de fôrmas — {pavimento.nome}"
+        usada = None
+        # na escala da vista; não cabendo, nas seguintes, a planta refeita em cada uma (os textos mantêm a altura
+        # impressa, pedido de 27/11/2026 12h50)
+        for e in [n] + [x for x in plf.ESCALAS_PLANTA if x > n]:
+            if e != n:
+                dxf = planta(pavimento.id, e)[0]
+            doc = plf.documento(plf.TIPO_PLANTA, nome, dxf, e, pavimento.id)
+            cx = dd.caixa(doc)
+            pos = fl.lugar_livre(edificio, folha, (cx[2] - cx[0]) * 1000.0 / e, (cx[3] - cx[1]) * 1000.0 / e, c)
+            if pos is not None:
+                usada = por(doc, [(e, pos)])
+                if usada is not None:
+                    break
         if usada is None:
-            r.nao_couberam.append(doc.nome)
-        elif usada != int(n):
-            r.resumo.append(f"{doc.nome}: não coube em 1:{int(n)}, foi em 1:{usada}")
+            r.nao_couberam.append(nome)
+        elif usada != n:
+            r.resumo.append(f"{nome}: não coube em 1:{n}, foi em 1:{usada}")
     area = (fl.papel_da_folha(folha, c).reservas or {}).get("corte")
     if corte is not None and plf.TIPO_CORTE not in tem and area is not None:
         dxf = corte(pavimento.id)
@@ -179,10 +189,17 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
         a = c.afastamento_moldura / 2
         lw, lh = area[2] - area[0] - 2 * a, area[3] - area[1] - 2 * a
         w_mm, h_mm = (cx[2] - cx[0]) * 1000.0, (cx[3] - cx[1]) * 1000.0
-        n = plf.escala_que_cabe(w_mm, h_mm, lw, lh)
+        # a escala em que o menor texto sai com pelo menos `texto_minimo_corte` mm (pedido de 27/11/2026 12h50)
+        n, cabe = plf.escala_do_corte(w_mm, h_mm, lw, lh, plf.menor_texto_mm(dxf), c.texto_minimo_corte)
         doc.escala = n
-        pos = (area[0] + a + (lw - w_mm / n) / 2, area[1] + a + (lh - h_mm / n) / 2)     # centrado na área
-        if por(doc, [(n, pos)]) is None:
+        if cabe:
+            pos = (area[0] + a + (lw - w_mm / n) / 2, area[1] + a + (lh - h_mm / n) / 2)     # centrado na área
+        else:                       # o texto manda: maior que a área reservada, vai para onde couber na folha
+            pos = fl.lugar_livre(edificio, folha, w_mm / n, h_mm / n, c)
+            if pos is not None:
+                r.resumo.append(f"{doc.nome}: em 1:{n} (texto de {c.texto_minimo_corte:g} mm) não coube na área "
+                                "reservada, foi para outro lugar da folha")
+        if pos is None or por(doc, [(n, pos)]) is None:
             r.nao_couberam.append(doc.nome)
     return difs
 

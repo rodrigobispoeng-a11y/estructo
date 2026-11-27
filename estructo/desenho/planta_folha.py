@@ -101,15 +101,54 @@ def _assinatura(dxf) -> str:
     return h.hexdigest()
 
 
-def trocar_dxf(edificio, documento_id: str, dxf):
-    """Diferença que troca o desenho guardado (a planta mudou): o mesmo documento, a caixa nova."""
+def trocar_dxf(edificio, documento_id: str, dxf, escala: int | None = None):
+    """Diferença que troca o desenho guardado (a planta mudou ou foi refeita noutra escala): o mesmo documento, a
+    caixa nova e, com `escala`, a escala do documento."""
     from estructo.modelo import comandos as cm
     doc = next((d for d in edificio.documentos if d.id == documento_id), None)
     if doc is None or not e_desenho_da_tela(doc):
         raise cm.ComandoRecusado("documento que não é planta nem corte da folha")
     caixa = _caixa_objeto(_caixa_mm(dxf))
-    return cm.alterar(edificio, doc.id, objetos=[caixa],
-                      aplicacao={"tipo": APLICACAO, "objetos": [caixa.id], "dxf": _texto_dxf(dxf)})
+    campos = {"objetos": [caixa], "aplicacao": {"tipo": APLICACAO, "objetos": [caixa.id], "dxf": _texto_dxf(dxf)}}
+    if escala is not None:
+        campos["escala"] = int(escala)
+    return cm.alterar(edificio, doc.id, **campos)
+
+
+def trocar_escala(edificio, vista_id: str, escala: int, dxf=None):
+    """Pedido do Eng. Rodrigo (27/11/2026 12h50 Cuiabá): trocar a escala da planta na folha aumenta os textos na
+    proporção. A tela refaz o desenho na escala nova (`dxf`, textos com a mesma altura impressa) e esta diferença
+    troca a escala da vista e o desenho guardado numa ação só (um Ctrl+Z volta os dois). Sem `dxf`, só a escala."""
+    from estructo.desenho import folha as fl
+    from estructo.modelo import comandos as cm
+    dif = fl.alterar_vista(edificio, vista_id, escala=int(escala))
+    if dxf is None:
+        return dif
+    v = cm.localizar(edificio, vista_id)[3]
+    troca = trocar_dxf(edificio, v.documento_id, dxf, escala)
+    return cm.Diferenca(f"Escala 1:{int(escala)}", edificio.id, alterados=dif.alterados + troca.alterados)
+
+
+def menor_texto_mm(dxf) -> float | None:
+    """A altura do menor texto do desenho (TEXT e MTEXT, mm do modelo); None se não há texto."""
+    alturas = [e.dxf.height for e in dxf.modelspace().query("TEXT ATTRIB") if e.dxf.height > 0]
+    alturas += [e.dxf.char_height for e in dxf.modelspace().query("MTEXT") if e.dxf.char_height > 0]
+    return min(alturas) if alturas else None
+
+
+def escala_do_corte(largura_mm_modelo: float, altura_mm_modelo: float, largura_papel: float, altura_papel: float,
+                    texto_mm_modelo: float | None, texto_minimo: float, escalas=ESCALAS_CORTE) -> tuple[int, bool]:
+    """A escala do corte esquemático na folha (pedido de 27/11/2026 12h50): só as escalas em que o menor texto sai
+    com pelo menos `texto_minimo` mm impressos (texto/N ≥ mínimo); delas, a menor em que o corte cabe na área.
+    Devolve (N, cabe). Se não cabe em nenhuma, a de N maior que ainda respeita o texto, e cabe = False (o texto
+    manda; quem chama acha outro lugar na folha). Sem texto, só a área conta."""
+    validas = [n for n in escalas if texto_mm_modelo is None or texto_mm_modelo / n >= texto_minimo - 1e-6]
+    if not validas:
+        validas = [escalas[0]]
+    for n in validas:
+        if largura_mm_modelo / n <= largura_papel + 1e-6 and altura_mm_modelo / n <= altura_papel + 1e-6:
+            return n, True
+    return validas[-1], False
 
 
 def em_mm(dxf, fator: float):

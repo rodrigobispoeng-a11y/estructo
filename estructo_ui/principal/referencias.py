@@ -419,7 +419,7 @@ class ReferenciasExternasMixin:
             return None
         self.janela_gerar = None
         r = gf.gerar(e, janela.categorias(), janela.pavimentos(), self.projeto.criterios_pranchas,
-                     planta=lambda pav, e=e: self.planta_para_folha(e, pav),
+                     planta=lambda pav, escala=None, e=e: self.planta_para_folha(e, pav, escala),
                      corte=lambda pav, e=e: self.corte_para_folha(e, pav))
         if r.novas:
             self._configurar(SubstituirFolhas(self.projeto, e, e.folhas + list(r.novas),
@@ -444,7 +444,7 @@ class ReferenciasExternasMixin:
             if doc is None or not plf.e_desenho_da_tela(doc) or not doc.pavimento_id:
                 continue
             try:
-                dxf = (self.planta_para_folha(edificio, doc.pavimento_id)[0] if plf.e_planta(doc)
+                dxf = (self.planta_para_folha(edificio, doc.pavimento_id, v.escala)[0] if plf.e_planta(doc)
                        else self.corte_para_folha(edificio, doc.pavimento_id))
             except (ValueError, KeyError) as erro:
                 self.statusBar().showMessage(f"{doc.nome}: não foi possível refazer ({erro})", 6000)
@@ -453,15 +453,18 @@ class ReferenciasExternasMixin:
                 trocados += 1
         return trocados
 
-    def planta_para_folha(self, edificio, pavimento_id: str):
+    def planta_para_folha(self, edificio, pavimento_id: str, escala: int | None = None):
         """27/11/2026: a planta de fôrmas do pavimento como desenho da folha: o DXF (mm do modelo, as layers da
-        emissão) e o N da escala 1:N da vista da planta."""
+        emissão) e o N da escala 1:N. Sem `escala`, a da vista da planta; com ela, a planta é feita nessa escala
+        (textos, cotas e símbolos com a mesma altura impressa, pedido de 27/11/2026 12h50)."""
         from estructo.desenho import config_dwg as cd
         from estructo.desenho import esquema_plotagem as ep
         from estructo_ui.planta import exportar_dxf as ex
         from estructo_ui.planta.vista import VistaPlanta
         vista = VistaPlanta()
         try:
+            if escala:
+                vista.escala_vista = int(escala)          # antes de carregar: a cena se monta nessa escala
             vista.carregar(edificio, pavimento_id)
             try:
                 config = cd.do_edificio(edificio.config_dwg, ep.do_edificio(edificio.esquema_plotagem))

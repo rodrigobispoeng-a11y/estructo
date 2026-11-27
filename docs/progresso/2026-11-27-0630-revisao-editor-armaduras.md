@@ -1,4 +1,4 @@
-# 27/11/2026 06h30 — Revisão geral do editor de armaduras e correções
+## 27/11/2026 — revisão do editor de armaduras: falhas achadas e corrigidas (06h30)
 
 Pedido do Eng. Rodrigo (27/11/2026 00h58 Cuiabá): «faça uma revisão geral do editor de armadura e identifique possíveis
 falhas»; 01h35: «pode aplicar todas as correções»; depois: «verifique a otimização do editor, de forma que não ocorram

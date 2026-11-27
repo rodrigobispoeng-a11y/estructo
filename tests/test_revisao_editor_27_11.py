@@ -182,7 +182,8 @@ def test_refazer_a_viga_processa_so_o_pavimento_dela_sem_flechas(monkeypatch):
 
 def test_calculo_do_refazer_fora_da_linha_da_interface(qtbot):
     """`em_segundo_plano.executar`: a função roda em outra linha (a da interface continua tratando eventos: o
-    temporizador de 10 ms dispara enquanto o cálculo de 0,3 s espera), o resultado volta, e a recusa também."""
+    temporizador de 10 ms dispara enquanto o cálculo de 0,5 s espera; sem a outra linha ele não dispararia nenhuma
+    vez, e no Windows carregado dispara poucas), o resultado volta, e a recusa também."""
     import threading
     import time
     from PySide6.QtCore import QTimer
@@ -196,11 +197,11 @@ def test_calculo_do_refazer_fora_da_linha_da_interface(qtbot):
 
     def calculo():
         linhas.append(threading.get_ident())
-        time.sleep(0.3)
+        time.sleep(0.5)
         return 42
     assert sp.executar(calculo, "teste") == 42
     relogio.stop()
-    assert linhas and linhas[0] != principal and len(batidas) >= 5
+    assert linhas and linhas[0] != principal and len(batidas) >= 1
 
     def recusa():
         raise cm.ComandoRecusado("o cálculo de agora não gera este detalhe")

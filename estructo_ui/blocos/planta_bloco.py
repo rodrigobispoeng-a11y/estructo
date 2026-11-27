@@ -10,6 +10,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
+from estructo import unidades as un
 from estructo.fundacoes.blocos import vista as vb
 from estructo_ui.tema import CORES
 
@@ -46,7 +47,7 @@ class PlantaBloco(QWidget):
         return QColor(210, 200, 180, 120)
 
     def texto_estaca(self, id_: str) -> str:
-        txt = id_ + (f"\n{self.reacoes[id_]:.0f} kN{self.sufixo_reacao}" if id_ in self.reacoes else "")
+        txt = id_ + (f"\n{un.formatar_grandeza(self.reacoes[id_], 'forca', com_unidade=True)}{self.sufixo_reacao}" if id_ in self.reacoes else "")
         if "aproveitamento" in self.camadas and id_ in self.aproveitamento:
             taxa, comb = self.aproveitamento[id_]
             txt += "\nR/adm sem admissível" if taxa is None else f"\nR/adm env. {taxa:.2f}".replace(".", ",") + f" ({comb})"
@@ -119,7 +120,7 @@ class PlantaBloco(QWidget):
             pelo_criterio = (b.tipo in ("tirante", "superior") and abs(b.forca) >= 0.05 * c.fmax
                              and not self.rotulos_so_destaque)
             if "rotulos" in self.camadas and (escolhida or pelo_criterio) and b.tipo != "nodal":
-                self._rotulo(pintor, (a + d) / 2, f"{b.forca:.0f}", _cor(vb.cor_forca(b.forca, c.fmax)))
+                self._rotulo(pintor, (a + d) / 2, un.formatar_grandeza(b.forca, "forca"), _cor(vb.cor_forca(b.forca, c.fmax)))
         for k in c.cilindros:                          # nome e reação da estaca
             centro = T(k.a[0], k.a[1])
             r = k.raio * esc

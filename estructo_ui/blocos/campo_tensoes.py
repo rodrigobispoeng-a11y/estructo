@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QHeaderView, QLabel, QListWidget, QPushButton, QSlider,
     QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
+from estructo import unidades as un
 from estructo.fundacoes.blocos import campo as cp
 from estructo.fundacoes.blocos import flexivel as fl
 from estructo.fundacoes.blocos import solido as so
@@ -68,7 +69,17 @@ def _sem_corpo_rigido(p: np.ndarray, u: np.ndarray) -> np.ndarray:
 
 
 def _fmt(v: float, casas: int = 1) -> str:
-    return f"{v:,.{casas}f}".replace(",", " ").replace(".", ",")
+    return un.formatar_numero(v, casas)          # item 11 da revisão de otimização: o formatador único
+
+
+def _f(v: float) -> str:
+    """Força interna (kN) na unidade da tela, com a unidade (item 11: tf no perfil TQS, não mais «kN» fixo)."""
+    return un.formatar_grandeza(v, "forca", com_unidade=True)
+
+
+def _m(v: float) -> str:
+    """Momento interno (kN·m) na unidade da tela, com a unidade."""
+    return un.formatar_grandeza(v, "momento", com_unidade=True)
 
 
 class Vista3DCampo(QWidget):
@@ -402,7 +413,7 @@ class Vista3DCampo(QWidget):
             a.GetProperty().SetColor(*COR_REACAO)
             out.append(a)
             t = vtkBillboardTextActor3D()
-            t.SetInput(f"{e.id}  {_fmt(rz)} kN")
+            t.SetInput(f"{e.id}  {_f(rz)}")
             t.SetPosition(e.x, e.y, -0.6 * h - comp - 0.05 * h)
             tp = t.GetTextProperty()
             tp.SetFontSize(13)
@@ -527,8 +538,8 @@ class DesenhoSecao(QWidget):
             p.setPen(QPen(QColor(30, 60, 170), 1.5, Qt.PenStyle.DashLine))
             p.drawLine(QPointF(ox - 8, y), QPointF(ox + larg * esc + 8, y))
         p.setPen(QColor(40, 40, 40))
-        rot = (f"Corte {s.eixo} = {_fmt(s.posicao, 2)} m   N = {_fmt(s.normal)} kN   V = {_fmt(s.cortante)} kN   "
-               f"M = {_fmt(s.momento)} kN·m   T = {_fmt(s.tracao)} kN   C = {_fmt(-s.compressao)} kN   "
+        rot = (f"Corte {s.eixo} = {_fmt(s.posicao, 2)} m   N = {_f(s.normal)}   V = {_f(s.cortante)}   "
+               f"M = {_m(s.momento)}   T = {_f(s.tracao)}   C = {_f(-s.compressao)}   "
                f"σn: {_fmt(sn.min(), 2)} a {_fmt(sn.max(), 2)} MPa")
         p.drawText(QRectF(4, self.height() - 26, self.width() - 8, 22), Qt.AlignmentFlag.AlignLeft, rot)
 
@@ -731,7 +742,8 @@ class JanelaBlocoFlexivel(QWidget):
         self.resumo.setWordWrap(True)
         self.resumo.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.tab_reacoes = QTableWidget(0, 4)
-        self.tab_reacoes.setHorizontalHeaderLabels(["Estaca", "Rx (kN)", "Ry (kN)", "Rz (kN)"])
+        uf = un.unidade_de_apresentacao("forca")
+        self.tab_reacoes.setHorizontalHeaderLabels(["Estaca", f"Rx ({uf})", f"Ry ({uf})", f"Rz ({uf})"])
         self.tab_dim = QTableWidget(0, 5)
         self.tab_dim.setHorizontalHeaderLabels(["Verificação", "Onde", "Solicitação", "Limite", "Situação"])
         for t in (self.tab_reacoes, self.tab_dim, self.tab_dist):
@@ -745,7 +757,7 @@ class JanelaBlocoFlexivel(QWidget):
         cl = QVBoxLayout(lado)
         cl.setContentsMargins(0, 0, 0, 0)
         cl.addWidget(self.resumo)
-        cl.addWidget(QLabel("<b>Reações (kN)</b>"))
+        cl.addWidget(QLabel(f"<b>Reações ({un.unidade_de_apresentacao('forca')})</b>"))
         cl.addWidget(self.tab_reacoes, 1)
         cl.addWidget(QLabel("<b>Distorção entre pilares</b> (limite 1/500)"))
         cl.addWidget(self.tab_dist, 1)
@@ -789,9 +801,9 @@ class JanelaBlocoFlexivel(QWidget):
         self.tab_reacoes.setRowCount(0)
         soma = np.zeros(3)
         for k, v in r.reacoes.items():
-            self._linha(self.tab_reacoes, [k, _fmt(v[0]), _fmt(v[1]), _fmt(v[2])])
+            self._linha(self.tab_reacoes, [k] + [un.formatar_grandeza(x, "forca") for x in v[:3]])
             soma += v
-        self._linha(self.tab_reacoes, ["Soma", _fmt(soma[0]), _fmt(soma[1]), _fmt(soma[2])])
+        self._linha(self.tab_reacoes, ["Soma"] + [un.formatar_grandeza(x, "forca") for x in soma[:3]])
         self._preencher_dim()
         self.tab_dist.setRowCount(0)
         for d in cp.distorcoes(r):
@@ -859,23 +871,23 @@ class JanelaBlocoFlexivel(QWidget):
         r = self.resultado
         for eixo, d in r.direcoes.items():
             self._linha(t, [f"As inferior ({eixo})", f"{d.inferior.origem}, {eixo} = {_fmt(d.inferior.posicao, 2)}",
-                            f"M = {_fmt(d.inferior.M)} kN·m", f"{_fmt(d.as_inf * 1e4, 2)} cm²",
+                            f"M = {_m(d.inferior.M)}", f"{_fmt(d.as_inf * 1e4, 2)} cm²",
                             "ok" if d.inferior.armadura.ok else "x/d acima do limite"])
             if d.superior is not None:
                 self._linha(t, [f"As superior ({eixo})", f"{eixo} = {_fmt(d.superior.posicao, 2)}",
-                                f"M = {_fmt(d.superior.M)} kN·m", f"{_fmt(d.as_sup * 1e4, 2)} cm²",
+                                f"M = {_m(d.superior.M)}", f"{_fmt(d.as_sup * 1e4, 2)} cm²",
                                 "ok" if d.superior.armadura.ok else "x/d acima do limite"])
         for c in r.cortantes:
             self._linha(t, [f"Cortante {c.pilar} {c.lado}", f"{c.motivo}, b2 = {_fmt(c.b2, 2)} m",
-                            f"V = {_fmt(c.V)} kN", f"Tm {_fmt(c.Tm)} / VRd1 {_fmt(c.VRd1)} kN",
+                            f"V = {_f(c.V)}", f"Tm {_f(c.Tm)} / VRd1 {_f(c.VRd1)}",
                             "atende" if c.atende else "NÃO ATENDE"])
         for p in r.puncao:
             self._linha(t, [f"Punção {p.elemento}", f"{p.contorno}, u = {_fmt(p.u, 2)} m" + (f" ({p.nota})" if p.nota else ""),
                             f"τ = {_fmt(p.tau / 1000, 3)} MPa", f"{_fmt(p.limite / 1000, 3)} MPa",
                             "atende" if p.atende else "NÃO ATENDE"])
         for c in r.local:
-            self._linha(t, [f"Cortante local {c.estaca}", "CEB-70 6.4", f"R = {_fmt(c.reacao)} kN",
-                            f"Rm = {_fmt(c.limite)} kN", "atende" if c.atende else "NÃO ATENDE"])
+            self._linha(t, [f"Cortante local {c.estaca}", "CEB-70 6.4", f"R = {_f(c.reacao)}",
+                            f"Rm = {_f(c.limite)}", "atende" if c.atende else "NÃO ATENDE"])
 
     @staticmethod
     def _linha(t: QTableWidget, valores) -> None:

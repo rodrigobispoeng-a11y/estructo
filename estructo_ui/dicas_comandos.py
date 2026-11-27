@@ -6,6 +6,7 @@ from __future__ import annotations
 
 ESC = "Esc cancela."
 DICAS = {
+    "comando.modificar": "Encerra o comando em andamento e volta ao Selecionar.",
     "colocar.viga.entre_pilares": "Selecione os dois pilares (Shift soma) e tecle Enter: a viga liga os eixos deles. "
                                   "Esc cancela.",
     "desenho.cota_parametrica": "Liga e desliga a cota paramétrica: ligada, a cota que pega um vértice de pilar ou de "
@@ -109,7 +110,8 @@ DICAS = {
 
 def dica(comando, extras: dict[str, str] | None = None) -> str:
     """A dica do comando: a escrita para ele, a das anotações (`extras`) ou a geral pelo tipo."""
-    texto = DICAS.get(comando.id) or (extras or {}).get(comando.id)
+    from estructo_ui.dicas_botoes import DICAS_BOTOES
+    texto = DICAS.get(comando.id) or (extras or {}).get(comando.id) or DICAS_BOTOES.get(comando.id)
     if texto:
         return texto
     onde = f" (em {comando.caminho})" if getattr(comando, "caminho", "") else ""
@@ -120,3 +122,18 @@ def dica(comando, extras: dict[str, str] | None = None) -> str:
                "de estado e em Ocorrências."
     return f"Abre {comando.rotulo}{onde}: preencha ou confira os campos e confirme com OK (Esc ou Cancelar fecha sem " \
            "mudar nada)."
+
+
+def dica_rica(comando, atalho: str = "", extras: dict[str, str] | None = None) -> str:
+    """Dica do botão (pedido do Eng. Rodrigo, 27/11/2026, «aprimore os ícones, botões e explicações»): o nome em
+    negrito com o atalho, o que o comando faz e onde ele mora (etapa › aba › grupo), como no Revit e no Office."""
+    from html import escape
+
+    from estructo_ui.tema import CORES
+    cinza = CORES.texto_secundario
+    rotulo = escape(comando.rotulo.replace("\n", " "))
+    tecla = f" <span style='color:{cinza}'>({escape(atalho)})</span>" if atalho else ""
+    caminho = getattr(comando, "caminho", "")
+    onde = f"<br><span style='color:{cinza}'>{escape(caminho)}</span>" if caminho else ""
+    return (f"<p style='white-space:pre-wrap; max-width:360px'><b>{rotulo}</b>{tecla}<br>"
+            f"{escape(dica(comando, extras))}{onde}</p>")

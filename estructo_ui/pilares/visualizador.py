@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QTabWidget, QVBoxLayout, QWidget)
 
 from estructo.pilares import vista as vp
+from estructo import unidades as un
 from estructo.unidades import KN_POR_TF
 from estructo_ui.pilares.curvas import nova_mx_my, nova_n_m
 from estructo_ui.pilares import mapas_cores
@@ -41,7 +42,7 @@ def _fmt(v: float, casas: int = 2) -> str:
 
 
 class VisualizadorInteracao(QWidget):
-    def __init__(self, secao, solicitacoes, titulo: str = "Pilar", unidade: str = "tf", parent=None,
+    def __init__(self, secao, solicitacoes, titulo: str = "Pilar", unidade: str | None = None, parent=None,
                  aviso_exemplo: str = "", deformadas: dict | None = None, mapa_cores: int | None = None) -> None:
         """`solicitacoes` = [(nome, N, Mx1, My1, Mx, My), ...] em kN e kN·m no sistema do núcleo. `mapa_cores`: índice
         do critério `pilares_mapa_cores_tensoes` (sem ele, o valor efetivo do critério)."""
@@ -64,6 +65,8 @@ class VisualizadorInteracao(QWidget):
         self.unidade = QComboBox()
         for u in UNIDADES:
             self.unidade.addItem(u, u)
+        if unidade not in UNIDADES:                  # item 11 da revisão de otimização: abre na unidade do projeto
+            unidade = un.unidade_de_apresentacao("forca") if un.unidade_de_apresentacao("forca") in UNIDADES else "tf"
         self.unidade.setCurrentIndex(list(UNIDADES).index(unidade))
         self.unidade.setToolTip("Unidade dos esforços nesta janela")
         self.situacao = QLabel()

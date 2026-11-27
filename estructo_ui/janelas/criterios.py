@@ -34,6 +34,7 @@ from estructo_ui.entrada import BarraAplicarCancelar, Coluna, TabelaEditavel
 from estructo_ui.janela_principal_util import faixa_aviso
 from estructo_ui.ribbon import etapa as etapa_do_fluxo
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import icone
 
 ESCOPOS_NA_TELA = ("escritório", "edifício", "pavimento")   # elementos ainda não existem no modelo
 COLUNAS_LISTA = ("Critério", "Valor efetivo", "Padrão", "Faixa", "Item (NBR 6118)", "Sobrescritas", "De onde vem")
@@ -62,6 +63,23 @@ def _coluna_valor(d: cr.DefinicaoCriterio) -> Coluna:
         return Coluna("valor", "Valor", opcoes=("sim", "não"))
     dica = {"lista": "separe com ;", "cor": "#RRGGBB", "fonte": "nome", "texto": "texto"}[d.tipo]
     return Coluna("valor", f"Valor ({dica})")
+
+
+def ajuda_criterio(d: cr.DefinicaoCriterio) -> str:
+    """Explicação do critério no ícone ⓘ da Central (pedido do Eng. Rodrigo, 27/11/2026, lote 3 da D-640): o que é,
+    o padrão e a faixa, onde está na norma (só o número do item, nunca o texto), onde pode ser definido e o que muda
+    quando ele muda. Tudo vem do catálogo, nada escrito à parte."""
+    from html import escape
+    cinza = CORES.texto_secundario
+    linhas = [f"<b>{escape(d.rotulo)}</b> <span style='color:{cinza}'>({escape(d.grupo)})</span>",
+              f"Padrão: {escape(_texto_valor(d, d.padrao))} · aceita: {escape(cr.faixa_texto(d))}"]
+    if d.item:
+        linhas.append(f"Origem (item da norma ou decisão): {escape(d.item)}")
+    if d.escopos:
+        linhas.append(f"Pode ser definido por: {escape(', '.join(d.escopos))}")
+    if d.afeta:
+        linhas.append(f"Ao mudar, refaz: {escape(', '.join(d.afeta))}")
+    return "<p style='white-space:pre-wrap'>" + "<br>".join(linhas) + "</p>"
 
 
 def _texto_valor(d: cr.DefinicaoCriterio, v) -> str:
@@ -470,6 +488,9 @@ class JanelaCriterios(QDialog):
             for k, texto in enumerate(textos):
                 item = QTableWidgetItem(texto)
                 item.setToolTip(texto)
+                if k == 0:                               # ⓘ: a explicação do critério ao parar o mouse no nome
+                    item.setIcon(icone("info"))
+                    item.setToolTip(ajuda_criterio(d))
                 coluna_tela = k if k < 3 else k + n_comp
                 if k in (1, 2, 5):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)

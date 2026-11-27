@@ -13,6 +13,16 @@ from estructo.fundacoes.blocos.contrato import Bloco, Carregamento, Esforcos, Es
 from estructo.fundacoes.blocos.reacoes import nokkentved
 
 
+@pytest.fixture(autouse=True)
+def _tela_em_kn():
+    """Os oráculos destes testes estão em kN: a tela no perfil SI (item 11 da revisão de otimização, 27/11/2026, a tela
+    segue a unidade do projeto; o perfil TQS, em tf, tem teste próprio em test_otimizacao_item11_unidades.py)."""
+    from estructo import unidades as un
+    un.definir_apresentacao(un.PERFIS["SI"])
+    yield
+    un.definir_apresentacao()
+
+
 def bloco():
     a = 0.75
     est = tuple(Estaca(f"E{i}", x, y, 0.4, adm_compressao=900.0)

@@ -26,8 +26,8 @@ import math
 from dataclasses import dataclass
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QSizePolicy, QWidget
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QTransform
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
 from estructo.modelo import TIPOS_FUNDACAO, TIPOS_LARGOS, TIPOS_REDUZIDOS, Edificio, nome_automatico, siglas_das_ocorrencias
 from estructo.unidades import formatar_numero
@@ -284,6 +284,92 @@ class CorteEsquematico(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.edificio: Edificio | None = None
         self.pavimento_em_edicao: str | None = None
+        # zoom e enquadrar (pedido de 26/11/2026 22h49, para edifícios com muitos pavimentos): roda do mouse aproxima
+        # no ponto do cursor; o botão do meio (ou o esquerdo, onde o clique não escolhe nada) arrasta; duplo clique do
+        # meio ou o botão «Enquadrar» volta ao desenho inteiro
+        self.zoom, self.deslocamento = 1.0, QPointF(0.0, 0.0)
+        self._arrasto: QPointF | None = None
+        self.arrastar_com_esquerdo = True
+        self.botao_enquadrar = QToolButton(self)
+        self.botao_enquadrar.setObjectName("enquadrarCorte")
+        self.botao_enquadrar.setText("Enquadrar")
+        self.botao_enquadrar.setToolTip("Mostra o corte inteiro (duplo clique com o botão do meio)")
+        self.botao_enquadrar.clicked.connect(self.enquadrar)
+        # 22h49: exportar o corte em DXF
+        self.botao_dxf = QToolButton(self)
+        self.botao_dxf.setObjectName("exportarCorteDxf")
+        self.botao_dxf.setText("Exportar DXF…")
+        self.botao_dxf.clicked.connect(self.pedir_exportar_dxf)
+        caixa = QVBoxLayout(self)
+        caixa.setContentsMargins(4, 4, 4, 4)
+        topo = QHBoxLayout()
+        topo.addStretch(1)
+        topo.addWidget(self.botao_enquadrar)
+        topo.addWidget(self.botao_dxf)
+        caixa.addLayout(topo)
+        caixa.addStretch(1)
+
+    # --- zoom e enquadrar ------------------------------------------------------------------------------------------
+    def transformacao(self) -> QTransform:
+        return QTransform(self.zoom, 0, 0, self.zoom, self.deslocamento.x(), self.deslocamento.y())
+
+    def no_desenho(self, ponto: QPointF) -> QPointF:
+        """Ponto da tela nas coordenadas do desenho sem zoom."""
+        return QPointF((ponto.x() - self.deslocamento.x()) / self.zoom, (ponto.y() - self.deslocamento.y()) / self.zoom)
+
+    def enquadrar(self) -> None:
+        self.zoom, self.deslocamento = 1.0, QPointF(0.0, 0.0)
+        self.update()
+
+    def aproximar(self, fator: float, centro: QPointF) -> None:
+        novo = min(max(self.zoom * fator, 1.0), 40.0)
+        q = self.no_desenho(centro)
+        self.zoom = novo
+        self.deslocamento = QPointF(centro.x() - novo * q.x(), centro.y() - novo * q.y())
+        if novo == 1.0:
+            self.deslocamento = QPointF(0.0, 0.0)
+        self.update()
+
+    def wheelEvent(self, evento) -> None:  # noqa: N802
+        passos = evento.angleDelta().y() / 120.0
+        if passos:
+            self.aproximar(1.2 ** passos, evento.position())
+        evento.accept()
+
+    def mousePressEvent(self, evento) -> None:  # noqa: N802
+        if evento.button() == Qt.MouseButton.MiddleButton or (
+                self.arrastar_com_esquerdo and evento.button() == Qt.MouseButton.LeftButton):
+            self._arrasto = evento.position()
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        evento.accept()
+
+    def mouseMoveEvent(self, evento) -> None:  # noqa: N802
+        if self._arrasto is not None and self.zoom > 1.0:
+            d = evento.position() - self._arrasto
+            self._arrasto = evento.position()
+            self.deslocamento += d
+            self.update()
+        evento.accept()
+
+    def mouseReleaseEvent(self, evento) -> None:  # noqa: N802
+        if self._arrasto is not None:
+            self._arrasto = None
+            self.unsetCursor()
+        evento.accept()
+
+    def mouseDoubleClickEvent(self, evento) -> None:  # noqa: N802
+        if evento.button() == Qt.MouseButton.MiddleButton:
+            self.enquadrar()
+        evento.accept()
+
+    # --- DXF -------------------------------------------------------------------------------------------------------
+    def pedir_exportar_dxf(self) -> None:
+        if self.edificio is None:
+            return
+        caminho, _ = QFileDialog.getSaveFileName(self, "Exportar corte esquemático",
+                                                 f"Corte esquemático - {self.edificio.nome}.dxf", "DXF (*.dxf)")
+        if caminho:
+            exportar_dxf(self.edificio, caminho, self.font())
 
     def mostrar(self, edificio: Edificio, pavimento_em_edicao: str | None) -> None:
         self.edificio, self.pavimento_em_edicao = edificio, pavimento_em_edicao
@@ -298,20 +384,59 @@ class CorteEsquematico(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.fillRect(self.rect(), QColor(CORES.fundo_vista))
-        fonte = QFont(self.font())
+        p.setTransform(self.transformacao())
+        desenhar(p, self.geometria(), self.font(), self.width())
+        p.end()
+
+
+    @staticmethod
+    def vaos(contorno: QRectF, laje: QRectF | None, pilares) -> list[QRectF]:
+        """Aberturas de um andar: entre os pilares (e as bordas do contorno), sob a laje."""
+        topo = laje.bottom() if laje is not None else contorno.top()
+        cortes = sorted((pl.left(), pl.right()) for pl in pilares)
+        vaos, x0 = [], contorno.left()
+        for esq, dir_ in cortes + [(contorno.right(), contorno.right())]:
+            if esq - x0 > 0.5:
+                vaos.append(QRectF(x0, topo, esq - x0, contorno.bottom() - topo))
+            x0 = max(x0, dir_)
+        return vaos
+
+    @classmethod
+    def _estrutura(cls, p: QPainter, faixas, linha: QPen) -> None:
+        contorno = QPainterPath()
+        for retangulo, *_ in faixas:
+            contorno.addRect(retangulo)
+        contorno = contorno.simplified()            # união dos andares: some a linha entre eles
+        p.fillPath(contorno, QColor(CORES.no_corte))
+        p.setPen(linha)
+        for retangulo, laje, pilares, destacado in faixas:
+            for vao in cls.vaos(retangulo, laje, pilares):
+                p.fillRect(vao, QColor(CORES.fundo_vista))
+                if destacado:
+                    p.fillRect(vao, QColor(CORES.hachura_corte_fundo))
+                    p.fillRect(vao, QBrush(QColor(CORES.hachura_corte), Qt.BrushStyle.BDiagPattern))
+                p.drawRect(vao)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(contorno)
+
+
+def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float) -> None:
+    """O corte inteiro com o pintor `p` (a tela ou o `_PintorDxf`)."""
+    if True:
+        fonte = QFont(fonte_base)
         fonte.setPointSizeF(max(fonte.pointSizeF() - 1.5, 6.5))
-        titulo = QFont(self.font())
+        titulo = QFont(fonte_base)
         titulo.setPointSizeF(fonte.pointSizeF() + 3)
         linha = QPen(QColor(CORES.texto), 1.0)
+        linha.setCosmetic(True)               # o traço não engrossa com o zoom
         fina = QPen(QColor(CORES.texto_secundario), 0.8)
+        fina.setCosmetic(True)
         p.setFont(titulo)
         p.setPen(linha)
-        p.drawText(QRectF(0, MARGEM - 2, self.width(), ALTURA_TITULO), Qt.AlignmentFlag.AlignHCenter,
+        p.drawText(QRectF(0, MARGEM - 2, largura, ALTURA_TITULO), Qt.AlignmentFlag.AlignHCenter,
                    "CORTE ESQUEMÁTICO")
         p.setFont(fonte)
-        g = self.geometria()
         if g is None:
-            p.end()
             return
         x = g.x
         metricas = p.fontMetrics()
@@ -344,7 +469,7 @@ class CorteEsquematico(QWidget):
                     p.fillRect(a.retangulo, QBrush(hachura, Qt.BrushStyle.BDiagPattern))
                 continue
             faixas.append((a.retangulo, a.laje, a.pilares, a.destacado))
-        self._estrutura(p, faixas, linha)
+        CorteEsquematico._estrutura(p, faixas, linha)
         # textos: o pavimento em edição primeiro, sem sobrepor
         ocupados: list[float] = []
         esq_txt, dir_txt = x(VAO_CENTRAL[0]) + 3, x(VAO_CENTRAL[1]) - 3
@@ -411,34 +536,143 @@ class CorteEsquematico(QWidget):
             p.drawText(QRectF(-a.retangulo.height() / 2, -alt_txt, a.retangulo.height(), alt_txt),
                        Qt.AlignmentFlag.AlignCenter, texto)
             p.restore()
-        p.end()
 
-    @staticmethod
-    def vaos(contorno: QRectF, laje: QRectF | None, pilares) -> list[QRectF]:
-        """Aberturas de um andar: entre os pilares (e as bordas do contorno), sob a laje."""
-        topo = laje.bottom() if laje is not None else contorno.top()
-        cortes = sorted((pl.left(), pl.right()) for pl in pilares)
-        vaos, x0 = [], contorno.left()
-        for esq, dir_ in cortes + [(contorno.right(), contorno.right())]:
-            if esq - x0 > 0.5:
-                vaos.append(QRectF(x0, topo, esq - x0, contorno.bottom() - topo))
-            x0 = max(x0, dir_)
-        return vaos
 
-    @classmethod
-    def _estrutura(cls, p: QPainter, faixas, linha: QPen) -> None:
-        contorno = QPainterPath()
-        for retangulo, *_ in faixas:
-            contorno.addRect(retangulo)
-        contorno = contorno.simplified()            # união dos andares: some a linha entre eles
-        p.fillPath(contorno, QColor(CORES.no_corte))
-        p.setPen(linha)
-        for retangulo, laje, pilares, destacado in faixas:
-            for vao in cls.vaos(retangulo, laje, pilares):
-                p.fillRect(vao, QColor(CORES.fundo_vista))
-                if destacado:
-                    p.fillRect(vao, QColor(CORES.hachura_corte_fundo))
-                    p.fillRect(vao, QBrush(QColor(CORES.hachura_corte), Qt.BrushStyle.BDiagPattern))
-                p.drawRect(vao)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawPath(contorno)
+
+
+# --- exportação em DXF (pedido do Eng. Rodrigo, 26/11/2026 22h49) ----------------------------------------------------
+# O corte é desenhado pela mesma função `desenhar` da tela, com um pintor que grava as entidades no DXF em vez de pintar:
+# o arquivo sai igual à tela. Unidades do DXF: metros, com o y de cada linha de nível na cota dele.
+LARGURA_DXF = 1000.0               # px da tela virtual usada no DXF (o x e o y em metros saem da cota dos níveis)
+CAMADAS_DXF = {"CORTE-ESTRUTURA": 7, "CORTE-COTAS": 8, "CORTE-TEXTOS": 2, "CORTE-HACHURA": 8, "CORTE-TERRENO": 8}
+
+
+class _PintorDxf:
+    """Imita as chamadas de QPainter que `desenhar` faz e grava linhas, polilinhas, textos (Romans) e hachuras."""
+
+    def __init__(self, msp, para_metros, k: float) -> None:
+        self.msp, self.para_metros, self.k = msp, para_metros, k
+        self.transformacao = QTransform()
+        self.pilha: list[QTransform] = []
+        self.fonte = QFont()
+        self.camada = "CORTE-ESTRUTURA"
+
+    # estado
+    def setFont(self, fonte) -> None:  # noqa: N802
+        self.fonte = QFont(fonte)
+
+    def fontMetrics(self) -> QFontMetricsF:  # noqa: N802
+        return QFontMetricsF(self.fonte)
+
+    def setPen(self, caneta) -> None:  # noqa: N802
+        self.camada = "CORTE-COTAS" if isinstance(caneta, QPen) and caneta.widthF() < 1.0 else "CORTE-ESTRUTURA"
+
+    def setBrush(self, _pincel) -> None:  # noqa: N802
+        pass
+
+    def save(self) -> None:
+        self.pilha.append(QTransform(self.transformacao))
+
+    def restore(self) -> None:
+        self.transformacao = self.pilha.pop()
+
+    def translate(self, dx: float, dy: float) -> None:
+        self.transformacao = QTransform().translate(dx, dy) * self.transformacao
+
+    def rotate(self, graus: float) -> None:
+        self.transformacao = QTransform().rotate(graus) * self.transformacao
+
+    # geometria
+    def _m(self, ponto: QPointF) -> tuple[float, float]:
+        return self.para_metros(self.transformacao.map(ponto))
+
+    def drawLine(self, a: QPointF, b: QPointF) -> None:  # noqa: N802
+        self.msp.add_line(self._m(a), self._m(b), dxfattribs={"layer": self.camada})
+
+    def drawRect(self, r: QRectF) -> None:  # noqa: N802
+        pts = [self._m(q) for q in (r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft())]
+        self.msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": self.camada})
+
+    def drawPath(self, caminho: QPainterPath) -> None:  # noqa: N802
+        for poligono in caminho.toSubpathPolygons():
+            pts = [self._m(q) for q in poligono]
+            fechado = len(pts) > 2 and math.dist(pts[0], pts[-1]) < 1e-9
+            self.msp.add_lwpolyline(pts[:-1] if fechado else pts, close=fechado, dxfattribs={"layer": self.camada})
+
+    def _hachura(self, poligonos, pincel) -> None:
+        estilo = pincel.style() if isinstance(pincel, QBrush) else Qt.BrushStyle.SolidPattern
+        cor = pincel.color() if isinstance(pincel, QBrush) else QColor(pincel)
+        if estilo == Qt.BrushStyle.SolidPattern:
+            # os fundos (vista, cinza da estrutura, cinza do pavimento em edição) não vão para o DXF: só o cheio do
+            # símbolo de nível
+            if cor.name() != QColor(CORES.texto_secundario).name():
+                return
+            h = self.msp.add_hatch(color=7, dxfattribs={"layer": "CORTE-COTAS"})
+        else:                                    # hachura diagonal: ANSI31
+            camada = "CORTE-TERRENO" if cor.name() == QColor(CORES.borda_forte).name() else "CORTE-HACHURA"
+            h = self.msp.add_hatch(color=256, dxfattribs={"layer": camada})
+            h.set_pattern_fill("ANSI31", scale=0.08)
+        for poligono in poligonos:
+            h.paths.add_polyline_path(poligono, is_closed=True)
+
+    def fillRect(self, r: QRectF, pincel) -> None:  # noqa: N802
+        p = QPainterPath()
+        p.addRect(r)
+        self.fillPath(p, pincel)
+
+    def fillPath(self, caminho: QPainterPath, pincel) -> None:  # noqa: N802
+        self._hachura([[self._m(q) for q in pol] for pol in caminho.toSubpathPolygons()], pincel)
+
+    def drawText(self, r: QRectF, alinhamento, texto: str) -> None:  # noqa: N802
+        if not texto:
+            return
+        al = Qt.AlignmentFlag(alinhamento) if not isinstance(alinhamento, Qt.AlignmentFlag) else alinhamento
+        if al & Qt.AlignmentFlag.AlignLeft:
+            hx, px = "LEFT", r.left()
+        elif al & Qt.AlignmentFlag.AlignRight:
+            hx, px = "RIGHT", r.right()
+        else:
+            hx, px = "CENTER", r.center().x()
+        if al & Qt.AlignmentFlag.AlignBottom:
+            vy, py = "BOTTOM", r.bottom() - 1
+        elif al & Qt.AlignmentFlag.AlignTop:
+            vy, py = "TOP", r.top() + 1
+        else:
+            vy, py = "MIDDLE", r.center().y()
+        import ezdxf
+        alt = self.fontMetrics().capHeight() / self.k
+        giro = -math.degrees(math.atan2(self.transformacao.m12(), self.transformacao.m11()))
+        e = self.msp.add_text(texto, dxfattribs={"layer": "CORTE-TEXTOS", "height": alt, "style": "Romans",
+                                                 "rotation": giro})
+        e.set_placement(self._m(QPointF(px, py)), align=getattr(ezdxf.enums.TextEntityAlignment, f"{vy}_{hx}"))
+
+
+def exportar_dxf(edificio: Edificio, caminho: str, fonte: QFont | None = None) -> str:
+    """Grava o corte esquemático em DXF (metros; cada linha de nível na cota dele) e devolve o caminho."""
+    import ezdxf
+
+    from estructo.desenho.dxf_documento import FONTE_ROMANS
+
+    fonte = QFont(fonte) if fonte is not None else QFont()
+    altura = max(400.0, 26.0 * len(edificio.instancias()) + 120.0)
+    g = geometria(edificio, LARGURA_DXF, altura, None)
+    niveis = sorted(g.niveis, key=lambda n: n.cota) if g is not None else []
+    if len(niveis) >= 2 and niveis[-1].cota > niveis[0].cota:
+        k = (niveis[0].y - niveis[-1].y) / (niveis[-1].cota - niveis[0].cota)   # px por metro
+        y0, c0 = niveis[0].y, niveis[0].cota
+    else:
+        k, y0, c0 = 20.0, altura / 2, 0.0
+    x0 = g.x(0.0) if g is not None else 0.0
+
+    def para_metros(q: QPointF) -> tuple[float, float]:
+        return ((q.x() - x0) / k, c0 + (y0 - q.y()) / k)
+
+    doc = ezdxf.new("R2018", setup=True)
+    doc.header["$INSUNITS"] = 6
+    if "Romans" not in doc.styles:
+        doc.styles.new("Romans", dxfattribs={"font": FONTE_ROMANS})
+    for nome, cor in CAMADAS_DXF.items():
+        doc.layers.add(nome, color=cor)
+    desenhar(_PintorDxf(doc.modelspace(), para_metros, k), g, fonte, LARGURA_DXF)
+    doc.saveas(caminho)
+    return caminho

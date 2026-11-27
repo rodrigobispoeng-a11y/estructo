@@ -555,3 +555,53 @@ def test_subsolo_abaixo_do_terreno_e_sobressolo():
     so_tipo = Edificio("T", "Residencial", pavimentos=[
         Pavimento("Tipo", -3.0, 3.0, "Tipo"), Pavimento("Subsolo", 0.0, 3.0, "Subsolo")])
     assert "abaixo do terreno" in problemas_ordem_pavimentos(so_tipo)[0][1]
+
+
+def test_corte_esquematico_zoom_no_cursor_e_enquadrar(qtbot):
+    """Pedido de 26/11/2026 22h49: a roda aproxima no ponto do cursor (o ponto sob ele fica parado), o arrasto move o
+    desenho aproximado e «Enquadrar» volta ao desenho inteiro."""
+    from PySide6.QtCore import QPointF
+
+    from estructo_ui.corte_esquematico import CorteEsquematico
+    w = CorteEsquematico()
+    qtbot.addWidget(w)
+    w.resize(520, 700)
+    w.mostrar(_torre(), None)
+    cursor = QPointF(300.0, 400.0)
+    antes = w.no_desenho(cursor)
+    w.aproximar(2.0, cursor)
+    assert w.zoom == 2.0
+    depois = w.no_desenho(cursor)
+    assert (depois.x(), depois.y()) == pytest.approx((antes.x(), antes.y()))
+    # ponto do desenho (300, 400) na tela: 2 × 300 + dx = 300 → dx = −300
+    assert (w.deslocamento.x(), w.deslocamento.y()) == pytest.approx((-300.0, -400.0))
+    w.aproximar(0.1, cursor)                     # não afasta além do desenho inteiro
+    assert w.zoom == 1.0 and (w.deslocamento.x(), w.deslocamento.y()) == (0.0, 0.0)
+    w.aproximar(3.0, cursor)
+    w.botao_enquadrar.click()
+    assert w.zoom == 1.0 and (w.deslocamento.x(), w.deslocamento.y()) == (0.0, 0.0)
+    assert w.findChild(type(w.botao_dxf), "exportarCorteDxf") is w.botao_dxf
+
+
+def test_corte_esquematico_exporta_dxf(qtbot, tmp_path):
+    """Pedido de 26/11/2026 22h49: o DXF sai igual à tela, em metros, com cada linha de nível na cota dela (térreo
+    0,00, tipos 3,00 a 23,16, cobertura 26,04), textos em Romans e o pé-direito girado 90°."""
+    import ezdxf
+
+    from estructo_ui.corte_esquematico import exportar_dxf
+    caminho = exportar_dxf(_torre(), str(tmp_path / "corte.dxf"))
+    doc = ezdxf.readfile(caminho)
+    msp = doc.modelspace()
+    textos = {t.dxf.text: t for t in msp.query("TEXT")}
+    assert "CORTE ESQUEMÁTICO" in textos
+    for nivel in ("0,00", "3,00", "26,04"):
+        assert nivel in textos
+    assert all(t.dxf.style == "Romans" for t in textos.values())
+    # linhas horizontais de nível (camada das cotas) nas cotas 0,00, 3,00 e 26,04
+    ys = sorted({round(ln.dxf.start.y, 3) for ln in msp.query("LINE[layer=='CORTE-COTAS']")
+                 if abs(ln.dxf.start.y - ln.dxf.end.y) < 1e-9 and abs(ln.dxf.start.x - ln.dxf.end.x) > 1.0})
+    for cota in (0.0, 3.0, 5.88, 23.16, 26.04):
+        assert any(abs(y - cota) < 1e-6 for y in ys), (cota, ys)
+    # pé-direito do tipo (2,88) escrito ao longo da linha de cotas, girado 90°
+    assert textos["2,88"].dxf.rotation == pytest.approx(90.0)
+    assert len(msp.query("HATCH")) >= 1 and len(msp.query("LWPOLYLINE")) > 10

@@ -33,6 +33,7 @@ class EsquemaNasceMorre(CorteEsquematico):
         self.setObjectName("esquemaNasceMorre")
         self.setMinimumSize(360, 420)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.arrastar_com_esquerdo = False   # o clique esquerdo escolhe o andar; o do meio arrasta o zoom
         self.nasce_id = ""
         self.morre_id = ""               # planta em que o último lance chega (convenção do TQS)
 
@@ -57,7 +58,7 @@ class EsquemaNasceMorre(CorteEsquematico):
             return ""
         for a in g.andares:
             r = a.retangulo
-            if r.top() <= ponto.y() <= r.bottom():       # a faixa inteira do andar (também fora dos pilares)
+            if r.top() <= self.no_desenho(ponto).y() <= r.bottom():       # a faixa inteira do andar (também fora dos pilares)
                 return a.pavimento_id
         return ""
 
@@ -66,7 +67,9 @@ class EsquemaNasceMorre(CorteEsquematico):
             ident = self.andar_no_ponto(evento.position())
             if ident:
                 self.andarClicado.emit(ident)
-        evento.accept()
+            evento.accept()
+            return
+        super().mousePressEvent(evento)
 
     def paintEvent(self, evento) -> None:  # noqa: N802
         super().paintEvent(evento)
@@ -76,8 +79,11 @@ class EsquemaNasceMorre(CorteEsquematico):
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setTransform(self.transformacao())
         cor = QColor(CORES.selecao_vista)
-        p.setPen(QPen(cor.darker(130), 1.2))
+        caneta = QPen(cor.darker(130), 1.2)
+        caneta.setCosmetic(True)
+        p.setPen(caneta)
         no_trecho = [a for a in g.andares if a.pavimento_id in trecho and a.pilares]
         for a in no_trecho:                              # o pilar central de cada andar do trecho
             p.fillRect(a.pilares[len(a.pilares) // 2], cor)

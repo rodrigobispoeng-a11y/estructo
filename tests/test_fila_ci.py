@@ -29,24 +29,37 @@ def _pr(n, sha, rotulos=("pronto",), draft=False, ref=None):
             "head": {"sha": sha, "ref": ref or f"ramo-{n}"}, "labels": [{"name": r} for r in rotulos]}
 
 
-def _rodada(id_, conclusao, status="completed", criada="2026-11-27T10:00:00Z", titulo="testes"):
-    return {"id": id_, "status": status, "conclusion": conclusao, "created_at": criada, "display_title": titulo}
+def _rodada(id_, conclusao, status="completed", criada="2026-11-27T10:00:00Z", titulo="testes", tentativa=1):
+    return {"id": id_, "status": status, "conclusion": conclusao, "created_at": criada, "display_title": titulo,
+            "run_attempt": tentativa}
 
 
 class ApiFalsa:
     """Estado mínimo do GitHub: PRs, main, quantos commits cada sha está atrás da main e as rodadas por sha."""
 
-    def __init__(self, prs, main="m1", atras=None, rodadas=None, em_curso=(), conflito=()):
+    def __init__(self, prs, main="m1", atras=None, rodadas=None, em_curso=(), conflito=(), arquivos=None,
+                 arquivos_main=frozenset({"comum.py"})):
         self.prs, self.main = {p["number"]: p for p in prs}, main
         self.atras = dict(atras or {})
         self.por_sha = dict(rodadas or {})
         self.em_curso, self.conflito = list(em_curso), set(conflito)
         self.acoes = []
+        self.arquivos = dict(arquivos or {})  # arquivos de cada PR; padrão: todos mexem em comum.py
+        self.arquivos_main = set(arquivos_main)  # o que a main ganhou depois da base dos ramos
 
     main_tem_fila = True
 
     def tem_arquivo(self, ref, caminho):
         return self.main_tem_fila
+
+    def base_comum(self, main, sha):
+        return "base"
+
+    def arquivos_entre(self, base, topo):
+        return set(self.arquivos_main)
+
+    def arquivos_do_pr(self, n):
+        return set(self.arquivos.get(n, {"comum.py"}))
 
     def sha_main(self):
         return self.main
@@ -80,6 +93,13 @@ class ApiFalsa:
         self.atras[novo] = 0
 
     recusar_disparo = ()
+    falhas_por_rodada = {}
+
+    def passos_que_falharam(self, run_id):
+        return self.falhas_por_rodada.get(run_id, ["pytest (PR, sem os lentos)"])
+
+    def refazer(self, run_id):
+        self.acoes.append(("refazer", run_id))
 
     def disparar(self, ref, entradas):
         if ref in self.recusar_disparo:
@@ -91,6 +111,12 @@ class ApiFalsa:
 
     def comentar(self, n, texto):
         self.acoes.append(("comentar", n))
+
+
+@pytest.fixture(autouse=True)
+def _um_na_vez_por_padrao(monkeypatch):
+    # a maior parte dos casos confere a regra com 1 PR na vez; os de 3 juntos ajustam FILA_NA_VEZ
+    monkeypatch.setenv("FILA_NA_VEZ", "1")
 
 
 def _avancar(api, **kw):
@@ -113,6 +139,22 @@ def test_so_entram_na_fila_prs_prontos_fora_de_rascunho_e_sem_conflito_com_prior
 ])
 def test_estado_do_ci_vale_a_rodada_mais_recente_nao_pulada_nem_cancelada(rodadas, esperado):
     assert fila.estado_do_ci(rodadas) == esperado
+
+
+def test_estado_do_ci_ignora_rodada_retida_a_espera_de_aprovacao():
+    # o update-branch do bot cria um pull_request «action_required» que nunca roda
+    assert fila.estado_do_ci([_rodada(1, "action_required")]) == "nenhum"
+    assert fila.estado_do_ci([_rodada(1, "success", criada="2026-11-27T09:00:00Z"),
+                              _rodada(2, "action_required")]) == "verde"
+
+
+def test_relatorio_nao_quebra_em_console_cp1252(monkeypatch):
+    import io
+    saida = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", saida)
+    api = ApiFalsa([_pr(10, "s10")], atras={"s10": 1})
+    fila.avancar(api, log=fila.Relatorio(), pausa=0)
+    assert ("disparar", "ramo-10", {"escopo": "pr", "pr": "10"}) in api.acoes
 
 
 def test_estado_do_ci_ignora_a_propria_rodada_em_andamento():
@@ -247,3 +289,78 @@ def test_antes_de_a_fila_chegar_a_main_so_o_pr_do_job_pode_mesclar():
     assert api.acoes == []
     _avancar(api, verde=(11, "s11"))
     assert api.acoes == []  # 11 está atrás da main: não mescla e nada é trazido para o ramo
+
+
+
+def test_padrao_sao_3_prs_na_vez(monkeypatch):
+    monkeypatch.delenv("FILA_NA_VEZ")
+    assert fila.na_vez_ao_mesmo_tempo() == 3
+
+
+def test_tres_na_vez_ao_mesmo_tempo(monkeypatch):
+    monkeypatch.setenv("FILA_NA_VEZ", "3")
+    prs = [_pr(n, f"s{n}") for n in (10, 11, 12, 13)]
+    api = ApiFalsa(prs, atras={f"s{n}": 1 for n in (10, 11, 12, 13)},
+                   rodadas={f"s{n}": [_rodada(n, "success")] for n in (10, 11, 12, 13)})
+    _avancar(api)
+    disparos = [a[2]["pr"] for a in api.acoes if a[0] == "disparar"]
+    assert disparos == ["10", "11", "12"]
+
+
+def test_vez_com_dois_em_curso_so_completa_a_terceira_vaga(monkeypatch):
+    monkeypatch.setenv("FILA_NA_VEZ", "3")
+    em_curso = [_rodada(50, None, status="in_progress", titulo="fila PR #20"),
+                _rodada(51, None, status="queued", titulo="fila PR #21")]
+    api = ApiFalsa([_pr(10, "s10"), _pr(11, "s11")], atras={"s10": 1, "s11": 1},
+                   rodadas={"s10": [_rodada(1, "success")], "s11": [_rodada(2, "success")]}, em_curso=em_curso)
+    _avancar(api)
+    assert [a[2]["pr"] for a in api.acoes if a[0] == "disparar"] == ["10"]
+
+
+def test_verde_atras_da_main_sem_arquivo_em_comum_e_mesclado_sem_nova_rodada():
+    # 11 estava na vez junto com o 10; o 10 entrou e só mexeu em outro arquivo
+    api = ApiFalsa([_pr(11, "s11")], atras={"s11": 1}, arquivos={11: {"b.py"}}, arquivos_main={"a.py"})
+    _avancar(api, verde=(11, "s11"))
+    assert api.acoes[0] == ("mesclar", 11, "s11", "PR 11")
+
+
+def test_verde_atras_da_main_com_arquivo_em_comum_volta_para_a_vez():
+    api = ApiFalsa([_pr(11, "s11")], atras={"s11": 1}, arquivos={11: {"a.py"}}, arquivos_main={"a.py"})
+    _avancar(api, verde=(11, "s11"))
+    assert api.acoes == [("atualizar", 11, "s11"), ("disparar", "ramo-11", {"escopo": "pr", "pr": "11"})]
+
+
+def test_verde_muito_atras_da_main_volta_para_a_vez_mesmo_sem_arquivo_em_comum():
+    api = ApiFalsa([_pr(11, "s11")], atras={"s11": fila.MAX_ATRAS + 1}, arquivos={11: {"b.py"}},
+                   arquivos_main={"a.py"})
+    _avancar(api, verde=(11, "s11"))
+    assert not [a for a in api.acoes if a[0] == "mesclar"]
+
+
+def test_comparacao_cortada_nao_conta_como_sem_interseccao():
+    api = ApiFalsa([_pr(11, "s11")], atras={"s11": 1}, arquivos={11: {"b.py"}})
+    api.arquivos_entre = lambda base, topo: None
+    _avancar(api, verde=(11, "s11"))
+    assert not [a for a in api.acoes if a[0] == "mesclar"]
+
+
+
+def test_ci_que_caiu_com_o_runner_e_refeito_uma_vez():
+    # 27/11: os runners do DESKTOP-ROD caíram juntos; a rodada falhou sem nenhum passo de teste vermelho
+    api = ApiFalsa([_pr(10, "s10")], rodadas={"s10": [_rodada(77, "failure")]})
+    api.falhas_por_rodada = {77: []}
+    _avancar(api)
+    assert api.acoes == [("refazer", 77)]
+
+
+def test_ci_que_caiu_com_o_runner_pela_segunda_vez_nao_e_refeito_de_novo():
+    api = ApiFalsa([_pr(10, "s10")], rodadas={"s10": [_rodada(77, "failure", tentativa=2)]})
+    api.falhas_por_rodada = {77: ["Set up job"]}
+    _avancar(api)
+    assert api.acoes == []
+
+
+def test_falha_de_teste_nao_e_refeita():
+    api = ApiFalsa([_pr(10, "s10")], rodadas={"s10": [_rodada(77, "failure")]})
+    _avancar(api)
+    assert api.acoes == []

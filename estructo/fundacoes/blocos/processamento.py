@@ -15,7 +15,11 @@ Cadeia:
    igual ao das permanentes da combinação (1,4 desfavorável, 1,0 favorável; D-206);
 4. `blocos.calculo.calcular_bloco` com os critérios efetivos do bloco: reações e geotecnia (G1, G3), treliça B3,
    nós, ancoragens e armaduras complementares;
-5. `blocos.armacao.necessidades` + `armar` (dois ou mais estacas) ou `uma_estaca.armar` com a maior Nd (D-250): a
+5. Q.7 (D-650): bloco flexível pela D-211 (critério `blocos_flexivel`): o modelo sólido sobre as molas das estacas
+   em todas as combinações ELU (`flexivel.calcular_varios`, uma montagem só); a armadura inferior (malha uniforme) é a
+   maior entre a da treliça e a do sólido, a superior vem do momento negativo, e a treliça sem solução deixa de ser
+   erro (o bloco flexível é dimensionado pelo sólido; vale a maior armadura na transição, ROADMAP Q.7);
+6. `blocos.armacao.necessidades` + `armar` (dois ou mais estacas) ou `uma_estaca.armar` com a maior Nd (D-250): a
    armação do detalhe.
 
 Nada é recusado em silêncio: o bloco que não fecha fica com o motivo (`erro`), sai no detalhe com a armação de partida
@@ -41,6 +45,13 @@ class BlocoProcessado:
     erro_armacao: str | None = None
     avisos: list = field(default_factory=list)
     altura_ajustada: float | None = None    # m; D-428: altura automática aumentada para a treliça fechar
+    flexivel: object = None                 # Q.7: `flexivel.Envoltoria` do bloco flexível (D-650)
+    erro_flexivel: str | None = None        # Q.7: o sólido não rodou (motivo)
+
+    @property
+    def metodo(self) -> str:
+        """«flexível (sólido)» quando o bloco foi dimensionado pelo modelo sólido; «bielas e tirantes» nos demais."""
+        return "flexível (sólido)" if self.flexivel is not None else "bielas e tirantes"
 
     @property
     def erro(self) -> str | None:
@@ -50,15 +61,19 @@ class BlocoProcessado:
         if r.erro_reacoes:
             return f"reações: {r.erro_reacoes}"
         falhas = [f"{c.combinacao}: {c.erro}" for c in r.combinacoes if c.erro]
-        if falhas:
+        if falhas and self.flexivel is None:      # Q.7: no flexível a treliça é só comparação (D-650)
             return "; ".join(falhas)
+        if self.erro_flexivel:
+            return f"bloco flexível: {self.erro_flexivel}"
         return self.erro_armacao
 
     def avisos_central(self) -> list:
         """Os avisos do bloco pela regra da Central (`blocos.central.avisos_de_bloco`): ERRO quando o resultado não
         serve como está (estaca acima da admissível, treliça sem solução, nó ou ancoragem acima do limite)."""
         from estructo.fundacoes.blocos import central
-        return central.avisos_de_bloco(self.nome, self.bloco_id, self.pavimento_id, None, self.resultado)
+        saida = central.avisos_de_bloco(self.nome, self.bloco_id, self.pavimento_id, None, self.resultado)
+        return central.com_flexivel(saida, self.nome, self.bloco_id, self.pavimento_id, None, self.flexivel,
+                                    self.erro_flexivel)
 
     def _codigos(self, gravidade: str) -> set:
         return {a.codigo for a in self.avisos_central() if a.gravidade == gravidade}
@@ -79,7 +94,7 @@ class BlocoProcessado:
         r = self.resultado
         if r is None or r.envoltoria is None or not r.combinacoes:
             return None
-        return not (self._codigos(ERRO) & {"BLO-04", "BLO-05", "BLO-06", "BLO-07", "BLO-08"})
+        return not (self._codigos(ERRO) & {"BLO-04", "BLO-05", "BLO-06", "BLO-07", "BLO-08", "BLO-16", "BLO-18"})
 
     @property
     def ok(self) -> bool:
@@ -139,13 +154,84 @@ def _armar(item: BlocoProcessado, contrato, crit) -> None:
                       if c.finalidade == ELU), default=0.0)
             item.armacao, _f = ue.armar(contrato, float(nd))
             return
-        nec = ar.necessidades(item.resultado)
+        if item.flexivel is not None:
+            nec = necessidades_flexivel(item.resultado, contrato, crit, item.flexivel)
+        else:
+            nec = ar.necessidades(item.resultado)
         item.avisos += list(nec.avisos)
         # 2 estacas: arranjo da prancha 007 (D-429); folgas do detalhe pelo critério (D-384)
         item.armacao = ar.armar_bloco(contrato, nec, crit.armacao())
         item.resultado = ancoragem_detalhada(item.resultado, contrato, item.armacao, nec, crit)
     except (ForaDoDominio, ValueError, RuntimeError) as erro:
         item.erro_armacao = f"armação: {erro}"
+
+
+def com_rigidez_das_estacas(contrato, crit):
+    """D-650 (hipótese): estaca sem rigidez axial nem comprimento e módulo informados recebe k = E·A/L, com E = Ecs do
+    concreto do bloco (NBR 6118:2023, 8.2.8) e L = critério `estacas_comprimento` (D-255), fuste com a ponta presa
+    (D-207): mais rígida que a estaca real de atrito, concentra mais carga sob o pilar. Estaca com a rigidez informada
+    fica como está; sem nenhuma informada o sólido usaria apoio rígido (D-438), que exagera a concentração."""
+    from dataclasses import replace
+
+    from estructo.fundacoes.blocos.bielas import modulo_ecs
+    if any(e.k_axial() is not None for e in contrato.estacas):
+        return contrato
+    E = modulo_ecs(contrato.fck)
+    L = float(crit.estacas_comprimento)
+    return replace(contrato, estacas=tuple(replace(e, comprimento=e.comprimento or L, modulo=e.modulo or E)
+                                           for e in contrato.estacas))
+
+
+def calcular_flexivel(item: BlocoProcessado, contrato, crit) -> None:
+    """Q.7: o bloco flexível pelo modelo sólido em todas as combinações ELU (D-650). Fora do domínio do sólido (1 ou 2
+    estacas, estacas numa linha ou inclinadas): fica a treliça, com o motivo em `erro_flexivel` só se o critério pede
+    «sempre pelo sólido»; no automático vira aviso."""
+    from estructo.fundacoes.blocos import flexivel as fl
+    from estructo.fundacoes.blocos.cargas import ELU
+    from estructo.fundacoes.blocos.reacoes import ForaDoDominio
+    cargas = [c.carregamento for c in item.combinacoes if c.finalidade == ELU]
+    if not cargas:
+        return
+    try:
+        item.flexivel = fl.calcular_varios(com_rigidez_das_estacas(contrato, crit), cargas,
+                                           d_linha=crit.d_linha(contrato)).compactar()
+    except (ForaDoDominio, ValueError, RuntimeError) as erro:
+        if crit.flexivel.startswith("sempre"):
+            item.erro_flexivel = str(erro)
+        else:
+            item.avisos.append(f"bloco flexível pela D-211, mas fora do modelo sólido ({erro}): dimensionado por "
+                               "bielas e tirantes")
+
+
+def necessidades_flexivel(resultado, contrato, crit, env):
+    """`armacao.Necessidades` do bloco flexível (D-650): malha uniforme no fundo com a maior entre a armadura do sólido
+    (flexão, `flexivel`) e a da treliça (quando ela tem solução), armadura superior pelo momento negativo e a pele de
+    Araújo (Q.6b) nas faces. Na transição treliça/flexível vale a maior armadura (ROADMAP Q.7, padrão provisório)."""
+    from dataclasses import replace
+
+    from estructo.fundacoes.blocos import armacao as ar
+    from estructo.fundacoes.blocos.reacoes import ForaDoDominio
+    try:
+        base = ar.necessidades(resultado)
+    except ForaDoDominio:
+        base = ar.Necessidades(as_face=_pele_sem_trelica(contrato, crit))
+    ux = max(base.as_uniforme_x, base.as_dist_x, 1e4 * env.as_inferior("x")[0])
+    uy = max(base.as_uniforme_y, base.as_dist_y, 1e4 * env.as_inferior("y")[0])
+    avisos = tuple(a for a in base.avisos)
+    return replace(base, as_uniforme_x=ux, as_uniforme_y=uy, as_superior_x=1e4 * env.as_superior("x")[0],
+                   as_superior_y=1e4 * env.as_superior("y")[0], faixas=(), lados=(), flexivel=True, avisos=avisos)
+
+
+def _pele_sem_trelica(contrato, crit) -> float:
+    """cm²/m da armadura das faces (Araújo, 2012; Q.6b) sem a treliça: a mesma conta de `complementares.calcular`."""
+    from estructo.fundacoes.blocos import pele as pl
+    from estructo.fundacoes.blocos.complementares import GAMA_S
+    from estructo.fundacoes.blocos.contrato import area_centroide
+    a = crit.complementares()
+    fyd = contrato.fyk / GAMA_S * 1000.0
+    p = pl.calcular(area_centroide(contrato.contorno)[0], contrato.altura, contrato.fck, a["consumo_cimento"], fyd,
+                    a["phi_pele"], contrato.cobrimento, a["wk_pele"])
+    return 1e4 * p.as_face
 
 
 def com_nomes_dos_pilares(edificio, contrato):
@@ -229,7 +315,10 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoBlocos:
             item.resultado = ck.calcular_bloco(contrato, item.combinacoes, crit)
             if getattr(b, "altura_automatica", False):
                 contrato = _subir_altura(item, contrato, crit, ck)
-            if item.resultado.erro_reacoes is None and not any(c.erro for c in item.resultado.combinacoes):
+            if item.resultado.erro_reacoes is None and crit.usa_flexivel(contrato):
+                calcular_flexivel(item, contrato, crit)
+            if item.resultado.erro_reacoes is None and (
+                    item.flexivel is not None or not any(c.erro for c in item.resultado.combinacoes)):
                 _armar(item, contrato, crit)
     return ProcessamentoBlocos(blocos, list(avisos))
 
@@ -274,7 +363,7 @@ def diferencas_das_alturas(edificio, proc: ProcessamentoBlocos) -> list:
 
 # --- tabela de resultados (tela «Resultados de blocos») --------------------------------------------------------------
 COLUNAS = ("Bloco", "Pilares", "Estacas", "Lx × Ly × h (cm)", "Nk máx", "R máx / adm", "Inferior x", "Inferior y",
-           "Estacas (G1/G3)", "Bielas e nós", "Situação")
+           "Estacas (G1/G3)", "Bielas e nós", "Método", "Situação")
 
 
 def _estado(v) -> str:
@@ -311,19 +400,19 @@ def linha(edificio, item: BlocoProcessado) -> tuple:
     nk = max((sum(e.N for e in c.carregamento.esforcos.values()) for c in car), default=None)
     r = item.resultado
     if r is None or r.envoltoria is None:
-        return (item.nome, pilares, est, dim, nk, "", "", "", "", "", f"Erro: {item.erro}")
+        return (item.nome, pilares, est, dim, nk, "", "", "", "", "", item.metodo, f"Erro: {item.erro}")
     rk, adm = reacao_caracteristica_maxima(item)
     reac = "" if rk is None else (f"{rk:.0f} / {adm:.0f}" if adm else f"{rk:.0f} / —")
     situacao = "OK" if item.ok else ("Não atende: " + item.erro if item.erro else "Não atende")
     return (item.nome, pilares, est, dim, nk, reac, faixas_texto(item.armacao, "x"), faixas_texto(item.armacao, "y"),
-            _estado(item.estacas_atendem), _estado(None if item.erro else item.nos_atendem), situacao)
+            _estado(item.estacas_atendem), _estado(None if item.erro else item.nos_atendem), item.metodo, situacao)
 
 
 def faixas_texto(arm, direcao: str) -> str:
     """As barras inferiores paralelas à direção (malha e faixas sobre as estacas), «7 ø10 + 3 ø6,3»."""
     if arm is None:
         return ""
-    pecas = [p for p in arm.pecas if p.familia in (f"inferior {direcao}", f"faixa {direcao}")]
+    pecas = [p for p in arm.pecas if p.familia in (f"inferior {direcao}", f"faixa {direcao}", f"malha {direcao}")]
     return " + ".join(f"{p.quantidade * p.grupos} ø{p.bitola:g}".replace(".", ",") for p in pecas)
 
 

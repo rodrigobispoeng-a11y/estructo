@@ -28,6 +28,11 @@ Códigos (estáveis):
 - BLO-15 aviso: quadro comparativo das reações (Q.3f, tolerâncias aprovadas em 14/11/2026): no bloco rígido (D-211),
   R3 ou R4 a mais de 5 % do R2 (redistribuição; acima de 10 %, comportamento flexível), ou malha da grelha ou da placa
   sem convergir a 1 %. A reação de projeto continua a do método do critério.
+- BLO-16 erro: bloco flexível (Q.7, D-650) com cortante, punção, cortante local da estaca ou x/d acima do limite em
+  alguma combinação ELU (modelo sólido, D-439).
+- BLO-17 aviso: bloco dimensionado como flexível pelo modelo sólido (D-211, D-650); a treliça fica como comparação e
+  os erros dela (BLO-04, BLO-05, BLO-08, BLO-10) descem a aviso.
+- BLO-18 erro: o critério pede o bloco pelo sólido e o sólido não rodou (motivo).
 - BLO-14 aviso: pendência do cálculo que pede revisão (região nodal tracionada, biela tracionada, barra de arranque ou
   suspensão comprimida, ancoragem não verificada).
 
@@ -223,3 +228,36 @@ def avisos_de_blocos(projeto, edificio, resultados) -> list[av.Aviso]:
             ponto = (float(b.origem[0]), float(b.origem[1]))
             saida += avisos_de_bloco(nome, b.id, pav.id, ponto, (resultados or {}).get(b.id))
     return saida
+
+
+# D-650: no bloco flexível a treliça é só comparação; os erros que são dela (sem solução, nó, biela fora da tg θ,
+# verificação não concluída) descem a aviso. Ancoragem (BLO-06) e pressão de contato (BLO-07) continuam erro.
+TRELICA_NO_FLEXIVEL = ("BLO-04", "BLO-05", "BLO-08", "BLO-10")
+
+
+def com_flexivel(saida: list, nome: str, ident: str, pavimento_id, ponto, env, erro: str | None) -> list:
+    """Os avisos do bloco com os do bloco flexível (Q.7, D-650): BLO-16 a BLO-18; com o sólido, a treliça sem solução
+    (BLO-04) ou a verificação dela não concluída (BLO-08) descem a aviso, porque o bloco é dimensionado pelo sólido."""
+    from dataclasses import replace
+
+    def aviso(codigo, gravidade, texto):
+        return av.Aviso(codigo, gravidade, f"{nome}: {texto}", ident, av.FUNDACOES, pavimento_id, ponto)
+    if erro:
+        return list(saida) + [aviso("BLO-18", av.ERRO, f"bloco flexível sem o modelo sólido: {_frase(erro)}.")]
+    if env is None:
+        return list(saida)
+    out = []
+    for a in saida:
+        if a.codigo in TRELICA_NO_FLEXIVEL and a.gravidade == av.ERRO:
+            a = replace(a, gravidade=av.AVISO, mensagem=a.mensagem + " Bloco flexível: dimensionado pelo modelo "
+                                                                    "sólido.")
+        out.append(a)
+    falhas = env.falhas()
+    if falhas:
+        out.append(aviso("BLO-16", av.ERRO, f"bloco flexível: {_frase(falhas[0])}{_mais(len(falhas))}."))
+    sx, sy = env.as_superior("x")[0], env.as_superior("y")[0]
+    sup = (f"; armadura superior pelo momento negativo: x {_num(1e4 * sx, 1)} cm², y {_num(1e4 * sy, 1)} cm²"
+           if max(sx, sy) > 0 else "")
+    out.append(aviso("BLO-17", av.AVISO, f"bloco flexível (D-211) dimensionado pelo modelo sólido em "
+                                         f"{len(env.resultados)} combinações{sup}."))
+    return out

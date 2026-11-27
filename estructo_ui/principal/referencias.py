@@ -356,6 +356,7 @@ class ReferenciasExternasMixin:
         else:
             subpasta = False
         data = data or datetime.date.today().strftime("%d/%m/%Y")
+        self.refazer_plantas_das_folhas(e, folha_ids)
         r = emt.emitir(self.projeto, e, folha_ids, pasta, data, formatos or emt.FORMATOS, bool(sem_revisao),
                        self.projeto.criterios_pranchas, lambda pav, caminho, e=e: self._gravar_planta(e, pav, caminho),
                        subpasta)
@@ -417,7 +418,9 @@ class ReferenciasExternasMixin:
             self.janela_gerar = None
             return None
         self.janela_gerar = None
-        r = gf.gerar(e, janela.categorias(), janela.pavimentos(), self.projeto.criterios_pranchas)
+        r = gf.gerar(e, janela.categorias(), janela.pavimentos(), self.projeto.criterios_pranchas,
+                     planta=lambda pav, e=e: self.planta_para_folha(e, pav),
+                     corte=lambda pav, e=e: self.corte_para_folha(e, pav))
         if r.novas:
             self._configurar(SubstituirFolhas(self.projeto, e, e.folhas + list(r.novas),
                                               "Gerar detalhamento: " + ", ".join(f.titulo for f in r.novas)))
@@ -428,6 +431,54 @@ class ReferenciasExternasMixin:
             partes.append("maiores que uma folha vazia: " + ", ".join(r.nao_couberam))
         self.statusBar().showMessage("Gerar detalhamento: " + "; ".join(partes), 15000)
         return r
+
+    def refazer_plantas_das_folhas(self, edificio, folha_ids) -> int:
+        """27/11/2026: antes de emitir, a planta de fôrmas e o corte esquemático das folhas escolhidas são refeitos
+        pelo modelo atual (o desenho guardado pode ser de antes da última alteração); só o que mudou entra no
+        desfazer. Devolve quantos foram trocados."""
+        from estructo.desenho import planta_folha as plf
+        docs = {d.id: d for d in edificio.documentos}
+        trocados = 0
+        for v in [x for x in edificio.vistas_folha if x.folha_id in set(folha_ids or ())]:
+            doc = docs.get(v.documento_id)
+            if doc is None or not plf.e_desenho_da_tela(doc) or not doc.pavimento_id:
+                continue
+            try:
+                dxf = (self.planta_para_folha(edificio, doc.pavimento_id)[0] if plf.e_planta(doc)
+                       else self.corte_para_folha(edificio, doc.pavimento_id))
+            except (ValueError, KeyError) as erro:
+                self.statusBar().showMessage(f"{doc.nome}: não foi possível refazer ({erro})", 6000)
+                continue
+            if not plf.mesmo_desenho(doc, dxf) and self._executar_dominio(plf.trocar_dxf(edificio, doc.id, dxf)):
+                trocados += 1
+        return trocados
+
+    def planta_para_folha(self, edificio, pavimento_id: str):
+        """27/11/2026: a planta de fôrmas do pavimento como desenho da folha: o DXF (mm do modelo, as layers da
+        emissão) e o N da escala 1:N da vista da planta."""
+        from estructo.desenho import config_dwg as cd
+        from estructo.desenho import esquema_plotagem as ep
+        from estructo_ui.planta import exportar_dxf as ex
+        from estructo_ui.planta.vista import VistaPlanta
+        vista = VistaPlanta()
+        try:
+            vista.carregar(edificio, pavimento_id)
+            try:
+                config = cd.do_edificio(edificio.config_dwg, ep.do_edificio(edificio.esquema_plotagem))
+            except (ep.EsquemaInvalido, cd.ConfigDwgInvalida):
+                config = cd.padrao()
+            tabela = pref.ler_tabelas_camadas(self.configuracoes).get("formas")
+            dxf, _rel = ex.exportar_planta_formas(vista, None, config, tabela, unidade="mm")
+            return dxf, vista.escala_vista
+        finally:
+            vista.deleteLater()
+
+    def corte_para_folha(self, edificio, pavimento_id: str):
+        """27/11/2026: o corte esquemático do edifício (o dos Dados do edifício) com o pavimento da folha destacado,
+        em mm do modelo."""
+        from estructo.desenho import planta_folha as plf
+        from estructo_ui.corte_esquematico import exportar_dxf
+        return plf.em_mm(exportar_dxf(edificio, None, pavimento_em_edicao=pavimento_id), 1000.0)
 
     def editar_nomenclatura_folhas(self) -> None:
         """Documentação › Folhas › Nomenclatura das folhas (pedido de 25/11/2026): nome padrão e formatos preferidos

@@ -1,0 +1,134 @@
+"""Planta de fôrmas e corte esquemático como desenhos da folha (pedido do Eng. Rodrigo, 27/11/2026 12h35 Cuiabá, opção
+«Desenhos na folha (como os detalhes)»). Sem Qt; ezdxf (MIT).
+
+Antes, a folha de fôrmas era só um contêiner: a planta entrava direto no DXF e no PDF na hora de Emitir (P.7l) e o
+corte esquemático não entrava em lugar nenhum. Agora os dois viram documentos do projeto com vista na folha, como os
+detalhes de armadura: aparecem na aba da folha, movem, trocam de escala e entram nos conflitos.
+
+O traçado vem da tela (a planta sai da cena da vista da planta e o corte, do desenho dos Dados do edifício), então o
+documento guarda o DXF pronto (mm do modelo, comprimido em `aplicacao["dxf"]`) e um retângulo na caixa dele, que dá o
+tamanho à montagem e aos conflitos. `saida_folha.dxf_da_vista` devolve esse DXF no lugar do desenho dos objetos. Quem
+gera o DXF (a tela) também o refaz quando a planta muda (`trocar_dxf`), por exemplo antes de emitir.
+"""
+from __future__ import annotations
+
+import base64
+import io
+import zlib
+
+from estructo.desenho import detalhes_tipicos as dt
+from estructo.desenho import documento as dd
+
+TIPO_PLANTA = "planta_formas"
+TIPO_CORTE = "corte_esquematico"
+APLICACAO = "desenho_da_tela"           # aplicacao["tipo"] dos dois
+NIVEL_CAIXA = 1
+NOME_NIVEL_CAIXA = "Caixa do desenho (não sai)"
+# escalas que o corte pode tomar para caber na área reservada (a maior que couber)
+ESCALAS_CORTE = (50, 75, 100, 125, 150, 200, 250, 300, 400, 500, 600, 750, 1000)
+# escalas para a planta que não cabe na escala da vista (hipótese: a seguinte da lista; D-645)
+ESCALAS_PLANTA = (50, 75, 100, 125, 150, 200, 250)
+
+
+def e_desenho_da_tela(doc) -> bool:
+    return (getattr(doc, "aplicacao", None) or {}).get("tipo") == APLICACAO
+
+
+def e_planta(doc) -> bool:
+    return e_desenho_da_tela(doc) and doc.tipo == TIPO_PLANTA
+
+
+def e_corte(doc) -> bool:
+    return e_desenho_da_tela(doc) and doc.tipo == TIPO_CORTE
+
+
+def _texto_dxf(dxf) -> str:
+    s = io.StringIO()
+    dxf.write(s)
+    return base64.b64encode(zlib.compress(s.getvalue().encode("utf-8"), 9)).decode("ascii")
+
+
+def dxf_do_documento(doc):
+    """O DXF guardado (mm do modelo), um documento ezdxf novo a cada chamada."""
+    import ezdxf
+    texto = zlib.decompress(base64.b64decode((doc.aplicacao or {})["dxf"])).decode("utf-8")
+    return ezdxf.read(io.StringIO(texto))
+
+
+def _caixa_mm(dxf) -> tuple[float, float, float, float]:
+    from ezdxf import bbox
+    e = bbox.extents(dxf.modelspace(), fast=True)
+    if not e.has_data:
+        raise ValueError("o desenho está vazio")
+    return (e.extmin.x, e.extmin.y, e.extmax.x, e.extmax.y)
+
+
+def _caixa_objeto(c_mm) -> dd.ObjetoDesenho:
+    x0, y0, x1, y1 = (v / 1000.0 for v in c_mm)
+    ret = dt.Primitiva("Polilinha", [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], fechada=True)
+    return dd.ObjetoDesenho(NIVEL_CAIXA, primitiva=ret)
+
+
+def documento(tipo: str, nome: str, dxf, escala: int, pavimento_id: str = "") -> dd.DocumentoDesenho:
+    """O documento do desenho `dxf` (ezdxf, mm do modelo) na `escala`."""
+    if tipo not in (TIPO_PLANTA, TIPO_CORTE):
+        raise ValueError(f"tipo {tipo!r}")
+    caixa = _caixa_objeto(_caixa_mm(dxf))
+    doc = dd.DocumentoDesenho(tipo=tipo, nome=nome, escala=int(escala), pavimento_id=pavimento_id,
+                              niveis=[dd.NivelDesenho(NIVEL_CAIXA, NOME_NIVEL_CAIXA)], objetos=[caixa])
+    doc.aplicacao = {"tipo": APLICACAO, "objetos": [caixa.id], "dxf": _texto_dxf(dxf)}
+    return doc
+
+
+def mesmo_desenho(doc, dxf) -> bool:
+    """O desenho guardado é igual ao `dxf` (as entidades, sem cabeçalho nem identificadores)."""
+    return _assinatura(dxf_do_documento(doc)) == _assinatura(dxf)
+
+
+def _assinatura(dxf) -> str:
+    import hashlib
+    h = hashlib.sha1()
+    for e in dxf.modelspace():
+        atributos = {k: v for k, v in e.dxfattribs().items() if k not in ("handle", "owner")}
+        extra = ""
+        if e.dxftype() == "LWPOLYLINE":
+            extra = repr([tuple(round(c, 6) for c in p) for p in e.get_points()])
+        elif e.dxftype() == "POLYLINE":
+            extra = repr([tuple(round(c, 6) for c in v.dxf.location) for v in e.vertices])
+        elif e.dxftype() == "HATCH":
+            extra = repr([repr(getattr(c, "vertices", None) or getattr(c, "edges", None)) for c in e.paths])
+        h.update(repr((e.dxftype(), sorted((k, repr(v)) for k, v in atributos.items()), extra)).encode("utf-8"))
+    return h.hexdigest()
+
+
+def trocar_dxf(edificio, documento_id: str, dxf):
+    """Diferença que troca o desenho guardado (a planta mudou): o mesmo documento, a caixa nova."""
+    from estructo.modelo import comandos as cm
+    doc = next((d for d in edificio.documentos if d.id == documento_id), None)
+    if doc is None or not e_desenho_da_tela(doc):
+        raise cm.ComandoRecusado("documento que não é planta nem corte da folha")
+    caixa = _caixa_objeto(_caixa_mm(dxf))
+    return cm.alterar(edificio, doc.id, objetos=[caixa],
+                      aplicacao={"tipo": APLICACAO, "objetos": [caixa.id], "dxf": _texto_dxf(dxf)})
+
+
+def em_mm(dxf, fator: float):
+    """Leva o desenho (todas as entidades do espaço do modelo) à escala `fator` (1000 para um DXF em metros)."""
+    from ezdxf.math import Matrix44
+    m = Matrix44.scale(fator, fator, fator)
+    for e in list(dxf.modelspace()):
+        try:
+            e.transform(m)
+        except (NotImplementedError, AttributeError):
+            e.destroy()
+    dxf.header["$INSUNITS"] = 4
+    return dxf
+
+
+def escala_que_cabe(largura_mm_modelo: float, altura_mm_modelo: float, largura_papel: float, altura_papel: float,
+                    escalas=ESCALAS_CORTE) -> int:
+    """A menor escala da lista (1:N de N menor = desenho maior) em que o desenho cabe na área; a maior se nenhuma."""
+    for n in escalas:
+        if largura_mm_modelo / n <= largura_papel + 1e-6 and altura_mm_modelo / n <= altura_papel + 1e-6:
+            return n
+    return escalas[-1]

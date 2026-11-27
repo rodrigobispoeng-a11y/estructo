@@ -760,6 +760,13 @@ class TelaInicialMixin:
         doc = next((d for d in edificio.documentos if d.id == documento_id), None)
         if doc is None:
             return None
+        from estructo.desenho import planta_folha as plf
+        if plf.e_desenho_da_tela(doc):        # 27/11/2026: a planta e o corte se editam no modelo, não no desenho
+            if plf.e_planta(doc) and doc.pavimento_id:
+                self.abrir_modelador(("pavimento", edificio.id, doc.pavimento_id))
+            else:
+                self.editar_edificio(edificio.id)
+            return None
         from estructo.desenho import verificacao as vf
         janela = JanelaDocumentoProjeto(doc, self, projeto=self.projeto, edificio=edificio)
         if continuar is not None:            # outra planta do pavimento: mesma janela e mesmo zoom (23/11/2026)

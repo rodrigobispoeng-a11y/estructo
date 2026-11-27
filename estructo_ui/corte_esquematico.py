@@ -809,15 +809,17 @@ class _PintorDxf:
         e.set_placement(self._m(QPointF(px, py)), align=getattr(ezdxf.enums.TextEntityAlignment, f"{vy}_{hx}"))
 
 
-def exportar_dxf(edificio: Edificio, caminho: str, fonte: QFont | None = None) -> str:
-    """Grava o corte esquemático em DXF (metros; cada linha de nível na cota dele) e devolve o caminho."""
+def exportar_dxf(edificio: Edificio, caminho: str | None, fonte: QFont | None = None,
+                 pavimento_em_edicao: str | None = None):
+    """Grava o corte esquemático em DXF (metros; cada linha de nível na cota dele) e devolve o caminho. Sem caminho,
+    devolve o documento do ezdxf (27/11/2026: o corte da folha de fôrmas, com o pavimento da folha destacado)."""
     import ezdxf
 
     from estructo.desenho.dxf_documento import FONTE_ROMANS
 
     fonte = QFont(fonte) if fonte is not None else QFont()
     altura = max(400.0, 26.0 * len(edificio.instancias()) + 120.0)
-    g = geometria(edificio, LARGURA_DXF, altura, None)
+    g = geometria(edificio, LARGURA_DXF, altura, pavimento_em_edicao)
     niveis = sorted(g.niveis, key=lambda n: n.cota) if g is not None else []
     if len(niveis) >= 2 and niveis[-1].cota > niveis[0].cota:
         k = (niveis[0].y - niveis[-1].y) / (niveis[-1].cota - niveis[0].cota)   # px por metro
@@ -836,5 +838,7 @@ def exportar_dxf(edificio: Edificio, caminho: str, fonte: QFont | None = None) -
     for nome, cor in CAMADAS_DXF.items():
         doc.layers.add(nome, color=cor)
     desenhar(_PintorDxf(doc.modelspace(), para_metros, k), g, fonte, LARGURA_DXF)
+    if caminho is None:
+        return doc
     doc.saveas(caminho)
     return caminho

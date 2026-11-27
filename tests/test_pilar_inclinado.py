@@ -251,8 +251,8 @@ def test_detalhe_desenhado_na_inclinacao():
 
 def test_detalhe_segue_o_lado_real_do_topo():
     """Eng. Rodrigo, 27/11/2026 23h46: «siga o lado real». Com o topo 0,80 m para −x (visto do sul, +x à direita), as
-    barras sobem para a esquerda, com o mesmo α = 7,5946°, e a elevação não invade os croquis das seções. A regra do
-    lado: componente dominante do deslocamento; em y, visto do leste, +y à direita."""
+    barras sobem para a esquerda, com o mesmo α = 7,5946°, e a elevação não invade os croquis das seções. O lado segue
+    o sentido de leitura das vigas em planta (23h50)."""
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.modelo import elementos as el
     from estructo.pilares.detalhe_inclinado import limite_da_elevacao
@@ -271,7 +271,9 @@ def test_detalhe_segue_o_lado_real_do_topo():
         baixo, alto = sorted((a, b), key=lambda q: q[1])
         assert alto[0] < baixo[0]                                   # sobe para a esquerda
         assert math.atan2(baixo[0] - alto[0], alto[1] - baixo[1]) == pytest.approx(alfa, abs=1e-4)
-    for dx, dy, sentido in ((0.8, 0.0, 1), (-0.8, 0.3, -1), (0.2, -0.6, -1), (-0.1, 0.5, 1)):
+    # sentido de leitura das vigas (Eng. Rodrigo, 23h50): da esquerda para a direita; na vertical, de baixo para cima
+    for dx, dy, sentido in ((0.8, 0.0, 1), (-0.8, 0.3, -1), (0.2, -0.6, 1), (-0.1, 0.5, -1), (0.0, 0.5, 1),
+                            (0.0, -0.5, -1)):
         p.topo_dx, p.topo_dy = dx, dy
         assert pi.sentido_no_detalhe(p) == sentido
 

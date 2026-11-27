@@ -56,13 +56,14 @@ def geometria(edificio, pilar) -> dict:
 
 
 def sentido_no_detalhe(pilar) -> int:
-    """+1 se o topo se afasta para a direita na elevação do detalhe, −1 se para a esquerda (Eng. Rodrigo, 27/11/2026
-    23h46: «siga o lado real»; D-576). A elevação fica no plano da inclinação: se o deslocamento é mais em x, o pilar
-    é visto do sul (olhando para +y), com o +x à direita; se é mais em y, é visto do leste (olhando para −x), com o
-    +y à direita. O sinal é o da componente dominante do deslocamento do topo (empate: a do x)."""
+    """+1 se o topo vai para a direita na elevação do detalhe, −1 se para a esquerda (Eng. Rodrigo, 27/11/2026
+    23h50): olhando a planta no sentido de leitura do projeto, o mesmo das vigas (`planta.ponta_do_titulo`): na
+    horizontal e na oblíqua, lê-se da esquerda para a direita; na vertical, de baixo para cima. O topo que fica
+    adiante no sentido de leitura é desenhado para a direita."""
     dx, dy = float(getattr(pilar, "topo_dx", 0.0)), float(getattr(pilar, "topo_dy", 0.0))
-    dominante = dx if abs(dx) >= abs(dy) - TOL else dy
-    return -1 if dominante < -TOL else 1
+    if abs(dx) > TOL:
+        return 1 if dx > 0 else -1
+    return -1 if dy < -TOL else 1
 
 
 def fator(edificio, pilar) -> float:

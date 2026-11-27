@@ -1934,12 +1934,14 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] T.11a (27/11) Estudo de viabilidade (`docs/inventario/TQS-PONTE-PYTHON.md`): o pacote `TQS` 3.0.23 cria edifício,
     plantas, pilares, fundações, vigas, lajes e cargas e processa em lote; roda em 32 bits (dois processos) e não se
     distribui; sonda só de leitura `tools/tqs_ponte/sondar_v22.py` para as funções da V22 (D-657). D-656..D-658
-  - [ ] T.11b Pacote de ida no Estructo (`estructo/tqs/ida.py`): JSON neutro em cm/tf (pavimentos, materiais, cobrimentos,
-    pilares, vigas, lajes, cargas, casos), comando «TQS › Enviar ao TQS» que só grava o JSON; oráculo à mão
-  - [ ] T.11c Script de montagem no `py32` da ponte (`tools/tqs_ponte/montar_no_tqs.py`), com modo ensaio; primeira
-    gravação só com o ok do Eng. Rodrigo e a sonda da D-657
-  - [ ] T.11d Processar em lote (`TQSExec.Job`) e fechar o ciclo com «TQS › Comparar resultados» e a conferência de
-    geometria pela importação (LDF/DXF)
+  - [x] T.11b (27/11) Pacote de ida no Estructo (`estructo/tqs/ida.py`): JSON neutro em cm/tf (pavimentos, materiais,
+    pilares, vigas, lajes, cargas, casos); oráculo à mão
+  - [x] T.11c (27/11) Caminho escolhido pelo Eng. Rodrigo (D-657): V22 com o DWG de fôrmas. Como o Modelador só usa o
+    DWG como referência e o lançamento é à mão, «TQS › Enviar ao TQS» grava numa pasta nova (fora do TQS) o DXF de
+    fôrmas de cada planta, o roteiro de lançamento em cm e tf (`estructo/tqs/ida_roteiro.py`) e o pacote
+  - [ ] T.11d Conferir a geometria lançada no TQS: importar o LDF do edifício montado (importador do K.7b) e comparar com
+    o edifício de origem (posições e seções, item 1 das tolerâncias); processar em lote e fechar o ciclo com «Comparar
+    resultados»
 - [ ] T.12 Ponte de RESULTADOS com o TQS (pedido do Eng. Rodrigo em 26/11/2026: «facilitar as análises dos resultados»):
   ler as listagens de resultados do TQS e comparar com o Estructo por elemento, com as tolerâncias v1 e o quadro das
   hipóteses dos dois programas (o TQS é referência de comparação, não gabarito). A ponte Python do escritório

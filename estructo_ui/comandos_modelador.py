@@ -87,6 +87,7 @@ class ComandosModelador:
         r.definir_acao("fundacoes.importar", self.importar_fundacao)
         r.definir_acao("bim.importar_tqs", self.importar_tqs)      # T.1 (22/11/2026)
         r.definir_acao("bim.conferir_tqs", self.conferir_tqs)      # T.5N2c (24/11/2026)
+        r.definir_acao("bim.enviar_tqs", self.enviar_ao_tqs)       # T.11c (27/11/2026)
         r.definir_acao("bim.comparar_tqs", self.comparar_tqs)      # T.12a (26/11/2026)
         # lote 4: Lajes
         r.definir_acao("lajes.vinculacoes", self.vinculacoes_das_lajes)
@@ -586,6 +587,70 @@ class ComandosModelador:
         self.mostrar_consulta(f"Conferir com o Estructo: {e.nome}", linhas, nota)
         return True
 
+    def escolher_pasta_ida(self) -> str:
+        """Gancho dos testes: a pasta onde a pasta nova da ida é criada."""
+        from PySide6.QtWidgets import QFileDialog
+        return QFileDialog.getExistingDirectory(self.j, "Enviar ao TQS: onde criar a pasta (fora do TQS)")
+
+    def enviar_ao_tqs(self, pasta: str | None = None) -> str | None:
+        """TQS › Enviar ao TQS (T.11c; caminho escolhido pelo Eng. Rodrigo em 27/11/2026, D-657): numa pasta NOVA
+        `EST-<edifício>-<AAAAMMDD-HHMM>` (D-656) dentro da escolhida, grava o pacote de ida (`ida.json`), o roteiro de
+        lançamento (`roteiro.txt`) e o DXF de fôrmas de cada planta (referência para o Modelador da V22, que não
+        converte DWG em elementos). Nunca grava por cima de pasta existente. Devolve a pasta criada."""
+        import datetime
+        import re
+        from pathlib import Path
+        from estructo.tqs import ida
+        from estructo.tqs.ida_roteiro import roteiro
+        j = self.j
+        e = j._edificio_de_trabalho() if j.projeto is not None else None
+        if e is None:
+            self.avisar("Enviar ao TQS: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            return None
+        if pasta is None:
+            pasta = self.escolher_pasta_ida()
+            if not pasta:
+                return None
+        nome = re.sub(r"[^\w.-]+", "_", e.nome).strip("_") or "edificio"
+        destino = Path(pasta) / f"EST-{nome}-{datetime.datetime.now():%Y%m%d-%H%M}"
+        if destino.exists():
+            self.avisar(f"Enviar ao TQS: a pasta {destino} já existe; nada foi gravado", 8000)
+            return None
+        destino.mkdir(parents=True)
+        dados = ida.gravar(e, destino / "ida.json")
+        (destino / "roteiro.txt").write_text(roteiro(dados), encoding="utf-8")
+        planta = j._planta_de_trabalho()
+        dxfs, falhas = 0, []
+        if planta is not None and getattr(planta, "edificio", None) is e:
+            from estructo.desenho import config_dwg as cd
+            from estructo.desenho import esquema_plotagem as ep
+            from estructo_ui.planta import exportar_dxf as ex
+            from estructo_ui import preferencias as pref
+            try:
+                config = cd.do_edificio(e.config_dwg, ep.do_edificio(e.esquema_plotagem))
+            except (ep.EsquemaInvalido, cd.ConfigDwgInvalida):
+                config = cd.padrao()
+            tabela = pref.ler_tabelas_camadas(j.configuracoes).get("formas")
+            ativo = planta.pavimento_ativo
+            try:
+                for k, pav in enumerate(e.pavimentos, 1):
+                    planta.definir_pavimento(pav.id)
+                    nome_pav = re.sub(r"[^\w.-]+", "_", pav.nome)
+                    arq = destino / f"{k:02d}-{nome_pav}-formas.dxf"
+                    try:
+                        ex.exportar_planta_formas(planta, str(arq), config, tabela)
+                        dxfs += 1
+                    except Exception as erro:          # uma planta que falha não derruba as outras
+                        falhas.append(f"{pav.nome}: {erro}")
+            finally:
+                planta.definir_pavimento(ativo)
+        else:
+            falhas.append("abra a planta do edifício para gravar também os DXF de fôrmas")
+        resumo = f"{dxfs} DXF, roteiro e pacote"
+        if falhas:
+            resumo += "; " + "; ".join(falhas)
+        self.avisar(f"Enviar ao TQS: {destino} ({resumo})", 10000)
+        return str(destino)
     def janela_comparar_tqs(self, comparar, pavimentos, pasta, pavimento_atual, comparar_pilares=None,
                             comparar_fundacoes=None, comparar_equilibrio=None):
         """Gancho dos testes: abre a janela da comparação (os testes trocam por uma que não bloqueia)."""

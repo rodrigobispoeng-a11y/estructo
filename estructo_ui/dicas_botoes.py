@@ -178,6 +178,9 @@ DICAS_BOTOES = {
     "bim.compatibilizacao": "Anotações de compatibilização com as outras disciplinas.",
     "bim.importar_tqs": "Cria no projeto um edifício novo a partir de uma pasta do TQS: plantas, pilares, vigas, "
                         "lajes, escadas e cargas.",
+    "bim.enviar_tqs": "Grava numa pasta nova, fora do TQS, o que o Modelador do TQS precisa para montar este edifício: "
+                      "o DXF de fôrmas de cada planta (desenho de referência), o roteiro de lançamento em cm e tf e o "
+                      "pacote do edifício (JSON).",
     "bim.conferir_tqs": "Compara o peso de aço de cada detalhe importado do TQS com o da armação calculada pelo "
                         "Estructo, por bitola.",
     "bim.comparar_tqs": "Compara os resultados do TQS (listagens da pasta do edifício) com os do Estructo: vigas "

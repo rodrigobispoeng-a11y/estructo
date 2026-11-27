@@ -1,0 +1,107 @@
+# Ponte Python do TQS: estudo da ida Estructo → TQS (T.11a)
+
+**27/11/2026 • Só leitura dos arquivos de texto da ponte (`C:\TQSW\EXEC\_ponte_v22`). Nada foi gravado na
+pasta do TQS. Os arquivos do TQS não entram neste repositório.**
+
+Pedido do Eng. Rodrigo (27/11, retoma o T.11 pausado em 24/11): «gerar um edifício no Estructo, rodar nele,
+depois exportar para o TQS pela ponte, montar no TQS e processar por ele, e então comparar os resultados».
+A volta (resultados TQS → Estructo) já está nas fatias T.12a–e. Este estudo responde se a ida é viável e como.
+
+## 1. O que é a ponte
+
+| Peça | O que faz |
+|---|---|
+| `EXEC\EAGPPY.DLL` | DLL do escritório, 32 bits. O EAGW da V22 já chama `_EAGPPY_EXEC@12` ao acionar um comando de menu `.PYMEN`; a V22 só não trazia a DLL nem o Python |
+| `EXEC\Python\py32\` | Python 3.12 «embeddable» de **32 bits**, baixado pelo instalador |
+| `EXEC\Python\EAGPPY_V22.py` | Adapta o pacote `TQS` (feito para a V26, 64 bits) à V22: DLLs em `EXEC`, nomes stdcall `_nome@N`, funções que não existem viram aviso em vez de erro (`AdaptarTQS()`) |
+| `EXEC\Python\TQS\` | Pacote oficial `TQS` 3.0.23, sem alterações |
+
+O `LEIAME.md` da ponte diz que as 442 chamadas do pacote que existem na V22 têm a mesma assinatura, e que
+faltam na V22 só: chamada automática de ferro, ponto de inserção de poligonal de ferro, alinhamento de texto,
+salvar PDF e **«leitura do Modelador»**. Este último item precisa ser conferido (seção 5).
+
+## 2. O que o pacote cria (o que interessa à ida)
+
+### 2.1 Edifício (`TQSBuild`, DLL `NEDILIB.DLL`, 166 funções)
+
+- `Building(nomodelo="")`: edifício novo, opcionalmente a partir de um **modelo de edifício cadastrado**
+  (template do escritório), o que traz de uma vez todos os critérios que o Estructo não exporta.
+- `Building.RootFolder(nome)`: entra na pasta do edifício **sob a raiz da árvore de edifícios**
+  (`BuildingRoot()`), criando a pasta se não existir.
+- `File.SaveAs(nome)` grava o `EDIFICIO.BDE`; `File.SuppressMessages(1)` para rodar sem janelas.
+- `FloorsPlan`: `Create`, `CreateAbove(nome, pé-direito, classe)`, `SetFloorHeight`, `SetRepetition`,
+  `SetName`, `SetTitle`, `SetClass`, caminhos por planta.
+- `Materials`: fck de vigas/lajes, de pilares (com variação por pavimento), por planta; classe de agressividade.
+- `Covers`/`FloorPlanCovers`: cobrimentos por elemento e por planta.
+- `Loads`: casos de carga (`CreateLoad`, `SetLoad`), redução de sobrecarga, desaprumo; `WindLoads`: vento.
+- `Model`: modelo IV/VI, segunda ordem (γz ou P-Δ), viga de transição.
+
+### 2.2 Modelo estrutural (`TQSModel`, DLL `FINTME.DLL` sem janela, 1.186 funções)
+
+- `Model()` sem janela usa `FINTME.DLL` (fora do editor); `File.OpenNewModel()` cria o modelo e apaga o
+  anterior; `File.Save()`, `File.Close()`.
+- `floors.GetFloor(nome)` → `Floor`; `floor.create` (`SMOCreate`) cria, em **cm**:
+  - `CreateColumn(x, y)`, `CreateFoundation(x, y)`, `CreateShortColumn(x, y)`: a seção sai dos «dados
+    globais atuais» (`model.current.globalColumnData.columnData.columnGeometry`: `sectionType`, `sectionB1`,
+    `sectionH1`, `sectionAngle`), que se ajustam antes de cada criação; `columnStarts` (nasce no solo, em viga,
+    em pilar/fundação, em laje), `columnModel` (compressão, tirante, escora…).
+  - `CreateBeam(((x1, y1), (x2, y2), …))`: viga por poligonal; seção em
+    `floor.current.floorBeamData.beamGeometry` (`width`, `depth`, `eccentricity`, `recess`).
+  - `CreateSlab(x, y, ângulo)`: laje pelo **ponto interno** do contorno fechado por vigas, pilares ou contorno
+    auxiliar (`CreateSlabContour`); espessura e rebaixo em `slabGeometry`, carga em `floorLoadData`.
+  - Cargas: `CreateConcentratedLoad`, `CreateLinearyDistributedLoad`, `CreateAreaDistributedLoad`,
+    `CreateAdditionalLoad`, `CreateSoilPressureLoad` (empuxo), com valor permanente e acidental por caso
+    (`Load.SetMainLoad`, `SetLiveLoad`, ou carga alfanumérica da tabela de cargas).
+  - Também furos em viga, capitéis, formas de nervurada, aberturas.
+
+Cobre tudo o que o edifício-modelo do Estructo tem hoje nas fatias de comparação: pavimentos, pilares
+retangulares, vigas, lajes maciças, cargas e fundação. Pilar em L/U/T e circular entram pelo `sectionType`.
+
+### 2.3 Processamento em lote (`TQSExec`)
+
+`Job` junta tarefas, grava `GERENCIADOR.DAT` na pasta atual e chama `TQS.EXE -RLST -CMD:GERENCIADOR.DAT`.
+Tarefas úteis: `TaskFolder(edifício, ESPACIAL/PILAR/FUNDAC/pavimento)`, `TaskGlobalProc(...)` (extrair
+plantas, esforços de lajes e vigas, pilares, grelha, pórtico, fundações; cada etapa liga/desliga),
+`TaskLoadsReport()` (planta de cargas `PORLID`). Depois do processamento, as listagens que o T.12 já lê
+(`VGESFS`, `RELGER`, `TEV`, `SELEC`, `LISPIL`, `CARPIL`, `BLOCO.LST`, `PORLID.TXT`, `FORnnnn.Lst`) ficam na
+pasta do edifício e o «TQS › Comparar resultados» fecha o ciclo.
+
+## 3. Restrições que mudam o desenho da solução
+
+1. **32 bits.** As DLLs da V22 são de 32 bits; o Estructo roda em Python 3.13 de 64 bits. Não dá para chamar
+   a ponte dentro do processo do Estructo. A ida é feita em **dois processos**: o Estructo grava um pacote neutro
+   e um script do Estructo roda no `py32` da ponte.
+2. **Licença do pacote `TQS`.** O cabeçalho permite uso «exclusivamente em conjunto com o software TQS». O
+   pacote **não** entra no repositório nem no instalador do Estructo; o script de montagem o importa em tempo
+   de execução de `TQSW\EXEC\Python`, na máquina que tem o TQS. Registrado em `LICENCAS.md` como dependência
+   externa, não distribuída.
+3. **Unidades.** O Modelador trabalha em cm e tf; o Estructo em m e kN. A conversão fica na borda, no pacote de
+   ida, com `KN_POR_TF = 9,80665` (D-17) e teste dimensional.
+4. **Critérios não exportados** (vento, segunda ordem, modelo IV/VI, combinações, critérios de vigas e pilares)
+   vêm do modelo de edifício (template) escolhido; o quadro de hipóteses do T.12 já mostra o que ficou diferente.
+5. **Gravação no TQS.** `RootFolder` cria a pasta do edifício sob a raiz da árvore do TQS, `SaveAs` grava o
+   `EDIFICIO.BDE`, o `Job` grava `GERENCIADOR.DAT` e o processamento grava as listagens. Tudo isso é gravar na
+   árvore do TQS: **só com a liberação explícita do Eng. Rodrigo** (CLAUDE.md), só em pasta **nova**, e o script
+   recusa se o nome já existir.
+
+## 4. Solução proposta (fatias)
+
+| Fatia | Conteúdo | Grava no TQS? |
+|---|---|---|
+| T.11a (esta) | Estudo + sonda só de leitura (`tools/tqs_ponte/sondar_v22.py`) | Não |
+| T.11b | Pacote de ida no Estructo (`estructo/tqs/ida.py`): JSON com pavimentos, materiais, cobrimentos, pilares, vigas, lajes, cargas, casos, em cm/tf; testes com o edifício da fatia de pilares (oráculo: coordenadas e cargas convertidas à mão) | Não |
+| T.11c | Script de montagem (`tools/tqs_ponte/montar_no_tqs.py`, roda no `py32`): lê o JSON, cria o edifício em pasta nova, lança os elementos, salva; modo «ensaio» que só lista o que faria | Sim, com ok |
+| T.11d | Processar em lote (`TQSExec.Job`) e voltar com «TQS › Comparar resultados» + conferência de geometria pela importação já existente (LDF/DXF, «Conferir com o Estructo») | Sim, com ok |
+
+Ordem de um ciclo completo, na máquina do Eng. Rodrigo: Estructo › processar → «TQS › Enviar ao TQS» (grava o
+JSON) → script no `py32` monta e processa → «TQS › Comparar resultados» na pasta nova.
+
+## 5. O que falta saber (só se resolve na máquina com o TQS)
+
+- Se as funções que a montagem usa existem na V22 (o «leitura do Modelador» do LEIAME pode atingir
+  `FINTME.DLL`) e se o `TQS.EXE` da V22 aceita `-RLST -CMD:`. A sonda responde as duas coisas lendo só as
+  tabelas de exportação e o texto do executável, sem carregar DLL e sem gravar:
+  `python tools\tqs_ponte\sondar_v22.py C:\TQSW\EXEC`. Dúvida D-657.
+- Se a V26 (referência de paridade desde 13/11) estiver instalada, o pacote `TQS` roda nela direto, em 64 bits,
+  sem a ponte. Mesma sonda, apontada para a pasta `EXEC\X64` da V26.
+- Nome e local da pasta nova e o modelo de edifício (template) a usar: D-656 e D-658.

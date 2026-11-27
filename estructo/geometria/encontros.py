@@ -306,12 +306,56 @@ def _recortar_encontros(prismas, somente) -> dict[str, list[Prisma]]:
     saida: dict[str, list[Prisma]] = {}
     for p in alvos:
         vistos: dict[str, Prisma] = {}
+        parciais: dict[str, Prisma] = {}
         for cel in celulas(caixas[p.id], p):
             for q in indice.get(cel, ()):
                 if q.id not in vistos and _caixas_tocam(caixas[q.id], caixas[p.id]) and ganha(q, p):
                     vistos[q.id] = q
-        saida.setdefault(p.elemento_id, []).extend(recortar(p, vistos.values()))
+                elif q.id not in parciais and _caixas_tocam(caixas[q.id], caixas[p.id]) and ganha_em_parte(q, p):
+                    parciais[q.id] = q
+        pedacos = recortar(p, [*vistos.values(), *parciais.values()])
+        pedacos += _sob_e_sobre(p, list(vistos.values()), list(parciais.values()), len(pedacos))
+        saida.setdefault(p.elemento_id, []).extend(pedacos)
     _aparar_estacas(saida, todos)
+    return saida
+
+
+def ganha_em_parte(q: Prisma, p: Prisma) -> bool:
+    """Vigas que se cruzam com faixas de cota que só se sobrepõem em parte (decisão do Eng. Rodrigo de 27/11/2026):
+    a mais alta fica inteira; com a mesma altura, a primeira na ordem dos IDs. A outra é cortada na face dela só no
+    trecho de cota em comum (`_sob_e_sobre`)."""
+    if q.tipo != "Viga" or p.tipo != "Viga" or q.elemento_id == p.elemento_id:
+        return False
+    if not (q.z0 < p.z1 - TOL_Z and p.z0 < q.z1 - TOL_Z):
+        return False                          # não se sobrepõem em cota
+    if (q.z0 <= p.z0 + TOL_Z and q.z1 >= p.z1 - TOL_Z) or (p.z0 <= q.z0 + TOL_Z and p.z1 >= q.z1 - TOL_Z):
+        return False                          # uma contém a outra: é o caso de `ganha`
+    hq, hp = q.z1 - q.z0, p.z1 - p.z0
+    return hq > hp + TOL_Z or (abs(hq - hp) <= TOL_Z and q.id < p.id)
+
+
+def _sob_e_sobre(p: Prisma, inteiros: list[Prisma], parciais: list[Prisma], ja: int) -> list[Prisma]:
+    """Parte de `p` sob a planta de cada cortador parcial, só nas cotas fora da faixa dele (abaixo e acima), menos o
+    que os cortadores inteiros e os outros parciais já cobrem. IDs com sufixo `~k` seguindo os de `recortar`."""
+    saida: list[Prisma] = []
+    k = ja
+    for i, q in enumerate(parciais):
+        pc = pyclipper.Pyclipper()
+        pc.AddPath(_int(p.contorno), pyclipper.PT_SUBJECT, True)
+        pc.AddPath(_int(q.contorno), pyclipper.PT_CLIP, True)
+        try:
+            inter = pc.Execute(pyclipper.CT_INTERSECTION, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
+        except pyclipper.ClipperException:
+            continue
+        outros = [*inteiros, *parciais[:i]]
+        for z0, z1 in ((p.z0, q.z0), (q.z1, p.z1)):
+            if z1 - z0 <= TOL_Z:
+                continue
+            for anel in inter:
+                base = replace(p, contorno=_real(anel), furos=())
+                for x in recortar(base, outros):
+                    k += 1
+                    saida.append(replace(x, id=p.id if k == 1 else f"{p.id}~{k}", z0=z0, z1=z1))
     return saida
 
 

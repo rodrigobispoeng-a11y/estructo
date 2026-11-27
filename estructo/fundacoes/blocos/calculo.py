@@ -13,6 +13,7 @@ from estructo.fundacoes.blocos import bielas as bt
 from estructo.fundacoes.blocos import comparacao as cmp
 from estructo.fundacoes.blocos import complementares as cp
 from estructo.fundacoes.blocos import envoltoria as ev
+from estructo.fundacoes.blocos import fendilhamento as fd
 from estructo.fundacoes.blocos import geotecnia as gt
 from estructo.fundacoes.blocos import nos as vn
 from estructo.fundacoes.blocos.cargas import ELU, Combinacao
@@ -29,6 +30,8 @@ class ResultadoCombinacao:
     complementares: cp.Complementares | None = None
     erro: str | None = None                 # "bielas e tirantes: ...", "nós e ancoragem: ..." etc.
     comparacao: cmp.Quadro | None = None    # Q.3f: R1 a R4 lado a lado (só com a rigidez das estacas informada)
+    # Q.6g: fendilhamento sob cada pilar conferido com a pele (D-652), só no bloco com vários pilares
+    fendilhamento: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -62,16 +65,22 @@ def calcular_bloco(bloco: Bloco, combinacoes: list[Combinacao], criterios=None,
     # Q.3f: o quadro comparativo precisa da rigidez das estacas (D-207); sem ela, R3 e R4 não se aplicam
     compara = all(e.k_axial() is not None for e in bloco.estacas)
     sem_tracao = frozenset(e.id for e in bloco.estacas) if crit.estacas_sem_tracao else frozenset()
+    pele = (cp.pele_do_bloco(bloco, **{k: v for k, v in crit.complementares().items() if k != "fracao_distribuicao"})
+            if len(bloco.pilares) >= 2 else None)
     for c in combinacoes:
         if c.finalidade != ELU:
             continue
         quadro = cmp.quadro(bloco, c.carregamento, sem_tracao) if compara else None
         so_pilares = replace(c.carregamento, com_peso_proprio=False)
+        # Q.6g (D-652, conferir primeiro com a pele): só no bloco com vários pilares e sem depender da treliça (o
+        # bloco flexível costuma não ter treliça); a pele é a das faces, pela geometria (Araújo, 2012)
+        fend = tuple(fd.conferir(bloco, fd.calcular(bloco, so_pilares), pele.as_face)) if pele is not None else ()
         try:
             reac = crit.reacoes()(bloco, so_pilares)
             res = bt.resolver(bt.montar(bloco, so_pilares, reac, **crit.trelica(bloco)), bloco, solucao)
         except (ForaDoDominio, ValueError, RuntimeError) as erro:
-            saida.append(ResultadoCombinacao(c.nome, erro=f"bielas e tirantes: {erro}", comparacao=quadro))
+            saida.append(ResultadoCombinacao(c.nome, erro=f"bielas e tirantes: {erro}", comparacao=quadro,
+                                             fendilhamento=fend))
             continue
         nos = compl = None
         erros = []
@@ -83,5 +92,5 @@ def calcular_bloco(bloco: Bloco, combinacoes: list[Combinacao], criterios=None,
             compl = cp.calcular(res, bloco, carga=so_pilares, **crit.complementares())
         except (ForaDoDominio, ValueError, RuntimeError) as erro:
             erros.append(f"armaduras complementares: {erro}")
-        saida.append(ResultadoCombinacao(c.nome, res, nos, compl, "; ".join(erros) or None, quadro))
+        saida.append(ResultadoCombinacao(c.nome, res, nos, compl, "; ".join(erros) or None, quadro, fend))
     return ResultadoBloco(bloco, env, tuple(saida), None, **extra)

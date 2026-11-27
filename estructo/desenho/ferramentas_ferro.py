@@ -71,6 +71,10 @@ class _FerroBase(Ferramenta):
                       ganchos_no_eixo=self._com_ganchos(), pontas_gancho=self._pontas())
         if self.marca is None:
             f.marca = marca_automatica(doc, f)
+        # a descrição na hora (pedido do Eng. Rodrigo, 27/11/2026): no formato do TQS o ferro não escreve a chamada
+        # (no detalhe ela é texto solto); o ferro novo traz a chamada e as medidas, que seguem as edições, como no
+        # juntar (`_unificar`)
+        f.cotas_trechos = fdz.formato_dos_ferros(doc) == fdz.FORMATO_TQS
         return f
 
     @staticmethod
@@ -322,6 +326,7 @@ class _FerroGenerico(_FerroBase):
         copia = dd.ObjetoDesenho(int(ins.get("nivel_copia", vista.nivel)), ferro=_copy.deepcopy(vista.ferro))
         copia.ferro.pontos = [(x, y + dy) for x, y in vista.ferro.pontos]
         copia.ferro.cotas_trechos = True
+        vista.ferro.cotas_trechos = False          # a descrição vai na cópia; a vista na elevação fica só a barra
         vista.ferro.vinculo = copia.id
         vista.nivel = int(ins.get("nivel_ferro", vista.nivel))
         return cd.criar(doc, [vista, copia])
@@ -1286,6 +1291,7 @@ class _EstriboCircular(_FerroBase):
             raise cd.ComandoRecusado(str(erro)) from None
         f.quantidade = self.quantidade
         f.marca = self.marca if self.marca is not None else marca_automatica(doc, f)
+        f.cotas_trechos = fdz.formato_dos_ferros(doc) == fdz.FORMATO_TQS      # a descrição na hora (27/11/2026)
         self.terminou = True
         dif = self._criar(doc, dd.ObjetoDesenho(self.nivel, ferro=f))
         _registrar(self, doc, dif, "estribo_circular", [], c, raio_doc=math.dist(c, p), bitola=float(self.bitola),

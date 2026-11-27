@@ -70,7 +70,7 @@ def test_cortina_igual_ao_murocalc(nome):
         assert t.n_estacas == n
         assert t.ficha == pytest.approx(ficha, rel=1e-9)
         assert t.Md == pytest.approx(md, rel=1e-9) and t.Vd == pytest.approx(vd, rel=1e-9)
-        # D-661 (Eng. Rodrigo, 27/11/2026): 0,01 % só no deslocamento do topo (molas resolvidas por iteração; 1e-5 entre
+        # D-663 (Eng. Rodrigo, 27/11/2026): 0,01 % só no deslocamento do topo (molas resolvidas por iteração; 1e-5 entre
         # o ambiente do oráculo e o CI Linux); o resto exato
         assert t.analise["resumo"]["deslocamento"]["delta"] == pytest.approx(desloc, rel=1e-4)
         a = t.armadura

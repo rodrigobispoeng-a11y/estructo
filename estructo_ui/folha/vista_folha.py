@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 
 from estructo.desenho import carimbo as cb
 from estructo.desenho import folha as fl
+from estructo.desenho import planta_folha as plf
 from estructo_ui.desenho2d.documento_vista import caminho_da_primitiva
 from estructo_ui.desenho2d.vista import CanvasDesenho2D, VistaDesenho2D
 
@@ -552,6 +553,9 @@ class AbaFolha(QWidget):
         self._sair_e_salvar = sair_e_salvar
         # pedido de 25/11/2026: `escolher_detalhe() -> DetalheTipico | None` abre a biblioteca do escritório
         self._escolher_detalhe = escolher_detalhe
+        # 27/11/2026: `refazer_planta(doc, escala) -> dxf` refaz a planta de fôrmas na escala nova (a janela
+        # principal, pela vista da planta); sem ele, trocar a escala só amplia o desenho guardado
+        self.refazer_planta = None
         # pedido de 25/11/2026: os espaçamentos da folha à mão; `alterar_criterios(criterios) -> bool` grava os
         # critérios de pranchas (a janela principal, com desfazer); `caminho_espacamentos` é o arquivo das predefinições
         self._alterar_criterios = alterar_criterios
@@ -1104,7 +1108,17 @@ class AbaFolha(QWidget):
         v = next((x for x in self.vista.vistas() if x.id == vista_id), None)
         if v is None or n < 1 or n == v.escala:
             return False
-        ok = self.vista.executar(fl.alterar_vista(self.vista.edificio, vista_id, escala=n))
+        dif = fl.alterar_vista(self.vista.edificio, vista_id, escala=n)
+        doc = next((d for d in self.vista.edificio.documentos if d.id == v.documento_id), None)
+        if doc is not None and plf.e_planta(doc) and self.refazer_planta is not None:
+            # pedido de 27/11/2026 12h50: a planta é refeita na escala nova e os textos crescem na proporção
+            try:
+                dxf = self.refazer_planta(doc, n)
+            except (ValueError, KeyError):
+                dxf = None
+            if dxf is not None:
+                dif = plf.trocar_escala(self.vista.edificio, vista_id, n, dxf)
+        ok = self.vista.executar(dif)
         self.vista.redesenhar()
         return bool(ok)
 

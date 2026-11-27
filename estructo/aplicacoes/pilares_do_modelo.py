@@ -99,18 +99,15 @@ def lances_do_pilar(edificio, pilar) -> tuple[list[LanceArmacao], list[tuple[int
     from estructo.pilares.dimensionamento import cobrimento_do_pilar
     if pilar.forma != "Retangular":
         raise ArmacaoNaoCoberta(f"pilar {pilar.forma.lower()} (U.13e)")
-    insts = edificio.instancias()
-    plantas = {la.pavimento_id for la in pilar.lances}
+    from estructo.modelo.elementos import trechos_do_pilar
     lances, arranjos, cobs = [], [], set()
     esticar = am._ao_longo_do_eixo(edificio, pilar)          # D-576: o inclinado em verdadeira grandeza
-    for k, inst in enumerate(insts[:-1]):
-        if inst.pavimento_id not in plantas:
-            continue
-        ocorrencia = pt.ler(pilar, inst.pavimento_id, inst.indice)
-        sec = ocorrencia.lance(inst.pavimento_id)
+    for t in trechos_do_pilar(edificio, pilar):          # D-590: o lance guardado na ocorrência do topo
+        inst, topo = t.base, t.topo
+        ocorrencia = pt.ler(pilar, topo.pavimento_id, topo.indice)
+        sec = ocorrencia.lance(topo.pavimento_id)
         if sec is None:
             continue
-        topo = insts[k + 1]
         cob = cobrimento_do_pilar(edificio, ocorrencia)
         cobs.add(round(cob, 6))
         phi, nx, ny, phi_t, s = arranjo_de_partida(sec.b, sec.h, cob)

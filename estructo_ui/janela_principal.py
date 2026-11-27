@@ -3680,7 +3680,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             if indice >= 0:
                 janela.abas.setCurrentIndex(indice)
         if janela.exec():
-            self._configurar(SubstituirEdificio(self.projeto, alvo, janela.edificio()))
+            if janela.edificio_alterado():   # só a obra mudou: nada de passo de desfazer vazio no modelo
+                self._configurar(SubstituirEdificio(self.projeto, alvo, janela.edificio()))
             self._aplicar_obra(janela)
 
     def abrir_calculadora_viga(self) -> None:

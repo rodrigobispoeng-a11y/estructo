@@ -1355,7 +1355,7 @@ Dúvidas D-200 a D-219.
 - [ ] Q.5g B4 integração de tensões do sólido e B5 otimização topológica, para comparar e visualizar
   - [x] Q.5g1 B4: tirante do fundo pela integração das tensões do sólido, na largura toda e por faixa de linha de
     estacas (`blocos/integracao.py`, D-651), com oráculo da flexão linear à mão
-  - [ ] Q.5g2 B4 no visualizador do sólido e no quadro ao lado da treliça (B3) e do CEB-70 (B2), depois do #635
+  - [x] Q.5g2 B4 no visualizador do sólido e no quadro ao lado da treliça (B3) e do CEB-70 (B2), depois do #635
   - [ ] Q.5g3 B5 otimização topológica, só para comparar
 - [x] Q.6a Armaduras complementares (distribuição, exigência de suspensão, laterais e superior) e pressão de contato
   sob o pilar (21.2.1) (D-241)

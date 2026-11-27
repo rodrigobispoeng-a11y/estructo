@@ -80,3 +80,16 @@ def test_aba_grelha_e_placa_na_janela(dois, qtbot):
         r3 = float(t.item(k, 2).text().replace(",", "."))
         assert r3 == pytest.approx(q.colunas["R3"][k], abs=0.06)
     assert "R3: máx." in j.nota_modelos.text()
+
+
+def test_aba_armaduras_b3_b2_solido(dois, qtbot):
+    """Q.5g2: a aba «Armaduras B3, B2 e sólido» mostra as três linhas do `comparacao.quadro_armaduras` da combinação."""
+    from estructo_ui.blocos.campo_tensoes import JanelaBlocoFlexivel
+    b, c, _q = dois
+    j = JanelaBlocoFlexivel(b, c, passo=0.10)
+    qtbot.addWidget(j)
+    j.comparar_armaduras()
+    t = j.tab_armaduras
+    assert [t.item(k, 0).text().split(" —")[0] for k in range(t.rowCount())] == ["B3", "B2", "B4"]
+    b4 = j.quadro_armaduras[2]
+    assert b4.as_x is not None and t.item(2, 1).text() == f"{b4.as_x:.2f}".replace(".", ",")

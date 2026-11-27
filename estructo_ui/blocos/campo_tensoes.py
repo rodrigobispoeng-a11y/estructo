@@ -794,10 +794,33 @@ class JanelaBlocoFlexivel(QWidget):
         bm.addWidget(self.nota_modelos, 1)
         lm.addLayout(bm)
         lm.addWidget(self.tab_modelos, 1)
+        # Q.5g2: armadura inferior pelo sólido (B4, integração das tensões, D-651) ao lado do B3 e do B2
+        self.tab_armaduras = QTableWidget(0, 4)
+        self.tab_armaduras.setObjectName("tabelaArmaduras")
+        self.tab_armaduras.setHorizontalHeaderLabels(["Método", "As x (cm²)", "As y (cm²)", "Observações"])
+        self.tab_armaduras.setToolTip("B3 e B2 só com as cargas dos pilares (base da treliça); B4 do sólido da "
+                                      "combinação. Só compara: o projeto do bloco flexível é pelas seções.")
+        t = self.tab_armaduras
+        t.verticalHeader().setVisible(False)
+        t.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        t.setAlternatingRowColors(True)
+        t.setWordWrap(True)
+        t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        t.horizontalHeader().setStretchLastSection(True)
+        self.botao_armaduras = QPushButton("Comparar armaduras (B3, B2 e sólido)")
+        self.botao_armaduras.setObjectName("compararArmaduras")
+        aba_armaduras = QWidget()
+        la = QVBoxLayout(aba_armaduras)
+        ba = QHBoxLayout()
+        ba.addWidget(self.botao_armaduras)
+        ba.addStretch(1)
+        la.addLayout(ba)
+        la.addWidget(self.tab_armaduras, 1)
         abas = QTabWidget()
         abas.addTab(self.secao, "Seção do corte")
         abas.addTab(self.tab_dim, "Dimensionamento")
         abas.addTab(aba_modelos, "Grelha e placa")
+        abas.addTab(aba_armaduras, "Armaduras B3, B2 e sólido")
         abas.addTab(self.avisos, "Avisos")
         self.abas = abas
         topo = QSplitter(Qt.Orientation.Horizontal)
@@ -814,6 +837,7 @@ class JanelaBlocoFlexivel(QWidget):
 
         self.botao.clicked.connect(self.calcular)
         self.botao_modelos.clicked.connect(self.comparar_modelos)
+        self.botao_armaduras.clicked.connect(self.comparar_armaduras)
         self.combinacao.currentIndexChanged.connect(self._trocar_combinacao)
         self.grandeza_planta.currentIndexChanged.connect(self._planta)
         self.nivel_planta.currentIndexChanged.connect(self._planta)
@@ -883,6 +907,19 @@ class JanelaBlocoFlexivel(QWidget):
         partes += [f"{nome}: {m}" for nome, m in q.motivos.items()]
         partes += [f"{nome}: malha não convergiu (vale h/8)" for nome, c in q.convergencia.items() if not c.convergiu]
         self.nota_modelos.setText("; ".join(partes) + ".")
+
+    def comparar_armaduras(self) -> None:
+        """Q.5g2: B3 e B2 (base da treliça) e B4 (sólido da combinação mostrada), `comparacao.quadro_armaduras`."""
+        from estructo.fundacoes.blocos import comparacao as cmp
+        if self.resultado is None:
+            self.calcular()
+        self.quadro_armaduras = cmp.quadro_armaduras(self.bloco, self.carga, self.resultado.solido)
+        t = self.tab_armaduras
+        t.setRowCount(0)
+        for m in self.quadro_armaduras:
+            obs = "; ".join(([m.motivo] if m.motivo else []) + list(m.notas))
+            self._linha(t, [m.metodo] + ["—" if v is None else _fmt(float(v), 2) for v in (m.as_x, m.as_y)] + [obs])
+        t.resizeRowsToContents()
 
     def _planta(self) -> None:
         if self.resultado is None:

@@ -154,6 +154,14 @@ def validar_ferro(f: Ferro) -> list[str]:
         barra_de(f)
     except (ValueError, TypeError) as e:
         erros.append(f"ferro N{f.marca}: {e}")
+    else:
+        # o C arredondado ao cm não pode dar zero: a relação de ferros (4.2) não aceita barra de 0 cm (varredura do
+        # editor, 27/11/2026: um vértice levado a menos de meio centímetro do outro quebrava a tabela)
+        try:
+            if f.comprimento_cm is None and comprimento_cm(f) < 1:
+                erros.append(f"ferro N{f.marca}: ficaria sem comprimento (menos de 1 cm)")
+        except (ValueError, TypeError):
+            pass
     if not _inteiro_positivo(f.marca):
         erros.append("marca do ferro deve ser inteiro positivo")
     if not _inteiro_positivo(f.quantidade):
@@ -867,6 +875,25 @@ def formato_dos_ferros(doc) -> str:
     return ap.get("formato_ferros", ap.get("formato", ""))
 
 
+ESTRIBO_MAX_TRECHOS_COTADOS = 8        # mais trechos que isso é o círculo do estribo circular: nenhum se cota
+
+
+def _medidas_do_estribo(pts, trechos) -> list:
+    """No croqui do estribo só as duas medidas externas, como no detalhe do pilar (`pilar_detalhe`: o lado comprido
+    em cima e o curto ao longo da perna): o trecho mais longo e o mais longo que não lhe é paralelo (mais de 30°);
+    no estribo circular, nenhuma (pedido do Eng. Rodrigo, 27/11/2026: o estribo novo nasce com a descrição)."""
+    if not trechos or len(trechos) > ESTRIBO_MAX_TRECHOS_COTADOS:
+        return []
+
+    def direcao(t):
+        a, b = pts[t.indice], pts[(t.indice + 1) % len(pts)]
+        return math.atan2(b[1] - a[1], b[0] - a[0])
+    maior = max(trechos, key=lambda t: t.medida_cm)
+    a0 = direcao(maior)
+    outros = [t for t in trechos if abs(math.sin(direcao(t) - a0)) > math.sin(math.radians(30.0))]
+    return [maior] + ([max(outros, key=lambda t: t.medida_cm)] if outros else [])
+
+
 def textos_das_cotas(f: Ferro, escala: float) -> list:
     """A medida externa de cada trecho (cm inteiros, meio cm para cima, D-139) do lado de fora da forma, paralela ao
     trecho, como os croquis da prancha; os trechos do gancho no eixo não se cotam."""
@@ -878,10 +905,11 @@ def textos_das_cotas(f: Ferro, escala: float) -> list:
         return []
     cx = sum(p[0] for p in pts) / len(pts)
     cy = sum(p[1] for p in pts) / len(pts)
+    trechos = [t for t in ff.trechos(f) if not t.gancho]
+    if f.tipo == "estribo":
+        trechos = _medidas_do_estribo(pts, trechos)
     saida = []
-    for t in ff.trechos(f):
-        if t.gancho:
-            continue
+    for t in trechos:
         a, b = pts[t.indice], pts[(t.indice + 1) % len(pts)]
         ang = _angulo_legivel(_unit(a, b))
         nrm = (-math.sin(ang), math.cos(ang))
@@ -915,7 +943,14 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
             else:
                 chamada = (meio[0], meio[1] + (AFASTAMENTO_TEXTO_MM + altura) * mm)
         extra = {}
-        if len(f.pontos) >= 2 and abs(b[1] - a[1]) > abs(b[0] - a[0]):
+        cotas = textos_das_cotas(f, escala)
+        if f.tipo in ("estribo", "grampo") and len(f.pontos) >= 2:
+            # o estribo e o grampo: a chamada embaixo do croqui e da medida de baixo, centrada, sem cruzar as pernas
+            # nem os ganchos (como no detalhe do pilar)
+            xs, ys = [p[0] for p in f.pontos], [p[1] for p in f.pontos]
+            base = min([min(ys)] + [float(t.pontos[0][1]) for t in cotas])
+            chamada = ((min(xs) + max(xs)) / 2, base - (AFASTAMENTO_TEXTO_MM + altura) * mm)
+        elif len(f.pontos) >= 2 and abs(b[1] - a[1]) > abs(b[0] - a[0]):
             # trecho mais longo em pé (barra do pilar): a chamada ao longo dele, lendo de baixo para cima, do lado
             # esquerdo, como a do detalhe (pedido do Eng. Rodrigo, 24/11/2026: «o quebrar ferro está mudando a
             # orientação do texto»)
@@ -925,7 +960,7 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
         kw = {"cotas_trechos": False, "chamada": chamada, "chamada_uma_linha": True}
         kw.update(extra)
         rep = representacao(dataclasses.replace(f, **kw), escala, FORMATO_ESCRITORIO)
-        return Representacao(rep.eixo, rep.faixa, textos_das_cotas(f, escala) + [t for t in rep.textos])
+        return Representacao(rep.eixo, rep.faixa, cotas + [t for t in rep.textos])
     mm = escala / 1000.0
     familia = formato == FORMATO_FAMILIA
     # formato da família: cantos vivos, como o croqui do app (D-157 c, aprovada em 13/11/2026); o comprimento não muda

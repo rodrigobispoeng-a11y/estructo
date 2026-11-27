@@ -100,3 +100,28 @@ def test_janela_abre_o_3d_e_a_planta_e_a_lista_mostra_as_miniaturas(qtbot, tmp_p
     qtbot.waitUntil(lambda: (pasta / f"pavimento-{e.id}-{pav.id}.png").is_file(), timeout=20000)
     assert (pasta / f"edificio-{e.id}.png").is_file()
     j.close()
+
+
+def test_miniatura_espera_o_menu_aberto_fechar(qtbot):
+    """O desenho da planta abre uma janela fora da tela: com menu aberto ele espera, e o menu continua aberto."""
+    from PySide6.QtWidgets import QApplication, QMenu
+
+    from estructo_ui.janela_principal import JanelaPrincipal
+    p, e = _modelo()
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.show()
+    j.definir_projeto(p)
+    menu = QMenu(j)
+    menu.addAction("x")
+    menu.popup(j.mapToGlobal(j.rect().center()))
+    qtbot.waitUntil(lambda: menu.isVisible())
+    pav = e.pavimentos[0]
+    j.pedir_miniatura(("pavimento", e.id, pav.id))
+    qtbot.wait(800)
+    assert QApplication.activePopupWidget() is menu
+    assert j.miniaturas_modelo().obter_imagem(mm.chave_pavimento(e.id, pav.id)) is None
+    menu.close()
+    qtbot.waitUntil(lambda: j.miniaturas_modelo().obter_imagem(mm.chave_pavimento(e.id, pav.id)) is not None,
+                    timeout=20000)
+    j.close()

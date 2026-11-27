@@ -126,6 +126,10 @@ class TelaInicialMixin:
         from estructo_ui.principal import miniaturas_modelo as mm
         if not getattr(self, "_miniaturas_pedidas", None):
             return
+        from estructo_ui.mcp_sessao import interface_ocupada
+        if interface_ocupada():           # o desenho abre uma janela fora da tela e fecharia o menu ou o gesto aberto
+            QTimer.singleShot(500, self._desenhar_miniatura_pedida)
+            return
         origem = self._miniaturas_pedidas.pop(0)
         e = next((x for x in (self.projeto.edificios if self.projeto else []) if x.id == origem[1]), None)
         img = None

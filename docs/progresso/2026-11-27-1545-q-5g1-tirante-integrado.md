@@ -1,4 +1,4 @@
-# 27/11/2026 — Q.3e fechado e Q.5g1: tirante pela integração das tensões do sólido
+## 27/11/2026 — Q.3e fechado e Q.5g1: tirante pela integração das tensões do sólido
 
 ## O que mudou
 - Q.3e marcado: o sólido próprio já tem patch, viga de Timoshenko, Bavaresco e estacas como molas (#556).

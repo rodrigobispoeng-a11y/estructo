@@ -130,6 +130,11 @@ TESTES_SERIAIS = {
     # 20/11/2026 (PR #545): com -n 3 no Windows, o selectRow da tabela de pilares não chegou à seleção da janela em
     # duas rodadas seguidas (passa num processo só e no Linux); o PR não mexe na tela
     "tests/test_tabelas_painel.py::test_selecao_cruzada_com_a_arvore_e_o_painel",
+    # 27/11/2026 (CI no Linux em partes): segfault em TextoCad.paint no fim de test_arrasto_do_grip_mostra_a_cota_auxiliar
+    # e de test_valor_digitado_na_ponta_da_faixa_de_estribos quando rodam depois de certa sequência de testes no mesmo
+    # processo (reproduzido no Linux, -n 2 e num processo só; sozinhos passam). Defeito de vida dos itens da prévia,
+    # em aberto no editor de armaduras; até a correção o arquivo roda num processo próprio.
+    "tests/test_editor_capturas_ordem_25_11.py",
 }
 
 

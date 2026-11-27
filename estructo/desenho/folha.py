@@ -327,6 +327,11 @@ def inserir_vista(edificio, folha_id: str, documento_id: str, escala: int | None
     doc = next((d for d in edificio.documentos if d.id == documento_id), None)
     if folha is None or doc is None:
         raise cm.ComandoRecusado("folha ou documento que não existe")
+    # pedido do Eng. Rodrigo (26/11/2026 22h16 Cuiabá): o mesmo desenho não entra duas vezes nas folhas
+    ja = next((v for v in edificio.vistas_folha if v.documento_id == documento_id), None)
+    if ja is not None:
+        onde = next((f.titulo for f in edificio.folhas if f.id == ja.folha_id), "outra folha")
+        raise cm.ComandoRecusado(f"{doc.nome} já está na folha {onde}")
     escala = int(escala or doc.escala)
     origem = _referencia(doc)
     if posicao is None:

@@ -335,6 +335,10 @@ class Edificio:
         ordenados = sorted(self.pavimentos, key=lambda p: p.cota)
         for anterior, atual in zip(ordenados, ordenados[1:]):
             atual.cota = round(anterior.cota + anterior.altura * max(anterior.repeticoes, 1), 9)
+        from estructo.modelo import pilar_inclinado          # D-576: o corte do inclinado depende das cotas
+        for p in getattr(self, "pilares", []):
+            if getattr(p, "inclinado", False):
+                pilar_inclinado.atualizar(self, p)
 
 
 # --- nomes e ordem dos pavimentos (pedido do Eng. Rodrigo, 09/11/2026) -------------------------

@@ -14,7 +14,9 @@ Oráculo à mão (caso padrão da plissada, h da placa = 8 cm, c = 2,5 cm, b = 1
   31 − 10 = 21 (cabe: 22,8 cm até o estribo de baixo, conta em test_armadura_3d_escada); gancho 2,27 → 3;
   C = 3 + 123 + 21 = 147;
 - distribuição do degrau: máx(1, ⌊110/20⌋) = 5 por degrau, 40 barras de 25 (30 − 5);
-- viga: 2 barras em cada posição (1 + ⌈(20 − 5)/15⌉ = 2), porta-estribos 2.
+- viga: 2 barras em cada posição (1 + ⌈(20 − 5)/15⌉ = 2), porta-estribos 2; a principal (inferior) com a conta da
+  D-575 (pedido do Eng. Rodrigo de 27/11/2026, «a viga deve ter a armadura completa»): As = 2,3586 + ΔAsl 0,0885 =
+  2,4471 cm² → 5 Ø8 (conta à mão em test_escada_viga_d575); a pele e torção, 1 Ø8 por face.
 """
 from __future__ import annotations
 
@@ -46,7 +48,8 @@ def test_espinha_a_mao():
     assert (ng.grupos, ng.quantidade, ng.comprimento_cm) == (8, 24, 116)
     ds = _p(arm, "degrau distribuição")
     assert (ds.grupos, ds.quantidade, ds.comprimento_cm) == (8, 40, 25)
-    assert _p(arm, "viga inferior").quantidade == 2 and _p(arm, "viga porta-estribo").quantidade == 2
+    assert _p(arm, "viga inferior").quantidade == 5 and _p(arm, "viga porta-estribo").quantidade == 2
+    assert (_p(arm, "viga pele").quantidade, _p(arm, "viga pele").bitola) == (2, 8.0)
     assert [p.marca for p in arm.pecas] == list(range(1, len(arm.pecas) + 1))
 
 
@@ -62,6 +65,8 @@ def test_viga_igual_a_lisa_com_o_topo_deslocado():
     da lisa com h = h_v e b = b_v."""
     esc, ap, par, c = _caso("Espinha de peixe", degraus_com_espelho=True)
     arm = el.armar(esc, c, par, ap, 25.0)
+    # a mesma bitola da principal (a da D-575 pode subir: 4 Ø10 aqui)
+    par = dataclasses.replace(par, bitola_principal=_p(arm, "viga inferior").bitola)
     lisa = el.armar(dataclasses.replace(esc, tipo="Lisa", espessura=0.40, largura=0.20), c, par, ap, 25.0)
     # os ganchos das pontas ficam no concreto da viga (23/11, «essa dobra para baixo está errada»): só o miolo é o da lisa
     assert _p(arm, "viga inferior").pontos[1:-1] == lisa.peca("inferior").pontos[1:-1]

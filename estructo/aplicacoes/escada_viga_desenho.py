@@ -110,7 +110,11 @@ def corte_aa(d, arm, apoios) -> None:
                                                  (s_k[k], T)], fechada=True)
     # barras da viga inteiras
     for p in arm.pecas:
-        if p.familia.startswith("viga"):
+        if p.familia == "viga pele":                      # D-575: uma linha por altura (as duas faces se cobrem)
+            with f.no_conjunto(f"N{p.marca}"):
+                for linha in g["pele"]["linhas"]:
+                    f.prim(ed.N_FERRO, "Polilinha", [tuple(q) for q in linha])
+        elif p.familia.startswith("viga"):
             with f.no_conjunto(f"N{p.marca}"):            # o ferro como conjunto (23/11/2026)
                 f.prim(ed.N_FERRO, "Polilinha", [tuple(q) for q in p.pontos])
     # negativas dos degraus cortadas e a distribuição embaixo delas
@@ -144,7 +148,8 @@ def corte_aa(d, arm, apoios) -> None:
                 d._faixa_patamar(k1, k2, (0.0, -1.0), rot)
     # barras da viga fora (D = 18 t na vertical, como a lisa)
     Dv = 18.0 * t
-    desl = {"viga chegada": -2, "viga inferior": -1, "viga porta-estribo": 1, "viga negativa": 2, "viga reforço": 2}
+    desl = {"viga chegada": -2, "viga inferior": -1, "viga porta-estribo": 1, "viga negativa": 2, "viga reforço": 2,
+            "viga pele": -3}
     for p in arm.pecas:
         if p.familia in desl:
             d._barra_fora(p, [(x, z + desl[p.familia] * Dv) for x, z in p.pontos], None,
@@ -179,6 +184,14 @@ def corte_bb(d, arm) -> list:
         with f.no_conjunto(f"N{p_.marca}"):
             for j in range(p_.quantidade):
                 d._ponto(ye0 + r + (ye1 - ye0 - 2 * r) * j / max(1, p_.quantidade - 1), z, p_.bitola)
+    # D-575: pele e torção nas faces laterais, encostadas no estribo, nas alturas do cálculo (na perpendicular à rampa)
+    pl = P.get("viga pele")
+    if pl is not None:
+        r = est.bitola / 1000 + pl.bitola / 2000
+        with f.no_conjunto(f"N{pl.marca}"):
+            for prof in g["pele"]["profs"]:
+                for y in (ye0 + r, ye1 - r):
+                    d._ponto(y, zt - prof * g["u"], pl.bitola)
     # a negativa do degrau inteira e a distribuição cortada embaixo dela
     pts_ng = [(-y, zz) for y, zz in ng.pontos]
     with f.no_conjunto(f"N{ng.marca}"):

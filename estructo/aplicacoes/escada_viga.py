@@ -25,6 +25,7 @@ import math
 from dataclasses import dataclass, field
 
 from estructo.aplicacoes import escada_lisa as el
+from estructo.aplicacoes import escada_viga_calculo as cv
 from estructo.aplicacoes.escada_plissada import PosicaoPlissada, _comp_estribo
 from estructo.modelo import escadas as es
 
@@ -65,6 +66,11 @@ def armar(escada, cobrimento: float, par: el.ParametrosEscada, apoios, fck: floa
     if bv - 2 * c <= 0 or hv - 2 * c <= 0 or placa - 2 * c <= 0:
         raise el.ForaDoArranjo(f"{escada.nome}: viga ou degrau menor que dois cobrimentos")
     delta = es.topo_da_viga_no_pe(escada, 0.0)
+    # D-575 (pedido do Eng. Rodrigo de 27/11/2026, «a viga deve ter a armadura completa»): a viga dimensionada com o
+    # motor das vigas; a armadura da rotina fica como mínimo e cresce até a calculada
+    calc, n_inf, n_pe = _dimensionar(escada, apoios, c, fck, par)
+    if calc is not None:
+        par = calc["par"]
     pseudo = dataclasses.replace(escada, tipo="Lisa", espessura=hv, largura=bv)
     viga = el._armar_com_apoios(pseudo, c, par, tuple(apoios), fck, delta)
     r = viga.rotina
@@ -102,12 +108,15 @@ def armar(escada, cobrimento: float, par: el.ParametrosEscada, apoios, fck: floa
     for pc in viga.pecas:
         if pc.familia == "distribuicao":
             continue
+        q_pc = max(pc.quantidade, n_inf) if pc.familia == "inferior" else pc.quantidade
         nova({"chegada": "viga chegada", "inferior": "viga inferior", "negativa": "viga negativa",
-              "reforco": "viga reforço"}[pc.familia], pc.bitola, 0.0, pc.quantidade, pc.comprimento_cm, pc.pontos)
+              "reforco": "viga reforço"}[pc.familia], pc.bitola, 0.0, q_pc, pc.comprimento_cm, pc.pontos)
         if pc.familia == "inferior":
-            nova("viga porta-estribo", par.bitola_porta_estribo, 0.0, 2, _trechos_cm(pe_pts), pe_pts)
+            nova("viga porta-estribo", par.bitola_porta_estribo, 0.0, n_pe, _trechos_cm(pe_pts), pe_pts)
     # estribos da viga
     fe, se = par.bitola_estribo, par.espacamento_estribo
+    if calc is not None:                               # D-575: o espaçamento calculado (cortante + torção), se menor
+        se = min(se, calc["res"].estribos.s / 100.0)
     ae, be = (bv - 2 * c) * 100.0, (hv - 2 * c) * 100.0
     q_est = el._qtd_rotina(L * u - 2 * c, se)
     ret = [(0.0, 0.0), (bv - 2 * c, 0.0), (bv - 2 * c, hv - 2 * c), (0.0, hv - 2 * c)]
@@ -187,7 +196,84 @@ def armar(escada, cobrimento: float, par: el.ParametrosEscada, apoios, fck: floa
     arm.geo["estribos"] = trechos
     k_est = next(k for k, p_ in enumerate(arm.pecas) if p_.familia == "estribo viga")
     arm.pecas[k_est] = dataclasses.replace(arm.pecas[k_est], quantidade=sum(len(t_["posicoes"]) for t_ in trechos))
+    arm.geo["calculo"] = calc["res"] if calc is not None else None
+    if calc is not None:
+        _pele(arm, calc["res"], par, pe_pts[1:-1], a)
     return arm
+
+
+def _cabe(n: int, phi_mm: float, bv: float, c: float, ft_mm: float) -> bool:
+    """n barras de ø phi numa camada da viga de largura bv: espaçamento livre horizontal ≥ máx(2 cm; ø; 1,2·dmáx)
+    (NBR 6118:2023, 18.3.2.2), dmáx = 19 mm (brita 1, HIPÓTESE da D-575)."""
+    phi, ah = phi_mm / 1000.0, max(0.02, phi_mm / 1000.0, 1.2 * 0.019)
+    return n * phi + (n - 1) * ah <= bv - 2 * c - 2 * ft_mm / 1000.0 + 1e-9
+
+
+BITOLAS = (6.3, 8.0, 10.0, 12.5, 16.0, 20.0, 25.0)
+
+
+def _dimensionar(escada, apoios, c: float, fck: float, par):
+    """D-575: a viga pelo motor das vigas; devolve ({"res", "par"}, n da principal, n dos porta-estribos), com a
+    bitola da principal subindo só se as barras não cabem numa camada; (None, 0, 2) se o esquema não fecha."""
+    from estructo.vigas import flexao as vf
+    from estructo.vigas import parametros as pm
+    try:
+        res = cv.dimensionar(escada, apoios, c, fck, par.bitola_estribo, par.bitola_principal)
+    except vf.ErroEntrada:
+        return None, 0, 2
+    bv = float(escada.viga_b)
+    phi = par.bitola_principal
+    maiores = [x for x in BITOLAS if x > phi]
+    n = cv.barras(res.as_inferior, phi)
+    while not _cabe(n, phi, bv, c, par.bitola_estribo) and maiores:
+        phi = maiores.pop(0)
+        n = cv.barras(res.as_inferior, phi)
+    n_pe = cv.barras(res.as_superior, par.bitola_porta_estribo)
+    return {"res": res, "par": dataclasses.replace(par, bitola_principal=phi)}, n, n_pe
+
+
+def _paralela(pts, dist: float) -> list:
+    """A polilinha (s, z), s crescente, deslocada `dist` para baixo na normal de cada trecho; as pontas na mesma
+    vertical das originais."""
+    linhas = []
+    for (x0, z0), (x1, z1) in zip(pts, pts[1:]):
+        ln = math.hypot(x1 - x0, z1 - z0)
+        nx, nz = (z1 - z0) / ln, -(x1 - x0) / ln
+        linhas.append(((x0 + nx * dist, z0 + nz * dist), ((x1 - x0) / ln, (z1 - z0) / ln)))
+
+    def em_x(linha, x):
+        (px, pz), (dx, dz) = linha
+        return (x, pz + (x - px) * dz / dx)
+
+    saida = [em_x(linhas[0], pts[0][0])]
+    for (p0, d0), (p1, d1) in zip(linhas, linhas[1:]):
+        den = d0[0] * d1[1] - d0[1] * d1[0]
+        if abs(den) < 1e-12:
+            continue
+        t = ((p1[0] - p0[0]) * d1[1] - (p1[1] - p0[1]) * d1[0]) / den
+        saida.append((p0[0] + d0[0] * t, p0[1] + d0[1] * t))
+    saida.append(em_x(linhas[-1], pts[-1][0]))
+    return saida
+
+
+def _pele(arm, res, par, linha_topo, a: float) -> None:
+    """D-575: barras nas duas faces laterais da viga, a maior área entre a pele (17.3.5.2.3, h > 60 cm) e o ΔAsl da
+    torção na face (17.5.1.6 b), distribuídas como nas vigas (`vigas.detalhamento.armar_pele`, s ≤ 20 cm, entre c + 2
+    e h − c − 2 cm), retas ao longo da viga (a linha dos porta-estribos deslocada), sem ganchos, de ponta a ponta. No
+    3D ficam encostadas no estribo e as famílias da viga entram uma vaga (`colocacao.barras_escada_viga`)."""
+    from estructo.vigas import detalhamento as vdet
+    area = res.as_lateral
+    if area <= 0.0:
+        return
+    g = arm.geo
+    bv, hv, c = g["bv"], g["hv"], arm.cobrimento
+    fp = par.bitola_pele
+    pele = vdet.armar_pele(area, fp, bv * 100, c * 100, par.bitola_estribo, c * 100 + 2.0, hv * 100 - c * 100 - 2.0)
+    profs = sorted({round(b_.prof / 100.0, 6) for b_ in pele.barras})
+    linhas = [tuple((round(x, 6), round(z, 6)) for x, z in _paralela(linha_topo, prof - a)) for prof in profs]
+    g["pele"] = {"linhas": linhas, "profs": profs, "n_face": pele.n_face, "area_face": area}
+    arm.pecas.append(PosicaoPlissada(len(arm.pecas) + 1, "viga pele", fp, 0.0, 2 * len(profs),
+                                     max(_trechos_cm(x) for x in linhas), linhas[0], 1))
 
 
 def _dentro(p, pol, tol: float = 1e-7) -> bool:

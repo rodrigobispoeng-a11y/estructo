@@ -2209,9 +2209,21 @@ def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
     barras, contatos = [], set()
     pernas_est: list = []                              # pernas dos estribos da viga: (ø, y, (s, z) base, (s, z) topo)
     # viga: as famílias da lisa na largura da viga
-    longas = [p for p in arm.pecas if p.familia.startswith("viga")]
+    longas = [p for p in arm.pecas if p.familia.startswith("viga") and p.familia != "viga pele"]
     familias = [(p.marca, float(p.bitola) / 1000.0, p.quantidade) for p in longas]
-    ys = _ys_familias(familias, bv, c)
+    pl = P.get("viga pele")
+    fp = float(pl.bitola) / 1000.0 if pl is not None else 0.0
+    # D-575: com barras laterais (pele e torção) encostadas no estribo, as famílias da viga entram uma vaga
+    c_fam = c + fp + FOLGA_FAMILIAS_ESCADA if pl is not None else c
+    ys = _ys_familias(familias, bv, c_fam)
+    # as barras a mais de uma família (D-575: a principal calculada passa das 2 da rotina) ficam entre os cantos de
+    # todas as famílias, igualmente espaçadas
+    if any(q > 2 for _m, _f, q in familias) and len(familias) > 1:
+        esq = max(ys[m][0] for m, _f, _q in familias)
+        dir_ = min(ys[m][-1] for m, _f, _q in familias)
+        for m, _f, q in familias:
+            if q > 2:
+                ys[m] = [ys[m][0]] + [esq + (dir_ - esq) * i / (q - 1) for i in range(1, q - 1)] + [ys[m][-1]]
     por_posicao: dict = {}
     for p in longas:
         pts_v = [q for k, q in enumerate(p.pontos) if k == 0 or math.dist(q, p.pontos[k - 1]) > 1e-9]
@@ -2222,10 +2234,30 @@ def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
                                      uso="longitudinal", papel="longitudinal", cobrimento_aceito=COBRIMENTO_ACEITO_LAJE,
                                      sem_c2=True))
             por_posicao.setdefault((p.marca, j), []).append(bid)
+    # famílias vizinhas encostadas (a vaga ao lado, (ø + ø_ant)/2 + folga): em contato
     marcas = [p.marca for p in longas]
+    phis = {p.marca: float(p.bitola) / 1000.0 for p in longas}
     for m0, m1 in zip(marcas, marcas[1:]):
-        for j in range(1, len(ys[m0]) + 1):
-            contatos |= {frozenset((a, b_)) for a in por_posicao.get((m0, j), ()) for b_ in por_posicao.get((m1, j), ())}
+        lim = (phis[m0] + phis[m1]) / 2.0 + FOLGA_FAMILIAS_ESCADA + 1e-6
+        for j0, y0 in enumerate(ys[m0], start=1):
+            for j1, y1 in enumerate(ys[m1], start=1):
+                if abs(y0 - y1) <= lim:
+                    contatos |= {frozenset((a, b_)) for a in por_posicao.get((m0, j0), ())
+                                 for b_ in por_posicao.get((m1, j1), ())}
+    # pele e torção nas faces laterais (D-575): retas na linha de `geo["pele"]`, encostadas por dentro dos estribos
+    if pl is not None:
+        j = 0
+        for y in (yv0 + c + fp / 2.0, yv1 - c - fp / 2.0):
+            for linha in g["pele"]["linhas"]:
+                j += 1
+                bid = f"N{pl.marca}#{j}"
+                barras.append(b3.Barra3D(bid, tuple((s_, y, z) for s_, z in linha), bitola=float(pl.bitola),
+                                         aco="50A", marca=pl.marca, elemento=arm.nome, uso="longitudinal",
+                                         papel="longitudinal", cobrimento_aceito=COBRIMENTO_ACEITO_LAJE, sem_c2=True))
+                # na vaga vizinha das barras de fora das famílias: em contato, como as famílias entre si
+                for (m, jj), ids_ in por_posicao.items():
+                    if abs(ys[m][jj - 1] + yv0 - y) <= (fp + phis[m]) / 2.0 + FOLGA_FAMILIAS_ESCADA + 1e-6:
+                        contatos |= {frozenset((bid, x)) for x in ids_}
     ids_viga = [x.id for x in barras]
     # estribos da viga, perpendiculares ao eixo inclinado, por fora das barras (D-554 item 10)
     est = P.get("estribo viga")

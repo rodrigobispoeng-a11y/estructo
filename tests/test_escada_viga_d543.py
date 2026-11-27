@@ -2,15 +2,22 @@
 
 Oráculo à mão (caso padrão da plissada, h da placa = 8 cm, c = 2,5 cm, b = 115, p = 30, e = 17,5, 9 espelhos, viga
 20 × 40, patamares com viga nas duas pontas):
-- estribo da viga 15 × 35: 2(15 + 35) + 2·máx(5; 0,315) = 110 → C = 110; ℓ = 240 · √(1 + (17,5/30)²) = 277,85 cm;
-  q = 1 + ⌈(277,85 − 5)/15⌉ = 1 + ⌈18,19⌉ = 20;
+- estribo da viga 15 × 35: 2(15 + 35) + 2·máx(5; 0,315) = 110 → C = 110; em toda a viga (Eng. Rodrigo, 26/11/2026,
+  D-575; antes só no lance, 20): 9 no patamar de baixo, 21 no lance e 4 no de cima = 34 (contas dos trechos em
+  test_armadura_3d_escada.test_espinha_a_mao);
 - negativa do degrau, espinha: 3 + (115 − 5) + 3 = 116 (ganchos 8 − 5 = 3); 1 + ⌈(30 − 5)/15⌉ = 3 por degrau, 8 degraus:
   8x3 (24 barras);
-- negativa do degrau, balanço à esquerda: da ponta livre (−55) à face de trás da viga − c (57,5 + 20 − 2,5 = 75): 130;
-  ℓb ø8, fck 25 (NBR 6118:2023, 9.4.2.4): fctd = 0,21·25^(2/3)/1,4 = 1,282 MPa, fbd = 2,25·1,282 = 2,885 MPa,
-  ℓb = 0,8/4 · 434,8/2,885 = 30,1 → 31 cm; perna = 31 − (20 − 2,5) = 13,5 → 14; C = 3 + 130 + 14 = 147;
+- negativa do degrau, balanço à esquerda (D-554 item 12, Eng. Rodrigo 27/11/2026: entra na viga por baixo das barras
+  de cima, por dentro do estribo, e desce a perna no meio da viga; antes ia à face de trás − c, 75): da ponta livre
+  (−55) ao meio da viga (57,5 + 10 = 67,5): 122,5 → 123; ℓb ø8, fck 25 (NBR 6118:2023, 9.4.2.4): fctd =
+  0,21·25^(2/3)/1,4 = 1,282 MPa, fbd = 2,25·1,282 = 2,885 MPa, ℓb = 0,8/4 · 434,8/2,885 = 30,1 → 31 cm; perna =
+  31 − 10 = 21 (cabe: 22,8 cm até o estribo de baixo, conta em test_armadura_3d_escada); gancho 2,27 → 3;
+  C = 3 + 123 + 21 = 147;
 - distribuição do degrau: máx(1, ⌊110/20⌋) = 5 por degrau, 40 barras de 25 (30 − 5);
-- viga: 2 barras em cada posição (1 + ⌈(20 − 5)/15⌉ = 2), porta-estribos 2.
+- viga: 2 barras em cada posição (1 + ⌈(20 − 5)/15⌉ = 2), porta-estribos 2; a principal (inferior) com a conta da
+  D-575 (pedido do Eng. Rodrigo de 27/11/2026, «a viga deve ter a armadura completa»): As = 2,3586 + ΔAsl 0,0885 =
+  2,4471 cm²; «bitola maior» (27/11) até ø10: 2 Ø10 = 1,571 não basta → 4 Ø10 = 3,142, cabe numa camada (conta à mão
+  em test_escada_viga_d575); a pele e torção, 1 Ø8 por face.
 """
 from __future__ import annotations
 
@@ -37,12 +44,13 @@ def test_espinha_a_mao():
     esc, ap, par, c = _caso("Espinha de peixe")
     arm = el.armar(esc, c, par, ap, 25.0)
     est = _p(arm, "estribo viga")
-    assert (est.quantidade, est.comprimento_cm, est.bitola) == (20, 110, 6.3)
+    assert (est.quantidade, est.comprimento_cm, est.bitola) == (34, 110, 6.3)
     ng = _p(arm, "degrau negativa")
     assert (ng.grupos, ng.quantidade, ng.comprimento_cm) == (8, 24, 116)
     ds = _p(arm, "degrau distribuição")
     assert (ds.grupos, ds.quantidade, ds.comprimento_cm) == (8, 40, 25)
-    assert _p(arm, "viga inferior").quantidade == 2 and _p(arm, "viga porta-estribo").quantidade == 2
+    assert (_p(arm, "viga inferior").quantidade, _p(arm, "viga inferior").bitola) == (4, 10.0) and _p(arm, "viga porta-estribo").quantidade == 2
+    assert (_p(arm, "viga pele").quantidade, _p(arm, "viga pele").bitola) == (2, 8.0)
     assert [p.marca for p in arm.pecas] == list(range(1, len(arm.pecas) + 1))
 
 
@@ -50,7 +58,7 @@ def test_balanco_a_mao():
     esc, ap, par, c = _caso("Balanço")
     ng = _p(el.armar(esc, c, par, ap, 25.0), "degrau negativa")
     assert ng.comprimento_cm == 147
-    assert [round(x * 100, 1) for x, _z in ng.pontos] == [-55.0, -55.0, 75.0, 75.0]
+    assert [round(x * 100, 1) for x, _z in ng.pontos] == [-55.0, -55.0, 67.5, 67.5]
 
 
 def test_viga_igual_a_lisa_com_o_topo_deslocado():
@@ -58,6 +66,8 @@ def test_viga_igual_a_lisa_com_o_topo_deslocado():
     da lisa com h = h_v e b = b_v."""
     esc, ap, par, c = _caso("Espinha de peixe", degraus_com_espelho=True)
     arm = el.armar(esc, c, par, ap, 25.0)
+    # a mesma bitola da principal (a da D-575 pode subir: 4 Ø10 aqui)
+    par = dataclasses.replace(par, bitola_principal=_p(arm, "viga inferior").bitola)
     lisa = el.armar(dataclasses.replace(esc, tipo="Lisa", espessura=0.40, largura=0.20), c, par, ap, 25.0)
     # os ganchos das pontas ficam no concreto da viga (23/11, «essa dobra para baixo está errada»): só o miolo é o da lisa
     assert _p(arm, "viga inferior").pontos[1:-1] == lisa.peca("inferior").pontos[1:-1]
@@ -103,12 +113,13 @@ def test_sem_apoios_fica_fora_do_arranjo():
 def test_balanco_viga_sob_o_1o_degrau_principal_no_fundo_da_viga():
     """D-554 item 15 (Eng. Rodrigo, 24/11/2026: «pode fazer»): no balanço com viga sob o 1º degrau o fundo da viga
     inclinada já passa acima de yb na ponta, então a principal começa na linha do fundo. À mão: tg α = 17,5/30,
-    1/cos α = √(1 + tg²) = 1,157705, δ = e + d = 0,175, h_v = 0,40, a = 0,025 + 0,004 = 0,029; xa = s0 da viga + a =
-    (0,12 − 0,20) + 0,029 = −0,051; yI(xa) = −0,051·tg + 0,175 − 0,371·1,157705 = −0,284259; o gancho do pé sobe
-    h_v − 2c = 0,35 até o concreto. Sem ponto repetido, e o trecho reto na linha do fundo até xb = 2,681."""
+    1/cos α = √(1 + tg²) = 1,157705, δ = e + d = 0,175, h_v = 0,40; a principal é Ø10 (D-575, «bitola maior»: As =
+    1,495 cm² → 2 Ø10), a = 0,025 + 0,005 = 0,030; xa = s0 da viga + a = (0,12 − 0,20) + 0,030 = −0,050; yI(xa) =
+    −0,050·tg + 0,175 − 0,370·1,157705 = −0,282518; o gancho do pé sobe h_v − 2c = 0,35 até o concreto. Sem ponto
+    repetido, e o trecho reto na linha do fundo até xb = 2,71 − 0,030 = 2,680."""
     esc, ap, par, c = _caso("Balanço", {"ai": 2, "as": 2})
     p = _p(el.armar(esc, c, par, ap, 25.0), "viga inferior").pontos
-    assert p[1] == pytest.approx((-0.051, -0.284259), abs=1e-6)
-    assert p[2][0] == pytest.approx(2.681) and p[2][1] == pytest.approx(2.681 * 17.5 / 30 + 0.175 - 0.371 * 1.157705,
+    assert p[1] == pytest.approx((-0.050, -0.282518), abs=1e-6)
+    assert p[2][0] == pytest.approx(2.680) and p[2][1] == pytest.approx(2.680 * 17.5 / 30 + 0.175 - 0.370 * 1.157705,
                                                                            abs=2e-6)
-    assert len(set(p)) == len(p) and p[0][0] == pytest.approx(-0.051) and p[0][1] > p[1][1]
+    assert len(set(p)) == len(p) and p[0][0] == pytest.approx(-0.050) and p[0][1] > p[1][1]

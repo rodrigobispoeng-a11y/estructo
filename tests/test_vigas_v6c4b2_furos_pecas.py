@@ -6,9 +6,11 @@ com centro em s = 1,5 m e topo a 17,5 cm do topo; banzos hs = hi = 17,5 cm), cuj
 de 17,5 cm.
 
 Oráculo à mão das peças:
-- barras de baixo φ8 (A1 = 0,5027 cm²): n = ⌈2,343/0,5027⌉ = 5; boa aderência (17,5 cm do fundo, ≤ 30 cm, 9.3.1);
-  fctd = 0,21·25^(2/3)/1,4 = 1,2825 MPa, fbd = 2,25·1,2825 = 2,8856 MPa (9.3.2.1), ℓb = 8/4·434,78/2,8856 = 301,3 mm;
-  ℓb,nec = 30,13·2,343/(5·0,5027) = 28,09 cm ≥ ℓb,mín = máx(9,04; 8; 10) → 29 cm de cada lado; C = 30 + 2·29 = 88;
+- barras de baixo: com φ8 (A1 = 0,5027 cm²) seriam ⌈2,343/0,5027⌉ = 5 numa camada, mais que 4, então a bitola sobe
+  (D-554 item 20, Eng. Rodrigo, 27/11/2026: «aumente a bitola nesse caso»; antes 5 φ8, C = 88): φ10 (A1 = 0,7854),
+  n = ⌈2,343/0,7854⌉ = ⌈2,983⌉ = 3; boa aderência (17,5 cm do fundo, ≤ 30 cm, 9.3.1); fctd = 0,21·25^(2/3)/1,4 =
+  1,2825 MPa, fbd = 2,25·1,2825 = 2,8856 MPa (9.3.2.1), ℓb = 10/4·434,78/2,8856 = 376,7 mm; ℓb,nec =
+  37,67·2,343/(3·0,7854) = 37,46 cm ≥ ℓb,mín = máx(11,3; 10; 10) → 38 cm de cada lado; C = 30 + 2·38 = 106;
 - barras de cima φ8: 2 (banzo comprimido, construtivas); a 32,5 cm do fundo, má aderência (> 30 cm, 9.3.1):
   ℓb = 30,13/0,7 = 43,04 cm, As,calc = As,ef → 44 cm de cada lado; C = 30 + 88 = 118;
 - estribos dos banzos φ5 (A1 = 0,19635): n = máx(⌊30/15⌋ + 1 = 3; ⌈2,118·0,30/0,3927⌉ = 2) = 3 em cada banzo,
@@ -47,7 +49,7 @@ def test_barras_acima_e_abaixo_do_furo(caso):
     _res, arm = caso
     (f,) = arm.furos
     inf, sup = f.peca("inf", "barra"), f.peca("sup", "barra")
-    assert (inf.qtd, inf.phi, inf.ancoragem, inf.comprimento) == (5, 8.0, 29, 88)
+    assert (inf.qtd, inf.phi, inf.ancoragem, inf.comprimento) == (3, 10.0, 38, 106)
     assert (sup.qtd, sup.phi, sup.ancoragem, sup.comprimento) == (2, 8.0, 44, 118)
 
 

@@ -886,7 +886,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     reconciliação; as N2 em cima do gabarito, com os ganchos para baixo (D-354)
   - [ ] P.6g4 Plissada, espinha de peixe e balanço, quando houver referência
   - [ ] P.6g5 [validação] Comparação com a prancha do escritório nas tolerâncias da D-149
-- [ ] P.6h (pedido de 13/11/2026 12h00) Cortina de estacas como elemento novo, com o motor `murocalc/cortina` do
+- [x] P.6h (pedido de 13/11/2026 12h00) Cortina de estacas como elemento novo, com o motor `murocalc/cortina` do
   MuroCalc (só leitura); nível do topo e da escavação vinculados aos pavimentos pelo `NivelVinculado` do P.6c7d
   - [x] P.6h1 Domínio e lançamento: linha como o muro; tipologia espaçada, justaposta ou secante; diâmetro;
     espaçamento; nível do topo e nível da escavação por `NivelVinculado`; integrado ao pórtico sim/não; empuxo pelo
@@ -900,7 +900,14 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     detalhe típico paramétrico na biblioteca do escritório (`desenho.tipico_parametrico`, `tools/tipico_de_dxf.py`),
     campos e tabela de trechos pela cortina (`aplicacoes.cortina_tipicos`); folha de continuação A0 quando o desenho
     não cabe; D-601
-  - [ ] P.6h4 [validação] Comparação com o MuroCalc
+  - [x] P.6h4 [validação] Comparação com o MuroCalc: 6 casos (espaçada, justaposta, Coulomb, coesão, NA, dois trechos)
+    iguais ao app em 91 de 91 valores (`tests/test_cortina_p6h4.py`, `tools/comparar_cortina_murocalc.py`); aceita pelo
+    Eng. Rodrigo em 27/11/2026
+- [ ] P.6h5 Cortina secante (D-600: a fatia 1 recusa): primária e secundária (D e Dp), sobreposição pelo motor do app
+  (`cortina/secante`), detalhe das duas estacas, típicos com «SECANTES»
+- [ ] P.6h6 Cortina com as camadas da sondagem (D-600: hoje solo homogêneo do empuxo efetivo)
+- [ ] P.6h7 Cortina integrada ao pórtico (D-600: hoje calculada isolada com aviso) e travada pelas lajes dos subsolos
+- [ ] P.6h8 Cortina atirantada (linhas de tirantes do app)
 - [ ] P.6i (pedido do coordenador de 13/11/2026 16h48, vindo da frente de Blocos: a «Sapata associada» do botão
   Associar pilares está bloqueada porque a sapata não é elemento do modelo) Sapata isolada, associada e com viga
   alavanca como elementos do modelo, no padrão do bloco (Q.2b1/Q.2b2). Domínio combinado com a frente de Blocos
@@ -1929,12 +1936,14 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] T.11a (27/11) Estudo de viabilidade (`docs/inventario/TQS-PONTE-PYTHON.md`): o pacote `TQS` 3.0.23 cria edifício,
     plantas, pilares, fundações, vigas, lajes e cargas e processa em lote; roda em 32 bits (dois processos) e não se
     distribui; sonda só de leitura `tools/tqs_ponte/sondar_v22.py` para as funções da V22 (D-657). D-656..D-658
-  - [ ] T.11b Pacote de ida no Estructo (`estructo/tqs/ida.py`): JSON neutro em cm/tf (pavimentos, materiais, cobrimentos,
-    pilares, vigas, lajes, cargas, casos), comando «TQS › Enviar ao TQS» que só grava o JSON; oráculo à mão
-  - [ ] T.11c Script de montagem no `py32` da ponte (`tools/tqs_ponte/montar_no_tqs.py`), com modo ensaio; primeira
-    gravação só com o ok do Eng. Rodrigo e a sonda da D-657
-  - [ ] T.11d Processar em lote (`TQSExec.Job`) e fechar o ciclo com «TQS › Comparar resultados» e a conferência de
-    geometria pela importação (LDF/DXF)
+  - [x] T.11b (27/11) Pacote de ida no Estructo (`estructo/tqs/ida.py`): JSON neutro em cm/tf (pavimentos, materiais,
+    pilares, vigas, lajes, cargas, casos); oráculo à mão
+  - [x] T.11c (27/11) Caminho escolhido pelo Eng. Rodrigo (D-657): V22 com o DWG de fôrmas. Como o Modelador só usa o
+    DWG como referência e o lançamento é à mão, «TQS › Enviar ao TQS» grava numa pasta nova (fora do TQS) o DXF de
+    fôrmas de cada planta, o roteiro de lançamento em cm e tf (`estructo/tqs/ida_roteiro.py`) e o pacote
+  - [ ] T.11d Conferir a geometria lançada no TQS: importar o LDF do edifício montado (importador do K.7b) e comparar com
+    o edifício de origem (posições e seções, item 1 das tolerâncias); processar em lote e fechar o ciclo com «Comparar
+    resultados»
 - [ ] T.12 Ponte de RESULTADOS com o TQS (pedido do Eng. Rodrigo em 26/11/2026: «facilitar as análises dos resultados»):
   ler as listagens de resultados do TQS e comparar com o Estructo por elemento, com as tolerâncias v1 e o quadro das
   hipóteses dos dois programas (o TQS é referência de comparação, não gabarito). A ponte Python do escritório

@@ -1939,9 +1939,12 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] T.11c (27/11) Caminho escolhido pelo Eng. Rodrigo (D-657): V22 com o DWG de fôrmas. Como o Modelador só usa o
     DWG como referência e o lançamento é à mão, «TQS › Enviar ao TQS» grava numa pasta nova (fora do TQS) o DXF de
     fôrmas de cada planta, o roteiro de lançamento em cm e tf (`estructo/tqs/ida_roteiro.py`) e o pacote
-  - [ ] T.11d Conferir a geometria lançada no TQS: importar o LDF do edifício montado (importador do K.7b) e comparar com
-    o edifício de origem (posições e seções, item 1 das tolerâncias); processar em lote e fechar o ciclo com «Comparar
-    resultados»
+  - [x] T.11d1 (27/11) «TQS › Conferir a montagem» (`estructo/tqs/conferir_ida.py`): lê a pasta do edifício montado no
+    TQS (LDF, importador do K.7b), passa os dois edifícios pelo pacote de ida e compara plantas, pilares (centro e seção),
+    vigas (b, h, DFS, eixo, carga linear) e lajes (espessura, rebaixo, contorno, cargas), 1 mm (item 1); translação
+    comum da planta descontada e informada (D-680)
+  - [ ] T.11d2 Processar no TQS e fechar o ciclo com «Comparar resultados» no edifício montado; o lote automático
+    (`TQS.EXE -CMD:`, grava `GERENCIADOR.DAT` na pasta do edifício) só com a liberação do Eng. Rodrigo
 - [ ] T.12 Ponte de RESULTADOS com o TQS (pedido do Eng. Rodrigo em 26/11/2026: «facilitar as análises dos resultados»):
   ler as listagens de resultados do TQS e comparar com o Estructo por elemento, com as tolerâncias v1 e o quadro das
   hipóteses dos dois programas (o TQS é referência de comparação, não gabarito). A ponte Python do escritório

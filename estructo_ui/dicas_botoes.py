@@ -181,6 +181,8 @@ DICAS_BOTOES = {
     "bim.enviar_tqs": "Grava numa pasta nova, fora do TQS, o que o Modelador do TQS precisa para montar este edifício: "
                       "o DXF de fôrmas de cada planta (desenho de referência), o roteiro de lançamento em cm e tf e o "
                       "pacote do edifício (JSON).",
+    "bim.conferir_montagem_tqs": "Lê a pasta do edifício montado no TQS e confere, com folga de 1 mm, se as plantas, "
+                                 "os pilares, as vigas e as lajes lançadas lá são as deste edifício. Não grava nada.",
     "bim.conferir_tqs": "Compara o peso de aço de cada detalhe importado do TQS com o da armação calculada pelo "
                         "Estructo, por bitola.",
     "bim.comparar_tqs": "Compara os resultados do TQS (listagens da pasta do edifício) com os do Estructo: vigas "

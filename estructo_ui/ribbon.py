@@ -582,7 +582,12 @@ ETAPAS: tuple[Etapa, ...] = (
                           # T.11c (27/11/2026, D-657): ida à V22 pelo DWG de fôrmas e roteiro de lançamento
                           GrupoRibbon("Para o TQS", (_g("bim.enviar_tqs", "Enviar ao TQS", "enviar_tqs",
                                                         palavras=("TQS", "exportar", "roteiro", "lançamento",
-                                                                  "ida")),)),)),
+                                                                  "ida")),
+                                              # T.11d (27/11/2026): o lançado no TQS × o edifício de origem
+                                              _g("bim.conferir_montagem_tqs", "Conferir a montagem",
+                                                 "conferir_montagem_tqs",
+                                                 palavras=("TQS", "conferir", "geometria", "lançamento",
+                                                           "ida", "LDF")))),)),
         # N.2 (PLANEJAMENTO 15.4, pedido de 10/11/2026): sólidos sem caráter estrutural, só para o IFC e a
         # compatibilização; criados na planta; Mover, Copiar, Rodar, Espelhar e Escalar são os da aba Modelo
         AbaRibbon("Volumetria", (

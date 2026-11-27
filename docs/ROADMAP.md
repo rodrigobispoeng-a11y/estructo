@@ -1955,6 +1955,11 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     utilizando um modelo padrão»): `tools/tqs_ponte/montar_no_tqs.py`, roda no Python do TQS; ensaio por padrão,
     `--gravar` cria o edifício NOVO a partir do modelo padrão (`MODELO-PADRÃO-ESTRUCTO`) e lança plantas, pilares,
     vigas, lajes e cargas; vai junto na pasta do «Enviar ao TQS» (D-681). Falta a primeira rodada na V26
+  - [x] T.11f (27/11) Ciclo com o mínimo esforço (pedido do Eng. Rodrigo: «o mínimo esforço na transição entre os
+    dois programas e na coleta dos dados»): «Enviar ao TQS» grava o `MONTAR-NO-TQS.bat` (ensaio, pergunta, monta e
+    processa em lote na V26, `--tudo`); o script grava `tqs_edificio.json` na pasta da ida; «TQS › Trazer do TQS» acha
+    a última ida sozinho, confere a montagem, roda o global do Estructo se faltar e abre o «Comparar resultados» já na
+    pasta do edifício montado (D-682)
   - [ ] T.11d2 Processar no TQS e fechar o ciclo com «Comparar resultados» no edifício montado; o lote automático
     (`TQS.EXE -CMD:`, grava `GERENCIADOR.DAT` na pasta do edifício) só com a liberação do Eng. Rodrigo
 - [ ] T.12 Ponte de RESULTADOS com o TQS (pedido do Eng. Rodrigo em 26/11/2026: «facilitar as análises dos resultados»):

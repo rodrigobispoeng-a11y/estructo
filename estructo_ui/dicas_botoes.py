@@ -179,8 +179,10 @@ DICAS_BOTOES = {
     "bim.importar_tqs": "Cria no projeto um edifício novo a partir de uma pasta do TQS: plantas, pilares, vigas, "
                         "lajes, escadas e cargas.",
     "bim.enviar_tqs": "Grava numa pasta nova, fora do TQS, o que o Modelador do TQS precisa para montar este edifício: "
-                      "o DXF de fôrmas de cada planta (desenho de referência), o roteiro de lançamento em cm e tf e o "
-                      "pacote do edifício (JSON).",
+                      "DXF de fôrmas por planta, roteiro em cm e tf, pacote JSON e o MONTAR-NO-TQS.bat, que monta e "
+                      "processa na V26 com dois cliques.",
+    "bim.trazer_tqs": "Volta do TQS sem procurar pastas: acha o edifício que o MONTAR-NO-TQS.bat montou e processou, "
+                      "confere a montagem e abre a comparação de resultados já nele.",
     "bim.conferir_montagem_tqs": "Lê a pasta do edifício montado no TQS e confere, com folga de 1 mm, se as plantas, "
                                  "os pilares, as vigas e as lajes lançadas lá são as deste edifício. Não grava nada.",
     "bim.conferir_tqs": "Compara o peso de aço de cada detalhe importado do TQS com o da armação calculada pelo "

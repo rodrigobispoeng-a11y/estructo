@@ -57,11 +57,12 @@ def test_alterar_guarda_antes_e_depois(ctx):
 def test_alterar_nasce_morre_sincroniza_lances(ctx):
     _, e, h = ctx
     p1 = e.pilares[0]
-    cob = _pav(e, "Cobertura")
-    h.executar(cmd.alterar(e, p1.id, morre_pavimento_id=cob.id))
-    assert [lc.pavimento_id for lc in p1.lances][-1] == cob.id and len(p1.lances) == 4
+    cob, tipo = _pav(e, "Cobertura"), _pav(e, "Tipo")
+    # D-590: P1 chega à Cobertura (lances no Térreo, no Tipo e na Cobertura); encurtado até o Tipo, perde um
+    h.executar(cmd.alterar(e, p1.id, morre_pavimento_id=tipo.id))
+    assert [lc.pavimento_id for lc in p1.lances][-1] == tipo.id and len(p1.lances) == 2
     h.desfazer()
-    assert len(p1.lances) == 3
+    assert len(p1.lances) == 3 and p1.lances[-1].pavimento_id == cob.id
 
 
 def test_alterar_campo_desconhecido_ou_id_e_recusado(ctx):

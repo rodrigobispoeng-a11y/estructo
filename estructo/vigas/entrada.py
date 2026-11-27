@@ -451,9 +451,8 @@ def _pilares_que_continuam(edificio, pavimento_id: str, figuras) -> list[str]:
         if f.tipo != "Pilar" or f.situacao != "passa" or f.elemento_id not in por_id:
             continue
         pilar = por_id[f.elemento_id]
-        cima = next((lc for lc in pilar.lances if lc.pavimento_id == pavimento_id), None)
-        baixo = pl._lance_que_chega(edificio, pilar, pavimento_id)
-        baixo = baixo[1] if baixo else None
+        cima, baixo = pl._lance_que_sobe(edificio, pilar, pavimento_id), pl._lance_que_chega(edificio, pilar, pavimento_id)
+        cima, baixo = (cima[1] if cima else None), (baixo[1] if baixo else None)      # D-590
         chave = lambda lc: (round(lc.b, 4), round(lc.h, 4), lc.poligono, lc.abas)
         if cima is not None and baixo is not None and chave(cima) == chave(baixo):
             saida.append(f.nome)

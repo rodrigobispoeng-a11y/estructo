@@ -146,10 +146,10 @@ def test_planta_nova_herda_as_abas():
     from estructo.analitico import portico
     proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Tipo", 3.0, 3.0, "Tipo"),
                          Pavimento("Cobertura", 6.0, 3.0, "Cobertura")])
-    fund, tipo, _cob = ed.pavimentos
-    p = _pilar(ed, "P1", 0.0, 0.0, 0.2, 0.2, fund, fund, forma="Em L")
+    fund, tipo, cob = ed.pavimentos
+    p = _pilar(ed, "P1", 0.0, 0.0, 0.2, 0.2, fund, fund, forma="Em L")      # D-590: chega ao Tipo
     el.definir_abas(p, p.lances[0], [(0.6, 0.2), (0.6, 0.2)])
-    p.morre_pavimento_id = tipo.id
+    p.morre_pavimento_id = cob.id
     el.sincronizar_lances(ed, p)
     assert [lc.abas for lc in p.lances] == [[(0.6, 0.2), (0.6, 0.2)]] * 2
     assert p.lances[1].abas is not p.lances[0].abas

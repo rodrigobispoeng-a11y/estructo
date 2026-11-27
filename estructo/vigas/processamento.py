@@ -233,15 +233,11 @@ def pilares_nascendo(edificio, pavimento_id: str, entrada) -> list[am.PilarNasce
     dentro da largura da viga: nome e faces em s, pela projeção do contorno da seção no eixo (D-410)."""
     from estructo.geometria import poligonos as pg
     from estructo.geometria.solidos import contorno_do_pilar
-    from estructo.modelo.elementos import plantas_do_pilar
     saida = []
     for pilar in edificio.pilares:
-        if pilar.nasce_em != "Viga" or not pilar.lances:
+        if pilar.nasce_em != "Viga" or not pilar.lances or pilar.nasce_pavimento_id != pavimento_id:
             continue
-        plantas = plantas_do_pilar(edificio, pilar)
-        if not plantas or plantas[0].id != pavimento_id:
-            continue
-        lance = next((lc for lc in pilar.lances if lc.pavimento_id == pavimento_id), pilar.lances[0])
+        lance = pilar.lances[0]                 # o primeiro lance, que sobe do nível desta planta (D-590)
         poli = contorno_do_pilar(pilar, lance)
         c = pg.centroide(list(poli))
         s, _ang = en.posicao_no_eixo(entrada.eixo, c)

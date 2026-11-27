@@ -34,7 +34,7 @@ class CenaFaixas:
 def forma(edificio, pavimento) -> CenaFaixas:
     """Vigas, pilares e lajes do pavimento em planta (sem as faixas)."""
     from estructo.geometria.solidos import contorno_do_pilar, faixa_viga
-    from estructo.modelo.elementos import plantas_do_pilar
+    from estructo.modelo.elementos import lance_no_nivel
     cena = CenaFaixas(pavimento.id)
     for v in pavimento.vigas:
         for a, b in zip(v.pontos, v.pontos[1:]):
@@ -43,13 +43,10 @@ def forma(edificio, pavimento) -> CenaFaixas:
                                                       float(v.excentricidade))))
             except ValueError:
                 continue
-    ordem = sorted(edificio.pavimentos, key=lambda p: p.cota)
-    abaixo = {ordem[i + 1].id: ordem[i].id for i in range(len(ordem) - 1)}
     for p in edificio.pilares:
-        ids = [x.id for x in plantas_do_pilar(edificio, p)]
-        if not p.lances or (pavimento.id not in ids and abaixo.get(pavimento.id) not in ids):
+        lance = lance_no_nivel(edificio, p, pavimento.id, preferir="chega")    # o que apoia a planta (D-590)
+        if lance is None:
             continue
-        lance = next((lc for lc in p.lances if lc.pavimento_id == pavimento.id), p.lances[-1])
         cena.pilares.append((p.nome, contorno_do_pilar(p, lance)))
     for laje in pavimento.lajes:
         pts = [tuple(map(float, q)) for q in laje.contorno]

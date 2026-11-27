@@ -960,9 +960,10 @@ def avisos_corte_dobra(pecas) -> tuple[str, ...]:
 def armar_bloco(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> ArmacaoBloco:
     """O arranjo do bloco: 2 estacas em linha pela D-429 (prancha 007); 4 ou mais estacas em bloco retangular de lados
     paralelos a x e y pela D-433 (B10 da prancha 006); 3 ou mais estacas em bloco de contorno não retangular
-    (triangular, 2-3, pentagonal, hexagonal) pela D-481 (modelo do escritório B2=B3=B22); os demais pelo modelo de
-    14/11/2026."""
-    if len(bloco.estacas) >= 3 and not _e_retangulo(bloco):
+    (triangular, 2-3, pentagonal, hexagonal) pela D-481 (modelo do escritório B2=B3=B22), e também o de 3 estacas fora
+    de linha em contorno retangular (bloco livre, Q.9j, D-483 d); os demais pelo modelo de 14/11/2026."""
+    tres_fora_da_linha = (len(bloco.estacas) == 3 and not em_linha_x(bloco))   # Q.9j: livre retangular de 3
+    if len(bloco.estacas) >= 3 and (not _e_retangulo(bloco) or tres_fora_da_linha):
         from estructo.fundacoes.blocos.poligonal import armar_poligonal
         return armar_poligonal(bloco, nec, par)
     if em_linha_x(bloco) and all(f.direcao == "x" for f in nec.faixas):

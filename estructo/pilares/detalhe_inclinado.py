@@ -118,3 +118,43 @@ def inclinar(doc: dd.DocumentoDesenho, alfa: float, yb: float) -> bool:
         o.anotacao.pontos = [(x + dx, y) for x, y in o.anotacao.pontos]
     doc.aplicacao = dict(doc.aplicacao or {}, inclinacao=alfa)
     return True
+
+
+N_TEXTOS = 221               # «Cotas e textos»: a indicação vai no nível das notas («PREVER ARRANQUES»)
+ALTURA_NOTA_MM = 2.0         # mm de papel, a mesma dos textos do detalhe (`pilar_detalhe.T`)
+ENTRELINHA = 1.6             # × altura entre as linhas da nota
+AFASTAMENTO_NOTA_MM = 5.0    # mm de papel abaixo do último croqui
+
+
+def _cm(v: float) -> str:
+    return f"{v * 100.0:.0f}"
+
+
+def texto_da_nota(alfa: float, topo_dx: float, topo_dy: float) -> list[str]:
+    """As linhas da nota do inclinado (D-576, pendente escolhido pelo Eng. Rodrigo em 27/11/2026 23h55): a inclinação
+    com a vertical, em graus com duas casas e vírgula, e o deslocamento do topo em relação à base, em cm, por eixo."""
+    graus = f"{math.degrees(abs(alfa)):.2f}".replace(".", ",")
+    partes = [f"{e} = {_cm(v)} cm" for e, v in (("x", topo_dx), ("y", topo_dy)) if abs(v) > 1e-6]
+    return ["PILAR INCLINADO", f"INCLINAÇÃO {graus}° COM A VERTICAL", "TOPO DESLOCADO DA BASE:", "; ".join(partes)]
+
+
+def anotar(doc: dd.DocumentoDesenho, alfa: float, topo_dx: float, topo_dy: float, escala: float = 35.0) -> None:
+    """Põe a nota do inclinado abaixo do último croqui das seções, alinhada à esquerda com eles, fora das barras e
+    das cotas (regras de desenho técnico; textos afastados das linhas). `escala` é a da folha do detalhe (1:35):
+    m do desenho por mm de papel = escala / 1000."""
+    from estructo.desenho.documento import ObjetoDesenho
+    from estructo.modelo.elementos import DesenhoPlanta
+    x_sep = limite_da_elevacao(doc)
+    croquis = [p for o in doc.objetos if o.nivel in (N_SECAO_PILAR, 220, 221, 229)
+               and not (o.anotacao is not None and ESCALA.match(getattr(o.anotacao, "texto", "") or ""))
+               for p in _pontos(o) if p[0] < x_sep]
+    secoes = [p for o in doc.objetos if o.nivel == N_SECAO_PILAR for p in _pontos(o)]
+    if not croquis or not secoes:
+        return
+    mm = escala / 1000.0
+    x = min(q[0] for q in secoes)
+    y = min(q[1] for q in croquis) - AFASTAMENTO_NOTA_MM * mm - ALTURA_NOTA_MM * mm
+    for k, linha in enumerate(texto_da_nota(alfa, topo_dx, topo_dy)):
+        doc.objetos.append(ObjetoDesenho(nivel=N_TEXTOS, anotacao=DesenhoPlanta(
+            tipo="Texto", pontos=[(x, y - k * ENTRELINHA * ALTURA_NOTA_MM * mm)], texto=linha,
+            altura_texto=ALTURA_NOTA_MM, angulo=0.0, fonte="Romans")))

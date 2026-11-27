@@ -41,6 +41,7 @@ def test_motores_portados_dao_o_ponto_unico(fck):
     from estructo.fundacoes.estacas.fundacalc import calculo as fc
     from estructo.fundacoes.estacas.fundacalc import parametros as fpm
     from estructo.fundacoes.muros.motor import ancoragem as mancor
+    from estructo.fundacoes.cortinas.motor import dimensionamento as cmd
     from estructo.fundacoes.muros.motor import dimensionamento as md
     from estructo.fundacoes.sapatas.sapatacalc import rules
     from estructo.protensao.vigacalc import protensao_calculo as pc
@@ -51,6 +52,7 @@ def test_motores_portados_dao_o_ponto_unico(fck):
     assert pc.fctm(fck) == pytest.approx(f)
     assert rules.fctm(fck) == pytest.approx(f)
     assert md.fctm(fck) == pytest.approx(f)
+    assert cmd.fctm(fck) == pytest.approx(f)
     assert rules.ecs(fck, 1.2) == pytest.approx(mt.ecs(fck, 1.2))
     assert els.modulo(fck, "basalto").eci == pytest.approx(mt.eci(fck, 1.2))
     assert bielas.modulo_ecs(fck) == pytest.approx(mt.ecs(fck) * 1000.0)

@@ -1,7 +1,7 @@
 """T.1 (pedido do Eng. Rodrigo em 22/11/2026): Importar edifício do TQS.
 
 O engenheiro escolhe a pasta do edifício do TQS; a janela lista as plantas achadas (`estructo.tqs.edificio_pasta`)
-com o tipo, a cota, a altura e as repetições deduzidas da listagem de cada planta (D-520), editáveis, e os avisos da
+com o tipo, a cota, o pé-direito (até a planta de baixo, como no TQS; 26/11/2026) e as repetições deduzidas da listagem de cada planta (D-520), editáveis, e os avisos da
 leitura. «Importar» monta o edifício novo no projeto (pavimentos, pilares, vigas, lajes, escadas e cargas). A pasta
 do TQS só é lida, nunca gravada.
 """
@@ -31,7 +31,25 @@ from PySide6.QtWidgets import (
 from estructo.modelo import TIPOS_PAVIMENTO
 from estructo.tqs import edificio_pasta as ep
 
-COLUNAS = ("Planta (pasta)", "Título no TQS", "Pisos", "Tipo", "Cota (m)", "Altura (m)", "Repetições")
+COLUNAS = ("Planta (pasta)", "Título no TQS", "Pisos", "Tipo", "Cota (m)", "Pé-direito (m)", "Repetições")
+
+
+def _pes_direitos(plantas) -> list:
+    """Pé-direito (até a planta de baixo) de cada planta lida, pela cota e pela altura (até a de cima) deduzidas da
+    listagem; None onde falta dado (planta sem listagem)."""
+    saida = []
+    for k, p in enumerate(plantas):
+        if p.repeticoes > 1 and p.altura is not None:
+            saida.append(p.altura)
+        elif k == 0:
+            saida.append(0.0)
+        else:
+            b = plantas[k - 1]
+            if None in (p.cota, b.cota, b.altura):
+                saida.append(None)
+            else:
+                saida.append(round(p.cota - (b.cota + b.altura * (max(b.repeticoes, 1) - 1)), 9))
+    return saida
 
 
 class DialogoImportarTQS(QDialog):
@@ -42,8 +60,8 @@ class DialogoImportarTQS(QDialog):
         self.setMinimumSize(820, 560)
         self.edificio: ep.EdificioPasta | None = None
         caixa = QVBoxLayout(self)
-        explica = QLabel("Escolha a pasta do edifício no TQS (a que tem uma subpasta por planta). As cotas, as alturas e "
-                         "as repetições vêm da listagem de cada planta; confira e corrija na tabela antes de importar. "
+        explica = QLabel("Escolha a pasta do edifício no TQS (a que tem uma subpasta por planta). As cotas, os pés-direitos "
+                         "(até a planta de baixo) e as repetições vêm da listagem de cada planta; confira e corrija na tabela antes de importar. "
                          "A pasta do TQS só é lida.")
         explica.setWordWrap(True)
         caixa.addWidget(explica)
@@ -114,6 +132,8 @@ class DialogoImportarTQS(QDialog):
         ed = self.edificio
         self.nome.setText(ed.nome)
         self.tabela.setRowCount(len(ed.plantas))
+        pes = _pes_direitos(ed.plantas)
+        self._encadeando = True
         for k, p in enumerate(ed.plantas):
             for c, texto in enumerate((p.nome, p.titulo, ", ".join(str(s.numero) for s in p.pisos) or "—")):
                 item = QTableWidgetItem(texto)
@@ -123,7 +143,7 @@ class DialogoImportarTQS(QDialog):
             tipo.addItems(TIPOS_PAVIMENTO)
             tipo.setCurrentText(p.tipo)
             self.tabela.setCellWidget(k, 3, tipo)
-            for c, valor in ((4, p.cota), (5, p.altura)):
+            for c, valor in ((4, p.cota), (5, pes[k])):
                 campo = QDoubleSpinBox()
                 campo.setRange(-1000.0, 10000.0)
                 campo.setDecimals(3)
@@ -134,10 +154,33 @@ class DialogoImportarTQS(QDialog):
             rep = QSpinBox()
             rep.setRange(1, 200)
             rep.setValue(p.repeticoes)
+            rep.valueChanged.connect(self._encadear)
             self.tabela.setCellWidget(k, 6, rep)
+            self.tabela.cellWidget(k, 5).valueChanged.connect(self._encadear)
+        self._encadeando = False
         self.avisos.setPlainText("\n".join(ed.avisos) or "Nenhum aviso.")
         self._liberar()
         return True
+
+    def _encadear(self, *_args) -> None:
+        """Pé-direito ou repetições editados: as cotas de cima se refazem a partir da planta mais baixa (cota =
+        última repetição da de baixo + pé-direito), como na janela Dados do edifício."""
+        if getattr(self, "_encadeando", False):
+            return
+        n = self.tabela.rowCount()
+        valores = [(self.tabela.cellWidget(k, 4), self.tabela.cellWidget(k, 5).value(),
+                    self.tabela.cellWidget(k, 6).value()) for k in range(n)]
+        self._encadeando = True
+        try:
+            for k in range(1, n):
+                cota_b, pe_b, rep_b = valores[k - 1]
+                cota, pe, _ = valores[k]
+                if cota_b.value() == cota_b.minimum() or pe == self.tabela.cellWidget(k, 5).minimum() \
+                        or pe_b == self.tabela.cellWidget(k - 1, 5).minimum():
+                    break
+                cota.setValue(cota_b.value() + pe_b * (rep_b - 1) + pe)
+        finally:
+            self._encadeando = False
 
     def _liberar(self, *_args) -> None:
         ok = self.edificio is not None and all(
@@ -146,12 +189,21 @@ class DialogoImportarTQS(QDialog):
         self.botoes.button(QDialogButtonBox.StandardButton.Ok).setEnabled(ok)
 
     def resultado(self) -> tuple[ep.EdificioPasta, str, float]:
-        """O edifício lido com o tipo, a cota, a altura e as repetições da tabela, o nome e o fck."""
+        """O edifício lido com o tipo, a cota, o pé-direito e as repetições da tabela, o nome e o fck. A leitura da pasta
+        guarda a altura até a planta de cima: o pé-direito da tabela volta para ela (repetida: o próprio; as demais: até
+        a cota da de cima; a mais alta: o pé-direito dela)."""
         ed = self.edificio
+        n = len(ed.plantas)
+        cotas = [self.tabela.cellWidget(k, 4).value() for k in range(n)]
+        pes = [self.tabela.cellWidget(k, 5).value() for k in range(n)]
+        reps = [self.tabela.cellWidget(k, 6).value() for k in range(n)]
         for k, p in enumerate(ed.plantas):
             p.tipo = self.tabela.cellWidget(k, 3).currentText()
-            p.cota = self.tabela.cellWidget(k, 4).value()
-            p.altura = self.tabela.cellWidget(k, 5).value()
-            p.repeticoes = self.tabela.cellWidget(k, 6).value()
+            p.cota = cotas[k]
+            p.repeticoes = reps[k]
+            if reps[k] > 1 or k + 1 == n:
+                p.altura = pes[k] if pes[k] > 0 else 3.0
+            else:
+                p.altura = cotas[k + 1] - cotas[k]
         ed.armaduras = self.armaduras.isChecked()
         return ed, self.nome.text().strip() or ed.nome, self.fck.value()

@@ -84,10 +84,8 @@ def _lances(edificio, pilar, resultados, esforcos) -> list[LanceProcessado]:
         es = por_lance.get(k, [])
         cotas = [e.cota for e in es]
         pav = pavs.get(pav_id)
-        # o nível de um lance é o do topo dele (a planta de cima); a base é a planta onde ele está
-        acima = sorted((p for p in edificio.pavimentos if pav is not None and p.cota > pav.cota + 1e-9),
-                       key=lambda p: p.cota)
-        nivel = acima[0].nome if acima else (pav.nome if pav is not None else pav_id)
+        # o nível de um lance é o do topo dele: a planta em que ele está guardado (D-590, como no TQS)
+        nivel = pav.nome if pav is not None else pav_id
         if ocorrencia:
             nivel = f"{nivel} #{ocorrencia}"
         saida.append(LanceProcessado(k, nivel, min(cotas, default=0.0), max(cotas, default=0.0),

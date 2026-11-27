@@ -123,7 +123,7 @@ ROTULOS = {"b": "a largura b", "h": "a altura h", "x": "a posição x", "y": "a 
            "pontos": "a geometria", "espessura": "a espessura", "lances": "as seções", "cargas": "as cargas",
            "fck": "o fck", "fck_pilares": "o fck dos pilares", "fck_fundacoes": "o fck das fundações",
            "fck_protendidos": "o fck dos protendidos", "protendido": "a marca de protendido",
-           "cota": "a cota", "altura": "o pé-direito", "tipo": "o tipo", "repeticoes": "as repetições",
+           "cota": "a cota", "pe_direito": "o pé-direito", "altura": "a altura", "tipo": "o tipo", "repeticoes": "as repetições",
            "uso": "o uso", "fundacao": "a fundação", "modelo_estrutural": "o modelo estrutural", "norma": "a norma",
            "caa": "a CAA", "controle_rigoroso": "o controle rigoroso", "cobrimentos_usuario": "os cobrimentos",
            "vento": "o vento", "empuxo": "o empuxo"}
@@ -133,7 +133,7 @@ LISTAS_DO_PAVIMENTO = (("vigas", "Viga"), ("lajes", "Laje"), ("aberturas", "Aber
                        ("muros", "Muro"), ("cortinas", "Cortina de estacas"), ("sondagens", "Sondagem"), ("furos_viga", "Furo em viga"))
 CAMPOS_DO_EDIFICIO = ("uso", "fundacao", "modelo_estrutural", "norma", "fck", "fck_pilares", "fck_fundacoes", "fck_protendidos", "caa",
                       "controle_rigoroso", "cobrimentos_usuario", "vento", "empuxo")
-CAMPOS_DO_PAVIMENTO = ("cota", "altura", "tipo", "repeticoes", "fck", "fck_pilares", "protendido")
+CAMPOS_DO_PAVIMENTO = ("cota", "pe_direito", "tipo", "repeticoes", "fck", "fck_pilares", "protendido")
 
 
 def comparar(projeto, principal, variante) -> list[str]:

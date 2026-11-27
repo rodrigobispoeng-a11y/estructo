@@ -13,11 +13,11 @@ O que mudou:
   (campo de tensões do bloco). `cubo_vistas.py` (cubo de 23/11) e o cubo próprio do pilar saíram.
 - Critérios de Aparência: `vista3d_cubo_transparencia` (0,70), `vista3d_cubo_tamanho` (150 px),
   `vista3d_cubo_passo_giro` (15°).
-- D-575 com as hipóteses dos comportamentos não ditos.
+- D-580 com as hipóteses dos comportamentos não ditos.
 - Capturas e comparação com a referência em `docs/capturas/cubo/`.
 
 Testes: `tests/test_cubo_navegacao.py` (geometria do cubo chanfrado, escolha pela posição, brilho, transparência,
 clique que não chega à janela, giros, lista de vistas, as quatro janelas) e os testes do cubo anterior atualizados
 (`test_armaduras_3d_visualizacao.py`, `test_pilar_visualizador.py`).
 
-Pendências: conferência visual do Eng. Rodrigo e as hipóteses da D-575.
+Pendências: conferência visual do Eng. Rodrigo e as hipóteses da D-580.

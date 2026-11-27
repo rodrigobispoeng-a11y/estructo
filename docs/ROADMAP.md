@@ -900,7 +900,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     detalhe típico paramétrico na biblioteca do escritório (`desenho.tipico_parametrico`, `tools/tipico_de_dxf.py`),
     campos e tabela de trechos pela cortina (`aplicacoes.cortina_tipicos`); folha de continuação A0 quando o desenho
     não cabe; D-601
-  - [ ] P.6h4 [validação] Comparação com o MuroCalc
+  - [ ] P.6h4 [validação] Comparação com o MuroCalc: 6 casos (espaçada, justaposta, Coulomb, coesão, NA, dois trechos)
+    iguais ao app em 91 de 91 valores (`tests/test_cortina_p6h4.py`, `tools/comparar_cortina_murocalc.py`); aguarda o
+    aceite do Eng. Rodrigo
 - [ ] P.6i (pedido do coordenador de 13/11/2026 16h48, vindo da frente de Blocos: a «Sapata associada» do botão
   Associar pilares está bloqueada porque a sapata não é elemento do modelo) Sapata isolada, associada e com viga
   alavanca como elementos do modelo, no padrão do bloco (Q.2b1/Q.2b2). Domínio combinado com a frente de Blocos

@@ -220,7 +220,8 @@ def contorno_na_resultante(secoes_locais, cargas, aba: float | None = None, dime
       dela em relação à resultante (comprimento = 2 × distância da divisa à resultante); essa medida sai do cálculo, a
       de `dimensoes` nessa direção é ignorada. Se a base não cobrir os pilares, recusa: caso de viga alavanca;
     - direção sem divisa: base simétrica em relação à resultante, com a `aba` do pilar mais afastado dela, ou com a
-      medida de `dimensoes` (B em u, L em v), que precisa cobrir os pilares.
+      medida de `dimensoes` (B em u, L em v), que precisa cobrir os pilares; com `aba` também dada, a medida que não
+      cobre cresce até a aba do pilar mais afastado (fatia 2, associada na resultante sem divisa).
     Medidas calculadas (comprimento pela resultante, largura pela aba) arredondadas para cima de 5 em 5 cm, como as
     sapatas do escritório (pranchas 004/006); a excentricidade que sobra é de no máximo 2,5 cm e entra na verificação.
     Hipótese D-620: só N entra na resultante (os momentos na base dos pilares ficam para a verificação das tensões no
@@ -255,8 +256,12 @@ def contorno_na_resultante(secoes_locais, cargas, aba: float | None = None, dime
             if dimensoes is not None:
                 dado = float(dimensoes[eixo])
                 if not _positivo(dado) or dado / 2 < meia - 1e-9:
-                    raise ValueError("a medida dada não cobre os pilares com a base centrada na resultante")
-                meia = dado / 2
+                    if aba is None or not (_finito(aba) and aba >= 0):
+                        raise ValueError("a medida dada não cobre os pilares com a base centrada na resultante")
+                    # fatia 2 (27/11/2026): sem divisa, a base cresce até cobrir o pilar mais afastado com a aba
+                    meia = _de_5_em_5(2 * (meia + float(aba))) / 2
+                else:
+                    meia = dado / 2
             else:
                 meia = _de_5_em_5(2 * (meia + float(aba))) / 2
             a, b = r - meia, r + meia
@@ -506,7 +511,11 @@ def campos_na_resultante(edificio, pavimento_id: str, sapata, cargas: dict) -> d
     if faltam:
         raise ValueError(f"sem a carga de {', '.join(faltam)}")
     par = parametros_da_sapata(edificio, pavimento_id, sapata)
-    contorno = contorno_na_resultante(locais, [cargas[p.id] for p in pilares], dimensoes=(par["b"], par["l"]),
+    # a menor aba atual (da face dos pilares à borda), para a base crescer se a resultante a afastar de um pilar
+    a0, a1, c0, c1 = _caixa(sapata.contorno)
+    s0, s1, t0, t1 = _caixa([q for sec in locais for q in sec])
+    aba = max(min(s0 - a0, a1 - s1, t0 - c0, c1 - t1), 0.0)
+    contorno = contorno_na_resultante(locais, [cargas[p.id] for p in pilares], aba=aba, dimensoes=(par["b"], par["l"]),
                                       lado_divisa=par["lado_divisa"] if par["divisa"] else None)
     return {"contorno": [(float(u), float(v)) for u, v in contorno]}
 

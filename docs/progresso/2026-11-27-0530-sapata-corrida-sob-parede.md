@@ -17,3 +17,9 @@
   detalhe com o pilar e os arranques; a janela da corrida ganha «Sob: Parede / Pilar-parede».
 - Testes do item: test_sapata_corrida (8), test_sapata_corrida_modelo (10); suíte das sapatas (só os arquivos de
   sapata) passando.
+
+## P.6j2 Associada na resultante sem divisa (mesmo dia)
+
+- «Centrar a base na resultante» sem divisa: quando a medida atual não cobre o pilar mais afastado da resultante, a
+  base cresce até a menor aba atual (oráculo à mão em test_sapata_associada_divisa). Captura 12: P1 12 tf e P2 33 tf,
+  base 5,20 → 7,05 m, pressão 164 → 76 kPa (a resultante fica perto do P2 e a base passa 2,2 m dele).

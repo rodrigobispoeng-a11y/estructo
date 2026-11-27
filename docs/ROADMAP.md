@@ -936,7 +936,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
 - [ ] P.6j Sapatas especiais (pedido do Eng. Rodrigo de 27/11/2026): um tipo por fatia, do cálculo à emissão
   - [x] P.6j1 Associada de divisa (pilar na divisa e pilar interno, sem alavanca) e «Centrar a base na resultante»
     (Bowles 9-3; D-620)
-  - [ ] P.6j2 Associada centrada na resultante sem divisa (cargas muito diferentes)
+  - [x] P.6j2 Associada centrada na resultante sem divisa (cargas muito diferentes): a base cresce até a aba
   - [x] P.6j3 Sapata corrida sob pilar-parede ou parede (carga linear)
     - [x] P.6j3a Cálculo por metro (largura pela σadm, rigidez 22.6.1, flexão CEB-70, cortante, distribuição;
       `fundacoes.sapatas.corrida`, oráculo manual)

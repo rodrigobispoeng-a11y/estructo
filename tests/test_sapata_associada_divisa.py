@@ -180,3 +180,17 @@ def test_janela_de_calculo_centra_na_resultante(qtbot):
     assert abs((min(xs) + max(xs)) / 2 - xr) <= 0.025
     assert w.sapata is nova and w.resultado is not None
     w.close()
+
+
+def test_sem_divisa_a_base_cresce_ate_a_aba():
+    """Fatia 2 (associada na resultante sem divisa, 27/11/2026). Oráculo à mão: P1 em x ∈ [0; 0,20], P2 em
+    [4,00; 4,40], N = 600 e 900 kN: r = (600·0,10 + 900·4,20)/1500 = 2,56 m; o pilar mais afastado da resultante
+    está a 2,56 m (face de P1); a medida atual 4,80 m (meia 2,40) não cobre → com a aba de 0,40:
+    2·(2,56 + 0,40) = 5,92 → 5,95 m; base de 2,56 − 2,975 = −0,415 a 5,535; em y a 1,20 dada cobre (±0,60)."""
+    secoes = [[(0.0, -0.2), (0.2, -0.2), (0.2, 0.2), (0.0, 0.2)], [(4.0, -0.2), (4.4, -0.2), (4.4, 0.2), (4.0, 0.2)]]
+    base = sp.contorno_na_resultante(secoes, [600.0, 900.0], aba=0.40, dimensoes=(4.80, 1.20))
+    xs, ys = [x for x, _ in base], [y for _, y in base]
+    assert (min(xs), max(xs)) == (pytest.approx(-0.415), pytest.approx(5.535))
+    assert (min(ys), max(ys)) == (pytest.approx(-0.6), pytest.approx(0.6))
+    with pytest.raises(ValueError, match="não cobre"):
+        sp.contorno_na_resultante(secoes, [600.0, 900.0], dimensoes=(4.80, 1.20))

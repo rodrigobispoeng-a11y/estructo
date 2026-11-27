@@ -12,5 +12,6 @@ limita a largura; tração frequente de 243,75 kN pela fórmula de Blévot.
 Pendências:
 - Ligar à Central e à armação adotada junto com o fendilhamento (Q.6d), depois dos PRs #635 e #647.
 - Achado ao escrever o teste: com os critérios padrão (tg θ mínima 0,57, solução elástica), a tração do tirante não
-  saiu proporcional a N (1500 contra 2000 kN deu 2,3 % de diferença), o que sugere tolerância do SLSQP na solução
-  elástica. A conferir numa fatia própria.
+  sai proporcional a N (1500 contra 2000 kN: 2,3 %). Conferido depois (27/11): não é tolerância do SLSQP (o mínimo é o
+  exato do NNLS e converge em 6 iterações); é o próprio modelo elástico, em que o EA do tirante vem de As = T/fyd e
+  cresce com a carga, enquanto o das bielas é fixo (Ecs), e a carga migra entre os caminhos. Sem correção.

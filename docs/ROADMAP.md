@@ -1888,6 +1888,16 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   (pavimentos e elementos lançados no Modelador Estrutural), pela ponte Python com o TQS do Eng. Rodrigo. Primeiro passo
   ao retomar: estudo de viabilidade (onde está a ponte, o que ela faz, quais elementos e pavimentos dá para criar).
   Gravar na pasta do TQS só com liberação explícita do Eng. Rodrigo (CLAUDE.md)
+- [ ] T.12 Ponte de RESULTADOS com o TQS (pedido do Eng. Rodrigo em 26/11/2026: «facilitar as análises dos resultados»):
+  ler as listagens de resultados do TQS e comparar com o Estructo por elemento, com as tolerâncias v1 e o quadro das
+  hipóteses dos dois programas (o TQS é referência de comparação, não gabarito). A ponte Python do escritório
+  (`TQSW\EXEC\_ponte_v22`, pacote `TQS` 3.0.23) não lê resultados: eles vêm das listagens em texto
+  - [ ] T.12a Vigas: VGESFS (envoltória Mk/Vk em 13 pontos por vão, reações) e RELGER (As, estribos, hipóteses);
+    «TQS › Comparar resultados» com valores, envoltórias sobrepostas, hipóteses e CSV (fecha também o V.1c2 na parte
+    de leitura)
+  - [ ] T.12b Comparar também só as ações verticais (grelha do TQS por caso), para separar o efeito do pórtico e do vento
+  - [ ] T.12c Pilares (PILAR\LISPIL.LST por lance; convenção de pé-direito e lance «abaixo do pavimento», 26/11/2026)
+  - [ ] T.12d Fundações (ESPACIAL\PORLID.TXT e FUNDAC\BLOCO.LST)
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.

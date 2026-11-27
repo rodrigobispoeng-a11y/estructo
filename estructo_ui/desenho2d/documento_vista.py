@@ -1287,8 +1287,19 @@ class VistaDocumento(VistaDesenho2D):
             ids = list(dict.fromkeys([*self.selecionados, *ids]))
         self.selecionar(ids)
 
+    def captura_em_uso(self) -> bool:
+        """Pedido do Eng. Rodrigo (27/11/2026 12h07): no Selecionar, as capturas só com algo selecionado ou com um
+        comando em andamento (mover, copiar, grip arrastado...); com nada selecionado, o cursor não procura snap nem
+        mostra o símbolo."""
+        return bool(self.ferramenta is not None or self._arrasto_vertice is not None or self.selecionados)
+
     def mover_cursor(self, pos) -> None:
-        self._ultimo_ponto = self.ponto_do_cursor(pos)[0]
+        if self.captura_em_uso():
+            self._ultimo_ponto = self.ponto_do_cursor(pos)[0]
+        else:
+            self._ultimo_ponto = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
+            self.ultimo_snap = None
+            self._mostrar_marcador_snap(None)
         if self._caixa is not None:
             self._mostrar_caixa(pos)
             return

@@ -30,6 +30,7 @@ Hipóteses e escolhas normativas: docs/DUVIDAS.md D-35 (e D-03, D-34).
 """
 import math
 
+from estructo.concreto import ancoragem as _anc
 from estructo.fundacoes.cortinas.motor import armadura as _AR
 from estructo.fundacoes.cortinas.motor import empuxo as _E
 from estructo.fundacoes.cortinas.motor import esforcos as _ES
@@ -101,7 +102,7 @@ def _cm2(v):
 def fctm(fck):
     """NBR 6118:2026, 8.2.5 (MPa): fct,m = 0,3·fck^(2/3) (fck ≤ 50) ou 2,12·ln[1 + 0,1·(fck + 8)]
     (50 < fck ≤ 90)."""
-    return .3 * fck ** (2 / 3) if fck <= 50 else 2.12 * math.log(1 + .1 * (fck + 8))
+    return _anc.fctm(fck)                # ponto único, `concreto.ancoragem` (otimização, item 5)
 
 
 def fctd(fck, gamma_c):

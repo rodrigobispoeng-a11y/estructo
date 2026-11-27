@@ -47,7 +47,8 @@ import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-import pdfplumber
+# pdfplumber só na leitura de PDF de sondagem, importado na hora (como no `sapatacalc/sondagem.py`): não é
+# dependência do Estructo nem do CI.
 
 ROCHA_ALTERADA, ROCHA_SA = "Rocha alterada", "Rocha sã"
 ROCHAS = [ROCHA_ALTERADA, ROCHA_SA]
@@ -1095,7 +1096,7 @@ def _montar(nome: str, paginas: list[_Pagina]) -> Sondagem:
 def contar_paginas(dados: bytes) -> int:
     """Número de páginas do PDF (0 se não abre)."""
     try:
-        with pdfplumber.open(io.BytesIO(dados)) as pdf:
+        with __import__('pdfplumber').open(io.BytesIO(dados)) as pdf:
             return len(pdf.pages)
     except Exception:
         return 0
@@ -1113,7 +1114,7 @@ def ler_laudo(dados: bytes, n_max: float = N_MAX,
     continuação do furo de mesmo nome só se a régua continua (começa abaixo do fim dele); se
     recomeça, é outro furo. Nomes repetidos ganham a página: "SP-01 (pág. 7)"."""
     try:
-        pdf = pdfplumber.open(io.BytesIO(dados))
+        pdf = __import__('pdfplumber').open(io.BytesIO(dados))
     except Exception as erro:              # PDF corrompido, protegido etc.
         raise ErroLeitura(f"Não foi possível abrir o PDF: {erro}") from erro
     with pdf:
@@ -1283,7 +1284,7 @@ def imagem_do_laudo(dados: bytes, pagina: int, caixas: tuple = (), dpi: int = 11
     """Página (1, 2, …) do laudo renderizada com os trechos lidos destacados (caixas de
     caixas_da_pagina). Com zoom, mais dpi e JPEG, bem mais leve que PNG nessa resolução."""
     try:
-        pdf = pdfplumber.open(io.BytesIO(dados))
+        pdf = __import__('pdfplumber').open(io.BytesIO(dados))
     except Exception as erro:
         raise ErroLeitura(f"Não foi possível abrir o PDF: {erro}") from erro
     with pdf:

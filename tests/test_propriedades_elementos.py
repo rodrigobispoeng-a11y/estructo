@@ -38,7 +38,9 @@ def test_novo_pilar_nasce_embaixo_e_morre_abaixo_da_cobertura():
     e = p.edificios[0]
     pilar = jel.novo_pilar(e)
     assert pilar.nome == "P1"
-    assert [lc.pavimento_id for lc in pilar.lances] == [e.pavimentos[0].id, e.pavimentos[1].id]
+    # D-590: chega à Cobertura; os lances ficam nas plantas a que chegam (Tipo e Cobertura)
+    assert pilar.morre_pavimento_id == e.pavimentos[2].id
+    assert [lc.pavimento_id for lc in pilar.lances] == [e.pavimentos[1].id, e.pavimentos[2].id]
     e.pilares.append(pilar)
     assert jel.novo_pilar(e).nome == "P2"
 
@@ -73,22 +75,22 @@ def test_secao_da_planta_de_trabalho_com_escopo(janela, qtbot):
     combo = janela.barra_topo.pavimento
     combo.setCurrentIndex(combo.findData(e.pavimentos[1].id))                       # Tipo
     insp = janela.inspector
-    assert insp.campos["planta_secao"].text() == "de Tipo a Cobertura"            # o lance que sobe do tipo (26/11/2026)
+    assert insp.campos["planta_secao"].text() == "de Térreo a Tipo"               # D-590: o lance que chega ao tipo
     _escolher(insp.campos["escopo"], "atual")
     _digitar(qtbot, insp.campos["b"], "40")                                         # 40 cm só no tipo
     insp.barra.botao_aplicar.click()
-    assert [(lc.b, lc.h) for lc in pilar.lances] == [(0.20, 0.40), (0.40, 0.40)]   # padrão 20 × 40 (22/11/2026)
+    assert [(lc.b, lc.h) for lc in pilar.lances] == [(0.40, 0.40), (0.20, 0.40)]   # D-590: o 1º lance chega ao tipo
     assert insp.titulo.text() == "P1"                                                # seleção mantida
     _digitar(qtbot, insp.campos["h"], "50")                                          # padrão: todas iguais
     insp.barra.botao_aplicar.click()
-    assert [(lc.b, lc.h) for lc in pilar.lances] == [(0.20, 0.40), (0.40, 0.50)]   # 1º lance no padrão 20 × 40 (22/11/2026)
-    _escolher(insp.campos["morre_pavimento_id"], e.pavimentos[0].id)                 # morre no térreo
+    assert [(lc.b, lc.h) for lc in pilar.lances] == [(0.40, 0.50), (0.20, 0.40)]   # 2º lance no padrão 20 × 40 (22/11/2026)
+    _escolher(insp.campos["morre_pavimento_id"], e.pavimentos[1].id)                 # D-590: morre no tipo
     insp.barra.botao_aplicar.click()
-    assert [lc.pavimento_id for lc in pilar.lances] == [e.pavimentos[0].id]
+    assert [lc.pavimento_id for lc in pilar.lances] == [e.pavimentos[1].id]
     assert insp.campos["plantas"].text() == "1 planta"
     janela.pilha_desfazer.undo()                                                     # desfaz o morre
-    assert pilar.morre_pavimento_id == e.pavimentos[1].id
-    assert [(lc.b, lc.h) for lc in pilar.lances] == [(0.20, 0.40), (0.40, 0.50)]   # 1º lance no padrão 20 × 40 (22/11/2026)    # seções de volta
+    assert pilar.morre_pavimento_id == e.pavimentos[2].id
+    assert [(lc.b, lc.h) for lc in pilar.lances] == [(0.40, 0.50), (0.20, 0.40)]   # seções de volta
 
 
 def test_viga_na_planta_de_trabalho(janela, qtbot):
@@ -114,18 +116,18 @@ def test_viga_na_planta_de_trabalho(janela, qtbot):
 def test_desfazer_secao_com_escopo_todas_nao_mexe_em_outras_plantas(janela, qtbot):
     """Revisão D.2K: [0,20; 0,20; 0,30] → b = 0,30 na primeira planta (todas iguais) → desfazer."""
     e = janela.projeto.edificios[0]
-    e.pavimentos[2].tipo = "Outro"                          # o pilar passa a ir até a terceira planta
+    e.pavimentos.append(Pavimento("Ático", 29.04, 3.0, "Outro"))   # D-590: 3 lances (Tipo, Cobertura e Ático)
     janela.registro.executar("modelagem.pilar")
     janela.barra_opcoes.aceitar()
     janela.barra_opcoes.cancelar()
     pilar = e.pilares[0]
-    pilar.morre_pavimento_id = e.pavimentos[2].id
+    pilar.morre_pavimento_id = e.pavimentos[3].id
     from estructo.modelo.elementos import sincronizar_lances
     sincronizar_lances(e, pilar)
     for lc, b in zip(pilar.lances, (0.20, 0.20, 0.30)):
         lc.b = b
     combo = janela.barra_topo.pavimento
-    combo.setCurrentIndex(combo.findData(e.pavimentos[0].id))
+    combo.setCurrentIndex(combo.findData(e.pavimentos[1].id))       # o Tipo: o lance que chega a ele
     _digitar(qtbot, janela.inspector.campos["b"], "30")
     janela.inspector.barra.botao_aplicar.click()
     assert [lc.b for lc in pilar.lances] == [0.30, 0.30, 0.30]

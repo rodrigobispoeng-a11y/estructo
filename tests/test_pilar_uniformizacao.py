@@ -163,6 +163,7 @@ def test_modelo_de_dois_lances_com_a_regra():
                           Pavimento("Cobertura", 6.0, 3.0, "Cobertura")])
     fund, tipo = ed.pavimentos[0], ed.pavimentos[1]
     p = _pilar(ed, "P1", 0.0, 0.0, 0.20, 0.50, fund, tipo)
+    fund, tipo = ed.pavimentos[1], ed.pavimentos[2]     # D-590: os lances ficam nas plantas a que chegam
     p.cobrimento = 0.03
     es = [EsforcoPilar(p.id, fund.id, est, cota, "C1", N=600.0) for est, cota in (("base", 0.0), ("topo", 3.0))]
     es += [EsforcoPilar(p.id, tipo.id, est, cota, "C1", N=600.0, Mx=120.0) for est, cota in (("base", 3.0),
@@ -194,6 +195,7 @@ def test_paralelo_igual_ao_serial():
                           Pavimento("Cobertura", 6.0, 3.0, "Cobertura")])
     fund, tipo = ed.pavimentos[0], ed.pavimentos[1]
     p = _pilar(ed, "P1", 0.0, 0.0, 0.20, 0.50, fund, tipo)
+    fund, tipo = ed.pavimentos[1], ed.pavimentos[2]     # D-590: os lances ficam nas plantas a que chegam
     p.cobrimento = 0.03
     es = [EsforcoPilar(p.id, fund.id, est, cota, "C1", N=600.0) for est, cota in (("base", 0.0), ("topo", 3.0))]
     es += [EsforcoPilar(p.id, tipo.id, est, cota, "C1", N=600.0, Mx=120.0) for est, cota in (("base", 3.0),
@@ -210,7 +212,7 @@ def test_paralelo_igual_ao_serial():
         assert repr(a) == repr(b)
     # opções por elemento que falham num pilar de um só lance (sem bitola disponível): o erro é o resultado do lance,
     # como no serial (em pilar de vários lances o erro das opções sobe pela uniformização, nos dois modos)
-    p2 = _pilar(ed, "P2", 5.0, 0.0, 0.20, 0.50, fund, fund)
+    p2 = _pilar(ed, "P2", 5.0, 0.0, 0.20, 0.50, ed.pavimentos[0], ed.pavimentos[0])   # um lance, que chega ao Tipo
     es += [EsforcoPilar(p2.id, fund.id, est, cota, "C1", N=600.0) for est, cota in (("base", 0.0), ("topo", 3.0))]
 
     def opcoes(pilar, planta):

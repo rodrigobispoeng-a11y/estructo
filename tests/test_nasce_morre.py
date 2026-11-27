@@ -1,9 +1,8 @@
 """Nasce / morre pelo esquema dos pavimentos (pedido de 10/11/2026): o clique num andar escolhe a planta em que o pilar
 nasce e o seguinte a planta em que morre; os lances acompanham (um por planta do trecho); um Ctrl+Z desfaz.
 
-Convenção do TQS na tela (26/11/2026): cada andar do esquema é a faixa abaixo da planta; o clique no Nasce escolhe a
-planta do pé da faixa e o no Morre, a planta da faixa (onde o pilar chega). O modelo guarda o morre na planta de baixo,
-a do último lance."""
+Convenção do TQS (D-590, 27/11/2026): o clique escolhe a planta da linha de nível mais próxima; o pilar nasce no nível
+do Nasce e morre no nível do Morre, onde o último lance chega; cada lance fica na planta a que chega."""
 from PySide6.QtCore import QPointF
 
 from estructo.modelo.elementos import plantas_do_pilar
@@ -18,7 +17,8 @@ def _clicar_no_andar(janela_nm, pavimento_id):
     esquema = janela_nm.esquema
     esquema.resize(400, 600)
     a = next(a for a in esquema.geometria().andares if a.pavimento_id == pavimento_id)
-    janela_nm.clicar_andar(esquema.andar_no_ponto(QPointF(a.retangulo.center())))
+    # logo acima da linha do nível, onde fica o nome dele
+    janela_nm.clicar_andar(esquema.andar_no_ponto(QPointF(a.retangulo.center().x(), a.retangulo.bottom() - 2)))
 
 
 def test_nasce_morre_pelo_esquema_com_desfazer(janela_planta):  # noqa: F811
@@ -29,15 +29,15 @@ def test_nasce_morre_pelo_esquema_com_desfazer(janela_planta):  # noqa: F811
     assert len(plantas) >= 3
     antes = (p1.nasce_pavimento_id, p1.morre_pavimento_id, len(p1.lances))
     janela._selecionar_do_3d(frozenset({p1.id, p2.id}))
-    nasce, morre = plantas[1].id, plantas[-2].id          # do 2º piso de baixo ao penúltimo
+    nasce, morre = plantas[1].id, plantas[-1].id          # do 2º piso de baixo ao último
 
     def escolher(j):
         assert j.esquema.edificio is ed
-        _clicar_no_andar(j, plantas[2].id)                 # a faixa acima do 2º piso: nasce nele; a vez passa ao morre
+        _clicar_no_andar(j, plantas[1].id)                 # o nível do 2º piso: nasce nele; a vez passa ao morre
         assert j.opcao_morre.isChecked()
         assert j.nasce.currentData() == nasce
-        _clicar_no_andar(j, plantas[-1].id)                # a faixa do último piso: o pilar chega nele
-        assert j.morre.currentData() == plantas[-1].id     # a tela mostra onde o pilar chega
+        _clicar_no_andar(j, plantas[-1].id)                # o nível do último piso: o pilar chega nele
+        assert j.morre.currentData() == morre
         assert j.escolha() == (nasce, morre)
         n = len(j.esquema.plantas_do_trecho())
         assert n == len(plantas) - 2 and j.botoes.button(j.botoes.StandardButton.Ok).isEnabled()

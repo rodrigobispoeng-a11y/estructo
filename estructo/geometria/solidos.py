@@ -6,7 +6,7 @@ volumes e áreas daqui não são quantitativo oficial até o kernel do G03.
 
 Regras de posição (as mesmas do modelo analítico aprovado, docs/analise/MODELO-ANALITICO.md, e de
 `elementos.extensao_vertical`):
-- Pilar: um prisma por lance e por ocorrência da planta, da cota da ocorrência até cota + altura. A base do
+- Pilar: um prisma por lance físico, do nível de baixo ao de cima, guardado na planta de cima (D-590). A base do
   primeiro lance desce `rebaixo_base` (ou `altura_fundacao`, quando preenchida); o topo do último sobe ou desce
   `desnivel_topo` (positivo para baixo). Seção retangular b × h (b no x local), girada de `angulo` em torno do
   ponto de inserção. Canto 1 a 4: hipótese DUVIDAS D-25 (anti-horário a partir do canto de x e y locais mínimos).
@@ -308,30 +308,27 @@ def _instancias(edificio, pavimento_id: str):
 
 
 def solidos_do_pilar(edificio, pilar) -> list[Prisma]:
+    """Um prisma por lance físico, do nível de baixo ao de cima; o prisma é da planta de cima (a dona do lance, D-590)."""
     from estructo.modelo import pavimento_tipo as pt
-    from estructo.modelo.elementos import plantas_do_pilar
-    plantas = plantas_do_pilar(edificio, pilar)
-    if not plantas:
-        return []
+    from estructo.modelo.elementos import trechos_do_pilar
+    trechos = trechos_do_pilar(edificio, pilar)
     saida: list[Prisma] = []
-    ultimo_id = plantas[-1].id
-    for pav in plantas:
-        insts = _instancias(edificio, pav.id)
-        for inst in insts:
-            p = pt.ler(pilar, pav.id, inst.indice)
-            lance = p.lance(pav.id)
-            if lance is None:
-                continue
-            z0, z1 = inst.cota, inst.cota + inst.altura
-            if pav is plantas[0] and inst.indice == 1:
-                z0 -= p.altura_fundacao if p.altura_fundacao else p.rebaixo_base
-            if pav.id == ultimo_id and inst.indice == len(insts):
-                z1 -= p.desnivel_topo
-            if z1 - z0 <= pg.TOL:
-                continue
-            base = contorno_do_pilar(p, lance)
-            saida.append(Prisma(f"{pilar.id}:{pav.id}:{inst.indice}", pilar.id, "Pilar", pav.id, inst.indice,
-                                _anti_horario(base), (), z0, z1))
+    for k, t in enumerate(trechos):
+        pav_id, indice = t.topo.pavimento_id, t.topo.indice
+        p = pt.ler(pilar, pav_id, indice)
+        lance = p.lance(pav_id)
+        if lance is None:
+            continue
+        z0, z1 = t.z0, t.z1
+        if k == 0:
+            z0 -= p.altura_fundacao if p.altura_fundacao else p.rebaixo_base
+        if k == len(trechos) - 1:
+            z1 -= p.desnivel_topo
+        if z1 - z0 <= pg.TOL:
+            continue
+        base = contorno_do_pilar(p, lance)
+        saida.append(Prisma(f"{pilar.id}:{pav_id}:{indice}", pilar.id, "Pilar", pav_id, indice,
+                            _anti_horario(base), (), z0, z1))
     return saida
 
 

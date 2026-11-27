@@ -11,6 +11,7 @@ import math
 
 import pytest
 
+from estructo.modelo import elementos as el  # noqa: E402
 from estructo.cena3d import Camera, Cena3D, PlanoCorte, RendererNulo
 from estructo.geometria import poligonos as pg
 from estructo.geometria.solidos import (
@@ -26,8 +27,10 @@ APROX = dict(abs=1e-9)
 def _edificio():
     terreo = Pavimento("Térreo", 0.0, 3.0, "Térreo")
     tipo = Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=2)
-    e = Edificio("T", "Residencial", pavimentos=[terreo, tipo])
+    # D-590: o último lance (5,88 → 8,76) chega a uma planta própria, a Cobertura em 8,76, sem elementos
+    e = Edificio("T", "Residencial", pavimentos=[terreo, tipo, Pavimento("Cobertura", 8.76, 2.88, "Cobertura")])
     p = Pilar("P1", x=1.0, y=2.0, nasce_pavimento_id=terreo.id, morre_pavimento_id=tipo.id)
+    el.converter_pilar_antigo(e, p)   # D-590: montado na convenção antiga
     sincronizar_lances(e, p)
     for lc in p.lances:
         lc.b, lc.h = 0.20, 0.40
@@ -56,7 +59,7 @@ def test_pilar_um_prisma_por_lance_e_por_ocorrencia():
     e = _edificio()
     prismas = solidos_do_pilar(e, e.pilares[0])
     assert [c for p in prismas for c in (p.z0, p.z1)] == pytest.approx([0.0, 3.0, 3.0, 5.88, 5.88, 8.76])
-    assert [p.ocorrencia for p in prismas] == [1, 1, 2]
+    assert [p.ocorrencia for p in prismas] == [1, 2, 1]      # D-590: a ocorrência da planta de cima (Tipo 1, 2, Cobertura)
     for p in prismas:
         assert p.area_base == pytest.approx(0.08, **APROX)
         assert p.volume == pytest.approx(0.08 * (p.z1 - p.z0), **APROX)
@@ -241,6 +244,7 @@ def _tres_pavimentos():
     pavs = [Pavimento(f"P{k}", 3.0 * k, 3.0, "Tipo") for k in range(4)]
     e = Edificio("M", "Residencial", pavimentos=[pavs[2], pavs[0], pavs[3], pavs[1]])   # fora de ordem de cota
     p = Pilar("P1", x=0.0, y=0.0, nasce_pavimento_id=pavs[0].id, morre_pavimento_id=pavs[3].id)
+    el.converter_pilar_antigo(e, p)   # D-590: montado na convenção antiga
     sincronizar_lances(e, p)
     e.pilares.append(p)
     return e, pavs
@@ -271,8 +275,8 @@ def test_enquadrar_no_modo_isolado_so_ve_o_pavimento():
     cena = Cena3D()
     cena.carregar(e)
     cena.definir_modo("isolado", b.id)
-    # pilar 20 × 20 (padrão do lance) em (0; 0), lance de b de 3 a 6 m: centro (0; 0; 4,5)
-    assert cena.enquadrar().alvo == pytest.approx((0.0, 0.0, 4.5), **APROX)
+    # pilar 20 × 20 (padrão do lance) em (0; 0); D-590: o lance de b é o que chega a ela, de 0 a 3 m: centro (0; 0; 1,5)
+    assert cena.enquadrar().alvo == pytest.approx((0.0, 0.0, 1.5), **APROX)
     assert all(p.pavimento_id == b.id for p in cena.mostrados())
 
 
@@ -282,8 +286,9 @@ def test_vistas_padrao():
     cena = Cena3D(r)
     cena.carregar(e)
     cam = cena.vista_padrao("topo")
-    # caixa do pilar inteiro: z de 0 a 12 m; câmera acima do alvo, olhando para baixo, norte (+y) para cima
-    assert cam.alvo[2] == pytest.approx(6.0, **APROX)
+    # caixa do pilar inteiro: z de 0 a 9 m (D-590: o pilar chega à planta mais alta, em 9 m); câmera acima do alvo,
+    # olhando para baixo, norte (+y) para cima
+    assert cam.alvo[2] == pytest.approx(4.5, **APROX)
     assert cam.posicao[0] == pytest.approx(cam.alvo[0]) and cam.posicao[1] == pytest.approx(cam.alvo[1])
     assert cam.posicao[2] > cam.alvo[2] and cam.cima == (0.0, 1.0, 0.0) and cam.ortogonal
     frente = cena.vista_padrao("frente")

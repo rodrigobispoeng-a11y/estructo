@@ -285,6 +285,9 @@ class Edificio:
     # D-460 (22/11/2026): casos de carga criados pelo usuário; os padrões Permanente e Variável não se gravam
     casos_carga: list[CasoCarga] = field(default_factory=list)
     processamento: RegistroProcessamento = field(default_factory=RegistroProcessamento)   # último global (D.2P)
+    # D-590 (27/11/2026): o lance do pilar fica na planta de CIMA (onde chega), como no TQS; arquivo sem o campo é
+    # anterior e abre convertido (`elementos.converter_lances_antigos`)
+    lances_no_topo: bool = True
     # cortes do edifício (pedido de 09/11/2026): linha e letra em todas as plantas; a posição define o corte do
     # edifício inteiro na geração de desenhos. Desenho: fora das assinaturas (FORA_DA_ASSINATURA)
     cortes: list[CortePlanta] = field(default_factory=list)

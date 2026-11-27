@@ -34,7 +34,7 @@ from estructo.geometria import poligonos as pg
 from estructo.geometria import secoes as sec
 from estructo.geometria.solidos import contorno_do_pilar
 from estructo.modelo import pavimento_tipo as pt
-from estructo.modelo.elementos import plantas_do_pilar, secao_em, secoes_ao_longo
+from estructo.modelo.elementos import plantas_do_pilar, secao_em, secoes_ao_longo, trechos_do_pilar
 
 GERADOR = "estructo.portico 1 (K.2)"
 CORPO = "1"
@@ -225,7 +225,6 @@ class _Gerador:
         return saida
 
     def pilares(self) -> None:
-        ordem = {(i.pavimento_id, i.indice): k for k, i in enumerate(self.instancias)}
         auxiliares = sorted(self.niveis_auxiliares(), key=lambda a: a[:4])
         for pilar in sorted(self.ed.pilares, key=lambda x: x.id):
             com_abas = pilar.forma in ("Em L", "Em U", "Em T") and all(lc.abas for lc in pilar.lances)      # K.2e3
@@ -238,18 +237,21 @@ class _Gerador:
             if not plantas:
                 self.aviso("K2-SEM-ORIGEM", f"{pilar.nome}: nasce/morre inválidos, fora do pórtico", pilar.id)
                 continue
-            niveis = [(pav, inst) for pav in plantas for inst in self.ed.instancias_de(pav.id)]
+            por_id = {pv.id: pv for pv in self.ed.pavimentos}
+            # D-590: um lance por trecho físico, guardado na planta do topo; nós e origens com a planta e a ocorrência
+            # do topo (a do lance), o nível da base no `pilares_no_nivel` da ocorrência de baixo
+            niveis = [(por_id[t.topo.pavimento_id], t.topo, t.base) for t in trechos_do_pilar(self.ed, pilar)]
             fck = pilar.fck or self.ed.fck_do_pavimento(plantas[0], pilares=True)
             mat = self.material(fck)
             anterior_topo = None         # nó do topo do lance de baixo
-            for k, (pav, inst) in enumerate(niveis):
+            for k, (pav, inst, base_inst) in enumerate(niveis):
                 p = pt.ler(pilar, pav.id, inst.indice)
                 lance = p.lance(pav.id)
                 if lance is None:
                     continue
                 poligono = contorno_do_pilar(p, lance)
                 cx, cy = pg.centroide(poligono)
-                z0, z1 = inst.cota, inst.cota + inst.altura
+                z0, z1 = base_inst.cota, inst.cota
                 primeiro, ultimo = k == 0, k == len(niveis) - 1
                 # hipótese da especificação (3), D-51: a altura da fundação, quando preenchida, substitui o rebaixo
                 ajuste_base = (p.altura_fundacao or p.rebaixo_base) if primeiro else 0.0
@@ -317,7 +319,7 @@ class _Gerador:
                     self.vinculo_da_base(p, base, inst.indice)
                 elif anterior_topo is not None and anterior_topo != no_nivel:
                     self.elo(anterior_topo, no_nivel, [(pilar.id, pilar.revisao, inst.indice)], "mudanca_secao")
-                self.pilares_no_nivel[(pav.id, inst.indice)].append((pilar, no_nivel, poligono))
+                self.pilares_no_nivel[(base_inst.pavimento_id, base_inst.indice)].append((pilar, no_nivel, poligono))
                 topo = self.no(cx, cy, z1, pav.id, inst.indice, origem_no)
                 # K.9a2: nível auxiliar dentro do lance (patamar a meia altura) parte o lance com nó próprio, ao qual as
                 # vigas daquele nível ligam; sem nível auxiliar, o lance continua uma barra só
@@ -355,11 +357,8 @@ class _Gerador:
                 if de != topo:
                     barra_pilar(de, topo, s_de, comprimento)
                 anterior_topo = topo
-                if ultimo:
-                    seguinte = ordem[(pav.id, inst.indice)] + 1
-                    if seguinte < len(self.instancias):
-                        acima = self.instancias[seguinte]
-                        self.pilares_no_nivel[(acima.pavimento_id, acima.indice)].append((pilar, topo, poligono))
+                if ultimo:                # o nível em que o pilar morre (o do topo do último lance)
+                    self.pilares_no_nivel[(inst.pavimento_id, inst.indice)].append((pilar, topo, poligono))
             if pilar.trabalho not in ("Compressão", "Tração e compressão"):
                 self.aviso("K2-TRABALHO", f"{pilar.nome}: \"{pilar.trabalho}\" entra como barra comum no solver "
                            "linear (não linearidade no G09)", pilar.id)

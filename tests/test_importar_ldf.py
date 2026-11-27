@@ -102,13 +102,13 @@ def test_pavimentos_em_ordem_de_cota(importado):
 
 
 def test_pilar_lance_com_a_secao_da_planta_de_cima(importado):
-    """PA: nasce na Base (NAS sobre o bloco), morre ao chegar no Topo (MOR). O único lance do Estructo é o que sai da
-    Base, e a seção dele é a do Topo (40 × 20), porque no TQS a seção da planta é a do lance que chega a ela.
+    """PA: nasce na Base (NAS sobre o bloco), morre ao chegar no Topo (MOR). O único lance é o que chega ao Topo, com
+    a seção do Topo (40 × 20): no TQS e no Estructo (D-590) a seção da planta é a do lance que chega a ela.
     Centro: canto = nó − BASE da Base = (0 − 0,15; 0 − 0,10); centro = canto + (0,30/2; 0,20/2) = (0; 0)."""
     e, _ = importado
     pa = next(p for p in e.pilares if p.nome == "PA")
     assert (pa.x, pa.y) == pytest.approx((0.0, 0.0))
-    assert pa.nasce_pavimento_id == _pav(e, "Base").id and pa.morre_pavimento_id == _pav(e, "Base").id
+    assert pa.nasce_pavimento_id == _pav(e, "Base").id and pa.morre_pavimento_id == _pav(e, "Topo").id
     assert [(lc.b, lc.h) for lc in pa.lances] == [pytest.approx((0.40, 0.20))]
     # D-276 (14/11/2026): sem o bloco do TQS no modelo, o pilar fica «Vinculado no solo»; a HFUN fica na altura_fundacao
     assert pa.nasce_em == "Vinculado no solo" and pa.altura_fundacao == pytest.approx(0.60)
@@ -255,7 +255,7 @@ def _plantas(*textos, repeticoes=None):
 def test_pilar_girado_e_seção_por_lance():
     """PG nasce em N0 (ANG 0, 20 × 40) e chega a N1 e N2 com ANG 90 e 20 × 50, depois 20 × 60.
     Posição e ângulo vêm do primeiro lance (seção de N1): BASE (0,10; 0,25) no meio da seção girada 90° → centro no
-    nó (2; 0). Lances: N0 → 20 × 50 (de N1), N1 → 20 × 60 (de N2)."""
+    nó (2; 0). Lances (D-590, na planta a que chegam): N1 → 20 × 50, N2 → 20 × 60."""
     n0 = _ldf("  PG 3 NAS\n", "  PG R 20.0/40.0 BASE 10.0,20.0\n")
     n1 = _ldf("  PG 3 CON\n", "  PG R 20.0/50.0 ANG 90.0 BASE 10.0,25.0\n")
     n2 = _ldf("  PG 3 MOR\n", "  PG R 20.0/60.0 ANG 90.0 BASE 10.0,30.0\n")
@@ -263,7 +263,7 @@ def test_pilar_girado_e_seção_por_lance():
     (pg,) = e.pilares
     assert (pg.x, pg.y) == pytest.approx((2.0, 0.0)) and pg.angulo == pytest.approx(math.pi / 2)
     assert [(lc.b, lc.h) for lc in pg.lances] == [pytest.approx((0.20, 0.50)), pytest.approx((0.20, 0.60))]
-    assert [lc.pavimento_id for lc in pg.lances] == [p.id for p in e.pavimentos[:2]]
+    assert [lc.pavimento_id for lc in pg.lances] == [p.id for p in e.pavimentos[1:3]]
     assert not any("ângulo" in a or "fora do eixo" in a for a in avisos)
 
 
@@ -281,13 +281,15 @@ def test_avisos_de_angulo_posicao_e_planta_faltando():
     assert any("fora do eixo" in a and "N3" in a for a in avisos)    # nó 2 em x = 4,00 contra x = 2,00
 
 
-def test_planta_repetida_avisa_quando_so_h_muda():
+def test_planta_repetida_usa_a_secao_dela_em_todas_as_repeticoes():
+    """D-590: N1 repete 2 vezes; os dois lances que chegam às repetições de N1 ficam com a seção de N1 (40) e o que
+    chega a N2, com a de N2 (60). Uma seção por planta, como no TQS: não há mais o que avisar."""
     n0 = _ldf("  PG 3 NAS\n", "  PG R 20.0/40.0 BASE 10.0,20.0\n")
     n1 = _ldf("  PG 3 CON\n", "  PG R 20.0/40.0 BASE 10.0,20.0\n")
     n2 = _ldf("  PG 3 MOR\n", "  PG R 20.0/60.0 BASE 10.0,30.0\n")
     e, avisos = edificio_de_ldf("T", _plantas(n0, n1, n2, repeticoes=[1, 2, 1]), 25.0)
-    assert e.pilares[0].lances[1].h == pytest.approx(0.60)
-    assert any("(repetida) diferente" in a for a in avisos)
+    assert [lc.h for lc in e.pilares[0].lances] == pytest.approx([0.40, 0.60])
+    assert not any("(repetida) diferente" in a for a in avisos)
 
 
 def test_pilar_poligonal_na_posicao_exata():

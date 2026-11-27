@@ -2244,7 +2244,7 @@ def copiar_planta(edificio, pavimento_id: str, grupos: Iterable[str], destino_id
     # (o que sobe da planta de cima e o que morre nela; a âncora tem de existir lá)
     from estructo.desenho.cotas import mapa_de_ancoras
     pilares_no_destino = {p.id for p in edificio.pilares
-                          if destino.id in {x.id for x in el.plantas_do_pilar(edificio, p)}}
+                          if any(t is not None for t in el.lances_no_nivel(edificio, p, destino.id))}
     no_destino = set(mapa_de_ancoras(edificio, destino)) if any(
         d.ancoras for t, d in objetos if t == "DesenhoPlanta") else set()
     for tipo, obj in objetos:

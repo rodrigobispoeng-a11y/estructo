@@ -146,36 +146,41 @@ def vizinhos_do_pavimento(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_
     return saida
 
 
-def situacao_do_pilar(edificio, pilar, pavimento_id: str) -> tuple[str, object] | None:
-    """(situação, pavimento do lance mostrado) do pilar na planta; None se ele não toca o nível dela."""
-    from estructo.modelo.elementos import plantas_do_pilar
-    plantas = plantas_do_pilar(edificio, pilar)
-    ids = [p.id for p in plantas]
-    ordem = [p.id for p in _ordenados(edificio)]
-    if pavimento_id not in ordem:
+def situacao_do_pilar(edificio, pilar, pavimento_id: str) -> tuple[str, object, int] | None:
+    """(situação, planta dona do lance mostrado, ocorrência dele) do pilar na planta (na ocorrência 1); None se ele não
+    toca o nível dela. Como no TQS (D-590, 26/11/2026), o lance mostrado é o que CHEGA à planta (guardado nela); no
+    pilar que nasce no nível, o que sobe."""
+    from estructo.modelo.elementos import lances_no_nivel
+    por_id = {p.id: p for p in edificio.pavimentos}
+    if pavimento_id not in por_id:
         return None
-    i = ordem.index(pavimento_id)
-    sobe = pavimento_id in ids
-    chega = i > 0 and ordem[i - 1] in ids
-    if sobe:
-        return ("passa" if chega else "nasce"), plantas[ids.index(pavimento_id)]
-    if chega:
-        return "morre", plantas[ids.index(ordem[i - 1])]
+    chega, sobe = lances_no_nivel(edificio, pilar, pavimento_id)
+    if chega is not None:
+        return ("passa" if sobe is not None else "morre"), por_id[pavimento_id], chega.topo.indice
+    if sobe is not None:
+        return "nasce", por_id[sobe.topo.pavimento_id], sobe.topo.indice
     return None
 
 
-def _lance_que_chega(edificio, pilar, pavimento_id: str):
-    """(pilar resolvido, lance) do pavimento de baixo, na última ocorrência dele; None se não houver."""
+def _lance_resolvido(pilar, trecho):
     from estructo.modelo import pavimento_tipo as pt
-    ordem = _ordenados(edificio)
-    ids = [p.id for p in ordem]
-    i = ids.index(pavimento_id)
-    if i == 0:
+    if trecho is None:
         return None
-    baixo = ordem[i - 1]
-    p = pt.ler(pilar, baixo.id, max(int(baixo.repeticoes), 1))
-    lance = p.lance(baixo.id)
+    p = pt.ler(pilar, trecho.topo.pavimento_id, trecho.topo.indice)
+    lance = p.lance(trecho.topo.pavimento_id)
     return None if lance is None else (p, lance)
+
+
+def _lance_que_chega(edificio, pilar, pavimento_id: str):
+    """(pilar resolvido, lance) do lance que chega à planta (o dela, D-590); None se não houver."""
+    from estructo.modelo.elementos import lances_no_nivel
+    return _lance_resolvido(pilar, lances_no_nivel(edificio, pilar, pavimento_id)[0])
+
+
+def _lance_que_sobe(edificio, pilar, pavimento_id: str):
+    """(pilar resolvido, lance) do lance que sobe da planta (o da planta de cima, D-590); None se não houver."""
+    from estructo.modelo.elementos import lances_no_nivel
+    return _lance_resolvido(pilar, lances_no_nivel(edificio, pilar, pavimento_id)[1])
 
 
 def _dimensao_pilar(pilar, lance) -> str:
@@ -196,8 +201,7 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
         sit = situacao_do_pilar(edificio, pilar, pavimento.id)
         if sit is None:
             continue
-        situacao, planta = sit
-        indice = 1 if situacao != "morre" else max(int(planta.repeticoes), 1)   # o lance que chega é o último
+        situacao, planta, indice = sit
         p = pt.ler(pilar, planta.id, indice)
         lance = p.lance(planta.id)
         if lance is None:
@@ -206,13 +210,14 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
         dimensao = _dimensao_pilar(pilar, lance)
         abaixo, superior = (), ""
         if situacao == "passa":           # variação de seção: a do lance que chega e a do que sobe "(sup)"
-            de_baixo = _lance_que_chega(edificio, pilar, pavimento.id)
-            if de_baixo is not None:
-                pb, lb = de_baixo
-                outra = _anti_horario(contorno_do_pilar(pb, lb))
+            de_cima = _lance_que_sobe(edificio, pilar, pavimento.id)
+            if de_cima is not None:
+                pc, lc_ = de_cima
+                outra = _anti_horario(contorno_do_pilar(pc, lc_))
                 if any(math.dist(a, b) > pg.TOL for a, b in zip(sorted(outra), sorted(base))):
-                    abaixo, superior = outra, f"{dimensao} (sup)"
-                    dimensao = _dimensao_pilar(pb, lb)
+                    # o de cima hachurado por cima, o que chega (o da planta) cinza embaixo
+                    abaixo, base, p = base, outra, pc
+                    superior = f"{_dimensao_pilar(pc, lc_)} (sup)"
         pontos = base + abaixo
         posicao = (max(q[0] for q in pontos), min(q[1] for q in pontos))       # baixo à direita
         desl = pilar.deslocamento_titulo

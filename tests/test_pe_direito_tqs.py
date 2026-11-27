@@ -59,3 +59,91 @@ def test_planta_vizinha():
                                   Pavimento("C", 3.0, 3.0, id="C")])
     assert el.planta_vizinha(e, "T", +1) == "C" and el.planta_vizinha(e, "T", -1) == "F"
     assert el.planta_vizinha(e, "C", +1) == "" and el.planta_vizinha(e, "F", -1) == ""
+
+
+# --- D-590 (27/11/2026): o lance do pilar fica na planta de CIMA, como no TQS ------------------------------------
+def _quatro():
+    """Fundação −1,00; Térreo 0,00 (pé-direito 1,00); Tipo 3,00 × 3 (2,88); Cobertura 11,64 (2,88)."""
+    return Edificio("Torre", pavimentos=[Pavimento("Fundação", -1.0, 0.0, "Fundação"),
+                                         Pavimento("Térreo", 0.0, 1.0, "Térreo"),
+                                         Pavimento("Tipo", 3.0, 2.88, "Tipo", repeticoes=3),
+                                         Pavimento("Cobertura", 11.64, 2.88, "Cobertura")])
+
+
+def _pilar(e, nasce, morre, **kw):
+    ids = {p.nome: p.id for p in e.pavimentos}
+    p = el.Pilar("P1", nasce_pavimento_id=ids[nasce], morre_pavimento_id=ids[morre], **kw)
+    el.sincronizar_lances(e, p)
+    e.pilares.append(p)
+    return p
+
+
+def test_lances_ficam_na_planta_de_cima():
+    """Pilar da fundação à cobertura. Ocorrências: Fundação −1,00, Térreo 0,00, Tipo 3,00, 5,88, 8,76, Cobertura 11,64
+    → 5 lances físicos: −1,00→0,00 (do Térreo), 0,00→3,00, 3,00→5,88, 5,88→8,76 (os três do Tipo) e 8,76→11,64 (da
+    Cobertura). A Fundação não tem lance: o pilar nasce no nível dela. Extensão: de −1,00 a 11,64."""
+    e = _quatro()
+    p = _pilar(e, "Fundação", "Cobertura")
+    nomes = {x.id: x.nome for x in e.pavimentos}
+    assert [nomes[lc.pavimento_id] for lc in p.lances] == ["Térreo", "Tipo", "Cobertura"]
+    trechos = el.trechos_do_pilar(e, p)
+    assert [(nomes[t.topo.pavimento_id], t.topo.indice) for t in trechos] == [
+        ("Térreo", 1), ("Tipo", 1), ("Tipo", 2), ("Tipo", 3), ("Cobertura", 1)]
+    assert [v for t in trechos for v in (t.z0, t.z1)] == pytest.approx(
+        [-1.0, 0.0, 0.0, 3.0, 3.0, 5.88, 5.88, 8.76, 8.76, 11.64])
+    assert el.extensao_vertical(e, p) == pytest.approx((-1.0, 11.64))
+    assert [x.mensagem for x in el.validar_pilar(e, p, "p") if x.severidade == "erro"] == []
+    # morre no nível em que nasce: nenhum lance
+    assert el.plantas_do_pilar(e, el.Pilar(nasce_pavimento_id=p.nasce_pavimento_id,
+                                           morre_pavimento_id=p.nasce_pavimento_id)) == []
+
+
+def test_planta_mostra_o_lance_que_chega():
+    """Na planta do Térreo o pilar passa e mostra a seção do lance que chega (Fundação→Térreo, 20/50); a de cima
+    (Térreo→Tipo, 20/40) vem como «(sup)». Na Fundação ele nasce, com a seção do primeiro lance; na Cobertura, morre."""
+    from estructo import planta as pl
+    e = _quatro()
+    p = _pilar(e, "Fundação", "Cobertura")
+    ids = {x.nome: x.id for x in e.pavimentos}
+    p.lance(ids["Térreo"]).h = 0.50
+    p.lance(ids["Tipo"]).h = 0.40
+    sit = pl.situacao_do_pilar(e, p, ids["Térreo"])
+    assert (sit[0], sit[1].nome, sit[2]) == ("passa", "Térreo", 1)
+    assert pl.situacao_do_pilar(e, p, ids["Fundação"])[0:2] == ("nasce", e.pavimentos[1])
+    assert pl.situacao_do_pilar(e, p, ids["Cobertura"])[0] == "morre"
+    fig = next(f for f in pl.figuras_da_planta(e, ids["Térreo"]) if f.tipo == "Pilar")
+    assert fig.dimensao == "20/50" and fig.dimensao_superior == "20/40 (sup)"
+
+
+def test_arquivo_antigo_converte_os_lances():
+    """Formato anterior: lance na planta de BAIXO (Fundação, Térreo, Tipo) e morre = Tipo (a do último lance). Novo:
+    morre = Cobertura; o Térreo recebe a seção do lance que chegava a ele (o da Fundação, 20/30), o Tipo a do Térreo
+    (20/40) e a Cobertura a do Tipo (20/50). Exceção do Tipo#2 (o lance 5,88→8,76) passa para Tipo#3; a do Tipo#3
+    (8,76→11,64) para Cobertura#1; o grampo do editor no lance «Térreo» (0,00→3,00) vai para «Tipo#1»."""
+    e = _quatro()
+    ids = {x.nome: x.id for x in e.pavimentos}
+    proj = Projeto(obra=Obra("X", autores=["A"]), edificios=[e])
+    dados = para_dicionario(proj)
+    ed = dados["projeto"]["edificios"][0]
+    del ed["lances_no_topo"]
+    lance = lambda pid, h: {"pavimento_id": pid, "b": 0.20, "h": h, "poligono": None, "abas": None}   # noqa: E731
+    base = para_dicionario(Projeto(edificios=[_com_pilar()]))["projeto"]["edificios"][0]["pilares"][0]
+    ed["pilares"] = [{**base, "nasce_pavimento_id": ids["Fundação"], "morre_pavimento_id": ids["Tipo"],
+                      "lances": [lance(ids["Fundação"], 0.30), lance(ids["Térreo"], 0.40), lance(ids["Tipo"], 0.50)],
+                      "excecoes": {f"{ids['Tipo']}#2": {"b": 0.25}, f"{ids['Tipo']}#3": {"b": 0.30}},
+                      "grampos_editor": {ids["Térreo"]: {"todas": True}}}]
+    p = de_dicionario(dados).edificios[0].pilares[0]
+    assert p.morre_pavimento_id == ids["Cobertura"]
+    assert [(lc.pavimento_id, lc.h) for lc in p.lances] == [(ids["Térreo"], 0.30), (ids["Tipo"], 0.40),
+                                                             (ids["Cobertura"], 0.50)]
+    assert p.excecoes == {f"{ids['Tipo']}#3": {"b": 0.25}, f"{ids['Cobertura']}#1": {"b": 0.30}}
+    assert p.grampos_editor == {f"{ids['Tipo']}#1": {"todas": True}}
+    # gravado de novo, abre igual (já está no formato novo)
+    de_novo = de_dicionario(para_dicionario(de_dicionario(dados))).edificios[0].pilares[0]
+    assert [(lc.pavimento_id, lc.h) for lc in de_novo.lances] == [(lc.pavimento_id, lc.h) for lc in p.lances]
+
+
+def _com_pilar():
+    e = _quatro()
+    _pilar(e, "Fundação", "Cobertura")
+    return e

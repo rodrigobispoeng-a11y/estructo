@@ -2540,7 +2540,8 @@ class VistaPlanta(VistaDesenho2D):
         if eixo is not None:                             # pedido de 10/11/2026 05h11: as pontas do eixo de locação
             return ident, [tuple(p) for p in eixo.pontos]
         pilar = next((p for p in self.edificio.pilares if p.id == ident), None)
-        lance = pilar.lance(self.pavimento_ativo) if pilar is not None else None
+        from estructo.modelo.elementos import lance_no_nivel
+        lance = lance_no_nivel(self.edificio, pilar, self.pavimento_ativo, preferir="chega") if pilar is not None else None
         if lance is None:
             return None
         return ident, [tuple(p) for p in contorno_do_pilar(pilar, lance)]

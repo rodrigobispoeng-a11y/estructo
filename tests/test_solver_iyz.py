@@ -80,6 +80,7 @@ def test_pilar_em_l_do_gerador_resolve():
     fund = ed.pavimentos[0]
     p = el.Pilar("P1", x=0.0, y=0.0, forma="Poligonal", nasce_pavimento_id=fund.id, morre_pavimento_id=fund.id,
                  vinculo="Elástico contínuo")
+    el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
     el.sincronizar_lances(ed, p)
     for lc in p.lances:
         lc.poligono = [(0.0, 0.0), (0.60, 0.0), (0.60, 0.20), (0.20, 0.20), (0.20, 0.60), (0.0, 0.60)]

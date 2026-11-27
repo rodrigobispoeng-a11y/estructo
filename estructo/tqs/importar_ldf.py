@@ -4,10 +4,10 @@ Serve para montar o edifício de validação com a geometria exata do TQS (Mod-P
 12/11/2026). As cotas e os pés-direitos não estão no LDF: vêm de quem chama (no Mod-Padrão, da tela de dados do
 edifício do TQS). Regras (D-98):
 - Pilar: no TQS a seção dada numa planta é a do lance que CHEGA a ela (a da Fundação é o trecho sobre o bloco, com
-  HFUN); no Estructo o lance de uma planta é o que SAI dela para a de cima. Logo o lance do Estructo na planta i
-  usa a seção da planta seguinte (ou, se o pilar falta nela, a da mais próxima abaixo); posição e ângulo do pilar
-  vêm da seção do primeiro lance. Planta repetida: todos os lances dela usam a seção da planta de cima (aviso se a
-  da própria planta, que vale para os lances de dentro da repetição, for outra). Nasce na planta do `NAS`; morre na planta abaixo da do `MOR`.
+  HFUN); desde 27/11/2026 (D-590) o Estructo guarda o lance do mesmo jeito, na planta a que ele chega, com a seção
+  dela (ou, se o pilar falta nela, a da mais próxima abaixo); posição e ângulo do pilar vêm da seção do primeiro
+  lance. Planta repetida: todos os lances que chegam às repetições dela usam a seção dela. Nasce na planta do
+  `NAS`; morre na planta do `MOR`.
   O pilar sobre bloco de fundação (`FUNDACAO`) nasce "Vinculado no solo" (D-276) com a HFUN como altura da fundação;
   o bloco vira `BlocoEstacas` da planta (T.1c, D-527): contorno do LDF, altura, DFS e estacas do catálogo.
 - Viga: o eixo pelos nós do LDF; seção variável numa viga só, a predominante e as outras por trecho (D-411, T.1b
@@ -113,14 +113,16 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                     # HFUN fica na altura_fundacao, para quando a fundação for lançada
                     nasce_em=el.APOIOS_PILAR[0],
                     nasce_pavimento_id=_id_do_pavimento(e, pt0),
-                    morre_pavimento_id=_id_do_pavimento(e, plantas[iu - 1]),
+                    morre_pavimento_id=_id_do_pavimento(e, plantas[iu]),     # D-590: onde o último lance chega
                     altura_fundacao=p0.altura_fundacao)
         if p0.altura_fundacao and (_diferem(_secao(p0, (cx, cy)), _secao(p1, (cx, cy)))
                                    or abs(p0.angulo - p1.angulo) > 1e-6):
             avisos.append(f"{nome}: seção sobre o bloco ({pt0.nome}) diferente da do primeiro lance; o trecho da "
                           "fundação fica com a do primeiro lance")
-        for i in range(i0, iu):
-            pt_lance, p_lance = fonte(i + 1)
+        # D-590 (como o TQS): o lance da planta i é o que chega a ela, com a seção dela; na planta repetida, os
+        # lances entre as repetições também (uma seção por planta)
+        for i in range(i0 if plantas[i0].repeticoes > 1 else i0 + 1, iu + 1):   # nasce em repetida: os de dentro
+            pt_lance, p_lance = fonte(i)
             if p_lance.forma != p1.forma or (retangular and abs(p_lance.angulo - p1.angulo) > 1e-6):
                 avisos.append(f"{nome}: forma ou ângulo em {pt_lance.nome} diferente do primeiro lance; "
                               "o Estructo tem um ângulo por pilar e fica o do primeiro")
@@ -131,12 +133,6 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                                   f"({math.dist(c, (cx, cy)) * 100:.1f} cm); importada no eixo do primeiro")
             lance = _secao(p_lance, (cx, cy))
             lance.pavimento_id = _id_do_pavimento(e, plantas[i])
-            if plantas[i].repeticoes > 1 and i in por_planta:
-                # a planta repetida tem n lances e uma seção só: o último (que chega à planta de cima) usa a da
-                # planta de cima, e os de dentro da repetição usariam a da própria planta (D-98)
-                if _diferem(_secao(por_planta[i][1], (cx, cy)), lance):
-                    avisos.append(f"{nome}: seção em {plantas[i].nome} (repetida) diferente da de {pt_lance.nome}; "
-                                  f"todos os lances da repetição ficam com a de {pt_lance.nome}")
             pil.lances.append(lance)
         e.pilares.append(pil)
 

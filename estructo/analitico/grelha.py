@@ -42,7 +42,7 @@ from estructo.geometria import secoes as sec
 from estructo.geometria import solidos
 from estructo.geometria.solidos import contorno_do_pilar
 from estructo.modelo import pavimento_tipo as pt
-from estructo.modelo.elementos import plantas_do_pilar, secao_em, secoes_ao_longo
+from estructo.modelo.elementos import secao_em, secoes_ao_longo, trechos_do_pilar
 
 # S.2b2b-4: viga a menos de ~0,006° de X ou Y (|cos·sen| ≤ 1e-4; arredondamento do desenho, como no LDF do Mod-Padrão,
 # que o TQS grava a 0° ou 90°) usa a fórmula do G7; acima disso fica sem fórmula (D-183)
@@ -345,19 +345,22 @@ class _Gerador:
     # --- elementos da ocorrência -----------------------------------------------------------------------------------
     def ler_pilares(self) -> None:
         for pilar in sorted(self.ed.pilares, key=lambda x: x.id):
-            plantas = [p.id for p in plantas_do_pilar(self.ed, pilar)]
-            if not plantas:
+            trechos = trechos_do_pilar(self.ed, pilar)
+            if not trechos:
                 continue
+            # D-590: o lance fica guardado na ocorrência do topo dele (`TrechoPilar.topo`)
+            chega = next((t for t in trechos if (t.topo.pavimento_id, t.topo.indice) == (self.pav.id, self.k)), None)
             if self.nivel:                    # K.9a2: apoia o nível só o lance que passa pela cota dele (como o pórtico)
-                ref = next(((i.pavimento_id, i.indice) for i in self.ed.instancias() if i.pavimento_id in plantas
-                            and i.cota + pg.TOL < self.z < i.cota + i.altura - pg.TOL), None)
-                if ref is None:
+                t = next((t for t in trechos if t.z0 + pg.TOL < self.z < t.z1 - pg.TOL), None)
+                if t is None:
                     continue
-            elif self.abaixo is not None and self.abaixo.pavimento_id in plantas:
-                ref = (self.abaixo.pavimento_id, self.abaixo.indice)      # chega de baixo: apoia a planta
-            elif plantas[0] == self.pav.id and pilar.nasce_em not in ("Viga", "Laje"):
-                ref = (self.pav.id, self.k)                                  # base na planta (fundação, bloco...)
-            elif plantas[0] == self.pav.id:
+                ref = (t.topo.pavimento_id, t.topo.indice)
+            elif chega is not None:
+                ref = (self.pav.id, self.k)                                  # chega de baixo: apoia a planta
+            elif (trechos[0].base.pavimento_id, trechos[0].base.indice) == (self.pav.id, self.k) \
+                    and pilar.nasce_em not in ("Viga", "Laje"):
+                ref = (trechos[0].topo.pavimento_id, trechos[0].topo.indice)   # base na planta (fundação, bloco...)
+            elif (trechos[0].base.pavimento_id, trechos[0].base.indice) == (self.pav.id, self.k):
                 self.nascendo(pilar)
                 continue
             else:
@@ -562,8 +565,9 @@ class _Gerador:
 
     def nascimentos_nas_vigas(self) -> None:
         for pilar in self._nascendo:
-            p = pt.ler(pilar, self.pav.id, self.k)
-            lance = p.lance(self.pav.id)
+            t = trechos_do_pilar(self.ed, pilar)[0]          # o primeiro lance, que sobe desta planta (D-590)
+            p = pt.ler(pilar, t.topo.pavimento_id, t.topo.indice)
+            lance = p.lance(t.topo.pavimento_id)
             if lance is None:
                 continue
             c = pg.centroide(list(contorno_do_pilar(p, lance)))

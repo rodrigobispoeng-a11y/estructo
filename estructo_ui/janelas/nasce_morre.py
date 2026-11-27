@@ -5,11 +5,9 @@ num andar escolhe a planta em que o pilar nasce; o clique seguinte, a planta em 
 diz qual vem). Os andares em que o pilar existe ficam com o pilar central na cor da seleção, com "Nasce" e "Morre"
 escritos ao lado. As duas listas embaixo mostram e também mudam a escolha.
 
-Convenção do TQS na tela (pedido do Eng. Rodrigo, 26/11/2026): cada andar do esquema é a faixa ABAIXO da planta (do
-piso de baixo até a laje dela); o pilar nasce na planta do pé do primeiro lance (a fundação, por exemplo) e morre na
-planta em que o último lance chega (a cobertura, por exemplo). No modelo (elementos.plantas_do_pilar) o lance fica na
-planta de baixo, do piso dela até o de cima, e o pilar morre na planta do último lance: a janela converte
-(`elementos.planta_vizinha`).
+Convenção do TQS (pedidos do Eng. Rodrigo, 26/11/2026; D-590): cada nível é uma linha do esquema; o pilar nasce no
+nível do pé do primeiro lance (a fundação, por exemplo) e morre no nível em que o último lance chega (a cobertura, por
+exemplo). O clique escolhe o nível mais próximo. É a mesma convenção do modelo (`elementos.plantas_do_pilar`).
 """
 from __future__ import annotations
 
@@ -19,7 +17,7 @@ from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QDialogButtonBo
                                QRadioButton, QVBoxLayout)
 
 from estructo.modelo import Edificio
-from estructo.modelo.elementos import planta_vizinha
+from estructo.modelo.elementos import Pilar, plantas_do_pilar
 from estructo_ui.corte_esquematico import CorteEsquematico
 from estructo_ui.tema import CORES
 
@@ -33,34 +31,38 @@ class EsquemaNasceMorre(CorteEsquematico):
         self.setObjectName("esquemaNasceMorre")
         self.setMinimumSize(360, 420)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.arrastar_com_esquerdo = False   # o clique esquerdo escolhe o andar; o do meio arrasta o zoom
         self.nasce_id = ""
         self.morre_id = ""               # planta em que o último lance chega (convenção do TQS)
+        self.arrastar_com_esquerdo = False   # o clique esquerdo escolhe o andar; o do meio arrasta o zoom
 
     def definir_trecho(self, nasce_id: str, morre_id: str) -> None:
         self.nasce_id, self.morre_id = nasce_id, morre_id
         self.update()
 
     def plantas_do_trecho(self) -> list[str]:
-        """IDs das plantas cujas faixas (abaixo delas) o pilar ocupa: as de cima da planta em que nasce até a em que
-        morre (pela cota); vazio se a escolha não forma trecho."""
+        """IDs das plantas com lance do pilar (os lances que chegam a elas, `elementos.plantas_do_pilar`); vazio se a
+        escolha não forma trecho."""
         if self.edificio is None:
             return []
-        ids = [p.id for p in sorted(self.edificio.pavimentos, key=lambda p: p.cota)]
-        if self.nasce_id not in ids or self.morre_id not in ids:
+        teste = Pilar(nasce_pavimento_id=self.nasce_id, morre_pavimento_id=self.morre_id)
+        return [p.id for p in plantas_do_pilar(self.edificio, teste)]
+
+    def faixas_do_trecho(self) -> list:
+        """Os andares do esquema cuja faixa (acima do nível deles) o pilar ocupa, de baixo para cima."""
+        g = self.geometria()
+        if g is None or not self.plantas_do_trecho():
             return []
-        i, j = ids.index(self.nasce_id), ids.index(self.morre_id)
-        return ids[i + 1:j + 1] if i < j else []
+        k0 = next(k for k, a in enumerate(g.andares) if a.pavimento_id == self.nasce_id)
+        k1 = max(k for k, a in enumerate(g.andares) if a.pavimento_id == self.morre_id)
+        return g.andares[k0:k1]
 
     def andar_no_ponto(self, ponto: QPointF) -> str:
+        """A planta do nível (linha) mais próximo do clique."""
         g = self.geometria()
-        if g is None:
+        if g is None or not g.andares:
             return ""
-        for a in g.andares:
-            r = a.retangulo
-            if r.top() <= self.no_desenho(ponto).y() <= r.bottom():       # a faixa inteira do andar (também fora dos pilares)
-                return a.pavimento_id
-        return ""
+        y = self.no_desenho(ponto).y()          # o clique na tela, nas coordenadas do desenho sem zoom
+        return min(g.andares, key=lambda a: abs(a.retangulo.bottom() - y)).pavimento_id
 
     def mousePressEvent(self, evento) -> None:  # noqa: N802
         if evento.button() == Qt.MouseButton.LeftButton:
@@ -73,9 +75,8 @@ class EsquemaNasceMorre(CorteEsquematico):
 
     def paintEvent(self, evento) -> None:  # noqa: N802
         super().paintEvent(evento)
-        g = self.geometria()
-        trecho = set(self.plantas_do_trecho())
-        if g is None or not trecho:
+        no_trecho = [a for a in self.faixas_do_trecho() if a.pilares]
+        if not no_trecho:
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -84,7 +85,6 @@ class EsquemaNasceMorre(CorteEsquematico):
         caneta = QPen(cor.darker(130), 1.2)
         caneta.setCosmetic(True)
         p.setPen(caneta)
-        no_trecho = [a for a in g.andares if a.pavimento_id in trecho and a.pilares]
         for a in no_trecho:                              # o pilar central de cada andar do trecho
             p.fillRect(a.pilares[len(a.pilares) // 2], cor)
             p.drawRect(a.pilares[len(a.pilares) // 2])
@@ -151,9 +151,7 @@ class JanelaNasceMorre(QDialog):
         self.botoes.rejected.connect(self.reject)
         layout.addWidget(self.botoes)
         self._colocar(self.nasce, nasce_id or (plantas[0].id if plantas else ""))
-        # o modelo guarda a planta do último lance; a tela mostra a de cima, onde ele chega (convenção do TQS)
-        morre_tela = planta_vizinha(edificio, morre_id, +1) if morre_id else ""
-        self._colocar(self.morre, morre_tela or morre_id or (plantas[-1].id if plantas else ""))
+        self._colocar(self.morre, morre_id or (plantas[-1].id if plantas else ""))
         self.nasce.currentIndexChanged.connect(self._atualizar)
         self.morre.currentIndexChanged.connect(self._atualizar)
         self.esquema.andarClicado.connect(self.clicar_andar)
@@ -167,20 +165,18 @@ class JanelaNasceMorre(QDialog):
             combo.setCurrentIndex(k)
 
     def clicar_andar(self, pavimento_id: str) -> None:
-        """Clique num andar (a faixa abaixo da planta): no Nasce, a planta do pé da faixa (a de baixo; na base da
-        fundação, a própria fundação); no Morre, a planta da faixa, onde o pilar chega. Depois do Nasce, a vez é do
+        """Clique perto de um nível: no Nasce, o pilar nasce nele; no Morre, chega a ele. Depois do Nasce, a vez é do
         Morre."""
         if self.opcao_nasce.isChecked():
-            self._colocar(self.nasce, planta_vizinha(self.edificio, pavimento_id, -1) or pavimento_id)
+            self._colocar(self.nasce, pavimento_id)
             self.opcao_morre.setChecked(True)
         else:
             self._colocar(self.morre, pavimento_id)
             self.opcao_nasce.setChecked(True)
 
     def escolha(self) -> tuple[str, str]:
-        """(nasce, morre) no modelo: o morre da tela (onde o pilar chega) vira a planta de baixo, a do último lance."""
-        morre = self.morre.currentData() or ""
-        return self.nasce.currentData() or "", planta_vizinha(self.edificio, morre, -1) if morre else ""
+        """(nasce, morre): o nível do pé do primeiro lance e o nível em que o último chega (D-590)."""
+        return self.nasce.currentData() or "", self.morre.currentData() or ""
 
     def _atualizar(self) -> None:
         self.esquema.definir_trecho(self.nasce.currentData() or "", self.morre.currentData() or "")

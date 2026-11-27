@@ -133,7 +133,7 @@ LISTAS_DO_PAVIMENTO = (("vigas", "Viga"), ("lajes", "Laje"), ("aberturas", "Aber
                        ("muros", "Muro"), ("cortinas", "Cortina de estacas"), ("sondagens", "Sondagem"), ("furos_viga", "Furo em viga"))
 CAMPOS_DO_EDIFICIO = ("uso", "fundacao", "modelo_estrutural", "norma", "fck", "fck_pilares", "fck_fundacoes", "fck_protendidos", "caa",
                       "controle_rigoroso", "cobrimentos_usuario", "vento", "empuxo")
-CAMPOS_DO_PAVIMENTO = ("cota", "altura", "tipo", "repeticoes", "fck", "fck_pilares", "protendido")
+CAMPOS_DO_PAVIMENTO = ("cota", "pe_direito", "tipo", "repeticoes", "fck", "fck_pilares", "protendido")
 
 
 def comparar(projeto, principal, variante) -> list[str]:

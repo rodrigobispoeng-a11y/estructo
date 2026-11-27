@@ -148,6 +148,15 @@ def _folha(dados: Any, caminho: str):
     return _construir(Folha, dados, caminho)
 
 
+def _pilares_no_topo(e: dict[str, Any]) -> list:
+    """D-590: pilares de arquivo anterior a 27/11/2026 (sem `lances_no_topo`) com o lance passado para a planta de cima."""
+    pilares = e.get("pilares", [])
+    if e.get("lances_no_topo") is True or not isinstance(pilares, list):
+        return pilares
+    from estructo.modelo.elementos import converter_lances_antigos
+    return converter_lances_antigos(converter_altura_antiga(e.get("pavimentos", [])), pilares)
+
+
 def de_dicionario(dados: dict[str, Any]) -> Projeto:
     if not isinstance(dados, dict) or dados.get("formato") != FORMATO:
         raise ArquivoInvalido("não é um arquivo de projeto do Estructo")
@@ -172,7 +181,8 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                                           f"edificios[{i}].pavimentos[{k}]")
                                for k, p in enumerate(converter_altura_antiga(e.get("pavimentos", [])))],
                 "pilares": [construir_pilar(pl, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].pilares[{k}].{cam}"))
-                            for k, pl in enumerate(e.get("pilares", []))],
+                            for k, pl in enumerate(_pilares_no_topo(e))],
+                "lances_no_topo": True,
                 "corpos": [_construir(Corpo, c, f"edificios[{i}].corpos[{k}]")
                            for k, c in enumerate(e.get("corpos", []))],
                 "juntas": [_construir(Junta, j, f"edificios[{i}].juntas[{k}]")

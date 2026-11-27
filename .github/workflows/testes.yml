@@ -48,7 +48,9 @@ jobs:
     # Runner próprio no Predator do Eng. Rodrigo (Windows 11), decisão de 12/11/2026:
     # a cota de minutos do GitHub esgotou com o volume das frentes.
     runs-on: [self-hosted, Windows, X64]
-    timeout-minutes: 60
+    # 27/11/2026: 60 → 90. Com 8 runners em duas máquinas a suíte do PR chegou a 48–60 min e o #650 caiu no limite
+    # com os testes ainda passando; preso de verdade continua barrado pelo faulthandler_timeout de 10 min por teste.
+    timeout-minutes: 90
     env:
       QT_QPA_PLATFORM: offscreen
       # 13/11/2026: com 4 runners × vários processos de teste, cada processo abria um thread do OpenBLAS por núcleo
@@ -101,8 +103,13 @@ jobs:
       # de cada vez. Roda ao fim de toda execução, verde ou não, para a fila nunca parar.
       - name: fila de mesclagem
         if: always() && (github.event_name == 'pull_request' || inputs.pr != '' || github.ref == 'refs/heads/main')
+        # erro da fila nunca deixa vermelho um CI cujos testes passaram
+        continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          PYTHONUTF8: "1"
+          # PRs testados juntos na vez (padrão 3, decisão de 27/11/2026); ajustável na variável do repositório
+          FILA_NA_VEZ: ${{ vars.FILA_NA_VEZ }}
           PR_VERDE: ${{ job.status == 'success' && (github.event.pull_request.number || inputs.pr) || '' }}
           SHA_VERDE: ${{ github.event.pull_request.head.sha || github.sha }}
         run: "py -3.13 tools\\ci\\fila.py --verde \"%PR_VERDE%\" %SHA_VERDE%"

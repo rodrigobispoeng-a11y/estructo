@@ -64,7 +64,7 @@ def inclinar(doc: dd.DocumentoDesenho, alfa: float, yb: float) -> bool:
     # para a esquerda, a elevação anda para a direita até o ponto mais à esquerda voltar ao lugar de antes
     elev = [p for o in doc.objetos if _da_elevacao(o, x_sep) for p in _pontos(o)]
     x0 = max(0.0, min(x for x, _y in elev) - min(x + (y - yb) * s for x, y in elev)) if elev else 0.0
-    molduras, deslocados = [], []
+    molduras, deslocados, escalas = [], [], []
     for o in doc.objetos:
         pts = _pontos(o)
         if not pts:
@@ -84,10 +84,9 @@ def inclinar(doc: dd.DocumentoDesenho, alfa: float, yb: float) -> bool:
                 molduras.append(o)                  # a moldura atravessa as duas partes: ajustada no fim
             continue
         if o.anotacao is not None and ESCALA.match(getattr(o.anotacao, "texto", "") or ""):
-            # o texto da escala fica como está, vertical (Eng. Rodrigo, 27/11/2026 23h49); só acompanha o deslocamento
-            # da elevação para a direita quando ela inclina para a esquerda
-            o.anotacao.pontos = [(x + x0, y) for x, y in pts]
-            deslocados += o.anotacao.pontos
+            # o texto da escala fica vertical, sem alteração (Eng. Rodrigo, 27/11/2026 23h49), e preso junto da linha
+            # da moldura, à mesma distância de antes (23h50): ajustado no fim, depois que a moldura cresce
+            escalas.append(o)
             continue
         novos = [transformar(x, y, yb, s, c, x0) for x, y in pts]
         if o.primitiva is not None:
@@ -105,6 +104,7 @@ def inclinar(doc: dd.DocumentoDesenho, alfa: float, yb: float) -> bool:
             if abs(abs(math.sin(o.anotacao.angulo)) - 1.0) < 1e-6:     # texto em pé: acompanha as barras
                 o.anotacao.angulo = o.anotacao.angulo - alfa
         deslocados += novos
+    x1_antes = max((x for o in molduras for x, _y in o.primitiva.pontos), default=None)
     if deslocados:
         x_max = max(x for x, _y in deslocados)
         for o in molduras:
@@ -112,5 +112,9 @@ def inclinar(doc: dd.DocumentoDesenho, alfa: float, yb: float) -> bool:
             x1 = max(x for x, _y in pts)
             novo_x1 = max(x1, x_max + MARGEM_SEPARACAO)
             o.primitiva.pontos = [(novo_x1 if abs(x - x1) < TOL else x, y) for x, y in pts]
+    x1_depois = max((x for o in molduras for x, _y in o.primitiva.pontos), default=None)
+    for o in escalas:
+        dx = (x1_depois - x1_antes) if x1_antes is not None else x0
+        o.anotacao.pontos = [(x + dx, y) for x, y in o.anotacao.pontos]
     doc.aplicacao = dict(doc.aplicacao or {}, inclinacao=alfa)
     return True

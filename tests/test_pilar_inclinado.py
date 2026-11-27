@@ -281,7 +281,7 @@ def test_detalhe_segue_o_lado_real_do_topo():
 @pytest.mark.parametrize("topo_dx", [0.80, -0.80])
 def test_texto_da_escala_fica_vertical(topo_dx):
     """Eng. Rodrigo, 27/11/2026 23h49: «o texto da escala fica vertical, sem alteração». O «1:35» da elevação continua
-    em pé (90°) e na mesma altura do desenho reto."""
+    em pé (90°) e na mesma altura do desenho reto, à mesma distância da linha da moldura (23h50)."""
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.modelo import elementos as el
 
@@ -293,7 +293,11 @@ def test_texto_da_escala_fica_vertical(topo_dx):
         el.sincronizar_lances(ed, p)
         (doc,), _av = pm.documentos(ed, None, None, detalhe={"modelo": "Prumada inteira"})
         (a,) = [o.anotacao for o in doc.objetos if o.anotacao is not None and o.anotacao.texto == "1:35"]
-        return a
-    reto, incl = escala(False), escala(True)
+        x1 = max(x for o in doc.objetos if o.primitiva is not None and len(o.primitiva.pontos) > 3
+                 for x, _y in o.primitiva.pontos)                      # a linha da direita da moldura
+        return a, x1
+    (reto, x1_reto), (incl, x1_incl) = escala(False), escala(True)
     assert incl.angulo == pytest.approx(math.pi / 2) == pytest.approx(reto.angulo)
     assert incl.pontos[0][1] == pytest.approx(reto.pontos[0][1])
+    # 23h50: «mantenha a posição da escala fixa próximo à linha da caixa»: a mesma distância da moldura
+    assert x1_incl - incl.pontos[0][0] == pytest.approx(x1_reto - reto.pontos[0][0])

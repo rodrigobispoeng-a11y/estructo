@@ -58,6 +58,7 @@ PILARES_DA_FUNDACAO = (475.0, 925.0, 1775.0, 2225.0)   # eixos dos pilares do ed
 X_NIVEIS = (2740.0, 3300.0)
 X_COTA = 2900.0
 X_MAX = 3360.0
+X_SIMBOLO = 3220.0        # vértice do símbolo de nível, um pouco à esquerda da ponta da linha (26/11/2026 23h14)
 X_MIN_COM_NOMES, X_MIN_SEM_NOMES = -900.0, -320.0
 X_NOMES = -260.0          # nome da planta alinhado à direita aqui
 X_TERRENO = {True: -230.0, False: -300.0}   # com nomes, à direita da coluna deles (26/11/2026)
@@ -444,6 +445,8 @@ def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float) -> None:
         linha.setCosmetic(True)               # o traço não engrossa com o zoom
         fina = QPen(QColor(CORES.texto_secundario), 0.8)
         fina.setCosmetic(True)
+        tracejada = QPen(fina)
+        tracejada.setStyle(Qt.PenStyle.DashLine)
         p.setFont(titulo)
         p.setPen(linha)
         p.drawText(QRectF(0, MARGEM - 2, largura, ALTURA_TITULO), Qt.AlignmentFlag.AlignHCenter,
@@ -511,7 +514,10 @@ def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float) -> None:
             p.drawLine(QPointF(x(X_COTA), g.niveis[0].y), QPointF(x(X_COTA), g.niveis[-1].y))
         livres: list[float] = []
         for nv in sorted(g.niveis, key=lambda n: n.y):
+            # linha de referência do nível tracejada, como no corte do TQS (26/11/2026 23h14)
+            p.setPen(tracejada)
             p.drawLine(QPointF(x(X_NIVEIS[0]), nv.y), QPointF(x(X_NIVEIS[1]), nv.y))
+            p.setPen(fina)
             p.drawLine(QPointF(x(X_COTA) - 3 * u, nv.y + 3 * u), QPointF(x(X_COTA) + 3 * u, nv.y - 3 * u))   # tique
             t = alt_txt * 0.6
             if any(abs(nv.y - o) < alt_txt - u for o in livres):
@@ -521,7 +527,7 @@ def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float) -> None:
             livres.append(nv.y)
             # símbolo de nível em elevação (26/11/2026 22h48, como no corte do TQS): triângulo com o vértice na linha
             # do nível, metade cheia, e o valor em cima dele
-            cx = x(X_MAX) - t
+            cx = x(X_SIMBOLO)
             tri = QPainterPath(QPointF(cx, nv.y))
             tri.lineTo(QPointF(cx - t * 0.6, nv.y - t))
             tri.lineTo(QPointF(cx + t * 0.6, nv.y - t))
@@ -584,6 +590,7 @@ class _PintorDxf:
 
     def setPen(self, caneta) -> None:  # noqa: N802
         self.camada = "CORTE-COTAS" if isinstance(caneta, QPen) and caneta.widthF() < 1.0 else "CORTE-ESTRUTURA"
+        self.tracejada = isinstance(caneta, QPen) and caneta.style() == Qt.PenStyle.DashLine
 
     def setBrush(self, _pincel) -> None:  # noqa: N802
         pass
@@ -605,7 +612,10 @@ class _PintorDxf:
         return self.para_metros(self.transformacao.map(ponto))
 
     def drawLine(self, a: QPointF, b: QPointF) -> None:  # noqa: N802
-        self.msp.add_line(self._m(a), self._m(b), dxfattribs={"layer": self.camada})
+        atributos = {"layer": self.camada}
+        if getattr(self, "tracejada", False):
+            atributos.update(linetype="DASHED", ltscale=0.02)
+        self.msp.add_line(self._m(a), self._m(b), dxfattribs=atributos)
 
     def drawRect(self, r: QRectF) -> None:  # noqa: N802
         pts = [self._m(q) for q in (r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft())]

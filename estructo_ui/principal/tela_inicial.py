@@ -835,17 +835,45 @@ class TelaInicialMixin:
         if not self._gravar_ao_trocar_planta(edificio, janela):
             janela.limpar_pedidos_do_modelo()
             return False
+        # revisão de 27/11/2026: o pedido e o detalhe refeito são uma ação só na pilha do modelo, que o Ctrl+Z do
+        # editor desfaz (antes a pilha do editor recomeçava vazia e o Ctrl+Z não voltava nada)
+        pilha = self.pilha_desfazer
+        historico = janela.vista.historico
+        topo = pilha.index()
+        pilha.beginMacro("Edição no editor de armaduras")
         self._refazer_sem_perguntar = True
+        self.statusBar().clearMessage()
         try:
             feito = self._aplicar_pedidos_do_editor(edificio, janela, doc)
         finally:
             self._refazer_sem_perguntar = False
+            pilha.endMacro()
             janela.limpar_pedidos_do_modelo()
+        recusa = "" if feito else self.statusBar().currentMessage()
         atual = next((d for d in edificio.documentos if d.id == doc.id), None)
         if atual is None:                    # o detalhe saiu do projeto (grupo de iguais dividido, D-391)
             janela.accept()
             return feito
         janela.trocar_documento(atual)       # refeito, ou de volta ao gravado se o pedido foi recusado
+        if feito and pilha.index() > topo:
+            def desfazer_no_modelo():
+                # a ação do modelo volta, o detalhe gravado antes dela entra no editor e o histórico das edições
+                # feitas antes do pedido continua valendo (o desenho é o mesmo de antes do pedido)
+                if pilha.index() <= topo:
+                    return False
+                pilha.undo()
+                volta = next((d for d in edificio.documentos if d.id == doc.id), None)
+                if volta is None:
+                    return False
+                janela.trocar_documento(volta)
+                historico.doc = janela.vista.doc
+                janela.vista.historico = historico
+                janela.vista.desfazer_externo = None
+                return True
+            janela.vista.desfazer_externo = desfazer_no_modelo
+        elif recusa and hasattr(janela, "mensagem"):
+            # a recusa do modelo aparece no editor (antes ficava na barra da janela principal, atrás do editor)
+            janela.mensagem.setText(recusa)
         return feito
 
     def _gravar_ao_trocar_planta(self, edificio, janela) -> bool:

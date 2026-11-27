@@ -313,6 +313,7 @@ class VistaDocumento(VistaDesenho2D):
     def abrir(self, doc: dd.DocumentoDesenho) -> None:
         self.doc = doc
         self.historico = cd.HistoricoDocumento(doc)
+        self.desfazer_externo = None
         self.selecionados = []
         self.escala_vista = float(doc.escala)
         self.limpar_linhas_temporarias()
@@ -787,7 +788,9 @@ class VistaDocumento(VistaDesenho2D):
         try:
             feito = self.historico.executar(dif)
         except cd.ComandoRecusado as erro:
-            self.comandoRecusado.emit(str(erro))
+            # revisão de 27/11/2026: a recusa da validação vem com o id interno do objeto («objeto 3dcc5e8ad794: ...»)
+            import re
+            self.comandoRecusado.emit(re.sub(r"objeto [0-9a-f]{6,}: ", "", str(erro)))
             return False
         if feito:
             tocados = _ids_da_diferenca(dif)
@@ -833,7 +836,13 @@ class VistaDocumento(VistaDesenho2D):
             return False
         return self.executar(dif)
 
+    # revisão de 27/11/2026: depois de uma ação no modelo feita do editor (apagar barra da viga, grampo...), o Ctrl+Z com
+    # a pilha do editor vazia desfaz essa ação (quem abriu o editor põe aqui a função; None sem ação)
+    desfazer_externo = None
+
     def desfazer(self) -> bool:
+        if not self.historico.pode_desfazer and self.desfazer_externo is not None:
+            return bool(self.desfazer_externo())
         return self._voltar(self.historico.desfazer)
 
     def refazer(self) -> bool:
@@ -1127,7 +1136,7 @@ class VistaDocumento(VistaDesenho2D):
         recusa = None
         try:
             dif = acao(f)
-        except cd.ComandoRecusado as erro:
+        except (cd.ComandoRecusado, ValueError) as erro:     # ValueError: revisão de 27/11/2026, nunca escapa
             recusa = str(erro)
             dif = None
         if dif is not None:
@@ -1177,6 +1186,7 @@ class VistaDocumento(VistaDesenho2D):
             # 2º clique do grip preso ao cursor (pedido do Eng. Rodrigo, 24/11/2026): o ponto final, com o snap
             ident, k, _inicio = self._arrasto_vertice
             self._arrasto_vertice, self._grip_preso = None, False
+            self._valor_no_grip = ""             # revisão de 27/11/2026: o valor não fica para o próximo grip
             self._limpar_previa()
             ponto, _snap = self.ponto_do_cursor(pos)
             try:
@@ -1480,7 +1490,7 @@ class VistaDocumento(VistaDesenho2D):
         ponto, _snap = self.ponto_do_cursor(pos)
         try:
             dif = cd.mover_vertice(self.doc, ident, k, ponto, alinhado=self.grips_alinhados)
-        except cd.ComandoRecusado as erro:
+        except (cd.ComandoRecusado, ValueError) as erro:
             self.comandoRecusado.emit(str(erro))
             return
         self.executar(dif)

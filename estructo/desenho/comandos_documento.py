@@ -650,6 +650,9 @@ def _mover_vertice_so(doc: dd.DocumentoDesenho, ident: str, indice: int, ponto, 
                 nova = pf.quantidade_pela_faixa(obj.ferro, depois.ferro)
                 if nova is not None:
                     depois.ferro.faixa = nova
+                    if fdz.validar_ferro(depois.ferro):              # revisão de 27/11/2026: menos de 2 estribos
+                        raise ComandoRecusado(f"N{obj.ferro.marca}: a faixa ficaria curta demais, com menos de 2 "
+                                              f"estribos; deixe a faixa mais longa ou apague o estribo")
             return _com_pecas(doc, "Mover vértice", EntradaDocumento(ident, antes=copy.deepcopy(obj), depois=depois),
                               _acompanham_faixa(doc, obj, depois, indice - n))
         _chamada_propria_no_meio(obj.ferro, depois.ferro)
@@ -1943,7 +1946,17 @@ def _com_vinculo(doc: dd.DocumentoDesenho, dif: DiferencaDocumento) -> Diferenca
 
 def mover_vertice(doc, *args, **kwargs) -> DiferencaDocumento:
     """`_mover_vertice_so` e o ferro vinculado junto (`_com_vinculo`)."""
-    return _com_vinculo(doc, _mover_vertice_so(doc, *args, **kwargs))
+    try:
+        return _com_vinculo(doc, _mover_vertice_so(doc, *args, **kwargs))
+    except ValueError as erro:                       # ComandoRecusado é um ValueError
+        # revisão de 27/11/2026: a ponta levada ao próprio vértice vizinho (snap no fim da dobra) deixava o trecho sem
+        # comprimento e o erro do Python escapava da ferramenta; é uma recusa como as outras, em palavras simples
+        if "repetidos" in str(erro):
+            raise ComandoRecusado("a ponta caiu sobre o vértice vizinho: um trecho do ferro ficaria sem comprimento") \
+                from erro
+        if isinstance(erro, ComandoRecusado):
+            raise
+        raise ComandoRecusado(str(erro)) from erro
 
 
 mover_vertice.__doc__ = (_mover_vertice_so.__doc__ or "") + "\n\n    O ferro vinculado (vista na elevação ou cópia cotada) acompanha."

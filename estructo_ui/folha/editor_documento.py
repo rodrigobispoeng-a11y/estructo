@@ -335,6 +335,8 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         vista = self.vista.estado_da_vista()
         self.original = doc
         self.vista.abrir(copy.deepcopy(doc))
+        if hasattr(self, "preparar_documento_no_editor"):
+            self.preparar_documento_no_editor()           # níveis travados como ao abrir (revisão de 27/11/2026)
         self._niveis_ao_abrir = copy.deepcopy(self.vista.doc.niveis)
         self.setWindowTitle(f"{doc.nome} — documento do projeto")
         estado = getattr(doc, "verificacao", "Gerada")

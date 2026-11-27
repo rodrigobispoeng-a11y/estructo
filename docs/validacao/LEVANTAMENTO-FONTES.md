@@ -34,10 +34,15 @@ os teve em mãos, mas o arquivo não está nas pastas lidas.
 Na pasta do projeto: a tese de blocos com pilares de geometria complexa (classe B), o Manual de boas práticas de
 montagem de armaduras e o volume único de boas práticas (conferência de detalhamento, classe C).
 
-**Pedido ao Eng. Rodrigo (sem travar o VI.2):** dizer quais desses livros existem em papel ou PDF e, se em PDF, pôr na
-pasta do projeto. Prioridade para o VI.2 (pilares, a maior lacuna): Araújo v. 3, Carvalho e Pinheiro v. 2 e IBRACON
-*Comentários e exemplos*. Sem eles, o VI.2 faz as fichas C1 e as fronteiras (norma à mão) e as soluções fechadas da C2,
-e deixa os exemplos de livro como pendência.
+**Recebidos em 27/11/2026** (o Eng. Rodrigo salvou na pasta local; cópia de trabalho na pasta privada do projeto,
+`privado/LIVROS/`, nunca no repositório):
+- Araújo, J. M., *Curso de concreto armado*, v. 3, 3ª ed., Rio Grande: Dunas, 2010 (pilares e contraventamento).
+- Carvalho, R. C. e Pinheiro, L. M., *Cálculo e detalhamento de estruturas usuais de concreto armado*, v. 2 (lajes
+  nervuradas e lisas, punção, vento e estabilidade global, flexão composta normal e oblíqua com exemplos no cap. 4).
+
+Os dois são da época da NBR 6118:2003 e vêm escaneados (sem texto): no VI.2 cada exemplo usado é conferido contra a
+edição atual (2023 com a Emenda 1:2026), e a diferença de norma é explicada no próprio teste. Ainda falta o IBRACON,
+*Comentários e exemplos de aplicação da NBR 6118*, que não trava o VI.2.
 
 ## Programas (camada C4)
 

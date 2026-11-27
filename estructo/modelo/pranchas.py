@@ -37,6 +37,7 @@ FAIXAS = {
     "acrescimo_peso": (0.0, 50.0), "acrescimo_peso_protensao": (0.0, 50.0),
     "altura_texto_carimbo": (1.0, 10.0), "altura_titulo_carimbo": (1.0, 15.0),
     "largura_notas": (0.0, 400.0), "largura_corte": (0.0, 400.0), "altura_corte": (0.0, 400.0),
+    "texto_minimo_corte": (0.5, 10.0),
     "altura_detalhes_tipicos": (0.0, 300.0), "altura_detalhes_tipicos_armaduras": (0.0, 300.0),
     "altura_notas_armaduras": (0.0, 600.0),
     "cor_ferro": (1, 255), "cor_hachura_pilar": (1, 255),
@@ -118,6 +119,9 @@ class CriteriosPranchas:
     reservar_corte: bool = True
     largura_corte: float = 90.0           # mm
     altura_corte: float = 150.0           # mm
+    # menor texto impresso do corte esquemático na folha de fôrmas: a escala do corte é escolhida por ele (pedido do
+    # Eng. Rodrigo, 27/11/2026 12h50 Cuiabá: «pelo menos 2 mm impresso»)
+    texto_minimo_corte: float = 2.0       # mm
     reservar_detalhes_tipicos: bool = True
     altura_detalhes_tipicos: float = 100.0  # mm
     # pranchas de armadura (conteúdo «Armação de …», pedido do Eng. Rodrigo de 14/11/2026 04h13–04h15 UTC): a tabela

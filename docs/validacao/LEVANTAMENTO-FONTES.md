@@ -13,9 +13,12 @@ Disponíveis em PDF no escritório: NBR 6118 (2014, 2023 e Emenda 1:2026; també
 2018), NBR 6484:2020, NBR 8953:2015, NBR 9062:2017, NBR 14432:2001, NBR 15200:2012, NBR 16055 (2012 e 2022), NBR
 7187:2003, NBR 7188:2013, NBR 8800:2024, NBR 14762, NBR 16239:2013, NBR 12131:1992, NBR 12007:1990.
 
-**Atenção:** a NBR 8681 disponível é a de **2025**; o código cita a de 2003 (5.1.3, 5.1.5 e outras). Conferir a
-numeração dos itens citados ao criar as fichas da NBR 8681 (VI.2 em diante) e registrar a diferença numa dúvida, se
-houver.
+**NBR 8681: vale a de 2025** (decisão do Eng. Rodrigo em 27/11/2026, «utilize a mais atual»). Conferido na 2025
+(27/11): os itens que o código cita da 2003 têm o mesmo número e o mesmo assunto na 2025 (4.2.1 classificação das
+ações; 5.1.3, 5.1.3.1 e 5.1.3.3 combinações últimas; 5.1.4 coeficientes de ponderação; 5.1.5 combinações de serviço;
+Tabelas 1 a 6 com a mesma numeração). O fator ψ0j,ef (ψ2 para ação especial de atuação muito curta) é definido no
+5.1.3.2 e usado no 5.1.3.3. As fichas da NBR 8681 usam a 2025; os valores das tabelas são conferidos em cada ficha. As
+citações «NBR 8681:2003» do código passam a «NBR 8681:2025» num PR à parte, só de comentários.
 
 Faltam no escritório: NBR 7480 (citada 80 vezes no código, bitolas e massas), NBR 7191, NBR 14931 e NBR 6120 com a
 tabela de impacto, se a 2019 não bastar.

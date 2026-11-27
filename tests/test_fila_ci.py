@@ -382,3 +382,21 @@ def test_partes_do_ci_cobrem_cada_teste_uma_vez():
     assert set(partes) == {0, 1, 2, 3}
     assert partes == [parte_do_teste(n, 4) for n in nomes]
     assert min(partes.count(p) for p in range(4)) > 0.2 * len(nomes)  # nenhuma parte fica quase vazia
+
+
+def test_pr_vai_para_o_predator_se_ha_runner_livre_senao_para_o_linux():
+    """tools/ci/onde.py (27/11/2026): o Linux pago só entra quando os runners do Predator estão todos ocupados."""
+    from tools.ci.onde import escolher, jobs_no_predator
+    rodadas = [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 9}]
+    jobs = {
+        1: [{"status": "in_progress", "labels": ["self-hosted", "Windows", "X64"]}],
+        2: [{"status": "queued", "labels": ["self-hosted", "Windows", "X64"]},
+            {"status": "completed", "labels": ["self-hosted", "Windows", "X64"]}],
+        3: [{"status": "in_progress", "labels": ["ubuntu-latest"]}],  # parte no Linux não ocupa o Predator
+        9: [{"status": "queued", "labels": ["self-hosted", "Windows", "X64"]}],  # a própria rodada não conta
+    }
+    ocupados = jobs_no_predator(rodadas, jobs.__getitem__, ignorar_id=9)
+    assert ocupados == 2
+    assert escolher(ocupados, 2) == "linux"
+    assert escolher(1, 2) == "windows"
+    assert escolher(0, 2) == "windows"

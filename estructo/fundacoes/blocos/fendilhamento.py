@@ -58,3 +58,52 @@ def calcular(bloco: Bloco, carga: Carregamento) -> list[FendilhamentoPilar]:
             T = FATOR * nd * max(0.0, 1.0 - a / b) if b > 0 else 0.0
             saida.append(FendilhamentoPilar(p.id, eixo, a, b, nd, T, T / fyd))
     return saida
+
+
+# ------------------------------------------------------------------------- Q.6g: conferência com a pele (D-652, D-654)
+ZONA_INICIO = 0.1          # × b, início da zona de tração de fendilhamento abaixo do topo (Leonhardt e Mönnig, vol. 2)
+ZONA_FIM = 1.0             # × b, fim da zona (a tração transversal some a uma profundidade da ordem de b)
+
+
+@dataclass(frozen=True)
+class ConferenciaFendilhamento:
+    """Decisão do Eng. Rodrigo (D-652, «conferir primeiro»): a armadura de pele das faces que o prisma de difusão
+    alcança, na altura da zona de tração, cobre o As do fendilhamento? Se não, estribos horizontais sob o pilar com a
+    diferença (`as_estribos`)."""
+    fend: FendilhamentoPilar
+    faces: int                 # faces laterais com pele que o prisma alcança (0, 1 ou 2)
+    zona: float                # m, altura da zona de tração dentro do bloco
+    as_pele: float             # m², pele dessas faces na zona
+    as_estribos: float         # m², o que falta: estribos horizontais sob o pilar (0 = a pele cobre)
+
+    @property
+    def coberto(self) -> bool:
+        return self.as_estribos <= 1e-12
+
+
+def conferir(bloco: Bloco, fends: list[FendilhamentoPilar], as_face: float) -> list[ConferenciaFendilhamento]:
+    """Hipóteses (D-654, a confirmar):
+    - barras da direção x (tração em x) são as de pele das duas faces de normal ±y; contam só as faces que o prisma
+      de difusão alcança na outra direção (distância do centro do pilar à face ≤ b da outra direção / 2);
+    - a zona de tração vai de 0,1·b a b abaixo do topo (Leonhardt e Mönnig, vol. 2, difusão de carga concentrada),
+      cortada na altura do bloco; a pele conta com `as_face` (m²/m) nessa altura;
+    - a malha do topo e a de distribuição do fundo não entram (fora da zona)."""
+    cont = bloco.contorno
+    por = {(f.pilar, f.eixo): f for f in fends}
+    pilares = {p.id: p for p in bloco.pilares}
+    saida = []
+    for f in fends:
+        if f.T <= 0:
+            saida.append(ConferenciaFendilhamento(f, 0, 0.0, 0.0, 0.0))
+            continue
+        outro_eixo = "y" if f.eixo == "x" else "x"
+        k = 1 if f.eixo == "x" else 0
+        p = pilares[f.pilar]
+        c = (p.x, p.y)[k]
+        lo, hi = min(q[k] for q in cont), max(q[k] for q in cont)
+        meia = por[(f.pilar, outro_eixo)].b / 2 if (f.pilar, outro_eixo) in por else 0.0
+        faces = sum(1 for dist in (c - lo, hi - c) if dist <= meia + 1e-9)
+        zona = max(0.0, min(ZONA_FIM * f.b, bloco.altura) - ZONA_INICIO * f.b)
+        as_pele = faces * as_face * zona
+        saida.append(ConferenciaFendilhamento(f, faces, zona, as_pele, max(0.0, f.As - as_pele)))
+    return saida

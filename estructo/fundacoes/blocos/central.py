@@ -28,6 +28,8 @@ Códigos (estáveis):
   resultado não serve com a estaca fora do bloco).
 - BLO-13 aviso: espaçamento entre eixos abaixo do critério (k·D) ou eixo perto da borda (D/2 + folga) (D-242).
   Hipótese provisória: o critério do escritório não atendido sem impedir o cálculo é aviso; a sobreposição é erro.
+- BLO-20 aviso: fendilhamento sob o pilar (bloco com vários pilares) que a pele das faces não cobre: estribos
+  horizontais sob o pilar com a diferença (Q.6g, D-652 e D-654).
 - BLO-15 aviso: quadro comparativo das reações (Q.3f, tolerâncias aprovadas em 14/11/2026): no bloco rígido (D-211),
   R3 ou R4 a mais de 5 % do R2 (redistribuição; acima de 10 %, comportamento flexível), ou malha da grelha ou da placa
   sem convergir a 1 %. A reação de projeto continua a do método do critério.
@@ -188,6 +190,16 @@ def avisos_de_bloco(nome: str, ident: str, pavimento_id: str | None, ponto, r) -
         texto = next((t for t in textos if "difere" in t), textos[0])
         saida.append(aviso("BLO-15", av.AVISO, f"quadro comparativo das reações: {_frase(texto)} (combinação "
                                                f"{comb}){_mais(len(comps))}."))
+    # BLO-20 (Q.6g, D-652): fendilhamento sob o pilar que a pele não cobre; o maior As de estribos nas combinações
+    faltas = [(f.as_estribos, f.fend.pilar, f.fend.eixo, c.combinacao, f)
+              for c in r.combinacoes for f in c.fendilhamento if not f.coberto]
+    if faltas:
+        _a, pilar, eixo, comb, f = max(faltas, key=lambda x: x[0])
+        saida.append(aviso("BLO-20", av.AVISO, f"fendilhamento sob o pilar {pilar} em {eixo}: As = "
+                                               f"{_num(f.fend.As * 1e4)} cm², a pele cobre {_num(f.as_pele * 1e4)} cm²; "
+                                               f"estribos horizontais sob o pilar com {_num(f.as_estribos * 1e4)} cm² "
+                                               f"(combinação {comb}){_mais(len({(x[1], x[2]) for x in faltas}))} "
+                                               "(NBR 6118, 21.2; D-652)."))
     saida += _geometria_e_pendencias(r, aviso)
     return saida
 

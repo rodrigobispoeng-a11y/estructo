@@ -412,7 +412,7 @@ class _Viga:
             pts = self._pontos_forma(e, a, y_f, w, h)
             with d.no_conjunto(*self.chave(e)):
                 d.ferro(Ferro(pontos=pts, bitola=e.phi, aco=self.arm.aco_estribo, marca=self.arm.marca(e),
-                              tipo="estribo", faixa=[(a * d.m, y_f * d.m), (b * d.m, y_f * d.m), e.s / 100.0, e.qtd],
+                              tipo="estribo", uso="estribo", faixa=[(a * d.m, y_f * d.m), (b * d.m, y_f * d.m), e.s / 100.0, e.qtd],
                               comprimento_cm=e.comprimento, esquematico=True, ampliacao=E / S, forma_desenhada=False))
 
     # ------------------------------------------------------------------------------------------- rebatidas
@@ -985,7 +985,7 @@ class _Viga:
                 continue
             desenhadas.add(id(peca))
             d.ferro(Ferro(pontos=pts, bitola=peca.phi, aco=self.arm.aco_estribo, marca=self.arm.marca(peca),
-                          tipo="estribo", faixa=[(a * self.d.m, y_f * self.d.m), (b * self.d.m, y_f * self.d.m),
+                          tipo="estribo", uso="estribo", faixa=[(a * self.d.m, y_f * self.d.m), (b * self.d.m, y_f * self.d.m),
                                                  peca.s / 100.0, peca.qtd],
                           comprimento_cm=peca.comprimento, esquematico=True, ampliacao=E / S))
         if e.em_c:                                             # a outra peça, oposta, tracejada (D-413)
@@ -1204,7 +1204,8 @@ class _Viga:
         tipo = type("Normal", (), {"em_c": False, "aberto": False, "fechado": False})
         pts = self._pontos_forma(tipo, x0, y0, w, h)
         d.ferro(Ferro(pontos=pts, bitola=p.phi, aco="50A" if p.phi in BITOLAS["50A"] else "60A",
-                      marca=self.arm.marca(p), quantidade=p.qtd, tipo="estribo", comprimento_cm=p.comprimento,
+                      marca=self.arm.marca(p), quantidade=p.qtd, tipo="estribo", uso="estribo",
+                      comprimento_cm=p.comprimento,
                       esquematico=True, ampliacao=E / S))
         x1, y1 = x0 + w, y0 + h
         hh, ww = _cm(p.h), _cm(p.b)

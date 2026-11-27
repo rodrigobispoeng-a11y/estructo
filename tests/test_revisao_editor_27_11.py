@@ -206,3 +206,22 @@ def test_calculo_do_refazer_fora_da_linha_da_interface(qtbot):
         raise cm.ComandoRecusado("o cálculo de agora não gera este detalhe")
     with pytest.raises(cm.ComandoRecusado, match="não gera"):
         sp.executar(recusa, "teste")
+
+
+# --- item 10: estribo da viga com o uso «estribo» ----------------------------------------------------------------------
+def test_estribos_da_viga_saem_com_uso_estribo_sem_aviso_falso_de_pino():
+    """Os estribos do detalhe da viga (croqui, faixas e estribo do corte) saíam com o uso padrão «longitudinal»: a
+    conferência usava o pino de barra longitudinal (NBR 6118, 9.4.2.2/Tabela 9.1: 5φ no CA-50/60 com φ < 20) em vez do
+    de estribo (9.4.6.1/Tabela 9.2: 3φ para φ ≤ 10) e acusava «trecho curto para as dobras do pino» nos ganchos do
+    croqui (61 croquis no edifício-exemplo). Agora todo ferro `tipo="estribo"` da viga tem `uso="estribo"` e a
+    conferência não acusa BARRA nos estribos."""
+    from estructo.aplicacoes import detalhar as dtl
+    from estructo.desenho import relacao_ferros as rf
+    from test_fatia_viga_grelha import caso
+    proj, ed, _ter, _v = caso(q=20.0)
+    docs, _ = dtl.gerar(proj, ed, ("vigas",))
+    doc = next(d for d in docs if d.tipo == "armadura_viga")
+    estribos = [o for o in doc.objetos if o.ferro is not None and o.ferro.tipo == "estribo"]
+    assert estribos and {o.ferro.uso for o in estribos} == {"estribo"}
+    ids = {o.id for o in estribos}
+    assert [a for a in rf.conferir(doc) if a.codigo == "BARRA" and ids & set(a.ids)] == []

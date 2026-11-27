@@ -40,7 +40,7 @@ from estructo.fundacoes.cortinas.motor.cortina import verificacao as mvc
 ATENDE, NAO_ATENDE, NAO_VERIFICADO = "Atende", "Não atende", "Não verificado"
 FYK_PADRAO = 500.0                       # MPa, CA-50 (o app fixa o CA-50)
 COBRIMENTO_MINIMO = 0.045                # m, o padrão do app (item 8.37e, D-155)
-TIPOLOGIA_APP = {"Espaçada": "ESPACADA", "Justaposta": "JUSTAPOSTA"}
+TIPOLOGIA_APP = {"Espaçada": "ESPACADA", "Justaposta": "JUSTAPOSTA", "Secante": "SECANTE"}
 PROCESSO_APP = {"Hélice contínua": "helice_continua", "Escavada": "escavada_sem_fluido", "Raiz": "raiz"}
 LADO_APP = {"Esquerdo": "left", "Direito": "right"}
 HIPOTESES = (
@@ -161,7 +161,9 @@ def projeto_da_cortina(edificio, cortina, projeto=None) -> dict:
         s["criteria"]["cortina"] = copy.deepcopy(crit_app)
         c = s["cortina"]
         c.update(tipo=TIPOLOGIA_APP[cortina.tipologia], processo=PROCESSO_APP[cortina.tipo_estaca],
-                 D=float(cortina.diametro), D_primaria=None, s=float(cortina.espacamento), H=H,
+                 D=float(cortina.diametro),
+                 D_primaria=(None if cortina.tipologia != "Secante" or cortina.diametro_primaria is None
+                             else float(cortina.diametro_primaria)), s=float(cortina.espacamento), H=H,
                  na_contido=None if ef.nivel_agua is None else float(ef.nivel_agua),
                  na_escavado=None if cortina.nivel_agua_escavado is None else float(cortina.nivel_agua_escavado),
                  provisoria=bool(_criterio(projeto, edificio, cortina, "cortinas_provisoria")))

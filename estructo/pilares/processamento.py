@@ -65,6 +65,9 @@ class ProcessamentoPilares:
     esforcos: list
     avisos: list[str]
     pilares: dict[str, PilarProcessado]
+    # T.12c (27/11/2026): (snapshot, resultados dos casos, combinações, avisos) do pórtico que deu os esforços, para a
+    # comparação com o TQS por caso (só verticais, característicos); None quando o processamento veio de fora
+    portico: tuple | None = None
 
     def ordenados(self) -> list[PilarProcessado]:
         return sorted(self.pilares.values(), key=lambda p: chave_natural(p.nome))
@@ -93,23 +96,25 @@ def _lances(edificio, pilar, resultados, esforcos) -> list[LanceProcessado]:
     return sorted(saida, key=lambda la: la.cota_base)
 
 
-def montar(edificio, resultados: dict, esforcos: list, avisos=()) -> ProcessamentoPilares:
+def montar(edificio, resultados: dict, esforcos: list, avisos=(), portico=None) -> ProcessamentoPilares:
     """O `ProcessamentoPilares` a partir da saída do `pilares_do_modelo.dimensionar` (resultados, esforços, avisos)."""
     pilares = {}
     for p in edificio.pilares:
         lances = _lances(edificio, p, resultados, esforcos)
         if lances:
             pilares[p.id] = PilarProcessado(p.id, p.nome, lances)
-    return ProcessamentoPilares(resultados, list(esforcos), list(avisos), pilares)
+    return ProcessamentoPilares(resultados, list(esforcos), list(avisos), pilares, portico)
 
 
 def processar(projeto, edificio, processos: int = 1, portico=None, andamento=None) -> ProcessamentoPilares:
     """Dimensionamento › Pilares › Dimensionar: o pórtico do edifício e o dimensionamento de todos os lances.
     `portico` e `andamento`: os de `aplicacoes.pilares_do_modelo.dimensionar` (processamento global)."""
     from estructo.aplicacoes import pilares_do_modelo as pm
+    if portico is None:                     # resolvido aqui para ficar guardado (comparação com o TQS, T.12c)
+        portico = pm.portico_resolvido(projeto, edificio, "pilares")
     resultados, esforcos, avisos = pm.dimensionar(projeto, edificio, processos=processos, portico=portico,
                                                   andamento=andamento)
-    return montar(edificio, resultados, esforcos, avisos)
+    return montar(edificio, resultados, esforcos, avisos, portico)
 
 
 # --- tabela de resultados (tela «Resultados de pilares») -------------------------------------------------------------

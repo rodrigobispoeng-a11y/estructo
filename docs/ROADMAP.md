@@ -1912,7 +1912,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
       os resultados da grelha por caso estão só em binário, FOR*M.RSX/GRX).
     - [ ] T.12b2 Rodar no TQS uma CÓPIA do Mod-Padrão com as vigas recebendo os esforços da grelha (só verticais) e
       comparar com ela (o TEV de grelha é reconhecido sozinho); depende do Eng. Rodrigo processar a cópia
-  - [ ] T.12c Pilares (PILAR\LISPIL.LST por lance; convenção de pé-direito e lance «abaixo do pavimento», 26/11/2026)
+  - [x] T.12c (27/11) Pilares: `PILAR\SELEC.LST` (armadura e estribo escolhidos), `PILAR\LISPIL.LST` (bitolas que
+    passam, ASnec, λ, esforço que selecionou a armadura, critérios do lance) e `ESPACIAL\CARPIL.LST` (caso 1 do pórtico,
+    só verticais, N no topo e no pé por piso); comparação lance a lance de baixo para cima (D-590) com o N das verticais
+    do Estructo (pórtico guardado no processamento); escolha Vigas / Pilares na janela «Comparar resultados»; D-655
   - [ ] T.12d Fundações (ESPACIAL\PORLID.TXT e FUNDAC\BLOCO.LST)
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)

@@ -237,7 +237,7 @@ def test_comando_comparar_resultados(qtbot, tmp_path):
     e = Edificio("x", pavimentos=[Pavimento("Tipo", 3.0, 3.0, "Tipo")])
     janela.definir_projeto(Projeto(obra=Obra("x"), edificios=[e]))
     abertas = []
-    janela.comandos_modelador.janela_comparar_tqs = lambda comparar, pavs, pasta, atual: abertas.append(
+    janela.comandos_modelador.janela_comparar_tqs = lambda comparar, pavs, pasta, atual, *_: abertas.append(
         (comparar, pavs))
     assert janela.comandos_modelador.comparar_tqs()
     comparar, pavs = abertas[0]

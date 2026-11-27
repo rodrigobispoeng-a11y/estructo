@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from estructo.tqs import comparar_vigas as cv
+from estructo.tqs import resultados_pilares as rp
 
 COLUNAS = ("Vão", "Grupo", "Grandeza", "Unid.", "TQS", "Estructo", "Δ", "Δ %", "Situação", "Critério")
 COR_TQS = QColor("#e67e22")        # TQS: laranja, tracejado
@@ -41,6 +42,11 @@ COR_DENTRO = QColor(39, 174, 96, 50)
 NOTA = ("O TQS é a referência de comparação, não gabarito. Situação pelas tolerâncias v1 aprovadas "
         "(docs/validacao/TOLERANCIAS.md); diferença que vem de hipótese diferente (aba Hipóteses) não é erro de um dos "
         "lados. Esforços do TQS: envoltória ELU1 ÷ 1,4; do Estructo: envoltória ELU ÷ 1,4.")
+NOTA_PILARES = ("O TQS é a referência de comparação, não gabarito. Situação pelas tolerâncias v1 aprovadas "
+                "(docs/validacao/TOLERANCIAS.md). N só das cargas verticais, característico: TQS caso 1 do pórtico "
+                "(ESPACIAL\\CARPIL.LST) × Estructo PP + Permanente + Variável. Armadura e estribo do TQS-Pilar "
+                "(PILAR\\SELEC.LST e LISPIL.LST). Lances de baixo para cima.")
+VIGAS, PILARES = "Vigas", "Pilares"
 
 
 def _num(x, casas: int = 2) -> str:
@@ -126,19 +132,29 @@ class GraficoEnvoltorias(QWidget):
 
 
 class JanelaCompararTQS(QDialog):
-    """`comparar(pasta, planta, pavimento_id)` → (comparações, avisos) ou ValueError; `pavimentos`: [(id, nome)]."""
+    """`comparar(pasta, planta, pavimento_id)` → (comparações, avisos) ou ValueError; `pavimentos`: [(id, nome)].
+    `comparar_pilares(pasta)` → (comparações, avisos) ou ValueError (T.12c): com ele, a janela ganha a escolha
+    Vigas / Pilares; os pilares são do edifício inteiro (sem planta nem pavimento)."""
 
     def __init__(self, comparar, pavimentos: list[tuple[str, str]], pasta_inicial: str = "",
-                 pavimento_atual: str | None = None, pai=None) -> None:
+                 pavimento_atual: str | None = None, pai=None, comparar_pilares=None) -> None:
         super().__init__(pai)
-        self.setWindowTitle("Comparar resultados com o TQS: vigas")
+        self.setWindowTitle("Comparar resultados com o TQS")
         self.setObjectName("janelaCompararTqs")
         self.setMinimumSize(1180, 720)
         self._comparar = comparar
+        self._comparar_pilares = comparar_pilares
         self.comparacoes: list[cv.ComparacaoViga] = []
         self.avisos: list[str] = []
         caixa = QVBoxLayout(self)
         linha = QHBoxLayout()
+        self.elemento = QComboBox()
+        self.elemento.setObjectName("compararTqsElemento")
+        self.elemento.addItem(VIGAS)
+        if comparar_pilares is not None:
+            self.elemento.addItem(PILARES)
+        self.elemento.currentTextChanged.connect(self._trocar_elemento)
+        linha.addWidget(self.elemento)
         self.pasta = QLineEdit(pasta_inicial)
         self.pasta.setObjectName("compararTqsPasta")
         self.pasta.setPlaceholderText(r"C:\TQS\<edifício>")
@@ -161,9 +177,11 @@ class JanelaCompararTQS(QDialog):
         linha.addWidget(QLabel("Edifício do TQS"))
         linha.addWidget(self.pasta, 1)
         linha.addWidget(procurar)
-        linha.addWidget(QLabel("Planta do TQS"))
+        self._rotulo_planta = QLabel("Planta do TQS")
+        self._rotulo_pavimento = QLabel("Pavimento do Estructo")
+        linha.addWidget(self._rotulo_planta)
         linha.addWidget(self.planta)
-        linha.addWidget(QLabel("Pavimento do Estructo"))
+        linha.addWidget(self._rotulo_pavimento)
         linha.addWidget(self.pavimento)
         linha.addWidget(self.botao)
         caixa.addLayout(linha)
@@ -212,7 +230,7 @@ class JanelaCompararTQS(QDialog):
         divisor.setStretchFactor(1, 4)
         divisor.setSizes([220, 960])
         caixa.addWidget(divisor, 1)
-        nota = QLabel(NOTA)
+        self.nota = nota = QLabel(NOTA)
         nota.setWordWrap(True)
         nota.setObjectName("compararTqsNota")
         caixa.addWidget(nota)
@@ -229,7 +247,24 @@ class JanelaCompararTQS(QDialog):
         caixa.addLayout(rodape)
         self._carregar_plantas()
 
-    # --- pasta e planta ---------------------------------------------------------------------------------------------
+    # --- elemento, pasta e planta -----------------------------------------------------------------------------------
+    @property
+    def pilares(self) -> bool:
+        return self.elemento.currentText() == PILARES
+
+    def _trocar_elemento(self, _texto: str = "") -> None:
+        p = self.pilares
+        for w in (self._rotulo_planta, self.planta, self._rotulo_pavimento, self.pavimento):
+            w.setVisible(not p)
+        self.abas.setTabEnabled(self.abas.indexOf(self.grafico), not p)
+        self.tabela.setHorizontalHeaderLabels(("Lance" if p else "Vão",) + COLUNAS[1:])
+        self.nota.setText(NOTA_PILARES if p else NOTA)
+        self.comparacoes, self.avisos = [], []
+        self.lista.clear()
+        self.resumo.setText("")
+        self.exportar.setEnabled(False)
+        self._carregar_plantas()
+
     def _procurar(self) -> None:
         pasta = QFileDialog.getExistingDirectory(self, "Pasta do edifício do TQS", self.pasta.text())
         if pasta:
@@ -237,6 +272,13 @@ class JanelaCompararTQS(QDialog):
             self._carregar_plantas()
 
     def _carregar_plantas(self) -> None:
+        if self.pilares:
+            pasta = self.pasta.text().strip()
+            tem = rp.tem_resultados_de_pilares(pasta) if pasta else False
+            self.botao.setEnabled(tem)
+            if pasta and not tem:
+                self.resumo.setText("Nenhum PILAR\\SELEC.LST nesta pasta: processe os pilares no TQS.")
+            return
         antes = self.planta.currentText()
         self.planta.clear()
         plantas = cv.plantas_com_resultados(self.pasta.text().strip()) if self.pasta.text().strip() else []
@@ -254,8 +296,11 @@ class JanelaCompararTQS(QDialog):
     # --- comparação -------------------------------------------------------------------------------------------------
     def executar(self) -> bool:
         try:
-            self.comparacoes, self.avisos = self._comparar(self.pasta.text().strip(), self.planta.currentText(),
-                                                           self.pavimento.currentData())
+            if self.pilares:
+                self.comparacoes, self.avisos = self._comparar_pilares(self.pasta.text().strip())
+            else:
+                self.comparacoes, self.avisos = self._comparar(self.pasta.text().strip(), self.planta.currentText(),
+                                                               self.pavimento.currentData())
         except (OSError, ValueError) as erro:
             self.comparacoes, self.avisos = [], []
             self.lista.clear()
@@ -292,7 +337,7 @@ class JanelaCompararTQS(QDialog):
         fora, total = getattr(self, "_total", (0, 0))
         texto = (f"{c.nome}: {c.dentro} grandeza(s) dentro e {c.fora} fora da tolerância"
                  + (" · sentido da viga invertido em relação ao TQS" if c.invertida else "")
-                 + f".  Planta: {fora} de {total} fora.")
+                 + f".  {'Edifício' if self.pilares else 'Planta'}: {fora} de {total} fora.")
         if c.avisos:
             texto += "\n" + "\n".join(c.avisos)
         # avisos da planta (origem da envoltória do TQS, vigas só no Estructo...), os de viga já estão acima
@@ -333,11 +378,13 @@ class JanelaCompararTQS(QDialog):
         self.hipoteses.resizeRowsToContents()
 
     def _exportar(self) -> None:
-        caminho, _ = QFileDialog.getSaveFileName(self, "Exportar comparação", f"comparacao-tqs-{self.planta.currentText()}.csv",
+        nome = "pilares" if self.pilares else self.planta.currentText()
+        caminho, _ = QFileDialog.getSaveFileName(self, "Exportar comparação", f"comparacao-tqs-{nome}.csv",
                                                  "CSV (*.csv)")
         if caminho:
             self.gravar_csv(caminho)
 
     def gravar_csv(self, caminho: str) -> None:
         with open(caminho, "w", newline="", encoding="utf-8-sig") as f:
-            csv.writer(f, delimiter=";").writerows(cv.linhas_csv(self.comparacoes, self.planta.currentText()))
+            csv.writer(f, delimiter=";").writerows(cv.linhas_csv(self.comparacoes,
+                                                                 "Pilares" if self.pilares else self.planta.currentText()))

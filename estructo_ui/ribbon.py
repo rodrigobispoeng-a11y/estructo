@@ -573,7 +573,7 @@ ETAPAS: tuple[Etapa, ...] = (
                                            _g("bim.conferir_tqs", "Conferir com o Estructo", "conferir_tqs",
                                               palavras=("TQS", "armadura", "peso de aço", "comparar")),
                                            # T.12 (26/11/2026): resultados do TQS × do Estructo (vigas, pilares, fundações)
-                                           _g("bim.comparar_tqs", "Comparar resultados", "conferir_tqs",
+                                           _g("bim.comparar_tqs", "Comparar resultados", "comparar_tqs",
                                               palavras=("TQS", "esforços", "reações", "As", "estribos",
                                                         "envoltória", "VGESFS", "RELGER", "LISPIL", "pilares")))),)),
         # N.2 (PLANEJAMENTO 15.4, pedido de 10/11/2026): sólidos sem caráter estrutural, só para o IFC e a

@@ -740,6 +740,8 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float, plano: flo
             ini = max(ini, u1)
         if b - ini > 1e-9:
             livres.append((ini, b))
+        if d.parede:          # parede de alvenaria: outro material, a junta com o topo da sapata aparece
+            livres = [(a, b)]
         for u0, u1 in livres:
             f.prim(N_SECAO, "Linha", [(u0, h), (u1, h)])
     if magro > 1e-9:
@@ -788,8 +790,18 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float, plano: flo
         m = u1 - u0
         f.prim(N_PILAR_CORTE, "Linha", [(u0, h), (u0, topo)])
         f.prim(N_PILAR_CORTE, "Linha", [(u1, h), (u1, topo)])
-        f.prim(N_PILAR_CORTE, "Polilinha", [(u0 - 0.15 * m, topo), (u0 + 0.4 * m, topo), (u0 + 0.47 * m, topo + 0.6 * t),
-                                      (u0 + 0.53 * m, topo - 0.6 * t), (u0 + 0.6 * m, topo), (u1 + 0.15 * m, topo)])
+        ex = min(0.15 * m, 2.0 * t)              # a linha de interrupção passa pouco das faces (parede longa)
+        mz = min(m / 2, 0.40)                    # o zigue-zague no meio, com largura limitada
+        um = (u0 + u1) / 2
+        if m <= 0.80 + 1e-9:
+            zz = [(u0 + 0.4 * m, topo), (u0 + 0.47 * m, topo + 0.6 * t), (u0 + 0.53 * m, topo - 0.6 * t),
+                  (u0 + 0.6 * m, topo)]
+        else:
+            zz = [(um - 0.2 * mz, topo), (um - 0.06 * mz, topo + 0.6 * t), (um + 0.06 * mz, topo - 0.6 * t),
+                  (um + 0.2 * mz, topo)]
+        f.prim(N_PILAR_CORTE, "Polilinha", [(u0 - ex, topo)] + zz + [(u1 + ex, topo)])
+        if d.parede:                             # parede de alvenaria: sem arranques nem chamada
+            continue
         o = min(0.04, 0.25 * m)                 # arranques ocultos: do toco até sobre a malha, gancho para fora
         # o gancho do arranque passa acima do círculo das barras cortadas (maior que o ø fora do modo SapataCalc),
         # com ~0,6 mm de vão no papel para as linhas não se tocarem

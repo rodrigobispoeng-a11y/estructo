@@ -147,6 +147,9 @@ class SapataDados:
     # D-423 (Eng. Rodrigo, 20/11/2026): barras da camada de baixo (externa), a direção de maior momento por metro do
     # motor (`motor.camada_externa`); x por padrão. A numeração não muda: N1 = paralelas a x, como nas pranchas
     camada_externa: str = "x"
+    # sapata corrida sob parede (sapatas especiais, fatia 3, 27/11/2026): o «pilar» é a parede de alvenaria, sem
+    # arranques nem «PREVER ARRANQUES» nos cortes
+    parede: bool = False
 
 
 def validar(d: SapataDados) -> list[str]:
@@ -518,12 +521,15 @@ def porta_estribos(d: SapataDados) -> Malha | None:
                  vao=(-d.L / 2, d.L / 2))
 
 
+PHI_CONSTRUTIVA = 8.0      # mm, Eng. Rodrigo (27/11/2026, D-621): bitola mínima da construtiva do topo
+
+
 def superior_construtiva(d: SapataDados) -> tuple[str, Malha] | None:
     """Pedido do Eng. Rodrigo (27/11/2026, sapatas especiais): com armadura superior de cálculo numa direção só, a outra
     direção do topo recebe armadura construtiva (secundária), para fechar a malha superior. Regra da armadura
     secundária de flexão (NBR 6118:2023, Tabela 19.1, a mesma do SapataCalc na distribuição da sapata de divisa,
     `sapatacalc.alavanca`): As/m ≥ 20 % da principal por metro, ≥ 0,9 cm²/m e ≥ 0,5·ρmín·h; espaçamento ≤ 33 cm
-    (20.1). Bitola: a da superior de cálculo (hipótese D-621). Barras de cobrimento a cobrimento, distribuídas na
+    (20.1). Bitola: Ø 8 (Eng. Rodrigo, 27/11/2026, D-621). Barras de cobrimento a cobrimento, distribuídas na
     largura inteira. None sem superior de cálculo, com as duas direções ou na trapezoidal (topo inclinado)."""
     from estructo.fundacoes.sapatas.sapatacalc import rules
     sup = [k for k in ("superior_x", "superior_y") if k in d.malhas]
@@ -536,13 +542,17 @@ def superior_construtiva(d: SapataDados) -> tuple[str, Malha] | None:
     outra = "y" if eixo == "x" else "x"
     largura_principal = d.L if eixo == "x" else d.B          # barras paralelas a x distribuídas ao longo de y
     largura = d.B if outra == "y" else d.L                    # as construtivas, paralelas a `outra`, ao longo dela
-    ab = rules.area_barra(principal.phi)
+    phi = PHI_CONSTRUTIVA
+    ab = rules.area_barra(phi)
     fyk = 600.0 if str(d.aco).startswith("60") else 500.0
     rho_min = rules.rho_min_material(float(d.fck or 20.0), fyk, 1.4, 1.15)
     as_m = max(principal.n * ab / largura_principal / 5, 0.9e-4, 0.5 * rho_min * d.h)
-    util = largura - 2 * d.cobrimento - principal.phi / 1000
+    util = largura - 2 * d.cobrimento - phi / 1000
     n = max(2, math.ceil(as_m * largura / ab - 1e-9), math.ceil(util / 0.33 - 1e-9) + 1)
-    return f"superior_{outra}", Malha(phi=float(principal.phi), n=n, s=util / (n - 1))
+    # Eng. Rodrigo (27/11/2026): reta e pernas como as da positiva paralela, até o limite sem interferência; como o
+    # porta-estribos (D-427), sem o recuo D-382 da malha superior (vão = a sapata inteira)
+    comp = d.L if outra == "y" else d.B
+    return f"superior_{outra}", Malha(phi=phi, n=n, s=util / (n - 1), vao=(-comp / 2, comp / 2))
 
 
 def detalhar(d: SapataDados, compativel_sapatacalc: bool | None = None) -> ArmacaoSapata:
@@ -718,7 +728,8 @@ def para_dict(d: SapataDados) -> dict:
             **({"estribos": [d.estribos.phi, d.estribos.s, [list(p) for p in d.estribos.pares]]}
                if d.estribos is not None else {}),
             **({"compativel_sapatacalc": True} if d.compativel_sapatacalc else {}),
-            **({"camada_externa": d.camada_externa} if d.camada_externa != "x" else {})}
+            **({"camada_externa": d.camada_externa} if d.camada_externa != "x" else {}),
+            **({"parede": True} if d.parede else {})}
 
 
 def _extras_malha(m: Malha) -> list:
@@ -744,7 +755,7 @@ def de_dict(dados: dict) -> SapataDados:
         raise ValueError("dados da sapata: esperado objeto")
     desconhecidos = (set(dados) - set(CAMPOS_DADOS)
                      - {"malhas", "pilares", "faixas", "estribos", "compativel_sapatacalc",
-                                              "camada_externa"})
+                                              "camada_externa", "parede"})
     if desconhecidos:
         raise ValueError(f"dados da sapata: campos desconhecidos {sorted(desconhecidos)}")
     for campo, tipo in (("malhas", dict), ("faixas", dict), ("pilares", list), ("estribos", list)):
@@ -766,7 +777,7 @@ def de_dict(dados: dict) -> SapataDados:
     d = SapataDados(**{c: dados[c] for c in CAMPOS_DADOS if c in dados}, malhas=malhas, pilares=pilares,
                     faixas=faixas, estribos=estribos,
                     compativel_sapatacalc=dados.get("compativel_sapatacalc", False) is True,
-                    camada_externa=dados.get("camada_externa", "x"))
+                    camada_externa=dados.get("camada_externa", "x"), parede=dados.get("parede", False) is True)
     erros = validar(d)
     if erros:
         raise ValueError("; ".join(erros))
@@ -779,3 +790,20 @@ def dados_iniciais() -> SapataDados:
                           malhas={"inferior_x": Malha(12.5, 23, (3.00 - 0.10 - 0.0125) / 22),
                                   "inferior_y": Malha(12.5, 15, (2.00 - 0.10 - 0.0125) / 14)},
                           pilares=[("P1", [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)])])
+
+
+def dados_da_corrida(nome: str, resultado, comprimento: float, bw: float, h: float, cobrimento: float,
+                     fck: float | None, phi: float, aco: str = "50A") -> SapataDados:
+    """Sapata corrida sob parede (sapatas especiais, fatia 3, 27/11/2026) no detalhe da sapata: x = largura B
+    (transversal à parede), y = o trecho de `comprimento` (m) ao longo dela; a parede é o «pilar» (`parede=True`, sem
+    arranques). Principal (paralela a x) com o espaçamento do cálculo por metro (`corrida.calcular`) no comprimento;
+    distribuição (paralela a y) com as barras do cálculo na largura."""
+    util = comprimento - 2 * cobrimento - phi / 1000
+    n = math.ceil(util / resultado.s_principal - 1e-9) + 1
+    B = resultado.B
+    return SapataDados(nome=nome, B=B, L=comprimento, h=h, cobrimento=cobrimento, aco=aco, fck=fck,
+                       malhas={"inferior_x": Malha(phi, n, util / (n - 1)),
+                               "inferior_y": Malha(phi, resultado.n_dist, resultado.s_dist)},
+                       pilares=[("PAREDE", [(-bw / 2, -comprimento / 2), (bw / 2, -comprimento / 2),
+                                            (bw / 2, comprimento / 2), (-bw / 2, comprimento / 2)])],
+                       parede=True)

@@ -6,8 +6,12 @@ espaçamento ≤ 33 cm (20.1); a mesma da distribuição da sapata de divisa no 
 6,25 × 1,20 × 0,60 m, c = 3 cm, C25, superior de cálculo 9 ø 12,5 em x (largura 1,20 m):
 - ab = π·1,25²/4 = 1,2272 cm²; 20 %: 9 × 1,2272 / 1,20 / 5 = 1,84 cm²/m; mínimo 0,9 cm²/m;
 - ρmín (Tabela 17.3, C25) = 0,150 % → 0,5 × 0,0015 × 60 cm × 100 cm = 4,50 cm²/m (governa);
-- n por área: 4,50 × 6,25 / 1,2272 = 22,92 → 23; n por espaçamento: (625 − 6 − 1,25) = 617,75 cm / 33 = 18,7 → 19
-  intervalos → 20 barras; adota 23, s = 617,75 / 22 = 28,1 cm.
+- bitola Ø 8 (Eng. Rodrigo, 27/11/2026, D-621: «mínima, Ø8mm»), ab = π·0,8²/4 = 0,50265 cm²;
+- n por área: 4,50 × 6,25 / 0,50265 = 55,95 → 56; n por espaçamento: (625 − 6 − 0,8) = 618,2 cm / 33 = 18,7 → 19
+  intervalos → 20 barras; adota 56, s = 618,2 / 55 = 11,24 cm.
+Reta e pernas (Eng. Rodrigo, 27/11/2026: «pode aumentar até o limite em que não houver interferência»): as da
+inferior paralela (N2 em y), como o porta-estribos da D-427, sem o recuo D-382; a perna desce até apoiar na malha
+inferior, então fica no máximo a da inferior menos o apoio.
 """
 from __future__ import annotations
 
@@ -27,15 +31,18 @@ def _dados(**kw):
 def test_construtiva_em_y_pela_tabela_19_1():
     chave, m = sp.superior_construtiva(_dados())
     assert chave == "superior_y"
-    assert (m.phi, m.n) == (12.5, 23)
-    assert m.s == pytest.approx(6.1775 / 22)
+    assert (m.phi, m.n) == (8.0, 56)
+    assert m.s == pytest.approx(6.182 / 55)
 
 
 def test_detalhe_ganha_a_posicao_construtiva():
     arm = sp.detalhar(_dados())
     sup = [p for p in arm.posicoes if p.face == "superior"]
-    assert [(p.direcao, p.quantidade) for p in sup] == [("x", 9), ("y", 23)]
+    assert [(p.direcao, p.quantidade) for p in sup] == [("x", 9), ("y", 56)]
     assert "Construtiva" in sup[1].origem and sup[1].perna > 0
+    (inf_y,) = [p for p in arm.posicoes if p.chave == "inferior_y"]
+    assert sup[1].reta == inf_y.reta                        # 114, não mais 102
+    assert inf_y.perna - 3 <= sup[1].perna <= inf_y.perna
 
 
 def test_sem_construtiva_quando_nao_cabe():

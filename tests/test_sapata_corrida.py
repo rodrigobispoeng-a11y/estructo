@@ -55,3 +55,18 @@ def test_flexivel_usa_cortante_de_laje():
     assert r.rigida is False
     d = 0.25 - 0.03 - 0.005
     assert r.VSd == pytest.approx(1.4 * 200 / 1.15 * (0.475 - d))
+
+
+def test_detalhe_da_corrida_sem_arranques():
+    """Trecho de 4,00 m: principal ø 10 c/13 → (400 − 6 − 1) = 393 cm / 13 = 30,2 → 31 vãos → 32 barras (c/12,7);
+    distribuição: as 5 do cálculo. A parede não tem arranques nem «PREVER ARRANQUES»; volta igual pelo dicionário."""
+    from estructo.aplicacoes import sapata as sp
+    from estructo.aplicacoes import sapata_desenho as sd
+    d = sp.dados_da_corrida("SC1", cr.calcular(CASO), 4.0, 0.20, 0.40, 0.03, 25.0, 10.0)
+    arm = sp.detalhar(d)
+    assert [(p.direcao, p.quantidade) for p in arm.posicoes] == [("x", 32), ("y", 5)]
+    doc = sd.documento(arm)
+    textos = [o.anotacao.texto for o in doc.objetos if getattr(o, "anotacao", None) is not None]
+    assert "PREVER ARRANQUES" not in textos
+    assert not [o for o in doc.objetos if o.nivel == sd.N_ARRANQUE]
+    assert sp.de_dict(sp.para_dict(d)) == d

@@ -19,3 +19,11 @@ test_escada_viga_d543, test_vigas_v6c4b2_furos_pecas, test_armadura_3d_viga_comp
 
 Pendências: espinha com degrau maciço, último estribo com a chegada na quebra do topo (C1), fora da decisão do item 13;
 item 14 (1º estribo da espinha com viga sob o 1º degrau) sem resposta.
+
+## 27/11/2026 — estribos em toda a viga inclinada (pedido do Eng. Rodrigo)
+
+- `escada_viga.estribos_da_viga`: estribos fechados também nos patamares (verticais), inclinados no lance; cada um cabe
+  na faixa da viga com cobrimento, fica fora dos apoios e desvia de ganchos e dobras. Espinha padrão: 9 + 21 + 4 = 34.
+- 3D (`colocacao`) e 2D (`escada_viga_desenho`, uma faixa por trecho) usam a mesma lista.
+- Achado marginal: balanço com ai = as = 2, C1 N3 × N4 tangente por 0,1 mm num canto (a tratar).
+- Próximo: dimensionar a viga inclinada (flexão, cortante, torção, pele), hipóteses em D-575.

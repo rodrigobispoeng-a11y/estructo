@@ -2232,35 +2232,15 @@ def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
     if est is not None:
         ft = float(est.bitola) / 1000.0
         phi_v = max(f[1] for f in familias)
-        sen, cos_ = tg / u, 1.0 / u
-        ell = float(arm.vao) * u
-        q = max(int(est.quantidade), 1)
         # por fora das barras, encostado (+ a flecha das cordas das dobras, b3.ERRO_CORDA)
         dn = c - ft / 2.0 - b3.ERRO_CORDA
         ya, yb = yv0 + dn, yv1 - dn
-        faixa_v = evd._faixa_da_viga(arm, apoios)
-        # e entre as pernas das pontas das barras da viga (os ganchos verticais), sem cruzá-las
-        s_pontas = [q[0] for p_ in longas for q in (p_.pontos[0], p_.pontos[-1])]
-        folga_s = (phi_v + ft) / 2.0 + b3.ERRO_CORDA
-        s_min = min((s_ for s_ in s_pontas if s_ < float(arm.vao) / 2.0), default=-1e9) + folga_s
-        s_max = max((s_ for s_ in s_pontas if s_ > float(arm.vao) / 2.0), default=1e9) - folga_s
-
-        def secao(tt):                                     # fundo e topo da seção perpendicular em tt (inclinado)
-            s_ = tt * cos_
-            zf_ = g["delta"] + s_ * tg - hv * u
-            return (s_, zf_), (s_ - sen * hv, zf_ + cos_ * hv)
-
-        def cabe(tt):
-            return all(_no_poligono(q_, faixa_v) and s_min <= q_[0] <= s_max for d_ in (-c, c) for q_ in secao(tt + d_))
-
-        # D-554 item 11: os estribos no trecho inclinado em que a seção inteira está na viga, a c das pontas dele
-        validos = [k * 0.002 for k in range(int(-0.5 / 0.002), int((ell + 0.5) / 0.002) + 1) if cabe(k * 0.002)]
-        t0, t1 = (min(validos), max(validos)) if validos else (c, ell - c)
-        for i in range(q):
-            tpos = t0 + (t1 - t0) * (i / (q - 1) if q > 1 else 0.5)
-            (s0, zf), _topo = secao(tpos)
-            base = (s0 - sen * dn, zf + cos_ * dn)
-            topo = (s0 - sen * (hv - dn), zf + cos_ * (hv - dn))
+        # estribos em toda a viga (pedido do Eng. Rodrigo de 26/11/2026, D-575): as posições de
+        # `escada_viga.estribos_da_viga`, verticais nos patamares e perpendiculares ao eixo no lance
+        posicoes = [q_ for t_ in g.get("estribos", ()) for q_ in t_["posicoes"]]
+        for i, ((sb, zb), (ls, lz)) in enumerate(posicoes):
+            base = (sb + ls * dn, zb + lz * dn)
+            topo = (sb + ls * (hv - dn), zb + lz * (hv - dn))
             pts = ((base[0], ya, base[1]), (base[0], yb, base[1]), (topo[0], yb, topo[1]), (topo[0], ya, topo[1]))
             pernas_est += [(ft, ya, base, topo), (ft, yb, base, topo)]
             bid = f"N{est.marca}#{i + 1}"

@@ -126,21 +126,22 @@ def corte_aa(d, arm, apoios) -> None:
             z = T - g["ad"] - (ng.bitola + ds.bitola) / 2000
             with f.no_conjunto(f"N{ds.marca}"):
                 f.prim(ed.N_FERRO, "Linha", [(s_k[k] + c, z), (s_k[k + 1] - c, z)])
-    # faixa dos estribos 4,2 t abaixo do fundo, no trecho inclinado
+    # faixas dos estribos 4,2 t abaixo do fundo, uma por trecho da viga (lance e patamares: pedido do Eng. Rodrigo de
+    # 26/11/2026, «os trechos horizontais também devem receber estribos»), do 1º ao último estribo do trecho
     est = P["estribo viga"]
     al = math.atan(g["tg"])
-    dirv = (math.sin(al), -math.cos(al))
-    L = arm.vao
-
-    def fundo(s):
-        return g["delta"] + s * g["tg"] - g["hv"] * g["u"]
-
-    s1_ = max(0.0, faixa[0][0])                         # o fundo inclinado começa no corte do pé
-    k1, k2 = (s1_, fundo(s1_)), (L, fundo(L))
+    rot = f"N{est.marca} ø {est.bitola:g} C/{est.espacamento * 100:g}"
     D = 4.2 * t
-    pa, pc = (k1[0] + dirv[0] * D, k1[1] + dirv[1] * D), (k2[0] + dirv[0] * D, k2[1] + dirv[1] * D)
-    with f.no_conjunto(f"N{est.marca}"):
-        d._faixa(k1, k2, pa, pc, dirv, f"N{est.marca} ø {est.bitola:g} C/{est.espacamento * 100:g}")
+    for tr in g.get("estribos", ()):
+        k1, k2 = tr["posicoes"][0][0], tr["posicoes"][-1][0]
+        with f.no_conjunto(f"N{est.marca}"):
+            if tr["tipo"] == "inclinado":
+                dirv = (math.sin(al), -math.cos(al))
+                pa = (k1[0] + dirv[0] * D, k1[1] + dirv[1] * D)
+                pc = (k2[0] + dirv[0] * D, k2[1] + dirv[1] * D)
+                d._faixa(k1, k2, pa, pc, dirv, rot)
+            else:
+                d._faixa_patamar(k1, k2, (0.0, -1.0), rot)
     # barras da viga fora (D = 18 t na vertical, como a lisa)
     Dv = 18.0 * t
     desl = {"viga chegada": -2, "viga inferior": -1, "viga porta-estribo": 1, "viga negativa": 2, "viga reforço": 2}

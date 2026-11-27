@@ -2,8 +2,9 @@
 
 Oráculo à mão (caso padrão da plissada, h da placa = 8 cm, c = 2,5 cm, b = 115, p = 30, e = 17,5, 9 espelhos, viga
 20 × 40, patamares com viga nas duas pontas):
-- estribo da viga 15 × 35: 2(15 + 35) + 2·máx(5; 0,315) = 110 → C = 110; ℓ = 240 · √(1 + (17,5/30)²) = 277,85 cm;
-  q = 1 + ⌈(277,85 − 5)/15⌉ = 1 + ⌈18,19⌉ = 20;
+- estribo da viga 15 × 35: 2(15 + 35) + 2·máx(5; 0,315) = 110 → C = 110; em toda a viga (Eng. Rodrigo, 26/11/2026,
+  D-575; antes só no lance, 20): 9 no patamar de baixo, 21 no lance e 4 no de cima = 34 (contas dos trechos em
+  test_armadura_3d_escada.test_espinha_a_mao);
 - negativa do degrau, espinha: 3 + (115 − 5) + 3 = 116 (ganchos 8 − 5 = 3); 1 + ⌈(30 − 5)/15⌉ = 3 por degrau, 8 degraus:
   8x3 (24 barras);
 - negativa do degrau, balanço à esquerda (D-554 item 12, Eng. Rodrigo 27/11/2026: entra na viga por baixo das barras
@@ -40,7 +41,7 @@ def test_espinha_a_mao():
     esc, ap, par, c = _caso("Espinha de peixe")
     arm = el.armar(esc, c, par, ap, 25.0)
     est = _p(arm, "estribo viga")
-    assert (est.quantidade, est.comprimento_cm, est.bitola) == (20, 110, 6.3)
+    assert (est.quantidade, est.comprimento_cm, est.bitola) == (34, 110, 6.3)
     ng = _p(arm, "degrau negativa")
     assert (ng.grupos, ng.quantidade, ng.comprimento_cm) == (8, 24, 116)
     ds = _p(arm, "degrau distribuição")

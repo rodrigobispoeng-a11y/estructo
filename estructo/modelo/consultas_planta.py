@@ -96,6 +96,8 @@ class Interferencia:
 
 def _interferencias(edificio, tipos_a, tipos_b, filtro_a=None) -> list[Interferencia]:
     from estructo import planta as pl
+    from estructo.modelo.pilar_inclinado import apoiado_em_pilar
+    pilares = {p.id: p for p in edificio.pilares}
     achadas = []
     for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
         figs = [f for f in pl.figuras_da_planta(edificio, pav.id, "Nenhum") if f.camada == "ativo" and f.contornos]
@@ -108,6 +110,9 @@ def _interferencias(edificio, tipos_a, tipos_b, filtro_a=None) -> list[Interfere
                 if fa.elemento_id == fb.elemento_id or par in vistos:
                     continue
                 vistos.add(par)
+                if (fa.elemento_id in pilares and fb.elemento_id in pilares
+                        and apoiado_em_pilar(edificio, pilares[fa.elemento_id], pilares[fb.elemento_id], pav.id)):
+                    continue                           # D-576: o inclinado que nasce em outro pilar
                 area = sum(area_comum(ca, cb) for ca in fa.contornos if len(ca) >= 3
                            for cb in fb.contornos if len(cb) >= 3)
                 if area > AREA_MINIMA_INTERFERENCIA:

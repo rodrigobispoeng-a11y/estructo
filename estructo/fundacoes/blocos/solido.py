@@ -244,14 +244,19 @@ def forca_superficie(m: Malha, nome: str, t: tuple[float, float, float]) -> np.n
     return F
 
 
-def resolver(K, F) -> np.ndarray:
-    """K·u = F, K simétrica positiva: gradientes conjugados com Jacobi (rápido na malha do bloco); se não convergir,
-    LU esparsa (SuperLU), que é exata mas lenta em malha 3D fina."""
+def resolver(K, F, grosso=None) -> np.ndarray:
+    """K·u = F, K simétrica positiva: gradientes conjugados com Jacobi (rápido na malha do bloco), mais a correção
+    grossa de dois níveis quando `grosso` = (Z, E⁻¹) (`espaco_grosso`); se não convergir, LU esparsa (SuperLU), que é
+    exata mas lenta em malha 3D fina."""
     from scipy.sparse.linalg import LinearOperator, cg
     K = K.tocsr()
     d = K.diagonal()
     if np.all(d > 0):
-        M = LinearOperator(K.shape, lambda v: v / d)
+        if grosso is None:
+            M = LinearOperator(K.shape, lambda v: v / d)
+        else:
+            Z, Ei = grosso
+            M = LinearOperator(K.shape, lambda v: v / d + Z @ (Ei @ (Z.T @ v)))
         u, info = cg(K, F, rtol=1e-12, maxiter=20 * K.shape[0], M=M)
         if info == 0 and np.linalg.norm(K @ u - F) <= 1e-9 * max(np.linalg.norm(F), 1e-30):
             return u
@@ -399,6 +404,13 @@ class Sistema:
     f_peso: np.ndarray                     # forças nodais do peso próprio com fator 1 (completo)
     peso: tuple                            # força de volume com fator 1 (kN/m³)
     estacas: dict = field(default_factory=dict)     # id -> (nó do centro, kt, kv)
+    _grosso: object = None
+
+    def grosso(self):
+        """Espaço grosso do pré-condicionador de dois níveis (`base_grossa`), montado uma vez por sistema."""
+        if self._grosso is None:
+            self._grosso = espaco_grosso(self.Kr, base_grossa(self))
+        return self._grosso
 
     def coluna_pilar(self, pilar: str, componente: int) -> int:
         """Coluna reduzida do GL do pilar (0 Vx, 1 Vy, 2 −N, 3 Mx, 4 My, 5 T)."""
@@ -497,6 +509,66 @@ def preparar(bloco: Bloco, passo: float | None = None, modulo: float | None = No
                    peso, info_estacas)
 
 
+CAIXA_GROSSA = (0.50, 0.50, 0.40)     # m, caixas do espaço grosso (ensaio de 27/11/2026: VF-07 de 4322 para 316 iterações)
+
+
+def base_grossa(s: Sistema, caixa: tuple = CAIXA_GROSSA):
+    """Base Z do espaço grosso: os 6 modos de corpo rígido (translações e rotações) de cada caixa da malha, nos gl
+    reduzidos (nós livres pelas coordenadas, mestres pelo ponto do pilar ou da estaca). É a decomposição por agregados
+    da elasticidade (agregação suavizada sem a suavização; Vaněk, Mandel e Brezina, Computing 56, 1996): os modos de
+    baixa energia do bloco sobre molas fracas, que travam o Jacobi, saem da correção grossa."""
+    m = s.malha
+    n = s.Kr.shape[0]
+    Tc = s.T.tocsc()
+    nl = n - len(s.mest)
+    P = np.zeros((n, 3))
+    comp = np.zeros(n, dtype=np.int64)
+    g = Tc.indices[Tc.indptr[:nl]]                       # coluna livre c -> gl completo (uma entrada 1)
+    P[:nl] = m.nos[g // 3]
+    comp[:nl] = g % 3
+    pil = {p.id: p for p in s.bloco.pilares}
+    for pid, g0 in s.mestres_pilar.items():
+        c = s.mest[g0]
+        P[c:c + 6] = (pil[pid].x, pil[pid].y, s.bloco.altura)
+        comp[c:c + 6] = range(6)
+    est = {e.id: e for e in s.bloco.estacas}
+    for eid, g0 in s.mestres_estaca.items():
+        c = s.mest[g0]
+        P[c:c + 3] = (est[eid].x, est[eid].y, 0.0)
+        comp[c:c + 3] = (2, 3, 4)                          # w, θx, θy
+    idx = np.floor((P - P.min(axis=0)) / np.asarray(caixa, float)).astype(np.int64)
+    _chaves, caixa_de = np.unique(idx, axis=0, return_inverse=True)
+    caixa_de = caixa_de.ravel()
+    nb = int(caixa_de.max()) + 1
+    cont = np.bincount(caixa_de, minlength=nb).astype(float)
+    centro = np.column_stack([np.bincount(caixa_de, P[:, k], nb) / cont for k in range(3)])
+    x, y, z = (P - centro[caixa_de]).T
+    um, zero = np.ones(n), np.zeros(n)
+    # valor de cada modo (Tx, Ty, Tz, Rx, Ry, Rz) no gl, pela componente: u, v, w (translação + rotação × r) e θ
+    tabela = {0: (um, zero, zero, zero, z, -y), 1: (zero, um, zero, -z, zero, x), 2: (zero, zero, um, y, -x, zero),
+              3: (zero, zero, zero, um, zero, zero), 4: (zero, zero, zero, zero, um, zero),
+              5: (zero, zero, zero, zero, zero, um)}
+    linhas, colunas, valores = [], [], []
+    for c_, modos in tabela.items():
+        sel = np.flatnonzero(comp == c_)
+        for k, v in enumerate(modos):
+            vv = v[sel]
+            nz = vv != 0
+            linhas.append(sel[nz])
+            colunas.append(6 * caixa_de[sel[nz]] + k)
+            valores.append(vv[nz])
+    return sparse.csr_matrix((np.concatenate(valores), (np.concatenate(linhas), np.concatenate(colunas))),
+                             shape=(n, 6 * nb))
+
+
+def espaco_grosso(K, Z):
+    """(Z, E⁺) com E = Zᵀ·K·Z (pseudo-inversa: modos de caixa sem rigidez ficam de fora)."""
+    E = (Z.T @ K @ Z).toarray()
+    w, V = np.linalg.eigh(E)
+    ok = w > w.max() * 1e-12
+    return Z, (V[:, ok] / w[ok]) @ V[:, ok].T
+
+
 def forcas_reduzidas(s: Sistema, carga: Carregamento) -> np.ndarray:
     """Vetor de cargas reduzido do carregamento: peso próprio (fator da carga) e os esforços dos pilares."""
     Fr = s.T.T @ (s.f_peso * carga.fator_peso_proprio) if carga.com_peso_proprio else np.zeros(s.Kr.shape[0])
@@ -543,16 +615,16 @@ def resultado(s: Sistema, ur: np.ndarray, carga: Carregamento, com_tensoes: bool
 def calcular(bloco: Bloco, carga: Carregamento, passo: float | None = None, modulo: float | None = None,
              nu: float = NU, extras: tuple = ((), ())) -> ResultadoSolido:
     s = preparar(bloco, passo, modulo, nu, extras)
-    return resultado(s, resolver(s.Kr, forcas_reduzidas(s, carga)), carga)
+    return resultado(s, resolver(s.Kr, forcas_reduzidas(s, carga), grosso=s.grosso()), carga)
 
 
-def resolver_varios(K, F: np.ndarray, rtol: float = 1e-12) -> np.ndarray:
+def resolver_varios(K, F: np.ndarray, rtol: float = 1e-12, grosso=None) -> np.ndarray:
     """K·U = F para várias colunas de uma vez: gradientes conjugados com Jacobi, uma iteração por coluna em paralelo
     (o produto K·P de várias colunas custa pouco mais que o de uma). Coluna que não converge vai ao `resolver`."""
     K = K.tocsr()
     F = np.asarray(F, float)
     if F.ndim == 1:
-        return resolver(K, F)
+        return resolver(K, F, grosso)
     n, k = F.shape
     d = K.diagonal()
     if not np.all(d > 0):
@@ -561,8 +633,14 @@ def resolver_varios(K, F: np.ndarray, rtol: float = 1e-12) -> np.ndarray:
     nf = np.linalg.norm(F, axis=0)
     alvo = rtol * np.maximum(nf, 1e-30)
     dinv = (1.0 / d)[:, None]
+
+    def prec(R_):
+        if grosso is None:
+            return R_ * dinv
+        Zg, Ei = grosso
+        return R_ * dinv + Zg @ (Ei @ (Zg.T @ R_))
     R = np.array(F, dtype=float, order="C", copy=True)
-    Z = R * dinv
+    Z = prec(R)
     P = Z.copy()
     rz = np.einsum("ij,ij->j", R, Z)
     ativo = (nf > 0).astype(float)            # coluna convergida fica parada (passo nulo), sem copiar colunas
@@ -575,7 +653,7 @@ def resolver_varios(K, F: np.ndarray, rtol: float = 1e-12) -> np.ndarray:
         U += P * a
         R -= Q * a
         nr = np.sqrt(np.einsum("ij,ij->j", R, R))
-        Z = R * dinv
+        Z = prec(R)
         rz_novo = np.einsum("ij,ij->j", R, Z)
         beta = np.where(ativo > 0, rz_novo / np.where(rz != 0, rz, 1.0), 0.0)
         P = Z + P * beta
@@ -583,7 +661,7 @@ def resolver_varios(K, F: np.ndarray, rtol: float = 1e-12) -> np.ndarray:
         ativo[nr <= alvo] = 0.0
     for j in range(k):
         if nf[j] > 0 and np.linalg.norm(K @ U[:, j] - F[:, j]) > 1e-9 * nf[j]:
-            U[:, j] = resolver(K, F[:, j])
+            U[:, j] = resolver(K, F[:, j], grosso)
     return U
 
 
@@ -599,7 +677,7 @@ def unitarios(s: Sistema, componentes, peso: bool) -> tuple[np.ndarray, list]:
         else:
             p, k = c
             F[s.coluna_pilar(p, k), j] = -1.0 if k == 2 else 1.0
-    return resolver_varios(s.Kr, F), chaves
+    return resolver_varios(s.Kr, F, grosso=s.grosso()), chaves
 
 
 def coeficientes(chaves: list, carga: Carregamento) -> np.ndarray:

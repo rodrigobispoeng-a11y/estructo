@@ -39,6 +39,8 @@ LARGURA_COM_NOMES = 380.0     # a partir desta largura aparece a coluna com o no
 ALTURA_LAJE = 0.40            # m, espessura desenhada da laje (a do modelo DXF)
 ALTURA_FUNDACAO_PADRAO = 1.0  # m, base desenhada quando o edifício não tem pavimento Fundação
 BASE_MINIMA = 16.0            # px, altura mínima da base (cabe o nome)
+# 26/11/2026 22h46: faixas largas só no térreo, nos subsolos (e em tudo abaixo do térreo) e no sobressolo
+TIPOS_LARGOS_CORTE = ("Subsolo", "Térreo", "Sobressolo")
 
 # Posições horizontais nas unidades do modelo DXF (cm de desenho). Edifício de 450 a 2250, com
 # pilares de 50 e três vãos; topo reduzido ao vão central; base de 0 a 2700.
@@ -190,6 +192,7 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
     andares: list[Andar] = []
     vistos: set[str] = set()
     n = len(instancias)
+    cota_terreo = next((i.cota for i in instancias if tipos.get(i.pavimento_id) == "Térreo"), None)
     for k, inst in enumerate(instancias):
         planta = "" if inst.pavimento_id in vistos else nomes.get(inst.pavimento_id, inst.nome)
         if nome_automatico(nomes.get(inst.pavimento_id, "")) and tipos.get(inst.pavimento_id) in ("Tipo", "Outro"):
@@ -198,9 +201,18 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
         pe = 0.0 if k == 0 and not fundacao_sintetica else inst.pe_direito
         if k + 1 < n:                                # faixa acima do nível, com a laje do de cima
             de_cima = tipos.get(instancias[k + 1].pavimento_id, "Tipo")
-            # reduzida ao vão central se um dos dois níveis é ático, barrilete ou reservatório (o topo do edifício)
-            forma = ("fundacao" if formas[k] == "fundacao" else "reduzido"
-                     if formas[k] == "reduzido" or de_cima in TIPOS_REDUZIDOS else formas[k])
+            # a faixa é do pavimento de cima (o pé-direito dele, 26/11/2026 22h46): larga só no térreo e abaixo dele
+            # (subsolos) e no sobressolo; reduzida ao vão central na cobertura, no barrilete, no reservatório e no
+            # ático; nos outros, a largura do tipo
+            cota_cima = cotas[k + 1]
+            if formas[k] == "fundacao":
+                forma = "fundacao"
+            elif de_cima in TIPOS_REDUZIDOS or de_cima == "Cobertura":
+                forma = "reduzido"
+            elif de_cima in TIPOS_LARGOS_CORTE or (cota_terreo is not None and cota_cima <= cota_terreo + 1e-9):
+                forma = "largo"
+            else:
+                forma = "normal"
             y_piso, y_teto = y(inst.cota), y(cotas[k + 1])
         else:                                        # o mais alto: só a linha do nível, com o nome acima
             forma = "cobertura"

@@ -451,6 +451,7 @@ class VisualizadorEsforcos(QWidget):
         col.addWidget(divisao, 1)
 
         self.vista.carregar(edificio, None, modo="edificio")
+        self.vista.definir_fundo_escuro(self.acao_fundo.isChecked())   # o botão manda, qualquer que seja o padrão da vista
         self.vista.cena.definir_solido("desligado")
         self.vista.nomes_elementos = self._nomes()
         i = self.modelo.findData(modelo)

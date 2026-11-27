@@ -152,3 +152,38 @@ def ponta_na_planta(edificio, pilar, pavimento_id: str) -> str | None:
         return "base"
     topo = planta_do_topo(edificio, pilar)
     return "topo" if topo is not None and topo.id == pavimento_id else None
+
+
+AFASTAMENTO_ROTULO = 0.20    # m entre a face do pilar e o rótulo no 3D
+
+
+def rotulos_3d(edificio) -> list[tuple[str, str, tuple[float, float, float]]]:
+    """Rótulo de cada pilar inclinado no 3D (D-576, pendente escolhido pelo Eng. Rodrigo em 27/11/2026 23h55): o
+    título e a seção, como na planta («P1 40/20»), (id do pilar, texto, ponto). O ponto fica à meia altura do eixo,
+    ao lado da face, na direção perpendicular à inclinação, para o rótulo não ficar escondido dentro do sólido."""
+    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.planta import _dimensao_pilar
+    saida = []
+    for p in edificio.pilares:
+        if not eh_inclinado(p) or not p.lances:
+            continue
+        nv = niveis(edificio, p)
+        if nv is None or nv[1] - nv[0] <= TOL:
+            continue
+        lance = p.lances[0]
+        pts = list(contorno_do_pilar(p, lance))
+        if not pts:
+            continue
+        zb = nv[0]
+        dxb, dyb = deslocamento_em(edificio, p, zb)
+        cx = sum(q[0] for q in pts) / len(pts) - dxb
+        cy = sum(q[1] for q in pts) / len(pts) - dyb
+        zm = (nv[0] + nv[1]) / 2.0
+        dx, dy = deslocamento_em(edificio, p, zm)
+        ux, uy = geometria(edificio, p)["u"]
+        nx, ny = -uy, ux                                     # perpendicular à inclinação, em planta
+        meia = max(max(abs((q[0] - cx - dxb) * nx + (q[1] - cy - dyb) * ny) for q in pts), 0.0)
+        a = meia + AFASTAMENTO_ROTULO
+        texto = f"{p.nome} {_dimensao_pilar(p, lance)}".strip()
+        saida.append((p.id, texto, (cx + dx + a * nx, cy + dy + a * ny, zm)))
+    return saida

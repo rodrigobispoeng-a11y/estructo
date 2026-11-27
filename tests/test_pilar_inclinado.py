@@ -301,3 +301,55 @@ def test_texto_da_escala_fica_vertical(topo_dx):
     assert incl.pontos[0][1] == pytest.approx(reto.pontos[0][1])
     # 23h50: «mantenha a posição da escala fixa próximo à linha da caixa»: a mesma distância da moldura
     assert x1_incl - incl.pontos[0][0] == pytest.approx(x1_reto - reto.pontos[0][0])
+
+
+def test_rotulo_no_3d_com_titulo_e_secao():
+    """Pendente da D-576 escolhido pelo Eng. Rodrigo (27/11/2026 23h55): título e seção do inclinado no 3D. Modelo à
+    mão: eixo de (0; 0; 0) a (0,80; 0; 6); à meia altura (z = 3) o eixo está em x = 0,40. A inclinação é em x, então o
+    rótulo vai para o lado em y: meia largura do corte em y = 0,10 m + 0,20 m de afastamento = 0,30 m."""
+    _, ed, p, *_ = _modelo()
+    (pid, texto, ponto), = pi.rotulos_3d(ed)
+    assert pid == p.id and texto == "P1 40/20"
+    assert ponto == pytest.approx((0.40, 0.30, 3.0), abs=1e-9)
+    p.inclinado = False
+    assert pi.rotulos_3d(ed) == []
+
+
+def test_vista3d_mostra_o_rotulo_do_inclinado(qtbot):
+    """O rótulo do domínio vira um texto no 3D; some quando o pilar é ocultado."""
+    from estructo_ui.vista3d.widget import Vista3D
+    _, ed, p, *_ = _modelo()
+    v = Vista3D()
+    qtbot.addWidget(v)
+    v.resize(600, 400)
+    v.carregar(ed)
+    assert [a.GetInput() for a in v._atores_rotulos] == ["P1 40/20"]
+    v.renderer.definir_visibilidade(frozenset({p.id}), frozenset())
+    v.desenhar()
+    assert v._atores_rotulos == []
+    v.fechar()
+
+
+def test_nota_do_inclinado_no_detalhe():
+    """Pendente da D-576 escolhido pelo Eng. Rodrigo (27/11/2026 23h55): a nota no detalhe. Modelo à mão:
+    α = atan(0,80 / 6) = 7,5946° → «7,59°»; topo 80 cm em x. A nota fica abaixo do último croqui, à esquerda da
+    elevação, sem cruzar nenhum outro objeto."""
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    from estructo.pilares.detalhe_inclinado import N_SECAO_PILAR, limite_da_elevacao, texto_da_nota
+    assert texto_da_nota(math.radians(7.5946), 0.80, 0.0) == [
+        "PILAR INCLINADO", "INCLINAÇÃO 7,59° COM A VERTICAL", "TOPO DESLOCADO DA BASE:", "x = 80 cm"]
+    assert texto_da_nota(-0.1, -0.30, 0.25)[3] == "x = -30 cm; y = 25 cm"
+    _, ed, p, *_ = _modelo()
+    p.cobrimento, p.fck = 0.025, 25.0
+    (doc,), _av = pm.documentos(ed, None, None, detalhe={"modelo": "Prumada inteira"})
+    notas = [o.anotacao for o in doc.objetos if o.anotacao is not None
+             and o.anotacao.texto in texto_da_nota(math.radians(7.5946), 0.80, 0.0)]
+    assert [a.texto for a in notas] == texto_da_nota(math.radians(7.5946), 0.80, 0.0)
+    x_sep = limite_da_elevacao(doc)
+    secoes_y = [q[1] for o in doc.objetos if o.nivel == N_SECAO_PILAR and o.primitiva is not None
+                for q in o.primitiva.pontos]
+    assert all(a.pontos[0][0] < x_sep and a.pontos[0][1] < min(secoes_y) for a in notas)
+    # vertical: sem nota
+    p.inclinado = False
+    (doc,), _av = pm.documentos(ed, None, None, detalhe={"modelo": "Prumada inteira"})
+    assert not any(o.anotacao is not None and o.anotacao.texto == "PILAR INCLINADO" for o in doc.objetos)

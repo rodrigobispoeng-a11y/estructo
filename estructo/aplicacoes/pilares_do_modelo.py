@@ -519,12 +519,14 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
         if dono is not None and getattr(dono, "inclinado", False) and getattr(dono, "estiramento", None):
             # D-576 (Eng. Rodrigo, 27/11/2026 23h40): o detalhe desenhado na mesma inclinação do pilar
             from estructo.modelo import pilar_inclinado as pinc
-            from estructo.pilares.detalhe_inclinado import inclinar
+            from estructo.pilares.detalhe_inclinado import anotar, inclinar
             # o lado real do topo (Eng. Rodrigo, 27/11/2026 23h46): α negativo desenha para a esquerda
             alfa = pinc.geometria(edificio, dono)["alfa"] * pinc.sentido_no_detalhe(dono)
             for d in docs_:
                 nv = (d.aplicacao or {}).get("niveis") or [{"cota": lances[0].cota_base}]
                 inclinar(d, alfa, float(nv[0]["cota"]))
+                anotar(d, alfa, dono.topo_dx, dono.topo_dy,         # nota «PILAR INCLINADO» (23h55)
+                       escala=float(detalhe.get("escala_elevacao") or 35.0))
         ops = getattr(dono, "secao_editor", None)
         if ops:
             from estructo.pilares import editor_secao as es

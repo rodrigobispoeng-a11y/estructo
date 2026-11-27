@@ -19,12 +19,14 @@ Geometria analítica elementar. Sem Qt.
 from __future__ import annotations
 
 import math
+import re
 
 from estructo.desenho import documento as dd
 
 N_SECAO_PILAR = 228          # «Pilar (seção)»: os croquis das seções ficam à esquerda da elevação
 MARGEM_SEPARACAO = 0.10      # m do desenho entre o croqui mais à direita e o começo da elevação
 TOL = 1e-9
+ESCALA = re.compile(r"^\s*1\s*:\s*\d+(?:[.,]\d+)?\s*$")   # o texto da escala («1:35»)
 
 
 def _pontos(o: dd.ObjetoDesenho) -> list:
@@ -80,6 +82,12 @@ def inclinar(doc: dd.DocumentoDesenho, alfa: float, yb: float) -> bool:
             fechada = o.primitiva is not None and (o.primitiva.fechada or (len(pts) > 3 and pts[0] == pts[-1]))
             if max(xs) > x_sep and fechada:
                 molduras.append(o)                  # a moldura atravessa as duas partes: ajustada no fim
+            continue
+        if o.anotacao is not None and ESCALA.match(getattr(o.anotacao, "texto", "") or ""):
+            # o texto da escala fica como está, vertical (Eng. Rodrigo, 27/11/2026 23h49); só acompanha o deslocamento
+            # da elevação para a direita quando ela inclina para a esquerda
+            o.anotacao.pontos = [(x + x0, y) for x, y in pts]
+            deslocados += o.anotacao.pontos
             continue
         novos = [transformar(x, y, yb, s, c, x0) for x, y in pts]
         if o.primitiva is not None:

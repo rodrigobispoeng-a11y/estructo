@@ -274,3 +274,24 @@ def test_detalhe_segue_o_lado_real_do_topo():
     for dx, dy, sentido in ((0.8, 0.0, 1), (-0.8, 0.3, -1), (0.2, -0.6, -1), (-0.1, 0.5, 1)):
         p.topo_dx, p.topo_dy = dx, dy
         assert pi.sentido_no_detalhe(p) == sentido
+
+
+@pytest.mark.parametrize("topo_dx", [0.80, -0.80])
+def test_texto_da_escala_fica_vertical(topo_dx):
+    """Eng. Rodrigo, 27/11/2026 23h49: «o texto da escala fica vertical, sem alteração». O «1:35» da elevação continua
+    em pé (90°) e na mesma altura do desenho reto."""
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    from estructo.modelo import elementos as el
+
+    def escala(inclinado):
+        _, ed, p, *_ = _modelo()
+        p.cobrimento, p.fck = 0.025, 25.0
+        p.topo_dx = topo_dx
+        p.inclinado = inclinado
+        el.sincronizar_lances(ed, p)
+        (doc,), _av = pm.documentos(ed, None, None, detalhe={"modelo": "Prumada inteira"})
+        (a,) = [o.anotacao for o in doc.objetos if o.anotacao is not None and o.anotacao.texto == "1:35"]
+        return a
+    reto, incl = escala(False), escala(True)
+    assert incl.angulo == pytest.approx(math.pi / 2) == pytest.approx(reto.angulo)
+    assert incl.pontos[0][1] == pytest.approx(reto.pontos[0][1])

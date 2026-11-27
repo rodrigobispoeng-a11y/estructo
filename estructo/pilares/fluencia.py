@@ -56,7 +56,8 @@ def excentricidade_fluencia(*, phi: float, eci: float, ic: float, le: float, ea:
                             gama_f: float = GAMA_F_QUASE_PERMANENTE) -> ResultadoFluencia:
     """ecc da 15.8.4. Dê `nsg` e `msg` (combinação quase permanente) ou, na falta, `nd` e `m1d` para a hipótese
     conservadora da D-229 (Nsg = Nd/γf, Msg = M1d/γf). `ea` entra com o sinal de Msg (mesmo lado). Recusa Nsg ≥ Ne
-    (a expressão perde o sentido: instabilidade por fluência)."""
+    (a expressão perde o sentido: instabilidade por fluência) e Nsg tão perto de Ne que a potência estoura
+    (VI.2c, D-662)."""
     if phi < 0.0:
         raise ValueError("φ não pode ser negativo")
     hip = nsg is None
@@ -73,5 +74,9 @@ def excentricidade_fluencia(*, phi: float, eci: float, ic: float, le: float, ea:
         raise ForaDoDominio(f"Nsg = {nsg:.1f} kN ≥ Ne = {ne:.1f} kN: expressão da 15.8.4 sem sentido")
     sinal = -1.0 if msg < 0.0 else 1.0
     e_base = msg / nsg + sinal * abs(ea)
-    ecc = e_base * (2.718 ** (phi * nsg / (ne - nsg)) - 1.0)          # 2,718 como na 15.8.4
+    try:
+        ecc = e_base * (2.718 ** (phi * nsg / (ne - nsg)) - 1.0)      # 2,718 como na 15.8.4
+    except OverflowError as erro:                                     # Nsg colado em Ne (VI.2c, D-662)
+        raise ForaDoDominio(f"Nsg = {nsg:.1f} kN quase igual a Ne = {ne:.1f} kN: instabilidade por fluência "
+                            "(15.8.4)") from erro
     return ResultadoFluencia(ne, ecc, nsg, msg, hip)

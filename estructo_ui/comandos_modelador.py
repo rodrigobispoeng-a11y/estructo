@@ -652,11 +652,12 @@ class ComandosModelador:
         self.avisar(f"Enviar ao TQS: {destino} ({resumo})", 10000)
         return str(destino)
     def janela_comparar_tqs(self, comparar, pavimentos, pasta, pavimento_atual, comparar_pilares=None,
-                            comparar_fundacoes=None):
+                            comparar_fundacoes=None, comparar_equilibrio=None):
         """Gancho dos testes: abre a janela da comparação (os testes trocam por uma que não bloqueia)."""
         from estructo_ui.janelas.comparar_tqs import JanelaCompararTQS
         janela = JanelaCompararTQS(comparar, pavimentos, pasta, pavimento_atual, self.j,
-                                   comparar_pilares=comparar_pilares, comparar_fundacoes=comparar_fundacoes)
+                                   comparar_pilares=comparar_pilares, comparar_fundacoes=comparar_fundacoes,
+                                   comparar_equilibrio=comparar_equilibrio)
         if pasta:
             janela.executar()
         janela.exec()
@@ -665,7 +666,7 @@ class ComandosModelador:
     def comparar_tqs(self) -> bool:
         """TQS › Comparar resultados (T.12a): esforços, reações, flexão e cisalhamento das vigas da planta do TQS (listagens
         VGESFS e RELGER) ao lado das do Estructo, com as hipóteses dos dois; pilares por lance (T.12c: SELEC, LISPIL,
-        CARPIL) e blocos (T.12d: BLOCO.LST, PORLID.TXT). Usa o processamento das vigas já feito
+        CARPIL) e blocos (T.12d: BLOCO.LST, PORLID.TXT); soma das reações por caso (T.12e: FORnnnn.Lst). Usa o processamento das vigas já feito
         pelo global (cálculo nunca na linha da interface); a pasta do TQS só é lida."""
         from estructo import __version__
         from estructo.tqs import comparar_vigas as cv
@@ -722,9 +723,22 @@ class ComandosModelador:
             comps, mais = cf.comparar_edificio(blocos, cargas, cf.blocos_do_estructo(proc))
             return comps, avisos + mais
 
+        def comparar_equilibrio(pasta):
+            """T.12e: soma das reações por caso do pórtico (FORnnnn.Lst do TQS × pórtico do Estructo)."""
+            from estructo.tqs import comparar_cargas as cc
+            if not pasta:
+                raise ValueError("escolha a pasta do edifício do TQS")
+            conf.setValue("tqs/pasta_resultados", pasta)
+            proc = j.processamentos_pilares.get(e.id)
+            if proc is None or proc.portico is None:
+                raise ValueError("o pórtico ainda não foi processado no Estructo: rode o Processamento global "
+                                 "(Dimensionar) e compare de novo")
+            somas, avisos = cc.ler_pasta(pasta)
+            return cc.comparar(somas, cc.somas_do_estructo(proc.portico)), avisos
+
         pavs = [(p.id, p.nome) for p in sorted(e.pavimentos, key=lambda p: p.cota)]
         self.janela_comparar_tqs(comparar, pavs, str(conf.value("tqs/pasta_resultados", "") or ""), j.pavimento_atual,
-                                 comparar_pilares, comparar_fundacoes)
+                                 comparar_pilares, comparar_fundacoes, comparar_equilibrio)
         return True
 
     # --- Ver › Consultar --------------------------------------------------------------------------------------------

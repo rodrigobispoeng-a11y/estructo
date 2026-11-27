@@ -664,10 +664,19 @@ class JanelaBlocoFlexivel(QWidget):
     """Bloco flexível: campo de tensões 3D, cortes, reações e dimensionamento de uma combinação."""
 
     def __init__(self, bloco: Bloco, carga: Carregamento, parent: QWidget | None = None,
-                 passo: float | None = None) -> None:
+                 passo: float | None = None, envoltoria: fl.Envoltoria | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"Bloco {bloco.id} — bloco flexível (sólido 3D)")
         self.bloco, self.carga, self.passo = bloco, carga, passo
+        # Q.7 (D-650): aberta pelo processamento, com as combinações ELU do bloco e os resultados já dimensionados
+        self.envoltoria = envoltoria
+        self.combinacao = QComboBox()
+        self.combinacao.setObjectName("combinacaoSolido")
+        self.combinacao.setToolTip("Combinação ELU do processamento (a crítica é a de maior armadura inferior)")
+        for c in (envoltoria.cargas if envoltoria is not None else (carga,)):
+            self.combinacao.addItem(c.nome, c.nome)
+        self.combinacao.setCurrentIndex(max(0, self.combinacao.findData(carga.nome)))
+        self.combinacao.setVisible(envoltoria is not None)
         self.resultado: fl.ResultadoFlexivel | None = None
         self.campo_dados: cp.Campo | None = None
 
@@ -696,8 +705,8 @@ class JanelaBlocoFlexivel(QWidget):
             self.apagar.addItem("Todas as faixas" if k == 0 else f"Apagar {k} de {FAIXAS} faixas", k)
         self.botao = QPushButton("Calcular")
         barra = QHBoxLayout()
-        for w in (self.campo, self.principais, self.corte, self.posicao, self.malha, self.reacoes, self.apagar,
-                  self.rot_deformada, self.deformada):
+        for w in (self.combinacao, self.campo, self.principais, self.corte, self.posicao, self.malha, self.reacoes,
+                  self.apagar, self.rot_deformada, self.deformada):
             barra.addWidget(w)
         barra.addStretch(1)
         barra.addWidget(self.botao)
@@ -767,6 +776,7 @@ class JanelaBlocoFlexivel(QWidget):
         coluna.addWidget(centro, 1)
 
         self.botao.clicked.connect(self.calcular)
+        self.combinacao.currentIndexChanged.connect(self._trocar_combinacao)
         self.grandeza_planta.currentIndexChanged.connect(self._planta)
         self.nivel_planta.currentIndexChanged.connect(self._planta)
         for w in (self.campo, self.principais, self.corte, self.apagar):
@@ -777,8 +787,19 @@ class JanelaBlocoFlexivel(QWidget):
         self.deformada.valueChanged.connect(self._opcoes)
 
     # ------------------------------------------------------------------ cálculo e tela
+    def _trocar_combinacao(self) -> None:
+        if self.envoltoria is None:
+            return
+        nome = self.combinacao.currentData()
+        self.carga = next(c for c in self.envoltoria.cargas if c.nome == nome)
+        self.setWindowTitle(f"Bloco {self.bloco.id} — sólido 3D — {nome}")
+        self.calcular()
+
     def calcular(self) -> None:
-        self.resultado = fl.calcular(self.bloco, self.carga, passo=self.passo)
+        if self.envoltoria is not None:
+            self.resultado = self.envoltoria.resultado(self.carga.nome)
+        else:
+            self.resultado = fl.calcular(self.bloco, self.carga, passo=self.passo)
         r = self.resultado.solido
         self.campo_dados = cp.montar(r)
         m = r.malha

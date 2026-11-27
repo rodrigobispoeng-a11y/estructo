@@ -167,6 +167,7 @@ DICAS_BOTOES = {
     "documentacao.gerar_detalhamento": "Escolha o que vira folha (fôrmas, armaduras de cada tipo) e de quais "
                                        "pavimentos; as folhas novas entram na lista de emissão.",
     "documentacao.nomenclatura_folhas": "Nome padrão das folhas e formato preferido para cada conteúdo.",
+    "documentacao.estilo_perspectivas": "Cores, sombra, texturas e posição do sol das perspectivas 3D da folha.",
     "documentacao.anotacoes": "Anotações e compatibilização do edifício: comentários, pendências e respostas.",
     "documentacao.exportar": "Emite as folhas escolhidas em DXF e PDF, com revisão e carimbo.",
     "documentacao.planta_dxf": "Grava a planta do pavimento de trabalho em DXF como sai nas fôrmas, com as layers "

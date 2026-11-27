@@ -1,7 +1,8 @@
 """Pilar inclinado (pedido do Eng. Rodrigo, 27/11/2026; hipóteses em docs/duvidas/D-576.md).
 
 O eixo do pilar é a reta entre o ponto de inserção da base, (x; y) no nível da planta em que ele nasce, e o do topo,
-(x + topo_dx; y + topo_dy) no nível da planta acima da que ele morre (a planta «final» do lançamento). Num nível z
+(x + topo_dx; y + topo_dy) no nível da planta em que ele morre, a planta «final» do lançamento (D-590: o último lance
+chega ao nível da planta em que o pilar morre e fica guardado nela). Num nível z
 entre os dois, o ponto de inserção anda na proporção da altura:
 
     d(z) = (z − z_base) / H · (topo_dx; topo_dy),   H = z_topo − z_base
@@ -23,13 +24,13 @@ def eh_inclinado(pilar) -> bool:
 
 
 def niveis(edificio, pilar) -> tuple[float, float] | None:
-    """(z_base, z_topo) do eixo: o nível da planta em que nasce e o da de cima da que morre (a última ocorrência)."""
-    from estructo.modelo.elementos import plantas_do_pilar
-    plantas = plantas_do_pilar(edificio, pilar)
-    if not plantas:
+    """(z_base, z_topo) do eixo: a base do primeiro lance (o nível em que nasce) e o topo do último (o nível em que
+    morre, na última ocorrência; D-590)."""
+    from estructo.modelo.elementos import trechos_do_pilar
+    trechos = trechos_do_pilar(edificio, pilar)
+    if not trechos:
         return None
-    ultima = plantas[-1]
-    return float(plantas[0].cota), float(ultima.cota + ultima.altura * max(int(ultima.repeticoes), 1))
+    return float(trechos[0].z0), float(trechos[-1].z1)
 
 
 def deslocamento_em(edificio, pilar, z: float) -> tuple[float, float]:
@@ -73,20 +74,25 @@ def fator(edificio, pilar) -> float:
 
 
 def atualizar(edificio, pilar) -> None:
-    """Grava em cada lance o deslocamento da base (nível da planta) e do topo (nível da de cima), e no pilar o fator de
-    esticamento da seção em planta e a direção (campos derivados, lidos por `contorno_do_pilar` sem o edifício)."""
+    """Grava em cada lance o deslocamento da base (o nível de baixo do lance) e do topo (o nível da planta em que ele
+    chega e fica guardado, D-590; na planta repetida, a primeira ocorrência), e no pilar o fator de esticamento da seção
+    em planta e a direção (campos derivados, lidos por `contorno_do_pilar` sem o edifício)."""
+    from estructo.modelo.elementos import trechos_do_pilar
     inclinado = eh_inclinado(pilar)
     g = geometria(edificio, pilar) if inclinado else None
     pilar.estiramento = ((g["L"] / g["H"], g["u"][0], g["u"][1]) if inclinado and g["H"] > TOL
                          else None)
-    cotas = {p.id: p for p in edificio.pavimentos}
+    primeiro = {}
+    if inclinado:
+        for t in trechos_do_pilar(edificio, pilar):
+            primeiro.setdefault(t.topo.pavimento_id, t)
     for lc in pilar.lances:
-        pav = cotas.get(lc.pavimento_id)
-        if not inclinado or pav is None:
+        t = primeiro.get(lc.pavimento_id)
+        if t is None:
             lc.dx = lc.dy = lc.dx_topo = lc.dy_topo = 0.0
             continue
-        lc.dx, lc.dy = deslocamento_em(edificio, pilar, pav.cota)
-        lc.dx_topo, lc.dy_topo = deslocamento_em(edificio, pilar, pav.cota + pav.altura * max(int(pav.repeticoes), 1))
+        lc.dx, lc.dy = deslocamento_em(edificio, pilar, t.z0)
+        lc.dx_topo, lc.dy_topo = deslocamento_em(edificio, pilar, t.z1)
 
 
 def esticar(pontos, centro, estiramento) -> tuple:
@@ -118,13 +124,8 @@ def mover_ponta(pilar, ponta: str, dx: float, dy: float) -> None:
 
 
 def planta_do_topo(edificio, pilar):
-    """A planta «final» do lançamento: a de cima da que o pilar morre (None se ele morre na última)."""
-    ordem = sorted(edificio.pavimentos, key=lambda p: p.cota)
-    ids = [p.id for p in ordem]
-    if pilar.morre_pavimento_id not in ids:
-        return None
-    i = ids.index(pilar.morre_pavimento_id)
-    return ordem[i + 1] if i + 1 < len(ordem) else None
+    """A planta «final» do lançamento: a planta em que o pilar morre (D-590: o último lance chega ao nível dela)."""
+    return next((p for p in edificio.pavimentos if p.id == pilar.morre_pavimento_id), None)
 
 
 def apoiado_em_pilar(edificio, a, b, pavimento_id: str) -> bool:

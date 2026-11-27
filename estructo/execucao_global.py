@@ -47,7 +47,7 @@ DO_GRUPO = {"grelhas": (VIGAS,), "vigas": (VIGAS,), "portico": (PORTICO,), "pila
 ORDEM = (PORTICO, VIGAS, PILARES, SAPATAS, BLOCOS, DETALHAR)
 # grupos do plano → tipos do «Detalhar elementos» (`aplicacoes.detalhar.TIPOS`) que o passo de detalhamento gera
 DETALHES_DO_GRUPO = {"vigas": ("vigas",), "lajes": ("lajes", "puncao"), "pilares": ("pilares",),
-                     "fundacoes": ("sapatas", "blocos", "muros"), "escadas": ("escadas",)}
+                     "fundacoes": ("sapatas", "blocos", "muros", "cortinas"), "escadas": ("escadas",)}
 # grupos que o Dimensionar de cada aba manda ao global (o pórtico e as grelhas sempre entram)
 DIMENSIONAR = {"vigas": ("formas", "grelhas", "portico", "vigas"),
                "pilares": ("formas", "grelhas", "portico", "pilares"),
@@ -83,6 +83,7 @@ class ResultadoGlobal:
     tipos_detalhados: tuple = ()                         # tipos do Detalhar elementos que geraram `detalhes`
     avisos_detalhes: list = field(default_factory=list)
     muros: dict = field(default_factory=dict)            # id do muro → ResultadoMuro (calculado no detalhamento)
+    cortinas: dict = field(default_factory=dict)         # id da cortina → ResultadoCortina (P.6h3, idem)
     erros: dict = field(default_factory=dict)            # passo → mensagem
     duracao: dict = field(default_factory=dict)          # passo → segundos
     cancelado: bool = False
@@ -97,7 +98,7 @@ def tipos_a_detalhar(grupos) -> tuple[str, ...]:
     fundações, muro, lajes) seguida das escadas."""
     from estructo.aplicacoes import detalhar as dt
     pedidos = {t for g in grupos for t in DETALHES_DO_GRUPO.get(g, ())}
-    ordem = ("vigas", "pilares", "sapatas", "blocos", "muros", "lajes", "puncao", "escadas")
+    ordem = ("vigas", "pilares", "sapatas", "blocos", "muros", "cortinas", "lajes", "puncao", "escadas")
     return tuple(t for t in ordem if t in pedidos and t in dt.TIPOS)
 
 
@@ -307,7 +308,7 @@ def _detalhar(projeto, edificio, grupos, r: ResultadoGlobal, avisar, checar) -> 
         avisar(DETALHAR, k, len(tipos), f"Detalhando: {dt.ROTULOS[tipo]}")
         try:
             d, a = dt.gerar(projeto, edificio, (tipo,), pilares=r.pilares, sapatas=r.sapatas, blocos=r.blocos,
-                            grelhas=grelhas, muros=r.muros)
+                            grelhas=grelhas, muros=r.muros, cortinas=r.cortinas)
         except Exception as erro:                    # noqa: BLE001 (um tipo que falha não derruba os outros)
             avisos.append(f"{dt.ROTULOS[tipo]}: detalhamento não gerado ({erro})")
             continue

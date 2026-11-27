@@ -891,8 +891,15 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.6h1 Domínio e lançamento: linha como o muro; tipologia espaçada, justaposta ou secante; diâmetro;
     espaçamento; nível do topo e nível da escavação por `NivelVinculado`; integrado ao pórtico sim/não; empuxo pelo
     `empuxo_efetivo`
-  - [ ] P.6h2 Dimensionamento: a ficha e a armadura saem do motor e aparecem nas propriedades como resultado, só leitura
-  - [ ] P.6h3 Detalhamento e desenho
+  - [x] P.6h2 Dimensionamento: a ficha e a armadura saem do motor (cópia fiel do MuroCalc 1.2.0 em
+    `fundacoes/cortinas/motor/`, 1.159 testes do app) e aparecem na janela «Calcular muro» com a cortina selecionada,
+    só leitura; critérios «Cortinas de estacas» na Central; oráculo Murthy (2003) Ex. 20.1; D-600
+  - [x] P.6h3 Detalhamento e desenho: corte típico, estacas pelo FundaCalc e viga de coroamento pelo detalhador de
+    vigas (pedido de 27/11/2026); «Detalhar elementos» e global (grupo fundações); editor, verificada, folha e emissão
+  - [x] P.6h3b Detalhes típicos e método executivo «exatamente como no modelo» do escritório (pedido de 27/11/2026):
+    detalhe típico paramétrico na biblioteca do escritório (`desenho.tipico_parametrico`, `tools/tipico_de_dxf.py`),
+    campos e tabela de trechos pela cortina (`aplicacoes.cortina_tipicos`); folha de continuação A0 quando o desenho
+    não cabe; D-601
   - [ ] P.6h4 [validação] Comparação com o MuroCalc
 - [ ] P.6i (pedido do coordenador de 13/11/2026 16h48, vindo da frente de Blocos: a «Sapata associada» do botão
   Associar pilares está bloqueada porque a sapata não é elemento do modelo) Sapata isolada, associada e com viga
@@ -1427,6 +1434,9 @@ Dúvidas D-200 a D-219.
   - [x] Q.9i Catálogo de blocos até 24 estacas (Eng. Rodrigo, 22/11/2026): 3 em linha no arranjo do BE25 (SB1),
     3-2-3, 4-3-4 (B13) e as grades do TQS 15, 16, 18, 20 e 24 (D-482); tirantes e gaiolas iguais nas duas direções;
     aprovado pelo Eng. Rodrigo em 22/11/2026; capturas docs/capturas/catalogo-*.png
+  - [x] Q.9j Bloco livre (estacas em posição qualquer, Eng. Rodrigo 22/11/2026): arranjo livre com tabela na janela,
+    contorno poligonal pela envoltória ou retangular, detalhe pelo arranjo dos poligonais, fluxo do pórtico à emissão
+    (D-483 respondida); aprovado pelo Eng. Rodrigo em 27/11/2026; capturas docs/capturas/q9j-*.png
   - [ ] Q.9g Detalhamento padrão de cada elemento de fundação no edifício-modelo (ordem do Eng. Rodrigo de 15/11/2026
     19h07 UTC; esta frente: bloco, estaca, sapata e viga alavanca; a frente Emitir coordena o conjunto)
       - [x] Q.9g1 Blocos do modelo: B1 de duas estacas (005), B2 de seis (bloco maior, 006/007) e B3 de uma estaca
@@ -1909,6 +1919,8 @@ Especificação em `docs/interface/PEDIDOS-07-11-2026.md`. Cada item entra no ga
 - [ ] G.8 (G11) Duplo clique no elemento da folha abre a edição; reconciliação que mantém os detalhes de armadura editados que o novo processamento não alterou (DOC-11, PRC-04, PLANEJAMENTO 11.3)
 - [ ] G.9 (G10A/G11) Processar e detalhar um pavimento isolado com os esforços do processamento global (PRC-02)
 - [ ] G.10 (G14V/G11A) Prancha de cortes e perspectivas a partir do 3D com estilo por tipo de elemento, arestas, linhas ocultas e transparência (DOC-12)
+  - [x] G.10a Folha «Perspectivas da estrutura» no Gerar detalhamento: quatro quinas isométricas renderizadas (VTK) no PDF e no DXF, estilos Esquemático (prancha 001) e Realista (sol, sombras, oclusão, textura), janela «Estilo das perspectivas» (27/11/2026, D-595)
+  - [ ] G.10b Chamadas automáticas, perspectiva isolada de pavimento, detalhes ampliados em moldura tracejada, QR code e o mesmo estilo na janela 3D
 - [ ] G.11 (G11A) Relatório de compatibilização exportado das anotações escolhidas e relatórios por disciplina (ANO-03, ANO-04); anotações entram na auditoria final (ANO-02, PLANEJAMENTO 7.5)
 - [ ] G.12 (G10) Memorial de cálculo gerado do modelo e editável, com dados, capturas e informações do projeto (MEM-01, PLANEJAMENTO 7.4)
 - [ ] G.13 (15.2) Aba BIM com sobreposição e manipulação de plantas e IFC de várias disciplinas (BIM-01)

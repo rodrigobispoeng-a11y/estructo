@@ -148,8 +148,10 @@ def corte_aa(d, arm, apoios) -> None:
                 d._faixa_patamar(k1, k2, (0.0, -1.0), rot)
     # barras da viga fora (D = 18 t na vertical, como a lisa)
     Dv = 18.0 * t
-    desl = {"viga chegada": -2, "viga inferior": -1, "viga porta-estribo": 1, "viga negativa": 2, "viga reforço": 2,
-            "viga pele": -3}
+    # a pele entre o gabarito e a positiva (Eng. Rodrigo, 27/11/2026, como nas vigas); as positivas descem uma fila
+    tem_pele = any(p.familia == "viga pele" for p in arm.pecas)
+    desl = {"viga chegada": -2 - tem_pele, "viga inferior": -1 - tem_pele, "viga porta-estribo": 1, "viga negativa": 2,
+            "viga reforço": 2, "viga pele": -1}
     for p in arm.pecas:
         if p.familia in desl:
             d._barra_fora(p, [(x, z + desl[p.familia] * Dv) for x, z in p.pontos], None,

@@ -65,9 +65,10 @@ def test_parametros_do_edificio():
                                                   Pavimento("Tipo", 3.0, 3.0, "Tipo"),
                                                   Pavimento("Cobertura", 6.0, 3.0, "Cobertura")])
     f, t, c = ed.pavimentos
-    ed.pilares += [el.Pilar("P1", nasce_pavimento_id=f.id, morre_pavimento_id=t.id),      # vai até a Cobertura
-                   el.Pilar("P2", nasce_pavimento_id=f.id, morre_pavimento_id=t.id),
-                   el.Pilar("P3", nasce_pavimento_id=t.id, morre_pavimento_id=t.id)]      # nasce no Tipo: não conta
+    # D-590: morre = planta a que o último lance chega
+    ed.pilares += [el.Pilar("P1", nasce_pavimento_id=f.id, morre_pavimento_id=c.id),      # vai até a Cobertura
+                   el.Pilar("P2", nasce_pavimento_id=f.id, morre_pavimento_id=c.id),
+                   el.Pilar("P3", nasce_pavimento_id=t.id, morre_pavimento_id=c.id)]      # nasce no Tipo: não conta
     assert dp.parametros_do_edificio(ed) == (6.0, 2)
 
 
@@ -144,8 +145,8 @@ def test_balanco_isolado_e_criterio_das_prumadas():
     ed = Edificio("E", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                   Pavimento("Tipo", 3.0, 3.0, "Tipo"),
                                                   Pavimento("Cobertura", 9.0, 3.0, "Cobertura")])
-    f, t, _c = ed.pavimentos
-    ed.pilares += [el.Pilar(f"P{k}", nasce_pavimento_id=f.id, morre_pavimento_id=t.id) for k in range(4)]
+    f, t, c = ed.pavimentos
+    ed.pilares += [el.Pilar(f"P{k}", nasce_pavimento_id=f.id, morre_pavimento_id=c.id) for k in range(4)]   # D-590
     t.vigas.append(el.Viga("V1", pontos=[(0.0, 0.0), (4.0, 0.0)]))
     proj = Projeto(edificios=[ed])
     th, texto = dp.theta_do_projeto(proj, ed)

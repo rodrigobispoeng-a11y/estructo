@@ -317,7 +317,8 @@ def test_gerar_detalhamento_so_o_que_foi_escolhido():
     hist.executar(r.diferenca)
     assert len(fl.vistas_da_folha(ed, vigas[0].id)) == 2
     assert not any(v.documento_id == _doc_de(ed, "S2").id for v in ed.vistas_folha)
-    r = gf.gerar(ed, {c for c, _ in gf.CATEGORIAS})
+    # as perspectivas (G.10, 26/11/2026) nascem uma vez numa folha própria: fora daqui (test_perspectivas_folha)
+    r = gf.gerar(ed, {c for c, _ in gf.CATEGORIAS} - {gf.PERSPECTIVAS})
     assert not r.novas and r.diferenca.vazia
 
 

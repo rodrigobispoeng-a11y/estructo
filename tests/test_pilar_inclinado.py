@@ -1,7 +1,7 @@
 """Pilar inclinado (pedido do Eng. Rodrigo, 27/11/2026; D-576): eixo, cortes em planta, 3D, pontas e interferência.
 
 Modelo à mão: plantas Fundação (0 m), Térreo (3 m) e Cobertura (6 m), 3 m cada. P1 retangular 0,40 × 0,20 (b em x),
-inserção no centro, nasce na Fundação e morre no Térreo (o topo no nível da Cobertura, 6 m). Base em (0; 0), topo
+inserção no centro, nasce na Fundação e morre na Cobertura (D-590; o topo no nível da Cobertura, 6 m). Base em (0; 0), topo
 deslocado (0,80; 0) — d = 0,80 m em H = 6,00 m:
 - d(z) = z/6 · 0,80: no Térreo (3 m) 0,40 m; na Cobertura 0,80 m;
 - L = √(6² + 0,8²) = √36,64 = 6,05310 m; L/H = 1,008850; α = atan(0,8/6) = 7,5946°;
@@ -47,12 +47,13 @@ def test_eixo_e_geometria_a_mao():
 
 
 def test_cortes_nas_plantas():
-    _, ed, p, fund, ter, _cob = _modelo()
-    base = contorno_do_pilar(p, p.lance(fund.id))
+    _, ed, p, fund, ter, cob = _modelo()
+    # D-590: o lance fica na planta que ele alcança (Fundação→Térreo em ter, Térreo→Cobertura em cob)
+    base = contorno_do_pilar(p, p.lance(ter.id))
     assert _caixa(base) == pytest.approx((-0.201770, -0.10, 0.201770, 0.10), abs=1e-6)
-    no_terreo = contorno_do_pilar(p, p.lance(ter.id))
+    no_terreo = contorno_do_pilar(p, p.lance(cob.id))
     assert _caixa(no_terreo) == pytest.approx((0.40 - 0.201770, -0.10, 0.40 + 0.201770, 0.10), abs=1e-6)
-    topo = contorno_do_pilar(p, p.lance(ter.id), topo=True)
+    topo = contorno_do_pilar(p, p.lance(cob.id), topo=True)
     assert _caixa(topo) == pytest.approx((0.80 - 0.201770, -0.10, 0.80 + 0.201770, 0.10), abs=1e-6)
 
 
@@ -101,10 +102,10 @@ def test_lancamento_e_ponta_pelos_comandos():
     novo = el.Pilar("P1", insercao="Centro", lances=[el.LancePilar("", 0.40, 0.20)])
     cmd.aplicar(ed, cmd.lancar_pilar_inclinado(ed, novo, fund.id, cob.id, (0.0, 0.0), (0.80, 0.0)))
     p = ed.pilares[-1]
-    assert (p.nome, p.nasce_pavimento_id, p.morre_pavimento_id) == ("P1", fund.id, ter.id)
+    assert (p.nome, p.nasce_pavimento_id, p.morre_pavimento_id) == ("P1", fund.id, cob.id)   # D-590: morre na planta final
     assert p.inclinado and (p.topo_dx, p.topo_dy) == pytest.approx((0.80, 0.0))
     assert [(lc.b, lc.h) for lc in p.lances] == [(0.40, 0.20)] * 2
-    assert p.lance(ter.id).dx == pytest.approx(0.40)           # derivados prontos depois do comando
+    assert p.lance(cob.id).dx == pytest.approx(0.40)    # D-590: lance Térreo→Cobertura           # derivados prontos depois do comando
     cmd.aplicar(ed, cmd.mover_ponta_pilar(ed, p.id, "topo", 0.0, 0.60))
     assert (p.topo_dx, p.topo_dy) == pytest.approx((0.80, 0.60))
     assert p.estiramento[0] == pytest.approx(math.hypot(6.0, 1.0) / 6.0)   # d = √(0,8² + 0,6²) = 1,00 m
@@ -177,7 +178,7 @@ def test_fluxo_de_lancamento_e_pontas_na_planta(janela_planta):
     assert len(ed.pilares) == antes + 1 and planta.comando is None
     p = ed.pilares[-1]
     assert p.inclinado and (p.x, p.y, p.topo_dx, p.topo_dy) == pytest.approx((40.0, 40.0, 0.5, 0.0))
-    assert (p.nasce_pavimento_id, p.morre_pavimento_id) == (ini.id, ini.id)
+    assert (p.nasce_pavimento_id, p.morre_pavimento_id) == (ini.id, fim.id)   # D-590: morre na planta final
     janela._selecao_3d = [p.id]
     assert janela._mover(planta, (40.5, 40.0), (40.5, 40.3))          # na planta final: só o topo anda
     assert (p.x, p.y, p.topo_dx, p.topo_dy) == pytest.approx((40.0, 40.0, 0.5, 0.3))
@@ -192,7 +193,7 @@ def test_dimensionamento_usa_o_comprimento_do_eixo(monkeypatch):
     from estructo.pilares import calculadora
     from estructo.pilares.contrato import EsforcoPilar
     from estructo.pilares.dimensionamento import dimensionar_lance_do_modelo
-    _, ed, p, fund, *_ = _modelo()
+    _, ed, p, fund, ter, _cob = _modelo()
     p.cobrimento, p.fck = 0.025, 25.0
     vistos = []
     original = calculadora.dimensionar_lance
@@ -201,9 +202,10 @@ def test_dimensionamento_usa_o_comprimento_do_eixo(monkeypatch):
         vistos.append((d.comprimento, d.le_x, d.le_y))
         return original(d, *a, **k)
     monkeypatch.setattr(calculadora, "dimensionar_lance", espiao)
-    es = [EsforcoPilar(p.id, fund.id, est, cota, "C1", "ELU", "Estructo", N=600.0)
+    # D-590: o lance da Fundação ao Térreo fica guardado na planta do Térreo
+    es = [EsforcoPilar(p.id, ter.id, est, cota, "C1", "ELU", "Estructo", N=600.0)
           for est, cota in (("base", 0.0), ("topo", 3.0))]
-    dimensionar_lance_do_modelo(ed, p, fund.id, es)
+    dimensionar_lance_do_modelo(ed, p, ter.id, es)
     assert vistos[0] == pytest.approx((3.02655, 3.02655, 3.02655), abs=1e-5)
 
 

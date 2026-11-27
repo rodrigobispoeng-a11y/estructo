@@ -94,7 +94,7 @@ def test_dimensionamento_usa_o_t_da_calculadora():
     from estructo.pilares.contrato import EsforcoPilar
     from estructo.pilares.secao_avulsa import DadosSecaoAvulsa, contorno_poligonal
     _proj, ed, p = _ed()
-    fund = ed.pavimentos[0]
+    fund = ed.pavimentos[1]          # D-590: o lance fica na planta a que chega (Cobertura)
     forma, b, h, ex, ey, giro = dm.geometria_do_lance(p, p.lance(fund.id))
     assert (forma, b, h, ex, ey, giro) == ("T", 0.60, 0.50, 0.20, 0.20, 0.0)
     (cont,), _ = contorno_poligonal(DadosSecaoAvulsa(forma="T", b=b, h=h, esp_x=ex, esp_y=ey))

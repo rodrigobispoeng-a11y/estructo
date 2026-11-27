@@ -44,6 +44,7 @@ TIPOS_DOCUMENTO: dict[str, tuple[str, str]] = {
     "armadura_escada": ("armaduras", "Armadura de escada"),      # P.6g2
     "puncao": ("armaduras", "Punção"),
     "prancha": ("armaduras", "Prancha"),
+    "perspectiva": ("formas", "Perspectiva"),                # G.10: as perspectivas da estrutura (imagens)
 }
 NIVEL_PADRAO = 1                   # o nível vai à cor e à pena (1 a 255, como o índice ACI; D-136)
 NIVEL_MIN, NIVEL_MAX = 1, 255

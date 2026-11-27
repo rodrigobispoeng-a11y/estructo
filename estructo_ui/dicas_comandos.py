@@ -81,7 +81,8 @@ DICAS = {
     "geotecnia.cortina_estacas": "Clique os pontos do eixo das estacas (solo contido à esquerda do sentido); Enter ou o "
                                  "botão direito concluem, U desfaz o ponto. Tipologia, Ø e espaçamento no painel. " + ESC,
     "geotecnia.verificar": "Selecione um muro de arrimo na planta: a janela calcula a estabilidade e o "
-                           "dimensionamento em cada etapa, com o arranjo adotado e os avisos.",
+                           "dimensionamento em cada etapa, com o arranjo adotado e os avisos. Com uma cortina de "
+                           "estacas: a ficha, a armadura das estacas e as verificações por trecho.",
     "fundacoes.calcular_sapata": "Selecione uma sapata na planta: a janela pede os esforços por pilar e mostra o "
                                  "solo, a flexão, o cortante, a punção e os avisos.",
     "modelagem.laje": "Clique dentro de um vazio fechado por vigas e confirme (Enter); depois clique onde vai o título. "

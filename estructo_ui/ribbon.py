@@ -536,7 +536,11 @@ ETAPAS: tuple[Etapa, ...] = (
                                                     # 25/11/2026: nome padrão e formatos preferidos por conteúdo
                                                     _p("documentacao.nomenclatura_folhas", "Nomenclatura das folhas",
                                                        "nomenclatura_folhas", palavras=("nome da folha", "formato",
-                                                                              "A0", "A1", "tamanho da folha")))),)),
+                                                                              "A0", "A1", "tamanho da folha")),
+                                                    # G.10 (26/11/2026): cores e realismo das perspectivas da folha
+                                                    _p("documentacao.estilo_perspectivas", "Estilo das perspectivas",
+                                                       "vista_iso", palavras=("perspectiva", "3D", "sombra",
+                                                                              "realista", "textura", "sol")))),)),
         AbaRibbon("Anotar", (GrupoRibbon("Anotar", (_g("documentacao.cotas", "Cotas", "cotas"),
                                                    _p("documentacao.textos", "Textos", "textos"))),
                              # D.2O.1 (ANO-01): pendências de revisão do edifício

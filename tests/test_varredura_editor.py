@@ -20,6 +20,7 @@ import copy
 import json
 import math
 import random
+import re
 
 import pytest
 
@@ -292,3 +293,99 @@ def test_vertice_levado_a_menos_de_meio_cm_do_outro_recusa():
     assert validar_ferro(Ferro(pontos=[(0.0, 0.0), (0.004, 0.0)], bitola=10.0, aco="50A", marca=1))
     assert not validar_ferro(Ferro(pontos=[(0.0, 0.0), (0.01, 0.0)], bitola=10.0, aco="50A", marca=1))
     cd.mover_vertice(doc, "N1", 1, (0.01, 0.0), alinhado=False)
+
+
+def test_ferro_em_corte_pelo_editor_entra_no_desenho(qtbot):
+    """Achado pela varredura pela tela: o «Ferro em corte» do pilar punha `vinculo = None` no croqui copiado do
+    longitudinal, e o editor (que valida a diferença) recusava sempre com «vínculo do ferro deve ser texto». Os testes
+    do comando aplicavam a diferença direto, sem validar. Pelo editor, a barra e o croqui entram."""
+    from estructo_ui.desenho2d.documento_vista import VistaDocumento
+    from test_editor_secao_pilar import _centro_da_secao, _doc
+    doc = _doc()
+    v = VistaDocumento(doc)
+    qtbot.addWidget(v)
+    recusas = []
+    v.comandoRecusado.connect(recusas.append)
+    antes = len(v.doc.objetos)
+    v.iniciar_ferramenta("Ferro em corte")
+    v.clicar_ponto(_centro_da_secao(v.doc))
+    assert not recusas, recusas
+    assert len(v.doc.objetos) > antes and not dd.validar(v.doc)
+    assert all(o.ferro.vinculo == "" for o in v.doc.objetos[antes:] if o.ferro is not None)
+
+
+# --- a mesma varredura pela tela: as ferramentas de clique do editor (fila da frente do editor, item 5) ----------------
+PASSOS_TELA = 60
+# recusa que não é frase para o engenheiro: nome interno com sublinhado ou mensagem do Python
+_RECUSA_DE_PROGRAMA = re.compile(r"\b[a-z]+_[a-z_]+\b|NoneType|object|has no attribute|index|not iterable|unpack")
+
+
+def _varrer_pela_tela(d0, qtbot) -> list[str]:
+    """PASSOS_TELA ferramentas sorteadas (todas as do editor), com seleção antes ou não, de 0 a 4 cliques perto dos
+    objetos, Enter, U e Ctrl+Z/Ctrl+Y no meio; confere a cada passo o documento válido, os ids únicos e a relação de
+    ferros, e que nenhuma recusa fala a língua do programa; no fim, desfazer tudo volta ao documento aberto."""
+    from estructo.desenho import ferramentas_anotacao  # noqa: F401  (registra as ferramentas)
+    from estructo.desenho import ferramentas_documento as fd
+    from estructo_ui.desenho2d.documento_vista import VistaDocumento
+    nomes = sorted(fd.FERRAMENTAS)
+    rng = random.Random(f"tela:{d0.nome}:{(d0.aplicacao or {}).get('tipo')}")
+    v = VistaDocumento(copy.deepcopy(d0))
+    qtbot.addWidget(v)
+    falhas, atual = [], [""]
+    v.comandoRecusado.connect(lambda t: falhas.append(f"{atual[0]}: recusa «{t}»")
+                              if _RECUSA_DE_PROGRAMA.search(t) else None)
+    inicio = _objetos_em_qualquer_ordem(v.doc)
+    for _ in range(PASSOS_TELA):
+        ed = list(v.doc.editaveis())
+        if not ed:
+            break
+        atual[0] = nome = rng.choice(nomes)
+        try:
+            v.selecionar([o.id for o in rng.sample(ed, min(len(ed), rng.randint(1, 2)))] if rng.random() < .6 else [])
+            v.iniciar_ferramenta(nome)
+            for _c in range(rng.randint(0, 4)):
+                o = rng.choice(list(v.doc.editaveis()) or ed)
+                if v._escolha is None:
+                    v.clicar_ponto(_ponto_perto(rng, o, 0.3))
+                else:                                          # o comando pede o objeto antes
+                    v.selecionar([o.id], somar=True)
+                if rng.random() < .1:
+                    v.desfazer_ponto()
+            r = rng.random()
+            if r < .7:
+                v.concluir_ferramenta()
+            if r < .6:
+                v.concluir_ferramenta()
+            v.ativar_selecionar()
+            if rng.random() < .15:
+                v.desfazer()
+            if rng.random() < .05:
+                v.refazer()
+        except Exception as erro:                            # noqa: BLE001
+            falhas.append(f"{nome}: {type(erro).__name__}: {erro}")
+            v.ativar_selecionar()
+            continue
+        if dd.validar(v.doc):
+            falhas.append(f"{nome}: documento inválido: {dd.validar(v.doc)[:2]}")
+        ids = [o.id for o in v.doc.objetos]
+        if len(ids) != len(set(ids)):
+            falhas.append(f"{nome}: ids repetidos no documento")
+        try:
+            rf.tabela(v.doc)
+        except Exception as erro:                            # noqa: BLE001
+            falhas.append(f"{nome}: relação de ferros: {type(erro).__name__}: {erro}")
+    while v.historico.pode_desfazer:
+        v.desfazer()
+    if _objetos_em_qualquer_ordem(v.doc) != inicio:
+        falhas.append("desfazer tudo não volta ao documento aberto")
+    return falhas
+
+
+@pytest.mark.lento
+def test_ferramentas_da_tela_sorteadas_mantem_as_invariantes(detalhes, qtbot):
+    quebras = {}
+    for d0 in detalhes:
+        falhas = _varrer_pela_tela(d0, qtbot)
+        if falhas:
+            quebras[f"{d0.nome} ({(d0.aplicacao or {}).get('tipo')})"] = list(dict.fromkeys(falhas))[:5]
+    assert not quebras, json.dumps(quebras, ensure_ascii=False, indent=1)

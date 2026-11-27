@@ -812,11 +812,20 @@ def _unificar(doc, a, b, novo) -> tuple[list, list, list]:
     return depois, alterados, apagados
 
 
+def _dois_ferros_diferentes(ida: str, idb: str) -> None:
+    """Juntar ou unir um ferro com ele mesmo apagava o ferro e o alterava na mesma diferença, que o editor não aplica
+    (achado pela varredura automática do editor, 27/11/2026; a ferramenta de clique já pulava o ferro escolhido, mas o
+    comando chamado direto, pela seleção ou pelo controle por IA, não)."""
+    if ida == idb:
+        raise cd.ComandoRecusado("escolha dois ferros diferentes")
+
+
 def juntar_no_documento(doc, ida: str, idb: str, somar: bool) -> cd.DiferencaDocumento:
     """Juntar (somar=True) ou agrupar dois ferros da mesma categoria (`categoria_do_ferro`) de um documento sem cálculo
     por trás: um ferro só com a forma de `juntar_formas` e a maior bitola; a quantidade é a soma (juntar) ou a do
     primeiro (agrupar)."""
     import copy
+    _dois_ferros_diferentes(ida, idb)
     a, b = (next(o for o in doc.objetos if o.id == i) for i in (ida, idb))
     fa, fb = a.ferro, b.ferro
     if categoria_do_ferro(doc, fa) != categoria_do_ferro(doc, fb):
@@ -993,6 +1002,7 @@ def unir_no_documento(doc, ida: str, idb: str) -> cd.DiferencaDocumento:
     import copy
 
     from estructo.lajes import ferro_laje as fl
+    _dois_ferros_diferentes(ida, idb)
     a, b = (next(o for o in doc.objetos if o.id == i) for i in (ida, idb))
     try:
         novo = fl.unir(a.ferro, b.ferro)

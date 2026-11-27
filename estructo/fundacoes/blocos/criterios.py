@@ -37,6 +37,8 @@ class ParametrosBlocos:
     bitolas_disponiveis: tuple | None = None   # bitolas do escritório (P.8a; otimização, item 6); None = todas
     embutimento_min: float = 0.05       # m, aviso (D-653)
     altura_min: float = 0.40            # m, aviso (D-653)
+    flexivel: str = "automático (D-211)"   # Q.7, D-650: "automático (D-211)", "só bielas e tirantes", "sempre pelo sólido"
+    estacas_comprimento: float = 12.0   # m, D-255: comprimento da estaca sem comprimento (rigidez axial do flexível)
 
     def reacoes(self):
         """Função de reações do critério (assinatura `f(bloco, carga)`)."""
@@ -79,6 +81,16 @@ class ParametrosBlocos:
         base = ar.Parametros(folgas_3d=bool(self.folgas_3d))
         return replace(base, bitolas=ferros.filtrar(base.bitolas, self.bitolas_disponiveis))
 
+    def usa_flexivel(self, bloco) -> bool:
+        """Q.7 (D-650): o bloco vai ao modelo sólido? Automático: quando a D-211 o classifica como flexível
+        (`comparacao.rigido`)."""
+        if self.flexivel.startswith("só"):
+            return False
+        if self.flexivel.startswith("sempre"):
+            return True
+        from estructo.fundacoes.blocos.comparacao import rigido
+        return not rigido(bloco)
+
     def ancoragem(self) -> dict:
         """Argumentos de `nos.verificar` (bitola do tirante, mm)."""
         return dict(phi_tirante=self.phi_tirante)
@@ -94,7 +106,8 @@ _CAMPOS = {"espacamento_min_d": "blocos_espacamento_min_d", "folga_borda": "bloc
            "tirantes": "blocos_tirantes", "momento_nao_absorvido": "blocos_momento_nao_absorvido",
            "tg_altura": "blocos_tg_altura", "estacas_bloco_maior": "blocos_estacas_bloco_maior",
            "folgas_3d": "blocos_folgas_3d", "embutimento_min": "blocos_embutimento_min",
-           "altura_min": "blocos_altura_min"}
+           "altura_min": "blocos_altura_min", "flexivel": "blocos_flexivel",
+           "estacas_comprimento": "estacas_comprimento"}
 
 
 def parametros(sobrescritas=(), norma: str = "NBR 6118:2023", edificio: str | None = None,

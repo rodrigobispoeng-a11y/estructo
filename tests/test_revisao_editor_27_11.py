@@ -351,3 +351,33 @@ def test_edicao_em_barra_que_o_calculo_mudou_vira_aviso():
     r = ra.reaplicar(base, editado, novo)
     assert [(o.ferro.marca, o.ferro.pontos) for o in r.objetos] == [(1, [(0.0, 0.0), (1.8, 0.0)])]
     assert r.reaplicadas == 1 and len(r.avisos) == 1 and "N1" in r.avisos[0]
+
+
+# --- fila da frente, item 2: refazer um pilar detalha só ele (antes, os 12 pilares do exemplo: 1,5 s) ----------------
+def test_refazer_o_pilar_detalha_so_ele(monkeypatch):
+    """P1 e P2 de `test_fatia_pilar` (armação de partida), o P2 igualado ao P1: o detalhe «P1=P2» e o do P2 com a
+    tarja. Refazer um deles desenha só aquele detalhe (uma chamada de `pilar_detalhe.documentos`, com o nome dele) e o
+    desenho sai igual ao do Detalhar elementos completo (mesma assinatura)."""
+    from estructo.aplicacoes import detalhar as dtl
+    from estructo.aplicacoes import pilar_detalhe as pdt
+    from estructo.modelo import comandos as cm
+    from test_fatia_pilar import caso
+    proj, ed = caso()
+    p1, p2 = sorted(ed.pilares, key=lambda p: p.nome)
+    p2.igualado = p1.id
+    cm.aplicar(ed, dtl.detalhar(proj, ed, tipos=("pilares",)).diferenca)
+    docs = {d.nome.split(" ")[0]: d for d in ed.documentos if d.tipo == "armadura_pilar"}
+    assert set(docs) == {"P1=P2", "P2"}               # o do grupo e o igualado, com a tarja
+    chamadas = []
+    original = pdt.documentos
+
+    def espiao(nome, *a, **k):
+        chamadas.append(nome)
+        return original(nome, *a, **k)
+    monkeypatch.setattr(pdt, "documentos", espiao)
+    for nome, doc in docs.items():
+        chamadas.clear()
+        completo = dtl.assinatura_documento(doc)
+        dif = dtl.refazer_pelo_calculo(proj, ed, doc.id)
+        assert chamadas == [nome]
+        assert dtl.assinatura_documento(dif.alterados[0].depois) == completo

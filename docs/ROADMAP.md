@@ -1348,7 +1348,8 @@ Dúvidas D-200 a D-219.
   redistribuição entre os quartos do pilar (limite inferior), só depois da rodada de testes
 - [ ] Q.5k3 Incluir no roteiro CT-D de blocos os dois casos do estudo da D-247 (4 estacas com pilar 20 × 80 e Mx;
   5 estacas com My), com h = 0,60 e 0,80 m, para comparar com o TQS V26
-- [ ] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio
+- [x] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio (`editar_trelica_bloco`,
+  `limpar_edicao_trelica`; edição guardada no bloco e aplicada em toda combinação); a tela de edição fica para o Q.8b
 - [x] Q.5f Verificação dos nós (CCC, CCT, CTT), ângulos e ancoragem dos tirantes, arranques e suspensões (D-240);
   aba "Nós e ancoragem" no visualizador
 - [ ] Q.5g B4 integração de tensões do sólido e B5 otimização topológica, para comparar e visualizar
@@ -1372,6 +1373,12 @@ Dúvidas D-200 a D-219.
   estacas como método principal, grelha sobre molas (R3) como comparação e paridade com o TQS; flexão por faixas
   (Wood-Armer), cortante e punção do pilar e das estacas (motor do CalcPunc); na transição, treliça e placa, vale a
   maior armadura (padrão provisório)
+  - [x] Q.7a Bloco flexível no processamento global (D-650): classificação pela D-211 (critério `blocos_flexivel`),
+    sólido em todas as combinações ELU por superposição, malha inferior e armadura superior no detalhe, BLO-16 a
+    BLO-18 na Central, «Sólido 3D e tensões…» nos Resultados; capturas docs/capturas/q7a-flexivel-*.png
+  - [x] Q.7b Bloco sob vários pilares do pórtico à emissão, com oráculo; solução mais rápida do sólido
+  - [x] Q.7c Placa (R4) e grelha (R3) sobre molas × sólido no flexível; casos novos de vários pilares para outros
+    programas
 - [x] Q.8a Visualizador do bloco isolado, primeira versão: 3D (VTK) e planta com bielas e tirantes em cores
   (espessura ∝ |F|), cargas e reações, escolha de combinação, método de reações e solução da treliça, tabelas de
   reações com envoltória e geotecnia, de barras com As e de avisos (captura em docs/capturas/Q.8a-visualizador-bloco.png)
@@ -1915,10 +1922,45 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
 - [ ] T.10 [validação] Aceite do G11T nos edifícios do T.0 (PLANEJAMENTO 13.8): fôrmas, posições contra as tabelas do
   TQS, fração que caiu na reserva por tipo, pranchas emitidas em DXF e PDF com capturas, tempo e ações medidos num
   pavimento
-- [ ] T.11 [futuro, pausado pelo Eng. Rodrigo em 24/11/2026] Caminho inverso: criar no TQS um edifício montado no Estructo
-  (pavimentos e elementos lançados no Modelador Estrutural), pela ponte Python com o TQS do Eng. Rodrigo. Primeiro passo
-  ao retomar: estudo de viabilidade (onde está a ponte, o que ela faz, quais elementos e pavimentos dá para criar).
-  Gravar na pasta do TQS só com liberação explícita do Eng. Rodrigo (CLAUDE.md)
+- [ ] T.11 Caminho inverso: criar no TQS um edifício montado no Estructo (pavimentos e elementos lançados no Modelador
+  Estrutural), pela ponte Python com o TQS do Eng. Rodrigo; pausado em 24/11 e retomado pelo Eng. Rodrigo em 27/11/2026
+  («gerar um edifício no Estructo, rodar nele, exportar para o TQS pela ponte, processar por ele e comparar»). Gravar na
+  pasta do TQS só com liberação explícita do Eng. Rodrigo (CLAUDE.md), só em pasta nova (D-656)
+  - [x] T.11a (27/11) Estudo de viabilidade (`docs/inventario/TQS-PONTE-PYTHON.md`): o pacote `TQS` 3.0.23 cria edifício,
+    plantas, pilares, fundações, vigas, lajes e cargas e processa em lote; roda em 32 bits (dois processos) e não se
+    distribui; sonda só de leitura `tools/tqs_ponte/sondar_v22.py` para as funções da V22 (D-657). D-656..D-658
+  - [ ] T.11b Pacote de ida no Estructo (`estructo/tqs/ida.py`): JSON neutro em cm/tf (pavimentos, materiais, cobrimentos,
+    pilares, vigas, lajes, cargas, casos), comando «TQS › Enviar ao TQS» que só grava o JSON; oráculo à mão
+  - [ ] T.11c Script de montagem no `py32` da ponte (`tools/tqs_ponte/montar_no_tqs.py`), com modo ensaio; primeira
+    gravação só com o ok do Eng. Rodrigo e a sonda da D-657
+  - [ ] T.11d Processar em lote (`TQSExec.Job`) e fechar o ciclo com «TQS › Comparar resultados» e a conferência de
+    geometria pela importação (LDF/DXF)
+- [ ] T.12 Ponte de RESULTADOS com o TQS (pedido do Eng. Rodrigo em 26/11/2026: «facilitar as análises dos resultados»):
+  ler as listagens de resultados do TQS e comparar com o Estructo por elemento, com as tolerâncias v1 e o quadro das
+  hipóteses dos dois programas (o TQS é referência de comparação, não gabarito). A ponte Python do escritório
+  (`TQSW\EXEC\_ponte_v22`, pacote `TQS` 3.0.23) não lê resultados: eles vêm das listagens em texto
+  - [ ] T.12a Vigas: VGESFS (envoltória Mk/Vk em 13 pontos por vão, reações) e RELGER (As, estribos, hipóteses);
+    «TQS › Comparar resultados» com valores, envoltórias sobrepostas, hipóteses e CSV (fecha também o V.1c2 na parte
+    de leitura)
+  - [ ] T.12b Comparar também só as ações verticais (grelha do TQS por caso), para separar o efeito do pórtico e do vento
+    - [x] T.12b1 (27/11) Ler o `VIGAS\PRJ-nnnn.TEV`: origem (pórtico/grelha), combinações da envoltória, vento, GAMAZ e
+      Nk por vão; hipóteses «Modelo» e «Ações» marcadas iguais/diferentes; aviso na planta quando o TQS inclui vento.
+      Conclusão: o TQS não grava em texto os esforços por caso nas vigas (VGESFS = TEV = envoltória do pórtico com vento;
+      os resultados da grelha por caso estão só em binário, FOR*M.RSX/GRX).
+    - [ ] T.12b2 Rodar no TQS uma CÓPIA do Mod-Padrão com as vigas recebendo os esforços da grelha (só verticais) e
+      comparar com ela (o TEV de grelha é reconhecido sozinho); depende do Eng. Rodrigo processar a cópia
+  - [x] T.12c (27/11) Pilares: `PILAR\SELEC.LST` (armadura e estribo escolhidos), `PILAR\LISPIL.LST` (bitolas que
+    passam, ASnec, λ, esforço que selecionou a armadura, critérios do lance) e `ESPACIAL\CARPIL.LST` (caso 1 do pórtico,
+    só verticais, N no topo e no pé por piso); comparação lance a lance de baixo para cima (D-590) com o N das verticais
+    do Estructo (pórtico guardado no processamento); escolha Vigas / Pilares na janela «Comparar resultados»; D-655
+  - [x] T.12d (27/11) Fundações, blocos sobre estacas: `FUNDAC\BLOCO.LST` (casos Dim/Rmin/TEst, geometria, FEq/Fmx/Fmn,
+    armaduras, avisos) e `ESPACIAL\PORLID.TXT` (FZ máx e mín da envoltória que o TQS passa às fundações, pelo
+    cabeçalho); geometria (item 1) e Nk máx/mín no bloco × combinações características do Estructo (item 5); estaca
+    mais solicitada e armaduras informativas (Blévot × treliça); opção «Fundações» na janela. Sapatas ficam para
+    quando houver um edifício do TQS com sapatas
+  - [x] T.12e (27/11) Equilíbrio global: soma das reações por caso do pórtico (`ESPACIAL\FORnnnn.Lst`, «SOMA REACOES»
+    de cada NC) × reações do pórtico do Estructo; Peso Próprio ↔ PP, Cargas permanentes ↔ Permanente, Cargas acidentais
+    ↔ Variável, Todas ↔ a soma; item 4 (0,1 %); vento informativo; opção «Equilíbrio» na janela
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.
@@ -1965,10 +2007,25 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   do TQS vira critério, oráculo antes do código), classes de fonte A/B/C/P (notas do Bastos como C), camadas C1 a
   C10, gate G-VI com níveis N0 a N4, dependências de teste (Hypothesis, mutmut, PICT/allpairspy, Lean 4 + Mathlib),
   livros e programas disponíveis no escritório, três edifícios executados para o C10, piloto Lean
-- [ ] VI.1 Infraestrutura: gerador pairwise determinístico com restrições, Hypothesis com semente fixa, rodada longa
-  no Predator fora do CI do PR, relatório de cobertura normativa (itens citados × fichas × fronteiras)
-- [ ] VI.2 Pilares: fichas C1 e fronteiras (e1,mín, λ1, α_b, ρ), exemplos A de flexo-compressão normal e oblíqua
-  (Araújo v. 3, Carvalho e Pinheiro v. 2, IBRACON), propriedades da envoltória
+- [x] VI.1 Infraestrutura: gerador pairwise determinístico com restrições, Hypothesis com semente fixa, rodada longa
+  no Predator fora do CI do PR, relatório de cobertura normativa (itens citados × fichas × fronteiras). Feito em
+  27/11/2026: `tools/validacao/` (pairwise.py, cobertura_normativa.py, rodada_longa.cmd), workflow `validacao-longa`,
+  perfis do Hypothesis em `tests/conftest.py`, propriedades-piloto dos empuxos, levantamento de fontes (D-659)
+- [x] VI.2 Pilares: fichas C1 e fronteiras (e1,mín, λ1, α_b, ρ), exemplos A de flexo-compressão normal e oblíqua
+  (Araújo v. 3, Carvalho e Pinheiro v. 2, IBRACON), propriedades da envoltória. Feito em 27/11/2026: 13 fichas em
+  `matriz-normativa/NBR-6118.md`, 19 testes de fronteira, 40 casos dos dois livros com cálculo independente, 7
+  propriedades; D-660. IBRACON pendente (VI.2b)
+- [x] VI.2b Pilares, 2ª parte: esbelto com fluência e κ aproximado (Carvalho e Pinheiro ex. 5.4 e 5.5); pilares
+  intermediário, de extremidade e de canto (Araújo cap. 7, ex. 1 a 3 e Tabela 7.4.1; Carvalho e Pinheiro 5.11 e 5.12).
+  Feito em 27/11/2026: 15 testes em `tests/test_vi2b_pilares_extremidade_canto.py`, cálculo independente de N-M-1/r e
+  de oblíqua em qualquer retângulo, cadeia completa pela norma atual, 3 fichas novas (15.8.3.3.3, 15.8.3.3.4, 15.8.4);
+  D-661. O Anexo 1 do Carvalho e Pinheiro é punção (fica para a frente de lajes)
+- [x] VI.2c Pilares, 3ª parte: Carvalho e Pinheiro 5.10; seções L/U/vazadas (Araújo, Tabelas 5.4.2 a 5.4.4);
+  fronteiras da 15.8.4 (Nsg → Ne) e do N-M-1/r. Feito em 27/11/2026: 31 testes em
+  `tests/test_vi2c_pilares_secoes_compostas.py`, cálculo independente por células em união de retângulos (I, caixão,
+  L, U), propriedades da L e da U à mão, relações metamórficas (simetria da L, vazado = cheio − miolo); recusa da
+  fluência com Nsg colado em Ne (antes `OverflowError`); D-662
+- [ ] VI.2d Pilares, 4ª parte: IBRACON, *Comentários e exemplos* (falta o livro), com fonte A para L e U; CT-D6 (TQS)
 - [ ] VI.3 Reforço com fonte A das verificações apoiadas só em apostila (vigas: flexão, cortante, torção; sapatas;
   lajes), sem apagar nem alterar os testes existentes
 - [ ] VI.4 Propriedades gerais da análise: equilíbrio, simetria da rigidez, invariância, superposição, determinismo,

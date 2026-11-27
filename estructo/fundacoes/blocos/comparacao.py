@@ -173,3 +173,45 @@ def armadura_inferior(bloco: Bloco, carga: Carregamento, trelica=None, reacoes: 
     except (rc.ForaDoDominio, ValueError) as erro:
         b2 = ArmaduraMetodo("B2 — CEB-70", None, None, str(erro))
     return b3, b2
+
+
+# ------------------------------------------------------------------------------------- Q.7c: R3 e R4 × R5 (sólido)
+@dataclass(frozen=True)
+class QuadroFlexivel:
+    """Q.7c: as reações da grelha (R3) e da placa (R4) sobre molas contra as do sólido (R5, `solido`), que é o modelo
+    de projeto do bloco flexível (D-650). R3 e R4 vêm da convergência de malha do Q.3f (h/2, h/4, h/8; vale a mais
+    fina). Diferença: máx |R − R5| / máx |R5|, por modelo, com a estaca onde ela ocorre. Só compara: o projeto
+    continua pelo sólido."""
+    carregamento: str
+    estacas: tuple[str, ...]
+    colunas: dict                               # "R3"/"R4"/"R5" -> tuple de reações, ou None
+    motivos: dict
+    convergencia: dict
+    diferencas: dict                            # "R3"/"R4" -> (máx |R − R5| / máx |R5|, estaca)
+
+
+def quadro_flexivel(bloco: Bloco, carga: Carregamento, solido=None, passo: float | None = None,
+                    sem_tracao: frozenset[str] | set[str] = frozenset()) -> QuadroFlexivel:
+    """`solido`: o `solido.ResultadoSolido` já calculado da combinação (senão, calculado aqui com `passo`). A rigidez
+    das estacas tem de estar informada, como no R3 e no R4 (no processamento, `com_rigidez_das_estacas`)."""
+    from estructo.fundacoes.blocos import solido as so
+    ids = tuple(e.id for e in bloco.estacas)
+    colunas, motivos, conv = {}, {}, {}
+    if solido is None:
+        solido = so.calcular(bloco, carga, passo=passo)
+    colunas["R5"] = tuple(float(solido.reacoes[i][2]) for i in ids)
+    for nome, mod in (("R3", gr), ("R4", pl)):
+        try:
+            c = convergencia(mod.calcular, nome, bloco, carga, sem_tracao=sem_tracao)
+            conv[nome] = c
+            colunas[nome] = c.reacoes[-1]
+        except (rc.ForaDoDominio, ValueError, RuntimeError) as erro:
+            colunas[nome], motivos[nome] = None, str(erro)
+    escala = max(abs(v) for v in colunas["R5"]) or 1.0
+    dif = {}
+    for nome in ("R3", "R4"):
+        if colunas.get(nome) is None:
+            continue
+        k, d = max(enumerate(abs(a - b) for a, b in zip(colunas[nome], colunas["R5"])), key=lambda kv: kv[1])
+        dif[nome] = (d / escala, ids[k])
+    return QuadroFlexivel(carga.nome, ids, colunas, motivos, conv, dif)

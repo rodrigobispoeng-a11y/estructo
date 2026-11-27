@@ -14,7 +14,10 @@ Códigos (estáveis):
 - BLO-03 erro: efeito de grupo, ΣR acima de η·Σadm (G3, D-242).
 - BLO-04 erro: treliça B3 sem solução em combinação ELU (D-247 c, Q.5k2): o bloco é recusado com o motivo.
 - BLO-05 erro: tensão em nó acima do limite (NBR 6118:2023, 22.3.2; Q.5f).
-- BLO-06 erro: comprimento de ancoragem disponível menor que o necessário (9.4; Q.5f).
+- BLO-06 erro: comprimento de ancoragem disponível menor que o necessário (9.4; Q.5f); no bloco flexível, também
+  pela força do sólido (D-650 b).
+- BLO-19 aviso: bloco flexível, ancoragem da estaca de ponta mais exigida pelo sólido e pela treliça, lado a lado
+  (D-650 b).
 - BLO-07 erro: pressão de contato sob o pilar acima do limite (21.2.1; Q.6a).
 - BLO-08 erro: verificação não concluída (nós, ancoragem ou armaduras complementares recusaram).
 - BLO-09 aviso: momento que as estacas não absorvem levado às vigas de travamento (D-210, D-246).
@@ -28,6 +31,11 @@ Códigos (estáveis):
 - BLO-15 aviso: quadro comparativo das reações (Q.3f, tolerâncias aprovadas em 14/11/2026): no bloco rígido (D-211),
   R3 ou R4 a mais de 5 % do R2 (redistribuição; acima de 10 %, comportamento flexível), ou malha da grelha ou da placa
   sem convergir a 1 %. A reação de projeto continua a do método do critério.
+- BLO-16 erro: bloco flexível (Q.7, D-650) com cortante, punção, cortante local da estaca ou x/d acima do limite em
+  alguma combinação ELU (modelo sólido, D-439).
+- BLO-17 aviso: bloco dimensionado como flexível pelo modelo sólido (D-211, D-650); a treliça fica como comparação e
+  os erros dela (BLO-04, BLO-05, BLO-08, BLO-10) descem a aviso.
+- BLO-18 erro: o critério pede o bloco pelo sólido e o sólido não rodou (motivo).
 - BLO-14 aviso: pendência do cálculo que pede revisão (região nodal tracionada, biela tracionada, barra de arranque ou
   suspensão comprimida, ancoragem não verificada).
 
@@ -223,3 +231,53 @@ def avisos_de_blocos(projeto, edificio, resultados) -> list[av.Aviso]:
             ponto = (float(b.origem[0]), float(b.origem[1]))
             saida += avisos_de_bloco(nome, b.id, pav.id, ponto, (resultados or {}).get(b.id))
     return saida
+
+
+# D-650: no bloco flexível a treliça é só comparação; os erros que são dela (sem solução, nó, biela fora da tg θ,
+# verificação não concluída) descem a aviso. Ancoragem (BLO-06) e pressão de contato (BLO-07) continuam erro.
+TRELICA_NO_FLEXIVEL = ("BLO-04", "BLO-05", "BLO-08", "BLO-10")
+
+
+def com_flexivel(saida: list, nome: str, ident: str, pavimento_id, ponto, env, erro: str | None,
+                 ancoragem=()) -> list:
+    """Os avisos do bloco com os do bloco flexível (Q.7, D-650): BLO-16 a BLO-18; com o sólido, a treliça sem solução
+    (BLO-04) ou a verificação dela não concluída (BLO-08) descem a aviso, porque o bloco é dimensionado pelo sólido."""
+    from dataclasses import replace
+
+    def aviso(codigo, gravidade, texto):
+        return av.Aviso(codigo, gravidade, f"{nome}: {texto}", ident, av.FUNDACOES, pavimento_id, ponto)
+    if erro:
+        return list(saida) + [aviso("BLO-18", av.ERRO, f"bloco flexível sem o modelo sólido: {_frase(erro)}.")]
+    if env is None:
+        return list(saida)
+    out = []
+    # D-650 b): com a comparação feita, a ancoragem da treliça com a bitola provisória dá lugar à da malha (abaixo)
+    rebaixar = TRELICA_NO_FLEXIVEL + (("BLO-06",) if ancoragem else ())
+    for a in saida:
+        if a.codigo in rebaixar and a.gravidade == av.ERRO:
+            extra = (" Bloco flexível: com a bitola provisória da treliça; a ancoragem com a malha está na comparação "
+                     "sólido × treliça." if a.codigo == "BLO-06" else " Bloco flexível: dimensionado pelo modelo sólido.")
+            a = replace(a, gravidade=av.AVISO, mensagem=a.mensagem + extra)
+        out.append(a)
+    falhas = env.falhas()
+    if falhas:
+        out.append(aviso("BLO-16", av.ERRO, f"bloco flexível: {_frase(falhas[0])}{_mais(len(falhas))}."))
+    sx, sy = env.as_superior("x")[0], env.as_superior("y")[0]
+    sup = (f"; armadura superior pelo momento negativo: x {_num(1e4 * sx, 1)} cm², y {_num(1e4 * sy, 1)} cm²"
+           if max(sx, sy) > 0 else "")
+    if ancoragem:                       # D-650 b): sólido × treliça, vale a mais exigente
+        pior = max(ancoragem, key=lambda c: c.taxa)
+        tt = pior.taxa_trelica
+        trel = (f"treliça {_num(tt)} (F = {_num(pior.F_trelica)} kN, {pior.combinacao_trelica})" if tt is not None
+                else "treliça sem solução")
+        texto = (f"ancoragem da malha {pior.eixo} na estaca {pior.estaca}, ℓb,nec/ℓb,disp: sólido "
+                 f"{_num(pior.taxa_solido)} (F = {_num(pior.Fs_solido)} kN, {pior.combinacao_solido}) × {trel}")
+        ruins = [c for c in ancoragem if c.taxa > 1.0 + TOL]
+        if ruins:
+            out.append(aviso("BLO-06", av.ERRO, f"{texto}; a mais exigente não atende{_mais(len(ruins))} (NBR 6118, "
+                                                "9.4)."))
+        else:
+            out.append(aviso("BLO-19", av.AVISO, texto + " (NBR 6118, 9.4.2.5; vale a mais exigente)."))
+    out.append(aviso("BLO-17", av.AVISO, f"bloco flexível (D-211) dimensionado pelo modelo sólido em "
+                                         f"{len(env.resultados)} combinações{sup}."))
+    return out

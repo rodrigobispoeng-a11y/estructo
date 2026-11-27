@@ -1,4 +1,4 @@
-# 27/11/2026 — P.6j3b/c Sapata corrida sob parede no modelo
+## 27/11/2026 — P.6j3b/c Sapata corrida sob parede no modelo
 
 - Construtiva do topo: Ø 8 fixo (resposta do Eng. Rodrigo na D-621), reta da inferior paralela e perna até apoiar
   na malha inferior (pedido «pode aumentar até o limite em que não houver interferência»).

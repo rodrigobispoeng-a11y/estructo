@@ -1,4 +1,4 @@
-# 27/11/2026 — Sapatas especiais, fatia 1: associada de divisa
+## 27/11/2026 — Sapatas especiais, fatia 1: associada de divisa
 
 - Item: P.6j1 (novo, pedido do Eng. Rodrigo de 27/11/2026 via coordenador: tipos especiais de sapata, do cálculo à
   emissão). Os tipos da fila de 20/11 (divisa sem alavanca, associada com negativa, pilares especiais) já estavam no

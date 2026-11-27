@@ -414,3 +414,23 @@ def test_fase_no_codigo_da_folha():
     assert de_dicionario(dados).criterios_pranchas.modelo_codigo == "{disciplina}-{fase}-{pavimento}-{numero:02d}"
     projeto.criterios_pranchas = CriteriosPranchas(modelo_codigo="{numero:03d}-{disciplina}")
     assert de_dicionario(para_dicionario(projeto)).criterios_pranchas.modelo_codigo == "{numero:03d}-{disciplina}"
+
+
+def test_gerar_detalhamento_marcar_e_desmarcar_todos(qtbot):
+    """Pedido de 26/11/2026 22h12 Cuiabá: «Marcar todos» e «Desmarcar todos» no «O que gerar» (e nos pavimentos)."""
+    from PySide6.QtWidgets import QPushButton
+    from estructo.desenho import gerar_folhas as gf
+    from estructo_ui.janelas.gerar_detalhamento import JanelaGerarDetalhamento
+    _projeto, ed, _pav, _hist = _para_gerar()
+    j = JanelaGerarDetalhamento(ed)
+    qtbot.addWidget(j)
+    botao = lambda nome: j.findChild(QPushButton, nome)
+    assert not j.categorias() and not j.barra.botao_aplicar.isEnabled()
+    botao("gerar_marcar_todos").click()
+    assert j.categorias() == {c for c, _ in gf.CATEGORIAS} and j.barra.botao_aplicar.isEnabled()
+    botao("gerar_desmarcar_todos").click()
+    assert not j.categorias() and not j.barra.botao_aplicar.isEnabled()
+    botao("pavimentos_desmarcar_todos").click()
+    assert j.pavimentos() == []
+    botao("pavimentos_marcar_todos").click()
+    assert len(j.pavimentos()) == len(ed.pavimentos)

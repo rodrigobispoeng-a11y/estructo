@@ -206,3 +206,9 @@ def tracao_sem_padrao_219():
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(EST, 'FRACAO_TRACAO_PADRAO', None)
         yield
+
+
+@pytest.fixture(autouse=True)
+def miniaturas_do_modelo_isoladas(tmp_path, monkeypatch):
+    """26/11/2026: as miniaturas estáticas do modelo nunca vão para a pasta real do usuário nos testes."""
+    monkeypatch.setattr("estructo_ui.principal.miniaturas_modelo.PASTA_BASE", tmp_path / "miniaturas")

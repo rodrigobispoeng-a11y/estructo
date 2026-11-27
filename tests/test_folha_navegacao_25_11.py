@@ -137,8 +137,53 @@ def test_delete_e_sair_e_salvar_na_janela(qtbot, tmp_path, monkeypatch):
     j.pilha_desfazer.undo()
     assert len(ed.vistas_folha) == 1
     j.caminho_projeto = str(tmp_path / "p.estr")
+    aba.perguntar_sair = lambda: "salvar"           # 26/11/2026: «Sair» pergunta; Salvar grava e deixa aguardando
     assert aba.sair_e_salvar()
-    assert (tmp_path / "p.estr").exists()
+    assert (tmp_path / "p.estr").exists() and ed.folhas[0].status == "Aguardando emissão"
+    assert all(not isinstance(j.abas_centrais.widget(i), AbaFolha) for i in range(j.abas_centrais.count()))
+
+
+def _janela_com_folha(qtbot, tmp_path):
+    from estructo.modelo import Obra, Projeto, adicionar_edificio
+    from estructo.modelo.emissao import Folha
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from tests.test_elementos_fisicos import _edificio
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.show()
+    projeto = Projeto(obra=Obra("X", autores=["A"]))
+    ed = adicionar_edificio(projeto, _edificio())
+    ed.folhas.append(Folha("Fundações", "Armação de fundações", "A1"))
+    ed.documentos.append(_doc("S1"))
+    ed.documentos.append(_doc("S2"))
+    j.definir_projeto(projeto)
+    j.caminho_projeto = str(tmp_path / "p.estr")
+    return j, ed
+
+
+def test_sair_unico_pergunta_salvar_ou_descartar(qtbot, tmp_path):
+    """Pedido de 26/11/2026 22h56 Cuiabá: «Salvar folha» e «Sair e salvar» viraram um botão só, «Sair», que pergunta
+    se salva ou descarta. Descartar desfaz o que a folha fez e fecha sem gravar; Cancelar fica; sem nada a salvar,
+    fecha sem perguntar. O X da aba faz o mesmo."""
+    from estructo_ui.folha.vista_folha import AbaFolha
+    j, ed = _janela_com_folha(qtbot, tmp_path)
+    aba = j.abrir_folha(ed.id, ed.folhas[0].id)
+    assert aba.botao_sair.text() == "Sair" and not aba.botao_salvar.isVisibleTo(aba)
+    perguntas = []
+    aba.perguntar_sair = lambda: perguntas.append(1) or "cancelar"
+    assert aba.sair_e_salvar() and not perguntas                     # nada feito: fecha direto
+    aba = j.abrir_folha(ed.id, ed.folhas[0].id)
+    respostas = iter(["cancelar", "descartar"])
+    aba.perguntar_sair = lambda: next(respostas)
+    for doc in ed.documentos:
+        aba.documentos.setCurrentIndex(aba.documentos.findData(doc.id))
+        assert aba.inserir_documento()
+    assert len(ed.vistas_folha) == 2 and aba.alteracoes_feitas() == 2
+    assert not aba.sair_e_salvar() and len(ed.vistas_folha) == 2      # Cancelar: a folha fica aberta
+    assert j.abas_centrais.indexOf(aba) > 0
+    j.fechar_editor(j.abas_centrais.indexOf(aba))                    # o X da aba: Descartar
+    assert ed.vistas_folha == [] and ed.folhas[0].status == "Em edição"
+    assert not (tmp_path / "p.estr").exists()
     assert all(not isinstance(j.abas_centrais.widget(i), AbaFolha) for i in range(j.abas_centrais.count()))
 
 
@@ -388,3 +433,35 @@ def test_predefinicoes_de_espacamento(qtbot, tmp_path):
     b = AbaFolha(projeto2, ed2, folha2.id, lambda d: True, caminho_espacamentos=arquivo)
     qtbot.addWidget(b)
     assert "compacto" in [b.predefinicoes.itemText(i) for i in range(b.predefinicoes.count())]
+
+
+def test_barra_da_folha_dobra_sem_cortar_o_texto(aba):
+    """Pedido de 26/11/2026 22h15 Cuiabá («texto escondido»): em janela estreita a barra passa a duas linhas e nenhum
+    botão fica mais estreito que o texto; larga, volta a uma linha."""
+    from PySide6.QtWidgets import QApplication, QPushButton
+    from estructo_ui.folha.vista_folha import BarraDobravel
+    barra = aba.findChild(BarraDobravel, "barraFolha")
+    for largura, duas in ((900, True), (2400, False)):
+        aba.resize(largura, 700)
+        aba.show()
+        QApplication.processEvents()
+        assert barra.em_duas_linhas() is duas
+        cortados = [b.text() for b in barra.findChildren(QPushButton)
+                    if b.isVisible() and b.width() < b.sizeHint().width()]
+        assert not cortados
+
+
+def test_mesmo_desenho_nao_entra_duas_vezes(aba):
+    """Pedido de 26/11/2026 22h16 Cuiabá: não pode inserir desenho repetido na folha. O comando recusa, a lista
+    «Documento» só traz o que ainda não está em folha e soltar da árvore um desenho já posto não insere."""
+    from estructo.modelo.comandos import ComandoRecusado
+    ed = aba.ed
+    aba._atualizar()
+    assert aba.documentos.findData(aba.s1.id) >= 0 and aba.inserir_documento()
+    v = next(x for x in ed.vistas_folha if x.documento_id == aba.s1.id)
+    with pytest.raises(ComandoRecusado, match="já está na folha"):
+        fl.inserir_vista(ed, aba.folha_id, v.documento_id, posicao=(10.0, 10.0))
+    aba._atualizar()
+    ids = [aba.documentos.itemData(k) for k in range(aba.documentos.count())]
+    assert v.documento_id not in ids
+    assert not aba.vista.aceita_detalhe(v.documento_id)

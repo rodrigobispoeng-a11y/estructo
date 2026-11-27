@@ -620,6 +620,11 @@ class ComandosModelador:
         destino.mkdir(parents=True)
         dados = ida.gravar(e, destino / "ida.json")
         (destino / "roteiro.txt").write_text(roteiro(dados), encoding="utf-8")
+        # T.11e (27/11/2026): o script de montagem na V26 vai junto, para rodar ali mesmo no Python do TQS
+        script = Path(__file__).resolve().parents[1] / "tools" / "tqs_ponte" / "montar_no_tqs.py"
+        if script.is_file():
+            import shutil
+            shutil.copyfile(script, destino / script.name)
         planta = j._planta_de_trabalho()
         dxfs, falhas = 0, []
         if planta is not None and getattr(planta, "edificio", None) is e:

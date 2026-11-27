@@ -247,3 +247,30 @@ def test_detalhe_desenhado_na_inclinacao():
               and len(o.primitiva.pontos) == 2]
     assert niveis and all(abs(a[1] - b[1]) < 1e-9 for a, b in niveis)
     assert doc.aplicacao["inclinacao"] == pytest.approx(alfa, abs=1e-6)
+
+
+def test_detalhe_segue_o_lado_real_do_topo():
+    """Eng. Rodrigo, 27/11/2026 23h46: «siga o lado real». Com o topo 0,80 m para −x (visto do sul, +x à direita), as
+    barras sobem para a esquerda, com o mesmo α = 7,5946°, e a elevação não invade os croquis das seções. A regra do
+    lado: componente dominante do deslocamento; em y, visto do leste, +y à direita."""
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    from estructo.modelo import elementos as el
+    from estructo.pilares.detalhe_inclinado import limite_da_elevacao
+    _, ed, p, *_ = _modelo()
+    p.cobrimento, p.fck = 0.025, 25.0
+    p.topo_dx = -0.80
+    el.sincronizar_lances(ed, p)
+    (doc,), _av = pm.documentos(ed, None, None, detalhe={"modelo": "Prumada inteira"})
+    alfa = math.radians(7.5946)
+    assert doc.aplicacao["inclinacao"] == pytest.approx(-alfa, abs=1e-6)
+    x_sep = limite_da_elevacao(doc)
+    retas = [o.ferro.pontos for o in doc.objetos if o.ferro is not None and len(o.ferro.pontos) == 2
+             and min(q[0] for q in o.ferro.pontos) >= x_sep]
+    assert retas
+    for a, b in retas:
+        baixo, alto = sorted((a, b), key=lambda q: q[1])
+        assert alto[0] < baixo[0]                                   # sobe para a esquerda
+        assert math.atan2(baixo[0] - alto[0], alto[1] - baixo[1]) == pytest.approx(alfa, abs=1e-4)
+    for dx, dy, sentido in ((0.8, 0.0, 1), (-0.8, 0.3, -1), (0.2, -0.6, -1), (-0.1, 0.5, 1)):
+        p.topo_dx, p.topo_dy = dx, dy
+        assert pi.sentido_no_detalhe(p) == sentido

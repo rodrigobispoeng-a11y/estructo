@@ -520,7 +520,8 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
             # D-576 (Eng. Rodrigo, 27/11/2026 23h40): o detalhe desenhado na mesma inclinação do pilar
             from estructo.modelo import pilar_inclinado as pinc
             from estructo.pilares.detalhe_inclinado import inclinar
-            alfa = pinc.geometria(edificio, dono)["alfa"]
+            # o lado real do topo (Eng. Rodrigo, 27/11/2026 23h46): α negativo desenha para a esquerda
+            alfa = pinc.geometria(edificio, dono)["alfa"] * pinc.sentido_no_detalhe(dono)
             for d in docs_:
                 nv = (d.aplicacao or {}).get("niveis") or [{"cota": lances[0].cota_base}]
                 inclinar(d, alfa, float(nv[0]["cota"]))

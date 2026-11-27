@@ -87,6 +87,7 @@ class ComandosModelador:
         r.definir_acao("fundacoes.importar", self.importar_fundacao)
         r.definir_acao("bim.importar_tqs", self.importar_tqs)      # T.1 (22/11/2026)
         r.definir_acao("bim.conferir_tqs", self.conferir_tqs)      # T.5N2c (24/11/2026)
+        r.definir_acao("bim.comparar_tqs", self.comparar_tqs)      # T.12a (26/11/2026)
         # lote 4: Lajes
         r.definir_acao("lajes.vinculacoes", self.vinculacoes_das_lajes)
         r.definir_acao("lajes.furo_capa", lambda: j.iniciar_abertura("Furo em laje"))
@@ -498,6 +499,7 @@ class ComandosModelador:
         """Fundações › Importar de outros programas: por ora o projeto do SapataCalc (app da família). A sapata vai
         para a planta em que os pilares de mesmo nome nascem."""
         import json
+
         from estructo.modelo import comandos_modelador as cmd
         e = self.j._edificio_de_trabalho()
         if e is None:
@@ -527,6 +529,7 @@ class ComandosModelador:
         """Cria no projeto um edifício novo com as plantas, os pilares, as vigas, as lajes, as escadas e as cargas de
         um edifício do TQS (pasta). Ctrl+Z na aba Projeto (configurações) desfaz, como criar edifício."""
         from datetime import date
+
         from estructo.tqs.edificio_pasta import importar
         from estructo_ui.janelas.edificio import AdicionarEdificio
         j = self.j
@@ -581,6 +584,46 @@ class ComandosModelador:
                 "processamento global, pilares e fundações do Estructo saem com a armação de partida.")
         linhas = linhas_da_conferencia(confs) + [("Aviso", a) for a in avisos]
         self.mostrar_consulta(f"Conferir com o Estructo: {e.nome}", linhas, nota)
+        return True
+
+    def janela_comparar_tqs(self, comparar, pavimentos, pasta, pavimento_atual):
+        """Gancho dos testes: abre a janela da comparação (os testes trocam por uma que não bloqueia)."""
+        from estructo_ui.janelas.comparar_tqs import JanelaCompararTQS
+        janela = JanelaCompararTQS(comparar, pavimentos, pasta, pavimento_atual, self.j)
+        if pasta:
+            janela.executar()
+        janela.exec()
+        return janela
+
+    def comparar_tqs(self) -> bool:
+        """TQS › Comparar resultados (T.12a): esforços, reações, flexão e cisalhamento das vigas da planta do TQS (listagens
+        VGESFS e RELGER) ao lado das do Estructo, com as hipóteses dos dois. Usa o processamento das vigas já feito
+        pelo global (cálculo nunca na linha da interface); a pasta do TQS só é lida."""
+        from estructo import __version__
+        from estructo.tqs import comparar_vigas as cv
+        from estructo_ui.janela_principal import configuracoes_do_usuario
+        j = self.j
+        e = j._edificio_de_trabalho() if j.projeto is not None else None
+        if e is None:
+            self.avisar("Comparar resultados: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            return False
+        conf = configuracoes_do_usuario()
+
+        def comparar(pasta, planta, pav_id):
+            if not pasta or not planta:
+                raise ValueError("escolha a pasta do edifício do TQS e a planta")
+            conf.setValue("tqs/pasta_resultados", pasta)
+            proc = j.processamentos_vigas.get(pav_id)
+            if proc is None:
+                raise ValueError("o pavimento ainda não foi processado no Estructo: rode o Processamento global "
+                                 "(Dimensionar) e compare de novo")
+            esforcos, relger, avisos = cv.ler_planta(pasta, planta)
+            tev, av_tev = cv.ler_tev_planta(pasta, planta)
+            comps, mais = cv.comparar_pavimento(esforcos, proc, relger, versao_estructo=str(__version__), tev=tev)
+            return comps, avisos + av_tev + mais
+
+        pavs = [(p.id, p.nome) for p in sorted(e.pavimentos, key=lambda p: p.cota)]
+        self.janela_comparar_tqs(comparar, pavs, str(conf.value("tqs/pasta_resultados", "") or ""), j.pavimento_atual)
         return True
 
     # --- Ver › Consultar --------------------------------------------------------------------------------------------
@@ -685,6 +728,7 @@ class ComandosModelador:
     def visibilidade(self) -> bool:
         """Visibilidade e filtros: as categorias e os textos das vistas abertas (sessão; o projeto não muda)."""
         import copy
+
         from estructo.vistas import ELEMENTOS_VISIVEIS, ModeloVista
         from estructo_ui.janelas.consultas import TEXTOS_VISIVEIS
         plantas, vistas = self._vistas()

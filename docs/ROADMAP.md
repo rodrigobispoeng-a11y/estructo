@@ -1348,7 +1348,7 @@ Dúvidas D-200 a D-219.
     sólido em todas as combinações ELU por superposição, malha inferior e armadura superior no detalhe, BLO-16 a
     BLO-18 na Central, «Sólido 3D e tensões…» nos Resultados; capturas docs/capturas/q7a-flexivel-*.png
   - [x] Q.7b Bloco sob vários pilares do pórtico à emissão, com oráculo; solução mais rápida do sólido
-  - [ ] Q.7c Placa (R4) e grelha (R3) sobre molas × sólido no flexível; casos novos de vários pilares para outros
+  - [x] Q.7c Placa (R4) e grelha (R3) sobre molas × sólido no flexível; casos novos de vários pilares para outros
     programas
 - [x] Q.8a Visualizador do bloco isolado, primeira versão: 3D (VTK) e planta com bielas e tirantes em cores
   (espessura ∝ |F|), cargas e reações, escolha de combinação, método de reações e solução da treliça, tabelas de

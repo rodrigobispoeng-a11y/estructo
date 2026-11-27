@@ -1,4 +1,4 @@
-# 27/11/2026 09h00 — Viga protendida: fretagem atrás das placas (D-536)
+## 27/11/2026 09h00 — Viga protendida: fretagem atrás das placas (D-536)
 
 Pedido do Eng. Rodrigo (27/11/2026): «falta o detalhe de armadura de fretagem»; «a fretagem deve ser gancho em U atrás
 da placa»; detalhe genérico das ancoragens enviado como modelo («vista lateral em corte da viga/laje»).

@@ -1,4 +1,4 @@
-# 27/11/2026 04h00 UTC — W.8a: corte da vista 3D pelas ancoragens da viga protendida
+## 27/11/2026 04h00 UTC — W.8a: corte da vista 3D pelas ancoragens da viga protendida
 
 **Item:** retomada do 3D realista da viga protendida (#584 e #587 já mesclados em 23/11). Conferência na janela
 «Ferros em 3D» da main atual (passiva realista P.4e3d2, cubo de vistas, luz realista).

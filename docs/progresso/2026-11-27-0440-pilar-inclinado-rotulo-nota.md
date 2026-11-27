@@ -15,4 +15,4 @@ m em y. Mais o texto da nota e o pilar vertical sem nota.
 
 **Capturas:** `/mnt/project-files/estructo/pilar-inclinado/11-3d-com-rotulo.png` e `12-nota-no-detalhe.png`.
 
-**Pendências:** os efeitos no nó pela grelha isolada (D-576); as formas L, U, T e poligonal inclinadas.
+**Pendências:** os efeitos no nó pela grelha isolada (D-576). As formas L, U, T e poligonal inclinadas foram descartadas pelo Eng. Rodrigo em 27/11/2026, às 01h11: o inclinado é só retangular ou circular.

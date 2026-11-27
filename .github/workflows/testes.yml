@@ -101,8 +101,11 @@ jobs:
       # de cada vez. Roda ao fim de toda execução, verde ou não, para a fila nunca parar.
       - name: fila de mesclagem
         if: always() && (github.event_name == 'pull_request' || inputs.pr != '' || github.ref == 'refs/heads/main')
+        # erro da fila nunca deixa vermelho um CI cujos testes passaram
+        continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          PYTHONUTF8: "1"
           PR_VERDE: ${{ job.status == 'success' && (github.event.pull_request.number || inputs.pr) || '' }}
           SHA_VERDE: ${{ github.event.pull_request.head.sha || github.sha }}
         run: "py -3.13 tools\\ci\\fila.py --verde \"%PR_VERDE%\" %SHA_VERDE%"

@@ -115,6 +115,22 @@ def test_estado_do_ci_vale_a_rodada_mais_recente_nao_pulada_nem_cancelada(rodada
     assert fila.estado_do_ci(rodadas) == esperado
 
 
+def test_estado_do_ci_ignora_rodada_retida_a_espera_de_aprovacao():
+    # o update-branch do bot cria um pull_request «action_required» que nunca roda
+    assert fila.estado_do_ci([_rodada(1, "action_required")]) == "nenhum"
+    assert fila.estado_do_ci([_rodada(1, "success", criada="2026-11-27T09:00:00Z"),
+                              _rodada(2, "action_required")]) == "verde"
+
+
+def test_relatorio_nao_quebra_em_console_cp1252(monkeypatch):
+    import io
+    saida = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", saida)
+    api = ApiFalsa([_pr(10, "s10")], atras={"s10": 1})
+    fila.avancar(api, log=fila.Relatorio(), pausa=0)
+    assert ("disparar", "ramo-10", {"escopo": "pr", "pr": "10"}) in api.acoes
+
+
 def test_estado_do_ci_ignora_a_propria_rodada_em_andamento():
     assert fila.estado_do_ci([_rodada(5, None, status="in_progress")], ignorar_id=5) == "nenhum"
 

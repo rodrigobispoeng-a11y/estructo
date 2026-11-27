@@ -140,7 +140,9 @@ def estado_do_ci(rodadas: list[dict], ignorar_id: int | None = None) -> str:
 
     Vale a rodada mais recente que não foi pulada nem cancelada (cancelada = trocada por um push mais novo).
     """
-    validas = [r for r in rodadas if r["id"] != ignorar_id]
+    # action_required: rodada do pull_request criada pelo push do próprio bot (update-branch) e retida pelo GitHub à
+    # espera de aprovação; não roda nunca e não diz nada do código (o CI da vez vem do disparo da fila)
+    validas = [r for r in rodadas if r["id"] != ignorar_id and r.get("conclusion") != "action_required"]
     if any(r["status"] in ("queued", "in_progress", "waiting", "requested", "pending") for r in validas):
         return "rodando"
     concluidas = sorted((r for r in validas if r.get("conclusion") not in (None, "skipped", "cancelled")),
@@ -243,7 +245,7 @@ def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | 
                     continue
                 raise
             novo = _esperar_novo_head(api, n, sha, pausa=pausa)
-            log(f"#{n}: main trazida para o ramo ({sha[:7]} → {novo[:7]})")
+            log(f"#{n}: main trazida para o ramo ({sha[:7]} -> {novo[:7]})")
         try:
             api.disparar(pr["head"]["ref"], {"escopo": "pr", "pr": str(n)})
         except ErroApi as e:
@@ -257,6 +259,9 @@ def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | 
 
 
 def main(argv: list[str] | None = None) -> int:
+    # o console do runner no Windows é cp1252: texto fora dele derrubava o passo antes de disparar o CI (27/11)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--verde", nargs=2, metavar=("PR", "SHA"))
     a = p.parse_args(argv)

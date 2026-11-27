@@ -14,6 +14,7 @@ Oráculos à mão (unidades do Modelador do TQS: cm, tf, graus; 1 tf = 9,80665 k
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -99,3 +100,57 @@ def test_avisos_do_que_fica_fora_e_gravacao_em_json(tmp_path):
 
 def test_ponto_interno_usa_o_centroide_quando_cai_dentro():
     assert ida.ponto_interno([(0, 0), (4, 0), (4, 2), (0, 2)]) == pytest.approx((2.0, 1.0))
+
+
+def test_roteiro_de_lancamento_nas_unidades_do_tqs():
+    from estructo.tqs.ida_roteiro import roteiro
+    texto = roteiro(ida.pacote(edificio_exemplo()))
+    assert "Tipo: pé-direito 3 m, 2 repetições" in texto
+    assert "P1: centro (110; 220), retangular 20 × 40; nasce em Fundação (vinculado no solo), morre em Cobertura" in texto
+    assert "P1: centro (110; 215), retangular 20 × 30" in texto
+    assert "P2: centro (500; 0), circular Ø30" in texto
+    assert "V1: 14 × 50; (0; -7) → (500; -7)" in texto and "carga linear G: 1 tf/m" in texto
+    assert "L1: ponto (100; 200), h = 12, maciça; G 2 tf/m²; Q 1,5 tf/m²; Paredes 0,5 tf/m²" in texto
+    assert "C1 (G): concentrada em (300; 300): FZ 10 (tf, tf·m)" in texto
+    assert texto.index("=== FUNDAÇÃO ===") < texto.index("=== TIPO ===") < texto.index("=== COBERTURA ===")
+
+
+def test_comando_enviar_ao_tqs_grava_pasta_nova_com_dxf_roteiro_e_pacote(qtbot, tmp_path):
+    from estructo.modelo import Obra, Projeto
+    from estructo_ui.janela_principal import JanelaPrincipal
+    janela = JanelaPrincipal()
+    qtbot.addWidget(janela)
+    cm_ = janela.comandos_modelador
+    assert cm_.enviar_ao_tqs(str(tmp_path)) is None                   # sem projeto: só o aviso
+    ed = edificio_exemplo()
+    janela.definir_projeto(Projeto(obra=Obra("x"), edificios=[ed]))
+    sem_planta = cm_.enviar_ao_tqs(str(tmp_path / "a"))               # sem a planta aberta: só JSON e roteiro
+    assert sorted(p.name for p in Path(sem_planta).iterdir()) == ["ida.json", "roteiro.txt"]
+    janela.abrir_modelador(("pavimento", ed.id, ed.pavimentos[1].id))
+    destino = cm_.enviar_ao_tqs(str(tmp_path))
+    assert destino is not None
+    pasta = Path(destino)
+    assert pasta.parent == tmp_path and pasta.name.startswith("EST-Ida-")
+    assert json.loads((pasta / "ida.json").read_text(encoding="utf-8"))["formato"] == "estructo-ida-tqs"
+    assert "=== TIPO ===" in (pasta / "roteiro.txt").read_text(encoding="utf-8")
+    assert sorted(p.name for p in pasta.glob("*.dxf")) == [
+        "01-Fundação-formas.dxf", "02-Tipo-formas.dxf", "03-Cobertura-formas.dxf"]
+    assert janela._planta_de_trabalho().pavimento_ativo == ed.pavimentos[1].id   # volta à planta em que estava
+
+
+def test_enviar_ao_tqs_nunca_grava_por_cima(qtbot, tmp_path, monkeypatch):
+    import datetime
+    from estructo.modelo import Obra, Projeto
+    from estructo_ui.janela_principal import JanelaPrincipal
+    janela = JanelaPrincipal()
+    qtbot.addWidget(janela)
+    janela.definir_projeto(Projeto(obra=Obra("x"), edificios=[edificio_exemplo()]))
+
+    class Fixo(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 27, 12, 0)
+    monkeypatch.setattr(datetime, "datetime", Fixo)
+    (tmp_path / "EST-Ida-20261127-1200").mkdir()
+    assert janela.comandos_modelador.enviar_ao_tqs(str(tmp_path)) is None
+    assert list((tmp_path / "EST-Ida-20261127-1200").iterdir()) == []

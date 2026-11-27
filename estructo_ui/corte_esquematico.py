@@ -394,8 +394,11 @@ class CorteEsquematico(QWidget):
             p.drawPath(tri)
             caixa = (QRectF(x(X_COTA) + 2, nv.y - alt_txt, cx - t * 0.6 - 3 - x(X_COTA) - 2, alt_txt) if ao_lado
                      else QRectF(x(X_COTA) + 2, nv.y - t - alt_txt, cx + t * 0.6 - x(X_COTA) - 2, alt_txt))
-            p.drawText(caixa,
-                       Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom, formatar_numero(nv.cota, 2))
+            texto_nivel = formatar_numero(nv.cota, 2)
+            p.drawText(caixa, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom, texto_nivel)
+            if not ao_lado:          # 22h50: o valor sobre uma linha horizontal, no topo do triângulo (como no TQS)
+                largura_txt = metricas.horizontalAdvance(texto_nivel)
+                p.drawLine(QPointF(caixa.right() - largura_txt - 2, nv.y - t), QPointF(cx + t * 0.6, nv.y - t))
         for a, de_cima in zip(g.andares, g.andares[1:]):     # a faixa entre dois níveis: o pé-direito do de cima
             if de_cima.cota - a.cota <= 0:
                 continue

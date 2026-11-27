@@ -13,7 +13,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QGraphicsPathItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem, QHBoxLayout,
-    QLabel, QPushButton, QVBoxLayout, QWidget,
+    QBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from estructo.desenho import carimbo as cb
@@ -323,7 +323,8 @@ class VistaFolha(VistaDesenho2D):
 
     # --- detalhe arrastado da árvore (P.7c2) -------------------------------------------------------------------------
     def aceita_detalhe(self, documento_id: str) -> bool:
-        return bool(documento_id) and self.folha is not None and documento_id in self._documentos()
+        return (bool(documento_id) and self.folha is not None and documento_id in self._documentos()
+                and all(v.documento_id != documento_id for v in self.edificio.vistas_folha))   # sem repetir (26/11)
 
     def inserir_detalhe(self, documento_id: str, centro: QPointF) -> bool:
         """A vista nova do documento, na escala dele, centrada no ponto solto (mm de papel)."""
@@ -571,10 +572,11 @@ class AbaFolha(QWidget):
         self.sinal = self.propriedades.sinal
         self.sinal_texto = self.propriedades.sinal_texto
         self.botao_atualizar = self.propriedades.botao_atualizar
-        barra = QWidget()
+        # 26/11/2026 22h15 Cuiabá (Eng. Rodrigo, «texto escondido»): em janela estreita os botões encolhiam e cortavam
+        # o texto; agora a barra tem dois blocos, numa linha quando cabe e em duas quando não cabe (`BarraDobravel`)
+        barra = BarraDobravel()
         barra.setObjectName("barraFolha")
-        linha = QHBoxLayout(barra)
-        linha.setContentsMargins(6, 4, 6, 4)
+        linha = barra.linha_edicao
         linha.addWidget(QLabel("Documento"))
         self.documentos = QComboBox()
         self.documentos.setObjectName("documentosFolha")
@@ -604,7 +606,7 @@ class AbaFolha(QWidget):
                                      "reservada aos detalhes típicos (pé da folha) quando couber")
         self.botao_tipico.setVisible(escolher_detalhe is not None)
         linha.addWidget(self.botao_tipico)
-        linha.addSpacing(16)
+        linha = barra.linha_saida
         linha.addWidget(QLabel("Escala da vista 1:"))
         self.escala = QComboBox()
         self.escala.setObjectName("escalaVista")
@@ -644,6 +646,7 @@ class AbaFolha(QWidget):
         self.botao_sair.setToolTip("Grava o projeto e fecha a folha")
         self.botao_sair.setVisible(sair_e_salvar is not None)
         linha.addWidget(self.botao_sair)
+        barra.travar_larguras()
         coluna.addWidget(barra)
         self.vista = VistaFolha(projeto, edificio, folha_id, executar, self)
         coluna.addWidget(self.vista, 1)
@@ -845,8 +848,10 @@ class AbaFolha(QWidget):
         vista = self.vista
         atual = self.documentos.currentData()
         self.documentos.clear()
+        com_vista = {v.documento_id for v in vista.edificio.vistas_folha}   # o que já está numa folha não repete
         for d in vista.edificio.documentos:
-            self.documentos.addItem(f"{d.nome} (1:{d.escala})", d.id)
+            if d.id not in com_vista:
+                self.documentos.addItem(f"{d.nome} (1:{d.escala})", d.id)
         if atual is not None and self.documentos.findData(atual) >= 0:
             self.documentos.setCurrentIndex(self.documentos.findData(atual))
         self.inserir.setEnabled(self.documentos.count() > 0)
@@ -1220,3 +1225,61 @@ class DialogoPuxarDetalhes(QDialog):
 
 CATEGORIAS_PUXAR = (("vigas", "Vigas"), ("lajes", "Lajes e punção"), ("escadas", "Escadas"), ("pilares", "Pilares"),
                     ("fundacoes", "Fundações"), ("contencoes", "Contenções"), ("desenhos", "Desenhos"))
+
+
+class BarraDobravel(QWidget):
+    """A barra da folha em dois blocos (edição: documento, inserir, montar...; saída: escala, enquadrar, salvar,
+    exportar, sair): lado a lado quando cabem na largura, um embaixo do outro quando não cabem. Os botões nunca ficam
+    mais estreitos que o texto (pedido de 26/11/2026 22h15 Cuiabá)."""
+
+    def __init__(self, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.caixa = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
+        self.caixa.setContentsMargins(6, 4, 6, 4)
+        self.caixa.setSpacing(6)
+        self.caixa.setSizeConstraint(QBoxLayout.SizeConstraint.SetNoConstraint)   # a largura mínima é a de um bloco
+        self.edicao, self.saida = QWidget(self), QWidget(self)
+        self.edicao.setObjectName("barraFolhaEdicao")
+        self.saida.setObjectName("barraFolhaSaida")
+        self.linha_edicao, self.linha_saida = QHBoxLayout(self.edicao), QHBoxLayout(self.saida)
+        for l in (self.linha_edicao, self.linha_saida):
+            l.setContentsMargins(0, 0, 0, 0)
+        self.caixa.addWidget(self.edicao)
+        self.caixa.addSpacing(16)                    # entre os blocos lado a lado (some em duas linhas)
+        self._vao = self.caixa.itemAt(1).spacerItem()
+        self.caixa.addWidget(self.saida, 1)
+
+    def travar_larguras(self) -> None:
+        """Botões e rótulos sem encolher abaixo do texto; o bloco da edição sem esticar."""
+        for w in self.findChildren(QPushButton) + self.findChildren(QLabel):
+            w.setSizePolicy(QSizePolicy.Policy.Minimum, w.sizePolicy().verticalPolicy())
+        self.linha_edicao.addStretch(1)
+        self._dobrar(self.width())
+
+    def em_duas_linhas(self) -> bool:
+        return self.caixa.direction() == QBoxLayout.Direction.TopToBottom
+
+    def _largura_numa_linha(self) -> int:
+        m = self.caixa.contentsMargins()
+        return (self.edicao.minimumSizeHint().width() + self.saida.minimumSizeHint().width() + 16
+                + 2 * self.caixa.spacing() + m.left() + m.right())
+
+    def _dobrar(self, largura: int) -> None:
+        direcao = (QBoxLayout.Direction.LeftToRight if largura >= self._largura_numa_linha()
+                   else QBoxLayout.Direction.TopToBottom)
+        if self.caixa.direction() != direcao:
+            self.caixa.setDirection(direcao)
+            vao = 16 if direcao == QBoxLayout.Direction.LeftToRight else 0
+            self._vao.changeSize(vao, vao)
+            self.caixa.invalidate()
+
+    def minimumSizeHint(self):
+        d = super().minimumSizeHint()
+        m = self.caixa.contentsMargins()
+        d.setWidth(max(self.edicao.minimumSizeHint().width(), self.saida.minimumSizeHint().width())
+                   + m.left() + m.right())
+        return d
+
+    def resizeEvent(self, evento) -> None:
+        self._dobrar(evento.size().width())
+        super().resizeEvent(evento)

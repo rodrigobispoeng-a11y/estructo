@@ -388,3 +388,35 @@ def test_predefinicoes_de_espacamento(qtbot, tmp_path):
     b = AbaFolha(projeto2, ed2, folha2.id, lambda d: True, caminho_espacamentos=arquivo)
     qtbot.addWidget(b)
     assert "compacto" in [b.predefinicoes.itemText(i) for i in range(b.predefinicoes.count())]
+
+
+def test_barra_da_folha_dobra_sem_cortar_o_texto(aba):
+    """Pedido de 26/11/2026 22h15 Cuiabá («texto escondido»): em janela estreita a barra passa a duas linhas e nenhum
+    botão fica mais estreito que o texto; larga, volta a uma linha."""
+    from PySide6.QtWidgets import QApplication, QPushButton
+    from estructo_ui.folha.vista_folha import BarraDobravel
+    barra = aba.findChild(BarraDobravel, "barraFolha")
+    for largura, duas in ((900, True), (2400, False)):
+        aba.resize(largura, 700)
+        aba.show()
+        QApplication.processEvents()
+        assert barra.em_duas_linhas() is duas
+        cortados = [b.text() for b in barra.findChildren(QPushButton)
+                    if b.isVisible() and b.width() < b.sizeHint().width()]
+        assert not cortados
+
+
+def test_mesmo_desenho_nao_entra_duas_vezes(aba):
+    """Pedido de 26/11/2026 22h16 Cuiabá: não pode inserir desenho repetido na folha. O comando recusa, a lista
+    «Documento» só traz o que ainda não está em folha e soltar da árvore um desenho já posto não insere."""
+    from estructo.modelo.comandos import ComandoRecusado
+    ed = aba.ed
+    aba._atualizar()
+    assert aba.documentos.findData(aba.s1.id) >= 0 and aba.inserir_documento()
+    v = next(x for x in ed.vistas_folha if x.documento_id == aba.s1.id)
+    with pytest.raises(ComandoRecusado, match="já está na folha"):
+        fl.inserir_vista(ed, aba.folha_id, v.documento_id, posicao=(10.0, 10.0))
+    aba._atualizar()
+    ids = [aba.documentos.itemData(k) for k in range(aba.documentos.count())]
+    assert v.documento_id not in ids
+    assert not aba.vista.aceita_detalhe(v.documento_id)

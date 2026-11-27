@@ -1297,7 +1297,8 @@ Dúvidas D-200 a D-219.
   estacas e pelo contorno, estacas como molas com a rigidez informada (D-207), pressão linear sob o pilar e peso
   próprio com resultante exata, sem tração; opção "Placa sobre molas (R4)" no critério e no visualizador. Passo h/2
   provisório até o Q.3f; contorno não retangular com rigidez pela fração de área; placa delgada (MITC4 no Q.7)
-- [ ] Q.3e R5 sólido 3D elástico próprio (patch test, cubo, viga) e estacas como barras ou molas
+- [x] Q.3e R5 sólido 3D elástico próprio (patch test, cubo, viga) e estacas como barras ou molas (`blocos/solido.py`,
+  #556: patch do campo linear, viga de Timoshenko, Bavaresco 2016, estacas como molas em discos rígidos; 27/11/2026)
 - [x] Q.3f Quadro comparativo de reações (R1 a R4) e convergência de malha (Richardson), tolerâncias aprovadas em
   14/11/2026 (1 %; 5 % e 10 %): `blocos/comparacao.py`, quadro por combinação ELU no cálculo completo (com a rigidez das
   estacas informada) e aviso BLO-15 na Central; a tela do quadro fica no Q.8b (comparação lado a lado)
@@ -1351,6 +1352,10 @@ Dúvidas D-200 a D-219.
 - [x] Q.5f Verificação dos nós (CCC, CCT, CTT), ângulos e ancoragem dos tirantes, arranques e suspensões (D-240);
   aba "Nós e ancoragem" no visualizador
 - [ ] Q.5g B4 integração de tensões do sólido e B5 otimização topológica, para comparar e visualizar
+  - [x] Q.5g1 B4: tirante do fundo pela integração das tensões do sólido, na largura toda e por faixa de linha de
+    estacas (`blocos/integracao.py`, D-651), com oráculo da flexão linear à mão
+  - [ ] Q.5g2 B4 no visualizador do sólido e no quadro ao lado da treliça (B3) e do CEB-70 (B2), depois do #635
+  - [ ] Q.5g3 B5 otimização topológica, só para comparar
 - [x] Q.6a Armaduras complementares (distribuição, exigência de suspensão, laterais e superior) e pressão de contato
   sob o pilar (21.2.1) (D-241)
 - [x] Q.6b Armadura de pele das faces laterais e do topo por Araújo (2012), quantidade da 22.7.4.1.5 (D-241)

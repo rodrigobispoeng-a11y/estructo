@@ -19,6 +19,7 @@ cotas, faixa e textos em TEXTARM (50), níveis, moldura e o contorno tracejado d
 """
 from __future__ import annotations
 
+from estructo.desenho.titulos import TITULO_DETALHE_MM
 import math
 from contextlib import contextmanager
 from functools import wraps
@@ -54,7 +55,7 @@ ACO_FERRO = {"CA-50": "50A", "CA-60": "60A"}
 
 # ------------------------------------------------------------------------------------------- medidas do modelo (cm)
 T = 0.2                      # altura dos textos do detalhe; o avanço de cada palavra é T × (letras + 1)
-T_TITULO = 0.4
+T_TITULO = TITULO_DETALHE_MM / 10.0     # cm; ponto único `desenho.titulos` (4 mm)
 R_BARRA = 0.05               # barra cortada: círculo de 1 mm de diâmetro, qualquer bitola
 COTA_AFAST, COTA_GAP, COTA_ALEM, TIQUE = 0.3, 0.2, 0.18, 0.15   # linha de cota, chamada, passa, tique 45°
 COTA_TEXTO = 0.06            # base do texto acima da linha de cota

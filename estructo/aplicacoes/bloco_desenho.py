@@ -24,6 +24,7 @@ Níveis pelas camadas do modelo (os nomes COTAS e VIGAS vêm da tabela de conver
 """
 from __future__ import annotations
 
+from estructo.desenho.titulos import TITULO_DETALHE_MM
 import math
 from functools import wraps
 from dataclasses import asdict
@@ -67,7 +68,7 @@ NIVEIS = ((N_FORMA, "Forma"), (N_FERRO, "Armaduras"), (N_COTA, "Cotas"), (N_TITU
 # Tipos de linha da prancha 005 pelo nome do nível (saida_folha.tipo_de_linha_do_nivel, P.7q): estaca em planta e
 # cabeça embutida tracejadas, eixos (cruz em planta e eixo no corte) em traço-ponto, estaca abaixo do bloco contínua.
 ESCALA = 25
-NOME_MM, TITULO_MM, TEXTO_MM = 4.0, 3.0, 2.0      # modelo: 10, 7,5 e 5 cm de texto em 1:25
+NOME_MM, TITULO_MM, TEXTO_MM = TITULO_DETALHE_MM, 3.0, 2.0      # modelo: 10, 7,5 e 5 cm de texto em 1:25
 AFASTA_BB_T = 3.5                                  # a mais entre o corte A-A e o B-B, em t (BE25, 21/11/2026)
 VAO = 4.0                                         # t entre as vistas
 # toco do pilar no corte, mm de papel, medido nas pranchas 005, 006 e 007 (todos os cortes): lados de 6,0, interrupção

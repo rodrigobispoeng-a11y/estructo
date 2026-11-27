@@ -315,8 +315,10 @@ def test_notas_e_titulo():
     assert all(a in notas for a in det.pendencias)                  # as pendências do domínio entram nas notas
     doc = md.documento(d)
     textos = _textos(doc, md.N_TITULO) + _textos(doc, md.N_NOTAS)
-    # 16/11/2026: a escala numa linha própria, embaixo do título do trecho
-    assert textos[:3] == ["(ESCALA 1:25)", "M1  L = 1000 cm", "MURO DE ARRIMO EM L-INT H=445"]
+    # 16/11/2026: a escala numa linha própria, embaixo do título do trecho; 27/11/2026: subtítulo e escala sem o traço
+    # do título (camada de cotas e rótulos), só o título na camada de título
+    assert textos[0] == "MURO DE ARRIMO EM L-INT H=445"
+    assert {"(ESCALA 1:25)", "M1  L = 1000 cm"} <= set(_textos(doc, md.N_COTA))
     assert "NOTAS:" in textos
 
 

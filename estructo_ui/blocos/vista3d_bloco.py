@@ -12,6 +12,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
+from estructo import unidades as un
 from estructo.fundacoes.blocos import vista as vb
 
 COR_BLOCO = (0.72, 0.74, 0.76)
@@ -199,7 +200,7 @@ class Vista3DBloco(QWidget):
             pelo_criterio = abs(b.forca) >= limite * cena.fmax and not self.rotulos_so_destaque
             if "rotulos" in self.camadas and (escolhida or pelo_criterio) and b.tipo != "nodal":
                 meio = tuple((b.a[k] + b.b[k]) / 2 for k in range(3))
-                saida.append(texto(meio, f"{b.forca:.0f}", vb.cor_forca(b.forca, cena.fmax)))
+                saida.append(texto(meio, un.formatar_grandeza(b.forca, "forca"), vb.cor_forca(b.forca, cena.fmax)))
         if "setas" in self.camadas:
             for s in cena.setas:
                 f = seta(s.p, s.v, 0.22 * dim)

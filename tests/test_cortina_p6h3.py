@@ -79,8 +79,9 @@ def _texto_obj(doc, texto):
 def test_titulos_no_padrao_da_viga():
     """«Compatibilize os tamanhos de texto dos títulos» e «diminua um pouco esses títulos (mesmo tamanho de títulos de
     detalhes de vigas e pilares)» (27/11/2026): corte, estacas e viga com o título de 4 mm do detalhe de pilares
-    (`pilar_detalhe.T_TITULO` = 0,4 cm), complemento 2,5 mm na mesma base, sem o cabeçalho do FundaCalc."""
+    (`pilar_detalhe.T_TITULO` = 0,4 cm), complemento 3 mm (o «80/75» das vigas) na mesma base, sem o cabeçalho do FundaCalc."""
     from estructo.aplicacoes import pilar_detalhe as pd
+    from estructo.aplicacoes import viga_desenho as vd
     r, docs = _docs()
     est, viga = docs
     tx = _textos(est)
@@ -89,6 +90,8 @@ def test_titulos_no_padrao_da_viga():
     t_corte, t_est = _texto_obj(est, "CE1 CORTE TÍPICO"), _texto_obj(est, "CE1 ESTACAS ø60")
     assert t_corte.altura_texto == t_est.altura_texto == pytest.approx(t_viga.altura_texto)
     assert t_viga.altura_texto == pytest.approx(pd.T_TITULO * 10.0) == pytest.approx(4.0)
+    # 27/11/2026, Eng. Rodrigo («sim»): o detalhador de vigas também com 4 mm (antes 6,8 mm)
+    assert vd.T_TITULO == pytest.approx(pd.T_TITULO)
     assert t_corte.pontos[0][1] == pytest.approx(t_est.pontos[0][1])
     assert _texto_obj(est, "x11").altura_texto == pytest.approx(_texto_obj(viga, "80/75").altura_texto)
     # o título do corte termina antes do das estacas

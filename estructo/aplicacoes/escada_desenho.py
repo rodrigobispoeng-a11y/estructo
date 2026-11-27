@@ -19,6 +19,7 @@ origem e a subida em +x; corte em (s, z) com o pé em z = 0.
 """
 from __future__ import annotations
 
+from estructo.desenho.titulos import TITULO_DETALHE_MM
 import math
 from functools import wraps
 from dataclasses import asdict
@@ -40,7 +41,7 @@ NIVEIS = ((N_FORMA, "Forma (indicação)"), (N_FERRO, "Armaduras"), (N_COTA, "Co
           (N_VISTAS, "Títulos das vistas"), (N_INDICACAO, "Indicações"),
           (N_PROJECAO, "Projeção dos degraus (tracejada TQS)"))
 ESCALA = 25
-NOME_MM, TITULO_MM, TEXTO_MM = 4.0, 3.0, 2.0      # como o detalhe de blocos (10, 7,5 e 5 cm de texto em 1:25)
+NOME_MM, TITULO_MM, TEXTO_MM = TITULO_DETALHE_MM, 3.0, 2.0      # como o detalhe de blocos (10, 7,5 e 5 cm de texto em 1:25)
 VAO = 4.0                                         # t entre as vistas
 
 

@@ -38,4 +38,4 @@ Observação para o Eng. Rodrigo: nos 6 casos, que são cortinas em balanço com
 - `tools/comparar_cortina_murocalc.py`: refaz a comparação (`python tools/comparar_cortina_murocalc.py <murocalc> <saída.json>`).
 
 ### Pendências
-AGUARDA VALIDAÇÃO: aceite do Eng. Rodrigo da comparação (casos e números do MuroCalc como oráculo).
+Aceita pelo Eng. Rodrigo em 27/11/2026 16h39 (Cuiabá): «ok».

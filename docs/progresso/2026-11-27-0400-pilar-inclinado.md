@@ -18,11 +18,12 @@ Pedido do Eng. Rodrigo de 27/11/2026, com o roteiro de lançamento dele. As hip�
 - **Modelador.** Pilares › Criar › «Pilar inclinado» abre a janela de pavimentos e seção e conduz os cliques pelo
   roteiro do Rodrigo. O Mover do inclinado escolhido leva só a ponta da planta ativa. As Propriedades ganharam os
   deslocamentos do topo.
-- **Dimensionamento e detalhe.** O comprimento é o do eixo, ℓ = Δz · L/H. O detalhe sai em verdadeira grandeza.
+- **Dimensionamento e detalhe.** O comprimento é o do eixo, ℓ = Δz · L/H. Por pedido do Rodrigo das 23h40, o detalhe é
+  desenhado na mesma inclinação do pilar (`pilares/detalhe_inclinado.py`), com os níveis horizontais.
 - **Teste da fatia 1 de pilares.** Passou a esperar o arranque do D-575, que é a N1.
 
 **Testes:** `tests/test_pilar_inclinado.py`, com o modelo à mão no cabeçalho (H = 6 m, d = 0,80 m, L/H = 1,008850).
 
-**Capturas:** `/mnt/project-files/estructo/pilar-inclinado/`, de 01 a 06.
+**Capturas:** `/mnt/project-files/estructo/pilar-inclinado/`, de 01 a 07.
 
 **Pendências:** os itens «Pendente» da D-576.

@@ -515,7 +515,16 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
         docs_ = pdt.documentos(nome, lances, arm, nivel_base=nivel_base, cobrimento=cob, arranjos=arranjos,
                                vezes=membros_n, altura_max_cm=_altura_util_cm(), **detalhe)
         # as ferramentas de seção do editor gravadas no pilar voltam ao desenho (22/11/2026)
-        ops = getattr(por_nome.get(nome.split("=")[0]), "secao_editor", None)
+        dono = por_nome.get(nome.split("=")[0])
+        if dono is not None and getattr(dono, "inclinado", False) and getattr(dono, "estiramento", None):
+            # D-576 (Eng. Rodrigo, 27/11/2026 23h40): o detalhe desenhado na mesma inclinação do pilar
+            from estructo.modelo import pilar_inclinado as pinc
+            from estructo.pilares.detalhe_inclinado import inclinar
+            alfa = pinc.geometria(edificio, dono)["alfa"]
+            for d in docs_:
+                nv = (d.aplicacao or {}).get("niveis") or [{"cota": lances[0].cota_base}]
+                inclinar(d, alfa, float(nv[0]["cota"]))
+        ops = getattr(dono, "secao_editor", None)
         if ops:
             from estructo.pilares import editor_secao as es
             for d in docs_:

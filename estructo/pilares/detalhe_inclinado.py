@@ -1,0 +1,98 @@
+"""Detalhe do pilar inclinado desenhado na inclinação dele (pedido do Eng. Rodrigo, 27/11/2026 23h40 Cuiabá, com o
+croqui dele: os níveis continuam horizontais e as barras sobem inclinadas, com as emendas ao longo do eixo; D-576).
+
+O gerador do detalhe (`aplicacoes.pilar_detalhe`) desenha a elevação reta, com as cotas medidas ao longo do eixo a
+partir da base (verdadeira grandeza, `armacao_modelo._ao_longo_do_eixo`). Aqui a elevação é levada à inclinação real
+por uma transformação que preserva o comprimento de tudo que corre ao longo do eixo:
+
+    X = x + (y − y_b)·sen α,   Y = y_b + (y − y_b)·cos α
+
+Um segmento vertical de comprimento ℓ vira um segmento inclinado de α com a vertical e o mesmo comprimento ℓ
+(√((ℓ sen α)² + (ℓ cos α)²) = ℓ), e a sua altura passa a ser ℓ·cos α = Δz, a do pavimento. Uma linha horizontal
+continua horizontal (as linhas dos níveis), só deslocada para o eixo naquele nível. Os textos em pé giram de α para
+acompanhar as barras. Os croquis das seções e dos estribos, à esquerda, não mudam (são cortes perpendiculares ao
+eixo). A inclinação é desenhada para a direita (o pilar visto do lado em que o topo se afasta para a direita; D-576).
+Geometria analítica elementar. Sem Qt.
+"""
+from __future__ import annotations
+
+import math
+
+from estructo.desenho import documento as dd
+
+N_SECAO_PILAR = 228          # «Pilar (seção)»: os croquis das seções ficam à esquerda da elevação
+MARGEM_SEPARACAO = 0.10      # m do desenho entre o croqui mais à direita e o começo da elevação
+TOL = 1e-9
+
+
+def _pontos(o: dd.ObjetoDesenho) -> list:
+    if o.primitiva is not None:
+        return list(o.primitiva.pontos)
+    if o.ferro is not None:
+        return list(o.ferro.pontos)
+    if o.anotacao is not None:
+        return list(o.anotacao.pontos)
+    return []
+
+
+def limite_da_elevacao(doc: dd.DocumentoDesenho) -> float:
+    """x a partir do qual fica a elevação: à direita do croqui de seção mais à direita."""
+    xs = [x for o in doc.objetos if o.nivel == N_SECAO_PILAR for x, _y in _pontos(o)]
+    return (max(xs) if xs else 0.0) + MARGEM_SEPARACAO
+
+
+def transformar(x: float, y: float, yb: float, s: float, c: float) -> tuple[float, float]:
+    return x + (y - yb) * s, yb + (y - yb) * c
+
+
+def inclinar(doc: dd.DocumentoDesenho, alfa: float, yb: float) -> bool:
+    """Leva a elevação do detalhe à inclinação α (rad, com a vertical) em volta do nível da base `yb` (m do desenho).
+    A moldura (que abraça os croquis e a elevação) cresce para conter o que andou. Devolve se mudou."""
+    if abs(alfa) <= TOL:
+        return False
+    s, c = math.sin(alfa), math.cos(alfa)
+    x_sep = limite_da_elevacao(doc)
+    molduras, deslocados = [], []
+    for o in doc.objetos:
+        pts = _pontos(o)
+        if not pts:
+            continue
+        xs = [p[0] for p in pts]
+        if o.ferro is not None and o.ferro.faixa and min(q[0] for q in o.ferro.faixa[:2]) >= x_sep:
+            # o estribo tem o desenho no croqui (à esquerda) e a faixa na elevação: só a faixa inclina
+            fx = list(o.ferro.faixa)
+            fx[0], fx[1] = transformar(*fx[0], yb, s, c), transformar(*fx[1], yb, s, c)
+            o.ferro.faixa = fx
+            faixa_feita = True
+        else:
+            faixa_feita = False
+        if min(xs) < x_sep:
+            fechada = o.primitiva is not None and (o.primitiva.fechada or (len(pts) > 3 and pts[0] == pts[-1]))
+            if max(xs) > x_sep and fechada:
+                molduras.append(o)                  # a moldura atravessa as duas partes: ajustada no fim
+            continue
+        novos = [transformar(x, y, yb, s, c) for x, y in pts]
+        if o.primitiva is not None:
+            o.primitiva.pontos = novos
+        elif o.ferro is not None:
+            o.ferro.pontos = novos
+            if o.ferro.faixa and not faixa_feita:
+                fx = list(o.ferro.faixa)
+                fx[0], fx[1] = transformar(*fx[0], yb, s, c), transformar(*fx[1], yb, s, c)
+                o.ferro.faixa = fx
+            if getattr(o.ferro, "chamada", None):
+                o.ferro.chamada = list(transformar(*o.ferro.chamada, yb, s, c))
+        else:
+            o.anotacao.pontos = novos
+            if abs(abs(math.sin(o.anotacao.angulo)) - 1.0) < 1e-6:     # texto em pé: acompanha as barras
+                o.anotacao.angulo = o.anotacao.angulo - alfa
+        deslocados += novos
+    if deslocados:
+        x_max = max(x for x, _y in deslocados)
+        for o in molduras:
+            pts = o.primitiva.pontos
+            x1 = max(x for x, _y in pts)
+            novo_x1 = max(x1, x_max + MARGEM_SEPARACAO)
+            o.primitiva.pontos = [(novo_x1 if abs(x - x1) < TOL else x, y) for x, y in pts]
+    doc.aplicacao = dict(doc.aplicacao or {}, inclinacao=alfa)
+    return True

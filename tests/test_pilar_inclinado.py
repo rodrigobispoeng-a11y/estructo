@@ -221,3 +221,29 @@ def test_armacao_em_verdadeira_grandeza():
                                                                pytest.approx((3.02655, 6.05310), abs=1e-5)]
     longs = {x.comprimento_cm for x in arm.posicoes if x.tipo == "longitudinal"}
     assert longs == {398, 300}
+
+
+def test_detalhe_desenhado_na_inclinacao():
+    """Pedido do Eng. Rodrigo de 27/11/2026 23h40, com o croqui dele: as barras da elevação sobem inclinadas de
+    α = 7,5946° com a vertical, com o comprimento que tinham em verdadeira grandeza (X = x + Δy·sen α, Y = Δy·cos α);
+    as linhas dos níveis continuam horizontais; os croquis das seções (à esquerda) não mudam. A N3 do lance de baixo:
+    comprimento no desenho igual ao de antes, e a altura dela fica multiplicada por cos α."""
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    from estructo.pilares.detalhe_inclinado import N_SECAO_PILAR, limite_da_elevacao
+    _, ed, p, *_ = _modelo()
+    p.cobrimento, p.fck = 0.025, 25.0
+    (doc,), _av = pm.documentos(ed, None, None, detalhe={"modelo": "Prumada inteira"})
+    alfa = math.radians(7.5946)
+    x_sep = limite_da_elevacao(doc)
+    retas = [o.ferro.pontos for o in doc.objetos if o.ferro is not None and len(o.ferro.pontos) == 2
+             and min(q[0] for q in o.ferro.pontos) >= x_sep]
+    assert retas
+    for a, b in retas:
+        assert math.atan2(abs(b[0] - a[0]), abs(b[1] - a[1])) == pytest.approx(alfa, abs=1e-4)
+    # a seção do croqui continua reta e no mesmo lugar (caixa de 40 cm na escala 1:25 dentro do desenho 1:35)
+    secoes = [o.primitiva.pontos for o in doc.objetos if o.nivel == N_SECAO_PILAR and o.primitiva is not None]
+    assert all(abs(q[0] - r[0]) < 1e-9 or abs(q[1] - r[1]) < 1e-9 for s in secoes for q, r in zip(s, s[1:]))
+    niveis = [o.primitiva.pontos for o in doc.objetos if o.nivel == 227 and o.primitiva is not None
+              and len(o.primitiva.pontos) == 2]
+    assert niveis and all(abs(a[1] - b[1]) < 1e-9 for a, b in niveis)
+    assert doc.aplicacao["inclinacao"] == pytest.approx(alfa, abs=1e-6)

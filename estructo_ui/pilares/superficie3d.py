@@ -40,8 +40,9 @@ def _rampa(s: float) -> tuple[float, float, float]:
 COR_N, COR_MX, COR_MY = (0.58, 0.22, 0.55), (0.86, 0.42, 0.17), (0.16, 0.55, 0.80)
 COR_CORTE = (0.25, 0.32, 0.85)
 MODOS = ("envoltoria", "combinacao")
-CUBO_FACES = (("XPlus", "+My"), ("XMinus", "-My"), ("YPlus", "+Mx"), ("YMinus", "-Mx"), ("ZPlus", "+N"),
-              ("ZMinus", "-N"))
+# nomes das faces do cubo de navegação (o modelo único das janelas 3D, 26/11/2026): os eixos do diagrama
+CUBO_FACES = {(1, 0, 0): "+My", (-1, 0, 0): "−My", (0, 1, 0): "+Mx", (0, -1, 0): "−Mx", (0, 0, 1): "+N",
+              (0, 0, -1): "−N"}
 
 
 # pedido do Eng. Rodrigo (14/11): linhas da malha da superfície em cinza médio no tema claro e cinza claro no escuro;
@@ -66,6 +67,8 @@ class Vista3DInteracao(Vista3DBloco):
     """`mostrar_interacao(cena, ...)`; camadas: "superficie", "malha", "pontos", "setas", "plano" (Mx-My no N),
     "plano_nmx", "plano_nmy"; `modo` em `MODOS`; `mapa`: `pyqtgraph.ColorMap` da envoltória."""
 
+    ROTULOS_CUBO = CUBO_FACES
+
     def __init__(self, parent=None, mapa=None) -> None:
         super().__init__(parent)
         self.camadas = {"superficie", "malha", "pontos", "setas", "plano"}
@@ -76,7 +79,6 @@ class Vista3DInteracao(Vista3DBloco):
         self.mapa = mapa
         self.ren.GradientBackgroundOff()
         self._aplicar_fundo()
-        self._montar_cubo()
         self.cena_i: CenaInteracao | None = None
         self.selecionado: int | None = None
         self.curva_plano: tuple[np.ndarray, np.ndarray] | None = None
@@ -108,58 +110,6 @@ class Vista3DInteracao(Vista3DBloco):
                 self.vista_iso()
                 self._primeira = False
         self.desenhar()
-
-    # ------------------------------------------------------------------ cubo de orientação
-    def _montar_cubo(self) -> None:
-        """Cubo no canto superior direito, num renderizador próprio que segue a direção da câmera principal (vale
-        também no desenho fora da tela das capturas, onde não há interator para um widget de orientação)."""
-        from vtkmodules.vtkRenderingAnnotation import vtkAnnotatedCubeActor
-        from vtkmodules.vtkRenderingCore import vtkRenderer
-
-        cubo = vtkAnnotatedCubeActor()
-        # vtkVectorText só tem ASCII: sinais com "+" e "-" (o "−" tipográfico some e inverteria a leitura)
-        for face, txt in CUBO_FACES:
-            getattr(cubo, f"Set{face}FaceText")(txt)
-        cubo.SetFaceTextScale(0.30)
-        # 14/11 (pedido do Eng. Rodrigo, referência: ViewCube do AutoCAD): cubo cinza claro e fosco, arestas cinza,
-        # letras planas em cinza-escuro (15/11: sem o anel de bússola)
-        prop = cubo.GetCubeProperty()
-        prop.SetColor(0.86, 0.87, 0.89)
-        prop.SetAmbient(0.70)
-        prop.SetDiffuse(0.35)
-        prop.SetSpecular(0.0)
-        prop.SetEdgeVisibility(True)
-        prop.SetEdgeColor(0.45, 0.47, 0.50)
-        prop.SetLineWidth(1.0)
-        cubo.SetTextEdgesVisibility(False)
-        for f in ("X", "Y", "Z"):
-            for sinal in ("Plus", "Minus"):
-                fp = getattr(cubo, f"Get{f}{sinal}FaceProperty")()
-                fp.SetColor(0.18, 0.20, 0.23)
-                fp.SetAmbient(1.0)
-                fp.SetDiffuse(0.0)
-        self.ren_cubo = vtkRenderer()
-        self.ren_cubo.SetViewport(0.82, 0.76, 0.99, 0.99)
-        self.ren_cubo.SetLayer(1)
-        self.ren_cubo.InteractiveOff()
-        self.ren_cubo.AddViewProp(cubo)
-        self.janela.SetNumberOfLayers(2)
-        self.janela.AddRenderer(self.ren_cubo)
-        self.ren.GetActiveCamera().AddObserver("ModifiedEvent", lambda *_: self._seguir_camera())
-
-    def _seguir_camera(self) -> None:
-        cam, c2 = self.ren.GetActiveCamera(), self.ren_cubo.GetActiveCamera()
-        pos, foco = np.array(cam.GetPosition()), np.array(cam.GetFocalPoint())
-        d = pos - foco
-        n = float(np.linalg.norm(d)) or 1.0
-        c2.SetFocalPoint(0.0, 0.0, 0.0)
-        c2.SetPosition(*(d / n * 3.4))
-        c2.SetViewUp(*cam.GetViewUp())
-        self.ren_cubo.ResetCameraClippingRange()
-
-    def desenhar(self) -> None:
-        self._seguir_camera()
-        super().desenhar()
 
     def _cor_n(self, s: float) -> tuple[float, float, float]:
         """Cor da envoltória pelo N normalizado (0 = Nmín, tração; 1 = Nmáx), pelo mapa do critério."""

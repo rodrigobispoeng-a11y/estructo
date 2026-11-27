@@ -1,4 +1,4 @@
-# 27/11/2026 03h40 UTC — Iniciais nos níveis dos detalhes
+## 27/11/2026 — Iniciais nos níveis dos detalhes
 
 Pedido do Eng. Rodrigo (26/11/2026 23h16 Cuiabá): nos níveis do pavimento (fundação, térreo...), opção nos critérios de
 escrever só as iniciais (FUN, TER, SUP, TIP, COB).

@@ -128,7 +128,7 @@ def test_grip_do_meio_leva_a_barra_do_pilar_so_na_horizontal_com_o_texto():
     n2 = next(o for o in _longitudinais(doc) if o.ferro.marca == 2)
     pts = fdz.pontos_do_grip(n2.ferro)
     k = len(n2.ferro.pontos)
-    assert len(pts) == k + 1 and pts[k] == pytest.approx(fdz.meio_do_corpo(n2.ferro))
+    assert len(pts) == k + 1 and tuple(pts[k]) == pytest.approx(tuple(fdz.meio_do_corpo(n2.ferro)))
     textos = {o.id: o.anotacao.pontos[0] for o in doc.objetos if o.anotacao is not None and o.anotacao.pontos
               and "N2" in (o.conjunto or "") and abs(o.anotacao.pontos[0][0] - n2.ferro.pontos[0][0]) < 0.2}
     antes = list(n2.ferro.pontos)
@@ -136,7 +136,7 @@ def test_grip_do_meio_leva_a_barra_do_pilar_so_na_horizontal_com_o_texto():
     dif = cd.mover_vertice(doc, n2.id, k, (m[0] + 0.30, m[1] + 0.50), alinhado=True)   # o mouse sobe também
     cd.aplicar(doc, dif)
     depois = next(o for o in doc.objetos if o.id == n2.id).ferro.pontos
-    assert [tuple(p) for p in depois] == pytest.approx([(x + 0.30, y) for x, y in antes])     # só na horizontal
+    assert [c for p in depois for c in p] == pytest.approx([c for x, y in antes for c in (x + 0.30, y)])     # só na horizontal
     novos = {o.id: o.anotacao.pontos[0] for o in doc.objetos if o.id in textos}
     assert textos and all(novos[k2] == pytest.approx((textos[k2][0] + 0.30, textos[k2][1])) for k2 in textos)
     # o ○ da chamada «○ 6 N2» anda junto; o da seção fica
@@ -153,6 +153,6 @@ def test_grip_do_meio_leva_a_barra_da_viga_so_na_vertical():  # noqa: D103
     doc = dd.DocumentoDesenho(tipo="armadura_viga", escala=50, objetos=[dd.ObjetoDesenho(220, ferro=f, id="F")],
                                niveis=[dd.NivelDesenho(220, "Armaduras")])
     cd.aplicar(doc, cd.mover_vertice(doc, "F", 2, (2.7, -0.25), alinhado=True))
-    assert [tuple(p) for p in doc.objetos[0].ferro.pontos] == pytest.approx([(0.0, -0.25), (4.0, -0.25)])
+    assert [c for p in doc.objetos[0].ferro.pontos for c in p] == pytest.approx([0.0, -0.25, 4.0, -0.25])
     assert len(fdz.pontos_do_grip(Ferro(pontos=[(0, 0), (1, 0), (1, 1), (0, 1)], fechada=True, tipo="estribo",
                                         uso="estribo"))) == 4                              # estribo: sem o grip

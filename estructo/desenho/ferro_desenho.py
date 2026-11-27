@@ -154,6 +154,14 @@ def validar_ferro(f: Ferro) -> list[str]:
         barra_de(f)
     except (ValueError, TypeError) as e:
         erros.append(f"ferro N{f.marca}: {e}")
+    else:
+        # o C arredondado ao cm não pode dar zero: a relação de ferros (4.2) não aceita barra de 0 cm (varredura do
+        # editor, 27/11/2026: um vértice levado a menos de meio centímetro do outro quebrava a tabela)
+        try:
+            if f.comprimento_cm is None and comprimento_cm(f) < 1:
+                erros.append(f"ferro N{f.marca}: ficaria sem comprimento (menos de 1 cm)")
+        except (ValueError, TypeError):
+            pass
     if not _inteiro_positivo(f.marca):
         erros.append("marca do ferro deve ser inteiro positivo")
     if not _inteiro_positivo(f.quantidade):

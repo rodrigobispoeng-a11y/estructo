@@ -2,7 +2,7 @@
 
 A revisão geral do editor achou as falhas com comandos sorteados sobre os detalhes do edifício-exemplo. Este teste
 repete a varredura sobre os detalhes que o «Detalhar elementos» gera nos casos das fatias (viga contínua, pilar, bloco,
-laje maciça e sapata), com semente fixa, e confere a cada comando:
+laje maciça, sapata, pilar inclinado, cortina de estacas e viga protendida), com semente fixa, e confere a cada comando:
 
 - o comando só recusa em português (`ComandoRecusado`); nenhum outro erro do Python;
 - o comando devolve a diferença sem mexer no documento; nenhum id repetido nem em dois grupos da diferença;
@@ -12,7 +12,7 @@ laje maciça e sapata), com semente fixa, e confere a cada comando:
 - no fim, o DXF sai e desfazer tudo volta ao documento aberto.
 
 Os avisos novos da relação de ferros (marca divergente, barra fora do padrão) não contam: são a resposta certa a uma
-edição à mão. Lento (gera os detalhes de cinco casos e roda cerca de 1.300 comandos, uns 25 s): só no CI da main.
+edição à mão. Lento (gera os detalhes de oito casos e roda cerca de 1.800 comandos, uns 50 s): só no CI da main.
 """
 from __future__ import annotations
 
@@ -49,6 +49,30 @@ def _detalhes():
     docs = []
     for (proj, ed), tipos in casos:
         docs += dt.gerar(proj, ed, tipos)[0]
+    return docs + _detalhes_novos()
+
+
+def _detalhes_novos():
+    """Pilar inclinado (D-576), cortina de estacas (P.6h3) e viga protendida (W.7), pedidos do mesmo dia da revisão."""
+    from estructo.aplicacoes import detalhar as dt
+    from estructo.protensao import desenho as pdes
+    from estructo.protensao import processamento as pp
+    from estructo.vigas import processamento as pr
+    import test_cortina_p6h2
+    import test_pilar_inclinado
+    import test_protensao_w1_processamento
+    docs = []
+    proj, ed, p, *_ = test_pilar_inclinado._modelo()
+    p.cobrimento, p.fck = 0.025, 25.0
+    docs += dt.gerar(proj, ed, ("pilares",))[0]
+    proj, ed, _c = test_cortina_p6h2._caso()
+    test_cortina_p6h2._gama_na_ficha(proj, ed)
+    docs += dt.gerar(proj, ed, ("cortinas",))[0]
+    proj, ed, ter, v = test_protensao_w1_processamento._caso()
+    v.b = 0.35
+    proc = pr.resolver_grelha(proj, ed, ter.id)
+    pp.processar_protendidas(proj, ed, proc)
+    docs.append(pdes.documento(proc.vigas[v.id], v))
     return docs
 
 
@@ -56,7 +80,9 @@ def _detalhes():
 def detalhes():
     docs = _detalhes()
     tipos = {(d.aplicacao or {}).get("tipo") for d in docs}
-    assert {"viga", "pilar", "bloco", "laje", "sapata"} <= tipos, tipos
+    assert {"viga", "pilar", "bloco", "laje", "sapata", "cortina"} <= tipos, tipos
+    assert any("inclinacao" in (d.aplicacao or {}) for d in docs)                 # o pilar inclinado
+    assert any("protensao" in (d.aplicacao or {}) for d in docs)                  # a viga protendida
     return docs
 
 
@@ -251,3 +277,18 @@ def test_juntar_ou_unir_o_ferro_com_ele_mesmo_recusa():
                     lambda: ff.unir_no_documento(doc, "N1", "N1")):
         with pytest.raises(cd.ComandoRecusado, match="dois ferros diferentes"):
             comando()
+
+
+def test_vertice_levado_a_menos_de_meio_cm_do_outro_recusa():
+    """Achado pela varredura (pilar inclinado, «mover vértice» alinhado): a ponta de uma barra reta levada a 0,4 cm da
+    outra deixava um ferro com C = 0 cm (o C arredonda ao cm), e a relação de ferros quebrava com «comprimento_cm deve
+    ser inteiro positivo». Agora o ferro sem comprimento é inválido e o comando recusa; a 1 cm ainda vale (C = 1)."""
+    from estructo.desenho.ferro_desenho import Ferro, validar_ferro
+    doc = dd.DocumentoDesenho(tipo="armadura_laje", nome="D", escala=50, niveis=[dd.NivelDesenho(220, "Armaduras")],
+                              objetos=[dd.ObjetoDesenho(220, id="N1", ferro=Ferro(
+                                  pontos=[(0.0, 0.0), (2.0, 0.0)], bitola=10.0, aco="50A", marca=1))])
+    with pytest.raises(cd.ComandoRecusado):
+        cd.mover_vertice(doc, "N1", 1, (0.004, 0.0), alinhado=False)
+    assert validar_ferro(Ferro(pontos=[(0.0, 0.0), (0.004, 0.0)], bitola=10.0, aco="50A", marca=1))
+    assert not validar_ferro(Ferro(pontos=[(0.0, 0.0), (0.01, 0.0)], bitola=10.0, aco="50A", marca=1))
+    cd.mover_vertice(doc, "N1", 1, (0.01, 0.0), alinhado=False)

@@ -1923,3 +1923,27 @@ Especificação em `docs/interface/PEDIDOS-07-11-2026.md`. Cada item entra no ga
   entre os eixos dos pilares e cadeia acumulada dos eixos a partir da origem, nas duas direções, associativa ao modelo e
   sem sobreposição com elementos, textos e outras cotas; distâncias, lados, arredondamento e o que cotar nos critérios;
   teste com planta sintética (soma das parciais igual à acumulada) e captura
+
+## Fase VI — Validação independente do TQS (PLANEJAMENTO 19.5, gate G-VI proposto, pedido de 26/11/2026)
+
+Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo começa antes do VI.0.
+
+- [x] VI.0 [validação] Aprovação do plano de validação independente: princípios (duas naturezas de oráculo, regra
+  do TQS vira critério, oráculo antes do código), classes de fonte A/B/C/P (notas do Bastos como C), camadas C1 a
+  C10, gate G-VI com níveis N0 a N4, dependências de teste (Hypothesis, mutmut, PICT/allpairspy, Lean 4 + Mathlib),
+  livros e programas disponíveis no escritório, três edifícios executados para o C10, piloto Lean
+- [ ] VI.1 Infraestrutura: gerador pairwise determinístico com restrições, Hypothesis com semente fixa, rodada longa
+  no Predator fora do CI do PR, relatório de cobertura normativa (itens citados × fichas × fronteiras)
+- [ ] VI.2 Pilares: fichas C1 e fronteiras (e1,mín, λ1, α_b, ρ), exemplos A de flexo-compressão normal e oblíqua
+  (Araújo v. 3, Carvalho e Pinheiro v. 2, IBRACON), propriedades da envoltória
+- [ ] VI.3 Reforço com fonte A das verificações apoiadas só em apostila (vigas: flexão, cortante, torção; sapatas;
+  lajes), sem apagar nem alterar os testes existentes
+- [ ] VI.4 Propriedades gerais da análise: equilíbrio, simetria da rigidez, invariância, superposição, determinismo,
+  convergência de malha
+- [ ] VI.5 Pairwise por elemento (pilares, vigas, lajes, blocos, sapatas, muros) com relações metamórficas; mesmo
+  conjunto rodado no TQS
+- [ ] VI.6 Testes de mutação nos módulos de dimensionamento (meta ≥ 80 % dos mutantes mortos)
+- [ ] VI.7 Piloto Lean 4: 5 a 10 lemas (parábola-retângulo e retangular simplificado, Coulomb → Rankine,
+  As,mín ≤ As,máx, monotonicidade de MRd com As), pasta `formal/`, CI separado
+- [ ] VI.8 Outros programas: FTOOL e OpenSees na análise, CAST nos blocos em grade, modelo sólido dos casos VF
+- [ ] VI.9 Edifícios reais executados (C10, ampliação do CT-17b) e aceite do G-VI

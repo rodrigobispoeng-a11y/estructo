@@ -162,3 +162,21 @@ def test_balanco_degraus_entram_na_viga():
     assert [round(p[1], 6) for p in b["N7#1"].pontos] == [-0.55, -0.55, 0.675, 0.675]
     assert b["N7#1"].pontos[1][2] == pytest.approx(0.838662 - 4 * 0.175, abs=2e-6)
     assert [o for o in oc.verificar(col.barras, col.hospedeiros, col.contatos) if o.severidade != "leve"] == []
+
+
+def test_espinha_degrau_macico_distribuicao_fora_da_viga():
+    """D-554 item 13 (Eng. Rodrigo, 27/11/2026, «pode fazer»): espinha com degrau maciço (com espelho), viga 20 × 40
+    centrada (y de −0,10 a 0,10), b = 1,15, c = 2,5, distribuição ø6,3 C/20 só fora da largura da viga:
+    - por lado: −0,10 + 0,575 − 0,025 = 0,45 → máx(1, ⌊45/20⌋) = 2; 4 por degrau, 8 degraus: 32 (antes 5 por degrau,
+      uma delas em y = 0, cruzando o ramo de cima dos estribos);
+    - de fora: −0,575 + 0,025 + (8 + 6,3)/2 mm = −0,54285 (por dentro do gancho da negativa); até a face da viga menos
+      meio ø: −0,10 − 0,00315 = −0,10315; o outro lado espelhado.
+    Sem conflito da distribuição; fica o do último estribo com a chegada na quebra do topo (achado à parte do item 13)."""
+    col = _col({"ai": 0, "as": 0}, "Espinha de peixe", degraus_com_espelho=True)
+    b = {x.id: x for x in col.barras}
+    ns = [k for k in b if k.startswith("N8#")]
+    assert len(ns) == 32
+    assert sorted({round(b[k].pontos[0][1], 6) for k in ns}) == pytest.approx([-0.54285, -0.10315, 0.10315, 0.54285], abs=2e-6)
+    oco = [o for o in oc.verificar(col.barras, col.hospedeiros, col.contatos) if o.severidade != "leve"]
+    assert not [o for o in oco if any(i.startswith("N8#") for i in o.ids)]
+    assert {(o.classe, o.ids[0].split("#")[0], o.ids[1].split("#")[0]) for o in oco} == {("C1", "N1", "N6")}

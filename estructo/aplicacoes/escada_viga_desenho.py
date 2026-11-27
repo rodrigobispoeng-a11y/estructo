@@ -182,12 +182,12 @@ def corte_bb(d, arm) -> list:
     pts_ng = [(-y, zz) for y, zz in ng.pontos]
     with f.no_conjunto(f"N{ng.marca}"):
         f.prim(ed.N_FERRO, "Polilinha", pts_ng)
-    k = g["k_dist"]
+    from estructo.aplicacoes import escada_viga as ev
     z = T - g["ad"] - (ng.bitola + ds.bitola) / 2000
     a, bb = -b / 2 + c + ds.bitola / 2000, b / 2 - c - ds.bitola / 2000
     with f.no_conjunto(f"N{ds.marca}"):
-        for j in range(k):
-            d._ponto(a + (bb - a) * j / max(1, k - 1), z, ds.bitola)
+        for y in ev.ys_distribuicao(arm, a, bb):
+            d._ponto(-y, z, ds.bitola)
     # a negativa fora, 14 t abaixo do fundo da viga
     off = (zb - 14.0 * t) - min(zz for _y, zz in pts_ng)
     d._barra_fora(ng, [(y, zz + off) for y, zz in pts_ng], None)

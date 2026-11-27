@@ -168,14 +168,37 @@ def armar(escada, cobrimento: float, par: el.ParametrosEscada, apoios, fck: floa
     q_d = el._qtd_rotina(p - 2 * c, sn)
     nova("degrau negativa", fn, sn, q_d * (n - 1), _trechos_cm(dg), dg, n - 1)
     k_dist = el._n_pontos(b - 2 * c, sd)
+    k_lados = None
+    if tipo == "Espinha de peixe" and es.com_espelho(escada):
+        # degrau maciço (Eng. Rodrigo, 27/11/2026, D-554 item 13, «pode fazer»): a distribuição do degrau só fora da
+        # largura da viga, de cada lado (por cima da viga ela cruzava o ramo de cima dos estribos)
+        k_lados = (el._n_pontos(yv0 + b / 2 - c, sd), el._n_pontos(b / 2 - yv1 - c, sd))
+        k_dist = sum(k_lados)
     nova("degrau distribuição", fd, sd, k_dist * (n - 1), el._ceil_rotina((p - 2 * c) * 100.0),
          [(0.0, 0.0), (p - 2 * c, 0.0)], n - 1)
     arm = ArmacaoViga(escada.nome, tipo, b, placa, c, L, viga.subida, pecas)
     arm.geo = {"rotina": r, "delta": delta, "tg": tg, "u": u, "bv": bv, "hv": hv, "faixa": (yv0, yv1), "s_k": s_k,
                "e": e, "p": p, "n": n, "km": km, "sm": sm, "T": T, "zt": zt, "zb": zb, "q_degrau": q_d,
-               "k_dist": k_dist, "ad": ad, "espelho": es.com_espelho(escada)}
+               "k_dist": k_dist, "k_lados": k_lados, "ad": ad, "espelho": es.com_espelho(escada)}
     _ganchos_no_concreto(arm, apoios)
     return arm
+
+
+def ys_distribuicao(arm, y0: float, y1: float) -> list[float]:
+    """Posições (y) da distribuição dos degraus entre `y0` e `y1`, iguais no 2D (seção B-B) e no 3D: igualmente
+    espaçadas; na espinha com degrau maciço, só fora da largura da viga, `k_lados` de cada lado, até a face dela
+    (D-554 item 13)."""
+    g = arm.geo
+    k = int(g["k_dist"])
+
+    def faixa(a_, b_, n_):
+        return [] if n_ <= 0 else [(a_ + b_) / 2.0] if n_ == 1 else [a_ + (b_ - a_) * i / (n_ - 1) for i in range(n_)]
+
+    if g.get("k_lados"):
+        fd = float(arm.peca("degrau distribuição").bitola) / 1000.0
+        yv0, yv1 = g["faixa"]
+        return faixa(y0, yv0 - fd / 2.0, g["k_lados"][0]) + faixa(yv1 + fd / 2.0, y1, g["k_lados"][1])
+    return faixa(y0, y1, k)
 
 
 def _cruzamentos(polis, s):

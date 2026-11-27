@@ -2297,7 +2297,8 @@ def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
         ys_ng = [y for y, _z in ng.pontos]
         y0 = -b / 2.0 + c + (fn + fd) / 2.0 + 1e-6 if min(ys_ng) <= -b / 2.0 + c + 1e-9 else -b / 2.0 + c + fd / 2.0
         y1 = b / 2.0 - c - (fn + fd) / 2.0 - 1e-6 if max(ys_ng) >= b / 2.0 - c - 1e-9 else b / 2.0 - c - fd / 2.0
-        ys_d = [(y0 + y1) / 2.0] if k_dist == 1 else [y0 + (y1 - y0) * i / (k_dist - 1) for i in range(k_dist)]
+        from estructo.aplicacoes import escada_viga as ev
+        ys_d = ev.ys_distribuicao(arm, y0, y1)
         j = 0
         for k in range(n - 1):
             dz = (k - km) * e

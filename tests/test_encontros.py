@@ -131,3 +131,35 @@ def test_recorte_local_igual_ao_do_edificio_inteiro():
             parcial = recortar_encontros(prismas, somente)
             assert set(parcial) == set(somente) & set(completo), ident
             assert all(parcial[k] == completo[k] for k in parcial), ident
+
+
+def test_estaca_cortada_na_face_de_baixo_do_bloco():
+    # Pedido do Eng. Rodrigo (27/11/2026): elementos cortados na face, sem geometria sobreposta (o IFC mostrava a
+    # estaca entrando 5 cm no bloco). Manual: bloco de -1,60 a -1,00; estaca de -2,55 a -1,55, dentro do bloco em
+    # planta → a estaca termina na face de baixo do bloco (z1 = -1,60), com a mesma planta; o bloco não muda.
+    bloco = _p("B1:0", "Bloco", _ret(-0.5, -0.5, 0.5, 0.5), -1.60, -1.00)
+    estaca = _p("B1:0:E1", "Estaca", _ret(-0.2, -0.2, 0.2, 0.2), -2.55, -1.55)
+    out = recortar_encontros([bloco, estaca])
+    (e,) = [p for p in out["B1"] if p.tipo == "Estaca"]
+    (b,) = [p for p in out["B1"] if p.tipo == "Bloco"]
+    assert e.z0 == pytest.approx(-2.55) and e.z1 == pytest.approx(-1.60)
+    assert e.contorno == estaca.contorno and b == bloco
+
+
+def test_estaca_abaixo_do_bloco_fica_inteira():
+    bloco = _p("B1:0", "Bloco", _ret(-0.5, -0.5, 0.5, 0.5), -1.60, -1.00)
+    estaca = _p("B1:0:E1", "Estaca", _ret(-0.2, -0.2, 0.2, 0.2), -2.60, -1.60)     # encosta na face, não entra
+    out = recortar_encontros([bloco, estaca])
+    assert estaca in out["B1"]
+
+
+def test_estaca_circular_tambem_e_cortada():
+    # a planta circular (48 lados, como a do edifício-modelo) passa pelo Clipper em µm: a área em comum fica uns
+    # 1e-8 m² abaixo da área da estaca e o corte não pode depender disso
+    import math
+    circulo = tuple((13.4 + 0.2 * math.cos(2 * math.pi * k / 48), 0.2 * math.sin(2 * math.pi * k / 48))
+                    for k in range(48))
+    bloco = _p("B1:0", "Bloco", _ret(13.05, -0.35, 14.95, 0.35), -1.60, -1.00)
+    estaca = _p("B1:0:E1", "Estaca", circulo, -2.55, -1.55)
+    (e,) = [p for p in recortar_encontros([bloco, estaca])["B1"] if p.tipo == "Estaca"]
+    assert e.z1 == pytest.approx(-1.60)

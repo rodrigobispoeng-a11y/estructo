@@ -311,7 +311,29 @@ def _recortar_encontros(prismas, somente) -> dict[str, list[Prisma]]:
                 if q.id not in vistos and _caixas_tocam(caixas[q.id], caixas[p.id]) and ganha(q, p):
                     vistos[q.id] = q
         saida.setdefault(p.elemento_id, []).extend(recortar(p, vistos.values()))
+    _aparar_estacas(saida, todos)
     return saida
+
+
+def _aparar_estacas(saida: dict[str, list[Prisma]], todos) -> None:
+    """Estaca cortada na face de baixo do bloco ou da sapata (pedido do Eng. Rodrigo de 27/11/2026: elementos cortados
+    na face, sem geometria sobreposta). O embutimento da estaca no bloco continua no cálculo; o desenho e o IFC param
+    na face. Só quando a estaca está inteira dentro da planta do bloco: o resto fica como está."""
+    apoios = [q for q in todos if q.tipo in ("Bloco", "Sapata") and not getattr(q, "vertices", ())]
+    if not apoios:
+        return
+    for lista in saida.values():
+        for k, p in enumerate(lista):
+            if p.tipo != "Estaca" or getattr(p, "vertices", ()):
+                continue
+            area = pg.area(p.contorno)
+            for q in apoios:
+                if not (q.z0 + TOL_Z < p.z1 and p.z0 < q.z0 - TOL_Z):
+                    continue                    # não entra no bloco pela face de baixo
+                if not _caixas_tocam(_caixa(q), _caixa(p)):
+                    continue
+                if area_em_comum(p.contorno, q.contorno) >= area * (1 - 1e-4):     # µm do Clipper
+                    p = lista[k] = replace(p, z1=q.z0)
 
 
 def area_em_comum(p1, p2) -> float:

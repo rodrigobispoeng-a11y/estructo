@@ -172,8 +172,9 @@ def armar(escada, cobrimento: float, par: el.ParametrosEscada, apoios, fck: floa
         ya = -b / 2 + c if yv0 >= b / 2 - 1e-9 else b / 2 - c       # ponta livre (viga à esquerda, +y, ou à direita)
         disp = rel - lim
         perna = min(disp, max(hkd, lb - bv / 2.0))
-        gancho = max(hkd - (-ad - rel), 0.0)          # o gancho da ponta livre encurta o que a barra desceu
-        dg = [(ya, T + rel - gancho), (ya, T + rel), (yb, T + rel), (yb, T + rel - perna)]
+        # ponta livre RETA, sem gancho (Eng. Rodrigo, 27/11/2026, D-575): a barra desce por baixo das de cima da viga e
+        # o gancho que sobrava (~2 cm) era mais curto que a dobra do pino; 3 cm passariam do cobrimento da placa
+        dg = [(ya, T + rel), (yb, T + rel), (yb, T + rel - perna)]
         # D-575: a maior profundidade (na normal, do topo da viga) em que a negativa do degrau atravessa a viga; as
         # barras laterais ficam abaixo dela
         prof_neg = max((z_topo(s_k[k + 1] - c - fnm / 2.0) - ((k + 1) * e + rel)) / u for k in range(n - 1))

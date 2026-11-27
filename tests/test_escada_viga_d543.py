@@ -12,7 +12,7 @@ Oráculo à mão (caso padrão da plissada, h da placa = 8 cm, c = 2,5 cm, b = 1
   (−55) ao meio da viga (57,5 + 10 = 67,5): 122,5 → 123; ℓb ø8, fck 25 (NBR 6118:2023, 9.4.2.4): fctd =
   0,21·25^(2/3)/1,4 = 1,282 MPa, fbd = 2,25·1,282 = 2,885 MPa, ℓb = 0,8/4 · 434,8/2,885 = 30,1 → 31 cm; perna =
   31 − 10 = 21 (cabe: 22,8 cm até o estribo de baixo, conta em test_armadura_3d_escada); gancho 2,27 → 3;
-  C = 3 + 123 + 21 = 147;
+  C = 123 + 21 = 144 (ponta livre reta, sem gancho: Eng. Rodrigo, 27/11/2026, D-575);
 - distribuição do degrau: máx(1, ⌊110/20⌋) = 5 por degrau, 40 barras de 25 (30 − 5);
 - viga: 2 barras em cada posição (1 + ⌈(20 − 5)/15⌉ = 2), porta-estribos 2; a principal (inferior) com a conta da
   D-575 (pedido do Eng. Rodrigo de 27/11/2026, «a viga deve ter a armadura completa»): As = 2,3586 + ΔAsl 0,0885 =
@@ -57,8 +57,8 @@ def test_espinha_a_mao():
 def test_balanco_a_mao():
     esc, ap, par, c = _caso("Balanço")
     ng = _p(el.armar(esc, c, par, ap, 25.0), "degrau negativa")
-    assert ng.comprimento_cm == 147
-    assert [round(x * 100, 1) for x, _z in ng.pontos] == [-55.0, -55.0, 67.5, 67.5]
+    assert ng.comprimento_cm == 144
+    assert [round(x * 100, 1) for x, _z in ng.pontos] == [-55.0, 67.5, 67.5]
 
 
 def test_viga_igual_a_lisa_com_o_topo_deslocado():

@@ -161,9 +161,9 @@ def test_balanco_degraus_entram_na_viga():
     - fundo: estribo de baixo c + ø_t = 0,0313 + 0,004 = 0,0353 → 0,040867 na vertical, sobre o fundo na última
       negativa (s = 0,3(k + 1) − 0,029): 0,175 − 0,016917 − 0,4·u = −0,304998 do topo do degrau → limite −0,264131;
       espaço 0,225478; ℓb(Ø8, fck 25) = 31 cm (9.4.2.4), perna = mín(0,2255; máx(0,03; 0,31 − 0,10)) = 0,21;
-    - gancho da ponta livre 0,03 − 0,009653 = 0,020347 (a ponta fica onde estava, T − 0,029 − 0,03);
-    - no degrau do meio (T = 0,875): (−0,55; 0,816) → (−0,55; 0,836347) → (0,675; 0,836347) → (0,675; 0,626347),
-      C = 3 + 123 + 21 = 147.
+    - no degrau do meio (T = 0,875): (−0,55; 0,836347) → (0,675; 0,836347) → (0,675; 0,626347),
+      C = 123 + 21 = 144: a ponta livre fica reta, sem gancho (Eng. Rodrigo, 27/11/2026, D-575; o gancho de
+      0,020347 era mais curto que a dobra e 3 cm passariam do cobrimento da placa).
     A negativa que cai em cima da perna inclinada de um estribo anda em s até encostar (item 16). Sem conflito; o
     concreto cobre a viga, os degraus e os apoios."""
     import dataclasses
@@ -172,12 +172,12 @@ def test_balanco_degraus_entram_na_viga():
     esc, ap, par, c = tp._caso({"ai": 0, "as": 0})
     arm = ev.armar(dataclasses.replace(esc, tipo="Balanço", espessura=0.08), c, par, ap, 25.0)
     ng = arm.peca("degrau negativa")
-    assert _plano(ng.pontos) == pytest.approx([-0.55, 0.816, -0.55, 0.836347, 0.675, 0.836347, 0.675, 0.626347],
+    assert _plano(ng.pontos) == pytest.approx([-0.55, 0.836347, 0.675, 0.836347, 0.675, 0.626347],
                                              abs=2e-6)
-    assert ng.comprimento_cm == 147
+    assert ng.comprimento_cm == 144
     col = _col({"ai": 0, "as": 0}, "Balanço")
     b = {x.id: x for x in col.barras}
-    assert [round(p[1], 6) for p in b["N7#1"].pontos] == [-0.55, -0.55, 0.675, 0.675]
+    assert [round(p[1], 6) for p in b["N7#1"].pontos] == [-0.55, 0.675, 0.675]
     assert b["N7#1"].pontos[1][2] == pytest.approx(0.836347 - 4 * 0.175, abs=2e-6)
     assert [o for o in oc.verificar(col.barras, col.hospedeiros, col.contatos) if o.severidade != "leve"] == []
 

@@ -375,10 +375,11 @@ def test_formato_da_familia_como_o_dxf_de_referencia():
     # texto da faixa do lado de fora (à direita da linha vertical, como o x = 125 > 120 do DXF)
     (tf,) = [t for t in rep.textos if t.texto == "31 N1 C/9,5"]
     assert tf.pontos[0][0] > ini[0]
-    # título: o nome da sapata em 4,8 mm (24 em 1:50); notas com "Aço CA 50"
+    # título: o nome da sapata em 4 mm, o de todo detalhe de armadura (decisão do Eng. Rodrigo, 27/11/2026, no lugar dos
+    # 4,8 mm = 24 em 1:50 do DXF de referência); notas com "Aço CA 50"
     (nome,) = [o.anotacao for o in doc.objetos if o.anotacao is not None and o.anotacao.texto == "S1"
                and o.nivel == sd.N_TITULO]
-    assert nome.altura_texto == pytest.approx(4.0)     # título com 4 mm em todo detalhe (Eng. Rodrigo, 27/11/2026)
+    assert nome.altura_texto == pytest.approx(4.0)
     assert "Aço CA 50; concreto fck = 30 MPa." in _textos(doc)
 
 

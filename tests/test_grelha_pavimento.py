@@ -20,6 +20,7 @@ GL_GRELHA = (False, False, True, True, True, False)
 
 def _pilar(ed, nome, x, y, nasce, morre, b=0.20, h=0.20, **kw):
     p = el.Pilar(nome, x=x, y=y, nasce_pavimento_id=nasce.id, morre_pavimento_id=morre.id, **kw)
+    el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
     el.sincronizar_lances(ed, p)
     for lc in p.lances:
         lc.b, lc.h = b, h

@@ -324,7 +324,7 @@ def cor_da_hachura(entity, criterios=None) -> str | None:
     return c.cor_hachura_pilar_pdf if _e_hachura_do_pilar(entity, c.camada_hachura_pilar) else None
 
 
-def dxf_da_vista(doc, criterios=None, tabelas=None):
+def dxf_da_vista(doc, criterios=None, tabelas=None, edificio=None, imagens: bool = True, dpi: int | None = None):
     """O DXF do documento como ele entra na folha (mm do modelo): sem o que a folha tira (`folha.na_folha`), com as
     barras na camada do ferro e a hachura do pilar na cor dos critérios. A aba da folha desenha este mesmo DXF
     (P.7c2), para a tela mostrar o que sai no DXF e no PDF."""
@@ -332,6 +332,10 @@ def dxf_da_vista(doc, criterios=None, tabelas=None):
     no_papel = fl.na_folha(doc, criterios)
     origem, _ = dx.exportar(no_papel, unidade="mm", tabelas=tabelas)
     _cores_da_folha(origem, no_papel, criterios, tabelas)
+    from estructo.desenho import perspectivas_folha as pf
+    if pf.e_perspectiva(no_papel):              # G.10: a moldura da figura vira a imagem renderizada
+        pf.imagens_no_dxf(origem, no_papel, edificio, no_papel.escala, por_imagens=imagens, dpi=dpi,
+                          criterios=criterios)
     return origem
 
 
@@ -354,7 +358,7 @@ def colorida(entity, camada_ferro: str, camada_hachura: str = "HACHURA") -> bool
 def _bloco_da_vista(dxf, v, doc, k: int, tabelas=None, criterios=None) -> str:
     from ezdxf.addons.importer import Importer
 
-    origem = dxf_da_vista(doc, criterios, tabelas)
+    origem = dxf_da_vista(doc, criterios, tabelas, imagens=False)      # a IMAGE vai direto no papel (G.10)
     nome = f"VISTA_{k:02d}_{_NAO_NOME.sub('_', doc.nome).strip('_') or 'DOC'}"[:250]
     bloco = dxf.blocks.new(nome)
     imp = Importer(origem, dxf)
@@ -508,6 +512,12 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None, escala:
             from ezdxf import xclip
             x0, y0, x1, y1 = (c * 1000.0 for c in v.recorte)     # m do documento → unidades do bloco (mm)
             xclip.XClip(ins).set_block_clipping_path([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+        from estructo.desenho import perspectivas_folha as pf
+        if pf.e_perspectiva(doc):               # G.10: as imagens das perspectivas no papel, no lugar das molduras
+            kp = 1000.0 / v.escala
+            pf.imagens_no_dxf(dxf, doc, edificio, v.escala, kp, v.posicao[0] - v.origem[0] * kp,
+                              v.posicao[1] - v.origem[1] * kp, msp=msp, tirar_molduras=False, camada=moldura,
+                              criterios=criterios)
     _desenhar_nuvens(msp, dxf, nuvens_da_revisao(edificio, folha, c), c)        # P.7p
     if c.camadas_do_escritorio:
         _sem_camadas_vazias(dxf)
@@ -542,7 +552,12 @@ def camadas_da_folha(c) -> tuple[str, str, str]:
 
 
 def exportar_dxf(projeto, edificio, folha, caminho, criterios=None, tabelas=None):
+    from pathlib import Path
+
+    from estructo.desenho import perspectivas_folha as pf
     dxf = dxf_da_folha(projeto, edificio, folha, criterios, tabelas)
+    caminho = Path(caminho)
+    pf.copiar_imagens(dxf, caminho.parent, caminho.stem)     # G.10: os PNGs ao lado do DXF, pelo nome
     dxf.saveas(str(caminho))
     return dxf
 
@@ -585,6 +600,7 @@ class _FundoReportLab(BackendInterface):
     def enter_entity(self, entity, properties) -> None:
         # só as barras (camada do ferro) e a hachura do pilar saem com cor; o resto em preto (pedido de 14/11/2026)
         camada = (properties.layer or "").upper()
+        self._e_imagem = entity.dxftype() == "IMAGE"     # G.10: a borda da imagem não sai (IMAGEFRAME 0)
         self._e_ferro = camada == self.camada_ferro
         self._camada = camada
         # (a hachura do pilar é a única com cor ACI própria: as outras ficam pela camada)
@@ -641,6 +657,8 @@ class _FundoReportLab(BackendInterface):
         self.c.line(start.x * self.k, start.y * self.k, end.x * self.k, end.y * self.k)
 
     def draw_solid_lines(self, lines, properties) -> None:
+        if getattr(self, "_e_imagem", False):
+            return
         self._caneta(properties)
         for a, b in lines:
             self.c.line(a.x * self.k, a.y * self.k, b.x * self.k, b.y * self.k)
@@ -680,7 +698,17 @@ class _FundoReportLab(BackendInterface):
         self.c.drawPath(cam, stroke=0, fill=1)
 
     def draw_image(self, image_data, properties) -> None:
-        pass                                                # a folha não tem imagens
+        """G.10: a imagem da perspectiva (pixels RGBA do ezdxf e a matriz pixel → mundo, y do pixel para baixo)."""
+        from PIL import Image
+        from reportlab.lib.utils import ImageReader
+        img = image_data.image
+        altura_px, largura_px = img.shape[0], img.shape[1]
+        m = image_data.transform
+        a = m.transform((0.0, float(altura_px), 0.0))           # canto de baixo, à esquerda
+        b = m.transform((float(largura_px), 0.0, 0.0))          # canto de cima, à direita
+        x0, y0, x1, y1 = min(a.x, b.x), min(a.y, b.y), max(a.x, b.x), max(a.y, b.y)
+        pil = Image.fromarray(img).convert("RGB")
+        self.c.drawImage(ImageReader(pil), x0 * self.k, y0 * self.k, (x1 - x0) * self.k, (y1 - y0) * self.k)
 
 
 def exportar_pdf(projeto, edificio, folha, caminho, criterios=None, tabelas=None):

@@ -26,7 +26,8 @@ SIGLAS_FASE = dict(zip(FASES_FOLHA, ("EP", "PB", "PE", "LO")))   # no código da
 FASE_PADRAO = FASES_FOLHA[2]       # hipótese: a folha nova é do projeto executivo (troca-se na lista de emissão)
 # Conteúdo da folha, só para nomear e ordenar até o G11A (padrão de nomenclatura do escritório no G11A)
 CONTEUDOS_FOLHA = ("Formas", "Locação", "Cargas", "Armação de pilares", "Armação de vigas", "Armação de lajes",
-                   "Armação de fundações", "Escadas e reservatórios", "Detalhes", "Memorial de cálculo", "Outro")
+                   "Armação de fundações", "Escadas e reservatórios", "Detalhes", "Memorial de cálculo", "Outro",
+                   "Perspectivas")     # G.10 (26/11/2026): a folha «PERSPECTIVAS DA ESTRUTURA»
 # P.9f: o memorial de cálculo é um item da lista de emissão como as folhas (status, revisão, «atualizar»); sai em PDF
 CONTEUDO_MEMORIAL = "Memorial de cálculo"
 
@@ -304,7 +305,7 @@ TITULOS_ESCRITORIO = {
     "Formas": "Planta de fôrmas", "Locação": "Locação", "Cargas": "Cargas",
     "Armação de pilares": "Det. armadura pilares", "Armação de vigas": "Det. armadura das vigas",
     "Armação de lajes": "Det. armadura das lajes", "Armação de fundações": "Det. armadura das fundações",
-    "Escadas e reservatórios": "Det. armadura das escadas",
+    "Escadas e reservatórios": "Det. armadura das escadas", "Perspectivas": "Perspectivas da estrutura",
 }
 
 

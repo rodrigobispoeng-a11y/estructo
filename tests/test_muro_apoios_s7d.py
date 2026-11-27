@@ -33,6 +33,7 @@ def _projeto(viga=True, pilar=False):
         sub.vigas.append(el.Viga("V1", id="V1", pontos=[(0.0, 0.0), (4.0, 0.0)], b=0.20, h=0.40))
     if pilar:
         p = el.Pilar("P1", id="P1", x=2.0, y=0.15, nasce_pavimento_id="SUB", morre_pavimento_id="SUB")
+        el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
         el.sincronizar_lances(ed, p)
         for lc in p.lances:
             lc.b = lc.h = 0.20
@@ -124,6 +125,7 @@ def test_viga_transversal_terminando_no_muro():
     sub = ed.pavimentos[0]
     sub.vigas.append(el.Viga("V2", id="V2", pontos=[(2.25, 0.0), (2.25, 3.0)], b=0.20, h=0.40))
     p = el.Pilar("P2", id="P2", x=2.25, y=3.0, nasce_pavimento_id="SUB", morre_pavimento_id="SUB")
+    el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
     el.sincronizar_lances(ed, p)
     for lc in p.lances:
         lc.b = lc.h = 0.20

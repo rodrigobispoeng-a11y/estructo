@@ -40,6 +40,7 @@ def test_criterio_muda_o_fator():
     proj = Projeto(edificios=[ed])
     p = el.Pilar("P1", x=0.0, y=0.0, nasce_pavimento_id=ed.pavimentos[0].id,
                  morre_pavimento_id=ed.pavimentos[0].id)
+    el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
     el.sincronizar_lances(ed, p)
     ed.pilares.append(p)
     proj.criterios.append(Criterio("portico_fator_modulo", 1.0, "edifício", ed.id))

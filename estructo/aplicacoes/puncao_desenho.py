@@ -265,7 +265,7 @@ def dados(pp) -> dict:
             "arranjo": arranjo}
 
 
-def documentos(projeto, edificio, grelhas=None) -> tuple[list, list[str]]:
+def documentos(projeto, edificio, grelhas=None, pavimentos=None) -> tuple[list, list[str]]:
     """Os detalhes de punção dos pilares sob laje lisa de cada pavimento (os que pedem armadura, ou com a punção
     obrigatória marcada no pilar). Pilar que não passa vai para os avisos."""
     from estructo import criterios as cr
@@ -277,7 +277,7 @@ def documentos(projeto, edificio, grelhas=None) -> tuple[list, list[str]]:
     escala = int(str(cr.valor_efetivo("puncao_escala", crit, edificio.norma,
                                       edificio=edificio.id).valor).split(":")[1])
     for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
-        if not pav.lajes:
+        if not pav.lajes or (pavimentos is not None and pav.id not in pavimentos):   # `pavimentos`: só essas (refazer)
             continue
         try:
             proc = grelhas.get(pav.id) if grelhas is not None else None

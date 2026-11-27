@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainterPath, QPen
 from PySide6.QtWidgets import QGraphicsPathItem, QGraphicsScene, QVBoxLayout
 
@@ -311,8 +311,10 @@ class VistaDocumento(VistaDesenho2D):
 
     # --- documento ------------------------------------------------------------------------------------------------
     def abrir(self, doc: dd.DocumentoDesenho) -> None:
+        QTimer.singleShot(0, _aquecer_modulos)
         self.doc = doc
         self.historico = cd.HistoricoDocumento(doc)
+        self.desfazer_externo = None
         self.selecionados = []
         self.escala_vista = float(doc.escala)
         self.limpar_linhas_temporarias()
@@ -750,7 +752,58 @@ class VistaDocumento(VistaDesenho2D):
         return True
 
     def objeto_no_pixel(self, pos) -> str:
-        return self.ident_no_pixel(pos, self._ident)
+        """O objeto que o clique escolhe (pedido do Eng. Rodrigo, 27/11/2026 12h12: «às vezes tenho que clicar mais de
+        uma vez sobre um ferro»). Só os SELECIONÁVEIS (no editor de armaduras, ferros e os textos deles) a até
+        `RAIO_CLIQUE_PX` do traço desenhado, e o mais perto pela geometria do traço. Antes valia o item de cima no
+        pixel pela forma do Qt, que engorda o traço pela caneta: o contorno da peça, a um cobrimento do ferro e
+        desenhado por cima, era o escolhido, a seleção o descartava e o clique não pegava nada."""
+        px, py = round(pos.x()), round(pos.y())
+        r = sel.RAIO_CLIQUE_PX
+        ponto = QPointF(self.canvas.mapToScene(px, py))
+        livres = self._niveis()[2]
+        melhor, chave_melhor = "", None
+        vistos = set()
+        for item in self.canvas.items(QRect(px - r, py - r, 2 * r + 1, 2 * r + 1)):
+            ident = self._ident(item)
+            if not ident or ident in vistos or not self._livre(ident, livres):
+                continue
+            vistos.add(ident)
+            raiz = self.itens.get(ident)
+            if raiz is None:
+                continue
+            traco, texto = (x * self._escala for x in self._distancia_ao_desenho(raiz, ponto))     # em pixels
+            # o clique sobre o traço vale mais que dentro da caixa de um texto (a chamada de um ferro fica sobre o
+            # vizinho): o texto conta como meio raio
+            d = min(traco, max(texto, r / 2.0))
+            if d > r:
+                continue
+            o = self._objetos.get(ident)
+            chave = (round(d, 3), 0 if o is not None and o.ferro is not None else 1, -raiz.zValue())
+            if chave_melhor is None or chave < chave_melhor:
+                melhor, chave_melhor = ident, chave
+        return melhor
+
+    @staticmethod
+    def _distancia_ao_desenho(raiz, ponto: QPointF) -> tuple[float, float]:
+        """(ao traço, ao texto): distâncias (cena) do ponto ao traço desenhado do objeto (o caminho, não a forma
+        engordada pela caneta) e ao retângulo dos textos dele (0 dentro)."""
+        melhor = texto = math.inf
+        for i in [raiz, *sel.descendentes(raiz)]:
+            if not i.isVisible():
+                continue
+            if isinstance(i, TextoCad) or i.__class__.__name__ == "QGraphicsSimpleTextItem":
+                r = i.mapToScene(i.boundingRect()).boundingRect()
+                dx = max(r.left() - ponto.x(), 0.0, ponto.x() - r.right())
+                dy = max(r.top() - ponto.y(), 0.0, ponto.y() - r.bottom())
+                texto = min(texto, math.hypot(dx, dy))
+            elif isinstance(i, QGraphicsPathItem) and not i.path().isEmpty():
+                for poligono in i.path().toSubpathPolygons(i.sceneTransform()):
+                    pts = [(q.x(), q.y()) for q in poligono]
+                    if len(pts) == 1:
+                        melhor = min(melhor, math.dist(pts[0], (ponto.x(), ponto.y())))
+                    for a, b in zip(pts, pts[1:]):
+                        melhor = min(melhor, sel._distancia_segmento((ponto.x(), ponto.y()), a, b))
+        return melhor, texto
 
     # --- grips de vértice -----------------------------------------------------------------------------------------
     def vertices_do_grip(self) -> tuple[str, list] | None:
@@ -787,7 +840,9 @@ class VistaDocumento(VistaDesenho2D):
         try:
             feito = self.historico.executar(dif)
         except cd.ComandoRecusado as erro:
-            self.comandoRecusado.emit(str(erro))
+            # revisão de 27/11/2026: a recusa da validação vem com o id interno do objeto («objeto 3dcc5e8ad794: ...»)
+            import re
+            self.comandoRecusado.emit(re.sub(r"objeto [0-9a-f]{6,}: ", "", str(erro)))
             return False
         if feito:
             tocados = _ids_da_diferenca(dif)
@@ -833,7 +888,13 @@ class VistaDocumento(VistaDesenho2D):
             return False
         return self.executar(dif)
 
+    # revisão de 27/11/2026: depois de uma ação no modelo feita do editor (apagar barra da viga, grampo...), o Ctrl+Z com
+    # a pilha do editor vazia desfaz essa ação (quem abriu o editor põe aqui a função; None sem ação)
+    desfazer_externo = None
+
     def desfazer(self) -> bool:
+        if not self.historico.pode_desfazer and self.desfazer_externo is not None:
+            return bool(self.desfazer_externo())
         return self._voltar(self.historico.desfazer)
 
     def refazer(self) -> bool:
@@ -1127,7 +1188,7 @@ class VistaDocumento(VistaDesenho2D):
         recusa = None
         try:
             dif = acao(f)
-        except cd.ComandoRecusado as erro:
+        except (cd.ComandoRecusado, ValueError) as erro:     # ValueError: revisão de 27/11/2026, nunca escapa
             recusa = str(erro)
             dif = None
         if dif is not None:
@@ -1177,6 +1238,7 @@ class VistaDocumento(VistaDesenho2D):
             # 2º clique do grip preso ao cursor (pedido do Eng. Rodrigo, 24/11/2026): o ponto final, com o snap
             ident, k, _inicio = self._arrasto_vertice
             self._arrasto_vertice, self._grip_preso = None, False
+            self._valor_no_grip = ""             # revisão de 27/11/2026: o valor não fica para o próximo grip
             self._limpar_previa()
             ponto, _snap = self.ponto_do_cursor(pos)
             try:
@@ -1276,8 +1338,19 @@ class VistaDocumento(VistaDesenho2D):
             ids = list(dict.fromkeys([*self.selecionados, *ids]))
         self.selecionar(ids)
 
+    def captura_em_uso(self) -> bool:
+        """Pedido do Eng. Rodrigo (27/11/2026 12h07): no Selecionar, as capturas só com algo selecionado ou com um
+        comando em andamento (mover, copiar, grip arrastado...); com nada selecionado, o cursor não procura snap nem
+        mostra o símbolo."""
+        return bool(self.ferramenta is not None or self._arrasto_vertice is not None or self.selecionados)
+
     def mover_cursor(self, pos) -> None:
-        self._ultimo_ponto = self.ponto_do_cursor(pos)[0]
+        if self.captura_em_uso():
+            self._ultimo_ponto = self.ponto_do_cursor(pos)[0]
+        else:
+            self._ultimo_ponto = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
+            self.ultimo_snap = None
+            self._mostrar_marcador_snap(None)
         if self._caixa is not None:
             self._mostrar_caixa(pos)
             return
@@ -1480,7 +1553,7 @@ class VistaDocumento(VistaDesenho2D):
         ponto, _snap = self.ponto_do_cursor(pos)
         try:
             dif = cd.mover_vertice(self.doc, ident, k, ponto, alinhado=self.grips_alinhados)
-        except cd.ComandoRecusado as erro:
+        except (cd.ComandoRecusado, ValueError) as erro:
             self.comandoRecusado.emit(str(erro))
             return
         self.executar(dif)
@@ -1598,3 +1671,20 @@ class VistaDocumento(VistaDesenho2D):
                 self.selecionar([])
         else:
             super().keyPressEvent(evento)
+
+
+# os módulos que a primeira prévia do grip, o Mover ponta e a conferência carregam (revisão do editor, 27/11/2026: o
+# primeiro movimento do grip na viga levava 128 ms, quase tudo na carga do detalhe da viga); carregados logo depois de
+# abrir, com a tela já desenhada, o primeiro arrasto fica como os outros (cerca de 20 ms)
+MODULOS_DO_EDITOR = ("estructo.aplicacoes.viga_desenho", "estructo.desenho.cota_auxiliar", "estructo.desenho.mover_ponta",
+                     "estructo.desenho.pecas_do_ferro", "estructo.desenho.relacao_ferros", "estructo.desenho.forma_ferro",
+                     "estructo.desenho.ferramentas_ferro")
+
+
+def _aquecer_modulos() -> None:
+    import importlib
+    for nome in MODULOS_DO_EDITOR:
+        try:
+            importlib.import_module(nome)
+        except ImportError:          # módulo que saiu do projeto: só deixa de aquecer
+            pass

@@ -56,12 +56,14 @@ LIMITES = {"normal": (450.0, 2250.0), "reduzido": (900.0, 1800.0), "fundacao": (
 B_ESQ, B_DIR = LIMITES["fundacao"]
 VAO_CENTRAL = (950.0, 1750.0)
 PILARES_DA_FUNDACAO = (475.0, 925.0, 1775.0, 2225.0)   # eixos dos pilares do edifício sobre a base
-X_NIVEIS = (2740.0, 3200.0)     # a linha vai pelo menos até aqui; passa do símbolo quando o valor é mais largo
-X_COTA = 2900.0
-X_MAX = 3300.0
-X_MIN_COM_NOMES, X_MIN_SEM_NOMES = -900.0, -320.0
-X_NOMES = -260.0          # nome da planta alinhado à direita aqui
-X_TERRENO = {True: -230.0, False: -300.0}   # com nomes, à direita da coluna deles (26/11/2026)
+# 27/11/2026 13h08 (pedido do Eng. Rodrigo: «diminua os espaços horizontais do corte esquemático»): os nomes, o prédio
+# e a coluna dos níveis mais juntos; antes, 7,1 m dos nomes ao prédio e 4,9 m do prédio à linha dos níveis
+X_NIVEIS = (2400.0, 2860.0)     # a linha vai pelo menos até aqui; passa do símbolo quando o valor é mais largo
+X_COTA = 2560.0
+X_MAX = 2960.0
+X_MIN_COM_NOMES, X_MIN_SEM_NOMES = -440.0, 130.0
+X_NOMES = 200.0           # nome da planta alinhado à direita aqui
+X_TERRENO = {True: 230.0, False: 150.0}     # com nomes, à direita da coluna deles (26/11/2026)
 
 
 @dataclass(frozen=True)
@@ -809,15 +811,17 @@ class _PintorDxf:
         e.set_placement(self._m(QPointF(px, py)), align=getattr(ezdxf.enums.TextEntityAlignment, f"{vy}_{hx}"))
 
 
-def exportar_dxf(edificio: Edificio, caminho: str, fonte: QFont | None = None) -> str:
-    """Grava o corte esquemático em DXF (metros; cada linha de nível na cota dele) e devolve o caminho."""
+def exportar_dxf(edificio: Edificio, caminho: str | None, fonte: QFont | None = None,
+                 pavimento_em_edicao: str | None = None):
+    """Grava o corte esquemático em DXF (metros; cada linha de nível na cota dele) e devolve o caminho. Sem caminho,
+    devolve o documento do ezdxf (27/11/2026: o corte da folha de fôrmas, com o pavimento da folha destacado)."""
     import ezdxf
 
     from estructo.desenho.dxf_documento import FONTE_ROMANS
 
     fonte = QFont(fonte) if fonte is not None else QFont()
     altura = max(400.0, 26.0 * len(edificio.instancias()) + 120.0)
-    g = geometria(edificio, LARGURA_DXF, altura, None)
+    g = geometria(edificio, LARGURA_DXF, altura, pavimento_em_edicao)
     niveis = sorted(g.niveis, key=lambda n: n.cota) if g is not None else []
     if len(niveis) >= 2 and niveis[-1].cota > niveis[0].cota:
         k = (niveis[0].y - niveis[-1].y) / (niveis[-1].cota - niveis[0].cota)   # px por metro
@@ -836,5 +840,7 @@ def exportar_dxf(edificio: Edificio, caminho: str, fonte: QFont | None = None) -
     for nome, cor in CAMADAS_DXF.items():
         doc.layers.add(nome, color=cor)
     desenhar(_PintorDxf(doc.modelspace(), para_metros, k), g, fonte, LARGURA_DXF)
+    if caminho is None:
+        return doc
     doc.saveas(caminho)
     return caminho

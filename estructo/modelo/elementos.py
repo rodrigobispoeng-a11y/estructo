@@ -672,11 +672,14 @@ class BlocoEstacas:
     igualado: str = ""
     # T.5N3b: armação lida do desenho do bloco do TQS (`tqs.armadura_blocos`); vazio = a calculada pelo Estructo
     armadura_tqs: dict[str, Any] = field(default_factory=dict)
+    # Q.5e: edição da treliça do B3, na ordem ({"acao", "de", "para", "tipo"}, `blocos.edicao_trelica`); só os comandos
+    # `editar_trelica_bloco` e `limpar_edicao_trelica` mexem; vazio = treliça automática
+    edicao_trelica: list[dict[str, str]] = field(default_factory=list)
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
 
-TIPOS_SAPATA = ("Isolada", "Associada", "Divisa")      # P.6i1: Divisa = a da viga alavanca
+TIPOS_SAPATA = ("Isolada", "Associada", "Divisa", "Corrida")   # P.6i1: Divisa = a da viga alavanca; Corrida (27/11/2026)
 
 
 @dataclass
@@ -712,6 +715,15 @@ class Sapata:
     # «Igualar elementos similares» (Eng. Rodrigo, 21/11/2026): id do primeiro elemento do grupo igualado; "" = detalhe
     # próprio (padrão). Só o comando `modelo.igualacao` mexe
     igualado: str = ""
+    # sapata corrida sob parede (sapatas especiais, fatia 3, 27/11/2026): a parede corre ao longo do y local, centrada
+    # na origem; carga linear característica no topo da sapata (kN/m, entrada; a alvenaria não é barra do pórtico na
+    # fundação, hipótese D-622) e largura da parede (m). Só no tipo «Corrida», que não tem pilares
+    carga_linear: float | None = None
+    largura_parede: float = 0.20
+    # corrida contínua em L (Eng. Rodrigo, 27/11/2026: «em L»): o eixo da parede, 3 pontos locais com a quina em
+    # ângulo reto; vazio = corrida reta ao longo do y local. Carga linear None sob parede = a das paredes do
+    # pavimento de cima (`modelo.sapatas.carga_das_paredes_acima`, mesma data)
+    eixo_parede: list[tuple[float, float]] = field(default_factory=list)
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 

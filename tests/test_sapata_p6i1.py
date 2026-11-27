@@ -98,7 +98,7 @@ def _sai(s1, ed):          # S1 levada para y ∈ [2,20; 3,80]: o P1 (y de 1,75 
 
 
 @pytest.mark.parametrize("mudar, trecho, sev", [
-    (lambda s, ed: setattr(s, "tipo", "Corrida"), "tipo de sapata", ERRO),
+    (lambda s, ed: setattr(s, "tipo", "Tubulão"), "tipo de sapata", ERRO),
     (lambda s, ed: setattr(s, "origem", (float("nan"), 0.0)), "origem", ERRO),
     (lambda s, ed: setattr(s, "contorno", [(0.0, 0.0), (1.0, 0.0)]), "contorno", ERRO),
     (lambda s, ed: setattr(s, "altura", 0.0), "altura (h1)", ERRO),

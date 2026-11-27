@@ -499,6 +499,20 @@ class DetalhesTipicosMixin:
         extras.update({ids.get(k, f"desenho.{k}"): d for k, (_n, d) in ANOTACOES_DESENHO.items()})
         return {k: d[0].upper() + d[1:] + ("" if d.endswith((".", ")")) else ".") for k, d in extras.items()}
 
+    def atualizar_dicas_ribbon(self) -> None:
+        """Dicas dos botões do ribbon: nome, atalho atual, o que o comando faz e onde ele mora (27/11/2026)."""
+        from estructo_ui.dicas_comandos import dica_rica
+        extras = self.dicas_extras()
+        dicas = {}
+        for id_ in self.ribbon.botoes:
+            try:
+                comando = self.registro.obter(id_)
+            except KeyError:
+                continue
+            atalho = self.registro.atalho(comando.id) or ("Esc" if id_ == "comando.modificar" else "")
+            dicas[id_] = dica_rica(comando, atalho, extras)
+        self.ribbon.definir_dicas(dicas)
+
     def mostrar_dica(self, id_comando: str, texto: str | None = None) -> None:
         """Barra de comando: nome do comando (com o atalho) e a dica dele; `texto` troca a dica pelo passo atual."""
         from estructo_ui.dicas_comandos import dica

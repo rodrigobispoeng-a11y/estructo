@@ -47,6 +47,8 @@ class Preferencias:
     # Processos do global (Eng. Rodrigo, 24/11/2026): 0 = automático pela memória livre (D-560); 1 a 15 = número fixo,
     # usado sempre, sem olhar a memória. É da máquina, não do projeto.
     processos_global: int = 0
+    # D-640, lote 4 (27/11/2026): comandos ainda em construção somem do ribbon em vez de aparecer bloqueados
+    ocultar_em_construcao: bool = False
 
     def pasta_recuperacao_efetiva(self) -> str:
         return self.pasta_recuperacao or pasta_recuperacao_padrao()

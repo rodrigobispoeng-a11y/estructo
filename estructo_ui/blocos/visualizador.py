@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QHBoxLayout, QHeaderView, QLabel, QListWidget, QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget,
     QVBoxLayout, QWidget)
 
+from estructo import unidades as un
 from estructo.fundacoes.blocos import bielas as bt
 from estructo.fundacoes.blocos import cargas as cg
 from estructo.fundacoes.blocos import comparacao as cmp
@@ -50,23 +51,31 @@ CAMADAS = (("bielas", "Bielas"), ("tirantes", "Tirantes, arranque e suspensão")
            ("aproveitamento", "Aproveitamento das estacas (planta)"))
 AVISO_TQS = "Resultado ainda não validado."
 DETALHE_TQS = "A validação é o item Q.5j do roteiro e faz parte do gate G10B; até lá, o resultado não é declarado validado."
-# P.12d1: cabeçalhos curtos, com a explicação na dica
-COLUNAS_REACOES = (("Estaca", "Identificação da estaca"),
-                   ("R comb. (kN)", "Reação na combinação escolhida, com o peso próprio do bloco quando a combinação o "
-                                    "inclui"),
-                   ("Máx. (kN)", "Maior reação entre todas as combinações"),
-                   ("Comb. máx.", "Combinação da maior reação"),
-                   ("Mín. (kN)", "Menor reação entre todas as combinações"),
-                   ("Comb. mín.", "Combinação da menor reação"),
-                   ("Geotecnia (R/adm)", "Maior razão entre a reação característica e a capacidade admissível da "
-                                         "estaca, com a combinação crítica e a situação"))
+# P.12d1: cabeçalhos curtos, com a explicação na dica. Item 11 da revisão de otimização (27/11/2026): força na
+# unidade da tela (tf no perfil TQS), não mais «kN» fixo.
+def colunas_reacoes() -> tuple[tuple[str, str], ...]:
+    uf = un.unidade_de_apresentacao("forca")
+    return (("Estaca", "Identificação da estaca"),
+            (f"R comb. ({uf})", "Reação na combinação escolhida, com o peso próprio do bloco quando a combinação o "
+                                "inclui"),
+            (f"Máx. ({uf})", "Maior reação entre todas as combinações"),
+            ("Comb. máx.", "Combinação da maior reação"),
+            (f"Mín. ({uf})", "Menor reação entre todas as combinações"),
+            ("Comb. mín.", "Combinação da menor reação"),
+            ("Geotecnia (R/adm)", "Maior razão entre a reação característica e a capacidade admissível da "
+                                  "estaca, com a combinação crítica e a situação"))
 TEXTO_ATUALIZADO = "Resultado das entradas atuais. Combinação, método, camadas e abas não alteram as entradas."
 TEXTO_DESATUALIZADO = ("As entradas mudaram depois deste cálculo: os valores mostrados são do resultado anterior. "
                        "Clique em Calcular.")
 
 
 def _fmt(v: float, casas: int = 1) -> str:
-    return f"{v:,.{casas}f}".replace(",", " ").replace(".", ",")
+    return un.formatar_numero(v, casas)          # item 11: o formatador único (vírgula decimal, ponto de milhar)
+
+
+def _forca(v: float) -> str:
+    """Força interna (kN) na unidade da tela."""
+    return un.formatar_grandeza(v, "forca")
 
 
 class VisualizadorBloco(QWidget):
@@ -156,12 +165,13 @@ class VisualizadorBloco(QWidget):
 
         self.abas = QTabWidget()
         self.tab_reacoes = QTableWidget(0, 7)
-        for j, (rot, dica) in enumerate(COLUNAS_REACOES):
+        for j, (rot, dica) in enumerate(colunas_reacoes()):
             item = QTableWidgetItem(rot)
             item.setToolTip(dica)
             self.tab_reacoes.setHorizontalHeaderItem(j, item)
         self.tab_barras = QTableWidget(0, 4)
-        self.tab_barras.setHorizontalHeaderLabels(["Tipo", "Barra (nós)", "Força (kN)", "As (cm²)"])
+        self.tab_barras.setHorizontalHeaderLabels(["Tipo", "Barra (nós)", f"Força ({un.unidade_de_apresentacao('forca')})",
+                                                  "As (cm²)"])
         self.tab_barras.horizontalHeaderItem(2).setToolTip("Tração positiva")
         self.tab_barras.horizontalHeaderItem(3).setToolTip("Área de aço necessária do tirante (As = T/fyd)")
         self.tab_barras.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -196,7 +206,8 @@ class VisualizadorBloco(QWidget):
         cl = QHBoxLayout(self.aba_cmp)
         cl.setContentsMargins(4, 4, 4, 4)
         esq, dir_ = QVBoxLayout(), QVBoxLayout()
-        esq.addWidget(QLabel("<b>Reações por estaca nesta combinação, com o peso próprio se houver (kN)</b>"))
+        esq.addWidget(QLabel("<b>Reações por estaca nesta combinação, com o peso próprio se houver "
+                             f"({un.unidade_de_apresentacao('forca')})</b>"))
         esq.addWidget(self.tab_cmp_reacoes, 1)
         dir_.addWidget(QLabel("<b>Armadura inferior principal, só com as cargas dos pilares (cm²)</b>"))
         dir_.addWidget(self.tab_cmp_as, 1)
@@ -403,7 +414,7 @@ class VisualizadorBloco(QWidget):
         for k, est in enumerate(self.bloco.estacas):
             env = self.envoltoria.estaca(est.id)
             geo = "-" if env.taxa is None else f"{_fmt(env.taxa, 3)} em {env.comb_critica} — {env.situacao}"
-            valores = [est.id, _fmt(reac.reacao(est.id).normal), _fmt(env.r_max), env.comb_max, _fmt(env.r_min),
+            valores = [est.id, _forca(reac.reacao(est.id).normal), _forca(env.r_max), env.comb_max, _forca(env.r_min),
                        env.comb_min, geo]
             for j, v in enumerate(valores):
                 item = QTableWidgetItem(v)
@@ -467,7 +478,7 @@ class VisualizadorBloco(QWidget):
         t.clearSelection()
         t.setRowCount(len(linhas))
         for k, (tipo, nome, f, As) in enumerate(linhas):
-            for j, v in enumerate((tipo, nome, _fmt(f), _fmt(As, 2) if As > 0 else "-")):
+            for j, v in enumerate((tipo, nome, _forca(f), _fmt(As, 2) if As > 0 else "-")):
                 item = QTableWidgetItem(v)
                 if j >= 2:
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -490,11 +501,11 @@ def linhas_quadro(q: cmp.Quadro) -> list[tuple[str, ...]]:
     contra o R2 (só formatação do `comparacao.Quadro`)."""
     def col(nome, k):
         v = q.colunas.get(nome)
-        return "—" if v is None else _fmt(v[k])
+        return "—" if v is None else _forca(v[k])
 
     def ext(nome, k):
         c = q.convergencia.get(nome)
-        return "—" if c is None else _fmt(c.extrapolada[k])
+        return "—" if c is None else _forca(c.extrapolada[k])
 
     linhas = [(e, col("R1", k), col("R2", k), col("R3", k), ext("R3", k), col("R4", k), ext("R4", k))
               for k, e in enumerate(q.estacas)]

@@ -13,11 +13,16 @@ from estructo_ui.tema import CORES, TEMAS, TIPOGRAFIA, caminho_icone, definir_te
 TRACO_PADRAO = "#1E2633"     # cor do traço dos SVG (o texto do tema claro)
 
 
+TRACO_PEQUENO = "1.8"        # D-640, lote 6: no tamanho de 16 px o traço de 1,5 (grade 24) vira 1 px cinza claro
+
+
 @lru_cache(maxsize=None)
-def _renderizador(nome: str, tema: str):
+def _renderizador(nome: str, tema: str, pequeno: bool = False):
     from PySide6.QtCore import QByteArray
     from PySide6.QtSvg import QSvgRenderer
     texto = caminho_icone(nome).read_text(encoding="utf-8")
+    if pequeno:
+        texto = texto.replace('stroke-width="1.5"', f'stroke-width="{TRACO_PEQUENO}"')
     if tema != "claro":
         texto = texto.replace(f'stroke="{TRACO_PADRAO}"', f'stroke="{TEMAS[tema].texto}"')
         texto = texto.replace(f'fill="{TRACO_PADRAO}"', f'fill="{TEMAS[tema].texto}"')
@@ -36,7 +41,9 @@ class _MotorIcone(QIconEngine):
         pintor.save()
         if modo == QIcon.Mode.Disabled:
             pintor.setOpacity(0.4)
-        _renderizador(self.nome, tema_atual()).render(pintor, QRectF(retangulo))
+        r = QRectF(retangulo)
+        fisico = min(r.width(), r.height()) * pintor.device().devicePixelRatioF() if pintor.device() else r.width()
+        _renderizador(self.nome, tema_atual(), fisico <= 20).render(pintor, r)
         pintor.restore()
 
     def pixmap(self, tamanho, modo, estado) -> QPixmap:  # noqa: N802 (Qt)

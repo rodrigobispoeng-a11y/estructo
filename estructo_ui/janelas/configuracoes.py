@@ -73,6 +73,10 @@ class JanelaConfiguracoes(QDialog):
         self.vista_escura = QCheckBox("Fundo escuro nas vistas (como no CAD)")
         self.vista_escura.setChecked(preferencias.vista_escura)
         f.addRow(self.vista_escura)
+        self.ocultar_em_construcao = QCheckBox("Ocultar no ribbon os comandos ainda em construção")
+        self.ocultar_em_construcao.setChecked(preferencias.ocultar_em_construcao)
+        self.ocultar_em_construcao.setToolTip("Desmarcado, eles aparecem em cinza, com a dica «em construção».")
+        f.addRow(self.ocultar_em_construcao)
         nota = QLabel("Cada projeto guarda as próprias unidades (Projeto › Propriedades). Outros idiomas e o "
                       "tema escuro entram depois.")
         nota.setWordWrap(True)
@@ -238,7 +242,8 @@ class JanelaConfiguracoes(QDialog):
                             self.pasta_recuperacao.text().strip(), self.vista_escura.isChecked(),
                             self.salvamento.isChecked(), int(self.intervalo_salvamento.currentData()),
                             int(self.versoes.currentData()), self.ia_ao_abrir.isChecked(),
-                            str(self.ia_nivel.currentData()), int(self.processos_global.currentData()))
+                            str(self.ia_nivel.currentData()), int(self.processos_global.currentData()),
+                            ocultar_em_construcao=self.ocultar_em_construcao.isChecked())
 
     def atalhos(self) -> dict[str, str]:
         return {c.id: _normalizar(self.tabela_atalhos.item(r, 2).text()) for r, c in enumerate(self.comandos)}

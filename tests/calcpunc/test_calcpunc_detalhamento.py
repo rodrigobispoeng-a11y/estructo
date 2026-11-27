@@ -911,7 +911,8 @@ def test_desenho_titulo_no_alto():
                   and i.texto == "ARMADURA DE PUNÇÃO – P1")
     escala = next(i for i in des.itens if isinstance(i, dt.Texto) and i.texto == "ESCALA 1:50")
     assert titulo.camada == escala.camada == dt.TEXTOS
-    assert titulo.altura == pytest.approx(1.6 * des.altura_texto) and des.altura_texto == 10.0
+    # título de 4 mm em todo detalhe de armadura (Eng. Rodrigo, 27/11/2026), texto de 2 mm: 2 × altura do texto
+    assert titulo.altura == pytest.approx(2.0 * des.altura_texto) and des.altura_texto == 10.0
     assert titulo.y > escala.y
     outros = [dt.extensao(i, des.altura_texto)[3] for i in des.itens
               if i is not titulo and i is not escala]

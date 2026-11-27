@@ -50,10 +50,12 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            "tarja_nao_liberado", "camada_nao_liberado"}
 # pedido de 25/11/2026: nomenclatura das folhas, numa janela própria (Documentação › Folhas)
 NOMENCLATURA = {"nomes_folhas", "formatos_folhas"}
+# G.10 (26/11/2026): o estilo das perspectivas, também numa janela própria (Documentação › Folhas)
+PERSPECTIVAS = {"estilo_perspectiva"}
 
 
 def test_todos_os_itens_do_doc05():
-    assert {f.name for f in fields(CriteriosPranchas)} == PEDIDOS | NOMENCLATURA
+    assert {f.name for f in fields(CriteriosPranchas)} == PEDIDOS | NOMENCLATURA | PERSPECTIVAS
     assert {c for _, chaves in GRUPOS for c in chaves} == PEDIDOS      # cada um tem campo na janela
     assert ORDENACOES == ("Manter a sequência numérica", "Otimizar a área útil")
 

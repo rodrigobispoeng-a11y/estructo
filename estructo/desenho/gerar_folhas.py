@@ -22,7 +22,9 @@ CATEGORIAS = (                                  # (chave, rótulo); as armaduras
     (FORMAS, "Fôrmas"), ("fundacoes", "Armaduras de fundações"), ("pilares", "Armaduras de pilares"),
     ("vigas", "Armaduras de vigas"), ("lajes", "Armaduras de lajes"), ("escadas", "Armaduras de escadas"),
     ("contencoes", "Armaduras de contenções"),
+    ("perspectivas", "Perspectivas da estrutura"),     # G.10 (26/11/2026): as quatro quinas do edifício em 3D
 )
+PERSPECTIVAS = "perspectivas"
 ROTULOS = dict(CATEGORIAS)
 
 
@@ -78,8 +80,14 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                 edificio.folhas.append(f)
                 novas.append(f)
                 r.resumo.append(f"Fôrmas — {p.nome}: folha {f.titulo}")
+        if PERSPECTIVAS in categorias and not any(f.conteudo == "Perspectivas" for f in edificio.folhas):
+            folha, difs = _folha_de_perspectivas(edificio, escritorio, criterios)
+            edificio.folhas.append(folha)
+            novas.append(folha)
+            criados += difs
+            r.resumo.append(f"Perspectivas da estrutura: folha {folha.titulo}")
         for categoria, _rotulo in CATEGORIAS:
-            if categoria == FORMAS or categoria not in categorias:
+            if categoria in (FORMAS, PERSPECTIVAS) or categoria not in categorias:
                 continue
             conteudo = CONTEUDO_DA_PASTA[categoria]
             for pav, docs in _livres(edificio, categoria, escolhidos).items():
@@ -113,3 +121,80 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                                alterados=tuple(e for d in criados for e in d.alterados),
                                apagados=tuple(e for d in criados for e in d.apagados))
     return r
+
+
+def _folha_de_perspectivas(edificio, escritorio: bool, criterios=None):
+    """A folha «Perspectivas» (G.10): o documento das quatro quinas na faixa à esquerda do carimbo, encostado no alto
+    à esquerda, e a NOTA logo acima do carimbo. Devolve (folha, diferenças já aplicadas)."""
+    from estructo import perspectiva as pv
+    from estructo.desenho import folha as fl
+    from estructo.desenho import perspectivas_folha as pf
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import emissao as em
+    from estructo.modelo.pranchas import CriteriosPranchas
+    c = criterios or CriteriosPranchas()
+    conteudo = "Perspectivas"
+    folha = em.Folha(em.titulo_sugerido(conteudo, "", edificio.folhas, escritorio, "", criterios), conteudo,
+                     em.formatos_preferidos(conteudo, criterios)[0], "")
+    p = fl.papel_da_folha(folha, c)
+    a = c.afastamento_moldura
+    x0, y0, x1, y1 = p.faixas_livres[1]                # a faixa à esquerda do carimbo, sem as áreas reservadas
+    for k, r in (p.reservas or {}).items():
+        if k == "notas" or r[0] >= x1 or r[2] <= x0:
+            x1 = min(x1, r[0]) if k == "notas" and r[0] < x1 and r[3] > y0 else x1
+            continue
+        if r[1] <= y0 + 1e-6:                            # corte e detalhes típicos: no pé
+            y0 = max(y0, r[3])
+    areas = [(x0, y0, x1, y1)]
+    # a outra opção: a largura toda da moldura, acima do carimbo e da NOTA (a que der figuras maiores fica)
+    notas = (p.reservas or {}).get("notas")
+    _larg_n, alt_n = pf.tamanho_da_nota_mm()
+    base = (notas[3] if notas is not None else p.carimbo[3]) + (0.0 if notas is not None else alt_n + 2 * a)
+    if base < p.moldura[3] - 4 * a:
+        areas.append((p.moldura[0], max(base, y0), p.moldura[2], p.moldura[3]))
+    estilo = pv.EstiloPerspectiva.de_dict(getattr(c, "estilo_perspectiva", None) or None)
+    opcoes = []
+    for area in areas:
+        try:
+            opcoes.append((pf.documento(edificio, area[2] - area[0] - 2 * a, area[3] - area[1] - 2 * a, estilo),
+                           area))
+        except ValueError:
+            continue
+    if not opcoes:
+        raise ValueError("a folha não comporta as perspectivas")
+    doc, esquerda = min(opcoes, key=lambda o: o[0].escala)
+    nota = pf.documento_da_nota()
+    difs = []
+    edificio.folhas.append(folha)                      # a vista precisa da folha (tirada de novo por quem chama)
+    try:
+        for d in (doc, nota):
+            dif = fl.documento_no_projeto(edificio, d)
+            cm.aplicar(edificio, dif)
+            difs.append(dif)
+        cx = dd_caixa(doc)
+        k = 1000.0 / doc.escala
+        topo = cx[3] + pf.ALTURA_TITULO_MM / 2 * doc.escala / 1000.0       # o título passa meia altura do ponto
+        pos = (esquerda[0] + a + cx[0] * k, esquerda[3] - a - (topo - cx[1]) * k)
+        dif = fl.inserir_vista(edificio, folha.id, doc.id, posicao=pos, criterios=c)
+        cm.aplicar(edificio, dif)
+        difs.append(dif)
+        cn = dd_caixa(nota)
+        kn = 1000.0 / nota.escala
+        amm = (cn[3] - cn[1]) * kn
+        larg_n, _alt = pf.tamanho_da_nota_mm()
+        # o x 0 da nota (início das linhas) na borda esquerda do carimbo; a caixa vai do centro da linha mais curta
+        area = (p.reservas or {}).get("notas") or (p.carimbo[0], p.carimbo[3], p.carimbo[2], p.moldura[3])
+        pos_n = (area[0] + a / 2 + cn[0] * kn, min(area[1] + a, p.moldura[3] - a - amm))
+        if larg_n <= area[2] - area[0] - a / 2:
+            dif = fl.inserir_vista(edificio, folha.id, nota.id, posicao=pos_n, criterios=c)
+            cm.aplicar(edificio, dif)
+            difs.append(dif)
+    finally:
+        edificio.folhas.remove(folha)
+    return folha, difs
+
+
+def dd_caixa(doc):
+    from estructo.desenho import documento as dd
+    from estructo.desenho import folha as fl
+    return dd.caixa(fl.na_folha(doc)) or (0.0, 0.0, 0.0, 0.0)

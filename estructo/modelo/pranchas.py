@@ -180,6 +180,10 @@ class CriteriosPranchas:
     camada_nao_liberado: str = "NAOLIBERADO"
     nomes_folhas: dict = field(default_factory=dict)
     formatos_folhas: dict = field(default_factory=dict)
+    # G.10 (26/11/2026 23h22 Cuiabá): o estilo das perspectivas da folha «Perspectivas» (`estructo.perspectiva.
+    # EstiloPerspectiva` em dicionário: Esquemático ou Realista, cores por grupo, sol, sombras, oclusão, textura,
+    # resolução); vazio = o Esquemático da prancha 001 do escritório
+    estilo_perspectiva: dict = field(default_factory=dict)
 
 
 def _numero(v) -> bool:
@@ -223,6 +227,14 @@ def validar_criterios_pranchas(c: CriteriosPranchas) -> list[tuple[str, str]]:
             erros.append(("modelo_codigo", "modelo do código usa campo desconhecido (use {disciplina}, {fase}, {pavimento}, "
                                            "{numero}, {total} e {formato})."))
     erros += _erros_nomenclatura(c)
+    if not isinstance(c.estilo_perspectiva, dict):
+        erros.append(("estilo_perspectiva", "o estilo das perspectivas é uma tabela."))
+    elif c.estilo_perspectiva:
+        from estructo.perspectiva import EstiloPerspectiva
+        try:
+            erros += [("estilo_perspectiva", m) for m in EstiloPerspectiva.de_dict(c.estilo_perspectiva).validar()]
+        except (TypeError, ValueError) as erro:
+            erros.append(("estilo_perspectiva", f"estilo das perspectivas inválido ({erro})."))
     if not erros and c.largura_campo_pecas > c.largura_selo:
         erros.append(("largura_campo_pecas", "o campo \"Peças detalhadas\" não cabe na largura do selo."))
     if not erros and c.caderno and FORMATOS_FOLHA.index(c.formato_caderno) <= FORMATOS_FOLHA.index(c.formato):

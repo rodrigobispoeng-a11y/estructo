@@ -292,7 +292,7 @@ class VistaFolha(VistaDesenho2D):
         item = None
         try:
             from estructo_ui.folha.desenho_vista import grupo_do_documento
-            item = grupo_do_documento(doc, self.criterios)
+            item = grupo_do_documento(doc, self.criterios, edificio=self.edificio)
         except Exception:  # noqa: BLE001 (a folha continua de pé com o desenho simples)
             item = None
         if item is not None:

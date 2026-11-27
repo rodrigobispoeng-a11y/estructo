@@ -1957,9 +1957,12 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   Feito em 27/11/2026: 15 testes em `tests/test_vi2b_pilares_extremidade_canto.py`, cálculo independente de N-M-1/r e
   de oblíqua em qualquer retângulo, cadeia completa pela norma atual, 3 fichas novas (15.8.3.3.3, 15.8.3.3.4, 15.8.4);
   D-661. O Anexo 1 do Carvalho e Pinheiro é punção (fica para a frente de lajes)
-- [ ] VI.2c Pilares, 3ª parte: IBRACON (falta o livro); Carvalho e Pinheiro 5.10 (extremidade, ábaco de oblíqua fora do
-  escaneado: só as excentricidades); seções L/U/vazadas (Araújo, Tabelas 5.4.3 e 5.4.4, posições das barras sem cota);
-  fronteiras da 15.8.4 (Nsg → Ne) e do N-M-1/r
+- [x] VI.2c Pilares, 3ª parte: Carvalho e Pinheiro 5.10; seções L/U/vazadas (Araújo, Tabelas 5.4.2 a 5.4.4);
+  fronteiras da 15.8.4 (Nsg → Ne) e do N-M-1/r. Feito em 27/11/2026: 31 testes em
+  `tests/test_vi2c_pilares_secoes_compostas.py`, cálculo independente por células em união de retângulos (I, caixão,
+  L, U), propriedades da L e da U à mão, relações metamórficas (simetria da L, vazado = cheio − miolo); recusa da
+  fluência com Nsg colado em Ne (antes `OverflowError`); D-662
+- [ ] VI.2d Pilares, 4ª parte: IBRACON, *Comentários e exemplos* (falta o livro), com fonte A para L e U; CT-D6 (TQS)
 - [ ] VI.3 Reforço com fonte A das verificações apoiadas só em apostila (vigas: flexão, cortante, torção; sapatas;
   lajes), sem apagar nem alterar os testes existentes
 - [ ] VI.4 Propriedades gerais da análise: equilíbrio, simetria da rigidez, invariância, superposição, determinismo,

@@ -497,8 +497,9 @@ def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float) -> None:
         linha.setCosmetic(True)               # o traço não engrossa com o zoom
         fina = QPen(QColor(CORES.texto_secundario), 0.8)
         fina.setCosmetic(True)
-        tracejada = QPen(fina)
-        tracejada.setStyle(Qt.PenStyle.DashLine)
+        tracejada = QPen(fina)               # pontilhada, como a linha de estilo «ponto» do TQS (26/11/2026 23h18)
+        tracejada.setWidthF(1.0)
+        tracejada.setDashPattern([1.0, 3.0])
         p.setFont(titulo)
         p.setPen(linha)
         p.drawText(QRectF(0, MARGEM - 2, largura, ALTURA_TITULO), Qt.AlignmentFlag.AlignHCenter,
@@ -568,7 +569,7 @@ def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float) -> None:
             p.drawLine(QPointF(x(X_COTA), g.niveis[0].y), QPointF(x(X_COTA), g.niveis[-1].y))
         livres: list[float] = []
         for nv in sorted(g.niveis, key=lambda n: n.y):
-            # linha de referência do nível tracejada, como no corte do TQS (26/11/2026 23h14)
+            # linha de referência do nível pontilhada, como no corte do TQS (26/11/2026 23h14 e 23h18)
             p.setPen(tracejada)
             p.drawLine(QPointF(x(X_NIVEIS[0]), nv.y), QPointF(x(X_NIVEIS[1]), nv.y))
             p.setPen(fina)
@@ -644,7 +645,7 @@ class _PintorDxf:
 
     def setPen(self, caneta) -> None:  # noqa: N802
         self.camada = "CORTE-COTAS" if isinstance(caneta, QPen) and caneta.widthF() < 1.0 else "CORTE-ESTRUTURA"
-        self.tracejada = isinstance(caneta, QPen) and caneta.style() == Qt.PenStyle.DashLine
+        self.tracejada = isinstance(caneta, QPen) and caneta.style() == Qt.PenStyle.CustomDashLine
 
     def setBrush(self, _pincel) -> None:  # noqa: N802
         pass
@@ -668,7 +669,7 @@ class _PintorDxf:
     def drawLine(self, a: QPointF, b: QPointF) -> None:  # noqa: N802
         atributos = {"layer": self.camada}
         if getattr(self, "tracejada", False):
-            atributos.update(linetype="DASHED", ltscale=0.02)
+            atributos.update(linetype="DOT", ltscale=0.02)
         self.msp.add_line(self._m(a), self._m(b), dxfattribs=atributos)
 
     def drawRect(self, r: QRectF) -> None:  # noqa: N802

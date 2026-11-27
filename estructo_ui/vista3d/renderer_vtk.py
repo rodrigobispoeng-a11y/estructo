@@ -14,12 +14,12 @@ import numpy as np
 import vtkmodules.vtkRenderingOpenGL2  # noqa: F401  (fábrica do OpenGL: antes de criar qualquer janela)
 
 from estructo.cena3d import ESMAECIDO, NORMAL, OCULTO, OPACIDADE_TRANSPARENTE, Camera, Corte, planos_do_corte
-from estructo.estilo3d import EstiloVisualizacao
+from estructo.estilo3d import CORES_EXTRA, CORES_TIPO, EstiloVisualizacao
 from estructo.geometria.secao_corte import base_do_plano, secoes_da_malha
 from estructo_ui.vista3d import hachura
 from estructo_ui.vista3d.malha import malha_de_prismas
 
-COR_FUNDO = (0.914, 0.929, 0.945)
+COR_FUNDO = (0.933, 0.933, 0.933)          # 27/11/2026: #EEEEEE, o fundo padrão do Trimble Connect
 COR_FUNDO_ESCURO = (0.11, 0.13, 0.14)
 # faces empurradas para trás (fator, unidades) em vez de linhas puxadas para a frente: a aresta que está na face
 # visível ganha dela, e a que está atrás de uma laje fina não atravessa (pedido de 10/11/2026: sem arestas ocultas)
@@ -29,6 +29,14 @@ COR_SELECAO = (0.184, 0.498, 0.847)
 COR_ARESTA = (0.40, 0.40, 0.43)        # 10/11/2026: arestas suaves, cinza médio (antes quase pretas)
 COR_ARESTA_ESMAECIDA = (0.55, 0.57, 0.60)
 LARGURA_ARESTA = 1.0
+# aparência do Trimble Connect (medida nas capturas do mesmo edifício, 27/11/2026): ambiente forte, brilho largo da luz
+# da câmera, aresta = cor da face escurecida
+AMBIENTE_TRIMBLE = 0.74
+ESPECULAR_TRIMBLE = 0.22
+POTENCIA_TRIMBLE = 8.0
+FATOR_ARESTA_TRIMBLE = 0.50
+COR_CONCRETO_TRIMBLE = (0.765, 0.765, 0.745)  # cinza do IFC (0,75/0,75/0,73) ajustado à captura (topo 144/145/140)
+TINTA_SELECAO = (1.08, 1.04, 0.88)      # seleção do Trimble: a cor do elemento puxada para areia
 LARGURA_ARESTA_SELECAO = 3.0
 OPACIDADE_ESMAECIDA = 0.25
 LARGURA_CONTORNO_CORTE = 2.0
@@ -41,6 +49,12 @@ CLAREAR_PRESELECAO = 0.55
 COR_PRESELECAO = (1.0, 0.93, 0.55)
 COR_ARESTA_PRESELECAO = (1.0, 1.0, 0.85)
 LARGURA_ARESTA_PRESELECAO = 2.5
+# seleção no estilo do Trimble Connect (G.2, thread «Visualizador 3D», 27/11/2026; cores amostradas das capturas do
+# Trimble Connect do Eng. Rodrigo): face do elemento num tom de areia e o contorno da silhueta em amarelo-ouro,
+# desenhado por cima de tudo (aparece através dos elementos da frente)
+COR_SELECAO_FACE = (0.93, 0.83, 0.52)
+COR_SELECAO_CONTORNO = (0.992, 0.796, 0.078)
+LARGURA_SELECAO_CONTORNO = 3.0
 
 
 @dataclass
@@ -52,6 +66,7 @@ class Lote:
     sujo: bool = True
     elementos: list[str] = field(default_factory=list)   # elemento_id por índice de prisma (para a seleção, I.4)
     celulas: object = None                   # índice do prisma por triângulo (numpy), para a escolha por ID
+    cor_aresta: tuple | None = None          # a das arestas montadas (estilo do Trimble: da cor do lote)
 
 
 def _poly(pontos: np.ndarray, celulas: np.ndarray, tipo: str):
@@ -131,6 +146,40 @@ class RendererVTK:
         self._selecao_suja = False
         self._seletor = None
         self.realista = False                    # frente «Detalhe de armadura em 3D»: aço com brilho e luz de estúdio
+        # regra do Eng. Rodrigo (27/11/2026): o estilo do Trimble Connect é o padrão de TODA vista 3D
+        self.aparencia_trimble = False           # material e arestas medidos no Trimble Connect (ligada no fim)
+        self.selecao_contorno = True             # G.2: seleção como no Trimble Connect (face areia, silhueta ouro)
+        self.ren_sobre = None                    # G.2: camada por cima da cena (silhueta da seleção)
+        self._contorno_selecao = None
+        self.definir_aparencia_trimble(True)
+
+    # --- aparência do Trimble Connect (thread «Visualizador 3D», 27/11/2026) ---------------------------------------
+    def _material_trimble(self, pr) -> None:
+        """Medido nas capturas do mesmo edifício no Trimble Connect (cor IFC conhecida, mediana por orientação de face):
+        o tom quase não depende da direção da face (topo 0,70 × cor, laterais 0,71–0,73 × cor, mais ~0,035 constante) e
+        só a face de frente para a câmera clareia (~1,05 × cor): luz ambiente forte e um brilho largo da luz da câmera,
+        sem difusa direcional."""
+        pr.SetAmbient(AMBIENTE_TRIMBLE)
+        pr.SetDiffuse(0.0)
+        pr.SetSpecular(ESPECULAR_TRIMBLE)
+        pr.SetSpecularPower(POTENCIA_TRIMBLE)
+        pr.SetSpecularColor(1.0, 1.0, 1.0)
+
+    def definir_aparencia_trimble(self, ligada: bool = True) -> None:
+        """Material e arestas medidos no Trimble Connect, sem oclusão de ambiente (no Trimble ela quase não aparece)."""
+        from vtkmodules.vtkRenderingCore import vtkLight
+        self.aparencia_trimble = ligada
+        self.ren.RemoveAllLights()
+        luz = vtkLight()
+        luz.SetLightTypeToHeadlight()        # o brilho segue a direção de onde se olha
+        self.ren.AddLight(luz)
+        if ligada and self.ssao:
+            self.ren.UseSSAOOff()
+        elif not ligada and self.ssao:
+            self.ren.UseSSAOOn()
+        for lote in self.lotes.values():
+            lote.sujo = True
+        self._selecao_suja = True
 
     # --- visualização realista (pedido do Eng. Rodrigo, 23/11/2026: «iluminação realista e preciso») ---------------
     TIPOS_METAL = ("Ferro", "ancoragem")
@@ -301,6 +350,8 @@ class RendererVTK:
         for lote in self._todos_os_lotes():
             self._aplicar_corte(lote)
         self._corte_sujo = True
+        if self.selecao_contorno:
+            self._selecao_suja = True             # a silhueta da seleção também é cortada
 
     def definir_estilo(self, estilo: EstiloVisualizacao) -> None:
         """Estilo do projeto (I.6c/I.6d): cor e opacidade por tipo e a seção cortada. Só os lotes do tipo cuja cor
@@ -500,7 +551,7 @@ class RendererVTK:
                 self._tirar(lote)
                 del self.lotes[chave]
             else:
-                self._montar(lote, self.estilo.cor(chave[1]))
+                self._montar(lote, self._cor_do_tipo(chave[1]))
                 self._aplicar_estado(lote)
             refeitos += 1
         if self._transparente_sujo:
@@ -579,6 +630,16 @@ class RendererVTK:
         proprio = getattr(p, "opacidade", 1.0)
         return proprio if proprio < 1.0 and p.elemento_id not in self.transparentes else OPACIDADE_TRANSPARENTE
 
+    def _cor_do_tipo(self, tipo: str):
+        """Cor do lote: a do estilo; no estilo do Trimble, as cores-padrão de pilar, viga e laje viram um concreto só
+        (o Trimble pinta o IFC com uma cor; a laje mais clara deixava o topo 10 % acima da captura). Cor escolhida pelo
+        usuário no estilo continua valendo."""
+        cor = self.estilo.cor(tipo)
+        padrao = CORES_TIPO.get(tipo, None if tipo in CORES_EXTRA else CORES_TIPO["Viga"])
+        if self.aparencia_trimble and padrao is not None and tuple(cor) == tuple(padrao):
+            return COR_CONCRETO_TRIMBLE
+        return cor
+
     def _montar(self, lote: Lote, cor, largura: float = LARGURA_ARESTA, cor_aresta=COR_ARESTA,
                 prismas: list | None = None) -> None:
         from vtkmodules.util.numpy_support import numpy_to_vtk
@@ -628,6 +689,10 @@ class RendererVTK:
         pr.SetDiffuse(0.75)
         pr.SetSpecular(0.0)
         pr.SetInterpolationToFlat()
+        if self.aparencia_trimble:
+            self._material_trimble(pr)
+            if cor_aresta is COR_ARESTA:
+                cor_aresta = tuple(c * FATOR_ARESTA_TRIMBLE for c in cor)
         if self.realista:
             self._acabamento(lote, solido, poly, ms)
         ml = vtkPolyDataMapper()
@@ -644,6 +709,7 @@ class RendererVTK:
         self.ren.AddActor(solido)
         self.ren.AddActor(linhas)
         lote.solido, lote.linhas, lote.sujo = solido, linhas, False
+        lote.cor_aresta = cor_aresta              # o estado do pavimento volta a ela (não à COR_ARESTA fixa)
         self._aplicar_corte(lote)
 
     def _montar_selecao(self) -> None:
@@ -653,18 +719,86 @@ class RendererVTK:
         sel.prismas = {p.id: p for lote in self.lotes.values() for p in lote.prismas.values()
                        if p.elemento_id in self.selecao and p.elemento_id not in self.escondidos
                        and self.estados.get(p.pavimento_id, NORMAL) != OCULTO}
-        cor = self.cor_selecao or COR_SELECAO
-        self._montar(sel, cor, LARGURA_ARESTA_SELECAO, tuple(c * 0.45 for c in cor),
+        cor = self.cor_selecao or (COR_SELECAO_FACE if self.selecao_contorno else COR_SELECAO)
+        largura = LARGURA_ARESTA if self.selecao_contorno else LARGURA_ARESTA_SELECAO
+        self._montar(sel, cor, largura, tuple(c * 0.45 for c in cor),
                      list(sel.prismas.values()))
+        self._montar_contorno_selecao()
         if sel.solido is None:
             return
         sel.solido.PickableOff()       # só realce: o clique vai ao lote do pavimento (o esmaecido não conta, D-27)
+        if self.selecao_contorno and self.cor_selecao is None:
+            self._tingir_selecao(sel)
         if self.cor_selecao is not None:
             sel.solido.GetProperty().SetAmbient(0.8)      # a cor de seleção própria acesa, quase sem sombra
         for ator in (sel.solido, sel.linhas):
             m = ator.GetMapper()
             m.SetRelativeCoincidentTopologyPolygonOffsetParameters(-2.0, -4.0)
             m.SetRelativeCoincidentTopologyLineOffsetParameters(-2.0, -6.0)
+
+    def _tingir_selecao(self, sel: Lote) -> None:
+        """Trimble Connect: a seleção não troca a cor do elemento, tinge para areia (medido: × 1,08 / 1,04 / 0,88); o
+        elemento pintado de vermelho continua vermelho, com o contorno ouro."""
+        from vtkmodules.util.numpy_support import numpy_to_vtk
+        poly = sel.solido.GetMapper().GetInput()
+        prismas = list(sel.prismas.values())
+        if poly is None or not prismas or sel.celulas is None:
+            return
+        base = np.array([self.cores.get(p.elemento_id, getattr(p, "cor", None) or self._cor_do_tipo(p.tipo))
+                         for p in prismas], dtype=np.float64)
+        tabela = np.clip(base * np.array(TINTA_SELECAO), 0.0, 1.0)
+        rgb = numpy_to_vtk(np.ascontiguousarray(np.round(tabela[sel.celulas] * 255).astype(np.uint8)), deep=True)
+        rgb.SetName("cor")
+        poly.GetCellData().SetScalars(rgb)
+        m = sel.solido.GetMapper()
+        m.ScalarVisibilityOn()
+        m.SetScalarModeToUseCellData()
+        m.SetColorModeToDirectScalars()
+
+    def camada_de_cima(self):
+        """Renderer da camada 1, com a câmera da cena: o que vai nele fica por cima de tudo (sem profundidade)."""
+        if self.ren_sobre is None and self.janela is not None:
+            from vtkmodules.vtkRenderingCore import vtkRenderer
+            ren = vtkRenderer()
+            ren.SetLayer(1)
+            ren.InteractiveOff()
+            ren.SetActiveCamera(self.ren.GetActiveCamera())
+            self.janela.SetNumberOfLayers(max(2, self.janela.GetNumberOfLayers()))
+            self.janela.AddRenderer(ren)
+            self.ren_sobre = ren
+        return self.ren_sobre
+
+    def _montar_contorno_selecao(self) -> None:
+        """G.2: silhueta da seleção (muda com a câmera) em amarelo-ouro, na camada de cima: aparece através dos
+        elementos da frente, como no Trimble Connect. Só com `selecao_contorno`."""
+        if self._contorno_selecao is not None and self.ren_sobre is not None:
+            self.ren_sobre.RemoveActor(self._contorno_selecao)
+        self._contorno_selecao = None
+        sel = self.lote_selecao
+        if not self.selecao_contorno or sel.solido is None or self.camada_de_cima() is None:
+            return
+        from vtkmodules.vtkFiltersHybrid import vtkPolyDataSilhouette
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+        silhueta = vtkPolyDataSilhouette()
+        silhueta.SetInputData(sel.solido.GetMapper().GetInput())
+        silhueta.SetCamera(self.ren.GetActiveCamera())
+        silhueta.SetEnableFeatureAngle(0)          # só a silhueta e as bordas, sem as arestas de dentro
+        silhueta.BorderEdgesOn()
+        m = vtkPolyDataMapper()
+        m.SetInputConnection(silhueta.GetOutputPort())
+        m.ScalarVisibilityOff()
+        for plano in self._planos:
+            m.AddClippingPlane(plano)
+        ator = vtkActor()
+        ator.SetMapper(m)
+        ator.PickableOff()
+        pr = ator.GetProperty()
+        pr.LightingOff()
+        pr.SetColor(*COR_SELECAO_CONTORNO)
+        pr.SetLineWidth(LARGURA_SELECAO_CONTORNO)
+        pr.RenderLinesAsTubesOff()
+        self.ren_sobre.AddActor(ator)
+        self._contorno_selecao = ator
 
     def _montar_transparente(self) -> None:
         """Elementos transparentes dos pavimentos normais, num lote só (no esmaecido ficam no lote do pavimento)."""
@@ -693,7 +827,8 @@ class RendererVTK:
         # D-27: o esmaecido é contexto, o clique passa por ele; os tipos sem escolha também
         lote.solido.SetPickable(not esmaecido and lote.chave[1] not in self.tipos_sem_escolha)
         lote.solido.GetProperty().SetOpacity(OPACIDADE_ESMAECIDA if esmaecido else self.estilo.opacidade(lote.chave[1]))
-        lote.linhas.GetProperty().SetColor(*(COR_ARESTA_ESMAECIDA if esmaecido else COR_ARESTA))
+        lote.linhas.GetProperty().SetColor(*(COR_ARESTA_ESMAECIDA if esmaecido
+                                             else lote.cor_aresta or COR_ARESTA))
 
     def _aplicar_corte(self, lote: Lote) -> None:
         for ator in (lote.solido, lote.linhas):

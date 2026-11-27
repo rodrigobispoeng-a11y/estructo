@@ -109,6 +109,8 @@ class Vista3D(QWidget):
     elementoSobCursor = Signal(str)          # pré-seleção (27/11/2026): elemento sob o mouse ("" = nada)
     abrirEmJanela = Signal()                 # I.6: pedir a vista 3D em janela própria (VIS-05)
     pedirEstilos = Signal(object)            # I.6d: abrir Estilos de visualização para esta vista (VIS-07)
+    selecaoMudou = Signal(object)            # G.2: seleção mostrada nesta vista (frozenset de IDs) mudou
+    visibilidadeMudou = Signal()             # G.2: ocultar, isolar, mostrar tudo, cor ou transparência mudou
     # barra flutuante (pedido de 10/11/2026 04h54): comandos de edição do modelo pedidos à janela pelo ID do ribbon
     comandoModelo = Signal(str)
     # N.2b: sólido de volumetria pedido por cliques no 3D: tipo do sólido e os pontos (m, absolutos)
@@ -533,9 +535,9 @@ class Vista3D(QWidget):
     def expandir_barra(self, expandir: bool) -> None:
         """J.24: mostra (ou esconde) as funções rápidas. Ao expandir, os botões dos grupos ficam onde estavam (o que
         está sob o mouse não foge) e a barra cresce para a direita; só recua se passar da borda da vista."""
-        if expandir == self.barra_expandida():
-            return
         barra = self.barra_flutuante
+        if barra is None or expandir == self.barra_expandida():
+            return
         x0 = barra.x()
         self.extras_flutuantes.setVisible(expandir)
         if expandir:
@@ -551,6 +553,8 @@ class Vista3D(QWidget):
         from PySide6.QtGui import QCursor
         from PySide6.QtWidgets import QApplication
         barra = self.barra_flutuante
+        if barra is None:
+            return
         sob_o_mouse = barra.rect().contains(barra.mapFromGlobal(QCursor.pos()))
         if QApplication.activePopupWidget() is not None or sob_o_mouse:   # lista aberta ou mouse de volta: espera
             self._tempo_recolher.start()
@@ -599,6 +603,7 @@ class Vista3D(QWidget):
         self._posicionar_barra_flutuante()
 
     # --- interação -----------------------------------------------------------------------------
+    modo_esquerdo = "rotacionar"            # janela tipo Trimble: «rotacionar» (Ctrl+U) ou «panorama» (Ctrl+I)
     rotacao_livre = False                   # K.5: trackball livre em vez da órbita com Z vertical
     preselecao_ligada = False               # 27/11/2026: brilho no elemento sob o mouse (janela «Ferros em 3D»)
     ATRASO_PRESELECAO_MS = 35               # a escolha pelo buffer de IDs redesenha a cena: no máximo ~30 por segundo
@@ -670,13 +675,17 @@ class Vista3D(QWidget):
         estilo.AddObserver("RightButtonReleaseEvent", lambda _o, _e: (estilo.EndPan(), self._camera_mudou()))
         def esquerdo_aperta(_obj, _evento):
             self._apertou_em = interator.GetEventPosition()
-            if interator.GetControlKey() or interator.GetShiftKey():
+            if self.modo_esquerdo == "panorama" and not (interator.GetControlKey() or interator.GetShiftKey()):
+                estilo.StartPan()                   # Trimble: modo Panorama (Ctrl+I) arrasta com o esquerdo
+            elif interator.GetControlKey() or interator.GetShiftKey():
                 estilo.StartRotate()                # Ctrl (somar à seleção) e Shift: órbita, nunca o giro que rola
             else:
                 estilo.OnLeftButtonDown()
 
         def esquerdo_solta(_obj, _evento):
-            if estilo.GetState() == 1 and (interator.GetControlKey() or interator.GetShiftKey()):
+            if estilo.GetState() == 2:              # VTKIS_PAN (modo Panorama)
+                estilo.EndPan()
+            elif estilo.GetState() == 1 and (interator.GetControlKey() or interator.GetShiftKey()):
                 estilo.EndRotate()
             else:
                 estilo.OnLeftButtonUp()
@@ -770,6 +779,7 @@ class Vista3D(QWidget):
         self._pedida = frozenset(ids)
         sel = self.cena.selecionar(self._pedida)
         self.desenhar()
+        self.selecaoMudou.emit(sel)
         return sel
 
     # Ocultar e isolar são desta vista (D-27): a seleção do projeto (árvore, inspector, outras vistas) não muda; esta
@@ -778,16 +788,19 @@ class Vista3D(QWidget):
         if self.cena.selecao:
             self.cena.ocultar(self.cena.selecao)
             self.desenhar()
+            self._avisar_mudancas()
 
     def isolar_selecao(self) -> None:
         if self.cena.selecao:
             self.cena.isolar(self.cena.selecao)
             self.desenhar()
+            self._avisar_mudancas()
 
     def mostrar_tudo(self) -> None:
         self.cena.mostrar_tudo()
         self.cena.selecionar(self._pedida | self.cena.selecao)    # o pedido na árvore enquanto oculto aparece
         self.desenhar()
+        self._avisar_mudancas()
 
     def alternar_transparencia(self) -> None:
         """Seleção toda transparente: volta ao normal; senão, fica toda transparente."""
@@ -795,6 +808,12 @@ class Vista3D(QWidget):
         if sel:
             self.cena.definir_transparencia(sel, not sel <= self.cena.transparentes)
             self.desenhar()
+            self._avisar_mudancas()
+
+    def _avisar_mudancas(self) -> None:
+        """G.2: visibilidade, cor ou transparência mudou; a seleção pode ter perdido os ocultos."""
+        self.visibilidadeMudou.emit()
+        self.selecaoMudou.emit(self.cena.selecao)
 
     # --- cor por elemento (I.6, VIS-05) ---------------------------------------------------------
     def definir_cor_selecao(self, cor) -> None:
@@ -802,10 +821,12 @@ class Vista3D(QWidget):
         if self.cena.selecao:
             self.cena.definir_cor(self.cena.selecao, cor)
             self.desenhar()
+            self._avisar_mudancas()
 
     def limpar_cores(self) -> None:
         self.cena.definir_cor(list(self.cena.cores), None)
         self.desenhar()
+        self._avisar_mudancas()
 
     def escolher_cor(self) -> None:
         from PySide6.QtWidgets import QColorDialog

@@ -381,6 +381,12 @@ class Cena3D:
         self._avisar_visibilidade()
         return self.escondidos()
 
+    def mostrar(self, ids: Iterable[str]) -> frozenset[str]:
+        """G.2: tira estes elementos do ocultar (o olho do painel Modelos); o isolamento não muda."""
+        self.ocultos = self.ocultos - frozenset(ids)
+        self._avisar_visibilidade()
+        return self.escondidos()
+
     def isolar(self, ids: Iterable[str]) -> frozenset[str]:
         """Mostra só estes elementos (os ocultos continuam ocultos); lista vazia não isola nada."""
         ids = frozenset(i for i in ids if i in self.por_elemento)

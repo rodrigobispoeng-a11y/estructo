@@ -1182,6 +1182,32 @@ def criar(nome: str):
         caixa.abas.setCurrentIndex(1)
         janela.hide()
         return caixa
+    if nome.startswith("vista3d_trimble"):       # VIS-T1: janela no layout do Trimble Connect, edifício-modelo
+        import os as _os
+        from estructo.modelo import arquivo
+        from estructo_ui.vista3d.janela import JanelaVista3D
+        origem = _os.environ.get("ESTRUCTO_EDIFICIO") or "exemplos/Edificio-exemplo-3D" + arquivo.EXTENSAO
+        projeto = arquivo.abrir(origem)
+        janela = JanelaVista3D(projeto.edificios[0])
+        janela.resize(1568, 698)
+        v = janela.vista
+        janela.vista_padrao(None)
+        caso = nome.removeprefix("vista3d_trimble").lstrip("_")
+        if caso == "selecao":
+            pilar = projeto.edificios[0].pilares[len(projeto.edificios[0].pilares) // 2]
+            v.selecionar([pilar.id])
+        elif caso == "frontal":
+            janela.vista_padrao((0, -1, 0))
+        elif caso == "corte":                    # seção cheia (pedido de 27/11: sólida, não casca como no Trimble)
+            c = v.cena.caixa()
+            v.ajustar_caixa_corte(((c[0] + c[3]) / 2, c[1] + 0.35 * (c[4] - c[1]), c[2] - 0.5),
+                                  (c[3] + 0.5, c[4] + 0.5, c[2] + 0.62 * (c[5] - c[2])))
+            cam = v.renderer.ren.GetActiveCamera()
+            cam.SetFocalPoint((c[0] + c[3]) / 2, c[1] + 0.6 * (c[4] - c[1]), c[2] + 0.45 * (c[5] - c[2]))
+            cam.Dolly(2.6)
+            v.renderer.ren.ResetCameraClippingRange()
+        v.desenhar()
+        return janela
     if nome == "vista3d_cor":                    # I.6: janela própria com pilares em cor e lajes transparentes
         janela = criar("vista3d")
         e = janela.projeto.edificios[0]

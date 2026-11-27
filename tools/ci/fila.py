@@ -80,6 +80,15 @@ class Api:
     def atras_da_main(self, sha_main: str, sha: str) -> int:
         return int(self._req("GET", f"/compare/{sha_main}...{sha}")["behind_by"])
 
+    def tem_arquivo(self, ref: str, caminho: str) -> bool:
+        try:
+            self._req("GET", f"/contents/{caminho}?ref={ref}")
+            return True
+        except ErroApi as e:
+            if e.status == 404:
+                return False
+            raise
+
     def rodadas(self, head_sha: str | None = None, status: str | None = None) -> list[dict]:
         q = ["per_page=100"]
         if head_sha:
@@ -193,7 +202,13 @@ def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | 
                 fila = [p for p in fila if p["number"] != numero]
                 main = api.sha_main()
 
-    # 2) só um PR por vez na vez da fila
+    # 2) antes de a fila estar na main (CI do próprio PR que a cria), não mexe nos outros ramos: trazer para eles uma
+    #    main sem a fila não deixaria disparar o CI da vez
+    if not api.tem_arquivo(main, "tools/ci/fila.py"):
+        log("a main ainda não tem a fila; só o PR deste job pode ser mesclado")
+        return log
+
+    # 3) só um PR por vez na vez da fila
     if rodada_da_fila_em_curso(api, rodada_atual):
         log("já há um PR na vez da fila; espera")
         return log

@@ -43,6 +43,11 @@ class ApiFalsa:
         self.em_curso, self.conflito = list(em_curso), set(conflito)
         self.acoes = []
 
+    main_tem_fila = True
+
+    def tem_arquivo(self, ref, caminho):
+        return self.main_tem_fila
+
     def sha_main(self):
         return self.main
 
@@ -233,3 +238,12 @@ def test_ramo_que_recusa_o_disparo_nao_trava_a_fila():
     api.recusar_disparo = ("ramo-10",)
     _avancar(api)
     assert api.acoes == [("disparar", "ramo-11", {"escopo": "pr", "pr": "11"})]
+
+
+def test_antes_de_a_fila_chegar_a_main_so_o_pr_do_job_pode_mesclar():
+    api = ApiFalsa([_pr(10, "s10"), _pr(11, "s11")], atras={"s11": 1}, rodadas={"s11": [_rodada(1, "success")]})
+    api.main_tem_fila = False
+    _avancar(api)
+    assert api.acoes == []
+    _avancar(api, verde=(11, "s11"))
+    assert api.acoes == []  # 11 está atrás da main: não mescla e nada é trazido para o ramo

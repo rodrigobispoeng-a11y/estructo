@@ -645,7 +645,8 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA) -> dd
             novos = d.croqui(peca, faixa=faixa, quantidade=q, grupos=k, arredondado=arred, altura_gaiola=altura_g)
             c = f.caixa(novos)
             b2._mover(novos, meio - peca.trechos[1] / 200.0, baixo - c[3])
-            baixo = f.caixa(novos)[1] - b2.CHAMADA_T * t - vao
+            # Eng. Rodrigo, 27/11/2026: o U de baixo (pernas para cima) colava na chamada do croqui de cima; três vãos
+            baixo = f.caixa(novos)[1] - b2.CHAMADA_T * t - 3 * vao
 
     # «PLANTA», escala e título como o de 2 estacas
     topo_planta = max(fx[0][1] for fx in d.faixa.values() if abs(fx[0][1] - fx[1][1]) < 1e-9) \

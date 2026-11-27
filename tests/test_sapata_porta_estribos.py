@@ -38,7 +38,9 @@ def test_porta_estribos_nos_cantos_de_cima():
 def test_sem_porta_estribos_com_superior_de_calculo_ou_no_modo_sapatacalc():
     d = _dados(malhas={"inferior_x": sp.Malha(10.0, 8, 0.15), "inferior_y": sp.Malha(10.0, 8, 0.15),
                        "superior_x": sp.Malha(10.0, 8, 0.15)})
-    assert [p.chave for p in sp.detalhar(d).posicoes if p.face == "superior"] == ["superior_x"]
+    sup = [p for p in sp.detalhar(d).posicoes if p.face == "superior"]
+    # Eng. Rodrigo (27/11/2026): com a superior de cálculo só em x, o topo em y recebe a construtiva (não o porta-estribos)
+    assert [p.chave for p in sup] == ["superior_x", "superior_y"] and "D-427" not in sup[1].origem
     assert not [p for p in sp.detalhar(_dados(), compativel_sapatacalc=True).posicoes if p.face == "superior"]
 
 

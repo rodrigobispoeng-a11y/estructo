@@ -226,6 +226,8 @@ class Bloco:
     fyk: float = 500.0                          # MPa
     cobrimento: float = 0.05                    # m (NBR 6118, 7.4; o valor vem dos critérios do edifício)
     gama: float = GAMA_CONCRETO_ARMADO          # kN/m³
+    # Q.5e: edição da treliça do B3 (`edicao_trelica.EdicaoBarra`, na ordem); vazio = a treliça automática
+    edicao_trelica: tuple = ()
 
     def __post_init__(self):
         if self.altura <= 0:
@@ -290,4 +292,9 @@ def bloco_de_dict(d: dict) -> Bloco:
     est = tuple(Estaca(**{**e, "secao": pts(e["secao"]) if e.get("secao") else None}) for e in d["estacas"])
     pil = tuple(PilarNoBloco(p["id"], p["x"], p["y"], pts(p["poligono"]), p.get("rotacao", 0.0)) for p in d["pilares"])
     resto = {k: v for k, v in d.items() if k not in ("id", "contorno", "altura", "estacas", "pilares", "nome")}
+    if resto.get("edicao_trelica"):
+        from estructo.fundacoes.blocos.edicao_trelica import EdicaoBarra
+        resto["edicao_trelica"] = tuple(EdicaoBarra.de_dict(e) for e in resto["edicao_trelica"])
+    else:
+        resto.pop("edicao_trelica", None)
     return Bloco(d["id"], pts(d["contorno"]), d["altura"], est, pil, **resto)

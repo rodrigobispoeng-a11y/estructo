@@ -751,7 +751,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     return doc
 
 
-def documentos(projeto, edificio, grelhas=None) -> tuple[list, list[str]]:
+def documentos(projeto, edificio, grelhas=None, pavimentos=None) -> tuple[list, list[str]]:
     """As plantas positiva e negativa de cada pavimento com lajes maciças processadas. `grelhas`: {id do pavimento:
     grelha resolvida} do processamento global; a que falta é resolvida aqui e guardada no dicionário."""
     from estructo import criterios as cr
@@ -760,7 +760,7 @@ def documentos(projeto, edificio, grelhas=None) -> tuple[list, list[str]]:
     docs, avisos = [], []
     crit = getattr(projeto, "criterios", ()) or ()
     for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
-        if not pav.lajes:
+        if not pav.lajes or (pavimentos is not None and pav.id not in pavimentos):   # `pavimentos`: só essas (refazer)
             continue
         try:
             proc = grelhas.get(pav.id) if grelhas is not None else None

@@ -580,7 +580,11 @@ def montar(bloco: Bloco, carga: Carregamento, reacoes: ResultadoReacoes, beta: f
         barras += [Barra(k, j, "tirante") for j in range(n_sup, n_princ)]
         barras += [Barra(k, k2, "tirante") for k2, _ in arr[a + 1:]]
     barras += [Barra(k, j, "suspensao") for k, j in susp] + [Barra(i, k, "arranque") for k, i in arr]
-    return ModeloBT(tuple(nos), tuple(barras), dl, beta * d, tuple(avisos))
+    modelo = ModeloBT(tuple(nos), tuple(barras), dl, beta * d, tuple(avisos))
+    if bloco.edicao_trelica:                                   # Q.5e: barras ligadas, desligadas e acrescentadas
+        from estructo.fundacoes.blocos import edicao_trelica
+        modelo = edicao_trelica.aplicar(modelo, bloco.edicao_trelica)
+    return modelo
 
 
 def braco_interno(est, w) -> float:

@@ -42,7 +42,7 @@ def test_mover_e_girar_mantem_o_declarado():
 def test_vertice_movido_zera_o_declarado_e_some_o_aviso():
     doc = _doc()
     o = _ferro_declarado(doc)
-    k = len(fdz.pontos_do_grip(o.ferro)) - 1
+    k = len(o.ferro.pontos) - 1          # o último vértice (depois dele vem o grip do meio, 26/11/2026)
     px, py = fdz.pontos_do_grip(o.ferro)[k]
     cd.aplicar(doc, cd.mover_vertice(doc, o.id, k, (px, py + 0.30)))     # 30 cm a mais (ou a menos) no eixo
     f = next(x for x in doc.objetos if x.id == o.id).ferro

@@ -672,6 +672,9 @@ class BlocoEstacas:
     igualado: str = ""
     # T.5N3b: armação lida do desenho do bloco do TQS (`tqs.armadura_blocos`); vazio = a calculada pelo Estructo
     armadura_tqs: dict[str, Any] = field(default_factory=dict)
+    # Q.5e: edição da treliça do B3, na ordem ({"acao", "de", "para", "tipo"}, `blocos.edicao_trelica`); só os comandos
+    # `editar_trelica_bloco` e `limpar_edicao_trelica` mexem; vazio = treliça automática
+    edicao_trelica: list[dict[str, str]] = field(default_factory=list)
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 

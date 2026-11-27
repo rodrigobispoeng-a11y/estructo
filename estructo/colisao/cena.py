@@ -41,9 +41,12 @@ COR_BARRA = (0.70, 0.22, 0.16)       # aço: ocre avermelhado
 # frente «Detalhe de armadura em 3D» (23/11/2026): visualização realista, a cor do vergalhão (cinza-aço com um tom de
 # carepa), ou colorida por bitola com legenda (pedido do Eng. Rodrigo)
 COR_ACO = (0.43, 0.42, 0.41)
-CORES_BITOLA = {4.2: (0.62, 0.62, 0.62), 5.0: (0.58, 0.36, 0.80), 6.3: (0.15, 0.40, 0.90), 8.0: (0.05, 0.75, 0.85),
-                10.0: (0.15, 0.65, 0.25), 12.5: (0.98, 0.85, 0.10), 16.0: (0.98, 0.50, 0.05), 20.0: (0.88, 0.15, 0.15),
-                25.0: (0.85, 0.20, 0.60), 32.0: (0.50, 0.30, 0.15), 40.0: (0.20, 0.20, 0.20)}
+# 27/11/2026 (Eng. Rodrigo: «cores mais vibrantes e um contraste maior ao ver as barras coloridas»): cores saturadas e
+# matizes alternados, de modo que bitolas vizinhas nunca fiquem em tons próximos (azul ao lado de amarelo, verde ao lado
+# de vermelho); sem cinza nem marrom apagados
+CORES_BITOLA = {4.2: (1.00, 0.20, 0.65), 5.0: (0.62, 0.20, 1.00), 6.3: (0.00, 0.42, 1.00), 8.0: (1.00, 0.84, 0.00),
+                10.0: (0.05, 0.90, 0.25), 12.5: (1.00, 0.08, 0.08), 16.0: (0.00, 0.88, 1.00), 20.0: (1.00, 0.48, 0.00),
+                25.0: (1.00, 0.00, 0.85), 32.0: (0.55, 1.00, 0.00), 40.0: (0.85, 0.55, 0.20)}
 
 
 def cor_da_bitola(phi: float) -> tuple:

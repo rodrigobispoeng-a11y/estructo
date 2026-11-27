@@ -3,7 +3,7 @@ name: validacao-longa
 # VI.1 (plano de validação independente, camadas C6 e C1): rodada longa dos testes de propriedade (Hypothesis, perfil
 # «longa», 20 000 exemplos por propriedade, semente fixa) e relatório de cobertura normativa. Fora do CI do PR: roda à
 # noite no Predator e quando pedida à mão (Actions → validacao-longa → Run workflow, com outra semente se quiser).
-# Horário: 02h de Cuiabá (06h UTC), quando o Predator está livre das frentes (D-663). Contraexemplo achado vira teste
+# Horário: 02h de Cuiabá (06h UTC), quando o Predator está livre das frentes (D-659). Contraexemplo achado vira teste
 # fixo com o caso mínimo (plano, C6).
 on:
   schedule:

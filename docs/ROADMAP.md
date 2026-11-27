@@ -1348,7 +1348,8 @@ Dúvidas D-200 a D-219.
   redistribuição entre os quartos do pilar (limite inferior), só depois da rodada de testes
 - [ ] Q.5k3 Incluir no roteiro CT-D de blocos os dois casos do estudo da D-247 (4 estacas com pilar 20 × 80 e Mx;
   5 estacas com My), com h = 0,60 e 0,80 m, para comparar com o TQS V26
-- [ ] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio
+- [x] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio (`editar_trelica_bloco`,
+  `limpar_edicao_trelica`; edição guardada no bloco e aplicada em toda combinação); a tela de edição fica para o Q.8b
 - [x] Q.5f Verificação dos nós (CCC, CCT, CTT), ângulos e ancoragem dos tirantes, arranques e suspensões (D-240);
   aba "Nós e ancoragem" no visualizador
 - [ ] Q.5g B4 integração de tensões do sólido e B5 otimização topológica, para comparar e visualizar
@@ -1917,6 +1918,29 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   (pavimentos e elementos lançados no Modelador Estrutural), pela ponte Python com o TQS do Eng. Rodrigo. Primeiro passo
   ao retomar: estudo de viabilidade (onde está a ponte, o que ela faz, quais elementos e pavimentos dá para criar).
   Gravar na pasta do TQS só com liberação explícita do Eng. Rodrigo (CLAUDE.md)
+- [ ] T.12 Ponte de RESULTADOS com o TQS (pedido do Eng. Rodrigo em 26/11/2026: «facilitar as análises dos resultados»):
+  ler as listagens de resultados do TQS e comparar com o Estructo por elemento, com as tolerâncias v1 e o quadro das
+  hipóteses dos dois programas (o TQS é referência de comparação, não gabarito). A ponte Python do escritório
+  (`TQSW\EXEC\_ponte_v22`, pacote `TQS` 3.0.23) não lê resultados: eles vêm das listagens em texto
+  - [ ] T.12a Vigas: VGESFS (envoltória Mk/Vk em 13 pontos por vão, reações) e RELGER (As, estribos, hipóteses);
+    «TQS › Comparar resultados» com valores, envoltórias sobrepostas, hipóteses e CSV (fecha também o V.1c2 na parte
+    de leitura)
+  - [ ] T.12b Comparar também só as ações verticais (grelha do TQS por caso), para separar o efeito do pórtico e do vento
+    - [x] T.12b1 (27/11) Ler o `VIGAS\PRJ-nnnn.TEV`: origem (pórtico/grelha), combinações da envoltória, vento, GAMAZ e
+      Nk por vão; hipóteses «Modelo» e «Ações» marcadas iguais/diferentes; aviso na planta quando o TQS inclui vento.
+      Conclusão: o TQS não grava em texto os esforços por caso nas vigas (VGESFS = TEV = envoltória do pórtico com vento;
+      os resultados da grelha por caso estão só em binário, FOR*M.RSX/GRX).
+    - [ ] T.12b2 Rodar no TQS uma CÓPIA do Mod-Padrão com as vigas recebendo os esforços da grelha (só verticais) e
+      comparar com ela (o TEV de grelha é reconhecido sozinho); depende do Eng. Rodrigo processar a cópia
+  - [x] T.12c (27/11) Pilares: `PILAR\SELEC.LST` (armadura e estribo escolhidos), `PILAR\LISPIL.LST` (bitolas que
+    passam, ASnec, λ, esforço que selecionou a armadura, critérios do lance) e `ESPACIAL\CARPIL.LST` (caso 1 do pórtico,
+    só verticais, N no topo e no pé por piso); comparação lance a lance de baixo para cima (D-590) com o N das verticais
+    do Estructo (pórtico guardado no processamento); escolha Vigas / Pilares na janela «Comparar resultados»; D-655
+  - [x] T.12d (27/11) Fundações, blocos sobre estacas: `FUNDAC\BLOCO.LST` (casos Dim/Rmin/TEst, geometria, FEq/Fmx/Fmn,
+    armaduras, avisos) e `ESPACIAL\PORLID.TXT` (FZ máx e mín da envoltória que o TQS passa às fundações, pelo
+    cabeçalho); geometria (item 1) e Nk máx/mín no bloco × combinações características do Estructo (item 5); estaca
+    mais solicitada e armaduras informativas (Blévot × treliça); opção «Fundações» na janela. Sapatas ficam para
+    quando houver um edifício do TQS com sapatas
 
 ## Fase F — Padrão de desenho de armação (preparação do G10A/G11A)
 Especificação em `docs/desenho/PADRAO-DESENHO-ARMACAO.md` (05/11/2026). Sem código de desenho antes do ADR do motor vetorial 2D; esta fase prepara dados e testes.
@@ -1966,7 +1990,7 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
 - [x] VI.1 Infraestrutura: gerador pairwise determinístico com restrições, Hypothesis com semente fixa, rodada longa
   no Predator fora do CI do PR, relatório de cobertura normativa (itens citados × fichas × fronteiras). Feito em
   27/11/2026: `tools/validacao/` (pairwise.py, cobertura_normativa.py, rodada_longa.cmd), workflow `validacao-longa`,
-  perfis do Hypothesis em `tests/conftest.py`, propriedades-piloto dos empuxos, levantamento de fontes (D-663)
+  perfis do Hypothesis em `tests/conftest.py`, propriedades-piloto dos empuxos, levantamento de fontes (D-659)
 - [x] VI.2 Pilares: fichas C1 e fronteiras (e1,mín, λ1, α_b, ρ), exemplos A de flexo-compressão normal e oblíqua
   (Araújo v. 3, Carvalho e Pinheiro v. 2, IBRACON), propriedades da envoltória. Feito em 27/11/2026: 13 fichas em
   `matriz-normativa/NBR-6118.md`, 19 testes de fronteira, 40 casos dos dois livros com cálculo independente, 7

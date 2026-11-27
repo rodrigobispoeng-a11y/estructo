@@ -77,6 +77,7 @@ class CortinaEstacas:
     sobrecarga: float | None = None
     nivel_agua: float | None = None     # m, cota do NA do lado contido
     nivel_agua_escavado: float | None = None   # m, cota do NA do lado escavado; None = sem água na escavação
+    sondagem: str | None = None         # P.6h6 (D-683): id da sondagem das camadas; None = a mais próxima da linha
     nivel_topo: NivelVinculado | None = None
     nivel_escavacao: NivelVinculado | None = None
     revisao: int = 0
@@ -266,6 +267,8 @@ def validar_cortina(c: CortinaEstacas, base: str) -> list:
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: {campo} deve ser positivo (ou o do edifício)."))
     if c.nivel_agua_escavado is not None and not _finito(c.nivel_agua_escavado):
         p.append(Problema(ERRO, f"{base}.nivel_agua_escavado", f"{nome}: cota do NA da escavação inválida."))
+    if c.sondagem is not None and not (isinstance(c.sondagem, str) and c.sondagem):
+        p.append(Problema(ERRO, f"{base}.sondagem", f"{nome}: sondagem inválida (o id do furo, ou vazio = a mais próxima)."))
     p.extend(Problema(ERRO, caminho, f"{nome}: {msg[:-1]} (ou vazio = o do edifício).")
              for caminho, msg in erros_faixas(sobreposicao_empuxo(c), base))
     return p

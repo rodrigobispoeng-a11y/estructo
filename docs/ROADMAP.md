@@ -906,7 +906,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
 - [x] P.6h5 Cortina secante (D-600: a fatia 1 recusava): primária e secundária (D e Dp) pelo motor do app, igual ao
   MuroCalc em 2 casos (`tests/test_cortina_p6h5.py`); detalhe só das secundárias (armadas), primárias sem armadura no
   corte típico; típicos com «SECANTES»
-- [ ] P.6h6 Cortina com as camadas da sondagem (D-600: hoje solo homogêneo do empuxo efetivo)
+- [x] P.6h6 Cortina com as camadas da sondagem (D-600 hipótese 3; D-683: correlações do NSPT do MuroCalc, argila
+  com o empuxo da cortina, furo mais próximo ou escolhido, NA da cortina senão o do furo)
 - [ ] P.6h7 Cortina integrada ao pórtico (D-600: hoje calculada isolada com aviso) e travada pelas lajes dos subsolos
 - [ ] P.6h8 Cortina atirantada (linhas de tirantes do app)
 - [ ] P.6i (pedido do coordenador de 13/11/2026 16h48, vindo da frente de Blocos: a «Sapata associada» do botão

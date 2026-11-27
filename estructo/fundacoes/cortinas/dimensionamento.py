@@ -19,7 +19,8 @@ Convenções do app usadas aqui (`motor/project.py`): `base_level` = cota do fun
 Hipóteses desta fatia (D-600, as mais conservadoras onde havia escolha, marcadas no resultado):
 - cortina em balanço, espaçada ou justaposta; a secante recusa (próxima fatia);
 - cortina integrada ao pórtico calculada isolada, em balanço, com aviso (a integração é outra fatia);
-- solo homogêneo, o do empuxo efetivo (sem as camadas da sondagem nesta fatia);
+- solo: as camadas da sondagem do modelo (P.6h6, `cortinas.sondagem`, D-683), com as correlações do NSPT do app; sem
+  sondagem no modelo, o solo homogêneo do empuxo efetivo;
 - «Escavada» = escavada sem fluido (γc = 3,1 da NBR 6122:2022, Tabela 4, o maior entre as escavadas);
 - critérios da cortina: os do app (D-138 e D-155 dele, aprovados pelo Eng. Rodrigo no MuroCalc), com os principais na
   Central de critérios (categoria Muros, grupo «Cortinas de estacas»);
@@ -135,6 +136,8 @@ def projeto_da_cortina(edificio, cortina, projeto=None) -> dict:
     H = float(cortina.altura_escavacao)
     topo = mc.cota_do_topo(cortina, pav.cota)
     fundo = topo - H
+    solo = solo_da_cortina(edificio, cortina, projeto)
+    na_contido = (None if ef.nivel_agua is None else float(ef.nivel_agua)) if solo is None else solo.na_contido
     crit_app = mp.new_criteria_cortina()
     for chave, app in CRITERIOS.items():
         if app is None:
@@ -164,15 +167,33 @@ def projeto_da_cortina(edificio, cortina, projeto=None) -> dict:
                  D=float(cortina.diametro),
                  D_primaria=(None if cortina.tipologia != "Secante" or cortina.diametro_primaria is None
                              else float(cortina.diametro_primaria)), s=float(cortina.espacamento), H=H,
-                 na_contido=None if ef.nivel_agua is None else float(ef.nivel_agua),
+                 na_contido=na_contido,
                  na_escavado=None if cortina.nivel_agua_escavado is None else float(cortina.nivel_agua_escavado),
                  provisoria=bool(_criterio(projeto, edificio, cortina, "cortinas_provisoria")))
+        if solo is not None:                 # P.6h6: o perfil do furo (item 8.53d do app; `_aplicar_solos_perfil`)
+            c["solos"], c["perfil"] = copy.deepcopy(solo.solos), copy.deepcopy(solo.perfil)
         c["viga"].update(b=float(cortina.largura_viga), h=float(cortina.altura_viga))
         c["armadura"].update(cobrimento=_cobrimento(edificio, cortina), automatica=True)
         segmentos.append(s)
     p = dict(schema_version=mp.SCHEMA_VERSION, format=mp.FORMAT, name=nome, author="",
              alignment=dict(vertices=[dict(x=x, y=y) for x, y in pts], closed=False), segments=segmentos)
     return mp.validate(p)
+
+
+def solo_da_cortina(edificio, cortina, projeto=None):
+    """P.6h6: as camadas do furo da cortina (`cortinas.sondagem.SoloDaSondagem`) ou None sem sondagem no modelo."""
+    from estructo.fundacoes.cortinas.sondagem import solo_da_sondagem
+    from estructo.modelo import cortinas as mc
+    ef = mc.empuxo_efetivo(edificio, cortina, projeto)
+    return solo_da_sondagem(edificio, cortina, ef, mc.cota_do_topo(cortina, _pavimento(edificio, cortina).cota))
+
+
+def hipoteses_da_cortina(solo) -> tuple[str, ...]:
+    if solo is None:
+        return HIPOTESES
+    return (HIPOTESES[0], f"camadas do solo pelo furo {solo.furo}: γ por Godoy (1972), φ' = √(20·N) + 15° por Teixeira "
+                          "(1996) nas camadas drenadas; as demais com o solo do empuxo da cortina (D-683)",
+            HIPOTESES[2])
 
 
 # ------------------------------------------------------------------------------------------------- cálculo
@@ -202,17 +223,21 @@ def dimensionar_cortina(edificio, cortina, projeto=None) -> ResultadoCortina:
     if cortina.tipo_estaca == "Escavada":
         avisos.append(ESCAVADA)
     try:
+        solo = solo_da_cortina(edificio, cortina, projeto)
         p = projeto_da_cortina(edificio, cortina, projeto)
         p = maa.aplicar_automatica(p)
     except (ValueError, KeyError, ZeroDivisionError) as erro:
         return ResultadoCortina(avisos=tuple(avisos), erro=str(erro))
+    if solo is not None:
+        avisos.extend(solo.avisos)
+    hip = hipoteses_da_cortina(solo)
     trechos = []
     for i, seg in enumerate(p["segments"]):
         try:
             r = mvc.analisar_cortina(p, i)
             det = mdc.detalhar_trecho(p, i)
         except (ValueError, KeyError, ZeroDivisionError) as erro:
-            return ResultadoCortina(projeto_app=p, avisos=tuple(avisos), erro=f"{seg['name']}: {erro}")
+            return ResultadoCortina(projeto_app=p, avisos=tuple(avisos), erro=f"{seg['name']}: {erro}", hipoteses=hip)
         res = r["resumo"]
         a = seg["cortina"]["armadura"]
         falhas = tuple(mvc.falhas_armadura(r))
@@ -225,4 +250,4 @@ def dimensionar_cortina(edificio, cortina, projeto=None) -> ResultadoCortina:
                                            cobrimento=a["cobrimento"]),
             Md=res.get("Md"), Vd=res.get("Vd"), estado=_estado(r), falhas=falhas,
             avisos=tuple(_avisos_do_app(r)) + tuple(det.get("avisos") or ()), analise=r, detalhe=det))
-    return ResultadoCortina(tuple(trechos), projeto_app=p, avisos=tuple(avisos))
+    return ResultadoCortina(tuple(trechos), projeto_app=p, avisos=tuple(avisos), hipoteses=hip)

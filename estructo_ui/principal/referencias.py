@@ -158,6 +158,8 @@ class ReferenciasExternasMixin:
                 self.inspector.preencher(chave, cor.name().upper())
         elif acao == jel.ACAO_DADOS_SONDAGEM:                              # P.17f
             self.editar_dados_sondagem(objeto)
+        elif acao == jel.ACAO_SONDAGEM_CORTINA:                            # P.6h6 (D-683)
+            self.escolher_sondagem_cortina(objeto)
         elif acao == jel.ACAO_APOIOS_ESCADA:
             self.editar_apoios_escada(objeto)
         elif acao in ("recarregar_referencia", "trocar_referencia"):       # P.17g
@@ -211,6 +213,34 @@ class ReferenciasExternasMixin:
             self._aplicar_pelo_dominio([objeto], {"etapas": janela.etapas()})
             self._ao_clicar_no_3d(muro.id, False)            # o painel volta com o resumo novo
         self.janela_etapas_muro = None
+
+    def escolher_sondagem_cortina(self, objeto, escolha: str | None = None) -> None:
+        """P.6h6 (D-683): o furo das camadas do solo da cortina, entre as sondagens com camadas do edifício (com a
+        distância à linha); «A mais próxima da linha» limpa a escolha. Aplica pelo comando de domínio `alterar`.
+        `escolha` (o texto da lista) pula a pergunta, para os testes."""
+        from estructo.fundacoes.cortinas.sondagem import distancia_ao_eixo
+        c, e = objeto.obj, objeto.edificio
+        if e is None:
+            return
+        furos = sorted(((s, distancia_ao_eixo(s, c.pontos)) for p in e.pavimentos for s in p.sondagens if s.camadas),
+                       key=lambda sd: sd[1])
+        if not furos:
+            self.statusBar().showMessage("Não há sondagem com camadas no edifício: a cortina usa o solo homogêneo do "
+                                         "empuxo", 6000)
+            return
+        proxima = "A mais próxima da linha"
+        itens = [proxima] + [f"{s.nome} ({d:.2f} m da linha)".replace(".", ",") for s, d in furos]
+        if escolha is None:
+            from PySide6.QtWidgets import QInputDialog
+            atual = next((i + 1 for i, (s, _d) in enumerate(furos) if s.id == c.sondagem), 0)
+            escolha, ok = QInputDialog.getItem(self, "Sondagem da cortina", "Furo das camadas do solo:", itens, atual,
+                                               False)
+            if not ok:
+                return
+        novo = None if escolha == proxima else furos[itens.index(escolha) - 1][0].id
+        if novo != c.sondagem:
+            self._aplicar_pelo_dominio([objeto], {"sondagem": novo})
+            self._ao_clicar_no_3d(c.id, False)
 
     def editar_dados_sondagem(self, objeto) -> None:
         """P.17f: o boletim do furo (NSPT, camadas, NA); o OK aplica pelo comando de domínio `alterar`, uma ação só no

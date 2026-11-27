@@ -38,13 +38,20 @@ def estructo(d):
     """A cortina lançada no Estructo (largura da viga pela `largura_viga_inicial`, como no lançamento)."""
     ed = Edificio("Cortina", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação")])
     proj = Projeto(edificios=[ed])
-    k = dict(d); k["phi"] = math.radians(k["phi"])
+    k = dict(d); k["phi"] = math.radians(k["phi"]); k.pop("furo", None)
     gsat = k.pop("gama_sat", None)
     c = ct.CortinaEstacas(nome="CE1", id="CE1", pontos=k.pop("pontos", [(0.0, 0.0), (6.0, 0.0)]), integrado=False,
                           largura_viga=ct.largura_viga_inicial(k["diametro"], k.get("diametro_primaria")), **k)
     if gsat is not None:
         c.gama_sat = gsat
     ed.pavimentos[0].cortinas.append(c)
+    if d.get("furo"):                     # P.6h6: a sondagem lançada na planta
+        from estructo.modelo.sondagens import CamadaSolo, Sondagem
+        f = d["furo"]
+        ed.pavimentos[0].sondagens.append(Sondagem(
+            nome=f["name"], x=f["x"], y=f["y"], nspt=[(z, n) for z, n in f["nspt"]],
+            camadas=[CamadaSolo(a["top"], a["bottom"], a["description"], a["type"]) for a in f["layers"]],
+            nivel_agua=f["water_depth"], seco=f["dry"]))
     r = dc.dimensionar_cortina(ed, c, proj)
     assert r.erro is None, r.erro
     return r
@@ -74,6 +81,16 @@ def murocalc(d, r_est):
                  D=d["diametro"], D_primaria=d.get("diametro_primaria"),
                  s=d["espacamento"], H=H)
         c["viga"].update(b=round(max(d["diametro"], d.get("diametro_primaria") or 0.0) + 0.20, 9))
+        if d.get("furo"):                 # P.6h6: a importação do laudo do app (item 8.57, `sondagem_projeto`)
+            from murocalc import sondagem_projeto as SP
+            f = {a: d["furo"][a] for a in ("name", "nspt", "layers", "water_depth", "dry", "source")}
+            linhas, av = SP.propor(f, SP.camadas_iniciais(f), topo_em=0.0)
+            for lin in linhas:            # o engenheiro digita, nas argilas, os parâmetros do empuxo (D-683)
+                if lin["phi"] is None:
+                    lin.update(gamma=d["gama"], gamma_sat=d["gama_sat"], phi=d["phi"], c=d["coesao"], E=None)
+            s["soil"]["gamma_sat"] = d["gama_sat"]
+            z_na, _ = SP.na_proposto(f)
+            SP.aplicar(s, linhas, copy.deepcopy(linhas), f, z_na, 0.0)
         c["armadura"]["automatica"] = True
         segs.append(s)
     p["segments"] = segs
@@ -94,6 +111,15 @@ CASOS["C7 secante D60/Dp60 s0,45 H4 q10"] = dict(tipologia="Secante", diametro=0
     altura_escavacao=4.0, gama=18.0, phi=30.0, coesao=0.0, sobrecarga=10.0, metodo="Rankine")
 CASOS["C8 secante D60/Dp80 s0,60 H5"] = dict(tipologia="Secante", diametro=0.60, diametro_primaria=0.80,
     espacamento=0.60, altura_escavacao=5.0, gama=18.0, phi=30.0, coesao=0.0, sobrecarga=10.0, metodo="Rankine")
+
+CASOS["C9 justaposta D60 H4 q10 com a sondagem SP-01"] = dict(tipologia="Justaposta", diametro=0.60, espacamento=0.60,
+    altura_escavacao=4.0, gama=18.0, phi=30.0, coesao=0.0, sobrecarga=10.0, metodo="Rankine", gama_sat=20.0,
+    furo=dict(name="SP-01", x=3.0, y=2.0, source="",
+              nspt=[[1, 6], [2, 8], [3, 10], [4, 5], [5, 5], [6, 5]] + [[z, 20] for z in range(7, 21)],
+              layers=[dict(top=0.0, bottom=4.0, description="AREIA FINA", type="Areia"),
+                      dict(top=4.0, bottom=7.0, description="ARGILA MOLE", type="Argila"),
+                      dict(top=7.0, bottom=21.0, description="AREIA COMPACTA", type="Areia")],
+              water_depth=3.0, dry=False))
 
 CHAVES = ["n_estacas", "n_armadas", "s", "ficha", "comprimento", "Md", "Vd", "Mk", "Vk", "desloc_topo", "delta_topo", "z_pe"]
 

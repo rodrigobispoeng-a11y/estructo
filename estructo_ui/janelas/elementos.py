@@ -925,6 +925,14 @@ AJUDA_CORTINA = ("Cortina de estacas moldadas in loco com viga de coroamento (co
                  "Dp), com a secundária (armada, Ø D) e a primária (Ø Dp). Em cada trecho o espaçamento real é o "
                  "comprimento dividido pelo número de vãos, com estaca nas pontas. <b>H</b>: altura da escavação, do "
                  "topo do terreno contido ao fundo.")
+# P.6h6 (D-683): o furo das camadas do solo da cortina
+ACAO_SONDAGEM_CORTINA = "sondagem_cortina"
+BOTOES_SONDAGEM_CORTINA = ((ACAO_SONDAGEM_CORTINA, "", "Escolher a sondagem…"),)
+AJUDA_SONDAGEM_CORTINA = ("Camadas do solo pela sondagem SPT do modelo: γ por Godoy (1972) e φ' = √(20·N) + 15° por "
+                          "Teixeira (1996) nas areias e siltes arenosos; as argilas, os siltes argilosos e as camadas sem "
+                          "NSPT usam o γ, φ' e c' do empuxo da cortina. Sem escolha, vale o furo mais próximo da linha. "
+                          "O NA é o da cortina; sem ele, o do furo (furo sem NA e não seco: na superfície). Sem "
+                          "sondagem no modelo, o solo homogêneo do empuxo.")
 AJUDA_TIPOLOGIA_CORTINA = AJUDA_CORTINA + " Trocar a tipologia põe o espaçamento inicial dela (MuroCalc, D-112)."
 DESCRICAO_CORTINA = DescricaoObjeto("Cortina de estacas", "cortina_estacas", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
@@ -954,6 +962,8 @@ DESCRICAO_CORTINA = DescricaoObjeto("Cortina de estacas", "cortina_estacas", (
     Propriedade("metodo", "Método do empuxo", "Solo e empuxo", ESCOLHA,
                 opcoes=(("Do edifício", METODO_DO_EDIFICIO), ("Rankine", "Rankine"), ("Coulomb", "Coulomb")),
                 ajuda=AJUDA_EMPUXO_MURO),
+    Propriedade("sondagem_furo", "Sondagem (camadas do solo)", "Solo e empuxo", CALCULADO,
+                calcular=lambda o: o.get("sondagem_furo"), ajuda=AJUDA_SONDAGEM_CORTINA, botoes=BOTOES_SONDAGEM_CORTINA),
     _sobreposicao("gama", "γ (peso específico natural)", "peso_especifico", minimo_inclusivo=False),
     _sobreposicao("gama_sat", "γsat (peso específico saturado)", "peso_especifico", minimo_inclusivo=False),
     _sobreposicao("phi", "φ' (ângulo de atrito efetivo)", "angulo", casas=1, maximo=_ANGULO_MAXIMO),
@@ -963,7 +973,7 @@ DESCRICAO_CORTINA = DescricaoObjeto("Cortina de estacas", "cortina_estacas", (
     _sobreposicao("nivel_agua_escavado", "NA do lado escavado (cota)", "comprimento", casas=3, minimo=None),
     Propriedade("comprimento", "Comprimento", "Quantidades", CALCULADO, calcular=lambda o: o.get("comprimento")),
 ))
-CALCULADOS_CORTINA = ("estacas", "comprimento")
+CALCULADOS_CORTINA = ("estacas", "comprimento", "sondagem_furo")
 
 
 class AtributosCortina(_ComNiveis):
@@ -993,6 +1003,8 @@ class AtributosCortina(_ComNiveis):
         try:
             if chave == "comprimento":
                 return f"{cortinas_mod.comprimento(c):.2f} m".replace(".", ",")
+            if chave == "sondagem_furo":
+                return self._texto_sondagem()
             if chave == "estacas":
                 if cortinas_mod.validar_cortina(c, "cortina"):
                     return "—"
@@ -1008,6 +1020,18 @@ class AtributosCortina(_ComNiveis):
 
     def __getitem__(self, chave: str) -> Any:
         return self.get(chave)
+
+    def _texto_sondagem(self) -> str:
+        from estructo.fundacoes.cortinas.sondagem import furo_da_cortina
+        if self.edificio is None:
+            return "—"
+        try:
+            achado = furo_da_cortina(self.edificio, self.obj)
+        except ValueError:
+            return "Sondagem escolhida não existe mais"
+        if achado is None:
+            return "Nenhuma (solo homogêneo do empuxo)"
+        return f"{achado[0].nome} ({'escolhida' if self.obj.sondagem else 'a mais próxima'})"
 
     def campos_do_dominio(self, alteracoes: dict[str, Any]) -> dict[str, Any]:
         campos = self._niveis_para_o_dominio({k: v for k, v in alteracoes.items() if k not in CALCULADOS_CORTINA})

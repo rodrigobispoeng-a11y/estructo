@@ -21,6 +21,7 @@ Coordenadas em m: x ao longo da viga a partir da divisa, y transversal com a vig
 """
 from __future__ import annotations
 
+from estructo.desenho.titulos import TITULO_DETALHE_MM
 import copy
 import math
 from functools import wraps
@@ -808,8 +809,9 @@ def documento(d: av.AlavancaDados, d2: sp.SapataDados | None = None, escala: int
     y1 += 1.2 * t
     f.texto(N_CORTE, f"(ESCALA 1:{escala})", (planta[0], y1 + 1.5 * t), alinhar="esquerda")
     f.texto(N_TITULO, f"{d.p1.id}/{d.p2.id}", (planta[0], y1 + 3.3 * t), alinhar="esquerda")
-    f.texto(N_TITULO, f"VIGA ALAVANCA {d.nome.upper()} + SAPATA DE DIVISA", (planta[0], y1 + 5.1 * t),
-            altura_mm=TITULO_MM, alinhar="esquerda")
+    f.texto(N_TITULO, f"VIGA ALAVANCA {d.nome.upper()} + SAPATA DE DIVISA",
+            (planta[0], y1 + 5.1 * t + (TITULO_DETALHE_MM - TEXTO_MM) * f.mm),
+            altura_mm=TITULO_DETALHE_MM, alinhar="esquerda")    # título de 4 mm de todo detalhe (27/11/2026)
     doc.aplicacao = {"tipo": "alavanca", "dados": av.para_dict(d), "sapata2": sp.para_dict(d2) if d2 else None,
                      "magro": magro, "escala": escala_pedida, "formato": sd.FORMATO, "objetos": [o.id for o in doc.objetos]}
     return doc

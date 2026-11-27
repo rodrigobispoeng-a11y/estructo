@@ -20,6 +20,7 @@ Coordenadas em m. Corte: x na horizontal da seção (0 = eixo da estaca, solo co
 """
 from __future__ import annotations
 
+from estructo.desenho.titulos import TITULO_DETALHE_MM
 import math
 from types import SimpleNamespace
 
@@ -210,7 +211,6 @@ def documento_estacas(d: dict, nome: str) -> dd.DocumentoDesenho:
 # pedido do Eng. Rodrigo, 27/11/2026 00h12 (Cuiabá): «diminua um pouco esses títulos (mesmo tamanho de títulos de detalhes
 # de vigas e pilares)»: o título do detalhe de pilares (`pilar_detalhe.T_TITULO`, 4 mm); o complemento a 3 mm, o da seção
 # «80/75» no título das vigas (`viga_desenho.T_SECAO`)
-TITULO_DETALHE_MM = 4.0
 COMPLEMENTO_MM = 3.0
 ACIMA_TITULO_MM = 10.0            # do alto do desenho à base do título (a linha de baixo do título cabe no meio), mm
 ENTRE_VISTAS_MM = 20.0            # do corte típico ao detalhe das estacas, em mm de papel

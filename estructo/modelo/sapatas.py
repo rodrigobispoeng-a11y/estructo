@@ -7,6 +7,8 @@ e o desenho ficam para o P.6i3.
 """
 from __future__ import annotations
 
+import math
+
 from estructo.geometria import poligonos as pg
 from estructo.modelo.blocos import _finito, _positivo, para_local, para_planta, secao_do_pilar
 
@@ -29,6 +31,25 @@ def fundacao_do_pilar(pav, pilar_id: str):
         if isinstance(f.pilares, list) and pilar_id in f.pilares:
             return f
     return None
+
+
+def _validar_corrida(sapata, base, nome, contorno) -> list:
+    """Corrida sob parede: sem pilares, carga linear positiva e a parede (largura bw, centrada no y local) dentro da
+    base."""
+    from estructo.modelo import ERRO, Problema
+    p = []
+    if sapata.pilares:
+        p.append(Problema(ERRO, f"{base}.pilares", f"{nome}: a sapata corrida fica sob a parede, sem pilares."))
+    q = getattr(sapata, "carga_linear", None)
+    if not _positivo(q):
+        p.append(Problema(ERRO, f"{base}.carga_linear", f"{nome}: carga linear da parede (kN/m) deve ser positiva."))
+    bw = getattr(sapata, "largura_parede", None)
+    if not _positivo(bw):
+        p.append(Problema(ERRO, f"{base}.largura_parede", f"{nome}: largura da parede deve ser positiva."))
+    elif contorno is not None and (min(x for x, _ in contorno) > -bw / 2 + 1e-9
+                                   or max(x for x, _ in contorno) < bw / 2 - 1e-9):
+        p.append(Problema(ERRO, f"{base}.largura_parede", f"{nome}: a base é mais estreita que a parede."))
+    return p
 
 
 def validar_sapata(sapata, base: str, edificio=None, pavimento=None) -> list:
@@ -72,6 +93,8 @@ def validar_sapata(sapata, base: str, edificio=None, pavimento=None) -> list:
     df = getattr(sapata, "profundidade", None)
     if df is not None and not (_finito(df) and _positivo(sapata.altura) and df >= sapata.altura - 1e-9):
         p.append(Problema(ERRO, f"{base}.profundidade", f"{nome}: a cota de apoio Df deve ser no mínimo a altura (h1)."))
+    if sapata.tipo == "Corrida":
+        return p + _validar_corrida(sapata, base, nome, contorno if contorno_ok else None)
     pilares = sapata.pilares if isinstance(sapata.pilares, list) else None
     if pilares is None or not all(isinstance(i, str) for i in pilares):
         p.append(Problema(ERRO, f"{base}.pilares", f"{nome}: pilares inválidos."))
@@ -253,6 +276,8 @@ def sapata_sob_pilares(edificio, pavimento_id: str, ids_pilares, tipo: str = "Is
     from estructo.modelo.elementos import TIPOS_SAPATA, Sapata
     if tipo not in TIPOS_SAPATA:
         raise ValueError(f"tipo de sapata desconhecido ({tipo})")
+    if tipo == "Corrida":
+        raise ValueError("a sapata corrida vai sob a parede (Fundações › Sapata corrida), não sob pilares")
     ids = list(ids_pilares)
     if tipo == "Associada" and len(ids) < 2:
         raise ValueError("a sapata associada precisa de ao menos dois pilares")
@@ -280,6 +305,38 @@ def sapata_sob_pilares(edificio, pavimento_id: str, ids_pilares, tipo: str = "Is
         base = contorno_local(tipo, locais, aba, dimensoes, lado_divisa, com_divisa)
     sapata.contorno = [(float(u), float(v)) for u, v in base]
     return sapata
+
+
+def sapata_corrida(p0, p1, largura_parede: float, carga_linear: float, altura: float = 0.40, nome: str = "SC1",
+                   largura: float | None = None, tensao_admissivel: float | None = None,
+                   profundidade: float | None = None, gama_c: float = 25.0, gama_solo: float = 18.0):
+    """Sapata corrida sob parede (sapatas especiais, fatia 3, 27/11/2026): a parede do ponto `p0` ao `p1` (eixo, m, na
+    planta), com a origem no meio e o x local transversal (ângulo da parede − 90°), o y local ao longo da parede.
+    Largura B: a dada, ou a mínima pela pressão característica (`fundacoes.sapatas.corrida.largura_minima`, de 5 em
+    5 cm, nunca menor que a parede). Sapata reta (h0 = h1). ValueError com o motivo."""
+    from estructo.fundacoes.sapatas import corrida as cr
+    from estructo.modelo.elementos import Sapata
+    (x0, y0), (x1, y1) = p0, p1
+    comprimento = math.hypot(x1 - x0, y1 - y0)
+    if comprimento < 1e-6:
+        raise ValueError("a parede precisa de dois pontos distintos")
+    if not (_positivo(largura_parede) and _positivo(carga_linear) and _positivo(altura)):
+        raise ValueError("largura da parede, carga linear e altura devem ser positivas")
+    if largura is None:
+        if tensao_admissivel is None:
+            raise ValueError("sem a tensão admissível, informe a largura da corrida")
+        dados = cr.DadosCorrida(q=float(carga_linear), bw=float(largura_parede), h=float(altura),
+                                sigma_adm=float(tensao_admissivel),
+                                profundidade=float(profundidade if profundidade is not None else altura),
+                                gama_c=gama_c, gama_solo=gama_solo)
+        largura = max(cr.largura_minima(dados), float(largura_parede))
+    if largura < largura_parede - 1e-9:
+        raise ValueError("a corrida é mais estreita que a parede")
+    b, c = float(largura) / 2, comprimento / 2
+    return Sapata(nome=nome, tipo="Corrida", origem=((x0 + x1) / 2, (y0 + y1) / 2),
+                  angulo=math.atan2(y1 - y0, x1 - x0) - math.pi / 2, contorno=[(-b, -c), (b, -c), (b, c), (-b, c)],
+                  altura=float(altura), altura_borda=float(altura), pilares=[], tensao_admissivel=tensao_admissivel,
+                  profundidade=profundidade, carga_linear=float(carga_linear), largura_parede=float(largura_parede))
 
 
 def eixo_da_viga_alavanca(edificio, pav, va):

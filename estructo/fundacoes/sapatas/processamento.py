@@ -75,10 +75,34 @@ class AlavancaProcessada:
 
 
 @dataclass
+class CorridaProcessada:
+    """Sapata corrida sob parede (fatia 3 das sapatas especiais, 27/11/2026): `corrida.ResultadoCorrida` por metro,
+    com a carga linear da própria sapata (D-622); `erro` quando o cálculo não fecha."""
+    sapata_id: str
+    nome: str
+    pavimento_id: str
+    resultado: object = None
+    erro_calculo: str | None = None
+
+    @property
+    def erro(self) -> str | None:
+        if self.erro_calculo:
+            return self.erro_calculo
+        if self.resultado is not None and self.resultado.falhas:
+            return "; ".join(self.resultado.falhas)
+        return None
+
+    @property
+    def ok(self) -> bool:
+        return self.resultado is not None and self.erro is None
+
+
+@dataclass
 class ProcessamentoSapatas:
     sapatas: dict[str, SapataProcessada]
     avisos: list[str] = field(default_factory=list)
     alavancas: dict[str, AlavancaProcessada] = field(default_factory=dict)
+    corridas: dict[str, CorridaProcessada] = field(default_factory=dict)
 
     def ordenadas(self) -> list[SapataProcessada]:
         return sorted(self.sapatas.values(), key=lambda s: chave_natural(s.nome))
@@ -118,6 +142,33 @@ def combinacoes_das_sapatas(edificio, snap, resultados, combs) -> dict[str, list
     return saida
 
 
+def calcular_corrida(projeto, edificio, pavimento_id: str, sapata) -> CorridaProcessada:
+    """A corrida sob parede pelo cálculo por metro (`fundacoes.sapatas.corrida`): B da base lançada (lado no x
+    local), h1, a carga linear e a parede da sapata, σadm e Df dela (Df ausente = h, sem reaterro), fck e fyk dela ou
+    do edifício, γ dos critérios e o cobrimento em contato com o solo."""
+    from estructo.fundacoes.sapatas import calculo as sk
+    from estructo.fundacoes.sapatas import corrida as cr
+    from estructo.modelo.blocos import cobrimento_do_bloco
+    item = CorridaProcessada(sapata.id, sapata.nome, pavimento_id)
+    try:
+        if sapata.tensao_admissivel is None:
+            raise ValueError("sem a tensão admissível do solo")
+        xs = [x for x, _y in sapata.contorno]
+        gc, gr = gamas(projeto, edificio, sapata)
+        h = float(sapata.altura)
+        item.resultado = cr.calcular(cr.DadosCorrida(
+            q=float(sapata.carga_linear or 0.0), bw=float(sapata.largura_parede), h=h,
+            sigma_adm=float(sapata.tensao_admissivel),
+            profundidade=float(sapata.profundidade) if sapata.profundidade is not None else h,
+            fck=float(sapata.fck) if sapata.fck is not None else float(edificio.fck_fundacoes),
+            fyk=float(sapata.fyk) if sapata.fyk is not None else 500.0,
+            cobrimento=cobrimento_do_bloco(edificio, sapata), phi=float(sk.PHI_PADRAO), gama_c=gc, gama_solo=gr,
+            B=max(xs) - min(xs)))
+    except (ValueError, ZeroDivisionError) as erro:
+        item.erro_calculo = str(erro)
+    return item
+
+
 def processar(projeto, edificio, portico=None) -> ProcessamentoSapatas:
     """Dimensionamento › Sapatas › Dimensionar: o pórtico do edifício e o cálculo de todas as sapatas lançadas (as da
     viga alavanca ficam com a alavanca e não entram aqui)."""
@@ -131,12 +182,15 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoSapatas:
     from estructo.fundacoes.sapatas import motor_alavanca as ma
     from estructo.fundacoes.sapatas.sapatacalc import rules
     disponiveis = ferros.bitolas_disponiveis(projeto, edificio.norma)   # otimização, item 6
-    sapatas, alavancas_proc = {}, {}
+    sapatas, alavancas_proc, corridas = {}, {}, {}
     for pav in edificio.pavimentos:
         alavancas = list(getattr(pav, "vigas_alavanca", []) or [])
         em_alavanca = {i for va in alavancas for i in (va.sapata_divisa, va.equilibrio)}
         for s in getattr(pav, "sapatas", []) or []:
             if s.id in em_alavanca:
+                continue
+            if s.tipo == "Corrida":
+                corridas[s.id] = calcular_corrida(projeto, edificio, pav.id, s)
                 continue
             item = SapataProcessada(s.id, s.nome, pav.id, por_sapata.get(s.id, []))
             if item.combinacoes:
@@ -163,7 +217,7 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoSapatas:
                 item.dados_s2 = ma.armadura_sapata2(res, item.calculo["dados_s2"])
             except (ValueError, KeyError, StopIteration, ZeroDivisionError) as erro:
                 item.erro, item.dados, item.dados_s2 = str(erro), None, None
-    return ProcessamentoSapatas(sapatas, list(avisos), alavancas_proc)
+    return ProcessamentoSapatas(sapatas, list(avisos), alavancas_proc, corridas)
 
 
 # --- tabela de resultados (tela «Resultados de sapatas») -------------------------------------------------------------
@@ -182,10 +236,33 @@ def _malha(env, chave) -> str:
     return f"{m.n} ø{m.phi:g} c/{m.s * 100:.1f}".replace(".0", "").replace(".", ",")
 
 
-def linha(edificio, s: SapataProcessada) -> tuple:
-    """Uma linha da tabela: Nk em kN (número; a tela converte), o resto em texto."""
+def _linha_corrida(sap, s: CorridaProcessada) -> tuple:
+    """A corrida na tabela: «parede bw» no lugar dos pilares, q (kN/m) no lugar de Nk, a principal transversal em x
+    e a distribuição em y; sem punção."""
+    xs = [x for x, _y in sap.contorno]
+    ys = [y for _x, y in sap.contorno]
+    dim = f"{(max(xs) - min(xs)) * 100:g} × {(max(ys) - min(ys)) * 100:g} × {float(sap.altura) * 100:g}"
+    parede = f"parede {float(sap.largura_parede) * 100:g} cm"
+    r = s.resultado
+    if r is None:
+        return (s.nome, parede, dim, sap.carga_linear, "", "", "", "", "", "", "", f"Erro: {s.erro}")
+    from estructo.fundacoes.sapatas import calculo as sk
+    phi = f"{float(sk.PHI_PADRAO):g}"
+    fmt = lambda v: f"{v * 100:.1f}".replace(".0", "").replace(".", ",")      # noqa: E731
+    falhas = " ".join(r.falhas)
+    situacao = "OK" if s.ok else "Não atende: " + s.erro
+    return (s.nome, parede, dim, float(sap.carga_linear), f"{r.sigma:.0f} / {float(sap.tensao_admissivel):.0f}",
+            f"ø{phi} c/{fmt(r.s_principal)}", f"{r.n_dist} ø{phi} c/{fmt(r.s_dist)}",
+            _estado("pressão" not in falhas), _estado("flexão" not in falhas), _estado("cortante" not in falhas),
+            "Não se aplica", situacao)
+
+
+def linha(edificio, s) -> tuple:
+    """Uma linha da tabela: Nk em kN (número; a tela converte), o resto em texto. Na corrida, q em kN/m."""
     pav = next(p for p in edificio.pavimentos if p.id == s.pavimento_id)
     sap = next(x for x in pav.sapatas if x.id == s.sapata_id)
+    if isinstance(s, CorridaProcessada):
+        return _linha_corrida(sap, s)
     nomes = {p.id: p.nome for p in edificio.pilares}
     pilares = ", ".join(nomes.get(i, i) for i in sap.pilares)
     xs = [x for x, _y in sap.contorno]
@@ -209,8 +286,9 @@ def linha(edificio, s: SapataProcessada) -> tuple:
 
 
 def linhas(edificio, proc: ProcessamentoSapatas) -> list[tuple]:
-    return [linha(edificio, s) for s in proc.ordenadas()]
+    itens = list(proc.sapatas.values()) + list(getattr(proc, "corridas", {}).values())
+    return [linha(edificio, s) for s in sorted(itens, key=lambda s: chave_natural(s.nome))]
 
 
-__all__ = ["COLUNAS", "AlavancaProcessada", "ProcessamentoSapatas", "SapataProcessada", "combinacoes_das_sapatas", "gamas", "linha",
+__all__ = ["COLUNAS", "AlavancaProcessada", "CorridaProcessada", "calcular_corrida", "ProcessamentoSapatas", "SapataProcessada", "combinacoes_das_sapatas", "gamas", "linha",
            "linhas", "processar"]

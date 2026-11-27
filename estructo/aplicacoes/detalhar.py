@@ -240,6 +240,27 @@ def guardar_exigido(doc, exigido: dict) -> None:
         doc.aplicacao["exigido"] = exigido
 
 
+def _dados_da_corrida(edificio, pav, s, proc, feitos, avisos):
+    """Corrida sob parede (27/11/2026): o detalhe da sapata com o cálculo por metro (`sapata.dados_da_corrida`). Sem
+    processamento, calcula com os critérios padrão do projeto vazio; sem cálculo que feche, fica de fora, avisada."""
+    from estructo.aplicacoes import sapata as sp
+    from estructo.fundacoes.sapatas import processamento as ps
+    item = (getattr(proc, "corridas", {}) or {}).get(s.id) if proc is not None else None
+    if item is None:
+        from estructo.modelo import Projeto
+        item = ps.calcular_corrida(Projeto(edificios=[edificio]), edificio, pav.id, s)
+    if item.resultado is None or item.erro:
+        avisos.append(f"{s.nome}: detalhe não gerado ({item.erro or 'sem cálculo'})")
+        return
+    ys = [y for _x, y in s.contorno]
+    from estructo.modelo.blocos import cobrimento_do_bloco
+    from estructo.fundacoes.sapatas import calculo as sk
+    feitos.append((s, sp.dados_da_corrida(
+        s.nome, item.resultado, max(ys) - min(ys), float(s.largura_parede), float(s.altura),
+        cobrimento_do_bloco(edificio, s), float(s.fck) if s.fck is not None else float(edificio.fck_fundacoes),
+        float(sk.PHI_PADRAO))))
+
+
 def dados_das_sapatas(edificio, pav, em_alavanca=(), proc=None) -> tuple[list, list[str]]:
     """[(sapata, SapataDados)] do pavimento (as das alavancas ficam de fora) e os avisos. Com o processamento (fatia
     de sapatas), a envoltória do motor do SapataCalc (malhas, faixas e estribos); a sapata que o processamento não
@@ -249,6 +270,9 @@ def dados_das_sapatas(edificio, pav, em_alavanca=(), proc=None) -> tuple[list, l
     feitos, avisos = [], []
     for s in getattr(pav, "sapatas", []) or []:
         if s.id in em_alavanca:
+            continue
+        if s.tipo == "Corrida":
+            _dados_da_corrida(edificio, pav, s, proc, feitos, avisos)
             continue
         try:
             armadura = proc.armadura(s.id) if proc is not None else None

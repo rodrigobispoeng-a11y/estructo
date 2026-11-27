@@ -51,7 +51,7 @@ from estructo_ui.comandos_modelador import COMANDOS_POLIGONO_MODELADOR, COMANDOS
 COMANDOS_DESENHO = ("linha", "polilinha", "retangulo", "poligono", "circulo", "arco", "elipse")
 # Enter ou botão direito concluem e voltam ao Selecionar (pedidos de 11/11/2026: o Selecionar é a base); o pilar,
 # lançado a cada clique, termina assim
-COMANDOS_QUE_CONCLUEM = ("viga", "muro", "cortina", "sondagem", "bordo", "abertura", "linha", "polilinha", "pilar", "cota_continua", "hachura",
+COMANDOS_QUE_CONCLUEM = ("viga", "muro", "corrida", "cortina", "sondagem", "bordo", "abertura", "linha", "polilinha", "pilar", "cota_continua", "hachura",
                          "vol_extrusao", "vol_varredura",
                          "enchimento", "cubeta",       # P.14: distribuir enchimentos e inserir cubeta
                          "justapostas",                # P.14e: linha das vigotas justapostas
@@ -3096,7 +3096,7 @@ class VistaPlanta(VistaDesenho2D):
 
     def pontos_em_andamento(self) -> list[tuple[float, float]]:
         """Vértices já clicados da poligonal em andamento (viga, bordo, abertura, contorno de laje, linha, polilinha)."""
-        if self.comando in ("viga", "muro", "cortina", "bordo", "abertura", "laje", "escada"):
+        if self.comando in ("viga", "muro", "corrida", "cortina", "bordo", "abertura", "laje", "escada"):
             return [tuple(p) for p in self.pontos_viga]
         if self.comando in ("linha", "polilinha", "hachura"):      # 22/11/2026: a hachura também (snap e C)
             return list(self.cliques_forma)
@@ -3125,7 +3125,7 @@ class VistaPlanta(VistaDesenho2D):
         ja_fechada = math.dist(primeiro, ultimo) <= 1e-9
         if ja_fechada:          # revisor m1: já clicou no primeiro; só conclui
             pontos = pontos[:-1]
-            if self.comando in ("viga", "muro", "cortina", "bordo", "abertura", "laje"):
+            if self.comando in ("viga", "muro", "corrida", "cortina", "bordo", "abertura", "laje"):
                 self.pontos_viga.pop()
             else:
                 self.cliques_forma.pop()
@@ -3135,7 +3135,7 @@ class VistaPlanta(VistaDesenho2D):
         if self.comando == "bordo":
             self.pontos_viga.append(primeiro)
             return self.concluir_viga()
-        if self.comando in ("viga", "muro", "cortina"):
+        if self.comando in ("viga", "muro", "corrida", "cortina"):
             # revisor M1: o domínio não aceita viga em anel (nem muro, P.6c1); o trecho de fechamento vira uma viga própria
             if not self.concluir_viga():
                 return False
@@ -3686,7 +3686,7 @@ class VistaPlanta(VistaDesenho2D):
                 self.elementoLancado.emit("Escada", pontos)
                 self.ativar_selecionar()                # comando concluído volta ao Selecionar (regra de 11/11/2026)
                 return
-        elif self.comando in ("viga", "muro", "cortina", "bordo", "abertura"):        # PLA-39: cada clique é um vértice; Enter ou direito conclui
+        elif self.comando in ("viga", "muro", "corrida", "cortina", "bordo", "abertura"):        # PLA-39: cada clique é um vértice; Enter ou direito conclui
             if not self.pontos_viga or math.dist(self.pontos_viga[-1], ponto) > 1e-6:
                 self.pontos_viga.append(ponto)
             self.base = self.pontos_viga[-1]
@@ -4051,7 +4051,7 @@ class VistaPlanta(VistaDesenho2D):
                 botao.blockSignals(True)
                 botao.setChecked(False)
                 botao.blockSignals(False)
-        self.comando = {"Pilar": "pilar", "Viga": "viga", "Muro": "muro", "Cortina": "cortina", "Sondagem": "sondagem", "Laje": "laje", "Bordo": "bordo", "Abertura": "abertura",
+        self.comando = {"Pilar": "pilar", "Viga": "viga", "Muro": "muro", "Corrida": "corrida", "Cortina": "cortina", "Sondagem": "sondagem", "Laje": "laje", "Bordo": "bordo", "Abertura": "abertura",
                         "Escada": "escada"}[tipo]
         self.lancamento = {"tipo": tipo}
         self.pontos_viga = []
@@ -5159,14 +5159,14 @@ class VistaPlanta(VistaDesenho2D):
         """Enter ou botão direito no lançamento da viga: com dois pontos ou mais, lança a viga e segue no comando."""
         if self.comando in ("linha", "polilinha"):
             return self.concluir_cadeia()
-        if self.comando not in ("viga", "muro", "cortina", "bordo", "abertura"):
+        if self.comando not in ("viga", "muro", "corrida", "cortina", "bordo", "abertura"):
             return False
         minimo = 3 if self.comando == "abertura" else 2      # J.3: a abertura é um polígono fechado
         if self.comando == "abertura" and 0 < len(self.pontos_viga) < minimo:
             return False                                # poucos pontos: continua desenhando
         pontos, self.pontos_viga, self.base = list(self.pontos_viga), [], None
         if len(pontos) >= minimo:
-            self.elementoLancado.emit({"viga": "Viga", "muro": "Muro", "cortina": "Cortina", "bordo": "Bordo", "abertura": "Abertura"}[self.comando],
+            self.elementoLancado.emit({"viga": "Viga", "muro": "Muro", "corrida": "Corrida", "cortina": "Cortina", "bordo": "Bordo", "abertura": "Abertura"}[self.comando],
                                       pontos)
         self._atualizar_marcador()
         return len(pontos) >= minimo
@@ -5175,7 +5175,7 @@ class VistaPlanta(VistaDesenho2D):
         """U (MOD-22): tira o último vértice sem sair do comando. Viga, bordo, abertura e laje; desde 11/11/2026 também a
         Linha e a Polilinha (o último segmento sai e o ponto volta ao início dele), as formas e as anotações de vários
         cliques (o último clique sai)."""
-        if self.comando in ("viga", "muro", "cortina", "bordo", "abertura", "laje", "escada"):
+        if self.comando in ("viga", "muro", "corrida", "cortina", "bordo", "abertura", "laje", "escada"):
             if not self.pontos_viga:
                 return False
             self.pontos_viga.pop()
@@ -5257,7 +5257,7 @@ class VistaPlanta(VistaDesenho2D):
                 caminho.closeSubpath()
                 caminho.moveTo(*a)
                 caminho.lineTo(*b)
-        elif self.comando in ("viga", "muro", "cortina", "bordo") and self.pontos_viga and self.ponto_cursor is not None:
+        elif self.comando in ("viga", "muro", "corrida", "cortina", "bordo") and self.pontos_viga and self.ponto_cursor is not None:
             caminho.moveTo(*self.pontos_viga[0])
             for q in self.pontos_viga[1:] + [self.ponto_cursor]:
                 caminho.lineTo(*q)

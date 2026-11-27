@@ -661,7 +661,7 @@ class BlocoEstacas:
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
 
-TIPOS_SAPATA = ("Isolada", "Associada", "Divisa")      # P.6i1: Divisa = a da viga alavanca
+TIPOS_SAPATA = ("Isolada", "Associada", "Divisa", "Corrida")   # P.6i1: Divisa = a da viga alavanca; Corrida (27/11/2026)
 
 
 @dataclass
@@ -697,6 +697,11 @@ class Sapata:
     # «Igualar elementos similares» (Eng. Rodrigo, 21/11/2026): id do primeiro elemento do grupo igualado; "" = detalhe
     # próprio (padrão). Só o comando `modelo.igualacao` mexe
     igualado: str = ""
+    # sapata corrida sob parede (sapatas especiais, fatia 3, 27/11/2026): a parede corre ao longo do y local, centrada
+    # na origem; carga linear característica no topo da sapata (kN/m, entrada; a alvenaria não é barra do pórtico na
+    # fundação, hipótese D-622) e largura da parede (m). Só no tipo «Corrida», que não tem pilares
+    carga_linear: float | None = None
+    largura_parede: float = 0.20
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 

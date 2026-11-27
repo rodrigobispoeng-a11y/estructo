@@ -639,7 +639,8 @@ def _cotas_planta(f: _Folha, d: sp.SapataDados, compativel: bool = True) -> None
         if not compativel and d.h0 is None and _cotas_pilar(f, d.pilares[k][1]):
             continue
         f.cota((x0, y1), (x1, y1), (0.0, 1.0), 1.0 * t, x1 - x0)
-        f.cota((x0, y0), (x0, y1), (-1.0, 0.0), 1.0 * t, y1 - y0)
+        if not d.parede:          # corrida: a parede corre a base inteira, o comprimento já está na cota total
+            f.cota((x0, y0), (x0, y1), (-1.0, 0.0), 1.0 * t, y1 - y0)
     for eixo, meia, lado in (("x", bx, (0.0, 1.0)), ("y", ly, (-1.0, 0.0))):
         k0, k1 = (0, 1) if eixo == "x" else (2, 3)
         vs = sorted({-meia, meia, *[v for _, c in d.pilares for v in _caixa(c)[k0:k1 + 1]]})

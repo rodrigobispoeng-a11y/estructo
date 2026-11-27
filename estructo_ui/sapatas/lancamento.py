@@ -129,7 +129,8 @@ class DialogoSapata(QDialog):
             form.addRow("Pilares", rotulo)
         self.tipo = QComboBox()
         for t in TIPOS_SAPATA:
-            self.tipo.addItem(t, t)
+            if t != "Corrida":                             # a corrida tem comando próprio (sob a parede)
+                self.tipo.addItem(t, t)
         self.tipo.setCurrentIndex(max(self.tipo.findData(tipo_fixo or v.get("tipo", "Isolada")), 0))
         if tipo_fixo:
             self.tipo.setEnabled(False)
@@ -238,6 +239,86 @@ def montar_sapata(valores: dict, edificio, pavimento_id: str, ids_pilares, nome:
                                  (tipo or valores["tipo"]) == "Associada" and bool(valores.get("divisa", False)))
     sapata.folga = float(valores.get("folga", sapata.folga))                  # P.6i3b (D-277)
     return sapata
+
+
+class DialogoCorrida(QDialog):
+    """Sapata corrida sob parede (sapatas especiais, fatia 3, 27/11/2026): a parede (largura e carga linear
+    característica no topo da sapata, D-622), o solo (σadm e Df) e a altura; a largura B sai da pressão
+    (`fundacoes.sapatas.corrida.largura_minima`, mostrada na janela) ou é dada. "Aplicar" passa à planta, que pede os
+    pontos do eixo da parede (cada trecho reto vira uma corrida)."""
+
+    def __init__(self, anteriores: dict | None = None, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        v = dict(anteriores or {})
+        self.setWindowTitle("Sapata corrida")
+        col = QVBoxLayout(self)
+        form = QFormLayout()
+        self.bw = _campo(0.05, 1.0, v.get("largura_parede", 0.20), passo=0.01)
+        self.bw.setToolTip("Largura da parede (alvenaria) apoiada na corrida")
+        self.q = _campo(1.0, 2000.0, v.get("carga_linear", 100.0), " kN/m", 5.0)
+        self.q.setToolTip("Carga característica da parede no topo da sapata, por metro (a parede não é barra do "
+                          "pórtico na fundação, D-622)")
+        self.sigma = _campo(10.0, 5000.0, v.get("tensao_admissivel", 200.0), " kPa", 10.0)
+        self.df = _campo(0.20, 10.0, v.get("profundidade", 1.00))
+        self.df.setToolTip("Do terreno ao fundo da sapata (reaterro sobre as abas, NBR 6122:2022)")
+        self.h = _campo(0.20, 2.0, v.get("altura", 0.40))
+        self.calcular_b = QCheckBox("Largura pela tensão admissível")
+        self.calcular_b.setChecked(bool(v.get("largura_calculada", True)))
+        self.b = _campo(0.10, 10.0, v.get("largura", 1.00))
+        self.b.setToolTip("Largura da corrida, transversal à parede")
+        self.info = QLabel()
+        self.info.setObjectName("textoSecundario")
+        form.addRow("Largura da parede", self.bw)
+        form.addRow("Carga da parede", self.q)
+        form.addRow("σadm", self.sigma)
+        form.addRow("Df", self.df)
+        form.addRow("Altura h", self.h)
+        form.addRow("", self.calcular_b)
+        form.addRow("Largura B", self.b)
+        form.addRow("", self.info)
+        col.addLayout(form)
+        nota = QLabel("Ao aplicar, clique na planta os pontos do eixo da parede; Enter ou o botão direito concluem, U "
+                      "desfaz o ponto, Esc sai. Cada trecho reto vira uma sapata corrida.")
+        nota.setWordWrap(True)
+        nota.setObjectName("textoSecundario")
+        col.addWidget(nota)
+        self.botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        self.botoes.button(QDialogButtonBox.StandardButton.Ok).setText("Aplicar")
+        self.botoes.accepted.connect(self.accept)
+        self.botoes.rejected.connect(self.reject)
+        col.addWidget(self.botoes)
+        for sinal in (self.bw.valueChanged, self.q.valueChanged, self.sigma.valueChanged, self.df.valueChanged,
+                      self.h.valueChanged, self.b.valueChanged, self.calcular_b.toggled):
+            sinal.connect(self._atualizar)
+        self._atualizar()
+
+    def _atualizar(self, *_args) -> None:
+        v = self.valores()
+        self.b.setEnabled(not v["largura_calculada"])
+        try:
+            B = sp.sapata_corrida((0.0, 0.0), (1.0, 0.0), v["largura_parede"], v["carga_linear"], v["altura"],
+                                  largura=None if v["largura_calculada"] else v["largura"],
+                                  tensao_admissivel=v["tensao_admissivel"], profundidade=v["profundidade"])
+            xs = [x for x, _y in B.contorno]
+            self.info.setText(f"B = {_m(max(xs) - min(xs))} m")
+            ok = True
+        except ValueError as erro:
+            self.info.setText(str(erro))
+            ok = False
+        self.botoes.button(QDialogButtonBox.StandardButton.Ok).setEnabled(ok)
+
+    def valores(self) -> dict:
+        return {"largura_parede": self.bw.value(), "carga_linear": self.q.value(),
+                "tensao_admissivel": self.sigma.value(), "profundidade": self.df.value(), "altura": self.h.value(),
+                "largura_calculada": self.calcular_b.isChecked(), "largura": self.b.value()}
+
+
+def montar_corridas(valores: dict, pontos, nomes) -> list:
+    """Uma corrida por trecho reto do eixo clicado (`nomes`: um por trecho). ValueError com o motivo."""
+    return [sp.sapata_corrida(a, b, valores["largura_parede"], valores["carga_linear"], valores["altura"], nome,
+                              largura=None if valores.get("largura_calculada", True) else valores["largura"],
+                              tensao_admissivel=valores["tensao_admissivel"], profundidade=valores["profundidade"])
+            for (a, b), nome in zip(zip(pontos, pontos[1:]), nomes)]
 
 
 class DialogoVigaAlavanca(QDialog):

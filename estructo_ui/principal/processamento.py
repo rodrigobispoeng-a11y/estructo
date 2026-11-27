@@ -772,6 +772,57 @@ class ProcessamentoMixin:
         planta.canvas.setFocus()
         return True
 
+    def lancar_sapata_corrida(self, aceitar=None) -> bool:
+        """Sapatas especiais, fatia 3 (27/11/2026): Fundações › Sapata corrida abre a janela da parede e do solo;
+        "Aplicar" passa à planta, que pede os pontos do eixo da parede como o muro (Enter ou o botão direito concluem,
+        U desfaz o ponto, Esc sai); cada trecho reto vira uma corrida (`_lancar_corrida`)."""
+        from PySide6.QtWidgets import QDialog
+        from estructo_ui.sapatas.lancamento import DialogoCorrida
+        self._encerrar_espera_de_selecao(silencioso=True)
+        planta = self._planta_de_trabalho()
+        if planta is None or planta.edificio is None:
+            self.statusBar().showMessage("Abra o modelador na planta para lançar a sapata corrida", 4000)
+            return False
+        if self.barra_opcoes.ativo:
+            self.barra_opcoes.cancelar()
+        dialogo = DialogoCorrida(getattr(self, "_valores_corrida", None), self)
+        aceitar = aceitar or getattr(self, "_aceitar_dialogo_teste", None)
+        ok = aceitar(dialogo) if aceitar is not None else dialogo.exec() == QDialog.DialogCode.Accepted
+        if not ok:
+            return False
+        self._valores_corrida = dialogo.valores()
+        planta.iniciar_lancamento("Corrida")
+        self._ultimo_comando = "fundacoes.sapata_corrida"
+        self.mostrar_dica("fundacoes.sapata_corrida", "Clique os pontos do eixo da parede; Enter ou o botão direito "
+                                                      "concluem, U desfaz o ponto, Esc sai.")
+        return True
+
+    def _lancar_corrida(self, pontos) -> bool:
+        """Uma corrida por trecho do eixo, pelo domínio (`modelo.sapatas.sapata_corrida`), no comando `criar`."""
+        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        from estructo_ui.sapatas.lancamento import montar_corridas
+        planta = self._planta_de_trabalho()
+        e = planta.edificio if planta else None
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e else None
+        valores = getattr(self, "_valores_corrida", None)
+        if pav is None or valores is None or len(pontos) < 2:
+            return False
+        padrao = padrao_do_tipo(self.projeto.padroes_titulo if self.projeto else [], "Sapata")
+        existentes = [x.nome for x in getattr(pav, "sapatas", [])]
+        nomes = []
+        for _ in range(len(pontos) - 1):
+            nomes.append(proximo_titulo(padrao, existentes + nomes))
+        try:
+            corridas = montar_corridas(valores, [(float(x), float(y)) for x, y in pontos], nomes)
+        except ValueError as erro:
+            self.statusBar().showMessage(f"Sapata corrida: {erro}", 6000)
+            return False
+        for sapata in corridas:
+            if not self._executar_dominio(criar(e, sapata, pav.id)):
+                return False
+        self.statusBar().showMessage(f"{', '.join(nomes)} lançada(s); clique a próxima parede (Esc encerra)", 4000)
+        return True
+
     def concluir_sapata(self) -> bool:
         """Enter ou botão direito da sapata: os pilares da seleção (um; dois ou mais na associada). Sem pilar, ou com
         pilar já numa fundação, o comando avisa e continua esperando."""

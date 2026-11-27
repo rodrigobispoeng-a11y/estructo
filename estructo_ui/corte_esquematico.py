@@ -265,7 +265,10 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
     niveis = [Nivel(y(c), c) for c in cotas]
     # o solo vai até o fundo da faixa da fundação; as peças ficam acima dele, envolvidas pelo solo (27/11/2026 00h19)
     folga_solo = max(min(0.25 * (y_fundo - base.bottom()), 0.8 * escala_y), 3.0)
-    pecas = _fundacao(edificio.fundacao, x, escala_x, base.bottom(), y_fundo - folga_solo)
+    # uma peça sob cada pilar que chega à base, inclusive os das faces dos subsolos (27/11/2026 00h25)
+    acima_da_base = next((a.forma for a in andares if a.forma not in ("fundacao", "cobertura")), "normal")
+    eixos = tuple(c + PILAR / 2 for c in COLUNAS[acima_da_base])
+    pecas = _fundacao(edificio.fundacao, x, escala_x, base.bottom(), y_fundo - folga_solo, eixos)
     # solo contornando a parte enterrada: à esquerda (a faixa de sempre), por baixo da base e das peças e à direita,
     # com a mesma largura da esquerda sem passar da linha de cotas (pedido de 27/11/2026 00h19)
     x_face_dir = x(LIMITES["largo"][1]) if subsolos else x(2700)
@@ -280,7 +283,8 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
                      (x_face_dir, x_solo_dir))
 
 
-def _fundacao(tipo: str, x, escala_x: float, y_base: float, y_fundo: float) -> list[PecaFundacao]:
+def _fundacao(tipo: str, x, escala_x: float, y_base: float, y_fundo: float,
+              eixos: tuple[float, ...] = PILARES_DA_FUNDACAO) -> list[PecaFundacao]:
     """Sob a base: bloco com duas estacas ou sapata em cada pilar, ou o radier contínuo; "Não definido"
     não desenha nada (pedido de 09/11/2026). Esquema, sem dimensão real; a forma em elevação lembra a peça (27/11/2026
     00h20): sapata com rodapé reto e faces inclinadas até o colarinho do pilar; bloco retangular com as estacas de
@@ -291,10 +295,13 @@ def _fundacao(tipo: str, x, escala_x: float, y_base: float, y_fundo: float) -> l
     if tipo not in ("Sapatas", "Blocos sobre estacas"):
         return []
     pecas = []
-    for eixo in PILARES_DA_FUNDACAO:
+    # meia largura das peças: sem encostar na vizinha (pilares das faces dos subsolos a 225 do seguinte)
+    for k, eixo in enumerate(eixos):
         cx = x(eixo)
+        vizinhos = [abs(eixo - eixos[j]) for j in (k - 1, k + 1) if 0 <= j < len(eixos)]
+        passo = min(vizinhos, default=900.0)
         if tipo == "Sapatas":             # sapata: rodapé reto e faces inclinadas até o colarinho (5 cm além do pilar)
-            meia, colar = 160 * escala_x, (PILAR / 2 + 5) * escala_x
+            meia, colar = min(160.0, 0.45 * passo) * escala_x, (PILAR / 2 + 5) * escala_x
             altura = max(folga * 0.6, 5.0)
             rodape = altura * 0.35
             fundo = y_base + altura
@@ -302,7 +309,7 @@ def _fundacao(tipo: str, x, escala_x: float, y_base: float, y_fundo: float) -> l
                         QPointF(cx + meia, fundo), QPointF(cx - meia, fundo), QPointF(cx - meia, fundo - rodape))
             pecas.append(PecaFundacao("sapata", QRectF(cx - meia, y_base, 2 * meia, altura), contorno))
         else:                             # bloco sobre duas estacas
-            meia = 110 * escala_x
+            meia = min(110.0, 0.45 * passo) * escala_x
             bloco = QRectF(cx - meia, y_base, 2 * meia, max(folga * 0.25, 3.0))
             pecas.append(PecaFundacao("bloco", bloco))
             raio = max(20 * escala_x, 1.0)       # estaca de 40 cm de diâmetro

@@ -1348,7 +1348,8 @@ Dúvidas D-200 a D-219.
   redistribuição entre os quartos do pilar (limite inferior), só depois da rodada de testes
 - [ ] Q.5k3 Incluir no roteiro CT-D de blocos os dois casos do estudo da D-247 (4 estacas com pilar 20 × 80 e Mx;
   5 estacas com My), com h = 0,60 e 0,80 m, para comparar com o TQS V26
-- [ ] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio
+- [x] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio (`editar_trelica_bloco`,
+  `limpar_edicao_trelica`; edição guardada no bloco e aplicada em toda combinação); a tela de edição fica para o Q.8b
 - [x] Q.5f Verificação dos nós (CCC, CCT, CTT), ângulos e ancoragem dos tirantes, arranques e suspensões (D-240);
   aba "Nós e ancoragem" no visualizador
 - [ ] Q.5g B4 integração de tensões do sólido e B5 otimização topológica, para comparar e visualizar
@@ -1989,10 +1990,16 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   do TQS vira critério, oráculo antes do código), classes de fonte A/B/C/P (notas do Bastos como C), camadas C1 a
   C10, gate G-VI com níveis N0 a N4, dependências de teste (Hypothesis, mutmut, PICT/allpairspy, Lean 4 + Mathlib),
   livros e programas disponíveis no escritório, três edifícios executados para o C10, piloto Lean
-- [ ] VI.1 Infraestrutura: gerador pairwise determinístico com restrições, Hypothesis com semente fixa, rodada longa
-  no Predator fora do CI do PR, relatório de cobertura normativa (itens citados × fichas × fronteiras)
-- [ ] VI.2 Pilares: fichas C1 e fronteiras (e1,mín, λ1, α_b, ρ), exemplos A de flexo-compressão normal e oblíqua
-  (Araújo v. 3, Carvalho e Pinheiro v. 2, IBRACON), propriedades da envoltória
+- [x] VI.1 Infraestrutura: gerador pairwise determinístico com restrições, Hypothesis com semente fixa, rodada longa
+  no Predator fora do CI do PR, relatório de cobertura normativa (itens citados × fichas × fronteiras). Feito em
+  27/11/2026: `tools/validacao/` (pairwise.py, cobertura_normativa.py, rodada_longa.cmd), workflow `validacao-longa`,
+  perfis do Hypothesis em `tests/conftest.py`, propriedades-piloto dos empuxos, levantamento de fontes (D-659)
+- [x] VI.2 Pilares: fichas C1 e fronteiras (e1,mín, λ1, α_b, ρ), exemplos A de flexo-compressão normal e oblíqua
+  (Araújo v. 3, Carvalho e Pinheiro v. 2, IBRACON), propriedades da envoltória. Feito em 27/11/2026: 13 fichas em
+  `matriz-normativa/NBR-6118.md`, 19 testes de fronteira, 40 casos dos dois livros com cálculo independente, 7
+  propriedades; D-660. IBRACON pendente (VI.2b)
+- [ ] VI.2b Pilares, 2ª parte: IBRACON; esbelto com fluência e κ aproximado (Carvalho e Pinheiro ex. 5.4 e 5.5);
+  pilares de extremidade e de canto (Carvalho e Pinheiro 5.9, 5.10 e Anexo 1; Araújo cap. 7); seções L/U/vazadas
 - [ ] VI.3 Reforço com fonte A das verificações apoiadas só em apostila (vigas: flexão, cortante, torção; sapatas;
   lajes), sem apagar nem alterar os testes existentes
 - [ ] VI.4 Propriedades gerais da análise: equilíbrio, simetria da rigidez, invariância, superposição, determinismo,

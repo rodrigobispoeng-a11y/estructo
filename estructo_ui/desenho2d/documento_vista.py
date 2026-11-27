@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainterPath, QPen
 from PySide6.QtWidgets import QGraphicsPathItem, QGraphicsScene, QVBoxLayout
 
@@ -752,7 +752,58 @@ class VistaDocumento(VistaDesenho2D):
         return True
 
     def objeto_no_pixel(self, pos) -> str:
-        return self.ident_no_pixel(pos, self._ident)
+        """O objeto que o clique escolhe (pedido do Eng. Rodrigo, 27/11/2026 12h12: «às vezes tenho que clicar mais de
+        uma vez sobre um ferro»). Só os SELECIONÁVEIS (no editor de armaduras, ferros e os textos deles) a até
+        `RAIO_CLIQUE_PX` do traço desenhado, e o mais perto pela geometria do traço. Antes valia o item de cima no
+        pixel pela forma do Qt, que engorda o traço pela caneta: o contorno da peça, a um cobrimento do ferro e
+        desenhado por cima, era o escolhido, a seleção o descartava e o clique não pegava nada."""
+        px, py = round(pos.x()), round(pos.y())
+        r = sel.RAIO_CLIQUE_PX
+        ponto = QPointF(self.canvas.mapToScene(px, py))
+        livres = self._niveis()[2]
+        melhor, chave_melhor = "", None
+        vistos = set()
+        for item in self.canvas.items(QRect(px - r, py - r, 2 * r + 1, 2 * r + 1)):
+            ident = self._ident(item)
+            if not ident or ident in vistos or not self._livre(ident, livres):
+                continue
+            vistos.add(ident)
+            raiz = self.itens.get(ident)
+            if raiz is None:
+                continue
+            traco, texto = (x * self._escala for x in self._distancia_ao_desenho(raiz, ponto))     # em pixels
+            # o clique sobre o traço vale mais que dentro da caixa de um texto (a chamada de um ferro fica sobre o
+            # vizinho): o texto conta como meio raio
+            d = min(traco, max(texto, r / 2.0))
+            if d > r:
+                continue
+            o = self._objetos.get(ident)
+            chave = (round(d, 3), 0 if o is not None and o.ferro is not None else 1, -raiz.zValue())
+            if chave_melhor is None or chave < chave_melhor:
+                melhor, chave_melhor = ident, chave
+        return melhor
+
+    @staticmethod
+    def _distancia_ao_desenho(raiz, ponto: QPointF) -> tuple[float, float]:
+        """(ao traço, ao texto): distâncias (cena) do ponto ao traço desenhado do objeto (o caminho, não a forma
+        engordada pela caneta) e ao retângulo dos textos dele (0 dentro)."""
+        melhor = texto = math.inf
+        for i in [raiz, *sel.descendentes(raiz)]:
+            if not i.isVisible():
+                continue
+            if isinstance(i, TextoCad) or i.__class__.__name__ == "QGraphicsSimpleTextItem":
+                r = i.mapToScene(i.boundingRect()).boundingRect()
+                dx = max(r.left() - ponto.x(), 0.0, ponto.x() - r.right())
+                dy = max(r.top() - ponto.y(), 0.0, ponto.y() - r.bottom())
+                texto = min(texto, math.hypot(dx, dy))
+            elif isinstance(i, QGraphicsPathItem) and not i.path().isEmpty():
+                for poligono in i.path().toSubpathPolygons(i.sceneTransform()):
+                    pts = [(q.x(), q.y()) for q in poligono]
+                    if len(pts) == 1:
+                        melhor = min(melhor, math.dist(pts[0], (ponto.x(), ponto.y())))
+                    for a, b in zip(pts, pts[1:]):
+                        melhor = min(melhor, sel._distancia_segmento((ponto.x(), ponto.y()), a, b))
+        return melhor, texto
 
     # --- grips de vértice -----------------------------------------------------------------------------------------
     def vertices_do_grip(self) -> tuple[str, list] | None:
@@ -1287,8 +1338,19 @@ class VistaDocumento(VistaDesenho2D):
             ids = list(dict.fromkeys([*self.selecionados, *ids]))
         self.selecionar(ids)
 
+    def captura_em_uso(self) -> bool:
+        """Pedido do Eng. Rodrigo (27/11/2026 12h07): no Selecionar, as capturas só com algo selecionado ou com um
+        comando em andamento (mover, copiar, grip arrastado...); com nada selecionado, o cursor não procura snap nem
+        mostra o símbolo."""
+        return bool(self.ferramenta is not None or self._arrasto_vertice is not None or self.selecionados)
+
     def mover_cursor(self, pos) -> None:
-        self._ultimo_ponto = self.ponto_do_cursor(pos)[0]
+        if self.captura_em_uso():
+            self._ultimo_ponto = self.ponto_do_cursor(pos)[0]
+        else:
+            self._ultimo_ponto = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
+            self.ultimo_snap = None
+            self._mostrar_marcador_snap(None)
         if self._caixa is not None:
             self._mostrar_caixa(pos)
             return

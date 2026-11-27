@@ -17,6 +17,8 @@ Licenças conferidas nas páginas oficiais dos projetos; confirmar de novo na ve
 | PyNiteFEA | 3.2.1 | MIT | Sim | Em uso (só desenvolvimento) | Segundo cálculo do solver nos testes CT-03/CT-04 (ADR-0009) |
 | matplotlib | 3.11.2 | Licença da Matplotlib (estilo PSF, permissiva); traz FreeType (FTL ou GPL-2, usada pela FTL) | Sim (só desenvolvimento, dependência do PyNite) | Em uso (só desenvolvimento) | Nenhum uso direto |
 | prettytable | 3.18.0 | BSD-3-Clause | Sim | Em uso (só desenvolvimento, dependência do PyNite) | Nenhum uso direto |
+| hypothesis | 6.170.18 | MPL-2.0 | Sim (só desenvolvimento; MPL é por arquivo e nada dele vai na distribuição) | Em uso (só desenvolvimento) | Testes de propriedade com semente fixa (VI.1, camada C6 do plano de validação independente) |
+| sortedcontainers | 2.4.0 | Apache-2.0 | Sim | Em uso (só desenvolvimento, dependência do Hypothesis) | Nenhum uso direto |
 | Dependências do matplotlib (só desenvolvimento) | contourpy 1.4.0, cycler 0.12.1, kiwisolver 1.5.1, packaging 26.3, python-dateutil 2.9.0.post0, six 1.17.0, wcwidth 0.9.4, pillow 12.3.0 | BSD-3, BSD, BSD, Apache-2.0 ou BSD-2, BSD ou Apache-2.0, MIT, MIT, MIT-CMU | Sim | Em uso (só desenvolvimento) | Nenhum uso direto; o Pillow também é usado em `tools/splash/` |
 | numpy | 2.5.3 | BSD-3-Clause | Sim | `requirements.txt` (malhas do renderer, ADR-0005) | Cálculo, malhas do ensaio |
 | scipy | 1.18.1 | BSD-3-Clause; a wheel `win_amd64` traz OpenBLAS (BSD-3), LAPACK (BSD-3-Open-MPI) e o runtime do GCC (GPL-3 com a GCC Runtime Library Exception 3.1); a de Linux traz ainda libquadmath (LGPL-2.1, ligação dinâmica) | Sim | `requirements.txt` (ADR-0009 aprovado em 12/11/2026) | Solver linear (G04): Cholesky em banda, SuperLU |

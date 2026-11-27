@@ -441,7 +441,8 @@ def opcoes_de_detalhamento(projeto, edificio) -> dict:
         return int(str(txt).split(":")[-1])
     return {"igualar": bool(v("pilares_igualar_iguais")),
             "modelo": v("pilares_modelo_detalhamento"), "posicao_estribo": v("pilares_posicao_estribo"),
-            "escala_secao": n(v("pilares_escala_secao")), "escala_elevacao": n(v("pilares_escala_elevacao"))}
+            "escala_secao": n(v("pilares_escala_secao")), "escala_elevacao": n(v("pilares_escala_elevacao")),
+            "nome_nivel": str(v("detalhamento_nome_nivel"))}                 # 26/11/2026
 
 
 def opcoes_de_arranque(projeto, edificio) -> dict:
@@ -474,7 +475,7 @@ def _altura_util_cm() -> float:
 
 def documentos(edificio, resultados: dict | None = None, esforcos=None,
                estribos_traspasse: str = TRASPASSE_CONSTANTE, detalhe: dict | None = None,
-               arranque: dict | None = None) -> tuple[list, list[str]]:
+               arranque: dict | None = None, so_do_detalhe: str | None = None) -> tuple[list, list[str]]:
     """(documentos "armadura_pilar" em ordem crescente, avisos). Folha do edifício (sem pavimento); `multiplicador`
     dos pilares iguais. Com `resultados` e `esforcos` (`pilares.dimensionamento.processar_pilares` e os `EsforcoPilar`
     de ELU que o geraram), a armação é a dimensionada (U.13b); o pilar que ela não cobre sai com a de PARTIDA e um
@@ -483,7 +484,9 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
     os padrões dos critérios: prumada inteira, estribo embaixo, 1:25 e 1:35); no lance isolado, um documento por lance.
     `detalhe["igualar"]` (critério `pilares_igualar_iguais`, padrão desligado, 19/11/2026): os pilares iguais (mesma
     seção, pé-direito e armadura) saem num detalhe só («P1=P2»); desligado, um detalhe por pilar. `arranque`: a
-    junção do arranque com o primeiro lance (`arranque_junto`, `opcoes_de_arranque`).
+    junção do arranque com o primeiro lance (`arranque_junto`, `opcoes_de_arranque`). `so_do_detalhe`: o nome de um
+    detalhe («P1», «P1=P2 Lances 1 - 6»): só o pilar ou o grupo dele é desenhado («Refazer pelo cálculo», revisão do
+    editor de 27/11/2026; antes desenhava todos os pilares do edifício para refazer um).
     """
     from estructo.aplicacoes import pilar_detalhe as pdt
     from estructo.desenho.tarja_igualado import tarjar
@@ -531,10 +534,13 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
                 avisos.extend(f"{nome}: {a}" for a in es.reaplicar(d, ops))
         return docs_
 
+    def pedido(nome: str) -> bool:
+        return so_do_detalhe is None or so_do_detalhe == nome or so_do_detalhe.startswith(nome + " ")
+
     for chave, membros in grupos.items():
         nome = "=".join(m[0] for m in membros)
         _n, lances, arranjos, nivel_base, cob, arm = membros[0]
-        for doc in detalhar(nome, len(membros), lances, arranjos, nivel_base, cob, arm):
+        for doc in (detalhar(nome, len(membros), lances, arranjos, nivel_base, cob, arm) if pedido(nome) else ()):
             doc.multiplicador = len(membros)
             if (doc.aplicacao or {}).get("formato") != pdt.FORMATO_TQS:   # o modelo TQS já põe o «nX» no título
                 marcar_multiplicador(doc)
@@ -542,7 +548,7 @@ def documentos(edificio, resultados: dict | None = None, esforcos=None,
         avisos += [f"{nome}: {x}" for x in arm.pendencias]
         if chave[0] == "pilar":                      # os igualados ao primeiro: o detalhe próprio com a tarja
             for n, la, ar_, nb, cb, am in membros[1:]:
-                for doc in detalhar(n, 1, la, ar_, nb, cb, am):
+                for doc in (detalhar(n, 1, la, ar_, nb, cb, am) if pedido(n) else ()):
                     tarjar(doc, nome)
                     docs.append(doc)
     docs.sort(key=lambda d: chave_natural(d.nome))

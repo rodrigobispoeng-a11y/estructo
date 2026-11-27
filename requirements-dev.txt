@@ -8,3 +8,7 @@ execnet==2.1.2
 PyNiteFEA==3.2.1
 matplotlib==3.11.2
 prettytable==3.18.0
+# Só nos testes: propriedades com semente fixa (VI.1, plano de validação independente, camada C6); MPL-2.0, não vai na
+# distribuição. Traz sortedcontainers (Apache-2.0).
+hypothesis==6.170.18
+sortedcontainers==2.4.0

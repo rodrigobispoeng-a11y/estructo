@@ -2208,6 +2208,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if tipo == "Muro":
             self._lancar_muro(pontos)
             return
+        if tipo == "Corrida":
+            self._lancar_corrida(pontos)
+            return
         if tipo == "Cortina":
             self._lancar_cortina(pontos)
             return
@@ -4217,6 +4220,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("modelagem.fundacao", self.lancar_bloco)                          # Q.2b2
         r.definir_acao("fundacoes.sapata", self.lancar_sapata)                          # P.6i2
         r.definir_acao("fundacoes.viga_alavanca", self.lancar_viga_alavanca)            # P.6i2
+        r.definir_acao("fundacoes.sapata_corrida", self.lancar_sapata_corrida)          # sapatas especiais 27/11
         r.definir_acao("projeto.criterios_alterados", lambda: self.editar_criterios(so_alterados=True))
         r.definir_acao("calculadora.viga", self.abrir_calculadora_viga)                 # V.13b (D-289)
         r.definir_acao("calculadora.pilar", self.abrir_calculadora_pilar)               # U.12e

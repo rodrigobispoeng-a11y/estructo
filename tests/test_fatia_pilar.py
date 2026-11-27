@@ -165,9 +165,10 @@ def test_detalhe_dimensionado_editado_verificado_na_folha_e_emitido(processado, 
     assert doc.aplicacao["titulo"] == "P1=P2 Lance 1" and doc.multiplicador == 2
     pos = doc.aplicacao["dados"]["armacao"]["posicoes"]
     arr = proc.ordenados()[0].lances[0].resultado.escolha.arranjo
-    assert [p["tipo"] for p in pos][:2] == ["longitudinal", "estribo"] and [p["numero"] for p in pos] == list(
+    # D-575 (pedido do Eng. Rodrigo de 26/11/2026 23h07): o pilar sem fundação lançada ganha o arranque, N1
+    assert [p["tipo"] for p in pos][:3] == ["arranque", "longitudinal", "estribo"] and [p["numero"] for p in pos] == list(
         range(1, len(pos) + 1))
-    assert (pos[0]["quantidade"], pos[0]["bitola_mm"]) == (arr.n_barras, arr.bitola_mm)     # por pilar; «(X2)» na tabela
+    assert (pos[1]["quantidade"], pos[1]["bitola_mm"]) == (arr.n_barras, arr.bitola_mm)     # por pilar; «(X2)» na tabela
     hist.executar(vf.alterar_detalhe(ed, doc.id, objetos=list(doc.objetos)))
     assert doc.verificacao == vf.EDITADA
     hist.executar(vf.verificar(ed, doc.id))

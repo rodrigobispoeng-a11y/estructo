@@ -364,3 +364,11 @@ def test_falha_de_teste_nao_e_refeita():
     api = ApiFalsa([_pr(10, "s10")], rodadas={"s10": [_rodada(77, "failure")]})
     _avancar(api)
     assert api.acoes == []
+
+
+
+def test_documentacao_em_comum_nao_segura_a_entrada():
+    api = ApiFalsa([_pr(11, "s11")], atras={"s11": 1}, arquivos={11: {"b.py", "docs/ROADMAP.md"}},
+                   arquivos_main={"a.py", "docs/ROADMAP.md", "README.md"})
+    _avancar(api, verde=(11, "s11"))
+    assert api.acoes[0] == ("mesclar", 11, "s11", "PR 11")

@@ -24,7 +24,7 @@ def test_padroes_iguais_as_constantes_do_codigo():
     assert (p.consumo_cimento, p.wk_pele, p.phi_pele) == (cp.CONSUMO_CIMENTO, cp.WK_PELE, cp.PHI_PELE)
     assert p.phi_d_linha == 25.0 and p.phi_tirante == 20.0
     assert all("Fundações" in cr.POR_CHAVE[k].elementos for k in cr.da_categoria("Fundações") if k.startswith("blocos_"))
-    assert len([k for k in cr.da_categoria("Fundações") if k.startswith("blocos_")]) == 19   # Q.7a: blocos_flexivel
+    assert len([k for k in cr.da_categoria("Fundações") if k.startswith("blocos_")]) == 21   # + 2 (D-653) + 1 (Q.7a: blocos_flexivel)
     assert (p.metodo_reacoes, p.estacas_sem_tracao, p.solucao_trelica, p.tirantes) == (
         "Rígido 6 GL (R2)", False, "elástica", "contorno")
 

@@ -104,3 +104,89 @@ def tracoes_frequentes(bloco, combinacoes, criterios=None) -> dict[tuple, tuple[
             if b.forca > saida.get(chave, (0.0, ""))[0]:
                 saida[chave] = (b.forca, c.nome)
     return saida
+
+
+# Tabela 13.4 (CA, ELS-W, combinação frequente): wk,lim pela classe de agressividade (a mesma de `vigas.els.CAA`)
+WK_LIM_CAA = {"I": 0.4, "II": 0.3, "III": 0.3, "IV": 0.2}
+
+
+def wk_limite(caa: str | None) -> float:
+    """wk,lim (mm) da Tabela 13.4 pela CAA do edifício; CAA desconhecida: o menor limite (0,2 mm), hipótese
+    conservadora."""
+    return WK_LIM_CAA.get(str(caa or "").strip().upper(), min(WK_LIM_CAA.values()))
+
+
+@dataclass(frozen=True)
+class ConferenciaFissuracao:
+    """Abertura das fissuras de cada linha de tirantes com a armação adotada (Q.6e na Central, BLO-21)."""
+    tirantes: tuple[FissuracaoTirante, ...] = ()
+    avisos: tuple[str, ...] = ()
+
+    @property
+    def excedidas(self) -> tuple[FissuracaoTirante, ...]:
+        return tuple(t for t in self.tirantes if not t.ok)
+
+
+def rotulo_linha(linha: tuple) -> str:
+    d, pos = linha
+    if d.startswith("malha"):
+        return f"malha uniforme paralela a {d[-1]}"
+    if d == "diagonal":
+        return "tirantes diagonais"
+    outro = "y" if d == "x" else "x"
+    return f"tirante paralelo a {d} em {outro} = {pos:+.2f} m".replace(".", ",")
+
+
+def verificar_armacao(bloco, armacao, combinacoes, criterios=None, wk_lim: float = WK_LIM_PADRAO
+                      ) -> ConferenciaFissuracao:
+    """Abertura das fissuras dos tirantes inferiores com as barras adotadas (`armacao.ArmacaoBloco`) e a maior tração
+    de serviço de cada linha nas combinações frequentes (`tracoes_frequentes`).
+
+    Barras de cada linha:
+    - faixa sobre as estacas (peças «faixa x»/«faixa y» com a posição do tirante): todas as barras da faixa (uma ou
+      duas camadas) levam a tração; espaçamento entre eixos = 1,2·D da estaca (largura da faixa, 22.7.4.1.1) dividido
+      pelos vãos da camada de baixo. Hipótese conservadora: a largura do desenho (D-480, 0,8·D) dá barras mais juntas
+      e Acri menor, então a da norma (mais larga) dá ρri menor e wk1 maior;
+    - malha uniforme no lugar dos tirantes (peças «malha x»/«malha y», D-437): a soma das trações das linhas da
+      direção na malha inteira, com o espaçamento da malha;
+    - linha sem barra própria (tirante diagonal, bloco sem faixa): não verificada, com aviso.
+    Altura até a barra = max(cobrimento, embutimento), a posição do tirante (D-202)."""
+    from estructo.fundacoes.blocos.cargas import FREQUENTE
+    from estructo.fundacoes.blocos.reacoes import ForaDoDominio
+    if not any(c.finalidade == FREQUENTE for c in combinacoes):
+        return ConferenciaFissuracao((), ("abertura de fissuras não verificada: sem combinação frequente",))
+    avisos: list[str] = []
+    try:
+        t_linhas = tracoes_frequentes(bloco, combinacoes, criterios)
+    except (ForaDoDominio, ValueError, RuntimeError) as erro:    # treliça de serviço sem solução: aviso
+        return ConferenciaFissuracao((), (f"abertura de fissuras não verificada: a treliça da combinação frequente "
+                                          f"não fecha ({erro})",))
+    c_cm = 100.0 * max(float(bloco.cobrimento), float(bloco.embutimento))
+    fyk = float(getattr(bloco, "fyk", 500.0))
+    d_est = 100.0 * max((e.diametro for e in bloco.estacas), default=0.0)
+    faixas: dict = {}
+    for p in armacao.pecas:
+        if p.familia.startswith("faixa ") and p.posicao is not None:
+            faixas.setdefault((p.familia.split()[-1], round(p.posicao, 6)), []).append(p)
+    malhas = {p.familia.split()[-1]: p for p in armacao.pecas if p.familia.startswith("malha ")}
+    saida = []
+    por_malha: dict = {}
+    for linha, (t, comb) in sorted(t_linhas.items()):
+        d, pos = linha
+        ps = next((v for (dd, pp), v in faixas.items() if dd == d and abs(pp - pos) < 1e-3), None)
+        if ps:
+            n = sum(p.quantidade * p.grupos for p in ps)
+            n1 = sum(p.quantidade for p in ps if p.camada == 1)
+            phi = max(p.bitola for p in ps)
+            s = 1.2 * d_est / (n1 - 1) if n1 > 1 else 15.0 * phi / 10.0
+            saida.append(abertura(t, n, phi, s, c_cm, bloco.fck, fyk, wk_lim, linha, comb))
+        elif d in malhas:
+            t0, c0 = por_malha.get(d, (0.0, comb))
+            por_malha[d] = (t0 + t, c0 if t0 >= t else comb)
+        else:
+            avisos.append(f"abertura de fissuras não verificada no {rotulo_linha(linha)}: sem barras próprias no detalhe")
+    for d, (t, comb) in sorted(por_malha.items()):
+        m = malhas[d]
+        saida.append(abertura(t, m.quantidade * m.grupos, m.bitola, float(m.espacamento_cm or 15.0 * m.bitola / 10),
+                              c_cm, bloco.fck, fyk, wk_lim, (f"malha {d}", 0.0), comb))
+    return ConferenciaFissuracao(tuple(saida), tuple(avisos))

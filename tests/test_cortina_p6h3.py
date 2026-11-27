@@ -146,13 +146,6 @@ def test_detalhar_elementos_gera_e_refaz_sem_mudanca():
     assert "CE1 VIGA DE COROAMENTO" not in dtl.detalhar(proj, ed, ("vigas",)).sem_elemento
 
 
-def test_secante_vira_aviso_sem_detalhe():
-    from estructo.aplicacoes import detalhar as dtl
-    proj, ed, c = _caso(tipologia="Secante", espacamento=0.45, largura_viga=0.80)
-    docs, avisos = dtl.gerar(proj, ed, ("cortinas",))
-    assert docs == [] and any("CE1: não detalhada" in a for a in avisos)
-
-
 def test_global_detalha_as_cortinas_com_as_fundacoes():
     from estructo import execucao_global as eg
     assert "cortinas" in eg.tipos_a_detalhar(("fundacoes",))

@@ -119,3 +119,30 @@ está invertido: a V22 tem só a leitura do modelo, e o que falta é a criação
 3. V22: gravar direto os arquivos do modelo do TQS. Descartado: formato binário não documentado, risco de corromper.
 
 O pacote de ida (T.11b, JSON em cm/tf) serve aos caminhos 1 e 2.
+
+## 6. Conferência da montagem (T.11d1, 27/11/2026)
+
+«TQS › Conferir a montagem» lê a pasta do edifício montado no TQS (LDF de cada planta, pelo importador do K.7b), gera o
+pacote de ida dele e o do edifício de trabalho e compara os dois (`estructo/tqs/conferir_ida.py`): plantas (pé-direito,
+repetições), pilares (nasce, morre, seção e centro por lance), vigas (b, h, DFS, eixo, carga linear) e lajes
+(espessura, rebaixo, contorno, cargas por área), com 1 mm. A translação comum de uma planta (DXF inserido fora da
+origem) é informada e descontada. Hipóteses em D-680. Só lê a pasta do TQS.
+
+## 7. Montagem automática na V26 (T.11e, 27/11/2026)
+
+Decisão do Eng. Rodrigo (27/11): montar pela V26, onde o pacote `TQS` é nativo, «o mais fácil possível, utilizando um
+modelo padrão». `tools/tqs_ponte/montar_no_tqs.py` lê o `ida.json`, mostra o plano (ensaio, padrão) e, com `--gravar`,
+abre o edifício modelo padrão (`MODELO-PADRÃO-ESTRUCTO`, ou um modelo de edifício cadastrado com o mesmo nome),
+salva com o nome novo `EST-<edifício>` (recusa se já existir), refaz as plantas (`FloorsPlan.Clear`/`CreateAbove`,
+repetições, fck) e lança no modelo novo (`Model.file.OpenNewModel`):
+
+| Elemento | Chamada | Dados atuais ajustados antes |
+|---|---|---|
+| Pilar (por trecho de mesma seção) | `CreateColumn(x, y)` | `columnGeometry` (tipo R/C, B1, H1, ângulo), inserção pelo centro, nasce no solo, compressão/tirante, número/título, lista de plantas do trecho |
+| Viga | `CreateBeam(pontos)` | `beamGeometry` (largura, altura, excentricidade 0, rebaixo), alinhamento pelo eixo, número/título, carga `TPLOAD_CARVIG` |
+| Laje maciça | `CreateSlab(x, y, 0)` | `slabGeometry` (maciça, espessura, rebaixo), número/título, carga `TPLOAD_CARLAJ` |
+| Carga concentrada e linear | `CreateConcentratedLoad`, `CreateLinearyDistributedLoad` | `TPLOAD_FORCFZ`, `TPLOAD_CARLIN` |
+
+Cargas no caso 1 do TQS, permanente e variável, somadas pela natureza dos casos do Estructo. Ficam à mão, com aviso:
+pilar poligonal, carga em trecho de viga e carga por área numa região. Hipóteses a confirmar na primeira rodada em
+D-681. O fecho é a «TQS › Conferir a montagem» (seção 6).

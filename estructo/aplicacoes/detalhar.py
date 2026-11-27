@@ -431,7 +431,7 @@ def _cortinas(projeto, edificio, calculados=None):
     dimensionamento pelo motor do MuroCalc (`fundacoes.cortinas.dimensionamento`) e o detalhe padrão
     (`cortina_desenho`: corte típico e estacas pelo FundaCalc, viga de coroamento pelo detalhador de vigas), dois
     documentos por trecho, e os detalhes típicos com o método executivo do modelo do escritório (`cortina_tipicos`,
-    P.6h3b), um por cortina, quando o modelo está na biblioteca de detalhes típicos. A cortina que o motor não resolve (secante, dado inválido) não tem detalhe e vira aviso."""
+    P.6h3b), um por cortina, quando o modelo está na biblioteca de detalhes típicos. A cortina que o motor não resolve (dado inválido) não tem detalhe e vira aviso; a secante detalha desde o P.6h5."""
     from estructo.aplicacoes import cortina_desenho as cd
     from estructo.aplicacoes import cortina_tipicos as ct
     from estructo.fundacoes.cortinas import dimensionamento as dc

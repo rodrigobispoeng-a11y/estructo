@@ -236,7 +236,8 @@ def test_corte_esquematico_hachura_o_pavimento_em_edicao_e_desenha_a_fundacao():
     tipos = {p.id: p.tipo for p in e.pavimentos}
     assert [a.nome for a in g.andares] == [f"Pavimento {k}" if tipos[i.pavimento_id] == "Tipo" else i.nome
                                            for k, i in enumerate(e.instancias())]       # 10 andares
-    assert [a.numero for a in g.andares if a.destacado] == list(range(1, 9))         # as 8 repetições
+    # 26/11/2026: hachurada a faixa do pé-direito de cada repetição, logo abaixo da laje dela
+    assert [a.numero for a in g.andares if a.destacado] == list(range(0, 8))         # as 8 repetições
     ys = [a.retangulo.top() for a in g.andares]
     assert ys == sorted(ys, reverse=True)                                            # de baixo para cima
     assert g.pecas == []                                       # padrão "Não definido": sem desenho (09/11/2026)
@@ -248,10 +249,11 @@ def test_corte_esquematico_hachura_o_pavimento_em_edicao_e_desenha_a_fundacao():
     radier = geometria(e, 320, 600, None)
     assert [p.tipo for p in radier.pecas] == ["radier"]
     assert radier.pecas[0].retangulo.width() == pytest.approx(radier.base.width())   # sob toda a base
-    # cada andar é a faixa abaixo da laje dele (pé-direito até o de baixo, 26/11/2026), proporcional: Tipo 1 a 3,00 m
-    # do térreo e Tipo 2 a 2,88 m do Tipo 1
-    tipo1, tipo2 = g.andares[1].retangulo.height(), g.andares[2].retangulo.height()
-    assert tipo2 / tipo1 == pytest.approx(2.88 / 3.0)
+    # como no corte do TQS (26/11/2026 22h35): a faixa acima de cada nível vai até o de cima, proporcional
+    c = [i.cota for i in e.instancias()]
+    faixa1, faixa2 = g.andares[1].retangulo.height(), g.andares[2].retangulo.height()
+    assert faixa2 / faixa1 == pytest.approx((c[3] - c[2]) / (c[2] - c[1]))
+    assert all(a.retangulo.bottom() == pytest.approx(g.niveis[k].y) for k, a in enumerate(g.andares))
     assert g.andares[1].retangulo.bottom() == pytest.approx(g.andares[0].retangulo.top())
 
 
@@ -266,7 +268,8 @@ def test_corte_esquematico_segue_o_modelo_dxf():
     g = geometria(e, 520, 900, None)
     formas = [a.forma for a in g.andares]
     # 09/11/2026: o térreo é mais largo que o tipo; o ático fica reduzido
-    assert formas == ["fundacao", "largo", "normal"] + ["normal"] * 16 + ["reduzido", "reduzido", "normal"]
+    # 26/11/2026 (corte do TQS): a forma é a da faixa ACIMA de cada nível; o nível mais alto é só a linha
+    assert formas == ["fundacao", "largo", "normal"] + ["normal"] * 15 + ["reduzido"] * 3 + ["cobertura"]
     assert [a.numero for a in g.andares] == list(range(22))
     base, terreo = g.andares[0].retangulo, g.andares[1].retangulo
     tipo, atico, cobertura = g.andares[5].retangulo, g.andares[19].retangulo, g.andares[21].retangulo
@@ -274,11 +277,12 @@ def test_corte_esquematico_segue_o_modelo_dxf():
     assert terreo.width() > tipo.width() and terreo.center().x() == pytest.approx(tipo.center().x())
     # topo reduzido ao vão central: metade da largura do edifício (900 a 1800 de 450 a 2250 no DXF)
     assert atico.width() == pytest.approx(tipo.width() / 2) and atico.center().x() == pytest.approx(tipo.center().x())
-    assert cobertura.width() == pytest.approx(tipo.width())        # 21/11/2026: andar normal, não só a laje
-    # 26/11/2026: o terreno fica no nível do térreo, no topo da faixa dele; o nível mais alto é o da cobertura
-    assert g.y_terreno == pytest.approx(terreo.top()) and g.terreno.right() <= base.left() + 1e-6
+    assert cobertura.width() == pytest.approx(atico.width()) and cobertura.height() == 0   # só a linha do topo
+    # 26/11/2026: o terreno fica no nível do térreo; o nível mais alto é o da cobertura
+    assert g.y_terreno == pytest.approx(terreo.bottom()) and g.terreno.right() <= base.left() + 1e-6
     assert len(g.niveis) == 22 and g.niveis[-1].cota == pytest.approx(61.85)
-    assert base.bottom() > terreo.bottom() and base.top() == pytest.approx(terreo.bottom())   # base abaixo da fundação
+    # a base é a faixa entre a fundação (a linha mais baixa) e o térreo
+    assert base.bottom() == pytest.approx(g.niveis[0].y) and base.top() == pytest.approx(terreo.bottom())
     assert len(g.andares[5].pilares) == 4 and len(g.andares[19].pilares) == 2 and len(g.andares[0].pilares) == 6
     assert len(g.andares[1].pilares) == 6                                          # térreo largo: um pilar a mais de cada lado
     # nome da planta só na primeira ocorrência
@@ -286,8 +290,8 @@ def test_corte_esquematico_segue_o_modelo_dxf():
     # sem pavimento Fundação: a base continua desenhada, mais larga, sob o piso mais baixo
     g2 = geometria(_torre(), 320, 600, None)
     assert g2.base is not None and g2.base.width() > g2.andares[0].retangulo.width()
-    # 21/11/2026: a cobertura é um andar normal, com a largura do andar de baixo
-    assert g2.andares[-1].forma == "normal"
+    # o nível mais alto, só a linha, com a largura da faixa de baixo
+    assert g2.andares[-1].forma == "cobertura"
     assert g2.andares[-1].retangulo.width() == pytest.approx(g2.andares[-2].retangulo.width())
 
 
@@ -309,7 +313,8 @@ def test_corte_esquematico_sem_distorcao_e_dentro_da_area(largura, altura):
     g = geometria(e, largura, altura, None)
     tipo = g.andares[1]
     # largura do andar normal = 1800 cm de desenho = 18 m; altura = pé-direito do Tipo
-    assert tipo.retangulo.height() / tipo.retangulo.width() == pytest.approx(tipo.altura / 18.0, rel=1e-6)
+    assert tipo.retangulo.height() / tipo.retangulo.width() == pytest.approx(
+        (g.andares[2].cota - tipo.cota) / 18.0, rel=1e-6)
     _dentro(g, largura, altura)
     # centrado na horizontal quando a altura é que limita
     x_min = -900.0 if g.com_nomes else -320.0          # limites horizontais do desenho (modelo DXF)
@@ -350,8 +355,9 @@ def test_corte_esquematico_tipos_novos_no_topo_ficam_reduzidos():
         Pavimento("Cobertura", 24.0, 1.0, "Cobertura")])
     formas = [a.forma for a in geometria(e, 330, 700, None).andares]
     # 09/11/2026: só ático, barrilete e reservatório reduzem; térreo, garagem e subsolo alargam
+    # 26/11/2026: a faixa acima de cada nível; reduzida se um dos dois níveis é ático, barrilete ou reservatório
     assert formas == (["fundacao", "largo", "normal"] + ["normal"] * 3
-                      + ["normal", "reduzido", "normal", "reduzido", "normal"])
+                      + ["reduzido"] * 4 + ["cobertura"])
     # 21/11/2026: a cobertura do topo é um andar como os outros (a regra da «só laje final» foi eliminada)
 
 
@@ -531,7 +537,7 @@ def test_subsolo_abaixo_do_terreno_e_sobressolo():
     g = geometria(e, 520, 900, None)
     assert [a.forma for a in g.andares][1:6] == ["largo"] * 5
     sub2, terreo = g.andares[1].retangulo, g.andares[3].retangulo
-    assert g.y_terreno == pytest.approx(terreo.top())                 # 26/11/2026: no nível do térreo
+    assert g.y_terreno == pytest.approx(terreo.bottom())              # 26/11/2026: no nível do térreo
     assert g.terreno.bottom() == pytest.approx(sub2.bottom()) and g.terreno.right() == pytest.approx(sub2.left())
     # sem térreo, o terreno fica no topo do subsolo mais alto
     sem_terreo = Edificio("T", "Residencial", pavimentos=[

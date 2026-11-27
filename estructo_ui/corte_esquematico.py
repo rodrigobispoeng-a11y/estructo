@@ -3,10 +3,11 @@
 Segue o modelo de corte esquemático em DXF que o Eng. Rodrigo enviou (fora do repositório),
 adaptado ao número de pavimentos do edifício:
 
-- cada andar é uma faixa com três vãos separados por pilares e a laje DELE no topo: a faixa vai do piso de baixo
-  até o nível do andar (pé-direito até o pavimento de baixo, como no TQS; 26/11/2026);
-- a fundação é uma base mais larga que o edifício (um vão a mais de cada lado), abaixo do nível dela (o topo das
-  sapatas e blocos), com o terreno hachurado à esquerda no nível do térreo;
+- como no corte do TQS (26/11/2026): cada nível é uma linha, de baixo para cima a fundação, o térreo e os demais, com
+  o nome logo acima dela; entre dois níveis, uma faixa com três vãos separados por pilares e a laje do de cima (a
+  altura da faixa é o pé-direito do de cima, até o pavimento de baixo);
+- a faixa entre a fundação e o térreo é a base mais larga que o edifício (um vão a mais de cada lado), com o terreno
+  hachurado à esquerda no nível do térreo;
 - térreo, garagem e subsolo são mais largos que o tipo; só ático, barrilete e reservatório ficam
   reduzidos ao vão central (pedido de 09/11/2026); a cobertura do topo é só a laje final, com o nome
   acima;
@@ -56,7 +57,7 @@ X_COTA = 2900.0
 X_MAX = 3360.0
 X_MIN_COM_NOMES, X_MIN_SEM_NOMES = -900.0, -320.0
 X_NOMES = -260.0          # nome da planta alinhado à direita aqui
-X_TERRENO = {True: -640.0, False: -300.0}
+X_TERRENO = {True: -230.0, False: -300.0}   # com nomes, à direita da coluna deles (26/11/2026)
 
 
 @dataclass(frozen=True)
@@ -147,23 +148,21 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
         return Geometria([], [], terreno, y, [], None, x, com_nomes)
 
     formas = _formas(instancias, tipos)
-    # pé-direito até o pavimento de baixo, como no TQS (pedido do Eng. Rodrigo, 26/11/2026; a planta de fôrmas é uma
-    # vista inferior): a faixa de cada andar vai do piso de baixo até a laje DELE, no topo; a fundação fica no topo das
-    # sapatas e blocos, e a base mais larga é desenhada abaixo dela. Sem pavimento Fundação, o mais baixo desce o
-    # pé-direito dele (3 m se não tiver) e a base fica sob essa faixa.
+    # como no corte esquemático do TQS (pedido do Eng. Rodrigo, 26/11/2026 22h35, com o corte do TQS ao lado): cada
+    # nível é uma linha, de baixo para cima a fundação, o térreo e os demais; o nome de cada planta fica logo ACIMA da
+    # linha dela, e a faixa entre dois níveis é desenhada com a laje do de cima. A faixa entre a fundação e o térreo é
+    # a base mais larga; nada fica abaixo da linha da fundação além das sapatas, blocos e estacas. Sem pavimento
+    # Fundação, uma base de 1 m fica abaixo do mais baixo (no lugar da fundação).
     cotas = [i.cota for i in instancias]
     topo = cotas[-1]
     fundacao_sintetica = formas[0] != "fundacao"
-    pe_mais_baixo = next((float(p.pe_direito) for p in edificio.pavimentos if p.id == instancias[0].pavimento_id), 0.0)
-    if not math.isfinite(pe_mais_baixo) or pe_mais_baixo <= 0:
-        pe_mais_baixo = 3.0
-    pisos = [cotas[k - 1] if k > 0 else (cotas[0] - pe_mais_baixo if fundacao_sintetica else cotas[0])
-             for k in range(len(cotas))]                      # piso (fundo) da faixa de cada andar
-    c_base = cotas[0] if not fundacao_sintetica else pisos[0]   # topo da base mais larga
-    baixo = c_base - ALTURA_FUNDACAO_PADRAO
+    if fundacao_sintetica:
+        baixo, c_base = cotas[0] - ALTURA_FUNDACAO_PADRAO, cotas[0]
+    else:
+        baixo, c_base = cotas[0], (cotas[1] if len(cotas) > 1 else cotas[0] + ALTURA_FUNDACAO_PADRAO)
     # a base tem altura mínima para o nome caber; acima dela, a escala é a mesma para todos os andares
     disponivel = max(fundo_px - topo_px, BASE_MINIMA + 1.0)   # área mínima: nunca escala negativa
-    escala_y = min(disponivel / max(topo - baixo, 1e-9), escala_x_max * 100)   # px por metro
+    escala_y = min(disponivel / max(max(topo, c_base) - baixo, 1e-9), escala_x_max * 100)   # px por metro
     base_px = max((c_base - baixo) * escala_y, BASE_MINIMA)
     if base_px > (c_base - baixo) * escala_y and topo > c_base:
         escala_y = min(escala_y, (disponivel - base_px) / (topo - c_base))
@@ -185,42 +184,51 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
 
     laje_px = ALTURA_LAJE * escala_y
     siglas = siglas_das_ocorrencias([tipos.get(i.pavimento_id, "Tipo") for i in instancias])
+    # o pavimento em edição: hachurada a faixa do pé-direito dele (abaixo da laje dele); a fundação, a faixa de cima
+    destaques = {k for k, i in enumerate(instancias) if i.pavimento_id == pavimento_em_edicao}
+    faixas_destacadas = {k - 1 if k > 0 else k for k in destaques}
     andares: list[Andar] = []
     vistos: set[str] = set()
-    for k, (inst, forma) in enumerate(zip(instancias, formas)):
+    n = len(instancias)
+    for k, inst in enumerate(instancias):
         planta = "" if inst.pavimento_id in vistos else nomes.get(inst.pavimento_id, inst.nome)
         if nome_automatico(nomes.get(inst.pavimento_id, "")) and tipos.get(inst.pavimento_id) in ("Tipo", "Outro"):
             inst = dataclasses.replace(inst, nome=f"Pavimento {k}")   # nome segue o número do andar (09/11/2026)
         vistos.add(inst.pavimento_id)
-        destacado = inst.pavimento_id == pavimento_em_edicao
-        if forma == "fundacao":                      # a base, abaixo do nível da fundação; pé-direito zero
-            y_piso, y_teto, pe = y(baixo), y(inst.cota), 0.0
-        else:
-            y_piso, y_teto, pe = y(pisos[k]), y(inst.cota), inst.cota - pisos[k]
+        pe = 0.0 if k == 0 and not fundacao_sintetica else inst.pe_direito
+        if k + 1 < n:                                # faixa acima do nível, com a laje do de cima
+            de_cima = tipos.get(instancias[k + 1].pavimento_id, "Tipo")
+            # reduzida ao vão central se um dos dois níveis é ático, barrilete ou reservatório (o topo do edifício)
+            forma = ("fundacao" if formas[k] == "fundacao" else "reduzido"
+                     if formas[k] == "reduzido" or de_cima in TIPOS_REDUZIDOS else formas[k])
+            y_piso, y_teto = y(inst.cota), y(cotas[k + 1])
+        else:                                        # o mais alto: só a linha do nível, com o nome acima
+            forma = "cobertura"
+            y_piso = y_teto = y(inst.cota)
         alt_px = y_piso - y_teto
-        esq, dir_ = LIMITES[forma]
+        largura_de = forma if forma != "cobertura" else (andares[-1].forma if andares else "normal")
+        esq, dir_ = LIMITES[largura_de]           # o nível mais alto com a largura da faixa de baixo
         contorno = QRectF(x(esq), y_teto, x(dir_) - x(esq), alt_px)
-        espessura = min(max(laje_px, 1.5), alt_px * 0.3) if forma != "fundacao" else alt_px * 0.4
-        laje = QRectF(contorno.left(), y_teto, contorno.width(), espessura)
+        espessura = (min(max(laje_px, 1.5), alt_px * 0.3) if forma != "fundacao" else alt_px * 0.4) if alt_px > 0 else 0.0
+        laje = QRectF(contorno.left(), y_teto, contorno.width(), espessura) if alt_px > 0 else None
         pilares = tuple(QRectF(x(c), y_teto + espessura, x(c + PILAR) - x(c), alt_px - espessura)
-                        for c in COLUNAS[forma])
+                        for c in COLUNAS[forma]) if alt_px > 0 else ()
         andares.append(Andar(inst.nome, k, inst.pavimento_id, inst.cota, pe, contorno,
-                             destacado, forma, laje, pilares, planta, siglas[k]))
+                             k in faixas_destacadas, forma, laje, pilares, planta, siglas[k]))
 
-    # base mais larga: o andar Fundação ou, sem ele, uma base de 1 m sob o piso mais baixo
+    # base mais larga: a faixa entre a fundação e o de cima ou, sem fundação, uma base de 1 m sob o mais baixo
     if fundacao_sintetica:
         base = QRectF(x(0), y(c_base), x(2700) - x(0), y(baixo) - y(c_base))
     else:
-        base = andares[0].retangulo
-    # terreno à esquerda, no nível do térreo; sem térreo, no topo do subsolo mais alto (o piso do primeiro pavimento
-    # acima dele) ou no topo da base. Pedido de 21/11/2026: o subsolo fica abaixo do terreno, então a hachura de solo
-    # desce ao lado dos subsolos até a base
+        base = QRectF(x(0), y(c_base), x(2700) - x(0), y(baixo) - y(c_base))
+    # terreno à esquerda, no nível do térreo; sem térreo, no nível do subsolo mais alto ou no topo da base. Pedido de
+    # 21/11/2026: o subsolo fica abaixo do terreno, então a hachura de solo desce ao lado dos subsolos até a base
     terreos = [a for a in andares if tipos.get(a.pavimento_id) == "Térreo"]
     subsolos = [a for a in andares if tipos.get(a.pavimento_id) == "Subsolo"]
     if terreos:
         y_terreno = y(terreos[0].cota)
     elif subsolos:
-        y_terreno = y(subsolos[-1].cota)       # a laje do subsolo mais alto fica no topo da faixa dele
+        y_terreno = subsolos[-1].retangulo.top()      # o nível de cima do subsolo mais alto (a laje sobre ele)
     else:
         y_terreno = base.top()
     x_terreno = x(X_TERRENO[com_nomes])
@@ -228,8 +236,6 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
     x_face = x(LIMITES["largo"][0]) if subsolos else x(0)          # encostado na face do subsolo
     terreno = QRectF(x_terreno, y_terreno, x_face - x_terreno, max(faixa, base.top() - y_terreno))
     niveis = [Nivel(y(c), c) for c in cotas]
-    if fundacao_sintetica:
-        niveis.insert(0, Nivel(y(c_base), c_base))
     pecas = _fundacao(edificio.fundacao, x, escala_x, base.bottom(), y_fundo)
     return Geometria(andares, pecas, terreno, y_terreno, niveis, base, x, com_nomes)
 
@@ -331,9 +337,8 @@ class CorteEsquematico(QWidget):
         ocupados: list[float] = []
         esq_txt, dir_txt = x(VAO_CENTRAL[0]) + 3, x(VAO_CENTRAL[1]) - 3
         for a in sorted(g.andares, key=lambda a: (not a.destacado, a.numero)):
-            # no meio da faixa (26/11/2026: a faixa do térreo, abaixo dele, costuma ter 1 m; no pé dela, o texto
-            # encostava no do andar de cima e sumia)
-            y = a.retangulo.center().y() + alt_txt / 2
+            # logo acima da linha do nível, como no corte do TQS (26/11/2026 22h35)
+            y = a.retangulo.bottom() - 1
             if any(abs(y - o) < alt_txt - 1 for o in ocupados):
                 continue
             ocupados.append(y)
@@ -361,10 +366,10 @@ class CorteEsquematico(QWidget):
             livres.append(nv.y)
             p.drawText(QRectF(x(X_COTA) + 2, nv.y - alt_txt, x(X_MAX) - x(X_COTA) - 2, alt_txt),
                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom, formatar_numero(nv.cota, 2))
-        for a in g.andares:
-            if a.forma == "cobertura" or a.altura <= 0:
+        for a, de_cima in zip(g.andares, g.andares[1:]):     # a faixa entre dois níveis: o pé-direito do de cima
+            if de_cima.cota - a.cota <= 0:
                 continue
-            texto = formatar_numero(a.altura, 2)
+            texto = formatar_numero(de_cima.cota - a.cota, 2)
             if p.fontMetrics().horizontalAdvance(texto) + 2 > a.retangulo.height():
                 continue
             p.save()

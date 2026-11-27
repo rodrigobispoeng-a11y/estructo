@@ -1,10 +1,14 @@
 name: testes
+# Rodada disparada pela fila de mesclagem aparece como «fila PR #N» (a fila conta por esse nome que só um PR está na vez).
+run-name: ${{ inputs.pr && format('fila PR #{0}', inputs.pr) || (inputs.escopo == 'lentos' && 'main: lentos e seriais após a fila' || (github.event.pull_request.title || github.event.head_commit.message || github.workflow)) }}
 
 # Quando roda (decisão de 13/11/2026, para aliviar os runners do Predator):
-# - push no main: sempre (suíte completa a cada merge);
+# - push no main: sempre (suíte completa a cada merge feito à mão);
 # - PR: só com o label "pronto" (ao pôr o label e a cada push depois dele). Enquanto o PR não
 #   tem o label, a frente usa a suíte local e pode dar push à vontade sem ocupar a fila;
-# - mudança só em docs/ ou em arquivos .md não dispara o CI (PR só de documentação mescla sem ele).
+# - mudança só em docs/ ou em arquivos .md não dispara o CI (PR só de documentação mescla sem ele);
+# - workflow_dispatch: a fila de mesclagem (tools/ci/fila.py, 27/11/2026) dispara o CI do PR na vez («escopo: pr») e,
+#   depois de mesclar, os lentos e seriais na main («escopo: lentos»). Manual: «completa».
 on:
   push:
     branches: [main]
@@ -13,13 +17,30 @@ on:
     types: [opened, synchronize, reopened, labeled]
     paths-ignore: ["docs/**", "**/*.md"]
   workflow_dispatch:
+    inputs:
+      escopo:
+        description: "completa (tudo), pr (sem os lentos) ou lentos (só lentos e seriais)"
+        type: choice
+        options: [completa, pr, lentos]
+        default: completa
+      pr:
+        description: "número do PR quando a fila dispara o CI dele"
+        type: string
+        default: ""
 
 # Um push novo no mesmo PR cancela a execução anterior ainda em curso. No main a
 # execução em curso termina (senão, com merges frequentes, o main nunca fica verde);
 # só a pendente mais antiga é trocada pela mais nova.
 concurrency:
-  group: testes-${{ github.ref }}
+  group: testes-${{ github.ref }}-${{ inputs.escopo || 'evento' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# A fila mescla, traz a main para o ramo, rotula e dispara o CI com o GITHUB_TOKEN.
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: write
 
 jobs:
   pytest:
@@ -27,8 +48,6 @@ jobs:
     # Runner próprio no Predator do Eng. Rodrigo (Windows 11), decisão de 12/11/2026:
     # a cota de minutos do GitHub esgotou com o volume das frentes.
     runs-on: [self-hosted, Windows, X64]
-    # 13/11/2026: a suíte serial chegou a 55–75 min com 4 runners juntos; com -n 3 e sem os lentos
-    # no PR ela cai para bem menos. 60 dá folga ao main, que roda tudo.
     timeout-minutes: 60
     env:
       QT_QPA_PLATFORM: offscreen
@@ -37,6 +56,14 @@ jobs:
       OPENBLAS_NUM_THREADS: "1"
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
+      # Escopo da suíte: pr (sem os lentos), completa (main) ou lentos (main depois de um merge da fila).
+      ESCOPO: ${{ inputs.escopo || (github.event_name == 'pull_request' && 'pr' || 'completa') }}
+      # Processos de teste por runner (pytest-xdist). Ajustável sem PR na variável do repositório PYTEST_N
+      # (Settings > Secrets and variables > Actions > Variables). 3 desde 13/11/2026 (4 runners × 3 cabem na memória).
+      PYTEST_N: ${{ vars.PYTEST_N || '3' }}
+      # worksteal (27/11/2026): o processo que termina a sua parte pega testes ainda não iniciados dos outros; com
+      # testes de 1 s a 80 s no mesmo arquivo, a parte final da suíte deixa de rodar num processo só.
+      PYTEST_XDIST: --dist worksteal
     # cmd em vez de PowerShell: no Predator a política de execução bloqueia scripts .ps1
     # (o actions/setup-python falhou por isso). Usa o Python 3.13 já instalado na máquina.
     defaults:
@@ -44,22 +71,38 @@ jobs:
         shell: cmd
     steps:
       - uses: actions/checkout@v4
-      - run: py -3.13 -m venv .venv-ci
-      - run: .venv-ci\Scripts\python -m pip install -r requirements-dev.txt
-      # Pasta temporária do pytest dentro da pasta do runner: com vários runners na mesma
-      # máquina, cada execução usa a sua (o padrão seria %TEMP%\pytest-of-<usuário>, comum a todas).
-      # Testes em paralelo (pytest-xdist, 3 processos por runner: 4 runners × 3 cabem na memória do Predator). No PR pula os marcados como lentos
-      # (lista em tests/conftest.py); no main roda a suíte inteira, inclusive os lentos.
-      # Os marcados como "serial" (falham com xdist no Windows) rodam depois, num processo só.
+      # Ambiente Python reaproveitado entre execuções (pasta de ferramentas do runner, chave = hash dos requisitos):
+      # antes se recriava .venv-ci e reinstalava tudo a cada execução (~1 min 20 s). Grava PY no ambiente do job.
+      - name: ambiente Python (reaproveitado)
+        run: py -3.13 tools\ci\venv_ci.py
+      # Testes em paralelo (pytest-xdist). No PR, --maxfail=10 (27/11/2026): PR quebrado para cedo e libera o runner
+      # (a lista das 10 primeiras falhas basta para a frente corrigir); a main roda tudo para mostrar o estrago inteiro. Os marcados como "serial" (falham com xdist no Windows) rodam depois, num
+      # processo só. Lentos: lista em tests/conftest.py; o PR pula, a main roda.
       - name: pytest (PR, sem os lentos)
-        if: github.event_name == 'pull_request'
-        run: .venv-ci\Scripts\python -m pytest -q -n 3 -m "not lento and not serial" --basetemp="%RUNNER_TEMP%\pytest"
+        if: env.ESCOPO == 'pr'
+        run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -n %PYTEST_N% %PYTEST_XDIST% --maxfail=10 -m \"not lento and not serial\""
       - name: pytest (PR, testes seriais)
-        if: github.event_name == 'pull_request'
-        run: .venv-ci\Scripts\python -m pytest -q -m "serial and not lento" --basetemp="%RUNNER_TEMP%\pytest"
+        if: env.ESCOPO == 'pr'
+        run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -m \"serial and not lento\""
       - name: pytest (main, suíte completa)
-        if: github.event_name != 'pull_request'
-        run: .venv-ci\Scripts\python -m pytest -q -n 3 -m "not serial" --basetemp="%RUNNER_TEMP%\pytest"
+        if: env.ESCOPO == 'completa'
+        run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -n %PYTEST_N% %PYTEST_XDIST% -m \"not serial\""
       - name: pytest (main, testes seriais)
-        if: github.event_name != 'pull_request'
-        run: .venv-ci\Scripts\python -m pytest -q -m "serial" --basetemp="%RUNNER_TEMP%\pytest"
+        if: env.ESCOPO == 'completa'
+        run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -m serial"
+      # Depois de um merge da fila: o PR acabou de passar na mesma árvore sem os lentos; faltam só eles.
+      - name: pytest (main, lentos)
+        if: env.ESCOPO == 'lentos'
+        run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -n %PYTEST_N% %PYTEST_XDIST% -m \"lento and not serial\""
+      - name: pytest (main, lentos seriais)
+        if: env.ESCOPO == 'lentos'
+        run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -m \"lento and serial\" || if errorlevel 5 exit /b 0"
+      # Fila de mesclagem (tools/ci/fila.py): PR verde que já contém a main é mesclado; os demais entram na vez um
+      # de cada vez. Roda ao fim de toda execução, verde ou não, para a fila nunca parar.
+      - name: fila de mesclagem
+        if: always() && (github.event_name == 'pull_request' || inputs.pr != '' || github.ref == 'refs/heads/main')
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_VERDE: ${{ job.status == 'success' && (github.event.pull_request.number || inputs.pr) || '' }}
+          SHA_VERDE: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: "py -3.13 tools\\ci\\fila.py --verde \"%PR_VERDE%\" %SHA_VERDE%"

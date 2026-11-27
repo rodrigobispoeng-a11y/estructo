@@ -1311,6 +1311,19 @@ def barras_protensao(m: dict) -> tuple[list, list, set, list]:
     hosp = [hp.Prisma("viga", ((0.0, 0.0), (bw, 0.0), (bw, h), (0.0, h)), L, eixo_u=(0.0, 1.0, 0.0),
                       eixo_v=(0.0, 0.0, 1.0), papel="viga")]
     contatos = {frozenset((a.id, b.id)) for i, a in enumerate(barras) for b in barras[i + 1:]}
+    # fretagem atrás das placas (27/11/2026, D-536): grampos U e barras transversais, armadura passiva (CA-50); a
+    # transversal encosta por dentro do canto do U (contato declarado, como a barra no canto do estribo)
+    fret = m.get("fretagem") or {}
+    phi = float(fret.get("phi", 10.0))
+    us, ts = [], []
+    for k, g in enumerate(fret.get("grampos", ()), start=1):
+        pts = tuple((x / 100.0, z / 100.0, y / 100.0) for x, y, z in g["pontos"])
+        us.append(b3.Barra3D(f"fretagemU{k}", pts, bitola=phi, aco="50A", marca=None, elemento="viga"))
+    for k, t in enumerate(fret.get("transversais", ()), start=1):
+        pts = tuple((x / 100.0, z / 100.0, y / 100.0) for x, y, z in t["pontos"])
+        ts.append(b3.Barra3D(f"fretagemT{k}", pts, bitola=phi, aco="50A", marca=None, elemento="viga"))
+    contatos |= {frozenset((u.id, t.id)) for u in us for t in ts}
+    barras += us + ts
     # o bloco realista da ancoragem do VigaCalc, com as cores do app (Eng. Rodrigo, 23/11/2026)
     from estructo.protensao import ancoragem_3d as a3
     pecas = []

@@ -171,7 +171,8 @@ def test_documento_da_protendida_tem_a_passiva_e_os_cabos_abaixo():
     assert "erro" not in info and info["cordoalhas"] == vp.protensao.dimensionamento.n
     ids = set(info["objetos_cabos"])
     cabos = [o for o in doc.objetos if o.id in ids]
-    assert len(doc.objetos) == len(passiva.objetos) + len(cabos) and cabos
+    fret = set(info["fretagem"]["objetos"])            # a fretagem atrás das placas (D-536, 27/11/2026)
+    assert len(doc.objetos) == len(passiva.objetos) + len(cabos) + len(fret) and cabos and fret
     assert {o.nivel for o in cabos} <= ({n for n, _ in pdes.NIVEIS_CABOS.values()}
                                        | {pdes.NIVEL_OUTROS[0], pdes.NIVEL_LINHAS_EIXOS[0]})
     y_passiva, _ = pdes._limites_y(passiva.objetos)

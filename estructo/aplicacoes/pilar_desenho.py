@@ -34,6 +34,20 @@ from estructo.desenho import ferro_desenho as fd
 from estructo.desenho import tipos_ferro as tf
 from estructo.desenho.ferro_desenho import FORMATO_ESCRITORIO, Ferro
 from estructo.desenho.ferros import texto_bitola
+from contextvars import ContextVar
+
+# critério `detalhamento_nome_nivel` (pedido de 26/11/2026): o nome do nível escrito no detalhe; o nome completo continua
+# sendo a chave dos lances (`LanceArmacao.nivel`), só o texto muda
+NOME_COMPLETO, INICIAIS = "Nome completo", "Iniciais (FUN, TER, TIP, COB)"
+NOME_DO_NIVEL: ContextVar[str] = ContextVar("nome_do_nivel", default=NOME_COMPLETO)
+
+
+def rotulo_do_nivel(nome: str) -> str:
+    """O texto do nível no detalhe pelo critério em vigor (`NOME_DO_NIVEL`)."""
+    if NOME_DO_NIVEL.get() == INICIAIS:
+        from estructo.modelo import iniciais_do_nivel
+        return iniciais_do_nivel(nome)
+    return nome
 
 N_FORMA, N_FERRO, N_COTA, N_TITULO = 216, 220, 221, 222
 N_BARRA_CORTE, N_NIVEL, N_PILAR, N_VISTAS = 224, 227, 228, 235
@@ -330,7 +344,8 @@ class _Pilar:
         f.prim(N_NIVEL, "Linha", [(xn - self.x(4.0), y), (x1, y)])
         # sem a marca em V no nível: as setas do pé-direito já chegam na linha e a marca ficava sobreposta a elas
         # (pedido de 15/11/2026 13h56 Cuiabá: «setas sobrepostas e setas sobrando»)
-        f.texto(N_NIVEL, nome, (xn - self.x(4.0), y + self.x(2.4)), altura_mm=NIVEL_MM, alinhar="direita")
+        f.texto(N_NIVEL, rotulo_do_nivel(nome), (xn - self.x(4.0), y + self.x(2.4)), altura_mm=NIVEL_MM,
+                alinhar="direita")
 
     def pe_direito(self, y0: float, y1: float, valor_cm: int) -> None:
         f, xn, s = self.f, self.x(X_NIVEL_MM), self.x(1.0)

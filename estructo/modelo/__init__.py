@@ -401,6 +401,21 @@ SIGLAS_PAVIMENTO = {"Fundação": "FUN", "Garagem": "GAR", "Térreo": "TER", "Me
                     "Cobertura": "COB"}
 
 
+# Iniciais do nome do nível nos detalhes (pedido do Eng. Rodrigo, 26/11/2026 23h16 Cuiabá: «FUN, TER, SUP, TIP, COB»):
+# as três primeiras letras da primeira palavra do nome, em maiúsculas e sem acento, e o número da ocorrência colado
+# («Tipo 3» → TIP3, «1º Subsolo» → SUB1), para dois níveis não ficarem com o mesmo rótulo. Critério
+# `detalhamento_nome_nivel`.
+def iniciais_do_nivel(nome: str) -> str:
+    import unicodedata
+    texto = str(nome or "").replace("º", "").replace("ª", "").replace("°", "")     # ordinais: «1º Subsolo»
+    texto = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().upper()
+    palavras = re.findall(r"[A-Z]+", texto)
+    numeros = re.findall(r"\d+", texto)
+    if not palavras:
+        return texto.strip()
+    return palavras[0][:3] + "".join(numeros)
+
+
 def siglas_das_ocorrencias(tipos: list[str]) -> list[str]:
     """Sigla de cada ocorrência, de baixo para cima (lista de tipos, uma entrada por ocorrência).
 

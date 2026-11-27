@@ -1330,6 +1330,8 @@ def _nivel(d: _Det, nome: str, y: float, x_n: float, x_r: float) -> None:
     d.poli(N_INDICACAO, [(x_n, y + 0.2 * k), (x_n + 0.8 * k, y + 0.2 * k), (x_n + 0.65 * k, y),
                          (x_n + 0.5 * k, y + 0.2 * k)])
     h = e.nome_nivel
+    from estructo.aplicacoes.pilar_desenho import rotulo_do_nivel
+    nome = rotulo_do_nivel(nome)          # critério `detalhamento_nome_nivel` (26/11/2026)
     d.texto(N_INDICACAO, nome, (x_n + 0.8 * k - h * len(nome), y + e.nome_dy), h)
 
 
@@ -1670,12 +1672,27 @@ def documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, ac
                aco_estribo: str = "CA-60", embutimento_arranque: float | None = None, arranjos=None,
                modelo: str = MODELO_PRUMADA, escala_secao: int = 25, escala_elevacao: int = 35,
                posicao_estribo: str = ESTRIBO_ABAIXO, vezes: int = 1,
-               altura_max_cm: float | None = None) -> list[dd.DocumentoDesenho]:
+               altura_max_cm: float | None = None, nome_nivel: str | None = None) -> list[dd.DocumentoDesenho]:
     """Documentos «armadura_pilar» do pilar no modelo do escritório: um por lance (`MODELO_LANCE`, «P7 Lance 4») ou um
     com a prumada inteira (`MODELO_PRUMADA`, «P26 Lances 1 - 3»). Seção retangular, sem engarrafamento; os outros casos
     (L, U, circular, engarrafamento) ainda saem pelo desenho anterior (`pilar_desenho.documento`), um documento.
     `vezes`: pilares iguais; o «nX» vai à direita do título, já com o lugar reservado (sem cruzar nada).
-    `altura_max_cm`: altura útil da folha (cm de papel); a prumada maior se divide em trechos de lances."""
+    `altura_max_cm`: altura útil da folha (cm de papel); a prumada maior se divide em trechos de lances.
+    `nome_nivel`: critério `detalhamento_nome_nivel` (nome completo, padrão, ou só as iniciais: FUN, TER, TIP1)."""
+    from estructo.aplicacoes import pilar_desenho as pdz
+    marca = pdz.NOME_DO_NIVEL.set(nome_nivel or pdz.NOME_COMPLETO)
+    try:
+        return _documentos(nome, lances, arm, nivel_base=nivel_base, cobrimento=cobrimento, aco=aco,
+                           aco_estribo=aco_estribo, embutimento_arranque=embutimento_arranque, arranjos=arranjos,
+                           modelo=modelo, escala_secao=escala_secao, escala_elevacao=escala_elevacao,
+                           posicao_estribo=posicao_estribo, vezes=vezes, altura_max_cm=altura_max_cm)
+    finally:
+        pdz.NOME_DO_NIVEL.reset(marca)
+
+
+def _documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, aco: str, aco_estribo: str,
+                embutimento_arranque: float | None, arranjos, modelo: str, escala_secao: int, escala_elevacao: int,
+                posicao_estribo: str, vezes: int, altura_max_cm: float | None) -> list[dd.DocumentoDesenho]:
     from estructo.aplicacoes import pilar_desenho as pdz
     lances = list(lances)
     if modelo not in MODELOS:

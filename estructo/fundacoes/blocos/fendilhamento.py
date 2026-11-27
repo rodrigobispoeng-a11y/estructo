@@ -82,7 +82,7 @@ class ConferenciaFendilhamento:
 
 
 def conferir(bloco: Bloco, fends: list[FendilhamentoPilar], as_face: float) -> list[ConferenciaFendilhamento]:
-    """Hipóteses (D-654, a confirmar):
+    """Critério (D-654, aprovado pelo Eng. Rodrigo em 27/11/2026):
     - barras da direção x (tração em x) são as de pele das duas faces de normal ±y; contam só as faces que o prisma
       de difusão alcança na outra direção (distância do centro do pilar à face ≤ b da outra direção / 2);
     - a zona de tração vai de 0,1·b a b abaixo do topo (Leonhardt e Mönnig, vol. 2, difusão de carga concentrada),

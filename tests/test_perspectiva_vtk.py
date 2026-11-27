@@ -7,11 +7,9 @@ Oráculos:
 - Realista com o sol vindo de +x (azimute 0°, fora da vista): a face −x fica só com a luz difusa do céu e sai mais
   escura que a mesma face com o sol vindo de −x (azimute 180°).
 - Textura: repete sem emenda (a primeira e a última coluna diferem só pelo grão), tons em torno de 225.
-- Chão que só recebe sombra (27/11): o chão é renderizado em verde puro e vira papel. Luz no chão = G − max(R, B);
-  referência = o chão mais claro na vizinhança de meia imagem. Numa imagem com 3/4 de chão ao sol (0, 200, 0) e 1/4 a meia luz
-  (0, 100, 0): ref = 200, luz = 100/200 = 0,5; rampa de 0,3 (sombra plena) a 0,75 (papel): k = 0,2/0,45 = 4/9
-  → pixel = (4/9)·255 + (5/9)·(150, 156, 168) = (196,7; 200,0; 206,7), longe da borda (a sombra se apaga nos 12 %
-  do lado junto à borda); o chão ao sol vira o fundo (255, 255, 255); o concreto (180, 178, 170) não muda.
+- Sombra de contato (27/11): o chão é renderizado em verde numa passada à parte, sem sol; luz no chão = G − max(R, B)
+  relativa ao chão livre da vizinhança. Numa imagem com 3/4 de chão livre (0, 200, 0) e 1/4 a meia luz (0, 100, 0):
+  fração = 100/200 = 0,5 longe da borda (perto dela a sombra se apaga); chão livre e concreto = 1.
 """
 import io
 
@@ -91,22 +89,24 @@ def test_janela_estilo_perspectiva(qtbot):
     assert j.atualizar_previa() and not j.previa.pixmap().isNull()
 
 
-def test_chao_vira_papel_com_a_sombra():
-    from estructo_ui.vista3d.perspectiva import _chao_para_branco
+def test_luz_do_chao_para_a_sombra_de_contato():
+    from estructo_ui.vista3d.perspectiva import _luz_do_chao
     img = np.zeros((200, 200, 3), np.uint8)
     img[:, :] = (0, 200, 0)
     img[150:, :] = (0, 100, 0)                    # faixa a meia luz (1/4 da imagem)
     img[:50, :50] = (180, 178, 170)               # um pedaço de concreto
-    out = _chao_para_branco(img, (1.0, 1.0, 1.0)).astype(int)
-    assert tuple(out[80, 120]) == (255, 255, 255)
-    assert np.abs(out[168, 100] - np.array([196.7, 200.0, 206.7])).max() <= 1.5
-    assert tuple(out[10, 10]) == (180, 178, 170)
+    k = _luz_do_chao(img)
+    assert k[80, 120] == pytest.approx(1.0)
+    assert k[168, 100] == pytest.approx(0.5, abs=0.01)
+    assert k[10, 10] == 1.0
 
 
-def test_realista_sombra_no_chao_e_fundo_branco():
+def test_realista_sem_sombra_projetada_no_chao():
+    """Pedido de 27/11 00h28: sem a faixa da sombra no chão; o papel fica branco fora do edifício."""
     e = pv.estilo_pre_definido("Realista")
-    e.sol_na_vista, e.sol_azimute, e.sol_altura = False, 45.0, 35.0     # sol por trás: a sombra vem para a frente
+    e.sol_na_vista, e.sol_azimute, e.sol_altura = False, 45.0, 35.0     # sol por trás: a sombra viria para a frente
     px = _imagem(e)
-    assert not ((px[:, 1].astype(int) - np.maximum(px[:, 0], px[:, 2])) > 25).any()   # nenhum verde sobra
-    assert _tem(px, "#FFFFFF") > len(px) * 0.2                                     # papel
-    assert _tem(px, "#969CA8", tol=12) > 50                                        # sombra no chão
+    verde = (px[:, 1].astype(int) - np.maximum(px[:, 0], px[:, 2])) > 10
+    magenta = (np.minimum(px[:, 0], px[:, 2]).astype(int) - px[:, 1]) > 30
+    assert not verde.any() and not magenta.any()
+    assert _tem(px, "#FFFFFF", tol=2) > len(px) * 0.3

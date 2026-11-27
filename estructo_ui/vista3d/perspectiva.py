@@ -8,14 +8,16 @@ Registra-se em `estructo.perspectiva` ao ser importado. Dois estilos (`estructo.
   (azimute e altura do estilo) com sombras projetadas (`vtkShadowMapPass`), luz difusa do céu inteiro por mapa de
   ambiente (IBL), oclusão de ambiente em espaço de tela (`vtkSSAOPass`), curva fílmica de exposição
   (`vtkToneMappingPass`), textura procedural de concreto com relevo (mapa de normais) por projeção triplanar (1
-  repetição por `TAMANHO_TEXTURA_M`) e a sombra do edifício no chão, macia, sobre o papel branco (`_chao_para_branco`).
+  repetição por `TAMANHO_TEXTURA_M`) e a sombra de contato junto à base, sobre o papel branco (`renderizar`).
 
 Projeção paralela, como a referência; a câmera enquadra exatamente a extensão pedida (m no plano da vista), para a
 imagem cair na caixa da folha na escala 1:N do documento.
 """
 from __future__ import annotations
 
+import io
 import math
+from dataclasses import replace
 
 import numpy as np
 
@@ -26,11 +28,13 @@ TAMANHO_TEXTURA_M = 2.4          # m de concreto por repetição da textura (uma
 LADO_TEXTURA_PX = 1024
 LADO_MAXIMO_PX = 8192            # o maior lado da imagem (limite usual de textura das placas)
 LARGURA_ARESTA_PX_300DPI = 1.6   # ~0,13 mm no papel a 300 dpi
-INTENSIDADE_SOL = 2.2            # PBR: o sol pleno contra o céu difuso
-EXPOSICAO = 1.35
+INTENSIDADE_SOL = 1.9            # PBR: o sol pleno contra o céu difuso
+EXPOSICAO = 1.2
+LADO_CONTATO_PX = 1400            # a passada do chão (só a sombra de contato) é menor: ela é macia
+FOLGA_CONTATO = 0.06              # até 6 % a menos de luz no chão não marca o papel (variação da oclusão)
+FORCA_CONTATO = 2.2               # (1 − luz do chão) × isto = quanto escurece o papel junto à base
 BORDA_SOMBRA = 0.12             # fração do menor lado da figura em que a sombra do chão se apaga
 LIMIAR_VERDE = 10.0              # G − max(R, B) acima disso é chão (o concreto é neutro: fica perto de 0)
-CHAO_AO_SOL, SOMBRA_PLENA = 0.75, 0.3  # fração da luz do chão ao sol: papel a partir de, sombra plena até
 
 
 def _ruido_periodico(rng, lado: int, expoente: float, corte: float = 0.0) -> np.ndarray:
@@ -131,13 +135,13 @@ def _tangentes_triplanares(normais: np.ndarray) -> np.ndarray:
     return t
 
 
-def _ceu(lado: int = 256, brilho: float = 0.38):
+def _ceu(lado: int = 256, brilho: float = 0.62):
     """Mapa de ambiente equirretangular do céu (sRGB): zênite azul claro, horizonte quase branco, chão
     acinzentado quente. Dá a luz difusa vinda de todo o céu (IBL) no lugar da luz de preenchimento."""
     h, w = lado, 2 * lado
     v = (np.arange(h) + 0.5) / h                           # 0 = zênite, 1 = nadir
     alt = (0.5 - v) * math.pi                               # altura angular
-    zen = np.array([0.55, 0.68, 0.88])
+    zen = np.array([0.72, 0.78, 0.88])
     hor = np.array([0.93, 0.94, 0.95])
     chao = np.array([0.52, 0.50, 0.47])
     t = np.clip(np.sin(np.maximum(alt, 0.0)), 0, 1)[:, None] ** 0.6
@@ -148,13 +152,13 @@ def _ceu(lado: int = 256, brilho: float = 0.38):
 
 def _ator_do_chao(prismas, z: float):
     """Plano do chão sob o edifício, em verde puro: só serve para receber sombra e oclusão; depois da imagem
-    pronta vira branco com a sombra em cinza (`_chao_para_branco`)."""
+    pronta vira o papel, com a sombra de contato (`_luz_do_chao`)."""
     from vtkmodules.vtkFiltersSources import vtkPlaneSource
     from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
     pts = np.array(pv.vertices_dos_prismas(prismas))
     x0, y0 = pts[:, 0].min(), pts[:, 1].min()
     x1, y1 = pts[:, 0].max(), pts[:, 1].max()
-    folga = max(1.3 * (pts[:, 2].max() - z), 2.0)        # o comprimento da sombra com o sol a 40° (folgado)
+    folga = max(0.6 * (pts[:, 2].max() - z), 3.0)        # o chão visível em volta da base
     plano = vtkPlaneSource()
     plano.SetOrigin(x0 - folga, y0 - folga, z)
     plano.SetPoint1(x1 + folga, y0 - folga, z)
@@ -171,18 +175,16 @@ def _ator_do_chao(prismas, z: float):
     return ator
 
 
-def _chao_para_branco(rgb: np.ndarray, fundo) -> np.ndarray:
-    """Troca o chão verde pelo fundo, escurecendo para um cinza azulado onde havia sombra (sombra «suspensa» no
-    papel, como nas renderizações de arquitetura). A luz do chão ao sol varia um pouco pela imagem (oclusão em espaço
-    de tela, mapa de sombra); a referência de cada ponto é o chão mais claro na vizinhança de meia imagem (maior que
-    qualquer sombra do edifício na vista), suavizada."""
+def _luz_do_chao(rgb: np.ndarray) -> np.ndarray:
+    """Fração da luz que chega a cada ponto do chão verde (1 = chão livre; fora do chão também 1). A luz do chão
+    livre varia um pouco pela imagem; a referência de cada ponto é o chão mais claro na vizinhança de meia imagem,
+    suavizada. Borrada dentro do chão (sombra macia) e apagada perto da borda da figura."""
     from scipy.ndimage import gaussian_filter, maximum_filter
     f = rgb.astype(float)
-    r, g, b = f[..., 0], f[..., 1], f[..., 2]
-    luz = g - np.maximum(r, b)                              # quanto de verde sobrou: luz que chegou ao chão
+    luz = f[..., 1] - np.maximum(f[..., 0], f[..., 2])      # quanto de verde sobrou: luz que chegou ao chão
     chao = luz > LIMIAR_VERDE
     if not chao.any():
-        return rgb
+        return np.ones(luz.shape)
     h, w = luz.shape
     passo = max(1, max(h, w) // 256)                        # a referência num mapa reduzido (rápido)
     hh, ww = -(-h // passo), -(-w // passo)
@@ -192,27 +194,15 @@ def _chao_para_branco(rgb: np.ndarray, fundo) -> np.ndarray:
     janela = max(3, int(0.5 * max(hh, ww)))
     ref = gaussian_filter(maximum_filter(reduz, size=janela, mode="nearest"), janela / 4)
     ref = np.repeat(np.repeat(ref, passo, axis=0), passo, axis=1)[:h, :w]
-    k = np.clip(luz / np.maximum(ref, 1.0), 0.0, 1.0)
-    # sombra macia (penumbra do sol e do mapa de sombra): borra só dentro do chão (convolução normalizada)
+    k = np.where(chao, np.clip(luz / np.maximum(ref, 1.0), 0.0, 1.0), 1.0)
     sigma = max(1.0, 0.003 * max(h, w))
     m = chao.astype(float)
-    k = np.where(chao, gaussian_filter(k * m, sigma) / np.maximum(gaussian_filter(m, sigma), 1e-6), k)
-    # rampa: o chão com 75 % ou mais da luz de referência é papel (sem cinza de fundo); 30 % ou menos, sombra plena
-    k = np.clip((k - SOMBRA_PLENA) / (CHAO_AO_SOL - SOMBRA_PLENA), 0.0, 1.0)
-    # a sombra some suavemente perto da borda da figura (não fica cortada reta pela caixa da imagem)
+    k = np.where(chao, gaussian_filter(k * m, sigma) / np.maximum(gaussian_filter(m, sigma), 1e-6), 1.0)
     d = BORDA_SOMBRA * min(h, w)
     yy = np.minimum(np.arange(h), np.arange(h)[::-1])[:, None]
     xx = np.minimum(np.arange(w), np.arange(w)[::-1])[None, :]
     perto = np.clip(np.minimum(yy, xx) / max(d, 1.0), 0.0, 1.0)
-    k = 1.0 - (1.0 - k) * (perto * perto * (3 - 2 * perto))
-    sombra = np.array([150.0, 156.0, 168.0])
-    fundo = np.array(fundo, float) * 255
-    novo = fundo * k[..., None] + sombra * (1 - k[..., None])
-    out = f.copy()
-    out[chao] = novo[chao]
-    misto = (~chao) & (luz > 3)                             # borda do edifício contra o chão (FXAA): sem verde
-    out[misto] = np.column_stack([r[misto], np.maximum(r, b)[misto], b[misto]])
-    return np.clip(np.round(out), 0, 255).astype(np.uint8)
+    return 1.0 - (1.0 - k) * (perto * perto * (3 - 2 * perto))
 
 
 def _ator_das_faces(prismas, estilo: pv.EstiloPerspectiva):
@@ -360,41 +350,32 @@ def _passos_realistas(ren, estilo: pv.EstiloPerspectiva, raio_ao: float):
     ren.SetPass(tom)
 
 
-def renderizar(prismas, vista: str, estilo: pv.EstiloPerspectiva, largura_px: int, altura_px: int,
-               elevacao: float = pv.ELEVACAO_ISOMETRICA, extensao=None) -> bytes:
-    """PNG (RGB) da perspectiva: `extensao` = (umin, vmin, umax, vmax) em m no plano da vista (None = a dos prismas),
-    enquadrada exatamente em largura_px × altura_px (a razão deve ser a mesma; a altura manda)."""
+def _cena(prismas, vista: str, estilo: pv.EstiloPerspectiva, largura_px: int, altura_px: int, elevacao: float,
+          extensao, fundo, chao: bool, escala_px: float) -> np.ndarray:
+    """Renderiza uma vez e devolve a imagem (altura, largura, 3) uint8, de cima para baixo."""
     import vtkmodules.vtkRenderingOpenGL2  # noqa: F401
-    from vtkmodules.vtkIOImage import vtkPNGWriter
+    from vtkmodules.util.numpy_support import vtk_to_numpy
     from vtkmodules.vtkRenderingCore import (
         vtkRenderer,
         vtkRenderWindow,
         vtkWindowToImageFilter,
     )
-    if not prismas:
-        raise ValueError("perspectiva sem elementos")
-    fator = max(largura_px, altura_px) / LADO_MAXIMO_PX
-    if fator > 1.0:                         # a imagem maior que a placa: renderiza menor (a folha estica)
-        largura_px, altura_px = max(1, int(largura_px / fator)), max(1, int(altura_px / fator))
     d = pv.direcao_da_vista(vista, elevacao)
     direita, cima = pv.base_da_vista(d)
-    if extensao is None:
-        extensao = pv.extensao_projetada(pv.vertices_dos_prismas(prismas), vista, elevacao)
     u0, v0, u1, v1 = extensao
     uc, vc = (u0 + u1) / 2, (v0 + v1) / 2
     centro = tuple(uc * direita[i] + vc * cima[i] for i in range(3))   # o ponto do plano da vista que vai ao meio
     pontos = pv.vertices_dos_prismas(prismas)
     raio = max(math.dist(centro, p) for p in pontos) + 1.0
     ren = vtkRenderer()
-    ren.SetBackground(*pv.rgb(estilo.fundo))
+    ren.SetBackground(*fundo)
     faces, malha = _ator_das_faces(prismas, estilo)
     ren.AddActor(faces)
-    m_px = altura_px / max(v1 - v0, 1e-9)                    # px por m
-    escala_px = estilo.dpi / 300.0 if fator <= 1.0 else estilo.dpi / 300.0 / fator
     if estilo.arestas:
         ren.AddActor(_ator_das_arestas(malha, estilo, escala_px))
-    if estilo.estilo == "Realista":
-        if estilo.sombras:
+    realista = estilo.estilo == "Realista"
+    if realista:
+        if chao:
             ren.AddActor(_ator_do_chao(prismas, min(p[2] for p in pontos)))
         _luzes(ren, estilo, vista)
         _passos_realistas(ren, estilo, raio_ao=max(0.25, 0.012 * max(u1 - u0, v1 - v0)))
@@ -404,15 +385,13 @@ def renderizar(prismas, vista: str, estilo: pv.EstiloPerspectiva, largura_px: in
     cam.SetPosition(*(centro[i] + d[i] * raio * 2 for i in range(3)))
     cam.SetViewUp(*cima)
     cam.SetParallelScale((v1 - v0) / 2)
-    cam.SetClippingRange(raio * 0.5, raio * 3.5)
-    if estilo.estilo == "Realista" and estilo.sombras:
-        cam.SetClippingRange(raio * 0.05, raio * 12.0)          # o chão vai longe
+    cam.SetClippingRange(raio * (0.05 if chao else 0.5), raio * (6.0 if chao else 3.5))
     janela = vtkRenderWindow()
     janela.SetOffScreenRendering(1)
-    janela.SetMultiSamples(0 if estilo.estilo == "Realista" else 8)
+    janela.SetMultiSamples(0 if realista else 8)
     janela.SetSize(int(largura_px), int(altura_px))
     janela.AddRenderer(ren)
-    if estilo.estilo == "Realista":
+    if realista:
         ren.UseFXAAOn()
     janela.Render()
     filtro = vtkWindowToImageFilter()
@@ -420,23 +399,66 @@ def renderizar(prismas, vista: str, estilo: pv.EstiloPerspectiva, largura_px: in
     filtro.SetInputBufferTypeToRGB()
     filtro.ReadFrontBufferOff()
     filtro.Update()
-    escritor = vtkPNGWriter()
-    escritor.WriteToMemoryOn()
-    if estilo.estilo == "Realista" and estilo.sombras:
-        from vtkmodules.util.numpy_support import numpy_to_vtk, vtk_to_numpy
-        img = filtro.GetOutput()
-        arr = vtk_to_numpy(img.GetPointData().GetScalars()).reshape(-1, 3)
-        lw, lh, _ = img.GetDimensions()
-        arr = _chao_para_branco(arr.reshape(lh, lw, 3), pv.rgb(estilo.fundo)).reshape(-1, 3)
-        img.GetPointData().SetScalars(numpy_to_vtk(np.ascontiguousarray(arr), deep=True))
-        escritor.SetInputData(img)
-    else:
-        escritor.SetInputConnection(filtro.GetOutputPort())
-    escritor.Write()
-    dados = bytes(memoryview(escritor.GetResult()))
+    img = filtro.GetOutput()
+    lw, lh, _ = img.GetDimensions()
+    arr = vtk_to_numpy(img.GetPointData().GetScalars()).reshape(lh, lw, 3)[::-1].copy()
     janela.Finalize()
-    del m_px
-    return dados
+    return arr
+
+
+def _alfa_do_fundo(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """O edifício renderizado sobre fundo magenta (o concreto é neutro): a fração de fundo de cada pixel, com as
+    bordas suavizadas pelo FXAA, e a cor observada do fundo (depois da curva fílmica)."""
+    f = rgb.astype(float)
+    m = np.minimum(f[..., 0], f[..., 2]) - f[..., 1]          # magenta: R e B altos, G baixo
+    puro = m >= np.percentile(m, 99.5) - 2
+    cor_fundo = np.median(f[puro], axis=0)
+    alfa = np.clip(m / max(min(cor_fundo[0], cor_fundo[2]) - cor_fundo[1], 1.0), 0.0, 1.0)
+    return alfa, cor_fundo
+
+
+def renderizar(prismas, vista: str, estilo: pv.EstiloPerspectiva, largura_px: int, altura_px: int,
+               elevacao: float = pv.ELEVACAO_ISOMETRICA, extensao=None) -> bytes:
+    """PNG (RGB) da perspectiva: `extensao` = (umin, vmin, umax, vmax) em m no plano da vista (None = a dos prismas),
+    enquadrada exatamente em largura_px × altura_px (a razão deve ser a mesma; a altura manda).
+
+    Realista com sombras: duas passadas. A do edifício, sozinho (o mapa de sombras cobre só o edifício: sombras
+    nítidas, sem serrilhado), sobre fundo magenta; e a do chão, menor, sem sombra do sol, só com a oclusão de ambiente
+    (a sombra de contato junto à base). O fundo da primeira vira o papel com a sombra de contato da segunda (pedido
+    de 27/11/2026 00h28: sem a sombra projetada no chão)."""
+    from PIL import Image
+    if not prismas:
+        raise ValueError("perspectiva sem elementos")
+    fator = max(largura_px, altura_px) / LADO_MAXIMO_PX
+    if fator > 1.0:                         # a imagem maior que a placa: renderiza menor (a folha estica)
+        largura_px, altura_px = max(1, int(largura_px / fator)), max(1, int(altura_px / fator))
+    if extensao is None:
+        extensao = pv.extensao_projetada(pv.vertices_dos_prismas(prismas), vista, elevacao)
+    escala_px = estilo.dpi / 300.0 if fator <= 1.0 else estilo.dpi / 300.0 / fator
+    papel = pv.rgb(estilo.fundo)
+    contato = estilo.estilo == "Realista" and estilo.sombras
+    if not contato:
+        arr = _cena(prismas, vista, estilo, largura_px, altura_px, elevacao, extensao, papel, False, escala_px)
+    else:
+        arr = _cena(prismas, vista, estilo, largura_px, altura_px, elevacao, extensao, (1.0, 0.0, 1.0), False,
+                    escala_px)
+        alfa, cor_fundo = _alfa_do_fundo(arr)
+        red = max(1, round(max(largura_px, altura_px) / LADO_CONTATO_PX))
+        lw, lh = max(1, largura_px // red), max(1, altura_px // red)
+        sem_sol = replace(estilo, sombras=False, oclusao=True, textura="Nenhuma", arestas=False)
+        chao = _cena(prismas, vista, sem_sol, lw, lh, elevacao, extensao, (1.0, 1.0, 1.0), True, escala_px)
+        k = _luz_do_chao(chao)
+        k = np.asarray(Image.fromarray(np.round(k * 255).astype(np.uint8)).resize((largura_px, altura_px),
+                                                                                   Image.BILINEAR)) / 255.0
+        sombra = np.array([150.0, 156.0, 168.0])
+        escurece = np.clip((1.0 - k - FOLGA_CONTATO) * FORCA_CONTATO, 0.0, 1.0)[..., None]
+        papel_px = np.array(papel) * 255 * (1 - escurece) + sombra * escurece
+        # pixel = (1 − α)·edifício + α·fundo  →  troca o fundo pelo papel com a sombra de contato
+        arr = arr.astype(float) - alfa[..., None] * cor_fundo + alfa[..., None] * papel_px
+        arr = np.clip(np.round(arr), 0, 255).astype(np.uint8)
+    buf = io.BytesIO()
+    Image.fromarray(arr).save(buf, "PNG")
+    return buf.getvalue()
 
 
 pv.registrar_renderizador(renderizar)

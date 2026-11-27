@@ -12,6 +12,20 @@ os.environ.setdefault("ESTRUCTO_PRIORIDADE_NORMAL", "1")
 import pytest  # noqa: E402
 from PySide6.QtCore import QSettings
 
+# VI.1 (plano de validação independente, camada C6): perfis do Hypothesis. «padrao» na suíte de todo dia e no CI do PR
+# (200 exemplos por propriedade, sorteio derivado do próprio teste: mesma entrada em toda máquina e toda rodada, sem
+# banco de exemplos); «longa» na rodada noturna do Predator (tools/validacao/rodada_longa.cmd e o workflow
+# validacao-longa), com 20 000 exemplos e a semente fixa passada por --hypothesis-seed. Sem prazo por exemplo
+# (deadline): no Windows com testes em paralelo o tempo varia e o prazo daria falha falsa. Trocar o perfil:
+# ESTRUCTO_HIPOTESE_PERFIL=longa ou --hypothesis-profile=longa.
+from hypothesis import HealthCheck, settings as _hip  # noqa: E402
+
+_hip.register_profile("padrao", max_examples=200, derandomize=True, database=None, deadline=None,
+                      print_blob=True)
+_hip.register_profile("longa", max_examples=20_000, derandomize=False, database=None, deadline=None,
+                      print_blob=True, suppress_health_check=[HealthCheck.too_slow])
+_hip.load_profile(os.environ.get("ESTRUCTO_HIPOTESE_PERFIL", "padrao"))
+
 
 @pytest.fixture(scope="session", autouse=True)
 def tema_do_aplicativo(qapp):

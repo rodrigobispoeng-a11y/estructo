@@ -789,6 +789,8 @@ class _Grupo(QWidget):
         self.listas: dict[str, QMenu] = {}
         self.rotulos = {item.id: item.rotulo for item in grupo.itens}
         self.dica_original: dict[str, str] = {}
+        self.ocultos: set[str] = set()       # cópias escondidas das opções de lista (só para busca e atalhos)
+        self.separador: QFrame | None = None  # linha à esquerda do grupo na página (some com o grupo)
         for item, tamanho in zip(grupo.itens, tamanhos):
             if item.lista_de:                  # entra no menu do botão dono (montado abaixo)
                 continue
@@ -843,6 +845,7 @@ class _Grupo(QWidget):
             oculto.setIcon(icone(item.icone))
             oculto.clicked.connect(lambda _=False, i=item.id: ao_acionar(i))
             oculto.hide()
+            self.ocultos.add(item.id)
             self.botoes[item.id] = oculto
         coluna.addLayout(linha, 1)
         rodape = QHBoxLayout()
@@ -886,8 +889,10 @@ class _Grupo(QWidget):
             acao.setToolTip(botao.toolTip())
             acao.triggered.connect(botao.click)
 
-    def marcar_em_construcao(self, implementado: Callable[[str], bool]) -> None:
-        """P.10: bloqueia os botões e as opções de lista cujo comando ainda não tem ação."""
+    def marcar_em_construcao(self, implementado: Callable[[str], bool], ocultar: bool = False,
+                             disponivel: Callable[[str], bool] = lambda _i: True) -> None:
+        """P.10: bloqueia os botões e as opções de lista cujo comando ainda não tem ação. Com `ocultar` (preferência
+        «Ocultar comandos em construção», D-640 lote 4), eles somem do ribbon e o grupo sem nenhum some junto."""
         for id_, botao in self.botoes.items():
             dica = self.dica_original.setdefault(id_, botao.toolTip())
             pronto = implementado(id_)
@@ -902,6 +907,16 @@ class _Grupo(QWidget):
             botao.setEnabled(pronto)
             rotulo = self.rotulos.get(id_, dica)
             botao.setToolTip(dica if pronto else f"<b>{rotulo}</b><br>Comando ainda em construção")
+            if id_ not in self.ocultos:
+                botao.setVisible(disponivel(id_) and (pronto or not ocultar))
+            if menu is not None and ocultar:
+                for acao in menu.actions():
+                    acao.setVisible(implementado(acao.data()))
+            elif menu is not None:
+                for acao in menu.actions():
+                    acao.setVisible(True)
+        algum = any(not b.isHidden() for i, b in self.botoes.items() if i not in self.ocultos)
+        self.setVisible(algum)
 
 
 class _LinhaSemAperto(QHBoxLayout):
@@ -931,6 +946,7 @@ class Ribbon(QTabWidget):
         self.botoes: dict[str, QToolButton] = {}
         self._grupos: list[_Grupo] = []      # todos os grupos montados, com as cópias das abas contextuais
         self.implementado: Callable[[str], bool] = lambda _i: True   # P.10: troca a janela pelo registro
+        self.ocultar_em_construcao = False      # D-640, lote 4: preferência do usuário
         self.lancadores: dict[tuple[str, str], QToolButton] = {}   # (aba, grupo) → ⚙
         self._etapas = {e.numero: e for e in etapas}
         # chave pela própria aba: nomes podem repetir em etapas diferentes (Pilares no Modelo e no
@@ -1035,8 +1051,10 @@ class Ribbon(QTabWidget):
                 separador = QFrame()
                 separador.setFrameShape(QFrame.Shape.VLine)
                 separador.setObjectName("separadorGrupoRibbon")    # cor pelo tema (QSS), também no escuro
+                separador.setProperty("grupo_seguinte", grupo.nome)
                 linha.addWidget(separador)
             widget = _Grupo(grupo, self.comandoAcionado.emit, self.criteriosPedidos.emit, tamanhos[i])
+            widget.separador = separador if i else None
             self._grupos.append(widget)
             for id_, botao in widget.botoes.items():
                 # o botão da aba fixa vale como "o" botão do comando; as cópias das abas contextuais são caminhos
@@ -1056,8 +1074,16 @@ class Ribbon(QTabWidget):
         botão dono de lista fica clicável se alguma opção da lista já funciona; a opção dele, no menu, é que bloqueia."""
         if implementado is not None:
             self.implementado = implementado
+        disponivel = lambda id_: self.disponivel(self._funcionalidade_do_botao.get(id_, ""))  # noqa: E731
         for grupo in self._grupos:
-            grupo.marcar_em_construcao(self.implementado)
+            grupo.marcar_em_construcao(self.implementado, self.ocultar_em_construcao, disponivel)
+            if grupo.separador is not None:
+                grupo.separador.setVisible(not grupo.isHidden())
+
+    def definir_ocultar_em_construcao(self, sim: bool) -> None:
+        self.ocultar_em_construcao = bool(sim)
+        self.marcar_em_construcao()
+        self.ajustar_grupos()
 
     def definir_dicas(self, dicas: dict[str, str]) -> None:
         """Dicas ricas dos botões e das opções das listas (nome, atalho, o que faz, onde mora), por id de comando."""
@@ -1077,6 +1103,7 @@ class Ribbon(QTabWidget):
         self.ligadas = None if ligadas is None else set(ligadas)
         for id_, funcionalidade in self._funcionalidade_do_botao.items():
             self.botoes[id_].setVisible(self.disponivel(funcionalidade))
+        self.marcar_em_construcao()             # grupos sem botão à vista somem; em construção segue a preferência
         if self.etapa_atual:
             aba = self.tabText(self.currentIndex())
             numero, self.etapa_atual = self.etapa_atual, 0

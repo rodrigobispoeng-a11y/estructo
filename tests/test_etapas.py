@@ -164,7 +164,7 @@ def test_todos_os_botoes_existem_em_qualquer_etapa(janela):
 def test_menu_arquivo(janela):
     textos = [a.text() for a in janela.menu_arquivo.actions() if not a.isSeparator()]
     assert textos == ["Novo projeto", "Abrir projeto", "Salvar projeto", "Preferências", "Tema claro / escuro",
-                      "Restaurar layout padrão", "Sobre o Estructo"]
+                      "Restaurar layout padrão", "Ajuda dos comandos", "Sobre o Estructo"]   # F1 (D-640)
     assert janela.barra_topo.arquivo.menu() is janela.menu_arquivo
 
 

@@ -185,7 +185,9 @@ QLabel.rotuloGrupoRibbon {{ color: {c.texto_secundario}; font-size: {t.tamanho_b
 QFrame#separadorGrupoRibbon {{ color: {c.borda}; }}
 QToolButton {{ background: transparent; border: 1px solid transparent; border-radius: {e.raio_px}px; padding: 2px 4px; }}
 QToolButton:hover {{ background: {c.hover_botao}; border-color: {c.selecao_lista}; }}
-QToolButton:pressed, QToolButton:checked {{ background: {c.selecao_lista}; border-color: {c.petroleo}; }}
+QToolButton:pressed {{ background: {c.selecao_lista}; border-color: {c.petroleo}; }}
+QToolButton:checked {{ background: {c.hover_botao}; border-color: {c.petroleo}; }}
+QToolButton:checked:hover {{ background: {c.selecao_lista}; }}
 QToolButton:disabled {{ color: {c.texto_desabilitado}; }}
 
 QDockWidget {{ titlebar-close-icon: none; }}

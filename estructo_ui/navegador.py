@@ -10,7 +10,7 @@ Como o Gerenciador do TQS, a tela inicial tem três partes:
 
 Nada aqui desenha modelo nem resultado: o desenho entra depois do ADR do renderer (G02); as
 miniaturas são esquemas fixos por tipo, não o modelo do usuário. Sem cálculo, os únicos produtos
-são os modelos ("sem processamento"); as seções de desenhos e listagens dizem "nenhum item ainda".
+são os modelos ("sem processamento"); as seções vazias dizem «Nenhum item ainda» e o próximo passo para terem itens (D-640, lote 5).
 """
 from __future__ import annotations
 
@@ -165,6 +165,31 @@ class Produto:
 class Secao:
     titulo: str
     produtos: list[Produto] = field(default_factory=list)
+
+
+_GERAR = "Gere em Documentação › Folhas › Gerar detalhamento."
+_DETALHAR = "Gere em Armaduras › Detalhar elementos, depois de dimensionar."
+_PROCESSAR = "Aparecem depois de processar o edifício (Análise › Processar, F5)."
+
+
+def proximo_passo(titulo: str) -> str:
+    """Seção vazia dos Itens da pasta (D-640, lote 5, 27/11/2026): o que fazer para ela ganhar itens."""
+    t = titulo.lower()
+    if t.startswith(("desenhos de fôrma", "plantas de cargas", "plantas de locação", "folhas")):
+        return _GERAR
+    if t.startswith(("armação", "desenhos de armação")):
+        return _DETALHAR
+    if t.startswith(("listagens", "relatórios", "quantitativos", "pórtico", "estabilidade", "grelha")):
+        return _PROCESSAR
+    if t.startswith("escadas"):
+        return "Lance em Modelo › Lajes › Escada."
+    if t.startswith("contenções"):
+        return "Lance em Geotecnia › Contenções."
+    if t.startswith("desenhos"):
+        return f"{_GERAR[:-1]} ou em Armaduras › Detalhar elementos."
+    if t.startswith(("piscinas", "elementos especiais", "reservatórios")):
+        return "Lance o elemento no modelador."
+    return ""
 
 
 def chave_da_pasta(dado) -> str | None:
@@ -610,8 +635,14 @@ class PainelItens(QWidget):
             cab.setData(0, Qt.ItemDataRole.UserRole, None)
             self.lista.addTopLevelItem(cab)
             if not secao.produtos:
-                vazio = QTreeWidgetItem(["   nenhum item ainda", ""])
+                passo = proximo_passo(secao.titulo)
+                vazio = QTreeWidgetItem([f"   Nenhum item ainda.\n   {passo}" if passo else "   Nenhum item ainda.",
+                                         ""])
                 vazio.setFlags(Qt.ItemFlag.NoItemFlags)
+                vazio.setToolTip(0, passo or "Esta seção ainda não tem itens.")
+                fonte_vazio = self.lista.font()
+                fonte_vazio.setItalic(True)
+                vazio.setFont(0, fonte_vazio)
                 cab.addChild(vazio)
             for produto in secao.produtos:
                 simbolo, dica = ESTADOS[produto.estado]

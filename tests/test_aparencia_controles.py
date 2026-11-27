@@ -82,3 +82,97 @@ def test_todo_comando_pronto_do_ribbon_tem_explicacao_propria(qtbot):
     assert sem == []
     assert all(len(t) <= 260 for t in DICAS_BOTOES.values())
     assert "Clique dois cantos opostos do radier" in dica(j.registro.obter("lajes.radier"))
+
+
+def test_central_de_criterios_explica_cada_criterio(qtbot):
+    """Lote 3 (D-640): ⓘ no nome do critério, com padrão, faixa, origem, onde se define e o que refaz."""
+    from estructo import criterios as cr
+    from estructo.modelo import Projeto
+    from estructo_ui.janelas.criterios import JanelaCriterios
+    j = JanelaCriterios(Projeto())
+    qtbot.addWidget(j)
+    d = cr.POR_CHAVE["gama_c"]
+    linha = [x.chave for x in cr.CATALOGO].index("gama_c")
+    item = j.lista.item(linha, 0)
+    assert not item.icon().isNull()
+    dica = item.toolTip()
+    assert f"<b>{d.rotulo}</b>" in dica and "Padrão: " in dica and d.item in dica
+    assert "dimensionamento de vigas" in dica                    # o que muda quando o critério muda
+
+
+def test_f1_abre_a_ajuda_no_comando_e_executa(qtbot):
+    """Lote 3 (D-640): F1 abre a ajuda dos comandos; busca, detalhe e Executar."""
+    from estructo_ui.janela_principal import JanelaPrincipal
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    assert j.registro.atalho("programa.ajuda") == "F1"
+    ajuda = j.abrir_ajuda_comandos("lajes.radier")
+    qtbot.addWidget(ajuda)
+    assert ajuda.comando_atual() == "lajes.radier"
+    html = ajuda.texto.toPlainText()
+    assert "Radier" in html and "Modelo › Lajes › Radier" in html and "pronto para uso" in html
+    ajuda.busca.setText("cortina")                            # busca por nome e palavras-chave
+    nomes = [ajuda.lista.item(i).text() for i in range(ajuda.lista.count())]
+    assert nomes and any("ortina" in n for n in nomes) and len(nomes) < 10
+    ajuda.busca.setText("zzzz-nada")
+    assert ajuda.lista.count() == 0 and "Nenhum comando" in ajuda.texto.toPlainText()
+    ajuda.busca.clear()
+    executados = []
+    j.registro.executado.connect(executados.append)
+    ajuda.mostrar_comando("ver.tema")
+    ajuda.botao_executar.click()
+    assert executados == ["ver.tema"] and not ajuda.isVisible()
+
+
+def test_ocultar_comandos_em_construcao(qtbot):
+    """Lote 4 (D-640): com a preferência, o comando em construção some do ribbon e o grupo sem nenhum some junto;
+    desligada, volta tudo, bloqueado em cinza."""
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.preferencias import Preferencias
+    assert Preferencias().ocultar_em_construcao is False
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    r = j.ribbon
+    em_obra = [i for i, b in r.botoes.items() if not b.isEnabled() and not b.isHidden()]
+    prontos = [i for i, b in r.botoes.items() if b.isEnabled() and not b.isHidden()]
+    assert em_obra and prontos
+    r.definir_ocultar_em_construcao(True)
+    assert all(r.botoes[i].isHidden() for i in em_obra)
+    assert not any(r.botoes[i].isHidden() for i in prontos if i not in r._funcionalidade_do_botao)
+    vazios = [g for g in r._grupos if all(b.isHidden() for i, b in g.botoes.items() if i not in g.ocultos)]
+    assert vazios and all(g.isHidden() for g in vazios)          # ex.: Colisões › Verificar
+    assert all(g.separador is None or g.separador.isHidden() for g in vazios)
+    r.definir_ocultar_em_construcao(False)
+    assert not any(r.botoes[i].isHidden() for i in em_obra if i not in r._funcionalidade_do_botao)
+    assert not any(g.isHidden() for g in vazios)
+
+
+def test_secao_vazia_diz_o_proximo_passo(qtbot):
+    """Lote 5 (D-640): a seção vazia dos Itens da pasta diz como ela ganha itens."""
+    from estructo_ui.navegador import PainelItens, Secao, proximo_passo
+    assert "Gerar detalhamento" in proximo_passo("Desenhos de fôrma")
+    assert "Detalhar elementos" in proximo_passo("Armação de vigas")
+    assert "F5" in proximo_passo("Listagens")
+    assert proximo_passo("Auditoria final") == ""
+    p = PainelItens()
+    qtbot.addWidget(p)
+    p.mostrar([], [Secao("Listagens"), Secao("Auditoria final")])
+    textos = [p.lista.topLevelItem(i).child(0).text(0) for i in range(2)]
+    assert "Nenhum item ainda" in textos[0] and "Processar" in textos[0]
+    assert textos[1].strip() == "Nenhum item ainda."
+
+
+def test_icone_pequeno_tem_traco_mais_grosso(qtbot):
+    """Lote 6 (D-640): a 16 px o traço sobe de 1,5 para 1,8 (na grade de 24), para não virar 1 px cinza."""
+    from PySide6.QtCore import QSize
+    from PySide6.QtGui import QIcon
+
+    from estructo_ui.tema.qt import icone
+
+    def escuros(tamanho: int) -> float:
+        img = icone("carga_pontual").pixmap(QSize(tamanho, tamanho), QIcon.Mode.Normal).toImage()
+        pts = [img.pixelColor(x, y) for x in range(img.width()) for y in range(img.height())]
+        return sum(c.alphaF() for c in pts) / (img.width() * img.height())
+
+    # cobertura relativa (tinta por área) a 16 px fica acima da de 48 px, que mantém o traço original
+    assert escuros(16) > escuros(48) * 1.05

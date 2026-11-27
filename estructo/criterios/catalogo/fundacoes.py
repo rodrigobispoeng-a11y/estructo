@@ -15,6 +15,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("blocos_folga_borda", "Blocos: folga do eixo da estaca à borda além de D/2",
                       "Blocos sobre estacas", 0.15, 0.0, 1.0, "comprimento",
                       "FundaCalc/Nokkentved (distância à borda); D-242", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_embutimento_min", "Blocos: embutimento mínimo da cabeça da estaca no bloco, para aviso",
+                      "Blocos sobre estacas", 0.05, 0.0, 0.30, "comprimento",
+                      "pranchas do escritório (D-249); decisão do Eng. Rodrigo, 27/11/2026 (D-653)", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_altura_min", "Blocos: altura mínima do bloco, para aviso", "Blocos sobre estacas",
+                      0.40, 0.20, 2.0, "comprimento", "D-245 (menor altura do lançamento); D-653", _B_ESC, _BLOCOS),
     DefinicaoCriterio("blocos_eficiencia_grupo", "Blocos: verificar o grupo pela eficiência de Converse-Labarre",
                       "Blocos sobre estacas", True, 0.0, 0.0, "adimensional",
                       "Converse-Labarre (FundaCalc); decisão D-242", _B_ESC, _BLOCOS, tipo="sim/não"),
@@ -84,6 +89,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                               "Estaca Franki (fuste apiloado)")),
     DefinicaoCriterio("estacas_comprimento", "Estacas: comprimento quando a estaca não o tem", "Blocos sobre estacas",
                       12.0, 1.0, 60.0, "comprimento", "D-255 (hipótese, só para o detalhe)", _B_ESC, _BLOCOS),
+    # Q.7 (D-650, hipóteses até a resposta): bloco flexível pelo modelo sólido sobre as molas das estacas
+    DefinicaoCriterio("blocos_flexivel", "Blocos: dimensionamento do bloco flexível", "Blocos sobre estacas",
+                      "automático (D-211)", 0.0, 0.0, "adimensional",
+                      "NBR 6118:2023, 22.7.1 e 22.7.2.2 (flexível pede a análise da distribuição de esforços); "
+                      "classificação pela D-211; modelo sólido D-438, critérios D-439, processamento D-650",
+                      _B_ESC, _BLOCOS, tipo="escolha",
+                      opcoes=("automático (D-211)", "só bielas e tirantes", "sempre pelo sólido")),
     # Muros de arrimo (P.6c7c; decisão do Eng. Rodrigo de 13/11/2026 na D-271: 20 kN/m³, mas configurável). Vale
     # quando o γsat do edifício e o do muro estão vazios (`estructo.modelo.empuxo`); só entra no cálculo com NA.
     # P.6i3d2 (D-278, hipótese): γ do solo de reaterro sobre a sapata, o padrão do SapataCalc (18 kN/m³); entra só na
@@ -94,12 +106,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
 ELEMENTOS: dict[str, tuple[str, ...]] = {
-    **{k: ("Fundações",) for k in ("blocos_espacamento_min_d", "blocos_folga_borda", "blocos_eficiencia_grupo",
+    **{k: ("Fundações",) for k in ("blocos_espacamento_min_d", "blocos_folga_borda", "blocos_embutimento_min",
+                                   "blocos_altura_min", "blocos_eficiencia_grupo",
                                    "blocos_fator_horizontal", "blocos_beta_bielas", "blocos_tg_min", "blocos_tg_altura",
                                    "blocos_fracao_distribuicao", "blocos_consumo_cimento", "blocos_wk_pele",
                                    "blocos_phi_pele", "blocos_phi_tirante", "blocos_phi_d_linha",
                                    "blocos_metodo_reacoes", "blocos_estacas_sem_tracao", "blocos_solucao_trelica",
                                    "blocos_tirantes", "blocos_momento_nao_absorvido", "estacas_tipo",
+                                   "blocos_flexivel",
                                    "estacas_comprimento")},
     "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2
 }

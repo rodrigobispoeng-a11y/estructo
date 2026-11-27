@@ -1,6 +1,6 @@
 # Plano de validação independente do TQS
 
-**26/11/2026 • PLANEJAMENTO 19.5 • Proposta, AGUARDA VALIDAÇÃO do Eng. Rodrigo (item VI.0 do ROADMAP)**
+**26/11/2026 • PLANEJAMENTO 19.5 • APROVADO pelo Eng. Rodrigo em 26/11/2026 (item VI.0 do ROADMAP)**
 
 Pedido do Eng. Rodrigo (26/11/2026): validar o programa ao final sem depender só dos testes contra o TQS. Uma
 comparação com o TQS mostra que os dois programas concordam **com aqueles critérios ligados daquele jeito**. Ela

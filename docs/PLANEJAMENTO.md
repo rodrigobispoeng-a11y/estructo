@@ -1190,7 +1190,7 @@ Além disso: testes analíticos, patch tests de superfícies, equilíbrio e inva
 ### 19.4 Casos calibradores CT-C [v0.5]
 Antes de comparar edifícios (CT-06 em diante), modelos mínimos no TQS que isolam **um parâmetro de calibração por vez** (seção 6.1): viga–pilar com e sem flexibilização da ligação; pilar com MULAXI padrão e 1,0; grelha com divisor de torção variado; laje apoiada em pilar com as opções de apoio; redutores ELU/ELS. Cada CT-C documenta o efeito do parâmetro no TQS e a reprodução no Estructo. Sem isso, diferenças em edifícios ficam indistinguíveis entre erro e idealização.
 
-### 19.5 Validação independente do TQS [v0.20, proposta]
+### 19.5 Validação independente do TQS [v0.20, aprovado em 26/11/2026]
 Pedido do Eng. Rodrigo (26/11/2026): o programa não pode ficar "viciado" nos critérios e hipóteses do TQS. A comparação com o TQS prova a concordância com aqueles critérios, não a regra geral. O TQS continua sendo o baseline de aceite (19.1), mas nenhuma verificação do Estructo fica com um oráculo só. O plano completo está em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md` e propõe:
 
 - **Princípios:** cada verificação validada concorda com pelo menos duas naturezas de oráculo (norma à mão, matemática exata, bibliografia/ensaio, programa independente, propriedade, projeto executado), uma delas norma, solução fechada ou bibliografia; regra que só se justifica pelo TQS vira critério configurável, não regra do motor; oráculo commitado antes de rodar o código; motor portado de app da família e fontes ligadas ao TQS (Kimura, manuais) não contam como independentes.

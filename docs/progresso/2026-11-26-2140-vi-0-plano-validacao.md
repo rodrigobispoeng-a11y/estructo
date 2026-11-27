@@ -19,3 +19,7 @@ Testes: nenhum (item só de documentação).
 
 AGUARDA VALIDAÇÃO: o Eng. Rodrigo aprova o plano (seção 7: princípios, classes de fonte, gate G-VI, dependências de
 teste, livros e programas disponíveis, três edifícios executados, piloto Lean).
+
+VALIDADO por Eng. Rodrigo em 26/11/2026 (21h45, Cuiabá): «Aprovado». O plano vale como está, inclusive as dependências de
+teste da seção 7 (registrar cada uma na tabela de licenças ao entrar). Ficam como informação a levantar no VI.1: livros e
+programas disponíveis no escritório e os três edifícios executados para o C10.

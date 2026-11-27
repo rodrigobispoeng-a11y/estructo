@@ -1928,7 +1928,7 @@ Especificação em `docs/interface/PEDIDOS-07-11-2026.md`. Cada item entra no ga
 
 Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo começa antes do VI.0.
 
-- [ ] VI.0 [validação] Aprovação do plano de validação independente: princípios (duas naturezas de oráculo, regra
+- [x] VI.0 [validação] Aprovação do plano de validação independente: princípios (duas naturezas de oráculo, regra
   do TQS vira critério, oráculo antes do código), classes de fonte A/B/C/P (notas do Bastos como C), camadas C1 a
   C10, gate G-VI com níveis N0 a N4, dependências de teste (Hypothesis, mutmut, PICT/allpairspy, Lean 4 + Mathlib),
   livros e programas disponíveis no escritório, três edifícios executados para o C10, piloto Lean

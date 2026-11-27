@@ -110,12 +110,6 @@ def test_projeto_do_app_com_as_cotas_do_modelo():
         assert s["cortina"]["armadura"]["cobrimento"] >= 0.045 - 1e-12
 
 
-def test_secante_fica_para_a_proxima_fatia():
-    proj, ed, c = _caso(tipologia="Secante", espacamento=0.45, largura_viga=0.80)
-    r = dc.dimensionar_cortina(ed, c, proj)
-    assert r.estado == dc.NAO_VERIFICADO and "secante" in r.erro
-
-
 def test_integrada_e_escavada_com_aviso_da_hipotese():
     proj, ed, c = _caso(integrado=True, tipo_estaca="Escavada")
     p = dc.projeto_da_cortina(ed, c, proj)

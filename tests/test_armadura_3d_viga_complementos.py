@@ -117,15 +117,17 @@ def test_dobradas_da_cortante_com_lugar_reservado_a_mao():
 
 def test_furo_reforco_a_mao():
     """Furo 30 × 15 com topo a 17,5 cm em s = 1,5 (x 145 a 175, z 17,5 a 32,5); peças do arranjo: barras ø8 2 em cima
-    (reto 118) e 5 embaixo (88), estribos dos banzos ø5 3 × (15 × 12), suspensão ø5 2 por lado.
+    (reto 118) e ø10 3 embaixo (106; eram 5 ø8, bitola maior pela D-554 item 20), estribos dos banzos ø5 3 × (15 × 12),
+    suspensão ø5 2 por lado.
     - estribo do banzo de cima: eixo de 50 − 2,5 − 0,25 = 47,25 a 47,25 − (12 − 0,5) = 35,75 (3 cm do furo), em
       x = 145 + (i + 0,5)·10 = 150, 160, 170; o de baixo de 2,75 a 14,25;
     - barras de canto tangentes por dentro da dobra (pino máx(3·5; 8) = 15 mm): (15 + 5)/2 − (15 − 8)/(2√2) =
-      7,52513 mm → y = 2,75 + 0,752513 = 3,502513, z = 35,75 + 0,752513 = 36,502513; as do meio apoiadas na perna,
-      (5 + 8)/2 = 6,5 mm → z = 14,25 − 0,65 = 13,6; de x = 160 − 59 + 0,4 = 101,4 a 218,6;
+      7,52513 mm → y = 2,75 + 0,752513 = 3,502513, z = 35,75 + 0,752513 = 36,502513; de x = 160 − 59 + 0,4 = 101,4 a
+      218,6; embaixo, ø10 (pino máx(15; 10) = 15): (15 + 5)/2 − (15 − 10)/(2√2) = 8,23223 mm → z = 14,25 − 0,823223 =
+      13,426777; a do meio apoiada na perna, (5 + 10)/2 = 7,5 mm → z = 14,25 − 0,75 = 13,5;
     - suspensão: o 1º com o cobrimento até o furo, 2,5 + 0,25 = 2,75 → 142,25 e 177,75; o 2º 5 cm depois, 137,25 e
       182,75; gancho para fora do furo;
-    - concreto em 4 blocos em volta do furo. Só o C4 do banzo de baixo (5 barras ø8 em 20 cm, achado real)."""
+    - concreto em 4 blocos em volta do furo. Sem achado (o C4 das 5 barras ø8 em 20 cm saiu com a bitola maior)."""
     v = replace(_viga([0.0, 5.0]), furos=(FuroNaViga("F1", 1.5, 0.30, 0.15, 0.175),))
     res = dm.dimensionar_viga(v, EsforcoViga("V1", DIGITADO, (_biapoiada(20.0, 5.0),)), _par())
     arm = am.armar_viga(res)
@@ -145,10 +147,11 @@ def test_furo_reforco_a_mao():
                                                 abs=1e-6)
     assert b[0]["pontos"][0][1] == pytest.approx(3.502513, abs=1e-6)
     i = _pecas(m, "N6:furo")
-    assert len(i) == 5 and i[2]["pontos"][0][1:] == pytest.approx((10.0, 13.6), abs=1e-9)
-    assert i[0]["pontos"][0][2] == pytest.approx(14.25 - dcm, abs=1e-9)
+    assert len(i) == 3 and i[1]["pontos"][0][1:] == pytest.approx((10.0, 13.5), abs=1e-9)
+    dc10 = ((15 + 5) / 2 - (15 - 10) / (2 * math.sqrt(2))) / 10
+    assert i[0]["pontos"][0][2] == pytest.approx(13.426777, abs=1e-6) == 14.25 - dc10
     s = est["N9"]
     assert [p["pontos"][0][0] for p in s] == pytest.approx([142.25, 177.75, 137.25, 182.75])
     assert [p["sentido"] for p in s] == [-1.0, 1.0, -1.0, 1.0]
     assert len(col.hospedeiros) == 4
-    assert {(o.classe, len(o.ids)) for o in _graves(col)} == {("C4", 6)}
+    assert not _graves(col)

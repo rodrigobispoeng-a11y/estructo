@@ -808,7 +808,7 @@ def documento(d: av.AlavancaDados, d2: sp.SapataDados | None = None, escala: int
     # negrito (TEXTARM, como o da sapata); os pilares seguem no título
     y1 += 1.2 * t
     f.texto(N_CORTE, f"(ESCALA 1:{escala})", (planta[0], y1 + 1.5 * t), alinhar="esquerda")
-    f.texto(N_TITULO, f"{d.p1.id}/{d.p2.id}", (planta[0], y1 + 3.3 * t), alinhar="esquerda")
+    f.texto(N_CORTE, f"{d.p1.id}/{d.p2.id}", (planta[0], y1 + 3.3 * t), alinhar="esquerda")
     f.texto(N_TITULO, f"VIGA ALAVANCA {d.nome.upper()} + SAPATA DE DIVISA",
             (planta[0], y1 + 5.1 * t + (TITULO_DETALHE_MM - TEXTO_MM) * f.mm),
             altura_mm=TITULO_DETALHE_MM, alinhar="esquerda")    # título de 4 mm de todo detalhe (27/11/2026)

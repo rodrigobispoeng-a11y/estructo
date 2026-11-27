@@ -249,17 +249,23 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
     """Mixin de um QDialog com `self.vista` (VistaDocumento). `montar_edicao` põe as barras no layout da janela."""
     TITULO_CONFIRMAR = "Editor de detalhe"
 
+    def preparar_documento_no_editor(self) -> None:
+        """O documento recém-posto na vista fica como o editor de armaduras abre: só os níveis dos ferros e o da
+        distribuição destravados, o nível «Desenho do usuário» criado. Vale ao abrir e a cada troca de detalhe na
+        mesma janela (revisão de 27/11/2026: depois da troca, contorno, cotas e título ficavam soltos)."""
+        cd.aplicar(self.vista.doc, cd.travar_niveis_do_editor(self.vista.doc))
+        self.vista.so_armaduras = any(o.ferro is not None for o in self.vista.doc.objetos)
+
     def montar_edicao(self, coluna: QVBoxLayout, topo: QHBoxLayout, extra_desfazer=()) -> None:
         """Níveis no fim de `topo`; depois, em `coluna`: ferramentas, ferros, o desenho com a conferência ao lado,
         o pedido do comando e a mensagem. `self.vista` já existe."""
         # pedido do Eng. Rodrigo (23/11/2026): ao abrir, só os níveis dos ferros e o da distribuição ficam destravados;
         # os travados mantêm as cores (não esmaecem), o editor de armaduras mostra o desenho como ele é
-        cd.aplicar(self.vista.doc, cd.travar_niveis_do_editor(self.vista.doc))
+        self.preparar_documento_no_editor()
         self.vista.esmaecer_travados = False
         self.vista.ao_apagar = self.apagar_na_viga            # 24/11/2026: apagar e inserir mudam a seção da viga
         self.vista.ao_menu = self.acao_do_menu                # botão direito com ferros selecionados (24/11/2026)
         self.vista.ao_criar = self.inserir_na_viga
-        self.vista.so_armaduras = any(o.ferro is not None for o in self.vista.doc.objetos)
         self.vista.redesenhar()
         # pedido do Eng. Rodrigo (23/11/2026 19h43): no editor de armaduras o desenho à mão já vai sozinho ao nível
         # «Desenho do usuário», então a escolha do nível sai da linha de cima e fica no quadro «Níveis» (aba Exibir),

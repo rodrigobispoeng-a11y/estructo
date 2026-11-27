@@ -222,7 +222,7 @@ def _pavimento_do_piso(edificio, pavimento, escada, extremo: str) -> str | None:
     for p in edificio.pavimentos:
         if any(abs(i.cota - nivel) <= tol for i in edificio.instancias_de(p.id)):
             return p.id
-    if extremo == "Início" and (pavimento.repeticoes or 1) > 1 and abs(float(pavimento.altura) - desn) <= tol:
+    if extremo == "Início" and (pavimento.repeticoes or 1) > 1 and abs(float(pavimento.pe_direito) - desn) <= tol:
         return pavimento.id
     return None
 

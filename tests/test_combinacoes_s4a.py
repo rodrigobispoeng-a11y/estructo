@@ -197,8 +197,8 @@ def test_dois_lances_com_ajuste_da_base_e_carga_do_piso():
                                                   Pavimento("Tipo", 3.0, 3.0, "Tipo"),
                                                   Pavimento("Cobertura", 6.0, 3.0, "Cobertura")])
     proj = Projeto(edificios=[ed])
-    fund, tipo = ed.pavimentos[0], ed.pavimentos[1]
-    p = el.Pilar("P1", x=0.0, y=0.0, nasce_pavimento_id=fund.id, morre_pavimento_id=tipo.id, altura_fundacao=1.0)
+    fund, tipo, cob = ed.pavimentos
+    p = el.Pilar("P1", x=0.0, y=0.0, nasce_pavimento_id=fund.id, morre_pavimento_id=cob.id, altura_fundacao=1.0)
     el.sincronizar_lances(ed, p)
     for lc in p.lances:
         lc.b, lc.h = 0.20, 0.60
@@ -210,16 +210,17 @@ def test_dois_lances_com_ajuste_da_base_e_carga_do_piso():
         ct.CargaConcentrada("P1", "Lateral", b1.id, 3.0, (5.0, 0.0, -100.0), (0.0, 0.0, 0.0), ()),
         ct.CargaConcentrada("P2", "Lateral", b2.id, 3.0, (0.0, 0.0, -50.0), (0.0, 0.0, 0.0), ()))))
     r = cm.resolver_casos(s)
+    # D-590: cada lance é o da planta a que chega (0–3 m, do Tipo; 3–6 m, da Cobertura)
     es = {(e.lance, e.estacao): e for e in cm.esforcos_de_pilares(s, r, [C1])}
-    assert set(es) == {(fund.id, "base"), (fund.id, "intermediaria"), (fund.id, "topo"), (tipo.id, "base"),
-                       (tipo.id, "topo")}
+    assert set(es) == {(tipo.id, "base"), (tipo.id, "intermediaria"), (tipo.id, "topo"), (cob.id, "base"),
+                       (cob.id, "topo")}
     def v(e):
         return (e.cota, e.N, e.Vx, e.Vy, e.Mx, e.My, e.T)
-    assert v(es[(fund.id, "base")]) == pytest.approx((-1.0, 150.0, 5.0, 0.0, 0.0, 20.0, 0.0), abs=1e-9)
-    assert v(es[(fund.id, "intermediaria")]) == pytest.approx((0.0, 150.0, 5.0, 0.0, 0.0, 15.0, 0.0), abs=1e-9)
-    assert v(es[(fund.id, "topo")]) == pytest.approx((3.0, 150.0, 5.0, 0.0, 0.0, 0.0, 0.0), abs=1e-9)
-    assert v(es[(tipo.id, "base")]) == pytest.approx((3.0, 50.0, 0.0, 0.0, 0.0, 0.0, 0.0), abs=1e-9)
-    assert v(es[(tipo.id, "topo")]) == pytest.approx((6.0, 50.0, 0.0, 0.0, 0.0, 0.0, 0.0), abs=1e-9)
+    assert v(es[(tipo.id, "base")]) == pytest.approx((-1.0, 150.0, 5.0, 0.0, 0.0, 20.0, 0.0), abs=1e-9)
+    assert v(es[(tipo.id, "intermediaria")]) == pytest.approx((0.0, 150.0, 5.0, 0.0, 0.0, 15.0, 0.0), abs=1e-9)
+    assert v(es[(tipo.id, "topo")]) == pytest.approx((3.0, 150.0, 5.0, 0.0, 0.0, 0.0, 0.0), abs=1e-9)
+    assert v(es[(cob.id, "base")]) == pytest.approx((3.0, 50.0, 0.0, 0.0, 0.0, 0.0, 0.0), abs=1e-9)
+    assert v(es[(cob.id, "topo")]) == pytest.approx((6.0, 50.0, 0.0, 0.0, 0.0, 0.0, 0.0), abs=1e-9)
     acao = cm.acoes_na_fundacao(s, r, [C1])["C1"][p.id]
     assert acao.valores() == pytest.approx((150.0, 5.0, 0.0, 0.0, 20.0, 0.0), abs=1e-9)
     # a envoltória vê os dois lados da carga na ponta: em L⁻ do lance 1 sai N = 150, em L⁺ (= Fj) sai 50

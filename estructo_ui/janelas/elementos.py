@@ -276,7 +276,13 @@ class AtributosPilar(_NaOcorrencia):
             return getattr(lance, chave) if lance else None
         if chave == "planta_secao":
             lance = self._lance()
-            return self._nome_planta(lance.pavimento_id) if lance else "—"
+            if lance is None:
+                return "—"
+            # convenção do TQS (D-590): o lance da planta X é o que chega a ela, de baixo
+            abaixo = el.planta_vizinha(self.edificio, lance.pavimento_id, -1)
+            if not abaixo:
+                return self._nome_planta(lance.pavimento_id)
+            return f"de {self._nome_planta(abaixo)} a {self._nome_planta(lance.pavimento_id)}"
         if chave == "plantas":
             n = len(self.pilar.lances)
             return f"{n} planta{'s' if n != 1 else ''}" if n else "nenhuma (defina nasce e morre)"
@@ -1600,8 +1606,8 @@ class AtributosViga(_NaOcorrencia):
 
 # --- criação por dados (o lançamento gráfico entra no G05A) ----------------------------------
 def novo_pilar(edificio: Edificio, padroes: list[PadraoTitulo] | None = None) -> el.Pilar:
-    """Pilar com seção padrão, nascendo na planta mais baixa e morrendo na penúltima (a de cima é
-    a cobertura que ele sustenta); com uma planta só, nasce e morre nela."""
+    """Pilar com seção padrão, nascendo na planta mais baixa e chegando à mais alta (D-590: cada lance fica na planta a
+    que chega, como no TQS); com uma planta só, nasce e morre nela."""
     plantas = sorted(edificio.pavimentos, key=lambda p: p.cota)
     pilar = el.Pilar(nome=proximo_titulo(padrao_do_tipo(padroes or [], "Pilar"), [p.nome for p in edificio.pilares]))
     if edificio.pilares:                 # 10/11/2026 (C-01): o pilar do painel nasce 1 m à direita das seções, sem encostar
@@ -1616,7 +1622,7 @@ def novo_pilar(edificio: Edificio, padroes: list[PadraoTitulo] | None = None) ->
         pilar.x = max(xs) + 1.0          # a seção padrão (20 × 40) tem meia diagonal bem menor que 1 m
     if plantas:
         pilar.nasce_pavimento_id = plantas[0].id
-        pilar.morre_pavimento_id = (plantas[-2] if len(plantas) > 1 else plantas[0]).id
+        pilar.morre_pavimento_id = plantas[-1].id       # chega ao nível mais alto (D-590)
         el.sincronizar_lances(edificio, pilar)
     return pilar
 

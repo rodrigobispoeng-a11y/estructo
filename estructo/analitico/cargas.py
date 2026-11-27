@@ -260,15 +260,10 @@ def _soma3(a, b):
 def _contornos_dos_pilares(edificio, pav_id):
     """Seção (em planta) de cada pilar que passa pela planta ou chega a ela de baixo."""
     from estructo.geometria.solidos import contorno_do_pilar
-    from estructo.modelo.elementos import plantas_do_pilar
-    ordem = sorted(edificio.pavimentos, key=lambda p: p.cota)
-    ids = [p.id for p in ordem]
-    abaixo = ids[ids.index(pav_id) - 1] if pav_id in ids and ids.index(pav_id) > 0 else None
+    from estructo.modelo.elementos import lance_no_nivel
     saida = {}
     for pilar in edificio.pilares:
-        plantas = [p.id for p in plantas_do_pilar(edificio, pilar)]
-        ref = pav_id if pav_id in plantas else abaixo if abaixo in plantas else None
-        lance = pilar.lance(ref) if ref is not None else None
+        lance = lance_no_nivel(edificio, pilar, pav_id)          # o que sobe ou, se morre aqui, o que chega
         if lance is None:
             continue
         try:

@@ -24,13 +24,17 @@ def test_janela_le_a_pasta_e_libera_o_importar(qtbot, pasta):  # noqa: F811
     assert d.carregar(str(pasta)) and ok.isEnabled()
     assert d.nome.text() == "EDIF-T" and d.tabela.rowCount() == 2
     assert [d.tabela.item(k, 0).text() for k in range(2)] == ["Fundacao", "Cobertura"]
-    # o engenheiro corrige a altura da Cobertura na tabela: vale no resultado
+    # pé-direito até a planta de baixo (26/11/2026): a Fundação com zero e a Cobertura a 3,00 dela
+    assert [d.tabela.cellWidget(k, 5).value() for k in range(2)] == [0.0, 3.0]
+    # o engenheiro corrige o pé-direito da Cobertura na tabela: a cota dela acompanha e vale no resultado (a leitura
+    # guarda a altura até a planta de cima: a da Fundação vira 2,75 e a da Cobertura, a mais alta, o pé-direito dela)
     d.tabela.cellWidget(1, 5).setValue(2.75)
+    assert d.tabela.cellWidget(1, 4).value() == 2.75
     d.tabela.cellWidget(1, 3).setCurrentText("Ático")
     ed, nome, fck = d.resultado()
     assert (nome, fck) == ("EDIF-T", 25.0)
     assert [(p.tipo, p.cota, p.altura, p.repeticoes) for p in ed.plantas] == [
-        ("Fundação", 0.0, 3.0, 1), ("Ático", 3.0, 2.75, 1)]
+        ("Fundação", 0.0, 2.75, 1), ("Ático", 2.75, 2.75, 1)]
 
 
 def test_importar_cria_o_edificio_e_abre_o_modelador(janela_planta, pasta):  # noqa: F811
@@ -47,7 +51,7 @@ def test_importar_cria_o_edificio_e_abre_o_modelador(janela_planta, pasta):  # n
     assert novo.nome == "EDIF-T" and [p.nome for p in novo.pavimentos] == ["Fundacao", "Cobertura"]
     assert {p.nome for p in novo.pilares} == {"PA", "PB", "PC"}
     assert mostrado["titulo"] == "Importar do TQS: EDIF-T"
-    assert mostrado["linhas"][0][0] == "Fundacao (Fundação, cota 0.00 m, altura 3.00 m)"
+    assert mostrado["linhas"][0][0] == "Fundacao (Fundação, cota 0.00 m, pé-direito 0.00 m)"
     assert mostrado["linhas"][-1][0].startswith("Aviso") or mostrado["linhas"][-1][0] == "Total"
     from estructo_ui.janelas.consultas import JanelaResultadoConsulta
     JanelaResultadoConsulta(mostrado["titulo"], mostrado["linhas"], mostrado["nota"]).deleteLater()   # abre sem erro

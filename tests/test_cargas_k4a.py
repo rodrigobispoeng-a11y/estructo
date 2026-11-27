@@ -177,6 +177,7 @@ def _pilares(ed, b=0.20, h=0.20):
     fund = ed.pavimentos[0]
     for i, (x, y) in enumerate(((0.0, 0.0), (4.0, 0.0), (4.0, 2.5), (0.0, 2.5)), start=1):
         p = el.Pilar(f"P{i}", x=x, y=y, nasce_pavimento_id=fund.id, morre_pavimento_id=fund.id)
+        el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
         el.sincronizar_lances(ed, p)
         for lc in p.lances:
             lc.b, lc.h = b, h
@@ -227,10 +228,9 @@ def test_edificio_de_exemplo_cada_lance_e_cada_elemento_pesa_uma_vez():
     assert total == pytest.approx(25.0 * (pilares + outros), rel=1e-9)    # soma de centenas de volumes
 
 
-def test_lance_acima_da_planta_mais_alta_pesa_nela():
-    """Revisão do K.4b: pilares que nascem na Fundação e morrem no Tipo (a planta mais alta) têm dois lances, 0–3 m e
-    3–6 m. O de cima não chega a planta nenhuma e pesa no próprio Tipo: Tipo = 68,72 + 25 × 4 × 0,04 × 3,0 = 80,72 kN;
-    Fundação 0."""
+def test_pilar_que_chega_a_planta_mais_alta_pesa_nela():
+    """D-590 (27/11/2026): não há lance acima da planta mais alta. Pilar que nasce na Fundação e morre no Tipo (a mais
+    alta) tem um lance, 0–3 m, que chega ao Tipo e pesa nele: 68,72 kN, como no primeiro teste; Fundação 0."""
     proj, ed, tipo, _laje = _caso()
     _pilares(ed)
     for p in ed.pilares:
@@ -238,5 +238,5 @@ def test_lance_acima_da_planta_mais_alta_pesa_nela():
         el.sincronizar_lances(ed, p)
         for lc in p.lances:
             lc.b, lc.h = 0.20, 0.20
-    assert som.somar(proj, ed, tipo.id).total("PP") == pytest.approx(80.72, rel=1e-12)
+    assert som.somar(proj, ed, tipo.id).total("PP") == pytest.approx(68.72, rel=1e-12)
     assert som.somar(proj, ed, ed.pavimentos[0].id).total("PP") == 0.0

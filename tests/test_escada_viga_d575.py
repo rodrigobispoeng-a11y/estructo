@@ -27,7 +27,8 @@ Balanço (viga à esquerda, braço b/2 + b_v/2 = 0,675 m):
   a maior que cabe numa camada (18.3.2.2, dmáx 19 mm; largura útil 20 − 5 − 1,26 = 13,74): ⌈2,7696/0,7854⌉ = 4 Ø10
   (4·1 + 3·2,28 = 10,84); com o estribo ø8 do detalhe a conta muda pouco e dá o mesmo;
 - porta-estribos Ø6,3: ⌈0,5230/0,31172⌉ = 2; laterais (pele h ≤ 60 dispensada; ΔAsl 1,3315 por face), Ø8
-  (vigas.detalhamento.armar_pele): máx(⌈1,3315/0,50265⌉ = 3; ...) = 3 por face, abaixo da negativa do degrau.
+  (vigas.detalhamento.armar_pele): máx(⌈1,3315/0,50265⌉ = 3; ...) = 3 por face, espaçamento regular na altura (a negativa
+  do degrau anda ao longo do degrau no 3D para não cair nelas).
 
 Espinha (viga centrada, torção só da acidental em metade da largura):
 - g = 25·(0,2208 + 0,222280 + 0,042)/2,4 + 1,15 = 6,2029 kN/m; pd = 13,5141 kN/m; Md = 35,667 kN·m;
@@ -86,10 +87,8 @@ def test_balanco_detalhe():
     est = arm.peca("estribo viga")
     assert (est.bitola, est.espacamento) == (8.0, pytest.approx(0.095))
     assert arm.geo["calculo"].torcao.a90 == pytest.approx(0.041943, abs=2e-6)
-    # as laterais ficam abaixo da negativa do degrau que atravessa a viga: topo da viga na última negativa de cada
-    # degrau menos o eixo dela, 0,175 + 0,175(k + 1) − 0,016917 − (0,175(k + 1) − 0,038653) = 0,196736 na vertical,
-    # 0,196736/1,157705 = 0,169936 na normal; de 16,9936 + 1 = 17,9936 a 35,5 cm, 3 barras a 17,5064/4 = 4,3766 cm
-    assert arm.geo["pele"]["profs"] == pytest.approx([0.179936 + 0.043766 * k for k in (1, 2, 3)], abs=2e-6)
+    # espaçamento regular na altura toda (Eng. Rodrigo, 27/11/2026): 3 barras de 4,5 a 35,5 cm, a 31/4 = 7,75 cm
+    assert arm.geo["pele"]["profs"] == pytest.approx([0.045 + 0.0775 * k for k in (1, 2, 3)], abs=1e-6)
     assert [p.marca for p in arm.pecas] == list(range(1, len(arm.pecas) + 1))
 
 

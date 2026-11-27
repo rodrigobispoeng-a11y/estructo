@@ -18,6 +18,7 @@ PASTA_DO_TIPO = {
     "armadura_pilar": "pilares", "armadura_fundacao": "fundacoes", "armadura_muro": "contencoes",
     "armadura_escada": "escadas",
     "detalhe_tipico": "desenhos", "planta_formas": "desenhos", "prancha": "desenhos",
+    "perspectiva": "desenhos",
 }
 PASTAS_DO_EDIFICIO = ("pilares", "fundacoes", "contencoes")      # o resto é pasta do pavimento
 SEM_PAVIMENTO = "edificio"                                         # a seção Desenhos do edifício

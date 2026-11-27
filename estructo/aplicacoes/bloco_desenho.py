@@ -299,9 +299,10 @@ class _Desenho:
     def _corte_em(self, eixo: str) -> float:
         """Coordenada do corte: a linha com mais estacas e, entre elas, a mais perto do pilar (o corte mostra as
         estacas, como o modelo; o B1 de 5 estacas em 2-1-2 das referências de 22/11/2026 corta pela linha de baixo e
-        pela coluna da direita, com 2 estacas cada, e não pelo meio, com 1)."""
-        p = self.b.pilares[0]
-        ref = p.y if eixo == "x" else p.x
+        pela coluna da direita, com 2 estacas cada, e não pelo meio, com 1). Com vários pilares, a referência é o
+        centro deles (Q.7b, 27/11/2026: o B-B do bloco de dois pilares ia para a linha da ponta, sob o título PLANTA)."""
+        ps = self.b.pilares
+        ref = sum((p.y if eixo == "x" else p.x) for p in ps) / len(ps)
         conta: dict = {}
         for e in self.b.estacas:
             k = round(e.y if eixo == "x" else e.x, 6)

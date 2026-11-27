@@ -113,12 +113,14 @@ def test_viga_por_cliques_poligonal_u_e_conclusao(janela_planta, qtbot):
     planta.ponto_escolhido((50.0, 40.0))
     planta.ponto_escolhido((55.0, 40.0))
     planta.concluir_viga()
-    assert tipo.vigas[-1].alinhamento == "Face inferior"
+    # 22/11/2026 21h25: lançada pela face inferior, o eixo e os pontos de vinculação ficam no CG. Oráculo: a face
+    # inferior é a da direita do sentido 50→55 (y = 40), a viga fica à esquerda (+y), o CG em y = 40 + b/2
+    v = tipo.vigas[-1]
+    assert v.alinhamento == "Eixo" and v.excentricidade == 0.0
+    assert v.pontos == [(50.0, 40.0 + v.b / 2), (55.0, 40.0 + v.b / 2)]
     planta.ponto_escolhido((60.0, 40.0))
-    planta.cancelar()                                       # Esc larga os pontos e fica no comando
-    assert planta.pontos_viga == [] and planta.comando == "viga"
-    planta.cancelar()
-    assert planta.comando is None and not janela.barra_opcoes.ativo
+    planta.cancelar()                                       # 21/11/2026: um Esc só larga os pontos e sai do comando
+    assert planta.pontos_viga == [] and planta.comando is None and not janela.barra_opcoes.ativo
 
 
 def test_comando_sem_planta_aberta_so_abre_a_barra(qtbot):
@@ -276,8 +278,10 @@ def test_laje_pelo_clique_no_vazio(janela_planta, qtbot):
     assert not planta.confirmar_vazio()                   # nada escolhido ainda
     planta.ponto_escolhido(c)
     assert planta.vazio_escolhido == vazio and planta.previa.isVisible()
-    planta.cancelar()                                     # Esc larga o vazio, fica no comando
-    assert planta.vazio_escolhido is None and planta.comando == "laje"
+    planta.cancelar()                                     # 21/11/2026: um Esc só larga o vazio e sai do comando
+    assert planta.vazio_escolhido is None and planta.comando is None
+    janela.iniciar_comando("modelagem.laje")
+    janela.barra_opcoes.campos["h"].definir_valor(0.12)
     planta.ponto_escolhido(c)
     qtbot.keyClick(planta.canvas, Qt.Key.Key_Return)      # confirma
     assert planta.fase_laje == "titulo"
@@ -416,11 +420,11 @@ def test_laje_com_contorno_desenhado(janela_planta, qtbot):
     assert abs(pg.area_assinada(nova.contorno)) == pytest.approx(12.0) and nova.espessura == pytest.approx(0.10)
     assert nova.vigas_contorno == []
     assert planta.comando is None                         # concluída: volta ao Selecionar (11/11/2026)
-    # Esc com contorno pela metade larga só o contorno, fica no comando
+    # 21/11/2026: Esc com contorno pela metade larga o contorno e sai do comando
     janela.iniciar_comando("modelagem.laje")
     planta.ponto_escolhido((30.0, 0.0))
     planta.cancelar()
-    assert planta.pontos_viga == [] and planta.comando == "laje"
+    assert planta.pontos_viga == [] and planta.comando is None
     janela.pilha_desfazer.undo()
     assert len(tipo.lajes) == n
     planta.cancelar()

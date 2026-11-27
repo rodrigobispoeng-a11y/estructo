@@ -11,7 +11,10 @@ import json
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
-VERSAO_ESQUEMA = 4       # 2: cargas nas barras (K.4b2), diafragma (K.2d); 3: cargas concentradas (S.3a); 4: mola G7 (S.2b2b-4)
+VERSAO_ESQUEMA = 9       # 2: cargas nas barras (K.4b2), diafragma (K.2d); 3: cargas concentradas (S.3a); 4: mola G7 (S.2b2b-4);
+                         # 5: fator do módulo no material (D-261); 6: carga distribuída parcial (S.3e, D-184);
+                         # 7: trecho flexível da ligação viga–pilar (S.3f, P1); 8: cascas e cargas de superfície (S.7b1);
+                         # 9: apoio elástico da casca (S.7b2)
 GLS = ("UX", "UY", "UZ", "RX", "RY", "RZ")
 TODOS_GL = (True,) * 6
 CASAS = 9                 # arredondamento no JSON canônico e nos IDs (nm em m)
@@ -35,6 +38,7 @@ class OrigemAnalitica:
     elemento_revisao: int
     papel: str                                   # "barra" | "trecho_rigido" | "apoio" | "no" | "carga"
     intervalo: tuple[float, float] | None        # m: pelo eixo (viga) ou a partir da base do lance (pilar)
+    # casca do muro (S.7c): (y0, y1) do fundo da base no fuste; (x0, x1) da face livre da ponta na base
     ocorrencia: int
     sentido: int
     motivo: str
@@ -85,6 +89,8 @@ class MaterialAnalitico:
     id: str
     fck: float                                   # MPa
     nota: str = "E e G pela NBR 6118, item 8.2.8, com o solver (G04)"
+    # D-261 (CT-D1-0, PORFOR.LST "Secante+10%"): E = fator × Ecs; o pórtico do TQS usa 1,1 × o E da grelha
+    fator_e: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -101,6 +107,10 @@ class MolaLigacao:
     # regra ainda não tem fórmula e o solver bloqueia.
     coeficientes: tuple[tuple[str, str, float], ...] = ()
     material_id: str = ""
+    # S.3f (P1, CT-D1 D1-0 e D1-1, TQS V26): na ponta da barra de viga, trecho de `comprimento` m com a inércia à flexão
+    # vertical `inercia` (m⁴, já com o E_grelha/E_pórtico). Zero: sem fórmula (o solver bloqueia a mola da barra).
+    comprimento: float = 0.0
+    inercia: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -160,9 +170,13 @@ class DiafragmaRigido:
 @dataclass(frozen=True)
 class CasoAnalise:
     """Caso de carga do snapshot (seção 4.1): os casos do somatório (K.4a), cada um num conjunto de rigidez."""
-    id: str                                      # "PP" | "Permanente" | "Variável"
+    id: str                                      # "PP" | "Permanente" | "Variável" | o nome do caso do usuário
     conjunto_id: str
     descricao: str = ""
+    # D-469: tipo da ação nas combinações (`fundacoes.blocos.cargas`: permanente, variável…) e (ψ0, ψ1, ψ2) do caso do
+    # usuário; vazios nos casos fixos (o tipo vem de `combinacoes.TIPO_DO_CASO`), fora do hash quando vazios
+    tipo: str = ""
+    psi: tuple[float, float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -174,6 +188,8 @@ class CargaBarra:
     barra_id: str
     q: tuple[float, float, float]
     origem: tuple[OrigemAnalitica, ...]
+    # S.3e (D-184): (a, b) em m, medidos do início do trecho deformável ao longo dele; None = a barra inteira
+    trecho: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -186,6 +202,45 @@ class CargaConcentrada:
     posicao: float
     forca: tuple[float, float, float]
     momento: tuple[float, float, float]
+    origem: tuple[OrigemAnalitica, ...]
+
+
+@dataclass(frozen=True)
+class CascaAnalitica:
+    """S.7b1 (ADR-0012): casca plana de 4 nós e 6 GL por nó (muro integrado, escada, pilar-parede). Os nós em ordem
+    anti-horária em torno da normal local (e3 = (x3 − x1) × (x4 − x2)); espessura em m; o material dá o E (NBR 6118
+    8.2.8) e ν = 0,2 (8.2.9). Modificadores por conjunto de rigidez: (f_membrana, f_flexao)."""
+    id: str
+    nos: tuple[str, str, str, str]
+    espessura: float
+    material_id: str
+    modificadores: tuple[tuple[str, tuple[float, float]], ...]
+    origem: tuple[OrigemAnalitica, ...]
+    trabalho: str = "parede"
+    apoio_elastico: tuple[float, float] = (0.0, 0.0)     # S.7b2: (kh, kv) de Winkler, kN/m³ (base do muro no solo)
+
+
+@dataclass(frozen=True)
+class CargaNodal:
+    """S.7d: força e momento aplicados no nó, vetores globais (kN, kN·m). Hoje: a reação da laje apoiada no muro
+    integrado, levada da grelha ao nó do topo do muro no pórtico (`transferencia`), onde não há barra."""
+    id: str
+    caso: str
+    no: str
+    forca: tuple[float, float, float]
+    momento: tuple[float, float, float]
+    origem: tuple[OrigemAnalitica, ...]
+
+
+@dataclass(frozen=True)
+class CargaSuperficie:
+    """S.7b1: carga por área na casca, kN/m². `pressao`: valores nos 4 nós (ordem da casca), na normal local +e3,
+    variação bilinear (empuxo); `q`: vetor global uniforme (peso próprio, revestimento)."""
+    id: str
+    caso: str
+    casca_id: str
+    pressao: tuple[float, float, float, float]
+    q: tuple[float, float, float]
     origem: tuple[OrigemAnalitica, ...]
 
 
@@ -224,7 +279,10 @@ class AnalysisSnapshot:
     cargas: tuple[CargaBarra, ...] = ()
     diafragmas: tuple[DiafragmaRigido, ...] = ()
     cargas_concentradas: tuple[CargaConcentrada, ...] = ()
+    cascas: tuple[CascaAnalitica, ...] = ()                  # S.7b1
+    cargas_de_superficie: tuple[CargaSuperficie, ...] = ()
     hash: str = field(default="")
+    cargas_nodais: tuple[CargaNodal, ...] = ()               # S.7d (depois do hash: chamadas posicionais antigas)
 
     @property
     def erros(self) -> list[Diagnostico]:
@@ -235,6 +293,16 @@ class AnalysisSnapshot:
         return bool(self.erros)
 
     def no(self, ident: str) -> NoAnalitico:
+        # índice por id guardado na própria instância, fora dos campos (não entra no hash, no asdict nem na igualdade);
+        # 22/11/2026, travamento ao dimensionar: a busca linear em cada estação de cada barra custava minutos
+        indice = self.__dict__.get("_indice_nos")
+        if indice is None:
+            indice = {}
+            for n in self.nos:
+                indice.setdefault(n.id, n)             # o primeiro com o id, como a busca linear
+            object.__setattr__(self, "_indice_nos", indice)
+        if ident in indice:
+            return indice[ident]
         return next(n for n in self.nos if n.id == ident)
 
     def offset(self, ident: str | None) -> Offset | None:
@@ -259,6 +327,13 @@ def texto_canonico(snapshot: AnalysisSnapshot) -> str:
     dados = asdict(snapshot)
     dados.pop("hash", None)
     dados.pop("revisao_origem", None)
+    if not dados.get("cargas_nodais"):           # S.7d: sem carga nodal, o mesmo texto (e hash) de antes
+        dados.pop("cargas_nodais", None)
+    for c in dados.get("casos", ()):              # D-469: caso sem tipo nem ψ próprios, o mesmo texto (e hash) de antes
+        if not c.get("tipo"):
+            c.pop("tipo", None)
+        if c.get("psi") is None:
+            c.pop("psi", None)
     return json.dumps(_canonico(dados), sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 

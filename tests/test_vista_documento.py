@@ -173,8 +173,9 @@ def test_anotacoes_com_o_desenho_do_nucleo_e_clique_no_texto(qtbot):
 
 
 def test_pena_do_nivel_na_tela_e_nas_formas(qtbot):
-    # nível 1: na tela, a cor ACI 1 (vermelho, #FF0000) em 1 px cosmético; nas fôrmas (Ctrl+P), a pena impressa do
-    # nível no esquema padrão (0,50 mm) na escala 1:50 → 0,50 × 50 / 1000 = 0,025 m do modelo, fundo branco
+    # nível 1 «Fôrma»: na tela, a cor das referências do escritório (16/11/2026, `cores_tela`: linha do gabarito
+    # branca no fundo preto) em 1 px cosmético; nas fôrmas (Ctrl+P), a pena impressa do nível no esquema padrão
+    # (0,50 mm) na escala 1:50 → 0,50 × 50 / 1000 = 0,025 m do modelo, fundo branco
     doc = dd.DocumentoDesenho(escala=50, niveis=[dd.NivelDesenho(1, "Fôrma")], objetos=[
         dd.ObjetoDesenho(1, Primitiva("Linha", [(0.0, 0.0), (1.0, 0.0)]), id="L")])
     v = dv.VistaDocumento(doc)
@@ -182,7 +183,8 @@ def test_pena_do_nivel_na_tela_e_nas_formas(qtbot):
     v.show()
     qtbot.waitExposed(v)
     caneta = v.itens["L"].pen()
-    assert caneta.color().name().upper() == "#FF0000" and caneta.isCosmetic() and caneta.widthF() == 1.0
+    assert caneta.color().name().upper() == "#FFFFFF" and caneta.isCosmetic() and caneta.widthF() == 1.0
+    assert v.fundo_pintado().name() == "#000000"
     v.selecionar(["L"])
     avisos = []
     v.selecaoMudou.connect(avisos.append)
@@ -294,7 +296,11 @@ def test_ferramenta_linha_pelos_cliques_enter_e_volta_ao_selecionar(vista, qtbot
 def test_ferramenta_de_edicao_pede_selecao_e_botao_direito_e_esc(vista, qtbot):
     avisos = []
     vista.comandoRecusado.connect(avisos.append)
-    assert not vista.iniciar_ferramenta("Mover") and "Selecione" in avisos[-1]
+    # sem seleção, o Mover pede os objetos antes (pedido do Eng. Rodrigo, 24/11/2026 22h39: «a ordem de utilização de
+    # um comando não importa»; antes recusava com «Selecione os objetos antes do comando»); Esc desiste
+    assert vista.iniciar_ferramenta("Mover") and vista._escolha is not None
+    qtbot.keyClick(vista, Qt.Key.Key_Escape)
+    assert vista.ferramenta is None and vista._escolha is None
     vista.selecionar(["C"])
     assert vista.iniciar_ferramenta("Mover")
     vista.clicar_ponto((4.0, 0.5))
@@ -364,7 +370,11 @@ def test_ferro_desenhado_com_dobra_faixa_e_textos(qtbot):
     item = v.itens["E"]
     textos = sorted(c.text() for c in item.childItems() if isinstance(c, QGraphicsSimpleTextItem))
     assert textos == ["9 N3 ø 5 C/18", "N3 ø 5 C=142"]
+    from PySide6.QtWidgets import QGraphicsPathItem
     r = item.path().boundingRect()            # do estribo (0..0,2) até a faixa com o marcador (1 + 0,0375)
+    for filho in item.childItems():           # 16/11/2026: na tela a faixa é filha do traço (verde, a barra ciano)
+        if isinstance(filho, QGraphicsPathItem):
+            r = r.united(filho.path().boundingRect())
     assert r.left() == pytest.approx(0.0, abs=1e-9) and r.right() == pytest.approx(1.0375, abs=1e-6)
 
 
@@ -385,7 +395,8 @@ def test_tabela_de_ferros_acompanha_o_ferro(qtbot):
     # P.3g2: a tabela é desenhada com os ferros de agora; editar o ferro refaz a tabela sem tocar nela
     from PySide6.QtWidgets import QGraphicsSimpleTextItem
     from estructo.desenho.ferro_desenho import Ferro
-    from estructo.desenho.relacao_ferros import CABECALHO_TABELA, TabelaFerros
+    from estructo.desenho.relacao_ferros import TabelaFerros
+    from estructo.desenho.tabela_aco import TEXTOS_CABECALHO as CABECALHO_TABELA
     f = Ferro(pontos=[(0.0, 0.0), (2.0, 0.0)], bitola=10.0, marca=1, quantidade=3, tipo="reto")
     doc = dd.DocumentoDesenho(escala=50, objetos=[dd.ObjetoDesenho(ferro=f, id="F"),
                                                   dd.ObjetoDesenho(tabela=TabelaFerros(origem=(3.0, 2.0)), id="T")])

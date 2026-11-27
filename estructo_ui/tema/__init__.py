@@ -131,6 +131,10 @@ def folha_de_estilo() -> str:
     """Folha de estilo Qt (QSS) do tema atual (claro ou escuro), gerada só a partir dos tokens."""
     c, t, e = CORES, TIPOGRAFIA, ESPACOS
     icones = PASTA_ICONES.as_posix()
+    # 27/11/2026 (pedido do Eng. Rodrigo, «aprimore ícones, botões, listas suspensas, ajudas»): setas, marca de
+    # seleção e ponto de opção desenhados no tema, no lugar dos do Fusion
+    ctl = (PASTA_ICONES.parent / "controles").as_posix()
+    tom = "escuro" if _tema_atual[0] == "escuro" else "claro"
     return f"""
 * {{ font-family: "{t.familia}"; font-size: {t.tamanho_base_pt}pt; color: {c.texto}; }}
 QMainWindow, QDialog {{ background: {c.fundo_janela}; }}
@@ -138,6 +142,8 @@ QWidget#barraTitulo {{ background: {c.marinho}; }}
 QWidget#barraTitulo QLabel {{ color: {c.marinho_texto}; }}
 QLabel#tituloObra {{ font-size: {t.tamanho_titulo_pt}pt; font-weight: 600; color: {c.marinho_texto}; }}
 QLabel#ambiente {{ color: {c.ambiente_texto}; }}
+QWidget#barraTitulo QToolButton#botaoVersao {{ color: {c.ambiente_texto}; }}
+QWidget#barraTitulo QToolButton#botaoVersao[novidade="true"] {{ color: {c.marinho_texto}; font-weight: 600; }}
 QWidget#barraTitulo QToolButton {{ color: {c.marinho_texto}; }}
 QWidget#barraTitulo QToolButton:hover {{ background: {c.marinho_realce}; border-color: {c.marinho_borda}; }}
 QWidget#barraTitulo QToolButton::menu-indicator {{ image: none; }}
@@ -175,10 +181,13 @@ QTabWidget#ribbon > QTabBar::tab {{ background: {c.ribbon_abas}; padding: 6px 16
 QTabWidget#ribbon > QTabBar::tab:selected {{ background: {c.ribbon_corpo}; font-weight: 700;
     border-bottom: 3px solid {c.petroleo_aba}; }}
 QTabWidget#ribbon > QTabBar::tab:hover:!selected {{ background: {c.ribbon_aba_hover}; }}
-QLabel.rotuloGrupoRibbon {{ color: {c.texto_secundario}; }}
+QLabel.rotuloGrupoRibbon {{ color: {c.texto_secundario}; font-size: {t.tamanho_base_pt - 1}pt; }}
+QFrame#separadorGrupoRibbon {{ color: {c.borda}; }}
 QToolButton {{ background: transparent; border: 1px solid transparent; border-radius: {e.raio_px}px; padding: 2px 4px; }}
 QToolButton:hover {{ background: {c.hover_botao}; border-color: {c.selecao_lista}; }}
-QToolButton:pressed, QToolButton:checked {{ background: {c.selecao_lista}; border-color: {c.petroleo}; }}
+QToolButton:pressed {{ background: {c.selecao_lista}; border-color: {c.petroleo}; }}
+QToolButton:checked {{ background: {c.hover_botao}; border-color: {c.petroleo}; }}
+QToolButton:checked:hover {{ background: {c.selecao_lista}; }}
 QToolButton:disabled {{ color: {c.texto_desabilitado}; }}
 
 QDockWidget {{ titlebar-close-icon: none; }}
@@ -221,6 +230,20 @@ QPushButton[papel="principal"]:disabled {{ background: {c.principal_desabilitado
 QFrame[aviso="ambar"] {{ background: {c.ambar_fundo}; border: 1px solid {c.ambar}; border-radius: {e.raio_px}px; }}
 QFrame[aviso="erro"] {{ background: {c.vermelho_fundo}; border: 1px solid {c.vermelho}; border-radius: {e.raio_px}px; }}
 QFrame[aviso="info"] {{ background: {c.hover_botao}; border: 1px solid {c.petroleo}; border-radius: {e.raio_px}px; }}
+QFrame[aviso="ok"] {{ background: {c.fundo_painel}; border: 1px solid {c.verde_ok}; border-radius: {e.raio_px}px; }}
+
+QFrame#topoFerramenta {{ background: {c.fundo_painel}; border: none; border-bottom: 1px solid {c.borda}; }}
+QLabel#tituloFerramenta {{ font-size: {t.tamanho_titulo_pt}pt; font-weight: 700; }}
+QLabel#subtituloFerramenta {{ color: {c.texto_secundario}; }}
+QLabel#mensagemEntrada {{ color: {c.vermelho}; }}
+QFrame#barraContexto {{ background: {c.fundo_painel}; border: 1px solid {c.borda}; border-radius: {e.raio_px}px; }}
+QFrame#separadorContexto {{ color: {c.borda}; }}
+QToolButton#botaoCamadas {{ border: 1px solid {c.borda_forte}; padding: 2px 8px; }}
+QToolButton#tituloSecao {{ background: {c.grupo_inspector}; border: none; border-bottom: 1px solid {c.borda};
+    border-radius: 0; padding: 6px 8px; font-weight: 600; text-align: left; }}
+QToolButton#tituloSecao:checked {{ background: {c.grupo_inspector}; border-color: {c.borda}; }}
+QToolButton#tituloSecao:hover {{ background: {c.hover_botao}; }}
+QFrame#conteudoSecao {{ background: {c.fundo_painel}; border: none; }}
 
 QStatusBar {{ background: {c.fundo_vista}; border-top: 1px solid {c.borda}; }}
 QCheckBox::indicator:checked {{ background: {c.petroleo}; border: 1px solid {c.petroleo}; border-radius: 2px; }}
@@ -230,4 +253,56 @@ QGroupBox::title {{ subcontrol-origin: margin; left: 8px; padding: 0 4px; font-w
 QScrollBar:vertical {{ width: 10px; background: transparent; }}
 QScrollBar::handle:vertical {{ background: {c.borda_forte}; border-radius: 4px; min-height: 24px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
+QScrollBar:horizontal {{ height: 10px; background: transparent; }}
+QScrollBar::handle:horizontal {{ background: {c.borda_forte}; border-radius: 4px; min-width: 24px; }}
+QScrollBar::handle:hover {{ background: {c.texto_secundario}; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+
+QComboBox {{ padding-right: 22px; }}
+QComboBox:hover {{ border-color: {c.petroleo}; }}
+QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: center right; width: 20px; border: none; }}
+QComboBox::down-arrow {{ image: url("{ctl}/chevron_baixo_{tom}.svg"); width: 12px; height: 12px; }}
+QComboBox::down-arrow:on {{ image: url("{ctl}/chevron_cima_{tom}.svg"); }}
+QComboBox QAbstractItemView {{ background: {c.fundo_campo}; border: 1px solid {c.borda_forte}; padding: 2px;
+    outline: 0; selection-background-color: {c.selecao_lista}; selection-color: {c.selecao_lista_texto}; }}
+QComboBox QAbstractItemView::item {{ min-height: 22px; padding: 0 6px; }}
+QSpinBox, QDoubleSpinBox {{ padding-right: 18px; }}
+QSpinBox::up-button, QDoubleSpinBox::up-button {{ subcontrol-origin: border; subcontrol-position: top right;
+    width: 16px; border: none; border-left: 1px solid {c.borda}; }}
+QSpinBox::down-button, QDoubleSpinBox::down-button {{ subcontrol-origin: border; subcontrol-position: bottom right;
+    width: 16px; border: none; border-left: 1px solid {c.borda}; }}
+QSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::up-button:hover,
+QDoubleSpinBox::down-button:hover {{ background: {c.hover_botao}; }}
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{ image: url("{ctl}/chevron_cima_{tom}.svg"); width: 9px; height: 9px; }}
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{ image: url("{ctl}/chevron_baixo_{tom}.svg"); width: 9px; height: 9px; }}
+
+QCheckBox, QRadioButton {{ spacing: 6px; }}
+QCheckBox::indicator, QRadioButton::indicator {{ width: 14px; height: 14px; }}
+QCheckBox::indicator:checked {{ image: url("{ctl}/marca.svg"); }}
+QCheckBox::indicator:hover {{ border-color: {c.petroleo}; }}
+QCheckBox::indicator:checked:disabled {{ background: {c.texto_desabilitado}; border-color: {c.texto_desabilitado}; }}
+QRadioButton::indicator:unchecked {{ background: {c.fundo_campo}; border: 1px solid {c.borda_forte}; border-radius: 7px; }}
+QRadioButton::indicator:checked {{ background: {c.petroleo}; border: 1px solid {c.petroleo}; border-radius: 7px;
+    image: url("{ctl}/ponto_radio.svg"); }}
+QRadioButton::indicator:hover {{ border-color: {c.petroleo}; }}
+
+QMenu {{ background: {c.fundo_campo}; border: 1px solid {c.borda_forte}; padding: 4px 0; }}
+QMenu::item {{ padding: 5px 24px 5px 10px; border: 1px solid transparent; margin: 0 4px; border-radius: {e.raio_px}px; }}
+QMenu::item:selected {{ background: {c.hover_botao}; border-color: {c.selecao_lista}; color: {c.texto}; }}
+QMenu::item:disabled {{ color: {c.texto_desabilitado}; }}
+QMenu::icon {{ padding-left: 8px; }}
+QMenu::separator {{ height: 1px; background: {c.borda}; margin: 4px 10px; }}
+QMenu::section {{ color: {c.texto_secundario}; font-weight: 600; padding: 6px 10px 2px 10px; }}
+QMenu::indicator:checked {{ image: url("{ctl}/marca_menu.svg"); width: 14px; height: 14px; padding-left: 6px; }}
+QMenu::right-arrow {{ image: url("{ctl}/chevron_direita_{tom}.svg"); width: 10px; height: 10px; padding-right: 6px; }}
+
+QToolTip {{ background: {c.fundo_campo}; color: {c.texto}; border: 1px solid {c.borda_forte};
+    border-left: 3px solid {c.petroleo}; padding: 6px 8px; }}
+
+QToolButton[popupMode="1"] {{ padding-right: 14px; }}
+QToolButton::menu-button {{ border: none; width: 14px; }}
+QToolButton::menu-button:hover {{ background: {c.selecao_lista}; border-radius: {e.raio_px}px; }}
+QToolButton::menu-arrow, QToolButton::menu-indicator {{ image: url("{ctl}/chevron_baixo_{tom}.svg"); width: 10px;
+    height: 10px; }}
+QToolButton::menu-indicator {{ subcontrol-origin: padding; subcontrol-position: bottom right; }}
 """

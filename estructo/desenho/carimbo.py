@@ -1,0 +1,386 @@
+"""Carimbo provisório por campos (P.7b, D-263; tamanho da D-14). Sem Qt.
+
+O carimbo é desenho do Estructo, no canto inferior direito da moldura (`folha.papel`), preenchido pelos dados do
+projeto e da folha: obra, cliente, local, responsáveis, título em duas linhas, escala (ou «INDICADA» quando a folha
+tem vistas em escalas diferentes), data, fck, formato, «folha n/N», código pela nomenclatura e revisão, com a tabela
+de revisões no alto. O layout abaixo é provisório e nosso (o modelo de folha e carimbo do escritório o substitui
+quando chegar, D-14 aberta); ele é descrito para o selo de 180 × 120 mm e se estica para o selo dos critérios.
+
+Unidades: mm de papel. O resultado (`ElementoCarimbo`, linhas e textos) é o que a saída DXF e PDF (P.7f) desenha.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from estructo.modelo.emissao import SIGLAS_FASE
+
+LARGURA_BASE, ALTURA_BASE = 180.0, 120.0
+# célula: (rótulo, xmin, ymin, xmax, ymax) em mm do selo de 180 × 120, a partir do canto inferior esquerdo
+LAYOUT: dict[str, tuple[str, float, float, float, float]] = {
+    "folha": ("Folha", 0.0, 0.0, 40.0, 14.0),
+    "codigo": ("Código", 40.0, 0.0, 130.0, 14.0),
+    "revisao": ("Revisão", 130.0, 0.0, 180.0, 14.0),
+    "escala": ("Escala", 0.0, 14.0, 45.0, 28.0),
+    "data": ("Data", 45.0, 14.0, 90.0, 28.0),
+    "fck": ("Concreto", 90.0, 14.0, 135.0, 28.0),
+    "formato": ("Formato", 135.0, 14.0, 180.0, 28.0),
+    "titulo": ("Título", 0.0, 28.0, 180.0, 48.0),
+    "cliente": ("Cliente", 0.0, 48.0, 110.0, 62.0),
+    "local": ("Local", 110.0, 48.0, 180.0, 62.0),
+    "obra": ("Obra", 0.0, 62.0, 180.0, 78.0),
+    "autores": ("Responsáveis técnicos", 0.0, 78.0, 180.0, 92.0),
+    "revisoes": ("Revisões", 0.0, 92.0, 180.0, 120.0),
+}
+# tabela de revisões: colunas (x em mm do selo base) e linhas de 7 mm, a de cima é o cabeçalho
+COLUNAS_REVISOES = (("Rev.", 0.0, 20.0), ("Data", 20.0, 55.0), ("Descrição", 55.0, 180.0))
+LINHA_REVISAO = 7.0
+ALTURA_ROTULO = 1.8          # mm
+ALTURA_MINIMA = 1.5          # mm, abaixo disso o texto é cortado
+FATOR_LARGURA = 0.7          # largura média de um caractere / altura (OpenGost Type A; estimativa)
+FOLGA_X, FOLGA_Y = 1.5, 2.0  # mm, do canto inferior esquerdo da célula ao início do valor
+SIGLA_DO_EDIFICIO = "GER"    # folha sem pavimento (hipótese, D-342)
+
+# --- P.7m5: carimbo do escritório (referências 004 e 006 em privado/REF-PRANCHAS, pedido de 15/11/2026) -------------
+# Medidas tiradas do DXF 004 (cm de papel → mm), a partir do canto inferior esquerdo do carimbo. Por baixo, o quadro do
+# carimbo; acima dele, a tabela de revisões (cabeçalho embaixo, revisões 00 a 04 subindo) e, na armação, o quadro de
+# observações 2 mm acima.
+LARGURA_ESCRITORIO = 175.0
+ALTURA_ESCRITORIO = 196.4            # quadro (158,4) + 5 mm + cabeçalho (8) + 5 linhas de 5 mm
+ALTURA_OBSERVACOES = 64.6            # 2 mm de folga + quadro de 62,6 mm
+QUADROS_ESCRITORIO = {               # (x0, y0, x1, y1)
+    "externo": (0.0, 0.0, 175.0, 158.4),
+    "arquivo": (2.0, 2.0, 42.0, 16.2), "data": (2.0, 18.2, 42.0, 32.0), "assunto": (44.0, 2.0, 146.0, 32.0),
+    "folha": (148.0, 2.0, 173.0, 42.9), "faixa": (2.0, 34.0, 146.0, 42.9), "autores": (2.0, 44.9, 173.0, 73.8),
+    "local": (2.0, 75.8, 173.0, 118.9), "logo": (2.0, 120.9, 173.0, 156.4),
+}
+REVISOES_ESCRITORIO = (163.4, 171.4, 5.0, 5)     # base do cabeçalho, topo do cabeçalho, altura da linha, n.º de linhas
+COLUNAS_ESCRITORIO = (("REV", 0.0, 15.0), ("DES.", 15.0, 30.0), ("DESCRIÇÃO", 30.0, 151.0), ("DATA", 151.0, 175.0))
+H_ROTULO, H_VALOR, H_NOME, H_FOLHA = 2.5, 3.0, 4.0, 8.0     # alturas de texto da referência (mm)
+H_REVISAO, H_OBSERVACAO = 2.0, 2.7
+FATOR_ESCRITORIO = 0.95              # largura média da letra maiúscula / altura (Romans espaçada da referência)
+
+
+@dataclass
+class ElementoCarimbo:
+    tipo: str                # "linha" (dois pontos), "texto" (ponto de inserção, à esquerda na base) ou "faixa"
+    #                          (quatro pontos, o retângulo cheio da faixa «PROJETO ESTRUTURAL»)
+    pontos: list
+    texto: str = ""
+    altura: float = 0.0
+    campo: str = ""
+    rotulo: bool = False     # texto do rótulo da célula (não o valor)
+
+
+def celulas(papel) -> dict[str, tuple[float, float, float, float]]:
+    """Retângulo (mm) de cada célula no papel, esticado do selo base para o carimbo do papel."""
+    x0, y0, x1, y1 = papel.carimbo
+    sx, sy = (x1 - x0) / LARGURA_BASE, (y1 - y0) / ALTURA_BASE
+    return {k: (x0 + a * sx, y0 + b * sy, x0 + c * sx, y0 + d * sy) for k, (_, a, b, c, d) in LAYOUT.items()}
+
+
+def ajustar(texto: str, largura: float, altura: float, fator: float = FATOR_LARGURA) -> tuple[str, float]:
+    """Cabe o texto na célula de `largura` mm: encolhe a altura até ALTURA_MINIMA e, abaixo disso, corta com «…».
+    Largura estimada do texto = caracteres × fator × altura."""
+    util = largura - 2 * FOLGA_X
+    n = len(texto)
+    if n == 0 or n * fator * altura <= util:
+        return texto, altura
+    h = util / (n * fator)
+    if h >= ALTURA_MINIMA:
+        return texto, h
+    cabem = math.floor(util / (fator * ALTURA_MINIMA))
+    return texto[: max(cabem - 1, 0)] + "…", ALTURA_MINIMA
+
+
+def _sigla(edificio, pavimento_id: str) -> str:
+    if not pavimento_id:
+        return SIGLA_DO_EDIFICIO
+    from estructo.modelo import siglas_das_ocorrencias
+    tipos = {p.id: p.tipo for p in edificio.pavimentos}
+    instancias = edificio.instancias()
+    siglas = siglas_das_ocorrencias([tipos.get(i.pavimento_id, "Tipo") for i in instancias])
+    # pavimento repetido: a sigla da primeira ocorrência (hipótese, D-342)
+    return next((s for i, s in zip(instancias, siglas) if i.pavimento_id == pavimento_id), SIGLA_DO_EDIFICIO)
+
+
+def _fck(edificio, folha, pavimento) -> float:
+    if folha.conteudo == "Armação de fundações":
+        return edificio.fck_fundacoes
+    pilares = folha.conteudo == "Armação de pilares"
+    if pavimento is not None:
+        return edificio.fck_do_pavimento(pavimento, pilares)
+    return edificio.fck_pilares if pilares else edificio.fck
+
+
+def _escala(edificio, folha) -> str:
+    from estructo.desenho.folha import vistas_impressas
+    escalas = {v.escala for v in vistas_impressas(edificio, folha)}     # a vista fora do papel não conta (25/11)
+    if not escalas:
+        return "—"
+    return f"1:{escalas.pop()}" if len(escalas) == 1 else "INDICADA"
+
+
+def dados_do_carimbo(projeto, edificio, folha, criterios=None) -> dict:
+    """Valor de cada campo do carimbo (texto; o título é uma lista de duas linhas, as revisões uma lista de
+    (revisão, data, descrição)). «n/N» é a posição da folha na lista de emissão do edifício."""
+    c = criterios or projeto.criterios_pranchas
+    obra = projeto.obra
+    pavimento = next((p for p in edificio.pavimentos if p.id == folha.pavimento_id), None)
+    numero = next((k for k, f in enumerate(edificio.folhas, 1) if f.id == folha.id), 1)
+    total = max(len(edificio.folhas), numero)
+    campos_codigo = {"disciplina": c.disciplina_codigo, "pavimento": _sigla(edificio, folha.pavimento_id),
+                     "numero": numero, "total": total, "formato": folha.formato,
+                     "fase": SIGLAS_FASE.get(getattr(folha, "fase", ""), "")}     # 25/11/2026
+    linhas = folha.titulo.split("\n", 1)
+    if len(linhas) == 1 and getattr(c, "modelo_carimbo", "") == "Escritório":
+        # P.7o, referências 005, 011 e 028: o pavimento (ou, sem ele, o elemento da prancha) em cima e o título embaixo
+        linhas.insert(0, pavimento.nome if pavimento is not None else ELEMENTO_DA_PRANCHA.get(folha.conteudo, ""))
+    elif len(linhas) == 1:
+        linhas.append(folha.conteudo + (f" — {pavimento.nome}" if pavimento is not None else ""))
+    # o histórico da folha (P.7g), com a revisão gerada ao atualizar e ainda não emitida; a primeira linha diz «Emissão
+    # inicial da prancha» (pedido de 07/11/2026). Folha emitida antes da P.7g, sem histórico: só a última revisão
+    revisoes = [(r.rotulo, r.data, r.descricao) for r in getattr(folha, "revisoes", [])]
+    if not revisoes and folha.revisao >= 0:
+        revisoes.append((folha.rotulo_revisao, folha.data_emissao, "Emissão inicial da prancha" if folha.revisao == 0 else "Revisão"))
+    local = "/".join(x for x in (obra.cidade, obra.uf) if x)
+    from estructo.desenho.folha import e_armadura
+    from estructo.modelo.obra import formatar_documento, separar
+    clientes = [separar(c) for c in getattr(obra, "clientes", [])] or [(obra.cliente, "")]
+    return {
+        "numero": f"{numero:03d}", "endereco": ", ".join(x for x in (obra.endereco, local) if x),
+        "autores_lista": list(obra.autores), "observacoes": c.observacoes_armacao if e_armadura(folha.conteudo) else "",
+        "escritorio": [x for x in (c.escritorio_nome, c.escritorio_endereco, c.escritorio_contato)],
+        "desenhista": c.desenhista, "armadura": e_armadura(folha.conteudo),
+        "obra": obra.nome, "cliente": " / ".join(n for n, _ in clientes if n), "local": local,
+        "documento_cliente": " / ".join(formatar_documento(d) for _, d in clientes if d),
+        "autores": ", ".join(separar(a)[0] for a in obra.autores),
+        "titulo": linhas, "escala": _escala(edificio, folha), "data": folha.data_emissao,
+        "fck": f"fck = {_fck(edificio, folha, pavimento):g} MPa", "formato": folha.formato,
+        "folha": f"{numero}/{total}", "codigo": c.modelo_codigo.format(**campos_codigo),
+        "revisao": folha.rotulo_revisao, "revisoes": revisoes,
+    }
+
+
+def _linhas_das_celulas(rets) -> list[tuple]:
+    """Arestas das células sem repetir (as vizinhas dividem lado: cada aresta é cortada nos vértices das outras)."""
+    xs = sorted({round(v, 6) for r in rets for v in (r[0], r[2])})
+    ys = sorted({round(v, 6) for r in rets for v in (r[1], r[3])})
+    segmentos = set()
+    for r in rets:
+        r = tuple(round(v, 6) for v in r)
+        for y in (r[1], r[3]):
+            cortes = [x for x in xs if r[0] <= x <= r[2]]
+            segmentos |= {((a, y), (b, y)) for a, b in zip(cortes, cortes[1:])}
+        for x in (r[0], r[2]):
+            cortes = [y for y in ys if r[1] <= y <= r[3]]
+            segmentos |= {((x, a), (x, b)) for a, b in zip(cortes, cortes[1:])}
+    # junta os pedaços contíguos da mesma reta: cada aresta sai uma vez e inteira
+    horizontais: dict[float, list] = {}
+    verticais: dict[float, list] = {}
+    for (a, b) in segmentos:
+        if a[1] == b[1]:
+            horizontais.setdefault(a[1], []).append((a[0], b[0]))
+        else:
+            verticais.setdefault(a[0], []).append((a[1], b[1]))
+    saida = []
+    for fixo, trechos, horizontal in ([(y, t, True) for y, t in horizontais.items()]
+                                      + [(x, t, False) for x, t in verticais.items()]):
+        trechos.sort()
+        ini, fim = trechos[0]
+        for a, b in trechos[1:] + [(math.inf, math.inf)]:
+            if a <= fim + 1e-9:
+                fim = max(fim, b)
+                continue
+            saida.append(((ini, fixo), (fim, fixo)) if horizontal else ((fixo, ini), (fixo, fim)))
+            ini, fim = a, b
+    return sorted(saida)
+
+
+def _quebrar(texto: str, largura: float, altura: float, fator: float = FATOR_ESCRITORIO) -> list[str]:
+    """Quebra o texto em linhas que cabem na largura (estimada pela letra média)."""
+    cabem = max(int((largura - 2 * FOLGA_X) / (fator * altura)), 1)
+    linhas = []
+    for paragrafo in texto.split("\n"):
+        recuo = len(paragrafo) - len(paragrafo.lstrip(" "))
+        atual = ""
+        for palavra in paragrafo.split():
+            if atual and len(atual) + 1 + len(palavra) > cabem:
+                linhas.append(atual)
+                atual = " " * recuo + palavra
+            else:
+                atual = (atual + " " + palavra) if atual else " " * recuo + palavra
+        linhas.append(atual)
+    return linhas
+
+
+def _autor(texto: str) -> tuple[str, str]:
+    """Nome e registro de um autor: «Nome (Eng. Civil CREA …)» ou «Nome | Eng. Civil CREA …» (hipótese D-349)."""
+    if "|" in texto:
+        nome, reg = texto.split("|", 1)
+        return nome.strip(), reg.strip()
+    if texto.rstrip().endswith(")") and "(" in texto:
+        k = texto.index("(")
+        return texto[:k].strip(), texto[k + 1:].rstrip()[:-1].strip()
+    return texto.strip(), ""
+
+
+# P.7o: a primeira linha do assunto da folha do edifício (sem pavimento), como o «PILAR» da referência 011
+ELEMENTO_DA_PRANCHA = {"Armação de pilares": "Pilar", "Armação de vigas": "Viga", "Armação de lajes": "Laje",
+                       "Armação de fundações": "Fundação", "Escadas e reservatórios": "Escada",
+                       "Formas": "Fôrmas", "Locação": "Locação", "Cargas": "Cargas"}
+
+
+def desenhar_escritorio(papel, dados: dict, criterios=None) -> list[ElementoCarimbo]:
+    """O carimbo do escritório (P.7m5), com as medidas da referência 004. Os textos fixos são os da referência; os
+    valores vêm do projeto (obra, local, proprietário, autores), da folha (data, assunto, número, formato, revisões)
+    e dos critérios (escritório, desenhista, observações)."""
+    x0, y0 = papel.carimbo[0], papel.carimbo[1]
+    esc = (papel.carimbo[2] - papel.carimbo[0]) / LARGURA_ESCRITORIO    # 1, ou menos quando o papel é pequeno
+    saida: list[ElementoCarimbo] = []
+
+    def linha(a, b, campo=""):
+        saida.append(ElementoCarimbo("linha", [(x0 + esc * a[0], y0 + esc * a[1]), (x0 + esc * b[0], y0 + esc * b[1])],
+                                     campo=campo))
+
+    def caixa(r, campo=""):
+        a, b, cx, d = r
+        for p, q in (((a, b), (cx, b)), ((cx, b), (cx, d)), ((cx, d), (a, d)), ((a, d), (a, b))):
+            linha(p, q, campo)
+
+    def texto(campo, valor, x, y, largura, altura, rotulo=False, centro=False):
+        t, h = ajustar(str(valor or ""), largura, altura, FATOR_ESCRITORIO)
+        if not t:
+            return
+        if centro:
+            x = x + (largura - len(t) * FATOR_ESCRITORIO * h) / 2
+        saida.append(ElementoCarimbo("texto", [(x0 + esc * x, y0 + esc * y)], t, h * esc, campo, rotulo))
+
+    q = QUADROS_ESCRITORIO
+    a, b, cx, d = q["faixa"]                     # a faixa cheia primeiro: as linhas ficam por cima
+    saida.append(ElementoCarimbo("faixa", [(x0 + esc * a, y0 + esc * b), (x0 + esc * cx, y0 + esc * b),
+                                           (x0 + esc * cx, y0 + esc * d), (x0 + esc * a, y0 + esc * d)], campo="faixa"))
+    for nome, r in q.items():
+        caixa(r, nome)
+    texto("faixa", "PROJETO ESTRUTURAL", 2.0, 36.2, 144.0, H_NOME, centro=True)
+    # data, arquivo (código da folha), assunto (título em duas linhas)
+    texto("data", "DATA", 4.0, 27.5, 38.0, H_ROTULO, rotulo=True)
+    texto("data", dados.get("data", ""), 9.5, 22.0, 32.5, H_VALOR)
+    texto("arquivo", "ARQ. ESTRUTURAL", 4.0, 11.7, 38.0, H_ROTULO, rotulo=True)
+    texto("arquivo", dados.get("codigo", ""), 4.0, 5.0, 38.0, H_ROTULO)
+    texto("assunto", "ASSUNTO", 46.0, 27.5, 100.0, H_ROTULO, rotulo=True)
+    titulo = (list(dados.get("titulo", [])) + ["", ""])[:2]
+    texto("assunto", titulo[0].upper(), 59.7, 21.8, 86.3, H_VALOR)
+    texto("assunto", titulo[1].upper(), 66.8, 16.5, 79.2, H_VALOR)
+    escala = str(dados.get("escala", ""))
+    # folha de uma escala só (fôrmas): a escala na terceira linha; a de armação não a escreve (referências 005, 028)
+    if escala.startswith("1:") and not dados.get("armadura"):
+        texto("assunto", f"ESCALA {escala}", 66.8, 9.0, 79.2, H_VALOR)
+    # folha: número grande, traço e formato
+    texto("folha", "FOLHA", 150.0, 38.3, 23.0, H_ROTULO, rotulo=True)
+    texto("folha", dados.get("numero", ""), 149.5, 21.4, 30.0, H_FOLHA)     # o número em 8 mm, como na referência
+    linha((160.4, 17.7), (169.4, 17.7), "folha")
+    texto("folha", f"FORMATO {dados.get('formato', '')}", 151.0, 4.2, 22.0, 2.0)
+    # autores: nome grande, registro embaixo e a linha da assinatura
+    texto("autores", "AUTOR DO PROJETO", 4.0, 69.3, 169.0, H_ROTULO, rotulo=True)
+    for k, autor in enumerate(dados.get("autores_lista", [])[:2]):
+        nome, reg = _autor(autor)
+        texto("autores", nome.upper(), 9.2, 63.0 - 12.5 * k, 98.0, H_NOME)
+        texto("autores", reg.upper(), 19.7, 58.5 - 12.5 * k, 88.0, H_ROTULO)
+        linha((109.2, 60.2 - 12.6 * k), (169.4, 60.2 - 12.6 * k), "autores")
+    # local, proprietário e CPF/CNPJ
+    texto("local", "LOCAL:", 5.8, 114.3, 16.0, H_ROTULO, rotulo=True)
+    for k, l in enumerate(_quebrar(dados.get("endereco", ""), 151.0, H_VALOR)[:3]):
+        texto("local", l, 21.8, 112.4 - 5.1 * k, 151.0, H_VALOR)
+    linha((5.2, 98.9), (169.4, 98.9), "local")
+    texto("local", "PROPRIETÁRIO:", 5.8, 92.8, 34.0, H_ROTULO, rotulo=True)
+    texto("local", str(dados.get("cliente", "")).upper(), 39.8, 92.6, 133.0, H_NOME)
+    texto("local", "CPF/CNPJ:", 9.6, 78.4, 24.0, H_ROTULO, rotulo=True)
+    texto("local", dados.get("documento_cliente", ""), 33.9, 78.4, 60.0, H_ROTULO)
+    # quadro do logotipo: o escritório em três linhas centradas (o logotipo em imagem fica para depois, D-349)
+    nome, endereco, contato = (list(dados.get("escritorio", [])) + ["", "", ""])[:3]
+    texto("logo", nome.upper(), 2.0, 143.0, 171.0, 6.0, centro=True)
+    texto("logo", endereco, 2.0, 132.5, 171.0, H_VALOR, centro=True)
+    texto("logo", contato, 2.0, 127.0, 171.0, H_VALOR, centro=True)
+    # revisões: cabeçalho embaixo, linhas 00 a 04 subindo
+    base, topo_cab, passo, n = REVISOES_ESCRITORIO
+    ys = [base, topo_cab] + [topo_cab + passo * (k + 1) for k in range(n)]
+    for y in ys:
+        linha((0.0, y), (LARGURA_ESCRITORIO, y), "revisoes")
+    for _, xa, _xb in COLUNAS_ESCRITORIO:
+        linha((xa, base), (xa, ys[-1]), "revisoes")
+    linha((LARGURA_ESCRITORIO, base), (LARGURA_ESCRITORIO, ys[-1]), "revisoes")
+    for rot, xa, xb in COLUNAS_ESCRITORIO:
+        texto("revisoes", rot, xa + 5.1 if rot == "REV" else xa + 4.1 if rot == "DES." else xa + 3.0
+              if rot == "DESCRIÇÃO" else xa + 9.1, base + 2.8, xb - xa, H_ROTULO, rotulo=True)
+    revisoes = list(dados.get("revisoes", []))
+    for k in range(n):
+        y = topo_cab + passo * k + 1.5
+        texto("revisoes", f"{k:02d}", 6.3, y, 8.7, H_REVISAO)
+        if k < len(revisoes):
+            _rot, data, descricao = revisoes[k]
+            texto("revisoes", dados.get("desenhista", ""), 19.4, y, 10.6, H_REVISAO)
+            texto("revisoes", str(descricao).upper(), 33.0, y, 118.0, H_REVISAO)
+            texto("revisoes", data, 153.5, y, 21.5, H_REVISAO)
+    # observações (só na armação)
+    obs = dados.get("observacoes", "")
+    if obs:
+        oy0, oy1 = ALTURA_ESCRITORIO + 2.0, ALTURA_ESCRITORIO + ALTURA_OBSERVACOES
+        caixa((0.0, oy0, LARGURA_ESCRITORIO, oy1), "observacoes")
+        texto("observacoes", "OBSERVAÇÕES:", 2.8, oy1 - 7.1, 170.0, H_OBSERVACAO, rotulo=True)
+        y = oy1 - 14.9
+        for k, paragrafo in enumerate(obs.split("\n")):
+            if k and not paragrafo.startswith(" "):
+                y -= 1.6                            # o espaço entre os itens da referência
+            for l in _quebrar(paragrafo, LARGURA_ESCRITORIO - 2.8, H_OBSERVACAO):
+                if y < oy0 + 1.0:
+                    break
+                texto("observacoes", l, 2.8, y, LARGURA_ESCRITORIO - 2.8, H_OBSERVACAO)
+                y -= 4.6
+    return saida
+
+
+def desenhar(papel, dados: dict, criterios=None) -> list[ElementoCarimbo]:
+    """Linhas e textos do carimbo no papel (mm): o do escritório (P.7m5) ou o provisório (P.7b)."""
+    from estructo.modelo.pranchas import CriteriosPranchas
+    c = criterios or CriteriosPranchas()
+    if c.modelo_carimbo == "Escritório":
+        return desenhar_escritorio(papel, dados, c)
+    cel = celulas(papel)
+    x0, y0, x1, y1 = papel.carimbo
+    sx, sy = (x1 - x0) / LARGURA_BASE, (y1 - y0) / ALTURA_BASE
+    rets = list(cel.values())
+    # linhas da tabela de revisões: a do cabeçalho e as das revisões, de cima para baixo, até o pé da célula
+    rx0, ry0, rx1, ry1 = cel["revisoes"]
+    topo_tabela = ry1 - ALTURA_ROTULO - 2.0
+    n_linhas = max(int((topo_tabela - ry0 + 1e-9) // (LINHA_REVISAO * sy)), 1)
+    passo = (topo_tabela - ry0) / n_linhas          # as linhas enchem a célula até o pé
+    for k in range(n_linhas):
+        for _, a, b in COLUNAS_REVISOES:
+            rets.append((x0 + a * sx, topo_tabela - (k + 1) * passo, x0 + b * sx, topo_tabela - k * passo))
+    saida = [ElementoCarimbo("linha", [a, b]) for a, b in _linhas_das_celulas(rets)]
+
+    def texto(campo, valor, x, y, largura, altura, rotulo=False):
+        t, h = ajustar(valor, largura, altura)
+        if t:
+            saida.append(ElementoCarimbo("texto", [(x, y)], t, h, campo, rotulo))
+
+    for campo, (rotulo, *_r) in LAYOUT.items():
+        a, b, cx, d = cel[campo]
+        texto(campo, rotulo, a + FOLGA_X, d - 1.0 - ALTURA_ROTULO, cx - a, ALTURA_ROTULO, rotulo=True)
+        if campo == "revisoes":
+            continue
+        if campo == "titulo":
+            h = c.altura_titulo_carimbo
+            for k, linha in enumerate(dados["titulo"][:2]):
+                texto(campo, linha, a + FOLGA_X, b + FOLGA_Y + (1 - k) * (h + 2.0), cx - a, h)
+        else:
+            texto(campo, str(dados.get(campo, "")), a + FOLGA_X, b + FOLGA_Y, cx - a, c.altura_texto_carimbo)
+    # cabeçalho e linhas da tabela de revisões (as mais recentes em cima)
+    h = min(c.altura_texto_carimbo, passo - 2.0)
+    linhas = [tuple(n for n, _, _ in COLUNAS_REVISOES)] + list(reversed(dados.get("revisoes", [])))[: n_linhas - 1]
+    for k, linha in enumerate(linhas):
+        base = topo_tabela - (k + 1) * passo + (passo - h) / 2
+        for valor, (_, a, b) in zip(linha, COLUNAS_REVISOES):
+            texto("revisoes", str(valor), x0 + a * sx + FOLGA_X, base, (b - a) * sx, h)
+    return saida

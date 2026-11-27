@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 from estructo.analitico import contrato as ct
 
-AVISO = "Modelo analítico: geometria não comparada com o TQS (K.7)"
+AVISO = "Modelo analítico: geometria ainda não validada (K.7)"
 Vetor = tuple[float, float, float]
 
 
@@ -56,8 +56,17 @@ class Seta:
     cauda: Vetor
     ponta: Vetor              # a ponta toca a barra (como no TQS)
     caso: str
-    q: float                  # kN/m, módulo
-    barra_id: str
+    q: float                  # kN/m (barra) ou kN/m² (casca, S.7a), módulo
+    barra_id: str             # a barra, ou a casca da carga de superfície
+
+
+@dataclass(frozen=True)
+class Painel:
+    """S.7a: casca do muro integrado (quadrilátero na ordem dos nós da casca)."""
+    vertices: tuple[Vetor, Vetor, Vetor, Vetor]
+    tipo: str                 # "muro_fuste" | "muro_base"
+    casca_id: str
+    elemento_id: str
 
 
 @dataclass(frozen=True)
@@ -71,6 +80,7 @@ class CenaAnalitica:
     casos: tuple[str, ...] = ()
     aviso: str = AVISO
     contagem: dict = field(default_factory=dict)
+    paineis: tuple[Painel, ...] = ()          # S.7a: cascas do muro integrado
 
 
 # --- vetores -----------------------------------------------------------------------------------------------------
@@ -142,7 +152,10 @@ def tipo_do_traco(barra: ct.BarraAnalitica) -> str:
 
 def tipo_do_apoio(v: ct.Vinculo) -> str:
     """Símbolo do vínculo: engaste (6 GL presos), articulado (3 translações presas, giros livres), mola (há mola ou
-    regra de mola: G7, G11, P18), apoio_z (só UZ preso, sem mola), outro."""
+    regra de mola: G7, G11, P18), apoio_z (só UZ preso, sem mola), apoio_muro (S.7a: apoio no topo do muro não
+    integrado, S.7e2), outro."""
+    if any(o.motivo == "apoio_muro_isolado" for o in v.origem):
+        return "apoio_muro"
     if v.molas or v.mola_regra is not None:
         return "mola"
     r = v.restricoes
@@ -161,10 +174,15 @@ def montar(snapshots, *, caso: str | None = None, eixos: bool = True, compriment
     """Cena analítica de um ou mais snapshots (o pórtico e as grelhas). Setas só do `caso` pedido (None = nenhum):
     uma por barra carregada, no meio do trecho deformável, com a ponta na barra, no sentido de q e com comprimento
     proporcional a |q| (a maior carga do caso mede `comprimento_seta`). Triedro no meio de cada barra deformável,
-    com lado = min(tamanho_triedro, L/4)."""
-    tracos, marcas, apoios, triedros, setas, diafragma = [], [], [], [], [], []
+    com lado = min(tamanho_triedro, L/4).
+
+    S.7a: as cascas do muro integrado viram painéis; a carga de superfície do caso (S.7c: empuxo e água pela pressão
+    na normal +e3 da casca, peso do aterro e sobrecarga pelo q global) vira uma seta no centro da casca, com a
+    resultante por área (média dos 4 nós da pressão, exata para a bilinear no centro, mais q), na escala das cargas de
+    superfície do caso (kN/m², à parte das de barra, kN/m)."""
+    tracos, marcas, apoios, triedros, setas, diafragma, paineis = [], [], [], [], [], [], []
     casos = set()
-    cargas_do_caso = []
+    cargas_do_caso, superficie_do_caso = [], []
     for s in snapshots:
         nos = {n.id: n for n in s.nos}
         mestres = {d.mestre for d in s.diafragmas}
@@ -195,6 +213,21 @@ def montar(snapshots, *, caso: str | None = None, eixos: bool = True, compriment
             for e in d.escravos:
                 n = nos[e]
                 diafragma.append(((m.x, m.y, m.z), (n.x, n.y, n.z)))
+        cascas = {}
+        for c in s.cascas:
+            vs = tuple((nos[n].x, nos[n].y, nos[n].z) for n in c.nos)
+            cascas[c.id] = vs
+            paineis.append(Painel(vs, c.trabalho, c.id, c.origem[0].elemento_id if c.origem else ""))
+        for g in s.cargas_de_superficie:
+            casos.add(g.caso)
+            if g.caso == caso and g.casca_id in cascas:
+                vs = cascas[g.casca_id]
+                e3 = _unit(_vet(_sub(vs[2], vs[0]), _sub(vs[3], vs[1])))
+                v = _soma(_esc(e3, sum(g.pressao) / 4.0), g.q)
+                centro = _esc(tuple(sum(p[k] for p in vs) for k in range(3)), 0.25)
+                superficie_do_caso.append((v, centro, g.casca_id))
+        for cn in s.cargas_nodais:
+            casos.add(cn.caso)
         for carga in s.cargas:
             casos.add(carga.caso)
             if carga.caso == caso and carga.barra_id in pontas:
@@ -204,13 +237,22 @@ def montar(snapshots, *, caso: str | None = None, eixos: bool = True, compriment
         q = math.sqrt(_dot(carga.q, carga.q))
         if q == 0 or qmax == 0:
             continue
-        ponta = _esc(_soma(a, c), 0.5)
+        comp = math.dist(a, c)
+        tm = 0.5 if carga.trecho is None or comp <= 0 else (carga.trecho[0] + carga.trecho[1]) / (2 * comp)
+        ponta = _soma(a, _esc(_sub(c, a), tm))           # S.3e: carga parcial com a seta no meio do trecho
         cauda = _sub(ponta, _esc(_unit(carga.q), comprimento_seta * q / qmax))
         setas.append(Seta(cauda, ponta, carga.caso, q, carga.barra_id))
+    vmax = max((math.sqrt(_dot(v, v)) for v, _c, _i in superficie_do_caso), default=0.0)
+    for v, centro, casca_id in superficie_do_caso:
+        m = math.sqrt(_dot(v, v))
+        if m > 0 and vmax > 0:
+            setas.append(Seta(_sub(centro, _esc(_unit(v), comprimento_seta * m / vmax)), centro, caso, m, casca_id))
     contagem = {"nós": len(marcas), "barras": sum(1 for t in tracos if t.tipo != "rigido"),
                 "vínculos": len(apoios), "cargas": len(setas)}
+    if paineis:
+        contagem["cascas"] = len(paineis)
     return CenaAnalitica(tuple(tracos), tuple(marcas), tuple(apoios), tuple(triedros), tuple(setas), tuple(diafragma),
-                         tuple(sorted(casos)), AVISO, contagem)
+                         tuple(sorted(casos)), AVISO, contagem, tuple(paineis))
 
 
 @dataclass(frozen=True)

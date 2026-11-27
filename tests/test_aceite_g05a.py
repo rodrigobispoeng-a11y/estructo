@@ -2,8 +2,8 @@
 três vistas: Estrutura 3D, 3D e Elevação do modelador), árvore e inspector em nenhum passo.
 
 Oráculos à mão: 20 pilares (5 × 4), 30 vigas (16 em x + 12 em y + 2 na linha de x = 20 m) e 12 lajes (4 × 3). Prismas
-com o tipo simples: 20 pilares × 2 plantas (Fundação e Tipo) + 30 vigas + 12 lajes = 82; com 10 repetições: 20 na
-Fundação + 10 × (20 + 30 + 12) = 640. Os tempos só valem no hardware de referência: aqui só a mecânica."""
+com o tipo simples (D-590: o lance fica na planta a que chega, e o pilar chega ao Tipo): 20 pilares × 1 lance + 30
+vigas + 12 lajes = 62; com 10 repetições: 10 × (20 + 30 + 12) = 620. Os tempos só valem no hardware de referência: aqui só a mecânica."""
 import pytest
 
 pytest.importorskip("vtkmodules")
@@ -22,13 +22,13 @@ def test_cenario_da_5_3_sem_divergencia(monkeypatch):
     passos = {p["passo"]: p for p in r["passos"]}
     assert all(p["divergencias"] == [] for p in r["passos"]), [p["divergencias"] for p in r["passos"]]
     lancado = passos["Tipo lançado (20 pilares, 30 vigas, 12 lajes)"]
-    assert (lancado["pilares"], lancado["vigas"], lancado["lajes"], lancado["prismas"]) == (20, 30, 12, 82)
+    assert (lancado["pilares"], lancado["vigas"], lancado["lajes"], lancado["prismas"]) == (20, 30, 12, 62)
     assert lancado["recusados"] == []
-    assert passos["Tipo replicado em 10 pavimentos"]["prismas"] == 640
+    assert passos["Tipo replicado em 10 pavimentos"]["prismas"] == 620
     assert passos["Pilar P8 editado só na ocorrência 5"]["excecoes"] == 1
     vazio = passos["Ctrl+Z do modelo até o fim"]                     # J.8: o desfazer tudo chega ao edifício vazio
     assert (vazio["pilares"], vazio["vigas"], vazio["lajes"], vazio["prismas"], vazio["repeticoes"]) == (0, 0, 0, 0, 10)
     fim = r["passos"][-1]                                             # e o refazer tudo devolve tudo, com a exceção
-    assert (fim["pilares"], fim["prismas"], fim["repeticoes"], fim["excecoes"]) == (20, 640, 10, 1)
+    assert (fim["pilares"], fim["prismas"], fim["repeticoes"], fim["excecoes"]) == (20, 620, 10, 1)
     assert set(r["cenarios"]) == set(LIMITES_MS) and all(c["n"] >= 1 for c in r["cenarios"].values())
     assert "| nenhuma |" in relatorio(r)

@@ -1,0 +1,105 @@
+"""Critérios do catálogo: Fundações: blocos sobre estacas e sapatas.
+
+Item 8 da revisão de otimização (24/11/2026): o catálogo de `estructo.criterios` fica em um arquivo por
+categoria; o pacote soma os arquivos na ordem de `catalogo.ARQUIVOS`. Sem Qt.
+"""
+from __future__ import annotations
+
+from estructo.criterios.base import DefinicaoCriterio, _BLOCOS, _B_ESC
+
+CRITERIOS: tuple[DefinicaoCriterio, ...] = (
+    # Blocos sobre estacas (regra geral do Eng. Rodrigo, 13/11/2026: toda opção configurável vai para os critérios)
+    DefinicaoCriterio("blocos_espacamento_min_d", "Blocos: espaçamento mínimo entre eixos de estacas (× D), para aviso",
+                      "Blocos sobre estacas", 3.0, 2.0, 6.0, "adimensional",
+                      "NBR 6122:2022 (estacas); FundaCalc/Nokkentved; decisão D-242", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_folga_borda", "Blocos: folga do eixo da estaca à borda além de D/2",
+                      "Blocos sobre estacas", 0.15, 0.0, 1.0, "comprimento",
+                      "FundaCalc/Nokkentved (distância à borda); D-242", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_eficiencia_grupo", "Blocos: verificar o grupo pela eficiência de Converse-Labarre",
+                      "Blocos sobre estacas", True, 0.0, 0.0, "adimensional",
+                      "Converse-Labarre (FundaCalc); decisão D-242", _B_ESC, _BLOCOS, tipo="sim/não"),
+    DefinicaoCriterio("blocos_metodo_reacoes", "Blocos: método das reações nas estacas", "Blocos sobre estacas",
+                      "Rígido 6 GL (R2)", 0.0, 0.0, "adimensional", "ADR-0010 (R1 Nokkentved, R2 Schiel, R3 grelha, R4 placa)", _B_ESC,
+                      _BLOCOS, tipo="escolha", opcoes=("Rígido 6 GL (R2)", "Nokkentved (R1)", "Grelha sobre molas (R3)",
+                                                    "Placa sobre molas (R4)")),
+    DefinicaoCriterio("blocos_estacas_sem_tracao", "Blocos: estacas que não resistem à tração (R2, conjunto ativo)",
+                      "Blocos sobre estacas", False, 0.0, 0.0, "adimensional", "Q.3b2a; D-243", _B_ESC, _BLOCOS,
+                      tipo="sim/não"),
+    DefinicaoCriterio("blocos_solucao_trelica", "Blocos: solução da treliça de bielas e tirantes",
+                      "Blocos sobre estacas", "elástica", 0.0, 0.0, "adimensional",
+                      "ADR-0010 (B3: elástica ou mínimo volume de aço)", _B_ESC, _BLOCOS, tipo="escolha",
+                      opcoes=("elástica", "mínimo aço")),
+    DefinicaoCriterio("blocos_tirantes", "Blocos: tirantes inferiores entre as estacas", "Blocos sobre estacas",
+                      "contorno", 0.0, 0.0, "adimensional", "ADR-0010 (B3: contorno, Delaunay ou todas)", _B_ESC,
+                      _BLOCOS, tipo="escolha", opcoes=("contorno", "delaunay", "todas")),
+    DefinicaoCriterio("blocos_momento_nao_absorvido", "Blocos: momento que as estacas não absorvem",
+                      "Blocos sobre estacas", "travamento", 0.0, 0.0, "adimensional",
+                      "D-210 e D-246 (1 e 2 estacas ou estacas alinhadas: o momento vai às vigas de travamento, cada "
+                      "pilar com a sua contribuição ao momento; ou recusar o bloco)", _B_ESC, _BLOCOS, tipo="escolha",
+                      opcoes=("travamento", "recusar")),
+    DefinicaoCriterio("blocos_folgas_3d", "Blocos: folgas do detalhe para as barras não se cruzarem (pele por fora "
+                      "das malhas, camada de dentro após a dobra, superior por dentro da inferior)",
+                      "Blocos sobre estacas", True, 0.0, 0.0, "adimensional",
+                      "D-384 (Eng. Rodrigo, 23/11/2026: ligada como padrão); NBR 6118:2023 Tabela 9.1 e 18.3.2.2",
+                      _B_ESC, _BLOCOS, tipo="sim/não"),
+    DefinicaoCriterio("blocos_fator_horizontal", "Blocos: fator da carga admissível nas combinações com ação "
+                      "horizontal", "Blocos sobre estacas", 1.0, 1.0, 1.3, "adimensional",
+                      "hipótese conservadora até a D-201", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_beta_bielas", "Blocos: cota do nó superior da treliça (β·d acima do tirante)",
+                      "Blocos sobre estacas", 0.85, 0.5, 1.0, "adimensional",
+                      "Blévot (β = 1) e Montoya (β = 0,85); D-202", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_tg_min", "Blocos: tg θ mínima das bielas", "Blocos sobre estacas", 0.57, 0.57, 1.0,
+                      "adimensional", "NBR 6118:2023, 22.3.1", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_tg_altura", "Blocos: tg θ alvo das bielas na altura automática", "Blocos sobre estacas",
+                      0.57, 0.57, 2.0, "adimensional",
+                      "D-247 (provisório até a rodada de testes): 0,57 é o limite da 22.3.1; 0,675 (34°, usual) "
+                      "ou 1,0 (45°, Blévot) a critério do escritório", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_fracao_distribuicao", "Blocos: armadura de distribuição (fração da principal)",
+                      "Blocos sobre estacas", 0.20, 0.20, 1.0, "adimensional",
+                      "NBR 6118:2023, 22.7.4.1.2 (mínimo)", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_consumo_cimento", "Blocos: consumo de cimento para a armadura de pele (kg/m³)",
+                      "Blocos sobre estacas", 400.0, 200.0, 600.0, "adimensional",
+                      "Araújo (2012), seção 7; hipótese D-241", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_wk_pele", "Blocos: abertura de fissura da armadura de pele (mm)",
+                      "Blocos sobre estacas", 0.2, 0.1, 0.4, "adimensional",
+                      "Araújo (2012), seção 7; 13.4.2; hipótese D-241", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_phi_pele", "Blocos: bitola da armadura de pele (mm)", "Blocos sobre estacas",
+                      10.0, 5.0, 20.0, "adimensional", "preferência do engenheiro", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_phi_tirante", "Blocos: bitola do tirante para a ancoragem (mm)", "Blocos sobre estacas",
+                      20.0, 8.0, 40.0, "adimensional", "preferência do engenheiro (9.4.2.5)", _B_ESC, _BLOCOS),
+    DefinicaoCriterio("blocos_phi_d_linha", "Blocos: bitola para a cota do tirante d' (mm)", "Blocos sobre estacas",
+                      25.0, 8.0, 40.0, "adimensional", "D-202 (barras sobre as cabeças das estacas)", _B_ESC, _BLOCOS),
+    # Q.9f1 (D-253, hipótese até a resposta): acima deste número de estacas o detalhe segue o arranjo de bloco maior
+    # das pranchas 006/007 do escritório (planta com as barras inferiores desenhadas)
+    DefinicaoCriterio("blocos_estacas_bloco_maior", "Blocos: desenho de bloco maior acima de quantas estacas",
+                      "Blocos sobre estacas", 4.0, 1.0, 100.0, "adimensional", "D-253 (pranchas 006/007)", _B_ESC,
+                      _BLOCOS),
+    # Q.9g2 (D-254, D-255 hipótese até a resposta): o detalhe da estaca é o do FundaCalc, que pede o tipo e o
+    # comprimento; a estaca do modelo ainda não os tem (o comprimento é opcional, só para a rigidez axial)
+    DefinicaoCriterio("estacas_tipo", "Estacas: tipo das estacas moldadas no local (detalhe do FundaCalc)",
+                      "Blocos sobre estacas", "Hélice contínua", 0.0, 0.0, "adimensional",
+                      "D-255 (hipótese; NBR 6122:2022, tabela 4)", _B_ESC, _BLOCOS, tipo="escolha",
+                      opcoes=("Hélice contínua", "Escavada sem fluido estabilizante",
+                              "Escavada com fluido estabilizante", "Estaca raiz", "Estaca Strauss",
+                              "Estaca Franki (fuste apiloado)")),
+    DefinicaoCriterio("estacas_comprimento", "Estacas: comprimento quando a estaca não o tem", "Blocos sobre estacas",
+                      12.0, 1.0, 60.0, "comprimento", "D-255 (hipótese, só para o detalhe)", _B_ESC, _BLOCOS),
+    # Muros de arrimo (P.6c7c; decisão do Eng. Rodrigo de 13/11/2026 na D-271: 20 kN/m³, mas configurável). Vale
+    # quando o γsat do edifício e o do muro estão vazios (`estructo.modelo.empuxo`); só entra no cálculo com NA.
+    # P.6i3d2 (D-278, hipótese): γ do solo de reaterro sobre a sapata, o padrão do SapataCalc (18 kN/m³); entra só na
+    # pressão bruta no solo, centrado, com o fator do peso próprio da combinação
+    DefinicaoCriterio("sapatas_gama_reaterro", "Sapatas: peso específico do reaterro", "Sapatas", 18.0, 10.0, 25.0,
+                      "peso_especifico", "SapataCalc (γ do reaterro); D-278", _B_ESC, ("dimensionamento de sapatas",)),
+)
+
+# Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
+ELEMENTOS: dict[str, tuple[str, ...]] = {
+    **{k: ("Fundações",) for k in ("blocos_espacamento_min_d", "blocos_folga_borda", "blocos_eficiencia_grupo",
+                                   "blocos_fator_horizontal", "blocos_beta_bielas", "blocos_tg_min", "blocos_tg_altura",
+                                   "blocos_fracao_distribuicao", "blocos_consumo_cimento", "blocos_wk_pele",
+                                   "blocos_phi_pele", "blocos_phi_tirante", "blocos_phi_d_linha",
+                                   "blocos_metodo_reacoes", "blocos_estacas_sem_tracao", "blocos_solucao_trelica",
+                                   "blocos_tirantes", "blocos_momento_nao_absorvido", "estacas_tipo",
+                                   "estacas_comprimento")},
+    "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2
+}

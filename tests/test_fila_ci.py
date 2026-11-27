@@ -1,0 +1,249 @@
+"""Fila de mesclagem do CI (tools/ci/fila.py) e ambiente reaproveitado (tools/ci/venv_ci.py), 27/11/2026.
+
+Oráculo: a regra escrita no cabeçalho de tools/ci/fila.py (pedido do Eng. Rodrigo: um PR por vez, com a main
+atualizada antes do CI, por prioridade), conferida caso a caso com uma API falsa que registra cada ação.
+"""
+import importlib.util
+import sys
+from pathlib import Path
+
+import pytest
+
+RAIZ = Path(__file__).resolve().parents[1]
+
+
+def _carregar(nome):
+    spec = importlib.util.spec_from_file_location(nome, RAIZ / "tools" / "ci" / f"{nome}.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[nome] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+fila = _carregar("fila")
+venv_ci = _carregar("venv_ci")
+
+
+def _pr(n, sha, rotulos=("pronto",), draft=False, ref=None):
+    return {"number": n, "title": f"PR {n}", "draft": draft, "base": {"ref": "main"},
+            "head": {"sha": sha, "ref": ref or f"ramo-{n}"}, "labels": [{"name": r} for r in rotulos]}
+
+
+def _rodada(id_, conclusao, status="completed", criada="2026-11-27T10:00:00Z", titulo="testes"):
+    return {"id": id_, "status": status, "conclusion": conclusao, "created_at": criada, "display_title": titulo}
+
+
+class ApiFalsa:
+    """Estado mínimo do GitHub: PRs, main, quantos commits cada sha está atrás da main e as rodadas por sha."""
+
+    def __init__(self, prs, main="m1", atras=None, rodadas=None, em_curso=(), conflito=()):
+        self.prs, self.main = {p["number"]: p for p in prs}, main
+        self.atras = dict(atras or {})
+        self.por_sha = dict(rodadas or {})
+        self.em_curso, self.conflito = list(em_curso), set(conflito)
+        self.acoes = []
+
+    main_tem_fila = True
+
+    def tem_arquivo(self, ref, caminho):
+        return self.main_tem_fila
+
+    def sha_main(self):
+        return self.main
+
+    def prs_abertos(self):
+        return list(self.prs.values())
+
+    def pr(self, n):
+        return self.prs[n]
+
+    def atras_da_main(self, main, sha):
+        return self.atras.get(sha, 0)
+
+    def rodadas(self, head_sha=None, status=None):
+        if status:
+            return [r for r in self.em_curso if r["status"] == status]
+        return self.por_sha.get(head_sha, [])
+
+    def mesclar(self, n, sha, titulo):
+        self.acoes.append(("mesclar", n, sha, titulo))
+        del self.prs[n]
+        self.main = f"m-{n}"
+        self.atras = {s: 1 for s in self.atras} | {p["head"]["sha"]: 1 for p in self.prs.values()}
+
+    def atualizar_ramo(self, n, sha):
+        if n in self.conflito:
+            raise fila.ErroApi(422, "merge conflict")
+        self.acoes.append(("atualizar", n, sha))
+        novo = sha + "+main"
+        self.prs[n]["head"]["sha"] = novo
+        self.atras[novo] = 0
+
+    recusar_disparo = ()
+
+    def disparar(self, ref, entradas):
+        if ref in self.recusar_disparo:
+            raise fila.ErroApi(422, "Unexpected inputs provided")
+        self.acoes.append(("disparar", ref, entradas))
+
+    def rotular(self, n, rotulo):
+        self.acoes.append(("rotular", n, rotulo))
+
+    def comentar(self, n, texto):
+        self.acoes.append(("comentar", n))
+
+
+def _avancar(api, **kw):
+    return fila.avancar(api, log=fila.Relatorio(), pausa=0, **kw)
+
+
+def test_so_entram_na_fila_prs_prontos_fora_de_rascunho_e_sem_conflito_com_prioridade_primeiro():
+    prs = [_pr(7, "a"), _pr(3, "b", rotulos=()), _pr(9, "c", rotulos=("pronto", "prioridade")),
+           _pr(4, "d", draft=True), _pr(5, "e", rotulos=("pronto", "fila-conflito")), _pr(2, "f")]
+    assert [p["number"] for p in fila.na_fila(prs)] == [9, 2, 7]
+
+
+@pytest.mark.parametrize("rodadas, esperado", [
+    ([], "nenhum"),
+    ([_rodada(1, "skipped")], "nenhum"),
+    ([_rodada(1, None, status="in_progress")], "rodando"),
+    ([_rodada(1, "failure", criada="2026-11-27T09:00:00Z"), _rodada(2, "success")], "verde"),
+    ([_rodada(1, "success", criada="2026-11-27T09:00:00Z"), _rodada(2, "failure")], "vermelho"),
+    ([_rodada(1, "success", criada="2026-11-27T09:00:00Z"), _rodada(2, "cancelled")], "verde"),
+])
+def test_estado_do_ci_vale_a_rodada_mais_recente_nao_pulada_nem_cancelada(rodadas, esperado):
+    assert fila.estado_do_ci(rodadas) == esperado
+
+
+def test_estado_do_ci_ignora_a_propria_rodada_em_andamento():
+    assert fila.estado_do_ci([_rodada(5, None, status="in_progress")], ignorar_id=5) == "nenhum"
+
+
+def test_pr_verde_que_ja_contem_a_main_e_mesclado_e_a_main_roda_so_os_lentos():
+    api = ApiFalsa([_pr(10, "s10")])
+    _avancar(api, verde=(10, "s10"), rodada_atual=99)
+    assert api.acoes[0] == ("mesclar", 10, "s10", "PR 10")
+    assert ("disparar", "main", {"escopo": "lentos"}) in api.acoes
+
+
+def test_pr_verde_atras_da_main_nao_mescla_traz_a_main_e_entra_na_vez():
+    api = ApiFalsa([_pr(10, "s10")], atras={"s10": 2})
+    _avancar(api, verde=(10, "s10"), rodada_atual=99)
+    assert not [a for a in api.acoes if a[0] == "mesclar"]
+    assert api.acoes == [("atualizar", 10, "s10"), ("disparar", "ramo-10", {"escopo": "pr", "pr": "10"})]
+
+
+def test_um_pr_por_vez_apos_mesclar_so_o_proximo_da_fila_entra_na_vez():
+    api = ApiFalsa([_pr(10, "s10"), _pr(11, "s11"), _pr(12, "s12", rotulos=("pronto", "prioridade"))],
+                   rodadas={"s11": [_rodada(1, "success")], "s12": [_rodada(2, "success")]})
+    _avancar(api, verde=(10, "s10"), rodada_atual=99)
+    disparos_pr = [a for a in api.acoes if a[0] == "disparar" and a[1] != "main"]
+    # 10 mesclou; 11 e 12 ficaram atrás da main nova; só o prioritário (12) entra na vez
+    assert api.acoes[0][:2] == ("mesclar", 10)
+    assert disparos_pr == [("disparar", "ramo-12", {"escopo": "pr", "pr": "12"})]
+    assert ("atualizar", 11, "s11") not in api.acoes
+
+
+def test_com_um_pr_ja_na_vez_a_fila_so_espera():
+    na_vez = _rodada(50, None, status="in_progress", titulo="fila PR #11")
+    api = ApiFalsa([_pr(10, "s10")], atras={"s10": 1}, rodadas={"s10": [_rodada(1, "success")]}, em_curso=[na_vez])
+    _avancar(api, rodada_atual=99)
+    assert api.acoes == []
+
+
+def test_a_rodada_da_vez_nao_bloqueia_a_si_mesma():
+    na_vez = _rodada(50, None, status="in_progress", titulo="fila PR #10")
+    api = ApiFalsa([_pr(10, "s10")], em_curso=[na_vez])
+    _avancar(api, verde=(10, "s10"), rodada_atual=50)
+    assert api.acoes[0][:2] == ("mesclar", 10)
+
+
+def test_pr_vermelho_com_a_main_atual_espera_a_correcao_da_frente():
+    api = ApiFalsa([_pr(10, "s10")], rodadas={"s10": [_rodada(1, "failure")]})
+    _avancar(api)
+    assert api.acoes == []
+
+
+def test_pr_vermelho_atras_da_main_e_testado_de_novo_com_a_main_atual():
+    api = ApiFalsa([_pr(10, "s10")], atras={"s10": 3}, rodadas={"s10": [_rodada(1, "failure")]})
+    _avancar(api)
+    assert api.acoes == [("atualizar", 10, "s10"), ("disparar", "ramo-10", {"escopo": "pr", "pr": "10"})]
+
+
+def test_pr_com_ci_em_andamento_fica_e_o_proximo_entra_na_vez():
+    api = ApiFalsa([_pr(10, "s10"), _pr(11, "s11")], atras={"s11": 1},
+                   rodadas={"s10": [_rodada(1, None, status="in_progress")], "s11": [_rodada(2, "success")]})
+    _avancar(api)
+    assert api.acoes == [("atualizar", 11, "s11"), ("disparar", "ramo-11", {"escopo": "pr", "pr": "11"})]
+
+
+def test_conflito_com_a_main_rotula_comenta_e_passa_ao_proximo():
+    api = ApiFalsa([_pr(10, "s10"), _pr(11, "s11")], atras={"s10": 1, "s11": 1},
+                   rodadas={"s10": [_rodada(1, "success")], "s11": [_rodada(2, "success")]}, conflito={10})
+    _avancar(api)
+    assert api.acoes[:2] == [("rotular", 10, "fila-conflito"), ("comentar", 10)]
+    assert api.acoes[2:] == [("atualizar", 11, "s11"), ("disparar", "ramo-11", {"escopo": "pr", "pr": "11"})]
+
+
+def test_pr_sem_ci_e_em_dia_com_a_main_so_dispara_o_ci():
+    api = ApiFalsa([_pr(10, "s10")])
+    _avancar(api)
+    assert api.acoes == [("disparar", "ramo-10", {"escopo": "pr", "pr": "10"})]
+
+
+def test_fila_vazia_nao_faz_nada():
+    api = ApiFalsa([_pr(10, "s10", rotulos=())])
+    _avancar(api, verde=(10, "s10"))
+    assert api.acoes == []
+
+
+def test_verde_de_um_sha_antigo_nao_mescla_o_commit_novo():
+    # a frente deu push enquanto o CI rodava: o verde é do sha antigo e o novo ainda não tem CI concluído
+    api = ApiFalsa([_pr(10, "novo")], rodadas={"novo": [_rodada(1, None, status="in_progress")]})
+    _avancar(api, verde=(10, "velho"))
+    assert api.acoes == []
+
+
+def test_ambiente_do_ci_muda_de_chave_quando_um_requisito_muda(tmp_path):
+    (tmp_path / "requirements.txt").write_text("numpy==2.0\n")
+    (tmp_path / "requirements-dev.txt").write_text("-r requirements.txt\npytest\n")
+    a = venv_ci.chave_do_ambiente(tmp_path, versao="3.13.1")
+    assert a == venv_ci.chave_do_ambiente(tmp_path, versao="3.13.1")
+    assert a != venv_ci.chave_do_ambiente(tmp_path, versao="3.13.2")
+    (tmp_path / "requirements-dev.txt").write_text("-r requirements.txt\npytest\npytest-xdist\n")
+    assert a != venv_ci.chave_do_ambiente(tmp_path, versao="3.13.1")
+
+
+def test_ambiente_pronto_e_reaproveitado_e_os_de_chaves_antigas_sao_apagados(tmp_path, monkeypatch):
+    raiz = tmp_path / "repo"
+    raiz.mkdir()
+    (raiz / "requirements.txt").write_text("")
+    (raiz / "requirements-dev.txt").write_text("")
+    base = tmp_path / "cache"
+    chave = venv_ci.chave_do_ambiente(raiz)
+    (base / chave).mkdir(parents=True)
+    (base / chave / "pronto.txt").write_text(chave)
+    (base / "velha").mkdir()
+    chamadas = []
+    monkeypatch.setattr(venv_ci.subprocess, "run", lambda *a, **k: chamadas.append(a))
+    py = venv_ci.preparar(base, raiz)
+    assert chamadas == []  # nada recriado nem reinstalado
+    assert py == venv_ci.python_do_ambiente(base / chave)
+    assert not (base / "velha").exists()
+
+
+def test_ramo_que_recusa_o_disparo_nao_trava_a_fila():
+    # ramo com o testes.yml de antes da fila (sem entradas): o GitHub recusa o disparo e a fila passa ao próximo
+    api = ApiFalsa([_pr(10, "s10"), _pr(11, "s11")])
+    api.recusar_disparo = ("ramo-10",)
+    _avancar(api)
+    assert api.acoes == [("disparar", "ramo-11", {"escopo": "pr", "pr": "11"})]
+
+
+def test_antes_de_a_fila_chegar_a_main_so_o_pr_do_job_pode_mesclar():
+    api = ApiFalsa([_pr(10, "s10"), _pr(11, "s11")], atras={"s11": 1}, rodadas={"s11": [_rodada(1, "success")]})
+    api.main_tem_fila = False
+    _avancar(api)
+    assert api.acoes == []
+    _avancar(api, verde=(11, "s11"))
+    assert api.acoes == []  # 11 está atrás da main: não mescla e nada é trazido para o ramo

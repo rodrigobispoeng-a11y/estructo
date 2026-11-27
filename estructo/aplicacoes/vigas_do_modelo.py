@@ -1,0 +1,147 @@
+"""Fatia 1 (17/11/2026): detalhes das vigas do modelo pelo processamento de cada pavimento. Sem Qt.
+
+Cada planta com vigas é processada pela grelha dela (`vigas.processamento.processar_pavimento`: grelha → esforços →
+V.5 → V.6) e cada viga dimensionada vira um documento «armadura_viga» (`viga_desenho.documento`), no pavimento dela.
+A viga que não fecha (sem apoio, esforço recusado, arranjo que não cabe) não tem detalhe e vira aviso com o nome dela.
+Sem armadura fictícia: o detalhe só existe com a armação calculada (ordem do Eng. Rodrigo, 17/11/2026).
+"""
+from __future__ import annotations
+
+from estructo.aplicacoes import viga_desenho as vd
+from estructo.desenho.montagem import chave_natural
+
+
+def estribos_no_gabarito(projeto, edificio) -> bool:
+    """Critério «Vigas: mostrar as linhas dos estribos dentro da viga» (18/11/2026)."""
+    from estructo import criterios as cr
+    crit = getattr(projeto, "criterios", ()) or ()
+    return bool(cr.valor_efetivo("vigas_estribos_no_gabarito", crit, edificio.norma, edificio=edificio.id).valor)
+
+
+def criterios_protensao(projeto, edificio) -> dict:
+    """W.6: ponta para protensão e massa da monocordoalha da tabela de protensão (critérios de 23/11/2026, D-533) e a
+    fretagem atrás das placas (φ, γp e mínimo de grampos, 27/11/2026, D-536)."""
+    from estructo import criterios as cr
+    crit = getattr(projeto, "criterios", ()) or ()
+    v = lambda k: float(cr.valor_efetivo(k, crit, edificio.norma, edificio=edificio.id).valor)   # noqa: E731
+    return {"ponta_protensao": v("protensao_ponta_protensao"), "massa_cordoalha": v("protensao_massa_cordoalha"),
+            "fretagem": {"phi": v("protensao_fretagem_phi"), "gama_p": v("protensao_fretagem_gama_p"),
+                         "minimo": int(round(v("protensao_fretagem_min")))}}
+
+
+def _dimensionadas(projeto, edificio, grelhas=None):
+    """[(pavimento, [(viga do modelo ou None, viga processada, desenhar(nome) -> documento)])], avisos: as vigas
+    dimensionadas de cada planta, em ordem natural. `grelhas`: {id do pavimento: ProcessamentoGrelha} do
+    processamento global, com as vigas já dimensionadas; a planta que falta é processada aqui e guardada nele."""
+    from estructo.vigas import processamento as pr
+    plantas, avisos = [], []
+    gabarito = estribos_no_gabarito(projeto, edificio)
+    protensao = None
+    for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
+        if not pav.vigas:
+            continue
+        try:
+            proc = grelhas.get(pav.id) if grelhas is not None else None
+            if proc is None or not proc.vigas:
+                proc = pr.processar_pavimento(projeto, edificio, pav.id)
+                from estructo.protensao import processamento as ppr     # protendidas (23/11/2026)
+                ppr.processar_protendidas(projeto, edificio, proc)
+                if grelhas is not None:
+                    grelhas[pav.id] = proc
+        except Exception as erro:                 # grelha que não monta ou mecanismo: o pavimento inteiro fica de fora
+            avisos.append(f"{pav.nome}: grelha não resolvida ({str(erro)[:160]})")
+            continue
+        feitas = []
+        for vp in sorted(proc.vigas.values(), key=lambda x: chave_natural(x.nome)):
+            if not vp.ok:
+                avisos.append(f"{pav.nome} {vp.nome}: não dimensionada ({vp.erro})")
+                continue
+            viga = next((v for v in pav.vigas if v.id == getattr(vp, "viga_id", None)), None)
+            if getattr(vp, "protensao", None) is not None:     # viga protendida: passiva + cabos (W.6, 23/11/2026)
+                if protensao is None:
+                    protensao = criterios_protensao(projeto, edificio)
+                desenhar = _desenho_protendida(vp, viga, gabarito, protensao)
+            else:
+                desenhar = _desenho_armada(vp, gabarito)
+            feitas.append((viga, vp, desenhar))
+            avisos += [f"{pav.nome} {vp.nome}: {a}" for a in vp.avisos]
+        plantas.append((pav, feitas))
+    return plantas, avisos
+
+
+def _desenho_armada(vp, gabarito):
+    return lambda nome: vd.documento(vp.dimensionamento, vp.armacao, nome, estribos_no_gabarito=gabarito)
+
+
+def _desenho_protendida(vp, viga, gabarito, protensao):
+    from estructo.protensao import desenho as pdes
+    return lambda nome: pdes.documento(vp, viga, nome, estribos_no_gabarito=gabarito, **protensao)
+
+
+def _nomes_de_apoio(edificio) -> set[str]:
+    """Os nomes de pilares e vigas: no detalhe são rótulos dos apoios e não mudam a armação (a viga igualada sai com
+    os rótulos dos apoios da primeira do grupo, como as outras igualações)."""
+    return ({p.nome for p in edificio.pilares}
+            | {v.nome for pav in edificio.pavimentos for v in pav.vigas})
+
+
+def chaves_de_igualacao(projeto, edificio, grelhas=None) -> dict[str, tuple]:
+    """«Igualar elementos similares» das vigas (item 9 da revisão de otimização, 24/11/2026): id da viga →
+    (pavimento, assinatura do detalhe sem o nome e sem os rótulos dos apoios). Duas vigas iguais têm o mesmo desenho."""
+    from estructo.aplicacoes import detalhar as dtl
+    plantas, _ = _dimensionadas(projeto, edificio, grelhas)
+    apoios = _nomes_de_apoio(edificio)
+    return {viga.id: (pav.id, dtl.assinatura_documento(desenhar(vp.nome), vp.nome, apoios))
+            for pav, feitas in plantas for viga, vp, desenhar in feitas if viga is not None}
+
+
+def documentos(projeto, edificio, grelhas=None) -> tuple[list, list[str]]:
+    """Os detalhes das vigas e os avisos. `grelhas`: {id do pavimento: ProcessamentoGrelha} do processamento global.
+
+    Igualação (como blocos, sapatas e pilares, item 9 da revisão de otimização): por padrão cada viga sai no seu
+    detalhe. As vigas igualadas pelo botão «Igualar elementos similares» (campo `igualado`) saem no detalhe da
+    primeira («V1=V3», com o `multiplicador`) e cada uma das outras no seu, com a tarja «Elemento IGUALADO»; a que
+    deixou de ter o mesmo desenho da primeira sai no detalhe próprio, sem tarja, avisada."""
+    from estructo.aplicacoes import detalhar as dtl
+    from estructo.aplicacoes.indicacoes import marcar_multiplicador
+    from estructo.desenho.tarja_igualado import tarjar
+    plantas, avisos = _dimensionadas(projeto, edificio, grelhas)
+    docs = []
+    for pav, feitas in plantas:
+        proprios = {}
+        for viga, vp, desenhar in feitas:
+            doc = desenhar(vp.nome)
+            doc.pavimento_id = pav.id
+            proprios[id(vp)] = doc
+        if not any(viga is not None and viga.igualado for viga, _vp, _d in feitas):
+            docs += [proprios[id(vp)] for _v, vp, _d in feitas]
+            continue
+        apoios = _nomes_de_apoio(edificio)
+        por_id = {viga.id: (vp, proprios[id(vp)]) for viga, vp, _d in feitas if viga is not None}
+        grupos: dict = {}
+        for viga, vp, desenhar in feitas:
+            proprio_id = viga.id if viga is not None else id(vp)
+            cabeca = (viga.igualado if viga is not None else "") or proprio_id
+            if cabeca != proprio_id:
+                vc, dc = por_id.get(cabeca, (None, None))
+                if vc is None or (dtl.assinatura_documento(dc, vc.nome, apoios)
+                                  != dtl.assinatura_documento(proprios[id(vp)], vp.nome, apoios)):
+                    avisos.append(f"{pav.nome} {vp.nome}: igualada, mas não tem mais o mesmo detalhe da primeira do "
+                                  "grupo; sai no detalhe próprio")
+                    cabeca = proprio_id
+            grupos.setdefault(cabeca, []).append((vp, desenhar))
+        feitos = []
+        for membros in grupos.values():
+            if len(membros) == 1:
+                feitos.append(proprios[id(membros[0][0])])
+                continue
+            nome = "=".join(vp.nome for vp, _d in membros)
+            doc = membros[0][1](nome)
+            doc.pavimento_id, doc.multiplicador = pav.id, len(membros)
+            marcar_multiplicador(doc)
+            feitos.append(doc)
+            for vp, _d in membros[1:]:
+                tarjar(proprios[id(vp)], nome)
+                feitos.append(proprios[id(vp)])
+        docs += sorted(feitos, key=lambda d: chave_natural(d.nome))
+    return docs, avisos

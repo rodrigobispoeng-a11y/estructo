@@ -118,6 +118,64 @@ class RendererVTK:
         self._planos: list = []
         self._selecao_suja = False
         self._seletor = None
+        self.realista = False                    # frente «Detalhe de armadura em 3D»: aço com brilho e luz de estúdio
+
+    # --- visualização realista (pedido do Eng. Rodrigo, 23/11/2026: «iluminação realista e preciso») ---------------
+    TIPOS_METAL = ("Ferro", "ancoragem")
+
+    def definir_realista(self, ligado: bool = True) -> None:
+        """Luz de estúdio (vtkLightKit: principal, preenchimento, contraluz e a da cabeça, presas à câmera) no lugar da
+        luz única da câmera, sombreamento suave com normais por vértice e brilho especular nas barras (aço), e
+        antisserrilhado FXAA além do MSAA; o concreto continua com faces planas, fosco."""
+        from vtkmodules.vtkRenderingCore import vtkLight, vtkLightKit
+        self.realista = ligado
+        self.ren.RemoveAllLights()
+        if ligado:
+            kit = vtkLightKit()
+            kit.SetKeyLightIntensity(0.85)
+            kit.SetKeyToFillRatio(2.5)
+            kit.SetKeyToHeadRatio(3.0)
+            kit.SetKeyToBackRatio(3.5)
+            kit.SetKeyLightElevation(50.0)
+            kit.SetKeyLightAzimuth(25.0)
+            kit.AddLightsToRenderer(self.ren)
+            self.ren.UseFXAAOn()
+        else:
+            luz = vtkLight()
+            luz.SetLightTypeToCameraLight()
+            luz.SetPosition(-0.4, 0.6, 1.0)
+            luz.SetFocalPoint(0.0, 0.0, 0.0)
+            self.ren.AddLight(luz)
+            self.ren.UseFXAAOff()
+        for lote in self.lotes.values():
+            lote.sujo = True
+
+    def _acabamento(self, lote: Lote, solido, poly, ms) -> None:
+        """Realista: barras e peças metálicas com normais por vértice (o tubo parece redondo, a dobra contínua) e
+        brilho do aço; o concreto fosco."""
+        pr = solido.GetProperty()
+        if lote.chave[1] in self.TIPOS_METAL:
+            from vtkmodules.vtkFiltersCore import vtkPolyDataNormals
+            nrm = vtkPolyDataNormals()
+            nrm.SetInputData(poly)
+            nrm.SetFeatureAngle(60.0)
+            nrm.SplittingOn()
+            nrm.ConsistencyOff()
+            nrm.AutoOrientNormalsOff()
+            nrm.ComputeCellNormalsOff()
+            nrm.Update()
+            ms.SetInputConnection(nrm.GetOutputPort())
+            pr.SetInterpolationToPhong()
+            pr.SetAmbient(0.12)
+            pr.SetDiffuse(0.80)
+            pr.SetSpecular(0.55)
+            pr.SetSpecularPower(45.0)
+            pr.SetSpecularColor(1.0, 1.0, 1.0)
+        else:
+            pr.SetAmbient(0.25)
+            pr.SetDiffuse(0.80)
+            pr.SetSpecular(0.04)
+            pr.SetSpecularPower(8.0)
 
     # --- protocolo Renderer -----------------------------------------------------------------
     def adicionar(self, prisma) -> None:
@@ -493,6 +551,8 @@ class RendererVTK:
         pr.SetDiffuse(0.75)
         pr.SetSpecular(0.0)
         pr.SetInterpolationToFlat()
+        if self.realista:
+            self._acabamento(lote, solido, poly, ms)
         ml = vtkPolyDataMapper()
         ml.SetInputData(_poly(m.pontos, m.arestas, "lines"))
         ml.ScalarVisibilityOff()

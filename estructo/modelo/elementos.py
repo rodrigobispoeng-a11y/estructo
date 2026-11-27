@@ -21,15 +21,19 @@ from typing import Any
 
 from estructo.geometria import poligonos as pg
 from estructo.modelo.formas_nervura import FormaNervura, validar_forma
+from estructo.modelo.niveis import NivelVinculado
 
 
 def _novo_id() -> str:
     return str(uuid.uuid4())
 
 
-FORMAS_PILAR = ("Retangular", "Em L", "Em U", "Circular", "Poligonal", "Perfil")
+FORMAS_PILAR = ("Retangular", "Em L", "Em U", "Em T", "Circular", "Poligonal", "Perfil")
 INSERCOES_PILAR = ("Centro", "Canto 1", "Canto 2", "Canto 3", "Canto 4")
-APOIOS_PILAR = ("Fundação ou solo", "Viga", "Pilar, bloco, sapata ou tubulão", "Laje")
+# D-276 (decisão do Eng. Rodrigo, 14/11/2026): "Vinculado no solo" é o padrão e não exige fundação lançada; na última
+# opção o apoio embaixo é reconhecido sozinho (sapata ou bloco que lista o pilar, pilar abaixo, muro ou cortina)
+APOIOS_PILAR = ("Vinculado no solo", "Viga", "Laje", "Pilar, sapata, bloco, tubulão ou cortina")
+APOIOS_PILAR_ANTIGOS = {"Fundação ou solo": APOIOS_PILAR[0], "Pilar, bloco, sapata ou tubulão": APOIOS_PILAR[3]}
 TRABALHO_PILAR = ("Compressão", "Tração e compressão", "Compatibilização", "Só tração (tirante)",
                   "Só compressão (escora)")
 VINCULOS_PILAR = ("Conforme critérios", "Articulado contínuo", "Articulado independente", "Elástico contínuo",
@@ -44,16 +48,33 @@ MESA_COLABORANTE = ("Padrão da norma", "Máxima", "Fixa")
 TRABALHO_VIGA = ("Viga", "Tirante", "Escora")
 TRANSICAO_VIGA = ("Pela geometria", "Sempre", "Nunca")
 DETALHAR_VIGA = ("Sim", "Não", "Como viga de compatibilização")
+# tipo do estribo escolhido no editor de armaduras (pedido do Eng. Rodrigo, 18/11/2026; D-413): «Automático» segue os
+# critérios (fechado com torção, aberto onde pode se o critério estiver ligado)
+TIPOS_ESTRIBO_VIGA = ("Automático", "Normal", "Fechado", "Aberto", "Em C")
+# protensão marcada no modelador, nas propriedades da viga (pedido do Eng. Rodrigo, 23/11/2026): só a viga marcada abre
+# no editor de armaduras como protendida (aba «Protensão», elevação dos cabos)
+PROTENSAO_VIGA = ("Não", "Viga protendida", "Viga faixa protendida")
 
 TIPOS_LAJE = ("Maciça", "Nervurada", "Treliçada")
 # K.9b5 (D-116): modelo estrutural da escada. Lisa: laje inclinada com os degraus por cima; plissada: laje dobrada de
 # espessura constante (espelhos e pisos); espinha de peixe: viga central inclinada e degraus em balanço dos dois lados;
 # em balanço: viga lateral inclinada e degraus em balanço de um lado.
 TIPOS_ESCADA = ("Lisa", "Plissada", "Espinha de peixe", "Balanço")
+# K.10b (pedido de 13/11/2026 12h02; contrato com a frente de Análise): apoios da escada
+TIPOS_APOIO_ESCADA = ("Viga", "Pilar", "Laje", "Muro", "Bloco")   # K.10f: a escada também nasce num bloco
+
+
+def tipo_de_apoio(tipo_do_elemento: str) -> str:
+    """K.10f: nome do tipo de apoio da escada a partir do tipo do elemento (`comandos.localizar`)."""
+    return {"BlocoEstacas": "Bloco"}.get(tipo_do_elemento, tipo_do_elemento)
+EXTREMOS_APOIO_ESCADA = ("Início", "Fim", "Patamar")
+LIGACOES_APOIO_ESCADA = ("Articulada", "Engastada")
 LADOS_VIGA_ESCADA = ("Esquerdo", "Direito")
+AJUSTES_PISO = ("Último", "Primeiro")          # K.10l: o piso que fica com a sobra da linha de subida
 # Conforto do degrau pela fórmula de Blondel, 2e + p (decisão do Eng. Rodrigo em 12/11/2026 14h59), sobre o degrau
 # acabado; faixa padrão a da NBR 9050 (rotas acessíveis, escadas), de 0,63 a 0,65 m, até a resposta sobre a faixa (D-116)
-BLONDEL_MIN, BLONDEL_MAX = 0.63, 0.65   # m
+BLONDEL_MIN, BLONDEL_MAX = 0.63, 0.65   # m; padrões dos critérios escadas_blondel_* (K.10j); a verificação com o critério
+# do projeto vai para a Central de avisos depois do processamento (P.13)
 ESPESSURA_MINIMA_PLISSADA = 0.12   # m, decisão do Eng. Rodrigo em 12/11/2026 14h58 (D-116)     # lado da viga do balanço, olhando do pé para o topo
 TIPOS_ELEMENTO = ("Pilar", "Viga", "Laje", "Abertura")
 NATUREZAS_CARGA = ("Permanente", "Variável")
@@ -69,6 +90,15 @@ class CargaAplicada:
     valor: float = 0.0
     descricao: str = ""
     origem: dict[str, Any] | None = None
+    # fatia 1 da frente de cargas (22/11/2026, D-460): caso de carga do edifício (`CasoCarga.id`); vazio = o caso
+    # padrão da natureza (Permanente ou Variável), como os arquivos anteriores
+    caso: str = ""
+    # fatia 2 (D-467): só na viga, o trecho carregado (início, fim) em metros ao longo do eixo a partir do primeiro
+    # ponto; None = a viga inteira
+    trecho: tuple[float, float] | None = None
+    # fatia 3 (D-468): só na laje, o polígono carregado (m, coordenadas da planta, como o contorno); a carga por área
+    # vale só dentro dele. None = a laje inteira
+    regiao: list[tuple[float, float]] | None = None
 
 
 @dataclass
@@ -81,6 +111,172 @@ class CargaLinearLaje:
     valor: float = 0.0
     descricao: str = ""
     origem: dict[str, Any] | None = None
+    caso: str = ""             # D-460: como na `CargaAplicada`
+
+
+COMPONENTES_PONTUAL = ("FX", "FY", "FZ", "MX", "MY")   # D-462: forças em kN, momentos em kN·m
+
+
+@dataclass
+class CargaPontual:
+    """Fatia 1 da frente de cargas (22/11/2026, D-461 e D-462): carga concentrada lançada num ponto da planta
+    (PLANEJAMENTO 4.4, CAR-02, MOD-14: «concentrada»), como a do TQS: componentes FX, FY, FZ (kN) e MX, MY (kN·m) nos
+    eixos globais da planta, cada uma com a parcela permanente e a variável (unidades internas, ADR-0001).
+    Convenção (D-462): FX e FY no sentido de +x e +y; FZ positiva PARA BAIXO (gravidade, como o valor das outras
+    cargas); MX e MY pela regra da mão direita em torno de +x e +y.
+    É um elemento da planta com ID próprio: não guarda quem a recebe; quem recebe se acha pela posição no
+    processamento (pilar, depois viga, depois laje: D-461). `pontos` tem um ponto só (m), para andar com
+    Mover/Copiar/Girar/Espelhar como os outros elementos de pontos. Vale em todas as ocorrências do pavimento tipo.
+    Cada parcela aponta para um caso do edifício (vazio = o padrão da natureza, D-460)."""
+    nome: str = "C1"
+    id: str = field(default_factory=_novo_id)
+    pontos: list[tuple[float, float]] = field(default_factory=lambda: [(0.0, 0.0)])
+    permanente: list[float] = field(default_factory=lambda: [0.0] * 5)    # FX, FY, FZ, MX, MY
+    variavel: list[float] = field(default_factory=lambda: [0.0] * 5)
+    caso_permanente: str = ""
+    caso_variavel: str = ""
+    descricao: str = ""
+    origem: dict[str, Any] | None = None
+    revisao: int = 0
+
+    @property
+    def ponto(self) -> tuple[float, float]:
+        return tuple(self.pontos[0]) if self.pontos else (0.0, 0.0)
+
+    def parcela(self, natureza: str) -> list[float]:
+        return list(self.permanente if natureza == NATUREZAS_CARGA[0] else self.variavel)
+
+    def caso(self, natureza: str) -> str:
+        return self.caso_permanente if natureza == NATUREZAS_CARGA[0] else self.caso_variavel
+
+
+@dataclass
+class CargaCobertura:
+    """Frente de cargas (22/11/2026, pedido do Eng. Rodrigo; D-464): carga de cobertura (telhado) lançada como um
+    retângulo em planta sobre a região que a cobertura ocupa (PLANEJAMENTO 4.4, MOD-15). O peso vem da composição do
+    telhado (NBR 6120:2019, Tabela 6, peso na superfície HORIZONTAL, já com a estrutura de suporte), guardado em kN/m²
+    na parcela permanente no lançamento (`composicao` = código em `estructo.cargas.cobertura.TELHADOS`; vazio =
+    valor digitado); a parcela variável (sobrecarga da cobertura) é digitada. Unidades internas (ADR-0001).
+    Quem recebe (D-464): sob o retângulo, a laje, a viga ou o pilar do ponto (regra da D-461); fora deles, a viga ou
+    o pilar mais próximo, pela área de influência (charneiras a 45°). `pontos` = os 4 vértices do retângulo (m),
+    para andar com Mover/Copiar/Girar/Espelhar como os outros elementos de pontos."""
+    nome: str = "CB1"
+    id: str = field(default_factory=_novo_id)
+    pontos: list[tuple[float, float]] = field(default_factory=list)
+    composicao: str = ""
+    permanente: float = 0.0          # kN/m² na projeção horizontal
+    variavel: float = 0.0            # kN/m²
+    caso_permanente: str = ""
+    caso_variavel: str = ""
+    descricao: str = ""
+    origem: dict[str, Any] | None = None
+    revisao: int = 0
+
+    def parcela(self, natureza: str) -> float:
+        return float(self.permanente if natureza == NATUREZAS_CARGA[0] else self.variavel)
+
+    def caso(self, natureza: str) -> str:
+        return self.caso_permanente if natureza == NATUREZAS_CARGA[0] else self.caso_variavel
+
+    @property
+    def area(self) -> float:
+        """Área em planta (m², fórmula do laço de Gauss)."""
+        p = list(self.pontos)
+        return abs(sum(p[i][0] * p[(i + 1) % len(p)][1] - p[(i + 1) % len(p)][0] * p[i][1]
+                       for i in range(len(p)))) / 2.0 if len(p) >= 3 else 0.0
+
+
+@dataclass
+class CargaReservatorio:
+    """Frente de cargas (22/11/2026, pedido do Eng. Rodrigo; D-470): reservatório circular (caixa d'água) lançado pelo
+    centro em planta. A carga é o peso da água (`estructo.cargas.reservatorios`: γw × capacidade), uniforme no círculo
+    da base (`diametro`, m), na natureza e no caso escolhidos (padrão Permanente, hipótese conservadora da D-470).
+    `modelo` = código do catálogo (vazio = dimensões digitadas). `pontos` = [centro] (m), para andar com
+    Mover/Copiar/Girar/Espelhar. Quem recebe: como a cobertura (D-464): a laje, a viga ou o pilar sob cada parte do
+    círculo; a parte fora deles vai ao apoio mais próximo. O centro tem de cair na projeção da estrutura (D-466)."""
+    nome: str = "RS1"
+    id: str = field(default_factory=_novo_id)
+    pontos: list[tuple[float, float]] = field(default_factory=list)
+    modelo: str = ""
+    capacidade: float = 1000.0         # L
+    diametro: float = 1.16             # m, da base (apoio)
+    altura: float = 0.0                # m, com tampa (só informação)
+    natureza: str = NATUREZAS_CARGA[0]
+    caso_id: str = ""                  # D-460: caso do edifício (vazio = padrão da natureza)
+    descricao: str = ""
+    revisao: int = 0
+
+    @property
+    def ponto(self) -> tuple[float, float]:
+        return tuple(self.pontos[0]) if self.pontos else (0.0, 0.0)
+
+    @property
+    def peso(self) -> float:
+        """kN, só a água (γw × V; D-470)."""
+        from estructo.cargas.reservatorios import peso_agua
+        return peso_agua(self.capacidade)
+
+    def parcela(self, natureza: str) -> float:
+        """kN da natureza (o total na natureza do reservatório, zero na outra)."""
+        return self.peso if natureza == self.natureza else 0.0
+
+    def caso(self, natureza: str) -> str:
+        return self.caso_id if natureza == self.natureza else ""
+
+
+def construir_carga_reservatorio(dados: dict[str, Any], construir) -> "CargaReservatorio":
+    """D-470: os pontos do JSON viram tuplas."""
+    bruto = dict(dados) if isinstance(dados, dict) else dados
+    if isinstance(bruto, dict) and "pontos" in bruto:
+        bruto["pontos"] = _pontos_do_arquivo(bruto["pontos"])
+    return construir(CargaReservatorio, bruto, "carga_reservatorio")
+
+
+def validar_carga_reservatorio(c: Any, base: str) -> list:
+    """D-470: centro válido; capacidade e diâmetro positivos; natureza conhecida; modelo do catálogo (ou vazio)."""
+    from estructo.cargas.reservatorios import POR_CODIGO
+    from estructo.modelo import ERRO, Problema
+    if not isinstance(c, CargaReservatorio):
+        return [Problema(ERRO, base, "Reservatório inválido.")]
+    nome = c.nome or "reservatório"
+    p: list = []
+    if not (isinstance(c.pontos, list) and len(c.pontos) == 1 and _pontos_validos(c.pontos)):
+        p.append(Problema(ERRO, f"{base}.pontos", f"{nome}: o reservatório precisa do centro (um ponto)."))
+    if not (_finito(c.capacidade) and c.capacidade > 0):
+        p.append(Problema(ERRO, f"{base}.capacidade", f"{nome}: capacidade inválida."))
+    if not (_finito(c.diametro) and c.diametro > 0):
+        p.append(Problema(ERRO, f"{base}.diametro", f"{nome}: diâmetro da base inválido."))
+    if c.natureza not in NATUREZAS_CARGA:
+        p.append(Problema(ERRO, f"{base}.natureza", f"{nome}: natureza de carga desconhecida ({c.natureza})."))
+    if c.modelo and c.modelo not in POR_CODIGO:
+        p.append(Problema(ERRO, f"{base}.modelo", f"{nome}: modelo de reservatório desconhecido ({c.modelo})."))
+    return p
+
+
+PROTECOES_IMPACTO = ("Sem proteção", "Guia h ≤ 15 cm", "Guia 15 cm < h ≤ 50 cm", "Barreira h > 50 cm")
+
+
+@dataclass
+class ImpactoPilar:
+    """Frente de cargas (22/11/2026, pedido do Eng. Rodrigo; D-465): impacto de veículo no pilar de estacionamento
+    (NBR 6120:2019, Tabela 14), lançado no pilar numa planta (o piso por onde os veículos passam). Guarda a proteção, a
+    distância do pilar à via (m) e a direção do tráfego (graus, anti-horário a partir de +x da planta); as forças saem de
+    `estructo.cargas.impacto`. Ação excepcional (NBR 8681): fica fora das combinações até a fatia 4."""
+    pilar_id: str = ""
+    id: str = field(default_factory=_novo_id)
+    protecao: str = PROTECOES_IMPACTO[0]
+    distancia: float = 0.0
+    angulo: float = 0.0
+    descricao: str = ""
+    nome: str = "IMP"           # rótulo (o comando dá «IMP P1»)
+    revisao: int = 0
+
+
+def retangulo_cobertura(a, b) -> list[tuple[float, float]]:
+    """Os 4 vértices do retângulo de cantos opostos a e b, alinhado aos eixos da planta, no sentido anti-horário."""
+    x0, x1 = sorted((float(a[0]), float(b[0])))
+    y0, y1 = sorted((float(a[1]), float(b[1])))
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
 
 
 @dataclass
@@ -96,6 +292,13 @@ class LancePilar:
     # [aba ao longo do x local, aba ao longo do y local]; Em U: [alma ao longo do x, aba da esquerda, aba da direita]
     # (as abas ao longo do y, com o comprimento total contando a alma). b e h viram a caixa envolvente.
     abas: list[tuple[float, float]] | None = None
+    # pilar inclinado (Eng. Rodrigo, 27/11/2026; D-576): deslocamento (m) do ponto de inserção na base do lance e no
+    # topo em relação ao x; y do pilar. Derivados de `Pilar.topo_dx`/`topo_dy` por `pilar_inclinado.atualizar` (chamado
+    # por `sincronizar_lances`); 0 no pilar vertical
+    dx: float = 0.0
+    dy: float = 0.0
+    dx_topo: float = 0.0
+    dy_topo: float = 0.0
 
     def __post_init__(self) -> None:
         if self.poligono is not None:
@@ -116,12 +319,18 @@ class Pilar:
     insercao: str = INSERCOES_PILAR[0]
     revestimento: float = 0.0          # m
     nasce_em: str = APOIOS_PILAR[0]
-    nasce_pavimento_id: str = ""       # planta em que nasce (a de baixo do primeiro lance)
-    morre_pavimento_id: str = ""       # planta em que morre (a do último lance)
+    nasce_pavimento_id: str = ""       # planta em cujo nível nasce (a de baixo do primeiro lance)
+    morre_pavimento_id: str = ""       # planta em cujo nível morre (chega o último lance; D-590)
     lances: list[LancePilar] = field(default_factory=list)
     trabalho: str = TRABALHO_PILAR[0]
     recebe_vento: bool = True
     inclinado: bool = False
+    # pilar inclinado (Eng. Rodrigo, 27/11/2026; D-576): deslocamento (m) do ponto de inserção no topo do pilar (o nível
+    # da planta em que ele morre, D-590) em relação ao da base (x; y, na planta em que nasce); vale com `inclinado`
+    topo_dx: float = 0.0
+    topo_dy: float = 0.0
+    # derivado (`pilar_inclinado.atualizar`): (L/H, ux, uy), o esticamento da seção transversal no corte horizontal
+    estiramento: tuple[float, float, float] | None = None
     verificar_interferencias: bool = True
     pilar_parede: str = PILAR_PAREDE[0]
     nao_linearidade: str = NAO_LINEARIDADE_PILAR[0]
@@ -130,8 +339,32 @@ class Pilar:
     mola_translacao: float | None = None   # kN/m
     folga_positiva: float = 0.0            # m (gap +)
     folga_negativa: float = 0.0            # m (gap −)
+    # D-185 (TQS, Dados de pilares, aba Pórtico: "Articular o pilar: Base" e "Coeficientes de mola"; articulação
+    # não conferida no .POR, hipótese): a base do
+    # pórtico espacial. None = critérios do pórtico (P18); 0 = restrito, como no TQS
+    base_articulada_portico: bool = False  # solta os giros em torno de X e de Y na base
+    mola_base_horizontal: float | None = None   # kN/m, translação em X e em Y
+    mola_base_torcao: float | None = None       # kN·m/rad, giro em torno de Z
     puncao_obrigatoria: bool = False
     detalhar: bool = True
+    # «Igualar elementos similares» (Eng. Rodrigo, 21/11/2026): id do primeiro elemento do grupo igualado; "" = detalhe
+    # próprio (padrão). Só o comando `modelo.igualacao` mexe
+    igualado: str = ""
+    # «Escolher alojamento» do editor de armaduras (Eng. Rodrigo, 23/11/2026): {lance: {"nx", "ny", "bitola",
+    # "bitola_canto"}}, o arranjo retangular escolhido entre os que atendem (`pilares.alojamento`)
+    alojamentos: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # «Adicionar grampo» do editor de armaduras (Eng. Rodrigo, 22/11/2026): {lance: {"todas": bool, "pares": [["x"|"y",
+    # k]]}}; "todas": um grampo em cada barra que não é de canto; ("x", k): grampo em pé na k-ésima abscissa das barras
+    # das faces paralelas a x (k de 1 a nx − 2), ("y", k): deitado na k-ésima ordenada (`pilares.armacao`)
+    grampos_editor: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # ferramentas de seção do editor de armaduras (Eng. Rodrigo, 22/11/2026: «sim, faça isso»): {lance: [operação]},
+    # refeitas no desenho a cada detalhamento (`pilares.editor_secao.reaplicar`); operação = {"tipo": "barras",
+    # "pontos": [[u, v]], "centro": [u, v]} ou {"tipo": "estribo_circular", "centro": [u, v], "raio": r, "bitola": φ,
+    # "aco": aço}, com (u, v) e r nos eixos da seção desenhada (`barras_secao` dx, dy; m)
+    secao_editor: dict[str, list] = field(default_factory=dict)
+    # T.5N3: posições lidas do desenho do pilar do TQS (`tqs.armadura_pilares.dados_do_pilar`); vazio = a armação do
+    # Estructo. Com ela, o detalhe sai com os números de posição e os lances do TQS
+    armadura_tqs: dict[str, Any] = field(default_factory=dict)
     cobrimento: float | None = None        # m; None = o do edifício
     ambiente: str = AMBIENTES[0]
     fck: float | None = None               # MPa; None = o da planta ou do edifício
@@ -142,11 +375,17 @@ class Pilar:
     flambagem_x: float = 1.0               # coeficiente de comprimento de flambagem
     flambagem_y: float = 1.0
     pe_direito_duplo: bool = False
+    # U.11a2: vínculos das extremidades verticais das lâminas (15.9.2, Figura 15.4) escolhidos pelo usuário:
+    # {id da lâmina: [vínculo da extremidade 0, da 1]} com "livre", "apoiada" ou "engastada"; vazio = automáticos
+    vinculos_laminas: dict[str, list[str]] = field(default_factory=dict)
     # m, deslocamento do título em relação à posição automática (grip, PLA-37); None = automática
     deslocamento_titulo: tuple[float, float] | None = None
     # m, deslocamento da dimensão (seção) em relação ao lugar automático junto do título; o título leva a dimensão
     # junto (pedido de 10/11/2026); None = automática
     deslocamento_dimensao: tuple[float, float] | None = None
+    # m, deslocamento do título só na planta em que o pilar nasce (pedido de 21/11/2026 23h37: o Ctrl+P alinha o
+    # título do pilar que nasce na sapata ou no bloco com o rótulo da fundação; o grip ajusta); None = o de cima
+    deslocamento_titulo_nascimento: tuple[float, float] | None = None
     revisao: int = 0                       # revisão do elemento (H.1); avançada pelo histórico no H.4
     # H.3: exceções por ocorrência do pavimento tipo: "pavimento_id#n" → {campo: valor}
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -165,6 +404,9 @@ class Viga:
     # m, desnível do topo em relação ao nível do pavimento: positivo para baixo (a planta indica
     # −XX cm), negativo para cima (+XX cm), convenção do Eng. Rodrigo (07/11/2026)
     dfs: float = 0.0
+    # viga inclinada (rampa, prefixo VR no TQS; pedido do Eng. Rodrigo, 18/11/2026, exemplo VR3): desnível do topo no
+    # ponto FINAL, mesma convenção do `dfs` (positivo para baixo); None = viga horizontal (o `dfs` vale nas duas pontas)
+    dfs_fim: float | None = None
     nivel_auxiliar: int = 0            # K.9a (D-112): número do nível auxiliar da planta (PAX do TQS); 0 = a planta
     excentricidade: float = 0.0        # m
     mesa: str = MESA_COLABORANTE[0]
@@ -184,7 +426,9 @@ class Viga:
     temperatura: bool = False
     retracao: bool = False
     trava_pilares: bool = False
+    # legado (até 23/11/2026): «Protendida» sim/não; ao abrir, vira «Viga protendida» em `protensao` e volta a False
     protendida: bool = False
+    protensao: str = PROTENSAO_VIGA[0]
     cobrimento: float | None = None        # m; None = o do edifício
     ambiente: str = AMBIENTES[0]
     detalhar: str = DETALHAR_VIGA[0]
@@ -193,6 +437,28 @@ class Viga:
     # H.1: eixo em planta (m, polilinha) e apoios por ID (pilares ou vigas da mesma planta)
     pontos: list[tuple[float, float]] = field(default_factory=list)
     apoios: list[str] = field(default_factory=list)
+    # variação de seção por trecho do eixo (pedido do Eng. Rodrigo, 18/11/2026; como o «Alterar trecho» do TQS,
+    # docs.tqs.com.br id 3778; D-411): {"trecho": i, "b": m, "h": m} vale no trecho i (pontos[i] → pontos[i+1]);
+    # trecho sem entrada fica com b × h da viga (a seção predominante). O topo fica alinhado (dfs da viga).
+    secoes_trecho: list[dict[str, float]] = field(default_factory=list)
+    tipo_estribo: str = TIPOS_ESTRIBO_VIGA[0]
+    # «Juntar ferros» e «Agrupar» do editor de armaduras (pedido do Eng. Rodrigo, 23/11/2026): as edições refeitas
+    # depois de cada cálculo (`vigas.juncao`); cada uma {"modo", "face", "a": [s0, s1, φ], "b": [s0, s1, φ]}
+    edicoes_armadura: list[dict[str, Any]] = field(default_factory=list)
+    # «Adicionar corte» do editor (23/11/2026): os cortes além dos automáticos, {"s": m na elevação do detalhe,
+    # "nome": a letra sugerida na sequência ou o nome dado pelo engenheiro}
+    cortes_extras: list[dict[str, Any]] = field(default_factory=list)
+    # T.5N2 (pedido do Eng. Rodrigo, 23/11/2026): armadura importada do DWG nativo do TQS (`tqs.armadura_vigas`); com
+    # ela, o processamento usa as posições do TQS no lugar da armação calculada; vazio = armação do Estructo
+    armadura_tqs: dict[str, Any] = field(default_factory=dict)
+    # viga protendida (aba «Protensão» do editor, 23/11/2026): os ajustes do detalhe dos cabos (o dicionário do editor
+    # de cabos do VigaCalc, `protensao_editor.ajustes_padrao`, só as chaves mudadas) e as edições da elevação do cabo
+    # médio que valem no cálculo (`Tracado.edicoes`: ["ponto", x m, y cm] | ["trecho", x1, x2, y cm])
+    protensao_ajustes: dict[str, Any] = field(default_factory=dict)
+    cabo_edicoes: list[list[Any]] = field(default_factory=list)
+    # «Igualar elementos similares» (vigas desde 24/11/2026, item 9 da revisão de otimização): id da primeira viga do
+    # grupo igualado; "" = detalhe próprio (padrão). Só o comando `modelo.igualacao` mexe
+    igualado: str = ""
     # m, deslocamento do título na planta em relação à posição automática (grip, pedido de 09/11/2026); None = automática
     deslocamento_titulo: tuple[float, float] | None = None
     # m, deslocamento da dimensão (seção) em relação ao lugar automático junto do título; o título leva a dimensão
@@ -203,6 +469,21 @@ class Viga:
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
+    def __post_init__(self) -> None:
+        if self.protendida:                          # arquivo antigo (sim/não): passa ao campo novo
+            if self.protensao == PROTENSAO_VIGA[0]:
+                self.protensao = PROTENSAO_VIGA[1]
+            self.protendida = False
+
+
+def viga_protendida(viga) -> bool:
+    """A viga foi marcada no modelador como «Viga protendida» ou «Viga faixa protendida» (23/11/2026)."""
+    return getattr(viga, "protensao", PROTENSAO_VIGA[0]) in PROTENSAO_VIGA[1:] or bool(getattr(viga, "protendida", False))
+
+
+def viga_faixa_protendida(viga) -> bool:
+    return getattr(viga, "protensao", PROTENSAO_VIGA[0]) == PROTENSAO_VIGA[2]
+
 
 @dataclass
 class VazioLaje:
@@ -212,6 +493,18 @@ class VazioLaje:
     centro: tuple[float, float] = (0.0, 0.0)
     medida_x: float = 0.0
     medida_y: float = 0.0
+
+
+@dataclass
+class VigotasJustapostas:
+    """P.14e (pedido do Eng. Rodrigo de 13/11/2026 13h01 Cuiabá): 2, 3 ou 4 vigotas lado a lado, no alinhamento de uma
+    alvenaria paralela às vigotas. A linha (m, planta) dá o eixo do grupo; os blocos se redistribuem em volta dele."""
+    inicio: tuple[float, float] = (0.0, 0.0)
+    fim: tuple[float, float] = (0.0, 0.0)
+    quantidade: int = 2
+
+
+QUANTIDADES_JUSTAPOSTAS = (2, 3, 4)
 
 
 @dataclass
@@ -228,6 +521,10 @@ class NervuraLaje:
     # K.3d8c: capitéis (regiões maciças junto dos pilares, o CAPITEL do TQS), polígonos em m; na grelha, as barras
     # dentro deles têm a flexão e a torção divididas pelos critérios do capitel
     capiteis: list[list[tuple[float, float]]] = field(default_factory=list)
+    # P.14e: grupos de vigotas justapostas (treliçada) e os critérios da última distribuição (`CriteriosDistribuicao`
+    # em dicionário), para os blocos se redistribuírem sozinhos quando um grupo entra, anda ou sai
+    justapostas: list[VigotasJustapostas] = field(default_factory=list)
+    distribuicao: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -257,12 +554,29 @@ class Laje:
     # marcas de nível do topo (pedido de 10/11/2026): independentes do título; m, deslocamentos em relação ao
     # centroide, como o título. None = uma marca automática logo abaixo do título; [] = nenhuma marca
     marcas_nivel: list[tuple[float, float]] | None = None
+    # fatia 4 de lajes (22/11/2026, pedido do Eng. Rodrigo): faixas de esforços editadas (explodir, juntar, cortar,
+    # grips). Cada uma {"chave": "x"/"y" (positivos) ou lado (negativos), "t0", "t1" (transversal às barras),
+    # "a0", "a1" (ao longo delas)}, m. Uma chave com faixas aqui substitui as automáticas dela.
+    faixas_editadas: list[dict] = field(default_factory=list)
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
     @property
     def sem_contorno(self) -> bool:
         return len(self.contorno) < 3 and self.ponto_titulo is not None
+
+
+@dataclass
+class ApoioEscada:
+    """K.10b (pedido de 13/11/2026 12h02; contrato com a frente de Análise): um apoio da escada. `elemento_id` é o id
+    do elemento de apoio; `tipo` "Viga", "Pilar", "Laje" ou "Muro" (tem de bater com o elemento); `extremo` "Início"
+    (pé), "Fim" (topo) ou "Patamar"; `ligacao` "Articulada" (padrão) ou "Engastada". Como entram no modelo de análise
+    (frente de Análise): viga e muro por elos rígidos, a articulada liberando a rotação em torno da aresta; laje como
+    apoio linear na grelha; pilar pontual."""
+    elemento_id: str = ""
+    tipo: str = "Viga"
+    extremo: str = "Início"
+    ligacao: str = "Articulada"
 
 
 @dataclass
@@ -277,7 +591,9 @@ class Escada:
     id: str = field(default_factory=_novo_id)
     pontos: list[tuple[float, float]] = field(default_factory=list)       # m, do pé ao topo
     largura: float = 1.20              # m
-    espessura: float = 0.10            # m, perpendicular à rampa
+    # K.10o (pedido de 13/11/2026 14h44, padrão 12 cm): lisa, do vértice pisada/espelho ao fundo, na perpendicular;
+    # plissada, a da dobra; espinha de peixe e balanço, a do degrau (placa)
+    espessura: float = 0.12            # m
     espelho: float = 0.175             # m
     piso: float = 0.28                 # m
     desnivel_inicio: float = 0.0       # m, do pé, positivo para baixo da cota da planta
@@ -294,6 +610,30 @@ class Escada:
     viga_b: float = 0.20
     viga_h: float = 0.40
     lado_viga: str = "Esquerdo"
+    # K.10g (pedidos de 13/11/2026 16h4x): degraus com espelho (bloco maciço e × p) ou sem (placa h solta sobre a viga);
+    # None = o padrão do tipo (sem espelho na espinha de peixe e no balanço). No balanço, `posicao_degraus` (m, ≥ 0) é
+    # quanto o topo da viga passa acima do topo de cada degrau no começo dele; a viga sobe para comportar os degraus.
+    degraus_com_espelho: bool | None = None
+    posicao_degraus: float = 0.0
+    # K.10l (pedido de 13/11/2026 14h32): `piso` é o dos degraus normais (múltiplo de 5 cm no lançamento); a sobra da
+    # linha de subida vai para o primeiro ou o último piso (`escadas.pisos`)
+    ajuste_piso: str = "Último"
+    # K.10m (pedido de 13/11/2026 14h40): ajuste manual da viga inclinada da espinha e do balanço, desnível do topo no
+    # início (pé) e no fim (topo) em m, positivo para baixo (como o das vigas), linear entre as pontas
+    viga_desnivel_inicio: float = 0.0
+    viga_desnivel_fim: float = 0.0
+    # K.10n (pedido de 13/11/2026 14h41–14h42): patamar no meio do lance. Altura (m, do piso acabado de partida, num
+    # degrau: múltiplo do espelho; None = sem patamar), comprimento ao longo da linha e espessura da laje dele
+    patamar_altura: float | None = None
+    patamar_comprimento: float = 1.20
+    patamar_espessura: float = 0.12
+    # K.10a (pedido de 13/11/2026 12h02): níveis onde a escada nasce (pé) e morre (topo), vinculados a um pavimento
+    # (`estructo.modelo.niveis`); definidos, `desnivel_inicio` e `desnivel_fim` são derivados. None = os desníveis
+    # continuam dados do usuário, como antes
+    nivel_inicio: NivelVinculado | None = None
+    nivel_fim: NivelVinculado | None = None
+    # K.10b: elementos em que a escada se apoia (a entrada no modelo de análise é da frente de Análise)
+    apoios: list[ApoioEscada] = field(default_factory=list)
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -317,9 +657,77 @@ class BlocoEstacas:
     embutimento: float = 0.0                           # m, cabeça das estacas acima do fundo do bloco (contrato)
     estacas: list = field(default_factory=list)        # contrato.Estaca, posições locais
     pilares: list[str] = field(default_factory=list)   # ids dos pilares que nascem no bloco
+    # Q.2b3: escolhas do lançamento (para editar sem perdê-las; vazio/None = bloco antigo, inferidas das estacas)
+    arranjo: str = ""                                  # nome do arranjo do catálogo (`fundacoes.blocos.arranjos`)
+    espacamento_d: float | None = None                 # entre eixos, em diâmetros
+    folga_borda: float | None = None                   # m, da face da estaca à face do contorno do arranjo
+    altura_automatica: bool = False                    # altura pela D-211 e D-247 (refeita na edição)
+    # Q.9j: forma do contorno do bloco livre (`arranjos.FORMAS_CONTORNO`); "" = a do catálogo
+    forma_contorno: str = ""
     fck: float | None = None                           # MPa; None = fck das fundações do edifício
     fyk: float | None = None                           # MPa; None = 500 (CA-50)
     cobrimento: float | None = None                    # m; None = o do edifício (em contato com o solo)
+    # «Igualar elementos similares» (Eng. Rodrigo, 21/11/2026): id do primeiro elemento do grupo igualado; "" = detalhe
+    # próprio (padrão). Só o comando `modelo.igualacao` mexe
+    igualado: str = ""
+    # T.5N3b: armação lida do desenho do bloco do TQS (`tqs.armadura_blocos`); vazio = a calculada pelo Estructo
+    armadura_tqs: dict[str, Any] = field(default_factory=dict)
+    revisao: int = 0
+    excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
+
+
+TIPOS_SAPATA = ("Isolada", "Associada", "Divisa")      # P.6i1: Divisa = a da viga alavanca
+
+
+@dataclass
+class Sapata:
+    """P.6i1 (pedido de 13/11/2026 16h48; domínio combinado com a frente de Blocos): sapata como elemento da planta
+    (normalmente a Fundação), no padrão do `BlocoEstacas`. Sistema local: origem em `origem` (m, planta), x local
+    girado de `angulo` (rad, anti-horário). `contorno` é a base em coordenadas locais (m). Alturas como no SapataCalc:
+    `altura` (h1) a total, no centro, e `altura_borda` (h0) na borda (h0 = h1: sapata reta; h0 < h1: chanfrada). O topo
+    fica na cota da planta menos `desnivel_topo` (positivo para baixo, convenção do DFS). `pilares` são os ids dos
+    pilares que nascem nela (um: isolada ou de divisa; dois ou mais: associada). fck, fyk e cobrimento None = os do
+    edifício (fck das fundações, CA-50 e cobrimento em contato com o solo)."""
+    nome: str = "S1"
+    id: str = field(default_factory=_novo_id)
+    tipo: str = TIPOS_SAPATA[0]
+    origem: tuple[float, float] = (0.0, 0.0)          # m, planta
+    angulo: float = 0.0                                # rad
+    contorno: list[tuple[float, float]] = field(default_factory=list)   # m, local
+    altura: float = 0.60                               # m, h1 (total)
+    altura_borda: float = 0.25                         # m, h0 (na borda)
+    desnivel_topo: float = 0.0                         # m, positivo para baixo da cota da planta
+    # P.6i3a (D-277, hipótese): da face dos pilares à borda da plataforma do topo (h1) na chanfrada, como a `folga` do
+    # SapataCalc, que não tem padrão; 5 cm
+    folga: float = 0.05
+    pilares: list[str] = field(default_factory=list)   # ids dos pilares que nascem na sapata
+    fck: float | None = None                           # MPa; None = fck das fundações do edifício
+    fyk: float | None = None                           # MPa; None = 500 (CA-50)
+    cobrimento: float | None = None                    # m; None = o do edifício (em contato com o solo)
+    # P.6i3d2: dados do solo, como no SapataCalc. σadm (kPa) nas combinações características (NBR 6122:2022, 7.6.2);
+    # None = pressão não verificada. Df (m): do terreno ao fundo da base, para o peso do reaterro sobre a sapata; None =
+    # reaterro desconhecido (a pressão no solo fica sem verificar, nunca vira zero)
+    tensao_admissivel: float | None = None
+    profundidade: float | None = None
+    # «Igualar elementos similares» (Eng. Rodrigo, 21/11/2026): id do primeiro elemento do grupo igualado; "" = detalhe
+    # próprio (padrão). Só o comando `modelo.igualacao` mexe
+    igualado: str = ""
+    revisao: int = 0
+    excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
+
+
+@dataclass
+class VigaAlavanca:
+    """P.6i1: viga alavanca (viga de equilíbrio) da sapata de divisa. Liga a sapata de divisa (`sapata_divisa`, id de
+    uma `Sapata`) ao elemento de equilíbrio (`equilibrio`, id de outra `Sapata` ou de um pilar), na planta das duas.
+    Seção b × h; topo na cota da planta menos `desnivel_topo` (positivo para baixo)."""
+    nome: str = "VA1"
+    id: str = field(default_factory=_novo_id)
+    sapata_divisa: str = ""
+    equilibrio: str = ""
+    b: float = 0.25                                    # m
+    h: float = 0.60                                    # m
+    desnivel_topo: float = 0.0                         # m
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -349,6 +757,13 @@ class Eixo:
     # pedido de 11/11/2026 18h25: eixos criados juntos no mesmo alinhamento (uma direção da malha) têm o mesmo grupo;
     # mover um move o grupo inteiro. Vazio = eixo solto (eixo avulso ou arquivo antigo)
     grupo: str = ""
+    # pedido de 21/11/2026: o eixo vale em todas as plantas do edifício; apagado numa planta, só some dela (IDs dos
+    # pavimentos onde não aparece)
+    ocultos: list[str] = field(default_factory=list)
+
+
+def eixo_visivel(eixo, pavimento_id) -> bool:
+    return not pavimento_id or pavimento_id not in (getattr(eixo, "ocultos", None) or ())
 
 
 ORIENTACOES_EIXO = ("Horizontal", "Vertical", "Inclinado")
@@ -405,17 +820,21 @@ TIPOS_DESENHO = ("Texto", "Nível", "Inclinação", "Nota", "Título", "Nuvem", 
                  "Hachura",      # pedido de 11/11/2026 19h27: polígono fechado ou retângulo, padrão, cor e transparência
                  "Detalhe")      # J.20 (pedido de 11/11/2026 20h22): detalhe típico inserido (estructo.desenho.detalhes_tipicos)
 ESTILOS_NIVEL = ("planta", "vista")
+ESTILO_CHAMADA_FERRO = "ferro"          # Chamada: TAG do ferro (descrição com as linhas centradas)
 PONTOS_DO_DESENHO = {"Texto": 1, "Nível": 1, "Inclinação": 2, "Nota": 1, "Título": 1, "Nuvem": 2, "Chamada": 2,
                      "Tag": 2, "Cota linear": 3, "Cota alinhada": 3, "Cota angular": 4, "Cota de arco": 4,
                      "Cota de raio": 2, "Cota de diâmetro": 2, "Hachura": 3, "Detalhe": 1}
 PADROES_HACHURA = ("Sólida", "Diagonal", "Diagonal invertida", "Cruzada", "Cruzada diagonal", "Horizontal", "Vertical",
-                   "Pontilhada")
+                   "Pontilhada", "Terra", "Solo",
+                   # 22/11/2026 20h49 (pedido do Eng. Rodrigo): os padrões do CAD (estructo.desenho.padroes_hachura)
+                   "Concreto", "Areia", "Madeira", "Brita", "Tijolo", "Aço", "Isolamento")   # Terra (Q.9g2): o EARTH do AutoCAD, solo no detalhe da estaca do
+# FundaCalc; Solo (16/11/2026): o mesmo EARTH a 45° com o desenho maior, o aterro do muro
 # Pedido de 11/11/2026 20h19: fontes de CAD (SHX) usuais nos desenhos de fôrmas. O nome fica gravado no desenho e vai
 # para o estilo de texto na exportação (arquivo SHX); na tela, enquanto não houver o traçado das SHX, desenha-se com a
 # família TrueType parecida (DUVIDAS D-75, hipótese).
 # Pedido de 11/11/2026 21h23: só as SHX mais usadas em desenho técnico (as do AutoCAD e as ISO 3098, isocp/isoct); a
 # TechnicBold é o arquivo techbold.shx da família Technic.
-FONTES_CAD = {"Romans": ("romans.shx", "Arial", False), "Simplex": ("simplex.shx", "Arial", False),
+FONTES_CAD = {"Romans": ("romans.shx", "Romans", False), "Simplex": ("simplex.shx", "Romans", False),
               "Romand": ("romand.shx", "Arial", True), "Romanc": ("romanc.shx", "Times New Roman", False),
               "Romant": ("romant.shx", "Times New Roman", True), "Txt": ("txt.shx", "Arial", False),
               "Monotxt": ("monotxt.shx", "Courier New", False), "Isocp": ("isocp.shx", "OpenGost Type A TT", False),
@@ -429,7 +848,9 @@ FONTES_CAD = {"Romans": ("romans.shx", "Arial", False), "Simplex": ("simplex.shx
 # A padrão é a Type A: é a única das duas que traz os acentos do português (a Type B, a GOST 2.304 não têm Ç, Ã, Ô...;
 # o Qt trocaria a fonte só nessas letras).
 FONTES_GOST = ("OpenGost Type A TT", "OpenGost Type B TT", "GOST 2.304", "GOST type A")
-FONTE_PADRAO = "OpenGost Type A TT"
+# Pedido de 16/11/2026 (cartão «Tela, DXF e PDF»): todos os textos dos desenhos em Romans, como nos exemplos do
+# escritório; na tela, a família «Romans» é desenhada com os traços da Roman Simplex de Hershey (`fonte_romans`).
+FONTE_PADRAO = "Romans"
 FONTE_PADRAO_COTA = "Romans"         # pedido de 11/11/2026 21h31: as cotas saem em Romans
 FONTES_DESENHO = (*FONTES_GOST, "Arial", "Arial Narrow", "Calibri", "Courier New", "Times New Roman", "Verdana",
                   *FONTES_CAD)
@@ -492,11 +913,23 @@ class DesenhoPlanta:
     orientacao: str = ""
     ancoras: list[str] = field(default_factory=list)   # cota paramétrica: "<id>|<vértice>" por ponto medido; "" = solto
     cadeia: str = ""   # J.15g1 (11/11/2026 00h04): elos da mesma cota contínua; o cadeado troca a cadeia inteira
+    modo_cota: str = ""   # 21/11/2026: "acumulada" = estilo próprio da cota acumulada dos eixos (cotas.MODOS_COTA)
     # pedido de 11/11/2026 09h20: cor própria ("#RRGGBB"; vazia = a da layer) e o estilo de anotação de onde vieram os
     # valores (estructo.desenho.estilos_anotacao; vazio = solto)
     cor: str = ""
     estilo_anotacao: str = ""
     padrao_hachura: str = "Diagonal"    # Hachura: PADROES_HACHURA (cor em `cor`, transparência em `opacidade`)
+    # 22/11/2026 21h01 (hachura personalizável): multiplica a escala do padrão do CAD e gira o padrão (graus)
+    escala_hachura: float = 1.0
+    angulo_hachura: float = 0.0
+    # 22/11/2026 21h03: fundo sólido da hachura com cor e transparência próprias ("" = sem fundo), por baixo das linhas
+    fundo_hachura: str = ""
+    opacidade_fundo: float = 1.0
+    # 22/11/2026 21h04: a borda da hachura (ESTILOS_BORDA, "Sem borda" tira a linha), espessura em mm de papel (0 = a
+    # linha fina da tela) e cor ("" = a das linhas)
+    borda_hachura: str = "Contínua"
+    espessura_borda_hachura: float = 0.0
+    cor_borda: str = ""
     # J.20: Detalhe, a cópia do detalhe típico (detalhes_tipicos.para_dict): geometria e anotações locais; o ponto é o
     # de inserção e `angulo` a rotação
     conteudo: dict = field(default_factory=dict)
@@ -513,6 +946,12 @@ class Abertura:
     contorno: list[tuple[float, float]] = field(default_factory=list)       # m
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
+    # pedido do Eng. Rodrigo (13/11/2026 14h37, Cuiabá): o shaft tem faixa maciça e nervuras em volta e tira os
+    # enchimentos; o furo em laje (passagem pequena) não interfere na distribuição
+    tipo: str = "Shaft"
+
+
+TIPOS_ABERTURA = ("Shaft", "Furo em laje")
 
 
 FORMATOS_FURO = ("Retangular", "Circular")
@@ -545,6 +984,9 @@ class FuroViga:
     # (rad) gira o texto em volta da inserção. É desenho: fica fora da assinatura do furo.
     deslocamento_texto: tuple[float, float] | None = None
     angulo_texto: float = 0.0
+    # furo inserido no editor de armaduras da viga (pedido do Eng. Rodrigo, 22/11/2026): entra no cálculo da viga
+    # sempre; aparece na planta do modelador só quando o engenheiro responde que sim ao inserir
+    em_planta: bool = True
     revisao: int = 0
 
     def altura_efetiva(self) -> float:
@@ -628,6 +1070,8 @@ def validar_furo_viga(furo: FuroViga, viga: Viga | None, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.deslocamento_titulo", f"{nome}: posição do título inválida."))
     if not isinstance(furo.chamada, bool):
         p.append(Problema(ERRO, f"{base}.chamada", f"{nome}: linha de chamada deve ser sim ou não."))
+    if not isinstance(furo.em_planta, bool):
+        p.append(Problema(ERRO, f"{base}.em_planta", f"{nome}: «na planta» deve ser sim ou não."))
     if viga is None:
         p.append(Problema(ERRO, f"{base}.viga_id", f"{nome}: a viga do furo não existe nesta planta.",
                           f"furo-sem-viga:{furo.id}"))
@@ -649,13 +1093,82 @@ def validar_furo_viga(furo: FuroViga, viga: Viga | None, base: str) -> list:
 
 # --- nasce / morre e seções por planta --------------------------------------------------------
 def plantas_do_pilar(edificio, pilar: Pilar) -> list:
-    """Plantas (pavimentos) do pilar, de baixo para cima, da que ele nasce até a que morre."""
+    """Plantas (pavimentos) com lance do pilar, de baixo para cima.
+
+    Convenção do TQS (pedido do Eng. Rodrigo, 26/11/2026; D-590): o lance «da planta X» é o que fica ABAIXO dela, do
+    nível de baixo até X (a planta de fôrmas é uma vista inferior). O pilar nasce no nível da planta `nasce` e morre
+    (chega) no da planta `morre`: as plantas com lance são as de cima da que nasce até a que morre, mais a própria que
+    nasce quando ela se repete (os lances entre as repetições dela)."""
     ordenadas = sorted(edificio.pavimentos, key=lambda p: p.cota)
     ids = [p.id for p in ordenadas]
     if pilar.nasce_pavimento_id not in ids or pilar.morre_pavimento_id not in ids:
         return []
     i, j = ids.index(pilar.nasce_pavimento_id), ids.index(pilar.morre_pavimento_id)
-    return ordenadas[i:j + 1] if i <= j else []
+    if i > j or (i == j and _repeticoes(ordenadas[i]) < 2):
+        return []
+    return ordenadas[i if _repeticoes(ordenadas[i]) > 1 else i + 1:j + 1]
+
+
+def _repeticoes(pav) -> int:
+    r = getattr(pav, "repeticoes", 1)
+    return r if isinstance(r, int) and not isinstance(r, bool) and r >= 1 else 1
+
+
+@dataclass(frozen=True)
+class TrechoPilar:
+    """Um lance físico do pilar: da ocorrência `base` até a `topo` (D-590). O lance é guardado na planta do topo
+    (`topo.pavimento_id`) e a exceção do pavimento tipo vale na ocorrência do topo (`topo.indice`)."""
+    base: Any        # InstanciaPavimento de baixo
+    topo: Any        # InstanciaPavimento de cima (a dona do lance)
+
+    @property
+    def z0(self) -> float:
+        return self.base.cota
+
+    @property
+    def z1(self) -> float:
+        return self.topo.cota
+
+
+def trechos_do_pilar(edificio, pilar: Pilar) -> list[TrechoPilar]:
+    """Lances físicos do pilar, de baixo para cima: um por ocorrência acima da primeira ocorrência da planta em que
+    nasce até a última da planta em que morre (`Edificio.instancias`)."""
+    if not plantas_do_pilar(edificio, pilar):
+        return []
+    inst = edificio.instancias()
+    k0 = next(k for k, i in enumerate(inst) if i.pavimento_id == pilar.nasce_pavimento_id)
+    k1 = max(k for k, i in enumerate(inst) if i.pavimento_id == pilar.morre_pavimento_id)
+    return [TrechoPilar(inst[k - 1], inst[k]) for k in range(k0 + 1, k1 + 1)]
+
+
+def lances_no_nivel(edificio, pilar: Pilar, pavimento_id: str, indice: int = 1) -> tuple:
+    """(o que chega, o que sobe) no nível da ocorrência `indice` da planta: cada um é o `TrechoPilar` ou None (D-590).
+    O que chega é o lance «da planta» (guardado nela); o que sobe é o da planta de cima (ou o da própria, entre as
+    repetições dela)."""
+    chega = sobe = None
+    for t in trechos_do_pilar(edificio, pilar):
+        if (t.topo.pavimento_id, t.topo.indice) == (pavimento_id, indice):
+            chega = t
+        if (t.base.pavimento_id, t.base.indice) == (pavimento_id, indice):
+            sobe = t
+    return chega, sobe
+
+
+def lance_no_nivel(edificio, pilar: Pilar, pavimento_id: str, preferir: str = "sobe"):
+    """O lance do pilar no nível da planta (ocorrência 1): o que sobe dele ou, sem ele, o que chega (`preferir` =
+    "sobe"), ou o contrário ("chega"). None se o pilar não toca o nível (D-590)."""
+    chega, sobe = lances_no_nivel(edificio, pilar, pavimento_id)
+    t = (sobe or chega) if preferir == "sobe" else (chega or sobe)
+    return None if t is None else pilar.lance(t.topo.pavimento_id)
+
+
+def planta_vizinha(edificio, pavimento_id: str, passo: int) -> str:
+    """Id da planta logo acima (`passo` = +1) ou logo abaixo (−1) de `pavimento_id`, pela cota; "" se não há."""
+    ids = [p.id for p in sorted(edificio.pavimentos, key=lambda p: p.cota)]
+    if pavimento_id not in ids:
+        return ""
+    k = ids.index(pavimento_id) + passo
+    return ids[k] if 0 <= k < len(ids) else ""
 
 
 def sincronizar_lances(edificio, pilar: Pilar) -> None:
@@ -674,14 +1187,19 @@ def sincronizar_lances(edificio, pilar: Pilar) -> None:
         novos.append(lc)
         anterior = lc
     pilar.lances = novos
+    from estructo.modelo import pilar_inclinado
+    pilar_inclinado.atualizar(edificio, pilar)
 
 
 CANTOS_ABAS = ("Canto 1", "Canto 2", "Canto 3", "Canto 4")
-FORMAS_COM_ABAS = {"Em L": 2, "Em U": 3}
+FORMAS_COM_ABAS = {"Em L": 2, "Em U": 3, "Em T": 2}     # T: (mesa em x, alma em y; 20/11/2026)
 
 
 def abas_padrao(forma: str, b: float, h: float) -> list[tuple[float, float]]:
-    """Abas iniciais ao escolher Em L ou Em U a partir de b × h (espessura de 20 cm, menor que a outra aba)."""
+    """Abas iniciais ao escolher Em L, Em U ou Em T a partir de b × h (espessura de 20 cm, menor que a outra aba). T:
+    a mesa (b, espessura) em cima e a alma (h = altura total, espessura) centrada embaixo."""
+    if forma == "Em T":
+        return [(b, min(0.20, h / 2)), (h, min(0.20, b / 3))]
     if forma == "Em L":
         return [(b, min(0.20, h / 2)), (h, min(0.20, b / 2))]
     return [(b, min(0.20, h / 2)), (h, min(0.20, b / 3)), (h, min(0.20, b / 3))]
@@ -695,8 +1213,25 @@ def definir_abas(pilar: Pilar, lance: LancePilar, abas) -> None:
     lance.abas = [(float(c), float(e)) for c, e in abas]
     lance.poligono = None
     lance.b = lance.abas[0][0]
-    lance.h = lance.abas[1][0] if pilar.forma == "Em L" or len(lance.abas) < 3 else max(lance.abas[1][0],
+    lance.h = lance.abas[1][0] if pilar.forma in ("Em L", "Em T") or len(lance.abas) < 3 else max(lance.abas[1][0],
                                                                                          lance.abas[2][0])
+
+
+FORMAS_DO_LANCAMENTO = ("Retangular", "Em L", "Em U", "Em T", "Circular")   # escolhidas já ao lançar (20/11/2026)
+
+
+def definir_forma(pilar: Pilar, forma: str) -> None:
+    """Forma do pilar a partir da caixa b × h de cada lance (lançamento, 20/11/2026): Em L, Em U e Em T recebem as abas
+    de `abas_padrao` (mesa/alma com 20 cm, editáveis nas Propriedades); as outras formas ficam sem abas."""
+    if forma not in FORMAS_PILAR:
+        raise ValueError(f"forma de pilar desconhecida: {forma}")
+    pilar.forma = forma
+    for lc in pilar.lances:
+        if forma in FORMAS_COM_ABAS:
+            if not lc.abas or len(lc.abas) != FORMAS_COM_ABAS[forma]:
+                definir_abas(pilar, lc, abas_padrao(forma, lc.b, lc.h))
+        else:
+            definir_abas(pilar, lc, None)
 
 
 def problemas_abas(forma: str, abas) -> list[str]:
@@ -709,7 +1244,7 @@ def problemas_abas(forma: str, abas) -> list[str]:
     if not all(_finito(v) and v > 0 for par in abas for v in par):
         return ["comprimento e espessura das abas devem ser maiores que zero"]
     (c0, e0), (c1, e1) = abas[0], abas[1]
-    if forma == "Em L":
+    if forma in ("Em L", "Em T"):      # T: a mesa mais fina que a altura e a alma mais fina que a mesa
         if e0 >= c1 or e1 >= c0:
             return ["a espessura de uma aba deve ser menor que o comprimento da outra"]
         return []
@@ -728,6 +1263,8 @@ def alterar_secao(pilar: Pilar, pavimento_id: str, b: float | None = None, h: fl
     if escopo not in ESCOPOS_SECAO:
         raise ValueError(f"escopo desconhecido: {escopo}")
     atual = pilar.lance(pavimento_id)
+    if atual is None and pilar.nasce_pavimento_id == pavimento_id and pilar.lances:
+        atual = pilar.lances[0]               # D-590: na planta em que nasce, o lance que sobe dela
     if atual is None:
         raise KeyError(f"{pilar.nome} não passa pela planta {pavimento_id}")
     alvos = [atual] if escopo == "atual" else [lc for lc in pilar.lances
@@ -771,7 +1308,9 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for pav in edificio.pavimentos:
         for elemento in (*pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
                          *getattr(pav, "furos_viga", ()), *getattr(pav, "volumetria", ()), *getattr(pav, "escadas", ()),
-                         *getattr(pav, "blocos", ())):
+                         *getattr(pav, "blocos", ()), *getattr(pav, "sapatas", ()),
+                         *getattr(pav, "vigas_alavanca", ()), *getattr(pav, "muros", ()),   # muros: 21/11/2026
+                         *getattr(pav, "cortinas", ()), *getattr(pav, "sondagens", ())):
             antigo, elemento.id = elemento.id, _novo_id()
             mapa[antigo] = elemento.id
     def _chave(chave: str) -> str:
@@ -779,7 +1318,8 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
         return f"{mapa_pavimentos.get(pav_id, '')}#{n}"
     for elemento in (*edificio.pilares, *(x for pv in edificio.pavimentos
                                           for x in (*pv.vigas, *pv.lajes, *pv.aberturas, *pv.bordos,
-                                                    *getattr(pv, "escadas", ()), *getattr(pv, "blocos", ())))):
+                                                    *getattr(pv, "escadas", ()), *getattr(pv, "blocos", ()),
+                                                    *getattr(pv, "sapatas", ()), *getattr(pv, "vigas_alavanca", ())))):
         if isinstance(elemento.excecoes, dict):      # H.3: a chave leva o id da planta
             elemento.excecoes = {_chave(k): v for k, v in elemento.excecoes.items()}
     for pav in edificio.pavimentos:
@@ -793,16 +1333,120 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
             furo.viga_id = mapa.get(furo.viga_id, "")
         for bloco in getattr(pav, "blocos", ()):     # Q.2b
             bloco.pilares = [mapa.get(i, "") for i in bloco.pilares]
+        for sapata in getattr(pav, "sapatas", ()):   # P.6i1
+            sapata.pilares = [mapa.get(i, "") for i in sapata.pilares]
+        for va in getattr(pav, "vigas_alavanca", ()):
+            va.sapata_divisa, va.equilibrio = mapa.get(va.sapata_divisa, ""), mapa.get(va.equilibrio, "")
 
 
 # --- leitura de arquivo ------------------------------------------------------------------------
+def converter_lances_antigos(pavimentos: list, pilares: list) -> list:
+    """Pilares gravados antes de 27/11/2026 (D-590): o lance ficava na planta de BAIXO (do nível dela ao de cima) e o
+    `morre` era a planta do último lance. Agora o lance fica na planta de CIMA (onde chega) e o `morre` é o nível em
+    que o pilar chega. Converte os dicionários: `morre` sobe uma planta, cada planta com lance recebe a seção do lance
+    que chegava a ela, e as exceções do pavimento tipo (`<planta>#<n>`) passam para a ocorrência de cima. O último
+    lance de um pilar que morria na planta mais alta não tem onde ficar e sai (a validação acusa se não sobrar
+    lance). Dicionário com dado inválido passa como está (a validação acusa)."""
+    def rep(p):
+        r = p.get("repeticoes", 1)
+        return r if isinstance(r, int) and not isinstance(r, bool) and r >= 1 else 1
+    validos = [p for p in pavimentos if isinstance(p, dict) and isinstance(p.get("id"), str)
+               and isinstance(p.get("cota"), (int, float)) and not isinstance(p.get("cota"), bool)]
+    ordem = [p["id"] for p in sorted(validos, key=lambda p: p["cota"])]
+    reps = {p["id"]: rep(p) for p in validos}
+    ocorrencias = [(pid, k) for pid in ordem for k in range(1, reps[pid] + 1)]
+
+    def de_cima(pid):
+        k = ordem.index(pid) + 1
+        return ordem[k] if k < len(ordem) else ""
+
+    saida = []
+    for d in pilares:
+        if not isinstance(d, dict) or d.get("nasce_pavimento_id") not in ordem or d.get("morre_pavimento_id") not in ordem:
+            saida.append(d)
+            continue
+        d = dict(d)
+        nasce, morre_antigo = d["nasce_pavimento_id"], d["morre_pavimento_id"]
+        morre = de_cima(morre_antigo) or morre_antigo
+        d["morre_pavimento_id"] = morre
+        antigos = {lc.get("pavimento_id"): lc for lc in d.get("lances", []) if isinstance(lc, dict)}
+        i, j = ordem.index(nasce), ordem.index(morre)
+        novas = ordem[i if reps[nasce] > 1 else i + 1:j + 1] if i <= j else []
+        lances = []
+        for pid in novas:
+            k = ordem.index(pid)
+            origem = antigos.get(ordem[k - 1]) if k > 0 and ordem[k - 1] in antigos and pid != nasce else antigos.get(pid)
+            origem = origem or (next(iter(antigos.values())) if antigos else None)
+            if origem is not None:
+                lances.append({**origem, "pavimento_id": pid})
+        d["lances"] = lances
+        excecoes = d.get("excecoes")
+        if isinstance(excecoes, dict):
+            novas_exc = {}
+            for chave, valor in excecoes.items():
+                pid, sep, n = chave.partition("#") if isinstance(chave, str) else ("", "", "")
+                if sep and n.isdigit() and (pid, int(n)) in ocorrencias:
+                    m = ocorrencias.index((pid, int(n))) + 1
+                    if m < len(ocorrencias):
+                        novas_exc[f"{ocorrencias[m][0]}#{ocorrencias[m][1]}"] = valor
+                    continue
+                novas_exc[chave] = valor
+            d["excecoes"] = novas_exc
+        # o que o editor de armaduras guarda por lance ("<planta>" ou "<planta>#<n>") passa para a chave nova
+        contagem = {pid: (reps[pid] - 1 if pid == nasce else reps[pid]) for pid in novas}
+        for campo in ("alojamentos", "grampos_editor", "secao_editor"):
+            valor = d.get(campo)
+            if not isinstance(valor, dict):
+                continue
+            remapeado = {}
+            for chave, conteudo in valor.items():
+                pid, sep, n = chave.partition("#") if isinstance(chave, str) else ("", "", "")
+                k = int(n) if sep and n.isdigit() else 1 if not sep else 0
+                if (pid, k) in ocorrencias and ocorrencias.index((pid, k)) + 1 < len(ocorrencias):
+                    pid2, k2 = ocorrencias[ocorrencias.index((pid, k)) + 1]
+                    remapeado[pid2 if contagem.get(pid2, 1) == 1 else f"{pid2}#{k2}"] = conteudo
+            d[campo] = remapeado
+        saida.append(d)
+    return saida
+
+
+def converter_pilar_antigo(edificio, pilar: Pilar) -> Pilar:
+    """O mesmo que `converter_lances_antigos`, no objeto (pilar montado na convenção anterior a 27/11/2026, D-590):
+    altera o pilar no lugar e o devolve. Serve aos modelos montados em código antes da mudança."""
+    import copy
+    pavs = [{"id": p.id, "cota": p.cota, "repeticoes": p.repeticoes} for p in edificio.pavimentos]
+    d = {"nasce_pavimento_id": pilar.nasce_pavimento_id, "morre_pavimento_id": pilar.morre_pavimento_id,
+         "lances": [{"pavimento_id": lc.pavimento_id, "_objeto": lc} for lc in pilar.lances],
+         "excecoes": dict(pilar.excecoes)}
+    for campo in ("alojamentos", "grampos_editor", "secao_editor"):
+        if isinstance(getattr(pilar, campo, None), dict):
+            d[campo] = dict(getattr(pilar, campo))
+    (n,) = converter_lances_antigos(pavs, [d])
+    pilar.morre_pavimento_id = n["morre_pavimento_id"]
+    lances = []
+    for lc in n["lances"]:
+        novo = copy.deepcopy(lc["_objeto"])
+        novo.pavimento_id = lc["pavimento_id"]
+        lances.append(novo)
+    pilar.lances = lances
+    pilar.excecoes = n["excecoes"]
+    for campo in ("alojamentos", "grampos_editor", "secao_editor"):
+        if campo in n:
+            setattr(pilar, campo, n[campo])
+    return pilar
+
+
 def construir_pilar(dados: dict[str, Any], construir) -> Pilar:
     """`construir(classe, dados, caminho)` é o construtor estrito do formato (campos conhecidos)."""
     bruto = dict(dados)
     bruto["lances"] = [construir(LancePilar, lc, f"lances[{k}]") for k, lc in enumerate(bruto.get("lances", []))]
-    for campo in ("deslocamento_titulo", "deslocamento_dimensao"):
+    if bruto.get("nasce_em") in APOIOS_PILAR_ANTIGOS:          # D-276: arquivo de antes dos nomes novos
+        bruto["nasce_em"] = APOIOS_PILAR_ANTIGOS[bruto["nasce_em"]]
+    for campo in ("deslocamento_titulo", "deslocamento_dimensao", "deslocamento_titulo_nascimento"):
         if isinstance(bruto.get(campo), list) and len(bruto[campo]) == 2:
             bruto[campo] = tuple(bruto[campo])
+    if isinstance(bruto.get("estiramento"), list) and len(bruto["estiramento"]) == 3:     # D-576
+        bruto["estiramento"] = tuple(bruto["estiramento"])
     return construir(Pilar, bruto, "pilar")
 
 
@@ -834,9 +1478,19 @@ def _geometria_do_arquivo(bruto: dict[str, Any]) -> dict[str, Any]:
 
 def _cargas_do_arquivo(bruto: Any, construir) -> Any:
     if isinstance(bruto, dict) and isinstance(bruto.get("cargas"), list):
-        bruto["cargas"] = [construir(CargaAplicada, c, f"cargas[{i}]") if isinstance(c, dict) else c
-                           for i, c in enumerate(bruto["cargas"])]
+        bruto["cargas"] = [construir(CargaAplicada, _carga_do_arquivo(c), f"cargas[{i}]") if isinstance(c, dict)
+                           else c for i, c in enumerate(bruto["cargas"])]
     return bruto
+
+
+def _carga_do_arquivo(c: dict) -> dict:
+    """JSON → campos da `CargaAplicada`: o trecho (D-467) em tupla e a região (D-468) em lista de tuplas."""
+    c = dict(c)
+    if isinstance(c.get("trecho"), list):
+        c["trecho"] = tuple(c["trecho"])
+    if isinstance(c.get("regiao"), list):
+        c["regiao"] = [tuple(q) if isinstance(q, list) else q for q in c["regiao"]]
+    return c
 
 
 def _cargas_lineares_do_arquivo(bruto: Any, construir) -> Any:
@@ -857,6 +1511,91 @@ def _cargas_lineares_do_arquivo(bruto: Any, construir) -> Any:
         bruto["excecoes"] = {k: _cargas_lineares_do_arquivo(dict(v), construir) if isinstance(v, dict) else v
                              for k, v in bruto["excecoes"].items()}
     return bruto
+
+
+def construir_carga_pontual(dados: dict[str, Any], construir) -> CargaPontual:
+    """D-461: os pontos do JSON viram tuplas; o resto é estrito como os outros elementos."""
+    bruto = dict(dados) if isinstance(dados, dict) else dados
+    if isinstance(bruto, dict) and "pontos" in bruto:
+        bruto["pontos"] = _pontos_do_arquivo(bruto["pontos"])
+    return construir(CargaPontual, bruto, "carga_pontual")
+
+
+def validar_carga_pontual(c: Any, base: str) -> list:
+    """D-461/D-462: um ponto finito; parcelas com 5 números finitos; origem dicionário. FZ negativa (para cima) e
+    carga toda nula são avisos. Se o ponto cai sobre pilar, viga ou laje é do processamento (aviso na Central, não
+    erro: mover a laje não pode ser recusado por causa de uma carga)."""
+    from estructo.modelo import AVISO, ERRO, Problema
+    if not isinstance(c, CargaPontual):
+        return [Problema(ERRO, base, "Carga pontual inválida.")]
+    nome = c.nome or "carga pontual"
+    p: list = []
+    if not (isinstance(c.pontos, list) and len(c.pontos) == 1 and _pontos_validos(c.pontos)):
+        p.append(Problema(ERRO, f"{base}.pontos", f"{nome}: a carga pontual precisa de um ponto só, com coordenadas "
+                                                  "válidas."))
+    boas = True
+    for campo in ("permanente", "variavel"):
+        v = getattr(c, campo)
+        if not (isinstance(v, (list, tuple)) and len(v) == len(COMPONENTES_PONTUAL) and all(_finito(x) for x in v)):
+            p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: componentes da carga inválidas (FX, FY, FZ, MX, MY)."))
+            boas = False
+    if boas:
+        if all(x == 0 for x in (*c.permanente, *c.variavel)):
+            p.append(Problema(AVISO, f"{base}.permanente", f"{nome}: carga pontual nula."))
+        elif c.permanente[2] < 0 or c.variavel[2] < 0:
+            p.append(Problema(AVISO, f"{base}.permanente", f"{nome}: FZ negativa (para cima)."))
+    if c.origem is not None and not isinstance(c.origem, dict):
+        p.append(Problema(ERRO, f"{base}.origem", f"{nome}: origem da carga inválida."))
+    return p
+
+
+def construir_carga_cobertura(dados: dict[str, Any], construir) -> CargaCobertura:
+    """D-464: os pontos do JSON viram tuplas."""
+    bruto = dict(dados) if isinstance(dados, dict) else dados
+    if isinstance(bruto, dict) and "pontos" in bruto:
+        bruto["pontos"] = _pontos_do_arquivo(bruto["pontos"])
+    return construir(CargaCobertura, bruto, "carga_cobertura")
+
+
+def validar_carga_cobertura(c: Any, base: str) -> list:
+    """D-464: 4 vértices válidos com área; parcelas finitas; composição conhecida (ou vazia). Carga nula ou negativa
+    é aviso."""
+    from estructo.cargas.cobertura import TELHADOS_POR_CODIGO
+    from estructo.modelo import AVISO, ERRO, Problema
+    if not isinstance(c, CargaCobertura):
+        return [Problema(ERRO, base, "Carga de cobertura inválida.")]
+    nome = c.nome or "cobertura"
+    p: list = []
+    if not (isinstance(c.pontos, list) and len(c.pontos) == 4 and _pontos_validos(c.pontos) and c.area > 1e-9):
+        p.append(Problema(ERRO, f"{base}.pontos", f"{nome}: a cobertura precisa de um retângulo com área (4 vértices)."))
+    if not (_finito(c.permanente) and _finito(c.variavel)):
+        p.append(Problema(ERRO, f"{base}.permanente", f"{nome}: valor da carga de cobertura inválido."))
+    elif c.permanente == 0 and c.variavel == 0:
+        p.append(Problema(AVISO, f"{base}.permanente", f"{nome}: carga de cobertura nula."))
+    elif c.permanente < 0 or c.variavel < 0:
+        p.append(Problema(AVISO, f"{base}.permanente", f"{nome}: carga de cobertura negativa (para cima)."))
+    if c.composicao and c.composicao not in TELHADOS_POR_CODIGO:
+        p.append(Problema(ERRO, f"{base}.composicao", f"{nome}: composição de telhado desconhecida ({c.composicao})."))
+    if c.origem is not None and not isinstance(c.origem, dict):
+        p.append(Problema(ERRO, f"{base}.origem", f"{nome}: origem da carga inválida."))
+    return p
+
+
+def validar_impacto_pilar(c: Any, base: str, pilares_ids) -> list:
+    """D-465: pilar que existe, proteção da Tabela 14, distância finita ≥ 0, ângulo finito."""
+    from estructo.modelo import ERRO, Problema
+    if not isinstance(c, ImpactoPilar):
+        return [Problema(ERRO, base, "Impacto em pilar inválido.")]
+    p: list = []
+    if c.pilar_id not in pilares_ids:
+        p.append(Problema(ERRO, f"{base}.pilar_id", "Impacto em pilar: o pilar não existe."))
+    if c.protecao not in PROTECOES_IMPACTO:
+        p.append(Problema(ERRO, f"{base}.protecao", f"Impacto em pilar: proteção desconhecida ({c.protecao})."))
+    if not (_finito(c.distancia) and c.distancia >= 0):
+        p.append(Problema(ERRO, f"{base}.distancia", "Impacto em pilar: distância à via inválida."))
+    if not _finito(c.angulo):
+        p.append(Problema(ERRO, f"{base}.angulo", "Impacto em pilar: direção do tráfego inválida."))
+    return p
 
 
 def construir_viga(dados: dict[str, Any], construir) -> Viga:
@@ -889,7 +1628,27 @@ def construir_abertura(dados: dict[str, Any], construir) -> Abertura:
 
 
 def construir_escada(dados: dict[str, Any], construir) -> Escada:
-    return construir(Escada, _cargas_do_arquivo(_geometria_do_arquivo(dados), construir), "escada")
+    """K.10: os níveis viram `NivelVinculado` e os apoios `ApoioEscada` (construtor estrito); arquivo anterior sem os
+    campos abre como antes (sem vínculo e sem apoios)."""
+    from estructo.modelo.niveis import nivel_do_dicionario
+    bruto = _cargas_do_arquivo(_geometria_do_arquivo(dados), construir)
+    if isinstance(bruto, dict):
+        for campo in ("nivel_inicio", "nivel_fim"):
+            if isinstance(bruto.get(campo), dict):
+                bruto[campo] = nivel_do_dicionario(bruto[campo], construir, campo)
+        if isinstance(bruto.get("apoios"), list):
+            bruto["apoios"] = [construir(ApoioEscada, x, f"apoios[{i}]") if isinstance(x, dict) else x
+                               for i, x in enumerate(bruto["apoios"])]
+    return construir(Escada, bruto, "escada")
+
+
+def apoio_do_dicionario(dados: Any) -> Any:
+    """K.10b: dicionário (parâmetro do MCP) vira `ApoioEscada`; com campo desconhecido fica como está (a validação
+    acusa)."""
+    from dataclasses import fields as campos
+    if isinstance(dados, dict) and set(dados) <= {f.name for f in campos(ApoioEscada)}:
+        return ApoioEscada(**dados)
+    return dados
 
 
 def construir_bloco(dados: dict[str, Any], construir) -> BlocoEstacas:
@@ -903,6 +1662,18 @@ def construir_bloco(dados: dict[str, Any], construir) -> BlocoEstacas:
             bruto["estacas"] = [construir(Estaca, x, f"estacas[{i}]") if isinstance(x, dict) else x
                                 for i, x in enumerate(bruto["estacas"])]
     return construir(BlocoEstacas, bruto, "bloco")
+
+
+def construir_sapata(dados: dict[str, Any], construir) -> Sapata:
+    """P.6i1: os pares do JSON viram tuplas (origem e contorno)."""
+    bruto = _geometria_do_arquivo(dados)
+    if isinstance(bruto, dict) and isinstance(bruto.get("origem"), list) and len(bruto["origem"]) == 2:
+        bruto["origem"] = tuple(bruto["origem"])
+    return construir(Sapata, bruto, "sapata")
+
+
+def construir_viga_alavanca(dados: dict[str, Any], construir) -> VigaAlavanca:
+    return construir(VigaAlavanca, dados, "viga alavanca")
 
 
 def construir_bordo(dados: dict[str, Any], construir) -> FechamentoBordo:
@@ -932,6 +1703,10 @@ def validar_desenho(d: DesenhoPlanta, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.pontos", f"{rotulo}: a hachura precisa de área (polígono sem tamanho)."))
     if d.tipo == "Hachura" and d.padrao_hachura not in PADROES_HACHURA:
         p.append(Problema(ERRO, f"{base}.padrao_hachura", f"{rotulo}: padrão de hachura desconhecido."))
+    if d.tipo == "Hachura" and getattr(d, "borda_hachura", "Contínua") not in ESTILOS_BORDA:
+        p.append(Problema(ERRO, f"{base}.borda_hachura", f"{rotulo}: estilo de borda desconhecido."))
+    if d.tipo == "Hachura" and not _positivo(getattr(d, "escala_hachura", 1.0)):
+        p.append(Problema(ERRO, f"{base}.escala_hachura", f"{rotulo}: a escala da hachura precisa ser positiva."))
     if not isinstance(d.texto, str):
         p.append(Problema(ERRO, f"{base}.texto", f"{rotulo}: texto inválido."))
     for campo in ("altura_texto", "largura"):
@@ -940,7 +1715,8 @@ def validar_desenho(d: DesenhoPlanta, base: str) -> list:
     for campo in ("inclinacao", "angulo"):
         if not _finito(getattr(d, campo)):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{rotulo}: {campo} deve ser número."))
-    if d.estilo not in ESTILOS_NIVEL:
+    # a TAG do ferro (23/11/2026) é uma Chamada de estilo «ferro» (linhas do texto centradas)
+    if d.estilo not in ESTILOS_NIVEL and not (d.tipo == "Chamada" and d.estilo == ESTILO_CHAMADA_FERRO):
         p.append(Problema(ERRO, f"{base}.estilo", f"{rotulo}: estilo desconhecido ({d.estilo})."))
     if not (isinstance(d.cor_fundo, str) and len(d.cor_fundo) == 7 and d.cor_fundo[0] == "#"
             and all(c in "0123456789abcdefABCDEF" for c in d.cor_fundo[1:])):
@@ -1008,11 +1784,20 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
                   "desnivel_topo"):
         if not _finito(getattr(pilar, campo)):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: valor numérico inválido."))
+    for lam_id, vs in (getattr(pilar, "vinculos_laminas", None) or {}).items():
+        from estructo.pilares.pilar_parede import VINCULOS
+        if not (isinstance(vs, (list, tuple)) and len(vs) == 2 and all(v in VINCULOS for v in vs)):
+            p.append(Problema(ERRO, f"{base}.vinculos_laminas", f"{nome}: vínculos da lâmina {lam_id} inválidos "
+                                                                  "(livre, apoiada ou engastada nas duas extremidades)."))
     if _finito(pilar.revestimento) and pilar.revestimento < 0:
         p.append(Problema(ERRO, f"{base}.revestimento", f"{nome}: revestimento não pode ser negativo."))
     for campo in ("folga_positiva", "folga_negativa"):
         if _finito(getattr(pilar, campo)) and getattr(pilar, campo) < 0:
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: folga não pode ser negativa."))
+    for campo in ("mola_base_horizontal", "mola_base_torcao"):
+        v = getattr(pilar, campo, None)
+        if v is not None and (not _finito(v) or v < 0):
+            p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: mola da base do pórtico inválida (0 = restrito)."))
     plantas = plantas_do_pilar(edificio, pilar)
     ids_pav = {pv.id for pv in edificio.pavimentos}
     if pilar.nasce_pavimento_id not in ids_pav:
@@ -1020,7 +1805,7 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
     if pilar.morre_pavimento_id not in ids_pav:
         p.append(Problema(ERRO, f"{base}.morre_pavimento_id", f"{nome}: planta em que morre não definida."))
     if pilar.nasce_pavimento_id in ids_pav and pilar.morre_pavimento_id in ids_pav and not plantas:
-        p.append(Problema(ERRO, f"{base}.morre_pavimento_id", f"{nome}: morre abaixo da planta em que nasce."))
+        p.append(Problema(ERRO, f"{base}.morre_pavimento_id", f"{nome}: morre no nível em que nasce ou abaixo dele."))
     if pilar.forma in FORMAS_COM_ABAS and pilar.canto_abas not in CANTOS_ABAS:
         p.append(Problema(ERRO, f"{base}.canto_abas", f"{nome}: canto das abas desconhecido ({pilar.canto_abas})."))
     for k, lc in enumerate(pilar.lances):
@@ -1067,12 +1852,36 @@ def validar_viga(viga: Viga, base: str) -> list:
     if not viga.nome.strip():
         p.append(Problema(ERRO, f"{base}.nome", "Viga sem nome."))
     for campo, lista in (("alinhamento", ALINHAMENTOS_VIGA), ("mesa", MESA_COLABORANTE), ("trabalho", TRABALHO_VIGA),
-                         ("transicao", TRANSICAO_VIGA), ("ambiente", AMBIENTES), ("detalhar", DETALHAR_VIGA)):
+                         ("transicao", TRANSICAO_VIGA), ("ambiente", AMBIENTES), ("detalhar", DETALHAR_VIGA),
+                         ("tipo_estribo", TIPOS_ESTRIBO_VIGA), ("protensao", PROTENSAO_VIGA)):
         if _fora_da_lista(getattr(viga, campo), lista):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: opção desconhecida ({getattr(viga, campo)})."))
+    for k, e in enumerate(viga.edicoes_armadura or []):
+        estribo = isinstance(e, dict) and e.get("modo") in ("faixa_estribo", "dividir_estribo", "editar_estribo",
+                                                                 "armadura_lateral")
+        duplicar = (isinstance(e, dict) and e.get("modo") in ("duplicar", "apagar") and e.get("face")   # 23 e 24/11
+                    and isinstance(e.get("a"), (list, tuple)) and len(e["a"]) == 3)
+        duplicar = duplicar or (isinstance(e, dict) and e.get("modo") == "inserir" and e.get("face")     # 24/11/2026
+                                and all(isinstance(e.get(c), (int, float)) and not isinstance(e.get(c), bool)
+                                        for c in ("s0", "s1", "phi", "qtd")))
+        duplicar = duplicar or (isinstance(e, dict) and e.get("modo") == "editar" and e.get("face")      # 24/11 tarde
+                                and isinstance(e.get("a"), (list, tuple)) and len(e["a"]) == 3
+                                and all(isinstance(e.get(c), (int, float)) and not isinstance(e.get(c), bool)
+                                        for c in ("s0", "s1", "phi", "qtd")))
+        if not estribo and not duplicar and not (
+                isinstance(e, dict) and e.get("modo") in ("juntar", "agrupar") and e.get("face")
+                and all(isinstance(e.get(c), (list, tuple)) and len(e[c]) == 3 for c in ("a", "b"))):
+            p.append(Problema(ERRO, f"{base}.edicoes_armadura[{k}]", f"{nome}: edição de ferros inválida."))
     if not (_positivo(viga.b) and _positivo(viga.h)):
         p.append(Problema(ERRO, f"{base}.secao", f"{nome}: largura e altura devem ser maiores que zero."))
+    if not isinstance(viga.protensao_ajustes or {}, dict):
+        p.append(Problema(ERRO, f"{base}.protensao_ajustes", f"{nome}: ajustes dos cabos inválidos."))
+    for k, e in enumerate(viga.cabo_edicoes or []):
+        if not (isinstance(e, (list, tuple)) and e and e[0] in ("ponto", "trecho", "simetria")
+                and len(e) == {"ponto": 3, "trecho": 4, "simetria": 3}[e[0]]):
+            p.append(Problema(ERRO, f"{base}.cabo_edicoes[{k}]", f"{nome}: edição do cabo inválida."))
     p.extend(problemas_das_cargas(viga, base, nome))
+    p.extend(problemas_das_secoes_trecho(viga, base, nome))
     for campo in ("dfs", "excentricidade"):
         if not _finito(getattr(viga, campo)):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: valor numérico inválido."))
@@ -1085,9 +1894,58 @@ def validar_viga(viga: Viga, base: str) -> list:
     if viga.cobrimento is not None and not _positivo(viga.cobrimento):
         p.append(Problema(ERRO, f"{base}.cobrimento", f"{nome}: cobrimento deve ser maior que zero."))
     p.extend(validar_geometria_viga(viga, base))
-    if viga.trabalho != "Viga" and viga.protendida:
+    if viga.trabalho != "Viga" and viga_protendida(viga):
         p.append(Problema(AVISO, f"{base}.protendida", f"{nome}: protendida e trabalhando como {viga.trabalho.lower()}."))
     return p
+
+
+def problemas_das_secoes_trecho(viga: Viga, base: str, nome: str) -> list:
+    """D-411: cada entrada com trecho existente (inteiro, 0..pontos−2), sem repetir, e b, h maiores que zero."""
+    from estructo.modelo import ERRO, Problema
+    p: list = []
+    vistos: set[int] = set()
+    n = max(len(viga.pontos) - 1, 0)
+    for i, t in enumerate(getattr(viga, "secoes_trecho", []) or []):
+        cam = f"{base}.secoes_trecho[{i}]"
+        if not isinstance(t, dict) or not isinstance(t.get("trecho"), int) or isinstance(t.get("trecho"), bool):
+            p.append(Problema(ERRO, cam, f"{nome}: seção de trecho inválida."))
+            continue
+        k = t["trecho"]
+        if not (0 <= k < n) and viga.pontos:
+            p.append(Problema(ERRO, cam, f"{nome}: trecho {k + 1} não existe no eixo."))
+        if k in vistos:
+            p.append(Problema(ERRO, cam, f"{nome}: trecho {k + 1} com duas seções."))
+        vistos.add(k)
+        if not (_positivo(t.get("b")) and _positivo(t.get("h"))):
+            p.append(Problema(ERRO, cam, f"{nome}: trecho {k + 1} com largura ou altura inválida."))
+    return p
+
+
+def secoes_ao_longo(viga) -> list[tuple[float, float, float]]:
+    """D-411: [(s de início, b, h), ...] ao longo do eixo da viga (m), em ordem, um por mudança de seção; o primeiro
+    começa em s = 0. Sem `secoes_trecho`, [(0, b, h)]."""
+    import math
+    por_trecho = {t["trecho"]: (float(t["b"]), float(t["h"])) for t in getattr(viga, "secoes_trecho", []) or []
+                  if isinstance(t, dict) and "trecho" in t}
+    saida: list[tuple[float, float, float]] = []
+    s = 0.0
+    pontos = list(getattr(viga, "pontos", []) or [])
+    for i in range(max(len(pontos) - 1, 1)):
+        b, h = por_trecho.get(i, (float(viga.b), float(viga.h)))
+        if not saida or (abs(saida[-1][1] - b) > 1e-9 or abs(saida[-1][2] - h) > 1e-9):
+            saida.append((s, b, h))
+        if i + 1 < len(pontos):
+            s += math.dist(pontos[i], pontos[i + 1])
+    return saida
+
+
+def secao_em(secoes: list[tuple[float, float, float]], s: float) -> tuple[float, float]:
+    """(b, h) na abscissa s pela lista de `secoes_ao_longo` (na mudança vale a seção que começa ali)."""
+    b, h = secoes[0][1], secoes[0][2]
+    for s0, bb, hh in secoes:
+        if s >= s0 - 1e-9:
+            b, h = bb, hh
+    return b, h
 
 
 # --- H.1: geometria de viga, laje e abertura -----------------------------------------------------
@@ -1105,6 +1963,9 @@ def problemas_do_titulo(elemento, base: str, nome: str) -> list:
     d = getattr(elemento, "deslocamento_dimensao", None)
     if d is not None and not (isinstance(d, (tuple, list)) and len(d) == 2 and all(_finito(c) for c in d)):
         return [Problema(ERRO, f"{base}.deslocamento_dimensao", f"{nome}: deslocamento da dimensão inválido.")]
+    d = getattr(elemento, "deslocamento_titulo_nascimento", None)
+    if d is not None and not (isinstance(d, (tuple, list)) and len(d) == 2 and all(_finito(c) for c in d)):
+        return [Problema(ERRO, f"{base}.deslocamento_titulo_nascimento", f"{nome}: deslocamento do título inválido.")]
     m = getattr(elemento, "marcas_nivel", None)
     if m is not None and not _pontos_validos(m):
         return [Problema(ERRO, f"{base}.marcas_nivel", f"{nome}: marcas de nível inválidas.")]
@@ -1144,7 +2005,40 @@ def problemas_das_cargas(obj: Any, base: str, nome: str) -> list:
             p.append(Problema(AVISO, f"{base}.cargas[{i}].valor", f"{nome}: carga negativa (para cima)."))
         if c.origem is not None and not isinstance(c.origem, dict):
             p.append(Problema(ERRO, f"{base}.cargas[{i}].origem", f"{nome}: origem da carga inválida."))
+        t = getattr(c, "trecho", None)
+        if t is not None:                        # D-467: trecho só na viga, dentro do eixo, com comprimento
+            comp = None
+            if isinstance(getattr(obj, "pontos", None), list) and len(obj.pontos) >= 2 and _pontos_validos(obj.pontos):
+                comp = sum(math.dist(a, b) for a, b in zip(obj.pontos, obj.pontos[1:]))
+            if not (comp is not None and isinstance(t, (tuple, list)) and len(t) == 2 and all(_finito(x) for x in t)
+                    and -1e-9 <= t[0] < t[1] <= comp + 1e-9):
+                p.append(Problema(ERRO, f"{base}.cargas[{i}].trecho", f"{nome}: trecho da carga inválido (só na viga, "
+                                                                     "início < fim, dentro do eixo)."))
+        reg = getattr(c, "regiao", None)
+        if reg is not None:                      # D-468: região só na laje, polígono simples dentro dela, sem furo
+            motivo = _problema_da_regiao(obj, reg)
+            if motivo:
+                p.append(Problema(ERRO, f"{base}.cargas[{i}].regiao", f"{nome}: região da carga {motivo}."))
     return p
+
+
+def _problema_da_regiao(obj: Any, reg: Any) -> str:
+    """D-468: '' se a região da carga por área é válida na laje; senão, o motivo. Conservador (como D-111): a região
+    fica dentro do contorno (ou na borda) e não entra em furo, porque a parte de fora não teria onde apoiar."""
+    contorno = getattr(obj, "contorno", None)
+    if not isinstance(obj, Laje):
+        return "só vale na laje"
+    if not isinstance(reg, list) or len(reg) < 3 or not _pontos_validos(reg):
+        return "com coordenadas inválidas (3 pontos ou mais)"
+    if pg.problemas_poligono(reg) or abs(pg.area_assinada(reg)) <= pg.TOL:
+        return "com lados cruzados ou sem área"
+    if not (_pontos_validos(contorno) and len(contorno) >= 3):
+        return ""                         # laje sem contorno: a validação do contorno já acusa
+    furos = [f for f in obj.furos if _pontos_validos(f) and len(f) >= 3]
+    if not _linha_sobre_a_laje([*reg, reg[0]], contorno, furos) or \
+            any(pg.ponto_no_poligono(q, reg) == pg.DENTRO for f in furos for q in f):
+        return "sai da laje ou passa por um furo"
+    return ""
 
 
 def problemas_das_cargas_lineares(laje: Any, base: str, nome: str) -> list:
@@ -1221,6 +2115,13 @@ def problemas_da_nervura(laje: Laje, base: str, nome: str) -> list:
         p.append(Problema(ERRO, caminho, f"{nome}: ângulo ou peso do enchimento inválido."))
     if not isinstance(n.capiteis, list) or any(not _pontos_validos(c) or pg.problemas_poligono(c) for c in n.capiteis):
         p.append(Problema(ERRO, f"{caminho}.capiteis", f"{nome}: capitel com polígono inválido."))
+    if not isinstance(n.justapostas, list) or not all(
+            isinstance(j, VigotasJustapostas) and _pontos_validos([j.inicio, j.fim]) and j.inicio != j.fim
+            and j.quantidade in QUANTIDADES_JUSTAPOSTAS for j in n.justapostas):
+        p.append(Problema(ERRO, f"{caminho}.justapostas", f"{nome}: vigotas justapostas inválidas (linha ou "
+                          f"quantidade fora de {', '.join(map(str, QUANTIDADES_JUSTAPOSTAS))})."))
+    if not isinstance(n.distribuicao, dict):
+        p.append(Problema(ERRO, f"{caminho}.distribuicao", f"{nome}: critérios da distribuição inválidos."))
     if not isinstance(n.vazios, list) or not all(_vazio_valido(v, n.forma) for v in n.vazios):
         p.append(Problema(ERRO, f"{caminho}.vazios", f"{nome}: vazios inválidos (centro ou largura fora da fôrma)."))
     return p
@@ -1229,8 +2130,14 @@ def problemas_da_nervura(laje: Laje, base: str, nome: str) -> list:
 def _vazio_valido(v: Any, forma: FormaNervura) -> bool:
     if not isinstance(v, VazioLaje) or not _pontos_validos([v.centro]):
         return False
-    for m, inf, sup in ((v.medida_x, forma.vazio_inferior_y, forma.vazio_superior_y),     # extensão em x: vazio_*_y
-                        (v.medida_y, forma.vazio_inferior_x, forma.vazio_superior_x)):    # (D-99)
+    if forma.tipo != "bidirecional":                 # P.14: bloco da treliçada recortado no comprimento (EPS)
+        if not _finito(v.medida_x) or v.medida_x < 0 or v.medida_x > forma.comprimento + 1e-9:
+            return False
+        medidas = ((v.medida_y, forma.vazio_inferior_x, forma.vazio_superior_x),)
+    else:
+        medidas = ((v.medida_x, forma.vazio_inferior_y, forma.vazio_superior_y),     # extensão em x: vazio_*_y
+                   (v.medida_y, forma.vazio_inferior_x, forma.vazio_superior_x))     # (D-99)
+    for m, inf, sup in medidas:
         # cortado: as larguras que ficam (inf/2 + d, sup/2 + d) precisam ser positivas, m > |inf − sup|/4
         if not _finito(m) or m < 0 or m > (inf + sup) / 2 + 1e-9 or (m > 0 and m <= abs(inf - sup) / 4):
             return False
@@ -1248,6 +2155,20 @@ def nervura_do_dicionario(dados: dict, construir=None) -> Any:
             n["forma"] = FormaNervura(**n["forma"])
     if isinstance(n.get("capiteis"), list):
         n["capiteis"] = [_pontos_do_arquivo(c) for c in n["capiteis"]]
+    if isinstance(n.get("justapostas"), list):
+        lista = []
+        for i, j in enumerate(n["justapostas"]):
+            if isinstance(j, dict):
+                j = dict(j)
+                for chave in ("inicio", "fim"):
+                    if isinstance(j.get(chave), list) and len(j[chave]) == 2:
+                        j[chave] = tuple(j[chave])
+                if construir is not None:
+                    j = construir(VigotasJustapostas, j, f"laje.nervura.justapostas[{i}]")
+                elif set(j) <= set(VigotasJustapostas.__dataclass_fields__):
+                    j = VigotasJustapostas(**j)
+            lista.append(j)
+        n["justapostas"] = lista
     if isinstance(n.get("vazios"), list):
         lista = []
         for i, v in enumerate(n["vazios"]):
@@ -1328,18 +2249,19 @@ def validar_abertura(abertura: Abertura, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.contorno", f"{nome}: contorno com coordenadas inválidas."))
     else:
         p.extend(Problema(ERRO, f"{base}.contorno", f"{nome}: {m}.") for m in pg.problemas_poligono(abertura.contorno))
+    if getattr(abertura, "tipo", "Shaft") not in TIPOS_ABERTURA:
+        p.append(Problema(ERRO, f"{base}.tipo", f"{nome}: tipo de abertura inválido (use {', '.join(TIPOS_ABERTURA)})."))
     return p
 
 
 # --- H.1: relações por ID ---------------------------------------------------------------------
 def extensao_vertical(edificio, pilar: Pilar) -> tuple[float, float] | None:
-    """Cotas (m) da base e do topo do pilar: da cota da planta em que nasce até o topo do último
-    lance (cota da planta em que morre + altura × repetições)."""
-    plantas = plantas_do_pilar(edificio, pilar)
-    if not plantas:
+    """Cotas (m) da base e do topo do pilar: do nível da planta em que nasce ao da última repetição da planta em que
+    morre (D-590)."""
+    trechos = trechos_do_pilar(edificio, pilar)
+    if not trechos:
         return None
-    topo = plantas[-1]
-    return plantas[0].cota, topo.cota + topo.altura * max(int(topo.repeticoes), 1)
+    return trechos[0].z0, trechos[-1].z1
 
 
 def pilar_alcanca(edificio, pilar: Pilar, pavimento) -> bool:
@@ -1363,7 +2285,7 @@ def validar_relacoes(edificio, base: str) -> list:
     pares = [(pl.id, f"{base}.pilares[{k}]") for k, pl in enumerate(edificio.pilares)]
     for k, pav in enumerate(edificio.pavimentos):
         for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "furos_viga", "volumetria", "escadas",
-                           "blocos"):
+                           "blocos", "sapatas", "vigas_alavanca"):
             pares += [(x.id, f"{base}.pavimentos[{k}].{nome_lista}[{j}]") for j, x in enumerate(getattr(pav, nome_lista))]
     for ident, caminho in pares:
         if not isinstance(ident, str) or not ident:
@@ -1372,7 +2294,7 @@ def validar_relacoes(edificio, base: str) -> list:
     elementos = [(x, f"{base}.pilares[{k}]") for k, x in enumerate(edificio.pilares)]
     for k, pav in enumerate(edificio.pavimentos):
         for nome_lista in ("vigas", "lajes", "aberturas", "bordos", "desenhos", "furos_viga", "volumetria", "escadas",
-                           "blocos"):
+                           "blocos", "sapatas", "vigas_alavanca"):
             elementos += [(x, f"{base}.pavimentos[{k}].{nome_lista}[{j}]") for j, x in enumerate(getattr(pav, nome_lista))]
     for x, caminho in elementos:
         if not isinstance(x.revisao, int) or isinstance(x.revisao, bool) or x.revisao < 0:
@@ -1460,7 +2382,8 @@ def _consistencia_geometrica(edificio, base: str) -> list:
     from estructo.modelo import AVISO, ERRO, Problema
     from estructo.modelo import consistencia_planta as cp
     indices = {pav.id: k for k, pav in enumerate(edificio.pavimentos)}
-    grupo = {"C-01": "pilares", "C-02": "vigas", "C-03": "lajes", "C-04": "vigas", "C-05": "pilares", "C-06": "vigas", "C-08": "lajes"}
+    grupo = {"C-01": "pilares", "C-02": "vigas", "C-03": "lajes", "C-04": "vigas", "C-05": "pilares", "C-06": "vigas", "C-08": "lajes",
+             "C-09": "escadas", "C-10": "escadas", "C-11": "escadas"}   # K.10f: apoios da escada por tipo
     p: list = []
     for m in cp.ocorrencias(edificio):
         if m.codigo not in grupo:
@@ -1530,6 +2453,19 @@ def elementos_fisicos(edificio) -> list[ElementoFisico]:
                                             tuple(q) if isinstance(q, (list, tuple)) else q
                                             for q in (bloco.contorno if isinstance(bloco.contorno, list) else ()))),
                                         (fck_b,), (bloco.altura,), tuple(("pilar", i) for i in pilares_b), bloco))
+        for sapata in getattr(pav, "sapatas", ()):     # P.6i1: como o bloco
+            fck_s = sapata.fck if sapata.fck is not None else edificio.fck_fundacoes
+            pilares_s = sapata.pilares if isinstance(sapata.pilares, list) else []
+            saida.append(ElementoFisico(sapata.id, sapata.revisao, "Sapata", sapata.nome, (pav.id,),
+                                        (sapata.origem, sapata.angulo, tuple(
+                                            tuple(q) if isinstance(q, (list, tuple)) else q
+                                            for q in (sapata.contorno if isinstance(sapata.contorno, list) else ()))),
+                                        (fck_s,), (sapata.altura, sapata.altura_borda),
+                                        tuple(("pilar", i) for i in pilares_s), sapata))
+        for va in getattr(pav, "vigas_alavanca", ()):
+            saida.append(ElementoFisico(va.id, va.revisao, "VigaAlavanca", va.nome, (pav.id,), (),
+                                        (edificio.fck_fundacoes,), (va.b, va.h),
+                                        (("sapata", va.sapata_divisa), ("equilibrio", va.equilibrio)), va))
     return saida
 
 
@@ -1573,6 +2509,29 @@ def validar_escada(e: Escada, base: str) -> list:
                                                       f"{ESPESSURA_MINIMA_PLISSADA * 100:g} cm de espessura."))
     elif e.tipo == "Balanço" and e.lado_viga not in LADOS_VIGA_ESCADA:
         p.append(Problema(ERRO, f"{base}.lado_viga", f"{nome}: lado da viga deve ser Esquerdo ou Direito."))
+    elif getattr(e, "degraus_com_espelho", None) not in (None, True, False):
+        p.append(Problema(ERRO, f"{base}.degraus_com_espelho", f"{nome}: degraus com espelho deve ser sim, não ou o "
+                                                                "padrão do tipo."))
+    elif not all(_finito(getattr(e, c, 0.0)) for c in ("viga_desnivel_inicio", "viga_desnivel_fim")):
+        campo = "viga_desnivel_inicio" if not _finito(getattr(e, "viga_desnivel_inicio", 0.0)) else "viga_desnivel_fim"
+        p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: os desníveis da viga devem ser números."))
+    elif (e.tipo == "Espinha de peixe" and (getattr(e, "viga_desnivel_inicio", 0.0) or getattr(e, "viga_desnivel_fim", 0.0))
+          and (escadas.com_espelho(e) or min(escadas.desniveis_da_viga(e)) < -1e-9)):
+        # K.10m (revisão; D-274): na espinha a viga leva os degraus. Sem espelho, o desnível para baixo alonga a
+        # ligação (trapézio); para cima a viga entraria nas placas. Com espelho (maciços) os degraus ficariam soltos
+        p.append(Problema(ERRO, f"{base}.viga_desnivel_inicio", f"{nome}: na espinha de peixe o desnível da viga só "
+                                                                 "vale para baixo e com degraus sem espelho (a ligação "
+                                                                 "acompanha a viga)."))
+    elif getattr(e, "patamar_altura", None) is not None and not (
+            _positivo(e.patamar_altura) and _positivo(getattr(e, "patamar_comprimento", 0.0))
+            and _positivo(getattr(e, "patamar_espessura", 0.0))):
+        p.append(Problema(ERRO, f"{base}.patamar_altura", f"{nome}: altura, comprimento e espessura do patamar devem ser "
+                                                           "números positivos."))
+    elif getattr(e, "ajuste_piso", "Último") not in escadas.AJUSTES_PISO:
+        p.append(Problema(ERRO, f"{base}.ajuste_piso", f"{nome}: o piso de ajuste deve ser o primeiro ou o último."))
+    elif not (_finito(getattr(e, "posicao_degraus", 0.0)) and getattr(e, "posicao_degraus", 0.0) >= 0):
+        p.append(Problema(ERRO, f"{base}.posicao_degraus", f"{nome}: a posição dos degraus em relação à viga deve ser "
+                                                            "um número de 0 para cima."))
     elif not all(_finito(getattr(e, c, 0.0)) and getattr(e, c, 0.0) >= 0
                  for c in ("camada_degraus", "camada_pe", "camada_topo")):
         p.append(Problema(ERRO, f"{base}.camada_degraus", f"{nome}: as camadas devem ser números de 0 para cima."))
@@ -1580,15 +2539,49 @@ def validar_escada(e: Escada, base: str) -> list:
         n = escadas.numero_de_espelhos(e)
         subida = escadas.subida_acabada(e)
         if n < 1 or abs(n * e.espelho - subida) > escadas.TOL_DESNIVEL:
-            p.append(Problema(ERRO, f"{base}.espelho", f"{nome}: espelhos de {e.espelho * 100:g} cm não fecham o desnível "
-                                                        f"acabado de {subida:.3f} m ({subida / e.espelho:.2f} espelhos)."))
+            def v(x, casas):
+                return f"{x:.{casas}f}".replace(".", ",")
+            p.append(Problema(ERRO, f"{base}.espelho", f"{nome}: espelhos de {v(e.espelho * 100, 1)} cm não fecham o "
+                                                        f"desnível acabado de {v(subida, 3)} m "
+                                                        f"({v(subida / e.espelho, 2)} espelhos)."))
+        elif getattr(e, "patamar_altura", None) is not None and (
+                abs(round(e.patamar_altura / e.espelho) * e.espelho - e.patamar_altura) > escadas.TOL_DESNIVEL
+                or escadas.indice_do_patamar(e) is None):
+            def v2(x):
+                return f"{x:.3f}".replace(".", ",")
+            p.append(Problema(ERRO, f"{base}.patamar_altura", f"{nome}: o patamar a {v2(e.patamar_altura)} m não fica no "
+                                                               f"topo de um degrau do lance (múltiplo do espelho, de "
+                                                               f"{v2(e.espelho)} a {v2((n - 1) * e.espelho)} m)."))
+        elif escadas.indice_do_patamar(e) is not None and e.patamar_comprimento < float(e.piso) - 1e-9:
+            # revisão do K.10n: patamar mais curto que o piso não é patamar (e a laje sob ele afinaria)
+            p.append(Problema(ERRO, f"{base}.patamar_comprimento", f"{nome}: o patamar precisa ser pelo menos do "
+                                                                    "tamanho do piso."))
+        elif (escadas.indice_do_patamar(e) is not None
+              and escadas.comprimento(e) - e.patamar_comprimento < (n - 2) * 0.05):
+            p.append(Problema(ERRO, f"{base}.patamar_comprimento", f"{nome}: a linha de subida não comporta o patamar e "
+                                                                    f"os {n - 2} pisos."))
         elif n >= 2 and min(escadas.espelhos_de_concreto(e)) <= 1e-6:
             p.append(Problema(ERRO, f"{base}.camada_degraus", f"{nome}: com essas camadas o primeiro ou o último espelho "
                                                                "de concreto fica sem altura."))
-        elif not p and _positivo(e.piso) and n > 1 and abs(escadas.comprimento(e) - (n - 1) * e.piso) > escadas.TOL_PISO:
-            p.append(Problema(AVISO, f"{base}.pontos", f"{nome}: linha de subida de {escadas.comprimento(e):.3f} m, "
-                                                        f"diferente de {n - 1} pisos de {e.piso * 100:g} cm "
-                                                        f"({(n - 1) * e.piso:.3f} m)."))
+        elif (not p and _positivo(e.piso) and n > 2 and abs(escadas.comprimento(e) - (n - 1) * e.piso) > escadas.TOL_PISO
+              and escadas.ajuste_do_piso(e) is None):
+            # K.10l: a sobra vai para o piso de ajuste; só avisa quando a linha não comporta os n − 2 pisos normais
+            def vv(x, casas):
+                return f"{x:.{casas}f}".replace(".", ",")
+            p.append(Problema(AVISO, f"{base}.pontos", f"{nome}: linha de subida de {vv(escadas.comprimento(e), 3)} m não "
+                                                        f"comporta {n - 2} pisos de {vv(e.piso * 100, 1)} cm e o de "
+                                                        "ajuste; os pisos ficam divididos igualmente."))
+    if (not any(x.severidade == ERRO for x in p) and e.tipo == "Balanço" and _positivo(e.espelho)
+            and _positivo(e.piso) and escadas.altura_minima_da_viga(e) > float(e.viga_h) + 1e-9):
+        def cm(v):
+            return f"{v * 100:.1f}".replace(".", ",")
+        p.append(Problema(AVISO, f"{base}.viga_h", f"{nome}: a viga de h = {cm(float(e.viga_h))} cm não comporta os "
+                                                    f"degraus; altura aumentada para {cm(escadas.altura_da_viga(e))} cm."))
+    if (not any(x.severidade == ERRO for x in p) and e.tipo == "Balanço"
+            and max(escadas.desniveis_da_viga(e)) > float(getattr(e, "posicao_degraus", 0.0) or 0.0) + 1e-9):
+        # D-274: o desnível para baixo maior que a posição dos degraus põe o topo da viga abaixo do topo deles
+        p.append(Problema(AVISO, f"{base}.viga_desnivel_inicio", f"{nome}: com o desnível, o topo da viga fica abaixo "
+                                                                  "do topo dos degraus em parte do lance."))
     if not any(x.severidade == ERRO for x in p) and _positivo(e.espelho) and _positivo(e.piso):
         blondel = 2 * e.espelho + e.piso
         if not BLONDEL_MIN - 1e-6 <= blondel <= BLONDEL_MAX + 1e-6:

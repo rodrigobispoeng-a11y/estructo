@@ -106,16 +106,16 @@ def test_criar_folha_vai_para_desenhos_e_lista(janela, monkeypatch):
 
     def exec_falso(self):
         assert self.planta.currentData() == tipo.id      # a planta escolhida na árvore
-        assert self.titulo.text() == "Formas — Tipo"
+        assert self.titulo.text() == "Planta de fôrmas"    # P.7o: título do escritório; o pavimento vai no carimbo
         self.formato.setCurrentText("A0")
         return 1
     monkeypatch.setattr(DialogoCriarFolha, "exec", exec_falso)
     janela.selecionar_na_arvore(("grupo", e.id, tipo.id, "desenhos"))
     janela.registro.executar("documentacao.criar_folha")
     folha = janela.projeto.edificios[0].folhas[0]
-    assert (folha.titulo, folha.formato, folha.status, folha.pavimento_id) == ("Formas — Tipo", "A0", EM_EDICAO, tipo.id)
+    assert (folha.titulo, folha.formato, folha.status, folha.pavimento_id) == ("Planta de fôrmas", "A0", EM_EDICAO, tipo.id)
     pasta = _desenhos(janela, tipo.id)
-    assert [pasta.child(i).text() for i in range(pasta.rowCount())] == ["Formas — Tipo"]
+    assert [pasta.child(i).text() for i in range(pasta.rowCount())] == ["Planta de fôrmas"]
     rotulos = [janela.nos["Edifícios"].child(0).child(i).text()
                for i in range(janela.nos["Edifícios"].child(0).rowCount())]
     assert "Lista de emissão (1)" in rotulos
@@ -192,3 +192,18 @@ def test_folha_emitida_nao_volta_a_mao(qtbot):
     j.trocar_status("Aguardando emissão")
     assert [f.status for f in j.folhas] == ["Emitida", "Aguardando emissão"]
     assert "1 folha(s) já emitida(s) mantida(s)" in j.resumo.text()
+
+
+def test_abrir_folha_na_lista_de_emissao(qtbot):
+    """Pedido de 23/11/2026: botão «Abrir folha» na lista (uma folha escolhida); fecha a lista e marca a folha."""
+    p = _projeto([Folha("A"), Folha("B")])
+    j = JanelaListaEmissao(p, p.edificios[0])
+    qtbot.addWidget(j)
+    assert not j.botao_abrir.isEnabled()
+    j.tabela.selectAll()
+    assert not j.botao_abrir.isEnabled()            # duas escolhidas: não abre
+    j.tabela.clearSelection()
+    j.tabela.selectRow(1)
+    assert j.botao_abrir.isEnabled()
+    j.botao_abrir.click()
+    assert j.folha_para_abrir == j._visiveis[1].id and j.result() == j.DialogCode.Accepted

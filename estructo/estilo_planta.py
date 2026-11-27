@@ -26,8 +26,8 @@ def _cor_valida(cor) -> bool:
 @dataclass
 class EstiloPlanta:
     # eixos de locação (J.3i): os valores iniciais são os do desenho até 10/11/2026
-    eixo_texto_mm: float = 3.0           # altura das maiúsculas do nome dentro da bolha
-    eixo_raio_bolha_mm: float = 4.0
+    eixo_texto_mm: float = 3.2           # altura das maiúsculas do nome na bolha (21/11/2026 23h27: a do título)
+    eixo_raio_bolha_mm: float = 8.0      # 21/11/2026 23h07: círculo de 80 cm em 1:50 (Eng. Rodrigo)
     eixo_tipo_linha: str = "Traço-ponto"
     eixo_espessura_mm: float = 0.18      # espessura impressa da linha do eixo
     eixo_cor: str = ""                   # "#RRGGBB"; vazio = cor do tema da vista
@@ -42,7 +42,7 @@ class EstiloPlanta:
     cota_espessura_mm: float = 0.18      # espessura impressa das linhas
     cota_simbolo: str = "Tick arquitetônico"   # cotas.SIMBOLOS_COTA
     cota_simbolo_mm: float = 1.5
-    cota_afastamento_texto_mm: float = 0.8     # do texto à linha de cota
+    cota_afastamento_texto_mm: float = 1.0     # do texto à linha de cota (1 mm: Eng. Rodrigo, 23/11/2026; antes 0,8)
     cota_extensao_mm: float = 1.5              # a linha de chamada passa da linha de cota
     cota_afastamento_origem_mm: float = 1.0    # folga entre o ponto medido e a linha de chamada
     cota_unidade: str = "cm"                   # cotas.UNIDADES_COTA

@@ -57,7 +57,8 @@ def test_arvore_no_modelo_do_tqs(janela):
     assert [p.text() for p in janela.pavimentos_do_edificio(torre)] == ["Tipo (×8)", "Térreo"]
     # a planta de formas é o próprio pavimento; demais pastas pedidas em 07/11/2026, como no TQS
     assert _filhos(_tipo(janela)) == ["Vigas", "Lajes", "Escadas", "Elementos especiais", "Reservatórios", "Volumetria",
-                                      "Plantas", "Listagens", "Desenhos", "Dados", "Critérios"]
+                                      "Plantas", "Referências externas", "Listagens", "Desenhos", "Dados",
+                                      "Critérios"]
 
 
 def test_pastas_novas_do_pavimento_trocam_etapa_e_abrem_janelas(janela, monkeypatch):
@@ -153,14 +154,15 @@ def test_duplo_clique_abre_o_modelador_numa_aba(janela, qtbot):
 
 
 def test_botao_abre_editor_grafico_e_reusa_a_aba(janela):
+    """Pedido de 23/11/2026: a pasta Vigas abre o editor de armaduras no detalhe dela; sem detalhe, não abre a aba
+    «em construção» (antes abria) e a barra diz como gerar (ver test_editor_pasta_23_11)."""
     _selecionar(janela, _tipo(janela).child(0))   # Vigas
     assert janela.vista_principal.botao_abrir.text() == "Abrir no editor"
     janela.vista_principal.botao_abrir.click()
     janela.abas_centrais.setCurrentIndex(0)
     janela.vista_principal.botao_abrir.click()
-    assert janela.abas_centrais.count() == 2                 # mesma aba, não duplica
-    assert janela.etapa_atual == 6
-    assert janela.abas_centrais.tabText(1) == "Vigas • Torre › Tipo (×8)"
+    assert janela.abas_centrais.count() == 1
+    assert "Detalhar elementos" in janela.statusBar().currentMessage()
 
 
 def test_fechar_editor_volta_ao_inicio_e_inicio_nao_fecha(janela):
@@ -176,6 +178,7 @@ def test_perfil_de_area_inicio_e_editor(janela):
     assert janela.estado_navegacao.text() == "Obra: Obra A   Item: Estrutura 3D"
     _selecionar(janela, _tipo(janela).child(1))
     assert janela.estado_navegacao.text() == "Edifício: Torre   Pavimento: Tipo (×8)   Item: Lajes"
+    _selecionar(janela, _tipo(janela))            # 23/11/2026: a pasta Lajes sem detalhe não abre aba; o modelador
     janela.vista_principal.botao_abrir.click()
     assert janela.painel_propriedades.isVisible() and not janela.painel_itens.isVisible()
     janela.abas_centrais.setCurrentIndex(0)

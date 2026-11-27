@@ -35,9 +35,10 @@ recusa).
 Antes de comparar qualquer número, o manifesto registra o que torna o TQS e o Estructo
 comparáveis:
 
-1. **Versão e revisão do TQS.** A V22 plena é a baseline principal; a V23 estudante só serve de
-   conferência (decisão de 05/11/2026). Cada versão é uma família de baseline: versão nova cria
-   família nova, comparada com a anterior, e não substitui a antiga.
+1. **Versão e revisão do TQS.** A V26.8.42 é a referência oficial de paridade (decisão do Eng. Rodrigo em
+   13/11/2026, no lugar da V22 plena, baseline principal desde 05/11/2026); a V23 estudante só serve de conferência.
+   Cada versão é uma família de baseline: versão nova cria família nova, comparada com a anterior, e não substitui a
+   antiga.
 2. **Modelo IV ou VI** e os módulos usados (pórtico, grelha, lajes, vigas, pilares, fundações).
 3. **Perfil normativo.** Dimensionamento, detalhamento, estabilidade e documentação (VAL-04 a VAL-07)
    só se comparam no perfil NBR 6118:2014 do Estructo, porque é a edição que o TQS implementa

@@ -27,19 +27,97 @@ class Estaca:
     id: str
     x: float                                  # m, cabeça
     y: float
-    diametro: float                           # m (seção circular; seção poligonal entra no Q.5d2)
+    diametro: float                           # m; seção poligonal: diâmetro do círculo de mesma área (Q.5d2)
     inclinacao: float = 0.0                   # graus em relação à vertical (α)
     azimute: float = 0.0                      # graus em planta a partir de +x (β), só com α ≠ 0
     comprimento: float | None = None          # m, para a rigidez axial (D-207)
     modulo: float | None = None               # kN/m² do fuste, para a rigidez axial (D-207)
     rigidez_axial: float | None = None        # kN/m, se informada vence EA/L
     rigidez_transversal: float = 0.0          # kN/m, mola horizontal na cabeça (0 = não resiste, Schiel clássico)
+    # Q.3b2: cabeça engastada no bloco. Rigidez da cabeça em cada direção t normal ao eixo, com a rotação em torno de
+    # s = t × d (giro que desloca para −t o eixo abaixo da cabeça):
+    # [H; M] = [kt, k_acop; k_acop, k_rot]·[δt; φs]. Zero = cabeça rotulada.
+    rigidez_rotacao: float = 0.0              # kN·m/rad
+    rigidez_acoplada: float = 0.0             # kN/rad (= kN·m/m); estaca em meio elástico: negativa (`cabeca_winkler`)
     adm_compressao: float | None = None       # kN, carga admissível (NBR 6122)
     adm_tracao: float | None = None           # kN; None = a estaca não tem admissível à tração informada
+    # Q.5d2: seção poligonal convexa (m, em planta, em torno do eixo da cabeça); None = circular de `diametro`.
+    # Use `estaca_poligonal`, que preenche `diametro` com o equivalente de mesma área.
+    secao: tuple[tuple[float, float], ...] | None = None
+
+    def __post_init__(self):
+        if self.secao is None:
+            return
+        secao = tuple((float(a), float(b)) for a, b in self.secao)
+        object.__setattr__(self, "secao", secao)
+        if len(secao) < 3 or any(math.dist(secao[k], secao[(k + 1) % len(secao)]) < 1e-9 for k in range(len(secao))) \
+                or _area_poligono(secao) <= 1e-12:
+            raise ValueError(f"estaca {self.id}: seção poligonal precisa de 3 ou mais vértices e área positiva")
+        if not _convexo_com_origem(self.secao):
+            raise ValueError(f"estaca {self.id}: seção poligonal deve ser convexa e conter o eixo da estaca")
+        # o diâmetro da poligonal é sempre o equivalente de mesma área (D-251)
+        object.__setattr__(self, "diametro", math.sqrt(4.0 * _area_poligono(secao) / math.pi))
 
     @property
     def area(self) -> float:
+        if self.secao is not None:
+            return _area_poligono(self.secao)
         return math.pi * self.diametro ** 2 / 4.0
+
+    # Medidas da seção em planta (Q.5d2). Na circular, todas saem de D/2; na poligonal, da geometria (D-251).
+    def alcance(self, u) -> float:
+        """Distância do eixo até a borda da seção andando na direção unitária u (2D)."""
+        if self.secao is None:
+            return self.diametro / 2
+        n = len(self.secao)
+        melhor = math.inf
+        for k in range(n):
+            (ax, ay), (bx, by) = self.secao[k], self.secao[(k + 1) % n]
+            ex, ey = bx - ax, by - ay
+            den = u[0] * ey - u[1] * ex
+            if abs(den) < 1e-12:
+                continue
+            t = (ax * ey - ay * ex) / den
+            sl = (ax * u[1] - ay * u[0]) / den
+            if t > -1e-12 and -1e-12 <= sl <= 1 + 1e-12:
+                melhor = min(melhor, t)
+        return melhor
+
+    def extensao(self, u) -> float:
+        """Maior projeção da seção sobre a direção unitária u, a partir do eixo (função suporte)."""
+        if self.secao is None:
+            return self.diametro / 2
+        return max(x * u[0] + y * u[1] for x, y in self.secao)
+
+    def largura(self, u) -> float:
+        """Largura da seção medida na direção unitária u."""
+        return self.extensao(u) + self.extensao((-u[0], -u[1]))
+
+    @property
+    def largura_minima(self) -> float:
+        """Menor largura da seção (no polígono convexo, perpendicular a um dos lados): o lado da estaca quadrada."""
+        if self.secao is None:
+            return self.diametro
+        n, larg = len(self.secao), math.inf
+        for k in range(n):
+            (ax, ay), (bx, by) = self.secao[k], self.secao[(k + 1) % n]
+            c = math.hypot(bx - ax, by - ay)
+            larg = min(larg, self.largura((-(by - ay) / c, (bx - ax) / c)))
+        return larg
+
+    @property
+    def raio_circunscrito(self) -> float:
+        if self.secao is None:
+            return self.diametro / 2
+        return max(math.hypot(x, y) for x, y in self.secao)
+
+    def contorno_secao(self, n: int = 16) -> list[tuple[float, float]]:
+        """Contorno da seção em coordenadas do bloco (circular: n pontos)."""
+        if self.secao is not None:
+            return [(self.x + x, self.y + y) for x, y in self.secao]
+        r = self.diametro / 2
+        return [(self.x + r * math.cos(2 * math.pi * k / n), self.y + r * math.sin(2 * math.pi * k / n))
+                for k in range(n)]
 
     def eixo(self) -> tuple[float, float, float]:
         """Vetor unitário da cabeça para o solo (ver o cabeçalho)."""
@@ -53,6 +131,18 @@ class Estaca:
         if self.modulo is not None and self.comprimento:
             return self.modulo * self.area / self.comprimento
         return None
+
+
+def cabeca_winkler(EI: float, kh: float) -> tuple[float, float, float]:
+    """Rigidez da cabeça (kt, k_acop, k_rot) de estaca longa em meio de Winkler (viga semi-infinita sobre base elástica;
+    Hetényi, *Beams on Elastic Foundation*, 1946; Velloso & Lopes, v. 2). β = (kh/(4·EI))^¼, kh em kN/m² (módulo de
+    reação × largura). Flexibilidade da extremidade na convenção do contrato (δt, φs):
+    [[2β/kh, 2β²/kh], [2β²/kh, 4β³/kh]]; a inversa dá kt = kh/β, k_acop = −kh/(2β²), k_rot = kh/(2β³).
+    Com a cabeça impedida de girar, δ = H/kt = β·H/kh (metade do deslocamento da cabeça livre, 2β·H/kh)."""
+    if EI <= 0 or kh <= 0:
+        raise ValueError("EI e kh devem ser positivos")
+    b = (kh / (4.0 * EI)) ** 0.25
+    return kh / b, -kh / (2.0 * b * b), kh / (2.0 * b ** 3)
 
 
 @dataclass(frozen=True)
@@ -72,6 +162,34 @@ class PilarNoBloco:
 def retangulo(bx: float, by: float) -> tuple[tuple[float, float], ...]:
     """Seção retangular bx × by centrada na origem."""
     return ((-bx / 2, -by / 2), (bx / 2, -by / 2), (bx / 2, by / 2), (-bx / 2, by / 2))
+
+
+def estaca_poligonal(id: str, x: float, y: float, secao, **kw) -> Estaca:
+    """Estaca de seção poligonal (Q.5d2): `diametro` = diâmetro do círculo de mesma área, √(4A/π) (D-251)."""
+    return Estaca(id, x, y, 0.0, secao=tuple(secao), **kw)
+
+
+def _area_poligono(p) -> float:
+    return abs(sum(p[k][0] * p[(k + 1) % len(p)][1] - p[(k + 1) % len(p)][0] * p[k][1] for k in range(len(p)))) / 2
+
+
+def _convexo_com_origem(p) -> bool:
+    """Convexo (todas as viradas do mesmo lado) e com a origem dentro ou na borda."""
+    n = len(p)
+    giros = [(p[(k + 1) % n][0] - p[k][0]) * (p[(k + 2) % n][1] - p[(k + 1) % n][1])
+             - (p[(k + 1) % n][1] - p[k][1]) * (p[(k + 2) % n][0] - p[(k + 1) % n][0]) for k in range(n)]
+    if not (all(g >= -1e-12 for g in giros) or all(g <= 1e-12 for g in giros)):
+        return False
+    # uma volta só: a soma dos ângulos de virada é ±2π (o pentagrama tem viradas do mesmo sinal e dá ±4π)
+    volta = 0.0
+    for k in range(n):
+        a1 = math.atan2(p[(k + 1) % n][1] - p[k][1], p[(k + 1) % n][0] - p[k][0])
+        a2 = math.atan2(p[(k + 2) % n][1] - p[(k + 1) % n][1], p[(k + 2) % n][0] - p[(k + 1) % n][0])
+        volta += (a2 - a1 + math.pi) % (2 * math.pi) - math.pi
+    if abs(abs(volta) - 2 * math.pi) > 1e-6:
+        return False
+    lados = [p[k][0] * p[(k + 1) % n][1] - p[(k + 1) % n][0] * p[k][1] for k in range(n)]
+    return all(v >= -1e-12 for v in lados) or all(v <= 1e-12 for v in lados)
 
 
 @dataclass(frozen=True)
@@ -155,3 +273,21 @@ class Carregamento:
     esforcos: dict = field(default_factory=dict)   # id do pilar -> Esforcos
     com_peso_proprio: bool = True
     fator_peso_proprio: float = 1.0                 # γ do peso próprio nesta combinação
+
+
+# ------------------------------------------------------------------------------------- serialização (P.7, editor)
+def bloco_para_dict(b: Bloco) -> dict:
+    """Dados do bloco para gravar no documento de desenho (`aplicacao["dados"]`), só tipos JSON; `nome` é o id."""
+    from dataclasses import asdict
+    d = asdict(b)
+    d["nome"] = b.id
+    return d
+
+
+def bloco_de_dict(d: dict) -> Bloco:
+    """Inverso de `bloco_para_dict` (listas voltam a tuplas; `nome` é ignorado, o id vale)."""
+    pts = lambda v: tuple((float(a), float(c)) for a, c in v)
+    est = tuple(Estaca(**{**e, "secao": pts(e["secao"]) if e.get("secao") else None}) for e in d["estacas"])
+    pil = tuple(PilarNoBloco(p["id"], p["x"], p["y"], pts(p["poligono"]), p.get("rotacao", 0.0)) for p in d["pilares"])
+    resto = {k: v for k, v in d.items() if k not in ("id", "contorno", "altura", "estacas", "pilares", "nome")}
+    return Bloco(d["id"], pts(d["contorno"]), d["altura"], est, pil, **resto)

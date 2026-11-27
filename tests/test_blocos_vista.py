@@ -13,6 +13,16 @@ from estructo.fundacoes.blocos.contrato import Bloco, Carregamento, Esforcos, Es
 from estructo.fundacoes.blocos.reacoes import nokkentved
 
 
+@pytest.fixture(autouse=True)
+def _tela_em_kn():
+    """Os oráculos destes testes estão em kN: a tela no perfil SI (item 11 da revisão de otimização, 27/11/2026, a tela
+    segue a unidade do projeto; o perfil TQS, em tf, tem teste próprio em test_otimizacao_item11_unidades.py)."""
+    from estructo import unidades as un
+    un.definir_apresentacao(un.PERFIS["SI"])
+    yield
+    un.definir_apresentacao()
+
+
 def bloco():
     a = 0.75
     est = tuple(Estaca(f"E{i}", x, y, 0.4, adm_compressao=900.0)
@@ -84,3 +94,123 @@ def test_tela_mostra_nos_e_ancoragem():
     n = sum(1 for x in v.verificacao.nos if x.sigma is not None) + len(v.verificacao.ancoragens)
     assert v.tab_nos.rowCount() == n and n > 0
     assert {v.tab_nos.item(k, 5).text() for k in range(n)} <= {"OK", "NÃO ATENDE"}
+
+
+@pytest.mark.parametrize("rotulo", ["R3 — grelha sobre molas", "R4 — placa sobre molas"])
+def test_r3_sem_rigidez_das_estacas_mostra_o_motivo(rotulo):
+    """R3 (Q.3c) exige a rigidez axial das estacas (D-207). Sem ela, a tela não cai e não fica com as reações do método
+    anterior: limpa a vista e mostra o motivo; com o critério já em R3, o visualizador abre do mesmo jeito."""
+    pytest.importorskip("PySide6")
+    from dataclasses import replace
+
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from estructo.fundacoes.blocos.criterios import parametros
+    from estructo_ui.blocos.visualizador import METODOS, VisualizadorBloco
+    b = bloco()
+    casos = [cg.CasoCarga("G", cg.PERMANENTE, {"P1": Esforcos(N=1200)})]
+    combs, _ = cg.gerar(casos, finalidades=(cg.ELU,), com_peso_proprio=False)
+    v = VisualizadorBloco(b, combs)
+    assert v.envoltoria is not None
+    v.metodo.setCurrentIndex(next(k for k, (r, _) in enumerate(METODOS) if r == rotulo))
+    app.processEvents()
+    assert v.envoltoria is None and v.tab_reacoes.rowCount() == 0
+    assert "rigidez axial" in v.lista_avisos.item(0).text()
+    v2 = VisualizadorBloco(b, combs, criterios=replace(parametros(), metodo_reacoes="Grelha sobre molas (R3)",
+                                                         estacas_sem_tracao=True))
+    assert METODOS[v2.metodo.currentIndex()][0] == "R3 — estacas só à compressão" and v2.envoltoria is None
+
+
+def test_aba_de_comparacao_de_metodos():
+    """Q.8b2: a aba mostra o que o domínio dá (`comparacao.quadro` e `armadura_inferior`), sem cálculo próprio. No
+    exemplo as estacas não têm rigidez: R3 e R4 ficam com "—" e o motivo; R1 e R2 iguais ao quadro."""
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from estructo.fundacoes.blocos import comparacao as cmp
+    from estructo_ui.blocos.visualizador import _fmt, exemplo, linhas_quadro
+    v = exemplo()
+    app.processEvents()
+    c = v.combinacao_atual()
+    q = cmp.quadro(v.bloco, c.carregamento)
+    assert v.quadro == q
+    t = v.tab_cmp_reacoes
+    assert t.rowCount() == len(v.bloco.estacas) + 2
+    for k in range(len(v.bloco.estacas)):
+        assert t.item(k, 1).text() == _fmt(q.colunas["R1"][k]) and t.item(k, 2).text() == _fmt(q.colunas["R2"][k])
+        assert t.item(k, 3).text() == "—" and t.item(k, 5).text() == "—"
+    assert [tuple(t.item(k, j).text() for j in range(7)) for k in range(t.rowCount())] == linhas_quadro(q)
+    assert "R3:" in v.notas_cmp.text() and "rigidez" in v.notas_cmp.text()
+    a = v.tab_cmp_as
+    assert a.rowCount() == 2 and a.item(0, 0).text().startswith("B3") and a.item(1, 0).text() == "B2 — CEB-70"
+    b3, b2 = v.armaduras
+    assert a.item(0, 1).text() == _fmt(b3.as_x, 2) and a.item(1, 2).text() == _fmt(b2.as_y, 2)
+    assert b3.as_x > 0 and b2.as_x > 0
+    assert v.abas.tabText(v.abas.indexOf(v.aba_cmp)) == "Comparação de métodos"
+
+
+def test_linhas_do_quadro_com_convergencia():
+    """Formatação: colunas R3 e R4 com malha h/8, extrapolada, convergência e diferença contra o R2."""
+    from estructo.fundacoes.blocos import comparacao as cmp
+    from estructo_ui.blocos.visualizador import linhas_quadro
+    conv = cmp.Convergencia("R3", (0.5, 0.25, 0.125), ((1.0,), (1.0,), (101.0,)), (102.5,), 1.0, 0.012, False)
+    q = cmp.Quadro("C", ("E1",), {"R1": None, "R2": (100.0,), "R3": (101.0,), "R4": None}, {"R1": "x", "R4": "y"},
+                   {"R3": conv}, True, {"R3": 0.01})
+    assert linhas_quadro(q) == [("E1", "—", "100,0", "101,0", "102,5", "—", "—"),
+                                ("Convergência h/4 → h/8", "", "", "1,20 % (não convergiu)", "", "—", ""),
+                                ("Diferença máx. contra o R2", "", "", "1,0 %", "", "—", "")]
+
+
+def test_comparacao_de_armaduras_na_base_da_trelica():
+    """Com peso próprio na combinação, o B2 da aba usa a mesma base do B3: só as cargas dos pilares e as reações do
+    método escolhido (revisão do Q.8b2)."""
+    pytest.importorskip("PySide6")
+    from dataclasses import replace
+
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from estructo.fundacoes.blocos import ceb70
+    from estructo_ui.blocos.visualizador import exemplo
+    v = exemplo()
+    app.processEvents()
+    c = v.combinacao_atual()
+    assert c.carregamento.com_peso_proprio
+    so_pilares = replace(c.carregamento, com_peso_proprio=False)
+    crit = v.criterios_atuais()
+    r = ceb70.calcular(v.bloco, so_pilares, reacoes=crit.reacoes()(v.bloco, so_pilares), d_linha=crit.d_linha(v.bloco))
+    _b3, b2 = v.armaduras
+    assert b2.as_x == pytest.approx(r.as_x) and b2.as_y == pytest.approx(r.as_y)
+    com_pp = ceb70.calcular(v.bloco, c.carregamento, d_linha=crit.d_linha(v.bloco))
+    assert abs(com_pp.as_x - r.as_x) > 1e-3          # o teste distingue as duas bases
+
+
+def test_cor_do_aproveitamento():
+    """Q.8b3: escala contínua verde (0) → âmbar (1,0), vermelho acima de 1,0, neutro sem admissível."""
+    assert vb.cor_aproveitamento(0.0) == pytest.approx(vb.APROV_BAIXO)
+    assert vb.cor_aproveitamento(1.0) == pytest.approx(vb.APROV_LIMITE)
+    meio = tuple((a + b) / 2 for a, b in zip(vb.APROV_BAIXO, vb.APROV_LIMITE))
+    assert vb.cor_aproveitamento(0.5) == pytest.approx(meio)
+    assert vb.cor_aproveitamento(1.0001) == vb.APROV_EXCEDE and vb.cor_aproveitamento(None) == vb.APROV_SEM
+    assert vb.cor_aproveitamento(-0.2) == pytest.approx(vb.APROV_BAIXO)
+
+
+def test_planta_pinta_o_aproveitamento_da_envoltoria():
+    """Q.8b3: a planta recebe o R/adm e a combinação crítica da envoltória de cada estaca (sem cálculo na tela) e pinta
+    pela escala; desligada a camada, volta ao neutro e o rótulo perde a taxa."""
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from estructo_ui.blocos.planta_bloco import _cor
+    from estructo_ui.blocos.visualizador import exemplo
+    v = exemplo()
+    app.processEvents()
+    p = v.planta
+    for e in v.envoltoria.estacas:
+        assert p.aproveitamento[e.id] == (e.taxa, e.comb_critica)
+        assert e.taxa is not None
+        assert p.cor_estaca(e.id) == _cor(vb.cor_aproveitamento(e.taxa), 170)
+        assert f"R/adm env. {e.taxa:.2f}".replace(".", ",") in p.texto_estaca(e.id) and e.comb_critica in p.texto_estaca(e.id)
+    p.grab()                                            # pinta sem erro, com a legenda
+    v.camadas["aproveitamento"].setChecked(False)
+    e1 = v.envoltoria.estacas[0].id
+    assert "R/adm" not in p.texto_estaca(e1) and p.cor_estaca(e1).alpha() == 120

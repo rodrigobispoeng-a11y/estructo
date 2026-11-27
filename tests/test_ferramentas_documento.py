@@ -150,6 +150,26 @@ def test_nomes_e_ferramenta_desconhecida():
     assert set(fd.FERRAMENTAS) == {"Linha", "Polilinha", "Retângulo", "Círculo", "Arco", "Texto", "Mover", "Copiar",
                                    "Rodar", "Espelhar", "Escalar",
                                    "Ferro reto", "Estribo", "Grampo", "Ferro genérico", "Faixa",   # P.3d3
-                                   "Tabela de ferros", "Resumo de aço"}                            # P.3g2
+                                   "Tabela de ferros", "Resumo de aço",                            # P.3g2
+                                   "Hachura", "Furo na viga",      # editor de armaduras, 22/11/2026
+                                   "Quebrar ferro", "Mover ponta", "Mover ponta com traspasse",   # pedidos de 24/11/2026
+                                   "Juntar ferros", "Agrupar ferros", "Verificar furo", "Editar furo",
+                                   "Dividir ferro", "Unir ferros", "Armadura lateral",   # 22-23/11/2026
+                                   "Adicionar corte", "Ler ferro", "Tag do ferro",   # 23/11/2026
+                                   "Faixa de estribos", "Editar faixa de estribos",
+                                   "Grampo manual", "Ferro em corte", "Barras em círculo", "Estribo circular",   # 22/11
+                                   # aba «Protensão» da viga protendida (W.7, 23/11/2026)
+                                   *("Protensão: " + n for n in ("Eixo", "Seção", "Cota", "Ancoragem", "Encontro",
+                                                                 "Mover eixo", "Mover seção", "Mover camada", "Curva",
+                                                                 "Apagar", "Elevação do cabo", "Trecho reto do cabo")),
+                                   # anotações do modelador no editor de armaduras (23/11/2026)
+                                   "Texto com chamada", "Tag", "Nota", "Título", "Nuvem de revisão",
+                                   "Nível em planta", "Nível em vista", "Inclinação", "Cota linear", "Cota alinhada",
+                                   "Cota angular", "Comprimento de arco", "Cota de raio", "Cota de diâmetro",
+                                   "Cota contínua", "Hachura por contorno", "Hachura retangular", "Eixo horizontal",
+                                   "Eixo vertical", "Eixo inclinado", "Elipse", "Polígono",
+                                   "Adicionar à faixa", "Duplicar ferro",  # 23/11/2026 12h35 e 12h58
+                                   # do modelador no editor e a cota da ponta do ferro de laje (24/11/2026, D-516)
+                                   "Estender", "Detalhe típico", "Cotar ponta do ferro"}
     with pytest.raises(KeyError):
-        fd.nova("Elipse")
+        fd.nova("Spline")

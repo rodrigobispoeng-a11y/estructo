@@ -1,5 +1,6 @@
 """Pedidos do Eng. Rodrigo de 11/11/2026 08h59: o brilho de pré-seleção não apaga o eixo das vigas por onde passa; a
 marca de nível da laje com o traço mais curto e o texto junto do círculo."""
+import pytest
 from PySide6.QtCore import QPointF
 from PySide6.QtWidgets import QGraphicsSimpleTextItem
 
@@ -37,7 +38,7 @@ def test_marca_de_nivel_curta_com_o_texto_junto_do_circulo(janela_planta):  # no
         texto = next(t for t in marca.childItems() if isinstance(t, QGraphicsSimpleTextItem))
         assert texto.pos().x() == TEXTO_NIVEL_X
         fim = texto.pos().x() + texto.boundingRect().width() + FOLGA_TRACO_NIVEL
-        assert marca.path().boundingRect().right() == fim < 68
+        assert marca.path().boundingRect().right() == pytest.approx(fim) and fim < 68   # soma em ponto flutuante
 
 
 def test_eixo_da_viga_continua_na_cena_depois_do_brilho(qtbot):

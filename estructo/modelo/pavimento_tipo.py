@@ -26,10 +26,12 @@ from estructo.modelo import comandos as cmd
 from estructo.modelo import elementos as el
 
 FIXOS = {"id", "nome", "revisao", "excecoes", "apoios", "vigas_contorno", "laje_id",
-         "nasce_pavimento_id", "morre_pavimento_id", "lances"}
+         "nasce_pavimento_id", "morre_pavimento_id", "lances",
+         # P.6c7d e K.10: os níveis vinculados valem em todas as ocorrências (o derivado é que varia, `niveis`)
+         "nivel_topo", "nivel_base", "nivel_inicio", "nivel_fim"}
 # o pilar atravessa várias plantas: posição, giro, inserção e apoio na base não variam por ocorrência
 # (mudá-los numa ocorrência seria outro pilar; registro no PROGRESSO do H.3)
-FIXOS_PILAR = {"x", "y", "angulo", "insercao", "nasce_em", "inclinado", "forma"}
+FIXOS_PILAR = {"x", "y", "angulo", "insercao", "nasce_em", "inclinado", "forma", "topo_dx", "topo_dy", "estiramento"}
 CAMPOS_DO_LANCE = ("b", "h")
 
 
@@ -79,6 +81,9 @@ def resolver(elemento: Any, pavimento_id: str, indice: int) -> Any:
             setattr(copia, nome, [_carga_linear(c) for c in valor])
         elif nome == "nervura" and isinstance(valor, dict):            # K.3d8a: idem, fôrma e vazios
             setattr(copia, nome, el.nervura_do_dicionario(valor))
+        elif nome == "etapas" and isinstance(valor, list):            # P.6c7b: idem, as etapas do muro
+            from estructo.modelo.muros import etapa_do_dicionario
+            setattr(copia, nome, [etapa_do_dicionario(copy.deepcopy(x)) for x in valor])
         else:
             setattr(copia, nome, copy.deepcopy(valor))
     return copia
@@ -87,7 +92,7 @@ def resolver(elemento: Any, pavimento_id: str, indice: int) -> Any:
 def _carga(c: Any) -> Any:
     """Dicionário da exceção vira CargaAplicada; com campo desconhecido fica como está (a validação acusa)."""
     if isinstance(c, dict) and set(c) <= {f.name for f in dataclasses.fields(el.CargaAplicada)}:
-        return el.CargaAplicada(**c)
+        return el.CargaAplicada(**el._carga_do_arquivo(c))      # trecho (D-467) e região (D-468) em tuplas
     return copy.deepcopy(c)
 
 
@@ -124,7 +129,9 @@ def listar_excecoes(edificio) -> list[Excecao]:
     saida = []
     todos = (*edificio.pilares, *(x for pv in edificio.pavimentos
                                   for x in (*pv.vigas, *pv.lajes, *pv.aberturas, *pv.bordos, *getattr(pv, "escadas", ()),
-                                                      *getattr(pv, "blocos", ()))))
+                                                      *getattr(pv, "blocos", ()), *getattr(pv, "muros", ()),
+                                                      *getattr(pv, "sapatas", ()), *getattr(pv, "vigas_alavanca", ()),
+                                                      *getattr(pv, "cortinas", ()), *getattr(pv, "sondagens", ()))))
     for x in todos:
         for k, valores in (x.excecoes.items() if isinstance(x.excecoes, dict) else ()):
             lida = ler_chave(k)
@@ -250,7 +257,8 @@ def validar_excecoes(edificio, base: str) -> list:
     grupos = [("pilares", None, edificio.pilares)]
     grupos += [(f"pavimentos[{k}].{nome}", pv, getattr(pv, nome))
                for k, pv in enumerate(edificio.pavimentos) for nome in ("vigas", "lajes", "aberturas", "bordos", "escadas",
-                                                                                    "blocos")
+                                                                                    "blocos", "muros", "sapatas",
+                                                                                    "vigas_alavanca", "cortinas", "sondagens")
                if hasattr(pv, nome)]
     for caminho_lista, pav_dono, lista in grupos:
         for j, x in enumerate(lista):
@@ -290,6 +298,21 @@ def validar_excecoes(edificio, base: str) -> list:
                 elif isinstance(r, el.BlocoEstacas):           # Q.2b: geometria do bloco da ocorrência
                     from estructo.modelo.blocos import validar_bloco
                     erros = validar_bloco(r, b)
+                elif isinstance(r, el.Sapata):                 # P.6i1: geometria da sapata da ocorrência
+                    from estructo.modelo.sapatas import validar_sapata
+                    erros = validar_sapata(r, b)
+                elif isinstance(r, el.VigaAlavanca):
+                    from estructo.modelo.sapatas import validar_viga_alavanca
+                    erros = validar_viga_alavanca(r, b)
+                elif type(r).__name__ == "Muro":               # P.6c1: seção do muro da ocorrência
+                    from estructo.modelo.muros import validar_muro
+                    erros = validar_muro(r, b)
+                elif type(r).__name__ == "Sondagem":           # P.17f
+                    from estructo.modelo.sondagens import validar_sondagem
+                    erros = validar_sondagem(r, b)
+                elif type(r).__name__ == "CortinaEstacas":     # P.6h1
+                    from estructo.modelo.cortinas import validar_cortina
+                    erros = validar_cortina(r, b)
                 else:
                     erros = el.validar_pilar(edificio, r, b)
                 p.extend(Problema(e.severidade, e.caminho, f"{pav.nome}, ocorrência {n}: {e.mensagem}")

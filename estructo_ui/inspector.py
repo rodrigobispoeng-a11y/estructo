@@ -6,6 +6,7 @@ calculados em texto não editável e botão Aplicar no rodapé (Conceito A, item
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -30,11 +31,24 @@ def figura_ajuda(nome: str) -> Path:
     return PASTA_AJUDA / f"{nome}.svg"
 
 
+def tamanho_figura(nome: str) -> tuple[int, int]:
+    """Largura e altura da ilustração, lidas do próprio SVG (K.9b6: antes toda figura saía em 360 × 170, e as mais altas
+    ficavam achatadas); sem as medidas no arquivo, 360 × 170."""
+    try:
+        cabeca = figura_ajuda(nome).read_text(encoding="utf-8")[:600]
+    except OSError:
+        return 360, 170
+    w = re.search(r'<svg[^>]*\swidth="(\d+)"', cabeca)
+    h = re.search(r'<svg[^>]*\sheight="(\d+)"', cabeca)
+    return (int(w.group(1)), int(h.group(1))) if w and h else (360, 170)
+
+
 def texto_ajuda(p) -> str:
     """Dica do ícone de ajuda: explicação curta e, se houver, a ilustração (pedido de 07/11/2026)."""
     linhas = f"<tr><td>{p.ajuda}</td></tr>"          # a tabela fixa a largura: a dica quebra em linhas
     if p.figura:
-        linhas += f"<tr><td><img src='{figura_ajuda(p.figura).as_posix()}' width='360' height='170'></td></tr>"
+        w, h = tamanho_figura(p.figura)
+        linhas += f"<tr><td><img src='{figura_ajuda(p.figura).as_posix()}' width='{w}' height='{h}'></td></tr>"
     texto = f"<table width='360'>{linhas}</table>"
     return f"<qt>{texto}</qt>"
 
@@ -148,10 +162,61 @@ class Inspector(QWidget):
         self.grupos: dict[str, GrupoRecolhivel] = {}
         self.descricao: DescricaoObjeto | None = None
         self.objetos: list[dict[str, Any]] = []
+        self.painel_externo: QWidget | None = None
+        self.rodape_externo: QWidget | None = None
         self.limpar()
 
     # --- API ---------------------------------------------------------------------------
+    def focar_grupos(self, grupos) -> None:
+        """Abre só os grupos dados (os outros recolhidos) e rola até o primeiro (comandos do modelador que levam a um
+        grupo de propriedades, como Pilares › Vínculos e molas)."""
+        primeiro = None
+        for nome, grupo in self.grupos.items():
+            grupo.botao.setChecked(nome in grupos)
+            if nome in grupos and primeiro is None:
+                primeiro = grupo
+        if primeiro is not None:
+            self.rolagem.ensureWidgetVisible(primeiro)
+
+    def mostrar_painel(self, titulo: str, painel: QWidget, rodape: QWidget | None = None) -> None:
+        """Um painel pronto de outra tela (as propriedades da folha, pedido de 14/11/2026), sem Aplicar/Cancelar;
+        `rodape` fica fixo embaixo, fora da rolagem (a marcação vermelha de atualizar). Painel e rodapé continuam do
+        dono: trocar a seleção devolve-os sem apagar (o rodapé volta a ser filho do painel)."""
+        self.descricao, self.objetos = None, []
+        self.campos, self.grupos = {}, {}
+        self.titulo.setText(titulo)
+        self.simbolo.clear()
+        self.dica.hide()
+        self.barra.campos = []
+        self.barra.hide()
+        if self.painel_externo is not painel:
+            self._soltar_painel()
+            self.rolagem.setWidget(painel)
+            self.painel_externo = painel
+            if rodape is not None:
+                visivel = not rodape.isHidden()
+                coluna = self.layout()
+                coluna.insertWidget(coluna.indexOf(self.barra), rodape)
+                rodape.setContentsMargins(6, 4, 6, 6)
+                rodape.setVisible(visivel)
+                self.rodape_externo = rodape
+        painel.show()
+
+    def _soltar_painel(self) -> None:
+        """Tira o painel externo da rolagem antes de trocar o conteúdo (a QScrollArea apagaria o widget)."""
+        if self.painel_externo is not None and self.rolagem.widget() is self.painel_externo:
+            painel = self.rolagem.takeWidget()
+            painel.hide()
+            painel.setParent(None)
+        if self.rodape_externo is not None:
+            visivel = not self.rodape_externo.isHidden()
+            self.layout().removeWidget(self.rodape_externo)
+            self.rodape_externo.setParent(self.painel_externo)
+            self.rodape_externo.setVisible(visivel)
+        self.painel_externo, self.rodape_externo = None, None
+
     def limpar(self, titulo: str = "Nada selecionado", dica: str | None = None) -> None:
+        self._soltar_painel()
         self.descricao, self.objetos = None, []
         self.campos, self.grupos = {}, {}
         self.titulo.setText(titulo)
@@ -163,6 +228,7 @@ class Inspector(QWidget):
         self.barra.hide()
 
     def mostrar(self, descricao: DescricaoObjeto, objetos: Sequence[dict[str, Any]], titulo: str) -> None:
+        self._soltar_painel()
         self.descricao, self.objetos = descricao, list(objetos)
         self.simbolo.setPixmap(icone(descricao.icone).pixmap(20, 20))
         self.titulo.setText(titulo if len(objetos) == 1 else f"{len(objetos)} × {descricao.tipo}")
@@ -201,6 +267,14 @@ class Inspector(QWidget):
         for chave in (fixos - travados) & set(self.campos):
             self.campos[chave].setEnabled(False)
             self.campos[chave].setToolTip("Não varia por ocorrência: edite em \"Todas (o tipo)\"")
+        # P.6c7d e K.10a: campos que o objeto bloqueia com o valor à vista (o derivado de um nível vinculado), com o motivo
+        bloqueados: dict[str, str] = {}
+        for o in self.objetos:
+            if hasattr(o, "bloqueados"):
+                bloqueados.update(o.bloqueados())
+        for chave in (set(bloqueados) - travados) & set(self.campos):
+            self.campos[chave].setEnabled(False)
+            self.campos[chave].setToolTip(bloqueados[chave])
         coluna.addStretch(1)
         self.rolagem.setWidget(conteudo)
         self.barra.show()
@@ -223,7 +297,10 @@ class Inspector(QWidget):
         for acao, nome_icone, dica in p.botoes:
             botao = QToolButton()
             botao.setObjectName(f"acao_{p.chave}_{acao}")
-            botao.setIcon(icone(nome_icone))
+            if nome_icone:
+                botao.setIcon(icone(nome_icone))
+            else:                                  # P.6c7b: sem ícone, o botão mostra a dica como texto ("Etapas…")
+                botao.setText(dica)
             botao.setToolTip(dica)
             botao.setAutoRaise(True)
             botao.clicked.connect(lambda *_, c=p.chave, a=acao: self.acaoCampo.emit(c, a))

@@ -8,7 +8,7 @@ condicionamento) ficam para o G04 (D-90).
 
 Achados, cada um ligado ao elemento físico de origem (primeira origem do objeto):
 - erro  K6-REFERENCIA          barra, vínculo, offset, carga ou diafragma apontando para objeto que não existe
-- erro  K6-NO-SOLTO            nó sem barra (o mestre de diafragma conta como ligado)
+- erro  K6-NO-SOLTO            nó sem barra nem casca (o mestre de diafragma conta como ligado)
 - erro  K6-BARRA-CURTA         trecho deformável (entre os offsets) de comprimento ≤ TOL; o elo rígido pode ser nulo
 - aviso K6-BARRA-SEM-LIGACAO   barra cujos dois nós não tocam outra barra, diafragma nem apoio
 - erro  K6-SEM-APOIO           grupo conexo sem nenhum vínculo (mecanismo de corpo rígido)
@@ -25,6 +25,10 @@ Achados, cada um ligado ao elemento físico de origem (primeira origem do objeto
 - erro  K6-DIAFRAGMA-DOIS-MESTRES   escravo em dois diafragmas
 - erro  K6-DIAFRAGMA-CORPOS    escravo de outro corpo (mestre unindo torres)
 - erro  K6-DIAFRAGMA-MESTRE    mestre que também é escravo, ou que tem barra ou vínculo (o mestre não tem rigidez)
+
+S.7b1: a casca (4 nós) liga os seus nós como as barras ligam os delas (conectividade, apoio, nó solto, sobrepostos,
+rótula: o nó com casca tem rigidez de rotação por ela); referência de casca a nó ou material inexistente é erro. A
+casca com apoio elástico nas duas direções (kh e kv > 0; S.7b2, base do muro no solo) apoia os seus nós.
 """
 from __future__ import annotations
 
@@ -93,6 +97,18 @@ class _Checagem:
             for no in (d.mestre, *d.escravos):
                 if no not in self.nos:
                     self.erro("K6-REFERENCIA", f"diafragma {d.id}: nó {no} não existe", d)
+        self.cascas = []
+        for c in self.s.cascas:
+            faltam = [no for no in c.nos if no not in self.nos]
+            for no in faltam:
+                self.erro("K6-REFERENCIA", f"casca {c.id}: nó {no} não existe", c)
+            if c.material_id not in self.materiais:
+                self.erro("K6-REFERENCIA", f"casca {c.id}: material {c.material_id!r} não existe", c)
+            if not faltam:
+                self.cascas.append(c)
+        # arestas que ligam nós: as barras válidas e os lados das cascas
+        self.arestas = [(b.no_i, b.no_j, b) for b in self.validas] + \
+            [(c.nos[k], c.nos[(k + 1) % 4], c) for c in self.cascas for k in range(4)]
         self.vinculos = [v for v in self.s.vinculos if v.no in self.nos]
         self.diafragmas = [d for d in self.s.diafragmas if all(n in self.nos for n in (d.mestre, *d.escravos))]
 
@@ -125,8 +141,8 @@ class _Checagem:
                     pai[n] = pai[pai[n]]
                     n = pai[n]
                 return n
-            for b in self.validas:
-                pai[raiz(b.no_i)] = raiz(b.no_j)
+            for a, b, _o in self.arestas:
+                pai[raiz(a)] = raiz(b)
             if com_diafragma:
                 for d in self.diafragmas:
                     for e in d.escravos:
@@ -134,15 +150,15 @@ class _Checagem:
             return raiz
 
         grau = defaultdict(int)
-        for b in self.validas:
-            grau[b.no_i] += 1
-            grau[b.no_j] += 1
+        for a, b, _o in self.arestas:
+            grau[a] += 1
+            grau[b] += 1
         ligados_dia = {n for d in self.diafragmas for n in (d.mestre, *d.escravos)}
-        apoiados = {v.no for v in self.vinculos}
+        apoiados = {v.no for v in self.vinculos} | {n for c in self.cascas if all(k > 0 for k in c.apoio_elastico) for n in c.nos}
         mestres = {d.mestre for d in self.diafragmas}
         for n in sorted(self.nos):
             if grau[n] == 0 and n not in mestres:
-                self.erro("K6-NO-SOLTO", f"nó {n} sem barra", self.nos[n])
+                self.erro("K6-NO-SOLTO", f"nó {n} sem barra nem casca", self.nos[n])
         for b in self.validas:
             soltos = [n for n in (b.no_i, b.no_j) if grau[n] == 1 and n not in ligados_dia and n not in apoiados]
             if len(soltos) == 2 or (b.no_i == b.no_j and soltos):
@@ -157,7 +173,7 @@ class _Checagem:
         com_apoio = {raiz(n) for n in apoiados}
         for r, membros in sorted(grupos.items(), key=lambda kv: min(kv[1])):
             if r not in com_apoio:
-                barras = [b for b in self.validas if raiz(b.no_i) == r]
+                barras = [o for a, _b, o in self.arestas if raiz(a) == r]
                 nomes = sorted({_elemento(b) for b in barras} - {""})
                 self.erro("K6-SEM-APOIO", f"grupo de {len(membros)} nó(s) sem caminho por barras até um apoio "
                           "(mecanismo): " + ", ".join(nomes[:8]) + ("…" if len(nomes) > 8 else ""),
@@ -171,7 +187,7 @@ class _Checagem:
 
     def sobrepostos(self) -> None:
         mestres = {d.mestre for d in self.diafragmas}
-        ligados = {frozenset((b.no_i, b.no_j)) for b in self.validas}
+        ligados = {frozenset((a, b)) for a, b, _o in self.arestas}
         celula = defaultdict(list)
         passo = max(TOL * 10, 1e-6)
         for n in self.nos.values():
@@ -208,12 +224,16 @@ class _Checagem:
         vinc = defaultdict(list)
         for v in self.vinculos:
             vinc[v.no].append(v)
+        com_casca = {n for c in self.cascas for n in c.nos}
         for n, lista in sorted(pontas.items()):
+            if n in com_casca:
+                continue                      # a casca dá rigidez de rotação ao nó
             no = self.nos[n]
             ativas = [k for k in ROTACOES if no.gl_ativos[k]]
             if not ativas:
                 continue
-            if any(m is not None or not all(lib[k] for k in ROTACOES) for lib, m in lista):
+            # a mola de rotação segura o nó; o trecho P1 (S.3f) não: é barra, e a liberação fica na ponta de fora dele
+            if any((m is not None and not m.comprimento) or not all(lib[k] for k in ROTACOES) for lib, m in lista):
                 continue
             presas = set()
             for v in vinc[n]:

@@ -75,3 +75,11 @@ def test_apagar_marcas_de_varias_lajes_desfaz_de_uma_vez(janela_planta):  # noqa
     assert all(lj.marcas_nivel is None for lj in lajes)
     janela._selecionar_do_3d(marcas)
     assert janela._ids_do_modelo() == []                      # Mover/Copiar não levam marcas
+
+
+def test_marca_de_nivel_com_1px_na_tela(qtbot):
+    """22/11/2026 (Eng. Rodrigo): o símbolo de cota de nível na planta com 1 px, cosmético (não engrossa com o zoom)."""
+    from tests.test_lancamento import janela_planta as _jp
+    janela, planta, ed, tipo = _jp.__wrapped__(qtbot)
+    marcas = [i for i in planta.cena.items() if i.data(1) == "marca_nivel"]
+    assert marcas and all(m.pen().isCosmetic() and m.pen().widthF() == 1.0 for m in marcas)

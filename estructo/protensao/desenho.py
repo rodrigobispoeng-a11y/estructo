@@ -1,0 +1,372 @@
+"""W.6 (fatia 1, 23/11/2026): documento da viga protendida. Sem Qt.
+
+O documento é o MESMO «armadura_viga» das vigas de concreto armado (`aplicacoes.viga_desenho.documento`): a passiva
+sai com as regras validadas em 18/11/2026 (pedido do Eng. Rodrigo, 23/11/2026). Abaixo dela, alinhada em x, a elevação
+dos cabos do VigaCalc (`protensao.cabos`: abertura nas pontas, placas, feixes, eixos a cada 100 cm com as ordenadas,
+cotas) e, à direita, o corte das ancoragens, como no app e na prancha 006 do escritório.
+
+Coordenadas: o documento da viga está em m reais da elevação (cm de papel × E/100, E = 50); o DXF dos cabos está em cm
+reais com x da face externa do primeiro apoio e y do fundo da viga. Basta passar a m (o importador da J.20b, sem levar
+o canto à origem) e transladar: x + s_início da viga, y para baixo do detalhe da passiva.
+"""
+from __future__ import annotations
+
+from estructo.aplicacoes import viga_desenho as vd
+from estructo.desenho import documento as dd
+from estructo.desenho import importar_dxf_detalhe as imp
+from estructo.desenho.fonte_romans import largura_do_texto
+from estructo.protensao import cabos
+
+# níveis da elevação dos cabos (camadas PROT-* do VigaCalc), depois dos da viga
+# os nomes decidem a camada do escritório (`saida_folha.categoria_do_nivel`): cabos e ancoragens em FERRO, eixos e cabo
+# médio em INDICACAO, contorno, cotas e textos em TEXTARM; a hachura clara da viga é a «Hachura do concreto» da seção
+NIVEIS_CABOS = {"PROT-GABARITO": (242, "Protensão: contorno da viga e dos apoios"),
+                "PROT-HACHURA": (vd.N_HACHURA_SECAO, "Hachura do concreto"),
+                "PROT-CABOS": (243, "Protensão: armadura ativa (cordoalhas)"),
+                "PROT-CABO-MEDIO": (244, "Protensão: indicação do cabo médio"),
+                "PROT-ANCORAGENS": (245, "Protensão: armadura ativa (ancoragens)"),
+                "PROT-EIXOS": (246, "Protensão: eixos e ordenadas"),
+                "PROT-COTAS": (247, "Protensão: cotas dos cabos"),
+                "PROT-TEXTOS": (248, "Protensão: textos dos cabos")}
+NIVEL_OUTROS = (249, "Protensão: outros")
+# as linhas dos eixos em traço longo-traço curto, o mesmo das faces dos apoios das vigas (Eng. Rodrigo, 23/11/2026,
+# 14h54 Cuiabá; antes traço-ponto); os balões e as ordenadas ficam contínuos
+NIVEL_LINHAS_EIXOS = (250, "Protensão: linhas dos eixos (traço longo-traço curto TQS)")
+FOLGA_ABAIXO = 1.5                    # m reais (3 cm de papel a 1:50) entre o detalhe da passiva e o dos cabos
+CHAVE_APLICACAO = "protensao"
+
+
+def _limites_y(objetos) -> tuple[float, float]:
+    ys = []
+    for o in objetos:
+        g = o.primitiva if o.primitiva is not None else o.anotacao
+        for p in (getattr(g, "pontos", None) or []):
+            ys.append(float(p[1]))
+        if o.ferro is not None:
+            ys += [float(p[1]) for p in o.ferro.pontos]
+    return (min(ys), max(ys)) if ys else (0.0, 0.0)
+
+
+def textos_pelo_canto(dxf) -> None:
+    """Os TEXT alinhados do VigaCalc (centro, direita, meio) passam a ser inseridos pelo canto de baixo à esquerda, com a
+    largura medida na Romans, a fonte de todos os textos do detalhe no Estructo (lição 42 do HANDOFF: medir na fonte
+    em que o texto sai). O importador da J.20b lê só o ponto de inserção."""
+    import math
+    for e in dxf.modelspace().query("TEXT"):
+        ha, va = int(e.dxf.get("halign", 0)), int(e.dxf.get("valign", 0))
+        if ha in (0, 3, 5) and va == 0 or not e.dxf.hasattr("align_point"):
+            continue
+        h = float(e.dxf.height)
+        w = largura_do_texto(e.plain_text(), h)
+        fx = {1: 0.5, 2: 1.0, 4: 0.5}.get(ha, 0.0)
+        fy = {0: 0.0, 1: 0.0, 2: 0.5, 3: 1.0}.get(va, 0.0)
+        if ha == 4:                                       # «middle»: centro da caixa nas duas direções
+            fy = 0.5
+        rot = math.radians(float(e.dxf.get("rotation", 0.0) or 0.0))
+        c, s = math.cos(rot), math.sin(rot)
+        ax, ay = e.dxf.align_point.x, e.dxf.align_point.y
+        dx, dy = -fx * w, -fy * h
+        e.dxf.insert = (ax + c * dx - s * dy, ay + s * dx + c * dy)
+        e.dxf.halign, e.dxf.valign = 0, 0
+
+
+FOLGA_TEXTO_MM = 1.0                  # mm de papel entre o texto e a linha de cota ou do eixo ao lado (23/11/2026)
+
+
+def afastar_textos(dxf, escala: int = vd.E) -> None:
+    """Textos das cotas e das ordenadas afastados das linhas (Eng. Rodrigo, 23/11/2026: «o texto da cota e da elevação
+    está muito próximo da linha da cota e do eixo»; regra geral de 22/11). O VigaCalc deixa 0,3 a 0,5 mm de papel;
+    aqui a folga passa a `FOLGA_TEXTO_MM`. Texto horizontal: a linha horizontal logo abaixo (ou acima) dele; texto em
+    pé (90°): a linha vertical logo ao lado. Depois de `textos_pelo_canto` (inserção no canto de baixo à esquerda)."""
+    folga = FOLGA_TEXTO_MM * escala / 10.0          # cm reais
+    perto = 1.2 * folga
+    msp = dxf.modelspace()
+    hs, vs = [], []
+    for e in msp.query("LINE"):
+        (x1, y1), (x2, y2) = (e.dxf.start.x, e.dxf.start.y), (e.dxf.end.x, e.dxf.end.y)
+        if abs(y1 - y2) < 1e-6 and abs(x1 - x2) > 1e-6:
+            hs.append((min(x1, x2), max(x1, x2), y1))
+        elif abs(x1 - x2) < 1e-6 and abs(y1 - y2) > 1e-6:
+            vs.append((min(y1, y2), max(y1, y2), x1))
+    for t in msp.query("TEXT"):
+        if t.dxf.layer not in ("PROT-COTAS", "PROT-TEXTOS", "PROT-EIXOS"):
+            continue
+        h = float(t.dxf.height)
+        w = largura_do_texto(t.plain_text(), h)
+        ix, iy = t.dxf.insert.x, t.dxf.insert.y
+        rot = round(float(t.dxf.get("rotation", 0.0) or 0.0)) % 360
+        dx = dy = 0.0
+        if rot == 0:
+            for a, b, y in hs:
+                if b <= ix or a >= ix + w:
+                    continue
+                if iy - perto < y <= iy + 1e-6 and iy - y < folga:            # linha logo abaixo
+                    dy = max(dy, folga - (iy - y))
+                elif iy + h - 1e-6 <= y < iy + h + perto and y - (iy + h) < folga:   # logo acima
+                    dy = min(dy, -(folga - (y - iy - h)))
+        elif rot == 90:
+            for a, b, x in vs:
+                if b <= iy or a >= iy + w:
+                    continue
+                if ix - 1e-6 <= x < ix + perto and x - ix < folga:            # linha logo à direita
+                    dx = min(dx, -(folga - (x - ix)))
+                elif ix - h - perto < x <= ix - h + 1e-6 and (ix - h) - x < folga:   # logo à esquerda
+                    dx = max(dx, folga - (ix - h - x))
+        if dx or dy:
+            t.dxf.insert = (ix + dx, iy + dy)
+
+
+def objetos_dos_cabos(dxf, dx: float, dy: float, escala: int = vd.E) -> tuple[list, list]:
+    """(níveis, objetos) do DXF dos cabos em m do documento, transladados de (dx, dy)."""
+    textos_pelo_canto(dxf)
+    afastar_textos(dxf, escala)
+    por_camada: dict[str, list] = {}
+    for e in dxf.modelspace():
+        camada = e.dxf.get("layer", "0")
+        if camada == "PROT-EIXOS" and e.dxftype() in ("LINE", "LWPOLYLINE", "POLYLINE"):
+            camada = "PROT-EIXOS-LINHAS"
+        por_camada.setdefault(camada, []).append(e)
+    niveis, objetos = {}, []
+    # a hachura do concreto vai primeiro: desenhada por cima, cobriria os cabos (tela e PDF)
+    for camada, ents in sorted(por_camada.items(), key=lambda kv: (kv[0] != "PROT-HACHURA", kv[0])):
+        numero, nome = (NIVEL_LINHAS_EIXOS if camada == "PROT-EIXOS-LINHAS"
+                        else NIVEIS_CABOS.get(camada, NIVEL_OUTROS))
+        det, _rel = imp.importar(dxf, nome="Cabos", categoria="Gerais", escala=escala, unidade="cm", entidades=ents,
+                                 no_canto=False)
+        niveis[numero] = nome
+        for p in det.primitivas:
+            p.pontos = [(x + dx, y + dy) for x, y in p.pontos]
+            objetos.append(dd.ObjetoDesenho(numero, primitiva=p))
+        for a in det.anotacoes:
+            a.pontos = [(x + dx, y + dy) for x, y in a.pontos]
+            objetos.append(dd.ObjetoDesenho(numero, anotacao=a))
+    return [dd.NivelDesenho(n, t) for n, t in sorted(niveis.items())], objetos
+
+
+def documento(vp, viga_modelo=None, nome: str | None = None, estribos_no_gabarito: bool = False,
+              ponta_protensao: float | None = None, massa_cordoalha: float | None = None,
+              fretagem: dict | None = None):
+    """Documento «armadura_viga» da viga protendida `vp` (`VigaProcessada` com `protensao`): a passiva das vigas de
+    concreto armado e, abaixo, os cabos. Sem detalhe dos cabos (placas que não cabem…), sai só a passiva e o motivo
+    vai em `aplicacao["protensao"]["erro"]`."""
+    nome = nome or vp.nome
+    doc = vd.documento(vp.dimensionamento, vp.armacao, nome, estribos_no_gabarito=estribos_no_gabarito)
+    prot = vp.protensao
+    r = prot.dimensionamento
+    info = {"cordoalhas": int(r.n), "fck": prot.fck, "nivel": r.par.nivel, "ativa": r.par.ativa,
+            "ok_servico": bool(r.ok_servico), "ok_ato": bool(r.ok_ato), "ok_elu": bool(r.ok_elu),
+            "avisos": list(prot.avisos)}
+    try:
+        dxf, det, a = cabos.documento_dxf(prot, vp.entrada, nome, viga_modelo)
+    except ValueError as erro:
+        info["erro"] = str(erro)
+        doc.aplicacao[CHAVE_APLICACAO] = info
+        return doc
+    y_min, _ = _limites_y(doc.objetos)
+    _niv0, prov = objetos_dos_cabos(dxf, 0.0, 0.0)
+    _, y_top = _limites_y(prov)
+    dx = vp.entrada.s_inicio
+    dy = y_min - FOLGA_ABAIXO - y_top
+    niveis, objetos = objetos_dos_cabos(dxf, dx, dy)
+    existentes = {n.numero for n in doc.niveis}
+    doc.niveis += [n for n in niveis if n.numero not in existentes]
+    doc.objetos += objetos
+    from estructo.protensao import editor as ped_estructo
+    from estructo.protensao import tabela as ptab
+    info.update({"objetos_cabos": [o.id for o in objetos], "origem_cabos": [dx, dy], "ajustes": a,
+                 "eixos": [x for x, _ in cabos.pdet.eixos_finais(det, cabos.ped.para_ajustes(a))],
+                 # para as ferramentas da aba «Protensão» (W.7): pegáveis em cm do detalhe e a distância da face ao
+                 # eixo do primeiro apoio (x do cálculo)
+                 "objetos": ped_estructo.objetos_do_detalhe(det, a, getattr(dxf, "cortes_estructo", None)),
+                 "ponta": cabos.cabo_calculado(prot, vp.entrada, nome)["nos"][0],
+                 "cabo_edicoes": [list(e) for e in (getattr(viga_modelo, "cabo_edicoes", None) or [])],
+                 # W.6: a linha da tabela de protensão da prancha (só na prancha emitida, nunca na tela)
+                 # (o nome do cabo, C1, C2…, sai na prancha, pela ordem dos cabos nela; Eng. Rodrigo, 23/11/2026)
+                 "tabela": [ptab.linha_do_cabo(
+                     prot, det, cabos.ped.para_ajustes(a), "C1",
+                     ponta=ptab.PONTA_PROTENSAO if ponta_protensao is None else float(ponta_protensao),
+                     massa_linear=ptab.MASSA_LINEAR[12.7] if massa_cordoalha is None else float(massa_cordoalha),
+                 ).como_dict()]})
+    try:                       # W.8: cordoalhas e ancoragens em 3D («Ferros em 3D» do editor)
+        info["modelo_3d"] = cabos.modelo_3d(det, a)
+    except (ValueError, IndexError, KeyError) as erro:
+        info["avisos"].append(f"3D dos cabos: {erro}")
+    if "modelo_3d" in info:    # fretagem atrás das placas (27/11/2026, D-536)
+        fretagem_no_documento(doc, info, vp, dx, dy, **(fretagem or {}))
+    doc.aplicacao[CHAVE_APLICACAO] = info
+    return doc
+
+
+# ------------------------------------------------------------------ fretagem (Eng. Rodrigo, 27/11/2026; D-536)
+N_FRETAGEM_PONTOS = vd.N_PONTOS
+
+
+def fretagem_no_documento(doc, info: dict, vp, dx: float, dy: float, phi: float | None = None,
+                          gama_p: float | None = None, minimo: int | None = None) -> None:
+    """Fretagem atrás das placas (`protensao.fretagem`, detalhe genérico do escritório): o «DETALHE DA FRETAGEM»
+    (vista lateral em corte da ponta da viga, como o do escritório: placa, pocket, cordoalhas, U, transversais, cotas
+    5, 25 e 15 e as chamadas) em 1:10, abaixo da elevação dos cabos, com os ferros que entram na tabela
+    (marcas seguintes às da passiva); na elevação dos cabos, o U e as transversais só desenhados. O 3D realista vai
+    no `modelo_3d` e o cálculo do fendilhamento por placa em `info["fretagem"]`."""
+    from estructo.protensao import fretagem as fr
+    from estructo.vigas import armacao as am
+    m = info["modelo_3d"]
+    par = vp.dimensionamento.parametros
+    phi = fr.PHI_U if phi is None else float(phi)
+    bitolas = {f: max((b.phi for b in vp.armacao.barras if b.face == f), default=0.0)
+               for f in (am.INFERIOR, am.SUPERIOR)}
+    geo = fr.geometria(m, par.cobrimento * 100.0, par.phi_estribo, phi, phi_inf=bitolas[am.INFERIOR],
+                       phi_sup=bitolas[am.SUPERIOR])
+    pp = vp.protensao.dimensionamento.par
+    dim = fr.dimensionar(m, frac_fptk=float(getattr(pp, "frac_fptk", 0.70)), phi=phi,
+                         gama_p=fr.GAMA_P if gama_p is None else float(gama_p),
+                         min_grampos=fr.MIN_GRAMPOS if minimo is None else int(minimo))
+    info["avisos"] += fr.verificar(dim, geo)
+    m["fretagem"] = geo
+    if not geo["grampos"]:
+        return
+    marcas = [o.ferro.marca for o in doc.objetos if o.ferro is not None]
+    mu = (max(marcas) if marcas else 0) + 1
+    mt = mu + 1
+    n0 = len(doc.objetos)
+
+    def pt(x, y):
+        return (x / 100.0 + dx, y / 100.0 + dy)
+    r_el = 0.025                                         # 0,5 mm de papel a 1:50
+    for g in geo["grampos"][:1] + [g for g in geo["grampos"] if g["ponta"] == "fim"][:1]:
+        doc.objetos.append(dd.ObjetoDesenho(nivel=vd.N_FERRO, primitiva=_poli([pt(x, y) for x, y, _z in g["pontos"]]),
+                                            conjunto=f"N{mu}"))
+    for t in geo["transversais"]:
+        x, y, _z = t["pontos"][0]
+        c = pt(x, y)
+        doc.objetos += [dd.ObjetoDesenho(nivel=N_FRETAGEM_PONTOS, primitiva=_circulo(c, r_el), conjunto=f"N{mt}"),
+                        dd.ObjetoDesenho(nivel=N_FRETAGEM_PONTOS, anotacao=_cheio(c, r_el), conjunto=f"N{mt}")]
+    # o detalhe em 1:10 abaixo da elevação, à direita da observação (o canto de baixo à esquerda fica livre)
+    L = m["L"]
+    x_det = dx + 0.55 * L / 100.0
+    caixas = [c for c in (dd.caixa_objeto(o) for o in doc.objetos[:n0]) if c is not None and c[2] > x_det]
+    y_det = min((c[1] for c in caixas), default=dy) - 0.6
+    doc.objetos += detalhe_da_fretagem(m, geo, mu, mt, (x_det, y_det))
+    info["fretagem"] = {"marcas": [mu, mt], "phi": phi, "objetos": [o.id for o in doc.objetos[n0:]],
+                        "placas": [{"pd": round(d.pd, 2), "direcoes": [
+                            {"nome": x.nome, "a": x.a, "a1": round(x.a1, 2), "tbd": round(x.tbd, 2),
+                             "as_nec": round(x.as_nec, 3), "n": x.n_grampos} for x in d.direcoes]} for d in dim]}
+
+
+ESCALA_FRETAGEM = 10
+TITULO_FRETAGEM = "DETALHE DA FRETAGEM"
+TRECHO_FRETAGEM = 50.0           # cm da viga mostrados da face para dentro
+
+
+def detalhe_da_fretagem(m: dict, geo: dict, mu: int, mt: int, canto: tuple) -> list:
+    """Vista lateral em corte da ponta inicial da viga em 1:10 (o fim é simétrico), no modelo do «DETALHE GENÉRICO DAS
+    ANCORAGENS» do escritório (Eng. Rodrigo, 27/11/2026): a face da viga à direita, a viga para a esquerda. `canto` =
+    canto de cima à esquerda do título (m do documento)."""
+    import math
+    from estructo.aplicacoes import pilar_detalhe as pdl
+    from estructo.desenho.ferro_desenho import Ferro
+    from estructo.protensao.vigacalc import protensao_3d as p3
+    from estructo.protensao.vigacalc import protensao_detalhe as pdv
+    from estructo.protensao import fretagem as fr
+    E, S = vd.E, ESCALA_FRETAGEM
+    d = pdl._Det(E, S, pdl.ESTILOS[pdl.MODELO_LANCE])
+    k = 1.0 / S                                          # cm reais → cm de papel
+    h, W = m["h"], TRECHO_FRETAGEM
+    x0, y0 = canto[0] * 100.0 / E, canto[1] * 100.0 / E - 2.6 - h * k   # papel: canto de baixo à esquerda da viga
+
+    def P(u, y):                                         # u da face (para a esquerda), y do fundo → cm de papel
+        return (x0 + (W - u) * k, y0 + y * k)
+    phi = geo["phi"]
+    gs = [g for g in geo["grampos"] if g["ponta"] == "ini"]
+    ts = [t for t in geo["transversais"] if t["ponta"] == "ini"]
+    n_u, n_t = len(geo["grampos"]), len(geo["transversais"])
+    # título e escala
+    # título e escala como os da «ELEVAÇÃO DOS CABOS» (4 mm e 2 mm, textos da protensão)
+    d.texto(248, TITULO_FRETAGEM, (x0, canto[1] * 100.0 / E - 0.4), 0.4)
+    d.texto(248, f"ESC 1:{S}", (x0, canto[1] * 100.0 / E - 0.75), 0.2)
+    # contorno: topo, fundo e face; quebra à esquerda (zigue-zague)
+    d.poli(242, [P(W, h), P(0, h), P(0, 0), P(W, 0)])
+    zz = [P(W, h), P(W, h * 0.55), P(W - 1.5, h * 0.5), P(W + 1.5, h * 0.45), P(W, h * 0.4), P(W, 0)]
+    d.poli(242, zz)
+    # placas, pockets e cordoalhas por camada (a vista lateral sobrepõe as colunas)
+    u0, u1 = p3.PLACA
+    for an in sorted({round(a["y"], 2): a for a in m["ancoragens"] if a["x"] == 0.0}.values(), key=lambda a: a["y"]):
+        y = an["y"]
+        alt = pdv.PLACA_LARGURA if an.get("deitada") else pdv.PLACA_ALTURA
+        d.poli(245, [P(u0, y - alt / 2), P(u1, y - alt / 2), P(u1, y + alt / 2), P(u0, y + alt / 2)], fechada=True)
+        d.poli(245, [P(0.03, y - 2.44), P(3.25, y - 1.13), P(3.25, y + 1.13), P(0.03, y + 2.44)], fechada=True)
+    for c in m["cordoalhas"]:
+        if c["tipo_ini"] not in ("A", "P"):
+            continue
+        pts = [(x, y) for x, y, _z in c["pontos"] if x <= W + 1e-6]
+        d.poli(243, [P(x, y) for x, y in pts])
+    # o U (ferro da tabela, em 1:20 dentro do documento em 1:50: ampliação 2,5)
+    amp = E / S
+    pts_u = [P(x, y) for x, y, _z in gs[0]["pontos"]]
+    from estructo.desenho import ferro_desenho as fdz
+    from estructo.desenho.ferros import texto_bitola
+    with d.no_conjunto(f"N{mu}"):
+        fu = d.ferro(Ferro(pontos=pts_u, bitola=phi, aco="50A", marca=mu, quantidade=n_u, tipo="grampo",
+                           ampliacao=amp))
+        # chamada pela perna de baixo, por dentro do U, como as da passiva (palavra a palavra, textos de armação)
+        _chamada(d, pdl, [str(n_u), f"N{mu}", f"ø {texto_bitola(phi)}", f"C={fdz.comprimento_cm(fu)}"],
+                 ((pts_u[0][0] + pts_u[1][0]) / 2, y0 - 0.35 - pdl.T))
+    # as transversais cortadas (círculos cheios) e o croqui reto delas, abaixo
+    r = max(phi / 20.0 * k, 0.06)
+    with d.no_conjunto(f"N{mt}"):
+        for t in ts:
+            x, y, _z = t["pontos"][0]
+            c = P(x, y)
+            d.circulo(vd.N_PONTOS, c, r)
+            d._add(vd.N_PONTOS, anotacao=_cheio(d.pt(c), r * d.m))
+        comp = abs(ts[0]["pontos"][1][2] - ts[0]["pontos"][0][2])
+        yc = y0 - 1.6
+        xa = P(W, 0)[0]
+        d.ferro(Ferro(pontos=[(xa, yc), (xa + comp * k, yc)], bitola=phi, aco="50A", marca=mt, quantidade=n_t,
+                      tipo="reto", esquematico=True, comprimento_cm=int(round(comp)), ampliacao=amp))
+        c_t = str(int(round(comp)))
+        d.texto(229, c_t, (xa + comp * k / 2 - pdl.largura(c_t) / 2, yc + 0.12))
+        _chamada(d, pdl, [str(n_t), f"N{mt}", f"ø {texto_bitola(phi)}", f"C={c_t}"],
+                 (xa + comp * k / 2, yc - 0.12 - pdl.T))
+        d.texto(248, "(transversais nos cantos do U)", (xa, yc - 0.45 - 2 * pdl.T), 0.15)
+    # cotas do modelo: 5 (placa → curva), 25 (perna), 15 (2ª transversal), altura do U
+    ub = u1 + fr.ATRAS_DA_PLACA
+    y_top = gs[0]["pontos"][2][1]
+    y_bot = gs[0]["pontos"][1][1]
+    yc = h + 0.0
+    y2 = h + 7.0                                         # a segunda linha de cotas (5 e 25) acima da do 15
+    d.cota(P(u1, y2), P(ub, y2), (0.0, 1.0), f"{fr.ATRAS_DA_PLACA:g}", fora="a")
+    d.cota(P(ub, y2), P(ub + fr.PERNA_U, y2), (0.0, 1.0), f"{fr.PERNA_U:g}")
+    d.cota(P(ub, yc), P(ub + fr.TRANSVERSAL_A, yc), (0.0, 1.0), f"{fr.TRANSVERSAL_A:g}")
+    hu = y_top - y_bot + phi / 10.0
+    xs = 0.0
+    # altura do U e o afastamento do fundo à esquerda da quebra (fora das pernas)
+    d.cota(P(W + 3.0, y_bot - phi / 20.0), P(W + 3.0, y_top + phi / 20.0), (-1.0, 0.0), f"{hu:.0f}")
+    d.cota(P(W + 3.0, 0), P(W + 3.0, y_bot - phi / 20.0), (-1.0, 0.0),
+           f"{y_bot - phi / 20.0:.1f}".rstrip("0").rstrip("."), fora="a")
+    del xs, math
+    return d.objetos
+
+
+def _chamada(d, pdl, palavras: list, centro: tuple) -> None:
+    """Chamada centrada em `centro` (cm de papel), palavra a palavra como as da passiva (`pilar_detalhe._Det.palavras`)."""
+    w = sum(pdl.avanco(p, pdl.T) for p in palavras) - pdl.T
+    d.palavras(229, palavras, (centro[0] - w / 2, centro[1]))
+
+
+def _poli(pontos):
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    return Primitiva("Polilinha", list(pontos))
+
+
+def _cheio(c, r):
+    """Círculo cheio da barra cortada, como `viga_desenho` (hachura sólida num octógono inscrito)."""
+    import math
+    from estructo.modelo.elementos import DesenhoPlanta
+    return DesenhoPlanta(tipo="Hachura", pontos=[(c[0] + r * math.cos(math.radians(a)), c[1] + r * math.sin(
+        math.radians(a))) for a in range(0, 360, 45)], padrao_hachura="Sólida")
+
+
+def _circulo(c, r):
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    return Primitiva("Círculo", [c], raio=r)

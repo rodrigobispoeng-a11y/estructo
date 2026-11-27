@@ -10,7 +10,7 @@ Como o Gerenciador do TQS, a tela inicial tem três partes:
 
 Nada aqui desenha modelo nem resultado: o desenho entra depois do ADR do renderer (G02); as
 miniaturas são esquemas fixos por tipo, não o modelo do usuário. Sem cálculo, os únicos produtos
-são os modelos ("sem processamento"); as seções de desenhos e listagens dizem "nenhum item ainda".
+são os modelos ("sem processamento"); as seções vazias dizem «Nenhum item ainda» e o próximo passo para terem itens (D-640, lote 5).
 """
 from __future__ import annotations
 
@@ -59,6 +59,7 @@ PASTAS_DO_PAVIMENTO = (
     ("reservatorios", "Reservatórios", "fundacoes"),
     ("volumetria", "Volumetria", "vol_caixa"),     # N.2: sólidos sem caráter estrutural (PLANEJAMENTO 15.4)
     ("plantas", "Plantas", "planta"),
+    ("referencias", "Referências externas", "planta"),   # P.17g (21/11/2026): DXF ligados ao pavimento
     ("listagens", "Listagens", "resultados"),
     ("desenhos", "Desenhos", "pranchas"),
     ("dados", "Dados", "info"),
@@ -73,9 +74,19 @@ TAMANHO_MINIATURA = 72
 ESTADOS = {
     "em_dia": ("✓", "Em dia"),
     "desatualizado": ("⚠", "Desatualizado: dados mudaram depois do processamento"),
+    # P.15a: Detalhar elementos não sobrescreve o detalhe editado ou verificado que o cálculo daria diferente
+    "detalhe_desatualizado": ("⚠", "Desatualizado: o cálculo refeito daria outro desenho; o detalhe editado ou "
+                                   "verificado não foi sobrescrito"),
     "editado": ("✎", "Editado à mão depois do processamento"),
+    "fora_do_projeto": ("⛔", "Desenho fora do projeto: tirado da folha de propósito, não sai na emissão"),
     "sem_calculo": ("○", "Sem processamento"),
+    # P.7j (DOC-17, DOC-22): o detalhe verificado (símbolo verde, cadeado na miniatura) e o que mudou depois disso
+    "verificado": ("✓", "Verificado e detalhado: cadeado contra edição acidental"),
+    "necessita_verificacao": ("⚠", "Necessita verificação: editado depois de verificado"),
 }
+COR_VERIFICADO = "#2E7D32"
+ESTADO_DO_DETALHE = {"Verificada": "verificado", "Necessita verificação": "necessita_verificacao",
+                     "Gerada": "em_dia", "Editada": "editado"}    # P.15a: o gerado não é «editado à mão»
 
 # Etapa (e aba do ribbon) que a pasta escolhida traz, como a aba do sistema ativo no TQS
 ETAPA_DA_PASTA = {
@@ -86,6 +97,7 @@ ETAPA_DA_PASTA = {
     "contencoes": (5, "Outros"), "piscinas": (5, "Outros"),
     "elementos_especiais": (5, "Outros"), "reservatorios": (5, "Outros"),
     "volumetria": (8, "Volumetria"),
+    "referencias": (2, "Modelo"), "referencia_externa": (2, "Modelo"),
     "plantas": (7, None), "listagens": (7, None), "desenhos": (7, None),
     "dados": (1, None), "criterios_pavimento": (1, None),
     "anotacoes": (7, "Anotar"), "compatibilizacao": (8, "Coordenação"),
@@ -96,13 +108,19 @@ LISTA_EMISSAO = "Lista de emissão"                              # janela da lis
 # marca do item da folha: emitida em dia ✓, a atualizar ⚠, em edição ou aguardando ✎ (folha não tem cálculo)
 ESTADO_DA_FOLHA = {"Emitida": "em_dia", "Atualizar": "desatualizado"}
 EDITOR_FOLHAS = "Editor de folhas"                              # conteúdo da folha no G11A
+EDITOR_ARMADURAS = "Editor de armaduras"                        # P.7i: detalhe de armadura do projeto (DOC-16)
+MIME_DETALHE = "application/x-estructo-detalhe"                 # P.7c2: arrastar o detalhe para a folha (id)
+# P.7i (DOC-15): seção da pasta onde entram os detalhes de armadura do projeto
+SECAO_DOS_DETALHES = {"vigas": "Armação de vigas", "lajes": "Armação de lajes", "escadas": "Armação de escadas", "pilares": "Armação de pilares",
+                      "fundacoes": "Armação de fundações", "contencoes": "Armação de contenções",
+                      "desenhos": "Desenhos de armação", "edificio": "Desenhos"}
 
 
 def proximo_arranjo(atual: str) -> str:
-    """Pedido de 11/11/2026: dois cliques no vazio do modelador abrem o 3D ao lado; de novo, a janela da elevação
-    (o corte do edifício); de novo, só o modelador. O arranjo "Planta e elevação" volta a só o modelador."""
-    ciclo = {"Só planta": "Planta e 3D", "Planta e 3D": "Planta, 3D e elevação"}
-    return ciclo.get(atual, "Só planta")
+    """Pedido de 16/11/2026 (substitui o ciclo de 11/11/2026): dois cliques no vazio do modelador alternam entre só a
+    planta e a planta com o 3D ao lado. De qualquer arranjo com mais janelas, o primeiro duplo clique deixa só a planta.
+    Os dois cliques no 3D maximizam e devolvem a vista dividida (`EditorEmConstrucao.alternar_maximizada`)."""
+    return "Planta e 3D" if atual == "Só planta" else "Só planta"
 
 
 @dataclass(frozen=True)
@@ -113,6 +131,10 @@ class Alvo:
     editor: str          # nome do editor, ex.: "Modelador estrutural"
     etapa: int           # etapa em que o editor trabalha (ACESSO-FERRAMENTAS 3.3)
     miniatura: str       # tipo de miniatura
+    ref: str = ""        # P.7i: id do documento de desenho (detalhe de armadura) que o editor abre
+    # 26/11/2026: nó do modelo ("edificio", id) ou ("pavimento", id do edifício, id), para a miniatura estática do
+    # próprio modelo (3D do edifício, planta do pavimento); fora da comparação e da chave da aba
+    origem: tuple = field(default=(), compare=False)
 
     @property
     def modelador(self) -> bool:
@@ -121,6 +143,8 @@ class Alvo:
     @property
     def chave(self) -> tuple[str, ...]:
         # cada folha tem a sua aba, mesmo com várias na mesma planta (D.2O.2)
+        if self.ref:
+            return (self.editor, self.ref)
         return (self.editor, self.local, self.titulo) if self.editor == EDITOR_FOLHAS else (self.editor, self.local)
 
 
@@ -141,6 +165,31 @@ class Produto:
 class Secao:
     titulo: str
     produtos: list[Produto] = field(default_factory=list)
+
+
+_GERAR = "Gere em Documentação › Folhas › Gerar detalhamento."
+_DETALHAR = "Gere em Armaduras › Detalhar elementos, depois de dimensionar."
+_PROCESSAR = "Aparecem depois de processar o edifício (Análise › Processar, F5)."
+
+
+def proximo_passo(titulo: str) -> str:
+    """Seção vazia dos Itens da pasta (D-640, lote 5, 27/11/2026): o que fazer para ela ganhar itens."""
+    t = titulo.lower()
+    if t.startswith(("desenhos de fôrma", "plantas de cargas", "plantas de locação", "folhas")):
+        return _GERAR
+    if t.startswith(("armação", "desenhos de armação")):
+        return _DETALHAR
+    if t.startswith(("listagens", "relatórios", "quantitativos", "pórtico", "estabilidade", "grelha")):
+        return _PROCESSAR
+    if t.startswith("escadas"):
+        return "Lance em Modelo › Lajes › Escada."
+    if t.startswith("contenções"):
+        return "Lance em Geotecnia › Contenções."
+    if t.startswith("desenhos"):
+        return f"{_GERAR[:-1]} ou em Armaduras › Detalhar elementos."
+    if t.startswith(("piscinas", "elementos especiais", "reservatórios")):
+        return "Lance o elemento no modelador."
+    return ""
 
 
 def chave_da_pasta(dado) -> str | None:
@@ -174,12 +223,12 @@ def alvo_do_item(dado, rotulos: dict[str, str]) -> Alvo | None:
     if chave == "edificios":
         return Alvo("Estrutura 3D", rotulos.get("", "Todos os edifícios"), MODELADOR, 2, "edificio")
     if chave in ("edificio", "pavimentos"):
-        return Alvo("Estrutura 3D", local, MODELADOR, 2, "edificio")
+        return Alvo("Estrutura 3D", local, MODELADOR, 2, "edificio", origem=("edificio", dado[1]))
     if chave == "pavimento":
-        return Alvo("Planta de formas", local, MODELADOR, 2, "formas")
+        return Alvo("Planta de formas", local, MODELADOR, 2, "formas", origem=("pavimento", dado[1], dado[2]))
     if chave == "espacial":
         return Alvo("Pórtico espacial", local, "Visualizador de pórtico", 4, "edificio")
-    if chave in ("plantas", "volumetria"):          # N.2: a volumetria se cria e edita na planta
+    if chave in ("plantas", "volumetria", "referencias", "referencia_externa"):   # N.2 e P.17g: na planta
         return Alvo("Planta de formas", local, MODELADOR, 2, "formas")
     if chave in ("listagens", "desenhos"):
         rotulo = ROTULO_PASTA[chave]
@@ -214,11 +263,38 @@ def disciplina_do_alvo(alvo: Alvo) -> str:
     return next((d for d in DISCIPLINAS if alvo.titulo.endswith(d)), "")
 
 
-def produtos_da_pasta(dado, rotulos: dict[str, str], filhos=()) -> list[Secao]:
+def produto_do_detalhe(detalhe, local: str) -> Produto:
+    """P.7i: um detalhe de armadura do projeto (`arvore_detalhes.Detalhe`) como produto da pasta, com a miniatura do
+    próprio desenho; duplo clique abre o editor de armaduras (DOC-16)."""
+    descricao = detalhe.descricao + (" • na folha" if detalhe.em_folha else "")
+    estado = ESTADO_DO_DETALHE.get(getattr(detalhe, "verificacao", ""), "editado")
+    if getattr(detalhe, "desatualizado", False):     # P.15a: o cálculo refeito daria outro desenho (não sobrescrito)
+        estado = "detalhe_desatualizado"
+    if getattr(detalhe, "fora_do_projeto", False):   # 25/11/2026: tirado da folha de propósito
+        estado = "fora_do_projeto"
+        descricao += " • fora do projeto"
+    return Produto(detalhe.nome, descricao, Alvo(detalhe.nome, local, EDITOR_ARMADURAS, 6, "documento",
+                                                 detalhe.documento_id), estado)
+
+
+def produtos_da_pasta(dado, rotulos: dict[str, str], filhos=(), detalhes=()) -> list[Secao]:
     """Seções e produtos da pasta, na ordem do Gerenciador do TQS.
 
     `filhos` = dados dos nós filhos (edifícios do projeto, pavimentos do edifício), para as
-    pastas cujos produtos são os modelos de cada filho."""
+    pastas cujos produtos são os modelos de cada filho. `detalhes` = produtos dos detalhes de armadura da pasta
+    (P.7i), que entram na seção de armação dela."""
+    secoes = _produtos_da_pasta(dado, rotulos, filhos)
+    if detalhes:
+        nome = SECAO_DOS_DETALHES.get(chave_da_pasta(dado), "Desenhos")
+        secao = next((x for x in secoes if x.titulo == nome), None)
+        if secao is None:
+            secao = Secao(nome)
+            secoes.insert(1 if secoes else 0, secao)
+        secao.produtos = list(secao.produtos) + list(detalhes)
+    return secoes
+
+
+def _produtos_da_pasta(dado, rotulos: dict[str, str], filhos=()) -> list[Secao]:
     chave = chave_da_pasta(dado)
     if chave is None:
         return []
@@ -386,10 +462,34 @@ def miniatura(tipo: str, tamanho: int = TAMANHO_MINIATURA, escuro: bool = False,
     return imagem
 
 
+class _ListaItens(QTreeWidget):
+    """A lista dos produtos da pasta. P.7c2: o detalhe do projeto se arrasta para a folha (o id no MIME_DETALHE)."""
+
+    def mimeData(self, itens):  # noqa: N802 (nome do Qt)
+        from PySide6.QtCore import QMimeData
+        refs = [p.alvo.ref for p in (i.data(0, Qt.ItemDataRole.UserRole) for i in itens)
+                if isinstance(p, Produto) and p.alvo.ref]
+        if not refs:
+            return None
+        dados = QMimeData()
+        dados.setData(MIME_DETALHE, refs[0].encode())
+        dados.setText(refs[0])
+        return dados
+
+    def mimeTypes(self):  # noqa: N802
+        return [MIME_DETALHE]
+
+
 class PainelItens(QWidget):
     """Itens da pasta: caminho clicável, busca e seções recolhíveis com os produtos da pasta."""
     itemEscolhido = Signal(object)    # Alvo do produto escolhido
     itemAberto = Signal(object)       # duplo clique: Alvo a abrir no editor
+    verificarPedido = Signal(object)  # P.7j: menu do detalhe, Verificar (Alvo)
+    refazerPedido = Signal(object)    # P.15b: menu do detalhe, Refazer pelo cálculo (Alvo)
+    tipoEstriboPedido = Signal(object)  # D-413: menu do detalhe de viga, Tipo de estribo (Alvo)
+    voltarFolhaPedido = Signal(object)  # 25/11/2026: desenho fora do projeto (⛔), Voltar para a folha de origem (Alvo)
+    folhaNovaPedido = Signal(object)    # 25/11/2026: desenho fora do projeto (⛔), Pôr em folha nova (Alvo)
+    memorialPedido = Signal(list)     # P.9d: menu do detalhe, memorial detalhado dos escolhidos (lista de Alvo)
     pastaEscolhida = Signal(object)   # clique no caminho: dado do nó da árvore
 
     def __init__(self) -> None:
@@ -428,8 +528,12 @@ class PainelItens(QWidget):
         self.busca.setClearButtonEnabled(True)
         self.busca.textChanged.connect(self.filtrar)
         coluna.addWidget(self.busca)
-        self.lista = QTreeWidget()
+        self.lista = _ListaItens()
         self.lista.setObjectName("itensPasta")
+        self.lista.setDragEnabled(True)                     # P.7c2: o detalhe vai para a folha
+        # P.9d: Ctrl e Shift escolhem vários detalhes (memorial detalhado dos escolhidos)
+        self.lista.setSelectionMode(QTreeWidget.SelectionMode.ExtendedSelection)
+        self.lista.setDragDropMode(QTreeWidget.DragDropMode.DragOnly)
         self.lista.setColumnCount(2)
         self.lista.setHeaderHidden(True)
         self.lista.setIconSize(QSize(TAMANHO_MINIATURA, TAMANHO_MINIATURA * 3 // 4))
@@ -441,9 +545,81 @@ class PainelItens(QWidget):
         self.lista.header().setSectionResizeMode(1, self.lista.header().ResizeMode.ResizeToContents)
         self.lista.itemClicked.connect(self._ao_clicar)
         self.lista.itemDoubleClicked.connect(self._ao_clicar_duas_vezes)
+        self.lista.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.lista.customContextMenuRequested.connect(self._menu_do_item)
         coluna.addWidget(self.lista, 1)
         self.secoes: list[Secao] = []
         self.setMinimumWidth(260)
+        # P.7i: (alvo, tamanho, escuro) -> QPixmap | None, a miniatura do desenho do detalhe (a janela principal liga)
+        self.miniatura_de = None
+        # 26/11/2026: (origem, largura, altura) -> QPixmap | None, a miniatura estática do modelo (3D do edifício,
+        # planta do pavimento); sem ela, o esquema fixo
+        self.miniatura_modelo = None
+
+    def acoes_do_item(self, item) -> list[tuple[str, object]]:
+        """P.7j: (rótulo, função) do menu do botão direito; o detalhe de armadura tem Abrir e Verificar."""
+        produto = item.data(0, Qt.ItemDataRole.UserRole) if item is not None else None
+        if not isinstance(produto, Produto):
+            return []
+        acoes = [("Abrir", lambda: self.itemAberto.emit(produto.alvo))]
+        if produto.estado == "fora_do_projeto":
+            # pedido de 25/11/2026: o desenho tirado da folha volta por aqui
+            acoes.append(("Voltar para a folha de origem", lambda: self.voltarFolhaPedido.emit(produto.alvo)))
+            acoes.append(("Pôr em folha nova", lambda: self.folhaNovaPedido.emit(produto.alvo)))
+        if produto.alvo.editor == EDITOR_ARMADURAS:
+            if produto.estado == "verificado":
+                acoes.append(("Verificado ✓", None))
+            else:
+                acoes.append(("Verificar", lambda: self.verificarPedido.emit(produto.alvo)))
+            acoes.append(("Memorial detalhado…", lambda: self.memorialPedido.emit(self.alvos_escolhidos(item))))
+            if "viga" in produto.descricao.lower():
+                # D-413 (pedido do Eng. Rodrigo, 18/11/2026): o tipo do estribo (normal, fechado, aberto, em C)
+                acoes.append(("Tipo de estribo…", lambda: self.tipoEstriboPedido.emit(produto.alvo)))
+            if produto.estado in ("detalhe_desatualizado", "editado", "necessita_verificacao", "verificado"):
+                # P.15b (D-391): volta o detalhe ao cálculo de agora, descartando a edição (a janela confirma)
+                acoes.append(("Refazer pelo cálculo", lambda: self.refazerPedido.emit(produto.alvo)))
+        return acoes
+
+    def alvos_escolhidos(self, item=None) -> list:
+        """P.9d: os detalhes de armadura escolhidos na lista (o do clique entra mesmo fora da seleção)."""
+        itens = list(self.lista.selectedItems())
+        if item is not None and item not in itens:
+            itens.append(item)
+        alvos = []
+        for i in itens:
+            p = i.data(0, Qt.ItemDataRole.UserRole)
+            if isinstance(p, Produto) and p.alvo.editor == EDITOR_ARMADURAS and p.alvo not in alvos:
+                alvos.append(p.alvo)
+        return alvos
+
+    def _menu_do_item(self, ponto) -> None:
+        acoes = self.acoes_do_item(self.lista.itemAt(ponto))
+        if not acoes:
+            return
+        menu = QMenu(self.lista)
+        for rotulo, funcao in acoes:
+            acao = menu.addAction(rotulo)
+            if funcao is None:
+                acao.setEnabled(False)
+            else:
+                acao.triggered.connect(funcao)
+        menu.exec(self.lista.viewport().mapToGlobal(ponto))
+
+    def _miniatura(self, alvo: Alvo, tamanho: int = TAMANHO_MINIATURA) -> QPixmap:
+        figura = self.miniatura_de(alvo, tamanho, False) if (alvo.ref and self.miniatura_de) else None
+        if figura is None and alvo.origem and self.miniatura_modelo:
+            figura = self.miniatura_modelo(alvo.origem, tamanho, tamanho * 3 // 4)
+        return figura if figura is not None else miniatura(alvo.miniatura, tamanho)
+
+    def atualizar_miniaturas(self) -> None:
+        """26/11/2026: uma miniatura do modelo nasceu ou foi refeita: os ícones da lista acompanham."""
+        for i in range(self.lista.topLevelItemCount()):
+            cab = self.lista.topLevelItem(i)
+            for j in range(cab.childCount()):
+                item = cab.child(j)
+                produto = item.data(0, Qt.ItemDataRole.UserRole)
+                if isinstance(produto, Produto) and produto.alvo.origem:
+                    item.setIcon(0, QIcon(self._miniatura(produto.alvo)))
 
     # --- conteúdo --------------------------------------------------------------------------
     def mostrar(self, caminho: list[tuple[str, object]], secoes: list[Secao], atual: Alvo | None = None) -> None:
@@ -459,18 +635,26 @@ class PainelItens(QWidget):
             cab.setData(0, Qt.ItemDataRole.UserRole, None)
             self.lista.addTopLevelItem(cab)
             if not secao.produtos:
-                vazio = QTreeWidgetItem(["   nenhum item ainda", ""])
+                passo = proximo_passo(secao.titulo)
+                vazio = QTreeWidgetItem([f"   Nenhum item ainda.\n   {passo}" if passo else "   Nenhum item ainda.",
+                                         ""])
                 vazio.setFlags(Qt.ItemFlag.NoItemFlags)
+                vazio.setToolTip(0, passo or "Esta seção ainda não tem itens.")
+                fonte_vazio = self.lista.font()
+                fonte_vazio.setItalic(True)
+                vazio.setFont(0, fonte_vazio)
                 cab.addChild(vazio)
             for produto in secao.produtos:
                 simbolo, dica = ESTADOS[produto.estado]
                 item = QTreeWidgetItem([f"{produto.titulo}\n{produto.descricao}" if produto.descricao else produto.titulo,
                                         simbolo])
-                item.setIcon(0, QIcon(miniatura(produto.alvo.miniatura)))
+                item.setIcon(0, QIcon(self._miniatura(produto.alvo)))
                 item.setData(0, Qt.ItemDataRole.UserRole, produto)
                 item.setToolTip(0, f"{produto.titulo} • {produto.descricao}" if produto.descricao else produto.titulo)
                 item.setToolTip(1, dica)
                 item.setTextAlignment(1, Qt.AlignmentFlag.AlignCenter)
+                if produto.estado == "verificado":
+                    item.setForeground(1, QColor(COR_VERIFICADO))
                 cab.addChild(item)
                 if atual is not None and produto.alvo == atual:
                     self.lista.setCurrentItem(item)
@@ -481,6 +665,7 @@ class PainelItens(QWidget):
         while self._linha_caminho.count():
             w = self._linha_caminho.takeAt(0).widget()
             if w is not None and w not in (self.botao_reticencias, self.separador_reticencias):
+                w.hide()                 # 21/11/2026: sem isso, o botão antigo aparecia sob o novo até ser apagado
                 w.deleteLater()
         self._linha_caminho.addWidget(self.botao_reticencias)
         self._linha_caminho.addWidget(self.separador_reticencias)
@@ -618,6 +803,15 @@ class _CorpoVista(QWidget):
             self.duploClique.emit()
 
 
+class _FiguraVista(QLabel):
+    """Figura (miniatura ou prévia do detalhe) que não impõe o próprio tamanho como mínimo. Bug de 16/11/2026: a prévia
+    nasce do tamanho livre do corpo; como mínimo, ela empurrava a janela alguns pixels, o resizeEvent redesenhava a
+    prévia maior e a janela «andava» para a direita sem parar, com a seleção lenta (um desenho a cada 120 ms)."""
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 (nome do Qt)
+        return QSize(16, 16)
+
+
 class VistaPrincipal(QWidget):
     """Vista única da tela inicial: mostra o alvo escolhido; duplo clique ou botão abrem o editor."""
     abrirEditor = Signal(object)    # Alvo
@@ -630,6 +824,10 @@ class VistaPrincipal(QWidget):
         super().__init__()
         self.setObjectName("vistaPrincipal")
         self.alvo: Alvo | None = None
+        self.miniatura_de = None          # P.7i: miniatura do desenho do detalhe (a janela principal liga)
+        self.miniatura_modelo = None      # 26/11/2026: miniatura estática do modelo (planta do pavimento)
+        # pedido de 14/11/2026: (alvo, largura, altura, escuro) -> QPixmap | None, o detalhe em quase toda a área
+        self.previa_de = None
         self.fundo_escuro = False
         self.vista3d = None               # I.3: criada na primeira vez que há edifício para mostrar
         self.edificio = None
@@ -660,9 +858,11 @@ class VistaPrincipal(QWidget):
         self.corpo.duploClique.connect(self._abrir)
         caixa = QVBoxLayout(self.corpo)
         caixa.addStretch(1)
-        self.figura = QLabel()
+        self.figura = _FiguraVista()
+        self.figura.setObjectName("figuraVista")
         self.figura.setAlignment(Qt.AlignmentFlag.AlignCenter)
         caixa.addWidget(self.figura, 0, Qt.AlignmentFlag.AlignCenter)
+        self._caixa_corpo = caixa
         self.dica = QLabel()
         self.dica.setObjectName("dicaVista")
         self.dica.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -736,9 +936,16 @@ class VistaPrincipal(QWidget):
             self.botao_abrir.setText("Abrir no editor")
             return
         self.titulo.setText(f"  {alvo.titulo} • {alvo.local}" if alvo.local else f"  {alvo.titulo}")
-        self.figura.setPixmap(miniatura(alvo.miniatura, 140, self.fundo_escuro))
+        figura = self._previa(alvo)
+        if figura is None and alvo.ref and self.miniatura_de:
+            figura = self.miniatura_de(alvo, 140, self.fundo_escuro)
+        do_modelo = False
+        if figura is None and alvo.origem and self.miniatura_modelo:   # 26/11/2026: a planta guardada do pavimento
+            figura = self.miniatura_modelo(alvo.origem, 288, 216)
+            do_modelo = figura is not None
+        self.figura.setPixmap(figura if figura is not None else miniatura(alvo.miniatura, 140, self.fundo_escuro))
         lista = alvo.editor in (ANOTACOES, COMPATIBILIZACAO)   # D.2O.1: janela de lista, sem desenho
-        self.aviso.setVisible(not lista)
+        self.aviso.setVisible(not lista and not alvo.ref and not do_modelo)   # P.7i: o detalhe mostra o próprio desenho
         if lista:
             self.botao_abrir.setText("Abrir lista")
             self.dica.setText(f"Duplo clique ou “Abrir lista” abre a lista de {alvo.editor.lower()}")
@@ -746,6 +953,30 @@ class VistaPrincipal(QWidget):
         destino = "modelador" if alvo.modelador else "editor"
         self.botao_abrir.setText(f"Abrir no {destino}")
         self.dica.setText(f"Duplo clique ou “Abrir no {destino}” abre o {alvo.editor[0].lower()}{alvo.editor[1:]}")
+
+    def area_da_previa(self) -> tuple[int, int]:
+        """O retângulo livre do corpo para a prévia do detalhe: tudo, menos a dica e as margens."""
+        m = self._caixa_corpo.contentsMargins()
+        livre_h = self.corpo.height() - m.top() - m.bottom() - self.dica.sizeHint().height() - 2 * self._caixa_corpo.spacing()
+        return max(self.corpo.width() - m.left() - m.right(), 16), max(livre_h, 16)
+
+    def _previa(self, alvo):
+        """Pedido de 14/11/2026: o detalhe ocupa quase toda a área da vista (o desenho completo, como na folha)."""
+        if not (alvo.ref and self.previa_de):
+            return None
+        largura, altura = self.area_da_previa()
+        return self.previa_de(alvo, largura, altura, self.fundo_escuro)
+
+    def resizeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt): a prévia acompanha o tamanho da vista
+        super().resizeEvent(evento)
+        if self.alvo is not None and self.alvo.ref and self.previa_de:
+            if not hasattr(self, "_relogio_previa"):
+                from PySide6.QtCore import QTimer
+                self._relogio_previa = QTimer(self)
+                self._relogio_previa.setSingleShot(True)
+                self._relogio_previa.setInterval(120)
+                self._relogio_previa.timeout.connect(lambda: self.mostrar(self.alvo))
+            self._relogio_previa.start()
 
     def _abrir(self) -> None:
         if self.alvo is not None:
@@ -919,6 +1150,11 @@ class EditorEmConstrucao(QWidget):
                     planta.hachuras_ligadas = modelo.hachuras
                     planta.botao_hachuras.setChecked(modelo.hachuras)
                 planta.carregar(edificio, pavimento)
+                if barra is not None:
+                    # 21/11/2026 (pedido do Eng. Rodrigo, mais área útil, como o Revit): as ferramentas da planta
+                    # (Selecionar, Medir, Corte, entrada de coordenadas) sobem para a barra da janela, numa linha só
+                    barra.addSeparator()
+                    barra.acao_ferramentas = barra.addWidget(planta.barra)
                 painel.setVisible(False)
                 coluna.addWidget(planta, 1)
                 janela.corpo = planta

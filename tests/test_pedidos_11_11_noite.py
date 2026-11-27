@@ -388,7 +388,7 @@ def test_secao_repetida_sem_perguntar_e_dados_reabrem_a_janela(janela_planta, mo
     """18h44: a janela de inserção só abre na primeira vez (sem seção do tipo); o lançamento seguinte repete a última
     seção. Os botões Dados do pilar, da viga e da laje abrem a janela de novo."""
     janela, planta, ed, tipo = janela_planta
-    janela.projeto.secoes = [s for s in janela.projeto.secoes if not s.nome.startswith("V")]
+    janela._secoes_da_barra = lambda _p: []          # 22/11/2026: edifício ainda sem seção de viga (lista do modelo)
     aberturas = []
 
     def abrir(janela_insercao):
@@ -405,7 +405,7 @@ def test_secao_repetida_sem_perguntar_e_dados_reabrem_a_janela(janela_planta, mo
     assert (tipo.vigas[-1].b, tipo.vigas[-1].h) == pytest.approx((0.14, 0.40))
     planta.cancelar()
     janela.barra_opcoes.cancelar()
-    janela.projeto.secoes = [s for s in janela.projeto.secoes if not s.nome.startswith("V")]   # nem pelo catálogo
+    janela._secoes_da_barra = lambda _p: []          # nem pela lista: vale a última seção lembrada
     janela.iniciar_comando("modelagem.viga")                # repetição: sem janela, com a última seção
     assert len(aberturas) == 1
     assert janela.barra_opcoes.campos["b"].valor() == pytest.approx(0.14)

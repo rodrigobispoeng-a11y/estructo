@@ -17,9 +17,12 @@ def test_abre_com_o_caso_inicial_e_a_sapata_do_p2(qtbot):
     qtbot.addWidget(j)
     ps = _ps(j)
     # sem grampos (2 ramos nos dois trechos): N1 topo, N2 fundo, N3 pele, N4 costura, N5 estribos, N6/N7 da sapata
-    # de divisa, N8/N9 da sapata do P2 (C 190 e 188, test_aplicacao_alavanca_desenho)
-    assert (ps[1], ps[2], ps[6], ps[7]) == ((4, 560), (2, 458), (9, 280), (17, 130))
-    assert (ps[8], ps[9]) == ((8, 190), (8, 188)) and len(ps) == 9
+    # de divisa, N8/N9 da sapata do P2 (C 190 e 186, test_aplicacao_alavanca_desenho; D-423). D-383 (regras adotadas):
+    # apoio na malha = max(1,25 + 0,8; 1 + 1) = 2,05 cm; topo com perna ⌊80 − 10 − 2 × 0,8 − 2,05⌋ = 66 → C = 420 +
+    # 132 = 552; fundo por dentro das pernas do topo, de 5 + 1,6 + 2 = 8,6 cm: reta ⌊430 − 17,2⌋ = 412, ganchos 19 →
+    # C = 450
+    assert (ps[1], ps[2], ps[6], ps[7]) == ((4, 552), (2, 450), (9, 280), (17, 130))
+    assert (ps[8], ps[9]) == ((8, 190), (8, 186)) and len(ps) == 9
     assert j.geo["B1"].value() == pytest.approx(140.0) and j.usar_s2.isChecked()
 
 
@@ -28,10 +31,10 @@ def test_campos_refazem_com_desfazer(qtbot):
     qtbot.addWidget(j)
     n = len(j.vista.historico.desfazer_pilha)
     j.n_topo.setValue(5)
-    assert _ps(j)[1] == (5, 560) and len(j.vista.historico.desfazer_pilha) == n + 1
-    j.geo["z"].setValue(450.0)                     # xend = 4,15 + 0,5 + 0,15 = 4,80; reta 470 → topo C = 610
-    assert _ps(j)[1] == (5, 610)
-    assert j.vista.desfazer() and j.geo["z"].value() == pytest.approx(400.0) and _ps(j)[1] == (5, 560)
+    assert _ps(j)[1] == (5, 552) and len(j.vista.historico.desfazer_pilha) == n + 1
+    j.geo["z"].setValue(450.0)                     # xend = 4,15 + 0,5 + 0,15 = 4,80; reta 470 → topo C = 470 + 132
+    assert _ps(j)[1] == (5, 602)
+    assert j.vista.desfazer() and j.geo["z"].value() == pytest.approx(400.0) and _ps(j)[1] == (5, 552)
     j.usar_s2.setChecked(False)
     assert len(_ps(j)) == 7 and j.vista.doc.aplicacao["sapata2"] is None
     j.estribos["estribos_vao"][1].setValue(4)      # grampos: a posição N6 entra

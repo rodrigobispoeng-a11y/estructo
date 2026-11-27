@@ -41,8 +41,10 @@ TIPOS_DOCUMENTO: dict[str, tuple[str, str]] = {
     "armadura_laje": ("armaduras", "Armadura de laje"),
     "armadura_fundacao": ("armaduras", "Armadura de fundação"),
     "armadura_muro": ("armaduras", "Armadura de muro"),
+    "armadura_escada": ("armaduras", "Armadura de escada"),      # P.6g2
     "puncao": ("armaduras", "Punção"),
     "prancha": ("armaduras", "Prancha"),
+    "perspectiva": ("formas", "Perspectiva"),                # G.10: as perspectivas da estrutura (imagens)
 }
 NIVEL_PADRAO = 1                   # o nível vai à cor e à pena (1 a 255, como o índice ACI; D-136)
 NIVEL_MIN, NIVEL_MAX = 1, 255
@@ -75,6 +77,11 @@ class ObjetoDesenho:
     id: str = field(default_factory=_novo_id)
     ferro: Any = None
     tabela: Any = None             # relacao_ferros.TabelaFerros (P.3g2)
+    # o ferro como CONJUNTO (pedido do Eng. Rodrigo, 23/11/2026): desenho na elevação, croqui, barras no corte, textos e
+    # faixa de uma posição levam a mesma chave («N1»); apagar um deles apaga os outros (`comandos_documento.apagar_
+    # conjunto`). Mais de uma chave separadas por «|» (a chamada «3 ø 16» de uma camada do corte com N1 e N4): o objeto
+    # só sai quando todas as posições dele saem. "" = solto
+    conjunto: str = ""
 
 
 def geometria(o: ObjetoDesenho):
@@ -85,6 +92,10 @@ def geometria(o: ObjetoDesenho):
     if o.ferro is not None:
         return dt.Primitiva("Polilinha", [tuple(p) for p in o.ferro.pontos], fechada=bool(o.ferro.fechada))
     return None
+
+
+# P.7j: o ciclo de verificação do detalhe (PLANEJAMENTO 11.3; «aprovada» entra com o ato registrado, depois)
+ESTADOS_VERIFICACAO = ("Gerada", "Editada", "Necessita verificação", "Verificada")
 
 
 @dataclass
@@ -98,6 +109,24 @@ class DocumentoDesenho:
     # P.6a3a: o documento feito por uma aplicação (sapata...) guarda os dados dela, em JSON, e os IDs dos objetos que
     # ela gerou: {"tipo": "sapata", "dados": {...}, "objetos": [...]}; vazio no documento desenhado à mão
     aplicacao: dict = field(default_factory=dict)
+    revisao: int = 0                   # P.7a: contagem do histórico (H.4) quando o documento mora no projeto (D-262)
+    # P.7i (DOC-15): o pavimento do detalhe no projeto, para a árvore (pastas por pavimento e categoria); vazio = do
+    # edifício (pilares, fundações, contenções) ou sem pavimento
+    pavimento_id: str = ""
+    # P.7j (DOC-17, ciclo da 11.3): gerada → editada → necessita verificação → verificada (`desenho/verificacao.py`)
+    verificacao: str = "Gerada"
+    # P.7n: elementos iguais num detalhe só («B40=B41» na prancha 005 do escritório): quantos elementos o detalhe vale.
+    # A tabela geral da folha mostra «(X2)» no título e conta as barras dos dois; o desenho não muda
+    multiplicador: int = 1
+    # Detalhar elementos (P.15a): o cálculo refeito daria outro desenho, mas o detalhe foi editado ou verificado e não foi
+    # sobrescrito; fica marcado até ser refeito pelo cálculo ou gerado de novo igual
+    desatualizado: bool = False
+    # menu Arquivo do editor de armaduras (Eng. Rodrigo, 23/11/2026): a pasta da árvore escolhida ao salvar; vazio = a
+    # pasta do tipo (`arvore_detalhes.PASTA_DO_TIPO`)
+    pasta: str = ""
+    # pedido de 25/11/2026: a folha de onde o detalhe foi tirado (tarja «Desenho fora do projeto»), para o botão direito
+    # «Voltar para a folha de origem» na árvore; vazio quando o detalhe está numa folha ou nunca esteve
+    folha_de_origem: str = ""
 
     @property
     def tabela_camadas(self) -> str:
@@ -147,6 +176,18 @@ def validar(doc: DocumentoDesenho, objetos=None) -> list[str]:
             erros.append(f"nível {n.numero}: sem nome")
         if not isinstance(n.visivel, bool) or not isinstance(n.travado, bool):
             erros.append(f"nível {n.numero}: visível e travado são sim ou não")
+    if not isinstance(doc.desatualizado, bool):
+        erros.append("desatualizado deve ser sim ou não")
+    if not _inteiro(doc.multiplicador) or doc.multiplicador < 1:
+        erros.append("multiplicador do documento (elementos iguais) deve ser inteiro positivo")
+    if not isinstance(doc.pavimento_id, str):
+        erros.append("pavimento do documento deve ser texto")
+    if not isinstance(doc.pasta, str):
+        erros.append("pasta do documento deve ser texto")
+    if not isinstance(doc.folha_de_origem, str):
+        erros.append("folha de origem do documento deve ser texto")
+    if doc.verificacao not in ESTADOS_VERIFICACAO:
+        erros.append(f"verificação do documento: uma de {', '.join(ESTADOS_VERIFICACAO)}")
     if not isinstance(doc.aplicacao, dict):
         erros.append("aplicação do documento deve ser um dicionário")
     elif doc.aplicacao and not (isinstance(doc.aplicacao.get("tipo"), str)
@@ -163,6 +204,8 @@ def validar(doc: DocumentoDesenho, objetos=None) -> list[str]:
     for o in conferir:
         if o.nivel not in validos:
             erros.append(f"objeto {o.id}: nível {o.nivel} não existe")
+        if not isinstance(o.conjunto, str):
+            erros.append(f"objeto {o.id}: conjunto do ferro deve ser texto")
         if sum(x is not None for x in (o.primitiva, o.anotacao, o.ferro, o.tabela)) != 1:
             erros.append(f"objeto {o.id}: uma primitiva, uma anotação, um ferro ou uma tabela, um só "
                          "(não as duas nem nenhuma)")
@@ -325,8 +368,17 @@ def caixa_objeto(o: ObjetoDesenho) -> tuple[float, float, float, float] | None:
 
 
 def caixa(doc: DocumentoDesenho, so_visiveis: bool = True) -> tuple[float, float, float, float] | None:
-    """Caixa (xmin, ymin, xmax, ymax) em m dos objetos (visíveis, por padrão): a união das caixas de cada um."""
-    caixas = [c for c in map(caixa_objeto, doc.visiveis() if so_visiveis else doc.objetos) if c is not None]
+    """Caixa (xmin, ymin, xmax, ymax) em m dos objetos (visíveis, por padrão): a união das caixas de cada um. A tabela
+    de ferros entra com a grade desenhada (P.7f: a vista na folha precisa do tamanho todo, não só da inserção)."""
+    def de(o):
+        if o.tabela is not None:
+            from estructo.desenho.relacao_ferros import caixa_do_objeto
+            try:
+                return caixa_do_objeto(o.tabela, doc, doc.escala)
+            except ValueError:
+                return caixa_objeto(o)
+        return caixa_objeto(o)
+    caixas = [c for c in map(de, doc.visiveis() if so_visiveis else doc.objetos) if c is not None]
     if not caixas:
         return None
     return (min(c[0] for c in caixas), min(c[1] for c in caixas), max(c[2] for c in caixas),

@@ -57,13 +57,15 @@ def test_edificio_sempre_tem_pavimento_fundacao():
     """Pedido de 08/11/2026: não existe edifício sem o pavimento Fundação."""
     from estructo.modelo import garantir_fundacao, problemas_fundacao
     e = edificio_padrao(_projeto(), "Torre")
-    assert [(p.nome, p.tipo, p.cota, p.altura) for p in e.pavimentos] == [("Fundação", "Fundação", -1.0, 1.0)]
+    # pé-direito até o pavimento de baixo (26/11/2026): a fundação não tem pavimento abaixo, zero
+    assert [(p.nome, p.tipo, p.cota, p.pe_direito) for p in e.pavimentos] == [("Fundação", "Fundação", -1.0, 0.0)]
     assert problemas_fundacao(e) == []
     t = _torre()                                    # edifício antigo, sem Fundação
     assert problemas_fundacao(t) == ["O edifício precisa de um pavimento Fundação."]
     garantir_fundacao(t)
     funda = min(t.pavimentos, key=lambda p: p.cota)
-    assert (funda.tipo, funda.cota, funda.altura) == ("Fundação", -1.0, 1.0)
+    assert (funda.tipo, funda.cota, funda.pe_direito) == ("Fundação", -1.0, 0.0)
+    assert next(p for p in t.pavimentos if p.tipo == "Térreo").pe_direito == 1.0   # o térreo fica a 1,00 da fundação
     assert problemas_fundacao(t) == []
     garantir_fundacao(t)                            # não duplica
     assert sum(p.tipo == "Fundação" for p in t.pavimentos) == 1
@@ -234,7 +236,8 @@ def test_corte_esquematico_hachura_o_pavimento_em_edicao_e_desenha_a_fundacao():
     tipos = {p.id: p.tipo for p in e.pavimentos}
     assert [a.nome for a in g.andares] == [f"Pavimento {k}" if tipos[i.pavimento_id] == "Tipo" else i.nome
                                            for k, i in enumerate(e.instancias())]       # 10 andares
-    assert [a.numero for a in g.andares if a.destacado] == list(range(1, 9))         # as 8 repetições
+    # 26/11/2026: hachurada a faixa do pé-direito de cada repetição, logo abaixo da laje dela
+    assert [a.numero for a in g.andares if a.destacado] == list(range(0, 8))         # as 8 repetições
     ys = [a.retangulo.top() for a in g.andares]
     assert ys == sorted(ys, reverse=True)                                            # de baixo para cima
     assert g.pecas == []                                       # padrão "Não definido": sem desenho (09/11/2026)
@@ -246,9 +249,12 @@ def test_corte_esquematico_hachura_o_pavimento_em_edicao_e_desenha_a_fundacao():
     radier = geometria(e, 320, 600, None)
     assert [p.tipo for p in radier.pecas] == ["radier"]
     assert radier.pecas[0].retangulo.width() == pytest.approx(radier.base.width())   # sob toda a base
-    # cada andar tem altura proporcional: Térreo 3,00 m e Tipo 2,88 m
-    terreo, tipo1 = g.andares[0].retangulo.height(), g.andares[1].retangulo.height()
-    assert tipo1 / terreo == pytest.approx(2.88 / 3.0)
+    # como no corte do TQS (26/11/2026 22h35): a faixa acima de cada nível vai até o de cima, proporcional
+    c = [i.cota for i in e.instancias()]
+    faixa1, faixa2 = g.andares[1].retangulo.height(), g.andares[2].retangulo.height()
+    assert faixa2 / faixa1 == pytest.approx((c[3] - c[2]) / (c[2] - c[1]))
+    assert all(a.retangulo.bottom() == pytest.approx(g.niveis[k].y) for k, a in enumerate(g.andares))
+    assert g.andares[1].retangulo.bottom() == pytest.approx(g.andares[0].retangulo.top())
 
 
 def test_corte_esquematico_segue_o_modelo_dxf():
@@ -262,25 +268,32 @@ def test_corte_esquematico_segue_o_modelo_dxf():
     g = geometria(e, 520, 900, None)
     formas = [a.forma for a in g.andares]
     # 09/11/2026: o térreo é mais largo que o tipo; o ático fica reduzido
-    assert formas == ["fundacao", "largo", "normal"] + ["normal"] * 16 + ["reduzido", "reduzido", "cobertura"]
+    # 26/11/2026 (corte do TQS): a forma é a da faixa ACIMA de cada nível, pelo tipo do pavimento de cima (o
+    # pé-direito dele, 22h46): larga só no térreo e abaixo e no sobressolo; reduzida no ático, barrilete, reservatório
+    # e cobertura; o nível mais alto é só a linha
+    assert formas == ["fundacao", "normal", "normal"] + ["normal"] * 15 + ["reduzido"] * 3 + ["cobertura"]
     assert [a.numero for a in g.andares] == list(range(22))
     base, terreo = g.andares[0].retangulo, g.andares[1].retangulo
     tipo, atico, cobertura = g.andares[5].retangulo, g.andares[19].retangulo, g.andares[21].retangulo
-    assert base.left() < terreo.left() and base.right() > terreo.right()          # base mais larga
-    assert terreo.width() > tipo.width() and terreo.center().x() == pytest.approx(tipo.center().x())
+    # 27/11/2026 00h47: a base no mesmo alinhamento dos pavimentos acima (sem o avanço)
+    assert base.left() == pytest.approx(terreo.left()) and base.right() == pytest.approx(terreo.right())
+    assert terreo.width() == pytest.approx(tipo.width()) and terreo.center().x() == pytest.approx(tipo.center().x())
     # topo reduzido ao vão central: metade da largura do edifício (900 a 1800 de 450 a 2250 no DXF)
     assert atico.width() == pytest.approx(tipo.width() / 2) and atico.center().x() == pytest.approx(tipo.center().x())
-    assert cobertura.width() == pytest.approx(atico.width())
+    assert cobertura.width() == pytest.approx(atico.width()) and cobertura.height() == 0   # só a linha do topo
+    # 26/11/2026: o terreno fica no nível do térreo; o nível mais alto é o da cobertura
     assert g.y_terreno == pytest.approx(terreo.bottom()) and g.terreno.right() <= base.left() + 1e-6
-    assert len(g.niveis) == 22 and g.niveis[-1].cota == pytest.approx(61.85)       # a cobertura fecha no seu nível
-    assert len(g.andares[5].pilares) == 4 and len(g.andares[19].pilares) == 2 and len(g.andares[0].pilares) == 6
-    assert len(g.andares[1].pilares) == 6                                          # térreo largo: um pilar a mais de cada lado
+    assert len(g.niveis) == 22 and g.niveis[-1].cota == pytest.approx(61.85)
+    # a base é a faixa entre a fundação (a linha mais baixa) e o térreo
+    assert base.bottom() == pytest.approx(g.niveis[0].y) and base.top() == pytest.approx(terreo.bottom())
+    assert len(g.andares[5].pilares) == 4 and len(g.andares[19].pilares) == 2 and len(g.andares[0].pilares) == 4
+    assert len(g.andares[1].pilares) == 4              # 22h46: acima do térreo (lazer), a largura do tipo
     # nome da planta só na primeira ocorrência
     assert [a.planta for a in g.andares[3:6]] == ["Tipo", "", ""]
-    # sem pavimento Fundação: a base continua desenhada, mais larga, sob o piso mais baixo
+    # sem pavimento Fundação: a base continua desenhada sob o piso mais baixo, no mesmo alinhamento
     g2 = geometria(_torre(), 320, 600, None)
-    assert g2.base is not None and g2.base.width() > g2.andares[0].retangulo.width()
-    # 09/11/2026: a cobertura não reduz; a laje final tem a largura do andar de baixo
+    assert g2.base is not None and g2.base.width() == pytest.approx(g2.andares[0].retangulo.width())
+    # o nível mais alto, só a linha, com a largura da faixa de baixo
     assert g2.andares[-1].forma == "cobertura"
     assert g2.andares[-1].retangulo.width() == pytest.approx(g2.andares[-2].retangulo.width())
 
@@ -303,11 +316,13 @@ def test_corte_esquematico_sem_distorcao_e_dentro_da_area(largura, altura):
     g = geometria(e, largura, altura, None)
     tipo = g.andares[1]
     # largura do andar normal = 1800 cm de desenho = 18 m; altura = pé-direito do Tipo
-    assert tipo.retangulo.height() / tipo.retangulo.width() == pytest.approx(tipo.altura / 18.0, rel=1e-6)
+    assert tipo.retangulo.height() / tipo.retangulo.width() == pytest.approx(
+        (g.andares[2].cota - tipo.cota) / 18.0, rel=1e-6)
     _dentro(g, largura, altura)
     # centrado na horizontal quando a altura é que limita
     x_min = -900.0 if g.com_nomes else -320.0          # limites horizontais do desenho (modelo DXF)
-    assert g.x(x_min) == pytest.approx(largura - g.x(3360.0), abs=1e-6)
+    from estructo_ui.corte_esquematico import X_MAX
+    assert g.x(x_min) == pytest.approx(largura - g.x(X_MAX), abs=1e-6)
 
 
 def test_corte_esquematico_com_repeticoes_sobrepostas_fica_na_tela():
@@ -321,7 +336,7 @@ def test_corte_esquematico_com_repeticoes_sobrepostas_fica_na_tela():
     _dentro(g, 330, 700)
     cotas = [a.cota for a in g.andares]
     assert cotas == sorted(cotas)
-    assert max(nv.cota for nv in g.niveis) == pytest.approx(24.0)      # o Pavimento 4 5 termina em 24 m
+    assert max(nv.cota for nv in g.niveis) == pytest.approx(21.0)      # o Pavimento 4 5 fica em 9 + 4 × 3 = 21 m
 
 
 def test_corte_esquematico_ignora_linha_sem_cota_e_aceita_cota_inteira(qtbot):
@@ -344,8 +359,11 @@ def test_corte_esquematico_tipos_novos_no_topo_ficam_reduzidos():
         Pavimento("Cobertura", 24.0, 1.0, "Cobertura")])
     formas = [a.forma for a in geometria(e, 330, 700, None).andares]
     # 09/11/2026: só ático, barrilete e reservatório reduzem; térreo, garagem e subsolo alargam
-    assert formas == (["fundacao", "largo", "normal"] + ["normal"] * 3
-                      + ["normal", "reduzido", "normal", "reduzido", "cobertura"])
+    # 26/11/2026 22h46: a faixa é do pavimento de cima; reduzida no ático, barrilete, reservatório e cobertura;
+    # 27/11/2026 00h08: e na casa de máquinas
+    assert formas == (["fundacao", "normal", "normal"] + ["normal"] * 3
+                      + ["reduzido", "reduzido", "reduzido", "reduzido", "cobertura"])
+    # 21/11/2026: a cobertura do topo é um andar como os outros (a regra da «só laje final» foi eliminada)
 
 
 def test_janela_cria_fundacao_e_nao_deixa_remover(qtbot):
@@ -373,7 +391,7 @@ def test_janela_monta_o_edificio_com_todos_os_parametros(qtbot):
     j = JanelaEdificio(e, projeto=p)
     qtbot.addWidget(j)
     assert [j.abas.tabText(i) for i in range(j.abas.count())] == \
-        ["Gerais", "Modelo", "Pavimentos", "Materiais", "Cobrimentos", "Vento", "Critérios"]
+        ["Gerais", "Modelo", "Pavimentos", "Materiais", "Cobrimentos", "Vento", "Empuxo", "Critérios"]
     assert j.tabela_criterios.rowCount() == len(DO_EDIFICIO)
     assert not j.barra.botao_aplicar.isEnabled()
     j.uso.setCurrentText("Escritórios")
@@ -385,7 +403,7 @@ def test_janela_monta_o_edificio_com_todos_os_parametros(qtbot):
     novo = j.edificio()
     assert (novo.uso, novo.norma, novo.fundacao, novo.modelo_estrutural, novo.fck_pilares, novo.caa) == \
         ("Escritórios", "NBR 6118:2014 (só validação)", "Sapatas", "VI", 40.0, "III")
-    assert j.rotulos_norma["laje"].text() == "35 mm"            # tabela 7.2, laje, CAA III
+    assert j.rotulos_norma["laje"].text() == "35"            # tabela 7.2, laje, CAA III
     assert j.barra.botao_aplicar.isEnabled()
     # cobrimento do usuário sem justificativa segura o OK
     j.campos_cobrimento["laje"].editor.setText("40")
@@ -481,16 +499,22 @@ def test_corte_esquematico_estrutura_em_cinza_sem_linhas_de_encontro(qtbot):
     assert imagem.pixelColor(vao, int(andar.retangulo.center().y())).name() == QColor(CORES.fundo_vista).name()
 
 
-def test_controle_rigoroso_desabilitado_no_perfil_2023(qtbot):
-    # NBR 6118:2023 7.4.7.4: Δc = 5 mm só para estruturas da NBR 9062 (DUVIDAS D-02)
+def test_controle_rigoroso_liberado_e_notas_da_tabela_6_1_na_janela(qtbot):
+    """D-432 (21/11/2026): a caixa do Δc fica liberada no perfil 2023; notas a e b da tabela 6.1 mudam a CAA de
+    projeto (II com nota a → I: viga/pilar 25 mm, C20 mínimo) e a nota b só vale para II e III."""
     from estructo_ui.janelas.edificio import JanelaEdificio
     projeto = Projeto(obra=Obra("X"))
     adicionar_edificio(projeto, Edificio("Torre"))
     j = JanelaEdificio(projeto.edificios[0], projeto=projeto)
     qtbot.addWidget(j)
-    assert not j.controle.isEnabled() and "NBR 9062" in j.controle.toolTip()
-    j.norma.setCurrentText("NBR 6118:2014 (só validação)")
-    assert j.controle.isEnabled() and j.controle.toolTip() == ""
+    assert j.controle.isEnabled() and j.motivo_controle.isHidden()
+    j.caa.setCurrentIndex(j.caa.findData("II"))
+    j.nota_a.setChecked(True)
+    assert j.caa_projeto.text().startswith("I ") and j.rotulos_norma["viga/pilar"].text() == "25"
+    e = j.edificio()
+    assert (e.caa, e.caa_nota_a, e.caa_projeto) == ("II", True, "I")
+    j.caa.setCurrentIndex(j.caa.findData("IV"))
+    assert not j.nota_b.isEnabled()
 
 
 def test_usos_especiais_tip01():
@@ -500,3 +524,116 @@ def test_usos_especiais_tip01():
     assert set(USOS_ESPECIAIS) <= set(USOS_EDIFICIO)
     assert uso_da_lista("muro de arrimo") == "Muro de arrimo / contenções"
     assert uso_da_lista("somente protensão") == "Somente protensão de vigas isoladas"
+
+
+def test_subsolo_abaixo_do_terreno_e_sobressolo():
+    """Pedidos de 21/11/2026: o subsolo fica abaixo da linha do terreno (a hachura de solo desce ao lado dele até a base,
+    encostada na face do subsolo); nenhum pavimento acima do terreno fica abaixo do subsolo; tipo novo Sobressolo,
+    acima do térreo, largo como ele, siglas 1SB, 2SB de baixo para cima (hipótese D-431)."""
+    from estructo.modelo import problemas_ordem_pavimentos, siglas_das_ocorrencias
+    e = Edificio("Torre", "Residencial", pavimentos=[
+        Pavimento("Fundação", -7.0, 1.0, "Fundação"), Pavimento("Subsolo 2", -6.0, 3.0, "Subsolo"),
+        Pavimento("Subsolo 1", -3.0, 3.0, "Subsolo"), Pavimento("Térreo", 0.0, 3.0, "Térreo"),
+        Pavimento("Sobressolo 1", 3.0, 3.0, "Sobressolo"), Pavimento("Sobressolo 2", 6.0, 3.0, "Sobressolo"),
+        Pavimento("Tipo", 9.0, 2.88, "Tipo", repeticoes=2), Pavimento("Cobertura", 14.76, 3.0, "Cobertura")])
+    assert problemas_ordem_pavimentos(e) == []
+    assert siglas_das_ocorrencias([p.tipo for p in e.pavimentos for _ in range(p.repeticoes)]) == [
+        "FUN", "2SS", "1SS", "TER", "1SB", "2SB", "01P", "02P", "COB"]
+    g = geometria(e, 520, 900, None)
+    # 27/11/2026 00h47: sem o avanço; subsolos, térreo e sobressolos no alinhamento do tipo
+    assert [a.forma for a in g.andares][1:6] == ["normal"] * 5
+    sub2, terreo = g.andares[1].retangulo, g.andares[3].retangulo
+    assert g.y_terreno == pytest.approx(terreo.bottom())              # 26/11/2026: no nível do térreo
+    assert g.terreno.bottom() == pytest.approx(sub2.bottom()) and g.terreno.right() == pytest.approx(sub2.left())
+    # sem térreo, o terreno fica no topo do subsolo mais alto
+    sem_terreo = Edificio("T", "Residencial", pavimentos=[
+        Pavimento("Subsolo", -3.0, 3.0, "Subsolo"), Pavimento("Tipo", 0.0, 3.0, "Tipo")])
+    g2 = geometria(sem_terreo, 520, 900, None)
+    assert g2.y_terreno == pytest.approx(g2.andares[1].retangulo.bottom())
+    # térreo (ou qualquer pavimento acima do terreno) abaixo do subsolo e sobressolo abaixo do térreo: erro
+    invertido = Edificio("T", "Residencial", pavimentos=[
+        Pavimento("Térreo", -3.0, 3.0, "Térreo"), Pavimento("Subsolo", 0.0, 3.0, "Subsolo"),
+        Pavimento("Sobressolo", -6.0, 3.0, "Sobressolo")])
+    mensagens = " ".join(m for _k, m in problemas_ordem_pavimentos(invertido))
+    assert "abaixo do térreo" in mensagens and "sobressolo fica sempre acima do térreo" in mensagens
+    so_tipo = Edificio("T", "Residencial", pavimentos=[
+        Pavimento("Tipo", -3.0, 3.0, "Tipo"), Pavimento("Subsolo", 0.0, 3.0, "Subsolo")])
+    assert "abaixo do terreno" in problemas_ordem_pavimentos(so_tipo)[0][1]
+
+
+def test_corte_esquematico_zoom_no_cursor_e_enquadrar(qtbot):
+    """Pedido de 26/11/2026 22h49: a roda aproxima no ponto do cursor (o ponto sob ele fica parado), o arrasto move o
+    desenho aproximado e «Enquadrar» volta ao desenho inteiro."""
+    from PySide6.QtCore import QPointF
+
+    from estructo_ui.corte_esquematico import CorteEsquematico
+    w = CorteEsquematico()
+    qtbot.addWidget(w)
+    w.resize(520, 700)
+    w.mostrar(_torre(), None)
+    cursor = QPointF(300.0, 400.0)
+    antes = w.no_desenho(cursor)
+    w.aproximar(2.0, cursor)
+    assert w.zoom == 2.0
+    depois = w.no_desenho(cursor)
+    assert (depois.x(), depois.y()) == pytest.approx((antes.x(), antes.y()))
+    # ponto do desenho (300, 400) na tela: 2 × 300 + dx = 300 → dx = −300
+    assert (w.deslocamento.x(), w.deslocamento.y()) == pytest.approx((-300.0, -400.0))
+    w.aproximar(0.1, cursor)                     # não afasta além do desenho inteiro
+    assert w.zoom == 1.0 and (w.deslocamento.x(), w.deslocamento.y()) == (0.0, 0.0)
+    w.aproximar(3.0, cursor)
+    w.botao_enquadrar.click()
+    assert w.zoom == 1.0 and (w.deslocamento.x(), w.deslocamento.y()) == (0.0, 0.0)
+    assert w.findChild(type(w.botao_dxf), "exportarCorteDxf") is w.botao_dxf
+
+
+def test_corte_esquematico_exporta_dxf(qtbot, tmp_path):
+    """Pedido de 26/11/2026 22h49: o DXF sai igual à tela, em metros, com cada linha de nível na cota dela (térreo
+    0,00, tipos 3,00 a 23,16, cobertura 26,04), textos em Romans e o pé-direito girado 90°."""
+    import ezdxf
+
+    from estructo_ui.corte_esquematico import exportar_dxf
+    caminho = exportar_dxf(_torre(), str(tmp_path / "corte.dxf"))
+    doc = ezdxf.readfile(caminho)
+    msp = doc.modelspace()
+    textos = {t.dxf.text: t for t in msp.query("TEXT")}
+    assert "CORTE ESQUEMÁTICO" in textos
+    for nivel in ("0,00 m", "+3,00 m", "+26,04 m"):           # cota positiva com o sinal; em metros
+        assert nivel in textos
+    assert all(t.dxf.style == "Romans" for t in textos.values())
+    # linhas horizontais de nível (camada das cotas) nas cotas 0,00, 3,00 e 26,04
+    ys = sorted({round(ln.dxf.start.y, 3) for ln in msp.query("LINE[layer=='CORTE-COTAS']")
+                 if abs(ln.dxf.start.y - ln.dxf.end.y) < 1e-9 and abs(ln.dxf.start.x - ln.dxf.end.x) > 1.0})
+    for cota in (0.0, 3.0, 5.88, 23.16, 26.04):
+        assert any(abs(y - cota) < 1e-6 for y in ys), (cota, ys)
+    # pé-direito do tipo (2,88) escrito ao longo da linha de cotas, girado 90°
+    assert textos["2,88"].dxf.rotation == pytest.approx(90.0)
+    assert len(msp.query("HATCH")) >= 1 and len(msp.query("LWPOLYLINE")) > 10
+
+
+def test_corte_esquematico_texto_em_proporcao_ao_desenho(qtbot, monkeypatch):
+    """26/11/2026 23h05: o texto é do desenho, na proporção do corte do TQS (maiúsculas de 0,40 m, ~1/7 do pé-direito):
+    a altura das maiúsculas é 0,40 × escala (px por metro) e o zoom da tela amplia o texto junto com o corte."""
+    from PySide6.QtGui import QFont, QFontMetricsF
+
+    import estructo_ui.corte_esquematico as ce
+    g = ce.geometria(_torre(), 520.0, 700.0, None)
+    for escala in (g.escala_y, 3 * g.escala_y):
+        f = ce.fonte_do_desenho(QFont(), escala)
+        # a métrica da fonte vem arredondada pelo rasterizador em tamanhos pequenos: tolerância de 10 %
+        assert QFontMetricsF(f).capHeight() == pytest.approx(0.40 * escala, rel=0.10)
+    transformacoes = []
+    original = ce.desenhar
+
+    def registrar(p, *a):
+        transformacoes.append(p.transform().m11())
+        original(p, *a)
+    monkeypatch.setattr(ce, "desenhar", registrar)
+    w = ce.CorteEsquematico()
+    qtbot.addWidget(w)
+    w.resize(520, 700)
+    w.mostrar(_torre(), None)
+    w.grab()
+    w.aproximar(3.0, w.rect().center().toPointF())
+    w.grab()
+    assert transformacoes[0] == 1.0 and transformacoes[-1] == 3.0

@@ -183,10 +183,31 @@ SecaoAnalitica
   Saint-Venant da própria relação de lados (e não `b·t³/3`, que superestima J em abas grossas, comuns no
   pilar L), marcada como aproximação até haver integração numérica com teste. A viga T usa a mesma regra
   (alma + mesa). A seção exata do livro para seções abertas entra com o teste de oráculo.
+- Pilar com `pilar_parede = "Discretizado"` (U.11d, D-232, hipótese D-363): no lugar da barra única, uma barra por
+  lâmina (`pilares.laminas`), retangular comprimento × espessura, no centro da lâmina, entre os nós do centroide do
+  pilar, com offsets rígidos horizontais (motivo `lamina_pilar`). A segunda origem da barra marca a lâmina
+  (`lamina:<id>`). Peso próprio pela área de cada lâmina. `esforcos_de_laminas` entrega o `EsforcoLamina`, e
+  `esforcos_de_pilares` soma as lâminas no centroide.
 - Mesa colaborante (P11): a largura vem de `Viga.mesa` ("Padrão da norma", "Máxima" ou "Fixa") e da
   NBR 6118, item 14.6.2.2, citado pelo número, nunca transcrito. Na grelha do Modelo IV a
   laje já tem rigidez própria; a seção T no pórtico é critério separado, para não duplicar rigidez
   (ANA-02).
+
+### 4.3 Cascas (S.7b1, ADR-0012; esquema 8)
+
+- `CascaAnalitica`: id, 4 nós (ordem anti-horária em torno da normal local e3 = (x3 − x1) × (x4 − x2)), espessura (m),
+  material (E pela NBR 6118, item 8.2.8, e ν = 0,2 pelo 8.2.9), modificadores por conjunto de rigidez
+  (f_membrana, f_flexao), origem, trabalho ("parede") e, desde o esquema 9 (S.7b2), `apoio_elastico` = (kh, kv) em
+  kN/m³ (Winkler distribuído, matriz consistente; base do muro no solo). Elemento do solver: `solver/casca.py` (MITC4 + membrana com
+  drilling).
+- `CargaSuperficie` (kN/m²) por caso: `pressao` nos 4 nós, na normal +e3, bilinear (empuxo), e `q` global uniforme
+  (peso próprio).
+- Resultado por caso e por combinação: esforços por metro no centro, nos eixos locais (nx, ny, nxy, mx, my, mxy, qx,
+  qy; e solo_x, solo_y, solo_z, a força por área do apoio elástico na casca) e os eixos e1, e2, e3. A força do solo
+  não aparece em `reacoes` (que são só dos vínculos): o equilíbrio e a estabilidade (S.7f) integram solo_* nas cascas
+  da base. solo_* sai no centro do elemento; a tensão na borda (máxima de Das) pede a extrapolação no S.7f. A casca exige os 6 GL ativos nos seus nós; nó de grelha ou mestre de diafragma bloqueia.
+- O drilling não engasta uma barra ligada a um só nó no plano da casca: a ligação no plano é por elos rígidos na
+  altura da seção (nota do S.7b0 no ADR-0012).
 
 ## 5. Offsets, trechos rígidos e excentricidades
 
@@ -227,7 +248,7 @@ Offset
 
 | `Pilar.nasce_em` | No pórtico (Modelo IV) |
 |---|---|
-| Fundação ou solo; Pilar, bloco, sapata ou tubulão | Vínculo no nó da base conforme `Pilar.vinculo` |
+| Vinculado no solo; Pilar, sapata, bloco, tubulão ou cortina (D-276) | Vínculo no nó da base conforme `Pilar.vinculo` |
 | Viga | O nó da base é um nó da viga de transição (sem vínculo externo; D-20) |
 | Laje | No Modelo IV o pilar descarrega como carga na grelha da laje; no VI, nó da malha da laje. Pergunta Q5 |
 
@@ -263,6 +284,89 @@ Proposta: (b) no perfil de validação contra o TQS e (a) disponível como alter
 mesmo snapshot dizendo qual foi usada. Plantas com grandes aberturas ficam com aviso para diafragma
 semirrígido (6.2), sem decisão automática.
 
+Muro integrado (S.7b4, D-193 item 5): a laje apoiada no muro trava o topo do fuste. Os nós do topo ao alcance de uma
+laje da ocorrência (de qualquer tipo, com o topo na altura dela) entram como escravos do diafragma (a). Com o P16 em uso, a planta com muro travado recebe o
+diafragma (a) mesmo assim, e as outras seguem com o P16 (hipótese D-197, aviso `S7-MURO-DIAFRAGMA`). O topo sem laje
+ao alcance fica livre, com aviso `S7-MURO-TOPO`.
+
+Aterro do muro integrado (S.7c, D-270; `analitico/empuxo_muro.py`): três casos próprios, `Empuxo` e `Peso do
+aterro` (permanentes) e `Sobrecarga no aterro` (variável), no conjunto ELU_vertical. Empuxo do solo (K·σ'v) e água
+(γw = 10 kN/m³) como pressão nas cascas do fuste entre o topo da base e a superfície do aterro da última etapa; peso
+do aterro (γ acima do NA, γsat abaixo) e q sobre o talão. K: Rankine, ou o maior entre Rankine e Coulomb na face real
+(componente horizontal); com o topo travado pela laje, repouso K0 = 1 − sen φ' ≥ Ka (critério
+`muros_empuxo_repouso_travado`). A malha corta no topo da base, na superfície do aterro, no NA e na face do talão, e a
+pressão linear por casca fica exata. Coesão desprezada e subpressão no S.7f (avisos `S7-MURO-COESAO`,
+`S7-MURO-SUBPRESSAO`); etapas construtivas no S.7g (`S7-MURO-ETAPAS`).
+Desde o S.7h (D-364), as pressões e o peso sobre o talão vêm do motor do MuroCalc (`empuxo_muro.perfil`), o mesmo do
+cálculo isolado. Isso inclui o terrapleno inclinado β, as camadas (a malha corta nas interfaces) e a coesão pelos
+critérios do app. O NA de cálculo segue a drenagem: sem `drenagem_eficaz`, o aterro satura até a superfície (D-279,
+aviso `S7-MURO-SATURADO`).
+
+Elementos apoiados no muro integrado (S.7d, D-193):
+- pórtico: a malha do muro passa, ao longo da linha, pela projeção na superfície média do fuste da base de cada
+  pilar que nasce no topo e dos vértices e cruzamentos com a linha do eixo de cada viga apoiada nele (cortes a menos de
+  5 cm se juntam), para a peça ligar na sua posição e não ao nó vizinho da malha. A viga cujo fundo e topo abrangem o
+  topo do fuste ganha nó na projeção de cada nó do topo do muro a até (b + t_topo)/2 + folga laje–viga do eixo,
+  ligado a ele por elo rígido (apoio contínuo, no passo da malha do muro; um nó do muro por nó da viga, o mais
+  próximo); o pilar que nasce na cota do topo, a até t_topo/2 + folga da linha do topo, liga ao nó mais próximo por
+  elo rígido e perde o vínculo externo (aviso `S7-PILAR-NO-MURO`). O pilar que atravessa o muro (nasce abaixo do topo)
+  não liga ao fuste (aviso `S7-MURO-PARCIAL`);
+- grelha: o muro é apoio rígido em Z na linha do meio do topo (x = a + t_topo/2), sem rotação (hipótese do item 2 da
+  D-193, aviso `S7-MURO-APOIO-GRELHA`: a favor da segurança no vão, contra no negativo sobre o muro). No pórtico, o nó
+  do topo fica na superfície média do fuste trapezoidal, x_m = a + (t_base + t_topo)/4; a diferença de linha entre os
+  dois modelos é coberta pelo momento de transporte da transferência. A faixa do topo tem esquadria nos vértices da
+  polilinha e, na ponta que encontra outro muro de mesmo topo, avança t_topo além dela (cobre o canto externo da
+  junta; no T com laje dos dois lados do muro corrido, abre um entalhe de t_topo × t_topo na laje do outro lado). Os cortes
+  a 5 cm de outro podem dar casca de proporção até 10 no topo (aceito: só no passo de uma fileira). A viga oblíqua
+  rasa sobre o muro pode ligar a mais de um nó do topo (elos laterais, até (b + t_topo)/2 + folga do eixo), o que
+  põe torção nela, como faria o apoio contínuo largo. A laje cuja altura
+  alcança o topo (rebaixo ≤ dfs ≤ rebaixo + espessura) tem a faixa do topo como obstáculo, e as linhas da malha vão da
+  borda à linha do meio, onde apoiam; a viga sobre o muro apoia em Z em cada nó dela sobre a faixa;
+- transferência: a reação de cada apoio de muro da grelha vai ao nó do topo do muro mais próximo em planta, na mesma
+  ocorrência, como carga nodal (`CargaNodal`, nova no contrato) com o momento de transporte (X − Q) × F. As cargas
+  nodais entram no balanço das cargas (com o momento), nos casos de desaprumo e no γz (S.6), como as concentradas.
+
+Esforços do muro integrado por faixa (S.7e1, `analitico.esforcos_muro`): de cada casca do muro, no centro, n, m e v
+por metro na direção do dimensionamento do L (como o MuroCalc): no fuste, a seção horizontal (t vertical); na base,
+a seção vertical perpendicular à linha (t da ponta ao talão), pela transformação do tensor de placa. Sinais: n de
+tração positiva; m do fuste positivo tracionando a face do aterro e m da base positivo tracionando a face inferior; v
+do fuste é a força do aterro na parte acima da seção (para o lado livre), v da base é a resultante para cima das
+cargas do lado da ponta. Cada valor leva o trecho da linha, as abscissas da faixa no trecho e a altura (fuste) ou a
+abscissa da ponta (base). O trecho sai da paralela da própria malha (esquadria nos vértices), e s é a fração ao longo
+do trecho dela vezes o comprimento do trecho lançado (fica entre 0 e L). A envoltória toma mínimo e máximo por trecho e fileira, sobre as faixas e os casos ou
+combinações dados. O valor no centro converge com O(h²): com a malha padrão de 0,5 m, o momento do fuste no empuxo
+fica cerca de 3 % acima da seção (lado da segurança); com 0,125 m, abaixo de 1 %. Perto das bordas livres de um muro
+curto a faixa difere da média (efeito de placa), e a envoltória pega o maior.
+
+Muro não integrado (S.7e2, hipótese D-360): não entra no pórtico, mas apoia o que se apoia nele. A viga sobre o topo
+ganha vínculo rígido só em Z nos pontos do topo que a malha do muro integrado teria (aviso `S7-MURO-ISOLADO`); o
+pilar que nasce no topo mantém o vínculo da base, com o muro na origem; na grelha, o mesmo apoio rígido em Z do muro
+integrado. As reações viram as cargas do cálculo isolado do muro (`esforcos_muro.cargas_no_muro_isolado`): do
+pórtico, o contrário da reação de cada vínculo do muro por caso; da grelha, pela transferência
+(`Transferencia.cargas_muros`), que não as leva ao pórtico e as conta no balanço.
+
+Etapas construtivas do muro integrado (S.7g, hipótese D-361): o pórtico global calcula a obra pronta (última etapa).
+Cada etapa anterior vai para um modelo próprio, só com o muro (`etapas_muro.modelo_da_etapa`), com o aterro, a
+sobrecarga, o NA e a situação dela: em balanço com o empuxo ativo, ou, se a etapa é travada pela laje e o pórtico
+global tem laje no topo daquela ocorrência, com presos em X e Y só os nós do topo que o pórtico global trava (a laje
+rígida no plano; o resto do topo livre) e o empuxo pelo critério do repouso (D-198). Sem as cargas das peças apoiadas e sem vento. A malha de todos os modelos tem as fileiras
+de todas as etapas, e o dimensionamento e a estabilidade usam a envoltória (`esforcos_muro.envoltoria`) da obra
+pronta e das etapas; os esforços saem por caso, e a combinação pela situação da etapa (Permanente ou Transitória,
+NBR 8681) fica com o dimensionamento (P.6c8) e a estabilidade (S.7f).
+
+Estabilidade do muro integrado (S.7f, hipótese D-362, `estabilidade_muro`): por trecho e combinação característica,
+as reações das molas da base (−k·u integrado por Gauss 2 × 2 em cada casca) dão N, H e o momento em torno da ponta por
+metro, com o atrito levado à face inferior. As verificações são as do motor do P.6c8a: e/B e σ total máxima de base
+rígida (contato parcial sem tração), subpressão linear pelo NA da etapa, deslizamento N'·tg(2/3·φ')/H. O tombamento
+não se aplica com o topo travado pela laje; sem travamento, vale o cálculo isolado do P.6c8a. Os modelos das etapas
+(S.7g) passam pela mesma função.
+
+Escada em balanço com pilar no Início e no Fim (S.8a, K.10d2): a viga inclinada (`escadas.viga_inclinada`) é barra do
+pórtico entre os pilares, com nós no topo da seção e offset vertical (h/2)/cos α até o centroide; salto do patamar e
+ligação aos pilares por elos rígidos (o pilar ganha nó na cota da chegada). Sem divisor de torção (torção de equilíbrio,
+hipótese D-199). Cargas: as do editor por metro de eixo; a torção da carga excêntrica, m = (braço·n) × q, por
+momentos concentrados a cada 0,25 m no máximo. A escada sai das pontas da grelha (K.9b2). Aviso `S8-ESCADA-BALANCO`.
+
 ## 7. Grelha do pavimento e transferência ao pórtico (Modelo IV)
 
 Por instância de planta (as repetições do tipo sem exceção compartilham a grelha; com exceção, a
@@ -273,6 +377,12 @@ ocorrência ganha grelha própria, pela regra do `pavimento_tipo.elementos_da_oc
   35 cm pela D-18; o efetivo do caso se confirma no CT-C3), origem e ângulo
   G5. Cada barra tem largura tributária igual ao espaçamento (ou à faixa até o bordo), espessura da laje,
   divisor de torção G1. Furos e aberturas cortam a malha; bordos livres ficam sem apoio.
+- **PavPlus (S.5c1)**: a laje lisa nervurada da Impacto entra como nervurada (K.3d8b, D-99) com a fôrma Impacto
+  do catálogo; a faixa sem cubeta em volta do pilar é maciça. Seção e consumo conferem com a tabela do fabricante
+  (`tests/test_grelha_pavplus_s5c.py`). O divisor de torção e a malha que o TQS usa na PavPlus se conferem no CT-D4.
+- **Modos de vibração (S.10, D-365)**: `snapshot.modos_snapshot` e `modal.modos_da_combinacao` resolvem
+  K·φ = ω²·M·φ com a rigidez do conjunto do caso e a massa do peso das cargas (|Fz|/g; combinação frequente pelo 23.3 da
+  NBR 6118:2023). As formas saem normalizadas pela massa.
 - **Apoio das vigas e lajes nos pilares**: G7 a G11 (mola de pilar fictício, divisor REDMOL e
   multiplicador de largura LEPMOL),
   plastificação G12 e G13, barras rígidas dentro do pilar G14.

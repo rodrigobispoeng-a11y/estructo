@@ -1,0 +1,1327 @@
+"""Editor de folhas (P.7c, D-262 e D-263): a folha da lista de emissão com o papel, a moldura, o carimbo provisório,
+as áreas reservadas e as vistas vivas dos documentos do projeto.
+
+A cena fica em mm de papel (y para cima, como a folha). Cada vista desenha o documento na escala dela, pela
+conversão de `estructo.desenho.folha`; mudar o documento redesenha a folha. Clique seleciona a vista, arrastar com o
+botão esquerdo move (um comando `mover_vista` ao soltar), Delete apaga a vista e o duplo clique pede para abrir o
+documento. Como no editor de armaduras: roda dá zoom, arrastar com a roda pressionada faz o Pan e dois cliques na roda
+enquadram a folha inteira (pedido de 25/11/2026). Toda mudança passa pelos comandos de domínio (PLANEJAMENTO 10.1): a aba só chama `executar`.
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QBrush, QColor, QFont, QPainterPath, QPen, QTransform
+from PySide6.QtWidgets import (
+    QComboBox, QDialog, QGraphicsPathItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem, QHBoxLayout,
+    QBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+)
+
+from estructo.desenho import carimbo as cb
+from estructo.desenho import folha as fl
+from estructo_ui.desenho2d.documento_vista import caminho_da_primitiva
+from estructo_ui.desenho2d.vista import CanvasDesenho2D, VistaDesenho2D
+
+COR_PAPEL, COR_FORA = "#FFFFFF", "#D9DEDC"
+COR_MOLDURA, COR_CARIMBO, COR_RESERVA = "#000000", "#202D29", "#8A9590"
+COR_VISTA, COR_SELECAO, COR_DOC = "#28604D", "#2F80ED", "#1F2A26"
+COR_GUIA = "#E0457B"
+COR_CONFLITO = "#D11A1A"        # quadro da vista em conflito (fora, sobreposta ou no carimbo): trava salvar e emitir            # linhas auxiliares de alinhamento (pedido de 25/11/2026)
+TOLERANCIA_ALINHAR_PX = 8.0     # distância na tela em que o desenho movido encosta no alinhamento dos vizinhos
+ARRASTO_MINIMO_PX = 3.0
+
+
+def _pintar(item, cor: QColor) -> None:
+    """Todas as linhas, textos e preenchimentos do desenho na cor dada (o detalhe em conflito, em vermelho)."""
+    from PySide6.QtWidgets import QAbstractGraphicsShapeItem, QGraphicsLineItem
+    for filho in [item, *item.childItems()]:
+        if isinstance(filho, (QAbstractGraphicsShapeItem, QGraphicsLineItem)):
+            caneta = filho.pen()
+            caneta.setColor(cor)
+            filho.setPen(caneta)
+        if isinstance(filho, QAbstractGraphicsShapeItem) and filho.brush().style() != Qt.BrushStyle.NoBrush:
+            pincel = filho.brush()
+            pincel.setColor(cor)
+            filho.setBrush(pincel)
+
+
+class _CanvasFolha(CanvasDesenho2D):
+    def mousePressEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        if evento.button() == Qt.MouseButton.LeftButton and self.dona.movendo():
+            self.dona.colocar(self.mapToScene(evento.position().toPoint()))
+            evento.accept()
+            return
+        if evento.button() == Qt.MouseButton.LeftButton:
+            self.dona.pressionar(self.mapToScene(evento.position().toPoint()), evento.position())
+            evento.accept()
+            return
+        super().mousePressEvent(evento)
+
+    def mouseMoveEvent(self, evento) -> None:  # noqa: N802
+        if self.dona.movendo() and self._arrasto is None:
+            self.dona.seguir(self.mapToScene(evento.position().toPoint()))
+        if self.dona.arrastando():
+            self.dona.arrastar_vista(self.mapToScene(evento.position().toPoint()), evento.position())
+            evento.accept()
+            return
+        super().mouseMoveEvent(evento)
+
+    def mouseReleaseEvent(self, evento) -> None:  # noqa: N802
+        if evento.button() == Qt.MouseButton.LeftButton:
+            self.dona.soltar(self.mapToScene(evento.position().toPoint()))
+            evento.accept()
+            return
+        super().mouseReleaseEvent(evento)
+
+    def mouseDoubleClickEvent(self, evento) -> None:  # noqa: N802
+        if evento.button() == Qt.MouseButton.LeftButton:
+            self.dona.duplo_clique(self.mapToScene(evento.position().toPoint()))
+            evento.accept()
+            return
+        super().mouseDoubleClickEvent(evento)
+
+    # P.7c2: o detalhe arrastado da árvore (lista da pasta) entra na folha onde for solto
+    def _id_do_detalhe(self, evento) -> str:
+        from estructo_ui.navegador import MIME_DETALHE
+        dados = evento.mimeData()
+        return bytes(dados.data(MIME_DETALHE)).decode() if dados.hasFormat(MIME_DETALHE) else ""
+
+    def dragEnterEvent(self, evento) -> None:  # noqa: N802
+        if self.dona.aceita_detalhe(self._id_do_detalhe(evento)):
+            evento.acceptProposedAction()
+        else:
+            evento.ignore()
+
+    def dragMoveEvent(self, evento) -> None:  # noqa: N802
+        self.dragEnterEvent(evento)
+
+    def dropEvent(self, evento) -> None:  # noqa: N802
+        ref = self._id_do_detalhe(evento)
+        if self.dona.aceita_detalhe(ref):
+            self.dona.inserir_detalhe(ref, self.mapToScene(evento.position().toPoint()))
+            evento.acceptProposedAction()
+        else:
+            evento.ignore()
+
+    def contextMenuEvent(self, evento) -> None:  # noqa: N802
+        menu = self.dona.menu_da_vista(self.mapToScene(evento.pos()))
+        if menu is not None:
+            menu.exec(evento.globalPos())
+        evento.accept()
+
+    def keyPressEvent(self, evento) -> None:  # noqa: N802
+        if evento.key() == Qt.Key.Key_Escape and self.dona.movendo():
+            self.dona.cancelar_movimento()
+            evento.accept()
+            return
+        if evento.key() == Qt.Key.Key_Delete:
+            self.dona.apagar_selecionada()
+            evento.accept()
+            return
+        super().keyPressEvent(evento)
+
+
+class VistaFolha(VistaDesenho2D):
+    """A folha desenhada. `executar(diferenca) -> bool` é quem aplica os comandos (a janela principal, pelo
+    desfazer dela; nos testes, um `Historico`)."""
+
+    abrirDocumento = Signal(str)          # id do documento da vista que levou duplo clique
+    selecaoMudou = Signal(str)            # id da vista selecionada ("" = nenhuma)
+    folhaMudou = Signal()                 # a folha foi redesenhada (avisos novos)
+    modo_plotagem = True                  # papel: sem grade e sem os eixos da origem
+    grade_ligada = False
+
+    def __init__(self, projeto, edificio, folha_id: str, executar, parent=None) -> None:
+        super().__init__(parent)
+        self.projeto, self.edificio, self.folha_id = projeto, edificio, folha_id
+        self.executar = executar
+        self.cena = QGraphicsScene(self)
+        self.cena.setSceneRect(-2000.0, -2000.0, 6000.0, 6000.0)
+        self.canvas = _CanvasFolha(self)
+        self.canvas.setScene(self.cena)
+        self.canvas.setAcceptDrops(True)        # P.7c2: detalhe arrastado da árvore
+        QVBoxLayout(self).addWidget(self.canvas)
+        self.layout().setContentsMargins(0, 0, 0, 0)
+        self.selecionada = ""
+        self.itens_vista: dict[str, QGraphicsRectItem] = {}
+        self._pressao = None               # (vista_id, ponto da cena no pressionar, pixel)
+        self._movimento = None             # «Mover» ou «Copiar» do menu: (vista_id, ponto base, copiar)
+        self._deslocamento = (0.0, 0.0)
+        self.redesenhar()
+
+    # --- dados ------------------------------------------------------------------------------------------------------
+    @property
+    def folha(self):
+        return next((f for f in self.edificio.folhas if f.id == self.folha_id), None)
+
+    @property
+    def criterios(self):
+        return getattr(self.projeto, "criterios_pranchas", None)
+
+    def papel(self):
+        return fl.papel_da_folha(self.folha, self.criterios)
+
+    def _documentos(self) -> dict:
+        return {d.id: d for d in self.edificio.documentos}
+
+    def vistas(self) -> list:
+        return fl.vistas_da_folha(self.edificio, self.folha_id)
+
+    def conflitos(self) -> list[str]:
+        """Pedido de 25/11/2026: o que trava salvar e emitir a folha (desenho fora, sobreposto ou no carimbo)."""
+        return fl.conflitos_da_folha(self.edificio, self.folha, self.criterios) if self.folha is not None else []
+
+    def avisos(self) -> list[str]:
+        return fl.problemas_da_folha(self.edificio, self.folha, self.criterios) if self.folha is not None else []
+
+    def _caixa_total(self):
+        p = self.papel()
+        return (0.0, 0.0, p.largura, p.altura)
+
+    # --- desenho ----------------------------------------------------------------------------------------------------
+    def redesenhar(self) -> None:
+        self._guias = []
+        self.cena.clear()
+        self.itens_vista = {}
+        folha = self.folha
+        if folha is None:
+            return
+        p = self.papel()
+        fino = QPen(QColor(COR_MOLDURA), 0)
+        papel = self.cena.addRect(QRectF(0.0, 0.0, p.largura, p.altura), QPen(QColor(COR_FORA), 0),
+                                  QBrush(QColor(COR_PAPEL)))
+        papel.setZValue(-10)
+        m = p.moldura
+        moldura = QPen(QColor(COR_MOLDURA), 0.5)
+        self.cena.addRect(QRectF(m[0], m[1], m[2] - m[0], m[3] - m[1]), moldura)
+        for nome, r in (p.reservas or {}).items():
+            caneta = QPen(QColor(COR_RESERVA), 0)
+            caneta.setStyle(Qt.PenStyle.DashLine)
+            self.cena.addRect(QRectF(r[0], r[1], r[2] - r[0], r[3] - r[1]), caneta)
+            self._texto(f"{fl.NOMES_RESERVAS[nome].capitalize()} (reservado)", r[0] + 2.0, r[3] - 6.0, 3.5,
+                        COR_RESERVA)
+        for e in cb.desenhar(p, cb.dados_do_carimbo(self.projeto, self.edificio, folha, self.criterios),
+                             self.criterios):
+            if e.tipo == "linha":
+                self.cena.addLine(e.pontos[0][0], e.pontos[0][1], e.pontos[1][0], e.pontos[1][1],
+                                  QPen(QColor(COR_CARIMBO), 0))
+            elif e.tipo == "faixa":                 # P.7m5: a faixa «PROJETO ESTRUTURAL» em cinza, como no PDF
+                from PySide6.QtGui import QPolygonF
+                from PySide6.QtCore import QPointF
+                cor = QColor((self.criterios.cor_faixa_pdf if self.criterios else "#A9A9A9"))
+                self.cena.addPolygon(QPolygonF([QPointF(x, y) for x, y in e.pontos]), QPen(cor, 0), QBrush(cor))
+            else:
+                self._texto(e.texto, e.pontos[0][0], e.pontos[0][1], e.altura,
+                            COR_RESERVA if e.rotulo else COR_CARIMBO)
+        self._desenhar_tarja(folha, p)
+        self._desenhar_relacao(folha)
+        docs = self._documentos()
+        em_conflito = fl.vistas_em_conflito(self.edificio, folha, self.criterios)
+        for v in self.vistas():
+            doc = docs.get(v.documento_id)
+            caixa = fl.caixa_no_papel(v, doc) if doc is not None else None
+            if caixa is None:
+                continue
+            self._desenhar_documento(v, doc, conflito=v.id in em_conflito)
+            ret = QGraphicsRectItem(QRectF(caixa[0], caixa[1], caixa[2] - caixa[0], caixa[3] - caixa[1]))
+            selecionada = v.id == self.selecionada
+            cor = COR_CONFLITO if v.id in em_conflito else (COR_SELECAO if selecionada else COR_VISTA)
+            caneta = QPen(QColor(cor), 0)
+            if not selecionada and v.id not in em_conflito:
+                caneta.setStyle(Qt.PenStyle.DotLine)
+            ret.setPen(caneta)
+            ret.setData(0, v.id)
+            ret.setZValue(5)
+            self.cena.addItem(ret)
+            self.itens_vista[v.id] = ret
+            self._texto(v.nome, caixa[0], caixa[1] - 5.0, 3.0, COR_SELECAO if selecionada else COR_VISTA)
+        self.folhaMudou.emit()
+
+    def _desenhar_relacao(self, folha) -> None:
+        """P.7d: a relação e o resumo do aço da folha (mm de papel); o texto vem com o ponto no meio da base."""
+        from estructo.desenho import relacao_prancha as rp
+        d = rp.desenho(self.edificio, folha, self.criterios)
+        if d is None:
+            return
+        for l in d.linhas:
+            a, b = l.pontos[0], l.pontos[-1]
+            self.cena.addLine(a[0], a[1], b[0], b[1], QPen(QColor(COR_CARIMBO), 0))
+        for t in d.textos:
+            item = self._texto(t.texto, t.pontos[0][0], t.pontos[0][1], t.altura_texto, COR_CARIMBO)
+            k = t.altura_texto / 72.0
+            item.moveBy(-item.boundingRect().width() * k / 2, 0.0)
+
+    def _texto(self, texto: str, x: float, y: float, altura: float, cor: str) -> QGraphicsSimpleTextItem:
+        """Texto com a base em (x, y) mm e `altura` mm de papel (a cena tem o y para cima: o texto se desvira)."""
+        item = QGraphicsSimpleTextItem(texto)
+        fonte = QFont("DejaVu Sans")
+        fonte.setPixelSize(100)
+        item.setFont(fonte)
+        item.setBrush(QBrush(QColor(cor)))
+        k = altura / 72.0                   # a altura das maiúsculas da fonte de 100 px é perto de 72 px
+        item.setTransform(QTransform().scale(k, -k))
+        item.setPos(x, y + item.boundingRect().height() * k * 0.78)
+        self.cena.addItem(item)
+        return item
+
+    def _desenhar_tarja(self, folha, p) -> None:
+        """25/11/2026: a tarja «PROJETO NÃO LIBERADO PARA EXECUÇÃO!» sobre o carimbo até «Liberado para obra»."""
+        from estructo.desenho import tarja_liberacao as tl
+        self.tarja = None
+        if not tl.vai_na_folha(folha, self.criterios):
+            return
+        try:
+            from estructo_ui.folha.desenho_vista import grupo_da_tarja
+            grupo = grupo_da_tarja()
+        except Exception:  # noqa: BLE001 (sem a tarja, a folha continua de pé)
+            grupo = None
+        if grupo is None:
+            return
+        x0, y0, x1, _ = tl.retangulo(p, self.criterios)
+        k = (x1 - x0) / tl.LARGURA
+        grupo.setTransform(QTransform(k, 0.0, 0.0, k, x0, y0))
+        grupo.setZValue(5)
+        self.cena.addItem(grupo)
+        self.tarja = grupo
+
+    def _desenhar_documento(self, v, doc, conflito: bool = False) -> None:
+        """P.7c2: o desenho do documento como sai na folha (o DXF da vista, com textos, cotas, ferros, hachuras e
+        tabelas, `desenho_vista`), levado ao papel: p_papel = posição + (p − origem) × 1000 / N. Sem o desenho do
+        ezdxf (erro), as primitivas e os eixos dos ferros, como na P.7c1."""
+        k = 1000.0 / v.escala
+        t = QTransform(k, 0.0, 0.0, k, v.posicao[0] - v.origem[0] * k, v.posicao[1] - v.origem[1] * k)
+        item = None
+        try:
+            from estructo_ui.folha.desenho_vista import grupo_do_documento
+            item = grupo_do_documento(doc, self.criterios, edificio=self.edificio)
+        except Exception:  # noqa: BLE001 (a folha continua de pé com o desenho simples)
+            item = None
+        if item is not None:
+            s = 1.0 / v.escala                                  # mm do modelo → mm de papel
+            item.setTransform(QTransform(s, 0.0, 0.0, s, v.posicao[0] - v.origem[0] * k, v.posicao[1] - v.origem[1] * k))
+        else:
+            caminho = QPainterPath()
+            from estructo.desenho import documento as dd
+            for o in getattr(fl.na_folha(doc, self.criterios), "objetos", []):
+                prim = dd.geometria(o)
+                if prim is not None and prim.pontos:
+                    caminho_da_primitiva(prim, caminho)
+            if caminho.isEmpty():
+                return
+            item = QGraphicsPathItem(t.map(caminho))
+            item.setPen(QPen(QColor(COR_DOC), 0))
+        if conflito:                        # pedido de 25/11/2026: o detalhe em conflito fica todo em vermelho
+            _pintar(item, QColor(COR_CONFLITO))
+        if v.recorte:                       # o recorte limita o que aparece: um quadro que corta os filhos
+            a, b = fl.para_papel(v, v.recorte[:2]), fl.para_papel(v, v.recorte[2:])
+            quadro = QGraphicsRectItem(QRectF(QPointF(*a), QPointF(*b)).normalized())
+            quadro.setPen(QPen(Qt.PenStyle.NoPen))
+            quadro.setFlag(QGraphicsRectItem.GraphicsItemFlag.ItemClipsChildrenToShape, True)
+            item.setParentItem(quadro)
+            self.cena.addItem(quadro)
+            return
+        self.cena.addItem(item)
+
+    # --- detalhe arrastado da árvore (P.7c2) -------------------------------------------------------------------------
+    def aceita_detalhe(self, documento_id: str) -> bool:
+        return (bool(documento_id) and self.folha is not None and documento_id in self._documentos()
+                and all(v.documento_id != documento_id for v in self.edificio.vistas_folha))   # sem repetir (26/11)
+
+    def inserir_detalhe(self, documento_id: str, centro: QPointF) -> bool:
+        """A vista nova do documento, na escala dele, centrada no ponto solto (mm de papel)."""
+        from estructo.desenho import documento as dd
+        doc = self._documentos().get(documento_id)
+        if doc is None or self.folha is None:
+            return False
+        c = dd.caixa(fl.na_folha(doc, self.criterios)) or (0.0, 0.0, 0.0, 0.0)
+        largura, altura = (c[2] - c[0]) * 1000.0 / doc.escala, (c[3] - c[1]) * 1000.0 / doc.escala
+        posicao = (round(centro.x() - largura / 2, 1), round(centro.y() - altura / 2, 1))
+        ok = bool(self.executar(fl.inserir_vista(self.edificio, self.folha_id, documento_id, posicao=posicao)))
+        if ok:
+            nova = self.vistas()[-1] if self.vistas() else None
+            self.redesenhar()
+            if nova is not None:
+                self.selecionar_vista(nova.id)
+        return ok
+
+    # --- seleção e arrasto --------------------------------------------------------------------------------------------
+    def vista_em(self, ponto: QPointF) -> str:
+        """A vista sob o ponto (mm); a última desenhada ganha."""
+        docs = self._documentos()
+        for v in reversed(self.vistas()):
+            doc = docs.get(v.documento_id)
+            c = fl.caixa_no_papel(v, doc) if doc is not None else None
+            if c is not None and c[0] <= ponto.x() <= c[2] and c[1] <= ponto.y() <= c[3]:
+                return v.id
+        return ""
+
+    def selecionar_vista(self, vista_id: str) -> None:
+        if vista_id != self.selecionada:
+            self.selecionada = vista_id
+            self.redesenhar()
+            self.selecaoMudou.emit(vista_id)
+
+    def arrastando(self) -> bool:
+        return self._pressao is not None
+
+    def pressionar(self, ponto: QPointF, pixel) -> None:
+        vista = self.vista_em(ponto)
+        self.selecionar_vista(vista)
+        self._pressao = (vista, ponto, QPointF(pixel)) if vista else None
+        self._deslocamento = (0.0, 0.0)
+
+    # pedido de 25/11/2026: o nome `arrastar(dx, dy)` é o Pan da `VistaDesenho2D` (botão do meio); o arrasto da vista
+    # com o botão esquerdo tem nome próprio para não esconder o Pan
+    def arrastar_vista(self, ponto: QPointF, pixel) -> None:
+        vista, inicio, px = self._pressao
+        if (QPointF(pixel) - px).manhattanLength() < ARRASTO_MINIMO_PX and self._deslocamento == (0.0, 0.0):
+            return
+        dx, dy = self._alinhado(vista, ponto.x() - inicio.x(), ponto.y() - inicio.y())
+        item = self.itens_vista.get(vista)
+        if item is not None:
+            item.setPos(dx, dy)                 # prévia: só o quadro anda até soltar
+        self._deslocamento = (dx, dy)
+
+    # --- alinhamento ao mover (pedido de 25/11/2026) ------------------------------------------------------------------
+    def _alinhado(self, vista_id: str, dx: float, dy: float) -> tuple[float, float]:
+        """O deslocamento ajustado ao alinhamento dos outros desenhos (bordas e centros), com as linhas auxiliares
+        na tela enquanto alinhado."""
+        self._limpar_guias()
+        docs = self._documentos()
+        caixas = {v.id: fl.caixa_no_papel(v, docs[v.documento_id]) for v in self.vistas() if v.documento_id in docs}
+        r = caixas.get(vista_id)
+        if r is None:
+            return dx, dy
+        outros = [c for i, c in caixas.items() if c is not None and i != vista_id]
+        a = fl.alinhar((r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy), outros,
+                       TOLERANCIA_ALINHAR_PX / max(self.escala(), 1e-9))
+        caneta = QPen(QColor(COR_GUIA), 0)
+        caneta.setStyle(Qt.PenStyle.DashLine)
+        for x0, y0, x1, y1 in a.guias:
+            g = self.cena.addLine(x0, y0, x1, y1, caneta)
+            g.setZValue(20)
+            self._guias.append(g)
+        return dx + a.dx, dy + a.dy
+
+    def _limpar_guias(self) -> None:
+        for g in getattr(self, "_guias", []):
+            if g.scene() is self.cena:
+                self.cena.removeItem(g)
+        self._guias = []
+
+    def guias(self) -> list:
+        """As linhas auxiliares à mostra (x0, y0, x1, y1)."""
+        return [(g.line().x1(), g.line().y1(), g.line().x2(), g.line().y2()) for g in getattr(self, "_guias", [])]
+
+    def soltar(self, ponto: QPointF) -> None:
+        self._limpar_guias()
+        pressao, self._pressao = self._pressao, None
+        dx, dy = self._deslocamento
+        self._deslocamento = (0.0, 0.0)
+        if pressao is None or (dx, dy) == (0.0, 0.0):
+            return
+        self.mover(pressao[0], dx, dy)
+
+    def mover(self, vista_id: str, dx: float, dy: float) -> bool:
+        ok = self.executar(fl.mover_vista(self.edificio, vista_id, round(dx, 1), round(dy, 1)))
+        self.redesenhar()
+        return bool(ok)
+
+    def duplo_clique(self, ponto: QPointF) -> None:
+        vista = self.vista_em(ponto)
+        v = next((x for x in self.vistas() if x.id == vista), None)
+        if v is not None:
+            self.abrirDocumento.emit(v.documento_id)
+
+    # --- menu do botão direito (pedido de 25/11/2026): Excluir, Abrir no editor, Mover, Copiar -----------------------
+    def menu_da_vista(self, ponto: QPointF):
+        """O menu da vista sob o ponto (mm de papel), já escolhida; None fora das vistas."""
+        from PySide6.QtWidgets import QMenu
+        vista = self.vista_em(ponto)
+        if not vista:
+            return None
+        self.selecionar_vista(vista)
+        menu = QMenu(self.canvas)
+        menu.setObjectName("menuVistaFolha")
+        menu.addAction("Abrir no editor", lambda: self.abrir_no_editor(vista))
+        menu.addSeparator()
+        menu.addAction("Mover", lambda: self.comecar_movimento(vista, ponto))
+        menu.addAction("Copiar", lambda: self.comecar_movimento(vista, ponto, copiar=True))
+        menu.addSeparator()
+        menu.addAction("Excluir", lambda: self.apagar_selecionada())
+        return menu
+
+    def abrir_no_editor(self, vista_id: str) -> None:
+        v = next((x for x in self.vistas() if x.id == vista_id), None)
+        if v is not None:
+            self.abrirDocumento.emit(v.documento_id)
+
+    def movendo(self) -> bool:
+        return self._movimento is not None
+
+    def comecar_movimento(self, vista_id: str, base: QPointF, copiar: bool = False) -> None:
+        """Mover ou Copiar como no CAD: a vista segue o cursor a partir do ponto base; o clique esquerdo coloca, Esc
+        cancela."""
+        self._movimento = (vista_id, QPointF(base), copiar)
+        self.canvas.viewport().setCursor(Qt.CursorShape.SizeAllCursor)
+        self.canvas.setFocus()
+
+    def seguir(self, ponto: QPointF) -> None:
+        vista, base, _ = self._movimento
+        dx, dy = self._alinhado(vista, ponto.x() - base.x(), ponto.y() - base.y())
+        item = self.itens_vista.get(vista)
+        if item is not None:
+            item.setPos(dx, dy)
+
+    def cancelar_movimento(self) -> None:
+        self._movimento = None
+        self.canvas.viewport().unsetCursor()
+        self.redesenhar()
+
+    def colocar(self, ponto: QPointF) -> bool:
+        vista, base, copiar = self._movimento
+        dx, dy = self._alinhado(vista, ponto.x() - base.x(), ponto.y() - base.y())
+        self._limpar_guias()
+        self._movimento = None
+        self.canvas.viewport().unsetCursor()
+        dx, dy = round(dx, 1), round(dy, 1)
+        if not copiar:
+            return self.mover(vista, dx, dy)
+        import copy as _copy
+
+        from estructo.modelo import comandos as cm
+        from estructo.modelo.emissao import VistaFolha as Vista
+        v = next((x for x in self.vistas() if x.id == vista), None)
+        if v is None:
+            self.redesenhar()
+            return False
+        nova = Vista(v.folha_id, v.documento_id, v.escala, (v.posicao[0] + dx, v.posicao[1] + dy),
+                     tuple(v.origem), _copy.deepcopy(v.recorte), v.nome)
+        ok = bool(self.executar(cm.criar(self.edificio, nova)))
+        self.redesenhar()
+        if ok:
+            self.selecionar_vista(nova.id)
+        return ok
+
+    def confirmar_exclusao(self, texto: str) -> bool:
+        """Gancho dos testes: a pergunta de confirmação da exclusão (pedido de 25/11/2026)."""
+        from PySide6.QtWidgets import QMessageBox
+        caixa = QMessageBox(QMessageBox.Icon.Warning, "Excluir da folha", texto,
+                            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self)
+        caixa.setObjectName("caixaExcluirDaFolha")
+        caixa.button(QMessageBox.StandardButton.Yes).setText("Excluir e deixar fora da emissão")
+        caixa.button(QMessageBox.StandardButton.No).setText("Cancelar")
+        caixa.setDefaultButton(QMessageBox.StandardButton.No)
+        return caixa.exec() == QMessageBox.StandardButton.Yes
+
+    def apagar_selecionada(self) -> bool:
+        """Delete ou «Excluir»: pede confirmação (pedido de 25/11/2026), porque o detalhe sai da emissão; o de
+        armadura que fica sem folha ganha a tarja «Desenho fora do projeto»."""
+        if not self.selecionada:
+            return False
+        v = next((x for x in self.vistas() if x.id == self.selecionada), None)
+        doc = self._documentos().get(v.documento_id) if v is not None else None
+        nome = (v.nome if v is not None else "") or "o desenho"
+        outras = [x for x in self.edificio.vistas_folha
+                  if v is not None and x.documento_id == v.documento_id and x.id != v.id]
+        if doc is not None and doc.tipo != "detalhe_tipico" and not outras:
+            texto = (f"«{nome}» vai sair desta folha e ficar FORA DA EMISSÃO: não está em nenhuma outra folha.\n\n"
+                     "O desenho continua no projeto com a tarja «Desenho fora do projeto» até voltar para uma folha.\n\n"
+                     "Confirma que é intencional?")
+        else:
+            texto = f"Tirar «{nome}» desta folha?"
+        if not self.confirmar_exclusao(texto):
+            return False
+        ok = self.executar(fl.apagar_vista(self.edificio, self.selecionada))
+        if ok:
+            self.selecionada = ""
+        self.redesenhar()
+        return bool(ok)
+
+
+class AbaFolha(QWidget):
+    """Aba do editor de folhas: barra (inserir documento, escala da vista, Enquadrar, avisos) e a folha."""
+
+    def __init__(self, projeto, edificio, folha_id: str, executar, parent=None, atualizar=None,
+                 salvar=None, criar_folhas=None, sair_e_salvar=None, escolher_detalhe=None,
+                 alterar_criterios=None, caminho_espacamentos=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("abaFolha")
+        self.folha_id = folha_id
+        # pedido de 25/11/2026: «Sair e salvar» grava o projeto e fecha a aba; `sair_e_salvar(aba) -> bool` é da
+        # janela principal (sem ela, o botão fica escondido)
+        self._sair_e_salvar = sair_e_salvar
+        # pedido de 25/11/2026: `escolher_detalhe() -> DetalheTipico | None` abre a biblioteca do escritório
+        self._escolher_detalhe = escolher_detalhe
+        # pedido de 25/11/2026: os espaçamentos da folha à mão; `alterar_criterios(criterios) -> bool` grava os
+        # critérios de pranchas (a janela principal, com desfazer); `caminho_espacamentos` é o arquivo das predefinições
+        self._alterar_criterios = alterar_criterios
+        self._caminho_espacamentos = caminho_espacamentos
+        # «Puxar detalhes» com as folhas de continuação: `criar_folhas(folhas) -> bool` põe as folhas novas na lista
+        # de emissão (a janela principal, no desfazer das configurações); sem ela, entram direto no edifício
+        self._criar_folhas = criar_folhas
+        # P.7k: `salvar(folha_id) -> bool` grava «aguardando emissão» (a janela principal, no desfazer das configurações)
+        self._gravar_salvar = salvar
+        # P.7g: `atualizar(folha_id, data) -> bool` grava a revisão (a janela principal, no desfazer das configurações)
+        self._gravar_atualizacao = atualizar
+        coluna = QVBoxLayout(self)
+        coluna.setContentsMargins(0, 0, 0, 0)
+        coluna.setSpacing(0)
+        # P.7g (DOC-20) e pedido de 14/11/2026: as propriedades da folha vão para o painel Propriedades (a janela
+        # principal mostra `propriedades` com nada selecionado), com a marcação vermelha de atualizar embaixo
+        self.propriedades = PainelPropriedadesFolha(self)
+        self.sinal = self.propriedades.sinal
+        self.sinal_texto = self.propriedades.sinal_texto
+        self.botao_atualizar = self.propriedades.botao_atualizar
+        # 26/11/2026 22h15 Cuiabá (Eng. Rodrigo, «texto escondido»): em janela estreita os botões encolhiam e cortavam
+        # o texto; agora a barra tem dois blocos, numa linha quando cabe e em duas quando não cabe (`BarraDobravel`)
+        barra = BarraDobravel()
+        barra.setObjectName("barraFolha")
+        linha = barra.linha_edicao
+        linha.addWidget(QLabel("Documento"))
+        self.documentos = QComboBox()
+        self.documentos.setObjectName("documentosFolha")
+        self.documentos.setMinimumWidth(220)
+        linha.addWidget(self.documentos)
+        self.inserir = QPushButton("Inserir na folha")
+        self.inserir.setObjectName("inserirVista")
+        linha.addWidget(self.inserir)
+        self.montar = QPushButton("Montar automaticamente")
+        self.montar.setObjectName("montarFolha")
+        self.montar.setToolTip("Distribui nesta folha os documentos que ainda não estão em nenhuma folha, pela "
+                               "ordenação e pelos espaçamentos dos critérios de pranchas")
+        linha.addWidget(self.montar)
+        self.puxar = QPushButton("Puxar detalhes…")
+        self.puxar.setObjectName("puxarDetalhes")
+        self.puxar.setToolTip("Escolhe os detalhes por pavimento e categoria (por exemplo, as vigas de um pavimento) e "
+                              "os coloca nesta folha, separados por pavimento (DOC-18)")
+        linha.addWidget(self.puxar)
+        self.redistribuir = QPushButton("Redistribuir")
+        self.redistribuir.setObjectName("redistribuirFolha")
+        self.redistribuir.setToolTip("Reorganiza os desenhos que estão na folha pela regra da montagem automática "
+                                     "(por exemplo, depois de excluir um detalhe)")
+        linha.addWidget(self.redistribuir)
+        self.botao_tipico = QPushButton("Adicionar detalhe típico")
+        self.botao_tipico.setObjectName("adicionarDetalheTipico")
+        self.botao_tipico.setToolTip("Escolhe um detalhe da biblioteca de detalhes típicos e o põe na folha, na área "
+                                     "reservada aos detalhes típicos (pé da folha) quando couber")
+        self.botao_tipico.setVisible(escolher_detalhe is not None)
+        linha.addWidget(self.botao_tipico)
+        linha = barra.linha_saida
+        linha.addWidget(QLabel("Escala da vista 1:"))
+        self.escala = QComboBox()
+        self.escala.setObjectName("escalaVista")
+        self.escala.setEditable(True)
+        self.escala.addItems(["10", "20", "25", "50", "75", "100", "200"])
+        self.escala.setEnabled(False)
+        linha.addWidget(self.escala)
+        enquadrar = QPushButton("Enquadrar")
+        linha.addWidget(enquadrar)
+        # pedido de 25/11/2026 (23h40): os espaçamentos num menu próprio, fora da barra
+        from PySide6.QtWidgets import QMenu, QWidgetAction
+        self.botao_espacamentos = QPushButton("Espaçamentos")
+        self.botao_espacamentos.setObjectName("botaoEspacamentos")
+        self.botao_espacamentos.setToolTip("Espaçamento entre os desenhos e até a borda, com predefinições salvas")
+        self.menu_espacamentos = QMenu(self.botao_espacamentos)
+        self.menu_espacamentos.setObjectName("menuEspacamentos")
+        acao = QWidgetAction(self.menu_espacamentos)
+        acao.setDefaultWidget(self._barra_espacamentos())
+        self.menu_espacamentos.addAction(acao)
+        self.menu_espacamentos.aboutToShow.connect(self._mostrar_espacamentos)
+        self.botao_espacamentos.setMenu(self.menu_espacamentos)
+        linha.addWidget(self.botao_espacamentos)
+        linha.addStretch(1)
+        self.exportar_dxf = QPushButton("Exportar DXF")
+        self.exportar_dxf.setObjectName("exportarFolhaDxf")
+        self.exportar_pdf = QPushButton("Exportar PDF")
+        self.exportar_pdf.setObjectName("exportarFolhaPdf")
+        # 26/11/2026 22h56 Cuiabá: «Salvar folha» e «Sair e salvar» pareciam repetidos; ficou só o «Sair», que pergunta
+        # se salva (grava o projeto e deixa a folha aguardando emissão) ou descarta as alterações. O botão continua
+        # existindo (escondido) para quem chama `salvar_folha` sem a janela principal
+        self.botao_salvar = QPushButton("Salvar folha")
+        self.botao_salvar.setObjectName("salvarFolha")
+        self.botao_salvar.setToolTip("A folha montada fica «aguardando emissão» (DOC-18)")
+        self.botao_salvar.setVisible(sair_e_salvar is None)
+        linha.addWidget(self.botao_salvar)
+        linha.addWidget(self.exportar_dxf)
+        linha.addWidget(self.exportar_pdf)
+        linha.addSpacing(16)
+        self.botao_sair = QPushButton("Sair")
+        self.botao_sair.setObjectName("sairSalvarFolha")
+        self.botao_sair.setToolTip("Fecha a folha; com alterações, pergunta se salva (grava o projeto e deixa a folha "
+                                   "aguardando emissão) ou descarta")
+        self.botao_sair.setVisible(sair_e_salvar is not None)
+        linha.addWidget(self.botao_sair)
+        barra.travar_larguras()
+        coluna.addWidget(barra)
+        self.vista = VistaFolha(projeto, edificio, folha_id, executar, self)
+        coluna.addWidget(self.vista, 1)
+        self.avisos = QLabel()
+        self.avisos.setObjectName("avisosFolha")
+        self.avisos.setWordWrap(True)
+        self.avisos.setStyleSheet("color:#9A6700; padding:3px 8px;")
+        coluna.addWidget(self.avisos)
+        self.inserir.clicked.connect(self.inserir_documento)
+        self.montar.clicked.connect(self.montar_automaticamente)
+        self.puxar.clicked.connect(self._pedir_detalhes)
+        self.redistribuir.clicked.connect(lambda: self.redistribuir_folha())
+        self.botao_tipico.clicked.connect(lambda: self.adicionar_detalhe_tipico())
+        self.botao_salvar.clicked.connect(lambda: self.salvar_folha())
+        self.botao_sair.clicked.connect(lambda: self.sair_e_salvar())
+        enquadrar.clicked.connect(self.vista.enquadrar)
+        self.exportar_dxf.clicked.connect(lambda: self._pedir_arquivo("dxf"))
+        self.exportar_pdf.clicked.connect(lambda: self._pedir_arquivo("pdf"))
+        self.escala.activated.connect(lambda *_: self.trocar_escala(self.escala.currentText()))
+        self.escala.lineEdit().editingFinished.connect(lambda: self.trocar_escala(self.escala.currentText()))
+        self.vista.selecaoMudou.connect(self._ao_selecionar)
+        self.vista.folhaMudou.connect(self._atualizar)
+        self.botao_atualizar.clicked.connect(lambda: self.atualizar_detalhamento())
+        self._atualizar()
+        self._mostrar_espacamentos()
+
+    # --- espaçamentos à mão (pedido de 25/11/2026) --------------------------------------------------------------------
+    def _barra_espacamentos(self) -> QWidget:
+        """O painel do menu «Espaçamentos»: os três números (mm), as predefinições e «Aplicar»."""
+        from PySide6.QtWidgets import QDoubleSpinBox, QFormLayout
+
+        from estructo.modelo.pranchas import FAIXAS
+        painel = QWidget()
+        painel.setObjectName("painelEspacamentos")
+        forma = QFormLayout(painel)
+        forma.setContentsMargins(10, 8, 10, 8)
+        self.campos_espacamento = {}
+        for chave, rotulo, campo in (("horizontal", "Entre desenhos, lado a lado (mm)", "espacamento_horizontal"),
+                                     ("vertical", "Entre desenhos, um sobre o outro (mm)", "espacamento_vertical"),
+                                     ("borda", "Dos desenhos até a borda (mm)", "afastamento_moldura")):
+            caixa = QDoubleSpinBox()
+            caixa.setObjectName(f"espacamento_{chave}")
+            caixa.setDecimals(1)
+            caixa.setSingleStep(5.0)
+            caixa.setRange(*FAIXAS[campo])
+            forma.addRow(rotulo, caixa)
+            self.campos_espacamento[chave] = caixa
+        self.predefinicoes = QComboBox()
+        self.predefinicoes.setObjectName("predefinicaoEspacamentos")
+        self.predefinicoes.setMinimumWidth(180)
+        self.predefinicoes.activated.connect(lambda i: self.usar_predefinicao(self.predefinicoes.itemText(i)))
+        forma.addRow("Predefinição", self.predefinicoes)
+        botoes = QHBoxLayout()
+        self.salvar_predefinicao = QPushButton("Salvar como…")
+        self.salvar_predefinicao.setObjectName("salvarPredefinicaoEspacamentos")
+        self.salvar_predefinicao.setToolTip("Guarda estes espaçamentos com um nome, para usar em outras folhas e "
+                                            "outros projetos (pasta das bibliotecas)")
+        self.salvar_predefinicao.clicked.connect(lambda: self.salvar_espacamentos())
+        self.botao_aplicar_espacamentos = QPushButton("Aplicar")
+        self.botao_aplicar_espacamentos.setObjectName("aplicarEspacamentos")
+        self.botao_aplicar_espacamentos.setDefault(True)
+        self.botao_aplicar_espacamentos.clicked.connect(lambda: self.aplicar_espacamentos())
+        botoes.addWidget(self.salvar_predefinicao)
+        botoes.addStretch(1)
+        botoes.addWidget(self.botao_aplicar_espacamentos)
+        forma.addRow(botoes)
+        return painel
+
+    def _criterios_atuais(self):
+        from estructo.modelo.pranchas import CriteriosPranchas
+        return self.vista.criterios or CriteriosPranchas()
+
+    def _listar_predefinicoes(self) -> list:
+        from estructo.desenho import espacamentos_folha as ef
+        return ef.abrir(self._caminho_espacamentos) if self._caminho_espacamentos else []
+
+    def _mostrar_espacamentos(self) -> None:
+        from estructo.desenho import espacamentos_folha as ef
+        atual = ef.dos_criterios(self._criterios_atuais())
+        for k, caixa in self.campos_espacamento.items():
+            caixa.blockSignals(True)
+            caixa.setValue(getattr(atual, k))
+            caixa.blockSignals(False)
+        self.predefinicoes.blockSignals(True)
+        self.predefinicoes.clear()
+        lista = self._listar_predefinicoes()
+        igual = next((e.nome for e in lista if ef.iguais(e, atual)), "")
+        self.predefinicoes.addItem("(personalizado)" if not igual else igual)
+        for e in lista:
+            if e.nome != igual:
+                self.predefinicoes.addItem(e.nome)
+        self.predefinicoes.setCurrentIndex(0)
+        self.predefinicoes.setEnabled(bool(lista))
+        self.salvar_predefinicao.setEnabled(self._caminho_espacamentos is not None)
+        self.predefinicoes.blockSignals(False)
+
+    def perguntar_reorganizar(self) -> bool:
+        """Gancho dos testes: depois de mudar os espaçamentos, reorganizar a folha por eles?"""
+        from PySide6.QtWidgets import QMessageBox
+        r = QMessageBox.question(self, "Espaçamentos da folha",
+                                 "Os espaçamentos mudaram. Reorganizar os desenhos desta folha de acordo com eles?",
+                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                 QMessageBox.StandardButton.Yes)
+        return r == QMessageBox.StandardButton.Yes
+
+    def aplicar_espacamentos(self, valores=None) -> bool:
+        """Grava nos critérios de pranchas do projeto os espaçamentos dos campos (ou `valores`, um Espacamentos) e
+        pergunta se reorganiza a folha (Redistribuir). Devolve se os critérios mudaram."""
+        from estructo.desenho import espacamentos_folha as ef
+        if getattr(self, "menu_espacamentos", None) is not None:
+            self.menu_espacamentos.close()
+        antes = self._criterios_atuais()
+        novo = valores or ef.Espacamentos("", *(self.campos_espacamento[k].value() for k in ef.CAMPOS))
+        if ef.iguais(novo, ef.dos_criterios(antes)):
+            return False
+        try:
+            criterios = ef.nos_criterios(antes, novo)
+        except ValueError as erro:
+            self.avisos.setText(f"Espaçamento inválido: {erro}")
+            self.avisos.setVisible(True)
+            self._mostrar_espacamentos()
+            return False
+        if self._alterar_criterios is not None:
+            ok = bool(self._alterar_criterios(criterios))
+        else:
+            self.vista.projeto.criterios_pranchas = criterios
+            ok = True
+        self._mostrar_espacamentos()
+        self.vista.redesenhar()
+        self._atualizar()
+        if ok and self.vista.vistas() and self.perguntar_reorganizar():
+            self.redistribuir_folha()
+        return ok
+
+    def usar_predefinicao(self, nome: str) -> bool:
+        e = next((x for x in self._listar_predefinicoes() if x.nome == nome), None)
+        return self.aplicar_espacamentos(e) if e is not None else False
+
+    def pedir_nome_predefinicao(self) -> str:
+        """Gancho dos testes: o nome da predefinição nova."""
+        from PySide6.QtWidgets import QInputDialog
+        nome, ok = QInputDialog.getText(self, "Salvar espaçamentos", "Nome da predefinição:")
+        return nome if ok else ""
+
+    def salvar_espacamentos(self, nome: str | None = None) -> bool:
+        from estructo.desenho import espacamentos_folha as ef
+        if self._caminho_espacamentos is None:
+            return False
+        nome = self.pedir_nome_predefinicao() if nome is None else nome
+        if not nome.strip():
+            return False
+        try:
+            ef.salvar_como(self._caminho_espacamentos, ef.dos_criterios(self._criterios_atuais(), nome))
+        except (OSError, ValueError) as erro:
+            self.avisos.setText(f"Não foi possível salvar a predefinição: {erro}")
+            self.avisos.setVisible(True)
+            return False
+        self._mostrar_espacamentos()
+        return True
+
+    def showEvent(self, evento) -> None:  # noqa: N802 (nome do Qt): o modelador pode ter mudado com a aba escondida
+        super().showEvent(evento)
+        self._atualizar()
+
+    def descricao_pendente(self) -> str:
+        from estructo.modelo.emissao import descricao_das_alteracoes
+        folha = self.vista.folha
+        return descricao_das_alteracoes(folha.alteracoes) if folha is not None else ""
+
+    def atualizar_detalhamento(self, data: str | None = None, confirmar: bool = True) -> bool:
+        """Atualizar e confirmar (DOC-21): mostra a descrição da revisão e, confirmada, grava a revisão seguinte."""
+        import datetime
+
+        from estructo.modelo.emissao import ATUALIZAR, atualizar_detalhamento
+        folha = self.vista.folha
+        if folha is None or folha.status != ATUALIZAR:
+            return False
+        descricao = self.descricao_pendente() or "Revisão"
+        if confirmar:
+            from PySide6.QtWidgets import QMessageBox
+            resposta = QMessageBox.question(
+                self, "Atualizar detalhamento",
+                f"A folha {folha.titulo} passa para a revisão R{folha.revisao + 1:02d}, aguardando emissão:\n\n"
+                f"{descricao}\n\nConfirmar?")
+            if resposta != QMessageBox.StandardButton.Yes:
+                return False
+        data = data or datetime.date.today().strftime("%d/%m/%Y")
+        if self._gravar_atualizacao is not None:
+            ok = bool(self._gravar_atualizacao(self.folha_id, data))
+        else:
+            atualizar_detalhamento(folha, data)
+            ok = True
+        self.vista.redesenhar()
+        self._atualizar()
+        return ok
+
+    def _atualizar(self) -> None:
+        self.propriedades.atualizar()
+        vista = self.vista
+        atual = self.documentos.currentData()
+        self.documentos.clear()
+        com_vista = {v.documento_id for v in vista.edificio.vistas_folha}   # o que já está numa folha não repete
+        for d in vista.edificio.documentos:
+            if d.id not in com_vista:
+                self.documentos.addItem(f"{d.nome} (1:{d.escala})", d.id)
+        if atual is not None and self.documentos.findData(atual) >= 0:
+            self.documentos.setCurrentIndex(self.documentos.findData(atual))
+        self.inserir.setEnabled(self.documentos.count() > 0)
+        avisos = vista.avisos()
+        conflitos = vista.conflitos()
+        if conflitos:
+            avisos = ["Emissão travada até resolver os conflitos (em vermelho): " + " ".join(conflitos)] + avisos
+        self.avisos.setText("  •  ".join(avisos))
+        self.avisos.setVisible(bool(avisos))
+
+    def _ao_selecionar(self, vista_id: str) -> None:
+        v = next((x for x in self.vista.vistas() if x.id == vista_id), None)
+        self.escala.setEnabled(v is not None)
+        if v is not None:
+            self.escala.setCurrentText(str(v.escala))
+
+    def inserir_documento(self) -> bool:
+        from estructo.modelo.comandos import ComandoRecusado
+        doc_id = self.documentos.currentData()
+        if doc_id is None:
+            return False
+        try:
+            dif = fl.inserir_vista(self.vista.edificio, self.folha_id, doc_id, criterios=self.vista.criterios)
+        except ComandoRecusado as recusa:
+            self.avisos.setText(f"Não foi possível: {recusa}")
+            self.avisos.setVisible(True)
+            return False
+        ok = self.vista.executar(dif)
+        self.vista.selecionada = dif.criados[0].id if ok and getattr(dif, "criados", None) else self.vista.selecionada
+        self.vista.redesenhar()
+        self._ao_selecionar(self.vista.selecionada)
+        return bool(ok)
+
+    def montar_automaticamente(self) -> bool:
+        """P.7e: os documentos sem vista entram nesta folha pelos critérios; avisa os que não couberam."""
+        from estructo.desenho import montagem as mt
+        ed = self.vista.edificio
+        r = mt.montar(ed, [self.folha_id], criterios=self.vista.criterios)
+        ok = bool(not r.diferenca.vazia and self.vista.executar(r.diferenca))
+        self.vista.redesenhar()
+        nomes = {d.id: d.nome for d in ed.documentos}
+        avisos = []
+        if r.nao_couberam:
+            avisos.append("Não couberam nesta folha: " + ", ".join(nomes[i] for i in r.nao_couberam) + ".")
+        avisos += [f"{nomes[i]} reduzido de 1:{a} para 1:{b}." for i, (a, b) in r.reduzidos.items()]
+        if not ok and not avisos:
+            avisos.append("Nenhum documento novo para montar: todos já estão em alguma folha.")
+        if avisos:
+            self.avisos.setText("  •  ".join(avisos + self.vista.avisos()))
+            self.avisos.setVisible(True)
+        return ok
+
+    def adicionar_detalhe_tipico(self, detalhes=None) -> bool:
+        """Pedido de 25/11/2026: os detalhes típicos escolhidos na biblioteca (vários de uma vez) entram na folha como
+        detalhes da prancha: na faixa livre do pé; senão, onde couber; senão, do lado de fora do papel (não saem na
+        emissão). Um Ctrl+Z desfaz tudo."""
+        from estructo.modelo.comandos import ComandoRecusado
+        if detalhes is None and self._escolher_detalhe is not None:
+            detalhes = self._escolher_detalhe()
+        if detalhes is not None and not isinstance(detalhes, (list, tuple)):
+            detalhes = [detalhes]
+        if not detalhes:
+            return False
+        try:
+            dif, fora = fl.adicionar_detalhes_tipicos(self.vista.edificio, self.folha_id, detalhes,
+                                                      self.vista.criterios)
+        except ComandoRecusado as recusa:
+            self.avisos.setText(f"Não foi possível: {recusa}")
+            self.avisos.setVisible(True)
+            return False
+        ok = bool(self.vista.executar(dif))
+        self.vista.redesenhar()
+        self._atualizar()
+        novas = [e.id for e in dif.criados if e.tipo == "VistaFolha"]
+        if ok and novas:
+            self.vista.selecionar_vista(novas[-1])
+        if ok and fora:
+            nomes = {e.id: getattr(e.objeto, "nome", "") for e in dif.criados}
+            self.avisos.setText("Sem lugar na folha, ficaram do lado de fora (à direita) e não saem na emissão: "
+                                + ", ".join(nomes.get(i, i) for i in fora) + ".  •  " + self.avisos.text())
+            self.avisos.setVisible(True)
+        return ok
+
+    def redistribuir_folha(self) -> bool:
+        """Pedido de 25/11/2026: as vistas da folha reorganizadas pela regra da montagem (um Ctrl+Z desfaz)."""
+        from estructo.desenho import montagem as mt
+        ed = self.vista.edificio
+        r = mt.redistribuir(ed, self.folha_id, criterios=self.vista.criterios)
+        ok = bool(not r.diferenca.vazia and self.vista.executar(r.diferenca))
+        self.vista.redesenhar()
+        nomes = {v.id: v.nome for v in self.vista.vistas()}
+        avisos = []
+        if r.nao_couberam:
+            avisos.append("Ficaram onde estavam (não cabem na redistribuição): "
+                          + ", ".join(nomes.get(i, i) for i in r.nao_couberam) + ".")
+        if not ok and not avisos:
+            avisos.append("Nada a redistribuir: os desenhos já estão na ordem da montagem.")
+        if avisos:
+            self.avisos.setText("  •  ".join(avisos + self.vista.avisos()))
+            self.avisos.setVisible(True)
+        return ok
+
+    def _pedir_detalhes(self) -> None:
+        dialogo = DialogoPuxarDetalhes(self.vista.edificio, getattr(self.vista.folha, "pavimento_id", ""), self)
+        if dialogo.exec():
+            self.puxar_detalhes(dialogo.escolhidos())
+
+    def puxar_detalhes(self, documento_ids) -> bool:
+        """P.7k (DOC-18): os detalhes escolhidos entram nesta folha, separados por pavimento; o que não cabe vai para
+        folhas de continuação criadas na hora («… 2», «… 3», mesmo conteúdo, formato e pavimento). Avisa as folhas
+        criadas e os detalhes maiores que uma folha vazia."""
+        from estructo.desenho import arvore_detalhes as ad
+        ed = self.vista.edificio
+        ids = list(documento_ids)
+        if not ids:
+            return False
+        r = ad.puxar_com_continuacao(ed, self.folha_id, ids, self.vista.criterios)
+        if r.novas:
+            if self._criar_folhas is not None:
+                if not self._criar_folhas(r.novas):
+                    return False
+            else:
+                ed.folhas += r.novas
+        ok = bool(not r.diferenca.vazia and self.vista.executar(r.diferenca))
+        self.vista.redesenhar()
+        nomes = {d.id: d.nome for d in ed.documentos}
+        avisos = []
+        if r.novas:
+            avisos.append("Folhas de continuação criadas: " + ", ".join(f.titulo for f in r.novas) + ".")
+        if r.nao_couberam:
+            avisos.append("Maiores que uma folha vazia (não entraram): "
+                          + ", ".join(nomes[i] for i in r.nao_couberam) + ".")
+        avisos += [f"{nomes[i]} reduzido de 1:{a} para 1:{b}." for i, (a, b) in r.reduzidos.items()]
+        self.avisos.setText("  •  ".join(avisos + self.vista.avisos()))
+        self.avisos.setVisible(bool(avisos or self.vista.avisos()))
+        return ok
+
+    def salvar_folha(self) -> bool:
+        """P.7k (DOC-18): a folha montada passa a «aguardando emissão» (a emitida segue a revisão, P.7g)."""
+        from estructo.modelo.emissao import EM_EDICAO, salvar_folha
+        folha = self.vista.folha
+        if folha is None or folha.status != EM_EDICAO:
+            self.avisos.setText(f"A folha está «{folha.status if folha else '—'}»: só a folha em edição passa a "
+                                "aguardar emissão.")
+            self.avisos.setVisible(True)
+            return False
+        if not self.vista.vistas():
+            self.avisos.setText("A folha está vazia: puxe os detalhes antes de salvar.")
+            self.avisos.setVisible(True)
+            return False
+        if not self._sem_conflitos("salvar"):
+            return False
+        ok = bool(self._gravar_salvar(self.folha_id)) if self._gravar_salvar is not None else salvar_folha(folha)
+        self._atualizar()
+        if ok:
+            self.avisos.setText(f"Folha {folha.titulo} salva: aguardando emissão.")
+            self.avisos.setVisible(True)
+        return ok
+
+    def sair_e_salvar(self) -> bool:
+        """«Sair» (pedido de 26/11/2026 22h56 Cuiabá, antes «Sair e salvar»): a janela principal fecha a aba e, com
+        alterações, pergunta antes (`perguntar_sair`) se salva ou descarta."""
+        return bool(self._sair_e_salvar(self)) if self._sair_e_salvar is not None else False
+
+    def precisa_salvar(self) -> bool:
+        """Há o que salvar ao sair: alteração feita nesta aba (ainda não desfeita) ou a folha em edição já com
+        desenhos (salvar a deixa aguardando emissão)."""
+        from estructo.modelo.emissao import EM_EDICAO
+        folha = self.vista.folha
+        pendente = folha is not None and folha.status == EM_EDICAO and bool(self.vista.vistas())
+        return self.alteracoes_feitas() > 0 or pendente
+
+    def alteracoes_feitas(self) -> int:
+        """Quantas ações desta aba ainda estão no desfazer (`registro`: pilha e índice depois de cada uma)."""
+        return sum(1 for pilha, depois in getattr(self, "registro", []) if pilha.index() >= depois)
+
+    def perguntar_sair(self) -> str:
+        """«salvar», «descartar» ou «cancelar». Os testes trocam esta função."""
+        from PySide6.QtWidgets import QMessageBox
+        folha = self.vista.folha
+        caixa = QMessageBox(QMessageBox.Icon.Question, "Sair da folha",
+                            f"Salvar a folha {folha.titulo if folha else ''} antes de sair?", parent=self)
+        caixa.setInformativeText("Salvar grava o projeto e deixa a folha aguardando emissão. Descartar desfaz as "
+                                 "alterações feitas nesta folha e fecha.")
+        salvar = caixa.addButton("Salvar", QMessageBox.ButtonRole.AcceptRole)
+        descartar = caixa.addButton("Descartar", QMessageBox.ButtonRole.DestructiveRole)
+        caixa.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+        caixa.setDefaultButton(salvar)
+        caixa.exec()
+        clicado = caixa.clickedButton()
+        return "salvar" if clicado is salvar else "descartar" if clicado is descartar else "cancelar"
+
+    def descartar_alteracoes(self) -> int:
+        """Desfaz as ações desta aba que ainda estão no desfazer, da última para a primeira. Devolve quantas."""
+        feitas = 0
+        for pilha, depois in reversed(getattr(self, "registro", [])):
+            if pilha.index() == depois:
+                pilha.undo()
+                feitas += 1
+        self.registro = []
+        return feitas
+
+    def _sem_conflitos(self, acao: str) -> bool:
+        """Pedido de 25/11/2026: com desenho fora da prancha, sobreposto ou no carimbo, a folha não salva nem emite
+        até o conflito ser resolvido; o aviso diz qual."""
+        conflitos = self.vista.conflitos()
+        if not conflitos:
+            return True
+        self.avisos.setText(f"Não é possível {acao}: resolva os conflitos da folha (em vermelho). " + " ".join(conflitos))
+        self.avisos.setVisible(True)
+        return False
+
+    def _pedir_arquivo(self, formato: str) -> None:
+        from PySide6.QtWidgets import QFileDialog
+        folha = self.vista.folha
+        filtro = "DXF (*.dxf)" if formato == "dxf" else "PDF (*.pdf)"
+        caminho, _ = QFileDialog.getSaveFileName(self, f"Exportar a folha em {formato.upper()}",
+                                                 f"{folha.titulo or 'folha'}.{formato}", filtro)
+        if caminho:
+            self.exportar(caminho)
+
+    def exportar(self, caminho: str) -> bool:
+        """P.7f: a folha em DXF multiescala ou PDF vetorial, pela extensão do arquivo."""
+        from estructo.desenho import saida_folha as sf
+        v = self.vista
+        try:
+            if str(caminho).lower().endswith(".pdf"):
+                sf.exportar_pdf(v.projeto, v.edificio, v.folha, caminho, v.criterios)
+            else:
+                sf.exportar_dxf(v.projeto, v.edificio, v.folha, caminho, v.criterios)
+        except (OSError, ValueError) as erro:
+            self.avisos.setText(f"Não foi possível exportar: {erro}")
+            self.avisos.setVisible(True)
+            return False
+        self.avisos.setText(f"Folha exportada em {caminho}.")
+        self.avisos.setVisible(True)
+        return True
+
+    def trocar_escala(self, texto: str) -> bool:
+        vista_id = self.vista.selecionada
+        try:
+            n = int(str(texto).strip())
+        except ValueError:
+            return False
+        v = next((x for x in self.vista.vistas() if x.id == vista_id), None)
+        if v is None or n < 1 or n == v.escala:
+            return False
+        ok = self.vista.executar(fl.alterar_vista(self.vista.edificio, vista_id, escala=n))
+        self.vista.redesenhar()
+        return bool(ok)
+
+
+class PainelPropriedadesFolha(QWidget):
+    """Propriedades da folha (pedido de 14/11/2026): formato, carimbo, pavimento, pavimento de referência e
+    elementos detalhados, só leitura (a lista de emissão edita); embaixo, a marcação vermelha de «Atualizar
+    detalhamento» com o que mudou e o botão Atualizar e confirmar. A janela principal põe este painel no Propriedades."""
+
+    def __init__(self, aba: AbaFolha) -> None:
+        from PySide6.QtWidgets import QVBoxLayout as _V
+        super().__init__()
+        self.setObjectName("propriedadesFolha")
+        self.aba = aba
+        coluna = _V(self)
+        coluna.setContentsMargins(0, 0, 0, 0)
+        coluna.setSpacing(2)
+        self.corpo = QWidget()
+        self._coluna_corpo = _V(self.corpo)
+        self._coluna_corpo.setContentsMargins(0, 0, 0, 0)
+        self._coluna_corpo.setSpacing(2)
+        coluna.addWidget(self.corpo)
+        coluna.addStretch(1)
+        # a marcação vermelha: filha do painel, mas a janela põe-na fixa embaixo do Propriedades (fora da rolagem)
+        self.sinal = QWidget(self)
+        self.sinal.setObjectName("sinalAtualizar")
+        self.sinal.setStyleSheet("#sinalAtualizar{background:#FDECEA; border:2px solid #C62828; border-radius:3px;}")
+        caixa = _V(self.sinal)
+        caixa.setContentsMargins(8, 6, 8, 6)
+        self.sinal_texto = QLabel()
+        self.sinal_texto.setObjectName("sinalAtualizarTexto")
+        self.sinal_texto.setWordWrap(True)
+        self.sinal_texto.setStyleSheet("color:#C62828; font-weight:600; border:none;")
+        caixa.addWidget(self.sinal_texto)
+        self.botao_atualizar = QPushButton("Atualizar e confirmar")
+        self.botao_atualizar.setObjectName("atualizarDetalhamento")
+        self.botao_atualizar.setToolTip("Gera a revisão seguinte da folha com a descrição dos elementos alterados; "
+                                        "a folha fica aguardando emissão")
+        caixa.addWidget(self.botao_atualizar)
+        self.sinal.hide()
+        self.botao_atualizar.clicked.connect(lambda: aba.atualizar_detalhamento())
+        self.textos: dict[str, str] = {}
+        self.elementos: list[str] = []
+
+    def atualizar(self) -> None:
+        from estructo.desenho.propriedades_folha import propriedades_da_folha
+        from estructo_ui.inspector import GrupoRecolhivel
+        vista = self.aba.vista
+        folha = vista.folha
+        while self._coluna_corpo.count():
+            item = self._coluna_corpo.takeAt(0)
+            if item.widget() is not None:            # esconde já: o deleteLater só apaga no próximo ciclo
+                item.widget().hide()
+                item.widget().deleteLater()
+        self.textos, self.elementos = {}, []
+        if folha is None:
+            self.sinal.setVisible(False)
+            return
+        p = propriedades_da_folha(vista.projeto, vista.edificio, folha, vista.criterios)
+        for titulo, linhas in p.grupos:
+            grupo = GrupoRecolhivel(titulo)
+            for rotulo, valor in linhas:
+                texto = QLabel(str(valor))
+                texto.setWordWrap(True)
+                texto.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                grupo.formulario.addRow(rotulo, texto)
+                self.textos[rotulo if titulo == "Folha" else f"{titulo}.{rotulo}"] = str(valor)
+            self._coluna_corpo.addWidget(grupo)
+        grupo = GrupoRecolhivel("Elementos detalhados")
+        if p.elementos:
+            for nome, escala in p.elementos:
+                rotulo = QLabel(f"{nome}  (1:{escala})")
+                if nome in p.com_erro:                   # pedido de 25/11/2026: «(com erro)» ao lado do nome
+                    rotulo.setText(f"{nome}  (1:{escala})  (com erro)")
+                    rotulo.setStyleSheet(f"color:{COR_CONFLITO};")
+                    rotulo.setToolTip(p.com_erro[nome])
+                grupo.formulario.addRow(rotulo)
+                self.elementos.append(rotulo.text().replace(f"  (1:{escala})", ""))
+        else:
+            vazio = QLabel("Nenhum: arraste um detalhe da árvore ou use Inserir na folha.")
+            vazio.setWordWrap(True)
+            grupo.formulario.addRow(vazio)
+        self._coluna_corpo.addWidget(grupo)
+        self.sinal.setVisible(p.pendente)
+        self.sinal_texto.setText(p.aviso)
+
+
+class DialogoPuxarDetalhes(QDialog):
+    """P.7k (DOC-18): escolher os detalhes que a folha puxa, por pavimento e categoria; os que já estão numa folha
+    não aparecem. A ordem da lista é a da folha: pavimentos de cima para baixo, categoria e nome."""
+
+    def __init__(self, edificio, pavimento_id: str = "", parent=None) -> None:
+        from PySide6.QtWidgets import QDialogButtonBox, QFormLayout, QListWidget
+        super().__init__(parent)
+        self.setObjectName("dialogoPuxarDetalhes")
+        self.setWindowTitle("Puxar detalhes para a folha")
+        self.resize(520, 520)
+        self.edificio = edificio
+        coluna = QVBoxLayout(self)
+        form = QFormLayout()
+        self.pavimento = QComboBox()
+        self.pavimento.setObjectName("pavimentoPuxar")
+        self.pavimento.addItem("Todos os pavimentos", "*")
+        for p in sorted(edificio.pavimentos, key=lambda p: -p.cota):
+            self.pavimento.addItem(p.nome, p.id)
+        self.pavimento.addItem("Sem pavimento (edifício)", "")
+        if pavimento_id and self.pavimento.findData(pavimento_id) >= 0:
+            self.pavimento.setCurrentIndex(self.pavimento.findData(pavimento_id))
+        self.categoria = QComboBox()
+        self.categoria.setObjectName("categoriaPuxar")
+        self.categoria.addItem("Todas", "*")
+        for chave, rotulo in CATEGORIAS_PUXAR:
+            self.categoria.addItem(rotulo, chave)
+        form.addRow("Pavimento", self.pavimento)
+        form.addRow("Categoria", self.categoria)
+        coluna.addLayout(form)
+        self.lista = QListWidget()
+        self.lista.setObjectName("listaPuxar")
+        coluna.addWidget(self.lista, 1)
+        linha = QHBoxLayout()
+        todos, nenhum = QPushButton("Marcar todos"), QPushButton("Desmarcar")
+        linha.addWidget(todos)
+        linha.addWidget(nenhum)
+        linha.addStretch(1)
+        coluna.addLayout(linha)
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botoes.button(QDialogButtonBox.StandardButton.Ok).setText("Puxar para a folha")
+        botoes.accepted.connect(self.accept)
+        botoes.rejected.connect(self.reject)
+        coluna.addWidget(botoes)
+        self.pavimento.currentIndexChanged.connect(lambda *_: self.listar())
+        self.categoria.currentIndexChanged.connect(lambda *_: self.listar())
+        todos.clicked.connect(lambda: self._marcar(True))
+        nenhum.clicked.connect(lambda: self._marcar(False))
+        self.listar()
+
+    def listar(self) -> None:
+        from PySide6.QtWidgets import QListWidgetItem
+
+        from estructo.desenho import arvore_detalhes as ad
+        pav, cat = self.pavimento.currentData(), self.categoria.currentData()
+        detalhes = ad.detalhes_para_puxar(self.edificio, ad.TODOS if pav == "*" else pav,
+                                          ad.TODOS if cat == "*" else cat)
+        self.lista.clear()
+        for d in detalhes:
+            item = QListWidgetItem(f"{d.nome}   ({d.pavimento or 'Edifício'} • {d.descricao})")
+            item.setData(Qt.ItemDataRole.UserRole, d.documento_id)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked)
+            self.lista.addItem(item)
+
+    def _marcar(self, sim: bool) -> None:
+        for k in range(self.lista.count()):
+            self.lista.item(k).setCheckState(Qt.CheckState.Checked if sim else Qt.CheckState.Unchecked)
+
+    def escolhidos(self) -> list[str]:
+        return [self.lista.item(k).data(Qt.ItemDataRole.UserRole) for k in range(self.lista.count())
+                if self.lista.item(k).checkState() == Qt.CheckState.Checked]
+
+
+CATEGORIAS_PUXAR = (("vigas", "Vigas"), ("lajes", "Lajes e punção"), ("escadas", "Escadas"), ("pilares", "Pilares"),
+                    ("fundacoes", "Fundações"), ("contencoes", "Contenções"), ("desenhos", "Desenhos"))
+
+
+class BarraDobravel(QWidget):
+    """A barra da folha em dois blocos (edição: documento, inserir, montar...; saída: escala, enquadrar, salvar,
+    exportar, sair): lado a lado quando cabem na largura, um embaixo do outro quando não cabem. Os botões nunca ficam
+    mais estreitos que o texto (pedido de 26/11/2026 22h15 Cuiabá)."""
+
+    def __init__(self, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.caixa = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
+        self.caixa.setContentsMargins(6, 4, 6, 4)
+        self.caixa.setSpacing(6)
+        self.caixa.setSizeConstraint(QBoxLayout.SizeConstraint.SetNoConstraint)   # a largura mínima é a de um bloco
+        self.edicao, self.saida = QWidget(self), QWidget(self)
+        self.edicao.setObjectName("barraFolhaEdicao")
+        self.saida.setObjectName("barraFolhaSaida")
+        self.linha_edicao, self.linha_saida = QHBoxLayout(self.edicao), QHBoxLayout(self.saida)
+        for l in (self.linha_edicao, self.linha_saida):
+            l.setContentsMargins(0, 0, 0, 0)
+        self.caixa.addWidget(self.edicao)
+        self.caixa.addSpacing(16)                    # entre os blocos lado a lado (some em duas linhas)
+        self._vao = self.caixa.itemAt(1).spacerItem()
+        self.caixa.addWidget(self.saida, 1)
+
+    def travar_larguras(self) -> None:
+        """Botões e rótulos sem encolher abaixo do texto; o bloco da edição sem esticar."""
+        for w in self.findChildren(QPushButton) + self.findChildren(QLabel):
+            w.setSizePolicy(QSizePolicy.Policy.Minimum, w.sizePolicy().verticalPolicy())
+        self.linha_edicao.addStretch(1)
+        self._dobrar(self.width())
+
+    def em_duas_linhas(self) -> bool:
+        return self.caixa.direction() == QBoxLayout.Direction.TopToBottom
+
+    def _largura_numa_linha(self) -> int:
+        m = self.caixa.contentsMargins()
+        return (self.edicao.minimumSizeHint().width() + self.saida.minimumSizeHint().width() + 16
+                + 2 * self.caixa.spacing() + m.left() + m.right())
+
+    def _dobrar(self, largura: int) -> None:
+        direcao = (QBoxLayout.Direction.LeftToRight if largura >= self._largura_numa_linha()
+                   else QBoxLayout.Direction.TopToBottom)
+        if self.caixa.direction() != direcao:
+            self.caixa.setDirection(direcao)
+            vao = 16 if direcao == QBoxLayout.Direction.LeftToRight else 0
+            self._vao.changeSize(vao, vao)
+            self.caixa.invalidate()
+
+    def minimumSizeHint(self):
+        d = super().minimumSizeHint()
+        m = self.caixa.contentsMargins()
+        d.setWidth(max(self.edicao.minimumSizeHint().width(), self.saida.minimumSizeHint().width())
+                   + m.left() + m.right())
+        return d
+
+    def resizeEvent(self, evento) -> None:
+        self._dobrar(evento.size().width())
+        super().resizeEvent(evento)

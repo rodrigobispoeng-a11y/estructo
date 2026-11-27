@@ -1,0 +1,178 @@
+"""Painel retangular de laje maciça apoiada em vigas (fatia 1 de lajes, 21/11/2026). Sem Qt; m.
+
+O contorno da laje no modelo passa pelos eixos das vigas (H.1). O painel guarda o retângulo dos eixos, a viga de cada
+lado (largura, para a face e o comprimento das barras), os vãos entre eixos e a direção principal:
+
+- lx = menor vão, ly = maior vão, λ = ly/lx;
+- armada em uma direção quando λ > λlim (critério `lajes_lambda_uma_direcao`, padrão 2: Carvalho e Figueiredo
+  Filho, Cálculo e detalhamento de estruturas usuais de concreto armado, 4ª ed., EdUFSCar, 2014, item 3.4; Pinheiro,
+  Fundamentos do concreto e projeto de edifícios, EESC-USP, 2007, cap. 11);
+- a direção principal é a do menor vão: as barras principais correm paralelas a ele.
+
+Lados: "y0" (borda de baixo, y = y0), "y1" (de cima), "x0" (esquerda), "x1" (direita). Contorno fora do retângulo
+alinhado aos eixos, com furo ou com lado sem viga: `ErroPainel` (fica para as próximas fatias: L.7c).
+
+Continuidade (fatia 3, 22/11/2026): o lado tem continuidade quando outra laje maciça do pavimento tem um lado sobre o
+mesmo segmento inteiro (o mesmo eixo de viga, de ponta a ponta). Laje vizinha que cobre só parte do lado fica como
+borda, com aviso (D-443).
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+TOL = 1e-6
+LADOS = ("y0", "y1", "x0", "x1")
+
+
+class ErroPainel(ValueError):
+    """Laje fora do escopo da fatia (não retangular, com furo ou com borda sem viga)."""
+
+
+@dataclass(frozen=True)
+class Apoio:
+    lado: str
+    viga_id: str
+    viga: str            # nome
+    b: float             # m, largura da viga
+    cobrimento: float    # m, da viga (para a ponta da barra da laje dentro dela)
+    # fatia 3 de lajes (22/11/2026): a laje maciça do outro lado da viga, quando ela cobre o lado inteiro (continuidade)
+    vizinha_id: str = ""
+    vizinha: str = ""
+
+
+@dataclass(frozen=True)
+class Painel:
+    laje_id: str
+    nome: str
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    h: float
+    apoios: dict          # lado → Apoio
+    lambda_lim: float = 2.0
+
+    @property
+    def vao_x(self) -> float:
+        return self.x1 - self.x0
+
+    @property
+    def vao_y(self) -> float:
+        return self.y1 - self.y0
+
+    @property
+    def lx(self) -> float:
+        return min(self.vao_x, self.vao_y)
+
+    @property
+    def ly(self) -> float:
+        return max(self.vao_x, self.vao_y)
+
+    @property
+    def lam(self) -> float:
+        return self.ly / self.lx
+
+    @property
+    def uma_direcao(self) -> bool:
+        return self.lam > self.lambda_lim + 1e-9
+
+    @property
+    def direcao_principal(self) -> str:
+        """Direção das barras principais: a do menor vão ("x" se o vão em x é o menor)."""
+        return "x" if self.vao_x <= self.vao_y + TOL else "y"
+
+    @property
+    def direcao_secundaria(self) -> str:
+        return "y" if self.direcao_principal == "x" else "x"
+
+    def faces(self, direcao: str) -> tuple[float, float]:
+        """Faces internas das vigas nas pontas do vão na `direcao` (m, coordenada nessa direção)."""
+        if direcao == "x":
+            return self.x0 + self.apoios["x0"].b / 2, self.x1 - self.apoios["x1"].b / 2
+        return self.y0 + self.apoios["y0"].b / 2, self.y1 - self.apoios["y1"].b / 2
+
+    def eixos(self, direcao: str) -> tuple[float, float]:
+        return (self.x0, self.x1) if direcao == "x" else (self.y0, self.y1)
+
+    def lados_da_direcao(self, direcao: str) -> tuple[str, str]:
+        """Os lados onde as barras na `direcao` se apoiam."""
+        return ("x0", "x1") if direcao == "x" else ("y0", "y1")
+
+
+def _sobre(a, b, p, q) -> float:
+    """Comprimento do trecho do segmento pq que coincide com o segmento ab (0 se não são colineares)."""
+    ux, uy = b[0] - a[0], b[1] - a[1]
+    L = math.hypot(ux, uy)
+    if L < TOL:
+        return 0.0
+    ux, uy = ux / L, uy / L
+    for r in (p, q):
+        if abs((r[0] - a[0]) * uy - (r[1] - a[1]) * ux) > 1e-4:
+            return 0.0
+    t = sorted(((r[0] - a[0]) * ux + (r[1] - a[1]) * uy) for r in (p, q))
+    return max(0.0, min(L, t[1]) - max(0.0, t[0]))
+
+
+def painel(edificio, pavimento, laje, cobrimento_viga, lambda_lim: float = 2.0) -> Painel:
+    """O painel da `laje` (já lida na ocorrência, `pavimento_tipo.ler`) com as vigas do `pavimento` nos lados.
+    `cobrimento_viga(viga) -> m`."""
+    pts = [tuple(map(float, p)) for p in laje.contorno]
+    if len(pts) > 4:      # vértices colineares no contorno (o modelador corta nas vigas que chegam)
+        pts = [p for i, p in enumerate(pts)
+               if abs((p[0] - pts[i - 1][0]) * (pts[(i + 1) % len(pts)][1] - p[1])
+                      - (p[1] - pts[i - 1][1]) * (pts[(i + 1) % len(pts)][0] - p[0])) > 1e-9]
+    xs, ys = sorted({round(p[0], 6) for p in pts}), sorted({round(p[1], 6) for p in pts})
+    if len(pts) != 4 or len(xs) != 2 or len(ys) != 2:
+        raise ErroPainel(f"{laje.nome}: só a laje retangular alinhada aos eixos entra nesta versão")
+    if laje.furos:
+        raise ErroPainel(f"{laje.nome}: laje com furo fica para a solução de bordas e furos (L.7c)")
+    x0, x1 = xs
+    y0, y1 = ys
+    lados = {"y0": ((x0, y0), (x1, y0)), "y1": ((x0, y1), (x1, y1)), "x0": ((x0, y0), (x0, y1)),
+             "x1": ((x1, y0), (x1, y1))}
+    apoios = {}
+    for lado, (a, b) in lados.items():
+        comp = math.dist(a, b)
+        melhor = None
+        for v in pavimento.vigas:
+            cobre = sum(_sobre(a, b, p, q) for p, q in zip(v.pontos, v.pontos[1:]))
+            if cobre > (melhor[0] if melhor else 0.0):
+                melhor = (cobre, v)
+        if melhor is None or melhor[0] < comp - 1e-3:
+            raise ErroPainel(f"{laje.nome}: o lado {lado} não está todo sobre uma viga (borda livre fica para a L.7c)")
+        v = melhor[1]
+        viz = _vizinha(pavimento, laje, a, b)
+        apoios[lado] = Apoio(lado, v.id, v.nome, float(v.b), float(cobrimento_viga(v)),
+                             viz.id if viz is not None else "", viz.nome if viz is not None else "")
+    return Painel(laje.id, laje.nome, x0, y0, x1, y1, float(laje.espessura), apoios, lambda_lim)
+
+
+def _tipo(laje) -> str:
+    """Maciça (sem nervura), Treliçada, Nervurada (fatia 6, D-500: nervurada com nervurada) ou outro tipo (sem
+    continuidade com nenhuma)."""
+    if laje.tipo in ("Treliçada", "Nervurada"):
+        return laje.tipo
+    if laje.tipo == "Maciça" and getattr(laje, "nervura", None) is None:
+        return "Maciça"
+    return ""
+
+
+def _vizinha(pavimento, laje, a, b):
+    """A laje do mesmo tipo (maciça sem nervura com maciça; fatia 5, 22/11/2026: treliçada com treliçada) do
+    pavimento, outra que não `laje`, com lados cobrindo o segmento ab inteiro. Maciça ao lado de treliçada fica como
+    borda nas duas (D-448)."""
+    comp = math.dist(a, b)
+    tipo = _tipo(laje)
+    for o in pavimento.lajes:
+        if o.id == laje.id or not tipo or _tipo(o) != tipo:
+            continue
+        c = [tuple(map(float, p)) for p in o.contorno]
+        if sum(_sobre(a, b, p, q) for p, q in zip(c, c[1:] + c[:1])) >= comp - 1e-3:
+            return o
+    return None
+
+
+def oposto(lado: str) -> str:
+    """O lado da laje vizinha sobre o mesmo eixo: x1 ↔ x0, y1 ↔ y0."""
+    return lado[0] + ("0" if lado[1] == "1" else "1")

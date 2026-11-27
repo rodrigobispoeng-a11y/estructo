@@ -69,6 +69,16 @@ class DetalheTipico:
     nivel_objetos: list = field(default_factory=list)
     # P.3d1: ferros (ferro_desenho.Ferro, pontos locais em m); no nivel_objetos vêm depois das anotações
     ferros: list = field(default_factory=list)
+    # thread «Interface e funções» (15/11/2026): referência externa (DXF da arquitetura) inserida como detalhe; a
+    # geometria está em m do modelo e não cresce com a escala da planta (fator 1)
+    tamanho_real: bool = False
+    # P.17g (Eng. Rodrigo, 21/11/2026, D-392 item 10): a referência externa fica ligada ao arquivo DXF e guarda a
+    # configuração dela (estructo.desenho.referencia_externa.CONFIG_PADRAO); vazio nos outros detalhes
+    referencia: dict = field(default_factory=dict)
+    # P.6h3b (cortina de estacas, pedido do Eng. Rodrigo de 27/11/2026: «adicione os detalhes típicos e sequência
+    # executiva, exatamente como no modelo»): detalhe típico PARAMÉTRICO; os textos levam campos «{NOME}» e
+    # `parametros["tabelas"]` descreve as tabelas que crescem com os dados (`desenho.tipico_parametrico`); vazio nos outros
+    parametros: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -129,6 +139,11 @@ def validar_detalhe(d: DetalheTipico) -> list[str]:
     for p in d.primitivas:
         erros.extend(f"{d.nome}: {m}" for m in validar_primitiva(p))
     erros.extend(f"{d.nome}: {m}" for m in _erros_dos_niveis(d))
+    if not isinstance(d.referencia, dict):
+        erros.append(f"{d.nome}: referência deve ser um objeto")
+    elif d.referencia:
+        from estructo.desenho.referencia_externa import validar_config
+        erros.extend(f"{d.nome}: {m}" for m in validar_config(d.referencia, len(d.primitivas)))
     for a in d.anotacoes:
         if not isinstance(a, DesenhoPlanta) or a.tipo == "Detalhe":
             erros.append(f"{d.nome}: anotação inválida (detalhe dentro de detalhe não entra)")
@@ -413,7 +428,9 @@ def expandir(desenho, escala_planta: float) -> tuple[list[Primitiva], list[tuple
     original). A original serve para a tela escrever na cota a medida do objeto (antes de aumentar). Cota linear
     girada fora de múltiplo de 90° vira cota alinhada, para medir na direção certa."""
     detalhe = de_dict(desenho.conteudo) if isinstance(desenho.conteudo, dict) else desenho.conteudo
-    f = fator(escala_planta, detalhe.escala)
+    f = 1.0 if detalhe.tamanho_real else fator(escala_planta, detalhe.escala)
+    if detalhe.tamanho_real and detalhe.referencia:        # P.17g: escala da referência externa (1 = a do DXF)
+        f = float(detalhe.referencia.get("escala", 1.0))
     ang = desenho.angulo
     t = _transformar(desenho.pontos[0], ang, f)
     prims = []
@@ -460,3 +477,35 @@ def expandir(desenho, escala_planta: float) -> tuple[list[Primitiva], list[tuple
 def _orientacao_local(p1, p2, pos) -> str:
     from estructo.desenho.cotas import orientacao_linear
     return orientacao_linear(p1, p2, pos)
+
+
+# ------------------------------------------------------------------------------------------------- biblioteca do escritório
+# P.6h3b: o detalhamento (sem Qt) usa os detalhes típicos paramétricos da biblioteca do escritório (a cortina de estacas
+# com os detalhes típicos e o método executivo do modelo do escritório). A interface diz onde ela está
+# (`caminho_detalhes_tipicos`, pasta das bibliotecas nas Configurações); lida uma vez por data de modificação.
+_ESCRITORIO: dict = {"caminho": None, "lida": None, "mtime": None}
+
+
+def definir_biblioteca_do_escritorio(caminho) -> None:
+    _ESCRITORIO.update(caminho=None if caminho is None else Path(caminho), lida=None, mtime=None)
+
+
+def biblioteca_do_escritorio() -> BibliotecaDetalhes | None:
+    """A biblioteca do escritório, ou None (sem caminho, arquivo que não existe ou inválido)."""
+    caminho = _ESCRITORIO["caminho"]
+    if caminho is None or not caminho.exists():
+        return None
+    mtime = caminho.stat().st_mtime
+    if _ESCRITORIO["lida"] is None or _ESCRITORIO["mtime"] != mtime:
+        try:
+            _ESCRITORIO.update(lida=abrir(caminho), mtime=mtime)
+        except (ArquivoInvalido, OSError, ValueError):
+            return None
+    return _ESCRITORIO["lida"]
+
+
+def procurar(biblioteca: BibliotecaDetalhes | None, nome: str, categoria: str | None = None) -> DetalheTipico | None:
+    if biblioteca is None:
+        return None
+    return next((d for d in biblioteca.detalhes if d.nome == nome and (categoria is None or d.categoria == categoria)),
+                None)

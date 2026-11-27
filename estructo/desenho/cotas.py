@@ -29,7 +29,11 @@ MEDIDOS_COTA = {"Cota linear": 2, "Cota alinhada": 2, "Cota angular": 3, "Cota d
                 "Cota de diâmetro": 2}
 ORIENTACOES_LINEAR = ("", "horizontal", "vertical")      # "" = decidir pela posição (como no AutoCAD)
 SIMBOLOS_COTA = ("Tick arquitetônico", "Oblíquo", "Seta cheia", "Seta vazada", "Seta aberta", "Ponto", "Ponto vazado",
-                 "Nenhum")
+                 "Nenhum", "Seta alongada")
+# pedido do Eng. Rodrigo (21/11/2026): estilo próprio da cota acumulada dos eixos. Uma linha só; cada cota mede do eixo
+# de origem até um eixo; seta alongada só na ponta do eixo medido; texto à direita da seta
+MODOS_COTA = ("", "acumulada")
+SIMBOLO_ACUMULADA = "Seta alongada"
 UNIDADES_COTA = {"cm": 100.0, "m": 1.0, "mm": 1000.0}
 SIMBOLO_ARCO = ("Antes do texto", "Acima do texto", "Nenhum")
 PREFIXO_COTA = "CT"
@@ -41,7 +45,7 @@ class ParametrosCota:
     """O que a geometria precisa do estilo (mm de papel)."""
     simbolo: str = "Tick arquitetônico"
     simbolo_mm: float = 1.5
-    afastamento_texto_mm: float = 0.8
+    afastamento_texto_mm: float = 1.0           # 1 mm do texto à linha (23/11/2026; antes 0,8)
     extensao_mm: float = 1.5
     afastamento_origem_mm: float = 1.0
     unidade: str = "cm"
@@ -69,6 +73,7 @@ class GeometriaCota:
     #                                                                               (graus, anti-horário)
     simbolos: list[tuple[Ponto, float]] = field(default_factory=list)  # ponta e direção (graus) para onde aponta
     perdida: bool = False
+    simbolo: str = ""                              # 21/11/2026: símbolo próprio (cota acumulada); vazio = o do estilo
     texto_fora: bool = False                       # J.15g4: o texto não coube entre as linhas de chamada
 
 
@@ -132,6 +137,31 @@ def orientacao_linear(p1: Ponto, p2: Ponto, posicao: Ponto) -> str:
     return "horizontal" if abs(p2[0] - p1[0]) >= abs(p2[1] - p1[1]) else "vertical"
 
 
+def _cota_acumulada(a: Ponto, b: Ponto, base1: Ponto, base2: Ponto, valor: float, tipo: str, par: ParametrosCota,
+                    mm: Callable[[float], float], exibido: str, ponta: Ponto) -> GeometriaCota:
+    """Cota acumulada (pedido de 21/11/2026): linha de a a b, linhas de chamada como na linear, seta alongada só em
+    `ponta` (a ou b: o eixo medido) apontando para ele e o texto em cima da linha, à direita da ponta (no sentido de
+    leitura), começando a um afastamento de texto dela."""
+    g = _cota_reta(a, b, base1, base2, valor, tipo, par, mm, exibido)
+    outra = a if ponta == b else b
+    u = _unit(_sub(ponta, outra)) or (1.0, 0.0)
+    graus = math.degrees(math.atan2(u[1], u[0]))
+    ang = _legivel(graus)
+    leitura = (math.cos(math.radians(ang)), math.sin(math.radians(ang)))
+    normal = (-leitura[1], leitura[0])
+    conteudo = exibido.replace("<>", g.texto) if exibido else g.texto
+    largura = mm(largura_do_texto_mm(conteudo, par.texto_mm))
+    centro = _soma(ponta, leitura, mm(par.afastamento_texto_mm) + largura / 2)
+    texto_pt = _soma(centro, normal, mm(par.afastamento_texto_mm))
+    linhas = [(a, b)]                                   # linha de cota e as de chamada (sem o texto fora da linear)
+    for base, pt in ((base1, a), (base2, b)):
+        v = _unit(_sub(pt, base))
+        if v is not None:
+            d = math.dist(base, pt)
+            linhas.append((_soma(base, v, min(mm(par.afastamento_origem_mm), d)), _soma(pt, v, mm(par.extensao_mm))))
+    return GeometriaCota(valor, g.texto, texto_pt, ang, linhas, [], [(ponta, graus)], simbolo=SIMBOLO_ACUMULADA)
+
+
 def _cota_reta(a: Ponto, b: Ponto, base1: Ponto, base2: Ponto, valor: float, tipo: str, par: ParametrosCota,
                mm: Callable[[float], float], exibido: str = "") -> GeometriaCota:
     """Linha de cota de a a b (já na posição) com as linhas de chamada desde base1 e base2 (pontos medidos)."""
@@ -181,7 +211,7 @@ def largura_do_texto_mm(texto: str, altura_mm: float) -> float:
 
 
 def geometria(tipo: str, pontos: Sequence[Ponto], par: ParametrosCota, mm: Callable[[float], float],
-              orientacao: str = "", exibido: str = "") -> GeometriaCota | None:
+              orientacao: str = "", exibido: str = "", modo: str = "") -> GeometriaCota | None:
     """Geometria da cota em metros do modelo; `mm(v)` converte mm de papel em metros (escala da vista).
     None quando os pontos não definem a medida (pontos coincidentes, arco por pontos alinhados)."""
     pts = [(float(x), float(y)) for x, y in pontos]
@@ -196,8 +226,11 @@ def geometria(tipo: str, pontos: Sequence[Ponto], par: ParametrosCota, mm: Calla
             a, b, valor = (pos[0], p1[1]), (pos[0], p2[1]), abs(p2[1] - p1[1])
         if valor <= 1e-9:
             return None
+        ponta = b                                           # cota acumulada: o 2º ponto medido é o eixo
         if (o == "horizontal" and a[0] > b[0]) or (o == "vertical" and a[1] > b[1]):
             a, b, p1, p2 = b, a, p2, p1                     # da esquerda para a direita, de baixo para cima
+        if modo == "acumulada":
+            return _cota_acumulada(a, b, p1, p2, valor, tipo, par, mm, exibido, ponta)
         return _cota_reta(a, b, p1, p2, valor, tipo, par, mm, exibido)
     if tipo == "Cota alinhada":
         p1, p2, pos = pts
@@ -328,6 +361,12 @@ def mapa_de_ancoras(edificio, pavimento, figuras=None) -> dict[str, Ponto]:
         for i, faixa in enumerate(faixas):
             for k, q in enumerate(faixa):
                 mapa[f"{viga.id}|n{n}f{i}v{k}"] = (float(q[0]), float(q[1]))
+    # 21/11/2026: pontas dos eixos de locação ("<id>|n2x<k>"): a cotagem dos eixos acompanha o eixo movido
+    from estructo.modelo.elementos import eixo_visivel
+    for eixo in getattr(edificio, "eixos", None) or ():
+        if len(eixo.pontos) == 2 and eixo_visivel(eixo, pavimento.id):
+            for k, q in enumerate(eixo.pontos):
+                mapa[f"{eixo.id}|n2x{k}"] = (float(q[0]), float(q[1]))
     return mapa
 
 

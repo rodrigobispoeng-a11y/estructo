@@ -47,3 +47,40 @@ def secao_do_lancamento(secoes, b: float, h: float, prefixo: str) -> tuple[Secao
         numero += 1
         nome = nome_da_secao(prefixo, b, h, numero)
     return Secao(nome, "retangular", {"b": float(b), "h": float(h)}), True
+
+
+PREFIXO_SINTETICO = "modelo:"
+
+
+def secoes_do_modelo(edificio, tipo: str) -> list[tuple[float, float]]:
+    """As b × h (m) já usadas no edifício pelos elementos do tipo ("P": lances de pilar; "V": vigas), sem repetir
+    (TOLERANCIA), na ordem em que aparecem (decisão do Eng. Rodrigo, 22/11/2026: a lista de seções da barra de opções
+    vem do modelo, sem catálogo à parte)."""
+    if edificio is None:
+        return []
+    if tipo == "P":
+        pares = [(lc.b, lc.h) for p in getattr(edificio, "pilares", []) for lc in getattr(p, "lances", [])]
+    elif tipo == "V":
+        pares = [(v.b, v.h) for pav in getattr(edificio, "pavimentos", []) for v in getattr(pav, "vigas", [])]
+    else:
+        return []
+    saida: list[tuple[float, float]] = []
+    for b, h in pares:
+        if not all(isinstance(x, (int, float)) and x > 0 for x in (b, h)):
+            continue
+        if not any(abs(b - sb) <= TOLERANCIA and abs(h - sh) <= TOLERANCIA for sb, sh in saida):
+            saida.append((float(b), float(h)))
+    return saida
+
+
+def lista_da_barra(secoes, edificio, tipo: str) -> list[tuple[str, str, float, float]]:
+    """(nome, id, b, h) de cada seção usada no edifício: a do catálogo com as mesmas dimensões (nome e id dela), ou
+    uma entrada só da lista («P 20x40», id `modelo:b:h`) quando o catálogo não a tem."""
+    saida = []
+    for b, h in secoes_do_modelo(edificio, tipo):
+        s = secao_igual(secoes, b, h)
+        if s is not None:
+            saida.append((s.nome, s.id, b, h))
+        else:
+            saida.append((f"{tipo} {round(b * 100, 1):g}x{round(h * 100, 1):g}", f"{PREFIXO_SINTETICO}{b:g}:{h:g}", b, h))
+    return saida

@@ -51,8 +51,8 @@ class JanelaDurabilidade(QDialog):
     def __init__(self, projeto: Projeto, pai: QWidget | None = None) -> None:
         super().__init__(pai)
         self.setObjectName("janelaDurabilidade")
-        self.setWindowTitle("Durabilidade e incêndio")
-        self.resize(940, 640)
+        self.setWindowTitle("Situação de incêndio")
+        self.resize(760, 320)   # 22/11: só o incêndio
         self.projeto = projeto
         coluna = QVBoxLayout(self)
 
@@ -73,6 +73,9 @@ class JanelaDurabilidade(QDialog):
         caixa_r.addLayout(botoes)
         caixa_r.addWidget(self.legenda_caa)
         coluna.addWidget(grupo_r)
+        # 22/11/2026 (Eng. Rodrigo): regiões e cobrimentos repetiam a aba Cobrimentos dos Dados do edifício (onde vale o
+        # cálculo); saem da tela. Os dados do arquivo ficam como estão (padrão do edifício novo, `edificio_padrao`)
+        grupo_r.setVisible(False)
 
         self.grupo_cob = QGroupBox("Cobrimento nominal da região selecionada")
         grade = QGridLayout(self.grupo_cob)
@@ -98,6 +101,7 @@ class JanelaDurabilidade(QDialog):
             campo.editor.textEdited.connect(lambda *_, e=elemento: self._ao_editar_cobrimento(e))
         grade.setColumnStretch(3, 1)
         coluna.addWidget(self.grupo_cob)
+        self.grupo_cob.setVisible(False)
 
         grupo_f = QGroupBox("Situação de incêndio")
         self.grupo_incendio = grupo_f

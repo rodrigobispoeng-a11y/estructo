@@ -1,0 +1,471 @@
+"""V.1: entrada da viga (vãos face a face, apoios, vão efetivo, mesa colaborante e furos) a partir do elemento do
+modelo. Sem Qt. Medidas em m, ao longo do eixo da viga a partir do primeiro ponto (`s`).
+
+- Apoio em pilar: o trecho do eixo dentro do contorno do pilar que chega ao nível da viga (passa ou morre), como na
+  planta (`planta.figuras_da_planta`). Apoio em viga: o encontro definido na planta (`planta.apoios_da_viga`), com a
+  largura da viga que recebe medida ao longo do eixo, b/|sen θ|.
+- Vão livre ℓ0 entre as faces; vão efetivo ℓef = ℓ0 + a1 + a2, ai = mín(ti/2; 0,3·h) (NBR 6118:2023, 14.6.2.4).
+  No balanço, só o lado do apoio entra (a = 0 na ponta livre).
+- Mesa colaborante (NBR 6118:2023, 14.6.2.2): b1 ≤ 0,5·b2 e ≤ 0,10·a (laje até a viga vizinha), b3 ≤ b4 e ≤ 0,10·a
+  (laje em balanço); a = 1,00ℓ (simplesmente apoiado), 0,75ℓ (momento em uma só extremidade), 0,60ℓ (momentos nas
+  duas) e 2,00ℓ (balanço). Mesma regra de `flexao.largura_colaborante` do VigaCalc.
+"""
+from __future__ import annotations
+
+import dataclasses
+import math
+from dataclasses import dataclass, field
+from typing import Sequence
+from estructo.modelo import elementos as el
+
+Ponto = tuple[float, float]
+TOL = 1e-6
+
+PILAR, VIGA = "pilar", "viga"
+# 14.6.2.2: distância a entre pontos de momento nulo, pela situação do tramo
+FATOR_A = {"biapoiado": 1.00, "uma_extremidade": 0.75, "duas_extremidades": 0.60, "balanco": 2.00}
+SEM_LAJE, LAJE_INTERNA, LAJE_BALANCO = "sem_laje", "interna", "balanco"
+
+
+class ErroEntradaViga(ValueError):
+    """Viga que não dá entrada para o cálculo (sem eixo, sem apoio, vão nulo)."""
+
+
+@dataclass(frozen=True)
+class ApoioViga:
+    nome: str
+    tipo: str                 # PILAR ou VIGA
+    s0: float                 # m, face de entrada (ao longo do eixo)
+    s1: float                 # m, face de saída
+    # pilar que continua no pavimento de cima com a mesma seção (condição do K144 do TQS para grampos no negativo do
+    # apoio extremo, docs.tqs.com.br id 2037714091; D-414)
+    continua: bool = False
+
+    @property
+    def largura(self) -> float:
+        """t: largura do apoio na direção da viga (m)."""
+        return self.s1 - self.s0
+
+    @property
+    def centro(self) -> float:
+        return 0.5 * (self.s0 + self.s1)
+
+
+@dataclass(frozen=True)
+class VaoViga:
+    indice: int               # 1, 2, ... da esquerda (primeiro ponto) para a direita
+    s0: float                 # m, face do apoio da esquerda (ou ponta livre)
+    s1: float                 # m, face do apoio da direita (ou ponta livre)
+    apoio_esq: ApoioViga | None
+    apoio_dir: ApoioViga | None
+
+    @property
+    def balanco(self) -> bool:
+        return self.apoio_esq is None or self.apoio_dir is None
+
+    @property
+    def livre(self) -> float:
+        """ℓ0, vão livre entre as faces (m)."""
+        return self.s1 - self.s0
+
+    def efetivo(self, h: float) -> float:
+        """ℓef = ℓ0 + a1 + a2, ai = mín(ti/2; 0,3·h) (NBR 6118:2023, 14.6.2.4); ponta livre: a = 0."""
+        def a(apoio: ApoioViga | None) -> float:
+            return 0.0 if apoio is None else min(apoio.largura / 2.0, 0.3 * h)
+        return self.livre + a(self.apoio_esq) + a(self.apoio_dir)
+
+
+@dataclass(frozen=True)
+class FuroNaViga:
+    nome: str
+    s: float                  # m, centro ao longo do eixo
+    largura: float            # m, ao longo da viga (diâmetro no circular)
+    altura: float             # m
+    topo: float               # m, do topo da viga ao topo do furo
+    circular: bool = False
+
+
+@dataclass(frozen=True)
+class Mesa:
+    a: float                  # m, distância entre pontos de momento nulo
+    b_esq: float              # m, aba à esquerda (b1 ou b3)
+    b_dir: float
+    bf: float                 # m, bw + abas
+
+
+@dataclass(frozen=True)
+class VigaEntrada:
+    viga_id: str
+    nome: str
+    b: float                  # m, bw
+    h: float                  # m
+    comprimento: float        # m, eixo inteiro
+    apoios: tuple[ApoioViga, ...]
+    vaos: tuple[VaoViga, ...]
+    furos: tuple[FuroNaViga, ...] = ()
+    protendida: bool = False
+    avisos: tuple[str, ...] = field(default_factory=tuple)
+    eixo: tuple = ()          # pontos do eixo em planta (m), para o leitor do solver (V.1c)
+    # D-411: ((s de início, b, h), ...) ao longo do eixo; vazio = b × h na viga toda (b e h são a seção predominante)
+    secoes: tuple = ()
+    # viga inclinada (rampa, exemplo VR3 do escritório, 18/11/2026): ângulo do eixo com a horizontal (rad, positivo
+    # subindo do primeiro para o último ponto); as abscissas s já estão em verdadeira grandeza (`em_verdadeira_grandeza`)
+    inclinacao: float = 0.0
+    # «Adicionar corte» do editor de armaduras (Eng. Rodrigo, 23/11/2026): ((s em m na elevação do detalhe, nome), ...)
+    # dos cortes pedidos além dos automáticos
+    cortes_extras: tuple = ()
+
+    def secao(self, s: float) -> tuple[float, float]:
+        """(b, h) em m na abscissa s (na mudança, a seção que começa ali)."""
+        if not self.secoes:
+            return self.b, self.h
+        b, h = self.secoes[0][1], self.secoes[0][2]
+        for s0, bb, hh in self.secoes:
+            if s >= s0 - 1e-9:
+                b, h = bb, hh
+        return b, h
+
+    def secao_vao(self, v) -> tuple[float, float]:
+        """(b, h) do vão: a seção do vão livre; se a mudança cai dentro do vão (fora de apoio), a menor largura e a
+        menor altura do vão (hipótese conservadora da D-411)."""
+        dentro = [self.secao(v.s0 + 1e-6)] + [(b, h) for s0, b, h in self.secoes if v.s0 < s0 < v.s1]
+        return min(b for b, _h in dentro), min(h for _b, h in dentro)
+
+    def secao_apoio(self, ap) -> tuple[float, float]:
+        """(b, h) para a seção de flexão sobre o apoio: a menor largura e a menor altura dos dois lados (hipótese
+        conservadora da D-411; o TQS dimensiona a seção de cada ponto, docs id 712461834)."""
+        (b0, h0), (b1, h1) = self.secao(ap.s0 - 1e-6), self.secao(ap.s1 + 1e-6)
+        return min(b0, b1), min(h0, h1)
+
+    def subtrechos(self, v) -> list[tuple[float, float, float, float]]:
+        """(s0, s1, b, h) dos trechos do vão `v` entre as mudanças de seção que caem dentro dele (fora de apoio); sem
+        mudança, um trecho só com a seção do vão (exemplo V40 do escritório, 18/11/2026: a largura muda no meio do vão
+        e os estribos trocam ali)."""
+        cortes = [s0 for s0, _b, _h in self.secoes if v.s0 + 1e-6 < s0 < v.s1 - 1e-6]
+        if not cortes:
+            b, h = self.secao_vao(v)
+            return [(v.s0, v.s1, b, h)]
+        xs = [v.s0] + cortes + [v.s1]
+        return [(a, b, *self.secao(0.5 * (a + b))) for a, b in zip(xs, xs[1:])]
+
+    @property
+    def variavel(self) -> bool:
+        return len({(b, h) for _s, b, h in self.secoes}) > 1
+
+    @property
+    def s_inicio(self) -> float:
+        """Face externa do primeiro apoio (≤ 0) ou a ponta do eixo: começo da viga desenhada e das barras."""
+        return min([0.0] + [a.s0 for a in self.apoios])
+
+    @property
+    def s_fim(self) -> float:
+        return max([self.comprimento] + [a.s1 for a in self.apoios])
+
+
+# ---------------------------------------------------------------- geometria
+def _comprimentos(eixo: Sequence[Ponto]) -> list[float]:
+    return [math.dist(a, b) for a, b in zip(eixo, eixo[1:])]
+
+
+def _dentro(p: Ponto, poligono: Sequence[Ponto]) -> bool:
+    """Ponto no polígono (regra do raio; borda conta como dentro pela tolerância de quem chama)."""
+    x, y = p
+    dentro = False
+    n = len(poligono)
+    for i in range(n):
+        (x1, y1), (x2, y2) = poligono[i], poligono[(i + 1) % n]
+        if (y1 > y) != (y2 > y):
+            xc = x1 + (y - y1) * (x2 - x1) / (y2 - y1)
+            if xc > x:
+                dentro = not dentro
+    return dentro
+
+
+def _parametros_de_corte(a: Ponto, b: Ponto, poligono: Sequence[Ponto]) -> list[float]:
+    """t ∈ [0, 1] onde o segmento ab cruza as arestas do polígono."""
+    ts = []
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    n = len(poligono)
+    for i in range(n):
+        p, q = poligono[i], poligono[(i + 1) % n]
+        ex, ey = q[0] - p[0], q[1] - p[1]
+        den = dx * ey - dy * ex
+        if abs(den) < 1e-14:
+            continue
+        t = ((p[0] - a[0]) * ey - (p[1] - a[1]) * ex) / den
+        u = ((p[0] - a[0]) * dy - (p[1] - a[1]) * dx) / den
+        if -1e-12 <= t <= 1 + 1e-12 and -1e-12 <= u <= 1 + 1e-12:
+            ts.append(min(1.0, max(0.0, t)))
+    return ts
+
+
+def trechos_dentro(eixo: Sequence[Ponto], poligono: Sequence[Ponto]) -> list[tuple[float, float]]:
+    """Intervalos (s0, s1) do eixo que ficam dentro do polígono, com os trechos encostados unidos."""
+    trechos: list[tuple[float, float]] = []
+    acumulado = 0.0
+    for (a, b), comp in zip(zip(eixo, eixo[1:]), _comprimentos(eixo)):
+        if comp <= TOL:
+            continue
+        ts = sorted({0.0, 1.0, *_parametros_de_corte(a, b, poligono)})
+        for t0, t1 in zip(ts, ts[1:]):
+            if t1 - t0 <= 1e-12:
+                continue
+            tm = 0.5 * (t0 + t1)
+            m = (a[0] + (b[0] - a[0]) * tm, a[1] + (b[1] - a[1]) * tm)
+            if _dentro(m, poligono):
+                s0, s1 = acumulado + t0 * comp, acumulado + t1 * comp
+                if trechos and abs(trechos[-1][1] - s0) <= TOL:
+                    trechos[-1] = (trechos[-1][0], s1)
+                else:
+                    trechos.append((s0, s1))
+        acumulado += comp
+    return trechos
+
+
+def posicao_no_eixo(eixo: Sequence[Ponto], p: Ponto) -> tuple[float, float]:
+    """(s do ponto do eixo mais perto de p, ângulo do trecho em rad)."""
+    melhor, resp, ang, acumulado = math.inf, 0.0, 0.0, 0.0
+    for (a, b), comp in zip(zip(eixo, eixo[1:]), _comprimentos(eixo)):
+        if comp > TOL:
+            t = max(0.0, min(comp, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / comp))
+            q = (a[0] + (b[0] - a[0]) * t / comp, a[1] + (b[1] - a[1]) * t / comp)
+            d = math.dist(q, p)
+            if d < melhor - 1e-12:
+                melhor, resp, ang = d, acumulado + t, math.atan2(b[1] - a[1], b[0] - a[0])
+        acumulado += comp
+    return resp, ang
+
+
+# ---------------------------------------------------------------- apoios e vãos
+EXTENSAO = 10.0          # m, prolongamento do eixo nas pontas para achar a face externa do pilar da ponta
+TOL_FACE = 1e-3          # m, ponta do eixo encostada na face do pilar (pedido de 10/11/2026 09h17, como a planta)
+
+
+def _prolongado(eixo: Sequence[Ponto], d: float) -> list[Ponto]:
+    """Eixo com o primeiro e o último trecho prolongados de d (m) nas pontas."""
+    pts = [tuple(p) for p in eixo]
+    def fora(a: Ponto, b: Ponto) -> Ponto:
+        c = math.dist(a, b)
+        return (a[0] + (a[0] - b[0]) / c * d, a[1] + (a[1] - b[1]) / c * d)
+    return [fora(pts[0], pts[1]), *pts, fora(pts[-1], pts[-2])]
+
+
+def apoios_no_eixo(eixo: Sequence[Ponto], pilares: Sequence[tuple[str, Sequence[Ponto]]] = (),
+                   vigas: Sequence[tuple[str, Ponto, float, float]] = ()) -> list[ApoioViga]:
+    """Apoios ao longo do eixo, ordenados por s.
+
+    pilares: (nome, contorno) dos pilares que chegam ao nível da viga; o eixo é prolongado nas pontas para que o
+    apoio da ponta tenha a largura inteira do pilar (a face externa fica em s < 0 ou s > comprimento, como o x = 0 na
+    face externa do apoio do VigaCalc); vigas: (nome, ponto do encontro, largura b da
+    viga que recebe em m, ângulo do eixo dela em graus). No apoio em viga, t = b/|sen θ| (θ entre os eixos), limitado ao
+    eixo."""
+    comprimento = sum(_comprimentos(eixo))
+    saida: list[ApoioViga] = []
+    longo = _prolongado(eixo, EXTENSAO)
+    for nome, contorno in pilares:
+        for s0, s1 in trechos_dentro(longo, contorno):
+            s0, s1 = s0 - EXTENSAO, s1 - EXTENSAO
+            if s1 >= -TOL_FACE and s0 <= comprimento + TOL_FACE:     # o pilar toca o eixo (ou a ponta na face)
+                saida.append(ApoioViga(nome, PILAR, s0, s1))
+    for nome, ponto, largura, angulo_graus in vigas:
+        s, ang = posicao_no_eixo(eixo, ponto)
+        seno = abs(math.sin(math.radians(angulo_graus) - ang))
+        if seno < 1e-3:
+            continue                                   # vigas paralelas: não há apoio definido
+        t = largura / seno                             # largura inteira, centrada no encontro: no T da ponta a
+        saida.append(ApoioViga(nome, VIGA, s - t / 2, s + t / 2))   # face externa fica além do eixo, como no pilar
+    return sorted(saida, key=lambda a: a.s0)
+
+
+def vaos_da_viga(comprimento: float, apoios: Sequence[ApoioViga]) -> list[VaoViga]:
+    """Vãos entre as faces dos apoios; trecho além do primeiro ou do último apoio vira balanço."""
+    if not apoios:
+        raise ErroEntradaViga("A viga não tem apoio.")
+    vaos: list[VaoViga] = []
+    if apoios[0].s0 > TOL_FACE:
+        vaos.append(VaoViga(0, 0.0, apoios[0].s0, None, apoios[0]))
+    ultimo = apoios[0]                                # apoio com a maior face já vista (apoios sobrepostos)
+    for d in apoios[1:]:
+        if d.s0 - ultimo.s1 > TOL:
+            vaos.append(VaoViga(0, ultimo.s1, d.s0, ultimo, d))
+        if d.s1 > ultimo.s1:
+            ultimo = d
+    if comprimento - ultimo.s1 > TOL_FACE:
+        vaos.append(VaoViga(0, ultimo.s1, comprimento, ultimo, None))
+    if not vaos:
+        raise ErroEntradaViga("A viga não tem vão entre os apoios.")
+    return [VaoViga(i, v.s0, v.s1, v.apoio_esq, v.apoio_dir) for i, v in enumerate(vaos, start=1)]
+
+
+def largura_colaborante(bw: float, vao: float, situacao: str,
+                        lados: tuple[tuple[str, float], tuple[str, float]]) -> Mesa:
+    """bf = bw + abas (NBR 6118:2023, 14.6.2.2, figura 14.2). vao = ℓ do tramo (m); situacao em FATOR_A; lados:
+    (tipo, b2 ou b4 em m) à esquerda e à direita. Mísulas não consideradas (como no VigaCalc)."""
+    if vao <= 0:
+        raise ErroEntradaViga("Vão do tramo nulo.")
+    a = FATOR_A[situacao] * vao
+
+    def aba(tipo: str, valor: float) -> float:
+        if valor < 0:
+            raise ErroEntradaViga("As distâncias b2 e b4 não podem ser negativas.")
+        if tipo == LAJE_INTERNA:
+            return min(0.5 * valor, 0.10 * a)
+        if tipo == LAJE_BALANCO:
+            return min(valor, 0.10 * a)
+        return 0.0
+
+    (te, ve), (td, vd) = lados
+    b1, b2 = aba(te, ve), aba(td, vd)
+    return Mesa(a=a, b_esq=b1, b_dir=b2, bf=bw + b1 + b2)
+
+
+def situacao_do_tramo(vao: VaoViga, continuo_esq: bool, continuo_dir: bool) -> str:
+    """Situação do tramo para a da 14.6.2.2: balanço; momento nas duas, numa ou em nenhuma extremidade (apoio
+    interno de viga contínua ou engaste conta como momento)."""
+    if vao.balanco:
+        return "balanco"
+    n = int(continuo_esq) + int(continuo_dir)
+    return ("biapoiado", "uma_extremidade", "duas_extremidades")[n]
+
+
+def montar_entrada(viga_id: str, nome: str, b: float, h: float, eixo: Sequence[Ponto],
+                   pilares: Sequence[tuple[str, Sequence[Ponto]]] = (),
+                   vigas: Sequence[tuple[str, Ponto, float, float]] = (),
+                   furos: Sequence[FuroNaViga] = (), protendida: bool = False,
+                   secoes: Sequence[tuple[float, float, float]] = (),
+                   continuam: Sequence[str] = ()) -> VigaEntrada:
+    """Entrada da viga pela geometria (sem o edifício): usada pelo adaptador do modelo e pelos testes."""
+    if len(eixo) < 2 or sum(_comprimentos(eixo)) <= TOL:
+        raise ErroEntradaViga(f"{nome}: eixo sem comprimento.")
+    if b <= 0 or h <= 0:
+        raise ErroEntradaViga(f"{nome}: seção com dimensão nula.")
+    comprimento = sum(_comprimentos(eixo))
+    apoios = apoios_no_eixo(eixo, pilares, vigas)
+    if continuam:
+        import dataclasses
+        apoios = [dataclasses.replace(a, continua=True) if a.tipo == PILAR and a.nome in continuam else a
+                  for a in apoios]
+    vaos = vaos_da_viga(comprimento, apoios)
+    avisos = []
+    for f in furos:
+        if not 0.0 <= f.s <= comprimento:
+            avisos.append(f"{f.nome}: fora do eixo da viga.")
+    if any(bb <= 0 or hh <= 0 for _s, bb, hh in secoes):
+        raise ErroEntradaViga(f"{nome}: trecho com dimensão nula.")
+    # a mudança de seção num apoio fica na face do pilar do lado do trecho alterado (pedido do Eng. Rodrigo,
+    # 18/11/2026), não no eixo: o apoio fica com a seção da viga; se os dois lados são alterados, a face direita
+    if secoes:
+        lista = [tuple(secoes[0])]
+        for k, (s0, bb, hh) in enumerate(list(secoes)[1:], start=1):
+            a = next((a for a in apoios if a.s0 - 1e-3 <= s0 <= a.s1 + 1e-3), None)
+            if a is not None:
+                _s, b_esq, h_esq = secoes[k - 1]
+                volta = abs(bb - b) < 1e-9 and abs(hh - h) < 1e-9 and not (abs(b_esq - b) < 1e-9 and abs(h_esq - h) < 1e-9)
+                s0 = a.s0 if volta else a.s1                # volta à seção da viga: o alterado é o da esquerda
+            lista.append((s0, bb, hh))
+        secoes = lista
+    for s0, _b, _h in list(secoes)[1:]:
+        if not any(a.s0 - 1e-3 <= s0 <= a.s1 + 1e-3 for a in apoios):
+            avisos.append(f"mudança de seção em s = {s0:.2f} m fora de apoio: a flexão do vão é calculada com a "
+                          "menor seção dele (hipótese conservadora, D-411); os estribos, por trecho.")
+    return VigaEntrada(viga_id, nome, b, h, comprimento, tuple(apoios), tuple(vaos), tuple(furos), protendida,
+                       tuple(avisos), tuple(tuple(p) for p in eixo),
+                       tuple(tuple(x) for x in secoes) if len(secoes) > 1 else ())
+
+
+# ---------------------------------------------------------------- adaptador do modelo
+def entrada_da_viga(edificio, pavimento_id: str, viga_id: str) -> VigaEntrada:
+    """Entrada da viga `viga_id` do pavimento: pilares que passam ou morrem no nível e que o EIXO da viga atravessa
+    ou toca na ponta (hipótese da D-286: pilar que só toca o corpo da viga deslocada não é apoio) e os encontros com
+    vigas da planta (`planta.apoios_da_viga`, escolhidos ou propostos, D-30)."""
+    from estructo import planta as pl
+
+    pavimento = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    if pavimento is None:
+        raise ErroEntradaViga("Pavimento não encontrado.")
+    viga = next((v for v in pavimento.vigas if v.id == viga_id), None)
+    if viga is None:
+        raise ErroEntradaViga("Viga não encontrada no pavimento.")
+    figuras = [f for f in pl.figuras_da_planta(edificio, pavimento_id) if f.camada == "ativo"]
+    pilares = [(f.nome, f.contornos[0]) for f in figuras
+               if f.tipo == "Pilar" and f.contornos and f.situacao in ("passa", "morre")]
+    fig = next((f for f in figuras if f.tipo == "Viga" and f.elemento_id == viga_id), None)
+    por_id = {v.id: v for v in pavimento.vigas}
+    vigas = []
+    if fig is not None:
+        for tipo, ponto, angulo in fig.apoios:
+            if tipo != "viga":
+                continue
+            outra = next((v for v in pavimento.vigas if v.id != viga_id and len(v.pontos) > 1
+                          and _encosta(v.pontos, ponto)), None)
+            if outra is not None:
+                vigas.append((por_id[outra.id].nome, ponto, outra.b, angulo))
+    furos = []
+    for f in getattr(pavimento, "furos_viga", []) or []:
+        if f.viga_id == viga_id:
+            furos.append(FuroNaViga(f.nome, f.posicao, f.largura, f.altura_efetiva(), f.profundidade_topo(viga.h),
+                                    f.formato == "Circular"))
+    from estructo.modelo.elementos import secoes_ao_longo
+    ent = montar_entrada(viga.id, viga.nome, viga.b, viga.h, [tuple(p) for p in viga.pontos], pilares, vigas,
+                         furos, el.viga_protendida(viga), secoes_ao_longo(viga),
+                         _pilares_que_continuam(edificio, pavimento_id, figuras))
+    ent = em_verdadeira_grandeza(ent, inclinacao_da_viga(viga, ent.comprimento))
+    extras = tuple((float(c["s"]), str(c.get("nome") or "")) for c in getattr(viga, "cortes_extras", None) or ())
+    return dataclasses.replace(ent, cortes_extras=extras) if extras else ent
+
+
+def inclinacao_da_viga(viga, comprimento_planta: float) -> float:
+    """Ângulo do eixo (rad, positivo subindo para o último ponto) pelo desnível das pontas: dfs e dfs_fim são
+    positivos para baixo, então o eixo sobe quando dfs_fim < dfs."""
+    fim = getattr(viga, "dfs_fim", None)
+    if fim is None or comprimento_planta <= 0.0:
+        return 0.0
+    return math.atan2(float(viga.dfs) - float(fim), comprimento_planta)
+
+
+def em_verdadeira_grandeza(ent: VigaEntrada, alfa: float) -> VigaEntrada:
+    """Viga inclinada (rampa, exemplo VR3 do escritório): as abscissas da planta multiplicadas por 1/cos α, para o
+    detalhamento em verdadeira grandeza (a face do pilar vertical cortada pelo eixo inclinado também cresce, t/cos α).
+    HIPÓTESE da D-417: os esforços vêm da grelha na projeção horizontal (o momento num ponto não muda; a cortante
+    vertical ≥ a perpendicular ao eixo, a favor da segurança) e a força normal do trecho inclinado não é considerada
+    (o TQS analisa a rampa no pórtico, com flexão composta, docs.tqs.com.br)."""
+    if abs(alfa) < 1e-9:
+        return ent
+    k = 1.0 / math.cos(alfa)
+    apoios = tuple(dataclasses.replace(a, s0=a.s0 * k, s1=a.s1 * k) for a in ent.apoios)
+    comprimento = ent.comprimento * k
+    aviso = (f"{ent.nome}: viga inclinada ({math.degrees(alfa):+.2f}°), detalhada em verdadeira grandeza; esforços da "
+             "grelha na projeção horizontal, sem a força normal da rampa (hipótese da D-417).")
+    return dataclasses.replace(
+        ent, comprimento=comprimento, apoios=apoios, vaos=tuple(vaos_da_viga(comprimento, list(apoios))),
+        furos=tuple(dataclasses.replace(f, s=f.s * k) for f in ent.furos),
+        secoes=tuple((s0 * k, b, h) for s0, b, h in ent.secoes), inclinacao=alfa, avisos=ent.avisos + (aviso,))
+
+
+def _pilares_que_continuam(edificio, pavimento_id: str, figuras) -> list[str]:
+    """Nomes dos pilares que passam pela planta com a mesma seção em cima e embaixo (K144, D-414)."""
+    from estructo import planta as pl
+    saida = []
+    por_id = {p.id: p for p in edificio.pilares}
+    for f in figuras:
+        if f.tipo != "Pilar" or f.situacao != "passa" or f.elemento_id not in por_id:
+            continue
+        pilar = por_id[f.elemento_id]
+        cima, baixo = pl._lance_que_sobe(edificio, pilar, pavimento_id), pl._lance_que_chega(edificio, pilar, pavimento_id)
+        cima, baixo = (cima[1] if cima else None), (baixo[1] if baixo else None)      # D-590
+        chave = lambda lc: (round(lc.b, 4), round(lc.h, 4), lc.poligono, lc.abas)
+        if cima is not None and baixo is not None and chave(cima) == chave(baixo):
+            saida.append(f.nome)
+    return saida
+
+
+def _encosta(eixo: Sequence[Ponto], p: Ponto, tol: float = 1e-3) -> bool:
+    s, _ = posicao_no_eixo(eixo, p)
+    acumulado = 0.0
+    for (a, b), comp in zip(zip(eixo, eixo[1:]), _comprimentos(eixo)):
+        if comp > TOL and s <= acumulado + comp + TOL:
+            t = (s - acumulado) / comp
+            q = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+            return math.dist(q, p) <= tol
+        acumulado += comp
+    return False

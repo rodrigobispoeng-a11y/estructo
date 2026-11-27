@@ -40,10 +40,22 @@ ABAS: dict[str, tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...]] = {
         ("laje.furos", "Furos e aberturas", (("Abertura", "contorno"), ("Abertura", "diagonais"))),
         ("laje.bordos", "Bordos", (("Bordo", "linha"),)),
         ("laje.escadas", "Escadas", (("Escada", "contorno"), ("Escada", "degraus"))),   # K.9b3
+        ("laje.direcao", "Direção das vigotas", (("Laje", "direcao"),)),                          # P.11a
+        ("laje.cubetas", "Cubetas e enchimentos", (("Cubeta", "contorno"), ("Cubeta", "interno"),
+                                                   ("Cubeta", "enchimento"))),   # P.14, P.14b2 (EPS)
+        ("laje.muros", "Muros de arrimo", (("Muro", "contorno"), ("Muro", "preenchimento"), ("Muro", "base"),
+                                           ("Muro", "titulo"), ("Muro", "dimensao"))),   # P.6c2
+        ("laje.blocos", "Blocos sobre estacas", (("Bloco", "contorno"), ("Bloco", "preenchimento"), ("Bloco", "estacas"),
+                                                 ("Bloco", "titulo"), ("Bloco", "dimensao"))),   # Q.2b2
+        ("laje.cortinas", "Cortinas de estacas", (("Cortina", "contorno"), ("Cortina", "preenchimento"),
+                                                  ("Cortina", "estacas"), ("Cortina", "titulo"),
+                                                  ("Cortina", "dimensao"))),   # P.6h1
+        ("laje.sondagens", "Sondagens", (("Sondagem", "contorno"), ("Sondagem", "preenchimento"),
+                                         ("Sondagem", "titulo"), ("Sondagem", "dimensao"))),   # P.17f
     ),
     "Outros": (
         ("outros.eixos", "Eixos de locação", (("Eixo", "linha"), ("Eixo", "bolha"), ("Eixo", "texto"))),
-        ("outros.cortes", "Cortes", (("Corte", "linha"), ("Corte", "texto"))),
+        ("outros.cortes", "Cortes", (("Corte", "linha"), ("Corte", "texto"), ("Corte", "secao"))),
         ("outros.cotas", "Cotas", (("Cota", "linha"), ("Cota", "simbolo"), ("Cota", "texto"))),
         ("outros.textos", "Textos", (("Texto", "texto"),)),
         ("outros.notas", "Notas", (("Nota", "caixa"), ("Nota", "texto"))),
@@ -55,6 +67,8 @@ ABAS: dict[str, tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...]] = {
         ("outros.tags", "Tags", (("Tag", "forma"), ("Tag", "texto"))),
         ("outros.vizinhos", "Pisos vizinhos (abaixo e acima)", (("Vizinho", "linha"),)),
         ("outros.volumetria", "Volumetria (projeção)", (("Volumetria", "projecao"),)),   # N.2
+        # 23/11/2026 10h26: ligadas no modelo, ocultas nas fôrmas por padrão
+        ("outros.cargas", "Cargas", (("Carga", "simbolo"), ("Carga", "texto"))),
     ),
 }
 ITENS = {chave: (rotulo, partes) for aba in ABAS.values() for chave, rotulo, partes in aba}

@@ -6,15 +6,23 @@ from __future__ import annotations
 
 ESC = "Esc cancela."
 DICAS = {
+    "comando.modificar": "Encerra o comando em andamento e volta ao Selecionar.",
     "colocar.viga.entre_pilares": "Selecione os dois pilares (Shift soma) e tecle Enter: a viga liga os eixos deles. "
                                   "Esc cancela.",
     "desenho.cota_parametrica": "Liga e desliga a cota paramétrica: ligada, a cota que pega um vértice de pilar ou de "
                                 "viga fica amarrada a ele e acompanha o elemento quando ele muda de seção ou é movido.",
     "desenho.estilo_cota": "Abre o estilo de cota do projeto: tamanho, fonte e cor do texto, símbolo da ponta, unidade "
                            "e precisão. Os tamanhos são em mm de papel e seguem a escala da vista.",
+    "armaduras.detalhar": "Gera no projeto os detalhes de armação dos elementos do edifício (pilares, blocos, sapatas e "
+                          "vigas alavanca, escadas lisas) pelas aplicações, num comando só, com desfazer. Detalhe "
+                          "editado ou verificado não é sobrescrito: fica marcado ⚠ quando o cálculo daria outro desenho.",
     "armaduras.sapata": "Abre a aplicação de sapata: forma, pilar e arranjo das malhas no formulário, e o desenho no "
                         "arranjo do SapataCalc (planta, cortes, croquis, tabela) refeito a cada campo, com desfazer. "
                         "Salva o desenho e exporta DXF.",
+    "armaduras.muro": "Selecione um muro de arrimo na planta: o detalhamento abre no editor com o arranjo do cálculo "
+                      "(Calcular muro) e avisa quando o muro ou o cálculo mudaram.",
+    "armaduras.escada": "Selecione uma escada na planta: o detalhamento do lance abre no editor com a armação de "
+                        "partida por arranjo, editável (bitolas, espaçamentos, negativa), e avisa quando a escada mudou.",
     "armaduras.alavanca": "Abre a aplicação de viga alavanca: sapata de divisa, viga e, se quiser, a sapata do P2 no "
                           "formulário, e o desenho no arranjo do SapataCalc (planta, cortes, croquis, tabela "
                           "consolidada) refeito a cada campo, com desfazer. Salva o desenho e exporta DXF.",
@@ -55,6 +63,28 @@ DICAS = {
                        "inserção; cada clique lança um pilar. " + ESC,
     "modelagem.viga": "Clique o início e os pontos seguintes da viga (encadeada); U desfaz o último ponto; Enter ou "
                       "botão direito lança a viga e volta ao Selecionar. " + ESC,
+    "modelagem.fundacao": "Defina o bloco na janela (estacas, diâmetro, espaçamento, folga, altura) e Aplique; depois "
+                          "selecione o pilar ou os pilares (caixa ou Shift soma) e tecle Enter ou o botão direito. "
+                          + ESC,
+    "fundacoes.associar_pilares": "Selecione os pilares que vão nascer na mesma fundação (caixa ou Shift soma) e tecle "
+                                  "Enter ou o botão direito; a janela pede o tipo e as dimensões. " + ESC,
+    "fundacoes.sapata": "Defina a sapata na janela (tipo, abas ou B × L, lado da divisa, h1/h0) e Aplique; depois "
+                        "selecione o pilar (ou os pilares da associada) e tecle Enter ou o botão direito. " + ESC,
+    "fundacoes.viga_alavanca": "Defina a seção na janela e Aplique; depois selecione a sapata de divisa e o equilíbrio "
+                               "(outra sapata ou um pilar) e tecle Enter ou o botão direito. " + ESC,
+    "fundacoes.calcular_bloco": "Selecione um bloco na planta: a janela pede os esforços por pilar e abre o "
+                                "visualizador (reações, bielas e tirantes).",
+    "geotecnia.sondagem": "Clique onde fica cada furo (SP-01, SP-02…); os dados do boletim entram no painel, em «Dados "
+                          "do furo…», digitados ou lidos do laudo em PDF. Enter volta ao Selecionar. " + ESC,
+    "geotecnia.perfil_solo": "Selecione duas sondagens ou mais na planta (sem seleção, todas): o perfil liga as camadas "
+                             "furo a furo, na ordem do primeiro ao último.",
+    "geotecnia.cortina_estacas": "Clique os pontos do eixo das estacas (solo contido à esquerda do sentido); Enter ou o "
+                                 "botão direito concluem, U desfaz o ponto. Tipologia, Ø e espaçamento no painel. " + ESC,
+    "geotecnia.verificar": "Selecione um muro de arrimo na planta: a janela calcula a estabilidade e o "
+                           "dimensionamento em cada etapa, com o arranjo adotado e os avisos. Com uma cortina de "
+                           "estacas: a ficha, a armadura das estacas e as verificações por trecho.",
+    "fundacoes.calcular_sapata": "Selecione uma sapata na planta: a janela pede os esforços por pilar e mostra o "
+                                 "solo, a flexão, o cortante, a punção e os avisos.",
     "modelagem.laje": "Clique dentro de um vazio fechado por vigas e confirme (Enter); depois clique onde vai o título. "
                       "Fora de vazio, desenhe o contorno por cliques (C fecha). " + ESC,
     "modelagem.abertura": "Clique os cantos da abertura (C fecha o contorno) ou escolha a forma na barra da planta. " + ESC,
@@ -78,7 +108,8 @@ DICAS = {
 
 def dica(comando, extras: dict[str, str] | None = None) -> str:
     """A dica do comando: a escrita para ele, a das anotações (`extras`) ou a geral pelo tipo."""
-    texto = DICAS.get(comando.id) or (extras or {}).get(comando.id)
+    from estructo_ui.dicas_botoes import DICAS_BOTOES
+    texto = DICAS.get(comando.id) or (extras or {}).get(comando.id) or DICAS_BOTOES.get(comando.id)
     if texto:
         return texto
     onde = f" (em {comando.caminho})" if getattr(comando, "caminho", "") else ""
@@ -89,3 +120,18 @@ def dica(comando, extras: dict[str, str] | None = None) -> str:
                "de estado e em Ocorrências."
     return f"Abre {comando.rotulo}{onde}: preencha ou confira os campos e confirme com OK (Esc ou Cancelar fecha sem " \
            "mudar nada)."
+
+
+def dica_rica(comando, atalho: str = "", extras: dict[str, str] | None = None) -> str:
+    """Dica do botão (pedido do Eng. Rodrigo, 27/11/2026, «aprimore os ícones, botões e explicações»): o nome em
+    negrito com o atalho, o que o comando faz e onde ele mora (etapa › aba › grupo), como no Revit e no Office."""
+    from html import escape
+
+    from estructo_ui.tema import CORES
+    cinza = CORES.texto_secundario
+    rotulo = escape(comando.rotulo.replace("\n", " "))
+    tecla = f" <span style='color:{cinza}'>({escape(atalho)})</span>" if atalho else ""
+    caminho = getattr(comando, "caminho", "")
+    onde = f"<br><span style='color:{cinza}'>{escape(caminho)}</span>" if caminho else ""
+    return (f"<p style='white-space:pre-wrap; max-width:360px'><b>{rotulo}</b>{tecla}<br>"
+            f"{escape(dica(comando, extras))}{onde}</p>")

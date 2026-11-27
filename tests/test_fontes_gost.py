@@ -19,7 +19,9 @@ def test_arquivos_e_licenca_vao_com_o_programa():
 def test_padrao_do_modelo_e_gost():
     from estructo.desenho.estilos_anotacao import EstiloAnotacao
     from estructo.estilo_planta import EstiloPlanta
-    assert el.FONTE_PADRAO == "OpenGost Type A TT" and el.FONTES_DESENHO[0] == el.FONTE_PADRAO
+    # decisão do Eng. Rodrigo de 16/11/2026 (cartão «Tela, DXF e PDF»): todos os textos em Romans; as GOST seguem
+    # na lista de fontes do desenho
+    assert el.FONTE_PADRAO == "Romans" and el.FONTES_DESENHO[0] == "OpenGost Type A TT"
     assert el.DesenhoPlanta("Texto", "T1", pontos=[(0.0, 0.0)], texto="A").fonte == el.FONTE_PADRAO
     assert EstiloPlanta().cota_fonte == el.FONTE_PADRAO_COTA == "Romans"      # cotas: Romans (21h31)
     assert EstiloAnotacao("x").fonte == el.FONTE_PADRAO
@@ -31,14 +33,14 @@ def test_qt_registra_as_opengost(qtbot):
     familias = registrar_fontes()
     assert {"OpenGost Type A TT", "OpenGost Type B TT"} <= set(familias)
     assert "OpenGost Type B TT" in QFontDatabase.families()
-    assert QFontInfo(QFont(el.FONTE_PADRAO)).family() == "OpenGost Type A TT"     # não caiu na fonte vizinha
+    assert QFontInfo(QFont("OpenGost Type A TT")).family() == "OpenGost Type A TT"   # não caiu na fonte vizinha
     assert registrar_fontes() == familias                                           # chamar de novo não duplica
 
 
-def test_planta_desenha_os_titulos_em_gost(qtbot):
+def test_planta_desenha_os_titulos_em_romans(qtbot):
     from tests.test_cortes_edicao import _janela
     janela, planta, ed, tipo = _janela(qtbot)
-    assert planta._fonte_base().family() == "OpenGost Type A TT"
+    assert planta._fonte_base().family() == "Romans"                   # 16/11/2026
 
 
 ACENTOS = "ÁÀÂÃÇÉÊÍÓÔÕÚÜáàâãçéêíóôõúü"

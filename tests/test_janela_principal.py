@@ -68,8 +68,11 @@ def test_vista_principal_unica_identificada_em_construcao(janela):
 
 
 def test_comando_ainda_nao_implementado_avisa(janela, qtbot):
-    janela.ribbon.botoes["modelagem.editar_eixos"].click()    # Eixos ganhou ação na J.3i
-    assert janela.lista_comandos.item(0).text() == "Editar eixos: comando em construção"
+    # P.10 (13/11/2026): o botão em construção fica bloqueado; o registro (atalho, linha de comando) ainda avisa
+    # Sondagem ganhou ação na P.17f (22/11/2026); o Memorial da contenção continua em construção
+    assert not janela.ribbon.botoes["geotecnia.memorial"].isEnabled()
+    janela.registro.executar("geotecnia.memorial")
+    assert janela.lista_comandos.item(0).text() == "Memorial da contenção: comando em construção"
     assert "em construção" in janela.statusBar().currentMessage()
 
 
@@ -82,10 +85,16 @@ def test_barra_de_estado(janela):
     assert set(janela.botoes_captura) == {"Extremidade", "Ponto médio", "Interseção", "Perpendicular", "Mais próximo",
                                           "No eixo", "Ortogonal"}
     # Início: barra de navegação; linha de comando, XYZ e capturas só no editor (estudo de 07/11/2026)
+    janela.statusBar().clearMessage()          # P.15a: a mensagem temporária esconde a navegação (não sobrepõe)
     assert not janela.linha_comando.isVisible() and janela.estado_navegacao.isVisible()
+    janela.statusBar().showMessage("aviso")
+    assert not janela.estado_navegacao.isVisible() and not janela.estado_modelo.isVisible()
+    janela.statusBar().clearMessage()
+    assert janela.estado_navegacao.isVisible() and janela.estado_modelo.isVisible()
     from estructo_ui.navegador import Alvo
     janela.definir_projeto(__import__("estructo.modelo", fromlist=["Projeto"]).Projeto())
     janela.abrir_editor(Alvo("Planta de formas", "Torre › Tipo", "Modelador estrutural", 2, "formas"))
     assert janela.linha_comando.isVisible() and janela.coordenadas.isVisible()
     assert all(c.isVisible() for c in janela.botoes_captura.values())
     assert not janela.estado_navegacao.isVisible()
+    assert not janela.estado_modelo.isVisible()          # 21/11/2026: no editor, só o ⚠ da direita

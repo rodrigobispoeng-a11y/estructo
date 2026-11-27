@@ -1,8 +1,16 @@
-"""Catálogo de reservatórios (D.2L, MOD-16): caixas d'água, boilers e afins. Só dados, sem Qt.
+"""Catálogo de reservatórios (D.2L, MOD-16) e reservatórios circulares lançados na planta (D-470). Só dados, sem Qt.
 
-Cada item tem a forma em planta e o valor da carga **informado pelo usuário** com a origem
-(fabricante, catálogo, cálculo próprio). Nenhum valor de carga é gerado aqui: lançar a carga na
-planta com origem rastreável fica para o G05 (ROADMAP G.4).
+D.2L: cada `ItemReservatorio` tem a forma em planta e o valor da carga **informado pelo usuário** com a origem.
+
+22/11/2026 (pedido do Eng. Rodrigo; D-470): reservatórios circulares (caixa d'água de polietileno)
+com dimensões pré-definidas.
+
+Dimensões do catálogo do fabricante (Fortlev, «Modelos e dimensões» da caixa d'água de polietileno, catálogo de
+novembro de 2021; o catálogo diz que são aproximadas): diâmetro da base (apoio, E), diâmetro com tampa (C) e altura com
+tampa (A), em metros. O catálogo não traz o peso do reservatório vazio: a carga é só a da água.
+
+Carga da água: γw = 10 kN/m³ (NBR 6120:2019, tabela 1: água) × volume nominal (litros / 1000). A carga se espalha
+uniforme no círculo da base (diâmetro E), que é o que se apoia na laje.
 """
 from __future__ import annotations
 
@@ -61,3 +69,44 @@ def validar_catalogo(itens: list[ItemReservatorio]) -> list[str]:
     nomes = [i.nome for i in itens]
     erros += [f"Reservatório '{x}' repetido no catálogo." for x in sorted({x for x in nomes if nomes.count(x) > 1})]
     return erros
+
+
+# --- D-470: caixa d'água circular do catálogo Fortlev ------------------------------------------------------------
+
+GAMA_AGUA = 10.0         # kN/m³, NBR 6120:2019, tabela 1
+FONTE = "Fortlev, catálogo da caixa d'água de polietileno (nov. 2021), dimensões aproximadas"
+
+
+@dataclass(frozen=True)
+class Reservatorio:
+    codigo: str
+    capacidade: float        # L
+    diametro_base: float     # m (E)
+    diametro_tampa: float    # m (C), o maior
+    altura: float            # m (A), com tampa
+
+    @property
+    def descricao(self) -> str:
+        return f"Caixa d'água {formatar_litros(self.capacidade)} L (Fortlev)"
+
+
+def formatar_litros(v: float) -> str:
+    return f"{v:,.0f}".replace(",", ".")
+
+
+RESERVATORIOS = tuple(Reservatorio(f"FTL{int(cap)}", cap, e, c, a) for cap, e, c, a in (
+    (100, 0.54, 0.75, 0.51), (150, 0.61, 0.88, 0.55), (250, 0.75, 1.04, 0.66), (310, 0.75, 1.04, 0.69),
+    (500, 0.95, 1.24, 0.72), (750, 1.00, 1.37, 0.86), (1000, 1.16, 1.52, 0.97), (1500, 1.43, 1.77, 1.05),
+    (2000, 1.55, 1.89, 1.10), (3000, 1.72, 2.28, 1.49), (5000, 1.85, 2.45, 2.00), (7500, 2.26, 2.81, 2.37),
+    (10000, 2.41, 2.95, 2.57), (15000, 2.67, 3.17, 3.13)))
+POR_CODIGO = {r.codigo: r for r in RESERVATORIOS}
+
+
+def peso_agua(capacidade_litros: float) -> float:
+    """kN: γw × V, V = L / 1000 m³ (NBR 6120:2019, tabela 1)."""
+    return GAMA_AGUA * float(capacidade_litros) / 1000.0
+
+
+def pressao_na_base(capacidade_litros: float, diametro_base: float) -> float:
+    """kN/m²: peso da água / (π·D²/4), uniforme no círculo da base."""
+    return peso_agua(capacidade_litros) / (math.pi * float(diametro_base) ** 2 / 4.0)

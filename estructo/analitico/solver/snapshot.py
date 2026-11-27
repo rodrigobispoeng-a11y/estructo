@@ -22,15 +22,17 @@ Sem Qt. Um caso de carga do snapshot por chamada; o conjunto de rigidez é o do 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from estructo.analitico import contrato as ct
 from estructo.analitico import vista
+from estructo.analitico.solver import casca as cs
 from estructo.analitico.solver import nucleo as nu
 from estructo.normas import materiais_6118 as m6118
 
 G_SOBRE_E = 1.0 / 2.4                 # Gc = Ecs / 2,4, NBR 6118:2023 8.2.9
 MPA_KN_M2 = 1000.0                    # 1 MPa = 1000 kN/m² (ADR-0001)
+NU_CONCRETO = 0.2                     # coeficiente de Poisson, NBR 6118:2023 8.2.9 (coerente com G = E/2,4)
 IYZ_RELATIVO = 1e-9                   # |Iyz| / max(Iy, Iz) acima disso: eixos locais não principais
 
 # recurso do snapshot → (estado, nota). "resolve": entra no cálculo; "aviso": entra com aviso; "bloqueia": sem resultado.
@@ -47,7 +49,9 @@ CAPACIDADES: dict[str, tuple[str, str]] = {
     "secao_iyz": ("resolve", "seção com produto de inércia nos eixos locais (pilar poligonal assimétrico): o núcleo "
                   "usa os eixos principais e os esforços voltam aos eixos locais da barra"),
     "secao_iyz_assimetrica": ("bloqueia", "seção com Iyz e liberação só em y ou só em z, ou modificadores de inércia "
-                              "diferentes em y e z (não se giram para os eixos principais), ou viga T de borda (D-53)"),
+                              "diferentes em y e z (não se giram para os eixos principais)"),
+    "secao_iyz_viga_t": ("aviso", "viga T de borda (D-53): Iyz desprezado, flexão nos eixos locais da barra (a laje ao "
+                         "lado impede a flecha lateral; hipótese da D-385, a conferir no CT-C)"),
     "vinculo_restricoes": ("resolve", "GL globais presos"),
     "vinculo_molas": ("resolve", "molas numéricas por GL global"),
     "vinculo_molas_a_conferir": ("aviso", "molas de unidade a conferir (P18, D-18) entram como kN/m e kN·m/rad"),
@@ -55,7 +59,7 @@ CAPACIDADES: dict[str, tuple[str, str]] = {
                            "pilar assimétrico, seção variando ou sem lance abaixo; D-183)"),
     "vinculo_mola_medida": ("aviso", "molas G7 e do centroide com G11 desligado pela fórmula medida no Mod-Padrão "
                             "(E do material × coeficiente; hipótese medida, D-183, a confirmar no CT-D1)"),
-    "barra_mola_ligacao": ("bloqueia", "flexibilização viga–pilar P1/P2: falta a regra de rigidez (D-183)"),
+    "barra_mola_ligacao": ("bloqueia", "flexibilização viga–pilar P1/P2 sem o trecho flexível medido (S.3f, D-188)"),
     "diafragma": ("resolve", "mestre–escravo em UX, UY e RZ (MODELO-ANALITICO 6.2, Q3 (a))"),
     "elo_rigido": ("resolve", "corpo rígido nos 6 GL (mudança de seção do pilar, encontro de vigas, laje até o pilar)"),
     "elo_com_liberacao_offset_ou_carga": ("bloqueia", "elo rígido com liberação, offset ou carga: sem regra no "
@@ -64,6 +68,11 @@ CAPACIDADES: dict[str, tuple[str, str]] = {
     "gl_inativos": ("resolve", "grelha: UZ, RX e RY"),
     "carga_barra": ("resolve", "uniforme global no trecho deformável"),
     "carga_concentrada": ("resolve", "força e momento globais num ponto do trecho deformável (S.3a)"),
+    "casca": ("resolve", "casca plana de 4 nós, MITC4 + membrana com drilling (S.7b0, ADR-0012); apoio elástico de "
+              "Winkler consistente (S.7b2)"),
+    "carga_superficie": ("resolve", "pressão bilinear na normal e carga global uniforme por área (S.7b1)"),
+    "casca_invalida": ("bloqueia", "casca empenada, não convexa, degenerada, com nó repetido ou espessura inválida"),
+    "casca_gl_inativo": ("bloqueia", "casca em nó com GL inativo (grelha) ou em nó mestre de diafragma"),
 }
 
 
@@ -87,6 +96,34 @@ class ResultadoSnapshot:
     esforcos: dict[str, tuple[float, ...]]                   # barra → 12 forças locais nas pontas (elo rígido não tem)
     eixos: dict[str, tuple[tuple[float, float, float], ...]]  # barra → (x, y, z) locais usados
     avisos: tuple[ct.Diagnostico, ...]
+    # S.4b: barra → 12 GL locais das pontas do trecho deformável (com os liberados, recuperados da condensação)
+    locais: dict[str, tuple[float, ...]] = field(default_factory=dict)
+    # S.7b1: casca → esforços por metro no centro, nos eixos locais (`casca.ESFORCOS`: nx, ny, nxy, mx, my, mxy, qx, qy
+    # e, S.7b2, solo_x, solo_y, solo_z do apoio elástico)
+    cascas: dict[str, tuple[float, ...]] = field(default_factory=dict)
+    eixos_cascas: dict[str, tuple[tuple[float, float, float], ...]] = field(default_factory=dict)   # casca → e1, e2, e3
+
+
+class MecanismoLocalizado(nu.Mecanismo):
+    """K.2e4 (seção 10 do PLANEJAMENTO: mecanismo por rótulas, liberações ou falta de vínculo): o `Mecanismo` do núcleo
+    com os GL traduzidos para o snapshot. `locais` = ((nó, GL, elementos de origem do nó), ...); nó interno do trecho
+    P1 (só o núcleo o vê) aparece como "interno". A mensagem lista até 8."""
+
+    def __init__(self, snap: ct.AnalysisSnapshot, erro: nu.Mecanismo) -> None:
+        locais = []
+        for g in erro.gls:
+            k, c = divmod(g, 6)
+            if k < len(snap.nos):
+                n = snap.nos[k]
+                locais.append((n.id, ct.GLS[c], tuple(sorted({o.elemento_id for o in n.origem}))))
+            else:
+                locais.append(("interno", ct.GLS[c], ()))
+        self.locais = tuple(locais)
+        texto = str(erro)
+        if locais:
+            itens = [f"nó {n} {gl}" + (f" ({', '.join(els)})" if els else "") for n, gl, els in locais[:8]]
+            texto += "; GL sem rigidez: " + "; ".join(itens) + ("…" if len(locais) > 8 else "")
+        super().__init__(texto, erro.gls)
 
 
 def _erro(codigo: str, mensagem: str, elemento: str = "") -> ct.Diagnostico:
@@ -110,10 +147,15 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
     offsets = {o.id: o for o in snap.offsets}
     nos = {n.id: n for n in snap.nos}
     barras = {b.id for b in snap.barras}
+    por_id = {b.id: b for b in snap.barras}
     for c in snap.cargas:
         if c.caso == caso and c.barra_id not in barras:
             erros.append(_erro("S2-CARGA", f"carga {c.id} em barra inexistente ({c.barra_id})"))
-    por_id = {b.id: b for b in snap.barras}
+        elif c.caso == caso and c.trecho is not None:
+            a, b = c.trecho
+            if not (0.0 <= a < b <= _comprimento(snap, por_id[c.barra_id], offsets) + 1e-9):
+                erros.append(_erro("S2-CARGA", f"carga {c.id}: trecho ({a:g}; {b:g}) fora do trecho deformável da "
+                                   f"barra {c.barra_id}"))
     for c in snap.cargas_concentradas:
         if c.caso != caso:
             continue
@@ -123,6 +165,9 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
                                f"({c.barra_id})"))
         elif not 0.0 <= c.posicao <= _comprimento(snap, b, offsets) + 1e-9:
             erros.append(_erro("S2-CARGA", f"carga concentrada {c.id} fora do trecho deformável da barra {b.id}"))
+    for c in snap.cargas_nodais:                          # S.7d
+        if c.caso == caso and c.no not in nos:
+            erros.append(_erro("S2-CARGA", f"carga nodal {c.id} em nó inexistente ({c.no})"))
     vistos: set[str] = set()
     for v in snap.vinculos:
         if v.no in vistos or v.no not in nos:
@@ -140,8 +185,12 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
         if b.formulacao != "euler_bernoulli":
             erros.append(_erro("S2-FORMULACAO", f"barra {b.id}: formulação {b.formulacao!r} "
                                f"({CAPACIDADES['barra_timoshenko'][1]})", elemento()))
-        if b.mola_i is not None or b.mola_j is not None:
+        molas_b = [m for m in (b.mola_i, b.mola_j) if m is not None]
+        if any(not _trecho_p1(m) for m in molas_b):
             erros.append(_erro("S2-MOLA-LIGACAO", f"barra {b.id}: {CAPACIDADES['barra_mola_ligacao'][1]}", elemento()))
+        elif molas_b and sum(m.comprimento for m in molas_b) >= _comprimento(snap, b, offsets) - 1e-9:
+            erros.append(_erro("S2-MOLA-LIGACAO", f"barra {b.id}: trechos flexíveis P1 maiores que o trecho "
+                               "deformável", elemento()))
         for o, no in ((b.offset_i, b.no_i), (b.offset_j, b.no_j)):
             if o is None:
                 continue
@@ -156,9 +205,14 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
         s = secoes.get(b.secao_id)
         if s is None:
             erros.append(_erro("S2-SECAO", f"barra {b.id}: seção {b.secao_id!r} ausente", elemento()))
-        elif _com_iyz(s) and not _flexao_restrita(b, nos) and (s.forma == "T" or not _giravel(b, conjunto)):
-            # viga T de borda (D-53): girar faria a carga vertical dar flecha lateral, o que o TQS não mostra; bloqueia
-            # até o CT-C conferir
+        elif _com_iyz(s) and not _flexao_restrita(b, nos) and _viga_t(s):
+            # viga T de borda (D-53): girar faria a carga vertical dar flecha lateral, o que o TQS não mostra. Hipótese
+            # adotada (D-385, recomendação seguida pela ordem de não parar; a conferir no CT-C): a mesa só existe com
+            # a laje ao lado, que trava o deslocamento lateral da viga no plano dela, então a flexão fica nos eixos
+            # locais e o Iyz não entra (flexão com o deslocamento lateral impedido, Boresi e Schmidt, 6.ª ed., cap. 7)
+            avisos.append(ct.Diagnostico("aviso", "S2-SECAO-IYZ-T",
+                                         f"barra {b.id}: {CAPACIDADES['secao_iyz_viga_t'][1]}", elemento()))
+        elif _com_iyz(s) and not _flexao_restrita(b, nos) and not _giravel(b, conjunto):
             erros.append(_erro("S2-SECAO-IYZ", f"barra {b.id}: {CAPACIDADES['secao_iyz_assimetrica'][1]}", elemento()))
     for v in snap.vinculos:
         if v.mola_regra is not None and v.mola_regra.coeficientes:
@@ -179,7 +233,64 @@ def capacidades(snap: ct.AnalysisSnapshot, caso: str) -> tuple[list[ct.Diagnosti
         _ligacoes(snap)
     except _Conflito as c:
         erros.append(_erro(c.codigo, str(c)))
+    erros += _capacidades_cascas(snap, caso, conjunto, nos, materiais)
     return erros, avisos
+
+
+def _capacidades_cascas(snap, caso, conjunto, nos, materiais) -> list[ct.Diagnostico]:
+    """S.7b1: cascas e cargas de superfície do caso."""
+    erros = []
+    ids = {c.id for c in snap.cascas}
+    mestres = {d.mestre for d in snap.diafragmas}
+    if len(ids) < len(snap.cascas):
+        erros.append(_erro("S7-CASCA", "cascas com id repetido (a carga por casca_id iria para mais de uma)"))
+    for c in snap.cascas:
+        el = c.origem[0].elemento_id if c.origem else ""
+        if len(c.nos) != 4 or len(set(c.nos)) != 4 or any(n not in nos for n in c.nos):
+            erros.append(_erro("S7-CASCA", f"casca {c.id}: nós inexistentes ou repetidos "
+                               f"({CAPACIDADES['casca_invalida'][1]})", el))
+            continue
+        if any(not all(nos[n].gl_ativos) or n in mestres for n in c.nos):
+            erros.append(_erro("S7-CASCA-GL", f"casca {c.id}: {CAPACIDADES['casca_gl_inativo'][1]}", el))
+        if c.material_id not in materiais:
+            erros.append(_erro("S2-MATERIAL", f"casca {c.id}: material {c.material_id!r} ausente", el))
+            continue
+        if conjunto not in dict(c.modificadores):
+            erros.append(_erro("S2-CONJUNTO", f"casca {c.id} sem modificadores do conjunto {conjunto!r}", el))
+            continue
+        fm, ff = dict(c.modificadores)[conjunto]
+        try:                                      # geometria e dados pelo próprio elemento (E unitário basta)
+            cs._Local(cs.Casca((0, 1, 2, 3), 1.0, NU_CONCRETO, c.espessura, f_membrana=fm, f_flexao=ff,
+                               kh=c.apoio_elastico[0], kv=c.apoio_elastico[1]),
+                      [(nos[n].x, nos[n].y, nos[n].z) for n in c.nos])
+        except ValueError as e:
+            erros.append(_erro("S7-CASCA", f"casca {c.id}: {e}", el))
+    for g in snap.cargas_de_superficie:
+        if g.caso == caso and (g.casca_id not in ids or len(g.pressao) != 4 or len(g.q) != 3):
+            erros.append(_erro("S7-CARGA", f"carga de superfície {g.id}: casca inexistente ({g.casca_id}) ou "
+                               "valores fora do formato (4 pressões nos nós, vetor global de 3)"))
+    return erros
+
+
+def _gauss(parciais, x0: float, x1: float) -> tuple:
+    """S.3e (D-184): cargas uniformes parciais (a, b, q) recortadas em [x0, x1] e trocadas por 3 forças nos pontos de
+    Gauss-Legendre de cada pedaço. As forças de engastamento da carga concentrada do núcleo são polinômios de grau ≤ 3
+    na posição dentro de um elemento prismático, e a regra de 3 pontos é exata até o grau 5 (Abramowitz & Stegun,
+    25.4.29): o resultado é exato. Por isso o recorte vem antes, nos cortes do trecho P1 (S.3f), onde a inércia muda."""
+    saida = []
+    for a, b, q in parciais:
+        lo, hi = max(a, x0), min(b, x1)
+        if hi - lo <= 0.0:
+            continue
+        meia = (hi - lo) / 2
+        for xi, w in GAUSS_3:
+            saida.append((lo + meia * (1.0 + xi), tuple(w * meia * v for v in q), (0.0, 0.0, 0.0)))
+    return tuple(saida)
+
+
+def _trecho_p1(m: ct.MolaLigacao) -> bool:
+    """Mola de ligação com o trecho flexível P1 medido (S.3f): o solver a modela como trecho de barra."""
+    return m.comprimento > 0.0 and m.inercia > 0.0
 
 
 def _comprimento(snap: ct.AnalysisSnapshot, b: ct.BarraAnalitica, offsets: dict[str, ct.Offset]) -> float:
@@ -263,6 +374,11 @@ def _ligacoes(snap: ct.AnalysisSnapshot) -> tuple[list[tuple[str, str, tuple[boo
     return lig, ativos
 
 
+def _viga_t(s: ct.SecaoAnalitica) -> bool:
+    """Seção T de viga com mesa colaborante (D-53): o Iyz não entra (D-385)."""
+    return s.forma == "T"
+
+
 def _com_iyz(s: ct.SecaoAnalitica) -> bool:
     return abs(s.iyz) > IYZ_RELATIVO * max(abs(s.iy), abs(s.iz))
 
@@ -308,16 +424,30 @@ def _aos_locais(esforcos: tuple[float, ...], giro) -> tuple[float, ...]:
     return tuple(saida)
 
 
+GAUSS_3 = ((-math.sqrt(0.6), 5.0 / 9.0), (0.0, 8.0 / 9.0), (math.sqrt(0.6), 5.0 / 9.0))
+
+
 def modulos(fck: float, agregado: str = m6118.AGREGADO_PADRAO) -> tuple[float, float]:
     """(Ecs, Gc) em kN/m²: NBR 6118:2023 8.2.8 e 8.2.9."""
     e = m6118.modulo_secante(fck, agregado) * MPA_KN_M2
     return e, e * G_SOBRE_E
 
 
-def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m6118.AGREGADO_PADRAO,
-                      metodo: str = "auto") -> ResultadoSnapshot:
-    """Resolve um caso do snapshot. `Bloqueado` com os diagnósticos se a tabela de capacidades não permite;
-    `nucleo.Mecanismo` se a estrutura é hipostática."""
+@dataclass
+class _Montado:
+    problema: nu.Problema
+    conjunto: str
+    mods: dict
+    partes: dict
+    eixos: dict
+    girados: dict
+    barras: list
+    avisos: tuple
+
+
+def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
+    """O `nucleo.Problema` de um caso do snapshot (rigidez do conjunto do caso e as cargas dele), com o que a leitura
+    dos resultados precisa. `Bloqueado` se a tabela de capacidades não permite."""
     erros, avisos = capacidades(snap, caso)
     if erros:
         raise Bloqueado(erros)
@@ -325,19 +455,24 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
     indice = {n.id: k for k, n in enumerate(snap.nos)}
     pontos = [(n.x, n.y, n.z) for n in snap.nos]
     secoes = {s.id: s for s in snap.secoes}
-    mods = {m.id: modulos(m.fck, agregado) for m in snap.materiais}
+    mods = {m.id: tuple(m.fator_e * x for x in modulos(m.fck, agregado)) for m in snap.materiais}   # D-261
     offsets = {o.id: o.vetor for o in snap.offsets}
     q: dict[str, list[float]] = {}
+    pontuais: dict[str, list] = {}
+    parciais: dict[str, list] = {}                     # S.3e: (a, b, q) da carga uniforme parcial
     for c in snap.cargas:
-        if c.caso == caso:
+        if c.caso != caso:
+            continue
+        if c.trecho is None:
             acc = q.setdefault(c.barra_id, [0.0, 0.0, 0.0])
             for k in range(3):
                 acc[k] += c.q[k]
-    pontuais: dict[str, list] = {}
+            continue
+        parciais.setdefault(c.barra_id, []).append((c.trecho[0], c.trecho[1], tuple(c.q)))
     for c in snap.cargas_concentradas:
         if c.caso == caso:
             pontuais.setdefault(c.barra_id, []).append((c.posicao, tuple(c.forca), tuple(c.momento)))
-    elementos, eixos, girados = [], {}, {}
+    elementos, eixos, girados, partes = [], {}, {}, {}
     nos_por_id = {n.id: n for n in snap.nos}
     barras = [b for b in snap.barras if b.tipo != "elo_rigido"]      # o elo vira ligação, não elemento
     for b in barras:
@@ -354,15 +489,47 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
         fa, fiy, fiz, fj = dict(b.modificadores)[conjunto]
         e, g = mods[b.material_id]
         iy, iz, v_ref = s.iy * fiy, s.iz * fiz, z
-        if _com_iyz(s) and not _flexao_restrita(b, nos_por_id):   # eixos principais (S.2b2b-3); fiy = fiz aqui
+        if _com_iyz(s) and not _flexao_restrita(b, nos_por_id) and not _viga_t(s):   # eixos principais (S.2b2b-3)
             teta, iy, iz = principais(iy, iz, s.iyz * fiy)
             c_, s_ = math.cos(teta), math.sin(teta)
             v_ref = tuple(-s_ * y[k] + c_ * z[k] for k in range(3))
             girados[b.id] = (c_, s_)
-        elementos.append(nu.Elemento(indice[b.no_i], indice[b.no_j], e, g, s.area * fa, iy, iz,
-                                     s.j * fj, v_ref=v_ref, lib_i=tuple(b.liberacoes_i), lib_j=tuple(b.liberacoes_j),
-                                     offset_i=tuple(oi), offset_j=tuple(oj), q=tuple(q.get(b.id, (0.0, 0.0, 0.0))),
-                                     pontuais=tuple(pontuais.get(b.id, ()))))
+        base = dict(e=e, g=g, a=s.area * fa, iz=iz, jt=s.j * fj, v_ref=v_ref,
+                    q=tuple(q.get(b.id, (0.0, 0.0, 0.0))))
+        li = b.mola_i.comprimento if b.mola_i is not None else 0.0
+        lj = b.mola_j.comprimento if b.mola_j is not None else 0.0
+        if not li and not lj:
+            partes[b.id] = (len(elementos), len(elementos))
+            elementos.append(nu.Elemento(indice[b.no_i], indice[b.no_j], iy=iy, lib_i=tuple(b.liberacoes_i),
+                                         lib_j=tuple(b.liberacoes_j), offset_i=tuple(oi), offset_j=tuple(oj),
+                                         pontuais=tuple(pontuais.get(b.id, ())) + _gauss(parciais.get(b.id, ()),
+                                                                                          0.0, math.inf),
+                                         **base))
+            continue
+        # S.3f (P1, D-188): o trecho deformável vira até três elementos em série, com nós internos que só o núcleo vê:
+        # 0 a li com a inércia do trecho P1 da ponta i, li a L − lj com a da viga e L − lj a L com a da ponta j
+        L = math.dist(a, c)
+        cortes = [0.0] + ([li] if li else []) + ([L - lj] if lj else []) + [L]
+        inercias = ([b.mola_i.inercia] if li else []) + [iy] + ([b.mola_j.inercia] if lj else [])
+        nos_el = [indice[b.no_i]]
+        for t in cortes[1:-1]:
+            nos_el.append(len(pontos))
+            pontos.append(tuple(a[k] + (c[k] - a[k]) * t / L for k in range(3)))
+        nos_el.append(indice[b.no_j])
+        partes[b.id] = (len(elementos), len(elementos) + len(inercias) - 1)
+        for m, iy_m in enumerate(inercias):
+            x0, x1 = cortes[m], cortes[m + 1]
+            ultimo = m == len(inercias) - 1
+            # mesma tolerância da checagem de capacidades (posição até L + 1e-9, o JSON arredonda a 9 casas)
+            proprias = tuple((x - x0, f, mm) for x, f, mm in pontuais.get(b.id, ())
+                             if (x0 <= x < x1) or (ultimo and x0 <= x <= x1 + 1e-9))
+            proprias += tuple((x - x0, f, mm) for x, f, mm in _gauss(parciais.get(b.id, ()), x0, x1))
+            elementos.append(nu.Elemento(nos_el[m], nos_el[m + 1], iy=iy_m,
+                                         lib_i=tuple(b.liberacoes_i) if m == 0 else nu.SEM,
+                                         lib_j=tuple(b.liberacoes_j) if ultimo else nu.SEM,
+                                         offset_i=tuple(oi) if m == 0 else (0.0, 0.0, 0.0),
+                                         offset_j=tuple(oj) if ultimo else (0.0, 0.0, 0.0),
+                                         pontuais=proprias, **base))
     restricoes, molas, acopladas = {}, {}, {}
     for v in snap.vinculos:
         k = indice[v.no]
@@ -389,11 +556,86 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
         base = ativos.get(indice[m], ct.TODOS_GL)
         ativos[indice[m]] = tuple(a and g for a, g in zip(base, gl))
     ligacoes = [nu.Ligacao(indice[m], indice[e], gl) for m, e, gl in pares]
-    r = nu.resolver(nu.Problema(pontos, elementos, restricoes, {}, molas, ativos, ligacoes, acopladas), metodo)
+    pressoes: dict[str, list[float]] = {}
+    globais: dict[str, list[float]] = {}
+    for g in snap.cargas_de_superficie:
+        if g.caso == caso:
+            acc = pressoes.setdefault(g.casca_id, [0.0] * 4)
+            for k in range(4):
+                acc[k] += g.pressao[k]
+            acc = globais.setdefault(g.casca_id, [0.0] * 3)
+            for k in range(3):
+                acc[k] += g.q[k]
+    cascas = []
+    for c in snap.cascas:
+        fm, ff = dict(c.modificadores)[conjunto]
+        cascas.append(cs.Casca(tuple(indice[n] for n in c.nos), mods[c.material_id][0], NU_CONCRETO, c.espessura,
+                               tuple(pressoes.get(c.id, (0.0,) * 4)), tuple(globais.get(c.id, (0.0,) * 3)), fm, ff,
+                               *c.apoio_elastico))
+    nodais: dict[int, list[float]] = {}                   # S.7d: cargas nodais do caso
+    for c in snap.cargas_nodais:
+        if c.caso == caso:
+            acc = nodais.setdefault(indice[c.no], [0.0] * 6)
+            for k, v in enumerate((*c.forca, *c.momento)):
+                acc[k] += v
+    problema = nu.Problema(pontos, elementos, restricoes, {k: tuple(v) for k, v in nodais.items()}, molas, ativos,
+                           ligacoes, acopladas, cascas)
+    return _Montado(problema, conjunto, mods, partes, eixos, girados, barras, tuple(avisos))
+
+
+def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m6118.AGREGADO_PADRAO,
+                      metodo: str = "auto") -> ResultadoSnapshot:
+    """Resolve um caso do snapshot. `Bloqueado` com os diagnósticos se a tabela de capacidades não permite;
+    `nucleo.Mecanismo` se a estrutura é hipostática."""
+    m = _montar(snap, caso, agregado)
+    conjunto, mods, partes, eixos, girados, barras, avisos = (m.conjunto, m.mods, m.partes, m.eixos, m.girados,
+                                                              m.barras, m.avisos)
+    try:
+        r = nu.resolver(m.problema, metodo)
+    except nu.Mecanismo as erro:
+        raise MecanismoLocalizado(snap, erro) from erro
     vinculados = {v.no for v in snap.vinculos}
     return ResultadoSnapshot(
         snap.hash, caso, conjunto, r.metodo, mods,
         {n.id: r.deslocamentos[k] for k, n in enumerate(snap.nos)},
         {n.id: r.reacoes[k] for k, n in enumerate(snap.nos) if n.id in vinculados},
-        {b.id: _aos_locais(r.esforcos[k], girados.get(b.id)) for k, b in enumerate(barras)},
-        eixos, tuple(avisos))
+        {b.id: _aos_locais(r.esforcos[partes[b.id][0]][:6] + r.esforcos[partes[b.id][1]][6:], girados.get(b.id))
+         for b in barras},
+        eixos, tuple(avisos),
+        {b.id: _aos_locais(r.deslocamentos_locais[partes[b.id][0]][:6] + r.deslocamentos_locais[partes[b.id][1]][6:],
+                           girados.get(b.id)) for b in barras},
+        {c.id: tuple(float(e[k]) for k in cs.ESFORCOS) for c, e in zip(snap.cascas, r.cascas)},
+        {c.id: tuple(tuple(e["eixos"][3 * k:3 * k + 3]) for k in range(3)) for c, e in zip(snap.cascas, r.cascas)})
+
+
+@dataclass(frozen=True)
+class ResultadoModal:
+    hash_snapshot: str
+    caso: str
+    conjunto: str
+    metodo: str
+    frequencias: tuple[float, ...]                         # Hz, crescentes
+    formas: tuple[dict[str, tuple[float, ...]], ...]       # por modo: nó → 6 GL globais, normalizadas pela massa
+    massa: float                                           # t, |Fz|/g de todas as cargas do caso
+    avisos: tuple = ()
+
+
+def modos_snapshot(snap: ct.AnalysisSnapshot, caso: str, n_modos: int, *, agregado: str = m6118.AGREGADO_PADRAO,
+                   denso_ate: int = nu.LIMITE_MODOS) -> ResultadoModal:
+    """S.10: modos de vibração de um caso do snapshot, com a rigidez do conjunto do caso e a massa das cargas dele
+    (`nucleo.modos`). `Bloqueado` como o `resolver_snapshot`; `MecanismoLocalizado` com estrutura hipostática."""
+    m = _montar(snap, caso, agregado)
+    if m.problema.cascas:
+        raise Bloqueado([_erro("S10-MODAL-CASCA", "análise modal ainda sem massa de casca (S.10)")])
+    try:
+        r = nu.modos(m.problema, n_modos, denso_ate)
+    except nu.Mecanismo as erro:
+        raise MecanismoLocalizado(snap, erro) from erro
+    avisos = tuple(m.avisos)
+    if not r.frequencias:
+        avisos += (ct.Diagnostico("aviso", "S10-SEM-MASSA",
+                                  f"caso {caso}: sem carga vertical nos GL livres, nenhum modo com massa", ""),)
+    formas = tuple({n.id: tuple(float(x) for x in f[6 * k:6 * k + 6]) for k, n in enumerate(snap.nos)}
+                   for f in r.formas)
+    return ResultadoModal(snap.hash, caso, m.conjunto, r.metodo, r.frequencias, formas, r.massa, avisos)
+

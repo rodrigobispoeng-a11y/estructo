@@ -146,3 +146,17 @@ def test_c1_do_mesmo_par_fora_do_pilar_continua_visivel():
     s.recusar(next(k for k, (i, _) in enumerate(s.pendentes()) if isinstance(i, oc.NoVigaPilar)))
     s.verificar()
     assert len([i for i, _ in s.pendentes() if getattr(i, "classe", None) == "C1"]) == 6
+
+
+def test_no_ignora_o_cruzamento_que_nao_colide():
+    """P.4e2 (achado na captura): as barras de baixo da VX (z = 0,045) cruzam em planta os negativos da VY (z = 0,45)
+    dentro do pilar, longe deles. Não entram no nó, que fica igual ao sem elas: descidas iguais, (14,375 + 11,5)/2 =
+    12,9375 mm para cada viga; fica por cima a de negativo mais grosso (VX, ø12,5), desce a VY (2 negativos) e a
+    alternativa é a VX descer 12,9 mm (antes da correção, as de baixo davam "VY desce 416,5 mm")."""
+    baixo = [_reta(f"XP{i}", (-1.9, y, 0.045), (0.25, y, 0.045), 10.0, "VX") for i, y in enumerate((0.09, 0.21))]
+    s = pr.SessaoColisao(_no() + baixo, [PILAR, VX, VY])
+    (item, prop) = s.pendentes()[0]
+    assert isinstance(item, oc.NoVigaPilar)
+    assert all("XP" not in i for par in item.cruzamentos for i in par)
+    assert "descer 2 negativo(s) de VY 13 mm" in prop.descricao
+    assert item.mensagem.endswith("VX desce 12,9 mm.")

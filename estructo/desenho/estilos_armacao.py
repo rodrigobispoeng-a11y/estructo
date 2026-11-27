@@ -128,7 +128,7 @@ def de_dados(dados: dict) -> CatalogoArmacao:
         vistas.add(c.chave)
         if not c.niveis_tqs or not all(isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= 255
                                        for n in c.niveis_tqs):
-            raise _erro(f"{c.chave}: níveis TQS devem ser inteiros de 0 a 255")
+            raise _erro(f"{c.chave}: níveis devem ser inteiros de 0 a 255")
         if not isinstance(c.cor, int) or isinstance(c.cor, bool) or not 1 <= abs(c.cor) <= 255:
             raise _erro(f"{c.chave}: cor ACI deve ser de 1 a 255 (negativa = desligada)")
         if c.linha != LINHA_CONTINUA and c.linha not in nomes_linha:

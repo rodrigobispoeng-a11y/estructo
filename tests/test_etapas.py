@@ -26,7 +26,7 @@ ABAS_POR_ETAPA = {
     "Geotecnia": ["Sondagens", "Contenções"],
     "Protensão": ["Vigas protendidas"],
     # FER-03 (pedido do Eng. Rodrigo em 09/11/2026): Ferramentas sai da barra superior e vira a etapa 11
-    "Ferramentas": ["Ferramentas"],
+    "Ferramentas": ["Ferramentas", "Calculadora"],   # P.12 (pedido de 13/11/2026)
 }
 
 
@@ -82,8 +82,9 @@ def test_criterios_dos_grupos_existem_no_catalogo():
 def test_comando_sabe_etapa_e_caminho(registro):
     viga = registro.obter("modelagem.viga")
     assert (viga.etapa, viga.etapa_nome, viga.caminho) == (2, "Modelo", "Modelo › Vigas › Criar")
-    assert registro.obter("janela.paineis").caminho == "Ver › Interface"
-    assert registro.obter("janela.paineis").etapa == FORA_DAS_ETAPAS
+    # Decisão de 16/11/2026: o grupo Interface saiu da aba Ver e foi para Ferramentas.
+    assert registro.obter("janela.paineis").caminho == "Ferramentas › Ferramentas › Interface"
+    assert registro.obter("ver.lado_a_lado").etapa == FORA_DAS_ETAPAS
     editar = registro.obter("vigas.editar")
     assert editar.contexto == ("viga",) and editar.caminho == "Modificar | Viga › Tipo"
     assert registro.obter("projeto.criterios").criterios   # ⚙ da Central
@@ -162,7 +163,8 @@ def test_todos_os_botoes_existem_em_qualquer_etapa(janela):
 
 def test_menu_arquivo(janela):
     textos = [a.text() for a in janela.menu_arquivo.actions() if not a.isSeparator()]
-    assert textos == ["Novo projeto", "Abrir projeto", "Salvar projeto", "Preferências"]
+    assert textos == ["Novo projeto", "Abrir projeto", "Salvar projeto", "Preferências", "Tema claro / escuro",
+                      "Restaurar layout padrão", "Ajuda dos comandos", "Sobre o Estructo"]   # F1 (D-640)
     assert janela.barra_topo.arquivo.menu() is janela.menu_arquivo
 
 

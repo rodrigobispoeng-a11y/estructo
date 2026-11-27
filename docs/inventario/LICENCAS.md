@@ -13,6 +13,7 @@ Licenças conferidas nas páginas oficiais dos projetos; confirmar de novo na ve
 | PySide6-Essentials (e shiboken6) | 6.12.0 | LGPL-3.0 (também GPL-2/3 ou comercial) | Sim (LGPL, ligação dinâmica) | Em uso | Interface (ADR-0002) |
 | pytest | 9.2.0 | MIT | Sim | Em uso (só desenvolvimento) | Testes |
 | pytest-qt | 4.5.0 | MIT | Sim | Em uso (só desenvolvimento) | Testes de tela |
+| pytest-xdist (e execnet 2.1.2) | 3.8.0 | MIT | Sim | Em uso (só desenvolvimento) | Testes em paralelo no CI |
 | PyNiteFEA | 3.2.1 | MIT | Sim | Em uso (só desenvolvimento) | Segundo cálculo do solver nos testes CT-03/CT-04 (ADR-0009) |
 | matplotlib | 3.11.2 | Licença da Matplotlib (estilo PSF, permissiva); traz FreeType (FTL ou GPL-2, usada pela FTL) | Sim (só desenvolvimento, dependência do PyNite) | Em uso (só desenvolvimento) | Nenhum uso direto |
 | prettytable | 3.18.0 | BSD-3-Clause | Sim | Em uso (só desenvolvimento, dependência do PyNite) | Nenhum uso direto |
@@ -23,9 +24,10 @@ Licenças conferidas nas páginas oficiais dos projetos; confirmar de novo na ve
 | mcp (SDK oficial do Model Context Protocol, com mcp-types) | 2.3.0 | MIT | Sim | `requirements.txt` (ADR-0008 aceito em 12/11/2026; M.2a) | Servidor MCP do controle por IA (`estructo/mcp/`), importado só quando o servidor é ligado |
 | Dependências do mcp | pydantic 2.14.3, pydantic_core 2.50.4, anyio 4.16.0, jsonschema 4.26.0 (com jsonschema-specifications, referencing 0.37.0, rpds-py, attrs 26.1.0), PyJWT 2.15.1, h11 0.16.0, annotated-types, typing-inspection, truststore 0.10.5; httpx2, httpcore2, starlette 1.10.0, sse-starlette, uvicorn 0.54.0, idna 3.20, click 8.5.1; cffi 2.1.1, pycparser 3.12; opentelemetry-api, python-multipart 0.0.33; cryptography 50.0.2; typing_extensions, pywin32 (só Windows) | MIT; BSD-3-Clause; MIT-0 (cffi); Apache-2.0 (opentelemetry-api, python-multipart: o aviso NOTICE de cada um vai junto do instalador); Apache-2.0 ou BSD-3-Clause (cryptography); PSF-2.0 | Sim (nenhuma GPL, AGPL ou LGPL; conferido no ADR-0008) | `requirements.txt` (vêm com o mcp) | uvicorn usado direto pelo servidor HTTP local (`estructo/mcp/http_local.py`, M.2b1); as demais sem uso direto |
 | ifcopenshell | — | LGPL-3.0 | Sim (LGPL, ligação dinâmica) | Candidata | IFC (G03) |
-| reportlab | — | BSD | Sim | Candidata | PDF |
+| reportlab (com pillow e charset-normalizer) | 5.0.1 | BSD (pillow MIT-CMU/HPND, charset-normalizer MIT) | Sim | `requirements.txt` (P.7f, 14/11/2026) | PDF vetorial da folha |
 | VTK | 9.5.2 | BSD-3-Clause | Sim | `requirements.txt` (ADR-0005 aprovado em 09/11/2026) | Renderer 3D (G02, ADR-0005) |
 | pyclipper (Clipper 6) | 1.3.0.post6 | MIT (ligação); Clipper: Boost Software License 1.0 | Sim | `requirements.txt` (J.1n, 09/11/2026) | Diferença de polígonos: encontros na vista 3D (VIS-09) |
+| pyqtgraph | 0.13.7 | MIT (conferida no METADATA da wheel); depende só de numpy e do PySide6 já em uso | Sim | `requirements.txt` (U.12a, 12/11/2026; D-233) | Curvas 2D de interação do pilar (Mx-My e N-M) |
 | Pillow | 12.3.0 | MIT-CMU (HPND) | Sim | Só ferramenta `tools/splash/` (não vai no app) | Composição da arte da tela de carregamento |
 | PySide6-Addons | 6.12.0 | LGPL-3.0 (também GPL-2/3 ou comercial) | Sim (LGPL, ligação dinâmica) | Ensaio I.2 | QtWebChannel (ponte do three.js) |
 | PySide6-WebEngine | 6.12.0.140 | LGPL-3.0 (também GPL-2/3 ou comercial); traz o Chromium (BSD e outras permissivas) | Sim (LGPL, ligação dinâmica; sem codecs proprietários) | Ensaio I.2 | QWebEngine (candidato three.js) |

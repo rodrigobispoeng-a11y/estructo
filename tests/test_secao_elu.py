@@ -229,3 +229,25 @@ def test_tracao_pura_dominio_1_a_mao():
     r = esforcos(s, p)
     assert (r.n, r.mx, r.my) == pytest.approx((-4 * A16 * FYD, 0.0, 0.0), abs=1e-9)
     assert dominio(s, 0.7, 0.0) == "1"
+
+
+def test_resultantes_sem_tangente_a_mao_e_iguais_a_esforcos():
+    """`resultantes` (N, Mx, My sem a tangente, usado pelo ELU por desempenho). Oráculo à mão: compressão uniforme
+    2‰ dá N = σcd·(b·h − As) + As·Es·2‰ e momentos nulos (seção duplamente simétrica). Nos planos inclinados, os
+    mesmos N, Mx e My de `esforcos` (mesmas contas, só sem a tangente)."""
+    from estructo.concreto.secao.integracao import resultantes
+    s = secao()
+    n, mx, my = resultantes(s, PlanoDeformacao(2e-3))
+    assert n == pytest.approx(SCD * (B * H - 4 * A16) + 4 * A16 * ES * 2e-3, rel=1e-12)
+    assert abs(mx) < 1e-9 and abs(my) < 1e-9
+    for p in (PlanoDeformacao(0.6e-3, 4e-3, -2e-3), PlanoDeformacao(-1e-3, 12e-3, 0.0), PlanoDeformacao(1e-3, -3e-3, 9e-3)):
+        r, e = resultantes(s, p), esforcos(s, p)
+        assert r == pytest.approx((e.n, e.mx, e.my), rel=1e-12, abs=1e-9)
+    # C70 (n fracionário) com CA-50 e CA-60 juntos e sem descontar o concreto nas barras: só a ordem das somas muda
+    from estructo.concreto.secao.materiais import Aco
+    s2 = SecaoConcreto.retangular(Concreto(70), B, H, [Barra(x, y, 16.0, aco=Aco(fyk=500.0 if y < 0 else 600.0))
+                                                       for x in (-0.06, 0.06) for y in (-YB, YB)])
+    s2.descontar_concreto_nas_barras = False
+    for p in (PlanoDeformacao(0.6e-3, 4e-3, -2e-3), PlanoDeformacao(1e-3, -3e-3, 9e-3)):
+        r, e = resultantes(s2, p), esforcos(s2, p)
+        assert r == pytest.approx((e.n, e.mx, e.my), rel=1e-12, abs=1e-9)

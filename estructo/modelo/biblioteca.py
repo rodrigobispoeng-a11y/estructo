@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from estructo.criterios import POR_CHAVE
+from estructo.criterios import POR_CHAVE, iguais
 from estructo.modelo import ERRO, Criterio, Material, Projeto, novo_id, validar
 from estructo.modelo.arquivo_provisorio import ArquivoInvalido, _construir
 
@@ -64,6 +64,9 @@ def abrir(caminho: str | os.PathLike) -> Biblioteca:
     try:
         bruto["materiais"] = [_construir(Material, m, f"materiais[{i}]") for i, m in enumerate(bruto.get("materiais", []))]
         bruto["criterios"] = [_construir(Criterio, c, f"criterios[{i}]") for i, c in enumerate(bruto.get("criterios", []))]
+        for c in bruto["criterios"]:           # P.8a: critério do tipo lista volta como tupla
+            if isinstance(c.valor, list):
+                c.valor = tuple(c.valor)
         biblioteca = _construir(Biblioteca, bruto, "biblioteca")
     except TypeError as erro:
         raise ArquivoInvalido(str(erro)) from erro
@@ -99,7 +102,11 @@ def comparar(projeto: Projeto, biblioteca: Biblioteca) -> list[Diferenca]:
     for c in biblioteca.criterios:
         d = POR_CHAVE.get(c.chave)
         atual = escritorio.get(c.chave)
-        acao = "novo" if atual is None else ("igual" if atual.valor == c.valor else "substitui")
+        if atual is None:
+            acao = "novo"
+        else:   # P.8a: compara pelo tipo do critério (lista lida do JSON contra tupla do projeto)
+            mesmo = iguais(d, atual.valor, c.valor) if d is not None else atual.valor == c.valor
+            acao = "igual" if mesmo else "substitui"
         resultado.append(Diferenca("critério", d.rotulo if d else c.chave, acao,
                                    atual.valor if atual else None, c.valor, c.chave))
     return resultado

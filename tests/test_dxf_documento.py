@@ -53,7 +53,9 @@ def test_camadas_por_nivel_com_a_cor_do_numero():
     assert dxf.layers.get("N007-Ferros_e_textos").color == 7
     assert dxf.header["$INSUNITS"] == 5                         # cm
     grupos = _por_id(dxf)
-    assert {e.dxf.layer for e, _ in grupos["F"]} == {"N007-Ferros_e_textos"}
+    # a linha da faixa do ferro vai para a camada própria, preta (pedido do Eng. Rodrigo, 15/11/2026)
+    assert {e.dxf.layer for e, _ in grupos["F"]} == {"N007-Ferros_e_textos", "N007-Ferros_e_textos - faixa"}
+    assert dxf.layers.get("N007-Ferros_e_textos - faixa").color == 7
     assert {e.dxf.layer for e, _ in grupos["L"]} == {"N001-Geral"}
 
 

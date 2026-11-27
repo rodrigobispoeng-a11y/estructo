@@ -1,0 +1,331 @@
+"""Fatia 1 (17/11/2026): processamento das vigas de um pavimento pela grelha do pavimento. Sem Qt; kN, m.
+
+Ordem do Eng. Rodrigo (17/11/2026): viga lançada no modelador → esforços da grelha do pavimento (análise POR
+PAVIMENTO, como no TQS) → dimensionamento NBR 6118:2023 com o motor do FNSvigas (fases V.1 a V.6) → armação real →
+detalhe. Sem 2ª ordem, sem estabilidade global e sem pórtico nesta fase.
+
+Cadeia (cada passo é um módulo que já existe, com os testes de oráculo dele; aqui só se ligam as pontas):
+1. `analitico.grelha.gerar` + `analitico.cargas.carregar_grelha`: a grelha da planta com as cargas lançadas;
+2. `analitico.combinacoes`: casos resolvidos pelo solver próprio (ADR-0009) e as combinações do projeto (S.4a);
+3. `vigas.leitura.esforco_do_solver`: o `EsforcoViga` de cada viga, um diagrama por combinação (D-289);
+4. `vigas.entrada.entrada_da_viga` + `vigas.dimensionamento.dimensionar_viga` (V.5): flexão, cortante, torção;
+5. `vigas.armacao.armar_viga` (V.6): barras, estribos e ancoragens; `cortes` para o desenho;
+   5b. `vigas.armacao.suspender` (V.6c1/V.6c3a): suspensão na viga que recebe outra, com a reação de cálculo da apoiada;
+   5c. `pilares_nascendo` (D-410): pilar que nasce na viga, só para o desenho (a carga já está na grelha);
+6. ELS pela grelha (D-287): flecha na grelha não linear com a armadura real (`servico`), fissuração (`fissuracao`).
+
+D-401: os esforços do solver passam a dimensionar (a D-282 os segurava até as combinações do G06, que entraram no
+S.4a). O formato de dados entre tela e cálculo está em `docs/fatias/FORMATO-DADOS-ELEMENTO.md`.
+"""
+from __future__ import annotations
+
+import math
+
+from dataclasses import dataclass, field
+
+from estructo.analitico import cargas, grelha
+from estructo.analitico import combinacoes as cm
+from estructo.fundacoes.blocos import cargas as cb
+from estructo.vigas import armacao as am
+from estructo.vigas import dimensionamento as dm
+from estructo.vigas import entrada as en
+from estructo.vigas import leitura as lt
+from estructo.vigas.central import ResultadoVigaEdificio
+from estructo.vigas import esforcos as esf
+from estructo.vigas.esforcos import EsforcoViga
+from estructo.modelo import elementos as el
+
+
+@dataclass
+class VigaProcessada:
+    """Tudo o que o processamento do pavimento produziu para uma viga (o registro da fatia, seção 3 do formato)."""
+    viga_id: str
+    nome: str
+    entrada: en.VigaEntrada | None = None
+    esforco: EsforcoViga | None = None
+    dimensionamento: dm.ResultadoViga | None = None
+    armacao: am.ArmacaoViga | None = None
+    flechas: tuple = ()
+    erro: str | None = None
+    # viga protendida (W, 23/11/2026): `protensao.processamento.ProtensaoDaViga` com o resultado do VigaCalc; a passiva
+    # fica em `dimensionamento`/`armacao`, como nas vigas de concreto armado (este pacote não importa o de protensão)
+    protensao: object = None
+    avisos: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return self.erro is None and self.dimensionamento is not None
+
+    def resultado_central(self, pavimento_id: str) -> ResultadoVigaEdificio:
+        return ResultadoVigaEdificio(pavimento_id, self.viga_id, self.dimensionamento, tuple(self.flechas), self.erro)
+
+
+@dataclass
+class ProcessamentoGrelha:
+    """A grelha de um pavimento resolvida (snapshot com as cargas, casos e combinações) e as vigas dela."""
+    pavimento_id: str
+    snapshot: object
+    resultados: dict
+    combinacoes: list
+    vigas: dict[str, VigaProcessada] = field(default_factory=dict)
+    avisos: list[str] = field(default_factory=list)
+
+    def combinacao(self, nome: str):
+        return next(c for c in self.combinacoes if c.nome == nome)
+
+
+def parametros_da_viga(projeto, edificio, pavimento, viga) -> dm.ParametrosViga:
+    """Concreto da planta (`Edificio.fck_do_pavimento`), aço CA-50 nos dois (o modelo ainda não tem aço por elemento)
+    e o cobrimento da viga, senão o do usuário para «viga/pilar», senão o nominal da Tabela 7.2 pela CAA (mesma regra
+    de `pilares.dimensionamento.cobrimento_do_pilar`)."""
+    from estructo.pilares.dimensionamento import cobrimento_do_pilar
+    c = float(viga.cobrimento) if viga.cobrimento is not None else cobrimento_do_pilar(edificio, _SemCobrimento())
+    return dm.ParametrosViga(fck=float(edificio.fck_do_pavimento(pavimento)), cobrimento=c)
+
+
+def parametros_armacao(projeto, edificio, viga) -> am.ParametrosArmacao:
+    """O tipo do estribo da viga e a abertura do vibrador dos critérios (D-540: diâmetro da agulha em mm, só a face de
+    cima por padrão)."""
+    from estructo import criterios as cr
+    crit = getattr(projeto, "criterios", ()) or ()
+
+    def v(chave):
+        return cr.valor_efetivo(chave, crit, edificio.norma, edificio=edificio.id, elemento=viga.id).valor
+    from estructo.desenho import ferros
+    from estructo.vigas import parametros as vpm
+    return am.ParametrosArmacao(tipo_estribo=getattr(viga, "tipo_estribo", "Automático"),
+                                bitolas=ferros.filtrar(vpm.BITOLAS_MM, ferros.bitolas_disponiveis(projeto, edificio.norma)),
+                                vibrador=float(v("vigas_diametro_vibrador")) / 10.0,
+                                vibrador_todas_as_faces=bool(v("vigas_vibrador_todas_as_faces")))
+
+
+class _SemCobrimento:
+    cobrimento = None
+
+
+def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> ProcessamentoGrelha:
+    """Passos 1 e 2: a grelha da planta com as cargas, os casos resolvidos e as combinações do projeto."""
+    snap = cargas.carregar_grelha(projeto, edificio, grelha.gerar(projeto, edificio, pavimento_id, ocorrencia),
+                                  pavimento_id, ocorrencia)
+    if snap.erros:
+        raise ValueError(f"a grelha do pavimento não monta ({snap.erros[0]})")
+    resultados = cm.resolver_casos(snap)
+    coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
+    combs, avisos = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio))     # D-469: tipo e ψ do caso do usuário
+    return ProcessamentoGrelha(pavimento_id, snap, resultados, list(combs), avisos=list(avisos))
+
+
+def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 1,
+                        vigas: list[str] | None = None, servico: bool = True, andamento=None) -> ProcessamentoGrelha:
+    """Passos 1 a 6 para as vigas (não protendidas) da planta, ou só as de `vigas` (ids). Uma viga que não fecha
+    fica com `erro` e não derruba as outras (VIG-01 na Central). `andamento(feitos, total, texto)`: chamado antes de
+    cada viga no ELU e na flecha (janela de andamento do processamento global, 22/11/2026); a exceção que ele levantar
+    (cancelamento) interrompe o processamento."""
+    pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
+    escolhidas = [v for v in pav.vigas if not el.viga_protendida(v) and (vigas is None or v.id in vigas)]
+    total = 1 + len(escolhidas) * (2 if servico else 1)
+    feitos = 0
+
+    def avisar(texto):
+        if andamento is not None:
+            andamento(feitos, total, texto)
+    avisar("resolvendo a grelha")
+    proc = resolver_grelha(projeto, edificio, pavimento_id, ocorrencia)
+    feitos += 1
+    for v in escolhidas:
+        avisar(f"{v.nome}: esforços e dimensionamento")
+        feitos += 1
+        vp = VigaProcessada(v.id, v.nome)
+        proc.vigas[v.id] = vp
+        try:
+            vp.entrada = en.entrada_da_viga(edificio, pavimento_id, v.id)
+            vp.esforco = lt.esforco_do_solver(proc.snapshot, proc.resultados, proc.combinacoes, v.id,
+                                              ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
+            if vp.entrada.inclinacao:                 # rampa: abscissas da grelha em verdadeira grandeza (D-417)
+                vp.esforco = esf.em_verdadeira_grandeza(vp.esforco, 1.0 / math.cos(vp.entrada.inclinacao))
+            par = parametros_da_viga(projeto, edificio, pav, v)
+            vp.dimensionamento = dm.dimensionar_viga(vp.entrada, vp.esforco, par)
+            if getattr(v, "armadura_tqs", None):              # T.5N2: posições do TQS no lugar da armação calculada
+                from estructo.tqs.armadura_vigas import armacao_importada
+                pv = vp.dimensionamento.parametros
+                vp.armacao = armacao_importada(vp.entrada, v.armadura_tqs, am.ACO_TABELA.get(pv.fyk, "50A"),
+                                               pv.cobrimento * am.CM)
+            else:
+                vp.armacao = am.armar_viga(vp.dimensionamento, parametros_armacao(projeto, edificio, v))
+            if getattr(v, "edicoes_armadura", None) and not getattr(v, "armadura_tqs", None):           # «Juntar ferros»/«Agrupar» do editor (23/11/2026)
+                from estructo.vigas import juncao
+                vp.armacao, avisos_juncao = juncao.aplicar(vp.armacao, vp.dimensionamento, v.edicoes_armadura)
+                vp.avisos += avisos_juncao
+        except (en.ErroEntradaViga, lt.ErroLeitura, dm.ErroDimensionamento, ValueError) as erro:
+            vp.erro = str(erro)
+            continue
+        vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
+    _suspensoes(proc)
+    _pilares_nascendo(proc, edificio, pavimento_id)
+    for vp in proc.vigas.values():
+        if servico:
+            avisar(f"{vp.nome}: flecha")
+            feitos += 1
+        if servico and vp.ok and vp.armacao is not None:
+            try:
+                vp.flechas = tuple(_flechas(proc, projeto, edificio, vp, ocorrencia))
+            except (ValueError, KeyError, RuntimeError) as erro:   # ELS que não fecha não desfaz o ELU: fica como aviso
+                vp.avisos.append(f"flecha não calculada ({erro})")
+    return proc
+
+
+def reacao_de_calculo(esforco: EsforcoViga, s: float, eps: float = 1e-6) -> tuple[float, str]:
+    """(Rd em kN, combinação) no apoio em s: a maior reação para cima entre as combinações ELU, pelo equilíbrio do
+    trecho infinitesimal sobre o apoio, R = V(s⁺) − V(s⁻) (o mesmo de `vigas.diagramas.DiagramasViga.reacoes`)."""
+    from estructo.vigas.esforcos import ELU
+    melhor = (0.0, "")
+    for d in esforco.do_tipo(ELU):
+        if not d.v:
+            continue
+        r = d.valor("v", s + eps, "dir") - d.valor("v", s - eps, "esq")
+        if r > melhor[0]:
+            melhor = (r, d.nome)
+    return melhor
+
+
+def ponto_do_eixo(eixo, s: float) -> tuple[float, float]:
+    """O ponto em planta (m) a s metros do começo do eixo (polilinha)."""
+    import math
+    acumulado = 0.0
+    for a, b in zip(eixo, eixo[1:]):
+        comp = math.dist(a, b)
+        if comp > 1e-12 and s <= acumulado + comp + 1e-9:
+            t = (s - acumulado) / comp
+            return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+        acumulado += comp
+    return tuple(eixo[-1])
+
+
+def cargas_indiretas(proc: ProcessamentoGrelha) -> dict[str, list[am.CargaIndireta]]:
+    """Para cada viga processada que recebe outra (apoio do tipo viga na viga apoiada), a reação de cálculo da viga
+    apoiada como carga indireta, na posição do cruzamento ao longo da viga que recebe (NBR 6118, 18.3.6; D-293)."""
+    por_nome = {vp.nome: vp for vp in proc.vigas.values() if vp.ok}
+    saida: dict[str, list[am.CargaIndireta]] = {}
+    for vp in proc.vigas.values():
+        if not vp.ok:
+            continue
+        for ap in vp.entrada.apoios:
+            recebe = por_nome.get(ap.nome) if ap.tipo == en.VIGA else None
+            if recebe is None or recebe is vp:
+                continue
+            rd, _comb = reacao_de_calculo(vp.esforco, ap.centro)
+            s, _ang = en.posicao_no_eixo(recebe.entrada.eixo, ponto_do_eixo(vp.entrada.eixo, ap.centro))
+            saida.setdefault(recebe.viga_id, []).append(am.CargaIndireta(vp.nome, s, rd, vp.entrada.b, vp.entrada.h))
+    return saida
+
+
+def _suspensoes(proc: ProcessamentoGrelha) -> None:
+    """Passo 5b: armadura de suspensão (`armacao.suspender`) na viga que recebe outra."""
+    for vid, cargas_ in cargas_indiretas(proc).items():
+        vp = proc.vigas[vid]
+        antes = len(vp.armacao.avisos)
+        am.suspender(vp.armacao, vp.dimensionamento, cargas_)
+        vp.avisos += list(vp.armacao.avisos[antes:])
+
+
+def pilares_nascendo(edificio, pavimento_id: str, entrada) -> list[am.PilarNascendo]:
+    """Pilares que nascem em viga nesta planta (`nasce_em` «Viga», primeira planta = esta) com o centro da seção
+    dentro da largura da viga: nome e faces em s, pela projeção do contorno da seção no eixo (D-410)."""
+    from estructo.geometria import poligonos as pg
+    from estructo.geometria.solidos import contorno_do_pilar
+    saida = []
+    for pilar in edificio.pilares:
+        if pilar.nasce_em != "Viga" or not pilar.lances or pilar.nasce_pavimento_id != pavimento_id:
+            continue
+        lance = pilar.lances[0]                 # o primeiro lance, que sobe do nível desta planta (D-590)
+        poli = contorno_do_pilar(pilar, lance)
+        c = pg.centroide(list(poli))
+        s, _ang = en.posicao_no_eixo(entrada.eixo, c)
+        if math.dist(ponto_do_eixo(entrada.eixo, s), c) > entrada.b / 2 + 1e-3:
+            continue
+        ss = [en.posicao_no_eixo(entrada.eixo, q)[0] for q in poli]
+        # largura transversal: afastamento de cada vértice ao eixo, com sinal, pela normal do eixo em s
+        p0, p1 = ponto_do_eixo(entrada.eixo, s), ponto_do_eixo(entrada.eixo, min(s + 0.01, entrada.comprimento))
+        if math.dist(p0, p1) < 1e-9:
+            p0, p1 = ponto_do_eixo(entrada.eixo, s - 0.01), p0
+        tx, ty = (p1[0] - p0[0]) / math.dist(p0, p1), (p1[1] - p0[1]) / math.dist(p0, p1)
+        off = [(q[0] - p0[0]) * -ty + (q[1] - p0[1]) * tx for q in poli]
+        saida.append(am.PilarNascendo(pilar.nome, min(ss), max(ss), max(off) - min(off)))
+    return sorted(saida, key=lambda p: p.s0)
+
+
+def _pilares_nascendo(proc: ProcessamentoGrelha, edificio, pavimento_id: str) -> None:
+    """Passo 5c: pilar que nasce na viga, para o desenho (a carga dele já entra na grelha, K3-CARGA-PILAR)."""
+    for vp in proc.vigas.values():
+        if vp.ok and vp.armacao is not None:
+            vp.armacao.pilares_nascendo = pilares_nascendo(edificio, pavimento_id, vp.entrada)
+
+
+def _flechas(proc: ProcessamentoGrelha, projeto, edificio, vp: VigaProcessada, ocorrencia: int):
+    """D-287: flecha da combinação quase permanente na grelha não linear (Branson) com a armadura real da viga."""
+    return flechas_da_viga(proc.snapshot, proc.combinacoes, projeto, edificio, vp.viga_id, vp.armacao,
+                           vp.dimensionamento, vp.entrada, ocorrencia)
+
+
+def flechas_da_viga(snapshot, combinacoes, projeto, edificio, viga_id, armacao, dimensionamento, entrada,
+                    ocorrencia: int):
+    """O cálculo de `_flechas` com os dados soltos (serve ao processo de trabalho do processamento global)."""
+    from estructo.analitico import els_grelha as eg
+    from estructo.vigas import servico as sv
+    qp = next((c for c in combinacoes if c.finalidade == cb.QUASE_PERMANENTE), None)
+    if qp is None:
+        raise ValueError("sem combinação quase permanente")
+    arm = sv.armaduras_da_grelha(snapshot, viga_id, armacao, dimensionamento, ocorrencia=ocorrencia)
+    nl = eg.resolver(snapshot, qp, projeto, edificio, arm)
+    return sv.flechas(sv.deformada_da_viga(nl, viga_id), entrada)
+
+
+# --- flechas em paralelo (processamento global, pedido do Eng. Rodrigo, 22/11/2026: «garantir um processamento rápido
+# utilizando todos os processadores disponíveis») ------------------------------------------------------------------
+# A flecha de cada viga (grelha não linear de Branson, D-287) é independente das outras: é o passo mais demorado das
+# grelhas (cada viga refaz a grelha inteira várias vezes). Com um `ProcessPoolExecutor`, cada viga roda num processo,
+# com a mesma chamada do serial (resultado igual). O projeto vai uma vez a cada processo (`iniciar_processo`).
+_PROJETO_DO_PROCESSO = None
+
+
+def iniciar_processo(projeto) -> None:
+    global _PROJETO_DO_PROCESSO
+    from estructo.processos_trabalho import preparar_processo_de_trabalho
+    preparar_processo_de_trabalho()               # prioridade abaixo do normal, um fio de álgebra (D-560)
+    _PROJETO_DO_PROCESSO = projeto
+
+
+def _flechas_no_processo(edificio_id, snapshot, combinacoes, viga_id, armacao, dimensionamento, entrada, ocorrencia):
+    projeto = _PROJETO_DO_PROCESSO
+    edificio = next(e for e in projeto.edificios if e.id == edificio_id)
+    try:
+        return tuple(flechas_da_viga(snapshot, combinacoes, projeto, edificio, viga_id, armacao, dimensionamento,
+                                     entrada, ocorrencia))
+    except (ValueError, KeyError, RuntimeError) as erro:
+        return erro
+
+
+def flechas_em_paralelo(procs: dict, edificio, executor, andamento=None, ocorrencia: int = 1) -> None:
+    """As flechas das vigas dimensionadas de todas as grelhas `procs` ({id do pavimento: ProcessamentoGrelha}) no
+    `executor` (iniciado com `iniciar_processo`); grava `flechas` ou o aviso em cada viga, como o serial.
+    `andamento(feitos, total, texto)` a cada viga pronta; a exceção dele (cancelamento) interrompe."""
+    from concurrent.futures import as_completed
+    fut = {}
+    for proc in procs.values():
+        for vp in proc.vigas.values():
+            # a protendida tem a flecha do VigaCalc (`protensao`), não a de Branson do concreto armado
+            if vp.ok and vp.armacao is not None and vp.protensao is None:
+                fut[executor.submit(_flechas_no_processo, edificio.id, proc.snapshot, proc.combinacoes, vp.viga_id,
+                                    vp.armacao, vp.dimensionamento, vp.entrada, ocorrencia)] = vp
+    try:
+        for k, f in enumerate(as_completed(fut), start=1):
+            vp, r = fut[f], f.result()
+            if isinstance(r, Exception):
+                vp.avisos.append(f"flecha não calculada ({r})")
+            else:
+                vp.flechas = r
+            if andamento is not None:
+                andamento(k, len(fut), f"{vp.nome}: flecha")
+    finally:
+        for f in fut:
+            f.cancel()

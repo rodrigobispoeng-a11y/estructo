@@ -2,8 +2,8 @@
 test_aplicacao_alavanca (oráculos à mão lá): N1 topo 4 × [70, 420, 70] C = 560; N2 fundo 2 × [19, 420, 19] C = 458;
 N3 pele 4 × 420; N4 costura 4 × 189; N5 30 estribos 20 × 70; N6 30 grampos; N7 principal 9 × [15, 250, 15] C = 280
 a 15; N8 distribuição 17 × 130 a 15. Sapata do P2: 1,20 × 1,20 × 0,50, c = 5 cm, ø10 8 barras por direção:
-reta 120 − 10 = 110; perna 50 − 10 = 40 nas paralelas a x (C = 190) e 40 − 1,0 = 39 nas paralelas a y, que ficam
-sobre as primeiras (C = 188, sapata.detalhar); numeradas depois da viga (D-156): N9, N10.
+reta 120 − 10 = 110; perna 50 − 10 = 40 nas paralelas a x (C = 190) e 40 − 2 × 1,0 = 38 nas paralelas a y, que ficam
+sobre as primeiras (C = 186, sapata.detalhar, D-423); numeradas depois da viga (D-156): N9, N10.
 """
 import math
 
@@ -53,8 +53,10 @@ def test_um_ferro_por_posicao_e_tabela_consolidada():
     ps = {p.marca: p for p in rf.posicoes(doc, "VA1")}
     assert sorted(ps) == list(range(1, 11))
     longas = {m: (ps[m].quantidade, ps[m].comprimento_cm) for m in (1, 2, 3, 4, 7, 8, 9, 10)}
+    # S2 (120 × 120 × 50, c = 5, ø10): reta 120 − 10 = 110; 1ª camada perna 50 − 10 = 40 → C = 190; 2ª camada
+    # perna 40 − 2 × 1,0 = 38 (D-423, padrão das pranchas 004/006) → C = 186
     assert longas == {1: (4, 560), 2: (2, 458), 3: (4, 420), 4: (4, 189), 7: (9, 280), 8: (17, 130), 9: (8, 190),
-                      10: (8, 188)}
+                      10: (8, 186)}
     assert (ps[7].espacamento_cm, ps[8].espacamento_cm) == (15, 15)
     # estribo e grampo: quantidade do domínio, C na convenção do editor (D-155), o mesmo da chamada
     fs = _ferros(doc)
@@ -208,3 +210,63 @@ def test_cotas_nunca_de_cabeca_para_baixo():
         if o.anotacao is not None and o.anotacao.tipo == "Cota alinhada":
             (x1, y1), (x2, y2), _ = o.anotacao.pontos
             assert x2 > x1 - 1e-12 and (abs(x2 - x1) > 1e-12 or y2 > y1)
+
+
+def test_secao_da_viga_como_no_detalhe_de_vigas():
+    """Pedido do Eng. Rodrigo (21/11/2026): fora do modo SapataCalc, a seção da viga alavanca é idêntica à do detalhe
+    de vigas, com o estilo das chamadas. Oráculo à mão: estribo ø8 com o raio de dobra real no eixo (pino 3ø = 24 mm,
+    NBR 6118:2023 Tabela 9.2): 12 + 4 = 16 mm; 4 ramos no vão = 2 estribos entrelaçados (A-A), 2 ramos na sapata = 1
+    (B-B): 3 contornos fechados de 4 cantos em arco; sem os traços do gancho. Barras em círculo cheio de 1 mm de papel:
+    raio 0,5 mm × 25 = 12,5 mm. Chamadas «4» «ø 16» do topo e «2» «ø 16» do fundo, em palavras separadas."""
+    from dataclasses import replace
+    doc = ad.documento(replace(_dados(), compativel_sapatacalc=False), _s2())
+    # o estribo no layer FERRO, como os outros cortes da fundação (Eng. Rodrigo, 21/11/2026)
+    est = [p for p in _nivel(doc, ad.N_BARRA, "Polilinha") if p.fechada and len(p.pontos) == 37]
+    assert len(est) == 3
+    for p in est:                                       # canto de baixo à direita: arco de raio 16 mm
+        xb = max(x for x, _ in p.pontos)
+        yb = min(y for _, y in p.pontos)
+        cx, cy = xb - 0.016, yb + 0.016
+        assert all(abs(math.hypot(x - cx, y - cy) - 0.016) < 1e-9 for x, y in p.pontos[:9])
+    pontos = _nivel(doc, ad.N_PONTOS, "Círculo")
+    assert pontos and all(abs(c.raio - 0.0125) < 1e-12 for c in pontos)
+    cheios = [o for o in doc.objetos if o.nivel == ad.N_PONTOS and o.anotacao is not None
+              and o.anotacao.padrao_hachura == "Sólida"]
+    assert len(cheios) == len(pontos)
+    textos = [o.anotacao.texto for o in doc.objetos if o.nivel == ad.N_TEXTOS_ARMACAO and o.anotacao is not None]
+    assert textos[-4:] == ["4", "ø 16", "2", "ø 16"]
+    assert _nivel(doc, ad.N_CHAMADA_SECAO, "Linha")
+    assert dict(((n.numero, n.nome) for n in doc.niveis))[ad.N_CHAMADA_SECAO].endswith("(tracejada TQS)")
+
+
+def test_costura_simetrica_com_bitola_maior_quando_bate_no_gancho():
+    """Regra do Eng. Rodrigo (21/11/2026): a costura vai simétrica nos vãos da pele; se a simétrica cai no gancho do
+    fundo, menos barras por face com bitola maior, área ≥ a de cálculo. Oráculo à mão (c 5, øt 8, øl 16 mm, hv 80,
+    pele 4 por face): base = 5 + 0,8 + 1,6 = 7,4 cm; altura útil 65,2; meios dos 5 vãos 13,92 / 26,96 / 40,0 / 53,04 /
+    66,08. Costura 2,0 cm²: 1,0 cm² por face → 2 ø10 por face, nos vãos 2 e 4
+    de cima → 26,96 e 53,04; a ponta da perna do fundo (gancho de 19) é 7,4 − 0,8 + 19 = 25,6, mais (1,6 + 1,0)/2 = 1,3
+    e a folga vertical de 2 cm (NBR 6118:2023 18.3.2.2) = 28,9 > 26,96: não cabe. Com 1 por face: ø12,5 (1,23 ≥ 1,0)
+    no vão do meio, 40,0 ≥ 7,4 − 0,8 + 19 + (1,6 + 1,25)/2 + 2 = 29,0."""
+    from dataclasses import replace
+    d = replace(_dados(), compativel_sapatacalc=False, pele=av.ArranjoBarras(10.0, 4))
+    pos, _ = av.detalhar(d)
+    pt = {p.tipo: p for p in pos}
+    assert (pt["costura"].phi, pt["costura"].quantidade) == (12.5, 2)
+    nv = ad.niveis(d, pt)
+    assert nv["pele"] == pytest.approx([0.2044, 0.3348, 0.4652, 0.5956], abs=1e-4)
+    assert nv["costura"] == pytest.approx([0.400], abs=1e-4)
+    # no modo SapataCalc, nada muda: 2 ø10 por face
+    pc = {p.tipo: p for p in av.detalhar(_dados())[0]}
+    assert (pc["costura"].phi, pc["costura"].quantidade) == (10.0, 4)
+
+
+def test_simbolo_de_corte_do_be25():
+    """Símbolo de corte igual ao dos blocos (BE25, 21/11/2026): traço de 9 mm de papel e triângulo vazado de 3 mm na
+    ponta; em 1:25, 9 mm = 0,225 m e 3 mm = 0,075 m."""
+    from dataclasses import replace
+    doc = ad.documento(replace(_dados(), compativel_sapatacalc=False), _s2())
+    tri = [p for p in _nivel(doc, ad.N_CORTE, "Polilinha") if p.fechada and len(p.pontos) == 3]
+    assert tri
+    xs, ys = zip(*tri[0].pontos)
+    assert sorted([round(max(xs) - min(xs), 6), round(max(ys) - min(ys), 6)]) == [0.075, 0.075]
+    assert any(abs(math.dist(*p.pontos) - 0.225) < 1e-9 for p in _nivel(doc, ad.N_CORTE, "Linha"))

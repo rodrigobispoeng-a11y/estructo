@@ -18,7 +18,12 @@ Novo modelo de teste (pedido de 11/11/2026 13h33), com o que entrou na planta de
   corte local; na Cobertura, inclinação do telhado e título.
 As cargas são valores de teste digitados (sem origem na biblioteca), não um carregamento de projeto.
 
-Uso: python -m tools.exemplo_3d [caminho.estr]
+Atualizado em 14/11/2026 (pedido do Eng. Rodrigo, 06h24), em `exemplos/Edificio-exemplo-completo.estr`: na Fundação, sapatas isoladas, de divisa (S1, com a viga
+alavanca VA1 até a S2) e associada (S3), blocos de duas estacas e um muro de arrimo; os pilares da Fundação nascem em
+"Pilar, sapata, bloco, tubulão ou cortina" (D-276); no Tipo, uma escada entre o Térreo e o Tipo e a laje L3 nervurada
+com cubetas.
+
+Uso: python -m tools.exemplo_3d [caminho.estr]  (sem caminho, grava os dois arquivos)
 """
 from __future__ import annotations
 
@@ -33,6 +38,9 @@ from estructo.modelo.elementos import (
 )
 
 DESTINO = Path(__file__).resolve().parents[1] / "exemplos" / ("Edificio-exemplo-3D" + arquivo.EXTENSAO)
+# Com os recursos recentes (fundações, muro, escada, cubetas). O arquivo acima continua sem eles porque é a entrada
+# dos testes de conservação de carga do K.4 (test_cargas_k4a/k4b2), validados só com pilares, vigas e lajes.
+DESTINO_COMPLETO = DESTINO.with_name("Edificio-exemplo-completo" + arquivo.EXTENSAO)
 
 XS = (0.0, 4.5, 9.5, 14.0)        # m, eixos dos pilares em x
 YS = (0.0, 5.0, 10.5)             # m, eixos dos pilares em y
@@ -61,15 +69,15 @@ def edificio_exemplo() -> Edificio:
             canto = i in (0, len(XS) - 1) and j in (0, len(YS) - 1)
             fachada = (j in (0, len(YS) - 1)) and not canto
             centro = (i, j) in NUCLEO
-            morre = cobertura if centro else tipo        # último lance: chega à planta de cima
+            morre = reservatorio if centro else cobertura    # D-590: planta a que chega o último lance
             p = Pilar(f"P{n}", x=x, y=y, nasce_pavimento_id=fundacao.id, morre_pavimento_id=morre.id,
                       angulo=math.pi / 2 if fachada else 0.0)
             sincronizar_lances(e, p)
             b, h = (0.30, 0.60) if centro else (0.20, 0.40) if canto else (0.20, 0.50)
             for lc in p.lances:
                 lc.b, lc.h = b, h
-                if centro and lc.pavimento_id == cobertura.id:
-                    lc.b, lc.h = 0.25, 0.50          # seção reduzida no topo
+                if centro and lc.pavimento_id == reservatorio.id:
+                    lc.b, lc.h = 0.25, 0.50          # seção reduzida no topo (lance que chega ao reservatório)
             e.pilares.append(p)
 
     def vigas_da_malha(pav, b, h, prefixo=1):
@@ -139,6 +147,10 @@ def completar_modelo_de_teste(e: Edificio) -> Edificio:
     que os testes usam."""
     tipo = next(p for p in e.pavimentos if p.nome == "Tipo")
     cobertura = next(p for p in e.pavimentos if p.nome == "Cobertura")
+    # D-510 (Eng. Rodrigo, 22/11/2026 19h57): a viga invertida V20 divide as lajes da cobertura que ela cruza; no arquivo
+    # de exemplo elas saem divididas, como se a viga tivesse sido lançada no modelador (a base dos testes não muda)
+    from estructo.modelo.contorno_lajes import dividir_pelas_vigas
+    dividir_pelas_vigas(e, cobertura, [v.id for v in cobertura.vigas if v.nome == "V20"])
     folga = 2.0
     for nome, x in zip("ABCD", XS):
         e.eixos.append(Eixo(nome, pontos=[(x, YS[0] - folga), (x, YS[-1] + 1.5 + folga)], orientacao="Vertical",
@@ -179,19 +191,182 @@ def completar_modelo_de_teste(e: Edificio) -> Edificio:
     return e
 
 
-def projeto_exemplo() -> Projeto:
+def completar_recursos_recentes(e):
+    """Fundações, contenção, escada e laje nervurada (pedido de 14/11/2026 06h24): sapatas isoladas, de divisa com viga
+    alavanca e associada, bloco sobre estacas, muro de arrimo, escada entre o Térreo e o Tipo e cubetas numa laje do
+    Tipo. Só geometria de teste, sem dimensionamento."""
+    from estructo.fundacoes.blocos import arranjos as ar
+    from estructo.modelo import enchimentos as en
+    from estructo.modelo import escadas as esc
+    from estructo.modelo import sapatas as sp
+    from estructo.modelo.blocos import bloco_sob_pilares
+    from estructo.modelo.elementos import ApoioEscada, Escada, NervuraLaje
+    from estructo.modelo.formas_nervura import FormaNervura
+    from estructo.modelo.muros import Muro
+    fund = next(p for p in e.pavimentos if p.nome == "Fundação")
+    tipo = next(p for p in e.pavimentos if p.nome == "Tipo")
+    pil = {p.nome: p for p in e.pilares}
+    s = fund.sapatas
+    s.append(sp.sapata_sob_pilares(e, fund.id, [pil["P1"].id], "Divisa", dimensoes=(0.90, 1.80),
+                                   lado_divisa="Esquerda", nome="S1"))
+    s.append(sp.sapata_sob_pilares(e, fund.id, [pil["P2"].id], "Isolada", aba=0.60, altura=0.70, nome="S2"))
+    s.append(sp.sapata_sob_pilares(e, fund.id, [pil["P10"].id, pil["P11"].id], "Associada", aba=0.50, altura=0.80,
+                                   altura_borda=0.30, nome="S3"))
+    for k, nome in enumerate(("P5", "P9", "P6", "P3", "P7"), 4):     # P.6i3c: VA1 de S1 (P1) a S2 (P2), em linha
+        s.append(sp.sapata_sob_pilares(e, fund.id, [pil[nome].id], "Isolada", aba=0.50, nome=f"S{k}"))
+    fund.vigas_alavanca.append(sp.viga_alavanca_entre(e, fund, s[0].id, s[1].id, 0.25, 0.70, "VA1"))
+    # detalhamento padrão (pedido de 15/11/2026 19h07 UTC): um bloco de cada tipo do escritório, B1 de duas estacas
+    # (005), B2 de seis estacas, no arranjo de bloco maior (006/007), e B3 de uma estaca, com armadura em estribos
+    for k, (nome, n) in enumerate((("P4", 2), ("P8", 6), ("P12", 1)), 1):
+        fund.blocos.append(bloco_sob_pilares(e, fund.id, [pil[nome].id], ar.CATALOGO[n][0], 0.40, nome=f"B{k}"))
+    for p in e.pilares:                       # D-276: apoio reconhecido na fundação lançada
+        if p.nasce_pavimento_id == fund.id:
+            p.nasce_em = "Pilar, sapata, bloco, tubulão ou cortina"
+    # σadm do solo sob a base do muro: dado do exemplo (sem ele a base sobre o solo não tem kv, S7-MURO-SOLO, D-195)
+    fund.muros.append(Muro("M1", pontos=[(-1.0, 12.5), (15.0, 12.5)], lado_aterro="Esquerdo", altura=2.5,
+                           largura_base=1.6, ponta=0.30, tensao_admissivel=200.0,
+                           atrito_base=math.radians(30.0)))   # φ' do solo de fundação: dado do exemplo (16/11/2026)
+    terreo = next(p for p in e.pavimentos if p.nome == "Térreo")
+    pe, topo = (9.5, 8.0), (9.5 + 15 * 0.28, 8.0)      # 16 espelhos de 18 cm e 15 pisos de 28 cm (2e + p = 64 cm)
+    v_pe = next(v for v in terreo.vigas if v.pontos[0][0] == 9.5 and v.pontos[-1][0] == 9.5)
+    v_topo = next(v for v in tipo.vigas if v.nome == "V7")
+    campos = esc.parametros_por_dois_pontos(e, tipo.id, pe, topo)
+    escada = Escada("E1", **campos)
+    escada.apoios = [ApoioEscada(v_pe.id, "Viga", "Início", "Articulada"),
+                     ApoioEscada(v_topo.id, "Viga", "Fim", "Articulada")]
+    tipo.escadas.append(escada)
+    forma = FormaNervura("CUB 80", "exemplo", "bidirecional", 0.20, 0.80, 0.70, 0.60, 0.80, 0.70, 0.60)
+    laje = next(l for l in tipo.lajes if l.nome == "L3")
+    laje.tipo, laje.espessura = "Nervurada", 0.25
+    laje.nervura = NervuraLaje(forma, 0.05, 0.0, 0.0, en.distribuir(laje.contorno, forma))
+    return e
+
+
+def projeto_exemplo(recursos_recentes: bool = True) -> Projeto:
+    e = completar_modelo_de_teste(edificio_exemplo())
     return Projeto(obra=Obra("Edifício Exemplo 3D", cliente="Exemplo (sem cliente)", cidade="São Paulo", uf="SP",
                              autores=["Eng. Rodrigo de Almeida Bispo"]),
-                   edificios=[completar_modelo_de_teste(edificio_exemplo())])
+                   edificios=[completar_recursos_recentes(e) if recursos_recentes else e])
 
 
-def main(argv: list[str]) -> int:
-    destino = Path(argv[1]) if len(argv) > 1 else DESTINO
+def projeto_com_pranchas(dimensionar_pilares: bool = False) -> Projeto:
+    """O exemplo completo com os detalhamentos das fundações e as folhas «Armação de fundações» montadas e salvas
+    (aguardando emissão), no formato do escritório (pedido de 15/11/2026 06h04 UTC: «atualizar o edifício modelo
+    contendo essas pranchas e detalhamentos»; P.7m6), e a prancha de blocos (P.7n). Os detalhes têm a armadura de
+    partida, sem esforços."""
+    from tools.prancha_fundacoes import montar, montar_blocos
+    projeto = projeto_exemplo()
+    montar(projeto)
+    montar_blocos(projeto)            # P.7n: a prancha de blocos no formato da 005
+    montar_formas(projeto)            # P.7n3: as plantas de fôrmas dos pavimentos com laje
+    montar_escadas(projeto)           # P.6g2: a prancha das escadas lisas, no padrão da prancha de escada do escritório
+    montar_pilares(projeto, dimensionar_pilares)   # P.7n2: a prancha de pilares no formato da 011
+    montar_muros(projeto)             # o muro M1 pelo motor do MuroCalc e o detalhe da P.6c4
+    return projeto
+
+
+def montar_muros(projeto) -> list:
+    """Pedido de 16/11/2026 (edifício-modelo completo com os detalhes): uma folha «Det. armadura dos muros» A1 por
+    pavimento com muro, com o detalhe de cada muro pela aplicação (`muro_desenho`, P.6c4) e o arranjo do cálculo do
+    MuroCalc (`calcular_muro`, D-270). Muro sem cálculo válido fica de fora, com aviso."""
+    from estructo.aplicacoes import do_modelo as dmo
+    from estructo.aplicacoes import muro_desenho as md
+    from estructo.fundacoes.muros.central import calcular_muro
+    from tools.prancha_fundacoes import _puxar_em_folhas
+    e = projeto.edificios[0]
+    folhas = []
+    for pav in e.pavimentos:
+        docs, avisos = [], []
+        for m in getattr(pav, "muros", None) or []:
+            try:
+                docs += md.documentos(dmo.dados_do_muro(m, calcular_muro(projeto, e, m), e, pav.id))
+            except ValueError as erro:
+                avisos.append(f"{m.nome}: {erro}")
+        if docs:
+            folhas += _puxar_em_folhas(e, pav, docs, "Det. armadura dos muros", avisos, numerar_primeira=False)
+        for a in avisos:
+            print("Aviso:", a)
+    return folhas
+
+
+def montar_pilares(projeto, dimensionar: bool = False) -> list:
+    """P.7n2: a folha do edifício «Det. armadura pilares» A1 com o detalhe de cada pilar (U.13c), iguais num detalhe
+    só («P1=P4») com o multiplicador, salva e aguardando emissão. `dimensionar`: armação pelo processamento dos pilares
+    do modelo (U.13b; passou de 2 h no edifício-modelo em 15/11/2026, por isso só com `--dimensionar-pilares` na
+    gravação); senão a de partida sem esforços (D-353), a dos testes e do arquivo de exemplo por enquanto."""
+    from types import SimpleNamespace
+
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    from tools.prancha_fundacoes import _puxar_em_folhas
+    e = projeto.edificios[0]
+    resultados = esforcos = None
+    if dimensionar:
+        resultados, esforcos, _avisos = pm.dimensionar(projeto, e)
+    from estructo import criterios as cr
+    traspasse = cr.valor_efetivo("pilares_estribos_traspasse", getattr(projeto, "criterios", ()) or (), e.norma,
+                                 edificio=e.id).valor                       # D-356
+    docs, avisos = pm.documentos(e, resultados, esforcos, traspasse, pm.opcoes_de_detalhamento(projeto, e))
+    if not docs:
+        return []
+    return _puxar_em_folhas(e, SimpleNamespace(id=""), docs, "Det. armadura pilares", avisos, numerar_primeira=False,
+                            conteudo="Armação de pilares")
+
+
+def montar_escadas(projeto) -> list:
+    """P.6g2: uma folha «Det. armadura das escadas» A1 por pavimento com escada lisa, com o detalhe de cada lance
+    (armação de partida por arranjo, D-266/D-352) e o multiplicador das repetições do pavimento, salva e aguardando
+    emissão."""
+    from estructo.aplicacoes import escada_lisa as el
+    from tools.prancha_fundacoes import _puxar_em_folhas
+    e = projeto.edificios[0]
+    folhas = []
+    for pav in e.pavimentos:
+        docs, avisos = el.documentos(e, pav)
+        if docs:
+            folhas += _puxar_em_folhas(e, pav, docs, "Det. armadura das escadas", avisos, numerar_primeira=False,
+                                       conteudo="Escadas e reservatórios")
+    return folhas
+
+
+def montar_formas(projeto) -> list:
+    """P.7n3: uma folha «Planta de fôrmas» A1 por pavimento com laje ou viga, salva e aguardando emissão. A folha de
+    fôrmas sem vista sai com a planta do pavimento na escala da vista (P.7l1/P.7l2), no carimbo do escritório."""
+    from estructo.modelo import emissao as em
+    e = projeto.edificios[0]
+    folhas = []
+    for pav in e.pavimentos:
+        if not (getattr(pav, "lajes", None) or getattr(pav, "vigas", None)):
+            continue
+        if not any(d.tipo == "Título" for d in getattr(pav, "desenhos", [])):
+            # o título embaixo da planta, como nas do tipo e da cobertura
+            pav.desenhos.append(DesenhoPlanta("Título", pontos=[(7.0, -3.2)], altura_texto=ALTURA_TITULO_MM,
+                                              texto=f"PLANTA DE FÔRMAS DO {pav.nome.upper()}"))
+        folha = em.Folha("Planta de fôrmas", "Formas", "A1", pav.id)
+        e.folhas.append(folha)
+        em.salvar_folha(folha)
+        folhas.append(folha)
+    return folhas
+
+
+def _gravar(projeto: Projeto, destino: Path) -> None:
     destino.parent.mkdir(parents=True, exist_ok=True)
     if destino.exists():
         destino.unlink()
-    caminho = arquivo.salvar(projeto_exemplo(), destino)
-    print(f"Gravado: {caminho}")
+    print(f"Gravado: {arquivo.salvar(projeto, destino)}")
+
+
+DIMENSIONAR = "--dimensionar-pilares"     # P.7n2: armação dos pilares pelo processamento (passa de 2 h no modelo)
+
+
+def main(argv: list[str]) -> int:
+    argv = list(argv)
+    dimensionar = DIMENSIONAR in argv
+    argv = [a for a in argv if a != DIMENSIONAR]
+    if len(argv) > 1:
+        _gravar(projeto_com_pranchas(dimensionar), Path(argv[1]))
+        return 0
+    _gravar(projeto_exemplo(recursos_recentes=False), DESTINO)
+    _gravar(projeto_com_pranchas(dimensionar), DESTINO_COMPLETO)
     return 0
 
 

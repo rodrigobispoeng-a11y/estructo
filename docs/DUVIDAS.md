@@ -120,6 +120,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - 12/11/2026: o Eng. Rodrigo pediu o detalhe da sapata igual ao DXF do SapataCalc (`armadura-S1.dxf`): o
   «formato da família» passou a ser o da aplicação de sapata e de viga alavanca. Seguem abertas as tolerâncias da
   comparação e as diferenças da D-157.
+- VALIDADO por Eng. Rodrigo em 13/11/2026 (chat do projeto, «ok»): tolerâncias da seção 10 de
+  REFERENCIA-SAPATACALC aceitas; formato da família na aplicação de sapata e de viga alavanca.
 
 ---
 
@@ -194,19 +196,24 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 - Data: 12/11/2026. Item: U.9 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: N > 0 compressão no motor de pilares (como o TQS); N, Vx, Vy, Mx, My, T simultâneos por combinação nos eixos globais e nos principais, kN e kN·m, regra da mão direita; conversão da convenção do solver (ADR-0009) só na borda, com teste de sinal. Para a Fase Q: esforços na base do primeiro lance (ELU, característicos e frequentes) e arranque com barras, gancho, tração ou compressão na combinação crítica e As,calc/As,ef (9.4.2.5).
+- U.9a (12/11): convenção implementada igual à do contrato dos blocos: N > 0 compressão; Mx, My, T vetores pela
+  regra da mão direita nos eixos globais (My > 0 comprime +x, Mx > 0 comprime −y); passagem ao núcleo da seção
+  girada: Mx_núcleo = −(c·Mx + s·My), My_núcleo = −s·Mx + c·My. Arranque: força no aço por barra e combinação de
+  ELU, tração negativa. Falta o Eng. Rodrigo conferir a convenção de sinais.
 - Estado: Combinar com a frente de blocos; o Eng. Rodrigo só confere a convenção de sinais.
 
 ## D-233 — Biblioteca dos gráficos 2D (respondida, 12/11/2026, U.12)
 
 - Data: 12/11/2026. Item: U.12 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: pyqtgraph (MIT) para as curvas interativas, com exportação SVG para o memorial; alternativa sem dependência nova: desenho próprio sobre o núcleo 2D da Fase P. QtCharts fora (GPL ou licença comercial do Qt).
-- Estado: Respondida em 12/11/2026 (09h11): ok para pyqtgraph (MIT), a registrar no requirements e em LICENCAS quando entrar (U.12).
+- Estado: Respondida em 12/11/2026 (09h11): ok para pyqtgraph (MIT), a registrar no requirements e em LICENCAS quando entrar (U.12). Registrado no U.12a (pyqtgraph 0.13.7).
 
 ## D-232 — Pilar-parede discretizado no pórtico (aberta, 12/11/2026, U.11d)
 
 - Data: 12/11/2026. Item: U.11d (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: Com `pilar_parede = "Discretizado"`, o gerador troca a barra única por barras verticais por lâmina ligadas em cada nível (elos ou barras horizontais), e a geometria das lâminas é a mesma do dimensionamento (`LaminaPilar`). Até existir, decomposição linear dos esforços da barra única, marcada como aproximação.
 - Estado: Combinar com a frente Análise antes do U.11d.
+- 14/11/2026 (U.11d1): combinado com a frente da Análise. A geometria das lâminas e o `EsforcoLamina` estão em `estructo/pilares/laminas.py` e `contrato.py`. A Análise vai gerar uma barra por lâmina, ligada por elos rígidos ao nó do centroide em cada nível, a converter para os eixos globais (ângulo e inserção do pilar) do lado do gerador. O gerador ainda não foi feito. O pilar-parede retangular sai como uma lâmina só, e a subdivisão ao longo do comprimento fica para o caso CT-D6.
 
 ## D-231 — Referência de detalhamento: imagem Eberick e pranchas de pilares do escritório (respondida, 12/11/2026, U.1, U.13)
 
@@ -249,9 +256,26 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 
 - Data: 12/11/2026. Item: U.10 (proposta em `docs/pilares/PROPOSTA-PILARES.md`).
 - Proposta: Menor peso de aço que passa em todas as combinações, com bitolas da lista do escritório; uniformizar com os lances vizinhos quando a diferença de área for pequena (limite e número de bitolas a mais como critérios, como no TQS).
-- Estado: Aberta.
+- U.10b1 (12/11): busca do menor peso implementada para o retângulo simétrico (`arranjos.py`), com a lista de bitolas
+  como parâmetro (padrão: as barras CA-50 da NBR 7480 a partir de 10 mm, até a lista do escritório; emenda por traspasse
+  em cada lance considerada no As,máx); empate de peso fica com menos
+  barras. Uniformização entre lances ainda não feita.
+- U.10b2b (13/11): bitolas mistas no retângulo (cantos maiores) como critério `pilares_bitolas_mistas_saltos`,
+  padrão 0 (bitola única) até a decisão do Eng. Rodrigo.
+- Resposta do Eng. Rodrigo (15/11/2026): seguir os critérios do TQS, "Seleção das bitolas" do TQS Pilar
+  (docs.tqs.com.br, id=1050474647; leitura parafraseada no `privado/`), e um critério explícito: o lance de cima
+  nunca com bitola maior nem com mais barras que o lance de baixo.
+- U.10b2n (15/11): `estructo/pilares/uniformizacao.py` com três critérios na categoria Pilares:
+  `pilares_lance_superior_nao_excede` (regra do Eng. Rodrigo, padrão ligado, aplicada por último de cima para baixo,
+  só aumentando a armadura de baixo), `pilares_selecao_bitolas_lances` (os três modos do K39: "Por lance",
+  "Intervalos de suavização", "Intervalo único") e `pilares_porcentagem_admissivel_lances` (p, %). A documentação do
+  TQS não dá os padrões do K39 nem de p: ficaram "Por lance" e 10 % (o exemplo da página usa 10 % e 15 %), a
+  confirmar pelo escritório. A leitura de cada modo (o que a página descreve, sem pseudocódigo) está no cabeçalho do
+  módulo; o número de bitolas e a porcentagem limite entre áreas das bitolas do K39 = 0 viraram "a bitola do lance de
+  baixo quando a área fica até (1 + p) × a mínima".
+- Estado: Respondida (padrões do K39 e de p a confirmar).
 
-## D-227 — "M1d,mín altera MB" e envoltória mínima com 2ª ordem (aberta, 12/11/2026, U.5)
+## D-227 — "M1d,mín altera MB" e envoltória mínima com 2ª ordem (caso d respondido, 12/11/2026, U.5)
 
 - Roteiro de teste no TQS: CT-D1, rodadas D1-3 e D1-3b (`docs/validacao/casos/ROTEIROS-DECISOES-TQS.md`, 2.8).
 - Resultado do TQS (CT-D1 no TQS V26.8.42, rodada D1-3, 13/11/2026; números em `privado/CT-D/RESULTADOS-CT-D1-0.md`): num lance com
@@ -291,12 +315,20 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   (2) Só quando o maior extremo, M_A, fica abaixo do mínimo (leitura usual da literatura): opção `maior_extremo`.
   Exemplo do teste: pilar 20 × 50, Nd = 1000 kN, M = 25 e −10 kN·m, mínimo 21: a leitura (1) dá λ1 = 35 e exige
   2ª ordem (λ = 48,5); a (2) dá λ1 = 60,4 e dispensa. A opção do TQS "M1d,mín altera MB" não foi implementada.
-  Impacto da leitura (1): todo pilar com um extremo de momento pequeno (base quase articulada, M_B ≈ 0) recebe
+  [Superado: o padrão passou à leitura (2) no U.5b, e "Altera MB" entrou como opção no U.5c.] Impacto da leitura (1): todo pilar com um extremo de momento pequeno (base quase articulada, M_B ≈ 0) recebe
   αb = 1, e o caso a) quase não se aplica.
 - U.6d (12/11): na flexão oblíqua (15.8.3.3.5) o M1d,A de cada direção já vem com o mínimo, e os dois Md,tot atuam
   juntos na seção intermediária (mínimos simultâneos nas duas direções, conservador perante a envoltória elíptica,
   que é verificada à parte). Hipótese a marcar no memorial.
-- Estado: Aberta (hipótese conservadora); pergunta ao Eng. Rodrigo: qual leitura do caso d) vira o padrão.
+- Resposta do caso d) (12/11/2026, roteiro CT-D, caso D1-3, rodado no TQS V22 pelo Eng. Rodrigo; resultado
+  repassado à frente de pilares pelo coordenador em 12/11 20h37): com M_B abaixo do mínimo e M_A
+  acima, o TQS calcula αb pela fórmula da 15.8.2 com M_B real e aplica o limite de 0,40; não usa αb = 1. É a
+  leitura (2). U.5b: o padrão do código passa a `maior_extremo`; `qualquer_extremo` fica como opção.
+- D1-3b (12/11/2026, rodado no TQS V22, regra conferida pela frente TQS nos αb do P4): com "Altera MB", o TQS soma
+  o mínimo ao M_B no sentido do M_A (sinais opostos: M_B + mín; mesmo sinal com |M_B| < mín: o mínimo) antes da
+  fórmula, com αb = 1 se |M_A| < mín e limites 0,40 e 1,0. U.5c: opção `altera_mb_tqs` de paridade; o padrão do
+  Estructo é "Não altera".
+- Estado: Respondida (caso d) pela leitura do TQS; "Altera MB" como opção de paridade).
 
 ## D-226 — Seções de verificação do lance (aberta, 12/11/2026, U.9)
 
@@ -305,7 +337,14 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - U.7c1 (12/11): no método geral com molas de rotação, a 2ª ordem pode reduzir o momento nos extremos abaixo do M1
   do pórtico (giro adicional restringido; 8,44 contra 10 no teste). Proposta conservadora: verificar as seções de
   extremidade com o maior entre |M| do método geral e |M1|.
-- Estado: Aberta.
+- U.9c (12/11): implementado em `estructo/pilares/secoes_lance.py` com a proposta e estas HIPÓTESES CONSERVADORAS,
+  marcadas no código: (1) direção com a 2ª ordem dispensada entra na seção intermediária com o M1d,A (com o
+  mínimo); (2) a intermediária e a envoltória mínima são verificadas com o N do topo e com o da base (a 2ª ordem
+  usa o maior); (3) com carga no lance (momento do vão fora da reta dos extremos, só nessa direção αb = 1), o máximo
+  de 1ª ordem recebe o M2 da sua direção e o Md,tot da outra direção; (4) nos extremos com molas, componente a componente o maior entre método geral e 1ª ordem. A
+  envoltória mínima com 2ª ordem (11.3.3.4.3 e 15.3.2) é uma estação própria. Governa a combinação de maior
+  aproveitamento com N constante (D-224).
+- Estado: Aberta (as hipóteses acima valem até a resposta).
 
 ## D-225 — Método de projeto do pilar-parede (respondida, 12/11/2026, U.11c)
 
@@ -649,6 +688,12 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   - Leitura das colunas da RESTRICOES: como no G7, o ângulo do nó (0, 90, 180 ou 270 nos apoios G11) gira os eixos
     locais; a coluna 1 é o giro em torno do eixo da barra de laje (d·b³) e a 2, a flexão dela (b·d³).
   - A linha de laje que atravessa o pilar (as duas faces na mesma reta) tem no .GRE um nó só, ligado às duas faces.
+- CT-D1 (TQS V26.8.42; .GRE do Tipo e da Cobertura, 13/11/2026): os quatro apoios G11 (pilares de 0,20, 0,25 e 0,30)
+  têm o nó a 0,09 da face e a mola com b = 0,35 e d = 0,18 = 1,5 × 0,12 (altura da laje), não a corda. Revendo o
+  Mod-Padrão: num pilar de 0,40 com barra de 0,25 de altura, dois nós a 0,1875 das faces (d = 0,375 = 1,5 × 0,25),
+  um por face, sem ligação; nos pilares de 0,14 e 0,19, d = corda (menor que 1,5·h). Regra adotada: d = mín(corda;
+  1,5·h). O 1,5 não é o LEPMOL (o Mod-Padrão tem LEPMOL 1). Quando o limite age, cada face tem a sua mola e não há elo.
+  Os valores do CT-D1 também confirmam Σ = 2/L no pilar que continua (Tipo) e 1/L no topo (Cobertura).
 - Implementado (`grelha.molas_g11`): a mola vai ao nó da face, com o braço rígido até o meio levado para ela
   (K_face = Tᵀ·K_meio·T); na linha que atravessa, um elo rígido entre as faces e uma mola só, com b = média das duas
   larguras (no .GRE eram iguais).
@@ -699,6 +744,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   do TQS mostra rotação em X e em Y. Se os dois valores puderem diferir, falta um campo e o eixo (local do pilar ou
   global) vira pergunta.
 
+- Implementado no S.3d (13/11/2026), pelas rodadas D1-2 e D1-3 do CT-D1 (TQS V26.8.42) e pelo print do V22: a base do
+  pórtico não lê mais o `Pilar.vinculo`; vem dos critérios (P18, D-18) e, por pilar, dos campos novos da aba Pórtico
+  (`base_articulada_portico`, `mola_base_horizontal`, `mola_base_torcao`). Na grelha, o elástico independente faz o G7
+  por viga (sem bloqueio) e o elástico contínuo mantém o G11 da laje. Hipóteses que seguem abertas na D-187.
+
 ## D-184 — Carga de outro elemento na barra de viga da grelha, na transferência ao pórtico (respondida pelo CT-D1, 13/11/2026, S.3b)
 
 - Roteiro de teste no TQS: CT-D1, rodada D1-0 (`docs/validacao/casos/ROTEIROS-DECISOES-TQS.md`, 2.5). O `.POR` do
@@ -713,6 +763,18 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   (V3, distribuída parcial), e no pórtico vira `FUZLL` na barra da V3, igual à parede lançada na viga. Logo, carga
   linear lançada na laje que cai sobre uma viga é tratada pelo TQS como carga na viga. A K.4d (parede sobre a viga como
   carga na barra de viga) segue o TQS; falta só trocar a resultante no meio por carga distribuída parcial no pórtico.
+
+- **Resposta (CT-D1, TQS V26.8.42, 13/11/2026, aplicada no S.3e):** a carga lançada sobre a viga, inteira ou em parte,
+  vai ao pórtico como carga distribuída parcial no trecho exato (FUZLL com a e b), não pela resultante. A carga linear
+  da laje que cai sobre o eixo da viga também passa à viga como carga parcial. No Estructo: `CargaBarra.trecho`
+  (contrato, versão 6), solver com a carga parcial integrada por Gauss-Legendre de 3 pontos (exata para as forças de
+  engastamento da carga concentrada, polinômios de grau ≤ 3), K.4d e escada com o pedaço sobre a viga no trecho exato
+  e a transferência projetando o trecho da barra da grelha na barra do pórtico. O que ficar fora de toda barra da viga
+  no pórtico segue pela resultante (caso raro, com o momento de transporte se os eixos não coincidem).
+- Hipótese que fica: o pedaço da carga linear que não cai sobre viga segue espalhado nas barras de laje (D-111),
+  inclusive o que passa da ponta da barra de viga (parede até a face externa do pilar, além do eixo dele) e o pedaço
+  atravessado na viga; a resultante fica, a posição desse resto é a da D-111. Pedaço sobre a viga mais curto que
+  1 µm também vai ao resto (o trecho é gravado com 9 casas).
 
 - A K.4d põe a parede que corre sobre a viga (e o S.3b trata do mesmo jeito a escada e qualquer carga de outro elemento
   aplicada na barra de viga da grelha) como carga uniforme na barra de viga da grelha. Na transferência, essa carga
@@ -839,6 +901,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   especificação. Trocar esses pelo numérico muda o J dos pilares L e U já aprovados: fica para decisão (proposta:
   trocar no caso comparativo do pórtico com o TQS, que diz qual dos dois o TQS usa).
 - Pilar Perfil (K.2e5b) continua erro: falta o catálogo de perfis (fonte, nomes e dimensões), que não se inventa.
+
+- CT-D1 (TQS V26.8.42, rodada D1-0, 13/11/2026): no .POR, o pilar em L tem A, as inércias nos eixos principais e
+  J = 1,0·10⁻⁵ (valor simbólico; o TQS despreza a torção do pilar poligonal). Implementado no S.3d: o pórtico usa esse
+  J em todo pilar poligonal (critério `portico_j_pilar_poligonal`, 13/11/2026); o J numérico continua como propriedade da seção (testes em
+  `test_torcao_numerica`). Ainda não conferido no V22.
 
 ## D-160 — Onde guardar o registro de ações da IA (respondida, 12/11/2026, M.1)
 - RESPONDIDA pelo aceite do ADR-0008 pelo Eng. Rodrigo em 12/11/2026 ("aprovo o ADR 008"): vale a hipótese (registro dentro do arquivo do projeto, só acrescentando linhas).
@@ -1258,6 +1325,8 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - RESOLVIDA em 07/11/2026 com o texto da NBR 6118:2023 com a Emenda 1:2026 que o Eng. Rodrigo enviou em 07/11/2026 (cópia fora do repositório, na pasta privada do projeto; aqui só itens e números). 8.2.2 (25 kN/m³), 8.2.8 (Eci, αE, αi, Ecs) e 8.3.5 (Es = 210 GPa) são iguais aos da 2014, e a Emenda 1:2026 não altera esses itens (só a definição de Eci no 8.1, que passa a citar o módulo cordal da NBR 8522-1, e a retirada do símbolo Ec28). **Mudou o 8.2.5**: acima de 50 MPa a 2023 usa fct,m = 2,12 · ln[1 + 0,1 · (fck + 8)] (a 2014 usava 0,11 · fck). Implementado por perfil em `estructo/normas/materiais_6118.py`, com teste em `tests/test_materiais_6118.py`.
 
 ## D-02 — Cobrimentos e classes mínimas na NBR 6118:2026 (resolvida, com hipóteses que continuam)
+
+> Atualização 21/11/2026: substituída pela decisão do Eng. Rodrigo registrada na D-432 (Δc liberado também no perfil 2023).
 - Data: 05/11/2026. Item: C.6.
 - Pergunta: as tabelas 7.1 (classe mínima de concreto) e 7.2 (cobrimento nominal) e o item 7.4.7.4 (Δc com controle rigoroso) mudaram na edição 2026?
 - Hipótese adotada: valores da NBR 6118:2014 também no perfil 2023 + Emenda 2026; origem mostrada como "NBR 6118:2014 tabela 7.2 (perfil NBR 6118:2023 + Emenda 2026: a conferir, DUVIDAS D-02)" (`estructo/normas/durabilidade_6118.py`).
@@ -1443,6 +1512,11 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
   lajes nervuradas. Os critérios têm valor pré-definido por tipo de laje, configurável no arquivo de critérios.
   Entrou o critério `grelha_espacamento_macica` = 0,35 m em `estructo/criterios.py`. O padrão das nervuradas e
   treliçadas entra com esses tipos de laje (sem valor inventado agora). O `GRE_redtor` continua a confirmar no CT-C3.
+
+- Resposta pelo CT-D1 (TQS V26.8.42, 13/11/2026; números na pasta privada): o .POR é gravado em TF M e as molas
+  padrão da base valem 50 000 tf/m e tf·m/rad (0 = restrito). Como o modelo do TQS tem E = Ecs/10 em tf/m² (D-260,
+  no DUVIDAS do PR #296), a mola equivalente no Estructo é 500 000 kN/m e kN·m/rad (S.3d). P18 deixou de ser "a
+  conferir". O Mod-Padrão (V22) tem os mesmos 50 000 nas bases "Conforme critérios".
 
 ## D-19 — Unidade e medidas dos tipos de linha do desenho de armação (resolvida)
 - Data: 08/11/2026. Item: F.2 (catálogo de estilos), achado do revisor.

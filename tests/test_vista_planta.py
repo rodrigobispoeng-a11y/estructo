@@ -204,11 +204,9 @@ def test_snaps_e_medir_com_distancia_digitada(planta, qtbot):
     v.definir_snaps({"Ortogonal"})
     v.mover_cursor(_pixel(v, 3.3, 1.7))
     assert v.ultimo_snap.tipo == "Ortogonal" and v.ponto_cursor[1] == pytest.approx(1.0)
-    # Esc larga a base; outro Esc sai do Medir; sem comando, clique volta a escolher elemento
+    # 21/11/2026: um único Esc larga a base e sai do Medir; sem comando, clique volta a escolher elemento
     qtbot.keyClick(v.canvas, Qt.Key.Key_Escape)
-    assert v.base is None and v.botao_medir.isChecked()
-    qtbot.keyClick(v.canvas, Qt.Key.Key_Escape)
-    assert not v.botao_medir.isChecked() and v.comando is None
+    assert v.base is None and not v.botao_medir.isChecked() and v.comando is None
     assert not v.digitar("3")                             # sem comando, o digitado não vira ponto
 
 
@@ -397,7 +395,10 @@ def test_hachura_clara_e_rodape(planta):
 
 def test_modelo_de_vista_controla_a_hachura(qtbot):
     from estructo.vistas import ModeloVista, modelos_iniciais
-    assert ModeloVista("x").hachuras and all(m.hachuras for m in modelos_iniciais())
+    # 23/11/2026 10h26 (Eng. Rodrigo): o modelo Fôrmas nasce sem as hachuras; os outros, com
+    assert ModeloVista("x").hachuras
+    assert {m.nome: m.hachuras for m in modelos_iniciais()} == {"Modelagem": True, "Fôrmas": False,
+                                                                "Verificação": True}
 
 
 def test_ortogonal_f10_e_sistema_local(planta, qtbot):
@@ -528,14 +529,12 @@ def test_corte_rebatido_desenhado_na_planta(qtbot):
     tipo = _pav(ed, "Tipo")
     janela.barra_topo.pavimento.setCurrentIndex(janela.barra_topo.pavimento.findData(tipo.id))
     assert tipo.cortes == []
-    # Esc com um ponto pendente larga o ponto; o segundo Esc sai do comando
+    # 21/11/2026: um único Esc larga o ponto pendente e sai do comando
     planta.botao_corte.setChecked(True)
     assert planta.comando == "corte"
     planta.ponto_escolhido((2.0, -1.0))
     planta.cancelar()
-    assert planta.base is None and planta.comando == "corte"
-    planta.cancelar()
-    assert planta.comando is None and not planta.botao_corte.isChecked()
+    assert planta.base is None and planta.comando is None and not planta.botao_corte.isChecked()
     # Corte e Medir não ficam ligados juntos
     planta.botao_corte.setChecked(True)
     planta.botao_medir.setChecked(True)

@@ -9,7 +9,8 @@ from estructo.aplicacoes import alavanca as av
 
 
 def _dados(**kw):
-    base = dict(nome="VA1", f=0.05, p1=av.Pilar("P1", 0.20, 0.40), p2=av.Pilar("P2", 0.30, 0.30), z=4.0, B1=1.40,
+    base = dict(compativel_sapatacalc=True,  # D-383: regras do SapataCalc (os oráculos abaixo)
+                nome="VA1", f=0.05, p1=av.Pilar("P1", 0.20, 0.40), p2=av.Pilar("P2", 0.30, 0.30), z=4.0, B1=1.40,
                 A1=2.60, h1=0.60, h0=0.25, bw=0.30, hv=0.80, cobrimento=0.05, aco="50A", fck=25.0, phi_l=16.0,
                 n_topo=4, n_fundo=2, pele=av.ArranjoBarras(10.0, 2), costura=2.0e-4, phi_costura=10.0, phi_t=8.0,
                 estribos_sapata=av.EstribosTrecho(0.10, 2), estribos_vao=av.EstribosTrecho(0.20, 4),
@@ -101,3 +102,34 @@ def test_dados_invalidos():
 def test_avisos_de_arranjo_incompleto():
     _, avisos = av.detalhar(_dados(n_topo=0, n_fundo=0, principal=None))
     assert any("sem barras do topo" in a for a in avisos) and any("sem a principal" in a for a in avisos)
+
+
+def test_modo_sapatacalc_vai_e_volta_no_arquivo():
+    """D-383: o modo SapataCalc fica nos dados (no arquivo só quando ligado); sem ele, as regras adotadas."""
+    d = _dados()
+    assert d.compativel_sapatacalc and av.de_dict(av.para_dict(d)).compativel_sapatacalc
+    from dataclasses import replace
+    novo = replace(d, compativel_sapatacalc=False)
+    assert "compativel_sapatacalc" not in av.para_dict(novo)
+    assert not av.de_dict(av.para_dict(novo)).compativel_sapatacalc
+
+
+def test_regras_adotadas_da_d383():
+    """D-383, o caso acima sem o modo SapataCalc e sem a sapata do P2 (c = 5, ø_l 16, ø_t 8, principal ø12,5 e
+    distribuição ø8, xend = 430 cm, hv = 80):
+    - apoio na malha da sapata de divisa: 1,25 + 0,8 = 2,05 cm;
+    - topo: perna ⌊80 − 10 − 1,6 − 2,05⌋ = ⌊66,35⌋ = 66, reta 420 → C = 552;
+    - fundo, pele e costura de x = 5 + 1,6 + max(2; 1,6; 2,28) = 8,88: reta ⌊430 − 17,76⌋ = 412; fundo com ganchos 19
+      (8ø + D/2 + ø = 12,8 + 4 + 1,6 = 18,4 → 19 ≤ 66) → C = 450;
+    - estribo: altura ⌊80 − 10 − 2,05⌋ = 67; o 1º fora da dobra do topo (D-550, opção A do Eng. Rodrigo em 23/11/2026;
+      antes 5 + 0,4 + 1,6 = 7,0): perna em 5 + 0,8 = 5,8, raio no eixo (8 + 1,6)/2 = 4,8 (pino 5ø, Tabela 9.2), fim
+      do arco 10,6, mais o raio envolvente do estribo 1,15 × 0,4 = 0,46 → 11,06, arredondado a 0,5 cm → 11,5;
+    - principal: pernas ⌊25 − 10⌋ = 15 (sem mudança)."""
+    from dataclasses import replace
+    pos, avisos = av.detalhar(replace(_dados(), compativel_sapatacalc=False))
+    pt = _por_tipo(pos)
+    assert pt["topo"].segmentos == [66, 420, 66] and pt["topo"].comprimento == 552
+    assert pt["fundo"].segmentos == [19, 412, 19] and pt["pele"].segmentos == [412]
+    assert pt["estribo"].segmentos[1] == 67 and pt["estribo"].coordenadas[0] == pytest.approx(11.5)
+    assert pt["principal"].segmentos[0] == 15
+    assert any("D-383" in a for a in avisos)

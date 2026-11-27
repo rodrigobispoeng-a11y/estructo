@@ -88,7 +88,7 @@ def cobrimento_do_bloco(edificio, bloco) -> float:
     if usuario is not None:
         return float(usuario) / 1000.0
     from estructo.normas.durabilidade_6118 import cobrimento_nominal
-    c = cobrimento_nominal(edificio.caa, ELEMENTO_COBRIMENTO, edificio.norma,
+    c = cobrimento_nominal(edificio.caa_projeto, ELEMENTO_COBRIMENTO, edificio.norma,
                            controle_rigoroso=edificio.controle_rigoroso)
     return c.valor / 1000.0
 
@@ -161,6 +161,12 @@ def validar_bloco(bloco, base: str, edificio=None, pavimento=None) -> list:
                 p.append(Problema(ERRO, f"{be}.{campo}", f"{rotulo}: {campo.replace('_', ' ')} deve ser positivo."))
         if not (_finito(e.rigidez_transversal) and e.rigidez_transversal >= 0):
             p.append(Problema(ERRO, f"{be}.rigidez_transversal", f"{rotulo}: rigidez transversal deve ser ≥ 0."))
+        kr, ka = getattr(e, "rigidez_rotacao", 0.0), getattr(e, "rigidez_acoplada", 0.0)   # Q.3b2
+        if not (_finito(kr) and kr >= 0 and _finito(ka)):
+            p.append(Problema(ERRO, f"{be}.rigidez_rotacao", f"{rotulo}: rigidez à rotação deve ser ≥ 0."))
+        elif e.rigidez_transversal * kr < ka * ka - 1e-9 * max(1.0, ka * ka):
+            p.append(Problema(ERRO, f"{be}.rigidez_acoplada", f"{rotulo}: rigidez da cabeça não é positiva "
+                                                               "(kt·k_rot < k_acop²)."))
         if contorno_ok:
             onde = pg.ponto_no_poligono((e.x, e.y), contorno)
             if onde != pg.DENTRO:
@@ -194,3 +200,210 @@ def validar_bloco(bloco, base: str, edificio=None, pavimento=None) -> list:
             if any(pg.ponto_no_poligono(q, contorno) == pg.FORA for q in secao):
                 p.append(Problema(AVISO, f"{base}.pilares", f"{nome}: a seção do pilar {pilar.nome} sai do bloco."))
     return p
+
+
+# ------------------------------------------------------------------------------------------------- Q.2b2 lançamento
+ALTURA_MINIMA = 0.40          # m, hipótese D-245 (menor altura que o lançamento propõe)
+PASSO_ALTURA = 0.05           # m, a altura proposta sobe de 5 em 5 cm
+
+
+def centro_dos_pilares(secoes) -> tuple[float, float]:
+    """Centroide da reunião das seções dos pilares (média das áreas), hipótese D-245: sem cargas no modelo, o
+    estaqueamento fica sob o centro geométrico dos pilares; com o processamento, o centro das cargas permanentes
+    (Q.4d)."""
+    areas = [abs(pg.area(s)) for s in secoes]
+    cs = [pg.centroide(s) for s in secoes]
+    a = sum(areas)
+    return (sum(c[0] * w for c, w in zip(cs, areas)) / a, sum(c[1] * w for c, w in zip(cs, areas)) / a)
+
+
+def angulo_dos_pilares(pilares, secoes) -> float:
+    """Eixo x do bloco (rad): um pilar → o do pilar; vários → a direção entre os dois centroides mais afastados,
+    levada a (−90°, 90°] (D-245)."""
+    if len(pilares) == 1:
+        return float(pilares[0].angulo)
+    cs = [pg.centroide(s) for s in secoes]
+    a, b = max(((p, q) for i, p in enumerate(cs) for q in cs[i + 1:]), key=lambda pq: math.dist(*pq))
+    ang = math.atan2(b[1] - a[1], b[0] - a[0])
+    if ang <= -math.pi / 2 + 1e-12:
+        ang += math.pi
+    elif ang > math.pi / 2 + 1e-12:
+        ang -= math.pi
+    return ang
+
+
+def altura_rigida(estacas, secoes_locais, contorno=None) -> float:
+    """Menor altura que deixa o bloco rígido pela hipótese conservadora da D-211 (em aberto; 22.7.1 remete à 22.6.1),
+    o maior dos dois critérios: por estaca, h ≥ 2·c/3, com c a distância do eixo da estaca à face mais próxima dos
+    pilares (estaca dentro da seção: c = 0); e por direção x e y do bloco, h ≥ (a − ap)/3, com a a dimensão do
+    contorno e ap a menor dimensão dos pilares nessa direção (a menor dá o maior valor). Arredondada para cima de 5 em
+    5 cm, no mínimo 0,40 m (D-245)."""
+    c = 0.0
+    for e in estacas:
+        dist = []
+        for s in secoes_locais:
+            if pg.ponto_no_poligono((e.x, e.y), s) != pg.FORA:
+                dist.append(0.0)
+            else:
+                dist.append(min(pg.distancia_ponto_segmento((e.x, e.y), a, b) for a, b in zip(s, s[1:] + s[:1])))
+        c = max(c, min(dist))
+    h = 2.0 * c / 3.0
+    if contorno:
+        for k in (0, 1):
+            a = max(q[k] for q in contorno) - min(q[k] for q in contorno)
+            ap = min(max(q[k] for q in s) - min(q[k] for q in s) for s in secoes_locais)
+            h = max(h, (a - ap) / 3.0)
+    return max(ALTURA_MINIMA, math.ceil(h / PASSO_ALTURA - 1e-9) * PASSO_ALTURA)
+
+def altura_bielas(estacas, secoes_locais, d_linha: float, beta: float = 0.85, tg: float = 0.57) -> float:
+    """D-247 (opção A3 do `docs/blocos/ESTUDO-D-247.md`, padrões provisórios até a rodada de testes): menor altura em
+    que toda biela de um nó do pilar até uma estaca fica com tg θ ≥ `tg` (NBR 6118:2023, 22.3.1; o alvo é critério).
+    Com todos os nós ligados a todas as estacas, a parte vertical da treliça é um problema de transporte com origens e
+    destinos positivos, que sempre tem solução só com bielas comprimidas, para qualquer momento.
+
+    Forma fechada, sem resolver a treliça: os nós do pilar são os centroides das sub-regiões da seção
+    (`geometria.dividir_secao`, D-204; na treliça eles andam com a tensão, aqui ficam na geometria), na cota
+    d' + β·d; D_max é a maior distância em planta de um nó a uma estaca; h = d' + tg·D_max/β. Estaca com o eixo dentro
+    da seção do pilar fica de fora: recebe a carga direta (D-247, opção C2). Com vários pilares, cada pilar alcança as
+    estacas mais próximas dele que dos outros (hipótese provisória, opção A4 do estudo). Sem estaca a alcançar: 0."""
+    from estructo.fundacoes.blocos.geometria import dividir_secao
+    cent = [pg.centroide(s) for s in secoes_locais]
+    dmax = 0.0
+    for k, s in enumerate(secoes_locais):
+        nos = [pg.centroide(r) for r in dividir_secao(list(s)) if len(r) >= 3 and abs(pg.area(r)) > 1e-12]
+        for e in estacas:
+            if pg.ponto_no_poligono((e.x, e.y), s) != pg.FORA:
+                continue
+            dist = [math.dist((e.x, e.y), c) for c in cent]
+            if dist[k] > min(dist) + 1e-9:
+                continue
+            dmax = max(dmax, max(math.dist((e.x, e.y), q) for q in nos))
+    return 0.0 if dmax == 0.0 else d_linha + tg * dmax / beta
+
+
+def altura_automatica(estacas, secoes_locais, contorno, d_linha: float, beta: float = 0.85,
+                      tg: float = 0.57) -> float:
+    """Altura proposta no lançamento (D-247, recomendação b): a maior entre a do bloco rígido (`altura_rigida`, D-211)
+    e a das bielas (`altura_bielas`), arredondada para cima de 5 em 5 cm, no mínimo 0,40 m (D-245)."""
+    h = max(altura_rigida(estacas, secoes_locais, contorno), altura_bielas(estacas, secoes_locais, d_linha, beta, tg))
+    return max(ALTURA_MINIMA, math.ceil(h / PASSO_ALTURA - 1e-9) * PASSO_ALTURA)
+
+
+def bloco_sob_pilares(edificio, pavimento_id: str, ids_pilares, arranjo, diametro: float, nome: str = "B1",
+                      altura: float | None = None, fator: float | None = None, folga: float | None = None,
+                      embutimento: float = 0.05, criterios=None, origem=None, angulo: float | None = None):
+    """Q.2b2: bloco do arranjo padrão (`fundacoes.blocos.arranjos`) sob um ou vários pilares que nascem na planta.
+    Origem no centro dos pilares e eixo x pelo `angulo_dos_pilares`; estacas no espaçamento do critério (padrão 3·D,
+    D-242) e contorno a D/2 + folga dos eixos. Se a seção de algum pilar sair desse contorno, o contorno passa a ser o
+    retângulo que envolve o das estacas e as seções afastadas da folga (D-245). Altura: a informada ou a
+    `altura_automatica` (D-211 e ângulo das bielas, D-247). Espaçamento e folga: os informados; senão os de
+    `criterios` (`ParametrosBlocos`, valores efetivos
+    do projeto); senão os padrões do catálogo. As escolhas (arranjo, espaçamento, folga, altura automática) ficam
+    gravadas no bloco para a edição (Q.2b3)."""
+    from estructo.fundacoes.blocos import arranjos as ar
+    from estructo.fundacoes.blocos.contrato import Estaca
+    from estructo.fundacoes.blocos.criterios import parametros
+    from estructo.modelo.elementos import BlocoEstacas
+    if not ids_pilares:
+        raise ValueError("escolha ao menos um pilar")
+    if not _positivo(diametro):
+        raise ValueError("diâmetro da estaca deve ser positivo")
+    por_id = {p.id: p for p in edificio.pilares}
+    pilares = []
+    for ident in ids_pilares:
+        p = por_id.get(ident)
+        if p is None:
+            raise ValueError(f"pilar inexistente ({ident})")
+        if p.nasce_pavimento_id != pavimento_id:
+            raise ValueError(f"o pilar {p.nome} não nasce nesta planta")
+        pilares.append(p)
+    crit = parametros() if criterios is None else criterios
+    fator = crit.espacamento_min_d if fator is None else fator
+    folga = crit.folga_borda if folga is None else folga
+    secoes = [secao_do_pilar(edificio, p, pavimento_id) for p in pilares]
+    # Q.2b3: na edição de um bloco já lançado, a posição e o ângulo dele ficam (o usuário pode tê-lo arrastado ou girado)
+    origem = centro_dos_pilares(secoes) if origem is None else (float(origem[0]), float(origem[1]))
+    angulo = angulo_dos_pilares(pilares, secoes) if angulo is None else float(angulo)
+    bloco = BlocoEstacas(nome=nome, origem=origem, angulo=angulo,
+                         pilares=[p.id for p in pilares], embutimento=embutimento)
+    locais = [[para_local(bloco, q) for q in s] for s in secoes]
+    pts = arranjo.coordenadas(diametro, fator)
+    if arranjo.tipo == ar.LIVRE:                     # Q.9j: posições do usuário, contorno pela D-483
+        erros = ar.problemas_livre(pts, diametro)
+        if erros:
+            raise ValueError(erros[0])
+        contorno = [tuple(q) for q in ar.contorno_livre(pts, diametro, folga, arranjo.contorno)]
+    else:
+        contorno = [tuple(q) for q in ar.contorno(pts, diametro, folga)]
+    if any(pg.ponto_no_poligono(q, contorno) == pg.FORA for s in locais for q in s):
+        xs = [q[0] for q in contorno] + [q[0] + k * folga for sec in locais for q in sec for k in (-1, 1)]
+        ys = [q[1] for q in contorno] + [q[1] + k * folga for sec in locais for q in sec for k in (-1, 1)]
+        contorno = [(min(xs), min(ys)), (max(xs), min(ys)), (max(xs), max(ys)), (min(xs), max(ys))]
+    bloco.contorno = [(float(x), float(y)) for x, y in contorno]
+    bloco.estacas = [Estaca(f"E{i}", float(x), float(y), float(diametro)) for i, (x, y) in enumerate(pts, 1)]
+    if altura is not None:
+        bloco.altura = float(altura)
+    else:
+        # D-247 (b): maior entre o bloco rígido (D-211) e o ângulo das bielas; d' pelo critério da bitola (D-202)
+        d_linha = max(cobrimento_do_bloco(edificio, bloco), embutimento) + crit.phi_d_linha / 2000.0
+        # o alvo nunca fica abaixo do tg θ mínimo da treliça, senão a altura não garante as bielas na faixa
+        bloco.altura = altura_automatica(bloco.estacas, locais, bloco.contorno, d_linha, crit.beta,
+                                         max(crit.tg_altura, crit.tg_min))
+    bloco.arranjo, bloco.espacamento_d, bloco.folga_borda = arranjo.nome, float(fator), float(folga)
+    bloco.forma_contorno = arranjo.contorno if arranjo.tipo == ar.LIVRE else ""
+    bloco.altura_automatica = altura is None
+    if bloco.altura <= embutimento:
+        raise ValueError("altura do bloco deve passar do embutimento das estacas")
+    return bloco
+
+
+def _distancia_ao_segmento(p, a, b) -> float:
+    ax, ay = a
+    dx, dy = b[0] - ax, b[1] - ay
+    t = 0.0 if dx * dx + dy * dy == 0 else max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / (dx * dx + dy * dy)))
+    return math.hypot(p[0] - ax - t * dx, p[1] - ay - t * dy)
+
+
+def parametros_do_bloco(bloco) -> dict:
+    """Q.2b3: as escolhas da janela de lançamento que reproduzem um bloco lançado (para editá-lo): as guardadas no
+    lançamento; num bloco sem elas (arquivo antigo), inferidas: número de estacas,
+    arranjo do catálogo cujas posições coincidem com as do bloco (senão o primeiro do número), diâmetro, espaçamento em
+    diâmetros (menor distância entre eixos / D) e folga de borda (menor distância de um eixo ao contorno − D/2, que só
+    vale com o contorno do arranjo, sem o alargamento da D-245). Altura do bloco antigo: a dele (informada)."""
+    from estructo.fundacoes.blocos import arranjos as ar
+    n = len(bloco.estacas)
+    if bloco.arranjo == ar.NOME_LIVRE and bloco.folga_borda is not None and bloco.estacas:
+        # Q.9j: o bloco livre volta com as posições dele
+        return {"n": ar.NOME_LIVRE, "arranjo": ar.NOME_LIVRE, "diametro": float(bloco.estacas[0].diametro),
+                "espacamento": float(bloco.espacamento_d if bloco.espacamento_d is not None else ar.ESPACAMENTO_MIN_D),
+                "folga": float(bloco.folga_borda), "estacas": [(float(e.x), float(e.y)) for e in bloco.estacas],
+                "contorno": bloco.forma_contorno or ar.CONTORNO_POLIGONAL,
+                "altura": None if bloco.altura_automatica else float(bloco.altura)}
+    if bloco.arranjo and bloco.espacamento_d is not None and bloco.folga_borda is not None and bloco.estacas:
+        # as escolhas guardadas no lançamento (a inferência abaixo erra a folga quando o contorno foi alargado pelas
+        # seções dos pilares, D-245)
+        return {"n": n, "arranjo": bloco.arranjo, "diametro": float(bloco.estacas[0].diametro),
+                "espacamento": float(bloco.espacamento_d), "folga": float(bloco.folga_borda),
+                "altura": None if bloco.altura_automatica else float(bloco.altura)}
+    if not bloco.estacas:
+        raise ValueError(f"{bloco.nome}: bloco sem estacas")
+    d = float(bloco.estacas[0].diametro)
+    pts = [(float(k.x), float(k.y)) for k in bloco.estacas]
+    menor = min((math.dist(a, b) for i, a in enumerate(pts) for b in pts[i + 1:]), default=None)
+    fator = menor / d if menor else ar.ESPACAMENTO_MIN_D
+    ctn = list(bloco.contorno)
+    folga = min(_distancia_ao_segmento(q, ctn[i], ctn[(i + 1) % len(ctn)]) for q in pts for i in range(len(ctn))) - d / 2
+    alvo = sorted((round(x, 6), round(y, 6)) for x, y in pts)
+    nome = next((a.nome for a in ar.CATALOGO.get(n, ())
+                 if sorted((round(x, 6), round(y, 6)) for x, y in a.coordenadas(d, fator)) == alvo), None)
+    if nome is None:
+        # Q.9j: posições fora do catálogo (estaca inserida, bloco importado) editam como bloco livre, sem perdê-las;
+        # contorno retangular se o do bloco for o retângulo das estacas, senão o poligonal
+        retangulo = len(ctn) == 4 and {(round(x, 6), round(y, 6)) for x, y in ctn} == {
+            (round(x, 6), round(y, 6)) for x, y in ar.contorno_livre(pts, d, max(folga, 0.0), ar.CONTORNO_RETANGULAR)}
+        return {"n": ar.NOME_LIVRE, "arranjo": ar.NOME_LIVRE, "diametro": d, "espacamento": round(fator, 4),
+                "folga": round(max(folga, 0.0), 4), "estacas": pts,
+                "contorno": ar.CONTORNO_RETANGULAR if retangulo else ar.CONTORNO_POLIGONAL,
+                "altura": float(bloco.altura)}
+    return {"n": n, "arranjo": nome, "diametro": d, "espacamento": round(fator, 4), "folga": round(max(folga, 0.0), 4),
+            "altura": float(bloco.altura)}

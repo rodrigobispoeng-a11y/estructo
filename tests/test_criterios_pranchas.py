@@ -22,11 +22,40 @@ PEDIDOS = {"formato", "largura_selo", "altura_selo", "margem_esquerda", "margem_
            "espacamento_vertical", "caderno", "formato_caderno", "permitir_reducao_escala", "ordenacao",
            "tipo_relacao", "numero_inicial", "indicar_comprimento_total", "relacao_por_elemento",
            "relacao_por_prancha", "apresentacao_resumo", "acrescimo_peso", "so_resumo", "comprimento_unitario",
-           "representar_curvatura", "acrescimo_peso_protensao", "largura_campo_pecas"}
+           "representar_curvatura", "acrescimo_peso_protensao", "largura_campo_pecas",
+           # carimbo por campos (P.7b, D-263)
+           "altura_texto_carimbo", "altura_titulo_carimbo", "disciplina_codigo", "modelo_codigo",
+           # áreas reservadas da folha (pedido de 14/11/2026)
+           "reservar_notas", "largura_notas", "reservar_corte", "largura_corte", "altura_corte",
+           "reservar_detalhes_tipicos", "altura_detalhes_tipicos", "tabela_aco_no_canto_armaduras",
+           "reservar_corte_armaduras", "altura_detalhes_tipicos_armaduras", "notas_dos_detalhes", "camada_ferro", "afastamento_moldura",
+           "cor_ferro", "cor_hachura_pilar",
+           # pedido de 15/11/2026: distribuição em linhas e notas só num trecho acima do carimbo nas armaduras
+           "altura_notas_armaduras", "distribuir_em_linhas",
+           "camada_estribos_gabarito", "cor_estribos_gabarito", "cor_estribos_gabarito_pdf", "linha_estribos_gabarito",
+           # pedido de 15/11/2026 01h36: hachura do pilar mais clara (PDF e tela), por baixo do contorno
+           "cor_hachura_pilar_pdf",
+           # pedido de 15/11/2026 01h38: camadas e cores do DXF no padrão do escritório (referência 004)
+           "camadas_do_escritorio", "camada_textos", "cor_textos", "camada_arranques", "cor_arranques",
+           "camada_barras_cortadas", "cor_barras_cortadas", "camada_indicacao", "cor_indicacao",
+           "camada_hachura_pilar", "camada_titulos", "cor_titulos",
+           # P.7m5: carimbo do escritório (referências 004 e 006)
+           "modelo_carimbo", "escritorio_nome", "escritorio_endereco", "escritorio_contato", "desenhista",
+           "observacoes_armacao", "camada_faixa", "cor_faixa", "cor_faixa_pdf",
+           # P.7p: emissão (nuvem de revisão e pasta por emissão)
+           "nuvem_revisao", "camada_nuvem", "cor_nuvem", "pasta_por_emissao",
+           # pedido de 22/11/2026 10h44 Cuiabá: blocos de EPS da treliçada em cinza claro (BLOCOEPS, cor 9)
+           "camada_enchimentos", "cor_enchimentos", "cor_enchimentos_pdf",
+           # pedido de 25/11/2026: tarja «Projeto não liberado para execução» até a fase «Liberado para obra»
+           "tarja_nao_liberado", "camada_nao_liberado"}
+# pedido de 25/11/2026: nomenclatura das folhas, numa janela própria (Documentação › Folhas)
+NOMENCLATURA = {"nomes_folhas", "formatos_folhas"}
+# G.10 (26/11/2026): o estilo das perspectivas, também numa janela própria (Documentação › Folhas)
+PERSPECTIVAS = {"estilo_perspectiva"}
 
 
 def test_todos_os_itens_do_doc05():
-    assert {f.name for f in fields(CriteriosPranchas)} == PEDIDOS
+    assert {f.name for f in fields(CriteriosPranchas)} == PEDIDOS | NOMENCLATURA | PERSPECTIVAS
     assert {c for _, chaves in GRUPOS for c in chaves} == PEDIDOS      # cada um tem campo na janela
     assert ORDENACOES == ("Manter a sequência numérica", "Otimizar a área útil")
 

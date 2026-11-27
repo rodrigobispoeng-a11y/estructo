@@ -11,7 +11,8 @@ As de edição (Mover, Copiar, Rodar, Espelhar, Escalar) agem sobre a seleção 
 - Mover e Copiar: ponto base e destino;
 - Rodar: centro e um ponto na direção nova (o ângulo é o de +x até ele, anti-horário);
 - Espelhar: dois pontos do eixo (cópia espelhada; o original fica);
-- Escalar: centro, ponto de referência e ponto novo (fator = |novo − centro| / |referência − centro|).
+- Escalar: centro, ponto de referência e ponto novo (fator = |novo − centro| / |referência − centro|);
+- Estender: dois cantos da janela, ponto base e destino (os vértices da seleção dentro da janela andam).
 """
 from __future__ import annotations
 
@@ -141,6 +142,170 @@ class _Retangulo(Ferramenta):
             self.pontos.pop()
             raise cd.ComandoRecusado("o retângulo precisa de largura e altura")
         return self._criar(doc, self._novo(Primitiva("Polilinha", self._cantos(a, b), fechada=True)))
+
+
+class _Hachura(_Retangulo):
+    """Hachura como o retângulo (pedido do Eng. Rodrigo, 22/11/2026): primeiro canto e canto oposto, com os snaps do
+    desenho (vértices, faces e linhas); padrão `padrao` (os de `elementos.PADROES_HACHURA`, «Diagonal» por padrão)."""
+    nome = "Hachura"
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, padrao: str = "Diagonal", **_outras) -> None:
+        from estructo.modelo.elementos import PADROES_HACHURA
+        super().__init__(nivel)
+        if padrao not in PADROES_HACHURA:
+            raise cd.ComandoRecusado(f"padrão de hachura desconhecido ({padrao})")
+        self.padrao = padrao
+
+    def _depois_do_clique(self, doc, selecionados):
+        from estructo.modelo.elementos import DesenhoPlanta
+        if len(self.pontos) < 2:
+            return None
+        a, b = self.pontos
+        if abs(b[0] - a[0]) <= TOLERANCIA or abs(b[1] - a[1]) <= TOLERANCIA:
+            self.pontos.pop()
+            raise cd.ComandoRecusado("a hachura precisa de largura e altura")
+        x0, x1, y0, y1 = min(a[0], b[0]), max(a[0], b[0]), min(a[1], b[1]), max(a[1], b[1])
+        cantos = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]               # anti-horário
+        return self._criar(doc, self._novo(anotacao=DesenhoPlanta(tipo="Hachura", pontos=cantos,
+                                                                  padrao_hachura=self.padrao)))
+
+
+class _FuroNaViga(_Retangulo):
+    """Furo na elevação da viga (pedido do Eng. Rodrigo, 22/11/2026): dois cantos, como o retângulo. Não desenha nada
+    no documento: entrega o retângulo a `ao_concluir(a, b)`, e quem abriu o editor cria o furo na viga (comando do
+    modelo) e refaz o detalhe pelo cálculo."""
+    nome = "Furo na viga"
+    pedidos = ("Primeiro canto do furo", "Canto oposto")
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_concluir=None, **_outras) -> None:
+        super().__init__(nivel)
+        self.ao_concluir = ao_concluir
+        self.retangulo = None
+
+    def _depois_do_clique(self, doc, selecionados):
+        if len(self.pontos) < 2:
+            return None
+        a, b = self.pontos
+        if abs(b[0] - a[0]) <= TOLERANCIA or abs(b[1] - a[1]) <= TOLERANCIA:
+            self.pontos.pop()
+            raise cd.ComandoRecusado("o furo precisa de largura e altura")
+        self.retangulo = (a, b)
+        self.terminou = True
+        if self.ao_concluir is not None:
+            self.ao_concluir(a, b)
+        return None
+
+
+class _VerificarFuro(Ferramenta):
+    """«Verificar furo» (pedido do Eng. Rodrigo, 23/11/2026): um clique sobre o furo na elevação; `ao_concluir(ponto)`
+    mostra se a seção remanescente resiste aos esforços. Não muda o documento."""
+    nome = "Verificar furo"
+    pedidos = ("Clique no furo",)
+    recusa = "Clique dentro de um furo da viga"
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_concluir=None, **_outras) -> None:
+        super().__init__(nivel)
+        self.ao_concluir = ao_concluir
+
+    def _depois_do_clique(self, doc, selecionados):
+        p = self.pontos.pop()
+        r = self.ao_concluir(p) if self.ao_concluir is not None else None
+        if r is None:
+            raise cd.ComandoRecusado(self.recusa)
+        self.terminou = bool(r)
+        return None
+
+
+class _EditarFuro(_VerificarFuro):
+    """«Editar furo» (pedido do Eng. Rodrigo, 23/11/2026): um clique sobre o furo; geometria, posição, formato e
+    distância à face numa janela, e o detalhe se refaz pelo cálculo."""
+    nome = "Editar furo"
+
+
+class _AdicionarCorte(_VerificarFuro):
+    """«Adicionar corte» (pedido do Eng. Rodrigo, 23/11/2026): um clique na posição ao longo da viga; o nome sugerido é a
+    letra seguinte (Enter confirma) ou o que o engenheiro escrever. O corte entra ao lado dos existentes."""
+    nome = "Adicionar corte"
+    pedidos = ("Posição do corte ao longo da viga",)
+    recusa = "Clique sobre a viga, entre as pontas dela"
+
+
+class _ArmaduraLateral(Ferramenta):
+    """«Armadura lateral» (pedido do Eng. Rodrigo, 23/11/2026): ponto inicial e final ao longo da viga;
+    `ao_concluir((x0, x1))` pede bitola, espaçamentos e dobras e grava na viga; None recusa o ponto."""
+    nome = "Armadura lateral"
+    pedidos = ("Ponto inicial da armadura lateral", "Ponto final da armadura lateral")
+    recusa = "Clique sobre a viga, entre as pontas dela"
+    recusa_repetido = True
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_concluir=None, **_outras) -> None:
+        super().__init__(nivel)
+        self.ao_concluir = ao_concluir
+
+    def previa(self, cursor):
+        if not self.pontos:
+            return []
+        (x0, y0), (x1, _y1) = self.pontos[0], _ponto(cursor)
+        return [Primitiva("Linha", [(x0, y0), (x1, y0)])]
+
+    def _depois_do_clique(self, doc, selecionados):
+        if len(self.pontos) < 2:
+            return None
+        r = self.ao_concluir(tuple(sorted((self.pontos[0][0], self.pontos[1][0])))) if self.ao_concluir else None
+        if r is None:
+            self.pontos.pop()
+            raise cd.ComandoRecusado(self.recusa)
+        self.terminou = bool(r)
+        return None
+
+
+class _FaixaEstribos(Ferramenta):
+    """«Adicionar faixa de estribos» (pedido do Eng. Rodrigo, 23/11/2026): dois pontos ao longo da viga, e a faixa
+    existente se segmenta, com uma faixa própria entre eles; um ponto e Enter, e a faixa se divide ali (a nova fica à
+    direita). `ao_concluir((x0, x1))` ou `ao_concluir((x,))` grava na viga; None recusa o ponto."""
+    nome = "Faixa de estribos"
+    pedidos = ("Primeiro ponto da faixa", "Segundo ponto da faixa (Enter: dividir no primeiro)")
+    recusa = "Clique sobre a viga, entre as pontas dela"
+    recusa_repetido = True
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_concluir=None, **_outras) -> None:
+        super().__init__(nivel)
+        self.ao_concluir = ao_concluir
+
+    def previa(self, cursor):
+        if not self.pontos:
+            return []
+        (x0, y0), (x1, _y1) = self.pontos[0], _ponto(cursor)
+        return [Primitiva("Linha", [(x0, y0), (x1, y0)])]
+
+    def _enviar(self, xs):
+        r = self.ao_concluir(tuple(sorted(xs))) if self.ao_concluir is not None else None
+        if r is None:
+            self.pontos.pop()
+            raise cd.ComandoRecusado(self.recusa)
+        self.terminou = bool(r)
+
+    def _depois_do_clique(self, doc, selecionados):
+        if len(self.pontos) < 2:
+            return None
+        self._enviar((self.pontos[0][0], self.pontos[1][0]))
+        return None
+
+    def concluir(self, doc):
+        if len(self.pontos) == 1:
+            self._enviar((self.pontos[0][0],))
+            if not self.terminou:
+                return None
+        self.terminou = True
+        return None
+
+
+class _EditarFaixa(_VerificarFuro):
+    """«Editar faixa de estribos» (pedido do Eng. Rodrigo, 23/11/2026): um clique na faixa; bitola e espaçamento numa
+    janela, e o detalhe se refaz pelo cálculo com a edição gravada na viga."""
+    nome = "Editar faixa de estribos"
+    pedidos = ("Clique na faixa de estribos",)
+    recusa = "Clique sobre a viga, numa faixa de estribos"
 
 
 class _Circulo(Ferramenta):
@@ -290,7 +455,103 @@ class _Escalar(_Edicao):
         return cd.escalar(doc, ids, centro, math.dist(centro, novo) / r)
 
 
-FERRAMENTAS = {c.nome: c for c in (_Linha, _Polilinha, _Retangulo, _Circulo, _Arco, _Texto, _Mover, _Copiar, _Rodar,
+class _Estender(_Edicao):
+    """Estender (stretch, como o modelador; editor de armaduras, 24/11/2026): na seleção, os vértices dentro da janela
+    de dois cantos andam do ponto base ao destino (`comandos_documento.estender`)."""
+    nome = "Estender"
+    pedidos = ("Primeiro canto da janela", "Segundo canto da janela", "Ponto base", "Ponto de destino")
+    n_pontos = 4
+
+    def previa(self, cursor):
+        c = _ponto(cursor)
+        if len(self.pontos) == 1:
+            (x0, y0), (x1, y1) = self.pontos[0], c
+            return [Primitiva("Polilinha", [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], fechada=True)]
+        if len(self.pontos) == 3:
+            return [Primitiva("Linha", [self.pontos[2], c])]
+        return []
+
+    def _planejar(self, doc, ids, a, b, base, destino):
+        if abs(a[0] - b[0]) <= TOLERANCIA or abs(a[1] - b[1]) <= TOLERANCIA:
+            raise cd.ComandoRecusado("a janela precisa de largura e altura")
+        return cd.estender(doc, ids, (*a, *b), destino[0] - base[0], destino[1] - base[1])
+
+
+class _DetalheTipico(Ferramenta):
+    """O detalhe típico escolhido na biblioteca, inserido no ponto clicado (editor de armaduras, 24/11/2026)."""
+    nome = "Detalhe típico"
+    pedidos = ("Ponto de inserção (canto de baixo à esquerda do detalhe)",)
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, detalhe=None) -> None:
+        super().__init__(nivel)
+        if detalhe is None:
+            raise cd.ComandoRecusado("Escolha o detalhe típico na biblioteca")
+        self.detalhe = detalhe
+
+    def previa(self, cursor):
+        return []
+
+    def _depois_do_clique(self, doc, selecionados):
+        from estructo.desenho import editor_modificar as em
+        try:
+            dif = em.inserir_detalhe(doc, self.detalhe, self.pontos[-1], self.nivel)
+        except cd.ComandoRecusado:
+            self.pontos.pop()
+            raise
+        self.terminou = True
+        return dif
+
+
+class _CotarPonta(Ferramenta):
+    """«Cotar ponta do ferro» do ferro de laje (D-516, como o TQS: escolher o ferro perto da ponta e o ponto de
+    referência); a cota é ligada ao ferro (`comandos_documento.cotar_ponta`)."""
+    nome = "Cotar ponta do ferro"
+    pedidos = ("Clique o ferro perto da ponta", "Ponto de referência (face do apoio)")
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO) -> None:
+        super().__init__(nivel)
+        self.ferro_id = ""
+
+    def _depois_do_clique(self, doc, selecionados):
+        if len(self.pontos) == 1:
+            o = _ferro_mais_proximo(doc, self.pontos[0])
+            if o is None:
+                self.pontos.pop()
+                raise cd.ComandoRecusado("Clique um ferro perto da ponta")
+            self.ferro_id = o.id
+            return None
+        try:
+            dif = cd.cotar_ponta(doc, self.ferro_id, self.pontos[0], self.pontos[1])
+        except cd.ComandoRecusado:
+            self.pontos.pop()
+            raise
+        self.terminou = True
+        return dif
+
+
+def _ferro_mais_proximo(doc, ponto, tolerancia: float | None = None):
+    """O ferro editável cujo eixo passa mais perto do ponto (até 1 cm de papel por padrão)."""
+    livres = {n.numero for n in doc.niveis if n.visivel and not n.travado}
+    tol = tolerancia if tolerancia is not None else 0.01 * float(doc.escala)
+    melhor, d_min = None, tol
+    for o in doc.objetos:
+        if o.ferro is None or o.nivel not in livres:
+            continue
+        for a, b in zip(o.ferro.pontos, o.ferro.pontos[1:]):
+            d = _dist_seg(ponto, a, b)
+            if d <= d_min:
+                melhor, d_min = o, d
+    return melhor
+
+
+def _dist_seg(p, a, b) -> float:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    L2 = dx * dx + dy * dy
+    t = 0.0 if L2 <= 0 else max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2))
+    return math.dist(p, (a[0] + t * dx, a[1] + t * dy))
+
+
+FERRAMENTAS = {c.nome: c for c in (_Estender, _DetalheTipico, _CotarPonta, _Linha, _Polilinha, _Retangulo, _Hachura, _FuroNaViga, _VerificarFuro, _EditarFuro, _AdicionarCorte, _FaixaEstribos, _EditarFaixa, _ArmaduraLateral, _Circulo, _Arco, _Texto, _Mover, _Copiar, _Rodar,
                                      _Espelhar, _Escalar)}
 
 
@@ -301,3 +562,6 @@ def nova(nome: str, **opcoes) -> Ferramenta:
 
 # P.3d3: as ferramentas do ferro entram no mesmo registro (nomes estáveis); o módulo se registra ao carregar
 import estructo.desenho.ferramentas_ferro  # noqa: E402,F401
+import estructo.desenho.ferramentas_protensao  # noqa: E402,F401  (aba «Protensão», W.7)
+# anotações do modelador no editor de armaduras (pedido do Eng. Rodrigo, 23/11/2026)
+import estructo.desenho.ferramentas_anotacao  # noqa: E402,F401

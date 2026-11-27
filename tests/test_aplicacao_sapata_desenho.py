@@ -17,7 +17,8 @@ PILAR = ("P1", [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)])
 
 
 def _dados(**kw):
-    base = dict(nome="S1", B=2.0, L=3.0, h=0.60, cobrimento=0.05, aco="50A", pilares=[PILAR],
+    base = dict(compativel_sapatacalc=True,  # D-382: regras do SapataCalc
+                nome="S1", B=2.0, L=3.0, h=0.60, cobrimento=0.05, aco="50A", pilares=[PILAR],
                 malhas={"inferior_x": sp.Malha(12.5, 23, (3.00 - 0.10 - 0.0125) / 22),
                         "inferior_y": sp.Malha(12.5, 15, (2.00 - 0.10 - 0.0125) / 14)})
     base.update(kw)
@@ -310,7 +311,8 @@ def test_faixas_no_desenho():
 def test_malha_da_plataforma_no_desenho():
     # P.6a4c: a barra do topo plano vai de centro − reta/2 a centro + reta/2: 0,10 ± 0,35 → −0,25 a 0,45 (m)
     p1 = ("P1", [(-0.2, -1.4), (0.2, -1.4), (0.2, -1.0), (-0.2, -1.0)])
-    d = sp.SapataDados(nome="S1", B=2.0, L=4.0, h=0.6, h0=0.25, folga=0.1, cobrimento=0.05, aco="50A", pilares=[p1],
+    d = sp.SapataDados(compativel_sapatacalc=True,  # D-382: regras do SapataCalc
+                          nome="S1", B=2.0, L=4.0, h=0.6, h0=0.25, folga=0.1, cobrimento=0.05, aco="50A", pilares=[p1],
                        malhas={"inferior_x": sp.Malha(12.5, 30, 0.13),
                                "superior_x": sp.Malha(10.0, 20, 0.15, trecho=(-1.40, 1.60), vao=(-0.30, 0.50))})
     doc = sd.documento(sp.detalhar(d))
@@ -353,7 +355,8 @@ def _ref_s1():
     """S1 do DXF de referência (armadura-S1.dxf, SapataCalc): 200 × 300, trapezoidal h 90 / h0 50, plataforma 45 × 45
     (pilar 40 × 40, folga 2,5), c = 4, fck 30, ø12,5: N1 31 C/9,5 [42, 192, 42] C = 276; N2 19 C/10,5 [41, 292, 41]
     C = 374; resumo 157 m, 151 kgf."""
-    return sp.SapataDados(nome="S1", B=2.0, L=3.0, h=0.9, h0=0.5, folga=0.025, cobrimento=0.04, aco="50A", fck=30.0,
+    return sp.SapataDados(compativel_sapatacalc=True,  # D-382: regras do SapataCalc
+                          nome="S1", B=2.0, L=3.0, h=0.9, h0=0.5, folga=0.025, cobrimento=0.04, aco="50A", fck=30.0,
                           pilares=[PILAR], malhas={"inferior_x": sp.Malha(12.5, 31, (3.0 - 0.08 - 0.0125) / 30),
                                                    "inferior_y": sp.Malha(12.5, 19, (2.0 - 0.08 - 0.0125) / 18)})
 
@@ -372,31 +375,32 @@ def test_formato_da_familia_como_o_dxf_de_referencia():
     # texto da faixa do lado de fora (à direita da linha vertical, como o x = 125 > 120 do DXF)
     (tf,) = [t for t in rep.textos if t.texto == "31 N1 C/9,5"]
     assert tf.pontos[0][0] > ini[0]
-    # título: o nome da sapata em 4,8 mm (24 em 1:50); notas com "Aço CA 50"
+    # título: o nome da sapata em 4 mm, o de todo detalhe de armadura (decisão do Eng. Rodrigo, 27/11/2026, no lugar dos
+    # 4,8 mm = 24 em 1:50 do DXF de referência); notas com "Aço CA 50"
     (nome,) = [o.anotacao for o in doc.objetos if o.anotacao is not None and o.anotacao.texto == "S1"
                and o.nivel == sd.N_TITULO]
-    assert nome.altura_texto == pytest.approx(4.8)
+    assert nome.altura_texto == pytest.approx(4.0)
     assert "Aço CA 50; concreto fck = 30 MPa." in _textos(doc)
 
 
 def test_tabelas_no_formato_da_familia():
+    # pedido do Eng. Rodrigo de 14/11/2026: toda tabela segue o modelo do escritório (tabela_aco), bitola com ponto
     doc = sd.documento(sp.detalhar(_ref_s1()))
     tab, res = [o.tabela for o in doc.objetos if o.tabela is not None]
     assert (tab.formato, res.formato) == ("familia", "familia")
     t = rf.desenho_do_objeto(tab, doc, doc.escala)
     textos = [x.texto for x in t.textos]
-    # cabeçalho, linha do elemento e as linhas do DXF de referência
     assert textos[:10] == ["AÇO", "POS", "BIT", "QUANT", "COMPRIMENTO", "UNIT", "TOTAL", "mm", "cm", "cm"]
-    assert textos[10:] == ["S1", "50A", "1", "12,5", "31", "276", "8556", "50A", "2", "12,5", "19", "374", "7106"]
-    # largura 62,4 mm de papel (312,1 em 1:50) e altura 21 mm (105)
+    assert textos[10:] == ["S1", "50A", "1", "12.5", "31", "276", "8556", "50A", "2", "12.5", "19", "374", "7106"]
+    # 110 mm de largura (5,5 m em 1:50); altura 13,12 + 4,38 + 2 × 3,5 = 24,5 mm (1,225 m)
     xs = [p[0] for l in t.linhas for p in l.pontos]
     ys = [p[1] for l in t.linhas for p in l.pontos]
-    assert (max(xs) - min(xs)) == pytest.approx(3.121, abs=1e-3) and (max(ys) - min(ys)) == pytest.approx(1.05)
+    assert (max(xs) - min(xs)) == pytest.approx(5.5) and (max(ys) - min(ys)) == pytest.approx(1.225)
     r = rf.desenho_do_objeto(res, doc, doc.escala)
     assert [x.texto for x in r.textos] == ["RESUMO DE AÇO", "AÇO", "BIT", "COMPR", "PESO", "mm", "m", "kgf", "50A",
-                                           "12,5", "157", "151", "Peso Total", "50A =", "151 kgf"]
+                                           "12.5", "157", "151", "Peso Total        50A =", "151 kgf"]
     ys = [p[1] for l in r.linhas for p in l.pontos]
-    assert max(ys) - min(ys) == pytest.approx(0.88)          # 88 em 1:50 no DXF
+    assert max(ys) - min(ys) == pytest.approx((4.38 + 8.75 + 3.5 + 4.38) * 0.05)
 
 
 def test_formato_da_tabela_validado_e_gravado():
@@ -434,3 +438,27 @@ def test_pilar_cinza_magro_em_linhas_e_ferro_azul_na_impressao():
         assert e.conversao[n].cor == "#0000FF"
     # S8 de referência (12/11/2026): barras cortadas, faixa e textos dos ferros em preto
     assert e.conversao[sd.N_BARRA_CORTE].cor == e.conversao[sd.N_COTA].cor == "#000000"
+
+
+def test_faixa_com_seta_aberta_nas_pontas():
+    # pedido do Eng. Rodrigo (21/11/2026, decidido no detalhe de blocos): seta aberta nas pontas da faixa de blocos e
+    # sapatas, em vez do tique. Oráculo à mão: cada ponta tem 2 ramos de SETA_FAIXA_MM a ±20° da linha da faixa,
+    # apontando para fora; a linha da faixa + 4 ramos = 5 linhas; nenhum tique de 45°.
+    doc = _doc(compativel_sapatacalc=False)
+    assert doc.escala == 25                                    # 1:25 preferencial fora do modo SapataCalc
+    com_faixa = [o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.faixa is not None
+                 and o.ferro.faixa_desenhada]
+    assert com_faixa and all(f.ponta_faixa == "seta" for f in com_faixa)
+    ferro = com_faixa[0]
+    rep = fdz.representacao(ferro, doc.escala, fdz.FORMATO_ESCRITORIO)
+    linhas = [p for p in rep.faixa if p.tipo == "Linha"]
+    assert len(linhas) == 5
+    mm = doc.escala / 1000.0
+    (x0, y0), (x1, y1) = ferro.faixa[0], ferro.faixa[1]
+    ang_faixa = math.atan2(y1 - y0, x1 - x0)
+    ramos = [p for p in linhas if abs(math.dist(*p.pontos) - fdz.SETA_FAIXA_MM * mm) < 1e-9]
+    assert len(ramos) == 4
+    for r in ramos:
+        (a, b) = r.pontos
+        desvio = abs((math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]) - math.degrees(ang_faixa)) + 90) % 180 - 90)
+        assert desvio == pytest.approx(20.0, abs=1e-6)

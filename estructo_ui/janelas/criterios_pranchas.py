@@ -7,19 +7,19 @@ projeto; a distribuição automática que os usa vem no G11A. OK grava numa alte
 from __future__ import annotations
 
 import copy
-from dataclasses import fields
+from dataclasses import fields, replace
 
 from PySide6.QtCore import QLocale
 from PySide6.QtGui import QUndoCommand
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox, QLabel, QSpinBox,
+    QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox, QLabel, QLineEdit, QSpinBox,
     QVBoxLayout, QWidget,
 )
 
 from estructo.modelo import Projeto
 from estructo.modelo.emissao import FORMATOS_FOLHA
 from estructo.modelo.pranchas import (
-    APRESENTACOES_RESUMO, FAIXAS, ORDENACOES, TIPOS_RELACAO, CriteriosPranchas, validar_criterios_pranchas,
+    APRESENTACOES_RESUMO, FAIXAS, LINHAS_ESTRIBOS_GABARITO, MODELOS_CARIMBO, ORDENACOES, TIPOS_RELACAO, CriteriosPranchas, validar_criterios_pranchas,
 )
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
@@ -29,6 +29,7 @@ ROTULOS = {
     "largura_campo_pecas": "Largura do campo \"Peças detalhadas\"",
     "margem_esquerda": "Margem esquerda", "margem_demais": "Demais margens",
     "espacamento_horizontal": "Horizontal", "espacamento_vertical": "Vertical",
+    "afastamento_moldura": "Afastamento mínimo da moldura",
     "caderno": "Emitir em caderno (folha menor)", "formato_caderno": "Formato do caderno",
     "permitir_reducao_escala": "Permitir redução de escala", "ordenacao": "Ordenação dos detalhes",
     "tipo_relacao": "Tipo", "numero_inicial": "Número inicial", "indicar_comprimento_total":
@@ -37,17 +38,74 @@ ROTULOS = {
     "acrescimo_peso": "Acréscimo no peso", "so_resumo": "Só o resumo (sem a relação)",
     "comprimento_unitario": "Comprimento unitário por bitola", "representar_curvatura":
     "Representar a curvatura das armaduras", "acrescimo_peso_protensao": "Acréscimo no peso do aço de protensão",
+    "altura_texto_carimbo": "Altura do texto", "altura_titulo_carimbo": "Altura do título",
+    "disciplina_codigo": "Disciplina no código", "modelo_codigo": "Modelo do código da folha",
+    "reservar_notas": "Reservar a coluna de notas (acima do carimbo)", "largura_notas": "Largura das notas",
+    "reservar_corte": "Reservar o corte esquemático (à esquerda do carimbo)", "largura_corte": "Largura do corte",
+    "altura_corte": "Altura do corte", "reservar_detalhes_tipicos": "Reservar a faixa de detalhes típicos (no pé)",
+    "altura_detalhes_tipicos": "Altura dos detalhes típicos",
+    "tabela_aco_no_canto_armaduras": "Armaduras: tabela do aço no canto de cima à direita",
+    "notas_dos_detalhes": "Notas de cada detalhe na folha", "camada_ferro": "Camada das barras",
+    "cor_ferro": "Cor das barras", "cor_hachura_pilar": "Cor da hachura do pilar (DXF, ACI)",
+    "cor_hachura_pilar_pdf": "Cor da hachura do pilar (PDF e tela)",
+    "camadas_do_escritorio": "Camadas e cores do escritório (TEXTARM, FERRO...)",
+    "camada_textos": "Camada dos contornos, cotas, textos, folha e carimbo", "cor_textos": "Cor dos textos",
+    "camada_arranques": "Camada dos arranques", "cor_arranques": "Cor dos arranques",
+    "camada_barras_cortadas": "Camada das barras cortadas", "cor_barras_cortadas": "Cor das barras cortadas",
+    "camada_indicacao": "Camada das hachuras de lastro e terreno", "cor_indicacao": "Cor das indicações",
+    "camada_hachura_pilar": "Camada da hachura do pilar", "camada_titulos": "Camada dos títulos",
+    "cor_titulos": "Cor dos títulos",
+    "modelo_carimbo": "Modelo do carimbo", "escritorio_nome": "Escritório (nome)",
+    "escritorio_endereco": "Escritório (endereço)", "escritorio_contato": "Escritório (telefone e e-mail)",
+    "desenhista": "Desenhista (sigla nas revisões)", "observacoes_armacao": "Observações da armação",
+    "camada_faixa": "Camada da faixa «PROJETO ESTRUTURAL»", "cor_faixa": "Cor da faixa (DXF)",
+    "cor_faixa_pdf": "Cor da faixa (PDF e tela)",
+    "nuvem_revisao": "Nuvem de revisão nos detalhes alterados", "camada_nuvem": "Camada da nuvem de revisão",
+    "cor_nuvem": "Cor da nuvem de revisão", "pasta_por_emissao": "Cada emissão numa pasta própria",
+    "reservar_corte_armaduras": "Armaduras: reservar o corte esquemático",
+    "altura_detalhes_tipicos_armaduras": "Armaduras: altura dos detalhes típicos",
+    "altura_notas_armaduras": "Armaduras: altura das notas acima do carimbo (0 = até o topo)",
+    "distribuir_em_linhas": "Detalhes em linhas alinhadas pelo topo",
+    "camada_estribos_gabarito": "Camada dos estribos dentro da viga",
+    "cor_estribos_gabarito": "Cor dos estribos dentro da viga (DXF, ACI)",
+    "cor_estribos_gabarito_pdf": "Cor dos estribos dentro da viga (PDF e tela)",
+    "linha_estribos_gabarito": "Estilo de linha dos estribos dentro da viga",
+    "camada_enchimentos": "Camada dos blocos de enchimento",
+    "cor_enchimentos": "Cor dos blocos de enchimento (DXF, ACI)",
+    "cor_enchimentos_pdf": "Cor dos blocos de enchimento (PDF e tela)",
+    "tarja_nao_liberado": "Tarja «Projeto não liberado» até a fase «Liberado para obra»",
+    "camada_nao_liberado": "Camada da tarja «Projeto não liberado»",
 }
-OPCOES = {"formato": FORMATOS_FOLHA, "formato_caderno": FORMATOS_FOLHA, "ordenacao": ORDENACOES,
-          "tipo_relacao": TIPOS_RELACAO, "apresentacao_resumo": APRESENTACOES_RESUMO}
+OPCOES = {"modelo_carimbo": MODELOS_CARIMBO, "formato": FORMATOS_FOLHA, "formato_caderno": FORMATOS_FOLHA, "ordenacao": ORDENACOES,
+          "tipo_relacao": TIPOS_RELACAO, "apresentacao_resumo": APRESENTACOES_RESUMO,
+          "linha_estribos_gabarito": LINHAS_ESTRIBOS_GABARITO}
 GRUPOS = (
     ("Folha e selo", ("formato", "largura_selo", "altura_selo", "largura_campo_pecas", "margem_esquerda", "margem_demais")),
-    ("Espaçamento entre detalhes", ("espacamento_horizontal", "espacamento_vertical", "ordenacao")),
+    ("Espaçamento entre detalhes", ("espacamento_horizontal", "espacamento_vertical", "afastamento_moldura", "ordenacao",
+                                    "distribuir_em_linhas")),
     ("Caderno", ("caderno", "formato_caderno", "permitir_reducao_escala")),
     ("Relação do aço", ("tipo_relacao", "numero_inicial", "indicar_comprimento_total", "relacao_por_elemento",
                         "relacao_por_prancha")),
     ("Resumo do aço", ("apresentacao_resumo", "acrescimo_peso", "so_resumo", "comprimento_unitario")),
     ("Representação e protensão", ("representar_curvatura", "acrescimo_peso_protensao")),
+    ("Carimbo", ("modelo_carimbo", "escritorio_nome", "escritorio_endereco", "escritorio_contato", "desenhista",
+                 "observacoes_armacao", "camada_faixa", "cor_faixa", "cor_faixa_pdf")),
+    ("Emissão", ("nuvem_revisao", "camada_nuvem", "cor_nuvem", "pasta_por_emissao", "tarja_nao_liberado",
+                 "camada_nao_liberado")),
+    ("Carimbo (provisório)", ("altura_texto_carimbo", "altura_titulo_carimbo", "disciplina_codigo", "modelo_codigo")),
+    ("Áreas reservadas da folha", ("reservar_notas", "largura_notas", "reservar_corte", "largura_corte",
+                                   "altura_corte", "reservar_detalhes_tipicos", "altura_detalhes_tipicos",
+                                   "tabela_aco_no_canto_armaduras", "reservar_corte_armaduras",
+                                   "altura_detalhes_tipicos_armaduras", "altura_notas_armaduras")),
+    ("Saída da folha (DXF e PDF)", ("notas_dos_detalhes", "camada_ferro", "cor_ferro", "cor_hachura_pilar",
+                                      "cor_hachura_pilar_pdf")),
+    ("Camadas do DXF (padrão do escritório)", ("camadas_do_escritorio", "camada_textos", "cor_textos",
+                                               "camada_arranques", "cor_arranques", "camada_barras_cortadas",
+                                               "cor_barras_cortadas", "camada_indicacao", "cor_indicacao",
+                                               "camada_hachura_pilar", "camada_titulos", "cor_titulos")),
+    ("Vigas: estribos dentro da viga", ("camada_estribos_gabarito", "cor_estribos_gabarito",
+                                        "cor_estribos_gabarito_pdf", "linha_estribos_gabarito")),
+    ("Lajes treliçadas: blocos de enchimento", ("camada_enchimentos", "cor_enchimentos", "cor_enchimentos_pdf")),
 )
 
 
@@ -101,6 +159,8 @@ class JanelaCriteriosPranchas(QDialog):
         self.barra.aplicar.connect(self.accept)
         self.barra.cancelar.connect(self.reject)
         self.campos["caderno"].toggled.connect(lambda *_: self._atualizar())
+        for chave in ("reservar_notas", "reservar_corte", "reservar_detalhes_tipicos"):
+            self.campos[chave].toggled.connect(lambda *_: self._atualizar())
         self._atualizar()
 
     def _criar_campo(self, chave: str, tipo: str, valor) -> QWidget:
@@ -113,11 +173,22 @@ class JanelaCriteriosPranchas(QDialog):
             campo = QCheckBox(ROTULOS[chave])
             campo.setChecked(valor)
             campo.toggled.connect(lambda *_: self._atualizar())
+        elif tipo == "str":
+            campo = QLineEdit(valor)
+            if chave == "modelo_codigo":
+                campo.setToolTip("Campos: {disciplina}, {fase} (EP, PB, PE, LO), {pavimento} (sigla), {numero}, {total} e "
+                                 "{formato}; "
+                                 "{numero:02d} escreve o número com dois dígitos.")
+            campo.textChanged.connect(lambda *_: self._atualizar())
         elif tipo == "int":
             campo = QSpinBox()
-            campo.setRange(1, 999)
+            if chave.startswith("cor_"):                 # cor do CAD (ACI 1 a 255)
+                campo.setRange(1, 255)
+                campo.setPrefix("ACI ")
+            else:
+                campo.setRange(1, 999)
+                campo.setPrefix("N")
             campo.setValue(valor)
-            campo.setPrefix("N")
             campo.valueChanged.connect(lambda *_: self._atualizar())
         else:
             campo = QDoubleSpinBox()
@@ -126,6 +197,7 @@ class JanelaCriteriosPranchas(QDialog):
             campo.setDecimals(1)
             campo.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))   # vírgula decimal
             campo.setSuffix(" %" if chave.startswith("acrescimo") else " mm")
+            campo.setSingleStep(0.5 if "carimbo" in chave else 1.0)
             campo.setValue(valor)
             campo.valueChanged.connect(lambda *_: self._atualizar())
         campo.setObjectName(f"campo_{chave}")
@@ -140,9 +212,11 @@ class JanelaCriteriosPranchas(QDialog):
                 valores[chave] = campo.isChecked()
             elif isinstance(campo, QSpinBox):
                 valores[chave] = campo.value()
+            elif isinstance(campo, QLineEdit):
+                valores[chave] = campo.text()
             else:
                 valores[chave] = round(campo.value(), 1)
-        return CriteriosPranchas(**valores)
+        return replace(self._original, **valores)     # os campos de outras janelas (nomenclatura) ficam
 
     def alterado(self) -> bool:
         return self.criterios() != self._original
@@ -151,6 +225,10 @@ class JanelaCriteriosPranchas(QDialog):
         caderno = self.campos["caderno"].isChecked()
         for chave in ("formato_caderno", "permitir_reducao_escala"):
             self.campos[chave].setEnabled(caderno)
+        for chave, medidas in (("reservar_notas", ("largura_notas",)), ("reservar_corte", ("largura_corte", "altura_corte")),
+                               ("reservar_detalhes_tipicos", ("altura_detalhes_tipicos",))):
+            for medida in medidas:
+                self.campos[medida].setEnabled(self.campos[chave].isChecked())
         erros = validar_criterios_pranchas(self.criterios())
         alterado = self.alterado()
         self.barra.botao_aplicar.setEnabled(alterado and not erros)

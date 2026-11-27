@@ -6,7 +6,7 @@ volumes e áreas daqui não são quantitativo oficial até o kernel do G03.
 
 Regras de posição (as mesmas do modelo analítico aprovado, docs/analise/MODELO-ANALITICO.md, e de
 `elementos.extensao_vertical`):
-- Pilar: um prisma por lance e por ocorrência da planta, da cota da ocorrência até cota + altura. A base do
+- Pilar: um prisma por lance físico, do nível de baixo ao de cima, guardado na planta de cima (D-590). A base do
   primeiro lance desce `rebaixo_base` (ou `altura_fundacao`, quando preenchida); o topo do último sobe ou desce
   `desnivel_topo` (positivo para baixo). Seção retangular b × h (b no x local), girada de `angulo` em torno do
   ponto de inserção. Canto 1 a 4: hipótese DUVIDAS D-25 (anti-horário a partir do canto de x e y locais mínimos).
@@ -22,7 +22,7 @@ Computational Geometry in C, 2ª ed., seção 1.3); volume e centroide de prisma
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Sequence
 
 from estructo.geometria import poligonos as pg
@@ -48,6 +48,9 @@ class Prisma:
     z0: float = 0.0
     z1: float = 0.0
     simplificado: bool = True     # sem recorte nos encontros (ADR-0006)
+    # P.14b: topo sempre coberto por outro sólido (nervuras e vazios sob a capa): a vista não desenha o anel de cima,
+    # que atravessaria a capa fina em vista rasante (as faces vão para trás pelo deslocamento do renderer)
+    topo_coberto: bool = field(default=False, kw_only=True)
 
     @property
     def altura(self) -> float:
@@ -143,18 +146,37 @@ def poligono_abas(forma: str, abas, canto: str = "Canto 1") -> tuple[tuple[Ponto
         espelho_x, espelho_y = canto in ("Canto 2", "Canto 3"), canto in ("Canto 3", "Canto 4")
         pts = [(lx - u if espelho_x else u, ly - v if espelho_y else v) for u, v in pts]
         return _anti_horario(pts), lx, ly
+    if forma == "Em T":
+        # pilar em T (20/11/2026): mesa lx × em em cima (y local máximo), alma de espessura ea centrada, altura total ly
+        (lx, em), (ly, ea) = abas[0], abas[1]
+        xa = (lx - ea) / 2.0
+        pts = [(xa, 0.0), (xa + ea, 0.0), (xa + ea, ly - em), (lx, ly - em), (lx, ly), (0.0, ly), (0.0, ly - em),
+               (xa, ly - em)]
+        return _anti_horario(pts), lx, ly
     (lx, ea), (l1, e1), (l2, e2) = abas[0], abas[1], abas[2]
     pts = [(0.0, 0.0), (lx, 0.0), (lx, l2), (lx - e2, l2), (lx - e2, ea), (e1, ea), (e1, l1), (0.0, l1)]
     return _anti_horario(pts), lx, max(l1, l2)
 
 
-def contorno_do_pilar(pilar, lance) -> tuple[Ponto, ...]:
+def contorno_do_pilar(pilar, lance, topo: bool = False) -> tuple[Ponto, ...]:
     """Seção do pilar em planta no lance: o polígono do lance (pilar poligonal, vértices relativos a x; y), o círculo
     de diâmetro b (pilar circular, K.2e1; o centro é o do quadrado b × b pela inserção) ou o retângulo b × h pelo
-    ângulo e pela inserção."""
+    ângulo e pela inserção. Pilar inclinado (D-576): o corte horizontal no nível da planta do lance (ou no do topo do
+    lance, com `topo`), a seção transversal esticada por 1/cos α na direção da inclinação e levada pelo deslocamento
+    do ponto de inserção naquele nível (`modelo.pilar_inclinado`)."""
+    base = _contorno_vertical(pilar, lance)
+    est = getattr(pilar, "estiramento", None)
+    if not est or not getattr(pilar, "inclinado", False):
+        return base
+    from estructo.modelo.pilar_inclinado import esticar
+    dx, dy = (lance.dx_topo, lance.dy_topo) if topo else (lance.dx, lance.dy)
+    return tuple((x + dx, y + dy) for x, y in esticar(base, (pilar.x, pilar.y), est))
+
+
+def _contorno_vertical(pilar, lance) -> tuple[Ponto, ...]:
     if lance.poligono:
         return tuple((pilar.x + u, pilar.y + v) for u, v in lance.poligono)
-    if getattr(lance, "abas", None) and getattr(pilar, "forma", "") in ("Em L", "Em U"):
+    if getattr(lance, "abas", None) and getattr(pilar, "forma", "") in ("Em L", "Em U", "Em T"):
         locais, bx, hy = poligono_abas(pilar.forma, lance.abas, getattr(pilar, "canto_abas", "Canto 1"))
         fx, fy = _CANTOS[pilar.insercao]
         x0, y0 = -fx * bx - bx / 2, -fy * hy - hy / 2           # canto 1 da caixa em relação ao ponto de inserção
@@ -298,31 +320,78 @@ def _instancias(edificio, pavimento_id: str):
 
 
 def solidos_do_pilar(edificio, pilar) -> list[Prisma]:
+    """Um prisma por lance físico, do nível de baixo ao de cima; o prisma é da planta de cima (a dona do lance, D-590)."""
     from estructo.modelo import pavimento_tipo as pt
-    from estructo.modelo.elementos import plantas_do_pilar
-    plantas = plantas_do_pilar(edificio, pilar)
-    if not plantas:
-        return []
+    from estructo.modelo import pilar_inclinado as pi
+    from estructo.modelo.elementos import trechos_do_pilar
+    trechos = trechos_do_pilar(edificio, pilar)
     saida: list[Prisma] = []
-    ultimo_id = plantas[-1].id
-    for pav in plantas:
-        insts = _instancias(edificio, pav.id)
-        for inst in insts:
-            p = pt.ler(pilar, pav.id, inst.indice)
-            lance = p.lance(pav.id)
-            if lance is None:
-                continue
-            z0, z1 = inst.cota, inst.cota + inst.altura
-            if pav is plantas[0] and inst.indice == 1:
-                z0 -= p.altura_fundacao if p.altura_fundacao else p.rebaixo_base
-            if pav.id == ultimo_id and inst.indice == len(insts):
-                z1 -= p.desnivel_topo
-            if z1 - z0 <= pg.TOL:
-                continue
-            base = contorno_do_pilar(p, lance)
-            saida.append(Prisma(f"{pilar.id}:{pav.id}:{inst.indice}", pilar.id, "Pilar", pav.id, inst.indice,
-                                _anti_horario(base), (), z0, z1))
+    for k, t in enumerate(trechos):
+        pav_id, indice = t.topo.pavimento_id, t.topo.indice
+        p = pt.ler(pilar, pav_id, indice)
+        lance = p.lance(pav_id)
+        if lance is None:
+            continue
+        z0, z1 = t.z0, t.z1
+        if k == 0:
+            z0 -= p.altura_fundacao if p.altura_fundacao else p.rebaixo_base
+        if k == len(trechos) - 1:
+            z1 -= p.desnivel_topo
+        if z1 - z0 <= pg.TOL:
+            continue
+        if pi.eh_inclinado(p):                       # D-576: prisma oblíquo entre os cortes de z0 e z1
+            saida.append(_prisma_inclinado(edificio, p, lance, pav_id, indice, z0, z1))
+            continue
+        base = contorno_do_pilar(p, lance)
+        saida.append(Prisma(f"{pilar.id}:{pav_id}:{indice}", pilar.id, "Pilar", pav_id, indice,
+                            _anti_horario(base), (), z0, z1))
     return saida
+
+
+def _casco_convexo(pontos) -> list[Ponto]:
+    """Casco convexo (cadeia monótona de Andrew), a silhueta em planta do trecho inclinado."""
+    pts = sorted(set((round(x, 9), round(y, 9)) for x, y in pontos))
+    if len(pts) < 3:
+        return pts
+
+    def giro(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    baixo, cima = [], []
+    for p in pts:
+        while len(baixo) >= 2 and giro(baixo[-2], baixo[-1], p) <= 0:
+            baixo.pop()
+        baixo.append(p)
+    for p in reversed(pts):
+        while len(cima) >= 2 and giro(cima[-2], cima[-1], p) <= 0:
+            cima.pop()
+        cima.append(p)
+    return baixo[:-1] + cima[:-1]
+
+
+def _prisma_inclinado(edificio, pilar, lance, pav_id: str, indice: int, z0: float, z1: float) -> SolidoMalha:
+    """D-576: o trecho do pilar inclinado entre z0 e z1 como malha fechada; os cortes horizontais são a mesma seção
+    esticada, só transladada pela reta do eixo, então o volume é a área do corte horizontal × (z1 − z0) (prisma
+    oblíquo, princípio de Cavalieri) e é igual a A_transversal × L do trecho."""
+    from estructo.modelo import pilar_inclinado as pi
+    corte = _anti_horario(pi.esticar(_contorno_vertical(pilar, lance), (pilar.x, pilar.y), pilar.estiramento))
+    d0, d1 = pi.deslocamento_em(edificio, pilar, z0), pi.deslocamento_em(edificio, pilar, z1)
+    baixo = [(x + d0[0], y + d0[1]) for x, y in corte]
+    cima = [(x + d1[0], y + d1[1]) for x, y in corte]
+    n = len(corte)
+    vertices = tuple((x, y, z0) for x, y in baixo) + tuple((x, y, z1) for x, y in cima)
+    tris = []
+    for k in range(1, n - 1):                      # tampas em leque (seção convexa: retangular ou circular, D-576)
+        tris += [(0, k + 1, k), (n, n + k, n + k + 1)]
+    for a in range(n):
+        b = (a + 1) % n
+        tris += [(a, b, n + b), (a, n + b, n + a)]
+    arestas = tuple((a, (a + 1) % n) for a in range(n)) + tuple((n + a, n + (a + 1) % n) for a in range(n))
+    if n <= 8:                                     # retângulo: as quinas; o círculo fica só com os contornos
+        arestas += tuple((a, n + a) for a in range(n))
+    silhueta = _anti_horario(_casco_convexo(baixo + cima))
+    return SolidoMalha(f"{pilar.id}:{pav_id}:{indice}", pilar.id, "Pilar", pav_id, indice, silhueta, (), z0, z1,
+                       vertices=vertices, triangulos=tuple(tris), arestas=arestas,
+                       volume_exato=abs(pg.area_assinada(corte)) * (z1 - z0))
 
 
 def _desnivel_auxiliar(edificio, pavimento_id: str, obj) -> float:
@@ -379,15 +448,73 @@ def _faixa_longitudinal(contorno, f0: float, f1: float):
     return [em(a0, b0, f0), em(a0, b0, f1), em(a1, b1, f1), em(a1, b1, f0)]
 
 
+def _malha_de_perfil(r, ident: str, elemento: str, pavimento_id: str, indice: int, perfil, t0: float,
+                     t1: float) -> "SolidoMalha":
+    """K.9b7/K.10l: o perfil (s, z) no plano da subida (s ao longo da linha, do pé) extrudado na faixa transversal
+    [t0, t1] (m, à esquerda da subida); pontas verticais. Volume = área do perfil × (t1 − t0)."""
+    from estructo.geometria.triangulacao import triangular
+    from estructo.modelo import escadas as esc
+    from estructo.modelo.muros import volume_da_malha
+    perfil = [(float(a), float(b)) for a, b in perfil]
+    if pg.area_assinada(perfil) < 0:                # a triangulação pede o perfil anti-horário
+        perfil = perfil[::-1]
+    (x0, y0), _ = r.pontos
+    ux, uy = esc.direcao(r)
+    nx, ny = -uy, ux                                # à esquerda da subida
+    np_ = len(perfil)
+    vert = [(x0 + ux * sv + nx * t, y0 + uy * sv + ny * t, z) for t in (t0, t1) for sv, z in perfil]
+    tris = []
+    for i in range(np_):                            # faces de um lado ao outro, uma por aresta do perfil
+        j = (i + 1) % np_
+        tris += [(i, j, np_ + j), (i, np_ + j, np_ + i)]
+    pts, tampa = triangular(perfil)
+    de_pts = [min(range(np_), key=lambda i, q=q: math.dist(perfil[i], q)) for q in pts]
+    for a, b, c in tampa:                           # as duas laterais
+        a, b, c = de_pts[a], de_pts[b], de_pts[c]
+        tris += [(a, c, b), (np_ + a, np_ + b, np_ + c)]
+    if volume_da_malha(vert, tris) < 0:
+        tris = [t[::-1] for t in tris]
+    ares = [(i, (i + 1) % np_) for i in range(np_)] + [(np_ + i, np_ + (i + 1) % np_) for i in range(np_)]
+    ares += [(i, np_ + i) for i in range(np_)]
+    s0, s1 = min(q[0] for q in perfil), max(q[0] for q in perfil)
+    planta = _anti_horario([(x0 + ux * s0 + nx * t0, y0 + uy * s0 + ny * t0), (x0 + ux * s1 + nx * t0, y0 + uy * s1 + ny * t0),
+                            (x0 + ux * s1 + nx * t1, y0 + uy * s1 + ny * t1), (x0 + ux * s0 + nx * t1, y0 + uy * s0 + ny * t1)])
+    zs = [v[2] for v in vert]
+    return SolidoMalha(ident, elemento, "Escada", pavimento_id, indice, planta, (), min(zs), max(zs), True,
+                       tuple(vert), tuple(tris), tuple(ares), (0.72, 0.72, 0.72), 1.0, volume_da_malha(vert, tris))
+
+
+def _malha_da_escada_lisa(r, ident: str, elemento: str, pavimento_id: str, indice: int, pe: float) -> "SolidoMalha":
+    """K.9b7: a escada lisa como um poliedro só, o perfil `modelo.escadas.perfil_da_lisa` (os degraus em cima, o fundo
+    liso a h na perpendicular da linha dos degraus; K.10l: poligonal com o piso de ajuste) extrudado na largura. Sem
+    ajuste, área do perfil = L·(h/cos α + e/2), a da D-115."""
+    from estructo.modelo import escadas as esc
+    w = float(r.largura) / 2
+    return _malha_de_perfil(r, ident, elemento, pavimento_id, indice, esc.perfil_da_lisa(r, pe), -w, w)
+
+
+def _malha_da_viga_inclinada(r, ident: str, elemento: str, pavimento_id: str, indice: int, topo0: float,
+                             faixa: tuple[float, float]) -> "SolidoMalha":
+    """K.9b8: viga inclinada da escada (espinha de peixe e balanço): o perfil `modelo.escadas.perfil_da_viga` (topo na
+    linha dos degraus a partir de topo0, fundo a h_v na perpendicular; K.10l: poligonal com o piso de ajuste)
+    extrudado na faixa [t0, t1]. Sem ajuste é o paralelepípedo oblíquo de volume b·h_v·L/cos α
+    (`modelo.escadas.volume_da_viga`)."""
+    from estructo.modelo import escadas as esc
+    return _malha_de_perfil(r, ident, elemento, pavimento_id, indice, esc.perfil_da_viga(r, topo0), *faixa)
+
+
 def solidos_da_escada(edificio, escada, pavimento_id: str) -> list[Prisma]:
-    """K.9b1/K.9b5: prismas retos por degrau, só para a vista (o somatório usa `modelo.escadas.volume`). Topo do degrau k
-    de concreto em t_k = pé + (k + 1)·espelho (K.9b4: deslocado de c_pé − c_d). Por tipo (D-116):
-    - lisa: do fundo da laje no começo do degrau, pé + k·e − h/cos α, a t_k;
+    """K.9b1/K.9b5: sólidos da vista (o somatório usa `modelo.escadas.volume`). Topo do degrau k de concreto em
+    t_k = pé + (k + 1)·espelho (K.9b4: deslocado de c_pé − c_d). Por tipo (D-116):
+    - lisa (K.9b7, 13/11/2026): uma malha só, o perfil dos degraus em cima e o fundo liso embaixo, a reta
+      z = pé + s·e/p − h/cos α (s ao longo da subida, de 0 a L), paralela à linha dos cantos internos dos degraus e a
+      h dela na perpendicular; extrudada na largura. Antes eram prismas retos por degrau, com o fundo em serra;
     - plissada: o piso (placa de h sob t_k) e o espelho (faixa de h no começo do degrau, de pé + k·e − h a t_k);
-    - espinha de peixe: o degrau maciço (de t_k − e a t_k, decisão de 12/11/2026 14h58) e, na faixa da viga, um trecho
-      em degrau da viga inclinada logo abaixo (de t_k − e − h_v/cos α a t_k − e);
-    - balanço: a placa do degrau (h sob t_k) e, na faixa da viga, um trecho em degrau da viga inclinada (de
-      t_k − h − e − h_v/cos α a t_k − h)."""
+    - espinha de peixe e balanço: o degrau maciço (com espelho, de t_k − e a t_k) ou a placa (sem espelho, padrão, h
+      sob t_k), K.10g, e a viga inclinada de fundo reto (K.9b8), altura vertical h_v/cos α (h_v = `altura_da_viga`),
+      na faixa da viga. Topo da viga: espinha maciça z = pé + s·e/p; espinha sem espelho z = pé − h + s·e/p (as
+      placas assentam pela aresta de trás, e o vão triangular sob cada uma é o triângulo de ligação, K.10k); balanço
+      z = pé + e + d + s·e/p (d = `posicao_degraus`)."""
     from estructo.modelo import escadas as esc
     from estructo.modelo import pavimento_tipo as pt
     saida: list[Prisma] = []
@@ -398,10 +525,9 @@ def solidos_da_escada(edificio, escada, pavimento_id: str) -> list[Prisma]:
             pe = inst.cota - float(r.desnivel_inicio) + esc.deslocamento_do_concreto(r)
             e, h = float(r.espelho), float(r.espessura)
             tipo, largura = esc.tipo(r), float(r.largura)
-            h_lisa = h * esc.um_sobre_cos(r)
             faixa = esc.faixa_da_viga(r)
-            hv = float(r.viga_h) * esc.um_sobre_cos(r) if faixa else 0.0
-            frac = min(h / float(esc.comprimento(r)) * (esc.numero_de_espelhos(r) - 1), 1.0)
+            placa = esc.espessura_do_degrau(r)                                       # K.10g: com ou sem espelho
+            pisos = esc.pisos(r)                                                     # K.10l: com o de ajuste
             degraus = esc.degraus(r)
         except (TypeError, ValueError, ZeroDivisionError, IndexError):
             continue
@@ -410,18 +536,101 @@ def solidos_da_escada(edificio, escada, pavimento_id: str) -> list[Prisma]:
         def prisma(sufixo, contorno, z0, z1):
             saida.append(Prisma(f"{base}:{sufixo}", escada.id, "Escada", pavimento_id, inst.indice,
                                 _anti_horario(contorno), (), z0, z1))
+        if tipo == "Lisa":
+            if degraus:
+                saida.append(_malha_da_escada_lisa(r, base, escada.id, pavimento_id, inst.indice, pe))
+            continue
         for contorno, k in degraus:
             topo = pe + (k + 1) * e
-            if tipo == "Lisa":
-                prisma(k, contorno, pe + k * e - h_lisa, topo)
-            elif tipo == "Plissada":
-                prisma(k, contorno, topo - h, topo)
-                prisma(f"{k}e", _faixa_longitudinal(contorno, 0.0, frac), pe + k * e - h, topo)
+            if tipo == "Plissada":
+                # K.10n: o patamar com a espessura dele
+                t = float(getattr(r, "patamar_espessura", h) or h) if k == esc.indice_do_patamar(r) else h
+                prisma(k, contorno, topo - t, topo)
+                prisma(f"{k}e", _faixa_longitudinal(contorno, 0.0, min(h / pisos[k], 1.0)), pe + k * e - h, topo)
+            elif k == esc.indice_do_patamar(r):
+                prisma(k, contorno, topo - esc.espessura_do_patamar(r), topo)   # K.10n2: a laje do patamar, t_p
             else:
-                placa = e if tipo == "Espinha de peixe" else h      # espinha: degrau maciço
-                prisma(k, contorno, topo - placa, topo)
-                prisma(f"{k}v", _faixa_no_degrau(contorno, faixa[0], faixa[1], largura), topo - placa - e - hv,
-                       topo - placa)
+                prisma(k, contorno, topo - placa, topo)              # K.10g: maciço (com espelho) ou placa h
+        if tipo in ("Espinha de peixe", "Balanço") and degraus and faixa:
+            # K.9b8 (13/11/2026): a viga é inclinada, com o fundo reto (antes, um trecho em degrau por degrau). Topo na
+            # reta que passa pelo fundo de cada degrau (espinha) ou de cada placa (balanço) no começo dele.
+            # K.10g: espinha com degrau maciço, a viga passa pelo fundo dele no começo (pé); sem espelho, a placa assenta
+            # pela aresta de trás (topo da viga em s = (k+1)·p no fundo da placa k: pé − h). Balanço: o topo da viga
+            # passa d acima do topo de cada degrau no começo dele (pé + e + d).
+            topo0 = esc.topo_da_viga_no_pe(r, pe)
+            saida.append(_malha_da_viga_inclinada(r, f"{base}:viga", escada.id, pavimento_id, inst.indice, topo0,
+                                                  faixa))
+            if esc.tem_triangulos_de_ligacao(r):
+                # K.10k (13/11/2026 14h30): o vão triangular entre o fundo de cada placa e o topo da viga vira concreto
+                # K.10k: seção (s0, fundo), (s1, fundo), (s1, fundo − d(s1)), (s0, fundo − e − d(s0)): o triângulo de
+                # catetos p e e, ou, com o desnível manual da viga (K.10m, d ≥ 0), o trapézio até o topo dela;
+                # extrudada na faixa da viga. K.10l: cada degrau com o seu piso
+                s_k = esc.inicios_dos_pisos(r)
+                pat = esc.indice_do_patamar(r)
+                for _contorno, k in degraus:
+                    s0, s1, fundo = s_k[k], s_k[k + 1], pe + (k + 1) * e - placa
+                    d0, d1 = esc.desnivel_da_viga(r, s0), esc.desnivel_da_viga(r, s1)
+                    if k == pat:
+                        # K.10n2: a viga encosta no fundo do patamar; só o trapézio do desnível manual, se houver
+                        if max(d0, d1) <= 1e-9:
+                            continue
+                        fundo = pe + (k + 1) * e - esc.espessura_do_patamar(r)
+                        secao = [(s0, fundo), (s1, fundo)] + ([(s1, fundo - d1)] if d1 > 1e-9 else []) + (
+                            [(s0, fundo - d0)] if d0 > 1e-9 else [])
+                    else:
+                        secao = [(s0, fundo), (s1, fundo)] + ([(s1, fundo - d1)] if d1 > 1e-9 else []) + [
+                            (s0, fundo - e - d0)]
+                    saida.append(_malha_de_perfil(r, f"{base}:tri{k}", escada.id, pavimento_id, inst.indice, secao,
+                                                  *faixa))
+    return saida
+
+
+def solidos_da_sapata(edificio, sapata, pavimento_id: str) -> list[Prisma]:
+    """P.6i3a: a sapata como malha fechada (`modelo.sapatas.malha_da_sapata`: reta ou chanfrada até a plataforma), do
+    topo na cota da planta − desnível até o fundo (h1 abaixo), em cada ocorrência da planta."""
+    from estructo.modelo import pavimento_tipo as pt
+    from estructo.modelo import sapatas as sp
+    saida: list[Prisma] = []
+    for inst in _instancias(edificio, pavimento_id):
+        r = pt.ler(sapata, pavimento_id, inst.indice)
+        try:
+            topo = sp.cota_do_topo(r, inst.cota)
+            vert, tris, ares = sp.malha_da_sapata(edificio, pavimento_id, r, topo)
+            contorno = _anti_horario(sp.contorno_na_planta(r))
+            volume = sp.volume_da_sapata(edificio, pavimento_id, r)
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+        zs = [v[2] for v in vert]
+        saida.append(SolidoMalha(f"{sapata.id}:{pavimento_id}:{inst.indice}", sapata.id, "Sapata", pavimento_id,
+                                 inst.indice, contorno, (), min(zs), max(zs), True, tuple(vert), tuple(tris),
+                                 tuple(ares), (0.72, 0.72, 0.72), 1.0, volume))
+    return saida
+
+
+def solidos_da_viga_alavanca(edificio, va, pavimento_id: str) -> list[Prisma]:
+    """P.6i3a: a viga alavanca como prisma b × h no eixo do pilar da divisa ao equilíbrio
+    (`sapatas.eixo_da_viga_alavanca`), topo na cota da planta − desnível."""
+    from estructo.modelo import pavimento_tipo as pt
+    from estructo.modelo import sapatas as sp
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    saida: list[Prisma] = []
+    if pav is None:
+        return saida
+    for inst in _instancias(edificio, pavimento_id):
+        r = pt.ler(va, pavimento_id, inst.indice)
+        try:
+            eixo = sp.eixo_da_viga_alavanca(edificio, pav, r)
+            if eixo is None:
+                continue
+            (ax, ay), (bx, by) = eixo
+            comp = math.hypot(bx - ax, by - ay)
+            nx, ny = -(by - ay) / comp * float(r.b) / 2, (bx - ax) / comp * float(r.b) / 2
+            topo = inst.cota - float(r.desnivel_topo)
+            contorno = _anti_horario(((ax + nx, ay + ny), (ax - nx, ay - ny), (bx - nx, by - ny), (bx + nx, by + ny)))
+        except (TypeError, ValueError, ZeroDivisionError):
+            continue
+        saida.append(Prisma(f"{va.id}:{pavimento_id}:{inst.indice}", va.id, "VigaAlavanca", pavimento_id,
+                            inst.indice, contorno, (), topo - float(r.h), topo))
     return saida
 
 
@@ -488,6 +697,57 @@ def solidos_do_bloco(edificio, bloco, pavimento_id: str) -> list[Prisma]:
                 continue
             saida.append(Prisma(f"{base}:{estaca.id}", bloco.id, "Estaca", pavimento_id, inst.indice,
                                 circulo_pilar(x, y, float(estaca.diametro)), (), cabeca - comp, cabeca))
+    return saida
+
+
+def solidos_do_muro(edificio, muro, pavimento_id: str) -> list[Prisma]:
+    """P.6c1: a varredura da seção do muro (concreto e dente) pela linha de referência, uma malha por ocorrência e por
+    polígono da seção (`modelo.muros.malha`); volume exato do poliedro. Cor cinza do concreto, como os outros."""
+    from estructo.modelo import muros as mu
+    from estructo.modelo import pavimento_tipo as pt
+    saida: list[Prisma] = []
+    for inst in _instancias(edificio, pavimento_id):
+        r = pt.ler(muro, pavimento_id, inst.indice)
+        try:
+            pecas = mu.malha(r, inst.cota)
+            planta = _anti_horario(mu.contorno_da_base(r))
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+        for nome, vert, tris, ares in pecas:
+            zs = [v[2] for v in vert]
+            saida.append(SolidoMalha(f"{muro.id}:{pavimento_id}:{inst.indice}:{nome}", muro.id, "Muro", pavimento_id,
+                                     inst.indice, planta, (), min(zs), max(zs), True, tuple(vert), tuple(tris),
+                                     tuple(ares), (0.72, 0.72, 0.72), 1.0, mu.volume_da_malha(vert, tris)))
+    return saida
+
+
+def solidos_da_cortina(edificio, cortina, pavimento_id: str) -> list[Prisma]:
+    """3D da cortina de estacas (pedido do Eng. Rodrigo, 22/11/2026 12h19; D-458): a viga de coroamento (prisma da faixa
+    b centrada no eixo, `cortinas.contorno_da_viga`, do topo na cota da planta − dfs até topo − h) e as estacas
+    (`cortinas.estacas_em_planta`, cilindro de mesma área como as do bloco, D-81) da face de baixo da viga até o fundo
+    da escavação (topo − H) mais um toco de `COMPRIMENTO_ESTACA_VISTA`: a ficha só sai do dimensionamento (P.6h2), e até
+    lá o comprimento abaixo da escavação é só de vista (hipótese D-458). Na secante as primárias têm o Ø delas."""
+    from estructo.modelo import cortinas as ct
+    from estructo.modelo import pavimento_tipo as pt
+    saida: list[Prisma] = []
+    for inst in _instancias(edificio, pavimento_id):
+        r = pt.ler(cortina, pavimento_id, inst.indice)
+        try:
+            topo = ct.cota_do_topo(r, inst.cota)
+            fundo_viga = topo - float(r.altura_viga)
+            ponta = topo - float(r.altura_escavacao) - COMPRIMENTO_ESTACA_VISTA
+            contorno = _anti_horario(ct.contorno_da_viga(r))
+            estacas = ct.estacas_em_planta(r)
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            continue
+        if not ponta < fundo_viga:
+            continue
+        base = f"{cortina.id}:{pavimento_id}:{inst.indice}"
+        saida.append(Prisma(f"{base}:viga", cortina.id, "Cortina", pavimento_id, inst.indice, contorno, (),
+                            fundo_viga, topo))
+        for k, e in enumerate(estacas):
+            saida.append(Prisma(f"{base}:estaca{k + 1}", cortina.id, "Estaca", pavimento_id, inst.indice,
+                                circulo_pilar(e["x"], e["y"], float(e["diametro"])), (), ponta, fundo_viga))
     return saida
 
 
@@ -502,14 +762,99 @@ def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
                 return solidos_da_viga(edificio, v, pav.id)
         for lj in pav.lajes:
             if lj.id == ident:
-                return solidos_da_laje(edificio, lj, pav.id, pav.aberturas)
+                return solidos_da_laje_na_vista(edificio, lj, pav.id, pav.aberturas)          # P.14b
         for e in getattr(pav, "escadas", ()):
             if e.id == ident:
                 return solidos_da_escada(edificio, e, pav.id)
         for b in getattr(pav, "blocos", ()):
             if b.id == ident:
                 return solidos_do_bloco(edificio, b, pav.id)
+        for m in getattr(pav, "muros", ()):
+            if m.id == ident:
+                return solidos_do_muro(edificio, m, pav.id)
+        for sap in getattr(pav, "sapatas", ()):            # P.6i3a
+            if sap.id == ident:
+                return solidos_da_sapata(edificio, sap, pav.id)
+        for va in getattr(pav, "vigas_alavanca", ()):
+            if va.id == ident:
+                return solidos_da_viga_alavanca(edificio, va, pav.id)
+        for c in getattr(pav, "cortinas", ()):              # D-458
+            if c.id == ident:
+                return solidos_da_cortina(edificio, c, pav.id)
     return []
+
+
+# --- P.14b: enchimentos e cubetas na vista 3D ------------------------------------------------------------------------
+def _uniao_menos(contorno, furos, cortadores) -> list[tuple[tuple, tuple]]:
+    """`contorno` (com `furos`) menos a união dos `cortadores`, em planta (Clipper, como `encontros.recortar`)."""
+    import pyclipper
+    from estructo.geometria import encontros as enc
+    pc = pyclipper.Pyclipper()
+    pc.AddPath(enc._int(contorno), pyclipper.PT_SUBJECT, True)
+    for f in furos:
+        pc.AddPath(enc._int(f), pyclipper.PT_SUBJECT, True)
+    for c in cortadores:
+        pc.AddPath(enc._int(c), pyclipper.PT_CLIP, True)
+    arvore = pc.Execute2(pyclipper.CT_DIFFERENCE, pyclipper.PFT_EVENODD, pyclipper.PFT_NONZERO)
+    pedacos = [(c, f) for c, f in enc._pedacos(arvore) if pg.area(c) - sum(pg.area(x) for x in f) > enc.AREA_MINIMA]
+    pedacos.sort(key=lambda cf: min(cf[0]))
+    return pedacos
+
+
+def tipo_do_enchimento(laje) -> str:
+    """"Enchimento" quando o vazio fica cheio de material (EPS, cerâmica: peso do enchimento > 0, ou a treliçada, que
+    sempre leva o bloco) e "Cubeta" quando é a fôrma recuperável (vazio sem material): a vista desenha a cubeta
+    transparente, para as nervuras aparecerem por baixo."""
+    n = laje.nervura
+    if n is not None and (n.peso_enchimento > 0 or laje.tipo == "Treliçada"):
+        return "Enchimento"
+    return "Cubeta"
+
+
+def solidos_dos_enchimentos(edificio, laje, pavimento_id: str) -> list[Prisma]:
+    """P.14b: um prisma por vazio da laje e por ocorrência, só para a vista. Planta: a pegada do vazio (a maior das
+    faces, `enchimentos.contorno_da_cubeta`; o tronco de pirâmide da cubeta fica como prisma reto, simplificado como
+    os outros sólidos, ADR-0006). Cotas: do fundo da laje (topo − espessura) ao fundo da capa (topo − capa). O ID do
+    elemento é o da cubeta (`<laje>#cubeta:<k>`): a seleção no 3D é a mesma da planta."""
+    from estructo.modelo import enchimentos as en
+    from estructo.modelo import pavimento_tipo as pt
+    saida: list[Prisma] = []
+    for inst in _instancias(edificio, pavimento_id):
+        lj = pt.ler(laje, pavimento_id, inst.indice)
+        if len(lj.contorno) < 3 or lj.nervura is None:
+            continue
+        topo = inst.cota - _desnivel_auxiliar(edificio, pavimento_id, lj) - lj.rebaixo
+        z0, z1 = topo - lj.espessura, topo - lj.nervura.capa
+        if z1 - z0 <= 1e-6:
+            continue
+        tipo = tipo_do_enchimento(lj)
+        for c in en.cubetas_da_laje(lj):
+            saida.append(Prisma(f"{c.ident}:{pavimento_id}:{inst.indice}", c.ident, tipo, pavimento_id, inst.indice,
+                                _anti_horario(c.contorno), (), z0, z1, topo_coberto=True))
+    return saida
+
+
+def solidos_da_laje_na_vista(edificio, laje, pavimento_id: str, aberturas: Sequence = ()) -> list[Prisma]:
+    """P.14b: a laje como a vista 3D a desenha. Maciça (ou nervurada sem vazios): igual a `solidos_da_laje`. Com
+    vazios: a capa (topo − capa ao topo, o contorno inteiro) e as nervuras (do fundo ao fundo da capa, o contorno menos
+    as pegadas dos vazios), mais os prismas dos vazios (`solidos_dos_enchimentos`). O peso próprio continua pelo
+    `solidos_da_laje` menos o volume dos vazios (`cargas.somatorios`); isto é só desenho."""
+    base = solidos_da_laje(edificio, laje, pavimento_id, aberturas)
+    vazios = solidos_dos_enchimentos(edificio, laje, pavimento_id)
+    if not vazios:
+        return base
+    saida: list[Prisma] = []
+    for p in base:
+        dela = [v.contorno for v in vazios if v.ocorrencia == p.ocorrencia]
+        capa = next(v.z1 for v in vazios if v.ocorrencia == p.ocorrencia) if dela else None
+        if capa is None or not (p.z0 < capa < p.z1):
+            saida.append(p)
+            continue
+        saida.append(replace(p, z0=capa))
+        for k, (contorno, furos) in enumerate(_uniao_menos(p.contorno, p.furos, dela), start=1):
+            saida.append(replace(p, id=f"{p.id}:nervuras:{k}", contorno=_anti_horario(contorno),
+                                 furos=tuple(_anti_horario(f) for f in furos), z1=capa, topo_coberto=True))
+    return saida + vazios
 
 
 def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:
@@ -521,9 +866,17 @@ def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:
         for v in pav.vigas:
             saida[v.id] = solidos_da_viga(edificio, v, pav.id)
         for lj in pav.lajes:
-            saida[lj.id] = solidos_da_laje(edificio, lj, pav.id, pav.aberturas)
+            saida[lj.id] = solidos_da_laje_na_vista(edificio, lj, pav.id, pav.aberturas)   # P.14b
         for e in getattr(pav, "escadas", ()):            # K.9b1
             saida[e.id] = solidos_da_escada(edificio, e, pav.id)
         for b in getattr(pav, "blocos", ()):             # Q.2b
             saida[b.id] = solidos_do_bloco(edificio, b, pav.id)
+        for m in getattr(pav, "muros", ()):              # P.6c1
+            saida[m.id] = solidos_do_muro(edificio, m, pav.id)
+        for sap in getattr(pav, "sapatas", ()):          # P.6i3a
+            saida[sap.id] = solidos_da_sapata(edificio, sap, pav.id)
+        for va in getattr(pav, "vigas_alavanca", ()):
+            saida[va.id] = solidos_da_viga_alavanca(edificio, va, pav.id)
+        for c in getattr(pav, "cortinas", ()):           # D-458
+            saida[c.id] = solidos_da_cortina(edificio, c, pav.id)
     return saida

@@ -16,6 +16,9 @@ from estructo.modelo import elementos as el
 TOL = 1e-9
 
 
+J_TQS_POLIGONAL = 1.0e-5          # D-180: o TQS V26 grava J = 1,0·10⁻⁵ no pilar poligonal (CT-D1-0)
+
+
 def _projeto(pavimentos):
     ed = Edificio("Pórtico", "Residencial", pavimentos=pavimentos)
     return Projeto(edificios=[ed]), ed
@@ -23,6 +26,7 @@ def _projeto(pavimentos):
 
 def _pilar(ed, nome, x, y, b, h, nasce, morre, **kw):
     p = el.Pilar(nome, x=x, y=y, nasce_pavimento_id=nasce.id, morre_pavimento_id=morre.id, **kw)
+    el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
     el.sincronizar_lances(ed, p)
     for lc in p.lances:
         lc.b, lc.h = b, h
@@ -127,20 +131,20 @@ def test_flexibilizacao_da_ligacao_marcada_nas_pontas():
 
 
 def test_vinculos_da_base():
+    """CT-D1 (D-185, D1-2): a base do pórtico do TQS V26 é a dos critérios do pórtico (.POR: EERRRE, UX, UY e RZ em
+    mola de 50 000 tf/m e tf·m/rad, UZ, RX e RY presos), qualquer que seja o vínculo da aba Grelha/Pavimento. Em kN:
+    o modelo do TQS tem E = Ecs/10 em tf/m² (D-260), então a mola equivalente é 50 000 × 10 = 500 000 kN/m."""
     proj, ed, p1, p2, _v1 = _portico_simples()
     p2.vinculo = "Articulado contínuo"
     s = portico.gerar(proj, ed)
     por_no = {v.no: v for v in s.vinculos}
-    base1 = next(n for n in s.nos if (n.x, n.z) == (0.0, 0.0))
-    base2 = next(n for n in s.nos if (n.x, n.z) == (5.0, 0.0))
-    # "Conforme critérios" (P18): RX, RY e UZ presos; UX, UY e RZ em mola 50 000, unidade a conferir no CT-C5
-    v1_ = por_no[base1.id]
-    assert v1_.restricoes == (False, False, True, True, True, False)
-    assert dict(v1_.molas) == {"UX": 50000.0, "UY": 50000.0, "RZ": 50000.0} and v1_.a_conferir
-    # articulado: translações presas, rotações livres
-    assert por_no[base2.id].restricoes == (True, True, True, False, False, False) and not por_no[base2.id].molas
+    for x in (0.0, 5.0):
+        base = next(n for n in s.nos if (n.x, n.z) == (x, 0.0))
+        v = por_no[base.id]
+        assert v.restricoes == (False, False, True, True, True, False) and not v.a_conferir
+        assert dict(v.molas) == {"UX": 500000.0, "UY": 500000.0, "RZ": 500000.0}
     assert len(s.vinculos) == 2
-    assert any(d.codigo == "K2-PARAMETRO" for d in s.diagnosticos)
+    assert [d.elemento_id for d in s.diagnosticos if d.codigo == "K2-VINCULO-GRELHA"] == [p2.id]
 
 
 def test_pilar_continuo_viga_no_meio_e_viga_apoiada_em_viga():
@@ -185,8 +189,10 @@ def test_pavimento_tipo_repetido_e_rebaixo_da_base():
     """Fundação (0 a 1,5 m) e tipo com 3 repetições de 3 m (1,5; 4,5; 7,5); pilar com rebaixo de 0,5 m na base e
     viga no tipo. Nós do pilar: −0,5 (base), 0 (planta da fundação, nó próprio do ajuste), 1,5; 4,5; 7,5 e o topo
     10,5 = 6 nós por pilar → 12; barras de pilar: 5 por pilar → 10; vigas: uma por ocorrência → 3."""
-    proj, ed = _projeto([Pavimento("Fundação", 0.0, 1.5, "Fundação"), Pavimento("Tipo", 1.5, 3.0, "Tipo", repeticoes=3)])
-    fund, tipo = ed.pavimentos
+    # D-590: o lance do último tipo (7,5 → 10,5) chega a uma planta própria, a Cobertura em 10,5, sem elementos
+    proj, ed = _projeto([Pavimento("Fundação", 0.0, 1.5, "Fundação"), Pavimento("Tipo", 1.5, 3.0, "Tipo", repeticoes=3),
+                         Pavimento("Cobertura", 10.5, 3.0, "Cobertura")])
+    fund, tipo, _cob = ed.pavimentos
     p1 = _pilar(ed, "P1", 0.0, 0.0, 0.40, 0.20, fund, tipo, rebaixo_base=0.5)
     _pilar(ed, "P2", 5.0, 0.0, 0.40, 0.20, fund, tipo)
     tipo.vigas.append(el.Viga("V1", b=0.15, h=0.50, pontos=[(0.0, 0.0), (5.0, 0.0)]))
@@ -478,6 +484,7 @@ def test_sem_secao_t_e_diafragma():
 # --- K.2c: pilar poligonal e canto em L face a face ---------------------------------------------------------------
 def _pilar_poligonal(ed, nome, x, y, vertices, nasce, morre):
     p = el.Pilar(nome, x=x, y=y, nasce_pavimento_id=nasce.id, morre_pavimento_id=morre.id, forma="Poligonal")
+    el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
     el.sincronizar_lances(ed, p)
     for lc in p.lances:
         lc.poligono = list(vertices)
@@ -488,18 +495,20 @@ def _pilar_poligonal(ed, nome, x, y, vertices, nasce, morre):
 def test_pilar_poligonal_retangular_igual_ao_retangulo():
     """Polígono 0,40 × 0,20 centrado (ângulo 0): mesmas A = 0,08, Iy = 0,40·0,20³/12 = 2,6667e-4 e
     Iz = 0,20·0,40³/12 = 1,0667e-3 do pilar retangular; J do retângulo (um só na decomposição, exato como no pilar
-    retangular): a·b³·[1/3 − 0,21·(b/a)·(1 − b⁴/(12a⁴))] com a = 0,40, b = 0,20 (Roark, tabela 10.7, caso 4)."""
+    retangular): a·b³·[1/3 − 0,21·(b/a)·(1 − b⁴/(12a⁴))] com a = 0,40, b = 0,20 (Roark, tabela 10.7, caso 4).
+    CT-D1-0 (D-180): no pórtico o TQS grava J = 1,0·10⁻⁵ em todo pilar poligonal (torção desprezada); o J da seção
+    continua conferido em test_torcao_numerica."""
     proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
     fund = ed.pavimentos[0]
     p = _pilar_poligonal(ed, "P1", 1.0, 2.0, [(-0.2, -0.1), (0.2, -0.1), (0.2, 0.1), (-0.2, 0.1)], fund, fund)
     s = portico.gerar(proj, ed)
     (b,) = s.barras_de(p.id)
     sec = next(x for x in s.secoes if x.id == b.secao_id)
-    assert sec.forma == "Poligonal" and not sec.j_aproximado
+    assert sec.forma == "Poligonal" and not sec.j_aproximado and sec.fonte == "tqs_torcao_desprezada"
     assert sec.area == pytest.approx(0.08, rel=1e-12)
     assert sec.iy == pytest.approx(0.4 * 0.2 ** 3 / 12, rel=1e-12)
     assert sec.iz == pytest.approx(0.2 * 0.4 ** 3 / 12, rel=1e-12)
-    assert sec.j == pytest.approx(0.4 * 0.2 ** 3 * (1 / 3 - 0.21 * 0.5 * (1 - 0.5 ** 4 / 12)), rel=1e-12)
+    assert sec.j == J_TQS_POLIGONAL
     assert (s.no(b.no_i).x, s.no(b.no_i).y) == pytest.approx((1.0, 2.0))
 
 
@@ -507,7 +516,8 @@ def test_pilar_em_l_poligonal():
     """L de abas 0,60 com 0,20 de espessura, vértices a partir do canto (0, 0): A = 0,12 + 0,08 = 0,20; centroide
     (0,22; 0,22). Iy = [0,6·0,2³/12 + 0,12·0,12²] + [0,2·0,4³/12 + 0,08·0,18²] = 0,002128 + 0,0036587 = 0,0057867 = Iz;
     Iyz = 0,12·(0,08)(−0,12) + 0,08·(−0,12)(0,18) = −0,00288; eixos principais a 45° (Iy = Iz). J pela soma dos
-    retângulos (MODELO-ANALITICO 4.2): 0,60 × 0,20 e 0,40 × 0,20, cada um pela fórmula do retângulo (Roark 10.7, 4)."""
+    retângulos ficou para a seção; no pórtico, J = 1,0·10⁻⁵ (CT-D1, D-180: o pilar em L do .POR do TQS V26 tem
+    A = 0,20, as inércias nos eixos principais e esse J simbólico)."""
     proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
     fund = ed.pavimentos[0]
     vert = [(0.0, 0.0), (0.6, 0.0), (0.6, 0.2), (0.2, 0.2), (0.2, 0.6), (0.0, 0.6)]
@@ -522,10 +532,7 @@ def test_pilar_em_l_poligonal():
     assert sec.iz == pytest.approx(sec.iy, rel=1e-12)
     assert sec.iyz == pytest.approx(-0.00288, rel=1e-9)
     assert sec.angulo_principal == pytest.approx(math.pi / 4, abs=1e-12)
-
-    def j(a, b):
-        return a * b ** 3 * (1 / 3 - 0.21 * (b / a) * (1 - b ** 4 / (12 * a ** 4)))
-    assert sec.j == pytest.approx(j(0.6, 0.2) + j(0.4, 0.2), rel=1e-12) and sec.j_aproximado
+    assert sec.j == J_TQS_POLIGONAL and not sec.j_aproximado
 
 
 def test_pilar_poligonal_girado_igual_ao_retangular_girado():
@@ -547,10 +554,9 @@ def test_pilar_poligonal_girado_igual_ao_retangular_girado():
 
 
 def test_pilar_poligonal_com_lado_inclinado():
-    """K.2e5a (D-180): o trapézio, antes erro K2-SECAO, passa com J por integração numérica. Triângulo equilátero de
-    lado 0,5 (ângulo 0): A = √3/4·0,25 = 0,10825; Iy = Iz = √3·a⁴/96; J = √3·a⁴/80 (Timoshenko & Goodier, 3.ª ed.,
-    cap. 10), 0,5 % (tolerância do método). Retângulo 0,40 × 0,20 girado 30° com o pilar a 0°: lados inclinados nos
-    eixos locais, J numérico contra o do retângulo (T&G seção 109, k1 = 0,229 para a/b = 2)."""
+    """K.2e5a (D-180): o trapézio, antes erro K2-SECAO, passa. Triângulo equilátero de lado 0,5 (ângulo 0):
+    A = √3/4·0,25 = 0,10825; Iy = Iz = √3·a⁴/96. J no pórtico = 1,0·10⁻⁵, o do TQS (CT-D1-0); o J numérico da seção
+    (√3·a⁴/80, Timoshenko & Goodier) segue conferido em test_torcao_numerica."""
     proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
     fund = ed.pavimentos[0]
     _pilar_poligonal(ed, "P1", 0.0, 0.0, [(0.0, 0.0), (0.6, 0.0), (0.4, 0.3), (0.0, 0.3)], fund, fund)
@@ -562,20 +568,10 @@ def test_pilar_poligonal_com_lado_inclinado():
     assert s.erros == []
     (b,) = s.barras_de(p.id)
     sec = next(x for x in s.secoes if x.id == b.secao_id)
-    assert sec.fonte == "integracao_numerica" and not sec.j_aproximado
+    assert sec.fonte == "tqs_torcao_desprezada" and not sec.j_aproximado
     assert sec.area == pytest.approx(math.sqrt(3) / 4 * a * a, rel=1e-12)
     assert (sec.iy, sec.iz) == pytest.approx((math.sqrt(3) * a ** 4 / 96,) * 2, rel=1e-9)
-    assert sec.j == pytest.approx(math.sqrt(3) * a ** 4 / 80, rel=5e-3)
-    ed.pilares.clear()
-    ang = math.radians(30)
-    c, s_ = math.cos(ang), math.sin(ang)
-    vert = [(u * c - w * s_, u * s_ + w * c) for u, w in ((-0.2, -0.1), (0.2, -0.1), (0.2, 0.1), (-0.2, 0.1))]
-    p = _pilar_poligonal(ed, "P1", 0.0, 0.0, vert, fund, fund)
-    s = portico.gerar(proj, ed)
-    (b,) = s.barras_de(p.id)
-    sec = next(x for x in s.secoes if x.id == b.secao_id)
-    assert sec.fonte == "integracao_numerica"
-    assert sec.j == pytest.approx(0.229 * 0.4 * 0.2 ** 3, rel=5e-3)
+    assert sec.j == J_TQS_POLIGONAL
 
 
 def test_pilar_em_l_sem_poligono_continua_erro():
@@ -712,8 +708,8 @@ def test_diafragma_com_furo_e_desligado_por_padrao():
 def test_diafragma_nao_prende_no_com_apoio():
     """Revisão do K.2d (seção 10, restrição contraditória): laje e vigas baldrame na Fundação (cota 0), onde os pilares
     têm a base. Com a base padrão (molas em UX, UY e RZ, P18), mola não conflita com o mestre: os quatro nós entram.
-    Com a base articulada (UX e UY presos), os quatro nós de apoio ficam fora do diafragma, com aviso; sem escravo
-    nenhum, a Fundação fica sem mestre. O Tipo (cota 3) continua com o seu."""
+    Com as molas da base zeradas (0 = restrito, como no TQS: UX e UY presos), os quatro nós de apoio ficam fora do
+    diafragma, com aviso; sem escravo nenhum, a Fundação fica sem mestre. O Tipo (cota 3) continua com o seu."""
     proj, ed, tipo = _planta_com_laje(repeticoes=1)
     fund = ed.pavimentos[0]
     for nome, pts in {"VB1": [(0.0, 0.0), (4.0, 0.0)], "VB2": [(0.0, 2.5), (4.0, 2.5)]}.items():
@@ -722,8 +718,8 @@ def test_diafragma_nao_prende_no_com_apoio():
     proj.criterios.append(Criterio("portico_diafragma_mestre_escravo", 1.0, "edifício", ed.id))
     s = portico.gerar(proj, ed)
     assert sorted(len(d.escravos) for d in s.diafragmas) == [4, 4]          # molas: a Fundação tem o seu mestre
-    for p in ed.pilares:
-        p.vinculo = "Articulado contínuo"
+    for chave in ("portico_mola_base_horizontal", "portico_mola_base_torcao"):   # critérios (regra de 13/11/2026)
+        proj.criterios.append(Criterio(chave, 0.0, "edifício", ed.id))
     s = portico.gerar(proj, ed)
     assert [d.planta_id for d in s.diafragmas] == [tipo.id]
     apoiados = {v.no for v in s.vinculos}
@@ -800,3 +796,18 @@ def test_viga_desenhada_de_face_a_face_do_pilar():
     a = (ni.x + oi.vetor[0], ni.y + oi.vetor[1], ni.z + oi.vetor[2])
     b = (nj.x + oj.vetor[0], nj.y + oj.vetor[1], nj.z + oj.vetor[2])
     assert math.dist(a, b) == pytest.approx(4.60, abs=TOL)
+
+
+def test_base_do_portico_por_pilar():
+    """D-185 (TQS, aba Pórtico do pilar; hipótese: na D1-3 a articulação não chegou ao .POR): "Articular o pilar: Base" solta RX e RY; os coeficientes de mola do
+    pilar trocam os dos critérios, e 0 = restrito."""
+    proj, ed, p1, p2, _v1 = _portico_simples()
+    p1.base_articulada_portico = True
+    p2.mola_base_horizontal, p2.mola_base_torcao = 0.0, 1234.0
+    s = portico.gerar(proj, ed)
+    por_no = {v.no: v for v in s.vinculos}
+    b1 = por_no[next(n for n in s.nos if (n.x, n.z) == (0.0, 0.0)).id]
+    b2 = por_no[next(n for n in s.nos if (n.x, n.z) == (5.0, 0.0)).id]
+    assert b1.restricoes == (False, False, True, False, False, False)
+    assert dict(b1.molas) == {"UX": 500000.0, "UY": 500000.0, "RZ": 500000.0}
+    assert b2.restricoes == (True, True, True, True, True, False) and dict(b2.molas) == {"RZ": 1234.0}

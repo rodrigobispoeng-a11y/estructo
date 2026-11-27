@@ -500,10 +500,11 @@ def test_cadeado_da_cota_continua_troca_a_cadeia(qtbot):
 # ---- J.15g4: texto da cota pequena para fora (pedido de 11/11/2026 00h07) -------------------------------------------
 # Oráculo (manual), 1:50 (1 mm de papel = 0,05 m), texto com maiúsculas de 2 mm (Arial: algarismo = 0,556 em,
 # maiúscula = 0,716 em → 0,776, arredondado a 0,78 → 1,56 mm por algarismo):
-# - cota de 5 cm: "5" tem 1,56 mm = 0,078 m > 0,05 m entre as linhas → fora. Recuo = símbolo 1,5 + afastamento 0,8 =
-#   2,3 mm = 0,115 m; a linha vai de x = 0 a 0 − 0,115 − 0,078 = −0,193; o texto centrado em x = −0,115 − 0,039 =
-#   −0,154, embaixo da linha: y = −0,5 − (0,8 + 2) × 0,05 = −0,64.
-# - cota de 20 cm: "20" tem 3,12 mm = 0,156 m < 0,20 m → dentro, centrado em x = 0,1, acima: y = −0,5 + 0,04 = −0,46.
+# Afastamento do texto 1,0 mm (pedido do Eng. Rodrigo em 23/11/2026; antes 0,8 mm), oráculo refeito à mão:
+# - cota de 5 cm: "5" tem 1,56 mm = 0,078 m > 0,05 m entre as linhas → fora. Recuo = símbolo 1,5 + afastamento 1,0 =
+#   2,5 mm = 0,125 m; a linha vai de x = 0 a 0 − 0,125 − 0,078 = −0,203; o texto centrado em x = −0,125 − 0,039 =
+#   −0,164, embaixo da linha: y = −0,5 − (1,0 + 2) × 0,05 = −0,65.
+# - cota de 20 cm: "20" tem 3,12 mm = 0,156 m < 0,20 m → dentro, centrado em x = 0,1, acima: y = −0,5 + 0,05 = −0,45.
 
 
 def test_texto_da_cota_pequena_vai_para_fora():
@@ -511,27 +512,28 @@ def test_texto_da_cota_pequena_vai_para_fora():
     mm = lambda v: v * 0.05                                      # noqa: E731
     g = ct.geometria("Cota linear", [(0.0, 0.0), (0.05, 0.0), (0.02, -0.5)], ct.ParametrosCota(), mm, "horizontal")
     assert g.texto == "5" and g.texto_fora
-    assert g.ponto_texto == pytest.approx((-0.154, -0.64))
-    assert ((0.0, -0.5), pytest.approx((-0.193, -0.5))) in [(tuple(a), b) for a, b in g.linhas]
+    assert g.ponto_texto == pytest.approx((-0.164, -0.65))
+    assert ((0.0, -0.5), pytest.approx((-0.203, -0.5))) in [(tuple(a), b) for a, b in g.linhas]
     g = ct.geometria("Cota linear", [(0.0, 0.0), (0.20, 0.0), (0.1, -0.5)], ct.ParametrosCota(), mm, "horizontal")
     assert g.texto == "20" and not g.texto_fora
-    assert g.ponto_texto == pytest.approx((0.1, -0.46))
+    assert g.ponto_texto == pytest.approx((0.1, -0.45))
     assert len(g.linhas) == 3                                    # linha de cota e duas de chamada, sem prolongamento
 
 
 def test_texto_proprio_e_varias_linhas_da_cota_pequena():
     """Revisão J.15g4: o critério usa o texto que aparece. "<> cm" na cota de 20 cm: "20 cm" = 0,78 × 2 + 0,39 + 0,9 ×
-    2 = 3,75 × 2 mm = 7,5 mm = 0,375 m > 0,20 m → fora; a linha vai até 0 − 0,115 − 0,375 = −0,49. Duas linhas
-    ("A\\n<>") na cota de 5 cm: o bloco fica embaixo: y = −0,5 − (0,8 + 2 × (1 + 1,6)) × 0,05 = −0,80."""
+    2 = 3,75 × 2 mm = 7,5 mm = 0,375 m > 0,20 m → fora; a linha vai até 0 − 0,125 − 0,375 = −0,50 (afastamento 1,0 mm,
+    23/11/2026). Duas linhas ("A\\n<>") na cota de 5 cm: o bloco fica embaixo: y = −0,5 − (1,0 + 2 × (1 + 1,6)) × 0,05 =
+    −0,81."""
     from estructo.desenho import cotas as ct
     mm = lambda v: v * 0.05                                      # noqa: E731
     pts = [(0.0, 0.0), (0.20, 0.0), (0.1, -0.5)]
     g = ct.geometria("Cota linear", pts, ct.ParametrosCota(), mm, "horizontal", "<> cm")
-    assert g.texto_fora and ((0.0, -0.5), pytest.approx((-0.49, -0.5))) in [(tuple(a), b) for a, b in g.linhas]
+    assert g.texto_fora and ((0.0, -0.5), pytest.approx((-0.50, -0.5))) in [(tuple(a), b) for a, b in g.linhas]
     assert not ct.geometria("Cota linear", pts, ct.ParametrosCota(), mm, "horizontal").texto_fora
     g = ct.geometria("Cota linear", [(0.0, 0.0), (0.05, 0.0), (0.02, -0.5)], ct.ParametrosCota(), mm, "horizontal",
                      "A\n<>")
-    assert g.texto_fora and g.ponto_texto[1] == pytest.approx(-0.80)
+    assert g.texto_fora and g.ponto_texto[1] == pytest.approx(-0.81)
 
 
 # ---- J.15g3: alinhamento da cota pelo snap Sobre a linha (pedido de 11/11/2026 01h58) -------------------------------

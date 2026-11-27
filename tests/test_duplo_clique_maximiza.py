@@ -1,6 +1,7 @@
 """Pedido do Eng. Rodrigo (10/11/2026): dois cliques na vista 3D maximizam a vista; dois cliques num elemento da planta
-abrem as propriedades. Pedido de 11/11/2026: dois cliques no vazio do modelador trocam as janelas em ciclo (planta e
-3D, padrão; planta, 3D e elevação; só a planta; de novo planta e 3D)."""
+abrem as propriedades. Pedido de 16/11/2026 (substitui o ciclo de 11/11/2026): dois cliques no vazio do modelador
+alternam entre a planta com o 3D ao lado e só a planta; dois cliques no 3D maximizam o 3D e, de novo, voltam à vista
+dividida."""
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QMouseEvent
 
@@ -36,15 +37,20 @@ def test_dois_cliques_no_vazio_maximizam_e_no_elemento_abrem_propriedades(qtbot)
     janela.definir_arranjo(ARRANJO_PADRAO)
     assert editor.nomes_das_janelas() == ("Planta", "3D")
     vistos = []
-    for _ in range(3):
+    for _ in range(2):
         planta = editor.plantas["Planta"]
         planta.enquadrar()
         _duplo(planta, 60.0, 60.0)                           # longe do edifício: vazio
         qtbot.waitUntil(lambda: editor.plantas.get("Planta") is not planta)
         vistos.append(editor.nomes_das_janelas())
         assert editor.maximizada() is None
-    assert vistos == [("Planta", "3D", "Elevação"), ("Planta",), ("Planta", "3D")]
+    assert vistos == [("Planta",), ("Planta", "3D")]
     assert janela.arranjo_modelador() == ARRANJO_PADRAO
+    vista3d = editor.vistas3d["3D"]
+    vista3d.duploCliqueVazio.emit()                          # 3D maximizado
+    assert editor.maximizada() == "3D" and editor.janelas["Planta"].isHidden()
+    vista3d.duploCliqueVazio.emit()                          # de novo: planta e 3D divididos
+    assert editor.maximizada() is None and not editor.janelas["Planta"].isHidden()
     planta = editor.plantas["Planta"]
     janela.barra_topo.pavimento.setCurrentIndex(janela.barra_topo.pavimento.findData(tipo.id))
     assert planta.pavimento_ativo == tipo.id
@@ -73,3 +79,11 @@ def test_dois_cliques_no_vazio_do_3d(qtbot):
     assert vezes == [1]
     vista.fechar()
     assert EditorEmConstrucao.alternar_maximizada
+
+
+def test_proximo_arranjo_alterna_so_planta_e_planta_com_3d():
+    from estructo_ui.navegador import proximo_arranjo
+    assert proximo_arranjo("Só planta") == "Planta e 3D"
+    assert proximo_arranjo("Planta e 3D") == "Só planta"
+    assert proximo_arranjo("Planta e elevação") == "Só planta"
+    assert proximo_arranjo("Planta, 3D e elevação") == "Só planta"

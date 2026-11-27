@@ -1,8 +1,8 @@
 # ESTRUCTO — Planejamento integrado
 
-**Versão 0.15 • 12/11/2026 • Documento único e evolutivo**
+**Versão 0.20 • 26/11/2026 • Documento único e evolutivo**
 
-Este arquivo **substitui** o `PLANEJAMENTO.md` v0.4 e a especificação `Arquitetura integrada de análise estrutural.md` v1.0. O conteúdo dos dois foi fundido sem perda de requisitos; as fases 0–10 e os gates G00–G15 viraram uma única sequência (seção 16). Os acréscimos da revisão crítica de 05/11/2026 estão marcados com **[v0.5]** para facilitar a conferência; os da organização das ferramentas (inventário do TQS), com **[v0.6]**; os do padrão de desenho de armação (DXFs de exemplo do TQS), com **[v0.7]**; os pedidos de 07/11/2026 sobre modelador, vistas, documentação e emissão, com **[v0.8]**; a meta de equivalência ao TQS Pleno, com **[v0.9]**; o preparo para controle por IA via MCP, com **[v0.10]**; os objetos de volumetria (sólidos 3D sem caráter estrutural), com **[v0.11]**; o editor gráfico e de armaduras (ADR-0007), com **[v0.12]**; o dimensionamento e o detalhamento de lajes como frente própria, com **[v0.13]**; os blocos sobre estacas como frente própria, com **[v0.14]**; o que estiver marcado **[proposta]** ainda depende de decisão do Eng. Rodrigo.
+Este arquivo **substitui** o `PLANEJAMENTO.md` v0.4 e a especificação `Arquitetura integrada de análise estrutural.md` v1.0. O conteúdo dos dois foi fundido sem perda de requisitos; as fases 0–10 e os gates G00–G15 viraram uma única sequência (seção 16). Os acréscimos da revisão crítica de 05/11/2026 estão marcados com **[v0.5]** para facilitar a conferência; os da organização das ferramentas (inventário do TQS), com **[v0.6]**; os do padrão de desenho de armação (DXFs de exemplo do TQS), com **[v0.7]**; os pedidos de 07/11/2026 sobre modelador, vistas, documentação e emissão, com **[v0.8]**; a meta de equivalência ao TQS Pleno, com **[v0.9]**; o preparo para controle por IA via MCP, com **[v0.10]**; os objetos de volumetria (sólidos 3D sem caráter estrutural), com **[v0.11]**; o editor gráfico e de armaduras (ADR-0007), com **[v0.12]**; o dimensionamento e o detalhamento de lajes como frente própria, com **[v0.13]**; os blocos sobre estacas como frente própria, com **[v0.14]**; a importação de edifício detalhado do TQS, com **[v0.19]**; o plano de validação independente do TQS, com **[v0.20]**; o que estiver marcado **[proposta]** ainda depende de decisão do Eng. Rodrigo.
 
 Este documento planeja o trabalho. Não registra como implementados recursos futuros, não certifica motores existentes, não executa validação normativa e não demonstra equivalência ao TQS. Ainda não houve execução de solver, comparação numérica com o TQS nem benchmark do visualizador.
 
@@ -105,6 +105,8 @@ O roadmap técnico (seção 16) leva muito tempo até o primeiro dimensionamento
 | R5 Capacidades avançadas | Construção incremental, reologia, protensão, dinâmica e liberação geral | G12, G13, G14, G15 |
 
 O R1 usa o que a família já faz hoje com o TQS: leitura da listagem GREANA, dos esforços exportados e da planta de formas em DXF (CalcPunc, Nokkentved), e escrita para o editor de armação do TQS por Python (CalcPunc/PavPlus). [v0.5] A leitura por arquivos texto e DXF funciona em todas as versões. A integração por Python só existe na **V25**: na V22 e na V23 o R1 trabalha apenas por arquivos, e a volta de armaduras para o TQS fica restrita à V25. Isso também fornece a infraestrutura para extrair baselines na validação (seção 19).
+
+[v0.19] **Entrega intermediária RT, edifício detalhado vindo do TQS (pedido do Eng. Rodrigo em 16/11/2026, D-10).** Assim que o editor de armaduras 2D, o detalhamento padrão e a emissão estiverem prontos, e antes de qualquer análise ou dimensionamento próprios, o Estructo passa a remontar um edifício já calculado e detalhado no TQS, detalhar e emitir as fôrmas por conta própria e emitir as armaduras que vieram do TQS como ferros do Estructo. Escopo, aceite e riscos na seção 13.8; gate G11T; ROADMAP fase T.
 
 ### 2.1 Modo de desenvolvimento: agentes de IA com coordenação do engenheiro [v0.5]
 Decisão de 05/11/2026: a implementação será feita por agentes de IA trabalhando de forma contínua (computador ligado 24 h), com o Eng. Rodrigo validando e coordenando. Consequências para o plano:
@@ -390,12 +392,45 @@ Famílias: geometria, conectividade, cargas, critérios, analítico, solver, dim
 ### 7.2 Critério como objeto
 Todo critério (fatores, limites, redutores, regras de detalhamento, convenções de comprimento) é um objeto com: identificador, valor, padrão, faixa válida, unidade, item da norma ou referência, escopo (escritório, edifício, pavimento, elemento), autor e data da alteração, e lista de resultados afetados. A tela de critérios mostra o valor efetivo e de onde ele vem (padrão → escritório → edifício → pavimento → elemento), no mesmo espírito da precedência de vistas (seção 13.3). Alterar um critério mostra antes de aplicar o que será invalidado.
 
+[v0.17] **Regra geral do Eng. Rodrigo (13/11/2026): tudo o que é configurável é critério.** Todo elemento ou
+comportamento com mais de uma configuração possível, por norma ou por decisão do engenheiro, é editável na Central de
+critérios e gravado nos arquivos de critérios, divididos em categorias. Entram, além dos critérios de norma: aparência
+(cores, fontes, altura e cor de texto), layout (tamanho de folha, carimbo, espaço livre entre desenhos), interface,
+modelagem, fôrmas, desenho, cada elemento (vigas, pilares, lajes, fundações, muros, escadas) e as preferências do
+usuário (por exemplo, a lista de bitolas disponíveis para o detalhamento). A lista pode ficar extensa; a otimização
+para deixar só os relevantes vem depois. Consequências: (1) o critério deixa de ser só numérico e passa a ter tipo
+(número, escolha, lista, texto, cor, fonte); (2) a Central organiza as categorias em grupos (Interface e aparência,
+Layout e emissão, Modelagem, Análise e norma, Elementos, Desenho e detalhamento, Preferências do usuário); (3) as
+configurações que hoje vivem em arquivos próprios (esquema de plotagem `.LAYER`, estilos de armação, parâmetros de
+visualização, unidades, distribuição de pranchas) aparecem na Central como categorias, sem mudar o arquivo de origem;
+(4) todo item novo nasce com os seus valores configuráveis no catálogo, nunca como constante solta no código. ROADMAP
+P.8.
+
 ### 7.3 "Por quê?" em todo resultado
 Qualquer número calculado (armadura requerida, flecha, γz, comprimento de ancoragem, espaçamento de estribos) abre uma árvore de explicação: combinação governante → esforços concomitantes → critérios usados → fórmula com item da norma → valores intermediários → resultado. A mesma árvore alimenta o memorial.
 
 ### 7.4 Memorial por elemento e por edifício
 Gerado da mesma trilha de explicação, no padrão editorial da família (`PADRAO-MEMORIAL-PDF`): capa, critérios, hipóteses, verificações com fórmulas e itens, hipóteses conservadoras assumidas e pendências. Serve para responder a análises técnicas de projeto.
 [v0.8] O memorial é gerado do modelo e depois editado e completado pelo engenheiro com dados, capturas e informações do projeto; as partes geradas continuam ligadas à revisão de origem (MEM-01).
+
+[v0.18] **Memorial único (pedido do Eng. Rodrigo, 13/11/2026).** Os memoriais que hoje existem nos apps da família
+(FundaCalc, FNSvigas, CalcPunc, SapataCalc, MuroCalc, Nokkentved e os que vierem) são juntados num memorial único do
+Estructo, que cobre todos os elementos do edifício. Regras:
+1. **Padrão resumido.** O memorial de cálculo e descritivo do edifício mostra, por elemento, só o resumo das
+   verificações (o que foi verificado, o resultado, a razão solicitação/resistência e o item da norma), sem os pormenores
+   do cálculo. Hipóteses gerais, materiais, critérios e combinações aparecem uma vez, no início.
+2. **Detalhado por seleção.** O engenheiro pode exportar o memorial detalhado de um ou mais elementos selecionados (na
+   árvore, na planta ou na lista), com o mesmo grau de detalhe dos apps isolados hoje (passo a passo, fórmulas e itens).
+3. **Uma estrutura para todos.** Cada motor (sapata, alavanca, muro, punção, bloco, viga, pilar, laje, escada) entrega
+   ao memorial as mesmas peças: identificação, dados, verificações com resultado e item, hipóteses conservadoras,
+   pendências e o detalhe passo a passo. O memorial monta o resumo e o detalhado a partir delas, no padrão editorial da
+   família (`PADRAO-MEMORIAL-PDF`). As frentes de vigas (D-280 em diante) e de blocos (Q.10) e a de pilares (U.15) já
+   preveem memorial; todas usam esta estrutura.
+4. **Configurável.** O nível de detalhe padrão, as seções incluídas, o agrupamento (por pavimento ou por tipo de
+   elemento) e o formato (PDF e o texto editável) são critérios da categoria Emissão (7.2 [v0.17]).
+5. **Emissão.** O memorial entra no fluxo de emissão (13.6, DOC-15 a DOC-23): fica ligado à revisão do modelo, passa
+   a «atualizar» quando um elemento dele muda e, ao ser emitido, gera revisão com os elementos alterados.
+ROADMAP P.9.
 
 ### 7.5 Trilha de auditoria e travas
 Cada emissão guarda: revisão do modelo, critérios, snapshot e build do solver, resultados, reconhecimentos de ocorrências médias, aprovações e autor. Emissão executiva exige zero ocorrência grave e todas as médias reconhecidas. O programa não emite como "executivo" um elemento cujo cálculo esteja obsoleto.
@@ -761,6 +796,13 @@ Gerada do modelo por pavimento, com template do escritório:
 - Indicação de cortes com vistas de corte geradas.
 - Quadro de pilares e carimbo.
 - Anticolisão de textos: algoritmo de posicionamento com prioridades e posições travadas pelo usuário preservadas na regeneração.
+- [v0.19] **Título automático** da planta de fôrmas (pedido do Eng. Rodrigo em 16/11/2026): gerado do pavimento
+  (nome, nível e escala) e posto no **canto superior esquerdo** da planta, regenerado quando o pavimento muda.
+- [v0.19] **Cotagem automática** das plantas de fôrmas e de locação (pedido de 16/11/2026): cadeia de cotas **entre os
+  eixos dos pilares** e cadeia de **cotas acumuladas dos eixos** a partir do eixo de origem, nas duas direções, sem
+  sobreposição com elementos, textos e outras cotas. Distâncias das linhas de cota, lados, arredondamento e o que cotar
+  ficam nos critérios (Central de critérios, categoria Desenho de fôrmas). O estilo segue as plantas de fôrmas do
+  escritório quando o modelo chegar; até lá, as camadas e fontes do padrão de desenho (LINHACOTA, Romans).
 
 ### 13.5 Pranchas de armação [v0.5]
 - **Vigas**: elevação com barras longitudinais e trechos de estribos, seções transversais, formas das barras rebatidas com marca, quantidade, bitola, comprimento; vigas contínuas quebradas entre folhas com referência.
@@ -793,12 +835,89 @@ Arrastar uma vista para a folha cria viewport vivo; o usuário ativa, cota, anot
 - **Duplo clique** num elemento da folha abre a edição dele; ao voltar, a folha e a relação de aço se atualizam.
 - Pranchas de **cortes e perspectivas** a partir do 3D, com estilo por tipo de elemento, arestas, linhas ocultas e transparência.
 
+[v0.16] **Fluxo de edição e emissão pedido em 13/11/2026** (`docs/interface/PEDIDOS-13-11-2026.md`, DOC-15 a DOC-23):
+o processamento global gera os detalhes de armadura no projeto, mostrados na árvore em pastas por pavimento e categoria,
+com miniaturas; duplo clique na miniatura abre o editor de armaduras do elemento; o botão **Verificar** marca o elemento
+como verificado e detalhado; a folha nasce vazia, recebe os detalhes puxados por pavimento e a tabela geral de aço, e ao
+ser salva fica **«aguardando emissão»**; **Emitir** converte todas as folhas (fôrmas e armaduras) nos formatos
+escolhidos (DXF, PDF e, depois do ADR do G03, DWG). As folhas ficam ligadas ao modelador e aos detalhes: qualquer
+edição muda a folha para **«atualizar detalhamento»**, com sinal vermelho; ao atualizar e confirmar, a revisão é
+gerada automaticamente com a descrição dos elementos alterados. O elemento ou a fôrma verificado (símbolo verde) ganha
+um cadeado na miniatura; reabrir e editar segue normal, mas ao concluir um aviso diz que o elemento já foi editado e
+emitido, e salvar gera revisão na prancha emitida; a janela de emissão tem uma opção, desligada por padrão e com aviso,
+para emitir sem gerar revisão (DOC-22, DOC-23).
+
 Estados documentais: em elaboração, desatualizado, revisado, emitido. Um pacote contém revisões de modelo, critérios, resultados, dimensionamento, barras, colisões, vistas, templates, fontes e exportadores, com arquivos, hashes e relatório de pendências. Alterações posteriores não modificam o pacote. Estudo, revisão e executivo têm perfis de bloqueio explícitos (seção 7.5).
 
 PDF vetorial, DXF e **DWG** saem do mesmo motor documental; [v0.7] a lista de corte e dobra também sai em **BVBS** (formato das máquinas de corte e dobra, oferecido pelo TQS); IFC sai do modelo físico e das barras (os quatro formatos são obrigatórios, decisão de 05/11/2026). RVT e arquivos internos do TQS não são presumidos. DWG exige biblioteca própria: as opções são o SDK da Open Design Alliance (pago, licença comercial), o ODA File Converter gratuito convertendo o DXF gerado (verificar se os termos permitem distribuir junto com o produto) ou LibreDWG (GPL, incompatível com distribuição fechada). Decisão por ADR no G03, com o DWG testado abrindo no AutoCAD e no TQS. Formatos suportados têm versão e matriz de teste. Acabamento feito em cópia externa não volta ao modelo.
 
 ### 13.7 Métrica de eficiência [v0.5]
 Medir, num pavimento real, tempo e número de ações do "pavimento dimensionado" até "pranchas de formas e armação emitidas", contra o fluxo atual do escritório (TQS + acabamento em CAD). É a evidência do objetivo O4.
+
+### 13.8 Importação de edifício detalhado do TQS [v0.19]
+Pedido do Eng. Rodrigo em 16/11/2026 (D-10): depois que a edição, o detalhamento e a emissão estiverem prontos, mesmo sem
+análise e dimensionamento, importar um edifício do TQS cujas armaduras já foram verificadas e detalhadas lá, montar no
+Estructo as plantas de fôrmas, detalhar as fôrmas por ele e emitir as armaduras vindas do TQS. O Estructo **não calcula
+nem verifica** nada nesse fluxo: a responsabilidade pelo dimensionamento é do TQS, e a origem fica registrada em cada
+elemento, detalhe, prancha e memorial.
+
+**Começa depois de:** Fase P (editor gráfico e de armaduras 2D, ferro inteligente, tabela de ferros única), detalhamento
+padrão de cada tipo de elemento no edifício-modelo e fluxo de emissão (13.6, G11A: folhas, lista de emissão,
+revisões). Não depende do G04 a G10.
+
+**Fontes aceitas** (CLAUDE.md; desde 22/11/2026 o binário do TQS pode ser lido onde o texto não cobre, conferido contra o texto):
+- **LDF** das plantas (arquivo textual de fôrmas do Modelador Estrutural), já lido para o Mod-Padrão (K.7a, K.7b, D-98).
+  É o caminho principal da geometria, porque traz nós, eixos, seções e situações exatas.
+- **DXF da planta de fôrmas** (F_2_2), lido pelas camadas do `LAYERST.DAT` de fôrmas (VIGAS, PILARES, NOMEPIL, EIXOS...)
+  e pelas etiquetas (`V12 15×50`, `P5 20×60`). Caminho de reserva quando só há os desenhos (edifício de terceiros ou sem a
+  pasta do TQS) e caminho de conferência do LDF. Reaproveita o reconhecimento de pilares do CalcPunc (`importacao_tqs/`).
+- **DXF de armadura de cada elemento** (vigas V_7_4, pilares P_8_5, lajes L_3_14/L_3_15/L_3_4, sapatas Fun_4_3, blocos
+  Fun_4_4, escadas E_22_2, reservatórios EE_25_1), com a tabela de ferros e o resumo de aço do próprio desenho como
+  conferência. O formato dos textos e das camadas já foi estudado em `docs/desenho/PADRAO-DESENHO-ARMACAO.md`
+  (79 DXFs de `Estructo_v0.1\REF-TQS\DXF EXEMPLOS`, 38 a fundo).
+
+**Fôrmas.** Remontar pilares, vigas, lajes, eixos e níveis por pavimento; cotas e pés-direitos vêm do assistente do
+edifício quando o LDF não os traz. O reconhecimento é **semiautomático**: uma janela de conferência mostra o DXF do TQS
+ao fundo e os elementos reconhecidos por cima, com grau de confiança, e lista as pendências (pilar sem nome, seção
+ambígua, viga sem apoio, laje aberta). Nada entra no modelo sem o aceite do engenheiro, e toda correção passa pelos
+comandos de domínio (desfazer, MCP). Depois a planta de fôrmas é gerada e detalhada pelo Estructo (13.4) e comparada
+automaticamente com a do TQS (contornos, cotas e etiquetas), com relatório de diferenças.
+
+**Armaduras como ferros do Estructo (caminho bom).** Ler de cada DXF de elemento as chamadas de barra (no TQS cada campo
+é um TEXT separado, na ordem `quantidade  N<marca>  ø <bitola>  [C/<esp>]  C=<comprimento>`), as polilinhas das barras
+rebatidas com as medidas dos trechos, as faixas de estribos e as seções. Associar chamada e barra por proximidade e pela
+soma dos trechos igual ao `C=`. Conferir cada posição contra a tabela de ferros e o resumo de aço do próprio desenho
+(quantidade, bitola, comprimento e peso por bitola). As posições aprovadas viram barras do editor 2D (ferro inteligente
+da Fase P), ligadas ao elemento importado, com origem «importado do TQS» e trava de cálculo: o Processar não as recalcula
+nem as apaga. Tabela geral e resumo de aço só pelo `estructo/desenho/tabela_aco.py`; o desenho segue as pranchas do
+escritório (`privado/REF-PRANCHAS`) e as camadas do padrão de desenho (FERRO 160, TEXTARM 50...), não o leiaute do DXF
+do TQS.
+
+**Armaduras como desenho (reserva).** O elemento cujo DXF não passa na conferência entra como detalhe-desenho: o DXF é
+convertido para as camadas do Estructo e posto na folha como bloco, marcado como «desenho importado, sem ferro
+inteligente». O aço dele entra no resumo apenas pelo que a tabela do TQS declara, também marcado. O engenheiro pode
+promover o detalhe a ferros depois de corrigir as pendências.
+
+**Emissão.** Os detalhes importados entram nas folhas como os nativos: puxar por pavimento, montagem automática, lista
+de emissão, revisões e estados (13.6). Mudança posterior da fôrma marca o detalhe importado como desatualizado e pede
+confirmação; o Estructo nunca refaz sozinho uma armadura importada.
+
+**Fora do escopo inicial:** análise, dimensionamento, verificação normativa das armaduras importadas, colisão 3D de
+barras importadas (a posição no espaço só é aproximada pelo desenho 2D) e a volta das armaduras para o TQS.
+
+**Aceite (gate G11T).** Em 2 a 3 edifícios reais do escritório escolhidos pelo Eng. Rodrigo (um pequeno; um com laje
+nervurada, pilares de seção variável ou vigas inclinadas; um com sapatas e blocos), com as tolerâncias aprovadas por ele
+**antes** do primeiro caso (ponto de validação do CLAUDE.md):
+1. Fôrmas: todo pilar, viga e laje reconhecido ou listado como pendência; nenhum elemento errado aceito sem aviso; a
+   planta de fôrmas do Estructo sem diferença geométrica acima da tolerância contra a do TQS.
+2. Armaduras: por elemento, as posições lidas iguais às da tabela do TQS em marca, quantidade, bitola e comprimento; o
+   peso por bitola do resumo dentro da tolerância de arredondamento aprovada; a fração de elementos que caiu na reserva
+   medida e registrada por tipo.
+3. Emissão: pranchas de fôrmas e de armaduras emitidas em DXF e PDF e conferidas pelo Eng. Rodrigo nas capturas.
+4. Esforço: tempo e número de ações da importação à emissão medidos num pavimento (métrica da 13.7).
+
+Os DXFs, LDFs e pranchas desses edifícios nunca vão para o repositório: ficam em `privado/` ou no `estructo-baselines`;
+no repositório só entram arquivos sintéticos no mesmo formato.
 
 ## 14. Visualizador 3D — referência Trimble Connect
 
@@ -927,6 +1046,7 @@ Esta tabela substitui as fases 0–10 da v0.4 e a tabela de gates da especifica�
 | G10B [v0.14] | Blocos sobre estacas: reações, bielas e tirantes, verificações e detalhamento | Exemplos de livro (Blévot, Schiel, bielas e tirantes gerais) com página; consistência entre métodos (R2 = R1, B3 = B1) e convergência; edifícios de teste com blocos do TQS V22 com tolerâncias aprovadas antes; DXF conferido com os do escritório | 6, 8 | R1/R4 |
 | G10P [v0.15] | Pilares: 2ª ordem local por vários métodos, pilar-parede, dimensionamento e detalhamento | Oráculos pela hierarquia da D-235 (soluções fechadas, norma à mão, livros consolidados e ensaios publicados, com página); consistência entre métodos (P3 ≈ P4 no domínio do P3) e convergência do método geral; edifícios de teste com pilares do TQS V22 com tolerâncias aprovadas antes; casos de pilar da 11.4 com a referência Eberick | 6, 8 | R1/R4 |
 | G11 | Edição inteligente | Reconciliação B/U/N, estados de aprovação, CT-18 | 10 (parte) | R4 |
+| G11T [v0.19] | Edifício detalhado importado do TQS | Seção 13.8: fôrmas remontadas pelo LDF ou pelo DXF com conferência, planta de fôrmas do Estructo comparada com a do TQS, posições de armadura iguais às tabelas do TQS nos edifícios de teste do Eng. Rodrigo, emissão conferida; tolerâncias aprovadas antes | — | RT |
 | G11A [v0.5] | Pranchas de produção | Planta de formas (13.4), pranchas de armação (13.5), montagem automática, emissão com pacote, métrica de eficiência (13.7) | 10 | R2/R4 |
 | G12 | Construção incremental | CT-12, ativação e idade; depois CT-13 | — | R5 |
 | G13 | Ampliação física e temporal | Reologia, protensão (FNSvigas inventariado), contato e SSI conforme casos | 9 | R5 |
@@ -934,7 +1054,7 @@ Esta tabela substitui as fases 0–10 da v0.4 e a tabela de gates da especifica�
 | G14V [v0.5] | Visualizador em escala | Edifício real e federação no hardware de referência; comparação com Trimble quando possível | 2, 10 | R4 |
 | G15 | Edifícios canônicos e liberação | CT-17, cobertura declarada, catálogo de consistência completo, instalador, pacote reproduzível | 10 | R5 |
 
-Dependências: G00 e G01 antes de tudo. G02 e G03 comprovam experiência e associação documental em paralelo com a definição dos contratos. G03A depende de G03. [v0.13] G10L depende da Fase P (núcleo 2D, ferro inteligente, faixas e DXF), do G05A (lajes, vigas e apoios do pavimento) e, para os esforços, do G04T (importados, R2) ou do G07 (próprios, R4). G04T depende de G01 e reaproveita o CalcPunc/Nokkentved. G05A depende de G02 e G03. G04–G09 constroem a análise própria; o modelo analítico é especificado desde G01 mesmo que o solver venha depois. Dimensionadores legados podem ser adaptados e testados isoladamente antes de G10, mas só recebem esforços globais próprios depois dos gates de análise correspondentes; no R1 recebem esforços importados, identificados como tal. A sequência construtiva elástica precede reologia e não linearidade. Shells têm gate próprio. Auditoria, IFC e desempenho continuam em todos os gates.
+Dependências: G00 e G01 antes de tudo. [v0.19] G11T depende da Fase P, do detalhamento padrão de cada tipo de elemento e da parte de emissão do G11A; não depende da análise (G04 a G10). G02 e G03 comprovam experiência e associação documental em paralelo com a definição dos contratos. G03A depende de G03. [v0.13] G10L depende da Fase P (núcleo 2D, ferro inteligente, faixas e DXF), do G05A (lajes, vigas e apoios do pavimento) e, para os esforços, do G04T (importados, R2) ou do G07 (próprios, R4). G04T depende de G01 e reaproveita o CalcPunc/Nokkentved. G05A depende de G02 e G03. G04–G09 constroem a análise própria; o modelo analítico é especificado desde G01 mesmo que o solver venha depois. Dimensionadores legados podem ser adaptados e testados isoladamente antes de G10, mas só recebem esforços globais próprios depois dos gates de análise correspondentes; no R1 recebem esforços importados, identificados como tal. A sequência construtiva elástica precede reologia e não linearidade. Shells têm gate próprio. Auditoria, IFC e desempenho continuam em todos os gates.
 
 Não há prazo fechado. Estimar esforço depois do G00 e do G02, com capacidade de desenvolvimento definida (pergunta P2), registrando risco e paralelismo possível. O primeiro marco não equivale à cobertura dos programas de referência.
 
@@ -978,6 +1098,11 @@ Aceite: nenhuma divergência geométrica conhecida entre representações; erros
 - Planta de formas e pranchas de armação; montagem automática de folhas.
 - [v0.13] Lajes maciças: faixas, dimensionamento e detalhamento com esforços importados do TQS (11.6, G10L, D-130).
 - Federação IFC, medições e vistas salvas.
+- [v0.19] Importação de edifício detalhado do TQS (13.8, G11T, ROADMAP fase T), depois da edição e da emissão.
+- [futuro, 24/11/2026] Caminho inverso: exportar para o TQS um edifício montado no Estructo (no mínimo pavimentos e
+  elementos lançados no Modelador Estrutural do TQS), pela ponte Python com o TQS do Eng. Rodrigo (ROADMAP T.11).
+  Pausado por ele em 24/11/2026; nada implementado. Ao retomar: estudo de viabilidade com o código da ponte; gravar na
+  pasta do TQS só com liberação explícita dele.
 - [v0.10] Servidor MCP de leitura e modelagem (10.1), depois do G05A e do ADR.
 - [v0.11] Objetos de volumetria (15.4): sólidos, transformações e objetos paramétricos; booleanas depois do kernel
   geométrico e IFC depois do perfil IFC (G03).
@@ -1065,6 +1190,15 @@ Além disso: testes analíticos, patch tests de superfícies, equilíbrio e inva
 ### 19.4 Casos calibradores CT-C [v0.5]
 Antes de comparar edifícios (CT-06 em diante), modelos mínimos no TQS que isolam **um parâmetro de calibração por vez** (seção 6.1): viga–pilar com e sem flexibilização da ligação; pilar com MULAXI padrão e 1,0; grelha com divisor de torção variado; laje apoiada em pilar com as opções de apoio; redutores ELU/ELS. Cada CT-C documenta o efeito do parâmetro no TQS e a reprodução no Estructo. Sem isso, diferenças em edifícios ficam indistinguíveis entre erro e idealização.
 
+### 19.5 Validação independente do TQS [v0.20, aprovado em 26/11/2026]
+Pedido do Eng. Rodrigo (26/11/2026): o programa não pode ficar "viciado" nos critérios e hipóteses do TQS. A comparação com o TQS prova a concordância com aqueles critérios, não a regra geral. O TQS continua sendo o baseline de aceite (19.1), mas nenhuma verificação do Estructo fica com um oráculo só. O plano completo está em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md` e propõe:
+
+- **Princípios:** cada verificação validada concorda com pelo menos duas naturezas de oráculo (norma à mão, matemática exata, bibliografia/ensaio, programa independente, propriedade, projeto executado), uma delas norma, solução fechada ou bibliografia; regra que só se justifica pelo TQS vira critério configurável, não regra do motor; oráculo commitado antes de rodar o código; motor portado de app da família e fontes ligadas ao TQS (Kimura, manuais) não contam como independentes.
+- **Camadas C1 a C10:** norma com testes de fronteira; soluções analíticas; exemplos publicados com classes de fonte A/B/C/P (as notas de aula do Bastos, hoje oráculo em cerca de 15 testes, passam a classe C e ganham fonte A ao lado); outros programas (FTOOL, OpenSees, CAST, GEO5, SAP2000 se houver); varredura pairwise dos critérios de modelagem e dimensionamento, com 3-wise nos grupos que interagem e o mesmo conjunto rodado no TQS; testes de propriedade (Hypothesis) e relações metamórficas; testes de mutação; verificação formal seletiva em Lean 4 (piloto de 5 a 10 lemas); rastreabilidade de cada resultado ao item e ao critério; edifícios reais executados, olhando as divergências.
+- **Matriz de casos por elemento** (análise, vigas, pilares, lajes e punção, sapatas, blocos e estacas, muros), invariantes por elemento, níveis de maturidade N0 a N4 e o gate **G-VI**: elemento só entra em versão para projeto com tudo em N3 e o ELU em N4.
+- Maior lacuna levantada em 26/11: pilares sem exemplo de livro de flexo-compressão normal e oblíqua.
+- Fase VI do ROADMAP; o item VI.0 é ponto de validação do Eng. Rodrigo.
+
 ## 20. Riscos e decisões pendentes
 
 ### 20.1 Riscos
@@ -1081,6 +1215,10 @@ Antes de comparar edifícios (CT-06 em diante), modelos mínimos no TQS que isol
 | R7 Deriva documental | Este documento único; decisões em registro D-xx/ADR; histórico curto |
 | R8 Agentes alterando oráculos ou acumulando dívida sem revisão | Regras invioláveis e pontos de validação da seção 2.1; revisão por lote; integração contínua |
 | R12 [v0.13] Detalhamento de lajes subestimado (sem motor na família, muitas situações e centenas de posições por planta) | Frente própria com gate G10L (11.6); peças comuns na Fase P; solução de barras quebrada por situação; casos CT-25 contra o TQS |
+| R13 [v0.19] Ferro do DXF do TQS é só linha e texto: a associação chamada ↔ barra é heurística | Conferência obrigatória contra a tabela de ferros e o resumo do próprio desenho; posição sem conferência não vira ferro; reserva como desenho, marcada |
+| R14 [v0.19] DXF diferente por versão do TQS, critério de desenho e `LAYERST.DAT` (camadas renomeadas, textos e blocos explodidos, escalas) | Perfis de leitura por versão e por arquivo de camadas; testes com DXFs sintéticos de cada perfil; casos reais em `privado/` |
+| R15 [v0.19] Armadura importada desligada da geometria: fôrma editada depois deixa a armadura errada | Trava de cálculo e estado «desatualizado» ao mudar a fôrma; confirmação antes de emitir; nunca recálculo automático |
+| R16 [v0.19] Responsabilidade técnica: prancha emitida pelo Estructo com armadura que ele não verificou | Origem «importado do TQS» no elemento, na tabela, na prancha e no memorial; sem selo de verificação do Estructo |
 | R9 Execução manual dos casos no TQS como gargalo | Casos preparados em lotes pelos agentes; extratores automáticos das listagens |
 | Fluidez com muitas armaduras | Benchmark do visualizador e estratégias |
 | Diferenças entre versões dos motores | Inventário e casos de referência |
@@ -1098,14 +1236,15 @@ Antes de comparar edifícios (CT-06 em diante), modelos mínimos no TQS que isol
 | ID | Decisão | Recomendação |
 |---|---|---|
 | D-01 | Começar como complemento do TQS ou substituí-lo desde o início | **Decidido em 05/11/2026: complemento primeiro (R1); análise própria a partir do R3** |
-| D-02 | Público | **Revisto em 07/11/2026: uso comercial** (antes: uso próprio e depois código aberto, 05/11/2026) |
+| D-02 | Público | **Revisto em 22/11/2026: uso interno do escritório**, mantidas as regras de licença de dependências para não fechar a porta a uma venda (antes: uso comercial, 07/11/2026; uso próprio e depois código aberto, 05/11/2026) |
 | D-07 | Licença | **Revisto em 07/11/2026: proprietária, uso comercial** (arquivo `LICENSE`); a GPL-3.0 de 05/11/2026 foi abandonada, e com ela o LibreDWG |
 | D-03 | Resolução de colisão automática ou assistida | **Decidido em 05/11/2026: assistida, com menu de avisos e proposta automática por situação (12.4)** |
-| D-04 | Formatos de saída | **Decidido em 05/11/2026: DWG, DXF, PDF e IFC obrigatórios**; biblioteca DWG por ADR no G03 |
+| D-04 | Formatos de saída | **Decidido em 05/11/2026: DWG, DXF, PDF e IFC obrigatórios**; biblioteca DWG por ADR no G03. **Revisto em 14/11/2026 (Eng. Rodrigo, ADR-0013): exportação só em DXF e PDF; sem DWG** |
 | D-05 | Plataforma | **Decidido em 05/11/2026: só Windows** (o hardware de referência é Windows 11) |
 | D-08 [v0.10] | Controle por IA via MCP | **Decidido em 10/11/2026: o Estructo nasce preparado (10.1); princípios já; servidor MCP de leitura e modelagem depois do G05A, por ADR; documentação depois do G11A; processamento depois do G04** |
+| D-10 [v0.19] | Importar edifício detalhado do TQS (fôrmas e armaduras) antes da análise própria | **Decidido em 16/11/2026 (Eng. Rodrigo): sim, depois da edição, do detalhamento e da emissão; fôrmas remontadas e detalhadas pelo Estructo; armaduras como ferros do Estructo, com reserva como desenho (13.8, G11T, fase T)** |
 | D-09 [v0.11] | Classe IFC padrão dos objetos de volumetria (15.4) | **[proposta]** `IfcBuildingElementProxy`, com escolha por objeto entre as classes não estruturais; nunca classe estrutural |
-| D-06 | Versão do TQS usada como baseline | **Decidido em 05/11/2026: V22 plena é o baseline principal de aceite; V23 estudante é usada só como validação complementar** (conferência cruzada e diferenças entre versões), nunca como única evidência de um gate. **Em revisão (P13):** se a V25 for de uso contínuo e implementar a edição de norma adotada, ela passa a ser a candidata natural a baseline principal, porque o Python permite automatizar a extração dos resultados |
+| D-06 | Versão do TQS usada como baseline | **Decisão do Eng. Rodrigo em 13/11/2026: a referência oficial de paridade passa a ser o TQS V26.8.42** (os casos CT-D1 e CT-D3 já foram rodados nela); as baselines V22 que existem ficam como família anterior. Antes: **Decidido em 05/11/2026: V22 plena é o baseline principal de aceite; V23 estudante é usada só como validação complementar** (conferência cruzada e diferenças entre versões), nunca como única evidência de um gate. **Em revisão (P13):** se a V25 for de uso contínuo e implementar a edição de norma adotada, ela passa a ser a candidata natural a baseline principal, porque o Python permite automatizar a extração dos resultados |
 
 ### 20.3 Decisões de arquitetura pendentes (ADR)
 Unidades canônicas (G00, aprovada), toolkit de interface (G00, aprovada), [v0.6] acesso às ferramentas (ADR-0003, G00, aprovada), formato de projeto (G01), renderer (G02), motor vetorial 2D e kernel geométrico (G03), perfil IFC (G03), backend de solver (G04), caminho Trimble (recomendado: só verificador externo).
@@ -1186,5 +1325,10 @@ Fontes consultadas em 04/11/2026; regras e limites normativos dependem dos texto
 | 0.13 | 12/11/2026 | Dimensionamento e detalhamento de lajes como frente própria (11.6, gate G10L, CT-25, risco R12, ROADMAP fase L, D-130 a D-133) |
 | 0.14 | 12/11/2026 | Blocos sobre estacas como frente própria (11.7, gate G10B, ADR-0010 proposto, ROADMAP fase Q, D-200 a D-211) |
 | 0.15 | 12/11/2026 | Motor de pilares como frente própria (11.8, gate G10P, ADR-0011 proposto, ROADMAP fase U, D-220 a D-234) |
+| 0.16 | 13/11/2026 | Fluxo de edição de armaduras e emissão pedido por Rodrigo (13.6, DOC-15 a DOC-23, ROADMAP P.7g e P.7i a P.7l) |
+| 0.17 | 13/11/2026 | Regra geral: tudo o que é configurável é critério, em categorias e grupos (7.2, ROADMAP P.8) |
+| 0.18 | 13/11/2026 | Memorial único: resumo por elemento como padrão e detalhado por seleção, juntando os memoriais dos apps (7.4, ROADMAP P.9) |
+| 0.19 | 16/11/2026 | Importação de edifício detalhado do TQS: entrega RT (2), seção 13.8, gate G11T, backlog, riscos R13 a R16, decisão D-10, ROADMAP fase T; título automático e cotagem automática (entre eixos de pilares e acumulada) das plantas de fôrmas e de locação (13.4, ROADMAP G.16 e G.17) |
+| 0.20 | 26/11/2026 | Validação independente do TQS (19.5, `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`, ROADMAP fase VI, gate G-VI proposto): camadas C1 a C10, classes de fonte, pairwise de critérios, propriedades invariantes, mutação e piloto em Lean 4 |
 
 Atualizar este arquivo quando houver decisão de produto, resultado de benchmark, conclusão de gate ou mudança de escopo. Registrar realizado e planejado separadamente; decisões detalhadas vão para o registro D-xx/ADR, não para este texto.

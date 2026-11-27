@@ -4,9 +4,31 @@ import os
 # Pedido do Eng. Rodrigo (09/11/2026): no Windows os testes não abrem janelas na tela. A plataforma
 # "offscreen" do Qt desenha em memória; para ver as janelas, rode com QT_QPA_PLATFORM=windows.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# D-560: nos testes, os processos de trabalho do global ficam na prioridade normal (abaixo do normal eles perdem para
+# os outros testes em paralelo e a suíte para; ver `estructo.processos_trabalho.VARIAVEL_PRIORIDADE_NORMAL`).
+os.environ.setdefault("ESTRUCTO_PRIORIDADE_NORMAL", "1")
 
 import pytest  # noqa: E402
 from PySide6.QtCore import QSettings
+
+
+@pytest.fixture(scope="session", autouse=True)
+def tema_do_aplicativo(qapp):
+    """Como o app.py: o tema claro (estilo Fusion, fonte e folha de estilo) vale desde o primeiro teste. Antes cada
+    teste herdava o tema de quem o aplicou por último (13/11/2026: com os testes em paralelo, o caminho de pastas
+    em test_rotulos_inteiros não encurtava no Windows porque nenhum teste anterior do processo tinha aplicado o tema)."""
+    from estructo_ui.tema.qt import aplicar_tema
+    aplicar_tema(qapp, "claro")
+
+
+@pytest.fixture(autouse=True)
+def apagar_janelas_fechadas():
+    """O pytest-qt fecha as janelas do teste com deleteLater, mas o Qt só apaga de fato quando o laço de eventos
+    processa os DeferredDelete, o que processEvents não faz. Sem isto, cada processo de teste acumulava as janelas
+    de todos os testes anteriores (13/11/2026: 1,4 a 4,5 GB por processo, falta de memória no Predator)."""
+    yield
+    from PySide6.QtCore import QCoreApplication, QEvent
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 @pytest.fixture(autouse=True)
@@ -50,7 +72,180 @@ def escolha_de_novo_edificio_sem_bloquear(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def andamento_sem_bloquear(monkeypatch):
+    """Processamento global (22/11/2026): nos testes a janela de andamento roda o cálculo na própria linha, sem laço
+    de eventos (`executar_aqui`). O teste da linha de execução própria (`test_andamento_global`) usa o `exec` real."""
+    from estructo_ui.janelas.andamento import JanelaAndamento
+    monkeypatch.setattr(JanelaAndamento, "exec", JanelaAndamento.executar_aqui)
+
+
+@pytest.fixture(autouse=True)
 def janela_de_insercao_sem_bloquear(monkeypatch):
     """Pilar, viga e laje abrem a janela de inserção (MOD-17); nos testes ela aceita os valores lembrados."""
     from estructo_ui.janelas.insercao import JanelaInsercao
     monkeypatch.setattr(JanelaInsercao, "exec", lambda self: 1)
+
+
+# Testes lentos (13/11/2026): mais de ~20 s cada na medição da suíte (Linux, um processo). Somam uns
+# 14 min de cerca de 35 min. O CI do PR roda com -m "not lento"; o do main roda tudo, então nenhum
+# teste deixa de rodar, só passa a rodar depois do merge. Teste novo que leve mais de ~20 s: pôr aqui
+# ou usar @pytest.mark.lento no próprio teste. Medir: pytest --durations=30.
+TESTES_LENTOS = {
+    "tests/test_pilar_dimensoes.py::test_nm1r_sem_typeerror_quando_a_curva_comeca_fora",
+    "tests/test_rotulos_inteiros.py::test_nenhum_rotulo_do_ribbon_cortado[500]",
+    "tests/test_pilar_dimensoes.py::test_gama_n_envoltoria_das_duas_leituras",
+    "tests/test_pilar_dimensoes.py::test_calculadora_majora_os_esforcos_finais_por_gama_n",
+    "tests/test_pilar_calculadora.py::test_torcao_minima_com_bitola_menor_no_fim",
+    "tests/test_pilar_calculadora_janela.py::test_torcao_e_estribo_automatico",
+    "tests/test_pilar_metodo_geral_obliquo.py::test_so_mx_na_retangular_e_recusa",
+    "tests/test_pilar_calculadora_janela.py::test_campos_com_unidade_tf_e_o_resultado_bate_com_o_nucleo",
+    "tests/test_duplo_clique_maximiza.py::test_dois_cliques_no_vazio_maximizam_e_no_elemento_abrem_propriedades",
+    "tests/test_marcadores_consistencia.py::test_marcadores_na_planta_no_3d_e_nas_ocorrencias",
+    "tests/test_tema.py::test_amostra_abre_com_tema",
+    "tests/test_pilar_calculadora.py::test_estribo_do_lance_na_calculadora",
+    "tests/test_pilar_bitolas_mistas.py::test_calculadora_escolhe_canto_maior_mais_leve",   # ~85 s (U.10b2b)
+    "tests/test_vista3d_widget.py::test_trocar_arranjo_modelo_e_fechar_aba_finalizam_a_vista_vtk",
+    # 27/11/2026 (CI mais rápido): passaram de 20 s na medição da suíte do PR (Linux, -n 3)
+    "tests/test_muro_p6c8d2.py::test_janela_guarda_o_calculo_para_o_detalhamento",           # ~51 s
+    "tests/test_colisao_pilar.py::test_pilar_circular_em_3d",                                  # ~34 s
+    "tests/test_muro_p6c9a.py::test_fuste_no_engaste_pela_estatica",                           # ~31 s
+    "tests/test_andamento_global.py::test_global_resolve_o_portico_uma_vez_e_da_o_mesmo_resultado",  # ~30 s
+    "tests/cortina_motor/test_cortina_motor_desempenho_cortina.py::"
+    "test_edicao_com_armadura_automatica_roda_a_cadeia_uma_vez",                               # ~27 s
+    "tests/test_colisao_pilar.py::test_engarrafamento_circular",                               # ~23 s
+    "tests/test_muro_motor_predimensionamento.py::test_b_nao_diminui_com_h_muro",              # ~23 s
+    "tests/test_muro_p6c5.py::test_detalhe_gravado_fica_desatualizado_e_atualiza",             # ~22 s
+    "tests/test_aceite_g05a.py::test_cenario_da_5_3_sem_divergencia",                          # ~22 s
+    "tests/test_lances_editor_pilar.py::test_copiar_lance_no_editor",                          # ~21 s
+    "tests/test_muro_p6c9b.py::test_talao_com_gama_por_caso_e_o_pior_das_escolhas",            # ~21 s
+}
+
+
+# Testes que falham com pytest-xdist no Windows (Predator, 13/11/2026): o QTimer do Despachante do MCP às vezes não
+# dispara em 20 s, em testes diferentes do arquivo a cada rodada. Passam num processo só, então o CI roda estes num
+# passo separado sem -n. Não deixam de rodar. Um item é um teste ou um arquivo inteiro.
+TESTES_SERIAIS = {
+    "tests/test_mcp_m2b.py",
+    # 20/11/2026 (PR #545): com -n 3 no Windows, o selectRow da tabela de pilares não chegou à seleção da janela em
+    # duas rodadas seguidas (passa num processo só e no Linux); o PR não mexe na tela
+    "tests/test_tabelas_painel.py::test_selecao_cruzada_com_a_arvore_e_o_painel",
+}
+
+
+def _na_lista(nodeid: str, lista) -> bool:
+    return any(nodeid == item or nodeid.startswith(item + "::") for item in lista)
+
+
+def pytest_collection_modifyitems(config, items):
+    for item in items:
+        if item.nodeid in TESTES_LENTOS:
+            item.add_marker(pytest.mark.lento)
+        if _na_lista(item.nodeid, TESTES_SERIAIS):
+            item.add_marker(pytest.mark.serial)
+
+
+# P.6c8a: fixtures dos testes vindos do MuroCalc (tests/test_muro_motor_*.py), as do `tests/conftest.py` do app, com o
+# motor copiado em estructo/fundacoes/muros/motor: fixam os padrões de antes para os oráculos à mão do app (oráculo
+# intacto, hipótese explícita)
+@pytest.fixture
+def padroes_antes_861(monkeypatch):
+    """Item 8.61 do MuroCalc: cobrimento de 50 mm no contato com o solo e sem solo à frente."""
+    from estructo.fundacoes.muros.motor import trecho as P
+    novo = P.new_materials
+    monkeypatch.setattr(P, 'new_materials', lambda: dict(novo(), cover_soil=0.05))
+    monkeypatch.setattr(P, 'H_FRONT_PADRAO', 0.0)
+    yield
+
+
+@pytest.fixture
+def capacidade_antes_873(monkeypatch):
+    """Item 8.73 do MuroCalc: capacidade de carga só pelo Das (sem a envoltória do EN 1997, Anexo D)."""
+    from estructo.fundacoes.muros.motor import estabilidade as S
+    monkeypatch.setattr(S, 'CAPACIDADE_ENVOLTORIA_EN', False)
+    yield
+
+
+@pytest.fixture
+def arranjo_antes_877(monkeypatch):
+    """Item 8.77 do MuroCalc (P.6c8b): a armadura principal do muro em L passou a ficar por fora, com a distribuição por
+    dentro; os oráculos do arranjo anterior (distribuição por fora) fixam o modelo de antes. Sem os caches da tela do
+    app, que o Estructo não tem."""
+    from estructo.fundacoes.muros.motor import armadura as AR
+    from estructo.fundacoes.muros.motor import armadura_auto_muro as AM
+    AM._MEMO.clear()
+    monkeypatch.setattr(AR, 'ARRANJO_877', False)
+    yield
+    AM._MEMO.clear()
+
+
+@pytest.fixture(scope='module')
+def bloco_antes_867():
+    """Item 8.67 do MuroCalc (P.6c10): o modelo do bloco anterior ao bloco de coroamento, para os oráculos de então."""
+    from estructo.fundacoes.muros.motor import bloco_estacas as BE
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(BE, 'MODELO_COROAMENTO', False)
+        yield
+
+
+@pytest.fixture
+def estacas_antes_872(monkeypatch):
+    """Item 8.72 do MuroCalc (P.6c10): a envoltória das estacas sem a variante da cunha do talão."""
+    from estructo.fundacoes.muros.motor import estacas as EST
+    monkeypatch.setattr(EST, 'ENVOLTORIA_CUNHA', False)
+    yield
+
+
+@pytest.fixture
+def cortante_eixo_antes_218():
+    """D-218 do MuroCalc (P.6c10): o cortante da viga longitudinal do bloco no eixo da estaca, para os oráculos de então."""
+    from estructo.fundacoes.muros.motor import bloco_estacas as BE
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(BE, 'CORTANTE_D2', False)
+        yield
+
+
+@pytest.fixture(scope='module')
+def cortante_eixo_antes_218_modulo():
+    from estructo.fundacoes.muros.motor import bloco_estacas as BE
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(BE, 'CORTANTE_D2', False)
+        yield
+
+
+@pytest.fixture
+def tracao_sem_padrao_219():
+    """D-219 do MuroCalc (P.6c10): tração não informada sem o padrão de 70 % da compressão (regra de antes)."""
+    from estructo.fundacoes.muros.motor import estacas as EST
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(EST, 'FRACAO_TRACAO_PADRAO', None)
+        yield
+
+
+@pytest.fixture(autouse=True)
+def miniaturas_do_modelo_isoladas(tmp_path, monkeypatch):
+    """26/11/2026: as miniaturas estáticas do modelo nunca vão para a pasta real do usuário nos testes."""
+    monkeypatch.setattr("estructo_ui.principal.miniaturas_modelo.PASTA_BASE", tmp_path / "miniaturas")
+
+
+@pytest.fixture(autouse=True)
+def mouse_solto_ao_fim():
+    """27/11/2026: um teste que aperta o botão do mouse e não o solta na mesma janela deixa o Qt achando que o botão
+    continua apertado (`QApplication.mouseButtons()`); `mcp_sessao.interface_ocupada()` lê isso como «o engenheiro está
+    arrastando» e as miniaturas do modelo e as propostas da IA esperam para sempre nos testes seguintes do processo
+    (test_miniaturas_modelo e test_mcp_m2b no CI). Deixam assim os testes de dois cliques que abrem outra janela (o
+    segundo clique é solto nela): test_navegador, test_titulo_e_dimensao, test_cargas_editaveis_23_11. Ao fim de cada
+    teste, o botão que ficou apertado é solto."""
+    yield
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication, QWidget
+    botoes = QApplication.mouseButtons()
+    if botoes == Qt.MouseButton.NoButton:
+        return
+    from PySide6.QtTest import QTest
+    alvo = QWidget()
+    alvo.show()
+    for botao in (Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton, Qt.MouseButton.MiddleButton):
+        if botoes & botao:
+            QTest.mouseRelease(alvo, botao)
+    alvo.close()
+    alvo.deleteLater()

@@ -20,10 +20,22 @@
   Finite Element Analysis*, 4.ª ed., 9.2), sem barra de penalidade.
 - Solução (ADR-0009): Cholesky em banda (LAPACK pbtrf) após Cuthill-McKee reverso; SuperLU como alternativa. Matriz
   singular ou não positiva: `Mecanismo` (sem resultado, PLANEJAMENTO: zero resultado com mecanismo).
-Unidades do ADR-0001: kN, m, rad.
+- S.7b0 (ADR-0012): cascas planas de 4 nós (`casca.Casca`) entram na mesma montagem, com a pressão como carga nodal
+  equivalente; os esforços por metro saem em `Resultado.cascas`.
+- S.10 (D-292, D-365): modos de vibração pelo problema de autovalores generalizado K·φ = ω²·M·φ (Clough e Penzien,
+  *Dynamics of Structures*, 2.ª ed., cap. 11 e 12). Massa tirada do peso das cargas do problema, m = |Fz|/g (só a
+  componente vertical global; g = 9,80665 m/s², `unidades.G_PADRAO`), igual nas três translações: carga distribuída
+  uniforme como massa por metro com a matriz consistente das funções de forma do elemento, M = ∫ m·Nᵀ·N dx
+  (Przemieniecki, 1968, 11.3; Gauss de 4 pontos, exata para o produto de cúbicas); carga concentrada na barra como
+  massa no ponto, m·N(a)ᵀ·N(a) (a carga uniforme parcial chega como 3 forças nos pontos de Gauss, `snapshot._gauss`,
+  e vira 3 massas no ponto: a massa total é exata e a matriz difere da consistente em até 1,5 % nos termos); carga
+  nodal como massa concentrada no nó. Sem inércia de rotação nem de torção (hipótese, D-365). GL liberados condensados pela mesma
+  transformação estática da rigidez (redução de Guyan; Cook et al., 4.ª ed., 11.6).
+Unidades do ADR-0001: kN, m, rad, t (= kN·s²/m), s.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -32,14 +44,32 @@ import scipy.sparse as sp
 import scipy.sparse.linalg as spl
 from scipy.sparse.csgraph import reverse_cuthill_mckee
 
+from estructo.analitico.solver import casca as _casca
+from estructo.unidades import G_PADRAO
+
 SEM = (False,) * 6
 METODOS = ("auto", "banda", "superlu")
 MEMORIA_BANDA = 2.0e9        # bytes; acima disso o "auto" usa a SuperLU (hardware de referência de 16 GB, ADR-0009)
+# ADR-0009 (SuperLU «quando a banda ficar larga demais»): medido no processamento global do edifício-modelo (22/11/2026),
+# grelha do Tipo com 4.572 GL: Cholesky em banda (RCM) 2,3 s, SuperLU (MMD) 0,034 s, mesma solução (3e-11 relativo).
+# A grelha é uma malha 2D: a banda depois do RCM cresce com a raiz do número de nós e o custo n·b² da banda passa o da
+# LU esparsa já com poucas centenas de GL. Acima desta meia banda o "auto" usa a SuperLU.
+BANDA_LARGA = 64
 PIVO_RELATIVO = 1e-10        # pivô / diagonal original abaixo disso: GL sem rigidez própria (mecanismo)
 
 
+LIMITE_MODOS = 3000          # GL livres; acima disso o mecanismo é acusado sem a localização (autovalor denso, O(n³))
+PARTICIPACAO = 0.1           # componente do modo nulo (escalado) acima desta fração do maior: GL do mecanismo
+MASSA_RELATIVA = 1e-12      # μ = 1/ω² abaixo disso vezes o maior: modo de GL sem massa (descartado)
+
+
 class Mecanismo(Exception):
-    """Sistema singular: estrutura hipostática ou parte solta."""
+    """Sistema singular: estrutura hipostática ou parte solta. K.2e4: `gls` são os GL globais (6·nó + componente, na
+    numeração do `Problema`) que participam do mecanismo, quando foi possível localizar (`gls_sem_rigidez`)."""
+
+    def __init__(self, mensagem: str = "", gls: tuple[int, ...] = ()) -> None:
+        super().__init__(mensagem)
+        self.gls = tuple(gls)
 
 
 @dataclass
@@ -80,6 +110,7 @@ class Problema:
     ligacoes: list[Ligacao] = field(default_factory=list)                   # mestre–escravo (elo, diafragma)
     # termos fora da diagonal da mola do nó (GL a, GL b, k), simétricos: mola de eixo inclinado (G7 em viga inclinada)
     molas_acopladas: dict[int, tuple[tuple[int, int, float], ...]] = field(default_factory=dict)
+    cascas: list = field(default_factory=list)            # S.7b0: `casca.Casca` (ADR-0012)
 
 
 @dataclass
@@ -89,6 +120,15 @@ class Resultado:
     esforcos: list[tuple[float, ...]]          # por elemento: forças nas pontas do trecho deformável, eixos locais
     deslocamentos_locais: list[tuple[float, ...]]   # por elemento: 12 GL locais das pontas, com os liberados
     metodo: str
+    cascas: list[dict] = field(default_factory=list)   # S.7b0: esforços por metro no centro, eixos locais (`casca`)
+
+
+@dataclass
+class Modos:
+    frequencias: tuple[float, ...]             # Hz, crescentes
+    formas: list[np.ndarray]                   # por modo, 6 GL globais por nó, normalizadas pela massa (φᵀ·M·φ = 1)
+    massa: float                               # t, soma de |Fz|/g de todas as cargas, inclusive em nós presos
+    metodo: str                                # "denso" ou "esparso"
 
 
 def rigidez_local(el: Elemento, L: float) -> np.ndarray:
@@ -116,7 +156,9 @@ def eixos(xi, xj, v_ref) -> np.ndarray:
     if np.linalg.norm(z) <= 1e-9 * max(np.linalg.norm(v), 1e-300):
         raise ValueError("v_ref paralelo ao eixo da barra")
     z /= np.linalg.norm(z)
-    return np.vstack([x, np.cross(z, x), z])
+    # y = z × x escrito à mão (o np.cross genérico custava ~1/10 da montagem da grelha; mesmo resultado)
+    y = np.array([z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]])
+    return np.vstack([x, y, z])
 
 
 def _engastamento(qx, qy, qz, L) -> np.ndarray:
@@ -167,7 +209,9 @@ class _Dados:
         b = np.asarray(nos[el.j], float) + np.asarray(el.offset_j, float)
         self.L = float(np.linalg.norm(b - a))
         r = eixos(a, b, el.v_ref)
-        self.rot = np.kron(np.eye(4), r)
+        self.rot = np.zeros((12, 12))                    # kron(I4, r) sem o np.kron genérico (desempenho)
+        for k0 in (0, 3, 6, 9):
+            self.rot[k0:k0 + 3, k0:k0 + 3] = r
         k = rigidez_local(el, self.L)
         f = _engastamento(*(r @ np.asarray(el.q, float)), self.L)
         for a_p, f_p, m_p in el.pontuais:
@@ -201,9 +245,47 @@ class _Dados:
         return u
 
 
-def resolver(p: Problema, metodo: str = "auto") -> Resultado:
-    if metodo not in METODOS:
-        raise ValueError(f"método de solução desconhecido: {metodo!r} (use {', '.join(METODOS)})")
+def _forma(a: float, L: float) -> np.ndarray:
+    """N(a), 3 × 12: translações locais (u, v, w) no ponto a pelos GL locais das pontas; lineares no axial, cúbicas de
+    Hermite na flexão, com as convenções de `rigidez_local` e `_concentrada` (θz = dv/dx, θy = −dw/dx)."""
+    x = min(max(a, 0.0), L) / L
+    h = (1 - 3 * x ** 2 + 2 * x ** 3, L * (x - 2 * x ** 2 + x ** 3), 3 * x ** 2 - 2 * x ** 3, L * (-x ** 2 + x ** 3))
+    n = np.zeros((3, 12))
+    n[0, 0], n[0, 6] = 1 - x, x
+    n[1, 1], n[1, 5], n[1, 7], n[1, 11] = h
+    n[2, 2], n[2, 4], n[2, 8], n[2, 10] = h[0], -h[1], h[2], -h[3]
+    return n
+
+
+_GAUSS4 = np.polynomial.legendre.leggauss(4)
+
+
+def massa_local(el: Elemento, d: _Dados) -> np.ndarray:
+    """Matriz de massa 12 × 12 nos GL locais das pontas do trecho deformável, já condensada nos GL liberados (Guyan,
+    com a mesma relação estática da rigidez): massa por metro |qz|/g com a matriz consistente e massas |fz|/g das cargas
+    concentradas no ponto (ver o cabeçalho)."""
+    L = d.L
+    m = np.zeros((12, 12))
+    mq = abs(float(el.q[2])) / G_PADRAO
+    if mq:
+        for s, w in zip(*_GAUSS4):
+            n = _forma(L * (s + 1) / 2, L)
+            m += mq * w * L / 2 * (n.T @ n)
+    for a, f, _mm in el.pontuais:
+        mp = abs(float(f[2])) / G_PADRAO
+        if mp:
+            n = _forma(a, L)
+            m += mp * (n.T @ n)
+    if len(d.c):
+        tc = np.eye(12)
+        tc[d.c, :] = 0.0
+        tc[np.ix_(d.c, d.m)] = -d.kcc_inv @ d.k[np.ix_(d.c, d.m)]
+        m = tc.T @ m @ tc
+    return m
+
+
+def _montar(p: Problema):
+    """Montagem comum ao `resolver` e aos `modos`: rigidez global, cargas, apoios, ligações e os GL livres."""
     n = len(p.nos)
     dados = [_Dados(el, p.nos) for el in p.elementos]
     linhas, colunas, valores = [], [], []
@@ -214,6 +296,13 @@ def resolver(p: Problema, metodo: str = "auto") -> Resultado:
         colunas.append(np.tile(d.gl, 12))
         valores.append(kg.ravel())
         np.add.at(F, d.gl, d.t.T @ d.fc)
+    cascas = [_casca._Local(c, p.nos) for c in p.cascas]
+    for c in cascas:
+        kg = c.t.T @ c.k @ c.t
+        linhas.append(np.repeat(c.gl, 24))
+        colunas.append(np.tile(c.gl, 24))
+        valores.append(kg.ravel())
+        np.add.at(F, c.gl, c.t.T @ c.f)
     mola = np.zeros(6 * n)
     for no, ks in p.molas.items():
         mola[6 * no:6 * no + 6] += ks
@@ -251,11 +340,23 @@ def resolver(p: Problema, metodo: str = "auto") -> Resultado:
     Kr = (T.T @ K @ T).tocsr()
     Fr = T.T @ F
     livre = ~(preso[ind] | inativo[ind])
+    return n, dados, cascas, F, mola, acop, preso, inativo, T, ind, Kr, Fr, livre
+
+
+def resolver(p: Problema, metodo: str = "auto") -> Resultado:
+    if metodo not in METODOS:
+        raise ValueError(f"método de solução desconhecido: {metodo!r} (use {', '.join(METODOS)})")
+    n, dados, cascas, F, mola, acop, preso, inativo, T, ind, Kr, Fr, livre = _montar(p)
     ur = np.zeros(len(ind))
     usado = metodo
     if livre.any():
         kl = Kr[livre][:, livre].tocsr()
-        ur[livre], usado = _resolver_sistema(kl, Fr[livre], metodo)
+        try:
+            ur[livre], usado = _resolver_sistema(kl, Fr[livre], metodo)
+        except Mecanismo as erro:             # K.2e4: onde está o mecanismo, nos GL do problema
+            if not erro.gls:
+                erro.gls = tuple(int(ind[np.flatnonzero(livre)[k]]) for k in gls_sem_rigidez(kl))
+            raise
     u = T @ ur
     reacoes = np.zeros(6 * n)
     no_apoio = preso[ind] & ~inativo[ind]          # GL inativo fica preso, sem reação (contrato do Problema)
@@ -271,7 +372,69 @@ def resolver(p: Problema, metodo: str = "auto") -> Resultado:
         locais.append(tuple(ul))
         esforcos.append(tuple(d.k @ ul - d.f))
     return Resultado([tuple(u[6 * k:6 * k + 6]) for k in range(n)], [tuple(reacoes[6 * k:6 * k + 6]) for k in range(n)],
-                     esforcos, locais, usado)
+                     esforcos, locais, usado, [c.esforcos(c.t @ u[c.gl]) for c in cascas])
+
+
+def modos(p: Problema, n_modos: int, denso_ate: int = LIMITE_MODOS) -> Modos:
+    """S.10: os `n_modos` modos de menor frequência (ver o cabeçalho), com a massa das cargas do problema. Resolve
+    M·φ = μ·K·φ (μ = 1/ω²; K positiva definida depois dos apoios, M só semidefinida porque rotações não têm massa):
+    `scipy.linalg.eigh` denso até `denso_ate` GL livres, `scipy.sparse.linalg.eigsh` acima. Os modos de GL sem massa
+    (μ = 0) ficam de fora, então podem vir menos modos que os pedidos. `Mecanismo` com estrutura hipostática."""
+    if p.cascas:
+        raise ValueError("análise modal ainda sem massa de casca (S.10)")
+    if n_modos < 1:
+        raise ValueError("peça ao menos um modo")
+    n, dados, _cascas, _F, _mola, _acop, _preso, _inativo, T, ind, Kr, _Fr, livre = _montar(p)
+    linhas, colunas, valores = [], [], []
+    massa = 0.0
+    for el, d in zip(p.elementos, dados):
+        mg = d.t.T @ massa_local(el, d) @ d.t
+        linhas.append(np.repeat(d.gl, 12))
+        colunas.append(np.tile(d.gl, 12))
+        valores.append(mg.ravel())
+        massa += abs(float(el.q[2])) / G_PADRAO * d.L
+        massa += sum(abs(float(f[2])) / G_PADRAO for _a, f, _m in el.pontuais)
+    for no, f in p.cargas.items():
+        mn = abs(float(f[2])) / G_PADRAO
+        if mn:
+            idx = np.arange(6 * no, 6 * no + 3)
+            linhas.append(idx)
+            colunas.append(idx)
+            valores.append(np.full(3, mn))
+            massa += mn
+    M = sp.coo_matrix((np.concatenate(valores), (np.concatenate(linhas), np.concatenate(colunas))),
+                      shape=(6 * n, 6 * n)).tocsr()
+    Mr = (T.T @ M @ T).tocsr()
+    if not livre.any():
+        return Modos((), [], massa, "denso")
+    kl = Kr[livre][:, livre].tocsr()
+    ml = Mr[livre][:, livre].tocsr()
+    try:
+        _resolver_sistema(kl, np.zeros(kl.shape[0]), "auto")          # acusa o mecanismo como o `resolver`
+    except Mecanismo as erro:
+        if not erro.gls:
+            erro.gls = tuple(int(ind[np.flatnonzero(livre)[k]]) for k in gls_sem_rigidez(kl))
+        raise
+    nl = kl.shape[0]
+    k = min(n_modos, nl)
+    if nl <= denso_ate or k >= nl - 1:
+        mu, v = sla.eigh(ml.toarray(), kl.toarray())
+        mu, v, metodo = mu[::-1][:k], v[:, ::-1][:, :k], "denso"
+    else:
+        mu, v = spl.eigsh(ml, k=k, M=kl, which="LA")
+        ordem = np.argsort(mu)[::-1]
+        mu, v, metodo = mu[ordem], v[:, ordem], "esparso"
+    topo = float(mu[0]) if len(mu) else 0.0
+    usar = [j for j in range(len(mu)) if mu[j] > MASSA_RELATIVA * topo and mu[j] > 0.0]
+    freqs, formas = [], []
+    for j in usar:
+        w = 1.0 / math.sqrt(float(mu[j]))
+        phi = v[:, j] / math.sqrt(float(v[:, j] @ (ml @ v[:, j])))         # φᵀ·M·φ = 1
+        ur = np.zeros(len(ind))
+        ur[livre] = phi
+        freqs.append(w / (2 * math.pi))
+        formas.append(T @ ur)
+    return Modos(tuple(freqs), formas, massa, metodo)
 
 
 def _transformacao(p: Problema, n: int, inativo: np.ndarray):
@@ -322,6 +485,35 @@ def _transformacao(p: Problema, n: int, inativo: np.ndarray):
     return T, ind
 
 
+def gls_sem_rigidez(kl) -> tuple[int, ...]:
+    """K.2e4: GL (índices de `kl`) que participam do mecanismo. Diagonal nula ou não finita: esses GL. Senão, os modos
+    de energia nula da matriz escalada pela diagonal, D^(−1/2)·K·D^(−1/2) (escala de Jacobi, para misturar translação e
+    rotação sem depender das unidades): autovalores até PIVO_RELATIVO vezes o maior (o mesmo limite dos pivôs); sem
+    nenhum assim (mecanismo acusado pelo resíduo), o modo do menor autovalor. Em cada modo, os GL com componente de
+    pelo menos PARTICIPACAO do maior. Acima de LIMITE_MODOS GL, vazio (sem localização). A localização pode ser
+    parcial: com diagonal nula, só esses GL (outro mecanismo ao mesmo tempo aparece depois de corrigir este); GL de nó
+    escravo de ligação rígida aparece no mestre (o escravo é eliminado na transformação)."""
+    diag = kl.diagonal()
+    ruins = np.flatnonzero(~np.isfinite(diag) | (diag <= 0.0))
+    if ruins.size:
+        return tuple(int(k) for k in ruins)
+    if kl.shape[0] > LIMITE_MODOS:
+        return ()
+    d = 1.0 / np.sqrt(diag)
+    s = kl.toarray() * d[:, None] * d[None, :]
+    if not np.all(np.isfinite(s)):
+        return ()
+    w, v = np.linalg.eigh((s + s.T) / 2)
+    nulos = np.flatnonzero(w <= PIVO_RELATIVO * max(abs(w[-1]), 1e-300))
+    if not nulos.size:
+        nulos = np.array([0])
+    gls: set[int] = set()
+    for m in nulos:
+        modo = np.abs(v[:, m])
+        gls.update(int(k) for k in np.flatnonzero(modo >= PARTICIPACAO * modo.max()))
+    return tuple(sorted(gls))
+
+
 def _resolver_sistema(kl, f, metodo: str):
     if not np.all(np.isfinite(kl.data)):
         raise Mecanismo("rigidez não finita")
@@ -332,7 +524,7 @@ def _resolver_sistema(kl, f, metodo: str):
         perm = reverse_cuthill_mckee(kl, symmetric_mode=True)
         kp = kl[perm][:, perm].tocoo()
         meia_banda = int(np.max(np.abs(kp.row - kp.col))) if kp.nnz else 0
-        if metodo == "banda" or kl.shape[0] * (meia_banda + 1) * 8 <= MEMORIA_BANDA:
+        if metodo == "banda" or (meia_banda <= BANDA_LARGA and kl.shape[0] * (meia_banda + 1) * 8 <= MEMORIA_BANDA):
             sup = kp.row <= kp.col
             ab = np.zeros((meia_banda + 1, kl.shape[0]))
             ab[meia_banda + kp.row[sup] - kp.col[sup], kp.col[sup]] = kp.data[sup]

@@ -9,6 +9,13 @@ Regras (erros: impedem o processamento e recusam o comando que os cria):
   apoiada vale. Desde 10/11/2026 05h05 (Eng. Rodrigo) a viga solta pode ser lançada: o C-04 continua erro grave na
   consistência e no processamento, mas não recusa o comando (`comandos.ERROS_QUE_NAO_RECUSAM`).
 
+- C-09 escada espinha de peixe não apoiada: sem apoio em viga, pilar ou bloco no Início e no Fim (K.10f, pedido do
+  Eng. Rodrigo de 13/11/2026);
+- C-10 escada em balanço com a viga solta no espaço: a viga inclinada não vai de um pilar (Início) a outro (Fim), como a
+  C-04 da viga sem pilar (K.10f);
+- C-11 escada lisa ou plissada nascendo em laje (apoio Laje no Início) fora do modelo VI (K.10f).
+C-09 a C-11 são erros graves que não recusam o comando: a escada é lançada antes de ganhar os apoios.
+
 Tolerância TOL_CONTATO = 1 mm (hipótese, D-48): encostar a menos de 1 mm conta como contato."""
 from __future__ import annotations
 
@@ -23,20 +30,37 @@ TOL_CONTATO = 1e-3
 
 
 def _secoes(edificio, pav) -> dict[str, tuple]:
-    from estructo.geometria.solidos import contorno_do_pilar
+    """Seções dos pilares que sobem do nível da planta (D-590: o lance da planta de cima, ou o da própria entre as
+    repetições dela)."""
+    from estructo.modelo.elementos import lances_no_nivel
+    saida = {}
+    for p in edificio.pilares:
+        sobe = lances_no_nivel(edificio, p, pav.id)[1]
+        _guardar(saida, p, p.lance(sobe.topo.pavimento_id) if sobe is not None else None)
+    return saida
+
+
+def _secoes_do_lance(edificio, pav) -> dict[str, tuple]:
+    """Seções dos lances guardados na planta: os que chegam ao nível dela, de baixo (D-590)."""
     from estructo.modelo.elementos import plantas_do_pilar
     saida = {}
     for p in edificio.pilares:
-        lance = p.lance(pav.id)
-        if lance is None or pav.id not in {x.id for x in plantas_do_pilar(edificio, p)}:
-            continue
-        try:
-            sec = contorno_do_pilar(p, lance)
-        except (TypeError, ValueError):
-            continue
-        if _secao_valida(tuple(tuple(q) for q in sec)):
-            saida[p.id] = sec
+        if pav.id in {x.id for x in plantas_do_pilar(edificio, p)}:
+            _guardar(saida, p, p.lance(pav.id))
     return saida
+
+
+def _guardar(saida: dict, p, lance, topo: bool = True) -> None:
+    """A seção do lance no nível da planta em que ele chega (`topo`, o corte do inclinado lá, D-576)."""
+    from estructo.geometria.solidos import contorno_do_pilar
+    if lance is None:
+        return
+    try:
+        sec = contorno_do_pilar(p, lance, topo=topo)
+    except (TypeError, ValueError):
+        return
+    if _secao_valida(tuple(tuple(q) for q in sec)):
+        saida[p.id] = sec
 
 
 @functools.lru_cache(maxsize=4096)
@@ -65,12 +89,16 @@ def _caixas_longe(a, b) -> bool:
 
 
 def pilares_encostados(edificio, pav) -> list[tuple[str, str]]:
+    from estructo.modelo.pilar_inclinado import apoiado_em_pilar
     secoes = list(_secoes(edificio, pav).items())
     caixas = [_caixa(s) for _i, s in secoes]
+    por_id = {p.id: p for p in edificio.pilares}
     pares = []
     for i in range(len(secoes)):
         for j in range(i + 1, len(secoes)):
             if _caixas_longe(caixas[i], caixas[j]):
+                continue
+            if apoiado_em_pilar(edificio, por_id[secoes[i][0]], por_id[secoes[j][0]], pav.id):   # D-576
                 continue
             if _distancia_poligonos(secoes[i][1], secoes[j][1]) <= TOL_CONTATO:
                 pares.append((secoes[i][0], secoes[j][0]))
@@ -180,10 +208,22 @@ def _secoes_no_nivel(edificio, pav, nivel: int) -> dict[str, tuple]:
     from estructo.modelo import desnivel_do_nivel
     z = pav.cota - desnivel_do_nivel(pav, nivel)
     por_id = {p.id: p for p in edificio.pavimentos}
-    for inst in edificio.instancias():
-        if inst.cota + TOL_CONTATO < z < inst.cota + inst.altura - TOL_CONTATO and inst.pavimento_id in por_id:
-            return _secoes(edificio, por_id[inst.pavimento_id])
+    for inst in edificio.instancias():           # o lance de cada ocorrência vai do nível de baixo até ela (D-590)
+        if inst.cota - inst.pe_direito + TOL_CONTATO < z < inst.cota - TOL_CONTATO and inst.pavimento_id in por_id:
+            return _secoes_do_lance(edificio, por_id[inst.pavimento_id])
     return {}
+
+
+def _secoes_que_chegam(edificio, pav) -> dict[str, tuple]:
+    """Seções dos pilares que morrem na planta: o último lance chega à cota de `pav` (o pilar sustenta a planta).
+    Fatia da viga (17/11/2026): a viga da última planta apoiada só nesses pilares não é solta, como na grelha."""
+    from estructo.modelo.elementos import lances_no_nivel
+    saida = {}
+    for p in edificio.pilares:
+        chega, sobe = lances_no_nivel(edificio, p, pav.id)
+        if chega is not None and sobe is None:
+            _guardar(saida, p, p.lance(pav.id), topo=True)       # D-576: o inclinado chega deslocado
+    return saida
 
 
 def vigas_soltas(edificio, pav) -> list[str]:
@@ -192,7 +232,7 @@ def vigas_soltas(edificio, pav) -> list[str]:
     (3) o eixo cruza ou toca o eixo de outra viga (grelha). Limitação (D-48): o apoio não é seguido até um pilar;
     duas vigas que só se apoiam uma na outra passam. K.9a3: a viga de um nível auxiliar só se apoia em viga do mesmo
     nível e nos pilares que passam pela cota do nível (`_secoes_no_nivel`)."""
-    secoes_do_nivel = {0: list(_secoes(edificio, pav).values())}
+    secoes_do_nivel = {0: list({**_secoes_que_chegam(edificio, pav), **_secoes(edificio, pav)}.values())}
     trechos_de = {v.id: _trechos(v) for v in pav.vigas}
     soltas = []
     for v in pav.vigas:
@@ -263,20 +303,29 @@ def _centro_da_secao(edificio, pilar, pav):
 
 def apoio_do_pilar(edificio, pilar) -> bool:
     """C-05. O pilar se apoia no que declara em "Nasce em", na planta em que nasce (centro da seção nela):
-    - Fundação ou solo: a planta é a mais baixa do edifício ou uma planta de fundação;
+    - Vinculado no solo (padrão): a planta é a mais baixa do edifício ou uma planta de fundação; não exige fundação
+      lançada (D-276, decisão do Eng. Rodrigo de 14/11/2026); em outra planta, só com a altura da fundação preenchida
+      (D-523, 23/11/2026: sapata do TQS numa planta intermediária);
     - Viga: o centro fica na faixa de uma viga da planta (eixo a até b/2), a viga de transição;
     - Laje: o centro fica numa laje da planta (contorno fechado);
-    - Pilar, bloco, sapata ou tubulão: planta mais baixa ou de fundação (bloco, sapata, tubulão) ou outro pilar com
-      seção na planta logo abaixo contendo o centro (pilar que muda de seção ou nasce sobre outro)."""
+    - Pilar, sapata, bloco, tubulão ou cortina: o apoio é reconhecido sozinho (D-276): uma sapata ou um bloco da planta
+      que lista o pilar; outro pilar com seção na planta logo abaixo contendo o centro (pilar que muda de seção ou nasce
+      sobre outro); ou o topo de um muro ou cortina da planta (entre as faces do fuste) contendo o centro. Sem nada
+      disso, C-05, também na planta de fundação."""
     from estructo.modelo.elementos import APOIOS_PILAR
     plantas = _plantas_por_cota(edificio)
     pav = next((p for p in plantas if p.id == pilar.nasce_pavimento_id), None)
     if pav is None:
         return True                       # nasce sem planta: a validação do pilar já acusa
     base = pav is plantas[0] or pav.tipo == "Fundação"
-    solo, viga, pilar_bloco, laje = APOIOS_PILAR
+    solo, viga, laje, apoio_abaixo = APOIOS_PILAR
     if pilar.nasce_em == solo:
-        return base
+        # D-523 (decisão do Eng. Rodrigo, 23/11/2026): pilar com a fundação declarada (altura da fundação, a HFUN do
+        # TQS) nasce no solo também numa planta intermediária (sapata no subsolo); a fundação é lançada depois
+        return base or pilar.altura_fundacao is not None
+    if pilar.nasce_em == apoio_abaixo and any(isinstance(f.pilares, list) and pilar.id in f.pilares
+                                              for f in (*getattr(pav, "blocos", ()), *getattr(pav, "sapatas", ()))):
+        return True
     centro = _centro_da_secao(edificio, pilar, pav)
     if centro is None:
         return True                       # seção inválida: as regras de forma acusam
@@ -286,13 +335,26 @@ def apoio_do_pilar(edificio, pilar) -> bool:
     if pilar.nasce_em == laje:
         return any(len(lj.contorno) >= 3 and pg.ponto_no_poligono(centro, [tuple(q) for q in lj.contorno]) != pg.FORA
                    for lj in pav.lajes)
-    if pilar.nasce_em == pilar_bloco:
-        if base:
+    if pilar.nasce_em == apoio_abaixo:
+        if _sobre_muro(pav, centro):
             return True
-        abaixo = plantas[plantas.index(pav) - 1]
-        return any(pg.ponto_no_poligono(centro, list(s)) != pg.FORA
-                   for pid, s in _secoes(edificio, abaixo).items() if pid != pilar.id)
+        return any(pg.ponto_no_poligono(centro, list(s)) != pg.FORA         # os lances que chegam ao nível (D-590)
+                   for pid, s in _secoes_do_lance(edificio, pav).items() if pid != pilar.id)
     return True                           # apoio desconhecido: a validação do pilar acusa
+
+
+def _sobre_muro(pav, centro) -> bool:
+    """D-276: o centro do pilar no topo de um muro ou cortina da planta (entre as faces do fuste, `muros.faces_do_fuste`)."""
+    from estructo.modelo import muros as mu
+    for m in getattr(pav, "muros", ()):
+        try:
+            livre, aterro = mu.faces_do_fuste(m)
+            faixa = list(livre) + list(aterro)[::-1]
+            if len(faixa) >= 3 and pg.ponto_no_poligono(centro, faixa) != pg.FORA:
+                return True
+        except (TypeError, ValueError, ZeroDivisionError, IndexError, AttributeError):
+            continue
+    return False
 
 
 def pilares_sem_apoio(edificio, pav) -> list[str]:
@@ -407,6 +469,41 @@ def ocorrencias(edificio) -> list[Marcador]:
     return list(saida)
 
 
+APOIOS_ESPINHA = ("Viga", "Pilar", "Bloco")      # K.10f: onde a espinha de peixe pode se apoiar nas duas pontas
+
+
+def escadas_mal_apoiadas(edificio, pav) -> list[tuple[str, str]]:
+    """K.10f: [(código, id da escada)] das escadas da planta que ferem as regras de apoio por tipo (C-09 a C-11). Só
+    contam os apoios cujo elemento existe e é do tipo declarado (o resto a validação dos apoios já acusa)."""
+    from estructo.modelo.comandos import ComandoRecusado, localizar
+    from estructo.modelo.elementos import tipo_de_apoio
+    saida = []
+    for e in pav.escadas:
+        validos: dict[str, set[str]] = {}               # extremo -> tipos
+        for a in getattr(e, "apoios", []) or []:
+            try:
+                tipo = tipo_de_apoio(localizar(edificio, a.elemento_id)[0])
+            except (ComandoRecusado, AttributeError, TypeError):
+                continue
+            if tipo == a.tipo:
+                validos.setdefault(a.extremo, set()).add(tipo)
+
+        def tem(extremo, tipos):
+            return bool(validos.get(extremo, set()) & set(tipos))
+        if e.tipo == "Espinha de peixe" and not (tem("Início", APOIOS_ESPINHA) and tem("Fim", APOIOS_ESPINHA)):
+            saida.append(("C-09", e.id))
+        elif e.tipo == "Balanço" and not (tem("Início", ("Pilar",)) and tem("Fim", ("Pilar",))):
+            saida.append(("C-10", e.id))
+        elif e.tipo in ("Lisa", "Plissada") and tem("Início", ("Laje",)) and edificio.modelo_estrutural != "VI":
+            saida.append(("C-11", e.id))
+    return saida
+
+
+def _meio_da_escada(e) -> tuple[float, float]:
+    pts = [tuple(q) for q in e.pontos] or [(0.0, 0.0)]
+    return ((pts[0][0] + pts[-1][0]) / 2, (pts[0][1] + pts[-1][1]) / 2)
+
+
 def _ocorrencias(edificio) -> list[Marcador]:
     saida: list[Marcador] = []
     nomes = {x.id: x.nome for x in edificio.pilares}
@@ -423,6 +520,7 @@ def _ocorrencias(edificio) -> list[Marcador]:
             pilares_soltos = pilares_sem_apoio(edificio, pav)
             quase = nos_quase_coincidentes(pav)
             titulos_vazios = titulos_sobre_vazio(pav)
+            escadas_mal = escadas_mal_apoiadas(edificio, pav)
         except (TypeError, ValueError, ZeroDivisionError):
             continue                                   # geometria inválida: as regras de forma já acusam
 
@@ -452,6 +550,17 @@ def _ocorrencias(edificio) -> list[Marcador]:
         for lj, ponto in titulos_vazios:
             m("C-08", ERRO_C, f"C-08: o título da {nomes[lj]} está sobre uma abertura ou um furo na planta {pav.nome}: "
               "o título é o ponto que faz a laje existir; leve-o para dentro da laje.", ponto, lj)
+        escadas = {x.id: x for x in pav.escadas}
+        for codigo, ide in escadas_mal:
+            esc = escadas[ide]
+            texto = {"C-09": f"C-09: a escada {esc.nome} (espinha de peixe) não está apoiada: precisa de viga, pilar ou "
+                             "bloco no início e no fim",
+                     "C-10": f"C-10: a viga da escada {esc.nome} (balanço) está solta no espaço: deve ir de um pilar "
+                             "(início) a outro (fim)",
+                     "C-11": f"C-11: a escada {esc.nome} nasce em laje, o que só vale no modelo VI (o edifício está no "
+                             f"modelo {edificio.modelo_estrutural})"}[codigo]
+            m(codigo, ERRO_C, f"{texto} na planta {pav.nome} (erro grave: a escada fica lançada, mas o processamento "
+              "não roda).", _meio_da_escada(esc), ide)
         for lj in pav.lajes:
             if lj.sem_contorno:
                 m("C-07", AVISO_C, f"C-07: {lj.nome} aberta (sem contorno fechado) na planta {pav.nome}.",

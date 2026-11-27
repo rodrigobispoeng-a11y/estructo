@@ -97,15 +97,17 @@ def listar_edificios(projeto) -> list[dict]:
     return [{"id": e.id, "nome": e.nome, "pavimentos": len(e.pavimentos)} for e in projeto.edificios]
 
 
-@registrar("listar_pavimentos", LEITURA, "Pavimentos do edifício, de baixo para cima (cota e altura em m).",
-           {"cota": "m", "altura": "m"})
+@registrar("listar_pavimentos", LEITURA, "Pavimentos do edifício, de baixo para cima (cota e pé-direito em m; pé-direito até o pavimento de baixo, "
+           "zero no mais baixo).", {"cota": "m", "pe_direito": "m"})
 def listar_pavimentos(projeto, edificio_id: str = "") -> list[dict]:
     e = edificio_do_projeto(projeto, edificio_id)
-    return [{"id": p.id, "nome": p.nome, "cota": p.cota, "altura": p.altura, "repeticoes": p.repeticoes}
+    return [{"id": p.id, "nome": p.nome, "cota": p.cota, "pe_direito": p.pe_direito, "repeticoes": p.repeticoes}
             for p in sorted(e.pavimentos, key=lambda p: p.cota)]
 
 
-LISTAS_DA_PLANTA = ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "volumetria", "escadas", "blocos")
+LISTAS_DA_PLANTA = ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "volumetria", "escadas", "blocos", "muros",
+                    "sapatas", "vigas_alavanca", "cargas_pontuais",
+                    "cargas_cobertura", "impactos_pilar", "cargas_reservatorio")
 
 
 def _resumo(tipo: str, obj, pavimento_id: str) -> dict:
@@ -126,6 +128,11 @@ def _resumo(tipo: str, obj, pavimento_id: str) -> dict:
     elif tipo == "BlocoEstacas":
         r.update(origem=list(obj.origem), angulo=_graus(obj.angulo), altura=obj.altura, estacas=len(obj.estacas),
                  pilares=list(obj.pilares))
+    elif tipo == "Sapata":                               # P.6i1
+        r.update(origem=list(obj.origem), angulo=_graus(obj.angulo), altura=obj.altura,
+                 altura_borda=obj.altura_borda, modelo=obj.tipo, pilares=list(obj.pilares))
+    elif tipo == "VigaAlavanca":
+        r.update(b=_cm(obj.b), h=_cm(obj.h), sapata_divisa=obj.sapata_divisa, equilibrio=obj.equilibrio)
     elif hasattr(obj, "pontos"):
         r.update(pontos=[list(p) for p in obj.pontos])
     return r

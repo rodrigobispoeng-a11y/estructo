@@ -25,6 +25,7 @@ from test_grelha_pavimento import _caso, _gerar
 # C30, granito (αE = 1,0): Eci = 5600 · √30 = 30 672,46 MPa; αi = 0,8 + 0,2 · 30/80 = 0,875;
 # Ecs = 26 838,40 MPa = 2,683840e7 kN/m²; Gc = 1,118267e7 kN/m²
 E_C30 = 0.875 * 5600.0 * math.sqrt(30.0) * 1000.0
+E_POR = 1.1 * E_C30            # D-261 (CT-D1-0): o pórtico do TQS usa "Secante+10%", critério portico_fator_modulo
 
 
 def test_modulos_pela_norma():
@@ -78,21 +79,28 @@ def test_metodos_banda_e_superlu_iguais():
         assert v == pytest.approx(b.deslocamentos[k], rel=1e-9, abs=1e-15)
 
 
+def _engastado(s):
+    """D-185 (CT-D1, D1-2): a base do pórtico vem dos critérios (molas P18), não do vínculo do pilar; o teste do balanço
+    prende os seis GL da base no próprio snapshot."""
+    return replace(s, vinculos=tuple(replace(v, restricoes=(True,) * 6, molas=()) for v in s.vinculos))
+
+
 def _pilar_isolado(angulo=0.0):
-    """Pilar 20×60 de 0 a 3 m engastado na base (vínculo elástico sem molas = preso), topo livre."""
+    """Pilar 20×60 de 0 a 3 m engastado na base (o teste prende os seis GL, `_engastado`), topo livre."""
     ed = Edificio("P", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                   Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
     proj = Projeto(edificios=[ed])
     fund = ed.pavimentos[0]
     p = el.Pilar("P1", x=0.0, y=0.0, angulo=angulo, nasce_pavimento_id=fund.id, morre_pavimento_id=fund.id,
                  vinculo="Elástico contínuo")
+    el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
     el.sincronizar_lances(ed, p)
     for lc in p.lances:
         lc.b, lc.h = 0.20, 0.60
     ed.pilares.append(p)
     s = portico.gerar(proj, ed)
     assert s.erros == [] and len(s.barras) == 1
-    return s
+    return _engastado(s)
 
 
 def _com_carga_lateral(s, q):
@@ -116,7 +124,7 @@ def test_pilar_em_balanco_eixos_locais(angulo, direcao, inercia):
     r = ss.resolver_snapshot(s, "Lateral")
     topo = next(n.id for n in s.nos if abs(n.z - 3.0) < 1e-9)
     base = next(n.id for n in s.nos if abs(n.z) < 1e-9)
-    assert r.deslocamentos[topo][direcao] == pytest.approx(2.0 * 3.0 ** 4 / (8 * E_C30 * inercia), rel=1e-9)
+    assert r.deslocamentos[topo][direcao] == pytest.approx(2.0 * 3.0 ** 4 / (8 * E_POR * inercia), rel=1e-9)
     assert r.deslocamentos[topo][1 - direcao] == pytest.approx(0.0, abs=1e-12)
     momento = r.reacoes[base][4 if direcao == 0 else 3]
     assert abs(momento) == pytest.approx(9.0, rel=1e-9)
@@ -132,7 +140,7 @@ def test_modificadores_do_conjunto():
                 cargas=(ct.CargaBarra("Q1", "PP", b.id, (0.0, 0.0, -3.0), ()),))
     r = ss.resolver_snapshot(s, "PP")
     topo = next(n.id for n in s.nos if abs(n.z - 3.0) < 1e-9)
-    assert r.deslocamentos[topo][2] == pytest.approx(-3.0 * 9.0 / (2 * E_C30 * 3 * 0.12), rel=1e-9)
+    assert r.deslocamentos[topo][2] == pytest.approx(-3.0 * 9.0 / (2 * E_POR * 3 * 0.12), rel=1e-9)
 
 
 def test_grelha_com_laje_equilibrio():
@@ -195,7 +203,7 @@ def test_molas_numericas_e_aviso_a_conferir():
     assert "S2-MOLA-A-CONFERIR" in {a.codigo for a in r.avisos}
     topo = next(n.id for n in s.nos if abs(n.z - 3.0) < 1e-9)
     base = next(n.id for n in s.nos if abs(n.z) < 1e-9)
-    ei = E_C30 * 0.60 * 0.20 ** 3 / 12
+    ei = E_POR * 0.60 * 0.20 ** 3 / 12
     assert r.deslocamentos[base][0] == pytest.approx(6.0 / 5e4, rel=1e-9)
     assert r.deslocamentos[topo][0] == pytest.approx(6.0 / 5e4 + 2.0 * 3.0 ** 4 / (8 * ei), rel=1e-9)
     assert r.reacoes[base][0] == pytest.approx(-6.0, rel=1e-9)
@@ -219,12 +227,13 @@ def _pilar_de_canto():
     fund, tipo = ed.pavimentos[0], ed.pavimentos[1]
     p = el.Pilar("P1", x=0.0, y=0.0, nasce_pavimento_id=fund.id, morre_pavimento_id=tipo.id,
                  vinculo="Elástico contínuo")
+    el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
     el.sincronizar_lances(ed, p)
     p.lances[0].b, p.lances[0].h = 0.20, 0.60
     p.lances[1].b, p.lances[1].h = 0.20, 0.40
     p.insercao = list(solidos._CANTOS)[1]
     ed.pilares.append(p)
-    return portico.gerar(proj, ed)
+    return _engastado(portico.gerar(proj, ed))
 
 
 def test_elo_rigido_na_mudanca_de_secao():
@@ -238,7 +247,7 @@ def test_elo_rigido_na_mudanca_de_secao():
     s = replace(s, casos=(ct.CasoAnalise("Lateral", "ELS", "teste"),),
                 cargas=(ct.CargaBarra("Q1", "Lateral", baixo.id, (2.0, 0.0, 0.0), ()),))
     r = ss.resolver_snapshot(s, "Lateral")
-    ei = E_C30 * 0.60 * 0.20 ** 3 / 12
+    ei = E_POR * 0.60 * 0.20 ** 3 / 12
     delta, theta = 2.0 * 3.0 ** 4 / (8 * ei), 2.0 * 3.0 ** 3 / (6 * ei)
     topo = next(n.id for n in s.nos if abs(n.z - 6.0) < 1e-9)
     assert r.deslocamentos[topo][0] == pytest.approx(delta + theta * 3.0, rel=1e-9)
@@ -285,6 +294,7 @@ def _portico_canto_com_diafragma():
     for i, (x, y) in enumerate(((0.0, 0.0), (4.0, 0.0), (4.0, 2.5), (0.0, 2.5)), start=1):
         p = el.Pilar(f"P{i}", x=x, y=y, nasce_pavimento_id=fund.id, morre_pavimento_id=tipo.id,
                      vinculo="Elástico contínuo")
+        el.converter_pilar_antigo(ed, p)   # D-590: montado na convenção antiga
         el.sincronizar_lances(ed, p)
         p.lances[0].b, p.lances[0].h = 0.20, 0.60
         p.lances[1].b, p.lances[1].h = 0.20, (0.40 if i == 1 else 0.60)
@@ -372,7 +382,7 @@ def test_carga_concentrada_do_contrato():
                                                          ()),))
     r = ss.resolver_snapshot(s, "Lateral")
     topo = next(n.id for n in s.nos if abs(n.z - 3.0) < 1e-9)
-    ei = E_C30 * 0.60 * 0.20 ** 3 / 12
+    ei = E_POR * 0.60 * 0.20 ** 3 / 12
     assert r.deslocamentos[topo][0] == pytest.approx(5.0 * 4.0 * (9.0 - 2.0) / (6 * ei), rel=1e-9)
     fora = replace(s, cargas_concentradas=(replace(s.cargas_concentradas[0], posicao=3.5),))
     assert {d.codigo for d in ss.capacidades(fora, "Lateral")[0]} == {"S2-CARGA"}

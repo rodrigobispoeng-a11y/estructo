@@ -294,6 +294,8 @@ class Vista3D(QWidget):
         self._previa_medicao = None                 # J.21: (ponto, como) sob o mouse
         self.marcadores: list = []                 # J.6: (consistencia_planta.Marcador, ponto 3D)
         self._atores_marcadores: list = []
+        self._atores_rotulos: list = []
+        self._chave_rotulos = None
         self.separador_em_janela = self.barra.addSeparator()
         self.em_janela = QToolButton()
         self.em_janela.setText("Janela própria")
@@ -334,6 +336,12 @@ class Vista3D(QWidget):
         self.cena.definir_estilo(Vista3D.estilo_projeto)
         self.definir_fundo_escuro(fundo_escuro)
         self.cubo = None
+        # cubo de navegação no canto superior direito: o modelo único de todas as janelas 3D (Eng. Rodrigo,
+        # 26/11/2026), também nas capturas; o clique nele não chega à órbita (observadores de prioridade alta)
+        from estructo_ui.vista3d.cubo_navegacao import CuboNavegacao
+        self.cubo_vistas = CuboNavegacao(janela, self.renderer.ren, self.interator, orientar=self.orientar,
+                                         projecao=self.ortogonal.setChecked, enquadrar=self._enquadrar_pelo_cubo,
+                                         depois=self._depois_do_cubo, widget=self.interator or self)
         self._montar_barra_flutuante()
         if self.interator is not None:
             self._configurar_interacao()
@@ -594,7 +602,6 @@ class Vista3D(QWidget):
 
     def _configurar_interacao(self) -> None:
         from vtkmodules.vtkInteractionStyle import vtkInteractorStyleTrackballCamera
-        from vtkmodules.vtkInteractionWidgets import vtkCameraOrientationWidget
         estilo = vtkInteractorStyleTrackballCamera()
         estilo.SetDefaultRenderer(self.renderer.ren)
         interator = self.interator
@@ -663,11 +670,6 @@ class Vista3D(QWidget):
         estilo.AddObserver("LeftButtonReleaseEvent", esquerdo_solta)
         interator.SetInteractorStyle(estilo)
         self.estilo = estilo
-        cubo = vtkCameraOrientationWidget()
-        cubo.SetParentRenderer(self.renderer.ren)
-        cubo.SetInteractor(interator)
-        cubo.On()
-        self.cubo = cubo
 
     def _zoom_no_cursor(self, x: int, y: int, fator: float) -> None:
         ren = self.renderer.ren
@@ -708,7 +710,7 @@ class Vista3D(QWidget):
         if marcador is not None and marcador.ids:
             self.elementoClicado.emit(marcador.ids[0], aditivo)
             return marcador.ids[0]
-        elemento = self.renderer.escolher(x, y) if self.cena.edificio is not None else None
+        elemento = self.renderer.escolher(x, y) if self.cena.tem_conteudo else None
         self.elementoClicado.emit(elemento or "", aditivo)
         agora = time.monotonic()
         anterior, self._ultimo_clique = getattr(self, "_ultimo_clique", None), (agora, x, y, elemento or "")
@@ -1235,6 +1237,40 @@ class Vista3D(QWidget):
             self.renderer.ren.AddActor(ator)
             self._atores_marcadores.append(ator)
 
+    def _desenhar_rotulos_inclinados(self) -> None:
+        """Título e seção de cada pilar inclinado no 3D (D-576, Eng. Rodrigo, 27/11/2026 23h55), só dos que estão
+        à mostra. O texto vem do domínio (`pilar_inclinado.rotulos_3d`)."""
+        edificio = self.cena.edificio
+        rotulos = []
+        if edificio is not None:
+            from estructo.modelo import pilar_inclinado as pinc
+            mostrados = {p.elemento_id for lote in self.renderer.lotes.values() for p in lote.prismas.values()}
+            rotulos = [r for r in pinc.rotulos_3d(edificio)
+                       if r[0] in mostrados and r[0] not in self.renderer.escondidos]
+        chave = tuple((t, tuple(round(c, 6) for c in pt)) for _i, t, pt in rotulos)
+        if chave == self._chave_rotulos:
+            return
+        self._chave_rotulos = chave
+        from vtkmodules.vtkRenderingCore import vtkBillboardTextActor3D
+        for ator in self._atores_rotulos:
+            self.renderer.ren.RemoveActor(ator)
+        self._atores_rotulos = []
+        for _i, texto, ponto in rotulos:
+            ator = vtkBillboardTextActor3D()
+            ator.SetInput(texto)
+            ator.SetPosition(*ponto)
+            ator.SetDisplayOffset(10, 0)            # px para a direita, para o texto sair de trás da face do pilar
+            ator.PickableOff()
+            tp = ator.GetTextProperty()
+            tp.SetFontSize(13)
+            tp.SetColor(*_rgb(CORES.texto))
+            tp.SetBackgroundColor(*_rgb(CORES.fundo_vista))
+            tp.SetBackgroundOpacity(0.75)
+            tp.SetJustificationToLeft()
+            tp.SetVerticalJustificationToCentered()
+            self.renderer.ren.AddActor(ator)
+            self._atores_rotulos.append(ator)
+
     def pixel_do_ponto(self, ponto) -> tuple[float, float]:
         ren = self.renderer.ren
         ren.SetWorldPoint(*ponto, 1.0)
@@ -1480,6 +1516,33 @@ class Vista3D(QWidget):
         self._rotular_projecao()
         self.desenhar()
 
+    def orientar(self, direcao) -> None:
+        """Cubo de vistas: olha do lado `direcao` (face: ortogonal; aresta ou vértice: perspectiva), enquadrando."""
+        from estructo.cena3d import Camera
+        cam = self.renderer.camera()
+        n = sum(1 for c in direcao if c)
+        so_z = direcao[0] == 0 and direcao[1] == 0
+        cima = (0.0, 1.0, 0.0) if so_z else (0.0, 0.0, 1.0)
+        alvo = cam.alvo
+        self.cena.camera = Camera(alvo, tuple(alvo[i] + direcao[i] for i in range(3)), cima, n == 1,
+                                  cam.campo_visao, cam.escala_ortogonal)
+        self.cena.enquadrar()
+        self.ortogonal.blockSignals(True)
+        self.ortogonal.setChecked(n == 1)
+        self.ortogonal.blockSignals(False)
+        self._rotular_projecao()
+        self.desenhar()
+        self._camera_mudou()
+
+    def _enquadrar_pelo_cubo(self) -> None:
+        self.cena.camera = self.renderer.camera()
+        self.cena.enquadrar()
+
+    def _depois_do_cubo(self) -> None:
+        """Giro pelas setas do cubo (mexe direto na câmera VTK): a cena guarda a câmera nova e redesenha."""
+        self._camera_mudou()
+        self.desenhar()
+
     def _rotular_projecao(self) -> None:
         self.ortogonal.setText("Ortogonal" if self.ortogonal.isChecked() else "Perspectiva")
         self._sincronizar_rapidos()
@@ -1513,6 +1576,7 @@ class Vista3D(QWidget):
             # o modelador aberto) não refaz lotes nem desenha; a cena fica em dia e o quadro sai quando ela aparece
             self._suja_escondida = True
             return
+        self._desenhar_rotulos_inclinados()
         self.renderer.atualizar()
         if not self._quadro_pendente:
             self._quadro_pendente = True

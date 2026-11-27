@@ -17,24 +17,66 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
     # a redução de rigidez de pilares (15.7.3) é da análise global e do pilar
     assert "gama_c" in cr.da_categoria("Vigas") and "gama_c" in cr.da_categoria("Pilares")
     assert cr.da_categoria("Pilares") == ["gama_c", "gama_s", "inercia_pilares", "portico_flexibilizar_ligacoes",
+                                          "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_p1_comprimento",
+                                          "portico_p1_fator_inercia", "portico_j_pilar_poligonal",   # S.3g
                                           "portico_mulaxi",                           # K.2: pórtico
-                                          "grelha_apoio_elastico_independente"]       # K.3: grelha
-    assert cr.da_categoria("Análise") == ["gama_f", "inercia_pilares", "inercia_vigas", "inercia_lajes",
-                                          "gama_z_nos_fixos", "grelha_espacamento_macica",   # D-18
+                                          "grelha_apoio_elastico_independente",       # K.3: grelha
+                                          "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
+                                          "grelha_lance_fundacao",   # S.3g
+                                          "pilares_alfa_b_caso_d", "pilares_m1d_min_altera_mb", "pilares_m1d_min_parcela_fixa",
+                                          "pilares_m1d_min_parcela_h", "pilares_gama_f_max_m0", "pilares_emenda_traspasse",
+                                          "pilares_tolerancia_vertice", "pilares_bitolas_longitudinais",   # U.10e
+                                          "pilares_bitolas_mistas_saltos",            # U.10b2b
+                                          "pilares_lance_superior_nao_excede",        # U.10b2n (D-228)
+                                          "pilares_mesma_distribuicao_lances", "pilares_selecao_bitolas_lances",
+                                          "pilares_porcentagem_admissivel_lances", "pilares_engarrafamento_inclinacao",
+                                          "pilares_juntar_arranque", "pilares_juntar_arranque_bitola_min",
+                                          "pilares_juntar_arranque_pe_direito_max",   # U.13e3f (D-317)
+                                          "pilares_arranque_sem_fundacao", "pilares_arranque_sem_fundacao_comprimento",   # D-581
+                                          "pilares_traspasse_escritorio", "pilares_fim_no_topo", "pilares_variacao_secao",   # D-422, D-309, fatia 5
+                                          "pilares_estribo_parede", "pilares_grampos",   # fatia 6, D-425
+                                          "pilares_tirante_gama_f", "pilares_tirante_alfa_0t",   # fatia 7, D-426
+                                          "pilares_estribos_traspasse",   # D-356
+                                          "pilares_igualar_iguais", "pilares_modelo_detalhamento",
+                                          "pilares_posicao_estribo",
+                                          "pilares_escala_secao", "pilares_escala_elevacao",   # DET-PILARES
+                                          "pilares_bitolas_estribos", "pilares_passo_espacamento_estribos",   # U.10c2
+                                          "pilares_mapa_cores_superficie",            # U.12g
+                                          "pilares_opacidade_superficie",             # 14/11
+                                          "pilares_mapa_cores_tensoes"]               # aparência do visualizador
+    assert cr.da_categoria("Análise") == ["gama_f",
+                                          "gama_g_favoravel", "psi0_variavel", "psi1_variavel", "psi2_variavel",
+                                          "gama_g_excepcional", "gama_q_excepcional", "psi_excepcional",   # D-471
+                                          "analise_divisoes_barra",  # S.4a
+                                          "grelha_nl_taxa_minima", "grelha_nl_taxa_minima_lajes", "grelha_nl_distancia_armadura",  # S.4c
+                                          "inercia_pilares", "inercia_vigas", "inercia_lajes",
+                                          "gama_z_nos_fixos", "analise_desaprumo_reducao_prumadas", "grelha_espacamento_macica",   # D-18
                                           "portico_flexibilizar_ligacoes", "portico_lepmol", "portico_redmol",
-                                          "portico_trecho_rigido", "portico_trecho_rigido_fracao_h", "portico_mulaxi",
+                                          "portico_trecho_rigido", "portico_trecho_rigido_fracao_h", "portico_fator_modulo",
+                                          "portico_mola_base_horizontal", "portico_mola_base_torcao",
+                                          "muros_malha_tamanho", "muros_kv", "muros_kh_relativo",
+                                          "muros_base_engastada",   # S.7b3
+                                          "muros_empuxo_repouso_travado",   # S.7c
+                                          "portico_p1_comprimento",
+                                          "portico_p1_fator_inercia", "portico_j_pilar_poligonal",   # S.3g
+                                          "portico_mulaxi",   # D-261
                                           "portico_divisor_torcao_vigas",   # K.2
                                           "portico_secao_t", "portico_diafragma_fator_iz",   # K.2b
                                           "portico_diafragma_mestre_escravo",   # K.2d
                                           "grelha_divisor_torcao_lajes", "grelha_divisor_torcao_vigas",
                                           "grelha_apoio_elastico_independente", "grelha_redmol", "grelha_lepmol",  # K.3
+                                          "grelha_g11_fator_espessura", "grelha_g11_divisor_rotacao", "grelha_g11_divisor_z",
+                                          "grelha_lance_fundacao",   # S.3g
                                           "grelha_plastifica_lajes_vigas", "grelha_divisor_plastificacao",   # K.3b
                                           "grelha_apoio_laje_pilar_independente", "grelha_plastifica_lajes_pilar",
                                           "grelha_barras_rigidas_pilar", "grelha_folga_laje_viga",   # K.3d2, K.3d4
                                           "grelha_secao_t",   # K.3d7a
                                           "grelha_divisor_torcao_nervuras",   # K.3d8b
+                                          "grelha_divisor_torcao_trelicadas", "grelha_espacamento_trelicada",   # S.5a
                                           "grelha_capitel_divisor_flexao", "grelha_capitel_divisor_torcao",   # K.3d8c
-                                          "grelha_barra_maxima"]   # K.3d6a
+                                          "grelha_barra_maxima",   # K.3d6a
+                                          "grelha_origem_x", "grelha_origem_y", "grelha_distancia_contorno",
+                                          "grelha_precisao_nos"]   # K.3d6b
     assert cr.da_categoria("Plotagem") == []
     with pytest.raises(ValueError):
         cr.da_categoria("Escadas inexistentes")
@@ -70,11 +112,11 @@ def _projeto_dois_edificios():
 def test_arvore_separa_por_elemento(qtbot):
     j = _janela(qtbot, _projeto_dois_edificios())
     textos = [j.itens_categoria[c].text(0) for c in cr.CATEGORIAS]
-    assert textos[2] == "Vigas (15)" and textos[3] == "Pilares (6)"   # K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a
+    assert textos[2] == "Vigas (42)" and textos[3] == "Pilares (52)"   # fretagem: φ, γp e mínimo de grampos (D-536, 27/11); arranque sem fundação: modo e valor fixo (D-581, 26/11); vibrador: diâmetro e todas as faces (D-522, 23/11); tirante: γf e α0t (fatia 7, D-426), estribo do pilar-parede (fatia 6), variação de seção (fatia 5, 20/11), fim no topo (D-309), traspasse do escritório (D-422), mesma distribuição entre lances (D-419, 19/11), P.17b (retificar pelos eixos), U.13e3f (3: junção do arranque, D-317), 4 do modelo de detalhamento (DET-PILARES, 15/11/2026), D-356 (estribos no traspasse), U.13e3b (engarrafamento), U.10b2n (3: uniformização entre lances), opacidade da superfície 3D (14/11), U.12g (mapa da superfície 3D), U.10b2b (bitolas mistas), U.10e (8 opções do pilar), U.10c2 (2: estribos), mapa de cores do pilar; K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a; S.3g (P1 em vigas e pilares, molas da base, J, G11); estribos no gabarito (18/11); protensão: ponta e massa da cordoalha (D-533) e 15 parâmetros do cálculo (23/11)
     assert "Plotagem (vazio)" in textos
     j.mostrar_categoria("Pilares")
-    assert j.visiveis() == ["gama_c", "gama_s", "inercia_pilares", "portico_flexibilizar_ligacoes", "portico_mulaxi",
-                            "grelha_apoio_elastico_independente"]
+    assert j.visiveis() == cr.da_categoria("Pilares")                  # a árvore mostra a lista da categoria
+    assert j.visiveis()[:4] == ["gama_c", "gama_s", "inercia_pilares", "portico_flexibilizar_ligacoes"]
     assert j.chave_atual() in j.visiveis()
     j.mostrar_categoria("Plotagem")
     assert j.visiveis() == [] and "ainda sem critérios" in j.grupo_sobrescritas.title()

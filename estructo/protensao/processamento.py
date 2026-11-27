@@ -1,0 +1,338 @@
+"""W.1 a W.4 da fatia 1 (23/11/2026): viga protendida do modelo → motor de protensão do VigaCalc → armadura passiva no
+mesmo dimensionamento e na mesma armação das vigas de concreto armado. Sem Qt.
+
+Fluxo (pedido do Eng. Rodrigo, 23/11/2026, thread «VIGA PROTENDIDA»):
+
+1. a grelha do pavimento já resolvida (`vigas.processamento.resolver_grelha`) dá, para a viga, o diagrama de cada
+   natureza de ação com fator 1 (todos os casos permanentes juntos, todos os variáveis juntos);
+2. as cargas da viga saem desses diagramas: w = −dV/dx em cada trecho entre estações e P = V⁻ − V⁺ nos saltos de V
+   fora dos apoios (as reações dos apoios não são cargas). Viram as cargas g e q do modelo do VigaCalc
+   (`esforcos.Modelo`, tf e m, × `KN_TF` = 10 kN/tf, a convenção do app), com os vãos entre os centros dos apoios —
+   os mesmos nós da grelha;
+3. o VigaCalc dimensiona a protensão (`protensao_calculo.dimensionar`: traçado, perdas, hiperestático, tensões no ato e
+   em serviço, ELU com Δσp das não aderentes, cortante, flecha) com o fck dos protendidos (D-530);
+4. a passiva necessária do VigaCalc (`Dimensionamento.as_inf`/`as_sup`: ELU com a ativa, mínima de 17.3.5.2.1 e a do
+   ato de 17.2.4.3.2) vira um momento equivalente M_eq(x): o Md que, na flexão simples das vigas de concreto armado
+   (`vigas.flexao.dimensionar_md`), pede exatamente essa área. Com M_eq no lugar do Md da grelha, o mesmo
+   `vigas.dimensionamento.dimensionar_viga` e o mesmo `vigas.armacao.armar_viga` armam a viga (decalagem, cortes,
+   ancoragens, estribos, grampos, filas), e a mínima de cada seção passa a ser a da protendida (17.3.5.2.1), não a do
+   concreto armado. Assim a passiva sai no MESMO detalhe das vigas validadas em 18/11/2026.
+
+Hipóteses desta fatia (D-532, conservadoras, marcadas na memória):
+- viga isolada biapoiada nos centros dos apoios (o modelo do VigaCalc), com as cargas da grelha; as molas dos pilares
+  da grelha não entram no traçado nem no hiperestático (o momento positivo fica maior que o da grelha);
+- estribos pela cortante de ELU da grelha, sem o alívio da componente vertical da protensão (Vp) nem o acréscimo de Vc
+  da 17.4.2.2 b (mais estribo que o VigaCalc).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+
+import numpy as np
+
+from estructo.analitico import combinacoes as cm
+from estructo.fundacoes.blocos import cargas as cb
+from estructo.modelo import elementos as el
+from estructo.protensao.vigacalc import esforcos as ef
+from estructo.protensao.vigacalc import protensao_calculo as pc
+from estructo.vigas import dimensionamento as dm
+from estructo.vigas import flexao as fx
+from estructo.vigas.esforcos import ELU, DiagramaViga, EsforcoViga
+
+KN_TF = pc.KN_TF   # 10 kN/tf, a convenção do VigaCalc (D2 do app): kN ÷ 10 entra, × 10 sai
+TOL_X = 1e-6
+
+
+class ErroProtendida(ValueError):
+    pass
+
+
+@dataclass
+class ProtensaoDaViga:
+    """O que a protensão produziu para uma viga: o modelo e o resultado do VigaCalc e as cargas tiradas da grelha."""
+    modelo: ef.Modelo
+    secao: fx.Secao
+    fck: float
+    parametros: pc.Parametros
+    dimensionamento: pc.Dimensionamento
+    s_origem: float                   # m, abscissa do eixo (s) do centro do primeiro apoio: x do VigaCalc = s − s_origem
+    avisos: list[str] = field(default_factory=list)
+    esforco_natureza: object = None   # `EsforcoViga` por natureza (G, Q): refazer com o cabo editado (Diagramas, W.8)
+
+    def s(self, x) -> np.ndarray:
+        return np.asarray(x, float) + self.s_origem
+
+
+# ---------------------------------------------------------------------------------------------- cargas da grelha
+def combinacoes_por_natureza(casos) -> list[cm.CombinacaoAnalise]:
+    """Uma «combinação» por natureza com fator 1 em cada caso: «G» (permanentes) e «Q» (variáveis). Casos de outras
+    naturezas (excepcionais, desaprumo) não entram nas cargas da protendida."""
+    ids = [c if isinstance(c, str) else c.id for c in casos]
+    proprios = {c.id: getattr(c, "tipo", "") for c in casos if not isinstance(c, str)}
+    tipo = {c: (proprios.get(c) or cm.TIPO_DO_CASO.get(c, "")) for c in ids}
+    g = tuple((c, 1.0) for c in ids if tipo[c] == cb.PERMANENTE)
+    q = tuple((c, 1.0) for c in ids if tipo[c] == cb.VARIAVEL)
+    saida = []
+    if g:
+        saida.append(cm.CombinacaoAnalise("G", cb.QUASE_PERMANENTE, g, "cargas da protendida (natureza)"))
+    if q:
+        saida.append(cm.CombinacaoAnalise("Q", cb.QUASE_PERMANENTE, q, "cargas da protendida (natureza)"))
+    return saida
+
+
+def cargas_do_diagrama(x, v, a: float, b: float, tipo: str, apoios=()) -> tuple[list[ef.Distribuida], list[ef.Pontual]]:
+    """Cargas (tf, tf/m, x do VigaCalc a partir de `a`) que reproduzem o diagrama de cortante (kN) entre os apoios a e
+    b (m, s do eixo): w = −dV/dx em cada trecho, P = V⁻ − V⁺ em cada salto dentro do vão (os saltos sobre os apoios
+    são as reações). Carga para baixo positiva (convenção do VigaCalc)."""
+    distr, pont = [], []
+    for k in range(len(x) - 1):
+        x0, x1, v0, v1 = float(x[k]), float(x[k + 1]), float(v[k]), float(v[k + 1])
+        if x1 - x0 <= TOL_X:
+            sobre_apoio = any(s0 - 1e-3 <= x0 <= s1 + 1e-3 for s0, s1 in apoios)   # salto = reação (contínua)
+            if a + 1e-3 < x0 < b - 1e-3 and abs(v0 - v1) > 1e-9 and not sobre_apoio:
+                pont.append(ef.Pontual(x0 - a, (v0 - v1) / KN_TF, tipo))
+            continue
+        lo, hi = max(x0, a), min(x1, b)
+        if hi - lo <= TOL_X:
+            continue
+        w = -(v1 - v0) / (x1 - x0) / KN_TF
+        if abs(w) > 1e-12:
+            distr.append(ef.Distribuida(lo - a, hi - a, w, w, tipo))
+    return distr, pont
+
+
+def modelo_da_viga(entrada, esf_natureza: EsforcoViga) -> tuple[ef.Modelo, float]:
+    """Modelo do VigaCalc e o s do primeiro nó. Fatia 1 (biapoiada) e fatia 2 (23/11/2026: contínua e balanços): um
+    tramo entre os centros de apoios vizinhos; o balanço vai do centro do apoio extremo à ponta livre (extremidade
+    LIVRE). Apoios simples (rótula) em todos os apoios, como na grelha do pavimento; o hiperestático de protensão sai
+    do próprio modelo do VigaCalc (Naaman, cap. 9; Lin & Burns, cap. 10)."""
+    apoios = sorted(entrada.apoios, key=lambda ap: ap.s0)
+    if len(apoios) < 2:
+        raise ErroProtendida(f"{entrada.nome}: a viga protendida precisa de pelo menos dois apoios "
+                             f"({len(apoios)} apoio(s)).")
+    centros = [ap.centro for ap in apoios]
+    livre_ini = any(v.balanco and v.apoio_esq is None for v in entrada.vaos)
+    livre_fim = any(v.balanco and v.apoio_dir is None for v in entrada.vaos)
+    nos = ([entrada.s_inicio] if livre_ini else []) + centros + ([entrada.s_fim] if livre_fim else [])
+    a, b = nos[0], nos[-1]
+    distr, pont = [], []
+    for d in esf_natureza.diagramas:
+        tipo = ef.G if d.nome == "G" else ef.Q
+        dd, pp = cargas_do_diagrama(d.x, d.v, a, b, tipo, [(ap.s0, ap.s1) for ap in apoios])
+        distr += dd
+        pont += pp
+    tramos = [ef.Tramo(x1 - x0) for x0, x1 in zip(nos, nos[1:])]
+    ext = (ef.LIVRE if livre_ini else ef.SIMPLES, ef.LIVRE if livre_fim else ef.SIMPLES)
+    return ef.Modelo(tramos, ext, pont, distr), a
+
+
+# ---------------------------------------------------------------------------------------------- parâmetros
+def nivel_padrao(caa: str) -> int:
+    """NBR 6118:2023, tabela 13.4: pós-tração em CAA I e II → nível 1 (protensão parcial); III e IV → nível 2
+    (limitada). Mesma regra do VigaCalc (`interface/pagina_protensao._nivel_padrao`)."""
+    return 1 if caa in ("I", "II") else 2
+
+
+PSI_DO_USO = {"Garagem": (0.7, 0.6), "Comercial": (0.6, 0.4)}   # NBR 6118:2023, tabela 11.2 (o VigaCalc: els.USOS)
+
+
+ATIVA_DO_CRITERIO = {"Inicial": "ini", "Final": "fim", "Ambas": "ambas"}
+
+
+@dataclass(frozen=True)
+class ParametrosEstructo(pc.Parametros):
+    """Os parâmetros do VigaCalc com a tensão no macaco como critério (Eng. Rodrigo, 23/11/2026: o alongamento do
+    escritório fica em 6,5 a 6,7 mm por metro de cabo, o que pede cerca de 0,70·fptk na saída do macaco, abaixo do
+    máximo da norma). `frac_fptk` = σpi/fptk, sempre limitada a min(0,80·fptk; 0,88·fpyk) (NBR 6118:2023, 9.6.1.2.1,
+    pós-tração com cordoalhas engraxadas RB)."""
+
+    frac_fptk: float = 0.70
+
+    @property
+    def sigma_pi(self) -> float:
+        return min(self.frac_fptk * self.fptk, 0.80 * self.fptk, 0.88 * self.fpyk)
+
+
+def parametros_da_viga(edificio, viga, projeto=None, pavimento=None) -> pc.Parametros:
+    """Padrões do VigaCalc (`interface/pagina_protensao.CAMPOS`): β = 80 %, ativa na ponta inicial, cabo a 4 cm das
+    faces, contracurva a 10 % do vão, fckj = 25 MPa aos 7 dias, U = 75 %, encunhamento 6 mm, μ = 0,05, perdas
+    diferidas calculadas, 70 % de g no ato, nível pela CAA, compressão em serviço 0,60 fck, ancoragem no centroide,
+    trecho reto de 50 cm a partir da face. ψ1/ψ2 pelo uso do edifício.
+    Desde 23/11/2026 os valores vêm da Central de critérios («protensao_*», por escritório, edifício, pavimento ou
+    viga), com estes padrões."""
+    from estructo import criterios as cr
+    crit = getattr(projeto, "criterios", ()) or ()
+
+    def v(k):
+        return cr.valor_efetivo(f"protensao_{k}", crit, getattr(edificio, "norma", ""), edificio=getattr(edificio, "id", None),
+                                pavimento=getattr(pavimento, "id", None), elemento=getattr(viga, "id", None)).valor
+    caa = getattr(edificio, "caa_projeto", "II")
+    psi1, psi2 = PSI_DO_USO.get(getattr(edificio, "uso", ""), (0.4, 0.3))
+    nivel = nivel_padrao(caa) if v("nivel") == "Pela CAA" else int(v("nivel"))
+    num = {k: float(v(k)) for k in ("beta", "a_inf", "a_sup", "inflexao", "fckj", "t0", "umidade", "encunhamento",
+                                     "mu", "frac_g_ato", "comp_servico")}
+    return ParametrosEstructo(ativa=ATIVA_DO_CRITERIO[v("ativa")], nivel=nivel, psi1=psi1, psi2=psi2,
+                              frac_fptk=float(v("frac_fptk")), **num)
+
+
+def reto_da_face(projeto, edificio, pavimento=None, viga=None) -> float:
+    from estructo import criterios as cr
+    crit = getattr(projeto, "criterios", ()) or ()
+    return float(cr.valor_efetivo("protensao_reto_face", crit, getattr(edificio, "norma", ""),
+                                  edificio=getattr(edificio, "id", None), pavimento=getattr(pavimento, "id", None),
+                                  elemento=getattr(viga, "id", None)).valor)
+
+
+def reto_do_eixo(entrada, reto_da_face: float = 0.50) -> tuple[float, float]:
+    """O trecho reto junto às ancoragens é dado da face (50 cm, D69 do VigaCalc); o motor mede do eixo do apoio."""
+    apoios = sorted(entrada.apoios, key=lambda ap: ap.s0)
+    return (max(reto_da_face - apoios[0].largura / 2, 0.0), max(reto_da_face - apoios[-1].largura / 2, 0.0))
+
+
+# ---------------------------------------------------------------------------------------------- dimensionamento
+def dimensionar(entrada, esf_natureza: EsforcoViga, edificio, pavimento, viga,
+                parametros: pc.Parametros | None = None, edicoes: tuple = (), projeto=None) -> ProtensaoDaViga:
+    """Protensão da viga pelo VigaCalc, com o fck dos protendidos (D-530) e os critérios «protensao_*» do `projeto`.
+    Com `parametros` (o recálculo dos Diagramas), eles valem como estão, com o trecho reto já em coordenadas do
+    eixo."""
+    m, s0 = modelo_da_viga(entrada, esf_natureza)
+    if parametros is not None:
+        par = parametros
+    else:
+        par = parametros_da_viga(edificio, viga, projeto, pavimento)
+        par = replace(par, reto_ancoragem=reto_do_eixo(entrada, reto_da_face(projeto, edificio, pavimento, viga)))
+    b, h = entrada.b * 100.0, entrada.h * 100.0
+    sec = fx.secao(b, h)
+    fck = float(edificio.fck_protendido(pavimento))
+    try:
+        r = pc.dimensionar(m, sec, fck, par, edicoes=tuple(edicoes))
+    except (pc.ErroProtensao, fx.ErroEntrada, ef.ErroCargas) as erro:
+        raise ErroProtendida(f"{entrada.nome}: {erro}") from None
+    return ProtensaoDaViga(m, sec, fck, par, r, s0, list(r.avisos), esforco_natureza=esf_natureza)
+
+
+# ---------------------------------------------------------------------------------------------- passiva
+def momento_equivalente(as_cm2: float, bw: float, h: float, dl: float, fck: float, fyk: float,
+                        crit=fx.pm.PADRAO) -> float:
+    """Md (kN·m, ≥ 0) que pede `as_cm2` de armadura tracionada na flexão simples das vigas de concreto armado
+    (`vigas.flexao.dimensionar_md`, as mesmas medidas em m). Bisseção: As(Md) é crescente."""
+    if as_cm2 <= 1e-9:
+        return 0.0
+
+    def area(md):
+        return fx.dimensionar_md(bw, h, dl, fck, md, fyk, crit=crit).as_calc
+
+    lo, hi = 0.0, max(1.0, as_cm2 * 1e-4 * fyk * 1e3 / crit.gama_s * (h - dl))   # As·fyd·d, kN·m
+    while area(hi) < as_cm2:
+        hi *= 2.0
+        if hi > 1e6:
+            raise ErroProtendida("a passiva da protensão não cabe na seção como armadura simples")
+    for _ in range(60):
+        mid = 0.5 * (lo + hi)
+        if area(mid) < as_cm2:
+            lo = mid
+        else:
+            hi = mid
+    return hi
+
+
+def esforco_equivalente(esforco_elu: EsforcoViga, prot: ProtensaoDaViga, entrada, par: dm.ParametrosViga
+                        ) -> EsforcoViga:
+    """O esforço de ELU da grelha com o momento trocado pelo M_eq da passiva da protensão (V e T da grelha)."""
+    r = prot.dimensionamento
+    xs = prot.s(r.x)
+    dl = par.d_linha
+
+    # a área calculada (ELU com a ativa e a do ato), sem a mínima: a mínima entra pela seção (`as_min`). O Md da
+    # protensão (VigaCalc) desempata as seções de área igual (a seção do vão fica onde o momento é máximo)
+    calc_inf = np.maximum(r.as_elu_inf, r.as_ato_inf if r.as_ato_inf is not None else 0.0)
+    calc_sup = np.maximum(r.as_elu_sup, r.as_ato_sup if r.as_ato_sup is not None else 0.0)
+    md_max, md_min = (np.asarray(m_, float) for m_ in r.md)
+
+    def meq(s, positivo):
+        a = float(np.interp(s, xs, calc_inf if positivo else calc_sup))
+        bw, h = entrada.secao(s)
+        m = momento_equivalente(a, bw, h, dl, par.fck, par.fyk, par.crit)
+        desempate = 1e-6 * float(np.interp(s, xs, np.maximum(md_max, 0.0) if positivo else np.maximum(-md_min, 0.0)))
+        return m + desempate if positivo else -(m + desempate)
+
+    diagramas = []
+    for d in esforco_elu.diagramas:
+        if d.tipo != ELU:
+            continue
+        x = d.x
+        mpos = tuple(meq(s, True) for s in x)
+        mneg = tuple(meq(s, False) for s in x)
+        diagramas.append(DiagramaViga(f"{d.nome} (passiva+)", ELU, x, mpos, d.v, d.t))
+        diagramas.append(DiagramaViga(f"{d.nome} (passiva−)", ELU, x, mneg, d.v, d.t))
+    if not diagramas:
+        raise ErroProtendida(f"{entrada.nome}: sem combinação de ELU na grelha")
+    ident = f"{esforco_elu.identificacao}; momento da passiva da protensão (VigaCalc, M_eq)"
+    return EsforcoViga(esforco_elu.viga_id, esforco_elu.origem, tuple(diagramas), ident, esforco_elu.avisos)
+
+
+def dimensionamento_da_passiva(entrada, esforco_elu: EsforcoViga, prot: ProtensaoDaViga, par: dm.ParametrosViga
+                               ) -> dm.ResultadoViga:
+    """`vigas.dimensionamento.dimensionar_viga` com o M_eq da passiva; a mínima de cada seção passa a ser a da
+    protendida (VigaCalc, 17.3.5.2.1), sem a do concreto armado."""
+    esf = esforco_equivalente(esforco_elu, prot, entrada, par)
+    res = dm.dimensionar_viga(entrada, esf, par)
+    r = prot.dimensionamento
+    flexao = []
+    for sf in res.flexao:
+        rf = replace(sf.resultado, as_min=float(r.as_min), as_min_md=0.0)
+        flexao.append(replace(sf, resultado=rf))
+    # os avisos da mínima do concreto armado não valem: a mínima é a da protendida
+    avisos = tuple(a for a in res.avisos if "As,min" not in a and "mínima" not in a.lower())
+    return replace(res, flexao=tuple(flexao), avisos=avisos + ("Viga protendida: passiva pelo motor do VigaCalc "
+                                                               "(ELU com a ativa, mínima e ato), D-532.",))
+
+
+def area_da_passiva(prot: ProtensaoDaViga, s: float, face: str = "inf") -> float:
+    r = prot.dimensionamento
+    return float(np.interp(s, prot.s(r.x), r.as_inf if face == "inf" else r.as_sup))
+
+
+def protendidas_do_pavimento(pav, vigas=None) -> list:
+    return [v for v in pav.vigas if el.viga_protendida(v) and (vigas is None or v.id in vigas)]
+
+
+def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=None, andamento=None) -> None:
+    """Acrescenta ao `ProcessamentoGrelha` do pavimento as vigas protendidas: `VigaProcessada` com o dimensionamento e
+    a armação da passiva (os mesmos das vigas de concreto armado) e `protensao` com o resultado do VigaCalc. A viga
+    que não fecha fica com `erro`, como as outras."""
+    from estructo.vigas import armacao as am
+    from estructo.vigas import entrada as en
+    from estructo.vigas import leitura as lt
+    from estructo.vigas import processamento as pv
+    pav = next(p for p in edificio.pavimentos if p.id == proc.pavimento_id)
+    naturezas = combinacoes_por_natureza(proc.snapshot.casos)
+    for v in protendidas_do_pavimento(pav, vigas):
+        if andamento is not None:
+            andamento(f"{v.nome}: protensão")
+        vp = pv.VigaProcessada(v.id, v.nome)
+        proc.vigas[v.id] = vp
+        try:
+            vp.entrada = en.entrada_da_viga(edificio, pav.id, v.id)
+            vp.esforco = lt.esforco_do_solver(proc.snapshot, proc.resultados, proc.combinacoes, v.id,
+                                              ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
+            esf_n = lt.esforco_do_solver(proc.snapshot, proc.resultados, naturezas, v.id, ocorrencia=ocorrencia,
+                                         eixo=vp.entrada.eixo)
+            vp.protensao = dimensionar(vp.entrada, esf_n, edificio, pav, v,
+                                       edicoes=tuple(tuple(e) for e in (getattr(v, "cabo_edicoes", None) or ())),
+                                       projeto=projeto)
+            par = pv.parametros_da_viga(projeto, edificio, pav, v)
+            par = replace(par, fck=vp.protensao.fck)
+            vp.dimensionamento = dimensionamento_da_passiva(vp.entrada, vp.esforco, vp.protensao, par)
+            vp.armacao = am.armar_viga(vp.dimensionamento,
+                                       am.ParametrosArmacao(tipo_estribo=getattr(v, "tipo_estribo", "Automático")))
+        except (ErroProtendida, en.ErroEntradaViga, lt.ErroLeitura, dm.ErroDimensionamento, ValueError) as erro:
+            vp.erro = str(erro)
+            continue
+        vp.avisos += list(vp.protensao.avisos) + list(vp.dimensionamento.avisos)
+        vp.avisos += list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
+
+
+def n_cordoalhas(prot: ProtensaoDaViga) -> int:
+    return int(prot.dimensionamento.n)
+

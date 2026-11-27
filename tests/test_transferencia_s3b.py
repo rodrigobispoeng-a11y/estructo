@@ -90,7 +90,8 @@ def test_cargas_ficam_nas_vigas_do_portico_com_a_origem_na_laje():
 def test_carga_por_area_e_paredes_na_laje_e_na_viga():
     """Variável 2 kN/m² no contorno: 2 × 10 = 20 kN no centro. Paredes de 4 kN/m: uma no meio da laje, de (0,5; 1,5) a
     (3,5; 1,5), 12 kN em (2; 1,5); outra sobre o eixo da V1, de (1; 0) a (3; 0), 8 kN em (2; 0), que a K.4d põe nas
-    barras de viga da grelha (resultante no meio de cada barra, D-184)."""
+    barras de viga da grelha como carga distribuída parcial no trecho exato e a transferência leva assim ao pórtico
+    (D-184, CT-D1, S.3e)."""
     paredes = ((((0.5, 1.5), (3.5, 1.5)), 4.0), (((1.0, 0.0), (3.0, 0.0)), 4.0))
     _proj, _ed, cob, g, p = _modelo(variavel=2.0, paredes=paredes)
     t = tr.transferir(p, [g])
@@ -105,9 +106,18 @@ def test_carga_por_area_e_paredes_na_laje_e_na_viga():
         assert total == pytest.approx(esperado[0], rel=1e-6)
     # a parede sobre a V1 vai inteira para a V1 do pórtico
     v1 = next(v for v in cob.vigas if v.nome == "V1")
-    na_v1 = sum(-c.forca[2] for c in t.portico.cargas_concentradas if c.caso == "Permanente"
-                and t.portico.barras[[b.id for b in t.portico.barras].index(c.barra_id)].origem[0].elemento_id == v1.id)
-    assert na_v1 > 8.0          # a parede e a parte da laje que a V1 recebe da parede do meio
+    barras = {b.id: b for b in t.portico.barras}
+    da_v1 = {b for b in barras if barras[b].origem[0].elemento_id == v1.id}
+    na_v1 = sum(-c.forca[2] for c in t.portico.cargas_concentradas if c.caso == "Permanente" and c.barra_id in da_v1)
+    parciais = [c for c in t.portico.cargas if c.caso == "Permanente" and c.trecho is not None]
+    assert parciais and {c.barra_id for c in parciais} <= da_v1
+    # a parede inteira em carga parcial: 4 kN/m de x = 1 a x = 3 (a V1 do pórtico vai de eixo a eixo de pilar, x = 0 a 4,
+    # sem offset, então a e b contam de x = 0; a grelha corta a parede no nó x = 2, e cada pedaço chega como um trecho)
+    assert sum(-c.q[2] * (c.trecho[1] - c.trecho[0]) for c in parciais) == pytest.approx(8.0, rel=1e-9)
+    assert all(c.q[2] == pytest.approx(-4.0, rel=1e-9) for c in parciais)
+    trechos = sorted(c.trecho for c in parciais)
+    assert trechos == [pytest.approx((1.0, 2.0), abs=1e-9), pytest.approx((2.0, 3.0), abs=1e-9)]
+    assert na_v1 > 0.0          # e a parte da laje que a V1 recebe da parede do meio, pelos nós da grelha
 
 
 def test_laje_lisa_vai_direto_aos_pilares():

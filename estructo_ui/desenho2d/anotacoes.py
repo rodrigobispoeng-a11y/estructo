@@ -19,8 +19,10 @@ from PySide6.QtWidgets import (QGraphicsItem, QGraphicsPathItem, QGraphicsRectIt
 
 from estructo import planta as pl
 from estructo import unidades as un
+from estructo.desenho import padroes_hachura as ph
 from estructo.estilo_planta import EstiloPlanta
 from estructo.modelo.elementos import ALTURA_ESCALA_MM, ALTURA_TITULO_MM, FONTE_PADRAO, fonte_na_tela
+from estructo_ui.desenho2d.texto_romans import TextoCad
 from estructo_ui.tema import CORES
 
 # J.3h: medidas dos símbolos em mm de papel (seguem a escala do desenho, como os títulos)
@@ -42,7 +44,10 @@ SIMBOLO_NIVEL_MM = {"triangulo": 2.0, "haste": 1.0, "chamada": 9.0, "texto": 1.8
 ESTILOS_HACHURA = {"Sólida": Qt.BrushStyle.SolidPattern, "Diagonal": Qt.BrushStyle.BDiagPattern,
                    "Diagonal invertida": Qt.BrushStyle.FDiagPattern, "Cruzada": Qt.BrushStyle.CrossPattern,
                    "Cruzada diagonal": Qt.BrushStyle.DiagCrossPattern, "Horizontal": Qt.BrushStyle.HorPattern,
-                   "Vertical": Qt.BrushStyle.VerPattern, "Pontilhada": Qt.BrushStyle.Dense6Pattern}
+                   "Vertical": Qt.BrushStyle.VerPattern, "Pontilhada": Qt.BrushStyle.Dense6Pattern,
+                   "Terra": Qt.BrushStyle.BDiagPattern, "Solo": Qt.BrushStyle.BDiagPattern}     # Q.9g2: na tela, o EARTH vira a diagonal
+# (desde 22/11/2026 a tela traça as linhas do padrão do CAD, `estructo.desenho.padroes_hachura`; o pincel fica para a
+# sólida e para o padrão denso demais na escala)
 
 
 def caminho_da_cota(g, simbolo: str, tam: float) -> tuple[QPainterPath, QPainterPath]:
@@ -57,6 +62,7 @@ def caminho_da_cota(g, simbolo: str, tam: float) -> tuple[QPainterPath, QPainter
         t0 = math.radians(inicio)
         tracos.moveTo(cx + r * math.cos(t0), cy + r * math.sin(t0))
         tracos.arcTo(ret, -inicio, -varredura)           # a cena tem o y para cima: o anti-horário vira horário
+    simbolo = getattr(g, "simbolo", "") or simbolo      # 21/11/2026: a cota acumulada tem o símbolo próprio
     for (x, y), graus in g.simbolos:
         t = math.radians(graus)
         u = (math.cos(t), math.sin(t))
@@ -66,6 +72,12 @@ def caminho_da_cota(g, simbolo: str, tam: float) -> tuple[QPainterPath, QPainter
             k = ((u[0] + n[0]) / math.sqrt(2), (u[1] + n[1]) / math.sqrt(2))   # 45° com a linha
             tracos.moveTo(x - k[0] * d, y - k[1] * d)
             tracos.lineTo(x + k[0] * d, y + k[1] * d)
+        elif simbolo == "Seta alongada":                # cota acumulada: seta aberta comprida (3 × o tamanho)
+            base = (x - u[0] * 3 * tam, y - u[1] * 3 * tam)
+            w = tam / 4
+            tracos.moveTo(base[0] + n[0] * w, base[1] + n[1] * w)
+            tracos.lineTo(x, y)
+            tracos.lineTo(base[0] - n[0] * w, base[1] - n[1] * w)
         elif simbolo.startswith("Seta"):
             base = (x - u[0] * tam, y - u[1] * tam)
             w = tam / 6 if simbolo != "Seta aberta" else tam / 4
@@ -90,6 +102,9 @@ class AnotacoesNucleo:
     `self.denominador()` e `self._anotacao` (núcleo)."""
 
     estilo_projeto: EstiloPlanta = EstiloPlanta()
+    # âncora de baixo pela linha de base do texto (como no DXF e no PDF): ligada no editor de armaduras
+    # (`VistaDocumento`, pedido de 23/11/2026); a planta do modelador segue com o pé da caixa do texto
+    texto_pela_base: bool = False
     z_anotacao = 5.0
     z_hachura = 0.5
     mostrar_cadeado = True       # J.15g1; o documento solto não tem cota paramétrica (D-135)
@@ -101,12 +116,12 @@ class AnotacoesNucleo:
     def _mm_vista(self, v: float) -> float:
         return pl.altura_no_modelo(v, self.escala_vista)
 
-    def geometria_da_cota(self, tipo: str, pontos, orientacao: str = "", exibido: str = ""):
+    def geometria_da_cota(self, tipo: str, pontos, orientacao: str = "", exibido: str = "", modo: str = ""):
         """Geometria da cota no estilo do projeto e na escala da vista (texto e símbolos em mm de papel). `exibido`: o
         texto próprio da cota ("<>" = a medida), para saber se ele cabe entre as linhas de chamada (J.15g4)."""
         from estructo.desenho import cotas as ct
         return ct.geometria(tipo, pontos, ct.ParametrosCota.do_estilo(self.estilo_projeto), self._mm_vista, orientacao,
-                            exibido)
+                            exibido, modo)
 
 
     def _caminho_da_cota(self, g) -> tuple[QPainterPath, QPainterPath]:
@@ -117,7 +132,7 @@ class AnotacoesNucleo:
         from estructo.desenho import cotas as ct
         est = self.estilo_projeto
         pontos, perdida = ct.pontos_da_cota(d, mapa)
-        g = self.geometria_da_cota(d.tipo, pontos, d.orientacao, d.texto or "")
+        g = self.geometria_da_cota(d.tipo, pontos, d.orientacao, d.texto or "", getattr(d, "modo_cota", ""))
         if g is None:                                   # revisor J.12: a cota nunca some; sem medida, fica perdida
             perdida = True
             g = self.geometria_da_cota(d.tipo, pontos, "", d.texto or "")
@@ -149,7 +164,7 @@ class AnotacoesNucleo:
         linhas = conteudo.split("\n")
         altura = self._mm_vista(est.cota_texto_mm)
         for k, linha in enumerate(reversed(linhas)):     # de baixo para cima: a última linha encosta na cota
-            t = QGraphicsSimpleTextItem(linha, raiz)
+            t = TextoCad(linha, raiz)
             t.setFont(fonte)
             t.setBrush(cor_texto)
             bw, bh = t.boundingRect().width(), t.boundingRect().height()
@@ -238,6 +253,21 @@ class AnotacoesNucleo:
         padrao = PADROES_BORDA.get(estilo)
         if padrao:
             caneta.setDashPattern(padrao)
+        return caneta
+
+    @staticmethod
+    def _caneta_da_borda_da_hachura(d, cor: QColor, mm) -> QPen:
+        """A borda da hachura (pedido de 22/11/2026 21h04): cor própria ou a das linhas, espessura em mm de papel (0 =
+        a linha fina da tela, como antes), estilo da borda ou sem borda."""
+        estilo = getattr(d, "borda_hachura", "Contínua")
+        if estilo == "Sem borda":
+            return QPen(Qt.PenStyle.NoPen)
+        tinta = QColor(d.cor_borda) if getattr(d, "cor_borda", "") else QColor(cor)
+        espessura = float(getattr(d, "espessura_borda_hachura", 0.0) or 0.0)
+        caneta = QPen(tinta, mm(espessura) if espessura > 0 else 1.0)
+        caneta.setCosmetic(espessura <= 0)
+        if estilo in PADROES_BORDA:
+            caneta.setDashPattern(PADROES_BORDA[estilo])
         return caneta
 
     @staticmethod
@@ -355,14 +385,17 @@ class AnotacoesNucleo:
         itens = [raiz]
 
         def texto_simples(conteudo, ponto, altura, angulo_graus=0.0, ancora="baixo-esquerda"):
-            t = QGraphicsSimpleTextItem(conteudo, raiz)
+            t = TextoCad(conteudo, raiz)
             t.setFont(fonte)
             t.setBrush(cor)
             bw, bh = t.boundingRect().width(), t.boundingRect().height()
+            # âncora de baixo = a linha de base, como no DXF e no PDF (pedido do Eng. Rodrigo, 23/11/2026: na tela o
+            # texto subia a descendente da fonte e o de baixo da faixa encostava na linha)
+            base = t.linha_de_base() if self.texto_pela_base and hasattr(t, "linha_de_base") else bh
             dx = {"baixo-esquerda": 0.0, "centro-baixo": -bw / 2, "centro-cima": -bw / 2, "meio-esquerda": 0.0,
                   "cima-esquerda": 0.0, "centro": -bw / 2, "meio-direita": -bw, "baixo-direita": -bw}
-            dy = {"baixo-esquerda": -bh, "centro-baixo": -bh, "centro-cima": 0.0, "meio-esquerda": -bh / 2,
-                  "cima-esquerda": 0.0, "centro": -bh / 2, "meio-direita": -bh / 2, "baixo-direita": -bh}
+            dy = {"baixo-esquerda": -base, "centro-baixo": -base, "centro-cima": 0.0, "meio-esquerda": -bh / 2,
+                  "cima-esquerda": 0.0, "centro": -bh / 2, "meio-direita": -bh / 2, "baixo-direita": -base}
             t.setTransform(QTransform().rotate(-angulo_graus).translate(dx[ancora], dy[ancora]))
             self._anotacao(t, altura, t.font())
             t.setPos(*ponto)
@@ -499,7 +532,36 @@ class AnotacoesNucleo:
             caminho.closeSubpath()
             tinta = QColor(cor)
             tinta.setAlphaF(max(0.0, min(1.0, float(d.opacidade))))
-            raiz.setBrush(QBrush(tinta, ESTILOS_HACHURA.get(d.padrao_hachura, Qt.BrushStyle.BDiagPattern)))
+            # 22/11/2026 20h49: as linhas do padrão do CAD (as mesmas do DXF), na escala da vista; sólida ou padrão
+            # denso demais para a escala: o pincel do Qt, como antes
+            linhas = ph.segmentos(d.pontos, d.padrao_hachura, self.escala_vista, getattr(d, "escala_hachura", 1.0),
+                                  getattr(d, "angulo_hachura", 0.0))
+            if linhas:
+                padrao = QPainterPath()
+                for a, b in linhas:
+                    padrao.moveTo(*a)
+                    padrao.lineTo(*b)
+                tracos = QGraphicsPathItem(padrao, raiz)
+                caneta_padrao = QPen(tinta, 1.0)
+                caneta_padrao.setCosmetic(True)
+                tracos.setPen(caneta_padrao)
+                tracos.setData(1, "padrao_hachura")
+                tracos.setData(5, "hachura")
+                raiz.setBrush(Qt.BrushStyle.NoBrush)
+            else:
+                raiz.setBrush(QBrush(tinta, ESTILOS_HACHURA.get(d.padrao_hachura, Qt.BrushStyle.SolidPattern)))
+            borda = self._caneta_da_borda_da_hachura(d, cor, mm)        # 22/11/2026 21h04
+            raiz.setPen(borda)
+            raiz.setData(6, borda.color().name().upper())   # a seleção volta para a cor da borda
+            if getattr(d, "fundo_hachura", ""):        # 22/11/2026 21h03: fundo sólido com cor e transparência próprias
+                fundo_cor = QColor(d.fundo_hachura)
+                fundo_cor.setAlphaF(max(0.0, min(1.0, float(getattr(d, "opacidade_fundo", 1.0)))))
+                fundo = QGraphicsPathItem(caminho, raiz)
+                fundo.setPen(Qt.PenStyle.NoPen)
+                fundo.setBrush(fundo_cor)
+                fundo.setFlag(QGraphicsItem.GraphicsItemFlag.ItemStacksBehindParent)
+                fundo.setData(1, "fundo_hachura")
+                fundo.setData(5, "hachura")
             raiz.setZValue(self.z_hachura)           # por baixo das vigas, pilares e textos
             raiz.setData(5, "hachura")
         elif d.tipo == "Nuvem" and len(d.pontos) == 2:
@@ -519,8 +581,10 @@ class AnotacoesNucleo:
                     lado = 1.0 if bx >= ax else -1.0
                     fim = (bx + lado * mm(CHAMADA_MM["patamar"]), by)
                     ponto_texto = (fim[0] + lado * mm(CHAMADA_MM["folga"]), by)
-                    texto_simples(d.texto, ponto_texto, d.altura_texto,
-                                  ancora="meio-esquerda" if lado > 0 else "meio-direita")
+                    t_cham = texto_simples(d.texto, ponto_texto, d.altura_texto,
+                                           ancora="meio-esquerda" if lado > 0 else "meio-direita")
+                    if d.estilo == "ferro":            # tag do ferro (23/11/2026): a 2ª linha centrada na 1ª
+                        t_cham.centrar_linhas = True
                     inicio_linha = (bx, by)
                     caminho.moveTo(*fim)
                     caminho.lineTo(bx, by)

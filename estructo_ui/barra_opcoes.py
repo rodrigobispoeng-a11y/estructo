@@ -46,6 +46,10 @@ class OpcaoEscolha:
 REFERENCIAS_VIGA = (("Eixo", "eixo"), ("Face inferior", "inferior"), ("Face superior", "superior"))
 CAPTURA_VIGA = tuple((nome, nome) for nome in ("Vértice", "Meio da face", "Desligada"))   # PLA-46
 INSERCAO_PILAR = tuple((nome, nome) for nome in ("Centro", "Canto 1", "Canto 2", "Canto 3", "Canto 4"))
+# 20/11/2026 (pedido do Eng. Rodrigo): forma (com o T) e trabalho do pilar já no lançamento
+FORMA_PILAR = tuple((nome, nome) for nome in ("Retangular", "Em L", "Em U", "Em T", "Circular"))
+TRABALHO_PILAR = tuple((nome, nome) for nome in ("Compressão", "Tração e compressão", "Compatibilização",
+                                                  "Só tração (tirante)", "Só compressão (escora)"))
 
 # 3.6: Viga (tipo, b × h pela seção, DFS, referência, carga linear); Pilar (tipo, ângulo, inserção);
 # Laje (h, carga). Nível vem do seletor de pavimento da barra superior.
@@ -65,6 +69,8 @@ OPCOES_DO_COMANDO: dict[str, tuple[OpcaoNumerica | OpcaoEscolha, ...]] = {
         OpcaoNumerica("h", "h", "dimensao_secao", None, minimo=0.0, minimo_inclusivo=False),
         OpcaoNumerica("angulo", "Ângulo", "angulo", 0.0),
         OpcaoEscolha("insercao", "Inserção", INSERCAO_PILAR),
+        OpcaoEscolha("forma", "Forma", FORMA_PILAR),
+        OpcaoEscolha("trabalho", "Trabalha em", TRABALHO_PILAR),
     ),
     "modelagem.laje": (
         OpcaoNumerica("h", "h", "dimensao_secao", None, minimo=0.0, minimo_inclusivo=False),
@@ -135,7 +141,7 @@ class BarraOpcoes(QFrame):
                           if opcao.fonte == FONTE_SECOES else opcao.opcoes)
                 valor = guardados.get(opcao.chave, opcoes[0][1])
                 campo = CampoEscolha(opcoes, valor if any(v == valor for _, v in opcoes) else opcoes[0][1])
-                campo.setMinimumWidth(120)
+                campo.setMinimumWidth({"trabalho": 160, "forma": 100, "insercao": 100}.get(opcao.chave, 120))
             if isinstance(campo, CampoNumerico):
                 campo.setFocusProxy(campo.editor)
             campo.setObjectName(f"opcao_{opcao.chave}")

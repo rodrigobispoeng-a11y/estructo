@@ -295,6 +295,11 @@ class JanelaCompararTQS(QDialog):
                  + f".  Planta: {fora} de {total} fora.")
         if c.avisos:
             texto += "\n" + "\n".join(c.avisos)
+        # avisos da planta (origem da envoltória do TQS, vigas só no Estructo...), os de viga já estão acima
+        das_vigas = {a for x in self.comparacoes for a in x.avisos}
+        planta = [a for a in self.avisos if a not in das_vigas]
+        if planta:
+            texto += "\n" + "\n".join(planta)
         self.resumo.setText(texto)
         linhas = [x for x in c.linhas if not self.so_fora.isChecked() or x.situacao == cv.FORA]
         self.tabela.setRowCount(len(linhas))

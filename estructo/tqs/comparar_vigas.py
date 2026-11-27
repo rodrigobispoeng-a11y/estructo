@@ -22,14 +22,18 @@ caso (D-17, 9,80665 por padrão).
 from __future__ import annotations
 
 import bisect
+import re
 from dataclasses import dataclass, field
 
 from estructo.tqs import normalizar_nome
 from estructo.tqs.resultados_vigas import (
     PONTOS,
     Relger,
+    Tev,
     VaoEsforcosTQS,
     VigaEsforcosTQS,
+    ler_tev,
+    vao_tev_correspondente,
 )
 from estructo.unidades import KN_POR_TF
 
@@ -193,11 +197,12 @@ def _texto_estribo(est) -> str:
 
 def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_tf_kn: float = KN_POR_TF,
                   gama_f: float = GAMA_F, maximos: dict[str, float] | None = None,
-                  versao_estructo: str = "") -> ComparacaoViga:
+                  versao_estructo: str = "", tev: Tev | None = None) -> ComparacaoViga:
     """A viga do TQS (VGESFS e, se houver, RELGER) ao lado da viga processada do Estructo (`VigaProcessada`).
     `maximos`: max_grupo por grandeza («M», «V», «R», «As») no pavimento, para o piso das tolerâncias; sem ele, o da
-    própria viga."""
+    própria viga. `tev`: o PRJ-nnnn.TEV da planta, se houver (origem e combinações da envoltória do TQS, Nk)."""
     c = ComparacaoViga(tqs.nome)
+    tv = (tev.vigas.get(tqs.nome) or tev.vigas.get(f"V{tqs.numero}")) if tev is not None else None
     rg = relger.vigas.get(tqs.nome) if relger is not None else None
     f = float(fator_tf_kn)
     if vp is None or vp.entrada is None:
@@ -265,6 +270,13 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
             serie.v_min_est = tuple(_interp(xs, env.v_min, s) / gama_f for s in pos)
             serie.v_max_est = tuple(_interp(xs, env.v_max, s) / gama_f for s in pos)
         c.series.append(serie)
+        vtev = vao_tev_correspondente(tv, vt) if tv is not None else None
+        if vtev is not None and vtev.series.get("NMX") and vtev.series.get("NMN"):
+            # Nk do pórtico (o TEV traz, a VGESFS não): informativo, a grelha do Estructo não tem esforço normal
+            lin(k, "Esforços", "Nk máx / mín (TEV)", "kN", None, None,
+                txt_t=f"{max(vtev.series['NMX']) * f:.2f} / {min(vtev.series['NMN']) * f:.2f}".replace(".", ","),
+                txt_e="sem esforço normal (grelha)",
+                crit="TEV do TQS; tração +. Informativo")
         if serie.m_max_est and len(serie.m_max_tqs) == PONTOS:
             it = max(range(PONTOS), key=lambda i: serie.m_max_tqs[i])
             ie = max(range(PONTOS), key=lambda i: serie.m_max_est[i])
@@ -324,7 +336,7 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
         e = r_est.get(normalizar_nome(r.nome))
         lin(None, "Reações", f"R máx {r.nome}", "kN", r.maxima * f, e[0] if e else None, TOL_REACAO, arred_f, "R")
         lin(None, "Reações", f"R mín {r.nome}", "kN", r.minima * f, e[1] if e else None, TOL_REACAO, arred_f, "R")
-    c.hipoteses = hipoteses(tqs, rg, relger, vp, gama_f, f, versao_estructo)
+    c.hipoteses = hipoteses(tqs, rg, relger, vp, gama_f, f, versao_estructo, tev)
     return c
 
 
@@ -337,7 +349,24 @@ def _combinacoes_estructo(vp) -> str:
     return f"cargas verticais da grelha do pavimento, {len(nomes)} combinação(ões) ELU ({', '.join(nomes)})"
 
 
-def hipoteses(tqs, rg, relger, vp, gama_f, fator, versao_estructo="") -> list[Hipotese]:
+def _acoes_tqs(tev: Tev | None) -> str:
+    if tev is None:
+        return "sem o TEV da planta: não se sabe se a envoltória tem vento (pórtico) ou só verticais (grelha)"
+    cs = tev.carregamentos
+    if not cs:
+        return f"{tev.origem}; carregamentos não listados no TEV"
+    nums = [c.numero for c in cs]
+    faixa = f"{min(nums)}–{max(nums)}" if len(nums) > 1 else str(nums[0])
+    horiz = sorted({m for c in cs for m in re.findall(r"VENT\d*|DESAPR\w*", c.nome, re.IGNORECASE)})
+    txt = f"{tev.origem}, {len(cs)} combinação(ões) ({faixa}): "
+    txt += f"com horizontais ({', '.join(horiz)})" if horiz else "só verticais"
+    if tev.gamaz:
+        gz = sorted(tev.gamaz.values())
+        txt += f"; GAMAZ {_g(gz[0])}–{_g(gz[-1])} nos casos {', '.join(str(n) for n in sorted(tev.gamaz))}"
+    return txt
+
+
+def hipoteses(tqs, rg, relger, vp, gama_f, fator, versao_estructo="", tev: Tev | None = None) -> list[Hipotese]:
     """O quadro «o que cada programa supôs» da viga. Item sem equivalente no Estructo fica «sem equivalente»."""
     res = vp.dimensionamento if vp is not None else None
     par = res.parametros if res is not None else None
@@ -345,12 +374,14 @@ def hipoteses(tqs, rg, relger, vp, gama_f, fator, versao_estructo="") -> list[Hi
     h = [
         Hipotese("Programa", f"TQS {relger.versao}" if relger and relger.versao else "TQS",
                  f"Estructo {versao_estructo}".strip()),
-        Hipotese("Modelo dos esforços", "grelha e/ou pórtico espacial (listagem VGESFS)",
-                 "grelha do pavimento, solver próprio (sem pórtico nesta fase)"),
+        Hipotese("Modelo dos esforços",
+                 f"{tev.origem} (PRJ-nnnn.TEV → VGESFS)" if tev is not None else "grelha e/ou pórtico espacial (VGESFS)",
+                 "grelha do pavimento, solver próprio (sem pórtico nesta fase)",
+                 (not tev.portico) if tev is not None else None),
         Hipotese("Esforços comparados", f"envoltória ELU1 ÷ {_g(gama_f)} («característicos»)",
                  f"envoltória ELU ÷ {_g(gama_f)}"),
-        Hipotese("Ações na envoltória", "verticais e horizontais (vento, desaprumo) do pórtico, combinações ELU1",
-                 _combinacoes_estructo(vp)),
+        Hipotese("Ações na envoltória", _acoes_tqs(tev), _combinacoes_estructo(vp),
+                 tev.so_verticais if tev is not None else None),
         Hipotese("Unidade de origem", f"tf, tf·m (× {_g(fator)} kN/tf)", "kN, kN·m"),
         Hipotese("Medida do vão", "entre eixos efetivos de apoio (DEPEV)", "entre eixos dos apoios"),
     ]
@@ -380,7 +411,7 @@ def hipoteses(tqs, rg, relger, vp, gama_f, fator, versao_estructo="") -> list[Hi
 
 def comparar_pavimento(vgesfs: dict[str, VigaEsforcosTQS], proc, relger: Relger | None = None,
                        fator_tf_kn: float = KN_POR_TF, gama_f: float = GAMA_F,
-                       versao_estructo: str = "") -> tuple[list[ComparacaoViga], list[str]]:
+                       versao_estructo: str = "", tev: Tev | None = None) -> tuple[list[ComparacaoViga], list[str]]:
     """Todas as vigas do pavimento: as do TQS com a de mesmo nome no `ProcessamentoGrelha` do Estructo. O piso das
     tolerâncias usa o maior valor de cada grandeza no pavimento (TOLERANCIAS 1: grupo = o pavimento)."""
     f = float(fator_tf_kn)
@@ -401,11 +432,15 @@ def comparar_pavimento(vgesfs: dict[str, VigaEsforcosTQS], proc, relger: Relger 
             # o LDF dá «V10 'VE1'»: o TQS lista pelo título, a importação nomeia pelo número
             chave = f"V{v.numero}"
         usados.add(chave)
-        c = comparar_viga(v, por_nome.get(chave), relger, f, gama_f, mx, versao_estructo)
+        c = comparar_viga(v, por_nome.get(chave), relger, f, gama_f, mx, versao_estructo, tev)
         if chave != normalizar_nome(nome):
             c.avisos.insert(0, f"{nome}: comparada com a {chave} do Estructo (mesmo número no LDF)")
         saida.append(c)
     avisos = [a for c in saida for a in c.avisos]
+    if tev is not None and tev.tem_horizontal:
+        avisos.insert(0, f"A envoltória do TQS vem do {tev.origem} e inclui vento; a do Estructo é só de cargas "
+                         "verticais: nos apoios a diferença é esperada. Para comparar só verticais, processe as vigas "
+                         "no TQS com os esforços da grelha (cópia do edifício) e aponte para ela")
     so_estructo = sorted(set(por_nome) - usados)
     if so_estructo:
         avisos.append(f"Vigas só no Estructo (sem resultado do TQS): {', '.join(so_estructo)}")
@@ -454,6 +489,21 @@ def ler_planta(pasta, planta: str) -> tuple[dict[str, VigaEsforcosTQS], Relger |
     else:
         avisos.append(f"{planta}: sem VIGAS\\RELGER.LST; sem flexão e cisalhamento do TQS")
     return esforcos, relger, avisos
+
+
+def ler_tev_planta(pasta, planta: str) -> tuple[Tev | None, list[str]]:
+    """O PRJ-nnnn.TEV da planta (`<planta>\\VIGAS`), se houver. Só lê."""
+    sub = _filho(pasta, planta)
+    vigas = _filho(sub, "VIGAS") if sub is not None else None
+    if vigas is None:
+        return None, []
+    arqs = sorted(p for p in vigas.iterdir() if p.is_file() and p.suffix.upper() == ".TEV")
+    if not arqs:
+        return None, [f"{planta}: sem VIGAS\\*.TEV; origem e combinações da envoltória do TQS desconhecidas"]
+    try:
+        return ler_tev(arqs[0].read_bytes()), []
+    except ValueError as erro:
+        return None, [f"{planta}: {arqs[0].name} não lido ({erro})"]
 
 
 def linhas_csv(comparacoes: list[ComparacaoViga], planta: str = "") -> list[list[str]]:

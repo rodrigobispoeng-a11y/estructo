@@ -618,8 +618,9 @@ class ComandosModelador:
                 raise ValueError("o pavimento ainda não foi processado no Estructo: rode o Processamento global "
                                  "(Dimensionar) e compare de novo")
             esforcos, relger, avisos = cv.ler_planta(pasta, planta)
-            comps, mais = cv.comparar_pavimento(esforcos, proc, relger, versao_estructo=str(__version__))
-            return comps, avisos + mais
+            tev, av_tev = cv.ler_tev_planta(pasta, planta)
+            comps, mais = cv.comparar_pavimento(esforcos, proc, relger, versao_estructo=str(__version__), tev=tev)
+            return comps, avisos + av_tev + mais
 
         pavs = [(p.id, p.nome) for p in sorted(e.pavimentos, key=lambda p: p.cota)]
         self.janela_comparar_tqs(comparar, pavs, str(conf.value("tqs/pasta_resultados", "") or ""), j.pavimento_atual)

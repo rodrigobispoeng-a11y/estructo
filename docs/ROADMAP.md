@@ -1896,6 +1896,12 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     «TQS › Comparar resultados» com valores, envoltórias sobrepostas, hipóteses e CSV (fecha também o V.1c2 na parte
     de leitura)
   - [ ] T.12b Comparar também só as ações verticais (grelha do TQS por caso), para separar o efeito do pórtico e do vento
+    - [x] T.12b1 (27/11) Ler o `VIGAS\PRJ-nnnn.TEV`: origem (pórtico/grelha), combinações da envoltória, vento, GAMAZ e
+      Nk por vão; hipóteses «Modelo» e «Ações» marcadas iguais/diferentes; aviso na planta quando o TQS inclui vento.
+      Conclusão: o TQS não grava em texto os esforços por caso nas vigas (VGESFS = TEV = envoltória do pórtico com vento;
+      os resultados da grelha por caso estão só em binário, FOR*M.RSX/GRX).
+    - [ ] T.12b2 Rodar no TQS uma CÓPIA do Mod-Padrão com as vigas recebendo os esforços da grelha (só verticais) e
+      comparar com ela (o TEV de grelha é reconhecido sozinho); depende do Eng. Rodrigo processar a cópia
   - [ ] T.12c Pilares (PILAR\LISPIL.LST por lance; convenção de pé-direito e lance «abaixo do pavimento», 26/11/2026)
   - [ ] T.12d Fundações (ESPACIAL\PORLID.TXT e FUNDAC\BLOCO.LST)
 

@@ -324,3 +324,145 @@ def ler_relger(conteudo: bytes | str) -> Relger:
     if not r.vigas:
         raise ValueError("RELGER sem vigas reconhecidas (é o relatório geral de vigas do TQS?)")
     return r
+
+
+# --- TEV (transferência de esforços para as vigas) -----------------------------------------------------------------
+# T.12b (27/11/2026). `<planta>\VIGAS\PRJ-<nnnn>.TEV` é o arquivo texto que o pórtico espacial ou a grelha grava para
+# o TQS-Vigas (docs.tqs.com.br id 3759: «diagramas e reações de apoio da viga», ASCII livre; id 3665: TEV = envoltória
+# dos verticais combinados com os horizontais, TEA = só os horizontais). O cabeçalho ($) lista os carregamentos que
+# entram na envoltória e os casos multiplicados por GAMAZ; `DEFINE CVPORTICO` indica que os esforços vêm do pórtico
+# espacial com a parcela vertical. É daqui que se sabe, sem perguntar ao usuário, se a envoltória das vigas tem vento.
+# Conferido no Mod-Padrão (Tipo, V22.13.2): os valores do TEV são os mesmos da VGESFS; o vão k do TEV é o vão k−1 da
+# VGESFS (o TEV reserva o 1º para o balanço da esquerda), por isso o casamento é feito pelos valores, não pelo número.
+_CARREG_TEV = re.compile(r"^\$\s+(\d+)\s+(\S.*?)\s*$")
+_GAMAZ_TEV = re.compile(r"^\$\s+(\d+)\s+(\d*\.\d+)\s*$")
+_VIGA_TEV = re.compile(r"^(V\S*)\s*$")
+_R_TEV = re.compile(r"^\s+(RMX|RMN)\s+(.*)$")
+_VAO_TEV = re.compile(r"^\s+VAO\s+(\d+)\s*$")
+_SERIE_TEV = re.compile(r"^\s+([MCN]M[XN])\s+(.*)$")
+_VENTO = re.compile(r"VENT|DESAPR", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class CarregamentoTEV:
+    numero: int
+    nome: str              # ELU1/PERMACID/PP+PERM+ACID ...
+
+    @property
+    def tem_horizontal(self) -> bool:
+        return bool(_VENTO.search(self.nome))
+
+
+@dataclass
+class VaoTEV:
+    numero: int            # numeração do TEV
+    series: dict[str, tuple[float, ...]] = field(default_factory=dict)   # MMX, MMN, CMX, CMN, NMX, NMN; tf, tf·m
+
+
+@dataclass
+class VigaTEV:
+    nome: str
+    rmx: tuple[float, ...] = ()
+    rmn: tuple[float, ...] = ()
+    vaos: list[VaoTEV] = field(default_factory=list)
+
+
+@dataclass
+class Tev:
+    portico: bool                                     # DEFINE CVPORTICO presente
+    carregamentos: list[CarregamentoTEV] = field(default_factory=list)
+    gamaz: dict[int, float] = field(default_factory=dict)
+    vigas: dict[str, VigaTEV] = field(default_factory=dict)
+    avisos: list[str] = field(default_factory=list)
+
+    @property
+    def origem(self) -> str:
+        return "pórtico espacial" if self.portico else "grelha"
+
+    @property
+    def tem_horizontal(self) -> bool:
+        return any(c.tem_horizontal for c in self.carregamentos)
+
+    @property
+    def so_verticais(self) -> bool:
+        return bool(self.carregamentos) and not self.tem_horizontal
+
+
+def ler_tev(conteudo: bytes | str) -> Tev:
+    """Lê o TEV. Linhas `$` são comentário (só os carregamentos e o GAMAZ são guardados; o licenciado, nunca);
+    séries de 13 valores continuam na linha seguinte quando a linha termina em « -»."""
+    tev = Tev(portico=False)
+    secao = ""                    # "carreg", "gamaz"
+    viga: VigaTEV | None = None
+    vao: VaoTEV | None = None
+    pendente: tuple[str, list[float]] | None = None   # série que continua na próxima linha
+
+    def guardar(chave: str, vals: list[float]):
+        if vao is None:
+            return
+        if len(vals) != PONTOS:
+            tev.avisos.append(f"{viga.nome if viga else '?'}, vão {vao.numero} do TEV: {chave} com {len(vals)} valores")
+        vao.series[chave] = tuple(vals)
+
+    for linha in texto_de_bytes(conteudo).split("\n"):
+        if pendente is not None:
+            chave, vals = pendente
+            corpo = linha.rstrip()
+            continua = corpo.endswith(" -")
+            vals += [_f(x) for x in _NUM.findall(corpo[:-2] if continua else corpo)]
+            if continua:
+                continue
+            pendente = None
+            guardar(chave, vals)
+            continue
+        if linha.startswith("$"):
+            if "CARREG" in linha and "OBS" in linha:
+                secao = "carreg"
+            elif "GAMAZ" in linha:
+                secao = "gamaz"
+            elif secao == "carreg" and (m := _CARREG_TEV.match(linha)):
+                tev.carregamentos.append(CarregamentoTEV(int(m.group(1)), m.group(2)))
+            elif secao == "gamaz" and (m := _GAMAZ_TEV.match(linha)):
+                tev.gamaz[int(m.group(1))] = _f(m.group(2))
+            elif linha.strip() == "$" or "-----" in linha:
+                secao = "" if secao == "gamaz" or tev.carregamentos else secao
+            continue
+        if linha.strip().upper() == "DEFINE CVPORTICO":
+            tev.portico = True
+            continue
+        if (m := _VIGA_TEV.match(linha)):
+            viga = VigaTEV(m.group(1))
+            tev.vigas[viga.nome] = viga
+            vao = None
+            continue
+        if viga is None:
+            continue
+        if (m := _R_TEV.match(linha)):
+            vals = tuple(_f(x) for x in _NUM.findall(m.group(2)))
+            if m.group(1) == "RMX":
+                viga.rmx = vals
+            else:
+                viga.rmn = vals
+        elif (m := _VAO_TEV.match(linha)):
+            vao = VaoTEV(int(m.group(1)))
+            viga.vaos.append(vao)
+        elif (m := _SERIE_TEV.match(linha)):
+            corpo = m.group(2).rstrip()
+            continua = corpo.endswith(" -") or corpo == "-"
+            vals = [_f(x) for x in _NUM.findall(corpo[:-1] if continua else corpo)]
+            if continua:
+                pendente = (m.group(1), vals)
+            else:
+                guardar(m.group(1), vals)
+    if not tev.vigas:
+        raise ValueError("TEV sem vigas reconhecidas (é o arquivo de transferência de esforços para vigas do TQS?)")
+    return tev
+
+
+def vao_tev_correspondente(tv: VigaTEV, vg: VaoEsforcosTQS, tol: float = 0.0015) -> VaoTEV | None:
+    """O vão do TEV com a mesma envoltória de momento do vão da VGESFS (a numeração dos dois difere)."""
+    for v in tv.vaos:
+        mmx = v.series.get("MMX", ())
+        if len(mmx) == len(vg.m_max) and mmx and all(abs(a - b) <= tol for a, b in zip(mmx, vg.m_max)):
+            return v
+    return None

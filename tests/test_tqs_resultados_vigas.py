@@ -220,6 +220,9 @@ def test_janela_comparar_resultados(qtbot, tmp_path):
     saida = tmp_path / "c.csv"
     janela.gravar_csv(str(saida))
     assert saida.read_text(encoding="utf-8-sig").splitlines()[0].startswith("Planta;Viga;Vão")
+    janela.avisos = ["aviso da planta"]
+    janela._mostrar_viga(0)
+    assert "aviso da planta" in janela.resumo.text()
     janela.grafico.resize(800, 400)
     janela.grafico.grab()                                  # desenha sem erro
 
@@ -241,3 +244,79 @@ def test_comando_comparar_resultados(qtbot, tmp_path):
     assert [n for _i, n in pavs] == ["Tipo"]
     with pytest.raises(ValueError, match="não foi processado"):
         comparar(str(tmp_path), "Tipo", pavs[0][0])                   # sem processamento global: pede para rodar
+
+
+# --- T.12b (27/11/2026): TEV, origem e combinações da envoltória do TQS -------------------------------------------
+def _linhas_tev(chave, f, fator=1.0):
+    """Série de 13 valores em duas linhas, a 1ª terminando em « -» (layout do TEV)."""
+    v = [f"{f(L * i / 12) / KN_POR_TF * fator:9.3f}" for i in range(13)]
+    return f"      {chave}{''.join(v[:7])} -\n         {''.join(v[7:])}\n"
+
+
+def _tev(portico=True, vento=True):
+    carreg = ["$        9  ELU1/PERMACID/PP+PERM+ACID"]
+    if vento:
+        carreg += ["$       10  ELU1/ACIDCOMB/PP+PERM+ACID+0.6VENT1",
+                   "$       11  ELU1/ACIDCOMB/PP+PERM+0.8ACID+VENT1"]
+    r = Q * L / 2 / KN_POR_TF
+    return ("$-----------------------------------------------------------------------------\n"
+            "$   TQS Formas - Transferência de esforços de pórtico espacial para vigas\n"
+            "$   CLIENTE FICTICIO\n"
+            "$   CARREG  OBS\n" + "\n".join(carreg) + "\n$\n"
+            + ("$   Carregamentos multiplicados por GAMAZ:\n$   Caso     GAMAZ\n$     10     1.205\n"
+               "$     11     1.212\n" if vento else "")
+            + "$-----------------------------------------------------------------------------\n"
+            + ("DEFINE CVPORTICO\n" if portico else "")
+            + "\nSELECIONE TODAS\n\nDEFINE NPDIAG 13\n\nV1\n"
+            + f"   RMX     {r:8.3f} {r:8.3f}\n   RMN     {r:8.3f} {r:8.3f}\n   VAO  2\n"
+            + _linhas_tev("MMX", _m) + _linhas_tev("CMX", _v) + _linhas_tev("NMX", lambda x: 1.0)
+            + _linhas_tev("MMN", lambda x: 0.0) + _linhas_tev("CMN", _v) + _linhas_tev("NMN", lambda x: -2.0)
+            + "$    ATENÇÃO: aviso qualquer\n")
+
+
+def test_ler_tev_portico_com_vento():
+    t = rv.ler_tev(_tev().encode("latin-1"))
+    assert t.portico and t.origem == "pórtico espacial"
+    assert [c.numero for c in t.carregamentos] == [9, 10, 11]
+    assert t.tem_horizontal and not t.so_verticais
+    assert t.gamaz == {10: 1.205, 11: 1.212}
+    v = t.vigas["V1"]
+    assert v.vaos[0].numero == 2 and len(v.rmx) == 2
+    assert v.vaos[0].series["MMX"][6] == pytest.approx(20.0 / KN_POR_TF, abs=5e-4)   # q·L²/8 = 20 kN·m
+    assert len(v.vaos[0].series["NMN"]) == 13 and t.avisos == []
+    # o vão 2 do TEV casa com o vão 1 da VGESFS pelos valores, não pelo número
+    vg, _ = rv.ler_vgesfs(_vgesfs())
+    assert rv.vao_tev_correspondente(v, vg["V1"].vao(1)) is v.vaos[0]
+    assert rv.vao_tev_correspondente(v, rv.ler_vgesfs(_vgesfs(fator=1.05))[0]["V1"].vao(1)) is None
+
+
+def test_ler_tev_grelha_so_verticais():
+    t = rv.ler_tev(_tev(portico=False, vento=False))
+    assert t.origem == "grelha" and t.so_verticais and not t.gamaz
+
+
+def test_comparacao_mostra_origem_e_vento_do_tqs():
+    vigas, _ = rv.ler_vgesfs(_vgesfs())
+    proc = SimpleNamespace(vigas={"v1": _viga_estructo()})
+    comps, avisos = cv.comparar_pavimento(vigas, proc, None, tev=rv.ler_tev(_tev()))
+    hip = {h.item: h for h in comps[0].hipoteses}
+    assert "pórtico espacial" in hip["Modelo dos esforços"].tqs and hip["Modelo dos esforços"].igual is False
+    assert "VENT1" in hip["Ações na envoltória"].tqs and hip["Ações na envoltória"].igual is False
+    assert "GAMAZ 1,205–1,212" in hip["Ações na envoltória"].tqs
+    assert any("inclui vento" in a for a in avisos)
+    n = next(x for x in comps[0].linhas if x.grandeza.startswith("Nk"))
+    assert n.situacao == cv.INFO and n.texto_tqs == "1,00 / -2,00"        # N do fixture: +1 kN e −2 kN
+    # TEV de grelha, só verticais: hipóteses iguais, sem o aviso do vento
+    comps, avisos = cv.comparar_pavimento(vigas, proc, None, tev=rv.ler_tev(_tev(portico=False, vento=False)))
+    hip = {h.item: h for h in comps[0].hipoteses}
+    assert hip["Ações na envoltória"].igual is True and "só verticais" in hip["Ações na envoltória"].tqs
+    assert not any("inclui vento" in a for a in avisos)
+
+
+def test_ler_tev_planta(tmp_path):
+    (tmp_path / "Tipo" / "VIGAS").mkdir(parents=True)
+    t, av = cv.ler_tev_planta(tmp_path, "Tipo")
+    assert t is None and "TEV" in av[0]
+    (tmp_path / "Tipo" / "VIGAS" / "PRJ-0001.TEV").write_text(_tev(), encoding="latin-1")
+    t, av = cv.ler_tev_planta(tmp_path, "Tipo")
+    assert t is not None and t.portico and av == []

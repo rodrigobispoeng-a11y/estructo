@@ -607,16 +607,23 @@ def test_corte_esquematico_exporta_dxf(qtbot, tmp_path):
     assert len(msp.query("HATCH")) >= 1 and len(msp.query("LWPOLYLINE")) > 10
 
 
-def test_corte_esquematico_texto_cresce_com_o_zoom(qtbot, monkeypatch):
-    """26/11/2026 23h04: o texto é do desenho, como no CAD. Com zoom na tela, o corte é pintado com a mesma fonte do
-    desenho sem zoom (escala do texto 1) e a transformação da tela amplia tudo junto, texto inclusive."""
+def test_corte_esquematico_texto_em_proporcao_ao_desenho(qtbot, monkeypatch):
+    """26/11/2026 23h05: o texto é do desenho, na proporção do corte do TQS (maiúsculas de 0,40 m, ~1/7 do pé-direito):
+    a altura das maiúsculas é 0,40 × escala (px por metro) e o zoom da tela amplia o texto junto com o corte."""
+    from PySide6.QtGui import QFont, QFontMetricsF
+
     import estructo_ui.corte_esquematico as ce
-    chamadas = []
+    g = ce.geometria(_torre(), 520.0, 700.0, None)
+    for escala in (g.escala_y, 3 * g.escala_y):
+        f = ce.fonte_do_desenho(QFont(), escala)
+        # a métrica da fonte vem arredondada pelo rasterizador em tamanhos pequenos: tolerância de 10 %
+        assert QFontMetricsF(f).capHeight() == pytest.approx(0.40 * escala, rel=0.10)
+    transformacoes = []
     original = ce.desenhar
 
-    def registrar(p, g, fonte, largura, zoom=1.0):
-        chamadas.append((zoom, p.transform().m11()))
-        original(p, g, fonte, largura, zoom)
+    def registrar(p, *a):
+        transformacoes.append(p.transform().m11())
+        original(p, *a)
     monkeypatch.setattr(ce, "desenhar", registrar)
     w = ce.CorteEsquematico()
     qtbot.addWidget(w)
@@ -625,4 +632,4 @@ def test_corte_esquematico_texto_cresce_com_o_zoom(qtbot, monkeypatch):
     w.grab()
     w.aproximar(3.0, w.rect().center().toPointF())
     w.grab()
-    assert chamadas[0] == (1.0, 1.0) and chamadas[-1] == (1.0, 3.0)
+    assert transformacoes[0] == 1.0 and transformacoes[-1] == 3.0

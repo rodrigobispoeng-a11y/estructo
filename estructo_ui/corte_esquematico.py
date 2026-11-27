@@ -39,6 +39,7 @@ LARGURA_COM_NOMES = 380.0     # a partir desta largura aparece a coluna com o no
 ALTURA_LAJE = 0.40            # m, espessura desenhada da laje (a do modelo DXF)
 ALTURA_FUNDACAO_PADRAO = 1.0  # m, base desenhada quando o edifício não tem pavimento Fundação
 BASE_MINIMA = 16.0            # px, altura mínima da base (cabe o nome)
+ALTURA_TEXTO = 0.40           # m, altura das maiúsculas no desenho (proporção do corte do TQS: ~1/7 do pé-direito)
 # 26/11/2026 22h46: faixas largas só no térreo, nos subsolos (e em tudo abaixo do térreo) e no sobressolo
 TIPOS_LARGOS_CORTE = ("Subsolo", "Térreo", "Sobressolo")
 
@@ -100,6 +101,7 @@ class Geometria:
     base: QRectF | None      # base mais larga (fundação), mesmo quando desenhada sem pavimento
     x: object                # função unidade do modelo DXF → pixel
     com_nomes: bool
+    escala_y: float = 0.0    # px por metro na vertical (a altura dos textos segue o desenho)
 
 
 def _formas(instancias, tipos: dict[str, str]) -> list[str]:
@@ -249,7 +251,7 @@ def geometria(edificio: Edificio, largura: float, altura: float, pavimento_em_ed
     terreno = QRectF(x_terreno, y_terreno, x_face - x_terreno, max(faixa, base.top() - y_terreno))
     niveis = [Nivel(y(c), c) for c in cotas]
     pecas = _fundacao(edificio.fundacao, x, escala_x, base.bottom(), y_fundo)
-    return Geometria(andares, pecas, terreno, y_terreno, niveis, base, x, com_nomes)
+    return Geometria(andares, pecas, terreno, y_terreno, niveis, base, x, com_nomes, escala_y)
 
 
 def _fundacao(tipo: str, x, escala_x: float, y_base: float, y_fundo: float) -> list[PecaFundacao]:
@@ -385,7 +387,7 @@ class CorteEsquematico(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.fillRect(self.rect(), QColor(CORES.fundo_vista))
         p.setTransform(self.transformacao())
-        desenhar(p, self.geometria(), self.font(), self.width())     # texto fixo no desenho: cresce com o zoom
+        desenhar(p, self.geometria(), self.font(), self.width())
         p.end()
 
 
@@ -420,17 +422,24 @@ class CorteEsquematico(QWidget):
         p.drawPath(contorno)
 
 
-def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float, zoom: float = 1.0) -> None:
-    """O corte inteiro com o pintor `p` (a tela ou o `_PintorDxf`). O texto é do desenho, como no CAD: com o zoom da
-    tela ele cresce junto com o corte (26/11/2026 23h04). `zoom` ≠ 1 só para desenhar o texto com altura fixa na tela
-    (a tela não usa)."""
+def fonte_do_desenho(fonte_base: QFont, escala_y: float) -> QFont:
+    """Fonte com a altura das maiúsculas de ALTURA_TEXTO metros do desenho (`escala_y` px por metro)."""
+    fonte = QFont(fonte_base)
+    fonte.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+    maiusculas = QFontMetricsF(fonte).capHeight()
+    if escala_y > 0 and maiusculas > 0:
+        fonte.setPointSizeF(max(fonte.pointSizeF() * ALTURA_TEXTO * escala_y / maiusculas, 0.05))
+    return fonte
+
+
+def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float) -> None:
+    """O corte inteiro com o pintor `p` (a tela ou o `_PintorDxf`). O texto é do desenho, como no CAD e no corte do
+    TQS (26/11/2026 23h05): a altura das letras é ALTURA_TEXTO metros, cerca de 1/7 do pé-direito do tipo, e cresce
+    com o zoom junto com o corte."""
     if True:
-        fonte = QFont(fonte_base)
-        tamanho = max(fonte.pointSizeF() - 1.5, 6.5)
-        fonte.setPointSizeF(tamanho / zoom)
-        fonte.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
-        titulo = QFont(fonte)
-        titulo.setPointSizeF((tamanho + 3) / zoom)
+        tamanho = max(fonte_base.pointSizeF() - 1.5, 6.5)
+        titulo = QFont(fonte_base)
+        titulo.setPointSizeF(tamanho + 3)
         linha = QPen(QColor(CORES.texto), 1.0)
         linha.setCosmetic(True)               # o traço não engrossa com o zoom
         fina = QPen(QColor(CORES.texto_secundario), 0.8)
@@ -439,12 +448,13 @@ def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float, zoom: fl
         p.setPen(linha)
         p.drawText(QRectF(0, MARGEM - 2, largura, ALTURA_TITULO), Qt.AlignmentFlag.AlignHCenter,
                    "CORTE ESQUEMÁTICO")
-        p.setFont(fonte)
         if g is None:
             return
         x = g.x
-        u = 1.0 / zoom                       # 1 px da tela no desenho
-        metricas = QFontMetricsF(fonte)      # em fração de px: com zoom, a fonte no desenho fica pequena
+        u = 1.0                              # 1 px do desenho sem zoom
+        fonte = fonte_do_desenho(fonte_base, g.escala_y)
+        p.setFont(fonte)
+        metricas = QFontMetricsF(fonte)      # em fração de px: fonte pequena num prédio alto
         alt_txt = metricas.height()
         # terreno: linha no nível do térreo e hachura de solo à esquerda da base
         p.fillRect(g.terreno, QBrush(QColor(CORES.borda_forte), Qt.BrushStyle.BDiagPattern))
@@ -503,7 +513,7 @@ def desenhar(p, g: Geometria | None, fonte_base: QFont, largura: float, zoom: fl
         for nv in sorted(g.niveis, key=lambda n: n.y):
             p.drawLine(QPointF(x(X_NIVEIS[0]), nv.y), QPointF(x(X_NIVEIS[1]), nv.y))
             p.drawLine(QPointF(x(X_COTA) - 3 * u, nv.y + 3 * u), QPointF(x(X_COTA) + 3 * u, nv.y - 3 * u))   # tique
-            t = max(min(alt_txt * 0.6, 8.0 * u), 5.0 * u)
+            t = alt_txt * 0.6
             if any(abs(nv.y - o) < alt_txt - u for o in livres):
                 continue
             # o valor fica em cima do símbolo; sem lugar (o nível de cima perto), ao lado dele, na altura da linha

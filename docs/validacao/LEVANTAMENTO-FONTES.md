@@ -44,6 +44,9 @@ Os dois são da época da NBR 6118:2003 e vêm escaneados (sem texto): no VI.2 c
 edição atual (2023 com a Emenda 1:2026), e a diferença de norma é explicada no próprio teste. Ainda falta o IBRACON,
 *Comentários e exemplos de aplicação da NBR 6118*, que não trava o VI.2.
 
+Usados no VI.2 (27/11/2026): Araújo, v. 3, p. 36 a 40 (§2.9) e 74 a 79 (§5.4); Carvalho e Pinheiro, v. 2 (Pini,
+2009, ISBN 978-85-7266-188-1), p. 288 a 296 (ex. 4.7, 4.8, 4.11) e 356 a 367 (ex. 5.1 a 5.3).
+
 ## Programas (camada C4)
 
 - TQS V26 instalado (`C:\TQSW`): baseline de aceite, não fonte independente.

@@ -10,7 +10,7 @@ Lacuna = item citado no código sem ficha na matriz normativa, ou ficha sem test
 |---|---:|---:|---:|---:|---:|
 | NBR 5629 | 6 | 21 | 3 | 0 | 0 |
 | NBR 5891 | 0 | 1 | 0 | 0 | 0 |
-| NBR 6118 | 866 | 278 | 154 | 0 | 0 |
+| NBR 6118 | 874 | 278 | 159 | 13 | 11 |
 | NBR 6120 | 0 | 36 | 0 | 0 | 0 |
 | NBR 6122 | 74 | 166 | 12 | 0 | 0 |
 | NBR 6123 | 3 | 12 | 2 | 0 | 0 |
@@ -31,7 +31,7 @@ Lacuna = item citado no código sem ficha na matriz normativa, ou ficha sem test
 | NBR 14931 | 0 | 2 | 0 | 0 | 0 |
 | NBR 15200 | 0 | 5 | 0 | 0 | 0 |
 | NBR 15421 | 0 | 1 | 0 | 0 | 0 |
-| **Total** | 993 | 808 | 188 | 0 | 0 |
+| **Total** | 1001 | 808 | 193 | 13 | 11 |
 
 ## Itens citados no código
 
@@ -49,7 +49,7 @@ Lacuna = item citado no código sem ficha na matriz normativa, ou ficha sem test
 | NBR 6118 | 8.2.5 | 2023, 2026 | 7 | — | — | `estructo/concreto/ancoragem.py`, `estructo/fundacoes/cortinas/motor/dimensionamento.py`, `estructo/fundacoes/muros/motor/dimensionamento.py` e mais 2 |
 | NBR 6118 | 8.2.8 | 2014, 2023, 2026 | 26 | — | — | `estructo/analitico/contrato.py`, `estructo/analitico/solver/snapshot.py`, `estructo/fundacoes/blocos/bielas.py` e mais 9 |
 | NBR 6118 | 8.2.9 | 2023, 2026 | 11 | — | — | `estructo/analitico/solver/snapshot.py`, `estructo/fundacoes/blocos/grelha.py`, `estructo/fundacoes/blocos/placa.py` e mais 3 |
-| NBR 6118 | 8.2.10.1 | 2023, 2026 | 12 | — | — | `estructo/concreto/secao/materiais.py`, `estructo/fundacoes/cortinas/motor/cortina/secao_circular.py`, `estructo/fundacoes/cortinas/motor/dimensionamento.py` e mais 3 |
+| NBR 6118 | 8.2.10.1 | 2023, 2026 | 12 | ✓ | ✓ | `estructo/concreto/secao/materiais.py`, `estructo/fundacoes/cortinas/motor/cortina/secao_circular.py`, `estructo/fundacoes/cortinas/motor/dimensionamento.py` e mais 3 |
 | NBR 6118 | 8.3.2 | 2026 | 3 | — | — | `estructo/fundacoes/cortinas/motor/cortina/tirantes.py`, `estructo/fundacoes/cortinas/motor/dimensionamento.py`, `estructo/fundacoes/muros/motor/dimensionamento.py` |
 | NBR 6118 | 8.3.5 | 2023, 2026 | 4 | — | — | `estructo/fundacoes/blocos/bielas.py`, `estructo/fundacoes/cortinas/motor/dimensionamento.py`, `estructo/fundacoes/estacas/fundacalc/armadura.py` e mais 1 |
 | NBR 6118 | 8.3.6 | — | 1 | — | — | `estructo/concreto/secao/materiais.py` |
@@ -73,6 +73,7 @@ Lacuna = item citado no código sem ficha na matriz normativa, ou ficha sem test
 | NBR 6118 | 11.3.2 | 2026 | 2 | — | — | `estructo/fundacoes/cortinas/motor/project.py`, `estructo/fundacoes/muros/motor/trecho.py` |
 | NBR 6118 | 11.3.3.4.1 | 2023, 2026 | 4 | — | — | `estructo/analitico/desaprumo.py`, `estructo/fundacoes/blocos/cargas.py`, `estructo/fundacoes/sapatas/sapatacalc/combinacoes.py` |
 | NBR 6118 | 11.3.3.4.2 | 2023 | 1 | — | — | `estructo/pilares/fluencia.py` |
+| NBR 6118 | 11.3.3.4.3 | 2023 | 1 | ✓ | ✓ | `estructo/pilares/esbeltez.py` |
 | NBR 6118 | 11.7 | 2026 | 8 | — | — | `estructo/aplicacoes/memorias.py`, `estructo/fundacoes/cortinas/motor/cortina/esforcos.py`, `estructo/fundacoes/cortinas/motor/esforcos.py` e mais 4 |
 | NBR 6118 | 11.7.1 | 2023 | 4 | — | — | `estructo/analitico/combinacoes.py`, `estructo/aplicacoes/escada_viga_calculo.py`, `estructo/fundacoes/muros/integrado.py` |
 | NBR 6118 | 11.8.2 | 2023 | 1 | — | — | `estructo/fundacoes/muros/integrado.py` |
@@ -83,6 +84,7 @@ Lacuna = item citado no código sem ficha na matriz normativa, ou ficha sem test
 | NBR 6118 | 12.3.2 | 2026 | 2 | — | — | `estructo/fundacoes/cortinas/motor/dimensionamento.py`, `estructo/fundacoes/muros/motor/dimensionamento.py` |
 | NBR 6118 | 12.4 | — | 1 | — | — | `estructo/fundacoes/blocos/uma_estaca.py` |
 | NBR 6118 | 12.4.1 | 2023 | 4 | — | — | `estructo/fundacoes/blocos/bielas.py`, `estructo/fundacoes/blocos/ceb70.py`, `estructo/fundacoes/sapatas/motor.py` |
+| NBR 6118 | 13.2.3 | 2023 | 1 | ✓ | ✓ | `estructo/pilares/dimensoes.py` |
 | NBR 6118 | 13.2.4.1 | 2026 | 3 | — | — | `estructo/fundacoes/cortinas/motor/contrafortes.py`, `estructo/fundacoes/cortinas/motor/dimensionamento.py`, `estructo/fundacoes/muros/motor/dimensionamento.py` |
 | NBR 6118 | 13.2.4.2 | — | 1 | — | — | `estructo/criterios/catalogo/lajes.py` |
 | NBR 6118 | 13.2.5 | 2023 | 1 | — | — | `estructo/modelo/elementos.py` |
@@ -98,16 +100,19 @@ Lacuna = item citado no código sem ficha na matriz normativa, ou ficha sem test
 | NBR 6118 | 15.3.1 | 2023 | 2 | — | — | `estructo/concreto/secao/momento_curvatura.py`, `estructo/pilares/analise_secao.py` |
 | NBR 6118 | 15.6 | — | 1 | — | — | `estructo/pilares/dimensionamento.py` |
 | NBR 6118 | 15.7.3 | 2026 | 10 | — | — | `estructo/analitico/portico.py`, `estructo/criterios/catalogo/muros.py`, `estructo/fundacoes/cortinas/motor/cortina/deslocamento.py` e mais 3 |
-| NBR 6118 | 15.8.3.2 | 2023 | 2 | — | — | `estructo/pilares/metodo_geral.py`, `estructo/pilares/metodo_geral_obliquo.py` |
-| NBR 6118 | 15.8.3.3.2 | 2023 | 1 | — | — | `estructo/pilares/pilar_padrao.py` |
-| NBR 6118 | 15.8.3.3.3 | 2023 | 1 | — | — | `estructo/pilares/pilar_padrao.py` |
+| NBR 6118 | 15.8.1 | 2023 | 1 | ✓ | ✓ | `estructo/pilares/esbeltez.py` |
+| NBR 6118 | 15.8.2 | 2023 | 1 | ✓ | ✓ | `estructo/pilares/esbeltez.py` |
+| NBR 6118 | 15.8.3.1 | 2023 | 1 | ✓ | ✓ | `estructo/pilares/esbeltez.py` |
+| NBR 6118 | 15.8.3.2 | 2023 | 3 | ✓ | ✓ | `estructo/pilares/esbeltez.py`, `estructo/pilares/metodo_geral.py`, `estructo/pilares/metodo_geral_obliquo.py` |
+| NBR 6118 | 15.8.3.3.2 | 2023 | 2 | ✓ | ✓ | `estructo/pilares/pilar_padrao.py` |
+| NBR 6118 | 15.8.3.3.3 | 2023 | 2 | — | — | `estructo/pilares/pilar_padrao.py` |
 | NBR 6118 | 15.8.3.3.5 | 2023 | 1 | — | — | `estructo/pilares/obliqua.py` |
 | NBR 6118 | 15.8.4 | 2023 | 1 | — | — | `estructo/pilares/fluencia.py` |
 | NBR 6118 | 17.2 | 2023, 2026 | 11 | — | — | `estructo/fundacoes/cortinas/motor/contrafortes.py`, `estructo/fundacoes/cortinas/motor/cortina/tirantes.py`, `estructo/fundacoes/estacas/fundacalc/armadura.py` e mais 3 |
-| NBR 6118 | 17.2.2 | 2023, 2026 | 30 | — | — | `estructo/concreto/secao/elu.py`, `estructo/fundacoes/blocos/arranque.py`, `estructo/fundacoes/blocos/ceb70.py` e mais 11 |
+| NBR 6118 | 17.2.2 | 2023, 2026 | 30 | ✓ | — | `estructo/concreto/secao/elu.py`, `estructo/fundacoes/blocos/arranque.py`, `estructo/fundacoes/blocos/ceb70.py` e mais 11 |
 | NBR 6118 | 17.2.4.3 | 2023 | 1 | — | — | `estructo/protensao/fretagem.py` |
 | NBR 6118 | 17.2.4.3.2 | 2023 | 2 | — | — | `estructo/protensao/diagramas.py` |
-| NBR 6118 | 17.2.5 | 2023 | 1 | — | — | `estructo/pilares/obliqua.py` |
+| NBR 6118 | 17.2.5 | 2023 | 1 | ✓ | — | `estructo/pilares/obliqua.py` |
 | NBR 6118 | 17.3 | 2026 | 1 | — | — | `estructo/fundacoes/cortinas/motor/memoria_cortina.py` |
 | NBR 6118 | 17.3.2.1.1 | 2023 | 1 | — | — | `estructo/analitico/els_grelha.py` |
 | NBR 6118 | 17.3.3 | 2026 | 1 | — | — | `estructo/fundacoes/cortinas/motor/contrafortes.py` |
@@ -118,8 +123,8 @@ Lacuna = item citado no código sem ficha na matriz normativa, ou ficha sem test
 | NBR 6118 | 17.3.5.2.3 | 2026 | 15 | — | — | `estructo/fundacoes/cortinas/motor/bloco_estacas.py`, `estructo/fundacoes/cortinas/motor/cortina/viga_alivio.py`, `estructo/fundacoes/cortinas/motor/cortina/viga_coroamento.py` e mais 3 |
 | NBR 6118 | 17.3.5.2.4 | 2026 | 3 | — | — | `estructo/fundacoes/cortinas/motor/cortina/viga_coroamento.py`, `estructo/fundacoes/cortinas/motor/dimensionamento.py`, `estructo/fundacoes/muros/motor/dimensionamento.py` |
 | NBR 6118 | 17.3.5.3 | 2023 | 2 | — | — | `estructo/fundacoes/estacas/fundacalc/armadura.py`, `estructo/pilares/verificacao.py` |
-| NBR 6118 | 17.3.5.3.1 | 2026 | 2 | — | — | `estructo/fundacoes/cortinas/motor/cortina/secao_circular.py`, `estructo/fundacoes/estacas/fundacalc/armadura.py` |
-| NBR 6118 | 17.3.5.3.2 | 2026 | 6 | — | — | `estructo/fundacoes/cortinas/motor/cortina/secao_circular.py`, `estructo/fundacoes/cortinas/motor/project.py`, `estructo/fundacoes/estacas/fundacalc/armadura.py` |
+| NBR 6118 | 17.3.5.3.1 | 2026 | 2 | ✓ | ✓ | `estructo/fundacoes/cortinas/motor/cortina/secao_circular.py`, `estructo/fundacoes/estacas/fundacalc/armadura.py` |
+| NBR 6118 | 17.3.5.3.2 | 2026 | 6 | ✓ | ✓ | `estructo/fundacoes/cortinas/motor/cortina/secao_circular.py`, `estructo/fundacoes/cortinas/motor/project.py`, `estructo/fundacoes/estacas/fundacalc/armadura.py` |
 | NBR 6118 | 17.4 | 2026 | 4 | — | — | `estructo/fundacoes/cortinas/motor/contrafortes.py`, `estructo/fundacoes/cortinas/motor/cortina/tirantes.py` |
 | NBR 6118 | 17.4.1.1.1 | 2026 | 9 | — | — | `estructo/fundacoes/cortinas/motor/contrafortes.py`, `estructo/fundacoes/cortinas/motor/cortina/cortante_circular.py`, `estructo/fundacoes/cortinas/motor/cortina/viga_coroamento.py` e mais 1 |
 | NBR 6118 | 17.4.1.2.1 | 2026 | 10 | — | — | `estructo/fundacoes/cortinas/motor/bloco_estacas.py`, `estructo/fundacoes/cortinas/motor/esforcos.py`, `estructo/fundacoes/muros/motor/bloco_estacas.py` e mais 1 |
@@ -132,7 +137,7 @@ Lacuna = item citado no código sem ficha na matriz normativa, ou ficha sem test
 | NBR 6118 | 18.3.6 | — | 1 | — | — | `estructo/vigas/processamento.py` |
 | NBR 6118 | 18.4 | — | 1 | — | — | `estructo/fundacoes/estacas/fundacalc/armadura.py` |
 | NBR 6118 | 18.4.2 | 2023 | 1 | — | — | `estructo/pilares/verificacao.py` |
-| NBR 6118 | 18.4.2.1 | 2026 | 9 | — | — | `estructo/fundacoes/cortinas/motor/cortina/fissuracao_circular.py`, `estructo/fundacoes/cortinas/motor/cortina/secao_circular.py`, `estructo/fundacoes/cortinas/motor/project.py` e mais 1 |
+| NBR 6118 | 18.4.2.1 | 2026 | 9 | ✓ | ✓ | `estructo/fundacoes/cortinas/motor/cortina/fissuracao_circular.py`, `estructo/fundacoes/cortinas/motor/cortina/secao_circular.py`, `estructo/fundacoes/cortinas/motor/project.py` e mais 1 |
 | NBR 6118 | 18.4.2.2 | 2026 | 15 | — | — | `estructo/fundacoes/cortinas/motor/cortina/secao_circular.py`, `estructo/fundacoes/cortinas/motor/memoria_cortina.py`, `estructo/fundacoes/cortinas/motor/project.py` e mais 1 |
 | NBR 6118 | 18.4.3 | 2026 | 12 | — | — | `estructo/fundacoes/cortinas/motor/cortina/cortante_circular.py`, `estructo/fundacoes/cortinas/motor/memoria_cortina.py`, `estructo/fundacoes/cortinas/motor/project.py` e mais 1 |
 | NBR 6118 | 19.3.3.2 | 2023 | 1 | — | — | `estructo/lajes/dimensionamento.py` |
@@ -228,7 +233,8 @@ Lacuna = item citado no código sem ficha na matriz normativa, ou ficha sem test
 
 ## Fichas sem teste de fronteira
 
-Nenhuma.
+- NBR 6118, 17.2.2
+- NBR 6118, 17.2.5
 
 ## Fichas de itens que o código não cita
 

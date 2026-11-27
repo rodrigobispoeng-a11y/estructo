@@ -66,7 +66,8 @@ NIVEIS = ((N_FERRO, "Armaduras"), (N_TEXTOS, "Contorno, cotas e textos"), (N_TIT
           (N_VER_DET, "Região do detalhe do furo (tracejada TQS)"))
 E, S = 50, 25                       # escala da elevação e do corte (028)
 T = 0.2                             # textos do detalhe (cm de papel)
-T_TITULO, T_SECAO, T_APOIO, T_CORTE, T_ROT_CORTE, T_ESTRIBO = 0.68, 0.3, 0.25, 0.34, 0.18, 0.17
+# título com 4 mm, o dos detalhes de pilares e da cortina (Eng. Rodrigo, 27/11/2026: «sim», igualar a 4 mm; antes 6,8 mm)
+T_TITULO, T_SECAO, T_APOIO, T_CORTE, T_ROT_CORTE, T_ESTRIBO = 0.40, 0.3, 0.25, 0.34, 0.18, 0.17
 # textos da faixa de estribos: 1,5 mm de papel da linha dela, acima e abaixo (pedido do Eng. Rodrigo, 23/11/2026: o «23 ø 5
 # (455)» encostava na linha); era 0,9 mm acima e 1,0 mm abaixo
 AFASTA_FAIXA_CIMA, AFASTA_FAIXA_BAIXO = 0.15, 0.15

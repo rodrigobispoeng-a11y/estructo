@@ -208,9 +208,10 @@ def documento_estacas(d: dict, nome: str) -> dd.DocumentoDesenho:
 # 6,8 mm e o complemento a 3 mm na mesma linha (pedido do Eng. Rodrigo, 27/11/2026: «compatibilize os tamanhos de texto
 # dos títulos»; antes o corte tinha 2,5 mm, o cabeçalho do FundaCalc 4 mm e a viga 6,8 mm)
 # pedido do Eng. Rodrigo, 27/11/2026 00h12 (Cuiabá): «diminua um pouco esses títulos (mesmo tamanho de títulos de detalhes
-# de vigas e pilares)»: o título do detalhe de pilares (`pilar_detalhe.T_TITULO`, 4 mm); o complemento a 2,5 mm
+# de vigas e pilares)»: o título do detalhe de pilares (`pilar_detalhe.T_TITULO`, 4 mm); o complemento a 3 mm, o da seção
+# «80/75» no título das vigas (`viga_desenho.T_SECAO`)
 TITULO_DETALHE_MM = 4.0
-COMPLEMENTO_MM = 2.5
+COMPLEMENTO_MM = 3.0
 ACIMA_TITULO_MM = 10.0            # do alto do desenho à base do título (a linha de baixo do título cabe no meio), mm
 ENTRE_VISTAS_MM = 20.0            # do corte típico ao detalhe das estacas, em mm de papel
 
@@ -330,21 +331,7 @@ def documento_viga(d: dict, nome: str) -> dd.DocumentoDesenho:
     """VIGA DE COROAMENTO do trecho pelo detalhador de vigas (`viga_desenho.documento`, formato da prancha 028)."""
     res, arm = viga_de_coroamento(d, nome)
     titulo = f"{nome} VIGA DE COROAMENTO"
-    doc = vd.documento(res, arm, titulo)
-    # o título no tamanho dos outros da cortina (27/11/2026 00h12); o «80/75» ao lado acompanha, encostado no título
-    for o in doc.objetos:
-        a = o.anotacao
-        if a is not None and a.tipo == "Texto" and a.texto == titulo:
-            x_tit, y_tit = a.pontos[0]
-            a.altura_texto = TITULO_DETALHE_MM
-            secao = f"{sd.texto_cm(d['viga']['b'])}/{sd.texto_cm(d['viga']['h'])}"
-            for q in doc.objetos:
-                b = q.anotacao
-                if b is not None and b.tipo == "Texto" and b.texto == secao and abs(b.pontos[0][1] - y_tit) < 1e-9:
-                    b.altura_texto = COMPLEMENTO_MM
-                    b.pontos = [(x_tit + _largura_romans(titulo, TITULO_DETALHE_MM * doc.escala / 1000.0)
-                                 + 4.0 * doc.escala / 1000.0, y_tit)]
-    return doc
+    return vd.documento(res, arm, titulo)      # título de 4 mm, o do detalhador de vigas (27/11/2026)
 
 
 # ------------------------------------------------------------------------------------------------- documentos

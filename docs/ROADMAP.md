@@ -1364,6 +1364,8 @@ Dúvidas D-200 a D-219.
   (G2) já sai na envoltória do Q.4c
 - [x] Q.6e Abertura de fissuras nos tirantes (S1, 17.3.3.2) com a tração das combinações frequentes pela treliça;
   a ligação à Central e à armação adotada fica com a do fendilhamento (Q.6d)
+- [x] Q.6e2 Fissuração na Central com a armação adotada: combinações frequentes da análise no bloco, barras da faixa
+  (ou da malha uniforme), wk,lim da Tabela 13.4 pela CAA do edifício, BLO-21
 - [ ] Q.6 Verificações complementares restantes: G4 (D-201), arranque do pilar, fendilhamento,
   estaca tracionada, geometria mínima, travamento (D-210), fissuração
 - [ ] Q.7 Bloco flexível (D-247 d; o Eng. Rodrigo ainda vai analisar o bloco flexível com calma: o método todo é

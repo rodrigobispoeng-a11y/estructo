@@ -36,6 +36,8 @@ Códigos (estáveis):
 - BLO-17 aviso: bloco dimensionado como flexível pelo modelo sólido (D-211, D-650); a treliça fica como comparação e
   os erros dela (BLO-04, BLO-05, BLO-08, BLO-10) descem a aviso.
 - BLO-18 erro: o critério pede o bloco pelo sólido e o sólido não rodou (motivo).
+- BLO-21 erro: abertura de fissuras de um tirante inferior acima do limite da Tabela 13.4 com a armação adotada e a
+  combinação frequente (17.3.3.2; Q.6e). A verificação que não roda vai ao BLO-14.
 - BLO-14 aviso: pendência do cálculo que pede revisão (região nodal tracionada, biela tracionada, barra de arranque ou
   suspensão comprimida, ancoragem não verificada).
 
@@ -280,4 +282,27 @@ def com_flexivel(saida: list, nome: str, ident: str, pavimento_id, ponto, env, e
             out.append(aviso("BLO-19", av.AVISO, texto + " (NBR 6118, 9.4.2.5; vale a mais exigente)."))
     out.append(aviso("BLO-17", av.AVISO, f"bloco flexível (D-211) dimensionado pelo modelo sólido em "
                                          f"{len(env.resultados)} combinações{sup}."))
+    return out
+
+
+def com_fissuracao(saida: list, nome: str, ident: str, pavimento_id, ponto, conf) -> list:
+    """Os avisos do bloco com a abertura de fissuras dos tirantes com a armação adotada (Q.6e; 17.3.3.2, Tabela 13.4):
+    BLO-21 (erro, como o VIG-07 das vigas) na linha acima do limite; a verificação que não rodou (sem combinação
+    frequente, treliça de serviço sem solução, tirante sem barras próprias) vai ao BLO-14, para revisar."""
+    from estructo.fundacoes.blocos.fissuracao import rotulo_linha
+
+    def aviso(codigo, gravidade, texto):
+        return av.Aviso(codigo, gravidade, f"{nome}: {texto}", ident, av.FUNDACOES, pavimento_id, ponto)
+    out = list(saida)
+    if conf is None:
+        return out
+    abertas = sorted(conf.excedidas, key=lambda t: -t.wk)
+    if abertas:
+        t = abertas[0]
+        out.append(aviso("BLO-21", av.ERRO, f"abertura de fissuras acima do limite (17.3.3.2, Tabela 13.4) no "
+                         f"{rotulo_linha(t.linha)}: {t.n} ø{_num(t.phi, 1).rstrip("0").rstrip(",")}, wk = {_num(t.wk, 3)} mm, limite "
+                         f"{_num(t.wk_lim, 1)} mm ({t.combinacao}){_mais(len(abertas))}: aumente a armadura ou use "
+                         "barras mais finas."))
+    if conf.avisos:
+        out.append(aviso("BLO-14", av.AVISO, f"revisar o cálculo: {_frase(conf.avisos[0])}{_mais(len(conf.avisos))}."))
     return out

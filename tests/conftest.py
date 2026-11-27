@@ -105,6 +105,19 @@ TESTES_LENTOS = {
     "tests/test_pilar_calculadora.py::test_estribo_do_lance_na_calculadora",
     "tests/test_pilar_bitolas_mistas.py::test_calculadora_escolhe_canto_maior_mais_leve",   # ~85 s (U.10b2b)
     "tests/test_vista3d_widget.py::test_trocar_arranjo_modelo_e_fechar_aba_finalizam_a_vista_vtk",
+    # 27/11/2026 (CI mais rápido): passaram de 20 s na medição da suíte do PR (Linux, -n 3)
+    "tests/test_muro_p6c8d2.py::test_janela_guarda_o_calculo_para_o_detalhamento",           # ~51 s
+    "tests/test_colisao_pilar.py::test_pilar_circular_em_3d",                                  # ~34 s
+    "tests/test_muro_p6c9a.py::test_fuste_no_engaste_pela_estatica",                           # ~31 s
+    "tests/test_andamento_global.py::test_global_resolve_o_portico_uma_vez_e_da_o_mesmo_resultado",  # ~30 s
+    "tests/cortina_motor/test_cortina_motor_desempenho_cortina.py::"
+    "test_edicao_com_armadura_automatica_roda_a_cadeia_uma_vez",                               # ~27 s
+    "tests/test_colisao_pilar.py::test_engarrafamento_circular",                               # ~23 s
+    "tests/test_muro_motor_predimensionamento.py::test_b_nao_diminui_com_h_muro",              # ~23 s
+    "tests/test_muro_p6c5.py::test_detalhe_gravado_fica_desatualizado_e_atualiza",             # ~22 s
+    "tests/test_aceite_g05a.py::test_cenario_da_5_3_sem_divergencia",                          # ~22 s
+    "tests/test_lances_editor_pilar.py::test_copiar_lance_no_editor",                          # ~21 s
+    "tests/test_muro_p6c9b.py::test_talao_com_gama_por_caso_e_o_pior_das_escolhas",            # ~21 s
 }
 
 

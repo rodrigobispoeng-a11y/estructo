@@ -268,25 +268,12 @@ def preencher(detalhe: dt.DetalheTipico, campos: dict, tabelas: dict | None = No
         if a is not None and a.tipo == "Texto" and a.texto and "{" in a.texto:
             a.texto = CAMPO.sub(lambda m: str(campos[m.group(1)]) if m.group(1) in campos else m.group(0), a.texto)
     _quebrar_linhas(doc)
-    # as caixas e as tabelas estão nas coordenadas do modelo: o que já subiu por uma região tirada antes (na faixa x
-    # dela e abaixo dela) leva junto a caixa ou a tabela seguinte, em qualquer ordem (D-601 (a): o detalhe da ligação
-    # das vigas sai na balanço e o corte AA, o corte genérico e o método executivo, com a tabela, sobem)
-    subidas: list[tuple[float, float, float, float]] = []
-
-    def _subiu(xa: float, xb: float, y: float) -> float:
-        return sum(s for a, b, y0, s in subidas if a - EPS <= xa and xb <= b + EPS and y <= y0 + EPS)
-
     for cnd in (detalhe.parametros or {}).get("condicionais", []):
         if campos.get(cnd["campo"]) not in cnd["valores"]:
-            x0, y0, x1, y1 = cnd["caixa"]
-            dy = _subiu(x0, x1, y1)
-            _tirar(doc, (x0, y0 + dy, x1, y1 + dy), cnd["sobe"])
-            if cnd["sobe"]:
-                subidas.append((x0, x1, y0, cnd["sobe"]))
+            _tirar(doc, cnd["caixa"], cnd["sobe"])
     for spec in (detalhe.parametros or {}).get("tabelas", []):
         if tabelas and spec["nome"] in tabelas:
-            dy = _subiu(spec["x_desloca"][0], spec["x_desloca"][1], spec["y_dados"])
-            _tabela(doc, dict(spec, y_dados=spec["y_dados"] + dy), tabelas[spec["nome"]])
+            _tabela(doc, spec, tabelas[spec["nome"]])
     return doc
 
 

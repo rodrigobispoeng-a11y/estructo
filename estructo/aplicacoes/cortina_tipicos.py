@@ -17,10 +17,6 @@ dos trechos, a sequência de escavação e o arrasamento. Aqui só os valores do
 - NIVEL_1/NIVEL_2 (e os nomes): o do meio (subsolo 1 no modelo) é o pavimento intermediário acima do fundo, em
   branco sem pavimento; o de baixo, o fundo da escavação (pedido do Eng. Rodrigo, 27/11/2026); COTA_VIGAS_k: o nível menos a maior altura das vigas dele (a cota
   de escavação para executar a linha de vigas; no modelo, −3,06 − 0,80 = −3,86);
-- TRAVAMENTO: «BALANÇO» (o escopo de hoje) ou «SUBSOLOS» (cortina travada pelas lajes, fatia futura). Na balanço saem
-  os itens da sequência de escavação que falam do travamento pelos subsolos (6, 6.1, 8, 11 e 12, com os croquis) e o detalhe da ligação das vigas com
-  a contenção, regiões condicionais do modelo (D-601 (a), Eng. Rodrigo, 27/11/2026: «sim, pode tirar»; a ligação, «sim»); N_FUNDACOES e N_CRITERIO renumeram os
-  itens que ficam (execução das fundações e critério de projeto) em seguida aos de cima;
 - tabela «trechos»: por trecho, a viga de coroamento (escavação = topo − h, execução = topo) e, por pavimento
   intermediário, a linha de vigas dele (escavação = nível − h das vigas, execução = nível).
 """
@@ -34,16 +30,6 @@ NOME_MODELO = "Cortina de estacas - detalhes típicos e método executivo"
 CATEGORIA = "Contenções"
 TIPOLOGIA = {"Justaposta": "JUSTAPOSTAS", "Espaçada": "ESPAÇADAS", "Secante": "SECANTES"}
 FOLGA = 0.01                    # m, pavimento «entre» o topo e o pé
-BALANCO, SUBSOLOS = "BALANÇO", "SUBSOLOS"
-
-
-def _numeros(tipologia: str, travamento: str) -> tuple[str, str]:
-    """(nº do item da execução das fundações, nº do item do critério de projeto). Travada pelos subsolos, os do modelo
-    (10 e 13); em balanço, logo depois do último item que fica: o 5 (preenchimento do vão, só na espaçada) ou o 4."""
-    if travamento == SUBSOLOS:
-        return "10", "13"
-    ultimo = 5 if tipologia == "ESPAÇADAS" else 4
-    return str(ultimo + 1), str(ultimo + 2)
 
 
 def _m(v: float) -> str:
@@ -83,11 +69,8 @@ def valores(edificio, cortina, resultado, cota_planta: float) -> tuple[dict, dic
     n2 = no_fundo[0] if no_fundo else ("FUNDO DA\nESCAVAÇÃO", fundo, fundo)   # em duas linhas (Eng. Rodrigo, 27/11)
     n1 = acima[-1] if acima else ("", None, None)
     total = sum(d["n_estacas"] for d in dados)
-    tipologia = TIPOLOGIA.get(cortina.tipologia, cortina.tipologia.upper())
-    travamento = BALANCO                          # P.6h: só a cortina em balanço (a travada é fatia futura)
-    n_fund, n_crit = _numeros(tipologia, travamento)
     campos = {
-        "TIPOLOGIA": tipologia, "TRAVAMENTO": travamento, "N_FUNDACOES": n_fund, "N_CRITERIO": n_crit,
+        "TIPOLOGIA": TIPOLOGIA.get(cortina.tipologia, cortina.tipologia.upper()),
         "ESTACAS": f"E1 ATÉ E{total}",
         "ESCAVACAO": f"{rege['H']:.2f}m".replace(".", ","),
         "FICHA": f"{rege['ficha']:.2f} m".replace(".", ","),

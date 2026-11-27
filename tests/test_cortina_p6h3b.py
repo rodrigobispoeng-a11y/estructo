@@ -110,45 +110,6 @@ def test_valores_da_cortina():
                                                                                    "-6,00m")
     assert (campos["NIVEL_1_NOME"], campos["NIVEL_1"], campos["COTA_VIGAS_1"]) == ("", "", "")
     assert tabelas == {"trechos": [["CE1", "E1 À E11", "-0,75", "+0,00 m"]]}
-    # D-601 (a), 27/11/2026: em balanço saem os itens do travamento pelos subsolos; na justaposta sai também o item 5,
-    # então a execução das fundações vem logo depois do item 4 (5) e o critério de projeto em seguida (6)
-    assert (campos["TRAVAMENTO"], campos["N_FUNDACOES"], campos["N_CRITERIO"]) == ("BALANÇO", "5", "6")
-
-
-def test_numeracao_dos_itens_que_ficam():
-    """Espaçada em balanço: 1 a 5 ficam, fundações = 6, critério = 7; travada pelos subsolos: os do modelo (10 e 13)."""
-    assert ct._numeros("ESPAÇADAS", ct.BALANCO) == ("6", "7")
-    assert ct._numeros("JUSTAPOSTAS", ct.BALANCO) == ("5", "6")
-    assert ct._numeros("ESPAÇADAS", ct.SUBSOLOS) == ("10", "13")
-
-
-def test_duas_regioes_condicionais_na_mesma_coluna(tmp_path):
-    """Como na sequência de escavação do modelo: duas caixas tiradas na mesma coluna, a de baixo primeiro (as caixas
-    estão nas coordenadas do modelo). Oráculo à mão, 1:50 em cm: tira (6, 8) entre y 60 e 110 e sobe 50 cm; tira (11)
-    entre y −110 e −40 e sobe 100 cm. Com a origem da região em y −400: o item 13, em y −150, sobe 100 + 50 →
-    (−150 + 150 + 400)/100 = 4,00 m; o item 10, em y 10, sobe só 50 → (10 + 50 + 400)/100 = 4,60 m; travada, o 13 fica
-    em (−150 + 400)/100 = 2,50 m."""
-    caminho = tmp_path / "seq.dxf"
-    doc = ezdxf.new()
-    msp = doc.modelspace()
-    for y, t in ((100, "6 - ESCAVAÇÃO SUBSOLO"), (70, "8 - ESCAVAÇÃO SUBSOLO 02"), (10, "10 - EXECUÇÃO DAS FUNDAÇÕES."),
-                 (-50, "11 - LAJE TRAVANDO"), (-150, "13 - CONSIDERA-SE")):
-        msp.add_text(t, height=12.5).set_placement((0, y))
-    msp.add_circle((100, -90), 15)                                           # croqui do item 11
-    doc.saveas(caminho)
-    m = tp.de_regiao_dxf(caminho, (-10, -400, 800, 200), "x", "Gerais", 50, "cm",
-                         [("10 - EXECUÇÃO", "{N_FUNDACOES} - EXECUÇÃO"), ("13 - CONSIDERA", "{N_CRITERIO} - CONSIDERA")],
-                         condicionais=[{"campo": "TRAVAMENTO", "valores": ["SUBSOLOS"], "caixa": (-10, -110, 800, -40),
-                                        "sobe": 100},
-                                       {"campo": "TRAVAMENTO", "valores": ["SUBSOLOS"], "caixa": (-10, 60, 800, 120),
-                                        "sobe": 50}])
-    bal = _textos(tp.preencher(m, {"TRAVAMENTO": "BALANÇO", "N_FUNDACOES": "6", "N_CRITERIO": "7"}))
-    assert not any("SUBSOLO" in t or "TRAVANDO" in t for t in bal)
-    assert bal["6 - EXECUÇÃO DAS FUNDAÇÕES."].pontos[0][1] == pytest.approx(4.60)
-    assert bal["7 - CONSIDERA-SE"].pontos[0][1] == pytest.approx(4.00)
-    sub = _textos(tp.preencher(m, {"TRAVAMENTO": "SUBSOLOS", "N_FUNDACOES": "10", "N_CRITERIO": "13"}))
-    assert {"6 - ESCAVAÇÃO SUBSOLO", "11 - LAJE TRAVANDO", "10 - EXECUÇÃO DAS FUNDAÇÕES."} <= set(sub)
-    assert sub["13 - CONSIDERA-SE"].pontos[0][1] == pytest.approx(2.50)
 
 
 def test_valores_com_subsolos():
@@ -270,28 +231,3 @@ def test_campo_em_duas_linhas(tmp_path):
     assert a.pontos[0][0] == pytest.approx(b.pontos[0][0])
     assert a.pontos[0][1] - b.pontos[0][1] == pytest.approx(1.6 * b.altura_texto * 50 / 1000)
     assert b.altura_texto == pytest.approx(2.5, abs=0.05)
-
-
-def test_regiao_tirada_acima_leva_junto_a_tabela_e_as_caixas_de_baixo(tmp_path):
-    """D-601 (a), 27/11/2026: o detalhe da ligação das vigas sai na balanço e o que está abaixo, na mesma coluna, sobe,
-    com a tabela dos trechos e a caixa condicional do item 5 (as caixas estão nas coordenadas do modelo). Oráculo à mão,
-    1:50 em cm, origem da região em (−10, −400): sem o título e o item 2 (y 40 a 200) e subindo 100 cm, a tabela de 1
-    linha (y_dados −100, 45 cm) é preenchida a partir de −100 + 100 = 0 cm, abaixo do cabeçalho «TRECHO» (y −50 →
-    (−50 + 100 + 400)/100 = 4,50 m); o item 5 (y −300) sai pela caixa dele mesmo depois de subir."""
-    caminho = tmp_path / "modelo.dxf"
-    _dxf(caminho)
-    m = tp.de_regiao_dxf(
-        caminho, (-10, -400, 1800, 200), ct.NOME_MODELO, ct.CATEGORIA, 50, "cm",
-        [("CORTINA EM ESTACAS ESPAÇADAS", "CORTINA EM ESTACAS {TIPOLOGIA}"), ("E1 ATÉ E169", "{ESTACAS}")],
-        [{"nome": "trechos", "colunas": COLS, "y_dados": Y_DADOS, "linhas_modelo": 2, "altura_linha": H,
-          "altura_texto_mm": 3.0, "mesclar_primeira": True, "x_desloca": (-10, 1300)}],
-        condicionais=[{"campo": "TIPOLOGIA", "valores": ["ESPAÇADAS"], "caixa": (-10, -320, 1300, -280), "sobe": 0},
-                      {"campo": "TRAVAMENTO", "valores": ["SUBSOLOS"], "caixa": (-10, 40, 1300, 200), "sobe": 100}])
-    doc = tp.preencher(m, {"TIPOLOGIA": "JUSTAPOSTAS", "ESTACAS": "E1 ATÉ E11", "TRAVAMENTO": "BALANÇO"},
-                       {"trechos": [["CE1", "E1 À E11", "-0,75", "+0,00 m"]]})
-    tx = _textos(doc)
-    assert not any("MÉTODO" in t or "EXECUÇÃO DAS ESTACAS" in t or "PREENCHIMENTO" in t for t in tx)
-    assert "E1 À E169" not in tx and {"CE1", "E1 À E11", "-0,75"} <= set(tx)
-    assert tx["TRECHO"].pontos[0][1] == pytest.approx((-50 + 100 + 400) / 100)
-    assert tx["E1 À E11"].pontos[0][1] < tx["TRECHO"].pontos[0][1] - 0.30
-    assert tx["ARRASAMENTO"].pontos[0][1] == pytest.approx((-300 + 400) / 100)        # outra coluna: não sobe

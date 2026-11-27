@@ -329,6 +329,9 @@ def dxf_da_vista(doc, criterios=None, tabelas=None, edificio=None, imagens: bool
     barras na camada do ferro e a hachura do pilar na cor dos critérios. A aba da folha desenha este mesmo DXF
     (P.7c2), para a tela mostrar o que sai no DXF e no PDF."""
     from estructo.desenho import dxf_documento as dx
+    from estructo.desenho import planta_folha as plf
+    if plf.e_desenho_da_tela(doc):              # 27/11/2026: a planta de fôrmas e o corte esquemático, prontos
+        return plf.dxf_do_documento(doc)
     no_papel = fl.na_folha(doc, criterios)
     origem, _ = dx.exportar(no_papel, unidade="mm", tabelas=tabelas)
     _cores_da_folha(origem, no_papel, criterios, tabelas)

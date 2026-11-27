@@ -320,8 +320,9 @@ def test_corte_esquematico_sem_distorcao_e_dentro_da_area(largura, altura):
         (g.andares[2].cota - tipo.cota) / 18.0, rel=1e-6)
     _dentro(g, largura, altura)
     # centrado na horizontal quando a altura é que limita
-    x_min = -900.0 if g.com_nomes else -320.0          # limites horizontais do desenho (modelo DXF)
-    from estructo_ui.corte_esquematico import X_MAX
+    # limites horizontais do desenho (modelo DXF; os valores mudaram em 27/11/2026 com os espaços menores)
+    from estructo_ui.corte_esquematico import X_MAX, X_MIN_COM_NOMES, X_MIN_SEM_NOMES
+    x_min = X_MIN_COM_NOMES if g.com_nomes else X_MIN_SEM_NOMES
     assert g.x(x_min) == pytest.approx(largura - g.x(X_MAX), abs=1e-6)
 
 

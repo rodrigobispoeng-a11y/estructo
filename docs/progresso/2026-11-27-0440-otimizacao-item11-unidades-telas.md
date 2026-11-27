@@ -5,7 +5,8 @@ pela decisão «tf na tela, kN interno»:
 
 - visualizador do bloco: reações, envoltória, forças nas barras, quadro de comparação de métodos e os títulos das
   colunas;
-- planta do bloco: rótulo da reação em cada estaca;
+- planta e 3D do bloco: rótulo da reação em cada estaca e força nas barras (captura
+  `docs/capturas/otimizacao-item11-bloco-tf.png`);
 - campo de tensões do bloco flexível: reações (3D e tabela), rótulo do corte (N, V, M, T, C) e o dimensionamento
   (M, V, Tm, VRd1, R, Rm);
 - visualizador de interação do pilar: abre na unidade do projeto (antes, sempre tf).

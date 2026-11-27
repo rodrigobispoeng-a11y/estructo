@@ -120,7 +120,7 @@ class PlantaBloco(QWidget):
             pelo_criterio = (b.tipo in ("tirante", "superior") and abs(b.forca) >= 0.05 * c.fmax
                              and not self.rotulos_so_destaque)
             if "rotulos" in self.camadas and (escolhida or pelo_criterio) and b.tipo != "nodal":
-                self._rotulo(pintor, (a + d) / 2, f"{b.forca:.0f}", _cor(vb.cor_forca(b.forca, c.fmax)))
+                self._rotulo(pintor, (a + d) / 2, un.formatar_grandeza(b.forca, "forca"), _cor(vb.cor_forca(b.forca, c.fmax)))
         for k in c.cilindros:                          # nome e reação da estaca
             centro = T(k.a[0], k.a[1])
             r = k.raio * esc

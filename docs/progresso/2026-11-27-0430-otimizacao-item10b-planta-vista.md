@@ -26,7 +26,8 @@ antes e depois, conferidos pela AST. Os mixins entram na ordem inversa da fonte,
 **Por que agora.** O 10b esperava o #568, que mexia na planta. O #568 ficou para trás: a linha elástica do erro até
 o cursor entrou na main pelo #579 (23/11), e o ramo dele já não mescla. Recomendo fechá-lo.
 
-**Testes.** Os 135 arquivos de teste que usam a planta ou a janela principal.
+**Testes.** Os 134 arquivos de teste que usam a planta ou a janela principal: 1 226 testes passam (os 4 do processamento
+global rodados à parte; juntos, um processo do xdist travou no fork com linhas de execução do Qt, só no Linux da nuvem).
 
 **Pendências.** O #624 (pilar inclinado) mexe em 32 linhas da `vista.py`: quem mesclar por último leva as linhas
 para o módulo da seção.

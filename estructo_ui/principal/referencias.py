@@ -421,9 +421,12 @@ class ReferenciasExternasMixin:
         r = gf.gerar(e, janela.categorias(), janela.pavimentos(), self.projeto.criterios_pranchas,
                      planta=lambda pav, escala=None, e=e: self.planta_para_folha(e, pav, escala),
                      corte=lambda pav, e=e: self.corte_para_folha(e, pav))
-        if r.novas:
-            self._configurar(SubstituirFolhas(self.projeto, e, e.folhas + list(r.novas),
-                                              "Gerar detalhamento: " + ", ".join(f.titulo for f in r.novas)))
+        if r.novas or r.alteradas:
+            # 27/11/2026: a folha de fôrmas que já existia pode voltar com a área do corte ajustada (`alteradas`)
+            trocar = {f.id: f for f in r.alteradas}
+            lista = [trocar.get(f.id, f) for f in e.folhas] + list(r.novas)
+            self._configurar(SubstituirFolhas(self.projeto, e, lista, "Gerar detalhamento: "
+                                              + ", ".join(f.titulo for f in r.novas + r.alteradas)))
         if not r.diferenca.vazia and not self._executar_dominio(r.diferenca):
             return None
         partes = r.resumo or ["nada novo a pôr em folha"]

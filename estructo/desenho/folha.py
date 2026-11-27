@@ -49,6 +49,13 @@ def e_armadura(conteudo: str) -> bool:
 
 
 def papel_da_folha(folha, criterios=None) -> Papel:
+    area = tuple(getattr(folha, "area_corte", ()) or ())
+    if len(area) == 2:                 # 27/11/2026: a área do corte ajustada nesta folha (até A4)
+        from dataclasses import replace
+
+        from estructo.modelo.pranchas import CriteriosPranchas
+        criterios = replace(criterios or CriteriosPranchas(), largura_corte=float(area[0]),
+                            altura_corte=float(area[1]))
     return papel(folha.formato, criterios, getattr(folha, "conteudo", ""))
 
 

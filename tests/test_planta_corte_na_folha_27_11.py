@@ -56,7 +56,7 @@ def test_gerar_formas_poe_planta_e_corte_na_folha():
     projeto, ed, pav, hist = _edificio()
     c = CriteriosPranchas()
     r, pedidos = _gerar(ed, pav, hist, c)
-    assert pedidos == [("planta", pav.id), ("corte", pav.id)]
+    assert pedidos == [("corte", pav.id), ("planta", pav.id)]      # o corte primeiro: a área dele pode crescer
     folha = r.novas[0]
     docs = {d.id: d for d in ed.documentos}
     vistas = {docs[v.documento_id].tipo: v for v in fl.vistas_da_folha(ed, folha.id)}

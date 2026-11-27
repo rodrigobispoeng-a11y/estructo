@@ -15,6 +15,8 @@ diferença no desfazer (MCP: os mesmos dois passos).
 """
 from __future__ import annotations
 
+import copy
+
 from dataclasses import dataclass, field
 
 FORMAS = "formas"
@@ -31,6 +33,7 @@ ROTULOS = dict(CATEGORIAS)
 @dataclass
 class ResultadoGerar:
     novas: list = field(default_factory=list)           # Folha, a pôr na lista de emissão antes da diferença
+    alteradas: list = field(default_factory=list)       # Folha já existente com a área do corte ajustada (cópia)
     diferenca: object = None
     nao_couberam: list = field(default_factory=list)    # nomes dos detalhes maiores que uma folha vazia
     resumo: list = field(default_factory=list)          # «Vigas — Térreo: 6 detalhes em 1 folha»
@@ -73,14 +76,19 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
     nomes = {p.id: p.nome for p in edificio.pavimentos}
     escolhidos = set(pavimentos) if pavimentos is not None else None
     r = ResultadoGerar(diferenca=cm.Diferenca("Gerar detalhamento", edificio.id))
-    criados, novas = [], []
+    criados, novas, trocadas = [], [], []
     try:
         if FORMAS in categorias:
             for p in sorted(edificio.pavimentos, key=lambda p: -p.cota):
                 if escolhidos is not None and p.id not in escolhidos:
                     continue
                 f = next((x for x in edificio.folhas if x.conteudo == "Formas" and x.pavimento_id == p.id), None)
-                if f is None:
+                if f is not None:           # uma cópia: a área do corte pode crescer (volta como `alteradas`)
+                    i = edificio.folhas.index(f)
+                    edificio.folhas[i] = copy.copy(f)
+                    trocadas.append((i, f, edificio.folhas[i]))
+                    f = edificio.folhas[i]
+                else:
                     f = em.Folha(em.titulo_sugerido("Formas", p.nome, edificio.folhas, escritorio, p.id, criterios),
                                  "Formas", em.formatos_preferidos("Formas", criterios)[0], p.id)
                     edificio.folhas.append(f)
@@ -123,6 +131,10 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
             cm.reverter(edificio, dif)
         for f in novas:
             edificio.folhas.remove(f)
+        for i, original, copia in trocadas:
+            edificio.folhas[i] = original
+            if tuple(copia.area_corte or ()) != tuple(original.area_corte or ()):
+                r.alteradas.append(copia)
     r.novas = novas
     r.diferenca = cm.Diferenca("Gerar detalhamento", edificio.id,
                                criados=tuple(e for d in criados for e in d.criados),
@@ -160,6 +172,33 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
         cm.reverter(edificio, difs.pop())          # não entrou na folha: o documento não fica solto no projeto
         return None
 
+    # o corte primeiro: a área reservada dele pode crescer, e a planta vai para o que sobra
+    area = (fl.papel_da_folha(folha, c).reservas or {}).get("corte")
+    if corte is not None and plf.TIPO_CORTE not in tem and area is not None:
+        dxf = corte(pavimento.id)
+        doc = plf.documento(plf.TIPO_CORTE, f"Corte esquemático — {pavimento.nome}", dxf, 100, pavimento.id)
+        cx = dd.caixa(doc)
+        a = c.afastamento_moldura / 2
+        w_mm, h_mm = (cx[2] - cx[0]) * 1000.0, (cx[3] - cx[1]) * 1000.0
+        texto = plf.menor_texto_mm(dxf)
+        # a escala em que o menor texto sai com pelo menos `texto_minimo_corte` mm (pedido de 27/11/2026 12h50)
+        n, cabe = plf.escala_do_corte(w_mm, h_mm, area[2] - area[0] - 2 * a, area[3] - area[1] - 2 * a, texto,
+                                      c.texto_minimo_corte)
+        if not cabe:
+            # não cabe: a área reservada desta folha cresce até caber, no máximo uma folha A4 (12h59)
+            n, dims, texto_ok = plf.area_do_corte(w_mm, h_mm, area[2] - area[0], area[3] - area[1], a, texto,
+                                                  c.texto_minimo_corte)
+            folha.area_corte = (round(dims[0], 1), round(dims[1], 1))
+            area = fl.papel_da_folha(folha, c).reservas["corte"]
+            r.resumo.append(f"{doc.nome}: área reservada ajustada a {folha.area_corte[0]:g} × "
+                            f"{folha.area_corte[1]:g} mm, em 1:{n}"
+                            + ("" if texto_ok or texto is None else
+                               f" (no limite de A4, texto de {texto / n:.1f} mm, menor que {c.texto_minimo_corte:g})"))
+        doc.escala = n
+        lw, lh = area[2] - area[0] - 2 * a, area[3] - area[1] - 2 * a
+        pos = (area[0] + a + (lw - w_mm / n) / 2, area[1] + a + (lh - h_mm / n) / 2)     # centrado na área
+        if por(doc, [(n, pos)]) is None:
+            r.nao_couberam.append(doc.nome)
     if planta is not None and plf.TIPO_PLANTA not in tem:
         dxf, n = planta(pavimento.id)
         n = int(n)
@@ -181,26 +220,6 @@ def _planta_e_corte(edificio, folha, pavimento, planta, corte, criterios, r) -> 
             r.nao_couberam.append(nome)
         elif usada != n:
             r.resumo.append(f"{nome}: não coube em 1:{n}, foi em 1:{usada}")
-    area = (fl.papel_da_folha(folha, c).reservas or {}).get("corte")
-    if corte is not None and plf.TIPO_CORTE not in tem and area is not None:
-        dxf = corte(pavimento.id)
-        doc = plf.documento(plf.TIPO_CORTE, f"Corte esquemático — {pavimento.nome}", dxf, 100, pavimento.id)
-        cx = dd.caixa(doc)
-        a = c.afastamento_moldura / 2
-        lw, lh = area[2] - area[0] - 2 * a, area[3] - area[1] - 2 * a
-        w_mm, h_mm = (cx[2] - cx[0]) * 1000.0, (cx[3] - cx[1]) * 1000.0
-        # a escala em que o menor texto sai com pelo menos `texto_minimo_corte` mm (pedido de 27/11/2026 12h50)
-        n, cabe = plf.escala_do_corte(w_mm, h_mm, lw, lh, plf.menor_texto_mm(dxf), c.texto_minimo_corte)
-        doc.escala = n
-        if cabe:
-            pos = (area[0] + a + (lw - w_mm / n) / 2, area[1] + a + (lh - h_mm / n) / 2)     # centrado na área
-        else:                       # o texto manda: maior que a área reservada, vai para onde couber na folha
-            pos = fl.lugar_livre(edificio, folha, w_mm / n, h_mm / n, c)
-            if pos is not None:
-                r.resumo.append(f"{doc.nome}: em 1:{n} (texto de {c.texto_minimo_corte:g} mm) não coube na área "
-                                "reservada, foi para outro lugar da folha")
-        if pos is None or por(doc, [(n, pos)]) is None:
-            r.nao_couberam.append(doc.nome)
     return difs
 
 

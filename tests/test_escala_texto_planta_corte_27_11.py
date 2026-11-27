@@ -4,7 +4,10 @@ alterar a escala na folha, aumentar também os textos de forma proporcional».
 
 Oráculos (cálculo manual; altura impressa = altura no modelo / N):
 - corte 30 × 40 m com texto de 400 mm: o texto pede N ≤ 400/2 = 200; a área útil reservada (A1) é 80 × 140 mm e em
-  1:200 o corte tem 150 × 200 mm → não cabe; o texto manda: 1:200, em outro lugar da folha (150 × 200 mm de papel).
+  1:200 o corte tem 150 × 200 mm → não cabe; a área reservada cresce (pedido de 12h59, até uma folha A4):
+  máx(90, 150 + 2·5) × máx(150, 200 + 2·5) = 160 × 210 mm, cabe em A4 em pé (210 × 297) → 1:200 centrado nela.
+- corte 60 × 40 m com texto de 400 mm: em 1:200, 310 × 210 mm passa de A4 nos dois sentidos; 1:250 → 240 + 10 = 250
+  × 160 + 10 = 170 mm cabe em A4 deitada (297 × 210) → 1:250, e o texto fica com 400/250 = 1,6 mm (aviso).
 - corte 10 × 20 m com texto de 400 mm: N ≤ 200; 1:125 → 80 × 160 (não cabe em 140 de altura); 1:150 → 66,7 × 133,3
   cabe → 1:150, centrado na área; texto impresso 400/150 = 2,67 mm ≥ 2.
 - critério de 3 mm: N ≤ 400/3 = 133,3 → a maior da lista ≤ 133 é 125.
@@ -52,7 +55,8 @@ def _gerar(ed, pav, hist, criterios, corte_mm, texto_corte):
     def corte(pid):
         return _desenho(*corte_mm, texto_corte, "CORTE")
     r = gf.gerar(ed, {"formas"}, [pav.id], criterios, planta=planta, corte=corte)
-    ed.folhas.extend(r.novas)
+    trocar = {f.id: f for f in r.alteradas}
+    ed.folhas[:] = [trocar.get(f.id, f) for f in ed.folhas] + list(r.novas)
     if not r.diferenca.vazia:
         hist.executar(r.diferenca)
     return r
@@ -73,20 +77,43 @@ def test_escala_do_corte_pelo_texto():
     assert plf.menor_texto_mm(_desenho(1000, 1000, None)) is None
 
 
-def test_corte_que_nao_cabe_com_texto_de_2mm_vai_para_outro_lugar():
+def test_area_do_corte_ate_a4():
+    n, dims, ok = plf.area_do_corte(30000, 40000, 90, 150, 5, 400.0, 2.0)
+    assert (n, ok) == (200, True) and dims == pytest.approx((160.0, 210.0))
+    n, dims, ok = plf.area_do_corte(60000, 40000, 90, 150, 5, 400.0, 2.0)
+    assert (n, ok) == (250, False) and dims == pytest.approx((250.0, 170.0))
+    assert plf.cabe_em_a4(297, 210) and plf.cabe_em_a4(210, 297) and not plf.cabe_em_a4(250, 250)
+
+
+def test_corte_que_nao_cabe_aumenta_a_area_reservada():
     ed, pav, hist = _edificio()
     c = CriteriosPranchas()
     r = _gerar(ed, pav, hist, c, (30000, 40000), 400.0)
     folha = r.novas[0]
+    assert folha.area_corte == (160.0, 210.0)
     docs, vistas = _vistas(ed, folha)
     vc = vistas["corte_esquematico"]
     assert vc.escala == 200
+    area = fl.papel_da_folha(folha, c).reservas["corte"]
+    assert (area[2] - area[0], area[3] - area[1]) == pytest.approx((160.0, 210.0))
     cc = fl.caixa_no_papel(vc, docs[vc.documento_id])
     assert (cc[2] - cc[0], cc[3] - cc[1]) == pytest.approx((150.0, 200.0))
-    assert 400.0 / vc.escala >= c.texto_minimo_corte
-    assert any("não coube na área reservada" in linha for linha in r.resumo)
+    assert ((cc[0] + cc[2]) / 2, (cc[1] + cc[3]) / 2) == pytest.approx(((area[0] + area[2]) / 2,
+                                                                       (area[1] + area[3]) / 2))
     assert fl.problemas_da_folha(ed, folha, c) == []
+    assert all(not fl.conflitos_da_posicao(ed, folha, v.id, v.posicao, criterios=c) for v in vistas.values())
     assert len(ed.documentos) == 2                     # nenhum documento solto das tentativas
+
+
+def test_folha_que_ja_existe_volta_com_a_area_ajustada():
+    from estructo.modelo.emissao import Folha
+    ed, pav, hist = _edificio()
+    ed.folhas.append(Folha("Planta de fôrmas", "Formas", "A1", pav.id))
+    r = _gerar(ed, pav, hist, CriteriosPranchas(), (60000, 40000), 400.0)
+    assert not r.novas and len(r.alteradas) == 1 and ed.folhas[0].area_corte == (250.0, 170.0)
+    _docs, vistas = _vistas(ed, ed.folhas[0])
+    assert vistas["corte_esquematico"].escala == 250
+    assert any("menor que 2" in linha for linha in r.resumo)
 
 
 def test_corte_que_cabe_com_texto_de_2mm_fica_centrado_na_area():

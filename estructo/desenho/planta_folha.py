@@ -171,3 +171,33 @@ def escala_que_cabe(largura_mm_modelo: float, altura_mm_modelo: float, largura_p
         if largura_mm_modelo / n <= largura_papel + 1e-6 and altura_mm_modelo / n <= altura_papel + 1e-6:
             return n
     return escalas[-1]
+
+
+A4_MM = (210.0, 297.0)
+
+
+def cabe_em_a4(largura: float, altura: float) -> bool:
+    """A área cabe numa folha A4, em pé ou deitada."""
+    a, b = A4_MM
+    return (largura <= a + 1e-6 and altura <= b + 1e-6) or (largura <= b + 1e-6 and altura <= a + 1e-6)
+
+
+def area_do_corte(largura_mm_modelo: float, altura_mm_modelo: float, largura_base: float, altura_base: float,
+                  margem: float, texto_mm_modelo: float | None, texto_minimo: float,
+                  escalas=ESCALAS_CORTE) -> tuple[int, tuple[float, float], bool]:
+    """Pedido do Eng. Rodrigo (27/11/2026 12h59 Cuiabá): o corte que não cabe na área reservada com o menor texto de
+    `texto_minimo` mm faz a área crescer, até uma folha A4. Na maior escala 1:N que ainda respeita o texto (o menor
+    acréscimo de área), a área passa a (máx(base, corte/N + 2·margem)) nas duas direções; se isso passa de A4, a escala
+    seguinte da lista que caiba (o texto fica menor que o mínimo, `texto_ok` = False). Devolve (N, (largura, altura)
+    da área em mm, texto_ok)."""
+    validas = [n for n in escalas if texto_mm_modelo is None or texto_mm_modelo / n >= texto_minimo - 1e-6]
+    inicio = escalas.index(validas[-1]) if validas else 0
+
+    def area(n):
+        return (max(largura_base, largura_mm_modelo / n + 2 * margem),
+                max(altura_base, altura_mm_modelo / n + 2 * margem))
+    for n in escalas[inicio:]:
+        if cabe_em_a4(*area(n)):
+            return n, area(n), n in validas
+    return escalas[-1], area(escalas[-1]), escalas[-1] in validas
+

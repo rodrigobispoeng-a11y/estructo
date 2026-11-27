@@ -315,6 +315,9 @@ ETAPAS: tuple[Etapa, ...] = (
             GrupoRibbon("Criar", (_g("modelagem.fundacao", "Fundação", "fundacoes", palavras=("sapata", "bloco", "tubulão")),
                                   _p("fundacoes.sapata", "Sapata", "sapata",                 # P.6i2
                                      palavras=("sapata isolada", "sapata de divisa", "sapata associada")),
+                                  # sapatas especiais, fatia 3 (27/11/2026): corrida sob parede
+                                  _p("fundacoes.sapata_corrida", "Sapata corrida", "sapata_corrida",
+                                     palavras=("corrida", "sapata sob parede", "parede")),
                                   _p("fundacoes.viga_alavanca", "Viga alavanca", "viga_alavanca",  # P.6i2
                                      palavras=("viga de equilíbrio", "divisa")),
                                   _p("fundacoes.estacas", "Inserir estacas", "estacas"),

@@ -39,7 +39,8 @@ def test_malhas_trapezoidal_e_avisos(qtbot):
     qtbot.addWidget(j)
     usar, _bit, _n, _s = j.malhas["superior_x"]
     usar.setChecked(True)
-    assert len(rf.posicoes(j.vista.doc, "S1")) == 3
+    # a superior só em x ganha a construtiva em y no topo (Eng. Rodrigo, 27/11/2026, D-621): 2 inferiores + 2 superiores
+    assert len(rf.posicoes(j.vista.doc, "S1")) == 4
     j.folga.setValue(5.0)
     j.h0.setValue(25.0)
     j.trapezoidal.setChecked(True)

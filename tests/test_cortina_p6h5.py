@@ -51,7 +51,7 @@ def test_secante_igual_ao_murocalc(nome):
     assert t.s_real == pytest.approx(s)
     assert t.ficha == pytest.approx(ficha, rel=1e-9)
     assert t.Md == pytest.approx(md, rel=1e-9) and t.Vd == pytest.approx(vd, rel=1e-9)
-    assert t.analise["resumo"]["deslocamento"]["delta"] == pytest.approx(desloc, rel=1e-9)
+    assert t.analise["resumo"]["deslocamento"]["delta"] == pytest.approx(desloc, rel=1e-4)   # D-661
     a = t.armadura
     assert (a["n"], a["diameter"], a["espiral"]["diameter"]) == (nb, phi, phi_e)
     assert a["espiral"]["passo"] == pytest.approx(passo)

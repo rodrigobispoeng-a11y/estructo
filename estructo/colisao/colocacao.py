@@ -2280,6 +2280,14 @@ def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
                                      marca=est.marca, elemento=arm.nome, uso="estribo", fechada=True, papel="estribo",
                                      pino=phi_v * 1000.0, cobrimento_aceito=COBRIMENTO_ACEITO_LAJE, sem_c2=True))
             contatos |= {frozenset((bid, x)) for x in ids_viga}
+    # D-575: os trechos não horizontais das barras longitudinais da viga (pernas e diagonais da negativa, da chegada e do
+    # reforço) também desviam a negativa do degrau, como as pernas dos estribos
+    for bv_ in barras:
+        if bv_.uso != "longitudinal" or bv_.marca not in {p.marca for p in longas}:
+            continue
+        for q0, q1 in zip(bv_.pontos, bv_.pontos[1:]):
+            if abs(q1[2] - q0[2]) > 1e-6:
+                pernas_est.append((float(bv_.bitola) / 1000.0, q0[1], (q0[0], q0[2]), (q1[0], q1[2])))
     # degraus
     ng, ds = P.get("degrau negativa"), P.get("degrau distribuição")
     q_d, k_dist = int(g["q_degrau"]), int(g["k_dist"])
@@ -2292,7 +2300,7 @@ def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
             a0, a1 = s_k[k] + c + fn / 2.0, s_k[k + 1] - c - fn / 2.0
             for i in range(q_d):
                 s_ = a0 + (a1 - a0) * (i / (q_d - 1) if q_d > 1 else 0.5)
-                s_ = _fora_das_pernas(s_, ng.pontos, dz, fn, pernas_est)
+                s_ = _fora_das_pernas(s_, ng.pontos, dz, fn, pernas_est, (a0, a1))
                 j += 1
                 bid = f"N{ng.marca}#{j}"
                 # dobrada em volta da distribuição de fora (pino = ø dela, como o estribo na barra de canto, D-550)
@@ -2340,11 +2348,31 @@ def barras_escada_viga(arm, apoios) -> tuple[list, list, set]:
     return barras, hosp, contatos
 
 
-def _fora_das_pernas(s_, pontos, dz, phi, pernas) -> float:
+def _fora_das_pernas(s_, pontos, dz, phi, pernas, limites=None) -> float:
     """D-554 itens 12 e 16: a negativa do degrau (plano s = `s_`, trechos horizontais de `pontos` (y, z) mais `dz`)
     que cai em cima da perna inclinada de um estribo da viga anda em s até encostar nela, do lado em que já estava
     (como as peças transversais da viga, `viga_3d`)."""
     horiz = [(min(p[0], q[0]), max(p[0], q[0]), p[1] + dz) for p, q in zip(pontos, pontos[1:]) if abs(p[1] - q[1]) < 1e-9]
+    # D-575: repete até nenhuma perna ficar em cima (o desvio de uma pode cair na vizinha), andando sempre para o mesmo
+    # lado; dos dois lados fica o desvio menor que não sai do degrau (`limites`)
+    primeiro = _fora_das_pernas_uma(s_, horiz, phi, pernas, 0.0)
+    if abs(primeiro - s_) < 1e-12:
+        return s_
+    sentidos = [math.copysign(1.0, primeiro - s_), -math.copysign(1.0, primeiro - s_)]
+    opcoes = []
+    for sentido in sentidos:
+        x = s_
+        for _ in range(20):
+            x_novo = _fora_das_pernas_uma(x, horiz, phi, pernas, sentido)
+            if abs(x_novo - x) < 1e-12:
+                break
+            x = x_novo
+        if limites is None or limites[0] - 1e-9 <= x <= limites[1] + 1e-9:
+            opcoes.append(x)
+    return min(opcoes, key=lambda x: abs(x - s_)) if opcoes else primeiro
+
+
+def _fora_das_pernas_uma(s_, horiz, phi, pernas, sentido: float) -> float:
     for ft, y, (sb, zb), (st, zt) in pernas:
         for y0, y1, z in horiz:
             if not (y0 - 1e-9 <= y <= y1 + 1e-9) or not (min(zb, zt) <= z <= max(zb, zt)) or abs(zt - zb) < 1e-12:
@@ -2353,8 +2381,9 @@ def _fora_das_pernas(s_, pontos, dz, phi, pernas) -> float:
             folga = (phi + ft) / 2.0 + b3.ERRO_CORDA + 1e-4
             # a distância ao eixo da perna inclinada é Δs·|Δz|/ℓ: o passo em s que dá a folga
             ds = folga * math.hypot(st - sb, zt - zb) / abs(zt - zb)
-            if abs(s_ - s_perna) < ds:
-                s_ = s_perna + math.copysign(ds, s_ - s_perna if abs(s_ - s_perna) > 1e-12 else 1.0)
+            if abs(s_ - s_perna) < ds - 1e-9:
+                lado = sentido or (s_ - s_perna if abs(s_ - s_perna) > 1e-12 else 1.0)
+                s_ = s_perna + math.copysign(ds, lado)
     return s_
 
 

@@ -16,7 +16,8 @@ Oráculo à mão (caso padrão da plissada, h da placa = 8 cm, c = 2,5 cm, b = 1
 - distribuição do degrau: máx(1, ⌊110/20⌋) = 5 por degrau, 40 barras de 25 (30 − 5);
 - viga: 2 barras em cada posição (1 + ⌈(20 − 5)/15⌉ = 2), porta-estribos 2; a principal (inferior) com a conta da
   D-575 (pedido do Eng. Rodrigo de 27/11/2026, «a viga deve ter a armadura completa»): As = 2,3586 + ΔAsl 0,0885 =
-  2,4471 cm² → 5 Ø8 (conta à mão em test_escada_viga_d575); a pele e torção, 1 Ø8 por face.
+  2,4471 cm²; «bitola maior» (27/11) até ø10: 2 Ø10 = 1,571 não basta → 4 Ø10 = 3,142, cabe numa camada (conta à mão
+  em test_escada_viga_d575); a pele e torção, 1 Ø8 por face.
 """
 from __future__ import annotations
 
@@ -48,7 +49,7 @@ def test_espinha_a_mao():
     assert (ng.grupos, ng.quantidade, ng.comprimento_cm) == (8, 24, 116)
     ds = _p(arm, "degrau distribuição")
     assert (ds.grupos, ds.quantidade, ds.comprimento_cm) == (8, 40, 25)
-    assert _p(arm, "viga inferior").quantidade == 5 and _p(arm, "viga porta-estribo").quantidade == 2
+    assert (_p(arm, "viga inferior").quantidade, _p(arm, "viga inferior").bitola) == (4, 10.0) and _p(arm, "viga porta-estribo").quantidade == 2
     assert (_p(arm, "viga pele").quantidade, _p(arm, "viga pele").bitola) == (2, 8.0)
     assert [p.marca for p in arm.pecas] == list(range(1, len(arm.pecas) + 1))
 
@@ -112,12 +113,13 @@ def test_sem_apoios_fica_fora_do_arranjo():
 def test_balanco_viga_sob_o_1o_degrau_principal_no_fundo_da_viga():
     """D-554 item 15 (Eng. Rodrigo, 24/11/2026: «pode fazer»): no balanço com viga sob o 1º degrau o fundo da viga
     inclinada já passa acima de yb na ponta, então a principal começa na linha do fundo. À mão: tg α = 17,5/30,
-    1/cos α = √(1 + tg²) = 1,157705, δ = e + d = 0,175, h_v = 0,40, a = 0,025 + 0,004 = 0,029; xa = s0 da viga + a =
-    (0,12 − 0,20) + 0,029 = −0,051; yI(xa) = −0,051·tg + 0,175 − 0,371·1,157705 = −0,284259; o gancho do pé sobe
-    h_v − 2c = 0,35 até o concreto. Sem ponto repetido, e o trecho reto na linha do fundo até xb = 2,681."""
+    1/cos α = √(1 + tg²) = 1,157705, δ = e + d = 0,175, h_v = 0,40; a principal é Ø10 (D-575, «bitola maior»: As =
+    1,495 cm² → 2 Ø10), a = 0,025 + 0,005 = 0,030; xa = s0 da viga + a = (0,12 − 0,20) + 0,030 = −0,050; yI(xa) =
+    −0,050·tg + 0,175 − 0,370·1,157705 = −0,282518; o gancho do pé sobe h_v − 2c = 0,35 até o concreto. Sem ponto
+    repetido, e o trecho reto na linha do fundo até xb = 2,71 − 0,030 = 2,680."""
     esc, ap, par, c = _caso("Balanço", {"ai": 2, "as": 2})
     p = _p(el.armar(esc, c, par, ap, 25.0), "viga inferior").pontos
-    assert p[1] == pytest.approx((-0.051, -0.284259), abs=1e-6)
-    assert p[2][0] == pytest.approx(2.681) and p[2][1] == pytest.approx(2.681 * 17.5 / 30 + 0.175 - 0.371 * 1.157705,
+    assert p[1] == pytest.approx((-0.050, -0.282518), abs=1e-6)
+    assert p[2][0] == pytest.approx(2.680) and p[2][1] == pytest.approx(2.680 * 17.5 / 30 + 0.175 - 0.370 * 1.157705,
                                                                            abs=2e-6)
-    assert len(set(p)) == len(p) and p[0][0] == pytest.approx(-0.051) and p[0][1] > p[1][1]
+    assert len(set(p)) == len(p) and p[0][0] == pytest.approx(-0.050) and p[0][1] > p[1][1]

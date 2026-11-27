@@ -6,3 +6,9 @@
 - Testes: `test_escada_viga_d575` (conta à mão); oráculos de quantidade da principal e da negativa do degrau do
   balanço (Ø10) atualizados com a conta, pedido do Eng. Rodrigo de 27/11/2026.
 - Pendente: ok do Eng. Rodrigo nas perguntas da D-575.
+
+## 27/11/2026 — D-575: respostas do Eng. Rodrigo
+
+- Estribo sobe de bitola com s < 7 cm; principal com bitola maior (até ø10) e o número só cresce depois; cargas
+  padrão confirmadas. No 3D a negativa do degrau do balanço também desvia das pernas inclinadas das barras da viga e
+  as laterais ficam abaixo dela; 9 casos sem conflito.

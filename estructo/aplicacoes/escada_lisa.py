@@ -75,6 +75,8 @@ class ParametrosEscada:
     espacamento_estribo: float = 0.15      # m
     bitola_porta_estribo: float = 6.3      # mm, 2 barras no topo da viga
     bitola_pele: float = 8.0               # mm, pele e torção nas faces da viga inclinada (D-575; padrão do VigaCalc)
+    espacamento_minimo_estribo: float = 0.07   # m: abaixo disso o estribo da viga inclinada sobe de bitola (D-575)
+    bitola_maxima_viga: float = 10.0       # mm, a maior bitola da principal da viga inclinada na troca automática (D-575)
 
 
 @dataclass(frozen=True)

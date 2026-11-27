@@ -21,18 +21,21 @@ Balanço (viga à esquerda, braço b/2 + b_v/2 = 0,675 m):
   0,5230 cm², nas laterais 0,04042·32,94 = 1,3315 cm²; TRd2 = 0,5·0,9·1,7857·426,24·6,667 = 2283,4 kN·cm;
 - cortante modelo I: Vc0 = 0,6·0,12825·20·36,47 = 56,13 kN > Vd → Asw,mín = 0,2·0,25649/50·20 = 0,020520 cm²/cm;
   VRd2 = 0,27·0,9·1,7857·20·36,47 = 316,5 kN; interação 29,641/316,5 + 1498,1/2283,4 = 0,0937 + 0,6561 = 0,750 ≤ 1;
-- estribo de 2 ramos ø6,3 (0,31172 cm²): por ramo 0,020520/2 + 0,040420 = 0,050680 → s = 6,151 → 6,0 cm;
-- principal: 2,2466 + 0,5230 = 2,7696 cm²: 6 Ø8 não cabem (6·0,8 + 5·2,28 = 16,2 > 20 − 5 − 1,26 = 13,74, 18.3.2.2
-  com dmáx 19 mm) → Ø10: ⌈2,7696/0,7854⌉ = 4 (4·1 + 3·2,28 = 10,84 ≤ 13,74);
-- porta-estribos Ø6,3: ⌈0,5230/0,31172⌉ = 2; laterais (pele h ≤ 60 dispensada; ΔAsl 1,3315 por face), Ø8 entre
-  4,5 e 35,5 cm (vigas.detalhamento.armar_pele): máx(⌈1,3315/0,50265⌉ = 3; ⌈31/20⌉ − 1 = 1) = 3 por face, a 31/4.
+- estribo de 2 ramos ø6,3 (0,31172 cm²): por ramo 0,020520/2 + 0,040420 = 0,050680 → s = 6,151 → 6,0 cm, abaixo de
+  7 cm: o detalhe usa ø8 C/9,5 (conta em test_balanco_detalhe);
+- principal: 2,2466 + 0,5230 = 2,7696 cm²; 2 Ø10 (1,571) não bastam e ø10 é a maior da troca automática (D-575) →
+  a maior que cabe numa camada (18.3.2.2, dmáx 19 mm; largura útil 20 − 5 − 1,26 = 13,74): ⌈2,7696/0,7854⌉ = 4 Ø10
+  (4·1 + 3·2,28 = 10,84); com o estribo ø8 do detalhe a conta muda pouco e dá o mesmo;
+- porta-estribos Ø6,3: ⌈0,5230/0,31172⌉ = 2; laterais (pele h ≤ 60 dispensada; ΔAsl 1,3315 por face), Ø8
+  (vigas.detalhamento.armar_pele): máx(⌈1,3315/0,50265⌉ = 3; ...) = 3 por face, abaixo da negativa do degrau.
 
 Espinha (viga centrada, torção só da acidental em metade da largura):
 - g = 25·(0,2208 + 0,222280 + 0,042)/2,4 + 1,15 = 6,2029 kN/m; pd = 13,5141 kN/m; Md = 35,667 kN·m;
 - m_td = 1,4·3·(1,15/2)·(1,15/4) = 0,69431 kN·m/m; Td = 1,5952 kN·m; A90/s = 159,52/37064 = 0,004304 < Asl,mín =
   ρ·he = 0,0010260·6,667 = 0,006840 cm²/cm → ΔAsl embaixo 0,006840·12,94 = 0,0885 cm²;
-- flexão: x = 4,2226 cm, z = 34,781 cm, As = 3566,7/(34,781·43,478) = 2,3586 cm²; total 2,4471 → 5 Ø8
-  (5·0,8 + 4·2,28 = 13,12 ≤ 13,74);
+- flexão: x = 4,2226 cm, z = 34,781 cm, As = 3566,7/(34,781·43,478) = 2,3586 cm²; total 2,4471; «bitola maior»
+  (Eng. Rodrigo, 27/11/2026) até ø10 (D-575): 2 barras não bastam em nenhuma, então a maior que cabe numa camada,
+  ⌈2,4471/0,7854⌉ = 4 Ø10 (4·1 + 3·2,28 = 10,84 ≤ 13,74);
 - estribo: 0,010260 + 0,004304 = 0,014564 por ramo → s = 21,4; s_máx = 0,6d = 21,9 → 21,0 cm; fica o da rotina, 15.
 """
 from __future__ import annotations
@@ -77,8 +80,16 @@ def test_balanco_detalhe():
     assert (inf.quantidade, inf.bitola) == (4, 10.0)
     assert (pe.quantidade, pe.bitola) == (2, 6.3)
     assert (pl.quantidade, pl.bitola) == (6, 8.0)
-    assert arm.peca("estribo viga").espacamento == pytest.approx(0.06)
-    assert arm.geo["pele"]["profs"] == pytest.approx([0.0450 + 0.31 / 4 * k for k in (1, 2, 3)], abs=1e-6)
+    # ø6,3 daria C/6 < 7 cm: o estribo sobe para ø8 (Eng. Rodrigo, 27/11/2026, «sim»). À mão com ø8 (0,50265 cm²):
+    # c1 = 2,5 + 0,8 + 0,4 = 3,7 → 2c1 = 7,4 > A/u, Ae = (20 − 7,4)(40 − 7,4) = 410,76 cm²; A90/s = 1498,1/(2·410,76·
+    # 43,478) = 0,041943; por ramo 0,010260 + 0,041943 = 0,052203 → s = 0,50265/0,052203 = 9,63 → 9,5 cm
+    est = arm.peca("estribo viga")
+    assert (est.bitola, est.espacamento) == (8.0, pytest.approx(0.095))
+    assert arm.geo["calculo"].torcao.a90 == pytest.approx(0.041943, abs=2e-6)
+    # as laterais ficam abaixo da negativa do degrau que atravessa a viga: topo da viga na última negativa de cada
+    # degrau menos o eixo dela, 0,175 + 0,175(k + 1) − 0,016917 − (0,175(k + 1) − 0,038653) = 0,196736 na vertical,
+    # 0,196736/1,157705 = 0,169936 na normal; de 16,9936 + 1 = 17,9936 a 35,5 cm, 3 barras a 17,5064/4 = 4,3766 cm
+    assert arm.geo["pele"]["profs"] == pytest.approx([0.179936 + 0.043766 * k for k in (1, 2, 3)], abs=2e-6)
     assert [p.marca for p in arm.pecas] == list(range(1, len(arm.pecas) + 1))
 
 
@@ -91,7 +102,7 @@ def test_espinha_a_mao():
     assert r.as_inferior == pytest.approx(2.4471, abs=1e-3)
     assert r.estribos.s == 21.0
     arm = el.armar(esc, c, par, ap, 25.0)
-    assert (arm.peca("viga inferior").quantidade, arm.peca("viga inferior").bitola) == (5, 8)
+    assert (arm.peca("viga inferior").quantidade, arm.peca("viga inferior").bitola) == (4, 10.0)
     assert arm.peca("estribo viga").espacamento == pytest.approx(0.15)
 
 

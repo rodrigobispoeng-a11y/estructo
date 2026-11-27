@@ -174,6 +174,9 @@ def armar(escada, cobrimento: float, par: el.ParametrosEscada, apoios, fck: floa
         perna = min(disp, max(hkd, lb - bv / 2.0))
         gancho = max(hkd - (-ad - rel), 0.0)          # o gancho da ponta livre encurta o que a barra desceu
         dg = [(ya, T + rel - gancho), (ya, T + rel), (yb, T + rel), (yb, T + rel - perna)]
+        # D-575: a maior profundidade (na normal, do topo da viga) em que a negativa do degrau atravessa a viga; as
+        # barras laterais ficam abaixo dela
+        prof_neg = max((z_topo(s_k[k + 1] - c - fnm / 2.0) - ((k + 1) * e + rel)) / u for k in range(n - 1))
     q_d = el._qtd_rotina(p - 2 * c, sn)
     nova("degrau negativa", fn, sn, q_d * (n - 1), _trechos_cm(dg), dg, n - 1)
     k_dist = el._n_pontos(b - 2 * c, sd)
@@ -188,7 +191,8 @@ def armar(escada, cobrimento: float, par: el.ParametrosEscada, apoios, fck: floa
     arm = ArmacaoViga(escada.nome, tipo, b, placa, c, L, viga.subida, pecas)
     arm.geo = {"rotina": r, "delta": delta, "tg": tg, "u": u, "bv": bv, "hv": hv, "faixa": (yv0, yv1), "s_k": s_k,
                "e": e, "p": p, "n": n, "km": km, "sm": sm, "T": T, "zt": zt, "zb": zb, "q_degrau": q_d,
-               "k_dist": k_dist, "k_lados": k_lados, "ad": ad, "espelho": es.com_espelho(escada)}
+               "k_dist": k_dist, "k_lados": k_lados, "ad": ad, "espelho": es.com_espelho(escada),
+               "prof_negativa": prof_neg if tipo == "Balanço" else None}
     _ganchos_no_concreto(arm, apoios)
     # estribos em toda a viga, também nos trechos horizontais (Eng. Rodrigo, 26/11/2026: «os trechos horizontais
     # também devem receber estribos»; antes só no lance inclinado, D-554 item 11)
@@ -210,6 +214,7 @@ def _cabe(n: int, phi_mm: float, bv: float, c: float, ft_mm: float) -> bool:
 
 
 BITOLAS = (6.3, 8.0, 10.0, 12.5, 16.0, 20.0, 25.0)
+ESTRIBO_MAX = 10.0         # mm, a maior bitola de estribo que a troca automática usa (D-575)
 
 
 def _dimensionar(escada, apoios, c: float, fck: float, par):
@@ -219,15 +224,26 @@ def _dimensionar(escada, apoios, c: float, fck: float, par):
     from estructo.vigas import parametros as pm
     try:
         res = cv.dimensionar(escada, apoios, c, fck, par.bitola_estribo, par.bitola_principal)
+        # Eng. Rodrigo (27/11/2026, D-575, «sim»): espaçamento calculado abaixo do mínimo → estribo de bitola maior
+        for fe in (x for x in BITOLAS if x > par.bitola_estribo and x <= ESTRIBO_MAX):
+            if res.estribos.s >= par.espacamento_minimo_estribo * 100.0 - 1e-9:
+                break
+            par = dataclasses.replace(par, bitola_estribo=fe)
+            res = cv.dimensionar(escada, apoios, c, fck, fe, par.bitola_principal)
     except vf.ErroEntrada:
         return None, 0, 2
     bv = float(escada.viga_b)
-    phi = par.bitola_principal
-    maiores = [x for x in BITOLAS if x > phi]
+    # Eng. Rodrigo (27/11/2026, D-575, «bitola maior»): a área a mais sobe a bitola e mantém as barras da rotina
+    # (q = 1 + ⌈(b_v − 2c)/s⌉); só se nem a maior bitola basta o número cresce, na maior bitola que cabe numa camada
+    q_rot = el._qtd_rotina(bv - 2 * c, par.espacamento_principal)
+    # até a bitola máxima da viga (ø10 padrão: com ø12,5 as dobras da subida da principal no patamar de cima não cabem
+    # no trecho de 4 cm da rotina, pino 5ø, NBR 6118 9.4.2.3; D-575)
+    candidatas = [x for x in BITOLAS if par.bitola_principal <= x <= max(par.bitola_maxima_viga, par.bitola_principal)]
+    phi = next((x for x in candidatas if cv.barras(res.as_inferior, x) <= q_rot), None)
+    if phi is None:
+        phi = next((x for x in reversed(candidatas)
+                    if _cabe(cv.barras(res.as_inferior, x), x, bv, c, par.bitola_estribo)), candidatas[-1])
     n = cv.barras(res.as_inferior, phi)
-    while not _cabe(n, phi, bv, c, par.bitola_estribo) and maiores:
-        phi = maiores.pop(0)
-        n = cv.barras(res.as_inferior, phi)
     n_pe = cv.barras(res.as_superior, par.bitola_porta_estribo)
     return {"res": res, "par": dataclasses.replace(par, bitola_principal=phi)}, n, n_pe
 
@@ -268,7 +284,10 @@ def _pele(arm, res, par, linha_topo, a: float) -> None:
     g = arm.geo
     bv, hv, c = g["bv"], g["hv"], arm.cobrimento
     fp = par.bitola_pele
-    pele = vdet.armar_pele(area, fp, bv * 100, c * 100, par.bitola_estribo, c * 100 + 2.0, hv * 100 - c * 100 - 2.0)
+    y_sup = c * 100 + 2.0
+    if g.get("prof_negativa") is not None:             # balanço: abaixo da negativa do degrau que atravessa a viga
+        y_sup = max(y_sup, g["prof_negativa"] * 100.0 + 1.0)
+    pele = vdet.armar_pele(area, fp, bv * 100, c * 100, par.bitola_estribo, y_sup, hv * 100 - c * 100 - 2.0)
     profs = sorted({round(b_.prof / 100.0, 6) for b_ in pele.barras})
     linhas = [tuple((round(x, 6), round(z, 6)) for x, z in _paralela(linha_topo, prof - a)) for prof in profs]
     g["pele"] = {"linhas": linhas, "profs": profs, "n_face": pele.n_face, "area_face": area}

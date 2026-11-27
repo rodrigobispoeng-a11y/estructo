@@ -207,3 +207,27 @@ def test_obra_com_varios_clientes_cpf_cnpj_e_autores_com_crea(qtbot):
     nova = j.obra()
     assert nova.clientes == ["Antigo | 529.982.247-25", "Construtora Alfa | 11.222.333/0001-81"]
     assert nova.cliente == "Antigo" and nova.autores == ["Eng. Rodrigo | CREA 1234567/D-MT"]
+
+
+def test_so_a_obra_alterada_habilita_o_ok(qtbot):
+    """Defeito relatado pelo Eng. Rodrigo (26/11/2026): editar só cliente e autor nos Dados do edifício deixava o OK
+    cinza com «Nada alterado». Mudar a obra (campo, UF, cliente, autor) conta como alteração."""
+    projeto = Projeto(obra=Obra("Residencial A", cliente="C", autores=["Eng. Rodrigo"], cidade="Cuiabá", uf="MT"))
+    j = JanelaEdificio(_edificio(("Fundação", -1.0, 0.0, "Fundação")), projeto=projeto)
+    qtbot.addWidget(j)
+    j.uso.setCurrentIndex(0)                 # o uso é obrigatório; deixa o resto como está
+    j._originais = j._resumo(j.edificio())
+    j._atualizar()
+    assert not j.barra.botao_aplicar.isEnabled() and j.barra.motivo.text() == "Nada alterado"
+    j.clientes_obra.adicionar("teste", "52998224725")
+    assert j.barra.botao_aplicar.isEnabled() and j.barra.motivo.text() == ""
+    assert not j.edificio_alterado() and j.obra().clientes[-1].startswith("teste")
+    j.clientes_obra.tabela.setCurrentCell(1, 0)
+    j.clientes_obra.remover()
+    assert not j.barra.botao_aplicar.isEnabled()
+    qtbot.keyClicks(j.campos_obra["cidade"], "x")
+    assert j.barra.botao_aplicar.isEnabled()
+    j.campos_obra["cidade"].setText("Cuiabá")
+    j._atualizar()
+    j.uf_obra.setCurrentIndex(j.uf_obra.findData("SP"))
+    assert j.barra.botao_aplicar.isEnabled()

@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QLineEdit, QPushButton, QRadioButton, QScrollArea, QTableWidget, QTableWidgetItem, QTabWidget,
     QVBoxLayout, QWidget,
 )
-from PySide6.QtCore import QLocale, Qt
+from PySide6.QtCore import QLocale, Qt, Signal
 
 from estructo import criterios as cr
 from estructo.modelo.invalidacao import invalidar_edificio
@@ -488,6 +488,8 @@ class ListaPessoas(QWidget):
     """Tabela Nome × registro com «Adicionar …» e «Remover» (clientes com CPF/CNPJ, autores com o CREA). Grava cada linha
     como «Nome | registro» (`estructo.modelo.obra`); linha sem nome é ignorada."""
 
+    alterada = Signal()     # qualquer edição, inclusão ou remoção (a janela reavalia o OK)
+
     def __init__(self, rotulo: str, coluna: str, itens: list[str], documento: bool = False, pai=None) -> None:
         super().__init__(pai)
         self.rotulo, self.documento = rotulo, documento
@@ -515,7 +517,7 @@ class ListaPessoas(QWidget):
         caixa.addLayout(linha)
         for item in itens:
             self.adicionar(*separar(item))
-        self.tabela.itemChanged.connect(lambda _i: self._conferir())
+        self.tabela.itemChanged.connect(lambda _i: (self._conferir(), self.alterada.emit()))
         self._conferir()
 
     def adicionar(self, nome: str = "", registro: str = "") -> None:
@@ -525,11 +527,14 @@ class ListaPessoas(QWidget):
         self.tabela.setItem(k, 1, QTableWidgetItem(registro))
         if not nome:
             self.tabela.setCurrentCell(k, 0)
+        self.alterada.emit()
 
     def remover(self) -> None:
         k = self.tabela.currentRow()
         if k >= 0:
             self.tabela.removeRow(k)
+            self._conferir()
+            self.alterada.emit()
 
     def _texto(self, k: int, c: int) -> str:
         item = self.tabela.item(k, c)
@@ -878,6 +883,14 @@ class JanelaEdificio(QDialog):
         self.tabela.dadosAlterados.connect(self._atualizar)
         self.tabela_corpos.dadosAlterados.connect(self._ao_mudar_corpos)
         self.tabela_juntas.dadosAlterados.connect(self._atualizar)
+        # pedido de 26/11/2026: editar só a obra (clientes, autores, local) também habilita o OK
+        for campo in self.campos_obra.values():
+            campo.textEdited.connect(lambda *_: self._atualizar())
+        if self.uf_obra is not None:
+            self.uf_obra.currentIndexChanged.connect(lambda *_: self._atualizar())
+        for lista in (self.clientes_obra, self.autores_obra):
+            if lista is not None:
+                lista.alterada.connect(self._atualizar)
         self.tabela.selectionModel().currentRowChanged.connect(lambda *_: self._mostrar_instancias())
         self.tabela.selectionModel().currentRowChanged.connect(lambda *_: self._atualizar_remover())
         self.botao_adicionar.clicked.connect(lambda: self.adicionar_pavimento())
@@ -1600,6 +1613,10 @@ class JanelaEdificio(QDialog):
 
     # --- estado ------------------------------------------------------------------------
     def alterado(self) -> bool:
+        """Mudou o edifício ou a obra do projeto (só a obra também conta para o OK)."""
+        return self.edificio_alterado() or self.obra() is not None
+
+    def edificio_alterado(self) -> bool:
         e = self.edificio()
         return (self._resumo(e) != self._originais or self.fundacao_acrescentada
                 or self.tabela.alterado() or self.tabela_corpos.alterado() or self.tabela_juntas.alterado()

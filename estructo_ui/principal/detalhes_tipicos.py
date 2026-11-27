@@ -330,8 +330,18 @@ class DetalhesTipicosMixin:
         ids = self._ids_do_modelo()
         if e is None or not ids:
             return False
+        ponta = None
+        if len(ids) == 1:                       # D-576: o pilar inclinado escolhido leva só a ponta desta planta
+            from estructo.modelo import pilar_inclinado
+            try:
+                tipo, _pav, _k, obj = cm.localizar(e, ids[0])
+            except cm.ComandoRecusado:
+                tipo = obj = None
+            if tipo == "Pilar":
+                ponta = pilar_inclinado.ponta_na_planta(e, obj, planta.pavimento_ativo)
         try:
-            dif = cm.mover(e, ids, b[0] - a[0], b[1] - a[1])
+            dif = (cm.mover_ponta_pilar(e, ids[0], ponta, b[0] - a[0], b[1] - a[1]) if ponta
+                   else cm.mover(e, ids, b[0] - a[0], b[1] - a[1]))
         except cm.ComandoRecusado as recusa:
             self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
             return False

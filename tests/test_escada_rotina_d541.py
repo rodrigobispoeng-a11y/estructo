@@ -24,6 +24,8 @@ reforço sem patamar), que não era o da rotina; mudança pedida pelo Eng. Rodri
 Oráculo 2: a própria rotina, rodada no simulador do Eng. Rodrigo (ferramentas-teste/sim, lu.py, 23/11/2026) em 8
 casos com os parâmetros do painel dela (cm); as chamadas «q Nk ø f C/s C=» abaixo são as que ela desenhou.
 """
+import math
+
 import pytest
 
 from estructo.aplicacoes import escada_aplicacao as ea
@@ -160,3 +162,18 @@ def test_chamada_do_reforco_acima_do_ferro():
     a, b = f.pontos[f.chamada_trecho], f.pontos[f.chamada_trecho + 1]
     assert a[1] == pytest.approx(b[1])                                   # o trecho horizontal
     assert t.pontos[0][1] - a[1] == pytest.approx(5.0 * doc.escala / 1000.0)
+
+
+def test_gancho_do_reforco_termina_na_altura_da_perna_da_principal():
+    """D-554 item 7 (Eng. Rodrigo, 27/11/2026, «faça isso»): caso padrão do painel (h = 15, c = 2,5, Ø1 = Ør = 8,
+    9 espelhos de 18: ne = 1,62). Principal no topo do patamar: eixo y4 = 1,62 − (0,025 + 0,004) = 1,591, gancho de
+    hk = 0,15 − 0,05 = 0,10 → ponta em 1,491. Reforço: eixo a a + (8 + 8)/2 mm = 0,037 do topo, yr = 1,583; gancho de
+    hk − 0,008 = 0,092 → pontas em 1,491, a mesma altura (antes 1,483, a 1,3 cm da face de baixo descontado o raio).
+    A chamada da rotina não muda: 9,2 cm arredondado para cima dá os 10 de antes (C = 140)."""
+    esc, ap, par, c, fck = _caso({})
+    arm = el.armar(esc, c, par, ap, fck)
+    r, p1 = arm.peca("reforco"), arm.peca("inferior")
+    assert p1.pontos[-1][1] == pytest.approx(1.491, abs=1e-6)
+    assert [r.pontos[0][1], r.pontos[1][1]] == pytest.approx([1.491, 1.583], abs=1e-6)
+    assert math.dist(r.pontos[-1], r.pontos[-2]) == pytest.approx(0.092, abs=1e-6)
+    assert r.gancho_cm == pytest.approx(9.2) and r.comprimento_cm == 140

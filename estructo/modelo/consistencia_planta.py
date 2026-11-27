@@ -72,12 +72,16 @@ def _caixas_longe(a, b) -> bool:
 
 
 def pilares_encostados(edificio, pav) -> list[tuple[str, str]]:
+    from estructo.modelo.pilar_inclinado import apoiado_em_pilar
     secoes = list(_secoes(edificio, pav).items())
     caixas = [_caixa(s) for _i, s in secoes]
+    por_id = {p.id: p for p in edificio.pilares}
     pares = []
     for i in range(len(secoes)):
         for j in range(i + 1, len(secoes)):
             if _caixas_longe(caixas[i], caixas[j]):
+                continue
+            if apoiado_em_pilar(edificio, por_id[secoes[i][0]], por_id[secoes[j][0]], pav.id):   # D-576
                 continue
             if _distancia_poligonos(secoes[i][1], secoes[j][1]) <= TOL_CONTATO:
                 pares.append((secoes[i][0], secoes[j][0]))
@@ -210,7 +214,7 @@ def _secoes_que_chegam(edificio, pav) -> dict[str, tuple]:
             if not plantas or plantas[-1].id != de_baixo.id or lance is None:
                 continue
             try:
-                sec = contorno_do_pilar(p, lance)
+                sec = contorno_do_pilar(p, lance, topo=True)       # D-576: o inclinado chega deslocado
             except (TypeError, ValueError):
                 continue
             if _secao_valida(tuple(tuple(q) for q in sec)):

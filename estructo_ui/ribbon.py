@@ -255,6 +255,8 @@ ETAPAS: tuple[Etapa, ...] = (
         # Lajes, Fundações); "pilares nos cruzamentos de eixos" e "renumerar pilares" vêm do mesmo menu do TQS
         AbaRibbon("Pilares", (
             GrupoRibbon("Criar", (_g("modelagem.pilar", "Pilar", "pilar"),
+                                  _p("pilares.inclinado", "Pilar inclinado", "pilar",      # D-576 (27/11/2026)
+                                     palavras=("inclinado", "oblíquo", "pavimento inicial", "pavimento final")),
                                   _p("pilares.inserir_em_eixos", "Pilares nos cruzamentos de eixos", "pilares_em_eixos"))),
             GrupoRibbon("Dados", (_g("pilares.dados", "Dados do pilar", "dados_pilar", palavras=("propriedades", "seção")),
                                   _p("pilares.secoes_por_planta", "Seções por planta", "secoes_por_planta",

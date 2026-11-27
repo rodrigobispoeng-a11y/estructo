@@ -292,6 +292,13 @@ class LancePilar:
     # [aba ao longo do x local, aba ao longo do y local]; Em U: [alma ao longo do x, aba da esquerda, aba da direita]
     # (as abas ao longo do y, com o comprimento total contando a alma). b e h viram a caixa envolvente.
     abas: list[tuple[float, float]] | None = None
+    # pilar inclinado (Eng. Rodrigo, 27/11/2026; D-576): deslocamento (m) do ponto de inserção na base do lance e no
+    # topo em relação ao x; y do pilar. Derivados de `Pilar.topo_dx`/`topo_dy` por `pilar_inclinado.atualizar` (chamado
+    # por `sincronizar_lances`); 0 no pilar vertical
+    dx: float = 0.0
+    dy: float = 0.0
+    dx_topo: float = 0.0
+    dy_topo: float = 0.0
 
     def __post_init__(self) -> None:
         if self.poligono is not None:
@@ -318,6 +325,12 @@ class Pilar:
     trabalho: str = TRABALHO_PILAR[0]
     recebe_vento: bool = True
     inclinado: bool = False
+    # pilar inclinado (Eng. Rodrigo, 27/11/2026; D-576): deslocamento (m) do ponto de inserção no topo do pilar (o nível
+    # da planta acima da que ele morre) em relação ao da base (x; y, na planta em que nasce); vale com `inclinado`
+    topo_dx: float = 0.0
+    topo_dy: float = 0.0
+    # derivado (`pilar_inclinado.atualizar`): (L/H, ux, uy), o esticamento da seção transversal no corte horizontal
+    estiramento: tuple[float, float, float] | None = None
     verificar_interferencias: bool = True
     pilar_parede: str = PILAR_PAREDE[0]
     nao_linearidade: str = NAO_LINEARIDADE_PILAR[0]
@@ -1103,6 +1116,8 @@ def sincronizar_lances(edificio, pilar: Pilar) -> None:
         novos.append(lc)
         anterior = lc
     pilar.lances = novos
+    from estructo.modelo import pilar_inclinado
+    pilar_inclinado.atualizar(edificio, pilar)
 
 
 CANTOS_ABAS = ("Canto 1", "Canto 2", "Canto 3", "Canto 4")
@@ -1261,6 +1276,8 @@ def construir_pilar(dados: dict[str, Any], construir) -> Pilar:
     for campo in ("deslocamento_titulo", "deslocamento_dimensao", "deslocamento_titulo_nascimento"):
         if isinstance(bruto.get(campo), list) and len(bruto[campo]) == 2:
             bruto[campo] = tuple(bruto[campo])
+    if isinstance(bruto.get("estiramento"), list) and len(bruto["estiramento"]) == 3:     # D-576
+        bruto["estiramento"] = tuple(bruto["estiramento"])
     return construir(Pilar, bruto, "pilar")
 
 

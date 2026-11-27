@@ -26,6 +26,8 @@ def _tela_tem_opengl() -> bool:
 
 
 class Vista3DBloco(QWidget):
+    ROTULOS_CUBO: dict | None = None             # nomes das faces do cubo de navegação (None: Topo, Frente...)
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         from vtkmodules.vtkRenderingCore import vtkRenderer
@@ -57,6 +59,10 @@ class Vista3DBloco(QWidget):
         self.ren.SetBackground2(0.86, 0.88, 0.90)
         self.ren.GradientBackgroundOn()
         self.janela.AddRenderer(self.ren)
+        # cubo de navegação: o modelo único de todas as janelas 3D (Eng. Rodrigo, 26/11/2026)
+        from estructo_ui.vista3d.cubo_navegacao import CuboNavegacao
+        self.cubo_navegacao = CuboNavegacao(self.janela, self.ren, self.interator, rotulos=self.ROTULOS_CUBO,
+                                            widget=self.interator or self)
         self.cena: vb.CenaBloco | None = None
         self.camadas = {"bielas", "tirantes", "nodal", "rotulos", "setas"}
         self.transparencia = 0.82

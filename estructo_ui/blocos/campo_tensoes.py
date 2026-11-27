@@ -758,9 +758,34 @@ class JanelaBlocoFlexivel(QWidget):
         cl.addWidget(self.tab_reacoes, 1)
         cl.addWidget(QLabel("<b>Distorção entre pilares</b> (limite 1/500)"))
         cl.addWidget(self.tab_dist, 1)
+        # Q.7c: as reações da grelha (R3) e da placa (R4) sobre molas contra as do sólido, sob pedido (três malhas)
+        self.tab_modelos = QTableWidget(0, 6)
+        self.tab_modelos.setObjectName("tabelaModelos")
+        self.tab_modelos.setHorizontalHeaderLabels(["Estaca", "Sólido R5 (kN)", "Grelha R3 (kN)", "Δ R3",
+                                                    "Placa R4 (kN)", "Δ R4"])
+        self.tab_modelos.setToolTip("Δ = (R − R5) / maior R5. R3 e R4 na malha mais fina da convergência (h/2, h/4, "
+                                    "h/8). Só compara: o projeto do bloco flexível é pelo sólido.")
+        for t in (self.tab_modelos,):
+            t.verticalHeader().setVisible(False)
+            t.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+            t.setAlternatingRowColors(True)
+            t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+            t.horizontalHeader().setStretchLastSection(True)
+        self.botao_modelos = QPushButton("Comparar com grelha e placa")
+        self.botao_modelos.setObjectName("compararModelos")
+        self.nota_modelos = QLabel()
+        self.nota_modelos.setWordWrap(True)
+        aba_modelos = QWidget()
+        lm = QVBoxLayout(aba_modelos)
+        bm = QHBoxLayout()
+        bm.addWidget(self.botao_modelos)
+        bm.addWidget(self.nota_modelos, 1)
+        lm.addLayout(bm)
+        lm.addWidget(self.tab_modelos, 1)
         abas = QTabWidget()
         abas.addTab(self.secao, "Seção do corte")
         abas.addTab(self.tab_dim, "Dimensionamento")
+        abas.addTab(aba_modelos, "Grelha e placa")
         abas.addTab(self.avisos, "Avisos")
         self.abas = abas
         topo = QSplitter(Qt.Orientation.Horizontal)
@@ -776,6 +801,7 @@ class JanelaBlocoFlexivel(QWidget):
         coluna.addWidget(centro, 1)
 
         self.botao.clicked.connect(self.calcular)
+        self.botao_modelos.clicked.connect(self.comparar_modelos)
         self.combinacao.currentIndexChanged.connect(self._trocar_combinacao)
         self.grandeza_planta.currentIndexChanged.connect(self._planta)
         self.nivel_planta.currentIndexChanged.connect(self._planta)
@@ -823,6 +849,28 @@ class JanelaBlocoFlexivel(QWidget):
         self.avisos.addItems(self.resultado.avisos)
         self._limites_corte()
         self._opcoes()
+
+    def comparar_modelos(self) -> None:
+        """Q.7c: R3 e R4 da combinação mostrada contra o sólido dela (`comparacao.quadro_flexivel`)."""
+        from estructo.fundacoes.blocos import comparacao as cmp
+        if self.resultado is None:
+            self.calcular()
+        q = cmp.quadro_flexivel(self.bloco, self.carga, solido=self.resultado.solido)
+        self.quadro_modelos = q
+        t = self.tab_modelos
+        t.setRowCount(0)
+        escala = max(abs(v) for v in q.colunas["R5"]) or 1.0
+        for k, est in enumerate(q.estacas):
+            linha = [est, _fmt(q.colunas["R5"][k])]
+            for nome in ("R3", "R4"):
+                col = q.colunas.get(nome)
+                linha += (["—", "—"] if col is None else
+                          [_fmt(col[k]), f"{_fmt(100 * (col[k] - q.colunas['R5'][k]) / escala)} %"])
+            self._linha(t, linha)
+        partes = [f"{nome}: máx. {_fmt(100 * d)} % na {e}" for nome, (d, e) in q.diferencas.items()]
+        partes += [f"{nome}: {m}" for nome, m in q.motivos.items()]
+        partes += [f"{nome}: malha não convergiu (vale h/8)" for nome, c in q.convergencia.items() if not c.convergiu]
+        self.nota_modelos.setText("; ".join(partes) + ".")
 
     def _planta(self) -> None:
         if self.resultado is None:

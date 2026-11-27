@@ -295,7 +295,8 @@ def volume_concreto(res: calc.Resultado) -> float:
 
 def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros,
               qtd_estacas: int = 1, obra: str = "", escala: int = ESCALA_PADRAO,
-              com_tabelas: bool = True) -> bytes:
+              com_tabelas: bool = True, apoio: str = "BLOCO",
+              cota_topo: float = 0.0) -> bytes:
     """DXF da armação da estaca verificada em `ra` (resultado de armadura.verificar), com a
     disposição da prancha de referência: níveis, seção e estribo à esquerda; elevação com
     hachura de solo; chamadas, enrijecedor e observações à direita; ponta e anéis embaixo.
@@ -366,10 +367,11 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     # em xe - solo - 24: largura do bloco + folga para o texto da barra
     largura_esq = max(27.0 + 14, 14 + max(dt.d * fx / 2 + 3, 13))   # 14: valor do nível
     x_niv = xe - solo - 31 - largura_esq
-    f.nivel(xd + solo + 8, y0, "NÍVEL FUNDO\nDO BLOCO", x_niv, 0.0)
+    rotulo_topo = "NÍVEL FUNDO\nDO BLOCO" if apoio == "BLOCO" else f"NÍVEL FUNDO\nDA {apoio}"
+    f.nivel(xd + solo + 8, y0, rotulo_topo, x_niv, cota_topo)
     if resto > 1e-6:
-        f.nivel(xd + solo + 8, y_cb, "TÉRMINO\nARMADURA", x_niv, -dt.comp / 100)
-    f.nivel(xd + solo + 8, y_pb, "NÍVEL PONTA\nDA ESTACA", x_niv, -dt.L / 100)
+        f.nivel(xd + solo + 8, y_cb, "TÉRMINO\nARMADURA", x_niv, cota_topo - dt.comp / 100)
+    f.nivel(xd + solo + 8, y_pb, "NÍVEL PONTA\nDA ESTACA", x_niv, cota_topo - dt.L / 100)
 
     # ------------------------------------------------------------ armação na elevação
     xs = sorted({round(dt.r_bar * math.cos(2 * math.pi * i / a.n_barras - math.pi / 2), 4)
@@ -570,7 +572,7 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     notas += ["", "ESTRIBOS NORMAIS OU HELICOIDAIS", "AMARRADOS NA ARMADURA",
               "LONGITUDINAL.  PERMITIDO", "FECHAMENTO DO ESTRIBO POR", "TRASPASSE SOLDADO",
               "", f"COBRIMENTO NOMINAL {_n(a.cobrimento_cm)} cm",
-              f"ARRANQUE 40Ø = {_n(dt.arranque)} cm NO BLOCO",
+              f"ARRANQUE 40Ø = {_n(dt.arranque)} cm " + ("NO BLOCO" if apoio == "BLOCO" else f"NA {apoio}"),
                             "COTAS EM cm, SEM GANCHOS E TRASPASSES"]
     for k, s in enumerate(notas):
         if s:

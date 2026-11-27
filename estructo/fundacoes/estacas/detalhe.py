@@ -108,6 +108,16 @@ def pecas(res, ra, qtd: int = 1) -> list[tuple[int, float, int, int]]:
 def documento(e: Estaca, qtd: int = 1, nome: str | None = None, par: pm.Parametros | None = None,
               escala: int = dx.ESCALA_PADRAO, disponiveis=None):
     """`DocumentoDesenho` do detalhe da estaca, exatamente o DXF do FundaCalc (sem a tabela de aço dele)."""
+    res, ra, par = dimensionar(e, par, disponiveis)
+    nome = nome or f"Estacas Ø{e.diametro * 100:g}"
+    return documento_de_resultado(res, ra, par, qtd, nome, escala), res, ra
+
+
+def documento_de_resultado(res, ra, par: pm.Parametros, qtd: int, nome: str, escala: int = dx.ESCALA_PADRAO,
+                           apoio: str = "BLOCO", cota_topo: float = 0.0):
+    """O `DocumentoDesenho` do DXF do FundaCalc para um resultado já verificado (`res`, `ra` de `armadura.verificar`):
+    o mesmo de `documento`, para quem dimensiona a armadura por outro motor (a cortina de estacas, P.6h3, cuja armadura
+    vem da flexão do MuroCalc)."""
     import io
 
     import ezdxf
@@ -115,10 +125,9 @@ def documento(e: Estaca, qtd: int = 1, nome: str | None = None, par: pm.Parametr
     from estructo.desenho import documento as dd
     from estructo.desenho import importar_dxf_detalhe as imp
     from estructo.desenho.ferro_desenho import Ferro
-    res, ra, par = dimensionar(e, par, disponiveis)
-    dados = dx.gerar_dxf(res, ra, par, qtd, "", escala, com_tabelas=False)
+    dados = dx.gerar_dxf(res, ra, par, qtd, "", escala, com_tabelas=False, apoio=apoio,
+                         cota_topo=cota_topo)
     fonte = ezdxf.read(io.StringIO(dados.decode("utf-8") if isinstance(dados, bytes) else dados))
-    nome = nome or f"Estacas Ø{e.diametro * 100:g}"
     # por camada e por conjunto do ferro (XDATA gravado pelo gerador, pedido de 23/11/2026: o ferro como conjunto)
     por_camada: dict[tuple, list] = {}
     for ent in fonte.modelspace():
@@ -146,4 +155,4 @@ def documento(e: Estaca, qtd: int = 1, nome: str | None = None, par: pm.Parametr
              "s": a.s_cm, "cobrimento": a.cobrimento_cm, "aco": aco, "phi_anel": dx.PHI_ANEL,
              "x_altura": dx.X_ALTURA, "x_perna": dx.X_PERNA}
     doc.aplicacao = {"tipo": "estaca", "formato": "FundaCalc", "escala": escala, "dados": dados}
-    return doc, res, ra
+    return doc

@@ -128,8 +128,11 @@ def _janela(qtbot):
 
 def test_janela_nas_quatro_regioes_do_tqs(qtbot):
     j, p, b = _janela(qtbot)
-    # região 2: menu superior (Selecionar, Visualizar) e acesso rápido
-    assert j.botao_selecionar.text() == "Selecionar" and j.botao_visualizar.text() == "Visualizar"
+    # região 2: acesso rápido e grupos de botões que se marcam e desmarcam (pedido de 27/11 18h58)
+    assert {a.data() for a in j.acoes_resultado.actions()} == set(ve.GRANDEZAS)
+    assert all(a.isCheckable() for a in [*j.acoes_tipos.values(), *j.acoes_direcoes.values(),
+                                         *j.acoes_apoios.values(), j.acao_gradiente, j.acao_solido])
+    assert {"Resultado", "Elementos", "Direção das barras", "Vínculos"} <= set(j.titulos_grupos)
     assert j.combinacao.itemText(0).startswith("Envoltória ELU")
     assert {j.resultado.itemData(i) for i in range(j.resultado.count())} == set(ve.GRANDEZAS)
     assert j.piso_inicial.isEnabled() and j.piso_final.currentText() == "Cobertura"
@@ -151,6 +154,20 @@ def test_janela_nas_quatro_regioes_do_tqs(qtbot):
     assert j.titulo_dados.text().startswith("P1 • ELU1") or j.titulo_dados.text().startswith("P1 • Envoltória")
 
 
+def test_direcao_das_barras():
+    # cossenos diretores à mão: barra a 3° do eixo X ainda é X (cos 3° = 0,9986 ≥ cos 5° = 0,9962); a 30° não é
+    assert ve.direcao((0, 0, 0), (0, 0, 3)) == "Z"
+    assert ve.direcao((0, 0, 0), (-4, 0, 0)) == "X"
+    assert ve.direcao((1, 1, 0), (1, 6, 0)) == "Y"
+    assert ve.direcao((0, 0, 0), (math.cos(math.radians(3)), math.sin(math.radians(3)), 0)) == "X"
+    assert ve.direcao((0, 0, 0), (math.cos(math.radians(30)), math.sin(math.radians(30)), 0)) == "outras"
+    assert ve.direcao((0, 0, 0), (1, 0, 1)) == "outras"                 # pilar inclinado a 45°
+    s, b, r = _balanco()
+    c = vg.combinacao_do_caso("Lateral")
+    assert b.id in ve.cena(s, r, c, "My", direcoes={"Z"}).diagramas
+    assert ve.cena(s, r, c, "My", direcoes={"X", "Y"}).diagramas == {}
+
+
 def test_controles_de_exibicao(qtbot):
     j, p, b = _janela(qtbot)
     # gradiente desligado: duas cores (positivo/negativo) e sem legenda
@@ -169,8 +186,19 @@ def test_controles_de_exibicao(qtbot):
     e0 = j.escala()
     j.zoom.setValue(200)
     assert j.escala() == pytest.approx(2 * e0)
-    # deformada: só a linha (sem o cheio), com a legenda em cm
-    j.resultado.setCurrentIndex(j.resultado.findData("D"))
+    # botões de direção: desmarcar «Verticais» some com o pilar; marcar de novo traz de volta
+    j.acoes_direcoes["Z"].setChecked(False)
+    assert j.cena.diagramas == {} and j.vista.opcoes.direcoes == {"X", "Y", "outras"}
+    j.acoes_direcoes["Z"].setChecked(True)
+    assert b.id in j.cena.diagramas and j.vista.opcoes.direcoes is None
+    # vínculos por tipo: desmarcar o engaste filtra; desligar «Vínculos» desabilita os botões de tipo
+    j.acoes_apoios["engaste"].setChecked(False)
+    assert "engaste" not in j.vista.opcoes.tipos_apoio
+    j.acoes_camadas["apoios"].setChecked(False)
+    assert not j.acoes_apoios["mola"].isEnabled()
+    # deformada pelo botão: só a linha (sem o cheio), com a legenda em cm
+    next(a for a in j.acoes_resultado.actions() if a.data() == "D").trigger()
+    assert j.resultado.currentData() == "D"
     assert "cheio" not in j._atores and "linha" in j._atores
     # piso inicial e final que não pegam o lance: nada desenhado
     j.piso_final.setCurrentIndex(0)
@@ -182,3 +210,23 @@ def test_controles_de_exibicao(qtbot):
     assert j.cena.diagramas == {}
     j.mostrar_todos()
     assert b.id in j.cena.diagramas
+
+
+def test_medidas_em_botoes(qtbot):
+    j, p, b = _janela(qtbot)
+    botao = {a.data(): a for a in j.acoes_medir.actions()}
+    assert set(botao) == {"Ponto único", "Distância", "Ângulo", "Inclinação"}
+    botao["Distância"].trigger()
+    assert j.vista.modo_medicao == "Distância" and j.acao_solido.isChecked()   # mede no modelo 3D
+    # vértice a vértice ao longo da aresta do pilar: base (0, 0, 0) ao topo (0, 0, 3) → 3 m
+    j.vista.registrar_ponto_medicao((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), vertice=True)
+    m = j.vista.registrar_ponto_medicao((0.0, 0.0, 3.0), (1.0, 0.0, 0.0), vertice=True)
+    assert m.valor()["distancia"] == pytest.approx(3.0)
+    # um modo de cada vez; desmarcar conclui; Esc desmarca o botão
+    botao["Ponto único"].trigger()
+    assert j.vista.modo_medicao == "Ponto único" and not botao["Distância"].isChecked()
+    botao["Ponto único"].trigger()
+    assert j.vista.modo_medicao is None
+    botao["Ângulo"].trigger()
+    j._medicao_concluida()
+    assert j.vista.modo_medicao is None and j.acoes_medir.checkedAction() is None

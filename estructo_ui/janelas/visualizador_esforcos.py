@@ -25,23 +25,68 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import (
-    QComboBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QMenu, QSlider, QSplitter, QTableWidget, QTableWidgetItem,
-    QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QWidgetAction)
+    QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QScrollArea, QSizePolicy, QSlider, QSplitter,
+    QTableWidget, QTableWidgetItem, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
 from estructo.analitico import visualizador_esforcos as ve
 from estructo.analitico import visualizador_grelha as vg
 from estructo.analitico import vista as va
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import icone
 from estructo_ui.vista3d.analitico import VistaAnalitica3D
 
 RESULTADOS = tuple((rot, chave) for chave, (rot, *_r) in ve.GRANDEZAS.items())
 COR_POSITIVO, COR_NEGATIVO = (0.91, 0.36, 0.31), (0.31, 0.63, 0.91)
 COR_SELECAO = (1.0, 1.0, 1.0)
-VALORES = (("Máximos e mínimos", "extremos"), ("Mostrar todos", "todos"), ("Nenhum", "nenhum"))
+VALORES = (("Máx/mín", "extremos", "Valores só nos máximos e mínimos de cada barra."),
+           ("Todos", "todos", "Valores em todas as estações (sem sobrepor textos)."),
+           ("Sem valores", "nenhum", "Diagramas sem valores escritos."))
+BOTOES_RESULTADO = {"N": ("N", "Positivo = tração."), "Vy": ("Vy", "No plano local xy."), "Vz": ("Vz", "No plano local xz."),
+                    "T": ("T", "Torção em torno do eixo da barra."), "My": ("My", "Flexão no plano local xz."),
+                    "Mz": ("Mz", "Flexão no plano local xy."), "D": ("Desloc.", "Deformada e translação em cm.")}
+ICONES_DIRECAO = {"X": ("X", "direcao_x"), "Y": ("Y", "direcao_y"), "Z": ("Verticais", "pilar"),
+                  "outras": ("Inclinadas", "eixo_inclinado")}
+# tipos de vínculo do modelo analítico (`vista.Apoio.tipo`), cada um num botão
+TIPOS_VINCULO = {
+    "engaste": ("Engaste", "fixar", "Mostra ou oculta os vínculos engastados."),
+    "articulado": ("Articulado", "articular", "Mostra ou oculta os vínculos articulados."),
+    "mola": ("Molas", "vinculos_molas", "Mostra ou oculta os apoios elásticos (molas)."),
+    "apoio_z": ("Apoio em Z", "apoios_viga", "Mostra ou oculta os apoios que só travam a vertical."),
+    "outro": ("Outros", "vinculacoes", "Mostra ou oculta os demais vínculos (inclusive o apoio no muro)."),
+}
+CAMADAS_MODELO = {
+    "apoios": ("Exibir", "visibilidade", "Liga ou desliga todos os vínculos de uma vez."),
+    "nos": ("Nós", "snap_no", "Mostra os nós do modelo."),
+    "rigido": ("Trechos rígidos", "ligacao_pilar", "Mostra os trechos rígidos das barras."),
+    "eixos": ("Eixos locais", "eixos", "Mostra o triedro dos eixos locais (x, y, z) de cada barra."),
+    "cargas": ("Cargas", "cargas", "Mostra as cargas do caso."),
+    "diafragma": ("Diafragma", "plano_cobertura", "Mostra as ligações do diafragma rígido."),
+}
+MODOS_MEDIR = {
+    "Ponto único": ("Ponto", "snap_ponto", "Um clique: coordenadas X, Y, Z do ponto, em cm."),
+    "Distância": ("Distância", "distancia", "Dois cliques. Vértice a vértice: ao longo da aresta; vértice a face: "
+                  "a perpendicular à face; face a face: ao longo do eixo global da normal."),
+    "Ângulo": ("Ângulo", "cota_angular", "Três cliques: o vértice e um ponto em cada lado."),
+    "Inclinação": ("Inclinação", "inclinacao", "Dois cliques: Δz sobre a distância horizontal, em % e graus."),
+}
+ESTILO_BARRA = f"""
+QFrame#barraSelecaoEsforcos {{ background: {CORES.ribbon_corpo}; border-bottom: 1px solid {CORES.borda}; }}
+QToolButton {{ border: 1px solid transparent; border-radius: 4px; padding: 1px 4px 1px 3px; color: {CORES.texto};
+              text-align: left; }}
+QToolButton#botaoSegmento {{ padding: 1px 6px; border-color: {CORES.borda}; }}
+QToolButton:hover {{ background: {CORES.hover_botao}; border-color: {CORES.borda_forte}; }}
+QToolButton:checked {{ background: {CORES.selecao_lista}; border-color: {CORES.petroleo};
+                      color: {CORES.selecao_lista_texto}; }}
+QToolButton:checked:hover {{ border-color: {CORES.petroleo_escuro}; }}
+QLabel#tituloGrupo {{ color: {CORES.texto_secundario}; font-size: 10px; }}
+QLabel#rotuloDeslizante, QLabel#rotuloRapido {{ color: {CORES.texto_secundario}; }}
+QFrame#separadorGrupo {{ color: {CORES.borda}; }}
+QScrollArea#faixaBotoesEsforcos, QScrollArea#faixaBotoesEsforcos > QWidget > QWidget {{ background: transparent; }}
+"""
 CAMADAS_PADRAO = {"laje", "viga", "pilar", "apoios"}
 OPACIDADE_DIAGRAMA = 0.85
 
@@ -292,27 +337,19 @@ class VisualizadorEsforcos(QWidget):
         self.colorido = True
         self.modo_valores = "extremos"
         self.tipos = {"pilar", "viga", "laje"}
+        self.direcoes: set[str] | None = None
 
-        # --- região 2: barra de seleção (menu superior + acesso rápido)
+        # --- região 2: barra de seleção. Pedido de 27/11/2026 18h58: em vez dos menus Selecionar e Visualizar,
+        # botões que se marcam e desmarcam, em grupos com nome (como um ribbon), e o acesso rápido em cima.
         barra = QFrame()
         barra.setObjectName("barraSelecaoEsforcos")
-        barra.setFrameShape(QFrame.Shape.StyledPanel)
+        barra.setStyleSheet(ESTILO_BARRA)
         linhas = QVBoxLayout(barra)
-        linhas.setContentsMargins(6, 4, 6, 4)
+        linhas.setContentsMargins(8, 6, 8, 4)
         linhas.setSpacing(4)
-        menu_sup = QHBoxLayout()
-        self.botao_selecionar = self._botao_menu("Selecionar", self._menu_selecionar())
-        self.botao_visualizar = self._botao_menu("Visualizar", self._menu_visualizar())
-        menu_sup.addWidget(self.botao_selecionar)
-        menu_sup.addWidget(self.botao_visualizar)
-        menu_sup.addStretch(1)
-        self.aviso = QLabel(ve.AVISO)
-        self.aviso.setObjectName("avisoEsforcos")
-        self.aviso.setStyleSheet(f"background: {CORES.ambar}; color: #1A1A1A; padding: 2px 8px; border-radius: 3px;")
-        menu_sup.addWidget(self.aviso)
-        linhas.addLayout(menu_sup)
 
         rapido = QHBoxLayout()
+        rapido.setSpacing(6)
         self.modelo = QComboBox()
         self.modelo.setObjectName("modeloEsforcos")
         for rotulo, chave in va.modelos_do_edificio(edificio):
@@ -327,17 +364,51 @@ class VisualizadorEsforcos(QWidget):
             for c in (self.piso_inicial, self.piso_final):
                 c.addItem(pav.nome, float(pav.cota))
         self.piso_final.setCurrentIndex(self.piso_final.count() - 1)
-        self.resultado = QComboBox()
+        # o resultado é escolhido pelos botões do grupo «Resultado»; a lista fica como o estado (não aparece)
+        self.resultado = QComboBox(self)
         self.resultado.setObjectName("resultadoEsforcos")
+        self.resultado.setVisible(False)
         for rotulo, chave in RESULTADOS:
             self.resultado.addItem(rotulo, chave)
         for rotulo, w in (("Modelo", self.modelo), ("Caso ou combinação", self.combinacao),
-                          ("Piso inicial", self.piso_inicial), ("Piso final", self.piso_final),
-                          ("Resultado", self.resultado)):
-            rapido.addWidget(QLabel(rotulo))
+                          ("Piso inicial", self.piso_inicial), ("Piso final", self.piso_final)):
+            r = QLabel(rotulo)
+            r.setObjectName("rotuloRapido")
+            rapido.addWidget(r)
             rapido.addWidget(w)
         rapido.addStretch(1)
+        self.aviso = QLabel(ve.AVISO)
+        self.aviso.setObjectName("avisoEsforcos")
+        self.aviso.setStyleSheet(f"background: {CORES.ambar_fundo}; color: #5A3B00; border: 1px solid {CORES.ambar};"
+                                 " padding: 2px 8px; border-radius: 3px;")
+        rapido.addWidget(self.aviso)
         linhas.addLayout(rapido)
+
+        self._criar_acoes()
+        grupos = QHBoxLayout()
+        grupos.setSpacing(0)
+        grupos.setContentsMargins(0, 0, 0, 0)
+        self.titulos_grupos: list[str] = []
+        for i, (titulo, conteudo) in enumerate(self._grupos()):
+            self.titulos_grupos.append(titulo)
+            if i:
+                sep = QFrame()
+                sep.setObjectName("separadorGrupo")
+                sep.setFrameShape(QFrame.Shape.VLine)
+                grupos.addWidget(sep)
+            grupos.addWidget(self._grupo(titulo, conteudo))
+        grupos.addStretch(1)
+        faixa = QWidget()
+        faixa.setLayout(grupos)
+        rolagem = QScrollArea()
+        rolagem.setObjectName("faixaBotoesEsforcos")
+        rolagem.setWidget(faixa)
+        rolagem.setWidgetResizable(True)
+        rolagem.setFrameShape(QFrame.Shape.NoFrame)
+        rolagem.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        rolagem.setFixedHeight(faixa.sizeHint().height() + rolagem.horizontalScrollBar().sizeHint().height() + 2)
+        linhas.addWidget(rolagem)
 
         # --- regiões 3 e 4: árvore e dados do elemento
         self.arvore = QTreeWidget()
@@ -366,6 +437,7 @@ class VisualizadorEsforcos(QWidget):
         self.vista.opcoes.camadas = set(CAMADAS_PADRAO)
         self.vista.opcoes.nomes = set()
         self.vista.barraClicada.connect(lambda el, _b: self.escolher(el))
+        self.vista.atalho_esc_medicao.activated.connect(self._medicao_concluida)
 
         divisao = QSplitter(Qt.Orientation.Horizontal)
         divisao.addWidget(esquerda)
@@ -393,112 +465,204 @@ class VisualizadorEsforcos(QWidget):
         self.resize(1600, 900)
         self.carregar()
 
-    # --- menus da barra de seleção --------------------------------------------------------------------------------
-    @staticmethod
-    def _botao_menu(texto: str, menu: QMenu) -> QToolButton:
+    # --- botões da barra de seleção ---------------------------------------------------------------------------------
+    def _acao(self, texto: str, icone_nome: str | None, dica: str, marcavel: bool = True, marcada: bool = False,
+              nome: str = "") -> QAction:
+        a = QAction(texto, self)
+        if icone_nome:
+            a.setIcon(icone(icone_nome))
+        a.setCheckable(marcavel)
+        a.setChecked(marcada)
+        a.setToolTip(f"<b>{texto}</b><br>{dica}")
+        if nome:
+            a.setObjectName(nome)
+        return a
+
+    def _botao(self, acao: QAction, so_texto: bool = False) -> QToolButton:
+        """Botão pequeno do ribbon: ícone de 16 px com o texto ao lado (ou só o texto, nos segmentos); marcado fica
+        com o fundo da seleção e a borda petróleo."""
         b = QToolButton()
-        b.setText(texto)
-        b.setObjectName(f"menu{texto}")
-        b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-        b.setMenu(menu)
+        b.setDefaultAction(acao)
+        b.setAutoRaise(True)
+        b.setIconSize(QSize(16, 16))
+        b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly if so_texto
+                             else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        b.setObjectName("botaoSegmento" if so_texto else "botaoPequeno")
+        b.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self.botoes[acao.text()] = b
         return b
 
-    def _deslizante_no_menu(self, menu: QMenu, rotulo: str, minimo: int, maximo: int, valor: int, ao_mudar):
-        w = QWidget()
-        h = QHBoxLayout(w)
-        h.setContentsMargins(24, 2, 8, 2)
-        h.addWidget(QLabel(rotulo))
+    def _deslizante(self, rotulo: str, minimo: int, maximo: int, valor: int, ao_mudar, sufixo: str = "") -> QSlider:
         s = QSlider(Qt.Orientation.Horizontal)
         s.setRange(minimo, maximo)
         s.setValue(valor)
-        s.setMinimumWidth(140)
+        s.setFixedWidth(76)
+        s.setToolTip(rotulo)
+        r = QLabel()
+        r.setObjectName("rotuloDeslizante")
+
+        def mostrar(v):
+            r.setText(f"{rotulo} {v}{sufixo}")
+        mostrar(valor)
+        s.valueChanged.connect(mostrar)
         s.valueChanged.connect(lambda _v: ao_mudar())
-        h.addWidget(s)
-        acao = QWidgetAction(menu)
-        acao.setDefaultWidget(w)
-        menu.addAction(acao)
+        s.rotulo = r
         return s
 
-    def _menu_selecionar(self) -> QMenu:
-        m = QMenu(self)
-        m.setObjectName("menuSelecionarEsforcos")
-        sub = m.addMenu("Resultado")
+    @staticmethod
+    def _coluna_deslizantes(*deslizantes, empilhado: bool = False) -> QWidget:
+        """Deslizantes numa coluna: rótulo ao lado (ou, `empilhado`, em cima) de cada um."""
+        w = QWidget()
+        g = QVBoxLayout(w)
+        g.setContentsMargins(4, 0, 2, 0)
+        g.setSpacing(2)
+        for s in deslizantes:
+            h = QVBoxLayout() if empilhado else QHBoxLayout()
+            h.setSpacing(2 if empilhado else 4)
+            if not empilhado:
+                s.rotulo.setMinimumWidth(76)
+            h.addWidget(s.rotulo)
+            h.addWidget(s)
+            g.addLayout(h)
+        if empilhado:
+            g.addStretch(1)
+        return w
+
+    @staticmethod
+    def _grupo(titulo: str, conteudo: list, linhas: int = 3) -> QWidget:
+        """Grupo do ribbon: os botões em `linhas` linhas, preenchidas por coluna; deslizantes numa coluna própria;
+        o nome do grupo embaixo."""
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(4, 0, 4, 0)
+        v.setSpacing(0)
+        grade = QGridLayout()
+        grade.setHorizontalSpacing(2)
+        grade.setVerticalSpacing(1)
+        col = lin = 0
+        for x in conteudo:
+            if isinstance(x, QToolButton):
+                grade.addWidget(x, lin, col)
+                lin += 1
+                if lin == linhas:
+                    lin, col = 0, col + 1
+            else:
+                if lin:
+                    lin, col = 0, col + 1
+                grade.addWidget(x, 0, col, linhas, 1)
+                col += 1
+        v.addLayout(grade)
+        v.addStretch(1)                       # nomes dos grupos alinhados embaixo
+        t = QLabel(titulo)
+        t.setObjectName("tituloGrupo")
+        t.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        v.addWidget(t)
+        return w
+
+    def _criar_acoes(self) -> None:
+        self.botoes: dict[str, QToolButton] = {}
+        # Resultado: um botão por grandeza, só um marcado
         self.acoes_resultado = QActionGroup(self)
-        for rotulo, chave in RESULTADOS:
-            a = QAction(rotulo, self, checkable=True)
+        for chave, (curto, dica) in BOTOES_RESULTADO.items():
+            a = self._acao(curto, None, f"{ve.GRANDEZAS[chave][0]}. {dica}")
             a.setData(chave)
             a.triggered.connect(lambda _c=False, k=chave: self.resultado.setCurrentIndex(self.resultado.findData(k)))
             self.acoes_resultado.addAction(a)
-            sub.addAction(a)
-        sub = m.addMenu("Elementos")
+        # Elementos com diagrama
         self.acoes_tipos: dict[str, QAction] = {}
-        for chave, rotulo in (("pilar", "Pilares"), ("viga", "Vigas"), ("laje", "Lajes")):
-            a = QAction(rotulo, self, checkable=True, checked=True)
+        for chave, rotulo, ic in (("pilar", "Pilares", "filtro_pilares"), ("viga", "Vigas", "filtro_vigas"),
+                                  ("laje", "Lajes", "filtro_lajes")):
+            a = self._acao(rotulo, ic, f"Mostra ou oculta os diagramas das barras de {rotulo.lower()}.",
+                           marcada=True)
             a.toggled.connect(lambda _v: self._tipos_mudaram())
-            sub.addAction(a)
             self.acoes_tipos[chave] = a
-        m.addSeparator()
-        self.acao_gradiente = QAction("Gradiente de cores", self, checkable=True, checked=True)
-        self.acao_gradiente.setObjectName("gradienteEsforcos")
-        self.acao_gradiente.setToolTip("Diagramas na escala de cores da legenda; desligado: positivo vermelho e "
-                                       "negativo azul")
+        # Direção das barras
+        self.acoes_direcoes: dict[str, QAction] = {}
+        for chave, (rotulo, ic) in ICONES_DIRECAO.items():
+            a = self._acao(rotulo, ic, f"Mostra ou oculta as barras {ve.DIRECOES[chave].lower()} (diagramas e "
+                           f"modelo), com tolerância de {ve.TOLERANCIA_DIRECAO:g}°.", marcada=True)
+            a.toggled.connect(lambda _v: self._direcoes_mudaram())
+            self.acoes_direcoes[chave] = a
+        # Diagrama
+        self.acao_gradiente = self._acao("Gradiente", "cor", "Diagramas na escala de cores da legenda; desmarcado: "
+                                         "positivo vermelho e negativo azul.", marcada=True, nome="gradienteEsforcos")
         self.acao_gradiente.toggled.connect(self._gradiente_mudou)
-        m.addAction(self.acao_gradiente)
-        sub = m.addMenu("Texto")
         self.acoes_valores = QActionGroup(self)
-        for rotulo, chave in VALORES:
-            a = QAction(rotulo, self, checkable=True, checked=chave == "extremos")
+        for rotulo, chave, dica in VALORES:
+            a = self._acao(rotulo, None, dica, marcada=chave == "extremos")
+            a.setData(chave)
             a.triggered.connect(lambda _c=False, k=chave: self._valores_mudaram(k))
             self.acoes_valores.addAction(a)
-            sub.addAction(a)
-        self.texto = self._deslizante_no_menu(sub, "Tamanho", 8, 20, 11, self._desenhar_diagramas)
-        sub = m.addMenu("Diagramas")
-        self.zoom = self._deslizante_no_menu(sub, "Zoom dos diagramas", 10, 500, 100, self._desenhar_diagramas)
+        self.zoom = self._deslizante("Zoom", 10, 500, 100, self._desenhar_diagramas, " %")
         self.zoom.setObjectName("zoomDiagramas")
-        self.discretizacao = self._deslizante_no_menu(sub, "Discretização", 1, 20, 4, self.redesenhar)
+        self.discretizacao = self._deslizante("Divisões", 1, 20, 4, self.redesenhar)
         self.discretizacao.setObjectName("discretizacaoDiagramas")
-        return m
-
-    def _menu_visualizar(self) -> QMenu:
-        m = QMenu(self)
-        m.setObjectName("menuVisualizarEsforcos")
-        sub = m.addMenu("Modelo")
-        self.acoes_camadas: dict[str, QAction] = {}
-        for chave, rotulo in (("nos", "Nós"), ("apoios", "Vínculos"), ("cargas", "Cargas do caso"),
-                              ("rigido", "Trechos rígidos"), ("diafragma", "Diafragma")):
-            a = QAction(rotulo, self, checkable=True, checked=chave in CAMADAS_PADRAO)
+        self.zoom.setToolTip("Zoom dos diagramas: 100 % = o maior valor com uma fração fixa do tamanho do modelo.")
+        self.discretizacao.setToolTip("Discretização: número de trechos em que cada barra é dividida no diagrama.")
+        self.texto = self._deslizante("Texto", 8, 20, 11, self._desenhar_diagramas, " pt")
+        self.texto.setToolTip("Tamanho do texto dos valores, em pontos.")
+        # Vínculos (por tipo) e modelo
+        self.acoes_apoios: dict[str, QAction] = {}
+        for chave, (rotulo, ic, dica) in TIPOS_VINCULO.items():
+            a = self._acao(rotulo, ic, dica, marcada=True)
             a.toggled.connect(lambda _v: self._camadas_mudaram())
-            sub.addAction(a)
+            self.acoes_apoios[chave] = a
+        self.acoes_camadas: dict[str, QAction] = {}
+        for chave, (rotulo, ic, dica) in CAMADAS_MODELO.items():
+            a = self._acao(rotulo, ic, dica, marcada=chave in CAMADAS_PADRAO)
+            a.toggled.connect(lambda _v: self._camadas_mudaram())
             self.acoes_camadas[chave] = a
-        sub = m.addMenu("Nomes nas barras")
         self.acoes_nomes: dict[str, QAction] = {}
         for chave, rotulo in (("pilar", "Pilares"), ("viga", "Vigas"), ("laje", "Lajes")):
-            a = QAction(rotulo, self, checkable=True)
+            a = self._acao(rotulo, None, f"Escreve o nome dos {rotulo.lower()} sobre as barras.")
             a.toggled.connect(lambda _v: self._nomes_mudaram())
-            sub.addAction(a)
             self.acoes_nomes[chave] = a
-        sub = m.addMenu("3D")
-        self.acao_solido = QAction("Modelo 3D", self, checkable=True)
-        self.acao_solido.setObjectName("modelo3DEsforcos")
+        # Vista
+        self.acao_solido = self._acao("Modelo 3D", "vista3d", "Sobrepõe o modelo 3D da estrutura, transparente.",
+                                      nome="modelo3DEsforcos")
         self.acao_solido.toggled.connect(lambda _v: self._solido_mudou())
-        sub.addAction(self.acao_solido)
-        self.transparencia = self._deslizante_no_menu(sub, "Transparência", 5, 95, 85, self._solido_mudou)
-        self.acao_fundo = QAction("Fundo escuro", self, checkable=True, checked=True)
+        self.transparencia = self._deslizante("Transparência", 5, 95, 85, self._solido_mudou, " %")
+        self.acao_fundo = self._acao("Fundo escuro", "tema", "Fundo preto, como no TQS; desmarcado: fundo claro.",
+                                     marcada=True)
         self.acao_fundo.toggled.connect(lambda v: self.vista.definir_fundo_escuro(v))
-        m.addAction(self.acao_fundo)
-        sub = m.addMenu("Isolamento")
-        a = QAction("Ocultar o elemento escolhido", self)
-        a.triggered.connect(self.ocultar_selecionado)
-        sub.addAction(a)
-        a = QAction("Mostrar todos", self)
-        a.triggered.connect(self.mostrar_todos)
-        sub.addAction(a)
-        sub = m.addMenu("Utilitários")
-        a = QAction("Medir distância", self)
-        a.triggered.connect(lambda: self.vista.definir_modo_medicao(next(iter(self.vista.modos_medicao), None)))
-        sub.addAction(a)
-        return m
+        # Ferramentas
+        # Medir (pedido de 27/11/2026 19h03): os modos da Vista3D (J.21) em botões; um de cada vez, desmarcar conclui
+        self.acoes_medir = QActionGroup(self)
+        self.acoes_medir.setExclusionPolicy(QActionGroup.ExclusionPolicy.ExclusiveOptional)
+        for modo, (rotulo, ic, dica) in MODOS_MEDIR.items():
+            a = self._acao(rotulo, ic, dica + " O ponto é capturado no modelo 3D (ligado ao medir). Shift: ponto "
+                           "livre, sem ímã. Esc conclui.")
+            a.setData(modo)
+            self.acoes_medir.addAction(a)
+        self.acoes_medir.triggered.connect(lambda _a: self._medir_mudou())
+        self.acao_limpar_medidas = self._acao("Limpar", "limpar_medicoes", "Apaga as medidas da vista.",
+                                              marcavel=False)
+        self.acao_limpar_medidas.triggered.connect(lambda: self.vista.limpar_medicoes())
+        self.acao_ocultar = self._acao("Ocultar", "ocultar", "Oculta o elemento escolhido na árvore ou na vista.",
+                                       marcavel=False)
+        self.acao_ocultar.triggered.connect(self.ocultar_selecionado)
+        self.acao_mostrar = self._acao("Mostrar todos", "mostrar_tudo", "Volta a mostrar os elementos ocultos.",
+                                       marcavel=False)
+        self.acao_mostrar.triggered.connect(self.mostrar_todos)
+
+    def _grupos(self) -> list[tuple[str, list]]:
+        return [
+            ("Resultado", [self._botao(a, True) for a in self.acoes_resultado.actions()]),
+            ("Elementos", [self._botao(a) for a in self.acoes_tipos.values()]),
+            ("Direção das barras", [self._botao(a) for a in self.acoes_direcoes.values()]),
+            ("Diagrama", [self._botao(self.acao_gradiente)]
+             + [self._botao(a, True) for a in self.acoes_valores.actions()]
+             + [self._coluna_deslizantes(self.zoom, self.discretizacao, self.texto)]),
+            ("Vínculos", [self._botao(self.acoes_camadas["apoios"])]
+             + [self._botao(a) for a in self.acoes_apoios.values()]),
+            ("Modelo", [self._botao(a) for k, a in self.acoes_camadas.items() if k != "apoios"]),
+            ("Nomes", [self._botao(a, True) for a in self.acoes_nomes.values()]),
+            ("Vista", [self._botao(self.acao_solido), self._botao(self.acao_fundo),
+                       self._coluna_deslizantes(self.transparencia, empilhado=True)]),
+            ("Medir", [self._botao(a) for a in self.acoes_medir.actions()]
+             + [self._botao(self.acao_limpar_medidas)]),
+            ("Isolar", [self._botao(self.acao_ocultar), self._botao(self.acao_mostrar)]),
+        ]
 
     # --- dados ------------------------------------------------------------------------------------------------------
     def _nomes(self) -> dict[str, str]:
@@ -612,7 +776,7 @@ class VisualizadorEsforcos(QWidget):
         if ocultas:
             barras = (barras if barras is not None else {b.id for b in snap.barras}) - ocultas
         self.cena = ve.cena(snap, res, self._combinacao(), grandeza, divisoes=self.discretizacao.value(),
-                            tipos=tuple(self.tipos), barras=barras)
+                            tipos=tuple(self.tipos), barras=barras, direcoes=self.direcoes)
         for a in self.acoes_resultado.actions():
             a.setChecked(a.data() == grandeza)
         self._desenhar_diagramas()
@@ -646,7 +810,31 @@ class VisualizadorEsforcos(QWidget):
 
     # --- controles --------------------------------------------------------------------------------------------------
     def _resultado_mudou(self) -> None:
+        chave = self.resultado.currentData()
+        for a in self.acoes_resultado.actions():
+            if a.data() == chave and not a.isChecked():
+                a.setChecked(True)
         self.redesenhar()
+
+    def _direcoes_mudaram(self) -> None:
+        d = {k for k, a in self.acoes_direcoes.items() if a.isChecked()}
+        self.direcoes = None if len(d) == len(self.acoes_direcoes) else d
+        self.vista.opcoes.direcoes = self.direcoes
+        self.vista.redesenhar_analitico()
+        self.redesenhar()
+
+    def _medir_mudou(self) -> None:
+        marcada = self.acoes_medir.checkedAction()
+        modo = marcada.data() if marcada is not None else None
+        if modo is not None and not self.acao_solido.isChecked():
+            self.acao_solido.setChecked(True)       # a captura do ponto é nas faces e vértices do modelo 3D
+        self.vista.definir_modo_medicao(modo)
+
+    def _medicao_concluida(self) -> None:
+        """Esc na vista conclui a medição: desmarca o botão."""
+        for a in self.acoes_medir.actions():
+            a.setChecked(False)
+        self.vista.definir_modo_medicao(None)
 
     def _tipos_mudaram(self) -> None:
         self.tipos = {k for k, a in self.acoes_tipos.items() if a.isChecked()}
@@ -663,6 +851,12 @@ class VisualizadorEsforcos(QWidget):
     def _camadas_mudaram(self) -> None:
         base = {"laje", "viga", "pilar"}
         self.vista.opcoes.camadas = base | {k for k, a in self.acoes_camadas.items() if a.isChecked()}
+        t = {k for k, a in self.acoes_apoios.items() if a.isChecked()}
+        if "outro" in t:
+            t |= {"apoio_muro"}
+        self.vista.opcoes.tipos_apoio = None if len(t) > len(self.acoes_apoios) else t
+        for a in self.acoes_apoios.values():
+            a.setEnabled(self.acoes_camadas["apoios"].isChecked())
         self.vista.redesenhar_analitico()
 
     def _nomes_mudaram(self) -> None:

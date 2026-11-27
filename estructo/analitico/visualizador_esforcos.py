@@ -134,15 +134,36 @@ class _Avaliador(vg._Avaliador):
         return self._desl[chave]
 
 
+# filtro «barras numa direção» (pedido de 27/11/2026 18h58): X, Y global, vertical (Z) ou as outras. Uma barra é da
+# direção se o ângulo entre ela e o eixo global for de até TOLERANCIA_DIRECAO graus (hipótese do Estructo, D-695 item 6).
+DIRECOES: dict[str, str] = {"X": "Direção X", "Y": "Direção Y", "Z": "Verticais", "outras": "Inclinadas e outras"}
+TOLERANCIA_DIRECAO = 5.0
+
+
+def direcao(a, b, tolerancia: float = TOLERANCIA_DIRECAO) -> str:
+    """A direção da barra de `a` a `b` (pontos globais): "X", "Y", "Z" ou "outras" (o cosseno diretor com o eixo
+    global, em módulo, de pelo menos cos(tolerância))."""
+    d = [float(b[k]) - float(a[k]) for k in range(3)]
+    n = math.sqrt(sum(x * x for x in d))
+    if n == 0.0:
+        return "outras"
+    limite = math.cos(math.radians(tolerancia))
+    for k, nome in ((2, "Z"), (0, "X"), (1, "Y")):
+        if abs(d[k]) / n >= limite:
+            return nome
+    return "outras"
+
+
 def _unitario(v) -> tuple[float, float, float]:
     n = math.sqrt(sum(x * x for x in v))
     return (0.0, 0.0, 1.0) if n == 0.0 else tuple(x / n for x in v)
 
 
 def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int = 4,
-         tipos=("pilar", "viga", "laje"), barras: set[str] | None = None) -> Cena3D:
+         tipos=("pilar", "viga", "laje"), barras: set[str] | None = None, direcoes=None) -> Cena3D:
     """Os diagramas 3D de `grandeza` nas barras dos `tipos` pedidos (e, se dado, só nas `barras`: o filtro do
-    pavimento inicial e final e a cerca). `c`: combinação, caso (`vg.combinacao_do_caso`) ou `vg.Envoltoria`."""
+    pavimento inicial e final e a cerca) e, se dadas, só nas `direcoes` (chaves de DIRECOES). `c`: combinação, caso
+    (`vg.combinacao_do_caso`) ou `vg.Envoltoria`."""
     if grandeza not in GRANDEZAS:
         raise ValueError(f"grandeza desconhecida: {grandeza} (use {', '.join(GRANDEZAS)})")
     _rot, k, eixo, _fis = GRANDEZAS[grandeza]
@@ -156,6 +177,10 @@ def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int 
         tipo = tipo_da_barra(b, nos)
         if tipo not in tipos:
             continue
+        if direcoes is not None:
+            ni, nj = nos[b.no_i], nos[b.no_j]
+            if direcao((ni.x, ni.y, ni.z), (nj.x, nj.y, nj.z)) not in direcoes:
+                continue
         eixos = algum.eixos.get(b.id) if algum is not None else None
         if eixos is None:
             continue

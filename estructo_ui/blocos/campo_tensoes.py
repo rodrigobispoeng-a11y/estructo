@@ -116,6 +116,9 @@ class Vista3DCampo(QWidget):
         self.ren.SetBackground2(0.30, 0.33, 0.37)
         self.ren.GradientBackgroundOn()
         self.janela.AddRenderer(self.ren)
+        # cubo de navegação: o modelo único de todas as janelas 3D (Eng. Rodrigo, 26/11/2026)
+        from estructo_ui.vista3d.cubo_navegacao import CuboNavegacao
+        self.cubo_navegacao = CuboNavegacao(self.janela, self.ren, self.interator, widget=self.interator or self)
         self.campo: cp.Campo | None = None
         self.bloco: Bloco | None = None
         self.reacoes: dict = {}

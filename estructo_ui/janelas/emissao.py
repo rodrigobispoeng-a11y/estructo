@@ -78,7 +78,7 @@ class DialogoCriarFolha(QDialog):
         self.formato.setCurrentText("A1")
         self.titulo = QLineEdit()
         self.titulo.setObjectName("tituloFolha")
-        aviso = QLabel("A folha nasce vazia e “Em edição”: abra-a, use “Puxar detalhes…” e “Salvar folha” para "
+        aviso = QLabel("A folha nasce vazia e “Em edição”: abra-a, use “Puxar detalhes…” e “Sair” › “Salvar” para "
                        "deixá-la aguardando emissão (DOC-18).")
         aviso.setWordWrap(True)
         aviso.setStyleSheet(f"color:{CORES.texto_secundario};")

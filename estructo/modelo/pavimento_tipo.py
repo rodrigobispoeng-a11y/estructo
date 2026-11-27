@@ -31,7 +31,7 @@ FIXOS = {"id", "nome", "revisao", "excecoes", "apoios", "vigas_contorno", "laje_
          "nivel_topo", "nivel_base", "nivel_inicio", "nivel_fim"}
 # o pilar atravessa várias plantas: posição, giro, inserção e apoio na base não variam por ocorrência
 # (mudá-los numa ocorrência seria outro pilar; registro no PROGRESSO do H.3)
-FIXOS_PILAR = {"x", "y", "angulo", "insercao", "nasce_em", "inclinado", "forma"}
+FIXOS_PILAR = {"x", "y", "angulo", "insercao", "nasce_em", "inclinado", "forma", "topo_dx", "topo_dy", "estiramento"}
 CAMPOS_DO_LANCE = ("b", "h")
 
 

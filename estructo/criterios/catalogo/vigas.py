@@ -58,6 +58,16 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("protensao_nivel", "Protensão: nível de protensão", "Vigas: protensão", "Pela CAA",
                       0.0, 0.0, "adimensional", "tabela 13.4", _TODOS, ("dimensionamento de vigas",), tipo="escolha",
                       opcoes=("Pela CAA", "1", "2", "3")),
+    # fretagem atrás das placas de ancoragem (Eng. Rodrigo, 27/11/2026; `protensao.fretagem`, D-536)
+    *(DefinicaoCriterio(f"protensao_fretagem_{k}", f"Protensão: fretagem, {rot}", "Vigas: protensão", pad, lo, hi,
+                        "adimensional", item, _TODOS, ("dimensionamento de vigas", "detalhamento de armaduras"))
+      for k, rot, pad, lo, hi, item in (
+          ("phi", "bitola do grampo U e das transversais (mm)", 10.0, 5.0, 16.0,
+           "21.2.3; detalhe genérico das ancoragens do escritório: Ø10 (Eng. Rodrigo, 27/11/2026; D-536)"),
+          ("gama_p", "coeficiente γp sobre a força no macaco", 1.2, 1.0, 1.5,
+           "21.2.3 e tabela 11.1 (protensão desfavorável); hipótese conservadora (D-536)"),
+          ("min", "mínimo de grampos U por direção em cada placa", 2.0, 1.0, 6.0, "construtivo (D-536)"),
+      )),
     # D-522 (Eng. Rodrigo, 23/11/2026): abertura para a agulha do vibrador no arranjo da seção, só na face de cima
     DefinicaoCriterio("vigas_diametro_vibrador",
                       "Vigas: diâmetro da agulha do vibrador (abertura livre entre as barras da face de cima)",
@@ -76,7 +86,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "protensao_ponta_protensao": ("Vigas", "Armações"),
     **{f"protensao_{k}": ("Vigas",) for k in ("beta", "a_inf", "a_sup", "inflexao", "fckj", "t0", "umidade",
                                                "encunhamento", "mu", "frac_g_ato", "comp_servico", "reto_face",
-                                               "ativa", "nivel", "frac_fptk")},
+                                               "ativa", "nivel", "frac_fptk",
+                                               "fretagem_phi", "fretagem_gama_p", "fretagem_min")},
     "protensao_massa_cordoalha": ("Vigas", "Armações"),
     "vigas_diametro_vibrador": ("Vigas",),
     "vigas_vibrador_todas_as_faces": ("Vigas",),

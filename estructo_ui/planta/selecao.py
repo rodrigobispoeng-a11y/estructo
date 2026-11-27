@@ -43,8 +43,8 @@ class SelecaoGripsMixin:
     def botao_direito(self, pos, global_pos=None) -> bool:
         """Botão direito: no comando, fica para a confirmação (J.2e); sem comando, sobre um elemento fora da seleção
         seleciona só ele, e com seleção pede o menu (Propriedades, Mover, Copiar, Apagar, propriedades, Ponto fixo)."""
-        if self.comando == "escada" and self.fluxo_escada is not None:
-            self.fluxo_escada("direito", None)          # K.10h: troca para a planta onde a escada morre
+        if self.comando in ("escada", "pilar_inclinado") and self.fluxo_escada is not None:
+            self.fluxo_escada("direito", None)          # K.10h e D-576: troca para a planta de chegada
             return True
         if self.comando in COMANDOS_QUE_CONCLUEM:
             self.concluir_e_selecionar()                # PLA-39: conclui; desde 11/11/2026 volta ao Selecionar

@@ -34,6 +34,7 @@ from estructo.geometria import poligonos as pg
 from estructo.geometria import secoes as sec
 from estructo.geometria.solidos import contorno_do_pilar
 from estructo.modelo import pavimento_tipo as pt
+from estructo.modelo import pilar_inclinado as pi
 from estructo.modelo.elementos import plantas_do_pilar, secao_em, secoes_ao_longo
 
 GERADOR = "estructo.portico 1 (K.2)"
@@ -234,6 +235,9 @@ class _Gerador:
                 self.erro("K2-SECAO", f"{pilar.nome}: seção {pilar.forma} sem contorno no lance; desenhe o pilar como "
                           "poligonal (MODELO-ANALITICO 11)", pilar.id)
                 continue
+            if pi.eh_inclinado(pilar) and pilar.forma not in ("Retangular", "Circular"):
+                self.erro("K2-INCLINADO", f"{pilar.nome}: pilar inclinado só retangular ou circular (D-576)", pilar.id)
+                continue
             plantas = plantas_do_pilar(self.ed, pilar)
             if not plantas:
                 self.aviso("K2-SEM-ORIGEM", f"{pilar.nome}: nasce/morre inválidos, fora do pórtico", pilar.id)
@@ -250,6 +254,11 @@ class _Gerador:
                 poligono = contorno_do_pilar(p, lance)
                 cx, cy = pg.centroide(poligono)
                 z0, z1 = inst.cota, inst.cota + inst.altura
+
+                def em(z, p=p, lance=lance, cx=cx, cy=cy):
+                    """D-576: o centroide do corte no nível z (pilar inclinado; o vertical fica em cx; cy)."""
+                    ddx, ddy = pi.deslocamento_em(self.ed, p, z)
+                    return cx + ddx - lance.dx, cy + ddy - lance.dy
                 primeiro, ultimo = k == 0, k == len(niveis) - 1
                 # hipótese da especificação (3), D-51: a altura da fundação, quando preenchida, substitui o rebaixo
                 ajuste_base = (p.altura_fundacao or p.rebaixo_base) if primeiro else 0.0
@@ -262,7 +271,7 @@ class _Gerador:
                 if ultimo:
                     z1 -= p.desnivel_topo
                 origem_no = ct.OrigemAnalitica(pilar.id, pilar.revisao, "no", None, inst.indice, 1, "pilar")
-                no_nivel = self.no(cx, cy, z0, pav.id, inst.indice, origem_no)
+                no_nivel = self.no(*em(z0), z0, pav.id, inst.indice, origem_no)
                 if lance.poligono or (lance.abas and pilar.forma in ("Em L", "Em U", "Em T")):
                     secao = self.secao_poligonal(poligono, p.angulo)        # K.2e3: o L e o U pelo contorno
                 elif pilar.forma == "Circular":
@@ -309,7 +318,7 @@ class _Gerador:
                                    modificadores=mods, trabalho=p.trabalho)
                 if primeiro:
                     if ajuste_base > pg.TOL:
-                        base = self.no(cx, cy, z0 - ajuste_base, pav.id, inst.indice, origem_no)
+                        base = self.no(*em(z0 - ajuste_base), z0 - ajuste_base, pav.id, inst.indice, origem_no)
                         barra_pilar(base, no_nivel, 0.0, ajuste_base)
                     else:
                         base = no_nivel
@@ -318,7 +327,7 @@ class _Gerador:
                 elif anterior_topo is not None and anterior_topo != no_nivel:
                     self.elo(anterior_topo, no_nivel, [(pilar.id, pilar.revisao, inst.indice)], "mudanca_secao")
                 self.pilares_no_nivel[(pav.id, inst.indice)].append((pilar, no_nivel, poligono))
-                topo = self.no(cx, cy, z1, pav.id, inst.indice, origem_no)
+                topo = self.no(*em(z1), z1, pav.id, inst.indice, origem_no)
                 # K.9a2: nível auxiliar dentro do lance (patamar a meia altura) parte o lance com nó próprio, ao qual as
                 # vigas daquele nível ligam; sem nível auxiliar, o lance continua uma barra só
                 de, s_de = no_nivel, ajuste_base
@@ -327,7 +336,7 @@ class _Gerador:
                     if abs(z_e - z0) <= pg.TOL:
                         self._nos_pilar_escada[(pilar.id, ct.arred(z_e))] = no_nivel
                     elif abs(z_e - z1) <= pg.TOL:
-                        self._nos_pilar_escada[(pilar.id, ct.arred(z_e))] = self.no(cx, cy, z1, pav.id, inst.indice,
+                        self._nos_pilar_escada[(pilar.id, ct.arred(z_e))] = self.no(*em(z1), z1, pav.id, inst.indice,
                                                                                   origem_no)
                 cortes = sorted([(z_aux, (pav_aux, k_aux, n_aux, vigas_aux))
                                  for z_aux, pav_aux, k_aux, n_aux, vigas_aux in auxiliares] +
@@ -335,7 +344,7 @@ class _Gerador:
                                  if z0 + pg.TOL < z_e < z1 - pg.TOL], key=lambda c: c[0])
                 for z_aux, aux in cortes:
                     if aux is None:
-                        meio = self.no(cx, cy, z_aux, pav.id, inst.indice, origem_no)
+                        meio = self.no(*em(z_aux), z_aux, pav.id, inst.indice, origem_no)
                         s_meio = z_aux - (z0 - ajuste_base)
                         if meio != de:
                             barra_pilar(de, meio, s_de, s_meio)
@@ -346,7 +355,7 @@ class _Gerador:
                     # só o pilar em que alguma viga do nível chega (como o TQS: nó próprio só onde a viga apoia)
                     if z0 + pg.TOL < z_aux < z1 - pg.TOL and any(
                             self.estacoes_nos_pilares(eixo, r, [(pilar, "", poligono)]) for r, eixo in vigas_aux):
-                        meio = self.no(cx, cy, z_aux, pav.id, inst.indice, origem_no)
+                        meio = self.no(*em(z_aux), z_aux, pav.id, inst.indice, origem_no)
                         s_meio = z_aux - (z0 - ajuste_base)
                         if meio != de:
                             barra_pilar(de, meio, s_de, s_meio)
@@ -359,7 +368,8 @@ class _Gerador:
                     seguinte = ordem[(pav.id, inst.indice)] + 1
                     if seguinte < len(self.instancias):
                         acima = self.instancias[seguinte]
-                        self.pilares_no_nivel[(acima.pavimento_id, acima.indice)].append((pilar, topo, poligono))
+                        no_topo = contorno_do_pilar(p, lance, topo=True) if pi.eh_inclinado(p) else poligono
+                        self.pilares_no_nivel[(acima.pavimento_id, acima.indice)].append((pilar, topo, no_topo))
             if pilar.trabalho not in ("Compressão", "Tração e compressão"):
                 self.aviso("K2-TRABALHO", f"{pilar.nome}: \"{pilar.trabalho}\" entra como barra comum no solver "
                            "linear (não linearidade no G09)", pilar.id)

@@ -323,6 +323,22 @@ class EnchimentosMixin:
             if forma is not None:
                 caminho.addPolygon(QPolygonF([QPointF(*q) for q in forma.pontos]))
                 caminho.closeSubpath()
+        elif self.comando == "pilar_inclinado" and self.ponto_cursor is not None:
+            # D-576 (Eng. Rodrigo, 27/11/2026): a seção no cursor; depois do 1º clique, a ponta de cima presa ao mouse,
+            # com a linha do eixo desde a base
+            b_, h_, forma_ = getattr(self, "secao_inclinado", None) or (0.20, 0.40, "Retangular")
+            pontos_sec = [tuple(self.ponto_cursor)] + ([tuple(self.pontos_viga[0])] if self.pontos_viga else [])
+            for c in pontos_sec:
+                if forma_ == "Circular":
+                    from estructo.geometria.solidos import circulo_pilar
+                    cantos = circulo_pilar(c[0], c[1], b_, 0.0)
+                else:
+                    cantos = retangulo_pilar(c[0], c[1], b_, h_, 0.0, "Centro")
+                caminho.addPolygon(QPolygonF([QPointF(*q) for q in cantos]))
+                caminho.closeSubpath()
+            if self.pontos_viga:
+                caminho.moveTo(*self.pontos_viga[0])
+                caminho.lineTo(*self.ponto_cursor)
         elif self.comando == "escada" and self.pontos_viga and self.ponto_cursor is not None:
             a, b = self.pontos_viga[0], self.ponto_cursor   # K.9b3: o lance com a largura da barra, e a linha de subida
             comp = math.dist(a, b)
@@ -470,7 +486,7 @@ class EnchimentosMixin:
         self.previa.setPen(caneta)
         cor = QColor(self.cores["marcador"])
         cor.setAlpha(60)
-        self.previa.setBrush(QBrush(cor) if self.comando == "pilar" else Qt.BrushStyle.NoBrush)
+        self.previa.setBrush(QBrush(cor) if self.comando in ("pilar", "pilar_inclinado") else Qt.BrushStyle.NoBrush)
         self.previa.setVisible(not caminho.isEmpty())
         # pedido de 10/11/2026 01h08: a viga em lançamento mostra a faixa (largura b) transparente, na posição da
         # referência (eixo ou face) em relação aos pontos clicados

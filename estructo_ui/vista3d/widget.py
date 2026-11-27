@@ -334,11 +334,12 @@ class Vista3D(QWidget):
         self.cena.definir_estilo(Vista3D.estilo_projeto)
         self.definir_fundo_escuro(fundo_escuro)
         self.cubo = None
-        # cubo de vistas no canto superior direito (Eng. Rodrigo, 23/11/2026; ViewCube do AutoCAD), no lugar do
-        # marcador de eixos: o mesmo em todas as vistas 3D (edifício, ferros em 3D...), também nas capturas
-        from estructo_ui.vista3d.cubo_vistas import CuboVistas
-        self.cubo_vistas = CuboVistas(janela, self.renderer.ren)
-        self._no_cubo = False
+        # cubo de navegação no canto superior direito: o modelo único de todas as janelas 3D (Eng. Rodrigo,
+        # 26/11/2026), também nas capturas; o clique nele não chega à órbita (observadores de prioridade alta)
+        from estructo_ui.vista3d.cubo_navegacao import CuboNavegacao
+        self.cubo_vistas = CuboNavegacao(janela, self.renderer.ren, self.interator, orientar=self.orientar,
+                                         projecao=self.ortogonal.setChecked, enquadrar=self._enquadrar_pelo_cubo,
+                                         depois=self._depois_do_cubo, widget=self.interator or self)
         self._montar_barra_flutuante()
         if self.interator is not None:
             self._configurar_interacao()
@@ -627,22 +628,12 @@ class Vista3D(QWidget):
         estilo.AddObserver("RightButtonReleaseEvent", lambda _o, _e: (estilo.EndPan(), self._camera_mudou()))
         def esquerdo_aperta(_obj, _evento):
             self._apertou_em = interator.GetEventPosition()
-            self._no_cubo = self.cubo_vistas.contem(*self._apertou_em)
-            if self._no_cubo:                       # clique no cubo de vistas: nada de órbita
-                return
             if interator.GetControlKey() or interator.GetShiftKey():
                 estilo.StartRotate()                # Ctrl (somar à seleção) e Shift: órbita, nunca o giro que rola
             else:
                 estilo.OnLeftButtonDown()
 
         def esquerdo_solta(_obj, _evento):
-            if self._no_cubo:
-                self._no_cubo = False
-                d = self.cubo_vistas.direcao(*interator.GetEventPosition())
-                if d is not None:
-                    self.orientar(d)
-                self._apertou_em = None
-                return
             if estilo.GetState() == 1 and (interator.GetControlKey() or interator.GetShiftKey()):
                 estilo.EndRotate()
             else:
@@ -1506,6 +1497,15 @@ class Vista3D(QWidget):
         self._rotular_projecao()
         self.desenhar()
         self._camera_mudou()
+
+    def _enquadrar_pelo_cubo(self) -> None:
+        self.cena.camera = self.renderer.camera()
+        self.cena.enquadrar()
+
+    def _depois_do_cubo(self) -> None:
+        """Giro pelas setas do cubo (mexe direto na câmera VTK): a cena guarda a câmera nova e redesenha."""
+        self._camera_mudou()
+        self.desenhar()
 
     def _rotular_projecao(self) -> None:
         self.ortogonal.setText("Ortogonal" if self.ortogonal.isChecked() else "Perspectiva")

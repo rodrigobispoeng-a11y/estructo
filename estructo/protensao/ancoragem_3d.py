@@ -68,11 +68,23 @@ def _revolucao(perfil, ang0: float, ang1: float):
             a0, a1, b0, b1 = ia * m + i, ia * m + j, ib * m + i, ib * m + j
             t += [(a0, b0, b1), (a0, b1, a1)]
     if not cheio:                                     # metade de cunha: tampas planas nas pontas do arco
+        # as tampas usam os MESMOS vértices do perfil nas pontas do arco (malha fechada, aresta com dois triângulos):
+        # com vértices repetidos o corte da vista 3D não fecha o anel da seção e a triangulação falhava na
+        # «Elevação» da viga protendida (27/11/2026); normal da tampa para fora do arco
         pts, tris = triangular(prof)
-        for f in (ang0, ang1):
-            base = len(v)
-            v += [(r * math.sin(f), r * math.cos(f), u) for r, u in pts]
-            t += [(base + a, base + b, base + c) for a, b, c in tris]
+        for k, f in ((0, ang0), (na - 1, ang1)):
+            if len(pts) == m and all(math.isclose(a[0], b[0]) and math.isclose(a[1], b[1]) for a, b in zip(pts, prof)):
+                base = k * m
+            else:                                     # a triangulação acrescentou pontos: tampa com vértices próprios
+                base = len(v)
+                v += [(r * math.sin(f), r * math.cos(f), u) for r, u in pts]
+            tampa = [(base + a, base + b, base + c) for a, b, c in tris]
+            p0, p1, p2 = (np.asarray(v[i]) for i in tampa[0])
+            tangente = np.array((math.cos(f), -math.sin(f), 0.0))
+            fora = 1.0 if k else -1.0
+            if float(np.dot(np.cross(p1 - p0, p2 - p0), tangente)) * fora < 0:
+                tampa = [(a, c, b) for a, b, c in tampa]
+            t += tampa
     return v, t
 
 
@@ -100,7 +112,9 @@ def perfil_da_cunha() -> list[tuple[float, float]]:
             (r(c0 + s1) - prof, c0 + s1 - 0.02), (r(c0 + s1), c0 + s1)]
     n = 8
     fora += [(r(u), u) for u in (c0 + s1 + (c1 - CHANFRO_CUNHA - c0 - s1) * k / n for k in range(1, n + 1))]
-    fora.append((r(c1) - CHANFRO_CUNHA, c1))
+    # ponta fina: o chanfro não passa da metade da parede (r(c1) − furo ≈ 0,07 cm); com o chanfro cheio a ponta
+    # ficava dentro do furo e o perfil se cruzava (malha que o corte da vista 3D não triangula, 27/11/2026)
+    fora.append((r(c1) - min(CHANFRO_CUNHA, (r(c1) - FURO_CUNHA) / 2), c1))
     dentro = []
     u = c1
     while u - DENTE_PASSO > c0 + 1e-9:               # dentes em serra: a face reta voltada para a ponta fina

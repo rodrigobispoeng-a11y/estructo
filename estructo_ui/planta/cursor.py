@@ -129,7 +129,7 @@ class CursorSnapsMixin:
 
     def pontos_em_andamento(self) -> list[tuple[float, float]]:
         """Vértices já clicados da poligonal em andamento (viga, bordo, abertura, contorno de laje, linha, polilinha)."""
-        if self.comando in ("viga", "muro", "cortina", "bordo", "abertura", "laje", "escada"):
+        if self.comando in ("viga", "muro", "cortina", "bordo", "abertura", "laje", "escada", "pilar_inclinado"):
             return [tuple(p) for p in self.pontos_viga]
         if self.comando in ("linha", "polilinha", "hachura"):      # 22/11/2026: a hachura também (snap e C)
             return list(self.cliques_forma)
@@ -707,8 +707,8 @@ class CursorSnapsMixin:
                 self.elementoLancado.emit({"bordo": "Bordo", "abertura": "Abertura"}[self.comando], pontos)
                 self.ativar_selecionar()                # 11/11/2026: concluído, volta ao Selecionar
                 return
-        elif self.comando == "escada" and self.fluxo_escada is not None:
-            self.fluxo_escada("clique", ponto)          # K.10h: a janela principal conduz (apoio, troca de planta)
+        elif self.comando in ("escada", "pilar_inclinado") and self.fluxo_escada is not None:
+            self.fluxo_escada("clique", ponto)          # K.10h e D-576: a janela principal conduz (troca de planta)
             return
         elif self.comando == "escada":                  # K.9b3: pé e topo da linha de subida; o segundo clique lança
             if not self.pontos_viga:

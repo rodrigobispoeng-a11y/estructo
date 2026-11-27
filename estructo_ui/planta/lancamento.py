@@ -36,7 +36,7 @@ class LancamentoDesenhosMixin:
                 botao.setChecked(False)
                 botao.blockSignals(False)
         self.comando = {"Pilar": "pilar", "Viga": "viga", "Muro": "muro", "Cortina": "cortina", "Sondagem": "sondagem", "Laje": "laje", "Bordo": "bordo", "Abertura": "abertura",
-                        "Escada": "escada"}[tipo]
+                        "Escada": "escada", "PilarInclinado": "pilar_inclinado"}[tipo]
         self.lancamento = {"tipo": tipo}
         self.pontos_viga = []
         com_forma = self.comando in self.formas_por_comando

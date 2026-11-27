@@ -15,6 +15,7 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ))
 
+from estructo.fundacoes.blocos import comparacao as cp  # noqa: E402
 from estructo.fundacoes.blocos import flexivel as fl  # noqa: E402
 from estructo.fundacoes.blocos import solido as so  # noqa: E402
 from estructo.fundacoes.blocos.contrato import (Bloco, Carregamento, Esforcos, Estaca, PilarNoBloco,  # noqa: E402
@@ -111,6 +112,26 @@ def casos():
     out.append(("VF-08", "5 estacas 2-1-2 fora de grade, pilar 30 × 30 com momento", b,
                 Carregamento("ELU", {"P1": Esforcos(N=2500.0, Mx=250.0)}), {"passo": 0.10},
                 [("y", 0.15, None), ("y", 0.40, None), ("x", 0.15, None)], None))
+    # VF-09 (Q.7c): 3 pilares em linha sobre 8 estacas 4 × 2, bloco baixo (flexível), cargas desiguais
+    est = tuple(Estaca(f"E{i}", x, y, 0.40, rigidez_axial=3e5)
+                for i, (x, y) in enumerate([(x, y) for y in (-0.6, 0.6) for x in (-2.4, -0.8, 0.8, 2.4)], 1))
+    b = Bloco("VF-09", _ret(-2.75, -0.95, 2.75, 0.95), 0.70, est,
+              (PilarNoBloco("P1", -1.6, 0.0, retangulo(0.40, 0.25)), PilarNoBloco("P2", 0.0, 0.0, retangulo(0.40, 0.25)),
+               PilarNoBloco("P3", 1.6, 0.0, retangulo(0.40, 0.25))), fck=30.0)
+    out.append(("VF-09", "3 pilares em linha, 8 estacas 4 × 2, bloco de 0,70 m (flexível), cargas desiguais e momento",
+                b, Carregamento("ELU", {"P1": Esforcos(N=900.0), "P2": Esforcos(N=1600.0, My=120.0),
+                                        "P3": Esforcos(N=600.0, Mx=40.0)}),
+                {"passo": 0.10}, [("x", -0.8, None), ("x", 0.0, None), ("x", 0.8, None), ("x", 1.25, None)], None))
+    # VF-10 (Q.7c): 4 pilares em retângulo sobre 12 estacas 4 × 3, vento (V e M) num sentido
+    est = tuple(Estaca(f"E{i}", x, y, 0.50, rigidez_axial=4e5)
+                for i, (x, y) in enumerate([(x, y) for y in (-1.5, 0.0, 1.5) for x in (-2.25, -0.75, 0.75, 2.25)], 1))
+    b = Bloco("VF-10", _ret(-2.7, -1.95, 2.7, 1.95), 1.00, est,
+              tuple(PilarNoBloco(f"P{i}", x, y, retangulo(0.30, 0.60)) for i, (x, y) in
+                    enumerate([(-1.5, -0.75), (1.5, -0.75), (1.5, 0.75), (-1.5, 0.75)], 1)), fck=35.0)
+    out.append(("VF-10", "4 pilares 30 × 60 em retângulo, 12 estacas 4 × 3, vento em x (Vx e My em todos)", b,
+                Carregamento("ELU", {f"P{i}": Esforcos(N=n, Vx=40.0, My=90.0) for i, n in
+                                     enumerate((1400.0, 1800.0, 1700.0, 1300.0), 1)}),
+                {"passo": None}, [("x", 0.0, None), ("y", 0.0, None), ("x", -0.75, None), ("y", -0.75, None)], None))
     return out
 
 
@@ -173,7 +194,21 @@ def main():
             res["diferenca_max_pct"] = round(max(abs(r.reacoes[k][2] / v - 1) * 100 for k, v in ref["reacoes"].items()), 2)
         for k, v in r.reacoes.items():
             linhas.append([cid, "reacao", k, "R_kN", round(v[2], 2)])
-        if cid in ("VF-04", "VF-07", "VF-08"):
+        # Q.7c: grelha (R3) e placa (R4) sobre molas, com a convergência de malha do Q.3f, contra o sólido
+        if all(e.rigidez_axial for e in b.estacas):
+            q = cp.quadro_flexivel(b, c, solido=r)
+            res["outros_modelos"] = {
+                nome: (None if q.colunas.get(nome) is None else
+                       {"reacoes_kN": {i: round(v, 2) for i, v in zip(q.estacas, q.colunas[nome])},
+                        "diferenca_max_pct_do_maior_R5": round(100 * q.diferencas[nome][0], 2),
+                        "estaca": q.diferencas[nome][1], "convergiu": q.convergencia[nome].convergiu})
+                for nome in ("R3", "R4")}
+            res["outros_modelos_motivos"] = q.motivos
+            for nome in ("R3", "R4"):
+                if q.colunas.get(nome) is not None:
+                    for i, v in zip(q.estacas, q.colunas[nome]):
+                        linhas.append([cid, f"reacao {nome}", i, "R_kN", round(v, 2)])
+        if cid in ("VF-04", "VF-07", "VF-08", "VF-09", "VF-10"):
             d = fl.calcular(b, c, passo=op.get("passo"), modulo=modulo)
             res["dimensionamento"] = {
                 "d_m": d.d,

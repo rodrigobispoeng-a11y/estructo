@@ -298,7 +298,15 @@ class TelaInicialMixin:
             if isinstance(aba, AbaFolha) and aba.folha_id == folha_id:
                 self.abas_centrais.setCurrentIndex(i)
                 return aba
-        aba = AbaFolha(self.projeto, edificio, folha_id, self._executar_dominio,
+        registro: list = []          # 26/11/2026: o que esta aba fez (pilha, índice depois), para «Descartar»
+
+        def executar(diferenca, registro=registro):
+            ok = self._executar_dominio(diferenca)
+            if ok:
+                pilha = self.pilha_desfazer
+                registro.append((pilha, pilha.index()))
+            return ok
+        aba = AbaFolha(self.projeto, edificio, folha_id, executar,
                        atualizar=lambda fid, data, e=edificio: self.atualizar_detalhamento_da_folha(e, fid, data),
                        salvar=lambda fid, e=edificio: self.salvar_folha(e, fid),
                        criar_folhas=lambda folhas, e=edificio: self.criar_folhas_de_continuacao(e, folhas),
@@ -306,6 +314,7 @@ class TelaInicialMixin:
                        escolher_detalhe=self.escolher_detalhe_tipico,
                        alterar_criterios=self.alterar_criterios_pranchas,
                        caminho_espacamentos=self.caminho_espacamentos_folha())
+        aba.registro = registro
         aba.vista.abrirDocumento.connect(lambda doc_id, e=edificio: self.abrir_documento_do_projeto(e, doc_id))
         aba.vista.selecaoMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
         aba.vista.folhaMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
@@ -336,13 +345,33 @@ class TelaInicialMixin:
         return janela.escolhidos
 
     def sair_e_salvar_folha(self, aba) -> bool:
-        """Pedido de 25/11/2026: «Sair e salvar» na folha grava o projeto (pede o arquivo se for o primeiro) e fecha a
-        aba. Cancelado o arquivo ou com erro, a folha continua aberta."""
+        """«Sair» da folha (pedido de 26/11/2026 22h56 Cuiabá, que juntou «Salvar folha» e «Sair e salvar»): fecha a
+        aba; com alterações pergunta antes (`_pode_fechar_folha`). Cancelado, a folha continua aberta."""
+        indice = self.abas_centrais.indexOf(aba)
+        if indice <= 0 or not self._pode_fechar_folha(aba):
+            return False
+        self._remover_aba(indice)
+        return True
+
+    def _pode_fechar_folha(self, aba) -> bool:
+        """Sem nada a salvar, fecha. Salvar: sem conflitos, a folha em edição com desenhos passa a aguardar emissão e
+        o projeto é gravado (pede o arquivo se for o primeiro; cancelado, não fecha). Descartar: desfaz o que a aba
+        fez e fecha. Cancelar: fica."""
+        from estructo.modelo.emissao import EM_EDICAO
+        if not aba.precisa_salvar():
+            return True
+        resposta = aba.perguntar_sair()
+        if resposta == "descartar":
+            aba.descartar_alteracoes()
+            return True
+        if resposta != "salvar" or not aba._sem_conflitos("salvar"):
+            return False
+        folha = aba.vista.folha
+        if folha is not None and folha.status == EM_EDICAO and aba.vista.vistas():
+            self.salvar_folha(aba.vista.edificio, folha.id)
         if not self.salvar_projeto():
             return False
-        indice = self.abas_centrais.indexOf(aba)
-        if indice > 0:
-            self.fechar_editor(indice)
+        aba.registro = []
         return True
 
     def propriedades_da_folha(self, aba) -> None:
@@ -1185,10 +1214,18 @@ class TelaInicialMixin:
                 aba.vista.redesenhar()
 
     def fechar_editor(self, indice: int) -> None:
+        from estructo_ui.folha.vista_folha import AbaFolha
         if indice > 0:
             editor = self.abas_centrais.widget(indice)
             if isinstance(editor, EditorEmConstrucao) and not self._pode_sair_do_modelador():
                 return
+            if isinstance(editor, AbaFolha) and not self._pode_fechar_folha(editor):   # o X da aba = «Sair»
+                return
+            self._remover_aba(indice)
+
+    def _remover_aba(self, indice: int) -> None:
+        if indice > 0:
+            editor = self.abas_centrais.widget(indice)
             self.abas_centrais.removeTab(indice)
             if isinstance(editor, EditorEmConstrucao):
                 editor.fechar_vistas3d()

@@ -634,16 +634,21 @@ class AbaFolha(QWidget):
         self.exportar_dxf.setObjectName("exportarFolhaDxf")
         self.exportar_pdf = QPushButton("Exportar PDF")
         self.exportar_pdf.setObjectName("exportarFolhaPdf")
+        # 26/11/2026 22h56 Cuiabá: «Salvar folha» e «Sair e salvar» pareciam repetidos; ficou só o «Sair», que pergunta
+        # se salva (grava o projeto e deixa a folha aguardando emissão) ou descarta as alterações. O botão continua
+        # existindo (escondido) para quem chama `salvar_folha` sem a janela principal
         self.botao_salvar = QPushButton("Salvar folha")
         self.botao_salvar.setObjectName("salvarFolha")
         self.botao_salvar.setToolTip("A folha montada fica «aguardando emissão» (DOC-18)")
+        self.botao_salvar.setVisible(sair_e_salvar is None)
         linha.addWidget(self.botao_salvar)
         linha.addWidget(self.exportar_dxf)
         linha.addWidget(self.exportar_pdf)
         linha.addSpacing(16)
-        self.botao_sair = QPushButton("Sair e salvar")
+        self.botao_sair = QPushButton("Sair")
         self.botao_sair.setObjectName("sairSalvarFolha")
-        self.botao_sair.setToolTip("Grava o projeto e fecha a folha")
+        self.botao_sair.setToolTip("Fecha a folha; com alterações, pergunta se salva (grava o projeto e deixa a folha "
+                                   "aguardando emissão) ou descarta")
         self.botao_sair.setVisible(sair_e_salvar is not None)
         linha.addWidget(self.botao_sair)
         barra.travar_larguras()
@@ -1012,10 +1017,47 @@ class AbaFolha(QWidget):
         return ok
 
     def sair_e_salvar(self) -> bool:
-        """Pedido de 25/11/2026: grava o projeto e fecha a aba da folha (cancelado o arquivo, a folha fica aberta)."""
-        if not self._sem_conflitos("sair e salvar"):
-            return False
+        """«Sair» (pedido de 26/11/2026 22h56 Cuiabá, antes «Sair e salvar»): a janela principal fecha a aba e, com
+        alterações, pergunta antes (`perguntar_sair`) se salva ou descarta."""
         return bool(self._sair_e_salvar(self)) if self._sair_e_salvar is not None else False
+
+    def precisa_salvar(self) -> bool:
+        """Há o que salvar ao sair: alteração feita nesta aba (ainda não desfeita) ou a folha em edição já com
+        desenhos (salvar a deixa aguardando emissão)."""
+        from estructo.modelo.emissao import EM_EDICAO
+        folha = self.vista.folha
+        pendente = folha is not None and folha.status == EM_EDICAO and bool(self.vista.vistas())
+        return self.alteracoes_feitas() > 0 or pendente
+
+    def alteracoes_feitas(self) -> int:
+        """Quantas ações desta aba ainda estão no desfazer (`registro`: pilha e índice depois de cada uma)."""
+        return sum(1 for pilha, depois in getattr(self, "registro", []) if pilha.index() >= depois)
+
+    def perguntar_sair(self) -> str:
+        """«salvar», «descartar» ou «cancelar». Os testes trocam esta função."""
+        from PySide6.QtWidgets import QMessageBox
+        folha = self.vista.folha
+        caixa = QMessageBox(QMessageBox.Icon.Question, "Sair da folha",
+                            f"Salvar a folha {folha.titulo if folha else ''} antes de sair?", parent=self)
+        caixa.setInformativeText("Salvar grava o projeto e deixa a folha aguardando emissão. Descartar desfaz as "
+                                 "alterações feitas nesta folha e fecha.")
+        salvar = caixa.addButton("Salvar", QMessageBox.ButtonRole.AcceptRole)
+        descartar = caixa.addButton("Descartar", QMessageBox.ButtonRole.DestructiveRole)
+        caixa.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+        caixa.setDefaultButton(salvar)
+        caixa.exec()
+        clicado = caixa.clickedButton()
+        return "salvar" if clicado is salvar else "descartar" if clicado is descartar else "cancelar"
+
+    def descartar_alteracoes(self) -> int:
+        """Desfaz as ações desta aba que ainda estão no desfazer, da última para a primeira. Devolve quantas."""
+        feitas = 0
+        for pilha, depois in reversed(getattr(self, "registro", [])):
+            if pilha.index() == depois:
+                pilha.undo()
+                feitas += 1
+        self.registro = []
+        return feitas
 
     def _sem_conflitos(self, acao: str) -> bool:
         """Pedido de 25/11/2026: com desenho fora da prancha, sobreposto ou no carimbo, a folha não salva nem emite

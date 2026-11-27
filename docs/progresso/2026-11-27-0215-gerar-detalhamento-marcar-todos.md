@@ -21,3 +21,13 @@ de pavimentos (`estructo_ui/janelas/gerar_detalhamento.py`, `_botoes_todos`). De
   é uma cópia nova. O fixture da P.7d (S1 duas vezes conta uma) passa a pôr a vista dupla direto na lista, como num
   arquivo antigo.
 - Testes: `test_barra_da_folha_dobra_sem_cortar_o_texto`, `test_mesmo_desenho_nao_entra_duas_vezes`.
+
+### 27/11/2026 03h10 UTC — «Sair» único na folha
+
+- «O botão “Salvar folha” e “Sair e salvar” me parecem repetidos» / «agrupe os dois: o botão sair pergunta se quer
+  salvar ou descartar as alterações» (22h56 Cuiabá). A barra da folha tem só «Sair». Se houver o que salvar
+  (ação desta aba ainda no desfazer, ou a folha em edição já com desenhos), ele pergunta: **Salvar** (sem conflitos;
+  a folha em edição passa a aguardar emissão e o projeto é gravado), **Descartar** (desfaz, da última para a primeira,
+  as ações que a aba fez — `registro` de pilha e índice, montado na `abrir_folha` — e fecha sem gravar) ou
+  **Cancelar**. Sem nada a salvar, fecha direto. O X da aba faz o mesmo. Capturas `emissao-25-barra-sair.png` e
+  `emissao-26-sair-pergunta.png`. Teste `test_sair_unico_pergunta_salvar_ou_descartar`.

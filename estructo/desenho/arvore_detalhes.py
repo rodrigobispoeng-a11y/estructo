@@ -140,7 +140,8 @@ def titulo_da_continuacao(titulo: str, n: int) -> str:
 def puxar_com_continuacao(edificio, folha_id: str, documento_ids, criterios=None, max_folhas: int = 20):
     """Puxar detalhes (DOC-18) criando as folhas de continuação: o que não cabe na folha vai para uma folha nova com o
     mesmo conteúdo, formato e pavimento («Det. armadura pilares 2», «… 3»), até caber tudo. O detalhe maior que uma
-    folha vazia fica em `nao_couberam` (não gera folha). Não muda o edifício: devolve as folhas novas e uma diferença
+    folha vazia vai para uma folha de continuação no formato maior seguinte (A1 → A0; P.6h3b); maior que a A0 fica em
+    `nao_couberam` (não gera folha). Não muda o edifício: devolve as folhas novas e uma diferença
     única das vistas, para a tela pôr as folhas e executar a diferença no desfazer (MCP: os mesmos dois passos)."""
     import copy
 
@@ -159,14 +160,21 @@ def puxar_com_continuacao(edificio, folha_id: str, documento_ids, criterios=None
             resto = list(r.nao_couberam)
             if not resto or len(novas) >= max_folhas:
                 break
+            formato = folha.formato
             if novas and r.diferenca.vazia:          # nem a folha vazia recebeu nada: maiores que a folha
                 vazia = novas.pop()
                 edificio.folhas.remove(vazia)
-                break
+                titulos.discard(vazia.titulo)
+                # P.6h3b (pedido do Eng. Rodrigo, 27/11/2026: «se preciso, crie mais pranchas ou coloque em A0»): o
+                # detalhe maior que a folha vazia vai para uma folha de continuação no formato maior seguinte
+                maiores = em.FORMATOS_FOLHA[:em.FORMATOS_FOLHA.index(vazia.formato)]
+                if not maiores:
+                    break
+                formato = maiores[-1]
             n = len(novas) + 2
             while titulo_da_continuacao(folha.titulo, n) in titulos:
                 n += 1
-            nova = em.Folha(titulo_da_continuacao(folha.titulo, n), folha.conteudo, folha.formato, folha.pavimento_id)
+            nova = em.Folha(titulo_da_continuacao(folha.titulo, n), folha.conteudo, formato, folha.pavimento_id)
             titulos.add(nova.titulo)
             edificio.folhas.append(nova)
             novas.append(nova)

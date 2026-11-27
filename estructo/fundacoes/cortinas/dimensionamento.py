@@ -1,0 +1,226 @@
+"""P.6h2: dimensionamento da cortina de estacas lançada no modelo, pelo motor do MuroCalc (`motor/`, cópia fiel do app).
+Sem Qt; kN, m, kPa, MPa.
+
+Fluxo (D-270, como o muro: a armadura e a ficha saem do dimensionamento, não do modelador):
+1. `projeto_da_cortina` leva a cortina e o empuxo efetivo (`modelo.cortinas.empuxo_efetivo`) ao projeto do app: a
+   linha da cortina é o alinhamento e cada trecho dela é um trecho CORTINA do app, com os mesmos dados (o s real de cada
+   trecho sai do comprimento dele, D-82 do app);
+2. a armadura automática do app (`cortina.armadura_auto.aplicar_automatica`, item 8.44 dele: a menor armadura da lista
+   que passa na verificação completa) escolhe as longitudinais e a espiral de cada trecho;
+3. `cortina.verificacao.analisar_cortina` dá a ficha adotada (método completo, Das cap. 9 / Bowles cap. 13, com o FS no
+   passivo ou o γ na ficha dos critérios), os esforços, as verificações da estaca (flexão composta da seção circular,
+   cortante, fissuração) e da viga de coroamento; `cortina.detalhamento.detalhar_trecho` dá as posições (N1… no padrão
+   de detalhe do FundaCalc, D-124 do app) e `cortina.quantitativo` os volumes.
+
+Convenções do app usadas aqui (`motor/project.py`): `base_level` = cota do fundo da escavação; `H` = altura de escavação
+(topo do terreno contido ao fundo); topo do terreno contido = topo da viga de coroamento = cota da planta − `dfs`
+(`modelo.cortinas`); NA dos dois lados em cota absoluta (D-83 do app); arrasamento automático (topo − h da viga).
+
+Hipóteses desta fatia (D-600, as mais conservadoras onde havia escolha, marcadas no resultado):
+- cortina em balanço, espaçada ou justaposta; a secante recusa (próxima fatia);
+- cortina integrada ao pórtico calculada isolada, em balanço, com aviso (a integração é outra fatia);
+- solo homogêneo, o do empuxo efetivo (sem as camadas da sondagem nesta fatia);
+- «Escavada» = escavada sem fluido (γc = 3,1 da NBR 6122:2022, Tabela 4, o maior entre as escavadas);
+- critérios da cortina: os do app (D-138 e D-155 dele, aprovados pelo Eng. Rodrigo no MuroCalc), com os principais na
+  Central de critérios (categoria Muros, grupo «Cortinas de estacas»);
+- cobrimento da estaca: o da cortina, senão o maior entre o do edifício em contato com o solo (NBR 6118, Tabela 7.2) e
+  45 mm (o padrão do app, item 8.37e, D-155); fyk 500 MPa (CA-50, como o app).
+"""
+from __future__ import annotations
+
+import copy
+import math
+from dataclasses import dataclass, field
+
+from estructo.fundacoes.cortinas.motor import project as mp
+from estructo.fundacoes.cortinas.motor.cortina import armadura_auto as maa
+from estructo.fundacoes.cortinas.motor.cortina import detalhamento as mdc
+from estructo.fundacoes.cortinas.motor.cortina import verificacao as mvc
+
+ATENDE, NAO_ATENDE, NAO_VERIFICADO = "Atende", "Não atende", "Não verificado"
+FYK_PADRAO = 500.0                       # MPa, CA-50 (o app fixa o CA-50)
+COBRIMENTO_MINIMO = 0.045                # m, o padrão do app (item 8.37e, D-155)
+TIPOLOGIA_APP = {"Espaçada": "ESPACADA", "Justaposta": "JUSTAPOSTA"}
+PROCESSO_APP = {"Hélice contínua": "helice_continua", "Escavada": "escavada_sem_fluido", "Raiz": "raiz"}
+LADO_APP = {"Esquerdo": "left", "Direito": "right"}
+HIPOTESES = (
+    "cortina em balanço (sem tirantes nem estroncas), calculada isolada",
+    "solo homogêneo, o do empuxo efetivo da cortina (sem as camadas da sondagem)",
+    "critérios da cortina do MuroCalc (D-138 e D-155 do app), os principais pela Central de critérios",
+)
+INTEGRADA = ("cortina marcada como integrada ao pórtico calculada isolada, em balanço (a integração ao pórtico é a "
+             "próxima fatia; D-600)")
+ESCAVADA = "estaca «Escavada» calculada como escavada sem fluido (γc = 3,1, NBR 6122:2022, Tabela 4; D-600)"
+
+# critério do Estructo → chave de `criteria.cortina` do app (os demais ficam nos padrões do app)
+CRITERIOS = {"cortinas_metodo_ficha": "metodo_ficha", "cortinas_seguranca": "seguranca", "cortinas_fp": "Fp",
+             "cortinas_gama_ficha": "gamma_ficha", "cortinas_provisoria": None, "cortinas_desloc_limite": "desloc_limite",
+             "cortinas_ei_fator": "EI_fator"}
+METODO_FICHA = {"Completo": "completo", "Maior entre completo e Blum": "maior", "Blum": "blum"}
+SEGURANCA = {"FS no passivo (Kp/Fp)": "Fp", "γ na ficha": "gamma_ficha"}
+
+
+@dataclass(frozen=True)
+class TrechoDimensionado:
+    """Um trecho da linha da cortina: o resultado do app (`analise`) e o detalhamento (`detalhe`)."""
+    nome: str
+    comprimento: float                    # m, ao longo da linha
+    s_real: float                         # m, eixo a eixo
+    n_estacas: int
+    ficha: float | None                   # m, adotada
+    comprimento_estaca: float | None      # m, do arrasamento ao pé
+    cota_pe: float | None                 # m
+    armadura: dict                        # {n, diameter (mm), espiral {diameter, passo}, cobrimento}
+    Md: float | None                      # kN·m por estaca
+    Vd: float | None                      # kN por estaca
+    estado: str
+    falhas: tuple[str, ...] = ()
+    avisos: tuple[str, ...] = ()
+    analise: dict = field(repr=False, compare=False, default_factory=dict)
+    detalhe: dict = field(repr=False, compare=False, default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ResultadoCortina:
+    trechos: tuple[TrechoDimensionado, ...] = ()
+    projeto_app: dict = field(repr=False, compare=False, default_factory=dict)
+    avisos: tuple[str, ...] = ()
+    erro: str | None = None
+    hipoteses: tuple[str, ...] = HIPOTESES
+
+    @property
+    def estado(self) -> str:
+        if self.erro is not None or not self.trechos:
+            return NAO_VERIFICADO
+        estados = [t.estado for t in self.trechos]
+        return NAO_ATENDE if NAO_ATENDE in estados else NAO_VERIFICADO if NAO_VERIFICADO in estados else ATENDE
+
+
+# ------------------------------------------------------------------------------------------------- entrada
+
+
+def _pavimento(edificio, cortina):
+    for pav in edificio.pavimentos:
+        if any(c is cortina or c.id == cortina.id for c in getattr(pav, "cortinas", ())):
+            return pav
+    raise ValueError(f"{cortina.nome}: cortina fora dos pavimentos do edifício")
+
+
+def _criterio(projeto, edificio, cortina, chave: str):
+    from estructo.criterios import valor_efetivo
+    crit = getattr(projeto, "criterios", None) or []
+    return valor_efetivo(chave, crit, edificio.norma, edificio=edificio.id, elemento=cortina.id).valor
+
+
+def _cobrimento(edificio, cortina) -> float:
+    if cortina.cobrimento is not None:
+        return float(cortina.cobrimento)
+    from estructo.modelo.blocos import cobrimento_do_bloco
+    return max(cobrimento_do_bloco(edificio, cortina), COBRIMENTO_MINIMO)
+
+
+def projeto_da_cortina(edificio, cortina, projeto=None) -> dict:
+    """O projeto do MuroCalc da `cortina` (validado pelo `project.validate` do app). ValueError fora do escopo da fatia
+    ou com dado fora das regras do app."""
+    from estructo.modelo import cortinas as mc
+    nome = cortina.nome or "Cortina"
+    if cortina.tipologia not in TIPOLOGIA_APP:
+        raise ValueError(f"{nome}: cortina {cortina.tipologia.lower()} ainda não é dimensionada (só espaçada e "
+                         "justaposta nesta versão)")
+    pts = [(float(x), float(y)) for x, y in cortina.pontos]
+    if len(mc._trechos(pts)) < 1:
+        raise ValueError(f"{nome}: a linha da cortina precisa de dois pontos distintos ou mais")
+    pav = _pavimento(edificio, cortina)
+    ef = mc.empuxo_efetivo(edificio, cortina, projeto)
+    H = float(cortina.altura_escavacao)
+    topo = mc.cota_do_topo(cortina, pav.cota)
+    fundo = topo - H
+    crit_app = mp.new_criteria_cortina()
+    for chave, app in CRITERIOS.items():
+        if app is None:
+            continue
+        v = _criterio(projeto, edificio, cortina, chave)
+        crit_app[app] = (METODO_FICHA[v] if chave == "cortinas_metodo_ficha" else
+                         SEGURANCA[v] if chave == "cortinas_seguranca" else float(v))
+    segmentos = []
+    trechos = mc._trechos(pts)
+    for i, _ in enumerate(trechos):
+        s = mp.new_segment(f"T{i + 1}", wall_height=H, base_level=fundo)
+        s["typology"] = "CORTINA"
+        s["fill_side"] = LADO_APP[cortina.lado_contido]
+        s["soil"].update(h_soil=H, gamma=float(ef.gama), gamma_sat=float(ef.gama_sat), phi=math.degrees(ef.phi),
+                         c=float(ef.coesao), delta=math.degrees(ef.delta), beta=0.0,
+                         q=max(0.0, float(ef.sobrecarga or 0.0)), water_level=None, layers=[])
+        s["materials"].update(fck=float(cortina.fck if cortina.fck is not None else edificio.fck_fundacoes),
+                              fyk=FYK_PADRAO, exposure_class=edificio.caa_projeto,
+                              gamma_c=float(_criterio(projeto, edificio, cortina, "gama_c")),
+                              gamma_s=float(_criterio(projeto, edificio, cortina, "gama_s")),
+                              concrete_weight=float(_criterio(projeto, edificio, cortina,
+                                                              "peso_especifico_concreto_armado")))
+        s["criteria"]["method"] = ef.metodo
+        s["criteria"]["cortina"] = copy.deepcopy(crit_app)
+        c = s["cortina"]
+        c.update(tipo=TIPOLOGIA_APP[cortina.tipologia], processo=PROCESSO_APP[cortina.tipo_estaca],
+                 D=float(cortina.diametro), D_primaria=None, s=float(cortina.espacamento), H=H,
+                 na_contido=None if ef.nivel_agua is None else float(ef.nivel_agua),
+                 na_escavado=None if cortina.nivel_agua_escavado is None else float(cortina.nivel_agua_escavado),
+                 provisoria=bool(_criterio(projeto, edificio, cortina, "cortinas_provisoria")))
+        c["viga"].update(b=float(cortina.largura_viga), h=float(cortina.altura_viga))
+        c["armadura"].update(cobrimento=_cobrimento(edificio, cortina), automatica=True)
+        segmentos.append(s)
+    p = dict(schema_version=mp.SCHEMA_VERSION, format=mp.FORMAT, name=nome, author="",
+             alignment=dict(vertices=[dict(x=x, y=y) for x, y in pts], closed=False), segments=segmentos)
+    return mp.validate(p)
+
+
+# ------------------------------------------------------------------------------------------------- cálculo
+
+
+def _estado(r: dict) -> str:
+    """O pior estado dos grupos do app (`resumo.status`: geotecnia, ELU, ELS, deslocamento); «Aviso» e «Não aplicável»
+    contam como atende (o aviso vai para a lista do trecho)."""
+    st = (r.get("resumo") or {}).get("status") or {}
+    estados = [g.get("estado") for g in st.values() if isinstance(g, dict)]
+    if not estados:
+        return NAO_VERIFICADO
+    return NAO_ATENDE if NAO_ATENDE in estados else NAO_VERIFICADO if NAO_VERIFICADO in estados else ATENDE
+
+
+def _avisos_do_app(r: dict) -> list[str]:
+    st = (r.get("resumo") or {}).get("status") or {}
+    return [a for g in st.values() if isinstance(g, dict) for a in g.get("avisos") or ()]
+
+
+def dimensionar_cortina(edificio, cortina, projeto=None) -> ResultadoCortina:
+    """A ficha, a armadura e o detalhamento de cada trecho da `cortina`; erro no resultado em vez de exceção quando o
+    dado não serve (a Central de avisos mostra)."""
+    avisos: list[str] = []
+    if cortina.integrado:
+        avisos.append(INTEGRADA)
+    if cortina.tipo_estaca == "Escavada":
+        avisos.append(ESCAVADA)
+    try:
+        p = projeto_da_cortina(edificio, cortina, projeto)
+        p = maa.aplicar_automatica(p)
+    except (ValueError, KeyError, ZeroDivisionError) as erro:
+        return ResultadoCortina(avisos=tuple(avisos), erro=str(erro))
+    trechos = []
+    for i, seg in enumerate(p["segments"]):
+        try:
+            r = mvc.analisar_cortina(p, i)
+            det = mdc.detalhar_trecho(p, i)
+        except (ValueError, KeyError, ZeroDivisionError) as erro:
+            return ResultadoCortina(projeto_app=p, avisos=tuple(avisos), erro=f"{seg['name']}: {erro}")
+        res = r["resumo"]
+        a = seg["cortina"]["armadura"]
+        falhas = tuple(mvc.falhas_armadura(r))
+        cota_pe = None if res.get("z_pe") is None else mp.cota_topo_cortina(seg) - float(res["z_pe"])
+        v0, v1 = p["alignment"]["vertices"][i], p["alignment"]["vertices"][i + 1]
+        trechos.append(TrechoDimensionado(
+            nome=seg["name"], comprimento=math.hypot(v1["x"] - v0["x"], v1["y"] - v0["y"]), s_real=float(res["s"]),
+            n_estacas=int(res["n_estacas"]), ficha=res.get("ficha"), comprimento_estaca=res.get("comprimento"),
+            cota_pe=cota_pe, armadura=dict(n=a["n"], diameter=a["diameter"], espiral=dict(a["espiral"]),
+                                           cobrimento=a["cobrimento"]),
+            Md=res.get("Md"), Vd=res.get("Vd"), estado=_estado(r), falhas=falhas,
+            avisos=tuple(_avisos_do_app(r)) + tuple(det.get("avisos") or ()), analise=r, detalhe=det))
+    return ResultadoCortina(tuple(trechos), projeto_app=p, avisos=tuple(avisos))

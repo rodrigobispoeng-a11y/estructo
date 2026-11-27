@@ -11,7 +11,7 @@ O que mudou:
   - ex. 3 (força e dois momentos, contato parcial): contato exato conferido pelo equilíbrio com uma integração
     independente; Wp, K e τRd2; armaduras das duas direções.
 - Fichas 19.5.2 e 22.6 (novas) em `docs/validacao/matriz-normativa/NBR-6118.md`.
-- D-665 (aberta, recomendação adotada).
+- D-665 (decidida: «aceito» do Eng. Rodrigo, 27/11 17h36).
 
 Achados (D-665): o livro não desconta a reação sob o pilar no contorno C (o motor desconta, 19.5.2.1); σmáx e momento
 com e arredondado; τRd2 com αv2 do C20 num C25; tensões lidas no ábaco que não fecham o equilíbrio (Σ = 1121 kN contra

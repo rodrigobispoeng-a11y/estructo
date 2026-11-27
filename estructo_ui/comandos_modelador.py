@@ -88,6 +88,7 @@ class ComandosModelador:
         r.definir_acao("bim.importar_tqs", self.importar_tqs)      # T.1 (22/11/2026)
         r.definir_acao("bim.conferir_tqs", self.conferir_tqs)      # T.5N2c (24/11/2026)
         r.definir_acao("bim.enviar_tqs", self.enviar_ao_tqs)       # T.11c (27/11/2026)
+        r.definir_acao("bim.conferir_montagem_tqs", self.conferir_montagem_tqs)   # T.11d (27/11/2026)
         r.definir_acao("bim.comparar_tqs", self.comparar_tqs)      # T.12a (26/11/2026)
         # lote 4: Lajes
         r.definir_acao("lajes.vinculacoes", self.vinculacoes_das_lajes)
@@ -651,6 +652,34 @@ class ComandosModelador:
             resumo += "; " + "; ".join(falhas)
         self.avisar(f"Enviar ao TQS: {destino} ({resumo})", 10000)
         return str(destino)
+    def conferir_montagem_tqs(self) -> bool:
+        """TQS › Conferir a montagem (T.11d): lê a pasta do edifício que foi montado no TQS (a mesma janela do Importar
+        do TQS, para conferir cotas e repetições) e compara as plantas, os pilares, as vigas e as lajes com o edifício
+        de trabalho, pelo pacote de ida dos dois (`tqs.conferir_ida`, 1 mm). Não cria edifício nem grava nada."""
+        from estructo.tqs import ida
+        from estructo.tqs.conferir_ida import conferir, linhas
+        from estructo.tqs.edificio_pasta import importar
+        j = self.j
+        e = j._edificio_de_trabalho() if j.projeto is not None else None
+        if e is None:
+            self.avisar("Conferir a montagem: crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)")
+            return False
+        pedido = self.pedir_importacao_tqs(e.fck)
+        if pedido is None:
+            return False
+        lido, _nome, fck = pedido
+        try:
+            montado, avisos_leitura = importar(lido, fck)
+        except (OSError, ValueError) as erro:
+            self.avisar(f"Conferir a montagem: {erro}")
+            return False
+        res = conferir(ida.pacote(e), ida.pacote(montado))
+        nota = (f"Pasta lida: {lido.pasta}. Nada foi gravado na pasta do TQS. Os dois edifícios em cm, pelo centro do "
+                "pilar e pelo eixo da viga no centroide da seção; tolerância de 1 mm (item 1).")
+        self.mostrar_consulta(f"Conferir a montagem no TQS: {e.nome}",
+                              linhas(res) + [("Leitura", a) for a in avisos_leitura], nota)
+        return res.confere
+
     def janela_comparar_tqs(self, comparar, pavimentos, pasta, pavimento_atual, comparar_pilares=None,
                             comparar_fundacoes=None, comparar_equilibrio=None):
         """Gancho dos testes: abre a janela da comparação (os testes trocam por uma que não bloqueia)."""

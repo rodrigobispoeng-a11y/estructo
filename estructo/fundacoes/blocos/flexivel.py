@@ -119,6 +119,7 @@ class ResultadoFlexivel:
     puncao: list[Puncao]
     local: list                 # ceb70.CortanteLocal
     avisos: list[str] = field(default_factory=list)
+    reacoes: dict = field(default_factory=dict)     # estaca -> (Rx, Ry, Rz) kN, Rz > 0 comprime
 
     @property
     def atende(self) -> bool:
@@ -324,8 +325,18 @@ def _puncao_estacas(bloco: Bloco, reac: dict, d: float, rho: float, mat: fx.Mate
 
 
 # ------------------------------------------------------------------------------------------------ cálculo
-def calcular(bloco: Bloco, carga: Carregamento, passo: float | None = None, d_linha: float | None = None,
-             modulo: float | None = None) -> ResultadoFlexivel:
+@dataclass(frozen=True)
+class _Geometria:
+    dl: float
+    d: float
+    d_sup: float
+    mat: object
+    cortes_v: list
+    s1: list
+    extras: tuple
+
+
+def _geometria(bloco: Bloco, d_linha: float | None) -> _Geometria:
     dl = d_linha if d_linha is not None else max(bloco.cobrimento, bloco.embutimento) + PHI_PADRAO / 2
     h = bloco.altura
     d = h - dl
@@ -337,25 +348,41 @@ def calcular(bloco: Bloco, carga: Carregamento, passo: float | None = None, d_li
            + [f for _p, _l, a, _s, _pos, _m, fx_, _c in cortes_v if a == 1 for f in fx_],
            [s for eixo, _a, s, _o in s1 if eixo == "y"] + [pos for _p, _l, a, _s, pos, *_r in cortes_v if a == 1]
            + [f for _p, _l, a, _s, _pos, _m, fx_, _c in cortes_v if a == 0 for f in fx_])
-    r = so.calcular(bloco, carga, passo=passo, modulo=modulo, extras=ext)
-    avisos = list(r.avisos)
+    return _Geometria(dl, d, d_sup, mat, cortes_v, s1, ext)
+
+
+def calcular(bloco: Bloco, carga: Carregamento, passo: float | None = None, d_linha: float | None = None,
+             modulo: float | None = None) -> ResultadoFlexivel:
+    g = _geometria(bloco, d_linha)
+    r = so.calcular(bloco, carga, passo=passo, modulo=modulo, extras=g.extras)
+
+    def res(eixo, pos, faixa=None):
+        return so.resultantes(r, eixo, pos, faixa)
+    return _dimensionar(bloco, carga, g, (r.malha.xs, r.malha.ys), res, r.reacoes, r, list(r.avisos))
+
+
+def _dimensionar(bloco: Bloco, carga: Carregamento, g: _Geometria, malha_xy, res, reac: dict, solido,
+                 avisos: list) -> ResultadoFlexivel:
+    """Itens 2 a 5 do cabeçalho com as resultantes de seção `res(eixo, posição, faixa)` → (N, V, Vh, M) e as reações
+    {estaca: (Rx, Ry, Rz)} de um carregamento (do sólido resolvido ou da superposição dos unitários)."""
+    dl, d, d_sup, mat, cortes_v, s1 = g.dl, g.d, g.d_sup, g.mat, g.cortes_v, g.s1
+    h = bloco.altura
     cont = list(bloco.contorno)
 
     # flexão
     secoes: list[SecaoFlexao] = []
     for eixo, a, s, origem in s1:
-        st = so.secao(r, eixo, s)
+        M_ = res(eixo, s)[3]
         b = ceb70._corda(cont, (1.0, 0.0) if a == 0 else (0.0, 1.0), s)
-        secoes.append(SecaoFlexao(eixo, s, origem, st.momento, b, d, fx.armadura_retangular(max(st.momento, 0), b,
+        secoes.append(SecaoFlexao(eixo, s, origem, M_, b, d, fx.armadura_retangular(max(M_, 0), b,
                                                                                            d, h, mat)))
     for eixo, a in (("x", 0), ("y", 1)):
-        linhas = (r.malha.xs, r.malha.ys)[a]
+        linhas = malha_xy[a]
         for s in linhas[1:-1]:                           # varredura nas linhas da malha (equilíbrio exato)
             if _no_miolo(bloco, a, s):
                 continue
-            st = so.secao(r, eixo, float(s))
             b = ceb70._corda(cont, (1.0, 0.0) if a == 0 else (0.0, 1.0), float(s))
-            M = st.momento
+            M = res(eixo, float(s))[3]
             dd = d if M >= 0 else d_sup
             secoes.append(SecaoFlexao(eixo, float(s), "varredura", M, b, dd,
                                       fx.armadura_retangular(abs(M), b, dd, h, mat)))
@@ -392,17 +419,17 @@ def calcular(bloco: Bloco, carga: Carregamento, passo: float | None = None, d_li
     for p, lado, a, sg, pos, motivo, faixa, c in cortes_v:
         eixo = "xy"[a]
         b_cont = ceb70._corda(cont, (1.0, 0.0) if a == 0 else (0.0, 1.0), pos)
-        st_t = so.secao(r, eixo, pos)
-        st_b = so.secao(r, eixo, pos, faixa=faixa)
+        V_t = res(eixo, pos)[1]
+        V_b = res(eixo, pos, faixa)[1]
         t_lo = min(q[1 - a] for q in cont)
         t_hi = max(q[1 - a] for q in cont)
         b2 = min(faixa[1], t_hi) - max(faixa[0], t_lo)
         b2 = min(b2, b_cont)
-        V = sg * st_b.cortante                           # positivo: estacas além da face empurram para cima
+        V = sg * V_b                           # positivo: estacas além da face empurram para cima
         dd1 = max((sg * ((e.x, e.y)[a] - pos) for e in bloco.estacas), default=0.0)
         h2 = min(d, ceb70.LIMITE_D * dd1) if dd1 > 0 else d
         rho1 = final[eixo].as_inf / (b_cont * d)
-        cortantes.append(Cortante(p.id, lado, pos, motivo, V, sg * st_t.cortante, b2, h2, c,
+        cortantes.append(Cortante(p.id, lado, pos, motivo, V, sg * V_t, b2, h2, c,
                                   ceb70.limite_tm(b2, h2, c, d, bloco.fck), fx.cortante_laje(b2, d, rho1, mat)))
     for ct_ in cortantes:
         if not ct_.atende:
@@ -413,7 +440,6 @@ def calcular(bloco: Bloco, carga: Carregamento, passo: float | None = None, d_li
     bx = ceb70._corda(cont, (0.0, 1.0), sum(q[1] for q in cont) / len(cont))
     by = ceb70._corda(cont, (1.0, 0.0), sum(q[0] for q in cont) / len(cont))
     rho = math.sqrt(min(final["x"].as_inf / (bx * d), 0.02) * min(final["y"].as_inf / (by * d), 0.02))
-    reac = r.reacoes
     pun = _puncao_pilares(bloco, carga, reac, d, rho, mat, avisos) + _puncao_estacas(bloco, reac, d, rho, mat)
     for p_ in pun:
         if not p_.atende:
@@ -428,4 +454,109 @@ def calcular(bloco: Bloco, carga: Carregamento, passo: float | None = None, d_li
         local.append(cl)
         if not cl.atende:
             avisos.append(f"estaca {e.id}: R = {_n(R)} kN > Rm = {_n(cl.limite)} kN (CEB-70, 6.4)")
-    return ResultadoFlexivel(carga.nome, d, r, secoes, final, cortantes, pun, local, avisos)
+    return ResultadoFlexivel(carga.nome, d, solido, secoes, final, cortantes, pun, local, avisos, dict(reac))
+
+
+# --------------------------------------------------------------------------------- várias combinações
+@dataclass
+class Envoltoria:
+    """O bloco flexível em várias combinações com uma montagem do sólido só (`calcular_varios`): o modelo é linear
+    (D-438), as resultantes de seção e as reações de cada combinação saem da superposição dos carregamentos unitários
+    (peso próprio e cada esforço de cada pilar). Os `resultados` não guardam o campo de tensões; `solido(nome)` monta o
+    de uma combinação para o visualizador."""
+    bloco: Bloco
+    resultados: list            # ResultadoFlexivel por combinação (solido = None)
+    cargas: list
+    sistema: object = None
+    U: object = None
+    chaves: list = field(default_factory=list)
+    avisos: list = field(default_factory=list)
+    passo: float | None = None
+    d_linha: float | None = None
+    modulo: float | None = None
+
+    def compactar(self) -> "Envoltoria":
+        """Solta a matriz e os unitários (dezenas de MB por bloco) para guardar o resultado no processamento; o
+        `solido` passa a remontar o sólido da combinação pedida."""
+        self.sistema = self.U = None
+        self.chaves = []
+        return self
+
+    def _maior(self, eixo: str, campo: str) -> tuple[float, str | None]:
+        vals = [(getattr(r.direcoes[eixo], campo), r.carga) for r in self.resultados]
+        return max(vals, default=(0.0, None))
+
+    def as_inferior(self, eixo: str) -> tuple[float, str | None]:
+        """(As em m², combinação) da armadura inferior na direção (barras paralelas ao eixo)."""
+        return self._maior(eixo, "as_inf")
+
+    def as_superior(self, eixo: str) -> tuple[float, str | None]:
+        return self._maior(eixo, "as_sup")
+
+    @property
+    def atende(self) -> bool:
+        return all(r.atende for r in self.resultados)
+
+    def falhas(self) -> list[str]:
+        """«combinação: aviso» das verificações que não atendem (cortante, punção, cortante local, x/d)."""
+        out = []
+        for r in self.resultados:
+            if r.atende:
+                continue
+            for a in r.avisos:
+                if a.startswith(("cortante", "punção", "estaca ")) or "x/d" in a:
+                    out.append(f"{r.carga}: {a}")
+        return out
+
+    def critica(self) -> str | None:
+        """A combinação de maior armadura inferior (soma das duas direções), para abrir o visualizador."""
+        if not self.resultados:
+            return None
+        return max(self.resultados, key=lambda r: r.direcoes["x"].as_inf + r.direcoes["y"].as_inf).carga
+
+    def solido(self, nome: str) -> so.ResultadoSolido:
+        carga = next(c for c in self.cargas if c.nome == nome)
+        if self.sistema is None:                         # compactada: remonta só esta combinação
+            g = _geometria(self.bloco, self.d_linha)
+            return so.calcular(self.bloco, carga, passo=self.passo, modulo=self.modulo, extras=g.extras)
+        return so.resultado(self.sistema, self.U @ so.coeficientes(self.chaves, carga), carga)
+
+    def resultado(self, nome: str) -> ResultadoFlexivel:
+        """O resultado da combinação com o campo de tensões (para o visualizador)."""
+        from dataclasses import replace
+        r = next(x for x in self.resultados if x.carga == nome)
+        return replace(r, solido=self.solido(nome))
+
+
+def calcular_varios(bloco: Bloco, cargas, passo: float | None = None, d_linha: float | None = None,
+                    modulo: float | None = None) -> Envoltoria:
+    """O bloco flexível em cada carregamento de `cargas` (combinações ELU), montando e resolvendo o sólido uma vez por
+    esforço unitário em vez de uma vez por combinação. Mesmo resultado de `calcular` em cada uma (teste
+    `test_varios_igual_a_um_por_um`)."""
+    cargas = list(cargas)
+    g = _geometria(bloco, d_linha)
+    s = so.preparar(bloco, passo, modulo, extras=g.extras)
+    ids = {p.id for p in bloco.pilares}
+    comps = sorted({(p, k) for c in cargas for p, es in c.esforcos.items() if p in ids
+                    for k, v in enumerate((es.Vx, es.Vy, es.N, es.Mx, es.My, es.T)) if abs(v) > 0})
+    U, chaves = so.unitarios(s, comps, any(c.com_peso_proprio for c in cargas))
+    ru = so.resultado_unitarios(s, U, chaves)
+    reac_u = so.reacoes_unitarias(s, U)
+    cache: dict = {}
+
+    def unit(eixo, pos, faixa):
+        chave = (eixo, round(float(pos), 9), None if faixa is None else tuple(round(float(v), 9) for v in faixa))
+        if chave not in cache:
+            cache[chave] = np.array(so.resultantes(ru, eixo, float(pos), faixa))     # (4, k)
+        return cache[chave]
+    avisos = ["estacas como apoio rígido (rigidez axial não informada): as reações dependem só da rigidez do bloco "
+              "(D-438)"] if s.rigido else []
+    resultados = []
+    for c in cargas:
+        coef = so.coeficientes(chaves, c)
+
+        def res(eixo, pos, faixa=None, _c=coef):
+            return tuple(float(v) for v in unit(eixo, pos, faixa) @ _c)
+        reac = {e: tuple(float(v) for v in M @ coef) for e, M in reac_u.items()}
+        resultados.append(_dimensionar(bloco, c, g, (s.malha.xs, s.malha.ys), res, reac, None, list(avisos)))
+    return Envoltoria(bloco, resultados, cargas, s, U, chaves, avisos, passo, d_linha, modulo)

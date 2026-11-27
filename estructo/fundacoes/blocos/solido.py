@@ -380,8 +380,33 @@ def _nos_estaca(m: Malha, nos, e) -> list[int]:
     return [n for n in nos if ponto_no_poligono((m.nos[n, 0], m.nos[n, 1]), pol) != FORA]
 
 
-def calcular(bloco: Bloco, carga: Carregamento, passo: float | None = None, modulo: float | None = None,
-             nu: float = NU, extras: tuple = ((), ())) -> ResultadoSolido:
+@dataclass
+class Sistema:
+    """O bloco montado e reduzido (`preparar`), sem carga: a mesma matriz serve a qualquer carregamento, para resolver
+    várias combinações com uma montagem só (superposição; o modelo é linear, D-438)."""
+    bloco: Bloco
+    malha: Malha
+    modulo: float
+    nu: float
+    K: object                              # rigidez completa (csr), com as molas horizontais das estacas
+    Kr: object                             # reduzida (csr): gl livres + mestres, com as molas axiais
+    T: object                              # u_completo = T·u_reduzido
+    mest: dict                             # gl mestre (numeração completa estendida) -> coluna reduzida
+    mestres_pilar: dict                    # id do pilar -> gl mestre (6 GL: u, v, w, θx, θy, θz)
+    mestres_estaca: dict                   # id da estaca -> gl mestre (3 GL: w, θx, θy)
+    rigido: bool
+    donos: dict
+    f_peso: np.ndarray                     # forças nodais do peso próprio com fator 1 (completo)
+    peso: tuple                            # força de volume com fator 1 (kN/m³)
+    estacas: dict = field(default_factory=dict)     # id -> (nó do centro, kt, kv)
+
+    def coluna_pilar(self, pilar: str, componente: int) -> int:
+        """Coluna reduzida do GL do pilar (0 Vx, 1 Vy, 2 −N, 3 Mx, 4 My, 5 T)."""
+        return self.mest[self.mestres_pilar[pilar]] + componente
+
+
+def preparar(bloco: Bloco, passo: float | None = None, modulo: float | None = None, nu: float = NU,
+             extras: tuple = ((), ())) -> Sistema:
     from estructo.fundacoes.blocos import grelha as gr
     from estructo.geometria.poligonos import FORA, ponto_no_poligono
     if any(abs(e.inclinacao) > 1e-9 for e in bloco.estacas):
@@ -397,10 +422,8 @@ def calcular(bloco: Bloco, carga: Carregamento, passo: float | None = None, modu
     m = montar(bloco, passo, extras)
     nn = len(m.nos)
     K = rigidez_global(m, E, nu).tolil()
-    F = np.zeros(3 * nn)
-    volume = (0.0, 0.0, -bloco.gama * carga.fator_peso_proprio) if carga.com_peso_proprio else (0.0, 0.0, 0.0)
-    if carga.com_peso_proprio:
-        F += forca_volume(m, volume)
+    peso = (0.0, 0.0, -bloco.gama)
+    f_peso = forca_volume(m, peso)
     donos: dict = {}
     fundo = [n for n in range(nn) if abs(m.nos[n, 2]) < TOL]
     topo = [n for n in range(nn) if abs(m.nos[n, 2] - bloco.altura) < TOL]
@@ -427,6 +450,7 @@ def calcular(bloco: Bloco, carga: Carregamento, passo: float | None = None, modu
     rigido = all(e.k_axial() is None for e in bloco.estacas)
     if not rigido and any(e.k_axial() is None for e in bloco.estacas):
         raise ValueError(f"{bloco.id}: informe a rigidez axial de todas as estacas ou de nenhuma (apoio rígido)")
+    info_estacas = {}
     for e in bloco.estacas:
         nos_e = _nos_estaca(m, fundo, e)
         if len(nos_e) < 3:
@@ -448,6 +472,7 @@ def calcular(bloco: Bloco, carga: Carregamento, passo: float | None = None, modu
         kt = e.rigidez_transversal or KT_FRACA * E * e.diametro
         K[3 * centro, 3 * centro] += kt
         K[3 * centro + 1, 3 * centro + 1] += kt
+        info_estacas[e.id] = (centro, kt, kv)
 
     # matriz de transformação: gl livres numerados em sequência, depois os mestres
     livres = [g for g in range(3 * nn) if g not in escravo]
@@ -468,39 +493,126 @@ def calcular(bloco: Bloco, carga: Carregamento, passo: float | None = None, modu
     Kr = (T.T @ K @ T).tolil()
     for g, k in molas:
         Kr[mest[g], mest[g]] += k
-    Fr = T.T @ F
-    for p in bloco.pilares:
+    return Sistema(bloco, m, E, nu, K, Kr.tocsr(), T, mest, mestres_pilar, mestres_estaca, rigido, donos, f_peso,
+                   peso, info_estacas)
+
+
+def forcas_reduzidas(s: Sistema, carga: Carregamento) -> np.ndarray:
+    """Vetor de cargas reduzido do carregamento: peso próprio (fator da carga) e os esforços dos pilares."""
+    Fr = s.T.T @ (s.f_peso * carga.fator_peso_proprio) if carga.com_peso_proprio else np.zeros(s.Kr.shape[0])
+    Fr = np.array(Fr, dtype=float)
+    for p in s.bloco.pilares:
         es = carga.esforcos.get(p.id)
         if es is None:
             continue
-        g0 = mest[mestres_pilar[p.id]]
+        g0 = s.mest[s.mestres_pilar[p.id]]
         Fr[g0:g0 + 6] += [es.Vx, es.Vy, -es.N, es.Mx, es.My, es.T]
-    ur = resolver(Kr, Fr)
-    u = T @ ur
+    return Fr
 
+
+def resultado(s: Sistema, ur: np.ndarray, carga: Carregamento, com_tensoes: bool = True) -> ResultadoSolido:
+    """O `ResultadoSolido` de um carregamento a partir dos deslocamentos reduzidos `ur` (de `resolver` ou da
+    superposição dos unitários, `unitarios`). `com_tensoes=False` deixa o campo de tensões vazio (só reações e
+    resultantes de seção, que não precisam dele)."""
+    m, E = s.malha, s.modulo
+    u = s.T @ ur
+    volume = tuple(carga.fator_peso_proprio * v for v in s.peso) if carga.com_peso_proprio else (0.0, 0.0, 0.0)
     reac = {}
     tot = np.zeros(3)
-    for e in bloco.estacas:
-        g0 = mest[mestres_estaca[e.id]]
-        kv = PENALIDADE * E if rigido else e.k_axial()
+    for e in s.bloco.estacas:
+        g0 = s.mest[s.mestres_estaca[e.id]]
+        centro, kt, kv = s.estacas[e.id]
         Rz = -kv * ur[g0]
-        nos_e = _nos_estaca(m, fundo, e)
-        centro = min(nos_e, key=lambda n: math.hypot(m.nos[n, 0] - e.x, m.nos[n, 1] - e.y))
-        kt = e.rigidez_transversal or KT_FRACA * E * e.diametro
         Rx, Ry = -kt * u[3 * centro], -kt * u[3 * centro + 1]
         reac[e.id] = (float(Rx), float(Ry), float(Rz))
         tot += (Rx, Ry, Rz)
+    F = s.f_peso * carga.fator_peso_proprio if carga.com_peso_proprio else np.zeros(3 * len(m.nos))
     cargas = np.array([F[0::3].sum(), F[1::3].sum(), F[2::3].sum()])
     for es in carga.esforcos.values():
         cargas += (es.Vx, es.Vy, -es.N)
     residuo = float(np.linalg.norm(cargas + tot) / max(np.linalg.norm(cargas), 1e-9))
-    sig = tensoes_nos(m, u, E, nu)
+    sig = tensoes_nos(m, u, E, s.nu) if com_tensoes else np.zeros((0, 6))
     avisos = []
-    if rigido:
+    if s.rigido:
         avisos.append("estacas como apoio rígido (rigidez axial não informada): as reações dependem só da rigidez "
                       "do bloco (D-438)")
-    return ResultadoSolido(bloco, m, E, nu, u, sig, reac, residuo, "rígido" if rigido else "molas", avisos,
-                           volume, donos)
+    return ResultadoSolido(s.bloco, m, E, s.nu, u, sig, reac, residuo, "rígido" if s.rigido else "molas", avisos,
+                           volume, s.donos)
+
+
+def calcular(bloco: Bloco, carga: Carregamento, passo: float | None = None, modulo: float | None = None,
+             nu: float = NU, extras: tuple = ((), ())) -> ResultadoSolido:
+    s = preparar(bloco, passo, modulo, nu, extras)
+    return resultado(s, resolver(s.Kr, forcas_reduzidas(s, carga)), carga)
+
+
+def resolver_varios(K, F: np.ndarray, rtol: float = 1e-12) -> np.ndarray:
+    """K·U = F para várias colunas de uma vez: gradientes conjugados com Jacobi, uma iteração por coluna em paralelo
+    (o produto K·P de várias colunas custa pouco mais que o de uma). Coluna que não converge vai ao `resolver`."""
+    K = K.tocsr()
+    F = np.asarray(F, float)
+    if F.ndim == 1:
+        return resolver(K, F)
+    n, k = F.shape
+    d = K.diagonal()
+    if not np.all(d > 0):
+        return np.column_stack([resolver(K, F[:, j]) for j in range(k)])
+    U = np.zeros((n, k))
+    nf = np.linalg.norm(F, axis=0)
+    alvo = rtol * np.maximum(nf, 1e-30)
+    dinv = (1.0 / d)[:, None]
+    R = np.array(F, dtype=float, order="C", copy=True)
+    Z = R * dinv
+    P = Z.copy()
+    rz = np.einsum("ij,ij->j", R, Z)
+    ativo = (nf > 0).astype(float)            # coluna convergida fica parada (passo nulo), sem copiar colunas
+    for _ in range(20 * n):
+        if not ativo.any():
+            break
+        Q = K @ P
+        pq = np.einsum("ij,ij->j", P, Q)
+        a = np.where(ativo > 0, rz / np.where(pq != 0, pq, 1.0), 0.0)
+        U += P * a
+        R -= Q * a
+        nr = np.sqrt(np.einsum("ij,ij->j", R, R))
+        Z = R * dinv
+        rz_novo = np.einsum("ij,ij->j", R, Z)
+        beta = np.where(ativo > 0, rz_novo / np.where(rz != 0, rz, 1.0), 0.0)
+        P = Z + P * beta
+        rz = rz_novo
+        ativo[nr <= alvo] = 0.0
+    for j in range(k):
+        if nf[j] > 0 and np.linalg.norm(K @ U[:, j] - F[:, j]) > 1e-9 * nf[j]:
+            U[:, j] = resolver(K, F[:, j])
+    return U
+
+
+def unitarios(s: Sistema, componentes, peso: bool) -> tuple[np.ndarray, list]:
+    """Deslocamentos reduzidos dos carregamentos unitários: o peso próprio (fator 1), se `peso`, e cada (pilar,
+    componente) de `componentes` (0 Vx, 1 Vy, 2 N, 3 Mx, 4 My, 5 T, valor 1 kN ou kN·m, N de compressão). Devolve
+    (U, chaves), com a coluna j de U para chaves[j] ("peso" ou (pilar, componente))."""
+    chaves = (["peso"] if peso else []) + list(componentes)
+    F = np.zeros((s.Kr.shape[0], len(chaves)))
+    for j, c in enumerate(chaves):
+        if c == "peso":
+            F[:, j] = s.T.T @ s.f_peso
+        else:
+            p, k = c
+            F[s.coluna_pilar(p, k), j] = -1.0 if k == 2 else 1.0
+    return resolver_varios(s.Kr, F), chaves
+
+
+def coeficientes(chaves: list, carga: Carregamento) -> np.ndarray:
+    """Fatores da superposição dos unitários (`unitarios`) que dão o carregamento."""
+    c = np.zeros(len(chaves))
+    for j, k in enumerate(chaves):
+        if k == "peso":
+            c[j] = carga.fator_peso_proprio if carga.com_peso_proprio else 0.0
+        else:
+            es = carga.esforcos.get(k[0])
+            if es is not None:
+                c[j] = (es.Vx, es.Vy, es.N, es.Mx, es.My, es.T)[k[1]]
+    return c
 
 
 # ------------------------------------------------------------------------------------------------ seção
@@ -527,15 +639,25 @@ def _forcas_na_linha(r: ResultadoSolido, a: int, il: int, faixa) -> tuple[np.nda
     centro da seção. Em cada nó do plano: força interna Ke·ue − f_volume dos elementos do lado positivo; num nó
     escravo de pilar ou estaca (carga externa no próprio plano), a carga fica com o lado do centro do pilar/estaca:
     centro do lado negativo → elementos positivos; do lado positivo → −(elementos negativos); centro no plano → média.
-    Equilíbrio exato da parte isolada (método das forças nodais, como os «section cuts» dos programas de MEF)."""
+    Equilíbrio exato da parte isolada (método das forças nodais, como os «section cuts» dos programas de MEF).
+
+    Com `r.u` de várias colunas (n, k) e `r.volume` (k, 3), as forças saem por coluna: F (nós, 4, k), com o z na
+    linha 3 (superposição dos unitários, `unitarios`)."""
     m = r.malha
     b = 1 - a
     linhas = (m.xs, m.ys)[a]
     x0 = linhas[il]
     ws, _, ns = _derivadas_gauss()
+    U = r.u if r.u.ndim == 2 else r.u[:, None]
+    k = U.shape[1]
+    vol = np.asarray(r.volume, float).reshape(-1, 3)
+    if len(vol) == 1 and k > 1:
+        vol = np.repeat(vol, k, axis=0)
+    pesos = (ns * ws[:, None]).sum(axis=0)
     fpos: dict = {}
     fneg: dict = {}
     area = mz = 0.0
+    cache_k: dict = {}
     for e in range(len(m.elementos)):
         i = m.celulas[e][a]
         if i not in (il, il - 1):
@@ -544,17 +666,20 @@ def _forcas_na_linha(r: ResultadoSolido, a: int, il: int, faixa) -> tuple[np.nda
         org = m.origem(e)
         if faixa is not None and (org[b] < faixa[0] - TOL or org[b] + tam[b] > faixa[1] + TOL):
             continue
-        Ke = rigidez_caixa(*tam, r.modulo, r.nu)
+        chave = tuple(round(v, 9) for v in tam)
+        Ke = cache_k.get(chave)
+        if Ke is None:
+            Ke = cache_k[chave] = rigidez_caixa(*tam, r.modulo, r.nu)
         gl = (3 * m.elementos[e][:, None] + np.arange(3)).ravel()
-        fv = np.outer((ns * ws[:, None]).sum(axis=0) * tam[0] * tam[1] * tam[2] / 8, r.volume).ravel()
-        f = (Ke @ r.u[gl] - fv).reshape(20, 3)
+        fv = (pesos * tam[0] * tam[1] * tam[2] / 8)[:, None, None] * vol.T[None, :, :]      # (20, 3, k)
+        f = (Ke @ U[gl]).reshape(20, 3, k) - fv
         alvo = fpos if i == il else fneg
         if i == il:
             area += tam[b] * tam[2]
             mz += tam[b] * tam[2] * (org[2] + tam[2] / 2)
-        for k, n in enumerate(m.elementos[e]):
+        for kk, n in enumerate(m.elementos[e]):
             if abs(m.nos[n, a] - x0) < TOL:
-                alvo[n] = alvo.get(n, 0.0) + f[k]
+                alvo[n] = alvo.get(n, 0.0) + f[kk]
     if area == 0.0:                                    # última linha: só há o lado negativo
         for e in range(len(m.elementos)):
             if m.celulas[e][a] == il - 1:
@@ -564,11 +689,11 @@ def _forcas_na_linha(r: ResultadoSolido, a: int, il: int, faixa) -> tuple[np.nda
                 area += tam[b] * tam[2]
                 mz += tam[b] * tam[2] * (org[2] + tam[2] / 2)
     zc = mz / area if area > 0 else 0.0
-    F = np.zeros((0, 4))
     linhas_f = []
+    zero = np.zeros((3, k))
     for n in set(fpos) | set(fneg):
-        fp = fpos.get(n, np.zeros(3))
-        fn = fneg.get(n, np.zeros(3))
+        fp = fpos.get(n, zero)
+        fn = fneg.get(n, zero)
         dono = r.donos.get(n)
         if dono is None or not fpos:
             f = fp if fpos else -fn
@@ -577,25 +702,27 @@ def _forcas_na_linha(r: ResultadoSolido, a: int, il: int, faixa) -> tuple[np.nda
         else:
             c = dono[a] - x0
             f = fp if c < -TOL else (-fn if c > TOL else (fp - fn) / 2)
-        linhas_f.append((*f, m.nos[n, 2]))
-    if linhas_f:
-        F = np.array(linhas_f)
+        linhas_f.append(np.vstack([f, np.full((1, k), m.nos[n, 2])]))
+    F = np.array(linhas_f) if linhas_f else np.zeros((0, 4, k))
+    if r.u.ndim == 1:
+        F = F[:, :, 0]
     return F, zc
 
 
-def _resultantes(F: np.ndarray, a: int, zc: float) -> tuple[float, float, float, float]:
+def _resultantes(F: np.ndarray, a: int, zc: float):
     """(normal, cortante vertical, cortante horizontal, momento) da face positiva a partir das forças sobre a parte
-    positiva (a face dela tem normal −eixo: σn·dA = −Fn)."""
+    positiva (a face dela tem normal −eixo: σn·dA = −Fn). Com F (nós, 4, k), cada resultante é um vetor de k."""
     if len(F) == 0:
-        return 0.0, 0.0, 0.0, 0.0
+        return (0.0, 0.0, 0.0, 0.0) if F.ndim == 2 else tuple(np.zeros(F.shape[2]) for _ in range(4))
     fn, fh = (F[:, 0], F[:, 1]) if a == 0 else (F[:, 1], F[:, 0])
-    return (float(-fn.sum()), float(-F[:, 2].sum()), float(-fh.sum()), float((fn * (F[:, 3] - zc)).sum()))
+    saida = (-fn.sum(axis=0), -F[:, 2].sum(axis=0), -fh.sum(axis=0), (fn * (F[:, 3] - zc)).sum(axis=0))
+    return tuple(float(v) for v in saida) if F.ndim == 2 else saida
 
 
 def resultantes(r: ResultadoSolido, eixo: str, posicao: float,
-                faixa: tuple[float, float] | None = None) -> tuple[float, float, float, float]:
+                faixa: tuple[float, float] | None = None):
     """(normal, cortante vertical, cortante horizontal, momento) da seção, como em `secao`, sem o campo de tensões
-    (para varreduras)."""
+    (para varreduras). Com `r.u` de várias colunas, cada resultante é um vetor (uma por coluna)."""
     m = r.malha
     a = "xy".index(eixo)
     linhas = (m.xs, m.ys)[a]
@@ -610,7 +737,9 @@ def resultantes(r: ResultadoSolido, eixo: str, posicao: float,
     F1, z1 = _forcas_na_linha(r, a, i1, faixa)
     s_ = (posicao - linhas[i1 - 1]) / (linhas[i1] - linhas[i1 - 1])
     r0, r1 = _resultantes(F0, a, z0), _resultantes(F1, a, z1)
-    return tuple(float((1 - s_) * x0 + s_ * x1) for x0, x1 in zip(r0, r1))
+    if r.u.ndim == 1:
+        return tuple(float((1 - s_) * x0 + s_ * x1) for x0, x1 in zip(r0, r1))
+    return tuple((1 - s_) * x0 + s_ * x1 for x0, x1 in zip(r0, r1))
 
 
 def secao(r: ResultadoSolido, eixo: str, posicao: float, faixa: tuple[float, float] | None = None) -> Secao:
@@ -675,3 +804,23 @@ def secao(r: ResultadoSolido, eixo: str, posicao: float, faixa: tuple[float, flo
                  float((tr * z_).sum() / T) if T > 0 else float("nan"), C,
                  float((cp * z_).sum() / C) if C < 0 else float("nan"), float(area), float(zc),
                  np.column_stack([d[:, 0], z_, sn_]), d[:, 4:10])
+
+
+def resultado_unitarios(s: Sistema, U: np.ndarray, chaves: list) -> ResultadoSolido:
+    """Os unitários como um `ResultadoSolido` de várias colunas (u (n, k), volume (k, 3)), para as resultantes de seção
+    de todos de uma vez (`resultantes`); sem tensões nem reações (essas pelas `reacoes_unitarias`)."""
+    volume = np.array([s.peso if c == "peso" else (0.0, 0.0, 0.0) for c in chaves], float)
+    return ResultadoSolido(s.bloco, s.malha, s.modulo, s.nu, s.T @ U, np.zeros((0, 6)), {}, 0.0,
+                           "rígido" if s.rigido else "molas", [], volume, s.donos)
+
+
+def reacoes_unitarias(s: Sistema, U: np.ndarray) -> dict:
+    """id da estaca -> (3, k): (Rx, Ry, Rz) de cada unitário (Rz > 0 comprime a estaca), como em `resultado`."""
+    out = {}
+    for e in s.bloco.estacas:
+        g0 = s.mest[s.mestres_estaca[e.id]]
+        centro, kt, kv = s.estacas[e.id]
+        ux = s.T[3 * centro] @ U
+        uy = s.T[3 * centro + 1] @ U
+        out[e.id] = np.vstack([-kt * np.ravel(ux), -kt * np.ravel(uy), -kv * U[g0]])
+    return out

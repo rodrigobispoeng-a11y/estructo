@@ -1,0 +1,203 @@
+"""Planta de fôrmas e corte esquemático como desenhos da folha (pedido do Eng. Rodrigo, 27/11/2026 12h35 Cuiabá, opção
+«Desenhos na folha (como os detalhes)»). Sem Qt; ezdxf (MIT).
+
+Antes, a folha de fôrmas era só um contêiner: a planta entrava direto no DXF e no PDF na hora de Emitir (P.7l) e o
+corte esquemático não entrava em lugar nenhum. Agora os dois viram documentos do projeto com vista na folha, como os
+detalhes de armadura: aparecem na aba da folha, movem, trocam de escala e entram nos conflitos.
+
+O traçado vem da tela (a planta sai da cena da vista da planta e o corte, do desenho dos Dados do edifício), então o
+documento guarda o DXF pronto (mm do modelo, comprimido em `aplicacao["dxf"]`) e um retângulo na caixa dele, que dá o
+tamanho à montagem e aos conflitos. `saida_folha.dxf_da_vista` devolve esse DXF no lugar do desenho dos objetos. Quem
+gera o DXF (a tela) também o refaz quando a planta muda (`trocar_dxf`), por exemplo antes de emitir.
+"""
+from __future__ import annotations
+
+import base64
+import io
+import zlib
+
+from estructo.desenho import detalhes_tipicos as dt
+from estructo.desenho import documento as dd
+
+TIPO_PLANTA = "planta_formas"
+TIPO_CORTE = "corte_esquematico"
+APLICACAO = "desenho_da_tela"           # aplicacao["tipo"] dos dois
+NIVEL_CAIXA = 1
+NOME_NIVEL_CAIXA = "Caixa do desenho (não sai)"
+# escalas que o corte pode tomar para caber na área reservada (a maior que couber)
+ESCALAS_CORTE = (50, 75, 100, 125, 150, 200, 250, 300, 400, 500, 600, 750, 1000)
+# escalas para a planta que não cabe na escala da vista (hipótese: a seguinte da lista; D-645)
+ESCALAS_PLANTA = (50, 75, 100, 125, 150, 200, 250)
+
+
+def e_desenho_da_tela(doc) -> bool:
+    return (getattr(doc, "aplicacao", None) or {}).get("tipo") == APLICACAO
+
+
+def e_planta(doc) -> bool:
+    return e_desenho_da_tela(doc) and doc.tipo == TIPO_PLANTA
+
+
+def e_corte(doc) -> bool:
+    return e_desenho_da_tela(doc) and doc.tipo == TIPO_CORTE
+
+
+def _texto_dxf(dxf) -> str:
+    s = io.StringIO()
+    dxf.write(s)
+    return base64.b64encode(zlib.compress(s.getvalue().encode("utf-8"), 9)).decode("ascii")
+
+
+def dxf_do_documento(doc):
+    """O DXF guardado (mm do modelo), um documento ezdxf novo a cada chamada."""
+    import ezdxf
+    texto = zlib.decompress(base64.b64decode((doc.aplicacao or {})["dxf"])).decode("utf-8")
+    return ezdxf.read(io.StringIO(texto))
+
+
+def _caixa_mm(dxf) -> tuple[float, float, float, float]:
+    from ezdxf import bbox
+    e = bbox.extents(dxf.modelspace(), fast=True)
+    if not e.has_data:
+        raise ValueError("o desenho está vazio")
+    return (e.extmin.x, e.extmin.y, e.extmax.x, e.extmax.y)
+
+
+def _caixa_objeto(c_mm) -> dd.ObjetoDesenho:
+    x0, y0, x1, y1 = (v / 1000.0 for v in c_mm)
+    ret = dt.Primitiva("Polilinha", [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], fechada=True)
+    return dd.ObjetoDesenho(NIVEL_CAIXA, primitiva=ret)
+
+
+def documento(tipo: str, nome: str, dxf, escala: int, pavimento_id: str = "") -> dd.DocumentoDesenho:
+    """O documento do desenho `dxf` (ezdxf, mm do modelo) na `escala`."""
+    if tipo not in (TIPO_PLANTA, TIPO_CORTE):
+        raise ValueError(f"tipo {tipo!r}")
+    caixa = _caixa_objeto(_caixa_mm(dxf))
+    doc = dd.DocumentoDesenho(tipo=tipo, nome=nome, escala=int(escala), pavimento_id=pavimento_id,
+                              niveis=[dd.NivelDesenho(NIVEL_CAIXA, NOME_NIVEL_CAIXA)], objetos=[caixa])
+    doc.aplicacao = {"tipo": APLICACAO, "objetos": [caixa.id], "dxf": _texto_dxf(dxf)}
+    return doc
+
+
+def mesmo_desenho(doc, dxf) -> bool:
+    """O desenho guardado é igual ao `dxf` (as entidades, sem cabeçalho nem identificadores)."""
+    return _assinatura(dxf_do_documento(doc)) == _assinatura(dxf)
+
+
+def _assinatura(dxf) -> str:
+    import hashlib
+    h = hashlib.sha1()
+    for e in dxf.modelspace():
+        atributos = {k: v for k, v in e.dxfattribs().items() if k not in ("handle", "owner")}
+        extra = ""
+        if e.dxftype() == "LWPOLYLINE":
+            extra = repr([tuple(round(c, 6) for c in p) for p in e.get_points()])
+        elif e.dxftype() == "POLYLINE":
+            extra = repr([tuple(round(c, 6) for c in v.dxf.location) for v in e.vertices])
+        elif e.dxftype() == "HATCH":
+            extra = repr([repr(getattr(c, "vertices", None) or getattr(c, "edges", None)) for c in e.paths])
+        h.update(repr((e.dxftype(), sorted((k, repr(v)) for k, v in atributos.items()), extra)).encode("utf-8"))
+    return h.hexdigest()
+
+
+def trocar_dxf(edificio, documento_id: str, dxf, escala: int | None = None):
+    """Diferença que troca o desenho guardado (a planta mudou ou foi refeita noutra escala): o mesmo documento, a
+    caixa nova e, com `escala`, a escala do documento."""
+    from estructo.modelo import comandos as cm
+    doc = next((d for d in edificio.documentos if d.id == documento_id), None)
+    if doc is None or not e_desenho_da_tela(doc):
+        raise cm.ComandoRecusado("documento que não é planta nem corte da folha")
+    caixa = _caixa_objeto(_caixa_mm(dxf))
+    campos = {"objetos": [caixa], "aplicacao": {"tipo": APLICACAO, "objetos": [caixa.id], "dxf": _texto_dxf(dxf)}}
+    if escala is not None:
+        campos["escala"] = int(escala)
+    return cm.alterar(edificio, doc.id, **campos)
+
+
+def trocar_escala(edificio, vista_id: str, escala: int, dxf=None):
+    """Pedido do Eng. Rodrigo (27/11/2026 12h50 Cuiabá): trocar a escala da planta na folha aumenta os textos na
+    proporção. A tela refaz o desenho na escala nova (`dxf`, textos com a mesma altura impressa) e esta diferença
+    troca a escala da vista e o desenho guardado numa ação só (um Ctrl+Z volta os dois). Sem `dxf`, só a escala."""
+    from estructo.desenho import folha as fl
+    from estructo.modelo import comandos as cm
+    dif = fl.alterar_vista(edificio, vista_id, escala=int(escala))
+    if dxf is None:
+        return dif
+    v = cm.localizar(edificio, vista_id)[3]
+    troca = trocar_dxf(edificio, v.documento_id, dxf, escala)
+    return cm.Diferenca(f"Escala 1:{int(escala)}", edificio.id, alterados=dif.alterados + troca.alterados)
+
+
+def menor_texto_mm(dxf) -> float | None:
+    """A altura do menor texto do desenho (TEXT e MTEXT, mm do modelo); None se não há texto."""
+    alturas = [e.dxf.height for e in dxf.modelspace().query("TEXT ATTRIB") if e.dxf.height > 0]
+    alturas += [e.dxf.char_height for e in dxf.modelspace().query("MTEXT") if e.dxf.char_height > 0]
+    return min(alturas) if alturas else None
+
+
+def escala_do_corte(largura_mm_modelo: float, altura_mm_modelo: float, largura_papel: float, altura_papel: float,
+                    texto_mm_modelo: float | None, texto_minimo: float, escalas=ESCALAS_CORTE) -> tuple[int, bool]:
+    """A escala do corte esquemático na folha (pedido de 27/11/2026 12h50): só as escalas em que o menor texto sai
+    com pelo menos `texto_minimo` mm impressos (texto/N ≥ mínimo); delas, a menor em que o corte cabe na área.
+    Devolve (N, cabe). Se não cabe em nenhuma, a de N maior que ainda respeita o texto, e cabe = False (o texto
+    manda; quem chama acha outro lugar na folha). Sem texto, só a área conta."""
+    validas = [n for n in escalas if texto_mm_modelo is None or texto_mm_modelo / n >= texto_minimo - 1e-6]
+    if not validas:
+        validas = [escalas[0]]
+    for n in validas:
+        if largura_mm_modelo / n <= largura_papel + 1e-6 and altura_mm_modelo / n <= altura_papel + 1e-6:
+            return n, True
+    return validas[-1], False
+
+
+def em_mm(dxf, fator: float):
+    """Leva o desenho (todas as entidades do espaço do modelo) à escala `fator` (1000 para um DXF em metros)."""
+    from ezdxf.math import Matrix44
+    m = Matrix44.scale(fator, fator, fator)
+    for e in list(dxf.modelspace()):
+        try:
+            e.transform(m)
+        except (NotImplementedError, AttributeError):
+            e.destroy()
+    dxf.header["$INSUNITS"] = 4
+    return dxf
+
+
+def escala_que_cabe(largura_mm_modelo: float, altura_mm_modelo: float, largura_papel: float, altura_papel: float,
+                    escalas=ESCALAS_CORTE) -> int:
+    """A menor escala da lista (1:N de N menor = desenho maior) em que o desenho cabe na área; a maior se nenhuma."""
+    for n in escalas:
+        if largura_mm_modelo / n <= largura_papel + 1e-6 and altura_mm_modelo / n <= altura_papel + 1e-6:
+            return n
+    return escalas[-1]
+
+
+A4_MM = (210.0, 297.0)
+
+
+def cabe_em_a4(largura: float, altura: float) -> bool:
+    """A área cabe numa folha A4, em pé ou deitada."""
+    a, b = A4_MM
+    return (largura <= a + 1e-6 and altura <= b + 1e-6) or (largura <= b + 1e-6 and altura <= a + 1e-6)
+
+
+def area_do_corte(largura_mm_modelo: float, altura_mm_modelo: float, largura_base: float, altura_base: float,
+                  margem: float, texto_mm_modelo: float | None, texto_minimo: float,
+                  escalas=ESCALAS_CORTE) -> tuple[int, tuple[float, float], bool]:
+    """Pedido do Eng. Rodrigo (27/11/2026 12h59 Cuiabá): o corte que não cabe na área reservada com o menor texto de
+    `texto_minimo` mm faz a área crescer, até uma folha A4. Na maior escala 1:N que ainda respeita o texto (o menor
+    acréscimo de área), a área passa a (máx(base, corte/N + 2·margem)) nas duas direções; se isso passa de A4, a escala
+    seguinte da lista que caiba (o texto fica menor que o mínimo, `texto_ok` = False). Devolve (N, (largura, altura)
+    da área em mm, texto_ok)."""
+    validas = [n for n in escalas if texto_mm_modelo is None or texto_mm_modelo / n >= texto_minimo - 1e-6]
+    inicio = escalas.index(validas[-1]) if validas else 0
+
+    def area(n):
+        return (max(largura_base, largura_mm_modelo / n + 2 * margem),
+                max(altura_base, altura_mm_modelo / n + 2 * margem))
+    for n in escalas[inicio:]:
+        if cabe_em_a4(*area(n)):
+            return n, area(n), n in validas
+    return escalas[-1], area(escalas[-1]), escalas[-1] in validas
+

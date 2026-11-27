@@ -85,6 +85,9 @@ class Folha:
     revisoes: list = field(default_factory=list)     # RevisaoFolha, da primeira à última (P.7g)
     alteracoes: list = field(default_factory=list)   # [natureza, tipo, nome] desde a última revisão (P.7g)
     fase: str = FASE_PADRAO        # 25/11/2026: estudo preliminar, básico, executivo ou liberado para obra
+    # 27/11/2026 (pedido do Eng. Rodrigo, 12h59 Cuiabá): (largura, altura) em mm da área reservada do corte
+    # esquemático nesta folha, ajustada ao corte (até uma folha A4); () = a dos critérios de pranchas
+    area_corte: tuple = ()
 
     @property
     def liberada(self) -> bool:

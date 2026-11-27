@@ -380,6 +380,7 @@ class TelaInicialMixin:
                        alterar_criterios=self.alterar_criterios_pranchas,
                        caminho_espacamentos=self.caminho_espacamentos_folha())
         aba.registro = registro
+        aba.refazer_planta = lambda doc, n, e=edificio: self.planta_para_folha(e, doc.pavimento_id, n)[0]
         aba.vista.abrirDocumento.connect(lambda doc_id, e=edificio: self.abrir_documento_do_projeto(e, doc_id))
         aba.vista.selecaoMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
         aba.vista.folhaMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
@@ -759,6 +760,13 @@ class TelaInicialMixin:
         from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
         doc = next((d for d in edificio.documentos if d.id == documento_id), None)
         if doc is None:
+            return None
+        from estructo.desenho import planta_folha as plf
+        if plf.e_desenho_da_tela(doc):        # 27/11/2026: a planta e o corte se editam no modelo, não no desenho
+            if plf.e_planta(doc) and doc.pavimento_id:
+                self.abrir_modelador(("pavimento", edificio.id, doc.pavimento_id))
+            else:
+                self.editar_edificio(edificio.id)
             return None
         from estructo.desenho import verificacao as vf
         janela = JanelaDocumentoProjeto(doc, self, projeto=self.projeto, edificio=edificio)

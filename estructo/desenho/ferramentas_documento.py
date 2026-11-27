@@ -398,7 +398,7 @@ class _Edicao(Ferramenta):
             return None
         try:
             dif = self._planejar(doc, selecionados, *self.pontos)
-        except cd.ComandoRecusado:
+        except (cd.ComandoRecusado, ValueError):     # o ponto recusado sai: o próximo clique tenta de novo
             self.pontos.pop()
             raise
         self.terminou = True

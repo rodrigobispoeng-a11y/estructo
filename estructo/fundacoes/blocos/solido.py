@@ -710,6 +710,7 @@ class Secao:
     z_centro: float
     pontos: np.ndarray            # (n, 3): (t, z, σn) para o desenho da seção (t = coordenada no plano)
     campo: np.ndarray             # (n, 6): tensões completas nos mesmos pontos
+    tracao_inferior: float = 0.0  # kN, ∫ max(σn, 0) dA só abaixo de z̄ (o tirante do fundo, Q.5g B4)
 
 
 def _forcas_na_linha(r: ResultadoSolido, a: int, il: int, faixa) -> tuple[np.ndarray, float]:
@@ -881,7 +882,7 @@ def secao(r: ResultadoSolido, eixo: str, posicao: float, faixa: tuple[float, flo
     return Secao(eixo, posicao, N, V, Vh, M, T,
                  float((tr * z_).sum() / T) if T > 0 else float("nan"), C,
                  float((cp * z_).sum() / C) if C < 0 else float("nan"), float(area), float(zc),
-                 np.column_stack([d[:, 0], z_, sn_]), d[:, 4:10])
+                 np.column_stack([d[:, 0], z_, sn_]), d[:, 4:10], float(tr[z_ < zc].sum()))
 
 
 def resultado_unitarios(s: Sistema, U: np.ndarray, chaves: list) -> ResultadoSolido:

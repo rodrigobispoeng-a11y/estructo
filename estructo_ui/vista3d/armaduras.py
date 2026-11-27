@@ -22,7 +22,11 @@ from estructo.cena3d import CaixaCorte, PlanoCorte
 from estructo.colisao import cena as cn
 from estructo.colisao import ocorrencias as oc
 from estructo.colisao import propostas as pr
+from estructo.colisao import propriedades as pp
 from estructo_ui.vista3d.widget import Vista3D
+
+COR_CONCRETO_ESCURO = (0.30, 0.32, 0.35)     # 27/11/2026: concreto no fundo escuro (o cinza claro virava névoa)
+COR_SELECAO_ESCURO = (1.0, 1.0, 1.0)          # seleção no fundo escuro: branca, longe de todas as cores das bitolas
 
 CLASSES = (("", "Todas as classes"), ("C1", "C1 Interpenetração"), ("C2", "C2 Espaçamento"),
            ("C3", "C3 Cobrimento"), ("C4", "C4 Concretagem"), ("C5", "C5 Fora do concreto"),
@@ -60,12 +64,16 @@ class JanelaArmaduras3D(QWidget):
         self.vista.elementoClicado.connect(self._clicado)
         if hasattr(self.vista.renderer, "definir_realista"):   # aço com brilho e luz de estúdio (23/11/2026)
             self.vista.renderer.definir_realista(True)
+            # 27/11/2026 (Eng. Rodrigo): o clique e a pré-seleção atravessam o concreto translúcido até a barra
+            self.vista.renderer.tipos_sem_escolha = frozenset({cn.TIPO_HOSPEDEIRO})
+            self.vista.ligar_preselecao(True)
         divisor.addWidget(self.vista)
 
         painel = QWidget(divisor)
         painel.setObjectName("menuAvisosColisao")
         coluna = QVBoxLayout(painel)
         coluna.addWidget(self._painel_visualizacao())
+        coluna.addWidget(self._painel_propriedades())
         titulo_lista = QLabel("Avisos de colisão")
         titulo_lista.setObjectName("tituloAvisosColisao")
         titulo_lista.setStyleSheet("font-weight:600;")
@@ -156,7 +164,60 @@ class JanelaArmaduras3D(QWidget):
         else:
             self.vista.desenhar()
 
+    # --- propriedades da barra escolhida (Eng. Rodrigo, 27/11/2026) -------------------------------------------------
+    def _painel_propriedades(self) -> QWidget:
+        caixa = QGroupBox("Propriedades da barra")
+        caixa.setObjectName("propriedadesBarra3d")
+        linha = QVBoxLayout(caixa)
+        self.propriedades = QLabel()
+        self.propriedades.setObjectName("textoPropriedadesBarra3d")
+        self.propriedades.setWordWrap(True)
+        self.propriedades.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        linha.addWidget(self.propriedades)
+        self._mostrar_propriedades([])
+        return caixa
+
+    def _mostrar_propriedades(self, ids) -> None:
+        por_id = {b.id: b for b in self.sessao.barras}
+        barras = [por_id[i] for i in ids if i in por_id]
+        if not barras:
+            self.propriedades.setText("<i>Clique numa barra para ver as propriedades dela "
+                                      "(Ctrl + clique soma à seleção).</i>")
+            return
+        if len({(b.marca, b.elemento) for b in barras}) == 1 and barras[0].marca is not None or len(barras) == 1:
+            # uma posição (a barra clicada, ou a distribuição toda que o editor devolve): as propriedades da barra
+            # clicada e, havendo várias, a quantidade e os totais
+            b = next((x for x in barras if x.id == getattr(self, "_clicada", None)), barras[0])
+            linhas = list(pp.propriedades(b))
+            if len(barras) > 1:
+                n, comp, kg = pp.resumo(barras)
+                linhas += [("Selecionadas", str(n)), ("Comprimento total", f"{comp:.3f} m".replace(".", ",")),
+                           ("Peso total", f"{kg:.2f} kg".replace(".", ","))]
+            linhas.append(("Iguais na vista", str(pp.iguais(b, self.sessao.barras))))
+        else:
+            n, comp, kg = pp.resumo(barras)
+            posicoes = sorted({b.marca for b in barras if b.marca is not None})
+            linhas = [("Barras", str(n)),
+                      ("Posições", ", ".join(f"N{m}" for m in posicoes) or "—"),
+                      ("Comprimento total", f"{comp:.3f} m".replace(".", ",")),
+                      ("Peso total", f"{kg:.2f} kg".replace(".", ","))]
+        self.propriedades.setText("<table cellspacing='0' cellpadding='2'>" + "".join(
+            f"<tr><td style='color:#666;padding-right:10px'>{r}</td><td><b>{v}</b></td></tr>" for r, v in linhas)
+            + "</table>")
+
     # --- visualização (frente «Detalhe de armadura em 3D», pedidos do Eng. Rodrigo de 23/11/2026) -----------------
+    def _fundo_mudou(self, escuro: bool) -> None:
+        """No escuro, o concreto translúcido claro virava névoa sobre as barras: concreto escuro e seleção branca
+        (o azul da seleção se confundia com o ø6,3)."""
+        self.vista.renderer.cor_selecao = COR_SELECAO_ESCURO if escuro else None
+        self.vista.renderer.definir_selecao(self.vista.renderer.selecao)
+        self.vista.definir_fundo_escuro(escuro)
+        self._carregar()
+
+    def _cor_mudou(self, _i=None) -> None:
+        self.fundo_escuro.setChecked(self.cor.currentData() == "bitola")
+        self._carregar()
+
     def _painel_visualizacao(self) -> QWidget:
         caixa = QGroupBox("Visualização")
         caixa.setObjectName("visualizacaoArmaduras3d")
@@ -184,13 +245,19 @@ class JanelaArmaduras3D(QWidget):
         self.cor.setObjectName("corVista3d")
         self.cor.addItem("Realista (aço)", "aco")
         self.cor.addItem("Por bitola", "bitola")
-        self.cor.currentIndexChanged.connect(lambda _i: self._carregar())
+        self.cor.currentIndexChanged.connect(self._cor_mudou)
         g.addWidget(self.cor, 2, 1, 1, 2)
         self.legenda = QLabel("")
         self.legenda.setObjectName("legendaBitolas")
         self.legenda.setWordWrap(True)
         self.legenda.setVisible(False)
-        g.addWidget(self.legenda, 3, 0, 1, 3)
+        g.addWidget(self.legenda, 3, 0, 1, 2)
+        # 27/11/2026 (Eng. Rodrigo: «contraste maior ao ver as barras coloridas»): fundo escuro, ligado sozinho ao
+        # passar para a cor por bitola (as cores vivas saltam no escuro, como a tela dos editores); desligável
+        self.fundo_escuro = QCheckBox("Fundo escuro")
+        self.fundo_escuro.setObjectName("fundoEscuroVista3d")
+        self.fundo_escuro.toggled.connect(self._fundo_mudou)
+        g.addWidget(self.fundo_escuro, 3, 2)
         # visível e transparência por grupo
         self.grupos_vista: dict[str, tuple[QCheckBox, QSlider]] = {}
         tem_ativa = any(b.uso == "cordoalha" for b in self.sessao.barras) or bool(self.pecas)
@@ -273,6 +340,8 @@ class JanelaArmaduras3D(QWidget):
         barras = self.sessao.barras
         ativas = {b.id for b in barras if b.uso == "cordoalha"}
         por_bitola = self.cor.currentData() == "bitola"
+        if hasattr(self.vista.renderer, "definir_cores_vivas"):
+            self.vista.renderer.definir_cores_vivas(por_bitola)
         saida = []
         op_p, op_a = self._opacidade("passiva", 1.0), self._opacidade("ativa", 1.0)
         for b, x in zip(barras, cn.solidos(barras)):
@@ -287,7 +356,9 @@ class JanelaArmaduras3D(QWidget):
             saida.append(replace(x, cor=cn.cor_da_bitola(b.bitola) if por_bitola else cn.COR_ACO, opacidade=op_p))
         if self._visivel("concreto"):
             op_c = self._opacidade("concreto", cn.OPACIDADE_HOSPEDEIRO)
-            saida += [replace(x, opacidade=op_c) for x in cn.solidos((), self.sessao.hospedeiros)]
+            escuro = self.fundo_escuro.isChecked()
+            saida += [replace(x, opacidade=op_c, **({"cor": COR_CONCRETO_ESCURO} if escuro and x.cor == cn.COR_HOSPEDEIRO
+                                                   else {})) for x in cn.solidos((), self.sessao.hospedeiros)]
         if self._visivel("ativa"):
             saida += [replace(x, opacidade=min(x.opacidade, op_a)) for x in self.pecas]
         self.legenda.setVisible(por_bitola)
@@ -444,6 +515,7 @@ class JanelaArmaduras3D(QWidget):
         self.vista.renderer.definir_camera(camera)
         self.vista.ajustar_caixa_corte(caixa.minimo, caixa.maximo)
         self.vista.selecionar(cn.barras_do_item(item))
+        self._mostrar_propriedades(list(cn.barras_do_item(item)))
         self.barrasSelecionadas.emit(list(cn.barras_do_item(item)))
 
     def mostrar_tudo(self) -> None:
@@ -486,15 +558,19 @@ class JanelaArmaduras3D(QWidget):
             return
         if ident.startswith(cn.PREFIXO_HOSPEDEIRO):
             ident = ""
+        self._clicada = ident or None
         atuais = set(self.vista.cena.selecao) if aditivo else set()
         ids = sorted(atuais ^ {ident}) if ident else ([] if not aditivo else sorted(atuais))
         self.vista.selecionar(ids)
+        self._mostrar_propriedades(ids)
         self.barrasSelecionadas.emit(ids)
 
     def selecionar_barras(self, ids) -> None:
         """Seleção vinda do 2D: destaca as barras com esses IDs (os que não são barra ficam de fora)."""
         barras = {b.id for b in self.sessao.barras}
-        self.vista.selecionar([i for i in ids if i in barras])
+        escolhidas = [i for i in ids if i in barras]
+        self.vista.selecionar(escolhidas)
+        self._mostrar_propriedades(escolhidas)
 
     def closeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
         self.vista.fechar()

@@ -7,6 +7,8 @@ e o desenho ficam para o P.6i3.
 """
 from __future__ import annotations
 
+import math
+
 from estructo.geometria import poligonos as pg
 from estructo.modelo.blocos import _finito, _positivo, para_local, para_planta, secao_do_pilar
 
@@ -29,6 +31,26 @@ def fundacao_do_pilar(pav, pilar_id: str):
         if isinstance(f.pilares, list) and pilar_id in f.pilares:
             return f
     return None
+
+
+def _validar_corrida(sapata, base, nome, contorno) -> list:
+    """Corrida sob parede (sem pilares, carga linear positiva) ou sob pilar-parede (um pilar, a carga do pórtico); a
+    parede (largura bw, centrada no y local) dentro da base."""
+    from estructo.modelo import ERRO, Problema
+    p = []
+    pilares = sapata.pilares if isinstance(sapata.pilares, list) else []
+    if len(pilares) > 1:
+        p.append(Problema(ERRO, f"{base}.pilares", f"{nome}: a sapata corrida fica sob a parede ou sob um pilar-parede."))
+    q = getattr(sapata, "carga_linear", None)
+    if not pilares and q is not None and not _positivo(q):    # None: a das paredes do pavimento de cima
+        p.append(Problema(ERRO, f"{base}.carga_linear", f"{nome}: carga linear da parede (kN/m) deve ser positiva."))
+    bw = getattr(sapata, "largura_parede", None)
+    if not _positivo(bw):
+        p.append(Problema(ERRO, f"{base}.largura_parede", f"{nome}: largura da parede deve ser positiva."))
+    elif contorno is not None and not getattr(sapata, "eixo_parede", None) and (
+            min(x for x, _ in contorno) > -bw / 2 + 1e-9 or max(x for x, _ in contorno) < bw / 2 - 1e-9):
+        p.append(Problema(ERRO, f"{base}.largura_parede", f"{nome}: a base é mais estreita que a parede."))
+    return p
 
 
 def validar_sapata(sapata, base: str, edificio=None, pavimento=None) -> list:
@@ -72,6 +94,8 @@ def validar_sapata(sapata, base: str, edificio=None, pavimento=None) -> list:
     df = getattr(sapata, "profundidade", None)
     if df is not None and not (_finito(df) and _positivo(sapata.altura) and df >= sapata.altura - 1e-9):
         p.append(Problema(ERRO, f"{base}.profundidade", f"{nome}: a cota de apoio Df deve ser no mínimo a altura (h1)."))
+    if sapata.tipo == "Corrida":
+        return p + _validar_corrida(sapata, base, nome, contorno if contorno_ok else None)
     pilares = sapata.pilares if isinstance(sapata.pilares, list) else None
     if pilares is None or not all(isinstance(i, str) for i in pilares):
         p.append(Problema(ERRO, f"{base}.pilares", f"{nome}: pilares inválidos."))
@@ -144,19 +168,21 @@ LADOS_DIVISA = ("Esquerda", "Direita", "Abaixo", "Acima")   # lado da divisa no 
 
 
 def contorno_local(tipo: str, secoes_locais, aba: float | None = None, dimensoes=None,
-                   lado_divisa: str = LADOS_DIVISA[0]) -> list[tuple[float, float]]:
+                   lado_divisa: str = LADOS_DIVISA[0], com_divisa: bool | None = None) -> list[tuple[float, float]]:
     """P.6i2: retângulo da base (local, anti-horário) em volta da envoltória das seções dos pilares (u0..u1, v0..v1).
     - `aba` (m): a base passa a aba da envoltória em todos os lados; na de divisa, menos no lado da divisa, em que a
       face da sapata fica na face do pilar;
     - `dimensoes` (B em x local, L em y local, m): retângulo B × L centrado na envoltória; na de divisa, encostado na
       face do pilar do lado da divisa e centrado na outra direção.
+    `com_divisa` None = só a de divisa encosta na divisa; True também na associada de divisa (sapatas especiais,
+    fatia 1, 27/11/2026: pilar na divisa e pilar interno na mesma base, sem viga alavanca).
     ValueError se a base não cobrir os pilares ou se faltar medida."""
     us = [q[0] for s in secoes_locais for q in s]
     vs = [q[1] for s in secoes_locais for q in s]
     if not us:
         raise ValueError("sem pilares para a sapata")
     u0, u1, v0, v1 = min(us), max(us), min(vs), max(vs)
-    divisa = tipo == "Divisa"
+    divisa = (tipo == "Divisa") if com_divisa is None else bool(com_divisa)
     if divisa and lado_divisa not in LADOS_DIVISA:
         raise ValueError(f"lado da divisa desconhecido ({lado_divisa})")
     if dimensoes is not None:
@@ -180,16 +206,84 @@ def contorno_local(tipo: str, secoes_locais, aba: float | None = None, dimensoes
     return [(a[0], c[0]), (a[1], c[0]), (a[1], c[1]), (a[0], c[1])]
 
 
+def _de_5_em_5(m: float) -> float:
+    import math
+    return math.ceil(round(m / 0.05, 6)) * 0.05
+
+
+def contorno_na_resultante(secoes_locais, cargas, aba: float | None = None, dimensoes=None,
+                           lado_divisa: str | None = None) -> list[tuple[float, float]]:
+    """Sapatas especiais, fatia 1 (27/11/2026): base retangular (local, anti-horário) com o centroide na resultante das
+    cargas verticais dos pilares, para a pressão no solo ficar uniforme (Bowles, Foundation Analysis and Design, 5ª ed.,
+    1996, §9-3, sapata associada retangular). `cargas`: N (kN, > 0 compressão) de cada seção, na mesma ordem.
+    - direção da divisa (`lado_divisa`): a base começa na face do pilar mais próxima da divisa e vai até o simétrico
+      dela em relação à resultante (comprimento = 2 × distância da divisa à resultante); essa medida sai do cálculo, a
+      de `dimensoes` nessa direção é ignorada. Se a base não cobrir os pilares, recusa: caso de viga alavanca;
+    - direção sem divisa: base simétrica em relação à resultante, com a `aba` do pilar mais afastado dela, ou com a
+      medida de `dimensoes` (B em u, L em v), que precisa cobrir os pilares; com `aba` também dada, a medida que não
+      cobre cresce até a aba do pilar mais afastado (fatia 2, associada na resultante sem divisa).
+    Medidas calculadas (comprimento pela resultante, largura pela aba) arredondadas para cima de 5 em 5 cm, como as
+    sapatas do escritório (pranchas 004/006); a excentricidade que sobra é de no máximo 2,5 cm e entra na verificação.
+    Hipótese D-620: só N entra na resultante (os momentos na base dos pilares ficam para a verificação das tensões no
+    solo, que o motor do SapataCalc faz com eles)."""
+    secoes = [list(s) for s in secoes_locais]
+    ns = [float(n) for n in cargas]
+    if not secoes or len(ns) != len(secoes):
+        raise ValueError("informe uma carga para cada pilar da sapata")
+    if not all(_finito(n) and n >= 0 for n in ns) or sum(ns) <= 0:
+        raise ValueError("as cargas dos pilares devem ser de compressão, com soma positiva")
+    if lado_divisa is not None and lado_divisa not in LADOS_DIVISA:
+        raise ValueError(f"lado da divisa desconhecido ({lado_divisa})")
+    if dimensoes is None and (aba is None or not (_finito(aba) and aba >= 0)):
+        raise ValueError("a aba da sapata deve ser um número não negativo")
+    centros = [pg.centroide(s) for s in secoes]
+    total = sum(ns)
+    resultante = (sum(n * c[0] for n, c in zip(ns, centros)) / total,
+                  sum(n * c[1] for n, c in zip(ns, centros)) / total)
+    limites = []
+    for eixo, (menor, maior) in enumerate((("Esquerda", "Direita"), ("Abaixo", "Acima"))):
+        vals = [q[eixo] for s in secoes for q in s]
+        lo, hi, r = min(vals), max(vals), resultante[eixo]
+        if lado_divisa in (menor, maior):
+            face = lo if lado_divisa == menor else hi
+            comprimento = _de_5_em_5(2 * abs(r - face))
+            a, b = (face, face + comprimento) if lado_divisa == menor else (face - comprimento, face)
+            if a > lo + 1e-9 or b < hi - 1e-9:
+                raise ValueError("a resultante das cargas fica perto demais da divisa: a base centrada nela não cobre "
+                                 "todos os pilares (use a viga alavanca)")
+        else:
+            meia = max(r - lo, hi - r)
+            if dimensoes is not None:
+                dado = float(dimensoes[eixo])
+                if not _positivo(dado) or dado / 2 < meia - 1e-9:
+                    if aba is None or not (_finito(aba) and aba >= 0):
+                        raise ValueError("a medida dada não cobre os pilares com a base centrada na resultante")
+                    # fatia 2 (27/11/2026): sem divisa, a base cresce até cobrir o pilar mais afastado com a aba
+                    meia = _de_5_em_5(2 * (meia + float(aba))) / 2
+                else:
+                    meia = dado / 2
+            else:
+                meia = _de_5_em_5(2 * (meia + float(aba))) / 2
+            a, b = r - meia, r + meia
+        limites.append((a, b))
+    (a0, a1), (c0, c1) = limites
+    return [(a0, c0), (a1, c0), (a1, c1), (a0, c1)]
+
+
 def sapata_sob_pilares(edificio, pavimento_id: str, ids_pilares, tipo: str = "Isolada", aba: float | None = 0.40,
                        dimensoes=None, lado_divisa: str = LADOS_DIVISA[0], altura: float = 0.60,
-                       altura_borda: float = 0.25, nome: str = "S1"):
+                       altura_borda: float = 0.25, nome: str = "S1", com_divisa: bool | None = None, cargas=None):
     """P.6i2: sapata sob o pilar (isolada, de divisa) ou os pilares (associada) que nascem na planta. Origem no centro
     das seções e eixo x pelo pilar (um) ou pela direção entre os dois centros mais afastados (vários), como o bloco
-    (`modelo.blocos.centro_dos_pilares`, `angulo_dos_pilares`); base por `contorno_local`. ValueError com o motivo."""
+    (`modelo.blocos.centro_dos_pilares`, `angulo_dos_pilares`); base por `contorno_local`. ValueError com o motivo.
+    `com_divisa`: ver `contorno_local` (associada de divisa). `cargas` (N por pilar, na ordem de `ids_pilares`): base
+    centrada na resultante (`contorno_na_resultante`), com a divisa em `lado_divisa` se `com_divisa`."""
     from estructo.modelo.blocos import angulo_dos_pilares, centro_dos_pilares
     from estructo.modelo.elementos import TIPOS_SAPATA, Sapata
     if tipo not in TIPOS_SAPATA:
         raise ValueError(f"tipo de sapata desconhecido ({tipo})")
+    if tipo == "Corrida":
+        raise ValueError("a sapata corrida vai sob a parede (Fundações › Sapata corrida), não sob pilares")
     ids = list(ids_pilares)
     if tipo == "Associada" and len(ids) < 2:
         raise ValueError("a sapata associada precisa de ao menos dois pilares")
@@ -210,8 +304,182 @@ def sapata_sob_pilares(edificio, pavimento_id: str, ids_pilares, tipo: str = "Is
     sapata = Sapata(nome=nome, tipo=tipo, origem=centro_dos_pilares(secoes), angulo=angulo_dos_pilares(pilares, secoes),
                     altura=float(altura), altura_borda=float(altura_borda), pilares=[p.id for p in pilares])
     locais = [[para_local(sapata, q) for q in s] for s in secoes]
-    sapata.contorno = [(float(u), float(v)) for u, v in contorno_local(tipo, locais, aba, dimensoes, lado_divisa)]
+    divisa = (tipo == "Divisa") if com_divisa is None else bool(com_divisa)
+    if cargas is not None:
+        base = contorno_na_resultante(locais, cargas, aba, dimensoes, lado_divisa if divisa else None)
+    else:
+        base = contorno_local(tipo, locais, aba, dimensoes, lado_divisa, com_divisa)
+    sapata.contorno = [(float(u), float(v)) for u, v in base]
     return sapata
+
+
+def sapata_corrida(p0, p1, largura_parede: float, carga_linear: float, altura: float = 0.40, nome: str = "SC1",
+                   largura: float | None = None, tensao_admissivel: float | None = None,
+                   profundidade: float | None = None, gama_c: float = 25.0, gama_solo: float = 18.0):
+    """Sapata corrida sob parede (sapatas especiais, fatia 3, 27/11/2026): a parede do ponto `p0` ao `p1` (eixo, m, na
+    planta), com a origem no meio e o x local transversal (ângulo da parede − 90°), o y local ao longo da parede.
+    Largura B: a dada, ou a mínima pela pressão característica (`fundacoes.sapatas.corrida.largura_minima`, de 5 em
+    5 cm, nunca menor que a parede). Sapata reta (h0 = h1). ValueError com o motivo."""
+    from estructo.fundacoes.sapatas import corrida as cr
+    from estructo.modelo.elementos import Sapata
+    (x0, y0), (x1, y1) = p0, p1
+    comprimento = math.hypot(x1 - x0, y1 - y0)
+    if comprimento < 1e-6:
+        raise ValueError("a parede precisa de dois pontos distintos")
+    if not (_positivo(largura_parede) and _positivo(carga_linear) and _positivo(altura)):
+        raise ValueError("largura da parede, carga linear e altura devem ser positivas")
+    if largura is None:
+        if tensao_admissivel is None:
+            raise ValueError("sem a tensão admissível, informe a largura da corrida")
+        dados = cr.DadosCorrida(q=float(carga_linear), bw=float(largura_parede), h=float(altura),
+                                sigma_adm=float(tensao_admissivel),
+                                profundidade=float(profundidade if profundidade is not None else altura),
+                                gama_c=gama_c, gama_solo=gama_solo)
+        largura = max(cr.largura_minima(dados), float(largura_parede))
+    if largura < largura_parede - 1e-9:
+        raise ValueError("a corrida é mais estreita que a parede")
+    b, c = float(largura) / 2, comprimento / 2
+    return Sapata(nome=nome, tipo="Corrida", origem=((x0 + x1) / 2, (y0 + y1) / 2),
+                  angulo=math.atan2(y1 - y0, x1 - x0) - math.pi / 2, contorno=[(-b, -c), (b, -c), (b, c), (-b, c)],
+                  altura=float(altura), altura_borda=float(altura), pilares=[], tensao_admissivel=tensao_admissivel,
+                  profundidade=profundidade, carga_linear=float(carga_linear), largura_parede=float(largura_parede))
+
+
+def sapata_corrida_sob_pilar(edificio, pavimento_id: str, pilar_id: str, largura: float, altura: float = 0.40,
+                             nome: str = "SC1", tensao_admissivel: float | None = None,
+                             profundidade: float | None = None):
+    """Sapata corrida sob pilar-parede (sapatas especiais, fatia 3, 27/11/2026, a segunda pedida): o y local ao longo
+    do maior lado da seção, origem no centro dela; largura B dada (o cálculo diz a mínima, `calcular_corrida`) e o
+    comprimento do pilar mais a mesma aba (B − bw)/2 nas pontas, como a aba transversal (hipótese D-622). A carga vem
+    do pórtico (o pilar nasce na corrida). ValueError com o motivo."""
+    from estructo.modelo.elementos import Sapata
+    pilar = next((p for p in edificio.pilares if p.id == pilar_id), None)
+    if pilar is None:
+        raise ValueError(f"pilar inexistente ({pilar_id})")
+    if pilar.nasce_pavimento_id != pavimento_id:
+        raise ValueError(f"o pilar {pilar.nome} não nasce nesta planta")
+    secao = secao_do_pilar(edificio, pilar, pavimento_id)
+    lados = [(math.dist(a, b), a, b) for a, b in zip(secao, secao[1:] + secao[:1])]
+    _comp, a, b = max(lados, key=lambda t: t[0])
+    angulo = math.atan2(b[1] - a[1], b[0] - a[0]) - math.pi / 2
+    u = (math.cos(angulo), math.sin(angulo))
+    v = (-u[1], u[0])
+    cx = sum(x for x, _y in secao) / len(secao)
+    cy = sum(y for _x, y in secao) / len(secao)
+    proj_u = [(x - cx) * u[0] + (y - cy) * u[1] for x, y in secao]
+    proj_v = [(x - cx) * v[0] + (y - cy) * v[1] for x, y in secao]
+    bw, comp = max(proj_u) - min(proj_u), max(proj_v) - min(proj_v)
+    if not (_positivo(largura) and _positivo(altura)):
+        raise ValueError("largura e altura devem ser positivas")
+    if largura < bw - 1e-9:
+        raise ValueError("a corrida é mais estreita que o pilar-parede")
+    aba = (float(largura) - bw) / 2
+    b2, c2 = float(largura) / 2, comp / 2 + aba
+    uc, vc = (max(proj_u) + min(proj_u)) / 2, (max(proj_v) + min(proj_v)) / 2
+    origem = (cx + uc * u[0] + vc * v[0], cy + uc * u[1] + vc * v[1])
+    return Sapata(nome=nome, tipo="Corrida", origem=origem, angulo=angulo,
+                  contorno=[(-b2, -c2), (b2, -c2), (b2, c2), (-b2, c2)], altura=float(altura),
+                  altura_borda=float(altura), pilares=[pilar.id], tensao_admissivel=tensao_admissivel,
+                  profundidade=profundidade, carga_linear=None, largura_parede=bw)
+
+
+def carga_das_paredes_acima(edificio, pavimento_id: str, p0, p1, largura_parede: float) -> float | None:
+    """Carga linear característica (kN/m) das paredes do pavimento de cima sobre o trecho reto p0–p1 (planta) da
+    corrida (Eng. Rodrigo, 27/11/2026: a carga da parede vem das paredes do pavimento de cima). Entram as cargas
+    lineares das lajes da planta imediatamente acima (`Laje.cargas_lineares`, permanentes e variáveis) com trecho
+    paralelo ao eixo e a no máximo bw/2 dele, na parte que se sobrepõe; vale o maior total por metro ao longo do
+    trecho (as paredes que se somam no mesmo ponto somam). None sem parede sobre o eixo."""
+    from estructo.modelo.comandos import pavimento_acima
+    acima = pavimento_acima(edificio, pavimento_id)
+    if acima is None:
+        return None
+    (x0, y0), (x1, y1) = p0, p1
+    comp = math.hypot(x1 - x0, y1 - y0)
+    if comp < 1e-9:
+        return None
+    ux, uy = (x1 - x0) / comp, (y1 - y0) / comp
+    tol = float(largura_parede) / 2 + 1e-6
+    trechos = []                                     # (s0, s1, valor) ao longo do eixo
+    for laje in getattr(acima, "lajes", []) or []:
+        for c in getattr(laje, "cargas_lineares", []) or []:
+            for a, b in zip(c.pontos, c.pontos[1:]):
+                sa = (a[0] - x0) * ux + (a[1] - y0) * uy
+                sb = (b[0] - x0) * ux + (b[1] - y0) * uy
+                da = -(a[0] - x0) * uy + (a[1] - y0) * ux
+                db = -(b[0] - x0) * uy + (b[1] - y0) * ux
+                if abs(da) > tol or abs(db) > tol:
+                    continue                         # fora da faixa da parede ou atravessando
+                lo, hi = max(min(sa, sb), 0.0), min(max(sa, sb), comp)
+                if hi - lo > 1e-6:
+                    trechos.append((lo, hi, float(c.valor)))
+    if not trechos:
+        return None
+    pontos = sorted({v for lo, hi, _ in trechos for v in (lo, hi)})
+    meios = [(a + b) / 2 for a, b in zip(pontos, pontos[1:])]
+    return max(sum(v for lo, hi, v in trechos if lo <= m <= hi) for m in meios)
+
+
+def contorno_em_l(p0, p1, p2, largura: float) -> list[tuple[float, float]]:
+    """Contorno da corrida em L (anti-horário quando a quina vira à esquerda): o eixo p0–p1–p2 (ângulo reto em p1)
+    afastado B/2 dos dois lados, com a quina em esquadro e as pontas retas em p0 e p2. ValueError fora do esquadro."""
+    def unit(a, b):
+        n = math.hypot(b[0] - a[0], b[1] - a[1])
+        if n < 1e-6:
+            raise ValueError("a parede precisa de pontos distintos")
+        return ((b[0] - a[0]) / n, (b[1] - a[1]) / n)
+    d1, d2 = unit(p0, p1), unit(p1, p2)
+    if abs(d1[0] * d2[0] + d1[1] * d2[1]) > 1e-6:
+        raise ValueError("a corrida contínua em L pede a quina em ângulo reto")
+    b = float(largura) / 2
+    n1, n2 = (-d1[1], d1[0]), (-d2[1], d2[0])
+
+    def p(c, *termos):
+        return (c[0] + sum(k * v[0] for k, v in termos), c[1] + sum(k * v[1] for k, v in termos))
+    pts = [p(p0, (b, n1)), p(p1, (b, n1), (b, n2)), p(p2, (b, n2)), p(p2, (-b, n2)), p(p1, (-b, n1), (-b, n2)),
+           p(p0, (-b, n1))]
+    area = sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]))
+    return pts if area > 0 else pts[::-1]
+
+
+def sapata_corrida_em_l(p0, p1, p2, largura_parede: float, carga_linear: float | None, altura: float = 0.40,
+                        nome: str = "SC1", largura: float | None = None, tensao_admissivel: float | None = None,
+                        profundidade: float | None = None, gama_c: float = 25.0, gama_solo: float = 18.0):
+    """Corrida contínua em L sob parede (Eng. Rodrigo, 27/11/2026: «em L»): uma sapata só, eixo p0–p1–p2 com a
+    quina em ângulo reto em p1 (origem na quina, ângulo zero: local = planta − p1). Largura B dada ou a mínima pela
+    carga (`corrida.largura_minima`), a mesma nos dois trechos. `carga_linear` None = das paredes do pavimento de
+    cima (a largura, então, precisa ser dada ou calculada antes por quem chama)."""
+    from estructo.fundacoes.sapatas import corrida as cr
+    from estructo.modelo.elementos import Sapata
+    if not (_positivo(largura_parede) and _positivo(altura)):
+        raise ValueError("largura da parede e altura devem ser positivas")
+    if largura is None:
+        if tensao_admissivel is None or not _positivo(carga_linear):
+            raise ValueError("sem a tensão admissível e a carga, informe a largura da corrida")
+        dados = cr.DadosCorrida(q=float(carga_linear), bw=float(largura_parede), h=float(altura),
+                                sigma_adm=float(tensao_admissivel),
+                                profundidade=float(profundidade if profundidade is not None else altura),
+                                gama_c=gama_c, gama_solo=gama_solo)
+        largura = max(cr.largura_minima(dados), float(largura_parede))
+    if largura < largura_parede - 1e-9:
+        raise ValueError("a corrida é mais estreita que a parede")
+    planta = contorno_em_l(p0, p1, p2, largura)
+    ox, oy = p1
+    return Sapata(nome=nome, tipo="Corrida", origem=(float(ox), float(oy)), angulo=0.0,
+                  contorno=[(x - ox, y - oy) for x, y in planta], altura=float(altura), altura_borda=float(altura),
+                  pilares=[], tensao_admissivel=tensao_admissivel, profundidade=profundidade,
+                  carga_linear=float(carga_linear) if carga_linear is not None else None,
+                  largura_parede=float(largura_parede),
+                  eixo_parede=[(p[0] - ox, p[1] - oy) for p in (p0, p1, p2)])
+
+
+def trechos_da_corrida(sapata) -> list:
+    """Os trechos retos do eixo da corrida sob parede, na planta: o eixo em L, ou o y local da reta."""
+    if getattr(sapata, "eixo_parede", None):
+        pts = [para_planta(sapata, q) for q in sapata.eixo_parede]
+    else:
+        ys = [y for _x, y in sapata.contorno]
+        pts = [para_planta(sapata, (0.0, min(ys))), para_planta(sapata, (0.0, max(ys)))]
+    return list(zip(pts, pts[1:]))
 
 
 def eixo_da_viga_alavanca(edificio, pav, va):
@@ -286,13 +554,16 @@ def parametros_da_sapata(edificio, pavimento_id: str, sapata) -> dict:
     a0, a1, c0, c1 = _caixa(sapata.contorno)
     abas = {"Esquerda": u0 - a0, "Direita": a1 - u1, "Abaixo": v0 - c0, "Acima": c1 - v1}
     lado = LADOS_DIVISA[0]
-    if sapata.tipo == "Divisa":
-        lado = next((k for k in LADOS_DIVISA if abs(abas[k]) < 1e-6), LADOS_DIVISA[0])
-    outras = [v for k, v in abas.items() if not (sapata.tipo == "Divisa" and k == lado)]
+    rentes = [k for k in LADOS_DIVISA if abs(abas[k]) < 1e-6]
+    # associada de divisa (sapatas especiais, fatia 1): um lado só rente à face dos pilares
+    divisa = sapata.tipo == "Divisa" or (sapata.tipo == "Associada" and len(rentes) == 1)
+    if divisa:
+        lado = rentes[0] if rentes else LADOS_DIVISA[0]
+    outras = [v for k, v in abas.items() if not (divisa and k == lado)]
     por_aba = all(abs(v - outras[0]) < 1e-6 for v in outras) and outras[0] >= -1e-9
-    if sapata.tipo == "Divisa" and abs(abas[lado]) >= 1e-6:
+    if divisa and abs(abas[lado]) >= 1e-6:
         por_aba = False
-    return {"tipo": sapata.tipo, "modo": "aba" if por_aba else "dimensoes",
+    return {"tipo": sapata.tipo, "modo": "aba" if por_aba else "dimensoes", "divisa": divisa,
             "aba": round(max(outras[0], 0.0), 9) if por_aba else 0.40,
             "b": round(a1 - a0, 9), "l": round(c1 - c0, 9), "lado_divisa": lado,
             "altura": float(sapata.altura), "altura_borda": float(sapata.altura_borda), "folga": float(sapata.folga)}
@@ -318,11 +589,34 @@ def campos_redimensionados(edificio, pavimento_id: str, sapata, valores: dict) -
     if not (_finito(folga) and folga >= 0):
         raise ValueError("a folga deve ser um número não negativo")
     por_aba = valores.get("modo", "aba") == "aba"
+    com_divisa = True if tipo == "Divisa" else (tipo == "Associada" and bool(valores.get("divisa", False)))
     contorno = contorno_local(tipo, locais, valores.get("aba") if por_aba else None,
                               None if por_aba else (valores["b"], valores["l"]),
-                              valores.get("lado_divisa", LADOS_DIVISA[0]))
+                              valores.get("lado_divisa", LADOS_DIVISA[0]), com_divisa)
     return {"tipo": tipo, "contorno": [(float(u), float(v)) for u, v in contorno], "altura": h1, "altura_borda": h0,
             "folga": folga}
+
+
+def campos_na_resultante(edificio, pavimento_id: str, sapata, cargas: dict) -> dict:
+    """Sapatas especiais, fatia 1 (27/11/2026): «Centrar a base na resultante» da associada. `cargas`: {id do pilar: N
+    (kN)}, as da combinação característica escolhida. A base fica com o centroide na resultante
+    (`contorno_na_resultante`), no sistema local atual: na associada de divisa (lado rente lido por
+    `parametros_da_sapata`), a base continua na divisa e o comprimento sai do cálculo; a outra medida fica a atual.
+    Devolve os campos do comando `alterar`. ValueError com o motivo."""
+    if sapata.tipo != "Associada":
+        raise ValueError("só a sapata associada se centra na resultante das cargas")
+    pilares, locais = secoes_no_sistema_da_sapata(edificio, pavimento_id, sapata)
+    faltam = [p.nome for p in pilares if p.id not in cargas]
+    if faltam:
+        raise ValueError(f"sem a carga de {', '.join(faltam)}")
+    par = parametros_da_sapata(edificio, pavimento_id, sapata)
+    # a menor aba atual (da face dos pilares à borda), para a base crescer se a resultante a afastar de um pilar
+    a0, a1, c0, c1 = _caixa(sapata.contorno)
+    s0, s1, t0, t1 = _caixa([q for sec in locais for q in sec])
+    aba = max(min(s0 - a0, a1 - s1, t0 - c0, c1 - t1), 0.0)
+    contorno = contorno_na_resultante(locais, [cargas[p.id] for p in pilares], aba=aba, dimensoes=(par["b"], par["l"]),
+                                      lado_divisa=par["lado_divisa"] if par["divisa"] else None)
+    return {"contorno": [(float(u), float(v)) for u, v in contorno]}
 
 
 # --- P.6i3a: forma em 3D e em planta --------------------------------------------------------------------------------

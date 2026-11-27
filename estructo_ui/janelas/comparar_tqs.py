@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from estructo.tqs import comparar_vigas as cv
+from estructo.tqs import comparar_cargas as cc
 from estructo.tqs import comparar_fundacoes as cf
 from estructo.tqs import resultados_pilares as rp
 
@@ -51,7 +52,10 @@ NOTA_FUNDACOES = ("O TQS é a referência de comparação, não gabarito. Situa�
                   "(docs/validacao/TOLERANCIAS.md). Blocos: geometria (FUNDAC\\BLOCO.LST) e carga característica do "
                   "pilar no bloco (ESPACIAL\\PORLID.TXT × combinações características do Estructo); armaduras "
                   "informativas (Blévot no TQS, treliça no Estructo).")
-VIGAS, PILARES, FUNDACOES = "Vigas", "Pilares", "Fundações"
+NOTA_EQUILIBRIO = ("Soma das reações por caso do pórtico (TOLERANCIAS v1, item 4: 0,1 %): TQS ESPACIAL\\FORnnnn.Lst × "
+                   "pórtico do Estructo. Peso Próprio ↔ PP, Cargas permanentes ↔ Permanente, Cargas acidentais ↔ "
+                   "Variável, Todas ↔ a soma dos três; vento e outros casos, informativos.")
+VIGAS, PILARES, FUNDACOES, EQUILIBRIO = "Vigas", "Pilares", "Fundações", "Equilíbrio"
 
 
 def _num(x, casas: int = 2) -> str:
@@ -142,7 +146,8 @@ class JanelaCompararTQS(QDialog):
     Vigas / Pilares; os pilares são do edifício inteiro (sem planta nem pavimento)."""
 
     def __init__(self, comparar, pavimentos: list[tuple[str, str]], pasta_inicial: str = "",
-                 pavimento_atual: str | None = None, pai=None, comparar_pilares=None, comparar_fundacoes=None) -> None:
+                 pavimento_atual: str | None = None, pai=None, comparar_pilares=None, comparar_fundacoes=None,
+                 comparar_equilibrio=None) -> None:
         super().__init__(pai)
         self.setWindowTitle("Comparar resultados com o TQS")
         self.setObjectName("janelaCompararTqs")
@@ -150,6 +155,7 @@ class JanelaCompararTQS(QDialog):
         self._comparar = comparar
         self._comparar_pilares = comparar_pilares
         self._comparar_fundacoes = comparar_fundacoes
+        self._comparar_equilibrio = comparar_equilibrio
         self.comparacoes: list[cv.ComparacaoViga] = []
         self.avisos: list[str] = []
         caixa = QVBoxLayout(self)
@@ -161,6 +167,8 @@ class JanelaCompararTQS(QDialog):
             self.elemento.addItem(PILARES)
         if comparar_fundacoes is not None:
             self.elemento.addItem(FUNDACOES)
+        if comparar_equilibrio is not None:
+            self.elemento.addItem(EQUILIBRIO)
         self.elemento.currentTextChanged.connect(self._trocar_elemento)
         linha.addWidget(self.elemento)
         self.pasta = QLineEdit(pasta_inicial)
@@ -265,6 +273,10 @@ class JanelaCompararTQS(QDialog):
         return self.elemento.currentText() == FUNDACOES
 
     @property
+    def equilibrio(self) -> bool:
+        return self.elemento.currentText() == EQUILIBRIO
+
+    @property
     def edificio_inteiro(self) -> bool:
         """Pilares e fundações: o edifício inteiro, sem planta nem pavimento."""
         return self.elemento.currentText() != VIGAS
@@ -276,7 +288,8 @@ class JanelaCompararTQS(QDialog):
         self.abas.setTabEnabled(self.abas.indexOf(self.grafico), not p)
         self.tabela.setHorizontalHeaderLabels(("Lance" if self.pilares else "" if self.fundacoes else "Vão",)
                                               + COLUNAS[1:])
-        self.nota.setText(NOTA_PILARES if self.pilares else NOTA_FUNDACOES if self.fundacoes else NOTA)
+        self.nota.setText(NOTA_PILARES if self.pilares else NOTA_FUNDACOES if self.fundacoes
+                          else NOTA_EQUILIBRIO if self.equilibrio else NOTA)
         self.comparacoes, self.avisos = [], []
         self.lista.clear()
         self.resumo.setText("")
@@ -295,6 +308,9 @@ class JanelaCompararTQS(QDialog):
             if self.pilares:
                 tem = rp.tem_resultados_de_pilares(pasta) if pasta else False
                 falta = "Nenhum PILAR\\SELEC.LST nesta pasta: processe os pilares no TQS."
+            elif self.equilibrio:
+                tem = cc.tem_resultados(pasta) if pasta else False
+                falta = "Nenhum ESPACIAL\\FORnnnn.Lst nesta pasta: processe o pórtico espacial no TQS."
             else:
                 tem = cf.tem_resultados_de_fundacoes(pasta) if pasta else False
                 falta = "Nenhum FUNDAC\\BLOCO.LST nem ESPACIAL\\PORLID.TXT nesta pasta: processe as fundações no TQS."
@@ -323,6 +339,8 @@ class JanelaCompararTQS(QDialog):
                 self.comparacoes, self.avisos = self._comparar_pilares(self.pasta.text().strip())
             elif self.fundacoes:
                 self.comparacoes, self.avisos = self._comparar_fundacoes(self.pasta.text().strip())
+            elif self.equilibrio:
+                self.comparacoes, self.avisos = self._comparar_equilibrio(self.pasta.text().strip())
             else:
                 self.comparacoes, self.avisos = self._comparar(self.pasta.text().strip(), self.planta.currentText(),
                                                                self.pavimento.currentData())

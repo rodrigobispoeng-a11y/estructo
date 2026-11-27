@@ -18,6 +18,8 @@ from __future__ import annotations
 import io
 import math
 from dataclasses import replace
+from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 
@@ -88,13 +90,14 @@ def _normais(pontos: np.ndarray, tris: np.ndarray) -> np.ndarray:
     return n / tam[:, None]
 
 
-def _coordenadas_triplanares(vertices: np.ndarray, normais: np.ndarray) -> np.ndarray:
-    """(V, 2): cada vértice (já um por triângulo) projetado no plano dos eixos mais perpendicular à normal da face."""
+def _coordenadas_triplanares(vertices: np.ndarray, normais: np.ndarray, tamanho_m: float = TAMANHO_TEXTURA_M) -> np.ndarray:
+    """(V, 2): cada vértice (já um por triângulo) projetado no plano dos eixos mais perpendicular à normal da face,
+    uma repetição da textura a cada `tamanho_m`."""
     eixo = np.argmax(np.abs(normais), axis=1)
     eixo = np.repeat(eixo, 3)
     u = np.where(eixo == 0, vertices[:, 1], vertices[:, 0])
     v = np.where(eixo == 2, vertices[:, 1], vertices[:, 2])
-    return np.column_stack([u, v]) / TAMANHO_TEXTURA_M
+    return np.column_stack([u, v]) / tamanho_m
 
 
 def _vtk_textura_rgb(img: np.ndarray, srgb: bool):
@@ -115,14 +118,51 @@ def _vtk_textura_rgb(img: np.ndarray, srgb: bool):
     return t
 
 
-def _vtk_textura_normal(altura: np.ndarray):
+PASTA_TEXTURAS = Path(__file__).with_name("texturas")
+TEXTURAS_FOTO = {                 # nome na tela: (pasta, metros por repetição); ver texturas/LEIA-ME.md
+    "Concreto granular": ("concreto_granular", 2.0),
+    "Concreto desgastado": ("concreto_desgastado", 2.0),
+    "Reboco": ("reboco", 2.0),
+}
+SATURACAO_FOTO = 0.35             # quanto do matiz da foto fica (a cor do grupo soma o dela)
+CLARIDADE_TEXTURA = 225.0          # média da cor depois de normalizada (a cor do grupo é quem dá o tom)
+
+
+@lru_cache(maxsize=8)
+def _mapas_da_textura(nome: str) -> dict:
+    """Mapas PBR da textura: `cor` (RGB uint8), `normal` (RGB uint8, espaço tangente), `orm` (oclusão, rugosidade,
+    metal) ou None, `tamanho` (m por repetição) e `relevo` (escala do mapa de normais).
+
+    As fotos têm o albedo físico do concreto (escuro, média ~100). A cor é normalizada para a média
+    `CLARIDADE_TEXTURA`, guardando as variações e o matiz da foto: o tom final é o da cor do grupo no estilo, que
+    continua editável."""
+    from PIL import Image
+    if nome in TEXTURAS_FOTO:
+        pasta, tamanho = TEXTURAS_FOTO[nome]
+        d = PASTA_TEXTURAS / pasta
+        cor = np.asarray(Image.open(d / "cor.jpg").convert("RGB"), float)
+        lum_px = cor @ np.array([0.2126, 0.7152, 0.0722])
+        cor = lum_px[..., None] + SATURACAO_FOTO * (cor - lum_px[..., None])     # o matiz da foto, atenuado
+        cor = np.clip(np.round(cor * CLARIDADE_TEXTURA / max(lum_px.mean(), 1.0)), 0, 255).astype(np.uint8)
+        normal = np.asarray(Image.open(d / "normal.png").convert("RGB"), np.uint8)
+        rug = np.asarray(Image.open(d / "rugosidade.png").convert("L"), np.uint8)
+        orm = np.dstack([np.full_like(rug, 255), rug, np.zeros_like(rug)])
+        # a imagem vem de cima para baixo; a textura do VTK começa embaixo
+        return {"cor": cor[::-1].copy(), "normal": normal[::-1].copy(), "orm": orm[::-1].copy(),
+                "tamanho": tamanho, "relevo": 1.0}
+    cinza = textura_concreto(nome)
+    return {"cor": np.repeat(cinza[..., None], 3, axis=2), "normal": _normal_do_relevo(cinza), "orm": None,
+            "tamanho": TAMANHO_TEXTURA_M, "relevo": 0.6}
+
+
+def _normal_do_relevo(altura: np.ndarray) -> np.ndarray:
     """Mapa de normais (espaço tangente) do relevo da textura: poros e juntas afundam, o grão dá aspereza."""
     a = altura.astype(float) / 255.0
     dx = (np.roll(a, -1, 1) - np.roll(a, 1, 1)) * 2.0
     dy = (np.roll(a, -1, 0) - np.roll(a, 1, 0)) * 2.0
     n = np.dstack([-dx, -dy, np.ones_like(a)])
     n /= np.linalg.norm(n, axis=2, keepdims=True)
-    return _vtk_textura_rgb(np.round((n * 0.5 + 0.5) * 255).astype(np.uint8), srgb=False)
+    return np.round((n * 0.5 + 0.5) * 255).astype(np.uint8)
 
 
 def _tangentes_triplanares(normais: np.ndarray) -> np.ndarray:
@@ -239,13 +279,11 @@ def _ator_das_faces(prismas, estilo: pv.EstiloPerspectiva):
     nv = numpy_to_vtk(np.ascontiguousarray(np.repeat(normais, 3, axis=0)), deep=True)
     nv.SetName("Normals")
     poly.GetPointData().SetNormals(nv)
-    textura = None
-    if realista and estilo.textura != "Nenhuma":
-        tc = numpy_to_vtk(np.ascontiguousarray(_coordenadas_triplanares(vert, normais)), deep=True)
+    mapas = _mapas_da_textura(estilo.textura) if realista and estilo.textura != "Nenhuma" else None
+    if mapas is not None:
+        tc = numpy_to_vtk(np.ascontiguousarray(_coordenadas_triplanares(vert, normais, mapas["tamanho"])), deep=True)
         tc.SetName("TCoords")
         poly.GetPointData().SetTCoords(tc)
-        cinza = textura_concreto(estilo.textura)
-        textura = _vtk_textura_rgb(np.repeat(cinza[..., None], 3, axis=2), srgb=True)
     mp = vtkPolyDataMapper()
     mp.SetInputData(poly)
     mp.ScalarVisibilityOn()
@@ -260,10 +298,13 @@ def _ator_das_faces(prismas, estilo: pv.EstiloPerspectiva):
         pr.SetInterpolationToPBR()
         pr.SetMetallic(0.0)
         pr.SetRoughness(0.88)
-        if textura is not None:
-            pr.SetBaseColorTexture(textura)
-            pr.SetNormalTexture(_vtk_textura_normal(cinza))
-            pr.SetNormalScale(0.6)
+        if mapas is not None:
+            pr.SetBaseColorTexture(_vtk_textura_rgb(mapas["cor"], srgb=True))
+            pr.SetNormalTexture(_vtk_textura_rgb(mapas["normal"], srgb=False))
+            pr.SetNormalScale(mapas["relevo"])
+            if mapas.get("orm") is not None:
+                pr.SetORMTexture(_vtk_textura_rgb(mapas["orm"], srgb=False))
+                pr.SetRoughness(1.0)                  # a rugosidade vem do mapa
             tg = numpy_to_vtk(np.ascontiguousarray(_tangentes_triplanares(normais)), deep=True)
             tg.SetName("Tangents")
             poly.GetPointData().SetTangents(tg)

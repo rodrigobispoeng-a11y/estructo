@@ -110,3 +110,18 @@ def test_realista_sem_sombra_projetada_no_chao():
     magenta = (np.minimum(px[:, 0], px[:, 2]).astype(int) - px[:, 1]) > 30
     assert not verde.any() and not magenta.any()
     assert _tem(px, "#FFFFFF", tol=2) > len(px) * 0.3
+
+
+def test_texturas_foto_pbr():
+    """As três fotos PBR (Poly Haven, CC0): cor normalizada para a média 225 (cálculo: média de luminância × 225 /
+    média original), normal em espaço tangente (componente z, azul, perto de 1 → canal ~255), rugosidade no G."""
+    from estructo_ui.vista3d.perspectiva import TEXTURAS_FOTO, _mapas_da_textura
+    assert set(TEXTURAS_FOTO) <= set(pv.TEXTURAS)
+    for nome in TEXTURAS_FOTO:
+        m = _mapas_da_textura(nome)
+        lum = (m["cor"].astype(float) @ np.array([0.2126, 0.7152, 0.0722])).mean()
+        assert abs(lum - 225) < 6, nome
+        assert m["normal"][..., 2].mean() > 230 and m["orm"][..., 2].max() == 0 and m["tamanho"] > 0
+    e = pv.estilo_pre_definido("Realista")
+    e.textura = "Concreto granular"
+    assert len(_imagem(e)) == 240 * 240

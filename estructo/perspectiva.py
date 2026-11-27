@@ -109,7 +109,8 @@ def pixels(medida_mm: float, dpi: int) -> int:
 
 # --- estilo -------------------------------------------------------------------------------------------------------
 ESTILOS = ("Esquemático", "Realista")
-TEXTURAS = ("Nenhuma", "Concreto liso", "Concreto aparente")
+TEXTURAS = ("Nenhuma", "Concreto liso", "Concreto aparente", "Concreto granular", "Concreto desgastado", "Reboco")
+# as três últimas são fotos PBR (Poly Haven, CC0) enviadas pelo Eng. Rodrigo em 27/11/2026; as outras, procedurais
 # grupos de cor da perspectiva (o tipo do prisma da `geometria.solidos` cai num deles)
 GRUPOS = ("Pilares", "Vigas", "Lajes", "Escadas", "Fundações", "Contenções")
 GRUPO_DO_TIPO = {

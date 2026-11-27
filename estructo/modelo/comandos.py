@@ -247,7 +247,8 @@ FORA_DA_COPIA = {
     "Laje": {"contorno", "furos", "vigas_contorno", "ponto_titulo", "marcas_nivel",
              "cargas_lineares"},             # K.4d: a parede tem lugar na planta, não passa para outra laje
     "Escada": {"pontos", "apoios"},                    # K.10b: os apoios são do lugar da escada
-    "BlocoEstacas": {"origem", "angulo", "pilares"},   # Q.2b: posição e pilares são do lugar, não passam adiante
+    # Q.2b: posição e pilares são do lugar, não passam adiante; Q.5e: a edição da treliça cita os pilares deste bloco
+    "BlocoEstacas": {"origem", "angulo", "pilares", "edicao_trelica"},
     "Sapata": {"origem", "angulo", "pilares"},         # P.6i1: como o bloco
     "VigaAlavanca": {"sapata_divisa", "equilibrio"},
     "Muro": {"pontos", "lado_aterro"},                  # P.6c1: o lugar e o lado do aterro são da planta

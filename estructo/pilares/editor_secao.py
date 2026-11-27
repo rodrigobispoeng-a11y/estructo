@@ -120,8 +120,7 @@ def ferros_em_corte(doc, pontos, lance: dict, *, nivel_simbolo: int, nivel_texto
         f.bitola = float(bitola)
     f.quantidade = len(pontos)
     f.marca = marca_automatica(doc, f)
-    if hasattr(f, "vinculo"):
-        f.vinculo = None
+    f.vinculo = ""                      # a cópia não fica presa ao ferro de origem (o vínculo é texto; "" = nenhum)
     novos.append(dd.ObjetoDesenho(ref.nivel, ferro=f))
     ys = [p[1] for p in f.pontos]
     c = getattr(f, "comprimento_cm", None)

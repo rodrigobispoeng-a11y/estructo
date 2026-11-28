@@ -80,3 +80,28 @@ def test_sigma_pelo_pe_direito_com_a_hfun():
     k1 = _molas(s, _vinculo(s, 0.0, 0.0, True))
     assert k1[("RX", "RX")] == pytest.approx(4 * ECS * (0.20 * 0.40 ** 3 / 12) / 3.0 / 4, rel=1e-9)
     assert k1[("RY", "RY")] == pytest.approx(4 * ECS * (1.0 * 0.20) * 0.20 ** 3 / 12 / 3.0 / 4, rel=1e-9)
+
+
+def test_pilar_vinculado_no_solo_em_planta_elevada():
+    """T.1b3 (D-794 item 4, GREFOR.LST: P19 19 × 30 nascendo no solo numa planta de pé-direito 1,60, KRX 287,63 e
+    KRY 717,09 tf·m dão Σ = 1/1,60, sem o lance de cima): o lance fictício abaixo é o pé-direito da planta.
+    Caso: Fundação (0), Térreo (3,0), Cobertura (6,0); PX 20 (X) × 40 (Y) vinculado no solo no Térreo até a Cobertura;
+    VX em X pelo PX no Térreo: Σ = 1/3,0; giro em torno da viga 4·E·(0,20·0,40³/12)/3/4; flexão 4·E·0,20·0,20³/12/3/4."""
+    from estructo.modelo import Edificio, Pavimento, Projeto
+    from test_grelha_pavimento import _pilar
+    ed = Edificio("Subsolo", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
+                                                        Pavimento("Térreo", 3.0, 3.0, "Térreo"),
+                                                        Pavimento("Cobertura", 6.0, 3.0, "Cobertura")])
+    proj = Projeto(edificios=[ed])
+    fund, ter, cob = ed.pavimentos
+    for i, x in enumerate((0.0, 4.0), start=1):
+        _pilar(ed, f"P{i}", x, 0.0, fund, cob)
+    px = _pilar(ed, "PX", 2.0, 0.0, ter, cob, b=0.20, h=0.40)
+    px.nasce_em = el.APOIOS_PILAR[0]
+    ter.vigas.append(el.Viga("VX", b=0.20, h=0.50, pontos=[(0.0, 0.0), (4.0, 0.0)]))
+    s = _gerar(proj, ed, ter)
+    assert not any(d.codigo == "K3-G7-SEM-LANCE" for d in s.diagnosticos)
+    v = next(v for v in s.vinculos if v.origem[0].elemento_id == px.id)
+    k = _molas(s, v)
+    assert k[("RX", "RX")] == pytest.approx(4 * ECS * (0.20 * 0.40 ** 3 / 12) / 3.0 / 4, rel=1e-9)
+    assert k[("RY", "RY")] == pytest.approx(4 * ECS * 0.20 * 0.20 ** 3 / 12 / 3.0 / 4, rel=1e-9)

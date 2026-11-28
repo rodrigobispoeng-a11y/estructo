@@ -207,6 +207,16 @@ class _Gerador:
             h = float(self.pav.pe_direito)
             return (h if abaixo else None), (h if acima else None)
         mais_baixa = min((i.cota for i in self.ed.instancias()), default=self.z)
+        if (fundacao and abaixo is None and abs(self.z - mais_baixa) > pg.TOL and not self.nivel
+                and getattr(pilar, "nasce_em", "") == APOIOS_PILAR[0]):
+            # T.1b3 (D-794 item 4, medido no GREFOR.LST do TQS V22, pilares vinculados no solo em plantas elevadas de
+            # pé-direito 1,00 e 1,60): onde o pilar nasce no solo numa planta acima da mais baixa, o TQS usa um lance
+            # fictício do pé-direito da planta abaixo e ignora o de cima (Σ = 1/pé-direito)
+            prs = solidos.solidos_do_pilar(self.ed, pilar)
+            primeiro = min(prs, key=lambda pr: pr.z0) if prs else None
+            baixo = [i.cota for i in self.ed.instancias() if i.cota < self.z - pg.TOL]
+            if primeiro is not None and baixo and primeiro.z0 - pg.TOL <= self.z < primeiro.z1 - pg.TOL:
+                return self.z - max(baixo), None
         if (fundacao and abaixo is None and abs(self.z - mais_baixa) <= pg.TOL
                 and getattr(pilar, "nasce_em", "") not in ("Viga", "Laje")):
             # S.3c-3 (D-183, hipótese medida no .GRE da Fundação do Mod-Padrão, 12 pilares; só G7): na planta mais baixa

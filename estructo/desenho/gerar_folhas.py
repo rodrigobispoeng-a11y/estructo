@@ -16,7 +16,6 @@ diferença no desfazer (MCP: os mesmos dois passos).
 from __future__ import annotations
 
 import copy
-
 from dataclasses import dataclass, field
 
 FORMAS = "formas"
@@ -254,7 +253,14 @@ def _folha_de_perspectivas(edificio, escritorio: bool, criterios=None):
     # prancha 001); com ela, as quatro quinas ficam só na faixa à esquerda do carimbo
     pavimento = pf.pavimento_isolado(edificio, estilo)
     coluna = notas or (p.carimbo[0], p.carimbo[3], p.carimbo[2], p.moldura[3])
-    area_pav = (coluna[0], coluna[1] + alt_n + 3 * a, coluna[2], p.moldura[3])
+    # G.10b4: o QR code do modelo 3D com as INSTRUÇÕES logo acima da NOTA (com o link do modelo nos critérios)
+    doc_qr = None
+    if estilo.link_modelo:
+        larg_q, _alt_q = pf.tamanho_do_qr_mm()
+        if larg_q <= coluna[2] - coluna[0] - a:
+            doc_qr = pf.documento_do_qr(estilo.link_modelo)
+    alt_qr = (pf.tamanho_do_qr_mm()[1] + 2 * a) if doc_qr is not None else 0.0
+    area_pav = (coluna[0], coluna[1] + alt_n + 3 * a + alt_qr, coluna[2], p.moldura[3])
     doc_pav = None
     if pavimento is not None and area_pav[3] - area_pav[1] > 8 * a:
         try:
@@ -310,6 +316,17 @@ def _folha_de_perspectivas(edificio, escritorio: bool, criterios=None):
         pos_n = (area[0] + a / 2 + cn[0] * kn, min(area[1] + a, p.moldura[3] - a - amm))
         if larg_n <= area[2] - area[0] - a / 2:
             dif = fl.inserir_vista(edificio, folha.id, nota.id, posicao=pos_n, criterios=c)
+            cm.aplicar(edificio, dif)
+            difs.append(dif)
+        if doc_qr is not None:                         # G.10b4: acima da NOTA, alinhado à esquerda dela
+            dif = fl.documento_no_projeto(edificio, doc_qr)
+            cm.aplicar(edificio, dif)
+            difs.append(dif)
+            cq = dd_caixa(doc_qr)
+            kq = 1000.0 / doc_qr.escala
+            base_q = pos_n[1] + amm + 2 * a                # o pé das instruções a 2 afastamentos do topo da NOTA
+            pos_q = (area[0] + a / 2 + cq[0] * kq, base_q)
+            dif = fl.inserir_vista(edificio, folha.id, doc_qr.id, posicao=pos_q, criterios=c)
             cm.aplicar(edificio, dif)
             difs.append(dif)
     finally:

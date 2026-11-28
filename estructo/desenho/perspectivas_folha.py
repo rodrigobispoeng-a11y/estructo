@@ -25,6 +25,7 @@ from estructo.desenho import perspectivas_detalhes as pd
 TIPO_APLICACAO = "perspectiva"
 NIVEL_MOLDURA, NIVEL_TITULO, NIVEL_TEXTOS, NIVEL_CHAMADAS, NIVEL_DETALHES = 9, 124, 7, 8, 10
 NOME_NIVEL_MOLDURA, NOME_NIVEL_CHAMADAS = "Moldura da perspectiva", "Chamadas"
+NIVEL_QR = 11
 NOME_NIVEL_DETALHES = "Detalhes ampliados (tracejada)"      # o nome dá a linha tracejada (saida_folha, P.7q)
 TITULO = "PERSPECTIVAS DA ESTRUTURA"
 ALTURA_TITULO_MM, ALTURA_NOTA_MM = 7.0, 2.5
@@ -412,6 +413,61 @@ def largura_texto_mm(texto: str, altura_mm: float) -> float:
     """Largura do texto na Romans do Estructo (a mesma que o DXF e o PDF desenham)."""
     from estructo.desenho.fonte_romans import largura_do_texto
     return largura_do_texto(texto, altura_mm)
+
+
+# --- QR code do modelo 3D (G.10b4) ---------------------------------------------------------------------------------
+LADO_QR_MM = 30.0                # o QR da prancha 001 tem ~30 mm na A0; legível no celular a um palmo
+ALTURA_INSTRUCOES_MM = 2.5
+INSTRUCOES = ("INSTRUÇÕES:",
+              "1. FAÇA A LEITURA DO QR CODE ACIMA;",
+              "2. ESPERE O MODELO 3D DA ESTRUTURA SER CARREGADO.")
+
+
+def modulos_do_qr(link: str) -> list[list[bool]]:
+    """A matriz do QR code do `link` (True = módulo escuro), com a zona de silêncio de 4 módulos (ISO/IEC 18004)."""
+    import segno
+    q = segno.make(link, error="m", micro=False)
+    return [[bool(v) for v in linha] for linha in q.matrix_iter(scale=1, border=4)]
+
+
+def documento_do_qr(link: str, escala: int = 50, lado_mm: float = LADO_QR_MM,
+                    nome: str = "QR code do modelo 3D") -> dd.DocumentoDesenho:
+    """O QR code do modelo 3D (hachuras sólidas pretas, uma por trecho de módulos escuros de cada linha, sem borda)
+    com as INSTRUÇÕES embaixo, alinhadas à esquerda; o canto inferior esquerdo do QR (sem a zona de silêncio, que é
+    o papel em branco em volta) em (0, 0)."""
+    from estructo.modelo.elementos import DesenhoPlanta
+    m = escala / 1000.0
+    mat = modulos_do_qr(link)
+    n = len(mat)
+    lado = lado_mm * m / (n - 8)                 # `lado_mm` = o QR sem a zona de silêncio (4 módulos de cada lado)
+    x0 = -4 * lado                               # o QR (sem a zona) começa em x = 0, alinhado com a NOTA
+    doc = dd.DocumentoDesenho(tipo="perspectiva", nome=nome, escala=escala,
+                              niveis=[dd.NivelDesenho(NIVEL_TEXTOS, "Textos"), dd.NivelDesenho(NIVEL_QR, "QR code")])
+    for i, linha in enumerate(mat):
+        y1 = (n - 4 - i) * lado                  # o pé do QR (sem a zona) em y = 0
+        j = 0
+        while j < n:
+            if not linha[j]:
+                j += 1
+                continue
+            k = j
+            while k < n and linha[k]:
+                k += 1
+            pts = [(x0 + j * lado, y1 - lado), (x0 + k * lado, y1 - lado), (x0 + k * lado, y1), (x0 + j * lado, y1)]
+            doc.objetos.append(dd.ObjetoDesenho(NIVEL_QR, anotacao=DesenhoPlanta(
+                tipo="Hachura", pontos=pts, padrao_hachura="Sólida", cor="#000000", borda_hachura="Sem borda")))
+            j = k
+    passo = ALTURA_INSTRUCOES_MM * 1.9 * m
+    for k, t in enumerate(INSTRUCOES):
+        doc.objetos.append(_texto(t, 0.0, -(k + 1.6) * passo, ALTURA_INSTRUCOES_MM, NIVEL_TEXTOS, negrito=k == 0))
+    doc.aplicacao = {"tipo": "perspectiva_nota", "objetos": [], "qr": link}
+    return doc
+
+
+def tamanho_do_qr_mm() -> tuple[float, float]:
+    """(largura, altura) no papel do bloco do QR com as instruções."""
+    larg = max(LADO_QR_MM, max(largura_texto_mm(t, ALTURA_INSTRUCOES_MM) for t in INSTRUCOES))
+    return larg, LADO_QR_MM + ALTURA_INSTRUCOES_MM * 1.9 * (len(INSTRUCOES) + 0.6) + ALTURA_INSTRUCOES_MM
 
 
 def tamanho_da_nota_mm() -> tuple[float, float]:

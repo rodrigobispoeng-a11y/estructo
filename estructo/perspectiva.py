@@ -142,7 +142,7 @@ def rgb(c: str) -> tuple[float, float, float]:
 
 
 # o que é desenho da folha (não muda a imagem renderizada)
-FOLHA_SO = ("chamadas", "fachadas", "altura_chamada", "pavimento_isolado", "detalhes_ampliados")
+FOLHA_SO = ("chamadas", "fachadas", "altura_chamada", "pavimento_isolado", "detalhes_ampliados", "link_modelo")
 
 
 @dataclass
@@ -176,6 +176,9 @@ class EstiloPerspectiva:
     pavimento_isolado: str = "Automático"
     # G.10b3 (28/11/2026): quantos detalhes ampliados (contenções, escadas, reservatório) em moldura tracejada; 0 = sem
     detalhes_ampliados: int = 2
+    # G.10b4 (28/11/2026): o link do modelo 3D (Trimble Connect, visualizador web): com ele, a folha leva o QR code e as
+    # INSTRUÇÕES acima da NOTA, como a prancha 001; vazio = sem QR
+    link_modelo: str = ""
 
     def cor(self, tipo: str) -> str:
         return self.cores.get(GRUPO_DO_TIPO.get(tipo, "Vigas"), COR_CONCRETO_REF)
@@ -207,6 +210,10 @@ class EstiloPerspectiva:
             erros.append("Perspectiva: pavimento isolado vazio (Automático, Nenhum ou o nome).")
         if not (isinstance(self.detalhes_ampliados, int) and 0 <= self.detalhes_ampliados <= 4):
             erros.append("Perspectiva: detalhes ampliados fora de 0 a 4.")
+        link = self.link_modelo
+        if not isinstance(link, str) or (link and (not link.startswith(("https://", "http://")) or len(link) > 1000
+                                                   or any(c.isspace() for c in link))):
+            erros.append("Perspectiva: link do modelo 3D inválido (endereço http ou https, sem espaços).")
         if not 1.0 <= float(self.altura_chamada) <= 5.0:
             erros.append("Perspectiva: altura do texto das chamadas fora de 1,0 a 5,0 mm.")
         return erros

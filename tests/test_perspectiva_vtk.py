@@ -144,6 +144,11 @@ def test_janela_estilo_chamadas_e_fachadas(qtbot):
     assert j.detalhes_ampliados.value() == 2
     j.detalhes_ampliados.setValue(0)
     assert j.estilo_atual().detalhes_ampliados == 0
+    # G.10b4: link do modelo 3D (QR code); inválido trava o OK
+    j.link_modelo.setText("https://exemplo.com/modelo")
+    assert j.estilo_atual().link_modelo == "https://exemplo.com/modelo" and j.barra.botao_aplicar.isEnabled()
+    j.link_modelo.setText("exemplo sem http")
+    assert not j.barra.botao_aplicar.isEnabled()
 
 
 def test_luz_do_chao_para_a_sombra_de_contato():

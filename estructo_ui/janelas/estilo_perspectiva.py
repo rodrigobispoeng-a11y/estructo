@@ -181,6 +181,13 @@ class JanelaEstiloPerspectiva(QDialog):
                                            "contenção, da escada ou do reservatório marcada em tracejado numa "
                                            "perspectiva geral e mostrada sozinha, ampliada, numa moldura tracejada.")
         form_ch.addRow("Detalhes ampliados", self.detalhes_ampliados)
+        # G.10b4: o link do modelo 3D (QR code e instruções acima da NOTA)
+        self.link_modelo = QLineEdit()
+        self.link_modelo.setObjectName("linkModelo3d")
+        self.link_modelo.setPlaceholderText("https://... (opcional: sem link, sem QR code)")
+        self.link_modelo.setToolTip("Endereço do modelo 3D (Trimble Connect ou outro visualizador web). Com ele, a "
+                                    "folha leva o QR code e as instruções acima da NOTA.")
+        form_ch.addRow("Link do modelo 3D", self.link_modelo)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")
         coluna.addWidget(self.barra)
@@ -210,6 +217,7 @@ class JanelaEstiloPerspectiva(QDialog):
         self.altura_chamada.valueChanged.connect(lambda *_: self._atualizar())
         self.pavimento_isolado.currentIndexChanged.connect(lambda *_: self._atualizar())
         self.detalhes_ampliados.valueChanged.connect(lambda *_: self._atualizar())
+        self.link_modelo.textChanged.connect(lambda *_: self._atualizar())
         for campo in self.fachadas.values():
             campo.textChanged.connect(lambda *_: self._atualizar())
 
@@ -239,6 +247,7 @@ class JanelaEstiloPerspectiva(QDialog):
                 self.pavimento_isolado.addItem(e.pavimento_isolado)
             self.pavimento_isolado.setCurrentText(e.pavimento_isolado)
             self.detalhes_ampliados.setValue(e.detalhes_ampliados)
+            self.link_modelo.setText(e.link_modelo)
         self._carregando = False
         self._atualizar()
 
@@ -254,7 +263,8 @@ class JanelaEstiloPerspectiva(QDialog):
             fachadas={k: c.text().strip() for k, c in self.fachadas.items() if c.text().strip()},
             altura_chamada=float(self.altura_chamada.value()),
             pavimento_isolado=self.pavimento_isolado.currentText(),
-            detalhes_ampliados=int(self.detalhes_ampliados.value()))
+            detalhes_ampliados=int(self.detalhes_ampliados.value()),
+            link_modelo=self.link_modelo.text().strip())
 
     def criterios(self):
         return replace(self._original, estilo_perspectiva=self.estilo_atual().para_dict())

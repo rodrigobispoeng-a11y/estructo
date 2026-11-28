@@ -22,7 +22,7 @@ Lado a lado com o TQS fora do repositório (pasta do projeto, visualizador/lado-
 
 ## Pendências
 - Vínculos da grelha: resolvido (cubos bege translúcidos, pedido de 10h17).
-- AGUARDA VALIDAÇÃO: ok visual do Eng. Rodrigo.
+- Aprovado pelo Eng. Rodrigo em 28/11 11h26 (Cuiabá); PR #717 marcado pronto para a fila.
 
 ## Pedidos de 28/11 10h17–10h19 (Cuiabá)
 - Pilares da grelha (apoios elásticos) como cubos bege translúcidos, cor medida na captura 01 do TQS.

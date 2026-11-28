@@ -273,6 +273,27 @@ def memorias_de_fundacoes(edificio, processamentos, pavimento_id: str = "", nome
     return ms
 
 
+def memorias_de_contencoes(edificio, processamentos, pavimento_id: str = "", ids=None) -> list:
+    """M.6: as memórias passo a passo dos muros (`processamentos["muros"]`, {id: ResultadoMuro}) e das cortinas
+    (`processamentos["cortinas"]`, {id: ResultadoCortina}) calculados; sem resultado, nenhuma."""
+    from estructo.fundacoes.muros import memoria_muro as mmu
+    procs = processamentos or {}
+    if not procs.get("muros") and not procs.get("cortinas"):
+        return []
+    return mmu.memorias_dos_resultados(edificio, procs.get("muros"), procs.get("cortinas"), pavimento_id,
+                                       None if ids is None else set(ids))
+
+
+def id_da_contencao(doc) -> str | None:
+    """O id do muro ou da cortina de um detalhe de contenção (o que o resultado do cálculo usa), ou None."""
+    app = doc.aplicacao or {}
+    if app.get("tipo") == "muro":
+        return str(((app.get("dados") or {}).get("muro") or {}).get("id") or "") or None
+    if app.get("tipo") == "cortina":
+        return str((app.get("cortina") or {}).get("cortina_id") or "") or None
+    return None
+
+
 def nome_do_detalhe_de_fundacao(doc) -> str | None:
     """O nome do elemento de um detalhe de sapata ou de bloco (o que o processamento usa), ou None."""
     app = doc.aplicacao or {}
@@ -289,15 +310,19 @@ def memorias_do_edificio(edificio, pavimento_id: str = "", processamentos=None, 
     a memória passo a passo (no memorial do edifício; o de um pavimento não tem pilares, que são do edifício). M.3: as
     vigas processadas (`processamentos["vigas"]`) entram do mesmo modo, também no memorial do pavimento. M.4: as
     sapatas e os blocos processados também, no lugar da memória do detalhe (que só tem a armadura). M.5: as lajes,
-    pelas grelhas das vigas."""
+    pelas grelhas das vigas. M.6: os muros e as cortinas calculados, no lugar da memória do detalhe."""
     memorias, avisos = [], []
     fundacoes = memorias_de_fundacoes(edificio, processamentos, pavimento_id)            # M.4
+    contencoes = memorias_de_contencoes(edificio, processamentos, pavimento_id)          # M.6
+    calculadas = {m.elemento_id for m in contencoes}
     processadas = {nome_curto(m) for m in fundacoes} | {m.elemento_id for m in fundacoes}
     for doc in edificio.documentos:
         if pavimento_id and doc.pavimento_id != pavimento_id:
             continue
         if nome_do_detalhe_de_fundacao(doc) in processadas:
             continue                     # M.4: a memória passo a passo do processamento substitui a do detalhe
+        if id_da_contencao(doc) in calculadas:
+            continue                     # M.6: idem para o muro (todos os trechos) e a cortina
         try:
             m = memoria_do_documento(doc)
         except (KeyError, TypeError, ValueError) as erro:
@@ -306,6 +331,7 @@ def memorias_do_edificio(edificio, pavimento_id: str = "", processamentos=None, 
         if m is not None:
             memorias.append(m)
     memorias += fundacoes
+    memorias += contencoes
     memorias += memorias_de_vigas(edificio, processamentos, pavimento_id)          # M.3
     memorias += memorias_de_lajes(edificio, processamentos, pavimento_id, projeto)  # M.5
     if not pavimento_id:

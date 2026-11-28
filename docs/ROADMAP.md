@@ -1833,6 +1833,8 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
   - [x] U.15l (M.5, 28/11/2026) Memória das lajes pelo processamento do pavimento (maciça por camada, treliçada com
     vigota e capa, nervurada com nervuras em x e y, capa e tela de mesa) e da escada armada por arranjo (sem esforços:
     flexão NÃO VERIFICADO, com a pendência)
+  - [x] U.15n (M.6, 28/11/2026) Memória do muro de arrimo (estabilidade externa por etapa, fuste, ponta, talão e arranjo)
+    e da cortina de estacas (por trecho: geotecnia, estaca e viga de coroamento) pelo resultado do motor do MuroCalc
   - [ ] U.15m Memória da escada viga (`escada_viga_calculo.dimensionar`) e da sapata do equilíbrio da alavanca
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes
 

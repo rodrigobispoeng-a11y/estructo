@@ -242,6 +242,17 @@ def memorial_da_selecao(projeto, edificio, documento_ids, caminho, data: str = "
                               "memória de cálculo.")
             memorias += novas
             continue
+        contencao = mm.id_da_contencao(doc)
+        if contencao:                                       # M.6: muro e cortina calculados, passo a passo
+            ms = [m for m in mm.memorias_de_contencoes(edificio, processamentos, ids=[contencao])
+                  if m.elemento_id not in {x.elemento_id for x in memorias}]
+            if ms or contencao in {x.elemento_id for x in memorias}:
+                memorias += ms
+                continue
+            if (doc.aplicacao or {}).get("tipo") == "cortina":
+                avisos.append(f"{doc.nome}: cortina sem resultado do cálculo; rode o processamento global para a "
+                              "memória de cálculo.")
+                continue
         fundacao = mm.nome_do_detalhe_de_fundacao(doc)
         ms = mm.memorias_de_fundacoes(edificio, processamentos, nomes=[fundacao]) if fundacao else []
         if ms:                                              # M.4: sapata e bloco processados, passo a passo

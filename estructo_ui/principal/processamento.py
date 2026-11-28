@@ -307,6 +307,13 @@ class ProcessamentoMixin:
             muro = next((m for p in e.pavimentos for m in getattr(p, "muros", None) or [] if m.id == muro_id), None)
             if muro is not None:
                 self._guardar_calculo_muro(muro, res)
+        if not hasattr(self, "_calculos_cortina"):           # M.6: as cortinas calculadas, para o memorial
+            self._calculos_cortina = {}
+        for cortina_id, res in getattr(r, "cortinas", {}).items():
+            cortina = next((c for p in e.pavimentos for c in getattr(p, "cortinas", None) or [] if c.id == cortina_id),
+                           None)
+            if cortina is not None:
+                self._calculos_cortina[cortina_id] = (copy.deepcopy(cortina), res)
         res = dtl.detalhar(self.projeto, e, r.tipos_detalhados, docs=r.detalhes, avisos=r.avisos_detalhes)
         if res.refeitos_emitidos:
             nomes = ", ".join(res.refeitos_emitidos.values())

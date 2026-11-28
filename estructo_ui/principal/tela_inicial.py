@@ -1300,13 +1300,23 @@ class TelaInicialMixin:
 
     def _processamentos_do_memorial(self, e) -> dict:
         """M.1: os resultados do último processamento do edifício que o memorial usa: os pilares, (M.2b) o relatório
-        de estabilidade global calculado nesta sessão, (M.3) as vigas e (M.4) as sapatas e os blocos."""
+        de estabilidade global calculado nesta sessão, (M.3) as vigas, (M.4) as sapatas e os blocos e (M.6) os muros
+        e as cortinas."""
         pavs = {p.id for p in e.pavimentos}
         return {"pilares": getattr(self, "processamentos_pilares", {}).get(e.id),
                 "estabilidade": getattr(self, "relatorios_estabilidade", {}).get(e.id),
                 "vigas": {k: v for k, v in getattr(self, "processamentos_vigas", {}).items() if k in pavs},   # M.3
                 "sapatas": getattr(self, "processamentos_sapatas", {}).get(e.id),                            # M.4
-                "blocos": getattr(self, "processamentos_blocos", {}).get(e.id)}
+                "blocos": getattr(self, "processamentos_blocos", {}).get(e.id),
+                "muros": self._calculos_em_dia(e, "muros", getattr(self, "_calculos_muro", {})),           # M.6
+                "cortinas": self._calculos_em_dia(e, "cortinas", getattr(self, "_calculos_cortina", {}))}
+
+    @staticmethod
+    def _calculos_em_dia(e, campo: str, guardados: dict) -> dict:
+        """M.6: {id: resultado} dos muros ou cortinas calculados que não mudaram desde o cálculo (cópia guardada igual
+        ao elemento de hoje); o que mudou fica fora e o memorial usa a memória do detalhe."""
+        atuais = {x.id: x for p in e.pavimentos for x in getattr(p, campo, None) or []}
+        return {i: res for i, (copia, res) in guardados.items() if i in atuais and atuais[i] == copia}
 
     def memorial_detalhado(self, documento_ids, caminho: str | None = None, nivel: str | None = None) -> list | None:
         """P.9d: o memorial detalhado dos detalhes escolhidos, em PDF (sem `caminho`, pergunta onde gravar). Não entra

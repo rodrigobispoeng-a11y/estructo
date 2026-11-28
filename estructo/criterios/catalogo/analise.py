@@ -45,6 +45,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "meio da faixa (TQS)", 0.0, 0.0, "adimensional", "NBR 6123:2023, 5.3.3 (D-366)",
                       ("escritório", "edifício"), ("estabilidade global (γz)", "efeitos de 2ª ordem"),
                       tipo="escolha", opcoes=("meio da faixa (TQS)", "cota do piso (IBRACON)")),
+    # S.11c: α1 do parâmetro de instabilidade para n ≥ 4 pelo tipo de contraventamento (15.5.2)
+    DefinicaoCriterio("alfa1_contraventamento", "Estabilidade: contraventamento para o α1 do parâmetro α (n ≥ 4)",
+                      "Análise global", "usual (0,6)", 0.0, 0.0, "adimensional", "15.5.2",
+                      ("escritório", "edifício"), ("estabilidade global (γz)",),
+                      tipo="escolha", opcoes=("usual (0,6)", "só pórticos (0,5)", "só pilares-parede (0,7)")),
     # Espaçamento da malha da grelha nas lajes maciças: 35 cm por padrão, como no TQS (Eng. Rodrigo, 08/11/2026,
     # DUVIDAS D-18; GRE_ESPACHORJP/GRE_ESPACVERJP no mapa de calibração). Cada tipo de laje terá o seu padrão;
     # nervuradas e treliçadas entram com o tipo de laje correspondente (funcionalidade "lajes_nervuradas").
@@ -266,6 +271,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "analise_desaprumo_reducao_prumadas": ("Análise",),
     "analise_acoes_horizontais": ("Análise",),
     "vento_cota_s2": ("Análise",),
+    "alfa1_contraventamento": ("Análise",),
     "grelha_espacamento_macica": ("Análise", "Lajes"),
     "portico_flexibilizar_ligacoes": ("Análise", "Vigas", "Pilares"),
     "portico_lepmol": ("Análise",),

@@ -881,6 +881,26 @@ def detalhar_elementos(edificio, tipos: list[str] | None = None):
     return res.diferenca
 
 
+@registrar("refazer_detalhe", MODELAGEM,
+           "«Refazer pelo cálculo» de um detalhe (D-391): volta ao desenho do cálculo de agora, «Gerada», sem a marca; "
+           "a edição feita à mão nele se perde (o desfazer traz de volta). Detalhe de folha emitida não é refeito pela "
+           "IA (D-871): o engenheiro refaz na tela.")
+def refazer_detalhe(edificio, documento_id: str):
+    from estructo.aplicacoes import detalhar as dt
+    from estructo.desenho import verificacao as vf
+    from estructo.modelo.comandos import ComandoRecusado
+    projeto = _PROJETO.get()
+    if projeto is None:
+        raise ComandoRecusado("refazer_detalhe precisa do projeto da sessão")
+    doc = next((d for d in edificio.documentos if d.id == documento_id), None)
+    if doc is None:
+        raise ComandoRecusado(f"detalhe {documento_id} não existe")
+    if vf.folhas_emitidas_com(edificio, documento_id):
+        raise ComandoRecusado(f"{doc.nome} está em folha emitida: a IA não muda o desenho emitido (D-871); "
+                              "o engenheiro refaz na tela")
+    return dt.refazer_pelo_calculo(projeto, edificio, documento_id)
+
+
 def como_json(valor: Any) -> Any:
     """Tuplas → listas, dataclasses → dicionários (resultado das ferramentas)."""
     if is_dataclass(valor) and not isinstance(valor, type):

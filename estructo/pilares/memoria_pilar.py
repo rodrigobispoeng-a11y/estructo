@@ -93,12 +93,24 @@ def _dados(la, res, fck: float, cobrimento: float, gama_c: float) -> me.Secao:
              ("Trecho do lance", f"cota {_br(la.cota_base)} m a {_br(la.cota_topo)} m"),
              ("Concreto", f"fck = {_br(fck, 0)} MPa; fcd = fck/γc = {_br(fck, 0)}/{_br(gama_c)} = {_br(fcd)} MPa"),
              ("Cobrimento nominal", f"{_br(cobrimento * 100, 1)} cm"),
-             ("Armadura longitudinal adotada", f"{desc}; As = {_br(arr.area * 1e4)} cm²; "
-                                               f"ρ = As/Ac = {_br(res.taxa * 100)} %"),
+             ("Armadura longitudinal adotada", (f"{desc}; As = {_br(arr.area * 1e4)} cm²; "
+                                                f"ρ = As/Ac = {_br(res.taxa * 100)} %")),
              ("Estribo adotado", estribo.replace("φ", "φ "))]
     if trans is not None and trans.governa:
         pares.append(("Espaçamento dos estribos governado por", me.limpar(trans.governa)))
-    return me.Secao(f"{la.nivel}: dados do lance", [me.ChaveValor(pares)])
+    # na tabela, só o número e a bitola; a distribuição por face fica nos dados de cada lance (Completo)
+    linha = [la.nivel, f"{_br(la.b * 100, 0)} × {_br(la.h * 100, 0)}", f"{_br(la.cota_base)} a {_br(la.cota_topo)}",
+             desc.split(" (")[0], _br(arr.area * 1e4), _br(res.taxa * 100), estribo.replace("φ", "φ ")]
+    return me.Secao(f"{la.nivel}: dados do lance", [me.ChaveValor(pares)], resumo=(COLUNAS_DADOS, linha))
+
+
+# Intermediário (níveis do memorial, 28/11/2026): cada passo de todos os lances numa tabela só, uma linha por lance;
+# o concreto e o cobrimento estão em Materiais e Durabilidade; a conta de cada linha fica no «Completo».
+COLUNAS_FLEXAO = ("Lance", "Estação que governa", "Nd (tf)", "Mxd (tf·m)", "Myd (tf·m)", "η (≤ 1)")
+COLUNAS_LONGITUDINAL = ("Lance", "Nd,máx (tf)", "As (cm²)", "As,mín (cm²)", "As,máx (cm²)")
+COLUNAS_ESBELTEZ = ("Lance", "λx", "λy", "Método de 2ª ordem local")
+COLUNAS_CORTANTE = ("Lance", "VSd,x (tf)", "VRd2,x (tf)", "VSd,y (tf)", "VRd2,y (tf)", "Asw/s x / y (cm²/m)")
+COLUNAS_DADOS = ("Lance", "Seção (cm)", "Cotas (m)", "Armadura longitudinal", "As (cm²)", "ρ (%)", "Estribo")
 
 
 def _dimensoes(la, res) -> me.Secao:
@@ -143,10 +155,12 @@ def _solicitacoes(la, res) -> me.Secao:
     for estacao, v in res.escolha.resultado.por_estacao().items():
         s = v.secao
         linhas.append([_estacao(estacao), s.combinacao, _tf(s.n), _tf(s.mx), _tf(s.my), _origem(s.porque)])
+    # níveis do memorial (28/11/2026): Nd, Mxd e Myd de cada estação já estão nas linhas da flexão; a tabela (com a
+    # origem de cada momento) fica só no «Completo»
     return me.Secao(f"{la.nivel}: solicitações de cálculo (11.3.3.4.3 e 15.8)", [
         me.Paragrafo("Seção governante de cada estação do lance, com a 2ª ordem local e o momento mínimo de 1ª ordem "
                      "já somados (Md,tot), e γn quando se aplica."),
-        me.Tabela(["Estação", "Combinação", "Nd (tf)", "Mxd (tf·m)", "Myd (tf·m)", "Origem"], linhas)])
+        me.Tabela(["Estação", "Combinação", "Nd (tf)", "Mxd (tf·m)", "Myd (tf·m)", "Origem"], linhas)], completo=True)
 
 
 def _flexao(la, res) -> me.Secao:
@@ -160,7 +174,13 @@ def _flexao(la, res) -> me.Secao:
             expressao="η = (Nd; Mxd; Myd) / superfície resistente com Nd constante ≤ 1",
             calculo=(f"Nd = {_tf(s.n)} tf; Mxd = {_tf(s.mx)} tf·m; Myd = {_tf(s.my)} tf·m → "
                      f"η = {_br(v.aproveitamento, 3)} {'≤' if v.ok else '>'} 1")))
-    return me.Secao(f"{la.nivel}: flexão composta oblíqua (17.2)", blocos)
+    pior = max(res.escolha.resultado.por_estacao().items(), key=lambda kv: kv[1].aproveitamento, default=None)
+    resumo = ()
+    if pior is not None:
+        estacao, v = pior
+        resumo = (COLUNAS_FLEXAO, [la.nivel, _estacao(estacao), _tf(v.secao.n), _tf(v.secao.mx), _tf(v.secao.my),
+                                   _br(v.aproveitamento, 3)])
+    return me.Secao(f"{la.nivel}: flexão composta oblíqua (17.2)", blocos, resumo=resumo)
 
 
 def _longitudinal(la, res, cobrimento: float, opcoes, circular: bool) -> me.Secao:
@@ -180,11 +200,18 @@ def _longitudinal(la, res, cobrimento: float, opcoes, circular: bool) -> me.Seca
     recusados = getattr(res.escolha, "recusados", ()) or ()
     if recusados:
         blocos.append(me.Paragrafo("Arranjos mais leves testados antes do adotado, do mais leve ao mais pesado, com o "
-                                   "passo que reprovou cada um:"))
+                                   "passo que reprovou cada um:", completo=True))
         blocos.append(me.Tabela(["Arranjo", "Passo que reprovou"],
                                 [[a.descricao() if hasattr(a, "descricao") else str(a), _texto(m)]
-                                 for a, m in recusados]))
-    return me.Secao(f"{la.nivel}: armadura longitudinal (17.3.5.3 e 18.4.2)", blocos)
+                                 for a, m in recusados], completo=True))
+    def _lim(item, campo):          # As,mín é o solicitante da 17.3.5.3.1 (As ≥ As,mín); As,máx o resistente
+        v = next((b for b in blocos if isinstance(b, me.Verificacao) and b.referencia.endswith(item)), None)
+        return getattr(v, campo) if v is not None else None
+    as_min, as_max = _lim("17.3.5.3.1", "solicitante"), _lim("17.3.5.3.2", "resistente")
+    area = res.escolha.arranjo.area * 1e4
+    resumo = (COLUNAS_LONGITUDINAL, [la.nivel, _tf(nd), _br(area), "—" if as_min is None else _br(as_min),
+                                     "—" if as_max is None else _br(as_max)])
+    return me.Secao(f"{la.nivel}: armadura longitudinal (17.3.5.3 e 18.4.2)", blocos, resumo=resumo)
 
 
 def _texto(t: str) -> str:
@@ -212,7 +239,8 @@ def _esbeltez(la, res) -> me.Secao | None:
     blocos.append(me.Paragrafo("O lance foi aceito pelo motor nos limites da 15.8.1 (λ ≤ 200, ou Nd < 0,10·fcd·Ac) "
                                "e com o método da 15.8.3 próprio da esbeltez; a 2ª ordem local entra nos Md,tot das "
                                "solicitações a seguir."))
-    return me.Secao(f"{la.nivel}: esbeltez e 2ª ordem local (15.8)", blocos)
+    return me.Secao(f"{la.nivel}: esbeltez e 2ª ordem local (15.8)", blocos,
+                    resumo=(COLUNAS_ESBELTEZ, [la.nivel, _br(lx, 1), _br(ly, 1), metodo]))
 
 
 def _estribos(la, res) -> me.Secao:
@@ -259,8 +287,12 @@ def _cortante(la, res) -> me.Secao:
             blocos.append(me.Verificacao(
                 f"Cortante e torção juntas, em {eixo}", u, 1.0, "", f"{NORMA}, 17.7.2.2", _situacao(u <= 1.0 + 1e-9),
                 combinacao=pior.combinacao, expressao="VSd/VRd2 + TSd/TRd2 ≤ 1",
-                calculo=f"VSd/VRd2 + TSd/TRd2 = {_br(u, 3)} {'≤' if u <= 1.0 + 1e-9 else '>'} 1"))
-    return me.Secao(f"{la.nivel}: força cortante (17.4.2.2 e 17.7.2.2)", blocos)
+                calculo=f"VSd/VRd2 + TSd/TRd2 = {_br(u, 3)} {'≤' if u <= 1.0 + 1e-9 else '>'} 1",
+                detalhe=u <= 0.10))        # interação até 10 %: só no memorial «Completo» (níveis, 28/11/2026)
+    cx, cy = res.cortante_x, res.cortante_y
+    resumo = (COLUNAS_CORTANTE, [la.nivel, _tf(abs(cx.vsd)), _tf(cx.vrd2), _tf(abs(cy.vsd)), _tf(cy.vrd2),
+                                 f"{_br(max(cx.asw_s, cx.asw_s_min) * 1e4)} / {_br(max(cy.asw_s, cy.asw_s_min) * 1e4)}"])
+    return me.Secao(f"{la.nivel}: força cortante (17.4.2.2 e 17.7.2.2)", blocos, resumo=resumo)
 
 
 def secoes_do_lance(la, res, *, fck: float, cobrimento: float, opcoes=None, circular: bool = False,

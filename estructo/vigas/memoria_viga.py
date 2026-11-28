@@ -58,6 +58,13 @@ def _dados(vp, d) -> me.Secao:
     return me.Secao("Dados da viga", [me.ChaveValor(pares)])
 
 
+# níveis do memorial (pedido do Eng. Rodrigo, 28/11/2026): no «Intermediário», as seções de flexão e as de flecha da
+# viga saem numa tabela cada (uma linha por seção ou vão); o passo que não atende abre embaixo com a conta
+COLUNAS_FLEXAO = ("Seção", "Md (tf·m)", "d (cm)", "x/d", "As,calc (cm²)", "As,mín (cm²)", "As + As′ (cm²)",
+                  "As,máx (cm²)")
+COLUNAS_FLECHA = ("Vão", "ℓ (m)", "ai (cm)", "αf", "a (cm)", "Limite (cm)")
+
+
 def _flexao(s) -> me.Secao:
     """17.2.2 e 17.3.5.2: o resultado da flexão é do motor (`flexao.ResultadoFlexao`, em kN·cm e cm)."""
     r = s.resultado
@@ -87,7 +94,10 @@ def _flexao(s) -> me.Secao:
         "Armadura longitudinal máxima", total, r.as_max, "cm²", f"{NORMA} 17.3.5.2.4", _situacao(r.ok),
         expressao="As + As′ ≤ As,máx = 0,04·Ac",
         calculo=f"As + As′ = {_br(total)} cm² {'≤' if r.ok else '>'} As,máx = {_br(r.as_max)} cm²")
-    return me.Secao(f"{s.rotulo}: flexão (17.2.2 e 17.3.5.2)", [me.ChaveValor(pares), v_duct, v_min, v_max])
+    resumo = (COLUNAS_FLEXAO, [s.rotulo, _tf(s.md), _br(r.d, 1), _br(r.x_d, 3), _br(r.as_calc), _br(r.as_min),
+                               _br(total), _br(r.as_max)])
+    return me.Secao(f"{s.rotulo}: flexão (17.2.2 e 17.3.5.2)", [me.ChaveValor(pares), v_duct, v_min, v_max],
+                    resumo=resumo)
 
 
 def _cortante(t, rotulo: str) -> me.Secao:
@@ -167,8 +177,10 @@ def _flecha(f) -> me.Secao:
         "Flecha (aceitabilidade sensorial)", f.a_verif * cm, f.lim * cm, "cm", f"{NORMA} 13.3, Tabela 13.3",
         _situacao(ok), combinacao="quase permanente", expressao=f"a ≤ ℓ/{f.lim_den}",
         calculo=f"a = {_br(f.a_verif * cm)} cm {'≤' if ok else '>'} ℓ/{f.lim_den} = {_br(f.lim * cm)} cm")
-    return me.Secao(f"Vão {f.indice}{' (balanço)' if f.balanco else ''}: flecha (17.3.2.1 e 13.3)",
-                    [me.ChaveValor(pares), v])
+    nome = f"Vão {f.indice}{' (balanço)' if f.balanco else ''}"
+    resumo = (COLUNAS_FLECHA, [nome, _br(f.vao), _br(f.ai * cm), _br(f.alpha_f, 3), _br(f.a_verif * cm),
+                               f"{_br(f.lim * cm)} (ℓ/{f.lim_den})"])
+    return me.Secao(f"{nome}: flecha (17.3.2.1 e 13.3)", [me.ChaveValor(pares), v], resumo=resumo)
 
 
 def memoria_da_viga(vp, pavimento_id: str = "", pavimento: str = "") -> me.Memoria:

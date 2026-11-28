@@ -210,11 +210,13 @@ def _emitir_memorial(projeto, edificio, folha, pasta, formatos, criterios, resul
     return True
 
 
-def memorial_da_selecao(projeto, edificio, documento_ids, caminho, data: str = "", processamentos=None) -> list:
+def memorial_da_selecao(projeto, edificio, documento_ids, caminho, data: str = "", processamentos=None,
+                        nivel: str | None = None) -> list:
     """P.9d: o memorial DETALHADO só dos elementos escolhidos (árvore, planta ou lista), fora da lista de emissão: não
     gera revisão nem muda o edifício. Agrupamento e seções pelos critérios do memorial (P.9e). Devolve os avisos;
     sem elemento com memória, nada é gravado. M.1: o detalhe de pilar usa a memória passo a passo do processamento
-    (`processamentos["pilares"]`); sem processamento, avisa."""
+    (`processamentos["pilares"]`); sem processamento, avisa. `nivel` (níveis de 28/11/2026): Intermediário ou
+    Completo; None = o do critério, e o Básico (sem memória por elemento) vira Intermediário."""
     from estructo.aplicacoes import memorias as mm
     from estructo.desenho import memorial_pdf as mp
     ids = list(documento_ids)
@@ -258,6 +260,8 @@ def memorial_da_selecao(projeto, edificio, documento_ids, caminho, data: str = "
     folha.data_emissao = data
     from pathlib import Path
     Path(caminho).parent.mkdir(parents=True, exist_ok=True)
-    mp.gerar_pdf(projeto, edificio, folha, memorias, caminho, mp.DETALHADO, o["agrupamento"], o["secoes"], avisos,
+    nivel = mp.nivel_valido(nivel or o["nivel"])
+    nivel = mp.INTERMEDIARIO if nivel == mp.BASICO else nivel
+    mp.gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel, o["agrupamento"], o["secoes"], avisos,
                  (processamentos or {}).get("estabilidade"))
     return avisos

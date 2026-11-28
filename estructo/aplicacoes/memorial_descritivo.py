@@ -64,7 +64,8 @@ def descricao_do_edificio(projeto, edificio) -> me.Secao:
              ("Número de pavimentos", f"{len(inst)} (contando as repetições)"),
              ("Altura total", f"{_br(altura)} m (da cota mais baixa à mais alta)"),
              ("Fundação", edificio.fundacao), ("Modelo estrutural", DESCRICAO_MODELO.get(edificio.modelo_estrutural,
-                                                                                         edificio.modelo_estrutural))]
+                                                                                         edificio.modelo_estrutural)),
+             ("Programa", _programa())]          # níveis do memorial (28/11/2026): era uma seção à parte
     if len(edificio.corpos) > 1:
         pares.append(("Corpos separados por junta", str(len(edificio.corpos))))
     linhas = [[p.nome, p.tipo, str(p.repeticoes), _br(p.cota), _br(p.pe_direito)]
@@ -79,13 +80,9 @@ def descricao_do_edificio(projeto, edificio) -> me.Secao:
     return me.Secao("Descrição do edifício", blocos)
 
 
-def programa_utilizado() -> me.Secao:
+def _programa() -> str:
     from estructo import versao
-    numero = versao.atual().numero
-    return me.Secao("Programa utilizado", [me.ChaveValor([
-        ("Programa", f"Estructo, versão {numero}"),
-        ("Análise", "pórtico espacial do edifício e grelhas dos pavimentos, com os critérios desta memória"),
-        ("Dimensionamento e detalhamento", "motores do programa por tipo de elemento, NBR 6118")])])
+    return f"Estructo, versão {versao.atual().numero}"
 
 
 def materiais(projeto, edificio) -> me.Secao:
@@ -94,16 +91,16 @@ def materiais(projeto, edificio) -> me.Secao:
     from estructo.aplicacoes.memorias import secoes_gerais
     from estructo.normas import materiais_6118 as m6
     base = next(s for s in secoes_gerais(projeto, edificio) if s.titulo == "Materiais")
-    classes = sorted({float(edificio.fck), float(edificio.fck_pilares), float(edificio.fck_fundacoes),
-                      *(float(edificio.fck_do_pavimento(p)) for p in edificio.pavimentos),
-                      *(float(edificio.fck_do_pavimento(p, pilares=True)) for p in edificio.pavimentos)})
-    modulos = [[f"C{_br(f, 0)}", _br(f, 0), _br(m6.eci(f) / 1000.0, 1), _br(m6.ecs(f) / 1000.0, 1)]
-               for f in classes]
+    # uma tabela só (níveis do memorial, 28/11/2026): o fck de cada grupo com o Eci e o Ecs da classe
+    fck, resto = base.blocos[0], base.blocos[1:]
+    modulos = []
+    for elementos, texto in fck.linhas:
+        f = float(texto.replace(",", "."))
+        modulos.append([elementos, texto, _br(m6.eci(f) / 1000.0, 1), _br(m6.ecs(f) / 1000.0, 1)])
     aco = [[n, _br(fyk, 0), _br(fyk / float(_crit(projeto, edificio, "gama_s")), 1), _br(ES_MPA / 1000.0, 0)]
            for n, fyk in FYK.items() if n != "CA-25"]
     return me.Secao("Materiais", [
-        *base.blocos,
-        me.Tabela(["Concreto", "fck (MPa)", "Eci (GPa)", "Ecs (GPa)"], modulos),
+        me.Tabela(["Elementos", "fck (MPa)", "Eci (GPa)", "Ecs (GPa)"], modulos), *resto,
         me.Formulas([("Eci = αE · 5600 · √fck (fck ≤ 50 MPa), com αE = 1,0 (granito ou gnaisse)", "NBR 6118 8.2.8"),
                      ("Ecs = αi · Eci, com αi = 0,8 + 0,2 · fck/80 ≤ 1,0", "NBR 6118 8.2.8")]),
         me.Tabela(["Aço", "fyk (MPa)", "fyd (MPa)", "Es (GPa)"], aco),
@@ -269,13 +266,12 @@ def introducao(projeto, edificio) -> str:
 
 def secoes_descritivas(projeto, edificio, estabilidade=None) -> list[me.Secao]:
     """Dados de entrada e premissas do memorial, na ordem da referência (adaptada para concreto armado): descrição
-    do edifício, normas, programa, materiais, processo executivo e controle de qualidade (texto do escritório),
+    do edifício (com o programa), normas, materiais, processo executivo e controle de qualidade (texto do escritório),
     durabilidade, ações, combinações, modelo estrutural, estabilidade global (`estabilidade`: o relatório da S.11,
     ou None) e critérios."""
     from estructo.aplicacoes.memorias import secoes_gerais
     gerais = {s.titulo: s for s in secoes_gerais(projeto, edificio)}
-    return [descricao_do_edificio(projeto, edificio), gerais["Normas"], programa_utilizado(),
-            materiais(projeto, edificio),
+    return [descricao_do_edificio(projeto, edificio), gerais["Normas"], materiais(projeto, edificio),
             *_texto(projeto, edificio, TEXTO_EXECUCAO, "Estrutura de concreto e processo executivo"),
             *_texto(projeto, edificio, TEXTO_CONTROLE, "Controle de qualidade"),
             gerais["Durabilidade e cobrimentos"], acoes(projeto, edificio), gerais["Coeficientes e combinações"],

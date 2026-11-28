@@ -1818,6 +1818,9 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     seção de cálculo (14.6.4.3, 17.3.5.2.1, 17.3.5.2.4), cortante por trecho (17.4.2, 17.4.1.1.1, 18.3.3.2), torção
     (17.5, 17.7.2.2) e flecha por vão (17.3.2.1, 13.3); no memorial do edifício, do pavimento e da seleção
     (`vigas/memoria_viga.py`, 7 testes)
+  - [x] U.15h (28/11/2026) Níveis de informação do memorial, pedido do Eng. Rodrigo: Básico (sem memória por
+    elemento), Intermediário (padrão; cada passo de todos os lances numa tabela, passos repetidos numa linha,
+    construtivas que atendem numa linha) e Completo (passo a passo inteiro); critério `memorial_nivel` e menu
   - [ ] U.15g (M.3b) Fissuração (17.3.3) e ancoragem nos apoios (18.3.2.4) da viga no memorial (guardar no
     processamento)
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes

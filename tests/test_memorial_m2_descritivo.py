@@ -68,7 +68,7 @@ def _pares(sec, k=0):
 def test_ordem_da_referencia(secoes):
     # a de controle de qualidade não entra: o escritório não escreveu o texto
     assert [s.titulo for s in secoes] == [
-        "Descrição do edifício", "Normas", "Programa utilizado", "Materiais",
+        "Descrição do edifício", "Normas", "Materiais",
         "Estrutura de concreto e processo executivo", "Durabilidade e cobrimentos", "Ações",
         "Coeficientes e combinações", "Modelo estrutural e análise", "Estabilidade global", "Critérios de projeto"]
     texto = [b.texto for b in _sec(secoes, "Estrutura de concreto e processo executivo").blocos]
@@ -79,7 +79,7 @@ def test_descricao_do_edificio(secoes):
     sec = _sec(secoes, "Descrição do edifício")
     p = _pares(sec)
     assert p["Número de pavimentos"].startswith("7 ") and p["Altura total"].startswith("18,00 m")
-    assert p["Uso"] == "Residencial"
+    assert p["Uso"] == "Residencial" and p["Programa"].startswith("Estructo, versão ")
     linhas = _tab(sec).linhas
     assert [l[0] for l in linhas] == ["Cobertura", "Tipo", "Térreo", "Fundação"]          # de cima para baixo
     assert linhas[1][2:] == ["4", "6,00", "3,00"]
@@ -88,9 +88,10 @@ def test_descricao_do_edificio(secoes):
 
 def test_materiais_com_modulos_8_2_8(secoes):
     sec = _sec(secoes, "Materiais")
-    conc = {l[0]: l[1:] for l in _tab(sec, 1).linhas}
-    assert conc == {"C30": ["30", "30,7", "26,8"], "C35": ["35", "33,1", "29,4"]}
-    aco = {l[0]: l[1:] for l in _tab(sec, 2).linhas}
+    conc = {l[0]: l[1:] for l in _tab(sec, 0).linhas}            # uma tabela: fck do grupo com Eci e Ecs
+    assert conc == {"Vigas e lajes": ["30", "30,7", "26,8"], "Pilares": ["35", "33,1", "29,4"],
+                    "Fundações": ["30", "30,7", "26,8"]}
+    aco = {l[0]: l[1:] for l in _tab(sec, 1).linhas}
     assert aco == {"CA-50": ["500", "434,8", "210"], "CA-60": ["600", "521,7", "210"]}
 
 
@@ -139,8 +140,8 @@ def test_pdf_traz_a_parte_descritiva(tmp_path):
     mp.gerar_pdf(proj, ed, folha, [], caminho, mp.RESUMIDO)
     conteudo = re.sub(rb"\\([0-7]{3})", lambda x: bytes([int(x.group(1), 8)]), _conteudo_pdf(caminho))
     texto = conteudo.decode("cp1252", errors="replace")
-    for trecho in ("3.1 Descrição do edifício", "3.4 Materiais", "3.5 Estrutura de concreto e processo executivo",
-                   "3.7 Ações", "3.10 Estabilidade global", "3.11 Critérios de projeto", "Cura úmida por 7 dias.", "0,10 tf/m"):
+    for trecho in ("3.1 Descrição do edifício", "3.3 Materiais", "3.4 Estrutura de concreto e processo executivo",
+                   "3.6 Ações", "3.9 Estabilidade global", "3.10 Critérios de projeto", "Cura úmida por 7 dias.", "0,10 tf/m"):
         assert trecho in texto, trecho
 
 

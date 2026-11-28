@@ -31,7 +31,7 @@ def test_menu_memorial_na_pasta(janela, tmp_path):  # noqa: F811
     itens = _itens(janela.itens.lista)
     alvo = next(i for i in itens if i.data(0, 0x0100).alvo.ref == s.id)
     acoes = dict(janela.itens.acoes_do_item(alvo))
-    assert "Memorial detalhado…" in acoes
+    assert "Memorial intermediário…" in acoes and "Memorial completo…" in acoes      # níveis de 28/11/2026
     assert [a.ref for a in janela.itens.alvos_escolhidos(alvo)] == [s.id]
     avisos = janela.memorial_detalhado([s.id], str(tmp_path / "m.pdf"))
     assert avisos == [] and (tmp_path / "m.pdf").exists()

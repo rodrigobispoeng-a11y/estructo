@@ -612,7 +612,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.itens.tipoEstriboPedido.connect(lambda alvo: self.escolher_tipo_estribo(alvo.ref))      # D-413
         self.itens.voltarFolhaPedido.connect(lambda alvo: self.voltar_desenho_para_folha(alvo.ref))   # 25/11/2026
         self.itens.folhaNovaPedido.connect(lambda alvo: self.por_desenho_em_folha_nova(alvo.ref))
-        self.itens.memorialPedido.connect(lambda alvos: self.memorial_detalhado([a.ref for a in alvos]))
+        self.itens.memorialPedido.connect(lambda alvos, nivel: self.memorial_detalhado([a.ref for a in alvos],
+                                                                                        nivel=nivel))
         self.itens.pastaEscolhida.connect(self.selecionar_na_arvore)
         return self.itens
 

@@ -520,7 +520,7 @@ class PainelItens(QWidget):
     tipoEstriboPedido = Signal(object)  # D-413: menu do detalhe de viga, Tipo de estribo (Alvo)
     voltarFolhaPedido = Signal(object)  # 25/11/2026: desenho fora do projeto (⛔), Voltar para a folha de origem (Alvo)
     folhaNovaPedido = Signal(object)    # 25/11/2026: desenho fora do projeto (⛔), Pôr em folha nova (Alvo)
-    memorialPedido = Signal(list)     # P.9d: menu do detalhe, memorial detalhado dos escolhidos (lista de Alvo)
+    memorialPedido = Signal(list, str)   # P.9d: memorial dos escolhidos (lista de Alvo, nível: 28/11/2026)
     pastaEscolhida = Signal(object)   # clique no caminho: dado do nó da árvore
 
     def __init__(self) -> None:
@@ -602,7 +602,11 @@ class PainelItens(QWidget):
                 acoes.append(("Verificado ✓", None))
             else:
                 acoes.append(("Verificar", lambda: self.verificarPedido.emit(produto.alvo)))
-            acoes.append(("Memorial detalhado…", lambda: self.memorialPedido.emit(self.alvos_escolhidos(item))))
+            # níveis do memorial (pedido do Eng. Rodrigo, 28/11/2026): intermediário (enxuto) ou completo
+            acoes.append(("Memorial intermediário…",
+                          lambda: self.memorialPedido.emit(self.alvos_escolhidos(item), "Intermediário")))
+            acoes.append(("Memorial completo…",
+                          lambda: self.memorialPedido.emit(self.alvos_escolhidos(item), "Completo")))
             if "viga" in produto.descricao.lower():
                 # D-413 (pedido do Eng. Rodrigo, 18/11/2026): o tipo do estribo (normal, fechado, aberto, em C)
                 acoes.append(("Tipo de estribo…", lambda: self.tipoEstriboPedido.emit(produto.alvo)))

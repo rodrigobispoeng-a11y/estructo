@@ -43,7 +43,7 @@ def test_criterios_do_memorial():
                                           "memorial_formato", "memorial_texto_introducao",      # M.2
                                           "memorial_texto_execucao", "memorial_texto_controle"]
     assert [cr.POR_CHAVE[k].padrao for k in ("memorial_nivel", "memorial_agrupamento", "memorial_formato")] == [
-        "Resumido", "Por tipo de elemento", "PDF"]
+        "Intermediário", "Por tipo de elemento", "PDF"]                # níveis de 28/11/2026
     assert cr.POR_CHAVE["memorial_formato"].opcoes == ("PDF",)
     assert em.CONTEUDO_MEMORIAL in em.CONTEUDOS_FOLHA
 
@@ -61,6 +61,9 @@ def test_memorias_e_grupos():
 def test_emitir_o_memorial_em_pdf(tmp_path):
     projeto, e, s, m = _com_elementos()
     memorial = e.folhas[-1]
+    # níveis (28/11/2026): o padrão é o Intermediário; aqui o Básico (o antigo Resumido) para comparar com o Completo
+    copia = next(c for c in projeto.criterios if c.chave == "memorial_nivel" and c.alvo == e.id)
+    copia.valor = "Básico"
     r = emt.emitir(projeto, e, [memorial.id], tmp_path / "a", "14/11/2026")
     assert [Path(p).suffix for p in r.arquivos] == [".pdf"] and r.emitidas == [memorial.id]
     pdf = Path(r.arquivos[0])
@@ -71,9 +74,8 @@ def test_emitir_o_memorial_em_pdf(tmp_path):
     r = emt.emitir(projeto, e, [memorial.id], tmp_path / "b", "14/11/2026", ["dxf"])
     assert r.arquivos == [] and "só em PDF" in r.avisos[0]
     # o edifício nasce com a cópia dos padrões (escopo edifício); o engenheiro troca o nível nela
-    copia = next(c for c in projeto.criterios if c.chave == "memorial_nivel" and c.alvo == e.id)
-    copia.valor = "Detalhado"
-    assert emt.opcoes_do_memorial(projeto, e)["nivel"] == "Detalhado"
+    copia.valor = "Completo"
+    assert emt.opcoes_do_memorial(projeto, e)["nivel"] == "Completo"
     r = emt.emitir(projeto, e, [memorial.id], tmp_path / "c", "14/11/2026")
     assert Path(r.arquivos[0]).read_bytes().count(b"/Type /Page\n") > resumido >= 2     # capa + síntese
 

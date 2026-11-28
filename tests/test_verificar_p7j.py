@@ -119,7 +119,7 @@ def test_menu_verificar_na_pasta_e_reedicao_pede_confirmacao(janela, monkeypatch
     janela.selecionar_na_arvore(("pasta_edificio", e.id, "fundacoes"))
     item = next(i for i in _itens(janela.itens.lista) if i.text(0).startswith("S1"))
     acoes = dict(janela.itens.acoes_do_item(item))
-    assert set(acoes) == {"Abrir", "Verificar", "Memorial detalhado…"}     # + P.9d
+    assert set(acoes) == {"Abrir", "Verificar", "Memorial intermediário…", "Memorial completo…"}     # + P.9d
     acoes["Verificar"]()
     assert s1.verificacao == vf.VERIFICADA and e.folhas[0].status == em.EMITIDA
     item = next(i for i in _itens(janela.itens.lista) if i.text(0).startswith("S1"))   # a pasta se refaz

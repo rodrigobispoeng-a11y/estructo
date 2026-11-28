@@ -31,6 +31,7 @@ class MemoriaInvalida(ValueError):
 class Paragrafo:
     texto: str
     tipo: str = "paragrafo"
+    completo: bool = False                       # níveis do memorial (28/11/2026): só no «Completo»
 
 
 @dataclass
@@ -57,6 +58,7 @@ class Tabela:
     linhas: list
     total: list | None = None                    # linha de totais, em negrito no PDF
     tipo: str = "tabela"
+    completo: bool = False                       # níveis do memorial (28/11/2026): só no «Completo»
 
 
 @dataclass
@@ -77,6 +79,9 @@ class Verificacao:
     calculo: str = ""
     construtiva: bool = False        # disposição construtiva (bitola, espaçamento): não governa a síntese se atende
     tipo: str = "verificacao"
+    # níveis do memorial (pedido do Eng. Rodrigo, 28/11/2026): passo de pouco peso (ex.: interação com uma torção
+    # desprezível) que o «Intermediário» omite quando atende; o «Completo» mostra
+    detalhe: bool = False
 
     def __post_init__(self) -> None:
         if self.situacao not in SITUACOES:
@@ -98,6 +103,11 @@ TIPOS_BLOCO = {"paragrafo": Paragrafo, "aviso": Aviso, "chave_valor": ChaveValor
 class Secao:
     titulo: str
     blocos: list = field(default_factory=list)
+    # níveis do memorial (pedido do Eng. Rodrigo, 28/11/2026): `completo` = só no «Completo» (a informação está em
+    # outra seção, ex.: as solicitações do pilar repetidas nas linhas da flexão); `resumo` = (colunas, linha) da
+    # seção numa tabela: no «Intermediário», as seções seguidas com as mesmas colunas viram uma tabela só
+    completo: bool = False
+    resumo: tuple = ()
 
 
 @dataclass

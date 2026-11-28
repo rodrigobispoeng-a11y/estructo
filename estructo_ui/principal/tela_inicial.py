@@ -1306,7 +1306,7 @@ class TelaInicialMixin:
                 "estabilidade": getattr(self, "relatorios_estabilidade", {}).get(e.id),
                 "vigas": {k: v for k, v in getattr(self, "processamentos_vigas", {}).items() if k in pavs}}   # M.3
 
-    def memorial_detalhado(self, documento_ids, caminho: str | None = None) -> list | None:
+    def memorial_detalhado(self, documento_ids, caminho: str | None = None, nivel: str | None = None) -> list | None:
         """P.9d: o memorial detalhado dos detalhes escolhidos, em PDF (sem `caminho`, pergunta onde gravar). Não entra
         na lista de emissão nem gera revisão."""
         from datetime import date
@@ -1319,12 +1319,12 @@ class TelaInicialMixin:
             return None
         if caminho is None:
             from PySide6.QtWidgets import QFileDialog
-            caminho, _ = QFileDialog.getSaveFileName(self, "Memorial detalhado", "Memorial detalhado.pdf",
-                                                     "PDF (*.pdf)")
+            nome = f"Memorial {(nivel or 'detalhado').lower()}"
+            caminho, _ = QFileDialog.getSaveFileName(self, nome, f"{nome}.pdf", "PDF (*.pdf)")
             if not caminho:
                 return None
         avisos = emt.memorial_da_selecao(self.projeto, e, ids, caminho, date.today().strftime("%d/%m/%Y"),
-                                         self._processamentos_do_memorial(e))
+                                         self._processamentos_do_memorial(e), nivel)
         gravou = not any(a.startswith("Nenhum elemento") for a in avisos)
         self.statusBar().showMessage((f"Memorial detalhado gravado em {caminho}" if gravou else avisos[-1])
                                      + (f"; {len(avisos)} aviso(s)" if gravou and avisos else ""), 8000)

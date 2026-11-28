@@ -13,9 +13,11 @@ SECOES_MEMORIAL = ("Objeto e escopo", "Dados de entrada", "Armadura e detalhamen
                    "Hipóteses e pendências")
 
 CRITERIOS: tuple[DefinicaoCriterio, ...] = (
-    DefinicaoCriterio("memorial_nivel", "Memorial: nível de detalhe padrão", "Emissão do memorial", "Resumido",
-                      0.0, 0.0, "adimensional", "critério de emissão (P.9e; hipótese provisória, D-267)",
-                      ("escritório", "edifício"), (), tipo="escolha", opcoes=("Resumido", "Detalhado")),
+    # níveis de informação (pedido do Eng. Rodrigo, 28/11/2026): Básico (o antigo Resumido), Intermediário (padrão)
+    # e Completo (o antigo Detalhado); `desenho.memorial_pdf.nivel_valido` lê os nomes antigos
+    DefinicaoCriterio("memorial_nivel", "Memorial: nível de informação", "Emissão do memorial", "Intermediário",
+                      0.0, 0.0, "adimensional", "critério de emissão (P.9e; níveis do Eng. Rodrigo, 28/11/2026)",
+                      ("escritório", "edifício"), (), tipo="escolha", opcoes=("Básico", "Intermediário", "Completo")),
     DefinicaoCriterio("memorial_agrupamento", "Memorial: agrupamento dos elementos", "Emissão do memorial",
                       "Por tipo de elemento", 0.0, 0.0, "adimensional",
                       "critério de emissão (P.9e; hipótese provisória, D-267)", ("escritório", "edifício"), (),

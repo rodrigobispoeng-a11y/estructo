@@ -382,6 +382,28 @@ def _escadas(projeto, edificio):
     return docs, avisos
 
 
+def _piscinas(projeto, edificio):
+    """PS.5b: a armação de cada piscina do modelo (cortes, croquis e tabela), pelo cálculo com os critérios da Central."""
+    from estructo.aplicacoes import piscina_desenho as pd
+    from estructo.piscinas import analise as an
+    from estructo.piscinas import processamento as pp
+    docs, avisos = [], []
+    for pav in edificio.pavimentos:
+        for pis in getattr(pav, "piscinas", None) or []:
+            try:
+                calc = pp.calcular(projeto, edificio, pav, pis)
+                doc = pd.documento(calc)
+            except (an.PiscinaInvalida, ValueError, StopIteration) as erro:
+                avisos.append(f"{pis.nome}: não detalhada ({erro})")
+                continue
+            doc.pavimento_id = pav.id
+            docs.append(doc)
+            if not calc.atende:
+                avisos.append(f"{pis.nome}: não atende (detalhe gerado; ver as verificações em Calcular piscina)")
+            avisos += [f"{pis.nome}: {a}" for a in calc.avisos]
+    return docs, avisos
+
+
 def _vigas(projeto, edificio, grelhas=None, pavimentos=None):
     """Fatia 1 (17/11/2026): as vigas de cada planta pelo processamento do pavimento (grelha → V.5 → V.6 → desenho)."""
     from estructo.aplicacoes import vigas_do_modelo as vm
@@ -516,6 +538,8 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
          {("armadura_fundacao", "cortina"), ("armadura_viga", "cortina"), ("detalhe_tipico", "cortina")},
          lambda c: _cortinas(c.projeto, c.edificio, _guardar(c, "cortinas"))),
     _det("escadas", "Escadas lisas", {("armadura_escada", "escada")}, lambda c: _escadas(c.projeto, c.edificio)),
+    _det("piscinas", "Piscinas (paredes e fundo)", {("armadura_piscina", "piscina")},
+         lambda c: _piscinas(c.projeto, c.edificio)),
     _det("vigas", "Vigas (esforços da grelha do pavimento)", {("armadura_viga", "viga")},
          lambda c: _vigas(c.projeto, c.edificio, c.grelhas, c.pavimentos), _chaves_vigas, ("viga",)),
     _det("lajes", "Lajes maciças e treliçadas (esforços da grelha do pavimento)", {("armadura_laje", "laje")},

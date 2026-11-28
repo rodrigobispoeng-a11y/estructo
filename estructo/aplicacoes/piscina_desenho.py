@@ -1,0 +1,310 @@
+"""PS.5b: documento de desenho da armação da piscina, das posições de `piscinas.armacao` (D-830). Sem Qt.
+
+Arranjo (como o detalhe do muro e o da sapata, sobre o documento do editor, `sapata_desenho._Folha`):
+
+- título e escala em cima, à esquerda;
+- CORTE A-A (ao longo de x, pelo meio da piscina) e, abaixo, CORTE B-B (ao longo de y): o concreto cortado (laje de
+  fundo e as paredes que o plano corta), as barras desenhadas pelo eixo (as do plano do corte) e as cortadas em
+  pontos, os nomes das posições e as cotas;
+- à direita dos cortes, o croqui de cada N com as pernas cotadas e a chamada «q N ø C/s C=» (o ferro do croqui é o que
+  conta na tabela: a quantidade é a da piscina inteira);
+- tabela de ferros, resumo de aço e notas à direita, embaixo.
+
+Coordenadas em m: nos cortes, u ao longo do plano (x ou y do modelo) e z a cota; os croquis em qualquer lugar da folha.
+"""
+from __future__ import annotations
+
+import copy
+import itertools
+import math
+
+from estructo.aplicacoes import sapata_desenho as sd
+from estructo.aplicacoes.sapata_desenho import (
+    N_BARRA,
+    N_BARRA_CORTE,
+    N_COTA,
+    N_FERRO,
+    N_NOTAS,
+    N_SECAO,
+    N_TABELA,
+    N_TITULO,
+    TEXTO_MM,
+    VAO,
+    quebrar,
+)
+from estructo.desenho import documento as dd
+from estructo.desenho import relacao_ferros as rf
+from estructo.desenho.ferro_desenho import Ferro
+from estructo.desenho.titulos import TITULO_DETALHE_MM
+from estructo.piscinas import armacao as ar
+
+N_CORTE = sd.N_CORTE
+NIVEIS = ((N_SECAO, "Concreto no corte"), (N_BARRA, "Barras no corte"), (N_BARRA_CORTE, "Barras cortadas"),
+          (N_FERRO, "Ferros"), (N_COTA, "Cotas e rótulos"), (N_CORTE, "Títulos dos cortes"), (N_TITULO, "Título"),
+          (N_TABELA, "Tabela de ferros"), (N_NOTAS, "Notas"))
+ESCALAS_ACEITAS = (None, 20, 25, 50)
+ESCALA_PADRAO = 25
+FORMATO = "familia"
+ACOS = {"CA-50": "50A", "CA-60": "60A"}
+
+
+def escala_padrao(_calc=None) -> int:
+    return ESCALA_PADRAO
+
+
+# ------------------------------------------------------------------------------------------------- geometria do corte
+
+
+def _base(calc):
+    """A laje de fundo apoiada (a primeira) e a caixa dela."""
+    lj = next(lj for lj in calc.entrada.lajes if lj.apoiada_no_solo)
+    return lj, ar._caixa(lj.contorno)
+
+
+def _paredes_cortadas(calc, eixo: str, plano: float) -> list:
+    """As paredes que o plano do corte atravessa: no corte ao longo de x (eixo "x", plano y = cte), as paredes
+    paralelas a y que passam por y; a coordenada u da parede no corte (o x do eixo dela)."""
+    saida = []
+    for p in calc.entrada.paredes:
+        (x0, y0), (x1, y1) = p.p0, p.p1
+        if eixo == "x" and abs(x1 - x0) < 1e-6 and min(y0, y1) - 1e-6 <= plano <= max(y0, y1) + 1e-6:
+            saida.append((p, x0))
+        if eixo == "y" and abs(y1 - y0) < 1e-6 and min(x0, x1) - 1e-6 <= plano <= max(x0, x1) + 1e-6:
+            saida.append((p, y0))
+    return sorted(saida, key=lambda q: q[1])
+
+
+def _rotulo(f: sd._Folha, texto: str, ponto: tuple, angulo: float = 0.0) -> None:
+    f.texto(N_COTA, texto, ponto, angulo=angulo)
+
+
+def _nome(pos: ar.PosicaoPiscina, sup: str, direcao: str, rot: str) -> str:
+    """«N1 ø16 C/17.5»: a posição com a bitola e o espaçamento daquela face."""
+    tr = next(t for t in pos.trechos if (t.superficie, t.direcao, t.rotulo) == (sup, direcao, rot))
+    return f"{pos.nome} {tr.barra.replace('c/', 'C/')}"
+
+
+def _corte(f: sd._Folha, calc, arm: ar.ArmacaoPiscina, eixo: str) -> list:
+    """O corte na origem do modelo (u, z); devolve os objetos criados."""
+    n0 = len(f.objetos)
+    t = f.t
+    lj, (x0, y0, x1, y1) = _base(calc)
+    u0, u1 = (x0, x1) if eixo == "x" else (y0, y1)
+    plano = (y0 + y1) / 2 if eixo == "x" else (x0 + x1) / 2
+    zt, zb = lj.z_topo, lj.z_topo - lj.espessura
+    c, cs = arm.cobrimento, arm.cobrimento_solo
+    f.prim(N_SECAO, "Polilinha", [(u0, zb), (u1, zb), (u1, zt), (u0, zt)], fechada=True)
+    cortadas = _paredes_cortadas(calc, eixo, plano)
+    for p, u in cortadas:
+        e = p.espessura / 2
+        f.prim(N_SECAO, "Polilinha", [(u - e, zt), (u - e, p.z_topo), (u + e, p.z_topo), (u + e, zt)])
+    dir_ao_longo = "a" if eixo == "x" else "b"
+    dir_cortada = "b" if eixo == "x" else "a"
+
+    def phi(sup, d, rot):
+        return arm.posicao(sup, d, rot).diametro / 1000.0
+
+    # fundo: as barras do plano (U) pelo eixo; as da outra direção em pontos, na segunda camada
+    for rot, z_face, sinal in (("inferior", zb + cs, 1.0), ("superior", zt - c, -1.0)):
+        try:
+            pos = arm.posicao(lj.nome, dir_ao_longo, rot)
+            outra = arm.posicao(lj.nome, dir_cortada, rot)
+        except StopIteration:
+            continue
+        pa, pb = pos.diametro / 1000.0, outra.diametro / 1000.0
+        z1 = z_face + sinal * pa / 2
+        z2 = (zt - c) if sinal > 0 else (zb + cs)
+        with f.no_conjunto(pos.nome):
+            f.prim(N_BARRA, "Polilinha", [(u0 + cs, z2), (u0 + cs, z1), (u1 - cs, z1), (u1 - cs, z2)])
+            # inferior: o nome embaixo da laje; superior: em cima, dentro da piscina (fora do concreto)
+            z_txt = (zb - 1.3 * t) if sinal > 0 else (zt + 1.3 * t)
+            _rotulo(f, _nome(pos, lj.nome, dir_ao_longo, rot), (u0 + 0.30 * (u1 - u0), z_txt))
+        zp = z_face + sinal * (pa + pb / 2)
+        s = next(tr for tr in outra.trechos if (tr.superficie, tr.direcao, tr.rotulo) == (lj.nome, dir_cortada, rot))
+        esp = float(s.barra.split("c/")[1]) / 100.0
+        n = math.floor((u1 - u0 - 2 * cs) / esp + 1e-6) + 1
+        folga = (u1 - u0 - 2 * cs - (n - 1) * esp) / 2
+        r = max(pb / 2, 0.13 * t)
+        with f.no_conjunto(outra.nome):
+            for k in range(n):
+                f.prim(N_BARRA_CORTE, "Círculo", [(u0 + cs + folga + k * esp, zp)], raio=r)
+            z_txt = (zb - 1.3 * t) if sinal > 0 else (zt + 1.3 * t)
+            _rotulo(f, _nome(outra, lj.nome, dir_cortada, rot), (u0 + 0.70 * (u1 - u0), z_txt))
+    # paredes cortadas: as verticais pelo eixo (perna na laje para dentro da piscina, gancho no topo) e as horizontais
+    # em pontos
+    meio = (u0 + u1) / 2
+    for p, u in cortadas:
+        dentro = 1.0 if u < meio else -1.0              # o lado de dentro da piscina
+        e = p.espessura / 2
+        faces = [(rot, u + dentro * (e - c) if rot == "interna" else u - dentro * (e - cs))
+                 for rot in ("interna", "externa")
+                 if any(tr.superficie == p.nome and tr.rotulo == rot for q in arm.posicoes for tr in q.trechos)]
+        for rot, uf in faces:
+            try:
+                v = arm.posicao(p.nome, "b", rot)
+                h = arm.posicao(p.nome, "a", rot)
+            except StopIteration:
+                continue
+            pv, ph = v.diametro / 1000.0, h.diametro / 1000.0
+            ub = uf - dentro * pv / 2 if rot == "interna" else uf + dentro * pv / 2
+            lb, _reto, gancho = (x / 100.0 for x in v.pernas)
+            # a perna deitada por cima da malha inferior do fundo (as duas camadas)
+            malha = sum(arm.posicao(lj.nome, d_, "inferior").diametro for d_ in ("a", "b")) / 1000.0
+            z_baixo, z_cima = zb + cs + malha + pv / 2, p.z_topo - c - pv / 2
+            outro_lado = ub + (-dentro if rot == "interna" else dentro) * gancho
+            with f.no_conjunto(v.nome):
+                f.prim(N_BARRA, "Polilinha", [(ub + dentro * lb, z_baixo), (ub, z_baixo), (ub, z_cima),
+                                              (outro_lado, z_cima)])
+                lado = -dentro if rot == "externa" else dentro
+                _rotulo(f, _nome(v, p.nome, "b", rot), (ub + lado * 1.4 * t, zt + 0.72 * (p.z_topo - zt)), angulo=math.pi / 2)
+            esp = float(next(tr.barra for tr in h.trechos if tr.superficie == p.nome and tr.rotulo == rot)
+                        .split("c/")[1]) / 100.0
+            # as horizontais por dentro das verticais (do lado do miolo da parede), de cima para baixo a partir do
+            # gancho do topo
+            uh = ub + math.copysign(pv / 2 + ph / 2, u - ub)
+            n = math.floor((p.z_topo - zt - c) / esp + 1e-6) + 1
+            z_cima_h = z_cima - pv / 2 - ph / 2
+            r = max(ph / 2, 0.13 * t)
+            with f.no_conjunto(h.nome):
+                for k in range(n):
+                    f.prim(N_BARRA_CORTE, "Círculo", [(uh, z_cima_h - k * esp)], raio=r)
+                lado = -dentro if rot == "externa" else dentro
+                _rotulo(f, _nome(h, p.nome, "a", rot), (uh + lado * 1.4 * t, zt + 0.22 * (p.z_topo - zt)), angulo=math.pi / 2)
+    # cotas: comprimento e espessura da laje, altura e espessura de uma parede
+    f.cota((u0, zb), (u1, zb), (0.0, -1.0), 4.0 * t, u1 - u0)
+    f.cota((u1, zb), (u1, zt), (1.0, 0.0), 3.0 * t, zt - zb)
+    if cortadas:
+        p, u = cortadas[-1]
+        f.cota((u + p.espessura / 2, zt), (u + p.espessura / 2, p.z_topo), (1.0, 0.0), 6.0 * t, p.z_topo - zt)
+        p, u = cortadas[0]
+        f.cota((u - p.espessura / 2, p.z_topo), (u + p.espessura / 2, p.z_topo), (0.0, 1.0), 2.0 * t, p.espessura)
+    return f.objetos[n0:]
+
+
+# ------------------------------------------------------------------------------------------------- croquis
+
+
+def _pontos(pos: ar.PosicaoPiscina) -> list[tuple[float, float]]:
+    """O eixo do croqui (m) a partir das pernas: U com as pontas para cima; gancho: perna deitada, vertical, gancho."""
+    p = [x / 100.0 for x in pos.pernas]
+    if pos.forma == "U":
+        return [(0.0, p[0]), (0.0, 0.0), (p[1], 0.0), (p[1], p[2])]
+    if pos.forma == "gancho":
+        return [(p[0], 0.0), (0.0, 0.0), (0.0, p[1]), (p[2], p[1])]
+    return [(0.0, 0.0), (sum(p), 0.0)]
+
+
+def _espacamento(pos: ar.PosicaoPiscina) -> float | None:
+    """O espaçamento da chamada: o de todos os trechos, se for um só; vários, sem «C/»."""
+    esp = {tr.barra.split("c/")[1] for tr in pos.trechos}
+    return float(esp.pop()) / 100.0 if len(esp) == 1 else None
+
+
+def _croqui(f: sd._Folha, arm: ar.ArmacaoPiscina, pos: ar.PosicaoPiscina) -> list:
+    n0 = len(f.objetos)
+    t = f.t
+    pts = _pontos(pos)
+    if arm.aco not in ACOS:
+        raise ValueError(f"o desenho da piscina não tem o aço {arm.aco}: use CA-50 ou CA-60")
+    with f.no_conjunto(pos.nome):
+        f.objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=Ferro(
+            pontos=pts, bitola=pos.diametro, aco=ACOS[arm.aco], marca=int(pos.nome[1:]), quantidade=pos.quantidade,
+            tipo="generico", comprimento_cm=pos.comprimento, espacamento_chamada=_espacamento(pos))))
+        xs, ys = zip(*pts)
+        cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+        # a chamada do ferro fica fora da perna mais longa (`ferro_desenho`): a cota dessa perna vai por dentro
+        pernas = list(itertools.pairwise(pts))
+        longa = max(range(len(pernas)), key=lambda k: math.dist(*pernas[k]))
+        for k, (dim, (a, b)) in enumerate(zip(pos.pernas, pernas)):
+            fora = -1.0 if k == longa else 1.0
+            mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+            if abs(a[0] - b[0]) < 1e-9:
+                lado = (-1.0 if mx <= cx else 1.0) * fora
+                f.texto(N_COTA, str(dim), (mx + lado * 1.2 * t, my), angulo=math.pi / 2)
+            else:
+                lado = (1.0 if my > cy + 1e-9 else -1.0) * fora
+                f.texto(N_COTA, str(dim), (mx, my + lado * 1.2 * t))
+    return f.objetos[n0:]
+
+
+# ------------------------------------------------------------------------------------------------- documento
+
+
+def notas(calc, arm: ar.ArmacaoPiscina) -> list[str]:
+    return [(f"Cobrimentos: {sd.texto_cm(arm.cobrimento)} cm nas faces com água e "
+             f"{sd.texto_cm(arm.cobrimento_solo)} cm nas faces com solo. Medidas em cm."),
+            f"Aço {arm.aco}; concreto fck = {arm.fck:g} MPa.",
+            "Forma das barras e ancoragens: hipótese D-830 (conservadora), a confirmar.",
+            "Juntas de concretagem com mata-junta (fita) entre o fundo e as paredes.",
+            *arm.avisos]
+
+
+def documento(calc, escala: int | None = None, perdas: float = 0.0) -> dd.DocumentoDesenho:
+    """Documento "armadura_piscina" da piscina calculada (`processamento.CalculoPiscina`)."""
+    if escala not in ESCALAS_ACEITAS:
+        raise ValueError("escala da piscina deve ser automática, 1:20, 1:25 ou 1:50")
+    arm = ar.armar(calc)
+    escala_pedida = escala
+    escala = escala or escala_padrao(calc)
+    f = sd._Folha(escala)
+    t, vao = f.t, VAO * f.t
+    aa = _corte(f, calc, arm, "x")
+    caixa_a = f.caixa(aa)
+    sd._titulo_corte(f, aa, "CORTE A-A")
+    bb = _corte(f, calc, arm, "y")
+    cx = f.caixa(bb)
+    sd._transladar(bb, caixa_a[0] - cx[0], f.caixa()[1] - 2.0 * vao - cx[3])
+    sd._titulo_corte(f, bb, "CORTE B-B")
+    cortes = f.caixa()
+    # croquis em coluna à direita dos cortes, na ordem dos N
+    x = cortes[2] + 2.0 * vao
+    y = cortes[3]
+    largura = 0.0
+    for pos in arm.posicoes:
+        objs = _croqui(f, arm, pos)
+        c = f.caixa(objs)
+        sd._mover_croqui(objs, x - c[0], y - c[3])
+        c = f.caixa(objs)
+        largura = max(largura, c[2] - c[0])
+        y = c[1] - 4.5 * t
+    croquis = (x, y, x + largura, cortes[3])
+    xt = croquis[2] + 2.0 * vao
+    yt = cortes[3]
+    tabela = rf.TabelaFerros(tipo="ferros", origem=(xt, yt), elemento=calc.nome, perdas=perdas, formato=FORMATO)
+    f.objetos.append(dd.ObjetoDesenho(nivel=N_TABELA, tabela=tabela))
+    doc = dd.DocumentoDesenho(tipo="armadura_piscina", nome=calc.nome, escala=escala,
+                              niveis=[dd.NivelDesenho(n, nome) for n, nome in NIVEIS], objetos=f.objetos)
+    c = rf.caixa_do_objeto(tabela, doc, escala)
+    resumo = rf.TabelaFerros(tipo="resumo", origem=(xt, c[1] - 2.5 * t), elemento=calc.nome, perdas=perdas,
+                             formato=FORMATO)
+    f.objetos.append(dd.ObjetoDesenho(nivel=N_TABELA, tabela=resumo))
+    yn = rf.caixa_do_objeto(resumo, doc, escala)[1] - 2.0 * t
+    for i, linha in enumerate(["NOTAS:"] + [l for n in notas(calc, arm) for l in quebrar(n)]):
+        f.texto(N_NOTAS, linha, (xt, yn - i * 1.6 * t), alinhar="esquerda")
+    y1 = f.caixa(aa)[3] + 2.0 * t
+    esquerda = cortes[0]
+    f.texto(N_COTA, f"(ESCALA 1:{escala})", (esquerda, y1 + 1.5 * t), alinhar="esquerda")
+    f.texto(N_TITULO, f"PISCINA {calc.nome}", (esquerda, y1 + 3.3 * t + (TITULO_DETALHE_MM - TEXTO_MM) * f.mm),
+            altura_mm=TITULO_DETALHE_MM, alinhar="esquerda")
+    doc.aplicacao = {"tipo": "piscina", "piscina": calc.nome, "escala": escala_pedida, "perdas": perdas,
+                     "formato": FORMATO, "objetos": [o.id for o in doc.objetos]}
+    return doc
+
+
+def refazer(doc: dd.DocumentoDesenho, calc, escala: int | None = None, perdas: float = 0.0):
+    """Comando com desfazer (como `muro_desenho.refazer`): troca os objetos gerados pelos do cálculo de hoje."""
+    from estructo.desenho import comandos_documento as cd
+    try:
+        novo_doc = documento(calc, escala, perdas)
+    except ValueError as erro:
+        raise cd.ComandoRecusado(str(erro)) from erro
+    gerados = set(doc.aplicacao.get("objetos", [])) if doc.aplicacao.get("tipo") == "piscina" else set()
+    apagados = tuple(cd.EntradaDocumento(o.id, k, o) for k, o in enumerate(doc.objetos) if o.id in gerados)
+    restam = len(doc.objetos) - len(apagados)
+    criados = tuple(cd.EntradaDocumento(o.id, restam + i, o) for i, o in enumerate(novo_doc.objetos))
+    numeros = {n.numero for n in doc.niveis}
+    niveis_ = copy.deepcopy(doc.niveis) + [n for n in novo_doc.niveis if n.numero not in numeros]
+    props = (("niveis", copy.deepcopy(doc.niveis), niveis_), ("escala", doc.escala, novo_doc.escala),
+             ("aplicacao", copy.deepcopy(doc.aplicacao), novo_doc.aplicacao))
+    return cd.DiferencaDocumento(f"Piscina {calc.nome}", doc.id, criados=criados, apagados=apagados,
+                                 propriedades=props)

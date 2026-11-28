@@ -2180,6 +2180,7 @@ sobre o solo (laje sobre apoio elástico). Dúvidas D-810 a D-819.
 - [x] PS.4b Esforços por superfície (mapas de m e n das paredes e do fundo) e memória de cálculo da piscina
 - [ ] PS.5 Detalhamento: cortes das paredes e do fundo, plantas de armação, tabela de ferros e emissão
   - [x] PS.5a Armação: posições N do fundo e das paredes (forma, pernas, quantidades; D-830), teste à mão
-  - [ ] PS.5b Documento de desenho: cortes, planta de armação do fundo, croquis, tabela de ferros, notas
-  - [ ] PS.5c Comando «Detalhar piscina» e emissão (DXF/PDF), captura
+  - [x] PS.5b Documento de desenho: cortes A-A e B-B, croquis, tabela de ferros, resumo, notas (DXF)
+  - [x] PS.5c Piscina no «Detalhar elementos» e no processamento global (pasta Contenções), captura
+  - [ ] PS.5d Planta de armação do fundo (depois do ok visual dos cortes)
 

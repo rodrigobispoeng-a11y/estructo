@@ -42,6 +42,7 @@ TIPOS_DOCUMENTO: dict[str, tuple[str, str]] = {
     "armadura_fundacao": ("armaduras", "Armadura de fundação"),
     "armadura_muro": ("armaduras", "Armadura de muro"),
     "armadura_escada": ("armaduras", "Armadura de escada"),      # P.6g2
+    "armadura_piscina": ("armaduras", "Armadura de piscina"),    # PS.5b
     "puncao": ("armaduras", "Punção"),
     "prancha": ("armaduras", "Prancha"),
     "perspectiva": ("formas", "Perspectiva"),                # G.10: as perspectivas da estrutura (imagens)

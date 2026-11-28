@@ -234,7 +234,9 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
                 + f" = {_n(a.area, 3)} cm² " + ("OK" if a.area >= n.as_necessaria - 1e-9 else "INSUFICIENTE")
                 + (f"; detalhado {det.n} ø{det.phi:g} com a faixa vizinha (D-500)" if det is not None else ""),
                 f"cortante (13.2.4.2 e 19.4.1): VSd = {_n(n.v)} kN ≤ VRd1 = {_n(n.vrd1)} kN "
-                + ("OK" if n.v <= n.vrd1 + 1e-9 else "NÃO ATENDE")]
+                + ("OK" if n.v <= n.vrd1 + 1e-9 else "NÃO ATENDE: estribos (19.4.2)")]
+            for e in n.estribos:
+                it.linhas += _estribo_txt(e, pa, d)
             it.linhas += [f"aviso: {x}" for x in n.avisos]
             saida.append(it)
     for cam in lp.dimensionamento.camadas:
@@ -263,6 +265,21 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
         it.linhas += [f"aviso: {x}" for x in md.avisos]
         saida.append(it)
     return saida
+
+
+def _estribo_txt(e, painel, d: str) -> list[str]:
+    """Fatia 7 (D-501): a memória dos estribos de uma nervura junto de um apoio."""
+    lado = painel.lados_da_direcao(d)[0 if e.lado == "a" else 1]
+    forma = "1 ramo (grampo)" if e.ramos == 1 else f"{e.ramos} ramos (fechado)"
+    return [
+        f"estribos junto de {lado}: V > VRd1 de {_n(e.inicio)} a {_n(e.fim)} m (L = {_n(e.comprimento_regiao)} m); "
+        f"VSd = {_n(e.vsd)} kN; modelo I (19.4.2 → 17.4.2.2): VRd2 = {_n(e.vrd2)} kN "
+        + ("OK" if e.vsd <= e.vrd2 + 1e-9 else "NÃO ATENDE") + f", Vc = {_n(e.vc)} kN",
+        f"fywd = {_n(e.fywd, 0)} MPa (19.4.2: 250 MPa até h = 15 cm, 435 MPa acima de 35 cm); "
+        f"Asw/s = {_n(e.asw_calc, 2)} cm²/m, mínima {_n(e.asw_min, 2)} cm²/m (17.4.1.1.1)",
+        f"adotado {forma} ø {e.phi:g} C/{_n(e.s * 100, 0)} = {_n(e.asw_adotada, 2)} cm²/m "
+        f"(smáx = {_n(e.s_max * 100, 0)} cm, 18.3.3.2); {e.quantidade} estribos; C = {e.comprimento_cm} cm "
+        + ("OK" if e.ok else "NÃO ATENDE")]
 
 
 def _editadas_txt(regs, fmt: _Fmt, eixo: str) -> list[str]:

@@ -995,7 +995,8 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
             faixa += [Primitiva("Círculo", [cruz], raio=r * mm) for r in CRUZAMENTO_LAJE_RAIOS_MM]
         ang = _angulo_legivel(u)
         nrm = (-math.sin(ang), math.cos(ang))
-        # a largura junto da ponta direita da faixa no sentido de leitura, acima da linha (pedido de 21/11/2026)
+        # a largura junto da ponta direita da faixa no sentido de leitura, acima da linha (pedido de 21/11/2026); a
+        # faixa de estribos das nervuras (D-501) não leva a largura: a chamada já dá quantidade e espaçamento
         from estructo.desenho.fonte_romans import largura_do_texto
         texto = f"({round(fx.comprimento * 100):d})"
         alt = _altura("texto.faixa")
@@ -1005,7 +1006,8 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
         recuo = (recuo_texto_faixa_laje_mm(f) + largura_do_texto(texto, alt) / 2) * mm
         meio = (ponta[0] - lx[0] * recuo + nrm[0] * AFASTAMENTO_TEXTO_LAJE_MM * mm,
                 ponta[1] - lx[1] * recuo + nrm[1] * AFASTAMENTO_TEXTO_LAJE_MM * mm)
-        textos.append(_texto(texto, meio, ang, alt))
+        if not e_estribo(f):
+            textos.append(_texto(texto, meio, ang, alt))
     elif fx is not None and f.faixa_desenhada:
         faixa.append(Primitiva("Linha", [fx.inicio, fx.fim]))
         u = _unit(fx.inicio, fx.fim) if fx.comprimento > 1e-9 else (1.0, 0.0)

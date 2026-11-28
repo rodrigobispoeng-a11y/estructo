@@ -110,7 +110,10 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     nervuradas = (_bitolas(projeto, edificio, "lajes_nervurada_bitolas", pav.id),
                   int(round(float(_crit(projeto, edificio, "lajes_nervurada_barras_por_nervura", pav.id)))),
                   float(_crit(projeto, edificio, "lajes_nervurada_mesa_intereixo", pav.id)),
-                  str(_crit(projeto, edificio, "lajes_nervurada_tela", pav.id)))
+                  str(_crit(projeto, edificio, "lajes_nervurada_tela", pav.id)),
+                  str(_crit(projeto, edificio, "lajes_nervurada_estribo_ramos", pav.id)),
+                  _bitolas(projeto, edificio, "lajes_nervurada_estribo_bitolas", pav.id),
+                  float(_crit(projeto, edificio, "lajes_nervurada_estribo_s_min", pav.id)))
     reforco = (float(_crit(projeto, edificio, "lajes_trelicada_reforco_bitola_minima", pav.id)),
                float(_crit(projeto, edificio, "lajes_trelicada_reforco_alem_da_face", pav.id)))
 
@@ -224,7 +227,8 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
         continuas = {d: sum(1 for lado in lp.painel.lados_da_direcao(d) if lp.painel.apoios[lado].vizinha_id)
                      for d in ("x", "y")}
         lp.cubetas = en.cubetas_da_laje(lida)
-        lp.nervurada = nv.dimensionar(lp.painel, lp.momentos, n, par, proc, continuas, nervuradas[0], nervuradas[1])
+        lp.nervurada = nv.dimensionar(lp.painel, lp.momentos, n, par, proc, continuas, nervuradas[0], nervuradas[1],
+                                      *nervuradas[4:7])
         lado = max(s.intereixo for s in lp.nervurada.secoes.values())
         lp.nervurada.mesa = lado > nervuradas[2] + 1e-9
         if lp.nervurada.mesa and nervuradas[3] == "Nenhuma":

@@ -92,9 +92,15 @@ def quantitativos_do_pavimento(edificio, pavimento_id: str) -> Quantitativo:
 
 
 # --------------------------------------------------------------------------------------------- tabela na planta
-LARGURAS_MM = (34.0, 24.0, 24.0)       # colunas (papel): elemento, fôrma, concreto
-LINHA_MM = 6.0
-TEXTO_MM = 2.0
+# Modelo da tabela: o «CONSUMO PREVISTO DE MATERIAIS» das plantas de fôrmas do escritório (privado/REF-PRANCHAS,
+# 28/11/2026): uma coluna por grupo de elementos, linhas «Volume Concreto (m3)» e «Área de Fôrmas (m2)», o pavimento
+# na primeira célula, valores centrados, «-» onde não há. Medidas no papel tiradas do DXF da referência na 1:50.
+COLUNA_ROTULO_MM = 48.0
+COLUNA_MM = 22.0
+LINHA_MM = 7.0
+TITULO_MM = 4.0
+CABECALHO_MM = 2.8
+TEXTO_MM = 2.5
 AFASTAMENTO_MM = 20.0                  # da planta até a tabela
 
 
@@ -102,34 +108,48 @@ def _n(v: float, casas: int) -> str:
     return f"{v:,.{casas}f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+def _texto_centrado(texto: str, cx: float, base: float, altura: float, espessura=None):
+    from estructo.desenho.fonte_romans import largura_do_texto
+    return pd.Traco("Nota", "texto", "texto", (((cx - largura_do_texto(texto, altura) / 2, base),),), texto=texto,
+                    altura=altura, espessura_mm=espessura)
+
+
 def tracos_da_tabela(q: Quantitativo, canto: tuple[float, float], escala: float) -> list:
     """A tabela como traços da planta (m do modelo), com o canto superior esquerdo em `canto`; `escala` 1:N dá o
-    tamanho no papel (texto de 2,0 mm, como os textos da planta)."""
+    tamanho no papel. Colunas: os grupos com valor e o TOTAL; com repetições, o total do pavimento vezes N vai numa
+    terceira linha."""
     k = escala / 1000.0                                     # m do modelo por mm de papel
     x0, y0 = canto
-    xs = [x0]
-    for w in LARGURAS_MM:
-        xs.append(xs[-1] + w * k)
-    linhas = [("Elemento", "Fôrma (m²)", "Concreto (m³)")]
-    linhas += [(g, _n(f, 2), _n(c, 2)) for g, f, c in q.linhas]
-    linhas.append(("Total", _n(q.forma, 2), _n(q.concreto, 2)))
+    colunas = [g.upper() for g, _f, _c in q.linhas] + ["TOTAL"]
+    concreto = [_n(c, 2) if c > 1e-9 else "-" for _g, _f, c in q.linhas] + [_n(q.concreto, 2)]
+    forma = [_n(f, 2) if f > 1e-9 else "-" for _g, f, _c in q.linhas] + [_n(q.forma, 2)]
+    rotulo = q.pavimento.upper() + (f" (×{q.repeticoes})" if q.repeticoes > 1 else "")
+    linhas = [("Volume Concreto (m3)", concreto), ("Área de Fôrmas (m2)", forma)]
     if q.repeticoes > 1:
-        linhas.append((f"Total × {q.repeticoes}", _n(q.forma * q.repeticoes, 2), _n(q.concreto * q.repeticoes, 2)))
-    saida = [pd.Traco("Nota", "texto", "texto", (((x0, y0 + 2.5 * k),),),
-                      texto=f"QUANTITATIVOS — {q.pavimento.upper()}", altura=2.5 * k, espessura_mm=0.3)]
-    n = len(linhas)
+        linhas.append((f"Concreto × {q.repeticoes} (m3)", ["-"] * (len(colunas) - 1)
+                       + [_n(q.concreto * q.repeticoes, 2)]))
+        linhas.append((f"Fôrmas × {q.repeticoes} (m2)", ["-"] * (len(colunas) - 1) + [_n(q.forma * q.repeticoes, 2)]))
+    xs = [x0, x0 + COLUNA_ROTULO_MM * k]
+    for _ in colunas:
+        xs.append(xs[-1] + COLUNA_MM * k)
+    n = len(linhas) + 1
     y = [y0 - i * LINHA_MM * k for i in range(n + 1)]
-    caixa = (((xs[0], y[0]), (xs[-1], y[0]), (xs[-1], y[-1]), (xs[0], y[-1])),)
-    saida.append(pd.Traco("Nota", "caixa", "linha", caixa, fechada=True))
+    saida = [_texto_centrado("CONSUMO PREVISTO DE MATERIAIS", (xs[0] + xs[-1]) / 2, y0 + 3.0 * k, TITULO_MM * k, 0.3)]
+    saida.append(pd.Traco("Nota", "caixa", "linha", (((xs[0], y[0]), (xs[-1], y[0]), (xs[-1], y[-1]),
+                                                      (xs[0], y[-1])),), fechada=True))
     for yy in y[1:-1]:
         saida.append(pd.Traco("Nota", "caixa", "linha", (((xs[0], yy), (xs[-1], yy)),)))
     for xx in xs[1:-1]:
         saida.append(pd.Traco("Nota", "caixa", "linha", (((xx, y[0]), (xx, y[-1])),)))
-    for i, linha in enumerate(linhas):
+    base = y[1] + (LINHA_MM - CABECALHO_MM) / 2 * k
+    saida.append(_texto_centrado(rotulo, (xs[0] + xs[1]) / 2, base, CABECALHO_MM * k))
+    for j, c in enumerate(colunas):
+        saida.append(_texto_centrado(c, (xs[j + 1] + xs[j + 2]) / 2, base, CABECALHO_MM * k))
+    for i, (r, valores) in enumerate(linhas, start=1):
         base = y[i + 1] + (LINHA_MM - TEXTO_MM) / 2 * k
-        for j, txt in enumerate(linha):
-            saida.append(pd.Traco("Nota", "texto", "texto", (((xs[j] + 1.5 * k, base),),), texto=txt,
-                                  altura=TEXTO_MM * k))
+        saida.append(_texto_centrado(r, (xs[0] + xs[1]) / 2, base, TEXTO_MM * k))
+        for j, v in enumerate(valores):
+            saida.append(_texto_centrado(v, (xs[j + 1] + xs[j + 2]) / 2, base, TEXTO_MM * k))
     return saida
 
 

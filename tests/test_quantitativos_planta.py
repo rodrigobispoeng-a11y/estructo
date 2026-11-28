@@ -48,9 +48,12 @@ def test_tabela_ao_lado_da_planta_com_total_das_repeticoes():
     q.repeticoes = 6
     tracos = qp.tracos_da_tabela(q, (10.0, 5.0), 50)
     textos = [t.texto for t in tracos if t.tipo == "texto"]
-    assert textos[0] == "QUANTITATIVOS — TIPO" and "Pilares" in textos and "Total × 6" in textos
-    # Total × 6 do concreto: 6 · 2,96606 = 17,79636 → «17,80»
-    assert "17,80" in textos
-    # 2,0 mm de papel na 1:50 = 0,10 m do modelo
-    assert next(t for t in tracos if t.texto == "Pilares").altura == pytest.approx(0.10)
+    # modelo do escritório (CONSUMO PREVISTO DE MATERIAIS): grupos em colunas, concreto e fôrmas em linhas
+    assert textos[0] == "CONSUMO PREVISTO DE MATERIAIS" and "TIPO (×6)" in textos and "PILARES" in textos
+    assert "Volume Concreto (m3)" in textos and "Área de Fôrmas (m2)" in textos and "TOTAL" in textos
+    # concreto do pavimento 0,270 + 0,3395 + 2,35656 = 2,96606 → «2,97»; × 6 = 17,79636 → «17,80»
+    assert "2,97" in textos and "17,80" in textos
+    # 2,5 mm de papel na 1:50 = 0,125 m do modelo; valor centrado na coluna
+    t = next(t for t in tracos if t.texto == "0,27")
+    assert t.altura == pytest.approx(0.125)
     assert not qp.tabela_ao_lado([], q, 50)

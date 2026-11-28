@@ -11,6 +11,13 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Estructo")
     app.setOrganizationName("EstructoCalc")
+    # estabilidade (28/11/2026): registro de falhas e marcador de sessão antes da janela (o atalho abre sem console);
+    # a pasta fica nos dados do usuário, ao lado da de recuperação (por isso depois do nome do programa)
+    from estructo_ui import registro_falhas
+    registro = registro_falhas.instalar()
+    interrompida = registro.sessao_anterior_interrompida()
+    registro.abrir_sessao()
+    app.aboutToQuit.connect(registro.fechar_sessao)
     # estabilidade (28/11/2026): a coleta de lixo do Python só na linha da interface, nunca na de um cálculo
     from estructo_ui import coleta_lixo
     coleta_lixo.instalar(app)
@@ -26,6 +33,7 @@ def main() -> int:
     aplicar_tema(app, tema if tema in ("claro", "escuro") else "claro")   # VIS-02: escolha do usuário
     splash.avancar(60, "Montando a janela principal…")
     janela = JanelaPrincipal()
+    janela.ligar_registro_de_falhas(registro, interrompida)
     splash.avancar(100, "Pronto")
     janela.show()
     splash.finish(janela)

@@ -78,6 +78,15 @@ def zoom_no_ponto(camera, ponto, fator: float) -> None:
 
 
 GRAUS_POR_LARGURA = 200.0            # órbita: arrastar a largura toda gira 200° (mesma taxa do trackball do VTK)
+# modos de câmera para andar no edifício (28/11/2026, como os do Trimble Connect)
+MODOS_NAVEGACAO = ("olhar", "caminhar", "percurso")
+TECLAS_ANDAR = {"w", "a", "s", "d", "q", "e"}
+GRAUS_OLHAR = 120.0                  # olhar em volta / virar: arrastar a largura toda gira 120°
+METROS_POR_ALTURA = 12.0             # caminhada: arrastar a altura toda anda 12 m
+PASSO_TECLA = 0.5                    # m por toque de W A S D / setas (Q e E sobem e descem no percurso)
+VELOCIDADE_PERCURSO = 6.0            # m/s com o mouse no canto da tela (percurso)
+GIRO_PERCURSO = 60.0                 # graus/s com o mouse no canto da tela (percurso)
+INTERVALO_ANIMACAO_MS = 33           # ~30 quadros por segundo (percurso e giro contínuo)
 ELEVACAO_MAXIMA = 89.0               # graus: a órbita para antes do zênite e do nadir (o prédio nunca vira)
 
 
@@ -693,6 +702,12 @@ class Vista3D(QWidget):
         estilo.AddObserver("RightButtonReleaseEvent", lambda _o, _e: (estilo.EndPan(), self._camera_mudou()))
         def esquerdo_aperta(_obj, _evento):
             self._apertou_em = interator.GetEventPosition()
+            if (self.modo_esquerdo in MODOS_NAVEGACAO and self.modo_marcacao is None and self.modo_medicao is None
+                    and not (interator.GetControlKey() or interator.GetShiftKey())):
+                self._nav_inicio = self._nav_ultimo = tuple(self._apertou_em)   # 28/11/2026: andar no edifício
+                if self.modo_esquerdo == "percurso":
+                    self._tempo_percurso().start()
+                return
             if self.modo_marcacao is not None:       # desenhando: o arrasto é a marcação, a câmera fica parada
                 self.comecar_marcacao(*self._apertou_em)
                 return
@@ -708,6 +723,15 @@ class Vista3D(QWidget):
                 estilo.OnLeftButtonDown()
 
         def esquerdo_solta(_obj, _evento):
+            if self._nav_inicio is not None:
+                inicio, self._nav_inicio, self._apertou_em = self._nav_inicio, None, None
+                self._tempo_percurso().stop()
+                x, y = interator.GetEventPosition()
+                if max(abs(x - inicio[0]), abs(y - inicio[1])) <= TOLERANCIA_CLIQUE:
+                    self.clicar(x, y, False)
+                else:
+                    self._camera_mudou()
+                return
             if self.modo_marcacao is not None:
                 self._apertou_em = None
                 self.terminar_marcacao(*interator.GetEventPosition())
@@ -744,6 +768,13 @@ class Vista3D(QWidget):
             if self._area_inicio is not None:
                 self._mostrar_area(self._area_inicio, interator.GetEventPosition())
                 return
+            if self._nav_inicio is not None:
+                x, y = interator.GetEventPosition()
+                if self.modo_esquerdo != "percurso":       # o percurso anda pelo relógio, com o mouse onde está
+                    x0, y0 = self._nav_ultimo
+                    self.navegar(self.modo_esquerdo, x - x0, y - y0)
+                self._nav_ultimo = (x, y)
+                return
             if estilo.GetState() != 1 or self.rotacao_livre:              # VTKIS_ROTATE
                 estilo.OnMouseMove()
                 if self.modo_medicao is not None and estilo.GetState() == 0:     # J.21: prévia da captura
@@ -763,6 +794,19 @@ class Vista3D(QWidget):
             self.renderer.ren.ResetCameraClippingRange()
             interator.Render()
 
+        def tecla(_obj, _evento):
+            if self.modo_esquerdo in ("caminhar", "percurso") and self.tecla_navegacao(interator.GetKeySym() or ""):
+                return
+            estilo.OnKeyPress()
+
+        def caractere(_obj, _evento):
+            # nos modos de andar, W A S D Q E não chegam aos atalhos de letra do VTK (w = arame, s = sólido, e = sair)
+            if self.modo_esquerdo in ("caminhar", "percurso") and (interator.GetKeySym() or "").lower() in TECLAS_ANDAR:
+                return
+            estilo.OnChar()
+
+        estilo.AddObserver("KeyPressEvent", tecla)
+        estilo.AddObserver("CharEvent", caractere)
         estilo.AddObserver("MouseMoveEvent", mover)
         estilo.AddObserver("LeftButtonPressEvent", esquerdo_aperta)
         estilo.AddObserver("LeftButtonReleaseEvent", esquerdo_solta)
@@ -787,6 +831,119 @@ class Vista3D(QWidget):
     def _camera_mudou(self) -> None:
         self.cena.camera = self.renderer.camera()
         self.cameraMudou.emit()
+
+    # --- modos de câmera e giro contínuo (28/11/2026) ---------------------------------------------------------------
+    _nav_inicio = None
+    _nav_ultimo = None
+    girando = False
+
+    def _olho_alvo(self):
+        cam = self.renderer.ren.GetActiveCamera()
+        return cam.GetPosition(), cam.GetFocalPoint()
+
+    def _por_olho_alvo(self, olho, alvo) -> None:
+        cam = self.renderer.ren.GetActiveCamera()
+        cam.SetPosition(*map(float, olho))
+        cam.SetFocalPoint(*map(float, alvo))
+        cam.SetViewUp(0.0, 0.0, 1.0)
+        cam.OrthogonalizeViewUp()
+        self.renderer.ren.ResetCameraClippingRange()
+        self.renderer.desenhar()
+
+    def topos_dos_pisos(self) -> list[float]:
+        """Os topos das lajes que aparecem: os pisos em que se anda."""
+        return sorted({round(p.z1, 4) for p in self.cena.mostrados() if p.tipo == "Laje"})
+
+    def entrar_navegacao(self, modo: str) -> None:
+        """Os modos de andar usam perspectiva; a caminhada põe o olho à altura dos olhos sobre o piso de baixo."""
+        from estructo.geometria.navegacao import na_altura_dos_olhos
+        if self.renderer.ren.GetActiveCamera().GetParallelProjection():
+            self.definir_ortogonal(False)
+        if modo == "caminhar":
+            self._por_olho_alvo(*na_altura_dos_olhos(*self._olho_alvo(), self.topos_dos_pisos()))
+            self._camera_mudou()
+
+    def navegar(self, modo: str, dx: float, dy: float) -> None:
+        """Arrasto do botão esquerdo (pixels): olhar em volta gira no lugar; a caminhada anda (vertical) e vira
+        (horizontal) e fica à altura dos olhos sobre o piso."""
+        from estructo.geometria import navegacao as nv
+        largura, altura = (max(1, n) for n in self.renderer.ren.GetSize())
+        olho, alvo = self._olho_alvo()
+        if modo == "olhar":
+            olho, alvo = nv.olhar_em_volta(olho, alvo, -dx * GRAUS_OLHAR / largura, dy * GRAUS_OLHAR / altura)
+        elif modo == "caminhar":
+            olho, alvo = nv.olhar_em_volta(olho, alvo, -dx * GRAUS_OLHAR / largura, 0.0)
+            olho, alvo = nv.andar(olho, alvo, dy * METROS_POR_ALTURA / altura)
+            olho, alvo = nv.na_altura_dos_olhos(olho, alvo, self.topos_dos_pisos())
+        self._por_olho_alvo(olho, alvo)
+
+    def tecla_navegacao(self, tecla: str) -> bool:
+        """W/seta acima anda, S/seta abaixo volta, A e D andam de lado, setas laterais viram; no percurso, Q e E
+        descem e sobem. Devolve se a tecla era de andar."""
+        from estructo.geometria import navegacao as nv
+        t = tecla.lower()
+        frente = {"w": 1, "up": 1, "s": -1, "down": -1}.get(t, 0)
+        lado = {"d": 1, "a": -1}.get(t, 0)
+        giro = {"left": 1, "right": -1}.get(t, 0)
+        subir = {"e": 1, "q": -1}.get(t, 0) if self.modo_esquerdo == "percurso" else 0
+        if not (frente or lado or giro or subir):
+            return False
+        olho, alvo = self._olho_alvo()
+        if giro:
+            olho, alvo = nv.olhar_em_volta(olho, alvo, giro * 10.0, 0.0)
+        caminhar = self.modo_esquerdo == "caminhar"
+        olho, alvo = nv.andar(olho, alvo, frente * PASSO_TECLA, lado * PASSO_TECLA, subir * PASSO_TECLA,
+                              horizontal=caminhar)
+        if caminhar:
+            olho, alvo = nv.na_altura_dos_olhos(olho, alvo, self.topos_dos_pisos())
+        self._por_olho_alvo(olho, alvo)
+        self._camera_mudou()
+        return True
+
+    def _tempo_percurso(self) -> QTimer:
+        if not hasattr(self, "_relogio_percurso"):
+            self._relogio_percurso = QTimer(self)
+            self._relogio_percurso.setInterval(INTERVALO_ANIMACAO_MS)
+            self._relogio_percurso.timeout.connect(lambda: self.passo_percurso(INTERVALO_ANIMACAO_MS / 1000.0))
+        return self._relogio_percurso
+
+    def passo_percurso(self, dt: float, mouse=None) -> None:
+        """Percurso (voo): enquanto o botão está apertado, anda na direção de vista com a velocidade do quanto o
+        mouse subiu ou desceu desde o clique e vira com o quanto foi para os lados."""
+        from estructo.geometria import navegacao as nv
+        inicio, atual = self._nav_inicio, mouse or self._nav_ultimo
+        if inicio is None or atual is None:
+            return
+        largura, altura = (max(1, n) for n in self.renderer.ren.GetSize())
+        v = nv.velocidade_do_arrasto(atual[1] - inicio[1], altura, VELOCIDADE_PERCURSO)
+        w = nv.velocidade_do_arrasto(atual[0] - inicio[0], largura, GIRO_PERCURSO)
+        olho, alvo = nv.olhar_em_volta(*self._olho_alvo(), -w * dt, 0.0)
+        self._por_olho_alvo(*nv.andar(olho, alvo, v * dt, horizontal=False))
+
+    def _tempo_giro(self) -> QTimer:
+        if not hasattr(self, "_relogio_giro"):
+            self._relogio_giro = QTimer(self)
+            self._relogio_giro.setInterval(INTERVALO_ANIMACAO_MS)
+            self._relogio_giro.timeout.connect(lambda: self.passo_giro(INTERVALO_ANIMACAO_MS / 1000.0))
+        return self._relogio_giro
+
+    def definir_giro_continuo(self, ligado: bool) -> None:
+        """Giro contínuo (pedido do Eng. Rodrigo de 28/11/2026): o edifício gira em torno do eixo vertical do meio
+        dele até desligar; enquanto um botão do mouse está apertado, o giro espera."""
+        self.girando = ligado
+        (self._tempo_giro().start if ligado else self._tempo_giro().stop)()
+        if not ligado:
+            self._camera_mudou()
+
+    def passo_giro(self, dt: float) -> None:
+        from estructo.geometria.navegacao import GIRO_CONTINUO, girar_em_torno
+        if self._apertou_em is not None or self._nav_inicio is not None:
+            return
+        caixa = self.cena.caixa(self.cena.mostrados() or None)
+        if caixa is None:
+            return
+        centro = ((caixa[0] + caixa[3]) / 2.0, (caixa[1] + caixa[4]) / 2.0)
+        self._por_olho_alvo(*girar_em_torno(*self._olho_alvo(), centro, GIRO_CONTINUO * dt))
 
     # --- seleção por área (fatia 4, 28/11/2026) ---------------------------------------------------------------------
     _area_inicio = None

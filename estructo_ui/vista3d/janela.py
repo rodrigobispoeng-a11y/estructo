@@ -51,6 +51,16 @@ PLURAIS = {"Pilar": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Sapata": "Sapa
            "VigaAlavanca": "Vigas alavanca"}
 
 EM_CONSTRUCAO = "em construção"
+MODOS_CAMERA = (
+    ("rotacionar", "Rotacionar", "Ctrl+U", "Arrastar com o botão esquerdo orbita em volta do modelo"),
+    ("panorama", "Panorama", "Ctrl+I", "Arrastar com o botão esquerdo desloca a vista"),
+    ("olhar", "Olhar em volta", "Ctrl+P", "Arrastar gira a vista no lugar, como virar a cabeça"),
+    ("caminhar", "Modo caminhada", "Ctrl+O", "À altura dos olhos sobre o piso: arrastar para cima anda, para os lados "
+     "vira; W A S D ou setas andam"),
+    ("percurso", "Navegação em percurso", "Ctrl+A", "Voo: segure o botão esquerdo; afastar o mouse para cima ou para "
+     "baixo dá a velocidade, para os lados vira; Q e E descem e sobem"))
+ICONE_MODO_CAMERA = {"rotacionar": "rodar", "panorama": "mao", "olhar": "olhar_em_volta", "caminhar": "caminhada",
+                     "percurso": "percurso"}
 
 # câmera das vistas do Trimble Connect, ajustada pela silhueta do mesmo edifício (IFC v3, 28/11/2026): o campo de
 # visão sai da proporção largura/altura das vistas frontal, de cima e esquerda (35° dá 0,640 / 1,191 / 0,594 contra
@@ -1002,25 +1012,32 @@ class JanelaVista3D(QWidget):
             self.botoes[b.objectName()[3:]] = b
             return b
 
-        # câmera: rotacionar e panorama com o botão esquerdo (Ctrl+U, Ctrl+I); os outros modos ficam para depois
+        # câmera: o botão esquerdo orbita, arrasta, olha em volta, caminha ou voa (Ctrl+U, I, P, O, A, como o Trimble;
+        # 28/11/2026) e o giro contínuo (pedido do Eng. Rodrigo) faz o edifício girar sozinho em torno do eixo vertical
         menu_cam = QMenu(barra)
+        menu_cam.setToolTipsVisible(True)
         grupo = QActionGroup(menu_cam)
         self.acoes_camera: dict[str, QAction] = {}
-        for chave, rotulo, atalho in (("rotacionar", "Rotacionar", "Ctrl+U"), ("panorama", "Panorama", "Ctrl+I")):
-            a = menu_cam.addAction(icone("rodar" if chave == "rotacionar" else "mao"), f"{rotulo}\t{atalho}")
+        for chave, rotulo, atalho, dica in MODOS_CAMERA:
+            a = menu_cam.addAction(icone(ICONE_MODO_CAMERA[chave]), f"{rotulo}\t{atalho}")
             a.setObjectName(f"tc_camera_{chave}")
+            a.setToolTip(dica)
             a.setCheckable(True)
             a.triggered.connect(lambda _c=False, m=chave: self.definir_modo_camera(m))
             grupo.addAction(a)
             self.acoes_camera[chave] = a
-        for rotulo, atalho in (("Olhar em volta", "Ctrl+P"), ("Modo caminhada", "Ctrl+O"),
-                               ("Navegação em percurso", "Ctrl+A")):
-            a = menu_cam.addAction(f"{rotulo}\t{atalho}")
-            a.setEnabled(False)
-            a.setToolTip(EM_CONSTRUCAO)
+        menu_cam.addSeparator()
+        giro = menu_cam.addAction(icone("giro_continuo"), "Giro contínuo")
+        giro.setObjectName("tc_camera_giro")
+        giro.setCheckable(True)
+        giro.setToolTip("Giro contínuo: o edifício gira sozinho em torno do eixo vertical do meio dele (uma volta em "
+                        "24 s) até desligar; segurar um botão do mouse pausa o giro")
+        giro.toggled.connect(lambda ligado: self.vista.definir_giro_continuo(ligado))
+        self.acao_giro = giro
         self.acoes_camera["rotacionar"].setChecked(True)
-        cam = add(_botao(barra, "camera", "rodar", "Controles de câmera: rotacionar (Ctrl+U) ou panorama (Ctrl+I) "
-                         "com o botão esquerdo; roda = zoom no cursor; botão do meio = panorama", menu_cam))
+        cam = add(_botao(barra, "camera", "rodar", "Controles de câmera: rotacionar (Ctrl+U), panorama (Ctrl+I), olhar em "
+                         "volta (Ctrl+P), caminhada (Ctrl+O), percurso (Ctrl+A) e giro contínuo; roda = zoom no "
+                         "cursor; botão do meio = panorama", menu_cam))
         cam.clicked.connect(lambda: self.definir_modo_camera(
             "panorama" if self.modo_camera == "rotacionar" else "rotacionar"))
         barra.addSeparator()
@@ -1100,7 +1117,9 @@ class JanelaVista3D(QWidget):
             self.botoes["selecao_area"].setChecked(False)
             self.botoes["selecao"].setChecked(True)
         self.acoes_camera[modo].setChecked(True)
-        self.botoes["camera"].setIcon(icone("rodar" if modo == "rotacionar" else "mao"))
+        self.botoes["camera"].setIcon(icone(ICONE_MODO_CAMERA[modo]))
+        if modo in ("olhar", "caminhar", "percurso"):
+            self.vista.entrar_navegacao(modo)
 
     def definir_selecao_area(self, ligada: bool) -> None:
         """Fatia 4: o botão esquerdo arrastando desenha a área de seleção (ligada) ou move a câmera (desligada)."""
@@ -1789,7 +1808,10 @@ class JanelaVista3D(QWidget):
                             ("Shift+Backspace", v.isolar_selecao),
                             ("F11", lambda: self.botoes["tela_cheia"].toggle()),
                             ("Ctrl+U", lambda: self.definir_modo_camera("rotacionar")),
-                            ("Ctrl+I", lambda: self.definir_modo_camera("panorama"))):
+                            ("Ctrl+I", lambda: self.definir_modo_camera("panorama")),
+                            ("Ctrl+P", lambda: self.definir_modo_camera("olhar")),
+                            ("Ctrl+O", lambda: self.definir_modo_camera("caminhar")),
+                            ("Ctrl+A", lambda: self.definir_modo_camera("percurso"))):
             atalho = QShortcut(QKeySequence(tecla), self)
             atalho.setContext(Qt.ShortcutContext.WindowShortcut)
             atalho.activated.connect(acao)
@@ -1803,6 +1825,7 @@ class JanelaVista3D(QWidget):
         if self.camada_ifc is not None:
             self.camada_ifc.remover()
             self.camada_ifc = None
+        self.acao_giro.setChecked(False)            # o relógio do giro para antes de a vista fechar
         self.vista.fechar()
         self.fechada.emit(self)
         super().closeEvent(evento)

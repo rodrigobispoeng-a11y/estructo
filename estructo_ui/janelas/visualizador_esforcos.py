@@ -562,6 +562,120 @@ def atores_flechas(fl, ampliacao: float = 0.0, opacidade_laje: float = 1.0, isol
     return saida
 
 
+def atores_tensoes_solo(tensoes, chave: str, escala: str = "tqs", isolinhas: bool = True, texto: int = 11,
+                        selecionado: str = "", relevo: bool = True) -> dict[str, list]:
+    """Atores VTK das tensões na base das sapatas (`fundacoes.sapatas.tensoes_base`; pedido do Eng. Rodrigo de
+    28/11/2026): «solo» (a base de cada sapata na cor da pressão, na cota do fundo), «isolinhas», «contorno» (a borda
+    da base; a selecionada em destaque), «valores» (nome, σ máx e σadm; vermelho quando passa) e «legenda» na unidade de
+    pressão do projeto (tf/m² por padrão). `relevo`: o diagrama em pé, para baixo da base (a maior pressão com metade
+    do maior lado das sapatas), com as arestas verticais nos cantos; em planta não muda nada."""
+    from vtkmodules.vtkCommonCore import vtkDoubleArray, vtkPoints, vtkUnsignedCharArray
+    from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
+    from vtkmodules.vtkFiltersCore import vtkContourFilter
+    from vtkmodules.vtkRenderingCore import vtkActor, vtkBillboardTextActor3D, vtkPolyDataMapper
+    from estructo.fundacoes.sapatas import tensoes_base as tb
+    unidade = un.unidade_de_apresentacao("pressao")
+
+    def conv(q):
+        return un.em_apresentacao(q, "pressao")
+    malhas = [(t, *tb.malha(t, chave)) for t in tensoes]
+    valores = [conv(q) for _t, pts, _tri in malhas for _x, _y, q in pts] or [0.0]
+    lo, hi = 0.0, max(valores)
+    lado = max((max(t.B, t.L) for t in tensoes), default=1.0)
+    kz = 0.5 * lado / hi if relevo and hi > 0 else 0.0          # m por unidade de pressão
+    legenda = ve.legenda_escala(escala, lo, hi)
+    lut = tabela_de_cores(legenda, lo, hi)
+    pts_, cel, val, cor = vtkPoints(), vtkCellArray(), vtkDoubleArray(), vtkUnsignedCharArray()
+    val.SetName("pressao")
+    cor.SetName("cores")
+    cor.SetNumberOfComponents(3)
+    for t, pts, tri in malhas:
+        base = pts_.GetNumberOfPoints()
+        for x, y, q in pts:
+            v = conv(q)
+            pts_.InsertNextPoint(x, y, t.z - kz * v)
+            val.InsertNextValue(v)
+            cor.InsertNextTypedTuple([int(round(255 * c)) for c in ve.cor_escala(escala, v, lo, hi, legenda)])
+        for a, b, c in tri:
+            cel.InsertNextCell(3, (base + a, base + b, base + c))
+    saida: dict[str, list] = {}
+    if cel.GetNumberOfCells():
+        poly = vtkPolyData()
+        poly.SetPoints(pts_)
+        poly.SetPolys(cel)
+        poly.GetPointData().SetScalars(cor)
+        poly.GetPointData().AddArray(val)
+        m = vtkPolyDataMapper()
+        m.SetInputData(poly)
+        m.SetScalarModeToUsePointFieldData()
+        m.SelectColorArray("cores")
+        m.SetColorModeToDirectScalars()
+        a = vtkActor()
+        a.SetMapper(m)
+        a.GetProperty().LightingOff()
+        saida["solo"] = [a]
+        if isolinhas and hi > lo:
+            poly.GetPointData().SetActiveScalars("pressao")
+            iso = vtkContourFilter()
+            iso.SetInputData(poly)
+            for k, v in enumerate(legenda.rotulos[1:-1]):
+                iso.SetValue(k, v)
+            iso.Update()
+            mi = vtkPolyDataMapper()
+            mi.SetInputConnection(iso.GetOutputPort())
+            mi.ScalarVisibilityOff()
+            ai = vtkActor()
+            ai.SetMapper(mi)
+            ai.GetProperty().SetColor(*ve.COR_ISOLINHA.get(escala, ve.COR_ISOLINHA_PADRAO))
+            ai.GetProperty().LightingOff()
+            ai.n_linhas = iso.GetOutput().GetNumberOfCells()
+            saida["isolinhas"] = [ai]
+    contornos, rotulos = [], []
+    for t in tensoes:
+        pc, cc = vtkPoints(), vtkCellArray()
+        cantos = ((-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1))
+        ids = [pc.InsertNextPoint(*t.para_planta(su * t.B / 2, sv * t.L / 2), t.z + 0.005) for su, sv in cantos]
+        cc.InsertNextCell(len(ids), ids)
+        if kz > 0 and t._escolhidas(chave):              # arestas verticais do diagrama em pé
+            for su, sv in cantos[:4]:
+                u, v = su * t.B / 2, sv * t.L / 2
+                q = conv(float(t.pressao(chave, u, v)))
+                x, y = t.para_planta(u, v)
+                cc.InsertNextCell(2, (pc.InsertNextPoint(x, y, t.z), pc.InsertNextPoint(x, y, t.z - kz * q)))
+        poly = vtkPolyData()
+        poly.SetPoints(pc)
+        poly.SetLines(cc)
+        m = vtkPolyDataMapper()
+        m.SetInputData(poly)
+        a = vtkActor()
+        a.SetMapper(m)
+        a.GetProperty().SetColor(*(COR_SELECAO if t.sapata_id == selecionado else (0.85, 0.85, 0.85)))
+        a.GetProperty().SetLineWidth(4.0 if t.sapata_id == selecionado else 1.5)
+        a.GetProperty().LightingOff()
+        contornos.append(a)
+        if not t._escolhidas(chave):
+            continue
+        q, (u, v) = t.maximo(chave)
+        ok = t.atende(chave)
+        txt = f"{t.nome}\n{_fmt(conv(q))}" + (f" / {_fmt(conv(t.sigma_adm))}" if t.sigma_adm else "")
+        r = vtkBillboardTextActor3D()
+        r.SetInput(txt)
+        r.SetPosition(*t.para_planta(0.0, 0.0), t.z + 0.10)
+        tp = r.GetTextProperty()
+        tp.SetFontSize(int(texto))
+        tp.SetBold(True)
+        tp.SetColor(*((1.0, 0.35, 0.35) if ok is False else (0.95, 0.95, 0.95)))
+        tp.SetJustificationToCentered()
+        tp.SetBackgroundColor(*COR_FUNDO_TQS)
+        tp.SetBackgroundOpacity(0.65)
+        rotulos.append(r)
+    saida["contorno"] = contornos
+    if rotulos:
+        saida["valores"] = rotulos
+    saida["legenda"] = [barra_de_legenda(lut, unidade, texto)]
+    return saida
+
+
 class VistaEsforcos(VistaAnalitica3D):
     """A vista analítica sem o rótulo de unidades do modelo (m, kN/m): aqui as unidades estão na legenda e na
     tabela, na apresentação do projeto, e o aviso de validação fica na barra de seleção."""
@@ -1077,6 +1191,25 @@ class VisualizadorEsforcos(QWidget):
         self.transparencia_lajes = self._deslizante("Transparência", 0, 90, 0, self._desenhar_diagramas, " %")
         self.transparencia_lajes.setObjectName("transparenciaLajesFlechas")
         self.transparencia_lajes.setToolTip("Transparência das lajes: 0 % sólidas.")
+        # Fundação (pedido de 28/11 13h50: «Quero ver agora os diagramas de tensão na base de sapatas»): a pressão no
+        # solo de cada sapata, no pórtico do edifício
+        self.acao_tensoes_solo = self._acao("Tensões no solo", "tensoes_solo", "Pressão na base de cada sapata (contato "
+                                            "rígido, só compressão, como no cálculo das sapatas), na combinação "
+                                            "escolhida ou na envoltória das características, contra a σadm.",
+                                            nome="tensoesSolo")
+        self.acao_tensoes_solo.toggled.connect(self._tensoes_solo_mudou)
+        self.acao_relevo_solo = self._acao("Diagrama em pé", "deformada", "Desenha a pressão em pé, para baixo da base "
+                                           "(como o diagrama de tensões do papel); desligado, plano no fundo da base.",
+                                           marcada=True, nome="relevoSolo")
+        self.acao_relevo_solo.toggled.connect(lambda _v: self._tensoes_solo_desenhar())
+        self.acao_relevo_solo.setEnabled(False)
+        self.combinacao_solo = QComboBox()
+        self.combinacao_solo.setObjectName("combinacaoSolo")
+        self.combinacao_solo.setMinimumWidth(200)
+        self.combinacao_solo.setToolTip("Combinação das tensões no solo")
+        self.combinacao_solo.setEnabled(False)
+        self.combinacao_solo.currentIndexChanged.connect(lambda _i: self._tensoes_solo_desenhar())
+        self.tensoes_solo = None                # (lista de `tensoes_base.TensaoSapata`, avisos)
         for a in (self.acao_flechas, self.acao_isolinhas, self.acao_reta, *self.acoes_vista_flechas.actions(),
                   *self.acoes_verificacao.actions(), *self._acoes_alvenaria(), self.acao_escala):
             a.setEnabled(False)
@@ -1111,6 +1244,8 @@ class VisualizadorEsforcos(QWidget):
              + [self._botao_menu(self.acao_escala)]
              + [self._botao(a) for a in self._acoes_alvenaria()]
              + [self._coluna_deslizantes(self.ampliacao_flechas, self.transparencia_lajes)]),
+            ("Fundação", [self._botao(self.acao_tensoes_solo), self._botao(self.acao_relevo_solo),
+                          self.combinacao_solo]),
         ]
 
     # --- dados ------------------------------------------------------------------------------------------------------
@@ -1153,6 +1288,10 @@ class VisualizadorEsforcos(QWidget):
         if not pav and self.acao_flechas.isChecked():
             self.acao_flechas.setChecked(False)
         self.flechas = None
+        tem_sapatas = any(getattr(p, "sapatas", None) for p in self.edificio.pavimentos)
+        self.acao_tensoes_solo.setEnabled(not pav and tem_sapatas)     # as sapatas apoiam o pórtico do edifício
+        if pav and self.acao_tensoes_solo.isChecked():
+            self.acao_tensoes_solo.setChecked(False)
         # grelha («só o pavimento», 28/11/2026 10h31): o modelo 3D mostra só a ocorrência do pavimento na cota da grelha
         z_grelha = max((n.z for n in snap.nos), default=0.0) if pav else None
         self.vista.renderer.filtro_transparente = (
@@ -1270,6 +1409,15 @@ class VisualizadorEsforcos(QWidget):
             for a in lista:
                 ren.RemoveViewProp(a)
         self._atores = {}
+        if self.tensoes_solo is not None and self.acao_tensoes_solo.isChecked():
+            self._atores = atores_tensoes_solo(self.tensoes_solo[0], self.combinacao_solo.currentData() or "",
+                                               self.escala_cores, self.acao_isolinhas.isChecked(), self.texto.value(),
+                                               self.selecionado, self.acao_relevo_solo.isChecked())
+            for lista in self._atores.values():
+                for a in lista:
+                    ren.AddViewProp(a)
+            self.vista.desenhar()
+            return
         if self.flechas is not None and self.acao_flechas.isChecked():
             self._atores = atores_flechas(self.flechas, self._ampliacao(), 1.0 - self.transparencia_lajes.value() / 100,
                                           self.acao_isolinhas.isChecked(), self.texto.value(), self.selecionado,
@@ -1377,6 +1525,9 @@ class VisualizadorEsforcos(QWidget):
         if self.flechas is not None and self.acao_flechas.isChecked():
             self._tabela_flechas()
             return
+        if self.tensoes_solo is not None and self.acao_tensoes_solo.isChecked():
+            self._tabela_tensoes_solo()
+            return
         if not elemento_id or self.dados is None:
             self.titulo_dados.setText("Dados do elemento: clique numa barra ou na árvore")
             self.tabela.setRowCount(0)
@@ -1452,6 +1603,108 @@ class VisualizadorEsforcos(QWidget):
         self._verificar_alvenarias()
         self._vista_flechas()
         self._tabela_flechas()
+
+    # --- tensões no solo (sapatas) ------------------------------------------------------------------------------------
+    def _tensoes_solo_mudou(self, ligado: bool) -> None:
+        from estructo.fundacoes.sapatas import tensoes_base as tb
+        self.combinacao_solo.setEnabled(bool(ligado))
+        self.acao_relevo_solo.setEnabled(bool(ligado))
+        for a in (self.acao_isolinhas, self.acao_escala):     # a cor e as isolinhas servem aos dois
+            a.setEnabled(bool(ligado) or self.acao_flechas.isChecked())
+        if not ligado:
+            self.tensoes_solo = None
+            self.redesenhar()
+            return
+        if self.acao_flechas.isChecked():
+            self.acao_flechas.setChecked(False)
+            self.acao_isolinhas.setEnabled(True)
+            self.acao_escala.setEnabled(True)
+        try:
+            funcao = (lambda: tb.tensoes_das_sapatas(self.projeto, self.edificio, self.dados))
+            if self._segundo_plano:
+                from estructo_ui.janelas.em_segundo_plano import executar
+                self.tensoes_solo = executar(funcao, "Calculando as tensões na base das sapatas", self)
+            else:
+                self.tensoes_solo = funcao()
+        except (ValueError, KeyError, RuntimeError) as erro:
+            self.titulo_dados.setText(f"Tensões no solo não calculadas: {erro}")
+            self.acao_tensoes_solo.setChecked(False)
+            return
+        if self.tensoes_solo is None:            # cancelado
+            self.acao_tensoes_solo.setChecked(False)
+            return
+        nomes: list[str] = []
+        for t in self.tensoes_solo[0]:
+            nomes += [n for n in t.nomes() if n not in nomes]
+        self.combinacao_solo.blockSignals(True)
+        self.combinacao_solo.clear()
+        natureza = {c.nome: c.natureza for t in self.tensoes_solo[0] for c in t.combinacoes}
+        for n in nomes:
+            self.combinacao_solo.addItem(n if n == tb.ENVOLTORIA else f"{n} ({natureza.get(n, '')})", n)
+        self.combinacao_solo.blockSignals(False)
+        self._tensoes_solo_desenhar()
+        self.vista.vista_padrao("iso")
+        self.enquadrar_sapatas()
+
+    def enquadrar_sapatas(self) -> None:
+        """Enquadra pelas sapatas (o pórtico inteiro deixava as bases pequenas no meio da tela)."""
+        caixas = [a.GetBounds() for k in ("solo", "contorno") for a in self._atores.get(k, [])]
+        if not caixas:
+            return
+        b = [f(c[i] for c in caixas) for i, f in zip(range(6), (min, max) * 3)]
+        ren = self.vista.renderer.ren
+        ren.ResetCamera(*b)
+        ren.ResetCameraClippingRange()
+        self.vista.desenhar_agora()
+
+    def _tensoes_solo_desenhar(self) -> None:
+        if self.tensoes_solo is None or not self.acao_tensoes_solo.isChecked():
+            return
+        self._desenhar_diagramas()
+        self._tabela_tensoes_solo()
+
+    def _tabela_tensoes_solo(self) -> None:
+        """As sapatas na tabela: σ máx, σ mín, área comprimida, σadm e a situação; o que passa em vermelho."""
+        ts, avisos = self.tensoes_solo
+        chave = self.combinacao_solo.currentData() or ""
+        unidade = un.unidade_de_apresentacao("pressao")
+        cab = ["Sapata", "B × L (m)", f"σ máx ({unidade})", f"σ mín ({unidade})", "Área comprimida", f"σadm ({unidade})",
+               "Situação"]
+        linhas = []
+        nao = 0
+        for t in ts:
+            if not t._escolhidas(chave):
+                linhas.append((t.sapata_id, [t.nome, f"{_fmt(t.B)} × {_fmt(t.L)}", "—", "—", "—", "—",
+                                             "sem a combinação"], True))
+                continue
+            q, _p = t.maximo(chave)
+            us = [su * t.B / 2 for su in (-1, 1) for _sv in (-1, 1)]
+            vs = [sv * t.L / 2 for _su in (-1, 1) for sv in (-1, 1)]
+            qmin = float(min(t.pressao(chave, us, vs)))
+            ok = t.atende(chave)
+            nao += ok is False
+            fr = t.fracao_comprimida(chave)
+            linhas.append((t.sapata_id, [t.nome, f"{_fmt(t.B)} × {_fmt(t.L)}", _fmt(un.em_apresentacao(q, "pressao")),
+                                         _fmt(un.em_apresentacao(qmin, "pressao")),
+                                         "—" if fr is None else f"{fr * 100:.0f} %",
+                                         "—" if t.sigma_adm is None else _fmt(un.em_apresentacao(t.sigma_adm, "pressao")),
+                                         {True: "atende", False: "NÃO ATENDE", None: "σadm não informada"
+                                          if t.sigma_adm is None else "sem veredito (ELU)"}[ok]], ok is not False))
+        self.titulo_dados.setText(f"Tensões no solo • {chave} • {len(ts)} sapatas"
+                                  + (f" • {nao} não atende(m)" if nao else "")
+                                  + (f" • {len(avisos)} aviso(s) (passe o mouse)" if avisos else ""))
+        self.titulo_dados.setToolTip("\n".join(avisos))
+        self.tabela.setColumnCount(len(cab))
+        self.tabela.setHorizontalHeaderLabels(cab)
+        self.tabela.setRowCount(len(linhas))
+        for r, (eid, linha, ok) in enumerate(linhas):
+            for col, txt in enumerate(linha):
+                it = QTableWidgetItem(txt)
+                it.setTextAlignment((Qt.AlignmentFlag.AlignLeft if col == 0 else Qt.AlignmentFlag.AlignRight)
+                                    | Qt.AlignmentFlag.AlignVCenter)
+                if not ok:
+                    it.setForeground(QColor("#d32f2f"))
+                self.tabela.setItem(r, col, it)
 
     # --- alinhamentos de alvenaria -----------------------------------------------------------------------------------
     def _acoes_alvenaria(self) -> tuple:

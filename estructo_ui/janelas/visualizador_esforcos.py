@@ -697,8 +697,11 @@ def atores_recalques(bacia, escala: str = "tqs", isolinhas: bool = True, texto: 
     if not ps:
         return saida
     mm = [p.w * 1000.0 for p in ps]
-    lo, hi = 0.0, max(max(mm), 1e-6)
+    campo = getattr(bacia, "campo", None)
+    lo, hi = 0.0, max(max(mm), float(campo[2].max()) * 1000.0 if campo is not None else 0.0, 1e-6)
     xs, ys = [p.x for p in ps], [p.y for p in ps]
+    if campo is not None:
+        xs, ys = [campo[0][0], campo[0][-1]], [campo[1][0], campo[1][-1]]
     tamanho = max(math.dist((min(xs), min(ys)), (max(xs), max(ys))), 1.0)
     kz = 0.08 * tamanho / hi if relevo else 0.0             # m por mm
     legenda = ve.legenda_escala(escala, lo, hi)
@@ -708,15 +711,28 @@ def atores_recalques(bacia, escala: str = "tqs", isolinhas: bool = True, texto: 
         return [int(round(255 * c)) for c in ve.cor_escala(escala, v, lo, hi, legenda)]
 
     def ponto(p, v, dz=0.0):
+        if campo is not None:            # pilares e distorções por cima do terreno (o campo é contínuo entre eles)
+            return (p.x, p.y, campo[3] + 0.05 + dz)
         return (p.x, p.y, p.z - kz * v + dz)
-    tri = bacia.triangulos()
+    # o terreno (pedido de 28/11 14h34: «englobar toda a projeção do edifício» e «uma área maior além»): o campo da
+    # superposição de todas as fundações numa malha com folga; sem campo, os triângulos entre os pilares
+    if campo is not None:
+        gx, gy, W, zc = campo
+        nos = [(x, y, zc, float(W[i, j]) * 1000.0) for i, x in enumerate(gx) for j, y in enumerate(gy)]
+        ny = len(gy)
+        tri = [t for i in range(len(gx) - 1) for j in range(ny - 1)
+               for t in ((i * ny + j, (i + 1) * ny + j, (i + 1) * ny + j + 1), (i * ny + j, (i + 1) * ny + j + 1,
+                                                                                   i * ny + j + 1))]
+    else:
+        nos = [(p.x, p.y, p.z, v) for p, v in zip(ps, mm)]
+        tri = bacia.triangulos()
     if tri:
         pts, cel, val, cor = vtkPoints(), vtkCellArray(), vtkDoubleArray(), vtkUnsignedCharArray()
         val.SetName("recalque")
         cor.SetName("cores")
         cor.SetNumberOfComponents(3)
-        for p, v in zip(ps, mm):
-            pts.InsertNextPoint(*ponto(p, v))
+        for x, y, z, v in nos:
+            pts.InsertNextPoint(x, y, z - kz * v)
             val.InsertNextValue(v)
             cor.InsertNextTypedTuple(rgb(v))
         for t in tri:
@@ -801,7 +817,7 @@ def atores_recalques(bacia, escala: str = "tqs", isolinhas: bool = True, texto: 
         z_bloco = {p.elemento_id: p.z for p in ps}
         for e in bacia.estacas:
             v = e.w * 1000.0
-            ce.InsertNextCell(1, (pe.InsertNextPoint(e.x, e.y, z_bloco.get(e.bloco_id, 0.0) - kz * v),))
+            ce.InsertNextCell(1, (pe.InsertNextPoint(e.x, e.y, campo[3] + 0.06 if campo is not None else z_bloco.get(e.bloco_id, 0.0) - kz * v),))
             cor.InsertNextTypedTuple(rgb(v))
         poly = vtkPolyData()
         poly.SetPoints(pe)

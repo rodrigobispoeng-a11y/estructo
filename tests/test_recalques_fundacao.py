@@ -73,9 +73,13 @@ def test_bacia_do_edificio_exemplo():
     vizinhas (≥ 0); o bloco de 1 estaca recalca o que a estaca recalca."""
     proj, ed = _exemplo_com_sondagem()
     b = rq.recalques_da_fundacao(proj, ed)
-    assert any("alavanca" in a for a in b.avisos)
     tipos = {p.tipo for p in b.pilares}
-    assert tipos == {"sapata", "bloco"} and len(b.pilares) == 10
+    assert tipos == {"sapata", "bloco"} and len(b.pilares) == 12       # com as duas da alavanca
+    dn = [d["dN_alavanca"] for d in b.detalhes.values() if "dN_alavanca" in d]
+    assert len(dn) == 2 and max(dn) == pytest.approx(-2 * min(dn))     # + ΔN na divisa, − ΔN/2 no equilíbrio
+    gx, gy, W, _z = b.campo                                            # o terreno além da projeção
+    assert gx[0] < min(p.x for p in b.pilares) - 4.9 and gy[-1] > max(p.y for p in b.pilares) + 4.9
+    assert W[0, 0] < 1e-4 and W.max() > b.maximo
     s3 = [p for p in b.pilares if p.elemento == "S3"]
     assert len(s3) == 2 and s3[0].w == s3[1].w
     assert any(d.mesmo_elemento and d.beta == 0 for d in b.distorcoes)
@@ -120,3 +124,30 @@ def test_limite_da_distorcao_pelo_criterio():
     assert not d.ok and rq.Distorcao("a", "b", 4.5, 0.012, False, 1 / 300).ok
     from estructo.criterios import valor_efetivo
     assert float(valor_efetivo("fundacoes_distorcao_limite", (), "NBR 6118:2023").valor) == 500.0
+
+
+def test_reacao_da_viga_alavanca():
+    """Bastos (2019), 1.10: R1 = N1·ℓ/(ℓ − e). N1 = 500 kN, ℓ = 5 m, e = 0,5 m: R1 = 2500/4,5 = 555,56 kN,
+    ΔN = 55,56 kN."""
+    assert rq.reacao_alavanca(500.0, 5.0, 0.5) == pytest.approx(2500 / 4.5 - 500)
+    with pytest.raises(ValueError):
+        rq.reacao_alavanca(500.0, 1.0, 1.0)
+
+
+def test_campo_do_terreno_de_uma_sapata():
+    """Uma área 2 × 2 m com 100 kPa sobre uma camada de 4 m (E = 10 MPa, ν = 0,3), apoio na superfície: no centro,
+    Steinbrenner com quatro cantos 1 × 1 (Bowles, 5-16a): w = 4·q·B′(1 − ν²)/E·(F1 + (1 − 2ν)/(1 − ν)·F2), B′ = 1,
+    m = 1, n = H/B′ = 4. F1 e F2 calculados abaixo pelas expressões de Steinbrenner; longe (30 m), ~0."""
+    from estructo.fundacoes.sapatas.sapatacalc import settlement as st
+    m, n = 1.0, 4.0
+    a0 = m * math.log((1 + math.sqrt(m * m + 1)) * math.sqrt(m * m + n * n) / (m * (1 + math.sqrt(m * m + n * n + 1))))
+    a1 = math.log((m + math.sqrt(m * m + 1)) * math.sqrt(1 + n * n) / (m + math.sqrt(m * m + n * n + 1)))
+    a2 = m / (n * math.sqrt(m * m + n * n + 1))
+    f1 = (a0 + a1) / math.pi
+    f2 = n / (2 * math.pi) * math.atan(a2)
+    nu, E, q = 0.3, 10e3, 100.0
+    esperado = 4 * q * 1.0 * (1 - nu ** 2) / E * (f1 + (1 - 2 * nu) / (1 - nu) * f2)
+    camadas = [st.CamadaSolo(0.0, 4.0, 10.0, nu)]
+    fonte = (0.0, 0.0, 2.0, 2.0, q, camadas, 0.0, 4.0, 0.0)
+    w = rq.campo_do_terreno([fonte], [(0.0, 0.0), (30.0, 0.0)], 0.0)
+    assert w[0] == pytest.approx(esperado, rel=1e-6) and w[1] < 1e-5 * w[0]

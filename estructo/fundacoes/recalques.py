@@ -18,7 +18,10 @@ Hipóteses (D-722, conservadoras até o Eng. Rodrigo decidir):
   capacidade (transferência) da primeira estaca para todas;
 - interação: entre sapatas (Steinbrenner) e entre as estacas do mesmo bloco (Mindlin); sem interação entre blocos nem
   entre bloco e sapata; base de sapata girada entra alinhada aos eixos da planta na interação;
-- fora: sapatas de viga alavanca e corridas (avisos).
+- viga alavanca (28/11 14h34): divisa com N + ΔN (Bastos, 1.10), equilíbrio com N − ΔN/2 (NBR 6122:2022, 5.7);
+- fora: sapatas corridas (aviso);
+- bacia: o recalque do terreno numa malha além da projeção (`campo_do_terreno`, superposição de Steinbrenner; bloco
+  como a sapata equivalente de Terzaghi & Peck a 2/3 das estacas).
 Distorção angular β = |wi − wj| / dij entre pilares vizinhos (arestas da triangulação de Delaunay das bases) e entre
 os pilares do mesmo bloco ou sapata, contra 1/500 (Skempton & MacDonald, 1956, e Bjerrum, 1963, limite de segurança
 para fissuras em paredes; o mesmo de `blocos.campo.LIMITE_DISTORCAO` e o padrão do SapataCalc, `distortion_limit`).
@@ -93,6 +96,9 @@ class BaciaRecalques:
     estacas: list[RecalqueEstaca] = field(default_factory=list)
     detalhes: dict = field(default_factory=dict)     # elemento → {"q": kPa, "w_proprio": m, "w_induzido": m, ...}
     avisos: list[str] = field(default_factory=list)
+    # o terreno: retângulos carregados (cx, cy, B, L, q kPa, camadas, cota de apoio, limite) e o campo numa malha
+    fontes: list = field(default_factory=list)
+    campo: tuple | None = None                       # (xs, ys, W[i, j] em m, z da malha)
 
     @property
     def maximo(self) -> float:
@@ -225,11 +231,8 @@ def _sapatas(projeto, edificio, acoes, qp, tipos, saida: BaciaRecalques) -> list
     from estructo.modelo.sondagens import para_dicionario
     lista = []
     for pav in edificio.pavimentos:
-        em_alavanca = {i for va in getattr(pav, "vigas_alavanca", []) or [] for i in (va.sapata_divisa, va.equilibrio)}
+        alavanca = _alavancas(edificio, pav, acoes, saida)
         for s in getattr(pav, "sapatas", []) or []:
-            if s.id in em_alavanca:
-                saida.avisos.append(f"{s.nome}: sapata de viga alavanca, fora da bacia (pressão da alavanca)")
-                continue
             if s.tipo == "Corrida":
                 saida.avisos.append(f"{s.nome}: sapata corrida, fora da bacia")
                 continue
@@ -266,7 +269,11 @@ def _sapatas(projeto, edificio, acoes, qp, tipos, saida: BaciaRecalques) -> list
             r = sc.verificar_sapata(edificio, pav.id, com_df, [comb], gc, gr)[0].resultante
             reaterro = r.reaterro or 0.0
             gama = float(perfil.get("relief_unit_weight") or 0.0) or gr     # o γ do solo escavado; sem ele, o do reaterro
-            q = float(pressao_liquida(r.N, reaterro, B * L, gama, Df))
+            n = r.N
+            if s.id in alavanca:          # a resultante da alavanca é centrada na base (Bastos, 1.10): só o N muda
+                n += alavanca[s.id]
+                saida.detalhes.setdefault(s.id, {})["dN_alavanca"] = alavanca[s.id]
+            q = float(pressao_liquida(n, reaterro, B * L, gama, Df))
             camadas = st.layers_of(perfil)
             res = st.recalque_sapata(B, L, max(q, 0.0), camadas, Df, perfil["max_depth_factor"])
             if abs(math.sin(2 * s.angulo)) > 1e-6:
@@ -275,6 +282,49 @@ def _sapatas(projeto, edificio, acoes, qp, tipos, saida: BaciaRecalques) -> list
             lista.append(_Sapata(s, pav.id, cx, cy, Bx, Ly, z, boca, q, camadas, Df, res.limite, res.medio / 1000.0,
                                  sond.nome))
     return lista
+
+
+def reacao_alavanca(N1: float, ell: float, e: float) -> float:
+    """ΔN = R1 − N1 da viga alavanca, R1 = N1·ℓ/(ℓ − e) (Bastos, 2019, 1.10; equilíbrio de momentos no apoio do P2):
+    ℓ entre os eixos dos pilares, e do eixo do P1 ao centro da sapata de divisa."""
+    if ell - e <= TOL:
+        raise ValueError("viga alavanca: excentricidade maior que o vão")
+    return N1 * ell / (ell - e) - N1
+
+
+def _alavancas(edificio, pav, acoes, saida) -> dict[str, float]:
+    """{id da sapata: ΔN em kN}: + ΔN na de divisa, − ΔN/2 na sapata do equilíbrio (NBR 6122:2022, 5.7: só metade do
+    alívio), com o N do P1 na quase permanente."""
+    from estructo.fundacoes.sapatas import cargas as sc
+    sapatas = {s.id: s for s in getattr(pav, "sapatas", []) or []}
+    pilares = {p.id: p for p in edificio.pilares}
+    saida_ = {}
+    for va in getattr(pav, "vigas_alavanca", []) or []:
+        s1 = sapatas.get(va.sapata_divisa)
+        s2 = sapatas.get(va.equilibrio)
+        p2_id = s2.pilares[0] if s2 is not None and s2.pilares else va.equilibrio
+        if s1 is None or not s1.pilares or s1.pilares[0] not in acoes or p2_id not in pilares:
+            saida.avisos.append(f"{va.nome}: alavanca sem o pilar da divisa ou do equilíbrio; sem o ΔN")
+            continue
+        p1 = _centro_pilar(edificio, pilares[s1.pilares[0]], pav.id)
+        p2 = _centro_pilar(edificio, pilares[p2_id], pav.id)
+        uc, vc, _B, _L = sc._centro_da_base(s1)
+        c1 = (s1.origem[0] + uc * math.cos(s1.angulo) - vc * math.sin(s1.angulo),
+              s1.origem[1] + uc * math.sin(s1.angulo) + vc * math.cos(s1.angulo))
+        ell = math.dist(p1, p2)
+        if ell <= TOL:
+            continue
+        u = ((p2[0] - p1[0]) / ell, (p2[1] - p1[1]) / ell)
+        e = max(0.0, (c1[0] - p1[0]) * u[0] + (c1[1] - p1[1]) * u[1])
+        try:
+            dn = reacao_alavanca(float(acoes[s1.pilares[0]].N), ell, e)
+        except ValueError as erro:
+            saida.avisos.append(f"{va.nome}: {erro}")
+            continue
+        saida_[s1.id] = saida_.get(s1.id, 0.0) + dn
+        if s2 is not None:
+            saida_[s2.id] = saida_.get(s2.id, 0.0) - dn / 2
+    return saida_
 
 
 def _interacao(sapatas: list[_Sapata]) -> dict[str, float]:
@@ -351,8 +401,70 @@ def _blocos(projeto, edificio, acoes, qp, tipos, saida: BaciaRecalques) -> None:
                 w = a + bx * pc.x + cy * pc.y
                 saida.pilares.append(RecalquePilar(pc.id, nomes.get(pc.id, pc.id), X, Y, z_fundo, max(w, 0.0), b.id,
                                                    b.nome, "bloco"))
+            _fonte_do_bloco(saida, b, est, mb, sond, boca, topo, comp, e0.diametro)
             saida.detalhes[b.id] = {"nome": b.nome, "tipo": "bloco", "sondagem": sond.nome,
                                     "estacas": len(est), "comprimento": comp, "w_max_estaca": max(p[2] for p in pts)}
+
+
+FRACAO_SAPATA_EQUIVALENTE = 2 / 3     # Terzaghi & Peck (1967): estacas de atrito, sapata equivalente a 2/3 do fuste
+
+
+def _fonte_do_bloco(saida, b, est, mb, sond, boca, topo, comp, d) -> None:
+    """O bloco no campo do terreno: a sapata equivalente de Terzaghi & Peck (1967) a 2/3 do comprimento das estacas,
+    do tamanho do envelope das estacas (+ d), com a soma das cargas; Steinbrenner a partir dela (D-722)."""
+    from estructo.fundacoes.sapatas.sapatacalc import admissivel as adm
+    from estructo.fundacoes.sapatas.sapatacalc import settlement as st
+    from estructo.modelo.sondagens import para_dicionario
+    xy = [mb.para_planta(b, (x, y)) for x, y, _c in est]
+    total = sum(max(c, 0.0) for _x, _y, c in est)
+    if total <= 0:
+        return
+    xs, ys = [p[0] for p in xy], [p[1] for p in xy]
+    B, L = max(xs) - min(xs) + d, max(ys) - min(ys) + d
+    Df = topo + FRACAO_SAPATA_EQUIVALENTE * comp
+    perfil, motivo, _av = adm.perfil_sondagem({"footing": {"depth": Df}, "boring": para_dicionario(sond),
+                                               "settlement": None})
+    if perfil is None:
+        saida.avisos.append(f"{b.nome}: sem o bloco no campo do terreno ({motivo})")
+        return
+    camadas = st.layers_of(perfil)
+    q = total / (B * L)
+    limite = st.recalque_sapata(B, L, q, camadas, Df, perfil["max_depth_factor"]).limite
+    saida.fontes.append(((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, B, L, q, camadas, Df, limite, boca))
+
+
+MARGEM_MIN = 5.0          # m, o campo vai além da projeção do edifício (pedido de 28/11 14h34)
+FRACAO_MARGEM = 0.5       # da maior dimensão em planta
+CELULAS = 60              # ao longo da maior dimensão do campo
+
+
+def campo_do_terreno(fontes, pontos_planta, boca_ref: float) -> np.ndarray:
+    """Recalque (m) nos pontos (n × 2) do terreno pela superposição de Steinbrenner de todos os retângulos carregados
+    (`settlement.recalque_retangulo`, método do canto com sinais, vale fora da área), cada um nas camadas da sua
+    sondagem; ≥ 0 (o levantamento longe da carga é artefato da camada finita, como no SapataCalc)."""
+    from estructo.fundacoes.sapatas.sapatacalc import settlement as st
+    pts = np.asarray(pontos_planta, dtype=float)
+    w = np.zeros(len(pts))
+    for cx, cy, B, L, q, camadas, Df, limite, _boca in fontes:
+        w += st.recalque_retangulo(pts, cx - B / 2, cx + B / 2, cy - L / 2, cy + L / 2, q, camadas, Df, limite)
+    return np.maximum(w, 0.0)
+
+
+def _campo(saida: BaciaRecalques) -> None:
+    if not saida.pilares or not saida.fontes:
+        return
+    xs = [p.x for p in saida.pilares] + [f[0] + k * f[2] / 2 for f in saida.fontes for k in (-1, 1)]
+    ys = [p.y for p in saida.pilares] + [f[1] + k * f[3] / 2 for f in saida.fontes for k in (-1, 1)]
+    dx, dy = max(xs) - min(xs), max(ys) - min(ys)
+    m = max(MARGEM_MIN, FRACAO_MARGEM * max(dx, dy))
+    x0, x1, y0, y1 = min(xs) - m, max(xs) + m, min(ys) - m, max(ys) + m
+    passo = max(x1 - x0, y1 - y0) / CELULAS
+    gx = np.linspace(x0, x1, max(2, int(round((x1 - x0) / passo)) + 1))
+    gy = np.linspace(y0, y1, max(2, int(round((y1 - y0) / passo)) + 1))
+    X, Y = np.meshgrid(gx, gy, indexing="ij")
+    W = campo_do_terreno(saida.fontes, np.column_stack([X.ravel(), Y.ravel()]), 0.0).reshape(X.shape)
+    z = float(np.mean([p.z for p in saida.pilares]))
+    saida.campo = (gx, gy, W, z)
 
 
 def recalques_da_fundacao(projeto, edificio, portico=None) -> BaciaRecalques:
@@ -377,8 +489,9 @@ def recalques_da_fundacao(projeto, edificio, portico=None) -> BaciaRecalques:
     por_id = {p.id: p for p in edificio.pilares}
     for sp_ in sapatas:
         w = sp_.w_proprio + induzido[sp_.s.id]
-        saida.detalhes[sp_.s.id] = {"nome": sp_.s.nome, "tipo": "sapata", "sondagem": sp_.sondagem, "q": sp_.q,
-                                    "Df": sp_.Df, "w_proprio": sp_.w_proprio, "w_induzido": induzido[sp_.s.id]}
+        saida.fontes.append((sp_.cx, sp_.cy, sp_.B, sp_.L, sp_.q, sp_.camadas, sp_.Df, sp_.limite, sp_.boca))
+        saida.detalhes.setdefault(sp_.s.id, {}).update({"nome": sp_.s.nome, "tipo": "sapata", "sondagem": sp_.sondagem, "q": sp_.q,
+                                    "Df": sp_.Df, "w_proprio": sp_.w_proprio, "w_induzido": induzido[sp_.s.id]})
         for pid in sp_.s.pilares:
             if pid in por_id and pid in acoes:
                 x, y = _centro_pilar(edificio, por_id[pid], sp_.pav_id)
@@ -390,4 +503,5 @@ def recalques_da_fundacao(projeto, edificio, portico=None) -> BaciaRecalques:
                             getattr(edificio, "norma", "NBR 6118:2023"), edificio=edificio.id).valor)
     saida.limite = 1.0 / n
     saida.distorcoes = distorcoes(saida.pilares, saida.limite)
+    _campo(saida)
     return saida

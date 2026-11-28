@@ -18,3 +18,9 @@ O que mudou:
 
 Pendências: o edifício-exemplo não tem sondagem; resposta da D-722 (combinação e limite); interação entre blocos e
 entre bloco e sapata fora (D-722 item 5).
+
+### 28/11/2026 14h34 (Cuiabá) — bacia em toda a projeção e além
+Pedidos: «A superfície nao deveria englobar toda a projeção do edificio?» e «E ampliar uma área maior além da projeção
+do edifício». As sapatas da viga alavanca entram (ΔN de Bastos 1.10 e −ΔN/2 da NBR 6122 5.7); a bacia virou o campo do
+terreno numa malha com folga (superposição de Steinbrenner; blocos pela sapata equivalente de Terzaghi & Peck), D-722
+itens 10 e 11. Testes novos: reação da alavanca e o campo de uma sapata contra Steinbrenner à mão (Bowles 5-16a).

@@ -270,6 +270,7 @@ def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
             except ValueError as exc:
                 saida[k] = exc
         ex = ProcessPoolExecutor(min(processos, len(chaves)), initializer=_iniciar_processo, initargs=(edificio,))
+        completo = False
         try:
             from concurrent.futures import as_completed
             fut = {ex.submit(_dimensionar_no_processo, pilares[k[0]], k[1], por[k], op, metodo): k
@@ -278,8 +279,13 @@ def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
             for f in as_completed(fut):
                 saida[fut[f]] = f.result()
                 avisar(len(saida))
+            completo = True
         finally:
-            ex.shutdown(wait=True, cancel_futures=True)   # erro fora de ValueError sobe sem esperar a fila
+            if completo:
+                ex.shutdown(wait=True, cancel_futures=True)
+            else:       # cancelamento ou erro fora de ValueError: sobe sem esperar a fila nem os lances em curso (ES.6)
+                from estructo.processos_trabalho import encerrar_processos
+                encerrar_processos(ex)
         saida = {k: saida[k] for k in chaves}
     else:
         saida = {}

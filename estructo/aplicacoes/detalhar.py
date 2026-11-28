@@ -451,11 +451,12 @@ def _cortinas(projeto, edificio, calculados=None):
                 avisos.append(f"{c.nome}: não detalhada ({erro})")
                 continue
             # P.6h3b: os detalhes típicos e o método executivo do modelo do escritório, um por cortina
-            tipicos = ct.documento(edificio, c, res, pav.cota)
+            # P.6h8d: a atirantada com o modelo dela (DET-TIRANTES do escritório), em partes
+            tipicos = ct.documentos(edificio, c, res, pav.cota)
             if tipicos is None:
-                avisos.append(f"{c.nome}: {ct.AVISO_SEM_MODELO}")
+                avisos.append(f"{c.nome}: {ct.AVISO_SEM_MODELO_ATIRANTADA if c.linhas_tirante else ct.AVISO_SEM_MODELO}")
             else:
-                feitos.append(tipicos)
+                feitos += tipicos
             for d in feitos:
                 d.pavimento_id = pav.id
             docs += feitos

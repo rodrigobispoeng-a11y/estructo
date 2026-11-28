@@ -158,6 +158,12 @@ class ReferenciasExternasMixin:
                 self.inspector.preencher(chave, cor.name().upper())
         elif acao == jel.ACAO_DADOS_SONDAGEM:                              # P.17f
             self.editar_dados_sondagem(objeto)
+        elif acao == jel.ACAO_SONDAGEM_CORTINA:                            # P.6h6 (D-683)
+            self.escolher_sondagem_cortina(objeto)
+        elif acao == jel.ACAO_TIRANTES_CORTINA:                            # P.6h8 (D-686)
+            self.editar_tirantes_cortina(objeto)
+        elif acao == jel.ACAO_ANALISE_CORTINA:                             # P.6h9
+            self.abrir_analise_cortina(objeto)
         elif acao == jel.ACAO_APOIOS_ESCADA:
             self.editar_apoios_escada(objeto)
         elif acao in ("recarregar_referencia", "trocar_referencia"):       # P.17g
@@ -212,6 +218,34 @@ class ReferenciasExternasMixin:
             self._ao_clicar_no_3d(muro.id, False)            # o painel volta com o resumo novo
         self.janela_etapas_muro = None
 
+    def escolher_sondagem_cortina(self, objeto, escolha: str | None = None) -> None:
+        """P.6h6 (D-683): o furo das camadas do solo da cortina, entre as sondagens com camadas do edifício (com a
+        distância à linha); «A mais próxima da linha» limpa a escolha. Aplica pelo comando de domínio `alterar`.
+        `escolha` (o texto da lista) pula a pergunta, para os testes."""
+        from estructo.fundacoes.cortinas.sondagem import distancia_ao_eixo
+        c, e = objeto.obj, objeto.edificio
+        if e is None:
+            return
+        furos = sorted(((s, distancia_ao_eixo(s, c.pontos)) for p in e.pavimentos for s in p.sondagens if s.camadas),
+                       key=lambda sd: sd[1])
+        if not furos:
+            self.statusBar().showMessage("Não há sondagem com camadas no edifício: a cortina usa o solo homogêneo do "
+                                         "empuxo", 6000)
+            return
+        proxima = "A mais próxima da linha"
+        itens = [proxima] + [f"{s.nome} ({d:.2f} m da linha)".replace(".", ",") for s, d in furos]
+        if escolha is None:
+            from PySide6.QtWidgets import QInputDialog
+            atual = next((i + 1 for i, (s, _d) in enumerate(furos) if s.id == c.sondagem), 0)
+            escolha, ok = QInputDialog.getItem(self, "Sondagem da cortina", "Furo das camadas do solo:", itens, atual,
+                                               False)
+            if not ok:
+                return
+        novo = None if escolha == proxima else furos[itens.index(escolha) - 1][0].id
+        if novo != c.sondagem:
+            self._aplicar_pelo_dominio([objeto], {"sondagem": novo})
+            self._ao_clicar_no_3d(c.id, False)
+
     def editar_dados_sondagem(self, objeto) -> None:
         """P.17f: o boletim do furo (NSPT, camadas, NA); o OK aplica pelo comando de domínio `alterar`, uma ação só no
         Ctrl+Z."""
@@ -248,6 +282,41 @@ class ReferenciasExternasMixin:
         self.janela_perfil_solo = janela = JanelaPerfilSolo(sg.perfil(furos, float(pav.cota)), self)
         self.executar_janela_esquema(janela)
         return True
+
+    def editar_tirantes_cortina(self, objeto) -> None:
+        """P.6h8 (D-686): a tabela das linhas de tirantes da cortina; o OK aplica pelo comando de domínio `alterar`, uma
+        ação só no Ctrl+Z."""
+        from estructo_ui.janelas.tirantes_cortina import JanelaTirantesCortina
+        cortina = objeto.obj
+        edificio = getattr(objeto, "edificio", None) or next(
+            (e for e in self.projeto.edificios if any(cortina in getattr(p, "cortinas", ()) for p in e.pavimentos)), None)
+        self.janela_tirantes_cortina = janela = JanelaTirantesCortina(cortina, self, edificio, self.projeto)
+        if janela.exec() and janela.alterado():
+            self._aplicar_pelo_dominio([objeto], {"linhas_tirante": janela.linhas()})
+            self._ao_clicar_no_3d(cortina.id, False)
+        self.janela_tirantes_cortina = None
+
+    def abrir_analise_cortina(self, objeto, resultado=None):
+        """P.6h9: a janela de análise da cortina (diagramas por fase, no estilo do visualizador do pórtico). O cálculo
+        roda fora da linha da interface quando a janela abre sem resultado. Devolve a janela."""
+        from estructo_ui.janelas.analise_cortina import JanelaAnaliseCortina
+        cortina = objeto.obj
+        edificio = getattr(objeto, "edificio", None) or next(
+            (e for e in self.projeto.edificios if any(cortina in getattr(p, "cortinas", ()) for p in e.pavimentos)), None)
+        pav = getattr(objeto, "pavimento", None) or next(
+            (p for p in edificio.pavimentos if cortina in getattr(p, "cortinas", ())), None)
+        janela = JanelaAnaliseCortina(self.projeto, edificio, cortina, float(pav.cota), resultado)
+        janela.calculada.connect(lambda _v: self._veredito_da_cortina_mudou())
+        self.janela_analise_cortina = janela
+        if janela.veredito is not None:                 # com o resultado pronto, o veredito já saiu no construtor
+            self._veredito_da_cortina_mudou()
+        janela.show()
+        return janela
+
+    def _veredito_da_cortina_mudou(self) -> None:
+        """P.6h9c: a planta redesenha (contorno vermelho da cortina que não passa)."""
+        for p in self._plantas() if hasattr(self, "_plantas") else ():
+            p.redesenhar()
 
     def editar_camadas_muro(self, objeto) -> None:
         """P.6c8c2: a tabela das camadas do aterro do muro; o OK aplica pelo comando de domínio `alterar`, uma ação só

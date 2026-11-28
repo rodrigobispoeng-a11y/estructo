@@ -20,7 +20,7 @@ import numpy as np
 from scipy.optimize import brentq
 
 from estructo.concreto.secao.geometria import SecaoConcreto
-from estructo.concreto.secao.integracao import PlanoDeformacao, memoria, resultantes
+from estructo.concreto.secao.integracao import PlanoDeformacao, memoria, resultantes, resultantes_varios
 
 EPS_SU = 10e-3          # alongamento último convencional do aço (17.2.2, pivô A)
 
@@ -141,6 +141,20 @@ def _ruina(secao: SecaoConcreto, theta: float, t: float) -> tuple[float, float, 
     return r
 
 
+def _ruinas(secao: SecaoConcreto, theta: float, ts) -> None:
+    """Põe na memória da seção as `resultantes` dos planos de ruína (θ, t) de todos os `ts` que faltam, numa conta só
+    (`integracao.resultantes_varios`, mesmo valor de `_ruina`, bit a bit). ES.4 (28/11/2026): as amostras de t de uma
+    direção saem juntas, em vez de uma integração por amostra."""
+    mem = memoria(secao)
+    falta = [t for t in ts if ("ruina", theta, t) not in mem]
+    if len(falta) < 2:
+        return
+    if len(mem) + len(falta) > _MEMORIA_MAX:
+        mem.clear()
+    for t, r in zip(falta, resultantes_varios(secao, [plano_de_ruina(secao, theta, t) for t in falta])):
+        mem[("ruina", theta, t)] = r
+
+
 def _ponto(secao, theta, t) -> PontoRuina:
     r = _R(*_ruina(secao, theta, t))
     return PontoRuina(theta, t, r.n, r.mx, r.my, dominio(secao, theta, t))
@@ -176,7 +190,8 @@ def _t_para_normal(secao: SecaoConcreto, theta: float, n_alvo: float, amostras: 
 
 def _t_para_normal_calculado(secao: SecaoConcreto, theta: float, n_alvo: float, amostras: int) -> float | None:
     ts = np.linspace(0.0, 3.0, amostras)
-    ns = [None] * amostras                 # avaliadas só até a primeira troca de sinal (a busca vem de t = 3)
+    ns = [None] * amostras                 # a busca vem de t = 3 até a primeira troca de sinal
+    _ruinas(secao, theta, [float(t) for t in ts])      # ES.4: as amostras numa conta só (mesmos valores)
 
     def n_em(k):
         if ns[k] is None:

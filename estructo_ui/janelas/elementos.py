@@ -925,6 +925,31 @@ AJUDA_CORTINA = ("Cortina de estacas moldadas in loco com viga de coroamento (co
                  "Dp), com a secundária (armada, Ø D) e a primária (Ø Dp). Em cada trecho o espaçamento real é o "
                  "comprimento dividido pelo número de vãos, com estaca nas pontas. <b>H</b>: altura da escavação, do "
                  "topo do terreno contido ao fundo.")
+# P.6h6 (D-683): o furo das camadas do solo da cortina
+ACAO_SONDAGEM_CORTINA = "sondagem_cortina"
+BOTOES_SONDAGEM_CORTINA = ((ACAO_SONDAGEM_CORTINA, "", "Escolher a sondagem…"),)
+AJUDA_SONDAGEM_CORTINA = ("Camadas do solo pela sondagem SPT do modelo: γ por Godoy (1972) e φ' = √(20·N) + 15° por "
+                          "Teixeira (1996) nas areias e siltes arenosos; as argilas, os siltes argilosos e as camadas sem "
+                          "NSPT usam o γ, φ' e c' do empuxo da cortina. Sem escolha, vale o furo mais próximo da linha. "
+                          "O NA é o da cortina; sem ele, o do furo (furo sem NA e não seco: na superfície). Sem "
+                          "sondagem no modelo, o solo homogêneo do empuxo.")
+# P.6h8 (D-686): as linhas de tirantes da cortina; a tabela abre em janelas/tirantes_cortina.py
+ACAO_TIRANTES_CORTINA = "tirantes_cortina"
+BOTOES_TIRANTES_CORTINA = ((ACAO_TIRANTES_CORTINA, "", "Tirantes…"),)
+AJUDA_TIRANTES_CORTINA = ("Linhas de tirantes da cortina (NBR 5629:2018), uma por nível: profundidade abaixo do topo do "
+                          "terreno contido, inclinação, espaçamento, trechos livre e ancorado, aço e pré-carga. As fases "
+                          "da escavação saem no cálculo: escava até a folga abaixo de cada linha (critério), instala e "
+                          "desce. Sem linhas, a cortina é em balanço. Com lajes de subsolo travando, na fase final "
+                          "ficam as lajes e só os tirantes permanentes.")
+# P.6h9: a janela de análise da cortina (diagramas de empuxo, esforços, deslocamento e reações por fase)
+ACAO_ANALISE_CORTINA = "analise_cortina"
+BOTOES_ANALISE_CORTINA = ((ACAO_ANALISE_CORTINA, "", "Análise…"),)
+AJUDA_ANALISE_CORTINA = ("Abre a janela de análise da cortina, no estilo do visualizador do pórtico: só a cortina, com "
+                         "os diagramas de empuxo, momento, cortante e deslocamento de cada fase (ou a envoltória das "
+                         "fases), os apoios com as reações e a tabela dos valores. Resultados do motor do MuroCalc, por "
+                         "estaca e característicos. A situação mostra se a cortina passa (todas as verificações do "
+                         "motor atendem), passa com ressalvas (aviso ou verificação não feita) ou não passa, pelo último "
+                         "cálculo desta sessão; muda a cortina, calcule de novo.")
 AJUDA_TIPOLOGIA_CORTINA = AJUDA_CORTINA + " Trocar a tipologia põe o espaçamento inicial dela (MuroCalc)."
 DESCRICAO_CORTINA = DescricaoObjeto("Cortina de estacas", "cortina_estacas", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
@@ -951,9 +976,17 @@ DESCRICAO_CORTINA = DescricaoObjeto("Cortina de estacas", "cortina_estacas", (
     *_propriedades_nivel("nivel_topo", "Topo"),
     *_propriedades_nivel("nivel_escavacao", "Fundo da escavação"),
     Propriedade("integrado", "Integrada ao pórtico", "Análise", ESCOLHA, opcoes=SIM_NAO, ajuda=AJUDA_INTEGRADO_MURO),
+    Propriedade("resumo_analise", "Situação (passa?)", "Análise", CALCULADO,
+                calcular=lambda o: o.get("resumo_analise"), ajuda=AJUDA_ANALISE_CORTINA,
+                botoes=BOTOES_ANALISE_CORTINA),
+    Propriedade("resumo_tirantes", "Linhas de tirantes", "Tirantes", CALCULADO,
+                calcular=lambda o: o.get("resumo_tirantes"), ajuda=AJUDA_TIRANTES_CORTINA,
+                botoes=BOTOES_TIRANTES_CORTINA),
     Propriedade("metodo", "Método do empuxo", "Solo e empuxo", ESCOLHA,
                 opcoes=(("Do edifício", METODO_DO_EDIFICIO), ("Rankine", "Rankine"), ("Coulomb", "Coulomb")),
                 ajuda=AJUDA_EMPUXO_MURO),
+    Propriedade("sondagem_furo", "Sondagem (camadas do solo)", "Solo e empuxo", CALCULADO,
+                calcular=lambda o: o.get("sondagem_furo"), ajuda=AJUDA_SONDAGEM_CORTINA, botoes=BOTOES_SONDAGEM_CORTINA),
     _sobreposicao("gama", "γ (peso específico natural)", "peso_especifico", minimo_inclusivo=False),
     _sobreposicao("gama_sat", "γsat (peso específico saturado)", "peso_especifico", minimo_inclusivo=False),
     _sobreposicao("phi", "φ' (ângulo de atrito efetivo)", "angulo", casas=1, maximo=_ANGULO_MAXIMO),
@@ -963,7 +996,7 @@ DESCRICAO_CORTINA = DescricaoObjeto("Cortina de estacas", "cortina_estacas", (
     _sobreposicao("nivel_agua_escavado", "NA do lado escavado (cota)", "comprimento", casas=3, minimo=None),
     Propriedade("comprimento", "Comprimento", "Quantidades", CALCULADO, calcular=lambda o: o.get("comprimento")),
 ))
-CALCULADOS_CORTINA = ("estacas", "comprimento")
+CALCULADOS_CORTINA = ("estacas", "comprimento", "sondagem_furo", "resumo_tirantes", "resumo_analise")
 
 
 class AtributosCortina(_ComNiveis):
@@ -993,6 +1026,21 @@ class AtributosCortina(_ComNiveis):
         try:
             if chave == "comprimento":
                 return f"{cortinas_mod.comprimento(c):.2f} m".replace(".", ",")
+            if chave == "sondagem_furo":
+                return self._texto_sondagem()
+            if chave == "resumo_analise":                               # P.6h9; P.6h9c: o veredito
+                from estructo_ui.janelas import veredito_cortina as jvr
+                v = jvr.ultimo(c)
+                if v is None:
+                    return "Não calculada (Análise… calcula)"
+                n = f" ({len(v.falhas)} de {v.total})" if v.falhas else ""
+                return f"{v.rotulo}{n}"
+            if chave == "resumo_tirantes":                              # P.6h8 (D-686)
+                n = len(c.linhas_tirante)
+                if not n:
+                    return "Nenhuma (em balanço)"
+                zs = "; ".join(f"{x.z:.2f}".replace(".", ",") for x in sorted(c.linhas_tirante, key=lambda x: x.z))
+                return f"{n} linha{'s' if n > 1 else ''} (z = {zs} m)"
             if chave == "estacas":
                 if cortinas_mod.validar_cortina(c, "cortina"):
                     return "—"
@@ -1008,6 +1056,18 @@ class AtributosCortina(_ComNiveis):
 
     def __getitem__(self, chave: str) -> Any:
         return self.get(chave)
+
+    def _texto_sondagem(self) -> str:
+        from estructo.fundacoes.cortinas.sondagem import furo_da_cortina
+        if self.edificio is None:
+            return "—"
+        try:
+            achado = furo_da_cortina(self.edificio, self.obj)
+        except ValueError:
+            return "Sondagem escolhida não existe mais"
+        if achado is None:
+            return "Nenhuma (solo homogêneo do empuxo)"
+        return f"{achado[0].nome} ({'escolhida' if self.obj.sondagem else 'a mais próxima'})"
 
     def campos_do_dominio(self, alteracoes: dict[str, Any]) -> dict[str, Any]:
         campos = self._niveis_para_o_dominio({k: v for k, v in alteracoes.items() if k not in CALCULADOS_CORTINA})

@@ -34,10 +34,11 @@ def test_em_construcao_diz_o_que_vai_fazer_e_a_situacao_e_a_real(qtbot):
         # a lista de em construção não guarda comando que já ficou pronto (a frase «Vai…» ficaria mentindo)
         assert not j.registro.implementado(id_), id_
         assert texto.startswith(("Vai ", "Calculadora ")), id_
-    ajuda = JanelaAjudaComandos(j.registro, j, extras=j.dicas_extras(), inicial="analise.estabilidade")
+    em_construcao = next(iter(DICAS_EM_CONSTRUCAO))
+    ajuda = JanelaAjudaComandos(j.registro, j, extras=j.dicas_extras(), inicial=em_construcao)
     qtbot.addWidget(ajuda)
     html = ajuda.texto.toPlainText()
-    assert "estabilidade global" in html and "em construção" in html
+    assert DICAS_EM_CONSTRUCAO[em_construcao] in html and "em construção" in html
     assert not ajuda.botao_executar.isEnabled()
     assert ajuda.mostrar_comando("projeto.salvar")
     assert "pronto para uso" in ajuda.texto.toPlainText() and ajuda.botao_executar.isEnabled()

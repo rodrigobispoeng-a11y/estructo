@@ -38,8 +38,8 @@ from estructo.fundacoes.blocos import vista as vb
 from estructo.fundacoes.blocos.contrato import Bloco
 from estructo.fundacoes.blocos.criterios import ParametrosBlocos, parametros
 from estructo.fundacoes.blocos.reacoes import ForaDoDominio
-from estructo_ui.blocos.planta_bloco import PlantaBloco
-from estructo_ui.blocos.vista3d_bloco import Vista3DBloco
+from estructo_ui.blocos.planta_bloco import VISTAS as VISTAS_2D, PlantaBloco
+from estructo_ui.blocos.vista3d_bloco import COR_NO, Vista3DBloco
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, DESATUALIZADO, FALHA, BarraContexto, BotaoCamadas, FaixaAviso, FaixaEstado, cartao)
 
@@ -53,7 +53,8 @@ METODOS = (("R2 — rígido de 6 GL (Schiel)", ("Rígido 6 GL (R2)", False)), ("
 SOLUCOES = (("Elástica (energia mínima)", "elástica"), ("Mínimo aço (caminho de carga)", "mínimo aço"))
 CAMADAS = (("bielas", "Bielas"), ("tirantes", "Tirantes, arranque e suspensão"), ("nodal", "Região nodal"),
            ("rotulos", "Forças nas barras"), ("setas", "Cargas e reações (3D)"),
-           ("aproveitamento", "Aproveitamento das estacas (planta)"))
+           ("aproveitamento", "Aproveitamento das estacas (planta)"), ("tipo_nos", "Tipo dos nós (CCC, CCT, CTT)"),
+           ("triedro", "Eixos x, y, z (3D)"), ("cotas", "Cotas (planta e cortes)"))
 AVISO_TQS = "Resultado ainda não validado."
 DETALHE_TQS = "Resultado ainda não validado contra o TQS: use para conferência."
 # P.12d1: cabeçalhos curtos, com a explicação na dica. Item 11 da revisão de otimização (27/11/2026): força na
@@ -151,7 +152,9 @@ class VisualizadorBloco(QWidget):
         hexa = lambda rgb: "#" + "".join(f"{int(round(c * 255)):02X}" for c in rgb)
         legenda = QLabel(f"<span style='color:{hexa(vb.COMPRESSAO)}'>■</span> compressão (bielas tracejadas na "
                          f"planta) &nbsp; <span style='color:{hexa(vb.TRACAO)}'>■</span> tração &nbsp; "
-                         "espessura ∝ |F|")
+                         "espessura ∝ |F| &nbsp;&nbsp; nós: "
+                         + " ".join(f"<span style='color:{hexa(c)}'>●</span> {k}" for k, c in COR_NO.items())
+                         + " (rótulo no pilar e nos que não atendem)")
         legenda.setObjectName("textoSecundario")
         self.faixa_tqs = FaixaAviso(AVISO_TQS)
         self.faixa_tqs.setToolTip(DETALHE_TQS)          # o identificador do roteiro fica na dica, fora do fluxo
@@ -167,7 +170,34 @@ class VisualizadorBloco(QWidget):
         ce.addWidget(legenda)
         topo = QSplitter(Qt.Orientation.Horizontal)
         topo.addWidget(cartao(esquerda))
-        topo.addWidget(cartao(self.planta))
+        # Q.8b6: planta ou corte 2D (x–z, y–z) na mesma vista
+        self.vista2d = QComboBox()
+        self.vista2d.setObjectName("vista2dBloco")
+        for chave, (rot, _, _) in VISTAS_2D.items():
+            self.vista2d.addItem(rot.split(" (")[0], chave)
+        self.vista2d.setToolTip("Planta ou corte vertical do bloco; no corte, todas as barras da treliça aparecem "
+                                "projetadas no plano, com a largura e a altura do bloco cotadas")
+        self.vista2d.currentIndexChanged.connect(self._vista2d_mudou)
+        direita = QWidget()
+        cd = QVBoxLayout(direita)
+        cd.setContentsMargins(0, 0, 0, 0)
+        linha2d = QHBoxLayout()
+        linha2d.addWidget(QLabel("Vista 2D:"))
+        linha2d.addWidget(self.vista2d)
+        # Q.8b8: rótulo das estacas com a reação da combinação escolhida ou com a envoltória (máx e mín)
+        self.reacoes_2d = QComboBox()
+        self.reacoes_2d.setObjectName("reacoes2dBloco")
+        self.reacoes_2d.addItem("Reações da combinação", False)
+        self.reacoes_2d.addItem("Envoltória (máx e mín)", True)
+        self.reacoes_2d.setToolTip("Nas estacas da vista 2D: a reação da combinação escolhida ou a maior e a menor "
+                                   "de todas as combinações, com a combinação de cada uma")
+        self.reacoes_2d.currentIndexChanged.connect(self._reacoes_2d_mudou)
+        linha2d.addSpacing(12)
+        linha2d.addWidget(self.reacoes_2d)
+        linha2d.addStretch(1)
+        cd.addLayout(linha2d)
+        cd.addWidget(self.planta, 1)
+        topo.addWidget(cartao(direita))
         topo.setSizes([640, 420])
 
         self.abas = QTabWidget()
@@ -222,7 +252,17 @@ class VisualizadorBloco(QWidget):
         cl.addLayout(esq, 3)
         cl.addLayout(dir_, 2)
         self.abas.addTab(self.tab_reacoes, "Reações")
+        # Q.8b7: «Por quê?» da barra escolhida (na tabela, por duplo clique ou por clique no 3D)
+        self.botao_por_que = QPushButton("Por quê?")
+        self.botao_por_que.setObjectName("botaoPorQueBarra")
+        self.botao_por_que.setToolTip("Explica a força da barra escolhida (na tabela Bielas e tirantes ou com um clique "
+                                      "na barra no 3D): combinação, solução da treliça, equilíbrio dos dois nós, "
+                                      "As = T/fyd ou tensões da biela contra o limite do nó")
+        self.botao_por_que.setEnabled(False)
+        self.botao_por_que.clicked.connect(self.por_que)
+        self.tab_barras.itemDoubleClicked.connect(self._duplo_clique_barra)
         self.abas.addTab(self.tab_barras, "Bielas e tirantes")
+        self.abas.setCornerWidget(self.botao_por_que, Qt.Corner.TopRightCorner)   # sempre à vista, sobre as abas
         self.abas.addTab(self.tab_nos, "Nós e ancoragem")
         self.abas.addTab(self.aba_cmp, "Comparação de métodos")
         self.aba_edicao = self._montar_aba_edicao()
@@ -248,10 +288,18 @@ class VisualizadorBloco(QWidget):
         coluna.addWidget(barra)
         coluna.addWidget(centro, 1)
 
+        self.vista3d.barraClicada.connect(self.escolher_barra)
+        self.dialogo_por_que = None
         self.combinacao.currentIndexChanged.connect(self.atualizar)
         self.metodo.currentIndexChanged.connect(self._metodo_mudou)
         self.solucao.currentIndexChanged.connect(self.atualizar)
         self._metodo_mudou()
+
+    def _reacoes_2d_mudou(self, _indice: int) -> None:
+        self.planta.mostrar_envoltoria(bool(self.reacoes_2d.currentData()))
+
+    def _vista2d_mudou(self, _indice: int) -> None:
+        self.planta.mudar_vista(self.vista2d.currentData())
 
     def abrir_solido(self) -> None:
         """Q.7: janela do bloco flexível (sólido 3D) com a combinação escolhida."""
@@ -486,9 +534,13 @@ class VisualizadorBloco(QWidget):
             avisos.insert(0, "Bielas e tirantes dimensionam com as combinações ELU; esta é de serviço.")
         cena = vb.montar(self.bloco, c.carregamento, self.resultado, reac, c.nome)
         self.vista3d.cena = cena
+        # Q.8b5: classe e taxa de cada nó, da verificação dos nós (22.3.2), na esfera do nó no 3D
+        self.vista3d.classes_nos = ({n.id: (n.classe, n.taxa) for n in self.verificacao.nos}
+                                    if self.verificacao is not None else {})
         self.planta.sufixo_reacao = " (c/ PP)" if c.carregamento.com_peso_proprio else ""
         self.planta.mostrar(cena, {r.id: r.normal for r in reac.estacas},
                             {e.id: (e.taxa, e.comb_critica) for e in self.envoltoria.estacas})
+        self.planta.envoltoria = {e.id: (e.r_max, e.comb_max, e.r_min, e.comb_min) for e in self.envoltoria.estacas}
         self._preencher_reacoes(reac)
         self._preencher_barras()
         self._camadas_mudaram()                 # redesenha o 3D com as camadas e a barra escolhida
@@ -507,7 +559,8 @@ class VisualizadorBloco(QWidget):
                 "solucao": self.solucao.currentIndex(), "aba": self.abas.currentIndex(),
                 "camadas": {k: cb.isChecked() for k, cb in self.camadas.items()},
                 "transparente": self.transparente.isChecked(), "rotulos": self.rotulos_todos.currentIndex(),
-                "destaque": self.destaque}
+                "destaque": self.destaque, "vista2d": self.vista2d.currentData(),
+                "reacoes2d": self.reacoes_2d.currentIndex()}
 
     def aplicar_contexto(self, ctx: dict) -> None:
         """Repõe as escolhas de `contexto()`; o que não existe mais (combinação, barra) fica no padrão."""
@@ -525,6 +578,8 @@ class VisualizadorBloco(QWidget):
         self._preencher_barras()
         self._camadas_mudaram()
         self.abas.setCurrentIndex(ctx.get("aba", 0))
+        self.vista2d.setCurrentIndex(max(0, self.vista2d.findData(ctx.get("vista2d", "planta"))))
+        self.reacoes_2d.setCurrentIndex(ctx.get("reacoes2d", 0))
 
     # ------------------------------------------------------------------ estado do resultado (P.12d1)
     def estado(self) -> str:
@@ -562,7 +617,39 @@ class VisualizadorBloco(QWidget):
             self.ed_para.setCurrentText(b[1])
             self.ed_tipo.setCurrentIndex(max(0, self.ed_tipo.findData(b[2])))
         self.ed_desligar.setEnabled(b is not None)
+        self.botao_por_que.setEnabled(self.destaque is not None)
         self._camadas_mudaram()
+
+    def escolher_barra(self, nome: str) -> bool:
+        """Q.8b7: escolhe na tabela a barra clicada no 3D (BarraCena.nome = «Tipo nós»); a tabela fica à vista."""
+        t = self.tab_barras
+        for k in range(t.rowCount()):
+            tipo, nos_ = t.item(k, 0), t.item(k, 1)
+            if tipo is not None and nos_ is not None and f"{tipo.text()} {nos_.text()}" == nome:
+                self.abas.setCurrentWidget(self.tab_barras)
+                t.selectRow(k)
+                t.scrollToItem(tipo)
+                return True
+        return False
+
+    def arvore_por_que(self):
+        """Árvore do «Por quê?» da barra escolhida (None sem barra ou sem resultado)."""
+        if self.destaque is None or self.resultado is None:
+            return None
+        from estructo.fundacoes.blocos import por_que as pq
+        return pq.explicar(self.resultado, self.bloco, self.destaque, combinacao=self.explicacao.text(),
+                           metodo_reacoes=self.metodo.currentText(), verif=self.verificacao)
+
+    def _duplo_clique_barra(self, _item) -> None:
+        self.por_que()
+
+    def por_que(self) -> None:
+        arvore = self.arvore_por_que()
+        if arvore is None:
+            return
+        from estructo_ui.blocos.por_que_dialogo import DialogoPorQue
+        self.dialogo_por_que = DialogoPorQue(arvore, self)
+        self.dialogo_por_que.show()
 
     def _camadas_mudaram(self) -> None:
         ligadas = {k for k, cb in self.camadas.items() if cb.isChecked()}
@@ -661,6 +748,7 @@ class VisualizadorBloco(QWidget):
         else:
             self.destaque = None
         t.blockSignals(False)
+        self.botao_por_que.setEnabled(self.destaque is not None)
 
 
 COLUNAS_CMP = ["Estaca", "R1 Nokkentved", "R2 rígido", "R3 grelha (h/8)", "R3 extrapolada", "R4 placa (h/8)",

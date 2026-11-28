@@ -13,6 +13,12 @@ def restaura_tamanho():
     antes = tamanho_texto_atual()
     yield
     definir_tamanho_texto(antes)
+    # a folha de estilo do app também volta (senão os testes seguintes do mesmo processo herdam 11 pt)
+    from PySide6.QtWidgets import QApplication
+
+    from estructo_ui.tema.qt import aplicar_tema
+    if QApplication.instance() is not None:
+        aplicar_tema(QApplication.instance(), tamanho_texto=antes)
 
 
 def test_tamanhos_e_padrao():

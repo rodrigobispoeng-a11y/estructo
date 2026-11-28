@@ -53,7 +53,6 @@ DICAS_EM_CONSTRUCAO = {
     "analise.acoes": "Vai reunir os dados das ações horizontais do edifício.",
     "cargas.vento": "Vai abrir os dados de vento do edifício (NBR 6123).",
     "cargas.desaprumo": "Vai abrir os dados de desaprumo do edifício (NBR 6118, item 11.3.3.4.1).",
-    "analise.estabilidade": "Vai mostrar a estabilidade global do edifício (γz e α) por combinação.",
     "dimensionamento.vigas.processar_selecionados": "Vai dimensionar só as vigas selecionadas.",
     "dimensionamento.vigas.por_que": "Vai explicar a armadura da viga escolhida: o esforço e a verificação que a "
                                      "definiram.",
@@ -89,8 +88,6 @@ DICAS_EM_CONSTRUCAO = {
     "documentacao.textos": "Vai pôr os textos de identificação dos elementos na planta automaticamente.",
     "documentacao.lista_ferros": "Vai gerar a lista de ferros do edifício.",
     "bim.exportar_ifc": "Vai gravar o edifício em IFC4 para os outros programas BIM.",
-    "bim.importar_ifc": "Vai trazer um modelo IFC de outra disciplina como referência.",
-    "bim.bcf": "Vai ler e responder as pendências de compatibilização no formato BCF.",
     "geotecnia.memorial": "Vai gerar o memorial de cálculo da contenção.",
     "protensao_isolada.viga": "Vai criar uma viga protendida isolada, fora do edifício.",
     "protensao_isolada.perdas": "Vai calcular as perdas de protensão da viga isolada.",

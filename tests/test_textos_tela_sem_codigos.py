@@ -17,8 +17,10 @@ ETAPA = re.compile(r"\(G\d\d[A-Z]?\)|\bG\d\d[A-Z]?\b(?!T')|\bgate\b|\bFase [A-Z]
 DUVIDA = re.compile(r"\bD-\d{2,3}\b")
 # telas de resultado e memória: a dúvida marca a hipótese de cálculo
 MEMORIA = {"janelas/calculadora_pilar.py", "janelas/diagramas_viga.py", "janelas/resultados_blocos.py",
-           "janelas/secao_obliqua.py", "pilares/analise_abas.py", "blocos/visualizador.py"}
-CHAVES_DE_FUNCIONALIDADE = {"G04T"}
+           "janelas/secao_obliqua.py", "pilares/analise_abas.py", "blocos/visualizador.py",
+           "janelas/estabilidade_global.py"}
+# chaves de código que não aparecem como texto (funcionalidade; prefixo dos nós da explicação da estabilidade)
+CHAVES_DE_FUNCIONALIDADE = {"G04T", "G06-"}
 
 
 def _textos(arquivo: Path):

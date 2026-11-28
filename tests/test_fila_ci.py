@@ -493,3 +493,12 @@ def test_seriais_rodam_um_arquivo_por_processo():
     assert arquivos_coletados(q) == ["tests/test_b.py", "tests/test_a.py"]
     qq = "tests/test_editor.py: 14\ntests/test_mcp_m2b.py: 14\n\n28/9000 tests collected (8972 deselected) in 7s\n"
     assert arquivos_coletados(qq) == ["tests/test_editor.py", "tests/test_mcp_m2b.py"]
+
+
+def test_com_lote_a_rodada_do_evento_do_pr_nao_conta_como_verde(lote):
+    """28/11/2026: com o lote, o evento do PR só chama a fila (não testa); essa rodada «verde» não mescla o PR."""
+    so_fila = dict(_rodada(70, "success"), event="pull_request")
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b")], atras={"a": 0, "b": 0}, rodadas={"a": [so_fila], "b": [so_fila]})
+    _avancar(api)
+    assert not _tipos(api, "mesclar")
+    assert _tipos(api, "disparar")[0][2]["lote"] == "#1@a,#2@b"

@@ -46,6 +46,7 @@ class Colocacao:
     plano: cn.PlanoDocumento = field(default_factory=cn.PlanoDocumento)
     pecas: list = field(default_factory=list)          # W.8: sólidos só de vista (ancoragens), fora da colisão
     nos: list = field(default_factory=list)            # (nome, mínimo, máximo) m: caixas dos nós para o modo «Nós»
+    janela: dict | None = None                         # P.6h8e: cortina vista num pedaço (total, comprimento, passo, início)
 
     def objetos_de(self, ids_barras) -> list:
         saida = []
@@ -2427,17 +2428,249 @@ def _escada(doc) -> Colocacao:
     return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="escada")
 
 
+# --- cortina de estacas (P.6h8e, pedido do Eng. Rodrigo de 28/11/2026: «quero verificar o 3D de armaduras da cortina») --
+def _mover(barras, hosp, contatos, dx: float, dy: float, dz: float, prefixo: str):
+    """As barras e o concreto de uma peça da cortina levados ao lugar do trecho (só translação: todas as peças têm X ao
+    longo do trecho, Y na espessura e Z para cima), com os ids prefixados para não colidirem com os de outra peça."""
+    d = (dx, dy, dz)
+    novas = [replace(b, id=f"{prefixo}{b.id}", pontos=tuple(tuple(p[k] + d[k] for k in range(3)) for p in b.pontos))
+             for b in barras]
+    hs = [replace(h, id=f"{prefixo}{h.id}", origem=tuple(h.origem[k] + d[k] for k in range(3))) for h in hosp]
+    cs = {frozenset(f"{prefixo}{i}" for i in par) for par in contatos}
+    return novas, hs, cs
+
+
+LADOS_FUSTE_CORTINA = 16
+BITOLA_TIRANTE_PADRAO = 32.0          # mm, documento antigo sem a área do aço do tirante (A_s)
+CABECA_TIRANTE = 0.10                 # m, a barra sai da face do concreto até a porca (só vista)
+
+
+ESTRIBOS_AMOSTRA = 3                  # estribos do topo e do fim do trecho reto da 1ª estaca que passam pelo cobrimento
+
+
+def _amostra_da_estaca(barras) -> list:
+    """Os estribos N1 do trecho reto são o mesmo anel transladado no mesmo fuste: só os do topo (junto da viga de
+    coroamento) e os do fim (junto do cone) passam pelo cobrimento e pelo concreto; os do meio, só pelo choque."""
+    n1 = [b for b in barras if b.marca == 1]
+    meio = {b.id for b in n1[ESTRIBOS_AMOSTRA:-ESTRIBOS_AMOSTRA]}
+    return [replace(b, so_choque=True) if b.id in meio else b for b in barras]
+
+
+def barras_cortina(d: dict, dados_estaca: dict | None, nome: str, janela: tuple | None = None):
+    """O trecho da cortina montado no 3D: as estacas armadas (`barras_estaca`, a armação do FundaCalc), a viga de
+    coroamento e as longarinas pelo modelo do detalhador de vigas (`viga_3d`) e os tirantes com o bulbo.
+    Referencial (m): X ao longo da viga de coroamento (0 na ponta dela; estaca k no eixo b/2 + k·s, como em
+    `cortina_desenho.viga_de_coroamento`), Y na espessura com 0 no eixo das estacas e o solo contido para +Y (o corte
+    típico), Z para cima com 0 no arrasamento (fundo da viga de coroamento, o z = 0 da estaca do FundaCalc).
+    A longarina vai do eixo das estacas para a escavação (item 8.54, D-187), centrada na linha de tirantes; o tirante
+    sai da face dela (ou da viga de coroamento, na linha dentro da altura da viga) inclinado de α para o solo, com o
+    livre e o bulbo (`cortina_desenho._tirante_no_corte`). Devolve (partes, hospedeiros, contatos, pecas), com
+    partes = {"estaca"|"viga"|"longarina"|"tirante": [barras]}.
+    `janela` = (x0, x1): só o pedaço da cortina entre x0 e x1 (pedido do Eng. Rodrigo, 28/11/2026: «mostrar um trecho
+    da cortina com armaduras de cada vez, um trecho de 5 m ... deslocado ao longo de toda a cortina»): as estacas com o
+    eixo nele, os tirantes com a cabeça nele, as barras da viga e das longarinas cortadas nele (os estribos pelo plano
+    deles) e o concreto delas FOLGA_JANELA além, para o corte das barras não virar falta de cobrimento."""
+    from estructo.aplicacoes import cortina_desenho as cd
+    from estructo.colisao import viga_3d
+    from estructo.colisao.cena import _solido, tubo
+    b, hv = d["viga"]["b"], d["viga"]["h"]
+    D, s, n = d["D"], d["s"], int(d["n_estacas"])
+    x_eixo0 = b / 2.0
+    partes = {"estaca": [], "viga": [], "longarina": []}
+    hosp, contatos, pecas = [], set(), []
+    if dados_estaca is not None:
+        be, he, ce = barras_estaca(dados_estaca)
+        # o bloco fictício do arranque é a viga de coroamento; o fuste num polígono de LADOS_FUSTE_CORTINA lados
+        # circunscrito ao círculo: o cobrimento mínimo (no ponto de tangência) é o mesmo do de muitos lados e a
+        # verificação de 11 estacas fica em segundos (com 120 lados, minutos por estaca)
+        # (o anel do estribo é um polígono de m lados circunscrito: o vértice passa do raio em 1/cos(π/m); o fuste
+        # de muitos lados acompanha, então o de poucos lados toca o círculo de raio R/cos(π/m), como ele)
+        m_anel = max(int(dados_estaca["n_barras"]), 1) * LADOS_POR_VAO
+        he = [replace(h, contorno=_poligono_fase(D / 2.0 / math.cos(math.pi / m_anel), LADOS_FUSTE_CORTINA,
+                                                 -math.pi / 2.0))
+              for h in he if h.id == "estaca"]
+        armadas = cd._armadas(d)
+        primeira = True
+        for k in range(n):
+            if armadas < n and k % 2:                         # secante: primárias (ímpares) sem armadura (P.6h5)
+                continue
+            if janela is not None and not _na_janela(x_eixo0 + k * s, janela):
+                continue
+            # as estacas são iguais: a primeira passa por todas as verificações; as outras, só pelo choque com as
+            # barras vizinhas (viga de coroamento, longarinas, tirantes)
+            bek = _amostra_da_estaca(be) if primeira else [replace(x, so_choque=True) for x in be]
+            primeira = False
+            bk, hk, ck = _mover(bek, he, ce, x_eixo0 + k * s, 0.0, 0.0, f"E{k + 1}:")
+            partes["estaca"] += bk
+            hosp += hk
+            contatos |= ck
+    res, arm = cd.viga_de_coroamento(d, nome)
+    for chave, prefixo, (res_, arm_), dx, dy, dz in (
+            [("viga", "VC:", (res, arm), 0.0, -b / 2.0, 0.0)]
+            + [("longarina", f"L{a['linha']}:", cd.longarina(d, a, nome), x_eixo0 - D / 2.0, -a["b"],
+                d["topo"] - a["z"] - d["arrasamento"] - a["h"] / 2.0) for a in d.get("longarinas") or ()]):
+        bv, hvv, cv = viga_3d.barras(viga_3d.modelo(res_, arm_))
+        bv, hvv, cv = _mover(bv, hvv, cv, dx, dy, dz, prefixo)
+        if janela is not None:
+            bv, hvv, cv = _recortar_peca(bv, hvv, cv, janela)
+        partes[chave] += bv
+        hosp += hvv
+        contatos |= cv
+    for tir in d.get("tirantes") or ():
+        al = math.radians(tir["alpha"])
+        u = (0.0, math.cos(al), -math.sin(al))
+        lg = tir.get("longarina")
+        y_face = -b / 2.0 if tir["z"] < hv - 1e-9 or not lg else -lg["b"]
+        z_t = d["topo"] - tir["z"] - d["arrasamento"]
+        phi = math.sqrt(4.0 * float(tir["A_s"]) / math.pi) if tir.get("A_s") else BITOLA_TIRANTE_PADRAO
+        L = d["comprimento_trecho"]
+        posicoes = tir.get("posicoes") or [(j + 0.5) * L / tir["n"] for j in range(int(tir["n"]))]
+        for j, xp in enumerate(posicoes, start=1):
+            if janela is not None and not _na_janela(x_eixo0 + xp, janela):
+                continue
+            h0 = (x_eixo0 + xp, y_face, z_t)
+            ponto = lambda t_: tuple(h0[k] + u[k] * t_ for k in range(3))
+            bt = b3.Barra3D(f"T{tir['linha']}.{j}", (ponto(-CABECA_TIRANTE), ponto(tir["L_l"] + tir["L_b"])),
+                            bitola=phi, aco="tirante", uso=oc.TIRANTE, papel=oc.TIRANTE, elemento="tirante")
+            partes.setdefault("tirante", []).append(bt)
+            bulbo = b3.Barra3D(f"bulbo{tir['linha']}.{j}", (ponto(tir["L_l"]), ponto(tir["L_l"] + tir["L_b"])),
+                               bitola=float(tir["D_b"]) * 1000.0)
+            pecas.append(_solido(f"T{tir['linha']}.{j}:bulbo", f"T{tir['linha']}.{j}", "bulbo", tubo(bulbo),
+                                 COR_BULBO, OPACIDADE_BULBO))
+    return partes, hosp, contatos, pecas
+
+
+JANELA_CORTINA = 5.0                  # m, comprimento do pedaço da cortina no 3D (sugestão do Eng. Rodrigo, 28/11/2026)
+FOLGA_JANELA = 0.50                   # m, o concreto da viga e das longarinas passa disso das barras cortadas
+
+
+def _na_janela(x: float, janela: tuple) -> bool:
+    return janela[0] - 1e-9 <= x <= janela[1] + 1e-9
+
+
+def _recorte_x(pontos, x0: float, x1: float) -> tuple:
+    """O maior pedaço contínuo da polilinha entre os planos X = x0 e X = x1."""
+    pedacos, atual = [], []
+    for p, q in zip(pontos, pontos[1:]):
+        t0, t1 = 0.0, 1.0
+        dx = q[0] - p[0]
+        if abs(dx) < 1e-12:
+            if not x0 - 1e-9 <= p[0] <= x1 + 1e-9:
+                t0, t1 = 1.0, 0.0
+        else:
+            ta, tb = (x0 - p[0]) / dx, (x1 - p[0]) / dx
+            t0, t1 = max(t0, min(ta, tb)), min(t1, max(ta, tb))
+        if t1 < t0 + 1e-12:
+            if atual:
+                pedacos.append(atual)
+                atual = []
+            continue
+        a = tuple(p[k] + t0 * (q[k] - p[k]) for k in range(3))
+        z = tuple(p[k] + t1 * (q[k] - p[k]) for k in range(3))
+        if not atual:
+            atual = [a]
+        elif math.dist(atual[-1], a) > 1e-9:
+            pedacos.append(atual)
+            atual = [a]
+        atual.append(z)
+        if t1 < 1.0 - 1e-12:
+            pedacos.append(atual)
+            atual = []
+    if atual:
+        pedacos.append(atual)
+    if not pedacos:
+        return ()
+    return tuple(max(pedacos, key=lambda c: sum(math.dist(u, v) for u, v in zip(c, c[1:]))))
+
+
+def _recortar_peca(barras, hosp, contatos, janela: tuple):
+    """A viga ou a longarina só no pedaço: o estribo entra inteiro se o plano dele está na janela; as outras barras
+    são cortadas nos planos X = x0 e X = x1; o concreto (prismas ao longo de X) vai FOLGA_JANELA além."""
+    x0, x1 = janela
+    saida = []
+    for b in barras:
+        xs = [p[0] for p in b.pontos]
+        if b.papel == "estribo" or b.fechada:
+            if _na_janela(sum(xs) / len(xs), janela):
+                saida.append(b)
+            continue
+        if min(xs) >= x0 - 1e-9 and max(xs) <= x1 + 1e-9:
+            saida.append(b)
+            continue
+        pts = _recorte_x(b.pontos, x0, x1)
+        if len(pts) >= 2 and sum(math.dist(u, v) for u, v in zip(pts, pts[1:])) > 1e-6:
+            saida.append(replace(b, pontos=pts))
+    hs = []
+    for h in hosp:
+        a, z = h.origem[0], h.origem[0] + h.comprimento       # prismas da viga: extrudados ao longo de X
+        a2, z2 = max(a, x0 - FOLGA_JANELA), min(z, x1 + FOLGA_JANELA)
+        if z2 - a2 > 1e-6:
+            hs.append(replace(h, origem=(a2, h.origem[1], h.origem[2]), comprimento=z2 - a2))
+    ids = {b.id for b in saida}
+    return saida, hs, {c for c in contatos if c <= ids}
+
+
+def janelas_cortina(d: dict) -> dict:
+    """Comprimento total da cortina no 3D (o da viga de coroamento), o da janela e o passo do deslocamento (s)."""
+    total = float(d["comprimento_trecho"]) + float(d["viga"]["b"])
+    return {"total": total, "comprimento": min(JANELA_CORTINA, total), "passo": float(d["s"])}
+
+
+COR_BULBO = (0.62, 0.60, 0.55)          # calda de cimento, cinza do concreto um pouco mais escuro
+OPACIDADE_BULBO = 0.45
+
+
+def _cortina(doc, inicio: float | None = None) -> Colocacao:
+    """Detalhes da cortina (estacas, viga de coroamento, longarinas): o 3D mostra o trecho inteiro montado, para ver
+    as peças juntas (o arranque das estacas na viga, as longarinas e os tirantes); as barras da peça do documento se
+    ligam aos objetos do desenho pela marca, as das outras peças ficam só de vista."""
+    ap = doc.aplicacao or {}
+    d = ap.get("cortina")
+    if not isinstance(d, dict) or "viga" not in d:
+        raise ValueError("detalhe da cortina sem os dados do trecho (refaça o detalhe)")
+    dados_estaca = ap.get("dados") if ap.get("parte") == "estaca" else _dados_estaca_do_trecho(d)
+    faixa = janelas_cortina(d)
+    x0 = min(max(float(inicio or 0.0), 0.0), faixa["total"] - faixa["comprimento"])
+    janela = (x0, x0 + faixa["comprimento"])
+    partes, hosp, contatos, pecas = barras_cortina(d, dados_estaca, d["nome"], janela)
+    proprias = set()
+    parte = ap.get("parte")
+    if parte == "longarina":
+        prefixo = next((f"L{a['linha']}:" for a in d.get("longarinas") or ()
+                        if f"LINHA {a['linha']} " in (doc.nome or "")), None)
+        proprias = {b.id for b in partes["longarina"] if prefixo and b.id.startswith(prefixo)}
+    elif parte in partes:
+        proprias = {b.id for b in partes[parte]}
+    marcas = _objetos_por_marca(doc)
+    barras = [b for lista in partes.values() for b in lista]
+    grupos = {b.id: tuple(marcas.get(b.marca, ())) if b.id in proprias else () for b in barras}
+    return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="cortina", pecas=pecas,
+                     janela=dict(faixa, inicio=x0))
+
+
+def _dados_estaca_do_trecho(d: dict) -> dict | None:
+    """A geometria da armação da estaca do trecho (a mesma do detalhe «ESTACAS», `aplicacao["dados"]`)."""
+    from estructo.aplicacoes import cortina_desenho as cd
+    try:
+        return (cd.documento_estacas(d, d["nome"]).aplicacao or {}).get("dados")
+    except Exception:                                  # o 3D da viga não depende do desenho da estaca
+        return None
+
+
 APLICACOES = {"viga": _viga, "sapata": _sapata, "alavanca": _alavanca, "bloco": _bloco, "muro": _muro, "pilar": _pilar,
               "pilar_lance": _pilar_lance, "estaca": _estaca,
-              "laje": _laje, "escada": _escada}
+              "laje": _laje, "escada": _escada, "cortina": _cortina}
 
 
 REALISTA = ("sapata", "alavanca", "muro", "pilar", "bloco")
 
 
-def do_documento(doc, realista: bool = True) -> Colocacao:
-    """A colocação 3D do documento: pela aplicação que o gerou, se conhecida; senão os ferros no plano do desenho."""
+def do_documento(doc, realista: bool = True, inicio: float | None = None) -> Colocacao:
+    """A colocação 3D do documento: pela aplicação que o gerou, se conhecida; senão os ferros no plano do desenho.
+    `inicio`: na cortina, onde começa o pedaço mostrado (m ao longo dela)."""
     tipo = (doc.aplicacao or {}).get("tipo")
+    if tipo == "cortina":
+        return _cortina(doc, inicio)
     if tipo in APLICACOES:
         c = APLICACOES[tipo](doc)
         if realista and c.origem in REALISTA:

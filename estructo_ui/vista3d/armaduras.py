@@ -44,8 +44,13 @@ class JanelaArmaduras3D(QWidget):
     sessaoMudou = Signal()                  # aceitar, recusar ou desfazer
 
     def __init__(self, barras, hospedeiros=(), titulo: str = "", aplicar=None, parent=None, contatos=(),
-                 pecas=(), nos=()) -> None:
+                 pecas=(), nos=(), janela=None, deslocar=None) -> None:
         super().__init__(parent, Qt.WindowType.Window)
+        # P.6h8e (Eng. Rodrigo, 28/11/2026: «mostrar um trecho da cortina com armaduras de cada vez ... como uma caixa
+        # deslizante»): `janela` = {total, comprimento, passo, inicio} e `deslocar(inicio)` → (barras, hospedeiros,
+        # contatos, pecas) do pedaço novo
+        self.janela_cortina = dict(janela) if janela else None
+        self._deslocar = deslocar
         self.setObjectName("janelaArmaduras3d")
         self.setWindowTitle(f"Estructo • Ferros em 3D{' • ' + titulo if titulo else ''}")
         self._aplicar = aplicar
@@ -321,7 +326,52 @@ class JanelaArmaduras3D(QWidget):
         self.botao_enquadrar.setToolTip("Enquadra o que está visível, sem mudar a direção da vista")
         self.botao_enquadrar.clicked.connect(self.enquadrar)
         g.addWidget(self.botao_enquadrar, linha, 0, 1, 3)
+        linha += 1
+        if self.janela_cortina and self._deslocar is not None:
+            self._caixa_deslizante(g, linha)
         return caixa
+
+    def _caixa_deslizante(self, g: QGridLayout, linha: int) -> None:
+        """A caixa deslizante da cortina: o pedaço de `comprimento` m anda ao longo dela no passo das estacas; ao soltar
+        a barra, as peças do pedaço novo entram e são verificadas de novo."""
+        j = self.janela_cortina
+        passos = max(0, int(round((j["total"] - j["comprimento"]) / j["passo"])))
+        self.deslizante = QSlider(Qt.Orientation.Horizontal)
+        self.deslizante.setObjectName("caixaDeslizanteCortina")
+        self.deslizante.setRange(0, passos)
+        self.deslizante.setValue(int(round(j["inicio"] / j["passo"])))
+        self.deslizante.setToolTip(f"Desloca o trecho de {j['comprimento']:.2f} m ao longo da cortina, no espaçamento "
+                                   "das estacas".replace(".", ","))
+        self.rotulo_janela = QLabel("")
+        self.rotulo_janela.setObjectName("rotuloCaixaDeslizante")
+        self._rotular_janela(self.deslizante.value())
+        self.deslizante.valueChanged.connect(self._rotular_janela)
+        self.deslizante.sliderReleased.connect(self._deslocar_agora)
+        self.deslizante.valueChanged.connect(lambda _v: None if self.deslizante.isSliderDown()
+                                             else self._deslocar_agora())
+        g.addWidget(QLabel("Trecho"), linha, 0)
+        g.addWidget(self.deslizante, linha, 1, 1, 2)
+        g.addWidget(self.rotulo_janela, linha + 1, 0, 1, 3)
+        self.deslizante.setEnabled(passos > 0)
+
+    def _inicio_do_valor(self, v: int) -> float:
+        j = self.janela_cortina
+        return min(v * j["passo"], j["total"] - j["comprimento"])
+
+    def _rotular_janela(self, v: int) -> None:
+        j = self.janela_cortina
+        x0 = self._inicio_do_valor(v)
+        texto = f"De {x0:.2f} a {x0 + j['comprimento']:.2f} m, de {j['total']:.2f} m da cortina"
+        self.rotulo_janela.setText(texto.replace(".", ","))
+
+    def _deslocar_agora(self) -> None:
+        x0 = self._inicio_do_valor(self.deslizante.value())
+        if abs(x0 - self.janela_cortina["inicio"]) < 1e-9:
+            return
+        self.janela_cortina["inicio"] = x0
+        barras, hosp, contatos, pecas = self._deslocar(x0)
+        self.recarregar(barras, hosp, contatos, pecas)
+        self.vista.enquadrar()
 
     def enquadrar(self) -> None:
         self.vista.enquadrar()

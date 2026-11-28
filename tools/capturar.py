@@ -1010,6 +1010,43 @@ def criar(nome: str):
             tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
         tela.vista.desenhar()
         return tela
+    if nome == "armaduras_3d_cortina":                 # P.6h8e: o trecho da cortina atirantada (caso C12) montado no 3D
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+        from dataclasses import replace as _rep
+        from estructo.aplicacoes import detalhar as _dtl
+        from estructo.colisao import colocacao as _co
+        from estructo.modelo import comandos as _cm
+        from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        from test_cortina_p6h8 import _caso_com_lajes
+        _proj, ed, _c = _caso_com_lajes()
+        _cm.aplicar(ed, _dtl.detalhar(_proj, ed, ("cortinas",)).diferenca)
+        parte = os.environ.get("ESTRUCTO_3D_DOC", "ESTACAS")
+        doc = next(d for d in ed.documentos if parte in d.nome)
+        c = _co.do_documento(doc, inicio=float(os.environ.get("ESTRUCTO_3D_INICIO", "0")))
+
+        def _deslocar(x0, doc=doc):
+            k = _co.do_documento(doc, inicio=x0)
+            return k.barras, k.hospedeiros, k.contatos, k.pecas
+        tela = JanelaArmaduras3D(c.barras, c.hospedeiros, titulo=doc.nome, contatos=c.contatos, pecas=c.pecas,
+                                 nos=c.nos, janela=c.janela, deslocar=_deslocar)
+        tela.resize(1600, 950)
+        tela.show()
+        if os.environ.get("ESTRUCTO_3D_CONCRETO") == "0":
+            tela.grupos_vista["concreto"][0].setChecked(False)
+        if os.environ.get("ESTRUCTO_3D_ACAO") == "colisao":
+            tela.ir_para_colisao()
+        else:
+            tela.vista.vista_padrao("iso")
+            tela.vista.enquadrar()
+        alvo = os.environ.get("ESTRUCTO_3D_ALVO")
+        if alvo:
+            a, d = (tuple(float(v) for v in t.split(",")) for t in alvo.split(";"))
+            tela.vista.cena.camera = _rep(tela.vista.cena.camera, alvo=a,
+                                          posicao=tuple(x + y for x, y in zip(a, d)))
+            tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
+        tela.vista.desenhar()
+        return tela
     if nome in ("armaduras_3d_pilar_emenda", "armaduras_3d_pilar_engarrafado"):   # P.4f: antes e depois, na emenda
         import sys as _sys
         _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))

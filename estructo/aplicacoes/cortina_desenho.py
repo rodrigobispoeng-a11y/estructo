@@ -130,7 +130,8 @@ def _tirantes_do_trecho(seg: dict, L: float) -> list[dict]:
         fonte = linhas[x["linha"] - 1]
         lg = x["longarina"]
         saida.append(dict(linha=x["linha"], z=x["z"], alpha=x["alpha"], n=x["n"], espacamento=x["espacamento"],
-                          L_l=x["L_l"], L_b=x["L_b"], D_b=x["D_b"], P0=float(fonte["P0"]),
+                          L_l=x["L_l"], L_b=x["L_b"], D_b=x["D_b"], A_s=x["A_s"], posicoes=list(x["posicoes"]),
+                          P0=float(fonte["P0"]),
                           carater=fonte["carater"], longarina=None if lg is None else dict(b=lg["b"], h=lg["h"])))
     return saida
 

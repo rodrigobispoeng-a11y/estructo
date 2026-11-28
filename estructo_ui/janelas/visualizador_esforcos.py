@@ -96,6 +96,12 @@ QScrollArea#faixaBotoesEsforcos, QScrollArea#faixaBotoesEsforcos > QWidget > QWi
 """
 CAMADAS_PADRAO = {"laje", "viga", "pilar", "apoios"}
 OPACIDADE_DIAGRAMA = 0.85
+COR_VOLUMETRIA_ESFORCOS = (0.13, 0.14, 0.15)          # faces do «Modelo 3D»: grafite, pouco acima do fundo
+COR_ARESTA_VOLUMETRIA_ESFORCOS = (0.32, 0.33, 0.36)   # arestas discretas (antes cinza claro, competiam com o diagrama)
+OPACIDADE_ARESTA_VOLUMETRIA_ESFORCOS = 0.45
+TRANSPARENCIA_MODELO_PADRAO = 92                      # % do deslizante «Transparência» do Modelo 3D
+HACHURAS_POR_BARRA = 16       # linhas de discretização por barra (TQS V26, capturas 01 e 45: ~15 a 20 por vão)
+ESCURECER_HACHURA = 0.72      # a hachura do TQS é a cor da faixa mais escura (laranja sobre o amarelo)
 LARGURA_EIXO = 3.0           # o eixo da barra no gradiente: a largura das barras de viga e pilar da vista analítica
 
 
@@ -127,7 +133,8 @@ def tabela_de_cores(legenda: ve.LegendaTQS, lo: float, hi: float):
 
 
 def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valores: str = "extremos",
-                     texto: int = 11, selecionadas: frozenset[str] = frozenset()) -> dict[str, list]:
+                     texto: int = 11, selecionadas: frozenset[str] = frozenset(),
+                     opacidade: float = OPACIDADE_DIAGRAMA) -> dict[str, list]:
     """Atores VTK dos diagramas (sem Qt): «cheio» (faixas entre o eixo e a linha do diagrama, ou a deformada), «linha»
     (contorno), «valores» (rótulos com controle de sobreposição), «selecao» (as barras do elemento escolhido) e
     «legenda» (barra de cores). Uma única malha por camada: é o que mantém a rotação fluida."""
@@ -157,6 +164,9 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     rot_pri.SetName("prioridade")
     sel_pts, sel_lin = vtkPoints(), vtkCellArray()
     eixos = vtkCellArray()                          # o eixo da barra, pintado pelo valor (como no TQS com gradiente)
+    hach_pts, hach_lin = vtkPoints(), vtkCellArray()  # linhas de discretização (hachuras) do diagrama
+    hach_cor = vtkDoubleArray()
+    hach_cor.SetNumberOfComponents(3)
     vmax = max(abs(cena.maximo), abs(cena.minimo)) or 1.0
 
     def ponto(p, v):
@@ -182,10 +192,25 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
                 polis.InsertNextCell(4)
                 for i in (base[k], base[k + 1], topo[k + 1], topo[k]):
                     polis.InsertCellPoint(i)
-            for b, t in zip(base, topo):            # as hachuras do diagrama em cada estação, como no TQS
-                linhas.InsertNextCell(2)
-                linhas.InsertCellPoint(b)
-                linhas.InsertCellPoint(t)
+            # linhas de discretização como no TQS V26 (pedido de 28/11/2026 10h17): ordenadas densas e regulares,
+            # HACHURAS_POR_BARRA por barra além das estações, na cor da faixa escurecida
+            n = max(HACHURAS_POR_BARRA, len(topo) - 1)
+            ref = [p.base for p in d.pontos]
+            for j in range(n + 1):
+                x = j * (len(topo) - 1) / n
+                k = min(int(x), len(topo) - 2)
+                f = x - k
+                b = tuple(a0 + f * (a1 - a0) for a0, a1 in zip(ref[k], ref[k + 1]))
+                t = tuple(a0 + f * (a1 - a0) for a0, a1 in zip(desenho[k], desenho[k + 1]))
+                v = vals[k] + f * (vals[k + 1] - vals[k])
+                cor = ve.cor_tqs(v, lo, hi, legenda) if colorido else (COR_POSITIVO if v >= 0 else COR_NEGATIVO)
+                hb = hach_pts.InsertNextPoint(*b)
+                ht = hach_pts.InsertNextPoint(*t)
+                for _ in (hb, ht):
+                    hach_cor.InsertNextTuple3(*(c * ESCURECER_HACHURA for c in cor))
+                hach_lin.InsertNextCell(2)
+                hach_lin.InsertCellPoint(hb)
+                hach_lin.InsertCellPoint(ht)
         if bid in selecionadas:
             a = sel_pts.InsertNextPoint(*d.pontos[0].base)
             b = sel_pts.InsertNextPoint(*d.pontos[-1].base)
@@ -228,7 +253,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         pr = a.GetProperty()
         pr.LightingOff()
         if tipo == "poli":
-            pr.SetOpacity(OPACIDADE_DIAGRAMA)
+            pr.SetOpacity(opacidade)
         elif tipo == "eixo":                        # por cima da barra analítica (mesma profundidade)
             pr.SetLineWidth(LARGURA_EIXO)
             mapper.SetResolveCoincidentTopologyToPolygonOffset()
@@ -236,6 +261,20 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         else:
             pr.SetLineWidth(3.0 if deformada else 1.2)
         saida[chave] = [a]
+    if hach_lin.GetNumberOfCells():
+        poly = vtkPolyData()
+        poly.SetPoints(hach_pts)
+        poly.SetLines(hach_lin)
+        poly.GetPointData().SetScalars(hach_cor)
+        mapper = vtkPolyDataMapper()
+        mapper.SetInputData(poly)
+        mapper.SetColorModeToDirectScalars()
+        mapper.ScalarVisibilityOn()
+        a = vtkActor()
+        a.SetMapper(mapper)
+        a.GetProperty().LightingOff()
+        a.GetProperty().SetLineWidth(1.0)
+        saida["hachura"] = [a]
     if sel_lin.GetNumberOfCells():
         poly = vtkPolyData()
         poly.SetPoints(sel_pts)
@@ -308,6 +347,11 @@ class VistaEsforcos(VistaAnalitica3D):
     def __init__(self, parent=None, fundo_escuro: bool = True) -> None:
         super().__init__(parent, fundo_escuro)
         self.cores_nomes = dict(CORES_TITULOS)
+        self.opcoes.molas_em_cubo = True          # apoios elásticos como cubos bege translúcidos (TQS)
+        # «Modelo 3D» (pedido de 28/11/2026 10h19): a volumetria do edifício escura e quase transparente
+        self.renderer.cor_transparente = COR_VOLUMETRIA_ESFORCOS
+        self.renderer.cor_aresta_transparente = COR_ARESTA_VOLUMETRIA_ESFORCOS
+        self.renderer.opacidade_aresta_transparente = OPACIDADE_ARESTA_VOLUMETRIA_ESFORCOS
 
     def definir_fundo_escuro(self, escuro: bool) -> None:
         """O fundo escuro aqui é o grafite do visualizador do TQS (o claro continua o do tema)."""
@@ -535,6 +579,7 @@ class VisualizadorEsforcos(QWidget):
         s.setValue(valor)
         s.setFixedWidth(76)
         s.setToolTip(rotulo)
+        s.nome_rotulo = rotulo
         r = QLabel()
         r.setObjectName("rotuloDeslizante")
 
@@ -556,8 +601,9 @@ class VisualizadorEsforcos(QWidget):
         for s in deslizantes:
             h = QVBoxLayout() if empilhado else QHBoxLayout()
             h.setSpacing(2 if empilhado else 4)
-            if not empilhado:
-                s.rotulo.setMinimumWidth(76)
+            if not empilhado:      # largura do rótulo com o maior valor («Transparência 100 %» não corta)
+                s.rotulo.setMinimumWidth(max(76, s.rotulo.fontMetrics().horizontalAdvance(
+                    s.nome_rotulo + f" {s.maximum()} %") + 4))
             h.addWidget(s.rotulo)
             h.addWidget(s)
             g.addLayout(h)
@@ -638,6 +684,11 @@ class VisualizadorEsforcos(QWidget):
         self.discretizacao.setToolTip("Discretização: número de trechos em que cada barra é dividida no diagrama.")
         self.texto = self._deslizante("Texto", 8, 20, 11, self._desenhar_diagramas, " pt")
         self.texto.setToolTip("Tamanho do texto dos valores, em pontos.")
+        # a «Transparência» do grupo Diagrama do TQS V26 (pedido de 28/11/2026 10h18): o cheio dos diagramas
+        self.transparencia_diagrama = self._deslizante("Transparência", 0, 90, round(100 * (1 - OPACIDADE_DIAGRAMA)),
+                                                       self._desenhar_diagramas, " %")
+        self.transparencia_diagrama.setObjectName("transparenciaDiagramas")
+        self.transparencia_diagrama.setToolTip("Transparência do cheio dos diagramas: 0 % opaco, 90 % quase invisível.")
         # Vínculos (por tipo) e modelo
         self.acoes_apoios: dict[str, QAction] = {}
         for chave, (rotulo, ic, dica) in TIPOS_VINCULO.items():
@@ -658,7 +709,8 @@ class VisualizadorEsforcos(QWidget):
         self.acao_solido = self._acao("Modelo 3D", "vista3d", "Sobrepõe o modelo 3D da estrutura, transparente.",
                                       nome="modelo3DEsforcos")
         self.acao_solido.toggled.connect(lambda _v: self._solido_mudou())
-        self.transparencia = self._deslizante("Transparência", 5, 95, 85, self._solido_mudou, " %")
+        self.transparencia = self._deslizante("Transparência", 5, 98, TRANSPARENCIA_MODELO_PADRAO, self._solido_mudou,
+                                              " %")
         self.acao_fundo = self._acao("Fundo escuro", "tema", "Fundo preto, como no TQS; desmarcado: fundo claro.",
                                      marcada=True)
         self.acao_fundo.toggled.connect(lambda v: self.vista.definir_fundo_escuro(v))
@@ -689,13 +741,13 @@ class VisualizadorEsforcos(QWidget):
             ("Direção das barras", [self._botao(a) for a in self.acoes_direcoes.values()]),
             ("Diagrama", [self._botao(self.acao_gradiente)]
              + [self._botao(a, True) for a in self.acoes_valores.actions()]
-             + [self._coluna_deslizantes(self.zoom, self.discretizacao, self.texto)]),
+             + [self._coluna_deslizantes(self.zoom, self.discretizacao, self.transparencia_diagrama)]),
             ("Vínculos", [self._botao(self.acoes_camadas["apoios"])]
              + [self._botao(a) for a in self.acoes_apoios.values()]),
             ("Modelo", [self._botao(a) for k, a in self.acoes_camadas.items() if k != "apoios"]),
             ("Nomes", [self._botao(a, True) for a in self.acoes_nomes.values()]),
             ("Vista", [self._botao(self.acao_solido), self._botao(self.acao_fundo),
-                       self._coluna_deslizantes(self.transparencia, empilhado=True)]),
+                       self._coluna_deslizantes(self.transparencia, self.texto)]),
             ("Medir", [self._botao(a) for a in self.acoes_medir.actions()]
              + [self._botao(self.acao_limpar_medidas)]),
             ("Isolar", [self._botao(self.acao_ocultar), self._botao(self.acao_mostrar)]),
@@ -849,7 +901,8 @@ class VisualizadorEsforcos(QWidget):
         if self.cena is not None:
             sel = frozenset(b for b, d in self.cena.diagramas.items() if d.elemento_id == self.selecionado)
             self._atores = atores_diagramas(self.cena, self.escala(), self.colorido, self.modo_valores,
-                                            self.texto.value(), sel)
+                                            self.texto.value(), sel,
+                                            1.0 - self.transparencia_diagrama.value() / 100.0)
             for lista in self._atores.values():
                 for a in lista:
                     ren.AddViewProp(a)

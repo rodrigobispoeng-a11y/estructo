@@ -203,6 +203,16 @@ def test_controles_de_exibicao(qtbot):
     barra = j._atores["legenda"][0]
     assert barra.GetTitle().startswith("Unidade: ") and barra.GetNumberOfLabels() == ve.N_FAIXAS + 1
     assert barra.GetLookupTable().GetNumberOfTableValues() == ve.N_FAIXAS
+    # linhas de discretização como no TQS (28/11/2026 10h17): HACHURAS_POR_BARRA + 1 ordenadas por barra, na cor da
+    # faixa escurecida; transparência do cheio pelo deslizante do grupo Diagrama (10h18)
+    hach = j._atores["hachura"][0].GetMapper().GetInput()
+    n_barras = len(j.cena.diagramas)
+    assert hach.GetNumberOfLines() == n_barras * (jve.HACHURAS_POR_BARRA + 1)
+    assert max(hach.GetPointData().GetScalars().GetTuple3(0)) <= 240 / 255 * jve.ESCURECER_HACHURA + 1e-9
+    assert j._atores["cheio"][0].GetProperty().GetOpacity() == pytest.approx(jve.OPACIDADE_DIAGRAMA)
+    j.transparencia_diagrama.setValue(60)
+    assert j._atores["cheio"][0].GetProperty().GetOpacity() == pytest.approx(0.40)
+    j.transparencia_diagrama.setValue(15)
     cores = j._atores["cheio"][0].GetMapper().GetInput().GetPointData().GetScalars()
     assert all(max(cores.GetTuple3(i)) == pytest.approx(240 / 255, abs=0.06) for i in range(cores.GetNumberOfTuples()))
     assert j._atores["valores"][0].GetMapper().GetInputConnection(0, 0) is not None
@@ -263,3 +273,20 @@ def test_medidas_em_botoes(qtbot):
     botao["Ângulo"].trigger()
     j._medicao_concluida()
     assert j.vista.modo_medicao is None and j.acoes_medir.checkedAction() is None
+
+
+def test_molas_em_cubo_bege_translucido_como_no_tqs():
+    """Pedido de 28/11/2026 10h17: nos pilares da grelha, cubos bege com transparência como no TQS (cor medida na
+    captura 01, ~(205, 158, 100)); a vista analítica comum continua com as esferas."""
+    from estructo_ui.vista3d import analitico as an
+    cena = type("C", (), {})()
+    ap = type("A", (), {"tipo": "mola", "p": (0.0, 0.0, 0.0), "elemento_id": "P1"})()
+    for k, v in {"apoios": [ap], "tracos": [], "marcas": [], "paineis": [], "triedros": [], "setas": [],
+                 "diafragma": []}.items():
+        setattr(cena, k, v)
+    cubo = an.atores(cena, an.OpcoesVista(camadas={"apoios"}, molas_em_cubo=True))["apoios"][0]
+    assert cubo.GetProperty().GetColor() == pytest.approx((205 / 255, 158 / 255, 100 / 255))
+    assert cubo.GetProperty().GetOpacity() == pytest.approx(0.75)
+    assert cubo.GetMapper().GetInput().GetNumberOfPoints() == 24          # cubo, não esfera
+    esfera = an.atores(cena, an.OpcoesVista(camadas={"apoios"}))["apoios"][0]
+    assert esfera.GetMapper().GetInput().GetNumberOfPoints() > 24

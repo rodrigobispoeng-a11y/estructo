@@ -197,6 +197,9 @@ class RendererVTK:
         self.cores: dict[str, tuple] = {}
         self.opacidades: dict[str, float] = {}
         self.cor_transparente: tuple | None = None     # K.5c: cor única dos transparentes (volumetria do pórtico)
+        # 28/11/2026 (visualizador de esforços): arestas da volumetria transparente numa cor e opacidade próprias
+        self.cor_aresta_transparente: tuple | None = None
+        self.opacidade_aresta_transparente: float = 1.0
         self.fantasma = False                    # fatia 2 (28/11/2026): escondidos desenhados quase invisíveis
         self.opacidade_modelos = 1.0             # fatia 2: fator de opacidade de todos os elementos
         self.estilo = EstiloVisualizacao()
@@ -979,6 +982,9 @@ class RendererVTK:
             self._montar(lote, COR_PADRAO, prismas=prismas)
             if lote.solido is not None:
                 lote.linhas.GetProperty().SetColor(*COR_ARESTA_ESMAECIDA)
+                if lote is self.lote_transparente and self.cor_aresta_transparente is not None:
+                    lote.linhas.GetProperty().SetColor(*self.cor_aresta_transparente)
+                    lote.linhas.GetProperty().SetOpacity(self.opacidade_aresta_transparente)
                 if lote is self.lote_contexto:
                     lote.solido.PickableOff()
                     if fantasmas:               # fantasma do Trimble: só um vulto, com a aresta também apagada

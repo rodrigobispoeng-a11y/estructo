@@ -39,6 +39,10 @@ CAMADAS: dict[str, tuple[str, tuple[float, float, float]]] = {
     "muros": ("Cascas do muro", (0.40, 0.78, 0.74)),
 }
 LIGADAS_PADRAO = frozenset({"laje", "viga", "pilar", "rigido", "elo", "apoios", "cargas", "diafragma", "muros"})
+# cubo dos apoios elásticos no visualizador de esforços, como no TQS V26 (cor medida nos pilares da grelha, captura
+# 01: ~(205, 158, 100); pedido do Eng. Rodrigo, 28/11/2026 10h17: «cubos com transparência como no TQS»)
+COR_CUBO_MOLA_TQS = (205 / 255, 158 / 255, 100 / 255)
+OPACIDADE_CUBO_MOLA_TQS = 0.75
 COR_APOIO_MURO = (0.40, 0.78, 0.74)     # S.7a: apoio no topo do muro não integrado, na cor das cascas do muro
 OPACIDADE_MURO = 0.35
 SOLIDOS = (("Sólido desligado", "desligado"), ("Sólido transparente", "transparente"), ("Sólido normal", "normal"))
@@ -61,6 +65,12 @@ class OpcoesVista:
     nomes: set = field(default_factory=lambda: set(NOMES_PADRAO))   # tipos com o nome do elemento nas barras
     tipos_apoio: set | None = None   # só estes tipos de vínculo (engaste, articulado, mola, apoio_z, ...); None = todos
     direcoes: set | None = None      # só barras nestas direções (X, Y, Z, outras); None = todas
+    molas_em_cubo: bool = False      # visualizador de esforços: mola como cubo bege translúcido (TQS)
+
+
+def _cubos_tqs(ator):
+    ator.GetProperty().SetOpacity(OPACIDADE_CUBO_MOLA_TQS)
+    return ator
 
 
 def tamanho_base(cena: va.CenaAnalitica) -> float:
@@ -166,6 +176,12 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
                 f.SetZLength(lado * 0.25)
                 f.SetCenter(ap.p[0], ap.p[1], ap.p[2] - lado * 0.125)
                 muro.append(f)
+            elif ap.tipo == "mola" and opcoes.molas_em_cubo:
+                f = vtkCubeSource()
+                for setar in (f.SetXLength, f.SetYLength, f.SetZLength):
+                    setar(lado * 1.3)
+                f.SetCenter(*ap.p)
+                esferas.append(f)
             elif ap.tipo == "mola":
                 f = vtkSphereSource()
                 f.SetRadius(lado * 0.6)
@@ -181,7 +197,8 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
                 f.SetCenter(*ap.p)
                 cubos.append(f)
         saida["apoios"] = ([solidos(cubos, CAMADAS["apoios"][1])] if cubos else []) + \
-            ([solidos(esferas, (0.95, 0.75, 0.35))] if esferas else []) + \
+            ([_cubos_tqs(solidos(esferas, COR_CUBO_MOLA_TQS)) if opcoes.molas_em_cubo
+              else solidos(esferas, (0.95, 0.75, 0.35))] if esferas else []) + \
             ([solidos(muro, COR_APOIO_MURO)] if muro else [])
     elemento_da_barra = {t.barra_id: t.elemento_id for t in cena.tracos}
     elemento_da_barra.update({p.casca_id: p.elemento_id for p in cena.paineis})

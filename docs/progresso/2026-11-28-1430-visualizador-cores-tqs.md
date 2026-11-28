@@ -23,3 +23,9 @@ Lado a lado com o TQS fora do repositório (pasta do projeto, visualizador/lado-
 ## Pendências
 - Vínculos da grelha: o TQS desenha cubos bege nos pilares; aqui continuam esferas (molas).
 - AGUARDA VALIDAÇÃO: ok visual do Eng. Rodrigo.
+
+## Pedidos de 28/11 10h17–10h19 (Cuiabá)
+- Pilares da grelha (apoios elásticos) como cubos bege translúcidos, cor medida na captura 01 do TQS.
+- Linhas de discretização dos diagramas como no TQS: 16 ordenadas por barra, na cor da faixa escurecida.
+- Transparência do cheio dos diagramas no deslizante «Transparência» do grupo Diagrama.
+- «Modelo 3D» (volumetria do edifício) grafite escuro, arestas discretas e 92 % transparente por padrão.

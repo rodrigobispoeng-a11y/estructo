@@ -215,3 +215,44 @@ def quadro_flexivel(bloco: Bloco, carga: Carregamento, solido=None, passo: float
         k, d = max(enumerate(abs(a - b) for a, b in zip(colunas[nome], colunas["R5"])), key=lambda kv: kv[1])
         dif[nome] = (d / escala, ids[k])
     return QuadroFlexivel(carga.nome, ids, colunas, motivos, conv, dif)
+
+
+# ------------------------------------------------------------------------- Q.5g2: B4 (sólido) ao lado do B3 e do B2
+def armadura_integrada(bloco: Bloco, solido) -> ArmaduraMetodo:
+    """B4: a maior tração do fundo do sólido por direção, na largura toda (`integracao.tirantes`, D-651), As = T/fyd;
+    as notas dão a tração de cada faixa de linha de estacas."""
+    from estructo.fundacoes.blocos import integracao as ig
+    ts = ig.tirantes(solido, bloco)
+    total = {t.eixo: t for t in ts if t.faixa is None}
+    notas = []
+    for t in ts:
+        if t.faixa is not None and t.T > 0:
+            notas.append(f"faixa da linha {t.eixo} em {t.linha:.2f} m: As = {1e4 * t.As:.2f} cm² (seção em "
+                         f"{t.posicao:.2f} m)".replace(".", ","))     # sem T em kN: a tela mostra forças em tf
+    faltam = [e for e in ("x", "y") if e not in total]
+    if faltam:
+        notas.append(f"sem seção longe dos pilares e das estacas em {', '.join(faltam)} (h/4, D-651)")
+    as_ = {e: (1e4 * total[e].As if e in total else None) for e in ("x", "y")}
+    return ArmaduraMetodo("B4 — integração das tensões do sólido", as_["x"], as_["y"],
+                          "" if any(v is not None for v in as_.values()) else "nenhuma seção válida (D-651)",
+                          tuple(notas))
+
+
+def quadro_armaduras(bloco: Bloco, carga: Carregamento, solido) -> tuple[ArmaduraMetodo, ...]:
+    """(B3, B2, B4) lado a lado. B3 e B2 na base da treliça (só as cargas dos pilares, reações do R2, como no Q.8b2);
+    o B4 é o do sólido da combinação (que leva o peso próprio quando ela leva). Só compara: o projeto do bloco
+    flexível continua pelas seções (Q.7, D-650)."""
+    from dataclasses import replace
+
+    from estructo.fundacoes.blocos import bielas as bt
+    so_pilares = replace(carga, com_peso_proprio=False)
+    reac = rc.rigido_6gl(bloco, so_pilares)
+    motivo = ""
+    try:
+        tre = bt.resolver(bt.montar(bloco, so_pilares, reac), bloco)
+    except (rc.ForaDoDominio, ValueError, RuntimeError) as erro:
+        tre, motivo = None, f"a treliça não fecha: {erro}"
+    b3, b2 = armadura_inferior(bloco, so_pilares, tre, reac)
+    if motivo:
+        b3 = replace(b3, motivo=motivo)
+    return b3, b2, armadura_integrada(bloco, solido)

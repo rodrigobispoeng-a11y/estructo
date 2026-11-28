@@ -285,7 +285,10 @@ def _folha_de_perspectivas(edificio, escritorio: bool, criterios=None):
     difs = []
     edificio.folhas.append(folha)                      # a vista precisa da folha (tirada de novo por quem chama)
     try:
-        for d in (doc, nota):
+        # 28/11/2026 15h30 Cuiabá: cada perspectiva (com as chamadas e os detalhes dela) e o título são desenhos
+        # próprios na folha, que se arrastam e trocam de escala sozinhos; na montagem, todos na mesma origem
+        partes = pf.separar(doc)
+        for d in (*partes, nota):
             dif = fl.documento_no_projeto(edificio, d)
             cm.aplicar(edificio, dif)
             difs.append(dif)
@@ -293,9 +296,14 @@ def _folha_de_perspectivas(edificio, escritorio: bool, criterios=None):
         k = 1000.0 / doc.escala
         topo = cx[3] + pf.ALTURA_TITULO_MM / 2 * doc.escala / 1000.0       # o título passa meia altura do ponto
         pos = (esquerda[0] + a + cx[0] * k, esquerda[3] - a - (topo - cx[1]) * k)
-        dif = fl.inserir_vista(edificio, folha.id, doc.id, posicao=pos, criterios=c)
-        cm.aplicar(edificio, dif)
-        difs.append(dif)
+        ref = fl._referencia(doc)
+        zero = (pos[0] - ref[0] * k, pos[1] - ref[1] * k)        # o ponto (0, 0) do documento no papel
+        for d in partes:
+            r = fl._referencia(d)
+            dif = fl.inserir_vista(edificio, folha.id, d.id, posicao=(zero[0] + r[0] * k, zero[1] + r[1] * k),
+                                   criterios=c)
+            cm.aplicar(edificio, dif)
+            difs.append(dif)
         if doc_pav is not None:                        # no alto da coluna, alinhado à esquerda dela
             dif = fl.documento_no_projeto(edificio, doc_pav)
             cm.aplicar(edificio, dif)

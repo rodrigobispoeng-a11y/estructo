@@ -251,14 +251,17 @@ def problemas_da_folha(edificio, folha, criterios=None) -> list[str]:
         if getattr(docs[v.documento_id], "tipo", "") == "corte_esquematico" and _dentro(r, (p.reservas or {}).get(
                 "corte", (0.0, 0.0, -1.0, -1.0))):
             invadidos = [i for i in invadidos if i != NOMES_RESERVAS["corte"]]              # o lugar dele (27/11)
+        aplic = getattr(docs[v.documento_id], "aplicacao", None) or {}
+        if aplic.get("tipo") == "perspectiva_nota" or aplic.get("coluna_das_notas"):
+            invadidos = [i for i in invadidos if i != NOMES_RESERVAS["notas"]]              # o lugar dela (G.10)
         if invadidos:
             saida.append(f"{v.nome or 'Vista'} na folha {folha.titulo}: {', '.join(invadidos)}.")
         if relacao is not None and _cruza(r, relacao):
             saida.append(f"{v.nome or 'Vista'} sobrepõe a relação do aço na folha {folha.titulo}.")
-        for nome, outra in caixas:
-            if _cruza(r, outra):
+        for nome, outra, w in caixas:
+            if _cruza(r, outra) and _sobrepoe(v, docs[v.documento_id], w, docs[w.documento_id]):
                 saida.append(f"{v.nome or 'Vista'} sobrepõe {nome} na folha {folha.titulo}.")
-        caixas.append((v.nome or "vista", r))
+        caixas.append((v.nome or "vista", r, v))
     return saida
 
 
@@ -725,8 +728,40 @@ def conflitos_da_posicao(edificio, folha, vista_id: str, posicao, criterios=None
         if outra.id == v.id or outra.id in ignorar or outra.documento_id not in docs:
             continue
         o = caixa_no_papel(outra, docs[outra.documento_id])
-        if o is not None and _cruza(r, o):
-            saida.append(f"sobre {outra.nome or 'outro desenho'}")
+        if o is None or not _cruza(r, o):
+            continue
+        if not _sobrepoe(v, doc, outra, docs[outra.documento_id]):
+            continue
+        saida.append(f"sobre {outra.nome or 'outro desenho'}")
+    return saida
+
+
+TIPOS_DA_PERSPECTIVA = ("perspectiva", "perspectiva_titulo")      # perspectivas_folha.TIPO_APLICACAO, TIPO_TITULO
+
+
+def _da_perspectiva(doc) -> bool:
+    return (getattr(doc, "aplicacao", None) or {}).get("tipo") in TIPOS_DA_PERSPECTIVA
+
+
+def _sobrepoe(v, doc, outra, doc_outra) -> bool:
+    """As caixas das duas vistas já se cruzam: é sobreposição de verdade? Entre perspectivas da mesma folha
+    (28/11/2026), só se as imagens gerais se cruzam: as chamadas e os detalhes ampliados de uma passam pela caixa
+    envolvente da outra, como na prancha 001."""
+    if not (_da_perspectiva(doc) and _da_perspectiva(doc_outra)):
+        return True
+    return any(_cruza(a, b) for a in _caixas_de_perspectiva(v, doc) for b in _caixas_de_perspectiva(outra, doc_outra))
+
+
+def _caixas_de_perspectiva(vista, doc) -> list[tuple]:
+    """No papel: as caixas das imagens gerais da perspectiva (sem os detalhes ampliados); o título, a caixa dele."""
+    figs = [f for f in (doc.aplicacao or {}).get("dados", {}).get("figuras", []) if not f.get("recorte")]
+    if not figs:
+        c = caixa_no_papel(vista, doc)
+        return [c] if c is not None else []
+    saida = []
+    for f in figs:
+        a, b = para_papel(vista, f["caixa"][:2]), para_papel(vista, f["caixa"][2:])
+        saida.append((min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1])))
     return saida
 
 

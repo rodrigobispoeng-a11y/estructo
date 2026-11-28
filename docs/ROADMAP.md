@@ -1823,6 +1823,11 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     construtivas que atendem numa linha) e Completo (passo a passo inteiro); critério `memorial_nivel` e menu
   - [ ] U.15g (M.3b) Fissuração (17.3.3) e ancoragem nos apoios (18.3.2.4) da viga no memorial (guardar no
     processamento)
+  - [x] U.15i (M.4, 28/11/2026) Memória das sapatas e dos blocos passo a passo pelo processamento: solo (NBR 6122,
+    7.6.2), flexão, punção, bielas, contato, ancoragem e arranque da sapata (motor do SapataCalc); cargas nas
+    estacas e grupo, biela e tirante, nós, ancoragem, contato e fissuração do bloco; substitui a memória do detalhe
+  - [ ] U.15j (M.4b) Arranque da sapata com o Ø dos pilares do processamento (hoje NÃO VERIFICADO: o motor não o
+    recebe) e memória da viga alavanca, da corrida e do bloco flexível pelo modelo sólido
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes
 
 ## Fase V — Vigas de concreto armado (gate G10V, D-280 a D-284, pedido de 13/11/2026)

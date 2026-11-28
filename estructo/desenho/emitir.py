@@ -234,6 +234,15 @@ def memorial_da_selecao(projeto, edificio, documento_ids, caminho, data: str = "
                               "de cálculo.")
             memorias += ms
             continue
+        fundacao = mm.nome_do_detalhe_de_fundacao(doc)
+        ms = mm.memorias_de_fundacoes(edificio, processamentos, nomes=[fundacao]) if fundacao else []
+        if ms:                                              # M.4: sapata e bloco processados, passo a passo
+            memorias += ms
+            continue
+        if fundacao and (doc.aplicacao or {}).get("tipo") == "bloco":
+            avisos.append(f"{doc.nome}: bloco sem resultado do processamento; rode o processamento global para a "
+                          "memória de cálculo.")
+            continue
         nomes = mm.nomes_do_detalhe_de_pilar(doc)
         if nomes:
             ms = mm.memorias_de_pilares(edificio, processamentos, nomes, projeto)

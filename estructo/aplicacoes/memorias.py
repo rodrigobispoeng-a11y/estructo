@@ -191,16 +191,48 @@ def memorias_de_vigas(edificio, processamentos, pavimento_id: str = "", viga_ids
     return [m for m in ms if viga_ids is None or m.elemento_id in set(viga_ids)]
 
 
+def memorias_de_fundacoes(edificio, processamentos, pavimento_id: str = "", nomes=None) -> list:
+    """M.4: as memórias passo a passo das sapatas e dos blocos a partir do processamento (`processamentos["sapatas"]`,
+    `ProcessamentoSapatas`; `processamentos["blocos"]`, `ProcessamentoBlocos`, guardados pela janela); com
+    `pavimento_id`, só as desse pavimento; com `nomes`, só esses elementos. Sem processamento, nenhuma."""
+    from estructo.fundacoes.blocos import memoria_bloco as mbl
+    from estructo.fundacoes.sapatas import memoria_sapata as msp
+    procs = processamentos or {}
+    ms = []
+    if procs.get("sapatas") is not None:
+        ms += msp.memorias_do_processamento(edificio, procs["sapatas"], pavimento_id)
+    if procs.get("blocos") is not None:
+        ms += mbl.memorias_do_processamento(edificio, procs["blocos"], pavimento_id)
+    if nomes is not None:
+        nomes = set(nomes)
+        ms = [m for m in ms if m.elemento.split(" ", 1)[-1] in nomes or m.elemento_id in nomes]
+    return ms
+
+
+def nome_do_detalhe_de_fundacao(doc) -> str | None:
+    """O nome do elemento de um detalhe de sapata ou de bloco (o que o processamento usa), ou None."""
+    app = doc.aplicacao or {}
+    if app.get("tipo") not in ("sapata", "bloco"):
+        return None
+    dados = app.get("dados") or {}
+    return str(dados.get("nome") or dados.get("id") or doc.nome)
+
+
 def memorias_do_edificio(edificio, pavimento_id: str = "", processamentos=None, projeto=None) -> tuple[list, list]:
     """As memórias dos elementos detalhados do edifício (documentos do projeto feitos por aplicação), na ordem dos
     documentos; com `pavimento_id`, só os desse pavimento. Devolve (memórias, avisos dos que não puderam ser
     refeitos). M.1: com `processamentos` ({"pilares": ProcessamentoPilares}), os pilares do processamento entram com
     a memória passo a passo (no memorial do edifício; o de um pavimento não tem pilares, que são do edifício). M.3: as
-    vigas processadas (`processamentos["vigas"]`) entram do mesmo modo, também no memorial do pavimento."""
+    vigas processadas (`processamentos["vigas"]`) entram do mesmo modo, também no memorial do pavimento. M.4: as
+    sapatas e os blocos processados também, no lugar da memória do detalhe (que só tem a armadura)."""
     memorias, avisos = [], []
+    fundacoes = memorias_de_fundacoes(edificio, processamentos, pavimento_id)            # M.4
+    processadas = {m.elemento.split(" ", 1)[-1] for m in fundacoes} | {m.elemento_id for m in fundacoes}
     for doc in edificio.documentos:
         if pavimento_id and doc.pavimento_id != pavimento_id:
             continue
+        if nome_do_detalhe_de_fundacao(doc) in processadas:
+            continue                     # M.4: a memória passo a passo do processamento substitui a do detalhe
         try:
             m = memoria_do_documento(doc)
         except (KeyError, TypeError, ValueError) as erro:
@@ -208,6 +240,7 @@ def memorias_do_edificio(edificio, pavimento_id: str = "", processamentos=None, 
             continue
         if m is not None:
             memorias.append(m)
+    memorias += fundacoes
     memorias += memorias_de_vigas(edificio, processamentos, pavimento_id)          # M.3
     if not pavimento_id:
         memorias += memorias_de_pilares(edificio, processamentos, projeto=projeto)

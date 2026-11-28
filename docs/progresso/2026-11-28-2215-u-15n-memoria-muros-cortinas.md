@@ -19,5 +19,6 @@
 - Testes: `test_memorial_m6_contencoes.py` (6; FS e σ do muro T1 à mão, VSd/VRd1 e Md/MRd em tf, deslocamento da
   cortina que não atende, memorial do edifício e da seleção).
 - Capturas: `/mnt/project-files/estructo/memorial/m6/`.
-- Ressalva: no tombamento e no deslizamento o motor escreve os momentos e forças sem unidade («111,53/42,00»,
-  «ΣEh 37,00», em kN); a razão FS não muda, e os números ficam como o motor escreve.
+- FS de tombamento e de deslizamento (pedido de 28/11): o motor escreve os momentos e as forças da razão sem unidade
+  (em kN); `fs_em_tf` passa esses números a tf e escreve a unidade no parêntese («FS = 11,37/4,28 = 2,66 (mín. 2,00;
+  momentos em tf·m/m)»). A razão não muda.

@@ -60,6 +60,24 @@ def texto_pt(t: str, atende: bool | None = None) -> str:
             .replace("<=", "≤").replace(">=", "≥"))
 
 
+FS_UNIDADE = {"FS tombamento": "momentos em tf·m/m", "FS deslizamento": "forças em tf/m"}
+
+
+def fs_em_tf(nome: str, t: str) -> str:
+    """O FS de tombamento e de deslizamento: o motor escreve os momentos (kN·m/m) e as forças (kN/m) da razão sem
+    unidade («FS = 111,53/42,00 = 2,66 (mín. 2,00)»); aqui eles passam a tf e a unidade vai no parêntese
+    («FS = 11,37/4,28 = 2,66 (mín. 2,00; momentos em tf·m/m)»). A razão não muda."""
+    unidade = next((u for pre, u in FS_UNIDADE.items() if nome.startswith(pre)), None)
+    m = re.match(r"(.*?FS = )(.*) = (\d+,\d+)(.*)$", t)
+    if unidade is None or m is None:
+        return t
+    meio = re.sub(_NUM, lambda x: _tf(x.group(1)), m.group(2))
+    resto = m.group(4)
+    resto = (re.sub(r"\)", f"; {unidade})", resto, count=1) if resto.lstrip().startswith("(")
+             else f" ({unidade}){resto}")
+    return f"{m.group(1)}{meio} = {m.group(3)}{resto}"
+
+
 def _limpo(t: str) -> str:
     """O texto sem as referências internas e sem o que sobra delas («(… — D-06)» → «(…)», «()», «( do app)»)."""
     t = me.limpar(t)
@@ -105,9 +123,10 @@ def _secoes_dos_checks(por_etapa: list[tuple[str, list]], titulo_de) -> tuple[li
             atende = {me.ATENDE: True, me.NAO_ATENDE: False}.get(situacao)
             fonte = str(k.get("fonte") or "")
             v = me.Verificacao(nome, None, None, "", _referencia(fonte), situacao,
-                               combinacao=etapa if varias else "", calculo=texto_pt(str(k.get("detalhe", "")), atende),
+                               combinacao=etapa if varias else "",
+                               calculo=fs_em_tf(nome, texto_pt(str(k.get("detalhe", "")), atende)),
                                construtiva=bool(k.get("informativo")))
-            linhas = [texto_pt(x, atende) for x in _linhas(k.get("memoria"))]
+            linhas = [fs_em_tf(nome, texto_pt(x, atende)) for x in _linhas(k.get("memoria"))]
             grupos.setdefault(titulo, {}).setdefault(nome, []).append((v, linhas))
             if situacao == me.NAO_VERIFICADO:
                 pend.append(f"{nome}{f' ({etapa})' if varias else ''}: {v.calculo or 'sem resultado do motor'}")

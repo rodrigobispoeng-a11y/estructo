@@ -4,7 +4,8 @@ escreve o que o motor verificou, em tf e com vírgula decimal.
 
 Oráculos à mão (sem o código):
 - Muro T1 do `test_muro_p6c8a` com drenagem eficaz: M_estab = 111,525 e M_tomb = 42 kN·m/m → FS tombamento 2,66 ≥ 2,00;
-  FS deslizamento = 101,4·tg 20°/37 = 0,997 < 1,50 (NÃO ATENDE, passo «Estabilidade externa»); σmáx = 100,3875 kPa =
+  FS deslizamento = 101,4·tg 20°/37 = 0,997 < 1,50; os momentos e forças da razão em tf (111,525/9,80665 = 11,37 e
+  42/9,80665 = 4,28 tf·m/m; ΣEh = 37/9,80665 = 3,77 tf/m) (NÃO ATENDE, passo «Estabilidade externa»); σmáx = 100,3875 kPa =
   100,3875/9,80665 = 10,24 tf/m² ≤ σadm = 200/9,80665 = 20,39 tf/m².
 - Fuste: VSd = 43,218 kN/m = 4,41 tf/m e VRd1 = 110,985 kN/m = 11,32 tf/m (os dois lados na mesma unidade).
 - Cortina CE1 do `test_cortina_p6h2`: Md = 336,0 kN·m = 34,26 tf·m e MRd = 338,7 kN·m = 34,54 tf·m; o deslocamento do
@@ -73,10 +74,14 @@ def test_muro_estabilidade_contra_a_conta_a_mao(muro):
     assert mem.elemento == "Muro M1" and mem.categoria == "Contenções"
     assert mem.secoes[0].titulo.startswith("Dados")
     tomb = _verif(mem, "Estabilidade externa", "FS tombamento")
-    assert tomb.situacao == me.ATENDE and "111,53/42,00 = 2,66" in tomb.calculo and "2,00" in tomb.calculo
+    # momentos de 111,525 e 42 kN·m/m em tf·m/m, com a unidade escrita (a razão não muda)
+    assert tomb.situacao == me.ATENDE
+    assert (f"FS = {_br(111.53 / KN_TF)}/{_br(42.0 / KN_TF)} = 2,66 (mín. 2,00; momentos em tf·m/m)"
+            in tomb.calculo)
     desl = _verif(mem, "Estabilidade externa", "FS deslizamento")
     fs = 101.4 * math.tan(math.radians(20.0)) / 37.0
-    assert desl.situacao == me.NAO_ATENDE and f"= {_br(fs)} (mín. 1,50)" in desl.calculo
+    assert desl.situacao == me.NAO_ATENDE and f"= {_br(fs)} (mín. 1,50; forças em tf/m)" in desl.calculo
+    assert f"ΣEh {_br(37.0 / KN_TF)}" in desl.calculo                     # ΣEh = 37 kN/m
     sig = _verif(mem, "Estabilidade externa", "Tensão na base σmáx")
     assert f"σmáx = {_br(100.3875 / KN_TF)} tf/m²" in sig.calculo and f"σadm = {_br(200 / KN_TF)} tf/m²" in sig.calculo
     assert "NBR 11682" in desl.referencia

@@ -1381,7 +1381,25 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         obra = getattr(getattr(self.projeto, "obra", None), "nome", "") or ""
         exportar_viewer(edificio, caminho, pranchas, obra=obra)
         self.statusBar().showMessage(f"Viewer com o 3D e {len(pranchas)} folha(s): {caminho}", 6000)
+        self.publicar_viewer(caminho)
         return caminho
+
+    def publicar_viewer(self, caminho: str) -> str | None:
+        """G14V.3 (D-940): com a senha do site no computador, publica no site EstructoCalc e copia o link (o do QR
+        das pranchas) para a área de transferência. Sem a senha, o viewer fica só no arquivo."""
+        from PySide6.QtWidgets import QApplication
+
+        from estructo.bim.viewer import publicar as pub
+        if not pub.configurado():
+            return None
+        try:
+            url = pub.publicar_viewer(caminho)
+        except pub.ErroPublicacao as erro:
+            self.statusBar().showMessage(str(erro), 8000)
+            return None
+        QApplication.clipboard().setText(url)
+        self.statusBar().showMessage(f"Viewer publicado: {url} (link copiado; é o link do QR das pranchas)", 10000)
+        return url
 
     def menu_bcf(self) -> QMenu:
         menu = QMenu(self)

@@ -106,3 +106,53 @@ def test_arestas_vivas_sem_diagonais():
     # laje com furo quadrado: 12 arestas do contorno + 12 do furo = 24
     m = malha_do_solido(_prisma([(0, 0), (4, 0), (4, 4), (0, 4)], [[(1, 1), (1, 2), (2, 2), (2, 1)]], 0, 0.1))
     assert len(m.arestas_vivas()) == 24
+
+
+class _Resposta:
+    def __init__(self, corpo):
+        self.corpo = corpo
+
+    def read(self):
+        return self.corpo
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_publicar_no_site_guarda_o_codigo_e_reaproveita_o_link(tmp_path):
+    from estructo.bim.viewer.publicar import ErroPublicacao, codigo_salvo, publicar_viewer
+    viewer = tmp_path / "obra.html"
+    viewer.write_text("<!doctype html><p>x</p>", encoding="utf-8")
+    pedidos = []
+
+    def abrir(pedido, timeout):
+        pedidos.append(pedido)
+        return _Resposta(json.dumps({"codigo": "abcdefghijklmnopqr", "url": "https://site/v/abcdefghijklmnopqr"})
+                         .encode())
+
+    assert publicar_viewer(viewer, "https://site/", "senha", abrir) == "https://site/v/abcdefghijklmnopqr"
+    assert pedidos[0].full_url == "https://site/api/viewers" and pedidos[0].get_header("X-viewer-token") == "senha"
+    assert codigo_salvo(viewer) == "abcdefghijklmnopqr"
+    publicar_viewer(viewer, "https://site", "senha", abrir)
+    assert pedidos[1].full_url == "https://site/api/viewers?codigo=abcdefghijklmnopqr"
+    with pytest.raises(ErroPublicacao):
+        publicar_viewer(viewer, "https://site", "", abrir)
+
+
+def test_gerar_viewer_publica_quando_ha_senha(qtbot, tmp_path, monkeypatch):
+    from estructo.bim.viewer import publicar as pub
+    from estructo.modelo import arquivo
+    from estructo_ui.janela_principal import JanelaPrincipal
+    jp = JanelaPrincipal()
+    qtbot.addWidget(jp)
+    jp.projeto = arquivo.abrir("exemplos/Edificio-exemplo-3D" + arquivo.EXTENSAO)
+    monkeypatch.setenv(pub.VARIAVEL_TOKEN, "senha")
+    monkeypatch.setattr(pub, "publicar_viewer", lambda c: "https://site/v/abcdefghijklmnopqr")
+    caminho = str(tmp_path / "obra.html")
+    jp.pedir_arquivo_viewer = lambda _s: caminho
+    jp.gerar_viewer(jp.projeto.edificios[0])
+    from PySide6.QtWidgets import QApplication
+    assert QApplication.clipboard().text() == "https://site/v/abcdefghijklmnopqr"

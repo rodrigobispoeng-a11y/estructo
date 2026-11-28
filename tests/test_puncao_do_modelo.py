@@ -410,3 +410,37 @@ def test_pilar_girado_de_canto_ve_as_bordas_no_sistema_dele():
     res, _ = dm.processar_pavimento(proj, ed, tipo.id)
     r = next(x for x in res if x.nome == "P1")
     assert r.posicao == "canto_inf_esq"
+
+
+# --- P.6d9: memória de punção no memorial -------------------------------------------------------------------------------
+def test_memoria_de_puncao_do_p5(pp):
+    """Oráculo à mão do contorno C do P5 interno 40 × 30 sem momento (simetria): u = 2·(40 + 30) = 140 cm e
+    τSd = FSd/(u·d), com FSd em kN e u·d em cm² → ×10 para MPa (NBR 6118:2023, 19.5.2.1)."""
+    from estructo import memoria as me
+    from estructo.puncao import memoria_puncao as mp
+    _proj, _ed, _tipo, res, _ = pp
+    p5 = res["P5"]
+    r = p5.resultado
+    m = mp.memoria(p5)
+    assert m.elemento == "Punção P5" and m.categoria == "Lajes"
+    titulos = [s.titulo for s in m.secoes]
+    assert titulos[:4] == ["Dados", "Esforços (ELU, grelha do pavimento)", "Contorno C (face do pilar)",
+                           "Contorno C′ (sem armadura)"]
+    vc = next(b for b in m.secoes[2].blocos if isinstance(b, me.Verificacao))
+    f = max(e.f for e in p5.esforcos)
+    assert r.c.u == pytest.approx(140.0)
+    assert vc.solicitante == pytest.approx(f * 10.0 / (140.0 * r.d), rel=1e-3)
+    assert vc.resistente == pytest.approx(r.tau_rd2, rel=1e-6)
+    assert r.precisa_armadura and p5.ok and m.situacao == me.ATENDE     # C′ sem armadura pede armadura, não reprova
+    assert "Armadura de punção" in titulos
+    # a memória vai e volta pelo dicionário (gravação no projeto)
+    assert me.Memoria.de_dict(m.para_dict()).para_dict() == m.para_dict()
+    # colapso «a conferir» vira pendência, não reprova
+    assert any("colapso" in x for x in m.pendencias)
+
+
+def test_memorias_do_pavimento_um_por_pilar(pp):
+    from estructo.puncao import memoria_puncao as mp
+    proj, ed, tipo, res, _ = pp
+    ms = mp.memorias_do_pavimento(proj, ed, tipo.id, so_peso_proprio(proj, ed, tipo))
+    assert sorted(m.elemento for m in ms) == sorted(f"Punção {n}" for n in res)

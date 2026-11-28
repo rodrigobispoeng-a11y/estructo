@@ -176,6 +176,10 @@ DICAS_BOTOES = {
     "documentacao.memorial": "Memorial de cálculo do edifício selecionado, em PDF.",
     # --- BIM e geotecnia ----------------------------------------------------------------------------------------------
     "bim.compatibilizacao": "Anotações de compatibilização com as outras disciplinas.",
+    "bim.importar_ifc": "Abre o 3D da compatibilização e carrega o IFC de outra disciplina (arquitetura, hidráulica, "
+                        "sanitário, elétrica…) na mesma origem da estrutura.",
+    "bim.bcf": "Exporta os itens da compatibilização em BCF 2.1 (.bcfzip) ou importa o BCF de outra disciplina, com "
+               "comentários, vista e captura.",
     "bim.relatorio_compatibilizacao": "Relatório de compatibilização: as disciplinas em cartões; clique para ver os "
                                       "itens, as vistas capturadas e os comentários. Gera o PDF e abre o 3D com os IFC "
                                       "das disciplinas.",

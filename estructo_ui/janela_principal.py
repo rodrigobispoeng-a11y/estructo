@@ -1249,6 +1249,117 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage(f"Relatório de compatibilização com {n} anotação(ões): {caminho}", 6000)
         return caminho
 
+    # --- Importar IFC e BCF (BIM, 28/11/2026) ----------------------------------------------------------------------
+    def importar_ifc(self, edificio=None):
+        """BIM › Importar IFC: abre o 3D da compatibilização e pede o IFC da disciplina (arquivo e disciplina), na
+        mesma origem da estrutura. Devolve a janela 3D."""
+        edificio = edificio or (self._edificio_selecionado() if self.projeto else None)
+        if edificio is None:
+            self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
+            return None
+        janela = self.abrir_3d_compatibilizacao(edificio)
+        if janela is not None:
+            janela.pedir_ifc()
+        return janela
+
+    def menu_bcf(self) -> QMenu:
+        menu = QMenu(self)
+        menu.setObjectName("menu_bcf")
+        exp = menu.addAction(icone("bcf"), "Exportar BCF…")
+        exp.setObjectName("bcf_exportar")
+        exp.setToolTip("Grava os itens da compatibilização em BCF 2.1 (.bcfzip), com comentários, vista e captura, "
+                       "para abrir no Trimble Connect, Revit, Navisworks, Solibri ou BIMcollab")
+        exp.triggered.connect(lambda: self.exportar_bcf())
+        imp = menu.addAction(icone("importar_bcf"), "Importar BCF…")
+        imp.setObjectName("bcf_importar")
+        imp.setToolTip("Lê um .bcfzip de outra disciplina: tópicos novos viram itens da compatibilização; os que já "
+                       "existem ganham os comentários novos e o status")
+        imp.triggered.connect(lambda: self.importar_bcf())
+        menu.setToolTipsVisible(True)
+        return menu
+
+    def pedir_arquivo_bcf(self, salvar: bool, sugestao: str = "") -> str:
+        """Arquivo .bcfzip (os testes trocam por uma função)."""
+        from PySide6.QtWidgets import QFileDialog
+        if salvar:
+            caminho, _f = QFileDialog.getSaveFileName(self, "Exportar BCF", sugestao, "BCF (*.bcfzip *.bcf)")
+        else:
+            caminho, _f = QFileDialog.getOpenFileName(self, "Importar BCF", sugestao, "BCF (*.bcfzip *.bcf)")
+        return caminho
+
+    def pedir_disciplina_bcf(self, caminho: str) -> str | None:
+        """Disciplina dos tópicos sem rótulo EST × … (pelo nome do arquivo); os testes trocam por uma função."""
+        import os
+
+        from estructo_ui.vista3d.painel_ifc import DialogoDisciplinaIFC
+        d = DialogoDisciplinaIFC(os.path.basename(caminho), self)
+        d.setWindowTitle("Importar BCF da disciplina")
+        return d.disciplina.currentData() if d.exec() else None
+
+    def exportar_bcf(self, edificio=None, caminho: str | None = None, disciplina: str | None = None):
+        """Os itens da compatibilização (todas as disciplinas ou uma) em BCF 2.1. Devolve o caminho, ou None."""
+        from pathlib import Path
+
+        from estructo.bim.bcf import exportar_bcf
+        edificio = edificio or (self._edificio_selecionado() if self.projeto else None)
+        if edificio is None:
+            self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
+            return None
+        itens = [a for a in edificio.anotacoes if a.disciplina and (disciplina is None or a.disciplina == disciplina)]
+        if not itens:
+            self.statusBar().showMessage("Nenhum item de compatibilização para exportar", 5000)
+            return None
+        if caminho is None:
+            caminho = self.pedir_arquivo_bcf(True, str(self.caminho_relatorio_compatibilizacao(edificio, disciplina)
+                                                        .with_suffix(".bcfzip")))
+            if not caminho:
+                return None
+
+        def captura(a):
+            try:
+                return Path(a.captura).read_bytes() if a.captura else None
+            except OSError:
+                return None
+        n = exportar_bcf(itens, caminho, captura)
+        self.statusBar().showMessage(f"BCF gravado com {n} {'item' if n == 1 else 'itens'}: {caminho}", 6000)
+        return caminho
+
+    def importar_bcf(self, edificio=None, caminho: str | None = None, disciplina: str | None = None):
+        """Lê o .bcfzip e leva os tópicos aos itens da compatibilização numa alteração (com desfazer). Devolve
+        (novos, atualizados), ou None."""
+        import copy
+
+        from estructo.bim.bcf import ErroBCF, importar_bcf, mesclar
+        from estructo_ui.janelas.anotacoes import SubstituirAnotacoes
+        edificio = edificio or (self._edificio_selecionado() if self.projeto else None)
+        if edificio is None:
+            self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
+            return None
+        caminho = caminho or self.pedir_arquivo_bcf(False)
+        if not caminho:
+            return None
+        try:
+            topicos = importar_bcf(caminho)
+        except ErroBCF as erro:
+            self.statusBar().showMessage(f"BCF não lido: {erro}", 8000)
+            return None
+        disciplina = disciplina or self.pedir_disciplina_bcf(caminho)
+        if not disciplina:
+            return None
+        pasta = self.pasta_capturas()
+
+        def gravar(a, dados):
+            pasta.mkdir(parents=True, exist_ok=True)
+            arquivo = pasta / f"anotacao-{a.id}.png"
+            arquivo.write_bytes(dados)
+            return str(arquivo)
+        anotacoes = copy.deepcopy(edificio.anotacoes)
+        novos, atualizados = mesclar(anotacoes, topicos, disciplina, gravar)
+        if novos or atualizados:
+            self._configurar(SubstituirAnotacoes(self.projeto, edificio, anotacoes))
+        self.statusBar().showMessage(f"BCF importado: {novos} novos, {atualizados} atualizados", 6000)
+        return novos, atualizados
+
     def janela_compatibilizacao(self, edificio=None):
         """Relatório de compatibilização na tela (27/11/2026): cartões das disciplinas › itens › vista e comentários,
         no modelo da Lista de emissão. OK grava numa alteração; «Gerar PDF» e «Abrir na vista 3D» agem ao fechar."""
@@ -4562,6 +4673,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("documentacao.anotacoes", self.editar_anotacoes)              # D.2O.1
         r.definir_acao("bim.compatibilizacao", lambda: self.editar_anotacoes(compatibilizacao=True))
         r.definir_acao("bim.relatorio_compatibilizacao", self.janela_compatibilizacao)
+        r.definir_acao("bim.importar_ifc", lambda: self.importar_ifc())            # 28/11/2026
+        r.definir_acao("bim.bcf", lambda: self._mostrar_menu(self.menu_bcf(), "bim.bcf"))
         r.definir_acao("documentacao.criar_folha", self.criar_folha)                 # D.2O.2
         r.definir_acao("documentacao.lista_emissao", self.editar_lista_emissao)
         r.definir_acao("documentacao.memorial", self.abrir_memorial)

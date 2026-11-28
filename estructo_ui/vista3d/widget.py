@@ -23,7 +23,7 @@ from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QGuiApplication
 from PySide6.QtWidgets import QComboBox, QLabel, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget
 
-from estructo.cena3d import MODOS, CaixaCorte, Cena3D, PlanoCorte, regiao_do_corte_da_planta
+from estructo.cena3d import MODOS, CaixaCorte, Cena3D, PlanoCorte, elemento_da_chave, regiao_do_corte_da_planta
 from estructo.estilo3d import EstiloVisualizacao
 from estructo_ui.tema import CORES
 from estructo_ui.vista3d.renderer_vtk import RendererVTK
@@ -113,6 +113,7 @@ class Vista3D(QWidget):
     visibilidadeMudou = Signal()             # G.2: ocultar, isolar, mostrar tudo, cor ou transparência mudou
     # barra flutuante (pedido de 10/11/2026 04h54): comandos de edição do modelo pedidos à janela pelo ID do ribbon
     comandoModelo = Signal(str)
+    escolha_por_peca = True                  # 28/11/2026: o clique escolhe a ocorrência (peça), como no Trimble
     # N.2b: sólido de volumetria pedido por cliques no 3D: tipo do sólido e os pontos (m, absolutos)
     volumetriaPedida = Signal(str, object)
     # estilo do projeto aberto (I.6c/I.6d): a janela principal troca ao abrir projeto e ao aplicar a caixa Estilos;
@@ -633,7 +634,7 @@ class Vista3D(QWidget):
         """Pré-seleção no pixel (VTK) ou nenhuma (x None); devolve o elemento ("" = nada)."""
         elemento = ""
         if x is not None and self.cena.tem_conteudo:
-            elemento = self.renderer.escolher(x, y) or ""
+            elemento = self.escolher_no_pixel(x, y) or ""
         if self.renderer.definir_preselecao(elemento or None):
             self.elementoSobCursor.emit(elemento)
             self.renderer.desenhar()
@@ -763,16 +764,29 @@ class Vista3D(QWidget):
         if marcador is not None and marcador.ids:
             self.elementoClicado.emit(marcador.ids[0], aditivo)
             return marcador.ids[0]
-        elemento = self.renderer.escolher(x, y) if self.cena.tem_conteudo else None
-        self.elementoClicado.emit(elemento or "", aditivo)
+        elemento = self.escolher_no_pixel(x, y) if self.cena.tem_conteudo else None
         agora = time.monotonic()
         anterior, self._ultimo_clique = getattr(self, "_ultimo_clique", None), (agora, x, y, elemento or "")
+        if (elemento and anterior is not None and anterior[3] == elemento and elemento_da_chave(elemento) != elemento
+                and agora - anterior[0] <= QApplication.doubleClickInterval() / 1000.0
+                and max(abs(x - anterior[1]), abs(y - anterior[2])) <= TOLERANCIA_CLIQUE):
+            # clique duplo numa peça: o elemento todo (as repetições todas), pedido de 28/11/2026
+            elemento = elemento_da_chave(elemento)
+            self._ultimo_clique = None
+        self.elementoClicado.emit(elemento or "", aditivo)
         if (not elemento and anterior is not None and not anterior[3]
                 and agora - anterior[0] <= QApplication.doubleClickInterval() / 1000.0
                 and max(abs(x - anterior[1]), abs(y - anterior[2])) <= TOLERANCIA_CLIQUE):
             self._ultimo_clique = None
             self.duploCliqueVazio.emit()
         return elemento or ""
+
+    def escolher_no_pixel(self, x: int, y: int) -> str | None:
+        """O que o clique escolhe no pixel: a peça (a ocorrência daquele pavimento, como um objeto do IFC no Trimble)
+        quando o elemento se repete; senão o elemento (decisão do Eng. Rodrigo, 28/11/2026)."""
+        if self.escolha_por_peca:
+            return self.cena.chave_escolhida(self.renderer.escolher(x, y, peca=True))
+        return self.renderer.escolher(x, y)
 
     def selecionar(self, ids) -> frozenset:
         """Seleção pedida (árvore, outra vista); o escondido fica de fora até voltar a aparecer."""

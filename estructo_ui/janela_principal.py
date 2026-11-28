@@ -377,6 +377,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.vista_principal.previa_de = self._previa_do_detalhe          # 14/11/2026: o detalhe em quase toda a área
         # I.4: seleção cruzada árvore ↔ vistas 3D (lajes e aberturas ainda não estão na árvore: ficam à parte)
         self._selecao_3d: frozenset[str] = frozenset()
+        self._chaves_3d: frozenset[str] | None = None      # o que o clique no 3D escolheu (peças), 28/11/2026
         self._fora_da_arvore: frozenset[str] = frozenset()
         self._do_3d = False
         self.vista_principal.elementoClicado.connect(self._ao_clicar_elemento)
@@ -909,7 +910,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao) and aba.alvo.modelador:
                 aba.definir_arranjo(arranjo)
-                for vista in list(aba.vistas3d.values()) + list(aba.plantas.values()):
+                for vista in aba.vistas3d.values():
+                    vista.selecionar(self._selecao_das_vistas())
+                for vista in aba.plantas.values():
                     vista.selecionar(self._selecao_3d)
         self.statusBar().showMessage(f"Vistas lado a lado: {arranjo}", 3000)
 
@@ -1166,7 +1169,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.vista.elementoClicado.connect(self._ao_clicar_elemento)
         janela.vista.pedirEstilos.connect(self.editar_estilos_3d)
         janela.vista.comandoModelo.connect(self.comando_da_barra_3d)
-        janela.vista.selecionar(self._selecao_3d)
+        janela.vista.selecionar(self._selecao_das_vistas())
         janela.fechada.connect(lambda j: self.janelas_3d.remove(j) if j in self.janelas_3d else None)
         self.janelas_3d.append(janela)
         janela.show()
@@ -1176,9 +1179,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         ids = {d[-1] for d in (i.data() for i in itens)
                if isinstance(d, tuple) and d and d[0] in ("pilar", "viga", "objeto_volumetria")}
         self._selecao_3d = frozenset(ids) | self._fora_da_arvore
+        if not self._do_3d:
+            self._chaves_3d = None                  # seleção pela árvore: o elemento inteiro, sem peça
         for vista in self._vistas_3d():
             if vista.cena.edificio is not None:
-                vista.selecionar(self._selecao_3d)
+                vista.selecionar(self._selecao_das_vistas())
         for planta in self._plantas():
             planta.selecionar(self._selecao_3d)
         self.tabelas.selecionar(self._selecao_3d)
@@ -1719,12 +1724,26 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self._ao_clicar_no_3d(ident, aditivo)
 
     def _ao_clicar_no_3d(self, ident: str, aditivo: bool) -> None:
-        """Clique no 3D: escolhe o elemento (Ctrl soma ou tira); clique no vazio sem Ctrl limpa a seleção."""
+        """Clique no 3D: escolhe o elemento (Ctrl soma ou tira); clique no vazio sem Ctrl limpa a seleção. O clique pode
+        trazer a peça (a ocorrência num pavimento, 28/11/2026): a árvore, o inspector e os comandos recebem o elemento
+        dela, e as vistas 3D, a peça (`_selecao_das_vistas`)."""
+        from estructo.cena3d import elemento_da_chave
+        chaves = set(self._chaves_3d if self._chaves_3d is not None else self._selecao_3d)
         if aditivo:
-            novo = self._selecao_3d ^ {ident} if ident else self._selecao_3d
+            novo = chaves ^ {ident} if ident else chaves
         else:
-            novo = frozenset({ident}) if ident else frozenset()
-        self._selecionar_do_3d(novo)
+            novo = {ident} if ident else set()
+        self._chaves_3d = frozenset(novo)
+        self._selecionar_do_3d(frozenset(elemento_da_chave(k) for k in novo))
+
+    def _selecao_das_vistas(self) -> frozenset[str]:
+        """A seleção que vai às vistas 3D: a do projeto, com a peça escolhida no 3D no lugar do elemento dela."""
+        from estructo.cena3d import elemento_da_chave
+        if not self._chaves_3d:
+            return self._selecao_3d
+        pecas = {k for k in self._chaves_3d if elemento_da_chave(k) != k and elemento_da_chave(k) in self._selecao_3d}
+        trocados = {elemento_da_chave(k) for k in pecas}
+        return frozenset(pecas) | (self._selecao_3d - trocados)
 
     def _selecionar_do_3d(self, ids) -> None:
         """Leva uma seleção feita no 3D à árvore (e por ela ao inspector e às outras vistas 3D)."""

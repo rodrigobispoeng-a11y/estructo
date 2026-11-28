@@ -328,7 +328,7 @@ class PainelPropriedades(_DaJanela, QFrame):
         """(grupo, [(rótulo, valor)]) dos elementos selecionados."""
         cena = self.janela.vista.cena
         e = cena.edificio
-        prismas = [p for i in sorted(ids) for p in cena.por_elemento.get(i, ())]
+        prismas = [p for i in sorted(ids) for p in cena.prismas_de(i)]
         if not prismas:
             return []
         pavs = {pav.id: pav.nome for pav in (e.pavimentos if e is not None else ())}
@@ -342,12 +342,14 @@ class PainelPropriedades(_DaJanela, QFrame):
         if len(ids) == 1:
             p = prismas[0]
             nome = nomes_dos_elementos(e).get(p.elemento_id, p.tipo) if e is not None else p.tipo
-            ident = [("Nome", nome), ("Tipo", p.tipo), ("Pavimento", pavs.get(p.pavimento_id, "")),
-                     ("ID", p.elemento_id)]
+            pav = pavs.get(p.pavimento_id, "")
+            if len(cena.pecas_de(p.elemento_id)) > 1 and next(iter(ids)) != p.elemento_id:
+                pav = f"{pav} ({p.ocorrencia}ª repetição)"           # a peça: uma ocorrência do elemento
+            ident = [("Nome", nome), ("Tipo", p.tipo), ("Pavimento", pav), ("ID", p.elemento_id)]
             return [("Elemento", ident), ("Geometria", geo), ("Modelo", modelo)]
         tipos = defaultdict(int)
         for i in ids:
-            ps = cena.por_elemento.get(i, ())
+            ps = cena.prismas_de(i)
             if ps:
                 tipos[ps[0].tipo] += 1
         resumo = [("Elementos", str(len(ids)))] + [(PLURAIS.get(t, t), str(n)) for t, n in sorted(tipos.items())]
@@ -531,7 +533,7 @@ class BarraSelecao(_DaJanela, QFrame):
         from estructo_ui.vista3d.widget import FOLGA_CAIXA
         vista = self.janela.vista
         cena = vista.cena
-        prismas = [p for i in cena.selecao for p in cena.por_elemento.get(i, [])]
+        prismas = [p for i in cena.selecao for p in cena.prismas_de(i)]
         caixa = cena.caixa(prismas)
         if caixa is None:
             return
@@ -543,7 +545,7 @@ class BarraSelecao(_DaJanela, QFrame):
         """Só as camadas (tipos de elemento) da seleção ficam à mostra."""
         vista = self.janela.vista
         cena = vista.cena
-        tipos = {p.tipo for i in cena.selecao for p in cena.por_elemento.get(i, [])}
+        tipos = {p.tipo for i in cena.selecao for p in cena.prismas_de(i)}
         if not tipos:
             return
         outros = frozenset(i for i, ps in cena.por_elemento.items() if ps and ps[0].tipo not in tipos)

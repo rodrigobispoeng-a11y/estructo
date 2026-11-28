@@ -233,3 +233,60 @@ def test_caixa_concluida_com_arestas_finas_e_corte_verde_agua(janela):
     vista.caixa_corte.setChecked(False)
     r.atualizar()
     assert r._arestas_caixa is None
+
+
+def _laje_repetida(janela):
+    cena = janela.vista.cena
+    return next(i for i, ps in cena.por_elemento.items() if ps[0].tipo == "Laje" and len(cena.pecas_de(i)) > 1)
+
+
+def test_peca_seleciona_cor_e_transparencia_so_numa_repeticao(janela):
+    # decisão do Eng. Rodrigo (28/11/2026): o clique pega só a ocorrência do pavimento, como um objeto do IFC no Trimble
+    from estructo.cena3d import elemento_da_chave, peca_de
+    vista = janela.vista
+    cena = vista.cena
+    laje = _laje_repetida(janela)
+    pecas = cena.pecas_de(laje)
+    uma = pecas[1]
+    assert elemento_da_chave(uma) == laje and cena.chave_escolhida(uma) == uma
+    assert len(cena.prismas_de(uma)) == 1
+    vista.selecionar([uma])
+    assert cena.selecao == {uma}
+    janela.barra_selecao.menu_cor.aplicar_cor((1.0, 0.0, 0.0))
+    janela.barra_selecao.menu_cor.aplicar_transparencia(50)
+    r = vista.renderer
+    r.atualizar()
+    pintadas = [p for p in cena.por_elemento[laje] if r._transparente(p)]
+    assert [peca_de(p) for p in pintadas] == [uma]
+    assert r._alfa(pintadas[0]) == pytest.approx(0.5)
+    # elemento que não se repete: o clique devolve o próprio elemento
+    unica = next(i for i, ps in cena.por_elemento.items() if len(cena.pecas_de(i)) == 1)
+    assert cena.chave_escolhida(cena.pecas_de(unica)[0]) == unica
+
+
+def test_peca_isolada_esconde_as_outras_repeticoes(janela):
+    vista = janela.vista
+    cena = vista.cena
+    laje = _laje_repetida(janela)
+    pecas = cena.pecas_de(laje)
+    vista.selecionar([pecas[0]])
+    vista.isolar_selecao()
+    escondidos = cena.escondidos()
+    assert set(pecas[1:]) <= escondidos and pecas[0] not in escondidos and laje not in escondidos
+    assert {p.elemento_id for p in cena.mostrados()} == {laje} and len(cena.mostrados()) == 1
+    vista.mostrar_tudo()
+    vista.selecionar([pecas[2]])
+    vista.ocultar_selecao()
+    assert len([p for p in cena.mostrados() if p.elemento_id == laje]) == len(pecas) - 1
+
+
+def test_clique_duplo_na_peca_pega_o_elemento_todo(janela, monkeypatch):
+    vista = janela.vista
+    laje = _laje_repetida(janela)
+    uma = vista.cena.pecas_de(laje)[2]
+    monkeypatch.setattr(vista, "escolher_no_pixel", lambda x, y: uma)
+    recebidos = []
+    vista.elementoClicado.connect(lambda ident, aditivo: recebidos.append(ident))
+    vista.clicar(100, 100)
+    vista.clicar(100, 100)
+    assert recebidos == [uma, laje]

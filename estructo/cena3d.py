@@ -73,6 +73,35 @@ class RegiaoCorte:
 Corte = PlanoCorte | CaixaCorte | RegiaoCorte
 
 
+# Peça (decisão do Eng. Rodrigo, 28/11/2026, «uma repetição, como o Trimble»): o clique na vista 3D escolhe só a
+# ocorrência do elemento naquele pavimento (a laje de um dos 6 Tipos, um lance do pilar), como um objeto do IFC. A
+# chave da peça é «<elemento>@<planta>#<ocorrência>»; a do elemento continua valendo para todas as peças dele. Seleção,
+# ocultar, isolar, cor e transparência aceitam as duas.
+SEPARADOR_PECA = "@"
+
+
+def peca_de(p) -> str:
+    return f"{p.elemento_id}{SEPARADOR_PECA}{p.pavimento_id}#{p.ocorrencia}"
+
+
+def elemento_da_chave(chave: str) -> str:
+    """O elemento de uma chave (peça ou elemento)."""
+    return chave.rsplit(SEPARADOR_PECA, 1)[0] if SEPARADOR_PECA in chave else chave
+
+
+def na_chave(p, conjunto) -> bool:
+    """O prisma pertence a algum item do conjunto (pelo elemento ou pela peça)."""
+    return bool(conjunto) and (p.elemento_id in conjunto or peca_de(p) in conjunto)
+
+
+def valor_da_chave(p, dicionario, padrao=None):
+    """Valor da peça; sem ele, o do elemento (cor, opacidade)."""
+    if not dicionario:
+        return padrao
+    v = dicionario.get(peca_de(p))
+    return v if v is not None else dicionario.get(p.elemento_id, padrao)
+
+
 def planos_do_corte(corte: Corte | None) -> tuple[PlanoCorte, ...]:
     if corte is None:
         return ()
@@ -284,7 +313,7 @@ class Cena3D:
         # os vizinhos recortados pelo elemento mudado (antes ou depois) também são refeitos; o resto fica
         self._atualizar_exibidos(vizinhos(self.prismas(), antigos + novos_prismas))
         self._limpar_selecao_inexistente()
-        isolamento_saiu = self.isolados is not None and not self.isolados & self.por_elemento.keys()
+        isolamento_saiu = self.isolados is not None and not any(self.existe(i) for i in self.isolados)
         if isolamento_saiu:
             self.isolados = None                 # o último isolado foi apagado: a vista não fica vazia
         if (isolamento_saiu or self.ocultos or self.isolados is not None or self.transparentes
@@ -322,6 +351,34 @@ class Cena3D:
     def prismas(self) -> list[Prisma]:
         return [p for lista in self.por_elemento.values() for p in lista]
 
+    # --- peças (28/11/2026) ----------------------------------------------------------------
+    def prismas_de(self, chave: str) -> list[Prisma]:
+        """Prismas do elemento ou só os da peça."""
+        if chave in self.por_elemento:
+            return self.por_elemento[chave]
+        elemento = elemento_da_chave(chave)
+        if elemento == chave:
+            return []
+        return [p for p in self.por_elemento.get(elemento, ()) if peca_de(p) == chave]
+
+    def existe(self, chave: str) -> bool:
+        return bool(self.prismas_de(chave))
+
+    def pecas_de(self, elemento_id: str) -> list[str]:
+        """Peças do elemento, na ordem dos prismas."""
+        return list(dict.fromkeys(peca_de(p) for p in self.por_elemento.get(elemento_id, ())))
+
+    def chave_escolhida(self, peca: str | None) -> str | None:
+        """O que o clique escolhe: a peça, se o elemento tem mais de uma; senão o próprio elemento (a maioria)."""
+        if not peca:
+            return peca
+        elemento = elemento_da_chave(peca)
+        return peca if len(self.pecas_de(elemento)) > 1 else elemento
+
+    def _escondido(self, chave: str, escondidos: frozenset[str]) -> bool:
+        return chave in escondidos or elemento_da_chave(chave) in escondidos or (
+            chave in self.por_elemento and all(peca_de(p) in escondidos for p in self.por_elemento[chave]))
+
     # --- modos (pavimento isolado, vizinhos esmaecidos, edifício) -------------------------------
     def estados_pavimentos(self) -> dict[str, str]:
         if self.edificio is None:
@@ -352,18 +409,28 @@ class Cena3D:
         estados = self.estados_pavimentos()
         escondidos = self.escondidos()
         return [p for p in self.prismas() if estados.get(p.pavimento_id, NORMAL) != OCULTO
-                and p.elemento_id not in escondidos]
+                and not na_chave(p, escondidos)]
 
     # --- ocultar, isolar, transparência (I.4) --------------------------------------------------
     def escondidos(self) -> frozenset[str]:
         """Elementos fora do desenho: os ocultos e, com isolamento, todos os que não estão isolados."""
         fora = set(self.ocultos)
         if self.isolados is not None:
-            fora |= set(self.por_elemento) - self.isolados
-        return frozenset(i for i in fora if i in self.por_elemento)
+            pecas_isoladas: dict[str, set[str]] = {}
+            for i in self.isolados:
+                if i not in self.por_elemento:
+                    pecas_isoladas.setdefault(elemento_da_chave(i), set()).add(i)
+            for e in self.por_elemento:
+                if e in self.isolados:
+                    continue
+                if e in pecas_isoladas:              # isolada só uma peça: as outras do elemento saem
+                    fora |= set(self.pecas_de(e)) - pecas_isoladas[e]
+                else:
+                    fora.add(e)
+        return frozenset(i for i in fora if self.existe(i))
 
     def _avisar_visibilidade(self) -> None:
-        transparentes = frozenset(i for i in self.transparentes if i in self.por_elemento)
+        transparentes = frozenset(i for i in self.transparentes if self.existe(i))
         opacidades = {i: self.opacidade(i) for i in transparentes}
         escondidos_render = self.escondidos()
         if self.solido == SOLIDO_DESLIGADO:              # K.5: a vista analítica desliga o sólido físico
@@ -373,8 +440,9 @@ class Cena3D:
             opacidades = {i: self.opacidade_solido for i in transparentes}
         self.renderer.definir_visibilidade(escondidos_render, transparentes, opacidades)
         escondidos = self.escondidos()
-        if self.selecao & escondidos:                    # o que sai do desenho sai da seleção
-            self.selecionar(self.selecao - escondidos)
+        saem = {i for i in self.selecao if self._escondido(i, escondidos)}
+        if saem:                                         # o que sai do desenho sai da seleção
+            self.selecionar(self.selecao - saem)
 
     def ocultar(self, ids: Iterable[str]) -> frozenset[str]:
         self.ocultos = self.ocultos | frozenset(ids)
@@ -389,7 +457,7 @@ class Cena3D:
 
     def isolar(self, ids: Iterable[str]) -> frozenset[str]:
         """Mostra só estes elementos (os ocultos continuam ocultos); lista vazia não isola nada."""
-        ids = frozenset(i for i in ids if i in self.por_elemento)
+        ids = frozenset(i for i in ids if self.existe(i))
         self.isolados = ids or None
         self._avisar_visibilidade()
         return self.escondidos()
@@ -458,12 +526,12 @@ class Cena3D:
         """Seleciona elementos (IDs do modelo); IDs sem sólido na cena ou escondidos (ocultos, fora do isolamento)
         são ignorados (D-27)."""
         escondidos = self.escondidos()
-        self.selecao = frozenset(i for i in ids if i in self.por_elemento and i not in escondidos)
+        self.selecao = frozenset(i for i in ids if self.existe(i) and not self._escondido(i, escondidos))
         self.renderer.definir_selecao(self.selecao)
         return self.selecao
 
     def _limpar_selecao_inexistente(self) -> None:
-        restante = frozenset(i for i in self.selecao if i in self.por_elemento)
+        restante = frozenset(i for i in self.selecao if self.existe(i))
         if restante != self.selecao:
             self.selecionar(restante)
 
@@ -506,7 +574,7 @@ class Cena3D:
         """Alvo no centro da caixa (do modelo ou dos elementos dados); a câmera recua na direção atual
         até 1,5 diagonal (3 × o raio da esfera envolvente), que cabe na vista com campo de visão ≥ 39°;
         na ortogonal, a escala passa a 1,1 diagonal."""
-        prismas = self.mostrados() if ids is None else [p for i in ids for p in self.por_elemento.get(i, [])]
+        prismas = self.mostrados() if ids is None else [p for i in ids for p in self.prismas_de(i)]
         caixa = self.caixa(prismas)
         if caixa is None:
             return self.camera

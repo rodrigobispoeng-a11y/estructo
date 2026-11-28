@@ -14,7 +14,7 @@ import numpy as np
 import vtkmodules.vtkRenderingOpenGL2  # noqa: F401  (fábrica do OpenGL: antes de criar qualquer janela)
 
 from estructo.cena3d import (ESMAECIDO, NORMAL, OCULTO, OPACIDADE_TRANSPARENTE, CaixaCorte, Camera, Corte,
-                             planos_do_corte)
+                             elemento_da_chave, na_chave, peca_de, planos_do_corte, valor_da_chave)
 from estructo.estilo3d import CORES_EXTRA, CORES_TIPO, EstiloVisualizacao
 from estructo.geometria.secao_corte import base_do_plano, secoes_da_malha
 from estructo_ui.vista3d import hachura
@@ -97,6 +97,7 @@ class Lote:
     linhas: object = None                    # vtkActor
     sujo: bool = True
     elementos: list[str] = field(default_factory=list)   # elemento_id por índice de prisma (para a seleção, I.4)
+    pecas: list[str] = field(default_factory=list)       # peça por índice de prisma (escolha por peça, 28/11/2026)
     celulas: object = None                   # índice do prisma por triângulo (numpy), para a escolha por ID
     cor_aresta: tuple | None = None          # a das arestas montadas (estilo do Trimble: da cor do lote)
     plano: object = None                     # o plano do corte, no lote da seção cortada
@@ -317,12 +318,12 @@ class RendererVTK:
         lote.prismas[prisma.id] = prisma
         lote.sujo = True
         self.local[prisma.id] = chave
-        self._marcar_especiais(prisma.elemento_id, getattr(prisma, "opacidade", 1.0) < 1.0)
+        self._marcar_especiais(prisma, getattr(prisma, "opacidade", 1.0) < 1.0)
 
-    def _marcar_especiais(self, elemento_id: str, translucido: bool = False) -> None:
-        if elemento_id in self.selecao:
+    def _marcar_especiais(self, p, translucido: bool = False) -> None:
+        if na_chave(p, self.selecao):
             self._selecao_suja = True
-        if elemento_id in self.transparentes or translucido:
+        if na_chave(p, self.transparentes) or translucido:
             self._transparente_sujo = True
 
     def remover(self, prisma_id: str) -> None:
@@ -332,7 +333,7 @@ class RendererVTK:
         lote = self.lotes[chave]
         p = lote.prismas.pop(prisma_id)
         lote.sujo = True
-        self._marcar_especiais(p.elemento_id, getattr(p, "opacidade", 1.0) < 1.0)
+        self._marcar_especiais(p, getattr(p, "opacidade", 1.0) < 1.0)
 
     def definir_previa(self, prismas) -> None:
         """Prévia fantasma do lançamento (J.2g): translúcida, sem escolha pelo clique; lista vazia tira a prévia."""
@@ -375,11 +376,11 @@ class RendererVTK:
         ident = self.preselecao
         prismas = [] if ident is None else [
             p for todos in self.lotes.values() for p in todos.prismas.values()
-            if p.elemento_id == ident and ident not in self.escondidos
+            if (p.elemento_id == ident or peca_de(p) == ident) and not na_chave(p, self.escondidos)
             and self.estados.get(p.pavimento_id, NORMAL) != OCULTO]
         brilho = []
         for p in prismas:
-            base = self.cores.get(p.elemento_id, getattr(p, "cor", None)) or COR_PRESELECAO
+            base = valor_da_chave(p, self.cores, getattr(p, "cor", None)) or COR_PRESELECAO
             cor = tuple(c + (1.0 - c) * CLAREAR_PRESELECAO for c in base)
             try:
                 brilho.append(substituir(p, cor=cor, opacidade=1.0))
@@ -432,9 +433,9 @@ class RendererVTK:
         antes, self.cores = self.cores, dict(cores)
         mudaram = {i for i in set(antes) | set(self.cores) if antes.get(i) != self.cores.get(i)}
         for lote in self.lotes.values():
-            if any(p.elemento_id in mudaram for p in lote.prismas.values()):
+            if any(na_chave(p, mudaram) for p in lote.prismas.values()):
                 lote.sujo = True
-        if self.transparentes & mudaram:
+        if {elemento_da_chave(i) for i in self.transparentes} & {elemento_da_chave(i) for i in mudaram}:
             self._transparente_sujo = True
 
     def definir_visibilidade(self, escondidos: frozenset[str], transparentes: frozenset[str],
@@ -452,10 +453,10 @@ class RendererVTK:
             return
         self._corte_sujo = True
         for lote in self.lotes.values():
-            if any(p.elemento_id in mudaram for p in lote.prismas.values()):
+            if any(na_chave(p, mudaram) for p in lote.prismas.values()):
                 lote.sujo = True
         self._transparente_sujo = True
-        if self.selecao & mudaram:
+        if {elemento_da_chave(i) for i in self.selecao} & {elemento_da_chave(i) for i in mudaram}:
             self._selecao_suja = True
 
     def definir_camera(self, camera: Camera) -> None:
@@ -529,10 +530,11 @@ class RendererVTK:
         x, y, _ = self.ren.GetDisplayPoint()
         return x, y
 
-    def escolher(self, x: int, y: int, raio: int = RAIO_ESCOLHA) -> str | None:
+    def escolher(self, x: int, y: int, raio: int = RAIO_ESCOLHA, peca: bool = False) -> str | None:
         """Elemento sob o pixel (x, y) da janela (origem embaixo à esquerda, como no VTK), pelo buffer de IDs
         (`vtkHardwareSelector`): o desenho com uma cor por triângulo respeita o corte, o modo e o ocultar. Sem acerto
-        no pixel, procura o mais perto num raio de `raio` px (barra fina entre muitas). Esmaecido não conta (D-27)."""
+        no pixel, procura o mais perto num raio de `raio` px (barra fina entre muitas). Esmaecido não conta (D-27).
+        Com `peca`, devolve a peça (a ocorrência daquele pavimento, `cena3d.peca_de`) em vez do elemento."""
         from vtkmodules.vtkCommonDataModel import vtkDataObject
         from vtkmodules.vtkRenderingCore import vtkHardwareSelector
         if self.janela is None:
@@ -575,7 +577,7 @@ class RendererVTK:
                              if (px - x) ** 2 + (py - y) ** 2 <= raio * raio),
                             key=lambda q: ((q[0] - x) ** 2 + (q[1] - y) ** 2, q))
             for px, py in pixels:
-                achado = self._elemento_no_pixel(sel.GenerateSelection(px, py, px, py), por_ator)
+                achado = self._elemento_no_pixel(sel.GenerateSelection(px, py, px, py), por_ator, peca)
                 if achado is not None:
                     return achado
             return None
@@ -587,7 +589,7 @@ class RendererVTK:
                 if a is not None]
 
     @staticmethod
-    def _elemento_no_pixel(selecao, por_ator) -> str | None:
+    def _elemento_no_pixel(selecao, por_ator, peca: bool = False) -> str | None:
         if selecao is None:
             return None
         for i in range(selecao.GetNumberOfNodes()):
@@ -598,7 +600,8 @@ class RendererVTK:
                 continue
             celula = int(lista.GetValue(0))
             if 0 <= celula < len(lote.celulas):
-                return lote.elementos[int(lote.celulas[celula])]
+                k = int(lote.celulas[celula])
+                return lote.pecas[k] if peca and k < len(lote.pecas) else lote.elementos[k]
         return None
 
     def atualizar(self) -> int:
@@ -677,18 +680,19 @@ class RendererVTK:
         """Prismas do lote que entram no desenho normal (sem os escondidos e os transparentes)."""
         normal = self.estados.get(lote.chave[0], NORMAL) == NORMAL    # esmaecido já é translúcido: fica no lote
         fora = TIPOS_FORA_DO_TRIMBLE if self.aparencia_trimble else ()
-        return [p for p in lote.prismas.values() if p.elemento_id not in self.escondidos
+        return [p for p in lote.prismas.values() if not na_chave(p, self.escondidos)
                 and not (normal and self._transparente(p)) and p.tipo not in fora]
 
     def _transparente(self, p) -> bool:
         """Transparente pelo usuário (I.4) ou pelo próprio material (objeto de volumetria com opacidade < 1, N.2)."""
-        return p.elemento_id in self.transparentes or getattr(p, "opacidade", 1.0) < 1.0
+        return na_chave(p, self.transparentes) or getattr(p, "opacidade", 1.0) < 1.0
 
     def _alfa(self, p) -> float:
-        if p.elemento_id in self.opacidades:
-            return self.opacidades[p.elemento_id]
+        propria = valor_da_chave(p, self.opacidades)
+        if propria is not None:
+            return propria
         proprio = getattr(p, "opacidade", 1.0)
-        return proprio if proprio < 1.0 and p.elemento_id not in self.transparentes else OPACIDADE_TRANSPARENTE
+        return proprio if proprio < 1.0 and not na_chave(p, self.transparentes) else OPACIDADE_TRANSPARENTE
 
     def _cor_do_tipo(self, tipo: str):
         """Cor do lote: a do estilo; no estilo do Trimble, as cores-padrão de pilar, viga e laje viram um concreto só
@@ -708,6 +712,7 @@ class RendererVTK:
         self._tirar(lote)
         prismas = self._desenhados(lote) if prismas is None else prismas
         lote.elementos = [p.elemento_id for p in prismas]
+        lote.pecas = [peca_de(p) for p in prismas]
         lote.sujo = False
         if not prismas:
             lote.celulas = None
@@ -723,13 +728,13 @@ class RendererVTK:
         ms.ScalarVisibilityOff()
         ms.SetRelativeCoincidentTopologyPolygonOffsetParameters(*DESLOCAMENTO_FACES)
         transparente = lote is self.lote_transparente or lote is self.lote_contexto
-        if lote is not self.lote_selecao and (transparente or any(p.elemento_id in self.cores
+        if lote is not self.lote_selecao and (transparente or any(na_chave(p, self.cores)
                                                                   or hasattr(p, "cor") for p in prismas)):
             # cor por triângulo (VIS-05): a do elemento, ou a do lote (no transparente, a do tipo de cada um); no
             # transparente vai também a opacidade de cada elemento, no canal alfa (VIS-07)
             # objeto de volumetria (N.2): a cor do material de aparência quando o usuário não pintou o elemento
             tabela = np.array([self.cor_transparente if transparente and self.cor_transparente is not None
-                               else self.cores.get(p.elemento_id, getattr(p, "cor", None)
+                               else valor_da_chave(p, self.cores, getattr(p, "cor", None)
                                                    or (self.estilo.cor(p.tipo) if transparente else cor))
                                for p in prismas], dtype=np.float64)
             if transparente:
@@ -801,7 +806,7 @@ class RendererVTK:
         profundidade do mapper; elemento de pavimento oculto pelo modo não aparece."""
         sel = self.lote_selecao
         sel.prismas = {p.id: p for lote in self.lotes.values() for p in lote.prismas.values()
-                       if p.elemento_id in self.selecao and p.elemento_id not in self.escondidos
+                       if na_chave(p, self.selecao) and not na_chave(p, self.escondidos)
                        and self.estados.get(p.pavimento_id, NORMAL) != OCULTO}
         cor = self.cor_selecao or (COR_SELECAO_FACE if self.selecao_contorno else COR_SELECAO)
         largura = LARGURA_ARESTA if self.selecao_contorno else LARGURA_ARESTA_SELECAO
@@ -828,7 +833,7 @@ class RendererVTK:
         prismas = list(sel.prismas.values())
         if poly is None or not prismas or sel.celulas is None:
             return
-        base = np.array([self.cores.get(p.elemento_id, getattr(p, "cor", None) or self._cor_do_tipo(p.tipo))
+        base = np.array([valor_da_chave(p, self.cores, getattr(p, "cor", None) or self._cor_do_tipo(p.tipo))
                          for p in prismas], dtype=np.float64)
         tabela = np.clip(base * np.array(TINTA_SELECAO), 0.0, 1.0)
         rgb = numpy_to_vtk(np.ascontiguousarray(np.round(tabela[sel.celulas] * 255).astype(np.uint8)), deep=True)
@@ -887,7 +892,7 @@ class RendererVTK:
     def _montar_transparente(self) -> None:
         """Elementos transparentes dos pavimentos normais, num lote só (no esmaecido ficam no lote do pavimento)."""
         todos = [p for lote in self.lotes.values() for p in lote.prismas.values()
-                 if self._transparente(p) and p.elemento_id not in self.escondidos
+                 if self._transparente(p) and not na_chave(p, self.escondidos)
                  and self.estados.get(p.pavimento_id, NORMAL) == NORMAL]
         # os tipos sem escolha (o concreto translúcido do 3D da armadura, 27/11/2026) vão num lote à parte, fora do
         # clique: a barra dentro do concreto é escolhida através dele
@@ -1048,6 +1053,7 @@ class RendererVTK:
                     base_linhas += n
             lote = Lote(("", f"corte{k}"), sujo=False)
             lote.elementos = [p.elemento_id for p in cortados]
+            lote.pecas = [peca_de(p) for p in cortados]
             lote.celulas = np.asarray(celulas, dtype=np.int64)
             poly = _poly(np.concatenate(pts), np.concatenate(tris), "polys")
             tc = numpy_to_vtk(np.ascontiguousarray(np.concatenate(uvs) / escala), deep=True)

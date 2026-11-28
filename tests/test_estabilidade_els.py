@@ -58,6 +58,9 @@ def test_verificar_bordas():
     assert not v.ok_topo and not v.ok                                  # 0,0045 > 6/1700
     assert es.verificar_deslocamentos([3.0], [-0.001]).pisos[0].relativo == pytest.approx(-0.001)
     assert es.verificar_deslocamentos([3.0], [-0.004]).pisos[0].ok is False      # o módulo é o que conta
+    # último nível pequeno (caixa d'água) que desloca menos que o de baixo: vale o maior (D-371)
+    v = es.verificar_deslocamentos([3.0, 6.0, 8.0], [0.002, 0.005, 0.004])
+    assert v.topo == pytest.approx(0.005) and v.limite_topo == pytest.approx(8.0 / 1700) and not v.ok_topo   # 0,005 > 0,0047
     with pytest.raises(ValueError):
         es.verificar_deslocamentos([3.0, 6.0], [0.0])
     with pytest.raises(ValueError):

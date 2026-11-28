@@ -278,7 +278,7 @@ class VerificacaoDeslocamentos:
 
 def verificar_deslocamentos(cotas, deslocamentos, z0: float = 0.0, relativos=None) -> VerificacaoDeslocamentos:
     """Limites de 13.3 (Tabela 13.3) por piso: |relativo| ≤ hi/850 e, no topo, |d| ≤ H/1700 com H = cota do último piso
-    − z0 (IBRACON vol. 2, 12.7.7). `relativos`: os deslocamentos entre pisos já tirados do pórtico por prumada; sem
+    − z0 (IBRACON vol. 2, 12.7.7); d do topo = o maior em módulo entre os pisos (D-371). `relativos`: os deslocamentos entre pisos já tirados do pórtico por prumada; sem
     eles, a diferença entre os deslocamentos dos pisos (o da base, z0, é nulo)."""
     cotas, ds = [float(z) for z in cotas], [float(d) for d in deslocamentos]
     if len(cotas) != len(ds) or not cotas or (relativos is not None and len(relativos) != len(cotas)):
@@ -294,7 +294,10 @@ def verificar_deslocamentos(cotas, deslocamentos, z0: float = 0.0, relativos=Non
         abaixo, d_abaixo = z, d
     htot = cotas[-1] - z0
     lim_topo = htot / DIVISOR_TOPO
-    return VerificacaoDeslocamentos(tuple(pisos), htot, ds[-1], lim_topo, abs(ds[-1]) <= lim_topo * (1 + 1e-9))
+    # D-371 (hipótese 6, conservadora): o «topo» é o maior deslocamento entre os pisos; num último nível pequeno
+    # (caixa d'água, casa de máquinas) o piso de baixo pode deslocar mais que ele
+    topo = max(ds, key=abs)
+    return VerificacaoDeslocamentos(tuple(pisos), htot, topo, lim_topo, abs(topo) <= lim_topo * (1 + 1e-9))
 
 
 @dataclass(frozen=True)
@@ -625,8 +628,8 @@ def explicar_deslocamentos(d: DeslocamentosEls) -> NoExplicacao:
                    f"{_g(d.fator_modulo)}·Ecs (critério «els_fator_modulo», hipótese D-371)"),
                _no(f"Topo: d = {_cm(v.topo)} cm ({razao}); limite H/1700 = {_g(v.htot)}/1700 = {_cm(v.limite_topo)} cm "
                    f"→ {'ok' if v.ok_topo else 'EXCEDE'}",
-                   "d: o maior deslocamento na direção do vento entre os nós do nível, com a translação da base "
-                   "(D-371)"),
+                   "d: o maior deslocamento entre os pisos (na direção do vento, entre os nós de cada nível), com a "
+                   "translação da base (D-371)"),
                _no("Entre pavimentos (hi/850; relativo na mesma prumada):", *pisos),
                *d.avisos)
 

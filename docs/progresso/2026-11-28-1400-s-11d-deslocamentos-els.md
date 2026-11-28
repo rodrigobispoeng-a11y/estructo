@@ -22,5 +22,6 @@
 ### Pendências
 
 - D-371 aberta: conferir no TQS o módulo e a base do deslocamento de serviço.
-- Capturas em `docs/capturas/S11d-deslocamentos.png`; aguarda o ok visual do Eng. Rodrigo.
+- Captura em `docs/capturas/S11d-deslocamentos.png` (Residencial Alfa: topo 0,394 cm contra 1,369 cm, pior entre pisos 0,082 contra 0,339 cm); aguarda o ok visual do Eng. Rodrigo.
+- Topo = o maior deslocamento entre os pisos (D-371, hipótese 6): o último nível do Alfa desloca menos que o de baixo.
 - Próximo: S.11e (P-Δ).

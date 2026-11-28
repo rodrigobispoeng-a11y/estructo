@@ -908,9 +908,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   corte típico; típicos com «SECANTES»
 - [x] P.6h6 Cortina com as camadas da sondagem (D-600 hipótese 3; D-683: correlações do NSPT do MuroCalc, argila
   com o empuxo da cortina, furo mais próximo ou escolhido, NA da cortina senão o do furo)
-- [ ] P.6h7 Cortina integrada ao pórtico (D-600: hoje calculada isolada com aviso) e travada pelas lajes dos subsolos
+- [x] P.6h7 Cortina integrada ao pórtico (D-600: hoje calculada isolada com aviso) e travada pelas lajes dos subsolos
   - [x] P.6h7a Travada pelas lajes dos subsolos (fases do app: balanço até o fundo, depois lajes rígidas em repouso; D-684)
-  - [ ] P.6h7b Reações das lajes no pórtico e estacas integradas à análise do edifício
+  - [x] P.6h7b Reações das lajes no pórtico como carga horizontal (caso Empuxo; estacas fora do pórtico, decisão de
+    28/11/2026; repartição na planta D-685)
 - [ ] P.6h8 Cortina atirantada (linhas de tirantes do app)
 - [ ] P.6i (pedido do coordenador de 13/11/2026 16h48, vindo da frente de Blocos: a «Sapata associada» do botão
   Associar pilares está bloqueada porque a sapata não é elemento do modelo) Sapata isolada, associada e com viga

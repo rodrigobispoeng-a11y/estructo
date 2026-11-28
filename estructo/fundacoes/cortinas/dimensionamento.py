@@ -50,8 +50,8 @@ HIPOTESES = (
     "critérios da cortina do MuroCalc (D-138 e D-155 do app), os principais pela Central de critérios",
 )
 TRAVADA = ("cortina integrada travada pelas lajes dos subsolos (P.6h7, D-684): escavação em balanço até o fundo e "
-           "depois as lajes como apoios rígidos, empuxo em repouso na fase final; as reações das lajes ainda não vão ao "
-           "pórtico (próxima fatia)")
+           "depois as lajes como apoios rígidos, empuxo em repouso na fase final; as reações das lajes vão ao pórtico "
+           "como carga horizontal no caso Empuxo (P.6h7b, D-685)")
 INTEGRADA = ("cortina marcada como integrada ao pórtico calculada isolada, em balanço (a integração ao pórtico é a "
              "próxima fatia; D-600)")
 ESCAVADA = "estaca «Escavada» calculada como escavada sem fluido (γc = 3,1, NBR 6122:2022, Tabela 4; D-600)"

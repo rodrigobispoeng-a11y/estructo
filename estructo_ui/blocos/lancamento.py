@@ -81,13 +81,15 @@ class PreviaBloco(QWidget):
             return QPointF(cx + (x - xm) * esc, cy - (y - ym) * esc)
         texto = QColor(CORES.texto)
         pintor.setPen(QPen(texto, 1.6))
-        pintor.setBrush(QColor(236, 238, 241))
+        pintor.setBrush(QColor(CORES.bloco_concreto))
         pintor.drawPolygon(QPolygonF([T(x, y) for x, y in self.contorno]))
         r = self.diametro / 2 * esc
         for i, (x, y) in enumerate(self.estacas, 1):
             c = T(x, y)
             pintor.setPen(QPen(texto, 1.2, Qt.PenStyle.DashLine))
-            pintor.setBrush(QColor(210, 200, 180, 120))
+            estaca = QColor(CORES.bloco_estaca)
+            estaca.setAlpha(120)
+            pintor.setBrush(estaca)
             pintor.drawEllipse(c, r, r)
             pintor.setPen(texto)
             pintor.drawText(QRectF(c.x() - 20, c.y() - 9, 40, 18), Qt.AlignmentFlag.AlignCenter, f"E{i}")

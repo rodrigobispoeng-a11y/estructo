@@ -165,3 +165,59 @@ def test_duas_lajes_no_pilar_usa_a_menor_espessura():
     assert dm.laje_do_pilar(pav, poli) is fina
     # uma laje só: a de sempre
     assert dm.laje_do_pilar(Pavimento("T", 3.0, 3.0, "Tipo", lajes=[grossa]), poli) is grossa
+
+
+# --- P.6d4: pilar com viga (regra D43/D54/D55 do CalcPunc, aprovada pelo Eng. Rodrigo em 18/10/2026) ---------------
+# Oráculo: a tabela de `importacao_tqs/montagem.tratamento_vigas` do CalcPunc 1.0.1 aplicada à mão ao P5 (40 × 30,
+# b em x, h em y, C1/C2 = 1,33 ≥ 1,2):
+# - viga em x passando pelo pilar: chega às faces esquerda e direita (comprimento h = 30 < b = 40, face CURTA) →
+#   armar só em y (D55); as faces com viga viram borda livre uma a uma enquanto couberem no seletor 3 × 3 (D43):
+#   entra a esquerda (primeira em LADOS), a direita não cabe (oposta) e fica com aviso;
+# - viga em y passando pelo pilar: chega às faces inferior e superior (b = 40 > h = 30, face LONGA) → vigas
+#   desconsideradas, armadura normal, posição só pelas bordas da laje (interno);
+# - vigas nas duas direções: sem armadura de punção (D54), verificação só informativa, não reprova.
+# Fk = reação total do pilar na grelha (viga + laje), como no CalcPunc (D47, conservador).
+
+def _com_vigas(*vigas, carga=8.0):
+    proj, ed, tipo = caso(carga=carga)
+    for nome, pts in vigas:
+        tipo.vigas.append(el.Viga(nome, b=0.20, h=0.50, pontos=pts))
+    p5 = next(p for p in ed.pilares if p.nome == "P5")
+    p5.puncao_obrigatoria = True
+    res, avisos = dm.processar_pavimento(proj, ed, tipo.id)
+    return next(r for r in res if r.nome == "P5"), avisos
+
+
+VIGA_X = ("V1", [(3.0, 6.0), (9.0, 6.0)])
+VIGA_Y = ("V2", [(6.0, 3.0), (6.0, 9.0)])
+
+
+def test_faces_com_viga_pela_direcao_do_eixo():
+    poli = [(5.8, 5.85), (6.2, 5.85), (6.2, 6.15), (5.8, 6.15)]
+    pav = Pavimento("T", 3.0, 3.0, "Tipo")
+    pav.vigas.append(el.Viga("V1", b=0.20, h=0.50, pontos=[(6.0, 6.0), (9.0, 6.0)]))     # nasce no pilar, vai à direita
+    assert dm.faces_com_viga(pav, poli, (6.0, 6.0)) == frozenset({"direita"})
+    pav.vigas.append(el.Viga("V2", b=0.20, h=0.50, pontos=[(6.0, 3.0), (6.0, 6.0)]))     # chega por baixo
+    assert dm.faces_com_viga(pav, poli, (6.0, 6.0)) == frozenset({"direita", "inferior"})
+
+
+def test_viga_em_x_na_face_curta_arma_so_em_y():
+    p5, _ = _com_vigas(VIGA_X)
+    e = p5.entrada
+    assert e.direcao_armadura == "y" and e.faces_viga == frozenset({"esquerda", "direita"})
+    assert p5.posicao == "borda_esquerda" and not e.sem_puncao
+    assert any("direita" in a and "não cabe" in a for a in p5.avisos)
+    # D55 no motor: o trecho reto de C′ em frente à face com viga que não virou borda livre (a direita) sai
+    assert any("face com viga (direita) saiu do contorno" in n for n in p5.resultado.notas)
+
+
+def test_viga_em_y_na_face_longa_e_desconsiderada():
+    p5, _ = _com_vigas(VIGA_Y)
+    e = p5.entrada
+    assert e.direcao_armadura == "xy" and e.faces_viga == frozenset() and p5.posicao == "interno"
+    assert any("face longa" in a for a in p5.avisos)
+
+
+def test_vigas_nas_duas_direcoes_sem_armadura_de_puncao():
+    p5, _ = _com_vigas(VIGA_X, VIGA_Y)
+    assert p5.entrada.sem_puncao and p5.resultado.nao_armado and p5.ok

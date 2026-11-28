@@ -87,6 +87,8 @@ class PuncaoPilar:
         r = self.resultado
         if r is None:
             return False
+        if r.nao_armado:                 # D54 do CalcPunc: vigas nas duas direções, verificação só informativa
+            return True
         colapso_ok = r.colapso is None or not r.colapso.verificado or r.colapso.ok
         return (not self.erros and r.c.ok and (not r.precisa_armadura or (r.armadura is not None and r.armadura.ok))
                 and colapso_ok)
@@ -186,10 +188,93 @@ def posicao(pavimento, caixa_m, d_m: float) -> str:
     livres = {nome for nome, p in ((pm.ESQUERDA, (x0 - a, ym)), (pm.DIREITA, (x1 + a, ym)),
                                     (pm.INFERIOR, (xm, y0 - a)), (pm.SUPERIOR, (xm, y1 + a)))
               if not _em_laje_macica(pavimento, p)}
+    nome = _posicao_das_faces(livres)
+    if nome is not None:
+        return nome
+    raise ErroPuncao("faces livres opostas (laje estreita) não têm posição no CalcPunc: " + ", ".join(sorted(livres)))
+
+
+def _posicao_das_faces(livres) -> str | None:
     for nome, faces in pm.POSICOES.items():
         if faces == frozenset(livres):
             return nome
-    raise ErroPuncao("faces livres opostas (laje estreita) não têm posição no CalcPunc: " + ", ".join(sorted(livres)))
+    return None
+
+
+def faces_com_viga(pavimento, poli, centro) -> frozenset[str]:
+    """Faces do pilar a que as vigas chegam: cada trecho do eixo que toca o pilar entra pela face da direção dominante
+    do trecho (|Δx| ≥ |Δy| → faces esquerda/direita), do lado de cada extremidade fora do pilar (CalcPunc D43)."""
+    faces = set()
+    for v in vigas_no_pilar(pavimento, poli):
+        pts = list(v.pontos)
+        for a, b in zip(pts, pts[1:]):
+            if not _toca(a, b, poli):
+                continue
+            em_x = abs(b[0] - a[0]) >= abs(b[1] - a[1])
+            for q in (a, b):
+                if pg.ponto_no_poligono(q, poli) != pg.FORA:
+                    continue
+                if em_x:
+                    faces.add(pm.DIREITA if q[0] > centro[0] else pm.ESQUERDA)
+                else:
+                    faces.add(pm.SUPERIOR if q[1] > centro[1] else pm.INFERIOR)
+    return frozenset(faces)
+
+
+QUASE_QUADRADO = 1.2          # CalcPunc montagem.QUASE_QUADRADO: C1/C2 abaixo disso a viga numa direção é desconsiderada
+
+
+@dataclass
+class TratamentoVigas:
+    """Como as vigas entram (CalcPunc `montagem.tratamento_vigas`, D43/D54/D55 aprovadas em 18/10/2026)."""
+    direcao: str = "xy"                  # "xy", "x" ou "y" (linhas de armadura, D55)
+    sem_puncao: bool = False             # D54
+    faces_viga: frozenset[str] = frozenset()
+    vigas_na_posicao: bool = False       # D43: as faces com viga viram borda livre enquanto couberem
+    regra: str = ""
+
+
+def tratamento_vigas(faces: frozenset[str], b_cm: float, h_cm: float, retangular: bool) -> TratamentoVigas:
+    """Regra automática do CalcPunc (montagem.tratamento_vigas), sem a escolha manual:
+    - nenhuma viga: normal;
+    - vigas nas duas direções: sem armadura de punção (D54);
+    - seção não retangular: armar normalmente, faces com viga na posição;
+    - pilar quase quadrado (C1/C2 < 1,2) ou viga chegando à face longa: vigas desconsideradas;
+    - viga chegando à face curta: armar só na outra direção (D55), linhas saindo das faces paralelas à viga."""
+    v = faces & {pm.ESQUERDA, pm.DIREITA}
+    hz = faces & {pm.INFERIOR, pm.SUPERIOR}
+    if not faces:
+        return TratamentoVigas(regra="sem viga")
+    if v and hz:
+        return TratamentoVigas(sem_puncao=True, faces_viga=faces, vigas_na_posicao=True,
+                               regra="vigas nas duas direções: sem armadura de punção (CalcPunc D54)")
+    if not retangular:
+        return TratamentoVigas(faces_viga=faces, vigas_na_posicao=True,
+                               regra="viga numa direção em seção não retangular: armar normalmente")
+    face_viga, face_outra = (h_cm, b_cm) if v else (b_cm, h_cm)
+    razao = max(b_cm, h_cm) / min(b_cm, h_cm)
+    if razao < QUASE_QUADRADO:
+        return TratamentoVigas(regra=f"viga numa direção, pilar quase quadrado (C1/C2 = {razao:.2f} < 1,2): vigas "
+                                     "desconsideradas; confira a regra")
+    if face_viga > face_outra:
+        return TratamentoVigas(regra="viga chega à face longa: vigas desconsideradas (CalcPunc D55)")
+    outra = "y" if v else "x"
+    return TratamentoVigas(direcao=outra, faces_viga=faces, vigas_na_posicao=True,
+                           regra=f"viga chega à face curta: armar só em {outra} (CalcPunc D55)")
+
+
+def posicao_com_vigas(livres_laje: frozenset[str], faces_viga: frozenset[str]) -> tuple[frozenset[str], list[str]]:
+    """D43 do CalcPunc: as faces com viga entram como bordas livres uma a uma (ordem de LADOS) enquanto a posição
+    couber no seletor 3 × 3; as que não cabem ficam com o C′ passando por elas, com aviso."""
+    livres, fora = set(livres_laje), []
+    for f in pm.LADOS:
+        if f not in faces_viga or f in livres:
+            continue
+        if _posicao_das_faces(livres | {f}) is not None:
+            livres.add(f)
+        else:
+            fora.append(f)
+    return frozenset(livres), fora
 
 
 def furos_perto(laje, centro, caixa_m, d_m: float) -> list[geo.Furo]:
@@ -266,11 +351,9 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc) -> Puncao
     laje = laje_do_pilar(pav, poli)
     if laje is None:
         raise ErroPuncao(f"{pilar.nome}: sem laje maciça sobre o pilar")
-    vigas = vigas_no_pilar(pav, poli)
-    if vigas:
-        raise ErroPuncao(f"{pilar.nome}: vigas chegando ao pilar ({', '.join(v.nome for v in vigas)}); punção só em "
-                         "laje lisa nesta fatia")
     cp_pilar, centro = pilar_calcpunc(pilar, poli, lance)
+    trat = tratamento_vigas(faces_com_viga(pav, poli, centro), cp_pilar.b, cp_pilar.h,
+                            retangular=not cp_pilar.circular)
     armadura = str(_crit(projeto, edificio, "puncao_armadura", pav.id))
     tipo, estilo = ARMADURAS[armadura]
     phi = float(_crit(projeto, edificio, "puncao_bitola", pav.id))
@@ -288,6 +371,15 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc) -> Puncao
         avisos.append(f"ρ da armadura de flexão = mínima da Tabela 17.3 ({rho:.3f} %), hipótese conservadora (D-490)")
     caixa = _caixa(poli)
     pos = posicao(pav, caixa, (dx + dy) / 200.0)
+    if trat.faces_viga or trat.regra != "sem viga":
+        avisos.append(f"{pilar.nome}: {trat.regra}; Fk = reação total do pilar na grelha, viga + laje (CalcPunc D47, "
+                      "conservador)")
+    if trat.vigas_na_posicao:
+        livres, fora = posicao_com_vigas(pm.POSICOES[pos], trat.faces_viga)
+        pos = _posicao_das_faces(livres)
+        for f in fora:
+            avisos.append(f"{pilar.nome}: face {f} com viga não cabe como borda livre na posição; o C′ passa por ela "
+                          "(CalcPunc D43)")
     if cp_pilar.circular and pos != "interno":
         raise ErroPuncao(f"{pilar.nome}: pilar circular só interno no CalcPunc")
     cp_pilar.posicao = pos
@@ -297,7 +389,8 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc) -> Puncao
     crit = pm.Criterios(kn_por_tf=KN_POR_TF, gama_f=1.0, fyk=500.0, rho_das_barras=False, detalhe_estribo=estilo)
     lj = calc.Laje(h=h, dx=dx, dy=dy, fck=fck, rho_x=rho, rho_y=rho, cobrimento=c)
     entrada = calc.Entrada(cp_pilar, lj, carregamentos(esf, cp_pilar.livres), calc.ArmaduraPuncao(tipo, phi),
-                           furos_perto(laje, centro, caixa, (dx + dy) / 200.0), crit)
+                           furos_perto(laje, centro, caixa, (dx + dy) / 200.0), crit,
+                           sem_puncao=trat.sem_puncao, direcao_armadura=trat.direcao, faces_viga=trat.faces_viga)
     res = PuncaoPilar(pilar.id, pilar.nome, pav.id, laje.id, pos, centro, entrada, esf, avisos=avisos)
     res.resultado = calc.calcular(entrada)
     res.detalhamento = dt.detalhar(res.resultado)

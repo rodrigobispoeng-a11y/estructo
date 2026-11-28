@@ -33,9 +33,11 @@ from estructo.lajes import nervurada as nv
 from estructo.modelo.elementos import DesenhoPlanta
 
 N_FORMA, N_PILAR, N_FERRO, N_NOME, N_TITULO, N_ESCALA, N_ROTULO = 253, 254, 220, 221, 222, 223, 224
+N_NUMERO = 225                        # hexágono com o número do desenho dos estribos, preto (pedido de 28/11/2026)
 N_ENCHIMENTO = 248                    # blocos da treliçada (o mesmo nível da planta de montagem)
 NIVEIS = ((N_FORMA, "Vigas (forma de fundo)"), (N_PILAR, "Pilares"), (N_FERRO, "Armaduras"), (N_NOME, "Nome das lajes"),
-          (N_TITULO, "Título"), (N_ESCALA, "Escala do título"), (N_ROTULO, "Títulos de vigas e pilares"))
+          (N_TITULO, "Título"), (N_ESCALA, "Escala do título"), (N_ROTULO, "Títulos de vigas e pilares"),
+          (N_NUMERO, "Número do desenho"))
 E = 50
 TITULO_MM, ESCALA_MM, NOME_MM, DIM_MM = TITULO_DETALHE_MM, 2.0, 3.0, 2.0
 DIMENSAO_MM = DIM_MM              # dimensão de viga e pilar, igual à da laje (2 mm; pedido de 22/11/2026)
@@ -615,10 +617,10 @@ def detalhes_dos_estribos(objetos, croquis: dict, escala: int, y_topo: float, x0
             w = largura_do_texto(txt, alt) * mm
             objetos.append(_texto(N_FERRO, txt, ((cx0 + cx1) / 2 - w / 2, cy1 + af), alt))
         xm = (cx0 + cx1) / 2
-        objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, primitiva=fd.simbolo_hexagono(xm, topo_hex, mm)))
+        objetos.append(dd.ObjetoDesenho(nivel=N_NUMERO, primitiva=fd.simbolo_hexagono(xm, topo_hex, mm)))
         txt = str(num)
         w = largura_do_texto(txt, alt) * mm
-        objetos.append(_texto(N_FERRO, txt, (xm - w / 2, topo_hex - alto_h / 2 - alt * mm / 2), alt))
+        objetos.append(_texto(N_NUMERO, txt, (xm - w / 2, topo_hex - alto_h / 2 - alt * mm / 2), alt))
         objetos.append(_texto(N_FERRO, desc, (xm - w_desc / 2, cy0 - af - alt * mm), alt))
         x = xm + meia + AFASTA_DETALHE_MM * mm
 

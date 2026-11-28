@@ -145,10 +145,11 @@ def _regiao_de(p, regioes) -> int:
     return next((i for i, r in enumerate(regioes) if an.dentro(p, r)), -1)
 
 
-def niveis_por_bacia(paredes, regioes, bordas: set, folga: float) -> tuple[float, ...]:
+def niveis_por_bacia(paredes, regioes, bordas: set, folga: float, lamina: float = 0.0) -> tuple[float, ...]:
     """O nível d'água de cada região (D-832). Cada aresta da região está na face de uma parede: do outro lado, fora
     da água, a parede é contorno; outra região, a parede liga as duas na mesma bacia, salvo se for borda infinita
-    (`bordas`, nomes das paredes de cálculo), que limita as duas. Nível da bacia: menor topo dos limites − folga."""
+    (`bordas`, nomes das paredes de cálculo), que limita as duas. Nível da bacia: menor topo dos limites − folga; se o
+    menor topo é o de uma borda infinita, mais a `lamina` que verte por cima dela (critério, D-832)."""
     pai = list(range(len(regioes)))
 
     def raiz(i):
@@ -181,8 +182,13 @@ def niveis_por_bacia(paredes, regioes, bordas: set, folga: float) -> tuple[float
     por_bacia: dict[int, set] = {}
     for i in range(len(regioes)):
         por_bacia.setdefault(raiz(i), set()).update(limites[i])
-    return tuple(min(topo[n] for n in por_bacia[raiz(i)]) - folga if por_bacia[raiz(i)] else None
-                 for i in range(len(regioes)))
+    def nivel(nomes):
+        if not nomes:
+            return None
+        z = min(topo[n] for n in nomes)
+        verte = any(n in bordas and abs(topo[n] - z) < 1e-9 for n in nomes)
+        return z - folga + (lamina if verte else 0.0)
+    return tuple(nivel(por_bacia[raiz(i)]) for i in range(len(regioes)))
 
 
 def entrada_da_piscina(edificio, pavimento, piscina, *, projeto=None, malha: float | None = None,
@@ -239,7 +245,8 @@ def entrada_da_piscina(edificio, pavimento, piscina, *, projeto=None, malha: flo
     nivel = topo_min - float(piscina.folga_agua)
     niveis: tuple = ()
     if bordas:
-        brutos = niveis_por_bacia(paredes, regioes, bordas, float(piscina.folga_agua))
+        lamina = float(criterio(projeto, edificio, "piscinas_lamina_borda", piscina.id))
+        brutos = niveis_por_bacia(paredes, regioes, bordas, float(piscina.folga_agua), lamina)
         niveis = tuple(nivel if v is None else v for v in brutos)
         nivel = max(niveis)                       # o maior: wk pela altura d'água a favor da segurança (D-832)
     cargas = []

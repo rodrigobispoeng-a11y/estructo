@@ -14,13 +14,15 @@ Contas à mão:
 - pressão da água na face interna, no pé da parede esquerda (cota da superfície média do fundo, −0,125):
   γw·(1,15 + 0,125) = 10·1,275 = 12,75 kPa; na calha, no pé da PA3: 10·(0,60 + 0,125) = 7,25 kPa;
 - fundo: no tanque γw·(1,15 − 0) = 11,5 kPa; na calha γw·(0,60 − 0) = 6,0 kPa.
+As contas acima são com a lâmina sobre a borda nula (critério `piscinas_lamina_borda` = 0). Com o padrão de 3 cm, o
+tanque, cujo nível é o da borda, sobe para 1,15 + 0,03 = 1,18 m; a calha, limitada pela PA3 (0,60 < 1,15), não muda.
 """
 import sys
 
 import pytest
 
 sys.path.insert(0, "tests")
-from test_piscina_ps3_modelo import _edificio
+from test_piscina_ps3_modelo import _edificio, _projeto_com
 
 from estructo.modelo.piscinas import Parede
 from estructo.piscinas import analise as an
@@ -48,18 +50,29 @@ def test_sem_borda_marcada_uma_bacia_no_topo_mais_baixo():
     assert [ent.nivel_da_regiao(i) for i in range(2)] == [pytest.approx(0.60)] * 2
 
 
+def _sem_lamina(e, pav, pis):
+    return pm.entrada_da_piscina(e, pav, pis, projeto=_projeto_com(e, piscinas_lamina_borda=0.0), malha=0.3)
+
+
 def test_borda_infinita_separa_as_bacias():
     e, pav, pis = _com_calha(True)
-    ent = pm.entrada_da_piscina(e, pav, pis, malha=0.3)
+    ent = _sem_lamina(e, pav, pis)
     assert ent.nivel_em((-1.0, 0.0)) == pytest.approx(1.15)       # tanque
     assert ent.nivel_em((1.5, 0.0)) == pytest.approx(0.60)        # calha
     assert ent.nivel_em((5.0, 0.0)) is None                       # fora da água
     assert ent.nivel_agua == pytest.approx(1.15)                  # o maior (wk pela altura, a favor da segurança)
 
 
+def test_lamina_padrao_so_no_tanque():
+    e, pav, pis = _com_calha(True)
+    ent = pm.entrada_da_piscina(e, pav, pis, malha=0.3)              # padrão do catálogo: 3 cm
+    assert ent.nivel_em((-1.0, 0.0)) == pytest.approx(1.18)
+    assert ent.nivel_em((1.5, 0.0)) == pytest.approx(0.60)
+
+
 def test_pressoes_por_bacia_a_mao():
     e, pav, pis = _com_calha(True)
-    ent = pm.entrada_da_piscina(e, pav, pis, malha=0.3)
+    ent = _sem_lamina(e, pav, pis)
     m = an.montar_malha(ent)
     z = -0.125
     assert an.pressao_lado(ent, "AGUA", "piscina", 0, z, True, zw=ent.nivel_em((-1.0, 0.0))) == pytest.approx(12.75)

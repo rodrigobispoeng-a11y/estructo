@@ -32,6 +32,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("piscinas_retracao", "Piscinas: armadura mínima de deformação imposta (estanqueidade)", _G,
                       True, 0.0, 0.0, "adimensional", "NBR 6118:2023, 17.3.5.2.2; D-818", _B_ESC, _PISCINAS,
                       tipo="sim/não"),
+    DefinicaoCriterio("piscinas_lamina_borda", "Piscinas: lâmina d'água sobre a borda infinita (vertimento)", _G, 0.03,
+                      0.0, 0.20, "comprimento", "Hipótese conservadora, D-832", _B_ESC, _PISCINAS),
     DefinicaoCriterio("piscinas_malha", "Piscinas: tamanho da malha de cascas", _G, 0.25, 0.05, 1.0, "comprimento",
                       "ADR-0012 (malha de cascas)", _B_ESC, _PISCINAS),
 )

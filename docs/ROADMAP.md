@@ -2182,3 +2182,5 @@ Regra: só entra o que der resultado igual bit a bit à main (Guilherme-Anna e e
 
 - [x] PG.1 J da torção do polígono guardado por polígono (`geometria.secoes.j_integracao_numerica`): a mola do P1 e as
   mesas do pórtico refaziam a malha de elementos finitos a cada geração do pórtico e de cada grelha
+- [x] PG.2 Leitura dos esforços da viga sem somar a grelha inteira (`combinacoes.conferir`): `esforco_do_solver`, os
+  momentos das lajes e o visualizador da grelha chamavam `combinar` só pelas recusas e pelos avisos

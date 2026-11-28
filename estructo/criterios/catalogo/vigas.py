@@ -14,6 +14,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Vigas: mostrar as linhas dos estribos dentro da viga (gabarito)", "Vigas: detalhamento", False,
                       0.0, 0.0, "adimensional", "critério de desenho (Eng. Rodrigo, 18/11/2026)", _TODOS,
                       ("detalhamento de armaduras",), tipo="sim/não"),
+    # D-932 (28/11/2026): furo de passagem sugerido pela interferência tubo × viga = tubo + esta folga
+    DefinicaoCriterio("vigas_folga_furo_passagem", "Vigas: folga do furo de passagem sobre o diâmetro do tubo",
+                      "Vigas: detalhamento", 0.05, 0.0, 0.30, "comprimento",
+                      "critério do escritório (hipótese D-932, 28/11/2026: bainha e montagem)",
+                      ("escritório", "edifício"), ("detalhamento de armaduras",)),
     # W.6 (Eng. Rodrigo, 23/11/2026): a tabela de protensão da prancha (D-533)
     DefinicaoCriterio("protensao_ponta_protensao", "Protensão: ponta para protensão em cada ponta ativa",
                       "Vigas: protensão", 0.90, 0.0, 3.0, "comprimento",

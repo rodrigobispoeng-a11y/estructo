@@ -45,7 +45,24 @@ def test_arranque_tracionado_com_a_barra_do_pilar_passa():
         ar.necessidades(_res("pilar", 0.0))
 
 
-def test_suspensao_ainda_recusada_no_detalhe():
-    nec = ar.Necessidades(suspensoes=(ar.Suspensao("E1", -0.6, 0, 0.4, 1.15),))
-    with pytest.raises(ForaDoDominio, match="E1 tracionada"):
-        ar.armar_bloco(bloco_duas(), nec)
+def test_suspensao_pela_espera_da_estaca():
+    """D-696 (Eng. Rodrigo, 28/11/2026: «só a espera da estaca»): sem peça nova; o detalhe sai e o aviso dá a área."""
+    nec = ar.Necessidades(as_face=1.5, faixas=(ar.Faixa("x", 0.0, 2.0),),
+                          suspensoes=(ar.Suspensao("E1", -0.6, 0, 0.4, 1.15),),
+                          avisos=("estaca E1 tracionada: a armadura da estaca sobe até o topo do bloco com gancho e leva "
+                                  "a suspensão, As ≥ 1.15 cm² (D-696)",))
+    arm = ar.armar_bloco(bloco_duas(), nec)
+    assert not any("suspens" in p.familia for p in arm.pecas)
+    assert any("D-696" in a for a in arm.avisos)
+
+
+def test_ancoragem_da_espera_com_gancho():
+    """Bloco do teste acima (h = 0,8, cabeça no fundo, c = 0,05): disponível 0,75 m. φ16 CA-50, boa aderência, fck 25:
+    fbd = 2,25·1,2825 = 2,8856 MPa; ℓb = 16/4·434,78/2,8856 = 602,7 mm; com gancho α = 0,7 → 421,9 mm (≥ 0,3·ℓb, 10φ,
+    100 mm)."""
+    from estructo.fundacoes.blocos import nos as vn
+    res = bt.calcular(bloco_duas(), Carregamento("C", {"P1": Esforcos(N=400, My=300)}, com_peso_proprio=False),
+                      beta=1.0, d_linha=0.1)
+    sus = [c for c in vn.verificar(res, bloco_duas()).ancoragens if c.barra.startswith("suspensao")]
+    assert len(sus) == 1 and sus[0].lb_disp == pytest.approx(0.75)
+    assert sus[0].lb_nec == pytest.approx(0.7 * 0.6027, abs=2e-4)

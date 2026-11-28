@@ -1474,6 +1474,8 @@ Dúvidas D-200 a D-219.
       da 9.3.1 (D-668, hipóteses conservadoras)
     - [x] Q.9c2 Faixa do tirante superior = pilar + d e ponta da malha superior como gancho (α = 0,7), decisões do
       Eng. Rodrigo (D-668)
+    - [x] Q.9c3 Estaca tracionada pela espera da estaca (sem peça nova, aviso com a área, ancoragem com gancho α = 0,7,
+      D-696) e arranque tracionado aceito com as barras do pilar dimensionadas (Q.5d3)
   - [x] Q.9h Blocos de contorno não retangular (triangular do modelo B2=B3=B22, 5 estacas 3-2 e pentágono regular,
     hexágono): malha C=VAR, tirantes por lado em camadas, cinta em duas barras transpassadas, escoras entre estacas
     (D-481); aprovado pelo Eng. Rodrigo em 22/11/2026; capturas docs/capturas/q9h-*.png

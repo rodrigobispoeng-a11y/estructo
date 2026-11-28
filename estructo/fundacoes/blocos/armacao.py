@@ -362,6 +362,9 @@ def necessidades(res, arranque: Arranque | None = None, estribos: EstriboArranqu
             if chave not in lados or lado.as_cm2 > lados[chave].as_cm2:
                 lados[chave] = lado
     faixas = tuple(Faixa(d, p, a) for (d, p), a in sorted(linhas.items()))
+    for k, a in sorted(susp.items()):
+        avisos.add(f"estaca {k} tracionada: a armadura da estaca sobe até o topo do bloco com gancho e leva a "
+                   f"suspensão, As ≥ {a:.2f} cm² (D-696)")
     if sups:
         avisos.add("tirante superior armado pela malha superior com a taxa da faixa do pilar + d na largura toda "
                    "(D-668)")
@@ -371,6 +374,8 @@ def necessidades(res, arranque: Arranque | None = None, estribos: EstriboArranqu
 
 
 def _suspensoes(res, susp: dict[str, float]) -> tuple[Suspensao, ...]:
+    """D-696 (Eng. Rodrigo, 28/11/2026: «só a espera da estaca»): sem peça no bloco; a armadura da estaca sobe até o
+    topo com gancho e leva a suspensão (o aviso dá a área pedida, a ancoragem é a do `nos.verificar`)."""
     if not susp:
         return ()
     estacas = {e.id: e for e in res.bloco.estacas}
@@ -1177,10 +1182,6 @@ def armar_bloco(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros())
     paralelos a x e y pela D-433 (B10 da prancha 006); 3 ou mais estacas em bloco de contorno não retangular
     (triangular, 2-3, pentagonal, hexagonal) pela D-481 (modelo do escritório B2=B3=B22), e também o de 3 estacas fora
     de linha em contorno retangular (bloco livre, Q.9j, D-483 d); os demais pelo modelo de 14/11/2026."""
-    if nec.suspensoes:      # Q.9c3 (D-696): a peça da suspensão ainda não entrou nos arranjos
-        s = max(nec.suspensoes, key=lambda x: x.as_cm2)
-        raise ForaDoDominio(f"estaca {s.estaca} tracionada: a suspensão (As = {s.as_cm2:.2f} cm²) ainda não tem peça no "
-                            "detalhe automático (Q.9c3, D-696)")
     tres_fora_da_linha = (len(bloco.estacas) == 3 and not em_linha_x(bloco))   # Q.9j: livre retangular de 3
     maior = len(bloco.estacas) >= ESTACAS_BLOCO_MAIOR_B10 and _e_retangulo(bloco) and (
         nec.flexivel or not em_grade(bloco) or all(f.direcao in ("x", "y") for f in nec.faixas))

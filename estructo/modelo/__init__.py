@@ -15,6 +15,7 @@ from typing import Any
 from estructo.geometria.secoes import SecaoInvalida, validar_parametros
 from estructo.modelo.anotacoes import Anotacao, validar_anotacao
 from estructo.modelo.modelos_ifc import ModeloIFC, validar_modelo_ifc
+from estructo.modelo.vistas_salvas import VistaSalva, validar_vistas
 from estructo.modelo.emissao import Folha, VistaFolha, validar_folha, validar_vista
 from estructo.modelo.pranchas import CriteriosPranchas, validar_criterios_pranchas
 from estructo.modelo.registro_processamento import RegistroProcessamento, validar_registro
@@ -279,6 +280,8 @@ class Edificio:
     folhas: list[Folha] = field(default_factory=list)    # folhas e lista de emissão (D.2O.2, DOC-02/13)
     # IFC das outras disciplinas para a compatibilização (27/11/2026): caminho e estilo de cada um, mesma origem
     modelos_ifc: list[ModeloIFC] = field(default_factory=list)
+    # Vistas salvas da vista 3D (28/11/2026, como as do Trimble Connect): câmera, corte, visibilidade e marcações
+    vistas_salvas: list[VistaSalva] = field(default_factory=list)
     # P.7a (D-262): documentos de desenho do detalhamento (estructo.desenho.documento.DocumentoDesenho) gravados no
     # projeto, e as vistas deles nas folhas (emissao.VistaFolha); documentação, fora da assinatura do modelo
     documentos: list = field(default_factory=list)
@@ -967,6 +970,8 @@ def _validar(projeto: Projeto, documentos: bool = True) -> list[Problema]:
                                   f"{e.nome}: anotação {anotacao.titulo} cita uma planta que não existe mais."))
         for k, modelo in enumerate(getattr(e, "modelos_ifc", [])):
             p.extend(Problema(ERRO, f"{base}.modelos_ifc[{k}]", f"{e.nome}: {m}") for m in validar_modelo_ifc(modelo))
+        p.extend(Problema(ERRO, f"{base}.vistas_salvas", f"{e.nome}: {m}")
+                 for m in validar_vistas(getattr(e, "vistas_salvas", [])))
         for k, folha in enumerate(e.folhas):
             bf = f"{base}.folhas[{k}]"
             p.extend(Problema(ERRO, bf, f"{e.nome}: {m}") for m in validar_folha(folha))

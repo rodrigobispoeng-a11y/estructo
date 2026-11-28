@@ -17,6 +17,7 @@ import math
 from dataclasses import dataclass, field
 
 from estructo.modelo.elementos import _novo_id
+from estructo.modelo.estado_vista import estado_do_arquivo, validar_estado
 
 CATEGORIAS_ANOTACAO = ("Dúvida", "Correção", "Verificação", "Informação ao cliente", "Outra")
 STATUS_ANOTACAO = ("Pendente", "Em análise", "Resolvida", "Cancelada")
@@ -119,6 +120,8 @@ class Anotacao:
     camera: dict = field(default_factory=dict)                # câmera da vista 3D onde foi feita (vazia: sem câmera)
     comentarios: list[Comentario] = field(default_factory=list)   # comentários depois de criada (27/11/2026)
     descricao_resolvida: bool = False          # a descrição, 1º comentário do relatório, marcada como resolvida
+    # corte, visibilidade e IFC da vista 3D onde foi feita (28/11/2026, Vistas salvas; vazio: só a câmera)
+    estado: dict = field(default_factory=dict)
 
     @property
     def aberta(self) -> bool:
@@ -145,6 +148,7 @@ def validar_anotacao(a: Anotacao) -> list[str]:
     else:
         erros += [f"{a.titulo or 'Anotação'}: {e}" for m in a.marcacoes for e in validar_marcacao(m)]
     erros += [f"{a.titulo or 'Anotação'}: {e}" for e in validar_camera(a.camera)]
+    erros += [f"{a.titulo or 'Anotação'}: {e}" for e in validar_estado(a.estado)]
     if not isinstance(a.comentarios, list) or not all(
             isinstance(c, Comentario) and all(isinstance(getattr(c, k), str) for k in ("texto", "autor", "data"))
             for c in a.comentarios):
@@ -168,8 +172,9 @@ def construir_anotacao(dados: dict, construir) -> Anotacao:
     camera = dados.pop("camera", {}) or {}
     if isinstance(camera, dict):
         camera = {c: tuple(v) if isinstance(v, list) else v for c, v in camera.items()}
+    estado = dados.pop("estado", {}) or {}
     a = construir(Anotacao, dados, "")
-    a.marcacoes, a.camera, a.comentarios = marcacoes, camera, comentarios
+    a.marcacoes, a.camera, a.comentarios, a.estado = marcacoes, camera, comentarios, estado_do_arquivo(estado)
     return a
 
 

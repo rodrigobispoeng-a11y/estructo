@@ -145,6 +145,12 @@ def _resumo(tipo: str, obj, pavimento_id: str) -> dict:
     elif tipo == "CargaPontual":                         # M.2i: em tf e tf·m, como a tela
         r.update(pontos=[list(p) for p in obj.pontos], permanente=_componentes_tf(obj.permanente),
                  variavel=_componentes_tf(obj.variavel))
+    elif tipo == "CargaCobertura":                       # M.2j: em tf/m²
+        r.update(pontos=[list(p) for p in obj.pontos], composicao=obj.composicao,
+                 permanente=_em(obj.permanente, "pressao", "tf/m²"), variavel=_em(obj.variavel, "pressao", "tf/m²"))
+    elif tipo == "CargaReservatorio":                    # M.2j: peso da água em tf
+        r.update(pontos=[list(p) for p in obj.pontos], modelo=obj.modelo, capacidade=obj.capacidade,
+                 diametro=obj.diametro, natureza=obj.natureza, peso=_em(obj.peso, "forca", "tf"))
     elif hasattr(obj, "pontos"):
         r.update(pontos=[list(p) for p in obj.pontos])
     if tipo in ("Viga", "Laje") and getattr(obj, "cargas", None):   # M.2i: só quando há (tf/m na viga, tf/m² na laje)
@@ -167,7 +173,8 @@ UNIDADES_RESUMO = {"x": "m", "y": "m", "pontos": "m", "contorno": "m", "origem":
                    "b": "cm", "h": "cm", "espessura": "cm", "espelho": "cm", "piso": "cm", "largura": "m",
                    "rebaixo": "m", "cota_base": "m", "altura": "m",
                    "cargas.valor": "tf/m (viga), tf/m² (laje)", "cargas.trecho": "m",
-                   "permanente": "tf (FX, FY, FZ), tf·m (MX, MY)", "variavel": "tf (FX, FY, FZ), tf·m (MX, MY)"}
+                   "permanente": "tf (FX, FY, FZ), tf·m (MX, MY)", "variavel": "tf (FX, FY, FZ), tf·m (MX, MY); tf/m² na cobertura",
+                   "capacidade": "L", "diametro": "m", "peso": "tf"}
 
 
 @registrar("listar_elementos", LEITURA, "Elementos de uma planta (e os pilares que passam por ela), resumidos.",
@@ -626,6 +633,85 @@ def criar_carga_pontual(edificio, pavimento_id: str, ponto: list[float], permane
                             pontos=[(round(xy[0], 4), round(xy[1], 4))], permanente=g, variavel=q,
                             descricao=str(descricao))
     return cmd.criar(edificio, carga, pav.id)
+
+
+@registrar("criar_cobertura", MODELAGEM,
+           "Nova carga de cobertura (telhado, D-464) num retângulo alinhado aos eixos, por dois cantos opostos. A "
+           "parcela permanente vem da `composicao` (NBR 6120:2019, Tabela 6: CER, CERGC, FIBOND, ALUACO, ALUALU, "
+           "FIBCAN) ou é dada em `permanente` (tf/m²), não as duas; `variavel` é a sobrecarga (tf/m²). Quem recebe sai "
+           "da posição no processamento.", {"canto1": "m", "canto2": "m", "permanente": "tf/m²", "variavel": "tf/m²"},
+           chave_pavimento="pavimento_id")
+def criar_cobertura(edificio, pavimento_id: str, canto1: list[float], canto2: list[float], composicao: str = "",
+                    permanente: float | None = None, variavel: float = 0.0, descricao: str = "", nome: str = ""):
+    from estructo import unidades as un
+    from estructo.cargas.cobertura import TELHADOS_POR_CODIGO, origem_telhado
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import elementos as el
+    pav = _pavimento(edificio, pavimento_id)
+    a, b = _pontos("canto1", [canto1], 1)[0], _pontos("canto2", [canto2], 1)[0]
+    if math.isclose(a[0], b[0], abs_tol=1e-6) or math.isclose(a[1], b[1], abs_tol=1e-6):
+        raise cmd.ComandoRecusado("retângulo sem área (os cantos têm de diferir em x e em y)")
+    if composicao:
+        _opcao("composicao", composicao, tuple(TELHADOS_POR_CODIGO))
+        if permanente is not None:
+            raise cmd.ComandoRecusado("dê a permanente ou a composição do telhado, não as duas")
+        g = TELHADOS_POR_CODIGO[composicao].peso
+    else:
+        g = un.para_interna(_numero("permanente", 0.0 if permanente is None else permanente), "pressao", "tf/m²")
+    q = un.para_interna(_numero("variavel", variavel), "pressao", "tf/m²")
+    usados, n = {c.nome for c in pav.cargas_cobertura}, 1
+    while f"CB{n}" in usados:                        # CB1, CB2… como o lançamento na planta
+        n += 1
+    cantos = [(round(x, 4), round(y, 4)) for x, y in (a, b)]
+    carga = el.CargaCobertura(_titulo("Cobertura", list(usados), nome) if nome else f"CB{n}",
+                              pontos=el.retangulo_cobertura(*cantos), composicao=composicao, permanente=g,
+                              variavel=q, descricao=str(descricao) or (TELHADOS_POR_CODIGO[composicao].descricao
+                                                                      if composicao else ""),
+                              origem=origem_telhado(composicao) if composicao else None)
+    return cmd.criar(edificio, carga, pav.id)
+
+
+@registrar("criar_reservatorio", MODELAGEM,
+           "Novo reservatório circular (caixa d'água, D-470) pelo centro. `modelo` do catálogo Fortlev (FTL100 a "
+           "FTL15000; padrão FTL1000) ou vazio com `capacidade` (L) e `diametro` da base (m). A carga é o peso da "
+           "água na `natureza` (padrão Permanente). O círculo inteiro tem de estar numa laje, fora de furo e abertura.",
+           {"centro": "m", "capacidade": "L", "diametro": "m"}, chave_pavimento="pavimento_id")
+def criar_reservatorio(edificio, pavimento_id: str, centro: list[float], modelo: str = "FTL1000",
+                       capacidade: float | None = None, diametro: float | None = None, natureza: str = "Permanente",
+                       descricao: str = "", nome: str = ""):
+    from estructo.cargas.posicao import reservatorio_na_laje
+    from estructo.cargas.reservatorios import POR_CODIGO
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import elementos as el
+    pav = _pavimento(edificio, pavimento_id)
+    q = _pontos("centro", [centro], 1)[0]
+    _opcao("natureza", natureza, el.NATUREZAS_CARGA)
+    if modelo:
+        _opcao("modelo", modelo, tuple(POR_CODIGO))
+        r = POR_CODIGO[modelo]
+        cap, dia, alt = float(r.capacidade), float(r.diametro_base), float(r.altura)
+    else:
+        if capacidade is None or diametro is None:
+            raise cmd.ComandoRecusado("sem modelo, dê a capacidade (L) e o diâmetro da base (m)")
+        cap, dia, alt = _positivo("capacidade", capacidade), _positivo("diametro", diametro), 0.0
+    usados, n = {x.nome for x in pav.cargas_reservatorio}, 1 + len(pav.cargas_reservatorio)
+    while f"RS{n}" in usados:                        # RS1, RS2… como a tela
+        n += 1
+    titulo = _titulo("Reservatório", list(usados), nome) if nome else f"RS{n}"
+    centro_q = (round(q[0], 4), round(q[1], 4))
+    _laje, motivo = reservatorio_na_laje(pav, centro_q, dia)
+    if motivo:                                       # o mesmo recado da tela
+        raise cmd.ComandoRecusado(f"Reservatório {titulo}: {motivo}")
+    carga = el.CargaReservatorio(titulo, pontos=[centro_q], modelo=modelo, capacidade=cap, diametro=dia, altura=alt,
+                                 natureza=natureza, descricao=str(descricao))
+    return cmd.criar(edificio, carga, pav.id)
+
+
+def _numero(nome: str, valor) -> float:
+    from estructo.modelo.comandos import ComandoRecusado
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)) or not math.isfinite(valor):
+        raise ComandoRecusado(f"{nome}: número")
+    return float(valor)
 
 
 @registrar("criar_eixo", MODELAGEM, "Novo eixo de locação entre dois pontos (todas as plantas); nome automático "

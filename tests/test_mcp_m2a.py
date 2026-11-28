@@ -304,6 +304,8 @@ def _parametros(nome, e, tipo, vol):
             "criar_furo_viga": {"viga_id": next(v.id for v in tipo.vigas if v.nome == "V1"), "posicao": 3.0,
                                 "distancia": 10.0},
             "aplicar_carga": {"id": tipo.lajes[0].id, "valor": 0.2},
+            "criar_cobertura": {"pavimento_id": tipo.id, "canto1": [0.5, 0.5], "canto2": [2.5, 3.5], "composicao": "CER"},
+            "criar_reservatorio": {"pavimento_id": tipo.id, "centro": [2.5, 3.0]},
             "criar_carga_pontual": {"pavimento_id": tipo.id, "ponto": [2.5, 3.0], "permanente": [0, 0, 1.0, 0, 0]},
             "espelhar": {"ids": [vol.id], "a": [0.0, 10.0], "b": [1.0, 10.0]},
             "matriz": {"ids": [vol.id], "dx": 3.0, "nx": 2},
@@ -345,7 +347,8 @@ def test_todas_as_ferramentas_de_modelagem_tem_caso():
                               "espelhar", "matriz", "matriz_polar", "dividir_viga", "unir_vigas",
                               "desagrupar_volumetria", "inserir_parametrico", "pedido_composto",
                               "detalhar_elementos", "criar_abertura", "alterar_laje", "refazer_detalhe",
-                              "criar_furo_viga", "aplicar_carga", "criar_carga_pontual"}
+                              "criar_furo_viga", "aplicar_carga", "criar_carga_pontual",
+                              "criar_cobertura", "criar_reservatorio"}
 
 
 @pytest.fixture

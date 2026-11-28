@@ -1,4 +1,4 @@
-# ES.4: dimensionamento dos pilares mais rápido, mesmo resultado (28/11/2026)
+## 28/11/2026 — ES.4: dimensionamento dos pilares mais rápido, mesmo resultado
 
 Pedido do Eng. Rodrigo (28/11/2026 05h48 UTC, thread de otimização geral): melhorar a velocidade de processamento.
 No diagnóstico, os pilares eram 63 % do processamento global do edifício-modelo (378,9 s de 602,6 s).

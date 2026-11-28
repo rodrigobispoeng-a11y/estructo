@@ -13,3 +13,8 @@ As lajes de fundo é definido o nível de fundo e as paredes acompanham a laje d
 - Testes: `test_piscina_prainha.py` agora lança como o Eng. Rodrigo (perímetro inteiro + divisória, altura lançada
   9 m de propósito) e confere as partes, as bases, as plantas e o 3D à mão; `test_piscina_ps3b_planta` com H = 1,35 m
   (topo 1,10 até −0,25) e `test_parede_sem_laje_na_base_recusada` com a parede fora do fundo.
+
+**Adendo (17h11 Cuiabá):** «Considere o detalhamento de piscina na escala 1:25»: as plantas do fundo passam a 1:25
+(antes na escala das plantas de lajes); o corte das paredes já era 1:25. Na planta do fundo pequeno (prainha), as
+barras, as faixas e o nome mudam de lugar até nenhum texto encostar em outro, e o título da parede se afasta para fora
+se encostar num texto de ferro (teste `test_textos_das_plantas_nao_se_tocam`).

@@ -124,3 +124,11 @@ def test_3d_da_parede_acompanha_o_fundo():
     assert sorted({round(p.z0, 6) for p in sol}) == [-0.25, 0.35]
     assert {round(p.z1, 6) for p in sol} == {1.2}
     assert len(sol) == 6                                           # PA1.1a, 1.1b, 1.2, 1.3a, 1.3b, 1.4
+
+
+def test_textos_das_plantas_nao_se_tocam(calc):
+    """Regra de textos afastados (22/11/2026): na planta da prainha pequena, nenhum texto encosta em outro (0,5 mm de
+    papel de folga), com a planta em 1:25 (pedido de 28/11/2026 17h11)."""
+    for d in pf.documentos(calc):
+        assert d.escala == 25
+        assert pf._colisoes(d.objetos, d.escala, d.escala / 1000.0) == 0

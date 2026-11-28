@@ -36,11 +36,11 @@ def test_duas_plantas_como_laje(calc):
     docs = pf.documentos(calc)
     assert [d.nome for d in docs] == ["PIS1 LF1 - Armadura positiva", "PIS1 LF1 - Armadura negativa"]
     for d in docs:
-        assert d.tipo == "armadura_laje" and d.escala == 50
+        assert d.tipo == "armadura_laje" and d.escala == 25            # piscina toda em 1:25 (28/11 17h11)
         assert fd.formato_dos_ferros(d) == fd.FORMATO_LAJE and d.aplicacao["tipo"] == "piscina"
         assert not any(o.tabela is not None for o in d.objetos)        # sem tabela no detalhe, como a laje
         t = _textos(d)
-        assert {"LF1", "h=25", "(ESCALA 1:50)", f"PISCINA {d.nome}"} <= set(t)
+        assert {"LF1", "h=25", "(ESCALA 1:25)", f"PISCINA {d.nome}"} <= set(t)
         assert {"PA1.1 20/145", "PA1.2 20/145"} <= set(t)             # 1,20 m acima do fundo + 0,25 m da laje
 
 

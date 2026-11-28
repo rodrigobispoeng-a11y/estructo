@@ -384,8 +384,7 @@ def _escadas(projeto, edificio):
 
 def _piscinas(projeto, edificio):
     """PS.5b: a armação de cada piscina do modelo (cortes, croquis e tabela), pelo cálculo com os critérios da Central;
-    PS.5d: e as plantas positiva e negativa do fundo, detalhado como laje (na escala das plantas de lajes)."""
-    from estructo import criterios as cr
+    PS.5d: e as plantas positiva e negativa do fundo, detalhado como laje; tudo em 1:25 (28/11/2026 17h11)."""
     from estructo.aplicacoes import piscina_desenho as pd
     from estructo.aplicacoes import piscina_fundo_desenho as pf
     from estructo.piscinas import analise as an
@@ -396,13 +395,9 @@ def _piscinas(projeto, edificio):
             try:
                 calc = pp.calcular(projeto, edificio, pav, pis)
                 doc = pd.documento(calc)
-                try:
-                    crit = getattr(projeto, "criterios", ()) or ()
-                    escala = int(str(cr.valor_efetivo("lajes_escala_planta", crit, edificio.norma, edificio=edificio.id,
-                                                      pavimento=pav.id).valor).split(":")[1])
-                except Exception:                  # critério ausente: a escala padrão das plantas de lajes
-                    escala = pf.ESCALA_PADRAO
-                fundo = pf.documentos(calc, escala if escala in pf.ESCALAS_ACEITAS else pf.ESCALA_PADRAO)
+                # todo o detalhamento da piscina em 1:25 (pedido do Eng. Rodrigo, 28/11/2026 17h11 Cuiabá), também as
+                # plantas do fundo (antes na escala das plantas de lajes)
+                fundo = pf.documentos(calc, pf.ESCALA_PADRAO)
             except (an.PiscinaInvalida, ValueError, StopIteration) as erro:
                 avisos.append(f"{pis.nome}: não detalhada ({erro})")
                 continue

@@ -40,7 +40,7 @@ from estructo.desenho.detalhes_tipicos import Primitiva
 from estructo.desenho.ferro_desenho import Ferro
 from estructo.piscinas import armacao as ar
 
-ESCALA_PADRAO = 50
+ESCALA_PADRAO = 25            # todo o detalhamento da piscina em 1:25 (pedido de 28/11/2026 17h11 Cuiabá)
 ESCALAS_ACEITAS = (20, 25, 50, 75, 100)
 FACES = (("inferior", "Armadura positiva"), ("superior", "Armadura negativa"))
 NIVEIS = ((N_FORMA, "Paredes e contorno do fundo"), (N_FERRO, "Armaduras"), (N_NOME, "Nome do fundo"),
@@ -57,25 +57,26 @@ def _espacamento(tr: ar.Trecho) -> float:
     return float(tr.barra.split("c/")[1]) / 100.0
 
 
-def _ferro(arm: ar.ArmacaoPiscina, pos: ar.PosicaoPiscina, tr: ar.Trecho, caixa: tuple) -> Ferro:
+def _ferro(arm: ar.ArmacaoPiscina, pos: ar.PosicaoPiscina, tr: ar.Trecho, caixa: tuple,
+           pos_barra: dict = POS_BARRA, pos_faixa: dict = POS_FAIXA) -> Ferro:
     """A barra representativa do trecho (face e direção do fundo) com as dobras rebatidas e a faixa cruzando."""
     x0, y0, x1, y1 = caixa
     cs = arm.cobrimento_solo
     dobra = pos.pernas[0] / 100.0
     positiva = tr.rotulo == "inferior"
     if tr.direcao == "a":                                  # paralela a x
-        y = y0 + POS_BARRA["a"] * (y1 - y0)
+        y = y0 + pos_barra["a"] * (y1 - y0)
         xa, xb = x0 + cs, x1 - cs
         sg = 1.0 if positiva else -1.0
         pts = [(xa, y + sg * dobra), (xa, y), (xb, y), (xb, y + sg * dobra)]
-        u = xa + POS_FAIXA["a"] * (xb - xa)
+        u = xa + pos_faixa["a"] * (xb - xa)
         ini, fim = (u, y0 + cs), (u, y1 - cs)
     else:                                                  # paralela a y
-        x = x0 + POS_BARRA["b"] * (x1 - x0)
+        x = x0 + pos_barra["b"] * (x1 - x0)
         ya, yb = y0 + cs, y1 - cs
         sg = -1.0 if positiva else 1.0
         pts = [(x + sg * dobra, ya), (x, ya), (x, yb), (x + sg * dobra, yb)]
-        u = ya + POS_FAIXA["b"] * (yb - ya)
+        u = ya + pos_faixa["b"] * (yb - ya)
         ini, fim = (x0 + cs, u), (x1 - cs, u)
     return Ferro(pontos=pts, bitola=pos.diametro, aco=ACOS.get(arm.aco, "50A"), marca=int(pos.nome[1:]),
                  faixa=[ini, fim, _espacamento(tr), tr.quantidade], tipo="generico", comprimento_cm=pos.comprimento,
@@ -132,12 +133,78 @@ def _forma(objetos: list, calc, lj, mm: float) -> None:
             else:
                 y = min(y0, my - e) - folga - ROTULO_MM * mm
             objetos.append(_texto(N_ROTULO, rot, (mx - w / 2, y), ROTULO_MM))
+            objetos[-1].fora = (0.0, 1.0 if my >= cy else -1.0)
         else:                                            # vertical: girado 90°, à direita da da direita e à esquerda
             if mx >= cx:
                 x = max(x1, mx + e) + folga + ROTULO_MM * mm
             else:
                 x = min(x0, mx - e) - folga
             objetos.append(_texto(N_ROTULO, rot, (x, my - w / 2), ROTULO_MM, angulo=math.pi / 2))
+            objetos[-1].fora = (1.0 if mx >= cx else -1.0, 0.0)
+
+
+def _arranjos():
+    """Os arranjos tentados, o padrão primeiro."""
+    yield POS_BARRA, POS_FAIXA, (0.5, 0.5)
+    for fn in ((0.5, 0.5), (0.3, 0.7), (0.3, 0.5), (0.5, 0.7)):
+        for b in (0.70, 0.80, 0.60, 0.85):
+            for a in (0.30, 0.20, 0.40):
+                for fb in (0.80, 0.50, 0.20):
+                    for fa in (0.20, 0.50, 0.80):
+                        yield {"a": a, "b": b}, {"a": fa, "b": fb}, fn
+
+
+def _caixas_de_texto(objetos: list, escala: int, mm: float) -> list:
+    """(dono, x0, y0, x1, y1) de cada texto (m), a partir do ponto de inserção (canto inferior esquerdo) e do ângulo."""
+    saida = []
+
+    def caixa(dono, t):
+        (x, y), h = t.pontos[0], t.altura_texto * mm
+        w = largura_do_texto_mm(t.texto, t.altura_texto) * mm
+        if abs(t.angulo) < 1e-9:
+            saida.append((dono, x, y, x + w, y + h))
+        else:                                              # 90°: sobe a partir do ponto, as letras para −x
+            saida.append((dono, x - h, y, x, y + w))
+    for k, o in enumerate(objetos):
+        if o.anotacao is not None:
+            caixa(k, o.anotacao)
+        elif o.ferro is not None:
+            for t in fd.representacao(o.ferro, escala, formato=fd.FORMATO_LAJE).textos:
+                caixa(k, t)
+    return saida
+
+
+def _afastar_titulos_das_paredes(objetos: list, escala: int, mm: float) -> None:
+    """O título da parede («PA1.1 20/145») que encosta num texto de ferro (a dobra rebatida perto da borda, a chamada)
+    se afasta para fora da piscina, de meio em meio milímetro de papel, até ficar livre (regra de textos afastados)."""
+    for k, o in enumerate(objetos):
+        fora = getattr(o, "fora", None)
+        if o.anotacao is None or fora is None:
+            continue
+        for _ in range(40):
+            cx = _caixas_de_texto(objetos, escala, mm)
+            minha = [c for c in cx if c[0] == k]
+            f = 0.5 * mm
+            if not any(d != k and a0 - f < c1 and c0 - f < a1 and b0 - f < d1 and d0 - f < b1
+                       for _k, a0, b0, a1, b1 in minha for d, c0, d0, c1, d1 in cx):
+                break
+            (x, y) = o.anotacao.pontos[0]
+            o.anotacao.pontos[0] = (x + fora[0] * 0.5 * mm, y + fora[1] * 0.5 * mm)
+
+
+def _colisoes(objetos: list, escala: int, mm: float, sem_titulos: bool = False) -> int:
+    """Quantos pares de textos de donos diferentes se tocam (com 0,5 mm de papel de folga). `sem_titulos`: sem os
+    títulos das paredes, que se afastam depois (`_afastar_titulos_das_paredes`)."""
+    cx = _caixas_de_texto(objetos, escala, mm)
+    if sem_titulos:
+        cx = [c for c in cx if getattr(objetos[c[0]], "fora", None) is None]
+    f = 0.5 * mm
+    n = 0
+    for i, (da, a0, b0, a1, b1) in enumerate(cx):
+        for db, c0, d0, c1, d1 in cx[i + 1:]:
+            if da != db and a0 - f < c1 and c0 - f < a1 and b0 - f < d1 and d0 - f < b1:
+                n += 1
+    return n
 
 
 def documento(calc, face: str, escala: int = ESCALA_PADRAO, arm: ar.ArmacaoPiscina | None = None,
@@ -154,21 +221,38 @@ def documento(calc, face: str, escala: int = ESCALA_PADRAO, arm: ar.ArmacaoPisci
                if tr.superficie == lj.nome and tr.rotulo == face]
     if not trechos:
         return None
-    objetos: list = []
-    _forma(objetos, calc, lj, mm)
     x0, y0, x1, y1 = caixa
     nome_laje = lj.nome
     larg = largura_do_texto_mm(nome_laje, NOME_MM) * mm
-    base = ((x0 + x1) / 2 - larg / 2, (y0 + y1) / 2)
-    objetos.append(_texto(N_NOME, nome_laje, base, NOME_MM))
-    objetos.append(_texto(N_NOME, f"h={round(lj.espessura * 100):d}", (base[0], base[1] - 1.6 * NOME_MM * mm),
-                          ld.DIM_MM))
-    for pos, tr in sorted(trechos, key=lambda q: q[1].direcao):
-        objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(arm, pos, tr, caixa)))
-    ferros = [o.ferro for o in objetos if o.ferro is not None]
-    ld._centrar_chamadas_longas(ferros, mm)
-    ld._afastar_textos_das_faixas(ferros, mm)
-    ld._afastar_chamadas_das_barras(ferros, mm)
+
+    def montar(pb: dict, pfx: dict, fn: tuple) -> list:
+        objetos: list = []
+        _forma(objetos, calc, lj, mm)
+        base = (x0 + fn[0] * (x1 - x0) - larg / 2, y0 + fn[1] * (y1 - y0))
+        objetos.append(_texto(N_NOME, nome_laje, base, NOME_MM))
+        objetos.append(_texto(N_NOME, f"h={round(lj.espessura * 100):d}", (base[0], base[1] - 1.6 * NOME_MM * mm),
+                              ld.DIM_MM))
+        for pos, tr in sorted(trechos, key=lambda q: q[1].direcao):
+            objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(arm, pos, tr, caixa, pb, pfx)))
+        ferros = [o.ferro for o in objetos if o.ferro is not None]
+        ld._centrar_chamadas_longas(ferros, mm)
+        ld._afastar_textos_das_faixas(ferros, mm)
+        ld._afastar_chamadas_das_barras(ferros, mm)
+        return objetos
+
+    # o arranjo padrão (barras a 30 % e 70 %, faixas a 20 % e 80 %, nome no centro); num fundo pequeno (prainha), em
+    # que os textos se encostam, as barras, as faixas e o nome mudam de lugar até nenhum texto tocar outro (regra de
+    # textos afastados, 22/11/2026)
+    melhor = None
+    for pb, pfx, fn in _arranjos():
+        objetos = montar(pb, pfx, fn)
+        n = _colisoes(objetos, escala, mm, sem_titulos=True)
+        if melhor is None or n < melhor[0]:
+            melhor = (n, objetos)
+        if n == 0:
+            break
+    objetos = melhor[1]
+    _afastar_titulos_das_paredes(objetos, escala, mm)
     rotulo = dict(FACES)[face]
     nome = f"{calc.nome} {lj.nome} - {rotulo}"
     # título e escala acima de tudo o que está desenhado, com ESPACO_TITULO_MM livres (como a planta de lajes)

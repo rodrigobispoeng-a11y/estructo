@@ -78,6 +78,39 @@ class Georreferencia:
         return not (self.origem_x or self.origem_y or self.rotacao or self.cota)
 
 
+@dataclass(frozen=True)
+class BarraIFC:
+    """Uma barra de armadura (BIM.2): eixo em coordenadas de MUNDO (m), bitola em mm, posição (N1, N2…) e o elemento
+    de concreto que a contém (id do Estructo). Vem do detalhamento de cada tipo (ex.: `blocos.poligonal.barras_3d`)."""
+    elemento_id: str
+    pavimento_id: str
+    posicao: str
+    bitola: float                 # mm
+    pontos: tuple                 # ((x, y, z), …) m, o eixo da barra
+    chave: str = ""               # identifica a barra dentro do elemento (GUID estável)
+    aco: str = "50A"              # categoria do aço (NBR 7480): 50A → CA-50, 60A → CA-60
+
+
+def barras_da_colocacao(barras3d, pavimento_id: str, origem=(0.0, 0.0, 0.0), angulo: float = 0.0) -> list[BarraIFC]:
+    """As barras da verificação de colocação (`colisao.colocacao`, `Barra3D`: eixo em coordenadas LOCAIS do elemento)
+    levadas ao mundo: giro `angulo` (rad, anti-horário, em torno de z) e depois translação `origem` (m)."""
+    c, s = math.cos(angulo), math.sin(angulo)
+    ox, oy, oz = map(float, origem)
+    saida = []
+    for b in barras3d:
+        pts = tuple((ox + c * x - s * y, oy + s * x + c * y, oz + z) for x, y, z in b.pontos)
+        if getattr(b, "fechada", False) and pts and pts[0] != pts[-1]:
+            pts = pts + pts[:1]
+        marca = getattr(b, "marca", None)
+        saida.append(BarraIFC(b.elemento or "", pavimento_id, f"N{marca}" if marca is not None else b.id,
+                              float(b.bitola), pts, b.id, getattr(b, "aco", "50A") or "50A"))
+    return saida
+
+
+def comprimento(pontos) -> float:
+    return sum(math.dist(a, b) for a, b in zip(pontos, pontos[1:]))
+
+
 def _anel(pontos) -> list[tuple[float, float]]:
     pts = [(float(x), float(y)) for x, y in pontos]
     if len(pts) > 1 and pts[0] == pts[-1]:
@@ -87,7 +120,8 @@ def _anel(pontos) -> list[tuple[float, float]]:
 
 def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = "Estructo", edificio_id: str = "ed",
                  nome_edificio: str = "Edifício", pavimentos: Iterable = (), nomes: dict[str, str] | None = None,
-                 georreferencia: Georreferencia | None = None, fck: Callable | None = None, caa: str = "") -> int:
+                 georreferencia: Georreferencia | None = None, fck: Callable | None = None, caa: str = "",
+                 barras: Iterable[BarraIFC] = ()) -> int:
     """Grava os prismas em IFC4. `pavimentos`: objetos com id, nome e cota; `nomes`: id do elemento → nome (P1, V3…);
     `fck(prisma)` → MPa (BIM.3: material «Concreto C<fck>» e Pset); `caa`: classe de agressividade (NBR 6118, 6.4).
     Devolve o nº de elementos gravados."""
@@ -206,6 +240,41 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
                       f.createIfcPropertySingleValue("Reference", None, f.createIfcIdentifier(nome), None)]
             f.createIfcRelDefinesByProperties(guid("rdc:" + p.id), dono, None, None, [el], f.createIfcPropertySet(
                 guid("psc:" + p.id), dono, pset_comum, None, comuns))
+    # BIM.2 armaduras: IfcReinforcingBar com IfcSweptDiskSolid (IFC4 8.8.3.37: o círculo da bitola varrido ao longo do
+    # eixo), PredefinedType .MAIN., NominalDiameter e BarLength (IFC4 6.1.3.9); no andar do elemento que a contém
+    acos: dict[str, object] = {}
+    por_elemento: dict[str, list] = {}
+    for el in elementos:
+        por_elemento.setdefault(el.Tag, []).append(el)
+    for b in barras:
+        pts = [tuple(map(float, q)) for q in b.pontos]
+        if len(pts) < 2 or b.bitola <= 0:
+            continue
+        nome_aco = "Aço CA-" + b.aco.rstrip("AB") if b.aco[:2].isdigit() else "Aço " + b.aco
+        if nome_aco not in acos:
+            acos[nome_aco] = f.createIfcMaterial(nome_aco, None, "steel")
+            por_material[acos[nome_aco]] = []
+        aco = acos[nome_aco]
+        st, cota, _n = andares.get(b.pavimento_id, (None, 0.0, ""))
+        eixo = f.createIfcPolyline([ponto(x, y, z - cota) for x, y, z in pts])
+        raio = b.bitola / 2000.0
+        solido = f.createIfcSweptDiskSolid(eixo, raio, None, None, None)
+        forma = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(
+            corpo, "Body", "AdvancedSweptSolid", [solido])])
+        lp = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, lugar0)
+        nome_host = nomes.get(b.elemento_id) or b.elemento_id
+        barra = f.createIfcReinforcingBar(guid(f"barra:{b.elemento_id}:{b.chave or b.posicao}:{len(elementos)}"),
+                                          dono, f"{nome_host} {b.posicao} ø{b.bitola:g}", "Armadura", None, lp,
+                                          forma, b.elemento_id, None, b.bitola / 1000.0, math.pi * raio ** 2,
+                                          comprimento(pts), "MAIN", "TEXTURED")
+        elementos.append(barra)
+        por_material[aco].append(barra)
+        (filhos[st] if st else sem_andar).append(barra)
+        props = [f.createIfcPropertySingleValue("Posição", None, f.createIfcLabel(b.posicao), None),
+                 f.createIfcPropertySingleValue("Elemento", None, f.createIfcLabel(nome_host), None)]
+        f.createIfcRelDefinesByProperties(guid("rdb:" + barra.GlobalId), dono, None, None, [barra],
+                                          f.createIfcPropertySet(guid("psb:" + barra.GlobalId), dono, "Estructo",
+                                                                 None, props))
     for st, els in filhos.items():
         if els:
             f.createIfcRelContainedInSpatialStructure(guid("cont:" + st.GlobalId), dono, None, None, els, st)

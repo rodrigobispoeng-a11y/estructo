@@ -1,0 +1,90 @@
+"""T.6 — conferência das posições importadas do TQS contra a tabela de ferros do próprio TQS (`tqs.tabela_ferros`).
+
+Listagens inventadas no formato das `<prancha>_TB.LST` do TQS V22 (pranchas de fundações, vigas e lajes do edifício de
+conferência, que não vai ao repositório). Oráculo: a própria tabela do TQS, escrita à mão no teste; o detalhe do
+Estructo vem da S1 importada (`test_tqs_sapatas.DADOS_S1`): N1 9 ø10 C = 22 + 94 + 22 = 138, N2 9 ø10 C = 147.
+"""
+from estructo.tqs import tabela_ferros as tf
+
+LST = """ Tabela de Ferros
+ ================
+
+  Planta 003-XXX  25/07/26  22:01:17
+  -------------------------------------------------------------------
+ ELEM    AÇO   POS     BIT   QUANT                  COMPRIMENTO
+                       mm                      UNIT           TOTAL
+                                                cm             cm
+  -------------------------------------------------------------------
+ S1
+         50A    1       10      9              138             1242
+         50A    2       10      9              147             1323
+ V201
+         50A    1     12.5      2              720             1440
+         60B    6        5     42              183             7686
+ 02-TERREO - ARMADURA POSITIVA
+         50A    1      6.3     26              184             4784
+
+
+ -----------------------------------------------------------
+                   RESUMO DE AÇO
+         ACO        BIT         COMPR       PESO
+                     mm            m         kgf
+ -----------------------------------------------------------
+         50A         10           316        195
+"""
+
+
+def test_le_a_tabela_do_tqs():
+    t = tf.ler_tabela(LST.encode("cp1252"))
+    assert list(t) == ["S1", "V201", "02-TERREO - ARMADURA POSITIVA"]
+    assert t["S1"][1] == tf.PosicaoTQS("50A", 2, 10.0, 9, 147, 1323)
+    assert t["V201"][1] == tf.PosicaoTQS("60B", 6, 5.0, 42, 183, 7686)
+    assert t["02-TERREO - ARMADURA POSITIVA"] == [tf.PosicaoTQS("50A", 1, 6.3, 26, 184, 4784)]
+
+
+def test_tabelas_da_pasta(tmp_path):
+    (tmp_path / "FUNDAC").mkdir()
+    (tmp_path / "FUNDAC" / "003-XXX_TB.LST").write_bytes(LST.encode("cp1252"))
+    (tmp_path / "FUNDAC" / "TABFER.LST").write_bytes(b"ignorada")
+    assert set(tf.tabelas_da_pasta(tmp_path)) == {"S1", "V201", "02-TERREO - ARMADURA POSITIVA"}
+
+
+def _sapata_s1(tabela):
+    from test_tqs_sapatas import DADOS_S1, _edificio
+    e, _ = _edificio()
+    pav = e.pavimentos[0]
+    s1 = next(s for s in pav.sapatas if s.nome == "S1")
+    s1.armadura_tqs = {**DADOS_S1, "tabela": tabela}
+    return e
+
+
+def _conferir(e):
+    from estructo.modelo import Obra, Projeto
+    from estructo.tqs import conferencia as cf
+    cs, _ = cf.conferir(Projeto(obra=Obra("x"), edificios=[e]), e, ("sapatas",))
+    return next(c for c in cs if c.documento == "S1"), cf.linhas_da_conferencia(cs)
+
+
+def test_sapata_importada_confere_com_a_tabela_do_tqs():
+    tabela = [[t.aco, t.pos, t.bitola, t.quantidade, t.unitario, t.total] for t in tf.ler_tabela(LST)["S1"]]
+    c, linhas = _conferir(_sapata_s1(tabela))
+    assert c.tabela == ()
+    assert ("    Tabela de ferros do TQS", "confere") in linhas
+
+
+def test_divergencias_com_a_tabela_do_tqs():
+    tabela = [["50A", 1, 10.0, 10, 138, 1380], ["50A", 2, 12.5, 9, 150, 1350], ["50A", 3, 8.0, 4, 100, 400]]
+    c, _ = _conferir(_sapata_s1(tabela))
+    assert c.tabela == ("N1: 9 × 10 barras (Estructo × TQS)",
+                        "N2: ø10 × ø12.5, C=147 × C=150 (Estructo × TQS)",
+                        "N3 (4 ø8 C=100) está na tabela do TQS e não no detalhe")
+
+
+def test_viga_pelo_numero_do_desenho(tmp_path):
+    """Guilherme-Anna: NOMVIG.DAT com V218 antes de V201; os desenhos têm o número da viga (00040201.DWG = V201)."""
+    from estructo.tqs.armadura_vigas import mapa_de_vigas
+    (tmp_path / "NOMVIG.DAT").write_bytes(b"0      VersM-co\r\n@AD0\r\nV218\r\n@ADJ\r\nV201\r\n@AOF\r\nPAR1\r\n")
+    for nome in ("00040201.DWG", "00040218.DWG", "00040901.DWG"):
+        (tmp_path / nome).write_bytes(b"")
+    assert {k: v.name for k, v in mapa_de_vigas(tmp_path).items()} == {"V218": "00040218.DWG",
+                                                                     "V201": "00040201.DWG"}

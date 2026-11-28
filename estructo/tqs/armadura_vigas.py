@@ -18,6 +18,7 @@ Correspondência (formato em docs/inventario/TQS-DWG-FERROS.md):
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 
 from estructo.desenho import ferros as fe
@@ -65,9 +66,14 @@ def mapa_de_vigas(pasta_vigas: str | Path) -> dict[str, Path]:
         return saida
     projeto = projetos.pop()
     por_stem = {p.stem.upper(): p for p in desenhos}
+    # o desenho tem o número da viga (Guilherme-Anna: V201 → <projeto>0201.DWG, V901 → 0901, fora da ordem do
+    # NOMVIG.DAT; no Mod-Padrão V1..V10 → 0001..0010 coincide com a ordem); sem número no nome, a ordem do arquivo
     for k, nome in enumerate(nomes, start=1):
-        arq = por_stem.get(f"{projeto}{k:04d}".upper())
-        if arq is not None:
+        m = re.search(r"(\d+)\D*$", nome)
+        arq = por_stem.get(f"{projeto}{int(m.group(1)):04d}".upper()) if m and int(m.group(1)) < 10000 else None
+        if m is None:
+            arq = por_stem.get(f"{projeto}{k:04d}".upper())
+        if arq is not None and arq not in saida.values():
             saida[nome] = arq
     return saida
 

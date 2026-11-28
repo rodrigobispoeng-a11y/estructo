@@ -11,13 +11,13 @@ processamentos de pilares e fundações valem para os dois (a armadura do TQS s�
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from estructo.desenho import relacao_ferros as rf
 from estructo.tqs.trava import armadura_do_detalhe, elemento_do_detalhe
 
-TIPOS = ("vigas", "pilares", "blocos", "lajes")
-ROTULO = {"viga": "viga", "pilar": "pilar", "bloco": "bloco", "laje": "lajes"}
+TIPOS = ("vigas", "pilares", "blocos", "sapatas", "lajes")
+ROTULO = {"viga": "viga", "pilar": "pilar", "bloco": "bloco", "sapata": "sapata", "laje": "lajes"}
 
 
 @dataclass(frozen=True)
@@ -31,8 +31,10 @@ class LinhaBitola:
 @dataclass(frozen=True)
 class Conferencia:
     documento: str
-    tipo: str                       # "viga", "pilar", "bloco" ou "laje"
+    tipo: str                       # "viga", "pilar", "bloco", "sapata" ou "laje"
     linhas: tuple[LinhaBitola, ...]
+    # T.6: divergências do detalhe com a tabela de ferros do TQS; None = sem a tabela do TQS
+    tabela: tuple[str, ...] | None = None
 
     @property
     def kg_tqs(self) -> float:
@@ -77,7 +79,7 @@ def sem_armadura_tqs(edificio):
         p.armadura_tqs = {}
     for pav in e.pavimentos:
         pav.armadura_lajes_tqs = {}
-        for x in (*pav.vigas, *getattr(pav, "blocos", [])):
+        for x in (*pav.vigas, *getattr(pav, "blocos", []), *getattr(pav, "sapatas", [])):
             x.armadura_tqs = {}
     return e
 
@@ -87,7 +89,8 @@ def tem_armadura_tqs(edificio) -> bool:
     if any(getattr(p, "armadura_tqs", None) for p in edificio.pilares):
         return True
     return any(getattr(pav, "armadura_lajes_tqs", None) or any(getattr(x, "armadura_tqs", None)
-                                                               for x in (*pav.vigas, *getattr(pav, "blocos", [])))
+                                                               for x in (*pav.vigas, *getattr(pav, "blocos", []),
+                                                                         *getattr(pav, "sapatas", [])))
                for pav in edificio.pavimentos)
 
 
@@ -108,12 +111,15 @@ def conferir(projeto, edificio, tipos=TIPOS, pilares=None, sapatas=None, blocos=
         return tipo, elem.id, face
     do_tqs: dict[tuple, list] = {}
     nomes: dict[tuple, str] = {}
+    tabelas: dict[tuple, list] = {}
     for d in docs_t:
         achada = armadura_do_detalhe(edificio, d)
         if achada is not None:
             k = chave(achada.tipo, achada.elemento, achada.face)
             do_tqs.setdefault(k, []).append(d)
             nomes.setdefault(k, d.nome if achada.tipo == "laje" else achada.elemento.nome)
+            if achada.dados.get("tabela") is not None:
+                tabelas[k] = achada.dados["tabela"]
     do_estructo: dict[tuple, list] = {}
     for d in docs_e:
         achado = elemento_do_detalhe(copia, d)
@@ -125,8 +131,21 @@ def conferir(projeto, edificio, tipos=TIPOS, pilares=None, sapatas=None, blocos=
         if not le:
             avisos.append(f"{nomes[k]}: o Estructo não detalha este elemento; sem conferência")
             continue
-        saida.append(comparar(lt, le, k[0], nomes[k]))
+        c = comparar(lt, le, k[0], nomes[k])
+        if k in tabelas:
+            c = replace(c, tabela=tuple(x.mensagem for x in conferir_tabela(nomes[k], lt, tabelas[k])))
+        saida.append(c)
     return saida, avisos
+
+
+def conferir_tabela(nome: str, docs, tabela: list) -> list:
+    """T.6: as posições dos detalhes do elemento com a armadura do TQS (`relacao_ferros.posicoes`, sem o multiplicador
+    do igualado: a tabela do TQS é por elemento) contra a tabela de ferros do TQS (`armadura_tqs["tabela"]`)."""
+    from estructo.tqs.tabela_ferros import PosicaoTQS
+    from estructo.tqs.tabela_ferros import comparar as comparar_tabela
+    posicoes = [p for d in docs for p in rf.posicoes(d)]
+    unicas = {p.marca: p for p in posicoes}             # o pilar em duas folhas repete a marca
+    return comparar_tabela(nome, list(unicas.values()), [PosicaoTQS(*x) for x in tabela])
 
 
 def linhas_da_conferencia(conferencias: list[Conferencia]) -> list[tuple[str, str]]:
@@ -142,6 +161,10 @@ def linhas_da_conferencia(conferencias: list[Conferencia]) -> list[tuple[str, st
                       f"TQS {kg(c.kg_tqs)} kg × Estructo {kg(c.kg_estructo)} kg ({pct(c.diferenca)})"))
         for x in c.linhas:
             saida.append((f"    {x.aco} ø{x.bitola}", f"{kg(x.kg_tqs)} × {kg(x.kg_estructo)} kg"))
+        if c.tabela is not None:                       # T.6
+            saida.append(("    Tabela de ferros do TQS", "confere" if not c.tabela else
+                          f"{len(c.tabela)} divergência(s)"))
+            saida += [("        ", m) for m in c.tabela]
     if conferencias:
         t, e = sum(c.kg_tqs for c in conferencias), sum(c.kg_estructo for c in conferencias)
         saida.append(("Total", f"TQS {kg(t)} kg × Estructo {kg(e)} kg ({pct((t - e) / e if e > 0 else None)})"))

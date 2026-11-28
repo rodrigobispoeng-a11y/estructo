@@ -91,11 +91,13 @@ class NavegadorRelatorios(QTextBrowser):
     def loadResource(self, tipo, url: QUrl):  # noqa: N802 (nome do Qt)
         texto = url.toString()
         if tipo == QTextDocument.ResourceType.ImageResource and texto.startswith("croqui:"):
-            pilar_id, _, n = texto[len("croqui:"):].partition("/")
+            # croqui:<pilar>/<lance> ou croqui:<pilar>/<lance>/<lado em px> (o da página do lance é maior)
+            pilar_id, _, resto = texto[len("croqui:"):].partition("/")
+            n, _, lado = resto.partition("/")
             ctx = self.janela.contexto
             la = next((x for x in ctx.lances(pilar_id) if str(x.numero) == n), None) if ctx else None
             if la is not None:
-                return desenhar_croqui(la.contornos, la.barras, la.phi_t)
+                return desenhar_croqui(la.contornos, la.barras, la.phi_t, int(lado) if lado.isdigit() else LADO_CROQUI)
         return super().loadResource(tipo, url)
 
 
@@ -179,7 +181,9 @@ class JanelaRelatorioGlobal(QDialog):
 
     def _clicou(self, url: QUrl) -> None:
         texto = url.toString()
-        if texto.startswith("estructo:"):
+        if texto.startswith("#"):                       # âncora na mesma página (passo a passo do lance)
+            self.navegador.scrollToAnchor(texto[1:])
+        elif texto.startswith("estructo:"):
             self.ir(texto[len("estructo:"):])
         elif texto.startswith("acao:"):
             acao, _, grupo = texto[len("acao:"):].partition("/")

@@ -79,14 +79,21 @@ ESTACOES_LEGIVEIS = {"topo": "topo", "base": "base", "intermediaria": "intermedi
                      "max_1a_ordem": "máximo de 1ª ordem", "envoltoria_minima": "envoltória mínima"}
 
 
+def _pct(v: float | None, casas: int = 0) -> str:
+    return "" if v is None else _n(v * 100, casas) + " %"
+
+
 def cor_da_fracao(f: float) -> str:
     """Verde até 70 %, âmbar até 100 %, vermelho acima (aproveitamento ou fração do limite)."""
     return COR["ok"] if f <= 0.70 else COR["aviso"] if f <= 1.0 + 1e-9 else COR["erro"]
 
 
-def barra(fracao: float | None, texto: str = "", largura: int = 56, cor: str | None = None) -> str:
+def barra(fracao: float | None, texto: str = "", largura: int = 56, cor: str | None = None,
+          largura_texto: int = 62) -> str:
     """Barra horizontal com o texto ao lado: a parte cheia é a fração (limitada a 100 % no desenho).
 
+    O texto fica numa célula de largura fixa, alinhado à direita, para as barras de uma coluna começarem todas no
+    mesmo ponto (pedido do Eng. Rodrigo, 28/11/2026: «mantenha os alinhamentos»).
     Sem `cor`, a cor segue o aproveitamento (`cor_da_fracao`); com `cor`, é fixa (ex.: fração dos que atendem)."""
     if fracao is None:
         return texto or "—"
@@ -97,7 +104,7 @@ def barra(fracao: float | None, texto: str = "", largura: int = 56, cor: str | N
     if vazio > 0:
         celulas += f'<td width="{vazio}" bgcolor="{COR["barra_fundo"]}" height="7"></td>'
     return (f'<table cellspacing="0" cellpadding="0" style="border-collapse:collapse"><tr>'
-            f'<td style="padding:0 6px 0 0; white-space:nowrap" align="right">{texto}</td>'
+            f'<td width="{largura_texto}" style="padding:0 6px 0 0; white-space:nowrap" align="right">{texto}</td>'
             f'<td style="padding:0"><table cellspacing="0" cellpadding="0" style="border-collapse:collapse"><tr>'
             f'{celulas}</tr></table></td></tr></table>')
 
@@ -107,22 +114,31 @@ def selo(situacao: str) -> str:
 
 
 def _tabela(cabecalho: list, linhas: list[list[str]], alinhar: list[str] | None = None, cab2: list | None = None) -> str:
-    """Tabela com cabeçalho escuro e linhas alternadas. `cabecalho`: [(texto, colspan, rowspan)] ou textos."""
-    def th(c):
-        if isinstance(c, tuple):
-            t, cs, rs = c
-            return f'<th colspan="{cs}" rowspan="{rs}">{t}</th>'
-        return f"<th>{c}</th>"
-    h = ["<table class='t' cellspacing='0' width='100%'>", "<tr>" + "".join(th(c) for c in cabecalho) + "</tr>"]
+    """Tabela com cabeçalho escuro e linhas alternadas. `cabecalho`: [(texto, colspan, rowspan)] ou textos.
+
+    O título de cada coluna segue o alinhamento do conteúdo dela (pedido do Eng. Rodrigo, 28/11/2026: «não deixe
+    colunas com conteúdos desalinhados»); um título que abrange várias colunas fica centrado sobre elas."""
+    def al(j):
+        return alinhar[j] if alinhar and j < len(alinhar) else "center"
+
+    h = ["<table class='t' cellspacing='0' width='100%'>"]
+    ths, sob = [], []                       # sob: colunas sob os títulos de colspan > 1 (recebem o cab2)
+    j = 0
+    for c in cabecalho:
+        t, cs, rs = c if isinstance(c, tuple) else (c, 1, 1)
+        a = al(j) if cs == 1 else "center"
+        ths.append(f'<th colspan="{cs}" rowspan="{rs}" align="{a}">{t}</th>')
+        if cs > 1:
+            sob.extend(range(j, j + cs))
+        j += cs
+    h.append("<tr>" + "".join(ths) + "</tr>")
     if cab2:
-        h.append("<tr>" + "".join(th(c) for c in cab2) + "</tr>")
+        h.append("<tr>" + "".join(f'<th align="{al(sob[k]) if k < len(sob) else "center"}">{c}</th>'
+                                  for k, c in enumerate(cab2)) + "</tr>")
     for k, ln in enumerate(linhas):
         fundo = COR["linha_alt"] if k % 2 else COR["linha"]
-        tds = []
-        for j, c in enumerate(ln):
-            al = alinhar[j] if alinhar and j < len(alinhar) else "center"
-            tds.append(f'<td align="{al}">{c}</td>')
-        h.append(f'<tr bgcolor="{fundo}">' + "".join(tds) + "</tr>")
+        h.append(f'<tr bgcolor="{fundo}">' + "".join(f'<td align="{al(j)}">{c}</td>' for j, c in enumerate(ln))
+                 + "</tr>")
     h.append("</table>")
     return "".join(h)
 
@@ -145,6 +161,7 @@ class Contexto:
         self.registro = registro if registro is not None else getattr(edificio, "processamento", None)
         self.grupos = rgp.grupos(edificio, resultado, central) if resultado is not None else []
         self._lances: dict[str, list] = {}
+        self._vigas: dict[str, object] = {}
 
     def grupo(self, chave: str):
         return next((g for g in self.grupos if g.chave == chave), None)
@@ -152,6 +169,20 @@ class Contexto:
     def pilar(self, pilar_id: str):
         r = self.resultado
         return None if r is None or r.pilares is None else r.pilares.pilares.get(pilar_id)
+
+    def viga(self, viga_id: str):
+        """(id do pavimento, VigaProcessada) da viga no último processamento, ou (None, None)."""
+        for pav_id, proc in (getattr(self.resultado, "vigas", None) or {}).items():
+            vp = proc.vigas.get(viga_id)
+            if vp is not None:
+                return pav_id, vp
+        return None, None
+
+    def resumo_viga(self, viga_id: str):
+        if viga_id not in self._vigas:
+            _pav, vp = self.viga(viga_id)
+            self._vigas[viga_id] = rgp.resumo_da_viga(vp) if vp is not None else None
+        return self._vigas[viga_id]
 
     def lances(self, pilar_id: str) -> list:
         if pilar_id not in self._lances:
@@ -172,6 +203,10 @@ def trilha(endereco: str, ctx: Contexto) -> list[tuple[str, str | None]]:
         t.append((f"Pilar {p.nome if p else partes[1]}", f"pilar/{partes[1]}"))
         if len(partes) > 2:
             t.append((f"Lance {partes[2]}", endereco))
+    elif partes[0] == "viga" and len(partes) > 1:
+        r = ctx.resumo_viga(partes[1])
+        t.append(("Vigas", "grupo/vigas"))
+        t.append((f"Viga {r.nome if r else partes[1]}", endereco))
     elif partes[0] == "ocorrencias":
         t.append(("Ocorrências do processamento", endereco))
     t[-1] = (t[-1][0], None)
@@ -186,7 +221,11 @@ def pagina(endereco: str, ctx: Contexto) -> str:
     if partes[0] == "grupo" and len(partes) > 1:
         if partes[1] == rgp.PILARES:
             return pagina_pilares(ctx)
+        if partes[1] == rgp.VIGAS:
+            return pagina_vigas(ctx)
         return pagina_grupo(ctx, partes[1])
+    if partes[0] == "viga" and len(partes) == 2:
+        return pagina_viga(ctx, partes[1])
     if partes[0] == "pilar" and len(partes) == 2:
         return pagina_pilar(ctx, partes[1])
     if partes[0] == "pilar" and len(partes) == 3:
@@ -357,31 +396,47 @@ def pagina_pilar(ctx: Contexto, pilar_id: str) -> str:
                      cab2=["n", "ø (mm)", "As (cm²)", "ρ (%)"]),
              "<h2>Cisalhamento</h2>",
              _tabela([("Lance", 1, 2), ("Pavimento", 1, 2), ("Estribo", 1, 2), ("VSd/VRd2", 2, 1)], transversal,
-                     ["center", "left", "center", "left", "left"], cab2=["x", "y"]),
-             "<h2>Arranjo adotado por lance</h2>", _croquis(pilar_id, lances)]
+                     ["center", "left", "center", "left", "left"], cab2=["x", "y"])]
     corpo.append(_notas(
         "Lance 1 é o da fundação; a tabela vai do topo para a base, como o pilar na planta.",
         "2ª ordem local (PP = pilar-padrão): " + "; ".join(escape(METODOS_2A_ORDEM.get(m, m)) for m in metodos) + "."
         if metodos else "",
         "λ = ℓe/i de cada direção (15.8.2); ρ = As/Ac (17.3.5.3); VSd/VRd2: biela comprimida (17.4.2.2).",
-        "Clique no número do lance para ver as combinações verificadas (análise local)."))
+        "Clique no número do lance para ver o arranjo adotado (croqui) e o detalhe: armadura, esbeltez, método de 2ª "
+        "ordem, cisalhamento e as combinações verificadas (análise local)."))
     return _pagina("".join(corpo))
 
 
-def _croquis(pilar_id: str, lances) -> str:
-    cel = []
-    for la in reversed(lances):
-        if not la.contornos:
-            continue
-        arm = f"{la.n_barras} ø{_n(la.bitola, 1).replace(',0', '')}" if la.n_barras else ""
-        cel.append(f'<td align="center" valign="bottom" style="padding:4px 10px">'
-                   f'<img src="croqui:{pilar_id}/{la.numero}"><br>'
-                   f'<b>Lance {la.numero}</b> · {escape(la.nivel)}<br>'
-                   f'<span style="color:{COR["secundario"]}">{la.secao} · {arm} · {escape(la.estribo)}</span></td>')
-    if not cel:
+LADO_CROQUI_LANCE = 240        # px, o croqui na página do lance
+
+
+def _arranjo_do_lance(pilar_id: str, la) -> str:
+    """O croqui do arranjo ao lado dos dados do lance (pedido do Eng. Rodrigo, 28/11/2026: «os arranjos adotados por
+    lance devem aparecer ao clicar no número do lance, aonde haverão informações mais detalhadas»)."""
+    from estructo.pilares.calculadora import METODOS_2A_ORDEM
+    if la.rho is None:
         return "<p class='sub'>Sem arranjo dimensionado.</p>"
-    linhas = ["<tr>" + "".join(cel[k:k + 5]) + "</tr>" for k in range(0, len(cel), 5)]
-    return "<table cellspacing='0'>" + "".join(linhas) + "</table>"
+    lx, ly = la.esbeltez if la.esbeltez else (None, None)
+    vx, vy = la.vsd_vrd2
+    bit = _n(la.bitola, 1).replace(",0", "")
+    dados = [("Seção", f"{la.secao} cm · Ac = {_n(la.area * 1e4, 0)} cm²"),
+             ("Armadura longitudinal", f"{la.n_barras} ø{bit} · As = {_n(la.as_ * 1e4, 2)} cm²"),
+             ("ρ = As/Ac", barra(la.rho / RHO_MAX, _n(la.rho * 100, 2) + " %")),
+             ("Estribos", escape(la.estribo or "—")),
+             ("ν = Nd/(Ac·fcd)", _n(la.nu, 2)),
+             (f"σd = Nd/Ac ({_u('pressao')})", _g(la.sigma, "pressao", 0)),
+             ("λx / λy", f"{_n(lx, 1)} / {_n(ly, 1)}"),
+             ("2ª ordem local", escape(METODOS_2A_ORDEM.get(la.metodo, la.metodo or "—"))),
+             ("Aproveitamento (flexo-compressão)", barra(la.aproveitamento, _pct(la.aproveitamento))),
+             ("VSd/VRd2 em x", barra(abs(vx), _pct(abs(vx))) if vx is not None else "—"),
+             ("VSd/VRd2 em y", barra(abs(vy), _pct(abs(vy))) if vy is not None else "—")]
+    linhas = "".join(f"<tr bgcolor='{COR['linha_alt'] if k % 2 else COR['linha']}'>"
+                     f"<td style='padding:4px 10px; color:{COR['secundario']}'>{t}</td>"
+                     f"<td style='padding:4px 10px'>{v}</td></tr>" for k, (t, v) in enumerate(dados))
+    return (f"<table cellspacing='0' cellpadding='0'><tr>"
+            f"<td valign='top' style='padding:0 18px 0 0'><img src='croqui:{pilar_id}/{la.numero}/{LADO_CROQUI_LANCE}'>"
+            f"</td><td valign='top'><table cellspacing='0' style='border:1px solid {COR['borda']}'>{linhas}</table>"
+            f"</td></tr></table>")
 
 
 def pagina_lance(ctx: Contexto, pilar_id: str, numero: int) -> str:
@@ -408,11 +463,161 @@ def pagina_lance(ctx: Contexto, pilar_id: str, numero: int) -> str:
                            escape(ESTACOES_LEGIVEIS.get(estacao, estacao)), _g(s[2], "forca"), _g(s[3], "momento"),
                            _g(s[4], "momento"), barra(s[5], f"<b>{ap}</b>" if negrito else ap)])
     corpo = [f"<h1>Pilar {escape(p.nome)} — lance {numero}</h1>",
-             f"<p class='sub'>{escape(la.nivel)} · {la.secao} cm · {selo(la.situacao)}</p>",
+             f"<p class='sub'>{escape(la.nivel)} · {la.secao} cm · {selo(la.situacao)}"
+             + (f" · {escape(la.motivo)}" if la.motivo else "") + "</p>",
+             _falha_do_lance(la),
+             "<h2>Arranjo adotado</h2>", _arranjo_do_lance(pilar_id, la),
+             _passos(la.passos),
              "<h2>Análise local (seções verificadas)</h2>",
              _tabela(["Combinação", "Seção", f"Nd ({uf})", f"Mxd ({um})", f"Myd ({um})", "Sd/Rd"], linhas,
                      ["left", "center", "right", "right", "right", "left"]),
              _notas("Por combinação e estação do lance, a seção que governa (maior Sd/Rd), já com o momento mínimo "
                     "(11.3.3.4.3) e a 2ª ordem local; em negrito, a que governa o lance.",
                     "Sd/Rd: aproveitamento na superfície de interação com N constante (17.2).")]
+    if la.recusados:
+        corpo += ["<h2>Arranjos testados antes do adotado</h2>",
+                  _tabela(["Arranjo", "Passo que não atendeu"], [[escape(a), escape(m)] for a, m in la.recusados],
+                          ["left", "left"]),
+                  _notas("Do mais leve ao mais pesado; o adotado é o primeiro que passa em todos os passos.")]
+    return _pagina("".join(corpo))
+
+
+def _falha_do_lance(la) -> str:
+    """Faixa vermelha com o primeiro passo que não atende («com a indicação exatamente do passo que não atende»,
+    Eng. Rodrigo, 28/11/2026)."""
+    for k, p in enumerate(la.passos, 1):
+        if not p.ok:
+            item = f" ({escape(p.item)})" if p.item else ""
+            return (f"<table cellspacing='0' cellpadding='8' width='100%' style='border:1px solid {COR['erro']}'>"
+                    f"<tr><td bgcolor='#FDECEC' style='color:{COR['erro']}'><b>✗ Não atende no passo {k}: "
+                    f"{escape(p.titulo)}{item}.</b> <a href='#passo-{k}'>Ver o desenvolvimento</a></td></tr></table>")
+    return ""
+
+
+def _passos(passos) -> str:
+    """Resumo das verificações (uma linha por passo, com η) e o desenvolvimento de cada passo, no modelo das memórias
+    do CYPE 3D (referência do Eng. Rodrigo, 28/11/2026): o passo que não atende fica em vermelho nos dois."""
+    if not passos:
+        return ""
+    linhas = []
+    for k, p in enumerate(passos, 1):
+        estado = (f'<span style="color:{COR["ok"]}; font-weight:600">✓</span>' if p.ok else
+                  f'<span style="color:{COR["erro"]}; font-weight:600">✗ Não atende</span>')
+        tit = f'<a href="#passo-{k}">{escape(p.titulo)}</a>'
+        if not p.ok:
+            tit = f'<b style="color:{COR["erro"]}">{tit}</b>'
+        linhas.append([str(k), tit, escape(p.item) or "—", escape(p.valor) or "—", escape(p.limite) or "—",
+                       barra(p.eta, _pct(p.eta, 1)) if p.eta is not None else "—", estado])
+    resumo = _tabela(["Nº", "Verificação", "Item", "Valor", "Limite", "η", "Estado"], linhas,
+                     ["center", "left", "center", "right", "right", "left", "left"])
+    blocos = []
+    for k, p in enumerate(passos, 1):
+        cor = COR["ok"] if p.ok else COR["erro"]
+        fundo = COR["linha"] if p.ok else "#FDECEC"
+        situacao = "✓ Atende" if p.ok else "✗ NÃO ATENDE: é este o passo que reprova o lance"
+        eta = f" · η = {_pct(p.eta, 1)}" if p.eta is not None else ""
+        blocos.append(
+            f"<a name='passo-{k}'></a><table cellspacing='0' cellpadding='6' width='100%' "
+            f"style='margin:6px 0; border-left:4px solid {cor}'><tr><td bgcolor='{fundo}'>"
+            f"<b>{k}. {escape(p.titulo)}</b>" + (f" <span style='color:{COR['secundario']}'>· NBR 6118:2023, "
+                                                   f"{escape(p.item)}</span>" if p.item else "")
+            + f"<br>{escape(p.detalhe)}<br><span style='color:{cor}; font-weight:600'>{situacao}{eta}</span>"
+            f"</td></tr></table>")
+    return ("<h2>Verificações passo a passo</h2>" + resumo + "<h2>Desenvolvimento</h2>" + "".join(blocos)
+            + _notas("η: o aproveitamento do passo (solicitação/limite, ou limite/valor nos mínimos); acima de "
+                     "100 % não atende. Clique na verificação para ir ao desenvolvimento."))
+
+
+# --------------------------------------------------------------------------------------------- vigas (R.2)
+
+
+def pagina_vigas(ctx: Contexto) -> str:
+    """Uma tabela por pavimento (como o relatório de vigas do TQS), uma linha por viga."""
+    g = ctx.grupo(rgp.VIGAS)
+    if g is None:
+        return pagina_grupo(ctx, rgp.VIGAS)
+    por_local: dict[str, list] = {}
+    for el in g.elementos:
+        por_local.setdefault(el.local or "—", []).append(el)
+    corpo = [_cabecalho_grupo(ctx, g)]
+    for local, elementos in por_local.items():
+        linhas = []
+        for el in elementos:
+            r = ctx.resumo_viga(el.elemento_id)
+            nome = f'<a href="estructo:viga/{el.elemento_id}">{escape(el.nome)}</a>'
+            if r is None or r.erro:
+                linhas.append([nome, "—", escape(r.secao if r else "—"), "—", "—", "—", "—", selo(el.situacao)])
+                continue
+            rho, vv, fl, tor = r.rho_max, r.vsd_vrd2_max, r.flecha_rel_max, r.torcao_max
+            linhas.append([
+                nome, str(len(r.vaos)), escape(r.secao),
+                barra(rho / RHO_MAX if rho is not None else None, _n(rho * 100, 2) if rho is not None else ""),
+                barra(vv, _pct(vv)), barra(fl, _pct(fl)), barra(tor, _pct(tor)) if tor is not None else "—",
+                selo(el.situacao)])
+        corpo.append(f"<h2>{escape(local)}</h2>")
+        corpo.append(_tabela(["Viga", "Vãos", "Seção (cm)", "ρ máx (%)", "VSd/VRd2 máx", "Flecha / limite",
+                              "Torção", "Situação"], linhas,
+                             ["center", "center", "center", "left", "left", "left", "left", "center"]))
+    corpo.append(_notas(
+        "ρ = (As + As′)/Ac da seção de cálculo mais armada; a barra é a fração de 4 % (As,máx, NBR 6118:2023, "
+        "17.3.5.2.4).",
+        "VSd/VRd2: biela comprimida no vão mais solicitado (17.4.2.2). Torção: interação TSd/TRd2 + VSd/VRd2 "
+        "(17.7.2.2), só nos vãos com torção.",
+        "Flecha / limite: a flecha total diferida verificada (at, descontada a contraflecha quando o limite permite) "
+        "sobre o limite do vão (13.3, Tabela 13.3).",
+        "Clique na viga para ver as seções de flexão, a cortante e a flecha de cada vão."))
+    return _pagina("".join(corpo))
+
+
+def pagina_viga(ctx: Contexto, viga_id: str) -> str:
+    r = ctx.resumo_viga(viga_id)
+    g = ctx.grupo(rgp.VIGAS)
+    el = next((x for x in (g.elementos if g else ()) if x.elemento_id == viga_id), None)
+    if r is None or el is None:
+        return _pagina("<h1>Viga</h1><p class='sub'>Viga fora do último processamento.</p>")
+    uf, um = _u("forca"), _u("momento")
+    corpo = [f"<h1>Viga {escape(r.nome)}</h1>",
+             f"<p class='sub'>{escape(el.local or '')} · {escape(r.secao)} cm · {_n(r.comprimento, 2)} m · "
+             f"{len(r.vaos)} vão(s) · {selo(el.situacao)}"
+             + (f" · {escape('; '.join(el.motivos))}" if el.motivos else "") + "</p>"]
+    if r.erro:
+        corpo.append(f"<p style='color:{COR['erro']}'>Sem dimensionamento: {escape(r.erro)}</p>")
+        return _pagina("".join(corpo))
+    flexao = []
+    for s in r.secoes:
+        flexao.append([escape(s.rotulo), _g(s.md, "momento"), _n(s.as_calc, 2), _n(s.as_min, 2),
+                       f"<b>{_n(s.as_adot, 2)}</b>", _n(s.as_comp, 2) if s.as_comp > 1e-9 else "—",
+                       barra(s.rho / RHO_MAX, _n(s.rho * 100, 2)), _n(s.x_d, 2), escape(s.dominio),
+                       selo(rgp.ATENDE if s.ok else rgp.NAO_ATENDE)])
+    cortante, flechas = [], []
+    for v in r.vaos:
+        nome = f"{v.indice}" + (" (balanço)" if v.balanco else "")
+        cortante.append([nome, _n(v.livre, 2), _g(v.vsd, "forca"), _g(v.vrd2, "forca"),
+                         barra(v.vsd_vrd2, _pct(v.vsd_vrd2)), escape(v.estribo or "—"), _n(v.asw, 2),
+                         barra(v.torcao, _pct(v.torcao)) if v.torcao is not None else "—",
+                         selo(rgp.ATENDE if v.cortante_ok else rgp.NAO_ATENDE)])
+        if v.flecha is not None:
+            flechas.append([nome, _n(v.vao_ef, 2), _n(v.flecha * 100, 2), _n(v.flecha_lim * 100, 2),
+                            f"ℓ/{v.flecha_den}", barra(v.flecha_rel, _pct(v.flecha_rel)),
+                            selo(rgp.ATENDE if v.flecha_ok else rgp.NAO_ATENDE)])
+    corpo += ["<h2>Flexão (seções de cálculo)</h2>",
+              _tabela([("Seção", 1, 2), (f"Md ({um})", 1, 2), ("Armadura tracionada (cm²)", 3, 1),
+                       ("As′ (cm²)", 1, 2), ("ρ (%)", 1, 2), ("x/d", 1, 2), ("Domínio", 1, 2), ("Situação", 1, 2)],
+                      flexao, ["left", "right", "right", "right", "right", "right", "left", "center", "center",
+                               "center"], cab2=["calculada", "mínima", "adotada"]),
+              "<h2>Cortante e torção por vão</h2>",
+              _tabela(["Vão", "ℓ0 (m)", f"VSd ({uf})", f"VRd2 ({uf})", "VSd/VRd2", "Estribos", "Asw (cm²/m)",
+                       "Torção", "Situação"], cortante,
+                      ["center", "right", "right", "right", "left", "center", "right", "left", "center"])]
+    if flechas:
+        corpo += ["<h2>Flechas (ELS-DEF)</h2>",
+                  _tabela(["Vão", "ℓ (m)", "Flecha (cm)", "Limite (cm)", "Critério", "Flecha / limite", "Situação"],
+                          flechas, ["center", "right", "right", "right", "center", "left", "center"])]
+    corpo.append(_notas(
+        "Flexão: positivo máximo de cada vão e negativo de cada apoio (envoltória de ELU já redistribuída); "
+        "As adotada = max(As,calc; As,mín) (17.3.5.2.1); ρ = (As + As′)/Ac, barra em relação a 4 % (17.3.5.2.4).",
+        "Cortante: modelo de cálculo dos critérios, VRd2 da biela (17.4.2.2); Asw com todos os ramos dos estribos "
+        "adotados. Torção: interação TSd/TRd2 + VSd/VRd2 ≤ 1 (17.7.2.2).",
+        "Flecha: total diferida no tempo com a fluência (17.3.2.1.2), descontada a contraflecha quando o limite "
+        "permite; limite da Tabela 13.3."))
     return _pagina("".join(corpo))

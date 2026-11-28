@@ -123,6 +123,9 @@ class Escolha:
     secao: object                    # SecaoConcreto com as barras do arranjo
     resultado: object                # secoes_lance.ResultadoLance
     recusados: tuple[tuple[ArranjoRetangular, str], ...]   # mais leves que o escolhido, com a razão
+    # R.2 (28/11/2026, passo a passo no relatório do lance): as `verificacao.Verificacao` do detalhamento do arranjo
+    # escolhido (17.3.5.3, 18.4.2), as mesmas que o aceitaram
+    detalhamento: tuple = ()
 
 
 def secao_sem_torcao(secao, asl_ue: float, lados: tuple[float, float]):
@@ -274,7 +277,7 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
         if aceita_secao is not None and (motivo := aceita_secao(sec)) is not None:
             recusados.append((arr, motivo))
             continue
-        return Escolha(arr, sec, _verificar_grupos(grupos, ss, memo), tuple(recusados))
+        return Escolha(arr, sec, _verificar_grupos(grupos, ss, memo), tuple(recusados), tuple(det))
     raise SemArranjo(f"nenhum dos {len(cat)} arranjos passa; o mais pesado: {recusados[-1][1]}")
 
 

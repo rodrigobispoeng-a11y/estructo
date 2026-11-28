@@ -417,7 +417,7 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
             if aceita_secao is not None and (motivo := aceita_secao(sec)) is not None:
                 recusados.append((arr, motivo))
                 continue
-            return Escolha(arr, sec, _verificar_grupos([(sec, ss)], ss, memo), tuple(recusados))
+            return Escolha(arr, sec, _verificar_grupos([(sec, ss)], ss, memo), tuple(recusados), tuple(det))
         por_comb = {}
         for s in ss:
             por_comb.setdefault(s.combinacao, []).append(s)
@@ -442,5 +442,5 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
         if aceita_secao is not None and (motivo := aceita_secao(sec)) is not None:
             recusados.append((arr, motivo))
             continue
-        return Escolha(arr, sec, _verificar_grupos(grupos, ss, memo), tuple(recusados))
+        return Escolha(arr, sec, _verificar_grupos(grupos, ss, memo), tuple(recusados), tuple(det))
     raise SemArranjo(f"nenhum dos {len(cat)} arranjos passa; o mais pesado: {recusados[-1][1]}")

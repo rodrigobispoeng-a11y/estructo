@@ -69,10 +69,15 @@ def test_paginas_de_pilares(global_pilares):
     p1 = r.pilares.ordenados()[0]
     assert f"estructo:pilar/{p1.pilar_id}" in grupo and "λ máx" in grupo and "52" in grupo
     pilar = rr.pagina(f"pilar/{p1.pilar_id}", ctx)
-    assert f"croqui:{p1.pilar_id}/1" in pilar and "Pilar-padrão com curvatura aproximada" in pilar
+    assert "Pilar-padrão com curvatura aproximada" in pilar
+    # «os arranjos adotados por lance devem aparecer ao clicar no número do lance» (Rodrigo, 28/11/2026 11h59)
+    assert "croqui:" not in pilar and f'href="estructo:pilar/{p1.pilar_id}/1"' in pilar
     assert "52 / 21" in pilar or "21 / 52" in pilar
     lance = rr.pagina(f"pilar/{p1.pilar_id}/1", ctx)
     assert "ELU1" in lance and "Análise local" in lance
+    assert f"croqui:{p1.pilar_id}/1/" in lance and "Arranjo adotado" in lance and "Pilar-padrão com curvatura" in lance
+    # «inclusive com o passo a passo das verificações» (Rodrigo, 28/11/2026 11h59)
+    assert "Verificações passo a passo" in lance and "Desenvolvimento" in lance and "17.3.5.3.1" in lance
     assert "envoltoria_minima" not in lance and "intermediaria" not in lance  # estações com nome legível
     assert [t for t, _a in rr.trilha(f"pilar/{p1.pilar_id}/1", ctx)] == ["Relatórios", "Pilares", "Pilar P1",
                                                                           "Lance 1"]
@@ -124,6 +129,31 @@ def test_situacao_por_grupo_e_aceite():
     assert rgp.estado_conferencia(reg, g2)[0] == rgp.NAO_CONFERIDO
 
 
+def test_passos_do_lance_contra_a_conta_a_mao(global_pilares):
+    """Passo a passo do lance do caso: As,mín = máx(0,15·Nd/fyd; 0,4 %·Ac) = máx(0,15·115,5/43,48; 4,00) = 4,00 cm²
+    (17.3.5.3.1; o Nd da verificação é o maior das seções, sem γn); As,máx na emenda: 8 %·Ac = 80,00 cm²
+    (17.3.5.3.2); bitola máxima bmín/8 = 200/8 = 25 mm (18.4.2.1); VRd2 do lance no limite da biela (17.4.2.2)."""
+    _proj, _ed, r = global_pilares
+    (la,) = rgp.lances_do_pilar(r.pilares.ordenados()[0])
+    passos = {p.titulo: p for p in la.passos}
+    assert passos["Armadura longitudinal mínima"].limite == "4,00 cm²"
+    assert passos["Armadura longitudinal máxima (2·As na emenda)"].limite == "80,00 cm²"
+    assert passos["Bitola máxima"].limite == "25,0 mm"
+    flex = passos["Flexo-compressão oblíqua (seção que governa)"]
+    assert flex.eta == pytest.approx(la.aproveitamento) and flex.ok
+    assert all(p.ok for p in la.passos) and la.recusados      # o adotado passa; os mais leves foram recusados
+    assert "17,3,5" not in " ".join(m for _a, m in la.recusados)   # vírgula só nos números, não nos itens
+
+
+def test_passo_que_nao_atende_fica_marcado():
+    """«E com a indicação exatamente do passo que não atende» (Rodrigo, 28/11/2026 11h59)."""
+    passos = (rgp.PassoVerificacao("Bitola mínima", "18.4.2.1", "8 mm", "10 mm", 1.25, False, "8 < 10"),)
+    la = NS(passos=passos)
+    faixa = rr._falha_do_lance(la)
+    assert "Não atende no passo 1: Bitola mínima (18.4.2.1)" in faixa
+    assert "é este o passo que reprova o lance" in rr._passos(passos)
+
+
 def test_zero_negativo_sem_sinal():
     assert rr._n(-0.001) == rr._n(0.0) and rr._n(-0.5).startswith("-")
 
@@ -154,7 +184,10 @@ def test_janela_navega_e_confere(qtbot, global_pilares):
     assert chamadas == [("pilares", True)] and "Conferido" in j.texto_da_pagina()
     p1 = r.pilares.ordenados()[0]
     j.ir(f"pilar/{p1.pilar_id}")
-    assert "Arranjo adotado por lance" in j.texto_da_pagina()
+    assert "Armadura longitudinal" in j.texto_da_pagina()
+    j.ir(f"pilar/{p1.pilar_id}/1")
+    assert "Arranjo adotado" in j.texto_da_pagina()
+    j.voltar()
     j.voltar()
     assert j.endereco == "grupo/pilares"
     la = ctx.lances(p1.pilar_id)[0]

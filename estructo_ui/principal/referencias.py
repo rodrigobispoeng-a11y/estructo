@@ -162,6 +162,8 @@ class ReferenciasExternasMixin:
             self.escolher_sondagem_cortina(objeto)
         elif acao == jel.ACAO_TIRANTES_CORTINA:                            # P.6h8 (D-686)
             self.editar_tirantes_cortina(objeto)
+        elif acao == jel.ACAO_ANALISE_CORTINA:                             # P.6h9
+            self.abrir_analise_cortina(objeto)
         elif acao == jel.ACAO_APOIOS_ESCADA:
             self.editar_apoios_escada(objeto)
         elif acao in ("recarregar_referencia", "trocar_referencia"):       # P.17g
@@ -291,6 +293,20 @@ class ReferenciasExternasMixin:
             self._aplicar_pelo_dominio([objeto], {"linhas_tirante": janela.linhas()})
             self._ao_clicar_no_3d(cortina.id, False)
         self.janela_tirantes_cortina = None
+
+    def abrir_analise_cortina(self, objeto, resultado=None):
+        """P.6h9: a janela de análise da cortina (diagramas por fase, no estilo do visualizador do pórtico). O cálculo
+        roda fora da linha da interface quando a janela abre sem resultado. Devolve a janela."""
+        from estructo_ui.janelas.analise_cortina import JanelaAnaliseCortina
+        cortina = objeto.obj
+        edificio = getattr(objeto, "edificio", None) or next(
+            (e for e in self.projeto.edificios if any(cortina in getattr(p, "cortinas", ()) for p in e.pavimentos)), None)
+        pav = getattr(objeto, "pavimento", None) or next(
+            (p for p in edificio.pavimentos if cortina in getattr(p, "cortinas", ())), None)
+        janela = JanelaAnaliseCortina(self.projeto, edificio, cortina, float(pav.cota), resultado)
+        self.janela_analise_cortina = janela
+        janela.show()
+        return janela
 
     def editar_camadas_muro(self, objeto) -> None:
         """P.6c8c2: a tabela das camadas do aterro do muro; o OK aplica pelo comando de domínio `alterar`, uma ação só

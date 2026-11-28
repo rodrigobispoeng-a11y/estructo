@@ -912,12 +912,15 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.6h7a Travada pelas lajes dos subsolos (fases do app: balanço até o fundo, depois lajes rígidas em repouso; D-684)
   - [x] P.6h7b Reações das lajes no pórtico como carga horizontal (caso Empuxo; estacas fora do pórtico, decisão de
     28/11/2026; repartição na planta D-685)
-- [ ] P.6h8 Cortina atirantada (linhas de tirantes do app)
+- [x] P.6h8 Cortina atirantada (linhas de tirantes do app)
   - [x] P.6h8a Linhas de tirantes na cortina (tabela no painel), fases automáticas pela folga do critério e cálculo pelo
     motor do app com as verificações dos tirantes (D-686; igual ao MuroCalc, caso C11)
   - [x] P.6h8b Tirantes na escavação e lajes dos subsolos na fase final (D-686 a, D-688)
   - [x] P.6h8c Tirantes no corte típico (interrompidos, bulbo, cotas reais, chamada girada como o GEO5; D-687; cabeça e detalhe 1:10 aprovados em 28/11)
     [validação visual]; armação da longarina e quantitativo dos tirantes depois
+- [ ] P.6h9 Janela de análise da cortina (pedido do Eng. Rodrigo de 28/11/2026), no estilo do visualizador do pórtico,
+  só com a cortina: diagramas de empuxo, M, V e deslocamento por fase e a envoltória das fases, apoios com as reações,
+  tabela dos valores [validação visual]
 - [ ] P.6i (pedido do coordenador de 13/11/2026 16h48, vindo da frente de Blocos: a «Sapata associada» do botão
   Associar pilares está bloqueada porque a sapata não é elemento do modelo) Sapata isolada, associada e com viga
   alavanca como elementos do modelo, no padrão do bloco (Q.2b1/Q.2b2). Domínio combinado com a frente de Blocos

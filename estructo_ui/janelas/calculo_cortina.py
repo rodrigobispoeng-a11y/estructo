@@ -107,12 +107,26 @@ class JanelaCalculoCortina(QWidget):
         col.addWidget(nota)
         linha = QHBoxLayout()
         linha.addStretch(1)
+        self.analise_bt = QPushButton("Análise…")              # P.6h9: diagramas por fase, como no pórtico
+        self.analise_bt.setObjectName("analiseCortina")
+        self.analise_bt.setToolTip("Diagramas de empuxo, esforços e deslocamento de cada fase, com os apoios.")
+        self.analise_bt.clicked.connect(lambda *_: self.abrir_analise())
+        linha.addWidget(self.analise_bt)
         self.recalcular_bt = QPushButton("Recalcular")
         self.recalcular_bt.setObjectName("recalcularCortina")
         self.recalcular_bt.clicked.connect(lambda *_: self.calcular())
         linha.addWidget(self.recalcular_bt)
         col.addLayout(linha)
         self.calcular()
+
+    def abrir_analise(self):
+        """P.6h9: a janela de análise com o resultado desta janela (sem recalcular)."""
+        from estructo_ui.janelas.analise_cortina import JanelaAnaliseCortina
+        pav = next(p for p in self.edificio.pavimentos if p.id == self.pavimento_id)
+        self.janela_analise = JanelaAnaliseCortina(self.projeto, self.edificio, self.cortina, float(pav.cota),
+                                                   self.resultado)
+        self.janela_analise.show()
+        return self.janela_analise
 
     def calcular(self) -> dc.ResultadoCortina:
         r = dc.dimensionar_cortina(self.edificio, self.cortina, self.projeto)

@@ -12,7 +12,7 @@ import copy
 from dataclasses import replace
 
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QPushButton, QTableWidget, QVBoxLayout, QWidget,
+    QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QListWidget, QPushButton, QTableWidget, QVBoxLayout, QWidget,
 )
 
 from estructo.modelo import cortinas as ct
@@ -37,11 +37,12 @@ NOTA = ("Uma linha por nível de tirantes; P0 é a pré-carga de cada tirante. z
 class JanelaTirantesCortina(QDialog):
     """`linhas()` devolve a lista editada (nova; a cortina não muda aqui)."""
 
-    def __init__(self, cortina: ct.CortinaEstacas, pai: QWidget | None = None) -> None:
+    def __init__(self, cortina: ct.CortinaEstacas, pai: QWidget | None = None, edificio=None, projeto=None) -> None:
         super().__init__(pai)
+        self.edificio, self.projeto = edificio, projeto
         self.setObjectName("janelaTirantesCortina")
         self.setWindowTitle(f"Linhas de tirantes — {cortina.nome}")
-        self.resize(1600, 380)
+        self.resize(1600, 560)
         self.cortina = cortina
         self._inicial = copy.deepcopy(list(cortina.linhas_tirante))
         self.campos: list[dict[str, QWidget]] = []
@@ -64,6 +65,14 @@ class JanelaTirantesCortina(QDialog):
         botoes.addWidget(self.botao_remover)
         botoes.addStretch(1)
         coluna.addLayout(botoes)
+        # prévia das fases que o cálculo vai gerar (decisão do Eng. Rodrigo de 28/11/2026), só leitura
+        self.titulo_fases = QLabel("Fases que o cálculo vai gerar")
+        self.titulo_fases.setStyleSheet("font-weight: 600;")
+        coluna.addWidget(self.titulo_fases)
+        self.fases = QListWidget()
+        self.fases.setObjectName("fasesTirantesCortina")
+        self.fases.setMaximumHeight(150)
+        coluna.addWidget(self.fases)
         nota = QLabel(NOTA)
         nota.setWordWrap(True)
         nota.setStyleSheet(f"color:{CORES.texto_secundario};")
@@ -108,6 +117,19 @@ class JanelaTirantesCortina(QDialog):
         return self.linhas() != self._inicial
 
     # --- interno -----------------------------------------------------------------------
+    def _previa_das_fases(self, com_erro) -> None:
+        from estructo.fundacoes.cortinas import dimensionamento as dc
+        self.fases.clear()
+        if com_erro:
+            self.fases.addItem("Corrija os campos para ver as fases.")
+            return
+        try:
+            fases = dc.fases_previstas(self.edificio, self.cortina, self.projeto, self.linhas())
+        except (ValueError, KeyError) as erro:
+            self.fases.addItem(f"Sem prévia: {erro}")
+            return
+        self.fases.addItems(fases or ["Sem linhas: cortina em balanço (uma fase só)."])
+
     def _nova_linha(self, l: ct.LinhaTirante) -> None:
         i = self.tabela.rowCount()
         self.tabela.insertRow(i)
@@ -138,6 +160,7 @@ class JanelaTirantesCortina(QDialog):
             erros = [p.mensagem for p in ct.validar_linhas_tirante(replace(self.cortina, linhas_tirante=self.linhas()),
                                                                    "cortina")]
         self.erros.setText("\n".join(erros))
+        self._previa_das_fases(invalidos or erros)
         alterado = self.alterado()
         self.barra.botao_aplicar.setEnabled(alterado and not erros and not invalidos)
         self.barra.motivo.setText(f"Corrija {len(erros) + len(invalidos)} campo(s)" if erros or invalidos

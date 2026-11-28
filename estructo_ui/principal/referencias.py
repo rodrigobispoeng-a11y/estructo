@@ -288,7 +288,9 @@ class ReferenciasExternasMixin:
         ação só no Ctrl+Z."""
         from estructo_ui.janelas.tirantes_cortina import JanelaTirantesCortina
         cortina = objeto.obj
-        self.janela_tirantes_cortina = janela = JanelaTirantesCortina(cortina, self)
+        edificio = getattr(objeto, "edificio", None) or next(
+            (e for e in self.projeto.edificios if any(cortina in getattr(p, "cortinas", ()) for p in e.pavimentos)), None)
+        self.janela_tirantes_cortina = janela = JanelaTirantesCortina(cortina, self, edificio, self.projeto)
         if janela.exec() and janela.alterado():
             self._aplicar_pelo_dominio([objeto], {"linhas_tirante": janela.linhas()})
             self._ao_clicar_no_3d(cortina.id, False)

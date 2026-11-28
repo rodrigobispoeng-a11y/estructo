@@ -327,3 +327,35 @@ def test_folha_tem_o_detalhe_da_cabeca_so_com_tirantes():
     d0, _ = _corte(linhas=())
     assert cd.documento_cabeca(d0) is None
     assert "DETALHE TÍPICO DA CABEÇA DO TIRANTE" not in _textos_doc(cd.documento_corte_e_estacas(d0, "CE1"))
+
+
+@pytest.mark.parametrize("com_lajes", [False, True])
+def test_previa_das_fases_e_a_do_calculo(com_lajes):
+    """Prévia da janela de tirantes (decisão do Eng. Rodrigo de 28/11/2026): os nomes são os das fases que o cálculo
+    manda ao motor (C11 sem lajes; C12 com as lajes, D-688), e os apoios são os de cada fase, lidos do projeto do app."""
+    proj, ed, c = _caso_com_lajes() if com_lajes else _caso()
+    r = dc.dimensionar_cortina(ed, c, proj)
+    assert r.erro is None, r.erro
+    fases = r.projeto_app["segments"][0]["cortina"]["fases"]
+    previa = dc.fases_previstas(ed, c, proj)
+    assert [p.split(" — ")[0] for p in previa] == [f["nome"] for f in fases]
+    assert previa[0] == "1: escavação até 2,50 m — em balanço"
+    if com_lajes:
+        assert previa[-1] == "Travada pelas lajes — laje a 0,00 m, laje a 3,00 m, laje a 6,00 m, T2"
+    else:
+        assert previa[-1] == "Final — T1, T2"
+
+
+def test_previa_das_fases_na_janela(qtbot):
+    from estructo_ui.janelas.tirantes_cortina import JanelaTirantesCortina
+    proj, ed, c = _caso(linhas=((2.0,),))
+    j = JanelaTirantesCortina(c, edificio=ed, projeto=proj)
+    qtbot.addWidget(j)
+    itens = [j.fases.item(i).text() for i in range(j.fases.count())]
+    assert itens == dc.fases_previstas(ed, c, proj)
+    j.adicionar()
+    itens2 = [j.fases.item(i).text() for i in range(j.fases.count())]
+    assert len(itens2) > len(itens) and itens2 == dc.fases_previstas(ed, c, proj, j.linhas())
+    while j.campos:
+        j.remover(0)
+    assert "balanço" in j.fases.item(0).text()

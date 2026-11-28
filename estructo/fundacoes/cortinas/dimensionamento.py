@@ -260,6 +260,39 @@ def fases_atirantadas_travadas(fases_tirantes, H, lajes, tirantes) -> list[dict]
     return fases
 
 
+def fases_previstas(edificio, cortina, projeto, linhas=None) -> list[str]:
+    """Prévia das fases que o cálculo vai gerar para a cortina atirantada (janela de tirantes, decisão do Eng. Rodrigo
+    de 28/11/2026): o mesmo gerador do app (`tirantes.gerar_fases`, folga do critério) e, com lajes travando, a final
+    da D-688. `linhas` (LinhaTirante) no lugar das da cortina, para a prévia acompanhar a tabela antes do OK. Uma
+    linha de texto por fase: «nome — apoios». Sem linhas: []. Linhas inválidas: ValueError."""
+    from estructo.modelo import cortinas as mc
+    linhas = list(cortina.linhas_tirante if linhas is None else linhas)
+    if not linhas:
+        return []
+    tirantes = [mc.linha_para_app(l) for l in linhas]
+    H = float(cortina.altura_escavacao)
+    try:
+        lajes = lajes_da_cortina(edificio, cortina) if edificio is not None else []
+    except ValueError:
+        lajes = []
+    folga = float(_criterio(projeto, edificio, cortina, "cortinas_folga_fase_tirante")) if edificio is not None \
+        else 0.5
+    seg = dict(cortina=dict(H=H, linhas_tirante=tirantes),
+               criteria=dict(cortina=dict(tirantes=dict(folga_fase=folga))))
+    fases = mti.gerar_fases(seg, folga)
+    if lajes:
+        fases = fases_atirantadas_travadas(fases, H, lajes, tirantes)
+    def apoio(a):
+        if a.get("linha"):
+            return f"T{a['linha']}"                  # a linha da tabela, como o «Tirante k» do gerador
+        return f"laje a {a['cota']:.2f} m".replace(".", ",")
+    saida = []
+    for f in fases:
+        aps = ", ".join(apoio(a) for a in f.get("apoios") or ()) or "em balanço"
+        saida.append(f"{f['nome']} — {aps}")
+    return saida
+
+
 def hipoteses_da_cortina(solo) -> tuple[str, ...]:
     if solo is None:
         return HIPOTESES

@@ -21,14 +21,16 @@ def test_bloco_isolado_no_estilo_do_trimble(qtbot):
     v = exemplo()
     qtbot.addWidget(v)
     ren = v.vista3d.ren
-    assert ren.GetBackground() == pytest.approx(FUNDO, abs=1e-3) and not ren.GetGradientBackground()
+    # os tokens do tema no claro: topo e base #EEEEEE (o degradê fica chapado)
+    assert ren.GetBackground() == pytest.approx(FUNDO, abs=1e-3)
+    assert ren.GetBackground2() == pytest.approx(FUNDO, abs=1e-3)
     luzes = ren.GetLights()
     assert luzes.GetNumberOfItems() == 1
     luz = luzes.GetItemAsObject(0)
     assert luz.LightTypeIsCameraLight() and luz.GetPosition() == pytest.approx((-0.056, 0.067, 0.996))
-    # o bloco translúcido: o cinza do concreto do Trimble (0,765; 0,765; 0,745) com o material medido
+    # o bloco translúcido: o cinza do concreto do Trimble (195/195/190 = 0,765; 0,765; 0,745) com o material medido
     atores = [a for a in v.vista3d._atores(v.vista3d.cena) if isinstance(a, vtkActor)]
-    bloco = [a for a in atores if a.GetProperty().GetColor() == pytest.approx((0.765, 0.765, 0.745))]
+    bloco = [a for a in atores if a.GetProperty().GetColor() == pytest.approx((195 / 255, 195 / 255, 190 / 255))]
     assert bloco
     pr = bloco[0].GetProperty()
     assert (pr.GetAmbient(), pr.GetDiffuse(), pr.GetSpecular()) == pytest.approx((0.529, 0.484, 0.0))

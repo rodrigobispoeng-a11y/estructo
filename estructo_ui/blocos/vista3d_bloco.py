@@ -17,12 +17,8 @@ from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from estructo import unidades as un
 from estructo.fundacoes.blocos import vista as vb
+from estructo_ui.tema import CORES, rgb
 
-# regra 14: o cinza do concreto do Trimble (`renderer_vtk.COR_CONCRETO_TRIMBLE`); o pilar e a estaca um pouco mais
-# escuros, para se distinguirem do bloco translúcido
-COR_BLOCO = (0.765, 0.765, 0.745)
-COR_PILAR = (0.60, 0.60, 0.585)
-COR_ESTACA = (0.68, 0.68, 0.665)
 COR_CARGA = (0.93, 0.62, 0.20)
 COR_REACAO = (0.20, 0.62, 0.40)
 # Q.8b5: tipo dos nós (22.3.2), na esfera do nó: CCC só bielas, CCT um tirante, CTT dois ou mais
@@ -68,10 +64,12 @@ class Vista3DBloco(QWidget):
             aviso.setAlignment(Qt.AlignmentFlag.AlignCenter)
             coluna.addWidget(aviso, 1)
         self.ren = vtkRenderer()
-        # regra 14 (Eng. Rodrigo, 27/11/2026: o estilo do Trimble em TODA vista 3D): fundo #EEEEEE chapado e a luz
-        # presa à câmera; o concreto (bloco, pilares, estacas) com o material medido no Trimble
-        from estructo_ui.vista3d.renderer_vtk import fundo_trimble, luz_trimble
-        fundo_trimble(self.ren)
+        self.ren.SetBackground(*rgb(CORES.bloco_3d_fundo_topo))      # Q.8b9: cores do tema
+        self.ren.SetBackground2(*rgb(CORES.bloco_3d_fundo_base))
+        self.ren.GradientBackgroundOn()
+        # regra 14 (Eng. Rodrigo, 27/11/2026: o estilo do Trimble em TODA vista 3D): no claro, os tokens do fundo são o
+        # #EEEEEE do Trimble (topo = base, sem degradê); a luz única presa à câmera e o concreto com o material medido
+        from estructo_ui.vista3d.renderer_vtk import luz_trimble
         luz_trimble(self.ren)
         self.janela.AddRenderer(self.ren)
         # cubo de navegação: o modelo único de todas as janelas 3D (Eng. Rodrigo, 26/11/2026)
@@ -250,11 +248,12 @@ class Vista3DBloco(QWidget):
         saida = []
         for p in cena.prismas:
             if p.tipo == "bloco":
-                saida.append(concreto(ator(prisma(p.contorno, p.z0, p.z1), COR_BLOCO, 1.0 - self.transparencia)))
+                saida.append(concreto(ator(prisma(p.contorno, p.z0, p.z1), rgb(CORES.bloco_3d_concreto),
+                                           1.0 - self.transparencia)))
             else:
-                saida.append(concreto(ator(prisma(p.contorno, p.z0, p.z1), COR_PILAR, 0.55)))
+                saida.append(concreto(ator(prisma(p.contorno, p.z0, p.z1), rgb(CORES.bloco_3d_pilar), 0.55)))
         for c in cena.cilindros:
-            saida.append(concreto(ator(tubo(c.a, c.b, c.raio, 32), COR_ESTACA, 0.45)))
+            saida.append(concreto(ator(tubo(c.a, c.b, c.raio, 32), rgb(CORES.bloco_3d_estaca), 0.45)))
         r_max = 0.018 * dim
         tipos = {"biela": "bielas", "tirante": "tirantes", "superior": "tirantes", "arranque": "tirantes",
                  "suspensao": "tirantes", "nodal": "nodal"}

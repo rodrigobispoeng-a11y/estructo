@@ -328,6 +328,18 @@ def combinacoes_das_verificacoes(combinacoes, tipos: dict, t0: float | None = No
     return saida
 
 
+def diferenca_de_resultados(a, b):
+    """O resultado `a` − `b` campo a campo (deslocamentos, reações, esforços e GL locais), para a alvenaria com a
+    fluência na grelha (D-729): o longo prazo menos o peso próprio imediato, que já agiu quando a parede foi feita."""
+    from dataclasses import replace
+
+    def menos(da, db):
+        return {k: tuple(x - y for x, y in zip(v, db[k])) if k in db else v for k, v in da.items()}
+    return replace(a, caso=f"{a.caso} − {b.caso}", deslocamentos=menos(a.deslocamentos, b.deslocamentos),
+                   reacoes=menos(a.reacoes, b.reacoes), esforcos=menos(a.esforcos, b.esforcos),
+                   locais=menos(a.locais, b.locais))
+
+
 def calcular(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=None) -> FlechasGrelha:
     """As flechas do pavimento (ver o cabeçalho). `proc`: o `vigas.processamento.ProcessamentoGrelha` com as vigas já
     dimensionadas (o do processamento global); sem ele, a grelha é dimensionada aqui, sem a flecha viga a viga.
@@ -338,6 +350,7 @@ def calcular(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=Non
     from estructo.analitico import els_grelha as eg
     from estructo.analitico.solver import snapshot as ss
     from estructo.fundacoes.blocos.processamento import tipos_dos_casos
+    from estructo.lajes import flecha_diferida as fd
     from estructo.vigas import processamento as pr
     from estructo.vigas import servico as sv
     if proc is None:
@@ -355,7 +368,15 @@ def calcular(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=Non
                 avisos.append(f"{vp.nome}: sem a armadura real na grelha ({erro}); taxa mínima")
         else:
             avisos.append(f"{vp.nome}: não dimensionada; flecha com a taxa mínima da grelha")
-    nl = eg.resolver(proc.snapshot, qp, projeto, edificio, armaduras)
+    # D-729: o motor do #728 (L.6c/L.6j): o aço real das lajes ao lado do das vigas e o método do critério
+    # `grelha_nl_metodo` (incremental com relaxação, D-821); laje que não processa fica na taxa mínima (aviso no proc)
+    armaduras = {**pr.armaduras_das_lajes(proc, projeto, edificio, ocorrencia), **armaduras}
+    nl = eg.resolver_pelo_criterio(proc.snapshot, qp, projeto, edificio, armaduras)
+    dif = fd.diferida_pelos_criterios(projeto, edificio)
+    longo, texto_phi = pr._longo_prazo(proc.snapshot, qp, projeto, edificio, armaduras)
+    if longo is not None:
+        avisos.append(f"flecha diferida pela fluência na grelha (módulo efetivo, {texto_phi.replace('.', ',')}, "
+                      "D-823): visual = grelha do longo prazo; alvenaria = visual − peso próprio imediato")
     snap = nl.snapshot
     tipos_barra = {"grelha_viga": "viga", "grelha_laje": "laje"}
     barras = [(tipos_barra[b.tipo], b.origem[0].elemento_id if b.origem else "", b.no_i, b.no_j)
@@ -375,16 +396,31 @@ def calcular(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=Non
     for vp in proc.vigas.values():
         if vp.entrada is not None:
             try:
-                deformadas_qp[vp.viga_id] = sv.flechas(sv.deformada_da_viga(nl, vp.viga_id, ocorrencia=ocorrencia),
-                                                       vp.entrada)
+                f = sv.flechas(sv.deformada_da_viga(nl, vp.viga_id, ocorrencia=ocorrencia), vp.entrada,
+                               t0=dif.t0_meses)
+                if longo is not None:
+                    f = pr._diferida_da_grelha(f, sv.flechas(sv.deformada_da_viga(longo, vp.viga_id,
+                                                                                  ocorrencia=ocorrencia), vp.entrada),
+                                               texto_phi)
+                deformadas_qp[vp.viga_id] = f
             except (ValueError, KeyError, RuntimeError) as erro:
                 avisos.append(f"{vp.nome}: flecha não calculada ({erro})")
     fl = FlechasGrelha(pavimento_id, nos, barras, avisos=avisos + list(nl.avisos))
-    for chave, comb in combinacoes_das_verificacoes(proc.combinacoes, tipos).items():
+    combs = combinacoes_das_verificacoes(proc.combinacoes, tipos, t0=dif.t0_meses)
+    if longo is not None:                         # D-729: sem o (1 + αf); a visual é a grelha do longo prazo
+        combs["visual"] = replace(qp, nome=f"{qp.nome} (fluência)")
+        combs["alvenaria"] = _combinacao(f"{qp.nome} (fluência) − PP", cb.QUASE_PERMANENTE,
+                                         [("PP", 1.0)] if any(c == "PP" for c, _f in qp.parcelas) else [])
+    for chave, comb in combs.items():
         titulo, den, descricao = VERIFICACOES[chave]
         sk = eg._caso_da_combinacao(proc.snapshot, comb)
         sk = replace(sk, barras=snap.barras)          # a rigidez de Branson da quase permanente, fixa
-        res = ss.resolver_snapshot(sk, comb.nome)
+        if longo is not None and chave == "visual":
+            sk, res = longo.snapshot, longo.resultado
+        else:
+            res = ss.resolver_snapshot(sk, comb.nome)
+        if longo is not None and chave == "alvenaria":     # o peso próprio já agiu quando a parede foi feita
+            res = diferenca_de_resultados(longo.resultado, res)
         w = {n: -float(res.deslocamentos[n][2]) for n in nos if n in res.deslocamentos}
         lajes, campos = flechas_das_lajes(pav, w, nos, nos_da_laje, segmentos_vigas=segmentos, lim_den=den,
                                           com_fluencia=False)

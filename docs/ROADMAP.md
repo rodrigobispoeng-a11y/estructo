@@ -1849,7 +1849,8 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
       em tf
     - [x] U.15r3 (28/11/2026) «Anexo A — Auditoria do processamento»: revisão e data do global, conferência de cada
       grupo (assinatura e aceite) e os avisos da Central dos elementos do memorial
-  - [ ] U.15m Memória da escada viga (`escada_viga_calculo.dimensionar`) e da sapata do equilíbrio da alavanca
+  - [x] U.15m (28/11/2026) Memória da escada viga (`escada_viga_calculo.dimensionar`) e da sapata do equilíbrio da
+    alavanca (`resultado["sapata2"]` do motor da alavanca)
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes
 
 ## Fase V — Vigas de concreto armado (gate G10V, D-280 a D-284, pedido de 13/11/2026)

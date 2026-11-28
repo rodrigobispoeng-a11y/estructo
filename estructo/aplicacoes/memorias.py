@@ -144,6 +144,29 @@ def memoria_escada(doc) -> me.Memoria:
     return m
 
 
+def _memoria_escada_viga(doc) -> me.Memoria | None:
+    """U.15m: a escada espinha de peixe ou em balanço tem a viga dimensionada (D-575): a memória sai do mesmo resultado
+    que armou o detalhe (`escada_viga._dimensionar`, refeito dos dados gravados no documento, como na sapata)."""
+    dados = (doc.aplicacao or {}).get("dados")
+    if not dados:
+        return None
+    from estructo.aplicacoes import escada_aplicacao as ea
+    from estructo.aplicacoes import escada_viga as ev
+    from estructo.aplicacoes import memoria_escada_viga as mev
+    from estructo.modelo import escadas as es
+    d = ea.de_dict(dados)
+    if es.tipo(d.escada) not in ("Espinha de peixe", "Balanço"):
+        return None
+    calc, _n, _pe = ev._dimensionar(d.escada, d.apoios, d.cobrimento, 20.0 if d.fck is None else float(d.fck),
+                                    d.parametros)
+    if calc is None:
+        return None
+    m = mev.memoria_da_escada_viga((doc.aplicacao or {}).get("escada_id") or doc.id, f"Escada {doc.nome}",
+                                   doc.pavimento_id, d.escada, calc["res"])
+    m.secoes.append(memoria_escada(doc).secoes[0])           # o arranjo do detalhe, por último
+    return m
+
+
 def memoria_do_documento(doc) -> me.Memoria | None:
     """A memória do elemento de um documento feito por aplicação (sapata, alavanca, muro), refeita dos dados gravados
     no documento (`doc.aplicacao`); None para o documento desenhado à mão ou de outra aplicação."""
@@ -160,7 +183,7 @@ def memoria_do_documento(doc) -> me.Memoria | None:
         pos, avisos = av.detalhar(d, sp.de_dict(app["sapata2"]) if app.get("sapata2") else None)
         m = memoria_alavanca(d, pos, avisos, doc.id)
     elif tipo == "escada":                                   # M.5
-        return memoria_escada(doc)
+        return _memoria_escada_viga(doc) or memoria_escada(doc)
     elif tipo == "muro":
         d = am.de_dict(app["dados"])
         trechos = am.detalhar_muro(d)

@@ -16,6 +16,7 @@ Rodrigo); as tensões no concreto ficam em MPa, como na norma.
 from __future__ import annotations
 
 import re
+from types import SimpleNamespace as NS
 
 from estructo import memoria as me
 
@@ -197,9 +198,14 @@ def _flexao(sp) -> me.Secao:
 def _itens_do_motor(sp) -> list[me.Secao]:
     """Uma seção por verificação estrutural do motor, na ordem em que ele as faz; resultados iguais em várias
     combinações viram uma linha só («ELU1, ELU3»)."""
+    return _secoes_de(sp.resultado.motor["verificacoes"])
+
+
+def _secoes_de(verificacoes) -> list[me.Secao]:
+    """[(combinação, item, estado, atende, detalhe, fonte)] do motor → uma seção por item (`_itens_do_motor`)."""
     por_item: dict[str, dict[tuple, list[str]]] = {}
     fontes: dict[str, str] = {}
-    for comb, item, _estado, atende, detalhe, fonte in sp.resultado.motor["verificacoes"]:
+    for comb, item, _estado, atende, detalhe, fonte in verificacoes:
         if item == FLEXAO:
             continue
         por_item.setdefault(item, {}).setdefault((detalhe, atende), []).append(comb)
@@ -365,6 +371,52 @@ def memoria_da_alavanca(edificio, ap) -> me.Memoria:
     return m
 
 
+def memoria_da_sapata_do_equilibrio(edificio, ap) -> me.Memoria | None:
+    """U.15m: a sapata do pilar de equilíbrio da viga alavanca, pelo cálculo que o motor da alavanca fez dela
+    (`resultado["sapata2"]`: projeto e análise do SapataCalc, com as ações do P2 que o motor da alavanca montou).
+    Mesma escrita da sapata isolada: dados, solo (verificações geotécnicas das combinações características), flexão
+    pela envoltória e as verificações estruturais do motor. None quando o equilíbrio não é uma sapata calculada."""
+    from estructo.fundacoes.sapatas import motor as mt
+    s2 = ((ap.calculo or {}).get("resultado") or {}).get("sapata2")
+    va = next((v for pav in edificio.pavimentos for v in getattr(pav, "vigas_alavanca", []) or []
+               if v.id == ap.alavanca_id), None)
+    if not s2 or va is None:
+        return None
+    projeto, analise = s2["project"], s2["analysis"]
+    nome_p = projeto["columns"][0]["id"]
+    nomes = {nome_p: nome_p}
+    motor = {"projeto": projeto, "analise": analise, "nomes": nomes,
+             "verificacoes": mt.verificacoes_estruturais(analise), "envoltoria": mt.envoltoria(projeto, analise, nomes)}
+    casos = [NS(nome=r.get("case")) for r in analise.get("results") or []]
+    sp = NS(sapata_id=va.equilibrio, nome="", combinacoes=casos, resultado=NS(motor=motor))
+    pav, s = _sapata_do_modelo(edificio, sp)
+    if s is None:
+        return None
+    m = me.Memoria(s.id, f"Sapata {s.nome} (equilíbrio da {ap.nome})", "Fundações", ap.pavimento_id)
+    m.secoes.append(_dados(edificio, sp, pav, s))
+    m.secoes[0].blocos.insert(0, me.Paragrafo(
+        f"Sapata do pilar de equilíbrio da viga alavanca {ap.nome}, calculada pelo motor do SapataCalc com as ações "
+        "do pilar que o cálculo da alavanca monta (alívio da alavanca, NBR 6122:2022, 5.7)."))
+    geo = []
+    for r in analise.get("results") or []:
+        if r.get("nature") != "Característica":
+            continue
+        for c in r.get("checks") or []:
+            item = c.get("verificacao", "")
+            if item.startswith(mt.GEOTECNICAS) and c.get("estado") in mt.ESTADOS:
+                geo.append((r.get("case"), item, c["estado"], mt.ESTADOS[c["estado"]], c.get("detalhe", ""),
+                            c.get("fonte", "")))
+    if geo:
+        m.secoes += _secoes_de(geo)
+    m.secoes.append(_flexao(sp))
+    m.secoes += _secoes_de(motor["verificacoes"])
+    for aviso in (motor["envoltoria"].get("avisos") or []):
+        m.secoes[0].blocos.append(me.Aviso(texto_do_motor(aviso)))
+    if any(v.situacao == me.NAO_VERIFICADO for v in m.verificacoes()):
+        m.pendencias.append(f"{m.elemento}: há verificação sem dado para concluir (ver a memória).")
+    return m
+
+
 def memorias_do_processamento(edificio, proc, pavimento_id: str = "") -> list[me.Memoria]:
     """As sapatas isoladas e associadas do processamento, as corridas e as vigas alavanca, na ordem natural dos
     nomes."""
@@ -373,6 +425,11 @@ def memorias_do_processamento(edificio, proc, pavimento_id: str = "") -> list[me
              if not pavimento_id or sp.pavimento_id == pavimento_id]
     saida += [(cp.nome, memoria_da_corrida(edificio, cp)) for cp in (getattr(proc, "corridas", None) or {}).values()
               if not pavimento_id or cp.pavimento_id == pavimento_id]
-    saida += [(ap.nome, memoria_da_alavanca(edificio, ap)) for ap in (getattr(proc, "alavancas", None) or {}).values()
-              if not pavimento_id or ap.pavimento_id == pavimento_id]
+    for ap in (getattr(proc, "alavancas", None) or {}).values():
+        if pavimento_id and ap.pavimento_id != pavimento_id:
+            continue
+        saida.append((ap.nome, memoria_da_alavanca(edificio, ap)))
+        eq = memoria_da_sapata_do_equilibrio(edificio, ap)          # U.15m: logo depois da alavanca
+        if eq is not None:
+            saida.append((ap.nome + " ~", eq))
     return [m for _n, m in sorted(saida, key=lambda t: chave_natural(t[0]))]

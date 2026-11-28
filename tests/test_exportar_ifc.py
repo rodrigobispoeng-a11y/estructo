@@ -349,3 +349,33 @@ def test_exportar_so_um_pavimento_ou_selecao(tmp_path):
     pilar = next(q.elemento_id for q in cena.exibidos.values() if q.tipo == "Pilar")
     esperado = sum(1 for q in cena.exibidos.values() if q.elemento_id == pilar)
     assert exportar_edificio(e, tmp_path / "sel.ifc", p, elementos=[pilar]) == esperado
+
+
+def test_escada_armada_em_todos_os_lances_pela_cota_do_pe():
+    """BIM.2f (D-930). Edifício-exemplo completo: E1 no Tipo (cota 3,00, 6 repetições de 2,88) com desnível 2,88 e o
+    detalhe «E1» de um lance. Cálculo manual: pé do lance k = 3,00 + 2,88·(k − 1) − 2,88 = 0,12 + 2,88·(k − 1); as
+    barras do lance k são as do lance 1 transladadas de 2,88·(k − 1) em z (mesmo x, y), e as do lance 1 são as do
+    detalhe com z + 0,12. Antes só o 1º lance tinha barras (a caixa do 3D muda de altura de um lance para outro)."""
+    from estructo.bim.dxf_3d import nomes_dos_elementos
+    from estructo.bim.exportar_ifc import barras_do_edificio
+    from estructo.cena3d import Cena3D
+    from estructo.colisao import colocacao as co
+    from estructo.modelo import arquivo
+    e = arquivo.abrir("exemplos/Edificio-exemplo-completo" + arquivo.EXTENSAO).edificios[0]
+    cena = Cena3D()
+    cena.carregar(e)
+    escada = next(x for pav in e.pavimentos for x in pav.escadas if x.nome == "E1")
+    barras, avisos = barras_do_edificio(e, list(cena.exibidos.values()), nomes_dos_elementos(e))
+    assert not [a for a in avisos if a.startswith("E1")]
+    doc = next(d for d in e.documentos if d.nome == "E1")
+    locais = co.do_documento(doc).barras
+    da_escada = [b for b in barras if b.elemento_id == escada.id]
+    n = len(da_escada) // 6
+    assert len(da_escada) == 6 * n and n > 0
+    zmin_local = min(min(float(p[2]) for p in b.pontos) for b in locais)
+    lance1 = da_escada[:n]
+    assert min(min(p[2] for p in b.pontos) for b in lance1) == pytest.approx(zmin_local + 0.12, abs=1e-6)
+    for k in range(1, 6):
+        for b1, bk in zip(lance1, da_escada[k * n:(k + 1) * n]):
+            d = np.asarray(bk.pontos, float) - np.asarray(b1.pontos, float)
+            assert d == pytest.approx(np.tile([0.0, 0.0, 2.88 * k], (len(d), 1)), abs=1e-6)

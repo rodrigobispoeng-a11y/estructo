@@ -479,6 +479,14 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
         for (pav, _oc), ps in sorted(grupos.items(), key=lambda kv: min(q.z0 for q in kv[1])):
             pts = np.array([(x, y, z) for p in ps for x, y in p.contorno for z in (p.z0, p.z1)], float)
             caixa = (pts.min(axis=0), pts.max(axis=0))
+            if tipo_doc == "escada" and local is not None:
+                pe = _pe_da_escada(edificio, pav, _oc, eid, float(local[1][2] - local[0][2]))
+                if pe is None:
+                    continue
+                # BIM.2f (D-930): a altura vem do modelo, não da caixa do 3D (o fundo liso desce abaixo do pé e o
+                # último degrau fica um espelho abaixo da chegada, então a caixa muda de lance para lance)
+                caixa = (np.array([caixa[0][0], caixa[0][1], pe]),
+                         np.array([caixa[1][0], caixa[1][1], pe + float(local[1][2] - local[0][2])]))
             t = transformacao_por_caixas(local, caixa, tolerancia=tol, folga_comprimento=folga) if local else None
             if t is None and proprios and len(c.hospedeiros) > 1:
                 t = _por_ancora(c.hospedeiros, proprios[0], caixa, solidos, por_nome)
@@ -505,6 +513,28 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
                           "diferente da do detalhe)")
         feitos.add(eid)
     return barras, avisos
+
+
+def _pe_da_escada(edificio, pavimento_id: str, ocorrencia: int, escada_id: str, altura_detalhe: float,
+                  tolerancia: float = 0.10) -> float | None:
+    """BIM.2f (D-930): a cota do pé do lance na ocorrência (a mesma de `geometria.solidos.solidos_da_escada`: cota da
+    ocorrência − desnível + deslocamento do concreto), ou None quando o desnível do lance nessa ocorrência difere do
+    detalhe (± `tolerancia`): o detalhe de um lance não serve a outro de altura diferente (não inventar)."""
+    from estructo.modelo import escadas as esc
+    from estructo.modelo import pavimento_tipo as pt
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    escada = next((e for e in getattr(pav, "escadas", ()) or () if e.id == escada_id), None) if pav else None
+    inst = next((i for i in edificio.instancias_de(pavimento_id) if i.indice == ocorrencia), None)
+    if escada is None or inst is None:
+        return None
+    r = pt.ler(escada, pavimento_id, inst.indice)
+    try:
+        desnivel = float(r.desnivel_inicio) - float(r.desnivel_fim or 0.0)
+        if abs(desnivel - altura_detalhe) > tolerancia:
+            return None
+        return float(inst.cota) - float(r.desnivel_inicio) + esc.deslocamento_do_concreto(r)
+    except (TypeError, ValueError):
+        return None
 
 
 def _barras_das_estacas(doc, prismas) -> tuple[list[BarraIFC], list[str]]:

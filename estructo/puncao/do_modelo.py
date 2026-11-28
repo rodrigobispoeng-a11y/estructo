@@ -146,15 +146,19 @@ def _em_laje_macica(pavimento, ponto) -> bool:
 
 
 def laje_do_pilar(pavimento, poli):
-    """A laje maciça que envolve o pilar (centroide ou um vértice no contorno dela); None se não há."""
+    """A laje maciça que envolve o pilar (centroide ou um vértice no contorno dela); None se não há.
+
+    Duas ou mais lajes chegando ao pilar: a de MENOR espessura (menor d, τSd maior; hipótese conservadora da revisão
+    da D-490, NBR 6118:2023 19.5.2 com d médio da laje mais fina). Empate: a primeira pelo nome."""
     c = pg.centroide(poli)
+    tocam = []
     for laje in sorted(pavimento.lajes, key=lambda x: x.nome):
         if laje.tipo != "Maciça" or laje.nervura is not None or len(laje.contorno) < 3:
             continue
         if pg.ponto_no_poligono(c, laje.contorno) != pg.FORA or \
                 any(pg.ponto_no_poligono(p, laje.contorno) != pg.FORA for p in poli):
-            return laje
-    return None
+            tocam.append(laje)
+    return min(tocam, key=lambda x: x.espessura) if tocam else None
 
 
 def vigas_no_pilar(pavimento, poli) -> list:

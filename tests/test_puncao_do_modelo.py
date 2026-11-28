@@ -148,3 +148,20 @@ def test_pilar_interno_com_carga_gera_armadura_e_detalhe():
     assert any("colapso progressivo" in a for a in p5.avisos)
     rotulos = [p.rotulo for p in p5.detalhamento.posicoes]
     assert any("porta-estribo" in r for r in rotulos) and rotulos[0].split()[1] == "N1"
+
+
+def test_duas_lajes_no_pilar_usa_a_menor_espessura():
+    """D-490, revisão (fatia 2): quando duas lajes maciças de espessuras diferentes chegam ao pilar, a punção usa a
+    menor h (menor d, τSd maior: conservador), não a primeira pelo nome. Oráculo à mão: pilar 40 × 30 em (6; 6),
+    L1 (h = 20 cm) à esquerda de x = 6 e L2 (h = 16 cm) à direita; os dois contornos tocam o pilar, logo a laje
+    escolhida é L2 (0,16 < 0,20), qualquer que seja a ordem dos nomes."""
+    pav = Pavimento("Tipo", 3.0, 3.0, "Tipo")
+    grossa = el.Laje("L1", contorno=[(0.0, 0.0), (6.0, 0.0), (6.0, 12.0), (0.0, 12.0)], espessura=0.20)
+    fina = el.Laje("L2", contorno=[(6.0, 0.0), (12.0, 0.0), (12.0, 12.0), (6.0, 12.0)], espessura=0.16)
+    pav.lajes += [grossa, fina]
+    poli = [(5.8, 5.85), (6.2, 5.85), (6.2, 6.15), (5.8, 6.15)]
+    assert dm.laje_do_pilar(pav, poli) is fina
+    pav.lajes.reverse()
+    assert dm.laje_do_pilar(pav, poli) is fina
+    # uma laje só: a de sempre
+    assert dm.laje_do_pilar(Pavimento("T", 3.0, 3.0, "Tipo", lajes=[grossa]), poli) is grossa

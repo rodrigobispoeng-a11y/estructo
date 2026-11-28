@@ -365,7 +365,8 @@ def _disparar_lentos(api: Api, log: Relatorio) -> None:
 
 def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | None = None,
             log: Relatorio | None = None, pausa: float = 2.0,
-            lote_verde: list[tuple[int, str]] | None = None) -> Relatorio:
+            lote_verde: list[tuple[int, str]] | None = None,
+            lote_vermelho: list[tuple[int, str]] | None = None) -> Relatorio:
     """Anda a fila um passo: mescla o que pode e completa a vez (main trazida + CI disparado) até N PRs."""
     log = log or Relatorio()
     fila = na_fila(api.prs_abertos())
@@ -409,7 +410,9 @@ def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | 
     um_a_um: set[int] | None = None                       # None = todos (lote desligado ou com menos de 2)
     if lote_ligado():
         em_curso = lote_em_curso(api, rodada_atual)
-        vermelho = ultimo_lote_vermelho(api, rodada_atual)
+        # o lote que acabou de falhar é a própria rodada (ainda em curso quando a fila roda): vem por --lote-vermelho;
+        # sem isso os mesmos commits voltavam ao lote seguinte e o lote falhava de novo (28/11/2026)
+        vermelho = lote_vermelho or ultimo_lote_vermelho(api, rodada_atual)
         um_a_um = {pr["number"] for pr in fila if _no_lote(vermelho, pr["number"], pr["head"]["sha"])}
         candidatos = []
         for pr in fila:
@@ -513,6 +516,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--verde", nargs=2, metavar=("PR", "SHA"))
     p.add_argument("--lote", default="", help="membros do lote que acabou de passar: #N@sha,#M@sha")
+    p.add_argument("--lote-vermelho", default="", help="membros do lote que acabou de falhar: #N@sha,#M@sha")
     a = p.parse_args(argv)
     token, repo = os.environ.get("GITHUB_TOKEN"), os.environ.get("GITHUB_REPOSITORY")
     if not token or not repo:
@@ -520,7 +524,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     rodada = int(os.environ["GITHUB_RUN_ID"]) if os.environ.get("GITHUB_RUN_ID") else None
     verde = (int(a.verde[0]), a.verde[1]) if a.verde and a.verde[0] else None
-    avancar(Api(token, repo), verde=verde, rodada_atual=rodada, lote_verde=ler_lote(a.lote))
+    avancar(Api(token, repo), verde=verde, rodada_atual=rodada, lote_verde=ler_lote(a.lote),
+            lote_vermelho=ler_lote(a.lote_vermelho))
     return 0
 
 

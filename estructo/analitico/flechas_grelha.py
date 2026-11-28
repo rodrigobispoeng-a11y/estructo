@@ -406,14 +406,16 @@ def calcular(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=Non
     return fl
 
 
-def linha_entre_pontos(fl: FlechasGrelha, a, b, n: int = 200) -> dict:
+def linha_entre_pontos(fl: FlechasGrelha, a, b, n: int = 200, chave: str | None = None) -> dict:
     """Reta entre dois pontos da planta (pedido do Eng. Rodrigo, 28/11/2026): o campo da verificação mostrada ao longo
     dela (interpolação linear dos nós da grelha e da malha das lajes), a distorção |wb − wa|/L e a flecha relativa à
-    corda, a maior |w(s) − (wa + (wb − wa)·s/L)|, com a posição. Fora da grelha, o nó mais próximo."""
+    corda, a maior |w(s) − (wa + (wb − wa)·s/L)|, com a posição. Fora da grelha, o nó mais próximo. `chave`: a
+    verificação (None = a mostrada)."""
     import numpy as np
     from scipy.interpolate import LinearNDInterpolator, NearestNDInterpolator
-    pts = [(x, y, fl.w[k]) for k, (x, y, _z) in fl.nos.items() if k in fl.w]
-    for p, _t in fl.campos.values():
+    vf = fl.verificacoes[chave] if chave else fl.verificacao
+    pts = [(x, y, vf.w[k]) for k, (x, y, _z) in fl.nos.items() if k in vf.w]
+    for p, _t in vf.campos.values():
         pts += p
     xy = np.array([(x, y) for x, y, _w in pts])
     w = np.array([v for _x, _y, v in pts])
@@ -430,3 +432,119 @@ def linha_entre_pontos(fl: FlechasGrelha, a, b, n: int = 200) -> dict:
     return {"a": tuple(a), "b": tuple(b), "L": L, "wa": wa, "wb": wb,
             "distorcao": abs(wb - wa) / L if L > TOL else 0.0, "flecha_relativa": float(abs(rel[k])),
             "s_max": float(ts[k] * L), "s": [float(t * L) for t in ts], "w": [float(x) for x in v]}
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Alinhamentos de alvenaria (pedido do Eng. Rodrigo, 28/11/2026: «Habilite a opção de indicar os alinhamentos de
+# alvenaria»). A verificação «Alvenarias» da Tabela 13.3 vale onde há parede: a flecha relativa ao longo da parede, não
+# o máximo da laje. Hipóteses (D-721, item 5): cada trecho reto da parede é um vão de ℓ = o comprimento do trecho; a
+# flecha relativa à corda dos extremos ≤ min(ℓ/500, 10 mm) e a distorção |wb − wa|/ℓ ≤ θ = 0,0017 rad (a rotação-limite
+# da mesma linha da tabela), as duas no campo da verificação das alvenarias.
+LIMITE_ALVENARIA = 500                  # ℓ/500 (NBR 6118:2023, Tabela 13.3, paredes de alvenaria)
+LIMITE_ALVENARIA_ABS = 0.010            # m, 10 mm (mesma linha)
+ROTACAO_ALVENARIA = 0.0017              # rad (mesma linha)
+MODELO, INDICADO = "modelo", "indicado"
+
+
+@dataclass(frozen=True)
+class Alinhamento:
+    nome: str
+    pontos: tuple[tuple[float, float], ...]          # m, planta
+    origem: str = INDICADO                           # MODELO (carga de parede lançada) | INDICADO (na vista)
+    elemento_id: str = ""
+
+
+@dataclass(frozen=True)
+class TrechoAlvenaria:
+    alinhamento: Alinhamento
+    indice: int                                      # trecho i: pontos[i] → pontos[i + 1]
+    L: float                                         # m
+    flecha_relativa: float                           # m
+    distorcao: float                                 # rad
+    ponto: tuple[float, float]                       # m, onde está a flecha relativa máxima
+    s: tuple[float, ...] = field(default=(), compare=False, repr=False)      # m, posições ao longo do trecho
+    w: tuple[float, ...] = field(default=(), compare=False, repr=False)      # m, campo nelas (para a vista)
+
+    @property
+    def a(self) -> tuple[float, float]:
+        return self.alinhamento.pontos[self.indice]
+
+    @property
+    def b(self) -> tuple[float, float]:
+        return self.alinhamento.pontos[self.indice + 1]
+
+    @property
+    def lim(self) -> float:
+        return min(self.L / LIMITE_ALVENARIA, LIMITE_ALVENARIA_ABS)
+
+    @property
+    def ok_flecha(self) -> bool:
+        return self.flecha_relativa <= self.lim + TOL
+
+    @property
+    def ok_distorcao(self) -> bool:
+        return self.distorcao <= ROTACAO_ALVENARIA + TOL
+
+    @property
+    def ok(self) -> bool:
+        return self.ok_flecha and self.ok_distorcao
+
+
+def _recorte(pontos, t0: float, t1: float) -> list[tuple[float, float]]:
+    """A polilinha entre os comprimentos t0 e t1 (m) a partir do primeiro ponto."""
+    out, acum = [], 0.0
+    for a, b in zip(pontos, pontos[1:]):
+        L = math.dist(a, b)
+        if L <= TOL:
+            continue
+        s0, s1 = max(t0, acum), min(t1, acum + L)
+        if s1 > s0 + TOL:
+            pa = (a[0] + (b[0] - a[0]) * (s0 - acum) / L, a[1] + (b[1] - a[1]) * (s0 - acum) / L)
+            pb = (a[0] + (b[0] - a[0]) * (s1 - acum) / L, a[1] + (b[1] - a[1]) * (s1 - acum) / L)
+            if not out or math.dist(out[-1], pa) > TOL:
+                out.append(pa)
+            out.append(pb)
+        acum += L
+    return out
+
+
+def alinhamentos_do_pavimento(pavimento) -> list[Alinhamento]:
+    """As paredes já lançadas como carga (janela de paredes pré-definidas, D-463, `alvenarias.da_origem`): as cargas
+    lineares sobre as lajes e as das vigas (no trecho carregado). Cargas lineares digitadas sem parede não entram (o
+    usuário as indica na vista)."""
+    from estructo.cargas import alvenarias as av
+    out: list[Alinhamento] = []
+    for laje in getattr(pavimento, "lajes", []):
+        for k, c in enumerate(getattr(laje, "cargas_lineares", [])):
+            par = av.da_origem(c.origem)
+            if par and len(c.pontos) >= 2:
+                out.append(Alinhamento(f"{laje.nome} · {c.descricao or par[0]}", tuple(map(tuple, c.pontos)),
+                                       MODELO, laje.id))
+    for viga in getattr(pavimento, "vigas", []):
+        for c in getattr(viga, "cargas", []):
+            par = av.da_origem(c.origem)
+            if not par or len(viga.pontos) < 2:
+                continue
+            pts = list(map(tuple, viga.pontos))
+            if c.trecho is not None:
+                pts = _recorte(pts, *c.trecho)
+            if len(pts) >= 2:
+                out.append(Alinhamento(f"{viga.nome} · {c.descricao or par[0]}", tuple(pts), MODELO, viga.id))
+    return out
+
+
+def verificar_alinhamentos(fl: FlechasGrelha, alinhamentos, chave: str = "alvenaria") -> list[TrechoAlvenaria]:
+    """Cada trecho reto de cada alinhamento contra a linha das paredes da Tabela 13.3 (ver acima), no campo `chave`."""
+    out = []
+    if chave not in fl.verificacoes:
+        return out
+    for al in alinhamentos:
+        for i, (a, b) in enumerate(zip(al.pontos, al.pontos[1:])):
+            if math.dist(a, b) <= TOL:
+                continue
+            r = linha_entre_pontos(fl, a, b, chave=chave)
+            t = r["s_max"] / r["L"]
+            out.append(TrechoAlvenaria(al, i, r["L"], r["flecha_relativa"], r["distorcao"],
+                                       (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])),
+                                       tuple(r["s"]), tuple(r["w"])))
+    return out

@@ -349,12 +349,19 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     return saida
 
 
+COR_ALVENARIA_OK = (0.25, 0.60, 1.00)          # azul: fora da paleta da flecha (verde → vermelho)
+COR_ALVENARIA_FALHA = (1.00, 0.20, 0.90)       # magenta
+
+
 def atores_flechas(fl, ampliacao: float = 0.0, opacidade_laje: float = 1.0, isolinhas: bool = True,
-                   texto: int = 11, selecionado: str = "", linha: dict | None = None) -> dict[str, list]:
+                   texto: int = 11, selecionado: str = "", linha: dict | None = None,
+                   alvenarias=None) -> dict[str, list]:
     """Atores VTK das flechas da grelha (`analitico.flechas_grelha`, sem Qt; pedido do Eng. Rodrigo de 28/11/2026):
     «lajes» (superfície de cada laje na cor contínua da paleta do TQS, opacidade ajustável), «isolinhas» (nas divisas
     das 14 faixas da legenda), «vigas» (eixo grosso pintado pela flecha), «selecao» e «legenda» (em cm, como o TQS).
-    `ampliacao` > 0: deformada, z − ampliação·w (perspectiva); 0: plana na cota da grelha."""
+    `ampliacao` > 0: deformada, z − ampliação·w (perspectiva); 0: plana na cota da grelha. `alvenarias`: os trechos
+    de parede verificados (`flechas_grelha.verificar_alinhamentos`), «alvenarias» em verde (atende) ou vermelho, com
+    a flecha relativa e o limite no meio de cada trecho."""
     from vtkmodules.vtkCommonCore import vtkDoubleArray, vtkPoints, vtkUnsignedCharArray
     from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
     from vtkmodules.vtkFiltersCore import vtkContourFilter
@@ -518,6 +525,39 @@ def atores_flechas(fl, ampliacao: float = 0.0, opacidade_laje: float = 1.0, isol
         txt = (f"L = {_fmt(linha['L'])} m   distorção = {'1/' + str(round(1 / dist)) if dist > 1e-9 else '0'}   "
                f"flecha relativa = {_fmt(linha['flecha_relativa'] * 100)} cm")
         saida["linha"] = [a, rotulo(txt, meio, (1.0, 1.0, 1.0), int(texto) + 2)]
+    if alvenarias:                              # alinhamentos de alvenaria (Tabela 13.3, paredes)
+        zc = sum(z0.values()) / len(z0) if z0 else 0.0
+        lista = []
+        for ok in (True, False):
+            pts, cel = vtkPoints(), vtkCellArray()
+            for t in (t for t in alvenarias if t.ok == ok):
+                (ax, ay), (bx, by) = t.a, t.b
+                ss_, ws_ = (t.s, t.w) if t.s else ((0.0, t.L), (0.0, 0.0))
+                ids = [pts.InsertNextPoint(ax + s_ / t.L * (bx - ax), ay + s_ / t.L * (by - ay),
+                                           zc - ampliacao * w_ + 0.03) for s_, w_ in zip(ss_, ws_)]
+                cel.InsertNextCell(len(ids), ids)
+            if not cel.GetNumberOfCells():
+                continue
+            poly = vtkPolyData()
+            poly.SetPoints(pts)
+            poly.SetLines(cel)
+            m = vtkPolyDataMapper()
+            m.SetInputData(poly)
+            a = vtkActor()
+            a.SetMapper(m)
+            a.GetProperty().SetColor(*(COR_ALVENARIA_OK if ok else COR_ALVENARIA_FALHA))
+            a.GetProperty().SetLineWidth(6.0)
+            a.GetProperty().LightingOff()
+            lista.append(a)
+        for t in alvenarias:
+            (ax, ay), (bx, by) = t.a, t.b
+            meio = ((ax + bx) / 2, (ay + by) / 2, zc + 0.02 * max(diag, 1.0))
+            txt = f"{_fmt(t.flecha_relativa * 100)} ≤ {_fmt(t.lim * 100)} cm" if t.ok_flecha else \
+                f"{_fmt(t.flecha_relativa * 100)} > {_fmt(t.lim * 100)} cm"
+            if not t.ok_distorcao:
+                txt += f"  θ 1/{round(1 / t.distorcao)}"
+            lista.append(rotulo(txt, meio, COR_ALVENARIA_OK if t.ok else COR_ALVENARIA_FALHA, int(texto)))
+        saida["alvenarias"] = lista
     saida["legenda"] = [barra_de_legenda(lut, "cm", texto)]
     return saida
 
@@ -976,6 +1016,24 @@ class VisualizadorEsforcos(QWidget):
         self.acao_reta.toggled.connect(self._reta_mudou)
         self._reta_pontos: list = []
         self.linha_flechas = None
+        # alinhamentos de alvenaria (pedido de 28/11: «Habilite a opção de indicar os alinhamentos de alvenaria»): as
+        # paredes lançadas como carga entram sozinhas; outras se indicam com dois cliques (D-721, item 5)
+        self.acao_alvenarias = self._acao("Alvenarias", "alvenarias_flechas", "Mostra os alinhamentos de alvenaria (as "
+                                          "paredes lançadas como carga e as indicadas) verificados na Tabela 13.3: "
+                                          "flecha relativa ≤ ℓ/500 e 10 mm, rotação ≤ 0,0017 rad, no campo das "
+                                          "alvenarias.", marcada=True, nome="alvenariasFlechas")
+        self.acao_alvenarias.toggled.connect(lambda _v: self._alvenarias_mudou())
+        self.acao_indicar_alvenaria = self._acao("Indicar parede", "indicar_alvenaria", "Clique o início e o fim de "
+                                                 "uma parede na planta: o trecho entra nos alinhamentos de alvenaria "
+                                                 "e é verificado.", nome="indicarAlvenaria")
+        self.acao_indicar_alvenaria.toggled.connect(self._indicar_alvenaria_mudou)
+        self.acao_limpar_alvenarias = self._acao("Limpar paredes", "limpar_alvenarias", "Apaga as paredes indicadas "
+                                                 "neste pavimento (as lançadas como carga ficam).", marcavel=False,
+                                                 nome="limparAlvenarias")
+        self.acao_limpar_alvenarias.triggered.connect(self.limpar_alvenarias)
+        self.alinhamentos_indicados: dict[str, list] = {}    # pavimento → `flechas_grelha.Alinhamento` indicados
+        self.trechos_alvenaria: list = []
+        self._parede_pontos: list = []
         self.acao_isolinhas = self._acao("Isolinhas", "isolinhas", "Linhas de mesma flecha nas divisas das faixas da "
                                          "legenda.", marcada=True, nome="isolinhasFlechas")
         self.acao_isolinhas.toggled.connect(lambda _v: self._desenhar_diagramas())
@@ -987,7 +1045,7 @@ class VisualizadorEsforcos(QWidget):
         self.transparencia_lajes.setObjectName("transparenciaLajesFlechas")
         self.transparencia_lajes.setToolTip("Transparência das lajes: 0 % sólidas.")
         for a in (self.acao_flechas, self.acao_isolinhas, self.acao_reta, *self.acoes_vista_flechas.actions(),
-                  *self.acoes_verificacao.actions()):
+                  *self.acoes_verificacao.actions(), *self._acoes_alvenaria()):
             a.setEnabled(False)
         self.acao_ocultar = self._acao("Ocultar", "ocultar", "Oculta o elemento escolhido na árvore ou na vista.",
                                        marcavel=False)
@@ -1017,6 +1075,7 @@ class VisualizadorEsforcos(QWidget):
              + [self._botao(a, True) for a in self.acoes_verificacao.actions()]
              + [self._botao(a) for a in self.acoes_vista_flechas.actions()] + [self._botao(self.acao_isolinhas),
                                                                                 self._botao(self.acao_reta)]
+             + [self._botao(a) for a in self._acoes_alvenaria()]
              + [self._coluna_deslizantes(self.ampliacao_flechas, self.transparencia_lajes)]),
         ]
 
@@ -1180,7 +1239,8 @@ class VisualizadorEsforcos(QWidget):
         if self.flechas is not None and self.acao_flechas.isChecked():
             self._atores = atores_flechas(self.flechas, self._ampliacao(), 1.0 - self.transparencia_lajes.value() / 100,
                                           self.acao_isolinhas.isChecked(), self.texto.value(), self.selecionado,
-                                          self.linha_flechas)
+                                          self.linha_flechas,
+                                          self.trechos_alvenaria if self.acao_alvenarias.isChecked() else None)
             # a malha das barras de laje e o eixo das vigas sem cor ficam por baixo da superfície deformada: somem
             for k in ("laje", "viga"):
                 for a in self.vista._atores_analiticos.get(k, []):
@@ -1325,12 +1385,15 @@ class VisualizadorEsforcos(QWidget):
 
     def _flechas_mudou(self, ligado: bool) -> None:
         for a in (self.acao_isolinhas, self.acao_reta, *self.acoes_vista_flechas.actions(),
-                  *self.acoes_verificacao.actions()):
+                  *self.acoes_verificacao.actions(), *self._acoes_alvenaria()):
             a.setEnabled(bool(ligado))
-        if not ligado and self.acao_reta.isChecked():
-            self.acao_reta.setChecked(False)
+        if not ligado:
+            for a in (self.acao_reta, self.acao_indicar_alvenaria):
+                if a.isChecked():
+                    a.setChecked(False)
         if not ligado:
             self.flechas = None
+            self.trechos_alvenaria = []
             self.vista.redesenhar_analitico()      # a malha das lajes e as vigas voltam
             self.redesenhar()
             self.escolher(self.selecionado)
@@ -1351,8 +1414,76 @@ class VisualizadorEsforcos(QWidget):
             self.acao_flechas.setChecked(False)
             return
         self.flechas.atual = self.acoes_verificacao.checkedAction().data()
+        self._verificar_alvenarias()
         self._vista_flechas()
         self._tabela_flechas()
+
+    # --- alinhamentos de alvenaria -----------------------------------------------------------------------------------
+    def _acoes_alvenaria(self) -> tuple:
+        return self.acao_alvenarias, self.acao_indicar_alvenaria, self.acao_limpar_alvenarias
+
+    def _pavimento_atual(self):
+        chave = self.modelo.currentData() or ""
+        pav_id = va.chave_da_grelha(chave)[0] if chave else None
+        return next((p for p in self.edificio.pavimentos if p.id == pav_id), None)
+
+    def alinhamentos_alvenaria(self) -> list:
+        """As paredes do pavimento: as lançadas como carga (modelo) e as indicadas nesta janela."""
+        from estructo.analitico import flechas_grelha as fg
+        pav = self._pavimento_atual()
+        if pav is None:
+            return []
+        return fg.alinhamentos_do_pavimento(pav) + list(self.alinhamentos_indicados.get(pav.id, []))
+
+    def _verificar_alvenarias(self) -> None:
+        from estructo.analitico import flechas_grelha as fg
+        self.trechos_alvenaria = (fg.verificar_alinhamentos(self.flechas, self.alinhamentos_alvenaria())
+                                  if self.flechas is not None else [])
+
+    def _alvenarias_mudou(self) -> None:
+        if self.flechas is None:
+            return
+        self._desenhar_diagramas()
+        self._tabela_flechas()
+
+    def _indicar_alvenaria_mudou(self, ligado: bool) -> None:
+        self._parede_pontos = []
+        if ligado:
+            if self.acao_reta.isChecked():
+                self.acao_reta.setChecked(False)
+            if not self.acao_alvenarias.isChecked():
+                self.acao_alvenarias.setChecked(True)
+        self.vista.clique_livre = self._ponto_da_parede if ligado else (
+            self._ponto_da_reta if self.acao_reta.isChecked() else None)
+
+    def _ponto_da_parede(self, ponto) -> None:
+        """Clique com «Indicar parede» ligado: o 1º ponto espera o 2º; o 2º cria a parede (o comando continua)."""
+        self._parede_pontos = (self._parede_pontos + [tuple(ponto[:2])])[-2:]
+        if len(self._parede_pontos) == 2:
+            self.indicar_parede(*self._parede_pontos)
+            self._parede_pontos = []
+
+    def indicar_parede(self, a, b):
+        from estructo.analitico import flechas_grelha as fg
+        pav = self._pavimento_atual()
+        if pav is None or math.dist(a, b) <= 1e-6:
+            return None
+        lista = self.alinhamentos_indicados.setdefault(pav.id, [])
+        al = fg.Alinhamento(f"Parede {len(lista) + 1}", (tuple(a), tuple(b)), fg.INDICADO)
+        lista.append(al)
+        self._verificar_alvenarias()
+        self._desenhar_diagramas()
+        self._tabela_flechas()
+        return al
+
+    def limpar_alvenarias(self) -> None:
+        pav = self._pavimento_atual()
+        if pav is not None:
+            self.alinhamentos_indicados.pop(pav.id, None)
+        self._verificar_alvenarias()
+        if self.flechas is not None:
+            self._desenhar_diagramas()
+            self._tabela_flechas()
 
     def _ampliacao(self) -> float:
         """Fator da deformada: em planta 0; em perspectiva a maior flecha vira 8 % do pavimento × o deslizante."""
@@ -1378,10 +1509,13 @@ class VisualizadorEsforcos(QWidget):
 
     def _reta_mudou(self, ligado: bool) -> None:
         self._reta_pontos = []
+        if ligado and self.acao_indicar_alvenaria.isChecked():
+            self.acao_indicar_alvenaria.setChecked(False)
         if not ligado:
             self.linha_flechas = None
             self._desenhar_diagramas()
-        self.vista.clique_livre = self._ponto_da_reta if ligado else None
+        self.vista.clique_livre = self._ponto_da_reta if ligado else (
+            self._ponto_da_parede if self.acao_indicar_alvenaria.isChecked() else None)
 
     def _ponto_da_reta(self, ponto) -> None:
         """Clique na vista com «Reta» ligada: o 1º ponto espera o 2º; o 2º desenha a reta com a distorção."""
@@ -1415,7 +1549,10 @@ class VisualizadorEsforcos(QWidget):
         ver = fl.verificacao
         nao = sum(not f.ok for f in fl.lajes) + sum(not v.ok for v in fl.vigas)
         self.titulo_dados.setText(f"{ver.titulo} (ℓ/{ver.lim_den}) • {ver.combinacao} • máx {_fmt(fl.maximo * 100)} cm"
-                                  " • " + ("todas atendem" if not nao else f"{nao} não atende(m)"))
+                                  " • " + ("todas atendem" if not nao else f"{nao} não atende(m)")
+                                  + (f" • paredes (ℓ/500, 10 mm): {sum(not t.ok for t in self.trechos_alvenaria)} de "
+                                     f"{len(self.trechos_alvenaria)} não atende(m)"
+                                     if self.acao_alvenarias.isChecked() and self.trechos_alvenaria else ""))
         cab = ["Elemento", "Vão", "ℓ (m)", "Flecha (cm)", "Limite (cm)", "Situação"]
         linhas = [(f.laje_id, [f.nome, "balanço" if f.balanco else "", _fmt(f.vao), _fmt(f.at * 100),
                                _fmt(f.lim * 100), "atende" if f.ok else "NÃO ATENDE"], f.ok) for f in fl.lajes]
@@ -1424,6 +1561,15 @@ class VisualizadorEsforcos(QWidget):
             linhas.append((v.viga_id, [v.nome, f"{v.vao}" + (" (balanço)" if f.balanco else ""), _fmt(f.vao),
                                        _fmt(v.at * 100), _fmt(v.lim * 100), "atende" if v.ok else "NÃO ATENDE"],
                            v.ok))
+        if self.acao_alvenarias.isChecked():
+            for t in self.trechos_alvenaria:
+                al = t.alinhamento
+                n = len(al.pontos) - 1
+                sit = "atende" if t.ok else ("NÃO ATENDE" + ("" if t.ok_flecha else " (flecha)")
+                                             + ("" if t.ok_distorcao else f" (θ 1/{round(1 / t.distorcao)})"))
+                linhas.append((al.elemento_id, [f"{al.nome}" + (f" · {t.indice + 1}" if n > 1 else ""), "parede",
+                                                _fmt(t.L), _fmt(t.flecha_relativa * 100), _fmt(t.lim * 100), sit],
+                               t.ok))
         self.tabela.setColumnCount(len(cab))
         self.tabela.setHorizontalHeaderLabels(cab)
         self.tabela.setRowCount(len(linhas))

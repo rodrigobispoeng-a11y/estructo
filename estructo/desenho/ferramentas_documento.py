@@ -222,6 +222,31 @@ class _EditarFuro(_VerificarFuro):
     nome = "Editar furo"
 
 
+class _DuplicarNaCamada(_VerificarFuro):
+    """«Duplicar» no ritual do TQS V26 (VIFD, 28/11/2026): depois de escolhido o ferro, «Selecione região para ferro»;
+    a prévia é o ferro na camada sob o cursor (filas a `passo` acima ou abaixo, nunca a dele), começando no x do
+    cursor; o clique entrega o ponto a `ao_concluir`, que grava a cópia na viga. `trecho` = (x0, x1, y) do ferro."""
+    nome = "Duplicar na camada"
+    pedidos = ("Selecione região para ferro",)
+    recusa = "Clique sobre a viga, numa camada acima ou abaixo do ferro"
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_concluir=None, trecho=None, passo: float = 0.0,
+                 **_outras) -> None:
+        super().__init__(nivel, ao_concluir)
+        self.trecho, self.passo = trecho, float(passo)
+
+    def previa(self, cursor):
+        if self.trecho is None or self.passo <= 0:
+            return []
+        x0, x1, y = self.trecho
+        cx, cy = _ponto(cursor)
+        n = round((cy - y) / self.passo) or (1 if cy >= y else -1)
+        yc = y + n * self.passo
+        # as camadas como as faixas tracejadas do TQS: duas acima e duas abaixo do ferro, ao longo dele
+        faixas = [Primitiva("Linha", [(x0, y + k * self.passo), (x1, y + k * self.passo)]) for k in (-2, -1, 1, 2)]
+        return [Primitiva("Linha", [(cx, yc), (cx + (x1 - x0), yc)])] + faixas
+
+
 class _AdicionarCorte(_VerificarFuro):
     """«Adicionar corte» (pedido do Eng. Rodrigo, 23/11/2026): um clique na posição ao longo da viga; o nome sugerido é a
     letra seguinte (Enter confirma) ou o que o engenheiro escrever. O corte entra ao lado dos existentes."""
@@ -551,7 +576,7 @@ def _dist_seg(p, a, b) -> float:
     return math.dist(p, (a[0] + t * dx, a[1] + t * dy))
 
 
-FERRAMENTAS = {c.nome: c for c in (_Estender, _DetalheTipico, _CotarPonta, _Linha, _Polilinha, _Retangulo, _Hachura, _FuroNaViga, _VerificarFuro, _EditarFuro, _AdicionarCorte, _FaixaEstribos, _EditarFaixa, _ArmaduraLateral, _Circulo, _Arco, _Texto, _Mover, _Copiar, _Rodar,
+FERRAMENTAS = {c.nome: c for c in (_Estender, _DetalheTipico, _CotarPonta, _Linha, _Polilinha, _Retangulo, _Hachura, _FuroNaViga, _VerificarFuro, _EditarFuro, _AdicionarCorte, _DuplicarNaCamada, _FaixaEstribos, _EditarFaixa, _ArmaduraLateral, _Circulo, _Arco, _Texto, _Mover, _Copiar, _Rodar,
                                      _Espelhar, _Escalar)}
 
 

@@ -944,6 +944,8 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.pedir_ao_modelo()
         return True
 
+    duplicar_na_camada = True       # um ferro: escolhe a camada e o x como no TQS; vários: cópias imediatas
+
     def duplicar_ferro(self, ident: str) -> bool:
         """«Duplicar» (pedido do Eng. Rodrigo, 23/11/2026 12h58–13h00): na viga, a cópia entra na armação (outra barra
         igual) e o detalhe se refaz pelo cálculo, com a cópia na fila de cima ou de baixo e na seção transversal; nos
@@ -960,9 +962,25 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             xs = [float(p[0]) for p in f.pontos]
             negativo = categoria_do_ferro(self.vista.doc, f).endswith("negativo")
             face = am.SUPERIOR if negativo else am.INFERIOR
-            self.juntar_pedido = juncao.especificacao_duplicar(face, (min(xs), max(xs), float(f.bitola)))
-            self.pedir_ao_modelo()
-            return True
+            a = (min(xs), max(xs), float(f.bitola))
+            if not self.duplicar_na_camada:                  # o duplicar imediato (menu com vários ferros)
+                self.juntar_pedido = juncao.especificacao_duplicar(face, a)
+                self.pedir_ao_modelo()
+                return True
+            # ritual do TQS V26 (VIFD, 28/11/2026): «Selecione região para ferro» com a prévia na camada sob o cursor;
+            # o clique grava a cópia começando no x clicado
+            pts = [tuple(map(float, q)) for q in f.pontos]
+            i = max(range(len(pts) - 1), key=lambda k: abs(pts[k + 1][0] - pts[k][0]))
+            y = (pts[i][1] + pts[i + 1][1]) / 2
+            passo = cd.PASSO_FILA_MM * float(self.vista.doc.escala) / 1000.0
+
+            def gravar(ponto, face=face, a=a):
+                self.juntar_pedido = juncao.especificacao_duplicar(face, a, x0=self._s(ponto[0]))
+                self.pedir_ao_modelo()
+                return True
+            self.vista.setFocus()
+            return bool(self.vista.iniciar_ferramenta("Duplicar na camada", ao_concluir=gravar,
+                                                      trecho=(min(xs), max(xs), y), passo=passo))
         pts = [tuple(map(float, q)) for q in o.ferro.pontos]
         i = max(range(len(pts) - 1), key=lambda k: (pts[k + 1][0] - pts[k][0]) ** 2 + (pts[k + 1][1] - pts[k][1]) ** 2)
         (x0, y0), (x1, y1) = pts[i], pts[i + 1]

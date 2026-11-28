@@ -249,16 +249,30 @@ def _armadura_lateral(arm: am.ArmacaoViga, res, s0: float, s1: float, phi: float
 # fila seguinte da elevação e o arranjo da seção (`detalhamento.arranjar`) a acomoda nos cortes que ela atravessa. Mesma
 # forma, mesmo N (`ArmacaoViga.numerar`, como o VigaCalc); a quantidade da posição soma as duas.
 
-def especificacao_duplicar(face: str, a: tuple[float, float, float]) -> dict:
-    return {"modo": MODO_DUPLICAR, "face": face, "a": [round(float(x), 4) for x in a]}
+def especificacao_duplicar(face: str, a: tuple[float, float, float], x0: float | None = None) -> dict:
+    """`x0` (m): o começo da cópia, o x clicado na camada (Duplicar do TQS V26, 28/11/2026); None = no mesmo trecho."""
+    e = {"modo": MODO_DUPLICAR, "face": face, "a": [round(float(x), 4) for x in a]}
+    if x0 is not None:
+        e["x0"] = round(float(x0), 4)
+    return e
 
 
-def duplicar(arm: am.ArmacaoViga, a: am.BarraViga) -> am.ArmacaoViga:
+def duplicar(arm: am.ArmacaoViga, a: am.BarraViga, x0: float | None = None) -> am.ArmacaoViga:
+    """A cópia de `a` (mesma forma e posição). Com `x0`, como o Duplicar do TQS V26: o trecho reto começa no x clicado,
+    com o mesmo comprimento; o TQS deixa a cópia passar da viga, aqui ela para nas pontas extremas das barras da viga
+    (a borda menos o cobrimento) e recua o que passar, sem mudar o comprimento."""
     if a.face == am.PELE:
         raise ValueError("a armadura lateral se edita pela «Armadura lateral»")
+    copia = dataclasses.replace(a)
+    if x0 is not None:
+        ini = min(b.s0 for b in arm.barras)
+        fim = max(b.s1 for b in arm.barras)
+        reto = a.s1 - a.s0
+        s0 = min(max(float(x0), ini), fim - reto)
+        copia = dataclasses.replace(a, s0=s0, s1=s0 + reto)
     barras = list(arm.barras)
     k = next(i for i, x in enumerate(barras) if x is a)
-    barras.insert(k + 1, dataclasses.replace(a))
+    barras.insert(k + 1, copia)
     novo = dataclasses.replace(arm, barras=barras, marcas={})
     novo.numerar()
     return novo
@@ -352,7 +366,7 @@ def aplicar(arm: am.ArmacaoViga, res, edicoes) -> tuple[am.ArmacaoViga, list[str
                 if a is None:
                     avisos.append("Duplicar ferro: a barra não existe mais no cálculo de agora; a cópia não foi feita")
                 else:
-                    arm = duplicar(arm, a)
+                    arm = duplicar(arm, a, e.get("x0"))
             except (KeyError, TypeError, ValueError) as erro:
                 avisos.append(f"Duplicar ferro não aplicado: {erro}")
             continue

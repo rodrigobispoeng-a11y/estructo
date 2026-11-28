@@ -157,6 +157,7 @@ def test_nomes_e_ferramenta_desconhecida():
                                    "Juntar ferros", "Agrupar ferros", "Verificar furo", "Editar furo",
                                    "Dividir ferro", "Unir ferros", "Armadura lateral",   # 22-23/11/2026
                                    "Adicionar corte", "Ler ferro", "Tag do ferro",   # 23/11/2026
+                                   "Duplicar na camada",                              # 28/11/2026 (TQS)
                                    "Faixa de estribos", "Editar faixa de estribos",
                                    "Grampo manual", "Ferro em corte", "Barras em círculo", "Estribo circular",   # 22/11
                                    # aba «Protensão» da viga protendida (W.7, 23/11/2026)

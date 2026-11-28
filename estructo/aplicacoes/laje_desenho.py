@@ -544,6 +544,36 @@ def _afastar_textos_das_faixas(ferros, mm) -> None:
                 f.recuo_texto_faixa_mm += dc + FOLGA_TEXTO_FAIXA_MM - r0
 
 
+def _afastar_textos_das_faixas_dos_titulos(ferros, titulos, mm) -> None:
+    """A largura «(L)» da faixa recua ao longo dela até sair de cima do título do pilar («P2» / «20/20»), que fica junto
+    do vértice do pilar, dentro da laje (pedido de 28/11/2026, fila da D-960)."""
+    from estructo.desenho import ferro_desenho as fd
+    from estructo.desenho.fonte_romans import largura_do_texto
+    alt = fd._altura("texto.faixa")
+    caixas = []
+    for t in titulos:
+        (x, y), w = t.pontos[0], largura_do_texto(t.texto, t.altura_texto) * mm
+        caixas.append((x, y, x + w, y + t.altura_texto * mm))
+    for f in ferros:
+        if not f.faixa:
+            continue
+        a, b = tuple(f.faixa[0]), tuple(f.faixa[1])
+        horizontal = abs(a[1] - b[1]) < 1e-9
+        k = 0 if horizontal else 1
+        fim, outro = max(a[k], b[k]), a[1 - k]
+        largura = largura_do_texto(f"({round(math.dist(a, b) * 100):d})", alt)
+        banda = (alt + 2 * FOLGA_TEXTO_FAIXA_MM) * mm          # o texto fica de um dos lados da linha da faixa
+        for _ in range(len(caixas) + 1):
+            r0 = fd.recuo_texto_faixa_laje_mm(f)
+            lo, hi = fim - (r0 + largura) * mm, fim - r0 * mm
+            bate = [c for c in caixas
+                    if c[k] < hi and c[k + 2] > lo and c[1 - k] < outro + banda and c[3 - k] > outro - banda]
+            if not bate:
+                break
+            abaixo = min(c[k] for c in bate)                     # o texto termina antes do título, com folga
+            f.recuo_texto_faixa_mm += (fim - abaixo) / mm + FOLGA_TEXTO_FAIXA_MM - r0
+
+
 def _reta(f):
     """O trecho reto (o mais longo) da barra representativa."""
     pts = [tuple(p) for p in f.pontos]
@@ -767,6 +797,8 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
         detalhes_dos_shafts(objetos, pavimento, processadas, escala, min(ys) - 2 * AFASTA_DETALHE_MM * mm, min(xs))
     _centrar_chamadas_longas([o.ferro for o in objetos if o.ferro is not None], mm)
     _afastar_textos_das_faixas([o.ferro for o in objetos if o.ferro is not None], mm)
+    _afastar_textos_das_faixas_dos_titulos([o.ferro for o in objetos if o.ferro is not None],
+                                           [o.anotacao for o in objetos if o.nivel == N_ROTULO and o.anotacao], mm)
     _afastar_chamadas_das_barras([o.ferro for o in objetos if o.ferro is not None], mm)
     _deslocar_titulos_das_vigas(objetos, rotulos_viga, [o.ferro for o in objetos if o.ferro is not None], escala, mm)
     # pedido de 22/11/2026 13h01 Cuiabá: os blocos de EPS por baixo de todos os demais elementos (ordem de desenho)

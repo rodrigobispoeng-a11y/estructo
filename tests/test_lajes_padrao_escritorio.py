@@ -16,6 +16,8 @@ Oráculos à mão (sem o código do Estructo):
 """
 from __future__ import annotations
 
+import math
+
 import pytest
 from test_fatia_laje import caso
 
@@ -92,8 +94,9 @@ def test_continuidade_macica_pontas_retas():
 
 
 def _plantas_duas_lajes():
-    from estructo.aplicacoes import laje_desenho as ld
     from test_fatia_laje_continuidade import caso_duas
+
+    from estructo.aplicacoes import laje_desenho as ld
     proj, ed, _ter = caso_duas(l=4.0, ly=5.0, carga=2.0, hv=0.6, tqs=False)
     docs, _av = ld.documentos(proj, ed)
     return docs
@@ -125,3 +128,25 @@ def test_nome_da_laje_fora_das_barras_e_chamadas():
             x, y = t.pontos[0]
             caixa = (x, y - 1.6 * ld.NOME_MM * mm, x + 0.6 * ld.NOME_MM * 2 * mm, y + ld.NOME_MM * mm)
             assert not any(ld._caixa_cruza_segmento(caixa, a, b, 0.0) for a, b in segs), (doc.nome, t.texto)
+
+
+def test_largura_da_faixa_fora_do_titulo_do_pilar():
+    """«(480)» da faixa vertical não fica sobre «P2» / «20/20» (o título do pilar dentro do canto da laje)."""
+    from estructo.aplicacoes import laje_desenho as ld
+    from estructo.desenho import ferro_desenho as fd
+    from estructo.desenho.fonte_romans import largura_do_texto
+    mm = 50 / 1000
+    alt = fd._altura("texto.faixa")
+    for doc in _plantas_duas_lajes():
+        titulos = [o.anotacao for o in doc.objetos if o.nivel == ld.N_ROTULO and o.anotacao]
+        caixas = [(t.pontos[0][0], t.pontos[0][1], t.pontos[0][0] + largura_do_texto(t.texto, t.altura_texto) * mm,
+                   t.pontos[0][1] + t.altura_texto * mm) for t in titulos]
+        for f in (o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.faixa):
+            a, b = tuple(f.faixa[0]), tuple(f.faixa[1])
+            k = 0 if abs(a[1] - b[1]) < 1e-9 else 1
+            fim, outro = max(a[k], b[k]), a[1 - k]
+            r0 = fd.recuo_texto_faixa_laje_mm(f)
+            lo = fim - (r0 + largura_do_texto(f"({round(math.dist(a, b) * 100):d})", alt)) * mm
+            hi = fim - r0 * mm
+            assert not any(c[k] < hi and c[k + 2] > lo and c[1 - k] < outro + alt * mm and c[3 - k] > outro - alt * mm
+                           for c in caixas), doc.nome

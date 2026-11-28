@@ -109,3 +109,30 @@ def test_tela_continuidade(qtbot):
     assert c.estado.estado == DESATUALIZADO
     assert c.dados().continuos == ("x1",) and c.calcular()
     assert any(c.tabela.item(i, 2).text() == "x1" for i in range(c.tabela.rowCount()))
+    c.tipo_continuidade.setCurrentIndex(1)
+    assert c.dados().continuidade == "engaste" and c.calcular() and "engaste perfeito" in c.resumo.text()
+
+
+# P.12c-laje3: lado contínuo como engaste perfeito (decisão de 28/11/2026 no D-890). Oráculo: viga engastada-apoiada de
+# vão L = 3 m (equivale à contínua de dois vãos iguais), X = q·L²/8 = 2,8125 kN·m/m só com o PP (Timoshenko,
+# Resistência dos Materiais; método das forças), tolerância 2 % no modelo; no ELU (γg = 1,4) Md = 3,9375 kN·m/m, com a
+# tolerância de 6 % da grelha (nós concentram a carga), a mesma do primeiro teste deste arquivo.
+
+def test_engaste_sem_plastificacao_contra_engastada_apoiada():
+    from test_fatia_laje_continuidade import _m_na_faixa_do_meio
+    proj, ed, ter, _ = cl.modelo(_continua(continuidade="engaste"))
+    assert _m_na_faixa_do_meio(proj, ed, ter, 3.0) == pytest.approx(-2.5 * 9 / 8, rel=0.02)
+
+
+def test_engaste_no_dimensionamento():
+    from estructo.lajes import dimensionamento as dm
+    lp = cl.calcular(_continua(continuidade="engaste"))
+    cam = lp.dimensionamento.camada(dm.NEGATIVA_CONTINUIDADE, "x1")
+    assert cam.md == pytest.approx(1.4 * 2.5 * 9 / 8, rel=0.06)
+    viz = cl.calcular(_continua()).dimensionamento.camada(dm.NEGATIVA_CONTINUIDADE, "x1")
+    assert viz.md < cam.md
+
+
+def test_continuidade_desconhecida():
+    with pytest.raises(ValueError, match="continuidade"):
+        cl.modelo(cl.DadosLajeIsolada(continuidade="rótula"))

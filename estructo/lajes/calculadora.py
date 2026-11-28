@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+CONTINUIDADES = ("vizinha", "engaste")
+
 
 @dataclass
 class DadosLajeIsolada:
@@ -30,6 +32,13 @@ class DadosLajeIsolada:
     # face e o eixo da viga (G12 do TQS, EI/40), o que reduz o negativo na viga comum, como no pavimento real.
     # Dúvida registrada (hipótese de entrada) no D-890.
     continuos: tuple = ()
+    # P.12c-laje3 (decisão do Eng. Rodrigo de 28/11/2026 no D-890: oferecer as duas): como os lados contínuos entram.
+    # "vizinha" (padrão) é a leitura acima; "engaste" é o engaste perfeito das tabelas: a mesma vizinha igual, mas sem a
+    # plastificação da grelha sobre as vigas (`grelha_plastifica_lajes_vigas` = 0 no edifício provisório). Com carga e
+    # geometria simétricas a rotação na viga comum é nula, que é o engaste (Timoshenko: viga contínua de dois vãos iguais
+    # = viga engastada-apoiada, X = q·L²/8). O critério é do edifício, então a escolha vale para todos os lados contínuos
+    # e as bordas simples também perdem a plastificação (algum negativo na face da viga, declarado na tela e no D-890).
+    continuidade: str = "vizinha"
 
     def validar(self) -> None:
         for nome in ("vao_x", "vao_y", "h", "b_viga", "h_viga"):
@@ -42,6 +51,8 @@ class DadosLajeIsolada:
         for lado in self.continuos:
             if lado not in ("x0", "x1", "y0", "y1"):
                 raise ValueError(f"lado {lado!r} desconhecido (x0, x1, y0, y1)")
+        if self.continuidade not in CONTINUIDADES:
+            raise ValueError(f"continuidade {self.continuidade!r} desconhecida ({', '.join(CONTINUIDADES)})")
 
 
 def modelo(d: DadosLajeIsolada):
@@ -83,7 +94,11 @@ def modelo(d: DadosLajeIsolada):
             lj.cargas.append(el.CargaAplicada("Variável", float(d.variavel), "sobrecarga de uso"))
         ter.lajes.append(lj)
         laje = laje or lj
-    return Projeto(edificios=[ed]), ed, ter, laje
+    proj = Projeto(edificios=[ed])
+    if d.continuos and d.continuidade == "engaste":
+        from estructo.modelo import Criterio
+        proj.criterios.append(Criterio("grelha_plastifica_lajes_vigas", 0.0, "edifício", ed.id))
+    return proj, ed, ter, laje
 
 
 def calcular(d: DadosLajeIsolada):

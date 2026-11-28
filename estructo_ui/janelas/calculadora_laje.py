@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QLocale, Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QDoubleSpinBox, QFormLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QScrollArea, QSplitter, QTableWidget,
+    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QScrollArea, QSplitter, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
@@ -55,9 +55,13 @@ class CalculadoraLaje(QWidget):
         self.continuos = {lado: QCheckBox(rot) for lado, rot in (
             ("x0", "Esquerda (x = 0)"), ("x1", "Direita (x = lx)"), ("y0", "Embaixo (y = 0)"),
             ("y1", "Em cima (y = ly)"))}
-        nota_cont = QLabel("Lado contínuo: do outro lado da viga, uma laje igual (mesmos vãos, h e cargas), "
-                           "calculada na mesma grelha do modelo, com a plastificação sobre as vigas. Não é o "
-                           "engaste perfeito das tabelas.")
+        self.tipo_continuidade = QComboBox()
+        self.tipo_continuidade.addItem("Laje vizinha igual (como o modelo)", "vizinha")
+        self.tipo_continuidade.addItem("Engaste perfeito (tabelas)", "engaste")
+        nota_cont = QLabel("Laje vizinha igual: do outro lado da viga, uma laje com os mesmos vãos, h e cargas, na "
+                           "mesma grelha do modelo, com a plastificação sobre as vigas. Engaste perfeito: a mesma "
+                           "vizinha sem a plastificação (rotação nula na viga comum). Vale para todos os lados "
+                           "marcados; sem a plastificação, as bordas simples também mostram algum negativo na face.")
         nota_cont.setWordWrap(True)
         nota_cont.setObjectName("textoSecundario")
 
@@ -85,7 +89,7 @@ class CalculadoraLaje(QWidget):
             "Cargas": secao("Cargas", "↧", (("Permanente adicional", self.permanente),
                                             ("Variável (uso)", self.variavel))),
             "Continuidade": secao("Continuidade", "⇹", tuple((None, c) for c in self.continuos.values())
-                                  + ((None, nota_cont),)),
+                                  + (("Tratar como", self.tipo_continuidade), (None, nota_cont))),
             "Vigas de bordo": secao("Vigas de bordo", "▦", (("Largura", self.b_viga), ("Altura", self.h_viga),
                                                             (None, nota)))}
         self.calcular_bt = botao_principal("Calcular")
@@ -153,6 +157,7 @@ class CalculadoraLaje(QWidget):
             w.valueChanged.connect(self._entrada_mudou)
         for c in self.continuos.values():
             c.toggled.connect(self._entrada_mudou)
+        self.tipo_continuidade.currentIndexChanged.connect(self._entrada_mudou)
         self.calcular()
         aplicar_estilo(self)
 
@@ -165,7 +170,8 @@ class CalculadoraLaje(QWidget):
         return cl.DadosLajeIsolada(self.nome.text().strip() or "L1", self.vao_x.value(), self.vao_y.value(),
                                    self.h.value(), p(self.permanente), p(self.variavel), self.b_viga.value(),
                                    self.h_viga.value(),
-                                   continuos=tuple(lado for lado, c in self.continuos.items() if c.isChecked()))
+                                   continuos=tuple(lado for lado, c in self.continuos.items() if c.isChecked()),
+                                   continuidade=self.tipo_continuidade.currentData())
 
     def calcular(self) -> bool:
         try:
@@ -188,7 +194,8 @@ class CalculadoraLaje(QWidget):
             f"h = {un.formatar_numero(100 * pa.h, 1)} cm; fck {un.formatar_numero(dim.parametros.fck, 0)} MPa.")
         cont = [lado for lado, a in pa.apoios.items() if getattr(a, "vizinha", None)]
         if cont:
-            self.resumo.setText(self.resumo.text() + " Lados contínuos: " + ", ".join(cont) + ".")
+            como = "engaste perfeito" if self.tipo_continuidade.currentData() == "engaste" else "laje vizinha igual"
+            self.resumo.setText(self.resumo.text() + f" Lados contínuos ({como}): " + ", ".join(cont) + ".")
         self.tabela.setRowCount(len(dim.camadas))
         for i, c in enumerate(dim.camadas):
             md = un.de_interna(c.md, "momento", self.u_mom)

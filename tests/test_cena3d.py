@@ -12,7 +12,7 @@ import math
 import pytest
 
 from estructo.modelo import elementos as el  # noqa: E402
-from estructo.cena3d import Camera, Cena3D, PlanoCorte, RendererNulo
+from estructo.cena3d import CaixaCorte, Camera, Cena3D, PlanoCorte, RendererNulo
 from estructo.geometria import poligonos as pg
 from estructo.geometria.solidos import (
     faixa_viga, retangulo_pilar, solidos_da_laje, solidos_da_viga, solidos_do_edificio, solidos_do_pilar,
@@ -500,3 +500,37 @@ def test_ver_corte_camera_ortogonal_de_frente_para_o_plano():
     assert cam.posicao[0] == pytest.approx(2.5) and cam.posicao[2] == pytest.approx(2.805)
     assert cam.posicao[1] < 1.0
     assert cena.renderer.camera == cam and cena.corte.titulo == "A"
+
+
+def test_focar_isola_o_elemento_com_os_vizinhos_transparentes():
+    # «Ver em 3D» dos relatórios (Eng. Rodrigo, 28/11/2026): o pilar com as vigas que chegam nele, em transparência.
+    # Oráculo geométrico: o pilar P1 (x 0,90..1,10; y 1,80..2,20 ou girado, z 0..8,76) e a viga V2 em y = 2,00 de
+    # x 0 a 4 no Tipo (z 2,40..2,90) se cruzam; a V1 (em y = 0 e x = 4) fica a mais de 1,5 m do pilar; a laje do
+    # térreo tem o topo em −0,05, 5 cm abaixo do pé do pilar (folga de 2 cm): não encosta.
+    e, r, c, pilar, viga, laje = _cena()
+    tipo = sorted(e.pavimentos, key=lambda p: p.cota)[1]
+    v2 = Viga("V2", b=0.14, h=0.50, dfs=0.10, pontos=[(0.0, 2.0), (4.0, 2.0)])
+    tipo.vigas.append(v2)
+    c.carregar(e)
+    assert c.vizinhos(pilar) == [v2.id]
+    assert pilar in c.vizinhos(v2.id)
+    assert c.focar(pilar) == [v2.id]
+    assert {p.elemento_id for p in c.mostrados()} == {pilar, v2.id}
+    assert r.transparentes == {v2.id} and c.opacidade(v2.id) == pytest.approx(0.35)
+    assert c.selecao == {pilar}
+    # focar outro desfaz a transparência anterior: a viga fica opaca e o pilar transparente
+    c.focar(v2.id)
+    assert pilar in r.transparentes and v2.id not in r.transparentes and c.selecao == {v2.id}
+    assert c.vizinhos("nao-existe") == []
+    # caixa de escopo («mais próximo dos nós», 28/11/2026): a caixa do elemento com 1 m em volta, e o foco recorta por ela.
+    # Lance 1 do pilar (z 0 a 3,00): z de −1,00 a 4,00. Viga V2 no Tipo repetido 2×: só a 1ª ocorrência (fundo
+    # 3,00 − 0,10 − 0,50 = 2,40; topo 2,90), z de 1,40 a 3,90; em x, de 0 − 0,07·0 − 1 = −1,00 a 4 + 1 = 5,00.
+    mn, mx = c.caixa_de_escopo(pilar, faixa_z=(0.0, 3.0))
+    assert (mn[2], mx[2]) == pytest.approx((-1.0, 4.0))
+    mn, mx = c.caixa_de_escopo(v2.id)
+    assert (mn[0], mx[0], mn[2], mx[2]) == pytest.approx((-1.0, 5.0, 1.40, 3.90))
+    assert c.corte == CaixaCorte(mn, mx)
+    c.focar(pilar, margem=None)
+    assert c.corte is None
+    # a laje que encosta (folga de 6 cm alcança o topo −0,05 da laje do térreo) entra nos vizinhos, mas não no foco
+    assert laje in c.vizinhos(pilar, folga=0.06) and laje not in c.vizinhos(pilar, 0.06, excluir_tipos=("Laje",))

@@ -1,0 +1,104 @@
+"""Quantitativos de fôrmas e concreto na planta de fôrmas (pedido do Eng. Rodrigo, 28/11/2026).
+
+Oráculo à mão (sem o código), pavimento Tipo na cota 3,00 com o lance do pilar vindo do térreo (0 a 3,00):
+- pilar P1 30 × 30 cm centrado em (0; 0): concreto 0,30·0,30·3,00 = 0,270 m³; fôrma 4·0,30·3,00 = 3,600 m²;
+- viga V1 14 × 50 de (0; 0) a (5; 0), topo na cota 3,00 (z 2,50 a 3,00), y de −0,07 a 0,07; o pilar ganha o nó e
+  tira x de 0 a 0,15: L = 4,85 m; concreto 0,14·4,85·0,50 = 0,33950 m³; fôrma = fundo 0,14·4,85 = 0,679 m² + 2
+  laterais 4,85·(0,50 − 0,12) = 3,686 m² → 4,365 m²;
+- laje L1 5 × 4 m, 12 cm (z 2,88 a 3,00), de (0; 0) a (5; 4): perde para a viga x 0,15..5, y 0..0,07
+  (4,85·0,07 = 0,3395 m²) e para o pilar x 0..0,15, y 0..0,15 (0,0225 m²): fundo 20 − 0,3395 − 0,0225 = 19,638 m²;
+  concreto 19,638·0,12 = 2,35656 m³.
+"""
+import pytest
+
+from estructo.modelo import Edificio, Pavimento
+from estructo.modelo import elementos as el
+from estructo.modelo.elementos import Laje, Pilar, Viga, sincronizar_lances
+from estructo.desenho import quantitativos_planta as qp
+
+
+def _edificio():
+    terreo = Pavimento("Térreo", 0.0, 3.0, "Térreo")
+    tipo = Pavimento("Tipo", 3.0, 3.0, "Tipo")
+    e = Edificio("Q", "Residencial", pavimentos=[terreo, tipo, Pavimento("Cobertura", 6.0, 3.0, "Cobertura")])
+    p = Pilar("P1", x=0.0, y=0.0, nasce_pavimento_id=terreo.id, morre_pavimento_id=terreo.id)
+    el.converter_pilar_antigo(e, p)
+    sincronizar_lances(e, p)
+    for lc in p.lances:
+        lc.b, lc.h = 0.30, 0.30
+    e.pilares.append(p)
+    tipo.vigas.append(Viga("V1", b=0.14, h=0.50, dfs=0.0, pontos=[(0.0, 0.0), (5.0, 0.0)]))
+    tipo.lajes.append(Laje("L1", contorno=[(0.0, 0.0), (5.0, 0.0), (5.0, 4.0), (0.0, 4.0)], espessura=0.12))
+    return e, tipo
+
+
+def test_quantitativos_por_grupo_contra_a_conta_a_mao():
+    e, tipo = _edificio()
+    q = qp.quantitativos_do_pavimento(e, tipo.id)
+    d = {g: (f, c) for g, f, c in q.linhas}
+    assert d["Pilares"] == pytest.approx((3.600, 0.270), abs=1e-6)
+    assert d["Vigas"] == pytest.approx((4.365, 0.33950), abs=1e-6)
+    assert d["Lajes"] == pytest.approx((19.638, 2.35656), abs=1e-6)
+    assert q.concreto == pytest.approx(0.270 + 0.33950 + 2.35656, abs=1e-6)
+    # área do pavimento (projeção): laje 20,00 + viga fora dela (x 0,15..5, y −0,07..0: 4,85·0,07 = 0,3395) + pilar
+    # fora da laje (0,09 − 0,0225 = 0,0675) = 20,407 m²
+    assert q.area == pytest.approx(20.407, abs=1e-6)
+
+
+def test_tabela_ao_lado_da_planta_com_total_das_repeticoes():
+    e, tipo = _edificio()
+    q = qp.quantitativos_do_pavimento(e, tipo.id)
+    q.repeticoes = 6
+    tracos = qp.tracos_da_tabela(q, (10.0, 5.0), 50)
+    textos = [t.texto for t in tracos if t.tipo == "texto"]
+    # modelo do escritório (CONSUMO PREVISTO DE MATERIAIS): grupos em colunas, concreto e fôrmas em linhas
+    assert textos[0] == "CONSUMO PREVISTO DE MATERIAIS" and "TIPO (×6)" in textos and "PILARES" in textos
+    assert "Volume Concreto (m3)" in textos and "Área de Fôrmas (m2)" in textos and "TOTAL" in textos
+    # concreto do pavimento 0,270 + 0,3395 + 2,35656 = 2,96606 → «2,97»; × 6 = 17,79636 → «17,80»
+    assert "2,97" in textos and "17,80" in textos
+    # 2,5 mm de papel na 1:50 = 0,125 m do modelo; valor centrado na coluna
+    t = next(t for t in tracos if t.texto == "0,27")
+    assert t.altura == pytest.approx(0.125)
+    assert not qp.tabela_ao_lado([], q, 50)
+
+
+def test_nervurada_com_cubetas_sem_forma_na_regiao_das_cubetas():
+    """Informação do Eng. Rodrigo (28/11/2026): na laje com cubeta plástica (PavPlus) o TQS não conta fôrma na região
+    das cubetas. Oráculo à mão, laje 5,0 × 4,0 m com 24 cubetas T80 (intereixo 0,80, centros x = 0,5 a 4,5 e
+    y = 0,8 a 3,2, `test_enchimentos_3d`): células 0,80 × 0,80 juntas formam x 0,10..4,90 e y 0,40..3,60, área
+    4,80 · 3,20 = 15,36 m²; fôrma = só a borda maciça, 20,00 − 15,36 = 4,64 m². Concreto = capa 1,000 + nervuras
+    1,648 = 2,648 m³ (os vazios não entram)."""
+    from tests.test_enchimentos_3d import _distribuida
+    _, ed, pav, laje = _distribuida()
+    q = qp.quantitativos_do_pavimento(ed, pav.id)
+    d = {g: (f, c) for g, f, c in q.linhas}
+    assert d["Lajes"] == pytest.approx((4.64, 2.648), abs=1e-6)
+
+
+def test_consumo_do_edificio_com_repeticoes_e_aco_dos_detalhes(monkeypatch):
+    """Resumo estrutural (pedido de 28/11/2026): concreto, fôrmas e aço por pavimento e grupo. Oráculo: o Tipo com 3
+    repetições triplica 2,96606 m³ → 8,89818 m³ e a área 20,407 → 61,221 m²; aço: detalhe de viga do Tipo com 100 kg
+    (× 3 repetições = 300 kg), detalhe de pilar sem pavimento com 50 kg × multiplicador já embutido (prumada).
+    Taxas: 300 kg / 0,33950·3 m³ de vigas = 294,55 kg/m³."""
+    from types import SimpleNamespace as NS
+
+    from estructo import consumo as co
+    e, tipo = _edificio()
+    tipo.repeticoes = 3
+    e.documentos = [NS(tipo="armadura_viga", pavimento_id=tipo.id), NS(tipo="armadura_pilar", pavimento_id=""),
+                    NS(tipo="desenho_livre", pavimento_id=tipo.id)]
+    monkeypatch.setattr(co, "_peso_do_documento", lambda d: {"armadura_viga": 100.0, "armadura_pilar": 50.0}[d.tipo])
+    c = co.consumo_do_edificio(e)
+    t = next(p for p in c.pavimentos if p.nome == "Tipo")
+    assert t.concreto_total == pytest.approx(8.89818, abs=1e-6) and t.area == pytest.approx(61.221, abs=1e-6)
+    assert t.aco == {"Vigas": pytest.approx(300.0)} and c.aco_prumadas == pytest.approx(50.0)
+    assert c.aco_por_grupo == {"Vigas": pytest.approx(300.0), "Pilares": pytest.approx(50.0)}
+    assert c.aco_por_grupo["Vigas"] / c.concreto_por_grupo()["Vigas"] == pytest.approx(294.551, abs=1e-3)
+
+
+def test_resumo_estrutural_mostra_os_graficos_de_consumo():
+    from estructo import relatorios_resultados as rr
+    e, tipo = _edificio()
+    html = rr._consumo_html(e)
+    assert "Consumo de materiais" in html and "pilha:300/" in html and "Espessura média (cm)" in html
+    assert "Sem detalhes de armadura" in html

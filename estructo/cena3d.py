@@ -380,6 +380,65 @@ class Cena3D:
             return []
         return [p for p in self.por_elemento.get(elemento, ()) if peca_de(p) == chave]
 
+    def _prismas_do_escopo(self, elemento_id: str, faixa_z: tuple[float, float] | None = None) -> list[Prisma]:
+        """Os prismas do elemento que definem o escopo: os da faixa de cotas (o lance do pilar) ou, fora do pilar, só
+        a primeira ocorrência (a viga do pavimento tipo repetido aparece uma vez)."""
+        prismas = list(self.por_elemento.get(elemento_id, ()))
+        if faixa_z is not None:
+            zb, zt = faixa_z
+            return [p for p in prismas if p.z1 > zb + 1e-6 and p.z0 < zt - 1e-6]
+        if prismas and prismas[0].tipo != "Pilar":
+            primeira = min(p.ocorrencia for p in prismas)
+            prismas = [p for p in prismas if p.ocorrencia == primeira]
+        return prismas
+
+    def vizinhos(self, elemento_id: str, folga: float = 0.02, excluir_tipos: Iterable[str] = (),
+                 faixa_z: tuple[float, float] | None = None) -> list[str]:
+        """Os elementos que tocam este (caixas envolventes que se encostam, com a `folga` em m): as vigas que chegam no
+        pilar, os pilares e as vigas que apoiam a viga, o pilar sobre a sapata. Para o «ver em 3D» dos relatórios
+        (pedido do Eng. Rodrigo, 28/11/2026: o pilar em 3D com as vigas chegando nele em transparência)."""
+        caixa = self.caixa(self._prismas_do_escopo(elemento_id, faixa_z))
+        if caixa is None:
+            return []
+        x0, y0, z0, x1, y1, z1 = caixa
+        excluir = frozenset(excluir_tipos)
+        saida = []
+        for outro, prismas in self.por_elemento.items():
+            if outro == elemento_id or any(p.tipo in excluir for p in prismas):
+                continue
+            for p in prismas:
+                a = p.caixa
+                if (a[0] <= x1 + folga and a[3] >= x0 - folga and a[1] <= y1 + folga and a[4] >= y0 - folga
+                        and a[2] <= z1 + folga and a[5] >= z0 - folga):
+                    saida.append(outro)
+                    break
+        return saida
+
+    def caixa_de_escopo(self, elemento_id: str, margem: float = 1.0,
+                        faixa_z: tuple[float, float] | None = None) -> tuple[Vetor, Vetor] | None:
+        """A caixa de escopo do «ver em 3D» (pedido do Eng. Rodrigo, 28/11/2026: «mostre os elementos como uma caixa
+        de escopo, mais próximo dos nós»): a caixa do elemento (do lance, com `faixa_z`) com `margem` m em volta; os
+        vizinhos aparecem só no trecho junto aos nós."""
+        caixa = self.caixa(self._prismas_do_escopo(elemento_id, faixa_z))
+        if caixa is None:
+            return None
+        return (tuple(caixa[i] - margem for i in range(3)), tuple(caixa[i + 3] + margem for i in range(3)))
+
+    def focar(self, elemento_id: str, opacidade: float = 0.35, margem: float | None = 1.0,
+              faixa_z: tuple[float, float] | None = None) -> list[str]:
+        """Isola o elemento com os vizinhos, os vizinhos transparentes, recorta pela caixa de escopo (`margem` None
+        não recorta) e seleciona o elemento; devolve os vizinhos. As lajes ficam de fora (cobrem o pilar e as vigas
+        na vista; o pedido fala das vigas que chegam)."""
+        viz = self.vizinhos(elemento_id, excluir_tipos=("Laje",), faixa_z=faixa_z)
+        self.isolar([elemento_id, *viz])
+        self.definir_transparencia(self.transparentes & frozenset(self.por_elemento), False)
+        if viz:
+            self.definir_transparencia(viz, True, max(OPACIDADE_MINIMA, opacidade))
+        escopo = self.caixa_de_escopo(elemento_id, margem, faixa_z) if margem is not None else None
+        self.cortar(CaixaCorte(*escopo) if escopo is not None else None)
+        self.selecionar([elemento_id])
+        return viz
+
     def existe(self, chave: str) -> bool:
         return bool(self.prismas_de(chave))
 
@@ -626,12 +685,13 @@ class Cena3D:
         return (min(c[0] for c in caixas), min(c[1] for c in caixas), min(c[2] for c in caixas),
                 max(c[3] for c in caixas), max(c[4] for c in caixas), max(c[5] for c in caixas))
 
-    def enquadrar(self, ids: Iterable[str] | None = None) -> Camera:
-        """Alvo no centro da caixa (do modelo ou dos elementos dados); a câmera recua na direção atual
-        até 1,5 diagonal (3 × o raio da esfera envolvente), que cabe na vista com campo de visão ≥ 39°;
-        na ortogonal, a escala passa a 1,1 diagonal."""
-        prismas = self.mostrados() if ids is None else [p for i in ids for p in self.prismas_de(i)]
-        caixa = self.caixa(prismas)
+    def enquadrar(self, ids: Iterable[str] | None = None, caixa: tuple[float, ...] | None = None) -> Camera:
+        """Alvo no centro da caixa (do modelo, dos elementos dados ou a `caixa` (x0, y0, z0, x1, y1, z1) dada, como a
+        de escopo); a câmera recua na direção atual até 1,5 diagonal (3 × o raio da esfera envolvente), que cabe na
+        vista com campo de visão ≥ 39°; na ortogonal, a escala passa a 1,1 diagonal."""
+        if caixa is None:
+            prismas = self.mostrados() if ids is None else [p for i in ids for p in self.prismas_de(i)]
+            caixa = self.caixa(prismas)
         if caixa is None:
             return self.camera
         x0, y0, z0, x1, y1, z1 = caixa

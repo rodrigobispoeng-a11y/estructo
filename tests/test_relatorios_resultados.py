@@ -239,3 +239,130 @@ def test_barras_de_largura_fixa(qtbot):
     a, b = desenhar_barra("0.05/2E7D32"), desenhar_barra("1.3/C62828")
     assert (a.width(), a.height()) == (b.width(), b.height()) == (LARGURA_BARRA, ALTURA_BARRA)
     assert b.pixelColor(LARGURA_BARRA - 1, 0).name() == "#c62828"        # acima de 100 %: cheia, vermelha
+
+
+def test_paginas_de_sapatas_e_blocos():
+    """R.3: tabela por elemento com a barra do esforço sobre o admissível. Oráculo: σ/σadm = 235/300 = 0,783 e
+    R/adm = 540/600 = 0,90 (as próprias razões, lidas dos textos «valor / limite» da tabela do processamento)."""
+    ed, r = _resultado_falso()
+    ctx = rr.Contexto(ed, r)
+    g = ctx.grupo(rgp.SAPATAS)
+    object.__setattr__(g.elementos[0], "valores", ("S1", "P1", "150 × 150 × 50", 500.0, "235 / 300", "8 ø10", "8 ø10", "Não atende", "OK",
+                              "OK", "Não verificado", "Não atende"))   # o que `sapatas.processamento.linha` devolve
+    pag = rr.pagina("grupo/sapatas", ctx)
+    assert "barra:0.7833/" in pag and "σ máx / σadm" in pag and "✗" in pag
+    assert rr._razao_de_texto("540 / 600") == (540.0, 600.0) and rr._razao_de_texto("540 / —") is None
+
+
+def test_atalhos_3d_curvas_e_diagramas_nas_paginas(global_pilares):
+    """Pedido do Eng. Rodrigo (28/11/2026): «ao clicar em um pilar ver ele em 3D com as vigas chegando nele com
+    transparência; poder entrar nas curvas resistentes, visualizar os diagramas de normal, momento»; «faça o mesmo
+    para os outros elementos»."""
+    _proj, ed, r = global_pilares
+    ctx = rr.Contexto(ed, r)
+    p1 = r.pilares.ordenados()[0]
+    pag = rr.pagina(f"pilar/{p1.pilar_id}", ctx)
+    assert f"acao:3d/{p1.pilar_id}" in pag and f"acao:esforcos/{p1.pilar_id}" in pag
+    lance = rr.pagina(f"pilar/{p1.pilar_id}/1", ctx)
+    assert f"acao:interacao/{p1.pilar_id}/1" in lance and f"acao:3d/{p1.pilar_id}/1" in lance
+    # o lance do processamento na numeração do relatório (1 = o mais baixo) traz a seção e as solicitações
+    la = ctx.lance_processado(p1.pilar_id, 1)
+    assert la is min(p1.lances, key=lambda x: x.cota_base) and la.resultado.solicitacoes
+    assert ctx.lance_processado(p1.pilar_id, 99) is None
+
+
+def test_atalho_3d_nas_fundacoes():
+    ed, r = _resultado_falso()
+    ctx = rr.Contexto(ed, r)
+    g = ctx.grupo(rgp.SAPATAS)
+    pag = rr.pagina("grupo/sapatas", ctx)
+    assert f"acao:3d/{g.elementos[0].elemento_id}" in pag and ">Ver<" in pag
+
+
+def test_janela_entrega_as_acoes_sem_trocar_de_pagina(qtbot, global_pilares):
+    from PySide6.QtCore import QUrl
+
+    from estructo_ui.janelas.relatorio_global import JanelaRelatorioGlobal
+    _proj, ed, r = global_pilares
+    ctx = rr.Contexto(ed, r)
+    acoes = []
+    j = JanelaRelatorioGlobal([], contexto=ctx, ao_acao=lambda a, alvo: acoes.append((a, alvo)))
+    qtbot.addWidget(j)
+    p1 = r.pilares.ordenados()[0]
+    j.ir(f"pilar/{p1.pilar_id}/1")
+    j._clicou(QUrl(f"acao:interacao/{p1.pilar_id}/1"))
+    j._clicou(QUrl(f"acao:3d/{p1.pilar_id}/1"))
+    assert acoes == [("interacao", f"{p1.pilar_id}/1"), ("3d", f"{p1.pilar_id}/1")]
+    assert j.endereco == f"pilar/{p1.pilar_id}/1"
+
+
+def test_principal_abre_o_pilar_em_3d_e_as_curvas(qtbot, global_pilares):
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.pilares.visualizador import VisualizadorInteracao
+    proj, ed, r = global_pilares
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.definir_projeto(proj)
+    j.mostrar_relatorio_global(ed, r)
+    p1 = r.pilares.ordenados()[0]
+    janela = j.acao_do_relatorio("3d", p1.pilar_id)
+    cena = janela.vista.cena
+    viz = cena.vizinhos(p1.pilar_id, excluir_tipos=("Laje",))
+    assert cena.selecao == {p1.pilar_id} and cena.isolados == frozenset([p1.pilar_id, *viz])
+    assert cena.transparentes == frozenset(viz)
+    # caixa de escopo em volta do pilar (28/11/2026, «mais próximo dos nós»)
+    assert cena.corte is not None and cena.corte.minimo == cena.caixa_de_escopo(p1.pilar_id)[0]
+    # do lance: a caixa vai só da base ao topo do lance 1, com 1 m de margem
+    la = min(p1.lances, key=lambda x: x.cota_base)
+    j3 = j.acao_do_relatorio("3d", f"{p1.pilar_id}/1")
+    c3 = j3.vista.cena.corte
+    assert (c3.minimo[2], c3.maximo[2]) == pytest.approx((la.cota_base - 1.0, la.cota_topo + 1.0))
+    j3.close()
+    v = j.acao_do_relatorio("interacao", f"{p1.pilar_id}/1")
+    assert isinstance(v, VisualizadorInteracao) and "lance 1" in v.windowTitle() + getattr(v, "titulo", "")
+    for w in (janela, v):
+        w.close()
+
+
+def test_resumo_estrutural_com_as_secoes_gerais(global_pilares):
+    proj, ed, r = global_pilares
+    pag = rr.pagina("resumo", rr.Contexto(ed, r, projeto=proj))
+    assert "Resumo estrutural" in pag and "Pavimentos" in pag and "Situação dos grupos" in pag
+    assert "Seções gerais indisponíveis" not in pag and "Materiais" in pag
+    sem = rr.pagina("resumo", rr.Contexto(ed, r))
+    assert "aparecem com o projeto aberto" in sem
+
+
+def test_emissao_avisa_grupo_nao_conferido_sem_bloquear(qtbot):
+    """R.1b (cartão de 28/11/2026: a emissão AVISA quando um grupo não foi conferido, sem bloquear). Oráculo: dois
+    grupos processados, um com aceite válido e outro sem; o aviso cita só o sem aceite; com os dois aceitos, sem aviso."""
+    from estructo.modelo import Edificio, Pavimento, Projeto
+    from estructo_ui.janelas.emitir import JanelaEmitir
+    reg = RegistroProcessamento()
+    reg.grupos_processados = {"pilares": "a1", "vigas": "b1"}
+    reg.conferencias = {"pilares": {"assinatura": "a1"}, "vigas": {"assinatura": "velha"}}
+    assert rgp.aviso_de_emissao(reg).startswith("Grupo ainda não conferido no último processamento: Vigas.")
+    ed = Edificio("R", "Residencial", pavimentos=[Pavimento("Térreo", 0.0, 3.0, "Tipo")])
+    ed.processamento = reg
+    j = JanelaEmitir(Projeto(edificios=[ed]), ed)
+    qtbot.addWidget(j)
+    assert not j.aviso_conferencia.isHidden() and "Vigas" in j.aviso_conferencia.text()
+    reg.conferencias["vigas"] = {"assinatura": "b1"}
+    assert rgp.aviso_de_emissao(reg) == ""
+    j2 = JanelaEmitir(Projeto(edificios=[ed]), ed)
+    qtbot.addWidget(j2)
+    assert j2.aviso_conferencia.isHidden()
+
+
+def test_endereco_do_elemento_com_erro(qtbot, global_pilares):
+    """Pedido de 28/11/2026: da marcação de erro na folha de emissão ao relatório de verificação do elemento."""
+    from estructo_ui.janelas.relatorio_global import JanelaRelatorioGlobal
+    _proj, ed, r = global_pilares
+    ctx = rr.Contexto(ed, r)
+    p1 = r.pilares.ordenados()[0]
+    assert rr.endereco_do_elemento(ctx, p1.pilar_id) == f"pilar/{p1.pilar_id}"
+    assert rr.endereco_do_elemento(ctx, "nao-existe") == "inicio"
+    j = JanelaRelatorioGlobal([], contexto=ctx)
+    qtbot.addWidget(j)
+    j.ir(f"elemento/{p1.pilar_id}")
+    assert j.endereco == f"pilar/{p1.pilar_id}" and "Armadura longitudinal" in j.texto_da_pagina()

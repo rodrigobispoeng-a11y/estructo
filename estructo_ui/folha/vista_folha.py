@@ -9,6 +9,8 @@ enquadram a folha inteira (pedido de 25/11/2026). Toda mudança passa pelos coma
 """
 from __future__ import annotations
 
+from html import escape
+
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import (
@@ -444,12 +446,25 @@ class VistaFolha(VistaDesenho2D):
         menu = QMenu(self.canvas)
         menu.setObjectName("menuVistaFolha")
         menu.addAction("Abrir no editor", lambda: self.abrir_no_editor(vista))
+        endereco = self.verificacao_da_vista(vista)
+        if endereco:                     # pedido de 28/11/2026: do elemento com erro ao relatório de verificação
+            menu.addAction("Ver a verificação (com erro)", lambda: abrir_relatorio_do_elemento(self.canvas, endereco))
         menu.addSeparator()
         menu.addAction("Mover", lambda: self.comecar_movimento(vista, ponto))
         menu.addAction("Copiar", lambda: self.comecar_movimento(vista, ponto, copiar=True))
         menu.addSeparator()
         menu.addAction("Excluir", lambda: self.apagar_selecionada())
         return menu
+
+    def verificacao_da_vista(self, vista_id: str) -> str:
+        """`elemento/<id>` do detalhe da vista quando ele tem erro de verificação; "" sem erro."""
+        from estructo.desenho.propriedades_folha import propriedades_da_folha
+        v = next((x for x in self.vistas() if x.id == vista_id), None)
+        doc = next((d for d in self.edificio.documentos if v is not None and d.id == v.documento_id), None)
+        if doc is None or self.folha is None:
+            return ""
+        eid = propriedades_da_folha(self.projeto, self.edificio, self.folha, self.criterios).com_erro_ids.get(doc.nome)
+        return f"elemento/{eid}" if eid else ""
 
     def abrir_no_editor(self, vista_id: str) -> None:
         v = next((x for x in self.vistas() if x.id == vista_id), None)
@@ -1162,6 +1177,10 @@ class PainelPropriedadesFolha(QWidget):
         self.botao_atualizar.clicked.connect(lambda: aba.atualizar_detalhamento())
         self.textos: dict[str, str] = {}
         self.elementos: list[str] = []
+        self.links_erro: dict[str, str] = {}     # nome do detalhe com erro → endereço nos Relatórios
+
+    def abrir_verificacao(self, endereco: str) -> None:
+        abrir_relatorio_do_elemento(self, endereco)
 
     def atualizar(self) -> None:
         from estructo.desenho.propriedades_folha import propriedades_da_folha
@@ -1173,7 +1192,7 @@ class PainelPropriedadesFolha(QWidget):
             if item.widget() is not None:            # esconde já: o deleteLater só apaga no próximo ciclo
                 item.widget().hide()
                 item.widget().deleteLater()
-        self.textos, self.elementos = {}, []
+        self.textos, self.elementos, self.links_erro = {}, [], {}
         if folha is None:
             self.sinal.setVisible(False)
             return
@@ -1191,12 +1210,22 @@ class PainelPropriedadesFolha(QWidget):
         if p.elementos:
             for nome, escala in p.elementos:
                 rotulo = QLabel(f"{nome}  (1:{escala})")
+                texto = f"{nome}  (1:{escala})"
                 if nome in p.com_erro:                   # pedido de 25/11/2026: «(com erro)» ao lado do nome
-                    rotulo.setText(f"{nome}  (1:{escala})  (com erro)")
+                    texto += "  (com erro)"
+                    rotulo.setText(texto)
                     rotulo.setStyleSheet(f"color:{COR_CONFLITO};")
                     rotulo.setToolTip(p.com_erro[nome])
+                    eid = p.com_erro_ids.get(nome)
+                    if eid:                              # pedido de 28/11/2026: o erro leva ao relatório de verificação
+                        rotulo.setTextFormat(Qt.TextFormat.RichText)
+                        rotulo.setText(f"{escape(nome)}&nbsp;&nbsp;(1:{escala})&nbsp;&nbsp;<a href='elemento/{eid}' "
+                                       f"style='color:{COR_CONFLITO}'>(com erro) ver a verificação</a>")
+                        rotulo.setToolTip(f"{p.com_erro[nome]}\nClique para abrir a verificação nos Relatórios")
+                        rotulo.linkActivated.connect(self.abrir_verificacao)
+                        self.links_erro[nome] = f"elemento/{eid}"
                 grupo.formulario.addRow(rotulo)
-                self.elementos.append(rotulo.text().replace(f"  (1:{escala})", ""))
+                self.elementos.append(texto.replace(f"  (1:{escala})", ""))
         else:
             vazio = QLabel("Nenhum: arraste um detalhe da árvore ou use Inserir na folha.")
             vazio.setWordWrap(True)
@@ -1204,6 +1233,16 @@ class PainelPropriedadesFolha(QWidget):
         self._coluna_corpo.addWidget(grupo)
         self.sinal.setVisible(p.pendente)
         self.sinal_texto.setText(p.aviso)
+
+
+def abrir_relatorio_do_elemento(widget, endereco: str) -> bool:
+    """A página do elemento nos Relatórios (`elemento/<id>`), pela janela principal; falso fora dela."""
+    principal = widget.window()
+    abrir = getattr(principal, "mostrar_relatorios", None)
+    if abrir is None:
+        return False
+    abrir(endereco)
+    return True
 
 
 class DialogoPuxarDetalhes(QDialog):

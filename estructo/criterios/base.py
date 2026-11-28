@@ -60,7 +60,10 @@ class DefinicaoCriterio:
             return all(_numero(x) or (isinstance(x, str) and x.strip()) for x in valor)
         if t == "cor":
             return isinstance(valor, str) and bool(_COR.match(valor))
-        return isinstance(valor, str) and bool(valor.strip())     # texto e fonte
+        if t == "texto":
+            # M.2: texto com padrão vazio é opcional (vazio = a seção não entra no memorial)
+            return isinstance(valor, str) and (bool(valor.strip()) or self.padrao == "")
+        return isinstance(valor, str) and bool(valor.strip())     # fonte
 
 
 def _iguais_item(a, b) -> bool:

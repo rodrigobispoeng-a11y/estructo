@@ -79,6 +79,26 @@ def desenhar_croqui(contornos, barras, phi_t: float | None = None, lado: int = L
     return img
 
 
+LARGURA_BARRA, ALTURA_BARRA = 56, 8
+
+
+def desenhar_barra(spec: str) -> QImage:
+    """A barra de aproveitamento das páginas: `<fração>/<cor RRGGBB>`, fundo cinza claro, a parte cheia limitada a
+    100 %. Imagem de tamanho fixo para as barras de uma coluna ficarem alinhadas."""
+    fr, _, cor = spec.partition("/")
+    try:
+        f = max(0.0, min(1.0, float(fr)))
+    except ValueError:
+        f = 0.0
+    img = QImage(LARGURA_BARRA, ALTURA_BARRA, QImage.Format.Format_ARGB32)
+    img.fill(QColor("#E6E9EE"))          # COR["barra_fundo"] das páginas
+    p = QPainter(img)
+    cheio = max(1, round(LARGURA_BARRA * f))
+    p.fillRect(0, 0, cheio, ALTURA_BARRA, QColor("#" + cor if cor else "#2E7D32"))
+    p.end()
+    return img
+
+
 class NavegadorRelatorios(QTextBrowser):
     """As páginas dos relatórios com o croqui dos lances como recurso `croqui:<pilar>/<lance>`."""
 
@@ -98,6 +118,8 @@ class NavegadorRelatorios(QTextBrowser):
             la = next((x for x in ctx.lances(pilar_id) if str(x.numero) == n), None) if ctx else None
             if la is not None:
                 return desenhar_croqui(la.contornos, la.barras, la.phi_t, int(lado) if lado.isdigit() else LADO_CROQUI)
+        if tipo == QTextDocument.ResourceType.ImageResource and texto.startswith("barra:"):
+            return desenhar_barra(texto[len("barra:"):])
         return super().loadResource(tipo, url)
 
 

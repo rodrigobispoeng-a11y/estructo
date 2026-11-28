@@ -18,6 +18,7 @@ Valores na unidade de apresentação do projeto (tf no perfil TQS); internamente
 """
 from __future__ import annotations
 
+import re
 from html import escape
 
 from estructo import resultados_grupos as rgp
@@ -92,21 +93,17 @@ def barra(fracao: float | None, texto: str = "", largura: int = 56, cor: str | N
           largura_texto: int = 62) -> str:
     """Barra horizontal com o texto ao lado: a parte cheia é a fração (limitada a 100 % no desenho).
 
-    O texto fica numa célula de largura fixa, alinhado à direita, para as barras de uma coluna começarem todas no
-    mesmo ponto (pedido do Eng. Rodrigo, 28/11/2026: «mantenha os alinhamentos»).
+    A barra é uma imagem (`barra:<fração>/<cor>`, desenhada pela janela) de largura fixa, e o texto fica numa célula de
+    largura fixa alinhada à direita: as barras de uma coluna começam e terminam no mesmo ponto (pedido do Eng. Rodrigo,
+    28/11/2026: «mantenha os alinhamentos», «não deixe colunas com conteúdos desalinhados»).
     Sem `cor`, a cor segue o aproveitamento (`cor_da_fracao`); com `cor`, é fixa (ex.: fração dos que atendem)."""
     if fracao is None:
         return texto or "—"
-    f = max(0.0, min(1.0, fracao))
-    cheio = max(1, round(largura * f))
-    vazio = largura - cheio
-    celulas = f'<td width="{cheio}" bgcolor="{cor or cor_da_fracao(fracao)}" height="7"></td>'
-    if vazio > 0:
-        celulas += f'<td width="{vazio}" bgcolor="{COR["barra_fundo"]}" height="7"></td>'
-    return (f'<table cellspacing="0" cellpadding="0" style="border-collapse:collapse"><tr>'
+    c = (cor or cor_da_fracao(fracao)).lstrip("#")
+    return (f'<table cellspacing="0" cellpadding="0"><tr>'
             f'<td width="{largura_texto}" style="padding:0 6px 0 0; white-space:nowrap" align="right">{texto}</td>'
-            f'<td style="padding:0"><table cellspacing="0" cellpadding="0" style="border-collapse:collapse"><tr>'
-            f'{celulas}</tr></table></td></tr></table>')
+            f'<td valign="middle"><img src="barra:{max(0.0, float(fracao)):.4f}/{c}" width="{largura}" height="8">'
+            f'</td></tr></table>')
 
 
 def selo(situacao: str) -> str:
@@ -482,6 +479,24 @@ def pagina_lance(ctx: Contexto, pilar_id: str, numero: int) -> str:
     return _pagina("".join(corpo))
 
 
+_KNM = re.compile(r"(-?\d+(?:,\d+)?) kN·m")
+_KN = re.compile(r"(-?\d+(?:,\d+)?) kN(?![·/])")
+
+
+def _texto_de_tela(t: str) -> str:
+    """Texto de um motor (kN, kN·m, vírgula decimal) na unidade da tela (tf no perfil TQS) e sem as referências
+    internas do desenvolvimento (`memoria.limpar`, como no memorial)."""
+    from estructo.memoria import limpar
+
+    def conv(m, grandeza):
+        v = float(m.group(1).replace(",", "."))
+        casas = len(m.group(1).split(",")[1]) if "," in m.group(1) else 0
+        return f"{_g(v, grandeza, max(casas, 2))} {_u(grandeza)}"
+    t = _KNM.sub(lambda m: conv(m, "momento"), str(t))
+    t = _KN.sub(lambda m: conv(m, "forca"), t)
+    return limpar(t)
+
+
 def _falha_do_lance(la) -> str:
     """Faixa vermelha com o primeiro passo que não atende («com a indicação exatamente do passo que não atende»,
     Eng. Rodrigo, 28/11/2026)."""
@@ -506,7 +521,8 @@ def _passos(passos) -> str:
         tit = f'<a href="#passo-{k}">{escape(p.titulo)}</a>'
         if not p.ok:
             tit = f'<b style="color:{COR["erro"]}">{tit}</b>'
-        linhas.append([str(k), tit, escape(p.item) or "—", escape(p.valor) or "—", escape(p.limite) or "—",
+        linhas.append([str(k), tit, escape(p.item) or "—", escape(_texto_de_tela(p.valor)) or "—",
+                       escape(_texto_de_tela(p.limite)) or "—",
                        barra(p.eta, _pct(p.eta, 1)) if p.eta is not None else "—", estado])
     resumo = _tabela(["Nº", "Verificação", "Item", "Valor", "Limite", "η", "Estado"], linhas,
                      ["center", "left", "center", "right", "right", "left", "left"])
@@ -521,7 +537,7 @@ def _passos(passos) -> str:
             f"style='margin:6px 0; border-left:4px solid {cor}'><tr><td bgcolor='{fundo}'>"
             f"<b>{k}. {escape(p.titulo)}</b>" + (f" <span style='color:{COR['secundario']}'>· NBR 6118:2023, "
                                                    f"{escape(p.item)}</span>" if p.item else "")
-            + f"<br>{escape(p.detalhe)}<br><span style='color:{cor}; font-weight:600'>{situacao}{eta}</span>"
+            + f"<br>{escape(_texto_de_tela(p.detalhe))}<br><span style='color:{cor}; font-weight:600'>{situacao}{eta}</span>"
             f"</td></tr></table>")
     return ("<h2>Verificações passo a passo</h2>" + resumo + "<h2>Desenvolvimento</h2>" + "".join(blocos)
             + _notas("η: o aproveitamento do passo (solicitação/limite, ou limite/valor nos mínimos); acima de "
@@ -578,8 +594,7 @@ def pagina_viga(ctx: Contexto, viga_id: str) -> str:
     uf, um = _u("forca"), _u("momento")
     corpo = [f"<h1>Viga {escape(r.nome)}</h1>",
              f"<p class='sub'>{escape(el.local or '')} · {escape(r.secao)} cm · {_n(r.comprimento, 2)} m · "
-             f"{len(r.vaos)} vão(s) · {selo(el.situacao)}"
-             + (f" · {escape('; '.join(el.motivos))}" if el.motivos else "") + "</p>"]
+             f"{len(r.vaos)} vão(s) · {selo(el.situacao)}</p>"]
     if r.erro:
         corpo.append(f"<p style='color:{COR['erro']}'>Sem dimensionamento: {escape(r.erro)}</p>")
         return _pagina("".join(corpo))
@@ -620,4 +635,19 @@ def pagina_viga(ctx: Contexto, viga_id: str) -> str:
         "adotados. Torção: interação TSd/TRd2 + VSd/VRd2 ≤ 1 (17.7.2.2).",
         "Flecha: total diferida no tempo com a fluência (17.3.2.1.2), descontada a contraflecha quando o limite "
         "permite; limite da Tabela 13.3."))
+    corpo.append(_lista_de_avisos(el.motivos))
     return _pagina("".join(corpo))
+
+
+def _lista_de_avisos(motivos) -> str:
+    """Os motivos e avisos do elemento numa lista no fim da página (sem repetir), não no cabeçalho."""
+    vistos = []
+    for m in motivos:
+        for parte in str(m).split(".; "):
+            t = parte.strip().rstrip(".")
+            if t and t not in vistos:
+                vistos.append(t)
+    if not vistos:
+        return ""
+    itens = "".join(f"<li>{escape(t)}.</li>" for t in vistos)
+    return f"<h2>Avisos ({len(vistos)})</h2><ul style='margin-top:2px'>{itens}</ul>"

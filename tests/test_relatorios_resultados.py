@@ -222,3 +222,20 @@ def test_conferencia_sobrevive_ao_salvar(tmp_path):
     caminho = arquivo.salvar(Projeto(edificios=[ed]), tmp_path / "t.estr")
     reg = arquivo.abrir(caminho).edificios[0].processamento
     assert reg.conferencias == ed.processamento.conferencias and rgp.nao_conferidos(reg) == []
+
+
+def test_texto_do_passo_na_unidade_da_tela_sem_referencias_internas():
+    """«tf na tela, kN interno»: os textos dos motores (kN) passam para a unidade da tela; D-xxx sai (como no
+    memorial, `memoria.limpar`)."""
+    t = rr._texto_de_tela("VRd2 = 325,9 kN; M0 = 6,99 kN·m (Nd/1,5 (hipótese D-238))")
+    assert f"{rr._g(325.9, 'forca', 2)} {rr._u('forca')}" in t
+    assert f"{rr._g(6.99, 'momento', 2)} {rr._u('momento')}" in t and "D-238" not in t
+
+
+def test_barras_de_largura_fixa(qtbot):
+    """Barra como imagem de tamanho fixo: as de uma coluna começam e terminam no mesmo ponto (Rodrigo, 28/11/2026)."""
+    from estructo_ui.janelas.relatorio_global import ALTURA_BARRA, LARGURA_BARRA, desenhar_barra
+    assert 'src="barra:0.4100/' in rr.barra(0.41, "41 %") and 'width="62"' in rr.barra(0.41, "41 %")
+    a, b = desenhar_barra("0.05/2E7D32"), desenhar_barra("1.3/C62828")
+    assert (a.width(), a.height()) == (b.width(), b.height()) == (LARGURA_BARRA, ALTURA_BARRA)
+    assert b.pixelColor(LARGURA_BARRA - 1, 0).name() == "#c62828"        # acima de 100 %: cheia, vermelha

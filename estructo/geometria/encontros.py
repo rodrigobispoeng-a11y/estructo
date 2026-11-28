@@ -317,7 +317,92 @@ def _recortar_encontros(prismas, somente) -> dict[str, list[Prisma]]:
         pedacos += _sob_e_sobre(p, list(vistos.values()), list(parciais.values()), len(pedacos))
         saida.setdefault(p.elemento_id, []).extend(pedacos)
     _aparar_estacas(saida, todos)
+    marcar_emendas(saida, todos)
     return saida
+
+
+def _aneis_da_malha(p: Prisma) -> list[tuple]:
+    """Anéis na ordem e no sentido da malha da vista (contorno anti-horário, furos horários): o sólido fica à
+    esquerda de cada lado."""
+    def aberto(anel):
+        pts = list(anel)
+        if len(pts) > 1 and pts[0] == pts[-1]:
+            pts.pop()
+        return pts
+    contorno = aberto(p.contorno)
+    if pg.area_assinada(contorno) < 0:
+        contorno.reverse()
+    saida = [contorno]
+    for f in p.furos:
+        f = aberto(f)
+        if pg.area_assinada(f) > 0:
+            f.reverse()
+        saida.append(f)
+    return saida
+
+
+def _contido(a, b, c, d, tol: float = 1e-6) -> bool:
+    """O segmento ab está sobre o segmento cd (colinear e dentro dele)."""
+    dx, dy = d[0] - c[0], d[1] - c[1]
+    n2 = dx * dx + dy * dy
+    if n2 < tol * tol:
+        return False
+    n = math.sqrt(n2)
+    for q in (a, b):
+        if abs((q[0] - c[0]) * dy - (q[1] - c[1]) * dx) / n > tol:
+            return False
+        t = ((q[0] - c[0]) * dx + (q[1] - c[1]) * dy) / n2
+        if t < -tol / n or t > 1 + tol / n:
+            return False
+    return True
+
+
+def _dentro(ponto, q: Prisma) -> bool:
+    if pg.ponto_no_poligono(ponto, q.contorno) != pg.DENTRO:
+        return False
+    return all(pg.ponto_no_poligono(ponto, f) == pg.FORA for f in q.furos)
+
+
+def marcar_emendas(saida: dict[str, list[Prisma]], todos) -> None:
+    """Sem linhas fantasmas (pedido do Eng. Rodrigo de 27/11/2026): onde um prisma termina e outro do MESMO elemento
+    começa na mesma cota, com o lado sobre um lado do outro e o sólido do mesmo lado (emenda de lances do pilar,
+    trechos empilhados), a face lateral continua plana e a aresta do anel some da vista. Entre elementos diferentes a
+    linha fica (o Trimble desenha o contorno de cada objeto)."""
+    grupos: dict[str, list[Prisma]] = {}
+    for lista in saida.values():
+        for p in lista:
+            if not getattr(p, "vertices", ()) and p.tipo not in ("Cubeta", "Enchimento"):
+                grupos.setdefault(p.elemento_id, []).append(p)
+    for lista in saida.values():
+        for k, p in enumerate(lista):
+            outros = grupos.get(p.elemento_id, [])
+            if len(outros) < 2 or getattr(p, "vertices", ()) or p.tipo in ("Cubeta", "Enchimento"):
+                continue
+            acima = [q for q in outros if q is not p and abs(q.z0 - p.z1) <= TOL_Z]
+            abaixo = [q for q in outros if q is not p and abs(q.z1 - p.z0) <= TOL_Z]
+            if not acima and not abaixo:
+                continue
+            marcas = set()
+            for ia, anel in enumerate(_aneis_da_malha(p)):
+                m = len(anel)
+                for i in range(m):
+                    a, b = anel[i], anel[(i + 1) % m]
+                    comp = math.dist(a, b)
+                    if comp < 1e-9:
+                        continue
+                    # ponto 1 mm para dentro do sólido (à esquerda do lado), no meio dele
+                    meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+                    dentro = (meio[0] - (b[1] - a[1]) / comp * 1e-3, meio[1] + (b[0] - a[0]) / comp * 1e-3)
+                    for cota, vizinhos in (("z1", acima), ("z0", abaixo)):
+                        for q in vizinhos:
+                            if not _dentro(dentro, q):
+                                continue
+                            if any(_contido(a, b, an[j], an[(j + 1) % len(an)])
+                                   for an in _aneis_da_malha(q) for j in range(len(an))):
+                                marcas.add((ia, i, cota))
+                                break
+            if marcas:
+                lista[k] = replace(p, emendas=frozenset(marcas))
 
 
 def ganha_em_parte(q: Prisma, p: Prisma) -> bool:

@@ -45,6 +45,35 @@ def _aneis(prisma) -> list[list[tuple[float, float]]]:
     return [contorno] + furos
 
 
+def _quinas(anel) -> list[bool]:
+    """Vértices onde o contorno muda de direção. Num vértice alinhado (o recorte dos encontros deixa vários na borda
+    da laje) a parede continua plana e uma aresta vertical ali seria linha fantasma na face (pedido do Eng. Rodrigo de
+    27/11/2026: sem linhas fantasmas). Alinhado = seno do ângulo entre os lados abaixo de 1e-3 (~0,06°)."""
+    m = len(anel)
+    saida = []
+    for i in range(m):
+        x0, y0 = anel[i - 1]
+        x1, y1 = anel[i]
+        x2, y2 = anel[(i + 1) % m]
+        ax, ay, bx, by = x1 - x0, y1 - y0, x2 - x1, y2 - y1
+        na, nb = (ax * ax + ay * ay) ** 0.5, (bx * bx + by * by) ** 0.5
+        if na < 1e-9 or nb < 1e-9:
+            saida.append(False)
+            continue
+        seno = (ax * by - ay * bx) / (na * nb)
+        cosseno = (ax * bx + ay * by) / (na * nb)
+        saida.append(abs(seno) > 1e-3 or cosseno < 0)
+    return saida
+
+
+def _convexa(anel, i: int) -> bool:
+    """Quina convexa de um anel anti-horário (vira para a esquerda)."""
+    x0, y0 = anel[i - 1]
+    x1, y1 = anel[i]
+    x2, y2 = anel[(i + 1) % len(anel)]
+    return (x1 - x0) * (y2 - y1) - (y1 - y0) * (x2 - x1) > 0
+
+
 @lru_cache(maxsize=20000)
 def _peca(p) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Pontos, triângulos e arestas de um prisma, com índices locais (a partir de 0). Guardada por prisma: refazer
@@ -70,14 +99,20 @@ def _peca(p) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     coberto = getattr(p, "topo_coberto", False)
     for k, anel in enumerate(aneis):
         m = len(anel)
-        verticais = not coberto or (k == 0 and p.tipo == "Laje")
+        # 27/11/2026 (sem linhas fantasmas): sob a capa, só as quinas convexas do contorno da laje (o canto vivo da
+        # borda, que vai até o fundo da nervura); as reentrantes e as do furo ficavam como traços através da capa
+        convexas = coberto and k == 0 and p.tipo == "Laje"
+        verticais = not coberto or convexas
+        quinas = _quinas(anel)
+        emendas = getattr(p, "emendas", frozenset())
         for i in range(m):
             a, b = inicio + i, inicio + (i + 1) % m
             t += [(a, b, b + n), (a, b + n, a + n)]
-            ares.append((a, b))
-            if not coberto:
+            if (k, i, "z0") not in emendas:
+                ares.append((a, b))
+            if not coberto and (k, i, "z1") not in emendas:
                 ares.append((a + n, b + n))
-            if verticais:
+            if verticais and quinas[i] and (not convexas or _convexa(anel, i)):
                 ares.append((a, a + n))
         inicio += m
     return v, np.asarray(t, dtype=np.int64).reshape(-1, 3), np.asarray(ares, dtype=np.int64).reshape(-1, 2)

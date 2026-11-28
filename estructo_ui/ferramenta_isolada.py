@@ -126,8 +126,13 @@ class FaixaEstado(QFrame):
         self.estado = ""
         self.definir(SEM_RESULTADO)
 
-    def definir(self, estado: str, texto: str = "") -> None:
+    def definir(self, estado: str, texto: str = "", nao_atende: bool = False) -> None:
+        """`nao_atende`: resultado atual com verificação que não atende; o estado continua o dado (ex.: Atualizado),
+        mas o símbolo vira ✕ em vermelho, para o «Atualizado» verde não ler como aprovado (estado nunca só por cor)."""
         simbolo, titulo, aviso = ESTADOS[estado]
+        if nao_atende:
+            simbolo, aviso = "✕", "erro"
+        self.nao_atende = nao_atende
         self.estado = estado
         self.simbolo.setText(simbolo)
         self.titulo.setText(f"<b>{titulo}</b>")

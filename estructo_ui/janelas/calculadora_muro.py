@@ -351,7 +351,8 @@ class CalculadoraMuro(QWidget):
         elif r.estado == es.ATENDE:
             self.estado.definir(ATUALIZADO, "todas as verificações atendem")
         else:
-            self.estado.definir(ATUALIZADO, f"calculado: {r.estado.lower()} (linhas em vermelho na tabela)")
+            self.estado.definir(ATUALIZADO, f"calculado: {r.estado.lower()} (linhas em vermelho na tabela)",
+                                nao_atende=True)
         return r.erro is None
 
     @property

@@ -189,5 +189,6 @@ class CalculadoraLaje(QWidget):
             self.avisos.addItem(str(a))
         if self.avisos.count() == 0:
             self.avisos.addItem("Sem avisos.")
-        self.estado.definir(ATUALIZADO, "todas as camadas atendem" if dim.ok else "há camada que não atende")
+        self.estado.definir(ATUALIZADO, "todas as camadas atendem" if dim.ok else "há camada que não atende",
+                            nao_atende=not dim.ok)
         return True

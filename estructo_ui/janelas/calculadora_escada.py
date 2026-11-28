@@ -201,5 +201,6 @@ class CalculadoraEscada(QWidget):
             self.avisos.addItem(a)
         if self.avisos.count() == 0:
             self.avisos.addItem("Sem avisos.")
-        self.estado.definir(ATUALIZADO, "todas as verificações atendem" if r.ok else "há verificação que não atende")
+        self.estado.definir(ATUALIZADO, "todas as verificações atendem" if r.ok else "há verificação que não atende",
+                            nao_atende=not r.ok)
         return True

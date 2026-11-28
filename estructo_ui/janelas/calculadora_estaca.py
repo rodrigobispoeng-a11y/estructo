@@ -288,7 +288,7 @@ class CalculadoraEstaca(QWidget):
         texto = ("NÃO ATENDE: a carga de projeto passa da carga admissível" if r.atende is False else
                   f"Padm = {self._f(r.padm_final)}" + (" (atende à carga de projeto)" if r.atende else ""))
         self._armar(r)
-        self.estado.definir(ATUALIZADO, texto)
+        self.estado.definir(ATUALIZADO, texto, nao_atende=r.atende is False)
         return True
 
     def _armar(self, r) -> None:

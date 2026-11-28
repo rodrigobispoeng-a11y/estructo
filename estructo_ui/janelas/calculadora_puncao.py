@@ -396,7 +396,7 @@ class CalculadoraPuncao(QWidget):
         self._desenhar(pp)
         texto = ("punção atendida" if pp.ok else
                  "não atende: " + ("; ".join(pp.erros) or "τSd > τRd em algum contorno"))
-        self.estado.definir(ATUALIZADO, texto)
+        self.estado.definir(ATUALIZADO, texto, nao_atende=not pp.ok)
         return True
 
     def _desenhar(self, pp) -> None:

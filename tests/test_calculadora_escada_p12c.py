@@ -61,7 +61,7 @@ def test_tela_e_botao(qtbot):
     assert j.registro.implementado("calculadora.escada")
     j.registro.executar("calculadora.escada")
     c = j._calculadora_escada
-    assert c.estado.estado == ATUALIZADO and c.tabela.rowCount() == 4
+    assert c.estado.estado == ATUALIZADO and c.tabela.rowCount() == 4 and not c.estado.nao_atende
     assert c.resultado.md == pytest.approx(15.317258, rel=1e-3)
     c.h.setValue(0.14)
     assert c.estado.estado == DESATUALIZADO and c.calcular()
@@ -69,6 +69,9 @@ def test_tela_e_botao(qtbot):
     c.patamar.setValue(1.2)
     assert c.lado_patamar.isEnabled() and c.calcular() and c.resultado.dados.vao_total == pytest.approx(4.2)
     assert "patamar" in c.resumo.text()
+    c.h.setValue(0.12)
+    assert c.calcular() and not c.resultado.flecha_ok
+    assert c.estado.estado == ATUALIZADO and c.estado.nao_atende and c.estado.simbolo.text() == "✕"
     c.vao.setValue(15.0)
     assert not c.calcular() and "⚠" in c.erro.text()
     c.close()

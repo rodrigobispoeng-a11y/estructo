@@ -1238,6 +1238,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     - [x] P.12c-laje Calculadora de laje maciça retangular isolada (28/11/2026): edifício provisório com 4 vigas de
       bordo e a laje, processado pela grelha e pelo dimensionamento das lajes do modelo (`lajes.calculadora`,
       `janelas/calculadora_laje.py`; oráculo [C] viga biapoiada λ = 4 da fatia 1 de lajes; 7 testes)
+    - [x] P.12c-laje2 Lados contínuos na calculadora de laje (28/11/2026): laje vizinha igual espelhada na mesma
+      grelha (D-890, não é engaste perfeito); oráculos [C] viga contínua de dois vãos q·L²/8 sem plastificação e
+      método das forças com EI/40 (fatia 3 de lajes); caixas por lado na tela; 6 testes
   - [ ] P.12d Revisão visual das ferramentas isoladas de pilar, bloco e sapata (pedido do Eng. Rodrigo de 14/11/2026,
     propostas em `design/propostas-ferramentas-isoladas/`): padrão comum (lateral única redimensionável em seções
     recolhíveis, barra de contexto acima das vistas, camadas recolhíveis, estado real do resultado); só apresentação,

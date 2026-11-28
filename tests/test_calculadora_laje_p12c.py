@@ -47,3 +47,65 @@ def test_tela_e_botao(qtbot):
     c.h.setValue(0.12)
     assert c.estado.estado == DESATUALIZADO and c.calcular()
     c.close()
+
+
+# P.12c-laje2: lado contínuo = laje vizinha igual na mesma grelha (D-890). Oráculos do `test_fatia_laje_continuidade`
+# (independentes do código): faixa em x de duas lajes 3 × 12 m sobre vigas muito rígidas, só o peso próprio 2,5 kN/m²,
+# é a viga contínua de dois vãos iguais L = 3 m. (a) Sem a plastificação da grelha: X = q·L²/8 = 2,8125 kN·m/m
+# (Timoshenko, método das forças), tolerância 2 %. (b) Com a plastificação padrão (EI/40 em 0,10 m junto de cada
+# apoio): X ≈ 0,739 kN·m/m pelo método das forças integrado no `_forcas`, tolerância 3 %.
+
+def _continua(**kw):
+    return cl.DadosLajeIsolada(vao_x=3.0, vao_y=12.0, h=0.10, permanente=0.0, variavel=0.0, h_viga=3.0,
+                               continuos=("x1",), **kw)
+
+
+def test_modelo_com_vizinha():
+    proj, ed, ter, laje = cl.modelo(_continua())
+    assert (len(ed.pilares), len(ter.vigas), len(ter.lajes)) == (6, 7, 2)
+    assert laje.nome == "L1" and ter.lajes[1].nome == "Vizinha x1"
+    proj, ed, ter, _ = cl.modelo(cl.DadosLajeIsolada(continuos=("x0", "x1", "y0", "y1")))
+    assert (len(ed.pilares), len(ter.vigas), len(ter.lajes)) == (12, 16, 5)
+
+
+def test_apoio_continuo_sem_plastificacao_contra_viga_continua():
+    from estructo.modelo import Criterio
+    from test_fatia_laje_continuidade import _m_na_faixa_do_meio
+    proj, ed, ter, _ = cl.modelo(_continua())
+    proj.criterios.append(Criterio("grelha_plastifica_lajes_vigas", 0.0, "edifício", ed.id))
+    assert _m_na_faixa_do_meio(proj, ed, ter, 3.0) == pytest.approx(-2.5 * 9 / 8, rel=0.02)
+
+
+def test_apoio_continuo_com_plastificacao_contra_metodo_das_forcas():
+    from test_fatia_laje_continuidade import _forcas, _m_na_faixa_do_meio
+    proj, ed, ter, _ = cl.modelo(_continua())
+    assert _m_na_faixa_do_meio(proj, ed, ter, 3.0) == pytest.approx(_forcas(), rel=0.03)
+
+
+def test_camada_de_continuidade_no_lado_marcado():
+    from estructo.lajes import dimensionamento as dm
+    lp = cl.calcular(_continua())
+    assert lp.erro is None and lp.painel.apoios["x1"].vizinha == "Vizinha x1"
+    cam = lp.dimensionamento.camada(dm.NEGATIVA_CONTINUIDADE, "x1")
+    assert cam is not None and cam.direcao == "x" and cam.face == dm.SUPERIOR and cam.ok
+    assert lp.dimensionamento.camada(dm.NEGATIVA_BORDA, "x1") is None
+    isolada = cl.calcular(cl.DadosLajeIsolada(vao_x=3.0, vao_y=12.0, h=0.10, permanente=0.0,
+                                                variavel=0.0, h_viga=3.0))
+    assert isolada.dimensionamento.camada(dm.NEGATIVA_CONTINUIDADE, "x1") is None
+    assert lp.momentos.positivo["x"] < isolada.momentos.positivo["x"]
+
+
+def test_lado_desconhecido():
+    with pytest.raises(ValueError, match="desconhecido"):
+        cl.modelo(cl.DadosLajeIsolada(continuos=("z",)))
+
+
+def test_tela_continuidade(qtbot):
+    from estructo_ui.ferramenta_isolada import DESATUALIZADO
+    from estructo_ui.janelas.calculadora_laje import CalculadoraLaje
+    c = CalculadoraLaje()
+    qtbot.addWidget(c)
+    c.continuos["x1"].setChecked(True)
+    assert c.estado.estado == DESATUALIZADO
+    assert c.dados().continuos == ("x1",) and c.calcular()
+    assert any(c.tabela.item(i, 2).text() == "x1" for i in range(c.tabela.rowCount()))

@@ -24,6 +24,12 @@ class DadosLajeIsolada:
     variavel: float = 1.5         # kN/m², sobrecarga de uso (NBR 6120)
     b_viga: float = 0.20          # m
     h_viga: float = 0.60          # m
+    # P.12c-laje2: lados com continuidade ("x0" esquerda, "x1" direita, "y0" embaixo, "y1" em cima). Hipótese da
+    # calculadora: do outro lado da viga, uma laje IGUAL (mesmos vãos, h e cargas), espelhada, calculada na mesma
+    # grelha do modelo. NÃO é o engaste perfeito das tabelas: a grelha do modelo plastifica as barras da laje entre a
+    # face e o eixo da viga (G12 do TQS, EI/40), o que reduz o negativo na viga comum, como no pavimento real.
+    # Dúvida registrada (hipótese de entrada) no D-890.
+    continuos: tuple = ()
 
     def validar(self) -> None:
         for nome in ("vao_x", "vao_y", "h", "b_viga", "h_viga"):
@@ -33,6 +39,9 @@ class DadosLajeIsolada:
             raise ValueError("as cargas não podem ser negativas")
         if min(self.vao_x, self.vao_y) <= self.b_viga:
             raise ValueError("o vão precisa passar da largura da viga")
+        for lado in self.continuos:
+            if lado not in ("x0", "x1", "y0", "y1"):
+                raise ValueError(f"lado {lado!r} desconhecido (x0, x1, y0, y1)")
 
 
 def modelo(d: DadosLajeIsolada):
@@ -44,7 +53,16 @@ def modelo(d: DadosLajeIsolada):
                                                             Pavimento("Térreo", 3.0, 3.0, "Tipo")])
     fund, ter = ed.pavimentos
     lx, ly = float(d.vao_x), float(d.vao_y)
-    cantos = [(0.0, 0.0), (lx, 0.0), (lx, ly), (0.0, ly)]
+    desloc = {"x0": (-lx, 0.0), "x1": (lx, 0.0), "y0": (0.0, -ly), "y1": (0.0, ly)}
+    retangulos = [("", 0.0, 0.0)] + [(lado, *desloc[lado]) for lado in dict.fromkeys(d.continuos)]
+    r6 = lambda v: round(v, 6)                                         # noqa: E731
+    cantos, arestas = {}, {}
+    for _lado, ox, oy in retangulos:
+        c = [(r6(ox), r6(oy)), (r6(ox + lx), r6(oy)), (r6(ox + lx), r6(oy + ly)), (r6(ox), r6(oy + ly))]
+        for p in c:
+            cantos.setdefault(p, None)
+        for a, b in zip(c, c[1:] + c[:1]):
+            arestas.setdefault(tuple(sorted((a, b))), None)
     for i, (x, y) in enumerate(cantos, start=1):
         p = el.Pilar(f"P{i}", x=x, y=y, nasce_pavimento_id=fund.id, morre_pavimento_id=fund.id)
         el.converter_pilar_antigo(ed, p)
@@ -52,15 +70,19 @@ def modelo(d: DadosLajeIsolada):
         for lc in p.lances:
             lc.b, lc.h = float(d.b_viga), float(d.b_viga)
         ed.pilares.append(p)
-    for i, (a, b) in enumerate(zip(cantos, cantos[1:] + cantos[:1]), start=1):
+    for i, (a, b) in enumerate(arestas, start=1):
         ter.vigas.append(el.Viga(f"V{i}", b=float(d.b_viga), h=float(d.h_viga), pontos=[a, b],
                                  sem_peso_proprio=True))
-    laje = el.Laje(d.nome or "L1", contorno=list(cantos), espessura=float(d.h))
-    if d.permanente > 0:
-        laje.cargas.append(el.CargaAplicada("Permanente", float(d.permanente), "permanente adicional"))
-    if d.variavel > 0:
-        laje.cargas.append(el.CargaAplicada("Variável", float(d.variavel), "sobrecarga de uso"))
-    ter.lajes.append(laje)
+    laje = None
+    for k, (lado, ox, oy) in enumerate(retangulos):
+        c = [(ox, oy), (ox + lx, oy), (ox + lx, oy + ly), (ox, oy + ly)]
+        lj = el.Laje(d.nome or "L1" if not lado else f"Vizinha {lado}", contorno=c, espessura=float(d.h))
+        if d.permanente > 0:
+            lj.cargas.append(el.CargaAplicada("Permanente", float(d.permanente), "permanente adicional"))
+        if d.variavel > 0:
+            lj.cargas.append(el.CargaAplicada("Variável", float(d.variavel), "sobrecarga de uso"))
+        ter.lajes.append(lj)
+        laje = laje or lj
     return Projeto(edificios=[ed]), ed, ter, laje
 
 

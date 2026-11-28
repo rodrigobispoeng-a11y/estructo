@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QLocale, Qt
 from PySide6.QtWidgets import (
-    QDoubleSpinBox, QFormLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QScrollArea, QSplitter, QTableWidget,
+    QCheckBox, QDoubleSpinBox, QFormLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QScrollArea, QSplitter, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
@@ -52,6 +52,15 @@ class CalculadoraLaje(QWidget):
         self.b_viga = _numero(0.10, 1.0, d.b_viga, 3, "m")
         self.h_viga = _numero(0.20, 3.0, d.h_viga, 3, "m")
 
+        self.continuos = {lado: QCheckBox(rot) for lado, rot in (
+            ("x0", "Esquerda (x = 0)"), ("x1", "Direita (x = lx)"), ("y0", "Embaixo (y = 0)"),
+            ("y1", "Em cima (y = ly)"))}
+        nota_cont = QLabel("Lado contínuo: do outro lado da viga, uma laje igual (mesmos vãos, h e cargas), "
+                           "calculada na mesma grelha do modelo, com a plastificação sobre as vigas. Não é o "
+                           "engaste perfeito das tabelas.")
+        nota_cont.setWordWrap(True)
+        nota_cont.setObjectName("textoSecundario")
+
         def secao(titulo, simbolo, linhas):
             sec = SecaoRecolhivel(titulo, True, simbolo=simbolo)
             f = QFormLayout()
@@ -65,7 +74,7 @@ class CalculadoraLaje(QWidget):
             sec.layout_conteudo.addLayout(f)
             return sec
 
-        nota = QLabel("Vigas de bordo sem continuidade e sem peso próprio (só a rigidez). O peso próprio da laje "
+        nota = QLabel("Vigas de bordo sem peso próprio (só a rigidez). O peso próprio da laje "
                       "entra pela grelha; as cargas acima são as adicionais. Materiais e cobrimento: os critérios "
                       "padrão das lajes.")
         nota.setWordWrap(True)
@@ -75,6 +84,8 @@ class CalculadoraLaje(QWidget):
                                         ("Vão em y (eixos)", self.vao_y), ("Espessura h", self.h))),
             "Cargas": secao("Cargas", "↧", (("Permanente adicional", self.permanente),
                                             ("Variável (uso)", self.variavel))),
+            "Continuidade": secao("Continuidade", "⇹", tuple((None, c) for c in self.continuos.values())
+                                  + ((None, nota_cont),)),
             "Vigas de bordo": secao("Vigas de bordo", "▦", (("Largura", self.b_viga), ("Altura", self.h_viga),
                                                             (None, nota)))}
         self.calcular_bt = botao_principal("Calcular")
@@ -140,6 +151,8 @@ class CalculadoraLaje(QWidget):
         raiz.addWidget(corpo, 1)
         for w in entrada.findChildren(QDoubleSpinBox):
             w.valueChanged.connect(self._entrada_mudou)
+        for c in self.continuos.values():
+            c.toggled.connect(self._entrada_mudou)
         self.calcular()
         aplicar_estilo(self)
 
@@ -151,7 +164,8 @@ class CalculadoraLaje(QWidget):
         p = lambda w: un.para_interna(w.value(), "pressao", self.u_area)      # noqa: E731
         return cl.DadosLajeIsolada(self.nome.text().strip() or "L1", self.vao_x.value(), self.vao_y.value(),
                                    self.h.value(), p(self.permanente), p(self.variavel), self.b_viga.value(),
-                                   self.h_viga.value())
+                                   self.h_viga.value(),
+                                   continuos=tuple(lado for lado, c in self.continuos.items() if c.isChecked()))
 
     def calcular(self) -> bool:
         try:
@@ -172,6 +186,9 @@ class CalculadoraLaje(QWidget):
             f"<b>{lp.nome}</b>: lx = {un.formatar_numero(pa.lx, 2)} m, ly = {un.formatar_numero(pa.ly, 2)} m, "
             f"λ = {un.formatar_numero(pa.lam, 2)} ({tipo}; barras principais em {pa.direcao_principal}); "
             f"h = {un.formatar_numero(100 * pa.h, 1)} cm; fck {un.formatar_numero(dim.parametros.fck, 0)} MPa.")
+        cont = [lado for lado, a in pa.apoios.items() if getattr(a, "vizinha", None)]
+        if cont:
+            self.resumo.setText(self.resumo.text() + " Lados contínuos: " + ", ".join(cont) + ".")
         self.tabela.setRowCount(len(dim.camadas))
         for i, c in enumerate(dim.camadas):
             md = un.de_interna(c.md, "momento", self.u_mom)

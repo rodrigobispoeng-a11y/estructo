@@ -15,6 +15,7 @@ O que mudou:
   `RendererVTK`.
 - Teste: `tests/test_vistas3d_regra14.py` (fundo 238/255, material 0,529/0,484/0, luz (−0,056; 0,067; 0,996), sem FXAA,
   aço com brilho).
-- Capturas: `docs/capturas/VIS-regra14-*.png` (antes e depois).
+- Miniatura do 3D nos «Itens da pasta» com o mesmo fundo do Início (#EEEEEE).
+- Capturas: `docs/capturas/VIS-regra14-*.png` (antes e depois; a miniatura).
 
 Pendências: ok visual (RV na página de revisão).

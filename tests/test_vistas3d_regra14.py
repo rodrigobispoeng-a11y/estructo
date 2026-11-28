@@ -66,3 +66,14 @@ def test_ferros_em_3d_concreto_do_trimble_e_sem_fxaa(qtbot):
     assert (pr.GetAmbient(), pr.GetDiffuse(), pr.GetSpecular()) == pytest.approx((0.529, 0.484, 0.0))
     ferro = next(l for k, l in r.lotes.items() if k[1] == cn.TIPO_BARRA and l.solido is not None)
     assert ferro.solido.GetProperty().GetSpecular() > 0.1        # o aço continua com brilho (pedido de 23/11)
+
+
+def test_miniatura_do_3d_com_o_fundo_do_trimble(qtbot):
+    # a miniatura 3D do edifício nos «Itens da pasta»: o canto (sem edifício) tem o fundo #EEEEEE = (238, 238, 238)
+    from estructo_ui.principal import miniaturas_modelo as mm
+    from tests.test_cena3d import _edificio
+    img = mm.imagem_3d(_edificio(), escuro=False)
+    if img is None:
+        pytest.skip("sem VTK")
+    c = img.pixelColor(1, 1)
+    assert (c.red(), c.green(), c.blue()) == (238, 238, 238)

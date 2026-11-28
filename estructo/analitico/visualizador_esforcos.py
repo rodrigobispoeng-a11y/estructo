@@ -159,6 +159,16 @@ def _unitario(v) -> tuple[float, float, float]:
     return (0.0, 0.0, 1.0) if n == 0.0 else tuple(x / n for x in v)
 
 
+def _direcao_do_desenho(tipo: str, eixo_local) -> tuple[float, float, float]:
+    """Para onde o diagrama cresce. Como no TQS V26 (pedido do Eng. Rodrigo, 28/11/2026 10h30: «as linhas no diagrama
+    são sempre verticais»): em viga e laje o diagrama fica no plano vertical da barra, crescendo em ±Z global (o
+    sinal do eixo local do esforço; eixo local horizontal, +Z); no pilar, no eixo local (horizontal)."""
+    u = _unitario(eixo_local)
+    if tipo == "pilar":
+        return u
+    return (0.0, 0.0, -1.0 if u[2] < -1e-9 else 1.0)
+
+
 def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int = 4,
          tipos=("pilar", "viga", "laje"), barras: set[str] | None = None, direcoes=None) -> Cena3D:
     """Os diagramas 3D de `grandeza` nas barras dos `tipos` pedidos (e, se dado, só nas `barras`: o filtro do
@@ -192,7 +202,7 @@ def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, divisoes: int 
                 u = av.translacao(c, est)
                 pts.append(PontoDiagrama(est.x, base, math.sqrt(sum(x * x for x in u)), _unitario(u)))
             else:
-                pts.append(PontoDiagrama(est.x, base, av.componente(c, est, k), _unitario(eixos[eixo])))
+                pts.append(PontoDiagrama(est.x, base, av.componente(c, est, k), _direcao_do_desenho(tipo, eixos[eixo])))
         sc.diagramas[b.id] = Diagrama3D(b.id, tipo, el, tuple(pts))
     vals = [p.valor for d in sc.diagramas.values() for p in d.pontos]
     sc.maximo, sc.minimo = (max(vals), min(vals)) if vals else (0.0, 0.0)
@@ -217,6 +227,9 @@ PALETA_TQS = ((0.85, (143, 17, 41)), (0.70, (143, 19, 19)), (0.55, (142, 54, 18)
               (float("-inf"), (16, 18, 139)))
 N_FAIXAS = 14                 # faixas da legenda do TQS (15 rótulos nas divisas)
 BRILHO_CENA = 240             # na cena o TQS acende a cor da faixa: o maior canal vai a 240
+# Barra sem esforço na cena: azul-claro, medido na captura da grelha enviada pelo Eng. Rodrigo em 28/11 10h32
+# (pixels centrais ~(64, 156, 218), acesos ao maior canal 240). Substitui o verde-água da captura 43.
+COR_ZERO_CENA = (70 / 255, 172 / 255, 240 / 255)
 
 
 def normalizado_por_sinal(valor: float, minimo: float, maximo: float) -> float:
@@ -271,16 +284,23 @@ def acender(rgb: tuple[float, float, float]) -> tuple[float, float, float]:
 
 
 def cor_tqs(valor: float, minimo: float, maximo: float, legenda: LegendaTQS | None = None) -> tuple[float, float, float]:
-    """Cor do valor no diagrama 3D. A legenda do TQS é em degraus, mas na cena a cor corre contínua: barras quase
-    nulas saem verde-água (0, 240, 176 na captura 43), entre o verde e o azul-petróleo das faixas vizinhas, e os
-    diagramas das vigas na captura 01 passam do amarelo ao verde sem degrau. Interpolação linear entre os centros
-    das faixas, com as cores acesas; fora dos centros extremos vale a cor da faixa da ponta."""
+    """Cor do valor no diagrama 3D. A legenda do TQS é em degraus, mas na cena a cor corre contínua: os diagramas das
+    vigas na captura 01 passam do amarelo ao verde sem degrau. Interpolação linear entre os centros das faixas, com
+    as cores acesas, e o zero ancorado em COR_ZERO_CENA (barras sem esforço em azul-claro, captura do Eng. Rodrigo
+    de 28/11 10h32); fora dos centros extremos vale a cor da faixa da ponta."""
     leg = legenda or legenda_tqs(minimo, maximo)
     if leg.maximo <= leg.minimo:
-        return acender(leg.cores[0])
+        return COR_ZERO_CENA                       # sem variação: tudo na cor do zero
     passo = (leg.maximo - leg.minimo) / N_FAIXAS
-    x = min(N_FAIXAS - 0.5, max(0.5, (leg.maximo - valor) / passo)) - 0.5     # 0 = centro da faixa do máximo
-    k = min(N_FAIXAS - 2, int(x))
-    f = x - k
-    a, b = acender(leg.cores[k]), acender(leg.cores[k + 1])
-    return tuple(ca + f * (cb - ca) for ca, cb in zip(a, b))
+    ancoras = [(float(k), acender(c)) for k, c in enumerate(leg.cores)]    # x = 0 no centro da faixa do máximo
+    if leg.minimo < 0.0 < leg.maximo:
+        ancoras.append((leg.maximo / passo - 0.5, COR_ZERO_CENA))
+        ancoras.sort(key=lambda a: a[0])
+    x = (leg.maximo - valor) / passo - 0.5
+    if x <= ancoras[0][0]:
+        return ancoras[0][1]
+    for (xa, a), (xb, b) in zip(ancoras, ancoras[1:]):
+        if x <= xb:
+            f = (x - xa) / (xb - xa) if xb > xa else 1.0
+            return tuple(ca + f * (cb - ca) for ca, cb in zip(a, b))
+    return ancoras[-1][1]

@@ -100,6 +100,7 @@ COR_VOLUMETRIA_ESFORCOS = (0.13, 0.14, 0.15)          # faces do «Modelo 3D»: 
 COR_ARESTA_VOLUMETRIA_ESFORCOS = (0.32, 0.33, 0.36)   # arestas discretas (antes cinza claro, competiam com o diagrama)
 OPACIDADE_ARESTA_VOLUMETRIA_ESFORCOS = 0.45
 TRANSPARENCIA_MODELO_PADRAO = 92                      # % do deslizante «Transparência» do Modelo 3D
+TOLERANCIA_COTA_GRELHA = 0.30  # m: topo do sólido até a cota da grelha (laje rebaixada, viga invertida rasa)
 HACHURAS_POR_BARRA = 16       # linhas de discretização por barra (TQS V26, capturas 01 e 45: ~15 a 20 por vão)
 ESCURECER_HACHURA = 0.72      # a hachura do TQS é a cor da faixa mais escura (laranja sobre o amarelo)
 LARGURA_EIXO = 3.0           # o eixo da barra no gradiente: a largura das barras de viga e pilar da vista analítica
@@ -363,8 +364,11 @@ class VistaEsforcos(VistaAnalitica3D):
         """Com o modelo 3D desligado, nenhum lote do sólido aparece (nem o das repetições do pavimento tipo, que a
         visibilidade por elemento não alcança)."""
         super().desenhar()
+        cena = self.cena
+        so_o_pavimento = cena.pavimento_ativo if cena.modo == "isolado" else None
         for lote in self.renderer.lotes.values():
-            if self.mostrar_solido:
+            # grelha (pedido de 28/11/2026 10h31, «só o pavimento»): o modelo 3D mostra só o pavimento da grelha
+            if self.mostrar_solido and (so_o_pavimento is None or lote.chave[0] == so_o_pavimento):
                 self.renderer._aplicar_estado(lote)      # volta à visibilidade do modo (pavimento isolado ou todos)
                 continue
             for a in (getattr(lote, "solido", None), getattr(lote, "linhas", None)):
@@ -789,6 +793,11 @@ class VisualizadorEsforcos(QWidget):
         pav = va.chave_da_grelha(chave)[0] if chave else None
         for c in (self.piso_inicial, self.piso_final):          # grelha: um pavimento só
             c.setEnabled(not pav)
+        # grelha («só o pavimento», 28/11/2026 10h31): o modelo 3D mostra só a ocorrência do pavimento na cota da grelha
+        z_grelha = max((n.z for n in snap.nos), default=0.0) if pav else None
+        self.vista.renderer.filtro_transparente = (
+            None if pav is None else
+            lambda p, pav=pav, z=z_grelha: p.pavimento_id == pav and abs(p.z1 - z) <= TOLERANCIA_COTA_GRELHA)
         self.vista.cena.definir_modo("isolado" if pav else "edificio", pav)
         self._solido_mudou()                      # o modo refaz a cena: o sólido volta ao que o menu diz
         self.vista.opcoes.ocultos = set()

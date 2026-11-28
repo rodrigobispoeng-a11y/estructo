@@ -41,8 +41,8 @@ CAMADAS: dict[str, tuple[str, tuple[float, float, float]]] = {
 LIGADAS_PADRAO = frozenset({"laje", "viga", "pilar", "rigido", "elo", "apoios", "cargas", "diafragma", "muros"})
 # cubo dos apoios elásticos no visualizador de esforços, como no TQS V26 (cor medida nos pilares da grelha, captura
 # 01: ~(205, 158, 100); pedido do Eng. Rodrigo, 28/11/2026 10h17: «cubos com transparência como no TQS»)
-COR_CUBO_MOLA_TQS = (205 / 255, 158 / 255, 100 / 255)
-OPACIDADE_CUBO_MOLA_TQS = 0.75
+COR_CUBO_MOLA_TQS = (235 / 255, 208 / 255, 165 / 255)   # bege claro (pedido de 28/11 10h33)
+OPACIDADE_CUBO_MOLA_TQS = 0.45
 COR_APOIO_MURO = (0.40, 0.78, 0.74)     # S.7a: apoio no topo do muro não integrado, na cor das cascas do muro
 OPACIDADE_MURO = 0.35
 SOLIDOS = (("Sólido desligado", "desligado"), ("Sólido transparente", "transparente"), ("Sólido normal", "normal"))

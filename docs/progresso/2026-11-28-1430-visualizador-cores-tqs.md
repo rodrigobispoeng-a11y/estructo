@@ -29,3 +29,10 @@ Lado a lado com o TQS fora do repositório (pasta do projeto, visualizador/lado-
 - Linhas de discretização dos diagramas como no TQS: 16 ordenadas por barra, na cor da faixa escurecida.
 - Transparência do cheio dos diagramas no deslizante «Transparência» do grupo Diagrama.
 - «Modelo 3D» (volumetria do edifício) grafite escuro, arestas discretas e 92 % transparente por padrão.
+
+## Pedidos de 28/11 10h30–10h33 (Cuiabá)
+- Diagramas sempre verticais: viga e laje desenham em ±Z; pilar segue o eixo local.
+- Barra sem esforço em azul-claro (70, 172, 240), medido na captura da grelha enviada pelo Eng. Rodrigo; substitui o
+  verde-água da captura 43 (o teste da escala segue a captura nova).
+- Cubo dos apoios bege mais claro (235, 208, 165) e mais transparente (opacidade 0,45).
+- Grelha: o Modelo 3D mostra só o pavimento da grelha (a ocorrência na cota da grelha).

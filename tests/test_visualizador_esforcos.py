@@ -100,19 +100,21 @@ def test_escala_de_cores_da_legenda():
                (15, 20, 140), (16, 18, 139)]
     assert [tuple(round(255 * c) for c in f) for f in leg.cores] == medidas
     # na cena o TQS acende a cor (143 → 240) e a faz correr contínua: no centro da faixa do topo vale a cor dela,
-    # acima disso fica nela; a barra quase nula sai verde-água, entre o verde e o azul-petróleo (captura 43:
-    # barras sem esforço em (0, 240, 176))
+    # acima disso fica nela; a barra sem esforço sai azul-claro (captura da grelha do Eng. Rodrigo, 28/11 10h32:
+    # pixels centrais ~(64, 156, 218), acesos ao maior canal 240)
     passo = (31.79 + 33.39) / 14
     assert ve.cor_tqs(31.79, -33.39, 31.79) == pytest.approx(ve.cor_tqs(31.79 - passo / 2, -33.39, 31.79))
     r, g, b = ve.cor_tqs(31.79, -33.39, 31.79)
     assert max(r, g, b) == pytest.approx(240 / 255) and r > 3 * g
     assert ve.cor_tqs(-33.39, -33.39, 31.79)[2] == pytest.approx(240 / 255)
     r, g, b = (round(255 * c) for c in ve.cor_tqs(0.0, -33.39, 31.79))
-    assert r < 40 and g > 220 and 73 < b < 240
+    assert (r, g, b) == (70, 172, 240)
+    r, g, b = ve.cor_tqs(3.0, -33.39, 31.79)                       # pouco acima do zero: entre o azul-claro e o verde
+    assert g > b > 40 / 255
     meio = ve.cor_tqs(31.79 - passo, -33.39, 31.79)                # a divisa: meio entre os centros das faixas 0 e 1
     a0, a1 = ve.acender(leg.cores[0]), ve.acender(leg.cores[1])
     assert meio == pytest.approx(tuple((x + y) / 2 for x, y in zip(a0, a1)))
-    # faixa nula: tudo na cor do zero (verde da faixa positiva mais baixa)
+    # faixa nula: tudo na cor do zero
     nula = ve.legenda_tqs(2.0, 2.0)
     assert len(nula.cores) == 14 and ve.cor_tqs(2.0, 2.0, 2.0) == ve.cor_tqs(0.0, 0.0, 0.0)
     with pytest.raises(ValueError):
@@ -277,7 +279,7 @@ def test_medidas_em_botoes(qtbot):
 
 def test_molas_em_cubo_bege_translucido_como_no_tqs():
     """Pedido de 28/11/2026 10h17: nos pilares da grelha, cubos bege com transparência como no TQS (cor medida na
-    captura 01, ~(205, 158, 100)); a vista analítica comum continua com as esferas."""
+    captura 01, ~(205, 158, 100)); 10h33: bege mais claro e mais transparente; a vista analítica comum continua com as esferas."""
     from estructo_ui.vista3d import analitico as an
     cena = type("C", (), {})()
     ap = type("A", (), {"tipo": "mola", "p": (0.0, 0.0, 0.0), "elemento_id": "P1"})()
@@ -285,8 +287,17 @@ def test_molas_em_cubo_bege_translucido_como_no_tqs():
                  "diafragma": []}.items():
         setattr(cena, k, v)
     cubo = an.atores(cena, an.OpcoesVista(camadas={"apoios"}, molas_em_cubo=True))["apoios"][0]
-    assert cubo.GetProperty().GetColor() == pytest.approx((205 / 255, 158 / 255, 100 / 255))
-    assert cubo.GetProperty().GetOpacity() == pytest.approx(0.75)
+    assert cubo.GetProperty().GetColor() == pytest.approx((235 / 255, 208 / 255, 165 / 255))
+    assert cubo.GetProperty().GetOpacity() == pytest.approx(0.45)
     assert cubo.GetMapper().GetInput().GetNumberOfPoints() == 24          # cubo, não esfera
     esfera = an.atores(cena, an.OpcoesVista(camadas={"apoios"}))["apoios"][0]
     assert esfera.GetMapper().GetInput().GetNumberOfPoints() > 24
+
+
+def test_diagrama_de_viga_e_laje_sempre_vertical():
+    """Pedido de 28/11/2026 10h30 («as linhas no diagrama são sempre verticais», como no TQS): viga e laje crescem em
+    ±Z, seja qual for o eixo local do esforço; pilar no eixo local."""
+    assert ve._direcao_do_desenho("viga", (0.0, 1.0, 0.0)) == (0.0, 0.0, 1.0)
+    assert ve._direcao_do_desenho("laje", (0.0, 0.3, -0.9)) == (0.0, 0.0, -1.0)
+    assert ve._direcao_do_desenho("viga", (0.0, 0.0, 2.0)) == (0.0, 0.0, 1.0)
+    assert ve._direcao_do_desenho("pilar", (2.0, 0.0, 0.0)) == (1.0, 0.0, 0.0)

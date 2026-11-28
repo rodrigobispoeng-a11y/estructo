@@ -124,3 +124,54 @@ def comparar(elemento: str, do_estructo: list, do_tqs: list[PosicaoTQS]) -> list
         if dif:
             saida.append(Divergencia(elemento, n, f"N{n}: " + ", ".join(dif) + " (Estructo × TQS)"))
     return saida
+
+
+# --- T.6c: resumo de aço da listagem ------------------------------------------------------------------------------
+_LINHA_RESUMO = re.compile(r"^\s*(\d\d[A-Z])\s+(\d+(?:\.\d+)?)\s+(\d+)\s+(\d+)\s*$")
+_LINHA_ELEMENTO = re.compile(r"^\s+(\S.*?)\s{2,}(\d+)\s+(\d+)\s*$")
+TOLERANCIA_KGF = 1.0        # a listagem dá o peso em kgf inteiro (mesma ideia do C ± 1 cm da tabela)
+
+
+@dataclass(frozen=True)
+class ResumoTQS:
+    """O resumo de aço do fim da listagem `<prancha>_TB.LST`: por aço e bitola (comprimento em m e peso em kgf, sem
+    perdas) e por elemento (peso em kgf, sem os 10 %)."""
+    bitolas: tuple[tuple[str, float, int, int], ...]
+    elementos: dict
+
+
+def ler_resumo(texto: str | bytes) -> ResumoTQS:
+    if isinstance(texto, bytes):
+        texto = texto.decode("cp1252", errors="replace")
+    bitolas, elementos = [], {}
+    parte = ""
+    for linha in texto.splitlines():
+        u = linha.strip().upper()
+        if u.startswith("RESUMO DE A") and "ELEMENTO" in u:
+            parte = "elementos"
+            continue
+        if u.startswith("RESUMO DE A"):
+            parte = "bitolas"
+            continue
+        if parte == "bitolas" and (m := _LINHA_RESUMO.match(linha)):
+            aco, bit, compr, peso = m.groups()
+            bitolas.append((aco, float(bit), int(compr), int(peso)))
+        elif parte == "elementos" and (m := _LINHA_ELEMENTO.match(linha)) and not u.startswith("ELEM"):
+            elementos[m.group(1).strip()] = int(m.group(2))
+    return ResumoTQS(tuple(bitolas), elementos)
+
+
+def resumos_da_pasta(pasta: str | Path) -> dict[str, dict]:
+    """{elemento: {"peso": kgf, "prancha": nome da listagem, "bitolas": [[aço, ø, m, kgf]], "elementos": [nomes]}}:
+    o resumo de aço de cada `*_TB.LST` do edifício, ligado aos elementos da prancha (a primeira lida, como a tabela)."""
+    raiz = Path(pasta)
+    arquivos = sorted(p for p in raiz.glob("**/*") if p.is_file() and p.name.upper().endswith("_TB.LST")
+                      and len(p.relative_to(raiz).parts) <= 3)
+    saida: dict[str, dict] = {}
+    for arq in arquivos:
+        r = ler_resumo(arq.read_bytes())
+        prancha = arq.name[:-len("_TB.LST")]
+        for nome, peso in r.elementos.items():
+            saida.setdefault(nome, {"peso": peso, "prancha": prancha, "bitolas": [list(b) for b in r.bitolas],
+                                    "elementos": list(r.elementos)})
+    return saida

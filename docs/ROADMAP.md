@@ -2027,8 +2027,9 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] T.6b (29/11/2026) Divergência para a Central de avisos (erro TQS-TAB por posição, origem «importação do
     TQS», pelos detalhes gravados no edifício) e posição divergente marcada (`tqs.conferencia.posicoes_divergentes`)
     para o T.7 não a converter em ferro do editor
-  - [ ] T.6c Resumo de aço da `_TB.LST` (peso por bitola) contra o resumo do Estructo. A tabela é a da listagem
-    `_TB.LST` do TQS, não a do DXF (texto, mesma informação; formato em `docs/inventario/TQS-TABELA-FERROS.md`)
+  - [x] T.6c (29/11/2026) Resumo de aço da `_TB.LST` (por bitola da prancha e por elemento) contra o desenho
+    importado, no «Conferir com o Estructo» (até 1 kgf, a resolução da listagem); as 27 sapatas e as três pranchas
+    de fundação do Guilherme-Anna conferem. A tabela é a da listagem `_TB.LST` do TQS, não a do DXF
 - [ ] T.7 Posições conferidas (sem as de `posicoes_divergentes`, T.6b, e sem os elementos sem tabela do TQS) viram barras do editor 2D (ferro inteligente da Fase P) ligadas ao elemento importado, com
   origem «importado do TQS» e trava de cálculo (o Processar não recalcula nem apaga); tabela geral e resumo só pelo
   `estructo/desenho/tabela_aco.py`; desenho pelas pranchas do escritório

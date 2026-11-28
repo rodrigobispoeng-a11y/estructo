@@ -351,10 +351,11 @@ def tabelas_de_ferros(ed: EdificioPasta, edificio) -> list[str]:
     `armadura_tqs["tabela"]` ([aço, pos, ø, quantidade, C unitário, C total]); as lajes pelo título «<planta> -
     ARMADURA POSITIVA/NEGATIVA». A conferência com o detalhe é a do «Conferir com o Estructo»
     (`tqs.conferencia`)."""
-    from estructo.tqs.tabela_ferros import tabelas_da_pasta
+    from estructo.tqs.tabela_ferros import resumos_da_pasta, tabelas_da_pasta
     tabelas = tabelas_da_pasta(ed.pasta)
     if not tabelas:
         return []
+    resumos = resumos_da_pasta(ed.pasta)              # T.6c: o resumo de aço da prancha do elemento
 
     def linhas(nome):
         return [[t.aco, t.pos, t.bitola, t.quantidade, t.unitario, t.total] for t in tabelas.get(nome, [])]
@@ -365,6 +366,8 @@ def tabelas_de_ferros(ed: EdificioPasta, edificio) -> list[str]:
         if getattr(x, "armadura_tqs", None):
             if x.nome in tabelas:
                 x.armadura_tqs["tabela"] = linhas(x.nome)
+                if x.nome in resumos:
+                    x.armadura_tqs["resumo"] = resumos[x.nome]
                 com += 1
             else:
                 sem.append(x.nome)
@@ -373,6 +376,8 @@ def tabelas_de_ferros(ed: EdificioPasta, edificio) -> list[str]:
             nome = f"{pav.nome} - ARMADURA {'POSITIVA' if face == 'inferior' else 'NEGATIVA'}"
             if nome in tabelas:
                 dados["tabela"] = linhas(nome)
+                if nome in resumos:
+                    dados["resumo"] = resumos[nome]
                 com += 1
             else:
                 sem.append(nome)

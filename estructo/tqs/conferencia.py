@@ -35,6 +35,8 @@ class Conferencia:
     linhas: tuple[LinhaBitola, ...]
     # T.6: divergências do detalhe com a tabela de ferros do TQS; None = sem a tabela do TQS
     tabela: tuple[str, ...] | None = None
+    # T.6c: o resumo de aço da prancha do TQS do elemento (`tabela_ferros.resumos_da_pasta`); None = sem a listagem
+    resumo: dict | None = None
 
     @property
     def kg_tqs(self) -> float:
@@ -112,6 +114,7 @@ def conferir(projeto, edificio, tipos=TIPOS, pilares=None, sapatas=None, blocos=
     do_tqs: dict[tuple, list] = {}
     nomes: dict[tuple, str] = {}
     tabelas: dict[tuple, list] = {}
+    resumos: dict[tuple, dict] = {}
     for d in docs_t:
         achada = armadura_do_detalhe(edificio, d)
         if achada is not None:
@@ -120,6 +123,8 @@ def conferir(projeto, edificio, tipos=TIPOS, pilares=None, sapatas=None, blocos=
             nomes.setdefault(k, d.nome if achada.tipo == "laje" else achada.elemento.nome)
             if achada.dados.get("tabela") is not None:
                 tabelas[k] = achada.dados["tabela"]
+            if achada.dados.get("resumo") is not None:
+                resumos[k] = achada.dados["resumo"]
     do_estructo: dict[tuple, list] = {}
     for d in docs_e:
         achado = elemento_do_detalhe(copia, d)
@@ -134,6 +139,8 @@ def conferir(projeto, edificio, tipos=TIPOS, pilares=None, sapatas=None, blocos=
         c = comparar(lt, le, k[0], nomes[k])
         if k in tabelas:
             c = replace(c, tabela=tuple(x.mensagem for x in conferir_tabela(nomes[k], lt, tabelas[k])))
+        if k in resumos:
+            c = replace(c, resumo=resumos[k])
         saida.append(c)
     return saida, avisos
 
@@ -146,6 +153,47 @@ def conferir_tabela(nome: str, docs, tabela: list) -> list:
     posicoes = [p for d in docs for p in rf.posicoes(d)]
     unicas = {p.marca: p for p in posicoes}             # o pilar em duas folhas repete a marca
     return comparar_tabela(nome, list(unicas.values()), [PosicaoTQS(*x) for x in tabela])
+
+
+def _peso_confere(peso_tqs: float, desenhado: float) -> str:
+    """T.6c: o peso da listagem do TQS (kgf inteiro, sem perdas) × o do desenho importado (`relacao_ferros.resumo`
+    sem perdas, massa nominal da NBR 7480:2022, Tabela B.1); confere até 1 kgf (a resolução da listagem)."""
+    from estructo.tqs.tabela_ferros import TOLERANCIA_KGF
+    texto = f"{peso_tqs:g} kgf × {desenhado:.1f} kg desenhados".replace(".", ",")
+    return texto + (": confere" if abs(peso_tqs - desenhado) <= TOLERANCIA_KGF else ": diverge")
+
+
+def linhas_das_pranchas(conferencias: list[Conferencia]) -> list[tuple[str, str]]:
+    """T.6c: por prancha do TQS, o resumo de aço por aço e bitola da listagem × a soma dos desenhos importados dos
+    elementos dela; só quando a conferência tem todos os elementos da prancha (senão, a prancha sai incompleta)."""
+    pranchas: dict[str, list] = {}
+    for c in conferencias:
+        if c.resumo is not None:
+            pranchas.setdefault(c.resumo["prancha"], []).append(c)
+    saida = []
+    for prancha, cs in sorted(pranchas.items()):
+        nomes = {c.documento for c in cs}
+        faltam = [n for n in cs[0].resumo["elementos"] if n not in nomes]
+        if faltam:
+            saida.append((f"Prancha {prancha} (TQS)", f"resumo de aço sem conferência: faltam {', '.join(faltam)}"))
+            continue
+        desenhado: dict[tuple[str, float], float] = {}
+        for c in cs:
+            for x in c.linhas:
+                if x.kg_tqs <= 0.0:
+                    continue                          # bitola só do lado do Estructo
+                k = (x.aco, float(x.bitola.replace(",", ".")))
+                desenhado[k] = desenhado.get(k, 0.0) + x.kg_tqs
+        saida.append((f"Prancha {prancha} (TQS)", "resumo de aço"))
+        from estructo.tqs.tabela_ferros import ACO_DO_TQS
+        listados = set()
+        for aco, bit, _m, peso in cs[0].resumo["bitolas"]:
+            k = (ACO_DO_TQS.get(aco, aco), float(bit))
+            listados.add(k)
+            saida.append((f"    {k[0]} ø{bit:g}".replace(".", ","), _peso_confere(peso, desenhado.get(k, 0.0))))
+        for k in sorted(set(desenhado) - listados):
+            saida.append((f"    {k[0]} ø{k[1]:g}".replace(".", ","), _peso_confere(0, desenhado[k])))
+    return saida
 
 
 def linhas_da_conferencia(conferencias: list[Conferencia]) -> list[tuple[str, str]]:
@@ -165,6 +213,9 @@ def linhas_da_conferencia(conferencias: list[Conferencia]) -> list[tuple[str, st
             saida.append(("    Tabela de ferros do TQS", "confere" if not c.tabela else
                           f"{len(c.tabela)} divergência(s)"))
             saida += [("        ", m) for m in c.tabela]
+        if c.resumo is not None:                      # T.6c: o peso do elemento no resumo do TQS
+            saida.append(("    Resumo de aço do TQS", _peso_confere(c.resumo["peso"], c.kg_tqs)))
+    saida += linhas_das_pranchas(conferencias)
     if conferencias:
         t, e = sum(c.kg_tqs for c in conferencias), sum(c.kg_estructo for c in conferencias)
         saida.append(("Total", f"TQS {kg(t)} kg × Estructo {kg(e)} kg ({pct((t - e) / e if e > 0 else None)})"))

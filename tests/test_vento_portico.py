@@ -73,6 +73,12 @@ def test_cargas_nodais_somam_a_forca_e_passam_no_centro_mais_e():
             # vento 0°: transversal = +Y; resultante em y = 1,25 ± e
             y = sum(c.forca[0] * nos[c.no].y for c in cs) / fx
             assert y == pytest.approx(1.25 + sinal * e, abs=1e-6)
+            # nó a nó (à mão): células de 1,35 m por linha (y = 0 e y = 2,5), 0,675 por pilar; W = 2,7,
+            # s̄ = 1,25, I = 4·0,675·1,25² = 4,21875 → Fi = F·(0,25 ± 0,675·1,25·e/4,21875) = F·(0,25 ± 0,2·e)
+            for c in cs:
+                lado = 1 if nos[c.no].y > 1.25 else -1
+                assert c.forca[0] == pytest.approx(esperado * (0.25 + lado * sinal * 0.2 * e), rel=1e-5)
+                assert c.momento == (0.0, 0.0, 0.0)
     assert dp.horizontais(s, [k.id for k in s.casos]) >= {"Vento 0° +e", "Vento 90° -e"}
 
 
@@ -91,6 +97,9 @@ def test_distribuir_resultante_e_mesma_linha():
     assert sum(f) == pytest.approx(10.0)
     assert sum(fi * si for fi, si in zip(f, [0.0, 1.0, 4.0])) / 10.0 == pytest.approx(2.5)
     assert m == 0.0
+    # pilares gêmeos na mesma linha recebem o mesmo, em qualquer ordem
+    f, m = vt.distribuir([0.0, 0.0, 2.5, 2.5], 10.0, (-0.1, 2.6), 1.25)
+    assert f == pytest.approx([2.5, 2.5, 2.5, 2.5]) and m == 0.0
     f, m = vt.distribuir([1.0, 1.0], 6.0, (0.0, 2.0), 1.3)
     assert f == pytest.approx([3.0, 3.0])
     assert m == pytest.approx(6.0 * 0.3)

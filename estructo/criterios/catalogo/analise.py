@@ -34,12 +34,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("analise_desaprumo_reducao_prumadas", "Desaprumo: reduzir θ1 pelo número de prumadas (1 sim, 0 não)",
                       "Análise global", 0.0, 0.0, 1.0, "adimensional", "11.3.3.4.1 (D-191)", ("escritório", "edifício"),
                       ("estabilidade global (γz)", "efeitos de 2ª ordem")),
-    # Fatia 1 de vento e estabilidade (28/11/2026): vento (NBR 6123:2023) e desaprumo (11.3.3.4.1) como casos do
+    # Fatia 1 de vento e estabilidade (27/11/2026): vento (NBR 6123:2023) e desaprumo (11.3.3.4.1) como casos do
     # pórtico no processamento global. Desligado até a comparação com o TQS (D-368, decisão do Eng. Rodrigo)
     DefinicaoCriterio("analise_acoes_horizontais", "Ações horizontais (vento e desaprumo) no processamento (1 sim, 0 não)",
                       "Análise global", 0.0, 0.0, 1.0, "adimensional", "11.3.3.4.1; NBR 6123:2023 (D-368)",
                       ("escritório", "edifício"), ("estabilidade global (γz)", "efeitos de 2ª ordem")),
-    # D-366 (Eng. Rodrigo, 28/11/2026): S2 no meio de cada faixa entre pisos, como o TQS; o roteiro do IBRACON toma a
+    # D-366 (Eng. Rodrigo, 27/11/2026): S2 no meio de cada faixa entre pisos, como o TQS; o roteiro do IBRACON toma a
     # cota do piso
     DefinicaoCriterio("vento_cota_s2", "Vento: altura em que se toma o S2 de cada faixa entre pisos", "Análise global",
                       "meio da faixa (TQS)", 0.0, 0.0, "adimensional", "NBR 6123:2023, 5.3.3 (D-366)",

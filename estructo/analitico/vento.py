@@ -1,4 +1,4 @@
-"""Vento e desaprumo como casos do pórtico espacial (fatia 1 de vento e estabilidade, 28/11/2026). Sem Qt; kN, m.
+"""Vento e desaprumo como casos do pórtico espacial (fatia 1 de vento e estabilidade, 27/11/2026). Sem Qt; kN, m.
 
 Forças por piso: `estructo.cargas.forcas_vento` (NBR 6123:2023; S2 pela cota do critério `vento_cota_s2`, D-366).
 Ca de cada caso: o digitado na aba Vento ou o do cálculo automático (`estructo.cargas.arrasto`, D-472).
@@ -12,12 +12,13 @@ O TQS V22 também põe o vento nos nós dos pilares (FOR0001.POR do Mod-Padrão)
 de fachada de cada um (células entre os pontos médios das coordenadas transversais, limitadas pela extensão da
 planta) mais uma parcela linear que leva a resultante ao centro da fachada deslocado da excentricidade:
     Fi = wi·[F/W + F·(sr − s̄)·(si − s̄)/I],  W = Σwi,  s̄ = Σwi·si/W,  I = Σwi·(si − s̄)²,
-com sr = centro da extensão ± e (NBR 6123:2023, 6.1.4; e = excentricidade da aba × ℓ1). Assim ΣFi = F e a resultante
+com sr = centro da extensão ± e (NBR 6123:2023, 6.1.4; e = excentricidade da aba × largura da planta do piso).
+Nós na mesma linha transversal (até 1 cm) dividem a célula em partes iguais. Assim ΣFi = F e a resultante
 passa em sr (provado no teste). Todos os nós na mesma linha transversal (I = 0): força dividida pelas larguras e a
 torção F·(sr − s̄) como momento em torno de Z, dividido igualmente entre os nós.
 
 Casos: com excentricidade, dois por direção («Vento 90° +e» e «Vento 90° -e», D-367, decisão do Eng. Rodrigo de
-28/11/2026: 8 casos com os ângulos padrão); sem excentricidade, um («Vento 90°»). Tipo «vento» (ψ0 = 0,6, ψ1 = 0,3,
+27/11/2026: 8 casos com os ângulos padrão); sem excentricidade, um («Vento 90°»). Tipo «vento» (ψ0 = 0,6, ψ1 = 0,3,
 ψ2 = 0, NBR 6118:2023, tabela 11.2), conjunto ELU_horizontal, como o desaprumo (S.6).
 """
 from __future__ import annotations
@@ -33,6 +34,7 @@ from estructo.fundacoes.blocos import cargas as cb
 
 CONJUNTO = dp.CONJUNTO
 TOL_COTA = 0.05          # m: nó de topo de lance a esta distância da cota do piso pertence ao piso
+TOL_LINHA = 0.01         # m: nós a esta distância transversal estão na mesma linha (dividem a largura)
 
 
 @dataclass(frozen=True)
@@ -133,15 +135,23 @@ def distribuir(posicoes, forca: float, extensao: tuple[float, float], alvo: floa
     cada nó; a resultante das forças passa em `alvo` (ver o cabeçalho)."""
     n = len(posicoes)
     lo, hi = extensao
+    # nós na mesma linha transversal (tolerância TOL_LINHA) formam um grupo: a célula do grupo vai em partes iguais
     ordem = sorted(range(n), key=lambda i: posicoes[i])
-    s = [min(max(posicoes[i], lo), hi) for i in ordem]
+    grupos: list[list[int]] = []
+    for i in ordem:
+        if grupos and abs(posicoes[i] - posicoes[grupos[-1][0]]) <= TOL_LINHA:
+            grupos[-1].append(i)
+        else:
+            grupos.append([i])
+    s = [min(max(sum(posicoes[i] for i in g) / len(g), lo), hi) for g in grupos]
     cortes = [lo] + [0.5 * (a + b) for a, b in zip(s, s[1:])] + [hi]
-    w_ord = [max(cortes[j + 1] - cortes[j], 0.0) for j in range(n)]
-    if sum(w_ord) <= 1e-12:
-        w_ord = [1.0] * n
+    w_g = [max(cortes[j + 1] - cortes[j], 0.0) for j in range(len(grupos))]
+    if sum(w_g) <= 1e-12:
+        w_g = [1.0] * len(grupos)
     w = [0.0] * n
-    for j, i in enumerate(ordem):
-        w[i] = w_ord[j]
+    for g, wg in zip(grupos, w_g):
+        for i in g:
+            w[i] = wg / len(g)
     W = sum(w)
     sb = sum(wi * si for wi, si in zip(w, posicoes)) / W
     inercia = sum(wi * (si - sb) ** 2 for wi, si in zip(w, posicoes))
@@ -161,6 +171,7 @@ def com_vento(snap: ct.AnalysisSnapshot, edificio, casos: list[CasoDeVento]) -> 
     marcados = {p.id for p in edificio.pilares if getattr(p, "recebe_vento", True)}
     pisos = _nos_dos_pisos(snap, cotas, marcados or todos)
     existentes = {k.id for k in snap.casos}
+    exc = float(edificio.vento.excentricidade) / 100.0
     novos_casos, nodais, avisos = list(snap.casos), list(snap.cargas_nodais), []
     for caso in casos:
         if caso.nome in existentes:
@@ -180,7 +191,7 @@ def com_vento(snap: ct.AnalysisSnapshot, edificio, casos: list[CasoDeVento]) -> 
             pos = [n.x * tx + n.y * ty for n, _p in nos]
             if ext is None:
                 ext = (min(pos), max(pos))
-            e = piso.torcao / piso.forca if piso.forca else 0.0
+            e = exc * (ext[1] - ext[0])            # 6.1.4: e pela largura da planta do próprio piso (D-366)
             alvo = 0.5 * (ext[0] + ext[1]) + caso.sinal * e
             forcas, mz = distribuir(pos, piso.forca, ext, alvo)
             for (no, pilar), f in zip(nos, forcas):

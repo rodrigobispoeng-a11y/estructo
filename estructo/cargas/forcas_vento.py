@@ -1,4 +1,4 @@
-"""Forças estáticas de vento por piso pela NBR 6123:2023 (fatia 1 de vento e estabilidade, 28/11/2026). Sem Qt.
+"""Forças estáticas de vento por piso pela NBR 6123:2023 (fatia 1 de vento e estabilidade, 27/11/2026). Sem Qt.
 
 Unidades: m, m/s, kN, kN/m². Edição fixada no projeto: NBR 6123:2023 (DUVIDAS D-15). Só números e fórmulas;
 nenhum texto da norma no repositório.
@@ -11,7 +11,7 @@ nenhum texto da norma no repositório.
   equação abaixo de 5 m e dão S2 menor). Na categoria V, S2 constante até 10 m (5.3.3, último parágrafo).
 - Força de arrasto, 4.3.3: Fa = q·Ca·Ae·fv (fv = 1, sem efeito de vizinhança nesta fatia).
 - Excentricidade da força de arrasto, 6.1.4: e = (% da aba Vento)·ℓ1 de cada faixa, na direção perpendicular ao vento;
-  momento de torção Mt = Fa·e. Sinal + e − em casos separados (D-367, decisão do Eng. Rodrigo de 28/11/2026).
+  momento de torção Mt = Fa·e. Sinal + e − em casos separados (D-367, decisão do Eng. Rodrigo de 27/11/2026).
 
 Faixas e pisos (D-366): cada faixa vai de um piso ao de cima, com a largura ℓ1 da planta do piso de cima projetada
 perpendicular ao vento (ver `estructo.cargas.arrasto`, D-472). Dois modos (critério `vento_cota_s2`):

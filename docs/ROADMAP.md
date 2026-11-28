@@ -1290,7 +1290,7 @@ Esforços importados do TQS antes do solver próprio (G04T); próprios depois do
     grelha não linear (`lajes/armadura_grelha.py`, D-820)
   - [x] L.6b (NL.2) Grelha não linear por incrementos de carga com relaxação e curva carga × flecha
     (`els_grelha.resolver_incremental`, D-821; o `resolver` de hoje não muda até a decisão)
-  - [ ] L.6c (NL.3) Trocar a secante pela incremental nas flechas de vigas e lajes, com critérios (depende da D-821)
+  - [x] L.6c (NL.3) Trocar a secante pela incremental nas flechas de vigas e lajes, com critérios (D-821 decidida em 28/11)
   - [ ] L.6d (NL.4) Flecha diferida por laje: αf com ρ′ da armadura real e a idade t0 em critério (17.3.2.1.2)
   - [ ] L.6e (NL.5) Fluência dentro da grelha (Ecs/(1 + φ) na parcela permanente, 8.2.11) como alternativa ao αf
   - [ ] L.6f (NL.1b) Armadura real da treliçada e da nervurada (por vigota e por nervura)

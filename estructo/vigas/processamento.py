@@ -276,7 +276,7 @@ def flechas_da_viga(snapshot, combinacoes, projeto, edificio, viga_id, armacao, 
     if qp is None:
         raise ValueError("sem combinação quase permanente")
     arm = sv.armaduras_da_grelha(snapshot, viga_id, armacao, dimensionamento, ocorrencia=ocorrencia)
-    nl = eg.resolver(snapshot, qp, projeto, edificio, arm)
+    nl = eg.resolver_pelo_criterio(snapshot, qp, projeto, edificio, arm)
     return sv.flechas(sv.deformada_da_viga(nl, viga_id), entrada)
 
 

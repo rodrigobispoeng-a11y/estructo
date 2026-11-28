@@ -316,4 +316,18 @@ def resolver_incremental(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, pro
     return ResultadoNaoLinear(c, sk, ss.resolver_snapshot(sk, c.nome), fatores, total, tuple(avisos), tuple(historia))
 
 
-__all__ = ["ArmaduraBarra", "ResultadoNaoLinear", "EtapaCarga", "resolver", "resolver_incremental", "fator_branson", "TOL_FATOR", "MAX_ITERACOES"]
+INCREMENTAL, SECANTE = "Incremental com relaxação", "Secante (D-404)"
+
+
+def resolver_pelo_criterio(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edificio,
+                           armaduras: dict[str, ArmaduraBarra] | None = None) -> ResultadoNaoLinear:
+    """L.6c: a grelha não linear pelo método da Central de critérios (`grelha_nl_metodo`, padrão a incremental com
+    relaxação da D-821; `grelha_nl_etapas`). É a entrada que as flechas e a vibração usam."""
+    def crit(chave):
+        return cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor
+    if crit("grelha_nl_metodo") == SECANTE:
+        return resolver(snap, c, projeto, edificio, armaduras)
+    return resolver_incremental(snap, c, projeto, edificio, armaduras, etapas=int(round(float(crit("grelha_nl_etapas")))))
+
+
+__all__ = ["ArmaduraBarra", "resolver_pelo_criterio", "INCREMENTAL", "SECANTE", "ResultadoNaoLinear", "EtapaCarga", "resolver", "resolver_incremental", "fator_branson", "TOL_FATOR", "MAX_ITERACOES"]

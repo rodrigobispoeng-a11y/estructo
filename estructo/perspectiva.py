@@ -111,7 +111,9 @@ def pixels(medida_mm: float, dpi: int) -> int:
 LADOS_DO_EDIFICIO = ("Frontal", "Lateral direita", "Posterior", "Lateral esquerda")
 
 # --- estilo -------------------------------------------------------------------------------------------------------
-ESTILOS = ("Esquemático", "Realista")
+# «Trimble» (pedido do Eng. Rodrigo de 28/11/2026 14h40 Cuiabá: «quero usar o estilo do Trimble nas perspectivas da
+# prancha»): a aparência da vista 3D da tela (Trimble Connect medido, #676), desenhada fora da tela; padrão da folha
+ESTILOS = ("Trimble", "Esquemático", "Realista")
 TEXTURAS = ("Nenhuma", "Concreto liso", "Concreto aparente", "Concreto granular", "Concreto desgastado", "Reboco")
 # as três últimas são fotos PBR (Poly Haven, CC0) enviadas pelo Eng. Rodrigo em 27/11/2026; as outras, procedurais
 # grupos de cor da perspectiva (o tipo do prisma da `geometria.solidos` cai num deles)
@@ -148,7 +150,7 @@ class EstiloPerspectiva:
     """O estilo das perspectivas (critério do projeto). Esquemático: cores chapadas por orientação da face, como o
     «Shaded» do AutoCAD da referência (topo na cor do grupo, laterais em dois cinzas fixos). Realista: luz do sol
     com sombras projetadas, oclusão de ambiente e textura de concreto."""
-    estilo: str = "Esquemático"
+    estilo: str = "Trimble"
     cores: dict = field(default_factory=lambda: dict(CORES_PADRAO))      # grupo → #RRGGBB
     lateral_clara: str = COR_LATERAL_CLARA     # Esquemático: faces voltadas para ±x
     lateral_escura: str = COR_LATERAL_ESCURA   # Esquemático: faces voltadas para ±y
@@ -226,7 +228,10 @@ class EstiloPerspectiva:
 
 
 def estilo_pre_definido(nome: str) -> EstiloPerspectiva:
-    """Os dois pontos de partida: «Esquemático» (o da referência) e «Realista» (concreto cinza com textura)."""
+    """Os pontos de partida: «Trimble» (o da vista 3D da tela), «Esquemático» (o da referência) e «Realista» (concreto
+    cinza com textura)."""
+    if nome == "Trimble":
+        return EstiloPerspectiva(estilo="Trimble", sombras=False, oclusao=False, textura="Nenhuma")
     if nome == "Esquemático":
         return EstiloPerspectiva(estilo="Esquemático", sombras=False, oclusao=False, textura="Nenhuma")
     if nome == "Realista":

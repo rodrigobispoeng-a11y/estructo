@@ -69,12 +69,13 @@ class JanelaEstiloPerspectiva(QDialog):
         self._original = projeto.criterios_pranchas
         self.edificio = edificio if edificio is not None else (projeto.edificios[0] if projeto.edificios else None)
         estilo = pv.EstiloPerspectiva.de_dict(self._original.estilo_perspectiva or
-                                              pv.estilo_pre_definido("Esquemático").para_dict())
-        self._estilo_original = estilo         # sem estilo nos critérios: o Esquemático (não conta como alteração)
+                                              pv.estilo_pre_definido("Trimble").para_dict())
+        self._estilo_original = estilo         # sem estilo nos critérios: o Trimble (não conta como alteração)
         linha = QHBoxLayout(self)
         coluna = QVBoxLayout()
         linha.addLayout(coluna)
-        aviso = QLabel("Vale para a folha «Perspectivas» gerada pelo «Gerar detalhamento». Esquemático: cores chapadas "
+        aviso = QLabel("Vale para a folha «Perspectivas» gerada pelo «Gerar detalhamento». Trimble: a aparência da vista "
+                       "3D da tela (luz, concreto e arestas do Trimble Connect). Esquemático: cores chapadas "
                        "como a prancha 001 do escritório. Realista: luz do sol com sombras, oclusão de ambiente e "
                        "textura de concreto.")
         aviso.setWordWrap(True)
@@ -265,10 +266,13 @@ class JanelaEstiloPerspectiva(QDialog):
         if getattr(self, "_carregando", False):
             return
         realista = self.estilo.currentText() == "Realista"
+        trimble = self.estilo.currentText() == "Trimble"
         for w in (self.sombras, self.oclusao, self.textura, self.azimute, self.altura, self.sol_na_vista):
             w.setEnabled(realista)
         for b in (self.lateral_clara, self.lateral_escura):
-            b.setEnabled(not realista)
+            b.setEnabled(not realista and not trimble)
+        for b in (*self.cores.values(), self.cor_aresta):      # Trimble: as cores e as arestas da vista 3D da tela
+            b.setEnabled(not trimble)
         for w in (*self.fachadas.values(), self.altura_chamada):
             w.setEnabled(self.chamadas.isChecked())
         erros = validar_criterios_pranchas(self.criterios())

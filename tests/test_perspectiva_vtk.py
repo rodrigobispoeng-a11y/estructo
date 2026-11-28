@@ -47,6 +47,38 @@ def test_esquematico_tres_faces_nas_cores_da_referencia():
         assert _tem(px, cor) > n * 0.05, cor
 
 
+def test_trimble_tons_da_luz_presa_a_camera():
+    """Estilo «Trimble» (28/11/2026): o renderer da vista 3D da tela. Oráculo: o modelo de luz medido no Trimble
+    (renderer_vtk, #676), refeito à mão para as três faces do cubo na isométrica frontal esquerda: tom = c · (A + D ·
+    max(0, n·L)) + c · B · (1 − |n·v|)^8, com n e L no referencial da câmera (x direita, y cima, z para o olho)."""
+    import math
+    c = (0.765, 0.765, 0.745)                       # concreto do Trimble
+    a_, d_, b_ = 0.529, 0.484, 0.751
+    luz = (-0.056, 0.067, 0.996)
+    nl = math.sqrt(sum(x * x for x in luz))
+    luz = tuple(x / nl for x in luz)
+    el = math.atan(1 / math.sqrt(2))
+    # câmera da frontal esquerda: olha do azimute 225° (−x, −y), elevação el; direita = (1, −1, 0)/√2
+    olho = (-math.cos(el) / math.sqrt(2), -math.cos(el) / math.sqrt(2), math.sin(el))
+    direita = (1 / math.sqrt(2), -1 / math.sqrt(2), 0.0)
+    cima = (olho[1] * direita[2] - olho[2] * direita[1], olho[2] * direita[0] - olho[0] * direita[2],
+            olho[0] * direita[1] - olho[1] * direita[0])
+    if cima[2] < 0:
+        cima = tuple(-x for x in cima)
+    esperados = []
+    for n in ((0, 0, 1), (-1, 0, 0), (0, -1, 0)):           # topo e as duas faces de frente para a câmera
+        ncam = (sum(n[i] * direita[i] for i in range(3)), sum(n[i] * cima[i] for i in range(3)),
+                sum(n[i] * olho[i] for i in range(3)))
+        k = a_ + d_ * max(0.0, sum(ncam[i] * luz[i] for i in range(3))) + b_ * (1 - abs(ncam[2])) ** 8
+        esperados.append("#" + "".join(f"{min(255, round(255 * ci * k)):02X}" for ci in c))
+    e = pv.estilo_pre_definido("Trimble")
+    e.arestas = False
+    px = _imagem(e)
+    for cor in esperados:
+        assert _tem(px, cor, tol=4) > len(px) * 0.05, cor
+    assert _tem(px, "#FFFFFF") > len(px) * 0.05            # o papel
+
+
 def test_realista_luz_do_sol_e_sombra():
     def media_face_x(azimute):
         e = pv.estilo_pre_definido("Realista")
@@ -77,7 +109,8 @@ def test_janela_estilo_perspectiva(qtbot):
     adicionar_edificio(projeto, _edificio())
     j = JanelaEstiloPerspectiva(projeto)
     qtbot.addWidget(j)
-    assert j.estilo.currentText() == "Esquemático" and not j.sombras.isEnabled()
+    # padrão da folha: o estilo da vista 3D da tela (pedido do Eng. Rodrigo de 28/11/2026 14h40 Cuiabá)
+    assert j.estilo.currentText() == "Trimble" and not j.sombras.isEnabled() and not j.cores["Lajes"].isEnabled()
     assert not j.barra.botao_aplicar.isEnabled()                     # nada alterado
     j.estilo.setCurrentText("Realista")
     j.partir.click()

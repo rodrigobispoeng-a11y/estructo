@@ -264,7 +264,7 @@ def documento_do_pavimento(edificio, pavimento, largura_mm: float, altura_mm: fl
                            estilo: pv.EstiloPerspectiva | None = None) -> dd.DocumentoDesenho:
     """A perspectiva isolada do `pavimento` (quina frontal esquerda), com o título e a escala usual que cabe."""
     estilo = estilo or pv.EstiloPerspectiva()
-    tipo = "ESQUEMÁTICA" if estilo.estilo == "Esquemático" else "REALISTA"
+    tipo = "REALISTA" if estilo.estilo == "Realista" else "ESQUEMÁTICA"
     doc = documento(edificio, largura_mm, altura_mm, estilo, vistas=("Frontal esquerda",),
                     pavimentos=(pavimento.id,), nome=f"Perspectiva do pavimento {pavimento.nome}",
                     titulo=f"PERSPECTIVA {tipo} - PAVIMENTO {pavimento.nome.upper()}", subtitulo="ESCALA 1:{escala}",

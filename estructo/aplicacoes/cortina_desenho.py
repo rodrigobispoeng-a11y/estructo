@@ -100,11 +100,22 @@ def dados_do_trecho(cortina, trecho, seg: dict, cota_planta: float) -> dict:
                      "espiral": dict(trecho.armadura["espiral"]), "cobrimento": float(trecho.armadura["cobrimento"])},
         "fck": float(seg["materials"]["fck"]),
         "tirantes": _tirantes_do_trecho(seg, float(trecho.comprimento)),
+        "longarinas": _longarinas_do_trecho(trecho, seg),
         "posicoes_viga": [{k: p[k] for k in ("N", "papel", "descricao", "phi", "quantidade", "comprimento", "espacamento")}
                           | {"perfil": (p.get("colocacao") or {}).get("perfil"),
                              "raios": (p.get("colocacao") or {}).get("raios"),
                              "dimensoes_cm": p["forma"]["dimensoes_cm"]} for p in pos_viga],
     }
+
+
+def _longarinas_do_trecho(trecho, seg: dict) -> list[dict]:
+    """P.6h8d: a armação de cada longarina (`fundacoes.cortinas.longarina`, D-698), serializável."""
+    from dataclasses import asdict
+
+    from estructo.fundacoes.cortinas import longarina as lg
+    if not seg["cortina"].get("linhas_tirante"):
+        return []
+    return [{k: float(v) if hasattr(v, "dtype") else v for k, v in asdict(a).items()} for a in lg.armaduras(trecho, seg)]
 
 
 def _tirantes_do_trecho(seg: dict, L: float) -> list[dict]:
@@ -666,6 +677,52 @@ def viga_de_coroamento(d: dict, nome: str | None = None):
     return res, arm
 
 
+def longarina(d: dict, a: dict, nome: str | None = None):
+    """P.6h8d: a longarina da linha de tirantes como uma viga do detalhador de vigas (Eng. Rodrigo, 28/11/2026: «a
+    longarina é detalhada igual uma viga convencional, com os respectivos ajustes necessários»), como a viga de
+    coroamento: as estacas do trecho como apoios inteiros (a longarina vai da face externa da primeira estaca à da
+    última, (n − 1)·s + D, como a viga de coroamento cobre as estacas das pontas; o motor quantifica o concreto em L,
+    item 8.54) e a armação de `fundacoes.cortinas.longarina` (D-698):
+    as duas barras de canto de cima e de baixo e as intermediárias das faces verticais como pele, retas de cobrimento a
+    cobrimento; estribos fechados de 2 ramos. Elemento «<nome>-L<k>»."""
+    elemento = f"{nome or d['nome']}-L{a['linha']}"
+    b, h, cob = a["b"], a["h"], a["c"]
+    s, D, n = d["s"], d["D"], d["n_estacas"]
+    L = (n - 1) * s + D
+    apoios = [en.ApoioViga(f"E{k + 1}", en.PILAR, k * s, k * s + D) for k in range(n)]
+    vaos = [en.VaoViga(k + 1, a0.s1, max(a1.s0, a0.s1), a0, a1) for k, (a0, a1) in enumerate(zip(apoios, apoios[1:]))]
+    if not vaos:
+        raise ValueError(f"{d['nome']}: a longarina da linha {a['linha']} não tem vão")
+    ent = en.VigaEntrada(elemento, elemento, b, h, L, tuple(apoios), tuple(vaos), eixo=((0.0, 0.0), (L, 0.0)))
+    phi, phi_t = float(a["phi"]), float(a["phi_t"])
+    par = SimpleNamespace(cobrimento=cob, phi_estribo=phi_t, phi_long=phi)
+    meio = min(vaos, key=lambda x: abs(0.5 * (x.s0 + x.s1) - L / 2))
+    flexao = (SimpleNamespace(rotulo=f"Vão {meio.indice}", s=0.5 * (meio.s0 + meio.s1)),)
+    res = SimpleNamespace(entrada=ent, parametros=par, flexao=flexao, cortante=(), furos=())
+    s0, s1 = cob, L - cob
+    barras = [am.BarraViga(am.SUPERIOR, 2, phi, s0, s1, 0, 0, "longitudinal superior da longarina", papel=am.PRINCIPAL),
+              am.BarraViga(am.INFERIOR, 2, phi, s0, s1, 0, 0, "longitudinal inferior da longarina", papel=am.PRINCIPAL)]
+    if int(a["n_face"]) > 2:
+        barras.append(am.BarraViga(am.PELE, 2 * (int(a["n_face"]) - 2), phi, s0, s1, 0, 0,
+                                   "faces da longarina (flexão horizontal)", papel=am.PELE))
+    b_ext, h_ext = (b - 2 * cob) * 100.0, (h - 2 * cob) * 100.0
+    q = math.floor((s1 - s0) / float(a["s"]) + 1e-9) + 1
+    estribo = am.EstriboViga(1, q, phi_t, 2, float(a["s"]) * 100.0, am.largura_estribo(b_ext, 2, phi_t),
+                             h_ext, am.gancho_estribo(phi_t), s0, s1)
+    arm = am.ArmacaoViga(elemento, barras, [estribo], [], [], [], ACO, ACO)
+    arm.numerar()
+    return res, arm
+
+
+def documentos_longarinas(d: dict, nome: str) -> list[dd.DocumentoDesenho]:
+    """LONGARINA DA LINHA k pelo detalhador de vigas, uma por linha de tirantes abaixo da viga de coroamento."""
+    saida = []
+    for a in d.get("longarinas") or ():
+        res, arm = longarina(d, a, nome)
+        saida.append(vd.documento(res, arm, f"{nome} LONGARINA DA LINHA {a['linha']} DE TIRANTES"))
+    return saida
+
+
 def documento_viga(d: dict, nome: str) -> dd.DocumentoDesenho:
     """VIGA DE COROAMENTO do trecho pelo detalhador de vigas (`viga_desenho.documento`, formato da prancha 028)."""
     res, arm = viga_de_coroamento(d, nome)
@@ -680,8 +737,9 @@ def documentos(d: dict, nome: str) -> list[dd.DocumentoDesenho]:
     """Os dois documentos do trecho, com a aplicação «cortina» (`parte`: estaca, com o corte típico; viga) e os dados em
     `cortina`."""
     docs = []
-    for parte, fn in (("estaca", documento_corte_e_estacas), ("viga", documento_viga)):
-        doc = fn(d, nome)
+    pecas = [("estaca", documento_corte_e_estacas(d, nome)), ("viga", documento_viga(d, nome))]
+    pecas += [("longarina", doc) for doc in documentos_longarinas(d, nome)]       # P.6h8d
+    for parte, doc in pecas:
         # tipo «cortina» nos dois (pasta Contenções da árvore, chave própria no Detalhar elementos: a viga não se
         # confunde com as do pavimento nem a estaca com as dos blocos); a estaca (FundaCalc) e a viga (vigas) levam o
         # resto da aplicação do detalhador delas (o 3D, as faixas de estribos, a inserção pela face)

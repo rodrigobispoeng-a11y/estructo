@@ -69,3 +69,25 @@ def test_massa_do_aco_da_longarina(c12):
     a = lg.armaduras(t, seg)[1]
     assert a.massa_aco == pytest.approx(14 * math.pi * 0.01 ** 2 / 4 * 5.90 * 7850 + 43 * math.pi * 0.008 ** 2 / 4 * 2.16 * 7850)
     assert a.massa_aco == pytest.approx(87.58, abs=0.01)
+
+
+def test_longarina_pelo_detalhador_de_vigas(c12):
+    """Uma longarina por linha, como viga do detalhador: da face da 1ª à da 11ª estaca, 10·0,60 + 0,60 = 6,60 m, as
+    estacas como apoios; 2 + 2 barras de canto e 2·(7 − 2) = 10 de face; ø8 c/14: ⌊6,50/0,14⌋ + 1 = 47 estribos."""
+    from estructo.aplicacoes import cortina_desenho as cd
+    from estructo.vigas import armacao as am
+    t, seg, r = c12
+    proj, ed, c = _caso_com_lajes()
+    d = cd.dados_do_trecho(c, t, seg, 0.0)
+    assert [x["linha"] for x in d["longarinas"]] == [1, 2]
+    res, arm = cd.longarina(d, d["longarinas"][1], "CE1")
+    ent = res.entrada
+    assert ent.comprimento == pytest.approx(6.60) and len(ent.apoios) == 11
+    assert (ent.apoios[0].s0, ent.apoios[0].s1) == pytest.approx((0.0, 0.60))
+    assert (ent.apoios[-1].s0, ent.apoios[-1].s1) == pytest.approx((6.0, 6.60))
+    assert sorted((b.face, b.qtd, b.phi) for b in arm.barras) == sorted(
+        [(am.SUPERIOR, 2, 10.0), (am.INFERIOR, 2, 10.0), (am.PELE, 10, 10.0)])
+    e = arm.estribos[0]
+    assert (e.qtd, e.phi, e.ramos, e.s) == (47, 8.0, 2, pytest.approx(14.0))
+    docs = cd.documentos(d, "CE1")
+    assert [doc.aplicacao["parte"] for doc in docs] == ["estaca", "viga", "longarina", "longarina"]

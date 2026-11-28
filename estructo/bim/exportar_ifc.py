@@ -333,9 +333,11 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
 
 
 def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bool = False,
-                      avisos: list | None = None) -> int:
+                      avisos: list | None = None, pavimentos=None, elementos=None) -> int:
     """O edifício inteiro (os sólidos recortados da `Cena3D`), com a origem compartilhada do projeto; `armaduras`:
-    também as barras dos documentos de detalhamento (BIM.2b), com os avisos das peças que ficaram sem elas."""
+    também as barras dos documentos de detalhamento (BIM.2b), com os avisos das peças que ficaram sem elas.
+    BIM.7: `pavimentos` (ids das plantas) e/ou `elementos` (ids) limitam a exportação; os andares exportados são só
+    os que têm peça, e as barras só as das peças exportadas."""
     from estructo.bim.dxf_3d import nomes_dos_elementos
     from estructo.cena3d import Cena3D
     cena = Cena3D()
@@ -352,14 +354,24 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
         except Exception:     # planta sem fck próprio ou prisma fora de pavimento: o do edifício
             return float(getattr(edificio, "fck_pilares" if p.tipo == "Pilar" else "fck", 0.0) or 0.0)
 
+    solidos = [p for p in cena.exibidos.values()
+               if (pavimentos is None or p.pavimento_id in set(pavimentos))
+               and (elementos is None or p.elemento_id in set(elementos))]
+    filtrado = pavimentos is not None or elementos is not None
+    andares = [pav for pav in edificio.pavimentos if pav.id in {p.pavimento_id for p in solidos}] if filtrado \
+        else edificio.pavimentos
     barras = ()
     if armaduras:
         barras, av = barras_do_edificio(edificio, cena.exibidos.values(), nomes_dos_elementos(edificio))
+        if filtrado:
+            ids = {p.elemento_id for p in solidos}
+            barras = [b for b in barras if b.elemento_id in ids and
+                      (pavimentos is None or b.pavimento_id in set(pavimentos))]
         if avisos is not None:
             avisos.extend(av)
     nome_obra = getattr(getattr(projeto, "obra", None), "nome", "") or getattr(projeto, "nome", "") or "Estructo"
-    return exportar_ifc(cena.exibidos.values(), caminho, nome_projeto=nome_obra, edificio_id=edificio.id,
-                        nome_edificio=edificio.nome, pavimentos=edificio.pavimentos,
+    return exportar_ifc(solidos, caminho, nome_projeto=nome_obra, edificio_id=edificio.id,
+                        nome_edificio=edificio.nome, pavimentos=andares,
                         nomes=nomes_dos_elementos(edificio), georreferencia=Georreferencia.do_projeto(projeto),
                         fck=fck, caa=str(getattr(edificio, "caa_projeto", "") or getattr(edificio, "caa", "")),
                         barras=barras)

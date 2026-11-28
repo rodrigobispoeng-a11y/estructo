@@ -303,3 +303,22 @@ def test_barras_iguais_viram_um_tipo(tmp_path):
     assert len(f.by_type("IfcReinforcingBarType")) == 2 and len(f.by_type("IfcSweptDiskSolid")) == 2
     xs = sorted(round(float(m.vertices[:, 0].min()), 4) for m in ler_ifc(str(caminho)) if m.nome.startswith("V1 N2"))
     assert xs == pytest.approx([-0.0025, 0.0975, 0.1975], abs=2e-4)
+
+
+def test_exportar_so_um_pavimento_ou_selecao(tmp_path):
+    """BIM.7. Oráculo: exportar só a 1ª planta do edifício-exemplo dá exatamente os sólidos da Cena3D dessa planta (a
+    mesma contagem) e um andar; exportar só um pilar dá os sólidos desse pilar (todas as ocorrências)."""
+    from estructo.bim.exportar_ifc import exportar_edificio
+    from estructo.cena3d import Cena3D
+    from estructo.modelo import arquivo
+    p = arquivo.abrir("exemplos/Edificio-exemplo-3D" + arquivo.EXTENSAO)
+    e = p.edificios[0]
+    cena = Cena3D()
+    cena.carregar(e)
+    pav = next(q.pavimento_id for q in cena.exibidos.values())
+    esperado = sum(1 for q in cena.exibidos.values() if q.pavimento_id == pav)
+    assert exportar_edificio(e, tmp_path / "pav.ifc", p, pavimentos=[pav]) == esperado
+    assert len(ifcopenshell.open(str(tmp_path / "pav.ifc")).by_type("IfcBuildingStorey")) == 1
+    pilar = next(q.elemento_id for q in cena.exibidos.values() if q.tipo == "Pilar")
+    esperado = sum(1 for q in cena.exibidos.values() if q.elemento_id == pilar)
+    assert exportar_edificio(e, tmp_path / "sel.ifc", p, elementos=[pilar]) == esperado

@@ -15,3 +15,11 @@
 
 **Pendências**
 - Ok visual do Eng. Rodrigo (RV-729). PS.5 detalhamento e emissão. Lista da revisão do PS.3b (B6, B8 e afins).
+
+**Ajuste (pedido do Eng. Rodrigo, 28/11/2026 15h16 Cuiabá: «Quero a visualização das tensões igual às de sapatas»)**
+- O mapa «Tensões no solo» segue o mapa de pressões do SapataCalc (`sapcalc/presentation.py`, `drawing`/`cor_pressao`):
+  papel branco, escala contínua azul → ciano → verde → amarelo → vermelho de 0+ ao σ máx. da combinação (as mesmas 5
+  paradas), cinza sem compressão (σ ≤ 0), contorno da base, eixos tracejados com x/y, paredes no verde dos pilares
+  com o nome, dimensões da base embaixo e a legenda vertical à direita (título, σ mín/máx, σadm, barra, 0+, meio).
+- Teste `test_cor_da_tensao_igual_a_da_sapata` (as paradas e um ponto interpolado à mão). Capturas
+  `ps-4-tensoes-vazia-na.png` e `ps-4-calculo-piscina.png`, lado a lado com a referência do SapataCalc em RV-729.

@@ -10,10 +10,16 @@ from estructo.modelo import piscinas as ps
 from estructo_ui.janelas import calculo_piscina as jcp
 
 
-def test_cor_da_tensao():
-    assert jcp.cor_da_tensao(-1.0, -1.0, 10.0) == jcp.COR_TRACAO
-    assert jcp.cor_da_tensao(0.0, 0.0, 10.0) == jcp.ESCALA[0]
-    assert jcp.cor_da_tensao(10.0, 0.0, 10.0) == jcp.ESCALA[-1]
+def test_cor_da_tensao_igual_a_da_sapata():
+    """Mesma escala do mapa de pressões do SapataCalc (`cor_pressao`): cinza sem compressão, azul em 0+, verde no
+    meio, vermelho no máximo (interpolação linear entre as 5 paradas)."""
+    hexa = lambda c: "#" + "".join(f"{v:02X}" for v in c)
+    assert jcp.cor_da_tensao(-1.0, 10.0) == jcp.cor_da_tensao(0.0, 10.0) == jcp.SEM_CONTATO
+    assert jcp.cor_da_tensao(10.0, 10.0) == hexa(jcp.PARADAS_SOLO[-1])
+    assert jcp.cor_da_tensao(5.0, 10.0) == hexa(jcp.PARADAS_SOLO[2])
+    assert jcp.cor_da_tensao(1e-6, 10.0) == hexa(jcp.PARADAS_SOLO[0])
+    # 1/8 do máximo: metade do caminho entre a 1ª e a 2ª parada (35,86,181)→(22,165,211) = (28,126,196) arredondado
+    assert jcp.cor_da_tensao(1.25, 10.0) == "#1C7EC4"
 
 
 def test_janela_mostra_veredito_mapa_e_armaduras(qtbot):

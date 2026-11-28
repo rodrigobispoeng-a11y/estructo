@@ -35,10 +35,13 @@ from PySide6.QtWidgets import (
 from estructo.piscinas import analise as an
 from estructo.piscinas import processamento as pp
 
-# escala sequencial (claro = pouca compressão, escuro = muita), sem depender do vermelho/verde; a tração no solo sai
-# num laranja à parte, fora da escala
-ESCALA = ("#F7FBB4", "#C7E9B4", "#7FCDBB", "#41B6C4", "#1D91C0", "#225EA8", "#0C2C84")
-COR_TRACAO = "#E6550D"
+# mapa das tensões no solo igual ao «Pressões» da sapata (SapataCalc, `sapcalc/presentation.py`, pedido do Eng. Rodrigo
+# em 28/11/2026): papel branco, escala contínua azul → ciano → verde → amarelo → vermelho de 0+ ao máximo da
+# combinação, cinza onde não há compressão, base com contorno discreto e paredes no verde dos pilares
+PARADAS_SOLO = ((35, 86, 181), (22, 165, 211), (66, 188, 117), (242, 212, 66), (200, 67, 54))
+PAPEL, TEXTO, FRACO = "#FFFFFF", "#242E2D", "#65706C"
+CONTORNO, PILAR, VERDE, EIXO = "#81958A", "#D6E0D5", "#28604D", "#A7B2AA"
+SEM_CONTATO = "#D5D7D9"
 # escala divergente dos esforços (azul = negativo, branco = zero, vermelho = positivo), simétrica em torno de 0
 DIVERGENTE = ("#2166AC", "#67A9CF", "#D1E5F0", "#F7F7F7", "#FDDBC7", "#EF8A62", "#B2182B")
 NOMES_GRANDEZAS = {
@@ -56,13 +59,15 @@ def _n(v: float, casas: int = 1) -> str:
     return f"{v:.{casas}f}".replace(".", ",")
 
 
-def cor_da_tensao(s: float, smin: float, smax: float) -> str:
-    """Cor da casca: tração (σ < 0) em laranja; compressão na escala sequencial entre 0 (ou o mínimo) e o máximo."""
-    if s < -1e-9:
-        return COR_TRACAO
-    lo = max(smin, 0.0)
-    t = 0.0 if smax - lo <= 1e-12 else (s - lo) / (smax - lo)
-    return ESCALA[min(len(ESCALA) - 1, max(0, round(t * (len(ESCALA) - 1))))]
+def cor_da_tensao(s: float, smax: float) -> str:
+    """Cor da casca como na sapata: cinza sem compressão (σ ≤ 0, tração na mola bilateral), escala de 0+ a σmáx."""
+    if s <= 1e-8:
+        return SEM_CONTATO
+    t = max(0.0, min(1.0, s / max(smax, 1e-8))) * 4
+    i = min(3, int(t))
+    u = t - i
+    a, b = PARADAS_SOLO[i], PARADAS_SOLO[i + 1]
+    return "#" + "".join(f"{round(a[k] + (b[k] - a[k]) * u):02X}" for k in range(3))
 
 
 def cor_do_esforco(v: float, vmax_abs: float) -> str:
@@ -140,15 +145,18 @@ class LegendaEsforcos(QWidget):
 
 
 class MapaSolo(QGraphicsView):
-    """As cascas da base coloridas por σ, as paredes por cima e a legenda. y para cima (planta)."""
+    """Planta da base em papel branco: as cascas apoiadas coloridas por σ, o contorno da base, as paredes no verde
+    dos pilares com o nome e os eixos tracejados pelo centro. y para cima."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("mapaSoloPiscina")
         self.setScene(QGraphicsScene(self))
+        self.setRenderHint(QPainter.RenderHint.Antialiasing)
+        self.setBackgroundBrush(QBrush(QColor(PAPEL)))
+        self.setFrameShape(QGraphicsView.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.scale(1, -1)
         self.valores: list[float] = []
 
@@ -159,57 +167,122 @@ class MapaSolo(QGraphicsView):
         self.valores = [s for _p, s in mapa]
         smin, smax = min(self.valores), max(self.valores)
         for poligono, s in mapa:
-            cor = QColor(cor_da_tensao(s, smin, smax))
-            borda = QPen(cor, 0)                       # a borda da cor da casca: sem frestas entre as cascas
-            item = cena.addPolygon(QPolygonF([QPointF(x, y) for x, y in poligono]), borda, QBrush(cor))
-            item.setToolTip(f"σ = {_n(s)} kPa")
-        caneta = QPen(QColor("#202020"), 0)
+            cor = QColor(cor_da_tensao(s, smax))
+            item = cena.addPolygon(QPolygonF([QPointF(x, y) for x, y in poligono]), QPen(cor, 0), QBrush(cor))
+            item.setToolTip(f"σ = {_n(s, 2)} kPa")
+        caneta = QPen(QColor(CONTORNO), 1.5)
+        caneta.setCosmetic(True)
+        for laje in calc.entrada.lajes:
+            if laje.apoiada_no_solo:
+                cena.addPolygon(QPolygonF([QPointF(x, y) for x, y in laje.contorno]), caneta)
+        caixa = cena.itemsBoundingRect()
+        eixo = QPen(QColor(EIXO), 1, Qt.PenStyle.DashLine)
+        eixo.setCosmetic(True)
+        c, folga = caixa.center(), 0.3
+        cena.addLine(caixa.left() - folga, c.y(), caixa.right() + folga, c.y(), eixo).setZValue(-1)
+        cena.addLine(c.x(), caixa.top() - folga, c.x(), caixa.bottom() + folga, eixo).setZValue(-1)
+        borda = QPen(QColor(VERDE), 1.5)
+        borda.setCosmetic(True)
+        fundo = QColor(PILAR)
+        fundo.setAlphaF(0.92)
+        fonte = QFont(self.font())
+        fonte.setPointSize(9)
+        fonte.setWeight(QFont.Weight.DemiBold)
+        nomes = []
         for p in calc.entrada.paredes:
             dx, dy = p.p1[0] - p.p0[0], p.p1[1] - p.p0[1]
             L = (dx * dx + dy * dy) ** 0.5
-            nx, ny = -dy / L * p.espessura / 2, dx / L * p.espessura / 2
+            ux, uy = -dy / L, dx / L
+            nx, ny = ux * p.espessura / 2, uy * p.espessura / 2
             pts = [(p.p0[0] + nx, p.p0[1] + ny), (p.p1[0] + nx, p.p1[1] + ny), (p.p1[0] - nx, p.p1[1] - ny),
                    (p.p0[0] - nx, p.p0[1] - ny)]
-            cena.addPolygon(QPolygonF([QPointF(x, y) for x, y in pts]), caneta, QBrush(QColor(255, 255, 255, 90)))
-        self.fitInView(cena.itemsBoundingRect().adjusted(-0.3, -0.3, 0.3, 0.3), Qt.AspectRatioMode.KeepAspectRatio)
+            cena.addPolygon(QPolygonF([QPointF(x, y) for x, y in pts]), borda, QBrush(fundo))
+            meio = ((p.p0[0] + p.p1[0]) / 2, (p.p0[1] + p.p1[1]) / 2)
+            if (meio[0] - c.x()) * ux + (meio[1] - c.y()) * uy < 0:      # o nome fica do lado de fora da piscina
+                ux, uy = -ux, -uy
+            nomes.append((p.nome, meio[0] + ux * (p.espessura / 2 + 0.6), meio[1] + uy * (p.espessura / 2 + 0.6)))
+        # a caixa antes dos nomes: texto que ignora a escala mediria em pixels como se fossem metros
+        cena.setSceneRect(cena.itemsBoundingRect().adjusted(-0.9, -0.9, 0.9, 0.9))
+        # como na sapata: «x» e «y» na ponta dos eixos e as dimensões da base embaixo
+        base = [lj for lj in calc.entrada.lajes if lj.apoiada_no_solo]
+        xs = [x for lj in base for x, _y in lj.contorno]
+        ys = [y for lj in base for _x, y in lj.contorno]
+        h = max((lj.espessura for lj in base), default=0.0)
+        nomes += [("x", caixa.right() + folga + 0.15, c.y()), ("y", c.x(), caixa.bottom() + folga + 0.15),
+                  (f"Base {_n(max(xs) - min(xs), 2)} × {_n(max(ys) - min(ys), 2)} m · h = {_n(h, 2)} m",
+                   c.x(), caixa.top() - folga - 0.35)]
+        for texto_nome, x, y in nomes:
+            nome = cena.addSimpleText(texto_nome, fonte)
+            nome.setBrush(QBrush(QColor(FRACO if texto_nome in ("x", "y") else TEXTO)))
+            nome.setFlag(nome.GraphicsItemFlag.ItemIgnoresTransformations)
+            r = nome.boundingRect()
+            nome.setPos(x, y)
+            nome.setTransform(nome.transform().translate(-r.width() / 2, -r.height() / 2))
+        self.enquadrar()
         return smin, smax
 
     def resizeEvent(self, evento) -> None:
         super().resizeEvent(evento)
+        self.enquadrar()
+
+    def showEvent(self, evento) -> None:
+        super().showEvent(evento)
+        self.enquadrar()
+
+    def enquadrar(self) -> None:
         if self.scene().items():
-            self.fitInView(self.scene().itemsBoundingRect().adjusted(-0.3, -0.3, 0.3, 0.3),
-                           Qt.AspectRatioMode.KeepAspectRatio)
+            self.fitInView(self.scene().sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
 
 
 class LegendaSolo(QWidget):
-    """Barra da escala com o mínimo e o máximo (kPa) e a amostra da tração."""
+    """Legenda à direita do mapa, como na sapata: título, σ mín/máx, «Compressão (kPa)» com a barra de σmáx a 0+,
+    o meio e a amostra cinza «Sem compressão (σ ≤ 0)». Papel branco nos dois temas."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setMinimumHeight(46)
-        self.faixa = (0.0, 0.0)
-        self.tracao = False
+        self.setObjectName("legendaSoloPiscina")
+        self.setFixedWidth(190)
+        self.titulo, self.faixa, self.sigma_adm = "", (0.0, 0.0), None
 
-    def definir(self, smin: float, smax: float) -> None:
-        self.faixa, self.tracao = (smin, smax), smin < -1e-9
+    def definir(self, titulo: str, smin: float, smax: float, sigma_adm: float | None = None) -> None:
+        self.titulo, self.faixa, self.sigma_adm = titulo, (smin, smax), sigma_adm
         self.update()
 
     def paintEvent(self, _evento) -> None:
         p = QPainter(self)
-        w = self.width() - 20
-        n = len(ESCALA)
-        for i, cor in enumerate(ESCALA):
-            p.fillRect(QRectF(10 + i * w / n, 4, w / n + 1, 14), QColor(cor))
-        p.setPen(self.palette().windowText().color())
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), QColor(PAPEL))
         f = QFont(self.font())
-        p.setFont(f)
-        lo, hi = max(self.faixa[0], 0.0), self.faixa[1]
-        p.drawText(QRectF(10, 20, w / 2, 20), Qt.AlignmentFlag.AlignLeft, f"{_n(lo)} kPa")
-        p.drawText(QRectF(10 + w / 2, 20, w / 2, 20), Qt.AlignmentFlag.AlignRight, f"{_n(hi)} kPa")
-        if self.tracao:
-            p.fillRect(QRectF(10 + w / 2 - 60, 22, 12, 12), QColor(COR_TRACAO))
-            p.drawText(QRectF(10 + w / 2 - 44, 20, 120, 20), Qt.AlignmentFlag.AlignLeft,
-                       f"tração (mín {_n(self.faixa[0])})")
+        f.setPointSize(9)
+        smin, smax = self.faixa
+        x, y = 8, 14
+
+        def texto(t: str, yy: float, cor: str = FRACO, negrito: bool = False, xx: float = x) -> None:
+            f.setWeight(QFont.Weight.DemiBold if negrito else QFont.Weight.Normal)
+            p.setFont(f)
+            p.setPen(QColor(cor))
+            p.drawText(QRectF(xx, yy - 12, self.width() - xx - 4, 18), Qt.AlignmentFlag.AlignLeft, t)
+
+        linhas = [f"σ mín. {_n(smin, 2)} kPa", f"σ máx. {_n(smax, 2)} kPa"]
+        if self.sigma_adm is not None:
+            linhas.append(f"σadm {_n(self.sigma_adm, 1)} kPa")
+        texto(self.titulo, y, TEXTO, True)
+        for k, t in enumerate(linhas):
+            texto(t, y + 20 * (k + 1))
+        y_esc = y + 20 * (len(linhas) + 1) + 14
+        texto("Compressão (kPa)", y_esc)
+        n, passo = 64, 2.2
+        topo = y_esc + 10
+        for j in range(n):
+            cor = cor_da_tensao((1 - j / n) * smax, smax) if smax > 1e-8 else SEM_CONTATO
+            p.fillRect(QRectF(x, topo + j * passo, 16, passo + 0.4), QColor(cor))
+        fim = topo + n * passo
+        texto(_n(max(smax, 0.0), 2), topo + 10, xx=x + 24)
+        texto(_n(max(smax, 0.0) / 2, 2), (topo + fim) / 2 + 5, xx=x + 24)
+        texto("0+", fim, xx=x + 24)
+        p.fillRect(QRectF(x, fim + 18, 16, 12), QColor(SEM_CONTATO))
+        texto("Sem compressão", fim + 28, xx=x + 24)
+        texto("(σ ≤ 0, tração)", fim + 44, xx=x + 24)
         p.end()
 
 
@@ -255,12 +328,19 @@ class JanelaCalculoPiscina(QWidget):
         self.combinacao.currentIndexChanged.connect(lambda _i: self._mostrar_mapa())
         linha.addWidget(self.combinacao, 1)
         ce.addLayout(linha)
+        papel = QWidget()
+        papel.setObjectName("papelMapaSolo")
+        papel.setStyleSheet(f"#papelMapaSolo {{ background: {PAPEL}; border: 1px solid {CONTORNO}; }}")
+        cp = QHBoxLayout(papel)
+        cp.setContentsMargins(8, 8, 8, 8)
         self.mapa = MapaSolo()
-        ce.addWidget(self.mapa, 1)
+        cp.addWidget(self.mapa, 1)
         self.legenda = LegendaSolo()
-        ce.addWidget(self.legenda)
+        cp.addWidget(self.legenda)
+        ce.addWidget(papel, 1)
         self.texto_mapa = QLabel()
         self.texto_mapa.setObjectName("textoSecundario")
+        self.texto_mapa.setWordWrap(True)
         ce.addWidget(self.texto_mapa)
         self.abas.addTab(esq, "Tensões no solo")
         self.abas.addTab(self._aba_esforcos(), "Esforços")
@@ -400,9 +480,11 @@ class JanelaCalculoPiscina(QWidget):
             return
         comb = self.combinacao.currentData()
         smin, smax = self.mapa.mostrar(self.calculo, comb)
-        self.legenda.definir(smin, smax)
+        self.legenda.definir(comb.nome, smin, smax, self.calculo.tensao_admissivel)
         self.texto_mapa.setText(f"{comb.nome}: σ máx = {_n(smax)} kPa, σ mín = {_n(smin)} kPa, "
-                                f"σadm = {_n(self.calculo.tensao_admissivel)} kPa (σ = kv·w no centro de cada casca).")
+                                f"σadm = {_n(self.calculo.tensao_admissivel)} kPa. σ = kv·w no centro de cada casca da base (grelha "
+                                f"sobre laje elástica); azul: menor compressão, vermelho: maior; cinza: sem compressão. Escala "
+                                f"de 0+ a σ máx. desta combinação, como na sapata.")
 
     def _mostrar_esforcos(self) -> None:
         if self.calculo is None or self.superficie.currentData() is None or self.combinacao_esf.currentData() is None:

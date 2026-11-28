@@ -429,37 +429,51 @@ def test_capturar_vista_svg_e_caixa(exe):
 
 def test_ponte_stdio_para_o_http_local(exe, tmp_path):
     """A ponte lança por stdio e repassa ao HTTP local da sessão: lista as ferramentas, cria uma caixa (Execução) e
-    lê os pavimentos; o modelo da sessão muda pela ponte."""
-    import asyncio
-    import sys
+    lê os pavimentos; o modelo da sessão muda pela ponte.
 
-    from mcp import StdioServerParameters
-    from mcp.client import Client
+    O processo é aberto com `subprocess` e as mensagens JSON-RPC vão por linha, como faz o cliente de IA. Com o
+    cliente stdio do SDK, o teste às vezes ficava preso no CI do Windows até o faulthandler (10 min) derrubar o worker
+    do xdist. Assim tem prazo de 180 s e continua passando pelo stdio de verdade."""
+    import json as js
+    import subprocess
+    import sys
+    from pathlib import Path as Caminho
+
+    from mcp.types import LATEST_PROTOCOL_VERSION
 
     from estructo.mcp.http_local import ServidorHTTPLocal
     proj, e, tipo, sessao, _h = exe
     http = ServidorHTTPLocal(criar_servidor(sessao))
     http.iniciar()
+    pedidos = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+         "params": {"protocolVersion": LATEST_PROTOCOL_VERSION, "capabilities": {},
+                    "clientInfo": {"name": "teste", "version": "0"}}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+        {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+         "params": {"name": "criar_volumetria",
+                    "arguments": {"pavimento_id": tipo.id, "tipo": "Caixa",
+                                  "campos": {"largura": 1.0, "profundidade": 1.0, "altura": 1.0}}}},
+        {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "listar_pavimentos", "arguments": {}}},
+    ]
     try:
         arquivo = http.gravar_conexao(tmp_path)
-        params = StdioServerParameters(command=sys.executable,
-                                       args=["-m", "estructo.mcp.ponte", "--conexao", str(arquivo)],
-                                       cwd=str(__import__("pathlib").Path(__file__).resolve().parents[1]))
-
-        async def principal():
-            async with Client(params) as c:
-                nomes = {t.name for t in (await c.list_tools()).tools}
-                cria = await c.call_tool("criar_volumetria", {"pavimento_id": tipo.id, "tipo": "Caixa",
-                                                              "campos": {"largura": 1.0, "profundidade": 1.0,
-                                                                         "altura": 1.0}})
-                pavs = await c.call_tool("listar_pavimentos", {})
-                return nomes, cria, pavs
-        nomes, cria, pavs = asyncio.run(principal())
+        proc = subprocess.run([sys.executable, "-m", "estructo.mcp.ponte", "--conexao", str(arquivo)],
+                              input="".join(js.dumps(m, ensure_ascii=False) + "\n" for m in pedidos),
+                              capture_output=True, text=True, encoding="utf-8", timeout=180,
+                              cwd=str(Caminho(__file__).resolve().parents[1]),
+                              env={**__import__("os").environ, "PYTHONUTF8": "1"})
     finally:
         http.parar()
+    assert proc.returncode == 0, proc.stderr
+    respostas = {r["id"]: r for r in map(js.loads, proc.stdout.splitlines()) if "id" in r}
+    assert set(respostas) == {1, 2, 3, 4} and not any("error" in r for r in respostas.values()), respostas
+    nomes = {t["name"] for t in respostas[2]["result"]["tools"]}
     assert {"criar_pilar", "pedido_composto", "capturar_vista"} <= nomes
-    assert not cria.is_error and len(tipo.volumetria) == 1
-    assert not pavs.is_error and "Cobertura" in pavs.content[0].text
+    assert not respostas[3]["result"].get("isError") and len(tipo.volumetria) == 1
+    pavs = respostas[4]["result"]
+    assert not pavs.get("isError") and "Cobertura" in pavs["content"][0]["text"]
 
 
 def test_ponte_sem_sessao_e_url_de_fora(tmp_path):

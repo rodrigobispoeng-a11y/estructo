@@ -139,6 +139,36 @@ def linhas_somatorio(s) -> list[str]:
     return linhas
 
 
+COR_INDEFORMADA = (0.72, 0.72, 0.72)     # cinza claro fino, como a indeformada do TQS V26 (captura 48)
+OPACIDADE_INDEFORMADA = 0.75
+
+
+def ator_indeformada(cena: ve.Cena3D):
+    """A estrutura indeformada: o eixo de cada barra pelas estações do diagrama (as bases), em linhas cinza finas."""
+    from vtkmodules.vtkCommonCore import vtkPoints
+    from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
+    from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+    pts, lin = vtkPoints(), vtkCellArray()
+    for d in cena.diagramas.values():
+        ids = [pts.InsertNextPoint(*p.base) for p in d.pontos]
+        lin.InsertNextCell(len(ids))
+        for i in ids:
+            lin.InsertCellPoint(i)
+    poly = vtkPolyData()
+    poly.SetPoints(pts)
+    poly.SetLines(lin)
+    m = vtkPolyDataMapper()
+    m.SetInputData(poly)
+    a = vtkActor()
+    a.SetMapper(m)
+    pr = a.GetProperty()
+    pr.SetColor(*COR_INDEFORMADA)
+    pr.SetOpacity(OPACIDADE_INDEFORMADA)
+    pr.SetLineWidth(1.0)
+    pr.LightingOff()
+    return a
+
+
 def ator_somatorio(linhas: list[str], texto: int = 11):
     """O painel no canto superior direito da vista (a legenda de cores fica no esquerdo), em Courier, como o TQS."""
     from vtkmodules.vtkRenderingCore import vtkTextActor
@@ -1298,6 +1328,11 @@ class VisualizadorEsforcos(QWidget):
             a = self._acao(rotulo, ic, dica, marcada=True)
             a.toggled.connect(lambda _v: self._camadas_mudaram())
             self.acoes_apoios[chave] = a
+        self.acao_indeformada = self._acao("Indeformada", "indeformada", "No resultado Deslocamentos: mostra a "
+                                           "estrutura indeformada em linhas cinza finas sob a deformada, como o "
+                                           "«Mostrar indeformada» do TQS; desmarcado, só a deformada.",
+                                           marcada=True, nome="acaoIndeformada")
+        self.acao_indeformada.toggled.connect(lambda _v: self._desenhar_diagramas())
         self.acao_somatorio = self._acao("Somatório", "somatorio_reacoes", "Somatório das reações dos apoios (Fx, Fy, "
                                          "Fz, Mx, My, Mz) na combinação ou no caso escolhido, como o TQS; a tabela "
                                          "lista a reação de cada apoio. Momentos em torno da origem do modelo.",
@@ -1465,6 +1500,7 @@ class VisualizadorEsforcos(QWidget):
             ("Diagrama", [self._botao(self.acao_gradiente), self._botao_menu(self.acao_escala_diagrama)]
              + [self._botao(a, True) for a in self.acoes_valores.actions()]
              + [self._coluna_deslizantes(self.zoom, self.discretizacao, self.transparencia_diagrama)]),
+            ("Deslocamentos", [self._botao(self.acao_indeformada)]),
             ("Vínculos", [self._botao(self.acoes_camadas["apoios"])]
              + [self._botao(a) for a in self.acoes_apoios.values()] + [self._botao(self.acao_somatorio)]),
             ("Modelo", [self._botao(a) for k, a in self.acoes_camadas.items() if k != "apoios"]),
@@ -1684,11 +1720,20 @@ class VisualizadorEsforcos(QWidget):
             self.vista.desenhar()
             return
         if self.cena is not None:
+            # deslocamentos (TQS V26, captura 48): a deformada colorida; a indeformada em cinza fino, se pedida, no
+            # lugar das barras analíticas coloridas, que confundiam com a deformada
+            deformada = self.cena.grandeza == "D"
+            self.acao_indeformada.setEnabled(deformada)
+            for k in ("laje", "viga", "pilar"):
+                for a in self.vista._atores_analiticos.get(k, []):
+                    a.SetVisibility(not deformada)
             sel = frozenset(b for b, d in self.cena.diagramas.items() if d.elemento_id == self.selecionado)
             self._atores = atores_diagramas(self.cena, self.escala(), self.colorido, self.modo_valores,
                                             self.texto.value(), sel,
                                             opacidade=1.0 - self.transparencia_diagrama.value() / 100.0,
                                             escala_cor=self.escala_cores)
+            if deformada and self.acao_indeformada.isChecked():
+                self._atores["indeformada"] = [ator_indeformada(self.cena)]
             if self.acao_somatorio.isChecked():
                 self._atores["somatorio"] = [ator_somatorio(linhas_somatorio(self.somatorio()), self.texto.value())]
             for lista in self._atores.values():

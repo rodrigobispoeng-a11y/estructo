@@ -254,8 +254,9 @@ class _Gerador:
         - translação vertical: E·A/L do lance de baixo;
         Σ(1/Lᵢ) soma o lance de baixo e o de cima, quando o pilar continua. A largura do pilar fictício é
         Leqv = mín(LEPMOL·bw; largura do pilar no apoio) (CT-D1-0, GREFOR.LST lista Leqv, Lapo e Capo por apoio).
-        Só vigas nas direções X e Y (a inclinada fica sem fórmula, aviso K3-G7-INCLINADA, e o solver bloqueia); os giros
-        vão aos eixos globais por
+        Viga inclinada em pilar retangular e pilar circular pelas cordas (S.3c-2, D-794, `_mola_g7_inclinada` e
+        `_mola_g7_circular`); pilar sem simetria nos eixos da viga (L, U) fica sem fórmula (aviso K3-G7-INCLINADA) e o
+        solver bloqueia; os giros vão aos eixos globais por
         K = k_t·t·tᵀ + k_n·n·nᵀ (t da viga, n perpendicular em planta)."""
         lepmol, redmol = self.p("grelha_lepmol"), self.p("grelha_redmol")
         texto = "G7: pilar fictício da largura da viga (fórmula medida no Mod-Padrão, D-183; E do material, G04)"
@@ -268,7 +269,7 @@ class _Gerador:
         t = _direcao_em(eixo, s) or (1.0, 0.0)
         n = (-t[1], t[0])
         if getattr(self.leitura.get(pilar.id, pilar), "forma", "") == "Circular":
-            return self._mola_g7_circular(poli, r, t, _ponto_em(eixo, s), soma, abaixo, texto, lepmol, redmol)
+            return self._mola_g7_circular(pilar, poli, r, t, _ponto_em(eixo, s), soma, abaixo, texto, lepmol, redmol)
         inclinada = _inclinacao_no_retangulo(poli, t)
         if inclinada is not None:
             return self._mola_g7_inclinada(pilar, r, t, inclinada, soma, abaixo, texto, lepmol, redmol)
@@ -322,7 +323,7 @@ class _Gerador:
         return ct.MolaLigacao(texto + "; viga inclinada: dimensões do pilar / cos φ", lepmol, redmol, True, None, coef,
                               self.material)
 
-    def _mola_g7_circular(self, poli, r, t, ponto, soma, abaixo, texto, lepmol, redmol):
+    def _mola_g7_circular(self, pilar, poli, r, t, ponto, soma, abaixo, texto, lepmol, redmol):
         """T.1b2 (D-794, hipótese medida no GREFOR.LST do TQS V22 de um edifício real, pilares Ø 30 e Ø 40): o pilar
         circular entra como o retângulo Capo × Lapo, Capo = corda do círculo ao longo do eixo da viga (2·√(R² − e²), e =
         distância do centro ao eixo), Lapo = diâmetro. Giro em torno da viga 4·E·(Capo·Lapo³/12)·Σ/REDMOL (não a inércia
@@ -330,7 +331,13 @@ class _Gerador:
         cx, cy = pg.centroide(poli)
         raio = math.sqrt(pg.area(poli) / math.pi)        # o polígono tem a área do círculo (D-81, `circulo_pilar`)
         e = abs((ponto[0] - cx) * t[1] - (ponto[1] - cy) * t[0])
-        d_t = 2.0 * math.sqrt(raio ** 2 - e ** 2) if e < raio else 2.0 * raio
+        if e >= raio - pg.TOL:
+            # revisão do T.1b2: o eixo da viga passa fora do círculo (o apoio vem da largura da viga encostada); sem corda
+            # medida, a mola fica sem fórmula e o solver bloqueia
+            self.aviso("K3-G7-CIRCULAR-FORA", f"{pilar.nome}: o eixo da viga passa fora do pilar circular; mola G7 sem "
+                       "fórmula medida (D-794)", pilar.id)
+            return ct.MolaLigacao(texto, lepmol, redmol)
+        d_t = 2.0 * math.sqrt(raio ** 2 - e ** 2)
         d_n = 2.0 * raio
         k_t = 4.0 * (d_t * d_n ** 3 / 12.0) * soma / redmol
         k_n = 4.0 * _leqv(lepmol, r.b, d_n) * d_t ** 3 / 12.0 * soma / redmol

@@ -87,8 +87,9 @@ def test_pilar_vinculado_no_solo_em_planta_elevada():
     KRY 717,09 tf·m dão Σ = 1/1,60, sem o lance de cima): o lance fictício abaixo é o pé-direito da planta.
     Caso: Fundação (0), Térreo (3,0), Cobertura (6,0); PX 20 (X) × 40 (Y) vinculado no solo no Térreo até a Cobertura;
     VX em X pelo PX no Térreo: Σ = 1/3,0; giro em torno da viga 4·E·(0,20·0,40³/12)/3/4; flexão 4·E·0,20·0,20³/12/3/4."""
-    from estructo.modelo import Edificio, Pavimento, Projeto
     from test_grelha_pavimento import _pilar
+
+    from estructo.modelo import Edificio, Pavimento, Projeto
     ed = Edificio("Subsolo", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                         Pavimento("Térreo", 3.0, 3.0, "Térreo"),
                                                         Pavimento("Cobertura", 6.0, 3.0, "Cobertura")])
@@ -105,3 +106,48 @@ def test_pilar_vinculado_no_solo_em_planta_elevada():
     k = _molas(s, v)
     assert k[("RX", "RX")] == pytest.approx(4 * ECS * (0.20 * 0.40 ** 3 / 12) / 3.0 / 4, rel=1e-9)
     assert k[("RY", "RY")] == pytest.approx(4 * ECS * 0.20 * 0.20 ** 3 / 12 / 3.0 / 4, rel=1e-9)
+
+
+def test_p13_do_grefor_refeito_em_geometria_sintetica():
+    """Revisão do T.1b2: o apoio da V208 no P13 como o GREFOR.LST do 02-TERREO o lista (pasta privada): pilar 19 (X) ×
+    30 (Y), viga de bw 0,19 a Ang 146,56° (φ = 33,44° do lado de 0,19), pé-direito do piso inferior 1,80 e o pilar
+    acabando na planta (o P206 nasce sobre ele, D-793): Σ = 1/1,80; E = 0,2684·10⁷ tf/m², REDMOL 4, LEPMOL 1.
+    Listagem: Capo 0,228, Lapo 0,345, Leqv 0,19, KRX 0,11596·10⁴ e KRY 0,27867·10³ tf·m. Aqui o gerador dá os
+    coeficientes por E; o teste os multiplica pelo E do TQS e desfaz o giro aos eixos globais
+    (k_t + k_n = RX + RY; k_t − k_n = RXY/(cos·sen)). Tolerância 0,2 %: a listagem tem 5 algarismos e o ângulo, 0,01°."""
+    from test_grelha_pavimento import _pilar
+
+    from estructo.analitico import grelha
+    from estructo.modelo import Edificio, Pavimento, Projeto
+    ed = Edificio("G", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 1.8, "Fundação"),
+                                                  Pavimento("Térreo", 1.8, 3.2, "Tipo")])
+    proj = Projeto(edificios=[ed])
+    fund, ter = ed.pavimentos
+    phi = math.radians(180.0 - 146.56)
+    x2, y2 = 4.0 * math.cos(phi), 4.0 * math.sin(phi)
+    p13 = _pilar(ed, "P13", 0.0, 0.0, fund, fund, b=0.19, h=0.30)
+    _pilar(ed, "P2", x2, y2, fund, fund, b=0.19, h=0.30)
+    ter.vigas.append(el.Viga("V208", b=0.19, h=0.50, pontos=[(0.0, 0.0), (x2, y2)]))
+    s = grelha.gerar(proj, ed, ter.id)
+    (v,) = [v for v in s.vinculos if v.origem[0].elemento_id == p13.id]
+    k = {(a, b): c * 0.2684e7 for a, b, c in v.mola_regra.coeficientes}
+    c, s_ = math.cos(phi), math.sin(phi)
+    soma, dif = k[("RX", "RX")] + k[("RY", "RY")], k[("RX", "RY")] / (c * s_)
+    k_t, k_n = (soma + dif) / 2, (soma - dif) / 2
+    assert k_t == pytest.approx(0.11596e4, rel=2e-3)          # KRX (giro em torno da viga)
+    assert k_n == pytest.approx(0.27867e3, rel=2e-3)          # KRY (flexão)
+
+
+def test_pilar_circular_com_o_eixo_fora_do_circulo_bloqueia():
+    """Revisão do T.1b2: Ø 0,40 e o eixo da V1 em y = 0,21 (fora do círculo; o apoio vem da largura da viga, 0,20/2 =
+    0,10, que encosta no pilar na ponta da viga): sem corda medida a mola fica sem fórmula, com aviso, e não com o diâmetro inteiro."""
+    proj, ed, cob = _sem_laje()
+    p1 = ed.pilares[0]
+    p1.forma = "Circular"
+    for lc in p1.lances:
+        lc.b = lc.h = 0.40
+    cob.vigas.append(el.Viga("V1", b=0.20, h=0.50, pontos=[(0.0, 0.21), (4.0, 0.21)]))
+    s = _gerar(proj, ed, cob)
+    assert any(d.codigo == "K3-G7-CIRCULAR-FORA" for d in s.diagnosticos)
+    assert all(not v.mola_regra.coeficientes for v in s.vinculos
+               if v.mola_regra and v.origem[0].elemento_id == p1.id)

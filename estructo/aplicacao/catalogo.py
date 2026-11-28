@@ -800,6 +800,56 @@ def criar_bloco(edificio, pavimento_id: str, pilares: list[str], estacas: int = 
     return cmd.criar(edificio, bloco, pav.id)
 
 
+# --- M.2l: muro de arrimo e escada (o mesmo lançamento da planta) ------------------------------------------------
+@registrar("criar_muro", MODELAGEM,
+           "Novo muro de arrimo lançado como uma viga (D-158) pela linha de referência: a face livre no L-INT, a "
+           "divisa no L-EXT; aterro do `lado_aterro` (Esquerdo/Direito do sentido da linha). Seção: altura H e "
+           "largura da base B (m), ponta a (m; vazio = 0,30 no L-INT e B − t_base no L-EXT), espessuras do fuste e "
+           "altura da base (cm). As armaduras saem do processamento (D-270).",
+           {"pontos": "m", "altura": "m", "largura_base": "m", "ponta": "m", "espessura_topo": "cm",
+            "espessura_base": "cm", "altura_base": "cm"}, chave_pavimento="pavimento_id")
+def criar_muro(edificio, pavimento_id: str, pontos: list[list[float]], tipologia: str = "L-INT",
+               lado_aterro: str = "Esquerdo", altura: float = 3.0, largura_base: float = 2.0,
+               ponta: float | None = None, espessura_topo: float = 20.0, espessura_base: float = 20.0,
+               altura_base: float = 30.0, nome: str = ""):
+    from estructo.modelo import ERRO
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import muros as mu
+    pav = _pavimento(edificio, pavimento_id)
+    _opcao("tipologia", tipologia, mu.TIPOLOGIAS_MURO)
+    _opcao("lado_aterro", lado_aterro, mu.LADOS_ATERRO)
+    linha = _pontos("pontos", pontos, 2)
+    tb = _positivo("espessura_base", espessura_base) / 100.0
+    B = _positivo("largura_base", largura_base)
+    a = (B - tb if tipologia == "L-EXT" else 0.30) if ponta is None else _numero("ponta", ponta)
+    muro = mu.Muro(nome=_titulo("Muro", [x.nome for x in pav.muros], nome), pontos=linha, lado_aterro=lado_aterro,
+                   tipologia=tipologia, altura=_positivo("altura", altura),
+                   espessura_topo=_positivo("espessura_topo", espessura_topo) / 100.0, espessura_base=tb,
+                   altura_base=_positivo("altura_base", altura_base) / 100.0, largura_base=B, ponta=a)
+    erros = [p.mensagem for p in mu.validar_muro(muro, "muro") if p.severidade == ERRO]
+    if erros:                                         # as regras da seção do MuroCalc, com o recado do muro
+        raise cmd.ComandoRecusado("; ".join(erros))
+    return cmd.criar(edificio, muro, pav.id)
+
+
+@registrar("criar_escada", MODELAGEM,
+           "Nova escada pelo pé e pelo topo da linha de subida (K.9b3): o topo fica no nível da planta e o pé na de "
+           "baixo; espelho perto de 17,5 cm fechando o desnível e os pisos cabendo na linha. Ajustes finos pela tela.",
+           {"pe": "m", "topo": "m"}, chave_pavimento="pavimento_id")
+def criar_escada(edificio, pavimento_id: str, pe: list[float], topo: list[float], nome: str = ""):
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import elementos as el
+    from estructo.modelo import escadas as esc
+    pav = _pavimento(edificio, pavimento_id)
+    a, b = _pontos("pe", [pe], 1)[0], _pontos("topo", [topo], 1)[0]
+    try:
+        campos = esc.parametros_por_dois_pontos(edificio, pav.id, a, b)
+    except ValueError as erro:
+        raise cmd.ComandoRecusado(str(erro)) from erro
+    escada = el.Escada(nome=_titulo("Escada", [x.nome for x in pav.escadas], nome), **campos)
+    return cmd.criar(edificio, escada, pav.id)
+
+
 @registrar("criar_eixo", MODELAGEM, "Novo eixo de locação entre dois pontos (todas as plantas); nome automático "
            "(1, 2…, A, B…) se vazio.", {"inicio": "m", "fim": "m"})
 def criar_eixo(edificio, inicio: list[float], fim: list[float], nome: str = ""):

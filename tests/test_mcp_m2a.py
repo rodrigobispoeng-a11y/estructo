@@ -306,6 +306,8 @@ def _parametros(nome, e, tipo, vol):
             "aplicar_carga": {"id": tipo.lajes[0].id, "valor": 0.2},
             "criar_cobertura": {"pavimento_id": tipo.id, "canto1": [0.5, 0.5], "canto2": [2.5, 3.5], "composicao": "CER"},
             "criar_reservatorio": {"pavimento_id": tipo.id, "centro": [2.5, 3.0]},
+            "criar_muro": {"pavimento_id": tipo.id, "pontos": [[20.0, 0.0], [26.0, 0.0]]},
+            "criar_escada": {"pavimento_id": tipo.id, "pe": [10.0, 0.0], "topo": [10.0, 4.0]},
             "criar_carga_pontual": {"pavimento_id": tipo.id, "ponto": [2.5, 3.0], "permanente": [0, 0, 1.0, 0, 0]},
             "espelhar": {"ids": [vol.id], "a": [0.0, 10.0], "b": [1.0, 10.0]},
             "matriz": {"ids": [vol.id], "dx": 3.0, "nx": 2},
@@ -349,7 +351,8 @@ def test_todas_as_ferramentas_de_modelagem_tem_caso():
                               "desagrupar_volumetria", "inserir_parametrico", "pedido_composto",
                               "detalhar_elementos", "criar_abertura", "alterar_laje", "refazer_detalhe",
                               "criar_furo_viga", "aplicar_carga", "criar_carga_pontual",
-                              "criar_cobertura", "criar_reservatorio", "criar_sapata", "criar_bloco"}
+                              "criar_cobertura", "criar_reservatorio", "criar_sapata", "criar_bloco",
+                              "criar_muro", "criar_escada"}
 
 
 @pytest.fixture

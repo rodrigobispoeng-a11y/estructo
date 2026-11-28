@@ -4,14 +4,19 @@ Mostra o relatório de `estructo.analitico.estabilidade.do_edificio`, nas coluna
 - casos simples de vento: CTot, CHor, M1, M2, γz do caso (15.5.3 com γf/γf3, 15.3.1) e α (15.5.2) com o α1;
 - combinações de ELU com vento (uma linha por caso de vento, ψ e verticais, com a combinação governante): FAVt
   (indicador, D-370), o γz da combinação de cálculo e o fator que o processamento aplica nos horizontais (15.7.2).
+Gráfico polar do γz dos casos (ou do FAVt das combinações) por ângulo de vento, como o do TQS (pedido do Eng. Rodrigo,
+28/11/2026, com a imagem do TQS): centro em 1,0, faixa verde até o limite de nós fixos, amarela até 1,3 (15.7.2) e
+rosa além; o pior valor de cada ângulo (`estabilidade.pontos_polares`).
 Clicar numa linha abre a árvore de explicação dela (PLANEJAMENTO 6.5 e 8): combinação → ações → critérios → fórmula com
 o item da norma → valores intermediários → resultado. Forças e momentos em tf e tf·m na tela (kN interno), com a troca
 para kN. O cálculo roda fora da linha da interface (`em_segundo_plano`, regra de 22/11/2026, #567). Não é modal.
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QBrush, QColor
+import math
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -55,6 +60,99 @@ def situacao_da_combinacao(ln: es.LinhaCombinacao) -> str:
     return "nós fixos: horizontais × 1" if ln.fator == 1.0 else f"horizontais × {_num(ln.fator, 3)}"
 
 
+class GraficoPolar(QWidget):
+    """γz (ou FAVt) por ângulo de vento em coordenadas polares: 0° à direita (+X), 90° em cima (+Y)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("graficoPolarEstabilidade")
+        self.setMinimumSize(260, 260)
+        self.pontos: list[tuple[float, float | None, str]] = []
+        self.limite = 1.1
+        self.titulo = "γz"
+
+    def definir(self, pontos, limite: float, titulo: str) -> None:
+        self.pontos, self.limite, self.titulo = list(pontos), float(limite), titulo
+        self.update()
+
+    def maximo(self) -> float:
+        vals = [v for _a, v, _n in self.pontos if v is not None]
+        topo = max([1.3] + vals)
+        return math.ceil((topo + 0.05) * 20.0) / 20.0          # múltiplo de 0,05 acima do maior valor e de 1,3
+
+    def raio(self, valor: float, r_max: float) -> float:
+        return max(0.0, (valor - 1.0) / (self.maximo() - 1.0)) * r_max
+
+    def paintEvent(self, _evento) -> None:  # noqa: N802 (Qt)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), QColor(CORES.fundo_vista))
+        c = QPointF(self.width() / 2.0, self.height() / 2.0 + 6)
+        r_max = min(self.width(), self.height()) / 2.0 - 30
+        if r_max <= 10:
+            return
+        p.setPen(Qt.PenStyle.NoPen)
+        for valor, cor, alfa in ((self.maximo(), CORES.vermelho, 28), (1.3, CORES.ambar, 22),
+                                 (self.limite, CORES.verde_ok, 55)):
+            q = QColor(cor)
+            q.setAlpha(alfa)
+            p.setBrush(q)
+            r = self.raio(valor, r_max)
+            p.drawEllipse(c, r, r)
+        grade = QColor(CORES.borda_forte)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        fonte = QFont(self.font())
+        fonte.setPointSizeF(max(6.5, fonte.pointSizeF() - 2))
+        p.setFont(fonte)
+        v = 1.05
+        while v <= self.maximo() + 1e-9:
+            r = self.raio(v, r_max)
+            forte = abs(v - 1.3) < 1e-9 or abs(v - self.limite) < 1e-9
+            p.setPen(QPen(QColor(CORES.ambar if abs(v - 1.3) < 1e-9 else CORES.verde_ok if forte else grade),
+                          1.4 if forte else 0.6))
+            p.drawEllipse(c, r, r)
+            if v < self.maximo() - 1e-9:                 # o último fica sob o rótulo do 90°
+                p.setPen(QColor(CORES.texto_secundario))
+                p.drawText(QPointF(c.x() + 3, c.y() - r - 2), f"{v:.2f}".replace(".", ","))
+            v = round(v + 0.05, 6)
+        p.setPen(QPen(grade, 0.6))
+        for a in range(0, 360, 30):
+            t = math.radians(a)
+            p.drawLine(c, QPointF(c.x() + r_max * math.cos(t), c.y() - r_max * math.sin(t)))
+        p.setPen(QColor(CORES.texto_secundario))
+        for a, rot in ((0, "0/360"), (90, "90"), (180, "180"), (270, "270")):
+            t = math.radians(a)
+            x, y = c.x() + (r_max + 16) * math.cos(t), c.y() - (r_max + 14) * math.sin(t)
+            p.drawText(QRectF(x - 24, y - 8, 48, 16), Qt.AlignmentFlag.AlignCenter, rot)
+        p.setPen(QColor(CORES.petroleo))
+        p.drawText(QRectF(0, 2, self.width(), 16), Qt.AlignmentFlag.AlignCenter, self.titulo)
+        pts = []
+        for a, valor, _n in self.pontos:
+            r = self.raio(valor if valor is not None else self.maximo(), r_max)
+            t = math.radians(a)
+            pts.append((QPointF(c.x() + r * math.cos(t), c.y() - r * math.sin(t)), valor, t))
+        if len(pts) > 1:
+            p.setPen(QPen(QColor(CORES.texto_secundario), 1.0, Qt.PenStyle.DotLine))
+            for (q1, *_r1), (q2, *_r2) in zip(pts, pts[1:] + pts[:1]):
+                p.drawLine(q1, q2)
+        fonte.setBold(True)
+        fonte.setPointSizeF(fonte.pointSizeF() + 1)
+        p.setFont(fonte)
+        for q, valor, t in pts:
+            cor = QColor(CORES.vermelho if valor is None or valor > 1.3 else
+                         CORES.ambar if valor > self.limite else CORES.verde_ok)
+            p.setPen(QPen(cor, 1.5))
+            p.setBrush(QColor(CORES.fundo_vista))
+            p.drawEllipse(q, 3.5, 3.5)
+            # o rótulo vai para fora, na direção do vento, a 26 px do centro no mínimo (valores perto de 1 não se
+            # sobrepõem no meio do gráfico)
+            d = max(26.0, math.hypot(q.x() - c.x(), q.y() - c.y()) + 14.0) + 18.0 * abs(math.cos(t))
+            x, y = c.x() + d * math.cos(t), c.y() - d * math.sin(t)
+            texto = "n.a." if valor is None else f"{valor:.3f}".replace(".", ",")
+            p.drawText(QRectF(x - 30, y - 9, 60, 18), Qt.AlignmentFlag.AlignCenter, texto)
+        p.end()
+
+
 class JanelaEstabilidadeGlobal(QDialog):
     def __init__(self, relatorio: es.RelatorioEstabilidade, edificio_nome: str = "", pai: QWidget | None = None) -> None:
         super().__init__(pai)
@@ -95,6 +193,22 @@ class JanelaEstabilidadeGlobal(QDialog):
         col_t.addWidget(self.combinacoes, 3)
         divisor.addWidget(tabelas)
 
+        direita = QSplitter(Qt.Orientation.Vertical)
+        polar = QWidget()
+        col_p = QVBoxLayout(polar)
+        col_p.setContentsMargins(0, 0, 0, 0)
+        cab = QHBoxLayout()
+        cab.addWidget(self._titulo("Gráfico polar por ângulo de vento"))
+        cab.addStretch(1)
+        self.grandeza_polar = QComboBox()
+        self.grandeza_polar.setObjectName("grandezaPolar")
+        self.grandeza_polar.addItems(("γz dos casos de vento", "FAVt das combinações", "γz de cálculo das combinações"))
+        self.grandeza_polar.currentIndexChanged.connect(self._atualizar_polar)
+        cab.addWidget(self.grandeza_polar)
+        col_p.addLayout(cab)
+        self.polar = GraficoPolar()
+        col_p.addWidget(self.polar, 1)
+        direita.addWidget(polar)
         expl = QWidget()
         col_e = QVBoxLayout(expl)
         col_e.setContentsMargins(0, 0, 0, 0)
@@ -104,7 +218,9 @@ class JanelaEstabilidadeGlobal(QDialog):
         self.explicacao.setHeaderHidden(True)
         self.explicacao.setWordWrap(True)
         col_e.addWidget(self.explicacao, 1)
-        divisor.addWidget(expl)
+        direita.addWidget(expl)
+        direita.setSizes([380, 420])
+        divisor.addWidget(direita)
         divisor.setStretchFactor(0, 3)
         divisor.setStretchFactor(1, 2)
         divisor.setSizes([860, 500])
@@ -126,6 +242,7 @@ class JanelaEstabilidadeGlobal(QDialog):
         self.casos.currentItemChanged.connect(lambda item, _a: self._explicar(item))
         self.combinacoes.currentItemChanged.connect(lambda item, _a: self._explicar(item))
         self._preencher()
+        self._atualizar_polar()
         primeira = self.combinacoes.topLevelItem(0) or self.casos.topLevelItem(0)
         if primeira is not None:
             primeira.treeWidget().setCurrentItem(primeira)
@@ -206,6 +323,20 @@ class JanelaEstabilidadeGlobal(QDialog):
             self._explicar(atual)
         textos = [a for a in r.avisos if not a.startswith("DESAPRUMO")]
         self.avisos.setText(("Avisos: " + " • ".join(textos)) if textos else "")
+
+    def _atualizar_polar(self, *_a) -> None:
+        r = self.relatorio
+        i = self.grandeza_polar.currentIndex()
+        if i == 0:
+            itens = [(ln.angulo, ln.gama_z, ln.caso) for ln in r.casos if ln.chor > 0.0]
+            titulo = "γz do caso"
+        elif i == 1:
+            itens = [(ln.angulo, ln.favt, ln.combinacao) for ln in r.combinacoes]
+            titulo = "FAVt"
+        else:
+            itens = [(ln.angulo, ln.gama_z, ln.combinacao) for ln in r.combinacoes]
+            titulo = "γz de cálculo"
+        self.polar.definir(es.pontos_polares(itens), r.limite_nos_fixos, titulo)
 
     @staticmethod
     def _alinhar(item: QTreeWidgetItem, ultima: int) -> None:

@@ -149,3 +149,10 @@ def test_relatorio_do_edificio():
         assert "Desaprumo" not in ln.regra
     assert rel.maior_gama_z[1] >= max(ln.gama_z for ln in rel.combinacoes)
     assert any(a.startswith("DESAPRUMO") for a in rel.avisos)
+
+
+def test_pontos_polares_pior_por_angulo():
+    itens = [(90.0, 1.10, "Vento 90° +e"), (90.0, 1.12, "Vento 90° -e"), (0.0, 1.05, "Vento 0° +e"),
+             (360.0, 1.04, "Vento 0° -e"), (180.0, None, "Vento 180° +e"), (180.0, 1.2, "Vento 180° -e")]
+    assert es.pontos_polares(itens) == [(0.0, 1.05, "Vento 0° +e"), (90.0, 1.12, "Vento 90° -e"),
+                                        (180.0, None, "Vento 180° +e")]

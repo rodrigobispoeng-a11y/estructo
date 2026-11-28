@@ -399,6 +399,19 @@ def do_edificio(projeto, edificio) -> RelatorioEstabilidade:
                                  None if maior is None else (maior.combinacao, maior.valor), tuple(avisos))
 
 
+def pontos_polares(itens) -> list[tuple[float, float | None, str]]:
+    """Gráfico polar do γz ou do FAVt por ângulo de vento (como o do TQS): de (ângulo em graus, valor, nome), o pior
+    valor de cada ângulo (não aplicável, None, é o pior), em ordem de ângulo. Os casos +e e −e do mesmo ângulo viram
+    um ponto."""
+    por_angulo: dict[float, tuple[float | None, str]] = {}
+    for ang, valor, nome in itens:
+        a = round(float(ang) % 360.0, 6)
+        atual = por_angulo.get(a)
+        if atual is None or _pior(valor) > _pior(atual[0]):
+            por_angulo[a] = (valor, nome)
+    return [(a, v, n) for a, (v, n) in sorted(por_angulo.items())]
+
+
 # --- árvore de explicação (PLANEJAMENTO 6.5 e 8: combinação → ações → critérios → fórmula → valores → resultado) ---
 @dataclass(frozen=True)
 class NoExplicacao:
@@ -488,4 +501,4 @@ def explicar_combinacao(ln: LinhaCombinacao, forca: tuple[float, str] = (1.0, "k
 __all__ = ["Alfa", "CONTRAVENTAMENTOS", "FRACOES_PADRAO", "GAMA_F_SOBRE_GAMA_F3", "LinhaCombinacao", "LinhaEstabilidade",
            "NoExplicacao", "RelatorioEstabilidade", "alfa", "alfa1", "alfa_do_caso", "base_e_topo", "carga_vertical", "casos_verticais",
            "deslocamento_unitario", "do_edificio", "explicar_alfa", "explicar_caso", "explicar_combinacao", "fracoes_do_projeto", "gama_z_do_caso",
-           "niveis_acima", "relatorio", "relatorio_combinacoes", "tipo_do_caso"]
+           "niveis_acima", "pontos_polares", "relatorio", "relatorio_combinacoes", "tipo_do_caso"]

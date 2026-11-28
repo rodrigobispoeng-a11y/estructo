@@ -58,3 +58,17 @@ def test_botao_da_aba_analise(qtbot, tmp_path, monkeypatch, relatorio):
     janela = j.abrir_estabilidade_global(calcular=lambda: relatorio)
     qtbot.addWidget(janela)
     assert janela.isVisible() and janela.casos.topLevelItemCount() == 1
+
+
+def test_grafico_polar(qtbot, relatorio):
+    j = JanelaEstabilidadeGlobal(relatorio, "C")
+    qtbot.addWidget(j)
+    j.show()
+    caso = relatorio.casos[0]
+    assert j.polar.pontos == [(0.0, caso.gama_z, "Vento 0°")]
+    assert j.polar.maximo() == pytest.approx(1.35)                 # 1,3 + 0,05, múltiplo de 0,05
+    j.grandeza_polar.setCurrentIndex(1)
+    assert j.polar.titulo == "FAVt" and j.polar.pontos[0][1] == pytest.approx(max(ln.favt for ln in relatorio.combinacoes))
+    j.grandeza_polar.setCurrentIndex(2)
+    assert j.polar.pontos[0][1] == pytest.approx(max(ln.gama_z for ln in relatorio.combinacoes))
+    assert not j.polar.grab().isNull()

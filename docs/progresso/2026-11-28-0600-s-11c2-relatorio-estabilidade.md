@@ -15,6 +15,9 @@
   (1), categoria Análise (D-370).
 - Tela: janela «Estabilidade global» no botão da aba Análise › Estabilidade (estava em construção), não modal, cálculo
   fora da linha da interface; casos de vento e combinações em tf (troca para kN), situação colorida, explicação ao lado.
+- Gráfico polar (pedido do Eng. Rodrigo, 28/11 01h25 Cuiabá, com a imagem do TQS): γz dos casos, FAVt ou γz de
+  cálculo por ângulo de vento, centro em 1,0, faixas verde (limite de nós fixos), amarela (1,3) e rosa; o pior valor
+  de cada ângulo (`estabilidade.pontos_polares`).
 - Testes: `test_estabilidade_favt.py` (oráculo à mão: balanço com momento no topo e vento), `test_janela_estabilidade.py`.
 - Capturas: `docs/capturas/S11c2-combinacao.png` e `S11c2-caso.png` (Residencial Alfa de 21/11 com vento de teste,
   V0 = 36 m/s, categoria IV, classe B, não gravado no exemplo).

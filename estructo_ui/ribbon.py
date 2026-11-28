@@ -575,7 +575,7 @@ ETAPAS: tuple[Etapa, ...] = (
                                                                   "compatibilizacao",
                                                                   palavras=("EST × HID", "EST × ARQ", "interferências")),
                                                                # 28/11/2026: estrutura × IFC das disciplinas
-                                                               _g("bim.interferencias", "Interferências", "interferencia",
+                                                               _p("bim.interferencias", "Interferências", "interferencia",
                                                                   palavras=("clash", "conflitos", "tubos", "furos")),
                                                                _g("bim.bcf", "BCF", "bcf",
                                                                   palavras=("conflitos", "coordenação")),

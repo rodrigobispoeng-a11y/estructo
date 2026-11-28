@@ -191,7 +191,8 @@ class Contexto:
         self.registro = registro if registro is not None else getattr(edificio, "processamento", None)
         self.grupos = rgp.grupos(edificio, resultado, central) if resultado is not None else []
         self._lances: dict[str, list] = {}
-        self.comparacao: list = []          # IndicesEdificio escolhidos na «Comparar edifícios» (o 1º é a referência)
+        self.comparacao: list = []
+        self.caminho_base = ""               # base de índices do escritório (faixa típica); vazio = sem base          # IndicesEdificio escolhidos na «Comparar edifícios» (o 1º é a referência)
         self._vigas: dict[str, object] = {}
 
     def grupo(self, chave: str):
@@ -280,7 +281,10 @@ def pagina(endereco: str, ctx: Contexto) -> str:
         if getattr(ctx, "projeto", None) is not None:
             from estructo.consumo import precos_do_projeto
             precos = precos_do_projeto(ctx.projeto, ctx.edificio)
-        return pagina_comparacao(list(getattr(ctx, "comparacao", []) or []), precos)
+        from estructo import base_indices as bi
+        caminho = getattr(ctx, "caminho_base", "") or ""
+        return pagina_comparacao(list(getattr(ctx, "comparacao", []) or []), precos,
+                                 bi.ler(caminho) if caminho else [], caminho)
     if ctx.resultado is None:
         return _pagina("<h1>Relatórios</h1><p class='sub'>Ainda não há resultado nesta sessão. Rode o Processamento "
                        "global (ou o Dimensionar de um grupo) e os relatórios aparecem aqui.</p>")
@@ -875,13 +879,17 @@ def pagina_resumo(ctx: Contexto) -> str:
                        selo(g.situacao), _conferencia(ctx, g)])
     corpo.append(_tabela(["Grupo", "Elementos", "Pior situação", "Conferência"], linhas,
                          ["left", "center", "center", "left"]))
-    corpo.append(barra_de_acoes(("comparar", "", "Comparar o consumo com outros edifícios")))
+    corpo.append(barra_de_acoes(("comparar", "", "Comparar o consumo com outros edifícios"), ("pdf", "", "Exportar PDF")))
     try:
         precos = None
         if ctx.projeto is not None:
             from estructo.consumo import precos_do_projeto
             precos = precos_do_projeto(ctx.projeto, e)
         corpo.append(_consumo_html(e, precos))
+        if getattr(ctx, "caminho_base", ""):
+            from estructo import base_indices as bi
+            from estructo.comparacao_edificios import indices_do_edificio
+            corpo.append(bi.faixa_html(indices_do_edificio(e), bi.ler(ctx.caminho_base), ctx.caminho_base))
     except Exception as erro:                          # noqa: BLE001 (a página não cai pelo consumo)
         corpo.append(f"<p style='color:{COR['aviso']}'>Consumo de materiais indisponível: {escape(str(erro))}</p>")
     corpo.append(_notas("Estabilidade global (γz, FAVt) e deslocamentos do edifício entram na fatia R.5b, com os "

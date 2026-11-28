@@ -28,6 +28,7 @@ class ConsumoPavimento:
     concreto: dict = field(default_factory=dict)   # grupo → m³ (todas as repetições)
     forma: dict = field(default_factory=dict)      # grupo → m²
     aco: dict = field(default_factory=dict)        # grupo → kg
+    tipo: str = ""                                 # tipo do pavimento (Tipo, Térreo, Cobertura…)
 
     @property
     def concreto_total(self) -> float:
@@ -135,7 +136,7 @@ def consumo_do_edificio(edificio) -> Consumo:
         q = quant[pav.id]
         n = q.repeticoes
         por_id[pav.id] = ConsumoPavimento(pav.nome, n, q.area * n, {g: c * n for g, _f, c in q.linhas},
-                                          {g: f * n for g, f, _c in q.linhas})
+                                          {g: f * n for g, f, _c in q.linhas}, tipo=getattr(pav, "tipo", ""))
     aco_grupo: dict = {}
     bitolas: dict = {}
     prumadas = 0.0

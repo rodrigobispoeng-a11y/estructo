@@ -78,6 +78,7 @@ class ProcessamentoMixin:
         try:
             contexto = rr.Contexto(e, r, getattr(self, "central", None), e.processamento,
                                    getattr(self, "projeto", None))
+            contexto.caminho_base = self.caminho_base_indices()
             rgp.registrar_grupos(e.processamento, contexto.grupos)        # R.1: assinatura de cada grupo
         except Exception as erro:                 # noqa: BLE001 (o relatório não derruba o processamento)
             self.lista_processamento.addItem(f"Relatórios: não montados ({erro})")
@@ -115,6 +116,16 @@ class ProcessamentoMixin:
                                    getattr(self, "projeto", None))
             return self._abrir_relatorios(rg.ocorrencias(e, r), titulo, duracao, contexto, inicio)
         return self._abrir_relatorios([], "Relatórios", None, None, inicio)
+
+    def caminho_base_indices(self) -> str:
+        """Base de índices do escritório (faixa típica): na pasta de bibliotecas, se houver, ou na do usuário."""
+        from pathlib import Path
+
+        from estructo.base_indices import NOME_ARQUIVO
+        from estructo.mcp.http_local import pasta_do_usuario
+        prefs = getattr(self, "preferencias", None)
+        pasta = getattr(prefs, "pasta_bibliotecas", "") or str(pasta_do_usuario())
+        return str(Path(pasta) / NOME_ARQUIVO)
 
     def acao_do_relatorio(self, acao: str, alvo: str):
         """Atalhos das páginas dos relatórios (pedido do Eng. Rodrigo, 28/11/2026: «ao clicar em um pilar ver ele em 3D

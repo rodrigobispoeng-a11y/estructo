@@ -243,6 +243,153 @@ def desenhar_radar(spec: str) -> QImage:
     return img
 
 
+def desenhar_regua(spec: str) -> QImage:
+    """Régua da faixa típica do escritório: `<largura>/<mín>/<média>/<máx>/<valor>/<fim>`; faixa cinza do mínimo ao
+    máximo, traço escuro na média, losango do edifício (âmbar acima, verde abaixo, azul dentro)."""
+    try:
+        larg, mn, md, mx, v, fim = spec.split("/")
+        largura, mn, md, mx, v, fim = int(larg), float(mn), float(md), float(mx), float(v), float(fim)
+    except ValueError:
+        largura, mn, md, mx, v, fim = 260, 0.0, 0.0, 0.0, 0.0, 1.0
+    img = QImage(largura, 16, QImage.Format.Format_ARGB32)
+    img.fill(QColor("white"))
+    p = QPainter(img)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    x = lambda t: 6 + (largura - 12) * max(0.0, min(1.0, t / fim if fim > 0 else 0.0))   # noqa: E731
+    p.fillRect(QRectF(6, 7, largura - 12, 2), QColor("#E6E9EE"))
+    p.fillRect(QRectF(x(mn), 4, max(2.0, x(mx) - x(mn)), 8), QColor("#C9D0D9"))
+    p.fillRect(QRectF(x(md) - 1, 2, 2, 12), QColor(rr.COR["cabecalho"]))
+    cor = rr.COR["aviso"] if v > mx else rr.COR["ok"] if v < mn else rr.COR["destaque"]
+    p.setPen(QPen(QColor("white"), 1))
+    p.setBrush(QBrush(QColor(cor)))
+    xv = x(v)
+    p.drawPolygon(QPolygonF([QPointF(xv, 1), QPointF(xv + 6, 8), QPointF(xv, 15), QPointF(xv - 6, 8)]))
+    p.end()
+    return img
+
+
+def _eixos(p: QPainter, area: QRectF, xmin, xmax, ymin, ymax, rotulo_x: str, rotulo_y: str, fmt_x, fmt_y,
+           ticks_x=None) -> None:
+    """Moldura, grade de 4 divisões e rótulos dos eixos dos gráficos de dispersão e de linhas."""
+    p.setPen(QPen(QColor("#E6E9EE"), 1))
+    fonte = p.font()
+    fonte.setPointSizeF(7.5)
+    p.setFont(fonte)
+    for k in range(5):
+        y = area.bottom() - area.height() * k / 4
+        p.setPen(QPen(QColor("#E6E9EE"), 1))
+        p.drawLine(QPointF(area.left(), y), QPointF(area.right(), y))
+        p.setPen(QColor("#5B6574"))
+        p.drawText(QRectF(0, y - 8, area.left() - 6, 16), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                   fmt_y(ymin + (ymax - ymin) * k / 4))
+    marcas = ticks_x if ticks_x is not None else [(xmin + (xmax - xmin) * k / 4, fmt_x(xmin + (xmax - xmin) * k / 4))
+                                                  for k in range(5)]
+    for xv, texto in marcas:
+        x = area.left() + area.width() * ((xv - xmin) / (xmax - xmin) if xmax > xmin else 0.5)
+        p.setPen(QPen(QColor("#E6E9EE"), 1))
+        p.drawLine(QPointF(x, area.top()), QPointF(x, area.bottom()))
+        p.setPen(QColor("#5B6574"))
+        p.drawText(QRectF(x - 40, area.bottom() + 2, 80, 14), Qt.AlignmentFlag.AlignHCenter, texto)
+    p.setPen(QPen(QColor(rr.COR["cabecalho"]), 1))
+    p.drawLine(QPointF(area.left(), area.bottom()), QPointF(area.right(), area.bottom()))
+    p.drawLine(QPointF(area.left(), area.top()), QPointF(area.left(), area.bottom()))
+    p.drawText(QRectF(area.left(), area.bottom() + 16, area.width(), 14), Qt.AlignmentFlag.AlignHCenter, rotulo_x)
+    p.drawText(QRectF(area.left() + 4, area.top() - 16, 200, 14), Qt.AlignmentFlag.AlignLeft, rotulo_y)
+
+
+def _dados_b64(spec: str):
+    import base64
+    import json
+    tam, _, b64 = spec.partition("/")
+    w, _, h = tam.partition("x")
+    try:
+        return int(w), int(h), json.loads(base64.urlsafe_b64decode(b64.encode()).decode())
+    except Exception:                                   # noqa: BLE001
+        return 520, 300, None
+
+
+def _fmt(v: float) -> str:
+    return f"{v:.1f}".replace(".", ",") if abs(v) < 100 else f"{v:.0f}"
+
+
+def desenhar_dispersao(spec: str) -> QImage:
+    """Dispersão da comparação: `<L>x<A>/<json em base64>` com os pontos (x, y, cor, número) e os do fundo (base do
+    escritório, cinza). Escalas com 10 % de folga em volta dos pontos."""
+    w, h, dados = _dados_b64(spec)
+    img = QImage(w, h, QImage.Format.Format_ARGB32)
+    img.fill(QColor("white"))
+    if not dados or not dados.get("pontos"):
+        return img
+    todos = dados["pontos"] + dados.get("fundo", [])
+    xs, ys = [q["x"] for q in todos], [q["y"] for q in todos]
+    folga = lambda a, b: ((b - a) * 0.15 or abs(a) * 0.1 or 1.0)   # noqa: E731
+    xmin, xmax = min(xs) - folga(min(xs), max(xs)), max(xs) + folga(min(xs), max(xs))
+    ymin, ymax = max(0.0, min(ys) - folga(min(ys), max(ys))), max(ys) + folga(min(ys), max(ys))
+    area = QRectF(48, 22, w - 64, h - 58)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    _eixos(p, area, xmin, xmax, ymin, ymax, dados.get("x", ""), dados.get("y", ""), _fmt, _fmt)
+
+    def tela(q):
+        return QPointF(area.left() + area.width() * (q["x"] - xmin) / (xmax - xmin),
+                       area.bottom() - area.height() * (q["y"] - ymin) / (ymax - ymin))
+
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QBrush(QColor("#C9D0D9")))
+    for q in dados.get("fundo", []):
+        p.drawEllipse(tela(q), 4, 4)
+    fonte = p.font()
+    fonte.setPointSizeF(8)
+    fonte.setBold(True)
+    p.setFont(fonte)
+    for q in dados["pontos"]:
+        c = tela(q)
+        p.setPen(QPen(QColor("white"), 1.5))
+        p.setBrush(QBrush(QColor(q.get("cor", "#3B6EA8"))))
+        p.drawEllipse(c, 7, 7)
+        p.setPen(QColor(q.get("cor", "#3B6EA8")))
+        p.drawText(QRectF(c.x() + 8, c.y() - 16, 30, 14), Qt.AlignmentFlag.AlignLeft, q.get("rot", ""))
+    p.end()
+    return img
+
+
+def desenhar_linhas(spec: str) -> QImage:
+    """Linhas da evolução: `<L>x<A>/<json em base64>` com os rótulos do eixo x e as séries (cor, valores em % do
+    primeiro); linha de 100 % tracejada."""
+    w, h, dados = _dados_b64(spec)
+    img = QImage(w, h, QImage.Format.Format_ARGB32)
+    img.fill(QColor("white"))
+    if not dados or not dados.get("series"):
+        return img
+    n = len(dados["x"])
+    vals = [v for s in dados["series"] for v in s["v"] if v is not None] + [100.0]
+    ymin, ymax = min(vals), max(vals)
+    margem = (ymax - ymin) * 0.15 or 10.0
+    ymin, ymax = ymin - margem, ymax + margem
+    area = QRectF(48, 22, w - 72, h - 58)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    _eixos(p, area, 0, max(n - 1, 1), ymin, ymax, "Edifício (ordem escolhida)", "% do primeiro", _fmt,
+           lambda v: f"{v:.0f} %", ticks_x=[(k, r) for k, r in enumerate(dados["x"])])
+    y100 = area.bottom() - area.height() * (100 - ymin) / (ymax - ymin)
+    caneta = QPen(QColor(rr.COR["cabecalho"]), 1, Qt.PenStyle.DashLine)
+    p.setPen(caneta)
+    p.drawLine(QPointF(area.left(), y100), QPointF(area.right(), y100))
+    for s in dados["series"]:
+        cor = QColor(s.get("cor", "#3B6EA8"))
+        pts = [QPointF(area.left() + area.width() * k / max(n - 1, 1),
+                       area.bottom() - area.height() * (v - ymin) / (ymax - ymin))
+               for k, v in enumerate(s["v"]) if v is not None]
+        p.setPen(QPen(cor, 2.2))
+        for a, b in zip(pts, pts[1:]):
+            p.drawLine(a, b)
+        p.setBrush(QBrush(cor))
+        for q in pts:
+            p.drawEllipse(q, 3.5, 3.5)
+    p.end()
+    return img
+
+
 class NavegadorRelatorios(QTextBrowser):
     """As páginas dos relatórios com o croqui dos lances como recurso `croqui:<pilar>/<lance>`."""
 
@@ -264,6 +411,10 @@ class NavegadorRelatorios(QTextBrowser):
                 return desenhar_croqui(la.contornos, la.barras, la.phi_t, int(lado) if lado.isdigit() else LADO_CROQUI)
         if tipo == QTextDocument.ResourceType.ImageResource and texto.startswith("pilha:"):
             return desenhar_pilha(texto[len("pilha:"):])
+        for prefixo, funcao in (("regua:", desenhar_regua), ("dispersao:", desenhar_dispersao),
+                                ("linhas:", desenhar_linhas)):
+            if tipo == QTextDocument.ResourceType.ImageResource and texto.startswith(prefixo):
+                return funcao(texto[len(prefixo):])
         if tipo == QTextDocument.ResourceType.ImageResource and texto.startswith("rosca:"):
             return desenhar_rosca(texto[len("rosca:"):])
         if tipo == QTextDocument.ResourceType.ImageResource and texto.startswith("radar:"):
@@ -373,6 +524,10 @@ class JanelaRelatorioGlobal(QDialog):
                 self.ir(self.endereco, guardar=False)
             elif acao == "comparar":
                 self.escolher_comparacao()
+            elif acao == "guardar_base":
+                self.guardar_na_base()
+            elif acao == "pdf":
+                self.pedir_pdf()
             elif self.ao_acao is not None:
                 self.ao_acao(acao, alvo)
 
@@ -409,6 +564,65 @@ class JanelaRelatorioGlobal(QDialog):
             return
         self.contexto.comparacao = lista
         self.ir("comparar", guardar=self.endereco != "comparar")
+
+    def guardar_na_base(self) -> int:
+        """Guarda os edifícios da comparação na base do escritório (faixa típica) e redesenha; devolve quantos."""
+        from datetime import date
+
+        from estructo import base_indices as bi
+        ctx = self.contexto
+        caminho = getattr(ctx, "caminho_base", "") if ctx is not None else ""
+        lista = list(getattr(ctx, "comparacao", []) or []) if ctx is not None else []
+        if not caminho or not lista:
+            return 0
+        bi.guardar(caminho, [bi.registro(i, date.today().strftime("%d/%m/%Y")) for i in lista])
+        self.ir(self.endereco, guardar=False)
+        return len(lista)
+
+    LARGURA_PDF = 1150        # px da página na tela que cabem na largura útil do A4
+
+    def exportar_pdf(self, caminho: str) -> int:
+        """A página aberta (resumo, comparação…) em PDF A4, como na tela: o documento é diagramado na largura da janela
+        e reduzido para caber na página (imprimir direto no A4 espremia as tabelas e os gráficos de largura fixa).
+        Devolve o número de páginas."""
+        from PySide6.QtCore import QMarginsF
+        from PySide6.QtGui import QPageLayout, QPageSize, QPdfWriter
+        escritor = QPdfWriter(caminho)
+        escritor.setResolution(300)
+        escritor.setPageLayout(QPageLayout(QPageSize(QPageSize.PageSizeId.A4), QPageLayout.Orientation.Portrait,
+                                           QMarginsF(12, 12, 12, 12), QPageLayout.Unit.Millimeter))
+        escritor.setTitle("Estructo — relatório")
+        util = escritor.pageLayout().paintRectPixels(escritor.resolution())
+        doc = self.navegador.document()
+        largura_antes = doc.textWidth()
+        doc.setTextWidth(self.LARGURA_PDF)
+        escala = util.width() / self.LARGURA_PDF
+        altura_pagina = util.height() / escala
+        total = doc.size().height()
+        p = QPainter(escritor)
+        paginas, y = 0, 0.0
+        try:
+            while y < total:
+                if paginas:
+                    escritor.newPage()
+                p.save()
+                p.scale(escala, escala)
+                p.translate(0, -y)
+                doc.drawContents(p, QRectF(0, y, self.LARGURA_PDF, altura_pagina))
+                p.restore()
+                paginas += 1
+                y += altura_pagina
+        finally:
+            p.end()
+            doc.setTextWidth(largura_antes)
+        return paginas
+
+    def pedir_pdf(self) -> None:
+        from PySide6.QtWidgets import QFileDialog
+        nome = {"comparar": "comparacao-edificios", "resumo": "resumo-estrutural"}.get(self.endereco, "relatorio")
+        caminho, _f = QFileDialog.getSaveFileName(self, "Exportar PDF", nome + ".pdf", "PDF (*.pdf)")
+        if caminho:
+            self.exportar_pdf(caminho)
 
     def texto_da_pagina(self) -> str:
         return self.navegador.toPlainText()

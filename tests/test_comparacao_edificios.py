@@ -150,3 +150,64 @@ def test_rosca_desenhada(qtbot):
     assert img.pixelColor(80, 30).name() == "#c08a2e"       # metade direita: primeira parte (a partir do topo)
     assert img.pixelColor(20, 70).name() == "#3b6ea8"
     assert img.pixelColor(50, 50).name() == "#ffffff"       # furo
+
+
+def test_base_do_escritorio_e_faixa(tmp_path, monkeypatch):
+    """Faixa à mão: espessuras 14,5345 (A) e 20,0 e 10,0 de outros dois da tipologia → sem A: mín 10, média 15,
+    máx 20; A (14,53) fica dentro. Guardar de novo o mesmo edifício substitui o registro."""
+    from estructo import base_indices as bi
+    a, _b = _dois(monkeypatch)
+    a.uso = "Residencial"
+    caminho = tmp_path / "base" / bi.NOME_ARQUIVO
+    outros = [{"nome": n, "origem": "x", "tipologia": "Residencial", "data": "", "area": 1.0,
+               "indices": {"espessura": v}} for n, v in (("B", 20.0), ("C", 10.0))]
+    bi.guardar(caminho, outros + [bi.registro(a, "28/11/2026")])
+    regs = bi.guardar(caminho, [bi.registro(a, "29/11/2026")])
+    assert len(regs) == 3 and [r["data"] for r in regs if r["nome"] == "Edifício A"] == ["29/11/2026"]
+    f = bi.faixa(regs, "Residencial", "espessura", excluir=(a.nome, a.origem))
+    assert (f.minimo, f.media, f.maximo, f.n) == (10.0, 15.0, 20.0, 2)
+    assert bi.posicao(a.espessura, f) == "dentro da faixa" and bi.posicao(25.0, f) == "acima da faixa"
+    html = bi.faixa_html(a, regs)
+    assert "Faixa típica do escritório — Residencial" in html and "regua:260/10.0000/15.0000/20.0000/14.5345" in html
+    assert "ainda não tem" in bi.faixa_html(a, [])
+    assert bi.ler(tmp_path / "nao-existe.json") == []
+
+
+def test_por_pavimento_dispersao_e_evolucao(monkeypatch):
+    """Por pavimento: o Tipo de A tem a laje, a viga e o pilar (2,96606 m³ / 20,407 m² = 14,53 cm); B repete o Tipo 2
+    vezes e a espessura do tipo não muda (= 0 %). Evolução: aço por m² de B = 300/40,814 = 7,3504 contra
+    100/20,407 = 4,9003 → 150 % do primeiro."""
+    import base64
+    import json
+    from estructo.consumo import Precos
+    a, b = _dois(monkeypatch)
+    assert ce.indice_do_tipo(a, "Tipo", "espessura") == pytest.approx(14.5345, abs=1e-4)
+    assert ce.indice_do_tipo(b, "Tipo", "espessura") == pytest.approx(14.5345, abs=1e-4)
+    assert ce.indice_do_tipo(a, "Térreo", "espessura") is None
+    ev = ce.evolucao([a, b], Precos(650.0, 120.0, 11.0))
+    dados = json.loads(base64.urlsafe_b64decode(ev.split("linhas:520x260/")[1].split('"')[0]))
+    aco = next(s for s in dados["series"] if s["rot"] == "Aço kg/m²")
+    assert aco["v"] == [pytest.approx(100.0), pytest.approx(150.0)]
+    d = ce.dispersao([a, b], [{"nome": "Z", "origem": "o", "tipologia": "Residencial",
+                               "indices": {"espessura": 18.0, "aco_por_area": 4.0}}])
+    dados = json.loads(base64.urlsafe_b64decode(d.split("dispersao:520x300/")[1].split('"')[0]))
+    assert len(dados["pontos"]) == 2 and dados["fundo"] == [{"x": 18.0, "y": 4.0}]
+    html = ce.pagina_comparacao([a, b], Precos(650.0, 120.0, 11.0), [], "")
+    assert "Espessura média por tipo de pavimento" in html and "Dispersão" in html and "Evolução" in html
+
+
+def test_janela_guarda_na_base_e_exporta_pdf(qtbot, tmp_path, monkeypatch):
+    from estructo import base_indices as bi
+    from estructo_ui.janelas.relatorio_global import JanelaRelatorioGlobal
+    a, b = _dois(monkeypatch)
+    e, _t = _edificio()
+    monkeypatch.setattr(rr.rgp, "grupos", lambda *x, **k: [])
+    ctx = rr.Contexto(e, NS(pilares=None, vigas={}))
+    ctx.caminho_base = str(tmp_path / bi.NOME_ARQUIVO)
+    ctx.comparacao = [a, b]
+    j = JanelaRelatorioGlobal([], contexto=ctx, inicio="comparar")
+    qtbot.addWidget(j)
+    assert j.guardar_na_base() == 2 and len(bi.ler(ctx.caminho_base)) == 2
+    pdf = tmp_path / "c.pdf"
+    j.exportar_pdf(str(pdf))
+    assert pdf.read_bytes()[:5] == b"%PDF-" and pdf.stat().st_size > 5000

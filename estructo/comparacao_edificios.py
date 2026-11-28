@@ -33,6 +33,8 @@ class IndicesEdificio:
     forma_por_grupo: dict = field(default_factory=dict)
     aco_por_grupo: dict = field(default_factory=dict)
     aco_por_bitola: dict = field(default_factory=dict)
+    uso: str = ""                        # tipologia do edifício (Residencial, Comercial…)
+    por_tipo: dict = field(default_factory=dict)   # tipo de pavimento → {area, concreto, forma, aco, n}
 
     @property
     def chave(self) -> str:
@@ -71,8 +73,17 @@ def indices_do_edificio(edificio, origem: str = "este projeto") -> IndicesEdific
     for p in c.pavimentos:
         for g, v in p.forma.items():
             forma[g] = forma.get(g, 0.0) + v
+    por_tipo: dict = {}
+    for p in c.pavimentos:
+        t = por_tipo.setdefault(p.tipo or p.nome, {"area": 0.0, "concreto": 0.0, "forma": 0.0, "aco": 0.0, "n": 0})
+        t["area"] += p.area
+        t["concreto"] += p.concreto_total
+        t["forma"] += p.forma_total
+        t["aco"] += p.aco_total
+        t["n"] += p.repeticoes
     return IndicesEdificio(edificio.nome, origem, len(c.pavimentos), c.area, c.concreto, c.forma, c.aco,
-                           c.concreto_por_grupo(), forma, dict(c.aco_por_grupo), dict(c.aco_por_bitola))
+                           c.concreto_por_grupo(), forma, dict(c.aco_por_grupo), dict(c.aco_por_bitola),
+                           getattr(edificio, "uso", "") or "", por_tipo)
 
 
 def diferenca(valor: float | None, referencia: float | None) -> float | None:
@@ -263,12 +274,124 @@ def _custo_e_bitolas(lista: list[IndicesEdificio], precos) -> list[str]:
     return saida
 
 
-def pagina_comparacao(lista: list[IndicesEdificio], precos=None) -> str:
+# --------------------------------------------------------------------------- por pavimento, dispersão, evolução
+def _b64(dados: dict) -> str:
+    return base64.urlsafe_b64encode(json.dumps(dados).encode()).decode()
+
+
+def tipos_de_pavimento(lista: list[IndicesEdificio]) -> list[str]:
+    """Tipos de pavimento na ordem em que aparecem (de cima para baixo), sem repetir."""
+    vistos: list[str] = []
+    for i in lista:
+        for t in i.por_tipo:
+            if t not in vistos:
+                vistos.append(t)
+    return vistos
+
+
+def indice_do_tipo(i: IndicesEdificio, tipo: str, chave: str) -> float | None:
+    """Espessura média (cm) ou taxa de fôrmas (m²/m²) de um tipo de pavimento, com todas as repetições."""
+    t = i.por_tipo.get(tipo)
+    if not t or t["area"] <= 0:
+        return None
+    return t["concreto"] / t["area"] * 100 if chave == "espessura" else t["forma"] / t["area"]
+
+
+def _por_pavimento(lista: list[IndicesEdificio]) -> list[str]:
+    """Comparação por pavimento (sugestão aceita em 28/11/2026): o mesmo tipo de pavimento lado a lado (Tipo contra
+    Tipo), com a espessura média e a taxa de fôrmas; seta para a referência."""
+    from estructo import relatorios_resultados as rr
+    tipos = tipos_de_pavimento(lista)
+    saida = []
+    for titulo, chave, casas in (("Espessura média por tipo de pavimento (cm)", "espessura", 1),
+                                 ("Fôrmas por tipo de pavimento (m²/m²)", "forma", 2)):
+        tabela = [[indice_do_tipo(i, t, chave) for i in lista] for t in tipos]
+        maior = max((v for linha in tabela for v in linha if v is not None), default=0.0) or 1.0
+        linhas = []
+        for t, vals in zip(tipos, tabela):
+            linha = [escape(t)]
+            for k, v in enumerate(vals):
+                if v is None:
+                    linha.append("—")
+                    continue
+                texto = rr._n(v, casas) + (seta(diferenca(v, vals[0])) if k else "")
+                linha.append(rr.barra(v / maior, texto, largura=110, cor=cor_do_edificio(k), largura_texto=62))
+            linhas.append(linha)
+        saida += [f"<h3>{titulo}</h3>",
+                  rr._tabela(["Pavimento"] + [f"<span style='color:{cor_do_edificio(k)}'>■</span> {escape(i.nome)}"
+                                              for k, i in enumerate(lista)], linhas, ["left"] + ["left"] * len(lista))]
+    return saida
+
+
+def dispersao(lista: list[IndicesEdificio], base: list[dict] | None = None, largura: int = 520,
+              altura: int = 300) -> str:
+    """Dispersão (sugestão aceita em 28/11/2026): espessura média (x) contra taxa de aço por m² (y), um ponto por
+    edifício; os da base do escritório da mesma tipologia em cinza, ao fundo."""
+    pontos = [{"x": i.espessura, "y": i.aco_por_area, "cor": cor_do_edificio(k), "rot": str(k + 1)}
+              for k, i in enumerate(lista) if i.espessura is not None and i.aco_por_area is not None]
+    tips = {i.uso or "Sem tipologia" for i in lista}
+    escolhidos = {(i.nome, i.origem) for i in lista}
+    fundo = [{"x": r["indices"]["espessura"], "y": r["indices"]["aco_por_area"]} for r in (base or [])
+             if r.get("tipologia") in tips and "espessura" in r["indices"] and "aco_por_area" in r["indices"]
+             and (r.get("nome"), r.get("origem")) not in escolhidos]
+    if not pontos:
+        return ""
+    dados = {"x": "Espessura média (cm)", "y": "Aço (kg/m²)", "pontos": pontos, "fundo": fundo}
+    return f'<img src="dispersao:{largura}x{altura}/{_b64(dados)}" width="{largura}" height="{altura}">'
+
+
+SERIES_EVOLUCAO = (("Espessura média", "espessura", "#9BB3CF"), ("Fôrmas m²/m²", "taxa_forma", "#C08A2E"),
+                   ("Aço kg/m²", "aco_por_area", "#3B6EA8"), ("Custo R$/m²", "custo", "#1E7F78"))
+
+
+def evolucao(lista: list[IndicesEdificio], precos=None, largura: int = 520, altura: int = 260) -> str:
+    """Evolução das revisões (sugestão aceita em 28/11/2026): na ordem escolhida (R0, R1, R2…), cada índice em % do
+    primeiro (100 %); uma linha por índice."""
+    def valor(i, chave):
+        if chave == "custo":
+            return sum(custo_por_m2(i, precos).values()) if precos is not None and i.area > 0 else None
+        return getattr(i, chave)
+
+    series = []
+    for rot, chave, cor in SERIES_EVOLUCAO:
+        ref = valor(lista[0], chave)
+        if not ref:
+            continue
+        series.append({"rot": rot, "cor": cor,
+                       "v": [None if valor(i, chave) is None else valor(i, chave) / ref * 100 for i in lista]})
+    if not series or len(lista) < 2:
+        return ""
+    dados = {"x": [str(k + 1) for k in range(len(lista))], "series": series}
+    return f'<img src="linhas:{largura}x{altura}/{_b64(dados)}" width="{largura}" height="{altura}">'
+
+
+def _graficos_extras(lista: list[IndicesEdificio], precos, base) -> list[str]:
+    from estructo import relatorios_resultados as rr
+    numeros = " &nbsp; ".join(f"<span style='color:{cor_do_edificio(k)}'>●</span> {k + 1} = {escape(i.nome)} "
+                              f"<small>· {escape(i.origem)}</small>" for k, i in enumerate(lista))
+    saida = []
+    d = dispersao(lista, base)
+    if d:
+        saida += ["<h3>Dispersão: espessura média × aço por m²</h3>", f"<p class='sub'>{numeros}</p>", f"<table cellspacing='0'><tr><td>{d}</td></tr></table>",
+                  rr._notas("Para a direita gasta mais concreto; para cima, mais aço. Em cinza, os edifícios da mesma "
+                            "tipologia na base do escritório.")]
+    ev = evolucao(lista, precos)
+    if ev:
+        leg = " &nbsp; ".join(f"<span style='color:{c}'>■</span> {r}" for r, _k, c in SERIES_EVOLUCAO)
+        saida += ["<h3>Evolução na ordem escolhida (revisões)</h3>", f"<p class='sub'>{leg}</p>", f"<table cellspacing='0'><tr><td>{ev}</td></tr></table>",
+                  rr._notas("Cada índice em % do primeiro edifício escolhido (100 %). Para acompanhar as revisões, "
+                            "marque R0, R1, R2… nessa ordem.")]
+    return saida
+
+
+def pagina_comparacao(lista: list[IndicesEdificio], precos=None, base: list[dict] | None = None,
+                      caminho_base: str = "") -> str:
     """Página «Comparar edifícios» dos Relatórios (HTML do domínio; os recursos `pilha:` e `barra:` a janela desenha)."""
     from estructo import relatorios_resultados as rr
     corpo = ["<h1>Comparar edifícios</h1>",
-             "<p class='sub'><a href='acao:comparar/'>Escolher os edifícios…</a> · índices por área e por volume de "
-             "concreto, para comparar edifícios de tamanhos diferentes</p>"]
+             "<p class='sub'><a href='acao:comparar/'>Escolher os edifícios…</a> · "
+             "<a href='acao:guardar_base/'>Guardar na base do escritório</a> · <a href='acao:pdf/'>Exportar PDF</a>"
+             " · índices por área e por volume de concreto, para comparar edifícios de tamanhos diferentes</p>"]
     if len(lista) < 1:
         corpo.append("<p class='sub'>Nenhum edifício escolhido. Use «Escolher os edifícios…» para marcar os edifícios "
                      "deste projeto e acrescentar os de outros projetos (.estr).</p>")
@@ -337,6 +460,11 @@ def pagina_comparacao(lista: list[IndicesEdificio], precos=None) -> str:
         corpo += ["<h3>Taxa de armadura por grupo (kg/m³)</h3>",
                   rr._tabela(["Grupo"] + [escape(i.nome) for i in lista], linhas, ["left"] + ["right"] * len(lista))]
     corpo += _custo_e_bitolas(lista, precos)
+    if len(lista) > 1:
+        corpo += _por_pavimento(lista) + _graficos_extras(lista, precos, base)
+    if caminho_base:
+        from estructo.base_indices import faixa_html
+        corpo.append(faixa_html(ref, base or [], caminho_base))
     corpo.append(rr._notas("Custo com os preços dos critérios deste projeto para todos os edifícios (compara o "
                            "consumo, não a cotação de cada obra).",
                            "Mesmos números do Resumo estrutural de cada edifício (planta de fôrmas e detalhes de "

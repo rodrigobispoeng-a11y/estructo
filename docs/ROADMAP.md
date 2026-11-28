@@ -555,6 +555,25 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] S.8a Escada em balanço com viga inclinada entre pilares no pórtico e na grelha (K.10d, pedido do Eng. Rodrigo de
   13/11/2026 12h34): `escadas.viga_inclinada` do editor (eixo pelo topo, pilares das pontas, carga e torção por metro)
   ligada como barra inclinada; a escada sai do `pontas()`
+- [ ] S.11 Vento e estabilidade global (pedido do Eng. Rodrigo de 27/11/2026 20h09 Cuiabá: «Vamos seguir nessa frente»;
+  oráculos: NBR 6123:2023, IBRACON vol. 2 cap. B12 Exemplo 1, listagens do TQS V22 do Mod-Padrão em privado)
+  - [x] S.11a Forças estáticas de vento por piso (`cargas/forcas_vento.py`: S2 pela 5.3.3 com as Tabelas 1 a 3, Vk, q,
+    Fa = q·Ca·Ae, excentricidade da 6.1.4) e vento e desaprumo como casos do pórtico (`analitico/vento.py`: cargas
+    nodais nos topos dos lances de pilar de cada piso, resultante no centro da fachada ± e, 8 casos ±e, tipo vento nas
+    combinações, γz com vento); critério `analise_acoes_horizontais` desligado até a comparação (D-366, D-367, D-368)
+  - [ ] S.11b Comparar com o TQS V22 no Mod-Padrão (PORALF.LST: CHor, M1, M2, γz, FAVt por caso e combinação; forças
+    do FOR0001.POR), registrar as diferenças (edição 1988 × 2023, S2 abaixo de 5 m) e ligar o critério com o ok do
+    Eng. Rodrigo
+    (28/11: forças batem com o Mod-Padrão atual, 0,6 % no momento de tombamento; rigidez 1,8× pela ligação viga–pilar,
+    D-188, e o Eng. Rodrigo decidiu não mudar ainda; critério segue desligado)
+  - [ ] S.11c Parâmetro α (15.5.2) e relatório de estabilidade global por caso e combinação (como o PORALF: CTot, M1,
+    M2, γz, FAVt, α), com a árvore de explicação (PLANEJAMENTO 6.5); oráculo IBRACON 12.7.5 e 12.7.6
+    - [x] S.11c1 α e relatório por caso de vento no domínio (`analitico/estabilidade.py`: ΔB da barra unitária, (EI)eq,
+      α1 pelo critério `alfa1_contraventamento`, CTot/CHor/M1/M2/γz do caso simples; D-369)
+    - [ ] S.11c2 Relatório na tela, com as combinações (γz e FAVt) e a árvore de explicação
+  - [ ] S.11d Deslocamentos horizontais no ELS (13.3: H/1700 no topo, h/850 entre pisos, 30 % do vento; IBRACON 12.7.7)
+  - [ ] S.11e P-Δ (G09): análise de 2ª ordem iterativa para γz acima de 1,3 e como alternativa ao 0,95·γz (RM2M1 do
+    TQS); oráculo de livro a escolher (Kimura, IBRACON)
 - [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam as cargas da Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)

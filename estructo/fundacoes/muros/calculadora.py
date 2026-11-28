@@ -13,10 +13,22 @@ Unidades internas: m, kN/m³, kPa, MPa (fck), ângulos em rad. O nível d'água 
 from __future__ import annotations
 
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 from estructo.modelo.empuxo import METODOS_EMPUXO
-from estructo.modelo.muros import TIPOLOGIAS_MURO
+from estructo.modelo.muros import SITUACOES_ETAPA, TIPOLOGIAS_MURO, CamadaAterro
+
+
+@dataclass
+class EtapaIsolada:
+    """P.12b7: etapa construtiva da calculadora (a `modelo.muros.EtapaMuro` com o NA medido do fundo da base, como o
+    do muro). None = herda da etapa anterior (a primeira, do muro), a regra do `etapas_efetivas`. O muro isolado é
+    sempre em balanço (o travamento pela laje só vale no muro integrado), então a etapa não tem esse campo."""
+    nome: str
+    altura_aterro: float | None = None        # m acima do topo da base, de 0 a H − h
+    sobrecarga: float | None = None           # kPa
+    na_acima_do_fundo: float | None = None    # m
+    situacao: str | None = None               # "Permanente" ou "Transitória" (NBR 8681)
 
 
 @dataclass
@@ -47,6 +59,10 @@ class DadosMuroIsolado:
     atrito_base: float | None = math.radians(30.0)   # rad, φ' do solo de fundação; None = deslizamento não verificado
     solo_frente: float = 0.0                  # m, do fundo da base
     passivo: bool = False
+    # P.12b7: etapas construtivas ([] = uma etapa só, a obra pronta) e camadas do aterro de cima para baixo ([] = aterro
+    # homogêneo com γ, φ' e c' acima); as validações são as do modelo (`muros.validar_muro`)
+    etapas: list[EtapaIsolada] = field(default_factory=list)
+    camadas: list[CamadaAterro] = field(default_factory=list)
 
     def validar(self) -> None:
         for nome in ("altura", "espessura_topo", "espessura_base", "altura_base", "largura_base", "fck", "gama"):
@@ -64,6 +80,17 @@ class DadosMuroIsolado:
             raise ValueError("o nível d'água acima do fundo não pode ser negativo")
         if self.solo_frente < 0 or self.solo_frente > self.altura:
             raise ValueError("a altura do solo à frente vai de 0 a H")
+        for e in self.etapas:
+            if not e.nome.strip():
+                raise ValueError("toda etapa precisa de nome")
+            if e.altura_aterro is not None and not 0 <= e.altura_aterro <= self.altura - self.altura_base + 1e-9:
+                raise ValueError(f"etapa {e.nome}: a altura do aterro vai de 0 a H − h")
+            if e.na_acima_do_fundo is not None and e.na_acima_do_fundo < 0:
+                raise ValueError(f"etapa {e.nome}: o nível d'água acima do fundo não pode ser negativo")
+            if e.situacao is not None and e.situacao not in SITUACOES_ETAPA:
+                raise ValueError(f"etapa {e.nome}: situação {e.situacao!r} desconhecida")
+        if len({e.nome for e in self.etapas}) != len(self.etapas):
+            raise ValueError("os nomes das etapas se repetem")
 
     def para_dict(self) -> dict:
         return asdict(self)
@@ -88,7 +115,15 @@ def modelo(d: DadosMuroIsolado):
                 tensao_admissivel=None if d.tensao_admissivel is None else float(d.tensao_admissivel),
                 atrito_base=None if d.atrito_base is None else float(d.atrito_base),
                 inclinacao_aterro=float(d.inclinacao_aterro), solo_frente=float(d.solo_frente),
-                passivo=bool(d.passivo), drenagem_eficaz=bool(d.drenagem_eficaz))
+                passivo=bool(d.passivo), drenagem_eficaz=bool(d.drenagem_eficaz),
+                etapas=[mu.EtapaMuro(e.nome, True, altura_aterro=e.altura_aterro, sobrecarga=e.sobrecarga,
+                                     nivel_agua=None if e.na_acima_do_fundo is None
+                                     else -H + float(e.na_acima_do_fundo), situacao=e.situacao)
+                        for e in d.etapas],
+                camadas=[mu.CamadaAterro(**asdict(c)) for c in d.camadas])
+    erros = [p.mensagem for p in mu.validar_etapas(m, "muro") + mu.validar_camadas(m, "muro") if p.severidade == "erro"]
+    if erros:
+        raise ValueError(erros[0])
     ed.pavimentos[0].muros.append(m)
     return ed, ed.pavimentos[0].id, m
 

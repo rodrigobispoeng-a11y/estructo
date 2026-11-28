@@ -12,14 +12,14 @@ import math
 
 from PySide6.QtCore import QLocale, Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSplitter,
-    QVBoxLayout, QWidget)
+    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton,
+    QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
 from estructo.fundacoes.muros import calculadora as cm
 from estructo.fundacoes.muros import estabilidade as es
 from estructo.modelo.empuxo import METODOS_EMPUXO
-from estructo.modelo.muros import TIPOLOGIAS_MURO
+from estructo.modelo.muros import SITUACOES_ETAPA, TIPOLOGIAS_MURO
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, SecaoRecolhivel, aplicar_estilo,
     botao_principal)
@@ -104,6 +104,15 @@ class CalculadoraMuro(QWidget):
         self.solo_frente = _numero(0.0, 15.0, 0.0, 2, "m")
         self.passivo = QCheckBox("Empuxo passivo à frente no deslizamento (reduzido por 2,0)")
 
+        # P.12b7: etapas construtivas e camadas do aterro (célula vazia = herda / o critério)
+        self.etapas = self._tabela("tabelaEtapasMuro", (
+            "Etapa", "Aterro (m)", "q", "NA (m)", "Situação"))
+        self.etapas.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.etapas.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.Fixed)
+        self.etapas.setColumnWidth(4, 135)
+        self.camadas = self._tabela("tabelaCamadasMuro", (
+            "e (m)", "γ", "φ' (°)", "c'", "γsat", "Nome"))
+
         def secao(titulo, simbolo, linhas, aberta=True):
             sec = SecaoRecolhivel(titulo, aberta, simbolo=simbolo)
             f = QFormLayout()
@@ -131,7 +140,19 @@ class CalculadoraMuro(QWidget):
                 (None, self.drenagem))),
             "Solo de fundação": secao("Solo de fundação", "▤", (
                 ("σadm", self.sigma), ("φ' da base", self.phi_base), ("Solo à frente (do fundo)", self.solo_frente),
-                (None, self.passivo)))}
+                (None, self.passivo))),
+            "Etapas construtivas": secao("Etapas construtivas", "⇡", (
+                (None, self.etapas), (None, self._botoes("etapa", self._linha_etapa, self.etapas)),
+                (None, self._nota(f"Aterro acima do topo da base; q em {self.u_pressao}; NA medido do fundo da base. "
+                                  "Sem etapas: uma etapa só, a obra pronta. Célula vazia herda da etapa anterior (a "
+                                  "primeira, do muro); situação Permanente ou Transitória (NBR 8681). O muro isolado "
+                                  "é sempre em balanço, como no MuroCalc.")))),
+            "Camadas do aterro": secao("Camadas do aterro", "☰", (
+                (None, self.camadas), (None, self._botoes("camada", self._linha_camada, self.camadas)),
+                (None, self._nota(f"e: espessura; γ e γsat em {self.u_peso}; c' em {self.u_pressao}. De cima para baixo, a partir da superfície da obra pronta; a soma é a altura desse "
+                                  "aterro e a última desce até o fundo da base. Sem camadas: o aterro homogêneo "
+                                  "acima. γsat vazio = o dos critérios.")))),
+        }
         self.calcular_bt = botao_principal("Calcular")
         self.calcular_bt.setShortcut("F5")
         self.calcular_bt.clicked.connect(self.calcular)
@@ -194,6 +215,112 @@ class CalculadoraMuro(QWidget):
         self.calcular()
         aplicar_estilo(self)
 
+    # ------------------------------------------------------------------------------- tabelas de etapas e camadas
+    def _tabela(self, nome, cabecalho) -> QTableWidget:
+        t = QTableWidget(0, len(cabecalho))
+        t.setObjectName(nome)
+        t.setHorizontalHeaderLabels(cabecalho)
+        t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        t.verticalHeader().setVisible(False)
+        t.setMinimumHeight(120)
+        t.itemChanged.connect(self._entrada_mudou)
+        return t
+
+    def _botoes(self, rotulo, mais, tabela) -> QWidget:
+        w = QWidget()
+        lay = QHBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        b_mais, b_menos = QPushButton(f"+ {rotulo}"), QPushButton(f"− {rotulo}")
+        b_mais.clicked.connect(mais)
+
+        def tirar():
+            if tabela.rowCount():
+                tabela.removeRow(tabela.rowCount() - 1)
+                self._entrada_mudou()
+        b_menos.clicked.connect(tirar)
+        lay.addWidget(b_mais)
+        lay.addWidget(b_menos)
+        lay.addStretch(1)
+        return w
+
+    @staticmethod
+    def _nota(texto) -> QLabel:
+        n = QLabel(texto)
+        n.setWordWrap(True)
+        n.setObjectName("textoSecundario")
+        return n
+
+    def _linha(self, tabela, valores, situacao=None) -> int:
+        i = tabela.rowCount()
+        tabela.blockSignals(True)
+        tabela.insertRow(i)
+        for j, v in enumerate(valores):
+            tabela.setItem(i, j, QTableWidgetItem(v))
+        if situacao is not None:
+            combo = QComboBox()
+            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+            combo.addItem("(herda)", None)
+            for sit in SITUACOES_ETAPA:
+                combo.addItem(sit, sit)
+            combo.setCurrentIndex(max(0, combo.findData(situacao)))
+            combo.currentIndexChanged.connect(self._entrada_mudou)
+            tabela.setCellWidget(i, len(valores), combo)
+        tabela.blockSignals(False)
+        self._entrada_mudou()
+        return i
+
+    def _linha_etapa(self, *_a, nome=None, aterro=None, q=None, na=None, situacao=None) -> int:
+        n = self.etapas.rowCount() + 1
+        txt = lambda v, casas=2: "" if v is None else un.formatar_numero(v, casas)      # noqa: E731
+        qq = None if q is None else un.de_interna(q, "pressao", self.u_pressao)
+        return self._linha(self.etapas, (nome or f"Etapa {n}", txt(aterro), txt(qq, 3), txt(na)),
+                           situacao=situacao or "")
+
+    def _linha_camada(self, *_a, espessura=1.0, gama=18.0, phi=30.0, coesao=0.0, gama_sat=None, nome="") -> int:
+        f = un.formatar_numero
+        g = lambda v: "" if v is None else f(un.de_interna(v, "peso_especifico", self.u_peso), 4)   # noqa: E731
+        return self._linha(self.camadas, (f(espessura, 2), g(gama), f(phi, 1),
+                                          f(un.de_interna(coesao, "pressao", self.u_pressao), 3), g(gama_sat), nome))
+
+    @staticmethod
+    def _celula(tabela, i, j) -> str:
+        item = tabela.item(i, j)
+        return item.text().strip() if item is not None else ""
+
+    def _ler(self, tabela, i, j, rotulo, obrigatorio=False):
+        t = self._celula(tabela, i, j)
+        if not t:
+            if obrigatorio:
+                raise ValueError(f"{rotulo}, linha {i + 1}: informe o valor")
+            return None
+        try:
+            return un.ler_numero(t)
+        except ValueError as erro:
+            raise ValueError(f"{rotulo}, linha {i + 1}: {erro}") from erro
+
+    def _etapas(self) -> list[cm.EtapaIsolada]:
+        saida = []
+        for i in range(self.etapas.rowCount()):
+            q = self._ler(self.etapas, i, 2, "etapa")
+            combo = self.etapas.cellWidget(i, 4)
+            saida.append(cm.EtapaIsolada(
+                self._celula(self.etapas, i, 0) or f"Etapa {i + 1}", self._ler(self.etapas, i, 1, "etapa"),
+                None if q is None else un.para_interna(q, "pressao", self.u_pressao),
+                self._ler(self.etapas, i, 3, "etapa"), combo.currentData() if combo is not None else None))
+        return saida
+
+    def _camadas(self) -> list:
+        saida = []
+        for i in range(self.camadas.rowCount()):
+            ler = lambda j, obrig=True: self._ler(self.camadas, i, j, "camada", obrig)      # noqa: E731
+            gs = ler(4, False)
+            saida.append(cm.CamadaAterro(
+                ler(0), un.para_interna(ler(1), "peso_especifico", self.u_peso), math.radians(ler(2)),
+                un.para_interna(ler(3, False) or 0.0, "pressao", self.u_pressao),
+                None if gs is None else un.para_interna(gs, "peso_especifico", self.u_peso),
+                self._celula(self.camadas, i, 5)))
+        return saida
+
     def _entrada_mudou(self, *_args) -> None:
         if self.calculo is not None and self.estado.estado == ATUALIZADO:
             self.estado.definir(DESATUALIZADO, "os dados mudaram depois do último cálculo; clique em Calcular (F5)")
@@ -215,7 +342,7 @@ class CalculadoraMuro(QWidget):
             na_acima_do_fundo=self.na.value() if self.com_na.isChecked() else None,
             drenagem_eficaz=self.drenagem.isChecked(), tensao_admissivel=p(self.sigma),
             atrito_base=math.radians(self.phi_base.value()), solo_frente=self.solo_frente.value(),
-            passivo=self.passivo.isChecked())
+            passivo=self.passivo.isChecked(), etapas=self._etapas(), camadas=self._camadas())
 
     def calcular(self) -> bool:
         """Refaz o muro provisório com os dados da lateral e calcula (o mesmo motor do muro lançado)."""

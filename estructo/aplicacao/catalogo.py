@@ -388,19 +388,44 @@ def _pares(nome: str, valores) -> list[tuple[float, float]]:
     return pares
 
 
-@registrar("criar_viga", MODELAGEM, "Nova viga na planta pelos pontos do eixo (polilinha), seção b × h. Os pontos "
-           "valem como dados: não há captura nem ligação automática da ponta a outra viga.",
+@registrar("criar_viga", MODELAGEM, "Nova viga na planta pelos pontos do eixo (polilinha), seção b × h. Com "
+           "`ligar_pontas`, cada ponta perto de outra viga quase perpendicular vai para o eixo dela, como no lançamento "
+           "da tela (D-43; ponta dentro de pilar fica onde está); sem, os pontos valem como dados.",
            {"pontos": "m", "b": "cm", "h": "cm", "dfs": "m"}, chave_pavimento="pavimento_id")
 def criar_viga(edificio, pavimento_id: str, pontos: list[list[float]], b: float = 14.0, h: float = 40.0,
-               dfs: float = 0.0, alinhamento: str = "Eixo", nome: str = ""):
+               dfs: float = 0.0, alinhamento: str = "Eixo", nome: str = "", ligar_pontas: bool = False):
     from estructo.modelo import comandos as cmd
     from estructo.modelo import elementos as el
     pav = _pavimento(edificio, pavimento_id)
+    eixo = _pontos("pontos", pontos, 2)
+    if ligar_pontas and pav.vigas:
+        eixo = _ligar_pontas(edificio, pav, eixo)
     viga = el.Viga(nome=_titulo("Viga", [v.nome for v in pav.vigas], nome),
                    alinhamento=_opcao("alinhamento", alinhamento, el.ALINHAMENTOS_VIGA),
                    b=_positivo("b", b) / 100.0, h=_positivo("h", h) / 100.0, dfs=float(dfs),
-                   pontos=_pontos("pontos", pontos, 2))
+                   pontos=eixo)
     return cmd.criar(edificio, viga, pav.id)
+
+
+def _ligar_pontas(edificio, pav, eixo: list) -> list:
+    """M.2f: as duas pontas pela `ligacao_vigas.ligar_ponta` do lançamento (a de início pela polilinha invertida);
+    ponta dentro de pilar ativo da planta fica (a captura no pilar vale, como na tela)."""
+    from estructo import planta as pl
+    from estructo.geometria import poligonos as pg
+    from estructo.geometria.ligacao_vigas import ligar_ponta
+    pilares = [c for f in pl.figuras_da_planta(edificio, pav.id) if f.tipo == "Pilar" and f.camada == "ativo"
+               for c in f.contornos]
+    vigas = [(v.pontos, v.b) for v in pav.vigas]
+
+    def no_pilar(p) -> bool:
+        return any(pg.ponto_no_poligono(tuple(p), c) != pg.FORA for c in pilares)
+
+    if not no_pilar(eixo[-1]):
+        eixo, _k = ligar_ponta(eixo, vigas)
+    if not no_pilar(eixo[0]):
+        invertido, _k = ligar_ponta(list(reversed(eixo)), vigas)
+        eixo = list(reversed(invertido))
+    return [tuple(p) for p in eixo]
 
 
 @registrar("criar_laje", MODELAGEM,

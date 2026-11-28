@@ -193,18 +193,17 @@ ETAPAS: tuple[Etapa, ...] = (
     Etapa(2, "Modelo", "pilar", (
         # Aba Modelo (D.2J, pedido de 07/11/2026, MOD-03): como a aba Modelo do modelador do TQS
         AbaRibbon("Modelo", (
-            GrupoRibbon("Pavimentos", (_g("modelo.pavimento_atual", "Pavimento atual", "pavimento_atual",
-                                          palavras=("planta de trabalho", "nível")),
-                                       _p("modelo.pavimento_acima", "Pavimento acima", "pavimento_acima"),
-                                       _p("modelo.pavimento_abaixo", "Pavimento abaixo", "pavimento_abaixo"),
-                                       _p("modelo.regerar", "Regerar", "regerar", palavras=("redesenhar",)))),
+            # IU.7 (Eng. Rodrigo, 28/11/2026): o pavimento de trabalho se troca só no combo da barra superior e na
+            # linha de contexto do modelador (combo e setas ↑↓); «Pavimento atual/acima/abaixo» saíram do ribbon e
+            # continuam como comandos (comandos.COMANDOS_EXTRAS), para a busca, os atalhos e as setas
             GrupoRibbon("Planta", (_g("modelagem.referencia", "Referência externa", "referencia_externa",
                                       palavras=("DWG", "IFC", "arquitetura", "xref")),
                                    _p("modelo.referencias_visiveis", "Ligar/desligar referências", "referencias_visiveis"),
                                    _p("modelagem.copiar_planta", "Copiar planta", "copiar_planta",
                                       palavras=("entre pavimentos", "replicar")),
                                    _p("modelo.transformacao_global", "Transformação global", "transformacao_global",
-                                      palavras=("mover planta", "rodar planta")))),
+                                      palavras=("mover planta", "rodar planta")),
+                                   _p("modelo.regerar", "Regerar", "regerar", palavras=("redesenhar",)))),
             GrupoRibbon("Elementos", (_p("modelagem.numeracao", "Renumerar", "renumerar", palavras=("numeração",)),
                                       _p("modelagem.padrao_titulos", "Padrão de títulos", "padrao_titulo",
                                          palavras=("prefixo", "sufixo", "nomenclatura", "nome")),

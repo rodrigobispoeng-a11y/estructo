@@ -60,3 +60,14 @@ def test_recentes_aviso_logo_abaixo_dos_botoes(qtbot):
     p.show()
     qtbot.wait(50)
     assert p.vazio.isVisible() and p.vazio.geometry().top() < p.grade.geometry().top()
+
+
+def test_iu7_pavimento_fora_do_ribbon_e_comandos_vivos(qtbot):
+    """IU.7 (Eng. Rodrigo, 28/11/2026): sem «Pavimento atual/acima/abaixo» no ribbon; os comandos continuam para a
+    busca, os atalhos e as setas ↑↓ da linha de contexto do modelador."""
+    from estructo_ui.janela_principal import JanelaPrincipal
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    for id_ in ("modelo.pavimento_atual", "modelo.pavimento_acima", "modelo.pavimento_abaixo"):
+        assert id_ not in j.ribbon.botoes
+        assert j.registro.implementado(id_) and j.registro.obter(id_).aba == "Linha de contexto"

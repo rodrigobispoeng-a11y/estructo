@@ -1678,6 +1678,14 @@ def main() -> None:
             quadro = _B.imagem(type("J", (), {"janela": v3.janela})(), v3.width(), v3.height())
             pintor = _Pintor(imagem)
             pintor.drawImage(v3.mapTo(tela, v3.rect().topLeft()), quadro)
+            # 28/11/2026: barras flutuantes por cima do VTK (janela nativa própria, como a barra da seleção no estilo
+            # do Trimble) entram por cima do quadro, na posição em que aparecem
+            from PySide6.QtCore import Qt as _Qt
+            from PySide6.QtWidgets import QWidget as _W
+            for filho in v3.findChildren(_W):
+                if filho.testAttribute(_Qt.WidgetAttribute.WA_NativeWindow) and filho.isVisible() \
+                        and filho.objectName().startswith("tc_"):
+                    pintor.drawPixmap(filho.mapTo(tela, filho.rect().topLeft()), filho.grab())
             pintor.end()
         for v3 in tela.findChildren(Vista3DBloco):
             if not v3.isVisibleTo(tela):              # U.12f2: vista 3D em aba escondida não entra na captura

@@ -62,7 +62,10 @@ def test_corte_alinhado_aos_niveis_do_detalhe_das_estacas():
     doc = docs[0]
     pe = f"{-(6.0 + r.trechos[0].ficha):.2f}".replace(".", ",")
     y_arr = _y_texto(doc, "-0,75m") - 0.04
-    y_pe = _y_texto(doc, f"{pe}m") - 0.04
+    # D-720 (28/11): a armadura para no cobrimento da ponta, 5 cm acima dela; o rótulo da ponta passou para baixo da
+    # linha (`_Folha.nivel(abaixo=True)`): valor pelo canto de cima, 0,8 mm sob a linha, com 2,2 mm de altura de texto
+    # (a base fica 3,0 mm = 0,15 m abaixo da linha a 1:50)
+    y_pe = _y_texto(doc, f"{pe}m") + 0.15
     polis = [o.primitiva.pontos for o in doc.objetos if o.nivel == N_SECAO and o.primitiva is not None]
     viga = next(p for p in polis if max(x for x, _ in p) - min(x for x, _ in p) == pytest.approx(0.80))
     estaca = next(p for p in polis if max(x for x, _ in p) - min(x for x, _ in p) == pytest.approx(0.60))

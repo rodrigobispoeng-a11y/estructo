@@ -6,6 +6,7 @@ import math
 
 import ezdxf
 import pytest
+from ezdxf.render import mleader
 
 from estructo.desenho import detalhes_tipicos as dt
 from estructo.desenho import importar_dxf_detalhe as imp
@@ -204,3 +205,52 @@ def test_importar_pasta_categoria_por_subpasta_repetidos_e_erros(tmp_path):
                                               ("Escadas", "Escadas")])
 def test_categoria_da_pasta(pasta, categoria):
     assert imp.categoria_da_pasta(pasta) == categoria
+
+
+def test_chamada_multileader_entra_com_texto_e_linha():
+    """P.6h8d: as chamadas (MULTILEADER) do DXF da cortina atirantada traziam o texto («CARGA DE TRABALHO=…»); o
+    importador as explode como bloco: o texto e a linha de chamada entram na posição do desenho."""
+    doc = ezdxf.new("R2010")
+    msp = doc.modelspace()
+    msp.add_line((0, 0), (100, 0))
+    ml = msp.add_multileader_mtext("Standard")
+    ml.set_content("TIRANTE PROVISÓRIO\\PCARGA = 58 tf", char_height=5)
+    ml.add_leader_line(mleader.ConnectionSide.left, [ezdxf.math.Vec2(20, 10)])
+    ml.build(insert=ezdxf.math.Vec2(40, 30))
+    det, rel = imp.importar(doc, "Chamada", "Contenções", escala=50, unidade="cm")
+    textos = " ".join(a.texto for a in det.anotacoes)
+    assert "TIRANTE PROVISÓRIO" in textos and "CARGA = 58 tf" in textos
+    assert "MULTILEADER" not in rel.ignorados
+
+
+def test_mtext_entra_uma_linha_por_linha_do_paragrafo():
+    """P.6h8d: o MTEXT do modelo da cortina atirantada (itens do método executivo) é um parágrafo quebrado pela largura
+    do quadro e por «\\P»; entra uma linha de texto por linha, à esquerda do quadro, de cima para baixo, abaixo do
+    ponto de inserção (canto de cima à esquerda, anexo 1)."""
+    doc = ezdxf.new("R2010")
+    msp = doc.modelspace()
+    msp.add_line((0, 0), (100, 0))
+    msp.add_mtext("1 - LIMPEZA DO TERRENO.\\P2 - EXECUÇÃO DAS ESTACAS",
+                  dxfattribs={"insert": (10, 200), "char_height": 5, "width": 1000, "attachment_point": 1})
+    msp.add_mtext("UM DOIS TRES QUATRO", dxfattribs={"insert": (10, 100), "char_height": 5, "width": 30})
+    det, _rel = imp.importar(doc, "Texto", "Gerais", escala=50, unidade="cm", no_canto=False)
+    tx = {a.texto: a.pontos[0] for a in det.anotacoes if a.tipo == "Texto"}
+    assert set(tx) >= {"1 - LIMPEZA DO TERRENO.", "2 - EXECUÇÃO DAS ESTACAS"}
+    (x1, y1), (x2, y2) = tx["1 - LIMPEZA DO TERRENO."], tx["2 - EXECUÇÃO DAS ESTACAS"]
+    assert x1 == pytest.approx(0.10) and x2 == pytest.approx(0.10) and y2 < y1 < 2.00
+    # quadro de 30 cm: as palavras quebram em mais de uma linha, nenhuma linha com todas
+    assert "UM DOIS TRES QUATRO" not in tx and sum(1 for t in tx if t in "UM DOIS TRES QUATRO") >= 2
+
+
+def test_cota_com_fator_de_escala_proprio_entra_com_o_valor_do_cad():
+    """P.6h8d: no DET-TIRANTES a cota do trecho livre é «T.L. = <> m» com DIMLFAC 0,01 num desenho em cm (600 cm →
+    «6,00 m», DIMDEC 2, vírgula). O valor que o CAD mostra entra fixo; a cota sem fator continua com a medida viva."""
+    doc = ezdxf.new("R2010")
+    doc.header["$INSUNITS"] = 5
+    msp = doc.modelspace()
+    msp.add_linear_dim(base=(0, 50), p1=(0, 0), p2=(600, 0), text="T.L. = <> m",
+                       override={"dimlfac": 0.01, "dimdec": 2, "dimdsep": 44}).render()
+    msp.add_linear_dim(base=(0, -50), p1=(0, 0), p2=(450, 0), override={"dimlfac": 1.0}).render()
+    det, _rel = imp.importar(doc, "Cotas", "Gerais", escala=50, unidade="cm")
+    textos = sorted(a.texto for a in det.anotacoes if a.tipo == "Cota linear")
+    assert textos == ["", "T.L. = 6,00 m"]

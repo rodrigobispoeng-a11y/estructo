@@ -36,6 +36,17 @@ def tema_do_aplicativo(qapp):
     aplicar_tema(qapp, "claro")
 
 
+@pytest.fixture(autouse=True)
+def volta_ao_tema_claro(request):
+    """Cada teste começa no tema claro: o teste que troca o tema e não volta (o tema é global, `tema.definir_tema`)
+    não contamina o seguinte (28/11/2026: test_grade_tema_escuro caiu na suíte completa, passando sozinho)."""
+    yield
+    from estructo_ui.tema import tema_atual
+    if tema_atual() != "claro":
+        from estructo_ui.tema.qt import aplicar_tema
+        aplicar_tema(request.getfixturevalue("qapp"), "claro")
+
+
 @pytest.fixture(scope="session", autouse=True)
 def coleta_de_lixo_como_no_programa(qapp):
     """Como o app.py (estabilidade, 28/11/2026): a coleta de lixo do Python só na linha da interface

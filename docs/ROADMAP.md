@@ -2175,3 +2175,10 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   As,mín ≤ As,máx, monotonicidade de MRd com As), pasta `formal/`, CI separado
 - [ ] VI.8 Outros programas: FTOOL e OpenSees na análise, CAST nos blocos em grade, modelo sólido dos casos VF
 - [ ] VI.9 Edifícios reais executados (C10, ampliação do CT-17b) e aceite do G-VI
+
+## PG. Processamento global mais rápido (pedido do Eng. Rodrigo, 28/11/2026: «o mesmo edifício no TQS não passa de 5 min», sem travar o uso do PC)
+
+Regra: só entra o que der resultado igual bit a bit à main (Guilherme-Anna e edifício-modelo, floats em hexadecimal).
+
+- [x] PG.1 J da torção do polígono guardado por polígono (`geometria.secoes.j_integracao_numerica`): a mola do P1 e as
+  mesas do pórtico refaziam a malha de elementos finitos a cada geração do pórtico e de cada grelha

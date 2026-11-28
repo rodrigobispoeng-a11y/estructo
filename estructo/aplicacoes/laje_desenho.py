@@ -29,6 +29,7 @@ from estructo.desenho.cotas import largura_do_texto_mm
 from estructo.desenho.detalhes_tipicos import Primitiva
 from estructo.desenho.ferro_desenho import FONTE_FERRO, FORMATO_LAJE, Ferro
 from estructo.lajes import dimensionamento as dm
+from estructo.lajes import nervurada as nv
 from estructo.modelo.elementos import DesenhoPlanta
 
 N_FORMA, N_PILAR, N_FERRO, N_NOME, N_TITULO, N_ESCALA, N_ROTULO = 253, 254, 220, 221, 222, 223, 224
@@ -428,6 +429,134 @@ def _posicionar_chamadas_dos_estribos(objetos, escala: int, processadas=()) -> N
                                               math.dist((nc[1][0], nc[1][1] - alto / 2), meio_f)))[1]
 
 
+def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
+    """Fatia 8 (D-502): a chamada (em duas linhas) e o comprimento das barras das regiões maciças vão para o ponto do
+    trecho reto com menos colisões (textos de outros ferros, anotações como o nome da laje, linhas de ferro, de faixa
+    e de forma), do meio para as pontas (regra do Eng. Rodrigo: texto nunca sobre linha nem sobre outro texto)."""
+    from estructo.desenho import ferro_desenho as fd
+    mm = escala / 1000.0
+    regioes = [o.ferro for o in objetos if o.ferro is not None and o.ferro.vao_chamada == 0.0
+               and o.ferro.meio_chamada is not None]
+    if not regioes:
+        return
+    def caixa(q):
+        return (min(c[0] for c in q), min(c[1] for c in q), max(c[0] for c in q), max(c[1] for c in q))
+
+    # o nome da laje (que pode sair do lugar, abaixo) não conta aqui
+    caixas, linhas_fixas, cubetas = [], [], []
+    for o in objetos:
+        if o.anotacao is not None and o.anotacao.tipo == "Texto" and o.nivel != N_NOME:
+            caixas.append(caixa(_caixa_texto(o.anotacao, mm, False)))
+        elif o.primitiva is not None and o.primitiva.tipo in ("Linha", "Polilinha"):
+            pts = list(o.primitiva.pontos) + ([o.primitiva.pontos[0]] if o.primitiva.fechada else [])
+            (cubetas if o.nivel == N_ENCHIMENTO else linhas_fixas).extend(zip(pts, pts[1:]))
+
+    def caixas_de(f, so_chamada=False):
+        r = fd.representacao(f, escala, formato=fd.FORMATO_LAJE)
+        lin = [seg for pr in list(r.eixo) + list(r.faixa) if pr.tipo in ("Linha", "Polilinha")
+               for seg in zip(pr.pontos, pr.pontos[1:])]
+        cx = []
+        for t in r.textos:
+            if so_chamada and t.texto.startswith("("):     # a largura «(L)» da faixa fica onde está
+                continue
+            q = _caixa_texto(t, mm, True)
+            cx.append((min(c[0] for c in q), min(c[1] for c in q), max(c[0] for c in q), max(c[1] for c in q)))
+        return cx, lin
+
+    for f in regioes:
+        outros_txt, outras_lin = list(caixas), list(linhas_fixas)
+        for o in objetos:
+            if o.ferro is not None and o.ferro is not f:
+                cx, lin = caixas_de(o.ferro)
+                outros_txt += cx
+                outras_lin += lin
+        # a barra representativa pode ir para qualquer alinhamento da faixa (fora das linhas paralelas de outros
+        # ferros) e a chamada para qualquer ponto do trecho reto
+        (a0, b0) = (tuple(f.pontos[0]), tuple(f.pontos[-1]))
+        vertical = abs(a0[0] - b0[0]) < 1e-9
+        kt = 0 if vertical else 1                      # coordenada transversal da barra
+        t_ini, t_fim = f.faixa[0][kt], f.faixa[1][kt]
+        paralelas = [s_ for s_ in outras_lin if (abs(s_[0][0] - s_[1][0]) < 1e-9) == vertical
+                     and math.dist(s_[0], s_[1]) > 1e-6]
+        melhor = None
+        for ft in (None, 0.3, 0.7, 0.15, 0.85, 0.45, 0.55):
+            t = a0[kt] if ft is None else t_ini + ft * (t_fim - t_ini)
+            a = list(a0)
+            b = list(b0)
+            a[kt] = b[kt] = t
+            junto = sum(1 for s_ in paralelas if abs(s_[0][kt] - t) < 3.0 * mm)
+            for frac in (0.5, 0.6, 0.4, 0.7, 0.3, 0.75, 0.25, 0.8, 0.2):
+                f.pontos = [list(a), list(b)]
+                m = [a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac]
+                f.meio_chamada = f.meio_reta = m
+                cx, lin = caixas_de(f, True)
+                n = 10 * junto
+                for r in cx:
+                    r = (r[0] - 0.5 * mm, r[1] - 0.5 * mm, r[2] + 0.5 * mm, r[3] + 0.5 * mm)
+                    n += sum(1 for q in outros_txt if r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3])
+                    # as linhas do próprio ferro (a faixa dele) também não passam sob os textos dele
+                    n += sum(1 for s_ in outras_lin + lin[1:] if _seg_no_retangulo(s_[0], s_[1], r))
+                if melhor is None or n < melhor[0]:
+                    melhor = (n, [list(a), list(b)], m)
+                if n == 0:
+                    break
+            if melhor[0] == 0:
+                break
+        f.pontos = melhor[1]
+        f.meio_chamada = f.meio_reta = melhor[2]
+    _afastar_nome_das_regioes(objetos, regioes, escala, caixas, linhas_fixas + cubetas, caixas_de, caixa)
+
+
+def _afastar_nome_das_regioes(objetos, regioes, escala, caixas, linhas, caixas_de, caixa) -> None:
+    """D-502: o nome da laje e a espessura («L1», «h=26», nível do nome) que ficam sob a chamada de uma barra da região
+    maciça vão para o ponto livre mais perto (sem texto nem linha por baixo, nem cubeta), em passos de 5 cm."""
+    mm = escala / 1000.0
+    nomes = [o for o in objetos if o.anotacao is not None and o.nivel == N_NOME]
+    if not nomes:
+        return
+    txt_reg, ocupado, lin = [], list(caixas), list(linhas)
+    for o in objetos:
+        if o.ferro is None:
+            continue
+        cx, ln = caixas_de(o.ferro)
+        ocupado += cx
+        lin += ln
+        if o.ferro in regioes:
+            txt_reg += cx
+
+    def bate(r, outros):
+        return any(r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3] for q in outros)
+
+    usados = set()
+    for o in nomes:
+        if id(o) in usados:
+            continue
+        # o nome e a espessura logo abaixo dele andam juntos
+        grupo = [o] + [g for g in nomes if g is not o and id(g) not in usados
+                       and abs(g.anotacao.pontos[0][0] - o.anotacao.pontos[0][0]) < 1e-6
+                       and 0 < o.anotacao.pontos[0][1] - g.anotacao.pontos[0][1] < 3.0 * o.anotacao.altura_texto * mm]
+        usados.update(id(g) for g in grupo)
+        bx = [caixa(_caixa_texto(g.anotacao, mm, False)) for g in grupo]
+        if not any(bate(b, txt_reg) for b in bx):
+            continue
+        melhor = None
+        passo = 0.05
+        for i in range(-20, 21):
+            for j in range(-20, 21):
+                dx, dy = i * passo, j * passo
+                rs = [(b[0] + dx - 1.0 * mm, b[1] + dy - 1.0 * mm, b[2] + dx + 1.0 * mm, b[3] + dy + 1.0 * mm)
+                      for b in bx]
+                if any(bate(r, ocupado) or any(_seg_no_retangulo(s_[0], s_[1], r) for s_ in lin) for r in rs):
+                    continue
+                d = math.hypot(dx, dy)
+                if melhor is None or d < melhor[0]:
+                    melhor = (d, dx, dy)
+        if melhor is None:
+            continue
+        for g in grupo:
+            g.anotacao.pontos = [(p[0] + melhor[1], p[1] + melhor[2]) for p in g.anotacao.pontos]
+
+
 def detalhes_dos_estribos(objetos, croquis: dict, escala: int, y_topo: float, x0: float) -> None:
     """O croqui de cada posição de estribo das nervuras abaixo da planta positiva, na escala 1:25 (como o reforço do
     shaft): 1 ramo = grampo vertical com os ganchos de 135° (9.4.6.1); 2 ramos = estribo fechado; a medida externa
@@ -666,6 +795,11 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
     if nerv:          # nervurada (fatia 6, D-500): a faixa vai da primeira à última nervura do grupo
         k = 1 if d == "x" else 0
         f0, f1 = faixa.inicio[k], faixa.fim[k]
+    elif pos.papel in (nv.PAPEL_MACICO, nv.PAPEL_MACICO_NEG):
+        # região maciça da nervurada (fatia 8, D-502): a faixa só na largura da região, onde `armar_regioes` a pôs
+        k = 1 if d == "x" else 0
+        f0, f1 = faixa.inicio[k], faixa.fim[k]
+        u = tuple(faixa.inicio)
     if d == "x":
         ini, fim = (u[0], f0), (u[0], f1)
     else:
@@ -675,6 +809,10 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
               faixa=[ini, fim, pos.espacamento, faixa.quantidade], tipo="generico",
               comprimento_cm=pos.comprimento_cm, arcos=None if pos.bitola >= BITOLA_COM_ARCO else [],
               grupos=max(nerv, 1), por_nervura=bool(nerv), faixa_desenhada=not nerv or faixa.quantidade > 1)
+    if pos.papel in (nv.PAPEL_MACICO, nv.PAPEL_MACICO_NEG):
+        # D-502: chamada em duas linhas a 3/4 da barra curta (longe do nome da laje, no meio, e da linha da faixa)
+        f.vao_chamada = 0.0
+        f.meio_chamada = f.meio_reta = [xa + 0.75 * (xb - xa), ya + 0.75 * (yb - ya)]
     if pos.papel == dm.NEGATIVA_CONTINUIDADE:
         # o texto não passa sobre as linhas da viga comum (regra de desenho técnico): a chamada e o comprimento do
         # trecho reto no meio da metade de coordenada menor, entre a ponta e a face da viga; a faixa cruza na outra
@@ -710,8 +848,8 @@ def _centrar_chamadas_longas(ferros, mm) -> None:
     from estructo.desenho.fonte_romans import largura_do_texto
     alt = fd._altura("texto.corrente")
     for f in ferros:
-        if f.meio_chamada is None or f.vao_chamada is None:
-            continue
+        if f.meio_chamada is None or f.vao_chamada is None or f.vao_chamada == 0.0:
+            continue                    # vão zero: duas linhas fora do meio de propósito (região maciça, D-502)
         reta = max(math.dist(a, b) for a, b in zip(f.pontos, f.pontos[1:]))
         if largura_do_texto(fd.texto_chamada(f, formato=fd.FORMATO_LAJE), alt) * mm <= reta:
             # o comprimento do trecho reto também centrado no ferro (pedido de 22/11/2026 19h22 Cuiabá)
@@ -959,6 +1097,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     _afastar_chamadas_das_barras([o.ferro for o in objetos if o.ferro is not None], mm)
     _deslocar_titulos_das_vigas(objetos, rotulos_viga, [o.ferro for o in objetos if o.ferro is not None], escala, mm)
     _posicionar_chamadas_dos_estribos(objetos, escala, processadas)
+    _posicionar_chamadas_das_regioes(objetos, escala)
     # pedido de 22/11/2026 13h01 Cuiabá: os blocos de EPS por baixo de todos os demais elementos (ordem de desenho)
     objetos.sort(key=lambda o: o.nivel != N_ENCHIMENTO)
     nome = f"{pavimento.nome} - {ROTULOS[face]}"

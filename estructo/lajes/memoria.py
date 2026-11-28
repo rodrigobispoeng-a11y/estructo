@@ -247,6 +247,8 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
                          f"{_n(s.h * 100, 0)} cm por intereixo (D-500); As por metro = As da nervura / intereixo")
         it.linhas += _armadura(cam, fmt, s.h, par.cobrimento, "barra na capa")
         saida.append(it)
+    for reg in getattr(nd, "regioes", ()) or ():
+        saida.append(_regiao_txt(reg, fmt, par))
     md = getattr(nd, "mesa_dim", None)
     if md is not None:
         from estructo.lajes import nervurada as nv
@@ -265,6 +267,36 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
         it.linhas += [f"aviso: {x}" for x in md.avisos]
         saida.append(it)
     return saida
+
+
+def _regiao_txt(reg, fmt: _Fmt, par) -> ItemMemoria:
+    """Fatia 8 (D-502): a região maciça (capitel) dentro da nervurada apoiada em vigas."""
+    x0, y0, x1, y1 = reg.caixa
+    it = ItemMemoria(f"Região maciça {reg.indice + 1}: x = {_n(x0)} a {_n(x1)} m, y = {_n(y0)} a {_n(y1)} m",
+                     ok=reg.ok, papel="região maciça")
+    it.linhas.append(f"seção contínua 100 × {_n(reg.h * 100, 0)} cm por metro (como as faixas do TQS sobre área "
+                     "maciça); esforços: envoltória de ELU das estações da grelha dentro da região (D-502)")
+    for d, r in sorted(reg.direcoes.items()):
+        it.linhas += [
+            f"barras em {d}: m+ = {fmt.m(r.m_pos)} ({r.combinacao or '—'}), d = {_n(r.d * 100, 1)} cm; "
+            f"As,calc = {_n(r.as_calc)} cm²/m (17.2), As,mín = {_n(r.as_min)} cm²/m (Tabela 19.1: ρs ≥ 0,67·ρmín)",
+            f"barras das nervuras que atravessam: {_n(r.as_nervuras)} cm²/m"
+            + (f"; complementar ø{r.complementar.bitola:g} c/{round(r.complementar.espacamento * 100)} = "
+               f"{_n(r.complementar.as_efetiva)} cm²/m (falta {_n(r.complementar.as_calc)} cm²/m), "
+               f"ℓb,nec = {_n(r.lb_nec * 100, 0)} cm ≤ {_n(r.ancoragem_disponivel * 100, 0)} cm (9.4.2.5)"
+               if r.complementar else "; sem complementar")
+            + f": As,ef = {_n(r.as_efetiva)} cm²/m " + ("OK" if r.as_efetiva >= r.as_necessaria - 1e-9
+                                                        else "INSUFICIENTE"),
+            f"m− = {fmt.m(r.m_neg)}: " + (
+                "junto do apoio vale o negativo de borda" if r.encosta else
+                f"negativo ø{r.negativo.bitola:g} c/{round(r.negativo.espacamento * 100)} = "
+                f"{_n(r.negativo.as_efetiva)} cm²/m (As,nec = {_n(r.negativo.as_necessaria)} cm²/m, ρs ≥ ρmín) "
+                + ("OK" if r.negativo.ok else "INSUFICIENTE") if r.negativo else
+                "abaixo do limite do critério, sem negativo"),
+            f"cortante (19.4.1, bw = 1 m): VSd = {_n(r.v)} kN/m ≤ VRd1 = {_n(r.vrd1)} kN/m "
+            + ("OK" if r.v <= r.vrd1 + 1e-9 else "NÃO ATENDE")]
+        it.linhas += [f"aviso: {a}" for a in r.avisos]
+    return it
 
 
 def _estribo_txt(e, painel, d: str) -> list[str]:

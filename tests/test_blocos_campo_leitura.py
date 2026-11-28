@@ -72,17 +72,31 @@ def test_corte_esconde_a_leitura_do_lado_tirado(janela):
     assert v.leitura is None
 
 
+def _valores_desenhados(v):
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    out = []
+    for a in v._atores_cor:
+        arr = a.GetMapper().GetInput().GetPointData().GetScalars()
+        if arr is not None:
+            out.append(vtk_to_numpy(arr))
+    return np.concatenate(out)
+
+
 def test_um_clique_na_faixa_apaga_so_ela(janela):
     v = janela.vista
-    n0 = v._ator_cor.GetMapper().GetInput().GetNumberOfCells()
-    v.clicar(*_meio_da_faixa(v, 0))
-    assert v.opcoes["ocultas"] == {0} and v.opcoes["apagar_abaixo"] == 0
-    assert v._ator_cor.GetMapper().GetInput().GetNumberOfCells() < n0
-    assert v._barra.GetLookupTable().GetTableValue(0)[3] == 0.0
-    assert v._barra.GetLookupTable().GetTableValue(1)[3] == 1.0
-    v.clicar(*_meio_da_faixa(v, 0))                     # de novo: a faixa volta
-    assert v.opcoes["ocultas"] == frozenset()
-    assert v._ator_cor.GetMapper().GetInput().GetNumberOfCells() == n0
+    lo, hi = v._faixa_valores()
+    d = (hi - lo) / 10
+    v.clicar(*_meio_da_faixa(v, 1))
+    assert v.opcoes["ocultas"] == {1} and v.opcoes["apagar_abaixo"] == 0
+    assert v.intervalos_visiveis() == [(0, 0), (2, 9)]
+    vals = _valores_desenhados(v)
+    folga = 1e-6 * (hi - lo)
+    assert not np.any((vals > lo + d + folga) & (vals < lo + 2 * d - folga))   # nada dentro da faixa apagada
+    assert np.any(vals < lo + d) and np.any(vals > lo + 2 * d)                  # as vizinhas continuam
+    assert v._barra.GetLookupTable().GetTableValue(1)[3] == 0.0
+    assert v._barra.GetLookupTable().GetTableValue(0)[3] == 1.0
+    v.clicar(*_meio_da_faixa(v, 1))                     # de novo: a faixa volta
+    assert v.opcoes["ocultas"] == frozenset() and v.intervalos_visiveis() == [(0, 9)]
 
 
 def test_dois_cliques_deixam_so_ela_e_as_de_cima(janela):
@@ -93,5 +107,7 @@ def test_dois_cliques_deixam_so_ela_e_as_de_cima(janela):
     assert [lut.GetTableValue(k)[3] for k in range(10)] == [0.0] * 3 + [1.0] * 7
     janela._opcoes()                                    # o seletor da barra de ferramentas já mostra o mesmo
     assert v.opcoes["apagar_abaixo"] == 3
+    lo, hi = v._faixa_valores()
+    assert _valores_desenhados(v).min() >= lo + 3 * (hi - lo) / 10 - 1e-6 * (hi - lo)
     v.clicar(*_meio_da_faixa(v, 3), duplo=True)         # dois cliques de novo: todas as faixas
     assert v.opcoes["apagar_abaixo"] == 0 and janela.apagar.currentData() == 0

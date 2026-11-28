@@ -60,6 +60,10 @@ def _arco_iris(t: float) -> tuple[float, float, float]:
 
 
 def _cor(t: float, escala: str) -> tuple[float, float, float]:
+    # pedido do Eng. Rodrigo (28/11): o campo de tensões na apresentação do mapa topológico (B5), com cores próprias e
+    # não as das referências: compressão, tração e von Mises na escala azul → vermelho do B5
+    if escala in ("compressao", "tracao"):
+        return _arco_iris(t)
     a, b, c = ESCALAS[escala]
     t = min(max(t, 0.0), 1.0)
     if t < 0.5:
@@ -185,7 +189,8 @@ class Vista3DCampo(QWidget):
                        "apagar_abaixo": 0, "reacoes": True, "ocultas": frozenset()}
         self._primeira = True
         self._barra = None              # barra de cores do último desenho (para achar a faixa clicada)
-        self._ator_cor = None           # superfície colorida (o único alvo da leitura de ponto)
+        self._ator_cor = None           # superfície colorida principal
+        self._atores_cor: list = []     # superfícies coloridas (alvos da leitura de ponto)
         self._xyz = None                # pontos desenhados (com a deformada)
         self._no_lido: int | None = None
         self.leitura: dict | None = None
@@ -257,11 +262,12 @@ class Vista3DCampo(QWidget):
         """Lê o nó mais próximo do ponto clicado na superfície colorida; fora do sólido, apaga a leitura."""
         from vtkmodules.vtkRenderingCore import vtkCellPicker
         self._no_lido = None
-        if self._ator_cor is not None and self._xyz is not None:
+        if self._atores_cor and self._xyz is not None:
             picker = vtkCellPicker()
             picker.SetTolerance(0.0005)
             picker.PickFromListOn()
-            picker.AddPickList(self._ator_cor)
+            for a in self._atores_cor:
+                picker.AddPickList(a)
             if picker.Pick(x, y, 0, self.ren):
                 p = np.array(picker.GetPickPosition())
                 self._no_lido = int(np.argmin(np.linalg.norm(self._xyz - p, axis=1)))
@@ -342,6 +348,7 @@ class Vista3DCampo(QWidget):
     def redesenhar(self) -> None:
         self.ren.RemoveAllViewProps()
         self._barra = self._ator_cor = self._texto_leitura = None
+        self._atores_cor = []
         self.leitura = self._montar_leitura()
         self.rotulo_leitura.setText(DICA_LEITURA if self.leitura is None else self.texto_leitura(self.leitura))
         if self.campo is not None:
@@ -356,10 +363,7 @@ class Vista3DCampo(QWidget):
         from vtkmodules.util.numpy_support import numpy_to_vtk
         from vtkmodules.vtkCommonCore import vtkPoints
         from vtkmodules.vtkCommonDataModel import VTK_HEXAHEDRON, vtkCellArray, vtkPlane, vtkUnstructuredGrid
-        from vtkmodules.vtkFiltersCore import vtkThreshold
         from vtkmodules.vtkFiltersGeneral import vtkTableBasedClipDataSet
-        from vtkmodules.vtkFiltersGeometry import vtkDataSetSurfaceFilter
-        from vtkmodules.vtkRenderingCore import vtkActor, vtkDataSetMapper, vtkPolyDataMapper
 
         c, op = self.campo, self.opcoes
         nome = op["campo"]
@@ -399,49 +403,14 @@ class Vista3DCampo(QWidget):
             clip.Update()
             fonte = clip.GetOutput()
         atores = []
-        apagar = int(op["apagar_abaixo"])
-        ocultas = op["ocultas"]
-        if apagar > 0 or ocultas:
-            # faixas apagadas: só os elementos com algum ponto acima do limite ficam cheios; o resto vira contorno
-            limite = lo + (hi - lo) * apagar / FAIXAS
-            th = vtkThreshold()
-            th.SetInputData(self._sem_faixas_ocultas(fonte, lo, hi) if ocultas else fonte)
-            th.SetInputArrayToProcess(0, 0, 0, 0, "campo")
-            th.SetThresholdFunction(vtkThreshold.THRESHOLD_UPPER)
-            th.SetUpperThreshold(limite) if hasattr(th, "SetUpperThreshold") else None
-            th.SetLowerThreshold(limite)
-            th.SetAllScalars(False)
-            th.Update()
-            sombra = vtkDataSetMapper()
-            sombra.SetInputData(fonte)
-            sombra.ScalarVisibilityOff()
-            a0 = vtkActor()
-            a0.SetMapper(sombra)
-            a0.GetProperty().SetColor(0.75, 0.77, 0.80)
-            a0.GetProperty().SetOpacity(0.12)
-            atores.append(a0)
-            fonte_cor = th.GetOutput()
+        self._atores_cor = []
+        if op["principais"]:
+            # como nas referências: o concreto fica só como sombra e as tensões principais aparecem em traços
+            atores.append(self._sombra(fonte, 0.10))
+            atores += self._casca_principal(fonte, op["principais"], nome, lo, hi)
         else:
-            fonte_cor = fonte
-        sup = vtkDataSetSurfaceFilter()
-        sup.SetInputData(fonte_cor)
-        sup.Update()
-        mp = vtkPolyDataMapper()
-        mp.SetInputData(sup.GetOutput())
-        mp.SetLookupTable(lut)
-        mp.SetScalarRange(lo, hi)
-        mp.InterpolateScalarsBeforeMappingOn()
-        mp.SetColorModeToMapScalars()
-        a = vtkActor()
-        a.SetMapper(mp)
-        self._ator_cor = a
-        a.GetProperty().SetAmbient(0.35)
-        a.GetProperty().SetDiffuse(0.75)
-        if op["malha"]:
-            a.GetProperty().EdgeVisibilityOn()
-            a.GetProperty().SetEdgeColor(0.15, 0.15, 0.15)
-            a.GetProperty().SetLineWidth(0.5)
-        atores.append(a)
+            atores += self._camadas(fonte, lo, hi, lut)
+        self._ator_cor = self._atores_cor[0] if self._atores_cor else None
         atores += self._contorno(xyz, h)
         atores += self._pilares_estacas(h)
         if op["principais"]:
@@ -451,31 +420,202 @@ class Vista3DCampo(QWidget):
         atores += self._maximo(nome, xyz)
         if self.leitura is not None:
             atores += self._marcador_leitura(xyz[self.leitura["no"]], h)
-        self._barra = barra_escala(self._lut(lo, hi, barra=True), TITULOS_VTK[nome], "%.1f")
-        self._barra.UseOpacityOn()
-        atores.append(self._barra)
+        if op["principais"]:
+            atores += self._barra_tracos(op["principais"])
+        else:
+            self._barra = barra_escala(self._lut(lo, hi, barra=True), TITULOS_VTK[nome], "%.1f")
+            self._barra.UseOpacityOn()
+            atores.append(self._barra)
+            notas = [f"além de {_fmt(hi, 1)}: cor do fim"]
+            n = len({k for k in range(FAIXAS) if k < int(op["apagar_abaixo"]) or k in op["ocultas"]})
+            if n:
+                notas.append(f"{n} de {FAIXAS} faixas apagadas")
+            atores.append(self._nota("\n".join(notas)))
         return atores
 
-    def _sem_faixas_ocultas(self, fonte, lo: float, hi: float):
-        """Tira os elementos cuja média do campo cai numa faixa apagada com um clique na barra de cores."""
-        from vtkmodules.util.numpy_support import vtk_to_numpy
-        from vtkmodules.vtkCommonCore import vtkIdList
-        from vtkmodules.vtkFiltersCore import vtkPointDataToCellData
-        from vtkmodules.vtkFiltersCore import vtkExtractCells
-        media = vtkPointDataToCellData()
-        media.SetInputData(fonte)
-        media.Update()
-        v = vtk_to_numpy(media.GetOutput().GetCellData().GetArray("campo"))
-        k = np.clip(np.floor((v - lo) / (hi - lo) * FAIXAS), 0, FAIXAS - 1).astype(int)
-        ficam = np.where(~np.isin(k, list(self.opcoes["ocultas"])))[0]
-        ids = vtkIdList()
-        for i in ficam:
-            ids.InsertNextId(int(i))
-        ext = vtkExtractCells()
-        ext.SetInputData(fonte)
-        ext.SetCellList(ids)
-        ext.Update()
-        return ext.GetOutput()
+    # ------------------------------------------------------------------ apresentação em camadas (como o B5)
+    def _sombra(self, fonte, opacidade: float):
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkDataSetMapper
+        m = vtkDataSetMapper()
+        m.SetInputData(fonte)
+        m.ScalarVisibilityOff()
+        a = vtkActor()
+        a.SetMapper(m)
+        a.GetProperty().SetColor(0.75, 0.77, 0.80)
+        a.GetProperty().SetOpacity(opacidade)
+        return a
+
+    @staticmethod
+    def _recorte(fonte, minimo: float | None, maximo: float | None):
+        """Parte do sólido com minimo ≤ campo ≤ maximo (None = sem limite), cortada dentro dos elementos."""
+        from vtkmodules.vtkFiltersGeneral import vtkClipDataSet
+        saida = fonte
+        for valor, por_baixo in ((minimo, False), (maximo, True)):
+            if valor is None:
+                continue
+            c = vtkClipDataSet()
+            c.SetInputData(saida)
+            c.SetValue(float(valor))
+            if por_baixo:
+                c.InsideOutOn()
+            c.Update()
+            saida = c.GetOutput()
+        return saida
+
+    @staticmethod
+    def _superficie(dados, suavizar: bool):
+        """Superfície do sólido; recortada por valor, suavizada como a do B5 (filtro sinc janelado, Taubin, 1995)."""
+        from vtkmodules.vtkFiltersCore import (
+            vtkCleanPolyData, vtkPolyDataNormals, vtkTriangleFilter, vtkWindowedSincPolyDataFilter)
+        from vtkmodules.vtkFiltersGeometry import vtkDataSetSurfaceFilter
+        sup = vtkDataSetSurfaceFilter()
+        sup.SetInputData(dados)
+        sup.Update()
+        poli = sup.GetOutput()
+        if suavizar and poli.GetNumberOfCells():
+            tri = vtkTriangleFilter()
+            tri.SetInputData(poli)
+            tri.Update()
+            limpo = vtkCleanPolyData()
+            limpo.SetInputData(tri.GetOutput())
+            limpo.Update()
+            liso = vtkWindowedSincPolyDataFilter()
+            liso.SetInputData(limpo.GetOutput())
+            liso.SetNumberOfIterations(25)
+            liso.SetPassBand(0.05)
+            liso.BoundarySmoothingOff()
+            liso.FeatureEdgeSmoothingOff()
+            liso.NonManifoldSmoothingOn()
+            liso.NormalizeCoordinatesOn()
+            liso.Update()
+            poli = liso.GetOutput()
+        normais = vtkPolyDataNormals()
+        normais.SetInputData(poli)
+        normais.SetFeatureAngle(60.0)
+        normais.Update()
+        return normais.GetOutput()
+
+    def _ator_superficie(self, poli, lut, lo: float, hi: float, opacidade: float = 1.0):
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+        mp = vtkPolyDataMapper()
+        mp.SetInputData(poli)
+        mp.SetLookupTable(lut)
+        mp.SetScalarRange(lo, hi)
+        mp.InterpolateScalarsBeforeMappingOn()
+        mp.SetColorModeToMapScalars()
+        a = vtkActor()
+        a.SetMapper(mp)
+        pr = a.GetProperty()
+        pr.SetInterpolationToPhong()
+        pr.SetAmbient(0.25)
+        pr.SetDiffuse(0.80)
+        pr.SetSpecular(0.15)
+        pr.SetSpecularPower(20)
+        pr.SetOpacity(opacidade)
+        if self.opcoes["malha"]:
+            pr.EdgeVisibilityOn()
+            pr.SetEdgeColor(0.15, 0.15, 0.15)
+            pr.SetLineWidth(0.5)
+        self._atores_cor.append(a)
+        return a
+
+    @staticmethod
+    def _isolinhas_faixas(poli, lo: float, hi: float):
+        """Isolinhas cinza nos limites das faixas da barra de cores (como as da densidade no B5)."""
+        from vtkmodules.vtkFiltersCore import vtkContourFilter
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+        cf = vtkContourFilter()
+        cf.SetInputData(poli)
+        for k in range(1, FAIXAS):
+            cf.SetValue(k - 1, lo + (hi - lo) * k / FAIXAS)
+        cf.Update()
+        mp = vtkPolyDataMapper()
+        mp.SetInputData(cf.GetOutput())
+        mp.ScalarVisibilityOff()
+        a = vtkActor()
+        a.SetMapper(mp)
+        a.GetProperty().SetColor(0.50, 0.50, 0.50)
+        a.GetProperty().SetLineWidth(1.0)
+        return a
+
+    def intervalos_visiveis(self) -> list[tuple[int, int]]:
+        """Faixas à vista agrupadas em intervalos contínuos (k0, k1), de baixo para cima."""
+        apagar, ocultas = int(self.opcoes["apagar_abaixo"]), self.opcoes["ocultas"]
+        vis = [k for k in range(FAIXAS) if k >= apagar and k not in ocultas]
+        out: list[tuple[int, int]] = []
+        for k in vis:
+            if out and out[-1][1] == k - 1:
+                out[-1] = (out[-1][0], k)
+            else:
+                out.append((k, k))
+        return out
+
+    def _camadas(self, fonte, lo: float, hi: float, lut) -> list:
+        """Sem faixa apagada: o sólido inteiro colorido, com as isolinhas das faixas. Com faixas apagadas: só as
+        partes nas faixas à vista, recortadas dentro dos elementos e suavizadas (não mais os cubos dos elementos);
+        quando só as de baixo saem, camadas aninhadas como no mapa topológico (as de fora semitransparentes)."""
+        d = (hi - lo) / FAIXAS
+        intervalos = self.intervalos_visiveis()
+        if intervalos == [(0, FAIXAS - 1)]:
+            poli = self._superficie(fonte, suavizar=False)
+            return [self._ator_superficie(poli, lut, lo, hi), self._isolinhas_faixas(poli, lo, hi)]
+        out = [self._sombra(fonte, 0.06)]
+        aninhar = not self.opcoes["ocultas"] and len(intervalos) == 1
+        for k0, k1 in intervalos:
+            minimo = None if k0 == 0 else lo + k0 * d
+            maximo = None if k1 == FAIXAS - 1 else lo + (k1 + 1) * d
+            if aninhar:
+                niveis = np.linspace(lo + k0 * d, lo + (FAIXAS - 1) * d, 4) if k0 < FAIXAS - 1 else [lo + k0 * d]
+                for n, nivel in enumerate(niveis):
+                    poli = self._superficie(self._recorte(fonte, float(nivel), None), suavizar=True)
+                    if not poli.GetNumberOfCells():
+                        continue
+                    ultima = n == len(niveis) - 1
+                    out.append(self._ator_superficie(poli, lut, lo, hi, 1.0 if ultima else 0.22 + 0.12 * n))
+                    if n == 0:                          # isolinhas só na camada de fora (dentro viram ruído)
+                        out.append(self._isolinhas_faixas(poli, lo, hi))
+                continue
+            poli = self._superficie(self._recorte(fonte, minimo, maximo), suavizar=True)
+            if poli.GetNumberOfCells():
+                out.append(self._ator_superficie(poli, lut, lo, hi))
+                out.append(self._isolinhas_faixas(poli, lo, hi))
+        # a camada opaca de dentro primeiro na lista de leitura de ponto
+        self._atores_cor.reverse()
+        return out
+
+    def _casca_principal(self, fonte, qual: str, nome: str, lo: float, hi: float) -> list:
+        """Com os traços das principais: a região onde a principal passa de 15 % do máximo, como casca clara
+        semitransparente (a referência da tração mostra essa casca). Só quando o campo escolhido é a mesma
+        principal (o recorte usa o campo desenhado)."""
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+        if qual != nome:
+            return []
+        poli = self._superficie(self._recorte(fonte, 0.15 * hi, None), suavizar=True)
+        if not poli.GetNumberOfCells():
+            return []
+        mp = vtkPolyDataMapper()
+        mp.SetInputData(poli)
+        mp.ScalarVisibilityOff()
+        a = vtkActor()
+        a.SetMapper(mp)
+        a.GetProperty().SetColor(0.80, 0.86, 0.92)
+        a.GetProperty().SetOpacity(0.18)
+        self._atores_cor.append(a)
+        return [a]
+
+    def _nota(self, texto: str):
+        """Notas abaixo da barra de cores (como «além de …: cor do fim» e as faixas apagadas das referências)."""
+        from vtkmodules.vtkRenderingCore import vtkTextActor
+        t = vtkTextActor()
+        t.SetInput(texto)
+        t.GetPositionCoordinate().SetCoordinateSystemToNormalizedViewport()
+        t.SetPosition(BARRA_POSICAO[0] - 0.005, BARRA_POSICAO[1])
+        tp = t.GetTextProperty()
+        tp.SetFontSize(10)
+        tp.SetColor(0.85, 0.85, 0.85)
+        tp.SetJustificationToRight()
+        tp.SetVerticalJustificationToBottom()
+        return t
 
     def _marcador_leitura(self, p, h: float) -> list:
         """Esfera no nó lido e o texto em 2D por cima de tudo (o texto 3D ficaria escondido pelo próprio sólido),
@@ -585,49 +725,66 @@ class Vista3DCampo(QWidget):
             out.append(self._prisma(cont, -0.6 * h, 0.0, rgb(CORES.bloco_3d_estaca), 0.55))
         return out
 
+    def _escala_tracos(self, qual: str) -> tuple[np.ndarray, np.ndarray, float]:
+        """(valor, direção, fim da escala) das principais nos centros dos elementos; o fim da escala é o percentil
+        98 dos valores (acima dele, cor do fim), como nas referências."""
+        ev, vec = self.campo.principais_centro()
+        if qual == "σ3":
+            val, dirs = -np.minimum(ev[:, 0], 0.0), vec[:, :, 0]
+        else:
+            val, dirs = np.maximum(ev[:, 2], 0.0), vec[:, :, 2]
+        positivos = val[val > 0]
+        fim = float(np.percentile(positivos, 98)) if len(positivos) else 1.0
+        return val, dirs, max(fim, 1e-6)
+
+    def _lut_tracos(self, qual: str, fim: float):
+        from vtkmodules.vtkCommonCore import vtkLookupTable
+        lut = vtkLookupTable()
+        lut.SetNumberOfTableValues(64)
+        lut.SetTableRange(0, fim)
+        for i in range(64):
+            lut.SetTableValue(i, *_cor(i / 63, _escala(qual)), 1.0)
+        lut.SetAboveRangeColor(*_cor(1.0, _escala(qual)), 1.0)
+        lut.UseAboveRangeColorOn()
+        lut.Build()
+        return lut
+
     def _tracos(self, qual: str, fator: float) -> list:
-        """Traços das tensões principais nos centros dos elementos: direção de σ3 (compressão) ou σ1 (tração),
-        comprimento e cor pelo valor; abaixo de 15 % do máximo ficam de fora."""
+        """Traços das tensões principais nos centros dos elementos: direção de σ3 (compressão) ou σ1 (tração), traço
+        inteiro (mesmo comprimento) e cor pelo valor; abaixo de 15 % do fim da escala ficam de fora."""
         from vtkmodules.util.numpy_support import numpy_to_vtk
         from vtkmodules.vtkCommonCore import vtkPoints
         from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
         from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
         c = self.campo
-        ev, vec = c.principais_centro()
-        if qual == "σ3":
-            val, dirs = -np.minimum(ev[:, 0], 0.0), vec[:, :, 0]
-        else:
-            val, dirs = np.maximum(ev[:, 2], 0.0), vec[:, :, 2]
-        vmax = float(val.max()) or 1.0
-        passo = float(np.min(np.ptp(c.pontos, axis=0)[:2])) / 12
+        val, dirs, fim = self._escala_tracos(qual)
+        # traço curto, do tamanho de ~0,7 do elemento (lado do cubo de mesmo volume), como nas referências
+        lado = float(np.prod(np.ptp(c.pontos, axis=0)) / max(len(c.centros), 1)) ** (1 / 3)
         pts, lin = vtkPoints(), vtkCellArray()
         cores = []
-        for k in np.where(val > 0.15 * vmax)[0]:
+        for k in np.where(val > 0.15 * fim)[0]:
             meio = c.centros[k]
-            dv = dirs[k] * passo * (0.35 + 0.65 * val[k] / vmax)
+            dv = dirs[k] * lado * 0.35
             lin.InsertNextCell(2, [pts.InsertNextPoint(*(meio - dv)), pts.InsertNextPoint(*(meio + dv))])
             cores.append(val[k])
         p = vtkPolyData()
         p.SetPoints(pts)
         p.SetLines(lin)
-        arr = numpy_to_vtk(np.array(cores, float), deep=True)
-        p.GetCellData().SetScalars(arr)
-        esc = "compressao" if qual == "σ3" else "tracao"
-        from vtkmodules.vtkCommonCore import vtkLookupTable
-        lut = vtkLookupTable()
-        lut.SetNumberOfTableValues(64)
-        lut.SetTableRange(0, vmax)
-        for i in range(64):
-            lut.SetTableValue(i, *_cor(i / 63, esc), 1.0)
-        lut.Build()
+        p.GetCellData().SetScalars(numpy_to_vtk(np.array(cores, float), deep=True))
         m = vtkPolyDataMapper()
         m.SetInputData(p)
-        m.SetLookupTable(lut)
-        m.SetScalarRange(0, vmax)
+        m.SetLookupTable(self._lut_tracos(qual, fim))
+        m.SetScalarRange(0, fim)
         a = vtkActor()
         a.SetMapper(m)
-        a.GetProperty().SetLineWidth(2.0)
+        a.GetProperty().SetLineWidth(1.5)
         return [a]
+
+    def _barra_tracos(self, qual: str) -> list:
+        _, _, fim = self._escala_tracos(qual)
+        titulo = "Compressão principal\n(MPa)" if qual == "σ3" else "Tração principal\n(MPa)"
+        barra = barra_escala(self._lut_tracos(qual, fim), titulo, "%.1f")
+        return [barra, self._nota("traço inteiro e cor do fim:\n98 % dos valores")]
 
     def _reacoes(self, h) -> list:
         from vtkmodules.vtkFiltersSources import vtkArrowSource
@@ -693,6 +850,8 @@ class Vista3DCampo(QWidget):
         tp.SetColor(0.05, 0.05, 0.05)
         tp.SetBackgroundColor(1, 1, 1)
         tp.SetBackgroundOpacity(0.95)
+        tp.SetFrame(True)
+        tp.SetFrameColor(0.2, 0.2, 0.2)
         return [a, t]
 
     # ------------------------------------------------------------------ câmera e quadro

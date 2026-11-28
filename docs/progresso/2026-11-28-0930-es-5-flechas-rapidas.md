@@ -1,4 +1,4 @@
-# ES.5: flechas das vigas 47 % mais rápidas, mesmo resultado (28/11/2026)
+## 28/11/2026 — ES.5: flechas das vigas 47 % mais rápidas, mesmo resultado
 
 Pedido do Eng. Rodrigo (28/11/2026 05h48 UTC, otimização geral). No processamento global, «Grelhas e vigas» levava
 172 s e o maior peso eram as flechas. A flecha de cada viga é a grelha não linear de Branson, cerca de 22 iterações da

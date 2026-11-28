@@ -1835,6 +1835,10 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     flexão NÃO VERIFICADO, com a pendência)
   - [x] U.15n (M.6, 28/11/2026) Memória do muro de arrimo (estabilidade externa por etapa, fuste, ponta, talão e arranjo)
     e da cortina de estacas (por trecho: geotecnia, estaca e viga de coroamento) pelo resultado do motor do MuroCalc
+  - [x] U.15o (M.7, 28/11/2026) Memorial pela janela de Relatórios: «Memorial de cálculo do grupo» no cabeçalho de cada
+    grupo e «Memorial de cálculo» no pilar, na viga e em cada fundação; aviso do grupo não conferido no memorial
+  - [ ] U.15p Guardar o resultado do processamento junto do projeto, para o memorial não depender da sessão aberta
+    (mexe no formato do projeto: recomendação, arquivo de resultados ao lado do projeto com a assinatura do modelo)
   - [ ] U.15m Memória da escada viga (`escada_viga_calculo.dimensionar`) e da sapata do equilíbrio da alavanca
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes
 

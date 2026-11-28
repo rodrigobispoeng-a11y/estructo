@@ -218,7 +218,6 @@ def memorial_da_selecao(projeto, edificio, documento_ids, caminho, data: str = "
     (`processamentos["pilares"]`); sem processamento, avisa. `nivel` (níveis de 28/11/2026): Intermediário ou
     Completo; None = o do critério, e o Básico (sem memória por elemento) vira Intermediário."""
     from estructo.aplicacoes import memorias as mm
-    from estructo.desenho import memorial_pdf as mp
     ids = list(documento_ids)
     docs = {d.id: d for d in edificio.documentos}
     memorias, avisos = [], []
@@ -282,6 +281,15 @@ def memorial_da_selecao(projeto, edificio, documento_ids, caminho, data: str = "
     if not memorias:
         avisos.append("Nenhum elemento escolhido tem memória de cálculo.")
         return avisos
+    return _gravar_memorial(projeto, edificio, memorias, caminho, data, processamentos, nivel, avisos)
+
+
+def _gravar_memorial(projeto, edificio, memorias, caminho, data, processamentos, nivel, avisos) -> list:
+    """O PDF do memorial detalhado de `memorias`, com o aviso dos grupos não conferidos (M.7, R.1b)."""
+    from estructo.aplicacoes import memorias as mm
+    from estructo.desenho import memorial_pdf as mp
+    avisos += [a for a in mm.avisos_de_conferencia(getattr(edificio, "processamento", None), memorias)
+               if a not in avisos]
     o = opcoes_do_memorial(projeto, edificio)
     titulo = memorias[0].elemento if len(memorias) == 1 else f"{len(memorias)} elementos"
     folha = em.Folha(f"Memorial detalhado — {titulo}", em.CONTEUDO_MEMORIAL, "A4")
@@ -293,3 +301,17 @@ def memorial_da_selecao(projeto, edificio, documento_ids, caminho, data: str = "
     mp.gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel, o["agrupamento"], o["secoes"], avisos,
                  (processamentos or {}).get("estabilidade"))
     return avisos
+
+
+def memorial_do_relatorio(projeto, edificio, chave: str, caminho, processamentos=None, elemento_id: str | None = None,
+                          data: str = "", nivel: str | None = None) -> list:
+    """M.7 (28/11/2026): o memorial detalhado de um grupo dos Relatórios (ou de um elemento dele) pelo último
+    processamento, fora da lista de emissão, com o aviso do grupo não conferido. Devolve os avisos; sem memória,
+    nada é gravado."""
+    from estructo.aplicacoes import memorias as mm
+    from estructo.resultados_grupos import TITULOS
+    memorias = mm.memorias_do_grupo(edificio, processamentos, chave, projeto, elemento_id)
+    if not memorias:
+        alvo = "Elemento" if elemento_id else f"Grupo {TITULOS.get(chave, chave)}"
+        return [f"Nenhum elemento com memória de cálculo ({alvo} sem resultado do processamento nesta sessão)."]
+    return _gravar_memorial(projeto, edificio, memorias, caminho, data, processamentos, nivel, [])

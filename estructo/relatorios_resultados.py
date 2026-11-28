@@ -138,6 +138,13 @@ def barra_de_acoes(*itens: tuple[str, str, str]) -> str:
     return f"<p style='margin:4px 0 8px 0'>{sep.join(links)}</p>"
 
 
+def barra_do_memorial(chave: str, elemento_id: str = "") -> str:
+    """M.7: o atalho «Memorial de cálculo» do elemento (a janela pergunta onde gravar o PDF)."""
+    alvo = f"{chave}/{elemento_id}" if elemento_id else chave
+    rotulo = "Memorial de cálculo deste elemento" if elemento_id else "Memorial de cálculo do grupo"
+    return barra_de_acoes(("memorial", alvo, rotulo))
+
+
 def selo(situacao: str) -> str:
     return f'<span style="color:{COR_SITUACAO[situacao]}; font-weight:600">{ROTULO_SITUACAO[situacao]}</span>'
 
@@ -362,6 +369,7 @@ def _cabecalho_grupo(ctx: Contexto, g) -> str:
         acao = f'<a href="acao:desmarcar/{g.chave}">Desfazer o aceite</a>'
     else:
         acao = f'<a href="acao:conferir/{g.chave}">Marcar o grupo como conferido</a>'
+    acao += f' &nbsp;|&nbsp; <a href="acao:memorial/{g.chave}">Memorial de cálculo do grupo</a>'      # M.7
     erros = "".join(f'<p style="color:{COR["erro"]}; margin:2px 0">✗ {escape(x)}</p>' for x in g.erros)
     return (f"<h1>{g.titulo}</h1><p class='sub'>{' · '.join(partes)}</p>{erros}"
             f"<table cellspacing='0' cellpadding='6' width='100%' style='border:1px solid {COR['borda']}'>"
@@ -462,7 +470,8 @@ def pagina_pilar(ctx: Contexto, pilar_id: str) -> str:
              f"<p class='sub'>{len(lances)} lance(s) · {selo(el.situacao)}"
              + (f" · {escape('; '.join(el.motivos))}" if el.motivos else "") + "</p>",
              barra_de_acoes(("3d", pilar_id, "Ver em 3D com as vigas que chegam"),
-                            ("esforcos", pilar_id, "Diagramas N, M e V no pórtico")),
+                            ("esforcos", pilar_id, "Diagramas N, M e V no pórtico"),
+                            ("memorial", f"pilares/{pilar_id}", "Memorial de cálculo")),
              "<h2>Armadura longitudinal</h2>",
              _tabela([("Lance", 1, 2), ("Pavimento", 1, 2), ("Seção (cm)", 1, 2), ("Armadura", 4, 1), ("ν", 1, 2),
                       (f"σd ({up})", 1, 2), ("λx / λy", 1, 2), ("2ª ordem local", 1, 2), ("Situação", 1, 2)],
@@ -678,7 +687,8 @@ def pagina_viga(ctx: Contexto, viga_id: str) -> str:
              f"<p class='sub'>{escape(el.local or '')} · {escape(r.secao)} cm · {_n(r.comprimento, 2)} m · "
              f"{len(r.vaos)} vão(s) · {selo(el.situacao)}</p>",
              barra_de_acoes(("3d", viga_id, "Ver em 3D com os apoios"), ("diagramas", viga_id, "Diagramas da viga"),
-                            ("esforcos", viga_id, "Diagramas no pórtico"))]
+                            ("esforcos", viga_id, "Diagramas no pórtico"),
+                            ("memorial", f"vigas/{viga_id}", "Memorial de cálculo"))]
     if r.erro:
         corpo.append(f"<p style='color:{COR['erro']}'>Sem dimensionamento: {escape(r.erro)}</p>")
         return _pagina("".join(corpo))
@@ -766,8 +776,9 @@ def pagina_fundacoes(ctx: Contexto, chave: str) -> str:
     linhas = []
     for el in g.elementos:
         v = el.valores
-        ver = (f"<a href='acao:3d/{el.elemento_id}' style='color:{COR['destaque']}; text-decoration:none'>3D</a>"
-               if el.elemento_id else "")
+        ver = (f"<a href='acao:3d/{el.elemento_id}' style='color:{COR['destaque']}; text-decoration:none'>3D</a> · "
+               f"<a href='acao:memorial/{chave}/{el.elemento_id}' style='color:{COR['destaque']}; "
+               "text-decoration:none'>Memorial</a>" if el.elemento_id else "")             # M.7
         if not v or len(v) < 12:
             linhas.append([escape(el.nome)] + ["—"] * (10 if chave == rgp.SAPATAS else 9) + [selo(el.situacao), ver])
             continue

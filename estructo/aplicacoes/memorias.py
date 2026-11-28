@@ -284,6 +284,55 @@ def memorias_de_contencoes(edificio, processamentos, pavimento_id: str = "", ids
                                        None if ids is None else set(ids))
 
 
+# --- M.7 (28/11/2026): o memorial pela janela de Relatórios, por grupo e por elemento ----------------------------------
+_PREFIXOS_GRUPO = (("Pilar ", "pilares"), ("Viga alavanca ", "sapatas"), ("Viga ", "vigas"), ("Laje ", "lajes"),
+                   ("Sapata ", "sapatas"), ("Bloco ", "blocos"), ("Muro ", "muros"), ("Cortina ", "cortinas"))
+
+
+def chave_do_grupo(m) -> str | None:
+    """O grupo dos Relatórios (`resultados_grupos`) a que a memória pertence, pelo tipo no nome do elemento; None para
+    o que não tem grupo (escada)."""
+    return next((g for pre, g in _PREFIXOS_GRUPO if m.elemento.startswith(pre)), None)
+
+
+def memorias_do_grupo(edificio, processamentos, chave: str, projeto=None, elemento_id: str | None = None) -> list:
+    """As memórias passo a passo de um grupo dos Relatórios (pilares, vigas, lajes, sapatas, blocos, muros, cortinas)
+    pelo último processamento; com `elemento_id`, só a desse elemento."""
+    if chave == "pilares":
+        ms = memorias_de_pilares(edificio, processamentos, projeto=projeto)
+    elif chave == "vigas":
+        ms = memorias_de_vigas(edificio, processamentos)
+    elif chave == "lajes":
+        ms = memorias_de_lajes(edificio, processamentos, projeto=projeto)
+    elif chave in ("sapatas", "blocos"):
+        ms = memorias_de_fundacoes(edificio, processamentos)
+    elif chave in ("muros", "cortinas"):
+        ms = memorias_de_contencoes(edificio, processamentos)
+    else:
+        ms = []
+    ms = [m for m in ms if chave_do_grupo(m) == chave]
+    return [m for m in ms if m.elemento_id == elemento_id] if elemento_id else ms
+
+
+def avisos_de_conferencia(registro, memorias) -> list[str]:
+    """R.1b no memorial: os grupos das memórias que o último processamento registrou e que não têm o aceite do
+    engenheiro com a mesma assinatura (avisa, não bloqueia)."""
+    from estructo import resultados_grupos as rgp
+    feitos = getattr(registro, "grupos_processados", None) or {}
+    conf = getattr(registro, "conferencias", None) or {}
+    avisos = []
+    for chave in dict.fromkeys(c for c in (chave_do_grupo(m) for m in memorias) if c in feitos):
+        reg = conf.get(chave) or {}
+        titulo = rgp.TITULOS.get(chave, chave)
+        if not reg:
+            avisos.append(f"{titulo}: grupo não conferido nos Relatórios; o memorial sai, mas falta o aceite do "
+                          "engenheiro.")
+        elif reg.get("assinatura") != feitos[chave]:
+            avisos.append(f"{titulo}: o resultado mudou desde o aceite de {reg.get('data', '')}; confira de novo nos "
+                          "Relatórios.")
+    return avisos
+
+
 def id_da_contencao(doc) -> str | None:
     """O id do muro ou da cortina de um detalhe de contenção (o que o resultado do cálculo usa), ou None."""
     app = doc.aplicacao or {}

@@ -168,6 +168,7 @@ class JanelaRelatorioCompatibilizacao(QDialog):
         self.item: Anotacao | None = None
         self.anotacao_para_abrir: str | None = None  # «Abrir na vista 3D»: a janela principal abre ao fechar
         self.pedir_pdf = False                       # «Gerar PDF»: a janela principal grava ao fechar
+        self.pdf_disciplina: str | None = None       # None = todas as disciplinas
         self.pedir_3d = False                        # «Abrir 3D da compatibilização»: a principal abre ao fechar
 
         coluna = QVBoxLayout(self)
@@ -196,9 +197,9 @@ class JanelaRelatorioCompatibilizacao(QDialog):
         titulo.setStyleSheet(f"font-size:14pt; font-weight:700; color:{CORES.texto};")
         self.botao_pdf = QPushButton("Gerar PDF")
         self.botao_pdf.setObjectName("gerarPdfCompatibilizacao")
-        self.botao_pdf.setToolTip("Grava o relatório em PDF ao lado do projeto (todas as disciplinas com item), com o "
-                                  "que foi alterado aqui, e abre")
-        self.botao_pdf.clicked.connect(self.gerar_pdf)
+        self.botao_pdf.setToolTip("Grava o relatório em PDF ao lado do projeto, com o que foi alterado aqui, e abre: "
+                                  "todas as disciplinas ou uma só (pedido de 27/11/2026)")
+        self.botao_pdf.setMenu(self._menu_pdf(self.botao_pdf))
         # pedido de 27/11/2026: o 3D da estrutura com os IFC das disciplinas, cada um com o seu estilo, mesma origem
         self.botao_3d_compat = QPushButton("Abrir 3D da compatibilização")
         self.botao_3d_compat.setObjectName("abrir3dCompatibilizacao")
@@ -230,6 +231,10 @@ class JanelaRelatorioCompatibilizacao(QDialog):
         self.titulo_disciplina = QLabel()
         self.titulo_disciplina.setObjectName("tituloDisciplina")
         self.titulo_disciplina.setStyleSheet(f"font-size:14pt; font-weight:700; color:{CORES.texto};")
+        self.botao_pdf_disc = QPushButton("Gerar PDF")
+        self.botao_pdf_disc.setObjectName("gerarPdfDisciplina")
+        self.botao_pdf_disc.setToolTip("PDF desta disciplina ou de todas")
+        self.botao_pdf_disc.setMenu(self._menu_pdf(self.botao_pdf_disc))
         self.filtro = QComboBox()
         self.filtro.setObjectName("filtroStatusCompatibilizacao")
         self.filtro.addItems((TODOS_STATUS, ABERTOS, *STATUS_ANOTACAO))
@@ -239,6 +244,7 @@ class JanelaRelatorioCompatibilizacao(QDialog):
         topo.addWidget(self.filtro)
         topo.addWidget(self.botao_disc_anterior)
         topo.addWidget(self.botao_disc_proxima)
+        topo.addWidget(self.botao_pdf_disc)
         lay.addLayout(topo)
 
         divisor = QSplitter(Qt.Orientation.Horizontal)
@@ -486,8 +492,34 @@ class JanelaRelatorioCompatibilizacao(QDialog):
         self.pedir_3d = True
         self.accept()
 
-    def gerar_pdf(self) -> None:
+    def _menu_pdf(self, pai) -> "QMenu":
+        from PySide6.QtWidgets import QMenu
+        menu = QMenu(pai)
+        menu.setObjectName("menuPdfCompatibilizacao")
+        menu.aboutToShow.connect(lambda m=menu: self._montar_menu_pdf(m))
+        return menu
+
+    def _montar_menu_pdf(self, menu) -> None:
+        """Todas as disciplinas, e cada disciplina com item (a aberta primeiro, quando há uma aberta)."""
+        menu.clear()
+        todas = menu.addAction("Todas as disciplinas")
+        todas.setObjectName("pdfTodas")
+        todas.triggered.connect(lambda: self.gerar_pdf(None))
+        menu.addSeparator()
+        ordem = self.disciplinas()
+        if self.disciplina in ordem:
+            ordem = [self.disciplina] + [d for d in ordem if d != self.disciplina]
+        for d in ordem:
+            n = len(da_area(self.anotacoes, d))
+            a = menu.addAction(f"{d} ({DESCRICAO_DISCIPLINA[d]}) · {n} item(ns)")
+            a.setObjectName(f"pdf_{d}")
+            a.setEnabled(n > 0)
+            a.triggered.connect(lambda _c=False, d=d: self.gerar_pdf(d))
+
+    def gerar_pdf(self, disciplina: str | None = None) -> None:
+        """Fecha guardando o que mudou; a janela principal grava o PDF de todas (None) ou de uma disciplina."""
         self.pedir_pdf = True
+        self.pdf_disciplina = disciplina
         self.accept()
 
     # --- tela ----------------------------------------------------------------------------------------------------

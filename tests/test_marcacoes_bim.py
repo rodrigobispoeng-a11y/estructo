@@ -337,8 +337,15 @@ def test_janela_em_cartoes_navega_disciplinas_itens_e_comenta(qtbot, tmp_path):
     assert [c.anotacao.titulo for c in j.cartoes_item] == ["Furo na viga V12"]
     j.mostrar_disciplinas()
     assert j.paginas.currentIndex() == 0
+    # Gerar PDF: todas ou uma disciplina (as sem item ficam desabilitadas)
+    j._montar_menu_pdf(j.botao_pdf.menu())
+    acoes = {a.objectName(): a for a in j.botao_pdf.menu().actions()}
+    assert acoes["pdfTodas"].isEnabled() and acoes["pdf_EST × HID"].isEnabled()
+    assert not acoes["pdf_EST × SAN"].isEnabled()
     # trabalha sobre cópia; o edifício só muda no OK da janela principal
     assert j.alterado() and e.anotacoes[4].status == "Em análise"
+    acoes["pdf_EST × HID"].trigger()
+    assert j.pedir_pdf and j.pdf_disciplina == "EST × HID"
 
 
 def test_janela_principal_abre_o_relatorio_e_o_item_no_3d(qtbot, monkeypatch):
@@ -365,3 +372,23 @@ def test_janela_principal_abre_o_relatorio_e_o_item_no_3d(qtbot, monkeypatch):
     assert cam.GetFocalPoint() == pytest.approx((1.0, 2.0, 0.0)) and cam.GetViewAngle() == pytest.approx(40.0)
     assert [m.texto for m in janela.vista.marcacoes().marcacoes] == ["Verificar escada"]
     janela.close()
+
+
+def test_pdf_de_uma_disciplina_em_arquivo_proprio(qtbot, monkeypatch, tmp_path):
+    from estructo.modelo import Obra, Projeto
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.janelas import relatorio_compatibilizacao as rc
+    jp = JanelaPrincipal()
+    qtbot.addWidget(jp)
+    e = _edificio_com_anotacoes()
+    jp.projeto = Projeto(obra=Obra("X"), edificios=[e])
+    jp.caminho_projeto = str(tmp_path / "obra.estr")
+    monkeypatch.setattr(rc.JanelaRelatorioCompatibilizacao, "exec", lambda self: (self.gerar_pdf("EST × HID"), 1)[1])
+    monkeypatch.setattr("PySide6.QtGui.QDesktopServices.openUrl", lambda *_a: True)
+    jp.janela_compatibilizacao(e)
+    pdf = tmp_path / "obra-Torre-compatibilizacao-EST-HID.pdf"
+    assert pdf.exists() and not (tmp_path / "obra-Torre-compatibilizacao.pdf").exists()
+    # só a HID: 2 itens (oráculo: _edificio_com_anotacoes tem 2 em EST × HID e 2 em EST × ARQ)
+    from estructo.desenho.relatorio_compatibilizacao import gerar_pdf
+    assert gerar_pdf(jp.projeto, e, tmp_path / "x.pdf", disciplinas=["EST × HID"]) == 2
+    assert gerar_pdf(jp.projeto, e, tmp_path / "y.pdf") == 4

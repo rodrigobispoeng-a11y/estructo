@@ -1215,13 +1215,15 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 aviso += f"; relatório não atualizado ({erro})"
         self.statusBar().showMessage(aviso, 6000)
 
-    def caminho_relatorio_compatibilizacao(self, edificio):
+    def caminho_relatorio_compatibilizacao(self, edificio, disciplina: str | None = None):
+        """PDF ao lado do projeto; o de uma disciplina leva a sigla dela no nome (…-compatibilizacao-EST-ARQ.pdf)."""
         from pathlib import Path
         base = Path(self.caminho_projeto) if self.caminho_projeto else self.pasta_capturas() / "projeto"
         nome = "".join(c if c.isalnum() or c in "-_" else "-" for c in edificio.nome).strip("-") or "edificio"
-        return base.with_name(f"{base.stem}-{nome}-compatibilizacao.pdf")
+        sufixo = "-" + "-".join(disciplina.replace("×", " ").split()) if disciplina else ""
+        return base.with_name(f"{base.stem}-{nome}-compatibilizacao{sufixo}.pdf")
 
-    def relatorio_compatibilizacao(self, edificio=None, caminho=None, abrir: bool = True):
+    def relatorio_compatibilizacao(self, edificio=None, caminho=None, abrir: bool = True, disciplina=None):
         """Relatório de compatibilização do edifício em PDF (G.11): todas as anotações das disciplinas, com as
         capturas; sem caminho, grava ao lado do projeto. Devolve o caminho, ou None sem edifício."""
         import os
@@ -1231,10 +1233,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if edificio is None:
             self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
             return None
-        caminho = caminho or self.caminho_relatorio_compatibilizacao(edificio)
+        caminho = caminho or self.caminho_relatorio_compatibilizacao(edificio, disciplina)
         caminho.parent.mkdir(parents=True, exist_ok=True)
         pasta = os.path.dirname(self.caminho_projeto) if self.caminho_projeto else None
-        n = gerar_pdf(self.projeto, edificio, caminho, pasta_base=pasta)
+        n = gerar_pdf(self.projeto, edificio, caminho, pasta_base=pasta,
+                      disciplinas=[disciplina] if disciplina else None)
         if abrir:
             from PySide6.QtCore import QUrl
             from PySide6.QtGui import QDesktopServices
@@ -1260,7 +1263,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if ok and janela.alterado():
             self._configurar(SubstituirAnotacoes(self.projeto, edificio, janela.anotacoes))
         if ok and janela.pedir_pdf:
-            self.relatorio_compatibilizacao(edificio)
+            self.relatorio_compatibilizacao(edificio, disciplina=janela.pdf_disciplina)
         if ok and janela.pedir_3d:
             self.abrir_3d_compatibilizacao(edificio)
         if ok and janela.anotacao_para_abrir:

@@ -336,7 +336,9 @@ def dimensionar(r: an.ResultadoPiscina, crit: CriteriosDimensionamento | None = 
                     mudou = True
             if not mudou:
                 break
-        if mudou:      # revisão B4: sem convergir, a escolha final com o φt da última volta (o da barra adotada)
+        if mudou:      # revisão B4: sem convergir, a escolha final com o maior φt de cada face (d a favor da segurança)
+            for chave in phi_t:
+                phi_t[chave] = max(BITOLAS)
             for chave, (fe, fs, _rot) in frentes.items():
                 escolha[chave] = escolher_barra(h, cob[chave[1]], phi_t[chave], fe, fs, fck, crit_sup)
         for (direcao, face), (fe, _fs, rot) in frentes.items():

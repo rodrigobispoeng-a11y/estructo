@@ -141,3 +141,13 @@ def test_criterios_da_central_chegam_ao_calculo():
     ent0 = pm.entrada_da_piscina(e, pav, pis)
     assert (ent0.solo.gama_sat, ent0.fatores.gama_agua, ent0.malha) == pytest.approx((20.0, 1.2, 0.25))
     assert pm.criterios_de_dimensionamento(None, e, pis).cobrimento == pytest.approx(0.045)
+
+
+def test_fck_diferenciado_da_parede_governa():
+    """Revisão PS.3b: parede com fck 25 numa piscina de fck 30 (edifício): o cálculo usa 25 (o menor)."""
+    e, pav, pis = _edificio()
+    pis.fck = 30.0
+    pav.paredes[0].fck = 25.0
+    assert pm.entrada_da_piscina(e, pav, pis, malha=0.5).fck == 25.0
+    pav.paredes[0].fck = None
+    assert pm.entrada_da_piscina(e, pav, pis, malha=0.5).fck == 30.0

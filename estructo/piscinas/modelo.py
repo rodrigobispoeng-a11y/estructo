@@ -217,7 +217,11 @@ def entrada_da_piscina(edificio, pavimento, piscina, *, projeto=None, malha: flo
     solo = an.SoloCalc(cota_terreno=cota - float(piscina.desnivel_terreno), kv=kv, gama=float(herda("gama")),
                        gama_sat=float(gama_sat), phi=float(herda("phi")), sobrecarga=float(herda("sobrecarga")),
                        nivel_agua=na)
-    fck = piscina.fck or getattr(pavimento, "fck", None) or edificio.fck
+    base = piscina.fck or getattr(pavimento, "fck", None) or edificio.fck
+    # fck diferenciado de parede ou laje: o menor governa (a favor da segurança, sem fck por superfície; revisão PS.3b)
+    proprios = [float(x.fck) for x in (*(paredes_m[i] for i in piscina.paredes), *(lajes_m[i] for i in piscina.lajes))
+                if getattr(x, "fck", None)]
+    fck = min([float(base), *proprios])
     return an.EntradaPiscina(tuple(paredes), tuple(lajes), regioes, nivel, solo, fck=float(fck), malha=malha,
                              fatores=fatores, cargas_area=tuple(cargas))
 

@@ -513,6 +513,8 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
     # duas passadas: na segunda, cada chamada já vê onde as outras ficaram (L.10n5: cantos da faixa da borda livre,
     # com os negativos das duas direções sobre o mesmo pilar)
     for f in regioes * 2:
+        if getattr(f, "chamada_externa", None) is not None:      # já foi para fora da laje (L.10n5)
+            continue
         outros_txt, outras_lin = list(caixas), list(linhas_fixas)
         for o in objetos:
             if o.ferro is not None and o.ferro is not f:
@@ -541,7 +543,7 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
         if len(pts0) > 3:
             # com o U da borda livre: a linha na ponta de dentro da barra, além da chamada (centrada no trecho reto)
             dentro = a0 if i_r == 0 else b0
-            faixas = [[[dentro[ku] if k == ku else q[k] for k in (0, 1)] for q in faixa0[:2]] + faixa0[2:], faixa0]
+            faixas = [faixa0, [[dentro[ku] if k == ku else q[k] for k in (0, 1)] for q in faixa0[:2]] + faixa0[2:]]
         for ft, fx_ in ((ft, fx_) for fx_ in faixas
                         for ft in (None, 0.3, 0.7, 0.15, 0.85, 0.45, 0.55, 0.2, 0.8, 0.35, 0.65, 0.25, 0.75)):
             f.faixa = list(fx_)
@@ -575,6 +577,42 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
         f.pontos = melhor[1]
         f.meio_chamada = f.meio_reta = melhor[2]
         f.faixa = melhor[3]
+        def reta(g):
+            q = [tuple(v) for v in g.pontos]
+            j = max(range(len(q) - 1), key=lambda k: math.dist(q[k], q[k + 1]))
+            return q[j], q[j + 1]
+
+        def cruza(g):
+            """Outra barra com U, perpendicular, cujo trecho reto cruza o desta: o canto da laje (U nas duas direções)."""
+            if g is f or len(g.pontos) <= 3:
+                return False
+            (c0, c1), (d0, d1) = reta(f), reta(g)
+            if (abs(c0[0] - c1[0]) < 1e-9) == (abs(d0[0] - d1[0]) < 1e-9):
+                return False
+            return (min(c0[0], c1[0]) - 1e-6 <= max(d0[0], d1[0]) and min(d0[0], d1[0]) - 1e-6 <= max(c0[0], c1[0])
+                    and min(c0[1], c1[1]) - 1e-6 <= max(d0[1], d1[1]) and min(d0[1], d1[1]) - 1e-6 <= max(c0[1], c1[1]))
+        if melhor[0] > 0 and len(pts0) > 3 and f.chamada_externa is None and any(cruza(g) for g in regioes):
+            # L.10n5 (cantos da laje lisa sem viga, recomendação adotada em 28/11/2026): sem lugar livre junto da
+            # barra com o U, a chamada vai para fora da borda livre, numa linha, com linha de chamada até a ponta
+            p_ = [tuple(q) for q in f.pontos]
+            a_, b_ = p_[i_r], p_[i_r + 1]
+            u_, o_ = (b_, a_) if i_r == 0 else (a_, b_)            # a ponta do U e a outra
+            alt = fd._altura("texto.corrente")
+            if vertical:
+                acima = u_[1] > o_[1]
+                ey = u_[1] + 10.0 * mm if acima else u_[1] - (10.0 + alt) * mm
+                f.chamada_externa, f.alinhamento_chamada_externa = [u_[0], ey], 0.5
+            else:
+                # barra horizontal: a chamada em pé, junto da borda livre do lado de fora (além do comprimento da
+                # perna), começando na altura da barra e indo para longe do canto; linha de chamada horizontal
+                esq = u_[0] < o_[0]
+                ex = u_[0] - 7.0 * mm if esq else u_[0] + (7.0 + alt) * mm
+                todos = [q[1] for g in regioes for q in g.pontos]
+                yc = (min(todos) + max(todos)) / 2
+                para_cima = u_[1] < yc                       # canto de baixo: o texto sobe; de cima: desce
+                f.chamada_externa = [ex, u_[1]]
+                f.angulo_chamada_externa = math.pi / 2
+                f.alinhamento_chamada_externa = 0.0 if para_cima else 1.0
     _afastar_nome_das_regioes(objetos, regioes, escala, caixas, linhas_fixas + cubetas, caixas_de, caixa, linhas_fixas)
 
 

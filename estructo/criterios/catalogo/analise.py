@@ -34,6 +34,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("analise_desaprumo_reducao_prumadas", "Desaprumo: reduzir θ1 pelo número de prumadas (1 sim, 0 não)",
                       "Análise global", 0.0, 0.0, 1.0, "adimensional", "11.3.3.4.1 (D-191)", ("escritório", "edifício"),
                       ("estabilidade global (γz)", "efeitos de 2ª ordem")),
+    # Fatia 1 de vento e estabilidade (28/11/2026): vento (NBR 6123:2023) e desaprumo (11.3.3.4.1) como casos do
+    # pórtico no processamento global. Desligado até a comparação com o TQS (D-368, decisão do Eng. Rodrigo)
+    DefinicaoCriterio("analise_acoes_horizontais", "Ações horizontais (vento e desaprumo) no processamento (1 sim, 0 não)",
+                      "Análise global", 0.0, 0.0, 1.0, "adimensional", "11.3.3.4.1; NBR 6123:2023 (D-368)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)", "efeitos de 2ª ordem")),
+    # D-366 (Eng. Rodrigo, 28/11/2026): S2 no meio de cada faixa entre pisos, como o TQS; o roteiro do IBRACON toma a
+    # cota do piso
+    DefinicaoCriterio("vento_cota_s2", "Vento: altura em que se toma o S2 de cada faixa entre pisos", "Análise global",
+                      "meio da faixa (TQS)", 0.0, 0.0, "adimensional", "NBR 6123:2023, 5.3.3 (D-366)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)", "efeitos de 2ª ordem"),
+                      tipo="escolha", opcoes=("meio da faixa (TQS)", "cota do piso (IBRACON)")),
     # Espaçamento da malha da grelha nas lajes maciças: 35 cm por padrão, como no TQS (Eng. Rodrigo, 08/11/2026,
     # DUVIDAS D-18; GRE_ESPACHORJP/GRE_ESPACVERJP no mapa de calibração). Cada tipo de laje terá o seu padrão;
     # nervuradas e treliçadas entram com o tipo de laje correspondente (funcionalidade "lajes_nervuradas").
@@ -253,6 +264,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "inercia_lajes": ("Análise", "Lajes"),
     "gama_z_nos_fixos": ("Análise",),
     "analise_desaprumo_reducao_prumadas": ("Análise",),
+    "analise_acoes_horizontais": ("Análise",),
+    "vento_cota_s2": ("Análise",),
     "grelha_espacamento_macica": ("Análise", "Lajes"),
     "portico_flexibilizar_ligacoes": ("Análise", "Vigas", "Pilares"),
     "portico_lepmol": ("Análise",),

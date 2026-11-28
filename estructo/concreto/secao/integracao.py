@@ -166,12 +166,71 @@ def _barras(secao: SecaoConcreto, plano: PlanoDeformacao) -> tuple[float, float,
     return n, mx, my, K
 
 
+def _integrais_tensao_e_tangente(secao: SecaoConcreto, plano: PlanoDeformacao, quebras,
+                                 inteiro: bool) -> tuple[np.ndarray, np.ndarray]:
+    """(`_integrais_concreto` da tensão, da tangente) do concreto, grau 2, numa passada só pelos lados (PG.3,
+    28/11/2026): a geometria de cada trecho (u, v, pesos e as potências de u e v) é a mesma para as duas funções e
+    sai uma vez. Cada operação é a do `_integrais_concreto`, na mesma ordem, sobre os mesmos blocos: o valor é igual
+    bit a bit (`tests/test_integracao_rapida.py`). Era o passo mais demorado do método geral dos pilares circulares."""
+    conc = secao.concreto
+    funcoes = (conc.tensao, conc.tangente)
+    gx, gy = plano.phi_y, plano.phi_x
+    g = float(np.hypot(gx, gy))
+    Is = [np.zeros((3, 3)), np.zeros((3, 3))]
+    geo = _geometria(secao)
+    escala, lados = geo[:2]
+    if g * escala < 1e-13:                     # deformação uniforme
+        A, Sx, Sy, Ixx, Iyy, Ixy = _momentos_de_area(secao, geo)
+        out = []
+        for funcao, I in zip(funcoes, Is):
+            s = float(funcao(np.array([plano.e0]))[0])
+            I[0, 0], I[1, 0], I[0, 1], I[2, 0], I[0, 2], I[1, 1] = A, Sy, Sx, Iyy, Ixx, Ixy
+            out.append(s * I)
+        return out[0], out[1]
+    c, s_ = gx / g, gy / g
+    uq = [(q - plano.e0) / g for q in quebras]
+    nos, pesos = _GL[8] if inteiro else _GL[16]
+    Js = [np.zeros((3, 3)), np.zeros((3, 3))]
+    qs = np.sort(np.asarray(uq, dtype=float))
+    for x0, y0, x1, y1 in lados:
+        u0, v0 = c * x0 + s_ * y0, -s_ * x0 + c * y0
+        u1, v1 = c * x1 + s_ * y1, -s_ * x1 + c * y1
+        ok = np.abs(u1 - u0) >= 1e-15
+        ua, va, ub, vb = u0[ok], v0[ok], u1[ok], v1[ok]
+        if ua.size == 0:
+            continue
+        lo, hi = np.minimum(ua, ub)[:, None], np.maximum(ua, ub)[:, None]
+        sobe = (ub > ua)[:, None]
+        meio = np.where(sobe, np.clip(qs[None, :], lo, hi), np.clip(qs[::-1][None, :], lo, hi))
+        P = np.concatenate([ua[:, None], meio, ub[:, None]], axis=1)
+        a_, b_ = P[:, :-1, None], P[:, 1:, None]
+        u = 0.5 * (b_ - a_) * nos + 0.5 * (a_ + b_)
+        w = 0.5 * (b_ - a_) * pesos
+        v = va[:, None, None] + ((vb - va) / (ub - ua))[:, None, None] * (u - ua[:, None, None])
+        e = (plano.e0 + g * u).ravel()
+        potu = [u ** p for p in range(3)]
+        potv = [v ** (q + 1) for q in range(3)]
+        for funcao, J in zip(funcoes, Js):
+            wf = w * np.asarray(funcao(e), dtype=float).reshape(u.shape)
+            for p in range(3):
+                up = wf * potu[p]
+                for q in range(3 - p):
+                    J[p, q] -= float(np.sum(up * potv[q])) / (q + 1)
+    for J, I in zip(Js, Is):
+        I[0, 0] = J[0, 0]
+        I[1, 0] = c * J[1, 0] - s_ * J[0, 1]
+        I[0, 1] = s_ * J[1, 0] + c * J[0, 1]
+        I[2, 0] = c * c * J[2, 0] - 2 * c * s_ * J[1, 1] + s_ * s_ * J[0, 2]
+        I[0, 2] = s_ * s_ * J[2, 0] + 2 * c * s_ * J[1, 1] + c * c * J[0, 2]
+        I[1, 1] = c * s_ * J[2, 0] + (c * c - s_ * s_) * J[1, 1] - c * s_ * J[0, 2]
+    return Is[0], Is[1]
+
+
 def esforcos(secao: SecaoConcreto, plano: PlanoDeformacao) -> Esforcos:
     """Esforços resistentes integrados de forma analítica (Green) mais as barras."""
     conc = secao.concreto
     inteiro = float(conc.n).is_integer()
-    i_sig = _integrais_concreto(secao, plano, _Funcao(conc.tensao, inteiro), conc.quebras())
-    i_tan = _integrais_concreto(secao, plano, _Funcao(conc.tangente, inteiro), conc.quebras())
+    i_sig, i_tan = _integrais_tensao_e_tangente(secao, plano, conc.quebras(), inteiro)   # PG.3: uma passada só
     n, mx, my, K = _montar(i_sig, i_tan)
     nb, mxb, myb, Kb = _barras(secao, plano)
     return Esforcos(n + nb, mx + mxb, my + myb, K + Kb)

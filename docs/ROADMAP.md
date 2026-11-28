@@ -2184,3 +2184,5 @@ Regra: só entra o que der resultado igual bit a bit à main (Guilherme-Anna e e
   mesas do pórtico refaziam a malha de elementos finitos a cada geração do pórtico e de cada grelha
 - [x] PG.2 Leitura dos esforços da viga sem somar a grelha inteira (`combinacoes.conferir`): `esforco_do_solver`, os
   momentos das lajes e o visualizador da grelha chamavam `combinar` só pelas recusas e pelos avisos
+- [x] PG.3 Tensão e tangente do concreto numa passada só pelos lados da seção (`integracao.esforcos`): o método
+  geral dos pilares (circulares e poligonais) integrava a mesma geometria duas vezes; 30 % mais rápido por chamada

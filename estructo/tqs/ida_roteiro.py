@@ -86,3 +86,36 @@ def roteiro(pacote: dict[str, Any]) -> str:
     if pacote["avisos"]:
         linhas += ["", "AVISOS (o que não entrou ou entrou simplificado)"] + [f"  - {a}" for a in pacote["avisos"]]
     return "\n".join(linhas) + "\n"
+
+
+# T.11f (27/11/2026, pedido do Eng. Rodrigo: «o mínimo esforço na transição entre os dois programas»): dois cliques
+# neste arquivo, na pasta da ida, fazem o ensaio, perguntam e montam + processam no TQS V26. O Python do TQS é procurado
+# nas instalações usuais (hipótese, D-682); a variável TQS_PYTHON manda, se definida. Texto em ASCII (cmd.exe).
+CANDIDATOS_PYTHON_TQS = (
+    r"C:\TQSWV26\TQSW\EXEC\Python\python.exe",
+    r"C:\TQSWV26\TQSW\EXEC\X64\Python\python.exe",
+    r"C:\TQSW\EXEC\Python\python.exe",
+    r"C:\TQSW\EXEC\X64\Python\python.exe",
+    r"C:\TQSAPP\TQSW\EXEC\Python\python.exe",
+    r"C:\TQSAPP\EXEC\Python\python.exe",
+)
+
+
+def script_bat(candidatos=CANDIDATOS_PYTHON_TQS) -> str:
+    """MONTAR-NO-TQS.bat (CRLF)."""
+    linhas = ["@echo off", "setlocal", 'cd /d "%~dp0"', 'set "PY=%TQS_PYTHON%"']
+    linhas += [f'if not defined PY if exist "{c}" set "PY={c}"' for c in candidatos]
+    linhas += [
+        "if not defined PY (",
+        "  echo Nao achei o Python do TQS V26. Defina a variavel TQS_PYTHON com o caminho do python.exe do TQS.",
+        "  pause", "  exit /b 1", ")",
+        "echo Python do TQS: %PY%",
+        '"%PY%" montar_no_tqs.py ida.json',
+        "if errorlevel 1 (pause & exit /b 1)",
+        "echo.",
+        'choice /c SN /m "Criar o edificio novo no TQS, lancar os elementos e processar"',
+        "if errorlevel 2 exit /b 0",
+        '"%PY%" montar_no_tqs.py ida.json --tudo',
+        "pause",
+    ]
+    return "\r\n".join(linhas) + "\r\n"

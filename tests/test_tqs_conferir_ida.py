@@ -10,6 +10,7 @@ arquivo do TQS no repositório. Oráculos à mão, em cm (unidade do Modelador):
 from __future__ import annotations
 
 import copy
+from pathlib import Path
 
 import pytest
 
@@ -199,3 +200,31 @@ def test_comando_conferir_a_montagem(qtbot, tmp_path):
     assert cm_.conferir_montagem_tqs() is True
     cm_.pedir_importacao_tqs = lambda fck: None                       # cancelado
     assert cm_.conferir_montagem_tqs() is False
+
+
+def test_trazer_do_tqs_sem_procurar_pastas(qtbot, tmp_path):
+    """Enviar ao TQS grava a pasta da ida; o script do TQS grava nela o tqs_edificio.json; «Trazer do TQS» acha tudo
+    sozinho, confere a montagem e abre a comparação na pasta do edifício montado."""
+    import json
+    from estructo.modelo import Obra, Projeto
+    from estructo_ui.janela_principal import JanelaPrincipal, configuracoes_do_usuario
+    janela = JanelaPrincipal()
+    qtbot.addWidget(janela)
+    cm_ = janela.comandos_modelador
+    mostrado, comparou = [], []
+    cm_.mostrar_consulta = lambda titulo, linhas, nota="": mostrado.append(linhas)
+    cm_.comparar_tqs = lambda: comparou.append(str(configuracoes_do_usuario().value("tqs/pasta_resultados")))
+    cm_.escolher_pasta_trazer = lambda: ""
+    janela.definir_projeto(Projeto(obra=Obra("x"), edificios=[origem()]))
+    destino = Path(cm_.enviar_ao_tqs(str(tmp_path / "ida")))
+    assert cm_.trazer_do_tqs() is False                                # ainda não montado: pede a pasta, cancelado
+    pasta = pasta_montada(tmp_path)
+    (destino / "tqs_edificio.json").write_text(json.dumps(
+        {"formato": "estructo-tqs-montado", "edificio": "EDIF", "pasta": str(pasta), "processado": True}),
+        encoding="utf-8")
+    globais = []
+    janela.processar_global = lambda grupos, titulo, e: globais.append(grupos) or "feito"   # sem o do Estructo
+    assert cm_.trazer_do_tqs() is True
+    assert ("Resultado", "o lançamento no TQS confere com o Estructo (1 mm)") in mostrado[-1]
+    assert comparou == [str(pasta)]
+    assert globais == [("formas", "grelhas", "portico", "vigas", "pilares", "fundacoes")]   # roda o global antes

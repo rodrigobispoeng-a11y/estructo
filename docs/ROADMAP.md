@@ -1374,6 +1374,10 @@ Dúvidas D-200 a D-219.
   a ligação à Central e à armação adotada fica com a do fendilhamento (Q.6d)
 - [x] Q.6f Geometria mínima (E13): embutimento mínimo da estaca e altura mínima do bloco como avisos BLO-13
   (D-653: 5 cm e 0,40 m, critérios `blocos_embutimento_min` e `blocos_altura_min`)
+- [x] Q.6g Fendilhamento sob o pilar conferido com a pele (D-652 «conferir primeiro», hipóteses da D-654) em toda
+  combinação ELU do bloco com vários pilares, mesmo sem treliça; Central BLO-20 com os estribos horizontais que faltam
+- [x] Q.6e2 Fissuração na Central com a armação adotada: combinações frequentes da análise no bloco, barras da faixa
+  (ou da malha uniforme), wk,lim da Tabela 13.4 pela CAA do edifício, BLO-21
 - [ ] Q.6 Verificações complementares restantes: G4 (D-201), arranque do pilar, fendilhamento,
   estaca tracionada, geometria mínima, travamento (D-210), fissuração
 - [ ] Q.7 Bloco flexível (D-247 d; o Eng. Rodrigo ainda vai analisar o bloco flexível com calma: o método todo é
@@ -1467,6 +1471,8 @@ Dúvidas D-200 a D-219.
     - [x] Q.9c1 Tirante superior entre pilares: As pela maior soma num corte, na malha superior (ou no ramo de cima
       dos estribos do bloco de 2 estacas) com a taxa da faixa sobre o pilar, e ancoragem do nó à face com a aderência
       da 9.3.1 (D-668, hipóteses conservadoras)
+    - [x] Q.9c2 Faixa do tirante superior = pilar + d e ponta da malha superior como gancho (α = 0,7), decisões do
+      Eng. Rodrigo (D-668)
   - [x] Q.9h Blocos de contorno não retangular (triangular do modelo B2=B3=B22, 5 estacas 3-2 e pentágono regular,
     hexágono): malha C=VAR, tirantes por lado em camadas, cinta em duas barras transpassadas, escoras entre estacas
     (D-481); aprovado pelo Eng. Rodrigo em 22/11/2026; capturas docs/capturas/q9h-*.png
@@ -1953,6 +1959,11 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     utilizando um modelo padrão»): `tools/tqs_ponte/montar_no_tqs.py`, roda no Python do TQS; ensaio por padrão,
     `--gravar` cria o edifício NOVO a partir do modelo padrão (`MODELO-PADRÃO-ESTRUCTO`) e lança plantas, pilares,
     vigas, lajes e cargas; vai junto na pasta do «Enviar ao TQS» (D-681). Falta a primeira rodada na V26
+  - [x] T.11f (27/11) Ciclo com o mínimo esforço (pedido do Eng. Rodrigo: «o mínimo esforço na transição entre os
+    dois programas e na coleta dos dados»): «Enviar ao TQS» grava o `MONTAR-NO-TQS.bat` (ensaio, pergunta, monta e
+    processa em lote na V26, `--tudo`); o script grava `tqs_edificio.json` na pasta da ida; «TQS › Trazer do TQS» acha
+    a última ida sozinho, confere a montagem, roda o global do Estructo se faltar e abre o «Comparar resultados» já na
+    pasta do edifício montado (D-682)
   - [ ] T.11d2 Processar no TQS e fechar o ciclo com «Comparar resultados» no edifício montado; o lote automático
     (`TQS.EXE -CMD:`, grava `GERENCIADOR.DAT` na pasta do edifício) só com a liberação do Eng. Rodrigo
 - [ ] T.12 Ponte de RESULTADOS com o TQS (pedido do Eng. Rodrigo em 26/11/2026: «facilitar as análises dos resultados»):
@@ -2054,7 +2065,7 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   fichas 19.5.2 e 22.6; D-665 (o livro não desconta a reação sob o pilar; arredondamentos; ábaco sem equilíbrio)
 - [x] VI.3c Lajes com fonte A: IBRACON v. 1, B07 ex. 9 (vigota), 10 (balanço com γn) e 12 (Tabelas 7.13 e 7.14).
   Feito em 27/11/2026: 16 testes em `tests/test_vi3c_lajes_ibracon.py`; fichas 13.2.4.1, 14.6.2.2 e 19.3.3.2; D-667
-  (mínima do negativo de continuidade pela maior espessura, a decidir; γn fica para a L.7c)
+  (mínima do negativo de continuidade pela maior espessura, decidida e aplicada; γn fica para a L.7c)
 - [ ] VI.4 Propriedades gerais da análise: equilíbrio, simetria da rigidez, invariância, superposição, determinismo,
   convergência de malha
 - [ ] VI.5 Pairwise por elemento (pilares, vigas, lajes, blocos, sapatas, muros) com relações metamórficas; mesmo

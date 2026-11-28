@@ -146,3 +146,13 @@ repetições, fck) e lança no modelo novo (`Model.file.OpenNewModel`):
 Cargas no caso 1 do TQS, permanente e variável, somadas pela natureza dos casos do Estructo. Ficam à mão, com aviso:
 pilar poligonal, carga em trecho de viga e carga por área numa região. Hipóteses a confirmar na primeira rodada em
 D-681. O fecho é a «TQS › Conferir a montagem» (seção 6).
+
+## 8. Ciclo com o mínimo esforço (T.11f, 27/11/2026)
+
+| Passo | Onde | O que o Eng. Rodrigo faz |
+|---|---|---|
+| 1 | Estructo | «TQS › Enviar ao TQS» (pasta nova `EST-…` com `ida.json`, roteiro, DXF, `montar_no_tqs.py` e `MONTAR-NO-TQS.bat`) |
+| 2 | Windows | Dois cliques no `MONTAR-NO-TQS.bat`: ensaio, pergunta S/N, cria o edifício a partir do modelo padrão, lança e processa em lote (`TQSExec.Job`: `TaskFolder` + `TaskGlobalProc` com plantas, grelha, pórtico, vigas dimensionadas, pilares e fundações) |
+| 3 | Estructo | «TQS › Trazer do TQS»: lê o `tqs_edificio.json` da última ida, confere a montagem (1 mm), roda o global do Estructo se faltar e abre a comparação de vigas, pilares, fundações e equilíbrio na pasta do montado |
+
+O Python do TQS é procurado nas instalações usuais; a variável `TQS_PYTHON` manda (D-682).

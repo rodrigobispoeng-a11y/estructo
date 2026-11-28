@@ -20,7 +20,9 @@ Cadeia:
    maior entre a da treliça e a do sólido, a superior vem do momento negativo, e a treliça sem solução deixa de ser
    erro (o bloco flexível é dimensionado pelo sólido; vale a maior armadura na transição, ROADMAP Q.7);
 6. `blocos.armacao.necessidades` + `armar` (dois ou mais estacas) ou `uma_estaca.armar` com a maior Nd (D-250): a
-   armação do detalhe.
+   armação do detalhe;
+7. Q.6e: a abertura de fissuras dos tirantes com as barras adotadas nas combinações frequentes da análise
+   (`fissuracao.verificar_armacao`, 17.3.3.2), com o wk,lim da Tabela 13.4 pela CAA do edifício (BLO-21).
 
 Nada é recusado em silêncio: o bloco que não fecha fica com o motivo (`erro`), sai no detalhe com a armação de partida
 e o aviso diz por quê.
@@ -49,6 +51,8 @@ class BlocoProcessado:
     flexivel: object = None                 # Q.7: `flexivel.Envoltoria` do bloco flexível (D-650)
     erro_flexivel: str | None = None        # Q.7: o sólido não rodou (motivo)
     ancoragem_flexivel: list = field(default_factory=list)   # D-650 b): `ComparacaoAncoragem` sólido × treliça
+    frequentes: list = field(default_factory=list)          # Q.6e: as combinações frequentes do bloco (ELS-W)
+    fissuracao: object = None               # Q.6e: `fissuracao.ConferenciaFissuracao` com a armação adotada
 
     @property
     def metodo(self) -> str:
@@ -74,8 +78,9 @@ class BlocoProcessado:
         serve como está (estaca acima da admissível, treliça sem solução, nó ou ancoragem acima do limite)."""
         from estructo.fundacoes.blocos import central
         saida = central.avisos_de_bloco(self.nome, self.bloco_id, self.pavimento_id, None, self.resultado)
-        return central.com_flexivel(saida, self.nome, self.bloco_id, self.pavimento_id, None, self.flexivel,
-                                    self.erro_flexivel, self.ancoragem_flexivel)
+        saida = central.com_flexivel(saida, self.nome, self.bloco_id, self.pavimento_id, None, self.flexivel,
+                                     self.erro_flexivel, self.ancoragem_flexivel)
+        return central.com_fissuracao(saida, self.nome, self.bloco_id, self.pavimento_id, None, self.fissuracao)
 
     def _codigos(self, gravidade: str) -> set:
         return {a.codigo for a in self.avisos_central() if a.gravidade == gravidade}
@@ -121,18 +126,19 @@ def tipos_dos_casos(snap) -> dict:
     return {**cm.TIPO_DO_CASO, **{c.id: getattr(c, "tipo", None) for c in snap.casos if getattr(c, "tipo", None)}}
 
 
-def combinacoes_do_bloco(bloco, combs, acoes: dict, tipos: dict) -> list:
+def combinacoes_do_bloco(bloco, combs, acoes: dict, tipos: dict, finalidades: tuple | None = None) -> list:
     """`blocos.cargas.Combinacao` do bloco do modelo para as combinações ELU e características da análise
     (`CombinacaoAnalise`, com `parcelas` = [(caso, fator)]) e as ações na fundação {combinação: {pilar: Esforcos}}.
     Os esforços vão ao sistema local do bloco (rotação θ do bloco); a ação horizontal (vento ou desaprumo) marca a
-    combinação para a geotecnia (D-201)."""
+    combinação para a geotecnia (D-201). `finalidades`: as que entram (padrão: ELU e característica; a frequente vai
+    à parte, para a abertura de fissuras, Q.6e, sem entrar na envoltória das reações)."""
     from estructo.fundacoes.blocos import cargas as cb
     from estructo.fundacoes.blocos.contrato import Carregamento
     from estructo.fundacoes.sapatas.cargas import para_local
     ids = set(bloco.pilares)
     saida = []
     for c in combs:
-        if c.finalidade not in (cb.ELU, cb.CARACTERISTICA):
+        if c.finalidade not in (finalidades or (cb.ELU, cb.CARACTERISTICA)):
             continue
         esf = {p: para_local(e, float(bloco.angulo)) for p, e in (acoes.get(c.nome) or {}).items() if p in ids}
         if not esf:
@@ -261,24 +267,41 @@ def ancoragem_detalhada(resultado, contrato, arm, nec, crit):
     """Os nós e as ancoragens de novo com a armadura detalhada: a ancoragem do tirante inferior (NBR 6118:2023, 9.4.2.5)
     usa a bitola das barras da faixa sobre as estacas e As,calc/As,ef da faixa, no lugar da bitola provisória do
     critério `blocos_phi_tirante` (que só vale antes do detalhe). α = 1,0 (barra sem gancho): a perna do U não entra
-    como gancho, hipótese conservadora. Sem faixa (tirante fora das direções x e y), fica o cálculo do critério."""
+    como gancho, hipótese conservadora. Sem faixa (tirante fora das direções x e y), fica o cálculo do critério.
+    O tirante superior (Q.9c1, D-668) usa a bitola da malha superior e α = 0,7 quando a ponta dela é gancho."""
     import math
     from dataclasses import replace
 
     from estructo.fundacoes.blocos import nos as vn
     faixas = [p for p in arm.pecas if p.familia.startswith("faixa")]
-    if not faixas or not nec.faixas:
+    superiores = [p for p in arm.pecas if p.familia.startswith("superior")]
+    if (not faixas or not nec.faixas) and not (superiores and nec.superiores):
         return resultado
-    phi = max(p.bitola for p in faixas)
-    razao = 0.0
-    for f in nec.faixas:
-        ef = sum(p.quantidade * p.grupos * math.pi * (p.bitola / 10.0) ** 2 / 4 for p in faixas
-                 if p.familia == f"faixa {f.direcao}" and p.posicao is not None and abs(p.posicao - f.posicao) < 1e-6)
-        razao = max(razao, 1.0 if ef <= 0 else min(1.0, f.as_cm2 / ef))
-    args = {**crit.ancoragem(), "phi_tirante": phi, "as_calc_sobre_as_ef": razao}
-    superiores = [p.bitola for p in arm.pecas if p.familia.startswith("superior")]
-    if superiores:      # Q.9c1 (D-668): o tirante superior com a bitola da malha superior detalhada
-        args["phi_superior"] = max(superiores)
+    from estructo.fundacoes.blocos.armacao import Parametros
+    crit_aco = Parametros().aco                 # aço das dobras do detalhe (Tabela 9.1)
+    args = dict(crit.ancoragem())
+    if faixas and nec.faixas:
+        razao = 0.0
+        for f in nec.faixas:
+            ef = sum(p.quantidade * p.grupos * math.pi * (p.bitola / 10.0) ** 2 / 4 for p in faixas
+                     if p.familia == f"faixa {f.direcao}" and p.posicao is not None
+                     and abs(p.posicao - f.posicao) < 1e-6)
+            razao = max(razao, 1.0 if ef <= 0 else min(1.0, f.as_cm2 / ef))
+        args.update(phi_tirante=max(p.bitola for p in faixas), as_calc_sobre_as_ef=razao)
+    if superiores and nec.superiores:      # Q.9c1 (D-668): o tirante superior com a bitola da malha superior detalhada
+        from estructo.aplicacoes.sapata import perna_minima_gancho
+        phi_s = max(p.bitola for p in superiores)
+        args["phi_superior"] = phi_s
+        # D-668 (Eng. Rodrigo, 27/11/2026): a ponta conta como gancho (α = 0,7) se toda peça superior tem a perna do
+        # gancho a 90° (8ø + D/2 + ø, 9.4.2.3, ao cm mais próximo) e o cobrimento é ≥ 3ø (9.4.2.5)
+        def _gancho(p):
+            pmin = perna_minima_gancho(p.bitola, crit_aco)
+            # perna ao cm mais próximo, como o gancho do bloco de 2 estacas do modelo do escritório (prancha 007:
+            # ø6.3 com perna 7 para 8ø + D/2 + ø = 7,25), até 0,5 cm abaixo da conta (D-668)
+            return (len(p.trechos) == 3 and pmin is not None
+                    and min(p.trechos[0], p.trechos[2]) >= math.floor(pmin + 0.5 + 1e-9)
+                    and 100 * contrato.cobrimento >= 3 * p.bitola / 10.0 - 1e-9)
+        args["gancho_superior"] = all(_gancho(p) for p in superiores)
     combs = []
     for c in resultado.combinacoes:
         if c.trelica is None:
@@ -371,13 +394,16 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoBlocos:
     from estructo.analitico import combinacoes as cm
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.fundacoes.blocos import calculo as ck
+    from estructo.fundacoes.blocos import fissuracao as fs
     from estructo.fundacoes.blocos.criterios import parametros
     from estructo.modelo.blocos import para_contrato
     # `portico`: a saída de `portico_resolvido` já pronta (processamento global, 22/11/2026)
     snap, resultados, combs, avisos = portico if portico is not None else pm.portico_resolvido(projeto, edificio, "blocos")
     avisos = list(avisos)
     uteis = [c for c in combs if c.finalidade in ("ELU", "característica")]
-    acoes = cm.acoes_na_fundacao(snap, resultados, uteis)
+    freq = [c for c in combs if c.finalidade == "frequente"]
+    acoes = cm.acoes_na_fundacao(snap, resultados, uteis + freq)
+    wk_lim = fs.wk_limite(getattr(edificio, "caa_projeto", None))
     tipos = tipos_dos_casos(snap)
     crit_proj = getattr(projeto, "criterios", ()) or ()
     nomes = {p.id: p.nome for p in edificio.pilares}
@@ -395,6 +421,7 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoBlocos:
                 item.erro_armacao = f"modelo: {erro}"
                 continue
             item.combinacoes = [_renomear(c, nomes) for c in item.combinacoes]
+            item.frequentes = [_renomear(c, nomes) for c in combinacoes_do_bloco(b, freq, acoes, tipos, ("frequente",))]
             crit = parametros(crit_proj, getattr(edificio, "norma", "NBR 6118:2023"), edificio=edificio.id,
                               elemento=b.id)
             item.resultado = ck.calcular_bloco(contrato, item.combinacoes, crit)
@@ -405,6 +432,9 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoBlocos:
             if item.resultado.erro_reacoes is None and (
                     item.flexivel is not None or not any(c.erro for c in item.resultado.combinacoes)):
                 _armar(item, contrato, crit)
+            if item.armacao is not None and len(contrato.estacas) >= 2:
+                # Q.6e: abertura de fissuras dos tirantes com as barras adotadas (17.3.3.2), BLO-21 na Central
+                item.fissuracao = fs.verificar_armacao(contrato, item.armacao, item.frequentes, crit, wk_lim)
     return ProcessamentoBlocos(blocos, list(avisos))
 
 

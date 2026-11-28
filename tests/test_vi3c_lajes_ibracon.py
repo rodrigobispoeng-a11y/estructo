@@ -106,3 +106,20 @@ def test_ex9_vigota_armadura_ca60_e_ca50():
     assert r60.as_calc == pytest.approx(0.37, abs=0.02)
     r50 = fx.dimensionar_md(0.09, 0.10, 0.015, 20, 1.6, 500, 0.42, 0.035)
     assert r50.as_calc == pytest.approx(0.37 * 600 / 500, abs=0.02)
+
+
+@pytest.mark.parametrize(("h_a", "h_b", "md", "as_min_livro", "d_cm"), [
+    (0.08, 0.09, 5.60, 1.35, 5.18),     # L1/L2
+    (0.08, 0.08, 1.46, 1.20, 5.18),     # L1/L4
+    (0.12, 0.08, 1.81, 1.80, 5.18),     # L3/L4
+])
+def test_ex12_minima_do_negativo_pela_laje_mais_grossa(h_a, h_b, md, as_min_livro, d_cm):
+    """[IB1] B07 ex. 12, Tabela 7.14: a mínima do negativo sobre a viga comum é 0,15 %·h com a MAIOR espessura das duas
+    lajes (L1/L2: 0,15 %·9 = 1,35; L3/L4: 0,15 %·12 = 1,80 cm²/m) e o d sai da menor (nota ** da tabela). Decisão do
+    Eng. Rodrigo na D-667 (27/11/2026): o motor segue o livro. Cobrimento 2,5 cm e ø6,3: d = 8 − 2,5 − 0,315 = 5,18 cm."""
+    from types import SimpleNamespace
+    par = dm.ParametrosLaje(fck=30, cobrimento=0.025, bitolas=(6.3,))
+    cam = dm.dimensionar_continuidade(SimpleNamespace(h=h_a), "x1", md, SimpleNamespace(h=h_b), "x0", 0.0, par)
+    assert cam.as_min == pytest.approx(as_min_livro, abs=1e-6)
+    assert cam.d * 100 == pytest.approx(d_cm, abs=0.01)
+    assert cam.as_calc == pytest.approx(dm.as_flexao(md, min(h_a, h_b), d_cm / 100, 30, 500), abs=0.02)

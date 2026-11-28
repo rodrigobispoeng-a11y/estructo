@@ -155,8 +155,8 @@ class TiranteSuperior:
     """Q.9c1 (D-668): tirante superior da treliça B3 numa direção das barras (x ou y). `as_cm2`: a maior soma, num
     corte perpendicular à direção, das componentes das áreas dos tirantes superiores tracionados que o atravessam
     (As = T/fyd), como `secoes_uniformes`; `faixa`: largura (m) em que as barras da malha superior contam para ele, a
-    menor dimensão, perpendicular à direção, das seções (pilar ou estaca) em que esses tirantes chegam (hipótese
-    conservadora da D-668: só as barras sobre o pilar)."""
+    menor dimensão, perpendicular à direção, das seções (pilar ou estaca) em que esses tirantes chegam mais a altura
+    útil d (D-668 item 1, Eng. Rodrigo, 27/11/2026), no máximo a dimensão do bloco."""
     direcao: str
     as_cm2: float
     faixa: float
@@ -306,8 +306,8 @@ def necessidades(res, arranque: Arranque | None = None, estribos: EstriboArranqu
                 lados[chave] = lado
     faixas = tuple(Faixa(d, p, a) for (d, p), a in sorted(linhas.items()))
     if sups:
-        avisos.add("tirante superior armado pela malha superior com a taxa da faixa sobre o pilar na largura toda "
-                   "(hipótese conservadora, D-668)")
+        avisos.add("tirante superior armado pela malha superior com a taxa da faixa do pilar + d na largura toda "
+                   "(D-668)")
     return Necessidades(dist_x, dist_y, faixas, face, uni_x, uni_y, arranque, estribos, tuple(sorted(avisos)),
                         tuple(lados[k] for k in sorted(lados)), superiores=tuple(sups[k] for k in sorted(sups)))
 
@@ -378,7 +378,7 @@ def _secoes(trelica, tipo: str) -> tuple[float, float]:
 def tirantes_superiores(trelica, bloco: Bloco) -> tuple[TiranteSuperior, ...]:
     """Q.9c1 (D-668): os tirantes superiores tracionados da treliça por direção das barras: a maior soma por corte
     (`_secoes`, As = T/fyd) e a faixa, a menor largura perpendicular das seções em que eles chegam (pilar: extensão do
-    contorno; estaca: diâmetro)."""
+    contorno; estaca: diâmetro) mais d, no máximo o lado do bloco (D-668)."""
     nos = trelica.modelo.nos
     usadas = [b for b in trelica.barras if b.barra.tipo == "superior" and b.forca > 0 and 1e4 * b.as_nec >= MIN_AS]
     if not usadas:
@@ -397,7 +397,11 @@ def tirantes_superiores(trelica, bloco: Bloco) -> tuple[TiranteSuperior, ...]:
             continue
         donos = {nos[i].dono for b in usadas for i in (b.barra.i, b.barra.j)
                  if abs(nos[b.barra.j].xyz[comp] - nos[b.barra.i].xyz[comp]) > 1e-9}
-        saida.append(TiranteSuperior(d, a_s, min(largura(o, k) for o in donos)))
+        # D-668 item 1 (Eng. Rodrigo, 27/11/2026): faixa = seção + d (d/2 de cada lado, abertura da biela sob o pilar
+        # até a altura útil, Schlaich, Schäfer e Jennewein, 1987), no máximo a dimensão do bloco
+        d_util = bloco.altura - trelica.modelo.d_linha
+        lado = max(p[k] for p in bloco.contorno) - min(p[k] for p in bloco.contorno)
+        saida.append(TiranteSuperior(d, a_s, min(lado, min(largura(o, k) for o in donos) + d_util)))
     return tuple(saida)
 
 

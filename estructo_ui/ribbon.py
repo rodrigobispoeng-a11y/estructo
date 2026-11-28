@@ -586,6 +586,10 @@ ETAPAS: tuple[Etapa, ...] = (
                           GrupoRibbon("Para o TQS", (_g("bim.enviar_tqs", "Enviar ao TQS", "enviar_tqs",
                                                         palavras=("TQS", "exportar", "roteiro", "lançamento",
                                                                   "ida")),
+                                              # T.11f (27/11/2026): volta automática (conferência + resultados)
+                                              _g("bim.trazer_tqs", "Trazer do TQS", "trazer_tqs",
+                                                 palavras=("TQS", "volta", "comparar", "resultados", "montagem",
+                                                           "ciclo")),
                                               # T.11d (27/11/2026): o lançado no TQS × o edifício de origem
                                               _g("bim.conferir_montagem_tqs", "Conferir a montagem",
                                                  "conferir_montagem_tqs",

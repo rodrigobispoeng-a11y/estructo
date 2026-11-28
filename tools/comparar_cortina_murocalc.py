@@ -36,15 +36,17 @@ CASOS = {
 
 def estructo(d):
     """A cortina lançada no Estructo (largura da viga pela `largura_viga_inicial`, como no lançamento)."""
-    ed = Edificio("Cortina", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação")])
+    pavs = d.get("pavimentos") or [("Fundação", 0.0, 3.0, "Fundação")]
+    ed = Edificio("Cortina", "Residencial", pavimentos=[Pavimento(*p) for p in pavs])
     proj = Projeto(edificios=[ed])
-    k = dict(d); k["phi"] = math.radians(k["phi"]); k.pop("furo", None)
+    k = dict(d); k["phi"] = math.radians(k["phi"]); k.pop("furo", None); k.pop("pavimentos", None)
+    k.pop("fases_app", None)
     gsat = k.pop("gama_sat", None)
-    c = ct.CortinaEstacas(nome="CE1", id="CE1", pontos=k.pop("pontos", [(0.0, 0.0), (6.0, 0.0)]), integrado=False,
+    c = ct.CortinaEstacas(nome="CE1", id="CE1", pontos=k.pop("pontos", [(0.0, 0.0), (6.0, 0.0)]), integrado=k.pop("integrado", False),
                           largura_viga=ct.largura_viga_inicial(k["diametro"], k.get("diametro_primaria")), **k)
     if gsat is not None:
         c.gama_sat = gsat
-    ed.pavimentos[0].cortinas.append(c)
+    ed.pavimentos[-1 if d.get("pavimentos") else 0].cortinas.append(c)
     if d.get("furo"):                     # P.6h6: a sondagem lançada na planta
         from estructo.modelo.sondagens import CamadaSolo, Sondagem
         f = d["furo"]
@@ -92,6 +94,8 @@ def murocalc(d, r_est):
             z_na, _ = SP.na_proposto(f)
             SP.aplicar(s, linhas, copy.deepcopy(linhas), f, z_na, 0.0)
         c["armadura"]["automatica"] = True
+        if d.get("fases_app"):            # P.6h7: as fases digitadas na aba Fases do app (item 8.37)
+            c["fases"] = copy.deepcopy(d["fases_app"])
         segs.append(s)
     p["segments"] = segs
     p = MP.validate(p)
@@ -120,6 +124,16 @@ CASOS["C9 justaposta D60 H4 q10 com a sondagem SP-01"] = dict(tipologia="Justapo
                       dict(top=4.0, bottom=7.0, description="ARGILA MOLE", type="Argila"),
                       dict(top=7.0, bottom=21.0, description="AREIA COMPACTA", type="Areia")],
               water_depth=3.0, dry=False))
+
+# P.6h7 (D-684): térreo na cota 0 (topo), subsolo 1 a −3,00, subsolo 2 no fundo (−6,00, não trava); no app, a aba Fases
+# com «Escavação em balanço» (ativo) e a final com lajes rígidas a 0 e 3,00 m (repouso)
+CASOS["C10 justaposta D60 H6 q10 travada pelas lajes (0 e 3,00 m)"] = dict(tipologia="Justaposta", diametro=0.60,
+    espacamento=0.60, altura_escavacao=6.0, gama=18.0, phi=30.0, coesao=0.0, sobrecarga=10.0, metodo="Rankine",
+    integrado=True, pavimentos=[("Fundação", -7.0, 1.0, "Fundação"), ("Subsolo 02", -6.0, 2.94, "Subsolo"),
+                                ("Subsolo 01", -3.0, 3.0, "Subsolo"), ("Térreo", 0.0, 3.0, "Térreo")],
+    fases_app=[dict(nome="Escavação em balanço", final=False, apoios=[], tipo_empuxo="ativo"),
+               dict(nome="Travada pelas lajes", final=True, tipo_empuxo="repouso",
+                    apoios=[dict(cota=0.0, tipo="laje"), dict(cota=3.0, tipo="laje")])])
 
 CHAVES = ["n_estacas", "n_armadas", "s", "ficha", "comprimento", "Md", "Vd", "Mk", "Vk", "desloc_topo", "delta_topo", "z_pe"]
 

@@ -49,6 +49,9 @@ HIPOTESES = (
     "solo homogêneo, o do empuxo efetivo da cortina (sem as camadas da sondagem)",
     "critérios da cortina do MuroCalc (D-138 e D-155 do app), os principais pela Central de critérios",
 )
+TRAVADA = ("cortina integrada travada pelas lajes dos subsolos (P.6h7, D-684): escavação em balanço até o fundo e "
+           "depois as lajes como apoios rígidos, empuxo em repouso na fase final; as reações das lajes ainda não vão ao "
+           "pórtico (próxima fatia)")
 INTEGRADA = ("cortina marcada como integrada ao pórtico calculada isolada, em balanço (a integração ao pórtico é a "
              "próxima fatia; D-600)")
 ESCAVADA = "estaca «Escavada» calculada como escavada sem fluido (γc = 3,1, NBR 6122:2022, Tabela 4; D-600)"
@@ -137,6 +140,7 @@ def projeto_da_cortina(edificio, cortina, projeto=None) -> dict:
     topo = mc.cota_do_topo(cortina, pav.cota)
     fundo = topo - H
     solo = solo_da_cortina(edificio, cortina, projeto)
+    lajes = lajes_da_cortina(edificio, cortina)
     na_contido = (None if ef.nivel_agua is None else float(ef.nivel_agua)) if solo is None else solo.na_contido
     crit_app = mp.new_criteria_cortina()
     for chave, app in CRITERIOS.items():
@@ -172,6 +176,8 @@ def projeto_da_cortina(edificio, cortina, projeto=None) -> dict:
                  provisoria=bool(_criterio(projeto, edificio, cortina, "cortinas_provisoria")))
         if solo is not None:                 # P.6h6: o perfil do furo (item 8.53d do app; `_aplicar_solos_perfil`)
             c["solos"], c["perfil"] = copy.deepcopy(solo.solos), copy.deepcopy(solo.perfil)
+        if lajes:                            # P.6h7 (D-684): fases da cortina travada pelas lajes dos subsolos
+            c["fases"] = fases_travadas(lajes)
         c["viga"].update(b=float(cortina.largura_viga), h=float(cortina.altura_viga))
         c["armadura"].update(cobrimento=_cobrimento(edificio, cortina), automatica=True)
         segmentos.append(s)
@@ -186,6 +192,39 @@ def solo_da_cortina(edificio, cortina, projeto=None):
     from estructo.modelo import cortinas as mc
     ef = mc.empuxo_efetivo(edificio, cortina, projeto)
     return solo_da_sondagem(edificio, cortina, ef, mc.cota_do_topo(cortina, _pavimento(edificio, cortina).cota))
+
+
+TOL_COTA = 1e-6
+
+
+def lajes_da_cortina(edificio, cortina) -> list[tuple[str, float]]:
+    """P.6h7 (D-684): (pavimento, profundidade z do topo do terreno contido, m) das lajes que travam a cortina
+    integrada: os pavimentos do edifício (menos os de fundação) com a cota entre o topo do terreno contido (inclusive) e
+    o fundo da escavação (exclusive: o piso no fundo não trava, D-684 c). Cortina não integrada: [] (balanço isolada)."""
+    from estructo.modelo import cortinas as mc
+    if not cortina.integrado:
+        return []
+    topo = mc.cota_do_topo(cortina, _pavimento(edificio, cortina).cota)
+    fundo = topo - float(cortina.altura_escavacao)
+    saida = []
+    for pav in edificio.pavimentos:
+        if getattr(pav, "tipo", "") == "Fundação":
+            continue
+        cota = float(pav.cota)
+        if fundo + TOL_COTA < cota <= topo + TOL_COTA:
+            saida.append((pav.nome, round(max(0.0, topo - cota), 9)))
+    return sorted(saida, key=lambda x: x[1])
+
+
+def fases_travadas(lajes) -> list[dict]:
+    """As fases do app (item 8.37a/b, `cortina.fases`) da cortina travada (D-684), na sequência das notas do método
+    executivo (escavação até o fundo, fundações, depois as lajes de baixo para cima): 1) escavação completa em balanço,
+    empuxo ativo, γf 1,3 de construção (padrão do app); 2) final, as lajes como apoios rígidos (tipo «laje», rigidez
+    None) instalados na deformada da fase 1 (análise incremental, item 8.37c do app), empuxo em repouso K0 = 1 − sen φ'
+    (D-198 do muro com topo travado)."""
+    return [dict(nome="Escavação em balanço", final=False, apoios=[], tipo_empuxo="ativo"),
+            dict(nome="Travada pelas lajes", final=True, tipo_empuxo="repouso",
+                 apoios=[dict(cota=z, tipo="laje") for _n, z in lajes])]
 
 
 def hipoteses_da_cortina(solo) -> tuple[str, ...]:
@@ -219,7 +258,11 @@ def dimensionar_cortina(edificio, cortina, projeto=None) -> ResultadoCortina:
     dado não serve (a Central de avisos mostra)."""
     avisos: list[str] = []
     if cortina.integrado:
-        avisos.append(INTEGRADA)
+        try:
+            travada = bool(lajes_da_cortina(edificio, cortina))
+        except ValueError:
+            travada = False
+        avisos.append(TRAVADA if travada else INTEGRADA)
     if cortina.tipo_estaca == "Escavada":
         avisos.append(ESCAVADA)
     try:
@@ -231,6 +274,8 @@ def dimensionar_cortina(edificio, cortina, projeto=None) -> ResultadoCortina:
     if solo is not None:
         avisos.extend(solo.avisos)
     hip = hipoteses_da_cortina(solo)
+    if lajes_da_cortina(edificio, cortina):
+        hip = ("cortina travada pelas lajes dos subsolos, calculada isolada (fases do app, item 8.37; D-684)",) + hip[1:]
     trechos = []
     for i, seg in enumerate(p["segments"]):
         try:

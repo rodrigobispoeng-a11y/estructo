@@ -19,6 +19,7 @@ Hipóteses de escolha (lados, nomes, alturas) em D-800.
 """
 from __future__ import annotations
 
+import functools
 import math
 import re
 import unicodedata
@@ -209,6 +210,13 @@ def _segmento_no_poligono(a, b, poligono) -> bool:
     return False
 
 
+@functools.lru_cache(maxsize=100_000)
+def _caixa_planta(contorno) -> tuple[float, float, float, float]:
+    xs = [c[0] for c in contorno]
+    ys = [c[1] for c in contorno]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
 def esconde(p, ponto: Vetor, d: Vetor) -> bool:
     """O prisma `p` corta o raio ponto + t·d (t > 0) até a câmera."""
     px, py, pz = ponto
@@ -239,6 +247,13 @@ def esconde(p, ponto: Vetor, d: Vetor) -> bool:
             return False
     a = (px + ta * dx, py + ta * dy)
     b = (px + tb * dx, py + tb * dy)
+    # rejeição pela caixa em planta (exata: os testes abaixo só dão verdadeiro dentro da caixa do contorno aumentada
+    # da tolerância `pg.TOL`; otimização bit a bit igual, 28/11/2026)
+    cx0, cy0, cx1, cy1 = _caixa_planta(p.contorno)
+    folga = 2 * pg.TOL
+    if (max(a[0], b[0]) < cx0 - folga or min(a[0], b[0]) > cx1 + folga or max(a[1], b[1]) < cy0 - folga
+            or min(a[1], b[1]) > cy1 + folga):
+        return False
     if math.dist(a, b) < 1e-9:
         return pg.ponto_no_poligono(a, list(p.contorno)) == pg.DENTRO
     if not _segmento_no_poligono(a, b, list(p.contorno)):

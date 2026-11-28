@@ -196,3 +196,37 @@ def otimizar(bloco: Bloco, carga: Carregamento, fracao: float = 0.3, raio: float
     if not convergiu:
         avisos.append(f"otimização parou em {max_iter} iterações sem convergir (mudança de ρ ≥ {tol})")
     return ResultadoTopologia(bloco, p.sistema.malha, rho_f, p.passivos, fracao, hist, it, convergiu, avisos)
+
+
+@dataclass(frozen=True)
+class BarraNaTopologia:
+    tipo: str
+    nome: str                        # «nó–nó»
+    forca: float                     # kN, tração > 0
+    densidade: float                 # ρ̃ média dos elementos a até `raio` do eixo da barra (ponderada pelo volume)
+
+
+def densidade_nas_barras(top: ResultadoTopologia, trelica, raio: float | None = None) -> list[BarraNaTopologia]:
+    """Q.5g3b: para cada barra com força da treliça B3 (`bielas.ResultadoBT`), a densidade média da topologia ao
+    longo do eixo dela: perto de 1, a barra passa por onde a otimização pôs material; perto de 0, por onde ela
+    esvaziou. Só compara (não muda a treliça). `raio` padrão: o maior lado de célula da malha."""
+    m = top.malha
+    tam = np.array([m.tamanho(e) for e in range(len(m.elementos))])
+    vol = tam.prod(axis=1)
+    centros = np.array([m.origem(e) for e in range(len(m.elementos))]) + tam / 2
+    raio = raio or float(tam.max())
+    mod = trelica.modelo
+    saida = []
+    for r in trelica.barras:
+        if abs(r.forca) < 1e-6 or not r.barra.ativa:
+            continue
+        a, b = np.asarray(mod.nos[r.barra.i].xyz, float), np.asarray(mod.nos[r.barra.j].xyz, float)
+        ab = b - a
+        t = np.clip(((centros - a) @ ab) / max(float(ab @ ab), 1e-12), 0.0, 1.0)
+        perto = np.linalg.norm(centros - (a + t[:, None] * ab), axis=1) <= raio
+        if not perto.any():
+            continue
+        rho = float(vol[perto] @ top.densidade[perto] / vol[perto].sum())
+        saida.append(BarraNaTopologia(r.barra.tipo, f"{mod.nos[r.barra.i].id}–{mod.nos[r.barra.j].id}", r.forca,
+                                      rho))
+    return saida

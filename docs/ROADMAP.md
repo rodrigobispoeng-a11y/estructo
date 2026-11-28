@@ -583,7 +583,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)
 - [x] M.1 [validação] ADR do servidor MCP: SDK e licença, transporte local, níveis de permissão (Leitura, Proposta, Execução), mapeamento dos comandos de domínio e rastro na auditoria. VALIDADO por Eng. Rodrigo em 12/11/2026: "aprovo o ADR 008" (ADR-0008 aceito; D-160 a D-163 pelas hipóteses do ADR)
   (12/11/2026: ADR-0008 proposto, D-160 a D-163; AGUARDA VALIDAÇÃO do Eng. Rodrigo)
-- [ ] M.2 Servidor MCP de leitura e modelagem, sobre os comandos de domínio (depois do M.1)
+- [x] M.2 Servidor MCP de leitura e modelagem, sobre os comandos de domínio (depois do M.1)
   - [x] M.2a Sem tela: catálogo de comandos (`estructo/aplicacao/catalogo.py`, unidades da borda m, cm, graus, tf),
     sessão com os três níveis, propostas, proposta obsoleta e registro da IA no projeto (`estructo/mcp/sessao.py`),
     servidor por stdio (`python -m estructo.mcp`), `mcp` 2.3.0 registrado; testes com cliente em memória e stdio
@@ -595,9 +595,14 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     - [x] M.2b2 Prévia fantasma da proposta selecionada na planta e no 3D, realce do que a IA criou ou mudou até a
       próxima ação do usuário; ligar e desligar também em Arquivo › Opções › IA (MCP), lembrando a escolha
       e recusa do pedido também durante arrasto ou menu aberto (hoje só com diálogo modal)
-  - [ ] M.2c Catálogo maior: envelopes `criar_pilar`, `criar_viga`, `criar_laje`, `criar_eixo`, espelhar, matriz,
-    dividir e unir vigas, os `COMANDOS` de volumetria e paramétricos; recursos `estructo://projeto/...`;
-    pedido composto (uma ação só); `capturar_vista`; ponte `estructo-mcp-ponte`
+  - [x] M.2c Catálogo maior
+    - [x] M.2c1 Envelopes `criar_pilar`, `criar_viga`, `criar_laje`, `criar_eixo` (unidades da borda, nome automático,
+      o mesmo `criar` do lançamento e o crivo de consistência)
+    - [x] M.2c2 Espelhar, matriz, dividir e unir vigas, os `COMANDOS` de volumetria e paramétricos
+    - [x] M.2c3 Recursos `estructo://projeto/...` e pedido composto (uma ação só)
+    - [x] M.2c4 `capturar_vista` e ponte `estructo-mcp-ponte`
+- [ ] M.2d Sobras do M.2: imagem da tela pela IA (PNG da planta e do 3D como o engenheiro vê, pela borda Qt),
+  envelope de `redefinir_detalhes` (ID do detalhe na biblioteca), latência medida no Predator (meta 100 ms do ADR)
 
 ## Fase N — Objetos de volumetria (PLANEJAMENTO 15.4, pedido de 10/11/2026)
 Sólidos 3D sem caráter estrutural, só de volumetria, para o IFC e a compatibilização. Fora da análise, das cargas, do

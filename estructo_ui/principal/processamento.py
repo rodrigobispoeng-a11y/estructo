@@ -1243,6 +1243,13 @@ class ProcessamentoMixin:
         self._calculadora_estaca.show()
         return self._calculadora_estaca
 
+    def abrir_calculadora_laje(self):
+        """P.12c-laje: calculadora de laje maciça isolada (grelha e dimensionamento das lajes do modelo)."""
+        from estructo_ui.janelas.calculadora_laje import CalculadoraLaje
+        self._calculadora_laje = vigiar_verificacao(CalculadoraLaje())
+        self._calculadora_laje.show()
+        return self._calculadora_laje
+
     def abrir_calculadora_alavanca(self):
         """P.12b2: calculadora de viga alavanca isolada. Ainda não há motor de dimensionamento da viga alavanca (os
         esforços chegam com o G04T/G10A): abre o editor da sapata de divisa com viga alavanca (P.6a4) fora do modelo,

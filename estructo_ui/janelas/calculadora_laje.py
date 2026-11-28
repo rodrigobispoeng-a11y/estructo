@@ -1,0 +1,190 @@
+"""P.12c-laje: calculadora de laje maciça isolada (Ferramentas › Calculadora › Laje, botão `calculadora.laje`).
+
+À esquerda, a laje retangular (vãos entre eixos, h, cargas) e as vigas de bordo; à direita, λ e a direção de trabalho,
+os momentos de cálculo por faixa (grelha do pavimento provisório) e a armadura de cada camada (Md, As calculada, As
+mínima e a regra, bitola e espaçamento adotados), pelo mesmo motor das lajes maciças do modelo
+(`lajes.calculadora`). A tela não calcula: monta a entrada e converte unidades na borda.
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import QLocale, Qt
+from PySide6.QtWidgets import (
+    QDoubleSpinBox, QFormLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QScrollArea, QSplitter, QTableWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget)
+
+from estructo import unidades as un
+from estructo.lajes import calculadora as cl
+from estructo_ui.ferramenta_isolada import (
+    ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, SecaoRecolhivel, aplicar_estilo,
+    botao_principal)
+
+
+def _numero(minimo, maximo, valor, casas=2, sufixo="") -> QDoubleSpinBox:
+    s = QDoubleSpinBox()
+    s.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))
+    s.setRange(minimo, maximo)
+    s.setDecimals(casas)
+    s.setValue(valor)
+    if sufixo:
+        s.setSuffix(f" {sufixo}")
+    return s
+
+
+class CalculadoraLaje(QWidget):
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Calculadora de laje maciça")
+        self.resize(1500, 900)
+        self.resultado = None
+        self.u_area = un.unidade_de_apresentacao("pressao")
+        self.u_mom = un.unidade_de_apresentacao("momento")
+        d = cl.DadosLajeIsolada()
+
+        def carga(v):
+            return _numero(0.0, 1e3, un.de_interna(v, "pressao", self.u_area), 3, self.u_area)
+
+        self.nome = QLineEdit(d.nome)
+        self.vao_x = _numero(0.5, 20.0, d.vao_x, 2, "m")
+        self.vao_y = _numero(0.5, 20.0, d.vao_y, 2, "m")
+        self.h = _numero(0.05, 0.60, d.h, 3, "m")
+        self.permanente = carga(d.permanente)
+        self.variavel = carga(d.variavel)
+        self.b_viga = _numero(0.10, 1.0, d.b_viga, 3, "m")
+        self.h_viga = _numero(0.20, 3.0, d.h_viga, 3, "m")
+
+        def secao(titulo, simbolo, linhas):
+            sec = SecaoRecolhivel(titulo, True, simbolo=simbolo)
+            f = QFormLayout()
+            f.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            f.setVerticalSpacing(8)
+            for rot, w in linhas:
+                if rot is None:
+                    f.addRow(w)
+                else:
+                    f.addRow(rot, w)
+            sec.layout_conteudo.addLayout(f)
+            return sec
+
+        nota = QLabel("Vigas de bordo sem continuidade e sem peso próprio (só a rigidez). O peso próprio da laje "
+                      "entra pela grelha; as cargas acima são as adicionais. Materiais e cobrimento: os critérios "
+                      "padrão das lajes.")
+        nota.setWordWrap(True)
+        nota.setObjectName("textoSecundario")
+        self.secoes = {
+            "Laje": secao("Laje", "▭", (("Nome", self.nome), ("Vão em x (eixos)", self.vao_x),
+                                        ("Vão em y (eixos)", self.vao_y), ("Espessura h", self.h))),
+            "Cargas": secao("Cargas", "↧", (("Permanente adicional", self.permanente),
+                                            ("Variável (uso)", self.variavel))),
+            "Vigas de bordo": secao("Vigas de bordo", "▦", (("Largura", self.b_viga), ("Altura", self.h_viga),
+                                                            (None, nota)))}
+        self.calcular_bt = botao_principal("Calcular")
+        self.calcular_bt.setShortcut("F5")
+        self.calcular_bt.clicked.connect(self.calcular)
+        self.erro = QLabel()
+        self.erro.setWordWrap(True)
+        self.erro.setObjectName("textoErro")
+        self.estado = FaixaEstado()
+
+        entrada = QWidget()
+        col = QVBoxLayout(entrada)
+        col.setContentsMargins(0, 0, 6, 0)
+        col.setSpacing(10)
+        for sec in self.secoes.values():
+            col.addWidget(sec)
+        col.addWidget(self.erro)
+        col.addStretch(1)
+        rolagem = QScrollArea()
+        rolagem.setWidget(entrada)
+        rolagem.setWidgetResizable(True)
+        rolagem.setFrameShape(QScrollArea.Shape.NoFrame)
+        rolagem.setMinimumWidth(400)
+
+        self.resumo = QLabel()
+        self.resumo.setWordWrap(True)
+        self.tabela = QTableWidget(0, 8)
+        self.tabela.setObjectName("tabelaCamadasLaje")
+        self.tabela.setHorizontalHeaderLabels(("Camada", "Direção", "Lado", f"Md ({self.u_mom}/m)", "As calc (cm²/m)",
+                                               "As mín (cm²/m)", "Adotada", "Situação"))
+        self.tabela.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.tabela.verticalHeader().setVisible(False)
+        self.tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.tabela.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
+        self.avisos = QListWidget()
+        self.avisos.setWordWrap(True)
+        direita = QWidget()
+        ld = QVBoxLayout(direita)
+        ld.setContentsMargins(0, 0, 0, 0)
+        ld.addWidget(self.estado)
+        ld.addWidget(self.resumo)
+        ld.addWidget(self.tabela, 2)
+        ld.addWidget(QLabel("Avisos"))
+        ld.addWidget(self.avisos, 1)
+        self.divisor = QSplitter()
+        self.divisor.addWidget(rolagem)
+        self.divisor.addWidget(direita)
+        self.divisor.setStretchFactor(1, 1)
+        self.divisor.setSizes([460, 1040])
+
+        cabecalho = CabecalhoFerramenta("Calculadora de laje maciça")
+        cabecalho.adicionar_acao(self.calcular_bt)
+        corpo = QWidget()
+        cc = QVBoxLayout(corpo)
+        cc.setContentsMargins(12, 10, 12, 10)
+        cc.addWidget(FaixaInfo("Cálculo isolado · não vinculado ao modelo · grelha do pavimento e o mesmo "
+                               "dimensionamento das lajes maciças do modelo", f"m · {self.u_area}"))
+        cc.addWidget(self.divisor, 1)
+        raiz = QVBoxLayout(self)
+        raiz.setContentsMargins(0, 0, 0, 0)
+        raiz.setSpacing(0)
+        raiz.addWidget(cabecalho)
+        raiz.addWidget(corpo, 1)
+        for w in entrada.findChildren(QDoubleSpinBox):
+            w.valueChanged.connect(self._entrada_mudou)
+        self.calcular()
+        aplicar_estilo(self)
+
+    def _entrada_mudou(self, *_args) -> None:
+        if self.estado.estado == ATUALIZADO:
+            self.estado.definir(DESATUALIZADO, "os dados mudaram depois do último cálculo; clique em Calcular (F5)")
+
+    def dados(self) -> cl.DadosLajeIsolada:
+        p = lambda w: un.para_interna(w.value(), "pressao", self.u_area)      # noqa: E731
+        return cl.DadosLajeIsolada(self.nome.text().strip() or "L1", self.vao_x.value(), self.vao_y.value(),
+                                   self.h.value(), p(self.permanente), p(self.variavel), self.b_viga.value(),
+                                   self.h_viga.value())
+
+    def calcular(self) -> bool:
+        try:
+            lp = cl.calcular(self.dados())
+        except ValueError as erro:
+            self.erro.setText(f"⚠ {erro}")
+            self.estado.definir(FALHA, str(erro))
+            return False
+        if lp.erro is not None or lp.dimensionamento is None:
+            self.erro.setText(f"⚠ {lp.erro}")
+            self.estado.definir(FALHA, str(lp.erro))
+            return False
+        self.erro.setText("")
+        self.resultado = lp
+        pa, dim = lp.painel, lp.dimensionamento
+        tipo = "armada em uma direção" if pa.uma_direcao else "armada em cruz"
+        self.resumo.setText(
+            f"<b>{lp.nome}</b>: lx = {un.formatar_numero(pa.lx, 2)} m, ly = {un.formatar_numero(pa.ly, 2)} m, "
+            f"λ = {un.formatar_numero(pa.lam, 2)} ({tipo}; barras principais em {pa.direcao_principal}); "
+            f"h = {un.formatar_numero(100 * pa.h, 1)} cm; fck {un.formatar_numero(dim.parametros.fck, 0)} MPa.")
+        self.tabela.setRowCount(len(dim.camadas))
+        for i, c in enumerate(dim.camadas):
+            md = un.de_interna(c.md, "momento", self.u_mom)
+            valores = (c.papel, c.direcao, c.lado or "—", un.formatar_numero(md, 3),
+                       un.formatar_numero(c.as_calc, 2), f"{un.formatar_numero(c.as_min, 2)} ({c.regra_min})",
+                       f"Ø {un.formatar_numero(c.bitola, 1)} c/ {un.formatar_numero(100 * c.espacamento, 1)} "
+                       f"({un.formatar_numero(c.as_efetiva, 2)})", "Atende" if c.ok else "Não atende")
+            for j, v in enumerate(valores):
+                self.tabela.setItem(i, j, QTableWidgetItem(str(v)))
+        self.avisos.clear()
+        for a in lp.avisos:
+            self.avisos.addItem(str(a))
+        if self.avisos.count() == 0:
+            self.avisos.addItem("Sem avisos.")
+        self.estado.definir(ATUALIZADO, "todas as camadas atendem" if dim.ok else "há camada que não atende")
+        return True

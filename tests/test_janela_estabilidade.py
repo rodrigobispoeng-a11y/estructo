@@ -6,7 +6,7 @@ from PySide6.QtCore import QSettings
 from estructo.analitico import estabilidade as es
 from estructo.unidades import KN_POR_TF
 from estructo_ui.janelas import em_segundo_plano
-from estructo_ui.janelas.estabilidade_global import JanelaEstabilidadeGlobal
+from estructo_ui.janelas.estabilidade_global import JanelaEstabilidadeGlobal, situacao_dos_deslocamentos
 from test_estabilidade_alfa import _balanco
 
 
@@ -72,3 +72,23 @@ def test_grafico_polar(qtbot, relatorio):
     j.grandeza_polar.setCurrentIndex(2)
     assert j.polar.pontos[0][1] == pytest.approx(max(ln.gama_z for ln in relatorio.combinacoes))
     assert not j.polar.grab().isNull()
+
+
+def test_tabela_de_deslocamentos_de_servico(qtbot, relatorio):
+    """S.11d: uma linha por caso de vento, em cm, com o pior piso e a explicação por piso."""
+    j = JanelaEstabilidadeGlobal(relatorio, "C")
+    qtbot.addWidget(j)
+    [d] = relatorio.deslocamentos
+    assert j.deslocamentos.topLevelItemCount() == 1
+    item = j.deslocamentos.topLevelItem(0)
+    v = d.verificacao
+    assert item.text(0) == "Vento 0°"
+    assert item.text(1) == f"{100 * v.topo:.3f}".replace(".", ",")
+    assert item.text(3) == f"{100 * v.limite_topo:.3f}".replace(".", ",")
+    assert item.text(7) == situacao_dos_deslocamentos(d)
+    j.deslocamentos.setCurrentItem(item)
+    linhas = j.texto_explicacao()
+    assert linhas[0].startswith("Deslocamentos de serviço do Vento 0°")
+    assert any("ψ1 = 0,3" in t for t in linhas) and any("D-371" in t for t in linhas)
+    assert sum("hi/850 = " in t for t in linhas) == len(v.pisos)
+    assert j.casos.currentItem() is None and j.combinacoes.currentItem() is None

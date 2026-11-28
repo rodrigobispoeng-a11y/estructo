@@ -411,7 +411,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.avisar_trava_tqs()
 
     def _iniciar_painel_bloco(self) -> None:
-        """Aba «Armadura longitudinal» do bloco (TQS V26, 28/11/2026; D-720): só no detalhe que traz os campos do
+        """Aba «Armadura longitudinal» do bloco (TQS V26, 28/11/2026; D-723): só no detalhe que traz os campos do
         painel (`aplicacao["longitudinal"]`, arranjo de 2 estacas). Abre nela, como o editor de blocos do TQS."""
         self.painel_bloco = None
         app = getattr(self.vista.doc, "aplicacao", None)

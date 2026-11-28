@@ -9,7 +9,7 @@ O que mudou:
 - Visualizador, grupo «Flechas»: «Alvenarias» (mostra as paredes em azul, atende, ou magenta, com o valor e o limite;
   linhas «parede» na tabela e a contagem no título), «Indicar parede» (dois cliques, exclusivo com «Reta») e «Limpar
   paredes». Ícones novos `alvenarias_flechas`, `indicar_alvenaria`, `limpar_alvenarias`.
-- D-721 item 5 (hipóteses). Captura `docs/capturas/flechas-grelha-alvenarias.png`.
+- D-724 item 5 (hipóteses). Captura `docs/capturas/flechas-grelha-alvenarias.png`.
 
 Testes: `tests/test_flechas_grelha.py` (oráculo à mão da parábola: 10 mm no limite de 6 m, 11 mm não passa, trecho de
 3 m com distorção 1/300; paredes do modelo com o trecho da viga), `test_visualizador_esforcos`, `test_aparencia_controles`.

@@ -108,7 +108,7 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
                        for j, c in enumerate(pavimento.get("cortes", []))],
             "niveis_auxiliares": [_construir(NivelAuxiliar, n, f"{caminho}.niveis_auxiliares[{j}]")
                                   for j, n in enumerate(pavimento.get("niveis_auxiliares", []))],
-            "alinhamentos_alvenaria": [_construir(AlinhamentoAlvenaria, _pontos_em_tuplas(x),        # D-721
+            "alinhamentos_alvenaria": [_construir(AlinhamentoAlvenaria, _pontos_em_tuplas(x),        # D-724
                                                   f"{caminho}.alinhamentos_alvenaria[{j}]")
                                        for j, x in enumerate(pavimento.get("alinhamentos_alvenaria", []))]}
 

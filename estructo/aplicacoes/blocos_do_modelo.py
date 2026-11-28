@@ -105,7 +105,7 @@ def _armados(edificio, pavimento, criterios=(), proc=None) -> tuple[list, list[s
 
 
 def _com_painel(contrato, arm, bloco, proc) -> tuple:
-    """Painel «Armadura longitudinal» do editor (TQS V26, D-720): (armação com a bitola e a quantidade impostas
+    """Painel «Armadura longitudinal» do editor (TQS V26, D-723): (armação com a bitola e a quantidade impostas
     pelo engenheiro em `bloco.armadura_editor`, campos do painel com o As,calc do dimensionamento). Só no arranjo de 2
     estacas; nos outros, (armação, [])."""
     from estructo.fundacoes.blocos import armacao as ar

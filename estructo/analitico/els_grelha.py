@@ -156,6 +156,9 @@ def resolver(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edific
                       f"{taxa:g} (vigas) e {taxa_laje:g} (lajes) na face tracionada, sem As′ (hipótese conservadora, D-189)")
     fatores = {bid: 1.0 for bid in alvo}
     anterior, irreversivel = None, False
+    # ES.5 (28/11/2026): o comprimento, os eixos e as cargas locais de cada barra não mudam entre as iterações (só a
+    # inércia muda); saem da primeira e as estações usam as mesmas contas de `cm.esforcos_na_estacao` (mesmo valor)
+    cargas_da_barra: dict = {}
     for it in range(1, MAX_ITERACOES + 1):
         sk = _com_fatores(s0, base, conjunto, fatores, hash_=False)
         res = ss.resolver_snapshot(sk, c.nome)
@@ -165,8 +168,12 @@ def resolver(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edific
             if b.id not in alvo:
                 continue
             sec_cm, escala = alvo[b.id]
-            L = cm._comprimento(sk, b)
-            mys = [cm.esforcos_na_estacao(sk, res, cm.Estacao(b.id, x, lado))[4]
+            if b.id not in cargas_da_barra:
+                L = cm._comprimento(sk, b)
+                cargas_da_barra[b.id] = (L, *cm._cargas_locais(sk, b.id, res.caso, res.eixos[b.id], L))
+            L, unif, pont = cargas_da_barra[b.id]
+            f = res.esforcos[b.id]
+            mys = [cm._no_ponto(f[0:3], f[3:6], x, unif, pont, lado)[4]
                    for x, lado in ((0.0, "esq"), (L / 2, "esq"), (L, "dir"))]
             mat = materiais[b.material_id]
             laje = b.tipo == "grelha_laje"

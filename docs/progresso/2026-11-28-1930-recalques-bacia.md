@@ -12,17 +12,17 @@ O que mudou:
 - Visualizador de esforços, grupo «Fundação»: botão «Recalques» (ícone próprio `recalques.svg`): bacia em cor com
   isolinhas e «Diagrama em pé», linhas de distorção verdes/vermelhas com 1/n, estacas na cor do recalque, tabela de
   pilares e distorções. Liga/desliga com «Tensões no solo».
-- D-722 aberta com as hipóteses.
+- D-725 aberta com as hipóteses.
 - Testes: `tests/test_recalque_estacas_fundacalc.py` (6), `tests/test_recalques_fundacao.py` (7).
 - Captura: `docs/capturas/recalques-bacia.png` (edifício-exemplo com uma sondagem sintética só no script de captura).
 
-Pendências: o edifício-exemplo não tem sondagem; resposta da D-722 (combinação e limite); interação entre blocos e
-entre bloco e sapata fora (D-722 item 5).
+Pendências: o edifício-exemplo não tem sondagem; resposta da D-725 (combinação e limite); interação entre blocos e
+entre bloco e sapata fora (D-725 item 5).
 
 ### 28/11/2026 14h34 (Cuiabá) — bacia em toda a projeção e além
 Pedidos: «A superfície nao deveria englobar toda a projeção do edificio?» e «E ampliar uma área maior além da projeção
 do edifício». As sapatas da viga alavanca entram (ΔN de Bastos 1.10 e −ΔN/2 da NBR 6122 5.7); a bacia virou o campo do
-terreno numa malha com folga (superposição de Steinbrenner; blocos pela sapata equivalente de Terzaghi & Peck), D-722
+terreno numa malha com folga (superposição de Steinbrenner; blocos pela sapata equivalente de Terzaghi & Peck), D-725
 itens 10 e 11. Testes novos: reação da alavanca e o campo de uma sapata contra Steinbrenner à mão (Bowles 5-16a).
 
 ### 28/11/2026 14h48 (Cuiabá) — folga da bacia ajustável

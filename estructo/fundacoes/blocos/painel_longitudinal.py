@@ -5,7 +5,7 @@ campos na faixa do editor, sem janela: inferior e superior, cada uma com quantid
 raio, As,calc e As,efet. Trocar a bitola recalcula NA HORA a quantidade e o espaçamento para As,efet ≥ As,calc e
 regera o desenho (B3 do Mod-Padrão: 4 ø12,5 C/15, As,efet 4,91 → 6 ø10 C/10, 4,71 ≥ 4,64).
 
-Regras (D-720, hipóteses tiradas do par do B3 do TQS):
+Regras (D-723, hipóteses tiradas do par do B3 do TQS):
 - quantidade pela área: n = ⌈As,calc / A(ø)⌉, nunca menos que 2 (uma barra em cada canto do estribo, D-429);
 - espaçamento mostrado = largura / (n − 1) ao cm e para baixo em múltiplos de 5 cm (16,9 → 17 → 15 e 10,1 → 10 no B3;
   9,96 → 10), limitado
@@ -19,7 +19,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 
-MODULO_ESPACAMENTO = 5          # cm (D-720: 16,9 → 15 e 10,1 → 10, B3 do TQS)
+MODULO_ESPACAMENTO = 5          # cm (D-723: 16,9 → 15 e 10,1 → 10, B3 do TQS)
 BARRAS_MIN = 2                  # uma em cada canto do estribo (D-429)
 INFERIOR, SUPERIOR = "inferior", "superior"
 TITULOS = {INFERIOR: "Corte A-A: Armadura inferior", SUPERIOR: "Corte A-A: Armadura superior"}
@@ -58,7 +58,7 @@ class CampoLongitudinal:
 
 
 def espacamento(largura_cm: float, n: int, s_max: int | None = None) -> int:
-    """cm: largura/(n − 1) ao cm (meio para cima) e então para baixo em múltiplos de 5 cm, no máximo `s_max` (D-720)."""
+    """cm: largura/(n − 1) ao cm (meio para cima) e então para baixo em múltiplos de 5 cm, no máximo `s_max` (D-723)."""
     if n <= 1:
         return 0
     cm = int(math.floor(largura_cm / (n - 1) + 0.5 + 1e-9))      # ao cm, meio para cima (9,96 → 10)

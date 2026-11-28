@@ -1,4 +1,4 @@
-"""Flechas da grelha do pavimento, vigas e lajes (Eng. Rodrigo, 28/11/2026; D-721).
+"""Flechas da grelha do pavimento, vigas e lajes (Eng. Rodrigo, 28/11/2026; D-724).
 
 Oráculos à mão:
 - αf sem t0 e sem armadura de compressão: ξ(70) − ξ(0) = 2 − 0 = 2 (NBR 6118:2023 17.3.2.1.2) → αf = 2; com

@@ -11,7 +11,7 @@ Os motores são os da família, sem cálculo novo de recalque (regra «reusar os
   (`estacas.fundacalc.recalque.recalques_do_bloco`), mais o encurtamento elástico do fuste; o bloco é rígido: o
   recalque do pilar é o do plano que melhor ajusta os recalques das estacas (mínimos quadrados) no ponto do pilar.
 
-Hipóteses (D-722, conservadoras até o Eng. Rodrigo decidir):
+Hipóteses (D-725, conservadoras até o Eng. Rodrigo decidir):
 - combinação: a primeira quase permanente da análise (a mesma das flechas), recalque de serviço;
 - solo: a sondagem mais próxima em planta de cada sapata ou bloco; Df e o topo das estacas medidos da boca do furo;
 - estaca sem comprimento: o critério `estacas_comprimento` (D-255, 12 m); tipo hélice contínua (D-255); o bloco usa a
@@ -265,7 +265,7 @@ def _sapatas(projeto, edificio, acoes, qp, tipos, saida: BaciaRecalques) -> list
             gc, gr = sp.gamas(projeto, edificio, s)
             comb = sc.combinacoes_da_analise([qp], {qp.nome: esf}, tipos)[0]
             com_df = s
-            if getattr(s, "profundidade", None) is None:      # o reaterro pela Df medida da boca do furo (D-722)
+            if getattr(s, "profundidade", None) is None:      # o reaterro pela Df medida da boca do furo (D-725)
                 from dataclasses import replace
                 com_df = replace(s, profundidade=Df)
                 saida.avisos.append(f"{s.nome}: Df não informada; reaterro com a Df da boca da {sond.nome} "
@@ -415,7 +415,7 @@ FRACAO_SAPATA_EQUIVALENTE = 2 / 3     # Terzaghi & Peck (1967): estacas de atrit
 
 def _fonte_do_bloco(saida, b, est, mb, sond, boca, topo, comp, d) -> None:
     """O bloco no campo do terreno: a sapata equivalente de Terzaghi & Peck (1967) a 2/3 do comprimento das estacas,
-    do tamanho do envelope das estacas (+ d), com a soma das cargas; Steinbrenner a partir dela (D-722)."""
+    do tamanho do envelope das estacas (+ d), com a soma das cargas; Steinbrenner a partir dela (D-725)."""
     from estructo.fundacoes.sapatas.sapatacalc import admissivel as adm
     from estructo.fundacoes.sapatas.sapatacalc import settlement as st
     from estructo.modelo.sondagens import para_dicionario

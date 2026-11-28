@@ -153,7 +153,7 @@ class CargaPontual:
 @dataclass
 class AlinhamentoAlvenaria:
     """Parede indicada na verificação das flechas (pedido do Eng. Rodrigo, 28/11/2026: «Habilite a opção de indicar os
-    alinhamentos de alvenaria»; D-721, item 5): um alinhamento em planta (m) sobre o qual a flecha relativa e a
+    alinhamentos de alvenaria»; D-724, item 5): um alinhamento em planta (m) sobre o qual a flecha relativa e a
     distorção se verificam contra a linha das paredes da Tabela 13.3 da NBR 6118:2023. Sem carga e sem rigidez: não
     entra na análise (a parede com peso se lança como carga linear, D-463, e já vira alinhamento sozinha)."""
     nome: str = "Parede 1"
@@ -688,7 +688,7 @@ class BlocoEstacas:
     # Q.5e: edição da treliça do B3, na ordem ({"acao", "de", "para", "tipo"}, `blocos.edicao_trelica`); só os comandos
     # `editar_trelica_bloco` e `limpar_edicao_trelica` mexem; vazio = treliça automática
     edicao_trelica: list[dict[str, str]] = field(default_factory=list)
-    # painel «Armadura longitudinal» do editor de blocos (TQS V26, 28/11/2026; D-720): {"inferior" | "superior":
+    # painel «Armadura longitudinal» do editor de blocos (TQS V26, 28/11/2026; D-723): {"inferior" | "superior":
     # {"bitola", "quantidade", "espacamento"}} impostos no corte A-A; vazio = a do dimensionamento
     armadura_editor: dict[str, Any] = field(default_factory=dict)
     revisao: int = 0

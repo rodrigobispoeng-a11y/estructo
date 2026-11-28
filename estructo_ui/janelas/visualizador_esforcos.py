@@ -134,13 +134,14 @@ def tabela_de_cores(legenda: ve.LegendaTQS, lo: float, hi: float):
     return lut
 
 
-def barra_de_legenda(lut, unidade: str, texto: int = 11):
-    """A legenda do TQS: no canto superior esquerdo, «Unidade: …» em cima, 14 faixas e 15 rótulos nas divisas."""
+def barra_de_legenda(lut, unidade: str, texto: int = 11, titulo: str | None = None):
+    """A legenda do TQS: no canto superior esquerdo, «Unidade: …» em cima, 14 faixas e 15 rótulos nas divisas. Com
+    `titulo` (outras cenas, a análise da cortina, P.6h9): «título (unidade)»."""
     from vtkmodules.vtkRenderingAnnotation import vtkScalarBarActor
     barra = vtkScalarBarActor()
     barra.SetLookupTable(lut)
     barra.SetMaximumNumberOfColors(ve.N_FAIXAS)
-    barra.SetTitle(f"Unidade: {unidade}")
+    barra.SetTitle(f"Unidade: {unidade}" if titulo is None else f"{titulo} ({unidade})")
     barra.UnconstrainedFontSizeOn()
     barra.SetVerticalTitleSeparation(10)
     barra.SetNumberOfLabels(ve.N_FAIXAS + 1)
@@ -166,19 +167,23 @@ def barra_de_legenda(lut, unidade: str, texto: int = 11):
 
 
 def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valores: str = "extremos",
-                     texto: int = 11, selecionadas: frozenset[str] = frozenset(),
-                     opacidade: float = OPACIDADE_DIAGRAMA, escala_cor: str = ve.ESCALA_PADRAO) -> dict[str, list]:
+                     texto: int = 11, selecionadas: frozenset[str] = frozenset(), titulo: str | None = None,
+                     conversor=None, opacidade: float = OPACIDADE_DIAGRAMA,
+                     escala_cor: str = ve.ESCALA_PADRAO) -> dict[str, list]:
     """Atores VTK dos diagramas (sem Qt): «cheio» (faixas entre o eixo e a linha do diagrama, ou a deformada), «linha»
     (contorno), «valores» (rótulos com controle de sobreposição), «selecao» (as barras do elemento escolhido) e
-    «legenda» (barra de cores). Uma única malha por camada: é o que mantém a rotação fluida."""
+    «legenda» (barra de cores). Uma única malha por camada: é o que mantém a rotação fluida. `titulo` e `conversor`
+    (valor interno → (valor, unidade) da tela) servem a outras cenas no mesmo formato (a análise da cortina, P.6h9);
+    sem eles, os do pórtico (`ve.GRANDEZAS`, `apresentar`)."""
+    apresentar_ = conversor or apresentar
     from vtkmodules.vtkCommonCore import vtkDoubleArray, vtkPoints, vtkStringArray, vtkIntArray
     from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
     from vtkmodules.vtkRenderingCore import vtkActor, vtkActor2D, vtkPolyDataMapper
     from vtkmodules.vtkRenderingLabel import vtkLabelPlacementMapper, vtkPointSetToLabelHierarchy
 
     deformada = cena.grandeza == "D"
-    lo, hi = (apresentar(cena.minimo, cena.grandeza)[0], apresentar(cena.maximo, cena.grandeza)[0])
-    unidade = apresentar(0.0, cena.grandeza)[1]
+    lo, hi = (apresentar_(cena.minimo, cena.grandeza)[0], apresentar_(cena.maximo, cena.grandeza)[0])
+    unidade = apresentar_(0.0, cena.grandeza)[1]
     # escala de cores (pedido de 28/11/2026: as escalas das flechas também nos diagramas); a TQS é a padrão
     legenda = ve.legenda_escala(escala_cor, lo, hi)
     lut = tabela_de_cores(legenda, lo, hi)
@@ -217,7 +222,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
 
     for bid, d in cena.diagramas.items():
         desenho = d.desenho(escala)
-        vals = [apresentar(p.valor, cena.grandeza)[0] for p in d.pontos]
+        vals = [apresentar_(p.valor, cena.grandeza)[0] for p in d.pontos]
         topo = [ponto(q, v) for q, v in zip(desenho, vals)]
         linhas.InsertNextCell(len(topo))
         for i in topo:
@@ -351,7 +356,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         saida["valores"] = [a]
     if colorido or deformada:
         # a legenda do TQS: no canto superior esquerdo, «Unidade: …» em cima, 14 faixas e 15 rótulos nas divisas
-        saida["legenda"] = [barra_de_legenda(lut, unidade, texto)]
+        saida["legenda"] = [barra_de_legenda(lut, unidade, texto, titulo)]
     return saida
 
 
@@ -1313,7 +1318,7 @@ class VisualizadorEsforcos(QWidget):
         self._reta_pontos: list = []
         self.linha_flechas = None
         # alinhamentos de alvenaria (pedido de 28/11: «Habilite a opção de indicar os alinhamentos de alvenaria»): as
-        # paredes lançadas como carga entram sozinhas; outras se indicam com dois cliques (D-721, item 5)
+        # paredes lançadas como carga entram sozinhas; outras se indicam com dois cliques (D-724, item 5)
         self.acao_alvenarias = self._acao("Alvenarias", "alvenarias_flechas", "Mostra os alinhamentos de alvenaria (as "
                                           "paredes lançadas como carga e as indicadas) verificados na Tabela 13.3: "
                                           "flecha relativa ≤ ℓ/500 e 10 mm, rotação ≤ 0,0017 rad, no campo das "
@@ -1386,7 +1391,7 @@ class VisualizadorEsforcos(QWidget):
         self.acao_recalques = self._acao("Recalques", "recalques", "Bacia de recalques na quase permanente: sapatas "
                                          "pelo SapataCalc e estacas pelo FundaCalc, com a sondagem mais próxima, e a "
                                          "distorção angular entre pilares vizinhos e do mesmo bloco contra 1/500 "
-                                         "(D-722).", nome="recalques")
+                                         "(D-725).", nome="recalques")
         self.acao_recalques.toggled.connect(self._recalques_mudou)
         self.recalques = None                   # `fundacoes.recalques.BaciaRecalques`
         # pedido de 28/11 14h48: «Permita diminuir a extensão dessa superfície»: a folga do terreno além das fundações
@@ -1636,7 +1641,8 @@ class VisualizadorEsforcos(QWidget):
             sel = frozenset(b for b, d in self.cena.diagramas.items() if d.elemento_id == self.selecionado)
             self._atores = atores_diagramas(self.cena, self.escala(), self.colorido, self.modo_valores,
                                             self.texto.value(), sel,
-                                            1.0 - self.transparencia_diagrama.value() / 100.0, self.escala_cores)
+                                            opacidade=1.0 - self.transparencia_diagrama.value() / 100.0,
+                                            escala_cor=self.escala_cores)
             for lista in self._atores.values():
                 for a in lista:
                     ren.AddViewProp(a)
@@ -1999,7 +2005,7 @@ class VisualizadorEsforcos(QWidget):
         return next((p for p in self.edificio.pavimentos if p.id == pav_id), None)
 
     def alinhamentos_alvenaria(self) -> list:
-        """As paredes do pavimento: as lançadas como carga e as indicadas (gravadas no pavimento, D-721)."""
+        """As paredes do pavimento: as lançadas como carga e as indicadas (gravadas no pavimento, D-724)."""
         from estructo.analitico import flechas_grelha as fg
         pav = self._pavimento_atual()
         return fg.alinhamentos_do_pavimento(pav) if pav is not None else []

@@ -1,4 +1,4 @@
-"""Recalques da fundação, bacia e distorção angular (D-722). Oráculos calculados à mão no próprio teste; os motores de
+"""Recalques da fundação, bacia e distorção angular (D-725). Oráculos calculados à mão no próprio teste; os motores de
 recalque (SapataCalc e FundaCalc) têm os testes deles (`test_recalque_estacas_fundacalc.py` e os do SapataCalc)."""
 import math
 

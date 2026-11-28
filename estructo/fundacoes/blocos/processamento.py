@@ -54,7 +54,7 @@ class BlocoProcessado:
     ancoragem_flexivel: list = field(default_factory=list)   # D-650 b): `ComparacaoAncoragem` sólido × treliça
     frequentes: list = field(default_factory=list)          # Q.6e: as combinações frequentes do bloco (ELS-W)
     fissuracao: object = None               # Q.6e: `fissuracao.ConferenciaFissuracao` com a armação adotada
-    necessidades: object = None             # `armacao.Necessidades` da armação (As,calc do painel do editor, D-720)
+    necessidades: object = None             # `armacao.Necessidades` da armação (As,calc do painel do editor, D-723)
 
     @property
     def metodo(self) -> str:

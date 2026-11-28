@@ -853,7 +853,7 @@ class TelaInicialMixin:
         return bool(editado and self.alterar_furo_da_viga(edificio, doc.id, *editado))   # «Editar furo» (23/11/2026)
 
     def aplicar_armadura_bloco(self, edificio, bloco_id: str, impostas: dict) -> bool:
-        """Painel «Armadura longitudinal» do editor de blocos (TQS V26, 28/11/2026; D-720): a bitola, a quantidade e
+        """Painel «Armadura longitudinal» do editor de blocos (TQS V26, 28/11/2026; D-723): a bitola, a quantidade e
         o espaçamento do corte A-A entram no bloco e nos igualados a ele (comando `alterar`, com desfazer) e os
         detalhes dos blocos se refazem (a armação imposta não muda o dimensionamento)."""
         from estructo.modelo import comandos as cm
@@ -1047,11 +1047,6 @@ class TelaInicialMixin:
     def alternativas_de_alojamento(self, edificio, pilar, lance_id: str) -> list:
         """Os alojamentos que atendem ao lance (`pilares.alojamento.alternativas`), calculados fora da linha da
         interface com a janela de espera."""
-        import time
-        from concurrent.futures import ThreadPoolExecutor
-
-        from PySide6.QtWidgets import QApplication, QProgressDialog
-
         from estructo.pilares import alojamento as al
         from estructo.pilares.opcoes import opcoes_dos_criterios
         proc = self.processamentos_pilares.get(edificio.id)
@@ -1062,19 +1057,14 @@ class TelaInicialMixin:
         def opcoes(p, planta):
             return opcoes_dos_criterios(crit, edificio.norma, edificio=edificio.id, pavimento=planta, elemento=p.id)
         planta = lance_id.partition("#")[0]
-        espera = QProgressDialog(f"Verificando os alojamentos de {pilar.nome}…", "", 0, 0, self)
-        espera.setCancelButton(None)
-        espera.setWindowTitle("Escolher alojamento")
-        espera.show()
-        with ThreadPoolExecutor(1) as ex:
-            fut = ex.submit(al.alternativas, edificio, pilar, lance_id, proc.esforcos,
-                            opcoes=opcoes(pilar, planta))
-            while not fut.done():
-                QApplication.processEvents()
-                time.sleep(0.02)
-        espera.close()
+        # estabilidade (28/11/2026): numa linha própria com janela modal (o modelo não se edita enquanto o cálculo o
+        # lê) e sem a coleta de lixo naquela linha (`em_segundo_plano`); antes era um ThreadPoolExecutor com
+        # processEvents e a janela de espera não modal
+        from estructo_ui.janelas import em_segundo_plano
         try:
-            return fut.result()
+            return em_segundo_plano.executar(
+                lambda: al.alternativas(edificio, pilar, lance_id, proc.esforcos, opcoes=opcoes(pilar, planta)),
+                f"Verificando os alojamentos de {pilar.nome}…", self)
         except ValueError as erro:
             self.statusBar().showMessage(f"Escolher alojamento: {erro}", 8000)
             return []

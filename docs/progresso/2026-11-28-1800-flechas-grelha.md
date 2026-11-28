@@ -7,7 +7,7 @@ flecha relativa.
 
 - `estructo/analitico/flechas_grelha.py`: grelha não linear na QP com a armadura das vigas, três verificações da
   Tabela 13.3 (visual ℓ/250, vibração ℓ/350, alvenarias ℓ/500 ≤ 10 mm), flecha das lajes (balanço com 2ℓ), campo de
-  cada laje para as cores e a reta entre dois pontos. Hipóteses na D-721.
+  cada laje para as cores e a reta entre dois pontos. Hipóteses na D-724.
 - Visualizador (grupo «Flechas»): Flechas, Visual/Vibração/Alvenarias, Planta/Perspectiva, Isolinhas, Reta,
   deslizantes da deformada e da transparência das lajes; esfera e valor no ponto máximo, valor de cada laje, tabela
   com todas as lajes e vãos de viga (o que não passa em vermelho). Ícones novos: flechas_grelha, isolinhas,
@@ -15,4 +15,4 @@ flecha relativa.
 - Testes: `tests/test_flechas_grelha.py` (oráculos à mão: αf, largura mínima, limite com teto, balanço, combinações,
   reta sobre parábola e plano; janela no edifício-exemplo).
 
-Pendências: conferir com o TQS (flecha da laje relativa ou absoluta) e as escolhas da D-721.
+Pendências: conferir com o TQS (flecha da laje relativa ou absoluta) e as escolhas da D-724.

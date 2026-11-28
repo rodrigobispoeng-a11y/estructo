@@ -230,8 +230,10 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
                     novas.append(e)
             elif a.tipo in ("Cota linear", "Cota alinhada") and len(a.pontos) == 3:
                 p1, p2, pos = (pt(q) for q in a.pontos)
+                # P.6h8d: a medida em cm, como as cotas do Estructo (`cotas.ParametrosCota`: cm, sem casas); o estilo
+                # EZDXF supõe o desenho em m (DIMLFAC 100) e o documento sai em mm: 4,50 m saía «450000»
                 sobre = {"dimtxt": a.altura_texto * papel, "dimasz": a.altura_texto * papel, "dimtxsty": ESTILO_ROMANS,
-                         "dimexo": papel, "dimexe": papel}
+                         "dimexo": papel, "dimexe": papel, "dimlfac": 100.0 / k, "dimdec": 0}
                 txt = a.texto or "<>"
                 if a.tipo == "Cota alinhada":
                     dist = _distancia_assinada(p1, p2, pos)
@@ -242,6 +244,10 @@ def exportar(doc: dd.DocumentoDesenho, caminho=None, unidade: str = "cm", tabela
                     dim = msp.add_linear_dim(base=pos, p1=p1, p2=p2, angle=0 if orient == "horizontal" else 90,
                                              text=txt, dxfattribs=atrib, override=sobre)
                 dim.render()
+                if not txt.strip() and dim.dimension.dxf.get("text_midpoint") is None:
+                    # P.6h8d: cota sem texto (a do modelo que não vale para o projeto): o ezdxf não grava o ponto do
+                    # texto e a cópia da cota (bloco da vista na folha) falha sem ele
+                    dim.dimension.dxf.text_midpoint = ((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2, 0.0)
                 novas.append(dim.dimension)
             elif a.tipo == "Hachura" and len(a.pontos) >= 3:
                 if getattr(a, "fundo_hachura", ""):   # 22/11/2026 21h03: o fundo sólido, por baixo do padrão

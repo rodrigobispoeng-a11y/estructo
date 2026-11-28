@@ -61,7 +61,7 @@ def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
         pav.cargas_cobertura = []                        # D-464
         pav.impactos_pilar = []                          # D-465
         pav.cargas_reservatorio = []                     # D-470
-        pav.alinhamentos_alvenaria = []                  # D-721
+        pav.alinhamentos_alvenaria = []                  # D-724
     return TemplateEdificio(copia, criterios)
 
 

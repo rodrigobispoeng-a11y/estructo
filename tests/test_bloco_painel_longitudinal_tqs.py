@@ -1,4 +1,4 @@
-"""Painel «Armadura longitudinal» do editor de blocos como o TQS V26 (Eng. Rodrigo, 28/11/2026; D-720).
+"""Painel «Armadura longitudinal» do editor de blocos como o TQS V26 (Eng. Rodrigo, 28/11/2026; D-723).
 
 Oráculo 1: o B3 do Mod-Padrão no editor de blocos do TQS V26 (capturas 01 e 05 de 28/11, 09h39–09h40, lidas da tela):
 - Corte A-A inferior: As,calc 4,64 cm²; 4 ø12,5 C/15 com As,efet 4,91; a bitola trocada para 10 pelo seletor dá na

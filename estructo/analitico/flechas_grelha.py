@@ -7,14 +7,14 @@ perspectiva, com isolinhas e escala de cor», «deformada nas lajes»). Sem Qt; 
   mínima do critério nas lajes e nas vigas sem armação (hipótese conservadora da D-189).
 - Vigas: a flecha de cada vão pelo motor das vigas (`servico.flechas`, D-287/D-290), a mesma da Central das vigas.
 - Verificações da Tabela 13.3 (pedido de 28/11 17h07: «flechas de acordo com combinações típicas para verificação de
-  flechas»), cada uma uma resolução linear com a rigidez de Branson da quase permanente fixa (D-721):
+  flechas»), cada uma uma resolução linear com a rigidez de Branson da quase permanente fixa (D-724):
   * aceitabilidade visual, ℓ/250: (1 + αf)·QP (flecha total);
   * vibrações sentidas no piso, ℓ/350: só as cargas acidentais, com ψ1 (combinação frequente), imediata;
   * alvenarias (efeitos em elementos não estruturais), ℓ/500 e 10 mm: o que acontece após a construção da parede,
     (1 + αf)·QP − a imediata do peso próprio (caso PP), que já agiu na desforma.
   Nas vigas, a visual é a do motor das vigas (`servico.flechas`, D-287/D-290, com ρ′); as outras são a maior flecha
   do campo no vão (absoluta ou relativa à corda dos apoios), contra o limite da tabela.
-- Lajes (D-721, hipóteses conservadoras até o Eng. Rodrigo confirmar):
+- Lajes (D-724, hipóteses conservadoras até o Eng. Rodrigo confirmar):
   * flecha imediata ai = o maior deslocamento vertical (para baixo) dos nós da grelha da laje, absoluto: inclui a
     flecha das vigas do contorno, como o deslocamento que o usuário vê na laje;
   * flecha total at = ai·(1 + αf), αf = (ξ(t∞) − ξ(t0))/(1 + 50ρ′) (17.3.2.1.2), sem t0 (ξ(t0) = 0) e sem armadura de
@@ -84,7 +84,7 @@ class FlechaVigaVao:
         return self.at <= self.lim + TOL
 
 
-# Tabela 13.3 da NBR 6118:2023 (deslocamentos-limite) — as verificações do botão «Flechas» (D-721):
+# Tabela 13.3 da NBR 6118:2023 (deslocamentos-limite) — as verificações do botão «Flechas» (D-724):
 # chave → (título, limite ℓ/n, o que entra no campo)
 VERIFICACOES = {
     "visual": ("Aceitabilidade visual", 250, "flecha total: quase permanente com a fluência, (1 + αf)·QP"),
@@ -267,7 +267,7 @@ def _coberto(a, b, segmentos) -> float:
 
 
 def em_balanco(contorno, segmentos) -> bool:
-    """A laje em balanço (D-721): sem nenhum par de lados opostos (paralelos e distintos) apoiados em viga."""
+    """A laje em balanço (D-724): sem nenhum par de lados opostos (paralelos e distintos) apoiados em viga."""
     pts = [tuple(map(float, p)) for p in contorno]
     n = len(pts)
     apoiados = [(pts[k], pts[(k + 1) % n]) for k in range(n) if _coberto(pts[k], pts[(k + 1) % n], segmentos) >= 0.5]
@@ -285,7 +285,7 @@ def em_balanco(contorno, segmentos) -> bool:
 def flechas_das_lajes(pavimento, w: dict[str, float], nos: dict, nos_da_laje: dict[str, set],
                       t0: float | None = None, segmentos_vigas=(), lim_den: int = LIMITE_LAJE,
                       com_fluencia: bool = True) -> tuple[list[FlechaLaje], dict]:
-    """(flechas das lajes, campos para a vista) pelas regras do cabeçalho (D-721). `segmentos_vigas`: as barras de
+    """(flechas das lajes, campos para a vista) pelas regras do cabeçalho (D-724). `segmentos_vigas`: as barras de
     viga da grelha em planta ((x, y), (x, y)), para reconhecer a laje em balanço. `lim_den`: ℓ/n da Tabela 13.3
     (500 com o teto de 10 mm); `com_fluencia`: o campo é o imediato da quase permanente e a fluência se soma aqui.
     """
@@ -308,11 +308,11 @@ def flechas_das_lajes(pavimento, w: dict[str, float], nos: dict, nos_da_laje: di
 def _combinacao(nome: str, finalidade: str, parcelas) -> object:
     from estructo.analitico import combinacoes as cm
     return cm.CombinacaoAnalise(nome, finalidade, tuple((c, f) for c, f in parcelas if abs(f) > TOL),
-                                "flechas da grelha (D-721)")
+                                "flechas da grelha (D-724)")
 
 
 def combinacoes_das_verificacoes(combinacoes, tipos: dict, t0: float | None = None) -> dict:
-    """{chave: combinação} das verificações (D-721), pelas combinações de serviço da grelha (`tipos`: caso → tipo):
+    """{chave: combinação} das verificações (D-724), pelas combinações de serviço da grelha (`tipos`: caso → tipo):
     visual = (1 + αf)·QP; vibração = só as parcelas variáveis da frequente (ψ1·Q); alvenaria = (1 + αf)·QP menos o
     peso próprio (caso «PP»), que já agiu quando a parede foi feita."""
     qp = next((c for c in combinacoes if c.finalidade == cb.QUASE_PERMANENTE), None)
@@ -437,7 +437,7 @@ def linha_entre_pontos(fl: FlechasGrelha, a, b, n: int = 200, chave: str | None 
 # ---------------------------------------------------------------------------------------------------------------------
 # Alinhamentos de alvenaria (pedido do Eng. Rodrigo, 28/11/2026: «Habilite a opção de indicar os alinhamentos de
 # alvenaria»). A verificação «Alvenarias» da Tabela 13.3 vale onde há parede: a flecha relativa ao longo da parede, não
-# o máximo da laje. Hipóteses (D-721, item 5): cada trecho reto da parede é um vão de ℓ = o comprimento do trecho; a
+# o máximo da laje. Hipóteses (D-724, item 5): cada trecho reto da parede é um vão de ℓ = o comprimento do trecho; a
 # flecha relativa à corda dos extremos ≤ min(ℓ/500, 10 mm) e a distorção |wb − wa|/ℓ ≤ θ = 0,0017 rad (a rotação-limite
 # da mesma linha da tabela), as duas no campo da verificação das alvenarias.
 LIMITE_ALVENARIA = 500                  # ℓ/500 (NBR 6118:2023, Tabela 13.3, paredes de alvenaria)

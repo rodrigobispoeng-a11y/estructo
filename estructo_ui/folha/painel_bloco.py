@@ -2,7 +2,7 @@
 
 Campos na faixa, sem janela: o corte A-A inferior e o superior, cada um com Quantidade, Bitola (lista e seletor ▲▼),
 Espaçamento, Raio, As,calc e As,efet. Trocar a bitola recalcula na hora quantidade e espaçamento para As,efet ≥ As,calc
-(`fundacoes.blocos.painel_longitudinal`, D-720) e o pedido vai ao modelo (`BlocoEstacas.armadura_editor`): o detalhe
+(`fundacoes.blocos.painel_longitudinal`, D-723) e o pedido vai ao modelo (`BlocoEstacas.armadura_editor`): o detalhe
 se refaz inteiro, renumerado, como o TQS regera o desenho.
 """
 from __future__ import annotations

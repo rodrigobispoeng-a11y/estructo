@@ -26,3 +26,6 @@ campo, B5, cubo e unidades passando.
 
 Pendências: faixa apagada da barra sem hachura (fica vazia); marca do fcm na barra; botão «mostrar todas» ao lado da
 barra (hoje é o seletor da barra de ferramentas).
+
+Ajuste (28/11, 1h41 em Cuiabá, Rodrigo): a escala da compressão (σ3 e von Mises, também nos traços de σ3) voltou ao
+amarelo → vermelho do All-Block, até o vermelho escuro no fim; a tração segue azul → vermelho do B5.

@@ -60,9 +60,18 @@ def _arco_iris(t: float) -> tuple[float, float, float]:
 
 
 def _cor(t: float, escala: str) -> tuple[float, float, float]:
-    # pedido do Eng. Rodrigo (28/11): o campo de tensões na apresentação do mapa topológico (B5), com cores próprias e
-    # não as das referências: compressão, tração e von Mises na escala azul → vermelho do B5
-    if escala in ("compressao", "tracao"):
+    # pedido do Eng. Rodrigo (28/11): o campo de tensões na apresentação do mapa topológico (B5); tração na escala
+    # azul → vermelho do B5
+    # (28/11, Rodrigo) a compressão volta ao amarelo → vermelho do All-Block, até o vermelho escuro no fim
+    if escala == "compressao":
+        pontos = ((0.0, (1.00, 0.93, 0.35)), (0.40, (0.98, 0.65, 0.18)), (0.75, (0.85, 0.22, 0.10)),
+                  (1.0, (0.48, 0.04, 0.05)))
+        t = min(max(t, 0.0), 1.0)
+        for (t0, c0), (t1, c1) in zip(pontos, pontos[1:]):
+            if t <= t1:
+                k = (t - t0) / (t1 - t0)
+                return tuple(c0[i] + (c1[i] - c0[i]) * k for i in range(3))
+    if escala == "tracao":
         return _arco_iris(t)
     a, b, c = ESCALAS[escala]
     t = min(max(t, 0.0), 1.0)

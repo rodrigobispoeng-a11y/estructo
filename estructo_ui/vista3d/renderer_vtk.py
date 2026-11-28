@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import vtkmodules.vtkRenderingOpenGL2  # noqa: F401  (fábrica do OpenGL: antes de criar qualquer janela)
 
-from estructo.cena3d import (ESMAECIDO, NORMAL, OCULTO, OPACIDADE_TRANSPARENTE, CaixaCorte, Camera, Corte,
+from estructo.cena3d import (ESMAECIDO, NORMAL, OCULTO, OPACIDADE_FANTASMA, OPACIDADE_TRANSPARENTE, CaixaCorte, Camera, Corte,
                              elemento_da_chave, na_chave, peca_de, planos_do_corte, valor_da_chave)
 from estructo.estilo3d import CORES_EXTRA, CORES_TIPO, EstiloVisualizacao
 from estructo.geometria.secao_corte import base_do_plano, secoes_da_malha
@@ -66,6 +66,7 @@ COR_CONCRETO_TRIMBLE = (0.765, 0.765, 0.745)  # cinza do IFC (0,75/0,75/0,73) aj
 TINTA_SELECAO = (1.08, 1.04, 0.88)      # seleção do Trimble: a cor do elemento puxada para areia
 LARGURA_ARESTA_SELECAO = 3.0
 OPACIDADE_ESMAECIDA = 0.25
+OPACIDADE_ARESTA_FANTASMA = 0.30        # aresta do modo fantasma (fatia 2, 28/11/2026)
 LARGURA_CONTORNO_CORTE = 2.0
 # caixa de corte concluída no Trimble (tm-62, 28/11/2026): as 12 arestas da caixa num traço cinza fino (centro do traço
 # 112/116/119 com antisserrilhado) e o contorno do que a caixa corta em verde-água (mediana 117/201/178)
@@ -196,6 +197,8 @@ class RendererVTK:
         self.cores: dict[str, tuple] = {}
         self.opacidades: dict[str, float] = {}
         self.cor_transparente: tuple | None = None     # K.5c: cor única dos transparentes (volumetria do pórtico)
+        self.fantasma = False                    # fatia 2 (28/11/2026): escondidos desenhados quase invisíveis
+        self.opacidade_modelos = 1.0             # fatia 2: fator de opacidade de todos os elementos
         self.estilo = EstiloVisualizacao()
         self.lotes_corte: list[Lote] = []        # I.6c: seção cortada, um lote por plano do corte
         self._corte_sujo = False
@@ -483,6 +486,24 @@ class RendererVTK:
         if {elemento_da_chave(i) for i in self.selecao} & {elemento_da_chave(i) for i in mudaram}:
             self._selecao_suja = True
 
+    def definir_fantasma(self, ligado: bool) -> None:
+        """Modo fantasma do Trimble: o que está oculto ou fora do isolamento fica no lote de contexto, quase
+        transparente e fora da escolha pelo clique."""
+        if bool(ligado) != self.fantasma:
+            self.fantasma = bool(ligado)
+            self._transparente_sujo = True
+
+    def definir_opacidade_modelos(self, opacidade: float) -> None:
+        """«Ajustar transparência» do Trimble: abaixo de 1, todo elemento vai para o lote transparente com a própria
+        opacidade vezes esta; a seção cortada sai (transparente mostra só o corte, D-29)."""
+        opacidade = float(opacidade)
+        if opacidade == self.opacidade_modelos:
+            return
+        self.opacidade_modelos = opacidade
+        for lote in self.lotes.values():
+            lote.sujo = True
+        self._transparente_sujo = self._corte_sujo = self._selecao_suja = True
+
     def definir_camera(self, camera: Camera) -> None:
         c = self.ren.GetActiveCamera()
         c.SetFocalPoint(*camera.alvo)
@@ -709,14 +730,25 @@ class RendererVTK:
 
     def _transparente(self, p) -> bool:
         """Transparente pelo usuário (I.4) ou pelo próprio material (objeto de volumetria com opacidade < 1, N.2)."""
-        return na_chave(p, self.transparentes) or getattr(p, "opacidade", 1.0) < 1.0
+        return (na_chave(p, self.transparentes) or getattr(p, "opacidade", 1.0) < 1.0
+                or self.opacidade_modelos < 1.0)
 
     def _alfa(self, p) -> float:
+        """Opacidade do elemento no lote transparente: o fantasma; a do usuário (VIS-07) ou a do material (N.2); 1 no
+        opaco; tudo vezes a opacidade dos modelos (fatia 2)."""
+        if self.fantasma and na_chave(p, self.escondidos):
+            return OPACIDADE_FANTASMA * self.opacidade_modelos
         propria = valor_da_chave(p, self.opacidades)
-        if propria is not None:
-            return propria
         proprio = getattr(p, "opacidade", 1.0)
-        return proprio if proprio < 1.0 and not na_chave(p, self.transparentes) else OPACIDADE_TRANSPARENTE
+        if propria is not None:
+            base = propria
+        elif proprio < 1.0 and not na_chave(p, self.transparentes):
+            base = proprio
+        elif na_chave(p, self.transparentes):
+            base = OPACIDADE_TRANSPARENTE
+        else:
+            base = 1.0
+        return base * self.opacidade_modelos
 
     def _cor_do_tipo(self, tipo: str):
         """Cor do lote: a do estilo; no estilo do Trimble, as cores-padrão de pilar, viga e laje viram um concreto só
@@ -933,16 +965,24 @@ class RendererVTK:
         todos = [p for lote in self.lotes.values() for p in lote.prismas.values()
                  if self._transparente(p) and not na_chave(p, self.escondidos)
                  and self.estados.get(p.pavimento_id, NORMAL) == NORMAL]
+        # modo fantasma (fatia 2, 28/11/2026): os escondidos dos pavimentos normais entram no contexto, fora do clique
+        fora = TIPOS_FORA_DO_TRIMBLE if self.aparencia_trimble else ()
+        fantasmas = ([p for lote in self.lotes.values() for p in lote.prismas.values()
+                      if na_chave(p, self.escondidos) and p.tipo not in fora
+                      and self.estados.get(p.pavimento_id, NORMAL) == NORMAL] if self.fantasma else [])
         # os tipos sem escolha (o concreto translúcido do 3D da armadura, 27/11/2026) vão num lote à parte, fora do
         # clique: a barra dentro do concreto é escolhida através dele
         for lote, prismas in ((self.lote_transparente, [p for p in todos if p.tipo not in self.tipos_sem_escolha]),
-                              (self.lote_contexto, [p for p in todos if p.tipo in self.tipos_sem_escolha])):
+                              (self.lote_contexto, [p for p in todos if p.tipo in self.tipos_sem_escolha]
+                               + fantasmas)):
             lote.prismas = {p.id: p for p in prismas}
             self._montar(lote, COR_PADRAO, prismas=prismas)
             if lote.solido is not None:
                 lote.linhas.GetProperty().SetColor(*COR_ARESTA_ESMAECIDA)
                 if lote is self.lote_contexto:
                     lote.solido.PickableOff()
+                    if fantasmas:               # fantasma do Trimble: só um vulto, com a aresta também apagada
+                        lote.linhas.GetProperty().SetOpacity(OPACIDADE_ARESTA_FANTASMA)
 
     def _aplicar_estado(self, lote: Lote) -> None:
         if lote.solido is None:
@@ -954,7 +994,8 @@ class RendererVTK:
         esmaecido = estado == ESMAECIDO
         # D-27: o esmaecido é contexto, o clique passa por ele; os tipos sem escolha também
         lote.solido.SetPickable(not esmaecido and lote.chave[1] not in self.tipos_sem_escolha)
-        lote.solido.GetProperty().SetOpacity(OPACIDADE_ESMAECIDA if esmaecido else self.estilo.opacidade(lote.chave[1]))
+        lote.solido.GetProperty().SetOpacity((OPACIDADE_ESMAECIDA if esmaecido else self.estilo.opacidade(lote.chave[1]))
+                                             * self.opacidade_modelos)
         lote.linhas.GetProperty().SetColor(*(COR_ARESTA_ESMAECIDA if esmaecido
                                              else lote.cor_aresta or COR_ARESTA))
 

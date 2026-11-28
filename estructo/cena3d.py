@@ -146,6 +146,11 @@ MODOS = {"isolado": "Pavimento isolado", "vizinhos": "Vizinhos esmaecidos", "edi
 NORMAL, ESMAECIDO, OCULTO = "normal", "esmaecido", "oculto"
 OPACIDADE_TRANSPARENTE = 0.35        # padrão do botão Transparência (I.4)
 SOLIDO_NORMAL, SOLIDO_TRANSPARENTE, SOLIDO_DESLIGADO = "normal", "transparente", "desligado"   # K.5
+# Modo fantasma e transparência de todos os modelos (fatia 2 do 3D estilo Trimble, 28/11/2026): com o fantasma ligado,
+# o que está oculto (ocultar, isolar) aparece quase invisível, sem escolha pelo clique, como no Trimble Connect; a
+# transparência dos modelos multiplica a opacidade de tudo (estrutura e IFC das disciplinas), de 0 a 100 %
+OPACIDADE_FANTASMA = 0.08
+OPACIDADE_MODELOS_MINIMA = 0.05
 
 # Vistas padrão: direção do alvo para a câmera, vetor "cima" e se a projeção é ortogonal
 VISTAS_PADRAO: dict[str, tuple[Vetor, Vetor, bool]] = {
@@ -224,6 +229,14 @@ class RendererNulo:
         self.estados = dict(estados)
         self.chamadas.append(("estados", ",".join(f"{k}={v}" for k, v in sorted(estados.items()))))
 
+    def definir_fantasma(self, ligado: bool) -> None:
+        self.fantasma = ligado
+        self.chamadas.append(("fantasma", str(ligado)))
+
+    def definir_opacidade_modelos(self, opacidade: float) -> None:
+        self.opacidade_modelos = opacidade
+        self.chamadas.append(("opacidade_modelos", f"{opacidade:g}"))
+
 
 class Cena3D:
     def __init__(self, renderer: Renderer | None = None) -> None:
@@ -246,6 +259,8 @@ class Cena3D:
         self.pavimento_ativo: str | None = None
         self.solido = SOLIDO_NORMAL                         # K.5: sólido sob a vista analítica
         self.opacidade_solido = OPACIDADE_TRANSPARENTE
+        self.fantasma = False                               # ocultos quase invisíveis em vez de sumir
+        self.opacidade_modelos = 1.0                        # fator de opacidade de todos os modelos (1 = opacos)
 
     # --- conteúdo ------------------------------------------------------------------------
     def carregar(self, edificio) -> None:
@@ -501,6 +516,26 @@ class Cena3D:
             self.opacidade_solido = float(opacidade)
         self.solido = modo
         self._avisar_visibilidade()
+
+    def definir_fantasma(self, ligado: bool) -> None:
+        """Modo fantasma: os escondidos (ocultar, isolar) ficam desenhados quase transparentes, fora da escolha."""
+        self.fantasma = bool(ligado)
+        definir = getattr(self.renderer, "definir_fantasma", None)
+        if definir is not None:
+            definir(self.fantasma)
+
+    def definir_opacidade_modelos(self, opacidade: float) -> float:
+        """Opacidade de todos os modelos (o «Ajustar transparência» do Trimble): 1 = opacos; de 0,05 a 1."""
+        opacidade = min(1.0, max(OPACIDADE_MODELOS_MINIMA, float(opacidade)))
+        self.opacidade_modelos = opacidade
+        definir = getattr(self.renderer, "definir_opacidade_modelos", None)
+        if definir is not None:
+            definir(opacidade)
+        return opacidade
+
+    def fantasmas(self) -> frozenset[str]:
+        """O que aparece como fantasma: os escondidos que existem, com o modo ligado."""
+        return self.escondidos() if self.fantasma else frozenset()
 
     def opacidade(self, elemento_id: str) -> float:
         """Opacidade do elemento transparente (1 = opaco); sem valor próprio, a padrão da transparência."""

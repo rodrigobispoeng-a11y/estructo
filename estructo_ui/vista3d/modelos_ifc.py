@@ -44,11 +44,14 @@ class CamadaIFC:
         self.destaque: tuple | None = None          # (id do modelo, índice da malha) selecionado
         self._atores_destaque: list = []
         self._planos_aplicados: list = []
+        self.fator = 1.0                            # transparência de todos os modelos (fatia 2, 28/11/2026)
+        self.opacidades: dict[str, float] = {}      # id do modelo → opacidade do estilo
         self._observador = renderer.ren.AddObserver("StartEvent", lambda *_: self._seguir_corte())
 
     def definir(self, itens: list[tuple[ModeloIFC, list]]) -> None:
         self.limpar()
         for modelo, malhas in itens:
+            self.opacidades[modelo.id] = float(modelo.opacidade)
             self.atores[modelo.id] = self._montar(modelo, malhas)
             self.malhas[modelo.id] = list(malhas)
             self.celulas[modelo.id] = np.repeat(np.arange(len(malhas)), [len(m.triangulos) for m in malhas])
@@ -82,7 +85,7 @@ class CamadaIFC:
         pr = faces.GetProperty()
         if modelo.cor:
             pr.SetColor(*cor_rgb(modelo.cor))
-        pr.SetOpacity(float(modelo.opacidade))
+        pr.SetOpacity(float(modelo.opacidade) * self.fator)
         pr.SetAmbient(0.30)
         pr.SetDiffuse(0.75)
         pr.SetSpecular(0.0)
@@ -104,13 +107,21 @@ class CamadaIFC:
         pa = arestas.GetProperty()
         pa.SetColor(*COR_ARESTA_IFC)
         pa.SetLineWidth(LARGURA_ARESTA_IFC)
-        pa.SetOpacity(min(1.0, float(modelo.opacidade) + 0.2))
+        pa.SetOpacity(min(1.0, float(modelo.opacidade) * self.fator + 0.2))
         pa.LightingOff()
         faces.SetVisibility(modelo.visivel and modelo.opacidade > 0)
         arestas.SetVisibility(modelo.visivel and modelo.arestas and modelo.opacidade > 0)
         self.renderer.ren.AddActor(faces)
         self.renderer.ren.AddActor(arestas)
         return faces, arestas
+
+    def definir_fator(self, fator: float) -> None:
+        """Opacidade de todos os IFC vezes `fator` (o «Ajustar transparência» do Trimble vale para todos os modelos)."""
+        self.fator = float(fator)
+        for mid, (faces, arestas) in self.atores.items():
+            o = self.opacidades.get(mid, 1.0)
+            faces.GetProperty().SetOpacity(o * self.fator)
+            arestas.GetProperty().SetOpacity(min(1.0, o * self.fator + 0.2))
 
     def escolher(self, x: int, y: int):
         """(id do modelo, índice da malha, ponto) do elemento de IFC visível sob o pixel; None no vazio."""
@@ -210,7 +221,7 @@ class CamadaIFC:
         for ator in self._atores_destaque:
             self.renderer.ren.RemoveActor(ator)
         self._atores_destaque = []
-        self.atores, self.malhas, self.celulas = {}, {}, {}
+        self.atores, self.malhas, self.celulas, self.opacidades = {}, {}, {}, {}
 
     def remover(self) -> None:
         self.limpar()

@@ -9,6 +9,7 @@ O estado é um dicionário serializável (vai para o arquivo do projeto como est
 - `ocultos`, `isolados` (None = sem isolamento), `transparentes`, `opacidades` {chave: 0,05–1} e `cores`
   {chave: [r, g, b] de 0 a 1}: o ocultar, isolar, transparência e cor da vista (I.4, I.6), por elemento ou por peça
   («elemento@planta#n», decisão de 28/11/2026).
+- `fantasma` e `opacidade_modelos` (fatia 2, 28/11/2026): o modo fantasma e o «Ajustar transparência» (0,05 a 1).
 - `ifc_ocultos`: ids dos IFC das disciplinas escondidos na vista (o olho do painel Modelos). IFC que não está na
   lista aparece; IFC carregado depois da vista salva aparece.
 A câmera fica fora do estado, no formato de `anotacoes.CAMPOS_CAMERA` (o mesmo da anotação).
@@ -25,7 +26,7 @@ MODOS_3D = ("isolado", "vizinhos", "edificio")
 DIRECOES_PLANO = ("X", "Y", "Z", "Livre")
 TIPOS_CORTE = ("plano", "caixa", "regiao")
 CAMPOS_ESTADO = ("corte", "modo", "pavimento", "ocultos", "isolados", "transparentes", "opacidades", "cores",
-                 "ifc_ocultos")
+                 "ifc_ocultos", "fantasma", "opacidade_modelos")
 
 
 def _vetor(v) -> tuple[float, float, float]:
@@ -110,7 +111,7 @@ def camera_de_dados(c: dict):
 # --- estado ----------------------------------------------------------------------------------------------------
 def estado_padrao() -> dict:
     return {"corte": {}, "modo": "edificio", "pavimento": "", "ocultos": [], "isolados": None, "transparentes": [],
-            "opacidades": {}, "cores": {}, "ifc_ocultos": []}
+            "opacidades": {}, "cores": {}, "ifc_ocultos": [], "fantasma": False, "opacidade_modelos": 1.0}
 
 
 def estado_da_cena(cena, direcao_plano: str = "", ifc_ocultos=()) -> dict:
@@ -121,7 +122,8 @@ def estado_da_cena(cena, direcao_plano: str = "", ifc_ocultos=()) -> dict:
             "transparentes": sorted(cena.transparentes),
             "opacidades": {k: float(v) for k, v in sorted(cena.opacidades.items()) if k in cena.transparentes},
             "cores": {k: [float(c) for c in v] for k, v in sorted(cena.cores.items())},
-            "ifc_ocultos": sorted(ifc_ocultos)}
+            "ifc_ocultos": sorted(ifc_ocultos), "fantasma": bool(getattr(cena, "fantasma", False)),
+            "opacidade_modelos": float(getattr(cena, "opacidade_modelos", 1.0))}
 
 
 def completar(estado: dict | None) -> dict:
@@ -160,6 +162,11 @@ def validar_estado(estado) -> list[str]:
     if not isinstance(opac, dict) or not all(
             isinstance(k, str) and isinstance(v, (int, float)) and OPACIDADE_MINIMA <= v <= 1.0 for k, v in opac.items()):
         erros.append(f"opacidades inválidas (de {OPACIDADE_MINIMA:g} a 1).")
+    if not isinstance(estado.get("fantasma", False), bool):
+        erros.append("modo fantasma inválido.")
+    om = estado.get("opacidade_modelos", 1.0)
+    if isinstance(om, bool) or not isinstance(om, (int, float)) or not OPACIDADE_MINIMA <= om <= 1.0:
+        erros.append(f"transparência dos modelos inválida (de {OPACIDADE_MINIMA:g} a 1).")
     cores = estado.get("cores", {})
     if not isinstance(cores, dict) or not all(
             isinstance(k, str) and _vetor_valido(v) and all(0.0 <= c <= 1.0 for c in v) for k, v in cores.items()):

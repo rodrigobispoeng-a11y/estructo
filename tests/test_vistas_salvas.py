@@ -92,7 +92,7 @@ def test_estado_da_cena_e_aplicar_numa_cena_nova():
     assert estado == {"corte": {"tipo": "caixa", "minimo": (-1.0, -1.0, -1.0), "maximo": (5.0, 5.0, 2.0)},
                       "modo": "vizinhos", "pavimento": pav, "ocultos": [a], "isolados": None,
                       "transparentes": [b], "opacidades": {b: 0.4}, "cores": {c: [1.0, 0.0, 0.5]},
-                      "ifc_ocultos": ["ifc1", "ifc2"]}
+                      "ifc_ocultos": ["ifc1", "ifc2"], "fantasma": False, "opacidade_modelos": 1.0}
     assert validar_estado(estado) == []
     cena.isolar([b, c])
     assert estado_da_cena(cena)["isolados"] == sorted([b, c])

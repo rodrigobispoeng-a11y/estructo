@@ -812,6 +812,54 @@ class MenuCorTransparencia(_DaJanela, QMenu):
         vista.visibilidadeMudou.emit()
 
 
+class MenuTransparenciaModelos(_DaJanela, QMenu):
+    """«Ajustar transparência» do Trimble Connect (tc-14): a régua «Modelos» com a porcentagem à direita, de 5 % a
+    100 % (100 % = opacos). Vale para a estrutura e para os IFC das disciplinas (fatia 2, 28/11/2026)."""
+
+    LARGURA = 236
+
+    def __init__(self, janela: "JanelaVista3D", pai=None) -> None:
+        super().__init__(pai)
+        self.setObjectName("tc_menu_transparencia")
+        self.setStyleSheet(ESTILO_MENU_SELECAO)
+        self._ref_janela = weakref.ref(janela)
+        corpo = QWidget(self)
+        corpo.setFixedWidth(self.LARGURA)
+        col = QVBoxLayout(corpo)
+        col.setContentsMargins(14, 10, 14, 12)
+        col.setSpacing(4)
+        topo = QHBoxLayout()
+        topo.addWidget(QLabel("Modelos", corpo))
+        topo.addStretch(1)
+        self.valor = QLabel("100%", corpo)
+        self.valor.setObjectName("tc_valor_transparencia_modelos")
+        topo.addWidget(self.valor)
+        col.addLayout(topo)
+        self.regua = QSlider(Qt.Orientation.Horizontal, corpo)
+        self.regua.setObjectName("tc_regua_transparencia_modelos")
+        self.regua.setRange(5, 100)
+        self.regua.setValue(100)
+        self.regua.setFixedHeight(32)
+        self.regua.setToolTip("Opacidade de todos os modelos (estrutura e IFC das disciplinas): 100 % = opacos")
+        self.regua.valueChanged.connect(self._mudou)
+        col.addWidget(self.regua)
+        acao = QWidgetAction(self)
+        acao.setDefaultWidget(corpo)
+        self.addAction(acao)
+        self.aboutToShow.connect(self.sincronizar)
+
+    def sincronizar(self) -> None:
+        k = round(self.janela.vista.cena.opacidade_modelos * 100)
+        self.regua.blockSignals(True)
+        self.regua.setValue(k)
+        self.regua.blockSignals(False)
+        self.valor.setText(f"{k}%")
+
+    def _mudou(self, k: int) -> None:
+        self.valor.setText(f"{k}%")
+        self.janela.definir_opacidade_modelos(k / 100)
+
+
 class JanelaVista3D(QWidget):
     fechada = Signal(object)
     # marcação capturada (27/11/2026): a anotação nova e a imagem da vista; quem abriu a janela grava no projeto
@@ -998,9 +1046,10 @@ class JanelaVista3D(QWidget):
         barra.addSeparator()
         add(_botao(barra, "mostrar_tudo", "mostrar_tudo", "Mostrar todos os objetos ocultos")).clicked.connect(
             v.mostrar_tudo)
-        fantasma = add(_botao(barra, "fantasma", "fantasma", "Modo fantasma: ocultos em transparência alta",
+        fantasma = add(_botao(barra, "fantasma", "fantasma", "Modo fantasma: o que está oculto ou fora do isolamento "
+                              "aparece quase transparente, como referência, sem ser escolhido pelo clique",
                               marcavel=True))
-        _em_construcao(fantasma, "fatia 2")
+        fantasma.toggled.connect(self.definir_fantasma)
         add(_botao(barra, "visibilidade", "visibilidade", "Visibilidade: ocultar, isolar, mostrar tudo, "
                    "transparência e cor", v.visibilidade.menu())).clicked.connect(v.ocultar_selecao)
         # pedido de 27/11/2026: controle de visualização dos IFC das disciplinas (ocultar o que não se quer ver agora)
@@ -1009,8 +1058,10 @@ class JanelaVista3D(QWidget):
         self.menu_ifc.aboutToShow.connect(self._montar_menu_ifc)
         add(_botao(barra, "ifc_disciplinas", "ifc_visibilidade", "IFC das disciplinas: mostrar ou ocultar cada um "
                    "(clique: mostra ou oculta todos)", self.menu_ifc)).clicked.connect(self.alternar_todos_ifc)
-        transp = add(_botao(barra, "transparencia", "transparencia", "Ajustar a transparência de todos os modelos"))
-        _em_construcao(transp, "fatia 2")
+        self.menu_transparencia = MenuTransparenciaModelos(self, barra)
+        transp = add(_botao(barra, "transparencia", "transparencia", "Ajustar transparência: opacidade de todos os "
+                            "modelos (estrutura e IFC das disciplinas), de 5 % a 100 %", self.menu_transparencia))
+        transp.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         reiniciar = QToolButton(barra)
         reiniciar.setObjectName("tc_reinicializar")
         reiniciar.setText("Reinicializar modelo")
@@ -1067,8 +1118,31 @@ class JanelaVista3D(QWidget):
         v.desenhar()
         v._camera_mudou()
 
+    # --- fantasma e transparência dos modelos (fatia 2, 28/11/2026) ----------------------------------------------
+    def definir_fantasma(self, ligado: bool) -> None:
+        v = self.vista
+        v.cena.definir_fantasma(ligado)
+        b = self.botoes["fantasma"]
+        if b.isChecked() != bool(ligado):
+            b.blockSignals(True)
+            b.setChecked(bool(ligado))
+            b.blockSignals(False)
+        v.desenhar()
+
+    def definir_opacidade_modelos(self, opacidade: float) -> None:
+        v = self.vista
+        o = v.cena.definir_opacidade_modelos(opacidade)
+        if self.camada_ifc is not None:
+            self.camada_ifc.definir_fator(o)
+        b = self.botoes["transparencia"]
+        b.setCheckable(o < 1.0)                  # afundado enquanto os modelos estão transparentes
+        b.setChecked(o < 1.0)
+        v.desenhar()
+
     def reinicializar(self) -> None:
         v = self.vista
+        self.definir_fantasma(False)
+        self.definir_opacidade_modelos(1.0)
         v.cena.definir_transparencia(list(v.cena.transparentes), False)
         v.cena.definir_cor(list(v.cena.cores), None)
         for acao in v.planos.values():
@@ -1195,6 +1269,10 @@ class JanelaVista3D(QWidget):
             if mudou:
                 self._mudou_ifc()
             self.vista.aplicar_estado_3d(estado, camera or None)
+            from estructo.modelo.estado_vista import completar
+            e = completar(estado)
+            self.definir_fantasma(e["fantasma"])
+            self.definir_opacidade_modelos(e["opacidade_modelos"])
         elif camera:
             self.vista.aplicar_camera(camera)
             self.vista.desenhar()
@@ -1257,6 +1335,7 @@ class JanelaVista3D(QWidget):
         from estructo_ui.vista3d.modelos_ifc import CamadaIFC
         if self.camada_ifc is None:
             self.camada_ifc = CamadaIFC(self.vista.renderer)
+            self.camada_ifc.fator = self.vista.cena.opacidade_modelos
             self.vista.escolha_ifc = self.camada_ifc.escolher
             self.vista.aplicar_escolha_ifc = self.selecionar_ifc
         itens, self.erros_ifc = [], {}

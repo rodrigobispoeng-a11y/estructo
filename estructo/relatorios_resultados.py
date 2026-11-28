@@ -31,6 +31,9 @@ COR_SITUACAO = {rgp.ATENDE: COR["ok"], rgp.COM_AVISOS: COR["aviso"], rgp.NAO_ATE
                 rgp.SEM_DIMENSIONAMENTO: COR["sem"]}
 ROTULO_SITUACAO = {rgp.ATENDE: "OK", rgp.COM_AVISOS: "OK com avisos", rgp.NAO_ATENDE: "Não ok",
                    rgp.SEM_DIMENSIONAMENTO: "Sem dimensionamento"}
+# rótulo curto do método de 2ª ordem local na tabela do pilar (o completo vai na nota)
+METODO_CURTO = {"curvatura": "PP c/ 1/r aprox.", "kappa_iterativo": "PP c/ κ aprox.", "kappa_direto": "PP c/ κ aprox.",
+                "nm1r": "PP c/ N-M-1/r", "geral": "Método geral"}
 RHO_MAX = 0.04          # NBR 6118:2023, 17.3.5.3.2: As,máx = 4 % Ac fora da região de emenda (escala da barra de ρ)
 
 ESTILO = f"""
@@ -67,23 +70,29 @@ def _faixa(par, fmt) -> str:
     return a if a == b else f"{a} a {b}"
 
 
+ESTACOES_LEGIVEIS = {"topo": "topo", "base": "base", "intermediaria": "intermediária",
+                     "max_1a_ordem": "máximo de 1ª ordem", "envoltoria_minima": "envoltória mínima"}
+
+
 def cor_da_fracao(f: float) -> str:
     """Verde até 70 %, âmbar até 100 %, vermelho acima (aproveitamento ou fração do limite)."""
     return COR["ok"] if f <= 0.70 else COR["aviso"] if f <= 1.0 + 1e-9 else COR["erro"]
 
 
-def barra(fracao: float | None, texto: str = "", largura: int = 56) -> str:
-    """Barra horizontal com o texto ao lado: a parte cheia é a fração (limitada a 100 % no desenho)."""
+def barra(fracao: float | None, texto: str = "", largura: int = 56, cor: str | None = None) -> str:
+    """Barra horizontal com o texto ao lado: a parte cheia é a fração (limitada a 100 % no desenho).
+
+    Sem `cor`, a cor segue o aproveitamento (`cor_da_fracao`); com `cor`, é fixa (ex.: fração dos que atendem)."""
     if fracao is None:
         return texto or "—"
     f = max(0.0, min(1.0, fracao))
     cheio = max(1, round(largura * f))
     vazio = largura - cheio
-    celulas = f'<td width="{cheio}" bgcolor="{cor_da_fracao(fracao)}" height="7"></td>'
+    celulas = f'<td width="{cheio}" bgcolor="{cor or cor_da_fracao(fracao)}" height="7"></td>'
     if vazio > 0:
         celulas += f'<td width="{vazio}" bgcolor="{COR["barra_fundo"]}" height="7"></td>'
     return (f'<table cellspacing="0" cellpadding="0" style="border-collapse:collapse"><tr>'
-            f'<td style="padding:0 6px 0 0" align="right" width="64">{texto}</td>'
+            f'<td style="padding:0 6px 0 0; white-space:nowrap" align="right">{texto}</td>'
             f'<td style="padding:0"><table cellspacing="0" cellpadding="0" style="border-collapse:collapse"><tr>'
             f'{celulas}</tr></table></td></tr></table>')
 
@@ -203,7 +212,7 @@ def pagina_inicio(ctx: Contexto) -> str:
             v = c[s]
             return f'<span style="color:{COR_SITUACAO[s]}; font-weight:600">{v}</span>' if v else "—"
         linhas.append([f'<a href="estructo:grupo/{g.chave}">{g.titulo}</a>', str(n),
-                       barra(ok / n if n else None, f"{ok} de {n}") if n else "—",
+                       barra(ok / n, f"{ok} de {n}", cor=COR["ok"] if ok == n else COR["aviso"]) if n else "—",
                        num(rgp.COM_AVISOS), num(rgp.NAO_ATENDE), num(rgp.SEM_DIMENSIONAMENTO), _conferencia(ctx, g)])
     corpo = [f"<h1>Relatórios — {escape(e.nome)}</h1>",
              "<p class='sub'>Resultados do último processamento, por grupo de elementos. Clique no grupo para ver "
@@ -290,7 +299,7 @@ def pagina_pilares(ctx: Contexto) -> str:
             barra(rho[1] / RHO_MAX if rho else None, rho_txt),
             barra(aprov, _n(aprov * 100, 0) + " %" if aprov is not None else ""),
             selo(el.situacao)])
-    corpo = _cabecalho_grupo(ctx, g) + "<h2>Pilares</h2>" + _tabela(
+    corpo = _cabecalho_grupo(ctx, g) + "<h2>Lances por pilar</h2>" + _tabela(
         ["Pilar", "Lances", "Seção (cm)", f"σd ({up})", "ν", "λ máx", "ρ (%)", "Aproveitamento", "Situação"],
         linhas, ["center", "center", "center", "center", "center", "center", "left", "left", "center"])
     corpo += _notas(
@@ -325,7 +334,7 @@ def pagina_pilar(ctx: Contexto, pilar_id: str) -> str:
             lk, escape(la.nivel), la.secao, str(la.n_barras), _n(la.bitola, 1).replace(",0", ""),
             _n(la.as_ * 1e4, 2), barra(la.rho / RHO_MAX, _n(la.rho * 100, 2)), _n(la.nu, 2),
             _g(la.sigma, "pressao", 0), f"{_n(lx, 0)} / {_n(ly, 0)}",
-            escape(METODOS_2A_ORDEM.get(la.metodo, la.metodo or "—")).split(" (")[0],
+            escape(METODO_CURTO.get(la.metodo, la.metodo or "—")),
             selo(la.situacao)])
         vx, vy = la.vsd_vrd2
         transversal.append([lk, escape(la.nivel), escape(la.estribo or "—"),
@@ -347,7 +356,8 @@ def pagina_pilar(ctx: Contexto, pilar_id: str) -> str:
              "<h2>Arranjo adotado por lance</h2>", _croquis(pilar_id, lances)]
     corpo.append(_notas(
         "Lance 1 é o da fundação; a tabela vai do topo para a base, como o pilar na planta.",
-        "2ª ordem local: " + "; ".join(escape(METODOS_2A_ORDEM.get(m, m)) for m in metodos) + "." if metodos else "",
+        "2ª ordem local (PP = pilar-padrão): " + "; ".join(escape(METODOS_2A_ORDEM.get(m, m)) for m in metodos) + "."
+        if metodos else "",
         "λ = ℓe/i de cada direção (15.8.2); ρ = As/Ac (17.3.5.3); VSd/VRd2: biela comprimida (17.4.2.2).",
         "Clique no número do lance para ver as combinações verificadas (análise local)."))
     return _pagina("".join(corpo))
@@ -365,7 +375,7 @@ def _croquis(pilar_id: str, lances) -> str:
                    f'<span style="color:{COR["secundario"]}">{la.secao} · {arm} · {escape(la.estribo)}</span></td>')
     if not cel:
         return "<p class='sub'>Sem arranjo dimensionado.</p>"
-    linhas = ["<tr>" + "".join(cel[k:k + 4]) + "</tr>" for k in range(0, len(cel), 4)]
+    linhas = ["<tr>" + "".join(cel[k:k + 5]) + "</tr>" for k in range(0, len(cel), 5)]
     return "<table cellspacing='0'>" + "".join(linhas) + "</table>"
 
 
@@ -389,7 +399,8 @@ def pagina_lance(ctx: Contexto, pilar_id: str, numero: int) -> str:
         for k, (estacao, s) in enumerate(est.items()):
             negrito = pior is not None and abs(s[5] - pior) < 1e-9
             ap = _n(s[5] * 100, 0) + " %"
-            linhas.append([escape(comb) if k == 0 else "", escape(estacao), _g(s[2], "forca"), _g(s[3], "momento"),
+            linhas.append([escape(comb) if k == 0 else "",
+                           escape(ESTACOES_LEGIVEIS.get(estacao, estacao)), _g(s[2], "forca"), _g(s[3], "momento"),
                            _g(s[4], "momento"), barra(s[5], f"<b>{ap}</b>" if negrito else ap)])
     corpo = [f"<h1>Pilar {escape(p.nome)} — lance {numero}</h1>",
              f"<p class='sub'>{escape(la.nivel)} · {la.secao} cm · {selo(la.situacao)}</p>",

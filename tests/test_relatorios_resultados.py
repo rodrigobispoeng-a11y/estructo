@@ -73,6 +73,7 @@ def test_paginas_de_pilares(global_pilares):
     assert "52 / 21" in pilar or "21 / 52" in pilar
     lance = rr.pagina(f"pilar/{p1.pilar_id}/1", ctx)
     assert "ELU1" in lance and "Análise local" in lance
+    assert "envoltoria_minima" not in lance and "intermediaria" not in lance  # estações com nome legível
     assert [t for t, _a in rr.trilha(f"pilar/{p1.pilar_id}/1", ctx)] == ["Relatórios", "Pilares", "Pilar P1",
                                                                           "Lance 1"]
 

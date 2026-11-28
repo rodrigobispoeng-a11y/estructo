@@ -974,6 +974,12 @@ class VistaDocumento(VistaDesenho2D):
             self.comandoRecusado.emit("clique sobre um ferro" if so_ferro else "clique sobre um objeto")
             return
         o = next((x for x in self.doc.objetos if x.id == ident), None)
+        if o is not None and so_ferro and o.ferro is None and o.anotacao is not None:
+            # como no TQS V26: o clique no texto do ferro (N1, a chamada, os valores dos trechos) escolhe o ferro
+            from estructo.desenho.ferramentas_ferro import ferro_do_texto
+            dono = ferro_do_texto(self.doc, tuple(self._modelo_no_pixel(float(pos.x()), float(pos.y()))))
+            if dono is not None:
+                o, ident = dono, dono.id
         if o is None or (so_ferro and o.ferro is None):
             self.comandoRecusado.emit("clique sobre um ferro")
             return
@@ -1581,6 +1587,35 @@ class VistaDocumento(VistaDesenho2D):
         self.pedidoMudou.emit(f"Distância: {self._valor_no_grip} (Enter aplica, Esc cancela)")
         return True
 
+    _valor_na_ferramenta = ""
+
+    def _digitar_na_ferramenta(self, evento) -> bool:
+        """O número digitado em resposta ao pedido da ferramenta (TQS V26: «Valor a esticar/encurtar (cm) ou pto
+        final»): dígitos, sinal e vírgula juntam o valor; Enter o aplica pela `valor()` da ferramenta."""
+        f = self.ferramenta
+        if f is None or not getattr(f, "aceita_valor", False) or not getattr(f, "pontos", None):
+            self._valor_na_ferramenta = ""
+            return False
+        texto, atual = evento.text(), self._valor_na_ferramenta
+        if evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and atual:
+            self._valor_na_ferramenta = ""
+            try:
+                numero = float(atual.replace(",", "."))
+            except ValueError:
+                self.comandoRecusado.emit(f"valor inválido: {atual}")
+                return True
+            self._passo(lambda fe: fe.valor(self.doc, self.selecionados, numero))
+            return True
+        if evento.key() == Qt.Key.Key_Backspace and atual:
+            self._valor_na_ferramenta = atual[:-1]
+        elif texto and (texto.isdigit() or (texto in "-+" and not atual)
+                        or (texto in ",." and not any(c in atual for c in ",."))):
+            self._valor_na_ferramenta += texto
+        else:
+            return False
+        self.pedidoMudou.emit(f"{f.pedido}: {self._valor_na_ferramenta} (Enter aplica)")
+        return True
+
     def _direcao_do_grip(self, ferro, k: int, p0, cursor):
         """A direção em que o grip anda: no ferro alinhado, a do trecho que termina no vértice (ou a da linha da faixa,
         na ponta dela), no sentido do mouse; nos outros, a do mouse."""
@@ -1649,6 +1684,8 @@ class VistaDocumento(VistaDesenho2D):
                 self.comando(cd.apagar_conjunto)
         elif self._grip_preso and self._arrasto_vertice is not None and self._digitar_no_grip(evento):
             pass                                 # o valor digitado no grip preso (24/11/2026 23h23)
+        elif self._digitar_na_ferramenta(evento):
+            pass                                 # o valor em resposta ao pedido, como no TQS (28/11/2026)
         elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and (self.ferramenta is not None
                                                                         or self._escolha is not None):
             self.concluir_ferramenta()

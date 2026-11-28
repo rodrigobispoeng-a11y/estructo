@@ -153,6 +153,7 @@ def test_nomes_e_ferramenta_desconhecida():
                                    "Tabela de ferros", "Resumo de aço",                            # P.3g2
                                    "Hachura", "Furo na viga",      # editor de armaduras, 22/11/2026
                                    "Quebrar ferro", "Mover ponta", "Mover ponta com traspasse",   # pedidos de 24/11/2026
+                                   "Alterar dobra",                                            # TQS V26, 28/11/2026
                                    "Juntar ferros", "Agrupar ferros", "Verificar furo", "Editar furo",
                                    "Dividir ferro", "Unir ferros", "Armadura lateral",   # 22-23/11/2026
                                    "Adicionar corte", "Ler ferro", "Tag do ferro",   # 23/11/2026

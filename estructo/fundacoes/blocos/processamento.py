@@ -22,7 +22,8 @@ Cadeia:
 6. `blocos.armacao.necessidades` + `armar` (dois ou mais estacas) ou `uma_estaca.armar` com a maior Nd (D-250): a
    armação do detalhe;
 7. Q.6e: a abertura de fissuras dos tirantes com as barras adotadas nas combinações frequentes da análise
-   (`fissuracao.verificar_armacao`, 17.3.3.2), com o wk,lim da Tabela 13.4 pela CAA do edifício (BLO-21).
+   (`fissuracao.verificar_armacao`, 17.3.3.2), com o wk,lim da Tabela 13.4 pela CAA do edifício (BLO-21); no bloco
+   flexível, pela flexão do modelo sólido com a malha uniforme (`fissuracao.verificar_flexivel`, Q.6e3).
 
 Nada é recusado em silêncio: o bloco que não fecha fica com o motivo (`erro`), sai no detalhe com a armação de partida
 e o aviso diz por quê.
@@ -433,8 +434,13 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoBlocos:
                     item.flexivel is not None or not any(c.erro for c in item.resultado.combinacoes)):
                 _armar(item, contrato, crit)
             if item.armacao is not None and len(contrato.estacas) >= 2:
-                # Q.6e: abertura de fissuras dos tirantes com as barras adotadas (17.3.3.2), BLO-21 na Central
-                item.fissuracao = fs.verificar_armacao(contrato, item.armacao, item.frequentes, crit, wk_lim)
+                # Q.6e: abertura de fissuras dos tirantes com as barras adotadas (17.3.3.2), BLO-21 na Central; no
+                # flexível (Q.6e3), pela flexão do sólido nas combinações frequentes com a malha uniforme
+                if item.flexivel is not None:
+                    item.fissuracao = fs.verificar_flexivel(com_rigidez_das_estacas(contrato, crit), item.armacao,
+                                                            item.frequentes, crit, wk_lim, crit.d_linha(contrato))
+                else:
+                    item.fissuracao = fs.verificar_armacao(contrato, item.armacao, item.frequentes, crit, wk_lim)
     return ProcessamentoBlocos(blocos, list(avisos))
 
 

@@ -402,6 +402,9 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares") -> tuple:
         snap = transferencia.transferir_edificio(projeto, edificio, snap).portico
     except Exception as erro:              # grelha que não transfere: segue o pórtico com as cargas diretas, avisado
         avisos.append(f"{quem} sem a transferência das grelhas ({str(erro)[:120]})")
+    from estructo.analitico import vento
+    snap, av_h = vento.acoes_horizontais(projeto, edificio, snap)      # D-368: só com o critério ligado
+    avisos += av_h
     resultados = cm.resolver_casos(snap)
     coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
     combs, av = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio))     # D-469: tipo e ψ do caso do usuário

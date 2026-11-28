@@ -1174,6 +1174,10 @@ class JanelaVista3D(QWidget):
         if v is None:
             return False
         self.aplicar_estado(v.camera, v.estado)
+        lista = self.vistas.lista                       # a vista aplicada fica escolhida no painel
+        for k in range(lista.count()):
+            if lista.item(k).data(self.vistas.ID) == vista_id and lista.currentRow() != k:
+                lista.setCurrentRow(k)
         camada = self.vista.marcacoes()
         camada.marcacoes = copy.deepcopy(v.marcacoes)
         self.vista.desenhar_agora()

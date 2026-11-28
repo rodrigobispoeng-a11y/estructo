@@ -73,7 +73,9 @@ def test_salvar_mudar_e_voltar_a_vista(janela):
     v.limpar_marcacoes()
     assert v.cena.corte is None and _camera(janela) != camera
 
+    janela.salvar_vista("Outra")
     assert janela.aplicar_vista(vs.id)
+    assert janela.vistas.escolhido() == vs.id                     # a aplicada fica escolhida no painel
     cena = v.cena
     assert cena.ocultos == {a} and cena.transparentes == {b} and cena.opacidades == {b: 0.4}
     assert cena.cores == {c: (1.0, 0.0, 0.5)}

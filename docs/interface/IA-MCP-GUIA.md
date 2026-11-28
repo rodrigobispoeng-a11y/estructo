@@ -83,6 +83,10 @@ momentos em tf·m.
 
 ## 5. Limites de hoje
 
-- Pilar só retangular pela IA (L, U, T e circular pela tela); viga sem captura automática de ponta.
-- Folha de planta (fôrmas, locação) só se emite com o Estructo aberto.
-- Imagem PNG da tela, `redefinir_detalhes` e a latência no Predator: M.2d.
+- Pilar em L, U, T e circular (`criar_pilar` com `forma` e `abas`), viga com as pontas ligadas como no lançamento
+  (`ligar_pontas`), abertura e espessura/rebaixo da laje (`criar_abertura`, `alterar_laje`), captura da tela em PNG
+  (`capturar_tela`) e «Refazer pelo cálculo» de um detalhe (`refazer_detalhe`) chegam pelos PRs #733 a #737.
+- Furo como anel interno do contorno da laje só pela tela (a abertura cobre o uso).
+- Folha de planta (fôrmas, locação) só se emite com o Estructo aberto; detalhe de folha emitida a IA não refaz.
+- Resultados de lajes na `tabela_resultados` depois da R.4; memorial pela IA depois do #720; latência no Predator a
+  medir.

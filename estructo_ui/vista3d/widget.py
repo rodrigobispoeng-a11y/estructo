@@ -23,7 +23,7 @@ from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QGuiApplication
 from PySide6.QtWidgets import QComboBox, QLabel, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget
 
-from estructo.cena3d import MODOS, CaixaCorte, Cena3D, PlanoCorte, elemento_da_chave, regiao_do_corte_da_planta
+from estructo.cena3d import MODOS, CaixaCorte, Cena3D, caixa_dos_cantos, PlanoCorte, elemento_da_chave, regiao_do_corte_da_planta
 from estructo.estilo3d import EstiloVisualizacao
 from estructo.modelo.anotacoes import COR_MARCACAO, Marcacao
 from estructo_ui.tema import CORES
@@ -50,6 +50,8 @@ RAIO_ICONE_PLANO_PX = 14
 COR_MEDICAO = (0xEC / 255, 0.0, 0xB6 / 255)   # magenta da paleta (pedido de 10/11/2026)
 RAIO_MARCADOR_PX = 12                          # J.6: raio de clique do marcador da consistência
 RAIO_VERTICE_PX = 10                   # magnetismo da medição nos vértices
+LADO_MINIMO_CAIXA = 0.5               # m: caixa livre de dois cliques muito perto em x ou y
+EIXOS_GLOBAIS = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 FOLGA_CAIXA = 0.05                    # caixa de corte inicial: caixa do que aparece + 5 % de cada lado
 
 
@@ -279,6 +281,19 @@ class Vista3D(QWidget):
         self.caixa_corte.setObjectName("vista3d_caixa_corte")
         self.caixa_corte.setCheckable(True)
         self.caixa_corte.toggled.connect(self.definir_caixa_corte)
+        # caixa de corte livre (pedido do Eng. Rodrigo de 28/11/2026 15h06 Cuiabá: «quero poder criar caixas de corte
+        # de forma livre»): dois cliques no modelo dão os cantos opostos em planta; a caixa nasce com a altura do que
+        # aparece e gira, além de ter as faces arrastadas (a «Caixa de corte» continua alinhada aos eixos, a do Trimble)
+        self.caixa_livre = menu_corte.addAction("Caixa de corte livre (2 cliques)")
+        self.caixa_livre.setToolTip("Clique em dois cantos opostos no modelo; depois arraste as faces e gire a caixa "
+                                    "pelo meio dela. Enter conclui, Esc cancela o desenho.")
+        self.caixa_livre.setObjectName("vista3d_caixa_livre")
+        self.caixa_livre.triggered.connect(self.iniciar_caixa_livre)
+        self._pontos_caixa: list | None = None          # None = fora do desenho da caixa livre
+        self.atalho_esc_caixa = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
+        self.atalho_esc_caixa.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.atalho_esc_caixa.activated.connect(self.cancelar_caixa_livre)
+        self.atalho_esc_caixa.setEnabled(False)
         self.corte_planta = menu_corte.addAction("Corte da planta")
         self.corte_planta.setToolTip("Corte escolhido na planta (botão direito no corte: Mostrar no 3D); "
                                      "desmarque para tirar")
@@ -1030,6 +1045,9 @@ class Vista3D(QWidget):
         if self.modo_volumetria is not None and self._volumetria_continua():   # N.2b: ponto do sólido
             self._clique_de_volumetria(x, y)
             return ""
+        if self._pontos_caixa is not None:             # caixa de corte livre: canto da caixa
+            self._clique_de_caixa(x, y)
+            return ""
         if self._icone_no_pixel(x, y):                  # ícone do plano concluído: escolhe o plano (Delete apaga)
             self.escolher_icone_plano(True)
             return ""
@@ -1220,14 +1238,72 @@ class Vista3D(QWidget):
             self._manipular_caixa(minimo, maximo)
         self.desenhar()
 
-    def ajustar_caixa_corte(self, minimo, maximo) -> None:
-        """Caixa de corte com limites dados (liga a caixa se estiver desligada)."""
+    # --- caixa de corte livre (28/11/2026) ----------------------------------------------------------------------
+    def iniciar_caixa_livre(self) -> None:
+        """Os dois próximos cliques no modelo são os cantos opostos da caixa (em planta)."""
+        if self.modo_medicao is not None:
+            self.definir_modo_medicao(None)
+        self.encerrar_volumetria()
+        self._pontos_caixa = []
+        self.atalho_esc_caixa.setEnabled(True)
+        self.setCursor(Qt.CursorShape.CrossCursor)
+
+    def cancelar_caixa_livre(self) -> None:
+        self._pontos_caixa = None
+        self.atalho_esc_caixa.setEnabled(False)
+        self.unsetCursor()
+
+    def _clique_de_caixa(self, x: int, y: int) -> None:
+        captura = self._captura_no_pixel(x, y, self._shift_apertado())
+        if captura is not None:
+            self.registrar_canto_caixa(captura[0])
+
+    def registrar_canto_caixa(self, ponto) -> bool:
+        """Um canto da caixa livre; no segundo, cria a caixa (`criar_caixa_livre`). Devolve se criou."""
+        if self._pontos_caixa is None:
+            return False
+        self._pontos_caixa.append(tuple(float(c) for c in ponto))
+        if len(self._pontos_caixa) < 2:
+            return False
+        a, b = self._pontos_caixa
+        self.cancelar_caixa_livre()
+        return self.criar_caixa_livre(a, b)
+
+    def criar_caixa_livre(self, a, b) -> bool:
+        """Caixa de corte livre com os cantos opostos `a` e `b` em planta (lado mínimo de 0,5 m) e a altura do que
+        aparece (com a folga da caixa); nasce alinhada aos eixos e gira no manipulador."""
+        mostrada = self._caixa_mostrada()
+        if mostrada is None:
+            return False
+        minimo, maximo = [], []
+        for i in range(2):
+            lo, hi = min(a[i], b[i]), max(a[i], b[i])
+            if hi - lo < LADO_MINIMO_CAIXA:
+                meio = (lo + hi) / 2
+                lo, hi = meio - LADO_MINIMO_CAIXA / 2, meio + LADO_MINIMO_CAIXA / 2
+            minimo.append(lo)
+            maximo.append(hi)
+        folga = max((mostrada[5] - mostrada[2]) * FOLGA_CAIXA, 0.05)
+        minimo.append(mostrada[2] - folga)
+        maximo.append(mostrada[5] + folga)
+        self.ajustar_caixa_corte(minimo, maximo, livre=True)
+        return True
+
+    def ajustar_caixa_corte(self, minimo, maximo, livre: bool = False, eixos=None) -> None:
+        """Caixa de corte com limites dados (liga a caixa se estiver desligada). `livre`: a caixa gira no manipulador
+        (`eixos` = os dela; sem eixos, os globais)."""
         if not self.caixa_corte.isChecked():
+            self.caixa_corte.blockSignals(True)          # sem criar a caixa padrão em volta de tudo
             self.caixa_corte.setChecked(True)
+            self.caixa_corte.blockSignals(False)
+            self._desmarcar_planos()
+            self._desmarcar_corte_planta()
         self._tirar_manipulador()
-        self.cena.cortar(CaixaCorte(tuple(minimo), tuple(maximo)))
+        if livre and eixos is None:
+            eixos = EIXOS_GLOBAIS
+        self.cena.cortar(CaixaCorte(tuple(minimo), tuple(maximo), tuple(eixos) if livre else None))
         if self.interator is not None:
-            self._manipular_caixa(minimo, maximo)
+            self._manipular_caixa(minimo, maximo, livre=livre, eixos=eixos if livre else None)
         self.desenhar()
 
     def mostrar_corte_da_planta(self, corte) -> bool:
@@ -1976,23 +2052,37 @@ class Vista3D(QWidget):
             prop.SetColor(*claro)
             prop.SetOpacity(0.35)
 
-    def _manipular_caixa(self, minimo, maximo) -> None:
+    def _manipular_caixa(self, minimo, maximo, livre: bool = False, eixos=None) -> None:
         from vtkmodules.vtkInteractionWidgets import vtkBoxRepresentation, vtkBoxWidget2
         rep = vtkBoxRepresentation()
         rep.SetPlaceFactor(1.0)
         rep.PlaceWidget((minimo[0], maximo[0], minimo[1], maximo[1], minimo[2], maximo[2]))
+        if eixos is not None and tuple(map(tuple, eixos)) != EIXOS_GLOBAIS:
+            # caixa livre girada (vista salva): limites nos eixos dela, girados para o global (colunas = eixos)
+            from vtkmodules.vtkCommonTransforms import vtkTransform
+            t = vtkTransform()
+            u, v, w_ = eixos
+            t.SetMatrix([u[0], v[0], w_[0], 0.0, u[1], v[1], w_[1], 0.0, u[2], v[2], w_[2], 0.0, 0.0, 0.0, 0.0, 1.0])
+            rep.SetTransform(t)
         rep.HandlesOn()
         if getattr(self.renderer, "aparencia_trimble", False):
             self._caixa_como_trimble(rep)
         w = vtkBoxWidget2()
         w.SetInteractor(self.interator)
         w.SetRepresentation(rep)
-        w.RotationEnabledOff()                     # a caixa de corte fica alinhada aos eixos (CaixaCorte)
+        # a «Caixa de corte» fica alinhada aos eixos (a do Trimble); a livre gira (arrasto no meio de uma face)
+        w.SetRotationEnabled(bool(livre))
 
         def mudou(_obj, _evento):
-            b = rep.GetBounds()
             try:
-                self.cena.cortar(CaixaCorte((b[0], b[2], b[4]), (b[1], b[3], b[5])))
+                if livre:
+                    from vtkmodules.vtkCommonDataModel import vtkPolyData
+                    pd_ = vtkPolyData()
+                    rep.GetPolyData(pd_)
+                    self.cena.cortar(caixa_dos_cantos([pd_.GetPoint(i) for i in range(8)]))
+                else:
+                    b = rep.GetBounds()
+                    self.cena.cortar(CaixaCorte((b[0], b[2], b[4]), (b[1], b[3], b[5])))
             except ValueError:
                 return                             # caixa achatada no arraste: fica a última válida
             self.desenhar()

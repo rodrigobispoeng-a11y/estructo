@@ -1069,8 +1069,7 @@ class RendererVTK:
             self._arestas_caixa = None
         if not (self.aparencia_trimble and isinstance(self.corte, CaixaCorte)):
             return
-        a, b = self.corte.minimo, self.corte.maximo
-        pts = np.array([(x, y, z) for z in (a[2], b[2]) for y in (a[1], b[1]) for x in (a[0], b[0])], dtype=np.float64)
+        pts = np.array(self.corte.cantos(), dtype=np.float64)        # índice i + 2j + 4k (também a caixa livre)
         # índice = x + 2y + 4z: arestas em x, em y e em z
         arestas = [(i, i + 1) for i in (0, 2, 4, 6)] + [(i, i + 2) for i in (0, 1, 4, 5)] + [(i, i + 4) for i in range(4)]
         ml = vtkPolyDataMapper()

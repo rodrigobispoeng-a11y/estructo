@@ -455,6 +455,49 @@ def criar_laje(edificio, pavimento_id: str, contorno: list[list[float]], espessu
     return cmd.criar(edificio, laje, pav.id)
 
 
+# --- M.2g: abertura e laje (o mesmo critério do lançamento na planta) -------------------------------------------
+@registrar("criar_abertura", MODELAGEM,
+           "Nova abertura (shaft ou furo em laje) pelo contorno; a laje hospedeira é a que contém a abertura inteira, "
+           "sem encostar na borda (o mesmo critério da tela). O shaft tira enchimentos e ganha faixa maciça; o furo em "
+           "laje não interfere na distribuição.", {"contorno": "m"}, chave_pavimento="pavimento_id")
+def criar_abertura(edificio, pavimento_id: str, contorno: list[list[float]], tipo: str = "Shaft", nome: str = ""):
+    from estructo.geometria import poligonos as pg
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import elementos as el
+    pav = _pavimento(edificio, pavimento_id)
+    _opcao("tipo", tipo, el.TIPOS_ABERTURA)
+    poligono = _pontos("contorno", contorno, 3)
+    if math.dist(poligono[0], poligono[-1]) <= 1e-6:
+        poligono = poligono[:-1]
+    if len(poligono) < 3 or abs(pg.area_assinada(poligono)) <= 1e-9:
+        raise cmd.ComandoRecusado("contorno: polígono sem área")
+    laje = next((lj for lj in pav.lajes if pg.contido_estritamente(poligono, lj.contorno)), None)
+    if laje is None:      # o mesmo recado de `JanelaPrincipal._lancar_abertura`
+        raise cmd.ComandoRecusado("a abertura precisa ficar inteira dentro de uma laje, sem encostar na borda")
+    abertura = el.Abertura(nome=_titulo("Abertura", [a.nome for a in pav.aberturas], nome), laje_id=laje.id,
+                           contorno=poligono, tipo=tipo)
+    return cmd.criar(edificio, abertura, pav.id)
+
+
+@registrar("alterar_laje", MODELAGEM, "Muda a espessura (cm) e o rebaixo (m, positivo para baixo do nível da planta) "
+           "de uma laje; o que não for dado fica como está.", {"espessura": "cm", "rebaixo": "m"})
+def alterar_laje(edificio, id: str, espessura: float | None = None, rebaixo: float | None = None):  # noqa: A002
+    from estructo.modelo import comandos as cmd
+    tipo, _pav_id, _i, _obj = cmd.localizar(edificio, id)
+    if tipo != "Laje":
+        raise cmd.ComandoRecusado(f"{id} não é uma laje")
+    campos = {}
+    if espessura is not None:
+        campos["espessura"] = _positivo("espessura", espessura) / 100.0
+    if rebaixo is not None:
+        if isinstance(rebaixo, bool) or not math.isfinite(float(rebaixo)):
+            raise cmd.ComandoRecusado("rebaixo: número em m")
+        campos["rebaixo"] = float(rebaixo)
+    if not campos:
+        raise cmd.ComandoRecusado("nada a alterar: dê espessura e/ou rebaixo")
+    return cmd.alterar(edificio, id, **campos)
+
+
 @registrar("criar_eixo", MODELAGEM, "Novo eixo de locação entre dois pontos (todas as plantas); nome automático "
            "(1, 2…, A, B…) se vazio.", {"inicio": "m", "fim": "m"})
 def criar_eixo(edificio, inicio: list[float], fim: list[float], nome: str = ""):

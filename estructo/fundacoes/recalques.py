@@ -54,6 +54,7 @@ class Distorcao:
     distancia: float              # m
     dw: float                     # m, |wa − wb|
     mesmo_elemento: bool
+    limite: float = LIMITE_DISTORCAO   # β admissível (critério `fundacoes_distorcao_limite`, 1/n)
 
     @property
     def beta(self) -> float:
@@ -66,7 +67,7 @@ class Distorcao:
 
     @property
     def ok(self) -> bool:
-        return self.beta <= LIMITE_DISTORCAO + TOL
+        return self.beta <= self.limite + TOL
 
 
 @dataclass
@@ -86,6 +87,7 @@ class RecalqueEstaca:
 @dataclass
 class BaciaRecalques:
     combinacao: str
+    limite: float = LIMITE_DISTORCAO
     pilares: list[RecalquePilar] = field(default_factory=list)
     distorcoes: list[Distorcao] = field(default_factory=list)
     estacas: list[RecalqueEstaca] = field(default_factory=list)
@@ -152,7 +154,7 @@ def pares_vizinhos(pontos: list[tuple[float, float]]) -> set[tuple[int, int]]:
     return {tuple(sorted((int(i), int(j)))) for i, j in zip(ordem, ordem[1:])}
 
 
-def distorcoes(pilares: list[RecalquePilar]) -> list[Distorcao]:
+def distorcoes(pilares: list[RecalquePilar], limite: float = LIMITE_DISTORCAO) -> list[Distorcao]:
     """β entre vizinhos (Delaunay) e entre os pilares do mesmo elemento de fundação, sem repetir pares."""
     pares = pares_vizinhos([(p.x, p.y) for p in pilares])
     for i, a in enumerate(pilares):
@@ -163,7 +165,7 @@ def distorcoes(pilares: list[RecalquePilar]) -> list[Distorcao]:
     for i, j in sorted(pares):
         a, b = pilares[i], pilares[j]
         saida.append(Distorcao(a.pilar_id, b.pilar_id, math.dist((a.x, a.y), (b.x, b.y)), abs(a.w - b.w),
-                               a.elemento_id == b.elemento_id))
+                               a.elemento_id == b.elemento_id, limite))
     return saida
 
 
@@ -383,5 +385,9 @@ def recalques_da_fundacao(projeto, edificio, portico=None) -> BaciaRecalques:
                 saida.pilares.append(RecalquePilar(pid, por_id[pid].nome, x, y, sp_.z, w, sp_.s.id, sp_.s.nome,
                                                    "sapata"))
     _blocos(projeto, edificio, acoes, qp, tipos, saida)
-    saida.distorcoes = distorcoes(saida.pilares)
+    from estructo.criterios import valor_efetivo
+    n = float(valor_efetivo("fundacoes_distorcao_limite", getattr(projeto, "criterios", ()) or (),
+                            getattr(edificio, "norma", "NBR 6118:2023"), edificio=edificio.id).valor)
+    saida.limite = 1.0 / n
+    saida.distorcoes = distorcoes(saida.pilares, saida.limite)
     return saida

@@ -111,3 +111,12 @@ def test_botao_recalques_no_portico(qtbot):
     assert "Recalques" in j.titulo_dados.text()
     j.acao_tensoes_solo.setChecked(True)          # um desliga o outro
     assert not j.acao_recalques.isChecked()
+
+
+def test_limite_da_distorcao_pelo_criterio():
+    """O limite vem do critério `fundacoes_distorcao_limite` (n de 1/n, padrão 500): 12 mm em 4,5 m = 1/375 passa de
+    1/500 e atende 1/300."""
+    d = rq.Distorcao("a", "b", 4.5, 0.012, False)
+    assert not d.ok and rq.Distorcao("a", "b", 4.5, 0.012, False, 1 / 300).ok
+    from estructo.criterios import valor_efetivo
+    assert float(valor_efetivo("fundacoes_distorcao_limite", (), "NBR 6118:2023").valor) == 500.0

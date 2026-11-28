@@ -1861,12 +1861,12 @@ class VisualizadorEsforcos(QWidget):
             n = d.um_sobre
             linhas.append(("", [f"{nomes[d.a]} – {nomes[d.b]}", "mesmo elemento" if d.mesmo_elemento else "vizinhos",
                                 "", _fmt(d.distancia), _fmt(d.dw * 1000), "0" if n is None else f"1/{n:.0f}",
-                                "atende" if d.ok else "NÃO ATENDE (> 1/500)"], d.ok))
+                                "atende" if d.ok else f"NÃO ATENDE (> 1/{1 / b.limite:.0f})"], d.ok))
         dmax = b.distorcao_maxima()
         self.titulo_dados.setText(
             f"Recalques • {b.combinacao} • {len(b.pilares)} pilares • w máx {_fmt(b.maximo * 1000)} mm"
             + ("" if dmax is None or dmax.um_sobre is None else f" • β máx 1/{dmax.um_sobre:.0f}")
-            + (f" • {nao} distorção(ões) acima de 1/500" if nao else "")
+            + (f" • {nao} distorção(ões) acima de 1/{1 / b.limite:.0f}" if nao else "")
             + (f" • {len(b.avisos)} aviso(s) (passe o mouse)" if b.avisos else ""))
         self.titulo_dados.setToolTip("\n".join(b.avisos))
         self.tabela.setColumnCount(len(cab))

@@ -102,6 +102,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # pressão bruta no solo, centrado, com o fator do peso próprio da combinação
     DefinicaoCriterio("sapatas_gama_reaterro", "Sapatas: peso específico do reaterro", "Sapatas", 18.0, 10.0, 25.0,
                       "peso_especifico", "SapataCalc (γ do reaterro); D-278", _B_ESC, ("dimensionamento de sapatas",)),
+    # D-722 (28/11/2026): limite da distorção angular entre pilares na bacia de recalques, β ≤ 1/n; 1/500 de Skempton &
+    # MacDonald (1956) e Bjerrum (1963), o padrão do SapataCalc (`distortion_limit`)
+    DefinicaoCriterio("fundacoes_distorcao_limite", "Fundações: distorção angular admissível (1/n, informe n)",
+                      "Sapatas", 500.0, 100.0, 2000.0, "adimensional",
+                      "Skempton & MacDonald (1956); Bjerrum (1963); D-722", _B_ESC, ("bacia de recalques",)),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
@@ -116,4 +121,5 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                    "blocos_flexivel",
                                    "estacas_comprimento")},
     "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2
+    "fundacoes_distorcao_limite": ("Fundações",),                      # D-722
 }

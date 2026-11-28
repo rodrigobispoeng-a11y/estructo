@@ -14,8 +14,9 @@ Ancoragem (9.4.2.5, com ℓb de 9.4.2.4 em `estructo.concreto.ancoragem`):
 - arranque do pilar: da face superior do bloco até a cota do tirante, h − d' (hipótese conservadora); com o arranque
   vindo do pilar (Q.5d3), φ e aço da barra e As,calc/As,ef = força da treliça / (As da barra · fyd), limitado a 1;
 - suspensão da estaca tracionada: da cabeça da estaca até a face superior do bloco, menos o cobrimento;
-- tirante superior (Q.9c1, D-668, hipótese conservadora): em cada ponta, do nó até a face do bloco na direção do
-  tirante, menos o cobrimento (a perna do U da malha superior não entra); aderência pela posição da barra no bloco,
+- tirante superior (Q.9c1, D-668): em cada ponta, do nó até a face do bloco na direção do tirante, menos o cobrimento;
+  a ponta da malha superior conta como gancho, α = 0,7 (decisão do Eng. Rodrigo, 27/11/2026), quando o detalhe tem a
+  ponta de 90° com reta ≥ 8φ e cobrimento ≥ 3φ (9.4.2.3, 9.4.2.5); antes do detalhe, α = 1; aderência pela posição da barra no bloco,
   h − c − φ/2 acima do fundo (9.3.1: boa só com h < 60 cm e a barra até 30 cm do fundo, ou h ≥ 60 cm e a barra a 30 cm
   ou mais abaixo do topo; senão má, η2 = 0,7).
 As,calc/As,ef e α entram como parâmetros (α = 1,0 sem gancho; a barra da 22.7.4.1.1 termina em gancho, mas o α = 0,7
@@ -116,7 +117,7 @@ def boa_aderencia(h: float, z: float) -> bool:
 def verificar(res: ResultadoBT, bloco: Bloco, phi_tirante: float = 20.0, phi_arranque: float = 20.0,
               phi_estaca: float = 16.0, as_calc_sobre_as_ef: float = 1.0, alfa: float = 1.0,
               aco: str = "CA-50", phi_superior: float | None = None,
-              superior_calc_sobre_ef: float = 1.0) -> ResultadoNos:
+              superior_calc_sobre_ef: float = 1.0, gancho_superior: bool = False) -> ResultadoNos:
     m = res.modelo
     lim = limites_nos(bloco.fck)
     cls = classes(res)
@@ -180,7 +181,10 @@ def verificar(res: ResultadoBT, bloco: Bloco, phi_tirante: float = 20.0, phi_arr
             phi_s = phi_tirante if phi_superior is None else phi_superior
             boa = boa_aderencia(bloco.altura, bloco.altura - bloco.cobrimento - mm_para_m(phi_s) / 2)
             ma_aderencia = ma_aderencia or not boa
-            lbn = mm_para_m(an.lb_nec(bloco.fck, phi_s, superior_calc_sobre_ef, 1.0, aco, boa_aderencia=boa))   # sem gancho
+            # D-668 (Eng. Rodrigo, 27/11/2026): a ponta da malha superior conta como gancho, α = 0,7 (9.4.2.5), quando o
+            # detalhe confirma a ponta de 90° (`gancho_superior`); sem ela, α = 1
+            alfa_s = 0.7 if gancho_superior else 1.0
+            lbn = mm_para_m(an.lb_nec(bloco.fck, phi_s, superior_calc_sobre_ef, alfa_s, aco, boa_aderencia=boa))
             for no, outro in ((a, b), (b, a)):
                 v = np.array(no.xyz[:2]) - np.array(outro.xyz[:2])
                 if np.linalg.norm(v) < 1e-9:
@@ -204,8 +208,9 @@ def verificar(res: ResultadoBT, bloco: Bloco, phi_tirante: float = 20.0, phi_arr
         avisos.append(f"ancoragem não verificada aqui ({len(sem_verificar)} barra(s): tirantes entre arranques): fica "
                       "para o Q.6")
     if ma_aderencia:
-        avisos.append("tirante superior em zona de má aderência (NBR 6118, 9.3.1), η2 = 0,7; ancoragem do nó à face, "
-                      "sem a perna do U (hipótese conservadora, D-668)")
+        avisos.append("tirante superior em zona de má aderência (NBR 6118, 9.3.1), η2 = 0,7; ancoragem do nó à face "
+                      + ("com a ponta da malha superior como gancho, α = 0,7 (D-668)" if gancho_superior
+                         else "sem gancho, α = 1, até o detalhe confirmar a ponta (D-668)"))
     if any(n.classe == "CTT" and n.tipo == "estaca" for n in saida_nos):
         avisos.append("nó de estaca com dois ou mais tirantes tratado como CTT (fcd2), critério do projeto (D-240)")
     if any(r.barra.tipo == "arranque" and m.nos[r.barra.i].bitola == m.nos[r.barra.j].bitola == 0

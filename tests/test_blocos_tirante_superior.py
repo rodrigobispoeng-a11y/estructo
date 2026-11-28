@@ -28,12 +28,22 @@ def test_tirante_superior_pela_estatica(solucao):
     """Cada pilar em quatro sub-regiões de 100 kN nos centros (x = ∓1,1 e ∓0,9; y = ±0,1; z = 0,8) e bielas até a
     estaca do lado (z = 0,1, Δz = 0,7). Componente horizontal em x de cada biela = 100·Δx/0,7; no P1, Δx = 0,6 (duas) e
     0,4 (duas): H = 100/0,7·(2·0,6 + 2·0,4) = 285,71 kN, que só os tirantes superiores levam através do corte x = 0
-    (o inferior E1–E2 fica comprimido, a mesma força). As = H/fyd = 285,71/43,478 = 6,571 cm². Faixa: o pilar tem 0,4 em
-    y (D-668)."""
+    (o inferior E1–E2 fica comprimido, a mesma força). As = H/fyd = 285,71/43,478 = 6,571 cm². Faixa (D-668 item 1):
+    pilar 0,4 em y + d = 0,8 − 0,1 = 0,7 → 1,1, no máximo o bloco, 0,8."""
     res = calcular(solucao)
     t = {s.direcao: s for s in ar.tirantes_superiores(res, bloco_dois_pilares())}
     assert t["x"].as_cm2 == pytest.approx(285.714 / (500 / 1.15 / 10), rel=1e-4)
-    assert t["x"].faixa == pytest.approx(0.4)
+    assert t["x"].faixa == pytest.approx(0.8)
+
+
+def test_faixa_do_pilar_mais_d_sem_limite():
+    """Mesmo caso num bloco de 2,0 em y: 0,4 + 0,7 = 1,1 < 2,0 → faixa 1,1 (D-668 item 1)."""
+    from dataclasses import replace
+    b = replace(bloco_dois_pilares(), contorno=((-1.5, -1.0), (1.5, -1.0), (1.5, 1.0), (-1.5, 1.0)))
+    res = bt.calcular(b, Carregamento("C", {"P1": Esforcos(N=400), "P2": Esforcos(N=400)}, com_peso_proprio=False),
+                      solucao="elástica", beta=1.0, d_linha=0.1, tg_min=0.5)
+    t = {s.direcao: s for s in ar.tirantes_superiores(res, b)}
+    assert t["x"].faixa == pytest.approx(1.1)
 
 
 def test_malha_na_largura_toda_com_a_taxa_da_faixa():
@@ -82,3 +92,26 @@ def test_bloco_raso_em_boa_aderencia():
     sup = [c for c in v.ancoragens if c.barra.startswith("superior")]
     assert sup and all(c.lb_nec == pytest.approx(0.7534, abs=2e-4) for c in sup)
     assert not any("má aderência" in a for a in v.avisos)
+
+
+def test_ponta_da_malha_superior_como_gancho():
+    """D-668 (Eng. Rodrigo, 27/11/2026): no detalhe, a ponta da malha superior conta como gancho, α = 0,7, quando a
+    perna tem o gancho a 90° (8ø + D/2 + ø, 9.4.2.3, ao cm mais próximo como o modelo do escritório) e o cobrimento é
+    ≥ 3ø (9.4.2.5). Bloco de 2 estacas: superior x φ12.5, perna 14 cm (8·1,25 + 6,25/2 + 1,25 = 14,375 → 14) e
+    c = 5 ≥ 3,75 cm. Má aderência (h = 0,8): fbd = 2,0199 MPa, ℓb = 12,5/4·434,78/2,0199 = 672,6 mm; ℓb,nec =
+    0,7·672,6 = 470,8 mm (≥ 0,3·ℓb, 10φ e 100 mm; As,calc/As,ef = 1, conservador)."""
+    from estructo.fundacoes.blocos import calculo as cl
+    from estructo.fundacoes.blocos import processamento as pr
+    from estructo.fundacoes.blocos.cargas import ELU, Combinacao
+    from estructo.fundacoes.blocos.criterios import parametros
+    b = bloco_dois_pilares()
+    r = cl.calcular_bloco(b, [Combinacao("U1", ELU, (), Carregamento("U1", {"P1": Esforcos(N=400), "P2": Esforcos(N=400)},
+                                                                      com_peso_proprio=False), False)])
+    nec = ar.necessidades(r)
+    arm = ar.armar_bloco(b, nec)
+    sup = next(p for p in arm.pecas if p.familia == "superior x")
+    assert sup.bitola == 12.5 and sup.trechos[0] == 14
+    v = pr.ancoragem_detalhada(r, b, arm, nec, parametros()).combinacoes[0].nos
+    ancs = [c for c in v.ancoragens if c.barra.startswith("superior")]
+    assert ancs and all(c.lb_nec == pytest.approx(0.7 * 12.5 / 4 * 434.783 / 2.0199 / 1000, rel=1e-3) for c in ancs)
+    assert any("α = 0,7" in a for a in v.avisos)

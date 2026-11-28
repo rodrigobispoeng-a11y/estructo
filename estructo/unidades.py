@@ -43,6 +43,8 @@ GRANDEZAS: dict[str, Grandeza] = {g.nome: g for g in (
     # pedido de 10/11/2026 00h15: distâncias digitadas e coordenadas do modelador, em cm por padrão
     Grandeza("coordenada", "m", {"cm": 0.01, "m": 1.0, "mm": 0.001}),
     Grandeza("dimensao_secao", "m", {"cm": 0.01, "m": 1.0, "mm": 0.001}),
+    # pedido de 27/11/2026 (thread «Visualizador 3D»): medição da vista 3D em m, cm ou mm, cm por padrão
+    Grandeza("medicao", "m", {"cm": 0.01, "m": 1.0, "mm": 0.001}),
     Grandeza("comprimento_armadura", "mm", {"mm": 1.0, "cm": 10.0}),
     Grandeza("forca", "kN", {"kN": 1.0, "tf": KN_POR_TF, "kgf": KN_POR_KGF, "N": 0.001}),
     Grandeza("momento", "kN·m", {"kN·m": 1.0, "tf·m": KN_POR_TF, "kgf·m": KN_POR_KGF, "kN·cm": 0.01}),
@@ -58,10 +60,10 @@ GRANDEZAS: dict[str, Grandeza] = {g.nome: g for g in (
 
 # Perfis de apresentação. "TQS" é o padrão (pedido do Eng. Rodrigo, ADR-0001).
 PERFIS: dict[str, dict[str, str]] = {
-    "TQS": {"comprimento": "m", "coordenada": "cm", "dimensao_secao": "cm", "comprimento_armadura": "mm", "forca": "tf",
+    "TQS": {"comprimento": "m", "coordenada": "cm", "medicao": "cm", "dimensao_secao": "cm", "comprimento_armadura": "mm", "forca": "tf",
             "momento": "tf·m", "forca_por_comprimento": "tf/m", "pressao": "tf/m²", "resistencia": "MPa",
             "peso_especifico": "tf/m³", "area_secao": "cm²", "inercia": "cm⁴", "angulo": "°", "adimensional": ""},
-    "SI": {"comprimento": "m", "coordenada": "cm", "dimensao_secao": "cm", "comprimento_armadura": "mm", "forca": "kN",
+    "SI": {"comprimento": "m", "coordenada": "cm", "medicao": "cm", "dimensao_secao": "cm", "comprimento_armadura": "mm", "forca": "kN",
            "momento": "kN·m", "forca_por_comprimento": "kN/m", "pressao": "kN/m²", "resistencia": "MPa",
            "peso_especifico": "kN/m³", "area_secao": "cm²", "inercia": "cm⁴", "angulo": "°", "adimensional": ""},
 }
@@ -73,6 +75,7 @@ CATEGORIAS_UNIDADES: tuple[tuple[str, tuple[tuple[str, str, int], ...]], ...] = 
     ("Geometria", (("comprimento", "Comprimento, vão, cota", 3),
                    ("coordenada", "Distância digitada e coordenada no modelador", 1),
                    ("dimensao_secao", "Dimensão de seção", 1),
+                   ("medicao", "Medição na vista 3D", 1),
                    ("area_secao", "Área de seção", 2),
                    ("inercia", "Momento de inércia", 0),
                    ("angulo", "Ângulo", 2))),
@@ -86,6 +89,8 @@ CATEGORIAS_UNIDADES: tuple[tuple[str, tuple[tuple[str, str, int], ...]], ...] = 
     ("Adimensionais", (("adimensional", "Coeficientes e razões", 3),)),
 )
 CASAS_PADRAO = {g: casas for _, itens in CATEGORIAS_UNIDADES for g, _, casas in itens}
+# casas da medição quando o projeto não escolheu: as que dão o milímetro em cada unidade
+CASAS_MEDICAO = {"m": 3, "cm": 1, "mm": 0}
 MAX_CASAS = 6
 
 # Apresentação ativa (a do projeto aberto). A janela principal troca ao abrir o projeto ou ao

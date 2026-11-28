@@ -1,4 +1,4 @@
-# 28/11/2026 — Editor de armaduras: bloco 2 de comandos iguais ao TQS V26
+## 28/11/2026 — Editor de armaduras: bloco 2 de comandos iguais ao TQS V26
 
 Pedido do coordenador da thread «TQS vs ESTRUCTO» (fila do MAPA-COMANDOS, itens 8 a 10), sem esperar o #717.
 

@@ -570,7 +570,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     M2, γz, FAVt, α), com a árvore de explicação (PLANEJAMENTO 6.5); oráculo IBRACON 12.7.5 e 12.7.6
     - [x] S.11c1 α e relatório por caso de vento no domínio (`analitico/estabilidade.py`: ΔB da barra unitária, (EI)eq,
       α1 pelo critério `alfa1_contraventamento`, CTot/CHor/M1/M2/γz do caso simples; D-369)
-    - [ ] S.11c2 Relatório na tela, com as combinações (γz e FAVt) e a árvore de explicação
+    - [x] S.11c2 Relatório na tela, com as combinações (γz e FAVt) e a árvore de explicação (janela «Estabilidade
+      global» da aba Análise › Estabilidade, `estructo_ui/janelas/estabilidade_global.py`; `estabilidade.do_edificio`,
+      `relatorio_combinacoes` e `explicar_*`; FAVt pelas hipóteses da D-370, critérios `favt_deslocamento_*`)
+    - [ ] S.11c3 Oráculo do γz pelo exemplo resolvido do IBRACON (vol. 2, 12.7.6), para fechar o S.11c
   - [ ] S.11d Deslocamentos horizontais no ELS (13.3: H/1700 no topo, h/850 entre pisos, 30 % do vento; IBRACON 12.7.7)
   - [ ] S.11e P-Δ (G09): análise de 2ª ordem iterativa para γz acima de 1,3 e como alternativa ao 0,95·γz (RM2M1 do
     TQS); oráculo de livro a escolher (Kimura, IBRACON)

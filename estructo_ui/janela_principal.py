@@ -4139,6 +4139,23 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.show()
         return janela
 
+    def abrir_estabilidade_global(self, calcular=None):
+        """S.11c2: relatório de estabilidade global (casos de vento, combinações, FAVt, γz, α e a árvore de
+        explicação). O pórtico se resolve fora da linha da interface."""
+        from estructo_ui.janelas import estabilidade_global
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        try:
+            janela = estabilidade_global.abrir(self.projeto, e, self, calcular)
+        except Exception as erro:          # pórtico que não monta ou não resolve: a mensagem vai para a barra
+            self.lista_processamento.addItem(f"Estabilidade global: {erro}")
+            self.statusBar().showMessage(f"Estabilidade global: {str(erro)[:140]}", 8000)
+            return None
+        self.janela_estabilidade = janela
+        return janela
+
     def abrir_visualizador_grelha(self, resultado: str = "M"):
         """Fatia 1 (17/11/2026): visualizador de grelha do pavimento atual (modo Piso, como o do TQS): diagramas,
         deslocamentos, reações, cargas e a consulta do elemento. A grelha é vista e analisada por pavimento."""
@@ -4256,6 +4273,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("cargas.ler", self.mostrar_somatorio_cargas)
         r.definir_acao("analise.modelo_analitico", self.abrir_modelo_analitico)
         r.definir_acao("analise.visualizador_esforcos", self.abrir_visualizador_esforcos)     # TQS vs Estructo, 27/11
+        r.definir_acao("analise.estabilidade", self.abrir_estabilidade_global)                 # S.11c2
         # fatia 1 (17/11/2026): visualizador de grelha do pavimento e dimensionamento das vigas pela grelha
         r.definir_acao("analise.diagramas", lambda: self.abrir_visualizador_grelha("M"))
         r.definir_acao("analise.deformada", lambda: self.abrir_visualizador_grelha("w"))

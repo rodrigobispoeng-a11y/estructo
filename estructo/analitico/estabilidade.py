@@ -17,9 +17,20 @@ pórticos), 0,5 só com pórticos e 0,7 só com pilares-parede (critério `alfa1
   deslocamento médio dos nós do nível da base. O maior deslocamento dá (EI)eq menor e α maior.
 
 Relatório por caso de vento (colunas do PORALF do TQS V22): CTot (Nk), CHor (soma das forças horizontais), M1 (momento
-de tombamento característico), M2 (Σ P·u característico, verticais × 1 e o vento × 1, com a rigidez do processamento) e
-γz do caso simples com o majorador γf/γf3 = 1,4/1,1 das ações (15.3.1: γz = 1/(1 − (γf/γf3)·M2/M1), como o TQS lista
-no PORALF), e α. Para o dimensionamento valem os γz das combinações (`desaprumo.segunda_ordem_global`).
+de tombamento característico), M2 (Σ P·u característico: as verticais × 1 vezes o deslocamento horizontal do vento × 1,
+com a rigidez do processamento; o deslocamento das próprias verticais fica para o FAVt, como no TQS) e γz do caso
+simples com o majorador γf/γf3 = 1,4/1,1 das ações (15.3.1: γz = 1/(1 − (γf/γf3)·M2/M1), como o TQS lista no PORALF),
+e α. Para o dimensionamento valem os γz das combinações (`desaprumo.segunda_ordem_global`).
+
+Relatório por combinação de ELU com vento (S.11c2, D-370), como a tabela de FAVt do PORALF:
+- CTot, CHor, M1 e M2 característicos da combinação: verticais × 1 e o vento × ψ (o fator do vento na combinação
+  dividido pelo γf das ações variáveis, critério `gama_f`).
+- M2 = Σ P·u com u = ψ·u_vento + Σ r·u_vertical: as frações r do deslocamento horizontal das cargas verticais são
+  critérios (`favt_deslocamento_pp`, `_permanente`, `_variavel`; padrões 0,5, 0,75 e 1, os dois primeiros do TQS).
+- FAVt = máx(γz do caso de vento; 1/(1 − (γf/γf3)·M2/M1)): o deslocamento das verticais só agrava (hipótese D-370,
+  conservadora; é o que a listagem do TQS mostra, conferida na pasta privada).
+- γz de dimensionamento: o da combinação de cálculo (15.5.3, `desaprumo.gama_z`) e o fator dos horizontais que o
+  processamento aplica (`desaprumo.fator_global`, 15.7.2). O FAVt é indicador; o dimensionamento usa o γz.
 """
 from __future__ import annotations
 
@@ -113,14 +124,43 @@ def niveis_acima(edificio) -> int:
     return sum(max(int(p.repeticoes), 1) for p in pavs[1:]) or 1
 
 
-def carga_vertical(resultados: dict[str, ss.ResultadoSnapshot]) -> float:
-    """Nk: soma das reações verticais dos casos PP, permanentes e variáveis (característicos), em kN."""
+VERTICAIS = (cb.PERMANENTE, cb.VARIAVEL, cb.MISTO)
+
+
+def tipo_do_caso(k: ct.CasoAnalise) -> str:
+    return k.tipo or cm.TIPO_DO_CASO.get(k.id, "")
+
+
+def casos_verticais(snap: ct.AnalysisSnapshot) -> list[str]:
+    """Casos verticais do snapshot: permanentes e variáveis (fixos e do usuário, D-469) sem carga só horizontal."""
+    hor = dp.horizontais(snap, [k.id for k in snap.casos])
+    return [k.id for k in snap.casos if k.id not in hor and tipo_do_caso(k) in VERTICAIS]
+
+
+def carga_vertical(resultados: dict[str, ss.ResultadoSnapshot], casos=dp.CASOS_VERTICAIS) -> float:
+    """Nk: soma das reações verticais dos casos (característicos; padrão PP, permanentes e variáveis), em kN."""
     nk = 0.0
-    for caso in dp.CASOS_VERTICAIS:
+    for caso in casos:
         r = resultados.get(caso)
         if r is not None:
             nk += sum(v[2] for v in r.reacoes.values())
     return nk
+
+
+def gama_z_do_caso(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot], caso: str,
+                   verticais) -> tuple[dp.GamaZ, float | None, list[str]]:
+    """(γz do desaprumo, valor com γf/γf3, avisos) do caso simples de vento: cargas verticais × 1 e o vento × 1,
+    deslocamentos só do vento × 1 (o M2 do PORALF)."""
+    comb = cm.CombinacaoAnalise(f"Estabilidade {caso}", cb.ELU, tuple((c, 1.0) for c in verticais) + ((caso, 1.0),))
+    g = dp.gama_z(snap, resultados, comb, deslocamentos=replace(comb, parcelas=((caso, 1.0),)))
+    avisos = list(g.avisos)
+    if g.m1 <= dp.M1_MINIMO:
+        return g, None, avisos
+    r = GAMA_F_SOBRE_GAMA_F3 * g.delta_m / g.m1
+    if r >= 1.0:
+        avisos.append("S11-INSTAVEL: (γf/γf3)·M2/M1 ≥ 1, estrutura instável na análise de 1ª ordem")
+        return g, None, avisos
+    return g, 1.0 / (1.0 - r), avisos
 
 
 def _forcas_do_caso(snap, caso, d):
@@ -165,8 +205,8 @@ def relatorio(projeto, edificio, snap: ct.AnalysisSnapshot, resultados: dict[str
                                             edificio=edificio.id).valor
     z0, ztopo = base_e_topo(snap, edificio)
     n = niveis_acima(edificio)
-    nk = carga_vertical(resultados)
-    verticais = [c for c in dp.CASOS_VERTICAIS if c in resultados]
+    verticais = [c for c in casos_verticais(snap) if c in resultados]
+    nk = carga_vertical(resultados, verticais)
     linhas = []
     for k in snap.casos:
         if k.tipo != cb.VENTO:
@@ -180,16 +220,7 @@ def relatorio(projeto, edificio, snap: ct.AnalysisSnapshot, resultados: dict[str
             continue
         d = (hx / h, hy / h)
         angulo = math.degrees(math.atan2(d[1], d[0])) % 360.0
-        avisos = []
-        comb = cm.CombinacaoAnalise(f"Estabilidade {k.id}", cb.ELU, tuple((c, 1.0) for c in verticais) + ((k.id, 1.0),))
-        g = dp.gama_z(snap, resultados, comb)
-        avisos += list(g.avisos)
-        gz = None
-        if g.m1 > dp.M1_MINIMO:
-            r = GAMA_F_SOBRE_GAMA_F3 * g.delta_m / g.m1
-            gz = 1.0 / (1.0 - r) if r < 1.0 else None
-            if gz is None:
-                avisos.append("S11-INSTAVEL: (γf/γf3)·M2/M1 ≥ 1, estrutura instável na análise de 1ª ordem")
+        g, gz, avisos = gama_z_do_caso(snap, resultados, k.id, verticais)
         try:
             a = alfa_do_caso(snap, k.id, d, nk, z0, ztopo, n, contraventamento)
         except ValueError as erro:
@@ -198,5 +229,263 @@ def relatorio(projeto, edificio, snap: ct.AnalysisSnapshot, resultados: dict[str
     return linhas
 
 
-__all__ = ["Alfa", "CONTRAVENTAMENTOS", "GAMA_F_SOBRE_GAMA_F3", "LinhaEstabilidade", "alfa", "alfa1", "alfa_do_caso",
-           "base_e_topo", "carga_vertical", "deslocamento_unitario", "niveis_acima", "relatorio"]
+FRACOES_PADRAO = {"PP": 0.5, "Permanente": 0.75, "Variável": 1.0}       # D-370 (critérios favt_deslocamento_*)
+
+
+@dataclass(frozen=True)
+class LinhaCombinacao:
+    """Uma linha da tabela de FAVt: combinação de ELU com um caso de vento (S.11c2)."""
+    combinacao: str
+    regra: str                 # a combinação por extenso (`combinacoes.explicar`)
+    caso_vento: str
+    angulo: float              # graus
+    psi_vento: float
+    fator_vento: float         # o fator do vento na combinação de cálculo (γf·ψ)
+    gama_q: float
+    ctot: float                # kN (verticais × 1)
+    chor: float                # kN (vento × ψ)
+    m1: float                  # kN·m, característico
+    m2: float                  # kN·m, característico, com as frações do deslocamento das verticais
+    fracoes: tuple[tuple[str, float], ...]
+    gama_z_caso: float | None
+    favt: float | None
+    gama_z: float | None       # da combinação de cálculo (o do dimensionamento)
+    m1_d: float                # kN·m
+    delta_m_d: float           # kN·m
+    fator: float | None        # fator dos horizontais no dimensionamento (15.7.2)
+    limite_nos_fixos: float
+    alfa: Alfa | None
+    avisos: tuple[str, ...]
+
+
+def _fracao(snap, caso, fracoes) -> float:
+    if caso in fracoes:
+        return fracoes[caso]
+    k = next((x for x in snap.casos if x.id == caso), None)
+    t = tipo_do_caso(k) if k is not None else ""
+    # o caso misto (permanente + variável, não separável) leva a fração da variável: a maior no padrão (conservador)
+    return fracoes["Variável"] if t in (cb.VARIAVEL, cb.MISTO) else fracoes["Permanente"]
+
+
+def relatorio_combinacoes(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot], combs,
+                          gama_q: float, fracoes: dict[str, float] | None = None, limite_nos_fixos: float = 1.1,
+                          alfas: dict[str, Alfa] | None = None, gamas: dict[str, dp.GamaZ] | None = None,
+                          agrupar: bool = False) -> list[LinhaCombinacao]:
+    """Uma linha por combinação de ELU com um caso de vento e nenhuma outra ação horizontal (ver o cabeçalho; as com
+    desaprumo ficam de fora, como no PORALF). `gama_q`: γf das ações variáveis (o ψ do vento é o fator dele na
+    combinação sobre `gama_q`); `alfas`: o α de cada caso de vento (`relatorio`); `gamas`: os γz de dimensionamento já
+    calculados ({combinação: GamaZ}, `desaprumo.segunda_ordem_global`). `agrupar`: uma linha por caso de vento, ψ e
+    verticais (o FAVt é o mesmo), com a combinação de maior γz de dimensionamento (a governante; não aplicável
+    primeiro)."""
+    fracoes = {**FRACOES_PADRAO, **(fracoes or {})}
+    if not gama_q > 0.0:
+        raise ValueError("FAVt: γf das ações variáveis tem de ser positivo")
+    ventos = {k.id for k in snap.casos if k.tipo == cb.VENTO}
+    outras = dp.horizontais(snap, [k.id for k in snap.casos]) - ventos
+    todas = [c for c in casos_verticais(snap) if c in resultados]
+    verticais = set(todas)
+    cache: dict[str, tuple] = {}
+    linhas = []
+    grupos: dict[tuple, int] = {}
+    for c in combs:
+        if c.finalidade != cb.ELU or any(n in outras and f for n, f in c.parcelas):
+            continue
+        vs = [(n, f) for n, f in c.parcelas if n in ventos and f > 0.0]
+        if len(vs) != 1:
+            continue
+        caso, fv = vs[0]
+        psi = fv / gama_q
+        vert = [n for n, f in c.parcelas if n in verticais and f > 0.0 and n in resultados]
+        if caso not in cache:
+            cache[caso] = gama_z_do_caso(snap, resultados, caso, todas)      # o mesmo do relatório por caso
+        _g0, gz_caso, av_caso = cache[caso]
+        cargas = cm.CombinacaoAnalise(f"FAVt {c.nome}", cb.ELU, tuple((n, 1.0) for n in vert) + ((caso, psi),))
+        fr = tuple((n, _fracao(snap, n, fracoes)) for n in vert)
+        desl = replace(cargas, parcelas=fr + ((caso, psi),))
+        gk = dp.gama_z(snap, resultados, cargas, deslocamentos=desl)
+        avisos = list(av_caso)
+        favt = None
+        if gz_caso is not None and gk.m1 > dp.M1_MINIMO:
+            r = GAMA_F_SOBRE_GAMA_F3 * gk.delta_m / gk.m1
+            if r < 1.0:
+                favt = max(gz_caso, 1.0 / (1.0 - r))
+            else:
+                avisos.append("S11-FAVT-INSTAVEL: (γf/γf3)·M2/M1 ≥ 1 com o deslocamento das verticais")
+        gd = (gamas or {}).get(c.nome) or dp.gama_z(snap, resultados, c)
+        avisos += [a for a in gd.avisos if a not in avisos]
+        forcas = [x.forca for x in snap.cargas_nodais if x.caso == caso]
+        hx, hy = sum(f[0] for f in forcas), sum(f[1] for f in forcas)
+        angulo = math.degrees(math.atan2(hy, hx)) % 360.0 if math.hypot(hx, hy) > 1e-12 else 0.0
+        ln = LinhaCombinacao(
+            c.nome, cm.explicar(c), caso, angulo, psi, fv, gama_q, carga_vertical(resultados, vert),
+            psi * math.hypot(hx, hy), gk.m1, gk.delta_m, fr, gz_caso, favt, gd.valor, gd.m1, gd.delta_m,
+            dp.fator_global(gd, limite_nos_fixos), limite_nos_fixos, (alfas or {}).get(caso), tuple(avisos))
+        if not agrupar:
+            linhas.append(ln)
+            continue
+        chave = (caso, round(psi, 9), tuple(vert))
+        i = grupos.get(chave)
+        if i is None:
+            grupos[chave] = len(linhas)
+            linhas.append(ln)
+        elif _pior(ln.gama_z) > _pior(linhas[i].gama_z):
+            linhas[i] = ln
+    return linhas
+
+
+def _pior(gz: float | None) -> float:
+    return math.inf if gz is None else gz
+
+
+@dataclass(frozen=True)
+class RelatorioEstabilidade:
+    """O relatório de estabilidade global do edifício (S.11c2): casos de vento, combinações e o resumo."""
+    casos: tuple[LinhaEstabilidade, ...]
+    combinacoes: tuple[LinhaCombinacao, ...]
+    no_dimensionamento: bool           # critério `analise_acoes_horizontais` (D-368)
+    limite_nos_fixos: float
+    maior_gama_z: tuple[str, float | None] | None     # (combinação, γz) de dimensionamento, todas as de ELU
+    avisos: tuple[str, ...]
+
+
+def fracoes_do_projeto(projeto, edificio) -> dict[str, float]:
+    from estructo import criterios as cr
+
+    def v(chave):
+        return float(cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor)
+    return {"PP": v("favt_deslocamento_pp"), "Permanente": v("favt_deslocamento_permanente"),
+            "Variável": v("favt_deslocamento_variavel")}
+
+
+def do_edificio(projeto, edificio) -> RelatorioEstabilidade:
+    """O relatório do edifício: pórtico com as cargas e a transferência das grelhas (como `portico_resolvido` do
+    processamento), desaprumo e vento sempre (o relatório é indicador; se entram no dimensionamento é o critério
+    `analise_acoes_horizontais`, D-368), casos resolvidos e combinações dos critérios. Pode levar minutos: chamar fora
+    da linha da interface."""
+    from estructo.analitico import cargas, portico, transferencia
+    from estructo.analitico import vento as vt
+    avisos: list[str] = []
+    snap = cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
+    if snap.erros:
+        raise ValueError(f"o pórtico não monta ({snap.erros[0]})")
+    try:
+        snap = transferencia.transferir_edificio(projeto, edificio, snap).portico
+    except Exception as erro:              # grelha que não transfere: segue com as cargas diretas, avisado
+        avisos.append(f"estabilidade sem a transferência das grelhas ({str(erro)[:120]})")
+    casos, av = vt.casos_do_edificio(projeto, edificio)
+    avisos += av
+    if not casos:
+        avisos.append("S11-SEM-VENTO: o edifício não tem vento (informe V0 e os casos nos dados do edifício)")
+    try:
+        theta, explicacao = dp.theta_do_projeto(projeto, edificio)
+        snap, _ = dp.com_desaprumo(snap, theta)
+        avisos.append(f"DESAPRUMO: {explicacao}")
+    except ValueError as erro:
+        avisos.append(f"sem desaprumo ({erro})")
+    snap, av = vt.com_vento(snap, edificio, casos)
+    avisos += av
+    resultados = cm.resolver_casos(snap)
+    coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
+    combs, av = cm.combinacoes(snap.casos, coef, psi, excepcional=cm.excepcionais_do_projeto(projeto, edificio))
+    avisos += list(av)
+    limite = float(dp.limite_do_projeto(projeto, edificio))
+    gamas, _mapa = dp.segunda_ordem_global(snap, resultados, combs, limite)
+    linhas = relatorio(projeto, edificio, snap, resultados)
+    alfas = {ln.caso: ln.alfa for ln in linhas if ln.alfa is not None}
+    comb = relatorio_combinacoes(snap, resultados, combs, coef.gama_q, fracoes_do_projeto(projeto, edificio), limite,
+                                 alfas, {g.combinacao: g for g in gamas}, agrupar=True)
+    maior = max(gamas, key=lambda g: _pior(g.valor), default=None)
+    return RelatorioEstabilidade(tuple(linhas), tuple(comb), vt.ligado(projeto, edificio), limite,
+                                 None if maior is None else (maior.combinacao, maior.valor), tuple(avisos))
+
+
+# --- árvore de explicação (PLANEJAMENTO 6.5 e 8: combinação → ações → critérios → fórmula → valores → resultado) ---
+@dataclass(frozen=True)
+class NoExplicacao:
+    texto: str
+    filhos: tuple["NoExplicacao", ...] = ()
+
+    def percorrer(self):
+        yield self
+        for f in self.filhos:
+            yield from f.percorrer()
+
+
+def _n(v: float | None, casas: int = 3) -> str:
+    return "não aplicável" if v is None else f"{v:.{casas}f}".replace(".", ",")
+
+
+def _g(v: float) -> str:
+    return f"{v:.4g}".replace(".", ",")
+
+
+def _v(valor: float, k: float, rotulo: str) -> str:
+    return f"{_g(valor * k)} {rotulo}"
+
+
+def _no(texto, *filhos) -> NoExplicacao:
+    return NoExplicacao(texto, tuple(f if isinstance(f, NoExplicacao) else NoExplicacao(f) for f in filhos))
+
+
+def explicar_alfa(a: Alfa, forca: tuple[float, str] = (1.0, "kN")) -> NoExplicacao:
+    k, u = forca
+    return _no(f"α do {a.caso} = {_n(a.valor)} ({'nós fixos' if a.nos_fixos else 'nós móveis'}: α1 = {_n(a.alfa1, 2)})",
+               _no("Fórmula (NBR 6118, 15.5.2): α = Htot·√(Nk/(Ecs·Ic))",
+                   f"Htot = {_g(a.htot)} m (da base ao nó mais alto)",
+                   f"Nk = {_v(a.nk, k, u)} (reações das cargas verticais características)",
+                   f"α = {_g(a.htot)}·√({_g(a.nk * k)}/{_g(a.ei_eq * k)}) = {_n(a.valor)}"),
+               _no("Pilar equivalente (IBRACON vol. 2, 12.7.5): (EI)eq = ΔB/ΔP",
+                   f"ΔB = Σ F·a²·(3·H − a)/6 = {_v(a.delta_unitario, k, u + '·m³')} (barra em balanço de EI = 1)",
+                   f"ΔP = {_g(a.delta_portico)} m (maior deslocamento do topo menos o médio da base, D-369, "
+                   "conservador)",
+                   f"(EI)eq = {_v(a.ei_eq, k, u + '·m²')} (inércia bruta, 1,1·Ecs, 15.5.1)"),
+               _no(f"α1 = {_n(a.alfa1, 2)} (15.5.2)",
+                   f"n = {a.n} nível(is) acima da base" + (": α1 = 0,2 + 0,1·n" if a.n <= 3 else
+                                                           ": α1 pelo tipo de contraventamento (critério)")))
+
+
+def explicar_caso(ln: LinhaEstabilidade, forca: tuple[float, str] = (1.0, "kN")) -> NoExplicacao:
+    """`forca`: (fator de kN para a unidade da tela, nome dela); os momentos saem em «nome·m»."""
+    k, u = forca
+    filhos = [_no(f"Ações características do {ln.caso}",
+                  f"CTot = {_v(ln.ctot, k, u)} (verticais × 1)", f"CHor = {_v(ln.chor, k, u)} (vento × 1)"),
+              _no("Fórmula (NBR 6118, 15.5.3 e 15.3.1): γz = 1/(1 − (γf/γf3)·M2/M1), γf/γf3 = 1,4/1,1",
+                  f"M1 = Σ F·(z − z0) = {_v(ln.m1, k, u + '·m')}",
+                  f"M2 = Σ P·u_vento (verticais × 1, deslocamento só do vento) = {_v(ln.m2, k, u + '·m')}",
+                  f"γz = {_n(ln.gama_z)}")]
+    if ln.alfa is not None:
+        filhos.append(explicar_alfa(ln.alfa, forca))
+    filhos += [_no(a) for a in ln.avisos]
+    return NoExplicacao(f"γz do {ln.caso} = {_n(ln.gama_z)}", tuple(filhos))
+
+
+def explicar_combinacao(ln: LinhaCombinacao, forca: tuple[float, str] = (1.0, "kN")) -> NoExplicacao:
+    k, u = forca
+    fr = ", ".join(f"{n} {_g(f)}" for n, f in ln.fracoes) or "nenhuma vertical"
+    situacao = ("acima de 1,3: a majoração por 0,95·γz não vale (P-Δ, S.11e)" if ln.fator is None else
+                "nós fixos: horizontais × 1" if ln.fator == 1.0 else f"horizontais × 0,95·γz = {_n(ln.fator, 4)}")
+    filhos = [_no(f"Combinação governante: {ln.regra}",
+                  f"ψ = {_g(ln.fator_vento)}/{_g(ln.gama_q)} = {_g(ln.psi_vento)} (vento na combinação sobre o γf)"),
+              _no("Ações características da combinação",
+                  f"CTot = {_v(ln.ctot, k, u)} (verticais × 1)", f"CHor = {_v(ln.chor, k, u)} (vento × ψ)"),
+              _no("Critérios", f"γf/γf3 = 1,4/1,1 (15.3.1)",
+                  f"frações do deslocamento das verticais (D-370): {fr}",
+                  f"limite de nós fixos γz ≤ {_g(ln.limite_nos_fixos)} (critério gama_z_nos_fixos, 15.5.3)"),
+              _no("FAVt (indicador, como o TQS): máx(γz do caso; 1/(1 − (γf/γf3)·M2/M1)) (D-370)",
+                  f"M1 = ψ·Σ F·(z − z0) = {_v(ln.m1, k, u + '·m')}",
+                  f"M2 = Σ P·(ψ·u_vento + Σ r·u_vertical) = {_v(ln.m2, k, u + '·m')}",
+                  f"γz do {ln.caso_vento} = {_n(ln.gama_z_caso)}",
+                  f"FAVt = {_n(ln.favt)}"),
+              _no("γz de dimensionamento (NBR 6118, 15.5.3): γz = 1/(1 − ΔMtot,d/M1,tot,d)",
+                  f"M1,tot,d = {_v(ln.m1_d, k, u + '·m')}", f"ΔMtot,d = {_v(ln.delta_m_d, k, u + '·m')} (deslocamentos da combinação "
+                  "de cálculo)", f"γz = {_n(ln.gama_z)}", f"Situação (15.7.2): {situacao}")]
+    if ln.alfa is not None:
+        filhos.append(explicar_alfa(ln.alfa, forca))
+    filhos += [_no(a) for a in ln.avisos]
+    return NoExplicacao(f"FAVt da {ln.combinacao} = {_n(ln.favt)}", tuple(filhos))
+
+
+__all__ = ["Alfa", "CONTRAVENTAMENTOS", "FRACOES_PADRAO", "GAMA_F_SOBRE_GAMA_F3", "LinhaCombinacao", "LinhaEstabilidade",
+           "NoExplicacao", "RelatorioEstabilidade", "alfa", "alfa1", "alfa_do_caso", "base_e_topo", "carga_vertical", "casos_verticais",
+           "deslocamento_unitario", "do_edificio", "explicar_alfa", "explicar_caso", "explicar_combinacao", "fracoes_do_projeto", "gama_z_do_caso",
+           "niveis_acima", "relatorio", "relatorio_combinacoes", "tipo_do_caso"]

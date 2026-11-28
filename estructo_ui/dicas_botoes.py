@@ -178,6 +178,9 @@ DICAS_BOTOES = {
     "bim.compatibilizacao": "Anotações de compatibilização com as outras disciplinas.",
     "bim.importar_ifc": "Abre o 3D da compatibilização e carrega o IFC de outra disciplina (arquitetura, hidráulica, "
                         "sanitário, elétrica…) na mesma origem da estrutura.",
+    "bim.exportar_dxf_3d": "Grava o 3D da estrutura (só os elementos estruturais, sem os IFC das outras disciplinas) "
+                           "em DXF: cada peça como bloco de faces 3D, uma camada por tipo (pilares, vigas, lajes, "
+                           "fundações), em metros, para abrir no AutoCAD, Revit, SketchUp ou Navisworks.",
     "bim.bcf": "Exporta os itens da compatibilização em BCF 2.1 (.bcfzip) ou importa o BCF de outra disciplina, com "
                "comentários, vista e captura.",
     "bim.relatorio_compatibilizacao": "Relatório de compatibilização: as disciplinas em cartões; clique para ver os "

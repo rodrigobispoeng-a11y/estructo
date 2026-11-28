@@ -1262,6 +1262,39 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             janela.pedir_ifc()
         return janela
 
+    def pedir_arquivo_dxf_3d(self, sugestao: str) -> str:
+        """Arquivo .dxf do 3D (os testes trocam por uma função)."""
+        from PySide6.QtWidgets import QFileDialog
+        caminho, _f = QFileDialog.getSaveFileName(self, "Exportar 3D em DXF", sugestao, "Desenho DXF (*.dxf)")
+        return caminho
+
+    def exportar_dxf_3d(self, edificio=None, caminho: str | None = None):
+        """BIM › Exportar 3D em DXF (28/11/2026): os sólidos da estrutura que a vista 3D desenha (recortados na face),
+        sem os IFC das outras disciplinas. Devolve o caminho, ou None."""
+        from pathlib import Path
+
+        from estructo.bim.dxf_3d import exportar_dxf_3d, nomes_dos_elementos
+        from estructo.cena3d import Cena3D
+        from estructo_ui.vista3d.malha import _peca
+        edificio = edificio or (self._edificio_selecionado() if self.projeto else None)
+        if edificio is None:
+            self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
+            return None
+        cena = Cena3D()
+        cena.carregar(edificio)
+        if not cena.exibidos:
+            self.statusBar().showMessage("O edifício não tem elementos no 3D", 5000)
+            return None
+        if caminho is None:
+            base = Path(self.caminho_projeto).parent if self.caminho_projeto else Path.home()
+            caminho = self.pedir_arquivo_dxf_3d(str(base / f"{edificio.nome}-3D.dxf"))
+            if not caminho:
+                return None
+        n = exportar_dxf_3d(cena.exibidos.values(), caminho, _peca, nomes_dos_elementos(edificio),
+                            {p.id: p.nome for p in edificio.pavimentos})
+        self.statusBar().showMessage(f"3D da estrutura em DXF com {n} peças: {caminho}", 6000)
+        return caminho
+
     def menu_bcf(self) -> QMenu:
         menu = QMenu(self)
         menu.setObjectName("menu_bcf")
@@ -4674,6 +4707,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("bim.compatibilizacao", lambda: self.editar_anotacoes(compatibilizacao=True))
         r.definir_acao("bim.relatorio_compatibilizacao", self.janela_compatibilizacao)
         r.definir_acao("bim.importar_ifc", lambda: self.importar_ifc())            # 28/11/2026
+        r.definir_acao("bim.exportar_dxf_3d", lambda: self.exportar_dxf_3d())
         r.definir_acao("bim.bcf", lambda: self._mostrar_menu(self.menu_bcf(), "bim.bcf"))
         r.definir_acao("documentacao.criar_folha", self.criar_folha)                 # D.2O.2
         r.definir_acao("documentacao.lista_emissao", self.editar_lista_emissao)

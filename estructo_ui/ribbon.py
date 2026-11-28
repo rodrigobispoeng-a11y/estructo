@@ -564,7 +564,10 @@ ETAPAS: tuple[Etapa, ...] = (
     )),
     Etapa(8, "BIM", "vista3d", (
         AbaRibbon("IFC", (GrupoRibbon("IFC", (_g("bim.exportar_ifc", "Exportar IFC", "exportar_ifc"),
-                                              _p("bim.importar_ifc", "Importar IFC", "importar_ifc"))),)),
+                                              _p("bim.importar_ifc", "Importar IFC", "importar_ifc"))),
+                          # 28/11/2026 (Eng. Rodrigo): o 3D da estrutura em DXF
+                          GrupoRibbon("DXF", (_g("bim.exportar_dxf_3d", "Exportar 3D em DXF", "exportar_dxf_3d",
+                                                 palavras=("3DFACE", "AutoCAD", "SketchUp", "Revit")),)))),
         AbaRibbon("Coordenação", (GrupoRibbon("Coordenação", (_g("bim.compatibilizacao", "Compatibilização",
                                                                   "compatibilizacao",
                                                                   palavras=("EST × HID", "EST × ARQ", "interferências")),

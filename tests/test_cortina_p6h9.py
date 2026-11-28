@@ -33,11 +33,12 @@ def caso():
 
 
 def test_esforcos_da_fase_final_sao_os_do_motor(caso):
+    # rel=1e-6 (Eng. Rodrigo, 28/11/2026): entre processadores o BLAS muda a 7ª casa dos esforços do motor.
     _p, _e, c, r = caso
     m = vc.cena(c, r, 0.0, "M", FINAL)
-    assert m.minimo == pytest.approx(-73.94022415359444, rel=1e-9)
+    assert m.minimo == pytest.approx(-73.94022415359444, rel=1e-6)
     v = vc.cena(c, r, 0.0, "V", FINAL)
-    assert v.minimo == pytest.approx(-74.53884660416469, rel=1e-9)
+    assert v.minimo == pytest.approx(-74.53884660416469, rel=1e-6)
     assert list(m.diagramas) == ["T1:1:M"]
 
 
@@ -52,7 +53,7 @@ def test_envoltoria_das_fases(caso):
     assert env.maximo == pytest.approx(max(v for p in por_fase for _z, v in p), rel=1e-12)
     assert env.minimo == pytest.approx(min(v for p in por_fase for _z, v in p), rel=1e-12)
     d = vc.cena(c, r, 0.0, "D", vc.ENVOLTORIA)
-    assert d.maximo == pytest.approx(0.01580210442614359, rel=1e-9)
+    assert d.maximo == pytest.approx(0.01580210442614359, rel=1e-6)
 
 
 def test_geometria_dos_diagramas(caso):

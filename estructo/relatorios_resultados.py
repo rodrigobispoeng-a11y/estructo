@@ -50,13 +50,18 @@ a {{ color: {COR['destaque']}; text-decoration: none; font-weight: 600; }}
 
 
 # --------------------------------------------------------------------------------------------- formatação
+def _sem_menos_zero(t: str) -> str:
+    """«-0,00» vira «0,00»: o sinal de um valor que arredonda a zero não informa nada."""
+    return t[1:] if t.startswith("-") and not any(c in "123456789" for c in t) else t
+
+
 def _n(v: float | None, casas: int = 2) -> str:
-    return "—" if v is None else un.formatar_numero(v, casas)
+    return "—" if v is None else _sem_menos_zero(un.formatar_numero(v, casas))
 
 
 def _g(v: float | None, grandeza: str, casas: int = 2) -> str:
     """Valor interno na unidade da tela."""
-    return "—" if v is None else un.formatar_numero(un.em_apresentacao(v, grandeza), casas)
+    return "—" if v is None else _sem_menos_zero(un.formatar_numero(un.em_apresentacao(v, grandeza), casas))
 
 
 def _u(grandeza: str) -> str:

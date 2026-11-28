@@ -124,6 +124,10 @@ def test_situacao_por_grupo_e_aceite():
     assert rgp.estado_conferencia(reg, g2)[0] == rgp.NAO_CONFERIDO
 
 
+def test_zero_negativo_sem_sinal():
+    assert rr._n(-0.001) == rr._n(0.0) and rr._n(-0.5).startswith("-")
+
+
 def test_registro_recusa_conferencia_malformada():
     assert validar_registro(RegistroProcessamento(conferencias={"vigas": {"data": "x"}}))
 

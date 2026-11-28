@@ -1443,6 +1443,9 @@ Dúvidas D-200 a D-219.
   escolhida em Bielas e tirantes preenche os extremos e pode ser desligada direto; no bloco do modelo, pelos comandos de
   domínio com desfazer, com o nome do pilar na tela e o id interno no modelo (captura em
   docs/capturas/Q.8b4-edicao-trelica.png)
+- [x] Q.8b5 3D do visualizador com o tipo dos nós (esfera na cor da classe CCC, CCT ou CTT da verificação dos nós,
+  Q.5f; um rótulo por pilar com a maior taxa e rótulo só nos nós de estaca que não atendem, sem sobreposição) e
+  os eixos x, y, z do bloco; camadas próprias e legenda (captura em docs/capturas/Q.8b5-tipo-dos-nos.png)
 - [ ] Q.8b Visualizador: cortes 2D, comparação de métodos lado a lado, verificações (Q.5f/Q.6), campos de tensão no
   visual do All-Block, ligação com a janela principal (bloco escolhido na planta de fundação); planta com o
   aproveitamento das estacas em cor, cotas e troca combinação/envoltória; 3D com triedro, tipo dos nós (CCC/CCT/CTT,

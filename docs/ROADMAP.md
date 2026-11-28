@@ -1286,6 +1286,15 @@ Esforços importados do TQS antes do solver próprio (G04T); próprios depois do
   espaçamento máximos, com oráculo manual
 - [ ] L.5 Cortante sem armadura transversal e armadura de cisalhamento; punção (motor do CalcPunc) e colapso progressivo
 - [ ] L.6 ELS: flecha imediata e diferida com fissuração (D-133) e abertura de fissuras
+  - [x] L.6a (NL.1, frente «Flechas por grelha não linear», 28/11/2026) Armadura real das lajes maciças nas barras da
+    grelha não linear (`lajes/armadura_grelha.py`, D-820)
+  - [x] L.6b (NL.2) Grelha não linear por incrementos de carga com relaxação e curva carga × flecha
+    (`els_grelha.resolver_incremental`, D-821; o `resolver` de hoje não muda até a decisão)
+  - [ ] L.6c (NL.3) Trocar a secante pela incremental nas flechas de vigas e lajes, com critérios (depende da D-821)
+  - [ ] L.6d (NL.4) Flecha diferida por laje: αf com ρ′ da armadura real e a idade t0 em critério (17.3.2.1.2)
+  - [ ] L.6e (NL.5) Fluência dentro da grelha (Ecs/(1 + φ) na parcela permanente, 8.2.11) como alternativa ao αf
+  - [ ] L.6f (NL.1b) Armadura real da treliçada e da nervurada (por vigota e por nervura)
+  - [ ] L.6g (NL.6) Uma grelha não linear por pavimento com a armadura real de todas as vigas e lajes (hoje uma por viga)
 - [ ] L.7 Solução de barras, por situação: L.7a positivos em malha; L.7b negativos sobre apoios com comprimento por
   lado e alternância; L.7c bordas livres, furos e cantos; L.7d balanços e lajes rebaixadas; L.7e padronização de
   bitolas e espaçamentos e emendas pelo comprimento comercial; L.7f telas soldadas

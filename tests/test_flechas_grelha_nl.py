@@ -1,0 +1,185 @@
+"""Frente «Flechas por grelha não linear» (28/11/2026): NL.1 (armadura real das lajes nas barras da grelha) e NL.2
+(grelha não linear por incrementos de carga, com relaxação; D-820, D-821).
+
+Caso: laje maciça 4,00 × 16,00 m (λ = 4, armada em uma direção, y), h = 10 cm, C30, sobre vigas muito rígidas
+(20 × 300, sem peso próprio), peso próprio 2,5 kN/m² + revestimento 4,0 kN/m² (permanente). Quase permanente:
+p = 6,5 kN/m² (sem variável).
+
+Oráculo da flecha (cálculo à mão, sem o código do Estructo), faixa de 1 m biapoiada de vão 4,00 m entre os eixos das
+vigas, como no S.4c (`test_els_grelha_s4c`), barra a barra da malha:
+- M(y) = p·y·(L − y)/2; Ma de cada trecho da malha = o maior |M| nas pontas e no meio (como a grelha faz por barra);
+- Ic = b·h³/12; Mr = α·fct,m·Ic/yt, α = 1,5, fct,m = 0,3·fck^(2/3) (17.3.1 e 8.2.5); Ecs = 26 838,4 MPa (C30, 8.2.8);
+- estádio II sem As′: b·x²/2 = αe·As·(d − x), III = b·x³/3 + αe·As·(d − x)², αe = 210 000/Ecs (8.3.5);
+- As = a armadura detalhada da principal (bitola/espaçamento lidos da armação), d = h − c − ø/2;
+- (EI)eq = Ecs·[(Mr/Ma)³·Ic + (1 − (Mr/Ma)³)·III] (17.3.2.1.1);
+- flecha no meio por trabalhos virtuais (Timoshenko & Gere): δ = Σ ∫ M·m/(EI)eq dy, m = y/2 até o meio.
+A grelha não é a faixa: as barras em x (íntegras) passam a levar parte da carga quando a faixa em y fissura. Tolerância
+de 5 %, declarada antes da comparação.
+"""
+from __future__ import annotations
+
+import math
+
+import pytest
+from numpy.polynomial import Polynomial as Pol
+
+from estructo.analitico import els_grelha as eg
+from estructo.analitico.solver import snapshot as ss
+from estructo.lajes import armadura_grelha as ag
+from estructo.lajes import dimensionamento as dm
+from estructo.lajes import processamento as lp
+from estructo.normas import materiais_6118 as m6118
+from estructo.vigas import processamento as vp
+
+from test_fatia_laje import caso
+
+E_C30 = 26838405.317753144          # kN/m² (8.2.8, C30, granito)
+X_MEIO = 8.05                        # alinhamento da malha mais perto do meio do vão longo
+
+
+@pytest.fixture(scope="module")
+def pav():
+    proj, ed, ter, laje = caso(lx=4.0, ly=16.0, hv=3.0, h=0.10, carga=4.0, peso_vigas=False)
+    proc = vp.resolver_grelha(proj, ed, ter.id)
+    lajes = lp.processar_pavimento(proj, ed, ter.id, proc=proc)
+    qp = next(c for c in proc.combinacoes if c.nome == "QP1")
+    return proj, ed, proc, lajes, lajes.lajes[laje.id], qp
+
+
+def _barra(snap, d, y0, x=X_MEIO):
+    for b in snap.barras:
+        if b.tipo != "grelha_laje" or ag._direcao(b) != d:
+            continue
+        ni, nj = snap.no(b.no_i), snap.no(b.no_j)
+        if abs(min(ni.x, nj.x) - x) < 1e-3 and abs(min(ni.y, nj.y) - y0) < 1e-3:
+            return b
+    raise AssertionError(f"barra {d} em y = {y0} não achada")
+
+
+def _pos(lpr, papel):
+    return next(p for p in lpr.armacao.posicoes if p.papel == papel)
+
+
+def test_armadura_das_barras_a_mao(pav):
+    proj, ed, proc, lajes, lpr, qp = pav
+    snap = proc.snapshot
+    arm, avisos = ag.armaduras_das_lajes(lajes, snap)
+    assert avisos == ()
+    cob = lpr.dimensionamento.parametros.cobrimento
+    pr, sec, neg = _pos(lpr, dm.PRINCIPAL), _pos(lpr, dm.SECUNDARIA), _pos(lpr, dm.NEGATIVA_BORDA)
+    assert pr.direcao == "y" and sec.direcao == "x"
+
+    def area(p, largura):                                   # (π·ø²/4)/s × largura, em m²
+        return math.pi * (p.bitola / 1000) ** 2 / 4 / p.espacamento * largura
+
+    # barra em y no meio do vão: positivo principal embaixo, nada em cima; CG a c + ø/2
+    b = _barra(snap, "y", 1.75)
+    a = arm[b.id]
+    assert a.as_inf == pytest.approx(area(pr, b.largura_tributaria), rel=1e-9)
+    assert a.c_inf == pytest.approx(cob + pr.bitola / 2000)
+    assert a.as_sup == 0.0
+    # barra em x no meio: a secundária, apoiada na principal (c + ø principal + ø/2)
+    b = _barra(snap, "x", 2.10)
+    a = arm[b.id]
+    assert a.as_inf == pytest.approx(area(sec, b.largura_tributaria), rel=1e-9)
+    assert a.c_inf == pytest.approx(cob + pr.bitola / 1000 + sec.bitola / 2000)
+    # barra em y junto da borda y0, toda dentro do negativo de borda (até 0,15·lx além da face): As′ do negativo
+    b = _barra(snap, "y", 0.35)
+    a = arm[b.id]
+    assert a.as_sup == pytest.approx(area(neg, b.largura_tributaria), rel=1e-9)
+    assert a.c_sup == pytest.approx(cob + neg.bitola / 2000)
+    # a barra seguinte passa do fim do negativo: na ponta não há aço em cima, então a menor das pontas é zero
+    b = _barra(snap, "y", 0.70)
+    assert arm[b.id].as_sup == 0.0
+
+
+def _oraculo(p, L, h, as_m, d):
+    b = 1.0
+    ic = b * h ** 3 / 12
+    fct = 0.3 * 30 ** (2 / 3) * 1000
+    mr = 1.5 * fct * ic / (h / 2)
+    ae = 210e6 / E_C30
+    x = (-ae * as_m + math.sqrt((ae * as_m) ** 2 + 2 * b * ae * as_m * d)) / b
+    i2 = b * x ** 3 / 3 + ae * as_m * (d - x) ** 2
+    M = Pol([0.0, p * L / 2, -p / 2])
+    malha = [0.0, 0.10, 0.35, 0.70, 1.05, 1.40, 1.75, 2.10, 2.45, 2.80, 3.15, 3.50, 3.85, 3.90, 4.00]
+    delta = 0.0
+    for a, c in zip(malha, malha[1:]):
+        ma = max(abs(M(t)) for t in (a, (a + c) / 2, c))
+        r3 = (mr / ma) ** 3 if ma > mr else 1.0
+        ei = E_C30 * (r3 * ic + (1 - r3) * i2)
+        for u, v in ((a, min(c, L / 2)), (max(a, L / 2), c)):        # m(y) troca de ramo no meio
+            if v <= u:
+                continue
+            m = Pol([0.0, 0.5]) if v <= L / 2 else Pol([L / 2, -0.5])
+            prim = (M * m).integ()
+            delta += (prim(v) - prim(u)) / ei
+    return delta
+
+
+def _flecha_meio(snap, res):
+    return max(-res.deslocamentos[n.id][2] for n in snap.nos if abs(n.x - X_MEIO) < 1e-3 and 0.5 < n.y < 3.5)
+
+
+def test_incremental_com_armadura_real_bate_com_faixa_a_mao(pav):
+    proj, ed, proc, lajes, lpr, qp = pav
+    arm, _ = ag.armaduras_das_lajes(lajes, proc.snapshot)
+    nl = eg.resolver_incremental(proc.snapshot, qp, proj, ed, arm, etapas=1)
+    pr = _pos(lpr, dm.PRINCIPAL)
+    as_m = math.pi * (pr.bitola / 1000) ** 2 / 4 / pr.espacamento
+    d = 0.10 - lpr.dimensionamento.parametros.cobrimento - pr.bitola / 2000
+    oraculo = _oraculo(6.5, 4.0, 0.10, as_m, d)
+    assert oraculo == pytest.approx(0.02568, abs=0.0001)             # a conta de cima: 25,7 mm
+    assert _flecha_meio(nl.snapshot, nl.resultado) == pytest.approx(oraculo, rel=0.05)
+
+
+def test_fatores_coerentes_com_os_momentos_finais(pav):
+    """O fator de cada barra no fim é o de Branson do momento final dela (a definição da solução; a secante travada
+    pelo ciclo da D-404 para longe disso)."""
+    proj, ed, proc, lajes, lpr, qp = pav
+    arm, _ = ag.armaduras_das_lajes(lajes, proc.snapshot)
+    nl = eg.resolver_incremental(proc.snapshot, qp, proj, ed, arm, etapas=1)
+    pr = eg._preparar(proc.snapshot, qp, proj, ed, arm)
+    calc = eg._Calculo(pr.s0, *pr.calc_args)
+    novos = calc.novos(nl.snapshot, nl.resultado)
+    assert max(abs(novos[b] - nl.fatores[b]) for b in novos) < 1e-3
+
+
+def test_etapas_curva_carga_flecha(pav):
+    proj, ed, proc, lajes, lpr, qp = pav
+    arm, _ = ag.armaduras_das_lajes(lajes, proc.snapshot)
+    nl = eg.resolver_incremental(proc.snapshot, qp, proj, ed, arm, etapas=4)
+    fr = [e.fracao for e in nl.etapas]
+    w = [e.flecha_maxima for e in nl.etapas]
+    assert fr == pytest.approx([0.25, 0.50, 0.75, 1.0])
+    assert all(b > a for a, b in zip(w, w[1:]))
+    # 1ª etapa (1,6 kN/m², M = 3,25 < Mr = 7,24 kN·m/m): ainda íntegra, linear: w = λ·w_linear
+    lin = ss.resolver_snapshot(eg._caso_da_combinacao(proc.snapshot, qp), qp.nome)
+    w_lin = max(-d[2] for d in lin.deslocamentos.values())
+    assert w[0] == pytest.approx(0.25 * w_lin, rel=1e-6)
+    # fissurada, a curva fica acima da reta linear (a rigidez cai com a carga)
+    assert w[-1] > 2.0 * w_lin
+    assert w[-1] == pytest.approx(max(-d[2] for d in nl.resultado.deslocamentos.values()), rel=1e-9)
+
+
+def test_sem_fissura_igual_ao_linear(pav):
+    proj, ed, proc, lajes, lpr, qp = pav
+    leve = type(qp)(qp.nome, qp.finalidade, tuple((c, f * 0.2) for c, f in qp.parcelas), qp.regra)
+    nl = eg.resolver_incremental(proc.snapshot, leve, proj, ed, {}, etapas=3)
+    lin = ss.resolver_snapshot(eg._caso_da_combinacao(proc.snapshot, leve), leve.nome)
+    assert all(f == 1.0 for f in nl.fatores.values())
+    assert _flecha_meio(nl.snapshot, nl.resultado) == pytest.approx(_flecha_meio(nl.snapshot, lin), rel=1e-9)
+
+
+def test_parametros_invalidos(pav):
+    proj, ed, proc, lajes, lpr, qp = pav
+    with pytest.raises(ValueError):
+        eg.resolver_incremental(proc.snapshot, qp, proj, ed, {}, etapas=0)
+    with pytest.raises(ValueError):
+        eg.resolver_incremental(proc.snapshot, qp, proj, ed, {}, relaxacao=1.5)
+
+
+def test_mr_do_oraculo():
+    # Mr = 1,5 · 2,896 MPa · (1 · 0,1³/12) / 0,05 = 7,24 kN·m/m
+    fct = m6118.resistencia_tracao_media(30.0, "NBR 6118:2023")
+    assert 1.5 * fct * 1000 * (0.1 ** 3 / 12) / 0.05 == pytest.approx(7.2412, rel=1e-4)

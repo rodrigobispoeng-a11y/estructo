@@ -289,13 +289,15 @@ def memoria_da_viga(vp, pavimento_id: str = "", pavimento: str = "", caa: str = 
 
 def _diagrama(x, serie_max, serie_min, legenda: str, unidade: str, inverter: bool) -> me.Figura | None:
     """U.15r2: uma envoltória desenhada (máximos e mínimos ao longo do eixo), em escala vertical própria: a maior
-    ordenada vale 0,22·ℓ no desenho. `inverter`: valor positivo desenhado abaixo do eixo (momento, lado tracionado).
+    ordenada vale 0,22·ℓ no desenho (0,13·ℓ quando a envoltória vai
+    aos dois lados do eixo, como a cortante). `inverter`: valor positivo desenhado abaixo do eixo (momento, lado tracionado).
     Os rótulos são os extremos da envoltória, em tf."""
     pico = max([abs(v) for v in (*serie_max, *serie_min)], default=0.0)
     comprimento = x[-1] - x[0]
     if pico <= 0.0 or comprimento <= 0.0:
         return None
-    k = 0.22 * comprimento / pico * (-1.0 if inverter else 1.0)
+    dois_lados = max(serie_max) > 1e-9 and min(serie_min) < -1e-9 and min(max(serie_max), -min(serie_min)) > 0.5 * pico
+    k = (0.13 if dois_lados else 0.22) * comprimento / pico * (-1.0 if inverter else 1.0)
     linhas = [[x[0], 0.0, x[-1], 0.0]]
     for serie in (serie_max, serie_min):
         pts = [(xi, v * k) for xi, v in zip(x, serie, strict=True)]

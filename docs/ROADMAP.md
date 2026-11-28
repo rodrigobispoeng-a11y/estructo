@@ -1419,6 +1419,10 @@ Dúvidas D-200 a D-219.
 - [x] Q.8b6 Cortes 2D do visualizador: «Vista 2D» com planta, corte x–z e corte y–z na mesma vista (bloco, arranque,
   estacas com o fuste, todas as barras projetadas, rótulos sobrepostos juntos «28,9 / 40,9», barra perpendicular ao
   plano como ponto sem rótulo), cotas da largura e da altura (captura em docs/capturas/Q.8b6-cortes-2d.png)
+- [x] Q.8b7 «Por quê?» das barras da treliça (PLANEJAMENTO 7.3): clique na barra no 3D escolhe a linha da tabela;
+  botão «Por quê?» (canto das abas) ou duplo clique abrem a árvore: combinação, reações, solução e resíduo, equilíbrio
+  dos dois nós com a soma conferida fora do solver, geometria, As = T/fyd (12.4.1) ou tensões da biela contra
+  fcd1/fcd2/fcd3 do nó (22.3.2); «Copiar» em texto (`blocos/por_que.py`; captura em docs/capturas/Q.8b7-por-que.png)
 - [ ] Q.8b Visualizador: cortes 2D, comparação de métodos lado a lado, verificações (Q.5f/Q.6), campos de tensão no
   visual do All-Block, ligação com a janela principal (bloco escolhido na planta de fundação); planta com o
   aproveitamento das estacas em cor, cotas e troca combinação/envoltória; 3D com triedro, tipo dos nós (CCC/CCT/CTT,

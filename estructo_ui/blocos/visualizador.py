@@ -242,7 +242,17 @@ class VisualizadorBloco(QWidget):
         cl.addLayout(esq, 3)
         cl.addLayout(dir_, 2)
         self.abas.addTab(self.tab_reacoes, "Reações")
+        # Q.8b7: «Por quê?» da barra escolhida (na tabela, por duplo clique ou por clique no 3D)
+        self.botao_por_que = QPushButton("Por quê?")
+        self.botao_por_que.setObjectName("botaoPorQueBarra")
+        self.botao_por_que.setToolTip("Explica a força da barra escolhida (na tabela Bielas e tirantes ou com um clique "
+                                      "na barra no 3D): combinação, solução da treliça, equilíbrio dos dois nós, "
+                                      "As = T/fyd ou tensões da biela contra o limite do nó")
+        self.botao_por_que.setEnabled(False)
+        self.botao_por_que.clicked.connect(self.por_que)
+        self.tab_barras.itemDoubleClicked.connect(self._duplo_clique_barra)
         self.abas.addTab(self.tab_barras, "Bielas e tirantes")
+        self.abas.setCornerWidget(self.botao_por_que, Qt.Corner.TopRightCorner)   # sempre à vista, sobre as abas
         self.abas.addTab(self.tab_nos, "Nós e ancoragem")
         self.abas.addTab(self.aba_cmp, "Comparação de métodos")
         self.aba_edicao = self._montar_aba_edicao()
@@ -268,6 +278,8 @@ class VisualizadorBloco(QWidget):
         coluna.addWidget(barra)
         coluna.addWidget(centro, 1)
 
+        self.vista3d.barraClicada.connect(self.escolher_barra)
+        self.dialogo_por_que = None
         self.combinacao.currentIndexChanged.connect(self.atualizar)
         self.metodo.currentIndexChanged.connect(self._metodo_mudou)
         self.solucao.currentIndexChanged.connect(self.atualizar)
@@ -589,7 +601,39 @@ class VisualizadorBloco(QWidget):
             self.ed_para.setCurrentText(b[1])
             self.ed_tipo.setCurrentIndex(max(0, self.ed_tipo.findData(b[2])))
         self.ed_desligar.setEnabled(b is not None)
+        self.botao_por_que.setEnabled(self.destaque is not None)
         self._camadas_mudaram()
+
+    def escolher_barra(self, nome: str) -> bool:
+        """Q.8b7: escolhe na tabela a barra clicada no 3D (BarraCena.nome = «Tipo nós»); a tabela fica à vista."""
+        t = self.tab_barras
+        for k in range(t.rowCount()):
+            tipo, nos_ = t.item(k, 0), t.item(k, 1)
+            if tipo is not None and nos_ is not None and f"{tipo.text()} {nos_.text()}" == nome:
+                self.abas.setCurrentWidget(self.tab_barras)
+                t.selectRow(k)
+                t.scrollToItem(tipo)
+                return True
+        return False
+
+    def arvore_por_que(self):
+        """Árvore do «Por quê?» da barra escolhida (None sem barra ou sem resultado)."""
+        if self.destaque is None or self.resultado is None:
+            return None
+        from estructo.fundacoes.blocos import por_que as pq
+        return pq.explicar(self.resultado, self.bloco, self.destaque, combinacao=self.explicacao.text(),
+                           metodo_reacoes=self.metodo.currentText(), verif=self.verificacao)
+
+    def _duplo_clique_barra(self, _item) -> None:
+        self.por_que()
+
+    def por_que(self) -> None:
+        arvore = self.arvore_por_que()
+        if arvore is None:
+            return
+        from estructo_ui.blocos.por_que_dialogo import DialogoPorQue
+        self.dialogo_por_que = DialogoPorQue(arvore, self)
+        self.dialogo_por_que.show()
 
     def _camadas_mudaram(self) -> None:
         ligadas = {k for k, cb in self.camadas.items() if cb.isChecked()}
@@ -688,6 +732,7 @@ class VisualizadorBloco(QWidget):
         else:
             self.destaque = None
         t.blockSignals(False)
+        self.botao_por_que.setEnabled(self.destaque is not None)
 
 
 COLUNAS_CMP = ["Estaca", "R1 Nokkentved", "R2 rígido", "R3 grelha (h/8)", "R3 extrapolada", "R4 placa (h/8)",

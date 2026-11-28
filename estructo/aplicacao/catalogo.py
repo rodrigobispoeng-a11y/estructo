@@ -44,12 +44,18 @@ CATALOGO: dict[str, EntradaCatalogo] = {}
 _PADROES_TITULO: contextvars.ContextVar[tuple] = contextvars.ContextVar("padroes_titulo", default=())
 
 
+# M.4a: o projeto da chamada, para os envelopes de Modelagem que precisam dele além do edifício (Detalhar elementos)
+_PROJETO: contextvars.ContextVar[Any] = contextvars.ContextVar("projeto", default=None)
+
+
 @contextlib.contextmanager
 def no_projeto(projeto):
     marca = _PADROES_TITULO.set(tuple(getattr(projeto, "padroes_titulo", None) or ()))
+    marca_projeto = _PROJETO.set(projeto)
     try:
         yield
     finally:
+        _PROJETO.reset(marca_projeto)
         _PADROES_TITULO.reset(marca)
 
 
@@ -724,6 +730,61 @@ def resultado_elemento(projeto, id: str, edificio_id: str = "") -> dict:
         if achadas:
             return {"id": id, "tipo": tipo, "colunas": list(colunas), "linhas": achadas}
     raise ComandoRecusado(f"elemento {id} sem resultado no último processamento (ou não existe)")
+
+
+# --- M.4a: detalhes e folhas (documentação pela IA) ---------------------------------------------------------------
+@registrar("listar_detalhes", LEITURA,
+           "Detalhes de armação do edifício (id, nome, tipo, pavimento, estado da verificação e se o cálculo mudou "
+           "depois de editado: `desatualizado`).")
+def listar_detalhes(projeto, edificio_id: str = "") -> list[dict]:
+    e = edificio_do_projeto(projeto, edificio_id)
+    nomes = {p.id: p.nome for p in e.pavimentos}
+    return [{"id": d.id, "nome": d.nome, "tipo": (d.aplicacao or {}).get("tipo", d.tipo),
+             "pavimento": nomes.get(d.pavimento_id, ""), "verificacao": d.verificacao, "desatualizado": d.desatualizado}
+            for d in e.documentos]
+
+
+@registrar("listar_folhas", LEITURA,
+           "Folhas (pranchas) do edifício: id, título, conteúdo, formato, pavimento, estado, revisão e fase.")
+def listar_folhas(projeto, edificio_id: str = "") -> list[dict]:
+    e = edificio_do_projeto(projeto, edificio_id)
+    nomes = {p.id: p.nome for p in e.pavimentos}
+    return [{"id": f.id, "titulo": f.titulo, "conteudo": f.conteudo, "formato": f.formato,
+             "pavimento": nomes.get(f.pavimento_id, ""), "status": f.status, "revisao": f.rotulo_revisao,
+             "fase": f.fase, "detalhes": sum(1 for v in e.vistas_folha if v.folha_id == f.id)} for f in e.folhas]
+
+
+def _processamentos_validos(projeto, edificio) -> dict:
+    """Os processamentos do último `processar` da sessão, se o modelo não mudou depois dele (D-871); senão nada, e os
+    detalhes saem com a armação de partida, como o «Detalhar elementos» sem Dimensionar."""
+    from estructo import processamento as prc
+    guardado = _ultimo(projeto).get(edificio.id) if projeto is not None else None
+    if guardado is None or guardado[0] != prc.assinaturas(edificio, projeto.criterios):
+        return {}
+    r = guardado[1]
+    return {"pilares": r.pilares, "sapatas": r.sapatas, "blocos": r.blocos, "grelhas": dict(r.vigas) or None}
+
+
+@registrar("detalhar_elementos", MODELAGEM,
+           "«Detalhar elementos»: gera ou refaz os detalhes de armação dos tipos pedidos (pilares, blocos, sapatas, "
+           "escadas, vigas, lajes, punção, muros, cortinas), com a armação do último `processar` desta sessão quando o "
+           "modelo não mudou depois dele (senão, a de partida). Detalhe editado ou verificado não é sobrescrito; "
+           "detalhe que está em folha emitida não é refeito pela IA, fica marcado como desatualizado (D-871).",
+           desfaz=True)
+def detalhar_elementos(edificio, tipos: list[str] | None = None):
+    from estructo.aplicacoes import detalhar as dt
+    from estructo.modelo.comandos import ComandoRecusado
+    escolhidos = tuple(tipos) if tipos else dt.PADRAO
+    estranhos = [t for t in escolhidos if t not in dt.TIPOS]
+    if estranhos:
+        raise ComandoRecusado(f"tipos desconhecidos: {', '.join(map(str, estranhos))} (use {', '.join(dt.TIPOS)})")
+    projeto = _PROJETO.get()
+    if projeto is None:
+        raise ComandoRecusado("detalhar_elementos precisa do projeto da sessão")
+    res = dt.detalhar(projeto, edificio, escolhidos, **_processamentos_validos(projeto, edificio))
+    if res.refeitos_emitidos:                       # D-871: a IA não refaz detalhe de folha emitida
+        res = dt.sem_refazer(res, list(res.refeitos_emitidos))
+    return res.diferenca
 
 
 def como_json(valor: Any) -> Any:

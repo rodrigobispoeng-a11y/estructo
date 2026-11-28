@@ -612,7 +612,11 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     Central pelo mesmo caminho do Processar
   - [x] M.3c Resultados por elemento: `tabela_resultados` (vigas, pilares, sapatas, blocos) e `resultado_elemento`,
     as mesmas linhas das telas «Resultados de …» (armadura, esforços de cálculo, verificações), forças em tf
-- [ ] M.4 Documentação pela IA (depois do G11A): detalhar elementos, listar e emitir folhas (DXF e PDF)
+- [ ] M.4 Documentação pela IA (liberada antes do G11A pelo Eng. Rodrigo em 28/11/2026, revendo a D-08): detalhar elementos,
+  listar e emitir folhas (DXF e PDF)
+  - [x] M.4a `listar_detalhes`, `listar_folhas` e `detalhar_elementos` (o «Detalhar elementos» pelo mesmo crivo, com
+    a armação do último `processar` quando o modelo não mudou; folha emitida não é refeita, D-871)
+  - [ ] M.4b `emitir_folhas` (DXF e PDF, revisão nova; só com aceite do engenheiro: não se desfaz)
 
 ## Fase N — Objetos de volumetria (PLANEJAMENTO 15.4, pedido de 10/11/2026)
 Sólidos 3D sem caráter estrutural, só de volumetria, para o IFC e a compatibilização. Fora da análise, das cargas, do

@@ -233,8 +233,12 @@ class BarraTopo(QWidget):
         self.pesquisa.setObjectName("pesquisaComandos")
         self.pesquisa.setPlaceholderText("Buscar comando, critério, pavimento… (Ctrl+F)")
         self.pesquisa.addAction(icone("pesquisar"), QLineEdit.ActionPosition.LeadingPosition)
-        self.pesquisa.setFixedWidth(340)      # IU.3: a dica inteira cabe (com 220 px saía «Buscar comando, critério, pa…»)
-        linha.addWidget(self.pesquisa)
+        # IU.3: a dica inteira cabe em tela larga (com 220 px saía «Buscar comando, critério, pa…»); em tela estreita
+        # a busca encolhe até 220 px antes de cortar o título da obra
+        self.pesquisa.setMinimumWidth(220)
+        self.pesquisa.setMaximumWidth(340)
+        self.pesquisa.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        linha.addWidget(self.pesquisa, 1)
         self.processar = QToolButton()
         self.processar.setObjectName("topo_processar")
         self.processar.setText("Processar")

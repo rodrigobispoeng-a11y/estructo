@@ -52,4 +52,19 @@ def flecha_total(imediata: float, rho_linha: float, t0_meses: float | None) -> t
     return af, imediata * (1.0 + af)
 
 
-__all__ = ["alfa_f", "rho_linha_no_no", "flecha_total"]
+def coeficiente_fluencia(umidade: float, espessura_ficticia_cm: float, t0_dias: float) -> float:
+    """L.6e (NL.5, D-823): φ(t∞, t0) da Tabela 8.2 da NBR 6118:2023 (8.2.11), pela interpolação do VigaCalc
+    (`protensao_calculo.fluencia_retracao`: linear em U, em 2Ac/u de 20 a 60 cm e em t0 de 5 a 60 dias).
+    Fora da tabela (hipóteses da D-823): 2Ac/u abaixo de 20 cm (lajes finas: 2Ac/u = h com as duas faces expostas)
+    EXTRAPOLA a reta de 20 a 60 cm (φ cresce quando a peça afina; parar em 20 cm daria φ menor, contra a segurança);
+    acima de 60 cm e t0 acima de 60 dias usam a borda (φ maior, a favor); t0 abaixo de 5 dias usa 5 dias e avisa quem
+    chama (sem a idade, o padrão é 5 dias, a borda conservadora da tabela)."""
+    from estructo.protensao.vigacalc import protensao_calculo as pc
+    if espessura_ficticia_cm >= 20.0:
+        return pc.fluencia_retracao(umidade, espessura_ficticia_cm, t0_dias)[0]
+    f20 = pc.fluencia_retracao(umidade, 20.0, t0_dias)[0]
+    f60 = pc.fluencia_retracao(umidade, 60.0, t0_dias)[0]
+    return f20 + (f20 - f60) * (20.0 - espessura_ficticia_cm) / 40.0
+
+
+__all__ = ["alfa_f", "rho_linha_no_no", "flecha_total", "coeficiente_fluencia"]

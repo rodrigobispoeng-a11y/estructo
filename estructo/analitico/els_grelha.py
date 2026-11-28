@@ -259,7 +259,7 @@ OMEGA_MIN = 0.05
 
 def resolver_incremental(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edificio,
                          armaduras: dict[str, ArmaduraBarra] | None = None, etapas: int = ETAPAS_PADRAO,
-                         relaxacao: float = RELAXACAO_PADRAO) -> ResultadoNaoLinear:
+                         relaxacao: float = RELAXACAO_PADRAO, fluencia: float = 0.0) -> ResultadoNaoLinear:
     """NL.2 (frente «Flechas por grelha não linear», 28/11/2026; continuação da D-404, D-821): a grelha não linear por
     incrementos de carga, como a grelha não linear do TQS (a fissura acumula com a carga).
 
@@ -274,11 +274,21 @@ def resolver_incremental(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, pro
       faixas vizinhas (D-404): o ponto de convergência é o mesmo da secante (fator coerente com o momento), só o
       caminho muda.
     - Converge quando o maior |f_novo − f| fica abaixo de `TOL_FATOR`.
-    Sem fissuração (todas as barras com Ma ≤ Mr), o resultado é o linear, em qualquer número de etapas."""
+    Sem fissuração (todas as barras com Ma ≤ Mr), o resultado é o linear, em qualquer número de etapas.
+
+    L.6e (NL.5, D-823): `fluencia` = φ(t∞, t0) > 0 resolve a grelha no longo prazo pelo módulo efetivo
+    Ec,ef = Ecs/(1 + φ) (método do módulo efetivo; Ghali, Favre e Elbadry, «Concrete Structures: Stresses and
+    Deformations», 3ª ed., 2002, cap. 2; NBR 6118:2023, 8.2.11 e Anexo A para φ): o E (e o G) de todos os materiais
+    da grelha cai a 1/(1 + φ), o estádio II usa αe = Es/Ec,ef (o aço não flui) e o Mr continua com fct,m (a fissuração
+    não muda com a fluência). Os deslocamentos já são os totais (imediato + diferido) da combinação."""
     if etapas < 1:
         raise ValueError("o carregamento incremental precisa de ao menos uma etapa")
     if not 0.0 < relaxacao <= 1.0:
         raise ValueError("a relaxação deve ficar entre 0 e 1")
+    if fluencia < 0.0:
+        raise ValueError("o coeficiente de fluência não pode ser negativo")
+    if fluencia > 0.0:
+        snap = replace(snap, materiais=tuple(replace(m, fator_e=m.fator_e / (1.0 + fluencia)) for m in snap.materiais))
     pr = _preparar(snap, c, projeto, edificio, armaduras or {})
     conjunto, alvo, base, avisos = pr.conjunto, pr.alvo, pr.base, pr.avisos
     fatores = {bid: 1.0 for bid in alvo}

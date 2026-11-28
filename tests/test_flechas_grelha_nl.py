@@ -121,6 +121,14 @@ def _flecha_meio(snap, res):
     return max(-res.deslocamentos[n.id][2] for n in snap.nos if abs(n.x - X_MEIO) < 1e-3 and 0.5 < n.y < 3.5)
 
 
+def _flecha_relativa(snap, res):
+    """A flecha do meio relativa à corda das vigas de borda (y = 0 e y = 4), no mesmo alinhamento: o oráculo é a faixa
+    entre apoios fixos, e as vigas de 16 m também descem (no longo prazo, com a fluência, ainda mais)."""
+    bordas = [-res.deslocamentos[n.id][2] for n in snap.nos if abs(n.x - X_MEIO) < 1e-3 and min(n.y, 4.0 - n.y) < 1e-6]
+    assert len(bordas) == 2
+    return _flecha_meio(snap, res) - sum(bordas) / 2
+
+
 def test_incremental_com_armadura_real_bate_com_faixa_a_mao(pav):
     proj, ed, proc, lajes, lpr, qp = pav
     arm, _ = ag.armaduras_das_lajes(lajes, proc.snapshot)
@@ -130,7 +138,7 @@ def test_incremental_com_armadura_real_bate_com_faixa_a_mao(pav):
     d = 0.10 - lpr.dimensionamento.parametros.cobrimento - pr.bitola / 2000
     oraculo = _oraculo(6.5, 4.0, 0.10, as_m, d)
     assert oraculo == pytest.approx(0.02568, abs=0.0001)             # a conta de cima: 25,7 mm
-    assert _flecha_meio(nl.snapshot, nl.resultado) == pytest.approx(oraculo, rel=0.05)
+    assert _flecha_relativa(nl.snapshot, nl.resultado) == pytest.approx(oraculo, rel=0.05)
 
 
 def test_fatores_coerentes_com_os_momentos_finais(pav):
@@ -235,3 +243,41 @@ def test_rho_linha_no_no_a_mao(pav):
     # no meio do vão, sem negativo: ρ′ = 0 e αf = 2 (sem a idade)
     b = _barra(snap, "y", 1.75)
     assert fd.rho_linha_no_no(snap, arm, b.no_j, "y") == 0.0
+
+
+# ---------------------------------------------------------------- L.6e: fluência dentro da grelha (módulo efetivo)
+
+def test_coeficiente_de_fluencia_da_tabela_8_2():
+    # Tabela 8.2 (NBR 6118:2023): U = 75 %, 2Ac/u = 20 cm, t0 = 30 dias → φ = 2,2; 60 cm → 2,0
+    assert fd.coeficiente_fluencia(75.0, 20.0, 30.0) == pytest.approx(2.2)
+    assert fd.coeficiente_fluencia(75.0, 60.0, 30.0) == pytest.approx(2.0)
+    # 40 cm, no meio: 2,1; laje de 10 cm: a reta de 20 a 60 estendida: 2,2 + 0,2·10/40 = 2,25 (D-823)
+    assert fd.coeficiente_fluencia(75.0, 40.0, 30.0) == pytest.approx(2.1)
+    assert fd.coeficiente_fluencia(75.0, 10.0, 30.0) == pytest.approx(2.25)
+
+
+def test_fluencia_na_grelha_bate_com_faixa_a_mao(pav):
+    """Longo prazo pelo módulo efetivo: a mesma faixa de 1 m do oráculo de cima com Ec,ef = Ecs/(1 + φ) e
+    αe = Es/Ec,ef (Ghali, Favre e Elbadry, 3ª ed., cap. 2); Mr com fct,m (não muda). φ = 2,25 (U = 75 %, h = 10 cm,
+    t0 = 30 dias, teste acima). Tolerância de 5 %, declarada antes."""
+    proj, ed, proc, lajes, lpr, qp = pav
+    arm, _ = ag.armaduras_das_lajes(lajes, proc.snapshot)
+    phi = 2.25
+    nl = eg.resolver_incremental(proc.snapshot, qp, proj, ed, arm, etapas=1, fluencia=phi)
+    pr = _pos(lpr, dm.PRINCIPAL)
+    as_m = math.pi * (pr.bitola / 1000) ** 2 / 4 / pr.espacamento
+    d = 0.10 - lpr.dimensionamento.parametros.cobrimento - pr.bitola / 2000
+    global E_C30
+    e0 = E_C30
+    try:
+        E_C30 = e0 / (1 + phi)
+        oraculo = _oraculo(6.5, 4.0, 0.10, as_m, d)
+    finally:
+        E_C30 = e0
+    w = _flecha_relativa(nl.snapshot, nl.resultado)
+    assert w == pytest.approx(oraculo, rel=0.05)
+    # o aço não flui: o total fica abaixo de (1 + φ) vezes a imediata
+    ai = _flecha_relativa(nl.snapshot, eg.resolver_incremental(proc.snapshot, qp, proj, ed, arm, etapas=1).resultado)
+    assert ai < w < (1 + phi) * ai
+    with pytest.raises(ValueError):
+        eg.resolver_incremental(proc.snapshot, qp, proj, ed, arm, fluencia=-0.1)

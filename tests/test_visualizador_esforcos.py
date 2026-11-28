@@ -304,3 +304,16 @@ def test_diagrama_de_viga_e_laje_sempre_vertical():
     assert ve._direcao_do_desenho("laje", (0.0, 0.3, -0.9)) == (0.0, 0.0, -1.0)
     assert ve._direcao_do_desenho("viga", (0.0, 0.0, 2.0)) == (0.0, 0.0, 1.0)
     assert ve._direcao_do_desenho("pilar", (2.0, 0.0, 0.0)) == (1.0, 0.0, 0.0)
+
+
+def test_escala_de_cores_nos_diagramas(qtbot):
+    """A escala das flechas também pinta os diagramas (28/11/2026): na «Cinza» as cores do cheio são cinzas
+    (r = g = b) e o botão do grupo Diagrama mostra a escala escolhida; a TQS continua a padrão."""
+    j, p, b = _janela(qtbot)
+    assert j.escala_cores == ve.ESCALA_PADRAO and j.acao_escala_diagrama.isEnabled()
+    next(a for a in j.acoes_escala.actions() if a.data() == "cinza").trigger()
+    assert j.acao_escala_diagrama.text() == "Cores: Cinza"
+    cheio = j._atores["cheio"][0].GetMapper().GetInput().GetPointData().GetArray("faixa")
+    for k in range(cheio.GetNumberOfTuples()):
+        r, g, bb = cheio.GetTuple3(k)
+        assert r == pytest.approx(g) == pytest.approx(bb)

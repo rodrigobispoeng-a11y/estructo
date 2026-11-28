@@ -167,7 +167,7 @@ def barra_de_legenda(lut, unidade: str, texto: int = 11):
 
 def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valores: str = "extremos",
                      texto: int = 11, selecionadas: frozenset[str] = frozenset(),
-                     opacidade: float = OPACIDADE_DIAGRAMA) -> dict[str, list]:
+                     opacidade: float = OPACIDADE_DIAGRAMA, escala_cor: str = ve.ESCALA_PADRAO) -> dict[str, list]:
     """Atores VTK dos diagramas (sem Qt): «cheio» (faixas entre o eixo e a linha do diagrama, ou a deformada), «linha»
     (contorno), «valores» (rótulos com controle de sobreposição), «selecao» (as barras do elemento escolhido) e
     «legenda» (barra de cores). Uma única malha por camada: é o que mantém a rotação fluida."""
@@ -179,8 +179,14 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     deformada = cena.grandeza == "D"
     lo, hi = (apresentar(cena.minimo, cena.grandeza)[0], apresentar(cena.maximo, cena.grandeza)[0])
     unidade = apresentar(0.0, cena.grandeza)[1]
-    legenda = ve.legenda_tqs(lo, hi)
+    # escala de cores (pedido de 28/11/2026: as escalas das flechas também nos diagramas); a TQS é a padrão
+    legenda = ve.legenda_escala(escala_cor, lo, hi)
     lut = tabela_de_cores(legenda, lo, hi)
+
+    def cor_de(v, laje=False):
+        if escala_cor == "tqs":
+            return ve.cor_tqs(v, lo, hi, legenda, laje=laje)
+        return ve.cor_escala(escala_cor, v, lo, hi, legenda)
     cores_faixa = vtkDoubleArray()                  # a cor da faixa de cada ponto, acesa, em degraus como no TQS
     cores_faixa.SetNumberOfComponents(3)
     cores_faixa.SetName("faixa")
@@ -205,7 +211,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     def ponto(p, v, laje=False):
         i = pts.InsertNextPoint(*p)
         esc.InsertNextValue(v)
-        cores_faixa.InsertNextTuple3(*ve.cor_tqs(v, lo, hi, legenda, laje=laje))
+        cores_faixa.InsertNextTuple3(*cor_de(v, laje))
         cores_sinal.InsertNextTuple3(*(COR_POSITIVO if v >= 0 else COR_NEGATIVO))
         return i
 
@@ -238,7 +244,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
                 b = tuple(a0 + f * (a1 - a0) for a0, a1 in zip(ref[k], ref[k + 1]))
                 t = tuple(a0 + f * (a1 - a0) for a0, a1 in zip(desenho[k], desenho[k + 1]))
                 v = vals[k] + f * (vals[k + 1] - vals[k])
-                cor = ve.cor_tqs(v, lo, hi, legenda, laje=d.tipo == "laje") if colorido else (COR_POSITIVO if v >= 0 else COR_NEGATIVO)
+                cor = cor_de(v, d.tipo == "laje") if colorido else (COR_POSITIVO if v >= 0 else COR_NEGATIVO)
                 hb = hach_pts.InsertNextPoint(*b)
                 ht = hach_pts.InsertNextPoint(*t)
                 for _ in (hb, ht):
@@ -1120,9 +1126,9 @@ class VisualizadorEsforcos(QWidget):
         return a.data() if a is not None else ve.ESCALA_PADRAO
 
     def _escala_mudou(self) -> None:
-        self.acao_escala.setText(f"Cores: {ve.ESCALAS[self.escala_cores][0]}")
-        if self.flechas is not None:
-            self._desenhar_diagramas()
+        for a in (self.acao_escala, self.acao_escala_diagrama):
+            a.setText(f"Cores: {ve.ESCALAS[self.escala_cores][0]}")
+        self._desenhar_diagramas()
 
     def _deslizante(self, rotulo: str, minimo: int, maximo: int, valor: int, ao_mudar, sufixo: str = "") -> QSlider:
         s = QSlider(Qt.Orientation.Horizontal)
@@ -1341,6 +1347,12 @@ class VisualizadorEsforcos(QWidget):
                                       "(padrão), arco-íris, viridis, térmica, divergente (branco no zero) ou cinza.",
                                       marcavel=False, nome="escalaCoresFlechas")
         self.acao_escala.setMenu(menu_escala)
+        # a mesma escala nos diagramas de esforços (o menu e a escolha são os mesmos)
+        self.acao_escala_diagrama = self._acao("Cores: TQS", "escala_cores", "Escala de cores dos diagramas: TQS "
+                                               "(padrão), arco-íris, viridis, térmica, divergente (branco no zero) ou "
+                                               "cinza. A mesma das flechas e da fundação.", marcavel=False,
+                                               nome="escalaCoresDiagrama")
+        self.acao_escala_diagrama.setMenu(menu_escala)
         self.acao_isolinhas = self._acao("Isolinhas", "isolinhas", "Linhas de mesma flecha nas divisas das faixas da "
                                          "legenda.", marcada=True, nome="isolinhasFlechas")
         self.acao_isolinhas.toggled.connect(lambda _v: self._desenhar_diagramas())
@@ -1399,7 +1411,7 @@ class VisualizadorEsforcos(QWidget):
             ("Resultado", [self._botao(a, True) for a in self.acoes_resultado.actions()]),
             ("Elementos", [self._botao(a) for a in self.acoes_tipos.values()]),
             ("Direção das barras", [self._botao(a) for a in self.acoes_direcoes.values()]),
-            ("Diagrama", [self._botao(self.acao_gradiente)]
+            ("Diagrama", [self._botao(self.acao_gradiente), self._botao_menu(self.acao_escala_diagrama)]
              + [self._botao(a, True) for a in self.acoes_valores.actions()]
              + [self._coluna_deslizantes(self.zoom, self.discretizacao, self.transparencia_diagrama)]),
             ("Vínculos", [self._botao(self.acoes_camadas["apoios"])]
@@ -1624,7 +1636,7 @@ class VisualizadorEsforcos(QWidget):
             sel = frozenset(b for b, d in self.cena.diagramas.items() if d.elemento_id == self.selecionado)
             self._atores = atores_diagramas(self.cena, self.escala(), self.colorido, self.modo_valores,
                                             self.texto.value(), sel,
-                                            1.0 - self.transparencia_diagrama.value() / 100.0)
+                                            1.0 - self.transparencia_diagrama.value() / 100.0, self.escala_cores)
             for lista in self._atores.values():
                 for a in lista:
                     ren.AddViewProp(a)

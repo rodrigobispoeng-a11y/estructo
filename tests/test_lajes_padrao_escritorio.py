@@ -99,28 +99,14 @@ def _plantas_duas_lajes():
     return docs
 
 
-def test_chamada_numa_linha_e_comecando_na_viga_no_ferro_curto():
-    """Prancha 016: «22 N2 φ 6.3 C/15 C=120» numa linha sobre a barra de 108 cm, a partir da ponta da viga. Laje
-    4,00 × 5,00, negativo de borda de x0: reta de −0,07 a 0,78 m; a chamada (mais larga que a reta) tem o centro
-    a meia largura da ponta da viga, para dentro da laje."""
+def test_chamada_em_duas_linhas_no_ferro_curto():
+    """Decisão do Eng. Rodrigo (28/11/2026): o ferro curto mantém a chamada em duas linhas («19 N1 ø 6.3» e
+    «C/20 C=100»), contra a linha única da prancha 016."""
     from estructo.desenho import ferro_desenho as fd
-    from estructo.desenho.fonte_romans import largura_do_texto
     neg = next(d for d in _plantas_duas_lajes() if "negativa" in d.nome.lower())
-    mm = 50 / 1000
-    for o in neg.objetos:
-        f = o.ferro
-        if f is None or f.marca != 1:
-            continue
-        textos = fd._textos_laje(f, mm)
-        cham = [t for t in textos if " C=" in t.texto]
-        assert len(cham) == 1 and "C/" in cham[0].texto
-        pts = [tuple(p) for p in f.pontos]
-        reta = max(zip(pts, pts[1:]), key=lambda s: abs(s[0][0] - s[1][0]) + abs(s[0][1] - s[1][1]))
-        w = largura_do_texto(cham[0].texto, cham[0].altura_texto) * mm
-        k = 0 if abs(reta[0][1] - reta[1][1]) < 1e-9 else 1          # coordenada ao longo da barra
-        ponta_viga = reta[1][k] if pts[0] == reta[0] else reta[0][k]      # a ponta da reta junto da dobra
-        dentro = 1.0 if (reta[0][k] + reta[1][k]) / 2 > ponta_viga else -1.0
-        assert cham[0].pontos[0][k] == pytest.approx(ponta_viga + dentro * w / 2, abs=1e-6)
+    f = next(o.ferro for o in neg.objetos if o.ferro is not None and o.ferro.marca == 1)
+    textos = [t.texto for t in fd._textos_laje(f, 50 / 1000)]
+    assert "19 N1 ø 6.3" in textos and "C/20 C=100" in textos
 
 
 def test_nome_da_laje_fora_das_barras_e_chamadas():

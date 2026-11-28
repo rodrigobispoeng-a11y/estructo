@@ -471,9 +471,9 @@ def _largura_viga_comum(painel, pos, faixa) -> float:
 FOLGA_TEXTO_FAIXA_MM = 1.0
 
 
-# chamada do ferro de laje sempre numa linha, mesmo no ferro curto (prancha 016 do escritório; D-960 item 5, opção
-# recomendada no cartão de 28/11/2026, no lugar do pedido de 21/11 de quebrar em duas)
-CHAMADA_LAJE_UMA_LINHA = True
+# chamada do ferro de laje: em duas linhas no ferro curto (pedido de 21/11/2026, confirmado pelo Eng. Rodrigo no cartão
+# de 28/11/2026 contra a linha única da prancha 016; D-960 item 5). True = sempre numa linha, a partir da ponta da viga
+CHAMADA_LAJE_UMA_LINHA = False
 FAIXA_TITULO_LAJE_MM = 3.0          # mm de papel entre o nome da laje e as barras, faixas e linhas de base dos textos
 # onde tentar o nome da laje quando o centro está ocupado (frações do painel), do centro para as bordas
 _CANDIDATOS_TITULO_LAJE = tuple(sorted(((fx, fy) for fx in (0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85)

@@ -226,7 +226,7 @@ def test_caixa_concluida_com_arestas_finas_e_corte_verde_agua(janela):
     ator = r._arestas_caixa
     assert ator is not None and ator.GetVisibility()
     assert ator.GetMapper().GetInput().GetNumberOfLines() == 12
-    assert ator.GetProperty().GetLineWidth() == 1.0
+    assert ator.GetProperty().GetLineWidth() == 1.25
     assert r.lotes_corte
     assert r.lotes_corte[0].linhas.GetProperty().GetColor() == pytest.approx(COR_CONTORNO_CORTE_TRIMBLE)
     assert COR_CONTORNO_CORTE_TRIMBLE == pytest.approx((117 / 255, 201 / 255, 178 / 255), abs=0.01)

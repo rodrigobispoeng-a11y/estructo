@@ -69,8 +69,8 @@ OPACIDADE_ESMAECIDA = 0.25
 LARGURA_CONTORNO_CORTE = 2.0
 # caixa de corte concluída no Trimble (tm-62, 28/11/2026): as 12 arestas da caixa num traço cinza fino (centro do traço
 # 112/116/119 com antisserrilhado) e o contorno do que a caixa corta em verde-água (mediana 117/201/178)
-COR_ARESTA_CAIXA_TRIMBLE = (0.40, 0.42, 0.44)
-LARGURA_ARESTA_CAIXA_TRIMBLE = 1.0
+COR_ARESTA_CAIXA_TRIMBLE = (0.36, 0.37, 0.39)
+LARGURA_ARESTA_CAIXA_TRIMBLE = 1.25
 COR_CONTORNO_CORTE_TRIMBLE = (0.459, 0.788, 0.698)
 COR_PREVIA = (0.95, 0.55, 0.10)        # prévia fantasma do lançamento (J.2g): laranja translúcido
 OPACIDADE_PREVIA = 0.35

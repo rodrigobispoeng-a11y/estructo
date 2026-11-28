@@ -229,6 +229,23 @@ def relatorio(projeto, edificio, snap: ct.AnalysisSnapshot, resultados: dict[str
     return linhas
 
 
+def gama_z_por_pisos(cotas, forcas_horizontais, cargas_verticais, deslocamentos,
+                     z0: float = 0.0) -> tuple[float, float, float | None]:
+    """(M1,tot,d, ΔMtot,d, γz) na forma tabular por piso (NBR 6118, 15.5.3; IBRACON vol. 2, 12.7.6): M1 = Σ Fd·(z − z0),
+    ΔM = Σ Pd·u, com as forças e as cargas de cálculo de cada piso e o deslocamento horizontal do piso na direção do
+    vento; γz = 1/(1 − ΔM/M1), None se M1 quase nulo ou ΔM ≥ M1. É a mesma conta do `desaprumo.gama_z` com as cargas
+    concentradas nos pisos; serve de resumo por piso e de conferência com o livro."""
+    listas = [list(x) for x in (cotas, forcas_horizontais, cargas_verticais, deslocamentos)]
+    if len({len(x) for x in listas}) != 1:
+        raise ValueError("γz por pisos: as listas precisam ter o mesmo tamanho")
+    dados = list(zip(*listas))
+    m1 = sum(f * (z - z0) for z, f, _p, _u in dados)
+    dm = sum(p * u for _z, _f, p, u in dados)
+    if m1 <= dp.M1_MINIMO or dm >= m1:
+        return m1, dm, None
+    return m1, dm, 1.0 / (1.0 - dm / m1)
+
+
 FRACOES_PADRAO = {"PP": 0.5, "Permanente": 0.75, "Variável": 1.0}       # D-370 (critérios favt_deslocamento_*)
 
 
@@ -500,5 +517,6 @@ def explicar_combinacao(ln: LinhaCombinacao, forca: tuple[float, str] = (1.0, "k
 
 __all__ = ["Alfa", "CONTRAVENTAMENTOS", "FRACOES_PADRAO", "GAMA_F_SOBRE_GAMA_F3", "LinhaCombinacao", "LinhaEstabilidade",
            "NoExplicacao", "RelatorioEstabilidade", "alfa", "alfa1", "alfa_do_caso", "base_e_topo", "carga_vertical", "casos_verticais",
-           "deslocamento_unitario", "do_edificio", "explicar_alfa", "explicar_caso", "explicar_combinacao", "fracoes_do_projeto", "gama_z_do_caso",
+           "deslocamento_unitario", "do_edificio", "explicar_alfa", "explicar_caso", "explicar_combinacao",
+           "fracoes_do_projeto", "gama_z_do_caso", "gama_z_por_pisos",
            "niveis_acima", "pontos_polares", "relatorio", "relatorio_combinacoes", "tipo_do_caso"]

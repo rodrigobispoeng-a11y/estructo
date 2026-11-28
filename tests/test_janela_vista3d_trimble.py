@@ -37,13 +37,13 @@ def test_cores_padrao_viram_um_concreto_so_e_cor_do_usuario_fica():
 
 
 def test_luz_medida_no_trimble():
-    # oráculo: tons medidos nas capturas do IFC v3 no Trimble (c = 195), com n·v (v = sentido do olho): face de frente
-    # 199 (1,00); axonométrica −y 206 (0,71), +x 165 (0,59), topo da cobertura 167 (0,10), topo a meia altura 141
-    # (0,39); frontal, topo 165 e fundo 155 (0,14). Cálculo manual de v = 0,605 + 0,444 · max(0, n·L) + 0,8 ·
-    # (1 − n·v)^11, L = (−0,239; −0,04; 0,97) / 0,99981: frente n·L = 0,9702 → 1,0358 c = 202,0; −y 0,8538 → 191,9;
-    # +x 0,3983 → 152,5; cobertura 0,0572 e brilho 0,8 · 0,9^11 = 0,2510 → 171,9; meia altura 0,3416 e 0,0035 →
-    # 148,2; topo da frontal 0,0962 e 0,1523 → 156,0; fundo 0,1754 e 0,1523 → 162,9. Todos a ≤ 15 do medido (antes, sem
-    # o brilho rasante, a cobertura ficava 26 a 30 abaixo).
+    # oráculo: tons do Trimble (IFC v3, c = 195) separados pela orientação da face, com a normal n na câmera e n·v:
+    # frente (0; 0; 1) 199 (1,00); −y (−0,755; −0,203; 0,624) 163; +x (0,656; −0,233; 0,718) 164; topo a meia altura
+    # (0; 0,951; 0,309) 144; na frontal, topo (0; 0,99; 0,14) 165 e fundo (0; −0,99; 0,14) 155. Cálculo manual de
+    # v = 0,529 + 0,484 · max(0, n·L) + 0,751 · (1 − n·v)^8, L = (−0,056; 0,067; 0,996) / 0,99982:
+    # frente n·L 0,9962 → 1,0112 c = 197,2; −y 0,6503 (brilho 0,0003) → 164,6; +x 0,6629 → 165,7; topo 0,3715 e brilho
+    # 0,751 · 0,691^8 = 0,0390 → 145,8; topo da frontal 0,2058 e 0,751 · 0,86^8 = 0,2247 → 166,4; fundo 0,0731 → 153,9.
+    # Todos a ≤ 3 do medido.
     import numpy as np
     from estructo_ui.vista3d.renderer_vtk import (AMBIENTE_TRIMBLE, BRILHO_RASANTE_TRIMBLE, DIFUSA_TRIMBLE,
                                                   LUZ_TRIMBLE, POTENCIA_RASANTE_TRIMBLE, RendererVTK)
@@ -51,15 +51,14 @@ def test_luz_medida_no_trimble():
     luz = r.ren.GetLights().GetItemAsObject(0)
     assert luz.LightTypeIsCameraLight()
     L = np.asarray(LUZ_TRIMBLE) / np.linalg.norm(LUZ_TRIMBLE)
-    casos = [((0, 0, 1), 1.00, 199, 202.0), ((-0.64, -0.30, 0.71), 0.71, 206, 191.9),
-             ((0.77, -0.25, 0.59), 0.59, 165, 152.5), ((0, 0.995, 0.10), 0.10, 167, 171.9),
-             ((0, 0.92, 0.39), 0.39, 141, 148.2), ((0, 0.99, 0.14), 0.14, 165, 156.0),
-             ((0, -0.99, 0.14), 0.14, 155, 162.9)]
+    casos = [((0, 0, 1), 1.00, 199, 197.2), ((-0.755, -0.203, 0.624), 0.624, 163, 164.6),
+             ((0.656, -0.233, 0.718), 0.718, 164, 165.7), ((0, 0.951, 0.309), 0.309, 144, 145.8),
+             ((0, 0.99, 0.14), 0.14, 165, 166.4), ((0, -0.99, 0.14), 0.14, 155, 153.9)]
     for n, nv, medido, manual in casos:
         calculado = 195 * (AMBIENTE_TRIMBLE + DIFUSA_TRIMBLE * max(0.0, float(np.dot(n, L)))
                            + BRILHO_RASANTE_TRIMBLE * (1 - nv) ** POTENCIA_RASANTE_TRIMBLE)
         assert calculado == pytest.approx(manual, abs=0.1)
-        assert abs(calculado - medido) <= 15
+        assert abs(calculado - medido) <= 3
 
 
 def _pixel_do_centro(r, janela):
@@ -78,11 +77,11 @@ def _pixel_do_centro(r, janela):
 
 def test_topo_visto_de_raspao_clareia_como_no_trimble():
     # laje de 200 × 200 m, projeção paralela. Oráculo manual (canal vermelho, concreto 0,765):
-    # de cima (n·v = 1, n na câmera (0; 0; 1)): n·L = 0,97 / 0,99981 = 0,9702 → 0,605 + 0,444 · 0,9702 = 1,0358 →
-    # 255 · 0,765 · 1,0358 = 202,1.
+    # de cima (n·v = 1, n na câmera (0; 0; 1)): n·L = 0,996 / 0,99982 = 0,9962 → 0,529 + 0,484 · 0,9962 = 1,0112 →
+    # 255 · 0,765 · 1,0112 = 197,3.
     # de raspão, elevação com sen e = 0,2 (n·v = 0,2; n na câmera (0; cos e; sen e) = (0; 0,9798; 0,2)):
-    # n·L = (−0,04 · 0,9798 + 0,97 · 0,2) / 0,99981 = 0,1548; brilho 0,8 · 0,8^11 = 0,0687 → 0,605 + 0,0687 + 0,0687 =
-    # 0,7425 → 144,8 (sem o brilho rasante seria 131,4).
+    # n·L = (0,067 · 0,9798 + 0,996 · 0,2) / 0,99982 = 0,2649; brilho 0,751 · 0,8^8 = 0,1260 → 0,529 + 0,1282 + 0,1260 =
+    # 0,7832 → 152,8 (sem o brilho rasante seria 128,2).
     import math
     from vtkmodules.vtkRenderingCore import vtkRenderWindow
     from estructo.cena3d import Camera
@@ -96,11 +95,11 @@ def test_topo_visto_de_raspao_clareia_como_no_trimble():
     r.adicionar(Prisma("L1:0", "L1", "Laje", "pav", 1, ((-100.0, -100.0), (100.0, -100.0), (100.0, 100.0),
                                                        (-100.0, 100.0)), (), -0.1, 0.0))
     r.definir_camera(Camera((0.0, 0.0, 0.0), (0.0, 0.0, 50.0), (0.0, 1.0, 0.0), True, 0.6, 4.0))
-    assert _pixel_do_centro(r, janela)[0] == pytest.approx(202.1, abs=1.5)
+    assert _pixel_do_centro(r, janela)[0] == pytest.approx(197.3, abs=1.5)
     e = math.asin(0.2)
     r.definir_camera(Camera((0.0, 0.0, 0.0), (0.0, -50.0 * math.cos(e), 50.0 * math.sin(e)), (0.0, 0.0, 1.0),
                             True, 0.6, 4.0))
-    assert _pixel_do_centro(r, janela)[0] == pytest.approx(144.8, abs=1.5)
+    assert _pixel_do_centro(r, janela)[0] == pytest.approx(152.8, abs=1.5)
     janela.Finalize()
 
 

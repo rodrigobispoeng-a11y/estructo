@@ -40,22 +40,23 @@ LARGURA_ARESTA = 1.0
 # aparência do Trimble Connect, medida nas capturas do mesmo edifício (IFC v3, 28/11/2026), em fração da cor c do
 # concreto (c = 195): face de frente para a câmera 199 (vistas frontal e esquerda); na axonométrica, face −y 206, face +x
 # 165, topo de laje 140–150; na frontal, topo e fundo de laje 165 e 155. A oclusão de ambiente do Trimble quase não
-# muda esses tons (ligada × desligada: ≤ 3 em 255), então é luz, presa à câmera e vinda da esquerda; n no referencial
+# muda esses tons (ligada × desligada: ≤ 3 em 255), então é luz, presa à câmera e quase de frente; n no referencial
 # da câmera (x direita, y cima, z para quem olha). O ajuste só com ambiente e difusa (0,77 e 0,28) deixava o topo da
 # cobertura 26 a 30 mais escuro: ver o brilho rasante abaixo.
 # 28/11/2026 (capturas lado a lado): a cubeta é fôrma recuperável, vazio depois da desforma; o Trimble mostra só as
 # nervuras. O enchimento (EPS, cerâmica) é material e continua
 TIPOS_FORA_DO_TRIMBLE = ("Cubeta",)
-# 28/11/2026 (brilho da cobertura, «até convergir»): o Trimble clareia a face vista de raspão (topo da cobertura 167, topo
-# da frontal 165, contra 141 no topo de laje a meia altura), reflexo do ambiente que cresce perto da tangente, como o de
-# Fresnel. Modelo: v = c · (ambiente + difusa · max(0, n·L) + brilho · (1 − |n·v|)^potência), v o sentido do olho.
-# Mínimos quadrados nos 7 tons medidos e acerto fino pela diferença célula a célula com a captura axonométrica do
-# Trimble (células de 40 px: média 0,5 e quase todas dentro de ±10 em 255; antes, −26 a −30 no topo da cobertura).
-AMBIENTE_TRIMBLE = 0.605
-DIFUSA_TRIMBLE = 0.444
-LUZ_TRIMBLE = (-0.239, -0.04, 0.97)
-BRILHO_RASANTE_TRIMBLE = 0.8
-POTENCIA_RASANTE_TRIMBLE = 11.0
+# 28/11/2026 (brilho da cobertura, «até convergir»): o Trimble clareia a face vista de raspão (topo do reservatório 210,
+# topo da frontal 165, contra 144 no topo de laje a meia altura), reflexo do ambiente que cresce perto da tangente, como
+# o de Fresnel. Modelo: v = c · (ambiente + difusa · max(0, n·L) + brilho · (1 − |n·v|)^potência), v o sentido do olho.
+# Tons separados pela orientação da face (máscara das normais da nossa captura sobre a do Trimble, mesma câmera):
+# frente 199, −y 163, +x 164, topo a meia altura 144 (n·v 0,31), topo e fundo na frontal 165 e 155 (n·v 0,14).
+# Mínimos quadrados: resíduo ≤ 2 em 255; a potência 8 (entre 6 e 11) é a que melhor segue os topos andar a andar.
+AMBIENTE_TRIMBLE = 0.529
+DIFUSA_TRIMBLE = 0.484
+LUZ_TRIMBLE = (-0.056, 0.067, 0.996)
+BRILHO_RASANTE_TRIMBLE = 0.751
+POTENCIA_RASANTE_TRIMBLE = 8.0
 # aresta do Trimble medida na mesma captura: mais larga e mais suave que 1 pixel (escuridão somada no perfil ≈ 120 contra
 # 66 da de 1 pixel); 1,5 pixel com o antisserrilhado da tela chega a 91 sem engrossar o desenho
 LARGURA_ARESTA_TRIMBLE = 1.5
@@ -221,7 +222,7 @@ class RendererVTK:
         self.ren.RemoveAllLights()
         luz = vtkLight()
         if ligada:
-            luz.SetLightTypeToCameraLight()  # presa à câmera, vinda da esquerda (LUZ_TRIMBLE)
+            luz.SetLightTypeToCameraLight()  # presa à câmera, quase de frente (LUZ_TRIMBLE)
             luz.SetPosition(*LUZ_TRIMBLE)
             luz.SetFocalPoint(0.0, 0.0, 0.0)
         else:

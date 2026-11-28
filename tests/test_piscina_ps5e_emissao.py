@@ -22,7 +22,10 @@ def test_detalhes_da_piscina_nas_folhas_e_na_relacao_do_aco():
     p = Projeto(obra=Obra("X", autores=["A"]), edificios=[e])
     cm.aplicar(e, dtl.detalhar(p, e, tipos=("piscinas",)).diferenca)
     docs = {d.nome: d for d in e.documentos}
-    assert set(docs) == {"PIS1", "PIS1 LF1 - Armadura positiva", "PIS1 LF1 - Armadura negativa"}
+    # PS.5i: e a planta de fôrmas cotada (28/11/2026 17h18), que não tem posições de aço
+    assert set(docs) == {"PIS1", "PIS1 LF1 - Armadura positiva", "PIS1 LF1 - Armadura negativa", "PIS1 - Fôrma"}
+    assert fl.folha_nova_para(e, docs["PIS1 - Fôrma"].id) is not None
+    del docs["PIS1 - Fôrma"]
     folhas = {}
     for nome in ("PIS1", "PIS1 LF1 - Armadura positiva"):
         nova = fl.folha_nova_para(e, docs[nome].id)

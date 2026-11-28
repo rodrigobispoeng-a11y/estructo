@@ -1,0 +1,60 @@
+"""PS.5i: planta de fôrmas da piscina, cotada e com níveis (pedido do Eng. Rodrigo, 28/11/2026 17h18 Cuiabá), conferida
+à mão na prainha de `test_piscina_prainha` (LF1 de x = −2,20 a 0,10, topo 0; LF2 de 0,10 a 2,20, topo 0,60; perímetro
+PA1 com eixos em x = ±2,10 e y = ±1,10, t = 20 cm; degrau PA2 em x = 0; topo das paredes 1,20).
+
+Contas à mão:
+- faces das paredes em x: −2,20 | −2,00 (PA1.4) · −0,10 | 0,10 (PA2) · 2,00 | 2,20 (PA1.2): cadeia 20 / 190 / 20 / 190 / 20
+  e total 440 (cm);
+- faces em y: −1,20 | −1,00 (PA1.1) · 1,00 | 1,20 (PA1.3): cadeia 20 / 200 / 20 e total 240;
+- títulos «nome espessura/altura», altura do topo da parede à face inferior da laje em que ela nasce: sobre a LF1
+  1,20 − (0 − 0,25) = 1,45 → 20/145; sobre a LF2 1,20 − (0,60 − 0,25) = 0,85 → 20/85; PA2 (nasce na LF1, topo 0,60)
+  0,60 + 0,25 = 0,85 → 20/85;
+- níveis: FUNDO ±0,00 (LF1) e +0,60 (LF2); N.A. de cada bacia; TOPO DAS PAREDES +1,20 (o topo do degrau, 0,60, é o
+  fundo da LF2 e não entra);
+- cortes: os A-A e B-B automáticos, cada letra nas duas pontas.
+"""
+import sys
+
+sys.path.insert(0, "tests")
+from test_piscina_prainha import _prainha
+
+from estructo.aplicacoes import piscina_forma_desenho as pfo
+from estructo.aplicacoes import piscina_fundo_desenho as pf
+from estructo.piscinas import processamento as pp
+
+
+def _textos(doc):
+    return [o.anotacao.texto for o in doc.objetos if o.anotacao is not None]
+
+
+def test_nivel_formatado():
+    assert [pfo.nivel(z) for z in (1.2, -0.25, 0.0, 0.004, 0.6)] == ["+1,20", "−0,25", "±0,00", "±0,00", "+0,60"]
+
+
+def test_planta_de_formas_da_prainha_a_mao():
+    calc = pp.calcular(None, *_prainha())
+    doc = pfo.documento(calc)
+    t = _textos(doc)
+    assert doc.tipo == "forma_piscina" and doc.escala == 25 and doc.pasta == "contencoes"
+    assert {"PA1.1a 20/145", "PA1.1b 20/85", "PA1.2 20/85", "PA1.3a 20/85", "PA1.3b 20/145", "PA1.4 20/145",
+            "PA2 20/85"} <= set(t)
+    i = t.index("PA2 20/85") + 1
+    assert t[i:i + 6] == ["20", "190", "20", "190", "20", "440"]
+    assert t[i + 6:i + 10] == ["20", "200", "20", "240"]
+    zw = pfo.nivel(calc.entrada.nivel_agua)
+    assert ["FUNDO ±0,00", f"N.A. {zw}", "FUNDO +0,60", f"N.A. {zw}"] == [x for x in t if x.startswith(("FUNDO", "N.A."))]
+    assert "TOPO DAS PAREDES +1,20" in t
+    assert t.count("A") == 2 and t.count("B") == 2
+    assert "PISCINA PIS1 - FÔRMA" in t and "(ESCALA 1:25)" in t
+
+
+def test_cortes_escolhidos_marcados_na_forma():
+    e, pav, pis = _prainha()
+    pis.cortes = [{"nome": "C", "p0": [-2.5, 0.5], "p1": [2.5, 0.5]}]
+    t = _textos(pfo.documento(pp.calcular(None, e, pav, pis)))
+    assert t.count("C") == 2 and "A" not in t and "B" not in t
+
+
+def test_textos_nao_se_tocam():
+    doc = pfo.documento(pp.calcular(None, *_prainha()))
+    assert pf._colisoes(doc.objetos, doc.escala, 0.0) == 0

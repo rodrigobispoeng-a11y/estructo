@@ -184,9 +184,8 @@ DICAS_BOTOES = {
     "bim.importar_ifc": "Abre o 3D da compatibilização e carrega o IFC de outra disciplina (arquitetura, hidráulica, "
                         "sanitário, elétrica…) na mesma origem da estrutura.",
     "bim.exportar_ifc": "Grava a estrutura em IFC4 (pilares, vigas, lajes, sapatas, blocos e estacas como sólidos "
-                        "extrudados, cortados na face, um andar por pavimento, concreto armado e a origem compartilhada "
-                        "do projeto) para federar com a arquitetura e as instalações no Revit, Navisworks, Solibri ou "
-                        "Trimble Connect.",
+                        "cortados na face, um andar por pavimento e a origem compartilhada) para federar com a "
+                        "arquitetura e as instalações no Revit, Navisworks, Solibri ou Trimble Connect.",
     "bim.exportar_dxf_3d": "Grava o 3D da estrutura (só os elementos estruturais, sem os IFC das outras disciplinas) "
                            "em DXF: cada peça como bloco de faces 3D, uma camada por tipo (pilares, vigas, lajes, "
                            "fundações), em metros, para abrir no AutoCAD, Revit, SketchUp ou Navisworks.",

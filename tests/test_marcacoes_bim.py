@@ -185,3 +185,59 @@ def test_janela_principal_grava_a_captura_e_a_anotacao(qtbot, tmp_path):
     assert e.anotacoes[-1].titulo == "Conferir viga"
     assert (tmp_path / "obra-capturas" / f"anotacao-{a.id}.png").exists()
     assert e.anotacoes[-1].captura.endswith(f"anotacao-{a.id}.png")
+    # a anotação de compatibilização refaz sozinha o relatório ao lado do projeto, com a captura
+    relatorio = jp.caminho_relatorio_compatibilizacao(e)
+    assert relatorio.parent == tmp_path and relatorio.exists()
+    assert b"/Subtype /Image" in relatorio.read_bytes()
+    assert jp.registro.implementado("bim.relatorio_compatibilizacao")
+
+
+# --- relatório de compatibilização (G.11, automático) ------------------------------------------------------------------
+def _edificio_com_anotacoes(captura=""):
+    from estructo.modelo import Edificio, Pavimento
+    e = Edificio("Torre", "Residencial", pavimentos=[Pavimento("Térreo", 0.0, 3.0, "Térreo")])
+    e.anotacoes = [
+        Anotacao("Furo na viga V12", disciplina="EST × HID", status="Resolvida"),
+        Anotacao("Conferir viga sobre a escada", disciplina="EST × ARQ", captura=captura,
+                 marcacoes=[Marcacao("Texto", [(0, 0, 0), (1, 1, 1)], "Verificar escada")]),
+        Anotacao("Shaft do banheiro", disciplina="EST × HID", status="Pendente"),
+        Anotacao("Rever cobrimento", disciplina=""),                       # interna: fora, salvo se pedir
+        Anotacao("Pé-direito da garagem", disciplina="EST × ARQ", status="Em análise"),
+    ]
+    return e
+
+
+def test_relatorio_junta_todas_as_anotacoes_por_disciplina_abertas_primeiro():
+    from estructo.desenho.relatorio_compatibilizacao import areas, resumo
+    e = _edificio_com_anotacoes()
+    # oráculo: ordem de DISCIPLINAS (ARQ antes de HID); na HID a pendente antes da resolvida; internas fora
+    assert [(d, [a.titulo for a in lista]) for d, lista in areas(e)] == [
+        ("EST × ARQ", ["Conferir viga sobre a escada", "Pé-direito da garagem"]),
+        ("EST × HID", ["Shaft do banheiro", "Furo na viga V12"])]
+    assert [d for d, _ in areas(e, incluir_internas=True)][-1] == ""
+    colunas, linhas, total = resumo(e)
+    assert colunas == ["Área", "Pendente", "Em análise", "Resolvida", "Cancelada", "Total"]
+    assert linhas == [["EST × ARQ (arquitetura)", 1, 1, 0, 0, 2], ["EST × HID (hidrossanitário)", 1, 0, 1, 0, 2]]
+    assert total == ["Total", 2, 1, 1, 0, 4]
+
+
+def test_relatorio_pdf_com_a_captura(tmp_path):
+    import re
+
+    from PIL import Image
+
+    from estructo.desenho.relatorio_compatibilizacao import gerar_pdf
+    from estructo.modelo import Obra, Projeto
+    Image.new("RGB", (1200, 600), (236, 0, 182)).save(tmp_path / "cap.png")
+    e = _edificio_com_anotacoes("cap.png")                               # caminho relativo à pasta do projeto
+    p = Projeto(obra=Obra("Obra X", autores=["Rodrigo"]), edificios=[e])
+    destino = tmp_path / "compat.pdf"
+    assert gerar_pdf(p, e, destino, pasta_base=str(tmp_path), data="28/11/2026") == 4
+    dados = destino.read_bytes()
+    assert dados.startswith(b"%PDF")
+    assert len(re.findall(rb"/Subtype /Image", dados)) == 1             # a captura entrou
+    # capa + síntese, ARQ e HID em folhas próprias: 3 folhas
+    assert len(re.findall(rb"/Type /Page\b", dados)) == 3
+    # captura ausente não derruba o relatório
+    e2 = _edificio_com_anotacoes("nao-existe.png")
+    assert gerar_pdf(p, e2, tmp_path / "b.pdf", pasta_base=str(tmp_path)) == 4

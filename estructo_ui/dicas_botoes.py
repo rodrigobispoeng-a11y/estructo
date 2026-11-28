@@ -176,6 +176,8 @@ DICAS_BOTOES = {
     "documentacao.memorial": "Memorial de cálculo do edifício selecionado, em PDF.",
     # --- BIM e geotecnia ----------------------------------------------------------------------------------------------
     "bim.compatibilizacao": "Anotações de compatibilização com as outras disciplinas.",
+    "bim.relatorio_compatibilizacao": "Relatório de compatibilização em PDF: todas as anotações de cada disciplina, "
+                                      "com as capturas da vista 3D e as marcações, entram sozinhas, abertas primeiro.",
     "bim.importar_tqs": "Cria no projeto um edifício novo a partir de uma pasta do TQS: plantas, pilares, vigas, "
                         "lajes, escadas e cargas.",
     "bim.enviar_tqs": "Grava numa pasta nova, fora do TQS, o que o Modelador do TQS precisa para montar este edifício: "

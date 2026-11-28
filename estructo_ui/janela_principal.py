@@ -1199,7 +1199,42 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             anotacao.captura = str(arquivo)
         self._configurar(SubstituirAnotacoes(self.projeto, edificio, edificio.anotacoes + [anotacao]))
         area = f"compatibilização {anotacao.disciplina}" if anotacao.disciplina else "anotações internas"
-        self.statusBar().showMessage(f"Anotação «{anotacao.titulo}» criada em {area}", 5000)
+        aviso = f"Anotação «{anotacao.titulo}» criada em {area}"
+        if anotacao.disciplina and self.caminho_projeto:     # o relatório ao lado do projeto se refaz sozinho
+            try:
+                self.relatorio_compatibilizacao(edificio, self.caminho_relatorio_compatibilizacao(edificio),
+                                                abrir=False)
+                aviso += "; relatório de compatibilização atualizado"
+            except OSError as erro:
+                aviso += f"; relatório não atualizado ({erro})"
+        self.statusBar().showMessage(aviso, 6000)
+
+    def caminho_relatorio_compatibilizacao(self, edificio):
+        from pathlib import Path
+        base = Path(self.caminho_projeto) if self.caminho_projeto else self.pasta_capturas() / "projeto"
+        nome = "".join(c if c.isalnum() or c in "-_" else "-" for c in edificio.nome).strip("-") or "edificio"
+        return base.with_name(f"{base.stem}-{nome}-compatibilizacao.pdf")
+
+    def relatorio_compatibilizacao(self, edificio=None, caminho=None, abrir: bool = True):
+        """Relatório de compatibilização do edifício em PDF (G.11): todas as anotações das disciplinas, com as
+        capturas; sem caminho, grava ao lado do projeto. Devolve o caminho, ou None sem edifício."""
+        import os
+
+        from estructo.desenho.relatorio_compatibilizacao import gerar_pdf
+        edificio = edificio or (self._edificio_selecionado() if self.projeto else None)
+        if edificio is None:
+            self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
+            return None
+        caminho = caminho or self.caminho_relatorio_compatibilizacao(edificio)
+        caminho.parent.mkdir(parents=True, exist_ok=True)
+        pasta = os.path.dirname(self.caminho_projeto) if self.caminho_projeto else None
+        n = gerar_pdf(self.projeto, edificio, caminho, pasta_base=pasta)
+        if abrir:
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(caminho)))
+            self.statusBar().showMessage(f"Relatório de compatibilização com {n} anotação(ões): {caminho}", 6000)
+        return caminho
 
     def _sincronizar_selecao_3d(self, itens) -> None:
         ids = {d[-1] for d in (i.data() for i in itens)
@@ -4445,6 +4480,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("ver.area_maxima", self.area_maxima)
         r.definir_acao("documentacao.anotacoes", self.editar_anotacoes)              # D.2O.1
         r.definir_acao("bim.compatibilizacao", lambda: self.editar_anotacoes(compatibilizacao=True))
+        r.definir_acao("bim.relatorio_compatibilizacao", self.relatorio_compatibilizacao)
         r.definir_acao("documentacao.criar_folha", self.criar_folha)                 # D.2O.2
         r.definir_acao("documentacao.lista_emissao", self.editar_lista_emissao)
         r.definir_acao("documentacao.memorial", self.abrir_memorial)

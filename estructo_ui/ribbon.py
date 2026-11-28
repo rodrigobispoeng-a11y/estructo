@@ -569,7 +569,12 @@ ETAPAS: tuple[Etapa, ...] = (
                                                                   "compatibilizacao",
                                                                   palavras=("EST × HID", "EST × ARQ", "interferências")),
                                                                _g("bim.bcf", "BCF", "bcf",
-                                                                  palavras=("conflitos", "coordenação")))),)),
+                                                                  palavras=("conflitos", "coordenação")),
+                                                               # 27/11/2026: capturas e anotações entram sozinhas
+                                                               _g("bim.relatorio_compatibilizacao",
+                                                                  "Relatório de compatibilização", "relatorio_compat",
+                                                                  palavras=("PDF", "capturas", "marcações",
+                                                                            "disciplinas")))),)),
         AbaRibbon("TQS", (GrupoRibbon("TQS", (_g("bim.importar_tqs", "Importar do TQS", "importar_tqs",
                                               palavras=("G04T", "baseline")),
                                            # T.5N2c (24/11/2026): armadura do TQS × armação calculada pelo Estructo

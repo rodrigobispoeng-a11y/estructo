@@ -1185,6 +1185,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         # vistas salvas (28/11/2026): as do edifício aparecem no painel «Vistas»; salvar, renomear e excluir gravam
         janela.definir_vistas_salvas(getattr(edificio, "vistas_salvas", []))
         janela.vistasSalvasAlteradas.connect(lambda lista, e=edificio: self.vistas_salvas_alteradas(e, lista))
+        # organizador (28/11/2026): os grupos do edifício, com cor e olho; criar, editar e excluir gravam
+        janela.definir_grupos_3d(getattr(edificio, "grupos_3d", []))
+        janela.gruposAlterados.connect(lambda lista, e=edificio: self.grupos_3d_alterados(e, lista))
         self.janelas_3d.append(janela)
         janela.show()
         return janela
@@ -1429,6 +1432,17 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo_ui.janelas.anotacoes import SubstituirVistasSalvas
         if vistas != edificio.vistas_salvas:
             self._configurar(SubstituirVistasSalvas(self.projeto, edificio, vistas))
+
+    def grupos_3d_alterados(self, edificio, grupos) -> None:
+        """Os grupos do organizador mudados na vista 3D entram no projeto (com desfazer)."""
+        from estructo_ui.janelas.anotacoes import SubstituirGrupos3D
+        if grupos != edificio.grupos_3d:
+            self._configurar(SubstituirGrupos3D(self.projeto, edificio, grupos, self._grupos_nas_vistas))
+
+    def _grupos_nas_vistas(self, edificio) -> None:
+        for janela in self.janelas_3d:
+            if shiboken6.isValid(janela) and janela.edificio is edificio and janela.grupos_3d != edificio.grupos_3d:
+                janela.definir_grupos_3d(edificio.grupos_3d)
 
     def abrir_3d_compatibilizacao(self, edificio=None):
         """Vista 3D da estrutura com os IFC das disciplinas e o painel «Modelos» aberto, para carregar outros."""

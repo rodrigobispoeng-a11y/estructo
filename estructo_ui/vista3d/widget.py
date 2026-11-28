@@ -122,6 +122,7 @@ class Vista3D(QWidget):
     pedirEstilos = Signal(object)            # I.6d: abrir Estilos de visualização para esta vista (VIS-07)
     selecaoMudou = Signal(object)            # G.2: seleção mostrada nesta vista (frozenset de IDs) mudou
     visibilidadeMudou = Signal()             # G.2: ocultar, isolar, mostrar tudo, cor ou transparência mudou
+    modeloRecarregado = Signal()             # organizador (28/11/2026): os grupos por regra se refazem
     # barra flutuante (pedido de 10/11/2026 04h54): comandos de edição do modelo pedidos à janela pelo ID do ribbon
     comandoModelo = Signal(str)
     escolha_por_peca = True                  # 28/11/2026: o clique escolhe a ocorrência (peça), como no Trimble
@@ -1153,7 +1154,7 @@ class Vista3D(QWidget):
         cena.transparentes = frozenset(e["transparentes"])
         cena.opacidades = {k: float(v) for k, v in e["opacidades"].items()}
         cena.cores = {k: tuple(float(c) for c in v) for k, v in e["cores"].items()}
-        cena.renderer.definir_cores(dict(cena.cores))
+        cena.renderer.definir_cores(cena.cores_efetivas())
         cena._avisar_visibilidade()
         # corte: tudo desligado e o guardado ligado sem disparar os botões (que criariam um corte padrão)
         self._tirar_manipulador()
@@ -1865,6 +1866,7 @@ class Vista3D(QWidget):
             self.medicoes, self._pontos_medicao = [], []
             self._desenhar_medicoes()
         self._refazer_contorno_plano()
+        self.modeloRecarregado.emit()
         self.desenhar()
 
     def aplicar(self, diferenca) -> set[str]:
@@ -1872,6 +1874,8 @@ class Vista3D(QWidget):
         if self.cena.edificio is None or (diferenca.edificio_id and diferenca.edificio_id != self.cena.edificio.id):
             return set()
         afetados = self.cena.aplicar(diferenca)
+        if afetados:
+            self.modeloRecarregado.emit()
         self.desenhar()
         return afetados
 

@@ -44,6 +44,7 @@ def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
     copia.pilares = []                 # o template guarda a configuração, não os elementos (D.2K)
     copia.anotacoes, copia.folhas = [], []   # nem as pendências e folhas da obra (D.2O)
     copia.modelos_ifc, copia.vistas_salvas = [], []   # nem os IFC e as vistas salvas da obra (27–28/11/2026)
+    copia.grupos_3d = []               # nem os grupos do organizador (citam pavimentos e elementos da obra)
     copia.eixos = []                   # nem os eixos de locação (J.3i)
     copia.vento.v0, copia.vento.origem_v0 = 0.0, ""   # V0 é do local da obra; S1, S2 e S3 seguem (D.2Q)
     copia.empuxo = Empuxo()            # P.6c7: o solo é do local da obra, como o V0: o template volta ao padrão
@@ -98,6 +99,7 @@ def ler(caminho: str | os.PathLike) -> TemplateEdificio:
     bruto.pop("folhas", None)
     bruto.pop("modelos_ifc", None)     # nem os IFC das disciplinas (27/11/2026)
     bruto.pop("vistas_salvas", None)   # nem as vistas salvas do 3D (28/11/2026)
+    bruto.pop("grupos_3d", None)       # nem os grupos do organizador
     bruto.pop("eixos", None)            # nem os eixos de locação (J.3i)
     bruto["vento"] = _construir(Vento, bruto.get("vento", {}), "vento")   # D.2Q
     bruto["empuxo"] = _construir(Empuxo, bruto.get("empuxo", {}), "empuxo")   # P.6c7

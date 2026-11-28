@@ -261,6 +261,9 @@ class Cena3D:
         self.opacidade_solido = OPACIDADE_TRANSPARENTE
         self.fantasma = False                               # ocultos quase invisíveis em vez de sumir
         self.opacidade_modelos = 1.0                        # fator de opacidade de todos os modelos (1 = opacos)
+        # organizador (28/11/2026): cor e olho dos grupos, à parte do ocultar e da cor da seleção
+        self.cores_grupos: dict[str, Cor] = {}
+        self.ocultos_grupos: frozenset[str] = frozenset()
 
     # --- conteúdo ------------------------------------------------------------------------
     def carregar(self, edificio) -> None:
@@ -271,9 +274,10 @@ class Cena3D:
         if edificio is not self.edificio:          # outro edifício: ocultar, isolar, transparência e cor não passam
             self.ocultos, self.isolados, self.transparentes = frozenset(), None, frozenset()
             self.opacidades = {}
-            if self.cores:
-                self.cores = {}
+            if self.cores or self.cores_grupos:
+                self.cores, self.cores_grupos = {}, {}
                 self.renderer.definir_cores({})
+            self.ocultos_grupos = frozenset()
         self.edificio = edificio
         self.por_elemento = solidos_do_edificio(edificio) | solidos_volumetria_do_edificio(edificio)   # N.2
         self._atualizar_exibidos()
@@ -429,7 +433,7 @@ class Cena3D:
     # --- ocultar, isolar, transparência (I.4) --------------------------------------------------
     def escondidos(self) -> frozenset[str]:
         """Elementos fora do desenho: os ocultos e, com isolamento, todos os que não estão isolados."""
-        fora = set(self.ocultos)
+        fora = set(self.ocultos) | set(self.ocultos_grupos)
         if self.isolados is not None:
             pecas_isoladas: dict[str, set[str]] = {}
             for i in self.isolados:
@@ -502,8 +506,25 @@ class Cena3D:
                 novas[i] = tuple(float(c) for c in cor)
         self.cores = novas
         # todas as cores vão ao renderer, inclusive de elemento apagado: se ele voltar pelo desfazer, volta pintado
-        self.renderer.definir_cores(dict(novas))
+        self.renderer.definir_cores(self.cores_efetivas())
         return self.cores
+
+    def cores_efetivas(self) -> dict[str, Cor]:
+        """As cores dos grupos do organizador com as cores próprias por cima: a cor dada a um elemento vence a do grupo
+        das peças dele (a peça vence o elemento na busca, por isso as peças do grupo pintadas pelo usuário saem)."""
+        grupos = {c: v for c, v in self.cores_grupos.items()
+                  if c not in self.cores and elemento_da_chave(c) not in self.cores}
+        return grupos | dict(self.cores)
+
+    def definir_grupos(self, cores: dict[str, Cor], ocultos: Iterable[str]) -> None:
+        """Organizador: cor das chaves dos grupos visíveis com cor e as chaves dos grupos com o olho fechado."""
+        cores, ocultos = dict(cores), frozenset(ocultos)
+        if cores != self.cores_grupos:
+            self.cores_grupos = cores
+            self.renderer.definir_cores(self.cores_efetivas())
+        if ocultos != self.ocultos_grupos:
+            self.ocultos_grupos = ocultos
+            self._avisar_visibilidade()
 
     def definir_solido(self, modo: str, opacidade: float | None = None) -> None:
         """K.5: sólido físico sob a vista analítica: normal, transparente (com a opacidade) ou desligado. Não mexe no

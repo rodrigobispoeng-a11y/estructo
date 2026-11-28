@@ -90,6 +90,27 @@ class SubstituirVistasSalvas(QUndoCommand):
         self._aplicar(self.antes)
 
 
+class SubstituirGrupos3D(QUndoCommand):
+    """Grupos do organizador da vista 3D (28/11/2026): criar, cor, olho, editar e excluir, com desfazer."""
+
+    def __init__(self, projeto: Projeto, edificio: Edificio, grupos: list, ao_aplicar=None) -> None:
+        super().__init__(f"Alterar grupos do organizador de {edificio.nome}")
+        self.projeto, self.edificio, self.ao_aplicar = projeto, edificio, ao_aplicar
+        self.antes, self.depois = copy.deepcopy(edificio.grupos_3d), copy.deepcopy(grupos)
+
+    def _aplicar(self, grupos) -> None:
+        self.edificio.grupos_3d = copy.deepcopy(grupos)
+        self.projeto.registrar_alteracao()
+        if self.ao_aplicar is not None:        # o desfazer volta as cores e o olho nas vistas 3D abertas
+            self.ao_aplicar(self.edificio)
+
+    def redo(self) -> None:
+        self._aplicar(self.depois)
+
+    def undo(self) -> None:
+        self._aplicar(self.antes)
+
+
 class JanelaAnotacoes(QDialog):
     def __init__(self, projeto: Projeto, edificio: Edificio, disciplina: str = "",
                  pai: QWidget | None = None) -> None:

@@ -866,6 +866,7 @@ class JanelaVista3D(QWidget):
     anotacaoCriada = Signal(object, object)
     # IFC das disciplinas (27/11/2026): a lista nova de ModeloIFC; quem abriu a janela grava no projeto
     modelosIfcAlterados = Signal(object)
+    gruposAlterados = Signal(object)            # organizador (28/11/2026): lista de GrupoOrganizador (cópia)
     vistasSalvasAlteradas = Signal(object)      # lista de VistaSalva (cópia; o projeto aplica com desfazer)
 
     def __init__(self, edificio, pavimento_id: str | None = None, fundo_escuro: bool = False,
@@ -915,6 +916,7 @@ class JanelaVista3D(QWidget):
         self.camada_ifc = None
         self.selecao_ifc = None                 # (id do modelo, índice da malha, ponto) do elemento de IFC escolhido
         self.vistas_salvas: list = []           # VistaSalva do edifício (cópias; o projeto recebe pelo sinal)
+        self.grupos_3d: list = []               # GrupoOrganizador do edifício (cópias; o projeto recebe pelo sinal)
 
         corpo = QHBoxLayout()
         corpo.setContentsMargins(0, 0, 0, 0)
@@ -939,8 +941,9 @@ class JanelaVista3D(QWidget):
         from estructo_ui.vista3d.painel_vistas import PainelVistas
         self.vistas = PainelVistas(self)
         self.paineis.addWidget(self.vistas)
-        self.paineis.addWidget(PainelEmConstrucao("Organizador", "Grupos de objetos, manuais ou por regra, com cor "
-                                                  f"própria ({EM_CONSTRUCAO})."))
+        from estructo_ui.vista3d.painel_organizador import PainelOrganizador
+        self.organizador = PainelOrganizador(self)
+        self.paineis.addWidget(self.organizador)
         self.divisor.addWidget(self.paineis)
         self.divisor.addWidget(v)
         self.propriedades = PainelPropriedades(self)
@@ -960,7 +963,8 @@ class JanelaVista3D(QWidget):
                 ("camadas", "camadas", "Camadas: mostrar ou ocultar cada tipo de elemento"),
                 ("vistas", "vistas_salvas", "Vistas salvas: câmera, corte, visibilidade, IFC e marcações, para voltar "
                  "com um clique"),
-                ("organizador", "filtro", "Organizador: grupos de objetos"))):
+                ("organizador", "organizador", "Organizador: grupos de objetos, manuais ou por regra, com cor e olho "
+                 "próprios"))):
             acao = self.trilho.addAction(icone(nome_icone), dica)
             acao.setObjectName(f"tc_trilho_{chave}")
             acao.setCheckable(True)
@@ -972,6 +976,7 @@ class JanelaVista3D(QWidget):
         self.barra_selecao = BarraSelecao(self)
         v.selecaoMudou.connect(self._selecao_mudou)
         v.visibilidadeMudou.connect(self._visibilidade_mudou)
+        v.modeloRecarregado.connect(self.aplicar_grupos)
         if selecao_propria:
             v.elementoClicado.connect(self._clique_proprio)
             v.areaEscolhida.connect(self._area_propria)
@@ -1334,6 +1339,162 @@ class JanelaVista3D(QWidget):
         v = self._vista(vista_id)
         if v is not None and self.confirmar_ifc(f"Excluir a vista salva «{v.nome}»?"):
             self.excluir_vista(vista_id)
+
+    # --- organizador (28/11/2026) ---------------------------------------------------------------------------------
+    def definir_grupos_3d(self, grupos) -> None:
+        import copy
+        self.grupos_3d = copy.deepcopy(list(grupos))
+        self.aplicar_grupos()
+
+    def _grupo(self, grupo_id: str):
+        return next((g for g in self.grupos_3d if g.id == grupo_id), None)
+
+    def _nomes_elementos(self) -> dict[str, str]:
+        from estructo.bim.dxf_3d import nomes_dos_elementos
+        return nomes_dos_elementos(self.edificio)
+
+    def membros_grupo(self, grupo_id: str) -> frozenset[str]:
+        from estructo.modelo.organizador import membros
+        g = self._grupo(grupo_id)
+        return membros(g, self.vista.cena.prismas(), self._nomes_elementos()) if g else frozenset()
+
+    def aplicar_grupos(self) -> None:
+        """Cor e olho dos grupos na cena (também quando o modelo muda: os grupos por regra acompanham)."""
+        from estructo.modelo.organizador import cores_dos_grupos, escondidos_dos_grupos
+        prismas, nomes = self.vista.cena.prismas(), self._nomes_elementos()
+        self.vista.cena.definir_grupos(cores_dos_grupos(self.grupos_3d, prismas, nomes),
+                                       escondidos_dos_grupos(self.grupos_3d, prismas, nomes))
+        self.organizador.montar()
+        self.vista.desenhar()
+
+    def _mudou_grupos(self, escolher: str | None = None) -> None:
+        import copy
+        self.aplicar_grupos()
+        self.organizador.montar(escolher)
+        self.gruposAlterados.emit(copy.deepcopy(self.grupos_3d))
+
+    def _nome_grupo(self, nome: str | None, base: str = "Grupo") -> str:
+        from estructo.modelo.organizador import nome_livre
+        nome = (nome or "").strip()
+        usados = {g.nome.strip().casefold() for g in self.grupos_3d}
+        return nome if nome and nome.casefold() not in usados else nome_livre(self.grupos_3d, nome or base)
+
+    def novo_grupo_da_selecao(self, nome: str | None = None, cor=None):
+        """Grupo manual com a seleção da vista. Sem seleção, nada (devolve None)."""
+        from estructo.modelo.organizador import GrupoOrganizador
+        chaves = sorted(self.vista.cena.selecao)
+        if not chaves:
+            return None
+        g = GrupoOrganizador(self._nome_grupo(nome), chaves=chaves, cor=cor)
+        self.grupos_3d.append(g)
+        self._mudou_grupos(g.id)
+        return g
+
+    def novo_grupo_por_regra(self, nome: str | None = None, tipos=(), pavimentos=(), texto: str = "", cor=None):
+        from estructo.modelo.organizador import GrupoOrganizador
+        g = GrupoOrganizador(self._nome_grupo(nome), tipos=list(tipos), pavimentos=list(pavimentos), texto=texto,
+                             cor=cor)
+        if not g.por_regra:
+            return None
+        self.grupos_3d.append(g)
+        self._mudou_grupos(g.id)
+        return g
+
+    def grupos_por_tipo(self) -> list:
+        """Um grupo por tipo de elemento presente no edifício, com a cor do tipo; o tipo que já tem grupo de regra só
+        com ele fica como está."""
+        from estructo.modelo.organizador import GrupoOrganizador
+        from estructo_ui.vista3d.painel_organizador import CORES_POR_TIPO, ROTULO_TIPO, TIPOS_ORGANIZADOR
+        presentes = {p.tipo for p in self.vista.cena.prismas()}
+        ja = {tuple(g.tipos) for g in self.grupos_3d if g.por_regra and not g.pavimentos and not g.texto.strip()}
+        novos = []
+        for t in TIPOS_ORGANIZADOR:
+            if t in presentes and (t,) not in ja:
+                g = GrupoOrganizador(self._nome_grupo(ROTULO_TIPO[t]), tipos=[t], cor=CORES_POR_TIPO[t])
+                self.grupos_3d.append(g)
+                novos.append(g)
+        if novos:
+            self._mudou_grupos(novos[0].id)
+        return novos
+
+    def editar_grupo(self, grupo_id: str, nome: str | None = None, **regra) -> bool:
+        """Nome e, no grupo por regra, tipos, pavimentos e texto. Falso com nome já usado por outro grupo."""
+        g = self._grupo(grupo_id)
+        if g is None:
+            return False
+        if nome is not None:
+            nome = nome.strip()
+            if not nome or any(o is not g and o.nome.strip().casefold() == nome.casefold() for o in self.grupos_3d):
+                return False
+            g.nome = nome
+        if not g.chaves:
+            for campo in ("tipos", "pavimentos"):
+                if campo in regra:
+                    setattr(g, campo, list(regra[campo]))
+            if "texto" in regra:
+                g.texto = regra["texto"]
+        self._mudou_grupos(grupo_id)
+        return True
+
+    def definir_cor_grupo(self, grupo_id: str, cor) -> None:
+        g = self._grupo(grupo_id)
+        if g is not None:
+            g.cor = None if cor is None else tuple(float(c) for c in cor)
+            self._mudou_grupos(grupo_id)
+
+    def mostrar_grupo(self, grupo_id: str, visivel: bool) -> None:
+        g = self._grupo(grupo_id)
+        if g is not None and g.visivel != visivel:
+            g.visivel = visivel
+            self._mudou_grupos(grupo_id)
+
+    def excluir_grupo(self, grupo_id: str) -> bool:
+        g = self._grupo(grupo_id)
+        if g is None:
+            return False
+        self.grupos_3d.remove(g)
+        self._mudou_grupos()
+        return True
+
+    def selecionar_grupo(self, grupo_id: str) -> frozenset[str]:
+        """As peças do grupo viram a seleção (pela mesma via da seleção por área)."""
+        chaves = self.membros_grupo(grupo_id)
+        if chaves:
+            self.vista.areaEscolhida.emit(frozenset(chaves), False)
+        return chaves
+
+    def pedir_grupo_por_regra(self):
+        from estructo_ui.vista3d.painel_organizador import DialogoRegraGrupo
+        d = DialogoRegraGrupo([(p.id, p.nome) for p in self.edificio.pavimentos], None, self)
+        if not d.exec():
+            return None
+        r = d.regra()
+        return self.novo_grupo_por_regra(r["nome"], r["tipos"], r["pavimentos"], r["texto"])
+
+    def pedir_editar_grupo(self, grupo_id: str) -> None:
+        g = self._grupo(grupo_id)
+        if g is None:
+            return
+        if g.chaves:
+            nome = self.pedir_texto_ifc("Renomear grupo", "Nome", g.nome)
+            if nome is not None:
+                self.editar_grupo(grupo_id, nome)
+            return
+        from estructo_ui.vista3d.painel_organizador import DialogoRegraGrupo
+        d = DialogoRegraGrupo([(p.id, p.nome) for p in self.edificio.pavimentos], g, self)
+        if d.exec():
+            r = d.regra()
+            self.editar_grupo(grupo_id, r.pop("nome") or g.nome, **r)
+
+    def pedir_cor_grupo(self, grupo_id: str) -> None:
+        from PySide6.QtGui import QColor
+        from PySide6.QtWidgets import QColorDialog
+        g = self._grupo(grupo_id)
+        if g is None:
+            return
+        cor = QColorDialog.getColor(QColor.fromRgbF(*(g.cor or (0.75, 0.75, 0.73))), self, f"Cor de {g.nome}")
+        if cor.isValid():
+            self.definir_cor_grupo(grupo_id, (cor.redF(), cor.greenF(), cor.blueF()))
 
     # --- IFC das disciplinas (compatibilização, 27/11/2026) -----------------------------------------------------
     def _caminho_ifc(self, m) -> str:

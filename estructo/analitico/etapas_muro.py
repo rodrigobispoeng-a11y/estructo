@@ -84,7 +84,7 @@ def _so_o_muro(edificio, muro_id: str):
                     setattr(p, f.name, achado)
                 else:
                     setattr(p, f.name, [])
-    for nome in ("pilares", "juntas", "anotacoes", "modelos_ifc", "vistas_salvas", "folhas", "documentos", "vistas_folha"):
+    for nome in ("pilares", "juntas", "anotacoes", "modelos_ifc", "vistas_salvas", "grupos_3d", "folhas", "documentos", "vistas_folha"):
         if isinstance(getattr(ed, nome, None), list):
             setattr(ed, nome, [])
     if alvo is None:

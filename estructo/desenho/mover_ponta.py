@@ -119,14 +119,42 @@ def mover_ponta_por(doc, ident: str, ponto_da_ponta, delta_m: float) -> cd.Difer
     return cd.mover_vertice(doc, ident, k, alvo, alinhado=True, cobrimento=False)
 
 
+def _para_fora(ferro, k: int) -> tuple[float, float]:
+    """Direção unitária do alinhamento do corpo, da barra para fora pela ponta `k`."""
+    _a, _b, u = cd._corpo(ferro)
+    i = cd._trecho_mais_longo([tuple(map(float, q)) for q in ferro.pontos])
+    return u if k == i + 1 else (-u[0], -u[1])
+
+
 def ponta_com_traspasse(ferro, k: int, destino, traspasse_m: float) -> tuple[float, float]:
     """O ponto da ponta `k`: `destino` projetado no alinhamento do corpo mais `traspasse_m` para fora da barra."""
-    a, b, u = cd._corpo(ferro)
     pts = [tuple(map(float, q)) for q in ferro.pontos]
-    i = cd._trecho_mais_longo(pts)
-    fora = u if k == i + 1 else (-u[0], -u[1])
+    fora = _para_fora(ferro, k)
     t = (destino[0] - pts[k][0]) * fora[0] + (destino[1] - pts[k][1]) * fora[1] + traspasse_m
     return (pts[k][0] + fora[0] * t, pts[k][1] + fora[1] * t)
+
+
+def mover_ferro_por(doc, ident: str, ponto_da_ponta, delta_m: float) -> cd.DiferencaDocumento:
+    """«Mover» ferro do TQS V26 (VIFM, «Selec. o ferro (extrem.)» e «Valor a mover (cm) ou ponto», 28/11/2026): o
+    ferro inteiro anda `delta_m` no alinhamento do corpo, no sentido da extremidade escolhida (positivo para fora dela,
+    negativo para dentro); a forma e o comprimento não mudam."""
+    o = _ferro(doc, ident)
+    if cd._corpo(o.ferro) is None:
+        raise cd.ComandoRecusado("o ferro não tem trecho reto para dar a direção")
+    fx, fy = _para_fora(o.ferro, ponta_do_corpo(o.ferro, ponto_da_ponta))
+    return cd.mover(doc, [ident], fx * float(delta_m), fy * float(delta_m))
+
+
+def mover_ferro_ate(doc, ident: str, ponto_da_ponta, destino) -> cd.DiferencaDocumento:
+    """O mesmo «Mover» com o ponto: a extremidade escolhida vai à projeção de `destino` no alinhamento do corpo."""
+    o = _ferro(doc, ident)
+    if cd._corpo(o.ferro) is None:
+        raise cd.ComandoRecusado("o ferro não tem trecho reto para dar a direção")
+    k = ponta_do_corpo(o.ferro, ponto_da_ponta)
+    p = tuple(map(float, o.ferro.pontos[k]))
+    fx, fy = _para_fora(o.ferro, k)
+    t = (destino[0] - p[0]) * fx + (destino[1] - p[1]) * fy
+    return cd.mover(doc, [ident], fx * t, fy * t)
 
 
 def mover_ponta_com_traspasse(doc, ident: str, ponto_da_ponta, destino, fck=None):

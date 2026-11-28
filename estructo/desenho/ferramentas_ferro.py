@@ -445,6 +445,26 @@ class _MoverPonta(_Edicao):
         return mp.mover_ponta(doc, self._um_ferro(doc, ids), ponta, destino)
 
 
+class _MoverFerro(_MoverPonta):
+    """«Mover» ferro no ritual do TQS V26 (VIFM, levantamento de 28/11/2026): «Selec. o ferro (extrem.)», depois o
+    valor a mover (cm) ou o ponto. O ferro inteiro anda no alinhamento dele, no sentido da extremidade clicada; com o
+    ponto, a extremidade vai à projeção dele no alinhamento (`mover_ponta.mover_ferro_por` e `mover_ferro_ate`)."""
+    nome = "Mover ferro"
+    pedidos = ("Selecione o ferro (extremidade)", "Valor a mover (cm) ou ponto")
+
+    def valor(self, doc, selecionados, numero: float):
+        if len(self.pontos) != 1:
+            raise cd.ComandoRecusado("clique primeiro perto da extremidade do ferro")
+        from estructo.desenho import mover_ponta as mp
+        dif = mp.mover_ferro_por(doc, self._um_ferro(doc, selecionados), self.pontos[0], float(numero) / 100.0)
+        self.terminou = True
+        return dif
+
+    def _planejar(self, doc, ids, ponta, destino):
+        from estructo.desenho import mover_ponta as mp
+        return mp.mover_ferro_ate(doc, self._um_ferro(doc, ids), ponta, destino)
+
+
 class _AlterarDobra(Ferramenta):
     """«Altera dobra» no ritual do TQS V26 (VIFAD, levantamento de 28/11/2026): «Selecione a extremidade do ferro», o
     pedido «Dobra ? [atual]» (número em cm ou Enter mantém) e «Dobra dupla ? [0]»; o último Enter aplica."""
@@ -1572,7 +1592,7 @@ class _EstriboCircular(_FerroBase):
         return dif
 
 
-FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _EstriboCircular, _GrampoManual, _EstriboPelasBarras, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _AdicionarAFaixa, _DuplicarFerro, _MoverPonta, _MoverPontaComTraspasse, _TabelaFerros,
+FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _EstriboCircular, _GrampoManual, _EstriboPelasBarras, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _AdicionarAFaixa, _DuplicarFerro, _MoverPonta, _MoverPontaComTraspasse, _MoverFerro, _TabelaFerros,
                                          _ResumoAco, _JuntarFerros, _AgruparFerros, _DividirFerro, _QuebrarFerro, _AlterarDobra, _UnirFerros,
                                          _TagFerro)}
 FERRAMENTAS.update(FERRAMENTAS_FERRO)

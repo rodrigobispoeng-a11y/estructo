@@ -33,7 +33,7 @@ BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
 TRAVADOS_TQS = frozenset({"ferro_reto", "ferro_generico", "linha_em_ferro", "estribo", "grampo", "faixa", "editar_ferro",
                           "renumerar", "juntar_ferros", "agrupar_ferros", "duplicar_ferro", "furo_viga", "editar_furo",
                           "faixa_estribos", "editar_faixa_estribos", "mover_fronteira", "armadura_lateral", "grampo_manual",
-                          "dividir_ferro", "quebrar_ferro", "alterar_dobra", "mover_ponta", "mover_ponta_traspasse", "unir_ferros", "escolher_alojamento", "adicionar_grampo", "estribo_pelas_barras",
+                          "dividir_ferro", "quebrar_ferro", "alterar_dobra", "mover_ponta", "mover_ponta_traspasse", "mover_ferro", "unir_ferros", "escolher_alojamento", "adicionar_grampo", "estribo_pelas_barras",
                           "ferro_em_corte", "barras_em_circulo", "estribo_circular"})
 BOTOES_FERRO = ("Ferro reto", "Estribo", "Estribo circular", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
                 "Tabela de ferros", "Resumo de aço")                                # P.3g2
@@ -43,7 +43,7 @@ PROTENSAO_DO_ID = {"prot_eixo": "Eixo", "prot_secao": "Seção", "prot_cota": "C
                    "prot_encontro": "Encontro", "prot_mover_eixo": "Mover eixo", "prot_mover_secao": "Mover seção",
                    "prot_camada": "Mover camada", "prot_curva": "Curva", "prot_apagar": "Apagar",
                    "prot_elevacao": "Elevação do cabo", "prot_trecho": "Trecho reto do cabo"}
-FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()},"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "tag_ferro": "Tag do ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "mover_fronteira": "Mover fronteira", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "dividir_ferro": "Dividir ferro", "quebrar_ferro": "Quebrar ferro", "alterar_dobra": "Alterar dobra", "estribo_pelas_barras": "Estribo pelas barras", "mover_ponta": "Mover ponta", "mover_ponta_traspasse": "Mover ponta com traspasse", "unir_ferros": "Unir ferros", "circulo": "Círculo",
+FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()},"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "tag_ferro": "Tag do ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "mover_fronteira": "Mover fronteira", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "dividir_ferro": "Dividir ferro", "quebrar_ferro": "Quebrar ferro", "alterar_dobra": "Alterar dobra", "estribo_pelas_barras": "Estribo pelas barras", "mover_ponta": "Mover ponta", "mover_ponta_traspasse": "Mover ponta com traspasse", "mover_ferro": "Mover ferro", "unir_ferros": "Unir ferros", "circulo": "Círculo",
                     "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
                     "espelhar": "Espelhar", "escalar": "Escalar", "estender": "Estender", "cotar_ponta": "Cotar ponta do ferro",
                     "ferro_reto": "Ferro reto", "estribo": "Estribo",
@@ -100,6 +100,8 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                                  # como o grip (com o cobrimento) e até o ponto mais o traspasse (24/11/2026 22h50)
                                  g("mover_ponta", "Mover ponta", "estender"),
                                  g("mover_ponta_traspasse", "Ponta com traspasse", "estender"),
+                                 # «Mover» do TQS V26 (VIFM): o ferro inteiro no alinhamento, valor ou ponto (28/11)
+                                 g("mover_ferro", "Mover ferro", "mover_ferro"),
                                  # «Altera dobra» do TQS V26: extremidade, «Dobra ? [atual]», «Dobra dupla ? [0]»
                                  g("alterar_dobra", "Alterar dobra", "alterar_dobra"),
                                  # a descrição do ferro com linha de chamada nascendo nele (23/11/2026 19h47)

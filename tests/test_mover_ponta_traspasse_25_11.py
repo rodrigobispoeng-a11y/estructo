@@ -97,3 +97,44 @@ def test_botoes_no_editor_e_ordem_livre(qtbot):
     j.vista.clicar_ponto((3.0, 1.0))
     # sem edifício: o menor fck (20 MPa) e má aderência → ℓ0t maior que os 110 cm de fck 25
     assert _f(j.vista.doc, "NEG").pontos[1][0] > 4.10 and "traspasse" in j.mensagem.text()
+
+
+# «Mover» ferro do TQS V26 (VIFM, 28/11/2026): «Selec. o ferro (extrem.)», «Valor a mover (cm) ou ponto». À mão: o NEG
+# (0; 1,0)-(2; 1,0) clicado na ponta da direita e 30 cm → (0,3; 1,0)-(2,3; 1,0); −50 pela ponta da esquerda (para
+# dentro dela, a barra vai para a direita) → (0,5; 1,0)-(2,5; 1,0); pelo ponto (3,0; 1,4) com a ponta da direita: a
+# projeção no alinhamento é x = 3,0 e o ferro anda 1,0 → (1,0; 1,0)-(3,0; 1,0). O comprimento não muda (2,0 m), e a
+# borda em x = 3,0 não encaixa nada (o ferro inteiro anda, sem cobrimento).
+
+def _pontos(dif):
+    return [tuple(p) for p in dif.alterados[0].depois.ferro.pontos]
+
+
+def test_mover_ferro_por_valor_e_por_ponto():
+    doc = _doc(elevacao_topo=0.50)
+    t = fd.nova("Mover ferro")
+    assert t.clicar(doc, ["NEG"], (1.95, 1.0)) is None and t.pedido == "Valor a mover (cm) ou ponto"
+    assert _pontos(t.valor(doc, ["NEG"], 30.0)) == [pytest.approx((0.3, 1.0)), pytest.approx((2.3, 1.0))]
+    assert t.terminou
+    t = fd.nova("Mover ferro")
+    t.clicar(doc, ["NEG"], (0.05, 1.0))
+    assert _pontos(t.valor(doc, ["NEG"], -50.0)) == [pytest.approx((0.5, 1.0)), pytest.approx((2.5, 1.0))]
+    t = fd.nova("Mover ferro")
+    t.clicar(doc, ["NEG"], (1.95, 1.0))
+    assert _pontos(t.clicar(doc, ["NEG"], (3.0, 1.4))) == [pytest.approx((1.0, 1.0)), pytest.approx((3.0, 1.0))]
+    # o vertical: o ponto de cima, +20 → sobe 20 cm
+    t = fd.nova("Mover ferro")
+    t.clicar(doc, ["VERT"], (5.0, 2.9))
+    assert _pontos(t.valor(doc, ["VERT"], 20.0)) == [pytest.approx((5.0, 0.2)), pytest.approx((5.0, 3.2))]
+
+
+def test_botao_mover_ferro_no_editor(qtbot):
+    from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+    j = JanelaDocumentoProjeto(_doc("armadura_viga", elevacao_topo=0.50), None)
+    qtbot.addWidget(j)
+    assert "editor.mover_ferro" in j.ribbon.botoes
+    j.vista.selecionar(["POS"])
+    assert j.usar("Mover ferro")
+    j.vista.clicar_ponto((1.9, -0.5))
+    j.vista._passo(lambda f: f.valor(j.vista.doc, j.vista.selecionados, 15.0))
+    assert [tuple(p) for p in _f(j.vista.doc, "POS").pontos] == [pytest.approx((0.15, -0.5)),
+                                                                 pytest.approx((2.15, -0.5))]

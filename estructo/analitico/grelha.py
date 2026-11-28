@@ -583,10 +583,16 @@ class _Gerador:
             ra = pt.ler(a, self.pav.id, self.k)
             if len(ra.contorno) >= 3:
                 aberturas[ra.laje_id].append([tuple(map(float, q)) for q in ra.contorno])
+        from estructo.piscinas.cargas_edificio import lajes_das_piscinas_elevadas
+        elevadas = lajes_das_piscinas_elevadas(self.pav)
         for laje in sorted(self.pav.lajes, key=lambda x: x.id):
             r = pt.ler(laje, self.pav.id, self.k)
             if getattr(r, "nivel_auxiliar", 0) != self.nivel:
                 continue                                  # K.9a2: cada nível auxiliar tem a sua grelha
+            if laje.id in elevadas:                       # D-834: o fundo da piscina elevada chega pelas reações
+                self.aviso("K3-PISCINA-ELEVADA", f"{laje.nome}: fundo de piscina elevada fora da grelha; entram as "
+                           "reações das cascas da piscina nas vigas e nos pilares (D-834)", laje.id)
+                continue
             if len(r.contorno) < 3:
                 self.aviso("K3-SEM-ORIGEM", f"{laje.nome}: laje sem contorno, fora da grelha", laje.id)
                 continue

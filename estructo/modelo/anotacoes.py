@@ -103,6 +103,17 @@ class Comentario:
 
 
 @dataclass
+class Anexo:
+    """Arquivo anexado ao item (28/11/2026, «Adicionar anexo» do Trimble Connect): uma cópia na pasta dos anexos ao
+    lado do projeto, para o projeto levar o arquivo junto. `caminho` absoluto ou relativo à pasta do projeto."""
+    nome: str = ""                 # nome original do arquivo (o que o usuário vê)
+    caminho: str = ""
+    autor: str = ""
+    data: str = ""                 # dd/mm/aaaa
+    id: str = field(default_factory=_novo_id)
+
+
+@dataclass
 class Anotacao:
     titulo: str = ""
     descricao: str = ""
@@ -122,6 +133,7 @@ class Anotacao:
     descricao_resolvida: bool = False          # a descrição, 1º comentário do relatório, marcada como resolvida
     # corte, visibilidade e IFC da vista 3D onde foi feita (28/11/2026, Vistas salvas; vazio: só a câmera)
     estado: dict = field(default_factory=dict)
+    anexos: list[Anexo] = field(default_factory=list)          # arquivos ligados ao item (28/11/2026)
 
     @property
     def aberta(self) -> bool:
@@ -155,6 +167,12 @@ def validar_anotacao(a: Anotacao) -> list[str]:
         erros.append(f"{a.titulo or 'Anotação'}: comentários inválidos.")
     elif any(not c.texto.strip() for c in a.comentarios):
         erros.append(f"{a.titulo or 'Anotação'}: comentário vazio.")
+    if not isinstance(a.anexos, list) or not all(
+            isinstance(x, Anexo) and all(isinstance(getattr(x, k), str) for k in ("nome", "caminho", "autor", "data"))
+            for x in a.anexos):
+        erros.append(f"{a.titulo or 'Anotação'}: anexos inválidos.")
+    elif any(not x.nome.strip() or not x.caminho.strip() for x in a.anexos):
+        erros.append(f"{a.titulo or 'Anotação'}: anexo sem nome ou sem arquivo.")
     return erros
 
 
@@ -173,9 +191,34 @@ def construir_anotacao(dados: dict, construir) -> Anotacao:
     if isinstance(camera, dict):
         camera = {c: tuple(v) if isinstance(v, list) else v for c, v in camera.items()}
     estado = dados.pop("estado", {}) or {}
+    anexos = [construir(Anexo, x, f"anexos[{k}]") for k, x in enumerate(dados.pop("anexos", []) or [])]
     a = construir(Anotacao, dados, "")
     a.marcacoes, a.camera, a.comentarios, a.estado = marcacoes, camera, comentarios, estado_do_arquivo(estado)
+    a.anexos = anexos
     return a
+
+
+def copiar_anexo(origem, pasta) -> str:
+    """Copia o arquivo para a pasta dos anexos sem sobrescrever (nome, nome-2, nome-3…). Devolve o caminho da cópia."""
+    import shutil
+    from pathlib import Path
+    origem, pasta = Path(origem), Path(pasta)
+    pasta.mkdir(parents=True, exist_ok=True)
+    destino, n = pasta / origem.name, 2
+    while destino.exists():
+        destino, n = pasta / f"{origem.stem}-{n}{origem.suffix}", n + 1
+    shutil.copy2(origem, destino)
+    return str(destino)
+
+
+def anexar(anotacao: Anotacao, origem, pasta, autor: str = "", data: str = "") -> Anexo:
+    """Copia o arquivo e acrescenta o anexo ao item. Arquivo que não existe: FileNotFoundError, nada muda."""
+    from pathlib import Path
+    if not Path(origem).is_file():
+        raise FileNotFoundError(str(origem))
+    x = Anexo(nome=Path(origem).name, caminho=copiar_anexo(origem, pasta), autor=autor, data=data)
+    anotacao.anexos.append(x)
+    return x
 
 
 DESCRICAO = "descricao"      # chave da descrição entre os comentários do item

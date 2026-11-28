@@ -587,8 +587,8 @@ class BarraSelecao(_DaJanela, QFrame):
 
         botao("propriedades", "sel_info", "Visualizar painel de propriedades", janela.alternar_propriedades,
               marcavel=True)
-        anexo = botao("anexo", "sel_anexo", "Adicionar anexo", None)
-        _em_construcao(anexo, "anexos da compatibilização")
+        botao("anexo", "sel_anexo", "Adicionar anexo: liga arquivos (PDF, imagem, DWG…) a um item da compatibilização "
+              "ou a um item novo feito com esta vista", lambda: janela.anexoPedido.emit())
         botao("enquadrar", "sel_enquadrar", "Zoom na seleção (Espaço)", lambda: vista.enquadrar(vista.cena.selecao))
         botao("caixa_corte", "sel_caixa_corte", "Caixa de corte em volta da seleção", self.caixa_na_selecao)
         cor = botao("cor", "sel_cor", "Configurações de cores e transparência", None)
@@ -876,6 +876,7 @@ class JanelaVista3D(QWidget):
     anotacaoCriada = Signal(object, object)
     # IFC das disciplinas (27/11/2026): a lista nova de ModeloIFC; quem abriu a janela grava no projeto
     modelosIfcAlterados = Signal(object)
+    anexoPedido = Signal()                      # anexos (28/11/2026): a janela principal escolhe arquivo e item
     gruposAlterados = Signal(object)            # organizador (28/11/2026): lista de GrupoOrganizador (cópia)
     vistasSalvasAlteradas = Signal(object)      # lista de VistaSalva (cópia; o projeto aplica com desfazer)
 

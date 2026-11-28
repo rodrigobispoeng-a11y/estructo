@@ -168,7 +168,7 @@ def test_barra_de_selecao_com_os_botoes_e_a_cor_do_trimble(janela):
     assert COR_BARRA_SELECAO.lower() == "#363545"
     assert list(barra.botoes) == ["propriedades", "anexo", "enquadrar", "caixa_corte", "cor", "ocultar",
                                   "ocultar_outros", "alterar_visibilidade"]
-    assert not barra.botoes["anexo"].isEnabled()          # anexos ficam para a compatibilização
+    assert barra.botoes["anexo"].isEnabled()              # 28/11/2026: anexos dos itens da compatibilização
     assert barra.botoes["cor"].iconSize().width() == 24
     textos = [a.text() for a in barra.menu_visibilidade.actions()]
     assert textos == ["Exibir todos os objetos ocultos", "", "Isolar camadas", "Desisolar todas as camadas"]

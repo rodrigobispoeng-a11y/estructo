@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import datetime
 import os
+from pathlib import Path
 
 from estructo.desenho import memorial_pdf as mp
 from estructo.modelo.anotacoes import (DESCRICAO_DISCIPLINA, DISCIPLINAS, STATUS_ANOTACAO, STATUS_ABERTOS,
@@ -213,5 +214,15 @@ def _historia(edificio, grupos, est, largura, obra, data, n, disciplinas, inclui
                 resumo_c = texto if len(texto) <= 60 else texto[:57] + "..."
                 historia += [_marcador(f"Comentário {c}: {resumo_c}", ancora, 2),
                              Paragraph(f"<b>{c}.</b> {mp._e(texto)}", est["corpo"])]
+            anexos = getattr(a, "anexos", [])
+            if anexos:                       # 28/11/2026: nome com link para a cópia ao lado do projeto
+                historia.append(Paragraph("Anexos", est["h2"]))
+            for x in anexos:
+                arquivo = x.caminho if os.path.isabs(x.caminho) or not pasta_base else os.path.join(pasta_base,
+                                                                                                    x.caminho)
+                quem = " · ".join(v for v in (x.autor, x.data) if v)
+                alvo = Path(arquivo).as_uri() if os.path.isabs(arquivo) else arquivo
+                historia.append(Paragraph(f'<a href="{mp._e(alvo)}" color="blue">{mp._e(x.nome)}</a>'
+                                          + (f" ({mp._e(quem)})" if quem else ""), est["corpo"]))
             historia.append(Spacer(1, 14))
     return historia

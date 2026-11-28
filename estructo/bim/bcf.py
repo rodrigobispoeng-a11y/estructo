@@ -60,6 +60,7 @@ class TopicoBCF:
     corte: dict = field(default_factory=dict)               # formato de estado_vista
     linhas: list = field(default_factory=list)              # [(início, fim)] em m
     captura: bytes = b""
+    documentos: list = field(default_factory=list)          # [(nome, caminho)] das DocumentReference externas
 
 
 # --- datas e GUID ---------------------------------------------------------------------------------------------------
@@ -132,6 +133,12 @@ def markup_xml(a, comentarios, tem_vista: bool, tem_captura: bool, vista_guid: s
     _sub(t, "CreationAuthor", a.autor or "Estructo")
     if a.descricao:
         _sub(t, "Description", a.descricao)
+    # anexos (28/11/2026): DocumentReference externa (isExternal), com o caminho da cópia ao lado do projeto e o nome
+    # original na Description; vem depois da Description na ordem do markup.xsd
+    for x in getattr(a, "anexos", []):
+        d = _sub(t, "DocumentReference", Guid=guid(x.id), isExternal="true")
+        _sub(d, "ReferencedDocument", x.caminho)
+        _sub(d, "Description", x.nome)
     for c in comentarios:
         e = _sub(raiz, "Comment", Guid=guid(c.id))
         _sub(e, "Date", data_iso(c.data))
@@ -315,6 +322,11 @@ def importar_bcf(caminho) -> list[TopicoBCF]:
                                status=STATUS_DO_BCF.get(status, "Pendente"), autor=_texto(t, "CreationAuthor"),
                                data=data_br(_texto(t, "CreationDate")), descricao=_texto(t, "Description"),
                                rotulos=rotulos)
+            for d in t.findall("DocumentReference"):
+                caminho = _texto(d, "ReferencedDocument")
+                if caminho:
+                    nome = _texto(d, "Description") or caminho.replace("\\", "/").rsplit("/", 1)[-1]
+                    topico.documentos.append((nome, caminho))
             comentarios = raiz.findall("Comment") + raiz.findall("Comments/Comment")
             for c in comentarios:
                 texto = _texto(c, "Comment")
@@ -340,7 +352,7 @@ def mesclar(anotacoes: list, topicos: list[TopicoBCF], disciplina_padrao: str, g
     """Leva os tópicos às anotações: tópico com o GUID de uma anotação atualiza o status e soma os comentários novos
     (pelo GUID, sem duplicar); tópico novo vira anotação da disciplina do rótulo (EST × …) ou da `disciplina_padrao`.
     `gravar_captura(anotacao, bytes)` devolve o caminho da captura gravada. Devolve (novas, atualizadas)."""
-    from estructo.modelo.anotacoes import (CATEGORIAS_ANOTACAO, DISCIPLINAS, Anotacao, Comentario, Marcacao)
+    from estructo.modelo.anotacoes import (CATEGORIAS_ANOTACAO, DISCIPLINAS, Anexo, Anotacao, Comentario, Marcacao)
     por_guid = {guid(a.id): a for a in anotacoes}
     novas = atualizadas = 0
     for t in topicos:
@@ -350,8 +362,11 @@ def mesclar(anotacoes: list, topicos: list[TopicoBCF], disciplina_padrao: str, g
             vistos = {guid(c.id) for c in a.comentarios}
             somar = [c for c in comentarios if guid(c.id) not in vistos
                      and not (c.texto.endswith(" [resolvido]") and c.texto[:-12] in {x.texto for x in a.comentarios})]
-            if somar or a.status != t.status:
+            ja = {x.caminho for x in a.anexos}
+            docs = [Anexo(nome=n, caminho=c) for n, c in t.documentos if c not in ja]
+            if somar or a.status != t.status or docs:
                 a.comentarios += somar
+                a.anexos += docs
                 a.status = t.status
                 atualizadas += 1
             continue
@@ -360,7 +375,8 @@ def mesclar(anotacoes: list, topicos: list[TopicoBCF], disciplina_padrao: str, g
                      categoria=t.tipo if t.tipo in CATEGORIAS_ANOTACAO else "Outra", status=t.status,
                      autor=t.autor, data=t.data, origem="Outra", disciplina=disciplina, id=guid(t.guid),
                      camera=dict(t.camera), comentarios=comentarios,
-                     marcacoes=[Marcacao("Linha", [a_, b_]) for a_, b_ in t.linhas])
+                     marcacoes=[Marcacao("Linha", [a_, b_]) for a_, b_ in t.linhas],
+                     anexos=[Anexo(nome=n, caminho=c) for n, c in t.documentos])
         if t.corte:
             a.estado = {"corte": dict(t.corte)}
         if t.captura and gravar_captura is not None:

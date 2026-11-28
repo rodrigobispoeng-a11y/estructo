@@ -14,9 +14,10 @@ import datetime
 import os
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QPushButton, QScrollArea,
+    QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton,
+    QScrollArea,
     QSplitter, QStackedWidget, QVBoxLayout, QWidget,
 )
 
@@ -141,7 +142,9 @@ class CartaoItem(_Clicavel):
         status = QLabel(f"● {anotacao.status}")
         status.setStyleSheet(f"color:{COR_STATUS.get(anotacao.status, CORES.texto)};")
         n = len(comentarios(anotacao))
-        info = QLabel(" · ".join(x for x in (anotacao.categoria, anotacao.elemento, f"{n} comentário(s)") if x))
+        anexos = len(getattr(anotacao, "anexos", []))
+        info = QLabel(" · ".join(x for x in (anotacao.categoria, anotacao.elemento, f"{n} comentário(s)",
+                                             f"{anexos} anexo(s)" if anexos else "") if x))
         info.setStyleSheet(f"color:{CORES.texto_secundario}; font-size:8pt;")
         texto.addWidget(titulo)
         texto.addWidget(status)
@@ -298,6 +301,28 @@ class JanelaRelatorioCompatibilizacao(QDialog):
         acoes.addStretch(1)
         acoes.addWidget(self.botao_3d)
         pl.addLayout(acoes)
+        # anexos do item (28/11/2026): dois cliques abrem o arquivo; «Anexar arquivo…» copia para junto do projeto
+        linha_anexos = QHBoxLayout()
+        rotulo_anexos = QLabel("Anexos")
+        rotulo_anexos.setStyleSheet(f"font-weight:600; color:{CORES.texto};")
+        self.botao_anexar = QPushButton("Anexar arquivo…")
+        self.botao_anexar.setObjectName("anexarItem")
+        self.botao_anexar.setToolTip("Copia um arquivo (PDF, imagem, DWG…) para a pasta dos anexos ao lado do projeto e "
+                                     "o liga a este item")
+        self.botao_abrir_anexo = QPushButton("Abrir")
+        self.botao_abrir_anexo.setObjectName("abrirAnexo")
+        self.botao_abrir_anexo.setToolTip("Abre o anexo escolhido no programa padrão do Windows (dois cliques também)")
+        self.botao_remover_anexo = QPushButton("Remover")
+        self.botao_remover_anexo.setObjectName("removerAnexo")
+        self.botao_remover_anexo.setToolTip("Tira o anexo escolhido do item (a cópia do arquivo fica na pasta)")
+        linha_anexos.addWidget(rotulo_anexos, 1)
+        for b in (self.botao_anexar, self.botao_abrir_anexo, self.botao_remover_anexo):
+            linha_anexos.addWidget(b)
+        pl.addLayout(linha_anexos)
+        self.lista_anexos = QListWidget()
+        self.lista_anexos.setObjectName("anexosItem")
+        self.lista_anexos.setMaximumHeight(90)
+        pl.addWidget(self.lista_anexos)
         rotulo = QLabel("Comentários")
         rotulo.setStyleSheet(f"font-weight:600; color:{CORES.texto};")
         pl.addWidget(rotulo)
@@ -328,6 +353,11 @@ class JanelaRelatorioCompatibilizacao(QDialog):
         self.botao_comentar.clicked.connect(lambda: self.comentar(self.campo_comentario.text()))
         self.campo_comentario.returnPressed.connect(lambda: self.comentar(self.campo_comentario.text()))
         self.botao_3d.clicked.connect(self.abrir_na_vista_3d)
+        self.botao_anexar.clicked.connect(lambda: self.anexar())
+        self.botao_abrir_anexo.clicked.connect(lambda: self.abrir_anexo(self._anexo_escolhido()))
+        self.botao_remover_anexo.clicked.connect(lambda: self.remover_anexo(self._anexo_escolhido()))
+        self.lista_anexos.itemDoubleClicked.connect(lambda item: self.abrir_anexo(item.data(Qt.ItemDataRole.UserRole)))
+        self.lista_anexos.currentItemChanged.connect(lambda *_: self._botoes_anexo())
         return w
 
     # --- dados ---------------------------------------------------------------------------------------------------
@@ -471,6 +501,84 @@ class JanelaRelatorioCompatibilizacao(QDialog):
             self.lista_comentarios.setItemWidget(item, linha)
             self.linhas_comentario[chave] = linha
 
+    # --- anexos (28/11/2026) --------------------------------------------------------------------------------------
+    pasta_anexos = None                 # a janela principal dá a pasta ao lado do projeto
+
+    def caminho_anexo(self, x) -> str:
+        return x.caminho if os.path.isabs(x.caminho) or not self.pasta_base else os.path.join(self.pasta_base,
+                                                                                              x.caminho)
+
+    def _anexo_escolhido(self) -> str | None:
+        item = self.lista_anexos.currentItem()
+        return item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+
+    def _botoes_anexo(self) -> None:
+        tem = self._anexo_escolhido() is not None
+        self.botao_abrir_anexo.setEnabled(tem)
+        self.botao_remover_anexo.setEnabled(tem)
+
+    def _listar_anexos(self, a: Anotacao | None) -> None:
+        self.lista_anexos.clear()
+        for x in (a.anexos if a is not None else []):
+            quem = " · ".join(v for v in (x.autor, x.data) if v)
+            item = QListWidgetItem(f"{x.nome}" + (f"  ({quem})" if quem else ""))
+            item.setData(Qt.ItemDataRole.UserRole, x.id)
+            existe = os.path.exists(self.caminho_anexo(x))
+            item.setToolTip(self.caminho_anexo(x) if existe else f"Arquivo não encontrado: {x.caminho}")
+            if not existe:
+                item.setForeground(QColor(CORES.texto_secundario))
+            self.lista_anexos.addItem(item)
+        self.botao_anexar.setEnabled(a is not None)
+        self._botoes_anexo()
+
+    def pedir_arquivos_anexo(self) -> list[str]:
+        """Arquivos escolhidos (os testes trocam por uma função)."""
+        from PySide6.QtWidgets import QFileDialog
+        caminhos, _f = QFileDialog.getOpenFileNames(self, "Anexar arquivo ao item", self.pasta_base or "",
+                                                    "Todos os arquivos (*)")
+        return caminhos
+
+    def anexar(self, caminhos: list[str] | None = None) -> list:
+        """Copia os arquivos para a pasta dos anexos e os liga ao item escolhido. Devolve os anexos novos."""
+        import datetime
+        import tempfile
+
+        from estructo.modelo.anotacoes import anexar
+        a = self.item
+        if a is None:
+            return []
+        caminhos = self.pedir_arquivos_anexo() if caminhos is None else caminhos
+        pasta = self.pasta_anexos or os.path.join(tempfile.gettempdir(), "estructo-anexos")
+        hoje = datetime.date.today().strftime("%d/%m/%Y")
+        novos = []
+        for c in caminhos:
+            try:
+                novos.append(anexar(a, c, pasta, self.autor, hoje))
+            except OSError:
+                continue
+        if novos:
+            self._listar_anexos(a)
+            self._listar_itens()
+        return novos
+
+    def abrir_anexo(self, anexo_id: str | None) -> bool:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        x = next((x for x in (self.item.anexos if self.item else []) if x.id == anexo_id), None)
+        if x is None or not os.path.exists(self.caminho_anexo(x)):
+            return False
+        return QDesktopServices.openUrl(QUrl.fromLocalFile(self.caminho_anexo(x)))
+
+    def remover_anexo(self, anexo_id: str | None) -> bool:
+        a = self.item
+        x = next((x for x in (a.anexos if a else []) if x.id == anexo_id), None)
+        if x is None:
+            return False
+        a.anexos.remove(x)
+        self._listar_anexos(a)
+        self._listar_itens()
+        return True
+
     def comentar(self, texto: str) -> Comentario | None:
         texto = texto.strip()
         if self.item is None or not texto:
@@ -527,6 +635,7 @@ class JanelaRelatorioCompatibilizacao(QDialog):
         while self.col_itens.count():
             w = self.col_itens.takeAt(0).widget()
             if w is not None:
+                w.hide()                # some já (o deleteLater só apaga na volta ao laço de eventos)
                 w.deleteLater()
         itens = self.itens()
         if self.item not in itens:
@@ -557,6 +666,7 @@ class JanelaRelatorioCompatibilizacao(QDialog):
             w.setEnabled(a is not None)
         self.botao_3d.setEnabled(a is not None and bool(a.camera))
         self.lista_comentarios.clear()
+        self._listar_anexos(a)
         if a is None:
             self.titulo_item.setText("")
             self.vista.clear()
@@ -590,3 +700,8 @@ class JanelaRelatorioCompatibilizacao(QDialog):
         partes = [f"{n} {s.lower()}" for s, n in contagem.items() if n]
         self.resumo.setText(f"{len(lista)} item(ns) de compatibilização: " + (", ".join(partes) or "nenhum")
                             + ". Clique no cartão para abrir as anotações e vistas da disciplina.")
+        barra = getattr(self, "barra", None)
+        if barra is not None:           # 28/11/2026: o OK acende com status, comentário ou anexo mudado
+            alterado = self.alterado()
+            barra.botao_aplicar.setEnabled(alterado)
+            barra.motivo.setText("" if alterado else "Nada alterado")

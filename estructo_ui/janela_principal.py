@@ -1188,9 +1188,20 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         # organizador (28/11/2026): os grupos do edifício, com cor e olho; criar, editar e excluir gravam
         janela.definir_grupos_3d(getattr(edificio, "grupos_3d", []))
         janela.gruposAlterados.connect(lambda lista, e=edificio: self.grupos_3d_alterados(e, lista))
+        janela.anexoPedido.connect(lambda e=edificio, j=janela: self.anexar_do_3d(e, j))
         self.janelas_3d.append(janela)
         janela.show()
         return janela
+
+    def pasta_anexos(self):
+        """Pasta dos anexos dos itens (28/11/2026): ao lado do projeto salvo («<projeto>-anexos»); sem projeto salvo, a
+        pasta temporária da sessão, como as capturas."""
+        import tempfile
+        from pathlib import Path
+        if self.caminho_projeto:
+            caminho = Path(self.caminho_projeto)
+            return caminho.with_name(f"{caminho.stem}-anexos")
+        return Path(tempfile.gettempdir()) / "estructo-anexos"
 
     def pasta_capturas(self):
         """Pasta das capturas das anotações: ao lado do projeto salvo («<projeto>-capturas»); sem projeto salvo, a
@@ -1409,6 +1420,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             return None
         pasta = os.path.dirname(self.caminho_projeto) if self.caminho_projeto else None
         self.janela_compat = janela = JanelaRelatorioCompatibilizacao(self.projeto, edificio, pasta, self)
+        janela.pasta_anexos = str(self.pasta_anexos())
         ok = janela.exec()
         self.janela_compat = None
         if ok and janela.alterado():
@@ -1432,6 +1444,61 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo_ui.janelas.anotacoes import SubstituirVistasSalvas
         if vistas != edificio.vistas_salvas:
             self._configurar(SubstituirVistasSalvas(self.projeto, edificio, vistas))
+
+    NOVO_ITEM_ANEXO = "Novo item com esta vista…"
+
+    def pedir_arquivos_anexo(self) -> list[str]:
+        """Arquivos a anexar (os testes trocam por uma função)."""
+        from PySide6.QtWidgets import QFileDialog
+        caminhos, _f = QFileDialog.getOpenFileNames(self, "Adicionar anexo", "", "Todos os arquivos (*)")
+        return caminhos
+
+    def escolher_item_anexo(self, opcoes: list[str]) -> str | None:
+        """Item que recebe o anexo (os testes trocam por uma função)."""
+        from PySide6.QtWidgets import QInputDialog
+        texto, ok = QInputDialog.getItem(self, "Adicionar anexo", "Item da compatibilização", opcoes, 0, False)
+        return texto if ok else None
+
+    def anexar_do_3d(self, edificio, janela=None, caminhos: list[str] | None = None):
+        """«Adicionar anexo» da barra da seleção do 3D (28/11/2026): os arquivos vão para a pasta dos anexos e para
+        um item da compatibilização, escolhido na lista ou criado com a vista (como a captura). Numa alteração, com
+        desfazer. Devolve o item, ou None."""
+        import copy
+        import datetime
+
+        from estructo.modelo.anotacoes import anexar
+        from estructo_ui.janelas.anotacoes import SubstituirAnotacoes
+        caminhos = self.pedir_arquivos_anexo() if caminhos is None else caminhos
+        if not caminhos:
+            return None
+        itens = [a for a in edificio.anotacoes if a.disciplina]
+        rotulos = {f"{k}. {a.disciplina} · {a.titulo}": a.id for k, a in enumerate(itens, start=1)}
+        opcoes = ([self.NOVO_ITEM_ANEXO] if janela is not None else []) + list(rotulos)
+        escolha = self.escolher_item_anexo(opcoes) if opcoes else None
+        if not escolha:
+            return None
+        if escolha == self.NOVO_ITEM_ANEXO:
+            criada = janela.capturar_anotacao()
+            if criada is None:
+                return None
+            alvo_id = criada.id
+        else:
+            alvo_id = rotulos[escolha]
+        anotacoes = copy.deepcopy(edificio.anotacoes)
+        alvo = next(a for a in anotacoes if a.id == alvo_id)
+        autores = getattr(getattr(self.projeto, "obra", None), "autores", None) or []
+        hoje = datetime.date.today().strftime("%d/%m/%Y")
+        novos = []
+        for c in caminhos:
+            try:
+                novos.append(anexar(alvo, c, self.pasta_anexos(), autores[0] if autores else "", hoje))
+            except OSError as erro:
+                self.statusBar().showMessage(f"Anexo não copiado: {erro}", 6000)
+        if not novos:
+            return None
+        self._configurar(SubstituirAnotacoes(self.projeto, edificio, anotacoes))
+        self.statusBar().showMessage(f"{len(novos)} anexo(s) em «{alvo.titulo}»", 6000)
+        return next(a for a in edificio.anotacoes if a.id == alvo_id)
 
     def grupos_3d_alterados(self, edificio, grupos) -> None:
         """Os grupos do organizador mudados na vista 3D entram no projeto (com desfazer)."""

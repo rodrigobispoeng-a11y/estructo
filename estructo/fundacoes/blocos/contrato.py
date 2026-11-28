@@ -228,6 +228,10 @@ class Bloco:
     gama: float = GAMA_CONCRETO_ARMADO          # kN/m³
     # Q.5e: edição da treliça do B3 (`edicao_trelica.EdicaoBarra`, na ordem); vazio = a treliça automática
     edicao_trelica: tuple = ()
+    # Q.4d (D-700): pressão do solo sobre o topo do bloco, kPa (γ do solo × altura de solo acima do topo), carga
+    # permanente que anda com o peso próprio (mesmo fator da combinação), uniforme em planta sobre o contorno todo
+    # (inclusive sob os pilares: a favor da segurança, diferença de A_pilares·γs·hs)
+    solo: float = 0.0
 
     def __post_init__(self):
         if self.altura <= 0:
@@ -243,6 +247,13 @@ class Bloco:
     @property
     def z_cabeca(self) -> float:
         return self.embutimento
+
+    @property
+    def peso_por_volume(self) -> float:
+        """kN/m³ do peso próprio com o solo sobre o topo (D-700): γ + solo/h. Uniforme em planta, a resultante e o
+        ponto de aplicação são os do peso do bloco somado ao solo; no sólido 3D o solo vira força de volume (a mesma
+        resultante, aplicada na altura toda em vez do topo; hipótese da D-700)."""
+        return self.gama + self.solo / self.altura
 
 
 def area_centroide(poligono) -> tuple[float, float, float]:
@@ -263,9 +274,10 @@ def area_centroide(poligono) -> tuple[float, float, float]:
 
 
 def peso_proprio(bloco: Bloco) -> tuple[float, float, float]:
-    """(W, x, y): peso do bloco prismático (γ·A·h) e o ponto em planta onde ele age (centroide do contorno)."""
+    """(W, x, y): peso do bloco prismático (γ·A·h) com o solo sobre o topo (D-700) e o ponto em planta onde ele age
+    (centroide do contorno)."""
     a, cx, cy = area_centroide(bloco.contorno)
-    return bloco.gama * a * bloco.altura, cx, cy
+    return bloco.peso_por_volume * a * bloco.altura, cx, cy
 
 
 @dataclass(frozen=True)

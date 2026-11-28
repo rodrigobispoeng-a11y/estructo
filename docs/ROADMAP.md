@@ -1335,8 +1335,9 @@ Dúvidas D-200 a D-219.
 - [x] Q.4c Envoltória das reações por estaca, com a combinação que governa, e a verificação geotécnica G1 (D-201)
 - [x] Q.4e Desaprumo como o TQS combina (D-215, CT-D1-0): ψ = 1 em todas as combinações, 16 pares vento × desaprumo,
   Desaprumo n com a direção do Vento n
-- [ ] Q.4d Peso do solo sobre o bloco e cargas do processamento do Estructo (envoltória do edifício, depois do
-  G04/G07, com o Q.2b e a frente de pilares)
+- [x] Q.4d Peso do solo sobre o bloco e cargas do processamento do Estructo (envoltória do edifício, depois do
+  G04/G07, com o Q.2b e a frente de pilares). Solo γs·hs (critério `blocos_gama_solo` 18 kN/m³; altura pelo desnível
+  do topo ou informada) junto do peso próprio em todos os motores; as cargas do processamento já vinham do D-650 (D-700)
 - [x] Q.5a B1 Blévot (2, 3 e 4 estacas); oráculo à mão no teste
 - [ ] Q.5a2 B1: oráculo de bibliografia técnica robusta com página (critério original do Q.5a e do G10B), depois
   da D-208

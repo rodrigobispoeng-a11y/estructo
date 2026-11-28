@@ -434,7 +434,7 @@ def preparar(bloco: Bloco, passo: float | None = None, modulo: float | None = No
     m = montar(bloco, passo, extras)
     nn = len(m.nos)
     K = rigidez_global(m, E, nu).tolil()
-    peso = (0.0, 0.0, -bloco.gama)
+    peso = (0.0, 0.0, -bloco.peso_por_volume)
     f_peso = forca_volume(m, peso)
     donos: dict = {}
     fundo = [n for n in range(nn) if abs(m.nos[n, 2]) < TOL]

@@ -169,7 +169,7 @@ def _peso_alem(bloco: Bloco, carga: Carregamento, u, s: float) -> tuple[float, f
     if i.a <= 0:
         return 0.0, 0.0
     cx, cy = i.centroide
-    w = bloco.gama * bloco.altura * i.a * carga.fator_peso_proprio
+    w = bloco.peso_por_volume * bloco.altura * i.a * carga.fator_peso_proprio
     return w, w * (u[0] * cx + u[1] * cy - s)
 
 

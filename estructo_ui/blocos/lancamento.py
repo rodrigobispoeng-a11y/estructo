@@ -242,6 +242,14 @@ class DialogoBloco(QDialog):
         self.altura = _campo(0.30, 5.0, v.get("altura") or 0.80, " m")
         self.altura.setEnabled(not self.altura_auto.isChecked())
         self.altura_auto.toggled.connect(lambda auto: self.altura.setEnabled(not auto))
+        # Q.4d (D-700): solo sobre o topo; automático = o desnível do topo (DFS) abaixo da planta
+        self.solo_auto = QCheckBox("Solo sobre o bloco pelo DFS (desnível do topo)")
+        self.solo_auto.setChecked(v.get("altura_solo") is None)
+        self.solo_auto.setToolTip("Altura de solo sobre o topo do bloco; entra com o peso próprio, com o γ do critério "
+                                  "«Blocos: peso específico do solo sobre o bloco»")
+        self.altura_solo = _campo(0.0, 10.0, v.get("altura_solo") or 0.0, " m")
+        self.altura_solo.setEnabled(not self.solo_auto.isChecked())
+        self.solo_auto.toggled.connect(self._solo_auto_mudou)
         form.addRow("Estacas", self.n)
         form.addRow("Arranjo", self.arranjo)
         form.addRow("Contorno", self.contorno)
@@ -251,6 +259,8 @@ class DialogoBloco(QDialog):
         form.addRow("Folga de borda", self.folga)
         form.addRow(self.altura_auto)
         form.addRow("Altura", self.altura)
+        form.addRow(self.solo_auto)
+        form.addRow("Solo sobre o bloco", self.altura_solo)
         self.form = form
         linha = QHBoxLayout()
         linha.addLayout(form)
@@ -378,12 +388,16 @@ class DialogoBloco(QDialog):
         if arranjo is not None:
             self.previa.mostrar(arranjo, self.diametro.value(), self.espacamento.value(), self.folga.value())
 
+    def _solo_auto_mudou(self, auto: bool) -> None:
+        self.altura_solo.setEnabled(not auto)
+
     def valores(self) -> dict:
         """As escolhas da janela (serializáveis: o arranjo vai pelo nome), guardadas para o próximo lançamento. No
         bloco livre (Q.9j), também os eixos das estacas e a forma do contorno."""
         v = {"n": self.n.currentData(), "arranjo": ar.NOME_LIVRE if self.e_livre() else self.arranjo.currentText(),
              "diametro": self.diametro.value(), "espacamento": self.espacamento.value(), "folga": self.folga.value(),
-             "altura": None if self.altura_auto.isChecked() else self.altura.value()}
+             "altura": None if self.altura_auto.isChecked() else self.altura.value(),
+             "altura_solo": None if self.solo_auto.isChecked() else self.altura_solo.value()}
         if self.e_livre():
             v["estacas"] = [list(q) for q in self.estacas_livres()]
             v["contorno"] = self.contorno.currentData()
@@ -399,6 +413,8 @@ def montar_bloco(valores: dict, edificio, pavimento_id: str, ids_pilares, nome: 
     else:
         arranjo = next((a for a in ar.CATALOGO[valores["n"]] if a.nome == valores["arranjo"]),
                        ar.CATALOGO[valores["n"]][0])
-    return bloco_sob_pilares(edificio, pavimento_id, list(ids_pilares), arranjo, valores["diametro"], nome=nome,
-                             altura=valores["altura"], fator=valores["espacamento"], folga=valores["folga"],
-                             criterios=criterios, **lugar)
+    bloco = bloco_sob_pilares(edificio, pavimento_id, list(ids_pilares), arranjo, valores["diametro"], nome=nome,
+                              altura=valores["altura"], fator=valores["espacamento"], folga=valores["folga"],
+                              criterios=criterios, **lugar)
+    bloco.altura_solo = valores.get("altura_solo")       # Q.4d (D-700): None = pelo DFS
+    return bloco

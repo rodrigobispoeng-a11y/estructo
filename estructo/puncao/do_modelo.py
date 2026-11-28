@@ -295,8 +295,25 @@ def nos_do_pilar(snap, pilar_id: str) -> list[str]:
     return sorted({v.no for v in snap.vinculos if any(o.elemento_id == pilar_id for o in v.origem)})
 
 
-def esforcos_do_pilar(proc, pilar_id: str, centro) -> list[EsforcoPilar]:
-    """Por combinação de ELU da grelha resolvida (`vigas.processamento.resolver_grelha`)."""
+def _barras_de_viga_no_pilar(snap, nos: set[str], vigas: frozenset[str]) -> list[tuple[str, int]]:
+    """(barra, deslocamento da ponta nas 12 forças: 0 = i, 6 = j) das barras de grelha das vigas dadas que nascem num
+    nó do pilar."""
+    saida = []
+    for b in snap.barras:
+        if b.tipo != "grelha_viga" or not any(o.elemento_id in vigas for o in b.origem):
+            continue
+        saida += [(b.id, k) for k, no in ((0, b.no_i), (6, b.no_j)) if no in nos]
+    return saida
+
+
+def esforcos_do_pilar(proc, pilar_id: str, centro, vigas: frozenset[str] | set[str] = frozenset()
+                      ) -> list[EsforcoPilar]:
+    """Por combinação de ELU da grelha resolvida (`vigas.processamento.resolver_grelha`).
+
+    Com `vigas` (D-491 item 5): FSd da laje = reação do pilar − força vertical que as barras dessas vigas entregam aos
+    nós do pilar (equilíbrio do nó, Σ Fz = 0: a reação vertical é a soma das forças do nó nas barras, componente z
+    global das 12 forças locais das pontas pelos eixos da barra). Os momentos desbalanceados continuam os da reação
+    total (inclui o que a viga leva ao pilar; a favor da segurança)."""
     from estructo.analitico import combinacoes as cm
     from estructo.fundacoes.blocos import cargas as cb
     snap = proc.snapshot
@@ -304,11 +321,14 @@ def esforcos_do_pilar(proc, pilar_id: str, centro) -> list[EsforcoPilar]:
     if not nos:
         raise ErroPuncao("o pilar não apoia a grelha da planta")
     xy = {n.id: (n.x, n.y) for n in snap.nos}
+    pontas = _barras_de_viga_no_pilar(snap, set(nos), frozenset(vigas)) if vigas else []
+    eixos = next(iter(proc.resultados.values())).eixos if pontas else {}
     saida = []
     for c in proc.combinacoes:
         if c.finalidade != cb.ELU:
             continue
-        r = cm.combinar(proc.resultados, c).reacoes
+        comb = cm.combinar(proc.resultados, c)
+        r = comb.reacoes
         f = mx = my = 0.0
         for no in nos:
             rr = r.get(no)
@@ -318,6 +338,11 @@ def esforcos_do_pilar(proc, pilar_id: str, centro) -> list[EsforcoPilar]:
             f += rr[2]
             mx += y * rr[2] + rr[3]
             my += -x * rr[2] + rr[4]
+        if pontas:
+            for barra, k in pontas:
+                fb, ez = comb.esforcos.get(barra), eixos.get(barra)
+                if fb is not None and ez is not None:
+                    f -= sum(fb[k + i] * ez[i][2] for i in range(3))
         saida.append(EsforcoPilar(c.nome, f, -my, mx))
     return saida
 
@@ -372,8 +397,8 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc) -> Puncao
     caixa = _caixa(poli)
     pos = posicao(pav, caixa, (dx + dy) / 200.0)
     if trat.faces_viga or trat.regra != "sem viga":
-        avisos.append(f"{pilar.nome}: {trat.regra}; Fk = reação total do pilar na grelha, viga + laje (CalcPunc D47, "
-                      "conservador)")
+        avisos.append(f"{pilar.nome}: {trat.regra}; FSd da laje = reação do pilar menos o cortante das vigas no nó, "
+                      "momentos da reação total (D-491)")
     if trat.vigas_na_posicao:
         livres, fora = posicao_com_vigas(pm.POSICOES[pos], trat.faces_viga)
         pos = _posicao_das_faces(livres)
@@ -383,7 +408,8 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc) -> Puncao
     if cp_pilar.circular and pos != "interno":
         raise ErroPuncao(f"{pilar.nome}: pilar circular só interno no CalcPunc")
     cp_pilar.posicao = pos
-    esf = esforcos_do_pilar(proc, pilar.id, centro)
+    ids_vigas = frozenset(v.id for v in vigas_no_pilar(pav, poli))
+    esf = esforcos_do_pilar(proc, pilar.id, centro, ids_vigas)
     if not esf:
         raise ErroPuncao("o processamento não tem combinação de ELU")
     crit = pm.Criterios(kn_por_tf=KN_POR_TF, gama_f=1.0, fyk=500.0, rho_das_barras=False, detalhe_estribo=estilo)

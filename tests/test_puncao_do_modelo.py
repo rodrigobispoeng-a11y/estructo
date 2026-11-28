@@ -221,3 +221,40 @@ def test_viga_em_y_na_face_longa_e_desconsiderada():
 def test_vigas_nas_duas_direcoes_sem_armadura_de_puncao():
     p5, _ = _com_vigas(VIGA_X, VIGA_Y)
     assert p5.entrada.sem_puncao and p5.resultado.nao_armado and p5.ok
+
+
+def test_fsd_desconta_o_cortante_das_vigas_no_no_do_pilar():
+    """D-491 item 5 (recomendação adotada): FSd da laje = reação do pilar − força vertical que as barras de viga
+    entregam aos nós do pilar. Oráculo pelo equilíbrio do nó (Σ Fz = 0), com o cortante das pontas da viga lido por
+    outro caminho, `combinacoes.esforcos_na_estacao` (Vz na ponta, eixos locais com z vertical), e a reação total
+    pela soma direta das reações."""
+    from estructo.analitico import combinacoes as cmb
+    proj, ed, tipo = caso(carga=2.0)
+    tipo.vigas.append(el.Viga(*VIGA_X[:1], b=0.20, h=0.50, pontos=VIGA_X[1]))
+    p5 = next(p for p in ed.pilares if p.nome == "P5")
+    p5.puncao_obrigatoria = True
+    proc = so_peso_proprio(proj, ed, tipo)
+    snap = proc.snapshot
+    nos = set(dm.nos_do_pilar(snap, p5.id))
+    viga = tipo.vigas[0]
+    r_total = sum(proc.resultados["PP"].reacoes[n][2] for n in nos)
+    v_vigas = 0.0
+    for b in snap.barras:
+        if b.tipo != "grelha_viga" or not any(o.elemento_id == viga.id for o in b.origem):
+            continue
+        for ponta, no in (("i", b.no_i), ("j", b.no_j)):
+            if no not in nos:
+                continue
+            ests = cmb.estacoes(snap, b.id)
+            est = ests[0] if ponta == "i" else ests[-1]
+            n_, vy, vz, *_ = cmb.esforcos_na_estacao(snap, proc.resultados["PP"], est)
+            ez = proc.resultados["PP"].eixos[b.id]
+            # S(0) = −Fi (força do nó na barra em i); S(L) = Fj; a barra entrega ao nó o oposto da força do nó nela
+            s = (n_, vy, vz)
+            f_no_na_barra = [-c for c in s] if ponta == "i" else list(s)
+            v_vigas += sum(f_no_na_barra[k] * ez[k][2] for k in range(3))
+    assert v_vigas > 0.0 and r_total > v_vigas
+    esf = dm.esforcos_do_pilar(proc, p5.id, (6.0, 6.0), vigas={viga.id})
+    assert esf[0].f == pytest.approx(r_total - v_vigas, rel=1e-6)
+    sem = dm.esforcos_do_pilar(proc, p5.id, (6.0, 6.0))
+    assert sem[0].f == pytest.approx(r_total, rel=1e-9)

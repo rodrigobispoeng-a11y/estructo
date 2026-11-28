@@ -1,4 +1,4 @@
-# 28/11/2026 — Ajustes pedidos pelo Eng. Rodrigo nas lajes nervuradas (#708)
+## 28/11/2026 — Ajustes pedidos pelo Eng. Rodrigo nas lajes nervuradas (#708)
 
 - Região maciça/capitel: a armadura vai até a face das cubetas vizinhas e cobre toda a faixa maciça
   (`caixa_ate_as_cubetas`), não só a caixa da região (commit e1e89d4).

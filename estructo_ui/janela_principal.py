@@ -1352,6 +1352,52 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.statusBar().showMessage(f"IFC4 da estrutura com {n} elementos{falta}: {caminho}", 8000)
         return caminho
 
+    def verificar_interferencias(self, edificio=None) -> int:
+        """BIM › Coordenação › Interferências (28/11/2026): a estrutura contra cada IFC de disciplina do edifício (na
+        origem compartilhada); cada interferência nova vira anotação de compatibilização da disciplina do IFC, com
+        marcação no ponto. Devolve o nº de anotações criadas."""
+        import datetime
+        import os
+
+        from estructo.bim import interferencias as it
+        from estructo.bim.dxf_3d import nomes_dos_elementos
+        from estructo.bim.exportar_ifc import Georreferencia
+        from estructo.bim.leitura_ifc import ErroLeituraIFC, ler_ifc
+        from estructo.cena3d import Cena3D
+        from estructo_ui.janelas.anotacoes import SubstituirAnotacoes
+        edificio = edificio or (self._edificio_selecionado() if self.projeto else None)
+        modelos = list(getattr(edificio, "modelos_ifc", []) or []) if edificio is not None else []
+        if not modelos:
+            self.statusBar().showMessage("Carregue os IFC das outras disciplinas (BIM › Importar IFC) primeiro", 5000)
+            return 0
+        cena = Cena3D()
+        cena.carregar(edificio)
+        prismas = list(cena.exibidos.values())
+        nomes = nomes_dos_elementos(edificio)
+        pavs = {p.id: p.pavimento_id for p in prismas}
+        pasta = os.path.dirname(self.caminho_projeto) if self.caminho_projeto else ""
+        geo = Georreferencia.do_projeto(self.projeto)
+        hoje = datetime.date.today().strftime("%d/%m/%Y")
+        autores = getattr(getattr(self.projeto, "obra", None), "autores", None) or []
+        novas, falhas = [], []
+        for m in modelos:
+            caminho = m.caminho if os.path.isabs(m.caminho) or not pasta else os.path.join(pasta, m.caminho)
+            try:
+                malhas = ler_ifc(caminho, geo)
+            except ErroLeituraIFC:
+                falhas.append(m.nome or m.caminho)
+                continue
+            achados = it.interferencias(prismas, malhas)
+            novas += it.anotacoes(achados, m.disciplina, nomes, list(edificio.anotacoes) + novas, pavs, hoje,
+                                  autores[0] if autores else "")
+        if novas:
+            self._configurar(SubstituirAnotacoes(self.projeto, edificio, edificio.anotacoes + novas))
+        aviso = f"Interferências: {len(novas)} novas anotações de compatibilização"
+        if falhas:
+            aviso += f"; IFC que não abriram: {', '.join(falhas)}"
+        self.statusBar().showMessage(aviso, 8000)
+        return len(novas)
+
     def menu_bcf(self) -> QMenu:
         menu = QMenu(self)
         menu.setObjectName("menu_bcf")
@@ -4876,6 +4922,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("bim.relatorio_compatibilizacao", self.janela_compatibilizacao)
         r.definir_acao("bim.importar_ifc", lambda: self.importar_ifc())            # 28/11/2026
         r.definir_acao("bim.exportar_ifc", lambda: self.exportar_ifc())            # 28/11/2026, IFC4
+        r.definir_acao("bim.interferencias", lambda: self.verificar_interferencias())   # 28/11/2026
         r.definir_acao("bim.exportar_dxf_3d", lambda: self.exportar_dxf_3d())
         r.definir_acao("bim.bcf", lambda: self._mostrar_menu(self.menu_bcf(), "bim.bcf"))
         r.definir_acao("documentacao.criar_folha", self.criar_folha)                 # D.2O.2

@@ -108,3 +108,30 @@ def interferencias(prismas: Iterable, malhas: Iterable, folga: float = 0.01, pas
             saida.append(Interferencia(p.elemento_id, p.id, p.tipo, m.guid, m.classe, m.nome,
                                        tuple(float(c) for c in q.mean(axis=0)), prof))
     return saida
+
+
+def anotacoes(achados: Iterable[Interferencia], disciplina: str, nomes: dict[str, str], existentes=(),
+              pavimentos: dict[str, str] | None = None, data: str = "", autor: str = "") -> list:
+    """Uma anotação de compatibilização por interferência nova (a mesma peça × o mesmo elemento de IFC não se repete
+    entre rodadas: a chave «IFC [guid]» fica na descrição). Marcação «Texto» no ponto da interferência."""
+    from estructo.modelo.anotacoes import Anotacao, Marcacao
+    ja = {a.descricao.split("IFC [", 1)[1].split("]", 1)[0] + "|" + a.elemento for a in existentes
+          if "IFC [" in (a.descricao or "")}
+    saida, vistos = [], set()
+    for i in achados:
+        nome = nomes.get(i.elemento_id) or i.tipo
+        chave = f"{i.ifc_guid}|{nome}"
+        if chave in ja or chave in vistos:
+            continue
+        vistos.add(chave)
+        rotulo = i.ifc_nome or i.ifc_classe
+        x, y, z = i.ponto
+        saida.append(Anotacao(
+            titulo=f"Interferência {nome} × {rotulo}",
+            descricao=(f"{i.ifc_classe} «{rotulo}» atravessa {i.tipo.lower()} {nome} (profundidade ≈ "
+                       f"{i.profundidade * 100:.0f} cm). IFC [{i.ifc_guid}]. Ponto ({x:.2f}; {y:.2f}; {z:.2f}) m."),
+            categoria="Verificação", status="Pendente", autor=autor, data=data, origem="Vista 3D",
+            disciplina=disciplina, elemento=nome,
+            pavimento_id=(pavimentos or {}).get(i.prisma_id, ""),
+            marcacoes=[Marcacao(tipo="Texto", pontos=[(x, y, z), (x + 0.3, y + 0.3, z + 0.3)], texto=nome)]))
+    return saida

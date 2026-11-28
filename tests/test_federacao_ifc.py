@@ -57,3 +57,42 @@ def test_tubo_atravessando_a_viga():
     assert [i.ifc_nome for i in r] == ["cruza"]
     assert r[0].ponto[0] == pytest.approx(2.0, abs=0.01) and r[0].ponto[2] == pytest.approx(2.75, abs=0.01)
     assert r[0].ponto[1] == pytest.approx(0.1, abs=0.02) and r[0].profundidade == pytest.approx(0.1, abs=0.01)
+
+
+def test_anotacoes_sem_repetir():
+    """Uma anotação por par novo, na disciplina do IFC; rodar de novo com as existentes não repete."""
+    from estructo.bim.interferencias import anotacoes
+    viga = Prisma("V1:t:1", "V1", "Viga", "t", 1, ((0, 0), (4, 0), (4, 0.2), (0, 0.2)), z0=2.5, z1=3.0)
+    achados = interferencias([viga], [_caixa("Tubo 50", 1.95, -1, 2.7, 2.05, 1, 2.8)])
+    a = anotacoes(achados, "EST × HID", {"V1": "V1"})
+    assert len(a) == 1 and a[0].disciplina == "EST × HID" and a[0].elemento == "V1"
+    assert a[0].titulo == "Interferência V1 × Tubo 50" and a[0].marcacoes[0].pontos[0][0] == pytest.approx(2.0, abs=0.01)
+    assert anotacoes(achados, "EST × HID", {"V1": "V1"}, existentes=a) == []
+
+
+def test_botao_interferencias(qtbot, tmp_path):
+    """O botão cria as anotações: tubo de hidráulica atravessando o 1º pilar do edifício-exemplo."""
+    from estructo.cena3d import Cena3D
+    from estructo.modelo import arquivo
+    from estructo.modelo.modelos_ifc import novo_modelo
+    from estructo_ui.dicas_botoes import DICAS_BOTOES
+    from estructo_ui.janela_principal import JanelaPrincipal
+    jp = JanelaPrincipal()
+    qtbot.addWidget(jp)
+    jp.projeto = arquivo.abrir("exemplos/Edificio-exemplo-3D" + arquivo.EXTENSAO)
+    e = jp.projeto.edificios[0]
+    assert jp.registro.implementado("bim.interferencias") and DICAS_BOTOES["bim.interferencias"]
+    cena = Cena3D()
+    cena.carregar(e)
+    pilar = next(p for p in cena.exibidos.values() if p.tipo == "Pilar")
+    c = np.asarray(pilar.contorno, float)
+    cx, cy, zm = *(c.min(axis=0) + c.max(axis=0)) / 2, (pilar.z0 + pilar.z1) / 2
+    tubo = tmp_path / "hid.ifc"
+    tp = Prisma("T:t:1", "T", "Tubo", pilar.pavimento_id, 1,
+                ((cx - 2, cy - 0.03), (cx + 2, cy - 0.03), (cx + 2, cy + 0.03), (cx - 2, cy + 0.03)),
+                z0=zm - 0.03, z1=zm + 0.03)
+    exportar_ifc([tp], tubo, nomes={"T": "Tubo 50"})
+    e.modelos_ifc = [novo_modelo(str(tubo), "EST × HID", "hid")]
+    antes = len(e.anotacoes)
+    assert jp.verificar_interferencias(e) >= 1
+    assert any(a.disciplina == "EST × HID" and "Tubo 50" in a.titulo for a in e.anotacoes[antes:])

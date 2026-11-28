@@ -574,6 +574,9 @@ ETAPAS: tuple[Etapa, ...] = (
         AbaRibbon("Coordenação", (GrupoRibbon("Coordenação", (_g("bim.compatibilizacao", "Compatibilização",
                                                                   "compatibilizacao",
                                                                   palavras=("EST × HID", "EST × ARQ", "interferências")),
+                                                               # 28/11/2026: estrutura × IFC das disciplinas
+                                                               _g("bim.interferencias", "Interferências", "interferencia",
+                                                                  palavras=("clash", "conflitos", "tubos", "furos")),
                                                                _g("bim.bcf", "BCF", "bcf",
                                                                   palavras=("conflitos", "coordenação")),
                                                                # 27/11/2026: capturas e anotações entram sozinhas

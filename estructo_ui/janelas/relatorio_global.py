@@ -126,7 +126,8 @@ class NavegadorRelatorios(QTextBrowser):
 class JanelaRelatorioGlobal(QDialog):
     def __init__(self, ocorrencias: list, pai: QWidget | None = None, titulo: str = "Processamento global",
                  duracao: float | None = None, contexto: rr.Contexto | None = None,
-                 ao_conferir: Callable[[str, bool], None] | None = None, inicio: str = "inicio") -> None:
+                 ao_conferir: Callable[[str, bool], None] | None = None, inicio: str = "inicio",
+                 ao_acao: Callable[[str, str], None] | None = None) -> None:
         super().__init__(pai)
         self.setObjectName("janelaRelatorioGlobal")
         self.setWindowTitle(f"Relatórios e ocorrências — {titulo}")
@@ -135,6 +136,7 @@ class JanelaRelatorioGlobal(QDialog):
         self.ocorrencias = list(ocorrencias)
         self.contexto = contexto
         self.ao_conferir = ao_conferir
+        self.ao_acao = ao_acao               # 3D, curvas de interação, diagramas: a janela principal abre
         self.historico: list[str] = []
         self.endereco = ""
         coluna = QVBoxLayout(self)
@@ -208,10 +210,13 @@ class JanelaRelatorioGlobal(QDialog):
         elif texto.startswith("estructo:"):
             self.ir(texto[len("estructo:"):])
         elif texto.startswith("acao:"):
-            acao, _, grupo = texto[len("acao:"):].partition("/")
-            if self.ao_conferir is not None:
-                self.ao_conferir(grupo, acao == "conferir")
-            self.ir(self.endereco, guardar=False)
+            acao, _, alvo = texto[len("acao:"):].partition("/")
+            if acao in ("conferir", "desmarcar"):
+                if self.ao_conferir is not None:
+                    self.ao_conferir(alvo, acao == "conferir")
+                self.ir(self.endereco, guardar=False)
+            elif self.ao_acao is not None:
+                self.ao_acao(acao, alvo)
 
     def texto_da_pagina(self) -> str:
         return self.navegador.toPlainText()

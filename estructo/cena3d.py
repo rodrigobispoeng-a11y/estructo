@@ -380,6 +380,38 @@ class Cena3D:
             return []
         return [p for p in self.por_elemento.get(elemento, ()) if peca_de(p) == chave]
 
+    def vizinhos(self, elemento_id: str, folga: float = 0.02, excluir_tipos: Iterable[str] = ()) -> list[str]:
+        """Os elementos que tocam este (caixas envolventes que se encostam, com a `folga` em m): as vigas que chegam no
+        pilar, os pilares e as vigas que apoiam a viga, o pilar sobre a sapata. Para o «ver em 3D» dos relatórios
+        (pedido do Eng. Rodrigo, 28/11/2026: o pilar em 3D com as vigas chegando nele em transparência)."""
+        caixa = self.caixa(self.por_elemento.get(elemento_id, ()))
+        if caixa is None:
+            return []
+        x0, y0, z0, x1, y1, z1 = caixa
+        excluir = frozenset(excluir_tipos)
+        saida = []
+        for outro, prismas in self.por_elemento.items():
+            if outro == elemento_id or any(p.tipo in excluir for p in prismas):
+                continue
+            for p in prismas:
+                a = p.caixa
+                if (a[0] <= x1 + folga and a[3] >= x0 - folga and a[1] <= y1 + folga and a[4] >= y0 - folga
+                        and a[2] <= z1 + folga and a[5] >= z0 - folga):
+                    saida.append(outro)
+                    break
+        return saida
+
+    def focar(self, elemento_id: str, opacidade: float = 0.35) -> list[str]:
+        """Isola o elemento com os vizinhos, os vizinhos transparentes, e seleciona o elemento; devolve os vizinhos.
+        As lajes ficam de fora (cobrem o pilar e as vigas na vista; o pedido fala das vigas que chegam)."""
+        viz = self.vizinhos(elemento_id, excluir_tipos=("Laje",))
+        self.isolar([elemento_id, *viz])
+        self.definir_transparencia(self.transparentes & frozenset(self.por_elemento), False)
+        if viz:
+            self.definir_transparencia(viz, True, max(OPACIDADE_MINIMA, opacidade))
+        self.selecionar([elemento_id])
+        return viz
+
     def existe(self, chave: str) -> bool:
         return bool(self.prismas_de(chave))
 

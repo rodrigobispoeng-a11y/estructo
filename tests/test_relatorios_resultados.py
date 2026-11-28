@@ -252,3 +252,74 @@ def test_paginas_de_sapatas_e_blocos():
     pag = rr.pagina("grupo/sapatas", ctx)
     assert "barra:0.7833/" in pag and "σ máx / σadm" in pag and "✗" in pag
     assert rr._razao_de_texto("540 / 600") == (540.0, 600.0) and rr._razao_de_texto("540 / —") is None
+
+
+def test_atalhos_3d_curvas_e_diagramas_nas_paginas(global_pilares):
+    """Pedido do Eng. Rodrigo (28/11/2026): «ao clicar em um pilar ver ele em 3D com as vigas chegando nele com
+    transparência; poder entrar nas curvas resistentes, visualizar os diagramas de normal, momento»; «faça o mesmo
+    para os outros elementos»."""
+    _proj, ed, r = global_pilares
+    ctx = rr.Contexto(ed, r)
+    p1 = r.pilares.ordenados()[0]
+    pag = rr.pagina(f"pilar/{p1.pilar_id}", ctx)
+    assert f"acao:3d/{p1.pilar_id}" in pag and f"acao:esforcos/{p1.pilar_id}" in pag
+    lance = rr.pagina(f"pilar/{p1.pilar_id}/1", ctx)
+    assert f"acao:interacao/{p1.pilar_id}/1" in lance and f"acao:3d/{p1.pilar_id}" in lance
+    # o lance do processamento na numeração do relatório (1 = o mais baixo) traz a seção e as solicitações
+    la = ctx.lance_processado(p1.pilar_id, 1)
+    assert la is min(p1.lances, key=lambda x: x.cota_base) and la.resultado.solicitacoes
+    assert ctx.lance_processado(p1.pilar_id, 99) is None
+
+
+def test_atalho_3d_nas_fundacoes():
+    ed, r = _resultado_falso()
+    ctx = rr.Contexto(ed, r)
+    g = ctx.grupo(rgp.SAPATAS)
+    pag = rr.pagina("grupo/sapatas", ctx)
+    assert f"acao:3d/{g.elementos[0].elemento_id}" in pag and ">Ver<" in pag
+
+
+def test_janela_entrega_as_acoes_sem_trocar_de_pagina(qtbot, global_pilares):
+    from PySide6.QtCore import QUrl
+
+    from estructo_ui.janelas.relatorio_global import JanelaRelatorioGlobal
+    _proj, ed, r = global_pilares
+    ctx = rr.Contexto(ed, r)
+    acoes = []
+    j = JanelaRelatorioGlobal([], contexto=ctx, ao_acao=lambda a, alvo: acoes.append((a, alvo)))
+    qtbot.addWidget(j)
+    p1 = r.pilares.ordenados()[0]
+    j.ir(f"pilar/{p1.pilar_id}/1")
+    j._clicou(QUrl(f"acao:interacao/{p1.pilar_id}/1"))
+    j._clicou(QUrl(f"acao:3d/{p1.pilar_id}"))
+    assert acoes == [("interacao", f"{p1.pilar_id}/1"), ("3d", p1.pilar_id)]
+    assert j.endereco == f"pilar/{p1.pilar_id}/1"
+
+
+def test_principal_abre_o_pilar_em_3d_e_as_curvas(qtbot, global_pilares):
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.pilares.visualizador import VisualizadorInteracao
+    proj, ed, r = global_pilares
+    j = JanelaPrincipal()
+    qtbot.addWidget(j)
+    j.definir_projeto(proj)
+    j.mostrar_relatorio_global(ed, r)
+    p1 = r.pilares.ordenados()[0]
+    janela = j.acao_do_relatorio("3d", p1.pilar_id)
+    cena = janela.vista.cena
+    viz = cena.vizinhos(p1.pilar_id, excluir_tipos=("Laje",))
+    assert cena.selecao == {p1.pilar_id} and cena.isolados == frozenset([p1.pilar_id, *viz])
+    assert cena.transparentes == frozenset(viz)
+    v = j.acao_do_relatorio("interacao", f"{p1.pilar_id}/1")
+    assert isinstance(v, VisualizadorInteracao) and "lance 1" in v.windowTitle() + getattr(v, "titulo", "")
+    for w in (janela, v):
+        w.close()
+
+
+def test_resumo_estrutural_com_as_secoes_gerais(global_pilares):
+    proj, ed, r = global_pilares
+    pag = rr.pagina("resumo", rr.Contexto(ed, r, projeto=proj))
+    assert "Resumo estrutural" in pag and "Pavimentos" in pag and "Situação dos grupos" in pag
+    assert "Seções gerais indisponíveis" not in pag and "Materiais" in pag
+    sem = rr.pagina("resumo", rr.Contexto(ed, r))
+    assert "aparecem com o projeto aberto" in sem

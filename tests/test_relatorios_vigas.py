@@ -62,6 +62,8 @@ def test_paginas_de_vigas(global_vigas):
     for t in ("Flexão (seções de cálculo)", "Cortante e torção por vão", "Flechas (ELS-DEF)", "ℓ/250", "2 ramos"):
         assert t in viga, t
     assert [t for t, _a in rr.trilha(f"viga/{v.id}", ctx)] == ["Relatórios", "Vigas", "Viga V1"]
+    # atalhos (28/11/2026, «faça o mesmo para os outros elementos»): 3D com os apoios, Diagramas da viga, pórtico
+    assert f"acao:3d/{v.id}" in viga and f"acao:diagramas/{v.id}" in viga and f"acao:esforcos/{v.id}" in viga
 
 
 def test_viga_sem_dimensionamento_na_pagina():

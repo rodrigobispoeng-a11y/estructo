@@ -16,6 +16,7 @@ do modelo (m).
 """
 from __future__ import annotations
 
+import itertools
 import math
 
 import pyclipper
@@ -29,9 +30,10 @@ from estructo.modelo.piscinas import retangulo_do_trecho
 from estructo.piscinas import armacao as ar
 
 ESCALA_PADRAO = 25            # todo o detalhamento da piscina em 1:25 (28/11/2026 17h11)
-N_FORMA, N_NIVEL, N_MARCA_CORTE = 230, 231, 232
+N_FORMA, N_NIVEL, N_MARCA_CORTE, N_DEGRAU = 230, 231, 232, 233
 NIVEIS = ((N_SECAO, "Paredes"), (N_FORMA, "Contorno do fundo"), (N_COTA, "Cotas e títulos"), (N_NIVEL, "Níveis"),
-          (N_MARCA_CORTE, "Marcas dos cortes"), (N_TITULO, "Título"))
+          (N_MARCA_CORTE, "Marcas dos cortes"), (N_DEGRAU, "Parede do degrau (pontilhada)"), (N_TITULO, "Título"))
+TRACO_MM, VAO_MM = 1.0, 0.75       # a linha pontilhada da parede do degrau, desenhada em traços (sai igual em todo lugar)
 ESCALA_CLIPPER = 10000
 COTA_FACES, COTA_TOTAL = 4.5, 7.0   # afastamento das cotas (em t), além dos títulos das paredes
 MARCA_LIVRE = (2.2, 3.4)            # marca de corte do lado sem cotas (em t)
@@ -45,13 +47,67 @@ def nivel(z: float) -> str:
     return f"{'+' if v > 0 else '−'}{abs(v):.2f}".replace(".", ",")
 
 
-def _uniao_paredes(calc) -> list:
+def _degrau(ent, p) -> bool:
+    """A parede que divide a prainha: o topo dela é o fundo da laje mais alta (fica embaixo da água, D-833)."""
+    return any(abs(p.z_topo - lj.z_topo) < 1e-3 for lj in ent.lajes)
+
+
+def _uniao_paredes(calc, paredes=None) -> list:
     pc = pyclipper.Pyclipper()
-    for p in calc.entrada.paredes:
+    for p in calc.entrada.paredes if paredes is None else paredes:
         r = retangulo_do_trecho(p.p0, p.p1, p.espessura)
         pc.AddPath([(round(x * ESCALA_CLIPPER), round(y * ESCALA_CLIPPER)) for x, y in r], pyclipper.PT_SUBJECT, True)
     uniao = pc.Execute(pyclipper.CT_UNION, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
     return [[(x / ESCALA_CLIPPER, y / ESCALA_CLIPPER) for x, y in q] for q in uniao]
+
+
+def _fora_de(linhas: list, poligonos: list, folga: float = 0.002) -> list:
+    """Os trechos das linhas (abertas) fora dos polígonos alargados de `folga` (m): a linha que corre sobre a face
+    de uma parede, ou dentro dela, some."""
+    if not poligonos:
+        return linhas
+    # os polígonos chegam no sentido certo (externo anti-horário, furo horário): o offset alarga a parede
+    co = pyclipper.PyclipperOffset()
+    for q in poligonos:
+        co.AddPath([(round(x * ESCALA_CLIPPER), round(y * ESCALA_CLIPPER)) for x, y in q], pyclipper.JT_MITER,
+                   pyclipper.ET_CLOSEDPOLYGON)
+    alargados = co.Execute(folga * ESCALA_CLIPPER)
+    pc = pyclipper.Pyclipper()
+    for ln in linhas:
+        pc.AddPath([(round(x * ESCALA_CLIPPER), round(y * ESCALA_CLIPPER)) for x, y in ln], pyclipper.PT_SUBJECT, False)
+    pc.AddPaths(alargados, pyclipper.PT_CLIP, True)
+    arvore = pc.Execute2(pyclipper.CT_DIFFERENCE, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
+    return [[(x / ESCALA_CLIPPER, y / ESCALA_CLIPPER) for x, y in q] for q in pyclipper.OpenPathsFromPolyTree(arvore)]
+
+
+def _anti_horario(poligono) -> list:
+    pts = [tuple(p) for p in poligono]
+    area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pts, pts[1:] + pts[:1]))
+    return pts if area > 0 else pts[::-1]
+
+
+def _bordas(poligono) -> list:
+    pts = list(poligono)
+    return [[pts[i], pts[(i + 1) % len(pts)]] for i in range(len(pts))]
+
+
+def _pontilhada(f: sd._Folha, nivel: int, a, b) -> None:
+    """A linha de a a b em traços de TRACO_MM com vãos de VAO_MM no papel (projeção da parede do degrau)."""
+    L = math.dist(a, b)
+    if L < 1e-9:
+        return
+    passo, traco = (TRACO_MM + VAO_MM) * f.mm, TRACO_MM * f.mm
+    ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+    s = 0.0
+    while s < L - 1e-9:
+        e = min(s + traco, L)
+        f.prim(nivel, "Polilinha", [(a[0] + ux * s, a[1] + uy * s), (a[0] + ux * e, a[1] + uy * e)])
+        s += passo
+
+
+def _nome_lancado(nome: str) -> str:
+    """«PA1.1a» → «PA1.1»: as partes de uma parede lançada que acompanha o degrau do fundo (a parede é contínua)."""
+    return nome[:-1] if nome and nome[-1].isalpha() and nome[-2:-1].isdigit() else nome
 
 
 def _marca_nivel(f: sd._Folha, ponto, texto: str) -> None:
@@ -79,38 +135,58 @@ def documento(calc, escala: int = ESCALA_PADRAO) -> dd.DocumentoDesenho:
     f = sd._Folha(escala)
     t = f.t
     ent = calc.entrada
-    # paredes (a união) e o contorno de cada laje de fundo
-    contornos = _uniao_paredes(calc)
+    # paredes: a união das que sobem até o topo, contínuas no degrau do fundo (pedido do Eng. Rodrigo, 28/11/2026
+    # 17h45: «a parede externa é contínua»); a parede que divide a prainha, pontilhada (17h46), entre as outras; o
+    # contorno de cada laje de fundo só onde não corre sobre uma parede
+    cheias = [p for p in ent.paredes if not _degrau(ent, p)]
+    degraus = [p for p in ent.paredes if _degrau(ent, p)]
+    contornos = _uniao_paredes(calc, cheias)
     for c in contornos:
         f.prim(N_SECAO, "Polilinha", c, fechada=True)
+    for p in degraus:
+        for a, b in _fora_de(_bordas(retangulo_do_trecho(p.p0, p.p1, p.espessura)), contornos):
+            _pontilhada(f, N_DEGRAU, a, b)
+    paredes_em_planta = contornos + [_anti_horario(retangulo_do_trecho(p.p0, p.p1, p.espessura)) for p in degraus]
     for lj in ent.lajes:
-        f.prim(N_FORMA, "Polilinha", [tuple(p) for p in lj.contorno], fechada=True)
+        for ln in _fora_de([[*map(tuple, lj.contorno), tuple(lj.contorno[0])]], paredes_em_planta):
+            f.prim(N_FORMA, "Polilinha", ln)
     xs = [p[0] for c in contornos for p in c] + [p[0] for lj in ent.lajes for p in lj.contorno]
     ys = [p[1] for c in contornos for p in c] + [p[1] for lj in ent.lajes for p in lj.contorno]
     x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
     # títulos das paredes, do lado de fora (o da parede interna, do degrau, ao lado dela)
+    # as partes da mesma parede lançada (PA1.1a, PA1.1b) levam um título só, «PA1.1», com a maior altura (a do trecho
+    # mais fundo; o corte mostra o degrau), no meio desse trecho, longe das linhas de chamada das cotas
+    juntas: dict[str, list] = {}
     for p in ent.paredes:
+        juntas.setdefault(_nome_lancado(p.nome), []).append(p)
+    for nome, partes in juntas.items():
+        def altura(q):
+            lq = ar._laje_da_parede(ent, q)
+            return q.z_topo - (lq.z_topo - lq.espessura)
+        p = max(partes, key=altura)
         (xa, ya), (xb, yb) = p.p0, p.p1
-        lj = ar._laje_da_parede(ent, p)
-        rot = f"{p.nome} {round(p.espessura * 100):d}/{round((p.z_topo - (lj.z_topo - lj.espessura)) * 100):d}"
+        alt = altura(p)
+        rot = f"{nome} {round(p.espessura * 100):d}/{round(alt * 100):d}"
         mx, my = (xa + xb) / 2, (ya + yb) / 2
         e = p.espessura / 2
         if abs(ya - yb) < 1e-6:                          # horizontal
             fora = my >= cy
-            y = (my + e + 0.9 * t) if fora else (my - e - 0.9 * t)
+            d = (1.4 if _degrau(ent, p) else 0.9) * t
+            y = (my + e + d) if fora else (my - e - d)
             f.texto(N_COTA, rot, (mx, y))
         else:
             fora = mx >= cx
-            x = (mx + e + 0.9 * t) if fora else (mx - e - 0.9 * t)
+            d = (1.4 if _degrau(ent, p) else 0.9) * t       # a pontilhada do degrau não encosta no texto
+            x = (mx + e + d) if fora else (mx - e - d)
             f.texto(N_COTA, rot, (x, my), angulo=math.pi / 2)
     # cotas em cadeia: faces das paredes; a total mais afastada (embaixo e à direita)
     fx, fy = _faces(calc, "x"), _faces(calc, "y")
-    for a, b in zip(fx, fx[1:]):
+    for a, b in itertools.pairwise(fx):
         if b - a > 1e-3:
             f.cota((a, y0), (b, y0), (0.0, -1.0), COTA_FACES * t, b - a)
     f.cota((x0, y0), (x1, y0), (0.0, -1.0), COTA_TOTAL * t, x1 - x0)
-    for a, b in zip(fy, fy[1:]):
+    for a, b in itertools.pairwise(fy):
         if b - a > 1e-3:
             f.cota((x1, a), (x1, b), (1.0, 0.0), COTA_FACES * t, b - a)
     f.cota((x1, y0), (x1, y1), (1.0, 0.0), COTA_TOTAL * t, y1 - y0)

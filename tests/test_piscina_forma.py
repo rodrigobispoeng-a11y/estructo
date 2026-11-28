@@ -6,6 +6,9 @@ Contas à mão:
 - faces das paredes em x: −2,20 | −2,00 (PA1.4) · −0,10 | 0,10 (PA2) · 2,00 | 2,20 (PA1.2): cadeia 20 / 190 / 20 / 190 / 20
   e total 440 (cm);
 - faces em y: −1,20 | −1,00 (PA1.1) · 1,00 | 1,20 (PA1.3): cadeia 20 / 200 / 20 e total 240;
+- a parede externa é contínua (pedido das 17h45): um título por parede lançada (PA1.1, não PA1.1a e PA1.1b), com a
+  maior altura; a parede que divide a prainha (PA2) pontilhada entre as faces internas (17h46), de y = −1,00 a 1,00, nas
+  faces x = ±0,10; nenhuma linha do contorno dos fundos sobra (todas correm sobre uma parede);
 - títulos «nome espessura/altura», altura do topo da parede à face inferior da laje em que ela nasce: sobre a LF1
   1,20 − (0 − 0,25) = 1,45 → 20/145; sobre a LF2 1,20 − (0,60 − 0,25) = 0,85 → 20/85; PA2 (nasce na LF1, topo 0,60)
   0,60 + 0,25 = 0,85 → 20/85;
@@ -36,8 +39,9 @@ def test_planta_de_formas_da_prainha_a_mao():
     doc = pfo.documento(calc)
     t = _textos(doc)
     assert doc.tipo == "forma_piscina" and doc.escala == 25 and doc.pasta == "contencoes"
-    assert {"PA1.1a 20/145", "PA1.1b 20/85", "PA1.2 20/85", "PA1.3a 20/85", "PA1.3b 20/145", "PA1.4 20/145",
-            "PA2 20/85"} <= set(t)
+    # a parede externa é contínua (17h45): PA1.1a e PA1.1b levam um título só, com a altura do trecho mais fundo
+    assert [x for x in t if x.startswith("PA")] == ["PA1.1 20/145", "PA1.2 20/85", "PA1.3 20/145", "PA1.4 20/145",
+                                                   "PA2 20/85"]
     i = t.index("PA2 20/85") + 1
     assert t[i:i + 6] == ["20", "190", "20", "190", "20", "440"]
     assert t[i + 6:i + 10] == ["20", "200", "20", "240"]
@@ -58,3 +62,15 @@ def test_cortes_escolhidos_marcados_na_forma():
 def test_textos_nao_se_tocam():
     doc = pfo.documento(pp.calcular(None, *_prainha()))
     assert pf._colisoes(doc.objetos, doc.escala, 0.0) == 0
+
+
+def test_parede_externa_continua_e_degrau_pontilhado():
+    doc = pfo.documento(pp.calcular(None, *_prainha()))
+    assert not [o for o in doc.objetos if o.nivel == pfo.N_FORMA]
+    tracos = [o.primitiva.pontos for o in doc.objetos if o.nivel == pfo.N_DEGRAU]
+    assert len(tracos) > 20                                    # em traços, não uma linha só
+    xs = sorted({round(p[0], 6) for tr in tracos for p in tr})
+    ys = [p[1] for tr in tracos for p in tr]
+    assert xs == [-0.1, 0.1] and min(ys) >= -1.0 - 1e-6 and max(ys) <= 1.0 + 1e-6
+    secao = [o for o in doc.objetos if o.nivel == pfo.N_SECAO]
+    assert len(secao) == 2                                     # o anel das paredes externas: contorno e furo

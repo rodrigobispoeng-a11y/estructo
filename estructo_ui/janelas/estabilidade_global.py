@@ -60,6 +60,14 @@ def situacao_da_combinacao(ln: es.LinhaCombinacao) -> str:
     return "nós fixos: horizontais × 1" if ln.fator == 1.0 else f"horizontais × {_num(ln.fator, 3)}"
 
 
+def suave(cor: str, fracao: float) -> QColor:
+    """A cor do tema misturada ao fundo da vista: `fracao` da cor, o resto do fundo (cores suaves do gráfico polar,
+    pedido do Eng. Rodrigo de 28/11/2026 01h30 Cuiabá)."""
+    a, b = QColor(cor), QColor(CORES.fundo_vista)
+    return QColor(round(a.red() * fracao + b.red() * (1 - fracao)), round(a.green() * fracao + b.green() * (1 - fracao)),
+                  round(a.blue() * fracao + b.blue() * (1 - fracao)))
+
+
 class GraficoPolar(QWidget):
     """γz (ou FAVt) por ângulo de vento em coordenadas polares: 0° à direita (+X), 90° em cima (+Y)."""
 
@@ -92,14 +100,12 @@ class GraficoPolar(QWidget):
         if r_max <= 10:
             return
         p.setPen(Qt.PenStyle.NoPen)
-        for valor, cor, alfa in ((self.maximo(), CORES.vermelho, 28), (1.3, CORES.ambar, 22),
-                                 (self.limite, CORES.verde_ok, 55)):
-            q = QColor(cor)
-            q.setAlpha(alfa)
-            p.setBrush(q)
+        for valor, cor, fracao in ((self.maximo(), CORES.vermelho, 0.05), (1.3, CORES.ambar, 0.08),
+                                   (self.limite, CORES.verde_ok, 0.12)):
+            p.setBrush(suave(cor, fracao))
             r = self.raio(valor, r_max)
             p.drawEllipse(c, r, r)
-        grade = QColor(CORES.borda_forte)
+        grade = suave(CORES.borda_forte, 0.55)
         p.setBrush(Qt.BrushStyle.NoBrush)
         fonte = QFont(self.font())
         fonte.setPointSizeF(max(6.5, fonte.pointSizeF() - 2))
@@ -108,14 +114,16 @@ class GraficoPolar(QWidget):
         while v <= self.maximo() + 1e-9:
             r = self.raio(v, r_max)
             forte = abs(v - 1.3) < 1e-9 or abs(v - self.limite) < 1e-9
-            p.setPen(QPen(QColor(CORES.ambar if abs(v - 1.3) < 1e-9 else CORES.verde_ok if forte else grade),
-                          1.4 if forte else 0.6))
+            # linhas finas e pontilhadas (pedido de 28/11/2026 01h30 Cuiabá); as dos limites um pouco mais visíveis
+            p.setPen(QPen(suave(CORES.ambar, 0.55) if abs(v - 1.3) < 1e-9 else
+                          suave(CORES.verde_ok, 0.55) if forte else grade, 0.8 if forte else 0.5,
+                          Qt.PenStyle.DotLine))
             p.drawEllipse(c, r, r)
             if v < self.maximo() - 1e-9:                 # o último fica sob o rótulo do 90°
                 p.setPen(QColor(CORES.texto_secundario))
                 p.drawText(QPointF(c.x() + 3, c.y() - r - 2), f"{v:.2f}".replace(".", ","))
             v = round(v + 0.05, 6)
-        p.setPen(QPen(grade, 0.6))
+        p.setPen(QPen(grade, 0.5, Qt.PenStyle.DotLine))
         for a in range(0, 360, 30):
             t = math.radians(a)
             p.drawLine(c, QPointF(c.x() + r_max * math.cos(t), c.y() - r_max * math.sin(t)))
@@ -132,18 +140,17 @@ class GraficoPolar(QWidget):
             t = math.radians(a)
             pts.append((QPointF(c.x() + r * math.cos(t), c.y() - r * math.sin(t)), valor, t))
         if len(pts) > 1:
-            p.setPen(QPen(QColor(CORES.texto_secundario), 1.0, Qt.PenStyle.DotLine))
+            p.setPen(QPen(suave(CORES.texto_secundario, 0.6), 0.8, Qt.PenStyle.DotLine))
             for (q1, *_r1), (q2, *_r2) in zip(pts, pts[1:] + pts[:1]):
                 p.drawLine(q1, q2)
-        fonte.setBold(True)
         fonte.setPointSizeF(fonte.pointSizeF() + 1)
         p.setFont(fonte)
         for q, valor, t in pts:
-            cor = QColor(CORES.vermelho if valor is None or valor > 1.3 else
-                         CORES.ambar if valor > self.limite else CORES.verde_ok)
-            p.setPen(QPen(cor, 1.5))
+            cor = suave(CORES.vermelho if valor is None or valor > 1.3 else
+                        CORES.ambar if valor > self.limite else CORES.verde_ok, 0.8)
+            p.setPen(QPen(cor, 1.0))
             p.setBrush(QColor(CORES.fundo_vista))
-            p.drawEllipse(q, 3.5, 3.5)
+            p.drawEllipse(q, 3.0, 3.0)
             # o rótulo vai para fora, na direção do vento, a 26 px do centro no mínimo (valores perto de 1 não se
             # sobrepõem no meio do gráfico)
             d = max(26.0, math.hypot(q.x() - c.x(), q.y() - c.y()) + 14.0) + 18.0 * abs(math.cos(t))

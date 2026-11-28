@@ -72,6 +72,13 @@ def armadura_do_detalhe(edificio, doc) -> ArmaduraDoDetalhe | None:
         dados = (getattr(pav, "armadura_lajes_tqs", None) or {}).get(face)
     else:
         dados = getattr(elem, "armadura_tqs", None)
+        if dados and tipo == "sapata":
+            # T.5N3e: desenho fora do arranjo importado sai com a armação do Estructo; o detalhe não fica travado
+            from estructo.tqs.armadura_sapatas import importavel
+            xs, ys = zip(*elem.contorno) if elem.contorno else ((None,), (None,))
+            lados = (max(xs) - min(xs), max(ys) - min(ys)) if elem.contorno else (None, None)
+            if not importavel(dados, *lados):
+                return None
     return ArmaduraDoDetalhe(tipo, elem, pav, dict(dados), face) if dados else None
 
 

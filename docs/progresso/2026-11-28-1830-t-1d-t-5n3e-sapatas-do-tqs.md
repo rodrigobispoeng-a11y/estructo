@@ -12,5 +12,7 @@
   detalhadas da DIMSAP.LST; S1 lado a lado com a prancha 003 do TQS (9 N1 ø10 c/11 C=138; 9 N2 ø10 c/11 C=147).
 - Dúvida D-790 (faixa da frente D-790..799).
 - Testes: `tests/test_tqs_sapatas.py` (6), mais os de TQS, sapatas e importação (894 passaram).
-- Pendências: colar do pilar circular cotado «50,1» (polígono do círculo); sapata excêntrica, H0x ≠ H0y e malha
+- Revisor (1ª rodada, reprovado): ferros do desenho fora do arranjo descartados sem aviso, trava ligada com a
+  armação do Estructo e o `elif` do dimensionamento preso ao ramo do TQS. Corrigidos, com 4 testes a mais (10).
+- Pendências: «Conferir com o Estructo» ainda não inclui as sapatas; colar do pilar circular cotado «50,1» (polígono do círculo); sapata excêntrica, H0x ≠ H0y e malha
   superior sem exemplo do TQS.

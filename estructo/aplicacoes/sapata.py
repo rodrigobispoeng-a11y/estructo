@@ -766,7 +766,7 @@ def de_dict(dados: dict) -> SapataDados:
                                               "camada_externa", "parede", "tqs"})
     if desconhecidos:
         raise ValueError(f"dados da sapata: campos desconhecidos {sorted(desconhecidos)}")
-    for campo, tipo in (("malhas", dict), ("faixas", dict), ("pilares", list), ("estribos", list)):
+    for campo, tipo in (("malhas", dict), ("faixas", dict), ("pilares", list), ("estribos", list), ("tqs", dict)):
         if dados.get(campo) is not None and not isinstance(dados[campo], tipo):
             raise ValueError(f"dados da sapata: {campo} em formato inválido")
     try:

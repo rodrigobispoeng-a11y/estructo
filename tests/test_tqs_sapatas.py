@@ -152,3 +152,57 @@ def test_espacamento_do_rotulo_do_tqs_com_as_barras_na_largura_util():
     assert (externa, cob, avisos) == ("y", pytest.approx(0.03), [])
     assert malhas["inferior_y"].s == pytest.approx(1.03 / 8)
     assert malhas["inferior_x"].s == pytest.approx(0.13)                 # 9 × 13 = 117 ≤ 125 − 6 − 1 = 118
+
+
+def test_ferro_do_desenho_nao_importado_fica_avisado_no_detalhe():
+    """Revisão de 28/11: a malha superior do desenho (ainda não importada) não pode sumir calada do detalhe."""
+    from estructo.aplicacoes import do_modelo as dm
+    from estructo.aplicacoes import sapata as sp
+    e, _ = _edificio()
+    pav = e.pavimentos[0]
+    s1 = next(s for s in pav.sapatas if s.nome == "S1")
+    superior = {**_f(3, 9, 8.0, 94.0, 10.0, 11.0, [100.0, 3.0, 100.0, 102.0]), "superior": True}
+    s1.armadura_tqs = {**DADOS_S1, "ferros": [*DADOS_S1["ferros"], superior]}
+    arm = sp.detalhar(dm.dados_da_sapata(e, pav.id, s1, sp.dados_iniciais()))
+    assert [p.nome for p in arm.posicoes] == ["N1", "N2"]
+    assert any(a.startswith("N3: ferro do tipo 0 do TQS na sapata ainda não importado") for a in arm.avisos)
+
+
+def test_desenho_fora_do_arranjo_sem_trava_e_avisado():
+    from types import SimpleNamespace
+
+    from estructo.aplicacoes import detalhar as dtl
+    from estructo.tqs.trava import armadura_do_detalhe
+    e, _ = _edificio()
+    pav = e.pavimentos[0]
+    s1 = next(s for s in pav.sapatas if s.nome == "S1")
+    s1.armadura_tqs = {**DADOS_S1, "ferros": DADOS_S1["ferros"][:1]}
+    doc = SimpleNamespace(tipo="armadura_fundacao", nome="S1", pavimento_id=pav.id, aplicacao={"tipo": "sapata"})
+    assert armadura_do_detalhe(e, doc) is None
+    _feitos, avisos = dtl.dados_das_sapatas(e, pav)
+    assert any(a.startswith("S1: desenho do TQS (0001S001.DWG) fora do arranjo") for a in avisos)
+
+
+def test_sapata_girada_pelo_desenho_no_sistema_local():
+    """S12 (Xsap 120, Ysap 170, a 270°), desenho 0001S012.DWG: N1 14 ø10 c/12 reta 120 − 6 = 114 (paralela a x local),
+    N2 10 ø10 c/12 reta 170 − 6 = 164 — DIMSAP.LST: X 14 ø10 c/12, Y 10 ø10 c/12."""
+    from estructo.aplicacoes import do_modelo as dm
+    from estructo.aplicacoes import sapata as sp
+    e, _ = _edificio()
+    pav = e.pavimentos[0]
+    s12 = next(s for s in pav.sapatas if s.nome == "S12")
+    s12.armadura_tqs = {"arquivo": "0001S012.DWG", "avisos": [],
+                        "ferros": [_f(1, 14, 10.0, 114.0, 22.0, 12.0, [120.0, 3.0, 120.0, 167.0]),
+                                   _f(2, 10, 10.0, 164.0, 24.0, 12.0, [3.0, 0.0, 117.0, 0.0])]}
+    d = dm.dados_da_sapata(e, pav.id, s12, sp.dados_iniciais())
+    assert (round(d.B, 6), round(d.L, 6)) == (1.20, 1.70)
+    arm = sp.detalhar(d)
+    assert [(p.nome, p.direcao, p.quantidade, p.comprimento) for p in arm.posicoes] == [
+        ("N1", "x", 14, 22 + 114 + 22), ("N2", "y", 10, 24 + 164 + 24)]
+
+
+def test_reta_maior_que_o_lado_recusa_o_desenho():
+    dados = {**DADOS_S1, "ferros": [_f(1, 9, 10.0, 104.0, 22.0, 11.0, [100.0, 3.0, 100.0, 102.0]),
+                                    DADOS_S1["ferros"][1]]}
+    with pytest.raises(ValueError, match="não cabe"):
+        ts.malhas_do_tqs(dados, 1.00, 1.05)

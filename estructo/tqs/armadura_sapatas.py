@@ -67,6 +67,10 @@ def malhas_do_tqs(dados: dict, B: float, L: float):
     externa = max(("x", "y"), key=lambda d: (round(max(inf[d]["dobra_ini"], inf[d]["dobra_fim"]), 3), d == "x"))
     lado = {"x": 100 * B, "y": 100 * L}
     cob = (lado[externa] - inf[externa]["reto"]) / 2.0
+    for d, f in inf.items():
+        if f["reto"] >= lado[d]:
+            raise ValueError(f"N{f['n']}: reta de {f['reto']:g} cm do TQS não cabe no lado de {lado[d]:g} cm (desenho "
+                             "fora do sistema local da sapata?); fica a armação do Estructo")
     malhas = {}
     for d, f in inf.items():
         # o espaçamento do TQS é o do rótulo (S5: 9 barras «c/13» em 110 − 2·3 − 1 = 103 cm, a 12,9 de fato); as
@@ -89,11 +93,26 @@ def malhas_do_tqs(dados: dict, B: float, L: float):
     return malhas, externa, round(cob, 3) / 100.0, avisos
 
 
+def importavel(dados: dict, B: float | None = None, L: float | None = None) -> bool:
+    """O desenho tem o arranjo importado (as duas malhas de baixo, cabendo nos lados quando dados)."""
+    if B is None or L is None:
+        return set(inferiores(dados)) == {"x", "y"}
+    try:
+        malhas_do_tqs(dados, B, L)
+    except ValueError:
+        return False
+    return True
+
+
 def aplicar(arm, dados: dict):
     """A `ArmacaoSapata` do Estructo com os números, as retas e as pernas das posições do TQS (malhas de baixo)."""
     inf = inferiores(dados)
     avisos = [f"armadura importada do TQS ({dados.get('arquivo') or 'DWG'})"]
     avisos += [f"TQS: {a}" for a in dados.get("avisos", [])]
+    try:                                               # ferros do desenho que ficaram de fora, cobrimentos diferentes
+        avisos += malhas_do_tqs(dados, arm.dados.B, arm.dados.L)[3]
+    except ValueError as erro:
+        avisos.append(str(erro))
     posicoes = []
     for p in arm.posicoes:
         f = inf.get(p.direcao) if p.face == "inferior" else None
@@ -111,5 +130,7 @@ def aplicar(arm, dados: dict):
                                 espacamento=float(f.get("esp") or p.espacamento),
                                 origem=f"{p.origem} (importada do TQS)"))
     posicoes.sort(key=lambda p: int(p.nome[1:]) if p.nome[1:].isdigit() else 999)
-    restos = [a for a in arm.avisos if not a.startswith("Hipótese da D-382")]
+    # a hipótese da D-382 só vale se sobrou posição do Estructo (malha superior ou estribos)
+    do_estructo = any(p.face != "inferior" for p in posicoes) or bool(arm.estribos)
+    restos = [a for a in arm.avisos if do_estructo or not a.startswith("Hipótese da D-382")]
     return replace(arm, posicoes=posicoes, avisos=avisos + restos)

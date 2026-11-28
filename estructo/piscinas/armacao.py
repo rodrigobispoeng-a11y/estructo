@@ -50,6 +50,13 @@ class Trecho:
     quantidade: int
     barra: str                         # «ø10 c/15»
     primeira: int = 0                  # horizontais em faixas (degrau, D-833): a 1.ª fileira do trecho, do topo
+    # fileiras desenhadas no corte desta superfície; difere de `quantidade` na parte da parede contínua cujas
+    # horizontais são as da parte vizinha (quantidade 0: a barra conta uma vez só, na dona da fileira)
+    fileiras: int | None = None
+
+    @property
+    def desenhadas(self) -> int:
+        return self.quantidade if self.fileiras is None else self.fileiras
 
 
 @dataclass
@@ -93,48 +100,45 @@ class ArmacaoPiscina:
                     if (t.superficie, t.direcao, t.rotulo) == (superficie, direcao, rotulo))
 
 
-ALFA_0T = 2.0      # NBR 6118:2023, 9.5.2.2.1, tab. 9.4: mais de 50 % das barras emendadas na mesma seção (D-833)
-
-
-def traspasse(phi: float, lb_ma: float) -> float:
-    """ℓ0t da emenda por traspasse da horizontal no degrau (m), NBR 6118:2023, 9.5.2.2.1: α0t·ℓb,nec com
-    As,calc/As,ef = 1, ≥ ℓ0t,mín = máx(0,3·α0t·ℓb; 15ø; 200 mm). `phi` em mm, `lb_ma` em m."""
-    return max(ALFA_0T * lb_ma, 0.3 * ALFA_0T * lb_ma, 15 * phi / 1000.0, 0.20)
-
-
-def _horizontais(ent, p, phi: float, s: float, n: int, c_agua: float, c_solo: float, lb) -> list:
-    """As faixas de horizontais da parede `p`, de cima para baixo: em cada fileira, cada ponta vai a um canto (perna
-    ℓb na parede do canto, D-830) ou continua na parede seguinte da mesma linha, no degrau do fundo (prainha), com
-    emenda por traspasse ℓ0t além do encontro das linhas médias (D-833). (forma, pernas, 1.ª fileira, quantidade)."""
-    L = math.hypot(p.p1[0] - p.p0[0], p.p1[1] - p.p0[1])
+def _horizontais(ent, p, phi: float, s: float, n: int, c_agua: float, c_solo: float, lb, prioridade) -> list:
+    """As faixas de horizontais da parede `p`, de cima para baixo. A parede externa é contínua no degrau do fundo
+    (pedido do Eng. Rodrigo, 28/11/2026 17h45; cartão das 17h52: «contínuas de canto a canto»): em cada fileira, a barra
+    corre pelas partes da mesma linha que têm horizontais naquela cota, de canto a canto, sem emenda; cada ponta entra
+    ℓb na parede do canto (D-830). A fileira é contada uma vez só, na parte «dona» (a de maior As da face, `prioridade`);
+    nas outras ela só é desenhada (quantidade 0). (forma, pernas, 1.ª fileira, fileiras, é dona, parte dona)."""
     perna = cm(lb(phi, False))
-    l0t = traspasse(phi, lb(phi, False))
 
-    def ponta(pt, z) -> str:
-        for q in ent.paredes:
-            if q is p or not any(math.dist(pt, v) < 1e-6 for v in (q.p0, q.p1)):
-                continue
-            # a parede seguinte tem horizontais nesta cota: acima do topo da laje dela, abaixo do topo dela
-            if _colineares(p, q) and _laje_da_parede(ent, q).z_topo - TOL <= z <= q.z_topo + TOL:
-                return "traspasse"
-        return "canto"
+    def tem(q, z) -> bool:                   # a parte q tem horizontais nesta cota (acima do topo da laje dela)
+        return _laje_da_parede(ent, q).z_topo - TOL <= z <= q.z_topo + TOL
+
+    def cadeia(z) -> list:
+        membros, aberto = [p], [p]
+        while aberto:
+            a = aberto.pop()
+            for pt in (a.p0, a.p1):
+                for q in ent.paredes:
+                    if q in membros or not _colineares(p, q) or not tem(q, z):
+                        continue
+                    if any(math.dist(pt, v) < 1e-6 for v in (q.p0, q.p1)):
+                        membros.append(q)
+                        aberto.append(q)
+        return membros
+
+    ux, uy = p.p1[0] - p.p0[0], p.p1[1] - p.p0[1]
     faixas: list = []
     for k in range(n):
         z = p.z_topo - c_agua - k * s
-        chave = (ponta(p.p0, z), ponta(p.p1, z))
+        membros = cadeia(z)
+        u = [v[0] * ux + v[1] * uy for q in membros for v in (q.p0, q.p1)]
+        L = (max(u) - min(u)) / math.hypot(ux, uy)
+        dona = max(membros, key=prioridade)
+        chave = (cm(L + p.espessura - 2 * c_solo), dona is p, dona.nome)
         if faixas and faixas[-1][0] == chave:
             faixas[-1][2] += 1
         else:
             faixas.append([chave, k, 1])
-    saida = []
-    for (a, b), k0, nk in faixas:
-        if a == b == "canto":                                # de canto externo a canto externo
-            saida.append(("U", (perna, cm(L + p.espessura - 2 * c_solo), perna), k0, nk))
-        elif a == b == "traspasse":
-            saida.append(("reta", (cm(L + 2 * l0t),), k0, nk))
-        else:                                                # um canto e um traspasse
-            saida.append(("L", (perna, cm(L + p.espessura / 2 - c_solo + l0t)), k0, nk))
-    return saida
+    por_nome = {q.nome: q for q in ent.paredes}
+    return [("U", (perna, reto, perna), k0, nk, e_dona, por_nome[dona]) for (reto, e_dona, dona), k0, nk in faixas]
 
 
 def _colineares(p, q) -> bool:
@@ -292,9 +296,21 @@ def armar(calc, crit: dp.CriteriosDimensionamento | None = None) -> ArmacaoPisci
             else:                                                  # horizontais
                 livre = p.z_topo - lj.z_topo
                 n = math.floor((livre - c_agua) / s + TOL) + 1
-                for forma, pernas, k0, nk in _horizontais(ent, p, phi, s, n, c_agua, c_solo, lb):
-                    brutas.append(("parede", phi, forma, pernas,
-                                   Trecho(a.superficie, a.direcao, a.rotulo, nk, str(a.barra), k0)))
+                faces = {x.superficie: x for x in calc.dimensionamento.armaduras
+                         if x.direcao == "a" and x.rotulo == a.rotulo and x.barra is not None}
+
+                def prioridade(q, faces=faces):
+                    """A parte dona da fileira contínua: a de maior As na face; empate, a mais alta, depois a 1.ª."""
+                    f = faces.get(q.nome)
+                    area = f.barra.diametro ** 2 / f.barra.espacamento if f is not None else 0.0
+                    return (round(area, 9), round(q.z_topo - _laje_da_parede(ent, q).z_topo, 6),
+                            -ent.paredes.index(q))
+                for forma, pernas, k0, nk, e_dona, dona in _horizontais(ent, p, phi, s, n, c_agua, c_solo, lb,
+                                                                         prioridade):
+                    fd = faces.get(dona.nome, a)
+                    brutas.append(("parede", fd.barra.diametro, forma, pernas,
+                                   Trecho(a.superficie, a.direcao, a.rotulo, nk if e_dona else 0, str(fd.barra), k0,
+                                          fileiras=nk)))
                 continue
             brutas.append(("parede", phi, forma, pernas, Trecho(a.superficie, a.direcao, a.rotulo, n, str(a.barra))))
     brutas += _reforcos_de_canto(calc, ent, c_agua, c_sup, lb, avisos)
@@ -312,4 +328,6 @@ def armar(calc, crit: dp.CriteriosDimensionamento | None = None) -> ArmacaoPisci
     posicoes = list(grupos.values())
     for i, p in enumerate(posicoes, start=1):
         p.nome = f"N{i}"
+        if p.comprimento > 1200:
+            avisos.append(f"{p.nome}: C = {p.comprimento} cm passa da barra comercial de 12 m; prever emenda.")
     return ArmacaoPiscina(calc.nome, posicoes, c_agua, c_solo, ent.fck, aco, avisos, c_sup)

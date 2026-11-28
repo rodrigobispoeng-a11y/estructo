@@ -241,7 +241,7 @@ def _corte(f: sd._Folha, calc, arm: ar.ArmacaoPiscina, eixo: str, plano: float |
             z_cima_h = z_cima - pv / 2 - ph / 2
             r = max(ph / 2, 0.13 * t)
             # as faixas da face (degrau do fundo: as fileiras com traspasse são outro N, D-833), de cima para baixo
-            faixas = sorted(((tr.primeira, tr.quantidade, q) for q in arm.posicoes for tr in q.trechos
+            faixas = sorted(((tr.primeira, tr.desenhadas, q) for q in arm.posicoes for tr in q.trechos
                              if (tr.superficie, tr.direcao, tr.rotulo) == (p.nome, "a", rot)), key=lambda x: x[0])
             for k0, nk, hq in faixas:
                 ks = [k for k in range(k0, k0 + nk) if k < n]

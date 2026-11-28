@@ -11,12 +11,8 @@ com o fundo em dois níveis:
 Contas à mão (fck 30, CA-50, ℓb,má ø10 = 47,65 cm, ver `test_piscina_ps5_armacao`):
 - cada laje do fundo tem as plantas positiva e negativa: 4 plantas;
 - PA1.1a e PA1.1b estão na mesma linha (y = −1,10) e se encontram em (0; −1,10): não é canto, então não há L de reforço
-  parede-parede ali; a horizontal continua com emenda por traspasse (NBR 6118:2023, 9.5.2.2.1, tab. 9.4, α0t = 2,0):
-  ℓ0t = 2,0·47,65 = 95,3 cm ≥ ℓ0t,mín = máx(0,3·95,3; 15·1,0; 20) = 28,6 cm;
-- horizontal com um canto e um traspasse, em L: perna ℓb,má = 48 cm; reto = L + t/2 − c_solo + ℓ0t
-  = 210 + 10 − 5 + 95,3 = 310,3 → 311 cm;
-- fileiras da PA1.1a, de cima para baixo, z_k = 1,20 − 0,045 − k·s: há traspasse onde a PA1.1b tem horizontais, de
-  0,60 (topo da LF2) até o topo; abaixo, a ponta vai à PA2 (canto, U).
+  parede-parede ali; a parede externa é contínua (cartão de 17h52): a horizontal corre de canto a canto, sem emenda,
+  nas cotas em que as duas partes têm horizontais (z ≥ 0,60, topo da LF2); abaixo, só a PA1.1a, até o canto com a PA2.
 """
 import math
 import sys
@@ -73,28 +69,36 @@ def test_paredes_na_mesma_linha_nao_sao_canto(calc):
     assert cantos == {"PA1.1b/PA1.2", "PA1.2/PA1.3a", "PA1.3b/PA1.4", "PA1.1a/PA1.4"}
 
 
-def test_traspasse_no_degrau_a_mao(calc):
+def test_horizontais_continuas_de_canto_a_canto_a_mao(calc):
+    """A parede externa é contínua (cartão de 28/11/2026 17h52, «contínuas de canto a canto»): acima do topo da LF2
+    (z ≥ 0,60) a horizontal da PA1.1 vai do canto com a PA1.4 ao canto com a PA1.2 sem emenda; abaixo, só a PA1.1a tem
+    horizontais, do canto com a PA1.4 ao canto com a PA2. À mão (ℓb,má ø10 = 47,65 → perna 48; c = 5 cm):
+    - contínua: L = 2,10 − (−2,10) = 4,20; reto = 4,20 + 0,20 − 2·0,05 = 4,30 m → U 48/430/48;
+    - só na PA1.1a: L = 2,10; reto = 2,20 → U 48/220/48;
+    - a fileira contínua conta uma vez só, na parte de maior As da face (empate: a mais alta, a PA1.1a)."""
     arm = ar.armar(calc)
-    assert ar.traspasse(10.0, 0.4765) == pytest.approx(0.953)
-    face = next(a for a in calc.dimensionamento.armaduras if (a.superficie, a.direcao, a.rotulo) == ("PA1.1a", "a",
-                                                                                                    "interna"))
-    s = face.barra.espacamento
-    assert face.barra.diametro == 10.0
+    fa = {a.superficie: a for a in calc.dimensionamento.armaduras if a.direcao == "a" and a.rotulo == "interna"}
+    area = {k: f.barra.diametro ** 2 / f.barra.espacamento for k, f in fa.items()}
+    dona = "PA1.1b" if area["PA1.1b"] > area["PA1.1a"] + 1e-9 else "PA1.1a"
+    outra = "PA1.1a" if dona == "PA1.1b" else "PA1.1b"
+    s = fa["PA1.1a"].barra.espacamento
     n = math.floor((1.20 - 0.045) / s + 1e-6) + 1
-    n_trasp = math.floor((1.155 - 0.60) / s + 1e-6) + 1           # fileiras com z ≥ 0,60
-    faixas = sorted(((t.primeira, t.quantidade, p) for p in arm.posicoes for t in p.trechos
+    n_cont = math.floor((1.155 - 0.60) / s + 1e-6) + 1             # fileiras da PA1.1a com z ≥ 0,60
+    faixas = sorted(((t.primeira, t.quantidade, t.desenhadas, p) for p in arm.posicoes for t in p.trechos
                      if (t.superficie, t.direcao, t.rotulo) == ("PA1.1a", "a", "interna")), key=lambda x: x[0])
-    assert [(k0, q) for k0, q, _ in faixas] == [(0, n_trasp), (n_trasp, n - n_trasp)]
-    emenda, canto = faixas[0][2], faixas[1][2]
-    assert emenda.forma == "L" and emenda.pernas == (48, 311)
+    assert [(k0, d) for k0, _q, d, _p in faixas] == [(0, n_cont), (n_cont, n - n_cont)]
+    continua, canto = faixas[0][3], faixas[1][3]
+    assert continua.forma == "U" and continua.pernas == (48, 430, 48)
     assert canto.forma == "U" and canto.pernas == (48, 220, 48)
-    # a PA1.1b tem horizontais só acima da LF2, todas com a emenda do lado da PA1.1a
-    f3 = next(a for a in calc.dimensionamento.armaduras if (a.superficie, a.direcao, a.rotulo) == ("PA1.1b", "a",
-                                                                                                  "interna"))
-    n3 = math.floor((1.20 - 0.60 - 0.045) / f3.barra.espacamento + 1e-6) + 1
-    t3 = [t for p in arm.posicoes for t in p.trechos if (t.superficie, t.direcao, t.rotulo) == ("PA1.1b", "a", "interna")]
-    assert len(t3) == 1 and t3[0].quantidade == n3
-    assert arm.posicao("PA1.1b", "a", "interna").forma == "L"
+    assert faixas[1][1] == n - n_cont                                # abaixo da LF2 a PA1.1a é dona
+    # a contínua conta só na dona; na outra parte ela é só desenhada
+    t_outra = [t for p in arm.posicoes for t in p.trechos if (t.superficie, t.direcao, t.rotulo) == (outra, "a",
+                                                                                                    "interna")]
+    t_dona = [t for p in arm.posicoes for t in p.trechos if (t.superficie, t.direcao, t.rotulo) == (dona, "a",
+                                                                                                   "interna")]
+    assert t_outra and all(t.quantidade == 0 for t in t_outra if t.primeira == 0)
+    assert any(t.quantidade > 0 and t.primeira == 0 for t in t_dona)
+    assert all(p.forma == "U" for p in arm.posicoes for t in p.trechos if t.direcao == "a" and p.parte == "parede")
 
 
 def test_detalhe_sai_com_as_faixas(calc):
@@ -102,9 +106,8 @@ def test_detalhe_sai_com_as_faixas(calc):
     assert doc is not None
     textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None]
     arm = ar.armar(calc)
-    emenda = next(p for p in arm.posicoes if p.forma == "L" and p.parte == "parede" and len(p.pernas) == 2
-                  and p.pernas[1] > 100)
-    assert any(t.endswith(f" {emenda.nome}") for t in textos)
+    continua = next(p for p in arm.posicoes if p.forma == "U" and p.parte == "parede" and p.pernas[1:2] == (430,))
+    assert any(t.endswith(f" {continua.nome}") for t in textos)
 
 
 def test_planta_da_prainha_so_com_as_paredes_dela(calc):

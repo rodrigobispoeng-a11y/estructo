@@ -55,7 +55,7 @@ jobs:
   onde:
     if: >-
       vars.CI_HOSPEDADO == '1' && (
-      (github.event_name == 'pull_request' && vars.FILA_LOTE == '0' && !github.event.pull_request.draft
+      (github.event_name == 'pull_request' && format('{0}', vars.FILA_LOTE) == '0' && !github.event.pull_request.draft
        && contains(github.event.pull_request.labels.*.name, 'pronto'))
       || inputs.escopo == 'pr')
     runs-on: ubuntu-latest
@@ -82,7 +82,7 @@ jobs:
       always() && (
         (github.event_name != 'pull_request' && inputs.escopo != 'pr')
         || (vars.CI_HOSPEDADO != '1' && (inputs.escopo == 'pr' || (github.event_name == 'pull_request'
-            && vars.FILA_LOTE == '0' && !github.event.pull_request.draft
+            && format('{0}', vars.FILA_LOTE) == '0' && !github.event.pull_request.draft
             && contains(github.event.pull_request.labels.*.name, 'pronto'))))
         || (needs.onde.result != 'skipped' && needs.onde.outputs.alvo != 'linux'))
     # Runner próprio no Predator do Eng. Rodrigo (Windows 11), decisão de 12/11/2026:
@@ -157,10 +157,12 @@ jobs:
 
   # Lote ligado (padrão desde 28/11/2026, pedido do Eng. Rodrigo: «agrupar o máximo de PRs»): o PR com `pronto` não
   # roda a suíte sozinho; o evento dele só chama a fila, que o junta ao próximo lote (uma rodada para vários PRs).
-  # FILA_LOTE = 0 (variável do repositório) volta ao CI por PR.
+  # FILA_LOTE = 0 (variável do repositório) volta ao CI por PR. Sempre comparar por format(): variável que não existe
+  # vale null, e null == '0' é verdadeiro nas expressões do Actions (converte os dois para número), o que religava a
+  # suíte em cada PR e desligava o fila-pr (28/11/2026).
   fila-pr:
     if: >-
-      github.event_name == 'pull_request' && vars.FILA_LOTE != '0' && !github.event.pull_request.draft
+      github.event_name == 'pull_request' && format('{0}', vars.FILA_LOTE) != '0' && !github.event.pull_request.draft
       && contains(github.event.pull_request.labels.*.name, 'pronto')
     runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 15

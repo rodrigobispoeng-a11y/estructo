@@ -51,7 +51,7 @@ def tabela_aco(posicoes) -> me.Tabela:
         comp = n * c / 100.0
         massa = comp * massa_linear(p.phi)
         total += massa
-        linhas.append([nome, texto_bitola(p.phi), str(n), str(int(round(c))), _br(comp), _br(massa)])
+        linhas.append([nome, texto_bitola(p.phi), str(n), str(round(c)), _br(comp), _br(massa)])
     return me.Tabela(list(COLUNAS_ACO), linhas, ["Total", "", "", "", "", _br(total)])
 
 
@@ -333,6 +333,53 @@ def avisos_de_conferencia(registro, memorias) -> list[str]:
     return avisos
 
 
+def auditoria_do_memorial(registro, memorias) -> list:
+    """U.15r3: o anexo de auditoria do memorial (`me.Secao`), pelo registro do último processamento global: revisão e
+    data, a conferência de cada grupo das memórias (assinatura do processamento e aceite do engenheiro, R.1) e os
+    avisos da Central dos elementos do memorial. Só escreve o que foi registrado."""
+    from estructo import resultados_grupos as rgp
+    from estructo.avisos import Central
+    if registro is None or not getattr(registro, "existe", False):
+        return [me.Secao("Processamento", [me.Paragrafo(
+            "Memorial gerado do cálculo desta sessão, sem processamento global registrado no projeto: não há "
+            "assinatura nem aceite dos grupos a conferir.")])]
+    secoes = [me.Secao("Processamento", [me.ChaveValor([
+        ("Revisão do processamento global", str(registro.revisao)), ("Data", registro.data or me.NAO_INFORMADO)])])]
+    feitos = registro.grupos_processados or {}
+    conf = registro.conferencias or {}
+    por_grupo: dict[str, list] = {}
+    for m in memorias:
+        por_grupo.setdefault(chave_do_grupo(m) or "", []).append(m)
+    linhas = []
+    for chave, ms in por_grupo.items():
+        assinatura = feitos.get(chave, "")
+        reg = conf.get(chave) or {}
+        if not assinatura:
+            aceite = "grupo fora do processamento global"
+        elif not reg:
+            aceite = "não conferido"
+        elif reg.get("assinatura") != assinatura:
+            aceite = f"resultado mudou desde o aceite de {reg.get('data', '')}".strip()
+        else:
+            quem = reg.get("responsavel")
+            aceite = f"aceito em {reg.get('data', '')}" + (f" ({quem})" if quem else "")
+        linhas.append([rgp.TITULOS.get(chave, chave or "Outros"), str(len(ms)), me.pior(m.situacao for m in ms),
+                       assinatura[:8] or "—", aceite])
+    secoes.append(me.Secao("Conferência dos grupos", [me.Tabela(
+        ["Grupo", "Elementos", "Situação no memorial", "Assinatura", "Aceite do engenheiro"], linhas)]))
+    nomes = {m.elemento_id: m.elemento for m in memorias}
+    try:
+        central = Central.de_dicionario(registro.avisos or {})
+    except (ValueError, KeyError, TypeError):
+        central = Central()
+    avisos = [a for a in central.avisos() if a.elemento_id in nomes]
+    blocos = ([me.Tabela(["Gravidade", "Código", "Elemento", "Mensagem"],
+                         [[a.gravidade, a.codigo, nomes[a.elemento_id], me.limpar(a.mensagem)] for a in avisos])]
+              if avisos else [me.Paragrafo("Nenhum aviso da Central para os elementos deste memorial.")])
+    secoes.append(me.Secao("Avisos da Central dos elementos do memorial", blocos))
+    return secoes
+
+
 def id_da_contencao(doc) -> str | None:
     """O id do muro ou da cortina de um detalhe de contenção (o que o resultado do cálculo usa), ou None."""
     app = doc.aplicacao or {}
@@ -469,6 +516,6 @@ def conclusao(memorias, avisos=()) -> tuple[str, str, list]:
     if not memorias:
         return "Conclusão condicionada.", "Nenhum elemento detalhado no edifício.", unicos
     if unicos:
-        return ("Conclusão condicionada.", "Os elementos só podem ser liberados depois de resolvidos os itens da "
-                "lista de pendências para liberação.", unicos)
+        return ("Conclusão condicionada.", ("Os elementos só podem ser liberados depois de resolvidos os itens da "
+                                            "lista de pendências para liberação."), unicos)
     return "Conclusão.", "Todos os elementos do memorial atendem às verificações calculadas.", []

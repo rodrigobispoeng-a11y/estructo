@@ -30,6 +30,7 @@ POR_TIPO, POR_PAVIMENTO = "Por tipo de elemento", "Por pavimento"
 # linha; seções em tabela; o passo que não atende abre com a conta). Completo: o passo a passo inteiro (o antigo
 # «Detalhado»).
 BASICO, INTERMEDIARIO, COMPLETO = "Básico", "Intermediário", "Completo"
+ANEXO_AUDITORIA = "Anexo A — Auditoria do processamento"
 NIVEIS = (BASICO, INTERMEDIARIO, COMPLETO)
 RESUMIDO, DETALHADO = BASICO, COMPLETO               # nomes antigos (P.9c), mesmos níveis
 _NIVEIS_ANTIGOS = {"Resumido": BASICO, "Detalhado": COMPLETO}
@@ -531,6 +532,8 @@ def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO
     rodape = f"{dados['codigo']} · Rev. {rev} · {folha.data_emissao or me.NAO_INFORMADO}"
     titulos = _numeradas(nivel)
     num = {t: f"{k + 1}. {t}" for k, t in enumerate(titulos)}
+    titulos.append(ANEXO_AUDITORIA)                   # U.15r3: o anexo vai no sumário, sem número de seção
+    num[ANEXO_AUDITORIA] = ANEXO_AUDITORIA
     grupos_ = grupos(memorias, agrupamento, edificio)
     rotulo, texto_conclusao, pendencias = mm.conclusao(memorias, avisos)
 
@@ -617,6 +620,11 @@ def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO
     corpo += [Paragraph(f"Normas de referência: ver {k}.2. Documento gerado pelo Estructo a partir do modelo do "
                         f"edifício, no nível {_e(nivel.lower())} de informação; um elemento sem verificação calculada "
                         "aparece como NÃO VERIFICADO.", est["corpo"])]
+    corpo += [PageBreak(), h1(ANEXO_AUDITORIA)]
+    for j, sec in enumerate(mm.auditoria_do_memorial(getattr(edificio, "processamento", None), memorias), 1):
+        corpo.append(Paragraph(f"A.{j} {_e(sec.titulo)}", est["h2"]))
+        for b in sec.blocos:
+            corpo += _bloco(b, est, largura)
 
     def montar(total, paginas):
         from reportlab.platypus import SimpleDocTemplate as _Base

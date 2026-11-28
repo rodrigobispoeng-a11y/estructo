@@ -106,6 +106,58 @@ def _cobrimento(rotulo: str, crit: dp.CriteriosDimensionamento) -> float:
     return crit.cobrimento_solo if rotulo in ("externa", "inferior") else crit.cobrimento
 
 
+def _reforcos_de_canto(calc, ent, c_agua: float, c_sup: dict, lb, avisos: list) -> list:
+    """Reforços de canto (pedido do Eng. Rodrigo, 28/11/2026 16h10; hipótese D-831, conservadora), barras em L no
+    canto reentrante, do lado da água:
+
+    - parede–fundo: ao longo da face interna de cada parede do contorno, com a bitola e o espaçamento das verticais
+      internas; cada perna passa ℓb (boa aderência, NBR 6118, 9.3.1 e 9.4.2.4) da face do outro elemento, mais o
+      cobrimento até o vértice da barra: perna = ℓb + c. Quantidade = ⌊(L − t − 2c)/s⌋ + 1 (o comprimento livre da
+      face interna entre as paredes do canto).
+    - parede–parede: em cada canto entre duas paredes do contorno, na altura livre, com a maior bitola e o menor
+      espaçamento das horizontais internas das duas; pernas ℓb (má aderência, horizontais acima de 30 cm do fundo,
+      9.3.1) + c. Quantidade = ⌊(altura livre − c)/s⌋ + 1.
+
+    As pernas ficam limitadas à altura livre da parede e à metade do vão do fundo, com aviso."""
+    dim = {(a.superficie, a.direcao, a.rotulo): a for a in calc.dimensionamento.armaduras if a.barra is not None}
+    contorno = [p for p in ent.paredes if (p.nome, "b", "externa") in dim or (p.nome, "a", "externa") in dim]
+    saida = []
+    for p in contorno:
+        a = dim.get((p.nome, "b", "interna"))
+        if a is None:
+            continue
+        lj = _laje_da_parede(ent, p)
+        L = math.hypot(p.p1[0] - p.p0[0], p.p1[1] - p.p0[1])
+        phi, s = a.barra.diametro, a.barra.espacamento
+        perna = lb(phi, True) + c_agua
+        livre = p.z_topo - lj.z_topo - c_agua
+        x0, y0, x1, y1 = _caixa(lj.contorno)
+        meio_vao = min(x1 - x0, y1 - y0) / 2
+        p_parede, p_fundo = min(perna, livre), min(lb(phi, True) + c_sup.get(lj.nome, c_agua), meio_vao)
+        if p_parede < perna - 1e-9 or p_fundo < perna - 1e-9:
+            avisos.append(f"{p.nome}: reforço do canto com o fundo limitado pela altura livre ou pelo vão (D-831).")
+        n = math.floor((L - p.espessura - 2 * c_agua) / s + TOL) + 1
+        saida.append(("parede", phi, "L", (cm(p_parede), cm(p_fundo)),
+                      Trecho(p.nome, "fundo", "interna", n, str(a.barra))))
+    # cantos entre paredes do contorno: as que dividem um ponto (a ponta de uma é a ponta da outra)
+    for i, p in enumerate(contorno):
+        for q in contorno[i + 1:]:
+            if not any(math.dist(u, v) < 1e-6 for u in (p.p0, p.p1) for v in (q.p0, q.p1)):
+                continue
+            ap, aq = dim.get((p.nome, "a", "interna")), dim.get((q.nome, "a", "interna"))
+            if ap is None or aq is None:
+                continue
+            phi = max(ap.barra.diametro, aq.barra.diametro)
+            s = min(ap.barra.espacamento, aq.barra.espacamento)
+            lj = _laje_da_parede(ent, p)
+            livre = min(p.z_topo, q.z_topo) - lj.z_topo
+            perna = cm(lb(phi, False) + c_agua)
+            n = math.floor((livre - c_agua) / s + TOL) + 1
+            saida.append(("parede", phi, "L", (perna, perna),
+                          Trecho(f"{p.nome}/{q.nome}", "canto", "interna", n, str(dp.Barra(phi, s)))))
+    return saida
+
+
 def armar(calc, crit: dp.CriteriosDimensionamento | None = None) -> ArmacaoPiscina:
     """`calc`: `processamento.CalculoPiscina`. As faces sem barra (dimensionamento que não fechou) ficam de fora, com
     aviso."""
@@ -166,6 +218,7 @@ def armar(calc, crit: dp.CriteriosDimensionamento | None = None) -> ArmacaoPisci
                 n = math.floor((livre - c_agua) / s + TOL) + 1
                 forma = "U"
             brutas.append(("parede", phi, forma, pernas, Trecho(a.superficie, a.direcao, a.rotulo, n, str(a.barra))))
+    brutas += _reforcos_de_canto(calc, ent, c_agua, c_sup, lb, avisos)
     # agrupa as barras iguais; a ordem: fundo (inferior, superior), depois as paredes, como aparecem. O fundo e as
     # paredes nunca dividem uma posição: o fundo é detalhado como laje, nas plantas de armação (pedido do Eng. Rodrigo,
     # 28/11/2026 15h48), e as paredes no detalhe da piscina

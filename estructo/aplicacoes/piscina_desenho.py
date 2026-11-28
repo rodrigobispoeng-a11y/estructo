@@ -78,6 +78,30 @@ def _paredes_cortadas(calc, eixo: str, plano: float) -> list:
     return sorted(saida, key=lambda q: q[1])
 
 
+def _reforco_fundo(arm: ar.ArmacaoPiscina, lj, p, u: float, dentro: float):
+    """O L de reforço do canto parede–fundo da parede `p` cortada em `u` (D-831), no corte: a perna de pé por dentro
+    das horizontais internas (do lado do miolo da parede), a deitada por baixo da malha superior do fundo, para dentro
+    da piscina. None se a parede não tem o reforço."""
+    try:
+        r = arm.posicao(p.nome, "fundo", "interna")
+        v = arm.posicao(p.nome, "b", "interna")
+        h = arm.posicao(p.nome, "a", "interna")
+    except StopIteration:
+        return None, None
+    c = arm.cobrimento
+    e = p.espessura / 2
+    pv, ph, pr = v.diametro / 1000.0, h.diametro / 1000.0, r.diametro / 1000.0
+    ub = u + dentro * (e - c) - dentro * pv / 2                   # eixo da vertical interna
+    ur = ub - dentro * (pv / 2 + ph + pr / 2)                     # por dentro das horizontais
+    sup = sum(arm.posicao(lj.nome, d_, "superior").diametro for d_ in ("a", "b")
+              if any(t.superficie == lj.nome and t.direcao == d_ and t.rotulo == "superior"
+                     for q in arm.posicoes for t in q.trechos)) / 1000.0
+    zr = lj.z_topo - arm.cobrimento_sup(lj.nome) - sup - pr / 2
+    a, b = r.pernas[0] / 100.0, r.pernas[1] / 100.0
+    # as pernas pelo eixo, a partir do vértice (o mesmo comprimento da tabela)
+    return r, [(ur, zr + a), (ur, zr), (ur + dentro * b, zr)]
+
+
 def _rotulo(f: sd._Folha, texto: str, ponto: tuple, angulo: float = 0.0) -> None:
     f.texto(N_COTA, texto, ponto, angulo=angulo)
 
@@ -175,6 +199,12 @@ def _corte(f: sd._Folha, calc, arm: ar.ArmacaoPiscina, eixo: str) -> list:
                     face_u = u + lado * e
                     md._linha_de_faixa(f, (uh, z_cima_h - (n - 1) * esp), (uh, z_cima_h), (lado, 0.0),
                                        abs(face_u - uh) + 2.5 * t, f"{n} {h.nome}")
+    # reforço do canto parede–fundo (D-831): o L no canto reentrante, do lado da água
+    for p, u in cortadas:
+        r, pts = _reforco_fundo(arm, lj, p, u, 1.0 if u < meio else -1.0)
+        if r is not None:
+            with f.no_conjunto(r.nome):
+                f.prim(N_BARRA, "Polilinha", pts)
     # cotas: comprimento e espessura da laje, altura e espessura de uma parede
     f.cota((u0, zb), (u1, zb), (0.0, -1.0), 4.0 * t, u1 - u0)
     f.cota((u1, zb), (u1, zt), (1.0, 0.0), 3.0 * t, zt - zb)
@@ -198,6 +228,9 @@ def _pontos(pos: ar.PosicaoPiscina, espelhado: bool = False) -> list[tuple[float
     if pos.forma == "gancho":
         s = -1.0 if espelhado else 1.0
         return [(s * p[0], 0.0), (0.0, 0.0), (0.0, p[1]), (s * p[2], p[1])]
+    if pos.forma == "L":                       # reforço de canto (D-831): perna de pé e perna deitada
+        s = -1.0 if espelhado else 1.0
+        return [(0.0, p[0]), (0.0, 0.0), (s * p[1], 0.0)]
     return [(0.0, 0.0), (sum(p), 0.0)]
 
 
@@ -222,6 +255,18 @@ def _croqui(f: sd._Folha, arm: ar.ArmacaoPiscina, pos: ar.PosicaoPiscina, espelh
         # a chamada do ferro fica fora da perna mais longa (`ferro_desenho`): a cota dessa perna vai por dentro
         pernas = list(itertools.pairwise(pts))
         longa = max(range(len(pernas)), key=lambda k: math.dist(*pernas[k]))
+        # a perna em que o desenho do ferro põe a chamada de fato (no L de pernas quase iguais não é a mais longa)
+        from estructo.desenho import ferro_desenho as fdz
+        rep = fdz.representacao(f.objetos[-1].ferro, f.escala, formato=FORMATO)
+        if rep.textos:
+            q = rep.textos[0].pontos[0]
+
+            def dist_seg(k):
+                (ax, ay), (bx, by) = pernas[k]
+                L2 = (bx - ax) ** 2 + (by - ay) ** 2 or 1e-12
+                tt = max(0.0, min(1.0, ((q[0] - ax) * (bx - ax) + (q[1] - ay) * (by - ay)) / L2))
+                return math.dist(q, (ax + tt * (bx - ax), ay + tt * (by - ay)))
+            longa = min(range(len(pernas)), key=dist_seg)
         for k, (dim, (a, b)) in enumerate(zip(pos.pernas, pernas)):
             fora = -1.0 if k == longa else 1.0
             mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
@@ -285,6 +330,19 @@ def _croquis_alinhados(f: sd._Folha, calc, arm: ar.ArmacaoPiscina, eixo: str, co
             else:
                 sd._mover_croqui(objs, x_esq - c[2], z_barra - min(fy))
                 x_esq = _caixa_toda(f, objs)[0] - 3.0 * t
+        # o L do canto com o fundo (D-831), na cota da perna deitada, depois das verticais
+        r, pts = _reforco_fundo(arm, lj, p, u, -1.0 if direita else 1.0)
+        if r is not None and r.nome not in feitos:
+            feitos.add(r.nome)
+            objs = _croqui(f, arm, r, espelhado=direita)       # como está no corte
+            fy = [y for o in objs if o.ferro is not None for _x, y in o.ferro.pontos]
+            c = _caixa_toda(f, objs)
+            if direita:
+                sd._mover_croqui(objs, x_dir - c[0], pts[1][1] - min(fy))
+                x_dir = _caixa_toda(f, objs)[2] + 3.0 * t
+            else:
+                sd._mover_croqui(objs, x_esq - c[2], pts[1][1] - min(fy))
+                x_esq = _caixa_toda(f, objs)[0] - 3.0 * t
     # as horizontais das paredes paralelas ao corte, embaixo, no x da barra (de canto externo a canto externo)
     y_lin = _caixa_toda(f, f.objetos[n0:] + list(corte))[1] - 3.0 * t
     for p in calc.entrada.paredes:
@@ -317,6 +375,7 @@ def notas(calc, arm: ar.ArmacaoPiscina) -> list[str]:
              f"{sd.texto_cm(arm.cobrimento_solo)} cm nas faces com solo. Medidas em cm."),
             f"Aço {arm.aco}; concreto fck = {arm.fck:g} MPa.",
             "Forma das barras e ancoragens: hipótese D-830 (conservadora), a confirmar.",
+            "Reforços de canto em L (parede-fundo e parede-parede), do lado da água: hipótese D-831.",
             *[f"Fundo {lj.nome}: armaduras nas plantas positiva e negativa do fundo (detalhado como laje)."
               for lj in calc.entrada.lajes if lj.apoiada_no_solo][:1],
             "Juntas de concretagem com mata-junta (fita) entre o fundo e as paredes.",

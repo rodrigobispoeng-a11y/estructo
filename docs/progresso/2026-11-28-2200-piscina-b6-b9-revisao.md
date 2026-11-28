@@ -21,3 +21,18 @@ distribuição».
 - Os cortes da piscina não têm mais texto de ferro (fundo e paredes).
 - As horizontais de cada face da parede ganham a faixa de distribuição por fora da face, com a seta aberta e
   «14 N5». É a mesma linha dos corridos do muro (`muro_desenho._linha_de_faixa`).
+
+### Reforços de canto (28/11/2026 16h10 Cuiabá, D-831)
+
+Pedido do Eng. Rodrigo: «Adicione as armaduras de reforço entre paredes e laje de fundo e entre as paredes-paredes».
+
+- `armacao._reforcos_de_canto` cria dois reforços em L:
+  - parede–fundo: as pernas são ℓb (boa aderência) + c, com a bitola e o espaçamento das verticais internas;
+  - parede–parede: as pernas são ℓb (má aderência) + c, com as horizontais internas.
+- No detalhe:
+  - o L parede–fundo aparece no canto do corte, e o croqui dele fica ao lado da seção, na cota da perna deitada;
+  - o L parede–parede tem croqui na coluna à direita;
+  - há uma nota que cita a D-831.
+- O croqui põe as cotas do lado oposto ao da chamada real do ferro (L de pernas quase iguais).
+- Teste: `test_reforcos_de_canto_a_mao`. Pernas de 38 e 53 cm, pelo ℓb exato. Quantidades: 40/20 por parede e 12 por
+  canto.

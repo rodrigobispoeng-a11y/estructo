@@ -82,5 +82,28 @@ def test_posicoes_iguais_somam(calc):
     chaves = [(p.diametro, p.forma, p.pernas) for p in arm.posicoes]
     assert len(chaves) == len(set(chaves))
     assert [p.nome for p in arm.posicoes] == [f"N{i}" for i in range(1, len(arm.posicoes) + 1)]
-    assert len({(t.superficie, t.direcao, t.rotulo) for p in arm.posicoes for t in p.trechos}) == \
-        len(calc.dimensionamento.armaduras)
+    # cada face dimensionada uma vez, mais os reforços de canto (D-831): 4 paredes com o fundo e 4 cantos
+    faces = {(t.superficie, t.direcao, t.rotulo) for p in arm.posicoes for t in p.trechos}
+    assert len([f for f in faces if f[1] not in ("fundo", "canto")]) == len(calc.dimensionamento.armaduras)
+    assert len([f for f in faces if f[1] in ("fundo", "canto")]) == 8
+
+
+def test_reforcos_de_canto_a_mao(calc):
+    """Reforços de canto (pedido de 28/11/2026 16h10, D-831), na piscina de teste (paredes ø10 c/10, t = 0,20 m,
+    altura livre 1,20 m, c = 4,5 cm):
+    - parede–fundo: L com pernas ℓb,boa + c = ⌈33,36 + 4,5⌉ = 38 (ℓb sem arredondar: ø/4·fyd/fbd = 333,6 mm);
+      quantidade por parede ⌊(L − t − 2c)/s⌋ + 1:
+      PA1.1 e PA1.3 (L = 4,20): ⌊3,91/0,10⌋ + 1 = 40; PA1.2 e PA1.4 (L = 2,20): ⌊1,91/0,10⌋ + 1 = 20; total 120;
+    - parede–parede: 4 cantos, L com pernas ℓb,má + c; ⌊(1,20 − 0,045)/0,10⌋ + 1 = 12 por canto; total 48."""
+    arm = ar.armar(calc)
+    fundo = arm.posicao("PA1.1", "fundo", "interna")
+    def lb_exato_cm(phi, boa):
+        return max(phi / 4 * FYD / (2.25 * (1.0 if boa else 0.7) * FCTD), 25 * phi) / 10
+    perna_boa = math.ceil(lb_exato_cm(10.0, True) + 4.5)
+    assert perna_boa == 38
+    assert fundo.forma == "L" and fundo.pernas == (perna_boa, perna_boa)
+    assert {t.superficie: t.quantidade for t in fundo.trechos} == {"PA1.1": 40, "PA1.2": 20, "PA1.3": 40, "PA1.4": 20}
+    assert fundo.quantidade == 120
+    canto = next(p for p in arm.posicoes if any(t.direcao == "canto" for t in p.trechos))
+    perna_ma = math.ceil(lb_exato_cm(10.0, False) + 4.5)            # 476,6 mm + 45 → 53
+    assert canto.pernas == (perna_ma, perna_ma) and len(canto.trechos) == 4 and canto.quantidade == 48

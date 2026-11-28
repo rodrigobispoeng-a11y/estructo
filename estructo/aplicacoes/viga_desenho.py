@@ -1507,6 +1507,10 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
                                               "ramos": e.ramos, "tipo": "Em C" if e.em_c else "Fechado" if e.fechado
                                               else "Normal", **_referencia_estribo(res, e)}
                                              for e in arm.estribos if not e.suspensao and e.papel != "interno"],
+                     # «Impor bitola» (TQS V26, 28/11/2026): as seções da flexão, a As delas (cm²) e a bitola do cálculo
+                     SECOES_DA_APLICACAO: [{"rotulo": sf.rotulo, "as": sf.resultado.as_adotada,
+                                            "positivo": not sf.rotulo.startswith("Apoio") and "negativo" not in sf.rotulo,
+                                            "phi_calculo": v.par.phi_long} for sf in res.flexao],
                      # armadura lateral no editor (pedido de 23/11/2026): a pele por marca, para o duplo clique
                      PELE_DA_APLICACAO: [{"marca": arm.marca(b), "s0": b.s0, "s1": b.s1, "phi": b.phi,
                                           "s_acima": b.s_acima, "s_abaixo": b.s_abaixo, "dobra_e": bool(b.gancho_e),
@@ -1525,6 +1529,7 @@ MODELO_3D = "modelo_3d"
 
 
 ESTRIBOS_DA_APLICACAO = "estribos"
+SECOES_DA_APLICACAO = "secoes_flexao"
 
 
 def _faixa_do_ferro(a: float, b: float, y: float, e: am.EstriboViga, m: float) -> list:

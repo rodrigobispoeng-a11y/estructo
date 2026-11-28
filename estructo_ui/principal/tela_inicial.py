@@ -846,11 +846,26 @@ class TelaInicialMixin:
         prot = getattr(janela, "protensao_pedido", None)
         if prot and self.aplicar_protensao(edificio, doc, prot):           # aba «Protensão» (W.7, 23/11/2026)
             return True
+        bitolas = getattr(janela, "bitolas_pedido", None)
+        if bitolas is not None and self.aplicar_bitolas_impostas(edificio, doc, bitolas):   # «Impor bitola» (28/11)
+            return True
         bloco = getattr(janela, "bloco_armadura_pedido", None)
         if bloco and self.aplicar_armadura_bloco(edificio, *bloco):       # painel do bloco (TQS V26, 28/11/2026)
             return True
         editado = getattr(janela, "furo_editado_pedido", None)
         return bool(editado and self.alterar_furo_da_viga(edificio, doc.id, *editado))   # «Editar furo» (23/11/2026)
+
+    def aplicar_bitolas_impostas(self, edificio, doc, bitolas: dict) -> bool:
+        """«Impor bitola» do editor de vigas (TQS V26, 28/11/2026; D-726): as φ por seção entram na viga (comando
+        `alterar`, com desfazer) e a viga se reprocessa com elas."""
+        from estructo.modelo import comandos as cm
+        viga_id = (doc.aplicacao or {}).get("viga_id") if isinstance(doc.aplicacao, dict) else None
+        viga = next((v for p in edificio.pavimentos for v in p.vigas if v.id == viga_id), None)
+        if viga is None:
+            return False
+        if not self._executar_dominio(cm.alterar(edificio, viga.id, bitolas_impostas=dict(bitolas))):
+            return False
+        return self.refazer_detalhe_pelo_calculo(doc.id)
 
     def aplicar_armadura_bloco(self, edificio, bloco_id: str, impostas: dict) -> bool:
         """Painel «Armadura longitudinal» do editor de blocos (TQS V26, 28/11/2026; D-723): a bitola, a quantidade e

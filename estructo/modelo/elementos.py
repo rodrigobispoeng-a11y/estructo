@@ -458,6 +458,9 @@ class Viga:
     # «Juntar ferros» e «Agrupar» do editor de armaduras (pedido do Eng. Rodrigo, 23/11/2026): as edições refeitas
     # depois de cada cálculo (`vigas.juncao`); cada uma {"modo", "face", "a": [s0, s1, φ], "b": [s0, s1, φ]}
     edicoes_armadura: list[dict[str, Any]] = field(default_factory=list)
+    # «Impor bitola» do editor (janela «Imposição de bitolas» do TQS V26, 28/11/2026): φ (mm) imposta por seção da
+    # flexão, pelo rótulo dela («Vão 1», «Apoio P2»); a viga se reprocessa com ela. Vazio = a bitola do cálculo
+    bitolas_impostas: dict[str, float] = field(default_factory=dict)
     # «Adicionar corte» do editor (23/11/2026): os cortes além dos automáticos, {"s": m na elevação do detalhe,
     # "nome": a letra sugerida na sequência ou o nome dado pelo engenheiro}
     cortes_extras: list[dict[str, Any]] = field(default_factory=list)
@@ -1884,6 +1887,9 @@ def validar_viga(viga: Viga, base: str) -> list:
                          ("tipo_estribo", TIPOS_ESTRIBO_VIGA), ("protensao", PROTENSAO_VIGA)):
         if _fora_da_lista(getattr(viga, campo), lista):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: opção desconhecida ({getattr(viga, campo)})."))
+    for rot, phi in (viga.bitolas_impostas or {}).items():
+        if not (isinstance(rot, str) and isinstance(phi, (int, float)) and not isinstance(phi, bool) and phi > 0):
+            p.append(Problema(ERRO, f"{base}.bitolas_impostas", f"{nome}: bitola imposta inválida ({rot}: {phi})."))
     for k, e in enumerate(viga.edicoes_armadura or []):
         estribo = isinstance(e, dict) and e.get("modo") in ("faixa_estribo", "dividir_estribo", "editar_estribo",
                                                                  "mover_fronteira_estribo", "armadura_lateral")

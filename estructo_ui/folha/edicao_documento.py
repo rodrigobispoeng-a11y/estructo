@@ -32,7 +32,7 @@ BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
 # T.5N2b (pedido do Eng. Rodrigo, 24/11/2026): com a armadura importada do TQS, os botões que mudam ferros ficam travados
 TRAVADOS_TQS = frozenset({"ferro_reto", "ferro_generico", "linha_em_ferro", "estribo", "grampo", "faixa", "editar_ferro",
                           "renumerar", "juntar_ferros", "agrupar_ferros", "duplicar_ferro", "furo_viga", "editar_furo",
-                          "faixa_estribos", "editar_faixa_estribos", "mover_fronteira", "armadura_lateral", "grampo_manual",
+                          "faixa_estribos", "editar_faixa_estribos", "mover_fronteira", "impor_bitola", "armadura_lateral", "grampo_manual",
                           "dividir_ferro", "quebrar_ferro", "alterar_dobra", "mover_ponta", "mover_ponta_traspasse", "mover_ferro", "unir_ferros", "escolher_alojamento", "adicionar_grampo", "estribo_pelas_barras",
                           "ferro_em_corte", "barras_em_circulo", "estribo_circular"})
 BOTOES_FERRO = ("Ferro reto", "Estribo", "Estribo circular", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
@@ -120,6 +120,8 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                                 g("editar_faixa_estribos", "Editar faixa", "editar_faixa_estribos"),
                                 # VIEMF do TQS V26: a fronteira entre duas faixas (pedido do Eng. Rodrigo, 28/11/2026)
                                 g("mover_fronteira", "Mover fronteira", "mover_fronteira"),
+                                # janela «Imposição de bitolas» do TQS V26: φ por apoio e por vão, reprocessa (28/11)
+                                g("impor_bitola", "Impor bitola", "impor_bitola"),
                                 # pele no trecho escolhido (pedido do Eng. Rodrigo, 23/11/2026)
                                 g("armadura_lateral", "Armadura lateral", "armadura_lateral"),
                                 # T.5N2b: a armadura importada do TQS fica travada até ser liberada (24/11/2026)
@@ -250,7 +252,7 @@ LARGURA_BARRA_LATERAL = 300     # px: propriedades e conferência, fixa (23/11/2
 # pedidos do editor que mudam o elemento do modelo e refazem o detalhe (aplicados sem fechar a janela, 24/11/2026)
 PEDIDOS_AO_MODELO = ("tipo_estribo_pedido", "liberar_tqs_pedido", "juntar_pedido", "furo_pedido",
                      "alojamento_pedido", "copiar_lance_pedido", "grampo_pedido", "corte_pedido",
-                     "protensao_pedido", "furo_editado_pedido", "bloco_armadura_pedido")
+                     "protensao_pedido", "furo_editado_pedido", "bloco_armadura_pedido", "bitolas_pedido")
 
 
 class EdicaoDocumento(CapturasEditor, EdicaoLaje):
@@ -333,6 +335,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                  "detalhe_tipico": self.inserir_detalhe_tipico,
                  "verificar_secao": self.verificar_secao, "efeitos_locais": self.efeitos_locais,
                  "multiplicador": self.pedir_multiplicador, "duplicar_ferro": self.duplicar_ferro_selecionado,
+                 "impor_bitola": self.impor_bitola,
                  **self.acoes_laje(),
                  "prot_restaurar_cabo": lambda: self.pedir_protensao({"tipo": "restaurar_cabo"}),
                  "prot_restaurar_detalhe": lambda: self.pedir_protensao({"tipo": "restaurar_detalhe"}),
@@ -1758,6 +1761,29 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.juntar_pedido = {"modo": "mover_fronteira_estribo", "s": self._s(s), "para": self._s(para)}
         self.pedir_ao_modelo()
         return True
+
+    def impor_bitola(self) -> bool:
+        """«Impor bitola» (janela «Imposição de bitolas» do TQS V26, 28/11/2026; D-726): a φ por seção da flexão vai à
+        viga (`Viga.bitolas_impostas`) e a viga se reprocessa; «Cálculo» devolve a seção à bitola do dimensionamento."""
+        from estructo.aplicacoes.viga_desenho import SECOES_DA_APLICACAO
+        viga = self._viga_do_detalhe()[1]
+        secoes = (self.vista.doc.aplicacao or {}).get(SECOES_DA_APLICACAO) if viga is not None else None
+        if not secoes:
+            self.mensagem.setText("Impor bitola: o detalhe não é de uma viga calculada do modelo")
+            return False
+        r = self.perguntar_bitolas(viga.nome, secoes, dict(viga.bitolas_impostas or {}))
+        if r is None or r == dict(viga.bitolas_impostas or {}):
+            return False
+        self.bitolas_pedido = r
+        self.pedir_ao_modelo()
+        return True
+
+    def perguntar_bitolas(self, nome: str, secoes: list, impostas: dict) -> dict | None:
+        from PySide6.QtWidgets import QDialog
+
+        from estructo_ui.janelas.impor_bitolas import JanelaImporBitolas
+        janela = JanelaImporBitolas(nome, secoes, impostas, self)
+        return janela.valores() if janela.exec() == QDialog.DialogCode.Accepted else None
 
     def _pele_da_marca(self, marca: int):
         from estructo.aplicacoes.viga_desenho import PELE_DA_APLICACAO

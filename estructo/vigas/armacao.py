@@ -134,6 +134,9 @@ class ParametrosArmacao:
     # bitolas para trocar a φ por menores de área equivalente (D-412): as da NBR 7480 do VigaCalc restritas às
     # disponíveis do escritório (`processamento.parametros_armacao`, otimização item 6)
     bitolas: tuple[float, ...] = pm.BITOLAS_MM
+    # «Impor bitola» (TQS V26, 28/11/2026): ((rótulo da seção, φ mm), ...) — a φ das barras de flexão daquela seção
+    # («Vão k» o positivo, «Apoio X» o negativo) no lugar da `phi_long`; n pela As e pelo MRd do arranjo real, como sempre
+    bitolas_impostas: tuple[tuple[str, float], ...] = ()
 
 
 # ---------------------------------------------------------------- ancoragem (armacao.py do VigaCalc)
@@ -821,6 +824,30 @@ def _n_barras(barras: list[BarraViga], face: str, x: float) -> int:
     return sum(b.qtd for b in barras if b.face == face and b.mrd_barra > 0 and b.s0 - 1e-6 <= x <= b.s1 + 1e-6)
 
 
+def _n_equivalente(barras: list[BarraViga], face: str, x: float, phi_long: float) -> float:
+    """Barras principais da face em x contadas como barras φ `phi_long` de mesma área (D-726): a `capacidade` é a de n
+    barras φ `phi_long`, e a barra de outra bitola (a imposta, ou a menor da troca nos vértices, D-412) entra pela
+    área dela, Σ qtd·A(φ) / A(φ_long). Só com barras φ `phi_long` é o n inteiro de `_n_barras`."""
+    aqui = [b for b in barras if b.face == face and b.mrd_barra > 0 and b.s0 - 1e-6 <= x <= b.s1 + 1e-6]
+    if all(abs(b.phi - phi_long) < 1e-9 for b in aqui):
+        return sum(b.qtd for b in aqui)
+    return sum(b.qtd * pm.area_barra(b.phi) for b in aqui) / pm.area_barra(phi_long)
+
+
+def _cap_equivalente(cap_fn, face: str, n: float, outros) -> float | None:
+    """MRd de n barras equivalentes (D-726, HIPÓTESE CONSERVADORA): n inteiro, o da `capacidade`; n fracionário, a
+    interpolação linear entre ⌊n⌋ e ⌊n⌋ + 1 barras. O MRd cresce com a área de forma côncava (o braço de alavanca diminui
+    com mais aço), então a reta entre os dois pontos fica abaixo da curva, a favor da segurança. None se ⌊n⌋ + 1 não cabe
+    (vale então o MRd de ⌊n⌋)."""
+    if abs(n - round(n)) < 1e-9:
+        return cap_fn(face, int(round(n)), outros)
+    lo = math.floor(n)
+    c0, c1 = cap_fn(face, lo, outros), cap_fn(face, lo + 1, outros)
+    if c0 is None:
+        return None
+    return c0 if c1 is None else c0 + (n - lo) * (c1 - c0)
+
+
 def descobertos(barras: list[BarraViga], res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao()) -> list:
     """Trechos onde o MRd das barras que passam ali (`capacidade`) não cobre a envoltória decalada do V.5
     (18.3.2.3.1; o «degrau» do TQS), nas duas faces, dentro das pontas das barras: (face, a, b, x, m, cap), com
@@ -837,7 +864,8 @@ def descobertos(barras: list[BarraViga], res: ResultadoViga, par: ParametrosArma
             if not ini - 1e-9 <= x <= fim + 1e-9:     # no cobrimento da ponta não há barra (ela termina no gancho)
                 continue
             m = sinal * y
-            cap = cap_fn(face, _n_barras(barras, face, x), outros_na_face(barras, face, x)) if m > TOL else 0.0
+            cap = (_cap_equivalente(cap_fn, face, _n_equivalente(barras, face, x, res.parametros.phi_long),
+                                    outros_na_face(barras, face, x)) if m > TOL else 0.0)
             pts.append((x, m, cap, m > TOL and (cap is None or m > cap * (1.0 + 1e-6) + 1e-6)))
         i = 0
         while i < len(pts):
@@ -955,6 +983,10 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
                 nb, arr, m_rd = nb + 1, novo, mrd(novo, positivo, bh)
             return nb, arr, m_rd, phi_
 
+        imposta = dict(par.bitolas_impostas).get(sf.rotulo)
+        if imposta:
+            # φ imposta pelo engenheiro: a quantidade sai da As e do MRd com ela; com 4 ou 6 ramos, n ≥ ramos (D-412)
+            return com(float(imposta), ramos if ramos > 2 and par.barra_nos_vertices else 2)
         if ramos <= 2 or not par.barra_nos_vertices:
             return com(phi, 2)
         opcoes = []
@@ -1263,11 +1295,11 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
         novas = False
         for face, a, b, xp, mp, _ in descobertos(barras, res, par):
             topo = face == SUPERIOR
-            n_ex = _n_barras(barras, face, xp)
+            n_ex = _n_equivalente(barras, face, xp, phi)
             outros = outros_na_face(barras, face, xp)
             k = mr = None
-            for kk in range(max(1, 2 - n_ex), 101):          # até não caberem mais barras
-                mr_kk = cap_fn(face, n_ex + kk, outros)
+            for kk in range(max(1, math.ceil(2 - n_ex - 1e-9)), 101):          # até não caberem mais barras
+                mr_kk = _cap_equivalente(cap_fn, face, n_ex + kk, outros)
                 if mr_kk is None:                     # não cabem mais barras: fica o aviso de cobertura
                     break
                 if mr_kk >= mp * (1 + 1e-9):
@@ -1295,7 +1327,8 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
             nova = barra(face, k, phi, pa, pb, ganchos[0], ganchos[1], f"reforço {face} em s = {_n(xp, 2)} m",
                          mr / (n_ex + k))
             comprimentos.append((f"{k} Ø{_b(phi)} {face} (reforço)", f"s = {_n(nova.s0, 3)} a {_n(nova.s1, 3)} m",
-                                 f"decalada {_n(mp)} kN·m de {_n(a, 3)} a {_n(b, 3)} m; {n_ex} + {k} barras: {_n(mr)} kN·m;"
+                                 f"decalada {_n(mp)} kN·m de {_n(a, 3)} a {_n(b, 3)} m; {n_ex if isinstance(n_ex, int) else _n(n_ex, 2)} + {k} barras: "
+                                 f"{_n(mr)} kN·m;"
                                  f" + ℓb = {_n(l_b * CM, 1)} cm"))
             novas = True
             break                                     # refaz a conferência com a barra nova

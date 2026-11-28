@@ -20,6 +20,9 @@ COR_PILAR = (0.55, 0.56, 0.58)
 COR_ESTACA = (0.62, 0.60, 0.55)
 COR_CARGA = (0.93, 0.62, 0.20)
 COR_REACAO = (0.20, 0.62, 0.40)
+# Q.8b5: tipo dos nós (22.3.2), na esfera do nó: CCC só bielas, CCT um tirante, CTT dois ou mais
+COR_NO = {"CCC": (0.80, 0.18, 0.15), "CCT": (0.93, 0.55, 0.12), "CTT": (0.13, 0.40, 0.80)}
+COR_NO_FALHA = (0.75, 0.05, 0.05)
 
 
 def _tela_tem_opengl() -> bool:
@@ -65,10 +68,12 @@ class Vista3DBloco(QWidget):
         self.cubo_navegacao = CuboNavegacao(self.janela, self.ren, self.interator, rotulos=self.ROTULOS_CUBO,
                                             widget=self.interator or self)
         self.cena: vb.CenaBloco | None = None
-        self.camadas = {"bielas", "tirantes", "nodal", "rotulos", "setas"}
+        self.camadas = {"bielas", "tirantes", "nodal", "rotulos", "setas", "tipo_nos", "triedro"}
         self.transparencia = 0.82
         self.destaque: str | None = None          # P.12d1: barra escolhida na tabela (BarraCena.nome)
         self.rotulos_so_destaque = False
+        # Q.8b5: id do nó → (classe CCC/CCT/CTT, taxa σ/limite ou None), da verificação dos nós (`nos.verificar`)
+        self.classes_nos: dict[str, tuple[str, float | None]] = {}
         self._primeira = True
 
     # ------------------------------------------------------------------ montagem dos atores
@@ -201,6 +206,39 @@ class Vista3DBloco(QWidget):
             if "rotulos" in self.camadas and (escolhida or pelo_criterio) and b.tipo != "nodal":
                 meio = tuple((b.a[k] + b.b[k]) / 2 for k in range(3))
                 saida.append(texto(meio, un.formatar_grandeza(b.forca, "forca"), vb.cor_forca(b.forca, cena.fmax)))
+        if "tipo_nos" in self.camadas and self.classes_nos:
+            from vtkmodules.vtkFiltersSources import vtkSphereSource
+            grupos: dict[str, list] = {}           # rótulos sem sobreposição: os nós de um pilar num rótulo só
+            for nid, xyz in cena.nos:
+                info = self.classes_nos.get(nid)
+                if info is None:
+                    continue
+                classe, taxa = info
+                esf = vtkSphereSource()
+                esf.SetCenter(*xyz)
+                esf.SetRadius(0.022 * dim)
+                esf.SetThetaResolution(20)
+                esf.SetPhiResolution(14)
+                saida.append(ator(esf, COR_NO.get(classe, (0.4, 0.4, 0.4))))
+                chave = nid.split(".")[0] if "." in nid and not nid.startswith(("S.", "A.")) else nid
+                grupos.setdefault(chave, []).append((xyz, classe, taxa))
+            if "rotulos" in self.camadas and not self.rotulos_so_destaque:
+                for chave, nos in grupos.items():
+                    topo = max(q[0][2] for q in nos)
+                    cx = sum(q[0][0] for q in nos) / len(nos)
+                    cy = sum(q[0][1] for q in nos) / len(nos)
+                    classes = "/".join(sorted({q[1] for q in nos}))
+                    taxas = [q[2] for q in nos if q[2] is not None]
+                    pior = max(taxas) if taxas else None
+                    falha = pior is not None and pior > 1.0 + 1e-9
+                    if len(nos) == 1 and not falha:
+                        continue                   # nó de estaca que atende: só a cor da esfera (legenda)
+                    rot = f"{chave} {classes}" + ("" if pior is None else f" {un.formatar_numero(pior, 2)}")
+                    # nó do pilar: rótulo acima do topo do bloco; nó de baixo: abaixo do fundo, fora das barras
+                    z = topo + 0.10 * dim if len(nos) > 1 or topo > 0.5 * dim else topo - 0.10 * dim
+                    saida.append(texto((cx, cy, z), rot, COR_NO_FALHA if falha else (0.20, 0.20, 0.20), 11))
+        if "triedro" in self.camadas:
+            saida += self._triedro(cena, dim)
         if "setas" in self.camadas:
             for s in cena.setas:
                 f = seta(s.p, s.v, 0.22 * dim)
@@ -211,6 +249,36 @@ class Vista3DBloco(QWidget):
                     base = tuple(s.p[k] - s.v[k] / n * 0.26 * dim for k in range(3))
                     saida.append(texto(base, s.rotulo, (0.25, 0.25, 0.25), 12))
         return saida
+
+    @staticmethod
+    def _triedro(cena, dim: float) -> list:
+        """Q.8b5: eixos x, y, z do bloco na origem do contrato (canto do contorno mais perto de (−x, −y), abaixo do
+        fundo para não cobrir as estacas), vermelho, verde e azul, com o nome na ponta."""
+        from vtkmodules.vtkRenderingAnnotation import vtkAxesActor
+        from vtkmodules.vtkCommonTransforms import vtkTransform
+        xs = [x for p in cena.prismas for x, _ in p.contorno]
+        ys = [y for p in cena.prismas for _, y in p.contorno]
+        eixos = vtkAxesActor()
+        tr = vtkTransform()
+        tr.Translate(min(xs) - 0.12 * dim, min(ys) - 0.12 * dim, 0.0)
+        eixos.SetUserTransform(tr)
+        L = 0.25 * dim
+        eixos.SetTotalLength(L, L, L)
+        eixos.SetShaftTypeToCylinder()
+        eixos.SetCylinderRadius(0.03)
+        eixos.SetConeRadius(0.25)
+        eixos.SetXAxisLabelText("x")
+        eixos.SetYAxisLabelText("y")
+        eixos.SetZAxisLabelText("z")
+        for cap in (eixos.GetXAxisCaptionActor2D(), eixos.GetYAxisCaptionActor2D(), eixos.GetZAxisCaptionActor2D()):
+            tp = cap.GetCaptionTextProperty()
+            tp.SetColor(0.15, 0.15, 0.15)
+            tp.ShadowOff()
+            tp.ItalicOff()
+            tp.BoldOff()
+            cap.GetTextActor().SetTextScaleModeToNone()
+            tp.SetFontSize(14)
+        return [eixos]
 
     # ------------------------------------------------------------------ câmera e quadro
     def vista_iso(self) -> None:

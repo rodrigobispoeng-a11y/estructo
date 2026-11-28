@@ -144,6 +144,8 @@ DICAS_BOTOES = {
     "analise.visualizador_esforcos": "Esforços e deslocamentos do pórtico espacial e das grelhas em 3D, como o "
                                      "visualizador do TQS: diagramas em cores com legenda, pavimento inicial e final, "
                                      "árvore do edifício e os dados do elemento escolhido.",
+    "analise.estabilidade": "Estabilidade global com o vento: γz e α de cada caso, FAVt e γz de cada combinação, "
+                            "gráfico polar por ângulo e a explicação de cada número (15.5.2 e 15.5.3).",
     "analise.diagramas": "Diagramas de momento da grelha do pavimento, por combinação.",
     "analise.deformada": "Deformada (flechas) da grelha do pavimento, por combinação.",
     "analise.reacoes": "Reações de apoio da grelha do pavimento, por combinação.",

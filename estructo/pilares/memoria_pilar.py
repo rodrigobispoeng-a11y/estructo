@@ -101,7 +101,35 @@ def _dados(la, res, fck: float, cobrimento: float, gama_c: float) -> me.Secao:
     # na tabela, só o número e a bitola; a distribuição por face fica nos dados de cada lance (Completo)
     linha = [la.nivel, f"{_br(la.b * 100, 0)} × {_br(la.h * 100, 0)}", f"{_br(la.cota_base)} a {_br(la.cota_topo)}",
              desc.split(" (")[0], _br(arr.area * 1e4), _br(res.taxa * 100), estribo.replace("φ", "φ ")]
-    return me.Secao(f"{la.nivel}: dados do lance", [me.ChaveValor(pares)], resumo=(COLUNAS_DADOS, linha))
+    blocos = [me.ChaveValor(pares)]
+    fig = _figura_da_secao(la, res, desc, estribo, cobrimento)
+    if fig is not None:
+        blocos.append(fig)
+    return me.Secao(f"{la.nivel}: dados do lance", blocos, resumo=(COLUNAS_DADOS, linha))
+
+
+def _figura_da_secao(la, res, desc: str, estribo: str, cobrimento: float) -> me.Figura | None:
+    """U.15r: a seção dimensionada desenhada (contorno, furos e barras do arranjo adotado, `res.escolha.secao`) e, na
+    retangular, o eixo do estribo a c + φt/2 das faces. Só desenho: nenhum número novo."""
+    secao = getattr(res.escolha, "secao", None)
+    if secao is None or not getattr(secao, "contornos", None):
+        return None
+    poligonos = [[[float(x), float(y)] for x, y in c] for c in list(secao.contornos) + list(secao.furos)]
+    circulos = [[float(b.x), float(b.y), b.bitola_mm / 2000.0, True] for b in secao.barras]
+    linhas = []
+    xs = [p[0] for p in poligonos[0]]
+    ys = [p[1] for p in poligonos[0]]
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    trans = res.transversal
+    phi_t = trans.phi_t if trans is not None and trans.phi_t else res.estribo.phi_t_min
+    if len(poligonos) == 1 and len(poligonos[0]) == 4:            # retangular: eixo do estribo
+        r = cobrimento + phi_t / 2000.0
+        a, b, c, d = x0 + r, x1 - r, y0 + r, y1 - r
+        linhas = [[a, c, b, c], [b, c, b, d], [b, d, a, d], [a, d, a, c]]
+    textos = [[(x0 + x1) / 2, y0, f"{_br((x1 - x0) * 100, 0)}"], [x1, (y0 + y1) / 2, f"{_br((y1 - y0) * 100, 0)}"]]
+    return me.Figura(f"Seção transversal: {_br(la.b * 100, 0)} × {_br(la.h * 100, 0)} cm, "
+                     f"{desc.split(' (')[0]}, estribo {estribo.replace('φ', 'φ ')} (cotas em cm)",
+                     poligonos, circulos, linhas, textos)
 
 
 # Intermediário (níveis do memorial, 28/11/2026): cada passo de todos os lances numa tabela só, uma linha por lance;

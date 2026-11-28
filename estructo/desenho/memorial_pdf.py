@@ -16,6 +16,8 @@ critérios, conclusão e pendências para liberação com a assinatura, e observ
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 from estructo import memoria as me
 
 MM = 72.0 / 25.4
@@ -165,7 +167,49 @@ def _bloco(b, est, largura) -> list:
         return [_tabela(b.colunas, b.linhas, est, total=b.total), Spacer(1, 6)]
     if isinstance(b, me.Verificacao):
         return [_verificacoes([b], est, largura), Spacer(1, 6)]
+    if isinstance(b, me.Figura):
+        return _figura(b, est)
     return []
+
+
+def _figura(f, est) -> list:
+    """U.15r: a figura em escala, com o lado maior em `largura_mm`, centrada; contornos e estribo em traço fino, barras
+    cheias, cotas na fonte do memorial; monocromática (padrão da família). A legenda vai embaixo, em itálico."""
+    from reportlab.graphics.shapes import Circle, Drawing, Line, Polygon, String
+    from reportlab.lib.colors import black, white
+    from reportlab.platypus import Paragraph, Spacer
+    pts = [p for pol in f.poligonos for p in pol] + [(c[0], c[1]) for c in f.circulos] + \
+        [(l[0], l[1]) for l in f.linhas] + [(l[2], l[3]) for l in f.linhas]
+    if not pts:
+        return []
+    x0, x1 = min(p[0] for p in pts), max(p[0] for p in pts)
+    y0, y1 = min(p[1] for p in pts), max(p[1] for p in pts)
+    escala = f.largura_mm * MM / max(x1 - x0, y1 - y0, 1e-9)
+    folga = 16.0                                     # espaço das cotas
+    w, h = (x1 - x0) * escala + 2 * folga, (y1 - y0) * escala + 2 * folga
+    fonte = fontes()[0]
+
+    def xy(x, y):
+        return folga + (x - x0) * escala, folga + (y - y0) * escala
+
+    d = Drawing(w, h)
+    for k, pol in enumerate(f.poligonos):
+        d.add(Polygon([v for p in pol for v in xy(*p)], strokeColor=black, strokeWidth=0.8,
+                      fillColor=None if k == 0 else white))
+    for a, b, c, e in f.linhas:
+        d.add(Line(*xy(a, b), *xy(c, e), strokeColor=black, strokeWidth=0.4))
+    for x, y, r, cheio in f.circulos:
+        d.add(Circle(*xy(x, y), max(r * escala, 1.2), strokeColor=black, strokeWidth=0.4,
+                     fillColor=black if cheio else None))
+    for x, y, texto in f.textos:                     # cota embaixo (y no mínimo) ou à direita (x no máximo)
+        px, py = xy(x, y)
+        if abs(y - y0) < 1e-9:
+            d.add(String(px, py - 11, texto, fontName=fonte, fontSize=8, textAnchor="middle"))
+        else:
+            d.add(String(px + 4, py - 3, texto, fontName=fonte, fontSize=8, textAnchor="start"))
+    d.hAlign = "CENTER"
+    return [Spacer(1, 4), d, Paragraph(f"<i>{_e(f.legenda)}</i>", est["nota"].clone("legenda", alignment=1)),
+            Spacer(1, 6)]
 
 
 def _calculo(v) -> str:
@@ -327,6 +371,17 @@ def _secoes_do_elemento(m, prefixo: str, nivel: str, escolhidas, est, largura) -
             grupo = grupos[tuple(sec.resumo[0])]
             if grupo[0][0] == numero:
                 saida += _tabela_do_grupo(grupo, est, largura)
+                # U.15r: as figuras das seções do grupo (ex.: a seção de cada lance), cada desenho diferente uma vez
+                # com os lances (o começo do título da seção) que têm aquele desenho
+                figuras: dict[str, tuple[me.Figura, list[str]]] = {}
+                for _n, s in grupo:
+                    for b in s.blocos:
+                        if isinstance(b, me.Figura):
+                            _f, quais = figuras.setdefault(repr((b.poligonos, b.circulos, b.linhas)), (b, []))
+                            quais.append(s.titulo.split(": ", 1)[0])
+                for b, quais in figuras.values():
+                    rot = quais[0] if len(quais) == 1 else ", ".join(quais[:-1]) + f" e {quais[-1]}"
+                    saida += _figura(replace(b, legenda=f"{b.legenda}; {'lance' if len(quais) == 1 else 'lances'} {rot}"), est)
             continue
         assinatura = _sufixo(sec.titulo) + repr(sec.blocos)
         if assinatura in vistos:

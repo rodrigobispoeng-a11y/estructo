@@ -95,8 +95,22 @@ class Verificacao:
         return self.solicitante / self.resistente
 
 
+@dataclass
+class Figura:
+    """Desenho do elemento no memorial (U.15r), em metros no sistema do elemento; o PDF desenha em escala, com o lado
+    maior em `largura_mm`, monocromático. `poligonos`: contornos fechados [(x, y), ...]; `circulos`: (x, y, raio, cheio)
+    (barras); `linhas`: (x1, y1, x2, y2); `textos`: (x, y, texto)."""
+    legenda: str
+    poligonos: list = field(default_factory=list)
+    circulos: list = field(default_factory=list)
+    linhas: list = field(default_factory=list)
+    textos: list = field(default_factory=list)
+    largura_mm: float = 60.0
+    tipo: str = "figura"
+
+
 TIPOS_BLOCO = {"paragrafo": Paragrafo, "aviso": Aviso, "chave_valor": ChaveValor, "formulas": Formulas,
-               "tabela": Tabela, "verificacao": Verificacao}
+               "tabela": Tabela, "verificacao": Verificacao, "figura": Figura}
 
 
 @dataclass

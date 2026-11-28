@@ -82,11 +82,24 @@ def sem_armadura_tqs(edificio):
     return e
 
 
+def tem_armadura_tqs(edificio) -> bool:
+    """Algum elemento com armadura importada do TQS (os campos que `sem_armadura_tqs` limpa)."""
+    if any(getattr(p, "armadura_tqs", None) for p in edificio.pilares):
+        return True
+    return any(getattr(pav, "armadura_lajes_tqs", None) or any(getattr(x, "armadura_tqs", None)
+                                                               for x in (*pav.vigas, *getattr(pav, "blocos", [])))
+               for pav in edificio.pavimentos)
+
+
 def conferir(projeto, edificio, tipos=TIPOS, pilares=None, sapatas=None, blocos=None) -> tuple[list[Conferencia],
                                                                                               list[str]]:
     """(conferência de cada elemento com armadura do TQS, na ordem dos detalhes; avisos dos elementos que o Estructo
     não detalha). Os detalhes são juntados por elemento (o pilar em folhas diferentes nos dois lados)."""
     from estructo.aplicacoes import detalhar as dtl
+    if not tem_armadura_tqs(edificio):
+        # ES.6 (28/11/2026): sem armadura importada não há o que conferir; antes, os detalhes do edifício inteiro eram
+        # gerados duas vezes (minutos no edifício-modelo, com a tela parada) para no fim não achar nenhum
+        return [], []
     copia = sem_armadura_tqs(edificio)
     docs_t, _ = dtl.gerar(projeto, edificio, tipos, pilares, sapatas, blocos, {}, {})
     docs_e, _ = dtl.gerar(projeto, copia, tipos, pilares, sapatas, blocos, {}, {})

@@ -239,8 +239,53 @@ def _esbeltez(la, res) -> me.Secao | None:
     blocos.append(me.Paragrafo("O lance foi aceito pelo motor nos limites da 15.8.1 (λ ≤ 200, ou Nd < 0,10·fcd·Ac) "
                                "e com o método da 15.8.3 próprio da esbeltez; a 2ª ordem local entra nos Md,tot das "
                                "solicitações a seguir."))
+    blocos += _passo_da_segunda_ordem(res)
     return me.Secao(f"{la.nivel}: esbeltez e 2ª ordem local (15.8)", blocos,
                     resumo=(COLUNAS_ESBELTEZ, [la.nivel, _br(lx, 1), _br(ly, 1), metodo]))
+
+
+def _alfa_b(d) -> str:
+    """αb com o caso da 15.8.2 que o deu (os momentos e o mínimo são os da análise do motor)."""
+    e = d.esbeltez
+    if d.m_vao is not None:
+        caso = "carga transversal no lance"
+    elif e.alfa_b == 1.0 and max(abs(d.m_topo), abs(d.m_base)) < e.m1d_min:
+        caso = "momentos de 1ª ordem menores que M1d,mín"
+    else:
+        caso = "0,60 + 0,40·MB/MA, com 0,40 ≤ αb ≤ 1,0"
+    return f"{_br(e.alfa_b)} ({caso})"
+
+
+def _passo_da_segunda_ordem(res) -> list:
+    """U.15b: αb, λ1, M1d,mín e M2 de cada direção (15.8.2, 11.3.3.4.3 e 15.8.3.3), da combinação que governa a
+    seção intermediária. Os números são os que o motor guardou (`secoes_lance.DirecaoLance.esbeltez`); no método geral
+    e nos resultados antigos, sem esse registro, a seção fica só com o λ."""
+    inter = res.escolha.resultado.por_estacao().get("intermediaria")
+    direcoes = tuple(getattr(inter.secao, "direcoes", ()) or ()) if inter is not None else ()
+    if len(direcoes) != 2 or any(d.esbeltez is None for d in direcoes):
+        return []
+    s = inter.secao
+    blocos = [me.Paragrafo(f"Passo a passo da 15.8.2 na combinação {s.combinacao} (a que governa a seção "
+                           f"intermediária), com Nd = {_tf(direcoes[0].nd)} tf, o maior N do lance.")]
+    if "× γn" in s.porque and "entrada × γn" not in s.porque:
+        blocos.append(me.Paragrafo("Os valores abaixo são anteriores ao γn, que multiplica Nd e Md,tot no fim "
+                                   "(13.2.3)."))
+    for nome, momento, d in (("x", "Mx", direcoes[0]), ("y", "My", direcoes[1])):
+        e = d.esbeltez
+        dispensa = e.lam < e.lambda_1
+        blocos.append(me.Paragrafo(f"Direção {nome} ({momento}, h = {_br(d.h * 100, 1)} cm)"))
+        blocos.append(me.ChaveValor([
+            ("M1d no topo; M1d na base", f"{_tf(d.m_topo)}; {_tf(d.m_base)} tf·m"),
+            ("M1d,mín = Nd·(0,015 + 0,03·h)", f"{_tf(e.m1d_min)} tf·m"),
+            ("αb (15.8.2)", _alfa_b(d)),
+            ("e1/h = M1d,A/(Nd·h)", _br(e.e1_sobre_h, 3)),
+            ("λ1 = (25 + 12,5·e1/h)/αb, 35 ≤ λ1 ≤ 90", _br(e.lambda_1, 1)),
+            ("λ × λ1", f"{_br(e.lam, 1)} < {_br(e.lambda_1, 1)}: 2ª ordem local dispensada" if dispensa else
+             f"{_br(e.lam, 1)} ≥ {_br(e.lambda_1, 1)}: 2ª ordem local calculada"),
+            ("M1d,A (com o mínimo)", f"{_tf(d.m1d_a)} tf·m"),
+            ("Md,tot (15.8.3.3)", f"{_tf(d.md_tot)} tf·m"),
+            ("M2 = Md,tot − M1d,A", f"{_tf(max(0.0, d.md_tot - d.m1d_a))} tf·m")]))
+    return blocos
 
 
 def _estribos(la, res) -> me.Secao:

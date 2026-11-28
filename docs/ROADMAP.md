@@ -1804,7 +1804,8 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     `Verificacao.expressao` e `calculo`, `Memoria.falhas()` e o PDF com o passo que não atende destacado e apontado
     pelo número na síntese e nas pendências (`pilares/memoria_pilar.py`); entra no memorial do edifício e no da
     seleção com o resultado do processamento global
-  - [ ] U.15b αb, λ1, M1d,mín e M2 de cada direção escritos passo a passo (o motor ainda não guarda αb)
+  - [x] U.15b (M.8b, 28/11/2026) αb, λ1, M1d,mín e M2 de cada direção escritos passo a passo, da combinação que
+    governa a seção intermediária (o motor guarda a análise de esbeltez em `DirecaoLance.esbeltez`, fora da comparação)
   - [x] U.15c (M.2a, 28/11/2026) Parte descritiva do memorial do edifício na ordem da referência do escritório
     (memorial de pré-moldados adaptado ao concreto armado, D-267): descrição do edifício (pavimentos, altura, elementos),
     normas, programa e versão, materiais (Eci e Ecs da 8.2.8, aço da NBR 7480), textos do escritório nos critérios de
@@ -1841,8 +1842,8 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     (mexe no formato do projeto: recomendação, arquivo de resultados ao lado do projeto com a assinatura do modelo)
   - [x] U.15q (M.8a, 28/11/2026) Fonte do memorial: Liberation Sans embutida (métrica da Arial, SIL OFL 1.1), com as
     letras gregas e os sinais na própria fonte
-  - [ ] U.15r (M.8b) Figuras no memorial (seção do pilar, diagramas da viga), anexo com a auditoria e αb, λ1 e M2
-    escritos no pilar (U.15b)
+  - [ ] U.15r (M.8b) Figuras no memorial (seção do pilar, diagramas da viga) e anexo com a auditoria (αb, λ1 e M2
+    no pilar já feitos em U.15b)
   - [ ] U.15m Memória da escada viga (`escada_viga_calculo.dimensionar`) e da sapata do equilíbrio da alavanca
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes
 

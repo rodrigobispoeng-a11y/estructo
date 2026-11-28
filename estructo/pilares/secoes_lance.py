@@ -30,11 +30,12 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from estructo.pilares.esbeltez import (
     CASO_D_MAIOR_EXTREMO,
     M1D_MIN_COEF,
+    EsbeltezDirecao,
     analisar_direcao,
     envoltoria_minima,
     momento_minimo,
@@ -59,6 +60,11 @@ class DirecaoLance:
     m_vao: float | None = None
     m_topo_geral: float | None = None
     m_base_geral: float | None = None
+    # passo a passo da 15.8.2 para o memorial (U.15b): a análise de esbeltez da direção, o Nd e o h com que foi feita;
+    # fora da comparação, para o resultado continuar igual ao de antes
+    esbeltez: EsbeltezDirecao | None = field(default=None, compare=False, repr=False)
+    nd: float = field(default=0.0, compare=False, repr=False)
+    h: float = field(default=0.0, compare=False, repr=False)
 
     def sinal(self) -> float:
         """Sinal do M1d,A (o do extremo de maior valor absoluto); positivo sem momento."""
@@ -84,6 +90,9 @@ class SecaoLance:
     mx: float
     my: float
     porque: str
+    # (direção x, direção y) da combinação nas seções que levam a 2ª ordem (intermediária e máximo de 1ª ordem), para o
+    # memorial escrever αb, λ1, M1d,mín e M2 (U.15b); vazio no método geral
+    direcoes: tuple[DirecaoLance, ...] = field(default=(), compare=False, repr=False)
 
 
 def secoes_da_combinacao(combinacao: str, *, n_topo: float, n_base: float, dir_x: DirecaoLance,
@@ -97,7 +106,7 @@ def secoes_da_combinacao(combinacao: str, *, n_topo: float, n_base: float, dir_x
     ns = [(n_topo, "N do topo")] + ([(n_base, "N da base")] if n_base != n_topo else [])
     for n, rot in ns:
         out.append(SecaoLance(combinacao, INTERMEDIARIA, n, sx * dir_x.md_tot, sy * dir_y.md_tot,
-                              f"Md,tot das duas direções juntos (15.8.3.3.5), {rot}"))
+                              f"Md,tot das duas direções juntos (15.8.3.3.5), {rot}", (dir_x, dir_y)))
     if dir_x.m_vao is not None or dir_y.m_vao is not None:
         def no_vao(d: DirecaoLance, s: float) -> float:
             if d.m_vao is None:
@@ -105,7 +114,7 @@ def secoes_da_combinacao(combinacao: str, *, n_topo: float, n_base: float, dir_x
             return d.m_vao + math.copysign(max(0.0, d.md_tot - d.m1d_a), d.m_vao if d.m_vao != 0.0 else s)
         for n, rot in ns:
             out.append(SecaoLance(combinacao, MAXIMO_1A_ORDEM, n, no_vao(dir_x, sx), no_vao(dir_y, sy),
-                                  f"máximo de 1ª ordem no vão + M2 (D-226), {rot}"))
+                                  f"máximo de 1ª ordem no vão + M2 (D-226), {rot}", (dir_x, dir_y)))
     return tuple(out)
 
 
@@ -271,7 +280,7 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
                                     m_topo=esb.m1d_min, m_base=esb.m1d_min)
                 md_min = md_tot_direcao(metodo, dmin, nd=nd, ac=a, fcd=fcd, secao=secao, beta=beta_pos,
                                         gama_f3=gama_f3)
-            dirs.append(DirecaoLance(m_t, m_b, esb.m1d_a, md, m_v))
+            dirs.append(DirecaoLance(m_t, m_b, esb.m1d_a, md, m_v, esbeltez=esb, nd=nd, h=h))
             minimos.append(md_min)
         secoes.extend(secoes_da_combinacao(comb, n_topo=n_t, n_base=n_b, dir_x=dirs[0], dir_y=dirs[1]))
         if nd > 0.0:                             # momentos com o maior N; verificada com o N do topo e o da base

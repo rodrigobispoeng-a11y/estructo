@@ -38,6 +38,7 @@ class CalculoPiscina:
     flutuacao: an.Flutuacao
     tensao_admissivel: float                  # kPa
     avisos: list[str] = field(default_factory=list)
+    criterios: dp.CriteriosDimensionamento | None = None   # PS.5: cobrimentos e aço do detalhamento
 
     # --- tensões no solo ---------------------------------------------------------------------------------------------
     def elementos_da_base(self) -> list[int]:
@@ -128,12 +129,13 @@ def calcular(projeto, edificio, pavimento, piscina) -> CalculoPiscina:
     """Calcula a piscina do modelo com os critérios da Central. `analise.PiscinaInvalida` com o motivo."""
     ent = pm.entrada_da_piscina(edificio, pavimento, piscina, projeto=projeto)
     r = an.analisar(ent)
-    d = dp.dimensionar(r, pm.criterios_de_dimensionamento(projeto, edificio, piscina))
+    crit = pm.criterios_de_dimensionamento(projeto, edificio, piscina)
+    d = dp.dimensionar(r, crit)
     flu = an.flutuacao(ent, r.malha, pm.fs_flutuacao(projeto, edificio, piscina))
     avisos = [a for x in d.armaduras for a in x.avisos]
     if r.tracoes_no_solo():
         avisos.append(f"{piscina.nome}: tração no solo em combinações características (mola bilateral, D-816).")
-    return CalculoPiscina(piscina.nome, ent, r, d, flu, float(piscina.tensao_admissivel), avisos)
+    return CalculoPiscina(piscina.nome, ent, r, d, flu, float(piscina.tensao_admissivel), avisos, crit)
 
 
 def memoria(c: CalculoPiscina) -> list[str]:

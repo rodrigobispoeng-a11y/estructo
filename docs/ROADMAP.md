@@ -2179,4 +2179,7 @@ sobre o solo (laje sobre apoio elástico). Dúvidas D-810 a D-819.
   das tensões no solo na base por combinação característica e tabela das armaduras por face
 - [x] PS.4b Esforços por superfície (mapas de m e n das paredes e do fundo) e memória de cálculo da piscina
 - [ ] PS.5 Detalhamento: cortes das paredes e do fundo, plantas de armação, tabela de ferros e emissão
+  - [x] PS.5a Armação: posições N do fundo e das paredes (forma, pernas, quantidades; D-830), teste à mão
+  - [ ] PS.5b Documento de desenho: cortes, planta de armação do fundo, croquis, tabela de ferros, notas
+  - [ ] PS.5c Comando «Detalhar piscina» e emissão (DXF/PDF), captura
 

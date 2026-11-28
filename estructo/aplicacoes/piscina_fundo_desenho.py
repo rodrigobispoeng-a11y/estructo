@@ -58,25 +58,27 @@ def _espacamento(tr: ar.Trecho) -> float:
 
 
 def _ferro(arm: ar.ArmacaoPiscina, pos: ar.PosicaoPiscina, tr: ar.Trecho, caixa: tuple,
-           pos_barra: dict = POS_BARRA, pos_faixa: dict = POS_FAIXA) -> Ferro:
-    """A barra representativa do trecho (face e direção do fundo) com as dobras rebatidas e a faixa cruzando."""
+           pos_barra: dict = POS_BARRA, pos_faixa: dict = POS_FAIXA, apoios: tuple | None = None) -> Ferro:
+    """A barra representativa do trecho (face e direção do fundo) com as dobras rebatidas e a faixa cruzando. A barra
+    vai até `apoios` (`armacao.caixa_de_armacao`, a face de lá da parede de apoio); a faixa cobre a laje (`caixa`)."""
     x0, y0, x1, y1 = caixa
+    e0, f0, e1, f1 = apoios or caixa
     cs = arm.cobrimento_solo
     dobra = pos.pernas[0] / 100.0
     positiva = tr.rotulo == "inferior"
     if tr.direcao == "a":                                  # paralela a x
         y = y0 + pos_barra["a"] * (y1 - y0)
-        xa, xb = x0 + cs, x1 - cs
+        xa, xb = e0 + cs, e1 - cs
         sg = 1.0 if positiva else -1.0
         pts = [(xa, y + sg * dobra), (xa, y), (xb, y), (xb, y + sg * dobra)]
-        u = xa + pos_faixa["a"] * (xb - xa)
+        u = x0 + cs + pos_faixa["a"] * (x1 - x0 - 2 * cs)
         ini, fim = (u, y0 + cs), (u, y1 - cs)
     else:                                                  # paralela a y
         x = x0 + pos_barra["b"] * (x1 - x0)
-        ya, yb = y0 + cs, y1 - cs
+        ya, yb = f0 + cs, f1 - cs
         sg = -1.0 if positiva else 1.0
         pts = [(x + sg * dobra, ya), (x, ya), (x, yb), (x + sg * dobra, yb)]
-        u = ya + pos_faixa["b"] * (yb - ya)
+        u = y0 + cs + pos_faixa["b"] * (y1 - y0 - 2 * cs)
         ini, fim = (x0 + cs, u), (x1 - cs, u)
     return Ferro(pontos=pts, bitola=pos.diametro, aco=ACOS.get(arm.aco, "50A"), marca=int(pos.nome[1:]),
                  faixa=[ini, fim, _espacamento(tr), tr.quantidade], tipo="generico", comprimento_cm=pos.comprimento,
@@ -217,6 +219,7 @@ def documento(calc, face: str, escala: int = ESCALA_PADRAO, arm: ar.ArmacaoPisci
     mm = escala / 1000.0
     lj = next(lj for lj in calc.entrada.lajes if lj.apoiada_no_solo and laje in (None, lj.nome))
     caixa = ar._caixa(lj.contorno)
+    apoios = ar.caixa_de_armacao(calc.entrada, lj)
     trechos = [(pos, tr) for pos in arm.posicoes if pos.parte == "fundo" for tr in pos.trechos
                if tr.superficie == lj.nome and tr.rotulo == face]
     if not trechos:
@@ -233,7 +236,7 @@ def documento(calc, face: str, escala: int = ESCALA_PADRAO, arm: ar.ArmacaoPisci
         objetos.append(_texto(N_NOME, f"h={round(lj.espessura * 100):d}", (base[0], base[1] - 1.6 * NOME_MM * mm),
                               ld.DIM_MM))
         for pos, tr in sorted(trechos, key=lambda q: q[1].direcao):
-            objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(arm, pos, tr, caixa, pb, pfx)))
+            objetos.append(dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(arm, pos, tr, caixa, pb, pfx, apoios)))
         ferros = [o.ferro for o in objetos if o.ferro is not None]
         ld._centrar_chamadas_longas(ferros, mm)
         ld._afastar_textos_das_faixas(ferros, mm)

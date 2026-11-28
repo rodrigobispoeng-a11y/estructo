@@ -154,3 +154,22 @@ def test_corte_inclinado_recusado():
     _e, pav, pis = _prainha()
     pis.cortes = [{"nome": "E", "p0": [0.0, 0.0], "p1": [1.0, 1.0]}]
     assert any("corte 1" in p.mensagem for p in validar_piscina(pis, pav, "p"))
+
+
+def test_barras_do_fundo_da_prainha_vao_ate_o_apoio(calc):
+    """Pedido do Eng. Rodrigo (28/11/2026 17h28): «o ferro horizontal não está indo até o apoio». A LF2 começa em
+    x = 0,10, na face da PA2 (o degrau, de −0,10 a 0,10, que nasce na LF1): as barras em x vão até a face de lá da PA2.
+    À mão: de −0,10 + c a 2,20 − c, com c = 5 cm: reto = 2,30 − 0,10 = 2,20 m = 220 cm (antes, 2,10 − 0,10 = 200);
+    as barras em y não mudam (de −1,20 + c a 1,20 − c = 230). No corte A-A a barra da LF2 começa em −0,10 + 0,05."""
+    arm = ar.armar(calc)
+    assert ar.caixa_de_armacao(calc.entrada, next(lj for lj in calc.entrada.lajes if lj.nome == "LF2")) == \
+        pytest.approx((-0.1, -1.2, 2.2, 1.2))
+    for rot in ("inferior", "superior"):
+        assert arm.posicao("LF2", "a", rot).pernas[1] == 220
+        assert arm.posicao("LF2", "b", rot).pernas[1] == 230
+    lf2 = arm.posicao("LF2", "a", "inferior").nome
+    f = pd.sd._Folha(25)
+    pd._corte(f, calc, arm, "x", 0.0)
+    xs = {round(p[0], 6) for o in f.objetos if o.primitiva is not None and o.conjunto == lf2
+          and o.primitiva.tipo == "Polilinha" for p in o.primitiva.pontos}
+    assert -0.05 in xs and 0.15 not in xs                  # LF2 de −0,05 (dentro da PA2); antes começava em 0,15

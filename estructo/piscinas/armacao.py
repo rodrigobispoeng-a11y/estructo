@@ -149,6 +149,29 @@ def _caixa(contorno) -> tuple[float, float, float, float]:
     return min(xs), min(ys), max(xs), max(ys)
 
 
+def caixa_de_armacao(ent: an.EntradaPiscina, lj: an.LajeCalc) -> tuple[float, float, float, float]:
+    """O retângulo até onde vão as barras do fundo: o da laje, estendido sobre a parede de apoio que fica fora do
+    contorno dela, encostada na borda (a parede do degrau da prainha, que nasce na laje de baixo, D-833): a barra vai
+    até a face de lá do apoio, menos o cobrimento (pedido do Eng. Rodrigo, 28/11/2026 17h28: «o ferro horizontal não
+    está indo até o apoio»). Só se estende pela parede que corre ao longo da borda inteira ou de parte dela."""
+    x0, y0, x1, y1 = _caixa(lj.contorno)
+    a0, b0, a1, b1 = x0, y0, x1, y1
+    for p in ent.paredes:
+        (xa, ya), (xb, yb) = p.p0, p.p1
+        e = p.espessura / 2
+        if abs(xa - xb) < TOL and min(ya, yb) < y1 - TOL and max(ya, yb) > y0 + TOL:      # paralela a y
+            if abs(xa + e - x0) < 1e-4:
+                a0 = min(a0, xa - e)
+            if abs(xa - e - x1) < 1e-4:
+                a1 = max(a1, xa + e)
+        if abs(ya - yb) < TOL and min(xa, xb) < x1 - TOL and max(xa, xb) > x0 + TOL:      # paralela a x
+            if abs(ya + e - y0) < 1e-4:
+                b0 = min(b0, ya - e)
+            if abs(ya - e - y1) < 1e-4:
+                b1 = max(b1, ya + e)
+    return a0, b0, a1, b1
+
+
 def _laje_da_parede(ent: an.EntradaPiscina, p: an.ParedeCalc) -> an.LajeCalc:
     """A laje em que a parede nasce: a de superfície média na cota da base da parede (D-810); senão, a mais próxima."""
     return min(ent.lajes, key=lambda lj: abs(lj.z_media - p.z_base))
@@ -244,7 +267,9 @@ def armar(calc, crit: dp.CriteriosDimensionamento | None = None) -> ArmacaoPisci
                 avisos.append(f"{lj.nome}: laje não apoiada no solo fora do detalhamento da piscina (PS.5a).")
                 continue
             x0, y0, x1, y1 = _caixa(lj.contorno)
-            ao_longo, transversal = (x1 - x0, y1 - y0) if a.direcao == "a" else (y1 - y0, x1 - x0)
+            e0, f0, e1, f1 = caixa_de_armacao(ent, lj)       # as barras vão até a face de lá do apoio
+            ao_longo = (e1 - e0) if a.direcao == "a" else (f1 - f0)
+            transversal = (y1 - y0) if a.direcao == "a" else (x1 - x0)
             dobra = lj.espessura - c_sup[lj.nome] - c_solo
             pernas = (cm(dobra), cm(ao_longo - 2 * c_solo), cm(dobra))
             n = math.floor((transversal - 2 * c_solo) / s + TOL) + 1

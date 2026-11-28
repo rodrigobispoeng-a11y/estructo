@@ -179,8 +179,11 @@ def _corte(f: sd._Folha, calc, arm: ar.ArmacaoPiscina, eixo: str, plano: float |
             pa, pb = pos.diametro / 1000.0, outra.diametro / 1000.0
             z1 = z_face + sinal * pa / 2
             z2 = (zt - cf) if sinal > 0 else (zb + cs)
+            # a barra vai até a face de lá da parede de apoio (o degrau da prainha fica fora do contorno da laje)
+            e0, f0, e1, f1 = ar.caixa_de_armacao(calc.entrada, lj)
+            ba, bb = (e0, e1) if eixo == "x" else (f0, f1)
             with f.no_conjunto(pos.nome):
-                f.prim(N_BARRA, "Polilinha", [(a + cs, z2), (a + cs, z1), (b - cs, z1), (b - cs, z2)])
+                f.prim(N_BARRA, "Polilinha", [(ba + cs, z2), (ba + cs, z1), (bb - cs, z1), (bb - cs, z2)])
             zp = z_face + sinal * (pa + pb / 2)
             tr = next(tr for tr in outra.trechos if (tr.superficie, tr.direcao, tr.rotulo) == (lj.nome, dir_cortada,
                                                                                                  rot))

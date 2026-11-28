@@ -22,8 +22,9 @@ from PySide6.QtWidgets import (
 
 from estructo.desenho.relatorio_compatibilizacao import comentarios, navegacao
 from estructo.modelo import Edificio, Projeto
-from estructo.modelo.anotacoes import (DESCRICAO_DISCIPLINA, DISCIPLINAS, DISCIPLINAS_PRINCIPAIS, STATUS_ABERTOS,
-                                       STATUS_ANOTACAO, Anotacao, Comentario, contagem_por_status, da_area)
+from estructo.modelo.anotacoes import (DESCRICAO, DESCRICAO_DISCIPLINA, DISCIPLINAS, DISCIPLINAS_PRINCIPAIS,
+                                       STATUS_ABERTOS, STATUS_ANOTACAO, Anotacao, Comentario, apagar_comentario,
+                                       comentarios_do_item, contagem_por_status, da_area, resolver_comentario)
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
 
@@ -398,6 +399,65 @@ class JanelaRelatorioCompatibilizacao(QDialog):
             self.item.status = status
             self._listar_itens()
 
+    def resolver(self, chave: str, resolvido: bool = True) -> None:
+        """Comentário resolvido (fica riscado, e «resolvido» no PDF) ou reaberto (pedido de 27/11/2026)."""
+        if self.item is not None and resolver_comentario(self.item, chave, resolvido):
+            self._listar_itens()
+
+    def apagar(self, chave: str) -> None:
+        if self.item is not None and apagar_comentario(self.item, chave):
+            self._listar_itens()
+
+    def _listar_comentarios(self, a: Anotacao) -> None:
+        """Uma linha por comentário, com Resolver (ou Reabrir) e Apagar."""
+        from PySide6.QtWidgets import QListWidgetItem, QToolButton
+
+        from estructo_ui.tema.qt import icone
+        self.linhas_comentario: dict[str, QWidget] = {}
+        for c, (chave, texto, resolvido, quem) in enumerate(comentarios_do_item(a), start=1):
+            rotulo = f"{c}. {texto}" + (f" ({quem})" if quem else "")
+            item = QListWidgetItem()          # o texto vai no rótulo da linha (o do item ficaria pintado por baixo)
+            item.setData(Qt.ItemDataRole.UserRole, rotulo + (" — resolvido" if resolvido else ""))
+            linha = QWidget()
+            linha.setObjectName("linhaComentario")
+            lay = QHBoxLayout(linha)
+            lay.setContentsMargins(4, 2, 4, 2)
+            t = QLabel(rotulo)
+            t.setWordWrap(True)
+            t.setTextFormat(Qt.TextFormat.PlainText)
+            fonte = t.font()
+            fonte.setStrikeOut(resolvido)
+            t.setFont(fonte)
+            t.setStyleSheet(f"color:{CORES.texto_desabilitado if resolvido else CORES.texto};")
+            lay.addWidget(t, 1)
+            if resolvido:
+                marca = QLabel("resolvido")
+                marca.setStyleSheet(f"color:{CORES.verde_ok}; font-size:8pt;")
+                lay.addWidget(marca)
+            b_res = QToolButton()
+            b_res.setObjectName("resolverComentario")
+            b_res.setIcon(icone("resolver_comentario"))
+            b_res.setText("Reabrir" if resolvido else "Resolver")
+            b_res.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            b_res.setAutoRaise(True)
+            b_res.setToolTip("Reabre o comentário" if resolvido else "Marca o comentário como resolvido (fica riscado)")
+            b_res.clicked.connect(lambda _c=False, k=chave, r=resolvido: self.resolver(k, not r))
+            b_apa = QToolButton()
+            b_apa.setObjectName("apagarComentario")
+            b_apa.setIcon(icone("apagar"))
+            b_apa.setText("Apagar")
+            b_apa.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            b_apa.setAutoRaise(True)
+            b_apa.setToolTip("Apaga o comentário (texto marcado: sai das marcações; a captura gravada não muda)"
+                             if chave != DESCRICAO else "Apaga a descrição do item")
+            b_apa.clicked.connect(lambda _c=False, k=chave: self.apagar(k))
+            lay.addWidget(b_res)
+            lay.addWidget(b_apa)
+            item.setSizeHint(linha.sizeHint())
+            self.lista_comentarios.addItem(item)
+            self.lista_comentarios.setItemWidget(item, linha)
+            self.linhas_comentario[chave] = linha
+
     def comentar(self, texto: str) -> Comentario | None:
         texto = texto.strip()
         if self.item is None or not texto:
@@ -476,8 +536,7 @@ class JanelaRelatorioCompatibilizacao(QDialog):
                                        a.categoria, a.autor or "autor não informado", a.data or "sem data",
                                        a.elemento or "sem elemento", a.origem]))
         self.novo_status.setCurrentText(a.status)
-        for c, texto in enumerate(comentarios(a), start=1):
-            self.lista_comentarios.addItem(f"{c}. {texto}")
+        self._listar_comentarios(a)
         self.botao_3d.setToolTip("Fecha o relatório (guardando o que mudou) e abre a vista 3D na câmera do item, com as "
                                  "marcações" if a.camera else "Este item não foi feito na vista 3D (sem câmera)")
 

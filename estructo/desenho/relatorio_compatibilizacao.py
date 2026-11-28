@@ -106,13 +106,12 @@ def gerar_pdf(projeto, edificio, caminho, disciplinas=None, incluir_internas: bo
 
 def comentarios(anotacao) -> list[str]:
     """Os comentários do item, na ordem em que aparecem no relatório: a descrição, cada texto marcado na vista e os
-    comentários acrescentados depois (com autor e data)."""
-    extras = []
-    for c in getattr(anotacao, "comentarios", []):
-        quem = ", ".join(x for x in (c.autor, c.data) if x)
-        extras.append(f"{c.texto.strip()} ({quem})" if quem else c.texto.strip())
-    lista = ([anotacao.descricao.strip()] if anotacao.descricao.strip() else []) + textos_marcados(anotacao) + extras
-    return [t for k, t in enumerate(lista) if t not in lista[:k]]     # o mesmo texto (descrição = marcado) uma vez só
+    comentários acrescentados depois (com autor e data); o resolvido leva « — resolvido»."""
+    from estructo.modelo.anotacoes import comentarios_do_item
+    saida = []
+    for _chave, texto, resolvido, quem in comentarios_do_item(anotacao):
+        saida.append((f"{texto} ({quem})" if quem else texto) + (" — resolvido" if resolvido else ""))
+    return saida
 
 
 def navegacao(grupos) -> list[dict]:

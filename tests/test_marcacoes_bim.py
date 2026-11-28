@@ -5,6 +5,7 @@ import math
 
 import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QToolButton
 
 from estructo.desenho.marcacao_tela import chamada_texto, nuvem, ponta_seta
 from estructo.modelo.anotacoes import Anotacao, Marcacao, validar_anotacao, validar_marcacao
@@ -274,6 +275,15 @@ def test_disciplinas_principais_e_comentario_vai_e_volta():
     a.comentarios.append(Comentario("  "))
     assert any("comentário vazio" in m for m in validar_anotacao(a))
     a.comentarios.pop()
+    # resolver e apagar: a descrição, o texto marcado e o comentário acrescentado
+    from estructo.modelo.anotacoes import DESCRICAO, apagar_comentario, comentarios_do_item, resolver_comentario
+    a.descricao = "Viga do patamar baixa"
+    assert [k for k, *_ in comentarios_do_item(a)] == [DESCRICAO, a.marcacoes[0].id, a.comentarios[0].id]
+    assert resolver_comentario(a, a.comentarios[0].id)
+    assert comentarios(a)[-1] == "Arquitetura vai rebaixar o forro (Rodrigo, 28/11/2026) — resolvido"
+    assert resolver_comentario(a, DESCRICAO) and a.descricao_resolvida
+    assert apagar_comentario(a, DESCRICAO) and a.descricao == "" and not a.descricao_resolvida
+    assert not resolver_comentario(a, "nao-existe")
     volta = de_dicionario(json.loads(json.dumps(para_dicionario(Projeto(obra=Obra("X"), edificios=[e])))))
     assert volta.edificios[0].anotacoes[1].comentarios == a.comentarios
 
@@ -298,12 +308,21 @@ def test_janela_em_cartoes_navega_disciplinas_itens_e_comenta(qtbot, tmp_path):
     assert j.item.titulo == "Conferir viga sobre a escada" and not j.vista.pixmap().isNull()   # a vista capturada
     assert j.titulo_item.text().startswith("2.1")                      # numeração igual à do PDF
     assert not j.botao_item_anterior.isEnabled() and j.botao_3d.isEnabled()
-    assert [j.lista_comentarios.item(k).text() for k in range(j.lista_comentarios.count())] == ["1. Verificar escada"]
+    assert [j.lista_comentarios.item(k).data(Qt.ItemDataRole.UserRole) for k in range(j.lista_comentarios.count())] == ["1. Verificar escada"]
     # comentário novo com autor e data
     j.hoje = "28/11/2026"
     j.comentar("Arquitetura confirma")
     assert j.item.comentarios[-1].autor == "Rodrigo" and j.lista_comentarios.count() == 2
     # próximo item, status, próxima disciplina (HID: pendente antes da resolvida)
+    # cada comentário com Resolver e Apagar (pedido de 27/11/2026)
+    chave_texto = j.item.marcacoes[0].id
+    assert list(j.linhas_comentario) == [chave_texto, j.item.comentarios[-1].id]
+    j.linhas_comentario[chave_texto].findChild(QToolButton, "resolverComentario").click()
+    assert j.item.marcacoes[0].resolvido
+    assert j.lista_comentarios.item(0).data(Qt.ItemDataRole.UserRole).endswith("— resolvido")
+    assert j.linhas_comentario[chave_texto].findChild(QToolButton, "resolverComentario").text() == "Reabrir"
+    j.linhas_comentario[j.item.comentarios[-1].id].findChild(QToolButton, "apagarComentario").click()
+    assert j.item.comentarios == [] and j.lista_comentarios.count() == 1
     j.passar_item(+1)
     assert j.item.titulo == "Pé-direito da garagem" and not j.botao_item_proximo.isEnabled()
     assert not j.botao_3d.isEnabled()                                  # sem câmera

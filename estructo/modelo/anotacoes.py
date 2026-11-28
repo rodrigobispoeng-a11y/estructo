@@ -48,6 +48,7 @@ class Marcacao:
     texto: str = ""                                  # só no tipo Texto
     cor: str = COR_MARCACAO                          # #RRGGBB
     id: str = field(default_factory=_novo_id)
+    resolvido: bool = False                          # texto marcado tratado como comentário resolvido (27/11/2026)
 
 
 def _cor_valida(cor) -> bool:
@@ -97,6 +98,7 @@ class Comentario:
     autor: str = ""
     data: str = ""                 # dd/mm/aaaa
     id: str = field(default_factory=_novo_id)
+    resolvido: bool = False
 
 
 @dataclass
@@ -116,6 +118,7 @@ class Anotacao:
     marcacoes: list[Marcacao] = field(default_factory=list)   # marcações da vista 3D (27/11/2026)
     camera: dict = field(default_factory=dict)                # câmera da vista 3D onde foi feita (vazia: sem câmera)
     comentarios: list[Comentario] = field(default_factory=list)   # comentários depois de criada (27/11/2026)
+    descricao_resolvida: bool = False          # a descrição, 1º comentário do relatório, marcada como resolvida
 
     @property
     def aberta(self) -> bool:
@@ -168,6 +171,50 @@ def construir_anotacao(dados: dict, construir) -> Anotacao:
     a = construir(Anotacao, dados, "")
     a.marcacoes, a.camera, a.comentarios = marcacoes, camera, comentarios
     return a
+
+
+DESCRICAO = "descricao"      # chave da descrição entre os comentários do item
+
+
+def comentarios_do_item(a: Anotacao) -> list[tuple[str, str, bool, str]]:
+    """Os comentários do item na ordem do relatório (pedido do Eng. Rodrigo de 27/11/2026): (chave, texto, resolvido,
+    autor e data). A descrição vem primeiro, depois cada texto marcado na vista e os comentários acrescentados. A chave
+    é DESCRICAO, o id da marcação ou o id do comentário. Um texto marcado igual à descrição não se repete."""
+    itens = []
+    if a.descricao.strip():
+        itens.append((DESCRICAO, a.descricao.strip(), a.descricao_resolvida, ""))
+    for m in a.marcacoes:
+        if m.tipo == "Texto" and m.texto.strip() and all(m.texto.strip() != t for _k, t, _r, _q in itens):
+            itens.append((m.id, m.texto.strip(), m.resolvido, ""))
+    for c in a.comentarios:
+        itens.append((c.id, c.texto.strip(), c.resolvido, ", ".join(x for x in (c.autor, c.data) if x)))
+    return itens
+
+
+def resolver_comentario(a: Anotacao, chave: str, resolvido: bool = True) -> bool:
+    """Marca (ou desmarca) o comentário `chave` como resolvido; devolve se achou."""
+    if chave == DESCRICAO:
+        a.descricao_resolvida = resolvido
+        return True
+    for x in (*a.marcacoes, *a.comentarios):
+        if x.id == chave:
+            x.resolvido = resolvido
+            return True
+    return False
+
+
+def apagar_comentario(a: Anotacao, chave: str) -> bool:
+    """Apaga o comentário `chave`: a descrição fica vazia, o texto marcado sai das marcações (a captura já gravada
+    não muda), o comentário sai da lista. Devolve se achou."""
+    if chave == DESCRICAO:
+        a.descricao, a.descricao_resolvida = "", False
+        return True
+    for lista in (a.marcacoes, a.comentarios):
+        for x in lista:
+            if x.id == chave:
+                lista.remove(x)
+                return True
+    return False
 
 
 def da_area(anotacoes: list[Anotacao], disciplina: str = "") -> list[Anotacao]:

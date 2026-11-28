@@ -91,3 +91,55 @@ def test_central_avisa_quando_a_pele_nao_cobre():
     assert len(c.fendilhamento) == 4 and all(f.faces == 0 and not f.coberto for f in c.fendilhamento)
     avs = [a for a in central.avisos_de_bloco("B", "B", None, (0, 0), r) if a.codigo == "BLO-20"]
     assert len(avs) == 1 and "estribos horizontais" in avs[0].mensagem and "5,75" in avs[0].mensagem
+
+
+# ------------------------------------------------- Q.6g2 (D-666): estribos fechados em volta do pilar no detalhe
+def _armacao_bloco_largo():
+    from estructo.fundacoes.blocos import armacao as ar
+    from estructo.fundacoes.blocos.calculo import calcular_bloco
+    from estructo.fundacoes.blocos.cargas import ELU, Combinacao
+    elu = Combinacao("ELU1", ELU, (), CARGA, False)
+    r = calcular_bloco(_bloco(0.60), [elu])
+    fend = ar.fendilhamento_das_combinacoes(r)
+    # o bloco largo vai pelo sólido (treliça sem solução): malha uniforme no fundo, como no processamento (D-650)
+    nec = ar.Necessidades(as_face=3.0, as_uniforme_x=5.0, as_uniforme_y=5.0, flexivel=True, fendilhamento=fend)
+    return fend, ar.armar_bloco(r.bloco, nec)
+
+
+def test_estribos_do_fendilhamento_a_mao():
+    """Bloco largo de 6 estacas (h = 0,60 m, c = 5 cm, sem embutimento): a pele não cobre nada, os estribos levam o As
+    todo. P1 (e P2): As,x = 200/43,478 = 4,60 cm², As,y = 250/43,478 = 5,75 cm²; b = 1,20 m nas duas direções.
+    - medidas externas: mín(120; 370 − 2·5 − 2·0,63) = 120 e mín(120; 190 − 10 − 1,26) = 120 cm;
+    - zona: de 0,1·1,20 = 0,12 m a mín(1,20; 0,60 − 0 − 0,05) = 0,55 m abaixo do topo: 43 cm;
+    - ø6,3 (2Aφ = 0,6234 cm²): n = máx(⌈7,38⌉; ⌈9,22⌉) = 10, s = ⌊43/9⌋ = 4 < 5 cm, não cabe;
+    - ø8 (2Aφ = 1,0053 cm²): n = máx(⌈4,58⌉; ⌈5,72⌉) = 6, s = ⌊43/5⌋ = 8 cm;
+    - C = 2·(120 + 120) + 2·g, g = máx(5ø; 5 cm) + (135/360)·π·(D + ø) com D = 3ø = 2,4 cm (Tabela 9.2):
+      g = 5 + 0,375·π·3,2 = 8,770; C = 480 + 17,54 = 497,5 → 498 cm."""
+    import math
+    fend, arm = _armacao_bloco_largo()
+    assert [f.pilar for f in fend] == ["P1", "P2"]
+    assert fend[0].as_x == pytest.approx(200 / 43.478, rel=1e-4) and fend[0].as_y == pytest.approx(250 / 43.478, rel=1e-4)
+    est = [p for p in arm.pecas if p.familia == "estribo fendilhamento"]
+    assert len(est) == 2 and len({p.marca for p in est}) == 1          # os dois pilares, a mesma posição
+    p = est[0]
+    assert (p.bitola, p.quantidade, p.espacamento_cm, p.trechos) == (8.0, 6, 8, (120, 120))
+    assert p.zona == pytest.approx((0.12, 0.55)) and {q.centro for q in est} == {(-0.9, 0.0), (0.9, 0.0)}
+    g = 5.0 + 135 / 360 * math.pi * (2.4 + 0.8)
+    assert p.comprimento_cm == math.floor(480 + 2 * g + 0.5) == 498
+    assert 6 * 2 * math.pi * 0.8 ** 2 / 4 >= 250 / 43.478          # As das camadas ≥ o que falta
+
+
+def test_estribos_do_fendilhamento_no_desenho():
+    """No detalhe do bloco maior (B10): o estribo em planta (retângulo em volta do pilar), as camadas cortadas no
+    A-A (o plano pelas estacas não passa pelos pilares, então só no corte que os cruza) e o croqui com a chamada."""
+    from estructo.aplicacoes import bloco_maior_desenho as bm
+    _fend, arm = _armacao_bloco_largo()
+    p = next(q for q in arm.pecas if q.familia == "estribo fendilhamento")
+    doc = bm.documento(_bloco(0.60), arm)
+    conj = [o for o in doc.objetos if getattr(o, "conjunto", "") == f"N{p.marca}"]
+    ferros = [o for o in conj if o.ferro is not None]
+    assert ferros and any(o.ferro.tipo == "estribo" and o.ferro.quantidade == 2 * p.quantidade for o in ferros)
+    retangulos = [o for o in conj if o.primitiva is not None and o.primitiva.tipo == "Polilinha" and o.primitiva.fechada]
+    assert len(retangulos) == 2                                  # um por pilar, na planta
+    circulos = [o for o in conj if o.primitiva is not None and o.primitiva.tipo == "Círculo"]
+    assert len(circulos) % (2 * p.quantidade) == 0 and circulos   # 2 ramos por camada em cada corte que cruza

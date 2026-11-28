@@ -710,7 +710,9 @@ def conflitos_da_posicao(edificio, folha, vista_id: str, posicao, criterios=None
         saida.append("fora da prancha")
     if _cruza(r, p.carimbo):
         saida.append("sobre o carimbo")
-    nota = (getattr(doc, "aplicacao", None) or {}).get("tipo") == "perspectiva_nota"   # G.10: a NOTA é das notas
+    aplic = getattr(doc, "aplicacao", None) or {}
+    # G.10: a NOTA é das notas; G.10b2: a perspectiva isolada do pavimento mora na coluna das notas, acima da NOTA
+    nota = aplic.get("tipo") == "perspectiva_nota" or bool(aplic.get("coluna_das_notas"))
     corte = getattr(doc, "tipo", "") == "corte_esquematico"          # 27/11/2026: o corte é do lugar dele
     for k, area in (p.reservas or {}).items():
         if _cruza(r, area) and not (tipico and k == "detalhes_tipicos") and not (nota and k == "notas") \

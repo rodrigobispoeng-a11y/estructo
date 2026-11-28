@@ -249,10 +249,22 @@ def _folha_de_perspectivas(edificio, escritorio: bool, criterios=None):
     # a outra opção: a largura toda da moldura, acima do carimbo e da NOTA (a que der figuras maiores fica)
     notas = (p.reservas or {}).get("notas")
     _larg_n, alt_n = pf.tamanho_da_nota_mm()
-    base = (notas[3] if notas is not None else p.carimbo[3]) + (0.0 if notas is not None else alt_n + 2 * a)
-    if base < p.moldura[3] - 4 * a:
-        areas.append((p.moldura[0], max(base, y0), p.moldura[2], p.moldura[3]))
     estilo = pv.EstiloPerspectiva.de_dict(getattr(c, "estilo_perspectiva", None) or None)
+    # G.10b2: a perspectiva isolada do pavimento na coluna do carimbo, acima da NOTA (no alto à direita, como a
+    # prancha 001); com ela, as quatro quinas ficam só na faixa à esquerda do carimbo
+    pavimento = pf.pavimento_isolado(edificio, estilo)
+    coluna = notas or (p.carimbo[0], p.carimbo[3], p.carimbo[2], p.moldura[3])
+    area_pav = (coluna[0], coluna[1] + alt_n + 3 * a, coluna[2], p.moldura[3])
+    doc_pav = None
+    if pavimento is not None and area_pav[3] - area_pav[1] > 8 * a:
+        try:
+            doc_pav = pf.documento_do_pavimento(edificio, pavimento, area_pav[2] - area_pav[0] - 2 * a,
+                                                area_pav[3] - area_pav[1] - 2 * a, estilo)
+        except ValueError:
+            doc_pav = None
+    base = (notas[3] if notas is not None else p.carimbo[3]) + (0.0 if notas is not None else alt_n + 2 * a)
+    if base < p.moldura[3] - 4 * a and doc_pav is None:
+        areas.append((p.moldura[0], max(base, y0), p.moldura[2], p.moldura[3]))
     opcoes = []
     for area in areas:
         try:
@@ -278,6 +290,17 @@ def _folha_de_perspectivas(edificio, escritorio: bool, criterios=None):
         dif = fl.inserir_vista(edificio, folha.id, doc.id, posicao=pos, criterios=c)
         cm.aplicar(edificio, dif)
         difs.append(dif)
+        if doc_pav is not None:                        # no alto da coluna, alinhado à esquerda dela
+            dif = fl.documento_no_projeto(edificio, doc_pav)
+            cm.aplicar(edificio, dif)
+            difs.append(dif)
+            cp = dd_caixa(doc_pav)
+            kp = 1000.0 / doc_pav.escala
+            topo_p = cp[3] + pf.ALTURA_TITULO_PAVIMENTO_MM / 2 * doc_pav.escala / 1000.0
+            pos_p = (area_pav[0] + a + cp[0] * kp, area_pav[3] - a - (topo_p - cp[1]) * kp)
+            dif = fl.inserir_vista(edificio, folha.id, doc_pav.id, posicao=pos_p, criterios=c)
+            cm.aplicar(edificio, dif)
+            difs.append(dif)
         cn = dd_caixa(nota)
         kn = 1000.0 / nota.escala
         amm = (cn[3] - cn[1]) * kn

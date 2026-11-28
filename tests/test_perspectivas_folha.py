@@ -81,7 +81,8 @@ def test_gerar_detalhamento_cria_a_folha_de_perspectivas_uma_vez():
     folha = r.novas[0]
     vistas = fl.vistas_da_folha(ed, folha.id)
     nomes = sorted(d.nome for d in ed.documentos if d.id in {v.documento_id for v in vistas})
-    assert nomes == ["Nota das perspectivas", "Perspectivas da estrutura"]
+    # G.10b2: a perspectiva isolada do pavimento (automático: o Térreo), no alto da coluna do carimbo
+    assert nomes == ["Nota das perspectivas", "Perspectiva do pavimento Térreo", "Perspectivas da estrutura"]
     assert fl.conflitos_da_folha(ed, folha) == [] and fl.fora_do_papel(ed, folha) == []
     # perspectivas encostadas no alto à esquerda da área útil
     p = fl.papel_da_folha(folha)
@@ -117,7 +118,7 @@ def test_imagens_no_dxf_e_no_pdf(tmp_path, renderizador_falso):
     caminho = tmp_path / "PER.dxf"
     dxf = sf.exportar_dxf(projeto, ed, folha, caminho, c)
     imagens = [e for e in dxf.modelspace() if e.dxftype() == "IMAGE"]
-    assert len(imagens) == 4
+    assert len(imagens) == 5                    # as quatro quinas e o pavimento isolado (G.10b2)
     # G.10b1: as imagens embaixo de tudo na ordem de desenho (as chamadas que entram na figura ficam por cima)
     ordem = dict(dxf.modelspace().get_redraw_order())
     chave = {e.dxf.handle: int(ordem.get(e.dxf.handle, e.dxf.handle), 16) for e in dxf.modelspace()}
@@ -139,7 +140,7 @@ def test_imagens_no_dxf_e_no_pdf(tmp_path, renderizador_falso):
         assert (tmp_path / d.dxf.filename).exists()
     pdf = tmp_path / "PER.pdf"
     sf.exportar_pdf(projeto, ed, folha, pdf, c)
-    assert pdf.stat().st_size > 20_000 and pdf.read_bytes().count(b"/Subtype /Image") >= 4
+    assert pdf.stat().st_size > 20_000 and pdf.read_bytes().count(b"/Subtype /Image") >= 5
 
 
 def test_sem_renderizador_a_moldura_fica_com_o_nome(tmp_path, monkeypatch):

@@ -26,6 +26,10 @@ NIVEL_MOLDURA, NIVEL_TITULO, NIVEL_TEXTOS, NIVEL_CHAMADAS = 9, 124, 7, 8
 NOME_NIVEL_MOLDURA, NOME_NIVEL_CHAMADAS = "Moldura da perspectiva", "Chamadas"
 TITULO = "PERSPECTIVAS DA ESTRUTURA"
 ALTURA_TITULO_MM, ALTURA_NOTA_MM = 7.0, 2.5
+# G.10b2: a perspectiva isolada de um pavimento, como a «PERSPECTIVA ESQUEMÁTICA - PAVIMENTO LAZER (PERIFERIA)» da
+# prancha 001: título de 4 mm, «ESCALA 1:50» de 2 mm embaixo, numa escala usual, a quina frontal esquerda
+ALTURA_TITULO_PAVIMENTO_MM, ALTURA_SUBTITULO_MM = 4.0, 2.0
+AUTOMATICO, NENHUM = "Automático", "Nenhum"
 ESPACO_FIGURAS_MM = 15.0         # entre as figuras, no papel (mínimo; as colunas se espalham na largura)
 PASSO_ESCALA = 5                 # as perspectivas gerais não têm escala impressa: escala livre de 5 em 5
 NOTA = ("NOTA",
@@ -57,7 +61,7 @@ def estilo_do_documento(doc, criterios=None) -> pv.EstiloPerspectiva:
 
 # --- arranjo ------------------------------------------------------------------------------------------------------
 def arranjo(tamanhos: list[tuple[float, float]], largura_mm: float, altura_mm: float, reserva_topo_mm: float = 0.0,
-            espaco_mm: float = ESPACO_FIGURAS_MM) -> tuple[int, int]:
+            espaco_mm: float = ESPACO_FIGURAS_MM, passo: int | None = PASSO_ESCALA) -> tuple[int, int]:
     """(colunas, escala 1:N) da grade que deixa as figuras maiores: para cada número de colunas, a escala que faz a
     soma das larguras de cada linha (mais os espaços) caber na largura e a soma das alturas das linhas (mais os
     espaços e o título) caber na altura; fica a de menor N (empate: menos colunas)."""
@@ -71,7 +75,7 @@ def arranjo(tamanhos: list[tuple[float, float]], largura_mm: float, altura_mm: f
             continue
         soma_l = max(sum(w for w, _ in lin) for lin in linhas)
         soma_a = sum(max(h for _, h in lin) for lin in linhas)
-        escala = pv.escala_que_cabe(soma_l, soma_a, livre_l, livre_a, passo=PASSO_ESCALA)
+        escala = pv.escala_que_cabe(soma_l, soma_a, livre_l, livre_a, passo=passo)
         if melhor is None or escala < melhor[1]:
             melhor = (colunas, escala)
     if melhor is None:
@@ -80,9 +84,13 @@ def arranjo(tamanhos: list[tuple[float, float]], largura_mm: float, altura_mm: f
 
 
 def documento(edificio, largura_mm: float, altura_mm: float, estilo: pv.EstiloPerspectiva | None = None,
-              vistas=pv.VISTAS_PADRAO, pavimentos=(), nome: str = "Perspectivas da estrutura") -> dd.DocumentoDesenho:
+              vistas=pv.VISTAS_PADRAO, pavimentos=(), nome: str = "Perspectivas da estrutura",
+              titulo: str = TITULO, subtitulo: str | None = None, altura_titulo_mm: float = ALTURA_TITULO_MM,
+              passo: int | None = PASSO_ESCALA, fachadas: bool = True) -> dd.DocumentoDesenho:
     """O documento das perspectivas para uma área de largura × altura mm de papel: as `vistas` em grade (`arranjo`),
-    o título no alto à esquerda. Em m do documento, com a escala escolhida."""
+    o título no alto à esquerda. Em m do documento, com a escala escolhida (livre de `passo` em `passo`; sem passo,
+    uma das escalas usuais `perspectiva.ESCALAS`). `subtitulo` sai embaixo do título, com «{escala}» trocado pelo N
+    da escala (o pavimento isolado: «ESCALA 1:50»)."""
     estilo = estilo or pv.EstiloPerspectiva()
     prismas = pv.prismas_da_perspectiva(edificio, pavimentos)
     if not prismas:
@@ -90,20 +98,26 @@ def documento(edificio, largura_mm: float, altura_mm: float, estilo: pv.EstiloPe
     pontos = pv.vertices_dos_prismas(prismas)
     extensoes = [pv.extensao_projetada(pontos, v) for v in vistas]
     tamanhos = [(e[2] - e[0], e[3] - e[1]) for e in extensoes]
-    reserva = ALTURA_TITULO_MM * 2.5
-    colunas, escala = arranjo(tamanhos, largura_mm, altura_mm, reserva)
+    # o título cabe na largura: com letra menor, até 2,5 mm (o do pavimento isolado é longo para a coluna)
+    largura_titulo = largura_texto_mm(titulo, altura_titulo_mm)
+    if largura_titulo > largura_mm:
+        altura_titulo_mm = max(2.5, altura_titulo_mm * largura_mm / largura_titulo)
+    reserva = altura_titulo_mm * 2.5 + (ALTURA_SUBTITULO_MM * 1.6 if subtitulo else 0.0)
+    colunas, escala = arranjo(tamanhos, largura_mm, altura_mm, reserva, passo=passo)
     # G.10b1: as chamadas passam da caixa da imagem (textos fora do edifício); a figura cresce com elas e a escala
     # sobe até tudo caber (os textos têm tamanho fixo no papel, então crescem em m quando a escala sobe)
     chamadas = [[] for _ in vistas]
     margens = [(0.0, 0.0, 0.0, 0.0) for _ in vistas]
     if estilo.chamadas:
         alvos = pc.alvos(edificio, prismas, estilo.fachadas)
+        if not fachadas:                        # pavimento isolado: sem as fachadas (como a prancha 001)
+            alvos = [a for a in alvos if not a.lado]
         preparadas = [pc.preparar(edificio, prismas, v, lista_alvos=alvos) for v in vistas]
         for _volta in range(20):
             chamadas = [pc.chamadas_da_figura(f, escala, estilo.altura_chamada) for f in preparadas]
             margens = [pc.extensao(c, w, h) for c, (w, h) in zip(chamadas, tamanhos)]
             totais = [(w + m[0] + m[2], h + m[1] + m[3]) for (w, h), m in zip(tamanhos, margens)]
-            colunas_t, escala_t = arranjo(totais, largura_mm, altura_mm, reserva)
+            colunas_t, escala_t = arranjo(totais, largura_mm, altura_mm, reserva, passo=passo)
             if escala_t <= escala:
                 colunas = colunas_t
                 break
@@ -145,10 +159,50 @@ def documento(edificio, largura_mm: float, altura_mm: float, estilo: pv.EstiloPe
             x += w + espaco
         y -= espaco
     topo = sum(altura_linhas) + espaco * (len(linhas) - 1)
-    doc.objetos.append(_texto(TITULO, 0.0, topo + ALTURA_TITULO_MM * 1.5 * m, ALTURA_TITULO_MM, NIVEL_TITULO,
-                              negrito=True))
+    base_titulo = topo + (ALTURA_SUBTITULO_MM * 1.6 * m if subtitulo else 0.0)
+    doc.objetos.append(_texto(titulo, 0.0, base_titulo + altura_titulo_mm * 1.5 * m, altura_titulo_mm, NIVEL_TITULO,
+                              negrito=titulo == TITULO))
+    if subtitulo:
+        doc.objetos.append(_texto(subtitulo.replace("{escala}", str(escala)), 0.0,
+                                  topo + ALTURA_SUBTITULO_MM * 1.2 * m, ALTURA_SUBTITULO_MM, NIVEL_TEXTOS))
+        # (a escala no nível dos textos: o de título sai em negrito na folha; escala sem negrito, lição 45)
     doc.aplicacao = {"tipo": TIPO_APLICACAO, "objetos": ids,
                      "dados": {"estilo": estilo.para_dict(), "figuras": figs, "pavimentos": list(pavimentos)}}
+    return doc
+
+
+def pavimento_isolado(edificio, estilo: pv.EstiloPerspectiva):
+    """O pavimento da perspectiva isolada: o escolhido pelo nome nos critérios; «Automático» = o de maior área de
+    laje entre os que não se repetem (não é o tipo) e não são a fundação, o mais baixo no empate (hipótese D-801);
+    «Nenhum» ou nada a mostrar = None."""
+    from estructo.geometria import poligonos as pg
+    escolha = getattr(estilo, "pavimento_isolado", AUTOMATICO) or AUTOMATICO
+    if escolha == NENHUM:
+        return None
+    pavs = list(getattr(edificio, "pavimentos", []))
+    if escolha != AUTOMATICO:
+        return next((p for p in pavs if p.nome == escolha), None)
+    prismas = pv.prismas_da_perspectiva(edificio)
+    melhor = None
+    for p in sorted(pavs, key=lambda q: q.cota):
+        if p.repeticoes > 1 or p.tipo == "Fundação":
+            continue
+        area = sum(pg.area(x.contorno) for x in prismas if x.pavimento_id == p.id and x.tipo == "Laje")
+        if area > 0 and (melhor is None or area > melhor[0] + 1e-6):
+            melhor = (area, p)
+    return melhor[1] if melhor else None
+
+
+def documento_do_pavimento(edificio, pavimento, largura_mm: float, altura_mm: float,
+                           estilo: pv.EstiloPerspectiva | None = None) -> dd.DocumentoDesenho:
+    """A perspectiva isolada do `pavimento` (quina frontal esquerda), com o título e a escala usual que cabe."""
+    estilo = estilo or pv.EstiloPerspectiva()
+    tipo = "ESQUEMÁTICA" if estilo.estilo == "Esquemático" else "REALISTA"
+    doc = documento(edificio, largura_mm, altura_mm, estilo, vistas=("Frontal esquerda",),
+                    pavimentos=(pavimento.id,), nome=f"Perspectiva do pavimento {pavimento.nome}",
+                    titulo=f"PERSPECTIVA {tipo} - PAVIMENTO {pavimento.nome.upper()}", subtitulo="ESCALA 1:{escala}",
+                    altura_titulo_mm=ALTURA_TITULO_PAVIMENTO_MM, passo=None, fachadas=False)
+    doc.aplicacao["coluna_das_notas"] = True        # o lugar dela na folha: a coluna das notas, acima da NOTA
     return doc
 
 

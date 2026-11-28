@@ -161,3 +161,39 @@ def test_estilo_com_fachadas_validado_e_sem_novo_render():
     assert pv.EstiloPerspectiva.de_dict(e.para_dict()).fachadas == {"Frontal": "Rua X"}
     # nome da rua não muda a imagem renderizada (a chave do PNG guardado)
     assert e.para_render() == pv.EstiloPerspectiva().para_render()
+
+
+# --- G.10b2: perspectiva isolada de pavimento ---------------------------------------------------------------------
+def test_pavimento_isolado_automatico_nenhum_e_pelo_nome():
+    """Automático = maior área de laje entre os que não se repetem e não são a fundação (D-801). No _edificio de
+    teste: Térreo (laje 5 × 4 = 20 m², menos o furo 1 × 1 e a abertura 1 × 2 → a área do contorno conta: 20 m²);
+    Tipo repete 2 vezes (fica de fora) e a Cobertura não tem elementos: o Térreo."""
+    e = _edificio()
+    assert pf.pavimento_isolado(e, pv.EstiloPerspectiva()).nome == "Térreo"
+    assert pf.pavimento_isolado(e, pv.EstiloPerspectiva(pavimento_isolado="Nenhum")) is None
+    assert pf.pavimento_isolado(e, pv.EstiloPerspectiva(pavimento_isolado="Tipo")).nome == "Tipo"
+    assert pf.pavimento_isolado(e, pv.EstiloPerspectiva(pavimento_isolado="Inexistente")) is None
+    assert pv.EstiloPerspectiva(pavimento_isolado="").validar()
+
+
+def test_documento_do_pavimento_titulo_e_escala_usual():
+    e = _edificio()
+    pav = pf.pavimento_isolado(e, pv.EstiloPerspectiva())
+    doc = pf.documento_do_pavimento(e, pav, 180.0, 250.0)
+    assert dd.validar(doc) == []
+    assert doc.escala in pv.ESCALAS
+    textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
+    assert textos == ["PERSPECTIVA ESQUEMÁTICA - PAVIMENTO TÉRREO", f"ESCALA 1:{doc.escala}"]
+    # só os prismas do pavimento e sem as chamadas das fachadas
+    assert [f.pavimentos for f in pf.figuras(doc)] == [(pav.id,)]
+    chamadas = [o.anotacao.texto for o in doc.objetos if o.nivel == pf.NIVEL_CHAMADAS]
+    assert not any(t.startswith("FACHADA") for t in chamadas)
+    c = dd.caixa(doc)
+    assert (c[2] - c[0]) * 1000 / doc.escala <= 180.0 + 1e-6 and (c[3] - c[1]) * 1000 / doc.escala <= 250.0 + 1e-6
+    # a menor escala usual que cabe: a seguinte da lista não caberia
+    menor = [n for n in pv.ESCALAS if n < doc.escala]
+    if menor:
+        f = pf.figuras(doc)[0]
+        w, h = f.caixa[2] - f.caixa[0], f.caixa[3] - f.caixa[1]
+        n = max(menor)
+        assert w * 1000 / n > 180.0 or h * 1000 / n > 250.0 - pf.ALTURA_TITULO_PAVIMENTO_MM * 2.5 - 2.0 * 1.6

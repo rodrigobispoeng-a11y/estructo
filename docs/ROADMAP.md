@@ -2097,7 +2097,7 @@ Especificação em `docs/interface/PEDIDOS-07-11-2026.md`. Cada item entra no ga
   - [x] G.10a Folha «Perspectivas da estrutura» no Gerar detalhamento: quatro quinas isométricas renderizadas (VTK) no PDF e no DXF, estilos Esquemático (prancha 001) e Realista (sol, sombras, oclusão, textura), janela «Estilo das perspectivas» (27/11/2026, D-595)
   - [ ] G.10b Chamadas automáticas, perspectiva isolada de pavimento, detalhes ampliados em moldura tracejada, QR code e o mesmo estilo na janela 3D
     - [x] G.10b1 Chamadas automáticas nas quatro quinas (fachadas com o nome da rua, reservatório, contenções, escadas), fora da silhueta e sem sobreposição (28/11/2026, D-800)
-    - [ ] G.10b2 Perspectiva isolada de pavimento com título e escala
+    - [x] G.10b2 Perspectiva isolada de pavimento com título e escala (28/11/2026, D-801)
     - [ ] G.10b3 Detalhes ampliados em moldura tracejada ligados ao ponto da figura geral
     - [ ] G.10b4 QR code do modelo 3D e instruções
     - [ ] G.10b5 O mesmo estilo (Esquemático/Realista) na janela 3D da tela

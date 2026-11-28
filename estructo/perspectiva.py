@@ -165,6 +165,9 @@ class EstiloPerspectiva:
     chamadas: bool = True
     fachadas: dict = field(default_factory=dict)
     altura_chamada: float = 2.0
+    # G.10b2 (28/11/2026): a perspectiva isolada de um pavimento, no alto à direita da folha: «Automático», «Nenhum»
+    # ou o nome do pavimento
+    pavimento_isolado: str = "Automático"
 
     def cor(self, tipo: str) -> str:
         return self.cores.get(GRUPO_DO_TIPO.get(tipo, "Vigas"), COR_CONCRETO_REF)
@@ -192,13 +195,15 @@ class EstiloPerspectiva:
         if not isinstance(self.fachadas, dict) or any(k not in LADOS_DO_EDIFICIO or not isinstance(v, str)
                                                        for k, v in self.fachadas.items()):
             erros.append("Perspectiva: nome de fachada inválido (lado: texto).")
+        if not isinstance(self.pavimento_isolado, str) or not self.pavimento_isolado.strip():
+            erros.append("Perspectiva: pavimento isolado vazio (Automático, Nenhum ou o nome).")
         if not 1.0 <= float(self.altura_chamada) <= 5.0:
             erros.append("Perspectiva: altura do texto das chamadas fora de 1,0 a 5,0 mm.")
         return erros
 
     def para_render(self) -> dict:
         """Só o que muda a imagem (a chave do PNG guardado): sem as chamadas, que são desenho da folha."""
-        return {k: v for k, v in asdict(self).items() if k not in ("chamadas", "fachadas", "altura_chamada")}
+        return {k: v for k, v in asdict(self).items() if k not in ("chamadas", "fachadas", "altura_chamada", "pavimento_isolado")}
 
     def para_dict(self) -> dict:
         return asdict(self)

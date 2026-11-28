@@ -192,7 +192,11 @@ def _divergencias_por_elemento(edificio) -> list[tuple]:
     saida = []
     for k, docs in grupos.items():
         achada, nome = achados[k]
-        saida.append((achada, nome, conferir_tabela(nome, docs, achada.dados["tabela"])))
+        try:
+            divs = conferir_tabela(nome, docs, achada.dados["tabela"])
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue                # tabela gravada malformada: fica sem conferência, sem derrubar a Central
+        saida.append((achada, nome, divs))
     return saida
 
 
@@ -206,14 +210,20 @@ def avisos_da_tabela(projeto, edificio) -> list:
         el = achada.elemento.id if achada.tipo != "laje" and achada.elemento is not None else None
         pav = achada.pavimento.id if getattr(achada, "pavimento", None) is not None else None
         for d in divs:
-            saida.append(av.Aviso(CODIGO_TABELA, av.ERRO, f"{nome}: {d.mensagem}; a posição não vira ferro do editor "
-                                  "(T.6b)", el, av.TQS, pav))
+            saida.append(av.Aviso(CODIGO_TABELA, av.ERRO, f"{nome}: {d.mensagem}; posição divergente, conferir antes de "
+                                  "levar ao editor", el, av.TQS, pav))
     return saida
+
+
+def divergencias(edificio) -> list[tuple]:
+    """[(nome do elemento, `Divergencia`)] dos detalhes gravados com a tabela de ferros do TQS."""
+    return [(nome, d) for _a, nome, divs in _divergencias_por_elemento(edificio) for d in divs]
 
 
 def posicoes_divergentes(edificio, elemento, face: str | None = None) -> set[int]:
     """T.6b: as posições (N) do detalhe importado do elemento que não conferem com a tabela de ferros do TQS; o passo
-    que leva as posições ao editor de armaduras (T.7) não as converte."""
+    que leva as posições ao editor de armaduras (T.7) não as converte. Vazio também para o elemento sem tabela do TQS:
+    o T.7 deve excluir esse elemento à parte (sem conferência não há posição conferida)."""
     saida: set[int] = set()
     for achada, _nome, divs in _divergencias_por_elemento(edificio):
         if achada.elemento is elemento and (face is None or achada.face == face):

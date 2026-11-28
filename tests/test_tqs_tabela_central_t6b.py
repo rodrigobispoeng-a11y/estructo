@@ -30,7 +30,7 @@ def test_divergencias_vao_para_a_central():
     lista = cf.avisos_da_tabela(proj, e)
     assert [a.codigo for a in lista] == ["TQS-TAB"] * 3
     assert all(a.gravidade == av.ERRO and a.elemento_id == s1.id and a.origem == av.TQS for a in lista)
-    assert [a.mensagem.split(":")[1].strip().split()[0] for a in lista] == ["N1", "N2", "N3"]
+    assert [d.pos for _n, d in cf.divergencias(e)] == [1, 2, 3]
     central = av.montar_central(proj, e)
     assert sum(1 for a in central.avisos() if a.codigo == "TQS-TAB") == 3
 
@@ -48,3 +48,35 @@ def test_posicao_divergente_marcada_para_nao_virar_ferro():
     proj2, e2 = _com_detalhes([[t.aco, t.pos, t.bitola, t.quantidade, t.unitario, t.total]
                                for t in tf.ler_tabela(LST)["S1"]])
     assert cf.posicoes_divergentes(e2, next(s for s in e2.pavimentos[0].sapatas if s.nome == "S1")) == set()
+
+
+def test_tabela_malformada_nao_derruba_a_central():
+    proj, e = _com_detalhes([["50A", 1]])
+    assert cf.avisos_da_tabela(proj, e) == []
+    av.montar_central(proj, e)
+
+
+def test_laje_com_tabela_divergente_e_central_sem_gerar_detalhe():
+    """Laje: o elemento é o pavimento (face inferior); a tabela do TQS tem N1 5 ø10 C = 100 e o detalhe (vazio) não
+    tem N1: um erro sem elemento, com o pavimento; a face superior fica sem divergência. A Central não gera detalhe."""
+    from unittest import mock
+
+    from test_tqs_blocos_ldf import _edificio
+
+    import estructo.aplicacoes.detalhar as dtl
+    from estructo.desenho import documento as dd
+    e, _ = _edificio()
+    pav = e.pavimentos[0]
+    pav.armadura_lajes_tqs = {"inferior": {"origem": "TQS", "ferros": [], "avisos": [],
+                                           "tabela": [["50A", 1, 10.0, 5, 100, 500]]}}
+    d = dd.DocumentoDesenho(tipo="armadura_laje", nome="Fundação - Armadura positiva", escala=50.0, niveis=[],
+                            objetos=[])
+    d.pavimento_id, d.aplicacao = pav.id, {"face": "inferior"}
+    e.documentos = [d]
+    proj = Projeto(obra=Obra("x"), edificios=[e])
+    (a,) = cf.avisos_da_tabela(proj, e)
+    assert a.elemento_id is None and a.pavimento_id == pav.id
+    assert cf.posicoes_divergentes(e, pav, "inferior") == {1}
+    assert cf.posicoes_divergentes(e, pav, "superior") == set()
+    with mock.patch.object(dtl, "gerar", side_effect=AssertionError("gerou detalhe")):
+        av.montar_central(proj, e)

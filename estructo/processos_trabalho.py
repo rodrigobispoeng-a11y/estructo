@@ -146,3 +146,24 @@ def preparar_processo_de_trabalho() -> None:
         threadpool_limits(1)
     except ImportError:
         pass
+
+
+def encerrar_processos(executor) -> None:
+    """Fecha o `ProcessPoolExecutor` sem esperar o trabalho em curso (ES.6, 28/11/2026: no Cancelar do processamento
+    global, o `shutdown(wait=True)` esperava o pórtico ou a flecha que já rodava num processo, e a janela de andamento
+    ficava em «Cancelando…» por minutos). Cancela o que está na fila, termina os processos de trabalho e espera só a
+    linha de controle do executor, que vê os processos terminados e se encerra. O resultado do que foi interrompido é
+    descartado (quem cancela não usa). `_processes` é interno do `concurrent.futures` (o Python 3.14 traz
+    `terminate_workers`, que este usa quando existe)."""
+    terminar = getattr(executor, "terminate_workers", None)
+    if terminar is not None:
+        terminar()
+        return
+    processos = list((getattr(executor, "_processes", None) or {}).values())
+    executor.shutdown(wait=False, cancel_futures=True)
+    for p in processos:
+        if p.is_alive():
+            p.terminate()
+    for p in processos:
+        p.join(5.0)
+    executor.shutdown(wait=True)

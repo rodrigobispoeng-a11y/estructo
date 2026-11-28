@@ -267,24 +267,41 @@ def ancoragem_detalhada(resultado, contrato, arm, nec, crit):
     """Os nós e as ancoragens de novo com a armadura detalhada: a ancoragem do tirante inferior (NBR 6118:2023, 9.4.2.5)
     usa a bitola das barras da faixa sobre as estacas e As,calc/As,ef da faixa, no lugar da bitola provisória do
     critério `blocos_phi_tirante` (que só vale antes do detalhe). α = 1,0 (barra sem gancho): a perna do U não entra
-    como gancho, hipótese conservadora. Sem faixa (tirante fora das direções x e y), fica o cálculo do critério."""
+    como gancho, hipótese conservadora. Sem faixa (tirante fora das direções x e y), fica o cálculo do critério.
+    O tirante superior (Q.9c1, D-668) usa a bitola da malha superior e α = 0,7 quando a ponta dela é gancho."""
     import math
     from dataclasses import replace
 
     from estructo.fundacoes.blocos import nos as vn
     faixas = [p for p in arm.pecas if p.familia.startswith("faixa")]
-    if not faixas or not nec.faixas:
+    superiores = [p for p in arm.pecas if p.familia.startswith("superior")]
+    if (not faixas or not nec.faixas) and not (superiores and nec.superiores):
         return resultado
-    phi = max(p.bitola for p in faixas)
-    razao = 0.0
-    for f in nec.faixas:
-        ef = sum(p.quantidade * p.grupos * math.pi * (p.bitola / 10.0) ** 2 / 4 for p in faixas
-                 if p.familia == f"faixa {f.direcao}" and p.posicao is not None and abs(p.posicao - f.posicao) < 1e-6)
-        razao = max(razao, 1.0 if ef <= 0 else min(1.0, f.as_cm2 / ef))
-    args = {**crit.ancoragem(), "phi_tirante": phi, "as_calc_sobre_as_ef": razao}
-    superiores = [p.bitola for p in arm.pecas if p.familia.startswith("superior")]
-    if superiores:      # Q.9c1 (D-668): o tirante superior com a bitola da malha superior detalhada
-        args["phi_superior"] = max(superiores)
+    from estructo.fundacoes.blocos.armacao import Parametros
+    crit_aco = Parametros().aco                 # aço das dobras do detalhe (Tabela 9.1)
+    args = dict(crit.ancoragem())
+    if faixas and nec.faixas:
+        razao = 0.0
+        for f in nec.faixas:
+            ef = sum(p.quantidade * p.grupos * math.pi * (p.bitola / 10.0) ** 2 / 4 for p in faixas
+                     if p.familia == f"faixa {f.direcao}" and p.posicao is not None
+                     and abs(p.posicao - f.posicao) < 1e-6)
+            razao = max(razao, 1.0 if ef <= 0 else min(1.0, f.as_cm2 / ef))
+        args.update(phi_tirante=max(p.bitola for p in faixas), as_calc_sobre_as_ef=razao)
+    if superiores and nec.superiores:      # Q.9c1 (D-668): o tirante superior com a bitola da malha superior detalhada
+        from estructo.aplicacoes.sapata import perna_minima_gancho
+        phi_s = max(p.bitola for p in superiores)
+        args["phi_superior"] = phi_s
+        # D-668 (Eng. Rodrigo, 27/11/2026): a ponta conta como gancho (α = 0,7) se toda peça superior tem a perna do
+        # gancho a 90° (8ø + D/2 + ø, 9.4.2.3, ao cm mais próximo) e o cobrimento é ≥ 3ø (9.4.2.5)
+        def _gancho(p):
+            pmin = perna_minima_gancho(p.bitola, crit_aco)
+            # perna ao cm mais próximo, como o gancho do bloco de 2 estacas do modelo do escritório (prancha 007:
+            # ø6.3 com perna 7 para 8ø + D/2 + ø = 7,25), até 0,5 cm abaixo da conta (D-668)
+            return (len(p.trechos) == 3 and pmin is not None
+                    and min(p.trechos[0], p.trechos[2]) >= math.floor(pmin + 0.5 + 1e-9)
+                    and 100 * contrato.cobrimento >= 3 * p.bitola / 10.0 - 1e-9)
+        args["gancho_superior"] = all(_gancho(p) for p in superiores)
     combs = []
     for c in resultado.combinacoes:
         if c.trelica is None:

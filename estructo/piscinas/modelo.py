@@ -316,11 +316,11 @@ def apoios_da_piscina(edificio, pavimento, lajes) -> tuple:
                 if abs(a[1] - b[1]) < TOL_COTA and y0 - TOL_COTA <= a[1] <= y1 + TOL_COTA:
                     s0, s1 = max(min(a[0], b[0]), x0), min(max(a[0], b[0]), x1)
                     if s1 - s0 > 1e-3:
-                        saida.append(an.ApoioCalc(nome, "viga", ((s0, a[1]), (s1, a[1]))))
+                        saida.append(an.ApoioCalc(nome, "viga", ((s0, a[1]), (s1, a[1])), float(v.b), float(v.h)))
                 elif abs(a[0] - b[0]) < TOL_COTA and x0 - TOL_COTA <= a[0] <= x1 + TOL_COTA:
                     s0, s1 = max(min(a[1], b[1]), y0), min(max(a[1], b[1]), y1)
                     if s1 - s0 > 1e-3:
-                        saida.append(an.ApoioCalc(nome, "viga", ((a[0], s0), (a[0], s1))))
+                        saida.append(an.ApoioCalc(nome, "viga", ((a[0], s0), (a[0], s1)), float(v.b), float(v.h)))
     for pl in edificio.pilares:
         lance = pl.lance(pavimento.id)
         if lance is None:

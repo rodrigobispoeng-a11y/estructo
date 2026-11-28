@@ -122,3 +122,20 @@ def test_elevada_sem_viga_embaixo_recusada():
     pav.vigas.clear()
     with pytest.raises(an.PiscinaInvalida, match="sem viga ou pilar"):
         pp.calcular(None, e, pav, pis)
+
+
+def test_detalhe_mostra_as_vigas_de_apoio():
+    """No corte A-A (ao longo de x, pelo meio) a V4 (x = −2,10) e a V2 (x = 2,10) aparecem em seção 20/50 sob o fundo:
+    de x = ±2,10 ∓ 0,10 e ± 0,10, do fundo da laje (−0,25) até o topo da laje menos h (0 − 0,50 = −0,50)."""
+    from estructo.aplicacoes import piscina_desenho as pd
+    from estructo.piscinas import processamento as pp
+    calc = pp.calcular(None, *_modelo_elevado())
+    textos = [o.anotacao.texto for o in pd.documento(calc).objetos if o.anotacao is not None]
+    assert {"V1 20/50", "V2 20/50", "V3 20/50", "V4 20/50"} <= set(textos)
+    f = pd.sd._Folha(25)
+    pd._corte(f, calc, pd.ar.armar(calc), "x", 0.0)
+    secoes = [o.primitiva.pontos for o in f.objetos if o.nivel == pd.N_SECAO and len(o.primitiva.pontos) == 4
+              and not o.primitiva.fechada]
+    vigas = sorted(tuple((round(x, 6), round(z, 6)) for x, z in p) for p in secoes if min(z for _x, z in p) < -0.4)
+    assert vigas == [((-2.2, -0.25), (-2.2, -0.5), (-2.0, -0.5), (-2.0, -0.25)),
+                     ((2.0, -0.25), (2.0, -0.5), (2.2, -0.5), (2.2, -0.25))]

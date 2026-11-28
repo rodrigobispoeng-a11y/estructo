@@ -92,6 +92,39 @@ def _lajes_cortadas(calc, eixo: str, plano: float) -> list:
     return sorted(saida, key=lambda q: q[1])
 
 
+def _vigas_de_apoio(f: sd._Folha, calc, eixo: str, plano: float, lajes: list) -> float | None:
+    """Piscina elevada (D-834): a seção das vigas de apoio que o corte atravessa, embaixo do fundo (topo da viga no
+    topo da laje, como a viga com a laje em cima), com o título «V1 20/50» embaixo; devolve a cota mais baixa do
+    desenho delas, para a cota do fundo passar por baixo."""
+    t = f.t
+    menor = None
+    for a in calc.entrada.apoios:
+        if a.tipo != "viga" or a.largura <= 0 or a.altura <= 0:
+            continue
+        (xa, ya), (xb, yb) = a.pontos
+        if eixo == "x" and abs(xa - xb) < 1e-6 and min(ya, yb) - 1e-6 <= plano <= max(ya, yb) + 1e-6:
+            u = xa
+        elif eixo == "y" and abs(ya - yb) < 1e-6 and min(xa, xb) - 1e-6 <= plano <= max(xa, xb) + 1e-6:
+            u = ya
+        else:
+            continue
+        lj = next((lj for lj, u0, u1 in lajes if u0 - 1e-6 <= u <= u1 + 1e-6), None)
+        if lj is None:
+            continue
+        zb, zv = lj.z_topo - lj.espessura, lj.z_topo - a.altura
+        if zv >= zb - 1e-6:
+            continue
+        e = a.largura / 2
+        f.prim(N_SECAO, "Polilinha", [(u - e, zb), (u - e, zv), (u + e, zv), (u + e, zb)])
+        # o título ao lado da viga, do lado de dentro, à meia altura (longe das linhas de chamada da cota do fundo)
+        dentro = (u - min(u0 for _lj, u0, _u1 in lajes)) < (max(u1 for _lj, _u0, u1 in lajes) - u)
+        f.texto(N_COTA, f"{a.nome} {round(a.largura * 100):d}/{round(a.altura * 100):d}",
+                (u + e + 0.4 * t if dentro else u - e - 0.4 * t, (zb + zv) / 2),
+                alinhar="esquerda" if dentro else "direita")
+        menor = zv if menor is None else min(menor, zv)
+    return menor
+
+
 def _paredes_cortadas(calc, eixo: str, plano: float) -> list:
     """As paredes que o plano do corte atravessa: no corte ao longo de x (eixo "x", plano y = cte), as paredes
     paralelas a y que passam por y; a coordenada u da parede no corte (o x do eixo dela)."""
@@ -152,6 +185,7 @@ def _corte(f: sd._Folha, calc, arm: ar.ArmacaoPiscina, eixo: str, plano: float |
     for lj, a, b in lajes:
         zt, zb = lj.z_topo, lj.z_topo - lj.espessura
         f.prim(N_SECAO, "Polilinha", [(a, zb), (b, zb), (b, zt), (a, zt)], fechada=True)
+    fundo_vigas = _vigas_de_apoio(f, calc, eixo, plano, lajes)
     cortadas = _paredes_cortadas(calc, eixo, plano)
     base = {p.nome: ar._laje_da_parede(calc.entrada, p) for p, _u in cortadas}
     for p, u in cortadas:
@@ -266,7 +300,9 @@ def _corte(f: sd._Folha, calc, arm: ar.ArmacaoPiscina, eixo: str, plano: float |
     # cotas: comprimento do fundo e espessura da laje, altura e espessura de uma parede
     lj0 = lajes[-1][0]
     zb_min = min(lj.z_topo - lj.espessura for lj, _a, _b in lajes)
-    f.cota((u0, zb_min), (u1, zb_min), (0.0, -1.0), 4.0 * t, u1 - u0)
+    # com as vigas de apoio embaixo (piscina elevada), a cota do fundo passa abaixo delas e dos títulos
+    afast = 4.0 * t if fundo_vigas is None else max(4.0 * t, zb_min - fundo_vigas + 2.0 * t)
+    f.cota((u0, zb_min), (u1, zb_min), (0.0, -1.0), afast, u1 - u0)
     f.cota((u1, lj0.z_topo - lj0.espessura), (u1, lj0.z_topo), (1.0, 0.0), 3.0 * t, lj0.espessura)
     if cortadas:
         p, u = cortadas[-1]

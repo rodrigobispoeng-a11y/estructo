@@ -141,6 +141,8 @@ class ApoioCalc:
     nome: str
     tipo: str                             # "viga" ou "pilar"
     pontos: tuple[Ponto, ...]
+    largura: float = 0.0                  # m: b da viga (só para o desenho; o apoio é o eixo)
+    altura: float = 0.0                   # m: h da viga
 
 
 @dataclass(frozen=True)

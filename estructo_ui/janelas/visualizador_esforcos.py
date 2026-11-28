@@ -118,10 +118,14 @@ def tabela_de_cores():
 
 
 def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valores: str = "extremos",
-                     texto: int = 11, selecionadas: frozenset[str] = frozenset()) -> dict[str, list]:
+                     texto: int = 11, selecionadas: frozenset[str] = frozenset(), titulo: str | None = None,
+                     conversor=None) -> dict[str, list]:
     """Atores VTK dos diagramas (sem Qt): «cheio» (faixas entre o eixo e a linha do diagrama, ou a deformada), «linha»
     (contorno), «valores» (rótulos com controle de sobreposição), «selecao» (as barras do elemento escolhido) e
-    «legenda» (barra de cores). Uma única malha por camada: é o que mantém a rotação fluida."""
+    «legenda» (barra de cores). Uma única malha por camada: é o que mantém a rotação fluida. `titulo` e `conversor`
+    (valor interno → (valor, unidade) da tela) servem a outras cenas no mesmo formato (a análise da cortina, P.6h9);
+    sem eles, os do pórtico (`ve.GRANDEZAS`, `apresentar`)."""
+    apresentar_ = conversor or apresentar
     from vtkmodules.vtkCommonCore import vtkDoubleArray, vtkPoints, vtkStringArray, vtkIntArray
     from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
     from vtkmodules.vtkRenderingCore import vtkActor, vtkActor2D, vtkPolyDataMapper
@@ -129,8 +133,8 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     from vtkmodules.vtkRenderingLabel import vtkLabelPlacementMapper, vtkPointSetToLabelHierarchy
 
     deformada = cena.grandeza == "D"
-    lo, hi = (apresentar(cena.minimo, cena.grandeza)[0], apresentar(cena.maximo, cena.grandeza)[0])
-    unidade = apresentar(0.0, cena.grandeza)[1]
+    lo, hi = (apresentar_(cena.minimo, cena.grandeza)[0], apresentar_(cena.maximo, cena.grandeza)[0])
+    unidade = apresentar_(0.0, cena.grandeza)[1]
     lut = tabela_de_cores()
     lut.SetTableRange(lo, hi if hi > lo else lo + 1e-9)
 
@@ -154,7 +158,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
 
     for bid, d in cena.diagramas.items():
         desenho = d.desenho(escala)
-        vals = [apresentar(p.valor, cena.grandeza)[0] for p in d.pontos]
+        vals = [apresentar_(p.valor, cena.grandeza)[0] for p in d.pontos]
         topo = [ponto(q, v) for q, v in zip(desenho, vals)]
         linhas.InsertNextCell(len(topo))
         for i in topo:
@@ -252,7 +256,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     if colorido or deformada:
         barra = vtkScalarBarActor()
         barra.SetLookupTable(lut)
-        barra.SetTitle(f"{ve.GRANDEZAS[cena.grandeza][0]} ({unidade})")
+        barra.SetTitle(f"{titulo or ve.GRANDEZAS[cena.grandeza][0]} ({unidade})")
         barra.UnconstrainedFontSizeOn()
         barra.SetVerticalTitleSeparation(8)
         barra.SetNumberOfLabels(9)

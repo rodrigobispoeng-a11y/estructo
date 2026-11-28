@@ -282,7 +282,10 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
         r.cancelado = True
     finally:
         if paralelo is not None:
-            paralelo.shutdown(wait=True, cancel_futures=True)
+            if r.cancelado:                  # ES.6: o Cancelar não espera o pórtico ou a flecha em curso
+                pt.encerrar_processos(paralelo)
+            else:
+                paralelo.shutdown(wait=True, cancel_futures=True)
     return r
 
 

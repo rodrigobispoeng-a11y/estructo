@@ -98,6 +98,10 @@ def test_texto_e_cota():
     (d, _), = g["CL"]
     assert d.dxftype() == "DIMENSION"
     assert d.get_measurement() == pytest.approx(200.0)                                 # 2 m em cm
+    # P.6h8d: o CAD mostra a medida × DIMLFAC; o estilo EZDXF tem 100 (desenho em m): a cota tem que mostrar cm
+    assert d.override().get("dimlfac") == pytest.approx(1.0)
+    (dm, _), = _por_id(dx.exportar(_doc(), unidade="mm")[0])["CL"]                     # a folha: o documento em mm
+    assert dm.get_measurement() * dm.override().get("dimlfac") == pytest.approx(200.0)
 
 
 def test_anotacao_sem_desenho_no_dxf_vai_como_ponto_e_conta_no_relatorio():

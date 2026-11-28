@@ -101,6 +101,17 @@ def _forma(objetos: list, calc, lj, mm: float) -> None:
         ux, uy = (xb - xa) / L, (yb - ya) / L
         nx, ny = -uy, ux
         e = p.espessura / 2
+        # só as paredes em volta deste fundo (com prainha, as do outro fundo ficam na planta dele)
+        # (a linha média corre ao longo do fundo, com a face encostada nele ou dentro; a parede só encostada pela
+        # ponta, como a do outro fundo na mesma linha, fica de fora)
+        if abs(ux) >= abs(uy):
+            ao_longo = min(max(xa, xb), x1) - max(min(xa, xb), x0)
+            perto = y0 - e - 1e-6 <= ya <= y1 + e + 1e-6
+        else:
+            ao_longo = min(max(ya, yb), y1) - max(min(ya, yb), y0)
+            perto = x0 - e - 1e-6 <= xa <= x1 + e + 1e-6
+        if ao_longo <= e + 1e-3 or not perto:
+            continue
         # de face externa a face externa nos cantos (a parede do canto cobre a ponta da outra)
         a = (xa - ux * e, ya - uy * e)
         b = (xb + ux * e, yb + uy * e)
@@ -110,7 +121,8 @@ def _forma(objetos: list, calc, lj, mm: float) -> None:
         # título «PA1.1 20/145» do lado de fora da piscina, além do contorno do fundo (o texto não passa sobre as linhas
         # da forma, regra de desenho técnico), paralelo à parede e lido da esquerda para a direita ou de baixo
         mx, my = (xa + xb) / 2, (ya + yb) / 2
-        altura = round((p.z_topo - (lj.z_topo - lj.espessura)) * 100)
+        lp = ar._laje_da_parede(calc.entrada, p)          # a laje em que a parede nasce (prainha: a mais baixa)
+        altura = round((p.z_topo - (lp.z_topo - lp.espessura)) * 100)
         rot = f"{p.nome} {round(p.espessura * 100):d}/{altura:d}"
         w = largura_do_texto_mm(rot, ROTULO_MM) * mm
         folga = AFASTA_ROTULO_MM * mm
@@ -128,14 +140,15 @@ def _forma(objetos: list, calc, lj, mm: float) -> None:
             objetos.append(_texto(N_ROTULO, rot, (x, my - w / 2), ROTULO_MM, angulo=math.pi / 2))
 
 
-def documento(calc, face: str, escala: int = ESCALA_PADRAO, arm: ar.ArmacaoPiscina | None = None
-              ) -> dd.DocumentoDesenho | None:
-    """A planta `face` ("inferior" = positiva, "superior" = negativa) do fundo da piscina; None sem barras na face."""
+def documento(calc, face: str, escala: int = ESCALA_PADRAO, arm: ar.ArmacaoPiscina | None = None,
+              laje: str | None = None) -> dd.DocumentoDesenho | None:
+    """A planta `face` ("inferior" = positiva, "superior" = negativa) do fundo `laje` da piscina (nome; None = o
+    primeiro apoiado no solo); None sem barras na face. Com prainha ou desnível, cada laje do fundo tem as suas."""
     if escala not in ESCALAS_ACEITAS:
         raise ValueError("escala da planta do fundo deve ser 1:20, 1:25, 1:50, 1:75 ou 1:100")
     arm = arm or ar.armar(calc)
     mm = escala / 1000.0
-    lj = next(lj for lj in calc.entrada.lajes if lj.apoiada_no_solo)
+    lj = next(lj for lj in calc.entrada.lajes if lj.apoiada_no_solo and laje in (None, lj.nome))
     caixa = ar._caixa(lj.contorno)
     trechos = [(pos, tr) for pos in arm.posicoes if pos.parte == "fundo" for tr in pos.trechos
                if tr.superficie == lj.nome and tr.rotulo == face]
@@ -183,6 +196,7 @@ def documento(calc, face: str, escala: int = ESCALA_PADRAO, arm: ar.ArmacaoPisci
 
 
 def documentos(calc, escala: int = ESCALA_PADRAO) -> list[dd.DocumentoDesenho]:
-    """As plantas positiva e negativa do fundo (positiva primeiro, como no TQS)."""
+    """As plantas positiva e negativa de cada laje do fundo (positiva primeiro, como no TQS), na ordem das lajes."""
     arm = ar.armar(calc)
-    return [d for face, _ in FACES if (d := documento(calc, face, escala, arm)) is not None]
+    return [d for lj in calc.entrada.lajes if lj.apoiada_no_solo for face, _ in FACES
+            if (d := documento(calc, face, escala, arm, lj.nome)) is not None]

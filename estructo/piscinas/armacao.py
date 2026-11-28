@@ -49,6 +49,7 @@ class Trecho:
     rotulo: str
     quantidade: int
     barra: str                         # «ø10 c/15»
+    primeira: int = 0                  # horizontais em faixas (degrau, D-833): a 1.ª fileira do trecho, do topo
 
 
 @dataclass
@@ -90,6 +91,57 @@ class ArmacaoPiscina:
     def posicao(self, superficie: str, direcao: str, rotulo: str) -> PosicaoPiscina:
         return next(p for p in self.posicoes for t in p.trechos
                     if (t.superficie, t.direcao, t.rotulo) == (superficie, direcao, rotulo))
+
+
+ALFA_0T = 2.0      # NBR 6118:2023, 9.5.2.2.1, tab. 9.4: mais de 50 % das barras emendadas na mesma seção (D-833)
+
+
+def traspasse(phi: float, lb_ma: float) -> float:
+    """ℓ0t da emenda por traspasse da horizontal no degrau (m), NBR 6118:2023, 9.5.2.2.1: α0t·ℓb,nec com
+    As,calc/As,ef = 1, ≥ ℓ0t,mín = máx(0,3·α0t·ℓb; 15ø; 200 mm). `phi` em mm, `lb_ma` em m."""
+    return max(ALFA_0T * lb_ma, 0.3 * ALFA_0T * lb_ma, 15 * phi / 1000.0, 0.20)
+
+
+def _horizontais(ent, p, phi: float, s: float, n: int, c_agua: float, c_solo: float, lb) -> list:
+    """As faixas de horizontais da parede `p`, de cima para baixo: em cada fileira, cada ponta vai a um canto (perna
+    ℓb na parede do canto, D-830) ou continua na parede seguinte da mesma linha, no degrau do fundo (prainha), com
+    emenda por traspasse ℓ0t além do encontro das linhas médias (D-833). (forma, pernas, 1.ª fileira, quantidade)."""
+    L = math.hypot(p.p1[0] - p.p0[0], p.p1[1] - p.p0[1])
+    perna = cm(lb(phi, False))
+    l0t = traspasse(phi, lb(phi, False))
+
+    def ponta(pt, z) -> str:
+        for q in ent.paredes:
+            if q is p or not any(math.dist(pt, v) < 1e-6 for v in (q.p0, q.p1)):
+                continue
+            # a parede seguinte tem horizontais nesta cota: acima do topo da laje dela, abaixo do topo dela
+            if _colineares(p, q) and _laje_da_parede(ent, q).z_topo - TOL <= z <= q.z_topo + TOL:
+                return "traspasse"
+        return "canto"
+    faixas: list = []
+    for k in range(n):
+        z = p.z_topo - c_agua - k * s
+        chave = (ponta(p.p0, z), ponta(p.p1, z))
+        if faixas and faixas[-1][0] == chave:
+            faixas[-1][2] += 1
+        else:
+            faixas.append([chave, k, 1])
+    saida = []
+    for (a, b), k0, nk in faixas:
+        if a == b == "canto":                                # de canto externo a canto externo
+            saida.append(("U", (perna, cm(L + p.espessura - 2 * c_solo), perna), k0, nk))
+        elif a == b == "traspasse":
+            saida.append(("reta", (cm(L + 2 * l0t),), k0, nk))
+        else:                                                # um canto e um traspasse
+            saida.append(("L", (perna, cm(L + p.espessura / 2 - c_solo + l0t)), k0, nk))
+    return saida
+
+
+def _colineares(p, q) -> bool:
+    """Duas paredes na mesma direção (o produto vetorial das linhas médias é nulo)."""
+    ux, uy = p.p1[0] - p.p0[0], p.p1[1] - p.p0[1]
+    vx, vy = q.p1[0] - q.p0[0], q.p1[1] - q.p0[1]
+    return abs(ux * vy - uy * vx) <= 1e-9 * math.hypot(ux, uy) * math.hypot(vx, vy)
 
 
 def _caixa(contorno) -> tuple[float, float, float, float]:
@@ -143,6 +195,8 @@ def _reforcos_de_canto(calc, ent, c_agua: float, c_sup: dict, lb, avisos: list) 
     for i, p in enumerate(contorno):
         for q in contorno[i + 1:]:
             if not any(math.dist(u, v) < 1e-6 for u in (p.p0, p.p1) for v in (q.p0, q.p1)):
+                continue
+            if _colineares(p, q):                  # continuação da mesma linha (degrau do fundo): não é canto
                 continue
             ap, aq = dim.get((p.nome, "a", "interna")), dim.get((q.nome, "a", "interna"))
             if ap is None or aq is None:
@@ -211,12 +265,12 @@ def armar(calc, crit: dp.CriteriosDimensionamento | None = None) -> ArmacaoPisci
                 n = math.floor(L / s + TOL) + 1
                 forma = "gancho"
             else:                                                  # horizontais
-                reto = L + p.espessura - 2 * c_solo                # de canto externo a canto externo
                 livre = p.z_topo - lj.z_topo
-                perna = cm(lb(phi, False))
-                pernas = (perna, cm(reto), perna)
                 n = math.floor((livre - c_agua) / s + TOL) + 1
-                forma = "U"
+                for forma, pernas, k0, nk in _horizontais(ent, p, phi, s, n, c_agua, c_solo, lb):
+                    brutas.append(("parede", phi, forma, pernas,
+                                   Trecho(a.superficie, a.direcao, a.rotulo, nk, str(a.barra), k0)))
+                continue
             brutas.append(("parede", phi, forma, pernas, Trecho(a.superficie, a.direcao, a.rotulo, n, str(a.barra))))
     brutas += _reforcos_de_canto(calc, ent, c_agua, c_sup, lb, avisos)
     # agrupa as barras iguais; a ordem: fundo (inferior, superior), depois as paredes, como aparecem. O fundo e as

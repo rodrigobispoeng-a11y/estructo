@@ -60,9 +60,36 @@ def escala_padrao(_calc=None) -> int:
 
 
 def _base(calc):
-    """A laje de fundo apoiada (a primeira) e a caixa dela."""
-    lj = next(lj for lj in calc.entrada.lajes if lj.apoiada_no_solo)
-    return lj, ar._caixa(lj.contorno)
+    """A primeira laje de fundo apoiada e a caixa de TODO o fundo (com prainha, as lajes de fundo juntas)."""
+    lajes = [lj for lj in calc.entrada.lajes if lj.apoiada_no_solo]
+    cx = [ar._caixa(lj.contorno) for lj in lajes]
+    return lajes[0], (min(c[0] for c in cx), min(c[1] for c in cx), max(c[2] for c in cx), max(c[3] for c in cx))
+
+
+def _plano(calc, eixo: str) -> float:
+    """O plano do corte: o meio da maior laje de fundo na direção transversal (com prainha, o corte que passa pelo
+    meio do tanque, fora da linha da parede do degrau)."""
+    lj = max((lj for lj in calc.entrada.lajes if lj.apoiada_no_solo), key=lambda q: an_area(q.contorno))
+    x0, y0, x1, y1 = ar._caixa(lj.contorno)
+    return (y0 + y1) / 2 if eixo == "x" else (x0 + x1) / 2
+
+
+def an_area(contorno) -> float:
+    x0, y0, x1, y1 = ar._caixa(contorno)
+    return (x1 - x0) * (y1 - y0)
+
+
+def _lajes_cortadas(calc, eixo: str, plano: float) -> list:
+    """As lajes de fundo que o plano do corte atravessa, com o trecho (u0, u1) de cada uma, na ordem de u."""
+    saida = []
+    for lj in calc.entrada.lajes:
+        if not lj.apoiada_no_solo:
+            continue
+        x0, y0, x1, y1 = ar._caixa(lj.contorno)
+        a, b, v0, v1 = (x0, x1, y0, y1) if eixo == "x" else (y0, y1, x0, x1)
+        if v0 - 1e-6 <= plano <= v1 + 1e-6:
+            saida.append((lj, a, b))
+    return sorted(saida, key=lambda q: q[1])
 
 
 def _paredes_cortadas(calc, eixo: str, plano: float) -> list:
@@ -113,73 +140,94 @@ def _nome(pos: ar.PosicaoPiscina, sup: str, direcao: str, rot: str) -> str:
 
 
 def _corte(f: sd._Folha, calc, arm: ar.ArmacaoPiscina, eixo: str) -> list:
-    """O corte na origem do modelo (u, z); devolve os objetos criados."""
+    """O corte na origem do modelo (u, z); devolve os objetos criados. Com prainha (fundo em mais de uma laje, D-833),
+    cada laje cortada entra com as suas barras e cada parede nasce na laje dela."""
     n0 = len(f.objetos)
     t = f.t
-    lj, (x0, y0, x1, y1) = _base(calc)
+    _lj, (x0, y0, x1, y1) = _base(calc)
     u0, u1 = (x0, x1) if eixo == "x" else (y0, y1)
-    plano = (y0 + y1) / 2 if eixo == "x" else (x0 + x1) / 2
-    zt, zb = lj.z_topo, lj.z_topo - lj.espessura
+    plano = _plano(calc, eixo)
     c, cs = arm.cobrimento, arm.cobrimento_solo
-    f.prim(N_SECAO, "Polilinha", [(u0, zb), (u1, zb), (u1, zt), (u0, zt)], fechada=True)
+    lajes = _lajes_cortadas(calc, eixo, plano)
+    for lj, a, b in lajes:
+        zt, zb = lj.z_topo, lj.z_topo - lj.espessura
+        f.prim(N_SECAO, "Polilinha", [(a, zb), (b, zb), (b, zt), (a, zt)], fechada=True)
     cortadas = _paredes_cortadas(calc, eixo, plano)
+    base = {p.nome: ar._laje_da_parede(calc.entrada, p) for p, _u in cortadas}
     for p, u in cortadas:
         e = p.espessura / 2
+        zt = base[p.nome].z_topo
         f.prim(N_SECAO, "Polilinha", [(u - e, zt), (u - e, p.z_topo), (u + e, p.z_topo), (u + e, zt)])
     dir_ao_longo = "a" if eixo == "x" else "b"
     dir_cortada = "b" if eixo == "x" else "a"
 
-    def phi(sup, d, rot):
-        return arm.posicao(sup, d, rot).diametro / 1000.0
+    def tem(sup, d, rot):
+        return any((tr.superficie, tr.direcao, tr.rotulo) == (sup, d, rot) for q in arm.posicoes for tr in q.trechos)
+
+    def malha(lj, rot):
+        return sum(arm.posicao(lj.nome, d_, rot).diametro for d_ in ("a", "b") if tem(lj.nome, d_, rot)) / 1000.0
 
     # fundo: as barras do plano (U) pelo eixo; as da outra direção em pontos, na segunda camada
-    cf = arm.cobrimento_sup(lj.nome)                  # face superior do fundo (com abas sob aterro, a do solo)
-    for rot, z_face, sinal in (("inferior", zb + cs, 1.0), ("superior", zt - cf, -1.0)):
-        try:
+    for lj, a, b in lajes:
+        zt, zb = lj.z_topo, lj.z_topo - lj.espessura
+        cf = arm.cobrimento_sup(lj.nome)              # face superior do fundo (com abas sob aterro, a do solo)
+        for rot, z_face, sinal in (("inferior", zb + cs, 1.0), ("superior", zt - cf, -1.0)):
+            if not (tem(lj.nome, dir_ao_longo, rot) and tem(lj.nome, dir_cortada, rot)):
+                continue
             pos = arm.posicao(lj.nome, dir_ao_longo, rot)
             outra = arm.posicao(lj.nome, dir_cortada, rot)
-        except StopIteration:
-            continue
-        pa, pb = pos.diametro / 1000.0, outra.diametro / 1000.0
-        z1 = z_face + sinal * pa / 2
-        z2 = (zt - cf) if sinal > 0 else (zb + cs)
-        with f.no_conjunto(pos.nome):
-            f.prim(N_BARRA, "Polilinha", [(u0 + cs, z2), (u0 + cs, z1), (u1 - cs, z1), (u1 - cs, z2)])
-        zp = z_face + sinal * (pa + pb / 2)
-        s = next(tr for tr in outra.trechos if (tr.superficie, tr.direcao, tr.rotulo) == (lj.nome, dir_cortada, rot))
-        esp = float(s.barra.split("c/")[1]) / 100.0
-        n = math.floor((u1 - u0 - 2 * cs) / esp + 1e-6) + 1
-        folga = (u1 - u0 - 2 * cs - (n - 1) * esp) / 2
-        r = max(pb / 2, 0.13 * t)
-        with f.no_conjunto(outra.nome):
-            for k in range(n):
-                f.prim(N_BARRA_CORTE, "Círculo", [(u0 + cs + folga + k * esp, zp)], raio=r)
+            pa, pb = pos.diametro / 1000.0, outra.diametro / 1000.0
+            z1 = z_face + sinal * pa / 2
+            z2 = (zt - cf) if sinal > 0 else (zb + cs)
+            with f.no_conjunto(pos.nome):
+                f.prim(N_BARRA, "Polilinha", [(a + cs, z2), (a + cs, z1), (b - cs, z1), (b - cs, z2)])
+            zp = z_face + sinal * (pa + pb / 2)
+            tr = next(tr for tr in outra.trechos if (tr.superficie, tr.direcao, tr.rotulo) == (lj.nome, dir_cortada,
+                                                                                                 rot))
+            esp = float(tr.barra.split("c/")[1]) / 100.0
+            n = math.floor((b - a - 2 * cs) / esp + 1e-6) + 1
+            folga = (b - a - 2 * cs - (n - 1) * esp) / 2
+            r = max(pb / 2, 0.13 * t)
+            with f.no_conjunto(outra.nome):
+                for k in range(n):
+                    f.prim(N_BARRA_CORTE, "Círculo", [(a + cs + folga + k * esp, zp)], raio=r)
     # paredes cortadas: as verticais pelo eixo (perna na laje para dentro da piscina, gancho no topo) e as horizontais
     # em pontos
     meio = (u0 + u1) / 2
+    # o lado +n da parede no corte (analise.montar_malha: n à esquerda de a0→a1, a0 a ponta de menor x + y)
+    mais = -1.0 if eixo == "x" else 1.0
     for p, u in cortadas:
         dentro = 1.0 if u < meio else -1.0              # o lado de dentro da piscina
         e = p.espessura / 2
-        faces = [(rot, u + dentro * (e - c) if rot == "interna" else u - dentro * (e - cs))
-                 for rot in ("interna", "externa")
-                 if any(tr.superficie == p.nome and tr.rotulo == rot for q in arm.posicoes for tr in q.trechos)]
-        for rot, uf in faces:
-            try:
-                v = arm.posicao(p.nome, "b", rot)
-                h = arm.posicao(p.nome, "a", rot)
-            except StopIteration:
+        lw = base[p.nome]
+        # a perna deitada vai para o lado da laje em que a parede nasce (na prainha, a parede do degrau nasce na
+        # laje mais baixa)
+        trecho = next(((a, b) for lj, a, b in lajes if lj is lw), None)
+        para_laje = dentro if trecho is None else (1.0 if (trecho[0] + trecho[1]) / 2 > u else -1.0)
+        zt, zb = lw.z_topo, lw.z_topo - lw.espessura
+        rots = [rot for rot in ("interna", "externa", "+", "−") if tem(p.nome, "b", rot)]
+        for rot in rots:
+            if rot == "interna":
+                lado, cob = dentro, c
+            elif rot == "externa":
+                lado, cob = -dentro, cs
+            else:
+                lado, cob = (mais if rot == "+" else -mais), c
+            uf = u + lado * (e - cob)
+            if not tem(p.nome, "a", rot):
                 continue
+            v = arm.posicao(p.nome, "b", rot)
+            h = arm.posicao(p.nome, "a", rot)
             pv, ph = v.diametro / 1000.0, h.diametro / 1000.0
-            ub = uf - dentro * pv / 2 if rot == "interna" else uf + dentro * pv / 2
+            ub = uf - lado * pv / 2
             lb, _reto, gancho = (x / 100.0 for x in v.pernas)
             # a perna deitada por cima da malha inferior do fundo (as duas camadas)
-            malha = sum(arm.posicao(lj.nome, d_, "inferior").diametro for d_ in ("a", "b")) / 1000.0
-            z_baixo, z_cima = zb + cs + malha + pv / 2, p.z_topo - c - pv / 2
-            outro_lado = ub + (-dentro if rot == "interna" else dentro) * gancho
+            z_baixo, z_cima = zb + cs + malha(lw, "inferior") + pv / 2, p.z_topo - c - pv / 2
+            outro_lado = ub - lado * gancho
             with f.no_conjunto(v.nome):
                 # sem rótulo na seção: o croqui ao lado, no alinhamento da barra, leva a chamada (igual ao muro de
                 # arrimo, pedido do Eng. Rodrigo de 28/11/2026 15h56)
-                f.prim(N_BARRA, "Polilinha", [(ub + dentro * lb, z_baixo), (ub, z_baixo), (ub, z_cima),
+                f.prim(N_BARRA, "Polilinha", [(ub + para_laje * lb, z_baixo), (ub, z_baixo), (ub, z_cima),
                                               (outro_lado, z_cima)])
             esp = float(next(tr.barra for tr in h.trechos if tr.superficie == p.nome and tr.rotulo == rot)
                         .split("c/")[1]) / 100.0
@@ -189,27 +237,37 @@ def _corte(f: sd._Folha, calc, arm: ar.ArmacaoPiscina, eixo: str) -> list:
             n = math.floor((p.z_topo - zt - c) / esp + 1e-6) + 1
             z_cima_h = z_cima - pv / 2 - ph / 2
             r = max(ph / 2, 0.13 * t)
-            with f.no_conjunto(h.nome):
-                for k in range(n):
-                    f.prim(N_BARRA_CORTE, "Círculo", [(uh, z_cima_h - k * esp)], raio=r)
-                # a faixa de distribuição das horizontais por fora da face, como os corridos do muro de arrimo (pedido
-                # do Eng. Rodrigo, 28/11/2026 16h09); na faixa só a quantidade e o N, a descrição fica no croqui
-                if n > 1:
-                    lado = -dentro if rot == "externa" else dentro
-                    face_u = u + lado * e
-                    md._linha_de_faixa(f, (uh, z_cima_h - (n - 1) * esp), (uh, z_cima_h), (lado, 0.0),
-                                       abs(face_u - uh) + 2.5 * t, f"{n} {h.nome}")
+            # as faixas da face (degrau do fundo: as fileiras com traspasse são outro N, D-833), de cima para baixo
+            faixas = sorted(((tr.primeira, tr.quantidade, q) for q in arm.posicoes for tr in q.trechos
+                             if (tr.superficie, tr.direcao, tr.rotulo) == (p.nome, "a", rot)), key=lambda x: x[0])
+            for k0, nk, hq in faixas:
+                ks = [k for k in range(k0, k0 + nk) if k < n]
+                if not ks:
+                    continue
+                with f.no_conjunto(hq.nome):
+                    for k in ks:
+                        f.prim(N_BARRA_CORTE, "Círculo", [(uh, z_cima_h - k * esp)], raio=r)
+                    # a faixa de distribuição das horizontais por fora da face, como os corridos do muro de arrimo
+                    # (pedido do Eng. Rodrigo, 28/11/2026 16h09); na faixa só a quantidade e o N, a descrição fica no
+                    # croqui
+                    if len(ks) > 1:
+                        face_u = u + lado * e
+                        md._linha_de_faixa(f, (uh, z_cima_h - ks[-1] * esp), (uh, z_cima_h - ks[0] * esp),
+                                           (lado, 0.0), abs(face_u - uh) + 2.5 * t, f"{len(ks)} {hq.nome}")
     # reforço do canto parede–fundo (D-831): o L no canto reentrante, do lado da água
     for p, u in cortadas:
-        r, pts = _reforco_fundo(arm, lj, p, u, 1.0 if u < meio else -1.0)
+        r, pts = _reforco_fundo(arm, base[p.nome], p, u, 1.0 if u < meio else -1.0)
         if r is not None:
             with f.no_conjunto(r.nome):
                 f.prim(N_BARRA, "Polilinha", pts)
-    # cotas: comprimento e espessura da laje, altura e espessura de uma parede
-    f.cota((u0, zb), (u1, zb), (0.0, -1.0), 4.0 * t, u1 - u0)
-    f.cota((u1, zb), (u1, zt), (1.0, 0.0), 3.0 * t, zt - zb)
+    # cotas: comprimento do fundo e espessura da laje, altura e espessura de uma parede
+    lj0 = lajes[-1][0]
+    zb_min = min(lj.z_topo - lj.espessura for lj, _a, _b in lajes)
+    f.cota((u0, zb_min), (u1, zb_min), (0.0, -1.0), 4.0 * t, u1 - u0)
+    f.cota((u1, lj0.z_topo - lj0.espessura), (u1, lj0.z_topo), (1.0, 0.0), 3.0 * t, lj0.espessura)
     if cortadas:
         p, u = cortadas[-1]
+        zt = base[p.nome].z_topo
         f.cota((u + p.espessura / 2, zt), (u + p.espessura / 2, p.z_topo), (1.0, 0.0), 6.0 * t, p.z_topo - zt)
         p, u = cortadas[0]
         f.cota((u - p.espessura / 2, p.z_topo), (u + p.espessura / 2, p.z_topo), (0.0, 1.0), 2.0 * t, p.espessura)
@@ -301,18 +359,22 @@ def _croquis_alinhados(f: sd._Folha, calc, arm: ar.ArmacaoPiscina, eixo: str, co
     t = f.t
     lj, (x0, y0, x1, y1) = _base(calc)
     u0, u1 = (x0, x1) if eixo == "x" else (y0, y1)
-    plano = (y0 + y1) / 2 if eixo == "x" else (x0 + x1) / 2
+    plano = _plano(calc, eixo)
     zb = lj.z_topo - lj.espessura
     cs = arm.cobrimento_solo
     meio = (u0 + u1) / 2
     sec = _caixa_toda(f, corte)
     x_esq, x_dir = sec[0] - 3.0 * t, sec[2] + 3.0 * t
-    malha = sum(arm.posicao(lj.nome, d_, "inferior").diametro for d_ in ("a", "b")
-                if any(tr.superficie == lj.nome and tr.direcao == d_ and tr.rotulo == "inferior"
-                       for q in arm.posicoes for tr in q.trechos)) / 1000.0
+    def malha_de(lj):
+        return sum(arm.posicao(lj.nome, d_, "inferior").diametro for d_ in ("a", "b")
+                   if any(tr.superficie == lj.nome and tr.direcao == d_ and tr.rotulo == "inferior"
+                          for q in arm.posicoes for tr in q.trechos)) / 1000.0
     for p, u in _paredes_cortadas(calc, eixo, plano):
+        lj = ar._laje_da_parede(calc.entrada, p)                # a laje em que a parede nasce (prainha, D-833)
+        zb = lj.z_topo - lj.espessura
+        malha = malha_de(lj)
         direita = u >= meio
-        for rot in (("externa", "interna") if direita else ("interna", "externa")):
+        for rot in (("externa", "interna", "−", "+") if direita else ("interna", "externa", "+", "−")):
             try:
                 pos = arm.posicao(p.nome, "b", rot)
             except StopIteration:
@@ -351,7 +413,7 @@ def _croquis_alinhados(f: sd._Folha, calc, arm: ar.ArmacaoPiscina, eixo: str, co
         if not paralela:
             continue
         ua = min(xa, xb) if eixo == "x" else min(ya, yb)
-        for rot in ("interna", "externa"):
+        for rot in ("interna", "externa", "+", "−"):
             try:
                 pos = arm.posicao(p.nome, "a", rot)
             except StopIteration:

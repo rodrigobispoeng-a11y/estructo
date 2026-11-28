@@ -111,7 +111,8 @@ def comentarios(anotacao) -> list[str]:
     for c in getattr(anotacao, "comentarios", []):
         quem = ", ".join(x for x in (c.autor, c.data) if x)
         extras.append(f"{c.texto.strip()} ({quem})" if quem else c.texto.strip())
-    return ([anotacao.descricao.strip()] if anotacao.descricao.strip() else []) + textos_marcados(anotacao) + extras
+    lista = ([anotacao.descricao.strip()] if anotacao.descricao.strip() else []) + textos_marcados(anotacao) + extras
+    return [t for k, t in enumerate(lista) if t not in lista[:k]]     # o mesmo texto (descrição = marcado) uma vez só
 
 
 def navegacao(grupos) -> list[dict]:

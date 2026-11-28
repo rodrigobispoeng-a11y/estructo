@@ -88,12 +88,13 @@ class CartaoDisciplina(_Clicavel):
         total = QLabel(f"{len(lista)} item(ns)" if lista else "Nenhum item")
         total.setObjectName("totalDisciplina")
         total.setStyleSheet(f"font-size:12pt; font-weight:600; color:{CORES.petroleo if lista else CORES.texto_desabilitado};")
-        linha = QHBoxLayout()
-        for s in STATUS_ANOTACAO:
+        linha = QGridLayout()                 # 2 × 2: pendente, em análise / resolvida, cancelada
+        linha.setHorizontalSpacing(12)
+        for k, s in enumerate(STATUS_ANOTACAO):
             r = QLabel(f"● {contagem[s]} {s.lower()}")
-            r.setStyleSheet(f"color:{COR_STATUS[s] if contagem[s] else CORES.texto_desabilitado}; font-size:8pt;")
-            linha.addWidget(r)
-        linha.addStretch(1)
+            r.setStyleSheet(f"color:{COR_STATUS[s] if contagem[s] else CORES.texto_desabilitado}; font-size:9pt;")
+            linha.addWidget(r, k // 2, k % 2)
+        linha.setColumnStretch(2, 1)
         lay.addWidget(sigla)
         lay.addWidget(nome)
         lay.addStretch(1)
@@ -464,7 +465,8 @@ class JanelaRelatorioCompatibilizacao(QDialog):
             self.ficha.setText("")
             return
         self.titulo_item.setText(f"{numeros.get(a.id, '')}  {a.titulo}")
-        p = _pixmap(self.caminho_captura(a), VISTA)
+        p = _pixmap(self.caminho_captura(a), (max(VISTA[0], self.vista.width() - 4),
+                                              max(VISTA[1], self.vista.height() - 4)))
         if p is not None:
             self.vista.setPixmap(p)
         else:
@@ -478,6 +480,11 @@ class JanelaRelatorioCompatibilizacao(QDialog):
             self.lista_comentarios.addItem(f"{c}. {texto}")
         self.botao_3d.setToolTip("Fecha o relatório (guardando o que mudou) e abre a vista 3D na câmera do item, com as "
                                  "marcações" if a.camera else "Este item não foi feito na vista 3D (sem câmera)")
+
+    def resizeEvent(self, evento) -> None:  # noqa: N802 (Qt): a vista do item acompanha o tamanho do painel
+        super().resizeEvent(evento)
+        if self.item is not None and self.paginas.currentIndex() == 1:
+            self._mostrar_item(self.numeros())
 
     def _resumo(self) -> None:
         lista = [a for a in self.anotacoes if a.disciplina]

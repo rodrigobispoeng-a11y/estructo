@@ -1178,14 +1178,13 @@ class JanelaVista3D(QWidget):
             self.mostrar_ifc(None, not any(m.visivel for m in self.modelos_ifc))
 
     def _montar_menu_ifc(self) -> None:
-        from estructo_ui.vista3d.painel_ifc import amostra
         menu = self.menu_ifc
         menu.clear()
         if not self.modelos_ifc:
             a = menu.addAction("Nenhum IFC carregado")
             a.setEnabled(False)
         for m in self.modelos_ifc:
-            a = menu.addAction(amostra(m.cor), f"{m.nome}  ·  {m.disciplina}")
+            a = menu.addAction(f"{m.nome}  ·  {m.disciplina}")       # sem ícone: a marca de visível aparece
             a.setObjectName(f"tc_ifc_{m.id}")
             a.setCheckable(True)
             a.setChecked(m.visivel)

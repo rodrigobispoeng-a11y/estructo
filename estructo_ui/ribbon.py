@@ -643,6 +643,12 @@ ETAPAS: tuple[Etapa, ...] = (
                                                    "armadura do muro")),)),
             GrupoRibbon("Relatório", (_g("geotecnia.memorial", "Memorial da contenção", "memorial"),)),
         )),
+        AbaRibbon("Piscinas", (       # PS.3b (pedido do Eng. Rodrigo, 28/11/2026): paredes e lajes com desnível
+            GrupoRibbon("Criar", (_g("piscinas.parede", "Parede de concreto", "parede_piscina",
+                                     palavras=("piscina", "reservatório enterrado", "parede")),
+                                  _g("piscinas.criar", "Criar piscina", "piscina",
+                                     palavras=("piscina", "agrupar paredes e lajes", "enchimento", "banco")))),
+        )),
     )),
     Etapa(10, "Protensão", "viga", (
         AbaRibbon("Vigas protendidas", (

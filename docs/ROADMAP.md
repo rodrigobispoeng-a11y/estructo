@@ -2173,7 +2173,7 @@ sobre o solo (laje sobre apoio elástico). Dúvidas D-810 a D-819.
   estanqueidade e armadura de deformação imposta (D-817, D-818)
 - [x] PS.3a Domínio: elemento Parede (concreto), Piscina como conjunto de paredes e lajes (desnível pelo rebaixo),
   escadas e enchimentos com peso (volumetria com γ, D-819); tradutor do modelo para o motor
-- [ ] PS.3b Modelador: comando de lançar parede, «Criar piscina» pela seleção, planta, 3D, painel de propriedades e
+- [x] PS.3b Modelador: comando de lançar parede, «Criar piscina» pela seleção, planta, 3D, painel de propriedades e
   pasta Piscinas da árvore
 - [ ] PS.4 Tela de resultados: mapa de tensões no solo na base, esforços por superfície, flutuação e memória
 - [ ] PS.5 Detalhamento: cortes das paredes e do fundo, plantas de armação, tabela de ferros e emissão

@@ -6,7 +6,7 @@
 - Laje: o contorno, o topo na cota − rebaixo (o desnível) e a espessura; laje com furo é recusada (D-810).
 - Região da água: lajes − projeção das paredes (Clipper); ficam as partes que não tocam o contorno externo das lajes
   (as abas, fora das paredes, tocam).
-- Nível d'água interno: topo da parede mais baixa − `folga_agua` (extravasor, NBR 6118:2023, 11.4.1.3).
+- Nível d'água interno: topo da parede mais baixa do contorno (água de um lado só) − `folga_agua` (extravasor, NBR 6118:2023, 11.4.1.3).
 - Enchimentos (volumetria com `peso_especifico` > 0, caixa ou extrusão): carga γ·altura na projeção; escadas: carga
   γc·(Δh/2 + espelho/2) na projeção do lance (degraus maciços sobre o fundo, D-819).
 - Solo: o empuxo do edifício (`Edificio.empuxo`) com a sobreposição da piscina; terreno na cota − desnivel_terreno; kv
@@ -20,6 +20,7 @@ import math
 import pyclipper
 
 from estructo.analitico.muro_casca import kv_de_bowles
+from estructo.modelo.piscinas import retangulo_do_trecho
 from estructo.piscinas import analise as an
 
 ESCALA = 1e4          # m → inteiro do Clipper (0,1 mm)
@@ -34,26 +35,13 @@ def _de(p):
     return tuple((x / ESCALA, y / ESCALA) for x, y in p)
 
 
-def _retangulo_do_trecho(a, b, t: float):
-    """Projeção do trecho da parede: ± t/2 da linha média e ± t/2 além das pontas (fecha o canto)."""
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    L = math.hypot(dx, dy)
-    ux, uy = dx / L, dy / L
-    nx, ny = -uy, ux
-    h = t / 2
-    a2 = (a[0] - ux * h, a[1] - uy * h)
-    b2 = (b[0] + ux * h, b[1] + uy * h)
-    return [(a2[0] + nx * h, a2[1] + ny * h), (b2[0] + nx * h, b2[1] + ny * h),
-            (b2[0] - nx * h, b2[1] - ny * h), (a2[0] - nx * h, a2[1] - ny * h)]
-
-
 def regioes_de_agua(lajes, paredes) -> tuple:
     """Lajes − paredes, sem as partes que tocam o contorno externo das lajes (abas)."""
     pc = pyclipper.Pyclipper()
     for lj in lajes:
         pc.AddPath(_para(lj.contorno), pyclipper.PT_SUBJECT, True)
     for p in paredes:
-        pc.AddPath(_para(_retangulo_do_trecho(p.p0, p.p1, p.espessura)), pyclipper.PT_CLIP, True)
+        pc.AddPath(_para(retangulo_do_trecho(p.p0, p.p1, p.espessura)), pyclipper.PT_CLIP, True)
     resto = pc.Execute(pyclipper.CT_DIFFERENCE, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
     un = pyclipper.Pyclipper()
     for lj in lajes:
@@ -99,8 +87,64 @@ def _projecao_escada(esc):
     return ((x0 + nx, y0 + ny), (x1 + nx, y1 + ny), (x1 - nx, y1 - ny), (x0 - nx, y0 - ny))
 
 
-def entrada_da_piscina(edificio, pavimento, piscina, *, malha: float = 0.25, fatores: an.FatoresPiscina | None = None
-                       ) -> an.EntradaPiscina:
+def criterio(projeto, edificio, chave: str, elemento: str | None = None):
+    """Valor do critério `chave` (Central de critérios) no ponto (edifício, elemento); sem projeto, o padrão."""
+    from estructo import criterios as cr
+    if projeto is None:
+        return cr.POR_CHAVE[chave].padrao
+    norma = getattr(edificio, "norma", None) or getattr(projeto, "norma", "")
+    return cr.valor_efetivo(chave, getattr(projeto, "criterios", []), norma, edificio=getattr(edificio, "id", None),
+                            elemento=elemento).valor
+
+
+def fatores_do_projeto(projeto, edificio, piscina) -> an.FatoresPiscina:
+    """γf da categoria Piscinas da Central (revisão PS.2, A9)."""
+    c = lambda k: float(criterio(projeto, edificio, k, piscina.id))
+    return an.FatoresPiscina(gama_agua=c("piscinas_gama_agua"), gama_empuxo=c("piscinas_gama_empuxo"),
+                             gama_na=c("piscinas_gama_na"))
+
+
+def criterios_de_dimensionamento(projeto, edificio, piscina):
+    """`CriteriosDimensionamento` com os valores da Central (revisão PS.2, A9)."""
+    from estructo.piscinas import dimensionamento as dp
+    c = lambda k: criterio(projeto, edificio, k, piscina.id)       
+    return dp.CriteriosDimensionamento(cobrimento=float(c("piscinas_cobrimento")),
+                                       cobrimento_solo=float(c("piscinas_cobrimento_solo")),
+                                       wk_limite=float(c("piscinas_wk_limite")),
+                                       wk_pela_altura=bool(c("piscinas_wk_pela_altura")),
+                                       retracao=bool(c("piscinas_retracao")))
+
+
+def fs_flutuacao(projeto, edificio, piscina) -> float:
+    return float(criterio(projeto, edificio, "piscinas_fs_flutuacao", piscina.id))
+
+
+def paredes_do_contorno(paredes, regioes) -> list:
+    """As paredes com a água de um lado só (o contorno da piscina, onde fica o extravasor). A parede interna de
+    desnível (prainha, banco) tem água dos dois lados e não define o nível (revisão PS.3a, B1)."""
+    saida = []
+    for p in paredes:
+        (x0, y0), (x1, y1) = p.p0, p.p1
+        L = math.hypot(x1 - x0, y1 - y0)
+        off = p.espessura / 2 + an.AFASTAMENTO_LADO
+        nx, ny = -(y1 - y0) / L * off, (x1 - x0) / L * off
+        lados = []
+        for t in (0.25, 0.5, 0.75):
+            m = (x0 + t * (x1 - x0), y0 + t * (y1 - y0))
+            lados.append((any(an.dentro((m[0] + nx, m[1] + ny), r) for r in regioes),
+                          any(an.dentro((m[0] - nx, m[1] - ny), r) for r in regioes)))
+        if any(a != b for a, b in lados):
+            saida.append(p)
+    return saida
+
+
+def entrada_da_piscina(edificio, pavimento, piscina, *, projeto=None, malha: float | None = None,
+                       fatores: an.FatoresPiscina | None = None) -> an.EntradaPiscina:
+    """`projeto` dá os critérios da Central (γf, malha, γsat do empuxo); sem ele, os padrões do catálogo."""
+    if malha is None:
+        malha = float(criterio(projeto, edificio, "piscinas_malha", piscina.id))
+    if fatores is None:
+        fatores = fatores_do_projeto(projeto, edificio, piscina)
     cota = float(pavimento.cota)
     lajes_m = _por_id(pavimento.lajes)
     paredes_m = _por_id(pavimento.paredes)
@@ -140,7 +184,8 @@ def entrada_da_piscina(edificio, pavimento, piscina, *, malha: float = 0.25, fat
     regioes = regioes_de_agua(lajes, paredes)
     if not regioes:
         raise an.PiscinaInvalida(f"{piscina.nome}: as paredes não fecham a região da água")
-    topo_min = min((p.z_topo for p in paredes), default=max(lj.z_topo for lj in lajes))
+    contorno = paredes_do_contorno(paredes, regioes) or paredes
+    topo_min = min((p.z_topo for p in contorno), default=max(lj.z_topo for lj in lajes))
     nivel = topo_min - float(piscina.folga_agua)
     cargas = []
     vol = _por_id(pavimento.volumetria)
@@ -166,7 +211,7 @@ def entrada_da_piscina(edificio, pavimento, piscina, *, malha: float = 0.25, fat
     gama_sat = herda("gama_sat")
     if gama_sat is None:
         from estructo.modelo.empuxo import gama_sat_do_criterio
-        gama_sat = gama_sat_do_criterio(edificio, piscina) if _aceita_dois(gama_sat_do_criterio) else 20.0
+        gama_sat = gama_sat_do_criterio(projeto, edificio, piscina.id)        # revisão PS.3a, B2
     na = piscina.nivel_agua_externo if piscina.nivel_agua_externo is not None else emp.nivel_agua
     kv = piscina.kv if piscina.kv is not None else kv_de_bowles(piscina.tensao_admissivel)
     solo = an.SoloCalc(cota_terreno=cota - float(piscina.desnivel_terreno), kv=kv, gama=float(herda("gama")),
@@ -174,12 +219,5 @@ def entrada_da_piscina(edificio, pavimento, piscina, *, malha: float = 0.25, fat
                        nivel_agua=na)
     fck = piscina.fck or getattr(pavimento, "fck", None) or edificio.fck
     return an.EntradaPiscina(tuple(paredes), tuple(lajes), regioes, nivel, solo, fck=float(fck), malha=malha,
-                             fatores=fatores or an.FatoresPiscina(), cargas_area=tuple(cargas))
+                             fatores=fatores, cargas_area=tuple(cargas))
 
-
-def _aceita_dois(f) -> bool:
-    import inspect
-    try:
-        return len(inspect.signature(f).parameters) >= 2
-    except (TypeError, ValueError):
-        return False

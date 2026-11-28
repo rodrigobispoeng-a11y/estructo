@@ -120,9 +120,69 @@ def validar_piscina(pis: Piscina, pavimento, base: str) -> list:
     return erros
 
 
+ESCALA_CLIPPER = 1e4     # m → inteiro do Clipper (0,1 mm)
+
+
+def retangulo_do_trecho(a, b, t: float) -> list[tuple[float, float]]:
+    """Projeção do trecho da parede: ± t/2 da linha média e ± t/2 além das pontas (fecha o canto em esquadria quando
+    a parede vizinha chega no mesmo ponto; na ponta livre a parede passa t/2 do ponto, como o pilar-parede)."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    L = math.hypot(dx, dy)
+    ux, uy = dx / L, dy / L
+    nx, ny = -uy, ux
+    h = t / 2
+    a2 = (a[0] - ux * h, a[1] - uy * h)
+    b2 = (b[0] + ux * h, b[1] + uy * h)
+    return [(a2[0] + nx * h, a2[1] + ny * h), (b2[0] + nx * h, b2[1] + ny * h),
+            (b2[0] - nx * h, b2[1] - ny * h), (a2[0] - nx * h, a2[1] - ny * h)]
+
+
+def planta_da_parede(p: Parede) -> tuple[tuple[tuple[tuple[float, float], ...], ...],
+                                          tuple[tuple[tuple[float, float], ...], ...]]:
+    """Projeção em planta: a união dos retângulos dos trechos (Clipper). Devolve (contornos anti-horários, furos
+    horários); a parede fechada em anel dá um contorno e um furo (o vazio da piscina)."""
+    import pyclipper
+    pc = pyclipper.Pyclipper()
+    t = float(p.espessura)
+    for a, b in itertools.pairwise([tuple(q) for q in p.pontos]):
+        r = retangulo_do_trecho(a, b, t)
+        pc.AddPath([(round(x * ESCALA_CLIPPER), round(y * ESCALA_CLIPPER)) for x, y in r], pyclipper.PT_SUBJECT, True)
+    uniao = pc.Execute(pyclipper.CT_UNION, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
+    contornos, furos = [], []
+    for q in uniao:
+        pts = tuple((x / ESCALA_CLIPPER, y / ESCALA_CLIPPER) for x, y in q)
+        (contornos if pyclipper.Orientation(q) else furos).append(pts)
+    return tuple(contornos), tuple(furos)
+
+
+def cotas_da_parede(p: Parede, cota: float) -> tuple[float, float]:
+    """(fundo, topo) em cota absoluta (m): topo na cota da planta − dfs; fundo = topo − altura."""
+    topo = float(cota) - float(p.dfs)
+    return topo - float(p.altura), topo
+
+
 def proximo_nome(lista, prefixo: str) -> str:
     usados = {x.nome for x in lista}
     k = 1
     while f"{prefixo}{k}" in usados:
         k += 1
     return f"{prefixo}{k}"
+
+
+def piscina_da_selecao(pavimento, ids, nome: str | None = None) -> Piscina:
+    """PS.3b, comando «Criar piscina»: a piscina com as paredes, as lajes, as escadas e os objetos de volumetria
+    selecionados (`ids`), na ordem do pavimento. Recusa (ValueError) sem parede ou sem laje, e o elemento que já é de
+    outra piscina do pavimento (cada parede e laje calcula numa piscina só)."""
+    ids = set(ids)
+    pis = Piscina(nome=nome or proximo_nome(getattr(pavimento, "piscinas", []), "PIS"))
+    pis.paredes = [x.id for x in getattr(pavimento, "paredes", []) if x.id in ids]
+    pis.lajes = [x.id for x in pavimento.lajes if x.id in ids]
+    pis.escadas = [x.id for x in pavimento.escadas if x.id in ids]
+    pis.enchimentos = [x.id for x in pavimento.volumetria if x.id in ids]
+    if not pis.paredes or not pis.lajes:
+        raise ValueError("Selecione as paredes e as lajes de fundo da piscina (ao menos uma de cada).")
+    usados = {i for o in getattr(pavimento, "piscinas", []) for i in (*o.paredes, *o.lajes)}
+    repetidos = usados & {*pis.paredes, *pis.lajes}
+    if repetidos:
+        raise ValueError(f"{len(repetidos)} elemento(s) da seleção já fazem parte de outra piscina.")
+    return pis

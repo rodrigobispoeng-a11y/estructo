@@ -241,7 +241,7 @@ class EdicaoPlantaMixin:
                 continue
         alvos.discard(None)
         candidatos = [*e.pilares, *pav.vigas, *pav.lajes, *pav.aberturas, *pav.bordos, *pav.desenhos,
-                      *pav.furos_viga, *pav.escadas, *pav.muros, *pav.cortinas, *e.eixos]
+                      *pav.furos_viga, *pav.escadas, *pav.muros, *pav.cortinas, *pav.paredes, *e.eixos]
         achados = frozenset(o.id for o in candidatos if chave(o) in alvos)
         self._selecionar_do_3d(achados)
         self.statusBar().showMessage(f"Selecionar semelhantes: {len(achados)} elemento(s)", 5000)

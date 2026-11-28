@@ -102,3 +102,42 @@ def test_validacao_e_comandos():
     if proj is not None:
         erros = [p for p in validar(proj) if "piscinas" in p.caminho or "paredes" in p.caminho]
         assert not [p for p in erros if p.severidade == "erro"]
+
+
+def test_parede_interna_de_desnivel_nao_baixa_o_nivel():
+    """Revisão B1: a parede da prainha (x = 0, topo 0,50 m abaixo, água dos dois lados) não é o extravasor: o nível
+    continua no topo das paredes do contorno, 1,20 − folga 0 = 1,20 m (antes saía 0,70)."""
+    e, pav, pis = _edificio()
+    prainha = Parede(nome="PA2", pontos=[(0.0, -1.1), (0.0, 1.1)], espessura=0.20, altura=1.2 + 0.25 - 0.5, dfs=0.5)
+    pav.paredes.append(prainha)
+    pis.paredes.append(prainha.id)
+    ent = pm.entrada_da_piscina(e, pav, pis, malha=0.3)
+    assert len(ent.regioes_agua) == 2
+    assert ent.nivel_agua == pytest.approx(1.2)
+    contorno = pm.paredes_do_contorno(ent.paredes, ent.regioes_agua)
+    assert {p.nome for p in contorno} == {"PA1.1", "PA1.2", "PA1.3", "PA1.4"}
+
+
+def _projeto_com(e, **valores):
+    from estructo.modelo import Criterio
+    proj = Projeto(edificios=[e])
+    for k, v in valores.items():
+        proj.criterios.append(Criterio(k, v, "escritório", ""))
+    return proj
+
+
+def test_criterios_da_central_chegam_ao_calculo():
+    """Revisão B2 e A9: γsat do critério `muros_gama_sat` (piscina sem γsat próprio e edifício sem) = 21,5;
+    γf da água 1,3, malha 0,5 e cobrimento 6 cm vindos da Central; sem projeto, os padrões (20, 1,2, 0,25, 4,5 cm)."""
+    e, pav, pis = _edificio()
+    pis.gama_sat = None
+    e.empuxo.gama_sat = None
+    proj = _projeto_com(e, muros_gama_sat=21.5, piscinas_gama_agua=1.3, piscinas_malha=0.5, piscinas_cobrimento=0.06)
+    ent = pm.entrada_da_piscina(e, pav, pis, projeto=proj)
+    assert ent.solo.gama_sat == pytest.approx(21.5)
+    assert ent.fatores.gama_agua == pytest.approx(1.3)
+    assert ent.malha == pytest.approx(0.5)
+    assert pm.criterios_de_dimensionamento(proj, e, pis).cobrimento == pytest.approx(0.06)
+    ent0 = pm.entrada_da_piscina(e, pav, pis)
+    assert (ent0.solo.gama_sat, ent0.fatores.gama_agua, ent0.malha) == pytest.approx((20.0, 1.2, 0.25))
+    assert pm.criterios_de_dimensionamento(None, e, pis).cobrimento == pytest.approx(0.045)

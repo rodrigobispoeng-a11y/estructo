@@ -175,3 +175,16 @@ def test_wk_da_estanqueidade_pela_altura():
     assert dp.wk_estanqueidade(1.5, 0.20) == pytest.approx(0.1875)
     assert dp.wk_estanqueidade(0.8, 0.20) == 0.2
     assert dp.wk_estanqueidade(8.0, 0.20) == 0.05
+
+
+def test_wood_armer_vetorizado_igual_ao_escalar():
+    """Revisão B3: o caminho de produção (`_wood_armer`, colunas ma, mb, mab, na, nb, nab) = `wood_armer` elemento a
+    elemento; n* = n + |nab|."""
+    import numpy as np
+    el = np.array([[10.0, -4.0, 3.0, 5.0, -2.0, 1.5], [-6.0, 2.0, -1.0, 0.0, 3.0, -2.0]])
+    for direcao, i_n in (("a", 3), ("b", 4)):
+        for sinal in (1.0, -1.0):
+            m, n = dp._wood_armer(el, direcao, sinal)
+            for k in range(2):
+                assert m[k] == pytest.approx(dp.wood_armer(*el[k, :3], direcao, sinal))
+                assert n[k] == pytest.approx(el[k, i_n] + abs(el[k, 5]))

@@ -206,6 +206,10 @@ DICAS_BOTOES = {
                         "por vão e pilares por lance, com as tolerâncias e as hipóteses dos dois programas.",
     "volumetria.selecionar_grupo": "Seleciona todos os objetos do grupo de volumetria do objeto escolhido.",
     "volumetria.desagrupar": "Desfaz o grupo de volumetria escolhido; os objetos ficam soltos. " + CTRL_Z,
+    "piscinas.parede": "Lança a parede de concreto da piscina como uma viga: cada clique é um vértice da linha média. "
+                       "Enter ou botão direito concluem, U desfaz o ponto. Espessura, altura e desnível no painel.",
+    "piscinas.criar": "Junta numa piscina as paredes, as lajes de fundo, as escadas e os enchimentos selecionados "
+                      "(o conjunto que se calcula junto: água, empuxo do solo e base sobre solo elástico).",
     "geotecnia.muro_arrimo": "Lança o muro como uma viga: cada clique é um vértice da linha de lançamento. Enter "
                              "conclui, U desfaz o vértice, Esc sai.",
     # --- Ferramentas --------------------------------------------------------------------------------------------------

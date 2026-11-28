@@ -236,14 +236,14 @@ class EnchimentosMixin:
         """Enter ou botão direito no lançamento da viga: com dois pontos ou mais, lança a viga e segue no comando."""
         if self.comando in ("linha", "polilinha"):
             return self.concluir_cadeia()
-        if self.comando not in ("viga", "muro", "corrida", "cortina", "bordo", "abertura"):
+        if self.comando not in ("viga", "muro", "parede", "corrida", "cortina", "bordo", "abertura"):
             return False
         minimo = 3 if self.comando == "abertura" else 2      # J.3: a abertura é um polígono fechado
         if self.comando == "abertura" and 0 < len(self.pontos_viga) < minimo:
             return False                                # poucos pontos: continua desenhando
         pontos, self.pontos_viga, self.base = list(self.pontos_viga), [], None
         if len(pontos) >= minimo:
-            self.elementoLancado.emit({"viga": "Viga", "muro": "Muro", "corrida": "Corrida", "cortina": "Cortina", "bordo": "Bordo", "abertura": "Abertura"}[self.comando],
+            self.elementoLancado.emit({"viga": "Viga", "muro": "Muro", "parede": "Parede", "corrida": "Corrida", "cortina": "Cortina", "bordo": "Bordo", "abertura": "Abertura"}[self.comando],
                                       pontos)
         self._atualizar_marcador()
         return len(pontos) >= minimo
@@ -252,7 +252,7 @@ class EnchimentosMixin:
         """U (MOD-22): tira o último vértice sem sair do comando. Viga, bordo, abertura e laje; desde 11/11/2026 também a
         Linha e a Polilinha (o último segmento sai e o ponto volta ao início dele), as formas e as anotações de vários
         cliques (o último clique sai)."""
-        if self.comando in ("viga", "muro", "corrida", "cortina", "bordo", "abertura", "laje", "escada"):
+        if self.comando in ("viga", "muro", "parede", "corrida", "cortina", "bordo", "abertura", "laje", "escada"):
             if not self.pontos_viga:
                 return False
             self.pontos_viga.pop()
@@ -350,7 +350,7 @@ class EnchimentosMixin:
                 caminho.closeSubpath()
                 caminho.moveTo(*a)
                 caminho.lineTo(*b)
-        elif self.comando in ("viga", "muro", "corrida", "cortina", "bordo") and self.pontos_viga and self.ponto_cursor is not None:
+        elif self.comando in ("viga", "muro", "parede", "corrida", "cortina", "bordo") and self.pontos_viga and self.ponto_cursor is not None:
             caminho.moveTo(*self.pontos_viga[0])
             for q in self.pontos_viga[1:] + [self.ponto_cursor]:
                 caminho.lineTo(*q)

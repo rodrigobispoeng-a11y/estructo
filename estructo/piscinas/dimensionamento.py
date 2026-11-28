@@ -213,13 +213,6 @@ def barras_candidatas(h: float):
 # ------------------------------------------------------------------------------------------------- piscina
 
 
-def _wood_armer(el: np.ndarray, direcao: str, sinal: float) -> tuple[np.ndarray, np.ndarray]:
-    i_m, i_n = (0, 3) if direcao == "a" else (1, 4)
-    m = sinal * el[:, i_m] + np.abs(el[:, 2])
-    n = el[:, i_n] + np.abs(el[:, 5])
-    return m, n
-
-
 def wk_estanqueidade(altura_agua: float, h: float) -> float:
     """wk máximo (mm) da classe de estanqueidade 1 da EN 1992-3:2006, 7.3.1 e tab. 7.105: 0,2 mm para hD/h ≤ 5 e
     0,05 mm para hD/h ≥ 35, linear entre os dois (hD = altura d'água sobre a seção, h = espessura). Referência
@@ -240,6 +233,8 @@ def wood_armer(ma: float, mb: float, mab: float, direcao: str, sinal: float) -> 
 
 
 def _wood_armer(el: np.ndarray, direcao: str, sinal: float) -> tuple[np.ndarray, np.ndarray]:
+    """`wood_armer` vetorizado nos elementos (colunas ma, mb, mab, na, nb, nab) e o mesmo critério para a força
+    normal: n* = n + |nab| (revisão PS.2, B3: o teste confere elemento a elemento contra `wood_armer`)."""
     i_m, i_n = (0, 3) if direcao == "a" else (1, 4)
     m = sinal * el[:, i_m] + np.abs(el[:, 2])
     n = el[:, i_n] + np.abs(el[:, 5])
@@ -328,7 +323,8 @@ def dimensionar(r: an.ResultadoPiscina, crit: CriteriosDimensionamento | None = 
         # d com a barra real da outra direção na mesma face (revisão PS.2, A6): até estabilizar
         phi_t = {(d_, f): 8.0 for d_ in ("a", "b") for f, _s, _r in faces}
         escolha = {}
-        for _ in range(4):
+        mudou = False
+        for _ in range(6):
             mudou = False
             for chave, (fe, fs, _rot) in frentes.items():
                 escolha[chave] = escolher_barra(h, cob[chave[1]], phi_t[chave], fe, fs, fck, crit_sup)
@@ -340,6 +336,9 @@ def dimensionar(r: an.ResultadoPiscina, crit: CriteriosDimensionamento | None = 
                     mudou = True
             if not mudou:
                 break
+        if mudou:      # revisão B4: sem convergir, a escolha final com o φt da última volta (o da barra adotada)
+            for chave, (fe, fs, _rot) in frentes.items():
+                escolha[chave] = escolher_barra(h, cob[chave[1]], phi_t[chave], fe, fs, fck, crit_sup)
         for (direcao, face), (fe, _fs, rot) in frentes.items():
             b, wk, pico_els, as_elu = escolha[(direcao, face)]
             pico = {}
@@ -358,8 +357,10 @@ def dimensionar(r: an.ResultadoPiscina, crit: CriteriosDimensionamento | None = 
             areas = [escolha[(direcao, f)][0].area if escolha[(direcao, f)][0] else 0.0 for f, _s, _r in faces]
             as1 = min(areas) / 1e4
             c_max = max(cob.values())
-            phi = max(phi_t[(direcao, f)] for f, _s, _r in faces)
-            d = h - c_max - phi / 1000.0 - phi / 2000.0
+            phi = max(phi_t[(direcao, f)] for f, _s, _r in faces)            # a outra direção, por fora
+            phi_p = max((escolha[(direcao, f)][0].diametro for f, _s, _r in faces if escolha[(direcao, f)][0]),
+                        default=max(BITOLAS))                             # a própria (revisão B5)
+            d = h - c_max - phi / 1000.0 - phi_p / 2000.0
             base = dm.vrd1_laje(d, as1, fck, crit.gama_c)["VRd1"]
             pior, vsd, vrd, pico = -1.0, 0.0, base, {}
             for comb, el in elu:

@@ -11,7 +11,10 @@ Regras de fôrma (hipóteses do escritório até a conferência com o TQS, D-747
 - pilar: perímetro × altura do lance (sem descontar as faces encostadas nas vigas, a favor da segurança da compra);
 - viga: fundo (área em planta, já sem os pilares) + duas laterais de comprimento L = área/b com a altura da viga
   menos a espessura da laje mais grossa que encosta nela (a laje dá a fôrma do topo da lateral);
-- laje: fundo (área em planta, sem as vigas e os pilares); as bordas livres ficam de fora;
+- laje: fundo (área em planta, sem as vigas e os pilares); as bordas livres ficam de fora. Na nervurada com cubetas
+  (PavPlus e afins), a região das cubetas não tem fôrma (a cubeta é a fôrma; o TQS também não conta, informação do
+  Eng. Rodrigo em 28/11/2026): sai a célula de intereixo_x × intereixo_y em volta de cada vazio, e só a parte maciça
+  (faixas, capitéis, bordas) entra;
 - escada: fundo (área em planta);
 - sapata, bloco e viga alavanca: laterais (perímetro × altura);
 - muro e cortina: só o concreto (fôrma pela memória do muro).
@@ -62,6 +65,36 @@ def _largura_da_viga(edificio, elemento_id: str) -> float | None:
     return None
 
 
+def regiao_das_cubetas(laje):
+    """A região nervurada da laje em planta (shapely): a união das células intereixo_x × intereixo_y centradas em cada
+    vazio, giradas pelo ângulo das nervuras; None sem vazios."""
+    import math
+
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    nerv = getattr(laje, "nervura", None)
+    if nerv is None or not getattr(nerv, "vazios", None):
+        return None
+    ax, ay = nerv.forma.intereixo_x / 2, nerv.forma.intereixo_y / 2
+    c, s = math.cos(math.radians(nerv.angulo or 0.0)), math.sin(math.radians(nerv.angulo or 0.0))
+    celulas = []
+    for v in nerv.vazios:
+        x, y = v.centro
+        celulas.append(Polygon([(x + u * c - w * s, y + u * s + w * c)
+                                for u, w in ((-ax, -ay), (ax, -ay), (ax, ay), (-ax, ay))]))
+    return unary_union(celulas)
+
+
+def _fundo_sem_cubetas(p, laje) -> float:
+    """Área do fundo da peça de laje (já recortada pelas vigas e pilares) fora da região das cubetas."""
+    regiao = regiao_das_cubetas(laje) if laje is not None else None
+    if regiao is None:
+        return p.area_base
+    from shapely.geometry import Polygon
+    peca = Polygon(p.contorno, [list(f) for f in p.furos])
+    return peca.difference(regiao).area
+
+
 def quantitativos_do_pavimento(edificio, pavimento_id: str) -> Quantitativo:
     """Fôrma (m²) e concreto (m³) por grupo de elementos da planta de fôrmas do pavimento (1ª ocorrência)."""
     from estructo.geometria.encontros import recortar_encontros
@@ -72,6 +105,7 @@ def quantitativos_do_pavimento(edificio, pavimento_id: str) -> Quantitativo:
     pecas = [p for lista in recortados.values() for p in lista
              if p.pavimento_id == pavimento_id and p.ocorrencia == 1 and p.tipo in GRUPO_DO_TIPO]
     lajes = [p for p in pecas if p.tipo == "Laje"]
+    lajes_do_modelo = {lj.id: lj for lj in pav.lajes}
     forma = dict.fromkeys(GRUPOS, 0.0)
     concreto = dict.fromkeys(GRUPOS, 0.0)
     for p in pecas:
@@ -85,7 +119,10 @@ def quantitativos_do_pavimento(edificio, pavimento_id: str) -> Quantitativo:
                      and q.z1 >= p.z1 - 0.02 and q.z0 <= p.z1), default=0.0)
             comprimento = p.area_base / b if b > 0 else 0.0
             forma[g] += p.area_base + 2.0 * comprimento * max(p.altura - e, 0.0)
-        elif p.tipo in ("Laje", "Escada"):
+        elif p.tipo == "Laje":
+            if ":nervuras:" not in p.id:            # o fundo uma vez só: a capa (a nervura fica sob ela)
+                forma[g] += _fundo_sem_cubetas(p, lajes_do_modelo.get(p.elemento_id))
+        elif p.tipo == "Escada":
             forma[g] += p.area_base
     linhas = [(g, forma[g], concreto[g]) for g in GRUPOS if concreto[g] > 1e-9 or forma[g] > 1e-9]
     return Quantitativo(pav.nome, int(getattr(pav, "repeticoes", 1) or 1), linhas)

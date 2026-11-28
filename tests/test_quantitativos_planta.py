@@ -57,3 +57,16 @@ def test_tabela_ao_lado_da_planta_com_total_das_repeticoes():
     t = next(t for t in tracos if t.texto == "0,27")
     assert t.altura == pytest.approx(0.125)
     assert not qp.tabela_ao_lado([], q, 50)
+
+
+def test_nervurada_com_cubetas_sem_forma_na_regiao_das_cubetas():
+    """Informação do Eng. Rodrigo (28/11/2026): na laje com cubeta plástica (PavPlus) o TQS não conta fôrma na região
+    das cubetas. Oráculo à mão, laje 5,0 × 4,0 m com 24 cubetas T80 (intereixo 0,80, centros x = 0,5 a 4,5 e
+    y = 0,8 a 3,2, `test_enchimentos_3d`): células 0,80 × 0,80 juntas formam x 0,10..4,90 e y 0,40..3,60, área
+    4,80 · 3,20 = 15,36 m²; fôrma = só a borda maciça, 20,00 − 15,36 = 4,64 m². Concreto = capa 1,000 + nervuras
+    1,648 = 2,648 m³ (os vazios não entram)."""
+    from tests.test_enchimentos_3d import _distribuida
+    _, ed, pav, laje = _distribuida()
+    q = qp.quantitativos_do_pavimento(ed, pav.id)
+    d = {g: (f, c) for g, f, c in q.linhas}
+    assert d["Lajes"] == pytest.approx((4.64, 2.648), abs=1e-6)

@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import os
 import sys
+from concurrent.futures import InvalidStateError
+from concurrent.futures.process import BrokenProcessPool
 
 # Memória reservada por processo de trabalho (D-560): o processo leva o interpretador, numpy, scipy, o projeto e uma
 # grelha ou os lances de pilar. Medido em 24/11/2026 no edifício-modelo: pico de 204 MB por processo nas grelhas e
@@ -155,10 +157,26 @@ def encerrar_processos(executor) -> None:
     linha de controle do executor, que vê os processos terminados e se encerra. O resultado do que foi interrompido é
     descartado (quem cancela não usa). `_processes` é interno do `concurrent.futures` (o Python 3.14 traz
     `terminate_workers`, que este usa quando existe)."""
+    pendentes = dict(getattr(executor, "_pending_work_items", None) or {})
     terminar = getattr(executor, "terminate_workers", None)
     if terminar is not None:
         terminar()
-        return
+    else:
+        _terminar_processos(executor)
+    # No Windows a linha de controle pode sair sem marcar o futuro da tarefa interrompida (falha no Predator,
+    # 28/11/2026): quem espera um futuro depois do Cancelar não pode ficar preso, então todo futuro termina aqui.
+    for item in pendentes.values():
+        futuro = getattr(item, "future", None)
+        if futuro is not None and not futuro.done():
+            futuro.cancel()
+            if not futuro.done():
+                try:
+                    futuro.set_exception(BrokenProcessPool("processo de trabalho encerrado pelo Cancelar"))
+                except InvalidStateError:
+                    pass
+
+
+def _terminar_processos(executor) -> None:
     processos = list((getattr(executor, "_processes", None) or {}).values())
     executor.shutdown(wait=False, cancel_futures=True)
     for p in processos:

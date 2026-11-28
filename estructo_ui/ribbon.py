@@ -479,6 +479,10 @@ ETAPAS: tuple[Etapa, ...] = (
                                        _p("analise.reacoes", "Reações", "reacoes"),
                                        _p("analise.diagramas_viga", "Diagramas da viga", "diagramas_viga",
                                           palavras=("viga isolada", "esforços da viga", "combinação")))),
+            # R.1 (28/11/2026): janela única de relatórios (validação por grupo, resumo estrutural e de materiais)
+            GrupoRibbon("Relatório", (_g("analise.relatorios", "Relatórios", "relatorios",
+                                         palavras=("validar", "conferir", "aproveitamento", "taxa de armadura",
+                                                   "resumo estrutural", "RESDES", "relatório de pilares")),)),
         )),
         AbaRibbon("Estabilidade", (
             GrupoRibbon("Estabilidade", (_g("analise.estabilidade", "Estabilidade global", "estabilidade",

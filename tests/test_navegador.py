@@ -98,7 +98,9 @@ def test_abre_no_3d_da_estrutura_com_os_edificios_na_coluna(janela):
 def test_coluna_mostra_produtos_da_pasta_e_nao_repete_a_arvore(janela):
     _selecionar(janela, _tipo(janela).child(0))   # Vigas
     assert janela.itens.titulos_das_secoes() == ["Armação de vigas", "Relatórios", "Listagens"]
-    assert janela.itens.rotulos() == []           # sem cálculo, nenhuma viga detalhada ainda
+    # sem cálculo, nenhuma viga detalhada ainda; a pasta traz o relatório do grupo (R.1, pedido do Eng. Rodrigo de
+    # 28/11/2026: «dentro de cada pasta de grupo de elementos, mantenha os relatórios daquele grupo»)
+    assert janela.itens.rotulos() == ["Relatório de vigas"]
     assert "Lajes" not in janela.itens.rotulos()
     assert janela.itens.caminho_texto() == "Edifícios › Torre › Tipo (×8) › Vigas"
     _selecionar(janela, _tipo(janela))

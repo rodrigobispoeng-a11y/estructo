@@ -2123,3 +2123,16 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   As,mín ≤ As,máx, monotonicidade de MRd com As), pasta `formal/`, CI separado
 - [ ] VI.8 Outros programas: FTOOL e OpenSees na análise, CAST nos blocos em grade, modelo sólido dos casos VF
 - [ ] VI.9 Edifícios reais executados (C10, ampliação do CT-17b) e aceite do G-VI
+
+## Fase R — Apresentação dos resultados (pedido do Eng. Rodrigo de 28/11/2026; referências em privado/REF-RESUMO)
+
+- [x] R.1 Janela única de Relatórios: validação por grupo com aceite do engenheiro (cartão de 28/11), página de
+  pilares (grupo → pilar → lance → combinações) com σd, ν, λ, ρ e aproveitamento com barras, croqui do arranjo e
+  método de 2ª ordem por lance; item «Relatório» nas pastas dos grupos; botão Análise › Relatórios
+- [ ] R.2 Relatório de vigas (grupo → viga → vão), ρs, ρsw, H/L, flecha L/Δ, VSd/VRd2 por faixa
+- [ ] R.3 Relatórios de blocos (modelo do TQS: FEqk, Fmáx, Fmín, As x/y, taxa) e de sapatas
+- [ ] R.4 Relatórios de lajes, muros e cortinas
+- [ ] R.1b Emissão avisa grupo não conferido
+- [ ] R.5 Resumo estrutural do edifício (modelo RESEST)
+- [ ] R.6 Resumo de materiais por pavimento (modelo RESDES: aço por bitola, concreto, fôrma, cordoalhas, índices)
+- [ ] R.7 Relatórios em PDF

@@ -4671,6 +4671,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("dimensionamento.fundacoes.processar", self.dimensionar_fundacoes)   # sapatas e blocos
         r.definir_acao("dimensionamento.fundacoes.resultados", self.mostrar_resultados_fundacoes)
         r.definir_acao("analise.diagramas_viga", self.abrir_diagramas_viga)
+        r.definir_acao("analise.relatorios", lambda: self.mostrar_relatorios())  # R.1 (28/11/2026)
         r.definir_acao("projeto.biblioteca_salvar", self.salvar_biblioteca)
         r.definir_acao("projeto.biblioteca_aplicar", self.aplicar_biblioteca)
         # 22/11/2026 (Eng. Rodrigo): a durabilidade (CAA, controle, cobrimentos) é do edifício; o botão abre a aba

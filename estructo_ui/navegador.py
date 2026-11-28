@@ -105,6 +105,15 @@ ETAPA_DA_PASTA = {
 }
 ANOTACOES, COMPATIBILIZACAO = "Anotações", "Compatibilização"   # editores (janela de anotações)
 LISTA_EMISSAO = "Lista de emissão"                              # janela da lista (D.2O.2)
+RELATORIOS = "Relatórios"                                       # janela única de relatórios (R.1, 28/11/2026)
+# R.1 (pedido do Eng. Rodrigo, 28/11/2026): a pasta de cada grupo traz o relatório dele; (título, página)
+RELATORIOS_DA_PASTA = {"pilares": (("Relatório de pilares", "grupo/pilares"),),
+                       "vigas": (("Relatório de vigas", "grupo/vigas"),),
+                       "lajes": (("Relatório de lajes", "grupo/lajes"),),
+                       "fundacoes": (("Relatório de sapatas", "grupo/sapatas"),
+                                     ("Relatório de blocos", "grupo/blocos")),
+                       "contencoes": (("Relatório de muros", "grupo/muros"),
+                                      ("Relatório de cortinas", "grupo/cortinas"))}
 # marca do item da folha: emitida em dia ✓, a atualizar ⚠, em edição ou aguardando ✎ (folha não tem cálculo)
 ESTADO_DA_FOLHA = {"Emitida": "em_dia", "Atualizar": "desatualizado"}
 EDITOR_FOLHAS = "Editor de folhas"                              # conteúdo da folha no G11A
@@ -284,6 +293,7 @@ def produtos_da_pasta(dado, rotulos: dict[str, str], filhos=(), detalhes=()) -> 
     pastas cujos produtos são os modelos de cada filho. `detalhes` = produtos dos detalhes de armadura da pasta
     (P.7i), que entram na seção de armação dela."""
     secoes = _produtos_da_pasta(dado, rotulos, filhos)
+    _relatorios_da_pasta(dado, rotulos, secoes)
     if detalhes:
         nome = SECAO_DOS_DETALHES.get(chave_da_pasta(dado), "Desenhos")
         secao = next((x for x in secoes if x.titulo == nome), None)
@@ -292,6 +302,27 @@ def produtos_da_pasta(dado, rotulos: dict[str, str], filhos=(), detalhes=()) -> 
             secoes.insert(1 if secoes else 0, secao)
         secao.produtos = list(secao.produtos) + list(detalhes)
     return secoes
+
+
+def _relatorios_da_pasta(dado, rotulos: dict[str, str], secoes: list[Secao]) -> None:
+    """R.1: os relatórios do grupo na seção «Relatórios» da pasta (e a janela geral na pasta do edifício)."""
+    chave = chave_da_pasta(dado)
+    if chave == "edificio":
+        itens = (("Relatórios do edifício", "inicio"),)
+        descricao = "Validação por grupo, resumo estrutural e de materiais"
+    elif chave in RELATORIOS_DA_PASTA:
+        itens = RELATORIOS_DA_PASTA[chave]
+        descricao = "Aproveitamento, taxas e situação por elemento"
+    else:
+        return
+    local = _local(dado, rotulos)
+    nome = "Listagens" if chave == "edificio" else "Relatórios"
+    secao = next((x for x in secoes if x.titulo == nome), None)
+    if secao is None:
+        secao = Secao(nome)
+        secoes.append(secao)
+    secao.produtos = list(secao.produtos) + [Produto(t, descricao, Alvo(t, local, RELATORIOS, 7, "listagens", ref=ref))
+                                             for t, ref in itens]
 
 
 def _produtos_da_pasta(dado, rotulos: dict[str, str], filhos=()) -> list[Secao]:

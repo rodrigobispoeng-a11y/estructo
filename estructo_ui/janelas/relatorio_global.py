@@ -1,17 +1,28 @@
-"""Janela «Ocorrências do processamento global» (pedido do Eng. Rodrigo, 22/11/2026, 20h23 Cuiabá).
+"""Janela única de «Relatórios» do edifício, com as «Ocorrências» do processamento global.
 
-Abre sozinha ao fim do processamento global com a lista de `estructo.relatorio_global.ocorrencias`: erros, elementos
-sem dimensionamento e avisos, por etapa, local e elemento. O filtro começa em «Erros e sem dimensionamento» (os
-avisos de conferência ficam a um clique). Não é modal: fica aberta ao lado da planta enquanto o engenheiro corrige.
+- Ocorrências (Eng. Rodrigo, 22/11/2026, 20h23 Cuiabá): abre sozinha ao fim do processamento global com a lista de
+  `estructo.relatorio_global.ocorrencias`: erros, elementos sem dimensionamento e avisos, por etapa, local e elemento.
+  O filtro começa em «Erros e sem dimensionamento». Não é modal: fica ao lado da planta enquanto o engenheiro corrige.
+- Relatórios (R.1, 28/11/2026, 11h29 a 11h39 Cuiabá): «depois do processamento global, cada grupo de elementos precisa
+  ser validado»; um relatório por grupo com indicação visual do aproveitamento e das taxas, numa janela única com o
+  resumo estrutural e o de materiais; objetivo, com clique para descer ao detalhe (grupo → elemento → lance →
+  combinações) e seta de voltar. As páginas são HTML do domínio (`estructo.relatorios_resultados`); aqui só a
+  navegação, o croqui do arranjo de cada lance e o aceite por grupo (que grava no registro do processamento).
 """
 from __future__ import annotations
 
+from collections.abc import Callable
+
+from PySide6.QtCore import QPointF, QRectF, Qt, QUrl
+from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPen, QPolygonF, QTextDocument
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QTabWidget,
+    QTextBrowser,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -19,24 +30,171 @@ from PySide6.QtWidgets import (
 )
 
 from estructo import relatorio_global as rg
+from estructo import relatorios_resultados as rr
 
 FILTROS = (("Erros e sem dimensionamento", (rg.ERRO, rg.SEM_DIMENSIONAMENTO)), ("Só erros", (rg.ERRO,)),
            ("Sem dimensionamento", (rg.SEM_DIMENSIONAMENTO,)), ("Avisos", (rg.AVISO,)),
            ("Todas", rg.ORDEM_GRAVIDADE))
 SIMBOLO = {rg.ERRO: "✗", rg.SEM_DIMENSIONAMENTO: "!", rg.AVISO: "·"}
+LADO_CROQUI = 132          # px, o croqui do arranjo de cada lance
+
+
+def desenhar_croqui(contornos, barras, phi_t: float | None = None, lado: int = LADO_CROQUI) -> QImage:
+    """Croqui da seção do lance: contorno, estribo (envoltória das barras) e as barras do arranjo, em escala."""
+    img = QImage(lado, lado, QImage.Format.Format_ARGB32)
+    img.fill(QColor("white"))
+    pts = [p for c in contornos for p in c]
+    if not pts:
+        return img
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    w, h = max(xs) - min(xs), max(ys) - min(ys)
+    margem = 8
+    esc = (lado - 2 * margem) / max(w, h, 1e-6)
+    cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+
+    def tela(x, y):
+        return QPointF(lado / 2 + (x - cx) * esc, lado / 2 - (y - cy) * esc)
+
+    p = QPainter(img)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(QPen(QColor(rr.COR["cabecalho"]), 1.4))
+    p.setBrush(QBrush(QColor("#EEF1F5")))
+    for c in contornos:
+        p.drawPolygon(QPolygonF([tela(x, y) for x, y in c]))
+    if barras:
+        bx, by = [b[0] for b in barras], [b[1] for b in barras]
+        r_max = max(b[2] for b in barras) / 2000.0
+        folga = r_max + (phi_t or 5.0) / 2000.0
+        if len(contornos) == 1 and len(contornos[0]) == 4:      # estribo só no retângulo (envoltória das barras)
+            a, b = tela(min(bx) - folga, max(by) + folga), tela(max(bx) + folga, min(by) - folga)
+            p.setPen(QPen(QColor(rr.COR["destaque"]), 1.2))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(QRectF(a, b), 3, 3)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(QColor(rr.COR["texto"])))
+        for x, y, phi in barras:
+            r = max(2.2, phi / 2000.0 * esc)
+            p.drawEllipse(tela(x, y), r, r)
+    p.end()
+    return img
+
+
+class NavegadorRelatorios(QTextBrowser):
+    """As páginas dos relatórios com o croqui dos lances como recurso `croqui:<pilar>/<lance>`."""
+
+    def __init__(self, janela: "JanelaRelatorioGlobal") -> None:
+        super().__init__(janela)
+        self.janela = janela
+        self.setOpenLinks(False)
+        self.setObjectName("navegadorRelatorios")
+
+    def loadResource(self, tipo, url: QUrl):  # noqa: N802 (nome do Qt)
+        texto = url.toString()
+        if tipo == QTextDocument.ResourceType.ImageResource and texto.startswith("croqui:"):
+            pilar_id, _, n = texto[len("croqui:"):].partition("/")
+            ctx = self.janela.contexto
+            la = next((x for x in ctx.lances(pilar_id) if str(x.numero) == n), None) if ctx else None
+            if la is not None:
+                return desenhar_croqui(la.contornos, la.barras, la.phi_t)
+        return super().loadResource(tipo, url)
 
 
 class JanelaRelatorioGlobal(QDialog):
     def __init__(self, ocorrencias: list, pai: QWidget | None = None, titulo: str = "Processamento global",
-                 duracao: float | None = None) -> None:
+                 duracao: float | None = None, contexto: rr.Contexto | None = None,
+                 ao_conferir: Callable[[str, bool], None] | None = None, inicio: str = "inicio") -> None:
         super().__init__(pai)
         self.setObjectName("janelaRelatorioGlobal")
-        self.setWindowTitle(f"Ocorrências — {titulo}")
+        self.setWindowTitle(f"Relatórios e ocorrências — {titulo}")
         self.setModal(False)
-        self.resize(980, 560)
+        self.resize(1180, 720)
         self.ocorrencias = list(ocorrencias)
-        n = rg.contagem(self.ocorrencias)
+        self.contexto = contexto
+        self.ao_conferir = ao_conferir
+        self.historico: list[str] = []
+        self.endereco = ""
         coluna = QVBoxLayout(self)
+        self.abas = QTabWidget()
+        self.abas.setObjectName("abasRelatorios")
+        coluna.addWidget(self.abas, 1)
+        self.abas.addTab(self._montar_relatorios(), "Relatórios")
+        self.abas.addTab(self._montar_ocorrencias(titulo, duracao), "Ocorrências")
+        rodape = QHBoxLayout()
+        rodape.addStretch(1)
+        self.botao_fechar = QPushButton("Fechar")
+        self.botao_fechar.clicked.connect(self.accept)
+        rodape.addWidget(self.botao_fechar)
+        coluna.addLayout(rodape)
+        n = rg.contagem(self.ocorrencias)
+        if contexto is None and (n[rg.ERRO] or n[rg.SEM_DIMENSIONAMENTO]):
+            self.abas.setCurrentIndex(1)
+        self.ir(inicio)
+
+    # --- relatórios -----------------------------------------------------------------------------
+    def _montar_relatorios(self) -> QWidget:
+        w = QWidget()
+        col = QVBoxLayout(w)
+        col.setContentsMargins(0, 6, 0, 0)
+        topo = QHBoxLayout()
+        self.botao_voltar = QPushButton("←")
+        self.botao_voltar.setObjectName("voltarRelatorios")
+        self.botao_voltar.setToolTip("Voltar à página anterior")
+        self.botao_voltar.setFixedWidth(40)
+        self.botao_voltar.clicked.connect(self.voltar)
+        topo.addWidget(self.botao_voltar)
+        self.trilha = QLabel()
+        self.trilha.setObjectName("trilhaRelatorios")
+        self.trilha.setTextFormat(Qt.TextFormat.RichText)
+        self.trilha.linkActivated.connect(lambda e: self.ir(e))
+        topo.addWidget(self.trilha, 1)
+        col.addLayout(topo)
+        self.navegador = NavegadorRelatorios(self)
+        self.navegador.anchorClicked.connect(self._clicou)
+        col.addWidget(self.navegador, 1)
+        return w
+
+    def ir(self, endereco: str, guardar: bool = True) -> None:
+        if guardar and self.endereco and endereco != self.endereco:
+            self.historico.append(self.endereco)
+        self.endereco = endereco
+        if self.contexto is None:
+            self.navegador.setHtml(rr.pagina(endereco, _SemResultado()))
+            trilha = [("Relatórios", None)]
+        else:
+            self.navegador.setHtml(rr.pagina(endereco, self.contexto))
+            trilha = rr.trilha(endereco, self.contexto)
+        partes = []
+        for rotulo, alvo in trilha:
+            if alvo is None:
+                partes.append(f"<span style='font-size:13pt; color:{rr.COR['cabecalho']}'>{rotulo}</span>")
+            else:
+                partes.append(f"<a href='{alvo}' style='font-size:13pt; color:{rr.COR['destaque']}; "
+                              f"text-decoration:none'>{rotulo}</a>")
+        self.trilha.setText(" <span style='font-size:13pt; color:#9AA3AF'>/</span> ".join(partes))
+        self.botao_voltar.setEnabled(bool(self.historico))
+
+    def voltar(self) -> None:
+        if self.historico:
+            self.ir(self.historico.pop(), guardar=False)
+
+    def _clicou(self, url: QUrl) -> None:
+        texto = url.toString()
+        if texto.startswith("estructo:"):
+            self.ir(texto[len("estructo:"):])
+        elif texto.startswith("acao:"):
+            acao, _, grupo = texto[len("acao:"):].partition("/")
+            if self.ao_conferir is not None:
+                self.ao_conferir(grupo, acao == "conferir")
+            self.ir(self.endereco, guardar=False)
+
+    def texto_da_pagina(self) -> str:
+        return self.navegador.toPlainText()
+
+    # --- ocorrências -----------------------------------------------------------------------------
+    def _montar_ocorrencias(self, titulo: str, duracao: float | None) -> QWidget:
+        w = QWidget()
+        coluna = QVBoxLayout(w)
+        n = rg.contagem(self.ocorrencias)
         tempo = "" if duracao is None else f" em {int(duracao // 60)} min {int(duracao % 60):02d} s"
         if n[rg.ERRO] or n[rg.SEM_DIMENSIONAMENTO]:
             texto = (f"Processamento concluído{tempo} com {n[rg.ERRO]} erro(s), {n[rg.SEM_DIMENSIONAMENTO]} "
@@ -47,7 +205,6 @@ class JanelaRelatorioGlobal(QDialog):
         self.resumo.setObjectName("resumoRelatorio")
         self.resumo.setWordWrap(True)
         coluna.addWidget(self.resumo)
-
         linha = QHBoxLayout()
         linha.addWidget(QLabel("Mostrar"))
         self.filtro = QComboBox()
@@ -58,23 +215,16 @@ class JanelaRelatorioGlobal(QDialog):
         linha.addWidget(self.filtro)
         linha.addStretch(1)
         coluna.addLayout(linha)
-
         self.lista = QTreeWidget()
         self.lista.setObjectName("listaRelatorio")
         self.lista.setHeaderLabels(("", "Gravidade", "Etapa", "Local", "Elemento", "Ocorrência"))
         self.lista.setRootIsDecorated(False)
         self.lista.setAlternatingRowColors(True)
         coluna.addWidget(self.lista, 1)
-
-        rodape = QHBoxLayout()
-        rodape.addStretch(1)
-        self.botao_fechar = QPushButton("Fechar")
-        self.botao_fechar.clicked.connect(self.accept)
-        rodape.addWidget(self.botao_fechar)
-        coluna.addLayout(rodape)
         if not (n[rg.ERRO] or n[rg.SEM_DIMENSIONAMENTO]):
             self.filtro.setCurrentIndex(len(FILTROS) - 1)
         self._preencher()
+        return w
 
     def _preencher(self, *_a) -> None:
         mostrar = FILTROS[self.filtro.currentIndex()][1]
@@ -91,3 +241,9 @@ class JanelaRelatorioGlobal(QDialog):
     def linhas(self) -> list[tuple[str, ...]]:
         return [tuple(self.lista.topLevelItem(k).text(c) for c in range(1, 6))
                 for k in range(self.lista.topLevelItemCount())]
+
+
+class _SemResultado:
+    """Contexto vazio (janela aberta sem processamento nesta sessão)."""
+    resultado = None
+    grupos: list = []

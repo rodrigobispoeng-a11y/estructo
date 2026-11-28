@@ -26,6 +26,7 @@ from estructo_ui.navegador import EDITOR_ARMADURAS
 from estructo_ui.navegador import EDITOR_FOLHAS
 from estructo_ui.navegador import EditorEmConstrucao
 from estructo_ui.navegador import LISTA_EMISSAO
+from estructo_ui.navegador import RELATORIOS
 from estructo_ui.navegador import alvo_do_item
 from estructo_ui.navegador import disciplina_do_alvo
 from estructo_ui.navegador import etapa_da_pasta
@@ -287,6 +288,9 @@ class TelaInicialMixin:
         aba da janela (decisão 1a). Os editores ainda não existem (G05A e G10A): a aba avisa."""
         if self.projeto is None or alvo is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return
+        if alvo.editor == RELATORIOS:                            # R.1: janela única de relatórios
+            self.mostrar_relatorios(alvo.ref or "inicio")
             return
         if alvo.editor == LISTA_EMISSAO:                         # D.2O.2: janela, não aba
             self.editar_lista_emissao()

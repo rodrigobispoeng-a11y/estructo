@@ -31,6 +31,8 @@ from PySide6.QtWidgets import (
 )
 
 from estructo import execucao_global as eg
+from estructo_ui import coleta_lixo
+from estructo_ui.janelas.em_segundo_plano import PILHA
 
 SIMBOLO = {"espera": "○", "rodando": "✱", "ok": "✓", "erro": "✗", "pulado": "–"}
 CHAVE_FECHAR = "processamento/fechar_ao_terminar"
@@ -47,6 +49,9 @@ class LinhaDoCalculo(QThread):
         self.projeto, self.edificio, self.grupos, self.processos = projeto, edificio, tuple(grupos), processos
         self.detalhar = detalhar
         self.pedido_cancelar = False
+        # pilha folgada como em `em_segundo_plano`: cópias profundas e grelhas são recursivas e a pilha padrão de uma
+        # linha secundária no Windows é de 1 MB (estouro = queda sem mensagem)
+        self.setStackSize(PILHA)
 
     def run(self) -> None:
         try:
@@ -139,6 +144,7 @@ class JanelaAndamento(QDialog):
         self.relogio = QTimer(self)
         self.relogio.setInterval(500)
         self.relogio.timeout.connect(self._atualizar_tempo)
+        self.relogio.timeout.connect(coleta_lixo.coletar_se_preciso)
         self.linha = LinhaDoCalculo(projeto, edificio, grupos, processos, self, detalhar=detalhar)
         self.linha.andamento.connect(self._ao_andar)
         self.linha.pronto.connect(self._ao_terminar)
@@ -157,8 +163,12 @@ class JanelaAndamento(QDialog):
         self.linha.start()
 
     def exec(self) -> int:
+        # estabilidade (28/11/2026): com o cálculo na outra linha, a coleta automática do Python não pode rodar lá
+        # (desfaria ciclos com objetos do Qt fora da linha deles e o programa cai); ela fica parada durante o
+        # processamento e o relógio da janela coleta aqui, na linha da interface (`estructo_ui.coleta_lixo`)
         QTimer.singleShot(0, self.iniciar)
-        return super().exec()
+        with coleta_lixo.sem_coleta_automatica():
+            return super().exec()
 
     def executar_aqui(self) -> int:
         """O mesmo processamento na linha atual, sem laço de eventos próprio (testes: `exec` trocado por este nas

@@ -290,7 +290,7 @@ class TelaInicialMixin:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return
         if alvo.editor == RELATORIOS:                            # R.1: janela única de relatórios
-            self.mostrar_relatorios(alvo.ref or "inicio")
+            self.mostrar_relatorios(alvo.pagina or "inicio")
             return
         if alvo.editor == LISTA_EMISSAO:                         # D.2O.2: janela, não aba
             self.editar_lista_emissao()

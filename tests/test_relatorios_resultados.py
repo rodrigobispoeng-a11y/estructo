@@ -200,7 +200,8 @@ def test_pasta_do_grupo_traz_o_relatorio_e_abre_a_janela(qtbot, monkeypatch):
     from estructo_ui import navegador as nv
     secoes = nv.produtos_da_pasta(("pasta_edificio", "e1", "fundacoes"), {"e1": "Torre"})
     rel = next(s for s in secoes if s.titulo == "Relatórios")
-    assert [(p.titulo, p.alvo.editor, p.alvo.ref) for p in rel.produtos] == [
+    assert all(p.alvo.ref == "" for p in rel.produtos)        # relatório não é detalhe (filtro por `ref` na pasta)
+    assert [(p.titulo, p.alvo.editor, p.alvo.pagina) for p in rel.produtos] == [
         ("Relatório de sapatas", nv.RELATORIOS, "grupo/sapatas"), ("Relatório de blocos", nv.RELATORIOS, "grupo/blocos")]
     from estructo.modelo import Edificio, Pavimento, Projeto
     from estructo_ui.janela_principal import JanelaPrincipal

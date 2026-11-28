@@ -1672,7 +1672,9 @@ def main() -> None:
             if v3.na_tela or not v3.isVisibleTo(tela) and v3 is not tela:
                 continue
             from estructo_ui.blocos.vista3d_bloco import Vista3DBloco as _B
-            v3.janela.SetMultiSamples(0)
+            # 28/11/2026: a vista no estilo do Trimble sai com o antisserrilhado da tela (MSAA 8, Vista3D na tela), para
+            # a comparação lado a lado mostrar as arestas como o Eng. Rodrigo as vê
+            v3.janela.SetMultiSamples(8 if getattr(v3.renderer, "aparencia_trimble", False) else 0)
             quadro = _B.imagem(type("J", (), {"janela": v3.janela})(), v3.width(), v3.height())
             pintor = _Pintor(imagem)
             pintor.drawImage(v3.mapTo(tela, v3.rect().topLeft()), quadro)

@@ -100,7 +100,9 @@ def test_aresta_sem_puxao_e_face_recua_menos_que_a_capa(renderer):
     assert _deslocamentos(lote.linhas.GetMapper(), False) == pytest.approx((0.0, 0.0))
     fator, unidades = _deslocamentos(lote.solido.GetMapper(), True)
     assert 1.6e-5 * unidades * 20.0 ** 2 / 0.05 < 0.05
-    assert fator > 0.0                       # recua pela inclinação: aresta de face rasante não sai tracejada
+    # recua pela inclinação: aresta de face rasante não sai tracejada (0,5 já falha); com 1 pixel inteiro a capa de 5 cm
+    # de laje distante (pixel do tamanho da capa) recuava atrás das nervuras e saía pontilhada no antisserrilhado
+    assert 0.5 < fator < 1.0
 
 
 def test_secao_cortada_de_costas_nao_aparece(renderer):

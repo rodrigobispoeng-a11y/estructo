@@ -28,7 +28,10 @@ COR_FUNDO_ESCURO = (0.11, 0.13, 0.14)
 # linha para a frente (padrão estático) passavam de 0,4 m, e as arestas de baixo da capa, das nervuras e das cubetas
 # atravessavam a laje. Agora a aresta fica na própria profundidade (o padrão estático é anulado no lote) e a face recua
 # pela inclinação (1 pixel de profundidade, que evita a aresta tracejada em face rasante) mais uma fração de unidade.
-DESLOCAMENTO_FACES = (1.0, 0.1)
+# 28/11/2026 (capturas com o antisserrilhado da tela, MSAA 8): com 1 pixel inteiro a capa de uma laje distante (pixel
+# do tamanho da capa de 5 cm) recuava atrás das paredes das nervuras e a face saía pontilhada; 0,75 pixel tira o
+# pontilhado e a aresta continua inteira (0,5 já falha nas rasantes).
+DESLOCAMENTO_FACES = (0.75, 0.1)
 COR_PADRAO = (0.784, 0.769, 0.737)
 COR_SELECAO = (0.184, 0.498, 0.847)
 COR_ARESTA = (0.40, 0.40, 0.43)        # 10/11/2026: arestas suaves, cinza médio (antes quase pretas)
@@ -37,16 +40,25 @@ LARGURA_ARESTA = 1.0
 # aparência do Trimble Connect, medida nas capturas do mesmo edifício (IFC v3, 28/11/2026), em fração da cor c do
 # concreto (c = 195): face de frente para a câmera 199 (vistas frontal e esquerda); na axonométrica, face −y 206, face +x
 # 165, topo de laje 140–150; na frontal, topo e fundo de laje 165 e 155. A oclusão de ambiente do Trimble quase não
-# muda esses tons (ligada × desligada: ≤ 3 em 255), então é luz. Mínimos quadrados de v = ambiente + difusa ·
-# max(0, n·L), n no referencial da câmera (x direita, y cima, z para quem olha): ambiente 0,77, difusa 0,28 e
-# L = (−0,44; −0,27; 0,86), luz presa à câmera vinda da esquerda; resíduo máximo 15 em 255 (topo × fundo na frontal).
-# O topo da cobertura sai mais claro no Trimble (175–194), efeito de brilho que este modelo não tem.
+# muda esses tons (ligada × desligada: ≤ 3 em 255), então é luz, presa à câmera e vinda da esquerda; n no referencial
+# da câmera (x direita, y cima, z para quem olha). O ajuste só com ambiente e difusa (0,77 e 0,28) deixava o topo da
+# cobertura 26 a 30 mais escuro: ver o brilho rasante abaixo.
 # 28/11/2026 (capturas lado a lado): a cubeta é fôrma recuperável, vazio depois da desforma; o Trimble mostra só as
 # nervuras. O enchimento (EPS, cerâmica) é material e continua
 TIPOS_FORA_DO_TRIMBLE = ("Cubeta",)
-AMBIENTE_TRIMBLE = 0.77
-DIFUSA_TRIMBLE = 0.28
-LUZ_TRIMBLE = (-0.44, -0.27, 0.86)
+# 28/11/2026 (brilho da cobertura, «até convergir»): o Trimble clareia a face vista de raspão (topo da cobertura 167, topo
+# da frontal 165, contra 141 no topo de laje a meia altura), reflexo do ambiente que cresce perto da tangente, como o de
+# Fresnel. Modelo: v = c · (ambiente + difusa · max(0, n·L) + brilho · (1 − |n·v|)^potência), v o sentido do olho.
+# Mínimos quadrados nos 7 tons medidos e acerto fino pela diferença célula a célula com a captura axonométrica do
+# Trimble (células de 40 px: média 0,5 e quase todas dentro de ±10 em 255; antes, −26 a −30 no topo da cobertura).
+AMBIENTE_TRIMBLE = 0.605
+DIFUSA_TRIMBLE = 0.444
+LUZ_TRIMBLE = (-0.239, -0.04, 0.97)
+BRILHO_RASANTE_TRIMBLE = 0.8
+POTENCIA_RASANTE_TRIMBLE = 11.0
+# aresta do Trimble medida na mesma captura: mais larga e mais suave que 1 pixel (escuridão somada no perfil ≈ 120 contra
+# 66 da de 1 pixel); 1,5 pixel com o antisserrilhado da tela chega a 91 sem engrossar o desenho
+LARGURA_ARESTA_TRIMBLE = 1.5
 FATOR_ARESTA_TRIMBLE = 0.50
 COR_CONCRETO_TRIMBLE = (0.765, 0.765, 0.745)  # cinza do IFC (0,75/0,75/0,73) ajustado à captura (topo 144/145/140)
 TINTA_SELECAO = (1.08, 1.04, 0.88)      # seleção do Trimble: a cor do elemento puxada para areia
@@ -177,10 +189,35 @@ class RendererVTK:
         pr.SetDiffuse(DIFUSA_TRIMBLE)
         pr.SetSpecular(0.0)
 
+    @staticmethod
+    def _brilho_rasante(ator) -> None:
+        """Soma c · BRILHO_RASANTE_TRIMBLE · (1 − |n·v|)^POTENCIA_RASANTE_TRIMBLE no shader de fragmentos, depois da
+        luz do VTK. c vem da cor ambiente (ambiente · cor, já com a cor por elemento); v é o sentido do olho: (0, 0, 1)
+        na projeção paralela, o do ponto até o olho em perspectiva (por isso a face grande clareia aos poucos em
+        direção à borda vista de raspão, o sombreamento sutil do Trimble)."""
+        sp = ator.GetShaderProperty()
+        sp.ClearAllFragmentShaderReplacements()
+        sp.AddFragmentShaderReplacement("//VTK::Light::Impl", True, f"""//VTK::Light::Impl
+  {{
+    vec3 nRasante = normalize(normalVCVSOutput);
+    vec3 vRasante = cameraParallel == 1 ? vec3(0.0, 0.0, 1.0) : -normalize(vertexVC.xyz);
+    float gRasante = 1.0 - abs(dot(nRasante, vRasante));
+    gl_FragData[0].rgb += {BRILHO_RASANTE_TRIMBLE:.6f} * pow(gRasante, {POTENCIA_RASANTE_TRIMBLE:.6f})
+      * ambientColor / {AMBIENTE_TRIMBLE:.6f};
+  }}
+""", False)
+
     def definir_aparencia_trimble(self, ligada: bool = True) -> None:
-        """Material, luz e arestas medidos no Trimble Connect; a oclusão de ambiente (SSAO) segue a do renderer."""
+        """Material, luz e arestas medidos no Trimble Connect. Sem a oclusão de ambiente (SSAO) do VTK: no Trimble ela
+        muda os tons em 3 a 5 de 255, e a do VTK desenha as faces sem o deslocamento de profundidade, o que quebrava as
+        arestas (28/11/2026, capturas com antisserrilhado); volta com a aparência desligada, se o renderer a tinha."""
         from vtkmodules.vtkRenderingCore import vtkLight
         self.aparencia_trimble = ligada
+        if self.ssao:
+            if ligada:
+                self.ren.UseSSAOOff()
+            else:
+                self.ren.UseSSAOOn()
         self.ren.RemoveAllLights()
         luz = vtkLight()
         if ligada:
@@ -706,6 +743,9 @@ class RendererVTK:
         pr.SetInterpolationToFlat()
         if self.aparencia_trimble:
             self._material_trimble(pr)
+            self._brilho_rasante(solido)
+            if largura == LARGURA_ARESTA:
+                largura = LARGURA_ARESTA_TRIMBLE
             if cor_aresta is COR_ARESTA:
                 cor_aresta = tuple(c * FATOR_ARESTA_TRIMBLE for c in cor)
         if self.realista:

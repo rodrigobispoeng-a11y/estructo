@@ -227,9 +227,11 @@ PALETA_TQS = ((0.85, (143, 17, 41)), (0.70, (143, 19, 19)), (0.55, (142, 54, 18)
               (float("-inf"), (16, 18, 139)))
 N_FAIXAS = 14                 # faixas da legenda do TQS (15 rótulos nas divisas)
 BRILHO_CENA = 240             # na cena o TQS acende a cor da faixa: o maior canal vai a 240
-# Barra sem esforço na cena: azul-claro, medido na captura da grelha enviada pelo Eng. Rodrigo em 28/11 10h32
-# (pixels centrais ~(64, 156, 218), acesos ao maior canal 240). Substitui o verde-água da captura 43.
-COR_ZERO_CENA = (70 / 255, 172 / 255, 240 / 255)
+# Barra de laje sem esforço (malha da grelha): azul-ardósia escuro (pedidos de 28/11 10h32 e 11h00). Ajustado lado a
+# lado com a captura 01 do TQS V26 (grelha My) e a do Eng. Rodrigo: linhas da malha com cor dominante
+# ~(48–64, 96, 144) e média ~(50, 117, 147); no Estructo, malha a 1,5 px, (66, 100, 138) dá dominante
+# (48, 96–112, 144) e média (52, 112, 161).
+COR_ZERO_LAJE = (66 / 255, 100 / 255, 138 / 255)
 
 
 def normalizado_por_sinal(valor: float, minimo: float, maximo: float) -> float:
@@ -283,18 +285,22 @@ def acender(rgb: tuple[float, float, float]) -> tuple[float, float, float]:
     return tuple(min(1.0, c * k) for c in rgb)
 
 
-def cor_tqs(valor: float, minimo: float, maximo: float, legenda: LegendaTQS | None = None) -> tuple[float, float, float]:
-    """Cor do valor no diagrama 3D. A legenda do TQS é em degraus, mas na cena a cor corre contínua: os diagramas das
-    vigas na captura 01 passam do amarelo ao verde sem degrau. Interpolação linear entre os centros das faixas, com
-    as cores acesas, e o zero ancorado em COR_ZERO_CENA (barras sem esforço em azul-claro, captura do Eng. Rodrigo
-    de 28/11 10h32); fora dos centros extremos vale a cor da faixa da ponta."""
+def cor_tqs(valor: float, minimo: float, maximo: float, legenda: LegendaTQS | None = None,
+            laje: bool = False) -> tuple[float, float, float]:
+    """Cor do valor no diagrama 3D. A legenda do TQS é em degraus, mas na cena a cor corre contínua: barras quase
+    nulas de viga e pilar saem verde-água (0, 240, 176 na captura 43), entre o verde e o azul-petróleo das faixas
+    vizinhas, e os diagramas das vigas na captura 01 passam do amarelo ao verde sem degrau. Interpolação linear entre
+    os centros das faixas, com as cores acesas; fora dos centros extremos vale a cor da faixa da ponta.
+    `laje`: barras de laje da grelha. No TQS a malha sem esforço é azul-ardósia escuro, enquanto as vigas quase nulas
+    da mesma tela são verde-água vivo (captura 01 e a do Eng. Rodrigo de 28/11 10h32): o zero vai ancorado em
+    COR_ZERO_LAJE e a cor corre dele até os centros das faixas vizinhas."""
     leg = legenda or legenda_tqs(minimo, maximo)
     if leg.maximo <= leg.minimo:
-        return COR_ZERO_CENA                       # sem variação: tudo na cor do zero
+        return COR_ZERO_LAJE if laje else acender(leg.cores[0])
     passo = (leg.maximo - leg.minimo) / N_FAIXAS
     ancoras = [(float(k), acender(c)) for k, c in enumerate(leg.cores)]    # x = 0 no centro da faixa do máximo
-    if leg.minimo < 0.0 < leg.maximo:
-        ancoras.append((leg.maximo / passo - 0.5, COR_ZERO_CENA))
+    if laje and leg.minimo < 0.0 < leg.maximo:
+        ancoras.append((leg.maximo / passo - 0.5, COR_ZERO_LAJE))
         ancoras.sort(key=lambda a: a[0])
     x = (leg.maximo - valor) / passo - 0.5
     if x <= ancoras[0][0]:

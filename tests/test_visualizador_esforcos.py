@@ -100,21 +100,24 @@ def test_escala_de_cores_da_legenda():
                (15, 20, 140), (16, 18, 139)]
     assert [tuple(round(255 * c) for c in f) for f in leg.cores] == medidas
     # na cena o TQS acende a cor (143 → 240) e a faz correr contínua: no centro da faixa do topo vale a cor dela,
-    # acima disso fica nela; a barra sem esforço sai azul-claro (captura da grelha do Eng. Rodrigo, 28/11 10h32:
-    # pixels centrais ~(64, 156, 218), acesos ao maior canal 240)
+    # acima disso fica nela; a barra quase nula sai verde-água, entre o verde e o azul-petróleo (captura 43:
+    # barras sem esforço em (0, 240, 176))
     passo = (31.79 + 33.39) / 14
     assert ve.cor_tqs(31.79, -33.39, 31.79) == pytest.approx(ve.cor_tqs(31.79 - passo / 2, -33.39, 31.79))
     r, g, b = ve.cor_tqs(31.79, -33.39, 31.79)
     assert max(r, g, b) == pytest.approx(240 / 255) and r > 3 * g
     assert ve.cor_tqs(-33.39, -33.39, 31.79)[2] == pytest.approx(240 / 255)
     r, g, b = (round(255 * c) for c in ve.cor_tqs(0.0, -33.39, 31.79))
-    assert (r, g, b) == (70, 172, 240)
-    r, g, b = ve.cor_tqs(3.0, -33.39, 31.79)                       # pouco acima do zero: entre o azul-claro e o verde
-    assert g > b > 40 / 255
+    assert r < 40 and g > 220 and 73 < b < 240
+    # barra de LAJE sem esforço: azul-ardósia escuro (captura 01 do TQS e a do Eng. Rodrigo, 28/11 10h32 e 11h00:
+    # malha com cor dominante ~(48–64, 96, 144), enquanto as vigas quase nulas da mesma tela são verde-água vivo)
+    r, g, b = (round(255 * c) for c in ve.cor_tqs(0.0, -33.39, 31.79, laje=True))
+    assert (r, g, b) == (66, 100, 138) and b > g > r
+    assert ve.cor_tqs(31.79, -33.39, 31.79, laje=True) == ve.cor_tqs(31.79, -33.39, 31.79)    # longe do zero, igual
     meio = ve.cor_tqs(31.79 - passo, -33.39, 31.79)                # a divisa: meio entre os centros das faixas 0 e 1
     a0, a1 = ve.acender(leg.cores[0]), ve.acender(leg.cores[1])
     assert meio == pytest.approx(tuple((x + y) / 2 for x, y in zip(a0, a1)))
-    # faixa nula: tudo na cor do zero
+    # faixa nula: tudo na cor do zero (verde da faixa positiva mais baixa)
     nula = ve.legenda_tqs(2.0, 2.0)
     assert len(nula.cores) == 14 and ve.cor_tqs(2.0, 2.0, 2.0) == ve.cor_tqs(0.0, 0.0, 0.0)
     with pytest.raises(ValueError):

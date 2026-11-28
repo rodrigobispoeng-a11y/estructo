@@ -103,6 +103,7 @@ TRANSPARENCIA_MODELO_PADRAO = 92                      # % do deslizante «Transp
 TOLERANCIA_COTA_GRELHA = 0.30  # m: topo do sólido até a cota da grelha (laje rebaixada, viga invertida rasa)
 HACHURAS_POR_BARRA = 16       # linhas de discretização por barra (TQS V26, capturas 01 e 45: ~15 a 20 por vão)
 ESCURECER_HACHURA = 0.72      # a hachura do TQS é a cor da faixa mais escura (laranja sobre o amarelo)
+LARGURA_EIXO_LAJE = 1.5      # malha da grelha: fina como no TQS (comparação lado a lado de 28/11 11h00)
 LARGURA_EIXO = 3.0           # o eixo da barra no gradiente: a largura das barras de viga e pilar da vista analítica
 
 
@@ -165,15 +166,16 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     rot_pri.SetName("prioridade")
     sel_pts, sel_lin = vtkPoints(), vtkCellArray()
     eixos = vtkCellArray()                          # o eixo da barra, pintado pelo valor (como no TQS com gradiente)
+    eixos_laje = vtkCellArray()                     # o eixo das barras de laje (malha da grelha, mais fino)
     hach_pts, hach_lin = vtkPoints(), vtkCellArray()  # linhas de discretização (hachuras) do diagrama
     hach_cor = vtkDoubleArray()
     hach_cor.SetNumberOfComponents(3)
     vmax = max(abs(cena.maximo), abs(cena.minimo)) or 1.0
 
-    def ponto(p, v):
+    def ponto(p, v, laje=False):
         i = pts.InsertNextPoint(*p)
         esc.InsertNextValue(v)
-        cores_faixa.InsertNextTuple3(*ve.cor_tqs(v, lo, hi, legenda))
+        cores_faixa.InsertNextTuple3(*ve.cor_tqs(v, lo, hi, legenda, laje=laje))
         cores_sinal.InsertNextTuple3(*(COR_POSITIVO if v >= 0 else COR_NEGATIVO))
         return i
 
@@ -185,10 +187,12 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         for i in topo:
             linhas.InsertCellPoint(i)
         if not deformada:
-            base = [ponto(p.base, v) for p, v in zip(d.pontos, vals)]
-            eixos.InsertNextCell(len(base))
+            # o eixo da barra de laje sem esforço fica azul-ardósia escuro como no TQS (vigas e pilares: verde-água)
+            base = [ponto(p.base, v, d.tipo == "laje") for p, v in zip(d.pontos, vals)]
+            cel = eixos_laje if d.tipo == "laje" else eixos
+            cel.InsertNextCell(len(base))
             for i in base:
-                eixos.InsertCellPoint(i)
+                cel.InsertCellPoint(i)
             for k in range(len(topo) - 1):
                 polis.InsertNextCell(4)
                 for i in (base[k], base[k + 1], topo[k + 1], topo[k]):
@@ -204,7 +208,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
                 b = tuple(a0 + f * (a1 - a0) for a0, a1 in zip(ref[k], ref[k + 1]))
                 t = tuple(a0 + f * (a1 - a0) for a0, a1 in zip(desenho[k], desenho[k + 1]))
                 v = vals[k] + f * (vals[k + 1] - vals[k])
-                cor = ve.cor_tqs(v, lo, hi, legenda) if colorido else (COR_POSITIVO if v >= 0 else COR_NEGATIVO)
+                cor = ve.cor_tqs(v, lo, hi, legenda, laje=d.tipo == "laje") if colorido else (COR_POSITIVO if v >= 0 else COR_NEGATIVO)
                 hb = hach_pts.InsertNextPoint(*b)
                 ht = hach_pts.InsertNextPoint(*t)
                 for _ in (hb, ht):
@@ -237,6 +241,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     camadas = [("cheio", polis, "poli"), ("linha", linhas, "linha")]
     if colorido:
         camadas.append(("eixo", eixos, "eixo"))
+        camadas.append(("eixo_laje", eixos_laje, "eixo_laje"))
     for chave, celulas, tipo in camadas:
         if celulas.GetNumberOfCells() == 0:
             continue
@@ -255,8 +260,8 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         pr.LightingOff()
         if tipo == "poli":
             pr.SetOpacity(opacidade)
-        elif tipo == "eixo":                        # por cima da barra analítica (mesma profundidade)
-            pr.SetLineWidth(LARGURA_EIXO)
+        elif tipo in ("eixo", "eixo_laje"):         # por cima da barra analítica (mesma profundidade)
+            pr.SetLineWidth(LARGURA_EIXO if tipo == "eixo" else LARGURA_EIXO_LAJE)
             mapper.SetResolveCoincidentTopologyToPolygonOffset()
             mapper.SetRelativeCoincidentTopologyLineOffsetParameters(0.0, -8.0)
         else:

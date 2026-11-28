@@ -220,6 +220,8 @@ def pagina(endereco: str, ctx: Contexto) -> str:
             return pagina_pilares(ctx)
         if partes[1] == rgp.VIGAS:
             return pagina_vigas(ctx)
+        if partes[1] in (rgp.SAPATAS, rgp.BLOCOS):
+            return pagina_fundacoes(ctx, partes[1])
         return pagina_grupo(ctx, partes[1])
     if partes[0] == "viga" and len(partes) == 2:
         return pagina_viga(ctx, partes[1])
@@ -651,3 +653,72 @@ def _lista_de_avisos(motivos) -> str:
         return ""
     itens = "".join(f"<li>{escape(t)}.</li>" for t in vistos)
     return f"<h2>Avisos ({len(vistos)})</h2><ul style='margin-top:2px'>{itens}</ul>"
+
+
+# --------------------------------------------------------------------------------------------- sapatas e blocos (R.3)
+def _estado_curto(t: str) -> str:
+    """«OK» / «Não atende» / «Não verificado» das tabelas dos processamentos, com cor."""
+    if t == "OK":
+        return f'<span style="color:{COR["ok"]}; font-weight:600">✓</span>'
+    if t == "Não atende":
+        return f'<span style="color:{COR["erro"]}; font-weight:600">✗</span>'
+    return f'<span style="color:{COR["secundario"]}">—</span>'
+
+
+def _razao_de_texto(t) -> tuple[float, float] | None:
+    """«235 / 300» das tabelas dos processamentos (valor / limite, internos) → (235, 300); sem limite, None."""
+    m = re.match(r"\s*(-?[\d.,]+)\s*/\s*(-?[\d.,]+)\s*$", str(t or ""))
+    if not m:
+        return None
+    a, b = (float(x.replace(",", ".")) for x in m.groups())
+    return (a, b) if b else None
+
+
+def pagina_fundacoes(ctx: Contexto, chave: str) -> str:
+    """Sapatas e blocos: uma linha por elemento, como o relatório de blocos do TQS (dimensões, estacas, esforço,
+    armadura principal x/y e as verificações), com a barra do esforço sobre o admissível (solo ou estaca)."""
+    g = ctx.grupo(chave)
+    if g is None:
+        return pagina_grupo(ctx, chave)
+    uf, up = _u("forca"), _u("pressao")
+    linhas = []
+    for el in g.elementos:
+        v = el.valores
+        if not v or len(v) < 12:
+            linhas.append([escape(el.nome)] + ["—"] * 10 + [selo(el.situacao)])
+            continue
+        if chave == rgp.SAPATAS:
+            nome, pilares, dim, nk, razao, mx, my, solo, flex, cort, pun, _sit = v
+            par = _razao_de_texto(razao)
+            barra_ = (barra(par[0] / par[1], f"{_g(par[0], 'pressao', 0)} / {_g(par[1], 'pressao', 0)}",
+                            largura_texto=90) if par else "—")
+            linhas.append([escape(nome), escape(pilares), escape(dim), _g(nk, "forca") if isinstance(nk, (int, float))
+                           else "—", barra_, escape(mx or "—"), escape(my or "—"), _estado_curto(solo),
+                           _estado_curto(flex), _estado_curto(cort), _estado_curto(pun), selo(el.situacao)])
+        else:
+            nome, pilares, est, dim, nk, razao, ix, iy, estacas, nos, metodo, _sit = v
+            par = _razao_de_texto(razao)
+            barra_ = (barra(par[0] / par[1], f"{_g(par[0], 'forca', 1)} / {_g(par[1], 'forca', 1)}",
+                            largura_texto=90) if par else "—")
+            linhas.append([escape(nome), escape(pilares), escape(est), escape(dim),
+                           _g(nk, "forca") if isinstance(nk, (int, float)) else "—", barra_, escape(ix or "—"),
+                           escape(iy or "—"), _estado_curto(estacas), _estado_curto(nos), selo(el.situacao)])
+    if chave == rgp.SAPATAS:
+        tab = _tabela(["Sapata", "Pilares", "B × L × h (cm)", f"Nk máx ({uf})", f"σ máx / σadm ({up})",
+                       "Malha inferior x", "Malha inferior y", "Solo", "Flexão", "Cortante", "Punção", "Situação"],
+                      linhas, ["center", "center", "center", "right", "left", "center", "center", "center", "center",
+                               "center", "center", "center"])
+        notas = _notas("σ máx: a maior tensão no solo das combinações características; σadm do solo do projeto "
+                       "(NBR 6122:2022). Na corrida, a carga é por metro.",
+                       "Flexão e cortante pela NBR 6118:2023 (22.6); punção nas faces e no contorno crítico (19.5).")
+    else:
+        tab = _tabela(["Bloco", "Pilares", "Estacas", "Lx × Ly × h (cm)", f"Nk máx ({uf})",
+                       f"R máx / adm ({uf})", "Inferior x", "Inferior y", "Estacas", "Bielas e nós", "Situação"],
+                      linhas, ["center", "center", "center", "center", "right", "left", "center", "center", "center",
+                               "center", "center"])
+        notas = _notas("R máx: a maior reação característica numa estaca; adm: a carga admissível da estaca "
+                       "(NBR 6122:2022).",
+                       "Bielas e nós: modelo de bielas e tirantes do bloco (NBR 6118:2023, 22.7).")
+    corpo = _cabecalho_grupo(ctx, g) + "<h2>Elementos</h2>" + tab + notas + _lista_de_avisos(
+        [f"{e.nome}: {m}" for e in g.elementos for m in e.motivos])
+    return _pagina(corpo)

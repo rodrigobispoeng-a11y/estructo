@@ -239,3 +239,16 @@ def test_barras_de_largura_fixa(qtbot):
     a, b = desenhar_barra("0.05/2E7D32"), desenhar_barra("1.3/C62828")
     assert (a.width(), a.height()) == (b.width(), b.height()) == (LARGURA_BARRA, ALTURA_BARRA)
     assert b.pixelColor(LARGURA_BARRA - 1, 0).name() == "#c62828"        # acima de 100 %: cheia, vermelha
+
+
+def test_paginas_de_sapatas_e_blocos():
+    """R.3: tabela por elemento com a barra do esforço sobre o admissível. Oráculo: σ/σadm = 235/300 = 0,783 e
+    R/adm = 540/600 = 0,90 (as próprias razões, lidas dos textos «valor / limite» da tabela do processamento)."""
+    ed, r = _resultado_falso()
+    ctx = rr.Contexto(ed, r)
+    g = ctx.grupo(rgp.SAPATAS)
+    object.__setattr__(g.elementos[0], "valores", ("S1", "P1", "150 × 150 × 50", 500.0, "235 / 300", "8 ø10", "8 ø10", "Não atende", "OK",
+                              "OK", "Não verificado", "Não atende"))   # o que `sapatas.processamento.linha` devolve
+    pag = rr.pagina("grupo/sapatas", ctx)
+    assert "barra:0.7833/" in pag and "σ máx / σadm" in pag and "✗" in pag
+    assert rr._razao_de_texto("540 / 600") == (540.0, 600.0) and rr._razao_de_texto("540 / —") is None

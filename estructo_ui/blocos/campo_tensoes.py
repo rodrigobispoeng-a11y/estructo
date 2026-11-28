@@ -206,9 +206,20 @@ class Vista3DCampo(QWidget):
         self._texto_leitura = None
         self._aperto = None
         self.ren.AddObserver("StartEvent", self._posicionar_texto_leitura)
+        # Q.8b13: hachura das faixas apagadas e marca do fcd na barra, desenhadas sobre o retângulo real da barra
+        self._marcas_barra = None
+        self._ret_marcas = None
+        self.ren.AddObserver("EndEvent", self._atualizar_marcas_barra)
         self.rotulo_leitura = QLabel(DICA_LEITURA)
         self.rotulo_leitura.setWordWrap(True)
-        coluna.addWidget(self.rotulo_leitura)
+        self.botao_todas = QPushButton("Mostrar todas as faixas")
+        self.botao_todas.setVisible(False)
+        self.botao_todas.clicked.connect(self.mostrar_todas)
+        rodape = QHBoxLayout()
+        rodape.setContentsMargins(0, 0, 0, 0)
+        rodape.addWidget(self.rotulo_leitura, 1)
+        rodape.addWidget(self.botao_todas)
+        coluna.addLayout(rodape)
         if self.interator is not None:
             # prioridade abaixo do cubo de navegação (10), que aborta os cliques dele
             self.interator.AddObserver("LeftButtonPressEvent", self._aperta, 5.0)
@@ -266,6 +277,103 @@ class Vista3DCampo(QWidget):
         ocultas.symmetric_difference_update({k})
         self.opcoes["ocultas"] = frozenset(ocultas)
         self.redesenhar()
+
+    def mostrar_todas(self) -> None:
+        """Devolve todas as faixas («mostrar todas» das referências)."""
+        self.opcoes.update(apagar_abaixo=0, ocultas=frozenset())
+        self.redesenhar()
+        self.faixaEscolhida.emit(0)
+
+    def faixas_apagadas(self) -> list[int]:
+        apagar, ocultas = int(self.opcoes["apagar_abaixo"]), self.opcoes["ocultas"]
+        return [k for k in range(FAIXAS) if k < apagar or k in ocultas]
+
+    def valor_fcd(self) -> float | None:
+        """fcd = fck/γc com γc = 1,4 (NBR 6118:2023, 12.3.3 e tabela 12.1), marcado na barra da compressão como
+        referência (D-699: o All-Block marca o fcm do ensaio; no projeto a referência é o fcd)."""
+        if self.bloco is None or self.opcoes["campo"] not in ("σ3", "von Mises") or self.opcoes["principais"]:
+            return None
+        return float(self.bloco.fck) / 1.4
+
+    def geometria_marcas(self) -> dict | None:
+        """Em pixels do VTK: os traços da hachura de cada faixa apagada e o traço do fcd (None fora da escala)."""
+        r = self.retangulo_barra()
+        if r is None or self.campo is None:
+            return None
+        rx, ry, rw, rh = r
+        hf = rh / FAIXAS
+        hachura = []
+        for k in self.faixas_apagadas():
+            y0 = ry + k * hf
+            passo = 5.0
+            t = -hf
+            while t < rw:
+                # traço a 45° dentro do retângulo (rx, y0, rw, hf)
+                xa, ya = rx + max(t, 0.0), y0 + max(-t, 0.0)
+                comp = min(rw - max(t, 0.0), hf - max(-t, 0.0))
+                if comp > 0.5:
+                    hachura.append(((xa, ya), (xa + comp, ya + comp)))
+                t += passo
+        fcd = self.valor_fcd()
+        traco = None
+        if fcd is not None:
+            lo, hi = self._faixa_valores()
+            if lo <= fcd <= hi:
+                y = ry + (fcd - lo) / (hi - lo) * rh
+                traco = ((rx - 4, y), (rx + rw + 4, y))
+        return {"hachura": hachura, "fcd": traco, "valor_fcd": fcd}
+
+    def _atualizar_marcas_barra(self, *_args) -> None:
+        g = self.geometria_marcas() if self._barra is not None else None
+        chave = None if g is None else (self.retangulo_barra(), len(g["hachura"]), g["fcd"])
+        if chave == self._ret_marcas:
+            return
+        self._ret_marcas = chave
+        if self._marcas_barra is not None:
+            for a in self._marcas_barra:
+                self.ren.RemoveViewProp(a)
+            self._marcas_barra = None
+        if g is None:
+            return
+        from vtkmodules.vtkCommonCore import vtkPoints
+        from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
+        from vtkmodules.vtkRenderingCore import vtkActor2D, vtkCoordinate, vtkPolyDataMapper2D, vtkTextActor
+        atores = []
+        for linhas, cor, largura in ((g["hachura"], (0.55, 0.57, 0.60), 1.0),
+                                     ([g["fcd"]] if g["fcd"] else [], (1.0, 1.0, 1.0), 2.0)):
+            if not linhas:
+                continue
+            pts, cel = vtkPoints(), vtkCellArray()
+            for (x0, y0), (x1, y1) in linhas:
+                cel.InsertNextCell(2, [pts.InsertNextPoint(x0, y0, 0), pts.InsertNextPoint(x1, y1, 0)])
+            pd = vtkPolyData()
+            pd.SetPoints(pts)
+            pd.SetLines(cel)
+            m = vtkPolyDataMapper2D()
+            m.SetInputData(pd)
+            c = vtkCoordinate()
+            c.SetCoordinateSystemToDisplay()
+            m.SetTransformCoordinate(c)
+            a = vtkActor2D()
+            a.SetMapper(m)
+            a.GetProperty().SetColor(*cor)
+            a.GetProperty().SetLineWidth(largura)
+            atores.append(a)
+        if g["fcd"]:
+            (x0, y), _ = g["fcd"]
+            t = vtkTextActor()
+            t.SetInput(f"fcd {_fmt(g['valor_fcd'], 1)}")
+            t.SetDisplayPosition(int(x0 - 4), int(y))
+            tp = t.GetTextProperty()
+            tp.SetFontSize(10)
+            tp.SetColor(1, 1, 1)
+            tp.SetJustificationToRight()
+            tp.SetVerticalJustificationToCentered()
+            atores.append(t)
+        for a in atores:
+            self.ren.AddViewProp(a)
+        self._marcas_barra = atores
+        self.janela.Render()
 
     def ler_ponto(self, x: float, y: float) -> dict | None:
         """Lê o nó mais próximo do ponto clicado na superfície colorida; fora do sólido, apaga a leitura."""
@@ -359,6 +467,8 @@ class Vista3DCampo(QWidget):
         self._barra = self._ator_cor = self._texto_leitura = None
         self._atores_cor = []
         self.leitura = self._montar_leitura()
+        self._marcas_barra = self._ret_marcas = None
+        self.botao_todas.setVisible(bool(self.faixas_apagadas()) and not self.opcoes["principais"])
         self.rotulo_leitura.setText(DICA_LEITURA if self.leitura is None else self.texto_leitura(self.leitura))
         if self.campo is not None:
             for a in self._atores():
@@ -439,6 +549,9 @@ class Vista3DCampo(QWidget):
             n = len({k for k in range(FAIXAS) if k < int(op["apagar_abaixo"]) or k in op["ocultas"]})
             if n:
                 notas.append(f"{n} de {FAIXAS} faixas apagadas")
+            fcd = self.valor_fcd()
+            if fcd is not None and fcd > hi:
+                notas.append(f"fcd {_fmt(fcd, 1)}: acima da escala")
             atores.append(self._nota("\n".join(notas)))
         return atores
 
@@ -1080,6 +1193,9 @@ class PlantaCampo(QWidget):
 class Vista3DTopologia(Vista3DCampo):
     """Q.5g3b: a topologia do B5, só os elementos com ρ̃ ≥ limite, coloridos pela densidade, com o bloco em sombra, o
     contorno, os pilares e as estacas."""
+
+    def valor_fcd(self) -> float | None:
+        return None                                     # a barra do B5 é de densidade, sem fcd
 
     def mostrar_topologia(self, topologia, bloco: Bloco, limite: float = 0.5, trelica=None) -> None:
         """`trelica`: o `bielas.ResultadoBT` da mesma base, desenhado por cima em linhas finas (compressão e tração

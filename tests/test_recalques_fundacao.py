@@ -113,6 +113,14 @@ def test_botao_recalques_no_portico(qtbot):
         assert j._atores.get(k), k
     assert j.tabela.rowCount() == len(j.recalques.pilares) + len(j.recalques.distorcoes)
     assert "Recalques" in j.titulo_dados.text()
+    # «Folga» (pedido de 28/11 14h48): 0 m = o campo só sobre as fundações, menor que o padrão
+    b = j.recalques
+    largura_padrao = b.campo[0][-1] - b.campo[0][0]
+    assert j.folga_recalques.isEnabled() and j.folga_recalques.value() == round(b.folga)
+    j.folga_recalques.setValue(0)
+    assert b.folga == 0.0 and b.campo[0][-1] - b.campo[0][0] < largura_padrao
+    xs = [p.x for p in b.pilares] + [f[0] + k * f[2] / 2 for f in b.fontes for k in (-1, 1)]
+    assert b.campo[0][0] == pytest.approx(min(xs)) and b.campo[0][-1] == pytest.approx(max(xs))
     j.acao_tensoes_solo.setChecked(True)          # um desliga o outro
     assert not j.acao_recalques.isChecked()
 

@@ -24,3 +24,8 @@ Pedidos: «A superfície nao deveria englobar toda a projeção do edificio?» e
 do edifício». As sapatas da viga alavanca entram (ΔN de Bastos 1.10 e −ΔN/2 da NBR 6122 5.7); a bacia virou o campo do
 terreno numa malha com folga (superposição de Steinbrenner; blocos pela sapata equivalente de Terzaghi & Peck), D-722
 itens 10 e 11. Testes novos: reação da alavanca e o campo de uma sapata contra Steinbrenner à mão (Bowles 5-16a).
+
+### 28/11/2026 14h48 (Cuiabá) — folga da bacia ajustável
+Pedido: «Permita diminuir a extensão dessa superficie». Deslizante «Folga» (0 a 30 m) no grupo Fundação; ao ligar
+«Recalques» vale máx(5 m; metade da maior dimensão); 0 = só a projeção das fundações. Só o campo se refaz (os
+recalques dos pilares não mudam). Teste no `test_botao_recalques_no_portico`.

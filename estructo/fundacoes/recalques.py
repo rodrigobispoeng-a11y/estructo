@@ -99,6 +99,10 @@ class BaciaRecalques:
     # o terreno: retângulos carregados (cx, cy, B, L, q kPa, camadas, cota de apoio, limite) e o campo numa malha
     fontes: list = field(default_factory=list)
     campo: tuple | None = None                       # (xs, ys, W[i, j] em m, z da malha)
+    folga: float = 0.0                               # m, do campo além das fundações
+
+    def refazer_campo(self, folga: float | None) -> None:
+        _campo(self, folga)
 
     @property
     def maximo(self) -> float:
@@ -450,13 +454,22 @@ def campo_do_terreno(fontes, pontos_planta, boca_ref: float) -> np.ndarray:
     return np.maximum(w, 0.0)
 
 
-def _campo(saida: BaciaRecalques) -> None:
+def folga_padrao(saida: BaciaRecalques) -> float:
+    """m: máx(5 m; metade da maior dimensão em planta das bases e das fundações)."""
+    xs = [p.x for p in saida.pilares] + [f[0] + k * f[2] / 2 for f in saida.fontes for k in (-1, 1)]
+    ys = [p.y for p in saida.pilares] + [f[1] + k * f[3] / 2 for f in saida.fontes for k in (-1, 1)]
+    return max(MARGEM_MIN, FRACAO_MARGEM * max(max(xs) - min(xs), max(ys) - min(ys)))
+
+
+def _campo(saida: BaciaRecalques, folga: float | None = None) -> None:
+    """O campo do terreno na malha das fundações + `folga` (m) em volta (pedido de 28/11 14h48: «permita diminuir a
+    extensão dessa superfície»); None = `folga_padrao`; 0 = só a projeção das bases e das fundações."""
     if not saida.pilares or not saida.fontes:
         return
     xs = [p.x for p in saida.pilares] + [f[0] + k * f[2] / 2 for f in saida.fontes for k in (-1, 1)]
     ys = [p.y for p in saida.pilares] + [f[1] + k * f[3] / 2 for f in saida.fontes for k in (-1, 1)]
-    dx, dy = max(xs) - min(xs), max(ys) - min(ys)
-    m = max(MARGEM_MIN, FRACAO_MARGEM * max(dx, dy))
+    m = folga_padrao(saida) if folga is None else max(0.0, float(folga))
+    saida.folga = m
     x0, x1, y0, y1 = min(xs) - m, max(xs) + m, min(ys) - m, max(ys) + m
     passo = max(x1 - x0, y1 - y0) / CELULAS
     gx = np.linspace(x0, x1, max(2, int(round((x1 - x0) / passo)) + 1))

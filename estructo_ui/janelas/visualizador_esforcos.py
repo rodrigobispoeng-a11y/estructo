@@ -1377,6 +1377,13 @@ class VisualizadorEsforcos(QWidget):
                                          "(D-722).", nome="recalques")
         self.acao_recalques.toggled.connect(self._recalques_mudou)
         self.recalques = None                   # `fundacoes.recalques.BaciaRecalques`
+        # pedido de 28/11 14h48: «Permita diminuir a extensão dessa superfície»: a folga do terreno além das fundações
+        self.folga_recalques = self._deslizante("Folga", 0, 30, 7, self._folga_recalques_mudou, " m")
+        self.folga_recalques.setObjectName("folgaRecalques")
+        self.folga_recalques.setToolTip("Extensão do terreno da bacia além das fundações, em metros (0 = só a "
+                                        "projeção das fundações). Ao ligar «Recalques» vale máx(5 m; metade da "
+                                        "maior dimensão em planta).")
+        self.folga_recalques.setEnabled(False)
         for a in (self.acao_flechas, self.acao_isolinhas, self.acao_reta, *self.acoes_vista_flechas.actions(),
                   *self.acoes_verificacao.actions(), *self._acoes_alvenaria(), self.acao_escala):
             a.setEnabled(False)
@@ -1412,7 +1419,8 @@ class VisualizadorEsforcos(QWidget):
              + [self._botao(a) for a in self._acoes_alvenaria()]
              + [self._coluna_deslizantes(self.ampliacao_flechas, self.transparencia_lajes)]),
             ("Fundação", [self._botao(self.acao_tensoes_solo), self._botao(self.acao_recalques),
-                          self._botao(self.acao_relevo_solo), self.combinacao_solo]),
+                          self._botao(self.acao_relevo_solo), self.combinacao_solo,
+                          self._coluna_deslizantes(self.folga_recalques)]),
         ]
 
     # --- dados ------------------------------------------------------------------------------------------------------
@@ -1832,8 +1840,15 @@ class VisualizadorEsforcos(QWidget):
         self.vista.vista_padrao("iso")
         self.enquadrar_sapatas()
 
+    def _folga_recalques_mudou(self) -> None:
+        if self.recalques is None or not self.acao_recalques.isChecked():
+            return
+        self.recalques.refazer_campo(float(self.folga_recalques.value()))
+        self._desenhar_diagramas()
+
     def _recalques_mudou(self, ligado: bool) -> None:
         from estructo.fundacoes import recalques as rq
+        self.folga_recalques.setEnabled(bool(ligado))
         for a in (self.acao_isolinhas, self.acao_escala, self.acao_relevo_solo):
             a.setEnabled(bool(ligado) or self.acao_flechas.isChecked() or self.acao_tensoes_solo.isChecked())
         if not ligado:
@@ -1859,6 +1874,11 @@ class VisualizadorEsforcos(QWidget):
         if self.recalques is None:               # cancelado
             self.acao_recalques.setChecked(False)
             return
+        self.folga_recalques.blockSignals(True)
+        self.folga_recalques.setValue(int(round(self.recalques.folga)))
+        self.folga_recalques.blockSignals(False)
+        self.folga_recalques.rotulo.setText(f"Folga {self.folga_recalques.value()} m")
+        self.recalques.refazer_campo(float(self.folga_recalques.value()))
         self._desenhar_diagramas()
         self._tabela_recalques()
         self.vista.vista_padrao("iso")

@@ -19,8 +19,9 @@ Regras (hipóteses conservadoras da D-820: menos aço → menos rigidez → mais
 - área da barra da grelha = (área da bitola / espaçamento) × largura tributária da barra;
 - CG à face: cobrimento + ø/2 na camada de baixo da face inferior (a principal, `dimensionamento.camadas[0]`) e na face
   superior; na outra direção da face inferior, cobrimento + ø da principal + ø/2 (a camada apoiada na de baixo);
-- só lajes maciças nesta fatia: treliçada e nervurada (armadura por nervura ou vigota) ficam com a taxa mínima e avisam
-  (fila NL.1b).
+- maciça, nervurada (L.6f: `por_nervura` barras a cada intereixo) e treliçada (L.6f: banzo inferior da treliça mais a
+  adicional de cada vigota, `_regioes_vigotas`); a área por metro vezes a largura tributária dá a da barra, e a grelha
+  (`els_grelha.fator_branson`) a leva ao intereixo da nervura.
 """
 from __future__ import annotations
 
@@ -52,8 +53,9 @@ class _Regiao:
 def _regioes(lp) -> list[_Regiao]:
     arm, dim = lp.armacao, lp.dimensionamento
     cob = dim.parametros.cobrimento
-    principal = dim.camadas[0] if dim.camadas else None
-    saida = []
+    # a camada de baixo é a 1ª posição inferior (N1: a principal na maciça, a do menor vão na nervurada)
+    principal = next((p for p in arm.posicoes if p.face == dm.INFERIOR), None)
+    saida = _regioes_vigotas(lp, cob) if lp.trelicada is not None else []
     for pos in arm.posicoes:
         if pos.espacamento <= 0 or pos.bitola <= 0:
             continue
@@ -62,7 +64,8 @@ def _regioes(lp) -> list[_Regiao]:
             c = cob + principal.bitola / 1000.0 + phi / 2
         else:
             c = cob + phi / 2
-        area = dm.area_barra(pos.bitola) / pos.espacamento * 1e-4          # cm²/m → m²/m
+        # L.6f: na nervurada, `por_nervura` barras a cada intereixo (o espaçamento da posição)
+        area = dm.area_barra(pos.bitola) * max(pos.por_nervura, 1) / pos.espacamento * 1e-4    # cm²/m → m²/m
         for f in pos.faixas:
             k = 0 if pos.direcao == "x" else 1
             us = [p[k] for p in f.eixo]
@@ -70,6 +73,26 @@ def _regioes(lp) -> list[_Regiao]:
             meio = pos.espacamento / 2
             saida.append(_Regiao(lp.laje_id, pos.face, pos.direcao, min(us), max(us), min(vs) - meio, max(vs) + meio,
                                  area, c))
+    return saida
+
+
+def _regioes_vigotas(lp, cob: float) -> list[_Regiao]:
+    """L.6f: a treliçada leva o banzo inferior da treliça mais a adicional de cada vigota (`trelicada.Vigota`), da
+    linha da vigota ± meio intereixo e de eixo a eixo das vigas na direção das vigotas (o trecho, se a vigota foi
+    cortada por abertura). CG: cobrimento da laje + ø/2 do banzo (hipótese D-820; a vigota de fábrica costuma ter
+    cobrimento menor, o que daria mais rigidez)."""
+    tr = lp.trelicada
+    d = tr.direcao
+    i = tr.secao.intereixo
+    e0, e1 = lp.painel.eixos(d)
+    saida = []
+    for v in tr.vigotas:
+        area = (v.as_trelica + v.as_adicional) / i * 1e-4                        # cm² por vigota → m²/m
+        if area <= 0:
+            continue
+        u0, u1 = v.trecho if v.trecho is not None else (e0, e1)
+        saida.append(_Regiao(lp.laje_id, dm.INFERIOR, d, u0, u1, v.coord - i / 2, v.coord + i / 2, area,
+                             cob + tr.trelica.phi_inferior / 2000.0))
     return saida
 
 
@@ -86,10 +109,6 @@ def armaduras_das_lajes(proc_lajes, snapshot) -> tuple[dict[str, eg.ArmaduraBarr
     macicas = set()
     for lp in sorted(proc_lajes.lajes.values(), key=lambda x: x.nome):
         if not lp.ok:
-            continue
-        if lp.trelicada is not None or lp.nervurada is not None:
-            avisos.append(f"NL1-TIPO: {lp.nome} (treliçada ou nervurada) fica com a taxa mínima na grelha não linear "
-                          "(D-820, fila NL.1b)")
             continue
         macicas.add(lp.laje_id)
         regioes += _regioes(lp)

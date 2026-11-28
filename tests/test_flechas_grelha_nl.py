@@ -300,3 +300,64 @@ def test_diferida_pelos_criterios():
     d = fd.diferida_pelos_criterios(proj, ed)
     # t0 = 1 mês = 30 dias, U = 75 %, 20 cm: 2,2 (Tabela 8.2)
     assert (d.metodo, d.t0_meses) == (fd.FLUENCIA_NA_GRELHA, 1.0) and d.phi(20.0) == pytest.approx(2.2)
+
+
+# ---------------------------------------------------------------- L.6f: treliçada e nervurada
+
+
+def _barra_no_meio(snap, laje_id, d, coord_t, u):
+    """A barra de laje na direção d cujo alinhamento transversal é coord_t e que contém a coordenada u."""
+    k = 0 if d == "x" else 1
+    for b in snap.barras:
+        if b.tipo != "grelha_laje" or b.origem[0].elemento_id != laje_id or ag._direcao(b) != d:
+            continue
+        ni, nj = snap.no(b.no_i), snap.no(b.no_j)
+        a, c = sorted(((ni.x, ni.y)[k], (nj.x, nj.y)[k]))
+        if abs((ni.x, ni.y)[1 - k] - coord_t) < 1e-3 and a <= u <= c:
+            return b
+    raise AssertionError("barra não achada")
+
+
+def test_trelicada_banzo_e_adicional_por_vigota():
+    from test_fatia_laje_trelicada import _duas
+    proj, ed, pav = _duas()
+    proc = vp.resolver_grelha(proj, ed, pav.id)
+    lajes = lp.processar_pavimento(proj, ed, pav.id, proc=proc)
+    l1 = next(x for x in lajes.lajes.values() if x.nome == "L1")
+    tr = l1.trelicada
+    arm, avisos = ag.armaduras_das_lajes(lajes, proc.snapshot)
+    assert avisos == ()
+    v = min(tr.vigotas, key=lambda q: abs(q.coord - 1.5))
+    b = _barra_no_meio(proc.snapshot, l1.laje_id, tr.direcao, v.coord, 2.0)
+    # à mão: (2 fios do banzo + adicional) por vigota, a cada intereixo, vezes a largura tributária da barra
+    as_vigota = 2 * math.pi * (tr.trelica.phi_inferior / 1000) ** 2 / 4
+    n, phi = v.adicional
+    as_vigota += n * math.pi * (phi / 1000) ** 2 / 4 if n else 0.0
+    a = arm[b.id]
+    assert a.as_inf == pytest.approx(as_vigota / tr.secao.intereixo * b.largura_tributaria, rel=1e-9)
+    assert a.c_inf == pytest.approx(l1.dimensionamento.parametros.cobrimento + tr.trelica.phi_inferior / 2000)
+    qp = next(c for c in proc.combinacoes if c.nome == "QP1")
+    nl = eg.resolver_incremental(proc.snapshot, qp, proj, ed, arm, etapas=1)
+    assert nl.iteracoes <= 30
+
+
+def test_nervurada_barras_por_nervura():
+    from test_fatia_laje_nervurada import caso as caso_nervurada
+    proj, ed, pav = caso_nervurada()
+    proc = vp.resolver_grelha(proj, ed, pav.id)
+    lajes = lp.processar_pavimento(proj, ed, pav.id, proc=proc)
+    l1 = next(iter(lajes.lajes.values()))
+    arm, avisos = ag.armaduras_das_lajes(lajes, proc.snapshot)
+    assert avisos == ()
+    cob = l1.dimensionamento.parametros.cobrimento
+    inf = [p for p in l1.armacao.posicoes if p.face == dm.INFERIOR]
+    baixo = inf[0]                                     # a do menor vão (y), embaixo
+    cima = next(p for p in inf if p.direcao != baixo.direcao)
+    for pos, c in ((baixo, cob + baixo.bitola / 2000), (cima, cob + baixo.bitola / 1000 + cima.bitola / 2000)):
+        # a nervura da barra representativa da posição (as das bordas podem ter outra bitola)
+        k = 0 if pos.direcao == "x" else 1
+        b = _barra_no_meio(proc.snapshot, l1.laje_id, pos.direcao, pos.faixas[0].eixo[0][1 - k], 2.5)
+        # à mão: n barras por nervura a cada intereixo (0,61 m), vezes a largura tributária
+        esperado = pos.por_nervura * math.pi * (pos.bitola / 1000) ** 2 / 4 / pos.espacamento * b.largura_tributaria
+        assert arm[b.id].as_inf == pytest.approx(esperado, rel=1e-9)
+        assert arm[b.id].c_inf == pytest.approx(c)

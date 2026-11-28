@@ -320,6 +320,11 @@ def dimensionar(r: an.ResultadoPiscina, crit: CriteriosDimensionamento | None = 
                 frentes[(direcao, face)] = (pareto(pe), pareto(ps), rot)
         # cobrimento por face: solo (externa, inferior) ou água (D-817, revisão PS.2 A3)
         cob = {f: (crit.cobrimento_solo if rot in ("externa", "inferior") else crit.cobrimento) for f, _s, rot in faces}
+        # revisão PS.3b, B6: a face superior do fundo com abas sob o aterro toca o solo nas abas; a face tem um
+        # cobrimento só, o maior (d menor, a favor da segurança; NBR 6118, tab. 7.2, contato com o solo)
+        if sup.tipo == "laje" and any(r.malha.lado[k][1] == "exterior" for k in sup.elementos):
+            cob = {f: (max(c_, crit.cobrimento_solo) if rot == "superior" else c_)
+                   for (f, _s, rot), c_ in zip(faces, cob.values())}
         # d com a barra real da outra direção na mesma face (revisão PS.2, A6): até estabilizar
         phi_t = {(d_, f): 8.0 for d_ in ("a", "b") for f, _s, _r in faces}
         escolha = {}

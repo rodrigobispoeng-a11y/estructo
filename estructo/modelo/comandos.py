@@ -1960,6 +1960,17 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
         elif isinstance(depois, (el.BlocoEstacas, el.Sapata)):   # Q.2b, P.6i1: o pilar apagado sai da fundação
             depois.pilares = [i for i in depois.pilares if i not in conjunto]
         alterados.append(Entrada(dep.id, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
+    # revisão PS.3b, B9: a parede, a laje, a escada ou o enchimento apagado sai da piscina que o agrupa (a piscina
+    # fica, com o que sobrou; a validação acusa se ela ficar sem parede ou sem fundo)
+    for pav in edificio.pavimentos:
+        for pis in getattr(pav, "piscinas", None) or []:
+            listas = ("paredes", "lajes", "escadas", "enchimentos")
+            if pis.id in conjunto or not any(set(getattr(pis, n)) & conjunto for n in listas):
+                continue
+            depois = copy.deepcopy(pis)
+            for n in listas:
+                setattr(depois, n, [i for i in getattr(pis, n) if i not in conjunto])
+            alterados.append(Entrada(pis.id, "Piscina", pav.id, antes=copy.deepcopy(pis), depois=depois))
     alterados += en.entradas_apagar(edificio, cubetas, fora=list(conjunto) + [e.id for e in alterados])
     alterados += ci.entradas_apagar(edificio, internas, fora=list(conjunto) + [e.id for e in alterados])
     n = len(apagados) + len(cubetas) + len(internas)

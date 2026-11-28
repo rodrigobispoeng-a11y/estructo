@@ -81,6 +81,11 @@ class ArmacaoPiscina:
     fck: float
     aco: str
     avisos: list[str] = field(default_factory=list)
+    # face superior de cada fundo (m): a da água, ou a do solo quando o fundo tem abas sob o aterro (revisão B6)
+    cobrimento_superior: dict = field(default_factory=dict)
+
+    def cobrimento_sup(self, laje: str) -> float:
+        return self.cobrimento_superior.get(laje, self.cobrimento)
 
     def posicao(self, superficie: str, direcao: str, rotulo: str) -> PosicaoPiscina:
         return next(p for p in self.posicoes for t in p.trechos
@@ -113,6 +118,13 @@ def armar(calc, crit: dp.CriteriosDimensionamento | None = None) -> ArmacaoPisci
     def lb(phi: float, boa: bool) -> float:
         return anc.lb(ent.fck, phi, aco, boa, crit.gama_c, crit.gama_s) / 1000.0       # m, 9.4.2.4
 
+    # a face superior do fundo com abas sob o aterro toca o solo: o cobrimento do solo, como no dimensionamento (B6)
+    m = calc.resultado.malha
+    c_sup = {}
+    for lj in ent.lajes:
+        sup = next((s for s in m.superficies if s.nome == lj.nome and s.tipo == "laje"), None)
+        abas = sup is not None and any(m.lado[k][1] == "exterior" for k in sup.elementos)
+        c_sup[lj.nome] = max(c_agua, c_solo) if abas else c_agua
     brutas: list[tuple[str, float, str, tuple[int, ...], Trecho]] = []
     avisos: list[str] = []
     for a in calc.dimensionamento.armaduras:
@@ -127,7 +139,7 @@ def armar(calc, crit: dp.CriteriosDimensionamento | None = None) -> ArmacaoPisci
                 continue
             x0, y0, x1, y1 = _caixa(lj.contorno)
             ao_longo, transversal = (x1 - x0, y1 - y0) if a.direcao == "a" else (y1 - y0, x1 - x0)
-            dobra = lj.espessura - c_agua - c_solo
+            dobra = lj.espessura - c_sup[lj.nome] - c_solo
             pernas = (cm(dobra), cm(ao_longo - 2 * c_solo), cm(dobra))
             n = math.floor((transversal - 2 * c_solo) / s + TOL) + 1
             brutas.append(("fundo", phi, "U", pernas, Trecho(a.superficie, a.direcao, a.rotulo, n, str(a.barra))))
@@ -168,4 +180,4 @@ def armar(calc, crit: dp.CriteriosDimensionamento | None = None) -> ArmacaoPisci
     posicoes = list(grupos.values())
     for i, p in enumerate(posicoes, start=1):
         p.nome = f"N{i}"
-    return ArmacaoPiscina(calc.nome, posicoes, c_agua, c_solo, ent.fck, aco, avisos)
+    return ArmacaoPiscina(calc.nome, posicoes, c_agua, c_solo, ent.fck, aco, avisos, c_sup)

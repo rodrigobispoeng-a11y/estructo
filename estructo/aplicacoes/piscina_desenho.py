@@ -107,7 +107,8 @@ def _corte(f: sd._Folha, calc, arm: ar.ArmacaoPiscina, eixo: str) -> list:
         return arm.posicao(sup, d, rot).diametro / 1000.0
 
     # fundo: as barras do plano (U) pelo eixo; as da outra direção em pontos, na segunda camada
-    for rot, z_face, sinal in (("inferior", zb + cs, 1.0), ("superior", zt - c, -1.0)):
+    cf = arm.cobrimento_sup(lj.nome)                  # face superior do fundo (com abas sob aterro, a do solo)
+    for rot, z_face, sinal in (("inferior", zb + cs, 1.0), ("superior", zt - cf, -1.0)):
         try:
             pos = arm.posicao(lj.nome, dir_ao_longo, rot)
             outra = arm.posicao(lj.nome, dir_cortada, rot)
@@ -115,7 +116,7 @@ def _corte(f: sd._Folha, calc, arm: ar.ArmacaoPiscina, eixo: str) -> list:
             continue
         pa, pb = pos.diametro / 1000.0, outra.diametro / 1000.0
         z1 = z_face + sinal * pa / 2
-        z2 = (zt - c) if sinal > 0 else (zb + cs)
+        z2 = (zt - cf) if sinal > 0 else (zb + cs)
         with f.no_conjunto(pos.nome):
             f.prim(N_BARRA, "Polilinha", [(u0 + cs, z2), (u0 + cs, z1), (u1 - cs, z1), (u1 - cs, z2)])
             # inferior: o nome embaixo da laje; superior: em cima, dentro da piscina (fora do concreto)

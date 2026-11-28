@@ -162,7 +162,8 @@ class SessaoIA(QObject):
             raise ComandoRecusado("nenhum projeto aberto no Estructo")
         if self.sessao is None or self.sessao.projeto is not projeto:
             self.sessao = Sessao(projeto, nivel=self.nivel, historico=self.janela.historico, cliente=CLIENTE_HTTP,
-                                 executor=self._executor, desfazer_da_ia=False, processador=_processar_com_tela)
+                                 executor=self._executor, desfazer_da_ia=False, processador=_processar_com_tela,
+                                 emissor=self._emitir_com_tela)
         self.sessao.historico = self.janela.historico      # a janela pode recriar o histórico do mesmo projeto
         return self.sessao
 
@@ -178,6 +179,14 @@ class SessaoIA(QObject):
             finally:
                 self.mudou.emit()
         return self.despachar(rodar)
+
+    def _emitir_com_tela(self, projeto, edificio, folha_ids, formatos, pasta):
+        """M.4b (D-872): a janela Emitir abre com o pedido da IA marcado; a emissão (e a revisão das folhas, pelo
+        desfazer da lista de emissão) só acontece no Emitir do engenheiro. None = fechou sem emitir."""
+        if projeto is not self.janela.projeto:
+            raise ComandoRecusado("o projeto aberto mudou; nada foi emitido")
+        return self.janela.emitir_folhas(pasta or None, edificio=edificio,
+                                         pedido_ia=(folha_ids, formatos, CLIENTE_HTTP))
 
     def ligar(self, gravar_conexao: bool = True) -> str:
         from estructo.mcp.http_local import ServidorHTTPLocal

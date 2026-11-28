@@ -23,6 +23,9 @@ LEITURA, MODELAGEM = "Leitura", "Modelagem"
 # M.3a (D-870): roda os processamentos validados sem mexer no modelo; a sessão decide onde roda (sem tela: na hora;
 # com tela: pela janela de andamento, M.3b)
 PROCESSAMENTO = "Processamento"
+# M.4b (D-872): grava arquivos e dá revisão às folhas; não se desfaz. Sem tela, só no nível Execução e numa pasta nova
+# ou vazia; com tela, a janela Emitir abre com o pedido da IA e só o engenheiro emite
+EMISSAO = "Emissão"
 ANGULOS_VOLUMETRIA = ("angulo", "angulo_revolucao")     # rad no núcleo, graus na borda
 
 
@@ -42,6 +45,20 @@ CATALOGO: dict[str, EntradaCatalogo] = {}
 # M.2c3: os padrões de título do projeto (P, V, L…) chegam aos envelopes, que só recebem o edifício, por este contexto,
 # que a sessão abre em volta de cada chamada
 _PADROES_TITULO: contextvars.ContextVar[tuple] = contextvars.ContextVar("padroes_titulo", default=())
+
+
+# M.4b: quem emite; sem tela, `emitir_sem_tela`; com tela, a janela Emitir com o pedido marcado. Assinatura:
+# (projeto, edificio, folha_ids, formatos, pasta) → ResultadoEmissao, ou None quando o engenheiro cancelou
+_EMISSOR: contextvars.ContextVar[Callable | None] = contextvars.ContextVar("emissor", default=None)
+
+
+@contextlib.contextmanager
+def com_emissor(emissor):
+    marca = _EMISSOR.set(emissor)
+    try:
+        yield
+    finally:
+        _EMISSOR.reset(marca)
 
 
 # M.4a: o projeto da chamada, para os envelopes de Modelagem que precisam dele além do edifício (Detalhar elementos)
@@ -785,6 +802,55 @@ def detalhar_elementos(edificio, tipos: list[str] | None = None):
     if res.refeitos_emitidos:                       # D-871: a IA não refaz detalhe de folha emitida
         res = dt.sem_refazer(res, list(res.refeitos_emitidos))
     return res.diferenca
+
+
+# --- M.4b: emitir folhas (D-872) ----------------------------------------------------------------------------------
+def emitir_sem_tela(projeto, edificio, folha_ids, formatos, pasta):
+    """Sem tela (processo stdio): emite numa pasta nova ou vazia (nunca grava por cima de arquivo), sem as folhas de
+    planta (a planta de fôrmas sai da vista da tela), e põe a lista de folhas com as revisões novas no edifício."""
+    import datetime
+    from pathlib import Path
+
+    from estructo.desenho import emitir as emt
+    from estructo.modelo.comandos import ComandoRecusado
+    if not pasta:
+        raise ComandoRecusado("pasta: diga a pasta da emissão (nova ou vazia)")
+    destino = Path(pasta)
+    if destino.exists() and (not destino.is_dir() or any(destino.iterdir())):
+        raise ComandoRecusado("pasta: sem tela a emissão só grava numa pasta nova ou vazia")
+    planta = [f.titulo for f in edificio.folhas if f.id in folha_ids and emt.e_de_planta(edificio, f)]
+    if planta:
+        raise ComandoRecusado("folhas de planta (" + ", ".join(planta) + ") só se emitem com o Estructo aberto")
+    r = emt.emitir(projeto, edificio, list(folha_ids), str(destino), datetime.date.today().strftime("%d/%m/%Y"),
+                   formatos, False, projeto.criterios_pranchas, None)
+    if r.emitidas:
+        edificio.folhas = r.folhas
+        projeto.revisao += 1
+    return r
+
+
+@registrar("emitir_folhas", EMISSAO,
+           "Emite as folhas em DXF e/ou PDF (revisão nova em cada folha emitida, como o Emitir da tela). Não se desfaz. "
+           "Com o Estructo aberto, abre a janela Emitir com o pedido marcado e só o engenheiro emite; sem tela, só no "
+           "nível Execução, numa pasta nova ou vazia e sem as folhas de planta.", desfaz=False)
+def emitir_folhas(projeto, folha_ids: list[str], formatos: list[str] | None = None, pasta: str = "",
+                  edificio_id: str = "") -> dict:
+    from estructo.desenho import emitir as emt
+    from estructo.modelo.comandos import ComandoRecusado
+    e = edificio_do_projeto(projeto, edificio_id)
+    ids = {f.id for f in e.folhas}
+    faltam = [i for i in folha_ids or [] if i not in ids]
+    if not folha_ids or faltam:
+        raise ComandoRecusado("folha_ids: " + (f"não existem {', '.join(faltam)}" if faltam else "nenhuma folha"))
+    formatos = list(formatos or emt.FORMATOS)
+    if any(f not in emt.FORMATOS for f in formatos):
+        raise ComandoRecusado(f"formatos: use {', '.join(emt.FORMATOS)}")
+    r = (_EMISSOR.get() or emitir_sem_tela)(projeto, e, list(folha_ids), formatos, pasta)
+    if r is None:
+        raise ComandoRecusado("o engenheiro não emitiu (janela Emitir fechada sem emitir)")
+    titulos = {f.id: f.titulo for f in e.folhas}
+    return {"pasta": r.pasta, "arquivos": list(r.arquivos), "avisos": list(r.avisos),
+            "emitidas": [titulos.get(i, i) for i in r.emitidas]}
 
 
 def como_json(valor: Any) -> Any:

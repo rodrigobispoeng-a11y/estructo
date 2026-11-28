@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable
 
-from estructo.aplicacao.catalogo import CATALOGO, LEITURA, MODELAGEM, PROCESSAMENTO, como_json, edificio_do_projeto, no_projeto
+from estructo.aplicacao.catalogo import CATALOGO, EMISSAO, LEITURA, MODELAGEM, PROCESSAMENTO, com_emissor, como_json, edificio_do_projeto, no_projeto
 from estructo.modelo.comandos import ComandoRecusado, Diferenca, Historico
 
 NIVEL_LEITURA, NIVEL_PROPOSTA, NIVEL_EXECUCAO = "Leitura", "Proposta", "Execução"
@@ -107,7 +107,7 @@ class Sessao:
     def __init__(self, projeto, nivel: str = NIVEL_PROPOSTA, historico: Historico | None = None,
                  cliente: str = "cliente MCP", executor: Callable | None = None,
                  relogio: Callable[[], datetime] = datetime.now, desfazer_da_ia: bool = True,
-                 processador: Callable | None = None) -> None:
+                 processador: Callable | None = None, emissor: Callable | None = None) -> None:
         if nivel not in NIVEIS:
             raise ValueError(f"nível desconhecido: {nivel}")
         self.projeto = projeto
@@ -119,6 +119,9 @@ class Sessao:
         self.desfazer_da_ia = desfazer_da_ia     # com tela, o desfazer é o Ctrl+Z do engenheiro (QUndoStack)
         # M.3a (D-870): `processador(rodar)` roda o processamento; sem tela, na hora; a borda Qt troca (M.3b)
         self.processador = processador or (lambda rodar: rodar())
+        # M.4b (D-872): `emissor(projeto, edificio, folha_ids, formatos, pasta)`; None = sem tela (só Execução); a borda
+        # Qt abre a janela Emitir com o pedido, e o engenheiro emite
+        self.emissor = emissor
         self.propostas: dict[str, Proposta] = {}
         self._contador = itertools.count(1)
 
@@ -154,6 +157,19 @@ class Sessao:
             try:
                 with no_projeto(self.projeto):
                     resultado = self.processador(lambda: entrada.funcao(self.projeto, **params))
+            except ComandoRecusado as recusa:
+                self._registrar(nome, params, RECUSADA_VALIDACAO, motivo=str(recusa))
+                raise
+            self._registrar(nome, params, EXECUTADA)
+            return como_json(resultado)
+        if entrada.nivel == EMISSAO:
+            if self.nivel == NIVEL_LEITURA or (self.emissor is None and self.nivel != NIVEL_EXECUCAO):
+                self._registrar(nome, params, NEGADA_NIVEL)
+                raise PermissaoNegada(f"{nome}: sem o Estructo aberto, a emissão só vale no nível Execução" if
+                                      self.nivel != NIVEL_LEITURA else f"{nome}: a sessão está no nível Leitura")
+            try:
+                with no_projeto(self.projeto), com_emissor(self.emissor):
+                    resultado = entrada.funcao(self.projeto, **params)
             except ComandoRecusado as recusa:
                 self._registrar(nome, params, RECUSADA_VALIDACAO, motivo=str(recusa))
                 raise

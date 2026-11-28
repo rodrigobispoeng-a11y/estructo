@@ -224,8 +224,8 @@ def test_janela_mostra_o_veredito_e_as_verificacoes(qtbot, caso):
 
 
 def test_planta_e_painel_mostram_o_veredito(janela_planta):
-    """O último veredito vale enquanto a cortina não muda: contorno vermelho na planta (só na tela, fora do DXF) e a
-    situação no painel; mudou a cortina, some."""
+    """O último veredito vale enquanto a cortina não muda: o círculo com «!» da consistência na planta (pedido do Eng.
+    Rodrigo, 28/11/2026; só na tela, fora do DXF) e a situação no painel; mudou a cortina, some."""
     from estructo.modelo import comandos as cmd
     from estructo.modelo import cortinas as ct
     from estructo_ui.janelas import veredito_cortina as jvr
@@ -246,6 +246,15 @@ def test_planta_e_painel_mostram_o_veredito(janela_planta):
     planta.redesenhar()
     marcas = falhas()
     assert len(marcas) == 1 and marcas[0].parentItem().data(0) == c.id
+    # o círculo com «!» da consistência (não a cortina em vermelho), no meio da linha da cortina
+    from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsSimpleTextItem
+    bola = marcas[0]
+    assert isinstance(bola, QGraphicsEllipseItem) and [t.text() for t in bola.childItems()
+                                                       if isinstance(t, QGraphicsSimpleTextItem)] == ["!"]
+    corpo = bola.parentItem()
+    assert corpo.sceneBoundingRect().contains(bola.scenePos())
+    assert bola.scenePos().x() == pytest.approx(corpo.sceneBoundingRect().center().x(), abs=1e-6)
+    assert corpo.pen().color().name() != "#c62828"
     assert "falha_cortina" in ex.FORA
     janela._ao_clicar_no_3d(c.id, False)
     from estructo_ui.janelas.elementos import AtributosCortina

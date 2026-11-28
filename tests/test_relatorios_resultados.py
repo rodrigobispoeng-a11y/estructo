@@ -331,3 +331,24 @@ def test_resumo_estrutural_com_as_secoes_gerais(global_pilares):
     assert "Seções gerais indisponíveis" not in pag and "Materiais" in pag
     sem = rr.pagina("resumo", rr.Contexto(ed, r))
     assert "aparecem com o projeto aberto" in sem
+
+
+def test_emissao_avisa_grupo_nao_conferido_sem_bloquear(qtbot):
+    """R.1b (cartão de 28/11/2026: a emissão AVISA quando um grupo não foi conferido, sem bloquear). Oráculo: dois
+    grupos processados, um com aceite válido e outro sem; o aviso cita só o sem aceite; com os dois aceitos, sem aviso."""
+    from estructo.modelo import Edificio, Pavimento, Projeto
+    from estructo_ui.janelas.emitir import JanelaEmitir
+    reg = RegistroProcessamento()
+    reg.grupos_processados = {"pilares": "a1", "vigas": "b1"}
+    reg.conferencias = {"pilares": {"assinatura": "a1"}, "vigas": {"assinatura": "velha"}}
+    assert rgp.aviso_de_emissao(reg).startswith("Grupo ainda não conferido no último processamento: Vigas.")
+    ed = Edificio("R", "Residencial", pavimentos=[Pavimento("Térreo", 0.0, 3.0, "Tipo")])
+    ed.processamento = reg
+    j = JanelaEmitir(Projeto(edificios=[ed]), ed)
+    qtbot.addWidget(j)
+    assert not j.aviso_conferencia.isHidden() and "Vigas" in j.aviso_conferencia.text()
+    reg.conferencias["vigas"] = {"assinatura": "b1"}
+    assert rgp.aviso_de_emissao(reg) == ""
+    j2 = JanelaEmitir(Projeto(edificios=[ed]), ed)
+    qtbot.addWidget(j2)
+    assert j2.aviso_conferencia.isHidden()

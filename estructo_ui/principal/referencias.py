@@ -362,8 +362,11 @@ class ReferenciasExternasMixin:
                        subpasta)
         if r.emitidas:
             self._configurar(SubstituirFolhas(self.projeto, e, r.folhas, f"Emitir {len(r.emitidas)} folha(s)"))
+        from estructo import resultados_grupos as rgp
+        faltam = rgp.nao_conferidos(getattr(e, "processamento", None))     # R.1b: avisa, não bloqueia
         self.statusBar().showMessage(f"Emitidos {len(r.arquivos)} arquivo(s) em {r.pasta or pasta}"
-                                     + (f"; {len(r.avisos)} aviso(s)" if r.avisos else ""), 8000)
+                                     + (f"; {len(r.avisos)} aviso(s)" if r.avisos else "")
+                                     + (f"; não conferido(s): {', '.join(faltam)}" if faltam else ""), 8000)
         if r.avisos and pela_janela:
             QMessageBox.information(self, "Emitir", "\n".join(r.avisos))
         return r

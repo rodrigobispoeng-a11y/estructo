@@ -24,6 +24,19 @@ class JanelaEmitir(QDialog):
         self.resize(860, 520)
         self.projeto, self.edificio = projeto, edificio
         coluna = QVBoxLayout(self)
+        # R.1b: grupos sem aceite do engenheiro no último processamento; avisa, não bloqueia (cartão de 28/11/2026)
+        from estructo import resultados_grupos as rgp
+        texto = rgp.aviso_de_emissao(getattr(edificio, "processamento", None))
+        self.aviso_conferencia = QLabel(
+            f"⚠ {texto} <a href='relatorios'>Abrir os Relatórios</a>" if texto else "")
+        self.aviso_conferencia.setObjectName("avisoNaoConferidos")
+        self.aviso_conferencia.setWordWrap(True)
+        self.aviso_conferencia.setTextFormat(Qt.TextFormat.RichText)
+        self.aviso_conferencia.setStyleSheet("color: #B26A00; padding: 6px 8px; background: #FFF6E5; "
+                                             "border: 1px solid #F0D29A; border-radius: 4px;")
+        self.aviso_conferencia.linkActivated.connect(self._abrir_relatorios)
+        self.aviso_conferencia.setVisible(bool(texto))
+        coluna.addWidget(self.aviso_conferencia)
         coluna.addWidget(QLabel("Folhas a emitir (as que não estão emitidas em dia vêm marcadas):"))
         self.tabela = QTableWidget(len(edificio.folhas), len(COLUNAS))
         self.tabela.setObjectName("tabelaEmitir")
@@ -104,6 +117,11 @@ class JanelaEmitir(QDialog):
             item = self.tabela.item(r, 0)
             f = folhas.get(item.data(Qt.ItemDataRole.UserRole))
             item.setCheckState(Qt.CheckState.Checked if f is not None and criterio(f) else Qt.CheckState.Unchecked)
+
+    def _abrir_relatorios(self, _link: str = "") -> None:
+        principal = self.parent()
+        if principal is not None and hasattr(principal, "mostrar_relatorios"):
+            principal.mostrar_relatorios()
 
     def _escolher_pasta(self) -> None:
         pasta = QFileDialog.getExistingDirectory(self, "Pasta da emissão", self.pasta.text())

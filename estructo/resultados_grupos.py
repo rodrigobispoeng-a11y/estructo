@@ -368,6 +368,17 @@ def nao_conferidos(registro) -> list[str]:
     return [TITULOS.get(k, k) for k, assin in feitos.items() if (conf.get(k) or {}).get("assinatura") != assin]
 
 
+def aviso_de_emissao(registro) -> str:
+    """R.1b (decisão do Eng. Rodrigo por cartão, 28/11/2026: a emissão AVISA quando um grupo não foi conferido, sem
+    bloquear): o texto do aviso, ou "" quando todos os grupos do último processamento têm aceite válido."""
+    faltam = nao_conferidos(registro)
+    if not faltam:
+        return ""
+    lista = faltam[0] if len(faltam) == 1 else ", ".join(faltam[:-1]) + " e " + faltam[-1]
+    plural = "Grupos ainda não conferidos" if len(faltam) > 1 else "Grupo ainda não conferido"
+    return f"{plural} no último processamento: {lista}. A emissão segue; confira nos Relatórios."
+
+
 def registrar_grupos(registro, lista: list[GrupoConferido]) -> None:
     """Guarda a assinatura de cada grupo do último processamento (o aceite se compara com ela depois de reabrir)."""
     registro.grupos_processados = {g.chave: g.assinatura for g in lista}

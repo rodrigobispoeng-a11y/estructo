@@ -42,6 +42,29 @@ class Malha:
             v += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)
         return v / 6.0
 
+    def arestas_vivas(self, angulo_graus: float = 20.0) -> list[tuple[int, int]]:
+        """G14V.4: arestas desenhadas no viewer (como o Trimble): borda livre ou dobra entre faces com ângulo maior que
+        `angulo_graus`. As diagonais da triangulação (faces coplanares) ficam de fora."""
+        import math
+        normais = []
+        for i, j, k in self.triangulos:
+            a, b, c = self.vertices[i], self.vertices[j], self.vertices[k]
+            u = [b[n] - a[n] for n in range(3)]
+            w = [c[n] - a[n] for n in range(3)]
+            nx, ny, nz = u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]
+            tam = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
+            normais.append((nx / tam, ny / tam, nz / tam))
+        por_aresta: dict[tuple[int, int], list[int]] = {}
+        for t, tri in enumerate(self.triangulos):
+            for a, b in ((tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])):
+                por_aresta.setdefault((min(a, b), max(a, b)), []).append(t)
+        limite = math.cos(math.radians(angulo_graus))
+        vivas = []
+        for aresta, faces in por_aresta.items():
+            if len(faces) != 2 or sum(x * y for x, y in zip(normais[faces[0]], normais[faces[1]])) < limite:
+                vivas.append(aresta)
+        return sorted(vivas)
+
 
 def _aberto(anel):
     anel = list(anel)
@@ -141,6 +164,7 @@ def dados_do_modelo(edificio, estilo: EstiloVisualizacao | None = None) -> dict:
             "volume": round(abs(m.volume()), 4),
             "v": _b64("f", [c for v in m.vertices for c in v]),
             "i": _b64("I", [i for t in m.triangulos for i in t]),
+            "a": _b64("I", [i for a in m.arestas_vivas() for i in a]),
         })
     return {"versao": VERSAO_PACOTE, "edificio": getattr(edificio, "nome", "") or "Edifício",
             "pavimentos": list(dict.fromkeys(nomes_pav.values())), "pecas": pecas}

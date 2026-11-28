@@ -98,3 +98,11 @@ def test_botao_emitir_gera_viewer_com_as_folhas_da_pasta(qtbot, tmp_path):
     dados = json.loads(re.search(r"const D=(\{.*?\});\n", Path(caminho).read_text(encoding="utf-8"), re.S).group(1))
     assert [p["titulo"] for p in dados["pranchas"]] == ["EST-01"] and dados["pranchas"][0]["pdf"]
     assert dados["pecas"]
+
+
+def test_arestas_vivas_sem_diagonais():
+    # cubo: 12 arestas (cálculo manual); as 6 diagonais das faces são coplanares e ficam de fora
+    assert len(malha_do_solido(_prisma([(0, 0), (1, 0), (1, 1), (0, 1)])).arestas_vivas()) == 12
+    # laje com furo quadrado: 12 arestas do contorno + 12 do furo = 24
+    m = malha_do_solido(_prisma([(0, 0), (4, 0), (4, 4), (0, 4)], [[(1, 1), (1, 2), (2, 2), (2, 1)]], 0, 0.1))
+    assert len(m.arestas_vivas()) == 24

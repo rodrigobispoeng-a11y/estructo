@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from estructo_ui import expandir_ao_passar
-from estructo_ui.tema import CORES
+from estructo_ui.tema import CORES, TIPOGRAFIA
 from estructo_ui.tema.qt import icone
 
 GRANDE, PEQUENO = "grande", "pequeno"
@@ -960,7 +960,13 @@ class _LinhaSemAperto(QHBoxLayout):
         super().setGeometry(retangulo)
 
 
-ALTURA_RIBBON = 130   # D.2R: rótulos grandes em duas linhas
+ALTURA_RIBBON = 130   # D.2R: rótulos grandes em duas linhas (texto de 9 pt)
+
+
+def altura_ribbon() -> int:
+    """IU.3: a altura cresce com o tamanho do texto das Configurações (rótulo em duas linhas, três botões pequenos
+    empilhados e o nome do grupo); 9 pt é a altura de antes."""
+    return ALTURA_RIBBON + 9 * max(TIPOGRAFIA.tamanho_base_pt - 9, 0)
 
 
 class Ribbon(QTabWidget):
@@ -993,7 +999,7 @@ class Ribbon(QTabWidget):
         self.ligadas: set[str] | None = None   # None: sem projeto, tudo à vista
         self._funcionalidade_do_botao = {i.id: i.funcionalidade for e in etapas for a in e.abas
                                          for g in a.grupos for i in g.itens if i.funcionalidade}
-        self.setFixedHeight(ALTURA_RIBBON)
+        self.setFixedHeight(altura_ribbon())
         # Ribbon minimizado (D.2R): só a linha de abas; duplo clique numa aba (ou Ctrl+F1) alterna.
         # Uma aba contextual abre o painel enquanto estiver à vista, como no Revit.
         self.minimizado = False
@@ -1065,7 +1071,7 @@ class Ribbon(QTabWidget):
 
     def _ajustar_altura(self) -> None:
         recolhido = self.minimizado and self.contexto_atual is None
-        self.setFixedHeight(self.tabBar().sizeHint().height() if recolhido else ALTURA_RIBBON)
+        self.setFixedHeight(self.tabBar().sizeHint().height() if recolhido else altura_ribbon())
 
     def _pagina(self, aba: AbaRibbon) -> QWidget:
         pagina = QWidget()

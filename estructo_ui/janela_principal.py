@@ -212,6 +212,8 @@ class BarraTopo(QWidget):
         self.pavimento = QComboBox()
         self.pavimento.setObjectName("seletorPavimento")
         self.pavimento.setMinimumWidth(150)
+        # IU.3: o nome do pavimento com a cota aparece inteiro («Reservatório (22,28 m)» saía cortado)
+        self.pavimento.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self.pavimento.setToolTip("Pavimento de trabalho (vale em todas as etapas)")
         linha.addWidget(self.pavimento)
         linha.addSpacing(12)
@@ -231,7 +233,7 @@ class BarraTopo(QWidget):
         self.pesquisa.setObjectName("pesquisaComandos")
         self.pesquisa.setPlaceholderText("Buscar comando, critério, pavimento… (Ctrl+F)")
         self.pesquisa.addAction(icone("pesquisar"), QLineEdit.ActionPosition.LeadingPosition)
-        self.pesquisa.setFixedWidth(220)
+        self.pesquisa.setFixedWidth(340)      # IU.3: a dica inteira cabe (com 220 px saía «Buscar comando, critério, pa…»)
         linha.addWidget(self.pesquisa)
         self.processar = QToolButton()
         self.processar.setObjectName("topo_processar")
@@ -896,6 +898,15 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             if isinstance(aba, EditorEmConstrucao):
                 aba.definir_arranjo(aba.arranjo)
         self.statusBar().showMessage(f"Tema {nome}", 3000)
+
+    def aplicar_tamanho_texto(self, nome: str) -> None:
+        """IU.3: troca o tamanho do texto da interface sem reiniciar (a folha de estilo é refeita no tema atual)."""
+        from PySide6.QtWidgets import QApplication
+        from estructo_ui.tema.qt import aplicar_tema
+        aplicar_tema(QApplication.instance(), tamanho_texto=nome)
+        self.ribbon._ajustar_altura()
+        self.atualizar_dicas_ribbon()
+        self.statusBar().showMessage(f"Tamanho do texto: {nome}", 3000)
 
     def arranjo_modelador(self) -> str:
         from estructo.vistas import ARRANJO_PADRAO, ARRANJOS_MODELADOR
@@ -3901,6 +3912,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.atualizar_dicas_ribbon()
             antes = self.preferencias
             self.preferencias = janela.preferencias()
+            if self.preferencias.tamanho_texto != antes.tamanho_texto:
+                self.aplicar_tamanho_texto(self.preferencias.tamanho_texto)
             self.ribbon.definir_ocultar_em_construcao(self.preferencias.ocultar_em_construcao)
             self.caminho_detalhes_tipicos()
             self.vista_principal.definir_fundo_escuro(self.preferencias.vista_escura)

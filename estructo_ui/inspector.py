@@ -139,7 +139,6 @@ class Inspector(QWidget):
         self.simbolo = QLabel()
         self.titulo = QLabel("Nada selecionado")
         self.titulo.setObjectName("rotuloSelecao")
-        self.titulo.setStyleSheet("font-size:11pt; font-weight:600;")
         cabecalho.addWidget(self.simbolo)
         cabecalho.addWidget(self.titulo, 1)
         coluna.addLayout(cabecalho)

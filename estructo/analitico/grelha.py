@@ -42,7 +42,7 @@ from estructo.geometria import secoes as sec
 from estructo.geometria import solidos
 from estructo.geometria.solidos import contorno_do_pilar
 from estructo.modelo import pavimento_tipo as pt
-from estructo.modelo.elementos import secao_em, secoes_ao_longo, trechos_do_pilar
+from estructo.modelo.elementos import APOIOS_PILAR, secao_em, secoes_ao_longo, trechos_do_pilar
 
 # S.2b2b-4: viga a menos de ~0,006° de X ou Y (|cos·sen| ≤ 1e-4; arredondamento do desenho, como no LDF do Mod-Padrão,
 # que o TQS grava a 0° ou 90°) usa a fórmula do G7; acima disso fica sem fórmula (D-183)
@@ -346,13 +346,17 @@ class _Gerador:
     def ler_pilares(self) -> None:
         nascem_aqui: set[str] = set()
         self._ler_pilares(nascem_aqui)
-        # T.1b (D-793, hipótese): o pilar que nasce na planta sobre outro que chega a ela (seções sobrepostas; TQS
+        # T.1b (D-793, hipótese): o pilar que nasce na planta em «Pilar, …» sobre outro que chega a ela (TQS
         # importado: P204 sobre o P4 no Guilherme-Anna) é a continuação dele: a planta apoia só no de baixo; com os
         # dois, o nó do de cima ficava sem barra (K3-NO-SOLTO)
         chegam = [(p, poli) for p, poli, _c in self.pilares if p.id not in nascem_aqui]
         for item in [x for x in self.pilares if x[0].id in nascem_aqui]:
             pilar, poli, _c = item
-            baixo = next((p for p, pb in chegam if pg.se_sobrepoem(poli, pb)), None)
+            if pilar.nasce_em != APOIOS_PILAR[3]:
+                continue                     # vinculado no solo: apoio próprio, mesmo junto de outro pilar
+            # sobreposto de fato (o centroide de um dentro do outro), não só encostado (pilares justapostos)
+            baixo = next((p for p, pb in chegam if pg.ponto_no_poligono(pg.centroide(poli), pb) == pg.DENTRO
+                          or pg.ponto_no_poligono(pg.centroide(pb), poli) == pg.DENTRO), None)
             if baixo is not None:
                 self.pilares.remove(item)
                 self.aviso("K3-SOBRE-PILAR", f"{pilar.nome}: nasce sobre o {baixo.nome}; a planta apoia só no "

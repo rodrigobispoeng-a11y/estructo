@@ -10,7 +10,9 @@
 - `analitico/grelha.py`: nervurada unidirecional pela malha da treliçada (D-792) e pilar que nasce sobre pilar apoiado
   só no de baixo (D-793, aviso K3-SOBRE-PILAR).
 - `modelo/enchimentos.py`: vazio contínuo (sem área) não é peça nos ENC-02/03.
-- Resultado: as cinco grelhas montam sem erro; avisos de enchimento só ENC-04 (peças de 6,5 cm cortadas pelo TQS).
-- Testes: `test_grelha_nervurada_unidirecional.py` (4), `test_grelha_pilar_sobre_pilar.py` (2), um em
+- Resultado (verificação manual no edifício real, fora do repositório): as cinco grelhas montam sem erro; avisos de enchimento só ENC-04 (peças de 6,5 cm cortadas pelo TQS).
+- Testes: `test_grelha_nervurada_unidirecional.py` (4), `test_grelha_pilar_sobre_pilar.py` (4), um em
   `test_avisos_enchimentos.py`, um em `test_tqs_edificio_pasta.py`; grelha, TQS, LDF e enchimentos passaram.
+- Revisão (1ª rodada, reprovada): o pilar só encostado e o vinculado no solo também perdiam o apoio. Corrigido
+  (centroide dentro do outro, só «Pilar, …»), com dois testes.
 - Pendências: T.1b2 (molas sem fórmula); D-521 × D-792 para a nervurada unidirecional sem treliça.

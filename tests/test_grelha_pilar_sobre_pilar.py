@@ -5,8 +5,8 @@ o de cima é a continuação dele, com aviso. Oráculo: contagem de apoios e dia
 
 Caso: Fundação (0), Térreo (3) e Cobertura (6); P1 a P4 de 20 × 20 nos cantos de 3,0 × 2,4, da fundação à cobertura;
 V1 de (0; 0) a (3; 0) no Térreo. PA (20 × 20) em (1,50; 0) da fundação ao Térreo; PB (20 × 20) em (1,55; 0,05), do
-Térreo à cobertura, nascendo em «Pilar, sapata, …» (as seções se sobrepõem). No Térreo: apoios dos pilares P1–P4 e PA
-(5), nenhum do PB.
+Térreo à cobertura, nascendo em «Pilar, sapata, …» (as seções se sobrepõem: o centro de um dentro do outro). No
+Térreo, a V1 apoia em P1, P2 e PA (P3 e P4 ficam sem viga nem laje nesta planta), nenhum apoio do PB.
 """
 from estructo.modelo import Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
@@ -49,3 +49,19 @@ def test_sem_sobreposicao_continua_apoio():
     s = _gerar(proj, ed, ter)
     assert "K3-SOBRE-PILAR" not in {d.codigo for d in s.diagnosticos}
     assert "PB" in _apoiados(s, ed)
+
+
+def test_so_encostado_continua_apoio():
+    """PB em (1,70; 0): as seções só se tocam na face x = 1,60 (pilares justapostos): apoio próprio."""
+    proj, ed, ter, _pb = _caso(onde=(1.70, 0.0))
+    s = _gerar(proj, ed, ter)
+    assert "K3-SOBRE-PILAR" not in {d.codigo for d in s.diagnosticos}
+    assert "PB" in _apoiados(s, ed)
+
+
+def test_vinculado_no_solo_continua_apoio():
+    """Só o «Pilar, sapata, …» é continuação; vinculado no solo sobreposto fica com o apoio dele."""
+    proj, ed, ter, pb = _caso()
+    pb.nasce_em = el.APOIOS_PILAR[0]
+    s = _gerar(proj, ed, ter)
+    assert "K3-SOBRE-PILAR" not in {d.codigo for d in s.diagnosticos}

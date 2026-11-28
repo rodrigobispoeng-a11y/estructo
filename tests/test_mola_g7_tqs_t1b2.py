@@ -1,0 +1,82 @@
+"""T.1b2 (D-794): molas G7 como o TQS V22 as lista no GREFOR.LST (Leqv, Lapo, Capo, KRX, KRY por apoio) de um edifício
+real (Guilherme-Anna, números na pasta privada; 31 de 45 apoios do térreo já batiam a 2 %). Os outros 14 seguem três
+regras, todas conferidas apoio a apoio com a listagem:
+1. viga inclinada em pilar retangular: Capo e Lapo são as cordas do pilar pelo centroide, na direção da viga e na
+   perpendicular, também quando a reta sai por lados vizinhos (P13 19 × 30, viga a 33,44°: Capo 0,228 = 0,19/cos φ,
+   Lapo 0,345 = 0,19/sen φ, KRX 1159,6 e KRY 278,67 tf·m pelas fórmulas da D-183 com essas cordas);
+2. pilar circular: o retângulo Capo × Lapo, Capo a corda ao longo do eixo da viga (fora do centro quando o eixo passa
+   afastado: P6 Ø 40, Capo 0,386 e 0,332), Lapo o diâmetro; torção 4·E·Capo·Lapo³/12·Σ/REDMOL (não a inércia do
+   círculo);
+3. Σ(1/Lᵢ) pelos pés-direitos das plantas (o GREFOR.LST lista «pé direito do piso inferior/superior»), não pelo
+   comprimento do lance: o pilar com a altura da fundação (HFUN) mais longo embaixo tem a mesma mola.
+Contas à mão (C30 granito, Ecs da NBR 6118:2023 8.2.8, LEPMOL 1, REDMOL 4, bw 0,20, pé-direito 3,00 m).
+"""
+import math
+
+import pytest
+
+from estructo.modelo import elementos as el
+from test_grelha_pavimento import _caso, _gerar
+from test_mola_g7_s2b2b4 import ECS, _molas, _vinculo
+
+
+def _sem_laje(vigas=()):
+    proj, ed, cob, _laje = _caso(plastifica=False, vigas=vigas)
+    cob.lajes.clear()
+    return proj, ed, cob
+
+
+def test_viga_inclinada_saindo_pelo_lado_vizinho():
+    """P1 20 (X) × 40 (Y), VD a φ = atan(2,5/4) ≈ 32,0°: d_t = mín(0,20/cos φ; 0,40/sen φ) = 0,20/cos φ;
+    d_n = mín(0,40/cos φ; 0,20/sen φ) = 0,20/sen φ (a corda sai pelo lado vizinho, como o P13 do GREFOR)."""
+    proj, ed, cob = _sem_laje()
+    cob.vigas.append(el.Viga("VD", b=0.20, h=0.50, pontos=[(0.0, 0.0), (4.0, 2.5)]))
+    for lc in ed.pilares[0].lances:
+        lc.b, lc.h = 0.20, 0.40
+    s = _gerar(proj, ed, cob)
+    assert not any(d.codigo == "K3-G7-INCLINADA" for d in s.diagnosticos)
+    (v,) = [v for v in s.vinculos if v.origem[0].elemento_id == ed.pilares[0].id]
+    k = _molas(s, v)
+    phi = math.atan2(2.5, 4.0)
+    c, s_ = math.cos(phi), math.sin(phi)
+    d_t, d_n = 0.20 / c, 0.20 / s_
+    assert d_t < 0.40 / s_ and d_n < 0.40 / c                      # as menores cordas, conferidas
+    k_t = 4 * ECS * (d_t * d_n ** 3 / 12) / 3.0 / 4
+    k_n = 4 * ECS * (1.0 * 0.20) * d_t ** 3 / 12 / 3.0 / 4             # Leqv = mín(1,0·0,20; d_n) = 0,20
+    assert k[("RX", "RX")] == pytest.approx(k_t * c * c + k_n * s_ * s_, rel=1e-9)
+    assert k[("RY", "RY")] == pytest.approx(k_t * s_ * s_ + k_n * c * c, rel=1e-9)
+    assert k[("RX", "RY")] == pytest.approx((k_t - k_n) * c * s_, rel=1e-9)
+    assert k[("UZ", "UZ")] == pytest.approx(ECS * 0.20 * 0.40 / 3.0, rel=1e-9)
+
+
+def test_pilar_circular_corda_pelo_eixo_da_viga():
+    """P1 circular Ø 0,40 em (0; 0); V1 em X com o eixo em y = 0,05: d_t = 2·√(0,20² − 0,05²) = 0,387298;
+    d_n = 0,40. Torção 4·E·(d_t·d_n³/12)/3/4; flexão 4·E·0,20·d_t³/12/3/4."""
+    proj, ed, cob = _sem_laje()
+    p1 = ed.pilares[0]
+    p1.forma = "Circular"
+    for lc in p1.lances:
+        lc.b = lc.h = 0.40
+    cob.vigas.append(el.Viga("V1", b=0.20, h=0.50, pontos=[(-0.5, 0.05), (4.0, 0.05)]))
+    s = _gerar(proj, ed, cob)
+    assert not any(d.codigo.startswith("K3-G7") for d in s.diagnosticos if d.elemento_id == p1.id)
+    k = _molas(s, _vinculo(s, 0.0, 0.05, True))
+    d_t, d_n = 2 * math.sqrt(0.20 ** 2 - 0.05 ** 2), 0.40
+    assert d_t == pytest.approx(0.387298, abs=1e-6)
+    assert k[("RX", "RX")] == pytest.approx(4 * ECS * (d_t * d_n ** 3 / 12) / 3.0 / 4, rel=1e-9)
+    assert k[("RY", "RY")] == pytest.approx(4 * ECS * 0.20 * d_t ** 3 / 12 / 3.0 / 4, rel=1e-9)
+    assert k[("UZ", "UZ")] == pytest.approx(ECS * math.pi * 0.20 ** 2 / 3.0, rel=1e-2)    # área do polígono
+
+
+def test_sigma_pelo_pe_direito_com_a_hfun():
+    """P1 20 × 40 com a altura da fundação de 0,40 m: o lance de baixo tem 3,40 m, a planta 3,00 m; a mola usa 3,00
+    (no GREFOR.LST os pilares em sapata com HFUN têm a mola dos demais)."""
+    proj, ed, cob, _laje = _caso(plastifica=False)
+    p1 = ed.pilares[0]
+    p1.altura_fundacao = 0.40
+    for lc in p1.lances:
+        lc.b, lc.h = 0.20, 0.40
+    s = _gerar(proj, ed, cob)
+    k1 = _molas(s, _vinculo(s, 0.0, 0.0, True))
+    assert k1[("RX", "RX")] == pytest.approx(4 * ECS * (0.20 * 0.40 ** 3 / 12) / 3.0 / 4, rel=1e-9)
+    assert k1[("RY", "RY")] == pytest.approx(4 * ECS * (1.0 * 0.20) * 0.20 ** 3 / 12 / 3.0 / 4, rel=1e-9)

@@ -1972,8 +1972,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     - [x] T.1b1 (28/11/2026) Guilherme-Anna: as cinco grelhas montam. Lajes `TRELICADA` do TQS entram como treliçadas
       com os blocos (D-792; vigotas conferidas com a TREFER.LST), nervurada unidirecional na grelha, vazio contínuo
       sem travar a Central, pilar que nasce sobre pilar (D-793)
-    - [ ] T.1b2 Molas de apoio sem fórmula no Guilherme-Anna (G7 de viga inclinada, pilar vinculado no solo em planta
-      elevada, flexibilização P1): o solver ainda bloqueia
+    - [x] T.1b2 (28/11/2026) Molas G7 como o GREFOR.LST do TQS (D-794, decisão do Rodrigo): viga inclinada pelas
+      cordas, pilar circular como corda × diâmetro, Σ pelos pés-direitos; 129 de 138 apoios do Guilherme-Anna a 2 %
+    - [ ] T.1b3 O que ainda segura o Guilherme-Anna: G7 do pilar vinculado no solo em planta elevada (sem lance abaixo),
+      flexibilização P1 no pórtico, mecanismo nas grelhas do térreo e do ático
   - [x] T.1c (24/11/2026) Blocos de fundação do TQS (`FUNDACAO` do LDF) viram `BlocoEstacas`: contorno, altura, DFS,
     estacas do catálogo com o número, o diâmetro e o espaçamento do TQS (D-527). Os 12 blocos do Mod-Padrão entram
   - [x] T.1d (28/11/2026) Sapatas do TQS (`FUNDACAO` do LDF com o 1º número 0) viram `Sapata`: base, altura, h0,

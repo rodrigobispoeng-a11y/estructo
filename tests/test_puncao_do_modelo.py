@@ -305,3 +305,47 @@ def test_editor_de_lajes_abre_a_puncao_pelo_pilar(qtbot):
     j.ferramenta_puncao()
     assert j._clique_faixa((0.0, 0.0), False)                # P1 de canto também abre
     assert j._dialogo_puncao.puncao.nome == "P1"
+
+
+# --- pilar em L (D29 do CalcPunc) --------------------------------------------------------------------------------------
+@pytest.mark.parametrize("orient,local", [
+    # reentrância a nordeste: abas à esquerda (tx em x) e embaixo (ty em y)
+    ("NE", [(0, 0), (60, 0), (60, 20), (20, 20), (20, 60), (0, 60)]),
+    # reentrância a sudeste: aba vertical à esquerda, aba horizontal em cima
+    ("SE", [(0, 0), (20, 0), (20, 40), (60, 40), (60, 60), (0, 60)]),
+    # reentrância a noroeste: aba vertical à direita, horizontal embaixo
+    ("NO", [(0, 0), (60, 0), (60, 60), (40, 60), (40, 20), (0, 20)]),
+])
+def test_secao_em_l_pelo_poligono(orient, local):
+    """Oráculo à mão: L 60 × 60 com abas de 20 cm; CG pela soma das áreas (1200 cm² da aba de 60 × 20 e 800 cm² do
+    resto da outra aba de 20 × 40): a 22 cm da quina externa nas duas direções (CalcPunc SecaoL.cg_local)."""
+    poli = [(6.0 + x / 100.0, 6.0 + y / 100.0) for x, y in local]
+    sec = dm.secao_em_l(poli)
+    assert sec == (60.0, 60.0, 20.0, 20.0, orient)
+    cp = dm.calc.Pilar("P", sec[0], sec[1], None, "interno", sec[2], sec[3], sec[4])
+    xg, yg = cp.secao_l.cg_local
+    assert (xg, yg) == pytest.approx((22.0, 22.0))
+
+
+def test_retangulo_nao_e_l():
+    assert dm.secao_em_l([(0, 0), (0.4, 0), (0.4, 0.3), (0, 0.3)]) is None
+
+
+def test_pilar_em_l_do_modelo_entra_pelo_cg():
+    """P5 «Em L» 60 × 60 com abas de 20 cm: a punção entra com a seção em L do CalcPunc e a origem no CG da seção
+    (calculado à parte por `poligonos.centroide`, não pela caixa)."""
+    from estructo.geometria import poligonos as pg
+    proj, ed, tipo = caso(carga=8.0)
+    p5 = next(p for p in ed.pilares if p.nome == "P5")
+    el.definir_forma(p5, "Em L")
+    for lc in p5.lances:
+        el.definir_abas(p5, lc, [(0.60, 0.20), (0.60, 0.20)])
+    res, avisos = dm.processar_pavimento(proj, ed, tipo.id)
+    r = next(x for x in res if x.nome == "P5")
+    assert r.entrada.pilar.em_l and (r.entrada.pilar.b, r.entrada.pilar.h) == (60.0, 60.0)
+    assert (r.entrada.pilar.tx, r.entrada.pilar.ty) == (20.0, 20.0)
+    assert r.centro == pytest.approx(pg.centroide(dm.secao_do_pilar(ed, tipo, p5)[0]))
+    assert r.resultado is not None and r.posicao == "interno"
+    # regra do Eng. Rodrigo (22/11): nenhum texto, linha de chamada ou cota sobre armadura no detalhe, também no L
+    from estructo.aplicacoes import puncao_desenho as pd
+    assert pd.colisoes(r) == []

@@ -117,6 +117,38 @@ def _caixa(poli):
     return min(xs), max(xs), min(ys), max(ys)
 
 
+def secao_em_l(poli) -> tuple[float, float, float, float, str] | None:
+    """(bx, hy, tx, ty, orientação) em cm do L do CalcPunc (D29) para o polígono em planta alinhado a x e y com seis
+    vértices e uma quina reentrante; None se não é esse L. A orientação é o canto da caixa vazio (a reentrância); tx é
+    a espessura da aba vertical, medida em x a partir do lado da caixa oposto à reentrância; ty, idem em y."""
+    pts = list(poli)
+    if len(pts) > 1 and math.dist(pts[0], pts[-1]) < 1e-9:
+        pts = pts[:-1]
+    if len(pts) != 6:
+        return None
+    for i in range(6):
+        a, b = pts[i], pts[(i + 1) % 6]
+        if abs(a[0] - b[0]) > 1e-6 and abs(a[1] - b[1]) > 1e-6:
+            return None                                  # aresta inclinada: girado ou não é L
+    x0, x1, y0, y1 = _caixa(pts)
+    internos = [p for p in pts if min(abs(p[0] - x0), abs(p[0] - x1)) > 1e-6
+                and min(abs(p[1] - y0), abs(p[1] - y1)) > 1e-6]
+    if len(internos) != 1:
+        return None
+    cx, cy = internos[0]
+    canto_vazio = [(x, y) for x in (x0, x1) for y in (y0, y1)
+                   if not any(math.dist((x, y), p) < 1e-6 for p in pts)]
+    if len(canto_vazio) != 1:
+        return None
+    vx, vy = canto_vazio[0]
+    leste, norte = vx == x1, vy == y1
+    orient = ("N" if norte else "S") + ("E" if leste else "O")
+    tx = (cx - x0) if leste else (x1 - cx)
+    ty = (cy - y0) if norte else (y1 - cy)
+    cm = lambda v: round(v * 100.0, 6)
+    return cm(x1 - x0), cm(y1 - y0), cm(tx), cm(ty), orient
+
+
 def pilar_calcpunc(pilar, poli, lance) -> tuple[calc.Pilar, tuple[float, float]]:
     """(pilar do CalcPunc sem a posição, centroide em m). ErroPuncao fora do escopo da fatia."""
     if pilar.forma == "Circular":
@@ -124,7 +156,12 @@ def pilar_calcpunc(pilar, poli, lance) -> tuple[calc.Pilar, tuple[float, float]]
         c = ((x0 + x1) / 2.0, (y0 + y1) / 2.0)
         d = round(lance.b * 100.0, 6)
         return calc.Pilar(pilar.nome, d, d, d, "interno"), c
-    if pilar.forma != "Retangular" or lance.poligono:
+    l = secao_em_l(poli)
+    if l is not None:
+        c = pg.centroide(poli)                           # o sistema do CalcPunc tem origem no CG da seção (D29)
+        bx, hy, tx, ty, orient = l
+        return calc.Pilar(pilar.nome, bx, hy, None, "interno", tx, ty, orient), c
+    if pilar.forma not in ("Retangular", "Poligonal") or (lance.poligono and len(lance.poligono) != 4):
         raise ErroPuncao(f"{pilar.nome}: seção {pilar.forma.lower()} fica para a fatia seguinte da punção")
     x0, x1, y0, y1 = _caixa(poli)
     alinhado = len(poli) == 4 and all(min(abs(x - x0), abs(x - x1)) < 1e-6 and min(abs(y - y0), abs(y - y1)) < 1e-6

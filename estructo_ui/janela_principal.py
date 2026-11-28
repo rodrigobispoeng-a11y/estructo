@@ -1316,7 +1316,14 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         caminho, _f = QFileDialog.getSaveFileName(self, "Exportar IFC", sugestao, "Modelo IFC4 (*.ifc)")
         return caminho
 
-    def exportar_ifc(self, edificio=None, caminho: str | None = None):
+    def perguntar_armaduras_ifc(self) -> bool:
+        """BIM.2b: «com armaduras» (as barras dos detalhamentos gerados); os testes trocam por uma função."""
+        from PySide6.QtWidgets import QMessageBox
+        r = QMessageBox.question(self, "Exportar IFC", "Exportar também as armaduras detalhadas (barras como "
+                                 "IfcReinforcingBar)?", QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        return r == QMessageBox.Yes
+
+    def exportar_ifc(self, edificio=None, caminho: str | None = None, armaduras: bool | None = None):
         """BIM › Exportar IFC (28/11/2026, PLANEJAMENTO 15): IFC4 da estrutura com sólidos extrudados recortados na
         face, um andar por pavimento e a origem compartilhada do projeto (J.19c). Devolve o caminho, ou None."""
         from pathlib import Path
@@ -1331,11 +1338,15 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             caminho = self.pedir_arquivo_ifc(str(base / f"{edificio.nome}-estrutura.ifc"))
             if not caminho:
                 return None
-        n = exportar_edificio(edificio, caminho, self.projeto)
+        if armaduras is None:
+            armaduras = self.perguntar_armaduras_ifc()
+        avisos: list = []
+        n = exportar_edificio(edificio, caminho, self.projeto, armaduras=armaduras, avisos=avisos)
         if not n:
             self.statusBar().showMessage("O edifício não tem elementos no 3D", 5000)
             return None
-        self.statusBar().showMessage(f"IFC4 da estrutura com {n} elementos: {caminho}", 6000)
+        falta = f" ({len(avisos)} peças sem barras posicionadas)" if avisos else ""
+        self.statusBar().showMessage(f"IFC4 da estrutura com {n} elementos{falta}: {caminho}", 8000)
         return caminho
 
     def menu_bcf(self) -> QMenu:

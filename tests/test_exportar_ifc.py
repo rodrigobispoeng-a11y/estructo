@@ -88,6 +88,7 @@ def test_botao_exportar_ifc_grava_o_edificio_exemplo(qtbot, tmp_path):
     assert jp.registro.implementado("bim.exportar_ifc") and DICAS_BOTOES["bim.exportar_ifc"]
     caminho = str(tmp_path / "estrutura.ifc")
     jp.pedir_arquivo_ifc = lambda _s: caminho
+    jp.perguntar_armaduras_ifc = lambda: False
     assert jp.exportar_ifc(jp.projeto.edificios[0]) == caminho
     f = ifcopenshell.open(caminho)
     assert f.by_type("IfcColumn") and f.by_type("IfcBeam") and f.by_type("IfcSlab")
@@ -149,3 +150,38 @@ def test_material_do_aco(tmp_path):
         BarraIFC("P1", "t", "N1", 5.0, ((0, 0, 0), (1, 0, 0)), "a", "60A"),
         BarraIFC("P1", "t", "N2", 10.0, ((0, 0, 0), (1, 0, 0)), "b")])
     assert sorted(m.Name for m in ifcopenshell.open(str(caminho)).by_type("IfcMaterial")) == ["Aço CA-50", "Aço CA-60"]
+
+
+def test_transformacao_por_caixas():
+    """Oráculo à mão: detalhe do pilar 0,20 × 0,50 × 3,0 m com o canto na origem local; no 3D o pilar está girado
+    (0,50 × 0,20) de (10; 20; 3) a (10,5; 20,2; 6). Giro de 90°: o canto local (0,2; 0) vai a (0; 0,2), mínimos em
+    x = −0,5 e y = 0 → translação (10,5; 20; 3)."""
+    from estructo.bim.exportar_ifc import transformacao_por_caixas
+    ang, origem = transformacao_por_caixas(((0, 0, 0), (0.2, 0.5, 3.0)), ((10, 20, 3), (10.5, 20.2, 6.0)))
+    assert ang == pytest.approx(math.pi / 2) and origem == pytest.approx((10.5, 20.0, 3.0))
+    assert transformacao_por_caixas(((0, 0, 0), (0.2, 0.5, 3.0)), ((0, 0, 0), (0.3, 0.3, 3.0))) is None
+
+
+def test_edificio_com_armaduras_dos_documentos(tmp_path):
+    """BIM.2b no edifício-exemplo completo: as barras dos documentos de muro e sapata saem no IFC, cada uma dentro da
+    caixa do seu elemento (folga de 1 cm); as peças que não se posicionam ficam nos avisos."""
+    from estructo.bim.exportar_ifc import exportar_edificio
+    from estructo.modelo import arquivo
+    p = arquivo.abrir("exemplos/Edificio-exemplo-completo" + arquivo.EXTENSAO)
+    avisos: list = []
+    caminho = tmp_path / "ar.ifc"
+    exportar_edificio(p.edificios[0], caminho, p, armaduras=True, avisos=avisos)
+    f = ifcopenshell.open(str(caminho))
+    barras = f.by_type("IfcReinforcingBar")
+    assert barras
+    malhas = ler_ifc(str(caminho))
+    caixas = {}
+    for m in malhas:
+        if m.classe != "IfcReinforcingBar":
+            caixas.setdefault(m.nome, []).append((m.vertices.min(axis=0), m.vertices.max(axis=0)))
+    for m in malhas:
+        if m.classe == "IfcReinforcingBar":
+            dono = m.nome.split()[0]
+            lo = np.min([c[0] for c in caixas[dono]], axis=0)
+            hi = np.max([c[1] for c in caixas[dono]], axis=0)
+            assert (m.vertices.min(axis=0) >= lo - 0.01).all() and (m.vertices.max(axis=0) <= hi + 0.01).all(), m.nome

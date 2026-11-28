@@ -1299,8 +1299,10 @@ class TelaInicialMixin:
         return self.detalhar_elementos((tipo,))
 
     def _processamentos_do_memorial(self, e) -> dict:
-        """M.1: os resultados do último processamento do edifício que o memorial usa (os pilares, por enquanto)."""
-        return {"pilares": getattr(self, "processamentos_pilares", {}).get(e.id)}
+        """M.1: os resultados do último processamento do edifício que o memorial usa: os pilares e (M.2b) o relatório
+        de estabilidade global calculado nesta sessão."""
+        return {"pilares": getattr(self, "processamentos_pilares", {}).get(e.id),
+                "estabilidade": getattr(self, "relatorios_estabilidade", {}).get(e.id)}
 
     def memorial_detalhado(self, documento_ids, caminho: str | None = None) -> list | None:
         """P.9d: o memorial detalhado dos detalhes escolhidos, em PDF (sem `caminho`, pergunta onde gravar). Não entra

@@ -70,7 +70,7 @@ def test_ordem_da_referencia(secoes):
     assert [s.titulo for s in secoes] == [
         "Descrição do edifício", "Normas", "Programa utilizado", "Materiais",
         "Estrutura de concreto e processo executivo", "Durabilidade e cobrimentos", "Ações",
-        "Coeficientes e combinações", "Modelo estrutural e análise", "Critérios de projeto"]
+        "Coeficientes e combinações", "Modelo estrutural e análise", "Estabilidade global", "Critérios de projeto"]
     texto = [b.texto for b in _sec(secoes, "Estrutura de concreto e processo executivo").blocos]
     assert texto == ["Concreto usinado.", "Cura úmida por 7 dias."]
 
@@ -140,5 +140,34 @@ def test_pdf_traz_a_parte_descritiva(tmp_path):
     conteudo = re.sub(rb"\\([0-7]{3})", lambda x: bytes([int(x.group(1), 8)]), _conteudo_pdf(caminho))
     texto = conteudo.decode("cp1252", errors="replace")
     for trecho in ("3.1 Descrição do edifício", "3.4 Materiais", "3.5 Estrutura de concreto e processo executivo",
-                   "3.7 Ações", "3.10 Critérios de projeto", "Cura úmida por 7 dias.", "0,10 tf/m"):
+                   "3.7 Ações", "3.10 Estabilidade global", "3.11 Critérios de projeto", "Cura úmida por 7 dias.", "0,10 tf/m"):
         assert trecho in texto, trecho
+
+
+def _relatorio():
+    """Relatório de estabilidade montado à mão (os números são dados, não cálculo): dois casos de vento e duas
+    combinações de ELU."""
+    from estructo.analitico import estabilidade as es
+    alfa = es.Alfa("V1", 18.0, 1000.0, 0.01, 1.0, 1.0e6, 0.512, 0.6, 7)
+    casos = (es.LinhaEstabilidade("V1", 90.0, 1000.0, 10.0, 100.0, 8.0, 1.087, alfa, ()),
+             es.LinhaEstabilidade("V2", 270.0, 1000.0, 10.0, 100.0, 8.0, None, None, ()))
+
+    def comb(nome, favt):
+        return es.LinhaCombinacao(nome, "", "V1", 90.0, 0.6, 0.84, 1.4, 1000.0, 10.0, 100.0, 8.0, (), 1.087, favt,
+                                  1.12, 140.0, 12.0, None, 1.1, alfa, ())
+    return es.RelatorioEstabilidade(casos, (comb("ELU3", 1.061), comb("ELU5", 1.074)), True, 1.1, ("ELU5", 1.12), ())
+
+
+def test_estabilidade_global_15_5():
+    proj, ed = _caso()
+    sec = md.estabilidade_global(_relatorio())
+    p = _pares(sec)
+    assert p["Limite de nós fixos (critério)"] == "γz ≤ 1,10"
+    assert p["Maior γz das combinações de ELU"] == "1,120 (ELU5)"
+    assert p["Classificação"].startswith("estrutura de nós móveis")          # 1,120 > 1,10
+    assert p["Maior FAVt"] == "1,074 (ELU5, V1)"
+    assert _tab(sec).linhas == [["V1", "90", "1,087", "0,512", "0,60"], ["V2", "270", "—", "—", "—"]]
+    sem = md.estabilidade_global(None)
+    assert isinstance(sem.blocos[0], me.Aviso) and "não calculada" in sem.blocos[0].texto
+    secoes = md.secoes_descritivas(proj, ed, _relatorio())
+    assert _sec(secoes, "Estabilidade global").blocos[0].pares == sec.blocos[0].pares

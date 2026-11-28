@@ -4540,6 +4540,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage(f"Estabilidade global: {str(erro)[:140]}", 8000)
             return None
         self.janela_estabilidade = janela
+        # M.2b: o memorial de cálculo usa o último relatório de cada edifício calculado nesta sessão
+        self.relatorios_estabilidade = {**getattr(self, "relatorios_estabilidade", {}), e.id: janela.relatorio}
         return janela
 
     def abrir_visualizador_grelha(self, resultado: str = "M"):

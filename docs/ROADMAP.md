@@ -1811,7 +1811,9 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     emissão (introdução, processo executivo, controle de qualidade), durabilidade, ações (cargas em tf, vento, empuxo),
     combinações, modelo e análise (15.7.3, γz limite, flecha limite) e os critérios alterados
     (`aplicacoes/memorial_descritivo.py`, 7 testes)
-  - [ ] U.15d (M.2b) Corte esquemático no memorial e resultados de estabilidade (γz, FAVt, α) do processamento global
+  - [x] U.15d (M.2b, 28/11/2026) Estabilidade global no memorial: γz e α por caso de vento, maior γz de ELU com a
+    classificação pelo limite de nós fixos, maior FAVt, pelo relatório da S.11 calculado na sessão (sem ele, aviso)
+  - [ ] U.15e Corte esquemático do edifício como figura no memorial (junto com as figuras da M.8)
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes
 
 ## Fase V — Vigas de concreto armado (gate G10V, D-280 a D-284, pedido de 13/11/2026)

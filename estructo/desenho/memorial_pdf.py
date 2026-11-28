@@ -233,7 +233,7 @@ def _numeradas(nivel: str) -> list[str]:
 
 
 def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO, agrupamento: str = POR_TIPO,
-              secoes=None, avisos=()) -> None:
+              secoes=None, avisos=(), estabilidade=None) -> None:
     """Grava o memorial em `caminho`. `folha`: o item «Memorial de cálculo» da lista de emissão (título, código e
     revisões, já com a revisão desta emissão); `secoes`: as seções do detalhado (None = todas).
 
@@ -311,7 +311,7 @@ def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO
     corpo.append(Paragraph(f"<b>{rotulo}</b> {_e(texto_conclusao)}", est["corpo"]))
     corpo.append(h1("Dados de entrada e premissas"))
     k = titulos.index("Dados de entrada e premissas") + 1
-    for j, sec in enumerate(md.secoes_descritivas(projeto, edificio), 1):
+    for j, sec in enumerate(md.secoes_descritivas(projeto, edificio, estabilidade), 1):
         corpo.append(Paragraph(f"{k}.{j} {_e(sec.titulo)}", est["h2"]))
         for b in sec.blocos:
             corpo += _bloco(b, est, largura)

@@ -186,6 +186,44 @@ def modelo_estrutural(projeto, edificio) -> me.Secao:
             ("Fundações", edificio.fundacao)])])
 
 
+def _gz(v) -> str:
+    return "—" if v is None else _br(v, 3)
+
+
+def estabilidade_global(relatorio) -> me.Secao:
+    """M.2b: estabilidade global pelo relatório da frente S.11 (`analitico.estabilidade.do_edificio`): γz e α de cada
+    caso de vento (NBR 6118 15.5.2 e 15.5.3), o maior γz e o maior FAVt das combinações de ELU, e a classificação
+    da estrutura pelo limite de nós fixos dos critérios. Sem o relatório (não calculado nesta sessão), a seção diz
+    isso e manda calcular: o memorial não inventa o valor."""
+    if relatorio is None:
+        return me.Secao("Estabilidade global", [me.Aviso(
+            "Estabilidade global não calculada nesta sessão: abra «Estabilidade global» (γz, FAVt e α) e emita o "
+            "memorial de novo para os valores entrarem aqui.")])
+    r = relatorio
+    linhas = [[ln.caso, _br(ln.angulo, 0), _gz(ln.gama_z),
+               "—" if ln.alfa is None else _br(ln.alfa.valor, 3), "—" if ln.alfa is None else _br(ln.alfa.alfa1, 2)]
+              for ln in r.casos]
+    favt = [c for c in r.combinacoes if c.favt is not None]
+    pior_favt = max(favt, key=lambda c: c.favt, default=None)
+    pares = [("Limite de nós fixos (critério)", f"γz ≤ {_br(r.limite_nos_fixos)}")]
+    if r.maior_gama_z is not None and r.maior_gama_z[1] is not None:
+        comb, gz = r.maior_gama_z
+        fixos = gz <= r.limite_nos_fixos
+        pares += [("Maior γz das combinações de ELU", f"{_gz(gz)} ({comb})"),
+                  ("Classificação", "estrutura de nós fixos: efeitos globais de 2ª ordem desprezados (15.4.2)"
+                   if fixos else "estrutura de nós móveis: efeitos globais de 2ª ordem considerados (15.7.2)")]
+    if pior_favt is not None:
+        pares.append(("Maior FAVt", f"{_gz(pior_favt.favt)} ({pior_favt.combinacao}, {pior_favt.caso_vento})"))
+    pares.append(("Ações horizontais no dimensionamento", "sim" if r.no_dimensionamento else
+                  "não (critério desligado; o relatório é indicador)"))
+    blocos: list = [me.ChaveValor(pares)]
+    if linhas:
+        blocos.append(me.Tabela(["Caso de vento", "Ângulo (°)", "γz", "α", "α1"], linhas))
+    blocos.append(me.Formulas([("γz = 1 / (1 − ΔMtot,d / M1,tot,d)", "NBR 6118 15.5.3"),
+                               ("α = Htot · √(Nk / (Ecs·Ic)) ≤ α1", "NBR 6118 15.5.2")]))
+    return me.Secao("Estabilidade global", blocos)
+
+
 def criterios_de_projeto(projeto, edificio) -> me.Secao:
     """Os critérios que o projeto mudou em relação ao padrão do programa (escritório e este edifício), com a origem.
     Os demais seguem o padrão do programa, que cita o item da norma em cada um."""
@@ -229,10 +267,11 @@ def introducao(projeto, edificio) -> str:
             f"armado de {edificio.nome}{da_obra}. O cálculo segue a {edificio.norma} e as normas listadas adiante.")
 
 
-def secoes_descritivas(projeto, edificio) -> list[me.Secao]:
+def secoes_descritivas(projeto, edificio, estabilidade=None) -> list[me.Secao]:
     """Dados de entrada e premissas do memorial, na ordem da referência (adaptada para concreto armado): descrição
     do edifício, normas, programa, materiais, processo executivo e controle de qualidade (texto do escritório),
-    durabilidade, ações, combinações, modelo estrutural e critérios."""
+    durabilidade, ações, combinações, modelo estrutural, estabilidade global (`estabilidade`: o relatório da S.11,
+    ou None) e critérios."""
     from estructo.aplicacoes.memorias import secoes_gerais
     gerais = {s.titulo: s for s in secoes_gerais(projeto, edificio)}
     return [descricao_do_edificio(projeto, edificio), gerais["Normas"], programa_utilizado(),
@@ -240,4 +279,5 @@ def secoes_descritivas(projeto, edificio) -> list[me.Secao]:
             *_texto(projeto, edificio, TEXTO_EXECUCAO, "Estrutura de concreto e processo executivo"),
             *_texto(projeto, edificio, TEXTO_CONTROLE, "Controle de qualidade"),
             gerais["Durabilidade e cobrimentos"], acoes(projeto, edificio), gerais["Coeficientes e combinações"],
-            modelo_estrutural(projeto, edificio), criterios_de_projeto(projeto, edificio)]
+            modelo_estrutural(projeto, edificio), estabilidade_global(estabilidade),
+            criterios_de_projeto(projeto, edificio)]

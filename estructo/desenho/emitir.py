@@ -200,7 +200,8 @@ def _emitir_memorial(projeto, edificio, folha, pasta, formatos, criterios, resul
     o = opcoes_do_memorial(projeto, edificio)
     caminho = pasta / nome_do_arquivo(projeto, edificio, folha, "pdf", criterios)
     try:
-        mp.gerar_pdf(projeto, edificio, folha, memorias, caminho, o["nivel"], o["agrupamento"], o["secoes"], avisos)
+        mp.gerar_pdf(projeto, edificio, folha, memorias, caminho, o["nivel"], o["agrupamento"], o["secoes"], avisos,
+                     (processamentos or {}).get("estabilidade"))
     except (OSError, ValueError) as erro:
         resultado.avisos.append(f"{folha.titulo} (PDF): {erro}")
         return False
@@ -249,5 +250,6 @@ def memorial_da_selecao(projeto, edificio, documento_ids, caminho, data: str = "
     folha.data_emissao = data
     from pathlib import Path
     Path(caminho).parent.mkdir(parents=True, exist_ok=True)
-    mp.gerar_pdf(projeto, edificio, folha, memorias, caminho, mp.DETALHADO, o["agrupamento"], o["secoes"], avisos)
+    mp.gerar_pdf(projeto, edificio, folha, memorias, caminho, mp.DETALHADO, o["agrupamento"], o["secoes"], avisos,
+                 (processamentos or {}).get("estabilidade"))
     return avisos

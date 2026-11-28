@@ -62,7 +62,7 @@ central.registrar(av.VIGAS, lista_de_avisos)   # troca a lista anterior dessa or
   posição de detalhe com a armadura adotada abaixo da calculada (22/11/2026).
 - Também do modelo: a armadura importada do TQS contra a tabela de ferros do próprio TQS
   (`estructo.tqs.conferencia.avisos_da_tabela`, origem `av.TQS`): um erro TQS-TAB por posição divergente dos detalhes
-  gravados no edifício (T.6b, 29/11/2026).
+  gravados no edifício (T.6b, 28/11/2026).
 - As frentes de cálculo entram com `resultados[origem]`, cada uma no seu formato:
 
 | Origem | Função | `resultados[origem]` |

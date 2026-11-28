@@ -1,4 +1,4 @@
-## 29/11/2026 — T.1b3: o processamento global do Guilherme-Anna termina sem erro
+## 28/11/2026 — T.1b3: o processamento global do Guilherme-Anna termina sem erro
 
 - Pilar vinculado no solo em planta acima da mais baixa: G7 com o pé-direito da planta abaixo (D-794 item 4,
   medido no GREFOR.LST, 11 apoios).

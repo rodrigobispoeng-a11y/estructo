@@ -1974,7 +1974,7 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
       sem travar a Central, pilar que nasce sobre pilar (D-793)
     - [x] T.1b2 (28/11/2026) Molas G7 como o GREFOR.LST do TQS (D-794, decisão do Rodrigo): viga inclinada pelas
       cordas, pilar circular como corda × diâmetro, Σ pelos pés-direitos; 129 de 138 apoios do Guilherme-Anna a 2 %
-    - [x] T.1b3 (29/11/2026) O que ainda segurava o Guilherme-Anna: G7 do pilar vinculado no solo em planta elevada (feito, D-794
+    - [x] T.1b3 (28/11/2026) O que ainda segurava o Guilherme-Anna: G7 do pilar vinculado no solo em planta elevada (feito, D-794
       item 4), mudança de seção dentro do pilar sem nó na grelha (feito, mecanismo do ático), P1 do pórtico com viga
       inclinada e trecho curto (feito, D-795), linha da malha perto de lado quase paralelo (feito, D-796, era o
       S3-RESIDUO); o processamento global do Guilherme-Anna (pórtico e vigas) termina sem erro
@@ -2024,10 +2024,10 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] T.6a (28/11/2026) Leitor da tabela de ferros do TQS (`<prancha>_TB.LST`, `tqs.tabela_ferros`), guardada na
     armadura importada (`armadura_tqs["tabela"]`), e conferência posição a posição (aço, ø, quantidade, C ± 1 cm) no
     «TQS › Conferir com o Estructo», agora também com as sapatas; 27/27 sapatas do Guilherme-Anna conferem
-  - [x] T.6b (29/11/2026) Divergência para a Central de avisos (erro TQS-TAB por posição, origem «importação do
+  - [x] T.6b (28/11/2026) Divergência para a Central de avisos (erro TQS-TAB por posição, origem «importação do
     TQS», pelos detalhes gravados no edifício) e posição divergente marcada (`tqs.conferencia.posicoes_divergentes`)
     para o T.7 não a converter em ferro do editor
-  - [x] T.6c (29/11/2026) Resumo de aço da `_TB.LST` (por bitola da prancha e por elemento) contra o desenho
+  - [x] T.6c (28/11/2026) Resumo de aço da `_TB.LST` (por bitola da prancha e por elemento) contra o desenho
     importado, no «Conferir com o Estructo» (até 1 kgf, a resolução da listagem); as 27 sapatas e as três pranchas
     de fundação do Guilherme-Anna conferem. A tabela é a da listagem `_TB.LST` do TQS, não a do DXF
 - [ ] T.7 Posições conferidas (sem as de `posicoes_divergentes`, T.6b, e sem os elementos sem tabela do TQS) viram barras do editor 2D (ferro inteligente da Fase P) ligadas ao elemento importado, com

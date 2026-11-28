@@ -1,4 +1,4 @@
-## 29/11/2026 — T.6b: divergência da tabela de ferros do TQS na Central de avisos
+## 28/11/2026 — T.6b: divergência da tabela de ferros do TQS na Central de avisos
 
 - `tqs/conferencia.py`: `avisos_da_tabela` (frente do modelo na Central, origem «importação do TQS»): um erro TQS-TAB
   por posição dos detalhes gravados no edifício que não confere com a tabela de ferros do TQS (o mesmo `comparar` do

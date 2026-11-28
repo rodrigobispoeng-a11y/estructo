@@ -6,10 +6,6 @@ Só vista para as armaduras, faixas e diagramas (`lajes.visualizar`). A edição
 (`lajes.edicao_faixas.comando`, com desfazer na janela principal), o mesmo da janela «Faixas de esforços»."""
 from __future__ import annotations
 
-import time
-
-from PySide6.QtWidgets import QApplication, QProgressDialog
-
 
 class EdicaoLaje:
     """Mixin do editor (precisa de `self.vista`, `self.edificio`, `self.mensagem`, `self.ribbon`)."""
@@ -56,18 +52,10 @@ class EdicaoLaje:
         return next((p for p in self.edificio.pavimentos if p.id == pid), None)
 
     def _esperar(self, texto: str, funcao):
-        from concurrent.futures import ThreadPoolExecutor
-        espera = QProgressDialog(texto, "", 0, 0, self)
-        espera.setCancelButton(None)
-        espera.setWindowTitle("Editor de lajes")
-        espera.show()
-        with ThreadPoolExecutor(1) as ex:
-            fut = ex.submit(funcao)
-            while not fut.done():
-                QApplication.processEvents()
-                time.sleep(0.02)
-        espera.close()
-        return fut.result()
+        """`funcao()` fora da linha da interface, com janela modal e sem coleta de lixo naquela linha (estabilidade,
+        28/11/2026: era um ThreadPoolExecutor com processEvents e a janela de espera não modal)."""
+        from estructo_ui.janelas import em_segundo_plano
+        return em_segundo_plano.executar(funcao, texto, self)
 
     def processamento_lajes(self):
         """(grelha resolvida, ProcessamentoLajes) do pavimento do detalhe; None com a mensagem se não dá."""

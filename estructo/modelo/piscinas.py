@@ -36,6 +36,8 @@ class Parede:
     altura: float = 1.65               # m, do topo à face inferior da laje de apoio
     dfs: float = 0.0                   # m, desnível do topo, positivo para baixo da cota da planta
     fck: float | None = None           # MPa; None = o do edifício
+    # borda infinita (vertedouro): a água passa por cima para a calha; separa o nível do tanque do da calha (D-832)
+    borda_infinita: bool = False
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 

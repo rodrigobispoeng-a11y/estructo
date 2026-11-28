@@ -1699,6 +1699,9 @@ AJUDA_ALTURA_PAREDE = ("Do topo da parede à <b>face inferior</b> da laje de fun
 AJUDA_PISCINA = ("A piscina é o conjunto calculado junto: as paredes e as lajes de fundo (o desnível é o rebaixo da "
                  "laje), as escadas e os enchimentos (objetos de volumetria com peso específico, como bancos). Use "
                  "<b>Criar piscina</b> com a seleção. O solo herda o empuxo do edifício; um campo vazio herda.")
+AJUDA_BORDA_INFINITA = ("Parede por cima da qual a água verte para a calha. Ela separa o nível do tanque (no topo "
+                        "dela, menos a folga) do da calha (no extravasor da calha). Sem a marca, uma parede com água "
+                        "dos dois lados (prainha, banco) fica submersa e não define o nível.")
 DESCRICAO_PAREDE = DescricaoObjeto("Parede de concreto", "parede_piscina", (
     Propriedade("nome", "Nome", "Identificação", TEXTO),
     Propriedade("piscina", "Piscina", "Identificação", CALCULADO, calcular=lambda o: o.get("piscina")),
@@ -1708,6 +1711,8 @@ DESCRICAO_PAREDE = DescricaoObjeto("Parede de concreto", "parede_piscina", (
     Propriedade("dfs", "DFS (desnível do topo)", "Seção", NUMERO, grandeza="dimensao_secao", casas=1,
                 ajuda=AJUDA_DESNIVEL, figura="desnivel"),
     Propriedade("comprimento", "Comprimento da linha média", "Seção", CALCULADO, calcular=lambda o: o.get("comprimento")),
+    Propriedade("borda_infinita", "Borda infinita (vertedouro para a calha)", "Água", ESCOLHA, opcoes=SIM_NAO,
+                ajuda=AJUDA_BORDA_INFINITA),
     Propriedade("fck", "fck diferenciado", "Detalhamento", NUMERO, grandeza="resistencia", minimo=20.0,
                 obrigatorio=False),
 ))

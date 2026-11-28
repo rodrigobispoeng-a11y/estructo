@@ -19,7 +19,8 @@ Modelo:
 Casos de carga unitários (kN, m, kPa), resolvidos uma vez e combinados linearmente:
 - PP: peso próprio do concreto, γc·h por área (NBR 6120:2019, tab. 1, concreto armado 25 kN/m³).
 - AGUA: água interna até `nivel_agua` (cota). Pressão γw·(zw − z) nas paredes, γw·(zw − z_topo) no fundo. NBR 6118,
-  11.4.1.3: nível máximo compatível com o extravasor, γf = 1,2.
+  11.4.1.3: nível máximo compatível com o extravasor, γf = 1,2. Com borda infinita, cada bacia tem o seu nível
+  (`niveis_agua`, D-832): o tanque até o topo da borda, a calha até o extravasor dela.
 - SOLO: empuxo em repouso do aterro seco, K0·γ·(zt − z) com K0 = 1 − sen φ' (Jaky, 1944; Das, *Fundamentos de
   Engenharia Geotécnica*, 7.ª ed., 2011, seção 12.2). A parede da piscina não se desloca o bastante para mobilizar o
   ativo; o repouso é o conservador (D-811). Nas abas do fundo fora das paredes, o peso do solo γ·(zt − z_topo).
@@ -147,6 +148,8 @@ class EntradaPiscina:
     # PS.3: cargas permanentes por área sobre as lajes (enchimentos de alvenaria, escadas), (polígono, kPa); entram
     # no caso PP (γg)
     cargas_area: tuple = ()
+    # nível d'água de cada região de `regioes_agua` (borda infinita, D-832); vazio = todas em `nivel_agua`
+    niveis_agua: tuple = ()
 
     @property
     def regioes_agua(self) -> tuple:
@@ -154,6 +157,16 @@ class EntradaPiscina:
         if c and isinstance(c[0][0], (int, float)):
             return (tuple(c),)
         return tuple(tuple(p) for p in c)
+
+    def nivel_da_regiao(self, i: int) -> float:
+        return float(self.niveis_agua[i]) if self.niveis_agua else self.nivel_agua
+
+    def nivel_em(self, p: Ponto) -> float | None:
+        """Cota do nível d'água da região que contém `p` (D-832); None fora da água."""
+        for i, r in enumerate(self.regioes_agua):
+            if dentro(p, r):
+                return self.nivel_da_regiao(i)
+        return None
 
     @property
     def e_concreto(self) -> float:
@@ -263,6 +276,8 @@ class Malha:
     lado: list[tuple[str, str]]       # parede: o que há em cada lado (−n, +n); laje: ("", tipo da laje)
     laje_lado: list[tuple[int, int]]  # parede: laje do lado −n e +n (−1 = nenhuma)
     nos_base: list[int]               # nós das lajes apoiadas no solo
+    # nível d'água de cada lado (parede: −n, +n; laje: (None, nível)); None = sem água daquele lado (D-832)
+    nivel_lado: list[tuple] = field(default_factory=list)
 
 
 def _laje_em(e: EntradaPiscina, p: Ponto) -> int:
@@ -339,6 +354,7 @@ def montar_malha(e: EntradaPiscina) -> Malha:
             m.superficie.append(k)
             m.lado.append(("", _lado(e, c)[0]))
             m.laje_lado.append((-1, -1))
+            m.nivel_lado.append((None, e.nivel_em(c)))
             if e.lajes[k].apoiada_no_solo:
                 base.update(q)
     for p in e.paredes:
@@ -351,6 +367,8 @@ def montar_malha(e: EntradaPiscina) -> Malha:
         off = p.espessura / 2 + AFASTAMENTO_LADO
         lados = [_lado(e, (meio[0] - n[0] * off, meio[1] - n[1] * off)),
                  _lado(e, (meio[0] + n[0] * off, meio[1] + n[1] * off))]
+        nivel_meio = [e.nivel_em((meio[0] + sg * n[0] * off, meio[1] + sg * n[1] * off)) for sg in (-1.0, 1.0)]
+        nivel_meio = [e.nivel_agua if v is None else v for v in nivel_meio]
         if lados[1][0] == "piscina" and lados[0][0] != "piscina":
             face = "interna"
         elif lados[0][0] == "piscina" and lados[1][0] != "piscina":
@@ -379,6 +397,13 @@ def montar_malha(e: EntradaPiscina) -> Malha:
                 m.superficie.append(k_sup)
                 m.lado.append((lados[0][0], lados[1][0]))
                 m.laje_lado.append((lados[0][1], lados[1][1]))
+                sc = (tre[i] + tre[i + 1]) / 2                # o nível de cada lado no centro da casca; o do meio
+                c = (sc, fixo) if eixo == "x" else (fixo, sc)  # da parede onde essa amostra cai fora da água
+                niv = []
+                for j, sg in ((0, -1.0), (1, 1.0)):
+                    v = e.nivel_em((c[0] + sg * n[0] * off, c[1] + sg * n[1] * off))
+                    niv.append(None if lados[j][0] != "piscina" else (nivel_meio[j] if v is None else v))
+                m.nivel_lado.append(tuple(niv))
     m.nos_base = sorted(base)
     return m
 
@@ -403,15 +428,18 @@ def tensao_efetiva(solo: SoloCalc, z_topo: float, z: float, com_na: bool) -> flo
     return solo.gama * (z_topo - zna) + (solo.gama_sat - GAMA_AGUA) * (zna - z)
 
 
-def pressao_lado(e: EntradaPiscina, caso: str, lado: str, laje: int, z: float, cheia_acima: bool) -> float:
+def pressao_lado(e: EntradaPiscina, caso: str, lado: str, laje: int, z: float, cheia_acima: bool,
+                 zw: float | None = None) -> float:
     """Pressão (kPa, empurrando a parede para o outro lado) de um lado da parede na cota z.
-    `cheia_acima`: o elemento está acima da superfície média da laje daquele lado."""
+    `cheia_acima`: o elemento está acima da superfície média da laje daquele lado. `zw`: o nível d'água daquele lado
+    (a bacia dele, D-832); None = `e.nivel_agua`."""
     s = e.solo
     if lado == "piscina":
         if laje < 0:
             return 0.0
         if cheia_acima:
-            return GAMA_AGUA * max(0.0, e.nivel_agua - z) if caso == "AGUA" else 0.0
+            zw = e.nivel_agua if zw is None else zw
+            return GAMA_AGUA * max(0.0, zw - z) if caso == "AGUA" else 0.0
         zt = e.lajes[laje].z_media                          # aterro sob laje elevada (D-815)
     elif lado == "exterior":
         zt = s.cota_terreno
@@ -448,7 +476,8 @@ def _cascas_do_caso(e: EntradaPiscina, m: Malha, caso: str) -> list[cs.Casca]:
             regiao = m.lado[k][1]
             p = 0.0                                          # +Z: para cima
             if regiao == "piscina" and caso == "AGUA":
-                p -= GAMA_AGUA * max(0.0, e.nivel_agua - laje.z_topo)
+                zw = m.nivel_lado[k][1] if k < len(m.nivel_lado) and m.nivel_lado[k][1] is not None else e.nivel_agua
+                p -= GAMA_AGUA * max(0.0, zw - laje.z_topo)
             if regiao == "exterior":                         # aba sob o aterro
                 if caso == "SOLO":
                     p -= tensao_efetiva(s, s.cota_terreno, laje.z_topo, False)
@@ -467,12 +496,14 @@ def _cascas_do_caso(e: EntradaPiscina, m: Malha, caso: str) -> list[cs.Casca]:
         else:
             lm, lp = m.lado[k]
             jm, jp = m.laje_lado[k]
+            zwm, zwp = m.nivel_lado[k] if k < len(m.nivel_lado) else (None, None)
             zc = sum(m.nos[i][2] for i in q) / 4
             for i, no_ in enumerate(q):
                 z = m.nos[no_][2]
                 acima_m = jm >= 0 and zc > e.lajes[jm].z_media
                 acima_p = jp >= 0 and zc > e.lajes[jp].z_media
-                p_mais = pressao_lado(e, caso, lm, jm, z, acima_m) - pressao_lado(e, caso, lp, jp, z, acima_p)
+                p_mais = (pressao_lado(e, caso, lm, jm, z, acima_m, zwm)
+                          - pressao_lado(e, caso, lp, jp, z, acima_p, zwp))
                 pres[i] = p_mais                             # na direção +n; e3 = −n (ordem dos nós)
             pres = [-p for p in pres]
         out.append(cs.Casca(q, E, NU_CONCRETO, t, pressao=tuple(pres), carga=carga, kh=kh_el, kv=kv_el))

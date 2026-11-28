@@ -7,6 +7,9 @@
 - Região da água: lajes − projeção das paredes (Clipper); ficam as partes que não tocam o contorno externo das lajes
   (as abas, fora das paredes, tocam).
 - Nível d'água interno: topo da parede mais baixa do contorno (água de um lado só) − `folga_agua` (extravasor, NBR 6118:2023, 11.4.1.3).
+  Borda infinita (`Parede.borda_infinita`, D-832): a parede marcada separa as regiões em bacias (tanque e calha); cada
+  bacia tem o nível no menor topo entre o contorno dela e as bordas que a limitam, menos a folga. Parede interna sem a
+  marca (prainha, banco) liga as regiões numa bacia só, com a água por cima.
 - Enchimentos (volumetria com `peso_especifico` > 0, caixa ou extrusão): carga γ·altura na projeção; escadas: carga
   γc·(Δh/2 + espelho/2) na projeção do lance (degraus maciços sobre o fundo, D-819).
 - Solo: o empuxo do edifício (`Edificio.empuxo`) com a sobreposição da piscina; terreno na cota − desnivel_terreno; kv
@@ -138,6 +141,50 @@ def paredes_do_contorno(paredes, regioes) -> list:
     return saida
 
 
+def _regiao_de(p, regioes) -> int:
+    return next((i for i, r in enumerate(regioes) if an.dentro(p, r)), -1)
+
+
+def niveis_por_bacia(paredes, regioes, bordas: set, folga: float) -> tuple[float, ...]:
+    """O nível d'água de cada região (D-832). Cada aresta da região está na face de uma parede: do outro lado, fora
+    da água, a parede é contorno; outra região, a parede liga as duas na mesma bacia, salvo se for borda infinita
+    (`bordas`, nomes das paredes de cálculo), que limita as duas. Nível da bacia: menor topo dos limites − folga."""
+    pai = list(range(len(regioes)))
+
+    def raiz(i):
+        while pai[i] != i:
+            pai[i] = pai[pai[i]]
+            i = pai[i]
+        return i
+    limites: list[set] = [set() for _ in regioes]
+    for ir, r in enumerate(regioes):
+        for a, b in zip(r, (*r[1:], r[0])):
+            for t in (0.1, 0.3, 0.5, 0.7, 0.9):
+                q = (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+                for p in paredes:
+                    (x0, y0), (x1, y1) = p.p0, p.p1
+                    L = math.hypot(x1 - x0, y1 - y0)
+                    ux, uy = (x1 - x0) / L, (y1 - y0) / L
+                    s_ = (q[0] - x0) * ux + (q[1] - y0) * uy
+                    d = -(q[0] - x0) * uy + (q[1] - y0) * ux            # distância com sinal à linha média
+                    if not (-p.espessura / 2 - 1e-6 <= s_ <= L + p.espessura / 2 + 1e-6
+                            and abs(abs(d) - p.espessura / 2) < 1e-4):
+                        continue
+                    sg = -1.0 if d > 0 else 1.0                          # atravessa a parede
+                    dist = p.espessura + an.AFASTAMENTO_LADO
+                    outra = _regiao_de((q[0] - sg * uy * dist, q[1] + sg * ux * dist), regioes)
+                    if outra < 0 or p.nome in bordas:
+                        limites[ir].add(p.nome)
+                    if outra >= 0 and outra != ir and p.nome not in bordas:
+                        pai[raiz(outra)] = raiz(ir)
+    topo = {p.nome: p.z_topo for p in paredes}
+    por_bacia: dict[int, set] = {}
+    for i in range(len(regioes)):
+        por_bacia.setdefault(raiz(i), set()).update(limites[i])
+    return tuple(min(topo[n] for n in por_bacia[raiz(i)]) - folga if por_bacia[raiz(i)] else None
+                 for i in range(len(regioes)))
+
+
 def entrada_da_piscina(edificio, pavimento, piscina, *, projeto=None, malha: float | None = None,
                        fatores: an.FatoresPiscina | None = None) -> an.EntradaPiscina:
     """`projeto` dá os critérios da Central (γf, malha, γsat do empuxo); sem ele, os padrões do catálogo."""
@@ -158,6 +205,7 @@ def entrada_da_piscina(edificio, pavimento, piscina, *, projeto=None, malha: flo
         lajes.append(an.LajeCalc(lj.nome, tuple(tuple(p) for p in lj.contorno), cota - float(lj.rebaixo),
                                  float(lj.espessura)))
     paredes = []
+    bordas: set = set()
     for i in piscina.paredes:
         par = paredes_m.get(i)
         if par is None:
@@ -179,6 +227,8 @@ def entrada_da_piscina(edificio, pavimento, piscina, *, projeto=None, malha: flo
                 raise an.PiscinaInvalida(f"{piscina.nome}: parede {nome} sem laje de fundo da piscina na base")
             z_base = min(lj.z_media for lj in apoio)
             paredes.append(an.ParedeCalc(nome, a, b, z_base, topo, float(par.espessura)))
+            if getattr(par, "borda_infinita", False):
+                bordas.add(nome)
     if not lajes:
         raise an.PiscinaInvalida(f"{piscina.nome}: sem laje de fundo")
     regioes = regioes_de_agua(lajes, paredes)
@@ -187,6 +237,11 @@ def entrada_da_piscina(edificio, pavimento, piscina, *, projeto=None, malha: flo
     contorno = paredes_do_contorno(paredes, regioes) or paredes
     topo_min = min((p.z_topo for p in contorno), default=max(lj.z_topo for lj in lajes))
     nivel = topo_min - float(piscina.folga_agua)
+    niveis: tuple = ()
+    if bordas:
+        brutos = niveis_por_bacia(paredes, regioes, bordas, float(piscina.folga_agua))
+        niveis = tuple(nivel if v is None else v for v in brutos)
+        nivel = max(niveis)                       # o maior: wk pela altura d'água a favor da segurança (D-832)
     cargas = []
     vol = _por_id(pavimento.volumetria)
     for i in piscina.enchimentos:
@@ -223,5 +278,5 @@ def entrada_da_piscina(edificio, pavimento, piscina, *, projeto=None, malha: flo
                 if getattr(x, "fck", None)]
     fck = min([float(base), *proprios])
     return an.EntradaPiscina(tuple(paredes), tuple(lajes), regioes, nivel, solo, fck=float(fck), malha=malha,
-                             fatores=fatores, cargas_area=tuple(cargas))
+                             fatores=fatores, cargas_area=tuple(cargas), niveis_agua=niveis)
 

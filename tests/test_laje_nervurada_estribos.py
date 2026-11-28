@@ -139,8 +139,17 @@ def test_estribos_na_planta_positiva_sem_sobreposicao():
         # o croqui de cada posição abaixo da planta, com o título
         titulos = [o.anotacao.texto for o in pos.objetos if o.anotacao is not None]
         assert ld.TITULO_ESTRIBOS in titulos
+        # pedido de 28/11/2026: na planta, o hexágono com o número do desenho; abaixo, o croqui com o mesmo número e a
+        # descrição completa do ferro
         for f in est:
-            assert any(t.startswith(f"N{f.marca} ø ") for t in titulos)
+            assert f.simbolo_detalhe >= 1
+            rep = fd.representacao(f, ld.E, formato=fd.FORMATO_LAJE)
+            assert [t.texto for t in rep.textos if t.texto[0] != "("] == [str(f.simbolo_detalhe)]
+            assert any(p.tipo == "Polilinha" and len(p.pontos) == 6 for p in rep.faixa)
+            assert fd.texto_chamada(f, formato=fd.FORMATO_LAJE) in titulos
+            assert str(f.simbolo_detalhe) in titulos
+        nums = {f.simbolo_detalhe for f in est}
+        assert nums == set(range(1, len(nums) + 1))
         # sem sobreposição: a chamada dos estribos não cai sobre outro texto de ferro (regra do Eng. Rodrigo, lição 43)
         mm = ld.E / 1000.0
         caixas = []

@@ -46,8 +46,13 @@ def texto_do_motor(t: str, atende: bool | None = None) -> str:
     t = re.sub(r"(-?\d+(?:\.\d+)?) ?kN(?![·/\w])", lambda m: conv(m, KN_POR_TF, "tf"), t)
     t = re.sub(r"(-?\d+(?:\.\d+)?) ?kPa", lambda m: conv(m, KN_POR_TF, "tf/m²"), t)
     t = t.replace("≤?", "≤" if atende else "×").replace("≥?", "≥" if atende else "×")
-    return re.sub(r"(?<![\d.])(\d+)\.(\d+)(?![.\d])", lambda m: m.group(0) if _e_item(t[:m.start()]) else
-                  f"{m.group(1)},{m.group(2)}", t)
+    return re.sub(r"(?<![\d.])(\d+)\.(\d+)(?![.\d])", lambda m: m.group(0) if _e_item(t[:m.start()])
+                  and not _com_unidade(t[m.end():]) else f"{m.group(1)},{m.group(2)}", t)
+
+
+def _com_unidade(depois: str) -> bool:
+    """Número seguido de unidade («(6.03 cm²)», «(3.59 cm²/m»): é medida, não item de norma."""
+    return bool(re.match(r"\s?(cm|mm|m|tf|kN|MPa|kPa|%)(?![a-zA-Z])", depois))
 
 
 def _e_item(antes: str) -> bool:
@@ -237,7 +242,137 @@ def memoria_da_sapata(edificio, sp) -> me.Memoria:
     return m
 
 
+# --- U.15k (28/11/2026): sapata corrida, por metro de parede (`fundacoes.sapatas.corrida`, sem o motor do SapataCalc)
+
+
+def memoria_da_corrida(edificio, cp) -> me.Memoria:
+    """A corrida (`processamento.CorridaProcessada`) passo a passo: dados, solo (NBR 6122:2022, 7.6.2), rigidez (22.6.1),
+    flexão na seção S1 do CEB-70 (Bastos, 2019, 1.6.2; 17.3.5.2.1), cortante (19.5.3.1 rígida, 19.4.1 flexível) e
+    distribuição (Tabela 19.1). Números do `corrida.ResultadoCorrida`, em tf e cm por metro de parede."""
+    import math
+    m = me.Memoria(cp.sapata_id, f"Sapata corrida {cp.nome}", "Fundações", cp.pavimento_id)
+    r, d = cp.resultado, cp.dados
+    if r is None or d is None:
+        motivo = cp.erro_calculo or "sem resultado do cálculo"
+        m.secoes.append(me.Secao("Cálculo", [me.Verificacao("Cálculo da sapata corrida", None, None, "", NORMA_SOLO,
+                                                             me.NAO_VERIFICADO, observacao=motivo)]))
+        m.pendencias.append(f"sapata corrida não calculada: {motivo}")
+        return m
+    sob = f"pilar-parede {cp.pilar_nome}" if cp.pilar_nome else "parede"
+    carga = (f"pórtico, {len(d.cargas_k or ())} combinações características" if d.cargas_k else
+             f"q = {_tf(d.q)} tf/m" + (" (paredes do pavimento de cima)" if cp.carga_paredes is not None else ""))
+    m.secoes.append(me.Secao("Dados da sapata corrida", [me.ChaveValor([
+        ("Sob", f"{sob}, bw = {_br(d.bw * 100, 0)} cm"), ("Carga", carga),
+        ("Largura B e altura h", f"B = {_br(r.B)} m; h = {_br(d.h)} m (reta)"),
+        ("Profundidade de apoio Df", f"{_br(d.profundidade)} m"), ("Tensão admissível σadm", f"{_tf(d.sigma_adm)} tf/m²"),
+        ("Concreto e aço", f"fck = {_br(d.fck, 0)} MPa; fyk = {_br(d.fyk, 0)} MPa; Ø{_br(d.phi, 1).replace(',0', '')}"),
+        ("Cobrimento nominal", f"{_br(d.cobrimento * 100, 1)} cm"),
+        ("Modelo", "cálculo por metro de parede; rígida se h ≥ (B − bw)/3 (22.6.1), seção S1 do CEB-70")])]))
+    # solo: B·σadm ≥ q + γc·B·h + γsolo·(B − bw)·(Df − h) (7.6.2 e 5.6)
+    ok_s = r.sigma <= d.sigma_adm + 1e-9
+    solo = [me.Verificacao(
+        "Pressão no solo", r.sigma / KN_POR_TF, d.sigma_adm / KN_POR_TF, "tf/m²", NORMA_SOLO, _situacao(ok_s),
+        combinacao="característica", expressao="σ = (q + γc·B·h + γsolo·(B − bw)·(Df − h))/B ≤ σadm",
+        calculo=f"σ = {_tf(r.sigma)} tf/m² {'≤' if ok_s else '>'} σadm = {_tf(d.sigma_adm)} tf/m²")]
+    if r.sigma_min is not None and (d.cargas_k or d.m):           # só com momento transversal (pilar-parede)
+        ok_t = r.sigma_min >= -1e-9
+        solo.append(me.Verificacao(
+            "Base toda comprimida", r.sigma_min / KN_POR_TF, 0.0, "tf/m²", NORMA_SOLO, _situacao(ok_t),
+            combinacao="característica", expressao="σmín = V/B·(1 − 6e/B) ≥ 0 (e ≤ B/6)",
+            calculo=f"σmín = {_tf(r.sigma_min)} tf/m² {'≥' if ok_t else '<'} 0"))
+    m.secoes.append(me.Secao("Solo (NBR 6122:2022, 7.6.2)", solo))
+    c = (r.B - d.bw) / 2
+    m.secoes.append(me.Secao("Rigidez (22.6.1)", [me.Paragrafo(
+        f"(B − bw)/3 = {_br(2 * c / 3)} m {'≤' if r.rigida else '>'} h = {_br(d.h)} m: sapata "
+        f"{'rígida' if r.rigida else 'flexível'}.")]))
+    area = math.pi * (d.phi / 10) ** 2 / 4                                     # cm²
+    as_ef = area / (r.s_principal * 100) * 100                                 # cm²/m
+    nec = max(r.As_calc or 0.0, r.As_min) * 1e4
+    ok_f = r.As_calc is not None and as_ef >= nec - 1e-6
+    calc_f = (f"x = (B − bw)/2 + 0,15·bw = {_br(r.x_secao, 3)} m; p = γf·q/B = {_tf(r.p)} tf/m²; "
+              f"Md = {_tf(r.Md)} tf·m/m; d = {_br(r.d * 100, 1)} cm; As,calc = "
+              + ("x/d além do limite" if r.As_calc is None else f"{_br(r.As_calc * 1e4)} cm²/m")
+              + f"; As,mín = {_br(r.As_min * 1e4)} cm²/m; Ø{_br(d.phi, 1).replace(',0', '')} c/"
+              f"{_br(r.s_principal * 100, 1)}: As,ef = {_br(as_ef)} cm²/m {'≥' if ok_f else '<'} {_br(nec)} cm²/m")
+    m.secoes.append(me.Secao("Flexão (CEB-70, 17.3.5.2.1)", [me.Verificacao(
+        "Armadura principal (transversal à parede)", nec, as_ef, "cm²/m", "NBR 6118:2023, 17.3.5.2.1 e 22.6",
+        _situacao(ok_f), combinacao="ELU", expressao="As,ef ≥ máx(As,calc; ρmín·h)", calculo=calc_f)]))
+    ok_v = r.VSd <= r.VRd + 1e-9
+    ref_v = "19.5.3.1" if r.rigida else "19.4.1"
+    m.secoes.append(me.Secao(f"Força cortante ({ref_v})", [me.Verificacao(
+        "Compressão diagonal na face da parede" if r.rigida else "Cortante a d da face (sem estribos)",
+        r.VSd / KN_POR_TF, r.VRd / KN_POR_TF, "tf/m", f"NBR 6118:2023, {ref_v}", _situacao(ok_v), combinacao="ELU",
+        expressao="VSd ≤ 0,27·αv2·fcd·d" if r.rigida else "VSd ≤ VRd1",
+        calculo=f"VSd = {_tf(r.VSd)} tf/m {'≤' if ok_v else '>'} VRd = {_tf(r.VRd)} tf/m")]))
+    dist_ef = r.n_dist * area / r.B                                            # cm²/m
+    ok_d = dist_ef >= r.As_dist * 1e4 - 1e-6
+    m.secoes.append(me.Secao("Armadura de distribuição (Tabela 19.1)", [me.Verificacao(
+        "Distribuição ao longo da parede", r.As_dist * 1e4, dist_ef, "cm²/m", "NBR 6118:2023, Tabela 19.1 e 20.1",
+        _situacao(ok_d), expressao="As,dist ≥ máx(As/5; 0,9 cm²/m; 0,5·ρmín·h)",
+        calculo=(f"{r.n_dist} Ø{_br(d.phi, 1).replace(',0', '')} c/{_br(r.s_dist * 100, 0)} na largura B: "
+                 f"{_br(dist_ef)} cm²/m {'≥' if ok_d else '<'} {_br(r.As_dist * 1e4)} cm²/m"))]))
+    explicadas = ("pressão", "base com tração", "flexão", "cortante")
+    for f in r.falhas:
+        if not f.startswith(explicadas):
+            m.secoes[1].blocos.append(me.Aviso(texto_do_motor(f)))
+    return m
+
+
+# --- U.15k: viga alavanca com a sapata de divisa (motor do SapataCalc, `sapatacalc.alavanca`; Bastos, 2019, 1.10)
+
+ESTADOS = {"Atende": True, "Não atende": False}
+GRUPOS_ALAVANCA = (("Viga alavanca:", "Viga alavanca"), ("Arranque", "Viga alavanca"),
+                   ("Sapata de divisa:", "Sapata de divisa"))
+
+
+def memoria_da_alavanca(edificio, ap) -> me.Memoria:
+    """A viga alavanca (`processamento.AlavancaProcessada`) passo a passo: dados e reação da divisa (e1, R1 = N1·z/(z −
+    e1), Bastos, 2019, eq. 1.77), depois as verificações do motor na ordem dele, em três seções (geometria e cargas,
+    viga alavanca, sapata de divisa), com a conta que o motor escreveu, em tf e com vírgula decimal."""
+    m = me.Memoria(ap.alavanca_id, f"Viga alavanca {ap.nome}", "Fundações", ap.pavimento_id)
+    res = (ap.calculo or {}).get("resultado") or {}
+    checks = res.get("checks") or []
+    d = ap.dados or (ap.calculo or {}).get("dados")
+    if d is not None:
+        pares = [("Pilares", f"{d.p1.id} (divisa) e {d.p2.id} (equilíbrio), entre eixos z = {_br(d.z)} m"),
+                 ("Sapata de divisa", f"B1 × A1 = {_br(d.B1)} × {_br(d.A1)} m; h1 / h0 = {_br(d.h1)} / {_br(d.h0)} m"),
+                 ("Viga alavanca", f"bw × hv = {_br(d.bw * 100, 0)} × {_br(d.hv * 100, 0)} cm"),
+                 ("Concreto e cobrimento", f"fck = {_br(d.fck, 0)} MPa; c = {_br(d.cobrimento * 100, 1)} cm")]
+        if res.get("e1") is not None:
+            e1 = f"e1 = B1/2 − f − bp1/2 = {_br(res['e1'], 3)} m; R1 = N1·z/(z − e1) (Bastos, 2019, eq. 1.77)"
+            pares.append(("Excentricidade da divisa", e1))
+        m.secoes.append(me.Secao("Dados da viga alavanca", [me.ChaveValor(pares)]))
+    if not checks:
+        motivo = ap.erro or "sem resultado do motor"
+        m.secoes.append(me.Secao("Cálculo", [me.Verificacao("Cálculo da viga alavanca", None, None, "", "",
+                                                             me.NAO_VERIFICADO, observacao=motivo)]))
+        m.pendencias.append(f"viga alavanca não calculada: {motivo}")
+        return m
+    grupos: dict[str, list] = {}
+    for k in checks:
+        nome = str(k.get("verificacao", ""))
+        titulo = next((t for pre, t in GRUPOS_ALAVANCA if nome.startswith(pre)), "Geometria e cargas")
+        atende = ESTADOS.get(k.get("estado"))
+        fonte = str(k.get("fonte") or "")
+        grupos.setdefault(titulo, []).append(me.Verificacao(
+            nome, None, None, "", referencias(fonte) or fonte, _situacao(atende),
+            calculo=texto_do_motor(str(k.get("detalhe", "")), atende)))
+        if atende is None:
+            m.pendencias.append(f"{nome}: {texto_do_motor(str(k.get('detalhe', '')))}")
+    for titulo in ("Geometria e cargas", "Viga alavanca", "Sapata de divisa"):
+        if titulo in grupos:
+            m.secoes.append(me.Secao(titulo, grupos[titulo]))
+    return m
+
+
 def memorias_do_processamento(edificio, proc, pavimento_id: str = "") -> list[me.Memoria]:
-    """As sapatas isoladas e associadas do processamento, na ordem natural dos nomes."""
-    return [memoria_da_sapata(edificio, sp) for sp in proc.ordenadas()
-            if not pavimento_id or sp.pavimento_id == pavimento_id]
+    """As sapatas isoladas e associadas do processamento, as corridas e as vigas alavanca, na ordem natural dos
+    nomes."""
+    from estructo.desenho.montagem import chave_natural
+    saida = [(sp.nome, memoria_da_sapata(edificio, sp)) for sp in proc.ordenadas()
+             if not pavimento_id or sp.pavimento_id == pavimento_id]
+    saida += [(cp.nome, memoria_da_corrida(edificio, cp)) for cp in (getattr(proc, "corridas", None) or {}).values()
+              if not pavimento_id or cp.pavimento_id == pavimento_id]
+    saida += [(ap.nome, memoria_da_alavanca(edificio, ap)) for ap in (getattr(proc, "alavancas", None) or {}).values()
+              if not pavimento_id or ap.pavimento_id == pavimento_id]
+    return [m for _n, m in sorted(saida, key=lambda t: chave_natural(t[0]))]

@@ -1828,7 +1828,8 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     estacas e grupo, biela e tirante, nós, ancoragem, contato e fissuração do bloco; substitui a memória do detalhe
   - [x] U.15j (M.4b, 28/11/2026) Arranque da sapata com o Ø dos pilares do processamento global (o maior Ø do lance
     mais baixo de cada pilar da sapata vai ao motor do SapataCalc; sem os pilares, segue NÃO VERIFICADO)
-  - [ ] U.15k (M.4c) Memória da viga alavanca, da sapata corrida e do bloco flexível pelo modelo sólido
+  - [x] U.15k (M.4c, 28/11/2026) Memória da viga alavanca (com o arranque do P1 pelo Ø do pilar), da sapata corrida
+    e do bloco flexível pelo modelo sólido (a treliça vira comparação, como na Central)
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes
 
 ## Fase V — Vigas de concreto armado (gate G10V, D-280 a D-284, pedido de 13/11/2026)

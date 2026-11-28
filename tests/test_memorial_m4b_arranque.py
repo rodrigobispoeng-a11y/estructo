@@ -66,7 +66,7 @@ def test_arranque_phi125_atende():
     lb = 1.25 / 4 * 500 / 1.15 / FBD
     disp = 60 - 3 - 2 * 1.25 - 3.5 * 1.25
     assert lb == pytest.approx(41.70, abs=0.01) and disp == pytest.approx(50.125) and lb < disp
-    m, vs = _arranque(12.5)
+    _m, vs = _arranque(12.5)
     assert vs and all(v.situacao == me.ATENDE for v in vs)
     assert f"ℓb,nec = {lb:.1f}".replace(".", ",") in vs[0].calculo
     assert math.isclose(disp, 50.125) and "50,1 cm" in vs[0].calculo

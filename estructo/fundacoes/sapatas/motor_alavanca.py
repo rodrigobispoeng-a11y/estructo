@@ -24,7 +24,7 @@ from estructo.fundacoes.sapatas.sapatacalc import project as pj
 
 
 def projeto(edificio, pavimento, va, comb_s1, comb_s2, gama_c: float, gama_reaterro: float,
-            phi_mm: float) -> tuple[dict, object, object]:
+            phi_mm: float, phi_pilar_mm: float | None = None) -> tuple[dict, object, object]:
     """(projeto do SapataCalc com `lever`, `AlavancaDados` da geometria, `SapataDados` da sapata do P2 ou None).
     ValueError com o motivo (geometria fora do que o editor supõe, equilíbrio que não é sapata, sem combinação)."""
     from estructo.aplicacoes import alavanca as av
@@ -39,7 +39,8 @@ def projeto(edificio, pavimento, va, comb_s1, comb_s2, gama_c: float, gama_reate
     # e a forma que o SapataCalc usa na geotecnia e na flexão vem de `lever.footing1` (h, h0)
     base_s1 = copy.copy(s1)
     base_s1.altura_borda = s1.altura
-    p, _nomes = motor.projeto(edificio, pavimento.id, base_s1, comb_s1, gama_c, gama_reaterro, phi_mm)
+    p, _nomes = motor.projeto(edificio, pavimento.id, base_s1, comb_s1, gama_c, gama_reaterro, phi_mm,
+                              phi_pilar_mm)              # U.15j: Ø do arranque do P1 (do processamento dos pilares)
     id1, id2 = s1.pilares[0], s2.pilares[0]
     n2 = {c.nome: c for c in comb_s2}
     casos = []
@@ -116,9 +117,9 @@ def armadura_sapata2(res: dict, d2):
 
 
 def calcular(edificio, pavimento, va, comb_s1, comb_s2, gama_c: float, gama_reaterro: float,
-             phi_mm: float) -> dict:
+             phi_mm: float, phi_pilar_mm: float | None = None) -> dict:
     """{"projeto", "resultado" (`analisar`), "dados" (geometria), "dados_s2"}."""
-    p, dados, d2 = projeto(edificio, pavimento, va, comb_s1, comb_s2, gama_c, gama_reaterro, phi_mm)
+    p, dados, d2 = projeto(edificio, pavimento, va, comb_s1, comb_s2, gama_c, gama_reaterro, phi_mm, phi_pilar_mm)
     return dict(projeto=p, resultado=lv_motor.analisar(p), dados=dados, dados_s2=d2)
 
 

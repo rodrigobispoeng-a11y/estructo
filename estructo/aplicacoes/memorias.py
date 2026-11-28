@@ -205,7 +205,8 @@ def memorias_de_fundacoes(edificio, processamentos, pavimento_id: str = "", nome
         ms += mbl.memorias_do_processamento(edificio, procs["blocos"], pavimento_id)
     if nomes is not None:
         nomes = set(nomes)
-        ms = [m for m in ms if m.elemento.split(" ", 1)[-1] in nomes or m.elemento_id in nomes]
+        ms = [m for m in ms if m.elemento.split(" ", 1)[-1] in nomes or m.elemento_id in nomes
+              or m.elemento.removeprefix("Sapata corrida ").removeprefix("Viga alavanca ") in nomes]
     return ms
 
 

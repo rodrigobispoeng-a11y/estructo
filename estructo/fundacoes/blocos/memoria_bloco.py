@@ -269,6 +269,90 @@ def _outras(item) -> me.Secao | None:
     return me.Secao("Outras conferências", blocos) if blocos else None
 
 
+def _solido(item) -> me.Secao | None:
+    """U.15k (28/11/2026): o bloco flexível (D-211, D-650) pelo modelo sólido sobre as molas das estacas
+    (`flexivel.Envoltoria`, todas as combinações ELU): malha inferior e superior × a armação (17.2.2, Md,mín de
+    17.3.5.2.1), cortante na faixa b2 (CEB-70; 19.4.1), punção (19.5) e cortante local nas estacas de canto (CEB-70),
+    e a ancoragem da malha nas estacas de ponta, sólido × treliça (D-650 b, 9.4.2.5). A pior de cada uma."""
+    env = item.flexivel
+    if env is None or not env.resultados:
+        return None
+    blocos: list = [me.Paragrafo("Bloco flexível (D-211): os esforços saem do modelo sólido sobre as molas das estacas, "
+                                 "em todas as combinações ELU; a treliça dos passos seguintes fica como comparação.")]
+    pecas = {p.familia: p for p in (item.armacao.pecas if item.armacao is not None else [])}
+
+    def area(p):
+        return p.quantidade * math.pi * (p.bitola / 10.0) ** 2 / 4                   # cm²
+
+    for eixo in ("x", "y"):
+        for nome, campo, familia in (("inferior", env.as_inferior, f"malha {eixo}"),
+                                     ("superior", env.as_superior, f"gaiola {eixo}")):
+            nec, comb = campo(eixo)
+            if nome == "superior" and nec <= 0.0:
+                continue
+            p = pecas.get(familia)
+            ef = area(p) if p is not None else None
+            ok = None if ef is None else ef >= nec * 1e4 - 1e-6
+            arr = "" if p is None else f"{p.quantidade} Ø{_br(p.bitola, 1).replace(',0', '')}: "
+            blocos.append(me.Verificacao(
+                f"Armadura {nome} em {eixo} (sólido)", nec * 1e4, ef, "cm²", f"{NORMA}, 17.2.2 e 17.3.5.2.1",
+                _situacao(ok), combinacao=comb or "", expressao="As,ef ≥ As,nec (com As,mín e Md,mín)",
+                calculo=(f"As,nec = {_br(nec * 1e4)} cm²" + ("" if ef is None else
+                         f"; {arr}As,ef = {_br(ef)} cm² {'≥' if ok else '<'} {_br(nec * 1e4)} cm²"))))
+    cortes = [(c, r.carga) for r in env.resultados for c in r.cortantes]
+    if cortes:
+        c, comb = max(cortes, key=lambda t: t[0].V / max(min(t[0].Tm, t[0].VRd1), 1e-9))
+        lim = min(c.Tm, c.VRd1)
+        blocos.append(me.Verificacao(
+            "Cortante na faixa b2 (sólido)", c.V / KN_POR_TF, lim / KN_POR_TF, "tf", f"{NORMA}, 19.4.1 (CEB-70)",
+            _situacao(c.atende), combinacao=comb, expressao="VSd ≤ mín(Tm; VRd1)",
+            calculo=(f"pilar {c.pilar}, lado {c.lado}: VSd = {_tf(c.V)} tf {'≤' if c.atende else '>'} mín(Tm = "
+                     f"{_tf(c.Tm)}; VRd1 = {_tf(c.VRd1)}) tf; b2 = {_br(c.b2 * 100, 0)} cm")))
+    puns = [(p, r.carga) for r in env.resultados for p in r.puncao]
+    if puns:
+        p, comb = max(puns, key=lambda t: t[0].tau / max(t[0].limite, 1e-9))
+        blocos.append(me.Verificacao(
+            f"Punção no contorno {p.contorno} (sólido)", p.tau / 1000, p.limite / 1000, "MPa", f"{NORMA}, 19.5",
+            _situacao(p.atende), combinacao=comb, expressao="τSd ≤ τRd",
+            calculo=(f"{p.elemento}: FSd = {_tf(p.FSd)} tf (descontadas {_tf(p.desconto)} tf); u = {_br(p.u)} m; "
+                     f"τSd = {_br(p.tau / 1000, 3)} MPa {'≤' if p.atende else '>'} {_br(p.limite / 1000, 3)} MPa")))
+    locais = [(c, r.carga) for r in env.resultados for c in r.local]
+    if locais:
+        c, comb = max(locais, key=lambda t: t[0].taxa)
+        blocos.append(me.Verificacao(
+            "Cortante local na estaca (sólido)", c.reacao / KN_POR_TF, c.limite / KN_POR_TF, "tf",
+            "CEB-70 (Bastos, 2019)", _situacao(c.atende), combinacao=comb, expressao="Rd ≤ Rm",
+            calculo=(f"estaca {c.estaca}: Rd = {_tf(c.reacao)} tf {'≤' if c.atende else '>'} Rm = {_tf(c.limite)} tf "
+                     f"(b2′ = {_br(c.b2 * 100, 0)} cm; h2′ = {_br(c.h2 * 100, 0)} cm)")))
+    ancs = list(item.ancoragem_flexivel or [])
+    pior = max(ancs, key=lambda a: max(a.lb_nec_solido / a.lb_disp, (a.lb_nec_trelica or 0.0) /
+                                       (a.lb_disp_trelica or 1.0)), default=None)
+    for a in ancs:
+        taxas = [a.lb_nec_solido / a.lb_disp]
+        if a.lb_nec_trelica is not None and a.lb_disp_trelica:
+            taxas.append(a.lb_nec_trelica / a.lb_disp_trelica)
+        ok = max(taxas) <= 1.0 + 1e-9
+        tre = ("" if a.F_trelica is None else
+               f"; treliça: F = {_tf(a.F_trelica)} tf, ℓb,nec = {_br(a.lb_nec_trelica * 100, 1)} cm")
+        blocos.append(me.Verificacao(
+            f"Ancoragem da malha {a.eixo} na estaca {a.estaca}", a.lb_nec_solido * 100, a.lb_disp * 100, "cm",
+            f"{NORMA}, 9.4.2.5 e 22.7.4.1.1", _situacao(ok), combinacao=a.combinacao_solido,
+            expressao="ℓb,nec ≤ ℓb,disp (vale a mais exigente: sólido ou treliça)",
+            calculo=(f"sólido: Fs = {_tf(a.Fs_solido)} tf, ℓb,nec = {_br(a.lb_nec_solido * 100, 1)} cm{tre}; "
+                     f"disponível = {_br(a.lb_disp * 100, 1)} cm"), detalhe=ok and a is not pior))
+    return me.Secao("Modelo sólido do bloco flexível (D-211)", blocos)
+
+
+def _como_comparacao(secao: me.Secao) -> me.Secao:
+    """Bloco flexível (D-650, como a Central com BLO-04, BLO-05 e BLO-06 rebaixados): a treliça e os nós dela são
+    comparação; o que não atende ali vira RESSALVA, com o motivo, e o sólido decide."""
+    from dataclasses import replace
+    blocos = [replace(b, situacao=me.RESSALVA, observacao="bloco flexível: comparação; dimensionado pelo modelo sólido "
+                      "(D-650)") if isinstance(b, me.Verificacao) and b.situacao == me.NAO_ATENDE else b
+              for b in secao.blocos]
+    return replace(secao, blocos=blocos)
+
+
 def memoria_do_bloco(edificio, item) -> me.Memoria:
     """`item`: `processamento.BlocoProcessado`. Sem reações (sem ações do pórtico, estaqueamento sem solução): os
     dados e a pendência, «NÃO VERIFICADO»."""
@@ -279,9 +363,12 @@ def memoria_do_bloco(edificio, item) -> me.Memoria:
         return m
     m.secoes.append(_dados(edificio, item))
     m.secoes.append(_estacas(item))
-    for secao in (_trelica(item), _nos(item), _contato(item), _fissuracao(item), _outras(item), _armadura(item)):
+    flexivel = item.flexivel is not None
+    for secao, da_trelica in ((_solido(item), False), (_trelica(item), True), (_nos(item), True),
+                              (_contato(item), False), (_fissuracao(item), False), (_outras(item), False),
+                              (_armadura(item), False)):
         if secao is not None:
-            m.secoes.append(secao)
+            m.secoes.append(_como_comparacao(secao) if flexivel and da_trelica else secao)
     if item.erro and not m.falhas():
         m.pendencias.append(f"Bloco {item.nome}: {me.limpar(item.erro)}.")
     return m

@@ -87,6 +87,7 @@ class CorridaProcessada:
     pilar_nome: str = ""
     nk: float | None = None          # kN, maior ΣN característico do pilar-parede (a tabela)
     carga_paredes: float | None = None   # kN/m, a das paredes do pavimento de cima (sem carga informada)
+    dados: object = None             # corrida.DadosCorrida que entrou no cálculo (memorial, U.15k)
 
     @property
     def erro(self) -> str | None:
@@ -224,6 +225,7 @@ def calcular_corrida(projeto, edificio, pavimento_id: str, sapata, combinacoes=N
             fyk=float(sapata.fyk) if sapata.fyk is not None else 500.0,
             cobrimento=cobrimento_do_bloco(edificio, sapata), phi=float(sk.PHI_PADRAO), gama_c=gc, gama_solo=gr,
             B=B, cargas_k=cargas_k, cargas_d=cargas_d)
+        item.dados = dados
         item.resultado = cr.calcular(dados)
         if any("σadm" in f or "tração" in f for f in item.resultado.falhas):
             try:
@@ -297,7 +299,8 @@ def processar(projeto, edificio, portico=None, pilares=None) -> ProcessamentoSap
                 gc, gr = gamas(projeto, edificio, s1)
                 with rules.bitolas_permitidas(disponiveis):
                     item.calculo = ma.calcular(edificio, pav, va, por_sapata.get(va.sapata_divisa, []),
-                                               por_sapata.get(va.equilibrio, []), gc, gr, sk.PHI_PADRAO)
+                                               por_sapata.get(va.equilibrio, []), gc, gr, sk.PHI_PADRAO,
+                                               bitola_do_arranque(pilares, list(s1.pilares or [])))
                 res = item.calculo["resultado"]
                 ruins = ma.falhas(res)
                 if ruins:

@@ -2098,7 +2098,7 @@ Especificação em `docs/interface/PEDIDOS-07-11-2026.md`. Cada item entra no ga
   - [ ] G.10b Chamadas automáticas, perspectiva isolada de pavimento, detalhes ampliados em moldura tracejada, QR code e o mesmo estilo na janela 3D
     - [x] G.10b1 Chamadas automáticas nas quatro quinas (fachadas com o nome da rua, reservatório, contenções, escadas), fora da silhueta e sem sobreposição (28/11/2026, D-800)
     - [x] G.10b2 Perspectiva isolada de pavimento com título e escala (28/11/2026, D-801)
-    - [ ] G.10b3 Detalhes ampliados em moldura tracejada ligados ao ponto da figura geral
+    - [x] G.10b3 Detalhes ampliados em moldura tracejada ligados ao ponto da figura geral
     - [ ] G.10b4 QR code do modelo 3D e instruções
     - [ ] G.10b5 O mesmo estilo (Esquemático/Realista) na janela 3D da tela
 - [ ] G.11 (G11A) Relatório de compatibilização exportado das anotações escolhidas e relatórios por disciplina (ANO-03, ANO-04); anotações entram na auditoria final (ANO-02, PLANEJAMENTO 7.5)

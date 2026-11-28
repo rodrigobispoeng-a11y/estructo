@@ -107,6 +107,10 @@ def test_janela_estilo_chamadas_e_fachadas(qtbot):
     assert j.estilo_atual().fachadas == {"Frontal": "Rua Francisco Souza da Cruz"}
     j.chamadas.setChecked(False)
     assert not j.fachadas["Frontal"].isEnabled() and not j.estilo_atual().chamadas
+    # G.10b3: detalhes ampliados (padrão 2; 0 = nenhum)
+    assert j.detalhes_ampliados.value() == 2
+    j.detalhes_ampliados.setValue(0)
+    assert j.estilo_atual().detalhes_ampliados == 0
 
 
 def test_luz_do_chao_para_a_sombra_de_contato():

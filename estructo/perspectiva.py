@@ -139,6 +139,10 @@ def rgb(c: str) -> tuple[float, float, float]:
     return tuple(int(c[i:i + 2], 16) / 255.0 for i in (1, 3, 5))
 
 
+# o que é desenho da folha (não muda a imagem renderizada)
+FOLHA_SO = ("chamadas", "fachadas", "altura_chamada", "pavimento_isolado", "detalhes_ampliados")
+
+
 @dataclass
 class EstiloPerspectiva:
     """O estilo das perspectivas (critério do projeto). Esquemático: cores chapadas por orientação da face, como o
@@ -168,6 +172,8 @@ class EstiloPerspectiva:
     # G.10b2 (28/11/2026): a perspectiva isolada de um pavimento, no alto à direita da folha: «Automático», «Nenhum»
     # ou o nome do pavimento
     pavimento_isolado: str = "Automático"
+    # G.10b3 (28/11/2026): quantos detalhes ampliados (contenções, escadas, reservatório) em moldura tracejada; 0 = sem
+    detalhes_ampliados: int = 2
 
     def cor(self, tipo: str) -> str:
         return self.cores.get(GRUPO_DO_TIPO.get(tipo, "Vigas"), COR_CONCRETO_REF)
@@ -197,13 +203,15 @@ class EstiloPerspectiva:
             erros.append("Perspectiva: nome de fachada inválido (lado: texto).")
         if not isinstance(self.pavimento_isolado, str) or not self.pavimento_isolado.strip():
             erros.append("Perspectiva: pavimento isolado vazio (Automático, Nenhum ou o nome).")
+        if not (isinstance(self.detalhes_ampliados, int) and 0 <= self.detalhes_ampliados <= 4):
+            erros.append("Perspectiva: detalhes ampliados fora de 0 a 4.")
         if not 1.0 <= float(self.altura_chamada) <= 5.0:
             erros.append("Perspectiva: altura do texto das chamadas fora de 1,0 a 5,0 mm.")
         return erros
 
     def para_render(self) -> dict:
         """Só o que muda a imagem (a chave do PNG guardado): sem as chamadas, que são desenho da folha."""
-        return {k: v for k, v in asdict(self).items() if k not in ("chamadas", "fachadas", "altura_chamada", "pavimento_isolado")}
+        return {k: v for k, v in asdict(self).items() if k not in FOLHA_SO}
 
     def para_dict(self) -> dict:
         return asdict(self)
@@ -254,6 +262,8 @@ class Perspectiva:
     pavimentos: tuple = ()
     caixa: tuple = (0.0, 0.0, 1.0, 1.0)       # xmin, ymin, xmax, ymax (m do documento)
     elevacao: float = ELEVACAO_ISOMETRICA
+    # G.10b3: detalhe ampliado = só as peças dentro desta caixa 3D (x0, y0, z0, x1, y1, z1, m do modelo), cortadas nela
+    recorte: tuple = ()
 
     def validar(self) -> list[str]:
         erros = []

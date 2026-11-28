@@ -20,10 +20,12 @@ from estructo import perspectiva as pv
 from estructo.desenho import detalhes_tipicos as dt
 from estructo.desenho import documento as dd
 from estructo.desenho import perspectivas_chamadas as pc
+from estructo.desenho import perspectivas_detalhes as pd
 
 TIPO_APLICACAO = "perspectiva"
-NIVEL_MOLDURA, NIVEL_TITULO, NIVEL_TEXTOS, NIVEL_CHAMADAS = 9, 124, 7, 8
+NIVEL_MOLDURA, NIVEL_TITULO, NIVEL_TEXTOS, NIVEL_CHAMADAS, NIVEL_DETALHES = 9, 124, 7, 8, 10
 NOME_NIVEL_MOLDURA, NOME_NIVEL_CHAMADAS = "Moldura da perspectiva", "Chamadas"
+NOME_NIVEL_DETALHES = "Detalhes ampliados (tracejada)"      # o nome dá a linha tracejada (saida_folha, P.7q)
 TITULO = "PERSPECTIVAS DA ESTRUTURA"
 ALTURA_TITULO_MM, ALTURA_NOTA_MM = 7.0, 2.5
 # G.10b2: a perspectiva isolada de um pavimento, como a «PERSPECTIVA ESQUEMÁTICA - PAVIMENTO LAZER (PERIFERIA)» da
@@ -46,7 +48,8 @@ def e_perspectiva(doc) -> bool:
 
 def figuras(doc) -> list[pv.Perspectiva]:
     dados = (doc.aplicacao or {}).get("dados", {})
-    return [pv.Perspectiva(**{**f, "pavimentos": tuple(f.get("pavimentos", ())), "caixa": tuple(f["caixa"])})
+    return [pv.Perspectiva(**{**f, "pavimentos": tuple(f.get("pavimentos", ())), "caixa": tuple(f["caixa"]),
+                               "recorte": tuple(f.get("recorte", ()))})
             for f in dados.get("figuras", [])]
 
 
@@ -131,11 +134,12 @@ def documento(edificio, largura_mm: float, altura_mm: float, estilo: pv.EstiloPe
     iguais = all(figuras_[i][0] <= celula - espaco for i in range(len(vistas)))
     doc = dd.DocumentoDesenho(tipo="perspectiva", nome=nome, escala=escala, niveis=[
         dd.NivelDesenho(NIVEL_TEXTOS, "Textos"), dd.NivelDesenho(NIVEL_MOLDURA, NOME_NIVEL_MOLDURA),
-        dd.NivelDesenho(NIVEL_TITULO, "Título"), dd.NivelDesenho(NIVEL_CHAMADAS, NOME_NIVEL_CHAMADAS)])
+        dd.NivelDesenho(NIVEL_TITULO, "Título"), dd.NivelDesenho(NIVEL_CHAMADAS, NOME_NIVEL_CHAMADAS),
+        dd.NivelDesenho(NIVEL_DETALHES, NOME_NIVEL_DETALHES)])
     linhas = [list(range(k, min(k + colunas, len(vistas)))) for k in range(0, len(vistas), colunas)]
     altura_linhas = [max(figuras_[i][1] for i in lin) for lin in linhas]
     y = sum(altura_linhas) + espaco * (len(linhas) - 1)
-    figs, ids = [], []
+    figs, ids, postos = [], [], []
     for lin, h in zip(linhas, altura_linhas):
         y -= h
         x = 0.0
@@ -147,6 +151,7 @@ def documento(edificio, largura_mm: float, altura_mm: float, estilo: pv.EstiloPe
             ix = x + margens[i][0]
             iy = y + (h - hf) / 2 + margens[i][1]
             caixa = (ix, iy, ix + tamanhos[i][0], iy + tamanhos[i][1])
+            postos.append((i, ix, iy))
             ret = dt.Primitiva("Polilinha", [(caixa[0], caixa[1]), (caixa[2], caixa[1]), (caixa[2], caixa[3]),
                                              (caixa[0], caixa[3])], fechada=True)
             o = dd.ObjetoDesenho(NIVEL_MOLDURA, primitiva=ret)
@@ -159,6 +164,19 @@ def documento(edificio, largura_mm: float, altura_mm: float, estilo: pv.EstiloPe
             x += w + espaco
         y -= espaco
     topo = sum(altura_linhas) + espaco * (len(linhas) - 1)
+    if fachadas and estilo.detalhes_ampliados > 0:
+        cascos = [preparadas[i].cascos if estilo.chamadas else pc.silhueta(prismas, vistas[i], origem=extensoes[i][:2])
+                  for i in range(len(vistas))]
+        for d in detalhes_ampliados(edificio, prismas, vistas, extensoes, tamanhos, postos, cascos, chamadas,
+                                    escala, largura_mm * m, topo, estilo.detalhes_ampliados):
+            for prim in [pd.retangulo(d.regiao)] + pd.moldura(d.quadro, pd.RAIO_MM * m):
+                doc.objetos.append(dd.ObjetoDesenho(NIVEL_DETALHES, primitiva=prim))
+            doc.objetos.append(dd.ObjetoDesenho(NIVEL_CHAMADAS, primitiva=pd.ligacao(d.regiao, d.quadro)))
+            o = dd.ObjetoDesenho(NIVEL_MOLDURA, primitiva=pd.retangulo(d.imagem))
+            doc.objetos.append(o)
+            ids.append(o.id)
+            figs.append(asdict(pv.Perspectiva(vista=vistas[d.figura], pavimentos=tuple(pavimentos), caixa=d.imagem,
+                                              recorte=d.recorte)))
     base_titulo = topo + (ALTURA_SUBTITULO_MM * 1.6 * m if subtitulo else 0.0)
     doc.objetos.append(_texto(titulo, 0.0, base_titulo + altura_titulo_mm * 1.5 * m, altura_titulo_mm, NIVEL_TITULO,
                               negrito=titulo == TITULO))
@@ -169,6 +187,55 @@ def documento(edificio, largura_mm: float, altura_mm: float, estilo: pv.EstiloPe
     doc.aplicacao = {"tipo": TIPO_APLICACAO, "objetos": ids,
                      "dados": {"estilo": estilo.para_dict(), "figuras": figs, "pavimentos": list(pavimentos)}}
     return doc
+
+
+LIMITE_PONTOS_VISIBILIDADE = 60
+
+
+def detalhes_ampliados(edificio, prismas, vistas, extensoes, tamanhos, postos, cascos, chamadas, escala: int,
+                       largura: float, topo: float, maximo: int) -> list[pd.Detalhe]:
+    """G.10b3: os detalhes ampliados da folha geral (m do documento). Cada região (`pd.regioes`, na ordem) vai para a
+    figura em que mais aparece (empate: a que ainda não tem detalhe, depois a primeira), se não ocupa mais que
+    `pd.AREA_MAXIMA` dela; a moldura no lugar livre da área (0..largura × 0..topo) mais perto da região, sem tocar
+    as silhuetas, as chamadas e as outras molduras. Até `maximo` detalhes."""
+    ocup = pd.Ocupacao(0.0, 0.0, largura, topo, escala)
+    for i, ix, iy in postos:
+        for c in cascos[i]:
+            ocup.poligono([(x + ix, y + iy) for x, y in c])
+        for c in chamadas[i]:
+            ocup.retangulo((c.caixa[0] + ix, c.caixa[1] + iy, c.caixa[2] + ix, c.caixa[3] + iy))
+            ocup.linha((c.ponta[0] + ix, c.ponta[1] + iy), (c.quebra[0] + ix, c.quebra[1] + iy))
+    lugar = {i: (ix, iy) for i, ix, iy in postos}
+    saida: list[pd.Detalhe] = []
+    usadas: set[int] = set()
+    for r in sorted(pd.regioes(edificio, prismas), key=lambda q: q.prioridade):
+        if len(saida) >= maximo:
+            break
+        alvo = [p for p in prismas if p.id in r.alvo_ids]
+        pontos = pd.pontos_de_visibilidade(alvo)
+        if len(pontos) > LIMITE_PONTOS_VISIBILIDADE:
+            passo = len(pontos) / LIMITE_PONTOS_VISIBILIDADE
+            pontos = [pontos[int(k * passo)] for k in range(LIMITE_PONTOS_VISIBILIDADE)]
+        pecas = pd.recortar_regiao(prismas, r.caixa)
+        opcoes = []
+        for i, vista in enumerate(vistas):
+            if i not in lugar or not pecas:
+                continue
+            x0, y0, x1, y1 = pd.caixa_projetada(pecas, vista)
+            if (x1 - x0) * (y1 - y0) > pd.AREA_MAXIMA * tamanhos[i][0] * tamanhos[i][1]:
+                continue                            # a região já aparece grande: não precisa de detalhe
+            vis = pd.pontos_visiveis(pontos, vista, prismas, r.alvo_ids)
+            opcoes.append((-vis, i in usadas, i))
+        for _vis, _usada, i in sorted(opcoes):
+            ix, iy = lugar[i]
+            origem = (ix - extensoes[i][0], iy - extensoes[i][1])
+            d = pd.ampliar(r, prismas, vistas[i], origem, escala, ocup)
+            if d is not None:
+                d.figura = i
+                usadas.add(i)
+                saida.append(d)
+                break
+    return saida
 
 
 def pavimento_isolado(edificio, estilo: pv.EstiloPerspectiva):
@@ -245,6 +312,8 @@ def arquivo_da_figura(edificio, figura: pv.Perspectiva, estilo: pv.EstiloPerspec
     if funcao is None or edificio is None:
         return None
     prismas = pv.prismas_da_perspectiva(edificio, figura.pavimentos)
+    if figura.recorte:                              # G.10b3: o detalhe ampliado, só a região cortada
+        prismas = pd.recortar_regiao(prismas, figura.recorte)
     if not prismas:
         return None
     lw, la = pv.pixels(largura_mm, estilo.dpi), pv.pixels(altura_mm, estilo.dpi)

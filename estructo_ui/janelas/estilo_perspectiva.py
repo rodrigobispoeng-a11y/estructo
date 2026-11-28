@@ -172,6 +172,14 @@ class JanelaEstiloPerspectiva(QDialog):
         self.pavimento_isolado.setToolTip("Automático: o pavimento de maior área de laje que não é o tipo nem a "
                                           "fundação. Sai com título e escala usual no alto à direita da folha.")
         form_ch.addRow("Perspectiva isolada do pavimento", self.pavimento_isolado)
+        # G.10b3: detalhes ampliados (contenções, escadas, reservatório) em moldura tracejada
+        self.detalhes_ampliados = QSpinBox()
+        self.detalhes_ampliados.setObjectName("detalhesAmpliados")
+        self.detalhes_ampliados.setRange(0, 4)
+        self.detalhes_ampliados.setToolTip("Quantos detalhes ampliados a folha leva (0 = nenhum): a região da "
+                                           "contenção, da escada ou do reservatório marcada em tracejado numa "
+                                           "perspectiva geral e mostrada sozinha, ampliada, numa moldura tracejada.")
+        form_ch.addRow("Detalhes ampliados", self.detalhes_ampliados)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")
         coluna.addWidget(self.barra)
@@ -200,6 +208,7 @@ class JanelaEstiloPerspectiva(QDialog):
         self.chamadas.toggled.connect(lambda *_: self._atualizar())
         self.altura_chamada.valueChanged.connect(lambda *_: self._atualizar())
         self.pavimento_isolado.currentIndexChanged.connect(lambda *_: self._atualizar())
+        self.detalhes_ampliados.valueChanged.connect(lambda *_: self._atualizar())
         for campo in self.fachadas.values():
             campo.textChanged.connect(lambda *_: self._atualizar())
 
@@ -228,6 +237,7 @@ class JanelaEstiloPerspectiva(QDialog):
             if self.pavimento_isolado.findText(e.pavimento_isolado) < 0:
                 self.pavimento_isolado.addItem(e.pavimento_isolado)
             self.pavimento_isolado.setCurrentText(e.pavimento_isolado)
+            self.detalhes_ampliados.setValue(e.detalhes_ampliados)
         self._carregando = False
         self._atualizar()
 
@@ -242,7 +252,8 @@ class JanelaEstiloPerspectiva(QDialog):
             dpi=int(self.dpi.value()), chamadas=self.chamadas.isChecked(),
             fachadas={k: c.text().strip() for k, c in self.fachadas.items() if c.text().strip()},
             altura_chamada=float(self.altura_chamada.value()),
-            pavimento_isolado=self.pavimento_isolado.currentText())
+            pavimento_isolado=self.pavimento_isolado.currentText(),
+            detalhes_ampliados=int(self.detalhes_ampliados.value()))
 
     def criterios(self):
         return replace(self._original, estilo_perspectiva=self.estilo_atual().para_dict())

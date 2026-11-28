@@ -95,3 +95,50 @@ def test_fluencia_na_grelha_no_mapa_das_flechas(faixa):
     assert any("φ = 2,25" in a or "φ = 2.25" in a for a in fl.avisos)
     # alvenaria = visual menos o peso próprio imediato (2,5 de 6,5 kN/m² na QP): fica entre 0 e a visual
     assert 0.0 < _relativa(fl, "alvenaria") < _relativa(fl, "visual")
+
+
+# ---------------------------------------------------------------- painel «Carga × flecha» (D-729)
+
+
+def test_passo_redondo_do_eixo():
+    from estructo_ui.janelas.curva_carga_flecha import passo_redondo
+    # 5 passos de 1, 2, 2,5 ou 5 × 10ⁿ: 7,3 cm → passo 2 (eixo até 10); 0,9 → 0,2; 12 → 2,5
+    assert passo_redondo(7.3) == pytest.approx(2.0)
+    assert passo_redondo(0.9) == pytest.approx(0.2)
+    assert passo_redondo(12.0) == pytest.approx(2.5)
+
+
+def test_painel_carga_flecha_na_faixa(faixa, qtbot):
+    """Botão «Carga × flecha» com a laje escolhida: a janela mostra a curva no ponto de maior flecha dela. Oráculo à
+    mão (o mesmo do L.6k): m = p·lx²/8 atinge Mr = 1,5·fct,m·Ic/yt = 7,24 kN·m/m com p = 8·7,24/16 = 3,62 kN/m², fração
+    3,62/6,5 = 0,557: a primeira etapa de 10 % acima dela, 0,6, já se afasta da linear."""
+    from estructo.analitico import vista as va
+    from estructo_ui.janelas.visualizador_esforcos import VisualizadorEsforcos
+    proj, ed, ter, _as, _d = faixa
+    proj.criterios = []
+    ic = 1.0 * 0.10 ** 3 / 12
+    mr = 1.5 * 0.3 * 30 ** (2 / 3) * 1000 * ic / 0.05
+    assert mr == pytest.approx(7.24, abs=0.01) and 8 * mr / 16 / 6.5 == pytest.approx(0.557, abs=0.001)
+    chave = next(k for _r, k in va.modelos_do_edificio(ed) if k and va.chave_da_grelha(k)[0] == ter.id)
+    j = VisualizadorEsforcos(proj, ed, chave, "My", em_segundo_plano=False)
+    qtbot.addWidget(j)
+    assert not j.acao_carga_flecha.isEnabled()
+    j.acao_flechas.setChecked(True)
+    assert j.acao_carga_flecha.isEnabled() and j.flechas.processamento is not None
+    laje = j.flechas.lajes[0]
+    j.selecionado = laje.laje_id
+    no = j.no_da_carga_flecha()
+    x, y, _z = j.flechas.nos[no]
+    assert math.hypot(x - laje.ponto[0], y - laje.ponto[1]) < 1e-6
+    j.acao_carga_flecha.trigger()
+    jan = j.janela_carga_flecha
+    c = jan.curva
+    assert c.no == no and c.fracao_fissuracao == pytest.approx(0.6)
+    assert jan.tabela.rowCount() == len(c.pontos) - 1 == 10
+    fim = c.pontos[-1]
+    for r, p in enumerate(c.pontos[1:]):             # a coluna linear é a reta: fração × a flecha linear final
+        assert float(jan.tabela.item(r, 1).text().replace(",", ".")) == pytest.approx(p.fracao * fim.flecha_linear * 100,
+                                                                                      abs=0.0006)
+    assert f"laje {laje.nome}" in jan.resumo.text() and "fissuração a partir de 60 %" in jan.resumo.text()
+    j.acao_flechas.setChecked(False)
+    assert not j.acao_carga_flecha.isEnabled()

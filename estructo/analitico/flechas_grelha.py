@@ -116,6 +116,8 @@ class FlechasGrelha:
     verificacoes: dict[str, Verificacao] = field(default_factory=dict)
     atual: str = "visual"
     avisos: list[str] = field(default_factory=list)
+    # D-729: o processamento da grelha usado (para a curva carga × flecha do painel, sem refazer as vigas)
+    processamento: object = field(default=None, repr=False, compare=False)
 
     @property
     def verificacao(self) -> Verificacao:
@@ -405,7 +407,7 @@ def calcular(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=Non
                 deformadas_qp[vp.viga_id] = f
             except (ValueError, KeyError, RuntimeError) as erro:
                 avisos.append(f"{vp.nome}: flecha não calculada ({erro})")
-    fl = FlechasGrelha(pavimento_id, nos, barras, avisos=avisos + list(nl.avisos))
+    fl = FlechasGrelha(pavimento_id, nos, barras, avisos=avisos + list(nl.avisos), processamento=proc)
     combs = combinacoes_das_verificacoes(proc.combinacoes, tipos, t0=dif.t0_meses)
     if longo is not None:                         # D-729: sem o (1 + αf); a visual é a grelha do longo prazo
         combs["visual"] = replace(qp, nome=f"{qp.nome} (fluência)")

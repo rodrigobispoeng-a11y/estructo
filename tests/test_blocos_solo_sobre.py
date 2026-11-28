@@ -111,3 +111,24 @@ def test_janela_do_bloco_solo_pelo_dfs_ou_informado(qtbot):
     d.altura_solo.setValue(1.5)
     assert d.altura_solo.isEnabled() and d.valores()["altura_solo"] == pytest.approx(1.5)
     assert DialogoBloco(anteriores={"altura_solo": 0.8}).valores()["altura_solo"] == pytest.approx(0.8)
+
+
+def test_permanentes_favoraveis_sem_o_solo():
+    # D-206/D-700: na combinação favorável (tração nas estacas) o solo sai. Bloco do primeiro teste com 18 kPa,
+    # γ = 1,0 no concreto e 0 no solo: W = 80 kN; com N = −400 (arrancamento), cada estaca (−400 + 80)/4 = −80
+    from estructo.fundacoes.blocos.contrato import fator_do_peso
+    b = _contrato(18.0)
+    fav = Carregamento("F", {"P1": Esforcos(N=-400.0)}, True, 1.0, fator_solo=0.0)
+    assert fator_do_peso(b, fav) * b.peso_por_volume == pytest.approx(25.0)
+    assert [r.normal for r in nokkentved(b, fav).estacas] == pytest.approx([-80.0] * 4)
+    # desfavorável: o solo com o γ do peso próprio (1,4)
+    des = Carregamento("D", {"P1": Esforcos(N=0.0)}, True, 1.4)
+    assert fator_do_peso(b, des) == pytest.approx(1.4)
+
+
+def test_combinacoes_favoraveis_marcam_o_solo_fora():
+    from estructo.fundacoes.blocos.cargas import CasoCarga, gerar
+    combs, _ = gerar([CasoCarga("G", "permanente", {"P1": Esforcos(N=500.0)})])
+    fav = [c for c in combs if "favoráveis" in c.nome]
+    assert fav and all(c.carregamento.fator_solo == 0.0 for c in fav)
+    assert all(c.carregamento.fator_solo is None for c in combs if "favoráveis" not in c.nome)

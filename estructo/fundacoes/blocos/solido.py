@@ -31,7 +31,7 @@ from scipy.sparse.linalg import spsolve
 
 from estructo.fundacoes.blocos import reacoes as rc
 from estructo.fundacoes.blocos.bielas import modulo_ecs
-from estructo.fundacoes.blocos.contrato import Bloco, Carregamento
+from estructo.fundacoes.blocos.contrato import Bloco, Carregamento, fator_do_peso
 
 NU = 0.2                      # NBR 6118:2023, 8.2.9
 PENALIDADE = 1e6              # apoio rígido: mola = PENALIDADE·E·1 m
@@ -571,7 +571,7 @@ def espaco_grosso(K, Z):
 
 def forcas_reduzidas(s: Sistema, carga: Carregamento) -> np.ndarray:
     """Vetor de cargas reduzido do carregamento: peso próprio (fator da carga) e os esforços dos pilares."""
-    Fr = s.T.T @ (s.f_peso * carga.fator_peso_proprio) if carga.com_peso_proprio else np.zeros(s.Kr.shape[0])
+    Fr = s.T.T @ (s.f_peso * fator_do_peso(s.bloco, carga)) if carga.com_peso_proprio else np.zeros(s.Kr.shape[0])
     Fr = np.array(Fr, dtype=float)
     for p in s.bloco.pilares:
         es = carga.esforcos.get(p.id)
@@ -588,7 +588,7 @@ def resultado(s: Sistema, ur: np.ndarray, carga: Carregamento, com_tensoes: bool
     resultantes de seção, que não precisam dele)."""
     m, E = s.malha, s.modulo
     u = s.T @ ur
-    volume = tuple(carga.fator_peso_proprio * v for v in s.peso) if carga.com_peso_proprio else (0.0, 0.0, 0.0)
+    volume = tuple(fator_do_peso(s.bloco, carga) * v for v in s.peso) if carga.com_peso_proprio else (0.0, 0.0, 0.0)
     reac = {}
     tot = np.zeros(3)
     for e in s.bloco.estacas:
@@ -598,7 +598,7 @@ def resultado(s: Sistema, ur: np.ndarray, carga: Carregamento, com_tensoes: bool
         Rx, Ry = -kt * u[3 * centro], -kt * u[3 * centro + 1]
         reac[e.id] = (float(Rx), float(Ry), float(Rz))
         tot += (Rx, Ry, Rz)
-    F = s.f_peso * carga.fator_peso_proprio if carga.com_peso_proprio else np.zeros(3 * len(m.nos))
+    F = s.f_peso * fator_do_peso(s.bloco, carga) if carga.com_peso_proprio else np.zeros(3 * len(m.nos))
     cargas = np.array([F[0::3].sum(), F[1::3].sum(), F[2::3].sum()])
     for es in carga.esforcos.values():
         cargas += (es.Vx, es.Vy, -es.N)
@@ -680,12 +680,13 @@ def unitarios(s: Sistema, componentes, peso: bool) -> tuple[np.ndarray, list]:
     return resolver_varios(s.Kr, F, grosso=s.grosso()), chaves
 
 
-def coeficientes(chaves: list, carga: Carregamento) -> np.ndarray:
+def coeficientes(chaves: list, carga: Carregamento, bloco: Bloco | None = None) -> np.ndarray:
     """Fatores da superposição dos unitários (`unitarios`) que dão o carregamento."""
     c = np.zeros(len(chaves))
     for j, k in enumerate(chaves):
         if k == "peso":
-            c[j] = carga.fator_peso_proprio if carga.com_peso_proprio else 0.0
+            c[j] = (carga.fator_peso_proprio if bloco is None else fator_do_peso(bloco, carga)) \
+                if carga.com_peso_proprio else 0.0
         else:
             es = carga.esforcos.get(k[0])
             if es is not None:

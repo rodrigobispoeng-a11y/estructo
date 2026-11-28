@@ -287,6 +287,18 @@ class Carregamento:
     esforcos: dict = field(default_factory=dict)   # id do pilar -> Esforcos
     com_peso_proprio: bool = True
     fator_peso_proprio: float = 1.0                 # γ do peso próprio nesta combinação
+    # Q.4d (D-700, D-206): γ do solo sobre o bloco; None = o do peso próprio. Na combinação das permanentes favoráveis
+    # (tração nas estacas) o solo sai (0), hipótese conservadora da D-206
+    fator_solo: float | None = None
+
+
+def fator_do_peso(bloco: Bloco, carga: Carregamento) -> float:
+    """Fator que multiplica o peso por volume do bloco com o solo (`peso_por_volume`) nesta combinação:
+    (γ_c·f_pp + q_s·f_solo)/(γ_c + q_s), q_s = solo/h. Sem solo, ou com o solo no mesmo fator, é o `fator_peso_proprio`."""
+    fpp = carga.fator_peso_proprio
+    fs = fpp if carga.fator_solo is None else carga.fator_solo
+    qs = bloco.solo / bloco.altura
+    return (bloco.gama * fpp + qs * fs) / (bloco.gama + qs)
 
 
 # ------------------------------------------------------------------------------------- serialização (P.7, editor)

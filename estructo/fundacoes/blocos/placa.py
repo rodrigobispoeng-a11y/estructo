@@ -36,7 +36,7 @@ import scipy.sparse.linalg as spl
 
 from estructo.fundacoes.blocos import grelha as gr
 from estructo.fundacoes.blocos import reacoes as rc
-from estructo.fundacoes.blocos.contrato import Bloco, Carregamento
+from estructo.fundacoes.blocos.contrato import Bloco, Carregamento, fator_do_peso
 from estructo.normas.materiais_6118 import modulo_secante
 
 NU = 0.2                       # NBR 6118, 8.2.9
@@ -211,7 +211,7 @@ def calcular(bloco: Bloco, carga: Carregamento, passo: float | None = None, modu
         for x, y, f in _pilar(bloco, p, e.N, e.Mx - (h - z0) * e.Vy, e.My + (h - z0) * e.Vx):
             _distribuir(m, idx, F, x, y, f, f"{bloco.id}: pilar {pid}")
     if carga.com_peso_proprio:
-        q = bloco.peso_por_volume * h * carga.fator_peso_proprio
+        q = bloco.peso_por_volume * h * fator_do_peso(bloco, carga)
         for i, j, _f in m.elementos:
             a, cx, cy = gr._faixa(bloco.contorno, m.xs[i], m.xs[i + 1], m.ys[j], m.ys[j + 1])
             _distribuir(m, idx, F, cx, cy, q * a, f"{bloco.id}: peso próprio")

@@ -38,7 +38,7 @@ import numpy as np
 from estructo.analitico.solver import nucleo as nc
 from estructo.fundacoes.blocos import geometria as gm
 from estructo.fundacoes.blocos import reacoes as rc
-from estructo.fundacoes.blocos.contrato import Bloco, Carregamento, area_centroide
+from estructo.fundacoes.blocos.contrato import Bloco, Carregamento, area_centroide, fator_do_peso
 from estructo.normas.materiais_6118 import modulo_secante
 
 NU = 0.2                       # NBR 6118, 8.2.9
@@ -218,7 +218,7 @@ def calcular(bloco: Bloco, carga: Carregamento, passo: float | None = None, modu
         # transferência ao plano das cabeças: (0, 0, h − z0) × (Vx, Vy, −N)
         soma(g.no_pilar[pid], np.array([0.0, 0.0, -e.N, e.Mx - (h - z0) * e.Vy, e.My + (h - z0) * e.Vx, 0.0]))
     if carga.com_peso_proprio:
-        q = bloco.peso_por_volume * h * carga.fator_peso_proprio
+        q = bloco.peso_por_volume * h * fator_do_peso(bloco, carga)
         for no, a, cx, cy in _celulas(bloco, g):
             w = q * a
             r = np.array([cx - g.nos[no][0], cy - g.nos[no][1], h / 2 - z0])

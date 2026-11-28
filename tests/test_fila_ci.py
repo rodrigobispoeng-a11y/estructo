@@ -502,3 +502,13 @@ def test_com_lote_a_rodada_do_evento_do_pr_nao_conta_como_verde(lote):
     _avancar(api)
     assert not _tipos(api, "mesclar")
     assert _tipos(api, "disparar")[0][2]["lote"] == "#1@a,#2@b"
+
+
+def test_workflow_compara_fila_lote_por_format():
+    """Variável que não existe vale null, e null == '0' é verdadeiro nas expressões do Actions (os dois viram número).
+
+    Comparar vars.FILA_LOTE direto religava a suíte em cada PR e desligava o fila-pr (28/11/2026)."""
+    import re
+    texto = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "testes.yml").read_text(encoding="utf-8")
+    assert not re.search(r"(?<!')vars\.FILA_LOTE\s*[!=]=", texto)
+    assert texto.count("format('{0}', vars.FILA_LOTE)") == 3

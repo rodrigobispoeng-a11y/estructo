@@ -52,7 +52,7 @@ PREFIXO_RODADA_FILA = "fila PR #"
 PREFIXO_LOTE = "fila lote "
 RAMO_LOTE = "fila/lote"
 LOTE_MINIMO = 2
-LOTE_MAXIMO = 12
+LOTE_MAXIMO = 40  # 28/11: «agrupar o máximo de PRs» (Eng. Rodrigo)
 NA_VEZ_PADRAO = 3
 MAX_ATRAS = 5
 MAX_TENTATIVAS = 2  # rodada que caiu com o runner é refeita uma vez pela fila
@@ -250,6 +250,15 @@ def lote_ligado() -> bool:
     return (os.environ.get("FILA_LOTE") or "1").strip() != "0"
 
 
+def _rodadas_do_pr(api: Api, sha: str) -> list[dict]:
+    """Rodadas que contam para o estado do CI de um PR. Com o lote ligado, só as disparadas pela fila (o evento do PR
+    não roda testes: só chama a fila, que junta o PR ao próximo lote; uma rodada dessas «verde» não testou nada)."""
+    rodadas = api.rodadas(head_sha=sha)
+    if lote_ligado():
+        rodadas = [r for r in rodadas if r.get("event", "workflow_dispatch") == "workflow_dispatch"]
+    return rodadas
+
+
 def pode_mesclar(api: Api, main: str, pr: dict, atras: int) -> bool:
     """PR verde pode entrar se o ramo contém a main atual ou se o que a main ganhou depois da base testada não mexe
     em nenhum arquivo do PR (no máximo MAX_ATRAS commits atrás). Com 3 na vez, o 2º e o 3º verdes entram assim, sem
@@ -407,7 +416,7 @@ def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | 
             n, sha = pr["number"], pr["head"]["sha"]
             if n in um_a_um:
                 continue
-            estado = estado_do_ci(api.rodadas(head_sha=sha), ignorar_id=rodada_atual)
+            estado = estado_do_ci(_rodadas_do_pr(api, sha), ignorar_id=rodada_atual)
             if estado == "rodando":
                 continue
             atras = api.atras_da_main(main, sha)
@@ -443,14 +452,14 @@ def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | 
         n, sha = pr["number"], pr["head"]["sha"]
         if um_a_um is not None and n not in um_a_um:
             continue
-        estado = estado_do_ci(api.rodadas(head_sha=sha), ignorar_id=rodada_atual)
+        estado = estado_do_ci(_rodadas_do_pr(api, sha), ignorar_id=rodada_atual)
         if verde and verde == (n, sha):
             estado = "verde"
         if estado == "rodando":
             log(f"#{n}: CI em andamento; segue para o próximo")
             continue
         if estado == "vermelho":
-            ultima = ultima_concluida(api.rodadas(head_sha=sha), rodada_atual)
+            ultima = ultima_concluida(_rodadas_do_pr(api, sha), rodada_atual)
             if ultima and queda_de_runner(api, ultima):
                 if ultima.get("run_attempt", 1) < MAX_TENTATIVAS:
                     try:

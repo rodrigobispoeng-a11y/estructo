@@ -65,16 +65,32 @@ def abertura(t: float, n: int, phi: float, s: float, cobrimento: float, fck: flo
     eta1 = anc.eta1(fyk)
     if eta1 is None:
         raise ValueError(f"fissuração do tirante: aço de fyk {fyk:g} MPa sem η1 na tabela 8.2")
-    a = _area(phi)
-    sigma = max(t, 0.0) / (n * a)
-    f = phi / 10.0
-    largura = min(s, 15.0 * f) if n > 1 else 15.0 * f
-    acri = largura * (cobrimento + f / 2.0 + 7.5 * f)
-    rho = a / acri
-    base = phi / (12.5 * eta1) * sigma / ES_KN_CM2
-    wk1 = base * (4.0 / rho + 45.0)
-    wk2 = base * 3.0 * sigma / (anc.fctm(fck) / 10.0)
+    sigma = max(t, 0.0) / (n * _area(phi))
+    acri, rho, wk1, wk2 = _wk(sigma, phi, s if n > 1 else math.inf, cobrimento, fck, eta1)
     return FissuracaoTirante(linha, combinacao, t, n, phi, s, sigma, acri, rho, wk1, wk2, wk_lim)
+
+
+def _wk(sigma: float, phi: float, s: float, cobrimento: float, fck: float, eta1: float
+        ) -> tuple[float, float, float, float]:
+    """(Acri cm², ρri, wk1 mm, wk2 mm) de 17.3.3.2 para a barra de φ (mm) a s (cm) com σs (kN/cm²): Acri = mín(s; 15φ)
+    × (c + φ/2 + 7,5φ), ρri = Aφ/Acri."""
+    f = phi / 10.0
+    acri = min(s, 15.0 * f) * (cobrimento + f / 2.0 + 7.5 * f)
+    rho = _area(phi) / acri
+    base = phi / (12.5 * eta1) * sigma / ES_KN_CM2
+    return acri, rho, base * (4.0 / rho + 45.0), base * 3.0 * sigma / (anc.fctm(fck) / 10.0)
+
+
+def sigma_estadio2(m: float, b: float, d: float, as_t: float, alfa_e: float) -> tuple[float, float, float]:
+    """(x cm, I cm⁴, σs kN/cm²) da seção retangular fissurada (estádio II, concreto à tração desprezado, aço
+    homogeneizado por αe = Es/Ecs, D-291): b·x²/2 = αe·As·(d − x); I = b·x³/3 + αe·As·(d − x)²; σs = αe·M·(d − x)/I.
+    M em kN·m, b e d em cm, As em cm²."""
+    if as_t <= 0 or b <= 0 or d <= 0:
+        raise ValueError("estádio II: diga b, d e As positivos")
+    k = alfa_e * as_t / b
+    x = k * (-1.0 + math.sqrt(1.0 + 2.0 * d / k))
+    i = b * x ** 3 / 3.0 + alfa_e * as_t * (d - x) ** 2
+    return x, i, alfa_e * 100.0 * max(m, 0.0) * (d - x) / i
 
 
 def tracoes_frequentes(bloco, combinacoes, criterios=None) -> dict[tuple, tuple[float, str]]:
@@ -190,3 +206,61 @@ def verificar_armacao(bloco, armacao, combinacoes, criterios=None, wk_lim: float
         saida.append(abertura(t, m.quantidade * m.grupos, m.bitola, float(m.espacamento_cm or 15.0 * m.bitola / 10),
                               c_cm, bloco.fck, fyk, wk_lim, (f"malha {d}", 0.0), comb))
     return ConferenciaFissuracao(tuple(saida), tuple(avisos))
+
+
+def alfa_e(fck: float, agregado: str = "granito") -> float:
+    """αe = Es/Ecs (D-291), Es = 210 GPa (8.3.5) e Ecs de 8.2.8 pelo agregado."""
+    from estructo.vigas.els import modulo
+    return ES_KN_CM2 * 10.0 / modulo(fck, agregado).ecs
+
+
+def verificar_flexivel(bloco, armacao, combinacoes, criterios=None, wk_lim: float = WK_LIM_PADRAO,
+                       d_linha: float | None = None, agregado: str = "granito") -> ConferenciaFissuracao:
+    """Q.6e3: abertura das fissuras do bloco FLEXÍVEL (Q.7, D-650) pelo modelo sólido, nas combinações frequentes.
+
+    No flexível a armadura do fundo é a malha uniforme (peças «malha x»/«malha y», D-437) e o esforço é de placa: em
+    cada direção, das seções de flexão do `flexivel` (S1 do CEB-70 em cada lado de cada pilar e a varredura fora do
+    miolo dos pilares), a de maior momento positivo de serviço (tração no fundo) em cada combinação frequente, com a
+    largura b do bloco no corte. Na seção:
+    - As = Aφ·b/s da malha (só a malha, sem o U de baixo da gaiola do B10: hipótese conservadora, σs maior);
+    - d = h − c − φ/2, c = máx(cobrimento; embutimento), como no tirante (D-202);
+    - σs no estádio II (`sigma_estadio2`), αe = Es/Ecs (D-291);
+    - wk de 17.3.3.2 com Acri = mín(s; 15φ) × (c + φ/2 + 7,5φ) (`_wk`).
+    Fica a pior seção de cada direção. As cargas frequentes vão ao sólido como as do ELU (mesmos pilares e peso
+    próprio do carregamento)."""
+    from estructo.fundacoes.blocos import flexivel as fl
+    from estructo.fundacoes.blocos.cargas import FREQUENTE
+    from estructo.fundacoes.blocos.reacoes import ForaDoDominio
+    freq = [c for c in combinacoes if c.finalidade == FREQUENTE]
+    if not freq:
+        return ConferenciaFissuracao((), ("abertura de fissuras não verificada: sem combinação frequente",))
+    malhas = {p.familia.split()[-1]: p for p in armacao.pecas if p.familia.startswith("malha ")}
+    avisos = [f"abertura de fissuras do bloco flexível não verificada em {d}: sem a malha uniforme no detalhe"
+              for d in ("x", "y") if d not in malhas]
+    if not malhas:
+        return ConferenciaFissuracao((), tuple(avisos))
+    try:
+        env = fl.calcular_varios(bloco, [c.carregamento for c in freq], d_linha=d_linha)
+    except (ForaDoDominio, ValueError, RuntimeError) as erro:
+        return ConferenciaFissuracao((), (f"abertura de fissuras do bloco flexível não verificada: o modelo sólido da "
+                                          f"combinação frequente não roda ({erro})",))
+    eta1 = anc.eta1(float(getattr(bloco, "fyk", 500.0)))
+    ae = alfa_e(bloco.fck, agregado)
+    c_cm = 100.0 * max(float(bloco.cobrimento), float(bloco.embutimento))
+    pior: dict = {}
+    for r in env.resultados:
+        for sec in r.secoes:
+            m = malhas.get(sec.eixo)
+            if m is None or sec.M <= 0:
+                continue
+            phi, s = m.bitola, float(m.espacamento_cm or 15.0 * m.bitola / 10.0)
+            b = 100.0 * sec.b
+            as_t = _area(phi) * b / s
+            d = 100.0 * bloco.altura - c_cm - phi / 20.0
+            _x, _i, sigma = sigma_estadio2(sec.M, b, d, as_t, ae)
+            acri, rho, wk1, wk2 = _wk(sigma, phi, s, c_cm, bloco.fck, eta1)
+            ft = FissuracaoTirante((f"malha {sec.eixo}", round(sec.posicao, 6)), r.carga, sigma * as_t,
+                                   max(1, round(b / s)), phi, s, sigma, acri, rho, wk1, wk2, wk_lim)
+            if sec.eixo not in pior or ft.wk > pior[sec.eixo].wk:
+                pior[sec.eixo] = ft
+    return ConferenciaFissuracao(tuple(pior[d] for d in sorted(pior)), tuple(avisos))

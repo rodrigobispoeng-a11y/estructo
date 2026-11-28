@@ -96,45 +96,117 @@ def gerar_pdf(projeto, edificio, caminho, disciplinas=None, incluir_internas: bo
                        getattr(getattr(projeto, "obra", None), "autores", []) or []))
         doc.total_paginas = total_paginas
         pagina = mp._pagina(cabecalho, rodape)
-        doc.build(montar(), onFirstPage=pagina, onLaterPages=pagina)
+        def primeira(c, documento, pagina=pagina):
+            c.showOutline()                   # o leitor abre com os marcadores (disciplina › item › comentário)
+            pagina(c, documento)
+        doc.build(montar(), onFirstPage=primeira, onLaterPages=pagina)
         total_paginas = doc.page
     return n
 
 
+def comentarios(anotacao) -> list[str]:
+    """Os comentários do item, na ordem em que aparecem no relatório: a descrição e cada texto marcado na vista."""
+    return ([anotacao.descricao.strip()] if anotacao.descricao.strip() else []) + textos_marcados(anotacao)
+
+
+def navegacao(grupos) -> list[dict]:
+    """Roteiro de navegação do relatório (pedido do Eng. Rodrigo de 27/11/2026: navegar entre disciplinas, itens e
+    comentários): um registro por item, com a âncora dele, a da disciplina, as dos comentários e as do item anterior e
+    do próximo (None nas pontas), na ordem do relatório."""
+    itens = []
+    for k, (disc, lista) in enumerate(grupos, start=2):
+        for j, a in enumerate(lista, start=1):
+            itens.append({"anotacao": a, "numero": f"{k}.{j}", "ancora": f"item-{k}-{j}",
+                          "area": f"area-{k}", "disciplina": disc,
+                          "comentarios": [f"item-{k}-{j}-c{c}" for c in range(1, len(comentarios(a)) + 1)]})
+    for n, item in enumerate(itens):
+        item["anterior"] = itens[n - 1]["ancora"] if n > 0 else None
+        item["proximo"] = itens[n + 1]["ancora"] if n + 1 < len(itens) else None
+    return itens
+
+
+def _marcador(titulo: str, chave: str, nivel: int):
+    """Âncora e entrada nos marcadores laterais do PDF (o leitor mostra a árvore disciplina › item › comentário)."""
+    from reportlab.platypus import Flowable
+
+    class Marcador(Flowable):
+        width = height = 0
+
+        def wrap(self, *_):
+            return 0, 0
+
+        def draw(self):
+            self.canv.bookmarkPage(chave)
+            self.canv.addOutlineEntry(titulo, chave, level=nivel, closed=nivel >= 1)
+    return Marcador()
+
+
+def _link(texto: str, ancora: str | None) -> str:
+    return f'<a href="#{ancora}" color="#1E4E8C">{mp._e(texto)}</a>' if ancora else f'<font color="#999999">{mp._e(texto)}</font>'
+
+
 def _historia(edificio, grupos, est, largura, obra, data, n, disciplinas, incluir_internas, pasta_base) -> list:
     from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer
-    historia = [Paragraph(mp._e("Relatório de compatibilização"), est["capa"]), Spacer(1, 10),
+    roteiro = navegacao(grupos)
+    por_area: dict[str, list] = {}
+    for item in roteiro:
+        por_area.setdefault(item["area"], []).append(item)
+    historia = [_marcador("Capa e síntese", "inicio", 0),
+                Paragraph(mp._e("Relatório de compatibilização"), est["capa"]), Spacer(1, 10),
                 Paragraph(mp._e(f"{obra} — {edificio.nome}" if obra else edificio.nome), est["h2"]),
                 Paragraph(mp._e(f"Emitido em {data}. {n} anotação(ões) em {len(grupos)} área(s)."), est["corpo"]),
                 Spacer(1, 12), Paragraph("1. Síntese por disciplina", est["h1"])]
     if grupos:
         colunas, linhas, total = resumo(edificio, disciplinas, incluir_internas)
         historia.append(mp._tabela(colunas, linhas, est, total=total))
+        # sumário clicável: disciplina e itens, cada um leva à folha dele
+        historia += [Spacer(1, 12), _marcador("Sumário", "sumario", 0), Paragraph("Sumário", est["h1"])]
+        for k, (disc, _lista) in enumerate(grupos, start=2):
+            historia.append(Paragraph(_link(f"{k}. {titulo_area(disc)}", f"area-{k}"), est["h2"]))
+            for item in por_area[f"area-{k}"]:
+                a = item["anotacao"]
+                historia.append(Paragraph(f"{_link(item['numero'] + ' ' + a.titulo, item['ancora'])} "
+                                          f"<font color='#444444'>({mp._e(a.status.lower())}, "
+                                          f"{len(item['comentarios'])} comentário(s))</font>", est["topo"]))
     else:
         historia.append(Paragraph("Nenhuma anotação de compatibilização registrada.", est["corpo"]))
     for k, (disc, lista) in enumerate(grupos, start=2):
-        historia += [PageBreak(), Paragraph(mp._e(f"{k}. {titulo_area(disc)}"), est["h1"])]
-        for j, a in enumerate(lista, start=1):
-            bloco = [Paragraph(mp._e(f"{k}.{j} {a.titulo}"), est["h2"]),
+        anterior = f"area-{k - 1}" if k > 2 else None
+        proxima = f"area-{k + 1}" if k - 1 < len(grupos) else None
+        historia += [PageBreak(), _marcador(f"{k}. {titulo_area(disc)}", f"area-{k}", 0),
+                     Paragraph(mp._e(f"{k}. {titulo_area(disc)}"), est["h1"]),
+                     Paragraph(" · ".join([_link("< Disciplina anterior", anterior), _link("Sumário", "sumario"),
+                                           _link("Próxima disciplina >", proxima)]), est["topo"]),
+                     Spacer(1, 6)]
+        for item in por_area[f"area-{k}"]:
+            a = item["anotacao"]
+            bloco = [_marcador(f"{item['numero']} {a.titulo}", item["ancora"], 1),
+                     Paragraph(mp._e(f"{item['numero']} {a.titulo}"), est["h2"]),
+                     Paragraph(" · ".join([_link("< Item anterior", item["anterior"]),
+                                           _link(f"Disciplina {k}", f"area-{k}"), _link("Sumário", "sumario"),
+                                           _link("Próximo item >", item["proximo"])]), est["topo"]),
+                     Spacer(1, 4),
                      mp._tabela(["Dado", "Valor"],
-                                [["Categoria", a.categoria], ["Situação", a.status], ["Autor", a.autor or "não informado"],
-                                 ["Data", a.data or "não informada"], ["Elemento", a.elemento or "não informado"],
-                                 ["Origem", a.origem]],
+                                [["Categoria", a.categoria], ["Situação", a.status],
+                                 ["Autor", a.autor or "não informado"], ["Data", a.data or "não informada"],
+                                 ["Elemento", a.elemento or "não informado"], ["Origem", a.origem]],
                                 est, [largura * 0.3, largura * 0.7], esquerda=True), Spacer(1, 6)]
-            if a.descricao:
-                bloco.append(Paragraph(mp._e(a.descricao), est["corpo"]))
-            textos = textos_marcados(a)
-            if textos:
-                bloco.append(Paragraph(mp._e("Marcado na vista: " + "; ".join(textos) + "."), est["nota"]))
             figura = None
             if a.captura:
                 arquivo = a.captura if os.path.isabs(a.captura) or not pasta_base else os.path.join(pasta_base,
                                                                                                     a.captura)
-                figura = _imagem(arquivo, largura, 120 * mp.MM)
+                figura = _imagem(arquivo, largura, 110 * mp.MM)
                 if figura is None:
                     bloco.append(Paragraph(mp._e(f"Captura não encontrada: {a.captura}."), est["nota"]))
             if figura is not None:
-                bloco += [Spacer(1, 4), figura]
-            historia += [KeepTogether(bloco), Spacer(1, 14)]
-
+                bloco += [figura, Spacer(1, 6)]
+            historia.append(KeepTogether(bloco))
+            textos = comentarios(a)
+            if textos:
+                historia.append(Paragraph("Comentários", est["h2"]))
+            for c, (texto, ancora) in enumerate(zip(textos, item["comentarios"]), start=1):
+                resumo_c = texto if len(texto) <= 60 else texto[:57] + "..."
+                historia += [_marcador(f"Comentário {c}: {resumo_c}", ancora, 2),
+                             Paragraph(f"<b>{c}.</b> {mp._e(texto)}", est["corpo"])]
+            historia.append(Spacer(1, 14))
     return historia

@@ -236,8 +236,21 @@ def test_relatorio_pdf_com_a_captura(tmp_path):
     dados = destino.read_bytes()
     assert dados.startswith(b"%PDF")
     assert len(re.findall(rb"/Subtype /Image", dados)) == 1             # a captura entrou
-    # capa + síntese, ARQ e HID em folhas próprias: 3 folhas
-    assert len(re.findall(rb"/Type /Page\b", dados)) == 3
+    # capa + síntese e cada disciplina começando em folha própria: 3 folhas ou mais
+    assert len(re.findall(rb"/Type /Page\b", dados)) >= 3
+    assert b"/Outlines" in dados                                        # marcadores disciplina › item › comentário
     # captura ausente não derruba o relatório
     e2 = _edificio_com_anotacoes("nao-existe.png")
     assert gerar_pdf(p, e2, tmp_path / "b.pdf", pasta_base=str(tmp_path)) == 4
+
+
+def test_roteiro_de_navegacao_do_relatorio():
+    from estructo.desenho.relatorio_compatibilizacao import areas, navegacao
+    e = _edificio_com_anotacoes()
+    e.anotacoes[1].descricao = "Viga do patamar baixa"
+    itens = navegacao(areas(e))
+    assert [i["numero"] for i in itens] == ["2.1", "2.2", "3.1", "3.2"]
+    assert itens[0]["anterior"] is None and itens[0]["proximo"] == "item-2-2"
+    assert itens[2]["anterior"] == "item-2-2" and itens[-1]["proximo"] is None     # passa de uma disciplina à outra
+    # comentários do 2.1: a descrição e o texto marcado
+    assert itens[0]["comentarios"] == ["item-2-1-c1", "item-2-1-c2"]

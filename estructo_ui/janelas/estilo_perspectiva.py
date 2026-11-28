@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QSpinBox,
     QVBoxLayout,
@@ -88,7 +89,8 @@ class JanelaEstiloPerspectiva(QDialog):
         self.partir = QPushButton("Valores padrão do estilo")
         self.partir.setObjectName("padraoDoEstilo")
         self.partir.setToolTip("Troca cores, sol e acabamento pelos do estilo escolhido")
-        self.partir.clicked.connect(lambda: self._carregar(pv.estilo_pre_definido(self.estilo.currentText())))
+        self.partir.clicked.connect(lambda: self._carregar(pv.estilo_pre_definido(self.estilo.currentText()),
+                                                         chamadas=False))
         topo.addRow("", self.partir)
         coluna.addLayout(topo)
         cores = QGroupBox("Cores")
@@ -141,6 +143,27 @@ class JanelaEstiloPerspectiva(QDialog):
         form.addRow("Textura do concreto (realista)", self.textura)
         form.addRow("Resolução na folha", self.dpi)
         coluna.addWidget(luz)
+        # G.10b1 (28/11/2026): as chamadas automáticas das quinas, com o nome da rua de cada lado do edifício
+        grupo_ch = QGroupBox("Chamadas")
+        form_ch = QFormLayout(grupo_ch)
+        self.chamadas = QCheckBox("Chamadas automáticas (fachadas, reservatório, contenções, escadas)")
+        self.chamadas.setObjectName("chamadasAutomaticas")
+        form_ch.addRow(self.chamadas)
+        self.fachadas: dict[str, QLineEdit] = {}
+        for lado in pv.LADOS_DO_EDIFICIO:
+            campo = QLineEdit()
+            campo.setObjectName("fachada_" + lado.replace(" ", "_"))
+            campo.setPlaceholderText("nome da rua (opcional)")
+            campo.setToolTip(f"Sai como «FACHADA {lado.upper()} (NOME)». O lado frontal é o de y mínimo da planta.")
+            self.fachadas[lado] = campo
+            form_ch.addRow(f"Fachada {lado.lower()}", campo)
+        self.altura_chamada = QDoubleSpinBox()
+        self.altura_chamada.setObjectName("alturaChamada")
+        self.altura_chamada.setRange(1.0, 5.0)
+        self.altura_chamada.setSingleStep(0.5)
+        self.altura_chamada.setSuffix(" mm")
+        form_ch.addRow("Altura do texto", self.altura_chamada)
+        coluna.addWidget(grupo_ch)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")
         coluna.addWidget(self.barra)
@@ -166,8 +189,12 @@ class JanelaEstiloPerspectiva(QDialog):
         for w in (self.azimute, self.altura, self.dpi):
             w.valueChanged.connect(lambda *_: self._atualizar())
         self.textura.currentIndexChanged.connect(lambda *_: self._atualizar())
+        self.chamadas.toggled.connect(lambda *_: self._atualizar())
+        self.altura_chamada.valueChanged.connect(lambda *_: self._atualizar())
+        for campo in self.fachadas.values():
+            campo.textChanged.connect(lambda *_: self._atualizar())
 
-    def _carregar(self, e: pv.EstiloPerspectiva) -> None:
+    def _carregar(self, e: pv.EstiloPerspectiva, chamadas: bool = True) -> None:
         self._carregando = True
         self.estilo.setCurrentText(e.estilo)
         for g, b in self.cores.items():
@@ -184,6 +211,11 @@ class JanelaEstiloPerspectiva(QDialog):
         self.altura.setValue(e.sol_altura)
         self.textura.setCurrentText(e.textura)
         self.dpi.setValue(e.dpi)
+        if chamadas:                 # os valores padrão do estilo não apagam os nomes das ruas
+            self.chamadas.setChecked(e.chamadas)
+            self.altura_chamada.setValue(e.altura_chamada)
+            for lado, campo in self.fachadas.items():
+                campo.setText(e.fachadas.get(lado, ""))
         self._carregando = False
         self._atualizar()
 
@@ -195,7 +227,9 @@ class JanelaEstiloPerspectiva(QDialog):
             sol_azimute=float(self.azimute.value()), sol_altura=float(self.altura.value()),
             sol_na_vista=self.sol_na_vista.isChecked(), sombras=self.sombras.isChecked(),
             oclusao=self.oclusao.isChecked(), textura=self.textura.currentText(), fundo=self.fundo.cor,
-            dpi=int(self.dpi.value()))
+            dpi=int(self.dpi.value()), chamadas=self.chamadas.isChecked(),
+            fachadas={k: c.text().strip() for k, c in self.fachadas.items() if c.text().strip()},
+            altura_chamada=float(self.altura_chamada.value()))
 
     def criterios(self):
         return replace(self._original, estilo_perspectiva=self.estilo_atual().para_dict())
@@ -211,6 +245,8 @@ class JanelaEstiloPerspectiva(QDialog):
             w.setEnabled(realista)
         for b in (self.lateral_clara, self.lateral_escura):
             b.setEnabled(not realista)
+        for w in (*self.fachadas.values(), self.altura_chamada):
+            w.setEnabled(self.chamadas.isChecked())
         erros = validar_criterios_pranchas(self.criterios())
         alterado = self.alterado()
         self.barra.botao_aplicar.setEnabled(alterado and not erros)

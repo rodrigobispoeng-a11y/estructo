@@ -19,10 +19,11 @@ from dataclasses import asdict
 from estructo import perspectiva as pv
 from estructo.desenho import detalhes_tipicos as dt
 from estructo.desenho import documento as dd
+from estructo.desenho import perspectivas_chamadas as pc
 
 TIPO_APLICACAO = "perspectiva"
-NIVEL_MOLDURA, NIVEL_TITULO, NIVEL_TEXTOS = 9, 124, 7
-NOME_NIVEL_MOLDURA = "Moldura da perspectiva"
+NIVEL_MOLDURA, NIVEL_TITULO, NIVEL_TEXTOS, NIVEL_CHAMADAS = 9, 124, 7, 8
+NOME_NIVEL_MOLDURA, NOME_NIVEL_CHAMADAS = "Moldura da perspectiva", "Chamadas"
 TITULO = "PERSPECTIVAS DA ESTRUTURA"
 ALTURA_TITULO_MM, ALTURA_NOTA_MM = 7.0, 2.5
 ESPACO_FIGURAS_MM = 15.0         # entre as figuras, no papel (mínimo; as colunas se espalham na largura)
@@ -91,33 +92,56 @@ def documento(edificio, largura_mm: float, altura_mm: float, estilo: pv.EstiloPe
     tamanhos = [(e[2] - e[0], e[3] - e[1]) for e in extensoes]
     reserva = ALTURA_TITULO_MM * 2.5
     colunas, escala = arranjo(tamanhos, largura_mm, altura_mm, reserva)
+    # G.10b1: as chamadas passam da caixa da imagem (textos fora do edifício); a figura cresce com elas e a escala
+    # sobe até tudo caber (os textos têm tamanho fixo no papel, então crescem em m quando a escala sobe)
+    chamadas = [[] for _ in vistas]
+    margens = [(0.0, 0.0, 0.0, 0.0) for _ in vistas]
+    if estilo.chamadas:
+        alvos = pc.alvos(edificio, prismas, estilo.fachadas)
+        preparadas = [pc.preparar(edificio, prismas, v, lista_alvos=alvos) for v in vistas]
+        for _volta in range(20):
+            chamadas = [pc.chamadas_da_figura(f, escala, estilo.altura_chamada) for f in preparadas]
+            margens = [pc.extensao(c, w, h) for c, (w, h) in zip(chamadas, tamanhos)]
+            totais = [(w + m[0] + m[2], h + m[1] + m[3]) for (w, h), m in zip(tamanhos, margens)]
+            colunas_t, escala_t = arranjo(totais, largura_mm, altura_mm, reserva)
+            if escala_t <= escala:
+                colunas = colunas_t
+                break
+            escala = escala_t
+    figuras_ = [(w + m[0] + m[2], h + m[1] + m[3]) for (w, h), m in zip(tamanhos, margens)]
     m = escala / 1000.0                                       # m do documento por mm de papel
     espaco = ESPACO_FIGURAS_MM * m
     # cada figura centrada na sua coluna, as colunas dividindo a largura da área por igual (como a prancha 001);
     # se a soma das larguras passar da coluna igual, fica o espaço mínimo entre elas
     celula = largura_mm * m / colunas
-    iguais = all(tamanhos[i][0] <= celula - espaco for i in range(len(vistas)))
+    iguais = all(figuras_[i][0] <= celula - espaco for i in range(len(vistas)))
     doc = dd.DocumentoDesenho(tipo="perspectiva", nome=nome, escala=escala, niveis=[
         dd.NivelDesenho(NIVEL_TEXTOS, "Textos"), dd.NivelDesenho(NIVEL_MOLDURA, NOME_NIVEL_MOLDURA),
-        dd.NivelDesenho(NIVEL_TITULO, "Título")])
+        dd.NivelDesenho(NIVEL_TITULO, "Título"), dd.NivelDesenho(NIVEL_CHAMADAS, NOME_NIVEL_CHAMADAS)])
     linhas = [list(range(k, min(k + colunas, len(vistas)))) for k in range(0, len(vistas), colunas)]
-    altura_linhas = [max(tamanhos[i][1] for i in lin) for lin in linhas]
+    altura_linhas = [max(figuras_[i][1] for i in lin) for lin in linhas]
     y = sum(altura_linhas) + espaco * (len(linhas) - 1)
     figs, ids = [], []
     for lin, h in zip(linhas, altura_linhas):
         y -= h
         x = 0.0
         for j, i in enumerate(lin):
-            w, hf = tamanhos[i]
+            w, hf = figuras_[i]
             if iguais:
                 x = celula * j + (celula - w) / 2
-            caixa = (x, y + (h - hf) / 2, x + w, y + (h - hf) / 2 + hf)   # centrada na altura da linha
+            # a imagem dentro da figura, afastada das margens das chamadas; a figura centrada na altura da linha
+            ix = x + margens[i][0]
+            iy = y + (h - hf) / 2 + margens[i][1]
+            caixa = (ix, iy, ix + tamanhos[i][0], iy + tamanhos[i][1])
             ret = dt.Primitiva("Polilinha", [(caixa[0], caixa[1]), (caixa[2], caixa[1]), (caixa[2], caixa[3]),
                                              (caixa[0], caixa[3])], fechada=True)
             o = dd.ObjetoDesenho(NIVEL_MOLDURA, primitiva=ret)
             doc.objetos.append(o)
             ids.append(o.id)
             figs.append(asdict(pv.Perspectiva(vista=vistas[i], pavimentos=tuple(pavimentos), caixa=caixa)))
+            for c in chamadas[i]:
+                doc.objetos.append(dd.ObjetoDesenho(NIVEL_CHAMADAS, anotacao=pc.anotacao(c, ix, iy,
+                                                                                          estilo.altura_chamada)))
             x += w + espaco
         y -= espaco
     topo = sum(altura_linhas) + espaco * (len(linhas) - 1)
@@ -170,7 +194,7 @@ def arquivo_da_figura(edificio, figura: pv.Perspectiva, estilo: pv.EstiloPerspec
     if not prismas:
         return None
     lw, la = pv.pixels(largura_mm, estilo.dpi), pv.pixels(altura_mm, estilo.dpi)
-    chave = hashlib.sha1(repr((tuple(prismas), asdict(figura), estilo.para_dict(), lw, la)).encode()).hexdigest()
+    chave = hashlib.sha1(repr((tuple(prismas), asdict(figura), estilo.para_render(), lw, la)).encode()).hexdigest()
     caminho = _IMAGENS.get(chave)
     if caminho and os.path.exists(caminho):
         return caminho
@@ -233,7 +257,12 @@ def imagens_no_dxf(dxf, doc, edificio, escala_papel: float, k_mm: float = 1000.0
             nome = os.path.basename(caminho)
             definicao = next((d for d in dxf.objects.query("IMAGEDEF") if d.dxf.filename == caminho), None) or \
                 dxf.add_image_def(filename=caminho, size_in_pixel=px, name=nome)
-            msp.add_image(definicao, insert=ins, size_in_units=tam, dxfattribs={"layer": lay})
+            imagem = msp.add_image(definicao, insert=ins, size_in_units=tam, dxfattribs={"layer": lay})
+            # G.10b1: a imagem vai para baixo de tudo (ordem de desenho do CAD, SORTENTSTABLE), para as chamadas e os
+            # textos que entram na figura ficarem por cima (o fundo branco da imagem os cobria)
+            ordem = dict(msp.get_redraw_order())
+            ordem[imagem.dxf.handle] = format(1 + sum(1 for v in ordem.values() if int(v, 16) < 0x100), "X")
+            msp.set_redraw_order(ordem)
             entram += 1
         if tirar_molduras and moldura is not None:
             msp.delete_entity(moldura)

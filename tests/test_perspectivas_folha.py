@@ -48,7 +48,7 @@ def test_documento_com_as_quatro_quinas_e_o_titulo():
         assert (x1 - x0, y1 - y0) == pytest.approx((u1 - u0, v1 - v0))
     molduras = [o for o in doc.objetos if o.nivel == pf.NIVEL_MOLDURA]
     assert [o.id for o in molduras] == doc.aplicacao["objetos"] and len(molduras) == 4
-    titulo = [o.anotacao for o in doc.objetos if o.anotacao is not None]
+    titulo = [o.anotacao for o in doc.objetos if o.anotacao is not None and o.nivel == pf.NIVEL_TITULO]
     assert [t.texto for t in titulo] == [pf.TITULO]
     # o título acima das figuras, alinhado com a primeira (x = 0)
     assert titulo[0].pontos[0][0] == 0.0 and titulo[0].pontos[0][1] > max(f.caixa[3] for f in figs)
@@ -118,6 +118,11 @@ def test_imagens_no_dxf_e_no_pdf(tmp_path, renderizador_falso):
     dxf = sf.exportar_dxf(projeto, ed, folha, caminho, c)
     imagens = [e for e in dxf.modelspace() if e.dxftype() == "IMAGE"]
     assert len(imagens) == 4
+    # G.10b1: as imagens embaixo de tudo na ordem de desenho (as chamadas que entram na figura ficam por cima)
+    ordem = dict(dxf.modelspace().get_redraw_order())
+    chave = {e.dxf.handle: int(ordem.get(e.dxf.handle, e.dxf.handle), 16) for e in dxf.modelspace()}
+    outros = [chave[e.dxf.handle] for e in dxf.modelspace() if e.dxftype() != "IMAGE"]
+    assert max(chave[i.dxf.handle] for i in imagens) < min(outros)
     # na resolução do estilo (300 dpi): pixels = mm de papel / 25,4 · 300
     assert {p[1] for p in renderizador_falso} == {"Realista"}
     doc = next(d for d in ed.documentos if pf.e_perspectiva(d) and pf.figuras(d))

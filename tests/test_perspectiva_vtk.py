@@ -89,6 +89,26 @@ def test_janela_estilo_perspectiva(qtbot):
     assert j.atualizar_previa() and not j.previa.pixmap().isNull()
 
 
+
+def test_janela_estilo_chamadas_e_fachadas(qtbot):
+    """G.10b1: as chamadas na janela; os valores padrão do estilo não apagam os nomes das ruas."""
+    from estructo.modelo import Obra, Projeto, adicionar_edificio
+    from estructo_ui.janelas.estilo_perspectiva import JanelaEstiloPerspectiva
+    from tests.test_cena3d import _edificio
+    projeto = Projeto(obra=Obra("X", autores=["A"]))
+    adicionar_edificio(projeto, _edificio())
+    j = JanelaEstiloPerspectiva(projeto)
+    qtbot.addWidget(j)
+    assert j.chamadas.isChecked() and j.altura_chamada.value() == 2.0
+    j.fachadas["Frontal"].setText("Rua Francisco Souza da Cruz")
+    assert j.estilo_atual().fachadas == {"Frontal": "Rua Francisco Souza da Cruz"}
+    assert j.alterado() and j.barra.botao_aplicar.isEnabled()
+    j.partir.click()
+    assert j.estilo_atual().fachadas == {"Frontal": "Rua Francisco Souza da Cruz"}
+    j.chamadas.setChecked(False)
+    assert not j.fachadas["Frontal"].isEnabled() and not j.estilo_atual().chamadas
+
+
 def test_luz_do_chao_para_a_sombra_de_contato():
     from estructo_ui.vista3d.perspectiva import _luz_do_chao
     img = np.zeros((200, 200, 3), np.uint8)

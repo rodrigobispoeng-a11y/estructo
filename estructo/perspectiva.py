@@ -107,6 +107,9 @@ def pixels(medida_mm: float, dpi: int) -> int:
     return max(1, math.ceil(medida_mm / 25.4 * dpi - 1e-9))
 
 
+# os lados do edifício para o nome das fachadas (o frontal é o de y mínimo, como nas vistas)
+LADOS_DO_EDIFICIO = ("Frontal", "Lateral direita", "Posterior", "Lateral esquerda")
+
 # --- estilo -------------------------------------------------------------------------------------------------------
 ESTILOS = ("Esquemático", "Realista")
 TEXTURAS = ("Nenhuma", "Concreto liso", "Concreto aparente", "Concreto granular", "Concreto desgastado", "Reboco")
@@ -157,6 +160,11 @@ class EstiloPerspectiva:
     textura: str = "Concreto aparente"
     fundo: str = "#FFFFFF"
     dpi: int = 300
+    # G.10b1 (28/11/2026): chamadas automáticas nas quinas (fachadas, reservatório, contenções, escadas), com o nome
+    # da rua de cada lado do edifício (lado → texto; vazio = só «FACHADA FRONTAL») e a altura do texto no papel
+    chamadas: bool = True
+    fachadas: dict = field(default_factory=dict)
+    altura_chamada: float = 2.0
 
     def cor(self, tipo: str) -> str:
         return self.cores.get(GRUPO_DO_TIPO.get(tipo, "Vigas"), COR_CONCRETO_REF)
@@ -181,7 +189,16 @@ class EstiloPerspectiva:
             erros.append(f"Perspectiva: textura '{self.textura}' desconhecida.")
         if not (isinstance(self.dpi, int) and 72 <= self.dpi <= 600):
             erros.append("Perspectiva: resolução fora de 72 a 600 dpi.")
+        if not isinstance(self.fachadas, dict) or any(k not in LADOS_DO_EDIFICIO or not isinstance(v, str)
+                                                       for k, v in self.fachadas.items()):
+            erros.append("Perspectiva: nome de fachada inválido (lado: texto).")
+        if not 1.0 <= float(self.altura_chamada) <= 5.0:
+            erros.append("Perspectiva: altura do texto das chamadas fora de 1,0 a 5,0 mm.")
         return erros
+
+    def para_render(self) -> dict:
+        """Só o que muda a imagem (a chave do PNG guardado): sem as chamadas, que são desenho da folha."""
+        return {k: v for k, v in asdict(self).items() if k not in ("chamadas", "fachadas", "altura_chamada")}
 
     def para_dict(self) -> dict:
         return asdict(self)
@@ -191,6 +208,7 @@ class EstiloPerspectiva:
         nomes = {f.name for f in fields(cls)}
         e = cls(**{k: v for k, v in (dados or {}).items() if k in nomes})
         e.cores = dict(CORES_PADRAO) | dict(e.cores or {})
+        e.fachadas = dict(e.fachadas or {})
         return e
 
 

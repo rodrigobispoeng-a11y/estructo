@@ -47,6 +47,7 @@ from estructo.modelo.elementos import APOIOS_PILAR, secao_em, secoes_ao_longo, t
 # S.2b2b-4: viga a menos de ~0,006° de X ou Y (|cos·sen| ≤ 1e-4; arredondamento do desenho, como no LDF do Mod-Padrão,
 # que o TQS grava a 0° ou 90°) usa a fórmula do G7; acima disso fica sem fórmula (D-183)
 INCLINACAO_TOLERADA = 1e-4
+SENO_QUASE_PARALELO = math.sin(math.radians(1.0))   # T.1b3 (D-796): lado até 1° da linha, para a distância mínima
 ANGULO_G7_MEDIDO = 5.0          # ° da V5 curva do Mod-Padrão (S.3c-2, D-183)
 
 GERADOR = "estructo.grelha 1 (K.3)"
@@ -1558,12 +1559,32 @@ def _longe_dos_lados(p0, d, trechos, polis, dmin) -> tuple[list[tuple[float, flo
         for a, b in zip(poli, poli[1:] + poli[:1]):
             u = (b[0] - a[0], b[1] - a[1])
             L = math.hypot(*u)
-            if L <= pg.TOL or abs(u[0] * d[1] - u[1] * d[0]) > INCLINACAO_TOLERADA * L:
+            if L <= pg.TOL or abs(u[0] * d[1] - u[1] * d[0]) > SENO_QUASE_PARALELO * L:
                 continue
-            dist = abs((a[0] - p0[0]) * d[1] - (a[1] - p0[1]) * d[0])
-            if not pg.TOL < dist < dmin - 1e-12:
-                continue
-            c0, c1 = sorted((_parametro(p0, d, a), _parametro(p0, d, b)))
+            # T.1b3 (D-796, hipótese): lado até 1° da linha conta como paralelo; sai o trecho onde a distância à reta
+            # do lado (linear ao longo da linha) fica abaixo de `dmin`. Lado paralelo: distância constante (K.3d6b)
+            ta, tb = _parametro(p0, d, a), _parametro(p0, d, b)
+            da = (a[0] - p0[0]) * d[1] - (a[1] - p0[1]) * d[0]
+            db = (b[0] - p0[0]) * d[1] - (b[1] - p0[1]) * d[0]
+            if abs(u[0] * d[1] - u[1] * d[0]) <= INCLINACAO_TOLERADA * L or abs(tb - ta) <= pg.TOL:
+                dist = abs(da)
+                if not pg.TOL < dist < dmin - 1e-12:
+                    continue
+                c0, c1 = sorted((ta, tb))
+            else:
+                (t0_, d0_), (t1_, d1_) = sorted(((ta, da), (tb, db)))
+                inclin = (d1_ - d0_) / (t1_ - t0_)
+                c0, c1 = t0_, t1_
+                for limite in (dmin - 1e-12, -(dmin - 1e-12)):     # |dist| < dmin
+                    tc = t0_ + (limite - d0_) / inclin
+                    if limite * inclin > 0:
+                        c1 = min(c1, tc)
+                    else:
+                        c0 = max(c0, tc)
+                if c1 - c0 <= pg.TOL:
+                    continue
+                # a linha que cruza o lado quase paralelo (entra na faixa da viga) perde também o trecho dos dois lados
+                # do cruzamento a menos de `dmin`; o de dentro da faixa já saiu (`_intervalos`)
             if any(c1 > t0 + pg.TOL and c0 < t1 - pg.TOL for t0, t1 in trechos):
                 cortados.append((c0, c1))
             novos = []

@@ -99,11 +99,29 @@ def dados_do_trecho(cortina, trecho, seg: dict, cota_planta: float) -> dict:
         "armadura": {"n": int(trecho.armadura["n"]), "diameter": float(trecho.armadura["diameter"]),
                      "espiral": dict(trecho.armadura["espiral"]), "cobrimento": float(trecho.armadura["cobrimento"])},
         "fck": float(seg["materials"]["fck"]),
+        "tirantes": _tirantes_do_trecho(seg, float(trecho.comprimento)),
         "posicoes_viga": [{k: p[k] for k in ("N", "papel", "descricao", "phi", "quantidade", "comprimento", "espacamento")}
                           | {"perfil": (p.get("colocacao") or {}).get("perfil"),
                              "raios": (p.get("colocacao") or {}).get("raios"),
                              "dimensoes_cm": p["forma"]["dimensoes_cm"]} for p in pos_viga],
     }
+
+
+def _tirantes_do_trecho(seg: dict, L: float) -> list[dict]:
+    """P.6h8c: as linhas de tirantes do trecho como peças (`tirantes.pecas_linhas` do app, item 8.47i: n tirantes a
+    L/n, longarina na linha abaixo da viga), com a pré-carga e o caráter da linha."""
+    from estructo.fundacoes.cortinas.motor.cortina import tirantes as mti
+    linhas = seg["cortina"].get("linhas_tirante") or []
+    if not linhas:
+        return []
+    saida = []
+    for x in mti.pecas_linhas(seg, L)["linhas"]:
+        fonte = linhas[x["linha"] - 1]
+        lg = x["longarina"]
+        saida.append(dict(linha=x["linha"], z=x["z"], alpha=x["alpha"], n=x["n"], espacamento=x["espacamento"],
+                          L_l=x["L_l"], L_b=x["L_b"], D_b=x["D_b"], P0=float(fonte["P0"]),
+                          carater=fonte["carater"], longarina=None if lg is None else dict(b=lg["b"], h=lg["h"])))
+    return saida
 
 
 # ------------------------------------------------------------------------------------------------- corte típico
@@ -128,6 +146,87 @@ def _concreto(f: sd._Folha, poligono: list) -> None:
         opacidade=0.55)))
 
 
+# P.6h8c (D-687): o tirante no corte, interrompido (decisão do Eng. Rodrigo de 28/11/2026), no jeito do GEO5 (Sheeting
+# Check): trecho livre em linha, bulbo como faixa cheia do Ø dele, texto girado na inclinação e cotas alinhadas
+LIVRE_VISTO = 1.00                # m de livre desenhado além da faixa de solo, antes da interrupção (no mínimo)
+INTERRUPCAO = 0.35                # m (ao longo do tirante) entre os dois traços da interrupção
+LIVRE_ANTES_BULBO = 0.40          # m de livre desenhado depois da interrupção, até o bulbo
+BULBO_VISTO = 0.70                # m de bulbo de cada lado da interrupção dele
+PLACA = 0.30                      # m, largura da placa de apoio da cabeça no desenho
+BULBO_MIN_MM = 2.0                # mm de papel: o Ø do bulbo desenhado nunca menor que isso
+
+
+def _interrupcao(f: sd._Folha, nivel: int, centro, u, meia: float) -> None:
+    """Traço de interrupção (zigue-zague) atravessando o tirante em `centro`, perpendicular a `u`, de ±`meia`."""
+    nx, ny = -u[1], u[0]
+    a = meia / 3.0
+    pts = [(-meia, 0.0), (-a, 0.0), (-a / 2, a), (a / 2, -a), (a, 0.0), (meia, 0.0)]
+    f.prim(nivel, "Polilinha", [(centro[0] + nx * v + u[0] * w, centro[1] + ny * v + u[1] * w) for v, w in pts])
+
+
+def _faixa(p0, p1, meia: float) -> list:
+    dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+    L = math.hypot(dx, dy)
+    nx, ny = -dy / L * meia, dx / L * meia
+    return [(p0[0] + nx, p0[1] + ny), (p1[0] + nx, p1[1] + ny), (p1[0] - nx, p1[1] - ny), (p0[0] - nx, p0[1] - ny)]
+
+
+def _tirante_no_corte(f: sd._Folha, tir: dict, topo: float, x_face: float, x_solo: float) -> float:
+    """Desenha uma linha de tirantes; devolve o x mais à direita ocupado."""
+    t = f.t
+    al = math.radians(tir["alpha"])
+    u = (math.cos(al), -math.sin(al))
+    y = topo - tir["z"]
+    lg = tir.get("longarina")
+    if lg:                                    # longarina: do eixo das estacas para a escavação, centrada na linha
+        _concreto(f, [(-lg["b"], y - lg["h"] / 2), (0.0, y - lg["h"] / 2), (0.0, y + lg["h"] / 2),
+                      (-lg["b"], y + lg["h"] / 2)])
+        x_face = -lg["b"]
+    h = (x_face, y)
+    # cabeça: placa de apoio na face, perpendicular ao tirante
+    nx, ny = -u[1], u[0]
+    e = 0.06
+    f.prim(N_SECAO, "Polilinha", [(h[0] + nx * PLACA / 2, h[1] + ny * PLACA / 2),
+                                  (h[0] - nx * PLACA / 2, h[1] - ny * PLACA / 2),
+                                  (h[0] - nx * PLACA / 2 - u[0] * e, h[1] - ny * PLACA / 2 - u[1] * e),
+                                  (h[0] + nx * PLACA / 2 - u[0] * e, h[1] + ny * PLACA / 2 - u[1] * e)], fechada=True)
+    ponto = lambda s_: (h[0] + u[0] * s_, h[1] + u[1] * s_)
+    carater = "PERMANENTE" if tir["carater"] == "permanente" else "PROVISÓRIO"
+    linhas = (f"T{tir['linha']}: {tir['n']} TIRANTES c/{_cm_br(tir['espacamento'])} INCL. {_br(tir['alpha'], 0)}°",
+              f"P0={_br(tir['P0'] / 9.80665, 1)} tf ({carater})")
+    s0 = (x_solo - h[0]) / u[0] + 0.5 * t                        # a chamada começa na saída da faixa de solo
+    larg = max(md._largura(f, x) for x in linhas)
+    s1 = max((x_solo + LIVRE_VISTO - h[0]) / u[0], s0 + larg + 1.5 * t)   # primeira interrupção, depois da chamada
+    s2 = s1 + INTERRUPCAO
+    sb = s2 + LIVRE_ANTES_BULBO                                  # início do bulbo
+    sb1 = sb + BULBO_VISTO
+    sb2 = sb1 + INTERRUPCAO
+    sb3 = sb2 + BULBO_VISTO                                      # fim do bulbo
+    meia = max(tir["D_b"], BULBO_MIN_MM * f.mm) / 2
+    f.prim(N_SECAO, "Linha", [ponto(-e), ponto(s1)])
+    f.prim(N_SECAO, "Linha", [ponto(s2), ponto(sb)])
+    for a_, b_ in ((sb, sb1), (sb2, sb3)):
+        _concreto(f, _faixa(ponto(a_), ponto(b_), meia))
+    _interrupcao(f, N_SECAO, ponto((s1 + s2) / 2), u, 1.2 * t)
+    _interrupcao(f, N_SECAO, ponto((sb1 + sb2) / 2), u, meia + 1.0 * t)
+    # cotas alinhadas acima do tirante, com os comprimentos reais (a interrupção encurta o desenho)
+    cima = (nx, ny) if ny > 0 else (-nx, -ny)
+    f.cota(ponto(0.0), ponto(sb), cima, 2.0 * t, tir["L_l"], texto=_cm_br(tir["L_l"]))
+    f.cota(ponto(sb), ponto(sb3), cima, 2.0 * t, tir["L_b"], texto=_cm_br(tir["L_b"]))
+    # chamada abaixo do livre, girada na inclinação (GEO5: o texto segue o tirante), em duas linhas a partir da saída da
+    # faixa de solo; o Ø do bulbo abaixo dele (só caracteres da Romans: sem α nem ponto médio)
+    baixo = (-cima[0], -cima[1])
+    for k, txt in enumerate(linhas):
+        q = ponto(s0)
+        d_ = (1.6 + 1.7 * k) * t
+        f.texto(N_COTA, txt, (q[0] + baixo[0] * d_, q[1] + baixo[1] * d_), angulo=-al, alinhar="esquerda")
+    q = ponto(sb)
+    d_ = meia + 1.6 * t
+    f.texto(N_COTA, f"BULBO ø{sd.texto_cm(tir['D_b'])}", (q[0] + baixo[0] * d_, q[1] + baixo[1] * d_), angulo=-al,
+            alinhar="esquerda")
+    return max(ponto(sb3)[0] + meia, x_solo)
+
+
 def documento_corte(d: dict, nome: str) -> dd.DocumentoDesenho:
     """CORTE TÍPICO do trecho (1:50), sem título (vai no documento das estacas, `documento_corte_e_estacas`)."""
     f = sd._Folha(ESCALA_CORTE)
@@ -138,8 +237,17 @@ def documento_corte(d: dict, nome: str) -> dd.DocumentoDesenho:
     _concreto(f, [(-rv, arr), (rv, arr), (rv, topo), (-rv, topo)])
     _concreto(f, [(-re_, pe), (re_, pe), (re_, arr), (-re_, arr)])
     w = FAIXA_SOLO
+    # P.6h8c: os tirantes, antes do terreno, para o terreno e as cotas passarem do fim do bulbo
+    x_fim = rv
+    for tir in d.get("tirantes") or ():
+        x_fim = max(x_fim, _tirante_no_corte(f, tir, topo, -rv if tir["z"] < h - 1e-9 else -re_, re_ + w))
     # solo contido (direita): linha do terreno no topo e faixa em Γ junto à estaca até o pé
-    xt = rv + RESERVA
+    xt = max(rv + RESERVA, x_fim + 0.6)
+    if d.get("tirantes"):                     # P.6h8c: a profundidade das linhas, encadeada do topo, do lado escavado
+        x_ref = min([-rv] + [-(x["longarina"] or {}).get("b", 0.0) for x in d["tirantes"]])
+        ys = [topo] + sorted((topo - x["z"] for x in d["tirantes"]), reverse=True)
+        for y0, y1 in zip(ys, ys[1:]):
+            f.cota((x_ref, y1), (x_ref, y0), (-1.0, 0.0), 4.0 * t, y0 - y1, texto=_cm_br(y0 - y1))
     f.prim(N_TERRENO, "Linha", [(rv, topo), (xt, topo)])
     _solo(f, [(re_, pe), (re_ + w, pe), (re_ + w, topo - w), (xt, topo - w), (xt, topo), (rv, topo), (rv, arr),
               (re_, arr)])
@@ -171,9 +279,19 @@ def documento_corte(d: dict, nome: str) -> dd.DocumentoDesenho:
     f.cota((-re_, pe), (re_, pe), (0.0, -1.0), 2.5 * t, D, texto=f"ø{sd.texto_cm(D)}")
     # rótulos das partes (sem linha de chamada: dentro da peça, girado na estaca)
     meio = (arr + max(fundo, pe)) / 2
+    tirs = sorted((topo - x["z"] for x in d.get("tirantes") or ()), reverse=True)
     texto_est = f"ESTACA {d['tipo_estaca'].upper()} ø{sd.texto_cm(D)}"
+    texto_L = f"L={_cm_br(d['comprimento_estaca'])} cm"
+    y_L = (pe + fundo) / 2
+    if tirs:                                  # P.6h8c: os rótulos no maior vão entre as linhas de tirantes e o pé
+        folga = 1.5 * t                       # a linha do tirante desce um pouco até o eixo da estaca
+        cortes = [arr] + tirs + [pe]
+        a0, a1 = max(zip(cortes, cortes[1:]), key=lambda ab: ab[0] - ab[1])
+        w_e, w_l = md._largura(f, texto_est), md._largura(f, texto_L)
+        meio = (a0 - folga + a1) / 2 + (w_l + t) / 2
+        y_L = meio - w_e / 2 - t - w_l / 2
     f.texto(N_COTA, texto_est, (0.0, meio), angulo=math.pi / 2)
-    f.texto(N_COTA, f"L={_cm_br(d['comprimento_estaca'])} cm", (0.0, (pe + fundo) / 2), angulo=math.pi / 2)
+    f.texto(N_COTA, texto_L, (0.0, y_L), angulo=math.pi / 2)
     return dd.DocumentoDesenho(tipo="armadura_fundacao", nome=f"{nome} CORTE", escala=ESCALA_CORTE,
                                niveis=[dd.NivelDesenho(n, x) for n, x in NIVEIS_CORTE], objetos=list(f.objetos))
 

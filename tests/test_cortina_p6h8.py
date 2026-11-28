@@ -177,3 +177,47 @@ def test_painel_da_cortina_tirantes_com_desfazer(janela_planta, monkeypatch):
     assert janela.inspector.objetos[0].get("resumo_tirantes") == "2 linhas (z = 2,00; 4,50 m)"
     janela.pilha_desfazer.undo()
     assert tipo.cortinas[0].linhas_tirante == []
+
+
+# --- desenho (P.6h8c, D-687) ----------------------------------------------------------------------------------------
+def _corte(**k):
+    from estructo.aplicacoes import cortina_desenho as cd
+    proj, ed, c = _caso(**k)
+    r = dc.dimensionar_cortina(ed, c, proj)
+    assert r.erro is None, r.erro
+    d = cd.dados_do_trecho(c, r.trechos[0], r.projeto_app["segments"][0], 0.0)
+    return d, cd.documento_corte(d, "CE1")
+
+
+def _textos_doc(doc):
+    return [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and getattr(o.anotacao, "texto", None)]
+
+
+def test_dados_das_linhas_no_trecho():
+    """Trecho de 6,00 m, s_t 2,50: n = ⌈6/2,5⌉ = 3 tirantes a 6/3 = 2,00 m (item 8.47i do app); a 2,00 e 5,00 m, abaixo
+    da viga (h 0,75): longarina b = D = 0,60, h = 0,60 (padrão do app)."""
+    d, _doc = _corte()
+    assert [(x["linha"], x["z"], x["n"], x["espacamento"]) for x in d["tirantes"]] == [(1, 2.0, 3, 2.0), (2, 5.0, 3, 2.0)]
+    assert d["tirantes"][0]["longarina"] == dict(b=0.60, h=0.60)
+    assert d["tirantes"][0]["P0"] == 200.0 and d["tirantes"][0]["carater"] == "provisoria"
+
+
+def test_corte_com_tirantes_interrompidos_e_cotas_reais():
+    """200 kN = 20,4 tf; livre 800 e bulbo 600 cm nas cotas alinhadas (comprimentos reais, o desenho é interrompido);
+    profundidades encadeadas do topo: 200 e 300 cm."""
+    d, doc = _corte()
+    tx = _textos_doc(doc)
+    assert "T1: 3 TIRANTES c/200 INCL. 15°" in tx and "T2: 3 TIRANTES c/200 INCL. 15°" in tx
+    assert tx.count("P0=20,4 tf (PROVISÓRIO)") == 2 and tx.count("BULBO ø15") == 2
+    assert tx.count("800") >= 2 and tx.count("600") >= 2
+    assert "200" in tx and "300" in tx
+    # o texto girado na inclinação do tirante (GEO5)
+    giro = [o.anotacao.angulo for o in doc.objetos if o.anotacao is not None
+            and (o.anotacao.texto or "").startswith("T1:")]
+    assert len(giro) == 1 and giro[0] == pytest.approx(-math.radians(15.0))
+
+
+def test_corte_sem_tirantes_nao_muda():
+    d, doc = _corte(linhas=())
+    assert d["tirantes"] == []
+    assert not any("TIRANTES" in t for t in _textos_doc(doc))

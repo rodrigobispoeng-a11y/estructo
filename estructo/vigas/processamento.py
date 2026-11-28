@@ -167,7 +167,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         avisar("flechas: grelha não linear do pavimento")
         feitos += len(proc.vigas)
         _gravar_flechas(proc, flechas_do_pavimento(proc.snapshot, proc.combinacoes, projeto, edificio,
-                                                   _dados_das_vigas(proc), ocorrencia))
+                                                   _dados_das_vigas(proc), ocorrencia,
+                                                   armaduras_das_lajes(proc, projeto, edificio, ocorrencia)))
         return proc
     for vp in proc.vigas.values():
         if servico:
@@ -293,8 +294,7 @@ def flechas_da_viga(snapshot, combinacoes, projeto, edificio, viga_id, armacao, 
 # --- L.6g (frente «Flechas por grelha não linear», 28/11/2026, D-825): uma grelha não linear por pavimento ---------
 # Como a grelha não linear do TQS: uma resolução da combinação quase permanente com o aço real de TODAS as vigas da
 # planta (antes, D-287, cada viga refazia a grelha inteira com o próprio aço e a taxa mínima nas outras). Critério
-# `grelha_nl_escopo`; «Uma grelha por viga (D-287)» continua como opção. Lajes: taxa mínima (D-189) até o
-# processamento das lajes vir antes das flechas das vigas.
+# `grelha_nl_escopo`; «Uma grelha por viga (D-287)» continua como opção. Lajes com o aço real (L.6j, D-827).
 POR_PAVIMENTO, POR_VIGA = "Uma grelha por pavimento", "Uma grelha por viga (D-287)"
 
 
@@ -398,10 +398,25 @@ def _diferida_da_grelha(curto: list, longo: list, phi: float) -> list:
     return saida
 
 
-def _flechas_do_pavimento_no_processo(edificio_id, snapshot, combinacoes, vigas, ocorrencia):
+def armaduras_das_lajes(proc, projeto, edificio, ocorrencia: int) -> dict:
+    """L.6j (D-827): o aço real das lajes da planta para a grelha das flechas das vigas (`lajes.armadura_grelha`,
+    D-820), pelo processamento das lajes sobre a mesma grelha resolvida. Se as lajes não processam, a grelha fica com a
+    taxa mínima nelas (D-189), como antes, e o processamento das vigas segue."""
+    from estructo.lajes import armadura_grelha as ag
+    from estructo.lajes import processamento as lpr
+    try:
+        lajes = lpr.processar_pavimento(projeto, edificio, proc.pavimento_id, ocorrencia, proc=proc)
+        arm, _avisos = ag.armaduras_das_lajes(lajes, proc.snapshot)
+    except Exception as erro:          # noqa: BLE001 (laje que não processa não derruba a flecha das vigas)
+        proc.avisos.append(f"flechas das vigas com a taxa mínima nas lajes (as lajes não processaram: {erro})")
+        return {}
+    return arm
+
+
+def _flechas_do_pavimento_no_processo(edificio_id, snapshot, combinacoes, vigas, ocorrencia, arm_lajes=None):
     projeto = _PROJETO_DO_PROCESSO
     edificio = next(e for e in projeto.edificios if e.id == edificio_id)
-    return flechas_do_pavimento(snapshot, combinacoes, projeto, edificio, vigas, ocorrencia)
+    return flechas_do_pavimento(snapshot, combinacoes, projeto, edificio, vigas, ocorrencia, arm_lajes)
 
 
 # --- flechas em paralelo (processamento global, pedido do Eng. Rodrigo, 22/11/2026: «garantir um processamento rápido
@@ -438,7 +453,9 @@ def flechas_em_paralelo(procs: dict, edificio, executor, andamento=None, ocorren
         # L.6g: uma tarefa por pavimento (uma grelha não linear com o aço de todas as vigas); sem o `projeto`, o
         # caminho antigo, uma tarefa por viga
         futp = {executor.submit(_flechas_do_pavimento_no_processo, edificio.id, proc.snapshot, proc.combinacoes,
-                                [d for d in _dados_das_vigas(proc)], ocorrencia): proc for proc in procs.values()}
+                                _dados_das_vigas(proc), ocorrencia,
+                                armaduras_das_lajes(proc, projeto, edificio, ocorrencia)): proc
+                for proc in procs.values()}
         try:
             for k, f in enumerate(as_completed(futp), start=1):
                 proc = futp[f]

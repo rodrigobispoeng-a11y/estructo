@@ -383,7 +383,9 @@ def test_flechas_das_vigas_numa_grelha_so(monkeypatch):
     vigas = [v for v in proc.vigas.values() if v.ok]
     assert len(vigas) == 4 and all(v.flechas for v in vigas)
     # conferência: a grelha com a união das armaduras, a viga V1 lida nela
-    arm = {}
+    # L.6j: com o aço real das lajes também
+    arm = vp.armaduras_das_lajes(proc, proj, ed, 1)
+    assert arm and all(b.tipo == "grelha_laje" for b in proc.snapshot.barras if b.id in arm)
     for v in vigas:
         arm.update(sv.armaduras_da_grelha(proc.snapshot, v.viga_id, v.armacao, v.dimensionamento, ocorrencia=1))
     qp = next(c for c in proc.combinacoes if c.nome == "QP1")
@@ -418,7 +420,7 @@ def test_vigas_com_a_fluencia_na_grelha():
     proc = vp.processar_pavimento(proj, ed, ter.id)
     assert vp.espessura_ficticia_cm(proc.snapshot) == pytest.approx(10.0)
     v1 = next(v for v in proc.vigas.values() if v.nome == "V1")
-    arm = {}
+    arm = vp.armaduras_das_lajes(proc, proj, ed, 1)
     for v in proc.vigas.values():
         if v.ok:
             arm.update(sv.armaduras_da_grelha(proc.snapshot, v.viga_id, v.armacao, v.dimensionamento, ocorrencia=1))

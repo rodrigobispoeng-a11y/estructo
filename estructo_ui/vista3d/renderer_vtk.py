@@ -72,10 +72,20 @@ LARGURA_CONTORNO_CORTE = 2.0
 COR_ARESTA_CAIXA_TRIMBLE = (0.36, 0.37, 0.39)
 LARGURA_ARESTA_CAIXA_TRIMBLE = 1.25
 COR_CONTORNO_CORTE_TRIMBLE = (0.459, 0.788, 0.698)
-# o brilho em volta (perfil de tm-62: 190/255/244 por fora do núcleo, 139/189/177 por dentro, ~3 px de cada lado)
-COR_HALO_CORTE_TRIMBLE = (0.75, 1.0, 0.95)
-OPACIDADE_HALO_CORTE_TRIMBLE = 0.55
+# o brilho em volta, em degradê (perfil de tm-62, um pixel cada, de fora para dentro: no fundo 237 → 225/251/250 →
+# 189/245/232 → núcleo 110/202/175; no concreto 163 → 153/179/170 → 138/180/166). É um verde-menta SATURADO por cima,
+# não um branco: clareia o fundo e só esverdeia o concreto. Duas camadas sob o núcleo, de dentro (4 px, 0,22) e de fora
+# (6 px, 0,12): no fundo dão 183/243/230 e 216/239/235; no concreto 131/190/176 e 151/174/170. A 1ª versão (faixa
+# clara única de 6 px a 0,55) pintava listras brancas no concreto (Eng. Rodrigo, 28/11: «não ficou bom»)
+COR_HALO_CORTE_TRIMBLE = (0.25, 1.0, 0.86)
+OPACIDADE_HALO_CORTE_TRIMBLE = 0.12
 LARGURA_HALO_CORTE_TRIMBLE = 6.0
+COR_BRILHO_CORTE_TRIMBLE = (0.25, 1.0, 0.86)
+OPACIDADE_BRILHO_CORTE_TRIMBLE = 0.22
+LARGURA_BRILHO_CORTE_TRIMBLE = 4.0
+# as camadas do brilho ficam um pouco atrás do núcleo na profundidade (unidades de offset do VTK), para o núcleo opaco
+# não ser lavado por elas no passo translúcido
+RECUO_BRILHO_CORTE_TRIMBLE = 4.0
 COR_PREVIA = (0.95, 0.55, 0.10)        # prévia fantasma do lançamento (J.2g): laranja translúcido
 OPACIDADE_PREVIA = 0.35
 RAIO_ESCOLHA = 5                      # px: tolerância do clique (barra fina entre muitas)
@@ -102,7 +112,8 @@ class Lote:
     sujo: bool = True
     elementos: list[str] = field(default_factory=list)   # elemento_id por índice de prisma (para a seleção, I.4)
     pecas: list[str] = field(default_factory=list)       # peça por índice de prisma (escolha por peça, 28/11/2026)
-    halo: object = None                      # vtkActor: o brilho do contorno do corte no estilo Trimble
+    halo: object = None                      # vtkActor: o brilho do contorno do corte no estilo Trimble (camada de fora)
+    brilho: object = None                    # vtkActor: a camada de dentro do brilho, mais forte
     celulas: object = None                   # índice do prisma por triângulo (numpy), para a escolha por ID
     cor_aresta: tuple | None = None          # a das arestas montadas (estilo do Trimble: da cor do lote)
     plano: object = None                     # o plano do corte, no lote da seção cortada
@@ -590,7 +601,7 @@ class RendererVTK:
             sel.ClearBuffers()
 
     def _atores(self):
-        return [a for lote in (*self._todos_os_lotes(), *self.lotes_corte) for a in (lote.solido, lote.linhas, lote.halo)
+        return [a for lote in (*self._todos_os_lotes(), *self.lotes_corte) for a in (lote.solido, lote.linhas, lote.halo, lote.brilho)
                 if a is not None]
 
     @staticmethod
@@ -671,10 +682,10 @@ class RendererVTK:
 
     # --- lotes -------------------------------------------------------------------------------
     def _tirar(self, lote: Lote) -> None:
-        for ator in (lote.solido, lote.linhas, lote.halo):
+        for ator in (lote.solido, lote.linhas, lote.halo, lote.brilho):
             if ator is not None:
                 self.ren.RemoveActor(ator)
-        lote.solido = lote.linhas = lote.halo = None
+        lote.solido = lote.linhas = lote.halo = lote.brilho = None
 
     def _todos_os_lotes(self):
         # a prévia (J.2g) entra para receber o corte e sair do desenho da escolha pelo clique (não é escolhível)
@@ -982,8 +993,9 @@ class RendererVTK:
             # face lateral que encosta na caixa); só a face cheia de trás some
             linhas = frente or (self.aparencia_trimble and isinstance(self.corte, CaixaCorte))
             lote.linhas.SetVisibility(linhas and self.estilo.corte.contorno)
-            if lote.halo is not None:
-                lote.halo.SetVisibility(linhas and self.estilo.corte.contorno)
+            for ator in (lote.halo, lote.brilho):
+                if ator is not None:
+                    ator.SetVisibility(linhas and self.estilo.corte.contorno)
 
     def _montar_arestas_caixa(self) -> None:
         """As 12 arestas da caixa de corte, como o Trimble mostra a caixa concluída (estilo Trimble só)."""
@@ -1097,29 +1109,34 @@ class RendererVTK:
             pl.SetLineWidth(LARGURA_CONTORNO_CORTE if est.cor_contorno is None else LARGURA_CONTORNO_CORTE + 1.0)
             contorno.SetVisibility(est.contorno)
             atores = [cap, contorno]
-            halo = None
+            halo = brilho = None
             if self.aparencia_trimble and est.cor_contorno is None:
-                # o brilho «tipo neon» do Trimble (28/11/2026, perfil da linha em tm-62): núcleo verde-água de 2 px e
-                # um halo claro, verde-menta, de ~6 px em volta, que clareia o fundo e o concreto junto da linha
-                halo = vtkActor()
-                mh = vtkPolyDataMapper()
-                mh.SetInputData(ml.GetInput())
-                mh.ScalarVisibilityOff()
-                halo.SetMapper(mh)
-                halo.PickableOff()
-                ph = halo.GetProperty()
-                ph.LightingOff()
-                ph.SetColor(*COR_HALO_CORTE_TRIMBLE)
-                ph.SetOpacity(OPACIDADE_HALO_CORTE_TRIMBLE)
-                ph.SetLineWidth(LARGURA_HALO_CORTE_TRIMBLE)
-                halo.SetVisibility(est.contorno)
-                atores.insert(1, halo)
+                # o brilho «tipo neon» do Trimble (28/11/2026, perfil da linha em tm-62): núcleo verde-água de 2 px
+                # com um degradê claro, verde-menta, que clareia o fundo e o concreto junto da linha
+                def camada(cor, opacidade, largura):
+                    ator = vtkActor()
+                    mh = vtkPolyDataMapper()
+                    mh.SetInputData(ml.GetInput())
+                    mh.ScalarVisibilityOff()
+                    mh.SetRelativeCoincidentTopologyLineOffsetParameters(0.0, RECUO_BRILHO_CORTE_TRIMBLE)
+                    ator.SetMapper(mh)
+                    ator.PickableOff()
+                    ph = ator.GetProperty()
+                    ph.LightingOff()
+                    ph.SetColor(*cor)
+                    ph.SetOpacity(opacidade)
+                    ph.SetLineWidth(largura)
+                    ator.SetVisibility(est.contorno)
+                    return ator
+                halo = camada(COR_HALO_CORTE_TRIMBLE, OPACIDADE_HALO_CORTE_TRIMBLE, LARGURA_HALO_CORTE_TRIMBLE)
+                brilho = camada(COR_BRILHO_CORTE_TRIMBLE, OPACIDADE_BRILHO_CORTE_TRIMBLE, LARGURA_BRILHO_CORTE_TRIMBLE)
+                atores[1:1] = [halo, brilho]
             for ator in atores:
                 mapper = ator.GetMapper()
                 for j, vp in enumerate(self._planos):
                     if j != k:                      # o próprio plano cortaria a seção, que está nele
                         mapper.AddClippingPlane(vp)
                 self.ren.AddActor(ator)
-            lote.solido, lote.linhas, lote.plano, lote.halo = cap, contorno, plano, halo
+            lote.solido, lote.linhas, lote.plano, lote.halo, lote.brilho = cap, contorno, plano, halo, brilho
             self.lotes_corte.append(lote)
         self._corte_de_frente()

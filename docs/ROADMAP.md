@@ -2028,8 +2028,9 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     TQS», pelos detalhes gravados no edifício) e posição divergente marcada (`tqs.conferencia.posicoes_divergentes`)
     para o T.7 não a converter em ferro do editor
   - [x] T.6c (28/11/2026) Resumo de aço da `_TB.LST` (por bitola da prancha e por elemento) contra o desenho
-    importado, no «Conferir com o Estructo» (até 1 kgf, a resolução da listagem); as 27 sapatas e as três pranchas
-    de fundação do Guilherme-Anna conferem. A tabela é a da listagem `_TB.LST` do TQS, não a do DXF
+    importado, no «Conferir com o Estructo» (tolerância PROVISÓRIA da D-797, a resolução da listagem, a aprovar no
+    G11T); as 27 sapatas e as três pranchas de fundação do Guilherme-Anna ficam dentro dela; lajes pelo título da
+    listagem. A tabela é a da listagem `_TB.LST` do TQS, não a do DXF
 - [ ] T.7 Posições conferidas (sem as de `posicoes_divergentes`, T.6b, e sem os elementos sem tabela do TQS) viram barras do editor 2D (ferro inteligente da Fase P) ligadas ao elemento importado, com
   origem «importado do TQS» e trava de cálculo (o Processar não recalcula nem apaga); tabela geral e resumo só pelo
   `estructo/desenho/tabela_aco.py`; desenho pelas pranchas do escritório

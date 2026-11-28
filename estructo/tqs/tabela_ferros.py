@@ -63,9 +63,7 @@ def ler_tabela(texto: str | bytes) -> dict[str, list[PosicaoTQS]]:
         if not dentro or not s or set(s) <= {"-"} or s.startswith(("cm", "mm")):
             continue
         if "RESUMO DE A" in s.upper():
-            dentro = False
-            atual = None
-            continue
+            break                                   # o resumo de aço fecha a tabela (lido por `ler_resumo`)
         m = _LINHA.match(linha)
         if m:
             if atual is not None:
@@ -129,7 +127,14 @@ def comparar(elemento: str, do_estructo: list, do_tqs: list[PosicaoTQS]) -> list
 # --- T.6c: resumo de aço da listagem ------------------------------------------------------------------------------
 _LINHA_RESUMO = re.compile(r"^\s*(\d\d[A-Z])\s+(\d+(?:\.\d+)?)\s+(\d+)\s+(\d+)\s*$")
 _LINHA_ELEMENTO = re.compile(r"^\s+(\S.*?)\s{2,}(\d+)\s+(\d+)\s*$")
-TOLERANCIA_KGF = 1.0        # a listagem dá o peso em kgf inteiro (mesma ideia do C ± 1 cm da tabela)
+# D-797 (PROVISÓRIA, a aprovar no G11T): a resolução da listagem. Elemento: o peso em kgf inteiro, 1 kgf. Prancha, por
+# bitola: o peso inteiro (0,5 kgf) mais o comprimento em metro inteiro (0,5 m × massa nominal), ao menos 1 kgf
+TOLERANCIA_KGF = 1.0
+
+
+def tolerancia_bitola_kgf(bitola_mm: float) -> float:
+    from estructo.desenho.ferros import massa_linear
+    return max(TOLERANCIA_KGF, 0.5 + 0.5 * massa_linear(bitola_mm))
 
 
 @dataclass(frozen=True)
@@ -156,7 +161,7 @@ def ler_resumo(texto: str | bytes) -> ResumoTQS:
         if parte == "bitolas" and (m := _LINHA_RESUMO.match(linha)):
             aco, bit, compr, peso = m.groups()
             bitolas.append((aco, float(bit), int(compr), int(peso)))
-        elif parte == "elementos" and (m := _LINHA_ELEMENTO.match(linha)) and not u.startswith("ELEM"):
+        elif parte == "elementos" and (m := _LINHA_ELEMENTO.match(linha)) and not u.startswith(("ELEM", "TOTAL")):
             elementos[m.group(1).strip()] = int(m.group(2))
     return ResumoTQS(tuple(bitolas), elementos)
 
@@ -172,6 +177,7 @@ def resumos_da_pasta(pasta: str | Path) -> dict[str, dict]:
         r = ler_resumo(arq.read_bytes())
         prancha = arq.name[:-len("_TB.LST")]
         for nome, peso in r.elementos.items():
-            saida.setdefault(nome, {"peso": peso, "prancha": prancha, "bitolas": [list(b) for b in r.bitolas],
+            saida.setdefault(nome, {"nome": nome, "peso": peso, "prancha": prancha,
+                                    "bitolas": [list(b) for b in r.bitolas],
                                     "elementos": list(r.elementos)})
     return saida

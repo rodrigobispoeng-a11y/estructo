@@ -155,12 +155,15 @@ def conferir_tabela(nome: str, docs, tabela: list) -> list:
     return comparar_tabela(nome, list(unicas.values()), [PosicaoTQS(*x) for x in tabela])
 
 
-def _peso_confere(peso_tqs: float, desenhado: float) -> str:
+def _peso_confere(peso_tqs: float, desenhado: float, tolerancia: float | None = None) -> str:
     """T.6c: o peso da listagem do TQS (kgf inteiro, sem perdas) × o do desenho importado (`relacao_ferros.resumo`
-    sem perdas, massa nominal da NBR 7480:2022, Tabela B.1); confere até 1 kgf (a resolução da listagem)."""
+    sem perdas, massa nominal da NBR 7480:2022, Tabela B.1); confere até a tolerância PROVISÓRIA da D-797 (a resolução
+    da listagem; 1 kgf no elemento)."""
     from estructo.tqs.tabela_ferros import TOLERANCIA_KGF
+    tol = TOLERANCIA_KGF if tolerancia is None else tolerancia
     texto = f"{peso_tqs:g} kgf × {desenhado:.1f} kg desenhados".replace(".", ",")
-    return texto + (": confere" if abs(peso_tqs - desenhado) <= TOLERANCIA_KGF else ": diverge")
+    return texto + (": confere" if abs(peso_tqs - desenhado) <= tol else ": diverge") + " (tolerância provisória)"
+
 
 
 def linhas_das_pranchas(conferencias: list[Conferencia]) -> list[tuple[str, str]]:
@@ -172,7 +175,7 @@ def linhas_das_pranchas(conferencias: list[Conferencia]) -> list[tuple[str, str]
             pranchas.setdefault(c.resumo["prancha"], []).append(c)
     saida = []
     for prancha, cs in sorted(pranchas.items()):
-        nomes = {c.documento for c in cs}
+        nomes = {c.resumo.get("nome", c.documento) for c in cs}      # o nome da listagem (a laje pelo título)
         faltam = [n for n in cs[0].resumo["elementos"] if n not in nomes]
         if faltam:
             saida.append((f"Prancha {prancha} (TQS)", f"resumo de aço sem conferência: faltam {', '.join(faltam)}"))
@@ -185,14 +188,16 @@ def linhas_das_pranchas(conferencias: list[Conferencia]) -> list[tuple[str, str]
                 k = (x.aco, float(x.bitola.replace(",", ".")))
                 desenhado[k] = desenhado.get(k, 0.0) + x.kg_tqs
         saida.append((f"Prancha {prancha} (TQS)", "resumo de aço"))
-        from estructo.tqs.tabela_ferros import ACO_DO_TQS
+        from estructo.tqs.tabela_ferros import ACO_DO_TQS, tolerancia_bitola_kgf
         listados = set()
         for aco, bit, _m, peso in cs[0].resumo["bitolas"]:
             k = (ACO_DO_TQS.get(aco, aco), float(bit))
             listados.add(k)
-            saida.append((f"    {k[0]} ø{bit:g}".replace(".", ","), _peso_confere(peso, desenhado.get(k, 0.0))))
+            saida.append((f"    {k[0]} ø{bit:g}".replace(".", ","),
+                          _peso_confere(peso, desenhado.get(k, 0.0), tolerancia_bitola_kgf(float(bit)))))
         for k in sorted(set(desenhado) - listados):
-            saida.append((f"    {k[0]} ø{k[1]:g}".replace(".", ","), _peso_confere(0, desenhado[k])))
+            saida.append((f"    {k[0]} ø{k[1]:g}".replace(".", ","),
+                          _peso_confere(0, desenhado[k], tolerancia_bitola_kgf(k[1]))))
     return saida
 
 

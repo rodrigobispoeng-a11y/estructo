@@ -28,6 +28,18 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       0.0, 0.0, "adimensional",
                       "critério de emissão (P.9e; exportação só em DXF e PDF, decisão de 14/11/2026)",
                       ("escritório", "edifício"), (), tipo="escolha", opcoes=("PDF",)),
+    # Custo estimado do Resumo estrutural e da comparação de edifícios (pedido do Eng. Rodrigo, 28/11/2026). Valores
+    # de partida, HIPÓTESE a trocar pela cotação do escritório (R$, material e mão de obra): concreto usinado e lançado,
+    # fôrma de madeira montada e aço CA-50 cortado, dobrado e colocado.
+    DefinicaoCriterio("custo_concreto", "Custo estimado: concreto (R$/m³)", "Custo estimado", 650.0, 0.0, 100000.0,
+                      "adimensional", "preço de referência (hipótese; ajustar pela cotação)", ("escritório", "edifício"),
+                      ()),
+    DefinicaoCriterio("custo_forma", "Custo estimado: fôrma (R$/m²)", "Custo estimado", 120.0, 0.0, 100000.0,
+                      "adimensional", "preço de referência (hipótese; ajustar pela cotação)", ("escritório", "edifício"),
+                      ()),
+    DefinicaoCriterio("custo_aco", "Custo estimado: aço (R$/kg)", "Custo estimado", 11.0, 0.0, 100000.0,
+                      "adimensional", "preço de referência (hipótese; ajustar pela cotação)", ("escritório", "edifício"),
+                      ()),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).

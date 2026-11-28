@@ -32,6 +32,7 @@ class IndicesEdificio:
     concreto_por_grupo: dict = field(default_factory=dict)
     forma_por_grupo: dict = field(default_factory=dict)
     aco_por_grupo: dict = field(default_factory=dict)
+    aco_por_bitola: dict = field(default_factory=dict)
 
     @property
     def chave(self) -> str:
@@ -71,7 +72,7 @@ def indices_do_edificio(edificio, origem: str = "este projeto") -> IndicesEdific
         for g, v in p.forma.items():
             forma[g] = forma.get(g, 0.0) + v
     return IndicesEdificio(edificio.nome, origem, len(c.pavimentos), c.area, c.concreto, c.forma, c.aco,
-                           c.concreto_por_grupo(), forma, dict(c.aco_por_grupo))
+                           c.concreto_por_grupo(), forma, dict(c.aco_por_grupo), dict(c.aco_por_bitola))
 
 
 def diferenca(valor: float | None, referencia: float | None) -> float | None:
@@ -214,7 +215,55 @@ def _visuais(lista: list[IndicesEdificio]) -> list[str]:
     return saida
 
 
-def pagina_comparacao(lista: list[IndicesEdificio]) -> str:
+def custo_por_m2(i: IndicesEdificio, precos) -> dict:
+    """R$/m² de pavimento por material (mesmos preços para todos os edifícios: a comparação é de consumo)."""
+    from estructo.consumo import custo
+    if i.area <= 0:
+        return {}
+    return {m: v / i.area for m, v in custo(i.concreto, i.forma, i.aco, precos).items()}
+
+
+def _custo_e_bitolas(lista: list[IndicesEdificio], precos) -> list[str]:
+    from estructo import relatorios_resultados as rr
+    from estructo.consumo import COR_CUSTO, ordenar_bitolas
+    saida = []
+    if precos is not None:
+        custos = [custo_por_m2(i, precos) for i in lista]
+        totais = [sum(c.values()) if c else None for c in custos]
+        escala = max((t for t in totais if t), default=0.0)
+        if escala > 0:
+            linhas = []
+            for k, (i, c, t) in enumerate(zip(lista, custos, totais)):
+                texto = rr._reais(t) if t else "—"
+                if k and t:
+                    texto += seta(diferenca(t, totais[0]))
+                linhas.append([_rotulo(i), rr.pilha([(c.get(m, 0.0), COR_CUSTO[m]) for m in COR_CUSTO], escala),
+                               texto])
+            leg = " &nbsp; ".join(f"<span style='color:{COR_CUSTO[m]}'>■</span> {m}" for m in COR_CUSTO)
+            saida += ["<h3>Custo estimado por m² de pavimento (R$/m²)</h3>",
+                      f"<p class='sub' style='margin:2px 0 6px 0'>{leg}</p>",
+                      rr._tabela(["Edifício", "Por material", "Total (R$/m²)"], linhas, ["left", "left", "right"])]
+    bitolas = ordenar_bitolas({b for i in lista for b in i.aco_por_bitola})
+    if bitolas:
+        totais = [sum(i.aco_por_bitola.values()) for i in lista]
+        partes = [[i.aco_por_bitola.get(b, 0.0) / t if t > 0 else 0.0 for i, t in zip(lista, totais)]
+                  for b in bitolas]
+        maior = max((f for linha in partes for f in linha), default=0.0) or 1.0   # a maior parte enche a barra
+        linhas = []
+        for b, fs in zip(bitolas, partes):
+            linha = [f"φ {b.replace('.', ',')}"]
+            for k, f in enumerate(fs):
+                linha.append(rr.barra(f / maior, rr._pct(f), largura=90, cor=cor_do_edificio(k), largura_texto=40)
+                             if f > 0 else "—")
+            linhas.append(linha)
+        saida += ["<h3>Aço por bitola (parte do aço de cada edifício)</h3>",
+                  rr._tabela(["Bitola (mm)"] + [f"<span style='color:{cor_do_edificio(k)}'>■</span> {escape(i.nome)}"
+                                                for k, i in enumerate(lista)], linhas,
+                             ["left"] + ["left"] * len(lista))]
+    return saida
+
+
+def pagina_comparacao(lista: list[IndicesEdificio], precos=None) -> str:
     """Página «Comparar edifícios» dos Relatórios (HTML do domínio; os recursos `pilha:` e `barra:` a janela desenha)."""
     from estructo import relatorios_resultados as rr
     corpo = ["<h1>Comparar edifícios</h1>",
@@ -287,7 +336,10 @@ def pagina_comparacao(lista: list[IndicesEdificio]) -> str:
             linhas.append(linha)
         corpo += ["<h3>Taxa de armadura por grupo (kg/m³)</h3>",
                   rr._tabela(["Grupo"] + [escape(i.nome) for i in lista], linhas, ["left"] + ["right"] * len(lista))]
-    corpo.append(rr._notas("Mesmos números do Resumo estrutural de cada edifício (planta de fôrmas e detalhes de "
+    corpo += _custo_e_bitolas(lista, precos)
+    corpo.append(rr._notas("Custo com os preços dos critérios deste projeto para todos os edifícios (compara o "
+                           "consumo, não a cotação de cada obra).",
+                           "Mesmos números do Resumo estrutural de cada edifício (planta de fôrmas e detalhes de "
                            "armadura gerados); o aço só aparece em quem já tem detalhamento, e «—» quer dizer «sem "
                            "detalhe», não zero.",
                            "Diferenças em % contra o primeiro edifício escolhido (a referência): ▲ acima, ▼ abaixo, = igual (arredondado a 1 %).",

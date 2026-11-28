@@ -114,3 +114,39 @@ def test_janela_desenha_radar_e_desvio(qtbot):
     spec = src.split('src="radar:')[1].split('"')[0]
     img = desenhar_radar(spec)
     assert (img.width(), img.height()) == (360 + 2 * MARGEM_RADAR, 360)
+
+
+def test_custo_estimado_e_aco_por_bitola(monkeypatch):
+    """Custo à mão (preços 650 R$/m³, 120 R$/m², 11 R$/kg): A = 2,96606·650 + 27,603·120 + 100·11
+    = 1.927,939 + 3.312,36 + 1.100 = 6.340,299 R$ → / 20,407 m² = 310,693 R$/m². Bitolas: φ8 30 kg e φ10 70 kg
+    (B: × 2 repetições) → 30 % e 70 %."""
+    from estructo.consumo import Precos, custo
+    monkeypatch.setattr(co, "_bitolas_do_documento", lambda d: {"8": 0.3 * d.peso, "10": 0.7 * d.peso})
+    a, b = _dois(monkeypatch)
+    p = Precos(650.0, 120.0, 11.0)
+    c = custo(a.concreto, a.forma, a.aco, p)
+    assert sum(c.values()) == pytest.approx(6340.299, abs=1e-3)
+    assert sum(ce.custo_por_m2(a, p).values()) == pytest.approx(310.693, abs=1e-3)
+    assert b.aco_por_bitola == {"8": pytest.approx(90.0), "10": pytest.approx(210.0)}
+    html = ce.pagina_comparacao([a, b], p)
+    assert "Custo estimado por m² de pavimento" in html and "R$ 311" in html and "φ 10" in html and "70 %" in html
+    r = rr.custo_html(a.concreto, a.forma, a.aco, a.area, p)
+    assert "rosca:132/" in r and "R$ 6.340" in r and "R$ 311/m²" in r
+    assert "φ 8" in rr.bitolas_html(a.aco_por_bitola)
+
+
+def test_precos_vem_dos_criterios():
+    from estructo.consumo import precos_do_projeto
+    from estructo.modelo import Criterio, Projeto
+    e, _t = _edificio()
+    pr = Projeto(edificios=[e], criterios=[Criterio("custo_aco", 9.5, escopo="escritório")])
+    p = precos_do_projeto(pr, e)
+    assert (p.concreto, p.forma, p.aco) == (650.0, 120.0, 9.5)
+
+
+def test_rosca_desenhada(qtbot):
+    from estructo_ui.janelas.relatorio_global import desenhar_rosca
+    img = desenhar_rosca("100/0.5000-C08A2E_0.5000-3B6EA8")
+    assert img.pixelColor(80, 30).name() == "#c08a2e"       # metade direita: primeira parte (a partir do topo)
+    assert img.pixelColor(20, 70).name() == "#3b6ea8"
+    assert img.pixelColor(50, 50).name() == "#ffffff"       # furo

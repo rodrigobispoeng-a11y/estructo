@@ -276,7 +276,11 @@ def pagina(endereco: str, ctx: Contexto) -> str:
     partes = endereco.split("/")
     if partes[0] == "comparar":                       # o consumo não depende do processamento
         from estructo.comparacao_edificios import pagina_comparacao
-        return pagina_comparacao(list(getattr(ctx, "comparacao", []) or []))
+        precos = None
+        if getattr(ctx, "projeto", None) is not None:
+            from estructo.consumo import precos_do_projeto
+            precos = precos_do_projeto(ctx.projeto, ctx.edificio)
+        return pagina_comparacao(list(getattr(ctx, "comparacao", []) or []), precos)
     if ctx.resultado is None:
         return _pagina("<h1>Relatórios</h1><p class='sub'>Ainda não há resultado nesta sessão. Rode o Processamento "
                        "global (ou o Dimensionar de um grupo) e os relatórios aparecem aqui.</p>")
@@ -873,7 +877,11 @@ def pagina_resumo(ctx: Contexto) -> str:
                          ["left", "center", "center", "left"]))
     corpo.append(barra_de_acoes(("comparar", "", "Comparar o consumo com outros edifícios")))
     try:
-        corpo.append(_consumo_html(e))
+        precos = None
+        if ctx.projeto is not None:
+            from estructo.consumo import precos_do_projeto
+            precos = precos_do_projeto(ctx.projeto, e)
+        corpo.append(_consumo_html(e, precos))
     except Exception as erro:                          # noqa: BLE001 (a página não cai pelo consumo)
         corpo.append(f"<p style='color:{COR['aviso']}'>Consumo de materiais indisponível: {escape(str(erro))}</p>")
     corpo.append(_notas("Estabilidade global (γz, FAVt) e deslocamentos do edifício entram na fatia R.5b, com os "
@@ -881,7 +889,56 @@ def pagina_resumo(ctx: Contexto) -> str:
     return _pagina("".join(corpo))
 
 
-def _consumo_html(e) -> str:
+def rosca(partes: list[tuple[float, str]], lado: int = 132) -> str:
+    """Gráfico de rosca (`rosca:<lado>/<fração>-<cor>_…`, desenhado pela janela): partes (valor, cor) somando o todo."""
+    total = sum(v for v, _c in partes if v > 0)
+    if total <= 0:
+        return ""
+    spec = "_".join(f"{v / total:.4f}-{c.lstrip('#')}" for v, c in partes if v > 0)
+    return f'<img src="rosca:{lado}/{spec}" width="{lado}" height="{lado}">'
+
+
+def _reais(v: float) -> str:
+    return "R$ " + _n(v, 0)
+
+
+def custo_html(concreto: float, forma: float, aco: float, area: float, precos) -> str:
+    """Custo estimado (pedido do Eng. Rodrigo, 28/11/2026, sugestão aceita): volume, fôrma e aço vezes os preços dos
+    critérios «Custo estimado»; rosca com a parte de cada material e o custo por m² de pavimento."""
+    from estructo.consumo import COR_CUSTO, custo
+    c = custo(concreto, forma, aco, precos)
+    total = sum(c.values())
+    if total <= 0:
+        return ""
+    unit = {"Concreto": f"{_reais(precos.concreto)}/m³", "Fôrmas": f"{_reais(precos.forma)}/m²",
+            "Aço": f"{_reais(precos.aco)}/kg"}
+    linhas = [[f"<span style='color:{COR_CUSTO[m]}'>■</span> {m}", unit[m], _reais(v), _pct(v / total)]
+              for m, v in c.items()]
+    linhas.append(["<b>Total</b>", "", f"<b>{_reais(total)}</b>", "100 %"])
+    linhas.append(["Por m² de pavimento", "", f"<b>{_reais(total / area)}/m²</b>" if area > 0 else "—", ""])
+    tabela = _tabela(["Material", "Preço", "Custo", "Parte"], linhas, ["left", "right", "right", "right"])
+    return ("<h3>Custo estimado da estrutura</h3>"
+            f"<table cellspacing='0' width='100%'><tr><td width='150' valign='middle'>"
+            f"{rosca([(v, COR_CUSTO[m]) for m, v in c.items()])}</td><td valign='top'>{tabela}</td></tr></table>"
+            + _notas("Preços nos critérios «Custo estimado» (escritório ou edifício); os de fábrica são hipótese de "
+                     "partida, a trocar pela cotação. O aço só conta os detalhes já gerados."))
+
+
+def bitolas_html(aco_por_bitola: dict) -> str:
+    """Aço por bitola (sugestão aceita em 28/11/2026): kg de cada diâmetro, em barra, e a parte do total."""
+    from estructo.consumo import ordenar_bitolas
+    total = sum(aco_por_bitola.values())
+    if total <= 0:
+        return ""
+    maior = max(aco_por_bitola.values())
+    linhas = [[f"φ {b.replace('.', ',')}", barra(aco_por_bitola[b] / maior, _n(aco_por_bitola[b], 0), largura=240,
+                                                 cor=COR["destaque"], largura_texto=70),
+               _pct(aco_por_bitola[b] / total)] for b in ordenar_bitolas(aco_por_bitola)]
+    return ("<h3>Aço por bitola (kg)</h3>"
+            + _tabela(["Bitola (mm)", "Peso (kg)", "Parte"], linhas, ["left", "left", "right"]))
+
+
+def _consumo_html(e, precos=None) -> str:
     """Consumo de materiais com gráficos (pedido do Eng. Rodrigo, 28/11/2026): índices do edifício; concreto e fôrmas
     por pavimento em barras empilhadas por grupo, com a espessura média e a taxa de fôrmas; aço por grupo com a taxa
     em kg/m³. Os mesmos números da tabela da planta de fôrmas (`estructo.consumo`)."""
@@ -945,6 +1002,9 @@ def _consumo_html(e) -> str:
                             "pelo volume de concreto do grupo.",
                             "Fôrmas pelo critério da D-747 (a conferir com o TQS); laje com cubeta sem fôrma na "
                             "região das cubetas."))
+        saida.append(bitolas_html(c.aco_por_bitola))
     else:
         saida.append("<p class='sub'>Sem detalhes de armadura gerados: o aço aparece depois do Detalhamento.</p>")
+    if precos is not None:
+        saida.append(custo_html(c.concreto, c.forma, c.aco, area, precos))
     return "".join(saida)

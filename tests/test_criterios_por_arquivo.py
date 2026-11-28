@@ -14,6 +14,7 @@ ARQUIVO_DO_GRUPO = {
     "Blocos sobre estacas": "fundacoes", "Sapatas": "fundacoes", "Muros de arrimo": "muros", "Cortinas de estacas": "muros", "Escadas": "escadas",
     "Aparência": "modelagem", "Formas": "modelagem", "Modelagem": "modelagem",
     "Detalhamento": "detalhamento", "Emissão do memorial": "emissao",
+    "Custo estimado": "emissao",   # grupo novo de 28/11/2026 (preços do Resumo estrutural)
 }
 
 

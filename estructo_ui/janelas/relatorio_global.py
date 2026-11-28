@@ -148,6 +148,33 @@ def desenhar_desvio(spec: str) -> QImage:
     return img
 
 
+def desenhar_rosca(spec: str) -> QImage:
+    """Rosca do custo estimado: `<lado>/<fração>-<RRGGBB>_…`, a partir do topo no sentido horário, furo de 55 %."""
+    lado_txt, _, partes = spec.partition("/")
+    lado = int(lado_txt) if lado_txt.isdigit() else 132
+    img = QImage(lado, lado, QImage.Format.Format_ARGB32)
+    img.fill(QColor("white"))
+    p = QPainter(img)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    caixa = QRectF(2, 2, lado - 4, lado - 4)
+    inicio = 90 * 16                                    # Qt: 1/16 de grau, anti-horário a partir das 3 h
+    p.setPen(QPen(QColor("white"), 1.5))
+    for parte in filter(None, partes.split("_")):
+        fr, _, cor = parte.partition("-")
+        try:
+            vao = -round(float(fr) * 360 * 16)
+        except ValueError:
+            continue
+        p.setBrush(QBrush(QColor("#" + cor)))
+        p.drawPie(caixa, inicio, vao)
+        inicio += vao
+    p.setBrush(QBrush(QColor("white")))
+    furo = lado * 0.55
+    p.drawEllipse(QRectF((lado - furo) / 2, (lado - furo) / 2, furo, furo))
+    p.end()
+    return img
+
+
 MARGEM_RADAR = 80             # px de cada lado do radar, para os rótulos
 
 
@@ -237,6 +264,8 @@ class NavegadorRelatorios(QTextBrowser):
                 return desenhar_croqui(la.contornos, la.barras, la.phi_t, int(lado) if lado.isdigit() else LADO_CROQUI)
         if tipo == QTextDocument.ResourceType.ImageResource and texto.startswith("pilha:"):
             return desenhar_pilha(texto[len("pilha:"):])
+        if tipo == QTextDocument.ResourceType.ImageResource and texto.startswith("rosca:"):
+            return desenhar_rosca(texto[len("rosca:"):])
         if tipo == QTextDocument.ResourceType.ImageResource and texto.startswith("radar:"):
             return desenhar_radar(texto[len("radar:"):])
         if tipo == QTextDocument.ResourceType.ImageResource and texto.startswith("desvio:"):

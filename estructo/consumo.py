@@ -47,6 +47,7 @@ class Consumo:
     pavimentos: list                       # ConsumoPavimento, de cima para baixo
     aco_prumadas: float = 0.0              # kg dos detalhes de pilar (prumada inteira, sem pavimento)
     aco_por_grupo: dict = field(default_factory=dict)
+    aco_por_bitola: dict = field(default_factory=dict)   # bitola em mm (texto, «6.3») → kg
 
     @property
     def area(self) -> float:
@@ -82,6 +83,50 @@ def _peso_do_documento(doc) -> float:
     return sum(r.total_por_aco.values()) * _multiplicador(doc)
 
 
+def _bitolas_do_documento(doc) -> dict:
+    """kg por bitola do detalhe (linhas do resumo de aço, com as perdas), vezes o multiplicador."""
+    from estructo.desenho import relacao_ferros as rf
+    from estructo.desenho.relacao_prancha import _multiplicador
+    try:
+        r = rf.resumo(doc)
+        m = _multiplicador(doc)
+    except Exception:                       # noqa: BLE001
+        return {}
+    saida: dict = {}
+    for ln in r.linhas:
+        saida[ln.bitola] = saida.get(ln.bitola, 0.0) + ln.peso_kgf * m
+    return saida
+
+
+def ordenar_bitolas(bitolas) -> list[str]:
+    return sorted(bitolas, key=lambda b: float(b))
+
+
+# ------------------------------------------------------------------------------------------------ custo
+@dataclass(frozen=True)
+class Precos:
+    concreto: float          # R$/m³
+    forma: float             # R$/m²
+    aco: float               # R$/kg
+
+
+def precos_do_projeto(projeto, edificio) -> Precos:
+    """Os preços dos critérios «Custo estimado» (escritório ou edifício; padrão = hipótese de partida)."""
+    from estructo import criterios as cr
+    sob = getattr(projeto, "criterios", ()) or ()
+    norma = getattr(edificio, "norma", "")
+    v = lambda k: float(cr.valor_efetivo(k, sob, norma, edificio=getattr(edificio, "id", None)).valor)  # noqa: E731
+    return Precos(v("custo_concreto"), v("custo_forma"), v("custo_aco"))
+
+
+def custo(concreto: float, forma: float, aco: float, precos: Precos) -> dict:
+    """R$ por material: volume × preço do m³, área × preço do m², peso × preço do kg."""
+    return {"Concreto": concreto * precos.concreto, "Fôrmas": forma * precos.forma, "Aço": aco * precos.aco}
+
+
+COR_CUSTO = {"Concreto": "#9BB3CF", "Fôrmas": "#C08A2E", "Aço": "#3B6EA8"}
+
+
 def consumo_do_edificio(edificio) -> Consumo:
     quant = qp.quantitativos_do_edificio(edificio)
     pavs = sorted(edificio.pavimentos, key=lambda p: -p.cota)
@@ -92,6 +137,7 @@ def consumo_do_edificio(edificio) -> Consumo:
         por_id[pav.id] = ConsumoPavimento(pav.nome, n, q.area * n, {g: c * n for g, _f, c in q.linhas},
                                           {g: f * n for g, f, _c in q.linhas})
     aco_grupo: dict = {}
+    bitolas: dict = {}
     prumadas = 0.0
     for doc in getattr(edificio, "documentos", ()):
         g = GRUPO_DO_DOCUMENTO.get(getattr(doc, "tipo", ""))
@@ -101,10 +147,14 @@ def consumo_do_edificio(edificio) -> Consumo:
         if peso <= 0:
             continue
         pav = por_id.get(getattr(doc, "pavimento_id", "") or "")
+        vezes = 1
         if pav is None and g == "Pilares":
             prumadas += peso
         elif pav is not None:
-            peso *= pav.repeticoes
+            vezes = pav.repeticoes
+            peso *= vezes
             pav.aco[g] = pav.aco.get(g, 0.0) + peso
         aco_grupo[g] = aco_grupo.get(g, 0.0) + peso
-    return Consumo([por_id[p.id] for p in pavs], prumadas, aco_grupo)
+        for b, kg in _bitolas_do_documento(doc).items():
+            bitolas[b] = bitolas.get(b, 0.0) + kg * vezes
+    return Consumo([por_id[p.id] for p in pavs], prumadas, aco_grupo, bitolas)

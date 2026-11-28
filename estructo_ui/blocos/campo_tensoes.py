@@ -45,6 +45,19 @@ def _escala(campo: str) -> str:
                                                ("compressao" if campo == "von Mises" else "sinal"))
 
 
+def _arco_iris(t: float) -> tuple[float, float, float]:
+    """Escala da densidade do B5: azul (0) → ciano → verde → amarelo → vermelho (1), como os pós-processadores de
+    elementos finitos."""
+    pontos = ((0.0, (0.10, 0.20, 0.75)), (0.25, (0.10, 0.65, 0.90)), (0.5, (0.20, 0.75, 0.30)),
+              (0.75, (0.98, 0.85, 0.15)), (1.0, (0.85, 0.15, 0.10)))
+    t = min(max(t, 0.0), 1.0)
+    for (t0, c0), (t1, c1) in zip(pontos, pontos[1:]):
+        if t <= t1:
+            k = (t - t0) / (t1 - t0)
+            return tuple(c0[i] + (c1[i] - c0[i]) * k for i in range(3))
+    return pontos[-1][1]
+
+
 def _cor(t: float, escala: str) -> tuple[float, float, float]:
     a, b, c = ESCALAS[escala]
     t = min(max(t, 0.0), 1.0)
@@ -685,6 +698,26 @@ class Vista3DTopologia(Vista3DCampo):
         self.trelica = trelica
         self.redesenhar()
 
+    @staticmethod
+    def _isolinhas(poli):
+        """Pedido do Eng. Rodrigo (28/11): malha de isolinhas da densidade em cinza médio, de 0,05 em 0,05, sobre a
+        superfície (aparecem onde a densidade varia: nas faces do bloco e nos recortes)."""
+        from vtkmodules.vtkFiltersCore import vtkContourFilter
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+        cf = vtkContourFilter()
+        cf.SetInputData(poli)
+        for k, v in enumerate(np.arange(0.05, 1.0, 0.05)):
+            cf.SetValue(k, float(v))
+        cf.Update()
+        mp = vtkPolyDataMapper()
+        mp.SetInputData(cf.GetOutput())
+        mp.ScalarVisibilityOff()
+        a = vtkActor()
+        a.SetMapper(mp)
+        a.GetProperty().SetColor(0.50, 0.50, 0.50)
+        a.GetProperty().SetLineWidth(1.0)
+        return a
+
     def _trelica(self) -> list:
         from vtkmodules.vtkFiltersSources import vtkLineSource
         from vtkmodules.vtkFiltersCore import vtkTubeFilter
@@ -753,67 +786,78 @@ class Vista3DTopologia(Vista3DCampo):
         arr.SetName("rho")
         ug.GetPointData().SetScalars(arr)
         limite = float(self.opcoes.get("limite", 0.5))
-        clip = vtkClipDataSet()
-        clip.SetInputData(ug)
-        clip.SetValue(limite)
-        clip.Update()
-        sup0 = vtkDataSetSurfaceFilter()
-        sup0.SetInputData(clip.GetOutput())
-        sup0.Update()
-        tri = vtkTriangleFilter()
-        tri.SetInputData(sup0.GetOutput())
-        tri.Update()
-        limpo = vtkCleanPolyData()
-        limpo.SetInputData(tri.GetOutput())
-        limpo.Update()
-        liso = vtkWindowedSincPolyDataFilter()
-        liso.SetInputData(limpo.GetOutput())
-        liso.SetNumberOfIterations(25)
-        liso.SetPassBand(0.05)
-        liso.BoundarySmoothingOff()
-        liso.FeatureEdgeSmoothingOff()
-        liso.NonManifoldSmoothingOn()
-        liso.NormalizeCoordinatesOn()
-        liso.Update()
-        normais = vtkPolyDataNormals()
-        normais.SetInputData(liso.GetOutput())
-        normais.SetFeatureAngle(60.0)
-        normais.Update()
+        # pedido do Eng. Rodrigo (28/11): a densidade em escala de cores. Camadas aninhadas: o sólido de ρ̃ ≥ cada nível
+        # (do limite até 0,95), suavizado, colorido pelo valor da densidade (azul → vermelho), as de fora
+        # semitransparentes para mostrar as de dentro; nas faces do bloco o recorte mostra a densidade de cada ponto
         lut = vtkLookupTable()
-        lut.SetNumberOfTableValues(FAIXAS)
-        lut.SetTableRange(limite, 1.0)
-        for k in range(FAIXAS):
-            r, g, b = _cor((k + 0.5) / FAIXAS, "densidade")
+        lut.SetNumberOfTableValues(256)
+        lut.SetTableRange(0.0, 1.0)
+        for k in range(256):
+            r, g, b = _arco_iris(k / 255)
             lut.SetTableValue(k, r, g, b, 1.0)
         lut.Build()
+        niveis = [v for v in np.linspace(limite, 0.95, 4) if v <= 0.95 + 1e-9]
+        camadas = []
+        for k, nivel in enumerate(niveis):
+            clip = vtkClipDataSet()
+            clip.SetInputData(ug)
+            clip.SetValue(float(nivel))
+            clip.Update()
+            if clip.GetOutput().GetNumberOfCells() == 0:
+                continue
+            sup0 = vtkDataSetSurfaceFilter()
+            sup0.SetInputData(clip.GetOutput())
+            sup0.Update()
+            tri = vtkTriangleFilter()
+            tri.SetInputData(sup0.GetOutput())
+            tri.Update()
+            limpo = vtkCleanPolyData()
+            limpo.SetInputData(tri.GetOutput())
+            limpo.Update()
+            liso = vtkWindowedSincPolyDataFilter()
+            liso.SetInputData(limpo.GetOutput())
+            liso.SetNumberOfIterations(25)
+            liso.SetPassBand(0.05)
+            liso.BoundarySmoothingOff()
+            liso.FeatureEdgeSmoothingOff()
+            liso.NonManifoldSmoothingOn()
+            liso.NormalizeCoordinatesOn()
+            liso.Update()
+            normais = vtkPolyDataNormals()
+            normais.SetInputData(liso.GetOutput())
+            normais.SetFeatureAngle(60.0)
+            normais.Update()
+            mp = vtkPolyDataMapper()
+            mp.SetInputData(normais.GetOutput())
+            mp.SetLookupTable(lut)
+            mp.SetScalarRange(0.0, 1.0)
+            mp.InterpolateScalarsBeforeMappingOn()
+            a = vtkActor()
+            a.SetMapper(mp)
+            a.GetProperty().SetInterpolationToPhong()
+            a.GetProperty().SetAmbient(0.25)
+            a.GetProperty().SetDiffuse(0.80)
+            a.GetProperty().SetSpecular(0.15)
+            a.GetProperty().SetSpecularPower(20)
+            ultima = k == len(niveis) - 1
+            com_trelica = getattr(self, "trelica", None) is not None
+            a.GetProperty().SetOpacity((0.75 if com_trelica else 1.0) if ultima else 0.22 + 0.12 * k)
+            if self.opcoes.get("malha"):
+                a.GetProperty().EdgeVisibilityOn()
+                a.GetProperty().SetEdgeColor(0.15, 0.15, 0.15)
+            camadas.append(a)
+            camadas.append(self._isolinhas(normais.GetOutput()))
         sombra = vtkDataSetMapper()
         sombra.SetInputData(ug)
         sombra.ScalarVisibilityOff()
         a0 = vtkActor()
         a0.SetMapper(sombra)
         a0.GetProperty().SetColor(0.75, 0.77, 0.80)
-        a0.GetProperty().SetOpacity(0.08)
-        mp = vtkPolyDataMapper()
-        mp.SetInputData(normais.GetOutput())
-        mp.SetLookupTable(lut)
-        mp.SetScalarRange(limite, 1.0)
-        mp.InterpolateScalarsBeforeMappingOn()
-        a = vtkActor()
-        a.SetMapper(mp)
-        a.GetProperty().SetInterpolationToPhong()
-        a.GetProperty().SetAmbient(0.25)
-        a.GetProperty().SetDiffuse(0.80)
-        a.GetProperty().SetSpecular(0.15)
-        a.GetProperty().SetSpecularPower(20)
-        if getattr(self, "trelica", None) is not None:
-            a.GetProperty().SetOpacity(0.55)                 # a treliça B3 aparece por dentro da topologia
-        if self.opcoes.get("malha"):
-            a.GetProperty().EdgeVisibilityOn()
-            a.GetProperty().SetEdgeColor(0.15, 0.15, 0.15)
+        a0.GetProperty().SetOpacity(0.06)
         barra = vtkScalarBarActor()
         barra.SetLookupTable(lut)
         barra.SetTitle("Densidade")
-        barra.SetNumberOfLabels(4)
+        barra.SetNumberOfLabels(6)
         barra.SetLabelFormat("%.2f")
         barra.SetMaximumWidthInPixels(110)
         barra.UnconstrainedFontSizeOn()
@@ -825,7 +869,7 @@ class Vista3DTopologia(Vista3DCampo):
             tp_.ItalicOff()
             tp_.BoldOff()
             tp_.ShadowOff()
-        return [a0, a] + self._trelica() + self._contorno(xyz, h) + self._pilares_estacas(h) + [barra]
+        return [a0] + camadas + self._trelica() + self._contorno(xyz, h) + self._pilares_estacas(h) + [barra]
 
 
 class JanelaBlocoFlexivel(QWidget):
@@ -910,10 +954,10 @@ class JanelaBlocoFlexivel(QWidget):
         self.fracao_b5.setToolTip("Fração do volume do bloco que a otimização pode usar")
         self.limite_b5 = QDoubleSpinBox()
         self.limite_b5.setObjectName("limiteB5")
-        self.limite_b5.setRange(0.30, 0.95)
+        self.limite_b5.setRange(0.10, 0.90)
         self.limite_b5.setSingleStep(0.05)
-        self.limite_b5.setValue(0.50)
-        self.limite_b5.setToolTip("Mostrar só os elementos com densidade a partir deste valor")
+        self.limite_b5.setValue(0.30)
+        self.limite_b5.setToolTip("Densidade da camada de fora; as de dentro vão até 0,95, em escala de cores")
         self.trelica_b5 = None
         self.trelica_b5_visivel = QCheckBox("Treliça B3")
         self.trelica_b5_visivel.setObjectName("trelicaB5")

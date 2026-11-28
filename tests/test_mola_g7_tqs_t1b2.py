@@ -14,10 +14,10 @@ Contas à mão (C30 granito, Ecs da NBR 6118:2023 8.2.8, LEPMOL 1, REDMOL 4, bw 
 import math
 
 import pytest
-
-from estructo.modelo import elementos as el
 from test_grelha_pavimento import _caso, _gerar
 from test_mola_g7_s2b2b4 import ECS, _molas, _vinculo
+
+from estructo.modelo import elementos as el
 
 
 def _sem_laje(vigas=()):

@@ -135,11 +135,14 @@ def tabela_de_cores(legenda: ve.LegendaTQS, lo: float, hi: float):
 
 
 def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valores: str = "extremos",
-                     texto: int = 11, selecionadas: frozenset[str] = frozenset(),
-                     opacidade: float = OPACIDADE_DIAGRAMA) -> dict[str, list]:
+                     texto: int = 11, selecionadas: frozenset[str] = frozenset(), titulo: str | None = None,
+                     conversor=None, opacidade: float = OPACIDADE_DIAGRAMA) -> dict[str, list]:
     """Atores VTK dos diagramas (sem Qt): «cheio» (faixas entre o eixo e a linha do diagrama, ou a deformada), «linha»
     (contorno), «valores» (rótulos com controle de sobreposição), «selecao» (as barras do elemento escolhido) e
-    «legenda» (barra de cores). Uma única malha por camada: é o que mantém a rotação fluida."""
+    «legenda» (barra de cores). Uma única malha por camada: é o que mantém a rotação fluida. `titulo` e `conversor`
+    (valor interno → (valor, unidade) da tela) servem a outras cenas no mesmo formato (a análise da cortina, P.6h9);
+    sem eles, os do pórtico (`ve.GRANDEZAS`, `apresentar`)."""
+    apresentar_ = conversor or apresentar
     from vtkmodules.vtkCommonCore import vtkDoubleArray, vtkPoints, vtkStringArray, vtkIntArray
     from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
     from vtkmodules.vtkRenderingCore import vtkActor, vtkActor2D, vtkPolyDataMapper
@@ -147,8 +150,8 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     from vtkmodules.vtkRenderingLabel import vtkLabelPlacementMapper, vtkPointSetToLabelHierarchy
 
     deformada = cena.grandeza == "D"
-    lo, hi = (apresentar(cena.minimo, cena.grandeza)[0], apresentar(cena.maximo, cena.grandeza)[0])
-    unidade = apresentar(0.0, cena.grandeza)[1]
+    lo, hi = (apresentar_(cena.minimo, cena.grandeza)[0], apresentar_(cena.maximo, cena.grandeza)[0])
+    unidade = apresentar_(0.0, cena.grandeza)[1]
     legenda = ve.legenda_tqs(lo, hi)
     lut = tabela_de_cores(legenda, lo, hi)
     cores_faixa = vtkDoubleArray()                  # a cor da faixa de cada ponto, acesa, em degraus como no TQS
@@ -181,7 +184,7 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
 
     for bid, d in cena.diagramas.items():
         desenho = d.desenho(escala)
-        vals = [apresentar(p.valor, cena.grandeza)[0] for p in d.pontos]
+        vals = [apresentar_(p.valor, cena.grandeza)[0] for p in d.pontos]
         topo = [ponto(q, v) for q, v in zip(desenho, vals)]
         linhas.InsertNextCell(len(topo))
         for i in topo:
@@ -318,7 +321,8 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         barra = vtkScalarBarActor()
         barra.SetLookupTable(lut)
         barra.SetMaximumNumberOfColors(ve.N_FAIXAS)
-        barra.SetTitle(f"Unidade: {unidade}")
+        # pórtico: «Unidade: …» como o TQS; outras cenas (a análise da cortina, P.6h9) com o título delas
+        barra.SetTitle(f"Unidade: {unidade}" if titulo is None else f"{titulo} ({unidade})")
         barra.UnconstrainedFontSizeOn()
         barra.SetVerticalTitleSeparation(10)
         barra.SetNumberOfLabels(ve.N_FAIXAS + 1)
@@ -916,7 +920,7 @@ class VisualizadorEsforcos(QWidget):
             sel = frozenset(b for b, d in self.cena.diagramas.items() if d.elemento_id == self.selecionado)
             self._atores = atores_diagramas(self.cena, self.escala(), self.colorido, self.modo_valores,
                                             self.texto.value(), sel,
-                                            1.0 - self.transparencia_diagrama.value() / 100.0)
+                                            opacidade=1.0 - self.transparencia_diagrama.value() / 100.0)
             for lista in self._atores.values():
                 for a in lista:
                     ren.AddViewProp(a)

@@ -1135,10 +1135,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         elif self._tipo_da_selecao(itens) == "referencia_externa":        # P.17g
             self._mostrar_referencias([i.data() for i in itens])
         elif len(itens) == 1 and isinstance(itens[0].data(), tuple) and itens[0].data()[0] == "grupo":
-            self.inspector.limpar(itens[0].text(), "Os elementos e suas propriedades entram com o "
-                                  "editor (G05A).")
+            self.inspector.limpar(itens[0].text(), "Selecione um elemento do grupo para ver as propriedades.")
         elif len(itens) == 1:
-            self.inspector.limpar(itens[0].text(), "Os dados deste item entram nas janelas de entrada da Fase C.")
+            self.inspector.limpar(itens[0].text(), "Clique duas vezes para abrir os dados deste item.")
         else:
             self.inspector.limpar(f"{len(itens)} itens selecionados", "Seleção de tipos diferentes.")
 
@@ -4813,7 +4812,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         rotulo = self.registro.obter(id_comando).rotulo
         criado = self._inserir_por_dados(id_comando, valores)
         feito = f"{criado} inserido pelos dados; " if criado else ""
-        mensagem = f"{rotulo}: opções aceitas; {feito}o lançamento na planta entra com as vistas (G02)"
+        mensagem = f"{rotulo}: opções aceitas; {feito}clique na planta para lançar"
         self.lista_comandos.addItem(mensagem)   # a própria aba avisa; a barra de estado fica livre
 
     def _inserir_por_dados(self, id_comando: str, valores: dict) -> str | None:

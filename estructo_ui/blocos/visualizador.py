@@ -55,7 +55,7 @@ CAMADAS = (("bielas", "Bielas"), ("tirantes", "Tirantes, arranque e suspensão")
            ("rotulos", "Forças nas barras"), ("setas", "Cargas e reações (3D)"),
            ("aproveitamento", "Aproveitamento das estacas (planta)"))
 AVISO_TQS = "Resultado ainda não validado."
-DETALHE_TQS = "A validação é o item Q.5j do roteiro e faz parte do gate G10B; até lá, o resultado não é declarado validado."
+DETALHE_TQS = "Resultado ainda não validado contra o TQS: use para conferência."
 # P.12d1: cabeçalhos curtos, com a explicação na dica. Item 11 da revisão de otimização (27/11/2026): força na
 # unidade da tela (tf no perfil TQS), não mais «kN» fixo.
 def colunas_reacoes() -> tuple[tuple[str, str], ...]:

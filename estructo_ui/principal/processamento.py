@@ -240,7 +240,10 @@ class ProcessamentoMixin:
         if r is None:
             return None
         feitos = [x for x, tem in ((r.sapatas, tem_sapatas), (r.blocos, tem_blocos)) if tem]
-        if mostrar:
+        # ES.6 (28/11/2026, varredura de comandos): cancelado ou sem resultado, «Resultados» não pode voltar a pedir o
+        # Dimensionar, que chamava o «Resultados» de novo (um global atrás do outro até estourar a pilha e o programa
+        # fechar). Só mostra o que ficou guardado.
+        if mostrar and (e.id in self.processamentos_sapatas or e.id in self.processamentos_blocos):
             self.mostrar_resultados_fundacoes()
         return feitos
 

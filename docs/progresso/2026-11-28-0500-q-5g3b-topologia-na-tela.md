@@ -5,6 +5,9 @@
   densidade mostrado (padrão 0,5) e o botão «Otimizar (B5)». O cálculo roda fora da linha da interface
   (`janelas.em_segundo_plano`). A vista mostra só os elementos com ρ ≥ limite, coloridos do concreto claro ao escuro,
   com o bloco em sombra, o contorno, os pilares e as estacas. Mudar o limite só redesenha.
+- Representação refinada (pedido do Eng. Rodrigo, 28/11): isosuperfície ρ̃ = limite (densidade levada aos nós),
+  recortada no volume do bloco e suavizada, com sombreamento Phong; a treliça B3 aparece por cima em tubos finos
+  (opção «Treliça B3», superfície semitransparente).
 - Aba «Treliça na topologia (B5)»: cada barra com força da treliça B3, na mesma base do quadro de armaduras (só as
   cargas dos pilares, reações do R2), com a densidade média da topologia ao longo dela
   (`topologia.densidade_nas_barras`). Perto de 1, a barra passa por onde a otimização pôs concreto.

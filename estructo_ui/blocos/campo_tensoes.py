@@ -677,16 +677,49 @@ class Vista3DTopologia(Vista3DCampo):
     """Q.5g3b: a topologia do B5, só os elementos com ρ̃ ≥ limite, coloridos pela densidade, com o bloco em sombra, o
     contorno, os pilares e as estacas."""
 
-    def mostrar_topologia(self, topologia, bloco: Bloco, limite: float = 0.5) -> None:
+    def mostrar_topologia(self, topologia, bloco: Bloco, limite: float = 0.5, trelica=None) -> None:
+        """`trelica`: o `bielas.ResultadoBT` da mesma base, desenhado por cima em linhas finas (compressão e tração
+        nas cores do visualizador do bloco), para comparar o caminho de carga; None não desenha."""
         self.campo, self.bloco, self.reacoes = topologia, bloco, {}
         self.opcoes["limite"] = limite
+        self.trelica = trelica
         self.redesenhar()
+
+    def _trelica(self) -> list:
+        from vtkmodules.vtkFiltersSources import vtkLineSource
+        from vtkmodules.vtkFiltersCore import vtkTubeFilter
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+        from estructo.fundacoes.blocos import vista as vb
+        tre = getattr(self, "trelica", None)
+        if tre is None:
+            return []
+        m = tre.modelo
+        out = []
+        for r in tre.barras:
+            if abs(r.forca) < 1e-6 or not r.barra.ativa:
+                continue
+            ln = vtkLineSource()
+            ln.SetPoint1(*m.nos[r.barra.i].xyz)
+            ln.SetPoint2(*m.nos[r.barra.j].xyz)
+            tubo = vtkTubeFilter()
+            tubo.SetInputConnection(ln.GetOutputPort())
+            tubo.SetRadius(0.012)
+            tubo.SetNumberOfSides(10)
+            mp = vtkPolyDataMapper()
+            mp.SetInputConnection(tubo.GetOutputPort())
+            a = vtkActor()
+            a.SetMapper(mp)
+            a.GetProperty().SetColor(*(vb.TRACAO if r.forca > 0 else vb.COMPRESSAO))
+            out.append(a)
+        return out
 
     def _atores(self) -> list:
         from vtkmodules.util.numpy_support import numpy_to_vtk
         from vtkmodules.vtkCommonCore import vtkLookupTable, vtkPoints
         from vtkmodules.vtkCommonDataModel import VTK_HEXAHEDRON, vtkCellArray, vtkUnstructuredGrid
-        from vtkmodules.vtkFiltersCore import vtkThreshold
+        from vtkmodules.vtkFiltersCore import (
+            vtkCleanPolyData, vtkPolyDataNormals, vtkTriangleFilter, vtkWindowedSincPolyDataFilter)
+        from vtkmodules.vtkFiltersGeneral import vtkClipDataSet
         from vtkmodules.vtkFiltersGeometry import vtkDataSetSurfaceFilter
         from vtkmodules.vtkRenderingAnnotation import vtkScalarBarActor
         from vtkmodules.vtkRenderingCore import vtkActor, vtkDataSetMapper, vtkPolyDataMapper
@@ -708,17 +741,44 @@ class Vista3DTopologia(Vista3DCampo):
         ug = vtkUnstructuredGrid()
         ug.SetPoints(pts)
         ug.SetCells(VTK_HEXAHEDRON, celulas)
-        arr = numpy_to_vtk(np.ascontiguousarray(top.densidade, dtype=float), deep=True)
+        # Q.5g3b (pedido do Eng. Rodrigo, 28/11: «representação mais refinada»): em vez dos cubos dos elementos, a
+        # isosuperfície ρ̃ = limite, com a densidade levada aos nós (média dos elementos que tocam o nó), recortada
+        # no volume do bloco (fica fechada nas faces) e suavizada (filtro sinc janelado, Taubin, 1995)
+        rho_no = np.zeros(len(xyz))
+        cont = np.zeros(len(xyz))
+        np.add.at(rho_no, hexa.ravel(), np.repeat(top.densidade, 8))
+        np.add.at(cont, hexa.ravel(), 1.0)
+        rho_no /= np.maximum(cont, 1.0)
+        arr = numpy_to_vtk(np.ascontiguousarray(rho_no, dtype=float), deep=True)
         arr.SetName("rho")
-        ug.GetCellData().SetScalars(arr)
+        ug.GetPointData().SetScalars(arr)
         limite = float(self.opcoes.get("limite", 0.5))
-        th = vtkThreshold()
-        th.SetInputData(ug)
-        th.SetInputArrayToProcess(0, 0, 0, 1, "rho")              # 1 = dados de célula
-        th.SetThresholdFunction(vtkThreshold.THRESHOLD_UPPER)
-        th.SetUpperThreshold(limite)
-        th.SetLowerThreshold(limite)
-        th.Update()
+        clip = vtkClipDataSet()
+        clip.SetInputData(ug)
+        clip.SetValue(limite)
+        clip.Update()
+        sup0 = vtkDataSetSurfaceFilter()
+        sup0.SetInputData(clip.GetOutput())
+        sup0.Update()
+        tri = vtkTriangleFilter()
+        tri.SetInputData(sup0.GetOutput())
+        tri.Update()
+        limpo = vtkCleanPolyData()
+        limpo.SetInputData(tri.GetOutput())
+        limpo.Update()
+        liso = vtkWindowedSincPolyDataFilter()
+        liso.SetInputData(limpo.GetOutput())
+        liso.SetNumberOfIterations(25)
+        liso.SetPassBand(0.05)
+        liso.BoundarySmoothingOff()
+        liso.FeatureEdgeSmoothingOff()
+        liso.NonManifoldSmoothingOn()
+        liso.NormalizeCoordinatesOn()
+        liso.Update()
+        normais = vtkPolyDataNormals()
+        normais.SetInputData(liso.GetOutput())
+        normais.SetFeatureAngle(60.0)
+        normais.Update()
         lut = vtkLookupTable()
         lut.SetNumberOfTableValues(FAIXAS)
         lut.SetTableRange(limite, 1.0)
@@ -733,18 +793,20 @@ class Vista3DTopologia(Vista3DCampo):
         a0.SetMapper(sombra)
         a0.GetProperty().SetColor(0.75, 0.77, 0.80)
         a0.GetProperty().SetOpacity(0.08)
-        sup = vtkDataSetSurfaceFilter()
-        sup.SetInputData(th.GetOutput())
-        sup.Update()
         mp = vtkPolyDataMapper()
-        mp.SetInputData(sup.GetOutput())
+        mp.SetInputData(normais.GetOutput())
         mp.SetLookupTable(lut)
         mp.SetScalarRange(limite, 1.0)
-        mp.SetScalarModeToUseCellData()
+        mp.InterpolateScalarsBeforeMappingOn()
         a = vtkActor()
         a.SetMapper(mp)
-        a.GetProperty().SetAmbient(0.35)
-        a.GetProperty().SetDiffuse(0.75)
+        a.GetProperty().SetInterpolationToPhong()
+        a.GetProperty().SetAmbient(0.25)
+        a.GetProperty().SetDiffuse(0.80)
+        a.GetProperty().SetSpecular(0.15)
+        a.GetProperty().SetSpecularPower(20)
+        if getattr(self, "trelica", None) is not None:
+            a.GetProperty().SetOpacity(0.55)                 # a treliça B3 aparece por dentro da topologia
         if self.opcoes.get("malha"):
             a.GetProperty().EdgeVisibilityOn()
             a.GetProperty().SetEdgeColor(0.15, 0.15, 0.15)
@@ -763,7 +825,7 @@ class Vista3DTopologia(Vista3DCampo):
             tp_.ItalicOff()
             tp_.BoldOff()
             tp_.ShadowOff()
-        return [a0, a] + self._contorno(xyz, h) + self._pilares_estacas(h) + [barra]
+        return [a0, a] + self._trelica() + self._contorno(xyz, h) + self._pilares_estacas(h) + [barra]
 
 
 class JanelaBlocoFlexivel(QWidget):
@@ -852,6 +914,12 @@ class JanelaBlocoFlexivel(QWidget):
         self.limite_b5.setSingleStep(0.05)
         self.limite_b5.setValue(0.50)
         self.limite_b5.setToolTip("Mostrar só os elementos com densidade a partir deste valor")
+        self.trelica_b5 = None
+        self.trelica_b5_visivel = QCheckBox("Treliça B3")
+        self.trelica_b5_visivel.setObjectName("trelicaB5")
+        self.trelica_b5_visivel.setChecked(True)
+        self.trelica_b5_visivel.setToolTip("Desenha as barras da treliça (B3) por cima da topologia: vermelho "
+                                           "compressão, azul tração")
         self.botao_b5 = QPushButton("Otimizar (B5)")
         self.botao_b5.setObjectName("otimizarB5")
         self.botao_b5.setToolTip("Otimização topológica (SIMP) da combinação mostrada, só com as cargas dos pilares. "
@@ -867,6 +935,7 @@ class JanelaBlocoFlexivel(QWidget):
         for rot, w in (("Volume:", self.fracao_b5), ("Mostrar ρ ≥", self.limite_b5)):
             bt_.addWidget(QLabel(rot))
             bt_.addWidget(w)
+        bt_.addWidget(self.trelica_b5_visivel)
         bt_.addWidget(self.botao_b5)
         bt_.addWidget(self.resumo_b5, 1)
         lt.addLayout(bt_)
@@ -984,6 +1053,7 @@ class JanelaBlocoFlexivel(QWidget):
         self.botao_armaduras.clicked.connect(self.comparar_armaduras)
         self.botao_b5.clicked.connect(self.otimizar_topologia)
         self.limite_b5.valueChanged.connect(self._mostrar_topologia)
+        self.trelica_b5_visivel.toggled.connect(self._mostrar_topologia)
         self.combinacao.currentIndexChanged.connect(self._trocar_combinacao)
         self.grandeza_planta.currentIndexChanged.connect(self._planta)
         self.nivel_planta.currentIndexChanged.connect(self._planta)
@@ -1087,8 +1157,10 @@ class JanelaBlocoFlexivel(QWidget):
         try:
             tre = bt.resolver(bt.montar(bloco, so_pilares, rc.rigido_6gl(bloco, so_pilares)), bloco)
             self.barras_b5 = tp.densidade_nas_barras(self.topologia, tre)
+            self.trelica_b5 = tre
         except (rc.ForaDoDominio, ValueError, RuntimeError) as erro:
             self.barras_b5 = []
+            self.trelica_b5 = None
             self.topologia.avisos.append(f"treliça B3 não fecha para comparar: {erro}")
         r = self.topologia
         ganho = 100 * (1 - r.historico[-1] / r.historico[0]) if r.historico and r.historico[0] else 0.0
@@ -1107,7 +1179,9 @@ class JanelaBlocoFlexivel(QWidget):
 
     def _mostrar_topologia(self) -> None:
         if self.topologia is not None:
-            self.vista_topologia.mostrar_topologia(self.topologia, self.bloco, float(self.limite_b5.value()))
+            self.vista_topologia.mostrar_topologia(
+                self.topologia, self.bloco, float(self.limite_b5.value()),
+                self.trelica_b5 if self.trelica_b5_visivel.isChecked() else None)
 
     def _planta(self) -> None:
         if self.resultado is None:

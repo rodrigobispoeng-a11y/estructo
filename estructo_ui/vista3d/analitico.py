@@ -72,7 +72,8 @@ def tamanho_base(cena: va.CenaAnalitica) -> float:
     return max(0.05, 0.012 * d)
 
 
-def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | None = None) -> dict[str, list]:
+def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | None = None,
+           cores_nomes: dict[str, tuple] | None = None) -> dict[str, list]:
     """Atores VTK por camada (só as ligadas). Linhas sem iluminação; vínculos como cubos (apoio) ou esferas (mola);
     setas como linha e cone. Sem Qt: serve à captura e aos testes."""
     from vtkmodules.vtkCommonCore import vtkPoints
@@ -214,14 +215,14 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
         saida["diafragma"] = [a]
     if nomes and opcoes.nomes:
         saida.update(atores_de_nomes(va.rotulos(cena, nomes, tuple(t for t, _r in NOMES if t in opcoes.nomes),
-                                                frozenset(ocultos)), opcoes.texto))
+                                                frozenset(ocultos)), opcoes.texto, cores_nomes))
     for lista in saida.values():
         for a in lista:
             a.PickableOff()
     return saida
 
 
-def atores_de_nomes(rotulos, tamanho: int) -> dict[str, list]:
+def atores_de_nomes(rotulos, tamanho: int, cores: dict[str, tuple] | None = None) -> dict[str, list]:
     """Um ator por tipo: os nomes no ponto 3D, sempre de frente e do mesmo tamanho na tela; a colocação do VTK tira
     os que se sobrepõem (aproximando a câmera eles voltam)."""
     from vtkmodules.vtkCommonCore import vtkPoints, vtkStringArray
@@ -249,7 +250,7 @@ def atores_de_nomes(rotulos, tamanho: int) -> dict[str, list]:
         hier.SetLabelArrayName("nome")
         tp = hier.GetTextProperty()
         tp.SetFontSize(int(tamanho))
-        tp.SetColor(*CAMADAS[tipo][1])
+        tp.SetColor(*(cores or {}).get(tipo, CAMADAS[tipo][1]))
         tp.BoldOn()
         tp.ShadowOn()
         tp.SetJustificationToCentered()
@@ -275,6 +276,7 @@ class VistaAnalitica3D(Vista3D):
         self._atores_analiticos: dict[str, list] = {}
         self._rotulo = None
         self.nomes_elementos: dict[str, str] = {}     # elemento físico → nome (K.5c)
+        self.cores_nomes: dict[str, tuple] | None = None   # cor do nome por tipo (None: a da camada)
         self.renderer.cor_transparente = COR_VOLUMETRIA
 
     def aplicar(self, diferenca) -> set[str]:
@@ -301,7 +303,7 @@ class VistaAnalitica3D(Vista3D):
             ren.RemoveActor(self._rotulo)
             self._rotulo = None
         if self.cena_analitica is not None:
-            self._atores_analiticos = atores(self.cena_analitica, self.opcoes, self.nomes_elementos)
+            self._atores_analiticos = atores(self.cena_analitica, self.opcoes, self.nomes_elementos, self.cores_nomes)
             for lista in self._atores_analiticos.values():
                 for a in lista:
                     ren.AddActor(a)

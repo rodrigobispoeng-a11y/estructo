@@ -42,6 +42,13 @@ from estructo_ui.vista3d.analitico import VistaAnalitica3D
 RESULTADOS = tuple((rot, chave) for chave, (rot, *_r) in ve.GRANDEZAS.items())
 COR_POSITIVO, COR_NEGATIVO = (0.91, 0.36, 0.31), (0.31, 0.63, 0.91)
 COR_SELECAO = (1.0, 1.0, 1.0)
+# cores do visualizador do TQS V26, medidas nas capturas do Mod-Padrão (28/11/2026): valores em rosa, textos da
+# legenda em cinza-claro, fundo grafite; títulos por tipo (vigas creme, pilares vermelho, lajes azul)
+COR_VALORES = (233 / 255, 129 / 255, 172 / 255)
+COR_TEXTO_LEGENDA = (0.85, 0.85, 0.85)
+COR_FUNDO_TQS = (32 / 255, 33 / 255, 35 / 255)
+CORES_TITULOS = {"viga": (250 / 255, 226 / 255, 160 / 255), "pilar": (245 / 255, 96 / 255, 92 / 255),
+                 "laje": (110 / 255, 160 / 255, 240 / 255)}
 VALORES = (("Máx/mín", "extremos", "Valores só nos máximos e mínimos de cada barra."),
            ("Todos", "todos", "Valores em todas as estações (sem sobrepor textos)."),
            ("Sem valores", "nenhum", "Diagramas sem valores escritos."))
@@ -89,6 +96,7 @@ QScrollArea#faixaBotoesEsforcos, QScrollArea#faixaBotoesEsforcos > QWidget > QWi
 """
 CAMADAS_PADRAO = {"laje", "viga", "pilar", "apoios"}
 OPACIDADE_DIAGRAMA = 0.85
+LARGURA_EIXO = 3.0           # o eixo da barra no gradiente: a largura das barras de viga e pilar da vista analítica
 
 
 def apresentar(valor: float, grandeza: str) -> tuple[float, str]:
@@ -105,14 +113,15 @@ def _fmt(v: float, casas: int = 2) -> str:
     return un.formatar_numero(v + 0.0 if v != 0 else 0.0, casas)
 
 
-def tabela_de_cores():
-    """A tabela de cores do VTK com as paradas da legenda do TQS (`ve.PARADAS`)."""
+def tabela_de_cores(legenda: ve.LegendaTQS, lo: float, hi: float):
+    """Tabela do VTK com as 14 faixas da legenda do TQS (`ve.legenda_tqs`), do mínimo ao máximo, no intervalo da
+    tela: a barra de cores desenha uma faixa por entrada, com as divisas nos rótulos."""
     from vtkmodules.vtkCommonCore import vtkLookupTable
     lut = vtkLookupTable()
-    n = 256
-    lut.SetNumberOfTableValues(n)
-    for i in range(n):
-        lut.SetTableValue(i, *ve.cor(i / (n - 1), 0.0, 1.0), 1.0)
+    lut.SetNumberOfTableValues(ve.N_FAIXAS)
+    for i, c in enumerate(reversed(legenda.cores)):
+        lut.SetTableValue(i, *c, 1.0)
+    lut.SetTableRange(lo, hi if hi > lo else lo + 1e-9)
     lut.Build()
     return lut
 
@@ -131,8 +140,11 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     deformada = cena.grandeza == "D"
     lo, hi = (apresentar(cena.minimo, cena.grandeza)[0], apresentar(cena.maximo, cena.grandeza)[0])
     unidade = apresentar(0.0, cena.grandeza)[1]
-    lut = tabela_de_cores()
-    lut.SetTableRange(lo, hi if hi > lo else lo + 1e-9)
+    legenda = ve.legenda_tqs(lo, hi)
+    lut = tabela_de_cores(legenda, lo, hi)
+    cores_faixa = vtkDoubleArray()                  # a cor da faixa de cada ponto, acesa, em degraus como no TQS
+    cores_faixa.SetNumberOfComponents(3)
+    cores_faixa.SetName("faixa")
 
     pts, polis, linhas = vtkPoints(), vtkCellArray(), vtkCellArray()
     esc = vtkDoubleArray()
@@ -144,11 +156,13 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     rot_txt.SetName("rotulos")
     rot_pri.SetName("prioridade")
     sel_pts, sel_lin = vtkPoints(), vtkCellArray()
+    eixos = vtkCellArray()                          # o eixo da barra, pintado pelo valor (como no TQS com gradiente)
     vmax = max(abs(cena.maximo), abs(cena.minimo)) or 1.0
 
     def ponto(p, v):
         i = pts.InsertNextPoint(*p)
         esc.InsertNextValue(v)
+        cores_faixa.InsertNextTuple3(*ve.cor_tqs(v, lo, hi, legenda))
         cores_sinal.InsertNextTuple3(*(COR_POSITIVO if v >= 0 else COR_NEGATIVO))
         return i
 
@@ -161,6 +175,9 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
             linhas.InsertCellPoint(i)
         if not deformada:
             base = [ponto(p.base, v) for p, v in zip(d.pontos, vals)]
+            eixos.InsertNextCell(len(base))
+            for i in base:
+                eixos.InsertCellPoint(i)
             for k in range(len(topo) - 1):
                 polis.InsertNextCell(4)
                 for i in (base[k], base[k + 1], topo[k + 1], topo[k]):
@@ -191,7 +208,10 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
             rot_pri.InsertNextValue(int(1000 * abs(d.pontos[i].valor) / vmax))
 
     saida: dict[str, list] = {}
-    for chave, celulas, tipo in (("cheio", polis, "poli"), ("linha", linhas, "linha")):
+    camadas = [("cheio", polis, "poli"), ("linha", linhas, "linha")]
+    if colorido:
+        camadas.append(("eixo", eixos, "eixo"))
+    for chave, celulas, tipo in camadas:
         if celulas.GetNumberOfCells() == 0:
             continue
         poly = vtkPolyData()
@@ -199,14 +219,9 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         poly.SetPolys(celulas) if tipo == "poli" else poly.SetLines(celulas)
         mapper = vtkPolyDataMapper()
         mapper.SetInputData(poly)
-        if colorido or deformada:
-            poly.GetPointData().SetScalars(esc)
-            mapper.SetLookupTable(lut)
-            mapper.SetScalarRange(lut.GetTableRange())
-            mapper.SetColorModeToMapScalars()
-        else:
-            poly.GetPointData().SetScalars(cores_sinal)
-            mapper.SetColorModeToDirectScalars()
+        poly.GetPointData().AddArray(esc)
+        poly.GetPointData().SetScalars(cores_faixa if (colorido or deformada) else cores_sinal)
+        mapper.SetColorModeToDirectScalars()
         mapper.ScalarVisibilityOn()
         a = vtkActor()
         a.SetMapper(mapper)
@@ -214,6 +229,10 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         pr.LightingOff()
         if tipo == "poli":
             pr.SetOpacity(OPACIDADE_DIAGRAMA)
+        elif tipo == "eixo":                        # por cima da barra analítica (mesma profundidade)
+            pr.SetLineWidth(LARGURA_EIXO)
+            mapper.SetResolveCoincidentTopologyToPolygonOffset()
+            mapper.SetRelativeCoincidentTopologyLineOffsetParameters(0.0, -8.0)
         else:
             pr.SetLineWidth(3.0 if deformada else 1.2)
         saida[chave] = [a]
@@ -240,9 +259,9 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         hier.SetPriorityArrayName("prioridade")
         tp = hier.GetTextProperty()
         tp.SetFontSize(int(texto))
-        tp.SetColor(0.93, 0.95, 0.97)
+        tp.SetColor(*COR_VALORES)
         tp.SetBold(False)
-        tp.SetShadow(True)
+        tp.SetShadow(False)
         mapper = vtkLabelPlacementMapper()               # recusa rótulo que se sobrepõe (o de menor valor sai)
         mapper.SetInputConnection(hier.GetOutputPort())
         a = vtkActor2D()
@@ -250,25 +269,32 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         a.n_rotulos = rot_pts.GetNumberOfPoints()
         saida["valores"] = [a]
     if colorido or deformada:
+        # a legenda do TQS: no canto superior esquerdo, «Unidade: …» em cima, 14 faixas e 15 rótulos nas divisas
         barra = vtkScalarBarActor()
         barra.SetLookupTable(lut)
-        barra.SetTitle(f"{ve.GRANDEZAS[cena.grandeza][0]} ({unidade})")
+        barra.SetMaximumNumberOfColors(ve.N_FAIXAS)
+        barra.SetTitle(f"Unidade: {unidade}")
         barra.UnconstrainedFontSizeOn()
-        barra.SetVerticalTitleSeparation(8)
-        barra.SetNumberOfLabels(9)
+        barra.SetVerticalTitleSeparation(10)
+        barra.SetNumberOfLabels(ve.N_FAIXAS + 1)
         barra.SetLabelFormat("%-#6.2f")
-        barra.SetMaximumWidthInPixels(90)
-        barra.SetMaximumHeightInPixels(360)
+        barra.SetTextPositionToSucceedScalarBar()
+        barra.SetBarRatio(0.22)
+        barra.SetMaximumWidthInPixels(110)
+        barra.SetMaximumHeightInPixels(560)
+        barra.DrawTickLabelsOn()
         barra.GetPositionCoordinate().SetCoordinateSystemToNormalizedViewport()
-        barra.GetPositionCoordinate().SetValue(0.90, 0.25)
-        barra.SetWidth(0.08)
-        barra.SetHeight(0.5)
+        barra.GetPositionCoordinate().SetValue(0.012, 0.30)
+        barra.SetWidth(0.10)
+        barra.SetHeight(0.66)
         for tp in (barra.GetTitleTextProperty(), barra.GetLabelTextProperty()):
-            tp.SetColor(0.93, 0.95, 0.97)
-            tp.SetFontSize(int(texto))
+            tp.SetColor(*COR_TEXTO_LEGENDA)
+            tp.SetFontFamilyToCourier()
+            tp.SetFontSize(int(texto) + 4)          # o TQS escreve a legenda maior que os valores
             tp.SetItalic(False)
+            tp.SetBold(False)
             tp.SetShadow(False)
-        barra.GetTitleTextProperty().SetBold(True)
+        barra.GetTitleTextProperty().SetJustificationToLeft()
         saida["legenda"] = [barra]
     return saida
 
@@ -278,6 +304,16 @@ class VistaEsforcos(VistaAnalitica3D):
     tabela, na apresentação do projeto, e o aviso de validação fica na barra de seleção."""
 
     mostrar_solido = False
+
+    def __init__(self, parent=None, fundo_escuro: bool = True) -> None:
+        super().__init__(parent, fundo_escuro)
+        self.cores_nomes = dict(CORES_TITULOS)
+
+    def definir_fundo_escuro(self, escuro: bool) -> None:
+        """O fundo escuro aqui é o grafite do visualizador do TQS (o claro continua o do tema)."""
+        super().definir_fundo_escuro(escuro)
+        self.renderer.fundos_do_tema = (self.renderer.fundos_do_tema[0], COR_FUNDO_TQS)
+        self.renderer.definir_fundo_escuro(escuro)
 
     def desenhar(self) -> None:
         """Com o modelo 3D desligado, nenhum lote do sólido aparece (nem o das repetições do pavimento tipo, que a
@@ -708,11 +744,21 @@ class VisualizadorEsforcos(QWidget):
         self._arvore()
         self.redesenhar()
         self.vista.vista_padrao("iso")            # grelha também em perspectiva: os diagramas ficam em pé, como no TQS
-        if pav:
-            p = next((x for x in self.edificio.pavimentos if x.id == pav), None)
-            ids = [e.id for e in (*p.vigas, *p.lajes)] if p else []
-            if ids:
-                self.vista.enquadrar(ids)
+        self._enquadrar_barras()
+
+    def _enquadrar_barras(self) -> None:
+        """Enquadra pelas barras do modelo analítico e pelos diagramas (a grelha fica no meio da área gráfica, como
+        no TQS; o enquadramento pelos elementos físicos deslocava a grelha para o canto)."""
+        caixas = [a.GetBounds() for lista in (*self.vista._atores_analiticos.values(), *self._atores.values())
+                  for a in lista if hasattr(a, "GetBounds") and a.GetBounds() and a.GetBounds()[0] <= a.GetBounds()[1]]
+        if not caixas:
+            return
+        b = [f(c[k] for c in caixas) for k, f in zip(range(6), (min, max) * 3)]
+        ren = self.vista.renderer.ren
+        ren.ResetCamera(*b)
+        ren.GetActiveCamera().Zoom(1.0)
+        ren.ResetCameraClippingRange()
+        self.vista.desenhar_agora()
 
     def _caso_das_cargas(self):
         dados = self.combinacao.currentData()

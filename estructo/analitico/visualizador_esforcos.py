@@ -208,18 +208,79 @@ def barras_entre_pavimentos(snap: ct.AnalysisSnapshot, z_inicial: float, z_final
     return {b.id for b in snap.barras if z0 <= nos[b.no_i].z <= z1 and z0 <= nos[b.no_j].z <= z1}
 
 
-# escala de cores da legenda do TQS (do mínimo ao máximo): azul, ciano, verde, amarelo, vermelho
-PARADAS = ((0.0, (0.0, 0.0, 1.0)), (0.25, (0.0, 1.0, 1.0)), (0.5, (0.0, 1.0, 0.0)), (0.75, (1.0, 1.0, 0.0)),
-           (1.0, (1.0, 0.0, 0.0)))
+# Paleta do visualizador de esforços do TQS V26, medida na legenda da captura «43-portico-elu2-myz-gradiente»
+# (Mod-Padrão, 28/11/2026). A cor depende do valor normalizado POR SINAL: positivo ÷ máximo, negativo ÷ |mínimo|
+# (o zero fica sempre entre o verde e o azul-petróleo, seja qual for a assimetria). (limite inferior, RGB 0–255)
+PALETA_TQS = ((0.85, (143, 17, 41)), (0.70, (143, 19, 19)), (0.55, (142, 54, 18)), (0.42, (141, 106, 16)),
+              (0.27, (142, 129, 17)), (0.12, (54, 142, 19)), (0.0, (15, 144, 44)), (-0.20, (16, 120, 143)),
+              (-0.45, (16, 73, 142)), (-0.60, (14, 25, 141)), (-0.75, (16, 23, 140)), (-0.90, (15, 20, 140)),
+              (float("-inf"), (16, 18, 139)))
+N_FAIXAS = 14                 # faixas da legenda do TQS (15 rótulos nas divisas)
+BRILHO_CENA = 240             # na cena o TQS acende a cor da faixa: o maior canal vai a 240
 
 
-def cor(valor: float, minimo: float, maximo: float) -> tuple[float, float, float]:
-    """Cor RGB (0–1) do valor na escala min→max; faixa nula dá a cor do meio."""
+def normalizado_por_sinal(valor: float, minimo: float, maximo: float) -> float:
+    """Valor em −1…1: positivo dividido pelo máximo, negativo pelo |mínimo| (0 quando o lado não existe)."""
+    if valor >= 0.0:
+        return min(1.0, valor / maximo) if maximo > 0.0 else 0.0
+    return max(-1.0, valor / -minimo) if minimo < 0.0 else 0.0
+
+
+def cor_da_paleta(s: float) -> tuple[float, float, float]:
+    """Cor (0–1) da legenda do TQS para o valor normalizado por sinal `s`."""
+    for limite, rgb in PALETA_TQS:
+        if s >= limite:
+            return tuple(c / 255.0 for c in rgb)
+    return tuple(c / 255.0 for c in PALETA_TQS[-1][1])
+
+
+@dataclass(frozen=True)
+class LegendaTQS:
+    """Legenda em faixas como a do TQS: `rotulos` do máximo ao mínimo (N_FAIXAS + 1, nas divisas) e a cor de cada
+    faixa, na ordem dos rótulos (a de cima é a do máximo)."""
+    rotulos: tuple[float, ...]
+    cores: tuple[tuple[float, float, float], ...]
+    minimo: float
+    maximo: float
+
+    def faixa(self, valor: float) -> int:
+        """Índice da faixa (0 = a do máximo) que contém o valor."""
+        if self.maximo <= self.minimo:
+            return N_FAIXAS - 1
+        passo = (self.maximo - self.minimo) / N_FAIXAS
+        return min(N_FAIXAS - 1, max(0, int((self.maximo - valor) / passo)))
+
+
+def legenda_tqs(minimo: float, maximo: float) -> LegendaTQS:
+    """As 14 faixas lineares entre o máximo e o mínimo; cada faixa tem a cor do seu valor médio na paleta do TQS.
+    Faixa nula (máximo = mínimo): todas na cor do zero."""
     if maximo <= minimo:
-        return PARADAS[2][1]
-    s = min(1.0, max(0.0, (valor - minimo) / (maximo - minimo)))
-    for (s0, c0), (s1, c1) in zip(PARADAS, PARADAS[1:]):
-        if s <= s1:
-            f = 0.0 if s1 == s0 else (s - s0) / (s1 - s0)
-            return tuple(a + f * (b - a) for a, b in zip(c0, c1))
-    return PARADAS[-1][1]
+        return LegendaTQS((maximo,) * (N_FAIXAS + 1), (cor_da_paleta(0.0),) * N_FAIXAS, minimo, maximo)
+    passo = (maximo - minimo) / N_FAIXAS
+    rotulos = tuple(maximo - k * passo for k in range(N_FAIXAS + 1))
+    cores = tuple(cor_da_paleta(normalizado_por_sinal(maximo - (k + 0.5) * passo, minimo, maximo))
+                  for k in range(N_FAIXAS))
+    return LegendaTQS(rotulos, cores, minimo, maximo)
+
+
+def acender(rgb: tuple[float, float, float]) -> tuple[float, float, float]:
+    """A cor da faixa como o TQS a pinta na cena: mesma matiz, o maior canal em BRILHO_CENA."""
+    m = max(rgb)
+    k = (BRILHO_CENA / 255.0) / m if m > 0 else 1.0
+    return tuple(min(1.0, c * k) for c in rgb)
+
+
+def cor_tqs(valor: float, minimo: float, maximo: float, legenda: LegendaTQS | None = None) -> tuple[float, float, float]:
+    """Cor do valor no diagrama 3D. A legenda do TQS é em degraus, mas na cena a cor corre contínua: barras quase
+    nulas saem verde-água (0, 240, 176 na captura 43), entre o verde e o azul-petróleo das faixas vizinhas, e os
+    diagramas das vigas na captura 01 passam do amarelo ao verde sem degrau. Interpolação linear entre os centros
+    das faixas, com as cores acesas; fora dos centros extremos vale a cor da faixa da ponta."""
+    leg = legenda or legenda_tqs(minimo, maximo)
+    if leg.maximo <= leg.minimo:
+        return acender(leg.cores[0])
+    passo = (leg.maximo - leg.minimo) / N_FAIXAS
+    x = min(N_FAIXAS - 0.5, max(0.5, (leg.maximo - valor) / passo)) - 0.5     # 0 = centro da faixa do máximo
+    k = min(N_FAIXAS - 2, int(x))
+    f = x - k
+    a, b = acender(leg.cores[k]), acender(leg.cores[k + 1])
+    return tuple(ca + f * (cb - ca) for ca, cb in zip(a, b))

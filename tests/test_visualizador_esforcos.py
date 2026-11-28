@@ -88,11 +88,33 @@ def test_filtro_de_pavimentos_tipos_e_escala():
 
 
 def test_escala_de_cores_da_legenda():
-    assert ve.cor(0.0, 0.0, 1.0) == (0.0, 0.0, 1.0)              # mínimo azul
-    assert ve.cor(1.0, 0.0, 1.0) == (1.0, 0.0, 0.0)              # máximo vermelho
-    assert ve.cor(0.5, 0.0, 1.0) == (0.0, 1.0, 0.0)              # meio verde
-    assert ve.cor(0.375, 0.0, 1.0) == pytest.approx((0.0, 1.0, 0.5))
-    assert ve.cor(3.0, 1.0, 1.0) == (0.0, 1.0, 0.0)              # faixa nula
+    """Oráculo: a legenda do TQS V26 medida na captura «43-portico-elu2-myz-gradiente» (Mod-Padrão, ELU2, Myz,
+    28/11/2026): máximo 31,79 e mínimo −33,39 tfm, 15 rótulos lineares nas divisas de 14 faixas, e a cor de cada
+    faixa (RGB lido no centro da faixa da captura, de cima para baixo)."""
+    leg = ve.legenda_tqs(-33.39, 31.79)
+    # o TQS escreve os rótulos com 2 casas a partir dos extremos sem arredondar: até 0,01 de diferença
+    assert leg.rotulos == pytest.approx([31.79, 27.14, 22.48, 17.83, 13.17, 8.52, 3.86, -0.80, -5.45, -10.11, -14.76,
+                                         -19.42, -24.08, -28.73, -33.39], abs=0.011)
+    medidas = [(143, 17, 41), (143, 19, 19), (142, 54, 18), (141, 106, 16), (142, 129, 17), (54, 142, 19),
+               (15, 144, 44), (16, 120, 143), (16, 73, 142), (16, 73, 142), (14, 25, 141), (16, 23, 140),
+               (15, 20, 140), (16, 18, 139)]
+    assert [tuple(round(255 * c) for c in f) for f in leg.cores] == medidas
+    # na cena o TQS acende a cor (143 → 240) e a faz correr contínua: no centro da faixa do topo vale a cor dela,
+    # acima disso fica nela; a barra quase nula sai verde-água, entre o verde e o azul-petróleo (captura 43:
+    # barras sem esforço em (0, 240, 176))
+    passo = (31.79 + 33.39) / 14
+    assert ve.cor_tqs(31.79, -33.39, 31.79) == pytest.approx(ve.cor_tqs(31.79 - passo / 2, -33.39, 31.79))
+    r, g, b = ve.cor_tqs(31.79, -33.39, 31.79)
+    assert max(r, g, b) == pytest.approx(240 / 255) and r > 3 * g
+    assert ve.cor_tqs(-33.39, -33.39, 31.79)[2] == pytest.approx(240 / 255)
+    r, g, b = (round(255 * c) for c in ve.cor_tqs(0.0, -33.39, 31.79))
+    assert r < 40 and g > 220 and 73 < b < 240
+    meio = ve.cor_tqs(31.79 - passo, -33.39, 31.79)                # a divisa: meio entre os centros das faixas 0 e 1
+    a0, a1 = ve.acender(leg.cores[0]), ve.acender(leg.cores[1])
+    assert meio == pytest.approx(tuple((x + y) / 2 for x, y in zip(a0, a1)))
+    # faixa nula: tudo na cor do zero (verde da faixa positiva mais baixa)
+    nula = ve.legenda_tqs(2.0, 2.0)
+    assert len(nula.cores) == 14 and ve.cor_tqs(2.0, 2.0, 2.0) == ve.cor_tqs(0.0, 0.0, 0.0)
     with pytest.raises(ValueError):
         ve.cena(*_balanco()[::2], vg.combinacao_do_caso("Lateral"), "X")
 
@@ -175,6 +197,17 @@ def test_controles_de_exibicao(qtbot):
     assert "legenda" not in j._atores
     j.acao_gradiente.setChecked(True)
     assert "legenda" in j._atores
+    # legenda e cores como as do TQS: «Unidade: …», 14 faixas e 15 rótulos; o diagrama pinta com as cores acesas
+    # da paleta (o maior canal em 240), valores em rosa e fundo grafite
+    from estructo_ui.janelas import visualizador_esforcos as jve
+    barra = j._atores["legenda"][0]
+    assert barra.GetTitle().startswith("Unidade: ") and barra.GetNumberOfLabels() == ve.N_FAIXAS + 1
+    assert barra.GetLookupTable().GetNumberOfTableValues() == ve.N_FAIXAS
+    cores = j._atores["cheio"][0].GetMapper().GetInput().GetPointData().GetScalars()
+    assert all(max(cores.GetTuple3(i)) == pytest.approx(240 / 255, abs=0.06) for i in range(cores.GetNumberOfTuples()))
+    assert j._atores["valores"][0].GetMapper().GetInputConnection(0, 0) is not None
+    assert j.vista.renderer.ren.GetBackground() == pytest.approx(jve.COR_FUNDO_TQS)
+    assert j.vista.cores_nomes["pilar"] == jve.CORES_TITULOS["pilar"]
     # texto: nenhum valor / todos
     j._valores_mudaram("nenhum")
     assert "valores" not in j._atores

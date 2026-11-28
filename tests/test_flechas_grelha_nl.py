@@ -537,3 +537,22 @@ def test_vigas_com_fluencia_por_elemento():
         assert b.ai == pytest.approx(a.ai, rel=1e-12)
         assert b.at <= a.at * (1 + 1e-9)
         assert any("φ por elemento de 2.2" in x and "a 2.25" in x for x in b.avisos)
+
+
+# ---------------------------------------------------------------- L.6m: desempenho sem mudar o resultado
+
+
+def test_cache_do_estadio2_da_o_mesmo_fator_bit_a_bit(pav):
+    """O cache da inércia III (L.6m) devolve o mesmo fator, bit a bit, que a bisseção feita de novo, para momentos
+    diferentes na mesma barra (o estádio II não depende do momento), e guarda uma entrada por seção e sentido."""
+    proj, ed, proc, lajes, lpr, qp = pav
+    arm, _ = ag.armaduras_das_lajes(lajes, proc.snapshot)
+    pr = eg._preparar(proc.snapshot, qp, proj, ed, arm)
+    bid = next(b for b in arm if b in pr.alvo)
+    sec_cm, escala = pr.alvo[bid]
+    cache = {}
+    for my in (-3.0, -5.0, -9.0, 4.0, 8.0):
+        sem = eg.fator_branson(sec_cm, escala, my, True, 30.0, ed.norma, E_C30, arm[bid], 0.0015, 0.03)
+        com = eg.fator_branson(sec_cm, escala, my, True, 30.0, ed.norma, E_C30, arm[bid], 0.0015, 0.03, cache)
+        assert com == sem
+    assert 1 <= len(cache) <= 2

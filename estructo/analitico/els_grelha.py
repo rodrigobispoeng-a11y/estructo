@@ -86,9 +86,14 @@ def _secao_fx(s: ct.SecaoAnalitica) -> tuple[fx.Secao, float] | None:
 
 
 def fator_branson(sec_cm: fx.Secao, escala: float, my: float, z_para_cima: bool, fck: float, norma: str,
-                  ecs_kn_m2: float, armadura: ArmaduraBarra | None, taxa: float, dist: float) -> tuple[float, str]:
+                  ecs_kn_m2: float, armadura: ArmaduraBarra | None, taxa: float, dist: float,
+                  cache: dict | None = None) -> tuple[float, str]:
     """EIeq/EIc da barra (17.3.2.1.1) para o momento My (kN·m, eixos locais) e o aviso, se houver. A seção é a do
-    intereixo na nervura: o momento e a armadura da barra (largura tributária) são divididos por `escala`."""
+    intereixo na nervura: o momento e a armadura da barra (largura tributária) são divididos por `escala`.
+
+    L.6m (desempenho): o estádio II não depende do momento (só da seção, da armadura e de αe), e a bisseção dele era
+    ~1/5 do tempo da grelha não linear. Com `cache` (um dicionário que vive enquanto as seções vivem), a inércia III
+    de cada (seção, sentido, αe, armaduras) sai uma vez só; o valor é o mesmo, bit a bit."""
     ma = abs(my) / escala * 100.0                                   # kN·cm
     positivo = (my < 0.0) == z_para_cima                             # traciona embaixo
     mr = els.momento_fissuracao(sec_cm, positivo, m6118.resistencia_tracao_media(fck, norma))
@@ -105,11 +110,18 @@ def fator_branson(sec_cm: fx.Secao, escala: float, my: float, z_para_cima: bool,
         a_t, a_c, c_t, c_c = (a_inf, a_sup, c_inf, c_sup) if positivo else (a_sup, a_inf, c_sup, c_inf)
         if a_t <= 0.0:
             aviso = "S4C-SEM-ARMADURA-TRACIONADA"
-    e2 = els.estadio2(sec_cm, positivo, ae, a_t, sec_cm.h - c_t, a_c, c_c)
-    return els.rigidez_equivalente(ecs, sec_cm.inercia, e2.i, mr, ma) / (ecs * sec_cm.inercia), aviso
+    args = (positivo, ae, a_t, sec_cm.h - c_t, a_c, c_c)
+    if cache is None:
+        i2 = els.estadio2(sec_cm, *args).i
+    else:
+        chave = (id(sec_cm),) + args
+        i2 = cache.get(chave)
+        if i2 is None:
+            i2 = cache[chave] = els.estadio2(sec_cm, *args).i
+    return els.rigidez_equivalente(ecs, sec_cm.inercia, i2, mr, ma) / (ecs * sec_cm.inercia), aviso
 
 
-def _caso_da_combinacao(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise) -> ct.AnalysisSnapshot:
+def _caso_da_combinacao(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, hash_: bool = True) -> ct.AnalysisSnapshot:
     fatores = dict(c.parcelas)
     conjuntos = {k.conjunto_id for k in snap.casos if k.id in fatores}
     if len(conjuntos) != 1:
@@ -120,7 +132,8 @@ def _caso_da_combinacao(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise) -> c
                          momento=tuple(fatores[x.caso] * v for v in x.momento))
                  for x in snap.cargas_concentradas if x.caso in fatores)
     caso = ct.CasoAnalise(c.nome, conjuntos.pop(), f"S.4c: {cm.explicar(c)}")
-    return ct.com_hash(replace(snap, casos=(caso,), cargas=cargas, cargas_concentradas=conc))
+    s = replace(snap, casos=(caso,), cargas=cargas, cargas_concentradas=conc)
+    return ct.com_hash(s) if hash_ else replace(s, hash="")
 
 
 def _com_fatores(snap, base: dict, conjunto: str, fatores: dict[str, float], hash_: bool = True) -> ct.AnalysisSnapshot:
@@ -147,6 +160,7 @@ class _Calculo:
         self.cargas_da_barra: dict = {}
         self.sem_tracao: set[str] = set()
         self.ma: dict[str, float] = {}           # barra → My (kN·m) que deu o fator, da última chamada
+        self.estadio2: dict = {}                 # L.6m: inércia III por seção e armadura (`fator_branson`)
 
     def novos(self, sk, res) -> dict[str, float]:
         novos = {}
@@ -168,7 +182,7 @@ class _Calculo:
             self.ma[b.id] = float(ma)
             novos[b.id], aviso = fator_branson(sec_cm, escala, ma, res.eixos[b.id][2][2] > 0.0, mat.fck, self.norma,
                                                res.modulos[b.material_id][0], self.armaduras.get(b.id),
-                                               self.taxa_laje if laje else self.taxa, self.dist)
+                                               self.taxa_laje if laje else self.taxa, self.dist, self.estadio2)
             if aviso:
                 self.sem_tracao.add(b.id)
         return novos
@@ -347,8 +361,12 @@ def resolver_incremental(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, pro
     for k in range(1, etapas + 1):
         lam = k / etapas
         ck = replace(c, parcelas=tuple((caso, f * lam) for caso, f in c.parcelas))
-        s0 = _caso_da_combinacao(snap, ck)
+        # L.6m: o caso de cada etapa não precisa do hash (só o snapshot final, que volta no resultado, o leva), e a
+        # inércia III das barras é a mesma em todas as etapas
+        s0 = pr.s0 if k == etapas else _caso_da_combinacao(snap, ck, hash_=False)
+        e2 = calc.estadio2 if calc is not None else {}
         calc = _Calculo(s0, *pr.calc_args)
+        calc.estadio2 = e2
         omega, r_ant = relaxacao, None
         for it in range(1, MAX_ITERACOES + 1):
             sk = _com_fatores(s0, base, conjunto, fatores, hash_=False)
@@ -373,7 +391,10 @@ def resolver_incremental(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, pro
         historia.append(EtapaCarga(lam, it, float(w), no, {n: float(-d[2]) for n, d in res.deslocamentos.items()}))
     sk = _com_fatores(pr.s0, base, conjunto, fatores)
     avisos += calc.avisos_finais()
-    return ResultadoNaoLinear(c, sk, ss.resolver_snapshot(sk, c.nome), fatores, total, tuple(avisos), tuple(historia))
+    # L.6m: a última etapa (λ = 1, o mesmo caso `pr.s0`) parou com `res` resolvido com estes mesmos fatores (a parada não
+    # mexe neles): o resultado final é esse, só com o hash do snapshot final (o solver não usa o hash nas contas)
+    return ResultadoNaoLinear(c, sk, replace(res, hash_snapshot=sk.hash), fatores, total, tuple(avisos),
+                              tuple(historia))
 
 
 INCREMENTAL, SECANTE = "Incremental com relaxação", "Secante (D-404)"

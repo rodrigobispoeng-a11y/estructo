@@ -16,7 +16,7 @@ Cada propriedade vale para toda seção retangular armada do domínio sorteado (
    linha neutra) tem aproveitamento 1 pela busca na direção do momento (`aproveitamento_n_constante`). Vale com a
    curva côncava em trechos, desde que ela seja estrelada em torno de M = 0.
    Até 28/11/2026 esta propriedade era a convexidade da curva (o ponto médio de dois pontos com aproveitamento ≤ 1).
-   A curva NÃO é convexa em toda parte (D-696): a ruína do ELU da 17.2.2 é por limite de deformação, não um limite
+   A curva NÃO é convexa em toda parte (D-697): a ruína do ELU da 17.2.2 é por limite de deformação, não um limite
    plástico. Perto da tração pura (pivô A), a barra mais alongada que fixa os −10 ‰ troca quando a linha neutra
    gira, e a curva faz quina para dentro (até 1,6 % achado, C20). Em C55 a C90, εcu quase igual a εc2 e n < 2 dão
    trechos côncavos de 0,002 % a 0,3 % no domínio 4. O U.12a (12/11/2026) já tinha visto isso no plano N-M. Os
@@ -116,7 +116,7 @@ def test_pontos_de_ruina_estao_no_contorno(b, h, fck, phi, nx, ny, frac, n_theta
 
 
 class _OraculoQuadratura:
-    """Cálculo independente do motor (D-696): retângulo b × h com barras pontuais, concreto por quadratura adaptativa
+    """Cálculo independente do motor (D-697): retângulo b × h com barras pontuais, concreto por quadratura adaptativa
     dupla (scipy `quad`, com as quebras do diagrama em ε = 0 e εc2 passadas como pontos), aço elastoplástico e o
     concreto descontado no lugar da barra. Materiais da NBR 6118:2023 escritos à mão: 8.2.10.1 (εc2, εcu, n,
     parábola-retângulo com 0,85·ηc·fcd; ηc da 2023 acima de 40 MPa), 8.3.5 e 8.3.6 (Es = 210 GPa, fyd = 500/1,15).
@@ -201,7 +201,7 @@ class _OraculoQuadratura:
          b2=0.4363323129985824),
 ], ids=["C80-dominio-4", "C20-dominio-2"])
 def test_curva_mx_my_nao_convexa_no_modelo_da_norma(caso):
-    """A curva Mx-My do ELU da NBR 6118 tem trechos côncavos, e o motor os reproduz (D-696): o cálculo independente
+    """A curva Mx-My do ELU da NBR 6118 tem trechos côncavos, e o motor os reproduz (D-697): o cálculo independente
     por quadratura dá o mesmo aproveitamento do ponto médio, acima de 1."""
     c = dict(caso)
     b1, b2, frac = c.pop("b1"), c.pop("b2"), c.pop("frac")
@@ -230,7 +230,7 @@ def test_eixos_da_17_2_5_estao_no_contorno(b, h, fck, phi, nx, ny, frac, sx, sy)
 @pytest.mark.filterwarnings("ignore::scipy.integrate.IntegrationWarning")
 def test_reta_17_2_5_pode_sair_da_superficie():
     """Com a curva côncava em trechos, (|Mx|/MRd,xx) + (|My|/MRd,yy) = 1 pode ficar um pouco fora da superfície exata
-    (D-696). Caso da busca aleatória: 20 × 35 cm, 12φ20, C70, domínio 4, t = 11/12 da reta: 0,064 % fora, confirmado
+    (D-697). Caso da busca aleatória: 20 × 35 cm, 12φ20, C70, domínio 4, t = 11/12 da reta: 0,064 % fora, confirmado
     pelo cálculo independente (MRd,xx, MRd,yy e o raio na direção do ponto, todos pela quadratura)."""
     s = _secao(0.203, 0.352, 70.0, 20.0, 3, 1)
     n = _n_de_trabalho(s, 0.423)

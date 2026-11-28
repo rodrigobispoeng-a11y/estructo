@@ -244,3 +244,17 @@ def test_barras_da_borda_livre_nos_cantos_do_u(processada):
         u0, u1 = (xa, xb) if b.direcao == "x" else (ya, yb)
         assert f0 + 0.025 - 1e-9 <= u0 < u1 <= f1 - 0.025 + 1e-9
         assert b.trechos[1] == math.ceil(round((u1 - u0) * 100, 6))
+
+
+def test_detalhe_tipico_da_borda_livre_na_planta_negativa(processada):
+    """As barras da borda só na relação (a planta não as desenha) e o detalhe «BORDA LIVRE» abaixo da planta, com a
+    descrição «2 N.. ø 8 C=..» de cada posição e o U que elas acompanham."""
+    from estructo.aplicacoes import laje_desenho as ld
+    _proj, ed, cob, lp = processada
+    doc = ld.documento(ed, cob, [lp], dm.SUPERIOR)
+    textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None]
+    assert ld.TITULO_BORDA_LIVRE in textos
+    bordas = [o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.so_relacao]
+    assert bordas and all(f.quantidade == 2 for f in bordas)
+    assert all(any(t.startswith(f"2 N{f.marca} ø") for t in textos) for f in bordas)
+    assert any(t.endswith("(U)") for t in textos)

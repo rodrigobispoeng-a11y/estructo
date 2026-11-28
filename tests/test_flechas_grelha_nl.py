@@ -361,3 +361,44 @@ def test_nervurada_barras_por_nervura():
         esperado = pos.por_nervura * math.pi * (pos.bitola / 1000) ** 2 / 4 / pos.espacamento * b.largura_tributaria
         assert arm[b.id].as_inf == pytest.approx(esperado, rel=1e-9)
         assert arm[b.id].c_inf == pytest.approx(c)
+
+
+# ---------------------------------------------------------------- L.6g: uma grelha não linear por pavimento
+
+
+def test_flechas_das_vigas_numa_grelha_so(monkeypatch):
+    """Com o critério padrão, o processamento resolve a grelha não linear UMA vez por pavimento, e a flecha de cada viga
+    é a da grelha com o aço real de todas (a mesma conta da viga isolada com essas armaduras juntas)."""
+    from estructo.vigas import servico as sv
+    proj, ed, ter, laje = caso(lx=3.0, ly=6.0, hv=0.50, h=0.10, carga=3.0)
+    chamadas = []
+    original = eg.resolver_pelo_criterio
+
+    def contar(*a, **k):
+        chamadas.append(1)
+        return original(*a, **k)
+    monkeypatch.setattr(eg, "resolver_pelo_criterio", contar)
+    proc = vp.processar_pavimento(proj, ed, ter.id)
+    assert len(chamadas) == 1
+    vigas = [v for v in proc.vigas.values() if v.ok]
+    assert len(vigas) == 4 and all(v.flechas for v in vigas)
+    # conferência: a grelha com a união das armaduras, a viga V1 lida nela
+    arm = {}
+    for v in vigas:
+        arm.update(sv.armaduras_da_grelha(proc.snapshot, v.viga_id, v.armacao, v.dimensionamento, ocorrencia=1))
+    qp = next(c for c in proc.combinacoes if c.nome == "QP1")
+    nl = original(proc.snapshot, qp, proj, ed, arm)
+    v1 = next(v for v in vigas if v.nome == "V1")
+    esperado = sv.flechas(sv.deformada_da_viga(nl, v1.viga_id), v1.entrada)
+    assert [f.ai_absoluta for f in v1.flechas] == pytest.approx([f.ai_absoluta for f in esperado], rel=1e-9)
+
+
+def test_flechas_uma_grelha_por_viga_continua_como_opcao(monkeypatch):
+    from estructo.modelo import Criterio
+    proj, ed, ter, laje = caso(lx=3.0, ly=6.0, hv=0.50, h=0.10, carga=3.0)
+    proj.criterios = [Criterio("grelha_nl_escopo", vp.POR_VIGA, "edifício", ed.id)]
+    chamadas = []
+    original = eg.resolver_pelo_criterio
+    monkeypatch.setattr(eg, "resolver_pelo_criterio", lambda *a, **k: chamadas.append(1) or original(*a, **k))
+    proc = vp.processar_pavimento(proj, ed, ter.id)
+    assert len(chamadas) == sum(1 for v in proc.vigas.values() if v.ok)

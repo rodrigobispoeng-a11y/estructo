@@ -162,6 +162,13 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
     _suspensoes(proc)
     _pilares_nascendo(proc, edificio, pavimento_id)
+    if servico and grelha_por_pavimento(projeto, edificio):
+        # L.6g (D-825): uma grelha não linear para todas as vigas da planta, com o aço real de todas
+        avisar("flechas: grelha não linear do pavimento")
+        feitos += len(proc.vigas)
+        _gravar_flechas(proc, flechas_do_pavimento(proc.snapshot, proc.combinacoes, projeto, edificio,
+                                                   _dados_das_vigas(proc), ocorrencia))
+        return proc
     for vp in proc.vigas.values():
         if servico:
             avisar(f"{vp.nome}: flecha")
@@ -283,6 +290,74 @@ def flechas_da_viga(snapshot, combinacoes, projeto, edificio, viga_id, armacao, 
     return sv.flechas(sv.deformada_da_viga(nl, viga_id), entrada, t0=t0 if t0 > 0 else None)
 
 
+# --- L.6g (frente «Flechas por grelha não linear», 28/11/2026, D-825): uma grelha não linear por pavimento ---------
+# Como a grelha não linear do TQS: uma resolução da combinação quase permanente com o aço real de TODAS as vigas da
+# planta (antes, D-287, cada viga refazia a grelha inteira com o próprio aço e a taxa mínima nas outras). Critério
+# `grelha_nl_escopo`; «Uma grelha por viga (D-287)» continua como opção. Lajes: taxa mínima (D-189) até o
+# processamento das lajes vir antes das flechas das vigas.
+POR_PAVIMENTO, POR_VIGA = "Uma grelha por pavimento", "Uma grelha por viga (D-287)"
+
+
+def grelha_por_pavimento(projeto, edificio) -> bool:
+    from estructo import criterios as cr
+    return cr.valor_efetivo("grelha_nl_escopo", projeto.criterios, edificio.norma,
+                            edificio=edificio.id).valor == POR_PAVIMENTO
+
+
+def _dados_das_vigas(proc) -> list:
+    return [(vp.viga_id, vp.armacao, vp.dimensionamento, vp.entrada) for vp in proc.vigas.values()
+            if vp.ok and vp.armacao is not None and getattr(vp, "protensao", None) is None]
+
+
+def _gravar_flechas(proc, resultado: dict) -> None:
+    for vp in proc.vigas.values():
+        r = resultado.get(vp.viga_id)
+        if r is None:
+            continue
+        if isinstance(r, Exception):
+            vp.avisos.append(f"flecha não calculada ({r})")
+        else:
+            vp.flechas = r
+
+
+def flechas_do_pavimento(snapshot, combinacoes, projeto, edificio, vigas: list, ocorrencia: int,
+                         armaduras_extra: dict | None = None) -> dict:
+    """{viga: tupla de `servico.FlechaVao` ou a exceção} das `vigas` [(id, armação, dimensionamento, entrada)] numa
+    grelha não linear só (ver acima). `armaduras_extra`: barra → `ArmaduraBarra` de outros elementos (lajes, L.6a)."""
+    from estructo import criterios as cr
+    from estructo.analitico import els_grelha as eg
+    from estructo.vigas import servico as sv
+    qp = next((c for c in combinacoes if c.finalidade == cb.QUASE_PERMANENTE), None)
+    if qp is None:
+        return {v[0]: ValueError("sem combinação quase permanente") for v in vigas}
+    arm = dict(armaduras_extra or {})
+    saida: dict = {}
+    for viga_id, armacao, dimensionamento, _ent in vigas:
+        try:
+            arm.update(sv.armaduras_da_grelha(snapshot, viga_id, armacao, dimensionamento, ocorrencia=ocorrencia))
+        except (ValueError, KeyError) as erro:
+            saida[viga_id] = erro
+    try:
+        nl = eg.resolver_pelo_criterio(snapshot, qp, projeto, edificio, arm)
+    except (ValueError, KeyError, RuntimeError) as erro:
+        return {v[0]: erro for v in vigas}
+    t0 = float(cr.valor_efetivo("flecha_idade_t0", projeto.criterios, edificio.norma, edificio=edificio.id).valor)
+    for viga_id, _arm, _dim, entrada in vigas:
+        if viga_id in saida:
+            continue
+        try:
+            saida[viga_id] = tuple(sv.flechas(sv.deformada_da_viga(nl, viga_id), entrada, t0=t0 if t0 > 0 else None))
+        except (ValueError, KeyError, RuntimeError) as erro:
+            saida[viga_id] = erro
+    return saida
+
+
+def _flechas_do_pavimento_no_processo(edificio_id, snapshot, combinacoes, vigas, ocorrencia):
+    projeto = _PROJETO_DO_PROCESSO
+    edificio = next(e for e in projeto.edificios if e.id == edificio_id)
+    return flechas_do_pavimento(snapshot, combinacoes, projeto, edificio, vigas, ocorrencia)
+
+
 # --- flechas em paralelo (processamento global, pedido do Eng. Rodrigo, 22/11/2026: «garantir um processamento rápido
 # utilizando todos os processadores disponíveis») ------------------------------------------------------------------
 # A flecha de cada viga (grelha não linear de Branson, D-287) é independente das outras: é o passo mais demorado das
@@ -308,11 +383,26 @@ def _flechas_no_processo(edificio_id, snapshot, combinacoes, viga_id, armacao, d
         return erro
 
 
-def flechas_em_paralelo(procs: dict, edificio, executor, andamento=None, ocorrencia: int = 1) -> None:
+def flechas_em_paralelo(procs: dict, edificio, executor, andamento=None, ocorrencia: int = 1, projeto=None) -> None:
     """As flechas das vigas dimensionadas de todas as grelhas `procs` ({id do pavimento: ProcessamentoGrelha}) no
     `executor` (iniciado com `iniciar_processo`); grava `flechas` ou o aviso em cada viga, como o serial.
     `andamento(feitos, total, texto)` a cada viga pronta; a exceção dele (cancelamento) interrompe."""
     from concurrent.futures import as_completed
+    if projeto is not None and grelha_por_pavimento(projeto, edificio):
+        # L.6g: uma tarefa por pavimento (uma grelha não linear com o aço de todas as vigas); sem o `projeto`, o
+        # caminho antigo, uma tarefa por viga
+        futp = {executor.submit(_flechas_do_pavimento_no_processo, edificio.id, proc.snapshot, proc.combinacoes,
+                                [d for d in _dados_das_vigas(proc)], ocorrencia): proc for proc in procs.values()}
+        try:
+            for k, f in enumerate(as_completed(futp), start=1):
+                proc = futp[f]
+                _gravar_flechas(proc, f.result())
+                if andamento is not None:
+                    andamento(k, len(futp), "flechas do pavimento")
+        finally:
+            for f in futp:
+                f.cancel()
+        return
     fut = {}
     for proc in procs.values():
         for vp in proc.vigas.values():

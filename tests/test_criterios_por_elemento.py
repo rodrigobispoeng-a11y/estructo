@@ -50,7 +50,7 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "gama_g_excepcional", "gama_q_excepcional", "psi_excepcional",   # D-471
                                           "analise_divisoes_barra",  # S.4a
                                           "grelha_nl_taxa_minima", "grelha_nl_taxa_minima_lajes", "grelha_nl_distancia_armadura",  # S.4c
-                                          "grelha_nl_metodo", "grelha_nl_etapas",  # L.6c, D-821
+                                          "grelha_nl_metodo", "grelha_nl_etapas", "grelha_nl_escopo",  # L.6c, L.6g
                                           "inercia_pilares", "inercia_vigas", "inercia_lajes",
                                           "gama_z_nos_fixos", "analise_desaprumo_reducao_prumadas",
                                           "analise_acoes_horizontais", "vento_cota_s2", "alfa1_contraventamento",

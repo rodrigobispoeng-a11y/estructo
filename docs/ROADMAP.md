@@ -890,7 +890,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     (D-491). 28/11/2026 no PR #745 (commits rotulados «P.6d4»/«P.6d4b» por engano de numeração), aguarda ok visual
   - [ ] P.6d6 Pilar em L do modelo pelo L do CalcPunc (D29). 28/11/2026 no PR #745, aguarda ok visual
   - [ ] P.6d7 Pilar girado no sistema dele (D-492). 28/11/2026 no PR #745, aguarda ok visual
-  - [ ] P.6d8 Pilares em U e em T
+  - [ ] P.6d8 Pilares em U e em T pelo polígono circunscrito (D-493). 28/11/2026 no PR empilhado sobre o #745,
+    aguarda ok visual
   - [x] P.6d9 Memória de punção no formato do memorial (`puncao/memoria_puncao.py`). 28/11/2026, PR #745
   - [x] P.6e0 [validação] Referência do VigaCalc e proposta das frentes de vigas (`docs/vigas/PROPOSTA-VIGAS.md`,
     D-280 a D-285): Fase V (concreto armado, G10V) e Fase W (protendidas, módulo de protensão, G13) separadas, aplicações

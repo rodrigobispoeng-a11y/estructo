@@ -39,6 +39,7 @@ class CalculoPiscina:
     tensao_admissivel: float                  # kPa
     avisos: list[str] = field(default_factory=list)
     criterios: dp.CriteriosDimensionamento | None = None   # PS.5: cobrimentos e aço do detalhamento
+    cortes: list = field(default_factory=list)   # (nome, eixo, plano) dos cortes escolhidos em planta (28/11 17h17)
 
     # --- tensões no solo ---------------------------------------------------------------------------------------------
     def elementos_da_base(self) -> list[int]:
@@ -135,7 +136,10 @@ def calcular(projeto, edificio, pavimento, piscina) -> CalculoPiscina:
     avisos = [a for x in d.armaduras for a in x.avisos]
     if r.tracoes_no_solo():
         avisos.append(f"{piscina.nome}: tração no solo em combinações características (mola bilateral, D-816).")
-    return CalculoPiscina(piscina.nome, ent, r, d, flu, float(piscina.tensao_admissivel), avisos, crit)
+    from estructo.modelo.piscinas import eixo_do_corte
+    cortes = [(str(c["nome"]).strip(), *e) for c in getattr(piscina, "cortes", []) or []
+              if isinstance(c, dict) and (e := eixo_do_corte(c)) is not None and str(c.get("nome", "")).strip()]
+    return CalculoPiscina(piscina.nome, ent, r, d, flu, float(piscina.tensao_admissivel), avisos, crit, cortes)
 
 
 def memoria(c: CalculoPiscina) -> list[str]:

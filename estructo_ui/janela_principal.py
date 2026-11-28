@@ -2620,6 +2620,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if tipo == "Parede":
             self._lancar_parede(pontos)
             return
+        if tipo == "CortePiscina":
+            self._lancar_corte_piscina(pontos)
+            return
         if tipo == "Sondagem":
             self._lancar_sondagem(pontos)
             return
@@ -2767,6 +2770,39 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         L = sum(math.dist(a, b) for a, b in zip(parede.pontos, parede.pontos[1:]))
         self.statusBar().showMessage(f"{parede.nome} lançada: {L:.2f} m; ajuste espessura, altura e desnível no "
                                      "painel".replace(".", ",", 1), 6000)
+        return True
+
+    def iniciar_corte_piscina(self) -> bool:
+        """Cortes da piscina nas posições escolhidas em planta (pedido do Eng. Rodrigo, 28/11/2026 17h17 Cuiabá): dois
+        cliques dão a linha do corte (ajustada a paralela a x ou a y); o corte vai para a piscina que a linha cruza, com
+        a próxima letra livre, e o detalhe sai com ele no lugar dos A-A e B-B automáticos. Esc sai."""
+        planta = self._planta_de_trabalho()
+        if planta is None:
+            self.statusBar().showMessage("Abra o modelador na planta para traçar o corte da piscina", 4000)
+            return False
+        planta.iniciar_lancamento("CortePiscina")
+        self._ultimo_comando = "piscinas.corte"
+        self.statusBar().showMessage("Corte da piscina: clique o início e o fim da linha do corte (paralela a x ou a y); "
+                                     "Esc sai", 6000)
+        return True
+
+    def _lancar_corte_piscina(self, pontos) -> bool:
+        from estructo.modelo import piscinas as ps
+        from estructo.modelo.comandos import alterar
+        planta = self._planta_de_trabalho()
+        e = planta.edificio if planta else None
+        pav = next((p for p in e.pavimentos if p.id == planta.pavimento_ativo), None) if e else None
+        if pav is None or len(pontos) < 2:
+            return False
+        try:
+            pis, corte = ps.corte_na_planta(pav, pontos[0], pontos[-1])
+        except ValueError as erro:
+            self.statusBar().showMessage(str(erro), 6000)
+            return False
+        if not self._executar_dominio(alterar(e, pis.id, {"cortes": [*pis.cortes, corte]})):
+            return False
+        self.statusBar().showMessage(f"Corte {corte['nome']}-{corte['nome']} na {pis.nome}; o detalhe sai com ele",
+                                     6000)
         return True
 
     def criar_piscina(self) -> bool:
@@ -4840,6 +4876,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("geotecnia.cortina_estacas", self.iniciar_cortina)   # P.6h1
         r.definir_acao("piscinas.parede", self.iniciar_parede)              # PS.3b
         r.definir_acao("piscinas.criar", self.criar_piscina)                # PS.3b
+        r.definir_acao("piscinas.corte", self.iniciar_corte_piscina)        # cortes em planta (28/11/2026 17h17)
         r.definir_acao("piscinas.calcular", self.calcular_piscina)          # PS.4
         r.definir_acao("geotecnia.sondagem", self.iniciar_sondagem)         # P.17f
         r.definir_acao("geotecnia.perfil_solo", self.abrir_perfil_solo)     # P.17f

@@ -139,14 +139,14 @@ def _nome(pos: ar.PosicaoPiscina, sup: str, direcao: str, rot: str) -> str:
     return f"{pos.nome} {tr.barra.replace('c/', 'C/')}"
 
 
-def _corte(f: sd._Folha, calc, arm: ar.ArmacaoPiscina, eixo: str) -> list:
+def _corte(f: sd._Folha, calc, arm: ar.ArmacaoPiscina, eixo: str, plano: float | None = None) -> list:
     """O corte na origem do modelo (u, z); devolve os objetos criados. Com prainha (fundo em mais de uma laje, D-833),
     cada laje cortada entra com as suas barras e cada parede nasce na laje dela."""
     n0 = len(f.objetos)
     t = f.t
     _lj, (x0, y0, x1, y1) = _base(calc)
     u0, u1 = (x0, x1) if eixo == "x" else (y0, y1)
-    plano = _plano(calc, eixo)
+    plano = _plano(calc, eixo) if plano is None else plano
     c, cs = arm.cobrimento, arm.cobrimento_solo
     lajes = _lajes_cortadas(calc, eixo, plano)
     for lj, a, b in lajes:
@@ -345,7 +345,8 @@ def _caixa_toda(f: sd._Folha, objs: list) -> tuple:
     return f.caixa(list(objs) + extras)
 
 
-def _croquis_alinhados(f: sd._Folha, calc, arm: ar.ArmacaoPiscina, eixo: str, corte: list, feitos: set) -> list:
+def _croquis_alinhados(f: sd._Folha, calc, arm: ar.ArmacaoPiscina, eixo: str, corte: list, feitos: set,
+                       plano: float | None = None) -> list:
     """Os croquis das paredes fora da seção, no alinhamento de onde a barra está, como no muro de arrimo (pedido do Eng.
     Rodrigo, 28/11/2026 15h56, «igual muro de arrimo»; `muro_desenho._secao_armacao`):
 
@@ -359,7 +360,7 @@ def _croquis_alinhados(f: sd._Folha, calc, arm: ar.ArmacaoPiscina, eixo: str, co
     t = f.t
     lj, (x0, y0, x1, y1) = _base(calc)
     u0, u1 = (x0, x1) if eixo == "x" else (y0, y1)
-    plano = _plano(calc, eixo)
+    plano = _plano(calc, eixo) if plano is None else plano
     zb = lj.z_topo - lj.espessura
     cs = arm.cobrimento_solo
     meio = (u0 + u1) / 2
@@ -457,19 +458,20 @@ def documento(calc, escala: int | None = None, perdas: float = 0.0) -> dd.Docume
     # fundo é detalhado como laje, nas plantas de armação (`piscina_fundo_desenho`, 28/11/2026 15h48), e entra aqui só
     # nos cortes
     feitos: set = set()
-    aa = _corte(f, calc, arm, "x")
-    n = len(f.objetos)
-    sd._titulo_corte(f, aa, "CORTE A-A")
-    aa = aa + f.objetos[n:]
-    aa = aa + _croquis_alinhados(f, calc, arm, "x", aa, feitos)
-    caixa_a = _caixa_toda(f, aa)
-    bb = _corte(f, calc, arm, "y")
-    n = len(f.objetos)
-    sd._titulo_corte(f, bb, "CORTE B-B")
-    bb = bb + f.objetos[n:]
-    bb = bb + _croquis_alinhados(f, calc, arm, "y", bb, feitos)
-    cx = _caixa_toda(f, bb)
-    sd._mover_croqui(bb, caixa_a[0] - cx[0], caixa_a[1] - 2.0 * vao - cx[3])
+    # os cortes escolhidos em planta (28/11/2026 17h17) ou, sem eles, A-A ao longo de x e B-B ao longo de y pelo meio
+    lista = list(getattr(calc, "cortes", None) or []) or [("A", "x", None), ("B", "y", None)]
+    caixa_ant = primeiro = None
+    for nome_c, eixo_c, plano_c in lista:
+        cc = _corte(f, calc, arm, eixo_c, plano_c)
+        n = len(f.objetos)
+        sd._titulo_corte(f, cc, f"CORTE {nome_c}-{nome_c}")
+        cc = cc + f.objetos[n:]
+        cc = cc + _croquis_alinhados(f, calc, arm, eixo_c, cc, feitos, plano_c)
+        if caixa_ant is not None:                      # um embaixo do outro
+            cx = _caixa_toda(f, cc)
+            sd._mover_croqui(cc, caixa_ant[0] - cx[0], caixa_ant[1] - 2.0 * vao - cx[3])
+        caixa_ant = _caixa_toda(f, cc)
+        primeiro = primeiro or cc
     cortes = _caixa_toda(f, f.objetos)
     # o que não ficou ao lado de um corte (parede fora dos dois planos): em coluna à direita, na ordem dos N
     x = cortes[2] + 2.0 * vao
@@ -496,7 +498,7 @@ def documento(calc, escala: int | None = None, perdas: float = 0.0) -> dd.Docume
     yn = rf.caixa_do_objeto(resumo, doc, escala)[1] - 2.0 * t
     for i, linha in enumerate(["NOTAS:"] + [l for n in notas(calc, arm) for l in quebrar(n)]):
         f.texto(N_NOTAS, linha, (xt, yn - i * 1.6 * t), alinhar="esquerda")
-    y1 = f.caixa(aa)[3] + 2.0 * t
+    y1 = f.caixa(primeiro)[3] + 2.0 * t
     esquerda = cortes[0]
     f.texto(N_COTA, f"(ESCALA 1:{escala})", (esquerda, y1 + 1.5 * t), alinhar="esquerda")
     f.texto(N_TITULO, f"PISCINA {calc.nome}", (esquerda, y1 + 3.3 * t + (TITULO_DETALHE_MM - TEXTO_MM) * f.mm),

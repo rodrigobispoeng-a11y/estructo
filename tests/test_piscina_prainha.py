@@ -132,3 +132,25 @@ def test_textos_das_plantas_nao_se_tocam(calc):
     for d in pf.documentos(calc):
         assert d.escala == 25
         assert pf._colisoes(d.objetos, d.escala, d.escala / 1000.0) == 0
+
+
+def test_cortes_nas_posicoes_escolhidas():
+    """Cortes escolhidos em planta (pedido de 28/11/2026 17h17): «C» ao longo de x em y = 0,50 e «D» ao longo de y em
+    x = 1,00 (pela prainha). O detalhe sai com «CORTE C-C» e «CORTE D-D» e sem os A-A e B-B automáticos; no corte D-D
+    só a LF2 é cortada (topo 0,60) e as paredes PA1.1b e PA1.3a, que nascem nela."""
+    e, pav, pis = _prainha()
+    pis.cortes = [{"nome": "C", "p0": [-2.5, 0.5], "p1": [2.5, 0.5]}, {"nome": "D", "p0": [1.0, -1.5], "p1": [1.0, 1.5]}]
+    calc = pp.calcular(None, e, pav, pis)
+    assert calc.cortes == [("C", "x", 0.5), ("D", "y", 1.0)]
+    textos = [o.anotacao.texto for o in pd.documento(calc).objetos if o.anotacao is not None]
+    assert "CORTE C-C" in textos and "CORTE D-D" in textos
+    assert "CORTE A-A" not in textos and "CORTE B-B" not in textos
+    assert [lj.nome for lj, _a, _b in pd._lajes_cortadas(calc, "y", 1.0)] == ["LF2"]
+    assert [p.nome for p, _u in pd._paredes_cortadas(calc, "y", 1.0)] == ["PA1.1b", "PA1.3a"]
+
+
+def test_corte_inclinado_recusado():
+    from estructo.modelo.piscinas import validar_piscina
+    _e, pav, pis = _prainha()
+    pis.cortes = [{"nome": "E", "p0": [0.0, 0.0], "p1": [1.0, 1.0]}]
+    assert any("corte 1" in p.mensagem for p in validar_piscina(pis, pav, "p"))

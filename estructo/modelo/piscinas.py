@@ -60,7 +60,51 @@ class Piscina:
     tensao_admissivel: float = 150.0   # kPa: para o kv de Bowles (D-816) e a conferência das tensões no solo
     kv: float | None = None            # kN/m³; None = Bowles com a tensão admissível
     fck: float | None = None           # MPa; None = o do edifício
+    # cortes do detalhamento nas posições escolhidas em planta (pedido do Eng. Rodrigo, 28/11/2026 17h17 Cuiabá):
+    # {"nome": "A", "p0": [x, y], "p1": [x, y]}, linha paralela a x ou a y; vazio = A-A e B-B pelo meio do fundo
+    cortes: list[dict] = field(default_factory=list)
     revisao: int = 0
+
+
+def eixo_do_corte(c: dict) -> tuple[str, float] | None:
+    """("x", y) para o corte ao longo de x (linha horizontal em planta), ("y", x) ao longo de y; None se inclinado."""
+    try:
+        (x0, y0), (x1, y1) = c["p0"], c["p1"]
+        x0, y0, x1, y1 = float(x0), float(y0), float(x1), float(y1)
+    except (KeyError, TypeError, ValueError):
+        return None
+    if math.hypot(x1 - x0, y1 - y0) < 1e-6:
+        return None
+    if abs(y1 - y0) < 1e-6:
+        return "x", y0
+    if abs(x1 - x0) < 1e-6:
+        return "y", x0
+    return None
+
+
+def corte_na_planta(pavimento, p0, p1) -> tuple[Piscina, dict]:
+    """O corte traçado em planta (dois pontos): a linha vira paralela a x ou a y (pela maior diferença) e vai para a
+    piscina cujas lajes de fundo ela cruza, com a próxima letra livre (A, B, C...). ValueError se não cruza nenhuma."""
+    (x0, y0), (x1, y1) = (float(p0[0]), float(p0[1])), (float(p1[0]), float(p1[1]))
+    if math.hypot(x1 - x0, y1 - y0) < 1e-6:
+        raise ValueError("Corte da piscina: os dois pontos coincidem")
+    if abs(x1 - x0) >= abs(y1 - y0):
+        y1 = y0
+    else:
+        x1 = x0
+    lajes = {lj.id: lj for lj in pavimento.lajes}
+    for pis in getattr(pavimento, "piscinas", []):
+        for i in pis.lajes:
+            lj = lajes.get(i)
+            if lj is None or len(lj.contorno) < 3:
+                continue
+            xs, ys = [q[0] for q in lj.contorno], [q[1] for q in lj.contorno]
+            if y0 == y1 and min(ys) < y0 < max(ys) and min(x0, x1) < max(xs) and max(x0, x1) > min(xs) or \
+                    x0 == x1 and min(xs) < x0 < max(xs) and min(y0, y1) < max(ys) and max(y0, y1) > min(ys):
+                usadas = {str(c.get("nome", "")) for c in pis.cortes if isinstance(c, dict)}
+                nome = next(chr(k) for k in range(ord("A"), ord("Z") + 1) if chr(k) not in usadas)
+                return pis, {"nome": nome, "p0": [x0, y0], "p1": [x1, y1]}
+    raise ValueError("Corte da piscina: a linha não cruza o fundo de nenhuma piscina")
 
 
 def construir_parede(dados: dict[str, Any], construir) -> Parede:
@@ -115,6 +159,10 @@ def validar_piscina(pis: Piscina, pavimento, base: str) -> list:
             erros.append(Problema(ERRO, f"{base}.{campo}", f"{pis.nome}: {campo} inválido."))
     if pis.kv is not None and not (_finito(pis.kv) and pis.kv > 0):
         erros.append(Problema(ERRO, f"{base}.kv", f"{pis.nome}: kv deve ser positivo."))
+    for k, c in enumerate(getattr(pis, "cortes", []) or []):
+        if not isinstance(c, dict) or eixo_do_corte(c) is None or not str(c.get("nome", "")).strip():
+            erros.append(Problema(ERRO, f"{base}.cortes", f"{pis.nome}: o corte {k + 1} precisa de nome e de uma linha "
+                                                          "paralela a x ou a y."))
     for v in getattr(pavimento, "volumetria", []):
         if v.id in pis.enchimentos and not (getattr(v, "peso_especifico", 0.0) or 0.0) > 0:
             erros.append(Problema(AVISO, f"{base}.enchimentos", f"{pis.nome}: o enchimento {v.nome} não tem peso "

@@ -1380,6 +1380,7 @@ Dúvidas D-200 a D-219.
   (ou da malha uniforme), wk,lim da Tabela 13.4 pela CAA do edifício, BLO-21
 - [x] Q.6g2 Estribos fechados em volta do pilar contra o fendilhamento no detalhe do bloco maior (D-666)
 - [x] Q.6g3 Os mesmos estribos do fendilhamento nos ferros em 3D do bloco maior (`colisao.colocacao`)
+- [x] Q.6g4 Estribos do fendilhamento no bloco comum e no de 2 estacas (detalhe e 3D; hipótese D-698)
 - [ ] Q.6 Verificações complementares restantes: G4 (D-201), arranque do pilar, fendilhamento,
   estaca tracionada, geometria mínima, travamento (D-210), fissuração
 - [ ] Q.7 Bloco flexível (D-247 d; o Eng. Rodrigo ainda vai analisar o bloco flexível com calma: o método todo é

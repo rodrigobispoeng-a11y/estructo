@@ -586,6 +586,7 @@ def barras_bloco(bloco, pecas, folgas_3d: bool = False, pecas_das_barras: dict |
                             contatos.add(frozenset((i, j)))
             # D-384 (1): a pele por fora das malhas, encostada nelas (as malhas entram ø_pele): amarração de projeto
             contatos |= {frozenset((i, j)) for i in grupos_id.get("pele", []) for j in sup_ + inf_}
+    _estribos_fendilhamento(bloco, pecas, nova)          # D-666, Q.6g3/Q.6g4: B10, comum e 2 estacas
     hosp = [hp.Prisma(bloco.id, tuple(bloco.contorno), h, cobrimento=c, papel="fundacao")]
     return barras, hosp, contatos
 
@@ -686,7 +687,6 @@ def _barras_maior(bloco, pecas, nova, grupos_id: dict, contatos: set) -> None:
         contatos.add(frozenset((u1.id, u2.id)))
     # a pele encostada por fora das pernas das gaiolas (amarração de projeto, como a D-384 (1))
     contatos |= {frozenset((i, j)) for i in grupos_id.get("pele", []) for j in xs + ys}
-    _estribos_fendilhamento(bloco, pecas, nova)
 
 
 def _estribos_fendilhamento(bloco, pecas, nova) -> None:

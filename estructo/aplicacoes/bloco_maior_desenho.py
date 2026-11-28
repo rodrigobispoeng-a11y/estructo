@@ -538,63 +538,6 @@ class _Maior(bd._Desenho):
         f.cota((u1, 0.0), (u1, h), (1.0, 0.0), self.afast_cota_corte, h)
         return f.objetos[n0:]
 
-    def fendilhamento(self) -> list:
-        """D-666: estribos horizontais do fendilhamento sob os pilares (peças «estribo fendilhamento»)."""
-        return [p for p in self.arm.pecas if p.familia == "estribo fendilhamento"]
-
-    def _fendilhamento_no_corte(self, eixo: str, v: float, h: float) -> None:
-        """D-666: as camadas do estribo em volta do pilar que o plano do corte atravessa: os dois ramos perpendiculares
-        ao corte cortados (círculos), da primeira camada (0,1·b abaixo do topo) para baixo, a cada `espacamento`."""
-        for p in self.fendilhamento():
-            xc, yc = p.centro
-            a, b = p.trechos[0] / 100.0, p.trechos[1] / 100.0
-            uc, wc, mu, mw = (xc, yc, a / 2, b / 2) if eixo == "x" else (yc, xc, b / 2, a / 2)
-            if abs(v - wc) > mw + 1e-9:
-                continue
-            r = p.bitola / 2000.0
-            with self.f.no_conjunto(f"N{p.marca}"):
-                for i in range(p.quantidade):
-                    z = h - p.zona[0] - r - i * (p.espacamento_cm or 0) / 100.0
-                    for u in (uc - mu + r, uc + mu - r):
-                        self._ponto(u, z, p.bitola)
-
-    def fendilhamento_planta(self) -> None:
-        """D-666: o estribo em planta, em verdadeira grandeza (barra horizontal), em volta do pilar: o eixo da barra a
-        ø/2 por dentro das medidas externas, e a marca «N» no canto de cima à direita."""
-        f, t = self.f, self.t
-        for p in self.fendilhamento():
-            xc, yc = p.centro
-            r = p.bitola / 2000.0
-            ma, mb = p.trechos[0] / 200.0 - r, p.trechos[1] / 200.0 - r
-            with f.no_conjunto(f"N{p.marca}"):
-                f.prim(bd.N_BARRA_PLANTA, "Polilinha", [(xc - ma, yc - mb), (xc + ma, yc - mb), (xc + ma, yc + mb),
-                                                        (xc - ma, yc + mb)], fechada=True)
-                f.texto(bd.N_FERRO, f"N{p.marca}", (xc + ma + 0.8 * t, yc + mb + 0.6 * t), alinhar="esquerda")
-
-    @bd._da_peca
-    def estribo_como_viga(self, peca: ar.Peca) -> list:
-        """Croqui do estribo no padrão do estribo das vigas (Eng. Rodrigo, 27/11/2026: «mesmo padrão de estribo de
-        vigas»): `viga_desenho.forma_estribo_normal` (gancho em cima à esquerda, a perna de cima inclinada), a medida
-        do lado vertical girada à esquerda e a do lado de cima paralela ao gancho inclinado, por cima dele; canto de
-        baixo à esquerda em (0, 0), medidas externas b × h da peça em verdadeira grandeza."""
-        from estructo.aplicacoes.viga_desenho import forma_estribo_normal
-        f, t = self.f, self.t
-        n0 = len(f.objetos)
-        b_cm, h_cm = peca.trechos[0], peca.trechos[1]
-        w, h = b_cm / 100.0, h_cm / 100.0
-        f.objetos.append(dd.ObjetoDesenho(nivel=bd.N_FERRO, ferro=Ferro(
-            ponta_faixa="seta", pontos=forma_estribo_normal(0.0, 0.0, w, h), bitola=peca.bitola,
-            aco=bd.aco_da_bitola(peca.bitola), marca=peca.marca, quantidade=peca.quantidade, tipo="estribo",
-            uso="estribo", esquematico=True, comprimento_cm=peca.comprimento_cm,
-            chamada=[w / 2.0, -b2.CHAMADA_U_MM * f.mm], chamada_uma_linha=True)))
-        f.texto(bd.N_COTA, f"{h_cm:g}", (-0.9 * t, h / 2), angulo=math.pi / 2)
-        wg = min(w, 0.4)
-        xa, ya, xb, yb = w, h, 0.065 * wg, h + 0.35 * wg
-        ang = math.atan2(ya - yb, xa - xb)
-        ux, uy = math.cos(ang), math.sin(ang)
-        f.texto(bd.N_COTA, f"{b_cm:g}", ((xa + xb) / 2 - uy * 1.3 * t, (ya + yb) / 2 + ux * 1.3 * t), angulo=ang)
-        return f.objetos[n0:]
-
     def _nota_2_camadas(self, peca: ar.Peca, z_alvo: float) -> None:
         """Nota da faixa em duas camadas (prancha 006): «GARANTIR ESPAÇAMENTO (HORIZONTAL E VERTICAL) DE NO MÍNIMO a cm
         ENTRE AS BARRAS», com seta para o grupo de cima; a = máx(2,5 cm do Eng. Rodrigo, 21/11/2026; ø; 1,2·dmáx)
@@ -686,17 +629,7 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA) -> dd
     b2._mover(novos, max(caixa_bb[0], planta[2] + vao) - c[0], y1 - c[3])
     # D-666: o croqui do estribo do fendilhamento à direita do da pele, o topo no mesmo nível (uma marca para os
     # pilares de medidas iguais)
-    topo_croqui, x_croqui = f.caixa(novos)[3], f.caixa(novos)[2] + 2 * vao
-    por_marca: dict[int, list] = {}
-    for p in d.fendilhamento():
-        por_marca.setdefault(p.marca, []).append(p)
-    for ps in por_marca.values():
-        from dataclasses import replace as _rep
-        peca = _rep(ps[0], quantidade=sum(q.quantidade for q in ps))
-        novos = d.estribo_como_viga(peca)
-        c = f.caixa(novos)
-        b2._mover(novos, x_croqui - c[0], topo_croqui - c[3])
-        x_croqui = f.caixa(novos)[2] + 2 * vao
+    bd.croquis_fendilhamento(d, f.caixa(novos)[2] + 2 * vao, f.caixa(novos)[3], vao)
 
     # croquis: a gaiola (com a faixa da planta) e os tirantes da direção, embaixo do corte dela
     for caixa, eixo, meio in ((caixa_aa, "x", (x0 + x1) / 2), (caixa_bb, "y", (y0 + y1) / 2 + dx_bb)):

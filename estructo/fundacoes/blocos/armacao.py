@@ -361,14 +361,22 @@ def fendilhamento_das_combinacoes(res) -> tuple[Fendilhamento, ...]:
 S_MIN_FENDILHAMENTO = 5     # cm entre camadas: o livre de 2,5 cm entre faces (LIVRE_MIN) com folga para a bitola
 
 
-def estribos_fendilhamento(bloco: Bloco, nec: Necessidades, par: Parametros) -> tuple[list["Peca"], list[str]]:
+FOLGA_TOPO_FENDILHAMENTO = 2.0      # cm livres entre a armadura de cima e a 1ª camada do fendilhamento (D-698)
+
+
+def estribos_fendilhamento(bloco: Bloco, nec: Necessidades, par: Parametros, topo_ocupado_cm: float = 0.0,
+                           largura_max_cm: tuple[float, float] | None = None) -> tuple[list["Peca"], list[str]]:
     """D-666 (Eng. Rodrigo, 27/11/2026: «estribo fechado em volta do pilar»): estribos horizontais fechados sob cada
     pilar que a pele não cobre (BLO-20). Cada estribo tem dois ramos em cada direção, então n camadas dão 2·n·Aφ em x
     e em y: n = máx(⌈As,x/(2Aφ)⌉; ⌈As,y/(2Aφ)⌉; 2). Medidas externas = largura do prisma de difusão (b) em cada
     direção, limitada ao bloco menos os cobrimentos e a pele, ao cm para baixo; camadas distribuídas na zona de 0,1·b
     a b abaixo do topo com espaçamento ⌊zona/(n − 1)⌋, a menor bitola (a partir da mínima da superior) que deixa
     espaçamento de pelo menos 5 cm. Comprimento com os dois ganchos a 135° (`aplicacoes.sapata.gancho_estribo_cm`,
-    9.4.6.1)."""
+    9.4.6.1).
+    Q.6g4 (hipótese conservadora, D-698): nos arranjos em que a armadura de cima desce além do início da zona,
+    `topo_ocupado_cm` (cobrimento, barras de cima e 2 cm livres) empurra a 1ª camada para baixo dela, e a zona que
+    sobra recebe as mesmas camadas; `largura_max_cm` (a, b) limita as medidas externas (no bloco de 2 estacas, por
+    dentro dos estribos transversais)."""
     from estructo.aplicacoes.sapata import gancho_estribo_cm
     if not nec.fendilhamento:
         return [], []
@@ -378,8 +386,11 @@ def estribos_fendilhamento(bloco: Bloco, nec: Necessidades, par: Parametros) -> 
     for f in nec.fendilhamento:
         a_max = 100 * (x1 - x0) - 2 * c - 2 * par.bitola_min_pele / 10.0
         b_max = 100 * (y1 - y0) - 2 * c - 2 * par.bitola_min_pele / 10.0
+        if largura_max_cm is not None:
+            a_max, b_max = min(a_max, largura_max_cm[0]), min(b_max, largura_max_cm[1])
         a, b = _baixo(min(100 * f.bx, a_max)), _baixo(min(100 * f.by, b_max))
-        zona = 100 * (f.zona[1] - f.zona[0])
+        z_ini = max(f.zona[0], topo_ocupado_cm / 100.0)
+        zona = 100 * (f.zona[1] - z_ini)
         escolha = None
         for phi in sorted(x for x in par.bitolas if x >= par.bitola_min_superior - 1e-9):
             n = max(math.ceil(f.as_x / (2 * _area(phi)) - 1e-9), math.ceil(f.as_y / (2 * _area(phi)) - 1e-9), 2)
@@ -395,7 +406,7 @@ def estribos_fendilhamento(bloco: Bloco, nec: Necessidades, par: Parametros) -> 
         if g is None:
             raise ForaDoDominio(f"sem pino de dobramento para o estribo ø{phi:g} (Tabela 9.2)")
         pecas.append(Peca("estribo fendilhamento", phi, n, s, (a, b), comprimento=_meio_para_cima(2 * (a + b) + 2 * g),
-                          centro=(f.x, f.y), zona=f.zona))
+                          centro=(f.x, f.y), zona=(z_ini, f.zona[1])))
     return pecas, avisos
 
 
@@ -737,6 +748,14 @@ def armar(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros()) -> Ar
     if nec.estribos is not None:
         e = nec.estribos
         pecas.append(Peca("estribo", e.bitola, e.quantidade, e.espacamento_cm, (e.comprimento_cm,)))
+    # D-666 e Q.6g4: estribos horizontais sob o pilar, a 1ª camada abaixo das duas camadas da malha superior (2 cm
+    # livres, D-698) e por dentro das pernas dela
+    phi_sx, phi_sy = sup["x"][0] / 10.0, sup["y"][0] / 10.0
+    fend, av_fend = estribos_fendilhamento(
+        bloco, nec, par, topo_ocupado_cm=c + phi_sx + phi_sy + FOLGA_TOPO_FENDILHAMENTO,
+        largura_max_cm=(lx - 2 * c - 2 * (phi_p / 10.0 + phi_sx), ly - 2 * c - 2 * (phi_p / 10.0 + phi_sy)))
+    pecas += fend
+    avisos += av_fend
     return ArmacaoBloco(bloco.id, tuple(_numerar(pecas)), tuple(nec.avisos) + tuple(avisos), folga)
 
 
@@ -835,7 +854,13 @@ def armar_duas_estacas(bloco: Bloco, nec: Necessidades, par: Parametros = Parame
     if nec.estribos is not None:
         e = nec.estribos
         pecas.append(Peca("estribo", e.bitola, e.quantidade, e.espacamento_cm, (e.comprimento_cm,)))
-    return ArmacaoBloco(bloco.id, tuple(_numerar(pecas)), tuple(nec.avisos), False)
+    # D-666 e Q.6g4: estribos horizontais sob o pilar, por dentro dos estribos transversais e das pernas do tirante e
+    # do superior, a 1ª camada abaixo do ramo de cima dos estribos e do superior (2 cm livres, D-698)
+    fend, av_fend = estribos_fendilhamento(
+        bloco, nec, par, topo_ocupado_cm=h - emb - h_e + (phi_e + phi_s) / 10.0 + FOLGA_TOPO_FENDILHAMENTO,
+        largura_max_cm=(lx - 2 * c - 2 * (phi_p + phi_t + phi_s) / 10.0, b_e - 2 * phi_e / 10.0))
+    pecas += fend
+    return ArmacaoBloco(bloco.id, tuple(_numerar(pecas)), tuple(nec.avisos) + tuple(av_fend), False)
 
 
 # --- blocos maiores (4 ou mais estacas): arranjo do B10 da prancha 006 do escritório (D-433) ---------------------------
@@ -1134,15 +1159,14 @@ def armar_bloco(bloco: Bloco, nec: Necessidades, par: Parametros = Parametros())
     (triangular, 2-3, pentagonal, hexagonal) pela D-481 (modelo do escritório B2=B3=B22), e também o de 3 estacas fora
     de linha em contorno retangular (bloco livre, Q.9j, D-483 d); os demais pelo modelo de 14/11/2026."""
     tres_fora_da_linha = (len(bloco.estacas) == 3 and not em_linha_x(bloco))   # Q.9j: livre retangular de 3
-    maior = len(bloco.estacas) >= ESTACAS_BLOCO_MAIOR_B10 and _e_retangulo(bloco) and (
-        nec.flexivel or not em_grade(bloco) or all(f.direcao in ("x", "y") for f in nec.faixas))
-    if nec.fendilhamento and not maior:
-        # D-666: os estribos do fendilhamento só saem no arranjo do bloco maior (B10); nos outros, o detalhe fica
-        # sem eles e a Central (BLO-20) diz o As que falta
+    poligonal = len(bloco.estacas) >= 3 and (not _e_retangulo(bloco) or tres_fora_da_linha)
+    if nec.fendilhamento and poligonal:
+        # D-666: os estribos do fendilhamento saem nos arranjos retangulares (B10, comum e 2 estacas, Q.6g4); no
+        # poligonal, o detalhe fica sem eles e a Central (BLO-20) diz o As que falta
         nec = replace(nec, fendilhamento=(), avisos=tuple(nec.avisos) + (
             "estribos do fendilhamento sob o pilar (BLO-20) não detalhados neste arranjo de bloco: detalhar no "
             "editor (D-666)",))
-    if len(bloco.estacas) >= 3 and (not _e_retangulo(bloco) or tres_fora_da_linha):
+    if poligonal:
         from estructo.fundacoes.blocos.poligonal import armar_poligonal
         return armar_poligonal(bloco, nec, par)
     if em_linha_x(bloco) and all(f.direcao == "x" for f in nec.faixas):

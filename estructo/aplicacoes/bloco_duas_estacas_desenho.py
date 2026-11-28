@@ -191,6 +191,7 @@ class _Duas(bd._Desenho):
                            (self.pele.espacamento_cm or 15) / 100.0, self.pele.quantidade]
         if "arranque" not in self.pecas:
             self._arranques(trechos, topo, self.z_t + self.ft / 2.0, indicacao=False)
+        self._fendilhamento_no_corte("x", self.v_a, h)     # Q.6g4 (D-666): as camadas em volta do pilar
         # cotas à direita: a altura e o lastro (BE25: «70» e «5»)
         f.cota((x1, -bd.LASTRO), (x1, 0.0), (1.0, 0.0), 1.6 * t, bd.LASTRO)
         f.cota((x1, 0.0), (x1, h), (1.0, 0.0), 1.6 * t, h)
@@ -232,6 +233,7 @@ class _Duas(bd._Desenho):
         f.conjunto = ""
         if "arranque" not in self.pecas:
             self._arranques(trechos, topo, ze0 + rr + R_PONTO_MM * mm, indicacao=False)
+        self._fendilhamento_no_corte("y", self.v_b, h)     # Q.6g4 (D-666)
         # sem as chamadas das barras no corte B-B, como o BE25 (pedido de 21/11/2026)
         # faixa da pele à esquerda (BE25: «5 N1 C/15» também no B-B) e as cotas à direita, depois das chamadas
         with f.no_conjunto(f"N{self.pele.marca}"):
@@ -379,6 +381,7 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA) -> dd
     f, t = d.f, d.t
     vao = bd.VAO * t
     d.planta2()
+    d.fendilhamento_planta()                          # Q.6g4 (D-666): estribos em volta do pilar
     planta = f.caixa()
 
     n_aa = len(f.objetos)
@@ -408,6 +411,7 @@ def documento(bloco: Bloco, arm: ar.ArmacaoBloco, escala: int = bd.ESCALA) -> dd
     novos = d.croqui_fechado(d.pele, faixa_pele)
     c = f.caixa(novos)
     _mover(novos, max(caixa_bb[0], planta[2] + vao) - c[0], y1 - d.pele.trechos[1] / 100.0)
+    bd.croquis_fendilhamento(d, f.caixa(novos)[2] + 2 * vao, f.caixa(novos)[3], vao)    # Q.6g4: à direita da pele
 
     # embaixo do A-A: o superior (com a faixa da planta) e o tirante; embaixo do B-B: o estribo (faixa da planta)
     baixo = caixa_aa[1] - vao

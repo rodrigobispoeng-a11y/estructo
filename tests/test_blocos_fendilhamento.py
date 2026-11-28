@@ -170,3 +170,79 @@ def test_estribos_do_fendilhamento_no_3d():
     graves = [o for o in oc.verificar(col.barras, col.hospedeiros, col.contatos)
               if o.severidade != "leve" and any(i.startswith(f"N{p.marca}#") for i in o.ids)]
     assert graves == []
+
+
+# ---------------------------------- Q.6g4 (D-666, D-698): os estribos no bloco de 2 estacas e no bloco comum
+def _graves_da_marca(doc, marca):
+    from estructo.colisao import colocacao as co, ocorrencias as oc
+    col = co.do_documento(doc)
+    return [o for o in oc.verificar(col.barras, col.hospedeiros, col.contatos)
+            if o.severidade != "leve" and any(i.startswith(f"N{marca}#") for i in o.ids)]
+
+
+def test_estribos_do_fendilhamento_no_bloco_de_2_estacas_a_mao():
+    """BE25 (170 × 70 × 70, c = 3, emb = 5; pele ø6,3, tirante ø10, superior ø6,3, estribos transversais ø6,3 de
+    61 × 59) com As,x = 2,0 e As,y = 1,5 cm², b = 1,40 × 0,70, zona 0,07 a 0,62 m abaixo do topo:
+    - medidas por dentro dos estribos transversais e das pernas do tirante e do superior: a ≤ 170 − 6 − 2·(0,63 + 1,0 +
+      0,63) = 159,48 e b ≤ 61 − 2·0,63 = 59,74 → a = ⌊140⌋ = 140, b = ⌊59,74⌋ = 59 cm;
+    - a armadura de cima (ramo de cima dos estribos a 70 − 5 − 59 = 6 cm do topo, mais ø6,3 do estribo e ø6,3 do
+      superior) e 2 cm livres: 6 + 1,26 + 2 = 9,26 cm > 7 → a zona começa em 0,0926 e tem 62 − 9,26 = 52,74 cm (D-698);
+    - ø6,3 (2Aφ = 0,6234): n = máx(⌈3,21⌉; ⌈2,41⌉; 2) = 4, s = ⌊52,74/3⌋ = 17 cm;
+    - C = 2·(140 + 59) + 2·(5 + 0,375·π·(1,89 + 0,63)) = 398 + 15,94 = 413,94 → 414 cm."""
+    from dataclasses import replace
+    from estructo.aplicacoes import bloco_duas_estacas_desenho as b2
+    from estructo.fundacoes.blocos import armacao as ar
+    from tests.test_blocos_duas_estacas import NEC, _be25
+    fend = (ar.Fendilhamento("P1", 0.0, 0.0, 2.0, 1.5, 1.4, 0.7, (0.07, 0.62)),)
+    arm = ar.armar_bloco(_be25(), replace(NEC, fendilhamento=fend))
+    p = next(q for q in arm.pecas if q.familia == "estribo fendilhamento")
+    assert (p.bitola, p.quantidade, p.espacamento_cm, p.trechos, p.comprimento_cm) == (6.3, 4, 17, (140, 59), 414)
+    assert p.zona == pytest.approx((0.0926, 0.62))
+    assert not any("não detalhados" in a for a in arm.avisos)
+    doc = b2.documento(_be25(), arm)
+    conj = [o for o in doc.objetos if getattr(o, "conjunto", "") == f"N{p.marca}"]
+    assert any(o.ferro is not None and o.ferro.quantidade == p.quantidade for o in conj)       # croqui
+    assert sum(1 for o in conj if o.primitiva is not None and o.primitiva.tipo == "Polilinha" and o.primitiva.fechada) == 1
+    # 3D: eixos a ±(0,70 − 0,00315) e ±(0,295 − 0,00315); 1ª camada em 0,70 − 0,0926 − 0,00315 = 0,60425, C/17
+    from estructo.colisao import colocacao as co
+    col = co.do_documento(doc, realista=False)
+    est = sorted((b for b in col.barras if b.marca == p.marca), key=lambda b: -b.pontos[0][2])
+    assert [b.pontos[0][2] for b in est] == pytest.approx([0.60425, 0.43425, 0.26425, 0.09425])
+    assert max(q[0] for q in est[0].pontos) == pytest.approx(0.69685)
+    assert max(q[1] for q in est[0].pontos) == pytest.approx(0.29185)
+    assert _graves_da_marca(doc, p.marca) == []
+
+
+def test_estribos_do_fendilhamento_no_bloco_comum_a_mao():
+    """B4 do modelo (135 × 135 × 60, c = 4, emb = 5; pele ø6,3, superior x e y ø6,3) com As,x = 2,0 e As,y = 3,0 cm²,
+    b = 1,20 nas duas direções, zona 0,12 a 0,51:
+    - medidas: ≤ 135 − 8 − 2·(0,63 + 0,63) = 124,48 → 120 × 120;
+    - topo ocupado 4 + 0,63 + 0,63 + 2 = 7,26 cm < 12: a zona fica 0,12 a 0,51, 39 cm;
+    - ø6,3: n = máx(⌈3,21⌉; ⌈4,81⌉; 2) = 5, s = ⌊39/4⌋ = 9 cm; C = 480 + 15,94 → 496 cm."""
+    from dataclasses import replace
+    from estructo.aplicacoes import bloco_desenho as bd
+    from estructo.fundacoes.blocos import armacao as ar
+    from tests.test_blocos_armacao import NEC, _b4
+    fend = (ar.Fendilhamento("P1", 0.0, 0.0, 2.0, 3.0, 1.2, 1.2, (0.12, 0.51)),)
+    arm = ar.armar(_b4(), replace(NEC, fendilhamento=fend))
+    p = next(q for q in arm.pecas if q.familia == "estribo fendilhamento")
+    assert (p.bitola, p.quantidade, p.espacamento_cm, p.trechos, p.comprimento_cm) == (6.3, 5, 9, (120, 120), 496)
+    assert p.zona == pytest.approx((0.12, 0.51))
+    doc = bd.documento(_b4(), arm, estribo_lados_cm=(44, 14))
+    conj = [o for o in doc.objetos if getattr(o, "conjunto", "") == f"N{p.marca}"]
+    assert any(o.ferro is not None and o.ferro.quantidade == p.quantidade for o in conj)
+    circulos = [o for o in conj if o.primitiva is not None and o.primitiva.tipo == "Círculo"]
+    assert len(circulos) == 2 * 2 * p.quantidade                  # A-A e B-B pelo pilar: 2 ramos por camada
+    assert _graves_da_marca(doc, p.marca) == []
+
+
+def test_bloco_poligonal_segue_com_o_aviso():
+    """O poligonal (D-481) continua sem os estribos: o detalhe avisa e a Central diz o As."""
+    from estructo.fundacoes.blocos import armacao as ar
+    from tests.test_blocos_poligonais import _tri
+    b = _tri()
+    p1 = b.pilares[0]
+    fend = (ar.Fendilhamento(p1.id, p1.x, p1.y, 2.0, 2.0, 1.2, 1.2, (0.12, 0.6)),)
+    arm = ar.armar_bloco(b, ar.Necessidades(fendilhamento=fend))
+    assert not any(q.familia == "estribo fendilhamento" for q in arm.pecas)
+    assert any("não detalhados neste arranjo" in a for a in arm.avisos)

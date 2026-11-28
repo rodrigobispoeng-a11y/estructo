@@ -236,9 +236,29 @@ def calcular_corrida(projeto, edificio, pavimento_id: str, sapata, combinacoes=N
     return item
 
 
-def processar(projeto, edificio, portico=None) -> ProcessamentoSapatas:
+_PROJETO_DO_PROCESSO = None
+
+
+def _iniciar_processo(projeto) -> None:
+    global _PROJETO_DO_PROCESSO
+    from estructo.processos_trabalho import preparar_processo_de_trabalho
+    preparar_processo_de_trabalho()               # prioridade abaixo do normal, um fio de álgebra (D-560)
+    _PROJETO_DO_PROCESSO = projeto
+
+
+def _sapata_no_processo(edificio_id, pavimento_id, sapata_id, combinacoes, gc, gr, bitolas):
+    """PG.4: uma sapata isolada num processo de trabalho, a mesma chamada do serial."""
+    from estructo.fundacoes.sapatas import calculo as sk
+    edificio = next(e for e in _PROJETO_DO_PROCESSO.edificios if e.id == edificio_id)
+    pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
+    s = next(x for x in pav.sapatas if x.id == sapata_id)
+    return sk.calcular_sapata(edificio, pavimento_id, s, combinacoes, gc, gr, pelo_motor=True, bitolas=bitolas)
+
+
+def processar(projeto, edificio, portico=None, processos: int = 1) -> ProcessamentoSapatas:
     """Dimensionamento › Sapatas › Dimensionar: o pórtico do edifício e o cálculo de todas as sapatas lançadas (as da
-    viga alavanca ficam com a alavanca e não entram aqui)."""
+    viga alavanca ficam com a alavanca e não entram aqui). `processos` > 1 (PG.4, processamento global): as isoladas
+    em paralelo, cada uma com a mesma chamada do serial (mesmo resultado); corridas e alavancas seguem no serial."""
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.fundacoes.sapatas import calculo as sk
     # `portico`: a saída de `portico_resolvido` já pronta (processamento global, 22/11/2026)
@@ -250,6 +270,7 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoSapatas:
     from estructo.fundacoes.sapatas.sapatacalc import rules
     disponiveis = ferros.bitolas_disponiveis(projeto, edificio.norma)   # otimização, item 6
     sapatas, alavancas_proc, corridas = {}, {}, {}
+    tarefas: list = []                             # PG.4: (item, argumentos) das isoladas que vão aos processos
     for pav in edificio.pavimentos:
         alavancas = list(getattr(pav, "vigas_alavanca", []) or [])
         em_alavanca = {i for va in alavancas for i in (va.sapata_divisa, va.equilibrio)}
@@ -262,8 +283,11 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoSapatas:
             item = SapataProcessada(s.id, s.nome, pav.id, por_sapata.get(s.id, []))
             if item.combinacoes:
                 gc, gr = gamas(projeto, edificio, s)
-                item.resultado = sk.calcular_sapata(edificio, pav.id, s, item.combinacoes, gc, gr, pelo_motor=True,
-                                                    bitolas=disponiveis)
+                if processos > 1:
+                    tarefas.append((item, (edificio.id, pav.id, s.id, item.combinacoes, gc, gr, disponiveis)))
+                else:
+                    item.resultado = sk.calcular_sapata(edificio, pav.id, s, item.combinacoes, gc, gr,
+                                                        pelo_motor=True, bitolas=disponiveis)
             else:
                 avisos.append(f"{s.nome}: nenhum pilar com base nesta sapata no pórtico")
             sapatas[s.id] = item
@@ -284,7 +308,40 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoSapatas:
                 item.dados_s2 = ma.armadura_sapata2(res, item.calculo["dados_s2"])
             except (ValueError, KeyError, StopIteration, ZeroDivisionError) as erro:
                 item.erro, item.dados, item.dados_s2 = str(erro), None, None
+    if len(tarefas) > 1:
+        _em_paralelo(projeto, tarefas, processos)
+    else:
+        for item, args in tarefas:
+            item.resultado = _sapata_serial(edificio, args)
     return ProcessamentoSapatas(sapatas, list(avisos), alavancas_proc, corridas)
+
+
+def _sapata_serial(edificio, args):
+    from estructo.fundacoes.sapatas import calculo as sk
+    _eid, pav_id, sid, combs, gc, gr, bitolas = args
+    pav = next(p for p in edificio.pavimentos if p.id == pav_id)
+    s = next(x for x in pav.sapatas if x.id == sid)
+    return sk.calcular_sapata(edificio, pav_id, s, combs, gc, gr, pelo_motor=True, bitolas=bitolas)
+
+
+def _em_paralelo(projeto, tarefas, processos: int) -> None:
+    """As isoladas em `processos` processos de trabalho (prioridade abaixo do normal, D-560). Uma exceção de uma
+    sapata sobe como no serial; o cancelamento encerra os processos sem esperar a fila (ES.6)."""
+    from concurrent.futures import ProcessPoolExecutor
+    from estructo import processos_trabalho as pt
+    pt.limitar_fios_de_algebra()
+    ex = ProcessPoolExecutor(min(processos, len(tarefas)), initializer=_iniciar_processo, initargs=(projeto,))
+    completo = False
+    try:
+        futuros = [(item, ex.submit(_sapata_no_processo, *args)) for item, args in tarefas]
+        for item, f in futuros:
+            item.resultado = f.result()
+        completo = True
+    finally:
+        if completo:
+            ex.shutdown(wait=True)
+        else:
+            pt.encerrar_processos(ex)
 
 
 # --- tabela de resultados (tela «Resultados de sapatas») -------------------------------------------------------------

@@ -2186,3 +2186,6 @@ Regra: só entra o que der resultado igual bit a bit à main (Guilherme-Anna e e
   momentos das lajes e o visualizador da grelha chamavam `combinar` só pelas recusas e pelos avisos
 - [x] PG.3 Tensão e tangente do concreto numa passada só pelos lados da seção (`integracao.esforcos`): o método
   geral dos pilares (circulares e poligonais) integrava a mesma geometria duas vezes; 30 % mais rápido por chamada
+- [x] PG.4 Sapatas isoladas em paralelo no processamento global (`sapatas.processamento.processar(processos=)`), a
+  mesma chamada do serial em cada processo
+- [x] PG.5 Pilares: os lances de seção não retangular entram primeiro na fila dos processos (só a ordem de envio muda)

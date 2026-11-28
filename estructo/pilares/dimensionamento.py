@@ -227,6 +227,11 @@ def _dimensionar_no_processo(pilar, lance_id, esforcos, opcoes, metodo):
         return exc
 
 
+def _pesado(pilar) -> bool:
+    """O lance vai pelo método da seção poligonal (circular, em L, U, T, poligonal), bem mais demorado (PG.5)."""
+    return getattr(pilar, "forma", "Retangular") != "Retangular"
+
+
 def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
                         metodo: str = METODO_CURVATURA, processos: int = 1, andamento=None) -> dict:
     """{(id do pilar, lance): ResultadoPilar ou a exceção} de todos os lances com esforços de ELU. `opcoes`:
@@ -273,8 +278,12 @@ def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
         completo = False
         try:
             from concurrent.futures import as_completed
+            # PG.5 (28/11/2026): os lances de seção não retangular (método geral pela seção poligonal, dezenas de
+            # segundos cada) entram primeiro na fila, para não ficarem sozinhos no fim com os outros processos parados.
+            # Só a ordem de envio muda; cada lance é a mesma chamada e o resultado vai para a mesma chave.
+            fila = sorted(ops.items(), key=lambda ko: _pesado(pilares[ko[0][0]]), reverse=True)
             fut = {ex.submit(_dimensionar_no_processo, pilares[k[0]], k[1], por[k], op, metodo): k
-                   for k, op in ops.items()}
+                   for k, op in fila}
             avisar(len(saida))
             for f in as_completed(fut):
                 saida[fut[f]] = f.result()

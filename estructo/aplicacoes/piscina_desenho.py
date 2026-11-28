@@ -5,7 +5,8 @@ Arranjo (como o detalhe do muro e o da sapata, sobre o documento do editor, `sap
 - título e escala em cima, à esquerda;
 - CORTE A-A (ao longo de x, pelo meio da piscina) e, abaixo, CORTE B-B (ao longo de y): o concreto cortado (laje de
   fundo e as paredes que o plano corta), as barras desenhadas pelo eixo (as do plano do corte) e as cortadas em
-  pontos, os nomes das posições e as cotas;
+  pontos e as cotas, sem texto de ferro: a descrição do ferro só aparece no croqui (pedido do Eng. Rodrigo,
+  28/11/2026 16h09);
 - à direita dos cortes, o croqui de cada N das paredes com as pernas cotadas e a chamada «q N ø C/s C=» (o ferro do croqui é o que
   conta na tabela: a quantidade é a da piscina inteira);
 - tabela de ferros, resumo de aço e notas à direita, embaixo.
@@ -20,6 +21,7 @@ import copy
 import itertools
 import math
 
+from estructo.aplicacoes import muro_desenho as md
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.sapata_desenho import (
     N_BARRA,
@@ -119,9 +121,6 @@ def _corte(f: sd._Folha, calc, arm: ar.ArmacaoPiscina, eixo: str) -> list:
         z2 = (zt - cf) if sinal > 0 else (zb + cs)
         with f.no_conjunto(pos.nome):
             f.prim(N_BARRA, "Polilinha", [(u0 + cs, z2), (u0 + cs, z1), (u1 - cs, z1), (u1 - cs, z2)])
-            # inferior: o nome embaixo da laje; superior: em cima, dentro da piscina (fora do concreto)
-            z_txt = (zb - 1.3 * t) if sinal > 0 else (zt + 1.3 * t)
-            _rotulo(f, _nome(pos, lj.nome, dir_ao_longo, rot), (u0 + 0.30 * (u1 - u0), z_txt))
         zp = z_face + sinal * (pa + pb / 2)
         s = next(tr for tr in outra.trechos if (tr.superficie, tr.direcao, tr.rotulo) == (lj.nome, dir_cortada, rot))
         esp = float(s.barra.split("c/")[1]) / 100.0
@@ -131,8 +130,6 @@ def _corte(f: sd._Folha, calc, arm: ar.ArmacaoPiscina, eixo: str) -> list:
         with f.no_conjunto(outra.nome):
             for k in range(n):
                 f.prim(N_BARRA_CORTE, "Círculo", [(u0 + cs + folga + k * esp, zp)], raio=r)
-            z_txt = (zb - 1.3 * t) if sinal > 0 else (zt + 1.3 * t)
-            _rotulo(f, _nome(outra, lj.nome, dir_cortada, rot), (u0 + 0.70 * (u1 - u0), z_txt))
     # paredes cortadas: as verticais pelo eixo (perna na laje para dentro da piscina, gancho no topo) e as horizontais
     # em pontos
     meio = (u0 + u1) / 2
@@ -171,8 +168,13 @@ def _corte(f: sd._Folha, calc, arm: ar.ArmacaoPiscina, eixo: str) -> list:
             with f.no_conjunto(h.nome):
                 for k in range(n):
                     f.prim(N_BARRA_CORTE, "Círculo", [(uh, z_cima_h - k * esp)], raio=r)
-                lado = -dentro if rot == "externa" else dentro
-                _rotulo(f, _nome(h, p.nome, "a", rot), (uh + lado * 1.4 * t, zt + 0.22 * (p.z_topo - zt)), angulo=math.pi / 2)
+                # a faixa de distribuição das horizontais por fora da face, como os corridos do muro de arrimo (pedido
+                # do Eng. Rodrigo, 28/11/2026 16h09); na faixa só a quantidade e o N, a descrição fica no croqui
+                if n > 1:
+                    lado = -dentro if rot == "externa" else dentro
+                    face_u = u + lado * e
+                    md._linha_de_faixa(f, (uh, z_cima_h - (n - 1) * esp), (uh, z_cima_h), (lado, 0.0),
+                                       abs(face_u - uh) + 2.5 * t, f"{n} {h.nome}")
     # cotas: comprimento e espessura da laje, altura e espessura de uma parede
     f.cota((u0, zb), (u1, zb), (0.0, -1.0), 4.0 * t, u1 - u0)
     f.cota((u1, zb), (u1, zt), (1.0, 0.0), 3.0 * t, zt - zb)

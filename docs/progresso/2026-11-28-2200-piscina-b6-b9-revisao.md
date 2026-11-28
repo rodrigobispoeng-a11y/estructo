@@ -12,3 +12,12 @@
     (`comandos.apagar`).
 - Testes: `tests/test_piscina_b6_cobrimento_abas.py`, com a dobra de 15 cm à mão com abas e 16 cm sem abas.
 - B7 (oráculo do cortante pelo caminho do `dimensionar`) fica na lista.
+
+### Ajuste (28/11/2026 16h09 Cuiabá): descrição só no croqui e faixa de distribuição na parede
+
+Pedidos do Eng. Rodrigo: «A descrição do ferro só aparece no croqui»; «E na parede aparece a faixa dos ferros de
+distribuição».
+
+- Os cortes da piscina não têm mais texto de ferro (fundo e paredes).
+- As horizontais de cada face da parede ganham a faixa de distribuição por fora da face, com a seta aberta e
+  «14 N5». É a mesma linha dos corridos do muro (`muro_desenho._linha_de_faixa`).

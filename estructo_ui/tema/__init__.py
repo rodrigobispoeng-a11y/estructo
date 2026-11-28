@@ -58,7 +58,7 @@ class Cores:
     bloco_concreto: str = "#ECEEF1"        # bloco na planta e nos cortes
     bloco_pilar: str = "#96989C"           # pilar (com transparência na planta)
     bloco_estaca: str = "#D2C8B4"          # estaca sem a camada de aproveitamento
-    bloco_rotulo_fundo: str = "#FFFFFF"    # caixa dos rótulos de força
+    bloco_rotulo_fundo: str = "#FFFFFF"    # caixa dos rótulos de força (clara também no escuro: texto na cor da força)
     bloco_3d_concreto: str = "#B8BDC2"
     bloco_3d_pilar: str = "#8C8F94"
     bloco_3d_estaca: str = "#9E998C"
@@ -97,7 +97,7 @@ CORES_ESCURO = Cores(
     ambar_fundo="#3B3222", vermelho="#EF6461", vermelho_fundo="#3D2629", verde_ok="#66BB6A",
     ambiente_texto="#AFC0D4", ribbon_aba_hover="#2F3E50", hover_botao="#2C4A4F", linha_alternada="#2E3C4C",
     principal_texto="#FFFFFF", principal_desabilitado="#3E5E63",
-    bloco_concreto="#2F3B48", bloco_pilar="#6B7480", bloco_estaca="#6E6656", bloco_rotulo_fundo="#1E2833",
+    bloco_concreto="#2F3B48", bloco_pilar="#6B7480", bloco_estaca="#6E6656", bloco_rotulo_fundo="#E6EAEF",
     bloco_3d_concreto="#8A9199", bloco_3d_pilar="#6F757D", bloco_3d_estaca="#857F70",
     bloco_3d_fundo_topo="#1C232C", bloco_3d_fundo_base="#10151B",
 )

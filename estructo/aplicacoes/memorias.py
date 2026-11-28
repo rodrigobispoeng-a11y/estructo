@@ -116,6 +116,34 @@ def memoria_trecho_muro(d, detalhe, elemento_id: str = "") -> me.Memoria:
 TIPOS_COM_MEMORIA = ("sapata", "alavanca", "muro")
 
 
+FAMILIAS_ESCADA = {"inferior": "longitudinal inferior", "negativa": "negativa", "distribuicao": "distribuição",
+                   "reforco": "reforço do canto"}
+
+
+def memoria_escada(doc) -> me.Memoria:
+    """M.5 (28/11/2026): a escada do detalhe. A lisa é armada por arranjo, sem esforços (D-266, P.6g1: a verificação
+    entra com os esforços validados, G04 e K.9d): a memória escreve o arranjo e deixa a verificação NÃO VERIFICADA,
+    com a pendência, para o memorial não dar como atendida uma escada que não foi calculada."""
+    app = doc.aplicacao or {}
+    m = me.Memoria(app.get("escada_id") or doc.id, f"Escada {doc.nome}", "Escadas", doc.pavimento_id)
+    linhas = []
+    for p in app.get("pecas") or []:
+        fam = FAMILIAS_ESCADA.get(p.get("familia"), str(p.get("familia", "")))
+        linhas.append([f"N{p.get('marca')}", fam, texto_bitola(float(p.get("bitola", 0.0))),
+                       f"c/{_br(float(p.get('espacamento', 0.0)) * 100, 0)}", str(p.get("quantidade", "")),
+                       str(p.get("comprimento_cm", ""))])
+    m.secoes.append(me.Secao("Arranjo da armação", [
+        me.Paragrafo("Escada armada por arranjo (D-266), pela prancha de escadas do escritório; ancoragens pela "
+                     "NBR 6118:2023, 9.4.2.4 (ℓb ≥ 25Ø) e distribuição pela 20.1 (≥ 20 % da principal e 0,9 cm²/m)."),
+        me.Tabela(["Posição", "Família", "Bitola", "Espaçamento", "Quantidade", "C (cm)"], linhas)]))
+    motivo = "escada armada por arranjo, sem esforços: a verificação entra com os esforços validados (G04, K.9d)"
+    m.secoes.append(me.Secao("Verificação", [me.Verificacao(
+        "Flexão e cortante do lance", None, None, "", "NBR 6118:2023, 17.2.2 e 19.4.1", me.NAO_VERIFICADO,
+        observacao=motivo)]))
+    m.pendencias.append(f"Escada {doc.nome}: {motivo}.")
+    return m
+
+
 def memoria_do_documento(doc) -> me.Memoria | None:
     """A memória do elemento de um documento feito por aplicação (sapata, alavanca, muro), refeita dos dados gravados
     no documento (`doc.aplicacao`); None para o documento desenhado à mão ou de outra aplicação."""
@@ -131,6 +159,8 @@ def memoria_do_documento(doc) -> me.Memoria | None:
         d = av.de_dict(app["dados"])
         pos, avisos = av.detalhar(d, sp.de_dict(app["sapata2"]) if app.get("sapata2") else None)
         m = memoria_alavanca(d, pos, avisos, doc.id)
+    elif tipo == "escada":                                   # M.5
+        return memoria_escada(doc)
     elif tipo == "muro":
         d = am.de_dict(app["dados"])
         trechos = am.detalhar_muro(d)
@@ -191,6 +221,40 @@ def memorias_de_vigas(edificio, processamentos, pavimento_id: str = "", viga_ids
     return [m for m in ms if viga_ids is None or m.elemento_id in set(viga_ids)]
 
 
+def memorias_de_lajes(edificio, processamentos, pavimento_id: str = "", projeto=None, laje_ids=None) -> list:
+    """M.5: as memórias passo a passo das lajes. `processamentos["lajes"]` ({pavimento_id: ProcessamentoLajes}) quando
+    a janela os guardou; senão, refeitas das grelhas já resolvidas das vigas (`processamentos["vigas"]`, a mesma
+    grelha do pavimento: `lajes.processamento.processar_pavimento(proc=)` não resolve de novo). Sem nenhum, nenhuma."""
+    from estructo.lajes import memoria_memorial as mlj
+    procs = dict((processamentos or {}).get("lajes") or {})
+    if projeto is not None:
+        from estructo.lajes import processamento as plj
+        for pid, g in ((processamentos or {}).get("vigas") or {}).items():
+            if pid in procs or g is None or (pavimento_id and pid != pavimento_id):
+                continue
+            pav = next((p for p in edificio.pavimentos if p.id == pid), None)
+            if pav is None or not getattr(pav, "lajes", None):
+                continue
+            try:
+                procs[pid] = plj.processar_pavimento(projeto, edificio, pid, proc=g)
+            except (ValueError, KeyError):                  # o pavimento que não fecha não derruba o memorial
+                continue
+    if pavimento_id:
+        procs = {k: v for k, v in procs.items() if k == pavimento_id}
+    ms = mlj.memorias_do_processamento(edificio, procs)
+    if laje_ids is not None:
+        ms = [m for m in ms if m.elemento_id in set(laje_ids)]
+    return ms
+
+
+def nome_curto(m) -> str:
+    """O nome do elemento sem o tipo («Sapata corrida SC1» → «SC1»), como o detalhe e o processamento o guardam."""
+    for prefixo in ("Sapata corrida ", "Viga alavanca ", "Sapata ", "Bloco "):
+        if m.elemento.startswith(prefixo):
+            return m.elemento[len(prefixo):]
+    return m.elemento.split(" ", 1)[-1]
+
+
 def memorias_de_fundacoes(edificio, processamentos, pavimento_id: str = "", nomes=None) -> list:
     """M.4: as memórias passo a passo das sapatas e dos blocos a partir do processamento (`processamentos["sapatas"]`,
     `ProcessamentoSapatas`; `processamentos["blocos"]`, `ProcessamentoBlocos`, guardados pela janela); com
@@ -205,15 +269,14 @@ def memorias_de_fundacoes(edificio, processamentos, pavimento_id: str = "", nome
         ms += mbl.memorias_do_processamento(edificio, procs["blocos"], pavimento_id)
     if nomes is not None:
         nomes = set(nomes)
-        ms = [m for m in ms if m.elemento.split(" ", 1)[-1] in nomes or m.elemento_id in nomes
-              or m.elemento.removeprefix("Sapata corrida ").removeprefix("Viga alavanca ") in nomes]
+        ms = [m for m in ms if nome_curto(m) in nomes or m.elemento_id in nomes]
     return ms
 
 
 def nome_do_detalhe_de_fundacao(doc) -> str | None:
     """O nome do elemento de um detalhe de sapata ou de bloco (o que o processamento usa), ou None."""
     app = doc.aplicacao or {}
-    if app.get("tipo") not in ("sapata", "bloco"):
+    if app.get("tipo") not in ("sapata", "bloco", "alavanca"):
         return None
     dados = app.get("dados") or {}
     return str(dados.get("nome") or dados.get("id") or doc.nome)
@@ -225,10 +288,11 @@ def memorias_do_edificio(edificio, pavimento_id: str = "", processamentos=None, 
     refeitos). M.1: com `processamentos` ({"pilares": ProcessamentoPilares}), os pilares do processamento entram com
     a memória passo a passo (no memorial do edifício; o de um pavimento não tem pilares, que são do edifício). M.3: as
     vigas processadas (`processamentos["vigas"]`) entram do mesmo modo, também no memorial do pavimento. M.4: as
-    sapatas e os blocos processados também, no lugar da memória do detalhe (que só tem a armadura)."""
+    sapatas e os blocos processados também, no lugar da memória do detalhe (que só tem a armadura). M.5: as lajes,
+    pelas grelhas das vigas."""
     memorias, avisos = [], []
     fundacoes = memorias_de_fundacoes(edificio, processamentos, pavimento_id)            # M.4
-    processadas = {m.elemento.split(" ", 1)[-1] for m in fundacoes} | {m.elemento_id for m in fundacoes}
+    processadas = {nome_curto(m) for m in fundacoes} | {m.elemento_id for m in fundacoes}
     for doc in edificio.documentos:
         if pavimento_id and doc.pavimento_id != pavimento_id:
             continue
@@ -243,6 +307,7 @@ def memorias_do_edificio(edificio, pavimento_id: str = "", processamentos=None, 
             memorias.append(m)
     memorias += fundacoes
     memorias += memorias_de_vigas(edificio, processamentos, pavimento_id)          # M.3
+    memorias += memorias_de_lajes(edificio, processamentos, pavimento_id, projeto)  # M.5
     if not pavimento_id:
         memorias += memorias_de_pilares(edificio, processamentos, projeto=projeto)
     return memorias, avisos

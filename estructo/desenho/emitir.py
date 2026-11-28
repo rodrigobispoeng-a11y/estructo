@@ -234,6 +234,14 @@ def memorial_da_selecao(projeto, edificio, documento_ids, caminho, data: str = "
                               "de cálculo.")
             memorias += ms
             continue
+        if (doc.aplicacao or {}).get("tipo") == "laje":       # M.5: a planta de armaduras das lajes do pavimento
+            ms = mm.memorias_de_lajes(edificio, processamentos, doc.pavimento_id, projeto)
+            novas = [m for m in ms if m.elemento_id not in {x.elemento_id for x in memorias}]
+            if not ms:
+                avisos.append(f"{doc.nome}: lajes sem a grelha do pavimento processada; processe o pavimento para a "
+                              "memória de cálculo.")
+            memorias += novas
+            continue
         fundacao = mm.nome_do_detalhe_de_fundacao(doc)
         ms = mm.memorias_de_fundacoes(edificio, processamentos, nomes=[fundacao]) if fundacao else []
         if ms:                                              # M.4: sapata e bloco processados, passo a passo

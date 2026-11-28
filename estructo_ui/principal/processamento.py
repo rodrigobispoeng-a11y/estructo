@@ -241,7 +241,10 @@ class ProcessamentoMixin:
         if r is None:
             return None
         feitos = [x for x, tem in ((r.sapatas, tem_sapatas), (r.blocos, tem_blocos)) if tem]
-        if mostrar:
+        # ES.6 (28/11/2026, varredura de comandos): cancelado ou sem resultado, «Resultados» não pode voltar a pedir o
+        # Dimensionar, que chamava o «Resultados» de novo (um global atrás do outro até estourar a pilha e o programa
+        # fechar). Só mostra o que ficou guardado.
+        if mostrar and (e.id in self.processamentos_sapatas or e.id in self.processamentos_blocos):
             self.mostrar_resultados_fundacoes()
         return feitos
 
@@ -1144,7 +1147,9 @@ class ProcessamentoMixin:
         """P.6h3: a janela de cálculo da cortina de estacas (`fundacoes.cortinas.dimensionamento`, motor do MuroCalc)."""
         from estructo_ui.janelas.calculo_cortina import JanelaCalculoCortina
         janela = JanelaCalculoCortina(self.projeto, e, pav.id, cortina)
+        janela.calculado.connect(lambda _r: self._veredito_da_cortina_mudou())   # P.6h9c
         self._janela_calculo_cortina = janela
+        self._veredito_da_cortina_mudou()               # o construtor já calculou
         janela.show()
         return janela
 

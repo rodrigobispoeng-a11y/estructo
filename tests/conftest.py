@@ -55,6 +55,17 @@ def coletar_ao_fim_do_teste():
 
 
 @pytest.fixture(autouse=True)
+def volta_ao_tema_claro(request):
+    """Cada teste começa no tema claro: o teste que troca o tema e não volta (o tema é global, `tema.definir_tema`)
+    não contamina o seguinte (28/11/2026: test_grade_tema_escuro caiu na suíte completa, passando sozinho)."""
+    yield
+    from estructo_ui.tema import tema_atual
+    if tema_atual() != "claro":
+        from estructo_ui.tema.qt import aplicar_tema
+        aplicar_tema(request.getfixturevalue("qapp"), "claro")
+
+
+@pytest.fixture(autouse=True)
 def apagar_janelas_fechadas():
     """O pytest-qt fecha as janelas do teste com deleteLater, mas o Qt só apaga de fato quando o laço de eventos
     processa os DeferredDelete, o que processEvents não faz. Sem isto, cada processo de teste acumulava as janelas

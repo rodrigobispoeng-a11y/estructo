@@ -42,6 +42,8 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "VigaAlavanca": "vigas_alavanca",   # P.6i1: vigas alavanca das sapatas de divisa
           "Muro": "muros",               # P.6c1: muros de arrimo em L
           "CortinaEstacas": "cortinas",  # P.6h1: cortinas de estacas
+          "Parede": "paredes",           # PS.3: paredes de concreto
+          "Piscina": "piscinas",         # PS.3: piscinas (paredes + lajes de fundo)
           "Sondagem": "sondagens",       # P.17f: sondagens SPT
           "CargaPontual": "cargas_pontuais",   # D-461: cargas concentradas da planta
           "CargaCobertura": "cargas_cobertura",   # D-464: retângulos de carga de cobertura
@@ -253,6 +255,8 @@ FORA_DA_COPIA = {
     "VigaAlavanca": {"sapata_divisa", "equilibrio"},
     "Muro": {"pontos", "lado_aterro"},                  # P.6c1: o lugar e o lado do aterro são da planta
     "CortinaEstacas": {"pontos", "lado_contido"},       # P.6h1: como o muro
+    "Parede": {"pontos"},                               # PS.3: o lugar da parede é da planta
+    "Piscina": {"paredes", "lajes", "escadas", "enchimentos"},   # PS.3: os elementos são do lugar
     "Sondagem": {"x", "y", "nspt", "camadas", "nivel_agua", "seco", "fonte", "cota_boca"},   # P.17f: o furo é do lugar
 }
 

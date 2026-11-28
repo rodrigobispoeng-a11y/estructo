@@ -162,7 +162,8 @@ def test_flutuacao_a_mao():
     # peso: fundo + 4 paredes de linha média com altura acima da face do fundo (sem sobrepor)
     perim = 2 * (L + t) + 2 * (B + t)
     peso = 25.0 * (area_fundo * h + perim * t * H)
-    assert f.peso_estrutura == pytest.approx(peso, rel=0.01)       # cantos: sobreposição de t² por canto
+    # pela linha média, perímetro × t é o volume exato da caixa: (L+2t)(B+2t) − LB = t·[2(L+t) + 2(B+t)]
+    assert f.peso_estrutura == pytest.approx(peso, rel=1e-9)
     solo = (18.0 * (H - 1.0) + 10.0 * 1.0) * area_fora
     assert f.peso_solo_abas == pytest.approx(solo, rel=1e-9)
     assert f.fs == pytest.approx((f.peso_estrutura + solo) / sub)
@@ -195,3 +196,48 @@ def test_caminho_rapido_igual_ao_nucleo():
         lento = an.resolver_caso(e, m, caso)
         assert np.allclose(rapido[caso].elementos, lento.elementos, rtol=1e-7, atol=1e-9)
         assert np.allclose(rapido[caso].w, lento.w, rtol=1e-7, atol=1e-12)
+
+
+def test_enchimento_como_carga_no_fundo():
+    """Banco de alvenaria 1,0 × 0,5 m com 0,45 m de altura e γ = 13 kN/m³ (PS.3): a reação do solo cresce do peso dele
+    (à mão: 13·0,45·0,5 = 2,925 kN), e a regiao_agua aceita vários polígonos."""
+    base = _piscina(L=4.0, B=2.0, H=1.2, malha=0.25)
+    banco = ((-1.0, -1.0), (0.0, -1.0), (0.0, -0.5), (-1.0, -0.5))
+    e = an.EntradaPiscina(base.paredes, base.lajes, (base.contorno_interno,), base.nivel_agua, base.solo,
+                          malha=0.25, cargas_area=((banco, 13.0 * 0.45),))
+    r0, r1 = an.analisar(base), an.analisar(e)
+    assert -(r1.casos["PP"].resultante[2] - r0.casos["PP"].resultante[2]) == pytest.approx(13.0 * 0.45 * 0.5, rel=1e-9)
+    assert an.flutuacao(e).peso_estrutura - an.flutuacao(base).peso_estrutura == pytest.approx(2.925, rel=1e-9)
+
+
+def test_combinacoes_gamas_e_psi():
+    """D-812: γ e ψ de cada caso; sem NA não há SOLO_NA nem AGUA_EXT."""
+    sem = an.combinacoes(_piscina())
+    assert all("SOLO_NA" not in c.fatores and "AGUA_EXT" not in c.fatores for c in sem)
+    elu = {c.nome: c.fatores for c in sem if c.tipo == "ELU"}
+    assert elu["Cheia sem reaterro"] == {"PP": 1.4, "AGUA": 1.2}
+    assert elu["Vazia, solo seco"] == {"PP": 1.4, "SOLO": 1.4, "Q": 1.4}
+    freq = {c.nome: c.fatores for c in sem if c.tipo == "ELS-FREQ"}
+    assert freq["Cheia com solo"] == {"PP": 1, "AGUA": 1, "SOLO": 1, "Q": 0.4}
+    com = {(c.nome, c.tipo): c.fatores for c in an.combinacoes(_piscina(na=0.5))}
+    assert com[("Vazia com NA, PP favorável", "ELU")] == {"PP": 1.0, "SOLO_NA": 1.4, "AGUA_EXT": 1.4, "Q": 1.4}
+    assert ("Vazia com NA, PP favorável", "ELS-CAR") not in com
+
+
+def test_lajes_sobrepostas_recusadas():
+    e = _piscina()
+    lj = e.lajes[0]
+    e2 = an.EntradaPiscina(e.paredes, (lj, an.LajeCalc("LF2", lj.contorno, -0.5, 0.2)), e.contorno_interno,
+                           e.nivel_agua, e.solo)
+    with pytest.raises(an.PiscinaInvalida, match="sobrepostas"):
+        an.montar_malha(e2)
+
+
+def test_tracao_no_solo_apontada():
+    """Subpressão maior que o peso, com a mola bilateral (D-816): os nós tracionados aparecem."""
+    e = _piscina(L=4.0, B=2.0, H=1.5, malha=0.3, na=3.0, terreno=1.5, h=0.15, t=0.15)
+    r = an.analisar(e)
+    r.combinacoes.append(an.Combinacao("só subpressão", "ELS-CAR", {"AGUA_EXT": 1.0}))
+    tr = r.tracoes_no_solo()
+    assert {"só subpressão", "Vazia com NA"} <= {c for c, _k, _s in tr}
+    assert all(s < 0 for _c, _k, s in tr)

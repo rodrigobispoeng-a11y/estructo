@@ -13,7 +13,8 @@ Modelo:
   parede inclinada é recusada com mensagem.
 - Base sobre apoio elástico de Winkler distribuído («grelha sobre laje elástica», pedido de 28/11/2026 14h12):
   `Casca.kv` (normal) e `Casca.kh` (no plano) com a matriz consistente (Bathe, 2014, 4.2.1). kh = kv por padrão
-  (hipótese do muro, D-195). A mola é bilateral; tração no solo é apontada como aviso (D-816).
+  (hipótese do muro, D-195). A mola é bilateral; os pontos com tração no solo saem em
+  `ResultadoPiscina.tracoes_no_solo` para a tela e a Central (D-816).
 
 Casos de carga unitários (kN, m, kPa), resolvidos uma vez e combinados linearmente:
 - PP: peso próprio do concreto, γc·h por área (NBR 6120:2019, tab. 1, concreto armado 25 kN/m³).
@@ -136,13 +137,23 @@ class FatoresPiscina:
 class EntradaPiscina:
     paredes: tuple[ParedeCalc, ...]
     lajes: tuple[LajeCalc, ...]
-    contorno_interno: tuple[Ponto, ...]   # região da água em planta (face interna das paredes)
+    contorno_interno: tuple   # região da água em planta (face interna das paredes): um polígono ou vários
     nivel_agua: float                     # m, cota do nível d'água interno (extravasor)
     solo: SoloCalc
     fck: float = 30.0                     # MPa
     malha: float = 0.25                   # m
     gama_concreto: float = GAMA_CONCRETO
     fatores: FatoresPiscina = field(default_factory=FatoresPiscina)
+    # PS.3: cargas permanentes por área sobre as lajes (enchimentos de alvenaria, escadas), (polígono, kPa); entram
+    # no caso PP (γg)
+    cargas_area: tuple = ()
+
+    @property
+    def regioes_agua(self) -> tuple:
+        c = self.contorno_interno
+        if c and isinstance(c[0][0], (int, float)):
+            return (tuple(c),)
+        return tuple(tuple(p) for p in c)
 
     @property
     def e_concreto(self) -> float:
@@ -194,6 +205,16 @@ def _ortogonal(p0: Ponto, p1: Ponto) -> str:
     return ""
 
 
+def _area_comum(p1, p2) -> float:
+    import pyclipper
+    esc = 1e4
+    pc = pyclipper.Pyclipper()
+    pc.AddPath([(round(x * esc), round(y * esc)) for x, y in p1], pyclipper.PT_SUBJECT, True)
+    pc.AddPath([(round(x * esc), round(y * esc)) for x, y in p2], pyclipper.PT_CLIP, True)
+    r = pc.Execute(pyclipper.CT_INTERSECTION, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
+    return sum(abs(pyclipper.Area(q)) for q in r) / esc ** 2
+
+
 def conferir(e: EntradaPiscina) -> None:
     """Recusa o que o modelo não trata (mensagens para a Central de avisos)."""
     if not e.lajes:
@@ -211,6 +232,10 @@ def conferir(e: EntradaPiscina) -> None:
         for a, b in zip(laje.contorno, laje.contorno[1:] + laje.contorno[:1]):
             if not _ortogonal(a, b):
                 raise PiscinaInvalida(f"laje {laje.nome}: só contornos ortogonais (D-810)")
+    for i, a in enumerate(e.lajes):                     # lajes sobrepostas em planta (revisão PS.1, A8)
+        for b in e.lajes[i + 1:]:
+            if _area_comum(a.contorno, b.contorno) > 1e-6:
+                raise PiscinaInvalida(f"lajes {a.nome} e {b.nome} sobrepostas em planta")
     if e.solo.kv <= 0:
         raise PiscinaInvalida("coeficiente de reação do solo (kv) deve ser positivo")
     if e.malha <= 0:
@@ -260,7 +285,7 @@ def sob_parede(e: EntradaPiscina, p: Ponto) -> bool:
 
 def _lado(e: EntradaPiscina, p: Ponto) -> tuple[str, int]:
     """("piscina", laje) dentro da região da água; ("parede", laje) sob uma parede; ("exterior", laje ou −1) fora."""
-    if dentro(p, e.contorno_interno):
+    if any(dentro(p, r) for r in e.regioes_agua):
         return "piscina", _laje_em(e, p)
     if sob_parede(e, p):
         return "parede", _laje_em(e, p)
@@ -274,8 +299,12 @@ def montar_malha(e: EntradaPiscina) -> Malha:
         xs += [a for a, _ in laje.contorno]
         ys += [b for _, b in laje.contorno]
         zs.append(laje.z_media)
-    xs += [a for a, _ in e.contorno_interno]            # a água vai até a face interna das paredes
-    ys += [b for _, b in e.contorno_interno]
+    for r in e.regioes_agua:                            # a água vai até a face interna das paredes
+        xs += [a for a, _ in r]
+        ys += [b for _, b in r]
+    for pol, _q in e.cargas_area:                       # o contorno das cargas por área também é reta da malha
+        xs += [a for a, _ in pol]
+        ys += [b for _, b in pol]
     for p in e.paredes:                                 # linha média e faces (a aba começa na face externa)
         meia = p.espessura / 2
         xs += [p.p0[0], p.p1[0]] + [c + s * meia for c in (p.p0[0], p.p1[0]) for s in (-1, 1)]
@@ -431,6 +460,9 @@ def _cascas_do_caso(e: EntradaPiscina, m: Malha, caso: str) -> list[cs.Casca]:
                     p -= _u(s, laje.z_topo)
             if caso == "AGUA_EXT":
                 p += _u(s, laje.z_fundo)                     # subpressão
+            if caso == "PP" and e.cargas_area:
+                centro = tuple(np.mean([m.nos[i][:2] for i in q], axis=0))
+                p -= sum(qa for pol, qa in e.cargas_area if dentro(centro, pol))
             pres = [p] * 4
         else:
             lm, lp = m.lado[k]
@@ -483,6 +515,16 @@ class ResultadoPiscina:
         """σ (kPa, compressão > 0) nos nós das lajes apoiadas: σ = −kv·w."""
         w = self.combinar(comb).w
         return {k: -self.entrada.solo.kv * float(w[k]) for k in self.malha.nos_base}
+
+    def tracoes_no_solo(self, tipo: str = "ELS-CAR") -> list[tuple[str, int, float]]:
+        """(combinação, nó, σ) com tração no solo (σ < 0) nas combinações do tipo: a mola é bilateral (D-816) e a
+        tela e a Central apontam esses pontos."""
+        out = []
+        for c in self.combinacoes:
+            if c.tipo != tipo:
+                continue
+            out += [(c.nome, k, s) for k, s in self.tensoes_no_solo(c).items() if s < -1e-9]
+        return out
 
     def envoltoria(self, tipo: str = "ELU") -> dict[str, np.ndarray]:
         """Máximo e mínimo de cada grandeza por elemento, nas combinações do tipo."""
@@ -639,6 +681,8 @@ def flutuacao(e: EntradaPiscina, m: Malha | None = None, fs_minimo: float = 1.2)
         peso += e.gama_concreto * sup.espessura * area
         if sup.tipo == "laje":
             laje = e.lajes[m.superficie[k]]
+            centro = tuple(x[:, :2].mean(axis=0))
+            peso += sum(qa for pol, qa in e.cargas_area if dentro(centro, pol)) * area   # enchimentos e escadas
             if m.lado[k][1] == "exterior":
                 solo += tensao_efetiva(s, s.cota_terreno, laje.z_topo, True) * area
                 sub -= _u(s, laje.z_topo) * area

@@ -2168,8 +2168,10 @@ sobre o solo (laje sobre apoio elástico). Dúvidas D-810 a D-819.
   (D-810 a D-816)
 - [x] PS.2 Dimensionamento das paredes e lajes: flexo-tração com Wood e Armer, cortante (VRd1), fissuração ELS-W da
   estanqueidade e armadura de deformação imposta (D-817, D-818)
-- [ ] PS.3 Lançamento no modelador: elemento Parede (concreto), piscina como conjunto de paredes e lajes (desnível),
-  escadas e enchimentos com peso (volumetria com γ); tradutor para o motor
+- [x] PS.3a Domínio: elemento Parede (concreto), Piscina como conjunto de paredes e lajes (desnível pelo rebaixo),
+  escadas e enchimentos com peso (volumetria com γ, D-819); tradutor do modelo para o motor
+- [ ] PS.3b Modelador: comando de lançar parede, «Criar piscina» pela seleção, planta, 3D, painel de propriedades e
+  pasta Piscinas da árvore
 - [ ] PS.4 Tela de resultados: mapa de tensões no solo na base, esforços por superfície, flutuação e memória
 - [ ] PS.5 Detalhamento: cortes das paredes e do fundo, plantas de armação, tabela de ferros e emissão
 

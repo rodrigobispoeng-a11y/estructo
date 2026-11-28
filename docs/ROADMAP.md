@@ -1383,13 +1383,15 @@ Dúvidas D-200 a D-219.
   - [x] Q.5g1 B4: tirante do fundo pela integração das tensões do sólido, na largura toda e por faixa de linha de
     estacas (`blocos/integracao.py`, D-651), com oráculo da flexão linear à mão
   - [x] Q.5g2 B4 no visualizador do sólido e no quadro ao lado da treliça (B3) e do CEB-70 (B2), depois do #635
-  - [ ] Q.5g3 B5 otimização topológica, só para comparar
+  - [x] Q.5g3 B5 otimização topológica, só para comparar
     - [x] Q.5g3a Motor SIMP sobre a malha do sólido (`blocos/topologia.py`): densidade por elemento, p = 3, filtro de
       densidade, critério de otimalidade, volume pela fração pedida; carga só dos pilares e regiões do pilar e das
       estacas cheias (hipóteses); oráculos: escala da densidade uniforme, diferença central e caminho de carga do
       bloco de 4 estacas
-    - [ ] Q.5g3b B5 na janela do sólido (camada dos elementos com ρ ≥ 0,5) e no quadro ao lado do B3 e do B4 (captura
-      e ok visual)
+    - [x] Q.5g3b B5 na janela do sólido: aba «Topologia (B5)» (fração de volume, elementos com ρ ≥ limite coloridos
+      pela densidade, cálculo fora da linha da interface) e aba «Treliça na topologia (B5)» com a densidade média ao
+      longo de cada barra da treliça B3 (`topologia.densidade_nas_barras`); captura em
+      docs/capturas/Q.5g3b-topologia-b5.png
 - [x] Q.6a Armaduras complementares (distribuição, exigência de suspensão, laterais e superior) e pressão de contato
   sob o pilar (21.2.1) (D-241)
 - [x] Q.6b Armadura de pele das faces laterais e do topo por Araújo (2012), quantidade da 22.7.4.1.5 (D-241)
@@ -1406,6 +1408,7 @@ Dúvidas D-200 a D-219.
 - [x] Q.6e3 Fissuração do bloco flexível pelo modelo sólido: maior momento positivo de serviço das seções de flexão
   nas combinações frequentes, estádio II com a malha uniforme, wk de 17.3.3.2 (`fissuracao.verificar_flexivel`, BLO-21)
 - [x] Q.6g2 Estribos fechados em volta do pilar contra o fendilhamento no detalhe do bloco maior (D-666)
+- [x] Q.6g5 Fendilhamento só como erro grave na Central (BLO-20), sem armadura detalhada; estribos da Q.6g2 retirados (D-698)
 - [ ] Q.6 Verificações complementares restantes: G4 (D-201), arranque do pilar, fendilhamento,
   estaca tracionada, geometria mínima, travamento (D-210), fissuração
 - [ ] Q.7 Bloco flexível (D-247 d; o Eng. Rodrigo ainda vai analisar o bloco flexível com calma: o método todo é

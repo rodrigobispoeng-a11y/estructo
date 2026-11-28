@@ -991,19 +991,27 @@ def _na_borda_livre(painel, d: str, a: float, b: float, cobrimento: float) -> tu
             painel.apoios[lb].livre and b >= g1 - cobrimento - 1e-3)
 
 
-def armar_regioes(dim: "DimensionamentoNervurada", cobrimento: float, retorno_h: float = 2.0) -> list:
+def armar_regioes(dim: "DimensionamentoNervurada", cobrimento: float, retorno_h: float = 2.0,
+                  fck: float | None = None) -> list:
     """`armacao.PosicaoLaje` das complementares (embaixo) e dos negativos (em cima) das regiões maciças, retas,
     distribuídas na largura da região (D-502), que vai até a face das cubetas em volta (pedido de 28/11/2026). L.10n5
     (pedido do Eng. Rodrigo, 28/11/2026): o negativo que chega na borda livre dobra para baixo até o cobrimento de
-    baixo (h − 2c) e volta para dentro `retorno_h`·h (critério `lajes_borda_livre_retorno`, D-504)."""
+    baixo (h − 2c) e volta para dentro junto da face de baixo. Retorno pela NBR 6118, 20.2 e figura 20.1 (bordas livres):
+    ≥ 2h e ≥ ℓb (9.4.2.4, boa aderência, embaixo); `retorno_h`·h é o critério `lajes_borda_livre_retorno` (mínimo 2,
+    D-504 item 9)."""
+    from estructo.concreto import ancoragem as anc
     h = dim.painel.h
     perna = am._cm(h - 2 * cobrimento)
-    volta = am._cm(retorno_h * h)
+
+    def volta_de(bitola):
+        lb = anc.lb(fck, bitola) / 1000.0 if fck else 0.0
+        return am._cm(max(max(retorno_h, 2.0) * h, lb))
 
     def com_dobras(cam, d, a, b):
         if cam.face != dm.SUPERIOR:
             return [0, am._cm(b - a), 0], (0, 0)
         pa, pb = _na_borda_livre(dim.painel, d, a, b, cobrimento)
+        volta = volta_de(cam.bitola)
         return [perna if pa else 0, am._cm(b - a), perna if pb else 0], (volta if pa else 0, volta if pb else 0)
     saida = []
     for reg in dim.regioes:

@@ -126,7 +126,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # para dentro (U); o retorno para dentro em múltiplos da espessura da laje (hipótese da D-504: 2h)
     DefinicaoCriterio("lajes_borda_livre_retorno",
                       "Lajes: retorno para dentro da dobra do ferro de cima na borda livre (× espessura)",
-                      "Lajes: detalhamento", 2.0, 0.5, 4.0, "adimensional", "hipótese conservadora (D-504)",
+                      "Lajes: detalhamento", 2.0, 2.0, 4.0, "adimensional",
+                      "NBR 6118, 20.2 e figura 20.1: retorno ≥ 2h e ≥ ℓb (D-504)",
                       ("escritório", "edifício"), ("detalhamento de armaduras",)),
     # S.5 (Eng. Rodrigo, 22/11/2026 13h13 Cuiabá): reforço das aberturas da treliçada, no negativo
     DefinicaoCriterio("lajes_trelicada_reforco_bitola_minima",

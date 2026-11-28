@@ -197,9 +197,13 @@ def test_sem_faixa_na_borda_o_erro_sugere_a_faixa():
 
 # --- 9: dobra para baixo e para dentro na borda livre (pedido de 28/11/2026, D-504 item 9) ---------------------------
 def test_negativo_na_borda_livre_dobra_para_baixo_e_volta_para_dentro(processada):
-    """Oráculo manual: h = 30 cm e cobrimento 2,5 cm → perna = 30 − 2·2,5 = 25 cm; retorno = 2·h = 60 cm (critério
-    padrão `lajes_borda_livre_retorno` = 2,0). Só o ferro de cima, só na ponta que chega à borda livre; C = reta + 25 + 60
-    por ponta dobrada."""
+    """Oráculo manual: h = 30 cm e cobrimento 2,5 cm → perna = 30 − 2·2,5 = 25 cm. Retorno pela NBR 6118, figura 20.1:
+    ≥ 2h = 60 cm e ≥ ℓb. ℓb (9.4.2.4) com C30, CA-50, boa aderência: fctd = 0,7·0,3·30^(2/3)/1,4 = 1,448 MPa,
+    fbd = 2,25·1,448 = 3,259 MPa, fyd = 434,8 MPa → ℓb = ø/4·434,8/3,259 = 33,4·ø: ø8 = 26,7 cm, ø10 = 33,4 cm,
+    ø12,5 = 41,7 cm, todos < 60 → retorno = 60 cm. Só o ferro de cima, só na ponta que chega à borda livre; C = reta +
+    25 + 60 por ponta dobrada."""
+    from estructo.concreto import ancoragem as anc
+    assert anc.lb(30.0, 12.5) / 10 == pytest.approx(41.7, abs=0.1)
     _proj, _ed, _cob, lp = processada
     negs = [p for p in lp.armacao.posicoes if p.papel == nv.PAPEL_MACICO_NEG]
     na_borda = [p for p in negs if any(p.retornos)]
@@ -216,7 +220,7 @@ def test_negativo_na_borda_livre_dobra_para_baixo_e_volta_para_dentro(processada
 
 def test_retorno_segue_o_criterio():
     proj, ed, cob = sem_viga()
-    proj.criterios.append(Criterio("lajes_borda_livre_retorno", 1.0, "edifício", ed.id))
+    proj.criterios.append(Criterio("lajes_borda_livre_retorno", 3.0, "edifício", ed.id))
     lp = lpr.processar_pavimento(proj, ed, cob.id).lajes[cob.lajes[0].id]
     voltas = {v for p in lp.armacao.posicoes for v in p.retornos if v}
-    assert voltas == {30}                                                 # 1,0·h = 30 cm
+    assert voltas == {90}                                                 # 3,0·h = 90 cm > ℓb

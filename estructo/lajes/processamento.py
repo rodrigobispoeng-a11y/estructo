@@ -270,7 +270,7 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
         # os positivos por nervura primeiro (N1, N2...), depois os negativos
         positivos = nv.armar_positivos(lp.nervurada, par.cobrimento, dobra)
         # fatia 8 (D-502): complementares e negativos das regiões maciças
-        positivos += nv.armar_regioes(lp.nervurada, par.cobrimento, nervuradas[8])
+        positivos += nv.armar_regioes(lp.nervurada, par.cobrimento, nervuradas[8], par.fck)
         lp.armacao.posicoes = positivos + lp.armacao.posicoes
         for i, p in enumerate(lp.armacao.posicoes, start=1):
             p.marca = i

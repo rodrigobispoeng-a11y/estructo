@@ -676,6 +676,150 @@ def atores_tensoes_solo(tensoes, chave: str, escala: str = "tqs", isolinhas: boo
     return saida
 
 
+COR_DISTORCAO_OK = (0.35, 0.85, 0.45)
+COR_DISTORCAO_FALHA = (1.0, 0.25, 0.25)
+
+
+def atores_recalques(bacia, escala: str = "tqs", isolinhas: bool = True, texto: int = 11, selecionado: str = "",
+                     relevo: bool = True) -> dict[str, list]:
+    """Atores VTK da bacia de recalques (`fundacoes.recalques`; pedido do Eng. Rodrigo de 28/11/2026): «bacia» (os
+    triângulos de Delaunay das bases dos pilares com o recalque interpolado, em cor), «isolinhas», «distorcoes» (a
+    linha entre pilares vizinhos, verde até 1/500 e vermelha acima; a do mesmo bloco ou sapata mais grossa),
+    «estacas» (a cabeça de cada estaca na cor do seu recalque), «valores» (pilar e w em mm; 1/n nas que passam do
+    limite e nas do mesmo elemento) e «legenda» em mm. `relevo`: a bacia afundada (o maior recalque com 8 % do tamanho
+    da planta); desligado, plana na cota das bases."""
+    from vtkmodules.vtkCommonCore import vtkDoubleArray, vtkPoints, vtkUnsignedCharArray
+    from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
+    from vtkmodules.vtkFiltersCore import vtkContourFilter
+    from vtkmodules.vtkRenderingCore import vtkActor, vtkBillboardTextActor3D, vtkPolyDataMapper
+    ps = bacia.pilares
+    saida: dict[str, list] = {}
+    if not ps:
+        return saida
+    mm = [p.w * 1000.0 for p in ps]
+    lo, hi = 0.0, max(max(mm), 1e-6)
+    xs, ys = [p.x for p in ps], [p.y for p in ps]
+    tamanho = max(math.dist((min(xs), min(ys)), (max(xs), max(ys))), 1.0)
+    kz = 0.08 * tamanho / hi if relevo else 0.0             # m por mm
+    legenda = ve.legenda_escala(escala, lo, hi)
+    lut = tabela_de_cores(legenda, lo, hi)
+
+    def rgb(v):
+        return [int(round(255 * c)) for c in ve.cor_escala(escala, v, lo, hi, legenda)]
+
+    def ponto(p, v, dz=0.0):
+        return (p.x, p.y, p.z - kz * v + dz)
+    tri = bacia.triangulos()
+    if tri:
+        pts, cel, val, cor = vtkPoints(), vtkCellArray(), vtkDoubleArray(), vtkUnsignedCharArray()
+        val.SetName("recalque")
+        cor.SetName("cores")
+        cor.SetNumberOfComponents(3)
+        for p, v in zip(ps, mm):
+            pts.InsertNextPoint(*ponto(p, v))
+            val.InsertNextValue(v)
+            cor.InsertNextTypedTuple(rgb(v))
+        for t in tri:
+            cel.InsertNextCell(3, t)
+        poly = vtkPolyData()
+        poly.SetPoints(pts)
+        poly.SetPolys(cel)
+        poly.GetPointData().SetScalars(cor)
+        poly.GetPointData().AddArray(val)
+        m = vtkPolyDataMapper()
+        m.SetInputData(poly)
+        m.SetScalarModeToUsePointFieldData()
+        m.SelectColorArray("cores")
+        m.SetColorModeToDirectScalars()
+        a = vtkActor()
+        a.SetMapper(m)
+        a.GetProperty().LightingOff()
+        saida["bacia"] = [a]
+        if isolinhas and hi > lo:
+            poly.GetPointData().SetActiveScalars("recalque")
+            iso = vtkContourFilter()
+            iso.SetInputData(poly)
+            for k, v in enumerate(legenda.rotulos[1:-1]):
+                iso.SetValue(k, v)
+            iso.Update()
+            mi = vtkPolyDataMapper()
+            mi.SetInputConnection(iso.GetOutputPort())
+            mi.ScalarVisibilityOff()
+            ai = vtkActor()
+            ai.SetMapper(mi)
+            ai.GetProperty().SetColor(*ve.COR_ISOLINHA.get(escala, ve.COR_ISOLINHA_PADRAO))
+            ai.GetProperty().LightingOff()
+            ai.n_linhas = iso.GetOutput().GetNumberOfCells()
+            saida["isolinhas"] = [ai]
+    indice = {p.pilar_id: (p, v) for p, v in zip(ps, mm)}
+    linhas, rotulos = [], []
+
+    def rotulo(txt, pos, cor_txt, tam, fundo=COR_FUNDO_TQS, opacidade=0.65):
+        r = vtkBillboardTextActor3D()
+        r.SetInput(txt)
+        r.SetPosition(*pos)
+        tp = r.GetTextProperty()
+        tp.SetFontSize(int(tam))
+        tp.SetBold(True)
+        tp.SetColor(*cor_txt)
+        tp.SetJustificationToCentered()
+        tp.SetBackgroundColor(*fundo)
+        tp.SetBackgroundOpacity(opacidade)
+        return r
+    for d in bacia.distorcoes:
+        (pa, va_), (pb, vb) = indice[d.a], indice[d.b]
+        pc, cc = vtkPoints(), vtkCellArray()
+        cc.InsertNextCell(2, (pc.InsertNextPoint(*ponto(pa, va_, 0.02)), pc.InsertNextPoint(*ponto(pb, vb, 0.02))))
+        poly = vtkPolyData()
+        poly.SetPoints(pc)
+        poly.SetLines(cc)
+        m = vtkPolyDataMapper()
+        m.SetInputData(poly)
+        a = vtkActor()
+        a.SetMapper(m)
+        a.GetProperty().SetColor(*(COR_DISTORCAO_OK if d.ok else COR_DISTORCAO_FALHA))
+        a.GetProperty().SetLineWidth(4.0 if d.mesmo_elemento else 2.0)
+        a.GetProperty().LightingOff()
+        a.ok = d.ok
+        linhas.append(a)
+        if not d.ok or d.mesmo_elemento:
+            n = d.um_sobre
+            meio = [(u + w) / 2 for u, w in zip(ponto(pa, va_, 0.3), ponto(pb, vb, 0.3))]
+            falha = not d.ok             # branco no vermelho escuro (o vermelho sumia na bacia); sem «β», a fonte do VTK não tem o glifo
+            rotulos.append(rotulo("0" if n is None else f"1/{n:.0f}", meio, (1.0, 1.0, 1.0),
+                                  max(8, int(texto) - 1), (0.6, 0.0, 0.0) if falha else COR_FUNDO_TQS,
+                                  0.95 if falha else 0.65))
+    saida["distorcoes"] = linhas
+    for p, v in zip(ps, mm):
+        rotulos.append(rotulo(f"{p.nome}\n{_fmt(v)}", ponto(p, v, 0.4),
+                              COR_SELECAO if p.elemento_id == selecionado else (0.95, 0.95, 0.95), texto))
+    saida["valores"] = rotulos
+    if bacia.estacas:
+        pe, ce, cor = vtkPoints(), vtkCellArray(), vtkUnsignedCharArray()
+        cor.SetName("cores")
+        cor.SetNumberOfComponents(3)
+        z_bloco = {p.elemento_id: p.z for p in ps}
+        for e in bacia.estacas:
+            v = e.w * 1000.0
+            ce.InsertNextCell(1, (pe.InsertNextPoint(e.x, e.y, z_bloco.get(e.bloco_id, 0.0) - kz * v),))
+            cor.InsertNextTypedTuple(rgb(v))
+        poly = vtkPolyData()
+        poly.SetPoints(pe)
+        poly.SetVerts(ce)
+        poly.GetPointData().SetScalars(cor)
+        m = vtkPolyDataMapper()
+        m.SetInputData(poly)
+        m.SetColorModeToDirectScalars()
+        a = vtkActor()
+        a.SetMapper(m)
+        a.GetProperty().SetPointSize(9.0)
+        a.GetProperty().SetRenderPointsAsSpheres(True)
+        a.GetProperty().LightingOff()
+        saida["estacas"] = [a]
+    saida["legenda"] = [barra_de_legenda(lut, "mm", texto)]
+    return saida
+
+
 class VistaEsforcos(VistaAnalitica3D):
     """A vista analítica sem o rótulo de unidades do modelo (m, kN/m): aqui as unidades estão na legenda e na
     tabela, na apresentação do projeto, e o aviso de validação fica na barra de seleção."""
@@ -1210,6 +1354,13 @@ class VisualizadorEsforcos(QWidget):
         self.combinacao_solo.setEnabled(False)
         self.combinacao_solo.currentIndexChanged.connect(lambda _i: self._tensoes_solo_desenhar())
         self.tensoes_solo = None                # (lista de `tensoes_base.TensaoSapata`, avisos)
+        # pedidos de 28/11 (14h): «distorção angular em blocos com múltiplos pilares» e «bacia de recalques»
+        self.acao_recalques = self._acao("Recalques", "recalques", "Bacia de recalques na quase permanente: sapatas "
+                                         "pelo SapataCalc e estacas pelo FundaCalc, com a sondagem mais próxima, e a "
+                                         "distorção angular entre pilares vizinhos e do mesmo bloco contra 1/500 "
+                                         "(D-722).", nome="recalques")
+        self.acao_recalques.toggled.connect(self._recalques_mudou)
+        self.recalques = None                   # `fundacoes.recalques.BaciaRecalques`
         for a in (self.acao_flechas, self.acao_isolinhas, self.acao_reta, *self.acoes_vista_flechas.actions(),
                   *self.acoes_verificacao.actions(), *self._acoes_alvenaria(), self.acao_escala):
             a.setEnabled(False)
@@ -1244,8 +1395,8 @@ class VisualizadorEsforcos(QWidget):
              + [self._botao_menu(self.acao_escala)]
              + [self._botao(a) for a in self._acoes_alvenaria()]
              + [self._coluna_deslizantes(self.ampliacao_flechas, self.transparencia_lajes)]),
-            ("Fundação", [self._botao(self.acao_tensoes_solo), self._botao(self.acao_relevo_solo),
-                          self.combinacao_solo]),
+            ("Fundação", [self._botao(self.acao_tensoes_solo), self._botao(self.acao_recalques),
+                          self._botao(self.acao_relevo_solo), self.combinacao_solo]),
         ]
 
     # --- dados ------------------------------------------------------------------------------------------------------
@@ -1292,6 +1443,10 @@ class VisualizadorEsforcos(QWidget):
         self.acao_tensoes_solo.setEnabled(not pav and tem_sapatas)     # as sapatas apoiam o pórtico do edifício
         if pav and self.acao_tensoes_solo.isChecked():
             self.acao_tensoes_solo.setChecked(False)
+        tem_fundacao = tem_sapatas or any(getattr(p, "blocos", None) for p in self.edificio.pavimentos)
+        self.acao_recalques.setEnabled(not pav and tem_fundacao)
+        if pav and self.acao_recalques.isChecked():
+            self.acao_recalques.setChecked(False)
         # grelha («só o pavimento», 28/11/2026 10h31): o modelo 3D mostra só a ocorrência do pavimento na cota da grelha
         z_grelha = max((n.z for n in snap.nos), default=0.0) if pav else None
         self.vista.renderer.filtro_transparente = (
@@ -1409,6 +1564,14 @@ class VisualizadorEsforcos(QWidget):
             for a in lista:
                 ren.RemoveViewProp(a)
         self._atores = {}
+        if self.recalques is not None and self.acao_recalques.isChecked():
+            self._atores = atores_recalques(self.recalques, self.escala_cores, self.acao_isolinhas.isChecked(),
+                                            self.texto.value(), self.selecionado, self.acao_relevo_solo.isChecked())
+            for lista in self._atores.values():
+                for a in lista:
+                    ren.AddViewProp(a)
+            self.vista.desenhar()
+            return
         if self.tensoes_solo is not None and self.acao_tensoes_solo.isChecked():
             self._atores = atores_tensoes_solo(self.tensoes_solo[0], self.combinacao_solo.currentData() or "",
                                                self.escala_cores, self.acao_isolinhas.isChecked(), self.texto.value(),
@@ -1528,6 +1691,9 @@ class VisualizadorEsforcos(QWidget):
         if self.tensoes_solo is not None and self.acao_tensoes_solo.isChecked():
             self._tabela_tensoes_solo()
             return
+        if self.recalques is not None and self.acao_recalques.isChecked():
+            self._tabela_recalques()
+            return
         if not elemento_id or self.dados is None:
             self.titulo_dados.setText("Dados do elemento: clique numa barra ou na árvore")
             self.tabela.setRowCount(0)
@@ -1619,6 +1785,10 @@ class VisualizadorEsforcos(QWidget):
             self.acao_flechas.setChecked(False)
             self.acao_isolinhas.setEnabled(True)
             self.acao_escala.setEnabled(True)
+        if self.acao_recalques.isChecked():
+            self.acao_recalques.setChecked(False)
+            for a in (self.acao_isolinhas, self.acao_escala, self.acao_relevo_solo):
+                a.setEnabled(True)
         try:
             funcao = (lambda: tb.tensoes_das_sapatas(self.projeto, self.edificio, self.dados))
             if self._segundo_plano:
@@ -1646,9 +1816,74 @@ class VisualizadorEsforcos(QWidget):
         self.vista.vista_padrao("iso")
         self.enquadrar_sapatas()
 
+    def _recalques_mudou(self, ligado: bool) -> None:
+        from estructo.fundacoes import recalques as rq
+        for a in (self.acao_isolinhas, self.acao_escala, self.acao_relevo_solo):
+            a.setEnabled(bool(ligado) or self.acao_flechas.isChecked() or self.acao_tensoes_solo.isChecked())
+        if not ligado:
+            self.recalques = None
+            self.redesenhar()
+            return
+        for a in (self.acao_flechas, self.acao_tensoes_solo):
+            if a.isChecked():
+                a.setChecked(False)
+        for a in (self.acao_isolinhas, self.acao_escala, self.acao_relevo_solo):
+            a.setEnabled(True)
+        try:
+            funcao = (lambda: rq.recalques_da_fundacao(self.projeto, self.edificio, self.dados))
+            if self._segundo_plano:
+                from estructo_ui.janelas.em_segundo_plano import executar
+                self.recalques = executar(funcao, "Calculando os recalques da fundação", self)
+            else:
+                self.recalques = funcao()
+        except (ValueError, KeyError, RuntimeError) as erro:
+            self.titulo_dados.setText(f"Recalques não calculados: {erro}")
+            self.acao_recalques.setChecked(False)
+            return
+        if self.recalques is None:               # cancelado
+            self.acao_recalques.setChecked(False)
+            return
+        self._desenhar_diagramas()
+        self._tabela_recalques()
+        self.vista.vista_padrao("iso")
+        self.enquadrar_sapatas()
+
+    def _tabela_recalques(self) -> None:
+        """Os pilares com o recalque e, abaixo, as distorções (a maior primeiro); o que passa de 1/500 em vermelho."""
+        b = self.recalques
+        nomes = {p.pilar_id: p.nome for p in b.pilares}
+        cab = ["Pilar / par", "Fundação", "w (mm)", "Distância (m)", "Δw (mm)", "β", "Situação"]
+        linhas = [(p.elemento_id, [p.nome, f"{p.elemento} ({p.tipo})", _fmt(p.w * 1000), "", "", "", ""], True)
+                  for p in sorted(b.pilares, key=lambda p: -p.w)]
+        nao = 0
+        for d in sorted(b.distorcoes, key=lambda d: -d.beta):
+            nao += not d.ok
+            n = d.um_sobre
+            linhas.append(("", [f"{nomes[d.a]} – {nomes[d.b]}", "mesmo elemento" if d.mesmo_elemento else "vizinhos",
+                                "", _fmt(d.distancia), _fmt(d.dw * 1000), "0" if n is None else f"1/{n:.0f}",
+                                "atende" if d.ok else "NÃO ATENDE (> 1/500)"], d.ok))
+        dmax = b.distorcao_maxima()
+        self.titulo_dados.setText(
+            f"Recalques • {b.combinacao} • {len(b.pilares)} pilares • w máx {_fmt(b.maximo * 1000)} mm"
+            + ("" if dmax is None or dmax.um_sobre is None else f" • β máx 1/{dmax.um_sobre:.0f}")
+            + (f" • {nao} distorção(ões) acima de 1/500" if nao else "")
+            + (f" • {len(b.avisos)} aviso(s) (passe o mouse)" if b.avisos else ""))
+        self.titulo_dados.setToolTip("\n".join(b.avisos))
+        self.tabela.setColumnCount(len(cab))
+        self.tabela.setHorizontalHeaderLabels(cab)
+        self.tabela.setRowCount(len(linhas))
+        for r, (_eid, linha, ok) in enumerate(linhas):
+            for col, txt in enumerate(linha):
+                it = QTableWidgetItem(txt)
+                it.setTextAlignment((Qt.AlignmentFlag.AlignLeft if col < 2 else Qt.AlignmentFlag.AlignRight)
+                                    | Qt.AlignmentFlag.AlignVCenter)
+                if not ok:
+                    it.setForeground(QColor("#d32f2f"))
+                self.tabela.setItem(r, col, it)
+
     def enquadrar_sapatas(self) -> None:
         """Enquadra pelas sapatas (o pórtico inteiro deixava as bases pequenas no meio da tela)."""
-        caixas = [a.GetBounds() for k in ("solo", "contorno") for a in self._atores.get(k, [])]
+        caixas = [a.GetBounds() for k in ("solo", "contorno", "bacia", "distorcoes") for a in self._atores.get(k, [])]
         if not caixas:
             return
         b = [f(c[i] for c in caixas) for i, f in zip(range(6), (min, max) * 3)]

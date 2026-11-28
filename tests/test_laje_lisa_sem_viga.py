@@ -27,7 +27,7 @@ from estructo.lajes import memoria as mem
 from estructo.lajes import nervurada as nv
 from estructo.lajes import painel as pn
 from estructo.lajes import processamento as lpr
-from estructo.modelo import Edificio, Pavimento, Projeto
+from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
 from estructo.modelo import enchimentos as en
 from estructo.modelo.comandos_modelador import _vazios_fora
@@ -193,3 +193,30 @@ def test_sem_faixa_na_borda_o_erro_sugere_a_faixa():
     proj, ed, cob = sem_viga(faixa=0.0, cap=0.8)
     lp = lpr.processar_pavimento(proj, ed, cob.id).lajes[cob.lajes[0].id]
     assert lp.erro is not None and "faixa maciça na borda livre" in lp.erro
+
+
+# --- 9: dobra para baixo e para dentro na borda livre (pedido de 28/11/2026, D-504 item 9) ---------------------------
+def test_negativo_na_borda_livre_dobra_para_baixo_e_volta_para_dentro(processada):
+    """Oráculo manual: h = 30 cm e cobrimento 2,5 cm → perna = 30 − 2·2,5 = 25 cm; retorno = 2·h = 60 cm (critério
+    padrão `lajes_borda_livre_retorno` = 2,0). Só o ferro de cima, só na ponta que chega à borda livre; C = reta + 25 + 60
+    por ponta dobrada."""
+    _proj, _ed, _cob, lp = processada
+    negs = [p for p in lp.armacao.posicoes if p.papel == nv.PAPEL_MACICO_NEG]
+    na_borda = [p for p in negs if any(p.retornos)]
+    assert na_borda, "nenhum negativo de borda livre ganhou o retorno"
+    for p in negs:
+        for perna, volta in zip((p.trechos[0], p.trechos[-1]), p.retornos):
+            assert (perna, volta) in ((0, 0), (25, 60))
+        assert p.comprimento_cm == sum(p.trechos) + sum(p.retornos)
+    # o negativo do capitel central (P5) fica longe das bordas: reto, sem retorno
+    assert any(not any(p.retornos) and p.trechos[0] == p.trechos[-1] == 0 for p in negs)
+    # o ferro de baixo nunca ganha retorno
+    assert all(p.retornos == (0, 0) for p in lp.armacao.posicoes if p.face != dm.SUPERIOR)
+
+
+def test_retorno_segue_o_criterio():
+    proj, ed, cob = sem_viga()
+    proj.criterios.append(Criterio("lajes_borda_livre_retorno", 1.0, "edifício", ed.id))
+    lp = lpr.processar_pavimento(proj, ed, cob.id).lajes[cob.lajes[0].id]
+    voltas = {v for p in lp.armacao.posicoes for v in p.retornos if v}
+    assert voltas == {30}                                                 # 1,0·h = 30 cm

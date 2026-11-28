@@ -983,9 +983,28 @@ def dimensionar_regioes(painel, nervura, nervuras: dict, secoes: dict, par: dm.P
     return saida
 
 
-def armar_regioes(dim: "DimensionamentoNervurada", cobrimento: float) -> list:
+def _na_borda_livre(painel, d: str, a: float, b: float, cobrimento: float) -> tuple[bool, bool]:
+    """As pontas (a, b) da barra na `direcao` que chegam a uma borda livre (até um cobrimento dela)?"""
+    g0, g1 = painel.faces(d)
+    la, lb = painel.lados_da_direcao(d)
+    return (painel.apoios[la].livre and a <= g0 + cobrimento + 1e-3,
+            painel.apoios[lb].livre and b >= g1 - cobrimento - 1e-3)
+
+
+def armar_regioes(dim: "DimensionamentoNervurada", cobrimento: float, retorno_h: float = 2.0) -> list:
     """`armacao.PosicaoLaje` das complementares (embaixo) e dos negativos (em cima) das regiões maciças, retas,
-    distribuídas na largura da região (D-502), que vai até a face das cubetas em volta (pedido de 28/11/2026)."""
+    distribuídas na largura da região (D-502), que vai até a face das cubetas em volta (pedido de 28/11/2026). L.10n5
+    (pedido do Eng. Rodrigo, 28/11/2026): o negativo que chega na borda livre dobra para baixo até o cobrimento de
+    baixo (h − 2c) e volta para dentro `retorno_h`·h (critério `lajes_borda_livre_retorno`, D-504)."""
+    h = dim.painel.h
+    perna = am._cm(h - 2 * cobrimento)
+    volta = am._cm(retorno_h * h)
+
+    def com_dobras(cam, d, a, b):
+        if cam.face != dm.SUPERIOR:
+            return [0, am._cm(b - a), 0], (0, 0)
+        pa, pb = _na_borda_livre(dim.painel, d, a, b, cobrimento)
+        return [perna if pa else 0, am._cm(b - a), perna if pb else 0], (volta if pa else 0, volta if pb else 0)
     saida = []
     for reg in dim.regioes:
         x0, y0, x1, y1 = reg.caixa_macica or reg.caixa
@@ -1005,10 +1024,12 @@ def armar_regioes(dim: "DimensionamentoNervurada", cobrimento: float) -> list:
                     a, b = u0 + cobrimento, u1 - cobrimento
                 rep = _alinhamento_entre_nervuras(coords, t0, t1)
                 faixa = _faixa_da_regiao(d, a, b, t0, t1, cam.espacamento, rep, 0.12)
-                pos = am.PosicaoLaje(0, cam.papel, cam.face, d, cam.bitola, cam.espacamento, [0, am._cm(b - a), 0],
-                                     [faixa])
-                igual = next((q for q in saida if (q.papel, q.direcao, q.bitola, q.espacamento, q.trechos)
-                              == (pos.papel, pos.direcao, pos.bitola, pos.espacamento, pos.trechos)), None)
+                trechos, retornos = com_dobras(cam, d, a, b)
+                pos = am.PosicaoLaje(0, cam.papel, cam.face, d, cam.bitola, cam.espacamento, trechos, [faixa],
+                                     retornos=retornos)
+                igual = next((q for q in saida if (q.papel, q.direcao, q.bitola, q.espacamento, q.trechos, q.retornos)
+                              == (pos.papel, pos.direcao, pos.bitola, pos.espacamento, pos.trechos, pos.retornos)),
+                             None)
                 if igual is not None:
                     igual.faixas.append(faixa)
                 else:
@@ -1019,8 +1040,9 @@ def armar_regioes(dim: "DimensionamentoNervurada", cobrimento: float) -> list:
                 nt0, nt1 = max(np_.faixa[0], t0), min(np_.faixa[1], t1)
                 rep = _alinhamento_entre_nervuras(coords, nt0, nt1)
                 faixa = _faixa_da_regiao(d, a, b, nt0, nt1, cam.espacamento, rep, 0.12)
-                saida.append(am.PosicaoLaje(0, cam.papel, cam.face, d, cam.bitola, cam.espacamento,
-                                            [0, am._cm(b - a), 0], [faixa]))
+                trechos, retornos = com_dobras(cam, d, a, b)
+                saida.append(am.PosicaoLaje(0, cam.papel, cam.face, d, cam.bitola, cam.espacamento, trechos, [faixa],
+                                            retornos=retornos))
     return saida
 
 

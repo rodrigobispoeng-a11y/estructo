@@ -487,7 +487,12 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
                 outras_lin += lin
         # a barra representativa pode ir para qualquer alinhamento da faixa (fora das linhas paralelas de outros
         # ferros) e a chamada para qualquer ponto do trecho reto
-        (a0, b0) = (tuple(f.pontos[0]), tuple(f.pontos[-1]))
+        # o trecho reto é o maior segmento (L.10n5: na borda livre a barra tem dobra e retorno); a barra inteira
+        # anda junto na transversal
+        pts0 = [tuple(q) for q in f.pontos]
+        i_r = max(range(len(pts0) - 1), key=lambda i: math.dist(pts0[i], pts0[i + 1]))
+        (a0, b0) = (pts0[i_r], pts0[i_r + 1])
+        n_eixo = len(pts0) - 1
         vertical = abs(a0[0] - b0[0]) < 1e-9
         kt = 0 if vertical else 1                      # coordenada transversal da barra
         t_ini, t_fim = f.faixa[0][kt], f.faixa[1][kt]
@@ -507,8 +512,9 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
             b = list(b0)
             a[kt] = b[kt] = t
             junto = sum(1 for s_ in paralelas if abs(s_[0][kt] - t) < 3.0 * mm)
+            novos = [[q[0] + (t - a0[0] if kt == 0 else 0.0), q[1] + (t - a0[1] if kt == 1 else 0.0)] for q in pts0]
             for frac in (0.5, 0.6, 0.4, 0.7, 0.3, 0.75, 0.25, 0.8, 0.2):
-                f.pontos = [list(a), list(b)]
+                f.pontos = [list(q) for q in novos]
                 m = [a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac]
                 f.meio_chamada = f.meio_reta = m
                 cx, lin = caixas_de(f, True)
@@ -519,11 +525,11 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
                     r = (r[0] - 0.5 * mm, r[1] - 0.5 * mm, r[2] + 0.5 * mm, r[3] + 0.5 * mm)
                     n += sum(1 for q in outros_txt if r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3])
                     # as linhas do próprio ferro (a faixa dele) também não passam sob os textos dele
-                    n += sum(1 for s_ in outras_lin + lin[1:] if _seg_no_retangulo(s_[0], s_[1], r))
+                    n += sum(1 for s_ in outras_lin + lin[n_eixo:] if _seg_no_retangulo(s_[0], s_[1], r))
                 # L.10n4: a linha da própria barra também não passa sobre outro texto (o nome do pilar no capitel)
-                n += sum(1 for s_ in lin[:1] for q in outros_txt if _seg_no_retangulo(s_[0], s_[1], q))
+                n += sum(1 for s_ in lin[:n_eixo] for q in outros_txt if _seg_no_retangulo(s_[0], s_[1], q))
                 if melhor is None or n < melhor[0]:
-                    melhor = (n, [list(a), list(b)], m, list(f.faixa))
+                    melhor = (n, [list(q) for q in novos], m, list(f.faixa))
                 if n == 0:
                     break
             if melhor[0] == 0:
@@ -815,6 +821,14 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
         pts.insert(0, (xa + perna[0][0], ya + perna[0][1]))
     if h_dobra[1] > 0:
         pts.append((xb + perna[1][0], yb + perna[1][1]))
+    # L.10n5 (D-504): na borda livre a dobra volta para dentro (U), paralela ao trecho reto
+    ret = getattr(pos, "retornos", (0, 0))
+    L_ = math.dist((xa, ya), (xb, yb)) or 1.0
+    ux, uy = (xb - xa) / L_, (yb - ya) / L_
+    if ret[0] and h_dobra[0] > 0:
+        pts.insert(0, (pts[0][0] + ux * ret[0] / 100, pts[0][1] + uy * ret[0] / 100))
+    if ret[1] and h_dobra[1] > 0:
+        pts.append((pts[-1][0] - ux * ret[1] / 100, pts[-1][1] - uy * ret[1] / 100))
     # faixa: na outra direção, de face a face, cruzando a barra a 1/4 (principal) ou 3/4 (secundário) do trecho reto;
     # no negativo, a 0,85 do trecho reto a partir da viga (perto da ponta de dentro): a largura da faixa, escrita junto
     # da ponta direita da faixa vizinha, não passa por cima desta (21/11/2026)
@@ -1093,7 +1107,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
             continue                          # T.5N3c: os ferros da face vêm do desenho do TQS, logo abaixo
         for pos in lp.armacao.da_face(face):
             # numeração por planta (como o TQS: N1, N2... na positiva e de novo na negativa), na ordem das lajes
-            chave = (pos.face, pos.bitola, tuple(pos.trechos))      # a mesma barra em outra laje: a mesma marca
+            chave = (pos.face, pos.bitola, tuple(pos.trechos), tuple(getattr(pos, "retornos", (0, 0))))
             if chave not in marcas:
                 proxima += 1
                 marcas[chave] = proxima

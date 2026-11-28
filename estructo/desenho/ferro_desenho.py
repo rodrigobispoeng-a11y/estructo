@@ -873,12 +873,19 @@ def _textos_laje(f: Ferro, mm: float) -> list:
         return saida
     saida.append(_texto(f"{round(comp[i] * 100):d}",
                         em(base_reta, tuple(f.meio_reta) if f.meio_reta is not None else meio), ang, alt))
-    for j in (0, len(comp) - 1):            # dobras: o comprimento além da ponta, no meio da dobra
+    # dobras: o comprimento além da ponta, no meio da dobra; L.10n5 (borda livre, D-504): a dobra e o retorno para
+    # dentro, cada um com o seu comprimento; o retorno (paralelo ao trecho reto) leva o texto do lado de fora dele
+    for j in range(len(comp)):
         if j == i or comp[j] < 1e-9:
             continue
         p0, p1 = pts[j], pts[j + 1]
         md = ((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2)
         t = f"{round(comp[j] * 100):d}"
+        uj = _unit(p0, p1)
+        if abs(uj[0] * u[1] - uj[1] * u[0]) < 1e-6:          # paralelo ao trecho reto: o retorno
+            lado_n = 1.0 if (md[0] - meio[0]) * nrm[0] + (md[1] - meio[1]) * nrm[1] > 0 else -1.0
+            saida.append(_texto(t, em(af if lado_n > 0 else -(af + alt), md), ang, alt))
+            continue
         lado = 1.0 if (md[0] - meio[0]) * u[0] + (md[1] - meio[1]) * u[1] > 0 else -1.0
         dx = lado * (af + largura_do_texto(t, alt) / 2) * mm
         saida.append(_texto(t, em(-alt / 2, md, dx), ang, alt))

@@ -924,7 +924,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.6h9b Prévia das fases geradas na janela de tirantes (só leitura; escolha do Eng. Rodrigo em 28/11)
   - [x] P.6h9c Veredito da cortina (passa ou não): faixa e aba «Verificações» na análise e no cálculo, situação no
     painel e o círculo com «!» da consistência na planta (escolha do Eng. Rodrigo em 28/11) [validação visual]
-- [ ] P.6h8d Armação da longarina dos tirantes (corte e tabela de ferros) e quantitativo dos tirantes na prancha
+- [x] P.6h8d Armação da longarina dos tirantes (corte e tabela de ferros) e quantitativo dos tirantes na prancha; notas e
+  detalhes gerais da atirantada pelo DET-TIRANTES do escritório (3 partes, estacas dos croquis no passo do projeto);
+  D-698; aprovado pelo Eng. Rodrigo em 28/11/2026
 - [ ] P.6i (pedido do coordenador de 13/11/2026 16h48, vindo da frente de Blocos: a «Sapata associada» do botão
   Associar pilares está bloqueada porque a sapata não é elemento do modelo) Sapata isolada, associada e com viga
   alavanca como elementos do modelo, no padrão do bloco (Q.2b1/Q.2b2). Domínio combinado com a frente de Blocos

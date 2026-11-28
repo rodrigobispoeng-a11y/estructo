@@ -107,9 +107,10 @@ def test_secao_espessura_e_elementos_que_faltam(tmp_path):
     assert len(textos) == 5 and res.conferidos["vigas"] == 1
 
 
-def test_planta_transladada_e_descontada():
-    """O DXF inserido em (1000; 500) cm: todos os pilares deslocados do mesmo vetor; informado uma vez e descontado
-    nas posições, nas vigas e no contorno da laje."""
+def test_planta_transladada_e_cobrada_no_absoluto():
+    """O DXF inserido em (1000; 500) cm na Cobertura: o vetor comum aos pilares é avisado uma vez e, por decisão do
+    Eng. Rodrigo (27/11/2026, D-680), cada elemento deslocado continua como diferença: os três pilares (afastados
+    √(1000² + 500²) = 1118,03 cm), o eixo da VC1 e o contorno da LC1."""
     a = ida.pacote(origem())
     b = copy.deepcopy(a)
     mover = lambda p: [p[0] + 1000.0, p[1] + 500.0]       # noqa: E731
@@ -123,9 +124,11 @@ def test_planta_transladada_e_descontada():
             for lj in pl["lajes"]:
                 lj["contorno"] = [mover(p) for p in lj["contorno"]]
     res = ci.conferir(a, b)
-    assert res.diferencas == []
-    assert res.avisos == ["Cobertura: a planta no TQS está transladada de (1000; 500) cm em relação à do Estructo; "
-                          "posições comparadas sem a translação (D-680)"]
+    assert res.avisos == ["Cobertura: a planta inteira no TQS está transladada de (1000; 500) cm em relação à do "
+                          "Estructo (DXF inserido fora da origem?); as posições são cobradas no absoluto (D-680)"]
+    assert [(d.elemento, d.campo.split(",")[0]) for d in res.diferencas] == [
+        ("PA", "centro (cm)"), ("PB", "centro (cm)"), ("PC", "centro (cm)"), ("VC1", "eixo"), ("LC1", "contorno")]
+    assert "afastado 1118,03 cm" in res.diferencas[0].campo
 
 
 def test_retangular_girado_90_e_viga_ao_contrario_sao_iguais():

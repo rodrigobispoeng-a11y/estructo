@@ -99,6 +99,8 @@ class _Gravador:
 
     def __call__(self, *a):
         self._log.append((self._nome, a))
+        if self._nome.endswith("GetWindLoadParametersNBR"):
+            return (30.0, 1.0, 2, 1.0, 1, 4)                                # V0, S1, rugosidade, S3, classe, 4 casos
         return self if self._nome.endswith(("GetFloor", "GetLoad")) else 0   # objetos; o resto, istat 0
 
 
@@ -107,7 +109,7 @@ def test_montador_chama_o_pacote_tqs(tmp_path):
     raiz = tmp_path / "TQS"
     raiz.mkdir()
     ed = _Gravador(log, "ed")
-    B = SimpleNamespace(BuildingRoot=lambda: str(raiz), Building=lambda nomodelo="": ed)
+    B = SimpleNamespace(BuildingRoot=lambda: str(raiz), Building=lambda nomodelo="": ed, PORTICO_HORVER=3)
     modelo = _Gravador(log, "mod")
     M = SimpleNamespace(Model=lambda: modelo, COLUMNTYPE_R=0, COLUMNTYPE_C=3, COLUMNSTART_NASCEDIRT=0,
                         COLUMNUSE_COMPRESSAO=0, COLUMNUSE_TIRANTE=4, TPLOAD_CARVIG=0, TPLOAD_CARLAJ=1,
@@ -121,6 +123,11 @@ def test_montador_chama_o_pacote_tqs(tmp_path):
     assert ("ed.floorsplan.CreateAbove", ("Tipo", 3.0, 7)) in chamadas
     assert ("ed.floorsplan.SetRepetition", (1, 2)) in chamadas
     assert ("ed.file.SaveAs", ("EST-IDA",)) in chamadas
+    # D-658 (decidida em 27/11/2026): modelo IV e vento desligado (zero casos), antes de salvar
+    assert ("ed.model.structuralModel", "=", 3) in log
+    assert ("ed.loads.windloads.SetWindLoadParametersNBR", (30.0, 1.0, 2, 1.0, 1, 0)) in chamadas
+    assert chamadas.index(("ed.loads.windloads.SetWindLoadParametersNBR", (30.0, 1.0, 2, 1.0, 1, 0))) < \
+        chamadas.index(("ed.file.SaveAs", ("EST-IDA",)))
     assert ("mod.floors.GetFloor.create.CreateColumn", (pytest.approx(110.0), pytest.approx(220.0))) in chamadas
     assert ("mod.floors.GetFloor.create.CreateBeam", (((0.0, -7.0), (500.0, -7.0)),)) in chamadas
     assert ("mod.floors.GetFloor.create.CreateSlab", (100.0, 200.0, 0.0)) in chamadas

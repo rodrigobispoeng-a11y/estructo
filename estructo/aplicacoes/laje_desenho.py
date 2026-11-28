@@ -813,10 +813,12 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
         # desenhadas 5 cm para dentro, para não cobrir a perna rebatida do U, que fica sobre a linha da borda
         cx, cy = (painel.x0 + painel.x1) / 2, (painel.y0 + painel.y1) / 2
         dx, dy = (0.05 * math.copysign(1.0, cx - xa), 0.0) if d == "y" else (0.0, 0.05 * math.copysign(1.0, cy - ya))
-        # chamada numa linha do lado de dentro da laje: a normal de leitura é +y na barra em x e −x na barra em y
+        # chamada numa linha do lado de FORA da laje, além da borda (1 mm de papel = os 5 cm do recuo a 1:50; lá não há texto de ferro); normal de leitura
+        # é +y na barra em x e −x na barra em y
         from estructo.desenho import ferro_desenho as fd
-        dentro = (dy > 0) if d == "x" else (dx < 0)
-        abaixo = -fd.AFASTAMENTO_TEXTO_LAJE_MM if dentro else fd.AFASTAMENTO_TEXTO_LAJE_MM + fd._altura("texto.corrente")
+        fora_acima = (dy < 0) if d == "x" else (dx > 0)
+        abaixo = (-(fd.AFASTAMENTO_TEXTO_LAJE_MM + 1.0) if fora_acima
+                  else fd.AFASTAMENTO_TEXTO_LAJE_MM + fd._altura("texto.corrente") + 1.0)
         return Ferro(pontos=[(xa + dx, ya + dy), (xb + dx, yb + dy)], bitola=pos.bitola,
                      aco="50A" if pos.bitola > 5.0 else "60A", marca=marca, quantidade=faixa.quantidade,
                      tipo="generico", comprimento_cm=pos.comprimento_cm, chamada_abaixo_mm=abaixo,

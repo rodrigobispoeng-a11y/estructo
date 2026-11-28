@@ -167,3 +167,74 @@ def texto(item: Item, nivel: int = 0) -> str:
     """A árvore em texto indentado (para copiar e para o memorial)."""
     linha = "  " * nivel + item.titulo + (f": {item.valor}" if item.valor else "")
     return "\n".join([linha] + [texto(f, nivel + 1) for f in item.filhos])
+
+
+# ---------------------------------------------------------------------------------------------------- Q.8b10
+def explicar_no(res: bt.ResultadoBT, bloco: Bloco, no_id: str, verif: ResultadoNos, combinacao: str = "") -> Item:
+    """«Por quê?» da verificação de um nó (22.3.2): classe pelo número de barras de aço tracionadas ancoradas nele,
+    limite da classe, tensão governante (maior das bielas que chegam e a pressão de contato) e taxa."""
+    m = res.modelo
+    k = next((i for i, n in enumerate(m.nos) if n.id == no_id), None)
+    if k is None:
+        raise KeyError(f"nó «{no_id}» não está na treliça")
+    no = m.nos[k]
+    v = verif.no(no_id)
+    aco = [r for r in res.barras if k in (r.barra.i, r.barra.j) and r.barra.tipo in bt.ACO and r.forca > 1e-6]
+    classe = Item("Classe do nó (NBR 6118:2023, 22.3.2)", v.classe,
+                  (Item("Barras de aço tracionadas ancoradas no nó", str(len(aco)),
+                        tuple(Item(nome_barra(res, r), _f(r.forca)) for r in aco)),
+                   Item("Regra", "nenhuma → CCC; uma → CCT; duas ou mais → CTT (D-240)")))
+    nome, coef = LIMITE[v.classe]
+    a = bt.alpha_v2(bloco.fck)
+    fcd = bloco.fck / bt.GAMA_C
+    limite = Item(f"Limite {nome} = {coef:.2f}·αv2·fcd".replace(".", ",", 1), _mpa(v.limite),
+                  (Item("αv2 = 1 − fck/250 (22.3.2, com 17.4.2.2)", f"{a:.3f}".replace(".", ",")),
+                   Item("fcd = fck/γc, γc = 1,4 (12.4.1)", f"{fcd:.2f} MPa".replace(".", ","))))
+    candidatos = []
+    for r in res.barras:
+        if r.barra.tipo != "biela" or r.forca >= -1e-6 or k not in (r.barra.i, r.barra.j):
+            continue
+        i, j = m.nos[r.barra.i], m.nos[r.barra.j]
+        topo = i if i.xyz[2] > j.xyz[2] else j
+        s = r.sigma_topo if topo.id == no_id else r.sigma_base
+        if s is not None:
+            candidatos.append(Item(f"{nome_barra(res, r)}: σ = V/(A·sen²θ)", _mpa(s)))
+    if no.area > 0 and abs(no.forca[2]) > 1e-6 and no.tipo in ("pilar", "estaca"):
+        candidatos.append(Item(f"Pressão de contato |Fz|/A, A = {no.area:.4f} m²".replace(".", ","),
+                               _mpa(abs(no.forca[2]) / no.area)))
+    sigma = Item("Tensão governante (a maior)", _mpa(v.sigma) if v.sigma is not None else "-", tuple(candidatos))
+    taxa = Item("Taxa σ/limite", "-" if v.taxa is None else f"{v.taxa:.3f}".replace(".", ","),
+                (Item("Situação", "atende" if v.atende else "NÃO ATENDE"),))
+    itens = [Item("Combinação", combinacao or "-"), classe, limite, sigma, taxa, _item_no(res, k, verif)]
+    return Item(f"Nó {no_id}", f"{v.classe}, taxa " + ("-" if v.taxa is None else f"{v.taxa:.2f}".replace(".", ",")),
+                tuple(itens))
+
+
+def explicar_reacao(reac, bloco: Bloco, estaca: str, combinacao: str = "") -> Item:
+    """«Por quê?» da reação de uma estaca: método, parcelas (R1: N/n ± Mu·u/Σu² ± Mv·v/Σv²), força transversal e
+    momento na cabeça quando o método os dá, e o equilíbrio global conferido aqui: Σ das reações axiais nas estacas
+    verticais = componente vertical das ações (o que o método não absorve aparece à parte)."""
+    r = reac.reacao(estaca)
+    filhos = [Item("Combinação", combinacao or "-"), Item("Método das reações", reac.metodo)]
+    if r.parcelas:
+        filhos.append(Item("Parcelas (Nokkentved)", "",
+                           tuple(Item(k, _f(v)) for k, v in r.parcelas.items())))
+    if any(abs(c) > 1e-9 for c in r.transversal):
+        filhos.append(Item("Força transversal do bloco na estaca", _vetor(r.transversal)))
+    if any(abs(c) > 1e-9 for c in r.momento):
+        filhos.append(Item("Momento na cabeça engastada (x; y; z)",
+                           "(" + "; ".join(un.formatar_grandeza(float(c), "momento", casas=2) for c in r.momento) +
+                           ") " + un.unidade_de_apresentacao("momento")))
+    est = {e.id: e for e in bloco.estacas}
+    soma_z = 0.0
+    for e in reac.estacas:
+        u = est[e.id].eixo()
+        soma_z += e.normal * (-u[2])                      # força do bloco na estaca ao longo do eixo (u para baixo)
+    acoes_z = -reac.forca[2]
+    eq = [Item("Ações verticais no bloco (para baixo)", _f(acoes_z)),
+          Item("Soma das componentes verticais das reações axiais", _f(soma_z))]
+    if any(abs(c) > 1e-9 for c in reac.nao_absorvido_forca):
+        eq.append(Item("Parcela não absorvida pelo método", _vetor(reac.nao_absorvido_forca)))
+    filhos.append(Item("Equilíbrio global (conferido aqui)", "", tuple(eq)))
+    return Item(f"Reação da estaca {estaca}", _f(r.normal) + (" (compressão)" if r.normal >= 0 else " (tração)"),
+                tuple(filhos))

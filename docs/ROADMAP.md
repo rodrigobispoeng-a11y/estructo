@@ -1378,6 +1378,8 @@ Dúvidas D-200 a D-219.
   combinação ELU do bloco com vários pilares, mesmo sem treliça; Central BLO-20 com os estribos horizontais que faltam
 - [x] Q.6e2 Fissuração na Central com a armação adotada: combinações frequentes da análise no bloco, barras da faixa
   (ou da malha uniforme), wk,lim da Tabela 13.4 pela CAA do edifício, BLO-21
+- [x] Q.6e3 Fissuração do bloco flexível pelo modelo sólido: maior momento positivo de serviço das seções de flexão
+  nas combinações frequentes, estádio II com a malha uniforme, wk de 17.3.3.2 (`fissuracao.verificar_flexivel`, BLO-21)
 - [x] Q.6g2 Estribos fechados em volta do pilar contra o fendilhamento no detalhe do bloco maior (D-666)
 - [ ] Q.6 Verificações complementares restantes: G4 (D-201), arranque do pilar, fendilhamento,
   estaca tracionada, geometria mínima, travamento (D-210), fissuração

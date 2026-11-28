@@ -143,14 +143,24 @@ def verificar(res: ResultadoBT, bloco: Bloco, phi_tirante: float = 20.0, phi_arr
     estacas = {e.id: e for e in bloco.estacas}
     ancs, avisos = [], []
     lb = lambda phi: mm_para_m(an.lb_nec(bloco.fck, phi, as_calc_sobre_as_ef, alfa, aco))
-    sem_verificar = []
     ma_aderencia = False
     for r in res.barras:
         if r.barra.tipo not in ACO or r.forca <= TOL:
             continue
         a, b = m.nos[r.barra.i], m.nos[r.barra.j]
         nome = f"{r.barra.tipo} {a.id}–{b.id}"
-        if r.barra.tipo == "tirante":
+        if r.barra.tipo == "tirante" and a.tipo == "arranque" and b.tipo == "arranque":
+            # Q.9c4: tirante entre as bases dos arranques (sob o pilar, na cota do tirante): levado pela armadura de
+            # baixo, que segue reta do nó até a face no sentido oposto ao outro nó (como o tirante superior, Q.9c1);
+            # disponível = distância até a face − cobrimento; φ do tirante, boa aderência (9.3.1 b: fundo do bloco)
+            for no, outro in ((a, b), (b, a)):
+                v = np.array(no.xyz[:2]) - np.array(outro.xyz[:2])
+                if np.linalg.norm(v) < 1e-9:
+                    continue
+                d = distancia_ate_face(bloco.contorno, no.xyz[:2], v / np.linalg.norm(v))
+                disp = max(0.0, d - bloco.cobrimento) if math.isfinite(d) else 0.0
+                ancs.append(VerificacaoAncoragem(nome, no.id, r.forca, phi_tirante, lb(phi_tirante), disp))
+        elif r.barra.tipo == "tirante":
             for no, outro in ((a, b), (b, a)):
                 if no.tipo != "estaca":
                     continue
@@ -193,8 +203,6 @@ def verificar(res: ResultadoBT, bloco: Bloco, phi_tirante: float = 20.0, phi_arr
                 d = distancia_ate_face(bloco.contorno, no.xyz[:2], v / np.linalg.norm(v))
                 disp = max(0.0, d - bloco.cobrimento) if math.isfinite(d) else 0.0
                 ancs.append(VerificacaoAncoragem(nome, no.id, r.forca, phi_s, lbn, disp))
-        elif a.tipo == "arranque" and b.tipo == "arranque":
-            sem_verificar.append(nome)
         elif r.barra.tipo == "suspensao":
             no = a if a.tipo == "estaca" else b
             disp = bloco.altura - bloco.z_cabeca - bloco.cobrimento
@@ -208,9 +216,6 @@ def verificar(res: ResultadoBT, bloco: Bloco, phi_tirante: float = 20.0, phi_arr
     for c in ancs:
         if not c.atende:
             avisos.append(f"{c.barra} em {c.no}: ℓb,nec = {c.lb_nec:.3f} m > disponível {c.lb_disp:.3f} m (9.4.2.5)")
-    if sem_verificar:
-        avisos.append(f"ancoragem não verificada aqui ({len(sem_verificar)} barra(s): tirantes entre arranques): fica "
-                      "para o Q.6")
     if ma_aderencia:
         avisos.append("tirante superior em zona de má aderência (NBR 6118, 9.3.1), η2 = 0,7; ancoragem do nó à face "
                       + ("com a ponta da malha superior como gancho, α = 0,7 (D-668)" if gancho_superior

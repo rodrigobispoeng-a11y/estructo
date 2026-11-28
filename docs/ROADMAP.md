@@ -2100,7 +2100,7 @@ Especificação em `docs/interface/PEDIDOS-07-11-2026.md`. Cada item entra no ga
     - [x] G.10b2 Perspectiva isolada de pavimento com título e escala (28/11/2026, D-801)
     - [x] G.10b3 Detalhes ampliados em moldura tracejada ligados ao ponto da figura geral
     - [ ] G.10b4 QR code do modelo 3D e instruções
-    - [ ] G.10b5 O mesmo estilo (Esquemático/Realista) na janela 3D da tela
+    - [x] G.10b5 Estilo único tela × prancha: invertido pelo Eng. Rodrigo (28/11/2026), a prancha usa o estilo Trimble da tela (padrão)
 - [ ] G.11 (G11A) Relatório de compatibilização exportado das anotações escolhidas e relatórios por disciplina (ANO-03, ANO-04); anotações entram na auditoria final (ANO-02, PLANEJAMENTO 7.5)
 - [ ] G.12 (G10) Memorial de cálculo gerado do modelo e editável, com dados, capturas e informações do projeto (MEM-01, PLANEJAMENTO 7.4)
 - [ ] G.13 (15.2) Aba BIM com sobreposição e manipulação de plantas e IFC de várias disciplinas (BIM-01)

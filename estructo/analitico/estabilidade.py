@@ -381,6 +381,7 @@ class LinhaCombinacao:
     limite_nos_fixos: float
     alfa: Alfa | None
     avisos: tuple[str, ...]
+    rm2m1: float | None = None          # S.11e: P-Δ em dois passos (ADR-0015), quando o critério manda calcular
 
 
 def _fracao(snap, caso, fracoes) -> float:
@@ -521,8 +522,10 @@ def do_edificio(projeto, edificio) -> RelatorioEstabilidade:
     comb = relatorio_combinacoes(snap, resultados, combs, coef.gama_q, fracoes_do_projeto(projeto, edificio), limite,
                                  alfas, {g.combinacao: g for g in gamas}, agrupar=True)
     maior = max(gamas, key=lambda g: _pior(g.valor), default=None)
-    desl = []
     from estructo import criterios as cr
+    modo = cr.valor_efetivo("p_delta_aplicar", projeto.criterios, edificio.norma, edificio=edificio.id).valor
+    comb = com_p_delta(snap, resultados, comb, {c.nome: c for c in combs}, modo)
+    desl = []
     fator = float(cr.valor_efetivo("els_fator_modulo", projeto.criterios, edificio.norma, edificio=edificio.id).valor)
     z0, _ztopo = base_e_topo(snap, edificio)
     for ln in linhas:
@@ -536,6 +539,31 @@ def do_edificio(projeto, edificio) -> RelatorioEstabilidade:
     return RelatorioEstabilidade(tuple(linhas), tuple(comb), vt.ligado(projeto, edificio), limite,
                                  None if maior is None else (maior.combinacao, maior.valor), tuple(avisos),
                                  tuple(desl))
+
+
+P_DELTA_MODOS = ("γz > 1,3", "sempre", "nunca")
+
+
+def com_p_delta(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot], linhas, combs: dict,
+                modo: str = "γz > 1,3") -> list[LinhaCombinacao]:
+    """S.11e: o RM2M1 do P-Δ em dois passos (ADR-0015, `p_delta`) nas linhas de combinação, pelo critério
+    `p_delta_aplicar`: «γz > 1,3» (padrão: só onde a majoração por 0,95·γz não vale, 15.7.2, ou o γz não se aplica),
+    «sempre» ou «nunca». Combinação instável na 2ª ordem: RM2M1 None e o aviso S11-PDELTA-INSTAVEL."""
+    if modo not in P_DELTA_MODOS:
+        raise ValueError(f"P-Δ: modo desconhecido {modo!r}")
+    from estructo.analitico import p_delta as pd
+    saida = []
+    for ln in linhas:
+        if modo == "nunca" or (modo == "γz > 1,3" and ln.gama_z is not None and ln.gama_z <= dp.GAMA_Z_LIMITE) \
+                or ln.combinacao not in combs:
+            saida.append(ln)
+            continue
+        try:
+            r = pd.resolver_combinacao(snap, resultados, combs[ln.combinacao])
+            saida.append(replace(ln, rm2m1=r.rm2m1))
+        except pd.Instavel as erro:
+            saida.append(replace(ln, avisos=ln.avisos + (f"S11-PDELTA-INSTAVEL: {erro}",)))
+    return saida
 
 
 def pontos_polares(itens) -> list[tuple[float, float | None, str]]:
@@ -654,6 +682,11 @@ def explicar_combinacao(ln: LinhaCombinacao, forca: tuple[float, str] = (1.0, "k
               _no("γz de dimensionamento (NBR 6118, 15.5.3): γz = 1/(1 − ΔMtot,d/M1,tot,d)",
                   f"M1,tot,d = {_v(ln.m1_d, k, u + '·m')}", f"ΔMtot,d = {_v(ln.delta_m_d, k, u + '·m')} (deslocamentos da combinação "
                   "de cálculo)", f"γz = {_n(ln.gama_z)}", f"Situação (15.7.2): {situacao}")]
+    if ln.rm2m1 is not None:
+        filhos.append(_no(f"P-Δ em dois passos (ADR-0015): RM2M1 = 1 + ΔM/M1 = {_n(ln.rm2m1)}",
+                          "passo 1: as verticais da combinação, lineares, dão a força normal de cada barra",
+                          "passo 2: as horizontais com K + KG(N), matriz geométrica P-Δ, rigidez de ELU (15.7.3)",
+                          "ΔM = Σ P·u com os deslocamentos finais do P-Δ (D-372); os horizontais não levam 0,95·γz"))
     if ln.alfa is not None:
         filhos.append(explicar_alfa(ln.alfa, forca))
     filhos += [_no(a) for a in ln.avisos]
@@ -662,7 +695,7 @@ def explicar_combinacao(ln: LinhaCombinacao, forca: tuple[float, str] = (1.0, "k
 
 __all__ = ["Alfa", "CONTRAVENTAMENTOS", "DeslocamentosEls", "PisoDeslocamento", "PSI1_VENTO",
            "VerificacaoDeslocamentos", "deslocamentos_els", "verificar_deslocamentos", "FRACOES_PADRAO", "GAMA_F_SOBRE_GAMA_F3", "LinhaCombinacao", "LinhaEstabilidade",
-           "NoExplicacao", "RelatorioEstabilidade", "alfa", "alfa1", "alfa_do_caso", "base_e_topo", "carga_vertical", "casos_verticais",
+           "NoExplicacao", "P_DELTA_MODOS", "RelatorioEstabilidade", "com_p_delta", "alfa", "alfa1", "alfa_do_caso", "base_e_topo", "carga_vertical", "casos_verticais",
            "deslocamento_unitario", "do_edificio", "explicar_alfa", "explicar_caso", "explicar_combinacao", "explicar_deslocamentos",
            "fracoes_do_projeto", "gama_z_do_caso", "gama_z_por_pisos",
            "niveis_acima", "pontos_polares", "relatorio", "relatorio_combinacoes", "tipo_do_caso"]

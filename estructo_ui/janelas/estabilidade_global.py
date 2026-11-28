@@ -38,8 +38,8 @@ from estructo_ui.tema import CORES
 UNIDADES = (("tf e tf·m", 1.0 / KN_POR_TF, "tf", "tf·m"), ("kN e kN·m", 1.0, "kN", "kN·m"))
 COLUNAS_CASOS = ("Caso", "Âng.", "CTot", "CHor", "M1", "M2", "γz", "α", "α1", "Situação")
 COLUNAS_DESL = ("Caso", "Topo (cm)", "H/d", "H/1700 (cm)", "Entre pisos (cm)", "hi/850 (cm)", "Piso (m)", "Situação")
-COLUNAS_COMB = ("Combinação", "Vento", "ψ", "CTot", "CHor", "M1", "M2", "FAVt", "γz cálculo", "Fator hor.", "α",
-                "Situação")
+COLUNAS_COMB = ("Combinação", "Vento", "ψ", "CTot", "CHor", "M1", "M2", "FAVt", "γz cálculo", "Fator hor.", "RM2M1",
+                "α", "Situação")
 
 
 def _num(v, casas=3) -> str:
@@ -56,8 +56,13 @@ def situacao_do_caso(ln: es.LinhaEstabilidade, limite: float) -> str:
 
 
 def situacao_da_combinacao(ln: es.LinhaCombinacao) -> str:
+    if any(a.startswith("S11-PDELTA-INSTAVEL") for a in ln.avisos):
+        return "instável na 2ª ordem (P-Δ)"
     if ln.fator is None:
-        return "γz acima de 1,3 ou não aplicável: exige P-Δ"
+        motivo = "γz não aplicável" if ln.gama_z is None else "γz acima de 1,3"
+        if ln.rm2m1 is not None:
+            return f"{motivo}: P-Δ (RM2M1 = {_num(ln.rm2m1)})"
+        return f"{motivo}: exige P-Δ"
     return "nós fixos: horizontais × 1" if ln.fator == 1.0 else f"horizontais × {_num(ln.fator, 3)}"
 
 
@@ -333,7 +338,8 @@ class JanelaEstabilidadeGlobal(QDialog):
         for i, ln in enumerate(r.combinacoes):
             item = QTreeWidgetItem((ln.combinacao, ln.caso_vento, _num(ln.psi_vento, 2), _num(ln.ctot * k, 1),
                                     _num(ln.chor * k, 2), _num(ln.m1 * k, 1), _num(ln.m2 * k, 2), _num(ln.favt),
-                                    _num(ln.gama_z), _num(ln.fator), _num(ln.alfa.valor if ln.alfa else None),
+                                    _num(ln.gama_z), _num(ln.fator), "—" if ln.rm2m1 is None else _num(ln.rm2m1),
+                                    _num(ln.alfa.valor if ln.alfa else None),
                                     situacao_da_combinacao(ln)))
             item.setData(0, Qt.ItemDataRole.UserRole, ("comb", i))
             item.setToolTip(0, ln.regra)

@@ -1214,8 +1214,10 @@ class _Gerador:
                     self.aviso("K3-SECAO-T", f"{v.nome}: o pórtico não gerou barra para a viga; seção retangular na "
                                "grelha (sem a mesa colaborante)", v.id)
                 # K.3d6a: partes iguais; D-411: nó em cada mudança de seção dentro do trecho (a barra não atravessa
-                # o degrau)
-                mudas = [m for m, _b, _h in secoes_ao_longo(r)[1:] if sa + pg.TOL < m < sb - pg.TOL]
+                # o degrau); T.1b3: dentro do pilar o trecho é o nó do apoio, a mudança ali não gera nó (barra de
+                # 0,04 mm no Ático do Guilherme-Anna, pivô nulo)
+                mudas = [m for m, _b, _h in secoes_ao_longo(r)[1:] if sa + pg.TOL < m < sb - pg.TOL
+                         and self.zona(v.id, m) is None]
                 cortes = _divididos([sa, *mudas, sb], self.p("grelha_barra_maxima"))
                 nos_c = [na, *(self.no(*_ponto_em(eixo, s), origem_no) for s in cortes[1:-1]), nb]
                 for i, (s0, s1) in enumerate(zip(cortes, cortes[1:])):

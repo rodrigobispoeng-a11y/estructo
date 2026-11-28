@@ -379,7 +379,7 @@ def test_estilo_cor_e_opacidade_por_tipo(renderer):
     cena.definir_estilo(estilo)
     assert renderer.atualizar() == 2
     lote_pilar = next(l for k, l in renderer.lotes.items() if k[1] == "Pilar")
-    assert lote_pilar.solido.GetProperty().GetColor() == pytest.approx((1.0, 0.0, 0.0))
+    assert lote_pilar.solido.GetProperty().GetAmbientColor() == pytest.approx((1.0, 0.0, 0.0))
     lote_viga = next(l for k, l in renderer.lotes.items() if k[1] == "Viga")
     assert lote_viga.solido.GetProperty().GetOpacity() == pytest.approx(0.5)
     estilo.opacidades["Viga"] = 1.0           # o renderer guarda uma cópia: mudar o objeto não muda a vista

@@ -1826,8 +1826,9 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
   - [x] U.15i (M.4, 28/11/2026) Memória das sapatas e dos blocos passo a passo pelo processamento: solo (NBR 6122,
     7.6.2), flexão, punção, bielas, contato, ancoragem e arranque da sapata (motor do SapataCalc); cargas nas
     estacas e grupo, biela e tirante, nós, ancoragem, contato e fissuração do bloco; substitui a memória do detalhe
-  - [ ] U.15j (M.4b) Arranque da sapata com o Ø dos pilares do processamento (hoje NÃO VERIFICADO: o motor não o
-    recebe) e memória da viga alavanca, da corrida e do bloco flexível pelo modelo sólido
+  - [x] U.15j (M.4b, 28/11/2026) Arranque da sapata com o Ø dos pilares do processamento global (o maior Ø do lance
+    mais baixo de cada pilar da sapata vai ao motor do SapataCalc; sem os pilares, segue NÃO VERIFICADO)
+  - [ ] U.15k (M.4c) Memória da viga alavanca, da sapata corrida e do bloco flexível pelo modelo sólido
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes
 
 ## Fase V — Vigas de concreto armado (gate G10V, D-280 a D-284, pedido de 13/11/2026)

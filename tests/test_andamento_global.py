@@ -43,7 +43,7 @@ def test_global_resolve_o_portico_uma_vez_e_da_o_mesmo_resultado(monkeypatch):
     from estructo.pilares import processamento as pp
     proj, ed = _caso()
     sozinho_pil = pp.processar(proj, ed)
-    sozinho_sap = ps.processar(proj, ed)
+    sozinho_sap = ps.processar(proj, ed, pilares=sozinho_pil)       # U.15j: o Ø do arranque vem dos pilares
     chamadas = []
     original = pm.portico_resolvido
     monkeypatch.setattr(pm, "portico_resolvido", lambda *a, **k: chamadas.append(1) or original(*a, **k))

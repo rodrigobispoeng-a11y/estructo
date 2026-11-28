@@ -88,16 +88,20 @@ def materiais(edificio, sapata) -> tuple[fx.Materiais, float]:
 
 
 def calcular_sapata(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gama_reaterro: float,
-                    phi_mm: float = PHI_PADRAO, pelo_motor: bool = False, bitolas=None) -> ResultadoSapata:
+                    phi_mm: float = PHI_PADRAO, pelo_motor: bool = False, bitolas=None,
+                    phi_pilar_mm: float | None = None) -> ResultadoSapata:
     """`combinacoes`: `cargas.CombinacaoSapata` (esforços globais por pilar). `gama_c` e `gama_reaterro` (kN/m³) dos
     critérios. Erro de geometria: `ResultadoSapata.erro`, sem exceção. Associada: pelo motor do SapataCalc (Q.9g4).
     `pelo_motor`: a isolada também pelo motor do SapataCalc (Q.9g4b, fatia de sapatas de 19/11/2026: ordem do Eng.
-    Rodrigo de 15/11/2026, a sapata usa o motor do SapataCalc); sem ele, a cadeia P.6i3d (calculadora)."""
+    Rodrigo de 15/11/2026, a sapata usa o motor do SapataCalc); sem ele, a cadeia P.6i3d (calculadora).
+    `phi_pilar_mm`: Ø das barras longitudinais do arranque (U.15j, do processamento dos pilares); None deixa o arranque
+    NÃO VERIFICADO no motor."""
     if len(sapata.pilares) > 1 or pelo_motor:
         # `bitolas`: as disponíveis do escritório (`ferros.bitolas_disponiveis`; otimização, item 6)
         from estructo.fundacoes.sapatas.sapatacalc import rules
         with rules.bitolas_permitidas(bitolas):
-            return _calcular_associada(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro, phi_mm)
+            return _calcular_associada(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro, phi_mm,
+                                       phi_pilar_mm)
     try:
         forma, caixa = fx.forma_e_pilar(edificio, pavimento_id, sapata)
         solo = sc.verificar_sapata(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro)
@@ -131,13 +135,14 @@ def calcular_sapata(edificio, pavimento_id: str, sapata, combinacoes, gama_c: fl
     return ResultadoSapata(tuple(solo), tuple(elus), melhor)
 
 
-def _calcular_associada(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro, phi_mm):
+def _calcular_associada(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro, phi_mm,
+                        phi_pilar_mm=None):
     """Q.9g4: a associada pelo motor do SapataCalc; `armadura` fica vazia (o detalhe usa `motor["envoltoria"]`)."""
     from estructo.fundacoes.sapatas import motor as mt
     try:
         solo = sc.verificar_sapata(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro)
         projeto, analise, nomes = mt.calcular(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro,
-                                              phi_mm)
+                                              phi_mm, phi_pilar_mm)
     except ValueError as erro:
         return ResultadoSapata(erro=str(erro))
     elus = tuple(ResultadoELU(r["case"], None, None, str(r.get("error") or ""))

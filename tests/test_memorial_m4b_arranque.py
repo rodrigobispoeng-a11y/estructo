@@ -1,0 +1,72 @@
+"""U.15j (28/11/2026): o arranque da sapata com o Ø das barras do pilar processado (antes NÃO VERIFICADO: o motor do
+SapataCalc não recebia o Ø). O Ø é o maior do lance mais baixo de cada pilar que nasce na sapata.
+
+Oráculo à mão (caso de `test_fatia_sapata`: S1 h = 0,60 m, c = 3,0 cm, malha inferior Ø12,5 nas duas direções, C30,
+CA-50):
+- 9.3.2.1 e 9.4.2.4: fctd = 0,7·0,3·30^(2/3)/1,4 = 1,448 MPa; fbd = 2,25·1·1·fctd = 3,259 MPa (barra vertical, boa);
+  ℓb = φ/4·fyd/fbd, fyd = 500/1,15 = 434,8 MPa; Ø16: 53,37 cm; Ø12,5: 41,70 cm;
+- 9.4.2.5 (α = 1 na compressão, As,calc/As,ef = 1): ℓb,nec = máx(ℓb; 0,3·ℓb; 10φ; 10 cm) = ℓb;
+- 22.6.4.1.2: trecho reto = h − c − Øx − Øy − 3,5·Øp: Ø16: 60 − 3 − 2,5 − 5,6 = 48,9 cm < 53,37 → NÃO ATENDE;
+  Ø12,5: 60 − 3 − 2,5 − 4,375 = 50,125 cm ≥ 41,70 → ATENDE.
+"""
+from __future__ import annotations
+
+import math
+from types import SimpleNamespace as NS
+
+import pytest
+from test_fatia_sapata import _caso
+
+from estructo import memoria as me
+from estructo.fundacoes.sapatas import memoria_sapata as ms
+from estructo.fundacoes.sapatas import processamento as ps
+
+FBD = 2.25 * 0.7 * 0.3 * 30 ** (2 / 3) / 1.4
+
+
+def _lance(cota, phi, canto=None):
+    return NS(cota_base=cota, resultado=NS(escolha=NS(arranjo=NS(bitola_mm=phi, bitola_canto_mm=canto))))
+
+
+def _pilares(ed, phi):
+    ids = [p for s in ed.pavimentos[0].sapatas for p in s.pilares]
+    # o lance de cima tem Ø10: vale o mais baixo
+    return NS(pilares={pid: NS(lances=[_lance(3.0, 10.0), _lance(0.0, phi)]) for pid in ids})
+
+
+def _arranque(phi):
+    proj, ed = _caso()
+    proc = ps.processar(proj, ed, pilares=_pilares(ed, phi))
+    sp = proc.ordenadas()[0]
+    m = ms.memoria_da_sapata(ed, sp)
+    sec = next(s for s in m.secoes if s.titulo == "Arranque dos pilares")
+    return m, [b for b in sec.blocos if isinstance(b, me.Verificacao)]
+
+
+def test_bitola_do_arranque():
+    assert ps.bitola_do_arranque(None, ["a"]) is None
+    pil = NS(pilares={"a": NS(lances=[_lance(3.0, 20.0), _lance(0.0, 12.5, canto=16.0)]),
+                      "b": NS(lances=[_lance(0.0, 10.0)])})
+    assert ps.bitola_do_arranque(pil, ["a", "b"]) == 16.0
+    assert ps.bitola_do_arranque(pil, ["a", "c"]) is None             # pilar sem processamento
+
+
+def test_arranque_phi16_nao_atende_contra_a_conta_a_mao():
+    lb = 1.6 / 4 * 500 / 1.15 / FBD
+    assert lb == pytest.approx(53.37, abs=0.01)
+    m, vs = _arranque(16.0)
+    assert vs and all(v.situacao == me.NAO_ATENDE for v in vs)
+    assert f"ℓb,nec = {lb:.1f}".replace(".", ",") in vs[0].calculo and "48,9 cm" in vs[0].calculo
+    assert not any("rranque" in p for p in m.pendencias)
+    k = 1 + [s.titulo for s in m.secoes].index("Arranque dos pilares")
+    assert k in {i for i, _t, _v in m.falhas()}
+
+
+def test_arranque_phi125_atende():
+    lb = 1.25 / 4 * 500 / 1.15 / FBD
+    disp = 60 - 3 - 2 * 1.25 - 3.5 * 1.25
+    assert lb == pytest.approx(41.70, abs=0.01) and disp == pytest.approx(50.125) and lb < disp
+    m, vs = _arranque(12.5)
+    assert vs and all(v.situacao == me.ATENDE for v in vs)
+    assert f"ℓb,nec = {lb:.1f}".replace(".", ",") in vs[0].calculo
+    assert math.isclose(disp, 50.125) and "50,1 cm" in vs[0].calculo

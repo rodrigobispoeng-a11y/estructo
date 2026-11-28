@@ -236,9 +236,29 @@ def calcular_corrida(projeto, edificio, pavimento_id: str, sapata, combinacoes=N
     return item
 
 
-def processar(projeto, edificio, portico=None) -> ProcessamentoSapatas:
+def bitola_do_arranque(pilares, ids) -> float | None:
+    """U.15j (28/11/2026): Ø (mm) das barras longitudinais que nascem na sapata, do processamento dos pilares
+    (`pilares.processamento.ProcessamentoPilares`): o maior Ø do lance mais baixo de cada pilar `ids` (com as barras
+    de canto, U.10b2b), o maior entre os pilares (a favor da segurança: ℓb cresce com Ø). None sem o processamento
+    ou sem lance dimensionado de algum pilar (o arranque fica NÃO VERIFICADO, como antes)."""
+    if pilares is None or not ids:
+        return None
+    maior = None
+    for pid in ids:
+        pp = (getattr(pilares, "pilares", None) or {}).get(pid)
+        lances = [la for la in (pp.lances if pp is not None else []) if la.resultado is not None]
+        if not lances:
+            return None
+        arr = min(lances, key=lambda la: la.cota_base).resultado.escolha.arranjo
+        phi = max(float(arr.bitola_mm), float(arr.bitola_canto_mm or 0.0))
+        maior = phi if maior is None else max(maior, phi)
+    return maior
+
+
+def processar(projeto, edificio, portico=None, pilares=None) -> ProcessamentoSapatas:
     """Dimensionamento › Sapatas › Dimensionar: o pórtico do edifício e o cálculo de todas as sapatas lançadas (as da
-    viga alavanca ficam com a alavanca e não entram aqui)."""
+    viga alavanca ficam com a alavanca e não entram aqui). `pilares`: o processamento dos pilares, que dá o Ø do
+    arranque (`bitola_do_arranque`); sem ele, o arranque fica NÃO VERIFICADO."""
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.fundacoes.sapatas import calculo as sk
     # `portico`: a saída de `portico_resolvido` já pronta (processamento global, 22/11/2026)
@@ -262,8 +282,10 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoSapatas:
             item = SapataProcessada(s.id, s.nome, pav.id, por_sapata.get(s.id, []))
             if item.combinacoes:
                 gc, gr = gamas(projeto, edificio, s)
+                ids = s.pilares if isinstance(s.pilares, list) else []
                 item.resultado = sk.calcular_sapata(edificio, pav.id, s, item.combinacoes, gc, gr, pelo_motor=True,
-                                                    bitolas=disponiveis)
+                                                    bitolas=disponiveis,
+                                                    phi_pilar_mm=bitola_do_arranque(pilares, ids))
             else:
                 avisos.append(f"{s.nome}: nenhum pilar com base nesta sapata no pórtico")
             sapatas[s.id] = item

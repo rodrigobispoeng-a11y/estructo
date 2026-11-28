@@ -89,10 +89,37 @@ def test_botao_exportar_ifc_grava_o_edificio_exemplo(qtbot, tmp_path):
     caminho = str(tmp_path / "estrutura.ifc")
     jp.pedir_arquivo_ifc = lambda _s: caminho
     jp.perguntar_armaduras_ifc = lambda: False
+    jp.perguntar_escopo_ifc = lambda _o: "edificio"
     assert jp.exportar_ifc(jp.projeto.edificios[0]) == caminho
     f = ifcopenshell.open(caminho)
     assert f.by_type("IfcColumn") and f.by_type("IfcBeam") and f.by_type("IfcSlab")
     assert len(f.by_type("IfcBuildingStorey")) == len(jp.projeto.edificios[0].pavimentos)
+
+
+def test_botao_exportar_ifc_so_a_planta_atual(qtbot, tmp_path):
+    """BIM.7 na tela: com uma planta aberta a pergunta oferece edifício, planta atual (e seleção, se houver);
+    escolhida a planta, o IFC sai com um andar só, o dela."""
+    from estructo.modelo import arquivo
+    from estructo_ui.janela_principal import JanelaPrincipal
+    jp = JanelaPrincipal()
+    qtbot.addWidget(jp)
+    jp.projeto = arquivo.abrir("exemplos/Edificio-exemplo-3D" + arquivo.EXTENSAO)
+    edificio = jp.projeto.edificios[0]
+    pav = next(p for p in edificio.pavimentos if p.pilares or p.vigas)
+    jp.pavimento_atual = pav.id
+    caminho = str(tmp_path / "planta.ifc")
+    vistas = []
+    jp.pedir_arquivo_ifc = lambda s: (vistas.append(s), caminho)[1]
+    jp.perguntar_armaduras_ifc = lambda: False
+    perguntas = []
+    jp.perguntar_escopo_ifc = lambda o: (perguntas.append([k for k, _t in o]), "pavimento")[1]
+    assert jp.exportar_ifc(edificio) == caminho
+    assert perguntas[0][:2] == ["edificio", "pavimento"]
+    assert vistas[0].endswith(f"{edificio.nome}-{pav.nome}.ifc")
+    andares = ifcopenshell.open(caminho).by_type("IfcBuildingStorey")
+    assert [a.Name for a in andares] == [pav.nome]
+    jp.perguntar_escopo_ifc = lambda _o: None                 # cancelar a pergunta não grava nada
+    assert jp.exportar_ifc(edificio, str(tmp_path / "nada.ifc")) is None
 
 
 def test_material_por_classe_fck_caa_e_volume(tmp_path):

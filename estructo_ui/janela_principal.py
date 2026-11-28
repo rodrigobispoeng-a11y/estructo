@@ -1326,6 +1326,35 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                  "IfcReinforcingBar)?", QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         return r == QMessageBox.Yes
 
+    def perguntar_escopo_ifc(self, opcoes: list[tuple[str, str]]) -> str | None:
+        """BIM.7: o que exportar (edifício inteiro, a planta atual ou a seleção); os testes trocam por uma função.
+        `opcoes`: [(chave, texto)]; devolve a chave escolhida, ou None se cancelou."""
+        from PySide6.QtWidgets import QInputDialog
+        textos = [t for _k, t in opcoes]
+        texto, ok = QInputDialog.getItem(self, "Exportar IFC", "Exportar:", textos, 0, False)
+        return next((k for k, t in opcoes if t == texto), None) if ok else None
+
+    def _escopo_ifc(self, edificio):
+        """(pavimentos, elementos) da exportação: None, None para o edifício inteiro (sem pergunta quando não há
+        planta atual nem seleção)."""
+        opcoes = [("edificio", f"Edifício inteiro ({edificio.nome})")]
+        pav = next((p for p in edificio.pavimentos if p.id == self.pavimento_atual), None)
+        if pav is not None:
+            opcoes.append(("pavimento", f"Só a planta atual ({pav.nome})"))
+        selecao = sorted(getattr(self, "_selecao_3d", frozenset()) or ())
+        if selecao:
+            opcoes.append(("selecao", f"Só os elementos selecionados ({len(selecao)})"))
+        if len(opcoes) == 1:
+            return None, None
+        escolha = self.perguntar_escopo_ifc(opcoes)
+        if escolha is None:
+            return False
+        if escolha == "pavimento":
+            return [pav.id], None
+        if escolha == "selecao":
+            return None, selecao
+        return None, None
+
     def exportar_ifc(self, edificio=None, caminho: str | None = None, armaduras: bool | None = None):
         """BIM › Exportar IFC (28/11/2026, PLANEJAMENTO 15): IFC4 da estrutura com sólidos extrudados recortados na
         face, um andar por pavimento e a origem compartilhada do projeto (J.19c). Devolve o caminho, ou None."""
@@ -1336,17 +1365,24 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if edificio is None:
             self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
             return None
+        escopo = self._escopo_ifc(edificio)
+        if escopo is False:
+            return None
+        pavimentos, elementos = escopo
         if caminho is None:
             base = Path(self.caminho_projeto).parent if self.caminho_projeto else Path.home()
-            caminho = self.pedir_arquivo_ifc(str(base / f"{edificio.nome}-estrutura.ifc"))
+            sufixo = (next(p.nome for p in edificio.pavimentos if p.id == pavimentos[0]) if pavimentos
+                      else "selecao" if elementos else "estrutura")
+            caminho = self.pedir_arquivo_ifc(str(base / f"{edificio.nome}-{sufixo}.ifc"))
             if not caminho:
                 return None
         if armaduras is None:
             armaduras = self.perguntar_armaduras_ifc()
         avisos: list = []
-        n = exportar_edificio(edificio, caminho, self.projeto, armaduras=armaduras, avisos=avisos)
+        n = exportar_edificio(edificio, caminho, self.projeto, armaduras=armaduras, avisos=avisos,
+                              pavimentos=pavimentos, elementos=elementos)
         if not n:
-            self.statusBar().showMessage("O edifício não tem elementos no 3D", 5000)
+            self.statusBar().showMessage("Nada a exportar: sem elementos no 3D", 5000)
             return None
         falta = f" ({len(avisos)} peças sem barras posicionadas)" if avisos else ""
         self.statusBar().showMessage(f"IFC4 da estrutura com {n} elementos{falta}: {caminho}", 8000)

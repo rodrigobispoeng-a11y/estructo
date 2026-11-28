@@ -52,12 +52,14 @@ PLURAIS = {"Pilar": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Sapata": "Sapa
 
 EM_CONSTRUCAO = "em construção"
 
-# câmera da vista axonométrica do Trimble Connect, ajustada pela silhueta do mesmo edifício (IoU 0,75 nas capturas de
-# 27/11/2026): azimute e elevação de onde se olha (graus), campo de visão vertical (graus) e distância em diagonais
-AXON_AZIMUTE = -50.0
-AXON_ELEVACAO = 23.0
-AXON_CAMPO = 49.0
-AXON_DISTANCIA = 1.155
+# câmera das vistas do Trimble Connect, ajustada pela silhueta do mesmo edifício (IFC v3, 28/11/2026): o campo de
+# visão sai da proporção largura/altura das vistas frontal, de cima e esquerda (35° dá 0,640 / 1,191 / 0,594 contra
+# 0,640 / 1,193 / 0,592 medidos); a distância, da altura na tela (0,783 contra 0,784 na frontal); o azimute e a
+# elevação da axonométrica, da sobreposição das silhuetas (busca em grade, IoU 0,92; antes −50°/23°/49° davam 0,71)
+AXON_AZIMUTE = -41.0
+AXON_ELEVACAO = 18.0
+AXON_CAMPO = 35.0
+AXON_DISTANCIA = 1.601
 
 
 def nomes_dos_elementos(edificio) -> dict[str, str]:

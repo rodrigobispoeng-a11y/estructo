@@ -1975,7 +1975,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     - [x] T.1b2 (28/11/2026) Molas G7 como o GREFOR.LST do TQS (D-794, decisão do Rodrigo): viga inclinada pelas
       cordas, pilar circular como corda × diâmetro, Σ pelos pés-direitos; 129 de 138 apoios do Guilherme-Anna a 2 %
     - [ ] T.1b3 O que ainda segura o Guilherme-Anna: G7 do pilar vinculado no solo em planta elevada (feito, D-794
-      item 4), flexibilização P1 no pórtico, mecanismo nas grelhas do térreo e do ático
+      item 4), mudança de seção dentro do pilar sem nó na grelha (feito, mecanismo do ático), P1 do pórtico com viga
+      inclinada e trecho curto (feito, D-795), cargas de laje sem destino na transferência (S3-RESIDUO)
   - [x] T.1c (24/11/2026) Blocos de fundação do TQS (`FUNDACAO` do LDF) viram `BlocoEstacas`: contorno, altura, DFS,
     estacas do catálogo com o número, o diâmetro e o espaçamento do TQS (D-527). Os 12 blocos do Mod-Padrão entram
   - [x] T.1d (28/11/2026) Sapatas do TQS (`FUNDACAO` do LDF com o 1º número 0) viram `Sapata`: base, altura, h0,

@@ -4640,6 +4640,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("calculadora.alavanca", self.abrir_calculadora_alavanca)          # P.12b2
         r.definir_acao("calculadora.muro", self.abrir_calculadora_muro)                  # P.12b3
         r.definir_acao("calculadora.puncao", self.abrir_calculadora_puncao)              # P.12b4
+        r.definir_acao("calculadora.estaca", self.abrir_calculadora_estaca)              # P.12c-estaca
         r.definir_acao("fundacoes.associar_pilares", self.iniciar_associar_pilares)       # 13/11/2026
         r.definir_acao("modelagem.fundacao", self.lancar_bloco)                          # Q.2b2
         r.definir_acao("fundacoes.sapata", self.lancar_sapata)                          # P.6i2

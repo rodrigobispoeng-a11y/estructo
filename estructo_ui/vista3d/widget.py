@@ -1026,6 +1026,77 @@ class Vista3D(QWidget):
             self._manipulador = None
         self._tirar_contorno_plano()
 
+    # --- estado da vista (Vistas salvas, 28/11/2026) --------------------------------------------------------------
+    def estado_3d(self, ifc_ocultos=()) -> dict:
+        """Corte, modo, pavimento, ocultar, isolar, transparência e cor desta vista (`estructo.modelo.estado_vista`)."""
+        from estructo.modelo.estado_vista import estado_da_cena
+        return estado_da_cena(self.cena, self.plano_ligado() or "", ifc_ocultos)
+
+    def aplicar_camera(self, camera: dict) -> None:
+        """A câmera guardada (anotação ou vista salva), com o botão da projeção acompanhando."""
+        from estructo.modelo.estado_vista import camera_de_dados
+        cam = camera_de_dados(camera)
+        self.cena.camera = cam
+        self.renderer.definir_camera(cam)
+        self.ortogonal.blockSignals(True)
+        self.ortogonal.setChecked(cam.ortogonal)
+        self.ortogonal.blockSignals(False)
+        self._rotular_projecao()
+
+    def aplicar_estado_3d(self, estado: dict, camera: dict | None = None) -> None:
+        """Volta ao estado guardado: modo e pavimento, visibilidade, corte (concluído, como no Trimble) e câmera.
+        Chaves de elementos que não existem mais ficam de fora sem erro (a cena só esconde o que existe)."""
+        from estructo.cena3d import RegiaoCorte
+        from estructo.modelo.estado_vista import completar, corte_de_dados
+        e = completar(estado)
+        cena = self.cena
+        pavs = {p.id for p in cena.edificio.pavimentos} if cena.edificio is not None else set()
+        pav = e["pavimento"] if e["pavimento"] in pavs else None
+        self.modo.blockSignals(True)
+        self.modo.setCurrentIndex(max(0, self.modo.findData(e["modo"])))
+        self.modo.blockSignals(False)
+        cena.definir_modo(e["modo"], pav)
+        cena.ocultos = frozenset(e["ocultos"])
+        cena.isolados = None if e["isolados"] is None else frozenset(e["isolados"])
+        cena.transparentes = frozenset(e["transparentes"])
+        cena.opacidades = {k: float(v) for k, v in e["opacidades"].items()}
+        cena.cores = {k: tuple(float(c) for c in v) for k, v in e["cores"].items()}
+        cena.renderer.definir_cores(dict(cena.cores))
+        cena._avisar_visibilidade()
+        # corte: tudo desligado e o guardado ligado sem disparar os botões (que criariam um corte padrão)
+        self._tirar_manipulador()
+        self.plano_concluido = False
+        self.contorno_plano = []
+        self._desmarcar_planos()
+        self.caixa_corte.blockSignals(True)
+        self.caixa_corte.setChecked(False)
+        self.caixa_corte.blockSignals(False)
+        self._desmarcar_corte_planta()
+        corte = corte_de_dados(e["corte"])
+        cena.cortar(corte)
+        tipo = e["corte"].get("tipo") if e["corte"] else None
+        if tipo == "plano":
+            acao = self.planos.get(e["corte"].get("direcao", "Livre")) or self.planos["Livre"]
+            acao.blockSignals(True)
+            acao.setChecked(True)
+            acao.blockSignals(False)
+            self.concluir_plano()
+        elif tipo == "caixa":
+            self.caixa_corte.blockSignals(True)
+            self.caixa_corte.setChecked(True)
+            self.caixa_corte.blockSignals(False)
+        elif isinstance(corte, RegiaoCorte):
+            self.corte_planta.blockSignals(True)
+            self.corte_planta.setEnabled(True)
+            self.corte_planta.setChecked(True)
+            self.corte_planta.setText(f"Corte da planta {corte.titulo}".strip())
+            self.corte_planta.blockSignals(False)
+        if camera:
+            self.aplicar_camera(camera)
+        self.desenhar()
+        self._avisar_mudancas()
+        self._camera_mudou()
+
     # --- marcações (thread «Visualizador 3D», 27/11/2026) ------------------------------------------------------
     def marcacoes(self):
         """A camada das marcações desta vista (criada na primeira vez)."""

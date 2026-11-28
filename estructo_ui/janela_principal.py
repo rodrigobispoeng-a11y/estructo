@@ -1181,6 +1181,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if edificio.modelos_ifc:
             janela.definir_modelos_ifc(edificio.modelos_ifc)
         janela.modelosIfcAlterados.connect(lambda lista, e=edificio: self.modelos_ifc_alterados(e, lista))
+        # vistas salvas (28/11/2026): as do edifício aparecem no painel «Vistas»; salvar, renomear e excluir gravam
+        janela.definir_vistas_salvas(getattr(edificio, "vistas_salvas", []))
+        janela.vistasSalvasAlteradas.connect(lambda lista, e=edificio: self.vistas_salvas_alteradas(e, lista))
         self.janelas_3d.append(janela)
         janela.show()
         return janela
@@ -1276,6 +1279,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if modelos != edificio.modelos_ifc:
             self._configurar(SubstituirModelosIFC(self.projeto, edificio, modelos))
 
+    def vistas_salvas_alteradas(self, edificio, vistas) -> None:
+        """As vistas salvas, renomeadas, reordenadas ou excluídas na vista 3D entram no projeto (com desfazer)."""
+        from estructo_ui.janelas.anotacoes import SubstituirVistasSalvas
+        if vistas != edificio.vistas_salvas:
+            self._configurar(SubstituirVistasSalvas(self.projeto, edificio, vistas))
+
     def abrir_3d_compatibilizacao(self, edificio=None):
         """Vista 3D da estrutura com os IFC das disciplinas e o painel «Modelos» aberto, para carregar outros."""
         janela = self.abrir_vista3d_em_janela(edificio)
@@ -1288,19 +1297,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
     def abrir_anotacao_no_3d(self, edificio, anotacao_id: str):
         """Vista 3D na câmera em que a anotação foi feita, com as marcações dela."""
         import copy
-        import math
-
-        from estructo.cena3d import Camera
         a = next((x for x in edificio.anotacoes if x.id == anotacao_id), None)
         janela = self.abrir_vista3d_em_janela(edificio)
         if a is None or janela is None:
             return janela
-        c = a.camera
-        if c:
-            janela.vista.renderer.definir_camera(Camera(
-                alvo=tuple(c["foco"]), posicao=tuple(c["posicao"]), cima=tuple(c["cima"]),
-                ortogonal=bool(c.get("ortogonal", False)), campo_visao=math.radians(c.get("campo", 45.0)),
-                escala_ortogonal=float(c.get("escala", 10.0))))
+        # câmera e, nos itens feitos depois das vistas salvas (28/11/2026), corte, visibilidade e olho dos IFC
+        janela.aplicar_estado(a.camera, a.estado)
         camada = janela.vista.marcacoes()
         camada.marcacoes = copy.deepcopy(a.marcacoes)
         janela.vista.desenhar_agora()

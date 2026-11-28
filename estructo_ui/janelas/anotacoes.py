@@ -71,6 +71,25 @@ class SubstituirModelosIFC(QUndoCommand):
         self._aplicar(self.antes)
 
 
+class SubstituirVistasSalvas(QUndoCommand):
+    """Vistas salvas da vista 3D do edifício (28/11/2026): salvar, atualizar, renomear, ordem e excluir, com desfazer."""
+
+    def __init__(self, projeto: Projeto, edificio: Edificio, vistas: list) -> None:
+        super().__init__(f"Alterar vistas salvas de {edificio.nome}")
+        self.projeto, self.edificio = projeto, edificio
+        self.antes, self.depois = copy.deepcopy(edificio.vistas_salvas), copy.deepcopy(vistas)
+
+    def _aplicar(self, vistas) -> None:
+        self.edificio.vistas_salvas = copy.deepcopy(vistas)
+        self.projeto.registrar_alteracao()
+
+    def redo(self) -> None:
+        self._aplicar(self.depois)
+
+    def undo(self) -> None:
+        self._aplicar(self.antes)
+
+
 class JanelaAnotacoes(QDialog):
     def __init__(self, projeto: Projeto, edificio: Edificio, disciplina: str = "",
                  pai: QWidget | None = None) -> None:

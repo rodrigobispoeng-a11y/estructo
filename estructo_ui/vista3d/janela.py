@@ -818,6 +818,7 @@ class JanelaVista3D(QWidget):
     anotacaoCriada = Signal(object, object)
     # IFC das disciplinas (27/11/2026): a lista nova de ModeloIFC; quem abriu a janela grava no projeto
     modelosIfcAlterados = Signal(object)
+    vistasSalvasAlteradas = Signal(object)      # lista de VistaSalva (cópia; o projeto aplica com desfazer)
 
     def __init__(self, edificio, pavimento_id: str | None = None, fundo_escuro: bool = False,
                  selecao_propria: bool = False) -> None:
@@ -865,6 +866,7 @@ class JanelaVista3D(QWidget):
         self.pasta_base: str | None = None      # pasta do projeto (caminho relativo de IFC)
         self.camada_ifc = None
         self.selecao_ifc = None                 # (id do modelo, índice da malha, ponto) do elemento de IFC escolhido
+        self.vistas_salvas: list = []           # VistaSalva do edifício (cópias; o projeto recebe pelo sinal)
 
         corpo = QHBoxLayout()
         corpo.setContentsMargins(0, 0, 0, 0)
@@ -886,8 +888,9 @@ class JanelaVista3D(QWidget):
         self.camadas = PainelCamadas(self)
         self.paineis.addWidget(self.modelos)
         self.paineis.addWidget(self.camadas)
-        self.paineis.addWidget(PainelEmConstrucao("Vistas", "Vistas salvas com câmera, cortes, visibilidade e "
-                                                  f"marcações ({EM_CONSTRUCAO})."))
+        from estructo_ui.vista3d.painel_vistas import PainelVistas
+        self.vistas = PainelVistas(self)
+        self.paineis.addWidget(self.vistas)
         self.paineis.addWidget(PainelEmConstrucao("Organizador", "Grupos de objetos, manuais ou por regra, com cor "
                                                   f"própria ({EM_CONSTRUCAO})."))
         self.divisor.addWidget(self.paineis)
@@ -907,7 +910,8 @@ class JanelaVista3D(QWidget):
         for k, (chave, nome_icone, dica) in enumerate((
                 ("modelos", "edificio", "Modelos: o edifício por pavimento e tipo, com o olho de cada nível"),
                 ("camadas", "camadas", "Camadas: mostrar ou ocultar cada tipo de elemento"),
-                ("vistas", "captura", "Vistas salvas"),
+                ("vistas", "vistas_salvas", "Vistas salvas: câmera, corte, visibilidade, IFC e marcações, para voltar "
+                 "com um clique"),
                 ("organizador", "filtro", "Organizador: grupos de objetos"))):
             acao = self.trilho.addAction(icone(nome_icone), dica)
             acao.setObjectName(f"tc_trilho_{chave}")
@@ -1100,10 +1104,137 @@ class JanelaVista3D(QWidget):
         anotacao = self.pedir_anotacao(marcacoes, camera_da_vista(v.renderer))
         if anotacao is None:
             return None
+        anotacao.estado = v.estado_3d(self.ifc_ocultos())   # corte, visibilidade e IFC (Vistas salvas, 28/11/2026)
         self.disciplina_anotacao = anotacao.disciplina
         v.limpar_marcacoes()
         self.anotacaoCriada.emit(anotacao, imagem)
         return anotacao
+
+    # --- vistas salvas (28/11/2026, como as do Trimble Connect) -------------------------------------------------
+    def ifc_ocultos(self) -> list[str]:
+        return [m.id for m in self.modelos_ifc if not m.visivel]
+
+    def estado_atual(self) -> tuple[dict, dict]:
+        """(câmera, estado) da vista agora, para a vista salva e para a anotação."""
+        from estructo_ui.vista3d.marcacoes import camera_da_vista
+        return camera_da_vista(self.vista.renderer), self.vista.estado_3d(self.ifc_ocultos())
+
+    def _miniatura(self) -> str:
+        from estructo_ui.vista3d.marcacoes import imagem_da_vista
+        from estructo_ui.vista3d.painel_vistas import miniatura_png
+        self.vista.desenhar_agora()
+        try:
+            return miniatura_png(imagem_da_vista(self.vista.renderer))
+        except Exception:                                # noqa: BLE001 — sem imagem (sem GPU): cartão cinza
+            return ""
+
+    def definir_vistas_salvas(self, vistas) -> None:
+        import copy
+        self.vistas_salvas = copy.deepcopy(list(vistas))
+        self.vistas.montar()
+
+    def _vista(self, vista_id: str):
+        return next((v for v in self.vistas_salvas if v.id == vista_id), None)
+
+    def _mudou_vistas(self, escolher: str | None = None) -> None:
+        import copy
+        self.vistas.montar(escolher)
+        self.vistasSalvasAlteradas.emit(copy.deepcopy(self.vistas_salvas))
+
+    def salvar_vista(self, nome: str | None = None):
+        """Salva a vista atual com o próximo nome livre («Vista n») ou o nome dado. Devolve a VistaSalva."""
+        import copy
+        import datetime
+
+        from estructo.modelo.vistas_salvas import VistaSalva, nome_livre
+        camera, estado = self.estado_atual()
+        v = VistaSalva(nome=(nome or "").strip() or nome_livre(self.vistas_salvas), camera=camera, estado=estado,
+                       marcacoes=copy.deepcopy(list(self.vista.marcacoes().marcacoes)), miniatura=self._miniatura(),
+                       autor=self.autor_anotacao, data=datetime.date.today().strftime("%d/%m/%Y"))
+        self.vistas_salvas.append(v)
+        self._mudou_vistas(v.id)
+        return v
+
+    def atualizar_vista(self, vista_id: str) -> bool:
+        """A vista escolhida passa a guardar a vista como está agora (o nome fica)."""
+        import copy
+        v = self._vista(vista_id)
+        if v is None:
+            return False
+        v.camera, v.estado = self.estado_atual()
+        v.marcacoes = copy.deepcopy(list(self.vista.marcacoes().marcacoes))
+        v.miniatura = self._miniatura()
+        self._mudou_vistas(vista_id)
+        return True
+
+    def aplicar_vista(self, vista_id: str) -> bool:
+        """Volta à vista salva: câmera, corte, visibilidade, olho dos IFC e marcações."""
+        import copy
+        v = self._vista(vista_id)
+        if v is None:
+            return False
+        self.aplicar_estado(v.camera, v.estado)
+        camada = self.vista.marcacoes()
+        camada.marcacoes = copy.deepcopy(v.marcacoes)
+        self.vista.desenhar_agora()
+        return True
+
+    def aplicar_estado(self, camera: dict, estado: dict) -> None:
+        """Câmera e estado guardados (vista salva ou item da compatibilização), com o olho de cada IFC."""
+        if estado:
+            ocultos = set(estado.get("ifc_ocultos", []))
+            mudou = False
+            for m in self.modelos_ifc:
+                visivel = m.id not in ocultos
+                if m.visivel != visivel:
+                    m.visivel, mudou = visivel, True
+            if mudou:
+                self._mudou_ifc()
+            self.vista.aplicar_estado_3d(estado, camera or None)
+        elif camera:
+            self.vista.aplicar_camera(camera)
+            self.vista.desenhar()
+        self.modelos.atualizar_olhos()
+        self.camadas.montar()
+
+    def renomear_vista(self, vista_id: str, nome: str) -> bool:
+        """Falso com nome vazio ou já usado por outra vista (sem diferenciar maiúsculas)."""
+        v, nome = self._vista(vista_id), (nome or "").strip()
+        if v is None or not nome or any(o.id != vista_id and o.nome.strip().casefold() == nome.casefold()
+                                        for o in self.vistas_salvas):
+            return False
+        if nome != v.nome:
+            v.nome = nome
+            self._mudou_vistas(vista_id)
+        return True
+
+    def pedir_renomear_vista(self, vista_id: str) -> None:
+        v = self._vista(vista_id)
+        if v is None:
+            return
+        novo = self.pedir_texto_ifc("Renomear vista", "Nome", v.nome)
+        if novo is not None and not self.renomear_vista(vista_id, novo) and novo.strip() != v.nome:
+            self.vista.setToolTip(f"Já existe uma vista com o nome {novo.strip()}." if novo.strip() else "")
+
+    def mover_vista(self, vista_id: str, passo: int) -> bool:
+        from estructo.modelo.vistas_salvas import mover
+        if mover(self.vistas_salvas, vista_id, passo):
+            self._mudou_vistas(vista_id)
+            return True
+        return False
+
+    def excluir_vista(self, vista_id: str) -> bool:
+        v = self._vista(vista_id)
+        if v is None:
+            return False
+        self.vistas_salvas.remove(v)
+        self._mudou_vistas()
+        return True
+
+    def pedir_excluir_vista(self, vista_id: str) -> None:
+        v = self._vista(vista_id)
+        if v is not None and self.confirmar_ifc(f"Excluir a vista salva «{v.nome}»?"):
+            self.excluir_vista(vista_id)
 
     # --- IFC das disciplinas (compatibilização, 27/11/2026) -----------------------------------------------------
     def _caminho_ifc(self, m) -> str:

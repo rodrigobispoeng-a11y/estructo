@@ -17,10 +17,8 @@ from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from estructo import unidades as un
 from estructo.fundacoes.blocos import vista as vb
+from estructo_ui.tema import CORES, rgb
 
-COR_BLOCO = (0.72, 0.74, 0.76)
-COR_PILAR = (0.55, 0.56, 0.58)
-COR_ESTACA = (0.62, 0.60, 0.55)
 COR_CARGA = (0.93, 0.62, 0.20)
 COR_REACAO = (0.20, 0.62, 0.40)
 # Q.8b5: tipo dos nós (22.3.2), na esfera do nó: CCC só bielas, CCT um tirante, CTT dois ou mais
@@ -66,8 +64,8 @@ class Vista3DBloco(QWidget):
             aviso.setAlignment(Qt.AlignmentFlag.AlignCenter)
             coluna.addWidget(aviso, 1)
         self.ren = vtkRenderer()
-        self.ren.SetBackground(0.97, 0.97, 0.96)
-        self.ren.SetBackground2(0.86, 0.88, 0.90)
+        self.ren.SetBackground(*rgb(CORES.bloco_3d_fundo_topo))      # Q.8b9: cores do tema
+        self.ren.SetBackground2(*rgb(CORES.bloco_3d_fundo_base))
         self.ren.GradientBackgroundOn()
         self.janela.AddRenderer(self.ren)
         # cubo de navegação: o modelo único de todas as janelas 3D (Eng. Rodrigo, 26/11/2026)
@@ -239,11 +237,11 @@ class Vista3DBloco(QWidget):
         saida = []
         for p in cena.prismas:
             if p.tipo == "bloco":
-                saida.append(ator(prisma(p.contorno, p.z0, p.z1), COR_BLOCO, 1.0 - self.transparencia))
+                saida.append(ator(prisma(p.contorno, p.z0, p.z1), rgb(CORES.bloco_3d_concreto), 1.0 - self.transparencia))
             else:
-                saida.append(ator(prisma(p.contorno, p.z0, p.z1), COR_PILAR, 0.55))
+                saida.append(ator(prisma(p.contorno, p.z0, p.z1), rgb(CORES.bloco_3d_pilar), 0.55))
         for c in cena.cilindros:
-            saida.append(ator(tubo(c.a, c.b, c.raio, 32), COR_ESTACA, 0.45))
+            saida.append(ator(tubo(c.a, c.b, c.raio, 32), rgb(CORES.bloco_3d_estaca), 0.45))
         r_max = 0.018 * dim
         tipos = {"biela": "bielas", "tirante": "tirantes", "superior": "tirantes", "arranque": "tirantes",
                  "suspensao": "tirantes", "nodal": "nodal"}

@@ -69,3 +69,26 @@ def calcular(d: DadosEstacaIsolada, par: pm.Parametros | None = None) -> calc.Re
     camadas = [calc.Camada(float(c.topo), float(c.base), c.solo) for c in d.camadas]
     leituras = [calc.LeituraSPT(float(z), float(n)) for z, n in d.spt]
     return calc.calcular(estaca, camadas, leituras, par or pm.Parametros(), nivel_agua=d.nivel_agua)
+
+
+def armar(r: calc.Resultado, carga: float | None = None, par: pm.Parametros | None = None, disponiveis=None):
+    """P.12c-estaca2: armadura mínima que atende (`fundacalc.armadura.armadura_minima`) e a verificação dela
+    (`armadura.verificar`), com a carga característica no topo (None = a Padm, como no FundaCalc). Pré-moldada: a
+    armadura é do fabricante (NBR 9062), ValueError. Devolve o `ResultadoArmadura`."""
+    from estructo.desenho import ferros
+    from estructo.fundacoes.estacas.fundacalc import armadura as arm
+    if r.estaca.tipo in pm.PRE_MOLDADAS:
+        raise ValueError("pré-moldada: a armadura é a do fabricante (NBR 9062), sem detalhe pelo FundaCalc")
+    par = par or pm.Parametros()
+    cargas = arm.Cargas(fz=carga)
+    a = arm.armadura_minima(r, arm.Armadura(), par, cargas,
+                            bitolas=ferros.filtrar(arm.BITOLAS_LONGITUDINAIS, disponiveis))
+    if a is None:
+        raise ValueError("nenhum arranjo de armadura atende (FundaCalc)")
+    return arm.verificar(r, a, par, cargas)
+
+
+def documento(r: calc.Resultado, ra, nome: str = "E1", par: pm.Parametros | None = None):
+    """O detalhe da estaca, o mesmo DXF do FundaCalc que o modelo usa (`estacas.detalhe.documento_de_resultado`)."""
+    from estructo.fundacoes.estacas import detalhe as dt
+    return dt.documento_de_resultado(r, ra, par or pm.Parametros(), 1, nome)

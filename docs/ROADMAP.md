@@ -1232,6 +1232,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       (`fundacoes.estacas.calculadora`, motor do Q.9g2), tabela Aoki-Velloso, Décourt-Quaresma, Teixeira e estrutural,
       Padm adotada e avisos do app (`janelas/calculadora_estaca.py`; botão `calculadora.estaca`; oráculo [C] do
       FundaCalc; 11 testes)
+    - [x] P.12c-estaca2 Armadura e detalhe na calculadora de estaca (28/11/2026): armadura mínima que atende e as
+      verificações do FundaCalc (`armadura.armadura_minima`/`verificar`) com a carga de projeto, e o detalhe do DXF do
+      FundaCalc (`estacas.detalhe.documento_de_resultado`), em abas; pré-moldada recusada (fabricante); 3 testes
     - [x] P.12c-laje Calculadora de laje maciça retangular isolada (28/11/2026): edifício provisório com 4 vigas de
       bordo e a laje, processado pela grelha e pelo dimensionamento das lajes do modelo (`lajes.calculadora`,
       `janelas/calculadora_laje.py`; oráculo [C] viga biapoiada λ = 4 da fatia 1 de lajes; 7 testes)

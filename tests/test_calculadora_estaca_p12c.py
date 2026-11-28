@@ -73,3 +73,33 @@ def test_botao_da_calculadora_liberado(qtbot):
     j.registro.executar("calculadora.estaca")
     assert j._calculadora_estaca.resultado is not None
     j._calculadora_estaca.close()
+
+
+# ------------------------------------------------------------------------------------------------- armadura e detalhe
+
+
+def test_armadura_minima_e_detalhe_pelo_fundacalc():
+    """A armadura vem do FundaCalc (armadura mínima que atende, com os oráculos dele em tests/fundacalc); aqui só a
+    ligação: o arranjo atende às verificações do próprio app e o detalhe tem as posições dele."""
+    r = ce.calcular(ce.DadosEstacaIsolada(carga_projeto=150.0))
+    ra = ce.armar(r, 150.0)
+    assert ra.ok and ra.fz == pytest.approx(150.0)
+    assert ra.as_cm2 + 1e-9 >= ra.as_necessaria
+    doc = ce.documento(r, ra)
+    assert any(o.ferro is not None for o in doc.objetos)
+
+
+def test_pre_moldada_sem_detalhe():
+    r = ce.calcular(ce.DadosEstacaIsolada(tipo="pm_circular", diametro=0.30))
+    with pytest.raises(ValueError, match="fabricante"):
+        ce.armar(r)
+
+
+def test_tela_armadura_e_detalhe(qtbot):
+    from estructo_ui.janelas.calculadora_estaca import CalculadoraEstaca
+    c = CalculadoraEstaca()
+    qtbot.addWidget(c)
+    assert c.armacao is not None and c.armacao.ok and c.verificacoes.rowCount() > 0 and c.documento is not None
+    c.tipo.setCurrentIndex(c.tipo.findData("pm_circular"))
+    c.diametro.setValue(0.30)
+    assert c.calcular() and c.armacao is None and "fabricante" in c.armadura_info.text()

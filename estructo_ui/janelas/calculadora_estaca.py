@@ -10,7 +10,7 @@ from __future__ import annotations
 from PySide6.QtCore import QLocale, Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
-    QPushButton, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+    QPushButton, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
 from estructo.fundacoes.estacas import calculadora as ce
@@ -145,14 +145,41 @@ class CalculadoraEstaca(QWidget):
         cab.setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
         self.avisos = QListWidget()
         self.avisos.setWordWrap(True)
+        capacidade = QWidget()
+        lc = QVBoxLayout(capacidade)
+        lc.addWidget(self.resumo)
+        lc.addWidget(self.tabela, 2)
+        lc.addWidget(QLabel("Avisos do FundaCalc"))
+        lc.addWidget(self.avisos, 1)
+        # P.12c-estaca2: armadura mínima e verificações do FundaCalc; detalhe = o DXF do FundaCalc, como no modelo
+        self.armadura_info = QLabel()
+        self.armadura_info.setWordWrap(True)
+        self.verificacoes = QTableWidget(0, 5)
+        self.verificacoes.setObjectName("tabelaArmaduraEstaca")
+        self.verificacoes.setHorizontalHeaderLabels(("Verificação", "Calculado", "Limite", "Situação", "Referência"))
+        self.verificacoes.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.verificacoes.verticalHeader().setVisible(False)
+        self.verificacoes.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.verificacoes.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        aba_arm = QWidget()
+        la = QVBoxLayout(aba_arm)
+        la.addWidget(self.armadura_info)
+        la.addWidget(self.verificacoes, 1)
+        self.aba_detalhe = QWidget()
+        self._lugar_detalhe = QVBoxLayout(self.aba_detalhe)
+        self._lugar_detalhe.setContentsMargins(0, 0, 0, 0)
+        self.vista = None
+        self.armacao = None
+        self.documento = None
+        self.abas = QTabWidget()
+        self.abas.addTab(capacidade, "Capacidade")
+        self.abas.addTab(aba_arm, "Armadura")
+        self.abas.addTab(self.aba_detalhe, "Detalhe")
         direita = QWidget()
         ld = QVBoxLayout(direita)
         ld.setContentsMargins(0, 0, 0, 0)
         ld.addWidget(self.estado)
-        ld.addWidget(self.resumo)
-        ld.addWidget(self.tabela, 2)
-        ld.addWidget(QLabel("Avisos do FundaCalc"))
-        ld.addWidget(self.avisos, 1)
+        ld.addWidget(self.abas, 1)
         self.divisor = QSplitter()
         self.divisor.addWidget(rolagem)
         self.divisor.addWidget(direita)
@@ -280,5 +307,42 @@ class CalculadoraEstaca(QWidget):
             self.avisos.addItem("Sem avisos.")
         texto = ("NÃO ATENDE: a carga de projeto passa da carga admissível" if r.atende is False else
                   f"Padm = {self._f(r.padm_final)}" + (" (atende à carga de projeto)" if r.atende else ""))
+        self._armar(r)
         self.estado.definir(ATUALIZADO, texto)
         return True
+
+    def _armar(self, r) -> None:
+        """Armadura mínima do FundaCalc com a carga de projeto (sem ela, a Padm) e o detalhe."""
+        from estructo_ui.desenho2d.documento_vista import VistaDocumento
+        if self.vista is not None:
+            self.vista.setParent(None)
+            self.vista.deleteLater()
+            self.vista = None
+        self.verificacoes.setRowCount(0)
+        self.armacao = self.documento = None
+        carga = r.estaca.carga_projeto
+        try:
+            ra = ce.armar(r, carga)
+            self.documento = ce.documento(r, ra, self.nome.text().strip() or "E1")
+        except (ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
+            self.armadura_info.setText(f"Armadura indisponível: {erro}")
+            aviso = QLabel(f"Detalhe indisponível: {erro}")
+            aviso.setWordWrap(True)
+            self.vista = aviso
+            self._lugar_detalhe.addWidget(aviso)
+            return
+        self.armacao = ra
+        a = ra.armadura
+        self.armadura_info.setText(
+            f"Fz = {self._f(ra.fz)} ({'carga de projeto' if ra.fz_informada else 'Padm, sem carga de projeto'}); "
+            f"<b>{a.n_barras} Ø {un.formatar_numero(a.phi_l_mm, 1)}</b> (As = {un.formatar_numero(ra.as_cm2, 2)} cm², "
+            f"taxa {un.formatar_numero(ra.taxa, 2)} %), estribo Ø {un.formatar_numero(a.phi_t_mm, 1)} c/ "
+            f"{un.formatar_numero(a.s_cm, 0)} cm, comprimento armado {un.formatar_numero(ra.comp_adotado, 2)} m "
+            f"({ra.comp_motivo}).")
+        self.verificacoes.setRowCount(len(ra.verificacoes))
+        for i, v in enumerate(ra.verificacoes):
+            for j, t in enumerate((v.item, v.calculado, v.limite, "Atende" if v.ok else "Não atende", v.referencia)):
+                self.verificacoes.setItem(i, j, QTableWidgetItem(str(t)))
+        self.vista = VistaDocumento(self.documento)
+        self._lugar_detalhe.addWidget(self.vista)
+        self.vista.enquadrar()

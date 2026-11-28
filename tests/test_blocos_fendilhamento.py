@@ -143,3 +143,30 @@ def test_estribos_do_fendilhamento_no_desenho():
     assert len(retangulos) == 2                                  # um por pilar, na planta
     circulos = [o for o in conj if o.primitiva is not None and o.primitiva.tipo == "Círculo"]
     assert len(circulos) % (2 * p.quantidade) == 0 and circulos   # 2 ramos por camada em cada corte que cruza
+
+
+def test_estribos_do_fendilhamento_no_3d():
+    """Q.6g3: no 3D, os mesmos estribos do detalhe. Bloco largo (h = 0,60; peça ø8, 6 camadas C/8, 120 × 120, zona
+    0,12 a 0,55, centros x = ±0,9): eixo a 0,4 cm por dentro das medidas, ±(0,60 − 0,004) = ±0,596 em volta do centro;
+    1ª camada em z = 0,60 − 0,12 − 0,004 = 0,476, depois 0,396, 0,316, 0,236, 0,156 e 0,076 (a última ainda acima do fim
+    da zona, 0,60 − 0,55 = 0,05). Estribo fechado (com os ganchos), 12 barras ao todo, sem conflito grave novo."""
+    from estructo.aplicacoes import bloco_maior_desenho as bm
+    from estructo.colisao import colocacao as co, ocorrencias as oc
+    _fend, arm = _armacao_bloco_largo()
+    p = next(q for q in arm.pecas if q.familia == "estribo fendilhamento")
+    doc = bm.documento(_bloco(0.60), arm)
+    col = co.do_documento(doc, realista=False)              # o anel; o realista (ganchos) logo abaixo
+    est = [b for b in col.barras if b.marca == p.marca]
+    assert len(est) == 12 and all(b.fechada and b.papel == "estribo" for b in est)
+    for xc in (-0.9, 0.9):
+        do_pilar = [b for b in est if abs(sum(q[0] for q in b.pontos) / len(b.pontos) - xc) < 0.1]
+        assert sorted({round(b.pontos[2][2], 6) for b in do_pilar}, reverse=True) == pytest.approx(
+            [0.476, 0.396, 0.316, 0.236, 0.156, 0.076])
+        for b in do_pilar:
+            xs, ys = [q[0] for q in b.pontos], [q[1] for q in b.pontos]
+            assert max(xs) == pytest.approx(xc + 0.596) and min(xs) == pytest.approx(xc - 0.596)
+            assert max(ys) == pytest.approx(0.596) and min(ys) == pytest.approx(-0.596)
+    col = co.do_documento(doc)
+    graves = [o for o in oc.verificar(col.barras, col.hospedeiros, col.contatos)
+              if o.severidade != "leve" and any(i.startswith(f"N{p.marca}#") for i in o.ids)]
+    assert graves == []

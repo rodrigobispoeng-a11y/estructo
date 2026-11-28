@@ -686,6 +686,25 @@ def _barras_maior(bloco, pecas, nova, grupos_id: dict, contatos: set) -> None:
         contatos.add(frozenset((u1.id, u2.id)))
     # a pele encostada por fora das pernas das gaiolas (amarração de projeto, como a D-384 (1))
     contatos |= {frozenset((i, j)) for i in grupos_id.get("pele", []) for j in xs + ys}
+    _estribos_fendilhamento(bloco, pecas, nova)
+
+
+def _estribos_fendilhamento(bloco, pecas, nova) -> None:
+    """Q.6g3 (D-666): os estribos horizontais do fendilhamento sob cada pilar (peças «estribo fendilhamento»), na
+    mesma geometria do detalhe (`bloco_maior_desenho._fendilhamento_no_corte` e `fendilhamento_planta`): retângulo
+    fechado com o eixo a ø/2 por dentro das medidas externas a × b, centrado em `peca.centro`; a 1ª camada com a face
+    de cima a `zona[0]` abaixo do topo (eixo em h − zona[0] − ø/2) e as seguintes para baixo, a cada `espacamento`."""
+    h = bloco.altura
+    for p in pecas:
+        if p.familia != "estribo fendilhamento":
+            continue
+        xc, yc = p.centro
+        r = p.bitola / 2000.0
+        ma, mb = p.trechos[0] / 200.0 - r, p.trechos[1] / 200.0 - r
+        for i in range(p.quantidade):
+            z = h - p.zona[0] - r - i * (p.espacamento_cm or 0) / 100.0
+            nova(p, ((xc - ma, yc - mb, z), (xc + ma, yc - mb, z), (xc + ma, yc + mb, z), (xc - ma, yc + mb, z)),
+                 "estribo fendilhamento", uso="estribo", fechada=True, papel="estribo")
 
 
 def _barras_duas_estacas(bloco, por: dict, nova, grupos_id: dict, contatos: set, caixa: tuple) -> None:

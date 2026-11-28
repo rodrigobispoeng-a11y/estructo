@@ -9,10 +9,10 @@ levanta a exceção do cálculo.
 """
 from __future__ import annotations
 
-import gc
-
 from PySide6.QtCore import QEventLoop, Qt, QThread
 from PySide6.QtWidgets import QProgressDialog, QWidget
+
+from estructo_ui import coleta_lixo
 
 # abaixo disto a janela de andamento nem aparece (evita piscar nos cálculos rápidos)
 ATRASO_DA_JANELA_MS = 400
@@ -40,15 +40,10 @@ def executar(funcao, texto: str, pai: QWidget | None = None):
     """`funcao()` numa linha própria; devolve o que ela devolver ou levanta o que ela levantar."""
     # a coleta de lixo do Python roda na linha que aloca: na outra linha ela destruiria janelas e objetos do Qt já
     # soltos (o Qt só os destrói na linha da interface) e o programa cai (queda achada nos testes, 27/11/2026). Coleta
-    # aqui antes, fica parada durante o cálculo e volta depois, de novo nesta linha.
-    ligada = gc.isenabled()
-    gc.collect()
-    gc.disable()
-    try:
+    # aqui antes, fica parada durante o cálculo e volta depois, de novo nesta linha (`estructo_ui.coleta_lixo`; no
+    # programa a automática já fica desligada o tempo todo e a coleta é sempre desta linha).
+    with coleta_lixo.sem_coleta_automatica():
         return _executar(funcao, texto, pai)
-    finally:
-        if ligada:
-            gc.enable()
 
 
 def _executar(funcao, texto, pai):

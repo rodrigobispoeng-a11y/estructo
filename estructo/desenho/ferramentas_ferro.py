@@ -1596,3 +1596,39 @@ FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _Estribo
                                          _ResumoAco, _JuntarFerros, _AgruparFerros, _DividirFerro, _QuebrarFerro, _AlterarDobra, _UnirFerros,
                                          _TagFerro)}
 FERRAMENTAS.update(FERRAMENTAS_FERRO)
+
+
+# --- dica e destaque cruzado do ferro (edição rápida de pilares do TQS V26, levantamento de 28/11/2026) ------------
+# «Passar o mouse numa barra: dica "P1 1 ø 10" / "Estribo P3 30 ø 5"» e «clicar no texto do estribo: o estribo ACENDE
+# na seção e no detalhe». Aqui a posição é a do escritório («N1»), não o «P1» do TQS.
+
+def dica_do_ferro(f) -> str:
+    """O texto da dica do ferro sob o cursor: «N1 1 ø 10», ou «Estribo N3 30 ø 5» para estribos e grampos."""
+    from estructo.desenho import ferro_desenho as fdz
+    from estructo.desenho.ferros import texto_bitola
+    base = f"N{f.marca} {fdz.quantidade_total(f)} ø {texto_bitola(float(f.bitola))}"
+    return f"Estribo {base}" if f.tipo in ("estribo", "grampo") else base
+
+
+def mesma_marca(doc, ids) -> list[str]:
+    """Os objetos do documento do mesmo ferro dos escolhidos, fora os próprios: os outros ferros da marca e o que o
+    detalhe desenhou no conjunto dela (as barras da seção, as linhas dos estribos na elevação; `ObjetoDesenho.conjunto`).
+    O ferro escolhido dá «N<marca>» e as chaves do conjunto dele; o texto escolhido, os «N<k>» escritos nele."""
+    from estructo.desenho import comandos_documento as cd
+    escolhidos = set(ids)
+    chaves: set[str] = set()
+    for o in doc.objetos:
+        if o.id not in escolhidos:
+            continue
+        if o.ferro is not None:
+            chaves.add(f"N{int(o.ferro.marca)}")
+        elif o.anotacao is not None and o.anotacao.tipo == "Texto":
+            chaves |= {f"N{m}" for m in cd._MARCA_NO_TEXTO.findall(o.anotacao.texto or "")}
+    if not chaves:
+        return []
+
+    def da_marca(o) -> bool:
+        if o.ferro is not None and f"N{int(o.ferro.marca)}" in chaves:
+            return True
+        return o.anotacao is None and bool(cd.chaves_do_conjunto(o) & chaves)
+    return [o.id for o in doc.objetos if o.id not in escolhidos and da_marca(o)]

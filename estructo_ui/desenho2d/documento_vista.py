@@ -1372,7 +1372,9 @@ class VistaDocumento(VistaDesenho2D):
         if self._arrasto_vertice is None:
             grip = self.grip_sob_cursor(pos, self.grips_vertice)
             self.brilhar_grip(grip)
-            self.pre_selecionar(None if grip is not None else self.objeto_no_pixel(pos))
+            sob = None if grip is not None else self.objeto_no_pixel(pos)
+            self.pre_selecionar(sob)
+            self._dica_do_ferro(sob)
         else:
             self.apagar_pre_selecao()
             self._mostrar_arrasto(pos)
@@ -1440,6 +1442,54 @@ class VistaDocumento(VistaDesenho2D):
     def _marcar_selecao(self) -> None:
         self._remover_itens(self.__dict__.get("marcas_selecao", []))
         self.marcas_selecao = self._itens_da_marca(self.selecionados, self.ALFA_SEL)
+        # destaque cruzado (edição rápida de pilares do TQS V26, 28/11/2026): o ferro escolhido, ou o do texto
+        # escolhido, acende também onde mais aparece (a seção e o detalhe), com a marca da pré-seleção
+        self._remover_itens(self.__dict__.get("marcas_cruzadas", []))
+        self.cruzados = []
+        if self.selecionados and getattr(self, "so_armaduras", False) and not self.modo_plotagem:
+            from estructo.desenho.ferramentas_ferro import mesma_marca
+            self.cruzados = mesma_marca(self.doc, self.selecionados)
+        self.marcas_cruzadas = self._brilho_das_linhas(self.cruzados, self.ALFA_PRE + 30) if self.cruzados else []
+
+    def _brilho_das_linhas(self, ids, alfa: int) -> list:
+        """O brilho largo por trás do ferro e das linhas e círculos do conjunto dele (o destaque cruzado), como o da
+        pré-seleção do ferro."""
+        cor = QColor("#FFFFFF" if self.fundo_escuro and not self.modo_plotagem else COR_SELECAO)
+        cor.setAlpha(alfa)
+        caminho = QPainterPath()
+        for ident in ids:
+            item = self.itens.get(ident)
+            if item is None:
+                continue
+            for it in (item, *item.childItems()):
+                if isinstance(it, QGraphicsPathItem):
+                    caminho.addPath(it.sceneTransform().map(it.path()))
+                elif hasattr(it, "shape"):
+                    caminho.addPath(it.sceneTransform().map(it.shape()))
+        if caminho.isEmpty():
+            return []
+        brilho = QGraphicsPathItem(caminho)
+        caneta = QPen(cor, self.LARGURA_BRILHO_PX)
+        caneta.setCosmetic(True)
+        caneta.setCapStyle(Qt.PenCapStyle.RoundCap)
+        caneta.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        brilho.setPen(caneta)
+        brilho.setZValue(Z_OBJETO - 0.5)
+        self.cena.addItem(brilho)
+        return [brilho]
+
+    dica = ""
+
+    def _dica_do_ferro(self, ident) -> None:
+        """Dica do ferro sob o cursor, como a edição rápida do TQS V26 (28/11/2026): «N1 1 ø 10», «Estribo N3 30 ø 5»."""
+        o = next((x for x in self.doc.objetos if x.id == ident), None) if ident else None
+        texto = ""
+        if o is not None and o.ferro is not None and getattr(self, "so_armaduras", False):
+            from estructo.desenho.ferramentas_ferro import dica_do_ferro
+            texto = dica_do_ferro(o.ferro)
+        if texto != self.dica:
+            self.dica = texto
+            self.canvas.setToolTip(texto)
 
     def apagar_pre_selecao(self) -> None:
         self._remover_itens(self.__dict__.get("marcas_pre", []))

@@ -47,6 +47,7 @@ CATEGORIAS = {
     "FuroViga": ("furos de viga", "furo de viga", "o"),
     "CargaPontual": ("cargas pontuais", "carga pontual", "a"),
     "CargaCobertura": ("cargas de cobertura", "carga de cobertura", "a"),
+    "AlinhamentoAlvenaria": ("alinhamentos de alvenaria", "alinhamento de alvenaria", "o"),
     "ImpactoPilar": ("impactos em pilar", "impacto em pilar", "o"),
     "CargaReservatorio": ("reservatórios", "reservatório", "o"),
     "armadura_viga": ("vigas", "viga", "a"), "armadura_pilar": ("pilares", "pilar", "o"),

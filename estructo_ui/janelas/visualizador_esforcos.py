@@ -1024,14 +1024,16 @@ class VisualizadorEsforcos(QWidget):
                                           "alvenarias.", marcada=True, nome="alvenariasFlechas")
         self.acao_alvenarias.toggled.connect(lambda _v: self._alvenarias_mudou())
         self.acao_indicar_alvenaria = self._acao("Indicar parede", "indicar_alvenaria", "Clique o início e o fim de "
-                                                 "uma parede na planta: o trecho entra nos alinhamentos de alvenaria "
-                                                 "e é verificado.", nome="indicarAlvenaria")
+                                                 "uma parede na planta: o trecho é gravado no pavimento como "
+                                                 "alinhamento de alvenaria e verificado.", nome="indicarAlvenaria")
         self.acao_indicar_alvenaria.toggled.connect(self._indicar_alvenaria_mudou)
         self.acao_limpar_alvenarias = self._acao("Limpar paredes", "limpar_alvenarias", "Apaga as paredes indicadas "
-                                                 "neste pavimento (as lançadas como carga ficam).", marcavel=False,
+                                                 "neste pavimento (as lançadas como carga ficam); Ctrl+Z na janela "
+                                                 "principal desfaz.", marcavel=False,
                                                  nome="limparAlvenarias")
         self.acao_limpar_alvenarias.triggered.connect(self.limpar_alvenarias)
-        self.alinhamentos_indicados: dict[str, list] = {}    # pavimento → `flechas_grelha.Alinhamento` indicados
+        # quem executa os comandos de domínio (a janela principal liga o seu desfazer); None = aplica direto
+        self.executor = None
         self.trechos_alvenaria: list = []
         self._parede_pontos: list = []
         self.acao_isolinhas = self._acao("Isolinhas", "isolinhas", "Linhas de mesma flecha nas divisas das faixas da "
@@ -1428,12 +1430,20 @@ class VisualizadorEsforcos(QWidget):
         return next((p for p in self.edificio.pavimentos if p.id == pav_id), None)
 
     def alinhamentos_alvenaria(self) -> list:
-        """As paredes do pavimento: as lançadas como carga (modelo) e as indicadas nesta janela."""
+        """As paredes do pavimento: as lançadas como carga e as indicadas (gravadas no pavimento, D-721)."""
         from estructo.analitico import flechas_grelha as fg
         pav = self._pavimento_atual()
-        if pav is None:
-            return []
-        return fg.alinhamentos_do_pavimento(pav) + list(self.alinhamentos_indicados.get(pav.id, []))
+        return fg.alinhamentos_do_pavimento(pav) if pav is not None else []
+
+    def _executar(self, diferenca) -> bool:
+        """Comando de domínio (PLANEJAMENTO 10.1): pela janela principal, com desfazer; sem ela, aplica direto."""
+        from estructo.modelo import comandos as cm
+        if diferenca.vazia:
+            return False
+        if self.executor is not None:
+            return bool(self.executor(diferenca))
+        cm.aplicar(self.edificio, diferenca)
+        return True
 
     def _verificar_alvenarias(self) -> None:
         from estructo.analitico import flechas_grelha as fg
@@ -1464,22 +1474,29 @@ class VisualizadorEsforcos(QWidget):
             self._parede_pontos = []
 
     def indicar_parede(self, a, b):
-        from estructo.analitico import flechas_grelha as fg
+        """Grava a parede indicada no pavimento (`AlinhamentoAlvenaria`, comando «Criar», com desfazer)."""
+        from estructo.modelo import comandos as cm
+        from estructo.modelo.elementos import AlinhamentoAlvenaria
         pav = self._pavimento_atual()
         if pav is None or math.dist(a, b) <= 1e-6:
             return None
-        lista = self.alinhamentos_indicados.setdefault(pav.id, [])
-        al = fg.Alinhamento(f"Parede {len(lista) + 1}", (tuple(a), tuple(b)), fg.INDICADO)
-        lista.append(al)
-        self._verificar_alvenarias()
-        self._desenhar_diagramas()
-        self._tabela_flechas()
-        return al
+        usados = {x.nome for x in pav.alinhamentos_alvenaria}
+        nome = next(f"Parede {k}" for k in range(1, len(usados) + 2) if f"Parede {k}" not in usados)
+        obj = AlinhamentoAlvenaria(nome=nome, pontos=[tuple(map(float, a)), tuple(map(float, b))])
+        if not self._executar(cm.criar(self.edificio, obj, pav.id)):
+            return None
+        self._atualizar_alvenarias()
+        return obj
 
     def limpar_alvenarias(self) -> None:
+        """Apaga as paredes indicadas do pavimento (as lançadas como carga ficam), num comando só."""
+        from estructo.modelo import comandos as cm
         pav = self._pavimento_atual()
-        if pav is not None:
-            self.alinhamentos_indicados.pop(pav.id, None)
+        if pav is not None and pav.alinhamentos_alvenaria:
+            self._executar(cm.apagar(self.edificio, [x.id for x in pav.alinhamentos_alvenaria]))
+        self._atualizar_alvenarias()
+
+    def _atualizar_alvenarias(self) -> None:
         self._verificar_alvenarias()
         if self.flechas is not None:
             self._desenhar_diagramas()

@@ -151,6 +151,19 @@ class CargaPontual:
 
 
 @dataclass
+class AlinhamentoAlvenaria:
+    """Parede indicada na verificação das flechas (pedido do Eng. Rodrigo, 28/11/2026: «Habilite a opção de indicar os
+    alinhamentos de alvenaria»; D-721, item 5): um alinhamento em planta (m) sobre o qual a flecha relativa e a
+    distorção se verificam contra a linha das paredes da Tabela 13.3 da NBR 6118:2023. Sem carga e sem rigidez: não
+    entra na análise (a parede com peso se lança como carga linear, D-463, e já vira alinhamento sozinha)."""
+    nome: str = "Parede 1"
+    id: str = field(default_factory=_novo_id)
+    pontos: list[tuple[float, float]] = field(default_factory=list)
+    descricao: str = ""
+    revisao: int = 0
+
+
+@dataclass
 class CargaCobertura:
     """Frente de cargas (22/11/2026, pedido do Eng. Rodrigo; D-464): carga de cobertura (telhado) lançada como um
     retângulo em planta sobre a região que a cobertura ocupa (PLANEJAMENTO 4.4, MOD-15). O peso vem da composição do

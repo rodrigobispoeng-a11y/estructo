@@ -530,6 +530,9 @@ def alinhamentos_do_pavimento(pavimento) -> list[Alinhamento]:
                 pts = _recorte(pts, *c.trecho)
             if len(pts) >= 2:
                 out.append(Alinhamento(f"{viga.nome} · {c.descricao or par[0]}", tuple(pts), MODELO, viga.id))
+    for a in getattr(pavimento, "alinhamentos_alvenaria", []):      # indicadas na vista e gravadas no projeto
+        if len(a.pontos) >= 2:
+            out.append(Alinhamento(a.nome, tuple(tuple(p) for p in a.pontos), INDICADO, a.id))
     return out
 
 

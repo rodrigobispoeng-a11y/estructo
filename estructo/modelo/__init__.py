@@ -24,6 +24,7 @@ from estructo.modelo.vento import Vento, validar_vento
 from estructo.modelo.empuxo import Empuxo, validar_empuxo
 from estructo.modelo.volumetria import ObjetoVolumetria   # noqa: F401 (reexportado)
 from estructo.modelo.elementos import Sapata, VigaAlavanca   # noqa: F401 (reexportados; P.6i1)
+from estructo.modelo.elementos import AlinhamentoAlvenaria  # noqa: F401 (reexportado; D-721)
 from estructo.modelo.elementos import Abertura, BlocoEstacas, CargaCobertura, CargaPontual, CargaReservatorio, ImpactoPilar, DesenhoPlanta, Eixo, Escada, FechamentoBordo, FuroViga, Laje, LancePilar, Pilar, Viga   # noqa: F401 (reexportados)
 from estructo.modelo.muros import Muro   # noqa: F401 (reexportado; P.6c1)
 from estructo.modelo.cortinas import CortinaEstacas   # noqa: F401 (reexportado; P.6h1)
@@ -196,6 +197,8 @@ class Pavimento:
     cargas_cobertura: list[CargaCobertura] = field(default_factory=list)   # D-464: retângulos de cobertura
     impactos_pilar: list[ImpactoPilar] = field(default_factory=list)       # D-465: impacto de veículo no pilar
     cargas_reservatorio: list[CargaReservatorio] = field(default_factory=list)   # D-470: caixas d'água circulares
+    # D-721: paredes indicadas na verificação das flechas (sem carga, só alinhamento)
+    alinhamentos_alvenaria: list[AlinhamentoAlvenaria] = field(default_factory=list)
     # T.5N3c: armação das lajes lida dos desenhos ARP/ARN do TQS (`tqs.armadura_lajes.ler_planta`), {face: dados};
     # vazio = a armação das lajes do Estructo
     armadura_lajes_tqs: dict[str, Any] = field(default_factory=dict)
@@ -698,7 +701,8 @@ class Projeto:
                 ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos, *p.furos_viga,
                                          *p.volumetria, *p.escadas, *p.blocos, *p.muros, *p.sapatas,
                                          *p.vigas_alavanca, *p.cortinas, *p.sondagens, *p.cargas_pontuais,
-                                         *p.cargas_cobertura, *p.impactos_pilar, *p.cargas_reservatorio)
+                                         *p.cargas_cobertura, *p.impactos_pilar, *p.cargas_reservatorio,
+                                         *p.alinhamentos_alvenaria)
                            if isinstance(x.id, str))
         for lista in (self.materiais, self.secoes, self.criterios, self.regioes):
             ids.extend(x.id for x in lista)

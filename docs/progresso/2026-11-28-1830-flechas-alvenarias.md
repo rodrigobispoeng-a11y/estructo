@@ -14,4 +14,9 @@ O que mudou:
 Testes: `tests/test_flechas_grelha.py` (oráculo à mão da parábola: 10 mm no limite de 6 m, 11 mm não passa, trecho de
 3 m com distorção 1/300; paredes do modelo com o trecho da viga), `test_visualizador_esforcos`, `test_aparencia_controles`.
 
-Pendências: as paredes indicadas não vão ao arquivo do projeto (confirmar com o Eng. Rodrigo).
+- Paredes indicadas gravadas no pavimento: elemento `AlinhamentoAlvenaria` (`Pavimento.alinhamentos_alvenaria`, lista
+  `AlinhamentoAlvenaria` nos comandos, arquivo, emissão, catálogo da IA, template e ida ao TQS fora da fatia); a
+  janela das flechas cria e apaga por `comandos.criar`/`apagar` pela janela principal (desfazer).
+
+Pendências: três cartões de decisão da D-721 com o Eng. Rodrigo (rotação, instante da parede, gravar as paredes);
+seguimos com as recomendações.

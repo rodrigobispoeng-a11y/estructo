@@ -240,9 +240,9 @@ def test_alinhamentos_do_modelo_sao_as_paredes_lancadas():
 
 
 def test_indicar_alinhamentos_de_alvenaria_na_vista(qtbot):
-    """«Indicar parede» com dois cliques cria o trecho, que aparece na vista (verde ou vermelho, com o valor) e na
-    tabela como «parede», verificado no campo das alvenarias mesmo com a verificação visual na tela; «Alvenarias»
-    desligado tira da vista e da tabela; «Limpar paredes» apaga as indicadas."""
+    """«Indicar parede» com dois cliques grava a parede no pavimento (comando de domínio) e ela aparece na vista (azul
+    ou magenta, com o valor) e na tabela como «parede», verificada no campo das alvenarias mesmo com a verificação
+    visual na tela; «Alvenarias» desligado tira da vista e da tabela; «Limpar paredes» apaga as indicadas."""
     from estructo.analitico import vista as va
     from estructo_ui.janelas.visualizador_esforcos import VisualizadorEsforcos
     from tools.exemplo_3d import projeto_exemplo
@@ -262,6 +262,8 @@ def test_indicar_alinhamentos_de_alvenaria_na_vista(qtbot):
     j._ponto_da_parede((x0, y0, 0.0))
     j._ponto_da_parede((x1, y1, 0.0))
     assert len(j.trechos_alvenaria) == modelo + 1 and "alvenarias" in j._atores
+    gravada, = pav.alinhamentos_alvenaria
+    assert gravada.nome == "Parede 1" and gravada.pontos == [(x0, y0), (x1, y1)]
     t = j.trechos_alvenaria[-1]
     from estructo.analitico import flechas_grelha as fg
     r = fg.linha_entre_pontos(fl, (x0, y0), (x1, y1), chave="alvenaria")
@@ -276,4 +278,29 @@ def test_indicar_alinhamentos_de_alvenaria_na_vista(qtbot):
     assert "alvenarias" not in j._atores and j.tabela.rowCount() == base - modelo
     j.acao_alvenarias.setChecked(True)
     j.limpar_alvenarias()
-    assert len(j.trechos_alvenaria) == modelo
+    assert len(j.trechos_alvenaria) == modelo and not pav.alinhamentos_alvenaria
+
+
+def test_parede_indicada_vai_ao_arquivo_e_ao_desfazer(tmp_path):
+    """A parede indicada é um elemento do pavimento: criar e apagar são comandos de domínio (desfazer volta), o arquivo
+    grava e relê com os pontos, e ela entra nos alinhamentos do pavimento como «indicado»."""
+    from estructo.modelo import Projeto, arquivo
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.elementos import AlinhamentoAlvenaria
+    from tools.exemplo_3d import projeto_exemplo
+    proj = projeto_exemplo()
+    ed = proj.edificios[0]
+    pav = next(p for p in ed.pavimentos if p.lajes)
+    obj = AlinhamentoAlvenaria(nome="Parede 1", pontos=[(1.0, 2.0), (4.0, 2.0)])
+    dif = cm.criar(ed, obj, pav.id)
+    cm.aplicar(ed, dif)
+    al = [a for a in fg.alinhamentos_do_pavimento(pav) if a.origem == fg.INDICADO]
+    assert [(a.nome, a.pontos, a.elemento_id) for a in al] == [("Parede 1", ((1.0, 2.0), (4.0, 2.0)), obj.id)]
+    caminho = tmp_path / "paredes.estr"
+    arquivo.salvar(proj, caminho)
+    relido = arquivo.abrir(caminho)
+    pav2 = next(p for p in relido.edificios[0].pavimentos if p.id == pav.id)
+    assert pav2.alinhamentos_alvenaria == [obj]
+    cm.reverter(ed, dif)
+    assert not pav.alinhamentos_alvenaria
+    assert isinstance(proj, Projeto)

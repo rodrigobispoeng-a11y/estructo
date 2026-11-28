@@ -91,7 +91,7 @@ def listar_pavimentos(projeto, edificio_id: str = "") -> list[dict]:
 
 LISTAS_DA_PLANTA = ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "volumetria", "escadas", "blocos", "muros",
                     "sapatas", "vigas_alavanca", "cargas_pontuais",
-                    "cargas_cobertura", "impactos_pilar", "cargas_reservatorio")
+                    "cargas_cobertura", "impactos_pilar", "cargas_reservatorio", "alinhamentos_alvenaria")
 
 
 def _resumo(tipo: str, obj, pavimento_id: str) -> dict:

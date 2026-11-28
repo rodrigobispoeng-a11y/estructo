@@ -179,19 +179,20 @@ def dimensionar_continuidade(pa, lado_a: str, ma: float, pb, lado_b: str, mb: fl
     - Md = o maior dos dois negativos da grelha no apoio (hipótese conservadora da D-443; a NBR 6118:2023 14.7.6.2
       admite compatibilizar os momentos de forma aproximada);
     - d com a menor espessura das duas lajes;
-    - mínima da Tabela 19.1 para armadura negativa: ρs ≥ ρmín (ρmín da Tabela 17.3);
+    - mínima da Tabela 19.1 para armadura negativa: ρs ≥ ρmín (ρmín da Tabela 17.3) sobre a MAIOR espessura das duas
+      (D-667, decisão do Eng. Rodrigo em 27/11/2026: a barra atravessa as duas lajes; como o IBRACON v. 1, B07 ex. 12);
     - s ≤ mín(2h; 20 cm) e φ ≤ h/8 (20.1)."""
     h = min(pa.h, pb.h)
     c = par.cobrimento
     rho = rho_min_tabela(par.fck)
-    ac = h * 1.0 * 1e4
+    ac = max(pa.h, pb.h) * 1.0 * 1e4           # cm² por metro, na laje mais grossa (D-667)
     phi_max = h * 1000 / 8
     s_max = min(2 * h, 0.20)
     direcao = "y" if lado_a.startswith("y") else "x"
     phi = min(par.bitolas)
     for _ in range(2):
         cam = _camada(NEGATIVA_CONTINUIDADE, direcao, SUPERIOR, max(ma, mb), h, h - c - phi / 2000, rho * ac,
-                      "Tabela 19.1: armadura negativa, ρs ≥ ρmín", s_max, phi_max, par, lado=lado_a)
+                      "Tabela 19.1: armadura negativa, ρs ≥ ρmín na laje mais grossa (D-667)", s_max, phi_max, par, lado=lado_a)
         if cam.bitola == phi:
             break
         phi = cam.bitola

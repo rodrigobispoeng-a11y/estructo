@@ -99,6 +99,8 @@ class _Gravador:
 
     def __call__(self, *a):
         self._log.append((self._nome, a))
+        if self._nome.endswith("GetWindLoadParametersNBR"):
+            return (30.0, 1.0, 2, 1.0, 1, 4)                                # V0, S1, rugosidade, S3, classe, 4 casos
         return self if self._nome.endswith(("GetFloor", "GetLoad")) else 0   # objetos; o resto, istat 0
 
 
@@ -107,7 +109,7 @@ def test_montador_chama_o_pacote_tqs(tmp_path):
     raiz = tmp_path / "TQS"
     raiz.mkdir()
     ed = _Gravador(log, "ed")
-    B = SimpleNamespace(BuildingRoot=lambda: str(raiz), Building=lambda nomodelo="": ed)
+    B = SimpleNamespace(BuildingRoot=lambda: str(raiz), Building=lambda nomodelo="": ed, PORTICO_HORVER=3)
     modelo = _Gravador(log, "mod")
     M = SimpleNamespace(Model=lambda: modelo, COLUMNTYPE_R=0, COLUMNTYPE_C=3, COLUMNSTART_NASCEDIRT=0,
                         COLUMNUSE_COMPRESSAO=0, COLUMNUSE_TIRANTE=4, TPLOAD_CARVIG=0, TPLOAD_CARLAJ=1,
@@ -121,6 +123,11 @@ def test_montador_chama_o_pacote_tqs(tmp_path):
     assert ("ed.floorsplan.CreateAbove", ("Tipo", 3.0, 7)) in chamadas
     assert ("ed.floorsplan.SetRepetition", (1, 2)) in chamadas
     assert ("ed.file.SaveAs", ("EST-IDA",)) in chamadas
+    # D-658 (decidida em 27/11/2026): modelo IV e vento desligado (zero casos), antes de salvar
+    assert ("ed.model.structuralModel", "=", 3) in log
+    assert ("ed.loads.windloads.SetWindLoadParametersNBR", (30.0, 1.0, 2, 1.0, 1, 0)) in chamadas
+    assert chamadas.index(("ed.loads.windloads.SetWindLoadParametersNBR", (30.0, 1.0, 2, 1.0, 1, 0))) < \
+        chamadas.index(("ed.file.SaveAs", ("EST-IDA",)))
     assert ("mod.floors.GetFloor.create.CreateColumn", (pytest.approx(110.0), pytest.approx(220.0))) in chamadas
     assert ("mod.floors.GetFloor.create.CreateBeam", (((0.0, -7.0), (500.0, -7.0)),)) in chamadas
     assert ("mod.floors.GetFloor.create.CreateSlab", (100.0, 200.0, 0.0)) in chamadas
@@ -134,3 +141,61 @@ def test_montador_recusa_edificio_existente(tmp_path):
     B = SimpleNamespace(BuildingRoot=lambda: str(tmp_path), Building=lambda nomodelo="": None)
     with pytest.raises(FileExistsError):
         mt.Montador(B, None).edificio("EST-IDA", "", [])
+
+
+# --- T.11f: processamento em lote, ligação das pastas e o .bat -------------------------------------------------------
+
+def test_processar_em_lote_pelo_gerenciador():
+    """TaskFolder do edifício (pasta Espacial) e o processamento global com vigas dimensionadas (RELGER), pilares
+    (LISPIL) e fundações (BLOCO.LST): as listagens que o «Comparar resultados» lê."""
+    chamadas = []
+
+    class Job:
+        def EnterTask(self, t):
+            chamadas.append(t)
+
+        def Execute(self):
+            chamadas.append("Execute")
+
+    class TaskFolder:
+        FOLDER_FRAMES = 0
+
+        def __init__(self, nome, tipo):
+            self.args = (nome, tipo)
+
+    class TaskGlobalProc:
+        def __init__(self, **kw):
+            self.kw = kw
+    mt.processar(SimpleNamespace(Job=Job, TaskFolder=TaskFolder, TaskGlobalProc=TaskGlobalProc), "EST-IDA")
+    assert chamadas[0].args == ("EST-IDA", 0) and chamadas[-1] == "Execute"
+    kw = chamadas[1].kw
+    assert (kw["beams"], kw["columns"], kw["foundations"], kw["frameAnalysis"], kw["gridAnalysis"]) == (2, 1, 1, 1, 1)
+
+
+def test_main_tudo_monta_processa_e_liga_as_pastas(tmp_path, monkeypatch):
+    arq = tmp_path / "ida" / "ida.json"
+    arq.parent.mkdir()
+    arq.write_text(json.dumps(ida.pacote(edificio_exemplo())), encoding="utf-8")
+    raiz = tmp_path / "TQS"
+    raiz.mkdir()
+    feito = []
+    B = SimpleNamespace(BuildingRoot=lambda: str(raiz))
+    monkeypatch.setattr(mt, "importar_tqs", lambda: (B, None, "exec"))
+    monkeypatch.setattr(mt.Montador, "edificio", lambda self, nome, modelo, pl: feito.append(("edificio", nome, modelo)))
+    monkeypatch.setattr(mt.Montador, "modelo", lambda self, ops: feito.append(("modelo", len(ops))))
+    monkeypatch.setattr(mt, "processar", lambda TQSExec, nome: feito.append(("processar", TQSExec, nome)))
+    assert mt.main([str(arq), "--tudo"]) == 0
+    assert feito[0] == ("edificio", "EST-IDA", "MODELO-PADRÃO-ESTRUCTO") and feito[2] == ("processar", "exec", "EST-IDA")
+    ligado = json.loads((arq.parent / "tqs_edificio.json").read_text(encoding="utf-8"))
+    assert ligado["pasta"] == str(raiz / "EST-IDA") and ligado["processado"] is True
+    assert ligado["formato"] == "estructo-tqs-montado"
+
+
+def test_bat_em_ascii_com_crlf_ensaio_e_tudo():
+    from estructo.tqs.ida_roteiro import script_bat
+    bat = script_bat()
+    bat.encode("ascii")
+    assert bat.endswith("\r\n") and "\n" not in bat.replace("\r\n", "")
+    assert 'set "PY=%TQS_PYTHON%"' in bat
+    assert '"%PY%" montar_no_tqs.py ida.json\r\n' in bat and '"%PY%" montar_no_tqs.py ida.json --tudo' in bat
+    assert bat.index("ida.json\r\n") < bat.index("choice") < bat.index("--tudo")    # ensaio, pergunta, monta

@@ -471,7 +471,10 @@ ETAPAS: tuple[Etapa, ...] = (
                         RIGIDEZ),
         )),
         AbaRibbon("Resultados", (
-            GrupoRibbon("Resultados", (_g("analise.diagramas", "Diagramas", "diagramas", palavras=("esforços",)),
+            GrupoRibbon("Resultados", (_g("analise.visualizador_esforcos", "Visualizador de esforços",
+                                          "visualizador_esforcos",
+                                          palavras=("pórtico", "grelha", "3D", "diagramas", "deformada", "TQS")),
+                                       _g("analise.diagramas", "Diagramas", "diagramas", palavras=("esforços",)),
                                        _p("analise.deformada", "Deformada", "deformada"),
                                        _p("analise.reacoes", "Reações", "reacoes"),
                                        _p("analise.diagramas_viga", "Diagramas da viga", "diagramas_viga",
@@ -591,6 +594,10 @@ ETAPAS: tuple[Etapa, ...] = (
                           GrupoRibbon("Para o TQS", (_g("bim.enviar_tqs", "Enviar ao TQS", "enviar_tqs",
                                                         palavras=("TQS", "exportar", "roteiro", "lançamento",
                                                                   "ida")),
+                                              # T.11f (27/11/2026): volta automática (conferência + resultados)
+                                              _g("bim.trazer_tqs", "Trazer do TQS", "trazer_tqs",
+                                                 palavras=("TQS", "volta", "comparar", "resultados", "montagem",
+                                                           "ciclo")),
                                               # T.11d (27/11/2026): o lançado no TQS × o edifício de origem
                                               _g("bim.conferir_montagem_tqs", "Conferir a montagem",
                                                  "conferir_montagem_tqs",

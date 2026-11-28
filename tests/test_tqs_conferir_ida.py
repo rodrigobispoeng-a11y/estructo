@@ -10,6 +10,7 @@ arquivo do TQS no repositório. Oráculos à mão, em cm (unidade do Modelador):
 from __future__ import annotations
 
 import copy
+from pathlib import Path
 
 import pytest
 
@@ -106,9 +107,10 @@ def test_secao_espessura_e_elementos_que_faltam(tmp_path):
     assert len(textos) == 5 and res.conferidos["vigas"] == 1
 
 
-def test_planta_transladada_e_descontada():
-    """O DXF inserido em (1000; 500) cm: todos os pilares deslocados do mesmo vetor; informado uma vez e descontado
-    nas posições, nas vigas e no contorno da laje."""
+def test_planta_transladada_e_cobrada_no_absoluto():
+    """O DXF inserido em (1000; 500) cm na Cobertura: o vetor comum aos pilares é avisado uma vez e, por decisão do
+    Eng. Rodrigo (27/11/2026, D-680), cada elemento deslocado continua como diferença: os três pilares (afastados
+    √(1000² + 500²) = 1118,03 cm), o eixo da VC1 e o contorno da LC1."""
     a = ida.pacote(origem())
     b = copy.deepcopy(a)
     mover = lambda p: [p[0] + 1000.0, p[1] + 500.0]       # noqa: E731
@@ -122,9 +124,11 @@ def test_planta_transladada_e_descontada():
             for lj in pl["lajes"]:
                 lj["contorno"] = [mover(p) for p in lj["contorno"]]
     res = ci.conferir(a, b)
-    assert res.diferencas == []
-    assert res.avisos == ["Cobertura: a planta no TQS está transladada de (1000; 500) cm em relação à do Estructo; "
-                          "posições comparadas sem a translação (D-680)"]
+    assert res.avisos == ["Cobertura: a planta inteira no TQS está transladada de (1000; 500) cm em relação à do "
+                          "Estructo (DXF inserido fora da origem?); as posições são cobradas no absoluto (D-680)"]
+    assert [(d.elemento, d.campo.split(",")[0]) for d in res.diferencas] == [
+        ("PA", "centro (cm)"), ("PB", "centro (cm)"), ("PC", "centro (cm)"), ("VC1", "eixo"), ("LC1", "contorno")]
+    assert "afastado 1118,03 cm" in res.diferencas[0].campo
 
 
 def test_retangular_girado_90_e_viga_ao_contrario_sao_iguais():
@@ -199,3 +203,31 @@ def test_comando_conferir_a_montagem(qtbot, tmp_path):
     assert cm_.conferir_montagem_tqs() is True
     cm_.pedir_importacao_tqs = lambda fck: None                       # cancelado
     assert cm_.conferir_montagem_tqs() is False
+
+
+def test_trazer_do_tqs_sem_procurar_pastas(qtbot, tmp_path):
+    """Enviar ao TQS grava a pasta da ida; o script do TQS grava nela o tqs_edificio.json; «Trazer do TQS» acha tudo
+    sozinho, confere a montagem e abre a comparação na pasta do edifício montado."""
+    import json
+    from estructo.modelo import Obra, Projeto
+    from estructo_ui.janela_principal import JanelaPrincipal, configuracoes_do_usuario
+    janela = JanelaPrincipal()
+    qtbot.addWidget(janela)
+    cm_ = janela.comandos_modelador
+    mostrado, comparou = [], []
+    cm_.mostrar_consulta = lambda titulo, linhas, nota="": mostrado.append(linhas)
+    cm_.comparar_tqs = lambda: comparou.append(str(configuracoes_do_usuario().value("tqs/pasta_resultados")))
+    cm_.escolher_pasta_trazer = lambda: ""
+    janela.definir_projeto(Projeto(obra=Obra("x"), edificios=[origem()]))
+    destino = Path(cm_.enviar_ao_tqs(str(tmp_path / "ida")))
+    assert cm_.trazer_do_tqs() is False                                # ainda não montado: pede a pasta, cancelado
+    pasta = pasta_montada(tmp_path)
+    (destino / "tqs_edificio.json").write_text(json.dumps(
+        {"formato": "estructo-tqs-montado", "edificio": "EDIF", "pasta": str(pasta), "processado": True}),
+        encoding="utf-8")
+    globais = []
+    janela.processar_global = lambda grupos, titulo, e: globais.append(grupos) or "feito"   # sem o do Estructo
+    assert cm_.trazer_do_tqs() is True
+    assert ("Resultado", "o lançamento no TQS confere com o Estructo (1 mm)") in mostrado[-1]
+    assert comparou == [str(pasta)]
+    assert globais == [("formas", "grelhas", "portico", "vigas", "pilares", "fundacoes")]   # roda o global antes

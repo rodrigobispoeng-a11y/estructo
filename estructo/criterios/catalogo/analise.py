@@ -34,6 +34,35 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("analise_desaprumo_reducao_prumadas", "Desaprumo: reduzir θ1 pelo número de prumadas (1 sim, 0 não)",
                       "Análise global", 0.0, 0.0, 1.0, "adimensional", "11.3.3.4.1 (D-191)", ("escritório", "edifício"),
                       ("estabilidade global (γz)", "efeitos de 2ª ordem")),
+    # Fatia 1 de vento e estabilidade (27/11/2026): vento (NBR 6123:2023) e desaprumo (11.3.3.4.1) como casos do
+    # pórtico no processamento global. Desligado até a comparação com o TQS (D-368, decisão do Eng. Rodrigo)
+    DefinicaoCriterio("analise_acoes_horizontais", "Ações horizontais (vento e desaprumo) no processamento (1 sim, 0 não)",
+                      "Análise global", 0.0, 0.0, 1.0, "adimensional", "11.3.3.4.1; NBR 6123:2023 (D-368)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)", "efeitos de 2ª ordem")),
+    # D-366 (Eng. Rodrigo, 27/11/2026): S2 no meio de cada faixa entre pisos, como o TQS; o roteiro do IBRACON toma a
+    # cota do piso
+    DefinicaoCriterio("vento_cota_s2", "Vento: altura em que se toma o S2 de cada faixa entre pisos", "Análise global",
+                      "meio da faixa (TQS)", 0.0, 0.0, "adimensional", "NBR 6123:2023, 5.3.3 (D-366)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)", "efeitos de 2ª ordem"),
+                      tipo="escolha", opcoes=("meio da faixa (TQS)", "cota do piso (IBRACON)")),
+    # S.11c: α1 do parâmetro de instabilidade para n ≥ 4 pelo tipo de contraventamento (15.5.2)
+    DefinicaoCriterio("alfa1_contraventamento", "Estabilidade: contraventamento para o α1 do parâmetro α (n ≥ 4)",
+                      "Análise global", "usual (0,6)", 0.0, 0.0, "adimensional", "15.5.2",
+                      ("escritório", "edifício"), ("estabilidade global (γz)",),
+                      tipo="escolha", opcoes=("usual (0,6)", "só pórticos (0,5)", "só pilares-parede (0,7)")),
+    # S.11c2: FAVt do relatório de estabilidade (indicador como o do TQS, D-370): fração dos deslocamentos horizontais
+    # das cargas verticais que entra no M2 de cada combinação (padrões do TQS para PP e permanentes; variável 1)
+    DefinicaoCriterio("favt_deslocamento_pp", "Estabilidade (FAVt): fração do deslocamento horizontal pelo peso próprio",
+                      "Análise global", 0.5, 0.0, 1.0, "adimensional", "critério de modelo (D-370)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)",)),
+    DefinicaoCriterio("favt_deslocamento_permanente",
+                      "Estabilidade (FAVt): fração do deslocamento horizontal pelas cargas permanentes",
+                      "Análise global", 0.75, 0.0, 1.0, "adimensional", "critério de modelo (D-370)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)",)),
+    DefinicaoCriterio("favt_deslocamento_variavel",
+                      "Estabilidade (FAVt): fração do deslocamento horizontal pelas cargas variáveis",
+                      "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-370, conservador)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # Espaçamento da malha da grelha nas lajes maciças: 35 cm por padrão, como no TQS (Eng. Rodrigo, 08/11/2026,
     # DUVIDAS D-18; GRE_ESPACHORJP/GRE_ESPACVERJP no mapa de calibração). Cada tipo de laje terá o seu padrão;
     # nervuradas e treliçadas entram com o tipo de laje correspondente (funcionalidade "lajes_nervuradas").
@@ -253,6 +282,12 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "inercia_lajes": ("Análise", "Lajes"),
     "gama_z_nos_fixos": ("Análise",),
     "analise_desaprumo_reducao_prumadas": ("Análise",),
+    "analise_acoes_horizontais": ("Análise",),
+    "vento_cota_s2": ("Análise",),
+    "alfa1_contraventamento": ("Análise",),
+    "favt_deslocamento_pp": ("Análise",),
+    "favt_deslocamento_permanente": ("Análise",),
+    "favt_deslocamento_variavel": ("Análise",),
     "grelha_espacamento_macica": ("Análise", "Lajes"),
     "portico_flexibilizar_ligacoes": ("Análise", "Vigas", "Pilares"),
     "portico_lepmol": ("Análise",),

@@ -146,6 +146,30 @@ def test_comparacao_por_lance_e_tolerancia():
     assert not avisos
 
 
+def test_momentos_do_caso_1_cobrados_pelo_valor():
+    """D-655 item 3, decidido pelo Eng. Rodrigo em 27/11/2026 (momentos cobrados). P1 lance 1 no CARPIL (barras 58, 57
+    e 56 do piso 1): |My| das pontas 0,06 0,01 0,01 0,04 0,07 0,03 → 0,07 tf·m; |Mz| 0,01 0,48 0,58 0,07 0,63 0,39 →
+    0,63 tf·m. Pareados pelo valor: maior 0,63 e menor 0,07. Piso físico = 1 % do maior |M| do edifício no TQS
+    (0,63 tf·m, P1 piso 1; P1 piso 2 tem 0,31 e P2 0,28). Arredondamento da listagem 0,005 tf·m.
+    Limites: maior 0,005 + 0,0063 + 0,02·0,63 = 0,0239 tf·m; menor 0,005 + 0,0063 + 0,02·0,07 = 0,0127 tf·m."""
+    import dataclasses
+    s, li, c = rp.ler_selec(SELEC), rp.ler_lispil(LISPIL), rp.ler_carpil(CARPIL)
+    lim_maior, lim_menor = 0.0239 * G, 0.0127 * G
+    base = _est(None, None)
+    est = {"P1": [dataclasses.replace(base, m_maior=0.63 * G + 0.9 * lim_maior, m_menor=0.07 * G + 1.2 * lim_menor)]}
+    comps, _ = cp.comparar_edificio(s, li, c, est)
+    lin = {(x.vao, x.grandeza): x for x in comps[0].linhas}
+    maior = lin[(1, "|M| máx, eixo de maior momento (G + Q)")]
+    menor = lin[(1, "|M| máx, eixo de menor momento (G + Q)")]
+    assert maior.tqs == pytest.approx(0.63 * G) and maior.situacao == OK
+    assert menor.tqs == pytest.approx(0.07 * G) and menor.situacao == FORA
+    assert "item 8" in maior.criterio and "pareado pelo valor" in maior.criterio
+    # sem o pórtico guardado no Estructo: informativo, não reprova
+    comps, _ = cp.comparar_edificio(s, li, c, {"P1": [base]})
+    lin = {(x.vao, x.grandeza): x for x in comps[0].linhas}
+    assert lin[(1, "|M| máx, eixo de maior momento (G + Q)")].situacao == INFO
+
+
 def test_armadura_diferente_fica_fora_e_lances_a_mais_avisam():
     s, li, c = rp.ler_selec(SELEC), rp.ler_lispil(LISPIL), rp.ler_carpil(CARPIL)
     est = {"p 1": [_est(None, None, "8 ø10", 8, 10.0), _est(None, None), _est(None, None)]}
@@ -174,6 +198,11 @@ def test_normais_verticais_do_estructo(fatia):
         (n,) = ns[p.pilar_id]
         assert n.n_topo == pytest.approx(30.0 * 5.0 / 2, rel=1e-9)
         assert n.n_base == pytest.approx(30.0 * 5.0 / 2 + 25.0 * 0.50 * 0.20 * 3.00, rel=1e-9)
+    # momentos (D-655 item 3): viga numa direção só e pórtico simétrico → os dois pilares com o mesmo |M| no eixo da
+    # viga e nada no outro (verificação por simetria, sem valor de oráculo)
+    ms = [ns[p.pilar_id][0] for p in fatia.ordenados()]
+    assert ms[0].m_maior == pytest.approx(ms[1].m_maior, rel=1e-6) and ms[0].m_maior > 0
+    assert all(m.m_menor == pytest.approx(0.0, abs=1e-6 * ms[0].m_maior) for m in ms)
     lances = cp.lances_do_estructo(fatia)
     (l1,) = lances["P1"]
     assert (l1.numero, l1.nivel) == (1, "Térreo")

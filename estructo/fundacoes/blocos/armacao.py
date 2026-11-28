@@ -151,12 +151,43 @@ class EstriboArranque:
 
 
 @dataclass(frozen=True)
+class Suspensao:
+    """Q.9c3 (D-696): barra de suspensão da estaca tracionada da treliça B3 (Q.5d): As = T/fyd (cm², a maior das
+    combinações), da cabeça da estaca até o topo do bloco."""
+    estaca: str
+    x: float
+    y: float
+    diametro: float                     # m
+    as_cm2: float
+
+
+def suspensoes_da_trelica(trelica, bloco: Bloco | None) -> dict[str, float]:
+    """Q.9c3: estaca → As (cm²) das barras de suspensão tracionadas da treliça (As = T/fyd, B3)."""
+    nos = trelica.modelo.nos
+    saida: dict[str, float] = {}
+    for b in trelica.barras:
+        if b.barra.tipo != "suspensao" or b.forca <= 0 or 1e4 * b.as_nec < MIN_AS:
+            continue
+        no = next(n for n in (nos[b.barra.i], nos[b.barra.j]) if n.tipo == "estaca")
+        saida[no.dono] = max(saida.get(no.dono, 0.0), 1e4 * b.as_nec)
+    return saida
+
+
+def _arranque_sem_barra(trelica, b) -> bool:
+    """Arranque tracionado sem a barra do pilar dimensionada (nó do pilar com bitola 0): a força é provisória e nenhuma
+    peça do bloco a leva (Q.5d3). Com a barra do pilar, a armadura do pilar leva a tração e o `nos.verificar` confere a
+    ancoragem dela no bloco (Q.9c3)."""
+    nos = trelica.modelo.nos
+    return all(getattr(nos[k], "bitola", 0) <= 0 for k in (b.barra.i, b.barra.j))
+
+
+@dataclass(frozen=True)
 class TiranteSuperior:
     """Q.9c1 (D-668): tirante superior da treliça B3 numa direção das barras (x ou y). `as_cm2`: a maior soma, num
     corte perpendicular à direção, das componentes das áreas dos tirantes superiores tracionados que o atravessam
     (As = T/fyd), como `secoes_uniformes`; `faixa`: largura (m) em que as barras da malha superior contam para ele, a
-    menor dimensão, perpendicular à direção, das seções (pilar ou estaca) em que esses tirantes chegam (hipótese
-    conservadora da D-668: só as barras sobre o pilar)."""
+    menor dimensão, perpendicular à direção, das seções (pilar ou estaca) em que esses tirantes chegam mais a altura
+    útil d (D-668 item 1, Eng. Rodrigo, 27/11/2026), no máximo a dimensão do bloco."""
     direcao: str
     as_cm2: float
     faixa: float
@@ -195,6 +226,8 @@ class Necessidades:
     flexivel: bool = False              # Q.7: armação pelo bloco flexível (malha uniforme no fundo, D-650)
     # Q.9c1 (D-668): tirantes superiores tracionados da treliça, por direção das barras (`TiranteSuperior`)
     superiores: tuple = ()
+    # Q.9c3 (D-696): suspensão das estacas tracionadas (`Suspensao`), a maior das combinações por estaca
+    suspensoes: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -282,6 +315,7 @@ def necessidades(res, arranque: Arranque | None = None, estribos: EstriboArranqu
     linhas: dict[tuple[str, float], float] = {}
     lados: dict[tuple, Lado] = {}
     sups: dict[tuple, TiranteSuperior] = {}
+    susp: dict[str, float] = {}
     avisos: set[str] = set()
     for c in res.combinacoes:
         if c.complementares.suspensao_exigida:
@@ -293,10 +327,13 @@ def necessidades(res, arranque: Arranque | None = None, estribos: EstriboArranqu
             k = (t.direcao,)
             if k not in sups or t.as_cm2 > sups[k].as_cm2 or (t.as_cm2 == sups[k].as_cm2 and t.faixa < sups[k].faixa):
                 sups[k] = t
+        for est, a_s in suspensoes_da_trelica(c.trelica, getattr(res, "bloco", None)).items():
+            susp[est] = max(susp.get(est, 0.0), a_s)
         for b in c.trelica.barras:
-            if b.forca > 0 and 1e4 * b.as_nec >= MIN_AS and b.barra.tipo in ("suspensao", "arranque"):
-                raise ForaDoDominio(f"tirante {b.barra.tipo} tracionado na combinação {c.combinacao}: o detalhe "
-                                    "automático ainda não arma esse tirante (Q.9c)")
+            if b.forca > 0 and 1e4 * b.as_nec >= MIN_AS and b.barra.tipo == "arranque" \
+                    and _arranque_sem_barra(c.trelica, b):
+                raise ForaDoDominio(f"arranque tracionado na combinação {c.combinacao} sem a armadura do pilar "
+                                    "dimensionada: o detalhe automático precisa das barras do pilar (Q.5d3)")
         for chave, a in linhas_tirantes(c.trelica).items():
             linhas[chave] = max(linhas.get(chave, 0.0), a)
         ux, uy = secoes_uniformes(c.trelica)
@@ -305,11 +342,24 @@ def necessidades(res, arranque: Arranque | None = None, estribos: EstriboArranqu
             if chave not in lados or lado.as_cm2 > lados[chave].as_cm2:
                 lados[chave] = lado
     faixas = tuple(Faixa(d, p, a) for (d, p), a in sorted(linhas.items()))
+    for k, a in sorted(susp.items()):
+        avisos.add(f"estaca {k} tracionada: a armadura da estaca sobe até o topo do bloco com gancho e leva a "
+                   f"suspensão, As ≥ {a:.2f} cm² (D-696)")
     if sups:
-        avisos.add("tirante superior armado pela malha superior com a taxa da faixa sobre o pilar na largura toda "
-                   "(hipótese conservadora, D-668)")
+        avisos.add("tirante superior armado pela malha superior com a taxa da faixa do pilar + d na largura toda "
+                   "(D-668)")
     return Necessidades(dist_x, dist_y, faixas, face, uni_x, uni_y, arranque, estribos, tuple(sorted(avisos)),
-                        tuple(lados[k] for k in sorted(lados)), superiores=tuple(sups[k] for k in sorted(sups)))
+                        tuple(lados[k] for k in sorted(lados)), superiores=tuple(sups[k] for k in sorted(sups)),
+                        suspensoes=_suspensoes(res, susp))
+
+
+def _suspensoes(res, susp: dict[str, float]) -> tuple[Suspensao, ...]:
+    """D-696 (Eng. Rodrigo, 28/11/2026: «só a espera da estaca»): sem peça no bloco; a armadura da estaca sobe até o
+    topo com gancho e leva a suspensão (o aviso dá a área pedida, a ancoragem é a do `nos.verificar`)."""
+    if not susp:
+        return ()
+    estacas = {e.id: e for e in res.bloco.estacas}
+    return tuple(Suspensao(k, estacas[k].x, estacas[k].y, estacas[k].diametro, a) for k, a in sorted(susp.items()))
 
 
 def lados_tirantes(trelica) -> dict[tuple, Lado]:
@@ -378,7 +428,7 @@ def _secoes(trelica, tipo: str) -> tuple[float, float]:
 def tirantes_superiores(trelica, bloco: Bloco) -> tuple[TiranteSuperior, ...]:
     """Q.9c1 (D-668): os tirantes superiores tracionados da treliça por direção das barras: a maior soma por corte
     (`_secoes`, As = T/fyd) e a faixa, a menor largura perpendicular das seções em que eles chegam (pilar: extensão do
-    contorno; estaca: diâmetro)."""
+    contorno; estaca: diâmetro) mais d, no máximo o lado do bloco (D-668)."""
     nos = trelica.modelo.nos
     usadas = [b for b in trelica.barras if b.barra.tipo == "superior" and b.forca > 0 and 1e4 * b.as_nec >= MIN_AS]
     if not usadas:
@@ -397,7 +447,11 @@ def tirantes_superiores(trelica, bloco: Bloco) -> tuple[TiranteSuperior, ...]:
             continue
         donos = {nos[i].dono for b in usadas for i in (b.barra.i, b.barra.j)
                  if abs(nos[b.barra.j].xyz[comp] - nos[b.barra.i].xyz[comp]) > 1e-9}
-        saida.append(TiranteSuperior(d, a_s, min(largura(o, k) for o in donos)))
+        # D-668 item 1 (Eng. Rodrigo, 27/11/2026): faixa = seção + d (d/2 de cada lado, abertura da biela sob o pilar
+        # até a altura útil, Schlaich, Schäfer e Jennewein, 1987), no máximo a dimensão do bloco
+        d_util = bloco.altura - trelica.modelo.d_linha
+        lado = max(p[k] for p in bloco.contorno) - min(p[k] for p in bloco.contorno)
+        saida.append(TiranteSuperior(d, a_s, min(lado, min(largura(o, k) for o in donos) + d_util)))
     return tuple(saida)
 
 

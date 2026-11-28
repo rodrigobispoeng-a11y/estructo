@@ -10,8 +10,9 @@ Regras (D-680):
 - Tolerância do item 1 da tabela de tolerâncias (coordenadas e seções): 1 mm = 0,1 cm.
 - Plantas pareadas pelo nome sem acento e sem caixa; se nenhuma bater e o número for o mesmo, pela ordem de baixo para
   cima, com aviso.
-- Translação: o DXF pode ter sido inserido fora da origem. Se todos os pilares pareados de uma planta estão deslocados
-  do mesmo vetor (folga de 1 mm), o vetor é informado uma vez e descontado nas posições daquela planta.
+- Posição absoluta (decisão do Eng. Rodrigo em 27/11/2026, D-680): nada é descontado. Se todos os pilares pareados de
+  uma planta estão deslocados do mesmo vetor (folga de 1 mm), o vetor é informado uma vez, para achar a causa (DXF
+  inserido fora da origem), e cada elemento continua como diferença.
 - Pilar retangular com b e h trocados e ângulo 90° a mais é a mesma seção.
 - Viga: b, h e o eixo (distância de cada vértice de um lado à poligonal do outro, nos dois sentidos; a ordem dos
   pontos não importa). Laje: espessura, rebaixo, o ponto interno da origem dentro do contorno do TQS e as cargas por
@@ -169,10 +170,6 @@ def afastamento_dos_eixos(a: list, b: list) -> float:
     return max(max(_dist_poligonal(p, b) for p in a), max(_dist_poligonal(p, a) for p in b))
 
 
-def _menos(pontos, d):
-    return [(p[0] - d[0], p[1] - d[1]) for p in pontos]
-
-
 def conferir(origem: dict, tqs: dict) -> Resultado:
     """Compara dois pacotes de ida (`ida.pacote`): o do edifício do Estructo e o do edifício lido do TQS."""
     difs: list[Diferenca] = []
@@ -199,13 +196,12 @@ def conferir(origem: dict, tqs: dict) -> Resultado:
         lo, lt = _lances(po[k], proprio), _lances(pt[k], traduz)
         for kp in lo.keys() & lt.keys():
             centros.setdefault(kp, []).append((tuple(lo[kp]["centro"]), tuple(lt[kp]["centro"])))
-    desloc: dict[str, tuple[float, float]] = {}
     for kp, cs in centros.items():
         d = translacao(cs) if len(cs) >= 2 else None
         if d is not None:
-            desloc[kp] = d
-            avisos.append(f"{nome_origem.get(kp, kp)}: a planta no TQS está transladada de ({_n(d[0])}; {_n(d[1])}) cm "
-                          "em relação à do Estructo; posições comparadas sem a translação (D-680)")
+            avisos.append(f"{nome_origem.get(kp, kp)}: a planta inteira no TQS está transladada de ({_n(d[0])}; "
+                          f"{_n(d[1])}) cm em relação à do Estructo (DXF inserido fora da origem?); as posições são "
+                          "cobradas no absoluto (D-680)")
     for k in comuns:
         a, b = po[k], pt[k]
         nome = a["nome"]
@@ -222,15 +218,13 @@ def conferir(origem: dict, tqs: dict) -> Resultado:
             planta = nome_origem.get(kp, kp)
             if not _mesma_secao(x, y):
                 difs.append(Diferenca(planta, nome, "seção (cm)", _secao_txt(x), _secao_txt(y)))
-            d = desloc.get(kp, (0.0, 0.0))
-            cy = (y["centro"][0] - d[0], y["centro"][1] - d[1])
+            cy = tuple(y["centro"])
             if math.dist(x["centro"], cy) > TOL_CM:
                 difs.append(Diferenca(planta, nome, f"centro (cm), afastado {_n(math.dist(x['centro'], cy))} cm",
                                       _xy(x["centro"]), _xy(cy)))
 
     for o, t in pares:
         planta = o["nome"]
-        d = desloc.get(_chave(planta), (0.0, 0.0))
         vo, vt = _por_nome(o["vigas"]), _por_nome(t["vigas"])
         comuns = _sobras(planta, "viga", vo, vt, difs)
         contagem["vigas"] += len(comuns)
@@ -241,7 +235,7 @@ def conferir(origem: dict, tqs: dict) -> Resultado:
                     difs.append(Diferenca(planta, a["nome"], f"{campo} (cm)", _n(a[campo]), _n(b[campo])))
             if abs(a.get("dfs", 0.0) - b.get("dfs", 0.0)) > TOL_CM:
                 difs.append(Diferenca(planta, a["nome"], "rebaixo DFS (cm)", _n(a["dfs"]), _n(b["dfs"])))
-            afast = afastamento_dos_eixos(a["pontos"], _menos(b["pontos"], d))
+            afast = afastamento_dos_eixos(a["pontos"], b["pontos"])
             if afast > TOL_CM:
                 difs.append(Diferenca(planta, a["nome"], "eixo", f"{len(a['pontos'])} pontos",
                                       f"{len(b['pontos'])} pontos, afastado até {_n(afast)} cm"))
@@ -258,7 +252,7 @@ def conferir(origem: dict, tqs: dict) -> Resultado:
             for campo, rotulo in (("espessura", "espessura (cm)"), ("rebaixo", "rebaixo (cm)")):
                 if abs(a[campo] - b[campo]) > TOL_CM:
                     difs.append(Diferenca(planta, a["nome"], rotulo, _n(a[campo]), _n(b[campo])))
-            contorno = _menos(b["contorno"], d)
+            contorno = b["contorno"]
             if pg.ponto_no_poligono(tuple(a["ponto"]), contorno) != pg.DENTRO:
                 difs.append(Diferenca(planta, a["nome"], "contorno", f"com o ponto {_xy(a['ponto'])} dentro",
                                       "sem esse ponto dentro"))

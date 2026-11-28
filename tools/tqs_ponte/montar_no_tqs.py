@@ -10,11 +10,15 @@ Uso (no Prompt, com o Python que vem com o TQS V26):
         ensaio: só lista o que faria; não importa o pacote TQS e não grava nada (padrão)
     python montar_no_tqs.py ...\\ida.json --gravar [--modelo MODELO-PADRÃO-ESTRUCTO] [--nome EST-OBRA]
         cria o edifício NOVO na árvore do TQS e lança os elementos
+    python montar_no_tqs.py ...\\ida.json --tudo
+        cria, lança e processa em lote (T.11f); grava tqs_edificio.json ao lado do ida.json
+    Mais fácil: dois cliques no MONTAR-NO-TQS.bat que o «Enviar ao TQS» grava na pasta.
 
 Regras (D-681):
 - Nunca abre nem grava por cima de edifício existente: recusa se a pasta do nome novo já existe na árvore.
 - Modelo padrão: um edifício da árvore do TQS (aberto e salvo com o nome novo, que o duplica com os critérios) ou,
   se não houver edifício com esse nome, um modelo de edifício cadastrado (`TQSBuild.Building(nomodelo)`).
+- Critérios de comparação (D-658, decidida em 27/11/2026): modelo IV e vento desligado, salvo `--manter-criterios`.
 - Plantas refeitas de baixo para cima (`FloorsPlan.Clear` e `CreateAbove`), com pé-direito, classe e repetições.
 - Pilar: um lançamento por trecho de lances com a mesma seção, na primeira planta do trecho, com a lista de plantas
   do trecho (a do nascimento entra no primeiro trecho; D-590, a seção da planta é a do lance que chega a ela);
@@ -156,8 +160,9 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
 class Montador:
     """Traduz as operações do plano em chamadas do pacote `TQS` (TQSBuild e TQSModel, V26)."""
 
-    def __init__(self, TQSBuild, TQSModel, log=print):
+    def __init__(self, TQSBuild, TQSModel, log=print, criterios_comparacao: bool = True):
         self.B, self.M, self.log = TQSBuild, TQSModel, log
+        self.criterios_comparacao = criterios_comparacao
 
     def edificio(self, nome: str, modelo: str, plantas: list[tuple]) -> None:
         B = self.B
@@ -181,6 +186,14 @@ class Montador:
                 fp.SetRepetition(i, int(rep))
             if fck:
                 ed.materials.SetFloorPlanConcreteStrength(i, f"C{fck:g}")
+        if self.criterios_comparacao:
+            # D-658 (decidida pelo Eng. Rodrigo em 27/11/2026): edifício de comparação com modelo IV e sem vento, como
+            # o Estructo calcula hoje. Vento: zero casos de direção nos parâmetros NBR 6123 (o resto fica o do modelo)
+            ed.model.structuralModel = B.PORTICO_HORVER
+            vento = ed.loads.windloads
+            v0, s1, rug, s3, classe, _ncasos = vento.GetWindLoadParametersNBR()
+            vento.SetWindLoadParametersNBR(v0, s1, rug, s3, classe, 0)
+            self.log("critérios de comparação: modelo IV, sem vento (D-658)")
         if ed.file.SaveAs(nome) != 0:
             raise RuntimeError(f"o TQS não gravou o edifício {nome}")
         self.log(f"edifício {nome} gravado com {len(plantas)} plantas em {raiz / nome}")
@@ -265,6 +278,49 @@ class Montador:
         self.log("modelo salvo")
 
 
+# T.11f: processamento em lote na V26 (TQSExec) e o arquivo que liga a pasta da ida ao edifício montado
+PROCESSAMENTO = dict(floorPlan=2, slabs=1, beams=2, columnsData=1, columns=1, columnsReport=1, gridModel=1,
+                     gridDraw=0, gridExtr=1, gridAnalysis=1, gridSlabsTrnsf=1, frameModel=1, frameAnalysis=1,
+                     frameBeamsTrnsf=1, frameColumnsTrnsf=1, foundations=1)
+MONTADO = "tqs_edificio.json"
+
+
+def processar(TQSExec, nome: str) -> None:
+    """Processamento global do edifício novo pelo gerenciador do TQS em lote: plantas, grelha, pórtico, vigas
+    (dimensionamento: RELGER), pilares (LISPIL) e fundações (BLOCO.LST), as listagens que o «Comparar resultados» lê.
+    O `Job` grava o GERENCIADOR.DAT na pasta atual, que é a do edifício novo."""
+    job = TQSExec.Job()
+    job.EnterTask(TQSExec.TaskFolder(nome, TQSExec.TaskFolder.FOLDER_FRAMES))
+    job.EnterTask(TQSExec.TaskGlobalProc(**PROCESSAMENTO))
+    job.Execute()
+
+
+def gravar_montado(pasta_ida: Path, nome: str, pasta_tqs: str, processado: bool) -> Path:
+    """`tqs_edificio.json` ao lado do ida.json: o Estructo acha sozinho o edifício montado («TQS › Trazer do TQS»)."""
+    import datetime
+    arq = Path(pasta_ida) / MONTADO
+    arq.write_text(json.dumps({"formato": "estructo-tqs-montado", "versao": 1, "edificio": nome, "pasta": pasta_tqs,
+                               "processado": processado,
+                               "data": datetime.datetime.now().strftime("%Y-%m-%d %H:%M")},
+                              ensure_ascii=False, indent=1), encoding="utf-8")
+    return arq
+
+
+def importar_tqs():
+    """O pacote `TQS` do Python do TQS; se este Python não o enxerga, procura nas pastas vizinhas do executável."""
+    try:
+        from TQS import TQSBuild, TQSExec, TQSModel
+        return TQSBuild, TQSModel, TQSExec
+    except ImportError:
+        exe = Path(sys.executable).resolve()
+        for pasta in (exe.parent, exe.parent.parent, exe.parent.parent / "Python", exe.parent.parent.parent / "Python"):
+            if (pasta / "TQS" / "__init__.py").is_file():
+                sys.path.insert(0, str(pasta))
+                from TQS import TQSBuild, TQSExec, TQSModel
+                return TQSBuild, TQSModel, TQSExec
+        raise SystemExit("não achei o pacote TQS: rode com o Python que vem com o TQS V26 (veja MONTAR-NO-TQS.bat)")
+
+
 def nome_do_edificio(dados: dict) -> str:
     base = re.sub(r"[^\w-]+", "-", dados["edificio"]["nome"]).strip("-").upper() or "EDIFICIO"
     return f"EST-{base}"[:40]
@@ -276,7 +332,13 @@ def main(argv=None) -> int:
     ap.add_argument("--gravar", action="store_true", help="cria o edifício (sem isto, só o ensaio)")
     ap.add_argument("--modelo", default=MODELO_PADRAO, help=f"modelo padrão (padrão: {MODELO_PADRAO})")
     ap.add_argument("--nome", help="nome do edifício novo (padrão: EST-<nome do edifício>)")
+    ap.add_argument("--processar", action="store_true", help="depois de montar, processa no TQS em lote")
+    ap.add_argument("--tudo", action="store_true", help="o mesmo que --gravar --processar")
+    ap.add_argument("--manter-criterios", action="store_true",
+                    help="não forçar modelo IV e vento desligado (padrão de comparação, D-658)")
     args = ap.parse_args(argv)
+    if args.tudo:
+        args.gravar = args.processar = True
     dados = json.loads(Path(args.ida).read_text(encoding="utf-8"))
     ops, avisos = plano(dados)
     nome = args.nome or nome_do_edificio(dados)
@@ -285,11 +347,16 @@ def main(argv=None) -> int:
     if not args.gravar:
         print("\nENSAIO: nada foi gravado. Para criar o edifício, rode de novo com --gravar.")
         return 0
-    from TQS import TQSBuild, TQSModel                    # só na máquina do TQS
-    m = Montador(TQSBuild, TQSModel)
+    TQSBuild, TQSModel, TQSExec = importar_tqs()          # só na máquina do TQS
+    m = Montador(TQSBuild, TQSModel, criterios_comparacao=not args.manter_criterios)
     m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"])
     m.modelo([op for op in ops if op[0] != "planta"])
-    print(f"\nPronto. Abra {nome} no TQS, processe e use «TQS › Conferir a montagem» no Estructo.")
+    pasta_tqs = str(Path(TQSBuild.BuildingRoot()) / nome)
+    if args.processar:
+        print("processando no TQS (lote)...")
+        processar(TQSExec, nome)
+    gravar_montado(Path(args.ida).resolve().parent, nome, pasta_tqs, args.processar)
+    print(f"\nPronto: {pasta_tqs}. No Estructo, «TQS › Trazer do TQS» confere a montagem e compara os resultados.")
     return 0
 
 

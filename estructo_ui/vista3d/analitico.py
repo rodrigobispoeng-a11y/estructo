@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QScrollArea, QSlider, QSplitter, QVBoxLayout, QWidget)
 
 from estructo.analitico import vista as va
+from estructo.analitico.visualizador_esforcos import direcao
 from estructo_ui.tema import CORES
 from estructo_ui.vista3d.widget import Vista3D
 
@@ -58,6 +59,8 @@ class OpcoesVista:
     caso: str | None = None
     ocultos: set = field(default_factory=set)       # elementos físicos ocultos na vista analítica
     nomes: set = field(default_factory=lambda: set(NOMES_PADRAO))   # tipos com o nome do elemento nas barras
+    tipos_apoio: set | None = None   # só estes tipos de vínculo (engaste, articulado, mola, apoio_z, ...); None = todos
+    direcoes: set | None = None      # só barras nestas direções (X, Y, Z, outras); None = todas
 
 
 def tamanho_base(cena: va.CenaAnalitica) -> float:
@@ -135,7 +138,8 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
             saida["muros"] = [faces, linhas(arestas, CAMADAS["muros"][1], 1.0)]
     for tipo in ("laje", "viga", "pilar", "rigido", "elo"):
         if tipo in opcoes.camadas:
-            seg = [(t.a, t.b) for t in cena.tracos if t.tipo == tipo and t.elemento_id not in ocultos]
+            seg = [(t.a, t.b) for t in cena.tracos if t.tipo == tipo and t.elemento_id not in ocultos
+                   and (opcoes.direcoes is None or direcao(t.a, t.b) in opcoes.direcoes)]
             if seg:
                 saida[tipo] = [linhas(seg, CAMADAS[tipo][1], 2.5 if tipo in ("viga", "pilar") else 1.5)]
     if "nos" in opcoes.camadas and cena.marcas:
@@ -151,6 +155,8 @@ def atores(cena: va.CenaAnalitica, opcoes: OpcoesVista, nomes: dict[str, str] | 
         cubos, esferas, muro = [], [], []
         for ap in cena.apoios:
             if ap.elemento_id in ocultos:
+                continue
+            if opcoes.tipos_apoio is not None and ap.tipo not in opcoes.tipos_apoio:
                 continue
             if ap.tipo == "apoio_muro":                 # S.7a: placa sob a peça apoiada no muro não integrado
                 f = vtkCubeSource()

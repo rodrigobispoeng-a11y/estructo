@@ -206,3 +206,18 @@ def test_cor_por_bitola(tmp_path):
     assert cores[0.005] == pytest.approx(CORES_BITOLA[5.0]) and cores[0.010] == pytest.approx(CORES_BITOLA[10.0])
     assert cores[0.005] != cores[0.010]
     assert len([s for s in f.by_type("IfcSurfaceStyle") if s.Name.startswith("Aço")]) == 2
+
+
+def test_viga_alinhada_pelo_centro():
+    """BIM.2c (D-930). Oráculo à mão: detalhe da viga 14,2 × 0,2 × 0,6 m (de face externa a face externa dos pilares,
+    canto na origem local); no 3D o sólido recortado vai de x = 0,3 a 14,1 (13,8 m), y de 5 a 5,2, z de 2,4 a 3,0.
+    Centros: local x = 7,1 → mundo 7,2, logo translação (0,1; 5; 2,4). Sem folga (outros tipos) não encaixa."""
+    from estructo.bim.exportar_ifc import transformacao_por_caixas
+    loc, mundo = ((0, 0, 0), (14.2, 0.2, 0.6)), ((0.3, 5.0, 2.4), (14.1, 5.2, 3.0))
+    ang, origem = transformacao_por_caixas(loc, mundo, folga_comprimento=0.8)
+    assert ang == pytest.approx(0) and origem == pytest.approx((0.1, 5.0, 2.4))
+    assert transformacao_por_caixas(loc, mundo) is None
+    # viga em y (girada): detalhe 10,75 × 0,2; sólido de y = 0,1 a 10,35 em x de 2 a 2,2
+    ang, origem = transformacao_por_caixas(((0, 0, 0), (10.75, 0.2, 0.6)), ((2.0, 0.1, 0), (2.2, 10.35, 0.6)),
+                                           folga_comprimento=0.8)
+    assert ang == pytest.approx(math.pi / 2)

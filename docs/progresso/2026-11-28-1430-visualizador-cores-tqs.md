@@ -1,4 +1,4 @@
-# 2026-11-28 14h30 UTC — Visualizador de esforços com a aparência do TQS V26
+## 28/11/2026 — Visualizador de esforços com a aparência do TQS V26
 
 Pedido do Eng. Rodrigo (28/11 13h49 UTC): «Pode fazer os ajustes para ficar igual ao TQS na aparência».
 

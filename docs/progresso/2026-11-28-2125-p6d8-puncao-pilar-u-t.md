@@ -13,4 +13,5 @@
   modelo (U e T nos três estilos sem colisões, reconhecimento). L, retângulo e circular: os 703 testes de punção
   passaram sem mudança.
 - Capturas: `docs/capturas/P6d8-pilar-em-U.png`, `-T.png`, `-U-pente.png`, `-T-pente.png`.
-- Pendências: ok visual do Eng. Rodrigo (D-493 item 4); U e T na calculadora isolada depois do #723.
+- Ok visual do Eng. Rodrigo em 28/11/2026 16h30 (Cuiabá), D-493 item 4 aceito.
+- Pendências: U e T na calculadora isolada depois do #723; a fila do #759 espera o #745.

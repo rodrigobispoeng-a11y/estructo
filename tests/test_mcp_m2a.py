@@ -65,7 +65,7 @@ def test_catalogo_nomes_niveis_e_assinatura():
                                  "consistencia", "mover", "copiar", "girar", "apagar", "criar_volumetria",
                                  "alterar_volumetria", "apagar_volumetria"}
     for nome, e in cat.CATALOGO.items():
-        assert e.nome == nome and e.nivel in (cat.LEITURA, cat.MODELAGEM) and e.descricao
+        assert e.nome == nome and e.nivel in (cat.LEITURA, cat.MODELAGEM, cat.PROCESSAMENTO) and e.descricao
         params = assinatura(e).parameters
         assert "projeto" not in params and "edificio" not in params
         if e.nivel == cat.MODELAGEM:

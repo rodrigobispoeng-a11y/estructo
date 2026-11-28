@@ -20,6 +20,9 @@ from dataclasses import dataclass, field, fields, is_dataclass
 from typing import Any, Callable
 
 LEITURA, MODELAGEM = "Leitura", "Modelagem"
+# M.3a (D-870): roda os processamentos validados sem mexer no modelo; a sessão decide onde roda (sem tela: na hora;
+# com tela: pela janela de andamento, M.3b)
+PROCESSAMENTO = "Processamento"
 ANGULOS_VOLUMETRIA = ("angulo", "angulo_revolucao")     # rad no núcleo, graus na borda
 
 
@@ -27,7 +30,7 @@ ANGULOS_VOLUMETRIA = ("angulo", "angulo_revolucao")     # rad no núcleo, graus 
 class EntradaCatalogo:
     nome: str
     funcao: Callable[..., Any]
-    nivel: str                                   # LEITURA ou MODELAGEM
+    nivel: str                                   # LEITURA, MODELAGEM ou PROCESSAMENTO
     descricao: str
     unidades: dict[str, str] = field(default_factory=dict)
     desfaz: bool = True
@@ -540,6 +543,92 @@ def pedido_composto(edificio, acoes: list[dict], descricao: str = ""):
         except (TypeError, ValueError, KeyError, IndexError, AttributeError, StopIteration) as erro:
             raise cmd.ComandoRecusado(f"ação {k} ({nome}): parâmetros inválidos ({erro})") from erro
     return cmd.diferenca_entre(edificio, copia, descricao or f"{len(acoes)} ações")
+
+
+# --- M.3a: processamento global e resultados (D-870) --------------------------------------------------------------
+GRUPOS_IA = ("grelhas", "vigas", "portico", "pilares", "fundacoes")    # os de `execucao_global.DO_GRUPO`
+ATRIBUTO_RESULTADOS = "_processamento_ia"     # no projeto, fora dos campos (não vai para o arquivo)
+
+
+def _ultimo(projeto) -> dict:
+    guardado = getattr(projeto, ATRIBUTO_RESULTADOS, None)
+    if guardado is None:
+        guardado = {}
+        setattr(projeto, ATRIBUTO_RESULTADOS, guardado)
+    return guardado
+
+
+def _texto_erro(valor) -> str | None:
+    return None if valor is None else (str(valor) or type(valor).__name__)
+
+
+def resumo_do_global(edificio, r, nomes_pav: dict[str, str]) -> dict:
+    """O `ResultadoGlobal` em JSON curto: por passo, erros e duração; por elemento, se atende e a mensagem de erro.
+    Só lê o que os processamentos validados de cada frente devolveram (nenhuma conta aqui)."""
+    vigas = []
+    for pav_id, grelha in r.vigas.items():
+        for v in sorted(grelha.vigas.values(), key=lambda v: v.nome):
+            vigas.append({"pavimento": nomes_pav.get(pav_id, pav_id), "id": v.viga_id, "nome": v.nome, "ok": v.ok,
+                          "erro": v.erro, "avisos": list(v.avisos)})
+    pilares = []
+    if r.pilares is not None:
+        for p in r.pilares.ordenados():
+            pilares.append({"id": p.pilar_id, "nome": p.nome, "ok": p.ok, "lances": len(p.lances),
+                            "erros": [f"{la.nivel}: {la.erro}" for la in p.lances if la.erro],
+                            "avisos": list(p.avisos)})
+    sapatas = [] if r.sapatas is None else [
+        {"id": s.sapata_id, "nome": s.nome, "ok": s.ok, "erro": _texto_erro(getattr(s, "erro", None))}
+        for s in r.sapatas.ordenadas()]
+    blocos = [] if r.blocos is None else [
+        {"id": b.bloco_id, "nome": b.nome, "ok": b.ok, "erro": _texto_erro(getattr(b, "erro", None))}
+        for b in r.blocos.ordenados()]
+    return {"edificio_id": edificio.id, "passos": list(r.passos), "ok": r.ok, "cancelado": r.cancelado,
+            "erros": dict(r.erros), "erros_vigas": {nomes_pav.get(k, k): v for k, v in r.erros_vigas.items()},
+            "duracao_s": {k: round(v, 3) for k, v in r.duracao.items()},
+            "avisos_portico": list(r.avisos_portico), "vigas": vigas, "pilares": pilares, "sapatas": sapatas,
+            "blocos": blocos,
+            "contagem": {nome: {"total": len(lista), "atendem": sum(1 for x in lista if x["ok"])}
+                         for nome, lista in (("vigas", vigas), ("pilares", pilares), ("sapatas", sapatas),
+                                             ("blocos", blocos))}}
+
+
+@registrar("processar", PROCESSAMENTO,
+           "Processamento global do edifício (pórtico espacial, grelhas e vigas, pilares, fundações) pelos motores "
+           "validados, sem detalhamento e sem mexer no modelo; as grelhas e o pórtico sempre entram, como no Dimensionar da tela. Devolve o resumo por elemento (atende ou não, erros); "
+           "o resultado fica guardado para `resultados_processamento`. Grupos: " + ", ".join(GRUPOS_IA) + ".",
+           desfaz=False)
+def processar(projeto, edificio_id: str = "", grupos: list[str] | None = None) -> dict:
+    from estructo import execucao_global as eg
+    from estructo import processamento as prc
+    from estructo.modelo.comandos import ComandoRecusado
+    e = edificio_do_projeto(projeto, edificio_id)
+    escolhidos = list(grupos) if grupos else list(GRUPOS_IA)
+    estranhos = [g for g in escolhidos if g not in GRUPOS_IA]
+    if estranhos:
+        raise ComandoRecusado(f"grupos desconhecidos: {', '.join(map(str, estranhos))} (use {', '.join(GRUPOS_IA)})")
+    escolhidos = list(dict.fromkeys(["grelhas", "portico", *escolhidos]))    # sempre entram, como no Dimensionar
+    r = eg.executar(projeto, e, escolhidos)
+    _ultimo(projeto)[e.id] = (prc.assinaturas(e, projeto.criterios), r, tuple(escolhidos))
+    return resumo_do_global(e, r, {p.id: p.nome for p in e.pavimentos})
+
+
+@registrar("resultados_processamento", LEITURA,
+           "Resumo do último `processar` desta sessão no edifício, com `desatualizado` verdadeiro quando o modelo ou "
+           "os critérios mudaram depois dele (as plantas alteradas vêm em `plantas_alteradas`).")
+def resultados_processamento(projeto, edificio_id: str = "") -> dict:
+    from estructo import processamento as prc
+    from estructo.modelo.comandos import ComandoRecusado
+    e = edificio_do_projeto(projeto, edificio_id)
+    guardado = _ultimo(projeto).get(e.id)
+    if guardado is None:
+        raise ComandoRecusado("o edifício ainda não foi processado nesta sessão (chame `processar`)")
+    assinaturas, r, grupos = guardado
+    atuais = prc.assinaturas(e, projeto.criterios)
+    alteradas = sorted(k for k in set(atuais) | set(assinaturas) if atuais.get(k) != assinaturas.get(k))
+    nomes = {p.id: p.nome for p in e.pavimentos}
+    return {**resumo_do_global(e, r, nomes), "grupos": list(grupos), "desatualizado": bool(alteradas),
+            "plantas_alteradas": [nomes.get(k, "dados do edifício e critérios" if k == prc.EDIFICIO else k)
+                                  for k in alteradas]}
 
 
 def como_json(valor: Any) -> Any:

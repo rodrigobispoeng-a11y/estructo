@@ -24,7 +24,7 @@ from mcp.server.mcpserver.exceptions import ResourceError, ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from estructo.aplicacao.catalogo import CATALOGO, LEITURA, MODELAGEM, EntradaCatalogo, como_json
+from estructo.aplicacao.catalogo import CATALOGO, LEITURA, MODELAGEM, PROCESSAMENTO, EntradaCatalogo, como_json
 from estructo.modelo.comandos import ComandoRecusado
 from estructo.mcp.sessao import NIVEL_EXECUCAO, PermissaoNegada, Sessao
 
@@ -92,6 +92,9 @@ def _ferramenta(sessao: Sessao, entrada: EntradaCatalogo, despachar=None):
 
 def _anotacoes(entrada: EntradaCatalogo) -> ToolAnnotations:
     leitura = entrada.nivel == LEITURA
+    if entrada.nivel == PROCESSAMENTO:       # M.3a: só lê o modelo, mas demora e guarda o resultado da sessão
+        return ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=False,
+                               open_world_hint=False)
     return ToolAnnotations(read_only_hint=leitura, destructive_hint=not leitura and not entrada.desfaz,
                            idempotent_hint=leitura, open_world_hint=False)
 

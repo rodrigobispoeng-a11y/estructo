@@ -6,9 +6,11 @@ Arranjo (como o detalhe do muro e o da sapata, sobre o documento do editor, `sap
 - CORTE A-A (ao longo de x, pelo meio da piscina) e, abaixo, CORTE B-B (ao longo de y): o concreto cortado (laje de
   fundo e as paredes que o plano corta), as barras desenhadas pelo eixo (as do plano do corte) e as cortadas em
   pontos, os nomes das posições e as cotas;
-- à direita dos cortes, o croqui de cada N com as pernas cotadas e a chamada «q N ø C/s C=» (o ferro do croqui é o que
+- à direita dos cortes, o croqui de cada N das paredes com as pernas cotadas e a chamada «q N ø C/s C=» (o ferro do croqui é o que
   conta na tabela: a quantidade é a da piscina inteira);
 - tabela de ferros, resumo de aço e notas à direita, embaixo.
+
+O fundo é detalhado como laje (PS.5d, `piscina_fundo_desenho`): as barras dele aparecem aqui só nos cortes.
 
 Coordenadas em m: nos cortes, u ao longo do plano (x ou y do modelo) e z a cota; os croquis em qualquer lugar da folha.
 """
@@ -235,6 +237,8 @@ def notas(calc, arm: ar.ArmacaoPiscina) -> list[str]:
              f"{sd.texto_cm(arm.cobrimento_solo)} cm nas faces com solo. Medidas em cm."),
             f"Aço {arm.aco}; concreto fck = {arm.fck:g} MPa.",
             "Forma das barras e ancoragens: hipótese D-830 (conservadora), a confirmar.",
+            *[f"Fundo {lj.nome}: armaduras nas plantas positiva e negativa do fundo (detalhado como laje)."
+              for lj in calc.entrada.lajes if lj.apoiada_no_solo][:1],
             "Juntas de concretagem com mata-junta (fita) entre o fundo e as paredes.",
             *arm.avisos]
 
@@ -256,11 +260,12 @@ def documento(calc, escala: int | None = None, perdas: float = 0.0) -> dd.Docume
     sd._transladar(bb, caixa_a[0] - cx[0], f.caixa()[1] - 2.0 * vao - cx[3])
     sd._titulo_corte(f, bb, "CORTE B-B")
     cortes = f.caixa()
-    # croquis em coluna à direita dos cortes, na ordem dos N
+    # croquis em coluna à direita dos cortes, na ordem dos N: só as paredes; o fundo é detalhado como laje, nas plantas
+    # de armação (`piscina_fundo_desenho`; pedido de 28/11/2026 15h48), e entra aqui só nos cortes
     x = cortes[2] + 2.0 * vao
     y = cortes[3]
     largura = 0.0
-    for pos in arm.posicoes:
+    for pos in (p for p in arm.posicoes if p.parte != "fundo"):
         objs = _croqui(f, arm, pos)
         c = f.caixa(objs)
         sd._mover_croqui(objs, x - c[0], y - c[3])

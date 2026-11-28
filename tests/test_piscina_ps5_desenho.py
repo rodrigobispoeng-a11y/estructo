@@ -26,11 +26,12 @@ def _textos(doc):
 
 
 def test_tabela_igual_a_armacao(calc):
+    """A tabela do detalhe da piscina: as posições das paredes (o fundo é detalhado como laje, PS.5d)."""
     arm = ar.armar(calc)
     doc = pd.documento(calc)
     linhas = rf.posicoes(doc)
     assert [(p.marca, p.bitola_mm, p.quantidade, p.comprimento_cm) for p in linhas] == \
-        [(int(q.nome[1:]), q.diametro, q.quantidade, q.comprimento) for q in arm.posicoes]
+        [(int(q.nome[1:]), q.diametro, q.quantidade, q.comprimento) for q in arm.posicoes if q.parte == "parede"]
     assert sum(1 for o in doc.objetos if o.tabela is not None) == 2         # tabela de ferros e resumo
 
 

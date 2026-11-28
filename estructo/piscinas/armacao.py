@@ -17,6 +17,9 @@ Regras (hipóteses do detalhamento, D-830; conservadoras, marcadas assim na mem�
   com as duas pontas dobradas a 90° entrando ℓb na parede do canto (má aderência, 9.3.1: posição horizontal acima de
   30 cm do fundo). Quantidade = ⌊(altura livre − c_topo)/s⌋ + 1, da face superior da laje ao topo.
 
+O fundo e as paredes não dividem posição: o fundo vai para as plantas de armação positiva e negativa, como laje
+(`aplicacoes.piscina_fundo_desenho`); as paredes, para o detalhe da piscina (`aplicacoes.piscina_desenho`).
+
 ℓb: `concreto.ancoragem.lb` (9.4.2.4) com As,calc/As,ef = 1 (sem redução, a favor da segurança). Pernas e retos
 arredondados para cima, em cm inteiro.
 """
@@ -57,6 +60,7 @@ class PosicaoPiscina:
     quantidade: int
     aco: str = "CA-50"
     trechos: list[Trecho] = field(default_factory=list)
+    parte: str = "parede"              # "fundo" (detalhado como laje, nas plantas) ou "parede" (detalhe da piscina)
 
     @property
     def comprimento(self) -> int:
@@ -109,7 +113,7 @@ def armar(calc, crit: dp.CriteriosDimensionamento | None = None) -> ArmacaoPisci
     def lb(phi: float, boa: bool) -> float:
         return anc.lb(ent.fck, phi, aco, boa, crit.gama_c, crit.gama_s) / 1000.0       # m, 9.4.2.4
 
-    brutas: list[tuple[float, str, tuple[int, ...], Trecho]] = []
+    brutas: list[tuple[str, float, str, tuple[int, ...], Trecho]] = []
     avisos: list[str] = []
     for a in calc.dimensionamento.armaduras:
         if a.barra is None:
@@ -126,7 +130,7 @@ def armar(calc, crit: dp.CriteriosDimensionamento | None = None) -> ArmacaoPisci
             dobra = lj.espessura - c_agua - c_solo
             pernas = (cm(dobra), cm(ao_longo - 2 * c_solo), cm(dobra))
             n = math.floor((transversal - 2 * c_solo) / s + TOL) + 1
-            brutas.append((phi, "U", pernas, Trecho(a.superficie, a.direcao, a.rotulo, n, str(a.barra))))
+            brutas.append(("fundo", phi, "U", pernas, Trecho(a.superficie, a.direcao, a.rotulo, n, str(a.barra))))
             if len(lj.contorno) != 4:
                 avisos.append(f"{lj.nome}: contorno não retangular detalhado pelo retângulo envolvente (D-830).")
         elif a.superficie in paredes:
@@ -149,13 +153,15 @@ def armar(calc, crit: dp.CriteriosDimensionamento | None = None) -> ArmacaoPisci
                 pernas = (perna, cm(reto), perna)
                 n = math.floor((livre - c_agua) / s + TOL) + 1
                 forma = "U"
-            brutas.append((phi, forma, pernas, Trecho(a.superficie, a.direcao, a.rotulo, n, str(a.barra))))
-    # agrupa as barras iguais; a ordem: fundo (inferior, superior), depois as paredes, como aparecem
+            brutas.append(("parede", phi, forma, pernas, Trecho(a.superficie, a.direcao, a.rotulo, n, str(a.barra))))
+    # agrupa as barras iguais; a ordem: fundo (inferior, superior), depois as paredes, como aparecem. O fundo e as
+    # paredes nunca dividem uma posição: o fundo é detalhado como laje, nas plantas de armação (pedido do Eng. Rodrigo,
+    # 28/11/2026 15h48), e as paredes no detalhe da piscina
     grupos: dict[tuple, PosicaoPiscina] = {}
-    for phi, forma, pernas, tr in brutas:
-        chave = (phi, forma, pernas)
+    for parte, phi, forma, pernas, tr in brutas:
+        chave = (parte, phi, forma, pernas)
         if chave not in grupos:
-            grupos[chave] = PosicaoPiscina("", phi, forma, pernas, 0, aco)
+            grupos[chave] = PosicaoPiscina("", phi, forma, pernas, 0, aco, parte=parte)
         g = grupos[chave]
         g.quantidade += tr.quantidade
         g.trechos.append(tr)

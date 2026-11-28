@@ -383,8 +383,11 @@ def _escadas(projeto, edificio):
 
 
 def _piscinas(projeto, edificio):
-    """PS.5b: a armação de cada piscina do modelo (cortes, croquis e tabela), pelo cálculo com os critérios da Central."""
+    """PS.5b: a armação de cada piscina do modelo (cortes, croquis e tabela), pelo cálculo com os critérios da Central;
+    PS.5d: e as plantas positiva e negativa do fundo, detalhado como laje (na escala das plantas de lajes)."""
+    from estructo import criterios as cr
     from estructo.aplicacoes import piscina_desenho as pd
+    from estructo.aplicacoes import piscina_fundo_desenho as pf
     from estructo.piscinas import analise as an
     from estructo.piscinas import processamento as pp
     docs, avisos = [], []
@@ -393,11 +396,19 @@ def _piscinas(projeto, edificio):
             try:
                 calc = pp.calcular(projeto, edificio, pav, pis)
                 doc = pd.documento(calc)
+                try:
+                    crit = getattr(projeto, "criterios", ()) or ()
+                    escala = int(str(cr.valor_efetivo("lajes_escala_planta", crit, edificio.norma, edificio=edificio.id,
+                                                      pavimento=pav.id).valor).split(":")[1])
+                except Exception:                  # critério ausente: a escala padrão das plantas de lajes
+                    escala = pf.ESCALA_PADRAO
+                fundo = pf.documentos(calc, escala if escala in pf.ESCALAS_ACEITAS else pf.ESCALA_PADRAO)
             except (an.PiscinaInvalida, ValueError, StopIteration) as erro:
                 avisos.append(f"{pis.nome}: não detalhada ({erro})")
                 continue
-            doc.pavimento_id = pav.id
-            docs.append(doc)
+            for d in (doc, *fundo):
+                d.pavimento_id = pav.id
+                docs.append(d)
             if not calc.atende:
                 avisos.append(f"{pis.nome}: não atende (detalhe gerado; ver as verificações em Calcular piscina)")
             avisos += [f"{pis.nome}: {a}" for a in calc.avisos]
@@ -538,7 +549,7 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
          {("armadura_fundacao", "cortina"), ("armadura_viga", "cortina"), ("detalhe_tipico", "cortina")},
          lambda c: _cortinas(c.projeto, c.edificio, _guardar(c, "cortinas"))),
     _det("escadas", "Escadas lisas", {("armadura_escada", "escada")}, lambda c: _escadas(c.projeto, c.edificio)),
-    _det("piscinas", "Piscinas (paredes e fundo)", {("armadura_piscina", "piscina")},
+    _det("piscinas", "Piscinas (paredes e fundo)", {("armadura_piscina", "piscina"), ("armadura_laje", "piscina")},
          lambda c: _piscinas(c.projeto, c.edificio)),
     _det("vigas", "Vigas (esforços da grelha do pavimento)", {("armadura_viga", "viga")},
          lambda c: _vigas(c.projeto, c.edificio, c.grelhas, c.pavimentos), _chaves_vigas, ("viga",)),

@@ -2182,5 +2182,5 @@ sobre o solo (laje sobre apoio elástico). Dúvidas D-810 a D-819.
   - [x] PS.5a Armação: posições N do fundo e das paredes (forma, pernas, quantidades; D-830), teste à mão
   - [x] PS.5b Documento de desenho: cortes A-A e B-B, croquis, tabela de ferros, resumo, notas (DXF)
   - [x] PS.5c Piscina no «Detalhar elementos» e no processamento global (pasta Contenções), captura
-  - [ ] PS.5d Planta de armação do fundo (depois do ok visual dos cortes)
+  - [x] PS.5d Fundo detalhado como laje (pedido de 28/11 15h48): plantas positiva e negativa no padrão da planta de lajes
 

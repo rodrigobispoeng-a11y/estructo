@@ -675,6 +675,9 @@ class BlocoEstacas:
     # Q.5e: edição da treliça do B3, na ordem ({"acao", "de", "para", "tipo"}, `blocos.edicao_trelica`); só os comandos
     # `editar_trelica_bloco` e `limpar_edicao_trelica` mexem; vazio = treliça automática
     edicao_trelica: list[dict[str, str]] = field(default_factory=list)
+    # painel «Armadura longitudinal» do editor de blocos (TQS V26, 28/11/2026; D-720): {"inferior" | "superior":
+    # {"bitola", "quantidade", "espacamento"}} impostos no corte A-A; vazio = a do dimensionamento
+    armadura_editor: dict[str, Any] = field(default_factory=dict)
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 

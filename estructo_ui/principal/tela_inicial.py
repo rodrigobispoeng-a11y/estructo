@@ -846,8 +846,26 @@ class TelaInicialMixin:
         prot = getattr(janela, "protensao_pedido", None)
         if prot and self.aplicar_protensao(edificio, doc, prot):           # aba «Protensão» (W.7, 23/11/2026)
             return True
+        bloco = getattr(janela, "bloco_armadura_pedido", None)
+        if bloco and self.aplicar_armadura_bloco(edificio, *bloco):       # painel do bloco (TQS V26, 28/11/2026)
+            return True
         editado = getattr(janela, "furo_editado_pedido", None)
         return bool(editado and self.alterar_furo_da_viga(edificio, doc.id, *editado))   # «Editar furo» (23/11/2026)
+
+    def aplicar_armadura_bloco(self, edificio, bloco_id: str, impostas: dict) -> bool:
+        """Painel «Armadura longitudinal» do editor de blocos (TQS V26, 28/11/2026; D-720): a bitola, a quantidade e
+        o espaçamento do corte A-A entram no bloco e nos igualados a ele (comando `alterar`, com desfazer) e os
+        detalhes dos blocos se refazem (a armação imposta não muda o dimensionamento)."""
+        from estructo.modelo import comandos as cm
+        blocos = [b for p in edificio.pavimentos for b in getattr(p, "blocos", [])
+                  if b.id == bloco_id or getattr(b, "igualado", "") == bloco_id]
+        if not blocos:
+            return False
+        entradas = tuple(e for b in blocos for e in cm.alterar(edificio, b.id, armadura_editor=dict(impostas)).alterados)
+        dif = cm.Diferenca(f"Armadura longitudinal de {blocos[0].nome}", edificio.id, alterados=entradas)
+        if not self._executar_dominio(dif):
+            return False
+        return self.detalhar_elementos(("blocos",)) is not None
 
     def aplicar_no_editor(self, edificio, janela) -> bool:
         """Pedido do editor aplicado SEM fechar a janela (Eng. Rodrigo, 24/11/2026 22h26 Cuiabá: «a janela do editor

@@ -246,7 +246,7 @@ LARGURA_BARRA_LATERAL = 300     # px: propriedades e conferência, fixa (23/11/2
 # pedidos do editor que mudam o elemento do modelo e refazem o detalhe (aplicados sem fechar a janela, 24/11/2026)
 PEDIDOS_AO_MODELO = ("tipo_estribo_pedido", "liberar_tqs_pedido", "juntar_pedido", "furo_pedido",
                      "alojamento_pedido", "copiar_lance_pedido", "grampo_pedido", "corte_pedido",
-                     "protensao_pedido", "furo_editado_pedido")
+                     "protensao_pedido", "furo_editado_pedido", "bloco_armadura_pedido")
 
 
 class EdicaoDocumento(CapturasEditor, EdicaoLaje):
@@ -358,6 +358,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.ribbon.comandoAcionado.connect(lambda chave: self._acionar(chave, acoes))
         if getattr(self.vista.doc, "tipo", "") == "armadura_laje":
             self._iniciar_laje()
+        self._iniciar_painel_bloco()
 
         self.vista.documentoMudou.connect(self._listar_niveis)
         self.vista.ferroDuploClique.connect(
@@ -408,6 +409,30 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         coluna.addWidget(self.mensagem)
         self.liberar_tqs_pedido = False
         self.avisar_trava_tqs()
+
+    def _iniciar_painel_bloco(self) -> None:
+        """Aba «Armadura longitudinal» do bloco (TQS V26, 28/11/2026; D-720): só no detalhe que traz os campos do
+        painel (`aplicacao["longitudinal"]`, arranjo de 2 estacas). Abre nela, como o editor de blocos do TQS."""
+        self.painel_bloco = None
+        app = getattr(self.vista.doc, "aplicacao", None)
+        if not isinstance(app, dict) or not app.get("longitudinal") or not app.get("bloco_id"):
+            return
+        from estructo.fundacoes.blocos import painel_longitudinal as pl
+        from estructo_ui.folha.painel_bloco import PainelLongitudinalBloco
+        self.painel_bloco = PainelLongitudinalBloco([pl.de_dict(d) for d in app["longitudinal"]])
+        self.painel_bloco.pedido.connect(self.armadura_longitudinal_bloco)
+        indice = self.ribbon.addTab(self.painel_bloco, "Armadura longitudinal")
+        self.ribbon.setCurrentIndex(indice)
+
+    def armadura_longitudinal_bloco(self, impostas: dict) -> bool:
+        """Campo do painel trocado: o pedido vai ao modelo (`BlocoEstacas.armadura_editor`) e o detalhe se refaz
+        inteiro, nesta janela. A armadura importada do TQS fica travada."""
+        if self.armadura_tqs():
+            self.avisar_trava_tqs()
+            return False
+        self.bloco_armadura_pedido = (self.vista.doc.aplicacao["bloco_id"], impostas)
+        self.pedir_ao_modelo()
+        return True
 
     def armadura_tqs(self) -> dict:
         """A armadura importada do TQS do elemento do detalhe (viga T.5N2b; pilar, bloco e lajes T.5N3d); vazio se a

@@ -96,11 +96,43 @@ def _armados(edificio, pavimento, criterios=(), proc=None) -> tuple[list, list[s
                 except ForaDoDominio as erro:
                     avisos.append(f"{b.nome}: {erro}")
             arm, desenhar = _armar(contrato, int(limite), dimensionada)
+            arm, painel = _com_painel(contrato, arm, b, proc)
         except (ForaDoDominio, ValueError, KeyError, IndexError, ZeroDivisionError) as erro:
             avisos.append(f"{b.nome}: {erro}")
             continue
-        feitos.append((b, contrato, arm, desenhar))
+        feitos.append((b, contrato, arm, _com_aplicacao(desenhar, b.id, painel)))
     return feitos, avisos
+
+
+def _com_painel(contrato, arm, bloco, proc) -> tuple:
+    """Painel «Armadura longitudinal» do editor (TQS V26, D-720): (armação com a bitola e a quantidade impostas
+    pelo engenheiro em `bloco.armadura_editor`, campos do painel com o As,calc do dimensionamento). Só no arranjo de 2
+    estacas; nos outros, (armação, [])."""
+    from estructo.fundacoes.blocos import armacao as ar
+    from estructo.fundacoes.blocos import painel_longitudinal as pl
+    item = proc.blocos.get(bloco.id) if proc is not None else None
+    nec = getattr(item, "necessidades", None) or ar.Necessidades()
+    campos = pl.campos_duas_estacas(contrato, arm, nec)
+    impostas = dict(getattr(bloco, "armadura_editor", None) or {})
+    if not campos or not impostas:
+        return arm, campos
+    arm = ar.impor_longitudinal_duas(contrato, arm, impostas)
+    return arm, pl.campos_duas_estacas(contrato, arm, nec)
+
+
+def _com_aplicacao(desenhar, bloco_id: str, painel: list):
+    """O documento leva o id do bloco e os campos do painel do editor (`aplicacao["longitudinal"]`)."""
+    if not painel:
+        return desenhar
+    from estructo.fundacoes.blocos import painel_longitudinal as pl
+
+    def feito(contrato, arm):
+        doc = desenhar(contrato, arm)
+        if isinstance(doc.aplicacao, dict):
+            doc.aplicacao = {**doc.aplicacao, "bloco_id": bloco_id,
+                             "longitudinal": [pl.para_dict(c) for c in painel]}
+        return doc
+    return feito
 
 
 def chaves_de_igualacao(edificio, pavimento, criterios=(), proc=None) -> dict[str, tuple]:

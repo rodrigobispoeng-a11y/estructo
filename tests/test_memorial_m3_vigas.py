@@ -50,7 +50,8 @@ def test_secoes_do_passo_a_passo(caso_a):
     assert [s.titulo for s in m.secoes] == [
         "Dados da viga", "Vão 1: flexão (17.2.2 e 17.3.5.2)", "Apoio P1: flexão (17.2.2 e 17.3.5.2)",
         "Apoio P2: flexão (17.2.2 e 17.3.5.2)", "Vão 1: força cortante (17.4 e 18.3.3.2)",
-        "Vão 1: flecha (17.3.2.1 e 13.3)"]
+        "Vão 1: flecha (17.3.2.1 e 13.3)", "Abertura de fissuras (17.3.3.2 e 13.4)",
+        "Ancoragem nos apoios extremos (9.4.2.5 e 18.3.2.4)"]
     assert m.categoria == "Vigas" and m.elemento == "Viga V1 (Térreo)" and m.situacao == me.ATENDE
 
 

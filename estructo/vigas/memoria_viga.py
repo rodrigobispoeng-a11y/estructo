@@ -15,9 +15,12 @@ Seções da memória (a numeração do PDF aponta o passo exato que não atende)
    domínio, ductilidade (14.6.4.3), armadura mínima (17.3.5.2.1) e máxima (17.3.5.2.4);
 3. uma seção de cortante por trecho (vão): biela (17.4.2.2 ou 17.4.2.3), Vc e Vsw, Asw calculada e mínima (17.4.1.1.1),
    estribos adotados (18.3.3.2) e, com torção, a interação (17.7.2.2);
-4. uma seção de flecha por vão (17.3.2.1.2 e 13.3, Tabela 13.3).
-
-Fissuração (17.3.3) e ancoragem nos apoios (18.3.2.4) não ficam no resultado do processamento: entram na M.3b.
+4. uma seção de flecha por vão (17.3.2.1.2 e 13.3, Tabela 13.3);
+5. M.3b: abertura de fissuras (17.3.3.2, wk,lim da Tabela 13.4), uma verificação por seção de cálculo, com o momento
+   frequente, σs no estádio II e wk1/wk2 (`VigaProcessada.fissuracao`);
+6. M.3b: ancoragem das barras tracionadas nos apoios extremos (9.4.2.5 e 18.3.2.4), uma por posição e apoio
+   (`armacao.ArmacaoViga.ancoragens`).
+Fissuração e ancoragem vêm depois das flechas para não mudar o número dos passos de antes.
 """
 from __future__ import annotations
 
@@ -183,7 +186,70 @@ def _flecha(f) -> me.Secao:
     return me.Secao(f"{nome}: flecha (17.3.2.1 e 13.3)", [me.ChaveValor(pares), v], resumo=resumo)
 
 
-def memoria_da_viga(vp, pavimento_id: str = "", pavimento: str = "") -> me.Memoria:
+COLUNAS_FISSURAS = ("Seção", "Face", "Mfreq (tf·m)", "Mr (tf·m)", "σs (MPa)", "wk (mm)", "wk,lim (mm)")
+
+
+def _fissuracao(fis, caa: str) -> me.Secao:
+    """17.3.3.2: a abertura de fissuras do motor (`fissuracao.FissuracaoViga`, M em kN·cm e σs em kN/cm²). Só a pior
+    seção que atende fica no Intermediário; as outras vão como detalhe."""
+    from estructo.vigas import armacao as am
+    secoes = [s for s in fis.secoes if s.resultado is not None]
+    pior = max(secoes, key=lambda s: s.resultado.wk / s.resultado.wk_lim, default=None)
+    wk_lim = secoes[0].resultado.wk_lim if secoes else 0.0
+    blocos: list = [me.ChaveValor([
+        ("Limite", f"wk,lim = {_br(wk_lim, 1)} mm (CAA {caa}, Tabela 13.4), combinação frequente"),
+        ("Momento de fissuração", "Mr = α·fctk,inf·Ic/yt, α = 1,5 na seção retangular (17.3.1)"),
+        ("Abertura", "wk = mín(wk1; wk2): wk1 = φ/(12,5·η1)·σs/Es·(4/ρr + 45); wk2 = φ/(12,5·η1)·σs/Es·3σs/fctm"),
+    ])]
+    resumo = []
+    for s in secoes:
+        r = s.resultado
+        face = "inferior" if s.face == am.INFERIOR else "superior"
+        if not r.fissurada:
+            calc = (f"Mfreq = {_tf(r.m / 100)} tf·m ≤ Mr = {_tf(r.mr / 100)} tf·m: estádio I, sem fissura (wk = 0)")
+        else:
+            calc = (f"Mfreq = {_tf(r.m / 100)} tf·m > Mr = {_tf(r.mr / 100)} tf·m; {s.n} Ø{_br(s.phi, 1).replace(',0', '')}; "
+                    f"σs = {_br(r.sigma_s * 10, 1)} MPa (estádio II); ρr = {_br(r.rho_r * 100, 2)} %; "
+                    f"wk1 = {_br(r.wk1, 3)} mm; wk2 = {_br(r.wk2, 3)} mm; "
+                    f"wk = {_br(r.wk, 3)} mm {'≤' if r.ok else '>'} wk,lim = {_br(r.wk_lim, 1)} mm")
+        blocos.append(me.Verificacao(
+            f"Fissuras: {s.rotulo} ({face})", r.wk, r.wk_lim, "mm", f"{NORMA} 17.3.3.2 e 13.4", _situacao(r.ok),
+            combinacao=s.combinacao, expressao="wk ≤ wk,lim", calculo=calc, detalhe=r.ok and s is not pior))
+        resumo.append((s.rotulo, face, _tf(r.m / 100), _tf(r.mr / 100), _br(r.sigma_s * 10, 1), _br(r.wk, 3),
+                       _br(r.wk_lim, 1)))
+    if resumo:
+        blocos.append(me.Tabela(COLUNAS_FISSURAS, resumo, completo=True))
+    blocos += [me.Aviso(me.limpar(str(a))) for a in fis.avisos]
+    return me.Secao("Abertura de fissuras (17.3.3.2 e 13.4)", blocos)
+
+
+def _ancoragem(ancoragens) -> me.Secao:
+    """9.4.2.5 e 18.3.2.4: ancoragem com gancho das barras tracionadas nos apoios extremos, do motor da armação
+    (`armacao.Ancoragem`, em cm). ℓb,nec = α·ℓb·As,calc/As,ef ≥ ℓb,mín = máx(0,3·ℓb; 10φ; 10 cm), α = 0,7 com gancho."""
+    blocos: list = []
+    pior = max(ancoragens, key=lambda a: a.lb_nec / max(a.disponivel + a.perna, 1e-9))
+    for a in ancoragens:
+        zona = "boa aderência" if a.boa else "má aderência"
+        fio = f"{_br(a.phi, 1).replace(',0', '')}"
+        ok_lb = a.disponivel + a.perna >= a.lb_nec - 1e-6
+        ok_reto, ok_perna = a.disponivel >= a.reto_min - 1e-6, a.perna <= a.perna_max + 1e-6
+        conds = [(f"ℓb,nec = {_br(a.lb_nec, 1)} cm {'≤' if ok_lb else '>'} reto {_br(a.disponivel, 1)} + gancho "
+                  f"{_br(a.perna, 0)} = {_br(a.disponivel + a.perna, 1)} cm"),
+                 (f"reto {_br(a.disponivel, 1)} {'≥' if ok_reto else '<'} máx(r + 5,5φ; 6 cm) = "
+                  f"{_br(a.reto_min, 1)} cm"),
+                 f"gancho {_br(a.perna, 0)} {'≤' if ok_perna else '>'} h − 2c = {_br(a.perna_max, 0)} cm"]
+        calc = (f"Ø{fio}, {zona}: fbd = {_br(a.fbd)} MPa, ℓb = φ/4·fyd/fbd = {_br(a.lb, 1)} cm; "
+                f"α·ℓb·As,calc/As,ef = {_br(a.alpha, 1)}·{_br(a.lb, 1)}·{_br(a.as_calc)}/{_br(a.as_ef)} = "
+                f"{_br(a.alpha * a.lb * a.as_calc / a.as_ef, 1)} cm; ℓb,mín = {_br(max(0.3 * a.lb, a.phi, 10.0), 1)} cm; "
+                + "; ".join(conds))
+        blocos.append(me.Verificacao(
+            f"Ancoragem: {a.rotulo}", a.lb_nec, a.disponivel + a.perna, "cm", f"{NORMA} 9.4.2.5 e 18.3.2.4",
+            _situacao(a.ok), expressao="ℓb,nec ≤ reto no apoio + gancho", calculo=calc,
+            detalhe=a.ok and a is not pior))          # no Intermediário, só a ancoragem mais exigida que atende
+    return me.Secao("Ancoragem nos apoios extremos (9.4.2.5 e 18.3.2.4)", blocos)
+
+
+def memoria_da_viga(vp, pavimento_id: str = "", pavimento: str = "", caa: str = "II") -> me.Memoria:
     nome = f"Viga {vp.nome}" + (f" ({pavimento})" if pavimento else "")
     m = me.Memoria(vp.viga_id, nome, CATEGORIA, pavimento_id)
     d = vp.dimensionamento
@@ -205,6 +271,13 @@ def memoria_da_viga(vp, pavimento_id: str = "", pavimento: str = "") -> me.Memor
     m.secoes += [_flecha(f) for f in vp.flechas]
     if not vp.flechas:
         m.pendencias.append("flechas não calculadas no processamento (sem combinação quase permanente ou sem grelha)")
+    fis = getattr(vp, "fissuracao", None)
+    if fis is not None and (fis.secoes or fis.avisos):
+        m.secoes.append(_fissuracao(fis, caa))
+    if fis is None or not any(s.resultado is not None for s in fis.secoes):
+        m.pendencias.append("abertura de fissuras não verificada no processamento")
+    if vp.armacao is not None and vp.armacao.ancoragens:
+        m.secoes.append(_ancoragem(vp.armacao.ancoragens))
     # avisos do motor (mínima adotada, armadura dupla...): observações na seção de dados, não pendências (a pendência
     # condiciona a conclusão; o que não atende já está apontado no passo)
     m.secoes[0].blocos += [me.Aviso(me.limpar(str(a))) for a in d.avisos]
@@ -224,5 +297,5 @@ def memorias_do_processamento(edificio, processamentos_vigas: dict) -> list[me.M
         for vp in proc.vigas.values():
             if vp.protensao is not None:          # viga protendida: memória do VigaCalc (fora desta fatia)
                 continue
-            saida.append(memoria_da_viga(vp, pid, nomes.get(pid, "")))
+            saida.append(memoria_da_viga(vp, pid, nomes.get(pid, ""), getattr(edificio, "caa_projeto", "II")))
     return saida

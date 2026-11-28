@@ -46,6 +46,8 @@ class VigaProcessada:
     dimensionamento: dm.ResultadoViga | None = None
     armacao: am.ArmacaoViga | None = None
     flechas: tuple = ()
+    # M.3b (28/11/2026): abertura de fissuras (17.3.3.2) com o momento frequente e a armadura real (`fissuracao`)
+    fissuracao: object = None
     erro: str | None = None
     # viga protendida (W, 23/11/2026): `protensao.processamento.ProtensaoDaViga` com o resultado do VigaCalc; a passiva
     # fica em `dimensionamento`/`armacao`, como nas vigas de concreto armado (este pacote não importa o de protensão)
@@ -57,7 +59,8 @@ class VigaProcessada:
         return self.erro is None and self.dimensionamento is not None
 
     def resultado_central(self, pavimento_id: str) -> ResultadoVigaEdificio:
-        return ResultadoVigaEdificio(pavimento_id, self.viga_id, self.dimensionamento, tuple(self.flechas), self.erro)
+        return ResultadoVigaEdificio(pavimento_id, self.viga_id, self.dimensionamento, tuple(self.flechas), self.erro,
+                                     fissuracao=self.fissuracao)
 
 
 @dataclass
@@ -160,6 +163,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             vp.erro = str(erro)
             continue
         vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
+        _fissuracao(projeto, edificio, v, vp)
     _suspensoes(proc)
     _pilares_nascendo(proc, edificio, pavimento_id)
     for vp in proc.vigas.values():
@@ -172,6 +176,21 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             except (ValueError, KeyError, RuntimeError) as erro:   # ELS que não fecha não desfaz o ELU: fica como aviso
                 vp.avisos.append(f"flecha não calculada ({erro})")
     return proc
+
+
+def _fissuracao(projeto, edificio, viga, vp: VigaProcessada) -> None:
+    """Passo 6 (ELS, D-287): abertura de fissuras de 17.3.3.2 com o momento da combinação frequente e as barras da
+    armação (`fissuracao.verificar_fissuracao`, testada em test_vigas_v4b2_fissuracao.py); wk,lim da Tabela 13.4 pela
+    CAA do projeto. Conta por seção, sem grelha: vai junto do ELU (serve também ao processamento global)."""
+    from estructo.vigas import els
+    from estructo.vigas import fissuracao as fs
+    caa = getattr(edificio, "caa_projeto", "II")
+    try:
+        vp.fissuracao = fs.verificar_fissuracao(vp.dimensionamento, vp.armacao, vp.esforco,
+                                                fs.ParametrosServico(caa=caa if caa in els.CAA else "II"),
+                                                parametros_armacao(projeto, edificio, viga))
+    except (ValueError, KeyError, ZeroDivisionError) as erro:      # ELS que não fecha não desfaz o ELU
+        vp.avisos.append(f"abertura de fissuras não verificada ({erro})")
 
 
 def reacao_de_calculo(esforco: EsforcoViga, s: float, eps: float = 1e-6) -> tuple[float, str]:

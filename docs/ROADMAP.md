@@ -1821,8 +1821,8 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
   - [x] U.15h (28/11/2026) Níveis de informação do memorial, pedido do Eng. Rodrigo: Básico (sem memória por
     elemento), Intermediário (padrão; cada passo de todos os lances numa tabela, passos repetidos numa linha,
     construtivas que atendem numa linha) e Completo (passo a passo inteiro); critério `memorial_nivel` e menu
-  - [ ] U.15g (M.3b) Fissuração (17.3.3) e ancoragem nos apoios (18.3.2.4) da viga no memorial (guardar no
-    processamento)
+  - [x] U.15g (M.3b, 28/11/2026) Fissuração (17.3.3.2) e ancoragem nos apoios (9.4.2.5 e 18.3.2.4) da viga no
+    memorial; a fissuração passa a ser calculada no processamento (`VigaProcessada.fissuracao`) e vai à Central
   - [x] U.15i (M.4, 28/11/2026) Memória das sapatas e dos blocos passo a passo pelo processamento: solo (NBR 6122,
     7.6.2), flexão, punção, bielas, contato, ancoragem e arranque da sapata (motor do SapataCalc); cargas nas
     estacas e grupo, biela e tirante, nós, ancoragem, contato e fissuração do bloco; substitui a memória do detalhe

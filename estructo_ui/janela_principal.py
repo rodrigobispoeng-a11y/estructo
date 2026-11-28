@@ -68,6 +68,7 @@ from estructo_ui.janelas.edificio import AdicionarEdificio, JanelaEdificio, Subs
 from estructo_ui.janelas.materiais import JanelaMateriais, SubstituirMateriais
 from estructo_ui.janelas.secoes import JanelaSecoes, SubstituirSecoes
 from estructo_ui.janelas.projeto import DESCRICAO_PROJETO, atributos_do_projeto
+from estructo_ui.principal.recuperacao import RecuperacaoMixin
 from estructo_ui.principal.comum import (  # noqa: F401 — reexportados (testes e outras telas importam daqui)
     ALTURA_REVISAO_MM, ANOTACOES_DESENHO, AVISO_LAJE_PRESA, FORMAS_DESENHO, PREFIXO_DESENHO, TIPOS_SELECIONAVEIS,
     CargaInternaPlanta, _edificio_do_local, _mesmo_editor,
@@ -284,7 +285,7 @@ class _RotuloUmaLinha(QLabel):
 # Item 10 da revisão de otimização (24/11/2026): seções da janela em módulos de `estructo_ui.principal`, cada uma um
 # mixin herdado aqui (antes de QMainWindow, como os métodos estavam na própria classe)
 class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipicosMixin, TelaInicialMixin,
-                      ProcessamentoMixin, QMainWindow):
+                      ProcessamentoMixin, RecuperacaoMixin, QMainWindow):
     def __init__(self, configuracoes: QSettings | None = None) -> None:
         super().__init__()
         self.configuracoes = configuracoes or configuracoes_do_usuario()
@@ -3377,6 +3378,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.barra_topo.titulo.setText(f"{TITULO} | {nome}{' *' if self.ha_alteracoes() else ''}")
 
     def atualizar_estado_do_projeto(self) -> None:
+        if self.registro_falhas is not None and getattr(self, "_projeto_no_marcador", None) != self.caminho_projeto:
+            self._projeto_no_marcador = self.caminho_projeto     # marcador da sessão: o arquivo aberto (28/11/2026)
+            self._atualizar_marcador_da_sessao()
         nome = self.nome_do_projeto()
         alterado = self.ha_alteracoes()
         self.item_projeto.setText(nome)
@@ -3997,6 +4001,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         except (OSError, ValueError) as erro:
             self.statusBar().showMessage(f"Recuperação automática falhou: {erro}", 8000)
             return None
+        self.gravar_origem_da_copia(destino)       # 28/11/2026: de que arquivo veio (abrir a cópia volta a ele)
         self.statusBar().showMessage(f"Cópia de recuperação: {destino}", 4000)
         return destino
 
@@ -4013,7 +4018,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _apagar_recuperacao(self) -> None:
         try:
-            self.caminho_recuperacao().unlink(missing_ok=True)
+            copia = self.caminho_recuperacao()
+            copia.unlink(missing_ok=True)
+            Path(str(copia) + ".origem.json").unlink(missing_ok=True)
         except OSError:
             pass
 

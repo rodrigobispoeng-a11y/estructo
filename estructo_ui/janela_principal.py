@@ -2790,6 +2790,30 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                      f"{len(pis.escadas)} escada(s), {len(pis.enchimentos)} enchimento(s)", 6000)
         return True
 
+    def calcular_piscina(self):
+        """PS.4: Geotecnia › Piscinas › Calcular piscina: a janela de cálculo da piscina selecionada (pela árvore ou
+        por um elemento dela) ou da única do pavimento. Devolve a janela (ou None)."""
+        from estructo.modelo import piscinas as ps
+        from estructo_ui.janelas.calculo_piscina import JanelaCalculoPiscina
+        ids = set(self._ids_do_modelo())
+        ids |= {d[-1] for d in (self.modelo_arvore.itemFromIndex(i).data()
+                                for i in self.arvore.selectionModel().selectedIndexes())
+                if isinstance(d, tuple) and d and d[0] == "piscina"}
+        planta = self._planta_de_trabalho()
+        e = planta.edificio if planta else self._edificio_de_trabalho()
+        pavs = [p for p in e.pavimentos if planta is None or p.id == planta.pavimento_ativo] if e else []
+        if e and not any(ps.piscina_da_selecao_ou_unica(p, ids) for p in pavs):
+            pavs = list(e.pavimentos)                 # a piscina escolhida na árvore pode ser de outro pavimento
+        achado = next(((p, x) for p in pavs if (x := ps.piscina_da_selecao_ou_unica(p, ids)) is not None), None)
+        if achado is None:
+            self.statusBar().showMessage("Selecione a piscina (na árvore) ou uma parede dela para calcular", 5000)
+            return None
+        pav, pis = achado
+        janela = JanelaCalculoPiscina(self.projeto, e, pav, pis)
+        self._janela_calculo_piscina = janela
+        janela.show()
+        return janela
+
     def iniciar_sondagem(self) -> bool:
         """P.17f: cada clique na planta lança um furo de sondagem (SP-01, SP-02…); os dados do boletim (NSPT, camadas,
         NA) entram pelo botão «Dados do furo…» do painel, digitados ou lidos do laudo em PDF. Esc sai."""
@@ -4816,6 +4840,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("geotecnia.cortina_estacas", self.iniciar_cortina)   # P.6h1
         r.definir_acao("piscinas.parede", self.iniciar_parede)              # PS.3b
         r.definir_acao("piscinas.criar", self.criar_piscina)                # PS.3b
+        r.definir_acao("piscinas.calcular", self.calcular_piscina)          # PS.4
         r.definir_acao("geotecnia.sondagem", self.iniciar_sondagem)         # P.17f
         r.definir_acao("geotecnia.perfil_solo", self.abrir_perfil_solo)     # P.17f
         r.definir_acao("geotecnia.verificar", self.calcular_muro_selecionado)   # P.6c8d1

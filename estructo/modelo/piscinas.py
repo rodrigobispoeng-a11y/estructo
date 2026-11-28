@@ -186,3 +186,14 @@ def piscina_da_selecao(pavimento, ids, nome: str | None = None) -> Piscina:
     if repetidos:
         raise ValueError(f"{len(repetidos)} elemento(s) da seleção já fazem parte de outra piscina.")
     return pis
+
+
+def piscina_da_selecao_ou_unica(pavimento, ids):
+    """PS.4, «Calcular piscina»: a piscina selecionada (pela árvore ou por um elemento dela na planta); sem seleção,
+    a única do pavimento. None quando não dá para saber qual."""
+    ids = set(ids)
+    lista = list(getattr(pavimento, "piscinas", []))
+    achadas = [p for p in lista if p.id in ids or ids & {*p.paredes, *p.lajes, *p.escadas, *p.enchimentos}]
+    if len(achadas) == 1:
+        return achadas[0]
+    return lista[0] if not achadas and len(lista) == 1 else None

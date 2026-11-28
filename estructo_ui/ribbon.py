@@ -648,6 +648,9 @@ ETAPAS: tuple[Etapa, ...] = (
                                      palavras=("piscina", "reservatório enterrado", "parede")),
                                   _g("piscinas.criar", "Criar piscina", "piscina",
                                      palavras=("piscina", "agrupar paredes e lajes", "enchimento", "banco")))),
+            GrupoRibbon("Processar", (_g("piscinas.calcular", "Calcular piscina", "calcular_piscina",
+                                         palavras=("tensões no solo", "laje elástica", "flutuação", "estanqueidade",
+                                                   "armadura da piscina")),)),
         )),
     )),
     Etapa(10, "Protensão", "viga", (

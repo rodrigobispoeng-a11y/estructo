@@ -2175,6 +2175,8 @@ sobre o solo (laje sobre apoio elástico). Dúvidas D-810 a D-819.
   escadas e enchimentos com peso (volumetria com γ, D-819); tradutor do modelo para o motor
 - [x] PS.3b Modelador: comando de lançar parede, «Criar piscina» pela seleção, planta, 3D, painel de propriedades e
   pasta Piscinas da árvore
-- [ ] PS.4 Tela de resultados: mapa de tensões no solo na base, esforços por superfície, flutuação e memória
+- [x] PS.4a Calcular piscina: janela com o veredito (σ no solo × σadm, tração, flutuação, flexão, wk, cortante), mapa
+  das tensões no solo na base por combinação característica e tabela das armaduras por face
+- [ ] PS.4b Esforços por superfície (mapas de m e n das paredes e do fundo) e memória de cálculo da piscina
 - [ ] PS.5 Detalhamento: cortes das paredes e do fundo, plantas de armação, tabela de ferros e emissão
 

@@ -243,6 +243,16 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
     # BIM.2 armaduras: IfcReinforcingBar com IfcSweptDiskSolid (IFC4 8.8.3.37: o círculo da bitola varrido ao longo do
     # eixo), PredefinedType .MAIN., NominalDiameter e BarLength (IFC4 6.1.3.9); no andar do elemento que a contém
     acos: dict[str, object] = {}
+    estilos_bitola: dict[float, object] = {}
+
+    def estilo_bitola(phi: float):
+        from estructo.colisao.cena import CORES_BITOLA, cor_da_bitola
+        k = min(CORES_BITOLA, key=lambda q: abs(q - float(phi)))
+        if k not in estilos_bitola:
+            r, g, bl = cor_da_bitola(k)
+            estilos_bitola[k] = f.createIfcSurfaceStyle(f"Aço ø{k:g}", "BOTH", [f.createIfcSurfaceStyleShading(
+                f.createIfcColourRgb(None, float(r), float(g), float(bl)), 0.0)])
+        return estilos_bitola[k]
     por_elemento: dict[str, list] = {}
     for el in elementos:
         por_elemento.setdefault(el.Tag, []).append(el)
@@ -259,6 +269,9 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         eixo = f.createIfcPolyline([ponto(x, y, z - cota) for x, y, z in pts])
         raio = b.bitola / 2000.0
         solido = f.createIfcSweptDiskSolid(eixo, raio, None, None, None)
+        # cor por bitola (pedido do Eng. Rodrigo, 28/11/2026): a MESMA paleta da vista 3D de armaduras
+        # (`colisao.cena.CORES_BITOLA`), um estilo de superfície por bitola
+        f.createIfcStyledItem(solido, [estilo_bitola(b.bitola)], None)
         forma = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(
             corpo, "Body", "AdvancedSweptSolid", [solido])])
         lp = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, lugar0)

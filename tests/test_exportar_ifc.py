@@ -185,3 +185,24 @@ def test_edificio_com_armaduras_dos_documentos(tmp_path):
             lo = np.min([c[0] for c in caixas[dono]], axis=0)
             hi = np.max([c[1] for c in caixas[dono]], axis=0)
             assert (m.vertices.min(axis=0) >= lo - 0.01).all() and (m.vertices.max(axis=0) <= hi + 0.01).all(), m.nome
+
+
+def test_cor_por_bitola(tmp_path):
+    """Pedido de 28/11/2026: cada bitola com a cor da vista 3D de armaduras (`colisao.cena.CORES_BITOLA`); oráculo: a
+    tabela da própria vista (ø5 e ø10 com cores diferentes, uma cor por bitola) relida do estilo do IFC."""
+    from estructo.bim.exportar_ifc import BarraIFC
+    from estructo.colisao.cena import CORES_BITOLA
+    caminho = tmp_path / "cores.ifc"
+    exportar_ifc([], caminho, pavimentos=PAV, barras=[
+        BarraIFC("P1", "t", "N1", 5.0, ((0, 0, 0), (1, 0, 0)), "a", "60A"),
+        BarraIFC("P1", "t", "N2", 10.0, ((0, 0, 0), (1, 0, 0)), "b"),
+        BarraIFC("P1", "t", "N3", 10.0, ((0, 1, 0), (1, 1, 0)), "c")])
+    f = ifcopenshell.open(str(caminho))
+    cores = {}
+    for b in f.by_type("IfcReinforcingBar"):
+        item = b.Representation.Representations[0].Items[0]
+        rgb = item.StyledByItem[0].Styles[0].Styles[0].SurfaceColour
+        cores[b.NominalDiameter] = (rgb.Red, rgb.Green, rgb.Blue)
+    assert cores[0.005] == pytest.approx(CORES_BITOLA[5.0]) and cores[0.010] == pytest.approx(CORES_BITOLA[10.0])
+    assert cores[0.005] != cores[0.010]
+    assert len([s for s in f.by_type("IfcSurfaceStyle") if s.Name.startswith("Aço")]) == 2

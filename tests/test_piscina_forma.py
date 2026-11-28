@@ -8,7 +8,8 @@ Contas à mão:
 - faces em y: −1,20 | −1,00 (PA1.1) · 1,00 | 1,20 (PA1.3): cadeia 20 / 200 / 20 e total 240;
 - a parede externa é contínua (pedido das 17h45): um título por parede lançada (PA1.1, não PA1.1a e PA1.1b), com a
   maior altura; a parede que divide a prainha (PA2) pontilhada entre as faces internas (17h46), de y = −1,00 a 1,00, nas
-  faces x = ±0,10; nenhuma linha do contorno dos fundos sobra (todas correm sobre uma parede);
+  faces x = ±0,10; a face em x = 0,10 é a borda das lajes (LF1 e LF2) e sai cheia (17h50: «essa linha é contínua»),
+  só a de x = −0,10 sai pontilhada; as outras bordas dos fundos correm sob as paredes externas e somem;
 - títulos «nome espessura/altura», altura do topo da parede à face inferior da laje em que ela nasce: sobre a LF1
   1,20 − (0 − 0,25) = 1,45 → 20/145; sobre a LF2 1,20 − (0,60 − 0,25) = 0,85 → 20/85; PA2 (nasce na LF1, topo 0,60)
   0,60 + 0,25 = 0,85 → 20/85;
@@ -17,6 +18,8 @@ Contas à mão:
 - cortes: os A-A e B-B automáticos, cada letra nas duas pontas.
 """
 import sys
+
+import pytest
 
 sys.path.insert(0, "tests")
 from test_piscina_prainha import _prainha
@@ -66,11 +69,15 @@ def test_textos_nao_se_tocam():
 
 def test_parede_externa_continua_e_degrau_pontilhado():
     doc = pfo.documento(pp.calcular(None, *_prainha()))
-    assert not [o for o in doc.objetos if o.nivel == pfo.N_FORMA]
+    # a borda das lajes em x = 0,10 (LF1 e LF2, sobre a face da PA2) é linha cheia (17h50), de y = −1,00 a 1,00
+    cheias = [o.primitiva.pontos for o in doc.objetos if o.nivel == pfo.N_FORMA]
+    assert cheias and all({round(p[0], 6) for p in ln} == {0.1} for ln in cheias)
+    assert min(p[1] for ln in cheias for p in ln) == pytest.approx(-1.0, abs=0.003)
+    assert max(p[1] for ln in cheias for p in ln) == pytest.approx(1.0, abs=0.003)
     tracos = [o.primitiva.pontos for o in doc.objetos if o.nivel == pfo.N_DEGRAU]
     assert len(tracos) > 20                                    # em traços, não uma linha só
     xs = sorted({round(p[0], 6) for tr in tracos for p in tr})
     ys = [p[1] for tr in tracos for p in tr]
-    assert xs == [-0.1, 0.1] and min(ys) >= -1.0 - 1e-6 and max(ys) <= 1.0 + 1e-6
+    assert xs == [-0.1] and min(ys) >= -1.0 - 1e-6 and max(ys) <= 1.0 + 1e-6
     secao = [o for o in doc.objetos if o.nivel == pfo.N_SECAO]
     assert len(secao) == 2                                     # o anel das paredes externas: contorno e furo

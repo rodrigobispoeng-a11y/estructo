@@ -86,6 +86,19 @@ def _anti_horario(poligono) -> list:
     return pts if area > 0 else pts[::-1]
 
 
+def _sobre(a, b, c, d, tol: float = 1e-4) -> bool:
+    """O segmento ab corre sobre cd (mesma reta e trechos que se sobrepõem)."""
+    def dist(p):
+        dx, dy = d[0] - c[0], d[1] - c[1]
+        L = math.hypot(dx, dy)
+        return abs((p[0] - c[0]) * dy - (p[1] - c[1]) * dx) / L if L > 1e-12 else math.dist(p, c)
+    if dist(a) > tol or dist(b) > tol:
+        return False
+    dx, dy = d[0] - c[0], d[1] - c[1]
+    ta, tb = sorted(((a[0] - c[0]) * dx + (a[1] - c[1]) * dy, (b[0] - c[0]) * dx + (b[1] - c[1]) * dy))
+    return min(tb, dx * dx + dy * dy) - max(ta, 0.0) > tol
+
+
 def _bordas(poligono) -> list:
     pts = list(poligono)
     return [[pts[i], pts[(i + 1) % len(pts)]] for i in range(len(pts))]
@@ -143,13 +156,17 @@ def documento(calc, escala: int = ESCALA_PADRAO) -> dd.DocumentoDesenho:
     contornos = _uniao_paredes(calc, cheias)
     for c in contornos:
         f.prim(N_SECAO, "Polilinha", c, fechada=True)
+    # a borda das lajes do fundo (a da prainha, que corre sobre a face da parede do degrau) é linha cheia (17h50:
+    # «essa linha é contínua»); da parede do degrau, só a face que não é borda de laje sai pontilhada
+    bordas_lajes = []
+    for lj in ent.lajes:
+        for ln in _fora_de([[*map(tuple, lj.contorno), tuple(lj.contorno[0])]], contornos):
+            f.prim(N_FORMA, "Polilinha", ln)
+            bordas_lajes += list(itertools.pairwise(ln))
     for p in degraus:
         for a, b in _fora_de(_bordas(retangulo_do_trecho(p.p0, p.p1, p.espessura)), contornos):
-            _pontilhada(f, N_DEGRAU, a, b)
-    paredes_em_planta = contornos + [_anti_horario(retangulo_do_trecho(p.p0, p.p1, p.espessura)) for p in degraus]
-    for lj in ent.lajes:
-        for ln in _fora_de([[*map(tuple, lj.contorno), tuple(lj.contorno[0])]], paredes_em_planta):
-            f.prim(N_FORMA, "Polilinha", ln)
+            if not any(_sobre(a, b, c, d) for c, d in bordas_lajes):
+                _pontilhada(f, N_DEGRAU, a, b)
     xs = [p[0] for c in contornos for p in c] + [p[0] for lj in ent.lajes for p in lj.contorno]
     ys = [p[1] for c in contornos for p in c] + [p[1] for lj in ent.lajes for p in lj.contorno]
     x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)

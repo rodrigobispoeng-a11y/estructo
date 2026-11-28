@@ -48,6 +48,7 @@ class Barra3D:
     elemento: str | None = None          # viga, pilar ou laje a que a barra pertence (id do hospedeiro, se houver)
     cobrimento_aceito: float | None = None   # m; P.4e3d2d: menor cobrimento aceito para a barra no C3 (lajes, tela)
     sem_c2: bool = False                 # P.4e3d2d: armadura de laje; o C2 não vale entre duas barras assim (Eng. Rodrigo)
+    so_choque: bool = False              # P.6h8e: cópia de uma peça já verificada (estacas iguais da cortina): só C1/C2
 
     def diametro(self, envolvente: bool = True) -> float:
         """mm: o envolvente (choque físico) ou o nominal (regras normativas)."""

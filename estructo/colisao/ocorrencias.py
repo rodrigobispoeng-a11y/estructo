@@ -439,13 +439,19 @@ def espacamentos(barras, contatos=(), dmax_mm: float = DMAX_PADRAO, erro_corda: 
     return sorted(pior.values(), key=lambda o: (o.distancia - o.limite, o.ids))
 
 
+TIRANTE = "tirante"          # papel da barra do tirante no 3D da cortina (P.6h8e)
+
+
 def verificar(barras, hospedeiros=(), contatos=(), dmax_mm: float = DMAX_PADRAO,
               erro_corda: float = b3.ERRO_CORDA) -> list[Ocorrencia]:
     """Todas as classes (C1 a C5), graves primeiro. Os nós viga–pilar saem de `nos_viga_pilar`."""
     oc = interpenetracoes(barras, contatos, erro_corda) + espacamentos(barras, contatos, dmax_mm, erro_corda)
     if hospedeiros:
-        oc += fora_do_concreto(barras, hospedeiros, erro_corda) + cobrimentos(barras, hospedeiros, erro_corda)
-        oc += concretagem(barras, hospedeiros)
+        # o tirante (cortina atirantada) atravessa o solo até o bulbo e a cópia de uma peça já verificada (as estacas
+        # iguais da cortina, P.6h8e) só entram no choque com as barras (C1/C2)
+        no_concreto = [b for b in barras if b.papel != TIRANTE and not b.so_choque]
+        oc += fora_do_concreto(no_concreto, hospedeiros, erro_corda) + cobrimentos(no_concreto, hospedeiros, erro_corda)
+        oc += concretagem(no_concreto, hospedeiros)
     ordem = {"grave": 0, "media": 1, "leve": 2}
     return sorted(oc, key=lambda o: (ordem[o.severidade], o.classe, o.ids))
 

@@ -5,9 +5,15 @@ de elemento ou prancha; a captura em si entra com as vistas no G02) e guarda cat
 autor e status. A compatibilização usa a mesma mecânica, separada por disciplina (EST × ARQ, EST × HID…):
 uma anotação com disciplina preenchida pertence à compatibilização daquela disciplina.
 A auditoria final (ANO-02, PLANEJAMENTO 7.5) e o relatório para outras disciplinas (ANO-03, G11A) vêm depois.
+
+Marcações da vista 3D (thread «Visualizador 3D», pedido do Eng. Rodrigo de 27/11/2026, como as do Trimble Connect):
+nuvem de revisão, seta, linha, texto com chamada e desenho livre, desenhadas por cima do modelo. Cada marcação guarda
+pontos 3D (m) presos ao modelo, então acompanha a câmera; a anotação guarda a câmera de onde foi feita, para voltar a
+ela, e a captura da tela com as marcações.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 from estructo.modelo.elementos import _novo_id
@@ -24,6 +30,63 @@ DESCRICAO_DISCIPLINA = {
 }
 
 
+TIPOS_MARCACAO = ("Nuvem", "Seta", "Linha", "Texto", "Desenho")
+# pontos de cada tipo: nuvem = dois cantos opostos do retângulo que ela contorna (na tela); seta e linha = início e fim
+# (a seta aponta para o fim); texto = ponto apontado pela chamada e começo do texto; desenho = o traço, 2 ou mais
+PONTOS_MARCACAO = {"Nuvem": 2, "Seta": 2, "Linha": 2, "Texto": 2}
+COR_MARCACAO = "#EC00B6"          # magenta da medição (pedido de 10/11/2026), o mesmo tom das marcações do Trimble
+CAMPOS_CAMERA = ("foco", "posicao", "cima")
+
+
+@dataclass
+class Marcacao:
+    tipo: str = TIPOS_MARCACAO[0]
+    pontos: list = field(default_factory=list)       # pontos 3D (x, y, z) em m
+    texto: str = ""                                  # só no tipo Texto
+    cor: str = COR_MARCACAO                          # #RRGGBB
+    id: str = field(default_factory=_novo_id)
+
+
+def _cor_valida(cor) -> bool:
+    return (isinstance(cor, str) and len(cor) == 7 and cor[0] == "#"
+            and all(c in "0123456789abcdefABCDEF" for c in cor[1:]))
+
+
+def _ponto_valido(p) -> bool:
+    return (isinstance(p, (list, tuple)) and len(p) == 3
+            and all(isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in p))
+
+
+def validar_marcacao(m: Marcacao) -> list[str]:
+    if m.tipo not in TIPOS_MARCACAO:
+        return [f"Marcação de tipo desconhecido ({m.tipo})."]
+    erros = []
+    if not isinstance(m.pontos, (list, tuple)) or not all(_ponto_valido(p) for p in m.pontos):
+        return [f"Marcação {m.tipo.lower()}: pontos inválidos (cada um com x, y, z em m)."]
+    exigidos = PONTOS_MARCACAO.get(m.tipo)
+    if exigidos is not None and len(m.pontos) != exigidos:
+        erros.append(f"Marcação {m.tipo.lower()}: {len(m.pontos)} pontos, esperados {exigidos}.")
+    if exigidos is None and len(m.pontos) < 2:
+        erros.append("Marcação desenho: o traço precisa de 2 pontos ou mais.")
+    if not isinstance(m.texto, str) or (m.tipo == "Texto" and not m.texto.strip()):
+        erros.append("Marcação texto sem texto.")
+    if not _cor_valida(m.cor):
+        erros.append(f"Marcação {m.tipo.lower()}: cor inválida ({m.cor}); use #RRGGBB.")
+    return erros
+
+
+def validar_camera(camera) -> list[str]:
+    """Câmera da anotação (vazia = sem câmera): foco, posição e vertical da tela, mais o campo (perspectiva, graus) ou a
+    escala (ortogonal, m) e a projeção."""
+    if camera in (None, {}):
+        return []
+    if not isinstance(camera, dict):
+        return ["Câmera da anotação inválida."]
+    if any(not _ponto_valido(camera.get(c)) for c in CAMPOS_CAMERA):
+        return ["Câmera da anotação sem foco, posição ou vertical."]
+    return []
+
+
 @dataclass
 class Anotacao:
     titulo: str = ""
@@ -38,6 +101,8 @@ class Anotacao:
     pavimento_id: str = ""         # planta da anotação, opcional
     captura: str = ""              # caminho da captura de tela (G02)
     id: str = field(default_factory=_novo_id)
+    marcacoes: list[Marcacao] = field(default_factory=list)   # marcações da vista 3D (27/11/2026)
+    camera: dict = field(default_factory=dict)                # câmera da vista 3D onde foi feita (vazia: sem câmera)
 
     @property
     def aberta(self) -> bool:
@@ -59,7 +124,29 @@ def validar_anotacao(a: Anotacao) -> list[str]:
             erros.append(f"{a.titulo or 'Anotação'}: {campo} desconhecido ({getattr(a, campo)}).")
     if a.disciplina and a.disciplina not in DISCIPLINAS:
         erros.append(f"{a.titulo or 'Anotação'}: disciplina desconhecida ({a.disciplina}).")
+    if not isinstance(a.marcacoes, list) or not all(isinstance(m, Marcacao) for m in a.marcacoes):
+        erros.append(f"{a.titulo or 'Anotação'}: marcações inválidas.")
+    else:
+        erros += [f"{a.titulo or 'Anotação'}: {e}" for m in a.marcacoes for e in validar_marcacao(m)]
+    erros += [f"{a.titulo or 'Anotação'}: {e}" for e in validar_camera(a.camera)]
     return erros
+
+
+def construir_anotacao(dados: dict, construir) -> Anotacao:
+    """Anotação lida do arquivo: as marcações voltam a Marcacao e os pontos a tuplas. `construir(classe, dados,
+    campo)` acusa campos desconhecidos (o mesmo construtor do resto do arquivo)."""
+    dados = dict(dados)
+    marcacoes = []
+    for k, m in enumerate(dados.pop("marcacoes", []) or []):
+        mc = construir(Marcacao, m, f"marcacoes[{k}]")
+        mc.pontos = [tuple(p) if isinstance(p, list) else p for p in mc.pontos]
+        marcacoes.append(mc)
+    camera = dados.pop("camera", {}) or {}
+    if isinstance(camera, dict):
+        camera = {c: tuple(v) if isinstance(v, list) else v for c, v in camera.items()}
+    a = construir(Anotacao, dados, "")
+    a.marcacoes, a.camera = marcacoes, camera
+    return a
 
 
 def da_area(anotacoes: list[Anotacao], disciplina: str = "") -> list[Anotacao]:

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from estructo.modelo import NOMES_ANTIGOS_NORMA, converter_altura_antiga, uso_da_lista
-from estructo.modelo.anotacoes import Anotacao
+from estructo.modelo.anotacoes import construir_anotacao
 from estructo.modelo.emissao import Folha
 from estructo.modelo.pranchas import CriteriosPranchas
 from estructo.modelo.registro_processamento import RegistroProcessamento
@@ -187,7 +187,9 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                            for k, c in enumerate(e.get("corpos", []))],
                 "juntas": [_construir(Junta, j, f"edificios[{i}].juntas[{k}]")
                            for k, j in enumerate(e.get("juntas", []))],
-                "anotacoes": [_construir(Anotacao, a, f"edificios[{i}].anotacoes[{k}]")
+                "anotacoes": [construir_anotacao(
+                                  a, lambda c, d, cam, i=i, k=k: _construir(
+                                      c, d, f"edificios[{i}].anotacoes[{k}]" + (f".{cam}" if cam else "")))
                               for k, a in enumerate(e.get("anotacoes", []))],
                 "folhas": [_folha(f, f"edificios[{i}].folhas[{k}]")
                            for k, f in enumerate(e.get("folhas", []))],

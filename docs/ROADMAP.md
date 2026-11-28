@@ -889,7 +889,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [ ] P.6d5 Pilar com viga chegando (regra D43/D54/D55 do CalcPunc) e FSd da laje sem o cortante das vigas no nó
     (D-491). 28/11/2026 no PR #745 (commits rotulados «P.6d4»/«P.6d4b» por engano de numeração), aguarda ok visual
   - [ ] P.6d6 Pilar em L do modelo pelo L do CalcPunc (D29). 28/11/2026 no PR #745, aguarda ok visual
-  - [ ] P.6d7 Pilares em U e em T e pilares girados
+  - [ ] P.6d7 Pilar girado no sistema dele (D-492). 28/11/2026 no PR #745, aguarda ok visual
+  - [ ] P.6d8 Pilares em U e em T
   - [x] P.6e0 [validação] Referência do VigaCalc e proposta das frentes de vigas (`docs/vigas/PROPOSTA-VIGAS.md`,
     D-280 a D-285): Fase V (concreto armado, G10V) e Fase W (protendidas, módulo de protensão, G13) separadas, aplicações
     «Viga» e «Viga protendida» abertas pelo duplo clique conforme `Viga.protendida`, sem a montagem de pranchas do app

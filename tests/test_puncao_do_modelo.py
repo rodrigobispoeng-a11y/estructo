@@ -349,3 +349,64 @@ def test_pilar_em_l_do_modelo_entra_pelo_cg():
     # regra do Eng. Rodrigo (22/11): nenhum texto, linha de chamada ou cota sobre armadura no detalhe, também no L
     from estructo.aplicacoes import puncao_desenho as pd
     assert pd.colisoes(r) == []
+
+
+# --- P.6d7: pilar girado (D-492) ---------------------------------------------------------------------------------------
+def _ret_girado(c, b, h, ang):
+    import math as m
+    co, si = m.cos(ang), m.sin(ang)
+    return [(c[0] + x * co - y * si, c[1] + x * si + y * co) for x, y in
+            ((-b / 2, -h / 2), (b / 2, -h / 2), (b / 2, h / 2), (-b / 2, h / 2))]
+
+
+def test_angulo_do_pilar_normalizado():
+    import math as m
+    assert dm.angulo_do_pilar(_ret_girado((6, 6), 0.4, 0.3, 0.0)) == 0.0
+    assert dm.angulo_do_pilar(_ret_girado((6, 6), 0.4, 0.3, m.radians(30))) == pytest.approx(m.radians(30))
+    # 120° = 30° com as faces trocadas de nome (o ângulo fica em (−45°, 45°])
+    assert dm.angulo_do_pilar(_ret_girado((6, 6), 0.4, 0.3, m.radians(120))) == pytest.approx(m.radians(30))
+    assert dm.angulo_do_pilar(_ret_girado((6, 6), 0.4, 0.3, m.radians(-60))) == pytest.approx(m.radians(30))
+    assert dm.angulo_do_pilar([(0, 0), (1, 0), (0.5, 1)]) is None          # triângulo: faces não ortogonais
+
+
+def test_esforcos_girados_a_mao():
+    """F = 100 kN com e = (0,10; 0) m no global; sistema do pilar girado de 90°: e′ = (0; −0,10), logo F·ex′ = 0 e
+    F·ey′ = −10 kN·m. Girado de 30°: F·ex′ = 10·cos 30° = 8,660 e F·ey′ = −10·sen 30° = −5,000."""
+    import math as m
+    e = [dm.EsforcoPilar("ELU1", 100.0, 10.0, 0.0)]
+    g = dm.girar_esforcos(e, m.radians(90))[0]
+    assert (g.f, g.m_dir_x, g.m_dir_y) == pytest.approx((100.0, 0.0, -10.0), abs=1e-9)
+    g = dm.girar_esforcos(e, m.radians(30))[0]
+    assert (g.m_dir_x, g.m_dir_y) == pytest.approx((8.660254, -5.0), abs=1e-6)
+    assert dm.girar_esforcos(e, 0.0) is e
+
+
+def test_pilar_girado_30_graus_no_modelo():
+    """P5 40 × 30 girado de 30°: entra com b = 40 e h = 30 no sistema dele, interno, sem colisões; e o mesmo pilar
+    girado de 90° + 30° = 120° dá o mesmo ângulo (30°) com b e h trocados (30 × 40)."""
+    import math as m
+    from estructo.aplicacoes import puncao_desenho as pd
+    for graus, bh in ((30.0, (40.0, 30.0)), (120.0, (30.0, 40.0))):
+        proj, ed, tipo = caso(carga=8.0)
+        p5 = next(p for p in ed.pilares if p.nome == "P5")
+        p5.angulo = m.radians(graus)
+        res, _ = dm.processar_pavimento(proj, ed, tipo.id)
+        r = next(x for x in res if x.nome == "P5")
+        assert r.angulo == pytest.approx(m.radians(30.0))
+        assert (r.entrada.pilar.b, r.entrada.pilar.h) == pytest.approx(bh)
+        assert r.posicao == "interno" and r.resultado is not None
+        assert any("girado 30,0°" in a for a in r.avisos)
+        assert pd.colisoes(r) == []
+
+
+def test_pilar_girado_de_canto_ve_as_bordas_no_sistema_dele():
+    """P1 de canto (40 × 30 em (0; 0), laje de −0,20 a 12,20 em x e −0,15 a 12,15 em y) girado de 10°: os pontos a 2d
+    das faces esquerda e inferior, voltados ao global, caem fora da laje (d ≈ 0,157 m, 2d ≈ 0,31 m > 0,20): canto
+    inferior esquerdo, como sem giro."""
+    import math as m
+    proj, ed, tipo = caso(carga=8.0)
+    p1 = next(p for p in ed.pilares if p.nome == "P1")
+    p1.angulo = m.radians(10.0)
+    res, _ = dm.processar_pavimento(proj, ed, tipo.id)
+    r = next(x for x in res if x.nome == "P1")
+    assert r.posicao == "canto_inf_esq"

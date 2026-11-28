@@ -356,43 +356,87 @@ def flechas_do_pavimento(snapshot, combinacoes, projeto, edificio, vigas: list, 
     return saida
 
 
+def espessura_ficticia_da_barra_cm(b, secoes: dict) -> float | None:
+    """2Ac/u (cm, 8.2.11) de uma barra da grelha. Laje: as duas faces expostas, 2Ac/u = h. Viga retangular:
+    u = 2(b + h). Viga T ou L (mesa colaborante, `bw`, `b_esq`, `b_dir`): o contorno todo exposto,
+    u = topo (bw + b_esq + b_dir) + fundo bw + 2h + baixo das abas (b_esq + b_dir) = 2(bw + h + b_esq + b_dir), com Ac
+    a área da seção. None se a barra não é de viga nem de laje ou a seção não tem as medidas."""
+    sec = secoes.get(b.secao_id)
+    if sec is None:
+        return None
+    d = dict(sec.dimensoes)
+    if b.tipo == "grelha_laje" and "h" in d:
+        return d["h"] * 100.0
+    if b.tipo != "grelha_viga" or "h" not in d:
+        return None
+    if "b" in d:
+        return 2 * d["b"] * d["h"] / (2 * (d["b"] + d["h"])) * 100.0
+    if "bw" in d:
+        u = 2 * (d["bw"] + d["h"] + d.get("b_esq", 0.0) + d.get("b_dir", 0.0))
+        return 2 * sec.area / u * 100.0
+    return None
+
+
 def espessura_ficticia_cm(snapshot) -> float:
-    """2Ac/u (cm, 8.2.11) mais fina entre as barras de viga e de laje da grelha: a viga com o perímetro todo exposto
-    (u = 2(b + h)) e a laje com as duas faces (2Ac/u = h). A mais fina dá o maior φ: um φ só para o pavimento,
-    a favor da segurança (D-826)."""
-    secoes = {s.id: dict(s.dimensoes) for s in snapshot.secoes}
-    valores = []
+    """2Ac/u (cm, 8.2.11) mais fina entre as barras de viga e de laje da grelha. A mais fina dá o maior φ: um φ só para
+    o pavimento, a favor da segurança (D-826)."""
+    secoes = {s.id: s for s in snapshot.secoes}
+    valores = [e for e in (espessura_ficticia_da_barra_cm(b, secoes) for b in snapshot.barras) if e is not None]
+    return min(valores) if valores else 20.0
+
+
+def fluencia_por_barra(snapshot, dif) -> dict[str, float]:
+    """L.6l (D-828): φ de cada barra de viga e de laje pelo 2Ac/u dela (Tabela 8.2, `Diferida.phi`); a barra sem medida
+    (pilar, elo) e a mola dos vínculos (o pilar sob a grelha) ficam com o φ da peça mais fina, a favor da segurança."""
+    secoes = {s.id: s for s in snapshot.secoes}
+    geral = dif.phi(espessura_ficticia_cm(snapshot))
+    por_esp: dict[float, float] = {}
+    saida = {}
     for b in snapshot.barras:
-        d = secoes.get(b.secao_id, {})
-        if b.tipo == "grelha_laje" and "h" in d:
-            valores.append(d["h"])
-        elif b.tipo == "grelha_viga" and "b" in d and "h" in d:
-            valores.append(2 * d["b"] * d["h"] / (2 * (d["b"] + d["h"])))
-    return min(valores) * 100.0 if valores else 20.0
+        e = espessura_ficticia_da_barra_cm(b, secoes)
+        if e is None:
+            saida[b.id] = geral
+            continue
+        if e not in por_esp:
+            por_esp[e] = dif.phi(e)
+        saida[b.id] = por_esp[e]
+    for v in snapshot.vinculos:                       # a mola do pilar sob a grelha: o φ da peça mais fina
+        if v.mola_regra is not None:
+            saida[v.id] = geral
+    return saida
 
 
 def _longo_prazo(snapshot, qp, projeto, edificio, arm):
-    """L.6i (D-826): com o critério «Fluência na grelha», a grelha do longo prazo pelo módulo efetivo (D-823)."""
+    """L.6i (D-826): com o critério «Fluência na grelha», a grelha do longo prazo pelo módulo efetivo (D-823); L.6l
+    (D-828): um φ por pavimento (a peça mais fina) ou um por elemento, pelo critério `fluencia_escopo`. Devolve a
+    grelha e o texto do φ para o aviso."""
     from estructo import criterios as cr
     from estructo.analitico import els_grelha as eg
     from estructo.lajes import flecha_diferida as fd
     dif = fd.diferida_pelos_criterios(projeto, edificio)
     if dif.metodo != fd.FLUENCIA_NA_GRELHA:
-        return None, 0.0
-    phi = dif.phi(espessura_ficticia_cm(snapshot))
+        return None, ""
+    if dif.escopo == fd.PHI_POR_ELEMENTO:
+        phi = fluencia_por_barra(snapshot, dif)
+        vals = sorted(set(phi.values()))
+        texto = (f"φ por elemento de {vals[0]:.2f} a {vals[-1]:.2f}" if len(vals) > 1 else f"φ = {vals[0]:.2f}") \
+            if vals else "φ = 0"
+    else:
+        phi = dif.phi(espessura_ficticia_cm(snapshot))
+        texto = f"φ = {phi:.2f}"
     etapas = int(round(float(cr.valor_efetivo("grelha_nl_etapas", projeto.criterios, edificio.norma,
                                               edificio=edificio.id).valor)))
-    return eg.resolver_incremental(snapshot, qp, projeto, edificio, arm, etapas=etapas, fluencia=phi), phi
+    return eg.resolver_incremental(snapshot, qp, projeto, edificio, arm, etapas=etapas, fluencia=phi), texto
 
 
-def _diferida_da_grelha(curto: list, longo: list, phi: float) -> list:
+def _diferida_da_grelha(curto: list, longo: list, phi: str) -> list:
     """A flecha total de cada vão é a da grelha do longo prazo; o αf guardado é o equivalente, at/ai − 1."""
     import dataclasses
     saida = []
     for a, b in zip(curto, longo):
         af = b.ai / a.ai - 1.0 if a.ai > 0 else 0.0
         avisos = tuple(x for x in a.avisos if "t0" not in x) + (
-            f"Flecha diferida pela fluência na grelha (módulo efetivo, φ = {phi:.2f}, D-823): αf equivalente "
+            f"Flecha diferida pela fluência na grelha (módulo efetivo, {phi}, D-823): αf equivalente "
             f"{af:.2f}.",)
         saida.append(dataclasses.replace(a, alpha_f=af, avisos=avisos))
     return saida

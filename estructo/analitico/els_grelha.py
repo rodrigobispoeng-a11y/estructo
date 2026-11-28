@@ -23,6 +23,7 @@ decisão do Eng. Rodrigo de 13/11/2026: o ELS das vigas é verificado na grelha 
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from collections.abc import Mapping
 
 from estructo import criterios as cr
 from estructo.analitico import combinacoes as cm
@@ -253,6 +254,52 @@ def resolver(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edific
     raise RuntimeError(f"S4C-CONVERGENCIA: {c.nome} sem convergência em {MAX_ITERACOES} iterações")
 
 
+
+def com_fluencia(snap: ct.AnalysisSnapshot, fluencia: float | Mapping[str, float]) -> ct.AnalysisSnapshot:
+    """A grelha com o módulo efetivo Ec,ef = Ecs/(1 + φ) (D-823): φ único (float, todos os materiais) ou um φ por barra
+    (dicionário barra ou vínculo → φ, L.6l, D-828). No dicionário, cada par (material, φ) vira um material novo de id
+    «<material>|φ=<φ>», e a barra (com as molas das pontas) ou a mola do vínculo passa a ele; o resto não muda."""
+    if not isinstance(fluencia, Mapping):
+        if fluencia < 0.0:
+            raise ValueError("o coeficiente de fluência não pode ser negativo")
+        if fluencia == 0.0:
+            return snap
+        return replace(snap, materiais=tuple(replace(m, fator_e=m.fator_e / (1.0 + fluencia)) for m in snap.materiais))
+    if any(v < 0.0 for v in fluencia.values()):
+        raise ValueError("o coeficiente de fluência não pode ser negativo")
+    mats = {m.id: m for m in snap.materiais}
+    novos: dict[str, ct.MaterialAnalitico] = {}
+
+    def efetivo(mid: str, phi: float) -> str:
+        if not mid or phi <= 0.0 or mid not in mats:
+            return mid
+        ident = f"{mid}|φ={phi:.6g}"
+        if ident not in novos:
+            m = mats[mid]
+            novos[ident] = replace(m, id=ident, fator_e=m.fator_e / (1.0 + phi))
+        return ident
+
+    barras = []
+    for b in snap.barras:
+        phi = float(fluencia.get(b.id, 0.0))
+        if phi <= 0.0:
+            barras.append(b)
+            continue
+        molas = {k: (replace(mo, material_id=efetivo(mo.material_id, phi)) if mo is not None else None)
+                 for k, mo in (("mola_i", b.mola_i), ("mola_j", b.mola_j))}
+        barras.append(replace(b, material_id=efetivo(b.material_id, phi), **molas))
+    vinculos = []
+    for v in snap.vinculos:           # a mola do vínculo (o pilar sob a grelha) pelo id do vínculo no dicionário
+        phi = float(fluencia.get(v.id, 0.0))
+        if phi > 0.0 and v.mola_regra is not None:
+            v = replace(v, mola_regra=replace(v.mola_regra, material_id=efetivo(v.mola_regra.material_id, phi)))
+        vinculos.append(v)
+    if not novos:
+        return snap
+    return replace(snap, barras=tuple(barras), vinculos=tuple(vinculos),
+                   materiais=snap.materiais + tuple(novos.values()))
+
+
 ETAPAS_PADRAO = 10
 RELAXACAO_PADRAO = 0.5
 OMEGA_MIN = 0.05
@@ -260,7 +307,8 @@ OMEGA_MIN = 0.05
 
 def resolver_incremental(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edificio,
                          armaduras: dict[str, ArmaduraBarra] | None = None, etapas: int = ETAPAS_PADRAO,
-                         relaxacao: float = RELAXACAO_PADRAO, fluencia: float = 0.0) -> ResultadoNaoLinear:
+                         relaxacao: float = RELAXACAO_PADRAO,
+                         fluencia: float | Mapping[str, float] = 0.0) -> ResultadoNaoLinear:
     """NL.2 (frente «Flechas por grelha não linear», 28/11/2026; continuação da D-404, D-821): a grelha não linear por
     incrementos de carga, como a grelha não linear do TQS (a fissura acumula com a carga).
 
@@ -281,15 +329,16 @@ def resolver_incremental(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, pro
     Ec,ef = Ecs/(1 + φ) (método do módulo efetivo; Ghali, Favre e Elbadry, «Concrete Structures: Stresses and
     Deformations», 3ª ed., 2002, cap. 2; NBR 6118:2023, 8.2.11 e Anexo A para φ): o E (e o G) de todos os materiais
     da grelha cai a 1/(1 + φ), o estádio II usa αe = Es/Ec,ef (o aço não flui) e o Mr continua com fct,m (a fissuração
-    não muda com a fluência). Os deslocamentos já são os totais (imediato + diferido) da combinação."""
+    não muda com a fluência). Os deslocamentos já são os totais (imediato + diferido) da combinação.
+
+    L.6l (D-828): `fluencia` também pode ser um dicionário barra ou vínculo → φ, um φ por elemento (o 2Ac/u de cada
+    peça, 8.2.11): cada barra (e a mola das pontas dela) e cada mola de vínculo passa a um material próprio com o E
+    dividido por (1 + φ); o que fica fora do dicionário fica com o E do curto prazo."""
     if etapas < 1:
         raise ValueError("o carregamento incremental precisa de ao menos uma etapa")
     if not 0.0 < relaxacao <= 1.0:
         raise ValueError("a relaxação deve ficar entre 0 e 1")
-    if fluencia < 0.0:
-        raise ValueError("o coeficiente de fluência não pode ser negativo")
-    if fluencia > 0.0:
-        snap = replace(snap, materiais=tuple(replace(m, fator_e=m.fator_e / (1.0 + fluencia)) for m in snap.materiais))
+    snap = com_fluencia(snap, fluencia)
     pr = _preparar(snap, c, projeto, edificio, armaduras or {})
     conjunto, alvo, base, avisos = pr.conjunto, pr.alvo, pr.base, pr.avisos
     fatores = {bid: 1.0 for bid in alvo}

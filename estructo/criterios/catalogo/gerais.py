@@ -55,6 +55,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("fluencia_umidade", "Fluência: umidade relativa do ambiente (%)", "Serviço",
                       70.0, 40.0, 90.0, "adimensional", "8.2.11, Tabela 8.2; D-824 (70 %: abaixo dos 75 % usuais, φ maior)",
                       _TODOS, ("verificação de flechas",)),
+    # L.6l (D-828): um φ para a grelha do pavimento (a peça mais fina, D-826) ou um por elemento (2Ac/u de cada peça)
+    DefinicaoCriterio("fluencia_escopo", "Fluência na grelha: coeficiente φ", "Serviço",
+                      "Um φ por pavimento (peça mais fina)", 0.0, 0.0, "adimensional",
+                      "8.2.11, Tabela 8.2 (2Ac/u de cada peça); D-826, D-828", _TODOS, ("verificação de flechas",),
+                      tipo="escolha", opcoes=("Um φ por pavimento (peça mais fina)", "Um φ por elemento")),
     DefinicaoCriterio("peso_especifico_concreto_armado", "Peso específico do concreto armado (peso próprio)",
                       "Cargas", 25.0, 20.0, 30.0, "peso_especifico", "NBR 6120:2019, tabela 1 (K.4a)",
                       ("escritório", "edifício"), ("análise global (esforços)", "dimensionamento de lajes",
@@ -78,4 +83,5 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "flecha_idade_t0": ("Vigas", "Lajes"),
     "flecha_diferida_metodo": ("Vigas", "Lajes"),
     "fluencia_umidade": ("Vigas", "Lajes"),
+    "fluencia_escopo": ("Vigas", "Lajes"),
 }

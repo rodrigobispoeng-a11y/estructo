@@ -408,7 +408,7 @@ def test_flechas_uma_grelha_por_viga_continua_como_opcao(monkeypatch):
 
 def test_vigas_com_a_fluencia_na_grelha():
     """L.6i (D-826): com «Fluência na grelha», a flecha total da viga é a da grelha do longo prazo (módulo efetivo).
-    φ à mão: a peça mais fina é a laje de 10 cm (vigas 20 × 50: 2Ac/u = 2·0,2·0,5/1,4 = 14,3 cm); U = 75 %, t0 = 1 mês
+    φ à mão: a peça mais fina é a laje de 10 cm (vigas T 20 × 50: 2Ac/u de 12,3 e 13,0 cm); U = 75 %, t0 = 1 mês
     (30 dias): φ = 2,2 + (2,2 − 2,0)·10/40 = 2,25 (Tabela 8.2, estendida abaixo de 20 cm, D-823)."""
     from estructo.lajes import flecha_diferida as fdf
     from estructo.modelo import Criterio
@@ -450,3 +450,90 @@ def test_curva_carga_flecha_do_pavimento():
     assert c.fracao_fissuracao == pytest.approx(0.6)
     assert c.pontos[-1].flecha > 2.0 * c.pontos[-1].flecha_linear
     assert all(b.flecha > a.flecha for a, b in zip(c.pontos, c.pontos[1:]))
+
+
+# ---------------------------------------------------------------- L.6l: fluência por elemento (D-828)
+
+
+def test_fluencia_por_elemento_phi_de_cada_peca(pav):
+    """φ à mão pelo 2Ac/u de cada peça (8.2.11; Tabela 8.2 estendida abaixo de 20 cm, D-823), U = 75 %, t0 = 30 dias:
+    - laje h = 10 cm: 2Ac/u = 10 cm → φ = 2,2 + (2,2 − 2,0)·(20 − 10)/40 = 2,25;
+    - vigas T 20 × 300 com aba de 1,60 × 0,10 (mesa colaborante): Ac = 0,2·3,0 + 1,6·0,1 = 0,76 m²,
+      u = 2·(0,2 + 3,0 + 1,6) = 9,6 m (contorno todo, com o fundo da aba), 2Ac/u = 0,1583 m = 15,83 cm →
+      φ = 2,2 + 0,2·(20 − 15,833)/40 = 2,22083 (as vigas de 16 m); as de 4 m, com aba de 0,40: Ac = 0,64 m²,
+      u = 7,2 m, 17,78 cm, φ = 2,21111."""
+    from estructo.lajes import flecha_diferida as fdf
+    proj, ed, proc, lajes, lpr, qp = pav
+    dif = fdf.Diferida(fdf.FLUENCIA_NA_GRELHA, 1.0, 75.0, fdf.PHI_POR_ELEMENTO)
+    phi = vp.fluencia_por_barra(proc.snapshot, dif)
+    tipos = {b.id: b.tipo for b in proc.snapshot.barras}
+    lajes_phi = [v for k, v in phi.items() if tipos.get(k) == "grelha_laje"]
+    vigas_phi = [v for k, v in phi.items() if tipos.get(k) == "grelha_viga"]
+    assert lajes_phi and vigas_phi
+    assert lajes_phi == pytest.approx([2.25] * len(lajes_phi))
+    assert sorted({round(v, 9) for v in vigas_phi}) == pytest.approx(
+        [2.2 + 0.2 * (20 - 2 * 0.64 / 7.2 * 100) / 40, 2.2 + 0.2 * (20 - 2 * 0.76 / 9.6 * 100) / 40])
+    assert vp.espessura_ficticia_cm(proc.snapshot) == pytest.approx(10.0)
+
+
+def test_fluencia_por_elemento_bate_com_faixa_a_mao(pav):
+    """Com φ = 2,25 na laje e 2,21 a 2,22 nas vigas, a flecha relativa às vigas é a da faixa à mão com Ec,ef da laje (o
+    mesmo oráculo do longo prazo de cima, 55,2 mm; 5 %). O φ uniforme em dicionário dá o mesmo que o φ único, e o
+    dicionário vazio, o curto prazo."""
+    from estructo.lajes import flecha_diferida as fdf
+    proj, ed, proc, lajes, lpr, qp = pav
+    arm, _ = ag.armaduras_das_lajes(lajes, proc.snapshot)
+    phi = vp.fluencia_por_barra(proc.snapshot, fdf.Diferida(fdf.FLUENCIA_NA_GRELHA, 1.0, 75.0, fdf.PHI_POR_ELEMENTO))
+    nl = eg.resolver_incremental(proc.snapshot, qp, proj, ed, arm, etapas=1, fluencia=phi)
+    pr = _pos(lpr, dm.PRINCIPAL)
+    as_m = math.pi * (pr.bitola / 1000) ** 2 / 4 / pr.espacamento
+    d = 0.10 - lpr.dimensionamento.parametros.cobrimento - pr.bitola / 2000
+    global E_C30
+    e0 = E_C30
+    try:
+        E_C30 = e0 / (1 + 2.25)
+        oraculo = _oraculo(6.5, 4.0, 0.10, as_m, d)
+    finally:
+        E_C30 = e0
+    assert _flecha_relativa(nl.snapshot, nl.resultado) == pytest.approx(oraculo, rel=0.05)
+    # as vigas fluem menos: a flecha absoluta fica abaixo da do φ único da peça mais fina
+    unico = eg.resolver_incremental(proc.snapshot, qp, proj, ed, arm, etapas=1, fluencia=2.25)
+    assert _flecha_meio(nl.snapshot, nl.resultado) < _flecha_meio(unico.snapshot, unico.resultado)
+    uniforme = eg.resolver_incremental(proc.snapshot, qp, proj, ed, arm, etapas=1,
+                                       fluencia={x.id: 2.25 for x in proc.snapshot.barras + proc.snapshot.vinculos})
+    assert _flecha_meio(uniforme.snapshot, uniforme.resultado) == pytest.approx(
+        _flecha_meio(unico.snapshot, unico.resultado), rel=1e-9)
+    vazio = eg.resolver_incremental(proc.snapshot, qp, proj, ed, arm, etapas=1, fluencia={})
+    curto = eg.resolver_incremental(proc.snapshot, qp, proj, ed, arm, etapas=1)
+    assert _flecha_meio(vazio.snapshot, vazio.resultado) == pytest.approx(
+        _flecha_meio(curto.snapshot, curto.resultado), rel=1e-12)
+    with pytest.raises(ValueError):
+        eg.resolver_incremental(proc.snapshot, qp, proj, ed, arm, fluencia={"x": -1.0})
+
+
+def test_vigas_com_fluencia_por_elemento():
+    """Pelo critério `fluencia_escopo` = «Um φ por elemento», a grelha do longo prazo das vigas usa o φ de cada peça e
+    o aviso dá a faixa. À mão (U = 75 %, t0 = 30 dias): vigas T 20 × 50 com aba 0,60 × 0,10: Ac = 0,16 m²,
+    u = 2·(0,2 + 0,5 + 0,6) = 2,6 m, 2Ac/u = 12,31 cm, φ = 2,2 + 0,2·(20 − 12,31)/40 = 2,2385; com aba 0,30:
+    Ac = 0,13, u = 2,0, 13,0 cm, φ = 2,235; laje 10 cm: 2,25."""
+    from estructo.lajes import flecha_diferida as fdf
+    from estructo.modelo import Criterio
+    proj, ed, ter, laje = caso(lx=3.0, ly=6.0, hv=0.50, h=0.10, carga=3.0)
+    base = [Criterio("flecha_diferida_metodo", fdf.FLUENCIA_NA_GRELHA, "edifício", ed.id),
+            Criterio("flecha_idade_t0", 1.0, "edifício", ed.id),
+            Criterio("fluencia_umidade", 75.0, "edifício", ed.id)]
+    proj.criterios = base
+    unico = vp.processar_pavimento(proj, ed, ter.id)
+    proj.criterios = base + [Criterio("fluencia_escopo", fdf.PHI_POR_ELEMENTO, "edifício", ed.id)]
+    elem = vp.processar_pavimento(proj, ed, ter.id)
+    v_u = next(v for v in unico.vigas.values() if v.nome == "V1")
+    v_e = next(v for v in elem.vigas.values() if v.nome == "V1")
+    dif = fdf.diferida_pelos_criterios(proj, ed)
+    phi = vp.fluencia_por_barra(elem.snapshot, dif)
+    tipos = {b.id: b.tipo for b in elem.snapshot.barras}
+    vigas_phi = sorted({round(v, 6) for k, v in phi.items() if tipos.get(k) == "grelha_viga"})
+    assert vigas_phi == pytest.approx([2.235, 2.2 + 0.2 * (20 - 0.32 / 2.6 * 100) / 40])
+    for a, b in zip(v_u.flechas, v_e.flechas):
+        assert b.ai == pytest.approx(a.ai, rel=1e-12)
+        assert b.at <= a.at * (1 + 1e-9)
+        assert any("φ por elemento de 2.2" in x and "a 2.25" in x for x in b.avisos)

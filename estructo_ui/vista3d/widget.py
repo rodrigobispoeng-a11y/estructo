@@ -2198,8 +2198,13 @@ class Vista3D(QWidget):
         self.desenhar()
 
     def definir_fundo_escuro(self, escuro: bool) -> None:
-        """Fundo do tema; o estilo de visualização pode trocar por um fixo ou esmaecido (10/11/2026)."""
-        self.renderer.fundos_do_tema = (_rgb(CORES.fundo_vista), _rgb(CORES.fundo_vista_escuro))
+        """Fundo do tema; o estilo de visualização pode trocar por um fixo ou esmaecido (10/11/2026). Regra 14
+        (27/11/2026, aplicada a toda `Vista3D` em 28/11): no claro, o cinza #EEEEEE do Trimble Connect, não o branco."""
+        claro = _rgb(CORES.fundo_vista)
+        if getattr(self.renderer, "aparencia_trimble", False):
+            from estructo_ui.vista3d.renderer_vtk import COR_FUNDO
+            claro = COR_FUNDO
+        self.renderer.fundos_do_tema = (claro, _rgb(CORES.fundo_vista_escuro))
         self.renderer.definir_fundo_escuro(escuro)
         self.desenhar()
 

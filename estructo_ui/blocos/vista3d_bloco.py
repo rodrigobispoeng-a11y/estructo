@@ -18,9 +18,11 @@ from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 from estructo import unidades as un
 from estructo.fundacoes.blocos import vista as vb
 
-COR_BLOCO = (0.72, 0.74, 0.76)
-COR_PILAR = (0.55, 0.56, 0.58)
-COR_ESTACA = (0.62, 0.60, 0.55)
+# regra 14: o cinza do concreto do Trimble (`renderer_vtk.COR_CONCRETO_TRIMBLE`); o pilar e a estaca um pouco mais
+# escuros, para se distinguirem do bloco translúcido
+COR_BLOCO = (0.765, 0.765, 0.745)
+COR_PILAR = (0.60, 0.60, 0.585)
+COR_ESTACA = (0.68, 0.68, 0.665)
 COR_CARGA = (0.93, 0.62, 0.20)
 COR_REACAO = (0.20, 0.62, 0.40)
 # Q.8b5: tipo dos nós (22.3.2), na esfera do nó: CCC só bielas, CCT um tirante, CTT dois ou mais
@@ -66,9 +68,11 @@ class Vista3DBloco(QWidget):
             aviso.setAlignment(Qt.AlignmentFlag.AlignCenter)
             coluna.addWidget(aviso, 1)
         self.ren = vtkRenderer()
-        self.ren.SetBackground(0.97, 0.97, 0.96)
-        self.ren.SetBackground2(0.86, 0.88, 0.90)
-        self.ren.GradientBackgroundOn()
+        # regra 14 (Eng. Rodrigo, 27/11/2026: o estilo do Trimble em TODA vista 3D): fundo #EEEEEE chapado e a luz
+        # presa à câmera; o concreto (bloco, pilares, estacas) com o material medido no Trimble
+        from estructo_ui.vista3d.renderer_vtk import fundo_trimble, luz_trimble
+        fundo_trimble(self.ren)
+        luz_trimble(self.ren)
         self.janela.AddRenderer(self.ren)
         # cubo de navegação: o modelo único de todas as janelas 3D (Eng. Rodrigo, 26/11/2026)
         from estructo_ui.vista3d.cubo_navegacao import CuboNavegacao
@@ -156,6 +160,8 @@ class Vista3DBloco(QWidget):
         from vtkmodules.vtkFiltersGeneral import vtkTransformPolyDataFilter
         from vtkmodules.vtkRenderingCore import vtkActor, vtkBillboardTextActor3D, vtkPolyDataMapper
 
+        from estructo_ui.vista3d.renderer_vtk import material_concreto_trimble
+
         def ator(fonte_ou_poly, cor, opacidade=1.0):
             m = vtkPolyDataMapper()
             if isinstance(fonte_ou_poly, vtkPolyData):
@@ -166,6 +172,11 @@ class Vista3DBloco(QWidget):
             a.SetMapper(m)
             a.GetProperty().SetColor(*cor)
             a.GetProperty().SetOpacity(opacidade)
+            return a
+
+        def concreto(a):
+            pr = a.GetProperty()
+            material_concreto_trimble(pr, pr.GetColor())
             return a
 
         def prisma(contorno, z0, z1):
@@ -239,11 +250,11 @@ class Vista3DBloco(QWidget):
         saida = []
         for p in cena.prismas:
             if p.tipo == "bloco":
-                saida.append(ator(prisma(p.contorno, p.z0, p.z1), COR_BLOCO, 1.0 - self.transparencia))
+                saida.append(concreto(ator(prisma(p.contorno, p.z0, p.z1), COR_BLOCO, 1.0 - self.transparencia)))
             else:
-                saida.append(ator(prisma(p.contorno, p.z0, p.z1), COR_PILAR, 0.55))
+                saida.append(concreto(ator(prisma(p.contorno, p.z0, p.z1), COR_PILAR, 0.55)))
         for c in cena.cilindros:
-            saida.append(ator(tubo(c.a, c.b, c.raio, 32), COR_ESTACA, 0.45))
+            saida.append(concreto(ator(tubo(c.a, c.b, c.raio, 32), COR_ESTACA, 0.45)))
         r_max = 0.018 * dim
         tipos = {"biela": "bielas", "tirante": "tirantes", "superior": "tirantes", "arranque": "tirantes",
                  "suspensao": "tirantes", "nodal": "nodal"}

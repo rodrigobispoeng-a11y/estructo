@@ -151,7 +151,10 @@ def test_secao_cortada_de_costas_nao_aparece(renderer):
     por_normal = {tuple(lote.plano.normal): lote for lote in renderer.lotes_corte}
     assert set(por_normal) == {(1.0, 0.0, 0.0), (0.0, 0.0, -1.0)}
     assert not por_normal[(1.0, 0.0, 0.0)].solido.GetVisibility()
-    assert not por_normal[(1.0, 0.0, 0.0)].linhas.GetVisibility()
+    # caixa no estilo Trimble (regra do Eng. Rodrigo de 28/11/2026, «todas as arestas em contato com a caixa recebem
+    # o destaque verde»): a face cheia de trás some, mas o contorno dela fica (aresta da face lateral que encosta na
+    # caixa); fora do estilo Trimble o contorno de trás também some
+    assert por_normal[(1.0, 0.0, 0.0)].linhas.GetVisibility() == renderer.aparencia_trimble
     assert por_normal[(0.0, 0.0, -1.0)].solido.GetVisibility()
     renderer.definir_camera(Camera((0.0, 0.0, 1.0), (-10.0, 0.0, 6.0), (0.0, 0.0, 1.0), False, 0.6, 0.0))
     renderer.desenhar()

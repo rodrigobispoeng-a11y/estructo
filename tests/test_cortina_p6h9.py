@@ -139,3 +139,119 @@ def test_painel_da_cortina_abre_a_analise(janela_planta, monkeypatch):
     botao.click()
     assert len(abertas) == 1 and abertas[0].cortina is tipo.cortinas[0]
     abertas[0].close()
+
+
+# ------------------------------------------------------------------------------------------------ P.6h9c: veredito
+# Pedido do Eng. Rodrigo (28/11/2026): «uma informação mais clara se a cortina passa ou não». Oráculos à mão, com os
+# dados do caso C12 (`_caso_com_lajes`):
+# - arrancamento da linha 2 (permanente), NBR 5629:2018, 4.5.3.1: R = π·D_b·L_b·q_s/FS = π·0,15·6,00·150/1,75
+#   = 242,35 kN; o T da linha vem do motor (278,03 kN): aproveitamento 278,03/242,35 = 1,147;
+# - armadura mínima da face lateral da viga (NBR 6118, 17.3.5.2.1): As,mín = 0,150 %·0,80·0,75 = 9,00 cm² contra
+#   8,93 cm² do motor: aproveitamento 9,00/8,93 = 1,008.
+
+def test_veredito_nao_passa_com_as_duas_falhas(caso):
+    _p, _e, _c, r = caso
+    v = vc.veredito(r)
+    assert v.rotulo == vc.NAO_PASSA and r.estado == "Não atende"
+    assert [(f.grupo, f.nome) for f in v.falhas] == [
+        ("Tirantes", "Tirante linha 2: arrancamento"),
+        ("Viga de coroamento", "Viga — armadura mínima da face lateral (flexão horizontal)")]
+    arranc, viga = v.falhas
+    assert arranc.limite == pytest.approx(math.pi * 0.15 * 6.0 * 150.0 / 1.75, rel=1e-9)
+    assert arranc.aproveitamento == pytest.approx(arranc.valor / arranc.limite) and arranc.aproveitamento > 1.14
+    assert viga.limite == pytest.approx(0.0015 * 0.80 * 0.75, rel=1e-9)
+    assert viga.aproveitamento == pytest.approx(viga.limite / viga.valor) and 1.0 < viga.aproveitamento < 1.01
+    assert v.total == len(vc.verificacoes(r)) == 89
+
+
+def test_veredito_segue_a_situacao_do_motor():
+    """NÃO PASSA se e só se o motor diz «Não atende»; C11 (atirantada sem lajes) atende com o aviso do deslocamento do
+    topo (15,80 mm entre 12,50 mm = H/200 e 3× o limite), por isso PASSA COM RESSALVAS."""
+    from tests.test_cortina_p6h8 import _caso
+    proj, ed, c = _caso()
+    r = dc.dimensionar_cortina(ed, c, proj)
+    v = vc.veredito(r)
+    assert r.estado == "Atende" and v.rotulo == vc.PASSA_COM_RESSALVAS and not v.falhas
+    assert [a.nome.split(" — ")[0] for a in v.avisos] == ["Deslocamento do topo (estimativa)"]
+    assert v.avisos[0].aproveitamento == pytest.approx(v.avisos[0].valor / 0.0125)
+    assert vc.veredito(dc.ResultadoCortina(erro="sem solo")).rotulo == vc.SEM_ANALISE
+
+
+def test_verificacao_aponta_a_fase_e_o_sentido(caso):
+    _p, _e, _c, r = caso
+    vs = {x.nome: x for x in vc.verificacoes(r)}
+    mob = vs["Mobilização do passivo (viga sobre molas com apoios) — fase Travada pelas lajes"]
+    assert mob.fase == FINAL
+    # FS = 1,508 ≥ 1,50 («≥?» não está no texto: sentido desconhecido, sem aproveitamento inventado)
+    assert mob.aproveitamento is None
+    minima = vs["Armadura mínima"]                                 # «As = 11,78 cm² ≥? As,mín = 11,31 cm²»
+    assert minima.aproveitamento == pytest.approx(minima.limite / minima.valor)
+
+
+def test_texto_do_motor_na_unidade_da_tela():
+    """Perfil TQS: 1 tf = 9,80665 kN; 278,0/9,80665 = 28,35 → 28,3 tf (uma casa, como o motor); 35,9 kN·m = 3,66 → 3,7 tf·m
+    (as casas do motor); 68,19 kN/m = 6,95 tf/m; 10,00 kPa = 1,02 tf/m²; razão sem unidade fica."""
+    from estructo_ui.janelas import veredito_cortina as jvr
+    assert jvr.texto_na_unidade_da_tela("T = 278,0 kN; Md = 35,9 kN·m; R = 68,19 kN/m; q = 10,00 kPa; FS = 1636,4/16,7") \
+        == "T = 28,3 tf; Md = 3,7 tf·m; R = 6,95 tf/m; q = 1,02 tf/m²; FS = 1636,4/16,7"
+
+
+def test_janela_mostra_o_veredito_e_as_verificacoes(qtbot, caso):
+    from estructo_ui.janelas import veredito_cortina as jvr
+    from estructo_ui.janelas.analise_cortina import JanelaAnaliseCortina
+    proj, ed, c, r = caso
+    j = JanelaAnaliseCortina(proj, ed, c, 0.0, r)
+    qtbot.addWidget(j)
+    texto = j.faixa_veredito.text()
+    assert texto.startswith("<b style='font-size:15px'>NÃO PASSA</b>")
+    assert "2 de 89 verificações não atendem: Tirante linha 2: arrancamento (115 %)" in texto
+    grupos = [j.verificacoes.topLevelItem(i).text(0) for i in range(j.verificacoes.topLevelItemCount())]
+    assert grupos[:2] == ["Geotecnia — 16 verificações", "Tirantes — 1 não atende"]
+    tir = j.verificacoes.topLevelItem(1)
+    assert tir.isExpanded() and tir.child(0).text(0) == "Tirante linha 2: arrancamento"
+    assert tir.child(0).text(1) == "✗" and "24,7 tf" in tir.child(0).text(3)
+    j.faixa_veredito.clicada.emit()
+    assert j.abas.currentWidget() is j.verificacoes
+    j.fase.setCurrentIndex(0)
+    geo = j.verificacoes.topLevelItem(0)
+    mob = next(geo.child(k) for k in range(geo.childCount()) if geo.child(k).text(0).endswith(FINAL))
+    j.verificacoes.itemClicked.emit(mob, 0)
+    assert j.fase_atual() == FINAL
+    assert jvr.ultimo(c) is j.veredito
+    c.sobrecarga = 12.0                                    # a cortina mudou: o veredito guardado não vale mais
+    assert jvr.ultimo(c) is None
+    c.sobrecarga = 10.0
+
+
+def test_planta_e_painel_mostram_o_veredito(janela_planta):
+    """O último veredito vale enquanto a cortina não muda: contorno vermelho na planta (só na tela, fora do DXF) e a
+    situação no painel; mudou a cortina, some."""
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import cortinas as ct
+    from estructo_ui.janelas import veredito_cortina as jvr
+    from estructo_ui.planta import exportar_dxf as ex
+    janela, planta, ed, tipo = janela_planta
+    c1 = ct.CortinaEstacas(nome="CE1", pontos=[(30.0, 40.0), (40.0, 40.0)], altura_escavacao=4.0)
+    assert janela._executar_dominio(cmd.criar(ed, c1, tipo.id))
+    c = tipo.cortinas[0]
+
+    def falhas():
+        return [it for it in planta.cena.items() if it.data(1) == "falha_cortina"]
+
+    planta.redesenhar()
+    assert falhas() == []
+    falha = vc.Verificacao("T1", "Tirantes", "Tirante linha 2: arrancamento", "Não atende", 278.0, 242.4, 1.147, "", "",
+                           None)
+    jvr.ULTIMOS[c.id] = (jvr.impressao(c), vc.Veredito(vc.NAO_PASSA, (falha,), (), (), 89))
+    planta.redesenhar()
+    marcas = falhas()
+    assert len(marcas) == 1 and marcas[0].parentItem().data(0) == c.id
+    assert "falha_cortina" in ex.FORA
+    janela._ao_clicar_no_3d(c.id, False)
+    from estructo_ui.janelas.elementos import AtributosCortina
+    assert AtributosCortina(c, tipo, ed).get("resumo_analise") == "NÃO PASSA (1 de 89)"
+    assert janela._executar_dominio(cmd.alterar(ed, c.id, altura_escavacao=5.0))
+    c = tipo.cortinas[0]
+    planta.redesenhar()
+    assert falhas() == [] and AtributosCortina(c, tipo, ed).get("resumo_analise").startswith("Não calculada")
+    jvr.ULTIMOS.clear()

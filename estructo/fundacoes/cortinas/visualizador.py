@@ -239,3 +239,103 @@ def tabela(trecho, fase: str, grandeza: str) -> tuple[list[str], list[tuple[floa
             linha.append(_interp([q[0] for q in p], [q[1] for q in p], z))
         linhas.append(tuple(linha))
     return nomes, linhas
+
+
+# ------------------------------------------------------------------------------------------- veredito (passa ou não)
+# Pedido do Eng. Rodrigo (28/11/2026): «uma informação mais clara se a cortina passa ou não». Nada é verificado aqui:
+# as verificações são as do motor (`analise["geotecnia"]["checks"]` e `analise["estrutura"]["checks"]` de cada trecho),
+# só agrupadas para a tela e resumidas num veredito.
+PASSA, NAO_PASSA, PASSA_COM_RESSALVAS, SEM_ANALISE = "PASSA", "NÃO PASSA", "PASSA COM RESSALVAS", "SEM ANÁLISE"
+GRUPOS_VERIFICACAO = ("Geotecnia", "Tirantes", "Estacas", "Viga de coroamento", "Vedação")
+
+
+@dataclass(frozen=True)
+class Verificacao:
+    trecho: str
+    grupo: str
+    nome: str
+    estado: str                      # o do motor: Atende, Não atende, Não aplicável, Não verificado
+    valor: float | None
+    limite: float | None
+    aproveitamento: float | None     # solicitação/capacidade (1 = no limite); None se o sentido não é conhecido
+    detalhe: str
+    fonte: str
+    fase: str | None                 # a fase do motor a que a verificação se refere (para a tela ir até ela)
+    aviso: bool = False              # «AVISO:» no detalhe do motor (atende com ressalva)
+
+
+def _grupo_da_verificacao(ck: dict) -> str:
+    origem, elemento = ck.get("origem"), ck.get("elemento")
+    if origem == "tirantes" or elemento == "tirante":
+        return "Tirantes"
+    if origem == "viga" or elemento == "viga_coroamento":
+        return "Viga de coroamento"
+    if elemento == "vedacao" or origem == "vedacao":
+        return "Vedação"
+    if ck.get("grupo") == "estrutura":
+        return "Estacas"
+    return "Geotecnia"
+
+
+def _aproveitamento(ck: dict) -> float | None:
+    """Solicitação/capacidade. O sentido vem do detalhe do motor («≤?» ou «≥?»); numa verificação que não atende, o
+    valor está do lado errado do limite, e a razão maior que 1 é a que vale nos dois sentidos."""
+    v, l = ck.get("valor"), ck.get("limite")
+    if not isinstance(v, (int, float)) or not isinstance(l, (int, float)) or v <= 0 or l <= 0:
+        return None
+    if ck.get("estado") == "Não atende" or (ck.get("detalhe") or "").lstrip().upper().startswith("AVISO"):
+        return max(v / l, l / v)         # aviso do motor: passou do limite «brando» (o deslocamento até 3× o limite)
+    d = ck.get("detalhe") or ""
+    menor, maior = "≤?" in d, "≥?" in d
+    if menor == maior:
+        return None
+    return v / l if menor else l / v
+
+
+def _fase_da_verificacao(ck: dict, fases: list[str]) -> str | None:
+    if ck.get("fase") in fases:
+        return ck["fase"]
+    nome = ck.get("verificacao") or ""
+    for f in sorted(fases, key=len, reverse=True):
+        if nome.endswith(f"fase {f}"):
+            return f
+    return None
+
+
+def verificacoes(resultado) -> list[Verificacao]:
+    saida = []
+    for t in getattr(resultado, "trechos", None) or ():
+        a = t.analise or {}
+        fases = nomes_das_fases(t)
+        for chave in ("geotecnia", "estrutura"):
+            for ck in (a.get(chave) or {}).get("checks") or ():
+                det = ck.get("detalhe") or ""
+                saida.append(Verificacao(
+                    trecho=t.nome, grupo=_grupo_da_verificacao(ck), nome=ck.get("verificacao") or "",
+                    estado=ck.get("estado") or "", valor=ck.get("valor"), limite=ck.get("limite"),
+                    aproveitamento=_aproveitamento(ck), detalhe=det, fonte=ck.get("fonte") or "",
+                    fase=_fase_da_verificacao(ck, fases), aviso=det.lstrip().upper().startswith("AVISO")))
+    return saida
+
+
+@dataclass(frozen=True)
+class Veredito:
+    rotulo: str                      # PASSA, NÃO PASSA, PASSA COM RESSALVAS, SEM ANÁLISE
+    falhas: tuple[Verificacao, ...]
+    nao_verificadas: tuple[Verificacao, ...]
+    avisos: tuple[Verificacao, ...]
+    total: int
+    motivo: str = ""                 # SEM ANÁLISE: o erro do cálculo
+
+
+def veredito(resultado) -> Veredito:
+    """NÃO PASSA com qualquer verificação «Não atende»; PASSA COM RESSALVAS com alguma «Não verificado» ou com aviso
+    do motor; PASSA no resto. Sem trechos ou com erro de cálculo: SEM ANÁLISE."""
+    if resultado is None or getattr(resultado, "erro", None) or not getattr(resultado, "trechos", None):
+        return Veredito(SEM_ANALISE, (), (), (), 0, getattr(resultado, "erro", None) or "sem trechos calculados")
+    vs = verificacoes(resultado)
+    falhas = tuple(v for v in vs if v.estado == "Não atende")
+    nao_ver = tuple(v for v in vs if v.estado == "Não verificado")
+    avisos = tuple(v for v in vs if v.aviso and v.estado == "Atende")
+    rotulo = NAO_PASSA if falhas else PASSA_COM_RESSALVAS if nao_ver or avisos else PASSA
+    return Veredito(rotulo, falhas, nao_ver, avisos, len(vs))

@@ -73,6 +73,10 @@ class JanelaCalculoCortina(QWidget):
         self.projeto, self.edificio, self.pavimento_id, self.cortina = projeto, edificio, pavimento_id, cortina
         self.resultado: dc.ResultadoCortina | None = None
         col = QVBoxLayout(self)
+        from estructo_ui.janelas import veredito_cortina as jvr
+        self.faixa_veredito = jvr.FaixaVeredito()              # P.6h9c: passa ou não, no topo
+        self.faixa_veredito.clicada.connect(lambda: self.abrir_analise().abas.setCurrentIndex(1))
+        col.addWidget(self.faixa_veredito)
         self.resumo = QLabel()
         self.resumo.setWordWrap(True)
         col.addWidget(self.resumo)
@@ -136,7 +140,9 @@ class JanelaCalculoCortina(QWidget):
         return r
 
     def _mostrar(self, r: dc.ResultadoCortina) -> None:
+        from estructo_ui.janelas import veredito_cortina as jvr
         c = self.cortina
+        self.faixa_veredito.mostrar(jvr.guardar(c, r))
         self.resumo.setText(
             f"{c.nome}: {c.tipologia.lower()}, ø{_n(100 * c.diametro, 0)} cm c/ {_n(100 * c.espacamento, 1)} cm, "
             f"H = {_n(c.altura_escavacao)} m, estaca {c.tipo_estaca.lower()}. "

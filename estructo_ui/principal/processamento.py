@@ -1142,7 +1142,9 @@ class ProcessamentoMixin:
         """P.6h3: a janela de cálculo da cortina de estacas (`fundacoes.cortinas.dimensionamento`, motor do MuroCalc)."""
         from estructo_ui.janelas.calculo_cortina import JanelaCalculoCortina
         janela = JanelaCalculoCortina(self.projeto, e, pav.id, cortina)
+        janela.calculado.connect(lambda _r: self._veredito_da_cortina_mudou())   # P.6h9c
         self._janela_calculo_cortina = janela
+        self._veredito_da_cortina_mudou()               # o construtor já calculou
         janela.show()
         return janela
 

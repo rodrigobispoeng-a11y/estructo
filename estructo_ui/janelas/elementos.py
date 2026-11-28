@@ -947,7 +947,9 @@ BOTOES_ANALISE_CORTINA = ((ACAO_ANALISE_CORTINA, "", "Análise…"),)
 AJUDA_ANALISE_CORTINA = ("Abre a janela de análise da cortina, no estilo do visualizador do pórtico: só a cortina, com "
                          "os diagramas de empuxo, momento, cortante e deslocamento de cada fase (ou a envoltória das "
                          "fases), os apoios com as reações e a tabela dos valores. Resultados do motor do MuroCalc, por "
-                         "estaca e característicos.")
+                         "estaca e característicos. A situação mostra se a cortina passa (todas as verificações do "
+                         "motor atendem), passa com ressalvas (aviso ou verificação não feita) ou não passa, pelo último "
+                         "cálculo desta sessão; muda a cortina, calcule de novo.")
 AJUDA_TIPOLOGIA_CORTINA = AJUDA_CORTINA + " Trocar a tipologia põe o espaçamento inicial dela (MuroCalc, D-112)."
 DESCRICAO_CORTINA = DescricaoObjeto("Cortina de estacas", "cortina_estacas", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
@@ -974,7 +976,7 @@ DESCRICAO_CORTINA = DescricaoObjeto("Cortina de estacas", "cortina_estacas", (
     *_propriedades_nivel("nivel_topo", "Topo"),
     *_propriedades_nivel("nivel_escavacao", "Fundo da escavação"),
     Propriedade("integrado", "Integrada ao pórtico", "Análise", ESCOLHA, opcoes=SIM_NAO, ajuda=AJUDA_INTEGRADO_MURO),
-    Propriedade("resumo_analise", "Diagramas por fase", "Análise", CALCULADO,
+    Propriedade("resumo_analise", "Situação (passa?)", "Análise", CALCULADO,
                 calcular=lambda o: o.get("resumo_analise"), ajuda=AJUDA_ANALISE_CORTINA,
                 botoes=BOTOES_ANALISE_CORTINA),
     Propriedade("resumo_tirantes", "Linhas de tirantes", "Tirantes", CALCULADO,
@@ -1026,8 +1028,13 @@ class AtributosCortina(_ComNiveis):
                 return f"{cortinas_mod.comprimento(c):.2f} m".replace(".", ",")
             if chave == "sondagem_furo":
                 return self._texto_sondagem()
-            if chave == "resumo_analise":                               # P.6h9
-                return "Empuxo, M, V, deslocamento"
+            if chave == "resumo_analise":                               # P.6h9; P.6h9c: o veredito
+                from estructo_ui.janelas import veredito_cortina as jvr
+                v = jvr.ultimo(c)
+                if v is None:
+                    return "Não calculada (Análise… calcula)"
+                n = f" ({len(v.falhas)} de {v.total})" if v.falhas else ""
+                return f"{v.rotulo}{n}"
             if chave == "resumo_tirantes":                              # P.6h8 (D-686)
                 n = len(c.linhas_tirante)
                 if not n:

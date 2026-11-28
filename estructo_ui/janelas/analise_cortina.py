@@ -22,12 +22,13 @@ import math
 from PySide6.QtCore import QThread, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import (
-    QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QSlider, QSplitter, QTableWidget,
+    QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QSlider, QSplitter, QTabWidget, QTableWidget,
     QTableWidgetItem, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
 from estructo.fundacoes.cortinas import visualizador as vc
 from estructo_ui.blocos.vista3d_bloco import Vista3DBloco
+from estructo_ui.janelas import veredito_cortina as jvr
 from estructo_ui.janelas import visualizador_esforcos as jve
 from estructo_ui.tema import CORES
 
@@ -268,6 +269,7 @@ class JanelaAnaliseCortina(QWidget):
     """A janela de análise da cortina. `resultado` pronto (da janela de cálculo) ou None: calcula fora da linha da
     interface ao abrir."""
     fechada = Signal(object)
+    calculada = Signal(object)          # P.6h9c: o veredito, para a planta e o painel se atualizarem
 
     def __init__(self, projeto, edificio, cortina, cota_planta: float, resultado=None, parent=None) -> None:
         super().__init__(parent, Qt.WindowType.Window)
@@ -283,6 +285,7 @@ class JanelaAnaliseCortina(QWidget):
         self.camadas = {"modelo", "terreno", "apoios"}
         self.cena = None
         self._calculo = None
+        self.veredito = None
 
         barra = QFrame()
         barra.setObjectName("barraSelecaoEsforcos")
@@ -350,10 +353,19 @@ class JanelaAnaliseCortina(QWidget):
         dl.addWidget(self.tabela, 3)
         dl.addWidget(self.titulo_apoios)
         dl.addWidget(self.tabela_apoios, 1)
+        # P.6h9c: o veredito no topo e todas as verificações numa aba (pedido do Eng. Rodrigo, 28/11/2026)
+        self.faixa_veredito = jvr.FaixaVeredito()
+        self.verificacoes = jvr.ArvoreVerificacoes()
+        self.abas = QTabWidget()
+        self.abas.setObjectName("abasAnaliseCortina")
+        self.abas.addTab(dados, "Valores")
+        self.abas.addTab(self.verificacoes, "Verificações")
+        self.faixa_veredito.clicada.connect(lambda: self.abas.setCurrentWidget(self.verificacoes))
+        self.verificacoes.fase_escolhida.connect(self._ir_para_a_fase)
         esquerda = QSplitter(Qt.Orientation.Vertical)
         esquerda.addWidget(self.arvore)
-        esquerda.addWidget(dados)
-        esquerda.setSizes([260, 540])
+        esquerda.addWidget(self.abas)
+        esquerda.setSizes([140, 660])
 
         self.vista = VistaCortina3D()
         self.estado = QLabel("Calculando a cortina…")
@@ -368,11 +380,15 @@ class JanelaAnaliseCortina(QWidget):
         divisao.addWidget(esquerda)
         divisao.addWidget(direita)
         divisao.setStretchFactor(1, 1)
-        divisao.setSizes([330, 1200])
+        divisao.setSizes([480, 1120])
         col = QVBoxLayout(self)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(0)
         col.addWidget(barra)
+        faixa = QHBoxLayout()
+        faixa.setContentsMargins(8, 6, 8, 6)
+        faixa.addWidget(self.faixa_veredito)
+        col.addLayout(faixa)
         col.addWidget(divisao, 1)
         self.fase.currentIndexChanged.connect(lambda _i: self.redesenhar())
         self.trecho.currentIndexChanged.connect(lambda _i: self.redesenhar())
@@ -477,9 +493,14 @@ class JanelaAnaliseCortina(QWidget):
     def carregar(self, resultado) -> None:
         self.resultado = resultado
         if resultado.erro or not resultado.trechos:
+            self.faixa_veredito.mostrar(vc.veredito(resultado))
             self.estado.setText(f"Sem análise: {resultado.erro or 'a cortina não tem trechos calculados'}")
             return
         self.estado.setText(f"Situação da cortina: {resultado.estado}")
+        self.veredito = jvr.guardar(self.cortina, resultado)
+        self.faixa_veredito.mostrar(self.veredito)
+        self.verificacoes.mostrar(vc.verificacoes(resultado), varios_trechos=len(resultado.trechos) > 1)
+        self.calculada.emit(self.veredito)
         self.fase.blockSignals(True)
         self.trecho.blockSignals(True)
         self.fase.clear()
@@ -513,6 +534,11 @@ class JanelaAnaliseCortina(QWidget):
             L = math.hypot(bx - ax, by - ay) or 1.0
             self.vista.direcao, self.vista.normal = ((bx - ax) / L, (by - ay) / L), esp[0].normal
         self.redesenhar(enquadrar=True)
+
+    def _ir_para_a_fase(self, fase: str) -> None:
+        i = self.fase.findData(fase)
+        if i >= 0:
+            self.fase.setCurrentIndex(i)
 
     def fase_atual(self) -> str:
         return self.fase.currentData() or vc.ENVOLTORIA

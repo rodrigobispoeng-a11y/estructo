@@ -19,7 +19,7 @@ from estructo.desenho import planta_dxf as pd
 
 # só da edição: não vão para o desenho
 FORA = {"grip", "brilho", "caixa_selecao", "previa", "previa_faixa", "previa_ia", "previa_ia_apagados", "leitura",
-        "marcador", "ponto_fixo", "centro_pilar"}
+        "marcador", "ponto_fixo", "centro_pilar", "falha_cortina"}   # P.6h9c: o veredito só na tela
 # papel do item filho de uma figura → parte do esquema (o objeto é o tipo da figura)
 PARTE_DO_PAPEL = {"linhas_viga": "face", "linhas_laje": "contorno", "linhas_muro": "base", "linhas_cubeta": "interno",
                   "linhas_bloco": "estacas", "linhas_cortina": "estacas", "linhas_sondagem": "contorno", "linhas_sapata": "contorno", "linhas_escada": "degraus", "direcao_vigotas": "direcao",

@@ -306,9 +306,17 @@ class ReferenciasExternasMixin:
         pav = getattr(objeto, "pavimento", None) or next(
             (p for p in edificio.pavimentos if cortina in getattr(p, "cortinas", ())), None)
         janela = JanelaAnaliseCortina(self.projeto, edificio, cortina, float(pav.cota), resultado)
+        janela.calculada.connect(lambda _v: self._veredito_da_cortina_mudou())
         self.janela_analise_cortina = janela
+        if janela.veredito is not None:                 # com o resultado pronto, o veredito já saiu no construtor
+            self._veredito_da_cortina_mudou()
         janela.show()
         return janela
+
+    def _veredito_da_cortina_mudou(self) -> None:
+        """P.6h9c: a planta redesenha (contorno vermelho da cortina que não passa)."""
+        for p in self._plantas() if hasattr(self, "_plantas") else ():
+            p.redesenhar()
 
     def editar_camadas_muro(self, objeto) -> None:
         """P.6c8c2: a tabela das camadas do aterro do muro; o OK aplica pelo comando de domínio `alterar`, uma ação só

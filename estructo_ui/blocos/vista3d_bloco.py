@@ -2,13 +2,16 @@
 pilares e estacas em cinza, barras da treliça como tubos (vermelho comprimido, azul tracionado, espessura ∝ |F|),
 setas das cargas e reações e rótulos de força. Na tela usa o interator do VTK (órbita com o botão esquerdo, zoom na
 roda); sem OpenGL na tela (testes, capturas) desenha fora da tela, e `imagem()` devolve o quadro como QImage.
+
+Q.8b7: clique (sem arrastar) numa barra escolhe a barra (`barraClicada`, com o BarraCena.nome); a procura é na
+projeção da tela, distância do clique ao segmento da barra em pixels (`barra_em`).
 """
 from __future__ import annotations
 
 import math
 
 import vtkmodules.vtkRenderingOpenGL2  # noqa: F401  (fábrica do OpenGL antes de criar janelas)
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
@@ -31,6 +34,10 @@ def _tela_tem_opengl() -> bool:
 
 class Vista3DBloco(QWidget):
     ROTULOS_CUBO: dict | None = None             # nomes das faces do cubo de navegação (None: Topo, Frente...)
+
+    barraClicada = Signal(str)
+    TOLERANCIA_PX = 7.0
+    ARRASTO_PX = 3
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -75,6 +82,54 @@ class Vista3DBloco(QWidget):
         # Q.8b5: id do nó → (classe CCC/CCT/CTT, taxa σ/limite ou None), da verificação dos nós (`nos.verificar`)
         self.classes_nos: dict[str, tuple[str, float | None]] = {}
         self._primeira = True
+        self._barras_visiveis: list[tuple[str, tuple, tuple]] = []   # (nome, a, b) das barras desenhadas
+        self._aperto: tuple[int, int] | None = None
+        if self.interator is not None:
+            # prioridade abaixo do cubo de navegação (10): o clique no cubo não chega aqui
+            self.interator.AddObserver("LeftButtonPressEvent", self._aperta, 5.0)
+            self.interator.AddObserver("LeftButtonReleaseEvent", self._solta, 5.0)
+
+    # ------------------------------------------------------------------ escolha de barra (Q.8b7)
+    def _aperta(self, obj, _evento) -> None:
+        self._aperto = tuple(obj.GetEventPosition())
+
+    def _solta(self, obj, _evento) -> None:
+        if self._aperto is None:
+            return
+        x, y = obj.GetEventPosition()
+        x0, y0 = self._aperto
+        self._aperto = None
+        if abs(x - x0) > self.ARRASTO_PX or abs(y - y0) > self.ARRASTO_PX:
+            return                                          # foi órbita, não clique
+        nome = self.barra_em(x, y)
+        if nome is not None:
+            self.barraClicada.emit(nome)
+
+    def _na_tela(self, p) -> tuple[float, float]:
+        from vtkmodules.vtkRenderingCore import vtkCoordinate
+        c = vtkCoordinate()
+        c.SetCoordinateSystemToWorld()
+        c.SetValue(*p)
+        x, y = c.GetComputedDoubleDisplayValue(self.ren)
+        return x, y
+
+    def ponto_na_tela(self, p) -> tuple[float, float]:
+        """Pixel do VTK (origem embaixo à esquerda) de um ponto do modelo."""
+        return self._na_tela(p)
+
+    def barra_em(self, x: float, y: float) -> str | None:
+        """Barra desenhada mais perto do pixel (x, y) do VTK, até `TOLERANCIA_PX`; None se nenhuma."""
+        melhor, nome_melhor = self.TOLERANCIA_PX, None
+        for nome, a, b in self._barras_visiveis:
+            ax, ay = self._na_tela(a)
+            bx, by = self._na_tela(b)
+            dx, dy = bx - ax, by - ay
+            L2 = dx * dx + dy * dy
+            t = 0.0 if L2 < 1e-9 else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / L2))
+            d = math.hypot(x - (ax + t * dx), y - (ay + t * dy))
+            if d <= melhor:
+                melhor, nome_melhor = d, nome
+        return nome_melhor
 
     # ------------------------------------------------------------------ montagem dos atores
     def mostrar(self, cena: vb.CenaBloco | None) -> None:
@@ -192,9 +247,12 @@ class Vista3DBloco(QWidget):
         r_max = 0.018 * dim
         tipos = {"biela": "bielas", "tirante": "tirantes", "superior": "tirantes", "arranque": "tirantes",
                  "suspensao": "tirantes", "nodal": "nodal"}
+        self._barras_visiveis = []
         for b in cena.barras:
             if tipos.get(b.tipo, "bielas") not in self.camadas or abs(b.forca) < 1e-6:
                 continue
+            if b.tipo != "nodal":
+                self._barras_visiveis.append((b.nome, b.a, b.b))
             escolhida = self.destaque is not None and b.nome == self.destaque
             raio = r_max * vb.espessura(b.forca, cena.fmax) * (1.6 if escolhida else 1.0)
             # P.12d1: com uma barra escolhida, as outras ficam esmaecidas

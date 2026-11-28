@@ -11,6 +11,9 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Estructo")
     app.setOrganizationName("EstructoCalc")
+    # estabilidade (28/11/2026): a coleta de lixo do Python só na linha da interface, nunca na de um cálculo
+    from estructo_ui import coleta_lixo
+    coleta_lixo.instalar(app)
     # Tela de carregamento antes dos módulos pesados (VTK, janela principal)
     from estructo_ui.splash import TelaCarregamento
     splash = TelaCarregamento()

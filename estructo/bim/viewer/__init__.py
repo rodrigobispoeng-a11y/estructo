@@ -81,35 +81,6 @@ def malha_do_solido(p: Prisma) -> Malha:
     return m
 
 
-def _nomes(edificio) -> dict[str, str]:
-    """(mesma varredura de tools/ifc_referencia.py) ID → nome do elemento (P1, V3, L2…), varrendo os objetos do edifício que têm `id` e `nome`."""
-    nomes: dict[str, str] = {}
-    vistos: set[int] = set()
-
-    def visitar(obj, prof: int = 0) -> None:
-        if prof > 6 or id(obj) in vistos or isinstance(obj, (str, int, float, bool, bytes)) or obj is None:
-            return
-        vistos.add(id(obj))
-        if isinstance(obj, dict):
-            for v in obj.values():
-                visitar(v, prof + 1)
-            return
-        if isinstance(obj, (list, tuple, set, frozenset)):
-            for v in obj:
-                visitar(v, prof + 1)
-            return
-        if not hasattr(obj, "__dict__") and not hasattr(obj, "__dataclass_fields__"):
-            return
-        i, n = getattr(obj, "id", None), getattr(obj, "nome", None)
-        if isinstance(i, str) and isinstance(n, str) and n and i not in nomes:
-            nomes[i] = n
-        for v in getattr(obj, "__dict__", {}).values():
-            visitar(v, prof + 1)
-
-    visitar(edificio)
-    return nomes
-
-
 def _nome_da_peca(elemento_id: str, nomes: dict[str, str]) -> str:
     """Nome que o cliente reconhece (P1, V3, L2); peça interna «<id>#cubeta:17» vira «L3 · cubeta 17»."""
     base, _, resto = elemento_id.partition("#")
@@ -127,13 +98,32 @@ class Prancha:
     caminho: Path
 
 
+EXTENSOES_PRANCHA = (".pdf", ".png", ".jpg", ".jpeg")
+
+
+def pranchas_da_pasta(pasta: str | Path) -> list[Prancha]:
+    """G14V.2: as folhas emitidas (PDF; PNG/JPG se houver) da pasta onde o viewer é gravado, em ordem de nome
+    (EST-01, EST-02…); o mesmo nome em PDF e em imagem entra uma vez só, pelo PDF."""
+    pasta = Path(pasta)
+    if not pasta.is_dir():
+        return []
+    por_nome: dict[str, Path] = {}
+    for c in sorted(pasta.iterdir()):
+        if c.is_file() and c.suffix.lower() in EXTENSOES_PRANCHA:
+            atual = por_nome.get(c.stem)
+            if atual is None or c.suffix.lower() == ".pdf":
+                por_nome[c.stem] = c
+    return [Prancha(nome, por_nome[nome]) for nome in sorted(por_nome)]
+
+
 def dados_do_modelo(edificio, estilo: EstiloVisualizacao | None = None) -> dict:
     """Peças do edifício para o viewer: uma entrada por sólido exibido, com tipo, pavimento, cor e malha."""
     from estructo.cena3d import Cena3D
     estilo = estilo or EstiloVisualizacao()
     cena = Cena3D()
     cena.carregar(edificio)
-    nomes = _nomes(edificio)
+    from estructo.bim.dxf_3d import nomes_dos_elementos
+    nomes = nomes_dos_elementos(edificio)
     nomes_pav = {pv.id: (pv.nome or pv.id) for pv in getattr(edificio, "pavimentos", [])}
     pecas = []
     for p in cena.exibidos.values():

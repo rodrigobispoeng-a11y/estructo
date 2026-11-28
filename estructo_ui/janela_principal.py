@@ -1355,6 +1355,34 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.statusBar().showMessage(f"IFC4 da estrutura com {n} elementos: {caminho}", 6000)
         return caminho
 
+    def pedir_arquivo_viewer(self, sugestao: str) -> str:
+        """Arquivo .html do viewer (os testes trocam por uma função)."""
+        from PySide6.QtWidgets import QFileDialog
+        caminho, _f = QFileDialog.getSaveFileName(self, "Gerar viewer para cliente e obra", sugestao,
+                                                  "Página do navegador (*.html)")
+        return caminho
+
+    def gerar_viewer(self, edificio=None, caminho: str | None = None):
+        """G14V.2: Emitir › Gerar viewer. Um HTML único com o 3D da estrutura e as folhas emitidas (PDF) que estão na
+        pasta escolhida, para o cliente e a obra abrirem no navegador sem o Estructo. Devolve o caminho, ou None."""
+        from pathlib import Path
+
+        from estructo.bim.viewer import exportar_viewer, pranchas_da_pasta
+        edificio = edificio or (self._edificio_selecionado() if self.projeto else None)
+        if edificio is None:
+            self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
+            return None
+        if caminho is None:
+            base = Path(self.caminho_projeto).parent if self.caminho_projeto else Path.home()
+            caminho = self.pedir_arquivo_viewer(str(base / f"{edificio.nome}-viewer.html"))
+            if not caminho:
+                return None
+        pranchas = pranchas_da_pasta(Path(caminho).parent)
+        obra = getattr(getattr(self.projeto, "obra", None), "nome", "") or ""
+        exportar_viewer(edificio, caminho, pranchas, obra=obra)
+        self.statusBar().showMessage(f"Viewer com o 3D e {len(pranchas)} folha(s): {caminho}", 6000)
+        return caminho
+
     def menu_bcf(self) -> QMenu:
         menu = QMenu(self)
         menu.setObjectName("menu_bcf")
@@ -4894,6 +4922,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("bim.importar_ifc", lambda: self.importar_ifc())            # 28/11/2026
         r.definir_acao("bim.exportar_ifc", lambda: self.exportar_ifc())            # 28/11/2026, IFC4
         r.definir_acao("bim.exportar_dxf_3d", lambda: self.exportar_dxf_3d())
+        r.definir_acao("documentacao.gerar_viewer", lambda: self.gerar_viewer())      # G14V.2
         r.definir_acao("bim.bcf", lambda: self._mostrar_menu(self.menu_bcf(), "bim.bcf"))
         r.definir_acao("documentacao.criar_folha", self.criar_folha)                 # D.2O.2
         r.definir_acao("documentacao.lista_emissao", self.editar_lista_emissao)

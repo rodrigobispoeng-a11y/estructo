@@ -562,7 +562,12 @@ ETAPAS: tuple[Etapa, ...] = (
                                                     _g("documentacao.lista_emissao", "Lista de emissão", "lista_emissao",
                                                        palavras=("revisão", "status", "emitida")),
                                                     _g("documentacao.memorial", "Memorial de cálculo", "memorial",
-                                                       palavras=("memorial do edifício", "relatório")))),)),
+                                                       palavras=("memorial do edifício", "relatório")))),
+                             # G14V.2: o 3D e as folhas num HTML para cliente e obra
+                             GrupoRibbon("Cliente e obra", (_g("documentacao.gerar_viewer", "Gerar viewer",
+                                                               "gerar_viewer",
+                                                               palavras=("cliente", "obra", "celular", "navegador",
+                                                                         "HTML", "QR")),)))),
     )),
     Etapa(8, "BIM", "vista3d", (
         AbaRibbon("IFC", (GrupoRibbon("IFC", (_g("bim.exportar_ifc", "Exportar IFC", "exportar_ifc"),

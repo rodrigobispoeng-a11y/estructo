@@ -186,6 +186,9 @@ DICAS_BOTOES = {
     "bim.exportar_ifc": "Grava a estrutura em IFC4 (pilares, vigas, lajes, sapatas, blocos e estacas como sólidos "
                         "cortados na face, um andar por pavimento e a origem compartilhada) para federar com a "
                         "arquitetura e as instalações no Revit, Navisworks, Solibri ou Trimble Connect.",
+    "documentacao.gerar_viewer": "Grava um arquivo HTML com o 3D da estrutura e as folhas em PDF da mesma pasta, "
+                                 "para o cliente e a obra abrirem no navegador ou no celular, sem o Estructo e sem "
+                                 "internet.",
     "bim.exportar_dxf_3d": "Grava o 3D da estrutura (só os elementos estruturais, sem os IFC das outras disciplinas) "
                            "em DXF: cada peça como bloco de faces 3D, uma camada por tipo (pilares, vigas, lajes, "
                            "fundações), em metros, para abrir no AutoCAD, Revit, SketchUp ou Navisworks.",

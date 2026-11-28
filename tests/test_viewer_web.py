@@ -67,3 +67,34 @@ def test_pacote_autocontido_com_modelo_e_prancha(tmp_path):
         assert len(ix) % 3 == 0 and max(ix) < len(v) // 12
     # nomes legíveis (P1, V1…), não identificadores internos
     assert not any(re.fullmatch(r"[0-9a-f-]{36}", p["elemento"]) for p in dados["pecas"])
+
+
+def test_pranchas_da_pasta_em_ordem_e_pdf_vence_imagem(tmp_path):
+    from estructo.bim.viewer import pranchas_da_pasta
+    for nome in ("EST-02.pdf", "EST-01.pdf", "EST-01.png", "foto.jpg", "notas.txt", "viewer.html"):
+        (tmp_path / nome).write_bytes(b"x")
+    pr = pranchas_da_pasta(tmp_path)
+    assert [(p.titulo, p.caminho.suffix) for p in pr] == [("EST-01", ".pdf"), ("EST-02", ".pdf"), ("foto", ".jpg")]
+    assert pranchas_da_pasta(tmp_path / "nao-existe") == []
+
+
+def test_botao_emitir_gera_viewer_com_as_folhas_da_pasta(qtbot, tmp_path):
+    from estructo.modelo import arquivo
+    from estructo_ui.dicas_botoes import DICAS_BOTOES
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.ribbon import ETAPAS
+    from estructo_ui.tema import caminho_icone
+    jp = JanelaPrincipal()
+    qtbot.addWidget(jp)
+    jp.projeto = arquivo.abrir("exemplos/Edificio-exemplo-3D" + arquivo.EXTENSAO)
+    emitir = next(a for et in ETAPAS for a in et.abas if a.nome == "Emitir")
+    assert "documentacao.gerar_viewer" in [i.id for g in emitir.grupos for i in g.itens]
+    assert jp.registro.implementado("documentacao.gerar_viewer") and DICAS_BOTOES["documentacao.gerar_viewer"]
+    assert caminho_icone("gerar_viewer").exists()
+    (tmp_path / "EST-01.pdf").write_bytes(b"%PDF-1.4\n%%EOF\n")
+    caminho = str(tmp_path / "obra.html")
+    jp.pedir_arquivo_viewer = lambda _s: caminho
+    assert jp.gerar_viewer(jp.projeto.edificios[0]) == caminho
+    dados = json.loads(re.search(r"const D=(\{.*?\});\n", Path(caminho).read_text(encoding="utf-8"), re.S).group(1))
+    assert [p["titulo"] for p in dados["pranchas"]] == ["EST-01"] and dados["pranchas"][0]["pdf"]
+    assert dados["pecas"]

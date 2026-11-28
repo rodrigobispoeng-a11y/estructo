@@ -377,8 +377,11 @@ def documento(calc, escala: int | None = None, perdas: float = 0.0) -> dd.Docume
     f.texto(N_COTA, f"(ESCALA 1:{escala})", (esquerda, y1 + 1.5 * t), alinhar="esquerda")
     f.texto(N_TITULO, f"PISCINA {calc.nome}", (esquerda, y1 + 3.3 * t + (TITULO_DETALHE_MM - TEXTO_MM) * f.mm),
             altura_mm=TITULO_DETALHE_MM, alinhar="esquerda")
+    # PS.5f: a memória de cálculo vai gravada no documento, para o memorial ler sem refazer a análise em cascas
+    from estructo.piscinas import memoria_piscina as mpi
     doc.aplicacao = {"tipo": "piscina", "piscina": calc.nome, "escala": escala_pedida, "perdas": perdas,
-                     "formato": FORMATO, "objetos": [o.id for o in doc.objetos]}
+                     "formato": FORMATO, "objetos": [o.id for o in doc.objetos],
+                     "memoria": mpi.memoria(calc, arm).para_dict()}
     return doc
 
 

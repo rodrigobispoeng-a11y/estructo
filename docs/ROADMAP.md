@@ -2184,5 +2184,5 @@ sobre o solo (laje sobre apoio elástico). Dúvidas D-810 a D-819.
   - [x] PS.5c Piscina no «Detalhar elementos» e no processamento global (pasta Contenções), captura
   - [x] PS.5d Fundo detalhado como laje (pedido de 28/11 15h48): plantas positiva e negativa no padrão da planta de lajes
   - [x] PS.5e Emissão: detalhes nas folhas (Armação de fundações e de lajes) e relação do aço igual à armação; croquis das paredes fora da seção como no muro
-  - [ ] PS.5f Memorial: capítulo da piscina no memorial de cálculo
+  - [x] PS.5f Memorial: memória da piscina (verificações globais, flexão, fissuras e cortante por face, armadura adotada) no memorial
 

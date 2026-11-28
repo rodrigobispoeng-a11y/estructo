@@ -15,4 +15,6 @@ Testes com contas à mão: `test_piscina_elevada.py` (equilíbrio 200,7 + 142,56
 corte), `test_piscina_elevada_edificio.py` (somatório e balanço da grelha 253,14 kN no centro (2,00; 1,25)).
 
 Pendências: o pórtico não tem teste próprio da carga da piscina (passa pelo mesmo caminho da carga pontual, D-461);
-pilares de apoio no corte; ok visual do Eng. Rodrigo.
+pilares de apoio no corte.
+
+Ok visual do Eng. Rodrigo em 28/11/2026, 18h09 (Cuiabá): detalhe da piscina elevada aprovado.

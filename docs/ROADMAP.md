@@ -2024,10 +2024,12 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [x] T.6a (28/11/2026) Leitor da tabela de ferros do TQS (`<prancha>_TB.LST`, `tqs.tabela_ferros`), guardada na
     armadura importada (`armadura_tqs["tabela"]`), e conferência posição a posição (aço, ø, quantidade, C ± 1 cm) no
     «TQS › Conferir com o Estructo», agora também com as sapatas; 27/27 sapatas do Guilherme-Anna conferem
-  - [ ] T.6b Divergência para a Central de avisos e posição divergente sem virar ferro
+  - [x] T.6b (29/11/2026) Divergência para a Central de avisos (erro TQS-TAB por posição, origem «importação do
+    TQS», pelos detalhes gravados no edifício) e posição divergente marcada (`tqs.conferencia.posicoes_divergentes`)
+    para o T.7 não a converter em ferro do editor
   - [ ] T.6c Resumo de aço da `_TB.LST` (peso por bitola) contra o resumo do Estructo. A tabela é a da listagem
     `_TB.LST` do TQS, não a do DXF (texto, mesma informação; formato em `docs/inventario/TQS-TABELA-FERROS.md`)
-- [ ] T.7 Posições conferidas viram barras do editor 2D (ferro inteligente da Fase P) ligadas ao elemento importado, com
+- [ ] T.7 Posições conferidas (sem as de `posicoes_divergentes`, T.6b) viram barras do editor 2D (ferro inteligente da Fase P) ligadas ao elemento importado, com
   origem «importado do TQS» e trava de cálculo (o Processar não recalcula nem apaga); tabela geral e resumo só pelo
   `estructo/desenho/tabela_aco.py`; desenho pelas pranchas do escritório
 - [ ] T.8 Reserva como desenho: DXF de elemento que não passou na conferência entra na folha como bloco convertido para

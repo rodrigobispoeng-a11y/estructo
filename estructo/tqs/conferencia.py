@@ -169,3 +169,53 @@ def linhas_da_conferencia(conferencias: list[Conferencia]) -> list[tuple[str, st
         t, e = sum(c.kg_tqs for c in conferencias), sum(c.kg_estructo for c in conferencias)
         saida.append(("Total", f"TQS {kg(t)} kg × Estructo {kg(e)} kg ({pct((t - e) / e if e > 0 else None)})"))
     return saida
+
+
+CODIGO_TABELA = "TQS-TAB"
+
+
+def _divergencias_por_elemento(edificio) -> list[tuple]:
+    """T.6b: [(armadura do detalhe, nome, divergências)] por elemento com a tabela de ferros do TQS, pelos detalhes
+    gravados no edifício (`Edificio.documentos`, D-262). Sem gerar detalhe novo: a Central refaz isto a cada abertura."""
+    grupos: dict[tuple, list] = {}
+    achados: dict[tuple, object] = {}
+    for doc in getattr(edificio, "documentos", []) or []:
+        try:
+            achada = armadura_do_detalhe(edificio, doc)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+        if achada is None or achada.dados.get("tabela") is None:
+            continue
+        k = (achada.tipo, achada.elemento.id if achada.elemento is not None else "", achada.face)
+        grupos.setdefault(k, []).append(doc)
+        achados.setdefault(k, (achada, doc.nome if achada.tipo == "laje" else achada.elemento.nome))
+    saida = []
+    for k, docs in grupos.items():
+        achada, nome = achados[k]
+        saida.append((achada, nome, conferir_tabela(nome, docs, achada.dados["tabela"])))
+    return saida
+
+
+def avisos_da_tabela(projeto, edificio) -> list:
+    """T.6b (Central de avisos, P.13): um erro TQS-TAB por posição do detalhe importado do TQS que não confere com a
+    tabela de ferros do próprio TQS (aço, ø, quantidade, C ± 1 cm; `tabela_ferros.comparar`). Erro: a armadura lida não
+    é a que o TQS listou, o detalhe não serve como está; a posição não vira ferro do editor (`posicoes_divergentes`)."""
+    from estructo import avisos as av
+    saida = []
+    for achada, nome, divs in _divergencias_por_elemento(edificio):
+        el = achada.elemento.id if achada.tipo != "laje" and achada.elemento is not None else None
+        pav = achada.pavimento.id if getattr(achada, "pavimento", None) is not None else None
+        for d in divs:
+            saida.append(av.Aviso(CODIGO_TABELA, av.ERRO, f"{nome}: {d.mensagem}; a posição não vira ferro do editor "
+                                  "(T.6b)", el, av.TQS, pav))
+    return saida
+
+
+def posicoes_divergentes(edificio, elemento, face: str | None = None) -> set[int]:
+    """T.6b: as posições (N) do detalhe importado do elemento que não conferem com a tabela de ferros do TQS; o passo
+    que leva as posições ao editor de armaduras (T.7) não as converte."""
+    saida: set[int] = set()
+    for achada, _nome, divs in _divergencias_por_elemento(edificio):
+        if achada.elemento is elemento and (face is None or achada.face == face):
+            saida |= {d.pos for d in divs if d.pos is not None}
+    return saida

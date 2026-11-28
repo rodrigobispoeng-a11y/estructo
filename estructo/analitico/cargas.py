@@ -232,9 +232,11 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
         diag.append(ct.Diagnostico("aviso", "K4-LAJES-PORTICO", "as cargas das lajes e das escadas chegam ao pórtico "
                                    "pela transferência da grelha (ANA-02, S.3b); ainda não aplicadas neste pórtico (a "
                                    "escada em balanço entre pilares já entra como barra, S.8a)"))
+    from estructo.analitico.cortina_portico import cargas_das_cortinas
+    nodais = cargas_das_cortinas(projeto, edificio, snap, diag)                                  # P.6h7b, D-685
     return _com_cargas(snap, cargas, diag, "ELU_vertical", concentradas=momentos, superficie=superficie,
                        usuario=_casos_do_usuario(projeto, edificio),
-                       excepcionais=sorted({c.caso for c in impactos}))
+                       excepcionais=sorted({c.caso for c in impactos}), nodais=nodais)
 
 
 # --- carga pontual da planta (D-461, D-462) ---------------------------------------------------------------------------
@@ -1444,7 +1446,7 @@ def _casos_do_usuario(projeto, edificio) -> dict:
 
 
 def _com_cargas(snap, cargas, diag, conjunto, concentradas=(), superficie=(), usuario=None,
-                excepcionais=()) -> ct.AnalysisSnapshot:
+                excepcionais=(), nodais=()) -> ct.AnalysisSnapshot:
     from estructo.analitico import empuxo_muro as em
     casos = tuple(ct.CasoAnalise(c, conjunto, "do somatório por pavimento (K.4a/K.4b)") for c in som.CASOS)
     casos += tuple(ct.CasoAnalise(nome, conjunto, "caso do usuário (D-469)", tipo, p)        # D-469, em uso
@@ -1453,6 +1455,9 @@ def _com_cargas(snap, cargas, diag, conjunto, concentradas=(), superficie=(), us
                    for c in excepcionais)
     do_aterro = {g.caso for g in superficie} & set(em.CASOS)
     casos += tuple(ct.CasoAnalise(c, conjunto, "aterro do muro integrado (S.7c)") for c in em.CASOS if c in do_aterro)
+    da_cortina = {n.caso for n in nodais} - do_aterro           # P.6h7b: reação das lajes da cortina travada
+    casos += tuple(ct.CasoAnalise(c, conjunto, "reações das lajes da cortina travada (P.6h7b, D-685)")
+                   for c in em.CASOS if c in da_cortina)
     juntas: dict[str, list] = defaultdict(list)
     for c in cargas:                                    # mesma barra, caso e elemento: uma carga só
         juntas[c.id].append(c)
@@ -1461,6 +1466,8 @@ def _com_cargas(snap, cargas, diag, conjunto, concentradas=(), superficie=(), us
                                 key=lambda d: (d.gravidade, d.codigo, d.elemento_id, d.mensagem)))
     extra = {"cargas_concentradas": tuple(snap.cargas_concentradas) + tuple(sorted(concentradas, key=lambda c: c.id))} \
         if concentradas else {}
+    if nodais:
+        extra["cargas_nodais"] = tuple(sorted((*snap.cargas_nodais, *nodais), key=lambda c: c.id))
     if superficie:
         extra["cargas_de_superficie"] = tuple(snap.cargas_de_superficie) + tuple(sorted(superficie, key=lambda c: c.id))
     return ct.com_hash(replace(snap, casos=casos, cargas=tuple(sorted(unicas, key=lambda c: c.id)),

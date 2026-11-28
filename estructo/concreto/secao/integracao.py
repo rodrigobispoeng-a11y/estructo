@@ -17,6 +17,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from estructo.concreto.secao.geometria import SecaoConcreto
+from estructo.concreto.secao.materiais import DIAGRAMA_ESTADIO_II
 
 _GL = {k: np.polynomial.legendre.leggauss(k) for k in (8, 16)}
 
@@ -58,9 +59,17 @@ def _geometria(secao: SecaoConcreto):
     for anel in secao.contornos + secao.furos:
         x0, y0 = np.ascontiguousarray(anel[:, 0], dtype=float), np.ascontiguousarray(anel[:, 1], dtype=float)
         lados.append((x0, y0, np.roll(x0, -1), np.roll(y0, -1)))
-    dados = (escala, lados, _agrupar_barras(secao), {})
+    dados = (escala, lados, _agrupar_barras(secao), {}, {})     # [4]: dados fixos do concreto (ES.4), fora da memória que recomeça
     secao.__dict__["_geometria_integracao"] = (chave, dados)
     return dados
+
+
+def _momentos_de_area(secao: SecaoConcreto, geo) -> tuple:
+    """`secao.momentos_de_area()` guardado na memória da seção (ES.4: o plano uniforme volta muitas vezes)."""
+    m = geo[4].get("momentos de área")
+    if m is None:
+        m = geo[4]["momentos de área"] = secao.momentos_de_area()
+    return m
 
 
 def _integrais_concreto(secao: SecaoConcreto, plano: PlanoDeformacao, funcao, quebras, grau: int = 2) -> np.ndarray:
@@ -69,9 +78,10 @@ def _integrais_concreto(secao: SecaoConcreto, plano: PlanoDeformacao, funcao, qu
     gx, gy = plano.phi_y, plano.phi_x          # gradiente de ε em (x, y)
     g = float(np.hypot(gx, gy))
     I = np.zeros((3, 3))
-    escala, lados = _geometria(secao)[:2]
+    geo = _geometria(secao)
+    escala, lados = geo[:2]
     if g * escala < 1e-13:                     # deformação uniforme
-        A, Sx, Sy, Ixx, Iyy, Ixy = secao.momentos_de_area()
+        A, Sx, Sy, Ixx, Iyy, Ixy = _momentos_de_area(secao, geo)
         s = float(funcao(np.array([plano.e0]))[0])
         I[0, 0], I[1, 0], I[0, 1], I[2, 0], I[0, 2], I[1, 1] = A, Sy, Sx, Iyy, Ixx, Ixy
         return s * I
@@ -175,11 +185,16 @@ def memoria(secao: SecaoConcreto) -> dict:
 def resultantes(secao: SecaoConcreto, plano: PlanoDeformacao) -> tuple[float, float, float]:
     """(N, Mx, My) de `esforcos` sem a tangente: as mesmas contas da tensão no concreto e nas barras, só sem a
     integral da tangente, que o ELU (curvas e aproveitamentos) não usa (desempenho do dimensionamento do modelo).
-    Com aços diferentes a ordem das somas muda e os valores podem diferir de `esforcos` no arredondamento (~1e-16 relativo)."""
+    Com aços diferentes a ordem das somas muda e os valores podem diferir de `esforcos` no arredondamento (~1e-16 relativo).
+    ES.4 (28/11/2026): o plano inclinado vai por `_resultantes_inclinado`, a mesma conta do `_integrais_concreto` com
+    grau 1 sem a sobrecarga (mesmo valor, bit a bit; `tests/test_integracao_rapida.py`)."""
+    geo = _geometria(secao)
+    if float(np.hypot(plano.phi_y, plano.phi_x)) * geo[0] >= 1e-13:
+        return _resultantes_inclinado(secao, plano, geo)
     conc = secao.concreto
     i_sig = _integrais_concreto(secao, plano, _Funcao(conc.tensao, float(conc.n).is_integer()), conc.quebras(), grau=1)
     n, mx, my = i_sig[0, 0], i_sig[0, 1], i_sig[1, 0]
-    for aco, (x, y, a) in _barras_por_aco(secao).items():
+    for aco, (x, y, a) in geo[2].items():
         e = plano.e0 + plano.phi_x * y + plano.phi_y * x
         sig = np.asarray(aco.tensao(e), dtype=float)
         if secao.descontar_concreto_nas_barras:
@@ -187,6 +202,148 @@ def resultantes(secao: SecaoConcreto, plano: PlanoDeformacao) -> tuple[float, fl
         f = sig * a
         n, mx, my = n + float(f.sum()), mx + float((f * y).sum()), my + float((f * x).sum())
     return float(n), float(mx), float(my)
+
+
+# --- ES.4 (28/11/2026): as mesmas contas, com menos chamadas ao numpy -------------------------------------------
+# Cada conta abaixo repete, na mesma ordem, uma operação de `_integrais_concreto` (grau 1), de `Concreto.tensao`, de
+# `Aco.tensao` ou do laço das barras de `resultantes`: np.clip(x, a, b) = mínimo(máximo(x, a), b); u**0 = 1, v**1 = v e
+# v**2 = v·v são exatos; 0 − x = −x. As somas são as mesmas reduções do numpy sobre os mesmos blocos contíguos, de
+# modo que o valor sai igual bit a bit (o teste compara com a conta original em planos de todas as direções).
+
+def _dados_concreto(secao: SecaoConcreto, geo) -> tuple:
+    """(linear, εc2, σ pico, n, quebras, n inteiro) do concreto da seção, guardados com a geometria (a chave do cache
+    da `_geometria` inclui a identidade do concreto)."""
+    mem = geo[4]
+    d = mem.get("concreto")
+    if d is None:
+        c = secao.concreto
+        d = mem["concreto"] = (c.diagrama == DIAGRAMA_ESTADIO_II, c.eps_c2, c.sigma_pico, c.n, c.quebras(),
+                                   float(c.n).is_integer())
+    return d
+
+
+def _tensao_concreto(secao: SecaoConcreto, dados: tuple, e: np.ndarray) -> np.ndarray:
+    """`Concreto.tensao` (parábola-retângulo) com os dados guardados; o estádio II vai para a original."""
+    linear, ec2, pico, n = dados[:4]
+    if linear:
+        return np.asarray(secao.concreto.tensao(e), dtype=float)
+    t = np.minimum(np.maximum(e / ec2, 0.0), 1.0)
+    return pico * (1.0 - (1.0 - t) ** n)
+
+
+def _resultantes_inclinado(secao: SecaoConcreto, plano: PlanoDeformacao, geo) -> tuple[float, float, float]:
+    escala, lados, barras = geo[:3]
+    dados = _dados_concreto(secao, geo)
+    gx, gy = plano.phi_y, plano.phi_x
+    g = float(np.hypot(gx, gy))
+    e0 = plano.e0
+    c, s_ = gx / g, gy / g
+    qs = np.sort(np.asarray([(q - e0) / g for q in dados[4]], dtype=float))
+    qs_d, qs_r = qs[None, :], qs[::-1][None, :]
+    nos, pesos = _GL[8] if dados[5] else _GL[16]
+    j00 = j01 = j10 = 0.0
+    for x0, y0, x1, y1 in lados:
+        u0, v0 = c * x0 + s_ * y0, -s_ * x0 + c * y0
+        u1, v1 = c * x1 + s_ * y1, -s_ * x1 + c * y1
+        ok = np.abs(u1 - u0) >= 1e-15
+        if ok.all():
+            ua, va, ub, vb = u0, v0, u1, v1
+        else:
+            ua, va, ub, vb = u0[ok], v0[ok], u1[ok], v1[ok]
+            if ua.size == 0:
+                continue
+        lo, hi = np.minimum(ua, ub)[:, None], np.maximum(ua, ub)[:, None]
+        sobe = (ub > ua)[:, None]
+        meio = np.where(sobe, np.minimum(np.maximum(qs_d, lo), hi), np.minimum(np.maximum(qs_r, lo), hi))
+        P = np.concatenate([ua[:, None], meio, ub[:, None]], axis=1)
+        a_, b_ = P[:, :-1, None], P[:, 1:, None]
+        u = 0.5 * (b_ - a_) * nos + 0.5 * (a_ + b_)
+        w = 0.5 * (b_ - a_) * pesos
+        v = va[:, None, None] + ((vb - va) / (ub - ua))[:, None, None] * (u - ua[:, None, None])
+        wf = w * _tensao_concreto(secao, dados, (e0 + g * u).ravel()).reshape(u.shape)
+        j00 -= float((wf * v).sum())
+        j01 -= float((wf * (v * v)).sum()) / 2
+        j10 -= float(((wf * u) * v).sum())
+    # x = c·u − s·v ; y = s·u + c·v (os termos de grau 1 do `_integrais_concreto`)
+    n, mx, my = j00, s_ * j10 + c * j01, c * j10 - s_ * j01
+    for aco, (x, y, a) in barras.items():
+        e = e0 + plano.phi_x * y + plano.phi_y * x
+        fyd = aco.fyd
+        sig = np.minimum(np.maximum(e * aco.es * 1000.0, -fyd), fyd)
+        if secao.descontar_concreto_nas_barras:
+            sig = sig - _tensao_concreto(secao, dados, e)
+        f = sig * a
+        n, mx, my = n + float(f.sum()), mx + float((f * y).sum()), my + float((f * x).sum())
+    return float(n), float(mx), float(my)
+
+
+def resultantes_varios(secao: SecaoConcreto, planos) -> list[tuple[float, float, float]]:
+    """`resultantes` de vários planos de uma vez (ES.4: as amostras de t de uma direção do ELU). Os planos inclinados
+    sem lado paralelo à linha neutra vão numa conta só, vetorizada no eixo dos planos, com as mesmas reduções por plano
+    (valor igual ao de `resultantes`, bit a bit); os outros, um a um."""
+    planos = list(planos)
+    out: list = [None] * len(planos)
+    geo = _geometria(secao)
+    escala, lados, barras = geo[:3]
+    e0 = np.array([p.e0 for p in planos], dtype=float)
+    fx = np.array([p.phi_x for p in planos], dtype=float)
+    fy = np.array([p.phi_y for p in planos], dtype=float)
+    g = np.hypot(fy, fx)
+    juntos = g * escala >= 1e-13
+    with np.errstate(divide="ignore", invalid="ignore"):
+        c, s_ = fy / g, fx / g
+    for x0, y0, x1, y1 in lados:            # lado paralelo à linha neutra: o plano vai sozinho (o lado sai da conta)
+        cc, ss = c[:, None], s_[:, None]
+        juntos &= np.all(np.abs((cc * x1 + ss * y1) - (cc * x0 + ss * y0)) >= 1e-15, axis=1)
+    idx = np.flatnonzero(juntos)
+    for k in np.flatnonzero(~juntos):
+        out[k] = resultantes(secao, planos[k])
+    if idx.size == 0:
+        return out
+    if idx.size == 1:
+        out[idx[0]] = _resultantes_inclinado(secao, planos[idx[0]], geo)
+        return out
+    dados = _dados_concreto(secao, geo)
+    e0, g, c, s_ = e0[idx], g[idx], c[idx], s_[idx]
+    fx, fy = fx[idx], fy[idx]
+    qs = np.sort(np.stack([(q - e0) / g for q in dados[4]], axis=1), axis=1)
+    qs_d, qs_r = qs[:, None, :], qs[:, ::-1][:, None, :]
+    nos, pesos = _GL[8] if dados[5] else _GL[16]
+    m = idx.size
+    j00, j01, j10 = np.zeros(m), np.zeros(m), np.zeros(m)
+    cc, ss = c[:, None], s_[:, None]
+    e0_4, g_4 = e0[:, None, None, None], g[:, None, None, None]
+    for x0, y0, x1, y1 in lados:
+        ua, va = cc * x0 + ss * y0, -ss * x0 + cc * y0
+        ub, vb = cc * x1 + ss * y1, -ss * x1 + cc * y1
+        lo, hi = np.minimum(ua, ub)[:, :, None], np.maximum(ua, ub)[:, :, None]
+        sobe = (ub > ua)[:, :, None]
+        meio = np.where(sobe, np.minimum(np.maximum(qs_d, lo), hi), np.minimum(np.maximum(qs_r, lo), hi))
+        P = np.concatenate([ua[:, :, None], meio, ub[:, :, None]], axis=2)
+        a_, b_ = P[:, :, :-1, None], P[:, :, 1:, None]
+        u = 0.5 * (b_ - a_) * nos + 0.5 * (a_ + b_)
+        w = 0.5 * (b_ - a_) * pesos
+        v = va[:, :, None, None] + ((vb - va) / (ub - ua))[:, :, None, None] * (u - ua[:, :, None, None])
+        wf = w * _tensao_concreto(secao, dados, e0_4 + g_4 * u)
+        eixos = (1, 2, 3)
+        j00 -= (wf * v).sum(axis=eixos)
+        j01 -= (wf * (v * v)).sum(axis=eixos) / 2
+        j10 -= ((wf * u) * v).sum(axis=eixos)
+    n, mx, my = j00, s_ * j10 + c * j01, c * j10 - s_ * j01
+    n, mx, my = [float(a) for a in n], [float(a) for a in mx], [float(a) for a in my]
+    for aco, (x, y, a) in barras.items():
+        e = e0[:, None] + fx[:, None] * y + fy[:, None] * x
+        fyd = aco.fyd
+        sig = np.minimum(np.maximum(e * aco.es * 1000.0, -fyd), fyd)
+        if secao.descontar_concreto_nas_barras:
+            sig = sig - _tensao_concreto(secao, dados, e)
+        f = sig * a
+        sf, sfy, sfx = f.sum(axis=1), (f * y).sum(axis=1), (f * x).sum(axis=1)
+        for k in range(m):
+            n[k], mx[k], my[k] = n[k] + float(sf[k]), mx[k] + float(sfy[k]), my[k] + float(sfx[k])
+    for j, k in enumerate(idx):
+        out[k] = (float(n[j]), float(mx[j]), float(my[j]))
+    return out
 
 
 def _barras_por_aco(secao: SecaoConcreto) -> dict:

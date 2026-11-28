@@ -54,7 +54,7 @@ SOLUCOES = (("Elástica (energia mínima)", "elástica"), ("Mínimo aço (caminh
 CAMADAS = (("bielas", "Bielas"), ("tirantes", "Tirantes, arranque e suspensão"), ("nodal", "Região nodal"),
            ("rotulos", "Forças nas barras"), ("setas", "Cargas e reações (3D)"),
            ("aproveitamento", "Aproveitamento das estacas (planta)"), ("tipo_nos", "Tipo dos nós (CCC, CCT, CTT)"),
-           ("triedro", "Eixos x, y, z (3D)"))
+           ("triedro", "Eixos x, y, z (3D)"), ("cotas", "Cotas (planta e cortes)"))
 AVISO_TQS = "Resultado ainda não validado."
 DETALHE_TQS = "A validação é o item Q.5j do roteiro e faz parte do gate G10B; até lá, o resultado não é declarado validado."
 # P.12d1: cabeçalhos curtos, com a explicação na dica. Item 11 da revisão de otimização (27/11/2026): força na
@@ -184,6 +184,16 @@ class VisualizadorBloco(QWidget):
         linha2d = QHBoxLayout()
         linha2d.addWidget(QLabel("Vista 2D:"))
         linha2d.addWidget(self.vista2d)
+        # Q.8b8: rótulo das estacas com a reação da combinação escolhida ou com a envoltória (máx e mín)
+        self.reacoes_2d = QComboBox()
+        self.reacoes_2d.setObjectName("reacoes2dBloco")
+        self.reacoes_2d.addItem("Reações da combinação", False)
+        self.reacoes_2d.addItem("Envoltória (máx e mín)", True)
+        self.reacoes_2d.setToolTip("Nas estacas da vista 2D: a reação da combinação escolhida ou a maior e a menor "
+                                   "de todas as combinações, com a combinação de cada uma")
+        self.reacoes_2d.currentIndexChanged.connect(self._reacoes_2d_mudou)
+        linha2d.addSpacing(12)
+        linha2d.addWidget(self.reacoes_2d)
         linha2d.addStretch(1)
         cd.addLayout(linha2d)
         cd.addWidget(self.planta, 1)
@@ -284,6 +294,9 @@ class VisualizadorBloco(QWidget):
         self.metodo.currentIndexChanged.connect(self._metodo_mudou)
         self.solucao.currentIndexChanged.connect(self.atualizar)
         self._metodo_mudou()
+
+    def _reacoes_2d_mudou(self, _indice: int) -> None:
+        self.planta.mostrar_envoltoria(bool(self.reacoes_2d.currentData()))
 
     def _vista2d_mudou(self, _indice: int) -> None:
         self.planta.mudar_vista(self.vista2d.currentData())
@@ -527,6 +540,7 @@ class VisualizadorBloco(QWidget):
         self.planta.sufixo_reacao = " (c/ PP)" if c.carregamento.com_peso_proprio else ""
         self.planta.mostrar(cena, {r.id: r.normal for r in reac.estacas},
                             {e.id: (e.taxa, e.comb_critica) for e in self.envoltoria.estacas})
+        self.planta.envoltoria = {e.id: (e.r_max, e.comb_max, e.r_min, e.comb_min) for e in self.envoltoria.estacas}
         self._preencher_reacoes(reac)
         self._preencher_barras()
         self._camadas_mudaram()                 # redesenha o 3D com as camadas e a barra escolhida
@@ -545,7 +559,8 @@ class VisualizadorBloco(QWidget):
                 "solucao": self.solucao.currentIndex(), "aba": self.abas.currentIndex(),
                 "camadas": {k: cb.isChecked() for k, cb in self.camadas.items()},
                 "transparente": self.transparente.isChecked(), "rotulos": self.rotulos_todos.currentIndex(),
-                "destaque": self.destaque, "vista2d": self.vista2d.currentData()}
+                "destaque": self.destaque, "vista2d": self.vista2d.currentData(),
+                "reacoes2d": self.reacoes_2d.currentIndex()}
 
     def aplicar_contexto(self, ctx: dict) -> None:
         """Repõe as escolhas de `contexto()`; o que não existe mais (combinação, barra) fica no padrão."""
@@ -564,6 +579,7 @@ class VisualizadorBloco(QWidget):
         self._camadas_mudaram()
         self.abas.setCurrentIndex(ctx.get("aba", 0))
         self.vista2d.setCurrentIndex(max(0, self.vista2d.findData(ctx.get("vista2d", "planta"))))
+        self.reacoes_2d.setCurrentIndex(ctx.get("reacoes2d", 0))
 
     # ------------------------------------------------------------------ estado do resultado (P.12d1)
     def estado(self) -> str:

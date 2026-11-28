@@ -1167,6 +1167,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             return None
         pav = self.pavimento_atual if any(p.id == self.pavimento_atual for p in edificio.pavimentos) else None
         janela = JanelaVista3D(edificio, pav, self.vista_principal.fundo_escuro)
+        # federação (28/11/2026): IFC com IfcMapConversion vem para a origem compartilhada do projeto (J.19c)
+        from estructo.bim.exportar_ifc import Georreferencia
+        janela.georreferencia = Georreferencia.do_projeto(self.projeto)
         janela.vista.elementoClicado.connect(self._ao_clicar_elemento)
         janela.vista.areaEscolhida.connect(self._ao_escolher_area)
         janela.vista.pedirEstilos.connect(self.editar_estilos_3d)

@@ -34,8 +34,57 @@ _cache: dict[tuple[str, float, int], list[MalhaIFC]] = {}
 _arquivos: dict[tuple[str, float, int], object] = {}       # arquivo IFC aberto (para as propriedades)
 
 
-def ler_ifc(caminho: str) -> list[MalhaIFC]:
-    """As malhas do IFC (em cache pelo arquivo e pela data de modificação)."""
+def ler_ifc(caminho: str, destino=None) -> list[MalhaIFC]:
+    """As malhas do IFC (em cache pelo arquivo e pela data de modificação). `destino`: a `Georreferencia` do projeto
+    (origem compartilhada, J.19c); com ela, o IFC que traz IfcMapConversion é levado ao sistema interno do projeto
+    (federação, 28/11/2026). Sem `destino`, ou sem conversão no arquivo, as coordenadas vão direto, como antes."""
+    malhas = _ler_cache(caminho)
+    if destino is None:
+        return malhas
+    origem = conversao_do_arquivo(caminho)
+    if origem is None or origem == destino:
+        return malhas
+    return [para_o_projeto(m, origem, destino) for m in malhas]
+
+
+def conversao_do_arquivo(caminho: str):
+    """A `Georreferencia` do IfcMapConversion do arquivo (E, N, cota e rotação pelo XAxisAbscissa/Ordinate, IFC4
+    8.18.3.6), ou None se não houver. O fator Scale ≠ 1 não é tratado (registrado em D-931)."""
+    import math
+
+    from estructo.bim.exportar_ifc import Georreferencia
+    _ler_cache(caminho)
+    arquivo = next((a for (c, _t, _s), a in _arquivos.items() if c == os.path.abspath(caminho)), None)
+    if arquivo is None:
+        return None
+    try:
+        conversoes = arquivo.by_type("IfcMapConversion")
+    except Exception:  # noqa: BLE001 (IFC2x3 não tem a entidade)
+        return None
+    if not conversoes:
+        return None
+    mc = conversoes[0]
+    ang = math.atan2(float(mc.XAxisOrdinate or 0.0), float(mc.XAxisAbscissa or 1.0))
+    return Georreferencia(float(mc.Eastings or 0.0), float(mc.Northings or 0.0), ang,
+                          float(mc.OrthogonalHeight or 0.0))
+
+
+def para_o_projeto(malha: MalhaIFC, origem, destino) -> MalhaIFC:
+    """Leva a malha do sistema interno do arquivo ao do projeto pelo sistema compartilhado: P = R(θa)·p + Ta no
+    compartilhado e p' = R(−θp)·(P − Tp) no projeto (rotação em torno de z; cota pela diferença das alturas)."""
+    import math
+    from dataclasses import replace
+
+    v = np.asarray(malha.vertices, float)
+    ca, sa = math.cos(origem.rotacao), math.sin(origem.rotacao)
+    cp, sp = math.cos(destino.rotacao), math.sin(destino.rotacao)
+    gx = ca * v[:, 0] - sa * v[:, 1] + origem.origem_x - destino.origem_x
+    gy = sa * v[:, 0] + ca * v[:, 1] + origem.origem_y - destino.origem_y
+    novo = np.column_stack([cp * gx + sp * gy, -sp * gx + cp * gy, v[:, 2] + origem.cota - destino.cota])
+    return replace(malha, vertices=novo)
+
+
+def _ler_cache(caminho: str) -> list[MalhaIFC]:
     try:
         estado = os.stat(caminho)
     except OSError as erro:

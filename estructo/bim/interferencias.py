@@ -1,0 +1,110 @@
+"""Interferências entre a estrutura e os IFC das outras disciplinas (federação BIM, 28/11/2026). Sem Qt.
+
+Cada sólido da estrutura (os recortados da `Cena3D.exibidos`: prisma reto, contorno em planta com furos, de z0 a z1)
+contra cada malha de IFC de outra disciplina (tubo, duto, eletrocalha, parede…). Primeiro a caixa envolvente (descarta
+quase tudo); depois pontos amostrados na malha (vértices e pontos ao longo das arestas, a cada `passo`) que caem DENTRO
+do prisma, recuado de `folga` (tolerância de modelagem; o toque na face não é interferência). Um tubo que atravessa a
+viga tem os vértices fora dela (nas pontas), mas os pontos das arestas longas caem dentro: por isso as arestas são
+amostradas. Saída: uma `Interferencia` por par, com o ponto médio dos pontos dentro (para a marcação/BCF) e a
+profundidade aproximada (maior distância de um ponto dentro até a face do prisma).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Iterable
+
+import numpy as np
+
+
+@dataclass(frozen=True)
+class Interferencia:
+    elemento_id: str          # sólido da estrutura
+    prisma_id: str
+    tipo: str                 # Pilar, Viga, Laje…
+    ifc_guid: str
+    ifc_classe: str           # IfcPipeSegment, IfcDuctSegment…
+    ifc_nome: str
+    ponto: tuple              # m, centro dos pontos dentro
+    profundidade: float       # m
+
+
+def _dentro_poligono(px: np.ndarray, py: np.ndarray, poligono) -> np.ndarray:
+    """Teste par-ímpar do raio (ponto no polígono), vetorizado."""
+    dentro = np.zeros(px.shape, bool)
+    pts = list(poligono)
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1]):
+        cruza = (y1 > py) != (y2 > py)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            xc = x1 + (py - y1) * (x2 - x1) / (y2 - y1)
+        dentro ^= cruza & (px < xc)
+    return dentro
+
+
+def _distancia_bordas(px, py, poligono) -> np.ndarray:
+    """Menor distância em planta de cada ponto às arestas do polígono."""
+    d = np.full(px.shape, np.inf)
+    pts = list(poligono)
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1]):
+        ux, uy = x2 - x1, y2 - y1
+        n2 = ux * ux + uy * uy or 1e-12
+        t = np.clip(((px - x1) * ux + (py - y1) * uy) / n2, 0.0, 1.0)
+        d = np.minimum(d, np.hypot(px - (x1 + t * ux), py - (y1 + t * uy)))
+    return d
+
+
+def amostrar(vertices: np.ndarray, triangulos: np.ndarray, passo: float = 0.05) -> np.ndarray:
+    """Vértices + pontos ao longo das arestas dos triângulos a cada `passo` (m) + centroides."""
+    v = np.asarray(vertices, float)
+    t = np.asarray(triangulos, int).reshape(-1, 3)
+    saida = [v]
+    if len(t):
+        saida.append(v[t].mean(axis=1))
+        arestas = np.unique(np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), axis=1), axis=0)
+        a, b = v[arestas[:, 0]], v[arestas[:, 1]]
+        n = np.maximum(1, np.ceil(np.linalg.norm(b - a, axis=1) / passo).astype(int))
+        longas = n > 1
+        for i in np.nonzero(longas)[0]:
+            u = np.linspace(0.0, 1.0, n[i] + 1)[1:-1, None]
+            saida.append(a[i] + u * (b[i] - a[i]))
+    return np.vstack(saida)
+
+
+def interferencias(prismas: Iterable, malhas: Iterable, folga: float = 0.01, passo: float = 0.05) -> list[Interferencia]:
+    """Os pares (sólido da estrutura, elemento de IFC) que se cruzam além da `folga` (m)."""
+    prismas = list(prismas)
+    caixas = []
+    for p in prismas:
+        c = np.asarray(p.contorno, float)
+        caixas.append((c[:, 0].min(), c[:, 1].min(), float(p.z0), c[:, 0].max(), c[:, 1].max(), float(p.z1)))
+    caixas = np.asarray(caixas) if caixas else np.zeros((0, 6))
+    saida: list[Interferencia] = []
+    for m in malhas:
+        v = np.asarray(m.vertices, float)
+        if not len(v):
+            continue
+        lo, hi = v.min(axis=0), v.max(axis=0)
+        perto = np.nonzero((caixas[:, 0] < hi[0] - folga) & (caixas[:, 3] > lo[0] + folga) &
+                           (caixas[:, 1] < hi[1] - folga) & (caixas[:, 4] > lo[1] + folga) &
+                           (caixas[:, 2] < hi[2] - folga) & (caixas[:, 5] > lo[2] + folga))[0]
+        if not len(perto):
+            continue
+        amostra = amostrar(v, m.triangulos, passo)
+        for i in perto:
+            p = prismas[i]
+            x0, y0, z0, x1, y1, z1 = caixas[i]
+            q = amostra[(amostra[:, 0] > x0) & (amostra[:, 0] < x1) & (amostra[:, 1] > y0) & (amostra[:, 1] < y1) &
+                        (amostra[:, 2] > z0 + folga) & (amostra[:, 2] < z1 - folga)]
+            if not len(q):
+                continue
+            ok = _dentro_poligono(q[:, 0], q[:, 1], p.contorno)
+            for furo in getattr(p, "furos", ()) or ():
+                ok &= ~_dentro_poligono(q[:, 0], q[:, 1], furo)
+            dist = _distancia_bordas(q[:, 0], q[:, 1], p.contorno)
+            ok &= dist > folga
+            if not ok.any():
+                continue
+            q, dist = q[ok], dist[ok]
+            prof = float(np.max(np.minimum(dist, np.minimum(q[:, 2] - z0, z1 - q[:, 2]))))
+            saida.append(Interferencia(p.elemento_id, p.id, p.tipo, m.guid, m.classe, m.nome,
+                                       tuple(float(c) for c in q.mean(axis=0)), prof))
+    return saida

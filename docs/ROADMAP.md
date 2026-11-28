@@ -1297,6 +1297,7 @@ Esforços importados do TQS antes do solver próprio (G04T); próprios depois do
   - [x] L.6f (NL.1b) Armadura real da treliçada e da nervurada (por vigota e por nervura; D-820 item 5)
   - [x] L.6i Diferida das vigas pela fluência na grelha quando o critério pedir (um φ por pavimento, D-826)
   - [x] L.6j Aço real das lajes na grelha das flechas das vigas (D-827)
+  - [x] L.6k Curva carga × flecha da grelha não linear (pontos das etapas, linear e fissuração) para o painel do botão Flechas
   - [x] L.6g (NL.6) Uma grelha não linear por pavimento com a armadura real de todas as vigas (D-825; lajes na fila)
 - [ ] L.7 Solução de barras, por situação: L.7a positivos em malha; L.7b negativos sobre apoios com comprimento por
   lado e alternância; L.7c bordas livres, furos e cantos; L.7d balanços e lajes rebaixadas; L.7e padronização de

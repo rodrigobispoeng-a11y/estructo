@@ -22,7 +22,7 @@ decisão do Eng. Rodrigo de 13/11/2026: o ELS das vigas é verificado na grelha 
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from estructo import criterios as cr
 from estructo.analitico import combinacoes as cm
@@ -66,6 +66,7 @@ class EtapaCarga:
     iteracoes: int
     flecha_maxima: float
     no: str
+    w: dict = field(default_factory=dict, compare=False, repr=False)   # nó → deslocamento vertical (m, para baixo +)
 
 
 def _secao_fx(s: ct.SecaoAnalitica) -> tuple[fx.Secao, float] | None:
@@ -320,7 +321,7 @@ def resolver_incremental(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, pro
         total += it
         teto = dict(fatores)
         no, w = max(((n, -d[2]) for n, d in res.deslocamentos.items()), key=lambda t: t[1], default=("", 0.0))
-        historia.append(EtapaCarga(lam, it, float(w), no))
+        historia.append(EtapaCarga(lam, it, float(w), no, {n: float(-d[2]) for n, d in res.deslocamentos.items()}))
     sk = _com_fatores(pr.s0, base, conjunto, fatores)
     avisos += calc.avisos_finais()
     return ResultadoNaoLinear(c, sk, ss.resolver_snapshot(sk, c.nome), fatores, total, tuple(avisos), tuple(historia))

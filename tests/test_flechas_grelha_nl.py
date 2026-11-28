@@ -430,3 +430,23 @@ def test_vigas_com_a_fluencia_na_grelha():
     for f, e in zip(v1.flechas, esperado):
         assert f.at == pytest.approx(e.ai, rel=1e-9)
         assert f.at > f.ai and any("módulo efetivo" in a for a in f.avisos)
+
+
+# ---------------------------------------------------------------- L.6k: curva carga × flecha
+
+
+def test_curva_carga_flecha_do_pavimento():
+    """Fissuração no meio do vão da laje 4 × 16 m (h = 10 cm, sem variável: QP = 6,5 kN/m²): à mão, m = p·lx²/8 atinge
+    Mr = 7,24 kN·m/m com p = 8·7,24/16 = 3,62 kN/m², fração 0,557: as etapas até 0,5 seguem a reta linear (a grelha
+    leva ~4 % a mais de momento que a faixa, então a 1ª etapa acima de 0,5 já se afasta)."""
+    from estructo.analitico import curva_carga_flecha as ccf
+    proj, ed, ter, laje = caso(lx=4.0, ly=16.0, hv=3.0, h=0.10, carga=4.0, peso_vigas=False)
+    proc = vp.processar_pavimento(proj, ed, ter.id)
+    c = ccf.curva_carga_flecha(proc, proj, ed)
+    assert c.pontos[0] == ccf.PontoCurva(0.0, 0.0, 0.0) and len(c.pontos) == 11
+    assert [p.fracao for p in c.pontos[1:]] == pytest.approx([k / 10 for k in range(1, 11)])
+    for p in c.pontos[1:6]:                                   # até 0,5: íntegra
+        assert p.flecha == pytest.approx(p.flecha_linear, rel=1e-6)
+    assert c.fracao_fissuracao == pytest.approx(0.6)
+    assert c.pontos[-1].flecha > 2.0 * c.pontos[-1].flecha_linear
+    assert all(b.flecha > a.flecha for a, b in zip(c.pontos, c.pontos[1:]))

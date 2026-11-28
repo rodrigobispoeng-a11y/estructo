@@ -13,4 +13,4 @@ detalhe típico ampliado.
   tirantes). `tests/test_cortina_p6h*.py`: 90 passam.
 - Captura: `docs/capturas/P.6h8c-cabeca-tirante.png`.
 
-Pendente: ok visual do Eng. Rodrigo (D-687).
+Aprovado pelo Eng. Rodrigo em 28/11/2026 01h25 UTC («Aprovado»).

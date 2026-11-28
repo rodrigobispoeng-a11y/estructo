@@ -605,6 +605,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] M.2f Viga com ligação automática das pontas pela IA (`criar_viga` com `ligar_pontas`, como no lançamento da tela)
 - [x] M.2g Abertura (shaft ou furo em laje) e espessura/rebaixo da laje pela IA (`criar_abertura`, `alterar_laje`)
 - [x] M.4c «Refazer pelo cálculo» de um detalhe pela IA (`refazer_detalhe`; folha emitida recusada, D-871)
+- [x] M.2h Furo em viga pela IA (`criar_furo_viga`, o mesmo crivo da consistência)
 - [ ] M.2d Sobras do M.2: envelope de `redefinir_detalhes` (ID do detalhe na biblioteca), latência medida no Predator
   (meta 100 ms do ADR)
   - [x] M.2d1 `capturar_tela` (PNG da janela, da planta do modelador ou do 3D como o engenheiro vê, pela borda Qt)

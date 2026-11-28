@@ -498,6 +498,43 @@ def alterar_laje(edificio, id: str, espessura: float | None = None, rebaixo: flo
     return cmd.alterar(edificio, id, **campos)
 
 
+@registrar("criar_furo_viga", MODELAGEM,
+           "Novo furo horizontal que atravessa a viga na largura (passagem de tubulação), centrado a `posicao` m do "
+           "primeiro ponto do eixo. Medidas em cm; `distancia` (o H) parte da referência: Topo (do topo da viga ao "
+           "topo do furo), Base (do fundo ao fundo) ou Eixo (do meio da altura ao centro, positiva para cima). No "
+           "circular, `largura` é o diâmetro.", {"posicao": "m", "largura": "cm", "altura": "cm", "distancia": "cm"})
+def criar_furo_viga(edificio, viga_id: str, posicao: float, formato: str = "Retangular", largura: float = 20.0,
+                    altura: float = 20.0, referencia: str = "Topo", distancia: float = 25.0, nome: str = ""):
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import elementos as el
+    tipo, pav_id, _i, viga = cmd.localizar(edificio, viga_id)
+    if tipo != "Viga":
+        raise cmd.ComandoRecusado(f"{viga_id} não é uma viga")
+    pav = _pavimento(edificio, pav_id)
+    _opcao("formato", formato, el.FORMATOS_FURO)
+    _opcao("referencia", referencia, el.REFERENCIAS_FURO)
+    if isinstance(posicao, bool) or not isinstance(posicao, (int, float)) or not math.isfinite(posicao):
+        raise cmd.ComandoRecusado("posicao: número em m")
+    if isinstance(distancia, bool) or not isinstance(distancia, (int, float)) or not math.isfinite(distancia):
+        raise cmd.ComandoRecusado("distancia: número em cm")
+    furo = el.FuroViga(nome=_titulo("Furo", [f.nome for f in pav.furos_viga], nome) if nome else
+                       _proximo_furo(pav), viga_id=viga.id, posicao=round(float(posicao), 4), formato=formato,
+                       largura=_positivo("largura", largura) / 100.0, altura=_positivo("altura", altura) / 100.0,
+                       referencia=referencia, distancia=float(distancia) / 100.0)
+    erros = el.validar_furo_viga(furo, viga, "furo")    # o mesmo crivo da consistência, com o recado do furo
+    if erros:
+        raise cmd.ComandoRecusado("; ".join(p.mensagem for p in erros))
+    return cmd.criar(edificio, furo, pav.id)
+
+
+def _proximo_furo(pav) -> str:
+    """F1, F2… como o lançamento na planta (`principal.edicao`)."""
+    usados, n = {f.nome for f in pav.furos_viga}, 1
+    while f"F{n}" in usados:
+        n += 1
+    return f"F{n}"
+
+
 @registrar("criar_eixo", MODELAGEM, "Novo eixo de locação entre dois pontos (todas as plantas); nome automático "
            "(1, 2…, A, B…) se vazio.", {"inicio": "m", "fim": "m"})
 def criar_eixo(edificio, inicio: list[float], fim: list[float], nome: str = ""):

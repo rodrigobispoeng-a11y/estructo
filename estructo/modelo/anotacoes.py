@@ -23,9 +23,12 @@ STATUS_ANOTACAO = ("Pendente", "Em análise", "Resolvida", "Cancelada")
 STATUS_ABERTOS = ("Pendente", "Em análise")
 ORIGENS_ANOTACAO = ("Modelador", "Vista 3D", "Detalhamento de elemento", "Prancha", "Outra")
 # Disciplinas da compatibilização (ANO-04): sempre a estrutura contra outra disciplina
-DISCIPLINAS = ("EST × ARQ", "EST × HID", "EST × ELE", "EST × CLI", "EST × INC", "EST × FUN")
+# (pedido do Eng. Rodrigo de 27/11/2026: as principais de um projeto são arquitetura, hidráulica, sanitário e elétrica;
+# vêm primeiro e aparecem sempre no relatório da tela, mesmo sem anotação; as outras só quando têm anotação)
+DISCIPLINAS_PRINCIPAIS = ("EST × ARQ", "EST × HID", "EST × SAN", "EST × ELE")
+DISCIPLINAS = (*DISCIPLINAS_PRINCIPAIS, "EST × CLI", "EST × INC", "EST × FUN")
 DESCRICAO_DISCIPLINA = {
-    "EST × ARQ": "arquitetura", "EST × HID": "hidrossanitário", "EST × ELE": "elétrica",
+    "EST × ARQ": "arquitetura", "EST × HID": "hidráulica", "EST × SAN": "sanitário", "EST × ELE": "elétrica",
     "EST × CLI": "climatização", "EST × INC": "prevenção de incêndio", "EST × FUN": "fundações e geotecnia",
 }
 
@@ -88,6 +91,15 @@ def validar_camera(camera) -> list[str]:
 
 
 @dataclass
+class Comentario:
+    """Comentário acrescentado ao item depois de criado (relatório de compatibilização, 27/11/2026)."""
+    texto: str = ""
+    autor: str = ""
+    data: str = ""                 # dd/mm/aaaa
+    id: str = field(default_factory=_novo_id)
+
+
+@dataclass
 class Anotacao:
     titulo: str = ""
     descricao: str = ""
@@ -103,6 +115,7 @@ class Anotacao:
     id: str = field(default_factory=_novo_id)
     marcacoes: list[Marcacao] = field(default_factory=list)   # marcações da vista 3D (27/11/2026)
     camera: dict = field(default_factory=dict)                # câmera da vista 3D onde foi feita (vazia: sem câmera)
+    comentarios: list[Comentario] = field(default_factory=list)   # comentários depois de criada (27/11/2026)
 
     @property
     def aberta(self) -> bool:
@@ -129,6 +142,12 @@ def validar_anotacao(a: Anotacao) -> list[str]:
     else:
         erros += [f"{a.titulo or 'Anotação'}: {e}" for m in a.marcacoes for e in validar_marcacao(m)]
     erros += [f"{a.titulo or 'Anotação'}: {e}" for e in validar_camera(a.camera)]
+    if not isinstance(a.comentarios, list) or not all(
+            isinstance(c, Comentario) and all(isinstance(getattr(c, k), str) for k in ("texto", "autor", "data"))
+            for c in a.comentarios):
+        erros.append(f"{a.titulo or 'Anotação'}: comentários inválidos.")
+    elif any(not c.texto.strip() for c in a.comentarios):
+        erros.append(f"{a.titulo or 'Anotação'}: comentário vazio.")
     return erros
 
 
@@ -141,11 +160,13 @@ def construir_anotacao(dados: dict, construir) -> Anotacao:
         mc = construir(Marcacao, m, f"marcacoes[{k}]")
         mc.pontos = [tuple(p) if isinstance(p, list) else p for p in mc.pontos]
         marcacoes.append(mc)
+    comentarios = [construir(Comentario, c, f"comentarios[{k}]")
+                   for k, c in enumerate(dados.pop("comentarios", []) or [])]
     camera = dados.pop("camera", {}) or {}
     if isinstance(camera, dict):
         camera = {c: tuple(v) if isinstance(v, list) else v for c, v in camera.items()}
     a = construir(Anotacao, dados, "")
-    a.marcacoes, a.camera = marcacoes, camera
+    a.marcacoes, a.camera, a.comentarios = marcacoes, camera, comentarios
     return a
 
 

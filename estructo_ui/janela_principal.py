@@ -1236,6 +1236,51 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage(f"Relatório de compatibilização com {n} anotação(ões): {caminho}", 6000)
         return caminho
 
+    def janela_compatibilizacao(self, edificio=None):
+        """Relatório de compatibilização na tela (27/11/2026): cartões das disciplinas › itens › vista e comentários,
+        no modelo da Lista de emissão. OK grava numa alteração; «Gerar PDF» e «Abrir na vista 3D» agem ao fechar."""
+        import os
+
+        from estructo_ui.janelas.anotacoes import SubstituirAnotacoes
+        from estructo_ui.janelas.relatorio_compatibilizacao import JanelaRelatorioCompatibilizacao
+        edificio = edificio or (self._edificio_selecionado() if self.projeto else None)
+        if edificio is None:
+            self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
+            return None
+        pasta = os.path.dirname(self.caminho_projeto) if self.caminho_projeto else None
+        self.janela_compat = janela = JanelaRelatorioCompatibilizacao(self.projeto, edificio, pasta, self)
+        janela.abrir_3d_compatibilizacao = lambda e=edificio: self.abrir_3d_compatibilizacao(e)
+        ok = janela.exec()
+        self.janela_compat = None
+        if ok and janela.alterado():
+            self._configurar(SubstituirAnotacoes(self.projeto, edificio, janela.anotacoes))
+        if ok and janela.pedir_pdf:
+            self.relatorio_compatibilizacao(edificio)
+        if ok and janela.anotacao_para_abrir:
+            self.abrir_anotacao_no_3d(edificio, janela.anotacao_para_abrir)
+        return janela
+
+    def abrir_anotacao_no_3d(self, edificio, anotacao_id: str):
+        """Vista 3D na câmera em que a anotação foi feita, com as marcações dela."""
+        import copy
+        import math
+
+        from estructo.cena3d import Camera
+        a = next((x for x in edificio.anotacoes if x.id == anotacao_id), None)
+        janela = self.abrir_vista3d_em_janela(edificio)
+        if a is None or janela is None:
+            return janela
+        c = a.camera
+        if c:
+            janela.vista.renderer.definir_camera(Camera(
+                alvo=tuple(c["foco"]), posicao=tuple(c["posicao"]), cima=tuple(c["cima"]),
+                ortogonal=bool(c.get("ortogonal", False)), campo_visao=math.radians(c.get("campo", 45.0)),
+                escala_ortogonal=float(c.get("escala", 10.0))))
+        camada = janela.vista.marcacoes()
+        camada.marcacoes = copy.deepcopy(a.marcacoes)
+        janela.vista.desenhar_agora()
+        return janela
+
     def _sincronizar_selecao_3d(self, itens) -> None:
         ids = {d[-1] for d in (i.data() for i in itens)
                if isinstance(d, tuple) and d and d[0] in ("pilar", "viga", "objeto_volumetria")}
@@ -4480,7 +4525,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("ver.area_maxima", self.area_maxima)
         r.definir_acao("documentacao.anotacoes", self.editar_anotacoes)              # D.2O.1
         r.definir_acao("bim.compatibilizacao", lambda: self.editar_anotacoes(compatibilizacao=True))
-        r.definir_acao("bim.relatorio_compatibilizacao", self.relatorio_compatibilizacao)
+        r.definir_acao("bim.relatorio_compatibilizacao", self.janela_compatibilizacao)
         r.definir_acao("documentacao.criar_folha", self.criar_folha)                 # D.2O.2
         r.definir_acao("documentacao.lista_emissao", self.editar_lista_emissao)
         r.definir_acao("documentacao.memorial", self.abrir_memorial)

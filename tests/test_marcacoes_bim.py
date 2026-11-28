@@ -4,6 +4,7 @@ import json
 import math
 
 import pytest
+from PySide6.QtCore import Qt
 
 from estructo.desenho.marcacao_tela import chamada_texto, nuvem, ponta_seta
 from estructo.modelo.anotacoes import Anotacao, Marcacao, validar_anotacao, validar_marcacao
@@ -217,7 +218,7 @@ def test_relatorio_junta_todas_as_anotacoes_por_disciplina_abertas_primeiro():
     assert [d for d, _ in areas(e, incluir_internas=True)][-1] == ""
     colunas, linhas, total = resumo(e)
     assert colunas == ["Área", "Pendente", "Em análise", "Resolvida", "Cancelada", "Total"]
-    assert linhas == [["EST × ARQ (arquitetura)", 1, 1, 0, 0, 2], ["EST × HID (hidrossanitário)", 1, 0, 1, 0, 2]]
+    assert linhas == [["EST × ARQ (arquitetura)", 1, 1, 0, 0, 2], ["EST × HID (hidráulica)", 1, 0, 1, 0, 2]]
     assert total == ["Total", 2, 1, 1, 0, 4]
 
 
@@ -254,3 +255,91 @@ def test_roteiro_de_navegacao_do_relatorio():
     assert itens[2]["anterior"] == "item-2-2" and itens[-1]["proximo"] is None     # passa de uma disciplina à outra
     # comentários do 2.1: a descrição e o texto marcado
     assert itens[0]["comentarios"] == ["item-2-1-c1", "item-2-1-c2"]
+
+
+# --- relatório na tela, em cartões (27/11/2026) --------------------------------------------------------------------
+def test_disciplinas_principais_e_comentario_vai_e_volta():
+    from estructo.desenho.relatorio_compatibilizacao import comentarios
+    from estructo.modelo import Obra, Projeto
+    from estructo.modelo.anotacoes import DISCIPLINAS, DISCIPLINAS_PRINCIPAIS, Comentario
+    from estructo.modelo.arquivo_provisorio import de_dicionario, para_dicionario
+    # pedido: est × arq, est × hid, est × san, est × ele são as principais e vêm primeiro
+    assert DISCIPLINAS_PRINCIPAIS == ("EST × ARQ", "EST × HID", "EST × SAN", "EST × ELE")
+    assert DISCIPLINAS[:4] == DISCIPLINAS_PRINCIPAIS
+    e = _edificio_com_anotacoes()
+    a = e.anotacoes[1]
+    a.comentarios.append(Comentario("Arquitetura vai rebaixar o forro", "Rodrigo", "28/11/2026"))
+    assert comentarios(a) == ["Verificar escada", "Arquitetura vai rebaixar o forro (Rodrigo, 28/11/2026)"]
+    assert validar_anotacao(a) == []
+    a.comentarios.append(Comentario("  "))
+    assert any("comentário vazio" in m for m in validar_anotacao(a))
+    a.comentarios.pop()
+    volta = de_dicionario(json.loads(json.dumps(para_dicionario(Projeto(obra=Obra("X"), edificios=[e])))))
+    assert volta.edificios[0].anotacoes[1].comentarios == a.comentarios
+
+
+def test_janela_em_cartoes_navega_disciplinas_itens_e_comenta(qtbot, tmp_path):
+    from PIL import Image
+
+    from estructo.modelo import Obra, Projeto
+    from estructo_ui.janelas.relatorio_compatibilizacao import JanelaRelatorioCompatibilizacao
+    Image.new("RGB", (400, 200), (236, 0, 182)).save(tmp_path / "cap.png")
+    e = _edificio_com_anotacoes("cap.png")
+    e.anotacoes[1].camera = {"foco": (0, 0, 0), "posicao": (10, -10, 10), "cima": (0, 0, 1)}
+    p = Projeto(obra=Obra("Obra X", autores=["Rodrigo"]), edificios=[e])
+    j = JanelaRelatorioCompatibilizacao(p, e, str(tmp_path))
+    qtbot.addWidget(j)
+    # cartões: as 4 principais sempre (SAN e ELE vazias), outras só com item
+    assert [c.disciplina for c in j.cartoes_disciplina] == ["EST × ARQ", "EST × HID", "EST × SAN", "EST × ELE"]
+    assert [c.abertos for c in j.cartoes_disciplina] == [2, 1, 0, 0]
+    qtbot.mouseClick(j.cartoes_disciplina[0], Qt.MouseButton.LeftButton)
+    assert j.paginas.currentIndex() == 1 and j.disciplina == "EST × ARQ"
+    assert [c.anotacao.titulo for c in j.cartoes_item] == ["Conferir viga sobre a escada", "Pé-direito da garagem"]
+    assert j.item.titulo == "Conferir viga sobre a escada" and not j.vista.pixmap().isNull()   # a vista capturada
+    assert j.titulo_item.text().startswith("2.1")                      # numeração igual à do PDF
+    assert not j.botao_item_anterior.isEnabled() and j.botao_3d.isEnabled()
+    assert [j.lista_comentarios.item(k).text() for k in range(j.lista_comentarios.count())] == ["1. Verificar escada"]
+    # comentário novo com autor e data
+    j.hoje = "28/11/2026"
+    j.comentar("Arquitetura confirma")
+    assert j.item.comentarios[-1].autor == "Rodrigo" and j.lista_comentarios.count() == 2
+    # próximo item, status, próxima disciplina (HID: pendente antes da resolvida)
+    j.passar_item(+1)
+    assert j.item.titulo == "Pé-direito da garagem" and not j.botao_item_proximo.isEnabled()
+    assert not j.botao_3d.isEnabled()                                  # sem câmera
+    j.trocar_status("Resolvida")
+    assert j.item.status == "Resolvida"
+    j.passar_disciplina(+1)
+    assert j.disciplina == "EST × HID" and [c.anotacao.titulo for c in j.cartoes_item][0] == "Shaft do banheiro"
+    j.filtro.setCurrentText("Resolvida")
+    assert [c.anotacao.titulo for c in j.cartoes_item] == ["Furo na viga V12"]
+    j.mostrar_disciplinas()
+    assert j.paginas.currentIndex() == 0
+    # trabalha sobre cópia; o edifício só muda no OK da janela principal
+    assert j.alterado() and e.anotacoes[4].status == "Em análise"
+
+
+def test_janela_principal_abre_o_relatorio_e_o_item_no_3d(qtbot, monkeypatch):
+    from estructo.modelo import Obra, Projeto
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.janelas import relatorio_compatibilizacao as rc
+    jp = JanelaPrincipal()
+    qtbot.addWidget(jp)
+    e = _edificio_com_anotacoes()
+    e.anotacoes[1].camera = {"foco": (1.0, 2.0, 0.0), "posicao": (11.0, -8.0, 10.0), "cima": (0.0, 0.0, 1.0),
+                             "ortogonal": False, "campo": 40.0, "escala": 10.0}
+    jp.projeto = Projeto(obra=Obra("X", autores=["Rodrigo"]), edificios=[e])
+
+    def exec_(self):
+        self.abrir_disciplina("EST × ARQ")
+        self.comentar("Ok da arquitetura")
+        self.abrir_na_vista_3d()
+        return 1
+    monkeypatch.setattr(rc.JanelaRelatorioCompatibilizacao, "exec", exec_)
+    jp.janela_compatibilizacao(e)
+    assert e.anotacoes[1].comentarios[-1].texto == "Ok da arquitetura"     # gravou pelo comando (desfaz)
+    janela = jp.janelas_3d[-1]
+    cam = janela.vista.renderer.ren.GetActiveCamera()
+    assert cam.GetFocalPoint() == pytest.approx((1.0, 2.0, 0.0)) and cam.GetViewAngle() == pytest.approx(40.0)
+    assert [m.texto for m in janela.vista.marcacoes().marcacoes] == ["Verificar escada"]
+    janela.close()

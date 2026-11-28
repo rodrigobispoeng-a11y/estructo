@@ -105,8 +105,13 @@ def gerar_pdf(projeto, edificio, caminho, disciplinas=None, incluir_internas: bo
 
 
 def comentarios(anotacao) -> list[str]:
-    """Os comentários do item, na ordem em que aparecem no relatório: a descrição e cada texto marcado na vista."""
-    return ([anotacao.descricao.strip()] if anotacao.descricao.strip() else []) + textos_marcados(anotacao)
+    """Os comentários do item, na ordem em que aparecem no relatório: a descrição, cada texto marcado na vista e os
+    comentários acrescentados depois (com autor e data)."""
+    extras = []
+    for c in getattr(anotacao, "comentarios", []):
+        quem = ", ".join(x for x in (c.autor, c.data) if x)
+        extras.append(f"{c.texto.strip()} ({quem})" if quem else c.texto.strip())
+    return ([anotacao.descricao.strip()] if anotacao.descricao.strip() else []) + textos_marcados(anotacao) + extras
 
 
 def navegacao(grupos) -> list[dict]:

@@ -884,6 +884,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     CalcPunc importado; tabela pela folha; «Detalhar elementos» e prancha)
   - [ ] P.6d3 Módulo de punção no editor de armaduras de lajes (L.8), aberto pelo pilar sob a laje
   - [ ] P.6d4 [validação] Caso comparativo com o DXF do CalcPunc nas tolerâncias aceitas
+  - [x] P.6d2b Duas lajes de h diferentes no pilar: punção pela menor h (D-490, revisão). 28/11/2026, PR #745
+  - [ ] P.6d5 Pilar com viga chegando (regra D43/D54/D55 do CalcPunc) e FSd da laje sem o cortante das vigas no nó
+    (D-491). 28/11/2026 no PR #745 (commits rotulados «P.6d4»/«P.6d4b» por engano de numeração), aguarda ok visual
   - [x] P.6e0 [validação] Referência do VigaCalc e proposta das frentes de vigas (`docs/vigas/PROPOSTA-VIGAS.md`,
     D-280 a D-285): Fase V (concreto armado, G10V) e Fase W (protendidas, módulo de protensão, G13) separadas, aplicações
     «Viga» e «Viga protendida» abertas pelo duplo clique conforme `Viga.protendida`, sem a montagem de pranchas do app

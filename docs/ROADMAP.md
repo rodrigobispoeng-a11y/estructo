@@ -1798,6 +1798,13 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     escritório; os grampos seguem
 - [ ] U.14 Edição de armadura do pilar: arranjo na seção com verificação na hora, ferramentas de lâminas e faixas
 - [ ] U.15 Memorial do pilar com o método de cada número
+  - [x] U.15a (M.1, 28/11/2026) Memória do pilar lance a lance, passo a passo no modelo das memórias do CYPE 3D
+    (pedido do Eng. Rodrigo): dados, 13.2.3, esbeltez e método de 2ª ordem, solicitações com Md,tot, 17.2 por estação,
+    17.3.5.3/18.4.2 (as verificações que aceitaram o arranjo, com os arranjos recusados), 18.4.3, 17.4.2.2/17.7.2.2;
+    `Verificacao.expressao` e `calculo`, `Memoria.falhas()` e o PDF com o passo que não atende destacado e apontado
+    pelo número na síntese e nas pendências (`pilares/memoria_pilar.py`); entra no memorial do edifício e no da
+    seleção com o resultado do processamento global
+  - [ ] U.15b αb, λ1, M1d,mín e M2 de cada direção escritos passo a passo (o motor ainda não guarda αb)
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes
 
 ## Fase V — Vigas de concreto armado (gate G10V, D-280 a D-284, pedido de 13/11/2026)

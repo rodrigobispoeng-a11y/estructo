@@ -144,10 +144,46 @@ def memoria_do_documento(doc) -> me.Memoria | None:
     return m
 
 
-def memorias_do_edificio(edificio, pavimento_id: str = "") -> tuple[list, list]:
+def nomes_do_detalhe_de_pilar(doc) -> list[str]:
+    """Os pilares de um detalhe de pilar (tipo «pilar»): o nome gravado nos dados, que nos pilares igualados junta
+    vários («P1=P3»); [] para outro documento e para os lances seguintes do mesmo pilar («pilar_lance»), que não
+    repetem a memória."""
+    import re
+    app = doc.aplicacao or {}
+    if app.get("tipo") != "pilar":
+        return []
+    nome = (app.get("dados") or {}).get("nome") or doc.nome
+    return [n for n in re.split(r"\s*[=,;]\s*", str(nome)) if n]
+
+
+def memorias_de_pilares(edificio, processamentos, nomes=None, projeto=None) -> list:
+    """M.1: as memórias passo a passo dos pilares a partir do processamento (`processamentos["pilares"]`, o
+    `pilares.processamento.ProcessamentoPilares` guardado pela janela depois do processamento global); com `nomes`,
+    só esses pilares. Sem processamento, nenhuma: o memorial não refaz o pórtico."""
+    from estructo import criterios as cr
+    from estructo.pilares import memoria_pilar as mp
+    proc = (processamentos or {}).get("pilares")
+    if proc is None:
+        return []
+    if nomes is not None:
+        nomes = set(nomes)
+        from dataclasses import replace
+        proc = replace(proc, pilares={k: p for k, p in proc.pilares.items() if p.nome in nomes})
+    sobrescritas = projeto.criterios if projeto is not None else ()
+    gama_c = float(cr.valor_efetivo("gama_c", sobrescritas, edificio.norma, edificio=edificio.id).valor)
+    from estructo.pilares.opcoes import opcoes_dos_criterios
+
+    def opcoes_de(pilar_id, planta):           # as mesmas do processamento (`dimensionamento.processar_pilares`)
+        return opcoes_dos_criterios(sobrescritas, edificio.norma, edificio=edificio.id, pavimento=planta,
+                                    elemento=pilar_id)
+    return mp.memorias_do_processamento(edificio, proc, opcoes_de, gama_c=gama_c)
+
+
+def memorias_do_edificio(edificio, pavimento_id: str = "", processamentos=None, projeto=None) -> tuple[list, list]:
     """As memórias dos elementos detalhados do edifício (documentos do projeto feitos por aplicação), na ordem dos
     documentos; com `pavimento_id`, só os desse pavimento. Devolve (memórias, avisos dos que não puderam ser
-    refeitos)."""
+    refeitos). M.1: com `processamentos` ({"pilares": ProcessamentoPilares}), os pilares do processamento entram com
+    a memória passo a passo (no memorial do edifício; o de um pavimento não tem pilares, que são do edifício)."""
     memorias, avisos = [], []
     for doc in edificio.documentos:
         if pavimento_id and doc.pavimento_id != pavimento_id:
@@ -159,6 +195,8 @@ def memorias_do_edificio(edificio, pavimento_id: str = "") -> tuple[list, list]:
             continue
         if m is not None:
             memorias.append(m)
+    if not pavimento_id:
+        memorias += memorias_de_pilares(edificio, processamentos, projeto=projeto)
     return memorias, avisos
 
 

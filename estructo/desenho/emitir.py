@@ -65,9 +65,10 @@ def pasta_da_emissao(pasta, data: str):
 
 
 def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, sem_revisao: bool = False,
-           criterios=None, gravar_planta=None, subpasta: bool = False) -> ResultadoEmissao:
+           criterios=None, gravar_planta=None, subpasta: bool = False, processamentos=None) -> ResultadoEmissao:
     """Grava os arquivos das folhas `folha_ids` em `pasta` e devolve a lista de folhas com as revisões novas. Com
-    `subpasta` (P.7p), o pacote DXF + PDF vai para uma pasta própria da emissão (`pasta_da_emissao`)."""
+    `subpasta` (P.7p), o pacote DXF + PDF vai para uma pasta própria da emissão (`pasta_da_emissao`).
+    `processamentos` (M.1): os resultados do último processamento global que o memorial usa ({"pilares": …})."""
     from pathlib import Path
 
     from estructo.desenho import saida_folha as sf
@@ -93,7 +94,7 @@ def emitir(projeto, edificio, folha_ids, pasta, data: str, formatos=FORMATOS, se
         if not sem_revisao and alvo.status != em.EMITIDA:
             em.emitir(alvo, data)
         if em.e_memorial(alvo):
-            gravou = _emitir_memorial(projeto, edificio, alvo, pasta, formatos, criterios, resultado)
+            gravou = _emitir_memorial(projeto, edificio, alvo, pasta, formatos, criterios, resultado, processamentos)
             if gravou and alvo != f:
                 folhas[k] = alvo
                 resultado.emitidas.append(f.id)
@@ -184,7 +185,7 @@ def opcoes_do_memorial(projeto, edificio) -> dict:
             "secoes": list(v("memorial_secoes")), "formato": v("memorial_formato")}
 
 
-def _emitir_memorial(projeto, edificio, folha, pasta, formatos, criterios, resultado) -> bool:
+def _emitir_memorial(projeto, edificio, folha, pasta, formatos, criterios, resultado, processamentos=None) -> bool:
     """P.9f: o memorial do edifício (ou do pavimento do item) em PDF, com a revisão desta emissão no rodapé e na capa.
     O memorial não tem DXF: pedido só em DXF, fica avisado."""
     from estructo.aplicacoes import memorias as mm
@@ -192,7 +193,7 @@ def _emitir_memorial(projeto, edificio, folha, pasta, formatos, criterios, resul
     if "pdf" not in formatos:
         resultado.avisos.append(f"{folha.titulo}: o memorial sai só em PDF; marque o PDF para emiti-lo.")
         return False
-    memorias, avisos = mm.memorias_do_edificio(edificio, folha.pavimento_id or "")
+    memorias, avisos = mm.memorias_do_edificio(edificio, folha.pavimento_id or "", processamentos, projeto)
     if not memorias:
         resultado.avisos.append(f"{folha.titulo}: nenhum elemento detalhado para o memorial.")
         return False
@@ -208,10 +209,11 @@ def _emitir_memorial(projeto, edificio, folha, pasta, formatos, criterios, resul
     return True
 
 
-def memorial_da_selecao(projeto, edificio, documento_ids, caminho, data: str = "") -> list:
+def memorial_da_selecao(projeto, edificio, documento_ids, caminho, data: str = "", processamentos=None) -> list:
     """P.9d: o memorial DETALHADO só dos elementos escolhidos (árvore, planta ou lista), fora da lista de emissão: não
     gera revisão nem muda o edifício. Agrupamento e seções pelos critérios do memorial (P.9e). Devolve os avisos;
-    sem elemento com memória, nada é gravado."""
+    sem elemento com memória, nada é gravado. M.1: o detalhe de pilar usa a memória passo a passo do processamento
+    (`processamentos["pilares"]`); sem processamento, avisa."""
     from estructo.aplicacoes import memorias as mm
     from estructo.desenho import memorial_pdf as mp
     ids = list(documento_ids)
@@ -220,6 +222,14 @@ def memorial_da_selecao(projeto, edificio, documento_ids, caminho, data: str = "
     for i in ids:
         doc = docs.get(i)
         if doc is None:
+            continue
+        nomes = mm.nomes_do_detalhe_de_pilar(doc)
+        if nomes:
+            ms = mm.memorias_de_pilares(edificio, processamentos, nomes, projeto)
+            if not ms:
+                avisos.append(f"{doc.nome}: pilar sem resultado do processamento; rode o processamento global para "
+                              "a memória de cálculo.")
+            memorias += ms
             continue
         try:
             m = mm.memoria_do_documento(doc)

@@ -1,0 +1,327 @@
+"""M.1 (28/11/2026): a memória de cálculo do pilar, lance a lance, no passo a passo das memórias do CYPE 3D. Sem Qt.
+
+Pedido do Eng. Rodrigo (28/11/2026): memorial por elemento com a parte de cálculo passo a passo (fórmula, valores e
+verificação da NBR 6118:2023) e «a indicação exatamente do passo que não atende»; referência: as memórias do CYPE 3D,
+em que cada verificação traz a condição, a conta com os números do elemento e «cumpre / não cumpre». Mantém o padrão
+de memorial já definido (`estructo.memoria`, P.9b; `PADRAO-MEMORIAL-PDF` da família).
+
+Nada é recalculado aqui: os números saem do resultado do dimensionamento (`calculadora.ResultadoPilar`, o mesmo do
+processamento global, da tela de Resultados e do detalhe; lição 51 do HANDOFF, «um elemento, um motor»). As
+verificações do detalhamento da armadura longitudinal são as do próprio motor (`verificacao.verificar_arranjo`, que o
+`arranjos.menor_arranjo` já usou para aceitar o arranjo), pedidas de novo só para escrevê-las.
+
+Unidades na memória: as da tela (tf, tf·m; decisão do Eng. Rodrigo), cm e cm² nas seções e armaduras, mm nas bitolas
+e espaçamentos; o cálculo é feito em kN e m e só a escrita converte (`estructo.unidades.KN_POR_TF`).
+
+Seções da memória de cada lance (a numeração do PDF aponta o passo exato que não atende):
+1. dados do lance (seção, comprimento, materiais, cobrimento, armadura e estribo adotados);
+2. dimensões mínimas e γn (13.2.3, Tabela 13.1);
+3. solicitações de cálculo nas seções de verificação, já com a 2ª ordem local e o momento mínimo (11.3.3.4.3, 15.8);
+4. flexão composta oblíqua (17.2), uma verificação por estação do lance;
+5. armadura longitudinal: mínima e máxima (17.3.5.3) e detalhamento (18.4.2);
+6. estribos: bitola e espaçamento (18.4.3);
+7. força cortante pelo modelo I (17.4.2.2) e interação com a torção (17.7.2.2).
+"""
+from __future__ import annotations
+
+from estructo import memoria as me
+from estructo.unidades import KN_POR_TF
+
+NORMA = "NBR 6118:2023"
+CATEGORIA = "Pilares"
+
+
+def _br(v: float, casas: int = 2) -> str:
+    t = f"{v:.{casas}f}"
+    if t.lstrip("-").strip("0.") == "":          # «-0,00» → «0,00»
+        t = t.lstrip("-")
+    return t.replace(".", ",")
+
+
+def _tf(v_kn: float, casas: int = 2) -> str:
+    return _br(v_kn / KN_POR_TF, casas)
+
+
+def _situacao(ok: bool) -> str:
+    return me.ATENDE if ok else me.NAO_ATENDE
+
+
+# item do `verificar_arranjo` → (nome, condição com símbolos, «≥» quando o valor do elemento é a capacidade, fator e
+# unidade de escrita, item da norma)
+_ARRANJO = {
+    "17.3.5.3.1": ("Armadura longitudinal mínima", "As ≥ As,mín = máx(0,15·Nd/fyd; 0,004·Ac)", True, 1e4, "cm²",
+                   "17.3.5.3.1", ("As", "As,mín"), 2),
+    "17.3.5.3.2": ("Armadura longitudinal máxima", "As ≤ As,máx = 0,08·Ac (2·As na região de emenda por traspasse)",
+                   False, 1e4, "cm²", "17.3.5.3.2", ("As", "As,máx"), 2),
+    "18.4.2.1 (φ mín)": ("Bitola mínima das barras", "φℓ ≥ 10 mm", True, 1.0, "mm", "18.4.2.1",
+                         ("φℓ,mín", "10 mm"), 1),
+    "18.4.2.1 (φ máx)": ("Bitola máxima das barras", "φℓ ≤ bmín/8", False, 1.0, "mm", "18.4.2.1",
+                         ("φℓ,máx", "bmín/8"), 1),
+    "18.4.2.2 (livre mín)": ("Espaçamento livre mínimo", "aℓ ≥ máx(20 mm; φℓ; 1,2·dmáx)", True, 1.0, "mm",
+                             "18.4.2.2", ("aℓ", "aℓ,mín"), 1),
+    "18.4.2.2 (eixos máx)": ("Espaçamento máximo entre eixos", "s ≤ mín(2·bmín; 400 mm)", False, 1.0, "mm",
+                             "18.4.2.2", ("s", "smáx"), 0),
+    "18.4.2.2 (vértices)": ("Barra em cada vértice da seção", "uma barra em cada vértice do contorno", True, 1.0,
+                            "vértices", "18.4.2.2", ("vértices com barra", "vértices da seção"), 0),
+    "18.4.2.2 (circular)": ("Número mínimo de barras na seção circular", "n ≥ 6", True, 1.0, "barras", "18.4.2.2",
+                            ("n", "6"), 0),
+}
+
+
+def _verificacao_arranjo(v) -> me.Verificacao:
+    nome, expr, capacidade, fator, unidade, item, (s_val, s_lim), casas = _ARRANJO.get(
+        v.item, (v.item, "", False, 1.0, "", v.item, ("valor", "limite"), 2))
+    valor, limite = v.valor * fator, v.limite * fator
+    sol, res = (limite, valor) if capacidade else (valor, limite)
+    op = ("≥" if v.ok else "<") if capacidade else ("≤" if v.ok else ">")
+    u = f" {unidade}" if unidade in ("cm²", "mm") else ""
+    lim = s_lim if s_lim[0].isdigit() else f"{s_lim} = {_br(limite, casas)}{u}"
+    calculo = f"{s_val} = {_br(valor, casas)}{u} {op} {lim}"
+    if v.item == "17.3.5.3.2" and "emenda" in v.porque:
+        calculo = f"2·As (emenda) = {_br(valor, casas)}{u} {op} {lim}"
+    return me.Verificacao(nome, sol, res, unidade, f"{NORMA}, {item}", _situacao(v.ok), expressao=expr,
+                          calculo=calculo, construtiva=not item.startswith("17."))
+
+
+def _dados(la, res, fck: float, cobrimento: float, gama_c: float) -> me.Secao:
+    arr = res.escolha.arranjo
+    desc = arr.descricao() if hasattr(arr, "descricao") else str(arr)
+    trans = res.transversal
+    estribo = trans.texto() if trans is not None else f"φ{res.estribo.phi_t_min:g} c/{res.estribo.s_max / 10:g}"
+    fcd = fck / gama_c
+    pares = [("Seção (b × h)", f"{_br(la.b * 100, 0)} × {_br(la.h * 100, 0)} cm"),
+             ("Trecho do lance", f"cota {_br(la.cota_base)} m a {_br(la.cota_topo)} m"),
+             ("Concreto", f"fck = {_br(fck, 0)} MPa; fcd = fck/γc = {_br(fck, 0)}/{_br(gama_c)} = {_br(fcd)} MPa"),
+             ("Cobrimento nominal", f"{_br(cobrimento * 100, 1)} cm"),
+             ("Armadura longitudinal adotada", f"{desc}; As = {_br(arr.area * 1e4)} cm²; "
+                                               f"ρ = As/Ac = {_br(res.taxa * 100)} %"),
+             ("Estribo adotado", estribo.replace("φ", "φ "))]
+    if trans is not None and trans.governa:
+        pares.append(("Espaçamento dos estribos governado por", me.limpar(trans.governa)))
+    return me.Secao(f"{la.nivel}: dados do lance", [me.ChaveValor(pares)])
+
+
+def _dimensoes(la, res) -> me.Secao:
+    dim = res.dimensoes
+    blocos = []
+    if dim is None:
+        return me.Secao(f"{la.nivel}: dimensões mínimas (13.2.3)",
+                        [me.Paragrafo("Seção não retangular: dimensões conferidas no lançamento.")])
+    bmin_cm, ac_cm2 = dim.b_min * 100, dim.area * 1e4
+    blocos.append(me.Verificacao("Menor dimensão da seção", 14.0, bmin_cm, "cm", f"{NORMA}, 13.2.3",
+                                 _situacao(bmin_cm >= 14.0 - 1e-9), expressao="b ≥ 14 cm", construtiva=True,
+                                 calculo=f"b = {_br(bmin_cm, 1)} cm ≥ 14 cm"))
+    blocos.append(me.Verificacao("Área mínima da seção", 360.0, ac_cm2, "cm²", f"{NORMA}, 13.2.3",
+                                 _situacao(ac_cm2 >= 360.0 - 1e-6), expressao="Ac ≥ 360 cm²", construtiva=True,
+                                 calculo=f"Ac = {_br(ac_cm2, 0)} cm² ≥ 360 cm²"))
+    if dim.gama_n > 1.0 + 1e-9:
+        txt = (f"γn = 1,95 − 0,05·b = 1,95 − 0,05·{_br(bmin_cm, 1)} = {_br(dim.gama_n)}: esforços de cálculo "
+               "multiplicados por γn (Tabela 13.1)")
+    else:
+        txt = "b ≥ 19 cm: γn = 1,00 (Tabela 13.1)"
+    blocos.append(me.Paragrafo(txt))
+    return me.Secao(f"{la.nivel}: dimensões mínimas e γn (13.2.3)", blocos)
+
+
+ESTACOES = {"topo": "Topo", "base": "Base", "intermediaria": "Intermediária",
+            "max_1a_ordem": "Máximo de 1ª ordem no vão", "envoltoria_minima": "Envoltória mínima"}
+
+
+def _estacao(e: str) -> str:
+    return ESTACOES.get(e, e)
+
+
+def _origem(porque: str) -> str:
+    """A origem da seção para o memorial: as contas internas do motor (em kN) saem do texto."""
+    if porque.startswith("envoltória mínima"):
+        return "envoltória mínima de 1ª ordem, M1d,mín = Nd·(0,015 + 0,03·h) (11.3.3.4.3)"
+    return me.limpar(porque).replace("(D-226)", "").strip()
+
+
+def _solicitacoes(la, res) -> me.Secao:
+    linhas = []
+    for estacao, v in res.escolha.resultado.por_estacao().items():
+        s = v.secao
+        linhas.append([_estacao(estacao), s.combinacao, _tf(s.n), _tf(s.mx), _tf(s.my), _origem(s.porque)])
+    return me.Secao(f"{la.nivel}: solicitações de cálculo (11.3.3.4.3 e 15.8)", [
+        me.Paragrafo("Seção governante de cada estação do lance, com a 2ª ordem local e o momento mínimo de 1ª ordem "
+                     "já somados (Md,tot), e γn quando se aplica."),
+        me.Tabela(["Estação", "Combinação", "Nd (tf)", "Mxd (tf·m)", "Myd (tf·m)", "Origem"], linhas)])
+
+
+def _flexao(la, res) -> me.Secao:
+    blocos = [me.Paragrafo("Aproveitamento η na superfície de interação da seção armada (domínios de deformação da "
+                           "17.2.2), com Nd constante: η ≤ 1 atende.")]
+    for estacao, v in res.escolha.resultado.por_estacao().items():
+        s = v.secao
+        blocos.append(me.Verificacao(
+            f"Flexão composta oblíqua ({_estacao(estacao).lower()})", v.aproveitamento, 1.0, "", f"{NORMA}, 17.2",
+            _situacao(v.ok), combinacao=s.combinacao,
+            expressao="η = (Nd; Mxd; Myd) / superfície resistente com Nd constante ≤ 1",
+            calculo=(f"Nd = {_tf(s.n)} tf; Mxd = {_tf(s.mx)} tf·m; Myd = {_tf(s.my)} tf·m → "
+                     f"η = {_br(v.aproveitamento, 3)} {'≤' if v.ok else '>'} 1")))
+    return me.Secao(f"{la.nivel}: flexão composta oblíqua (17.2)", blocos)
+
+
+def _longitudinal(la, res, cobrimento: float, opcoes, circular: bool) -> me.Secao:
+    """As verificações do detalhamento do arranjo escolhido: as mesmas que o aceitaram no motor
+    (`arranjos.Escolha.detalhamento`); só nos resultados antigos, sem elas, o `verificar_arranjo` é pedido de novo."""
+    nd = max((v.secao.n for v in res.escolha.resultado.verificadas), default=0.0)
+    det = tuple(getattr(res.escolha, "detalhamento", ()) or ())
+    if not det:
+        from estructo.pilares.verificacao import verificar_arranjo
+        phi_t = (res.transversal.phi_t if res.transversal is not None and res.transversal.phi_t
+                 else res.estribo.phi_t_min)
+        det = verificar_arranjo(res.escolha.secao, [("Nd", nd, 0.0, 0.0)], emenda_traspasse=opcoes.emenda_traspasse,
+                                circular=circular, cobrimento=cobrimento, estribo_mm=phi_t, aproveitamento=False,
+                                fator_vertice=opcoes.fator_vertice)
+    blocos = [me.Paragrafo(f"Nd máximo do lance = {_tf(nd)} tf (com γn).")]
+    blocos += [_verificacao_arranjo(v) for v in det]
+    recusados = getattr(res.escolha, "recusados", ()) or ()
+    if recusados:
+        blocos.append(me.Paragrafo("Arranjos mais leves testados antes do adotado, do mais leve ao mais pesado, com o "
+                                   "passo que reprovou cada um:"))
+        blocos.append(me.Tabela(["Arranjo", "Passo que reprovou"],
+                                [[a.descricao() if hasattr(a, "descricao") else str(a), _texto(m)]
+                                 for a, m in recusados]))
+    return me.Secao(f"{la.nivel}: armadura longitudinal (17.3.5.3 e 18.4.2)", blocos)
+
+
+def _texto(t: str) -> str:
+    """Texto de motor para o memorial: sem referências internas e com vírgula decimal nos números (os itens da norma,
+    como 17.3.5.3.1, ficam)."""
+    import re
+    t = me.limpar(t)
+    return re.sub(r"(?<![\d.])(\d+)\.(\d+)(?![.\d])",
+                  lambda m: m.group(0) if t[:m.start()].endswith(("(", "Tabela ", "item ")) else
+                  f"{m.group(1)},{m.group(2)}", t)
+
+
+def _esbeltez(la, res) -> me.Secao | None:
+    """λx e λy do lance (15.8.2) e o método de 2ª ordem local, quando o dimensionamento os guarda."""
+    esb = tuple(getattr(res, "esbeltez", ()) or ())
+    if not esb:
+        return None
+    from estructo.pilares.calculadora import METODOS_2A_ORDEM
+    lx, ly = esb
+    metodo = METODOS_2A_ORDEM.get(getattr(res, "metodo", ""), getattr(res, "metodo", "") or "não informado")
+    pares = [("λx = ℓe,x/ix", _br(lx, 1)), ("λy = ℓe,y/iy", _br(ly, 1)),
+             ("Raio de giração", "i = √(I/Ac) da seção bruta"),
+             ("Método de 2ª ordem local", metodo)]
+    blocos = [me.ChaveValor(pares)]
+    blocos.append(me.Paragrafo("O lance foi aceito pelo motor nos limites da 15.8.1 (λ ≤ 200, ou Nd < 0,10·fcd·Ac) "
+                               "e com o método da 15.8.3 próprio da esbeltez; a 2ª ordem local entra nos Md,tot das "
+                               "solicitações a seguir."))
+    return me.Secao(f"{la.nivel}: esbeltez e 2ª ordem local (15.8)", blocos)
+
+
+def _estribos(la, res) -> me.Secao:
+    m, t = res.estribo, res.transversal
+    blocos = [me.Paragrafo(_texto(m.porque))]
+    phi_t = t.phi_t if t is not None and t.phi_t is not None else None
+    s = t.s if t is not None and t.s is not None else None
+    if phi_t is not None:
+        blocos.append(me.Verificacao("Bitola do estribo", m.phi_t_min, phi_t, "mm", f"{NORMA}, 18.4.3",
+                                     _situacao(phi_t >= m.phi_t_min - 1e-9), expressao="φt ≥ máx(5 mm; φℓ/4)",
+                                     construtiva=True,
+                                     calculo=f"φt = {_br(phi_t, 1)} mm ≥ {_br(m.phi_t_min, 1)} mm"))
+    if s is not None:
+        blocos.append(me.Verificacao("Espaçamento dos estribos", s, m.s_max, "mm", f"{NORMA}, 18.4.3",
+                                     _situacao(s <= m.s_max + 1e-9), expressao="s ≤ mín(200 mm; bmín; 12·φℓ)",
+                                     construtiva=True,
+                                     calculo=f"s = {_br(s, 0)} mm ≤ {_br(m.s_max, 0)} mm"))
+    if t is not None and t.phi_t is None:
+        blocos.append(me.Verificacao("Estribo do lance", None, None, "", f"{NORMA}, 18.4.3", me.NAO_ATENDE,
+                                     expressao="uma bitola de estribo dos critérios que atenda",
+                                     calculo="; ".join([me.limpar(t.porque)] + [
+                                         f"φt = {_br(phi, 1)} mm recusado: {_texto(motivo)}"
+                                         for phi, motivo in t.recusadas])))
+    return me.Secao(f"{la.nivel}: estribos (18.4.3)", blocos)
+
+
+def _cortante(la, res) -> me.Secao:
+    blocos = [me.Paragrafo("Modelo de cálculo I, estribos a 90°: VRd2 = 0,27·(1 − fck/250)·fcd·bw·d; "
+                           "Vc0 = 0,6·fctd·bw·d; Asw/s = (VSd − Vc)/(0,9·d·fywd).")]
+    for eixo, c in (("x", res.cortante_x), ("y", res.cortante_y)):
+        blocos.append(me.Verificacao(
+            f"Compressão da biela, cortante em {eixo}", abs(c.vsd) / KN_POR_TF, c.vrd2 / KN_POR_TF, "tf",
+            f"{NORMA}, 17.4.2.2", _situacao(c.ok_biela), expressao="VSd ≤ VRd2",
+            calculo=(f"VSd = {_tf(abs(c.vsd))} tf {'≤' if c.ok_biela else '>'} VRd2 = {_tf(c.vrd2)} tf; "
+                     f"Vc0 = {_tf(c.vc0)} tf; Vc = {_tf(c.vc)} tf; "
+                     f"Asw/s = {_br(c.asw_s * 1e4)} cm²/m (mínima {_br(c.asw_s_min * 1e4)} cm²/m)")))
+    t = res.transversal
+    if t is not None and t.combinacoes:
+        for eixo, chave in (("x", "interacao_x"), ("y", "interacao_y")):
+            pior = max(t.combinacoes, key=lambda c: getattr(c, chave))
+            u = getattr(pior, chave)
+            if pior.torcao is None and not pior.torcoes:
+                continue                                  # sem torção: a interação é a própria biela acima
+            blocos.append(me.Verificacao(
+                f"Cortante e torção juntas, em {eixo}", u, 1.0, "", f"{NORMA}, 17.7.2.2", _situacao(u <= 1.0 + 1e-9),
+                combinacao=pior.combinacao, expressao="VSd/VRd2 + TSd/TRd2 ≤ 1",
+                calculo=f"VSd/VRd2 + TSd/TRd2 = {_br(u, 3)} {'≤' if u <= 1.0 + 1e-9 else '>'} 1"))
+    return me.Secao(f"{la.nivel}: força cortante (17.4.2.2 e 17.7.2.2)", blocos)
+
+
+def secoes_do_lance(la, res, *, fck: float, cobrimento: float, opcoes=None, circular: bool = False,
+                    gama_c: float = 1.4) -> list:
+    """As seções da memória de um lance dimensionado (`la`: `processamento.LanceProcessado`; `res`: o
+    `ResultadoPilar` dele)."""
+    from estructo.pilares.opcoes import OpcoesPilar
+    opcoes = opcoes or OpcoesPilar()
+    secoes = [_dados(la, res, fck, cobrimento, gama_c), _dimensoes(la, res), _esbeltez(la, res),
+              _solicitacoes(la, res), _flexao(la, res), _longitudinal(la, res, cobrimento, opcoes, circular),
+              _estribos(la, res), _cortante(la, res)]
+    secoes = [x for x in secoes if x is not None]
+    if res.pendencias:
+        secoes.append(me.Secao(f"{la.nivel}: pendências do cálculo", [
+            me.Verificacao("Cálculo completo do lance", None, None, "", NORMA, me.PENDENTE,
+                           expressao="nenhuma pendência do motor", calculo=_texto(p)) for p in res.pendencias]))
+    return secoes
+
+
+def memoria_do_pilar(pilar, *, fck, cobrimento: float, opcoes=None, circular: bool = False,
+                     gama_c: float = 1.4) -> me.Memoria:
+    """A memória do pilar (`processamento.PilarProcessado`), lance a lance, de baixo para cima. Lance sem
+    dimensionamento (erro do motor ou sem esforços) entra como NÃO VERIFICADO, com o motivo, e vai às pendências.
+    `fck`: MPa, ou uma função (lance) → MPa quando muda por pavimento (o mesmo do dimensionamento); `opcoes`:
+    `OpcoesPilar`, ou uma função (lance) → `OpcoesPilar` (critérios por planta e elemento, como o processamento).
+    `gama_c`: o dos critérios (combinações normais)."""
+    secoes, pendencias = [], []
+    for la in pilar.lances:
+        if la.erro is not None:
+            secoes.append(me.Secao(f"{la.nivel}: dimensionamento", [
+                me.Verificacao("Dimensionamento do lance", None, None, "", NORMA, me.NAO_VERIFICADO,
+                               expressao="lance dimensionado pelo processamento", calculo=me.limpar(la.erro))]))
+            pendencias.append(f"lance {la.nivel}: {me.limpar(la.erro)}")
+            continue
+        f = fck(la) if callable(fck) else fck
+        o = opcoes(la) if callable(opcoes) else opcoes
+        secoes += secoes_do_lance(la, la.resultado, fck=float(f), cobrimento=cobrimento, opcoes=o,
+                                  circular=circular, gama_c=gama_c)
+        pendencias += [f"lance {la.nivel}: {me.limpar(p)}" for p in la.resultado.pendencias]
+    pendencias += [me.limpar(a) for a in pilar.avisos]
+    return me.Memoria(pilar.pilar_id, f"Pilar {pilar.nome}", CATEGORIA, "", secoes, [], pendencias)
+
+
+def memorias_do_processamento(edificio, proc, opcoes_de=None, gama_c: float = 1.4) -> list[me.Memoria]:
+    """As memórias de todos os pilares de um `processamento.ProcessamentoPilares`, na ordem natural dos nomes.
+    `opcoes_de(pilar_id, planta)`: as `OpcoesPilar` efetivas (as do processamento); None = as padrão. O fck de
+    cada lance é o do dimensionamento: o do pilar ou o da planta do lance (`Edificio.fck_do_pavimento`)."""
+    from estructo.pilares.dimensionamento import cobrimento_do_pilar
+    pilares = {p.id: p for p in edificio.pilares}
+    pavs = {p.id: p for p in edificio.pavimentos}
+    saida = []
+    for pp in proc.ordenados():
+        p = pilares.get(pp.pilar_id)
+        if p is None:
+            continue
+
+        def fck(la, p=p):
+            pav = pavs.get(la.lance_id.partition("#")[0])
+            return p.fck or (edificio.fck_do_pavimento(pav, pilares=True) if pav is not None else edificio.fck_pilares)
+        saida.append(memoria_do_pilar(pp, fck=fck, cobrimento=cobrimento_do_pilar(edificio, p),
+                                      opcoes=((lambda la, pid=pp.pilar_id: opcoes_de(pid, la.lance_id.partition("#")[0]))
+                                              if opcoes_de else None),
+                                      circular=getattr(p, "forma", "") == "Circular", gama_c=gama_c))
+    return saida

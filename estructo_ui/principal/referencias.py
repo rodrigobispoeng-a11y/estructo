@@ -359,7 +359,7 @@ class ReferenciasExternasMixin:
         self.refazer_plantas_das_folhas(e, folha_ids)
         r = emt.emitir(self.projeto, e, folha_ids, pasta, data, formatos or emt.FORMATOS, bool(sem_revisao),
                        self.projeto.criterios_pranchas, lambda pav, caminho, e=e: self._gravar_planta(e, pav, caminho),
-                       subpasta)
+                       subpasta, self._processamentos_do_memorial(e))
         if r.emitidas:
             self._configurar(SubstituirFolhas(self.projeto, e, r.folhas, f"Emitir {len(r.emitidas)} folha(s)"))
         self.statusBar().showMessage(f"Emitidos {len(r.arquivos)} arquivo(s) em {r.pasta or pasta}"

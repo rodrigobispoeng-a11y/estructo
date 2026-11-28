@@ -70,6 +70,12 @@ class Verificacao:
     situacao: str
     combinacao: str = ""
     observacao: str = ""
+    # M.1 (28/11/2026, passo a passo no estilo das memórias do CYPE 3D, pedido do Eng. Rodrigo): a condição escrita
+    # com os símbolos («As ≥ As,mín = máx(0,15·Nd/fyd; 0,4%·Ac)») e a mesma conta com os números do elemento; vazios
+    # nas memórias antigas (o bloco segue igual)
+    expressao: str = ""
+    calculo: str = ""
+    construtiva: bool = False        # disposição construtiva (bitola, espaçamento): não governa a síntese se atende
     tipo: str = "verificacao"
 
     def __post_init__(self) -> None:
@@ -109,6 +115,12 @@ class Memoria:
     def verificacoes(self) -> list:
         return [b for s in self.secoes for b in s.blocos if isinstance(b, Verificacao)]
 
+    def falhas(self) -> list[tuple[int, str, Verificacao]]:
+        """M.1: os passos que não atendem, com o índice (base 1) e o título da seção onde estão, para a síntese
+        apontar exatamente o passo («ver 4.2.3»)."""
+        return [(k, s.titulo, b) for k, s in enumerate(self.secoes, 1) for b in s.blocos
+                if isinstance(b, Verificacao) and b.situacao == NAO_ATENDE]
+
     @property
     def situacao(self) -> str:
         """A pior situação das verificações; sem verificação, «NÃO VERIFICADO»."""
@@ -118,7 +130,7 @@ class Memoria:
         return asdict(self)
 
     @classmethod
-    def de_dict(cls, d: dict) -> "Memoria":
+    def de_dict(cls, d: dict) -> Memoria:
         secoes = []
         for s in d.get("secoes", []):
             blocos = []
@@ -173,6 +185,26 @@ def resumo(memorias) -> Tabela:
                            _num(v.resistente, v.unidade), "—" if r is None else f"{r:.2f}".replace(".", ","),
                            v.situacao])
     return Tabela(["Elemento", "Verificação", "Combinação", "Solicitante", "Resistente", "Razão", "Situação"], linhas)
+
+
+def sintese(memorias) -> Tabela:
+    """M.1: o quadro da síntese, uma linha por elemento (o pilar tem dezenas de verificações por lance): quantas
+    verificações, a que governa (a primeira com a pior situação; tudo atendendo, a de maior razão entre as de
+    resistência, sem as disposições construtivas, que empatam em 1,00 no limite) e a situação do elemento."""
+    linhas = []
+    for m in memorias:
+        vs = m.verificacoes()
+        if not vs:
+            linhas.append([m.elemento, "0", "—", "—", NAO_VERIFICADO])
+            continue
+        pior_ = m.situacao
+        resistencia = [v for v in vs if not v.construtiva] or vs
+        gov = (next(v for v in vs if v.situacao == pior_) if pior_ != ATENDE
+               else max(resistencia, key=lambda v: -1.0 if v.razao is None else v.razao))
+        r = gov.razao
+        linhas.append([m.elemento, str(len(vs)), gov.nome, "—" if r is None else f"{r:.2f}".replace(".", ","),
+                       m.situacao])
+    return Tabela(["Elemento", "Verificações", "Governante", "Razão", "Situação"], linhas)
 
 
 def _num(v, unidade: str) -> str:

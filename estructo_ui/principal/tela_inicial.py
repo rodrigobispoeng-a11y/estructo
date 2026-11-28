@@ -1298,6 +1298,10 @@ class TelaInicialMixin:
             return None
         return self.detalhar_elementos((tipo,))
 
+    def _processamentos_do_memorial(self, e) -> dict:
+        """M.1: os resultados do último processamento do edifício que o memorial usa (os pilares, por enquanto)."""
+        return {"pilares": getattr(self, "processamentos_pilares", {}).get(e.id)}
+
     def memorial_detalhado(self, documento_ids, caminho: str | None = None) -> list | None:
         """P.9d: o memorial detalhado dos detalhes escolhidos, em PDF (sem `caminho`, pergunta onde gravar). Não entra
         na lista de emissão nem gera revisão."""
@@ -1315,7 +1319,8 @@ class TelaInicialMixin:
                                                      "PDF (*.pdf)")
             if not caminho:
                 return None
-        avisos = emt.memorial_da_selecao(self.projeto, e, ids, caminho, date.today().strftime("%d/%m/%Y"))
+        avisos = emt.memorial_da_selecao(self.projeto, e, ids, caminho, date.today().strftime("%d/%m/%Y"),
+                                         self._processamentos_do_memorial(e))
         gravou = not any(a.startswith("Nenhum elemento") for a in avisos)
         self.statusBar().showMessage((f"Memorial detalhado gravado em {caminho}" if gravou else avisos[-1])
                                      + (f"; {len(avisos)} aviso(s)" if gravou and avisos else ""), 8000)

@@ -668,14 +668,15 @@ ETAPAS = ETAPAS + (
                                       palavras=("backup", "zip", "arquivar")),
                                    _g("ferramentas.restaurar", "Restaurar modelo", "restaurar",
                                       palavras=("backup", "descompactar")),
-                                   # estabilidade (28/11/2026): versões guardadas pelo salvamento automático
-                                   _g("ferramentas.versoes", "Versões anteriores", "versoes",
-                                      palavras=("backup", "versão", "histórico", "voltar", "salvamento automático",
-                                                "cópia de segurança")),
                                    # pedido de 22/11/2026 (D-459): apagar processamento, desenhos e relatórios
                                    _g("ferramentas.limpar_edificio", "Limpar edifício", "limpar_edificio",
                                       palavras=("limpar", "apagar resultados", "processamento", "desenhos",
                                                 "relatórios", "listagens", "limpeza")))),
+            # estabilidade (28/11/2026): versões guardadas pelo salvamento automático. Grupo próprio porque o grupo
+            # Modelo já tem 3 botões grandes (limite da ribbon) com o «Limpar edifício».
+            GrupoRibbon("Versões", (_g("ferramentas.versoes", "Versões anteriores", "versoes",
+                                       palavras=("backup", "versão", "histórico", "voltar", "salvamento automático",
+                                                 "cópia de segurança")),)),
             GrupoRibbon("Editores", (_g("ferramentas.folhas", "Editor de folhas", "pranchas",
                                         palavras=("pranchas", "formato", "folha")),
                                      _g("ferramentas.listagens", "Editor de listagens", "listagem",

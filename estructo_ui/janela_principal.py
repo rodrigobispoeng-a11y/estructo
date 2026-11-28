@@ -1171,9 +1171,35 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.vista.comandoModelo.connect(self.comando_da_barra_3d)
         janela.vista.selecionar(self._selecao_das_vistas())
         janela.fechada.connect(lambda j: self.janelas_3d.remove(j) if j in self.janelas_3d else None)
+        # marcações capturadas no 3D viram anotação do edifício (aba BIM / Compatibilização, 27/11/2026)
+        autores = getattr(getattr(self.projeto, "obra", None), "autores", None) or []
+        janela.autor_anotacao = autores[0] if autores else ""
+        janela.anotacaoCriada.connect(lambda a, img, e=edificio: self.anotacao_da_vista_3d(e, a, img))
         self.janelas_3d.append(janela)
         janela.show()
         return janela
+
+    def pasta_capturas(self):
+        """Pasta das capturas das anotações: ao lado do projeto salvo («<projeto>-capturas»); sem projeto salvo, a
+        pasta temporária da sessão (a captura volta para junto do projeto quando ele for salvo é passo futuro)."""
+        import tempfile
+        from pathlib import Path
+        if self.caminho_projeto:
+            caminho = Path(self.caminho_projeto)
+            return caminho.with_name(f"{caminho.stem}-capturas")
+        return Path(tempfile.gettempdir()) / "estructo-capturas"
+
+    def anotacao_da_vista_3d(self, edificio, anotacao, imagem) -> None:
+        """Grava a captura da vista 3D (PNG) e acrescenta a anotação ao edifício numa alteração (Ctrl+Z desfaz)."""
+        from estructo_ui.janelas.anotacoes import SubstituirAnotacoes
+        pasta = self.pasta_capturas()
+        pasta.mkdir(parents=True, exist_ok=True)
+        arquivo = pasta / f"anotacao-{anotacao.id}.png"
+        if imagem is not None and not imagem.isNull() and imagem.save(str(arquivo), "PNG"):
+            anotacao.captura = str(arquivo)
+        self._configurar(SubstituirAnotacoes(self.projeto, edificio, edificio.anotacoes + [anotacao]))
+        area = f"compatibilização {anotacao.disciplina}" if anotacao.disciplina else "anotações internas"
+        self.statusBar().showMessage(f"Anotação «{anotacao.titulo}» criada em {area}", 5000)
 
     def _sincronizar_selecao_3d(self, itens) -> None:
         ids = {d[-1] for d in (i.data() for i in itens)

@@ -25,6 +25,7 @@ from PySide6.QtWidgets import QComboBox, QLabel, QMenu, QToolBar, QToolButton, Q
 
 from estructo.cena3d import MODOS, CaixaCorte, Cena3D, PlanoCorte, elemento_da_chave, regiao_do_corte_da_planta
 from estructo.estilo3d import EstiloVisualizacao
+from estructo.modelo.anotacoes import COR_MARCACAO, Marcacao
 from estructo_ui.tema import CORES
 from estructo_ui.vista3d.renderer_vtk import RendererVTK
 
@@ -244,6 +245,11 @@ class Vista3D(QWidget):
         self.atalho_esc_medicao.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.atalho_esc_medicao.activated.connect(lambda: self.definir_modo_medicao(None))
         self.atalho_esc_medicao.setEnabled(False)    # só com medição ativa: não disputa o Esc da janela
+        # marcações da vista (27/11/2026, como as do Trimble): o arrasto do botão esquerdo desenha a marcação
+        self.modo_marcacao: str | None = None
+        self.cor_marcacao = COR_MARCACAO
+        self.camada_marcacoes = None
+        self._traco: list[tuple[float, float]] = []
         self.atalho_esc_volumetria = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)   # N.2b: Esc cancela
         self.atalho_esc_volumetria.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.atalho_esc_volumetria.activated.connect(self.encerrar_volumetria)
@@ -676,6 +682,9 @@ class Vista3D(QWidget):
         estilo.AddObserver("RightButtonReleaseEvent", lambda _o, _e: (estilo.EndPan(), self._camera_mudou()))
         def esquerdo_aperta(_obj, _evento):
             self._apertou_em = interator.GetEventPosition()
+            if self.modo_marcacao is not None:       # desenhando: o arrasto é a marcação, a câmera fica parada
+                self.comecar_marcacao(*self._apertou_em)
+                return
             if self.modo_esquerdo == "panorama" and not (interator.GetControlKey() or interator.GetShiftKey()):
                 estilo.StartPan()                   # Trimble: modo Panorama (Ctrl+I) arrasta com o esquerdo
             elif interator.GetControlKey() or interator.GetShiftKey():
@@ -684,6 +693,10 @@ class Vista3D(QWidget):
                 estilo.OnLeftButtonDown()
 
         def esquerdo_solta(_obj, _evento):
+            if self.modo_marcacao is not None:
+                self._apertou_em = None
+                self.terminar_marcacao(*interator.GetEventPosition())
+                return
             if estilo.GetState() == 2:              # VTKIS_PAN (modo Panorama)
                 estilo.EndPan()
             elif estilo.GetState() == 1 and (interator.GetControlKey() or interator.GetShiftKey()):
@@ -700,6 +713,10 @@ class Vista3D(QWidget):
         def mover(_obj, _evento):
             # VIS-08: a rotação é a órbita com Z vertical, não o trackball livre (que inclina o prédio); a vista
             # analítica (K.5) pode ligar a rotação livre, como no TQS
+            if self.modo_marcacao is not None:
+                if self._traco:
+                    self.continuar_marcacao(*interator.GetEventPosition())
+                return
             if estilo.GetState() != 1 or self.rotacao_livre:              # VTKIS_ROTATE
                 estilo.OnMouseMove()
                 if self.modo_medicao is not None and estilo.GetState() == 0:     # J.21: prévia da captura
@@ -986,10 +1003,91 @@ class Vista3D(QWidget):
             self._manipulador = None
         self._tirar_contorno_plano()
 
+    # --- marcações (thread «Visualizador 3D», 27/11/2026) ------------------------------------------------------
+    def marcacoes(self):
+        """A camada das marcações desta vista (criada na primeira vez)."""
+        if self.camada_marcacoes is None:
+            from estructo_ui.vista3d.marcacoes import CamadaMarcacoes
+            self.camada_marcacoes = CamadaMarcacoes(self.renderer)
+        return self.camada_marcacoes
+
+    def definir_modo_marcacao(self, tipo: str | None) -> None:
+        """Liga a ferramenta de marcação `tipo` (Nuvem, Seta, Linha, Texto, Desenho) ou desliga (None)."""
+        if tipo is not None:
+            self.definir_modo_medicao(None)
+            self.encerrar_volumetria()
+        self.modo_marcacao = tipo
+        self._traco = []
+        if self.camada_marcacoes is not None:
+            self.camada_marcacoes.previa = None
+        self.desenhar()
+
+    def _marcacao_do_traco(self, tela) -> Marcacao:
+        c = self.marcacoes()
+        if self.modo_marcacao == "Desenho":
+            pontos = [c.ponto_3d(*p) for p in tela]
+        else:
+            pontos = [c.ponto_3d(*tela[0]), c.ponto_3d(*tela[-1])]
+        return Marcacao(self.modo_marcacao, pontos, cor=self.cor_marcacao)
+
+    def comecar_marcacao(self, x: float, y: float) -> None:
+        self._traco = [(float(x), float(y))]
+
+    def continuar_marcacao(self, x: float, y: float) -> None:
+        if not self._traco:
+            return
+        if self.modo_marcacao == "Desenho":
+            if math.dist(self._traco[-1], (x, y)) >= 3.0:        # um ponto a cada 3 px do traço
+                self._traco.append((float(x), float(y)))
+        else:
+            self._traco[1:] = [(float(x), float(y))]
+        c = self.marcacoes()
+        c.previa = self._marcacao_do_traco(self._traco) if len(self._traco) >= 2 else None
+        self.desenhar()
+
+    def terminar_marcacao(self, x: float, y: float) -> Marcacao | None:
+        """Fim do arrasto: a marcação entra na vista (um clique sem arrasto não marca nada). No texto, pede o texto."""
+        if not self._traco:
+            return None
+        self.continuar_marcacao(x, y)
+        tela, self._traco = self._traco, []
+        c = self.marcacoes()
+        c.previa = None
+        if len(tela) < 2 or math.dist(tela[0], tela[-1]) <= TOLERANCIA_CLIQUE and self.modo_marcacao != "Desenho":
+            self.desenhar()
+            return None
+        m = self._marcacao_do_traco(tela)
+        if m.tipo == "Texto":
+            m.texto = (self.pedir_texto() or "").strip()
+            if not m.texto:
+                self.desenhar()
+                return None
+        c.marcacoes.append(m)
+        self.desenhar()
+        return m
+
+    def pedir_texto(self) -> str:
+        """O texto da marcação Texto (os testes trocam por uma função)."""
+        from PySide6.QtWidgets import QInputDialog
+        texto, ok = QInputDialog.getText(self, "Texto da marcação", "Texto:")
+        return texto if ok else ""
+
+    def desfazer_marcacao(self) -> None:
+        if self.camada_marcacoes is not None and self.camada_marcacoes.marcacoes:
+            self.camada_marcacoes.marcacoes.pop()
+            self.desenhar()
+
+    def limpar_marcacoes(self) -> None:
+        if self.camada_marcacoes is not None:
+            self.camada_marcacoes.limpar()
+            self.desenhar()
+
     # --- medição 3D (pedidos de 10/11/2026) -----------------------------------------------------
     def definir_modo_medicao(self, modo: str | None) -> None:
         if modo is not None:
             self.encerrar_volumetria()            # N.2b: um modo de cada vez (e um só atalho de Esc ligado)
+            if self.modo_marcacao is not None:
+                self.definir_modo_marcacao(None)
         for m, acao in self.modos_medicao.items():
             acao.blockSignals(True)
             acao.setChecked(m == modo)

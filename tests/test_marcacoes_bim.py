@@ -68,3 +68,120 @@ def test_anotacao_com_marcacoes_vai_e_volta_do_arquivo():
     assert [m.tipo for m in lido.marcacoes] == ["Nuvem", "Texto"]
     assert lido.marcacoes[1].texto == "Conferir viga" and lido.marcacoes[0].pontos[1] == (2.0, 0.0, 3.0)
     assert validar_anotacao(lido) == []
+
+
+# --- tela (janela 3D no estilo do Trimble) ---------------------------------------------------------------------------
+@pytest.fixture
+def janela(qtbot):
+    from estructo.modelo import arquivo
+    from estructo_ui.vista3d.janela import JanelaVista3D
+    projeto = arquivo.abrir("exemplos/Edificio-exemplo-3D" + arquivo.EXTENSAO)
+    j = JanelaVista3D(projeto.edificios[0])
+    qtbot.addWidget(j)
+    j.resize(1200, 800)
+    j.show()
+    qtbot.waitExposed(j)
+    j.vista.desenhar_agora()
+    return j
+
+
+def _meio(vista):
+    largura, altura = vista.renderer.ren.GetSize()
+    return largura / 2, altura / 2
+
+
+def test_barra_de_marcacao_toma_o_lugar_da_barra_do_alto(janela):
+    janela.botoes["marcacao"].click()
+    assert janela.barra_marcacao.isVisible() and not janela.barra.isVisible()
+    assert janela.vista.modo_marcacao == "Nuvem"
+    janela.barra_marcacao.acoes["Seta"].trigger()
+    assert janela.vista.modo_marcacao == "Seta"
+    janela.barra_marcacao.findChild(type(janela.botoes["marcacao"]), "tc_marcacao_concluida").click()
+    assert janela.barra.isVisible() and not janela.barra_marcacao.isVisible()
+    assert janela.vista.modo_marcacao is None
+
+
+def test_arrasto_desenha_nuvem_presa_ao_modelo(janela):
+    v = janela.vista
+    janela.marcar(True)
+    cx, cy = _meio(v)
+    v.comecar_marcacao(cx - 60, cy - 40)
+    v.continuar_marcacao(cx, cy)
+    assert v.marcacoes().previa is not None                      # prévia enquanto arrasta
+    m = v.terminar_marcacao(cx + 60, cy + 40)
+    assert m is not None and m.tipo == "Nuvem" and len(m.pontos) == 2
+    assert v.marcacoes().previa is None and v.marcacoes().marcacoes == [m]
+    # os pontos 3D voltam à tela onde foram marcados (presos ao modelo: acompanham a câmera)
+    for p, (x, y) in zip(m.pontos, ((cx - 60, cy - 40), (cx + 60, cy + 40))):
+        assert v.marcacoes().na_tela(p) == pytest.approx((x, y), abs=1.0)
+    v.desenhar_agora()
+    assert len(v.marcacoes()._atores) == 1                       # uma polilinha magenta
+    # clique sem arrasto não marca
+    v.comecar_marcacao(cx, cy)
+    assert v.terminar_marcacao(cx + 1, cy) is None
+
+
+def test_texto_com_chamada_pede_o_texto(janela):
+    v = janela.vista
+    janela.marcar(True)
+    janela.barra_marcacao.escolher("Texto")
+    v.pedir_texto = lambda: "Verificar escada"
+    cx, cy = _meio(v)
+    v.comecar_marcacao(cx, cy)
+    m = v.terminar_marcacao(cx + 80, cy + 60)
+    assert m.texto == "Verificar escada"
+    v.desenhar_agora()
+    from vtkmodules.vtkRenderingCore import vtkTextActor
+    assert any(isinstance(a, vtkTextActor) and a.GetInput() == "Verificar escada" for a in v.marcacoes()._atores)
+    v.pedir_texto = lambda: ""                                   # sem texto: não marca
+    v.comecar_marcacao(cx, cy)
+    assert v.terminar_marcacao(cx + 80, cy - 60) is None
+
+
+def test_captura_vira_anotacao_com_marcacoes_camera_e_imagem(janela):
+    v = janela.vista
+    janela.marcar(True)
+    janela.barra_marcacao.definir_cor("#1E88E5")
+    cx, cy = _meio(v)
+    v.comecar_marcacao(cx - 50, cy - 50)
+    v.terminar_marcacao(cx + 50, cy + 50)
+    recebidas = []
+    janela.anotacaoCriada.connect(lambda a, img: recebidas.append((a, img)))
+
+    def pedir(marcacoes, camera):
+        return Anotacao("Conferir viga", disciplina="EST × ARQ", origem="Vista 3D", marcacoes=list(marcacoes),
+                        camera=camera)
+    janela.pedir_anotacao = pedir
+    a = janela.capturar_anotacao()
+    assert recebidas and recebidas[0][0] is a
+    assert [m.cor for m in a.marcacoes] == ["#1E88E5"] and validar_anotacao(a) == []
+    assert a.camera["posicao"] == pytest.approx(v.renderer.ren.GetActiveCamera().GetPosition())
+    img = recebidas[0][1]
+    largura, altura = v.renderer.ren.GetSize()
+    assert (img.width(), img.height()) == (largura, altura)
+    # a marcação azul está na imagem: algum pixel azul sobre a borda de baixo da nuvem
+    from PySide6.QtGui import QColor
+    azuis = [x for x in range(int(cx - 50), int(cx + 50))
+             if QColor(img.pixel(x, int(altura - (cy - 50)))).blue() > 180
+             and QColor(img.pixel(x, int(altura - (cy - 50)))).red() < 120]
+    assert azuis
+    assert v.marcacoes().marcacoes == []                         # saem da vista e ficam na anotação
+
+
+def test_janela_principal_grava_a_captura_e_a_anotacao(qtbot, tmp_path):
+    from PySide6.QtGui import QImage
+
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from tests.test_anotacoes import _projeto
+    jp = JanelaPrincipal()
+    qtbot.addWidget(jp)
+    jp.projeto = _projeto()
+    jp.caminho_projeto = str(tmp_path / "obra.estr")
+    e = jp.projeto.edificios[0]
+    img = QImage(40, 30, QImage.Format.Format_RGB888)
+    img.fill(0xFF00FF)
+    a = Anotacao("Conferir viga", disciplina="EST × HID", origem="Vista 3D")
+    jp.anotacao_da_vista_3d(e, a, img)
+    assert e.anotacoes[-1].titulo == "Conferir viga"
+    assert (tmp_path / "obra-capturas" / f"anotacao-{a.id}.png").exists()
+    assert e.anotacoes[-1].captura.endswith(f"anotacao-{a.id}.png")

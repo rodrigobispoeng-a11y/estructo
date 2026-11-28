@@ -732,6 +732,8 @@ class MenuCorTransparencia(_DaJanela, QMenu):
 
 class JanelaVista3D(QWidget):
     fechada = Signal(object)
+    # marcação capturada (27/11/2026): a anotação nova e a imagem da vista; quem abriu a janela grava no projeto
+    anotacaoCriada = Signal(object, object)
 
     def __init__(self, edificio, pavimento_id: str | None = None, fundo_escuro: bool = False,
                  selecao_propria: bool = False) -> None:
@@ -762,6 +764,18 @@ class JanelaVista3D(QWidget):
 
         self.barra = self._montar_barra_superior()
         coluna.addWidget(self.barra)
+        from estructo_ui.vista3d.barra_marcacao import BarraMarcacao
+        self.barra_marcacao = BarraMarcacao(v, self)
+        self.barra_marcacao.capturar.connect(self.capturar_anotacao)
+        self.barra_marcacao.concluida.connect(lambda: self.marcar(False))
+        self.barra_marcacao.hide()
+        coluna.addWidget(self.barra_marcacao)
+        self.esc_marcacao = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)   # Esc conclui; só ligado marcando
+        self.esc_marcacao.setContext(Qt.ShortcutContext.WindowShortcut)
+        self.esc_marcacao.activated.connect(lambda: self.marcar(False))
+        self.esc_marcacao.setEnabled(False)
+        self.autor_anotacao = ""
+        self.disciplina_anotacao = ""
 
         corpo = QHBoxLayout()
         corpo.setContentsMargins(0, 0, 0, 0)
@@ -872,6 +886,9 @@ class JanelaVista3D(QWidget):
                    v.medir.menu())).clicked.connect(lambda: v.modos_medicao["Distância"].setChecked(True))
         add(_botao(barra, "corte", "plano_corte", "Planos de corte e caixa de corte", v.corte.menu())).clicked.connect(
             lambda: v.planos["Z"].setChecked(True))
+        add(_botao(barra, "marcacao", "marcacao", "Marcação: nuvem de revisão, seta, linha, texto com chamada e "
+                   "desenho; a captura vira anotação na aba BIM / Compatibilização")).clicked.connect(
+            lambda: self.marcar(True))
         barra.addSeparator()
         menu_vistas = QMenu(barra)
         for chave, rotulo, direcao in VISTAS_PADRAO:
@@ -960,6 +977,38 @@ class JanelaVista3D(QWidget):
         v.caixa_corte.setChecked(False)
         v.mostrar_tudo()
         self.vista_padrao(None)
+
+    # --- marcação (27/11/2026, como no Trimble Connect) ------------------------------------------------------------
+    def marcar(self, ligar: bool) -> None:
+        """Entra na marcação (a barra de marcação toma o lugar da barra do alto) ou sai dela."""
+        self.barra.setVisible(not ligar)
+        self.barra_marcacao.setVisible(ligar)
+        self.esc_marcacao.setEnabled(ligar)
+        if ligar:
+            self.barra_marcacao.escolher(self.vista.modo_marcacao or "Nuvem")
+        else:
+            self.vista.definir_modo_marcacao(None)
+
+    def pedir_anotacao(self, marcacoes, camera):
+        """Pede título e área da anotação (os testes trocam por uma função)."""
+        from estructo_ui.vista3d.barra_marcacao import DialogoNovaAnotacao
+        dialogo = DialogoNovaAnotacao(self.autor_anotacao, self.disciplina_anotacao, self)
+        return dialogo.anotacao(marcacoes, camera) if dialogo.exec() else None
+
+    def capturar_anotacao(self):
+        """Captura a vista com as marcações e cria a anotação (título e área pedidos); as marcações saem da vista e
+        ficam na anotação. Devolve a anotação, ou None se cancelou."""
+        from estructo_ui.vista3d.marcacoes import camera_da_vista, imagem_da_vista
+        v = self.vista
+        marcacoes = list(v.marcacoes().marcacoes)
+        imagem = imagem_da_vista(v.renderer)
+        anotacao = self.pedir_anotacao(marcacoes, camera_da_vista(v.renderer))
+        if anotacao is None:
+            return None
+        self.disciplina_anotacao = anotacao.disciplina
+        v.limpar_marcacoes()
+        self.anotacaoCriada.emit(anotacao, imagem)
+        return anotacao
 
     def tela_cheia(self, ligada: bool) -> None:
         self.showFullScreen() if ligada else self.showNormal()

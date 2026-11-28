@@ -608,6 +608,7 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
 - [x] M.2h Furo em viga pela IA (`criar_furo_viga`, o mesmo crivo da consistência)
 - [x] M.2i Cargas pela IA em tf (`aplicar_carga` em laje e viga, `criar_carga_pontual`; a leitura mostra as cargas)
 - [x] M.2j Cobertura e reservatório pela IA (`criar_cobertura` com o telhado da NBR 6120, `criar_reservatorio` do catálogo; leitura em tf)
+- [x] M.2k Sapata e bloco sobre estacas sob pilares pela IA (`criar_sapata`, `criar_bloco`, o domínio do lançamento)
 - [ ] M.2d Sobras do M.2: envelope de `redefinir_detalhes` (ID do detalhe na biblioteca), latência medida no Predator
   (meta 100 ms do ADR)
   - [x] M.2d1 `capturar_tela` (PNG da janela, da planta do modelador ou do 3D como o engenheiro vê, pela borda Qt)

@@ -330,8 +330,9 @@ MESA = {"nome": "Mesa", "parametros": [{"nome": "L", "valor": 1.2, "minimo": 0.3
                     "replicar2": ["2", "0", "B - p", "0"]}]}
 # testadas à parte em tests/test_mcp_m2c.py: o retrato da planta não muda com o grupo, e a união pede duas vigas
 # que se encontram pela ponta (o modelo daqui não tem)
-# detalhar_elementos e refazer_detalhe: em test_mcp_m4a e test_mcp_m4c
-FORA_DO_PARAMETRIZADO = {"desagrupar_volumetria", "unir_vigas", "detalhar_elementos", "refazer_detalhe"}
+# detalhar_elementos e refazer_detalhe: em test_mcp_m4a e test_mcp_m4c; sapata e bloco (na Fundação): test_mcp_m2k
+FORA_DO_PARAMETRIZADO = {"desagrupar_volumetria", "unir_vigas", "detalhar_elementos", "refazer_detalhe",
+                         "criar_sapata", "criar_bloco"}
 
 
 DO_EDIFICIO = {"criar_pilar", "criar_eixo"}       # sem chave de pavimento: ação do edifício (pilares e eixos)
@@ -348,7 +349,7 @@ def test_todas_as_ferramentas_de_modelagem_tem_caso():
                               "desagrupar_volumetria", "inserir_parametrico", "pedido_composto",
                               "detalhar_elementos", "criar_abertura", "alterar_laje", "refazer_detalhe",
                               "criar_furo_viga", "aplicar_carga", "criar_carga_pontual",
-                              "criar_cobertura", "criar_reservatorio"}
+                              "criar_cobertura", "criar_reservatorio", "criar_sapata", "criar_bloco"}
 
 
 @pytest.fixture

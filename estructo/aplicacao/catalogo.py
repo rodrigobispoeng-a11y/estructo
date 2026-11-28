@@ -714,6 +714,92 @@ def _numero(nome: str, valor) -> float:
     return float(valor)
 
 
+# --- M.2k: sapata e bloco sob pilares (o domínio do lançamento na planta) ----------------------------------------
+def _pilares_da_fundacao(edificio, pav, ids) -> list[str]:
+    """Os pilares da fundação nova: existem, nascem na planta e não têm bloco nem sapata (o crivo da tela)."""
+    from estructo.modelo.comandos import ComandoRecusado
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
+        raise ComandoRecusado("pilares: lista de ids")
+    por_id = {p.id: p for p in edificio.pilares}
+    faltam = [i for i in ids if i not in por_id]
+    if faltam:
+        raise ComandoRecusado(f"pilar inexistente ({', '.join(faltam)})")
+    fora = [por_id[i].nome for i in ids if por_id[i].nasce_pavimento_id != pav.id]
+    if fora:
+        raise ComandoRecusado(f"{', '.join(fora)} não nasce{'m' if len(fora) > 1 else ''} nesta planta")
+    for lista, nome in ((pav.blocos, "bloco"), (getattr(pav, "sapatas", []), "sapata")):
+        ocupados = {i for b in lista for i in b.pilares}
+        com = [por_id[i].nome for i in ids if i in ocupados]
+        if com:
+            raise ComandoRecusado(f"{', '.join(com)} já {'têm' if len(com) > 1 else 'tem'} {nome}")
+    return list(ids)
+
+
+@registrar("criar_sapata", MODELAGEM,
+           "Nova sapata sob o pilar (Isolada, Divisa) ou os pilares (Associada) que nascem na planta. Base pela `aba` "
+           "(cm, além da seção em todos os lados; na de divisa, menos no lado da divisa) ou por `b` × `l` (cm, x e y "
+           "locais), não os dois; alturas h1 (`altura`) e h0 (`altura_borda`) em cm. O pilar não pode ter outra "
+           "fundação.", {"aba": "cm", "b": "cm", "l": "cm", "altura": "cm", "altura_borda": "cm", "folga": "cm"},
+           chave_pavimento="pavimento_id")
+def criar_sapata(edificio, pavimento_id: str, pilares: list[str], tipo: str = "Isolada", aba: float | None = None,
+                 b: float | None = None, l: float | None = None, lado_divisa: str = "Esquerda",  # noqa: E741
+                 altura: float = 60.0, altura_borda: float = 25.0, folga: float = 5.0, nome: str = ""):
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import sapatas as sp
+    pav = _pavimento(edificio, pavimento_id)
+    if aba is not None and (b is not None or l is not None):
+        raise cmd.ComandoRecusado("dê a aba ou b × l, não os dois")
+    if (b is None) != (l is None):
+        raise cmd.ComandoRecusado("dê b e l juntos")
+    ids = _pilares_da_fundacao(edificio, pav, pilares)
+    dimensoes = None if b is None else (_positivo("b", b) / 100.0, _positivo("l", l) / 100.0)
+    aba_m = None if dimensoes is not None else _positivo("aba", 40.0 if aba is None else aba) / 100.0
+    titulo = _titulo("Sapata", [x.nome for x in getattr(pav, "sapatas", [])], nome)
+    try:
+        sapata = sp.sapata_sob_pilares(edificio, pav.id, ids, tipo, aba=aba_m, dimensoes=dimensoes,
+                                       lado_divisa=lado_divisa, altura=_positivo("altura", altura) / 100.0,
+                                       altura_borda=_positivo("altura_borda", altura_borda) / 100.0, nome=titulo,
+                                       com_divisa=True if tipo == "Divisa" else None)
+    except ValueError as erro:
+        raise cmd.ComandoRecusado(str(erro)) from erro
+    sapata.folga = _positivo("folga", folga) / 100.0
+    return cmd.criar(edificio, sapata, pav.id)
+
+
+@registrar("criar_bloco", MODELAGEM,
+           "Novo bloco sobre estacas sob o pilar ou os pilares que nascem na planta: `estacas` (n) e `arranjo` do "
+           "catálogo (vazio = o primeiro do n), `diametro` da estaca (cm); espaçamento (× D), folga (cm) e altura "
+           "(cm) vazios = os dos critérios do projeto e a altura automática (D-211, D-247). O pilar não pode ter "
+           "outra fundação.", {"diametro": "cm", "espacamento": "× D", "folga": "cm", "altura": "cm"},
+           chave_pavimento="pavimento_id")
+def criar_bloco(edificio, pavimento_id: str, pilares: list[str], estacas: int = 2, arranjo: str = "",
+                diametro: float = 40.0, espacamento: float | None = None, folga: float | None = None,
+                altura: float | None = None, nome: str = ""):
+    from estructo.fundacoes.blocos import arranjos as ar
+    from estructo.fundacoes.blocos.criterios import parametros
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo.blocos import bloco_sob_pilares
+    pav = _pavimento(edificio, pavimento_id)
+    if isinstance(estacas, bool) or estacas not in ar.CATALOGO:
+        raise cmd.ComandoRecusado(f"estacas: um de {sorted(ar.CATALOGO)} (o bloco livre só pela tela)")
+    ids = _pilares_da_fundacao(edificio, pav, pilares)
+    opcoes = ar.CATALOGO[estacas]
+    escolhido = next((a for a in opcoes if a.nome == arranjo), None) if arranjo else opcoes[0]
+    if escolhido is None:
+        raise cmd.ComandoRecusado(f"arranjo de {estacas} estacas: um de {[a.nome for a in opcoes]}")
+    projeto = _PROJETO.get()
+    crit = parametros(projeto.criterios, edificio.norma, edificio=edificio.id) if projeto is not None else None
+    titulo = _titulo("Bloco", [x.nome for x in pav.blocos], nome)
+    try:
+        bloco = bloco_sob_pilares(edificio, pav.id, ids, escolhido, _positivo("diametro", diametro) / 100.0,
+                                  nome=titulo, altura=None if altura is None else _positivo("altura", altura) / 100.0,
+                                  fator=None if espacamento is None else _positivo("espacamento", espacamento),
+                                  folga=None if folga is None else _positivo("folga", folga) / 100.0, criterios=crit)
+    except ValueError as erro:
+        raise cmd.ComandoRecusado(str(erro)) from erro
+    return cmd.criar(edificio, bloco, pav.id)
+
+
 @registrar("criar_eixo", MODELAGEM, "Novo eixo de locação entre dois pontos (todas as plantas); nome automático "
            "(1, 2…, A, B…) se vazio.", {"inicio": "m", "fim": "m"})
 def criar_eixo(edificio, inicio: list[float], fim: list[float], nome: str = ""):

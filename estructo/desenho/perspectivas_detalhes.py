@@ -44,8 +44,9 @@ AREA_MAXIMA = 0.25                     # região que já ocupa mais que isso da 
 class Regiao:
     texto: str
     alvo_ids: frozenset                # os prismas da peça (a visibilidade e a escolha da figura)
-    caixa: tuple                       # x0, y0, z0, x1, y1, z1 (m do modelo)
+    caixa: tuple                       # x0, y0, z0, x1, y1, z1 (m do modelo); 15 números na caixa livre salva
     prioridade: int = 0
+    salva: bool = False                # caixa de corte salva da vista 3D (escolhida pelo engenheiro)
 
 
 def _caixa(prismas) -> tuple:
@@ -108,9 +109,75 @@ def regioes(edificio, prismas) -> list[Regiao]:
     return saida
 
 
+def regioes_das_caixas(edificio, prismas) -> list[Regiao]:
+    """As caixas de corte salvas da vista 3D marcadas «na prancha» (`Edificio.caixas_corte`), na ordem da lista:
+    cada uma é uma região com as peças que ela corta. Caixa que não pega nada fica de fora."""
+    from estructo.modelo.caixas_corte import recorte_da_caixa, validar_caixa
+    saida = []
+    for c in getattr(edificio, "caixas_corte", None) or []:
+        if not c.na_prancha or validar_caixa(c):
+            continue
+        recorte = recorte_da_caixa(c.corte)
+        pecas = recortar_regiao(prismas, recorte)
+        if pecas:
+            ids = frozenset(p.id.split("~r")[0] for p in pecas)
+            saida.append(Regiao(c.nome.strip().upper(), ids, recorte, -1, salva=True))
+    return saida
+
+
 # --- recorte ------------------------------------------------------------------------------------------------------
 def _clipper(pontos):
     return [(round(x * 1_000_000), round(y * 1_000_000)) for x, y in pontos]
+
+
+def planta_da_caixa(caixa) -> tuple[list, float, float]:
+    """(polígono em planta anti-horário, z0, z1) da caixa do recorte: 6 números (x0, y0, z0, x1, y1, z1) alinhada;
+    15 números (mínimo, máximo, u, v, w) a caixa livre da vista 3D (`modelo.caixas_corte.recorte_da_caixa`). Livre
+    com w vertical: o retângulo girado e as cotas exatas. Livre inclinada: a envoltória convexa dos 8 cantos em planta
+    e as cotas extremas dos cantos, que contém a caixa (hipótese D-804: o detalhe mostra um pouco a mais, nunca a
+    menos)."""
+    if len(caixa) == 6:
+        x0, y0, z0, x1, y1, z1 = caixa
+        return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], z0, z1
+    if len(caixa) != 15:
+        raise ValueError("recorte com 6 ou 15 números")
+    lo, hi, e = caixa[0:3], caixa[3:6], (caixa[6:9], caixa[9:12], caixa[12:15])
+    cantos = [tuple(i * e[0][c] + j * e[1][c] + k * e[2][c] for c in range(3))
+              for k in (lo[2], hi[2]) for j in (lo[1], hi[1]) for i in (lo[0], hi[0])]
+    if abs(e[2][2] - 1.0) < 1e-9:
+        base = [cantos[q] for q in (0, 1, 3, 2)]
+        return [(x, y) for x, y, _ in base], lo[2], hi[2]
+    return _envoltoria([(x, y) for x, y, _ in cantos]), min(c[2] for c in cantos), max(c[2] for c in cantos)
+
+
+def _envoltoria(pontos) -> list:
+    """Envoltória convexa anti-horária (cadeia monótona de Andrew)."""
+    ps = sorted(set(pontos))
+    if len(ps) < 3:
+        return ps
+
+    def giro(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    baixo, cima = [], []
+    for q in ps:
+        while len(baixo) >= 2 and giro(baixo[-2], baixo[-1], q) <= 0:
+            baixo.pop()
+        baixo.append(q)
+    for q in reversed(ps):
+        while len(cima) >= 2 and giro(cima[-2], cima[-1], q) <= 0:
+            cima.pop()
+        cima.append(q)
+    return baixo[:-1] + cima[:-1]
+
+
+def _no_convexo(poligono, q) -> bool:
+    """O ponto no polígono convexo anti-horário (borda inclusa)."""
+    n = len(poligono)
+    for k in range(n):
+        a, b = poligono[k], poligono[(k + 1) % n]
+        if (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) < -1e-9:
+            return False
+    return True
 
 
 def recortar_regiao(prismas, caixa) -> list:
@@ -119,8 +186,11 @@ def recortar_regiao(prismas, caixa) -> list:
     entra inteiro quando a caixa dele toca a região (sem corte)."""
     from estructo.geometria.encontros import _pedacos
     from estructo.geometria.solidos import _anti_horario
-    x0, y0, z0, x1, y1, z1 = caixa
-    ret = _clipper([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+    planta, z0, z1 = planta_da_caixa(caixa)
+    x0, y0 = min(x for x, _ in planta), min(y for _, y in planta)
+    x1, y1 = max(x for x, _ in planta), max(y for _, y in planta)
+    alinhada = len(caixa) == 6
+    ret = _clipper(planta)
     saida = []
     for p in prismas:
         a = p.caixa
@@ -132,7 +202,8 @@ def recortar_regiao(prismas, caixa) -> list:
         cz0, cz1 = max(p.z0, z0), min(p.z1, z1)
         if cz1 - cz0 < 1e-6:
             continue
-        if a[0] >= x0 and a[3] <= x1 and a[1] >= y0 and a[4] <= y1:
+        if (a[0] >= x0 and a[3] <= x1 and a[1] >= y0 and a[4] <= y1) if alinhada else \
+                all(_no_convexo(planta, q) for q in p.contorno):
             pedacos = [(tuple(p.contorno), tuple(p.furos))]
         else:
             cl = pyclipper.Pyclipper()

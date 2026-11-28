@@ -129,6 +129,7 @@ class Vista3D(QWidget):
     areaEscolhida = Signal(object, bool)     # fatia 4 (28/11/2026): chaves pegas pela área e se é Ctrl (soma)
     duploCliqueVazio = Signal()              # 10/11/2026: dois cliques no vazio maximizam a vista no editor
     elementoSobCursor = Signal(str)          # pré-seleção (27/11/2026): elemento sob o mouse ("" = nada)
+    caixaLivreCriada = Signal()              # 28/11/2026: os 2 cliques da caixa de corte livre criaram a caixa
     abrirEmJanela = Signal()                 # I.6: pedir a vista 3D em janela própria (VIS-05)
     pedirEstilos = Signal(object)            # I.6d: abrir Estilos de visualização para esta vista (VIS-07)
     selecaoMudou = Signal(object)            # G.2: seleção mostrada nesta vista (frozenset de IDs) mudou
@@ -1287,6 +1288,7 @@ class Vista3D(QWidget):
         minimo.append(mostrada[2] - folga)
         maximo.append(mostrada[5] + folga)
         self.ajustar_caixa_corte(minimo, maximo, livre=True)
+        self.caixaLivreCriada.emit()
         return True
 
     def ajustar_caixa_corte(self, minimo, maximo, livre: bool = False, eixos=None) -> None:

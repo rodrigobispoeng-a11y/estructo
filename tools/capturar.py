@@ -1243,7 +1243,7 @@ def criar(nome: str):
             cam.SetFocalPoint((c[0] + c[3]) / 2, c[1] + 0.6 * (c[4] - c[1]), c[2] + 0.45 * (c[5] - c[2]))
             cam.Dolly(2.6)
             v.renderer.ren.ResetCameraClippingRange()
-        elif caso == "corte_livre":              # 28/11/2026: caixa de corte livre, girada 30° em planta
+        elif caso in ("corte_livre", "caixas"):  # 28/11/2026: caixa de corte livre, girada 30° em planta
             import math as _m
             c = v.cena.caixa()
             a = _m.radians(30.0)
@@ -1253,6 +1253,16 @@ def criar(nome: str):
             lu, lv = 0.32 * (c[3] - c[0]), 0.30 * (c[4] - c[1])
             v.ajustar_caixa_corte((cu - lu, cv - lv, c[2] - 0.5), (cu + lu, cv + lv, c[2] + 0.55 * (c[5] - c[2])),
                                   livre=True, eixos=eixos)
+            if caso == "caixas":                 # painel «Caixas de corte» com duas caixas salvas
+                janela.salvar_caixa("Centro girado 30°")
+                janela.caixas_corte[-1].na_prancha = True
+                v.ajustar_caixa_corte((c[0] - 0.5, c[1] - 0.5, c[2] - 0.5), (c[3] + 0.5, c[4] + 0.5, c[2] + 3.5))
+                janela.salvar_caixa("Térreo inteiro")
+                janela.caixas_corte[-1].na_prancha = False
+                janela.caixas.montar()
+                janela.acoes_trilho["caixas"].trigger()
+                janela.ligar_caixa(janela.caixas_corte[0].id)
+                janela.caixas.lista.setCurrentRow(0)
             if _os.environ.get("ESTRUCTO_CAIXA_TOPO"):
                 janela.vista_padrao((0, 0, 1))
             cam = v.renderer.ren.GetActiveCamera()

@@ -165,7 +165,7 @@ def documento(edificio, largura_mm: float, altura_mm: float, estilo: pv.EstiloPe
             x += w + espaco
         y -= espaco
     topo = sum(altura_linhas) + espaco * (len(linhas) - 1)
-    if fachadas and estilo.detalhes_ampliados > 0:
+    if fachadas and (estilo.detalhes_ampliados > 0 or pd.regioes_das_caixas(edificio, prismas)):
         cascos = [preparadas[i].cascos if estilo.chamadas else pc.silhueta(prismas, vistas[i], origem=extensoes[i][:2])
                   for i in range(len(vistas))]
         for d in detalhes_ampliados(edificio, prismas, vistas, extensoes, tamanhos, postos, cascos, chamadas,
@@ -198,7 +198,8 @@ def detalhes_ampliados(edificio, prismas, vistas, extensoes, tamanhos, postos, c
     """G.10b3: os detalhes ampliados da folha geral (m do documento). Cada região (`pd.regioes`, na ordem) vai para a
     figura em que mais aparece (empate: a que ainda não tem detalhe, depois a primeira), se não ocupa mais que
     `pd.AREA_MAXIMA` dela; a moldura no lugar livre da área (0..largura × 0..topo) mais perto da região, sem tocar
-    as silhuetas, as chamadas e as outras molduras. Até `maximo` detalhes."""
+    as silhuetas, as chamadas e as outras molduras. Até `maximo` detalhes automáticos, mais as caixas de corte
+    salvas marcadas «na prancha» (`pd.regioes_das_caixas`, primeiro e sem o limite de área)."""
     ocup = pd.Ocupacao(0.0, 0.0, largura, topo, escala)
     for i, ix, iy in postos:
         for c in cascos[i]:
@@ -209,8 +210,11 @@ def detalhes_ampliados(edificio, prismas, vistas, extensoes, tamanhos, postos, c
     lugar = {i: (ix, iy) for i, ix, iy in postos}
     saida: list[pd.Detalhe] = []
     usadas: set[int] = set()
-    for r in sorted(pd.regioes(edificio, prismas), key=lambda q: q.prioridade):
-        if len(saida) >= maximo:
+    # as caixas de corte salvas da vista 3D vêm primeiro e não contam no máximo (o engenheiro escolheu cada uma)
+    automaticas = 0
+    for r in pd.regioes_das_caixas(edificio, prismas) + sorted(pd.regioes(edificio, prismas),
+                                                                 key=lambda q: q.prioridade):
+        if not r.salva and automaticas >= maximo:
             break
         alvo = [p for p in prismas if p.id in r.alvo_ids]
         pontos = pd.pontos_de_visibilidade(alvo)
@@ -223,7 +227,7 @@ def detalhes_ampliados(edificio, prismas, vistas, extensoes, tamanhos, postos, c
             if i not in lugar or not pecas:
                 continue
             x0, y0, x1, y1 = pd.caixa_projetada(pecas, vista)
-            if (x1 - x0) * (y1 - y0) > pd.AREA_MAXIMA * tamanhos[i][0] * tamanhos[i][1]:
+            if not r.salva and (x1 - x0) * (y1 - y0) > pd.AREA_MAXIMA * tamanhos[i][0] * tamanhos[i][1]:
                 continue                            # a região já aparece grande: não precisa de detalhe
             vis = pd.pontos_visiveis(pontos, vista, prismas, r.alvo_ids)
             opcoes.append((-vis, i in usadas, i))
@@ -235,6 +239,7 @@ def detalhes_ampliados(edificio, prismas, vistas, extensoes, tamanhos, postos, c
                 d.figura = i
                 usadas.add(i)
                 saida.append(d)
+                automaticas += not r.salva
                 break
     return saida
 

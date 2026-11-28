@@ -378,6 +378,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.vista_principal.previa_de = self._previa_do_detalhe          # 14/11/2026: o detalhe em quase toda a área
         # I.4: seleção cruzada árvore ↔ vistas 3D (lajes e aberturas ainda não estão na árvore: ficam à parte)
         self._selecao_3d: frozenset[str] = frozenset()
+        self._chaves_3d: frozenset[str] | None = None      # o que o clique no 3D escolheu (peças), 28/11/2026
         self._fora_da_arvore: frozenset[str] = frozenset()
         self._do_3d = False
         self.vista_principal.elementoClicado.connect(self._ao_clicar_elemento)
@@ -910,7 +911,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao) and aba.alvo.modelador:
                 aba.definir_arranjo(arranjo)
-                for vista in list(aba.vistas3d.values()) + list(aba.plantas.values()):
+                for vista in aba.vistas3d.values():
+                    vista.selecionar(self._selecao_das_vistas())
+                for vista in aba.plantas.values():
                     vista.selecionar(self._selecao_3d)
         self.statusBar().showMessage(f"Vistas lado a lado: {arranjo}", 3000)
 
@@ -1165,21 +1168,382 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         pav = self.pavimento_atual if any(p.id == self.pavimento_atual for p in edificio.pavimentos) else None
         janela = JanelaVista3D(edificio, pav, self.vista_principal.fundo_escuro)
         janela.vista.elementoClicado.connect(self._ao_clicar_elemento)
+        janela.vista.areaEscolhida.connect(self._ao_escolher_area)
         janela.vista.pedirEstilos.connect(self.editar_estilos_3d)
         janela.vista.comandoModelo.connect(self.comando_da_barra_3d)
-        janela.vista.selecionar(self._selecao_3d)
+        janela.vista.selecionar(self._selecao_das_vistas())
         janela.fechada.connect(lambda j: self.janelas_3d.remove(j) if j in self.janelas_3d else None)
+        # marcações capturadas no 3D viram anotação do edifício (aba BIM / Compatibilização, 27/11/2026)
+        autores = getattr(getattr(self.projeto, "obra", None), "autores", None) or []
+        janela.autor_anotacao = autores[0] if autores else ""
+        janela.anotacaoCriada.connect(lambda a, img, e=edificio: self.anotacao_da_vista_3d(e, a, img))
+        # IFC das disciplinas (27/11/2026): os do edifício abrem juntos, na mesma origem; mudar grava no projeto
+        import os
+        janela.pasta_base = os.path.dirname(self.caminho_projeto) if self.caminho_projeto else None
+        if edificio.modelos_ifc:
+            janela.definir_modelos_ifc(edificio.modelos_ifc)
+        janela.modelosIfcAlterados.connect(lambda lista, e=edificio: self.modelos_ifc_alterados(e, lista))
+        # vistas salvas (28/11/2026): as do edifício aparecem no painel «Vistas»; salvar, renomear e excluir gravam
+        janela.definir_vistas_salvas(getattr(edificio, "vistas_salvas", []))
+        janela.vistasSalvasAlteradas.connect(lambda lista, e=edificio: self.vistas_salvas_alteradas(e, lista))
+        # organizador (28/11/2026): os grupos do edifício, com cor e olho; criar, editar e excluir gravam
+        janela.definir_grupos_3d(getattr(edificio, "grupos_3d", []))
+        janela.gruposAlterados.connect(lambda lista, e=edificio: self.grupos_3d_alterados(e, lista))
+        janela.anexoPedido.connect(lambda e=edificio, j=janela: self.anexar_do_3d(e, j))
         self.janelas_3d.append(janela)
         janela.show()
+        return janela
+
+    def pasta_anexos(self):
+        """Pasta dos anexos dos itens (28/11/2026): ao lado do projeto salvo («<projeto>-anexos»); sem projeto salvo, a
+        pasta temporária da sessão, como as capturas."""
+        import tempfile
+        from pathlib import Path
+        if self.caminho_projeto:
+            caminho = Path(self.caminho_projeto)
+            return caminho.with_name(f"{caminho.stem}-anexos")
+        return Path(tempfile.gettempdir()) / "estructo-anexos"
+
+    def pasta_capturas(self):
+        """Pasta das capturas das anotações: ao lado do projeto salvo («<projeto>-capturas»); sem projeto salvo, a
+        pasta temporária da sessão (a captura volta para junto do projeto quando ele for salvo é passo futuro)."""
+        import tempfile
+        from pathlib import Path
+        if self.caminho_projeto:
+            caminho = Path(self.caminho_projeto)
+            return caminho.with_name(f"{caminho.stem}-capturas")
+        return Path(tempfile.gettempdir()) / "estructo-capturas"
+
+    def anotacao_da_vista_3d(self, edificio, anotacao, imagem) -> None:
+        """Grava a captura da vista 3D (PNG) e acrescenta a anotação ao edifício numa alteração."""
+        from estructo_ui.janelas.anotacoes import SubstituirAnotacoes
+        pasta = self.pasta_capturas()
+        pasta.mkdir(parents=True, exist_ok=True)
+        arquivo = pasta / f"anotacao-{anotacao.id}.png"
+        if imagem is not None and not imagem.isNull() and imagem.save(str(arquivo), "PNG"):
+            anotacao.captura = str(arquivo)
+        self._configurar(SubstituirAnotacoes(self.projeto, edificio, edificio.anotacoes + [anotacao]))
+        area = f"compatibilização {anotacao.disciplina}" if anotacao.disciplina else "anotações internas"
+        aviso = f"Anotação «{anotacao.titulo}» criada em {area}"
+        if anotacao.disciplina and self.caminho_projeto:     # o relatório ao lado do projeto se refaz sozinho
+            try:
+                self.relatorio_compatibilizacao(edificio, self.caminho_relatorio_compatibilizacao(edificio),
+                                                abrir=False)
+                aviso += "; relatório de compatibilização atualizado"
+            except OSError as erro:
+                aviso += f"; relatório não atualizado ({erro})"
+        self.statusBar().showMessage(aviso, 6000)
+
+    def caminho_relatorio_compatibilizacao(self, edificio, disciplina: str | None = None):
+        """PDF ao lado do projeto; o de uma disciplina leva a sigla dela no nome (…-compatibilizacao-EST-ARQ.pdf)."""
+        from pathlib import Path
+        base = Path(self.caminho_projeto) if self.caminho_projeto else self.pasta_capturas() / "projeto"
+        nome = "".join(c if c.isalnum() or c in "-_" else "-" for c in edificio.nome).strip("-") or "edificio"
+        sufixo = "-" + "-".join(disciplina.replace("×", " ").split()) if disciplina else ""
+        return base.with_name(f"{base.stem}-{nome}-compatibilizacao{sufixo}.pdf")
+
+    def relatorio_compatibilizacao(self, edificio=None, caminho=None, abrir: bool = True, disciplina=None):
+        """Relatório de compatibilização do edifício em PDF (G.11): todas as anotações das disciplinas, com as
+        capturas; sem caminho, grava ao lado do projeto. Devolve o caminho, ou None sem edifício."""
+        import os
+
+        from estructo.desenho.relatorio_compatibilizacao import gerar_pdf
+        edificio = edificio or (self._edificio_selecionado() if self.projeto else None)
+        if edificio is None:
+            self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
+            return None
+        caminho = caminho or self.caminho_relatorio_compatibilizacao(edificio, disciplina)
+        caminho.parent.mkdir(parents=True, exist_ok=True)
+        pasta = os.path.dirname(self.caminho_projeto) if self.caminho_projeto else None
+        n = gerar_pdf(self.projeto, edificio, caminho, pasta_base=pasta,
+                      disciplinas=[disciplina] if disciplina else None)
+        if abrir:
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(caminho)))
+            self.statusBar().showMessage(f"Relatório de compatibilização com {n} anotação(ões): {caminho}", 6000)
+        return caminho
+
+    # --- Importar IFC e BCF (BIM, 28/11/2026) ----------------------------------------------------------------------
+    def importar_ifc(self, edificio=None):
+        """BIM › Importar IFC: abre o 3D da compatibilização e pede o IFC da disciplina (arquivo e disciplina), na
+        mesma origem da estrutura. Devolve a janela 3D."""
+        edificio = edificio or (self._edificio_selecionado() if self.projeto else None)
+        if edificio is None:
+            self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
+            return None
+        janela = self.abrir_3d_compatibilizacao(edificio)
+        if janela is not None:
+            janela.pedir_ifc()
+        return janela
+
+    def pedir_arquivo_dxf_3d(self, sugestao: str) -> str:
+        """Arquivo .dxf do 3D (os testes trocam por uma função)."""
+        from PySide6.QtWidgets import QFileDialog
+        caminho, _f = QFileDialog.getSaveFileName(self, "Exportar 3D em DXF", sugestao, "Desenho DXF (*.dxf)")
+        return caminho
+
+    def exportar_dxf_3d(self, edificio=None, caminho: str | None = None):
+        """BIM › Exportar 3D em DXF (28/11/2026): os sólidos da estrutura que a vista 3D desenha (recortados na face),
+        sem os IFC das outras disciplinas. Devolve o caminho, ou None."""
+        from pathlib import Path
+
+        from estructo.bim.dxf_3d import exportar_dxf_3d, nomes_dos_elementos
+        from estructo.cena3d import Cena3D
+        from estructo_ui.vista3d.malha import _peca
+        edificio = edificio or (self._edificio_selecionado() if self.projeto else None)
+        if edificio is None:
+            self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
+            return None
+        cena = Cena3D()
+        cena.carregar(edificio)
+        if not cena.exibidos:
+            self.statusBar().showMessage("O edifício não tem elementos no 3D", 5000)
+            return None
+        if caminho is None:
+            base = Path(self.caminho_projeto).parent if self.caminho_projeto else Path.home()
+            caminho = self.pedir_arquivo_dxf_3d(str(base / f"{edificio.nome}-3D.dxf"))
+            if not caminho:
+                return None
+        n = exportar_dxf_3d(cena.exibidos.values(), caminho, _peca, nomes_dos_elementos(edificio),
+                            {p.id: p.nome for p in edificio.pavimentos})
+        self.statusBar().showMessage(f"3D da estrutura em DXF com {n} peças: {caminho}", 6000)
+        return caminho
+
+    def menu_bcf(self) -> QMenu:
+        menu = QMenu(self)
+        menu.setObjectName("menu_bcf")
+        exp = menu.addAction(icone("bcf"), "Exportar BCF…")
+        exp.setObjectName("bcf_exportar")
+        exp.setToolTip("Grava os itens da compatibilização em BCF 2.1 (.bcfzip), com comentários, vista e captura, "
+                       "para abrir no Trimble Connect, Revit, Navisworks, Solibri ou BIMcollab")
+        exp.triggered.connect(lambda: self.exportar_bcf())
+        imp = menu.addAction(icone("importar_bcf"), "Importar BCF…")
+        imp.setObjectName("bcf_importar")
+        imp.setToolTip("Lê um .bcfzip de outra disciplina: tópicos novos viram itens da compatibilização; os que já "
+                       "existem ganham os comentários novos e o status")
+        imp.triggered.connect(lambda: self.importar_bcf())
+        menu.setToolTipsVisible(True)
+        return menu
+
+    def pedir_arquivo_bcf(self, salvar: bool, sugestao: str = "") -> str:
+        """Arquivo .bcfzip (os testes trocam por uma função)."""
+        from PySide6.QtWidgets import QFileDialog
+        if salvar:
+            caminho, _f = QFileDialog.getSaveFileName(self, "Exportar BCF", sugestao, "BCF (*.bcfzip *.bcf)")
+        else:
+            caminho, _f = QFileDialog.getOpenFileName(self, "Importar BCF", sugestao, "BCF (*.bcfzip *.bcf)")
+        return caminho
+
+    def pedir_disciplina_bcf(self, caminho: str) -> str | None:
+        """Disciplina dos tópicos sem rótulo EST × … (pelo nome do arquivo); os testes trocam por uma função."""
+        import os
+
+        from estructo_ui.vista3d.painel_ifc import DialogoDisciplinaIFC
+        d = DialogoDisciplinaIFC(os.path.basename(caminho), self)
+        d.setWindowTitle("Importar BCF da disciplina")
+        return d.disciplina.currentData() if d.exec() else None
+
+    def exportar_bcf(self, edificio=None, caminho: str | None = None, disciplina: str | None = None):
+        """Os itens da compatibilização (todas as disciplinas ou uma) em BCF 2.1. Devolve o caminho, ou None."""
+        from pathlib import Path
+
+        from estructo.bim.bcf import exportar_bcf
+        edificio = edificio or (self._edificio_selecionado() if self.projeto else None)
+        if edificio is None:
+            self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
+            return None
+        itens = [a for a in edificio.anotacoes if a.disciplina and (disciplina is None or a.disciplina == disciplina)]
+        if not itens:
+            self.statusBar().showMessage("Nenhum item de compatibilização para exportar", 5000)
+            return None
+        if caminho is None:
+            caminho = self.pedir_arquivo_bcf(True, str(self.caminho_relatorio_compatibilizacao(edificio, disciplina)
+                                                        .with_suffix(".bcfzip")))
+            if not caminho:
+                return None
+
+        def captura(a):
+            try:
+                return Path(a.captura).read_bytes() if a.captura else None
+            except OSError:
+                return None
+        n = exportar_bcf(itens, caminho, captura)
+        self.statusBar().showMessage(f"BCF gravado com {n} {'item' if n == 1 else 'itens'}: {caminho}", 6000)
+        return caminho
+
+    def importar_bcf(self, edificio=None, caminho: str | None = None, disciplina: str | None = None):
+        """Lê o .bcfzip e leva os tópicos aos itens da compatibilização numa alteração (com desfazer). Devolve
+        (novos, atualizados), ou None."""
+        import copy
+
+        from estructo.bim.bcf import ErroBCF, importar_bcf, mesclar
+        from estructo_ui.janelas.anotacoes import SubstituirAnotacoes
+        edificio = edificio or (self._edificio_selecionado() if self.projeto else None)
+        if edificio is None:
+            self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
+            return None
+        caminho = caminho or self.pedir_arquivo_bcf(False)
+        if not caminho:
+            return None
+        try:
+            topicos = importar_bcf(caminho)
+        except ErroBCF as erro:
+            self.statusBar().showMessage(f"BCF não lido: {erro}", 8000)
+            return None
+        disciplina = disciplina or self.pedir_disciplina_bcf(caminho)
+        if not disciplina:
+            return None
+        pasta = self.pasta_capturas()
+
+        def gravar(a, dados):
+            pasta.mkdir(parents=True, exist_ok=True)
+            arquivo = pasta / f"anotacao-{a.id}.png"
+            arquivo.write_bytes(dados)
+            return str(arquivo)
+        anotacoes = copy.deepcopy(edificio.anotacoes)
+        novos, atualizados = mesclar(anotacoes, topicos, disciplina, gravar)
+        if novos or atualizados:
+            self._configurar(SubstituirAnotacoes(self.projeto, edificio, anotacoes))
+        self.statusBar().showMessage(f"BCF importado: {novos} novos, {atualizados} atualizados", 6000)
+        return novos, atualizados
+
+    def janela_compatibilizacao(self, edificio=None):
+        """Relatório de compatibilização na tela (27/11/2026): cartões das disciplinas › itens › vista e comentários,
+        no modelo da Lista de emissão. OK grava numa alteração; «Gerar PDF» e «Abrir na vista 3D» agem ao fechar."""
+        import os
+
+        from estructo_ui.janelas.anotacoes import SubstituirAnotacoes
+        from estructo_ui.janelas.relatorio_compatibilizacao import JanelaRelatorioCompatibilizacao
+        edificio = edificio or (self._edificio_selecionado() if self.projeto else None)
+        if edificio is None:
+            self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
+            return None
+        pasta = os.path.dirname(self.caminho_projeto) if self.caminho_projeto else None
+        self.janela_compat = janela = JanelaRelatorioCompatibilizacao(self.projeto, edificio, pasta, self)
+        janela.pasta_anexos = str(self.pasta_anexos())
+        ok = janela.exec()
+        self.janela_compat = None
+        if ok and janela.alterado():
+            self._configurar(SubstituirAnotacoes(self.projeto, edificio, janela.anotacoes))
+        if ok and janela.pedir_pdf:
+            self.relatorio_compatibilizacao(edificio, disciplina=janela.pdf_disciplina)
+        if ok and janela.pedir_3d:
+            self.abrir_3d_compatibilizacao(edificio)
+        if ok and janela.anotacao_para_abrir:
+            self.abrir_anotacao_no_3d(edificio, janela.anotacao_para_abrir)
+        return janela
+
+    def modelos_ifc_alterados(self, edificio, modelos) -> None:
+        """Os IFC carregados ou com estilo trocado na vista 3D entram no projeto numa alteração só."""
+        from estructo_ui.janelas.anotacoes import SubstituirModelosIFC
+        if modelos != edificio.modelos_ifc:
+            self._configurar(SubstituirModelosIFC(self.projeto, edificio, modelos))
+
+    def vistas_salvas_alteradas(self, edificio, vistas) -> None:
+        """As vistas salvas, renomeadas, reordenadas ou excluídas na vista 3D entram no projeto (com desfazer)."""
+        from estructo_ui.janelas.anotacoes import SubstituirVistasSalvas
+        if vistas != edificio.vistas_salvas:
+            self._configurar(SubstituirVistasSalvas(self.projeto, edificio, vistas))
+
+    NOVO_ITEM_ANEXO = "Novo item com esta vista…"
+
+    def pedir_arquivos_anexo(self) -> list[str]:
+        """Arquivos a anexar (os testes trocam por uma função)."""
+        from PySide6.QtWidgets import QFileDialog
+        caminhos, _f = QFileDialog.getOpenFileNames(self, "Adicionar anexo", "", "Todos os arquivos (*)")
+        return caminhos
+
+    def escolher_item_anexo(self, opcoes: list[str]) -> str | None:
+        """Item que recebe o anexo (os testes trocam por uma função)."""
+        from PySide6.QtWidgets import QInputDialog
+        texto, ok = QInputDialog.getItem(self, "Adicionar anexo", "Item da compatibilização", opcoes, 0, False)
+        return texto if ok else None
+
+    def anexar_do_3d(self, edificio, janela=None, caminhos: list[str] | None = None):
+        """«Adicionar anexo» da barra da seleção do 3D (28/11/2026): os arquivos vão para a pasta dos anexos e para
+        um item da compatibilização, escolhido na lista ou criado com a vista (como a captura). Numa alteração, com
+        desfazer. Devolve o item, ou None."""
+        import copy
+        import datetime
+
+        from estructo.modelo.anotacoes import anexar
+        from estructo_ui.janelas.anotacoes import SubstituirAnotacoes
+        caminhos = self.pedir_arquivos_anexo() if caminhos is None else caminhos
+        if not caminhos:
+            return None
+        itens = [a for a in edificio.anotacoes if a.disciplina]
+        rotulos = {f"{k}. {a.disciplina} · {a.titulo}": a.id for k, a in enumerate(itens, start=1)}
+        opcoes = ([self.NOVO_ITEM_ANEXO] if janela is not None else []) + list(rotulos)
+        escolha = self.escolher_item_anexo(opcoes) if opcoes else None
+        if not escolha:
+            return None
+        if escolha == self.NOVO_ITEM_ANEXO:
+            criada = janela.capturar_anotacao()
+            if criada is None:
+                return None
+            alvo_id = criada.id
+        else:
+            alvo_id = rotulos[escolha]
+        anotacoes = copy.deepcopy(edificio.anotacoes)
+        alvo = next(a for a in anotacoes if a.id == alvo_id)
+        autores = getattr(getattr(self.projeto, "obra", None), "autores", None) or []
+        hoje = datetime.date.today().strftime("%d/%m/%Y")
+        novos = []
+        for c in caminhos:
+            try:
+                novos.append(anexar(alvo, c, self.pasta_anexos(), autores[0] if autores else "", hoje))
+            except OSError as erro:
+                self.statusBar().showMessage(f"Anexo não copiado: {erro}", 6000)
+        if not novos:
+            return None
+        self._configurar(SubstituirAnotacoes(self.projeto, edificio, anotacoes))
+        self.statusBar().showMessage(f"{len(novos)} anexo(s) em «{alvo.titulo}»", 6000)
+        return next(a for a in edificio.anotacoes if a.id == alvo_id)
+
+    def grupos_3d_alterados(self, edificio, grupos) -> None:
+        """Os grupos do organizador mudados na vista 3D entram no projeto (com desfazer)."""
+        from estructo_ui.janelas.anotacoes import SubstituirGrupos3D
+        if grupos != edificio.grupos_3d:
+            self._configurar(SubstituirGrupos3D(self.projeto, edificio, grupos, self._grupos_nas_vistas))
+
+    def _grupos_nas_vistas(self, edificio) -> None:
+        for janela in self.janelas_3d:
+            if shiboken6.isValid(janela) and janela.edificio is edificio and janela.grupos_3d != edificio.grupos_3d:
+                janela.definir_grupos_3d(edificio.grupos_3d)
+
+    def abrir_3d_compatibilizacao(self, edificio=None):
+        """Vista 3D da estrutura com os IFC das disciplinas e o painel «Modelos» aberto, para carregar outros."""
+        janela = self.abrir_vista3d_em_janela(edificio)
+        if janela is not None:
+            janela.acoes_trilho["modelos"].setChecked(True)
+            janela._abrir_painel(0, True)
+            janela.setWindowTitle(f"Estructo • Compatibilização 3D • {janela.edificio.nome}")
+        return janela
+
+    def abrir_anotacao_no_3d(self, edificio, anotacao_id: str):
+        """Vista 3D na câmera em que a anotação foi feita, com as marcações dela."""
+        import copy
+        a = next((x for x in edificio.anotacoes if x.id == anotacao_id), None)
+        janela = self.abrir_vista3d_em_janela(edificio)
+        if a is None or janela is None:
+            return janela
+        # câmera e, nos itens feitos depois das vistas salvas (28/11/2026), corte, visibilidade e olho dos IFC
+        janela.aplicar_estado(a.camera, a.estado)
+        camada = janela.vista.marcacoes()
+        camada.marcacoes = copy.deepcopy(a.marcacoes)
+        janela.vista.desenhar_agora()
         return janela
 
     def _sincronizar_selecao_3d(self, itens) -> None:
         ids = {d[-1] for d in (i.data() for i in itens)
                if isinstance(d, tuple) and d and d[0] in ("pilar", "viga", "objeto_volumetria")}
         self._selecao_3d = frozenset(ids) | self._fora_da_arvore
+        if not self._do_3d:
+            self._chaves_3d = None                  # seleção pela árvore: o elemento inteiro, sem peça
         for vista in self._vistas_3d():
             if vista.cena.edificio is not None:
-                vista.selecionar(self._selecao_3d)
+                vista.selecionar(self._selecao_das_vistas())
         for planta in self._plantas():
             planta.selecionar(self._selecao_3d)
         self.tabelas.selecionar(self._selecao_3d)
@@ -1720,12 +2084,34 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self._ao_clicar_no_3d(ident, aditivo)
 
     def _ao_clicar_no_3d(self, ident: str, aditivo: bool) -> None:
-        """Clique no 3D: escolhe o elemento (Ctrl soma ou tira); clique no vazio sem Ctrl limpa a seleção."""
+        """Clique no 3D: escolhe o elemento (Ctrl soma ou tira); clique no vazio sem Ctrl limpa a seleção. O clique pode
+        trazer a peça (a ocorrência num pavimento, 28/11/2026): a árvore, o inspector e os comandos recebem o elemento
+        dela, e as vistas 3D, a peça (`_selecao_das_vistas`)."""
+        from estructo.cena3d import elemento_da_chave
+        chaves = set(self._chaves_3d if self._chaves_3d is not None else self._selecao_3d)
         if aditivo:
-            novo = self._selecao_3d ^ {ident} if ident else self._selecao_3d
+            novo = chaves ^ {ident} if ident else chaves
         else:
-            novo = frozenset({ident}) if ident else frozenset()
-        self._selecionar_do_3d(novo)
+            novo = {ident} if ident else set()
+        self._chaves_3d = frozenset(novo)
+        self._selecionar_do_3d(frozenset(elemento_da_chave(k) for k in novo))
+
+    def _ao_escolher_area(self, chaves, aditivo: bool) -> None:
+        """Seleção por área no 3D (fatia 4, 28/11/2026): as peças ou elementos pegos; Ctrl soma à seleção."""
+        from estructo.cena3d import elemento_da_chave
+        atuais = set(self._chaves_3d if self._chaves_3d is not None else self._selecao_3d)
+        novo = (atuais | set(chaves)) if aditivo else set(chaves)
+        self._chaves_3d = frozenset(novo)
+        self._selecionar_do_3d(frozenset(elemento_da_chave(k) for k in novo))
+
+    def _selecao_das_vistas(self) -> frozenset[str]:
+        """A seleção que vai às vistas 3D: a do projeto, com a peça escolhida no 3D no lugar do elemento dela."""
+        from estructo.cena3d import elemento_da_chave
+        if not self._chaves_3d:
+            return self._selecao_3d
+        pecas = {k for k in self._chaves_3d if elemento_da_chave(k) != k and elemento_da_chave(k) in self._selecao_3d}
+        trocados = {elemento_da_chave(k) for k in pecas}
+        return frozenset(pecas) | (self._selecao_3d - trocados)
 
     def _selecionar_do_3d(self, ids) -> None:
         """Leva uma seleção feita no 3D à árvore (e por ela ao inspector e às outras vistas 3D)."""
@@ -4155,6 +4541,23 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.show()
         return janela
 
+    def abrir_estabilidade_global(self, calcular=None):
+        """S.11c2: relatório de estabilidade global (casos de vento, combinações, FAVt, γz, α e a árvore de
+        explicação). O pórtico se resolve fora da linha da interface."""
+        from estructo_ui.janelas import estabilidade_global
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        try:
+            janela = estabilidade_global.abrir(self.projeto, e, self, calcular)
+        except Exception as erro:          # pórtico que não monta ou não resolve: a mensagem vai para a barra
+            self.lista_processamento.addItem(f"Estabilidade global: {erro}")
+            self.statusBar().showMessage(f"Estabilidade global: {str(erro)[:140]}", 8000)
+            return None
+        self.janela_estabilidade = janela
+        return janela
+
     def abrir_visualizador_grelha(self, resultado: str = "M"):
         """Fatia 1 (17/11/2026): visualizador de grelha do pavimento atual (modo Piso, como o do TQS): diagramas,
         deslocamentos, reações, cargas e a consulta do elemento. A grelha é vista e analisada por pavimento."""
@@ -4272,6 +4675,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("cargas.ler", self.mostrar_somatorio_cargas)
         r.definir_acao("analise.modelo_analitico", self.abrir_modelo_analitico)
         r.definir_acao("analise.visualizador_esforcos", self.abrir_visualizador_esforcos)     # TQS vs Estructo, 27/11
+        r.definir_acao("analise.estabilidade", self.abrir_estabilidade_global)                 # S.11c2
         # fatia 1 (17/11/2026): visualizador de grelha do pavimento e dimensionamento das vigas pela grelha
         r.definir_acao("analise.diagramas", lambda: self.abrir_visualizador_grelha("M"))
         r.definir_acao("analise.deformada", lambda: self.abrir_visualizador_grelha("w"))
@@ -4436,6 +4840,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("ver.area_maxima", self.area_maxima)
         r.definir_acao("documentacao.anotacoes", self.editar_anotacoes)              # D.2O.1
         r.definir_acao("bim.compatibilizacao", lambda: self.editar_anotacoes(compatibilizacao=True))
+        r.definir_acao("bim.relatorio_compatibilizacao", self.janela_compatibilizacao)
+        r.definir_acao("bim.importar_ifc", lambda: self.importar_ifc())            # 28/11/2026
+        r.definir_acao("bim.exportar_dxf_3d", lambda: self.exportar_dxf_3d())
+        r.definir_acao("bim.bcf", lambda: self._mostrar_menu(self.menu_bcf(), "bim.bcf"))
         r.definir_acao("documentacao.criar_folha", self.criar_folha)                 # D.2O.2
         r.definir_acao("documentacao.lista_emissao", self.editar_lista_emissao)
         r.definir_acao("documentacao.memorial", self.abrir_memorial)

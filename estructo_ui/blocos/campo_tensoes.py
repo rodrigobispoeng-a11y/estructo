@@ -97,6 +97,37 @@ def _m(v: float) -> str:
     return un.formatar_grandeza(v, "momento", com_unidade=True)
 
 
+
+# Barra de cores das vistas 3D do bloco: pequena e no canto inferior direito, abaixo do view cube (que ocupa o
+# canto superior direito), para não ficar por cima dele (Rodrigo, 28/11).
+BARRA_POSICAO = (0.90, 0.06)
+BARRA_ALTURA = 0.45
+BARRA_LARGURA_PX = 70
+
+
+def barra_escala(lut, titulo: str, formato: str):
+    from vtkmodules.vtkRenderingAnnotation import vtkScalarBarActor
+
+    barra = vtkScalarBarActor()
+    barra.SetLookupTable(lut)
+    barra.SetTitle(titulo)
+    barra.SetNumberOfLabels(5)
+    barra.SetLabelFormat(formato)
+    barra.SetMaximumWidthInPixels(BARRA_LARGURA_PX)
+    barra.SetBarRatio(0.30)
+    barra.SetVerticalTitleSeparation(10)         # título afastado do rótulo do topo
+    barra.UnconstrainedFontSizeOn()
+    barra.SetPosition(*BARRA_POSICAO)
+    barra.SetWidth(0.08)
+    barra.SetHeight(BARRA_ALTURA)
+    for tp in (barra.GetTitleTextProperty(), barra.GetLabelTextProperty()):
+        tp.SetColor(0.92, 0.92, 0.92)
+        tp.SetFontSize(10)
+        tp.ItalicOff()
+        tp.BoldOff()
+        tp.ShadowOff()
+    return barra
+
 class Vista3DCampo(QWidget):
     """O sólido colorido pelo campo escolhido, com corte, deformada, faixas apagadas, traços das tensões principais,
     reações e o marcador do valor máximo."""
@@ -193,7 +224,6 @@ class Vista3DCampo(QWidget):
         from vtkmodules.vtkFiltersCore import vtkThreshold
         from vtkmodules.vtkFiltersGeneral import vtkTableBasedClipDataSet
         from vtkmodules.vtkFiltersGeometry import vtkDataSetSurfaceFilter
-        from vtkmodules.vtkRenderingAnnotation import vtkScalarBarActor
         from vtkmodules.vtkRenderingCore import vtkActor, vtkDataSetMapper, vtkPolyDataMapper
 
         c, op = self.campo, self.opcoes
@@ -281,22 +311,7 @@ class Vista3DCampo(QWidget):
         if op["reacoes"]:
             atores += self._reacoes(h)
         atores += self._maximo(nome, xyz)
-        barra = vtkScalarBarActor()
-        barra.SetLookupTable(lut)
-        barra.SetTitle(TITULOS_VTK[nome])
-        barra.SetNumberOfLabels(6)
-        barra.SetLabelFormat("%.1f")
-        barra.SetMaximumWidthInPixels(110)
-        barra.UnconstrainedFontSizeOn()
-        barra.SetPosition(0.88, 0.12)
-        barra.SetHeight(0.75)
-        for tp in (barra.GetTitleTextProperty(), barra.GetLabelTextProperty()):
-            tp.SetColor(0.92, 0.92, 0.92)
-            tp.SetFontSize(12)
-            tp.ItalicOff()
-            tp.BoldOff()
-            tp.ShadowOff()
-        atores.append(barra)
+        atores.append(barra_escala(lut, TITULOS_VTK[nome], "%.1f"))
         return atores
 
     def _contorno(self, xyz, h) -> list:
@@ -754,7 +769,6 @@ class Vista3DTopologia(Vista3DCampo):
             vtkCleanPolyData, vtkPolyDataNormals, vtkTriangleFilter, vtkWindowedSincPolyDataFilter)
         from vtkmodules.vtkFiltersGeneral import vtkClipDataSet
         from vtkmodules.vtkFiltersGeometry import vtkDataSetSurfaceFilter
-        from vtkmodules.vtkRenderingAnnotation import vtkScalarBarActor
         from vtkmodules.vtkRenderingCore import vtkActor, vtkDataSetMapper, vtkPolyDataMapper
         from estructo.fundacoes.blocos.campo import VTK_DE_NAT
         top = self.campo
@@ -854,21 +868,7 @@ class Vista3DTopologia(Vista3DCampo):
         a0.SetMapper(sombra)
         a0.GetProperty().SetColor(0.75, 0.77, 0.80)
         a0.GetProperty().SetOpacity(0.06)
-        barra = vtkScalarBarActor()
-        barra.SetLookupTable(lut)
-        barra.SetTitle("Densidade")
-        barra.SetNumberOfLabels(6)
-        barra.SetLabelFormat("%.2f")
-        barra.SetMaximumWidthInPixels(110)
-        barra.UnconstrainedFontSizeOn()
-        barra.SetPosition(0.88, 0.12)
-        barra.SetHeight(0.75)
-        for tp_ in (barra.GetTitleTextProperty(), barra.GetLabelTextProperty()):
-            tp_.SetColor(0.92, 0.92, 0.92)
-            tp_.SetFontSize(12)
-            tp_.ItalicOff()
-            tp_.BoldOff()
-            tp_.ShadowOff()
+        barra = barra_escala(lut, "Densidade", "%.2f")
         return [a0] + camadas + self._trelica() + self._contorno(xyz, h) + self._pilares_estacas(h) + [barra]
 
 

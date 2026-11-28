@@ -224,6 +224,14 @@ def memorial_da_selecao(projeto, edificio, documento_ids, caminho, data: str = "
         doc = docs.get(i)
         if doc is None:
             continue
+        viga_id = (doc.aplicacao or {}).get("viga_id") if (doc.aplicacao or {}).get("tipo") == "viga" else None
+        if viga_id:                                         # M.3: a memória passo a passo do processamento
+            ms = mm.memorias_de_vigas(edificio, processamentos, viga_ids=[viga_id])
+            if not ms:
+                avisos.append(f"{doc.nome}: viga sem resultado do processamento; processe o pavimento para a memória "
+                              "de cálculo.")
+            memorias += ms
+            continue
         nomes = mm.nomes_do_detalhe_de_pilar(doc)
         if nomes:
             ms = mm.memorias_de_pilares(edificio, processamentos, nomes, projeto)

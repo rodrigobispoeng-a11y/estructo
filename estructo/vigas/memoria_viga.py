@@ -1,0 +1,216 @@
+"""M.3 (28/11/2026): a memória de cálculo da viga, seção a seção e vão a vão, no passo a passo das memórias do CYPE 3D,
+com o passo que não atende apontado (pedido do Eng. Rodrigo). Sem Qt.
+
+Nada é recalculado: os números saem do processamento do pavimento (`vigas.processamento.VigaProcessada`: o
+`dimensionamento.ResultadoViga` e as `servico.FlechaVao`), o mesmo que a tela de Resultados, o relatório (#719) e o
+detalhe usam (lição 51 do HANDOFF, «um elemento, um motor»). As contas escritas são as que o motor fez, com os números
+dele.
+
+Unidades: as da tela (tf, tf·m), cm e cm² nas seções e armaduras, mm nas bitolas. O motor da flexão trabalha em kN·cm;
+a escrita converte (`unidades.KN_POR_TF`).
+
+Seções da memória (a numeração do PDF aponta o passo exato que não atende):
+1. dados da viga (seção, vãos, materiais, cobrimento, modelo de cálculo da cortante);
+2. uma seção de flexão por seção de cálculo (o positivo de cada vão e o negativo de cada apoio): Md, d, x/d e
+   domínio, ductilidade (14.6.4.3), armadura mínima (17.3.5.2.1) e máxima (17.3.5.2.4);
+3. uma seção de cortante por trecho (vão): biela (17.4.2.2 ou 17.4.2.3), Vc e Vsw, Asw calculada e mínima (17.4.1.1.1),
+   estribos adotados (18.3.3.2) e, com torção, a interação (17.7.2.2);
+4. uma seção de flecha por vão (17.3.2.1.2 e 13.3, Tabela 13.3).
+
+Fissuração (17.3.3) e ancoragem nos apoios (18.3.2.4) não ficam no resultado do processamento: entram na M.3b.
+"""
+from __future__ import annotations
+
+from estructo import memoria as me
+from estructo.unidades import KN_POR_TF
+
+NORMA = "NBR 6118:2023"
+CATEGORIA = "Vigas"
+
+
+def _br(v: float, casas: int = 2) -> str:
+    t = f"{v:.{casas}f}"
+    if t.lstrip("-").strip("0.") == "":
+        t = t.lstrip("-")
+    return t.replace(".", ",")
+
+
+def _tf(v_kn: float, casas: int = 2) -> str:
+    return _br(v_kn / KN_POR_TF, casas)
+
+
+def _situacao(ok: bool) -> str:
+    return me.ATENDE if ok else me.NAO_ATENDE
+
+
+def _dados(vp, d) -> me.Secao:
+    en, p = vp.entrada, d.parametros
+    vaos = ", ".join(f"{v.indice}{' (balanço)' if v.balanco else ''}: ℓ0 = {_br(v.livre)} m" for v in en.vaos)
+    modelo = (f"modelo II, θ = {_br(p.theta, 0)}°" if "II" in str(p.modelo) else "modelo I, θ = 45°")
+    pares = [("Seção", f"bw × h = {_br(en.b * 100, 0)} × {_br(en.h * 100, 0)} cm"),
+             ("Comprimento do eixo", f"{_br(en.comprimento)} m"), ("Vãos", vaos),
+             ("Apoios", ", ".join(a.nome for a in en.apoios) or "—"),
+             ("Concreto", f"C{_br(p.fck, 0)}"), ("Aço", f"fyk = {_br(p.fyk, 0)} MPa; estribos fywk = {_br(p.fywk, 0)} MPa"),
+             ("Cobrimento nominal", f"{_br(p.cobrimento * 100, 1)} cm"),
+             ("Cortante", f"{modelo}, estribos a {_br(p.alpha, 0)}° (17.4.2)")]
+    if p.delta < 1.0:
+        pares.append(("Redistribuição dos negativos", f"δ = {_br(p.delta)} (14.6.4.3)"))
+    return me.Secao("Dados da viga", [me.ChaveValor(pares)])
+
+
+def _flexao(s) -> me.Secao:
+    """17.2.2 e 17.3.5.2: o resultado da flexão é do motor (`flexao.ResultadoFlexao`, em kN·cm e cm)."""
+    r = s.resultado
+    face = "inferior (positivo)" if r.positivo else "superior (negativo)"
+    xd_lim = s.xd_lim if s.xd_lim is not None else r.conc.xd_lim
+    pares = [("Posição", f"s = {_br(s.s)} m do início do eixo"),
+             ("Md", f"{_tf(s.md)} tf·m, tração na face {face}"),
+             ("Seção de cálculo", f"bw = {_br(r.sec.bw, 1)} cm, h = {_br(r.sec.h, 1)} cm"
+              + (f", mesa bf = {_br(r.sec.bf, 1)} cm, hf = {_br(r.sec.hf, 1)} cm" if r.sec.bf > r.sec.bw + 1e-9
+                 else "")),
+             ("Altura útil", f"d = {_br(r.d, 1)} cm"),
+             ("Linha neutra", f"x = {_br(r.x, 2)} cm; x/d = {_br(r.x_d, 3)}; domínio {r.dominio}"),
+             ("Armadura calculada", f"As = {_br(r.as_calc)} cm²"
+              + (f"; armadura dupla, As′ = {_br(r.as_comp)} cm²" if r.armadura_dupla else ""))]
+    v_duct = me.Verificacao(
+        "Ductilidade da seção", r.x_d, xd_lim, "", f"{NORMA} 14.6.4.3",
+        _situacao(r.x_d <= xd_lim + 1e-9), expressao="x/d ≤ (x/d)lim",
+        calculo=f"x/d = {_br(r.x_d, 3)} {'≤' if r.x_d <= xd_lim + 1e-9 else '>'} {_br(xd_lim, 3)}"
+                + (" (armadura dupla limita x)" if r.armadura_dupla else ""))
+    v_min = me.Verificacao(
+        "Armadura longitudinal mínima", r.as_min, r.as_adotada, "cm²", f"{NORMA} 17.3.5.2.1", me.ATENDE,
+        expressao="As ≥ As,mín (Md,mín = 0,8·W0·fctk,sup)",
+        calculo=f"As,calc = {_br(r.as_calc)} cm²; As,mín = {_br(r.as_min)} cm² → As = {_br(r.as_adotada)} cm²",
+        construtiva=True)
+    total = r.as_adotada + r.as_comp
+    v_max = me.Verificacao(
+        "Armadura longitudinal máxima", total, r.as_max, "cm²", f"{NORMA} 17.3.5.2.4", _situacao(r.ok),
+        expressao="As + As′ ≤ As,máx = 0,04·Ac",
+        calculo=f"As + As′ = {_br(total)} cm² {'≤' if r.ok else '>'} As,máx = {_br(r.as_max)} cm²")
+    return me.Secao(f"{s.rotulo}: flexão (17.2.2 e 17.3.5.2)", [me.ChaveValor(pares), v_duct, v_min, v_max])
+
+
+def _cortante(t, rotulo: str) -> me.Secao:
+    """17.4.2 (motor `cortante.ResultadoCortante`, kN e cm), estribos de 18.3.3.2 e torção de 17.7.2.2."""
+    c, e = t.cortante, t.estribos
+    eh_ii = "II" in str(c.modelo)
+    k_vrd2 = ("0,54·αv2·fcd·bw·d·sen²θ·(cotgα + cotgθ)" if eh_ii else "0,27·αv2·fcd·bw·d")
+    pares = [("VSd", f"{_tf(c.vsd)} tf" + (f" (reduzido junto ao apoio para Asw: {_tf(c.vsd_asw)} tf, 17.4.1.2.1)"
+                                           if c.vsd_asw is not None else "")),
+             ("Altura útil e largura", f"d = {_br(c.d, 1)} cm; bw = {_br(c.bw, 1)} cm"),
+             ("αv2", f"1 − fck/250 = {_br(c.av2, 3)}"),
+             ("Parcela do concreto", f"Vc = {_tf(c.vc)} tf"),
+             ("Parcela dos estribos", f"Vsw = VSd − Vc = {_tf(c.vsw)} tf"),
+             ("Armadura transversal", (f"Asw,calc = {_br(c.asw_calc * 100)} cm²/m; Asw,mín = 0,2·fctm/fywk·bw = "
+                                       f"{_br(c.asw_min * 100)} cm²/m (17.4.1.1.1)"))]
+    biela = me.Verificacao(
+        "Compressão da biela", c.vsd / KN_POR_TF, c.vrd2 / KN_POR_TF, "tf",
+        f"{NORMA} {'17.4.2.3' if eh_ii else '17.4.2.2'}", _situacao(c.bielas_ok), expressao=f"VSd ≤ VRd2 = {k_vrd2}",
+        calculo=f"VSd = {_tf(c.vsd)} tf {'≤' if c.bielas_ok else '>'} VRd2 = {_tf(c.vrd2)} tf")
+    blocos: list = [me.ChaveValor(pares), biela]
+    if e is not None:
+        asw = e.total * 100.0
+        exig = max(c.asw, e.total_min) * 100.0
+        ok_asw = asw + 1e-6 >= c.asw * 100.0
+        blocos.append(me.Verificacao(
+            "Estribos adotados", exig, asw, "cm²/m", f"{NORMA} 17.4.2", _situacao(ok_asw),
+            expressao="Asw,adot = n·Aφ/s ≥ máx(Asw,calc; Asw,mín)",
+            calculo=f"{e.texto()}: {e.ramos}·{_br(e.area_ramo, 3)}/{_br(e.s, 1)} = {_br(asw)} cm²/m "
+                    f"{'≥' if ok_asw else '<'} {_br(exig)} cm²/m"))
+        ok_s = e.s <= e.s_max + 1e-9
+        blocos.append(me.Verificacao(
+            "Espaçamento dos estribos", e.s, e.s_max, "cm", f"{NORMA} 18.3.3.2", _situacao(ok_s),
+            expressao="s ≤ smáx (0,6·d ≤ 30 cm, ou 0,3·d ≤ 20 cm com VSd > 0,67·VRd2)",
+            calculo=f"s = {_br(e.s, 1)} cm {'≤' if ok_s else '>'} smáx = {_br(e.s_max, 1)} cm", construtiva=True))
+        ok_st = e.st <= e.st_max + 1e-9
+        blocos.append(me.Verificacao(
+            "Distância entre ramos", e.st, e.st_max, "cm", f"{NORMA} 18.3.3.2", _situacao(ok_st),
+            expressao="st ≤ st,máx (d ≤ 80 cm, ou 0,6·d ≤ 35 cm com VSd > 0,20·VRd2)",
+            calculo=f"st = {_br(e.st, 1)} cm {'≤' if ok_st else '>'} st,máx = {_br(e.st_max, 1)} cm",
+            construtiva=True))
+        ok_phi = e.phi <= e.phi_max + 1e-9
+        blocos.append(me.Verificacao(
+            "Bitola do estribo", e.phi, e.phi_max, "mm", f"{NORMA} 18.3.3.2", _situacao(ok_phi and e.phi >= 5.0),
+            expressao="5 mm ≤ φt ≤ bw/10",
+            calculo=f"φt = {_br(e.phi, 1)} mm; bw/10 = {_br(e.phi_max, 1)} mm", construtiva=True))
+    tor = t.torcao
+    if tor is not None:
+        blocos.append(me.ChaveValor([
+            ("TSd", f"{_tf(tor.tsd / 100.0)} tf·m"),
+            ("Parede fina equivalente", (f"he = {_br(tor.parede.he, 1)} cm; Ae = {_br(tor.parede.ae, 0)} cm²; "
+                                         f"ue = {_br(tor.parede.ue, 0)} cm")),
+            ("TRd2", f"{_tf(tor.trd2 / 100.0)} tf·m (17.5.1.5)"),
+            ("Armaduras de torção", (f"A90/s = {_br(tor.a90 * 100)} cm²/m por ramo; Asl/ue = "
+                                     f"{_br(tor.asl_adotada * 100)} cm²/m (17.5.1.6)"))]))
+        ok_t = tor.ok
+        blocos.append(me.Verificacao(
+            "Interação cortante e torção nas bielas", tor.interacao, 1.0, "", f"{NORMA} 17.7.2.2", _situacao(ok_t),
+            expressao="VSd/VRd2 + TSd/TRd2 ≤ 1",
+            calculo=f"{_tf(tor.vsd)}/{_tf(tor.vrd2)} + {_tf(tor.tsd / 100.0)}/{_tf(tor.trd2 / 100.0)} = "
+                    f"{_br(tor.interacao, 3)} {'≤' if ok_t else '>'} 1"))
+    return me.Secao(f"{rotulo}: força cortante" + (" e torção (17.4, 17.5 e 17.7)" if tor is not None
+                                                     else " (17.4 e 18.3.3.2)"), blocos)
+
+
+def _flecha(f) -> me.Secao:
+    """17.3.2.1 e 13.3: a flecha do vão pela grelha não linear (D-287), com a fluência de 17.3.2.1.2."""
+    cm = 100.0
+    pares = [("Vão efetivo", f"ℓ = {_br(f.vao)} m (14.6.2.4)"),
+             ("Flecha imediata", f"ai = {_br(f.ai * cm)} cm (grelha não linear, combinação quase permanente)"),
+             ("Fluência", (f"ξ(t0 = {_br(f.t0 or 0.0, 1)} meses) = {_br(f.xi_t0, 3)}; ρ′ = {_br(f.rho_c * 100, 3)} %; "
+                           f"αf = Δξ/(1 + 50·ρ′) = {_br(f.alpha_f, 3)}")),
+             ("Flecha total", f"at = ai·(1 + αf) = {_br(f.at * cm)} cm")]
+    if f.a0 and f.compensavel:
+        pares.append(("Contraflecha", f"a0 = {_br(f.a0 * cm)} cm (descontada: limite de aceitabilidade visual)"))
+    ok = f.ok
+    v = me.Verificacao(
+        "Flecha (aceitabilidade sensorial)", f.a_verif * cm, f.lim * cm, "cm", f"{NORMA} 13.3, Tabela 13.3",
+        _situacao(ok), combinacao="quase permanente", expressao=f"a ≤ ℓ/{f.lim_den}",
+        calculo=f"a = {_br(f.a_verif * cm)} cm {'≤' if ok else '>'} ℓ/{f.lim_den} = {_br(f.lim * cm)} cm")
+    return me.Secao(f"Vão {f.indice}{' (balanço)' if f.balanco else ''}: flecha (17.3.2.1 e 13.3)",
+                    [me.ChaveValor(pares), v])
+
+
+def memoria_da_viga(vp, pavimento_id: str = "", pavimento: str = "") -> me.Memoria:
+    nome = f"Viga {vp.nome}" + (f" ({pavimento})" if pavimento else "")
+    m = me.Memoria(vp.viga_id, nome, CATEGORIA, pavimento_id)
+    d = vp.dimensionamento
+    if not vp.ok or d is None or vp.entrada is None:
+        motivo = vp.erro or "sem dimensionamento"
+        m.secoes.append(me.Secao("Dimensionamento", [me.Verificacao(
+            "Dimensionamento da viga", None, None, "", NORMA, me.NAO_VERIFICADO, observacao=motivo)]))
+        m.pendencias.append(f"viga não dimensionada: {motivo}")
+        return m
+    m.secoes.append(_dados(vp, d))
+    m.secoes += [_flexao(s) for s in d.flexao]
+    balanco = {v.indice: v.balanco for v in vp.entrada.vaos}
+    for k, t in enumerate(d.cortante):
+        mesmos = [x for x in d.cortante if x.vao == t.vao]
+        rot = f"Vão {t.vao}{' (balanço)' if balanco.get(t.vao) else ''}"
+        if len(mesmos) > 1:
+            rot += f", trecho {mesmos.index(t) + 1}"
+        m.secoes.append(_cortante(t, rot))
+    m.secoes += [_flecha(f) for f in vp.flechas]
+    if not vp.flechas:
+        m.pendencias.append("flechas não calculadas no processamento (sem combinação quase permanente ou sem grelha)")
+    # avisos do motor (mínima adotada, armadura dupla...): observações na seção de dados, não pendências (a pendência
+    # condiciona a conclusão; o que não atende já está apontado no passo)
+    m.secoes[0].blocos += [me.Aviso(me.limpar(str(a))) for a in d.avisos]
+    return m
+
+
+def memorias_do_processamento(edificio, processamentos_vigas: dict) -> list[me.Memoria]:
+    """As memórias das vigas de cada pavimento processado ({pavimento_id: ProcessamentoGrelha}), na ordem dos
+    pavimentos de cima para baixo e das vigas no pavimento."""
+    nomes = {p.id: p.nome for p in edificio.pavimentos}
+    ordem = [p.id for p in sorted(edificio.pavimentos, key=lambda p: p.cota, reverse=True)]
+    saida = []
+    for pid in ordem:
+        proc = (processamentos_vigas or {}).get(pid)
+        if proc is None:
+            continue
+        for vp in proc.vigas.values():
+            if vp.protensao is not None:          # viga protendida: memória do VigaCalc (fora desta fatia)
+                continue
+            saida.append(memoria_da_viga(vp, pid, nomes.get(pid, "")))
+    return saida

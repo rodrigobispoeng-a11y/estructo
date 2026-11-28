@@ -179,11 +179,24 @@ def memorias_de_pilares(edificio, processamentos, nomes=None, projeto=None) -> l
     return mp.memorias_do_processamento(edificio, proc, opcoes_de, gama_c=gama_c)
 
 
+def memorias_de_vigas(edificio, processamentos, pavimento_id: str = "", viga_ids=None) -> list:
+    """M.3: as memórias passo a passo das vigas a partir do processamento das grelhas (`processamentos["vigas"]`,
+    {pavimento_id: ProcessamentoGrelha}, guardado pela janela); com `pavimento_id`, só as desse pavimento; com
+    `viga_ids`, só essas vigas. Sem processamento, nenhuma."""
+    from estructo.vigas import memoria_viga as mv
+    procs = (processamentos or {}).get("vigas") or {}
+    if pavimento_id:
+        procs = {k: v for k, v in procs.items() if k == pavimento_id}
+    ms = mv.memorias_do_processamento(edificio, procs)
+    return [m for m in ms if viga_ids is None or m.elemento_id in set(viga_ids)]
+
+
 def memorias_do_edificio(edificio, pavimento_id: str = "", processamentos=None, projeto=None) -> tuple[list, list]:
     """As memórias dos elementos detalhados do edifício (documentos do projeto feitos por aplicação), na ordem dos
     documentos; com `pavimento_id`, só os desse pavimento. Devolve (memórias, avisos dos que não puderam ser
     refeitos). M.1: com `processamentos` ({"pilares": ProcessamentoPilares}), os pilares do processamento entram com
-    a memória passo a passo (no memorial do edifício; o de um pavimento não tem pilares, que são do edifício)."""
+    a memória passo a passo (no memorial do edifício; o de um pavimento não tem pilares, que são do edifício). M.3: as
+    vigas processadas (`processamentos["vigas"]`) entram do mesmo modo, também no memorial do pavimento."""
     memorias, avisos = [], []
     for doc in edificio.documentos:
         if pavimento_id and doc.pavimento_id != pavimento_id:
@@ -195,6 +208,7 @@ def memorias_do_edificio(edificio, pavimento_id: str = "", processamentos=None, 
             continue
         if m is not None:
             memorias.append(m)
+    memorias += memorias_de_vigas(edificio, processamentos, pavimento_id)          # M.3
     if not pavimento_id:
         memorias += memorias_de_pilares(edificio, processamentos, projeto=projeto)
     return memorias, avisos

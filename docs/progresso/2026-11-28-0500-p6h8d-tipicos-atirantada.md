@@ -20,5 +20,9 @@ cortina em balanço».
 - Capturas da emissão (folhas A0, A0, A1) fora do repositório, em `capturas/P.6h8d/` da pasta do projeto: mostram o
   desenho do escritório.
 
-Pendências: ok visual do Eng. Rodrigo; cabeçalho da tabela do item 4 em Romans fica mais largo que a Arial do modelo e
-encosta nas linhas da coluna.
+Ajustes pedidos em 28/11/2026 (23h42 e 23h43 em Cuiabá): estacas dos croquis em planta do item 7 no passo do
+projeto (justaposta encostadas, a manta do modelo cai nas juntas; decisão do cartão «Encostadas, manta nas juntas»),
+chamadas «ESTACAS» nos centros novos e seta «SOLO» afastada das estacas (`estacas_planta` do detalhe paramétrico);
+cabeçalho da tabela do item 4 com letra de 3 mm (`alturas`).
+
+Pendência: ok visual do Eng. Rodrigo.

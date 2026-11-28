@@ -29,7 +29,7 @@ def _cadastrar(dxf: str, c: dict, biblioteca: str) -> None:
     det = tp.de_regiao_dxf(dxf, tuple(c["caixa"]), c["nome"], c["categoria"], int(c["escala"]), c.get("unidade", "cm"),
                            [tuple(t) for t in c.get("trocas", [])], c.get("tabelas", []), c.get("descricao", ""),
                            [tuple(r) for r in c.get("cinza_claro", [])], c.get("condicionais", []),
-                           c.get("blocos", []))
+                           c.get("blocos", []), c.get("estacas_planta", []), c.get("alturas", []))
     bib = dt.abrir(biblioteca) if Path(biblioteca).exists() else dt.BibliotecaDetalhes()
     if det.categoria not in bib.categorias:
         dt.criar_categoria(bib, det.categoria)

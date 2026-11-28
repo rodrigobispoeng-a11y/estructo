@@ -263,6 +263,9 @@ def valores_atirantada(edificio, cortina, resultado, cota_planta: float) -> tupl
     campos["COTA_Z2_FUNDO"] = cm(fundo - zs[1]) if len(zs) > 1 and fundo > zs[1] else branco
     campos["COTA_FICHA"] = cm(d["ficha"])
     campos["COTA_D"] = cm(d["D"])
+    # croquis em planta do item 7 (pedido de 28/11/2026): as estacas no passo do projeto, entre eixos / diâmetro
+    # (justaposta 1: encostadas, a manta do modelo cai nas juntas)
+    campos[tp.CAMPO_PASSO_ESTACAS] = d["s"] / d["D"]
     campos["SOLUCAO"] = _solucao(d, seg, t)
     # sequência de escavação: por linha, a escavação até a cota de execução, a viga de ancoragem (a linha na altura
     # da viga de coroamento não tem: a própria viga a carrega) e a linha; depois as fundações e as lajes de baixo

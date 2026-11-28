@@ -130,7 +130,8 @@ NIVEL_CINZA_CLARO = "Enchimento: hachura cinza clara do modelo"
 
 
 def de_regiao_dxf(origem, caixa, nome: str, categoria: str, escala: int, unidade: str = "cm", trocas=(),
-                  tabelas=(), descricao: str = "", cinza_claro=(), condicionais=(), blocos=()) -> dt.DetalheTipico:
+                  tabelas=(), descricao: str = "", cinza_claro=(), condicionais=(), blocos=(),
+                  estacas_planta=(), alturas=()) -> dt.DetalheTipico:
     """O detalhe típico paramétrico de uma região do DXF: as entidades inteiras dentro de `caixa` = (x0, y0, x1, y1),
     nas unidades do desenho (as que cruzam a borda, como a moldura, ficam de fora). `trocas`: [(texto do modelo,
     texto com campo)]. `tabelas`: [{"nome", "colunas": [x...], "y_dados": y da linha de baixo do cabeçalho,
@@ -142,7 +143,10 @@ def de_regiao_dxf(origem, caixa, nome: str, categoria: str, escala: int, unidade
     dos valores (pedido de 27/11/2026: o preenchimento entre as estacas «varia se é estaca espaçada, justaposta ou
     secante»); quando sai, o que está abaixo da caixa, na faixa x dela, sobe `sobe` (unidades do desenho). Uma troca
     pode ter caixa: `(antes, depois, (x0, y0, x1, y1))`, só para os textos dentro dela. `blocos`: [{"campo", "caixa"}]:
-    o parágrafo do modelo na caixa vira um campo que desce linha a linha (`_blocos_de_texto`)."""
+    o parágrafo do modelo na caixa vira um campo que desce linha a linha (`_blocos_de_texto`). `estacas_planta`:
+    [{"caixa", "y", "x0", "x1", "raio"}]: fileira de estacas em planta de um croqui, redesenhada pelo passo do projeto
+    (`_estacas_em_planta`). `alturas`: [{"caixa", "altura_mm"}]: os textos com a inserção na caixa passam a essa
+    altura de papel, cada linha mantendo o centro (pedido de 28/11/2026: cabeçalho da tabela do item 4 com 3 mm)."""
     import ezdxf
     from ezdxf import bbox
 
@@ -180,6 +184,15 @@ def de_regiao_dxf(origem, caixa, nome: str, categoria: str, escala: int, unidade
                                  for i, n in enumerate(base)]
     def _cx(c):
         return None if c is None else ((c[0] - x0) * u, (c[1] - y0) * u, (c[2] - x0) * u, (c[3] - y0) * u)
+    for al in alturas:
+        cx0, cy0, cx1, cy1 = _cx(al["caixa"])
+        for a in detalhe.anotacoes:
+            if a.tipo == "Texto" and a.texto and cx0 <= a.pontos[0][0] <= cx1 and cy0 <= a.pontos[0][1] <= cy1:
+                antes = float(a.altura_texto or 0.0)
+                depois = float(al["altura_mm"])
+                meio = LARGURA_LETRA * (antes - depois) * escala / 1000.0 * len(a.texto) / 2.0
+                a.pontos = [(a.pontos[0][0] + meio, a.pontos[0][1])] + list(a.pontos[1:])
+                a.altura_texto = depois
     descem = _blocos_de_texto(detalhe, [{"campo": b["campo"], "caixa": _cx(b["caixa"])} for b in blocos])
     trocas = [(t[0], t[1], _cx(t[2]) if len(t) > 2 else None) for t in trocas]
     achados = trocar_textos(detalhe, trocas)
@@ -201,7 +214,11 @@ def de_regiao_dxf(origem, caixa, nome: str, categoria: str, escala: int, unidade
                       "caixa": [(cx0 - x0) * u, (cy0 - y0) * u, (cx1 - x0) * u, (cy1 - y0) * u],
                       "sobe": float(cnd.get("sobe", 0.0)) * u})
     detalhe.descricao = descricao
-    detalhe.parametros = {"tabelas": specs, "condicionais": conds, "descem": descem}
+    fileiras = [{"caixa": list(_cx(f["caixa"])), "y": (f["y"] - y0) * u, "x0": (f["x0"] - x0) * u,
+                 "x1": (f["x1"] - x0) * u, "raio": f["raio"] * u,
+                 "afasta": [list(_cx(c)) for c in f.get("afasta", [])], "folga": float(f.get("folga", 0.0)) * u}
+                for f in estacas_planta]
+    detalhe.parametros = {"tabelas": specs, "condicionais": conds, "descem": descem, "estacas_planta": fileiras}
     return detalhe
 
 
@@ -397,7 +414,59 @@ def preencher(detalhe: dt.DetalheTipico, campos: dict, tabelas: dict | None = No
     for spec in (detalhe.parametros or {}).get("tabelas", []):
         if tabelas and spec["nome"] in tabelas:
             _tabela(doc, spec, tabelas[spec["nome"]])
+    passo = campos.get(CAMPO_PASSO_ESTACAS)
+    if passo:
+        for f in (detalhe.parametros or {}).get("estacas_planta", []):
+            _estacas_em_planta(doc, f, float(passo))
     return doc
+
+
+CAMPO_PASSO_ESTACAS = "PASSO_ESTACAS"     # espaçamento entre eixos / diâmetro (justaposta 1, espaçada > 1, secante < 1)
+
+
+def _estacas_em_planta(doc, f: dict, passo_rel: float) -> None:
+    """P.6h8d (pedido do Eng. Rodrigo, 28/11/2026: «ajuste a indicação das estacas em planta»): a fileira de estacas do
+    croqui sai no passo do projeto (entre eixos = passo_rel × diâmetro do desenho): os círculos do modelo na linha `y`
+    entre `x0` e `x1` saem e entram outros, a partir da estaca cortada da ponta direita (o arco em `x1`, que fica)
+    para a esquerda até `x0`; as chamadas que apontavam para o centro de uma estaca vão para o centro da mais próxima.
+    `afasta`: caixas de chamadas (a seta «SOLO» do modelo, que aponta o solo atrás das estacas) que sobem até ficar a
+    `folga` das estacas novas quando alguma delas chega mais perto que isso."""
+    from estructo.desenho import documento as dd
+    r, y, xa, xb = f["raio"], f["y"], f["x0"], f["x1"]
+    tol = 0.05 * r
+    velhos, fica = [], []
+    for o in doc.objetos:
+        p = o.primitiva
+        if (p is not None and p.tipo == "Círculo" and abs(p.raio - r) <= tol and abs(p.pontos[0][1] - y) <= tol
+                and xa - tol <= p.pontos[0][0] <= xb - r):
+            velhos.append(p.pontos[0])
+            nivel = o.nivel
+            continue
+        fica.append(o)
+    if not velhos:
+        return
+    doc.objetos = fica
+    p = 2.0 * r * passo_rel
+    novos, k = [], 1
+    while xb - k * p >= xa - tol:
+        novos.append((xb - k * p, y))
+        k += 1
+    for c in novos:
+        doc.objetos.append(dd.ObjetoDesenho(nivel, primitiva=dt.Primitiva("Círculo", [c], raio=r)))
+    for cx0, cy0, cx1, cy1 in f.get("afasta", []):
+        grupo = [o for o in doc.objetos if (c := _caixa(o)) is not None and cx0 - EPS <= c[0] and c[2] <= cx1 + EPS
+                 and cy0 - EPS <= c[1] and c[3] <= cy1 + EPS]
+        pts = [pt for o in grupo for q in (o.primitiva, o.anotacao) if q is not None for pt in q.pontos]
+        falta = max((r + f.get("folga", 0.0) - math.dist(pt, c) for pt in pts for c in novos), default=0.0)
+        if falta > 0:
+            for o in grupo:
+                _mover(o, falta)
+    for o in doc.objetos:                                   # chamadas para o centro de uma estaca do modelo
+        q = o.primitiva
+        if q is None or q.tipo not in ("Linha", "Polilinha"):
+            continue
+        q.pontos = [min(novos, key=lambda c: math.dist(c, pt)) if any(math.dist(pt, v) <= tol for v in velhos)
+                    else pt for pt in q.pontos]
 
 
 __all__ = ["de_regiao_dxf", "preencher", "campos_do_detalhe", "trocar_textos", "transladar"]

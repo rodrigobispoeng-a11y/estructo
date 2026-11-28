@@ -142,6 +142,7 @@ def test_valores_da_atirantada_a_mao(c12):
     assert [campos[k] for k in ("COTA_Z1", "COTA_Z2", "COTA_Z1_N1", "COTA_N1_Z2", "COTA_Z2_FUNDO", "COTA_FICHA",
                                 "COTA_D")] == ["200", "500", "100", "200", "300", "370", "60"]
     assert (campos["LL_1"], campos["LA_1"]) == ("8,00", "6,00")
+    assert campos[tp.CAMPO_PASSO_ESTACAS] == pytest.approx(1.0)                         # justaposta: s = D = 0,60
     # solução: P0 = 200 kN = 20,4 tf → «20 tf»; monobarra √(4·804/π) = 32,0 mm
     sol = campos["SOLUCAO"].split("\n")
     assert sol[:2] == ["SOLUÇÃO PARA O TRECHO:", "a. Ficha adotada: 3,70 metros"]
@@ -178,3 +179,43 @@ def test_detalhar_a_atirantada_com_e_sem_o_modelo(tmp_path, c12):
         assert "CARGA DE TRABALHO= 24 tf" in _textos(tip[0])
     finally:
         dt.definir_biblioteca_do_escritorio(None)
+
+
+def test_estacas_em_planta_no_passo_do_projeto_e_cabecalho_em_3mm(tmp_path):
+    """Pedidos de 28/11/2026: «ajuste a indicação das estacas em planta» (justaposta: encostadas, a manta nas juntas)
+    e «sobre o cabeçalho, deixe a letra com 3 mm». Croqui sintético como o do modelo: estacas de raio 40 cm em y = 0,
+    espaçadas 240 cm (x = 0, 240, 480) e a cortada no fim (arco em x = 720); chamada para o centro da do meio; seta
+    «SOLO» logo acima da linha. Oráculo à mão: passo 1 (justaposta) → centros 720 − 80k ≥ 0: 640, 560, …, 0 (9);
+    a chamada vai ao centro novo mais próximo de (240, 0): (240, 0); a seta sobe até ficar a 15 cm das estacas."""
+    caminho = tmp_path / "croqui.dxf"
+    doc = ezdxf.new("R2010")
+    doc.header["$INSUNITS"] = 5
+    msp = doc.modelspace()
+    for x in (0, 240, 480):
+        msp.add_circle((x, 0), 40)
+    msp.add_arc((720, 0), 40, 31, 310)
+    msp.add_line((240, 0), (300, 200))                                   # chamada «ESTACAS»
+    msp.add_line((640, 45), (690, 100))                                  # seta «SOLO», ponta 5 cm acima da estaca
+    msp.add_text("Nível de escavação", height=30).set_placement((0, 400))
+    doc.saveas(caminho)
+    m = tp.de_regiao_dxf(caminho, (-100, -100, 900, 500), "Croqui", ct.CATEGORIA, 75, "cm",
+                         estacas_planta=[{"caixa": (-60, -60, 800, 60), "y": 0, "x0": 0, "x1": 720, "raio": 40,
+                                          "afasta": [(630, 41, 700, 110)], "folga": 15}],
+                         alturas=[{"caixa": (-10, 390, 10, 410), "altura_mm": 3.0}])
+    cab = next(a for a in m.anotacoes if a.tipo == "Texto")
+    assert cab.altura_texto == pytest.approx(3.0)
+    # 30 cm a 1:75 = 4 mm → 3 mm: o texto encolhe pelo centro (largura estimada 0,8·h por letra)
+    assert cab.pontos[0][0] == pytest.approx(1.0 + tp.LARGURA_LETRA * (4.0 - 3.0) * 75 / 1000 * len(cab.texto) / 2)
+    doc_p = tp.preencher(m, {tp.CAMPO_PASSO_ESTACAS: 1.0}, {})
+    centros = sorted(round(o.primitiva.pontos[0][0] - 1.0, 6) for o in doc_p.objetos
+                     if o.primitiva is not None and o.primitiva.tipo == "Círculo")
+    assert centros == pytest.approx([0.8 * k for k in range(9)])
+    linhas = [o.primitiva.pontos for o in doc_p.objetos if o.primitiva is not None and o.primitiva.tipo == "Linha"]
+    assert any(p[0] == pytest.approx((3.4, 1.0)) for p in linhas)                        # (240, 0) + origem (100, 100)
+    seta = next(p for p in linhas if p[1][0] == pytest.approx(7.9))
+    # ponta (640, 45) a 45 cm do centro novo (640, 0), menos que 40 + 15 = 55: sobe 10 cm (y 55 → 1,55 m com a origem)
+    assert seta[0][1] == pytest.approx(1.55)
+    # espaçada como no modelo (passo 3): os círculos voltam a 0, 240, 480
+    doc_e = tp.preencher(m, {tp.CAMPO_PASSO_ESTACAS: 3.0}, {})
+    assert sorted(round(o.primitiva.pontos[0][0] - 1.0, 6) for o in doc_e.objetos
+                  if o.primitiva is not None and o.primitiva.tipo == "Círculo") == pytest.approx([0.0, 2.4, 4.8])

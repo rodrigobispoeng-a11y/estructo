@@ -5,13 +5,17 @@ Oráculo: a geometria do caso C12 (`test_cortina_p6h8._caso_com_lajes`) à mão,
 - viga de coroamento b = 0,80 m, h = 0,75 m; estacas ø 0,60 m a s = 0,60 m, 11 estacas; o eixo da estaca k fica em
   X = b/2 + k·s (a viga começa b/2 antes da 1ª estaca, `cortina_desenho.viga_de_coroamento`);
 - topo 0,00, arrasamento −0,75: Z = 0 no arrasamento;
-- linha 1 de tirantes a z = 2,00 m do topo: elevação −2,00 → Z = −2,00 − (−0,75) = −1,25; longarina 0,60 × 0,60 do
-  eixo das estacas para a escavação (Y de −0,60 a 0, item 8.54/D-187), de Z −1,55 a −0,95;
-- tirante: 3 por linha, a L/n = 2,00 m a partir do meio vão (1,00; 3,00; 5,00 m do eixo da 1ª estaca), da face da
-  longarina (Y = −0,60) para o solo (+Y) inclinado de 15°, livre 8 m + bulbo 6 m;
+- linha 1 de tirantes a z = 2,00 m do topo: elevação −2,00 → Z = −2,00 − (−0,75) = −1,25; longarina 0,60 × 0,60
+  entrando 10 cm na estaca (D-720): face interna em −(0,30 − 0,10) = −0,20, Y de −0,80 a −0,20, Z de −1,55 a −0,95;
+- tirante: 3 por linha, a L/n = 2,00 m a partir do meio vão (1,00; 3,00; 5,00 m do eixo da 1ª estaca), levados à
+  junta entre estacas mais perto ((k + ½)·0,60: 0,90; 2,70; 5,10, D-720), da face da longarina (Y = −0,80) para o solo
+  (+Y) inclinado de 15°, livre 8 m + bulbo 6 m;
+- cabeça DYWIDAG (ETA-05/0123) para A_s = 804 mm²: barra 32 WR, placa 180 × 180 × 40 mm, porca 2099 com 90 mm, ponta de
+  90 mm; cunha (detalhe 1:10): e = (0,15·sen 15° + 0,03)/cos 15° = 0,071251 m; a barra começa em
+  s = −(0,071251 + 0,040 + 0,090 + 0,090) = −0,291251 m;
 - caixa deslizante de 5 m (pedido do Eng. Rodrigo, 28/11/2026): a cortina tem L + b = 6,00 + 0,80 = 6,80 m; de 0 a
-  5 m entram as estacas de eixo 0,40 + 0,60·k ≤ 5 (k ≤ 7: E1 a E8) e os tirantes de cabeça em 1,40 e 3,40 m; de 1,80
-  a 6,80 m, as de k ≥ 2,33 (E4 a E11) e os tirantes em 3,40 e 5,40 m.
+  5 m entram as estacas de eixo 0,40 + 0,60·k ≤ 5 (k ≤ 7: E1 a E8) e os tirantes de cabeça em 1,30 e 3,10 m; de 1,80
+  a 6,80 m, as de k ≥ 2,33 (E4 a E11) e os tirantes em 3,10 e 5,50 m.
 """
 from __future__ import annotations
 
@@ -70,38 +74,53 @@ def test_trecho_montado(colocacao):
     ys = [p[1] for x in vc for p in x.pontos]
     zs = [p[2] for x in vc for p in x.pontos]
     assert -0.40 < min(ys) and max(ys) < 0.40 and 0.0 < min(zs) and max(zs) < 0.75
-    # longarina da linha 1: Y de −0,60 a 0, Z de −1,55 a −0,95
+    # longarina da linha 1: Y de −0,80 a −0,20, Z de −1,55 a −0,95
     l1 = [x for x in c.barras if x.id.startswith("L1:")]
     ys = [p[1] for x in l1 for p in x.pontos]
     zs = [p[2] for x in l1 for p in x.pontos]
-    assert -0.60 < min(ys) and max(ys) < 0.0
+    assert -0.80 < min(ys) and max(ys) < -0.20
     assert -1.55 < min(zs) and max(zs) < -0.95
-    # o concreto da longarina centrado na linha: Y de −0,60 a 0 e Z de −1,55 a −0,95
+    # o concreto da longarina centrado na linha: Y de −0,80 a −0,20 e Z de −1,55 a −0,95
     h = next(x for x in colocacao.hospedeiros if x.id.startswith("L1:"))
     us = [h.origem[1] + p[0] for p in h.contorno]
     vs = [h.origem[2] + p[1] for p in h.contorno]
-    assert (min(us), max(us), min(vs), max(vs)) == pytest.approx((-0.60, 0.0, -1.55, -0.95))
+    assert (min(us), max(us), min(vs), max(vs)) == pytest.approx((-0.80, -0.20, -1.55, -0.95))
 
 
 def test_tirantes(colocacao):
     t1 = sorted((x for x in colocacao.barras if x.id.startswith("T1.")), key=lambda x: x.pontos[0][0])
     assert len(t1) == 2 and all(x.papel == oc.TIRANTE for x in t1)
     al = math.radians(15.0)
-    for x, xp in zip(t1, (1.0, 3.0)):
+    assert all(x.bitola == 32.0 for x in t1)
+    for x, xp in zip(t1, (0.90, 2.70)):
         a, z = x.pontos
-        # a barra começa na porca, 10 cm antes da face da longarina, e vai até o fim do bulbo (8 + 6 m)
-        cabeca = (0.40 + xp, -0.60, -1.25)
-        assert a == pytest.approx((cabeca[0], cabeca[1] - 0.10 * math.cos(al), cabeca[2] + 0.10 * math.sin(al)))
+        # a barra começa na ponta além da porca e vai até o fim do bulbo (8 + 6 m)
+        cabeca = (0.40 + xp, -0.80, -1.25)
+        s0 = -0.291251
+        assert a == pytest.approx((cabeca[0], cabeca[1] + s0 * math.cos(al), cabeca[2] - s0 * math.sin(al)), abs=1e-6)
         assert z == pytest.approx((cabeca[0], cabeca[1] + 14.0 * math.cos(al), cabeca[2] - 14.0 * math.sin(al)))
     bulbos = [p for p in colocacao.pecas if p.tipo == "bulbo"]
     assert len(bulbos) == 4
+    # placa 180 × 180 × 40 mm e porca sextavada de 60 mm entre faces, 90 mm de comprimento
+    import numpy as np
+    placa = next(p for p in colocacao.pecas if p.tipo == "placa")
+    v = np.asarray(placa.vertices)
+    assert v[:, 0].max() - v[:, 0].min() == pytest.approx(0.180)
+    assert len(v) == 8
+    assert np.linalg.norm(v[4] - v[0]) == pytest.approx(0.040)
+    porca = next(p for p in colocacao.pecas if p.tipo == "porca")
+    v = np.asarray(porca.vertices)
+    assert v[:, 0].max() - v[:, 0].min() == pytest.approx(0.060 / math.sqrt(3.0) * 2 * math.cos(math.pi / 6) * 1.0,
+                                                          abs=0.07)
+    assert np.linalg.norm(v[6] - v[0]) == pytest.approx(0.090)
+    assert {p.tipo for p in colocacao.pecas} == {"bulbo", "cunha", "placa", "porca", "tubo"}
 
 
 def test_caixa_deslizante(docs):
     from estructo.colisao import colocacao as co
     c = co.do_documento(next(d for d in docs if d.nome.endswith("ESTACAS")), inicio=1.8)
     assert {b.id.split(":")[0] for b in c.barras if b.id.startswith("E")} == {f"E{k}" for k in range(4, 12)}
-    assert sorted(round(x.pontos[0][0], 6) for x in c.barras if x.id.startswith("T1.")) == [3.4, 5.4]
+    assert sorted(round(x.pontos[0][0], 6) for x in c.barras if x.id.startswith("T1.")) == [3.1, 5.5]
     # as longitudinais da viga cortadas no plano X = 1,80 (a ponta da viga em 6,80 continua a do detalhe)
     vc = [x for x in c.barras if x.id.startswith("VC:") and x.papel == "longitudinal"]
     assert vc and min(p[0] for x in vc for p in x.pontos) == pytest.approx(1.80)

@@ -99,7 +99,8 @@ def dados_do_trecho(cortina, trecho, seg: dict, cota_planta: float) -> dict:
         "armadura": {"n": int(trecho.armadura["n"]), "diameter": float(trecho.armadura["diameter"]),
                      "espiral": dict(trecho.armadura["espiral"]), "cobrimento": float(trecho.armadura["cobrimento"])},
         "fck": float(seg["materials"]["fck"]),
-        "tirantes": _tirantes_do_trecho(seg, float(trecho.comprimento)),
+        "tirantes": _tirantes_do_trecho(seg, float(trecho.comprimento), float(trecho.s_real), int(trecho.n_estacas),
+                                        cortina.tipologia),
         "longarinas": _longarinas_do_trecho(trecho, seg),
         "posicoes_viga": [{k: p[k] for k in ("N", "papel", "descricao", "phi", "quantidade", "comprimento", "espacamento")}
                           | {"perfil": (p.get("colocacao") or {}).get("perfil"),
@@ -118,7 +119,30 @@ def _longarinas_do_trecho(trecho, seg: dict) -> list[dict]:
     return [{k: float(v) if hasattr(v, "dtype") else v for k, v in asdict(a).items()} for a in lg.armaduras(trecho, seg)]
 
 
-def _tirantes_do_trecho(seg: dict, L: float) -> list[dict]:
+def posicoes_nas_juntas(posicoes, s: float, n: int, tipologia: str) -> list[float]:
+    """D-720 (Eng. Rodrigo, 28/11/2026, depois do 3D de armaduras): o tirante passa na junta entre estacas, não pela
+    gaiola de uma delas: na justaposta e na espaçada, no meio do vão entre eixos ((k + ½)·s); na secante, no eixo da
+    primária (k ímpar, sem armadura). Cada posição L/n do motor vai à junta mais perto (no empate, a de antes), sem
+    repetir."""
+    if n < 2:
+        return list(posicoes)
+    if "SECANTE" in str(tipologia).upper():
+        juntas = [k * s for k in range(1, n, 2)]
+    else:
+        juntas = [(k + 0.5) * s for k in range(n - 1)]
+    saida, livres = [], list(juntas)
+    for x in posicoes:
+        if not livres:
+            saida.append(x)
+            continue
+        j = min(livres, key=lambda v: (round(abs(v - x), 9), v))      # empate: a junta de antes
+        livres.remove(j)
+        saida.append(j)
+    return saida
+
+
+def _tirantes_do_trecho(seg: dict, L: float, s: float | None = None, n: int | None = None,
+                        tipologia: str = "") -> list[dict]:
     """P.6h8c: as linhas de tirantes do trecho como peças (`tirantes.pecas_linhas` do app, item 8.47i: n tirantes a
     L/n, longarina na linha abaixo da viga), com a pré-carga e o caráter da linha."""
     from estructo.fundacoes.cortinas.motor.cortina import tirantes as mti
@@ -130,7 +154,10 @@ def _tirantes_do_trecho(seg: dict, L: float) -> list[dict]:
         fonte = linhas[x["linha"] - 1]
         lg = x["longarina"]
         saida.append(dict(linha=x["linha"], z=x["z"], alpha=x["alpha"], n=x["n"], espacamento=x["espacamento"],
-                          L_l=x["L_l"], L_b=x["L_b"], D_b=x["D_b"], A_s=x["A_s"], posicoes=list(x["posicoes"]),
+                          L_l=x["L_l"], L_b=x["L_b"], D_b=x["D_b"], A_s=x["A_s"],
+                          posicoes=(posicoes_nas_juntas(x["posicoes"], s, n, tipologia) if s and n
+                                    else list(x["posicoes"])),
+                          sistema=fonte.get("sistema") or "DYWIDAG",
                           P0=float(fonte["P0"]),
                           carater=fonte["carater"], longarina=None if lg is None else dict(b=lg["b"], h=lg["h"])))
     return saida
@@ -254,18 +281,26 @@ def _faixa(p0, p1, meia: float) -> list:
     return [(p0[0] + nx, p0[1] + ny), (p1[0] + nx, p1[1] + ny), (p1[0] - nx, p1[1] - ny), (p0[0] - nx, p0[1] - ny)]
 
 
+def face_interna_longarina(raio_estaca: float) -> float:
+    """x da face interna da longarina no corte (0 no eixo das estacas, escavação para −x): EMBUTIMENTO_LONGARINA para
+    dentro da face da estaca (D-720)."""
+    from estructo.fundacoes.cortinas.motor.cortina.tirantes import EMBUTIMENTO_LONGARINA
+    return -max(float(raio_estaca) - EMBUTIMENTO_LONGARINA, 0.0)
+
+
 def _tirante_no_corte(f: sd._Folha, tir: dict, topo: float, x_face: float, x_solo: float,
-                      x_tras: float) -> float:
+                      x_tras: float, raio_estaca: float = 0.0) -> float:
     """Desenha uma linha de tirantes; devolve o x mais à direita ocupado."""
     t = f.t
     al = math.radians(tir["alpha"])
     u = (math.cos(al), -math.sin(al))
     y = topo - tir["z"]
     lg = tir.get("longarina")
-    if lg:                                    # longarina: do eixo das estacas para a escavação, centrada na linha
-        _concreto(f, [(-lg["b"], y - lg["h"] / 2), (0.0, y - lg["h"] / 2), (0.0, y + lg["h"] / 2),
-                      (-lg["b"], y + lg["h"] / 2)])
-        x_face = -lg["b"]
+    if lg:                                    # longarina: centrada na linha, entrando 10 cm na estaca (D-720)
+        xi = face_interna_longarina(raio_estaca)
+        _concreto(f, [(xi - lg["b"], y - lg["h"] / 2), (xi, y - lg["h"] / 2), (xi, y + lg["h"] / 2),
+                      (xi - lg["b"], y + lg["h"] / 2)])
+        x_face = xi - lg["b"]
     h = (x_face, y)
     nx, ny = -u[1], u[0]
     cab = _cabeca(f, h, u, (x_tras - h[0]) / u[0])            # cabeça como na referência do Eng. Rodrigo (28/11)
@@ -323,7 +358,7 @@ def documento_corte(d: dict, nome: str) -> dd.DocumentoDesenho:
     for tir in d.get("tirantes") or ():
         na_viga = tir["z"] < h - 1e-9
         x_fim = max(x_fim, _tirante_no_corte(f, tir, topo, -rv if na_viga else -re_, re_ + w,
-                                             rv if na_viga else re_))
+                                             rv if na_viga else re_, re_))
     # solo contido (direita): linha do terreno no topo e faixa em Γ junto à estaca até o pé
     xt = max(rv + RESERVA, x_fim + 0.6)
     if d.get("tirantes"):                     # P.6h8c: a profundidade das linhas, encadeada do topo, do lado escavado
@@ -526,7 +561,8 @@ def documento_estacas(d: dict, nome: str) -> dd.DocumentoDesenho:
     armadura = arm.Armadura(n_barras=int(a["n"]), phi_l_mm=float(a["diameter"]),
                             phi_t_mm=float(a["espiral"]["diameter"]), s_cm=round(float(a["espiral"]["passo"]) * 100, 6),
                             cobrimento_cm=round(float(a["cobrimento"]) * 100, 6),
-                            comprimento_m=float(d["comprimento_estaca"]))
+                            # D-720: a armadura para no cobrimento da ponta (antes ia até ela, sem cobrimento)
+                            comprimento_m=round(float(d["comprimento_estaca"]) - float(a["cobrimento"]), 6))
     ra = arm.verificar(res, armadura, par, arm.Cargas())
     doc = de.documento_de_resultado(res, ra, par, _armadas(d), f"{nome} ESTACAS", ESCALA_ESTACA,
                                     apoio="VIGA", cota_topo=float(d["arrasamento"]), titulos=False)

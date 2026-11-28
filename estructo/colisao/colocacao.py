@@ -2441,8 +2441,6 @@ def _mover(barras, hosp, contatos, dx: float, dy: float, dz: float, prefixo: str
 
 
 LADOS_FUSTE_CORTINA = 16
-BITOLA_TIRANTE_PADRAO = 32.0          # mm, documento antigo sem a área do aço do tirante (A_s)
-CABECA_TIRANTE = 0.10                 # m, a barra sai da face do concreto até a porca (só vista)
 
 
 ESTRIBOS_AMOSTRA = 3                  # estribos do topo e do fim do trecho reto da 1ª estaca que passam pelo cobrimento
@@ -2473,6 +2471,7 @@ def barras_cortina(d: dict, dados_estaca: dict | None, nome: str, janela: tuple 
     from estructo.aplicacoes import cortina_desenho as cd
     from estructo.colisao import viga_3d
     from estructo.colisao.cena import _solido, tubo
+    from estructo.fundacoes.cortinas import cabeca_tirante as ct
     b, hv = d["viga"]["b"], d["viga"]["h"]
     D, s, n = d["D"], d["s"], int(d["n_estacas"])
     x_eixo0 = b / 2.0
@@ -2507,7 +2506,8 @@ def barras_cortina(d: dict, dados_estaca: dict | None, nome: str, janela: tuple 
     res, arm = cd.viga_de_coroamento(d, nome)
     for chave, prefixo, (res_, arm_), dx, dy, dz in (
             [("viga", "VC:", (res, arm), 0.0, -b / 2.0, 0.0)]
-            + [("longarina", f"L{a['linha']}:", cd.longarina(d, a, nome), x_eixo0 - D / 2.0, -a["b"],
+            + [("longarina", f"L{a['linha']}:", cd.longarina(d, a, nome), x_eixo0 - D / 2.0,
+                cd.face_interna_longarina(D / 2.0) - a["b"],
                 d["topo"] - a["z"] - d["arrasamento"] - a["h"] / 2.0) for a in d.get("longarinas") or ()]):
         bv, hvv, cv = viga_3d.barras(viga_3d.modelo(res_, arm_))
         bv, hvv, cv = _mover(bv, hvv, cv, dx, dy, dz, prefixo)
@@ -2520,23 +2520,29 @@ def barras_cortina(d: dict, dados_estaca: dict | None, nome: str, janela: tuple 
         al = math.radians(tir["alpha"])
         u = (0.0, math.cos(al), -math.sin(al))
         lg = tir.get("longarina")
-        y_face = -b / 2.0 if tir["z"] < hv - 1e-9 or not lg else -lg["b"]
+        na_viga = tir["z"] < hv - 1e-9 or not lg
+        y_face = -b / 2.0 if na_viga else cd.face_interna_longarina(D / 2.0) - lg["b"]
+        espessura = b if na_viga else lg["b"]                  # estrutura atravessada pelo tubo de proteção
         z_t = d["topo"] - tir["z"] - d["arrasamento"]
-        phi = math.sqrt(4.0 * float(tir["A_s"]) / math.pi) if tir.get("A_s") else BITOLA_TIRANTE_PADRAO
+        cab, avisos = ct.cabeca(tir.get("A_s"), tir.get("sistema") or ct.SISTEMA_PADRAO)
         L = d["comprimento_trecho"]
         posicoes = tir.get("posicoes") or [(j + 0.5) * L / tir["n"] for j in range(int(tir["n"]))]
         for j, xp in enumerate(posicoes, start=1):
             if janela is not None and not _na_janela(x_eixo0 + xp, janela):
                 continue
+            nome_t = f"T{tir['linha']}.{j}"
             h0 = (x_eixo0 + xp, y_face, z_t)
-            ponto = lambda t_: tuple(h0[k] + u[k] * t_ for k in range(3))
-            bt = b3.Barra3D(f"T{tir['linha']}.{j}", (ponto(-CABECA_TIRANTE), ponto(tir["L_l"] + tir["L_b"])),
-                            bitola=phi, aco="tirante", uso=oc.TIRANTE, papel=oc.TIRANTE, elemento="tirante")
+            geo = _cabeca_tirante_3d(h0, al, cab, espessura)
+            ponto = geo["ponto"]
+            bt = b3.Barra3D(nome_t, (ponto(geo["s_barra"]), ponto(tir["L_l"] + tir["L_b"])),
+                            bitola=cab.d_nominal * 1000.0, aco=cab.nome, uso=oc.TIRANTE, papel=oc.TIRANTE,
+                            elemento="tirante")
             partes.setdefault("tirante", []).append(bt)
-            bulbo = b3.Barra3D(f"bulbo{tir['linha']}.{j}", (ponto(tir["L_l"]), ponto(tir["L_l"] + tir["L_b"])),
+            bulbo = b3.Barra3D(f"bulbo{nome_t}", (ponto(tir["L_l"]), ponto(tir["L_l"] + tir["L_b"])),
                                bitola=float(tir["D_b"]) * 1000.0)
-            pecas.append(_solido(f"T{tir['linha']}.{j}:bulbo", f"T{tir['linha']}.{j}", "bulbo", tubo(bulbo),
-                                 COR_BULBO, OPACIDADE_BULBO))
+            pecas.append(_solido(f"{nome_t}:bulbo", nome_t, "bulbo", tubo(bulbo), COR_BULBO, OPACIDADE_BULBO))
+            for chave, malha, cor, opac in geo["pecas"]:
+                pecas.append(_solido(f"{nome_t}:{chave}", nome_t, chave, malha, cor, opac))
     return partes, hosp, contatos, pecas
 
 
@@ -2614,6 +2620,66 @@ def janelas_cortina(d: dict) -> dict:
     """Comprimento total da cortina no 3D (o da viga de coroamento), o da janela e o passo do deslocamento (s)."""
     total = float(d["comprimento_trecho"]) + float(d["viga"]["b"])
     return {"total": total, "comprimento": min(JANELA_CORTINA, total), "passo": float(d["s"])}
+
+
+COR_ACO_CABECA = (0.42, 0.43, 0.45)     # placa e porca de aço
+COR_CUNHA = (0.74, 0.74, 0.72)          # bloco de apoio de concreto/graute
+COR_TUBO = (0.20, 0.20, 0.22)           # bainha de PEAD
+OPACIDADE_TUBO = 0.35
+LADOS_CILINDRO = 24
+
+
+def _malha_prisma(base, vetor) -> "cn.Malha":
+    """Prisma de base convexa `base` (pontos 3D, anti-horário visto de fora pelo lado oposto a `vetor`) extrudado de
+    `vetor`."""
+    import numpy as np
+    base = [np.asarray(p, dtype=float) for p in base]
+    v = np.asarray(vetor, dtype=float)
+    n = len(base)
+    vert = np.vstack(base + [p + v for p in base])
+    tri = []
+    for i in range(1, n - 1):
+        tri += [(0, i + 1, i), (n, n + i, n + i + 1)]
+    for i in range(n):
+        k = (i + 1) % n
+        tri += [(i, k, n + k), (i, n + k, n + i)]
+    are = [(i, (i + 1) % n) for i in range(n)] + [(n + i, n + (i + 1) % n) for i in range(n)] + \
+          [(i, n + i) for i in range(n)]
+    return cn.Malha(vert, np.asarray(tri, dtype=np.int64), np.asarray(are, dtype=np.int64))
+
+
+def _cabeca_tirante_3d(h0, al: float, cab, espessura: float) -> dict:
+    """Cabeça do tirante em tamanho real (Eng. Rodrigo, 28/11/2026; D-720): bloco de apoio em cunha na face da
+    estrutura (as medidas típicas do detalhe 1:10, `cortina_desenho._cabeca`), placa quadrada e porca sextavada
+    abaulada pela tabela do sistema (`fundacoes.cortinas.cabeca_tirante`), a ponta da barra além da porca e o tubo de
+    proteção atravessando a estrutura. `h0`: ponto da face no eixo do tirante; o tirante vai para +Y descendo α.
+    Devolve {ponto(s), s_barra, pecas=[(chave, malha, cor, opacidade)]}; s ao longo do tirante a partir da face."""
+    from estructo.aplicacoes import cortina_desenho as cd
+    u = (0.0, math.cos(al), -math.sin(al))
+    nv = (0.0, math.sin(al), math.cos(al))                 # normal ao tirante no plano do corte, para cima
+    ex = (1.0, 0.0, 0.0)
+
+    def P(s_, v=0.0, w=0.0):
+        return tuple(h0[k] + u[k] * s_ + nv[k] * v + ex[k] * w for k in range(3))
+    meia = cd.CUNHA_L / 2.0
+    e = (meia * abs(nv[1]) + cd.CUNHA_MIN) / abs(u[1])     # a face da frente da cunha (como no corte)
+    q1, q2 = P(-e, meia), P(-e, -meia)
+    cunha = [(h0[0], h0[1], q1[2]), q1, q2, (h0[0], h0[1], q2[2])]
+    cunha = [(p[0] - meia, p[1], p[2]) for p in cunha]
+    pecas = [("cunha", _malha_prisma(cunha, (2.0 * meia, 0.0, 0.0)), COR_CUNHA, 1.0)]
+    pl = cab.placa_l / 2.0
+    placa = [P(-e, -pl, -pl), P(-e, pl, -pl), P(-e, pl, pl), P(-e, -pl, pl)]
+    pecas.append(("placa", _malha_prisma(placa, tuple(-x * cab.placa_e for x in u)), COR_ACO_CABECA, 1.0))
+    s_porca = -e - cab.placa_e
+    rv = cab.porca_af / math.sqrt(3.0)                      # sextavado: raio do vértice pela medida entre faces
+    sext = [P(s_porca, rv * math.cos(math.pi / 3 * k), rv * math.sin(math.pi / 3 * k)) for k in range(6)]
+    pecas.append(("porca", _malha_prisma(sext, tuple(-x * cab.porca_l for x in u)), COR_ACO_CABECA, 1.0))
+    s_barra = s_porca - cab.porca_l - cab.ponta
+    s_tras = espessura / abs(u[1])
+    from estructo.colisao.cena import tubo
+    tb = b3.Barra3D("tubo", (P(-e), P(s_tras)), bitola=cab.tubo_d * 1000.0)
+    pecas.append(("tubo", tubo(tb, lados=LADOS_CILINDRO), COR_TUBO, OPACIDADE_TUBO))
+    return {"ponto": P, "s_barra": s_barra, "pecas": pecas}
 
 
 COR_BULBO = (0.62, 0.60, 0.55)          # calda de cimento, cinza do concreto um pouco mais escuro

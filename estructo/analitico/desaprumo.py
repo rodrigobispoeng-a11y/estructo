@@ -161,9 +161,12 @@ def _deslocamento(u_no, o):
 
 
 def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot], c: cm.CombinacaoAnalise,
-           pavimentos: int | None = None) -> GamaZ:
-    """γz da combinação de ELU (ver o cabeçalho)."""
-    rc = cm.combinar(resultados, c)
+           pavimentos: int | None = None, deslocamentos: cm.CombinacaoAnalise | None = None) -> GamaZ:
+    """γz da combinação de ELU (ver o cabeçalho). `deslocamentos`: outra combinação dos casos só para os deslocamentos
+    do ΔM (as cargas seguem os fatores de `c`); é o FAVt do relatório de estabilidade (S.11c2,
+    `estabilidade.favt`). Sem ela, cargas e deslocamentos são os de `c`."""
+    cu = deslocamentos if deslocamentos is not None else c
+    rc = cm.combinar(resultados, cu)
     barras = {b.id: b for b in snap.barras}
     fatores = dict(c.parcelas)
     z0 = min(snap.no(v.no).z for v in snap.vinculos) if snap.vinculos else min(n.z for n in snap.nos)
@@ -199,7 +202,7 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
         """Deslocamento horizontal na direção d no ponto x da barra (S.4b; linear se recusado)."""
         if bid not in lineares:
             try:
-                loc = cm.deslocamento_combinado(snap, resultados, c, cm.Estacao(bid, x, lado))
+                loc = cm.deslocamento_combinado(snap, resultados, cu, cm.Estacao(bid, x, lado))
                 e = eixos_de[bid]
                 g = [sum(loc[k] * e[k][j] for k in range(3)) for j in range(2)]
                 return g[0] * d[0] + g[1] * d[1]

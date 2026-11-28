@@ -144,6 +144,8 @@ DICAS_BOTOES = {
     "analise.visualizador_esforcos": "Esforços e deslocamentos do pórtico espacial e das grelhas em 3D, como o "
                                      "visualizador do TQS: diagramas em cores com legenda, pavimento inicial e final, "
                                      "árvore do edifício e os dados do elemento escolhido.",
+    "analise.estabilidade": "Estabilidade global com o vento: γz e α de cada caso, FAVt e γz de cada combinação, "
+                            "gráfico polar por ângulo e a explicação de cada número (15.5.2 e 15.5.3).",
     "analise.diagramas": "Diagramas de momento da grelha do pavimento, por combinação.",
     "analise.deformada": "Deformada (flechas) da grelha do pavimento, por combinação.",
     "analise.reacoes": "Reações de apoio da grelha do pavimento, por combinação.",
@@ -179,6 +181,16 @@ DICAS_BOTOES = {
     "documentacao.memorial": "Memorial de cálculo do edifício selecionado, em PDF.",
     # --- BIM e geotecnia ----------------------------------------------------------------------------------------------
     "bim.compatibilizacao": "Anotações de compatibilização com as outras disciplinas.",
+    "bim.importar_ifc": "Abre o 3D da compatibilização e carrega o IFC de outra disciplina (arquitetura, hidráulica, "
+                        "sanitário, elétrica…) na mesma origem da estrutura.",
+    "bim.exportar_dxf_3d": "Grava o 3D da estrutura (só os elementos estruturais, sem os IFC das outras disciplinas) "
+                           "em DXF: cada peça como bloco de faces 3D, uma camada por tipo (pilares, vigas, lajes, "
+                           "fundações), em metros, para abrir no AutoCAD, Revit, SketchUp ou Navisworks.",
+    "bim.bcf": "Exporta os itens da compatibilização em BCF 2.1 (.bcfzip) ou importa o BCF de outra disciplina, com "
+               "comentários, vista e captura.",
+    "bim.relatorio_compatibilizacao": "Relatório de compatibilização: as disciplinas em cartões; clique para ver os "
+                                      "itens, as vistas capturadas e os comentários. Gera o PDF e abre o 3D com os IFC "
+                                      "das disciplinas.",
     "bim.importar_tqs": "Cria no projeto um edifício novo a partir de uma pasta do TQS: plantas, pilares, vigas, "
                         "lajes, escadas e cargas.",
     "bim.enviar_tqs": "Grava numa pasta nova, fora do TQS, o que o Modelador do TQS precisa para montar este edifício: "

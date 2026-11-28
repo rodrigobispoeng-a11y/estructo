@@ -306,12 +306,200 @@ def _recortar_encontros(prismas, somente) -> dict[str, list[Prisma]]:
     saida: dict[str, list[Prisma]] = {}
     for p in alvos:
         vistos: dict[str, Prisma] = {}
+        parciais: dict[str, Prisma] = {}
         for cel in celulas(caixas[p.id], p):
             for q in indice.get(cel, ()):
                 if q.id not in vistos and _caixas_tocam(caixas[q.id], caixas[p.id]) and ganha(q, p):
                     vistos[q.id] = q
-        saida.setdefault(p.elemento_id, []).extend(recortar(p, vistos.values()))
+                elif q.id not in parciais and _caixas_tocam(caixas[q.id], caixas[p.id]) and ganha_em_parte(q, p):
+                    parciais[q.id] = q
+        pedacos = recortar(p, [*vistos.values(), *parciais.values()])
+        pedacos += _sob_e_sobre(p, list(vistos.values()), list(parciais.values()), len(pedacos))
+        saida.setdefault(p.elemento_id, []).extend(pedacos)
+    _aparar_estacas(saida, todos)
+    _recortar_em_3d(saida, todos)
+    marcar_emendas(saida, todos)
     return saida
+
+
+# 28/11/2026 (Eng. Rodrigo, «recorte próprio agora»): encontros que o recorte em planta não resolve, cortados em 3D
+# (`recorte_malha`): a viga alavanca na superfície da sapata ou do bloco (a sapata chanfrada recebe a viga pela rampa)
+# e a escada na laje, na viga e no pilar em que chega (o lance sobe inclinado). Sem sobreposição: a tela, o IFC e os
+# volumes que saem dele contam o concreto uma vez só.
+CORTADORES_3D = {"VigaAlavanca": ("Sapata", "Bloco"), "Escada": ("Laje", "Viga", "Pilar")}
+
+
+def _caixa_3d(p) -> tuple:
+    x0, y0, x1, y1 = _caixa(p)
+    return x0, y0, p.z0, x1, y1, p.z1
+
+
+def _recortar_em_3d(saida: dict[str, list[Prisma]], todos) -> None:
+    from estructo.geometria.recorte_malha import recortar_solido
+    tipos = {t for ts in CORTADORES_3D.values() for t in ts}
+    cortadores = [q for q in todos if q.tipo in tipos]
+    if not cortadores:
+        return
+    caixas = {q.id: _caixa_3d(q) for q in cortadores}
+    for lista in saida.values():
+        for k, p in enumerate(lista):
+            aceitos = CORTADORES_3D.get(p.tipo)
+            if not aceitos:
+                continue
+            cp = _caixa_3d(p)
+            perto = [q for q in cortadores if q.tipo in aceitos and q.elemento_id != p.elemento_id
+                     and all(caixas[q.id][i] < cp[i + 3] - TOL_Z and cp[i] < caixas[q.id][i + 3] - TOL_Z
+                             for i in range(3))]
+            if perto:
+                novo = recortar_solido(p, perto)
+                if novo is not None:
+                    lista[k] = novo
+    for chave in list(saida):
+        saida[chave] = [p for p in saida[chave] if p is not None]
+
+
+def _aneis_da_malha(p: Prisma) -> list[tuple]:
+    """Anéis na ordem e no sentido da malha da vista (contorno anti-horário, furos horários): o sólido fica à
+    esquerda de cada lado."""
+    def aberto(anel):
+        pts = list(anel)
+        if len(pts) > 1 and pts[0] == pts[-1]:
+            pts.pop()
+        return pts
+    contorno = aberto(p.contorno)
+    if pg.area_assinada(contorno) < 0:
+        contorno.reverse()
+    saida = [contorno]
+    for f in p.furos:
+        f = aberto(f)
+        if pg.area_assinada(f) > 0:
+            f.reverse()
+        saida.append(f)
+    return saida
+
+
+def _contido(a, b, c, d, tol: float = 1e-6) -> bool:
+    """O segmento ab está sobre o segmento cd (colinear e dentro dele)."""
+    dx, dy = d[0] - c[0], d[1] - c[1]
+    n2 = dx * dx + dy * dy
+    if n2 < tol * tol:
+        return False
+    n = math.sqrt(n2)
+    for q in (a, b):
+        if abs((q[0] - c[0]) * dy - (q[1] - c[1]) * dx) / n > tol:
+            return False
+        t = ((q[0] - c[0]) * dx + (q[1] - c[1]) * dy) / n2
+        if t < -tol / n or t > 1 + tol / n:
+            return False
+    return True
+
+
+def _dentro(ponto, q: Prisma) -> bool:
+    if pg.ponto_no_poligono(ponto, q.contorno) != pg.DENTRO:
+        return False
+    return all(pg.ponto_no_poligono(ponto, f) == pg.FORA for f in q.furos)
+
+
+def marcar_emendas(saida: dict[str, list[Prisma]], todos) -> None:
+    """Sem linhas fantasmas (pedido do Eng. Rodrigo de 27/11/2026): onde um prisma termina e outro do MESMO elemento
+    começa na mesma cota, com o lado sobre um lado do outro e o sólido do mesmo lado (emenda de lances do pilar,
+    trechos empilhados), a face lateral continua plana e a aresta do anel some da vista. Entre elementos diferentes a
+    linha fica (o Trimble desenha o contorno de cada objeto)."""
+    grupos: dict[str, list[Prisma]] = {}
+    for lista in saida.values():
+        for p in lista:
+            if not getattr(p, "vertices", ()) and p.tipo not in ("Cubeta", "Enchimento"):
+                grupos.setdefault(p.elemento_id, []).append(p)
+    for lista in saida.values():
+        for k, p in enumerate(lista):
+            outros = grupos.get(p.elemento_id, [])
+            if len(outros) < 2 or getattr(p, "vertices", ()) or p.tipo in ("Cubeta", "Enchimento"):
+                continue
+            acima = [q for q in outros if q is not p and abs(q.z0 - p.z1) <= TOL_Z]
+            abaixo = [q for q in outros if q is not p and abs(q.z1 - p.z0) <= TOL_Z]
+            if not acima and not abaixo:
+                continue
+            marcas = set()
+            for ia, anel in enumerate(_aneis_da_malha(p)):
+                m = len(anel)
+                for i in range(m):
+                    a, b = anel[i], anel[(i + 1) % m]
+                    comp = math.dist(a, b)
+                    if comp < 1e-9:
+                        continue
+                    # ponto 1 mm para dentro do sólido (à esquerda do lado), no meio dele
+                    meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+                    dentro = (meio[0] - (b[1] - a[1]) / comp * 1e-3, meio[1] + (b[0] - a[0]) / comp * 1e-3)
+                    for cota, vizinhos in (("z1", acima), ("z0", abaixo)):
+                        for q in vizinhos:
+                            if not _dentro(dentro, q):
+                                continue
+                            if any(_contido(a, b, an[j], an[(j + 1) % len(an)])
+                                   for an in _aneis_da_malha(q) for j in range(len(an))):
+                                marcas.add((ia, i, cota))
+                                break
+            if marcas:
+                lista[k] = replace(p, emendas=frozenset(marcas))
+
+
+def ganha_em_parte(q: Prisma, p: Prisma) -> bool:
+    """Vigas que se cruzam com faixas de cota que só se sobrepõem em parte (decisão do Eng. Rodrigo de 27/11/2026):
+    a mais alta fica inteira; com a mesma altura, a primeira na ordem dos IDs. A outra é cortada na face dela só no
+    trecho de cota em comum (`_sob_e_sobre`)."""
+    if q.tipo != "Viga" or p.tipo != "Viga" or q.elemento_id == p.elemento_id:
+        return False
+    if not (q.z0 < p.z1 - TOL_Z and p.z0 < q.z1 - TOL_Z):
+        return False                          # não se sobrepõem em cota
+    if (q.z0 <= p.z0 + TOL_Z and q.z1 >= p.z1 - TOL_Z) or (p.z0 <= q.z0 + TOL_Z and p.z1 >= q.z1 - TOL_Z):
+        return False                          # uma contém a outra: é o caso de `ganha`
+    hq, hp = q.z1 - q.z0, p.z1 - p.z0
+    return hq > hp + TOL_Z or (abs(hq - hp) <= TOL_Z and q.id < p.id)
+
+
+def _sob_e_sobre(p: Prisma, inteiros: list[Prisma], parciais: list[Prisma], ja: int) -> list[Prisma]:
+    """Parte de `p` sob a planta de cada cortador parcial, só nas cotas fora da faixa dele (abaixo e acima), menos o
+    que os cortadores inteiros e os outros parciais já cobrem. IDs com sufixo `~k` seguindo os de `recortar`."""
+    saida: list[Prisma] = []
+    k = ja
+    for i, q in enumerate(parciais):
+        pc = pyclipper.Pyclipper()
+        pc.AddPath(_int(p.contorno), pyclipper.PT_SUBJECT, True)
+        pc.AddPath(_int(q.contorno), pyclipper.PT_CLIP, True)
+        try:
+            inter = pc.Execute(pyclipper.CT_INTERSECTION, pyclipper.PFT_NONZERO, pyclipper.PFT_NONZERO)
+        except pyclipper.ClipperException:
+            continue
+        outros = [*inteiros, *parciais[:i]]
+        for z0, z1 in ((p.z0, q.z0), (q.z1, p.z1)):
+            if z1 - z0 <= TOL_Z:
+                continue
+            for anel in inter:
+                base = replace(p, contorno=_real(anel), furos=())
+                for x in recortar(base, outros):
+                    k += 1
+                    saida.append(replace(x, id=p.id if k == 1 else f"{p.id}~{k}", z0=z0, z1=z1))
+    return saida
+
+
+def _aparar_estacas(saida: dict[str, list[Prisma]], todos) -> None:
+    """Estaca cortada na face de baixo do bloco ou da sapata (pedido do Eng. Rodrigo de 27/11/2026: elementos cortados
+    na face, sem geometria sobreposta). O embutimento da estaca no bloco continua no cálculo; o desenho e o IFC param
+    na face. Só quando a estaca está inteira dentro da planta do bloco: o resto fica como está."""
+    apoios = [q for q in todos if q.tipo in ("Bloco", "Sapata") and not getattr(q, "vertices", ())]
+    if not apoios:
+        return
+    for lista in saida.values():
+        for k, p in enumerate(lista):
+            if p.tipo != "Estaca" or getattr(p, "vertices", ()):
+                continue
+            area = pg.area(p.contorno)
+            for q in apoios:
+                if not (q.z0 + TOL_Z < p.z1 and p.z0 < q.z0 - TOL_Z):
+                    continue                    # não entra no bloco pela face de baixo
+                if not _caixas_tocam(_caixa(q), _caixa(p)):
+                    continue
+                if area_em_comum(p.contorno, q.contorno) >= area * (1 - 1e-4):     # µm do Clipper
+                    p = lista[k] = replace(p, z1=q.z0)
 
 
 def area_em_comum(p1, p2) -> float:

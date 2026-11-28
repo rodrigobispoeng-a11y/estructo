@@ -55,6 +55,17 @@ class ResultadoNaoLinear:
     fatores: dict[str, float]                # barra → EIeq/EIc
     iteracoes: int
     avisos: tuple[str, ...]
+    etapas: tuple["EtapaCarga", ...] = ()     # NL.2: a história do carregamento incremental (vazia na secante)
+
+
+@dataclass(frozen=True)
+class EtapaCarga:
+    """NL.2: uma etapa do carregamento incremental: fração da combinação, iterações e o maior deslocamento vertical
+    (m, para baixo positivo) da grelha no fim da etapa (curva carga × flecha)."""
+    fracao: float
+    iteracoes: int
+    flecha_maxima: float
+    no: str
 
 
 def _secao_fx(s: ct.SecaoAnalitica) -> tuple[fx.Secao, float] | None:
@@ -123,9 +134,61 @@ def _com_fatores(snap, base: dict, conjunto: str, fatores: dict[str, float], has
     return ct.com_hash(replace(snap, barras=tuple(barras))) if hash_ else replace(snap, barras=tuple(barras), hash="")
 
 
-def resolver(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edificio,
-             armaduras: dict[str, ArmaduraBarra] | None = None) -> ResultadoNaoLinear:
-    """Grelha da combinação de serviço `c` com a rigidez de Branson por barra (ver o cabeçalho)."""
+class _Calculo:
+    """O fator de Branson de cada barra a partir de uma resolução (o corpo da iteração, comum à secante do `resolver` e
+    ao incremental da NL.2). O comprimento, os eixos e as cargas locais de cada barra não mudam entre as iterações (só
+    a inércia muda): saem da primeira e as estações usam as mesmas contas de `cm.esforcos_na_estacao` (ES.5)."""
+
+    def __init__(self, s0, alvo, materiais, armaduras, taxa, taxa_laje, dist, norma):
+        self.alvo, self.materiais, self.armaduras = alvo, materiais, armaduras
+        self.taxa, self.taxa_laje, self.dist, self.norma = taxa, taxa_laje, dist, norma
+        self.cargas_da_barra: dict = {}
+        self.sem_tracao: set[str] = set()
+        self.ma: dict[str, float] = {}           # barra → My (kN·m) que deu o fator, da última chamada
+
+    def novos(self, sk, res) -> dict[str, float]:
+        novos = {}
+        self.sem_tracao.clear()                                      # o aviso vale para a iteração final
+        for b in sk.barras:
+            if b.id not in self.alvo:
+                continue
+            sec_cm, escala = self.alvo[b.id]
+            if b.id not in self.cargas_da_barra:
+                L = cm._comprimento(sk, b)
+                self.cargas_da_barra[b.id] = (L, *cm._cargas_locais(sk, b.id, res.caso, res.eixos[b.id], L))
+            L, unif, pont = self.cargas_da_barra[b.id]
+            f = res.esforcos[b.id]
+            mys = [cm._no_ponto(f[0:3], f[3:6], x, unif, pont, lado)[4]
+                   for x, lado in ((0.0, "esq"), (L / 2, "esq"), (L, "dir"))]
+            mat = self.materiais[b.material_id]
+            laje = b.tipo == "grelha_laje"
+            ma = max(mys, key=abs)
+            self.ma[b.id] = float(ma)
+            novos[b.id], aviso = fator_branson(sec_cm, escala, ma, res.eixos[b.id][2][2] > 0.0, mat.fck, self.norma,
+                                               res.modulos[b.material_id][0], self.armaduras.get(b.id),
+                                               self.taxa_laje if laje else self.taxa, self.dist)
+            if aviso:
+                self.sem_tracao.add(b.id)
+        return novos
+
+    def avisos_finais(self) -> list[str]:
+        if not self.sem_tracao:
+            return []
+        return [f"S4C-SEM-ARMADURA-TRACIONADA: {len(self.sem_tracao)} barra(s) fissurada(s) com a armadura informada "
+                "nula na face tracionada"]
+
+
+@dataclass
+class _Preparo:
+    s0: ct.AnalysisSnapshot
+    conjunto: str
+    alvo: dict
+    base: dict
+    calc_args: tuple
+    avisos: list
+
+
+def _preparar(snap, c, projeto, edificio, armaduras) -> _Preparo:
     armaduras = armaduras or {}
 
     def crit(chave):
@@ -134,7 +197,6 @@ def resolver(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edific
         raise ValueError(f"{c.nome}: a rigidez de Branson é de serviço; use uma combinação de ELS")
     taxa, dist = crit("grelha_nl_taxa_minima"), crit("grelha_nl_distancia_armadura")
     taxa_laje = crit("grelha_nl_taxa_minima_lajes")
-    sem_tracao: set[str] = set()
     s0 = _caso_da_combinacao(snap, c)
     conjunto = s0.casos[0].conjunto_id
     secoes = {s.id: s for s in s0.secoes}
@@ -154,34 +216,22 @@ def resolver(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edific
     if sem_armadura:
         avisos.append(f"S4C-ARMADURA-MINIMA: {len(sem_armadura)} barra(s) sem armadura informada, com a taxa mínima "
                       f"{taxa:g} (vigas) e {taxa_laje:g} (lajes) na face tracionada, sem As′ (hipótese conservadora, D-189)")
+    calc_args = (alvo, materiais, armaduras, taxa, taxa_laje, dist, edificio.norma)
+    return _Preparo(s0, conjunto, alvo, base, calc_args, avisos)
+
+
+def resolver(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edificio,
+             armaduras: dict[str, ArmaduraBarra] | None = None) -> ResultadoNaoLinear:
+    """Grelha da combinação de serviço `c` com a rigidez de Branson por barra (ver o cabeçalho)."""
+    pr = _preparar(snap, c, projeto, edificio, armaduras or {})
+    s0, conjunto, alvo, base, avisos = pr.s0, pr.conjunto, pr.alvo, pr.base, pr.avisos
     fatores = {bid: 1.0 for bid in alvo}
     anterior, irreversivel = None, False
-    # ES.5 (28/11/2026): o comprimento, os eixos e as cargas locais de cada barra não mudam entre as iterações (só a
-    # inércia muda); saem da primeira e as estações usam as mesmas contas de `cm.esforcos_na_estacao` (mesmo valor)
-    cargas_da_barra: dict = {}
+    calc = _Calculo(s0, *pr.calc_args)
     for it in range(1, MAX_ITERACOES + 1):
         sk = _com_fatores(s0, base, conjunto, fatores, hash_=False)
         res = ss.resolver_snapshot(sk, c.nome)
-        novos = {}
-        sem_tracao.clear()                                           # o aviso vale para a iteração final
-        for b in sk.barras:
-            if b.id not in alvo:
-                continue
-            sec_cm, escala = alvo[b.id]
-            if b.id not in cargas_da_barra:
-                L = cm._comprimento(sk, b)
-                cargas_da_barra[b.id] = (L, *cm._cargas_locais(sk, b.id, res.caso, res.eixos[b.id], L))
-            L, unif, pont = cargas_da_barra[b.id]
-            f = res.esforcos[b.id]
-            mys = [cm._no_ponto(f[0:3], f[3:6], x, unif, pont, lado)[4]
-                   for x, lado in ((0.0, "esq"), (L / 2, "esq"), (L, "dir"))]
-            mat = materiais[b.material_id]
-            laje = b.tipo == "grelha_laje"
-            novos[b.id], aviso = fator_branson(sec_cm, escala, max(mys, key=abs), res.eixos[b.id][2][2] > 0.0,
-                                               mat.fck, edificio.norma, res.modulos[b.material_id][0],
-                                               armaduras.get(b.id), taxa_laje if laje else taxa, dist)
-            if aviso:
-                sem_tracao.add(b.id)
+        novos = calc.novos(sk, res)
         # ciclo de período 2 (D-404): a redistribuição na grelha faz barras alternarem entre fissurada e íntegra a cada
         # iteração (viga contínua apoiada em viga) e a secante não converge. Detectado o ciclo, a fissuração passa a ser
         # irreversível (hipótese conservadora): o fator de cada barra só diminui daí em diante
@@ -197,11 +247,66 @@ def resolver(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edific
         fatores = novos
         if mudanca < TOL_FATOR:
             sk = _com_fatores(s0, base, conjunto, fatores)
-            if sem_tracao:
-                avisos.append(f"S4C-SEM-ARMADURA-TRACIONADA: {len(sem_tracao)} barra(s) fissurada(s) com a armadura "
-                              "informada nula na face tracionada")
+            avisos += calc.avisos_finais()
             return ResultadoNaoLinear(c, sk, ss.resolver_snapshot(sk, c.nome), fatores, it, tuple(avisos))
     raise RuntimeError(f"S4C-CONVERGENCIA: {c.nome} sem convergência em {MAX_ITERACOES} iterações")
 
 
-__all__ = ["ArmaduraBarra", "ResultadoNaoLinear", "resolver", "fator_branson", "TOL_FATOR", "MAX_ITERACOES"]
+ETAPAS_PADRAO = 10
+RELAXACAO_PADRAO = 0.5
+
+
+def resolver_incremental(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edificio,
+                         armaduras: dict[str, ArmaduraBarra] | None = None, etapas: int = ETAPAS_PADRAO,
+                         relaxacao: float = RELAXACAO_PADRAO) -> ResultadoNaoLinear:
+    """NL.2 (frente «Flechas por grelha não linear», 28/11/2026; continuação da D-404, D-821): a grelha não linear por
+    incrementos de carga, como a grelha não linear do TQS (a fissura acumula com a carga).
+
+    - A combinação `c` entra em `etapas` frações iguais (λ = k/n). Em cada etapa, a rigidez de Branson de cada barra
+      (a mesma `fator_branson` da secante, 17.3.2.1.1) é iterada até ficar coerente com os esforços da etapa.
+    - Fissuração irreversível entre as etapas: o fator de uma barra nunca passa do que ela tinha no fim da etapa anterior
+      (a fissura aberta numa carga menor não fecha quando a redistribuição alivia a barra), sem depender de ciclo.
+    - Dentro da etapa, a iteração é a secante com relaxação: f ← f + ω·(f_novo − f), ω = `relaxacao`, reduzido à metade
+      (até 1/8) quando a mudança cresce. A relaxação amortece o vaivém de período 2 entre faixas vizinhas (D-404): o
+      ponto de convergência é o mesmo da secante (fator coerente com o momento), só o caminho muda.
+    - Converge quando o maior |f_novo − f| fica abaixo de `TOL_FATOR`.
+    Sem fissuração (todas as barras com Ma ≤ Mr), o resultado é o linear, em qualquer número de etapas."""
+    if etapas < 1:
+        raise ValueError("o carregamento incremental precisa de ao menos uma etapa")
+    if not 0.0 < relaxacao <= 1.0:
+        raise ValueError("a relaxação deve ficar entre 0 e 1")
+    pr = _preparar(snap, c, projeto, edificio, armaduras or {})
+    conjunto, alvo, base, avisos = pr.conjunto, pr.alvo, pr.base, pr.avisos
+    fatores = {bid: 1.0 for bid in alvo}
+    teto = dict(fatores)
+    historia, total, calc = [], 0, None
+    for k in range(1, etapas + 1):
+        lam = k / etapas
+        ck = replace(c, parcelas=tuple((caso, f * lam) for caso, f in c.parcelas))
+        s0 = _caso_da_combinacao(snap, ck)
+        calc = _Calculo(s0, *pr.calc_args)
+        omega, mudanca_ant = relaxacao, None
+        for it in range(1, MAX_ITERACOES + 1):
+            sk = _com_fatores(s0, base, conjunto, fatores, hash_=False)
+            res = ss.resolver_snapshot(sk, c.nome)
+            novos = {b: min(v, teto[b]) for b, v in calc.novos(sk, res).items()}
+            mudanca = max((abs(novos[b] - fatores[b]) for b in novos), default=0.0)
+            if mudanca < TOL_FATOR:
+                break
+            if mudanca_ant is not None and mudanca > mudanca_ant:
+                omega = max(omega / 2, relaxacao / 8)
+            mudanca_ant = mudanca
+            fatores = {b: fatores[b] + omega * (novos[b] - fatores[b]) for b in fatores}
+        else:
+            raise RuntimeError(f"S4C-CONVERGENCIA: {c.nome}, etapa {k}/{etapas}, sem convergência em "
+                               f"{MAX_ITERACOES} iterações")
+        total += it
+        teto = dict(fatores)
+        no, w = max(((n, -d[2]) for n, d in res.deslocamentos.items()), key=lambda t: t[1], default=("", 0.0))
+        historia.append(EtapaCarga(lam, it, float(w), no))
+    sk = _com_fatores(pr.s0, base, conjunto, fatores)
+    avisos += calc.avisos_finais()
+    return ResultadoNaoLinear(c, sk, ss.resolver_snapshot(sk, c.nome), fatores, total, tuple(avisos), tuple(historia))
+
+
+__all__ = ["ArmaduraBarra", "ResultadoNaoLinear", "EtapaCarga", "resolver", "resolver_incremental", "fator_branson", "TOL_FATOR", "MAX_ITERACOES"]

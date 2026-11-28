@@ -72,6 +72,25 @@ def _quinas(anel) -> list[bool]:
     return saida
 
 
+def parede_curva(p) -> bool:
+    """Prisma com parede lisa curva (algum vértice que muda de direção abaixo de ANGULO_QUINA, como a estaca e o
+    pilar circular): sem aresta vertical, o contorno dele na tela vem da silhueta (28/11/2026, como no Trimble)."""
+    if getattr(p, "vertices", ()):
+        return False
+    for anel in _aneis(p):
+        m = len(anel)
+        for i in range(m):
+            x0, y0 = anel[i - 1]
+            x1, y1 = anel[i]
+            x2, y2 = anel[(i + 1) % m]
+            ax, ay, bx, by = x1 - x0, y1 - y0, x2 - x1, y2 - y1
+            na, nb = (ax * ax + ay * ay) ** 0.5, (bx * bx + by * by) ** 0.5
+            if na > 1e-9 and nb > 1e-9 and abs(ax * by - ay * bx) / (na * nb) > 1e-3 \
+                    and (ax * bx + ay * by) / (na * nb) >= COS_ANGULO_QUINA:
+                return True
+    return False
+
+
 def _convexa(anel, i: int) -> bool:
     """Quina convexa de um anel anti-horário (vira para a esquerda)."""
     x0, y0 = anel[i - 1]

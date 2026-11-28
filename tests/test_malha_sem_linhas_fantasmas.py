@@ -46,6 +46,27 @@ def test_estaca_circular_sem_verticais_e_quina_viva_com():
     assert len(_verticais(v, a)) == 8
 
 
+def test_estaca_ganha_silhueta_da_camera(renderer):
+    # estaca de 0,40 m de 0 a −8 m vista de lado (câmera em +x, projeção paralela): a silhueta são as 2 geratrizes
+    # extremas (y = ±raio), verticais de 8 m; as arestas montadas da estaca são só os 2 anéis (nenhuma vertical), e o
+    # que a silhueta acrescenta na horizontal fica sobre esses anéis (z = 0 ou −8)
+    from estructo.cena3d import Camera
+    from estructo.geometria.solidos import circulo_pilar
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    renderer.adicionar(_p("E1:0", "B1", "Estaca", circulo_pilar(0.0, 0.0, 0.4), -8.0, 0.0))
+    renderer.definir_camera(Camera((0.0, 0.0, -4.0), (20.0, 0.0, -4.0), (0.0, 0.0, 1.0), True, 0.6, 10.0))
+    renderer.desenhar()
+    lote = next(iter(renderer.lotes.values()))
+    saida = lote.linhas.GetMapper().GetInput()
+    pts = vtk_to_numpy(saida.GetPoints().GetData())
+    linhas = vtk_to_numpy(saida.GetLines().GetConnectivityArray()).reshape(-1, 2)
+    verticais = [(i, j) for i, j in linhas if abs(pts[i][2] - pts[j][2]) > 1e-9]
+    assert len(verticais) == 2
+    assert all(abs(pts[i][2]) < 1e-9 or abs(pts[i][2] + 8.0) < 1e-9 for par in linhas for i in par)
+    ys = sorted(float(pts[i][1]) for i, _j in verticais)
+    assert ys[0] < -0.19 and ys[1] > 0.19
+
+
 def test_lances_do_mesmo_pilar_sem_linha_na_emenda():
     # pilar 20 × 50 em dois lances (0..3 e 3..6): na emenda a face continua plana → os 4 lados do anel de cima do
     # lance de baixo e os 4 do anel de baixo do lance de cima somem. Manual: 2 × 12 = 24 arestas → 24 − 8 = 16

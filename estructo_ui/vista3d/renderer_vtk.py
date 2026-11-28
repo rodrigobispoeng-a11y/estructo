@@ -17,7 +17,7 @@ from estructo.cena3d import ESMAECIDO, NORMAL, OCULTO, OPACIDADE_TRANSPARENTE, C
 from estructo.estilo3d import CORES_EXTRA, CORES_TIPO, EstiloVisualizacao
 from estructo.geometria.secao_corte import base_do_plano, secoes_da_malha
 from estructo_ui.vista3d import hachura
-from estructo_ui.vista3d.malha import malha_de_prismas
+from estructo_ui.vista3d.malha import malha_de_prismas, parede_curva
 
 COR_FUNDO = (0.933, 0.933, 0.933)          # 27/11/2026: #EEEEEE, o fundo padrão do Trimble Connect
 COR_FUNDO_ESCURO = (0.11, 0.13, 0.14)
@@ -752,7 +752,25 @@ class RendererVTK:
         if self.realista:
             self._acabamento(lote, solido, poly, ms)
         ml = vtkPolyDataMapper()
-        ml.SetInputData(_poly(m.pontos, m.arestas, "lines"))
+        arestas = _poly(m.pontos, m.arestas, "lines")
+        curvos = [p for p in prismas if parede_curva(p)]
+        if curvos:
+            # 28/11/2026: estaca e pilar circular sem as verticais de cada lado do polígono; o contorno deles vem da
+            # silhueta vista da câmera (refeita quando a câmera muda), como no Trimble
+            from vtkmodules.vtkFiltersCore import vtkAppendPolyData
+            from vtkmodules.vtkFiltersHybrid import vtkPolyDataSilhouette
+            mc = malha_de_prismas(curvos)
+            silhueta = vtkPolyDataSilhouette()
+            silhueta.SetInputData(_poly(mc.pontos, mc.triangulos, "polys"))
+            silhueta.SetCamera(self.ren.GetActiveCamera())
+            silhueta.BorderEdgesOff()
+            silhueta.SetEnableFeatureAngle(0)
+            juntas = vtkAppendPolyData()
+            juntas.AddInputData(arestas)
+            juntas.AddInputConnection(silhueta.GetOutputPort())
+            ml.SetInputConnection(juntas.GetOutputPort())
+        else:
+            ml.SetInputData(arestas)
         ml.ScalarVisibilityOff()
         fator, unidades = reference(0.0), reference(0.0)
         vtkMapper.GetResolveCoincidentTopologyLineOffsetParameters(fator, unidades)

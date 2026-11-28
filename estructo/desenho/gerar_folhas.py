@@ -26,6 +26,7 @@ CATEGORIAS = (                                  # (chave, rótulo); as armaduras
     ("perspectivas", "Perspectivas da estrutura"),     # G.10 (26/11/2026): as quatro quinas do edifício em 3D
 )
 PERSPECTIVAS = "perspectivas"
+VAZIO_MINIMO_MM = 40.0          # vazio da coluna do carimbo que recebe detalhes ampliados (28/11/2026)
 ROTULOS = dict(CATEGORIAS)
 
 
@@ -271,11 +272,25 @@ def _folha_de_perspectivas(edificio, escritorio: bool, criterios=None):
     base = (notas[3] if notas is not None else p.carimbo[3]) + (0.0 if notas is not None else alt_n + 2 * a)
     if base < p.moldura[3] - 4 * a and doc_pav is None:
         areas.append((p.moldura[0], max(base, y0), p.moldura[2], p.moldura[3]))
+    # 28/11/2026: o vazio da coluna do carimbo entre o pavimento isolado e o QR/NOTA recebe os detalhes ampliados
+    vazio = None
+    if doc_pav is not None:
+        from estructo.desenho.documento import caixa as _cx
+        cp = _cx(doc_pav)
+        kp = 1000.0 / doc_pav.escala
+        altura_pav = (cp[3] + pf.ALTURA_TITULO_PAVIMENTO_MM / 2 * doc_pav.escala / 1000.0 - cp[1]) * kp
+        vazio = (coluna[0] + a, area_pav[1], coluna[2] - a, area_pav[3] - a - altura_pav - a)
+        if vazio[3] - vazio[1] < VAZIO_MINIMO_MM:
+            vazio = None
     opcoes = []
     for area in areas:
+        extra = None
+        if vazio is not None and area is areas[0]:
+            x0a, ya = area[0] + a, area[3] - a                      # o canto de cima à esquerda da área
+            extra = (vazio[0] - x0a, ya - vazio[3], vazio[2] - x0a, ya - vazio[1])
         try:
-            opcoes.append((pf.documento(edificio, area[2] - area[0] - 2 * a, area[3] - area[1] - 2 * a, estilo),
-                           area))
+            opcoes.append((pf.documento(edificio, area[2] - area[0] - 2 * a, area[3] - area[1] - 2 * a, estilo,
+                                        area_extra_mm=extra), area))
         except ValueError:
             continue
     if not opcoes:

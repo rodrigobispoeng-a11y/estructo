@@ -252,7 +252,12 @@ def problemas_da_folha(edificio, folha, criterios=None) -> list[str]:
                 "corte", (0.0, 0.0, -1.0, -1.0))):
             invadidos = [i for i in invadidos if i != NOMES_RESERVAS["corte"]]              # o lugar dele (27/11)
         aplic = getattr(docs[v.documento_id], "aplicacao", None) or {}
-        if aplic.get("tipo") == "perspectiva_nota" or aplic.get("coluna_das_notas"):
+        if _da_perspectiva(docs[v.documento_id]):       # 28/11/2026: pelas imagens e molduras, não pela caixa
+            partes = _partes(v, docs[v.documento_id])
+            invadidos = [i for i in invadidos if i == "fora da moldura"
+                         or any(i in onde_cai(x, p) for x in partes)]
+        if aplic.get("tipo") == "perspectiva_nota" or aplic.get("coluna_das_notas") \
+                or _da_perspectiva(docs[v.documento_id]):
             invadidos = [i for i in invadidos if i != NOMES_RESERVAS["notas"]]              # o lugar dela (G.10)
         if invadidos:
             saida.append(f"{v.nome or 'Vista'} na folha {folha.titulo}: {', '.join(invadidos)}.")
@@ -711,18 +716,20 @@ def conflitos_da_posicao(edificio, folha, vista_id: str, posicao, criterios=None
     saida = []
     if not _dentro(r, p.moldura):
         saida.append("fora da prancha")
-    if _cruza(r, p.carimbo):
+    partes = _partes(v, doc)                # a perspectiva pelas imagens e molduras (28/11/2026); o resto, a caixa
+    if any(_cruza(x, p.carimbo) for x in partes):
         saida.append("sobre o carimbo")
     aplic = getattr(doc, "aplicacao", None) or {}
-    # G.10: a NOTA é das notas; G.10b2: a perspectiva isolada do pavimento mora na coluna das notas, acima da NOTA
-    nota = aplic.get("tipo") == "perspectiva_nota" or bool(aplic.get("coluna_das_notas"))
+    # G.10: a NOTA é das notas; G.10b2: a perspectiva isolada do pavimento mora na coluna das notas, acima da NOTA;
+    # 28/11/2026: os detalhes ampliados das perspectivas também podem ir para o vazio da coluna das notas
+    nota = aplic.get("tipo") == "perspectiva_nota" or bool(aplic.get("coluna_das_notas")) or _da_perspectiva(doc)
     corte = getattr(doc, "tipo", "") == "corte_esquematico"          # 27/11/2026: o corte é do lugar dele
     for k, area in (p.reservas or {}).items():
         if _cruza(r, area) and not (tipico and k == "detalhes_tipicos") and not (nota and k == "notas") \
                 and not (corte and k == "corte" and _dentro(r, area)):
             saida.append(f"sobre a área de {NOMES_RESERVAS[k]}")
     relacao = caixa_da_relacao(edificio, folha, criterios)
-    if relacao is not None and _cruza(r, relacao):
+    if relacao is not None and any(_cruza(x, relacao) for x in partes):
         saida.append("sobre a relação do aço")
     for outra in vistas_da_folha(edificio, folha.id):
         if outra.id == v.id or outra.id in ignorar or outra.documento_id not in docs:
@@ -746,10 +753,31 @@ def _da_perspectiva(doc) -> bool:
 def _sobrepoe(v, doc, outra, doc_outra) -> bool:
     """As caixas das duas vistas já se cruzam: é sobreposição de verdade? Entre perspectivas da mesma folha
     (28/11/2026), só se as imagens gerais se cruzam: as chamadas e os detalhes ampliados de uma passam pela caixa
-    envolvente da outra, como na prancha 001."""
-    if not (_da_perspectiva(doc) and _da_perspectiva(doc_outra)):
-        return True
-    return any(_cruza(a, b) for a in _caixas_de_perspectiva(v, doc) for b in _caixas_de_perspectiva(outra, doc_outra))
+    envolvente da outra, como na prancha 001. Perspectiva com outro desenho: pelas partes dela (imagens e molduras
+    dos detalhes), não pela caixa envolvente."""
+    a, b = _da_perspectiva(doc), _da_perspectiva(doc_outra)
+    if a and b:
+        return any(_cruza(x, y) for x in _caixas_de_perspectiva(v, doc)
+                   for y in _caixas_de_perspectiva(outra, doc_outra))
+    if a or b:
+        return any(_cruza(x, y) for x in _partes(v, doc) for y in _partes(outra, doc_outra))
+    return True
+
+
+def _partes(vista, doc) -> list[tuple]:
+    """No papel: o que a vista ocupa de fato. Perspectiva: cada imagem (a dos detalhes ampliados com a folga da
+    moldura); título e demais desenhos: a caixa envolvente."""
+    figs = (doc.aplicacao or {}).get("dados", {}).get("figuras", []) if _da_perspectiva(doc) else []
+    if not figs:
+        c = caixa_no_papel(vista, doc)
+        return [c] if c is not None else []
+    from estructo.desenho.perspectivas_detalhes import FOLGA_MOLDURA_MM
+    saida = []
+    for f in figs:
+        a, b = para_papel(vista, f["caixa"][:2]), para_papel(vista, f["caixa"][2:])
+        g = FOLGA_MOLDURA_MM if f.get("recorte") else 0.0
+        saida.append((min(a[0], b[0]) - g, min(a[1], b[1]) - g, max(a[0], b[0]) + g, max(a[1], b[1]) + g))
+    return saida
 
 
 def _caixas_de_perspectiva(vista, doc) -> list[tuple]:

@@ -227,3 +227,32 @@ def test_chamada_desenhada_a_mao_igual_as_da_folha():
     nova = dif.criados[0].objeto.anotacao
     assert nova.tipo == "Chamada" and nova.texto == "PILAR DE CANTO" and nova.terminacao == "Ponto"
     assert nova.pontos == [(1.0, 1.0), (3.0, 2.0)]
+
+
+def test_detalhe_ampliado_no_vazio_da_coluna_do_carimbo():
+    """28/11/2026: com o pavimento isolado no alto da coluna do carimbo, o vazio entre ele e a NOTA recebe o detalhe
+    ampliado (no exemplo, a moldura do reservatório na escala maior não cabe entre as quatro quinas). Oráculo: a
+    imagem do detalhe no papel (posição da vista + (ponto − referência)·1000/escala) fica à direita da faixa das
+    quatro quinas, dentro da coluna das notas; a folha não tem conflito."""
+    from tools.exemplo_3d import projeto_exemplo
+    projeto = projeto_exemplo()
+    ed = projeto.edificios[0]
+    folha = _gerar(projeto, ed).novas[0]
+    p = fl.papel_da_folha(folha, CriteriosPranchas())
+    coluna = p.reservas["notas"]
+    docs = {d.id: d for d in ed.documentos}
+    no_vazio = []
+    for v in fl.vistas_da_folha(ed, folha.id):
+        d = docs[v.documento_id]
+        if not pf.e_perspectiva(d) or pf.e_titulo(d):
+            continue
+        k = 1000.0 / d.escala
+        ref = fl._referencia(d)
+        for f in pf.figuras(d):
+            if f.recorte:
+                x0 = v.posicao[0] + (f.caixa[0] - ref[0]) * k
+                x1 = v.posicao[0] + (f.caixa[2] - ref[0]) * k
+                if x0 >= coluna[0] - 1e-6 and x1 <= coluna[2] + 1e-6:
+                    no_vazio.append(d.nome)
+    assert no_vazio
+    assert fl.conflitos_da_folha(ed, folha, CriteriosPranchas()) == []

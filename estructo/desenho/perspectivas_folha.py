@@ -93,11 +93,14 @@ def arranjo(tamanhos: list[tuple[float, float]], largura_mm: float, altura_mm: f
 def documento(edificio, largura_mm: float, altura_mm: float, estilo: pv.EstiloPerspectiva | None = None,
               vistas=pv.VISTAS_PADRAO, pavimentos=(), nome: str = "Perspectivas da estrutura",
               titulo: str = TITULO, subtitulo: str | None = None, altura_titulo_mm: float = ALTURA_TITULO_MM,
-              passo: int | None = PASSO_ESCALA, fachadas: bool = True) -> dd.DocumentoDesenho:
+              passo: int | None = PASSO_ESCALA, fachadas: bool = True,
+              area_extra_mm: tuple | None = None) -> dd.DocumentoDesenho:
     """O documento das perspectivas para uma área de largura × altura mm de papel: as `vistas` em grade (`arranjo`),
     o título no alto à esquerda. Em m do documento, com a escala escolhida (livre de `passo` em `passo`; sem passo,
     uma das escalas usuais `perspectiva.ESCALAS`). `subtitulo` sai embaixo do título, com «{escala}» trocado pelo N
-    da escala (o pavimento isolado: «ESCALA 1:50»)."""
+    da escala (o pavimento isolado: «ESCALA 1:50»). `area_extra_mm` (x0, y0, x1, y1), mm de papel a partir do canto
+    de cima à esquerda da área, y para baixo: um lugar a mais, fora da área, onde os detalhes ampliados podem ficar
+    (o vazio da coluna do carimbo, 28/11/2026); a área continua sendo a das figuras gerais."""
     estilo = estilo or pv.EstiloPerspectiva()
     prismas = pv.prismas_da_perspectiva(edificio, pavimentos)
     if not prismas:
@@ -173,11 +176,21 @@ def documento(edificio, largura_mm: float, altura_mm: float, estilo: pv.EstiloPe
             x += w + espaco
         y -= espaco
     topo = sum(altura_linhas) + espaco * (len(linhas) - 1)
+    base_titulo = topo + (ALTURA_SUBTITULO_MM * 1.6 * m if subtitulo else 0.0)
+    obj_titulo = _texto(titulo, 0.0, base_titulo + altura_titulo_mm * 1.5 * m, altura_titulo_mm, NIVEL_TITULO,
+                        negrito=titulo == TITULO)
+    extra = None
+    if area_extra_mm is not None:
+        # o alto da área no documento: meia altura de título acima do texto (a montagem da folha faz o mesmo)
+        ct = dd.caixa_objeto(obj_titulo)
+        alto = ct[3] + ALTURA_TITULO_MM / 2 * m
+        ex0, ey0, ex1, ey1 = area_extra_mm
+        extra = (ex0 * m, alto - ey1 * m, ex1 * m, alto - ey0 * m)
     if fachadas and (estilo.detalhes_ampliados > 0 or pd.regioes_das_caixas(edificio, prismas)):
         cascos = [preparadas[i].cascos if estilo.chamadas else pc.silhueta(prismas, vistas[i], origem=extensoes[i][:2])
                   for i in range(len(vistas))]
         for d in detalhes_ampliados(edificio, prismas, vistas, extensoes, tamanhos, postos, cascos, chamadas,
-                                    escala, largura_mm * m, topo, estilo.detalhes_ampliados):
+                                    escala, largura_mm * m, topo, estilo.detalhes_ampliados, extra):
             novos = [dd.ObjetoDesenho(NIVEL_DETALHES, primitiva=prim)
                      for prim in [pd.retangulo(d.regiao)] + pd.moldura(d.quadro, pd.RAIO_MM * m)]
             novos.append(dd.ObjetoDesenho(NIVEL_CHAMADAS, primitiva=pd.ligacao(d.regiao, d.quadro)))
@@ -189,9 +202,7 @@ def documento(edificio, largura_mm: float, altura_mm: float, estilo: pv.EstiloPe
             figs.append(asdict(pv.Perspectiva(vista=vistas[d.figura], pavimentos=tuple(pavimentos), caixa=d.imagem,
                                               recorte=d.recorte)))
             grupo_figs.append(d.figura)
-    base_titulo = topo + (ALTURA_SUBTITULO_MM * 1.6 * m if subtitulo else 0.0)
-    doc.objetos.append(_texto(titulo, 0.0, base_titulo + altura_titulo_mm * 1.5 * m, altura_titulo_mm, NIVEL_TITULO,
-                              negrito=titulo == TITULO))
+    doc.objetos.append(obj_titulo)
     if subtitulo:
         doc.objetos.append(_texto(subtitulo.replace("{escala}", str(escala)), 0.0,
                                   topo + ALTURA_SUBTITULO_MM * 1.2 * m, ALTURA_SUBTITULO_MM, NIVEL_TEXTOS))
@@ -272,13 +283,22 @@ LIMITE_PONTOS_VISIBILIDADE = 60
 
 
 def detalhes_ampliados(edificio, prismas, vistas, extensoes, tamanhos, postos, cascos, chamadas, escala: int,
-                       largura: float, topo: float, maximo: int) -> list[pd.Detalhe]:
+                       largura: float, topo: float, maximo: int, extra: tuple | None = None) -> list[pd.Detalhe]:
     """G.10b3: os detalhes ampliados da folha geral (m do documento). Cada região (`pd.regioes`, na ordem) vai para a
     figura em que mais aparece (empate: a que ainda não tem detalhe, depois a primeira), se não ocupa mais que
     `pd.AREA_MAXIMA` dela; a moldura no lugar livre da área (0..largura × 0..topo) mais perto da região, sem tocar
     as silhuetas, as chamadas e as outras molduras. Até `maximo` detalhes automáticos, mais as caixas de corte
-    salvas marcadas «na prancha» (`pd.regioes_das_caixas`, primeiro e sem o limite de área)."""
-    ocup = pd.Ocupacao(0.0, 0.0, largura, topo, escala)
+    salvas marcadas «na prancha» (`pd.regioes_das_caixas`, primeiro e sem o limite de área). `extra` (m do
+    documento): outro lugar livre para as molduras, fora da área (o vazio da coluna do carimbo)."""
+    if extra is None:
+        ocup = pd.Ocupacao(0.0, 0.0, largura, topo, escala)
+    else:
+        # o mapa cobre a área e o lugar extra; o resto do retângulo que os envolve fica ocupado
+        x0, y0 = min(0.0, extra[0]), min(0.0, extra[1])
+        x1, y1 = max(largura, extra[2]), max(topo, extra[3])
+        ocup = pd.Ocupacao(x0, y0, x1, y1, escala)
+        livres = [(0.0, 0.0, largura, topo), tuple(extra)]
+        ocup.bloquear_fora(livres)
     for i, ix, iy in postos:
         for c in cascos[i]:
             ocup.poligono([(x + ix, y + iy) for x, y in c])
@@ -286,6 +306,17 @@ def detalhes_ampliados(edificio, prismas, vistas, extensoes, tamanhos, postos, c
             ocup.retangulo((c.caixa[0] + ix, c.caixa[1] + iy, c.caixa[2] + ix, c.caixa[3] + iy))
             ocup.linha((c.ponta[0] + ix, c.ponta[1] + iy), (c.quebra[0] + ix, c.quebra[1] + iy))
     lugar = {i: (ix, iy) for i, ix, iy in postos}
+
+    def obstaculos(i):
+        """O que a ligação de um detalhe da figura i não cruza: as silhuetas das outras figuras e as molduras."""
+        o = pd.Ocupacao(ocup.x0, ocup.y0, ocup.x0 + ocup.nx * ocup.m, ocup.y0 + ocup.ny * ocup.m, escala)
+        for j, jx, jy in postos:
+            if j != i:
+                for c in cascos[j]:
+                    o.poligono([(x + jx, y + jy) for x, y in c])
+        for d in saida:
+            o.retangulo(d.quadro)
+        return o
     saida: list[pd.Detalhe] = []
     usadas: set[int] = set()
     # as caixas de corte salvas da vista 3D vêm primeiro e não contam no máximo (o engenheiro escolheu cada uma)
@@ -312,7 +343,7 @@ def detalhes_ampliados(edificio, prismas, vistas, extensoes, tamanhos, postos, c
         for _vis, _usada, i in sorted(opcoes):
             ix, iy = lugar[i]
             origem = (ix - extensoes[i][0], iy - extensoes[i][1])
-            d = pd.ampliar(r, prismas, vistas[i], origem, escala, ocup)
+            d = pd.ampliar(r, prismas, vistas[i], origem, escala, ocup, obstaculos=obstaculos(i))
             if d is not None:
                 d.figura = i
                 usadas.add(i)

@@ -254,6 +254,9 @@ def pontos_visiveis(pontos, vista: str, prismas, ignorar: frozenset,
 
 
 # --- lugar na folha -----------------------------------------------------------------------------------------------
+LIMITE_CANDIDATOS = 20000     # lugares livres testados para a linha de ligação, do mais perto ao mais longe
+
+
 class Ocupacao:
     """Mapa do que já está no papel (células de `CELULA_MM`), em m do documento: retângulo (x0, y0)–(x1, y1)."""
 
@@ -278,6 +281,33 @@ class Ocupacao:
     def linha(self, a, b) -> None:
         self._draw.line([self._px(*a), self._px(*b)], fill=1, width=1)
 
+    def bloquear_fora(self, livres) -> None:
+        """Ocupa as células que não estão em nenhum dos retângulos `livres` (m do documento)."""
+        a = np.array(self._img, dtype=bool)
+        dentro = np.zeros_like(a)
+        for c in livres:
+            i0, j0 = self._px(c[0], c[1])
+            i1, j1 = self._px(c[2], c[3])
+            i0, j0 = max(0, math.ceil(i0 - 1e-9)), max(0, math.ceil(j0 - 1e-9))
+            i1, j1 = min(self.nx, math.floor(i1 + 1e-9)), min(self.ny, math.floor(j1 + 1e-9))
+            if i1 > i0 and j1 > j0:
+                dentro[j0:j1, i0:i1] = True
+        from PIL import Image, ImageDraw
+        self._img = Image.fromarray(a | ~dentro)
+        self._draw = ImageDraw.Draw(self._img)
+
+    def cruza(self, a, b) -> bool:
+        """A linha a–b passa por alguma célula ocupada (sem o vão)? Amostrada a cada meia célula."""
+        if not hasattr(self, "_cru") or self._cru[0] is not self._img:
+            self._cru = (self._img, np.array(self._img, dtype=bool))
+        cru = self._cru[1]
+        (xa, ya), (xb, yb) = self._px(*a), self._px(*b)
+        n = max(2, math.ceil(2 * math.hypot(xb - xa, yb - ya)) + 1)
+        xs = np.floor(np.linspace(xa, xb, n)).astype(int)
+        ys = np.floor(np.linspace(ya, yb, n)).astype(int)
+        ok = (xs >= 0) & (xs < self.nx) & (ys >= 0) & (ys < self.ny)
+        return bool(cru[ys[ok], xs[ok]].any())
+
     def matriz(self, vao_mm: float = VAO_MM) -> np.ndarray:
         from scipy import ndimage
         a = np.array(self._img, dtype=bool)
@@ -296,9 +326,10 @@ class Ocupacao:
         return not a[j0:j1, i0:i1].any()
 
 
-def posicionar(ocupacao: Ocupacao, largura: float, altura: float, alvo: tuple[float, float]):
+def posicionar(ocupacao: Ocupacao, largura: float, altura: float, alvo: tuple[float, float], aceita=None):
     """O canto inferior esquerdo (m do documento) do retângulo largura × altura livre no mapa mais perto de `alvo`
-    (centro do retângulo ao ponto); None se não cabe."""
+    (centro do retângulo ao ponto); None se não cabe. `aceita(lugar)`: filtro dos lugares, do mais perto ao mais
+    longe (até `LIMITE_CANDIDATOS`)."""
     a = ocupacao.matriz()
     w = math.ceil(largura / ocupacao.m)
     h = math.ceil(altura / ocupacao.m)
@@ -313,9 +344,16 @@ def posicionar(ocupacao: Ocupacao, largura: float, altura: float, alvo: tuple[fl
     ax, ay = ocupacao._px(*alvo)
     cx = livres[:, 1] + w / 2
     cy = livres[:, 0] + h / 2
-    k = int(np.argmin((cx - ax) ** 2 + (cy - ay) ** 2))
-    j, i = livres[k]
-    return ocupacao.x0 + i * ocupacao.m, ocupacao.y0 + j * ocupacao.m
+    d2 = (cx - ax) ** 2 + (cy - ay) ** 2
+    if aceita is None:
+        j, i = livres[int(np.argmin(d2))]
+        return ocupacao.x0 + i * ocupacao.m, ocupacao.y0 + j * ocupacao.m
+    for k in np.argsort(d2, kind="stable")[:LIMITE_CANDIDATOS]:
+        j, i = livres[k]
+        lugar = (ocupacao.x0 + i * ocupacao.m, ocupacao.y0 + j * ocupacao.m)
+        if aceita(lugar):
+            return lugar
+    return None
 
 
 # --- desenho ------------------------------------------------------------------------------------------------------
@@ -362,10 +400,11 @@ class Detalhe:
 
 
 def ampliar(regiao: Regiao, prismas, vista: str, origem_figura, escala: int, ocupacao: Ocupacao,
-            elevacao: float = pv.ELEVACAO_ISOMETRICA) -> Detalhe | None:
+            elevacao: float = pv.ELEVACAO_ISOMETRICA, obstaculos: Ocupacao | None = None) -> Detalhe | None:
     """O detalhe da região na figura de `vista` (origem da figura em m do documento: (ix − u0, iy − v0)): a maior
     ampliação de `FATORES` cuja moldura acha lugar livre (imagem entre `MENOR_IMAGEM_MM` e `MAIOR_IMAGEM_MM`); o lugar
-    mais perto da região. None se a região não tem peças ou não cabe. Marca a moldura e a ligação na ocupação."""
+    mais perto da região. None se a região não tem peças ou não cabe. Marca a moldura e a ligação na ocupação.
+    `obstaculos`: o que a linha de ligação não pode cruzar (as outras figuras e molduras)."""
     pecas = recortar_regiao(prismas, regiao.caixa)
     if not pecas:
         return None
@@ -383,7 +422,11 @@ def ampliar(regiao: Regiao, prismas, vista: str, origem_figura, escala: int, ocu
         if maior * fator < MENOR_IMAGEM_MM and fator != FATORES[0]:
             break
         w, h = (u1 - u0) * fator, (v1 - v0) * fator
-        lugar = posicionar(ocupacao, w + 2 * folga, h + 2 * folga, centro)
+        def aceita(p, w=w, h=h):
+            q = (p[0], p[1], p[0] + w + 2 * folga, p[1] + h + 2 * folga)
+            return not obstaculos.cruza(*ligacao(reg, q).pontos)
+        lugar = posicionar(ocupacao, w + 2 * folga, h + 2 * folga, centro,
+                           aceita if obstaculos is not None else None)
         if lugar is None:
             continue
         quadro = (lugar[0], lugar[1], lugar[0] + w + 2 * folga, lugar[1] + h + 2 * folga)

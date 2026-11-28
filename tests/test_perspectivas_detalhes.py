@@ -7,6 +7,8 @@ o código em teste.
 from __future__ import annotations
 
 import math
+
+import numpy as np
 from types import SimpleNamespace
 
 import pytest
@@ -153,3 +155,26 @@ def test_estilo_detalhes_validado_e_sem_novo_render():
     assert pv.EstiloPerspectiva(detalhes_ampliados=5).validar()
     assert pv.EstiloPerspectiva(detalhes_ampliados=0).validar() == []
     assert "detalhes_ampliados" not in pv.EstiloPerspectiva().para_render()
+
+
+def test_bloquear_fora_e_linha_que_cruza():
+    # 1:1000 e célula de 1 mm: 1 célula = 1 m do documento; mapa 10 × 10
+    oc = pd.Ocupacao(0.0, 0.0, 10.0, 10.0, 1000)
+    oc.bloquear_fora([(0.0, 0.0, 4.0, 10.0), (6.0, 2.0, 10.0, 5.0)])
+    a = np.array(oc._img, dtype=bool)
+    # livres: 4 × 10 = 40 células e 4 × 3 = 12 → ocupadas 100 − 52 = 48
+    assert a.sum() == 48 and not a[0:10, 0:4].any() and not a[2:5, 6:10].any() and a[6, 7] and a[0, 5]
+    oc2 = pd.Ocupacao(0.0, 0.0, 10.0, 10.0, 1000)
+    oc2.retangulo((4.0, 4.0, 6.0, 6.0))
+    assert oc2.cruza((0.5, 5.0), (9.5, 5.0))            # atravessa o quadrado
+    assert not oc2.cruza((0.5, 8.5), (9.5, 8.5))        # passa acima dele
+
+
+def test_lugar_mais_perto_que_o_filtro_aceita():
+    # sem filtro, o lugar 20 × 20 mais perto de (50, 50) num mapa vazio é centrado nele (canto 40, 40); o filtro
+    # recusa x < 60 e o mais perto aceito é o canto x = 60, y = 40
+    oc = pd.Ocupacao(0.0, 0.0, 100.0, 100.0, 1000)
+    assert pd.posicionar(oc, 20.0, 20.0, (50.0, 50.0)) == pytest.approx((40.0, 40.0))
+    lugar = pd.posicionar(oc, 20.0, 20.0, (50.0, 50.0), aceita=lambda p: p[0] >= 60.0)
+    assert lugar == pytest.approx((60.0, 40.0))
+    assert pd.posicionar(oc, 20.0, 20.0, (50.0, 50.0), aceita=lambda p: False) is None

@@ -38,7 +38,7 @@ from estructo.fundacoes.blocos import vista as vb
 from estructo.fundacoes.blocos.contrato import Bloco
 from estructo.fundacoes.blocos.criterios import ParametrosBlocos, parametros
 from estructo.fundacoes.blocos.reacoes import ForaDoDominio
-from estructo_ui.blocos.planta_bloco import PlantaBloco
+from estructo_ui.blocos.planta_bloco import VISTAS as VISTAS_2D, PlantaBloco
 from estructo_ui.blocos.vista3d_bloco import COR_NO, Vista3DBloco
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, DESATUALIZADO, FALHA, BarraContexto, BotaoCamadas, FaixaAviso, FaixaEstado, cartao)
@@ -170,7 +170,24 @@ class VisualizadorBloco(QWidget):
         ce.addWidget(legenda)
         topo = QSplitter(Qt.Orientation.Horizontal)
         topo.addWidget(cartao(esquerda))
-        topo.addWidget(cartao(self.planta))
+        # Q.8b6: planta ou corte 2D (x–z, y–z) na mesma vista
+        self.vista2d = QComboBox()
+        self.vista2d.setObjectName("vista2dBloco")
+        for chave, (rot, _, _) in VISTAS_2D.items():
+            self.vista2d.addItem(rot.split(" (")[0], chave)
+        self.vista2d.setToolTip("Planta ou corte vertical do bloco; no corte, todas as barras da treliça aparecem "
+                                "projetadas no plano, com a largura e a altura do bloco cotadas")
+        self.vista2d.currentIndexChanged.connect(self._vista2d_mudou)
+        direita = QWidget()
+        cd = QVBoxLayout(direita)
+        cd.setContentsMargins(0, 0, 0, 0)
+        linha2d = QHBoxLayout()
+        linha2d.addWidget(QLabel("Vista 2D:"))
+        linha2d.addWidget(self.vista2d)
+        linha2d.addStretch(1)
+        cd.addLayout(linha2d)
+        cd.addWidget(self.planta, 1)
+        topo.addWidget(cartao(direita))
         topo.setSizes([640, 420])
 
         self.abas = QTabWidget()
@@ -255,6 +272,9 @@ class VisualizadorBloco(QWidget):
         self.metodo.currentIndexChanged.connect(self._metodo_mudou)
         self.solucao.currentIndexChanged.connect(self.atualizar)
         self._metodo_mudou()
+
+    def _vista2d_mudou(self, _indice: int) -> None:
+        self.planta.mudar_vista(self.vista2d.currentData())
 
     def abrir_solido(self) -> None:
         """Q.7: janela do bloco flexível (sólido 3D) com a combinação escolhida."""
@@ -513,7 +533,7 @@ class VisualizadorBloco(QWidget):
                 "solucao": self.solucao.currentIndex(), "aba": self.abas.currentIndex(),
                 "camadas": {k: cb.isChecked() for k, cb in self.camadas.items()},
                 "transparente": self.transparente.isChecked(), "rotulos": self.rotulos_todos.currentIndex(),
-                "destaque": self.destaque}
+                "destaque": self.destaque, "vista2d": self.vista2d.currentData()}
 
     def aplicar_contexto(self, ctx: dict) -> None:
         """Repõe as escolhas de `contexto()`; o que não existe mais (combinação, barra) fica no padrão."""
@@ -531,6 +551,7 @@ class VisualizadorBloco(QWidget):
         self._preencher_barras()
         self._camadas_mudaram()
         self.abas.setCurrentIndex(ctx.get("aba", 0))
+        self.vista2d.setCurrentIndex(max(0, self.vista2d.findData(ctx.get("vista2d", "planta"))))
 
     # ------------------------------------------------------------------ estado do resultado (P.12d1)
     def estado(self) -> str:

@@ -304,3 +304,51 @@ def test_parede_indicada_vai_ao_arquivo_e_ao_desfazer(tmp_path):
     cm.reverter(ed, dif)
     assert not pav.alinhamentos_alvenaria
     assert isinstance(proj, Projeto)
+
+
+def test_escalas_de_cores():
+    """Oráculo à mão das paradas: arco-íris no meio = verde puro (0, 255, 0); cinza a 1/4: 30 + 0,25·205 = 81,25;
+    viridis no máximo = (253, 231, 37); divergente: o zero é o branco (247) mesmo com faixa assimétrica −2…10, e −2
+    é o azul da ponta (33, 102, 172); a legenda tem os rótulos da do TQS e a faixa do máximo com a cor do seu centro
+    (viridis, centro de 0…14 na faixa de cima = 13,5 → t = 13,5/14)."""
+    from estructo.analitico import visualizador_esforcos as ve
+
+    def rgb(c):
+        return [255 * x for x in c]
+    assert rgb(ve.cor_escala("arco_iris", 5, 0, 10)) == pytest.approx([0, 255, 0])
+    assert rgb(ve.cor_escala("cinza", 2.5, 0, 10)) == pytest.approx([81.25] * 3)
+    assert rgb(ve.cor_escala("viridis", 10, 0, 10)) == pytest.approx([253, 231, 37])
+    assert rgb(ve.cor_escala("divergente", 0, -2, 10)) == pytest.approx([247] * 3)
+    assert rgb(ve.cor_escala("divergente", -2, -2, 10)) == pytest.approx([33, 102, 172])
+    leg = ve.legenda_escala("viridis", 0, 14)
+    assert leg.rotulos == ve.legenda_tqs(0, 14).rotulos and len(leg.cores) == ve.N_FAIXAS
+    assert leg.cores[0] == pytest.approx(ve.cor_na_escala("viridis", 13.5 / 14))
+    assert ve.legenda_escala("tqs", 0, 14) == ve.legenda_tqs(0, 14)
+
+
+def test_trocar_escala_de_cores_na_vista(qtbot):
+    """O menu «Cores» troca a escala: as lajes e a legenda saem na nova (a cor do ponto máximo da laje é a do topo
+    da escala) e o texto do botão diz qual está; o padrão é a do TQS."""
+    from estructo.analitico import visualizador_esforcos as ve
+    from estructo.analitico import vista as va
+    from estructo_ui.janelas.visualizador_esforcos import VisualizadorEsforcos
+    from tools.exemplo_3d import projeto_exemplo
+    proj = projeto_exemplo()
+    ed = proj.edificios[0]
+    pav = next(p for p in ed.pavimentos if p.lajes)
+    chave = next(k for _r, k in va.modelos_do_edificio(ed) if k and va.chave_da_grelha(k)[0] == pav.id)
+    j = VisualizadorEsforcos(proj, ed, chave, "My", em_segundo_plano=False)
+    qtbot.addWidget(j)
+    assert j.escala_cores == "tqs" and not j.acao_escala.isEnabled()
+    j.acao_flechas.setChecked(True)
+    assert j.acao_escala.isEnabled() and {a.data() for a in j.acoes_escala.actions()} == set(ve.ESCALAS)
+    next(a for a in j.acoes_escala.actions() if a.data() == "viridis").trigger()
+    assert j.escala_cores == "viridis" and j.acao_escala.text() == "Cores: Viridis"
+    lut = j._atores["legenda"][0].GetLookupTable()
+    topo = lut.GetTableValue(ve.N_FAIXAS - 1)[:3]
+    # a tabela do VTK guarda a cor em 8 bits: até 1/255 por canal
+    assert topo == pytest.approx(ve.legenda_escala("viridis", j.flechas.minimo * 100, j.flechas.maximo * 100).cores[0],
+                                 abs=1 / 255)
+    cores = j._atores["lajes"][0].GetMapper().GetInput().GetPointData().GetArray("cores")
+    maior = max((cores.GetTuple3(i) for i in range(cores.GetNumberOfTuples())), key=lambda c: c[0] + c[1] - c[2])
+    assert maior == pytest.approx((253, 231, 37), abs=2)

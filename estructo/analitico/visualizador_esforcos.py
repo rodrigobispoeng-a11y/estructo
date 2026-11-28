@@ -310,3 +310,63 @@ def cor_tqs(valor: float, minimo: float, maximo: float, legenda: LegendaTQS | No
             f = (x - xa) / (xb - xa) if xb > xa else 1.0
             return tuple(ca + f * (cb - ca) for ca, cb in zip(a, b))
     return ancoras[-1][1]
+
+
+# --- outras escalas de cores (pedido do Eng. Rodrigo, 28/11/2026: «Adicione outros estilos de visualização das curvas
+# (escalas de cores)»). A «TQS» continua a padrão (legenda em 14 faixas, cor contínua na cena, `cor_tqs`); as demais
+# correm contínuas entre as paradas abaixo, do mínimo (t = 0) ao máximo (t = 1), com a mesma legenda em 14 faixas e as
+# mesmas isolinhas. Paradas em RGB 0–255: viridis e inferno são as escalas perceptualmente uniformes do matplotlib
+# (domínio público, CC0), em 5 paradas; a divergente é azul–branco–vermelho com o branco no zero (normalizada por sinal,
+# como a do TQS), para ler subida e descida.
+ESCALAS: dict[str, tuple[str, tuple[tuple[int, int, int], ...] | None]] = {
+    "tqs": ("TQS", None),
+    "arco_iris": ("Arco-íris", ((0, 0, 255), (0, 255, 255), (0, 255, 0), (255, 255, 0), (255, 0, 0))),
+    "viridis": ("Viridis", ((68, 1, 84), (59, 82, 139), (33, 145, 140), (94, 201, 98), (253, 231, 37))),
+    "termica": ("Térmica", ((0, 0, 4), (87, 16, 110), (188, 55, 84), (249, 142, 9), (252, 255, 164))),
+    "divergente": ("Divergente", ((33, 102, 172), (103, 169, 207), (247, 247, 247), (239, 138, 98), (178, 24, 43))),
+    "cinza": ("Cinza", ((30, 30, 30), (235, 235, 235))),
+}
+ESCALA_PADRAO = "tqs"
+# isolinhas: escuras nas escalas claras; claras nas que começam no escuro (viridis, térmica, cinza), para não sumirem
+COR_ISOLINHA = {"viridis": (0.85, 0.85, 0.85), "termica": (0.85, 0.85, 0.85), "cinza": (0.95, 0.75, 0.2)}
+COR_ISOLINHA_PADRAO = (0.08, 0.08, 0.08)
+
+
+def posicao_na_escala(nome: str, valor: float, minimo: float, maximo: float) -> float:
+    """t em 0…1: linear do mínimo ao máximo; na divergente, o zero no meio (normalizado por sinal)."""
+    if nome == "divergente":
+        return (normalizado_por_sinal(valor, minimo, maximo) + 1.0) / 2.0
+    if maximo <= minimo:
+        return 0.5
+    return min(1.0, max(0.0, (valor - minimo) / (maximo - minimo)))
+
+
+def cor_na_escala(nome: str, t: float) -> tuple[float, float, float]:
+    """Cor (0–1) em t, interpolada linearmente entre as paradas igualmente espaçadas da escala."""
+    paradas = ESCALAS[nome][1]
+    if not paradas:
+        raise ValueError(f"a escala {nome} não tem paradas (use `cor_tqs`)")
+    t = min(1.0, max(0.0, t)) * (len(paradas) - 1)
+    k = min(int(t), len(paradas) - 2)
+    f = t - k
+    return tuple((a + f * (b - a)) / 255.0 for a, b in zip(paradas[k], paradas[k + 1]))
+
+
+def cor_escala(nome: str, valor: float, minimo: float, maximo: float,
+               legenda: LegendaTQS | None = None) -> tuple[float, float, float]:
+    """A cor do valor na cena, na escala escolhida (a «TQS» é a `cor_tqs`)."""
+    if nome == "tqs" or nome not in ESCALAS:
+        return cor_tqs(valor, minimo, maximo, legenda)
+    return cor_na_escala(nome, posicao_na_escala(nome, valor, minimo, maximo))
+
+
+def legenda_escala(nome: str, minimo: float, maximo: float) -> LegendaTQS:
+    """As 14 faixas da legenda (mesmos rótulos da do TQS); cada faixa com a cor do seu valor médio na escala."""
+    if nome == "tqs" or nome not in ESCALAS:
+        return legenda_tqs(minimo, maximo)
+    base = legenda_tqs(minimo, maximo)
+    if maximo <= minimo:
+        return LegendaTQS(base.rotulos, (cor_escala(nome, maximo, minimo, maximo),) * N_FAIXAS, minimo, maximo)
+    passo = (maximo - minimo) / N_FAIXAS
+    cores = tuple(cor_escala(nome, maximo - (k + 0.5) * passo, minimo, maximo) for k in range(N_FAIXAS))
+    return LegendaTQS(base.rotulos, cores, minimo, maximo)

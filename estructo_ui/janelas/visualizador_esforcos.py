@@ -28,7 +28,7 @@ import math
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QColor
 from PySide6.QtWidgets import (
-    QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QScrollArea, QSizePolicy, QSlider, QSplitter,
+    QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QMenu, QScrollArea, QSizePolicy, QSlider, QSplitter,
     QTableWidget, QTableWidgetItem, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
@@ -355,26 +355,26 @@ COR_ALVENARIA_FALHA = (1.00, 0.20, 0.90)       # magenta
 
 def atores_flechas(fl, ampliacao: float = 0.0, opacidade_laje: float = 1.0, isolinhas: bool = True,
                    texto: int = 11, selecionado: str = "", linha: dict | None = None,
-                   alvenarias=None) -> dict[str, list]:
+                   alvenarias=None, escala: str = "tqs") -> dict[str, list]:
     """Atores VTK das flechas da grelha (`analitico.flechas_grelha`, sem Qt; pedido do Eng. Rodrigo de 28/11/2026):
     «lajes» (superfície de cada laje na cor contínua da paleta do TQS, opacidade ajustável), «isolinhas» (nas divisas
     das 14 faixas da legenda), «vigas» (eixo grosso pintado pela flecha), «selecao» e «legenda» (em cm, como o TQS).
     `ampliacao` > 0: deformada, z − ampliação·w (perspectiva); 0: plana na cota da grelha. `alvenarias`: os trechos
     de parede verificados (`flechas_grelha.verificar_alinhamentos`), «alvenarias» em verde (atende) ou vermelho, com
-    a flecha relativa e o limite no meio de cada trecho."""
+    a flecha relativa e o limite no meio de cada trecho. `escala`: a escala de cores (`ve.ESCALAS`; «tqs» padrão)."""
     from vtkmodules.vtkCommonCore import vtkDoubleArray, vtkPoints, vtkUnsignedCharArray
     from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
     from vtkmodules.vtkFiltersCore import vtkContourFilter
     from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
     lo, hi = fl.minimo * 100.0, fl.maximo * 100.0           # cm
-    legenda = ve.legenda_tqs(lo, hi)
+    legenda = ve.legenda_escala(escala, lo, hi)
     lut = tabela_de_cores(legenda, lo, hi)
     z0 = {}
     for _t, e, i, j in fl.barras:
         z0.setdefault(e, fl.nos[i][2])
 
     def rgb(v):
-        return [int(round(255 * c)) for c in ve.cor_tqs(v, lo, hi, legenda)]
+        return [int(round(255 * c)) for c in ve.cor_escala(escala, v, lo, hi, legenda)]
 
     def poly_de(pontos, celulas, valores, linhas=False):
         pts, cel, val, cor = vtkPoints(), vtkCellArray(), vtkDoubleArray(), vtkUnsignedCharArray()
@@ -430,7 +430,7 @@ def atores_flechas(fl, ampliacao: float = 0.0, opacidade_laje: float = 1.0, isol
             m.ScalarVisibilityOff()
             a = vtkActor()
             a.SetMapper(m)
-            a.GetProperty().SetColor(0.08, 0.08, 0.08)
+            a.GetProperty().SetColor(*ve.COR_ISOLINHA.get(escala, ve.COR_ISOLINHA_PADRAO))
             a.GetProperty().SetLineWidth(1.0)
             a.GetProperty().LightingOff()
             a.n_linhas = iso.GetOutput().GetNumberOfCells()
@@ -834,6 +834,22 @@ class VisualizadorEsforcos(QWidget):
         self.botoes[acao.text()] = b
         return b
 
+    def _botao_menu(self, acao: QAction) -> QToolButton:
+        """Botão pequeno que abre o menu da ação (escolha numa lista, como a escala de cores)."""
+        b = self._botao(acao)
+        b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        return b
+
+    @property
+    def escala_cores(self) -> str:
+        a = self.acoes_escala.checkedAction()
+        return a.data() if a is not None else ve.ESCALA_PADRAO
+
+    def _escala_mudou(self) -> None:
+        self.acao_escala.setText(f"Cores: {ve.ESCALAS[self.escala_cores][0]}")
+        if self.flechas is not None:
+            self._desenhar_diagramas()
+
     def _deslizante(self, rotulo: str, minimo: int, maximo: int, valor: int, ao_mudar, sufixo: str = "") -> QSlider:
         s = QSlider(Qt.Orientation.Horizontal)
         s.setRange(minimo, maximo)
@@ -1036,6 +1052,21 @@ class VisualizadorEsforcos(QWidget):
         self.executor = None
         self.trechos_alvenaria: list = []
         self._parede_pontos: list = []
+        # escalas de cores (pedido de 28/11 13h37: «Adicione outros estilos de visualização das curvas»)
+        self.acoes_escala = QActionGroup(self)
+        menu_escala = QMenu(self)
+        for chave, (titulo, _paradas) in ve.ESCALAS.items():
+            a = QAction(titulo, self)
+            a.setCheckable(True)
+            a.setChecked(chave == ve.ESCALA_PADRAO)
+            a.setData(chave)
+            self.acoes_escala.addAction(a)
+            menu_escala.addAction(a)
+        self.acoes_escala.triggered.connect(lambda _a: self._escala_mudou())
+        self.acao_escala = self._acao("Cores: TQS", "escala_cores", "Escala de cores das flechas e das isolinhas: TQS "
+                                      "(padrão), arco-íris, viridis, térmica, divergente (branco no zero) ou cinza.",
+                                      marcavel=False, nome="escalaCoresFlechas")
+        self.acao_escala.setMenu(menu_escala)
         self.acao_isolinhas = self._acao("Isolinhas", "isolinhas", "Linhas de mesma flecha nas divisas das faixas da "
                                          "legenda.", marcada=True, nome="isolinhasFlechas")
         self.acao_isolinhas.toggled.connect(lambda _v: self._desenhar_diagramas())
@@ -1047,7 +1078,7 @@ class VisualizadorEsforcos(QWidget):
         self.transparencia_lajes.setObjectName("transparenciaLajesFlechas")
         self.transparencia_lajes.setToolTip("Transparência das lajes: 0 % sólidas.")
         for a in (self.acao_flechas, self.acao_isolinhas, self.acao_reta, *self.acoes_vista_flechas.actions(),
-                  *self.acoes_verificacao.actions(), *self._acoes_alvenaria()):
+                  *self.acoes_verificacao.actions(), *self._acoes_alvenaria(), self.acao_escala):
             a.setEnabled(False)
         self.acao_ocultar = self._acao("Ocultar", "ocultar", "Oculta o elemento escolhido na árvore ou na vista.",
                                        marcavel=False)
@@ -1077,6 +1108,7 @@ class VisualizadorEsforcos(QWidget):
              + [self._botao(a, True) for a in self.acoes_verificacao.actions()]
              + [self._botao(a) for a in self.acoes_vista_flechas.actions()] + [self._botao(self.acao_isolinhas),
                                                                                 self._botao(self.acao_reta)]
+             + [self._botao_menu(self.acao_escala)]
              + [self._botao(a) for a in self._acoes_alvenaria()]
              + [self._coluna_deslizantes(self.ampliacao_flechas, self.transparencia_lajes)]),
         ]
@@ -1242,7 +1274,8 @@ class VisualizadorEsforcos(QWidget):
             self._atores = atores_flechas(self.flechas, self._ampliacao(), 1.0 - self.transparencia_lajes.value() / 100,
                                           self.acao_isolinhas.isChecked(), self.texto.value(), self.selecionado,
                                           self.linha_flechas,
-                                          self.trechos_alvenaria if self.acao_alvenarias.isChecked() else None)
+                                          self.trechos_alvenaria if self.acao_alvenarias.isChecked() else None,
+                                          self.escala_cores)
             # a malha das barras de laje e o eixo das vigas sem cor ficam por baixo da superfície deformada: somem
             for k in ("laje", "viga"):
                 for a in self.vista._atores_analiticos.get(k, []):
@@ -1387,7 +1420,7 @@ class VisualizadorEsforcos(QWidget):
 
     def _flechas_mudou(self, ligado: bool) -> None:
         for a in (self.acao_isolinhas, self.acao_reta, *self.acoes_vista_flechas.actions(),
-                  *self.acoes_verificacao.actions(), *self._acoes_alvenaria()):
+                  *self.acoes_verificacao.actions(), *self._acoes_alvenaria(), self.acao_escala):
             a.setEnabled(bool(ligado))
         if not ligado:
             for a in (self.acao_reta, self.acao_indicar_alvenaria):

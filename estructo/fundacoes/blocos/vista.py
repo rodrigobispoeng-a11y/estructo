@@ -82,7 +82,10 @@ class CenaBloco:
 
 
 def _kn(v: float) -> str:
-    return f"{v:,.1f}".replace(",", " ").replace(".", ",") + " kN"
+    """Força interna (kN) no rótulo das setas, na unidade da tela (tf no perfil TQS; regra do Eng. Rodrigo: kN só
+    interno). Q.8b4: antes ficava em kN fixo."""
+    from estructo import unidades as un
+    return un.formatar_grandeza(v, "forca", com_unidade=True)
 
 
 def cor_forca(forca: float, fmax: float) -> tuple[float, float, float]:

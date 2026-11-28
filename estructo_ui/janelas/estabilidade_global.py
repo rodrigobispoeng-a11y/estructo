@@ -124,9 +124,14 @@ class GraficoPolar(QWidget):
                 p.drawText(QPointF(c.x() + 3, c.y() - r - 2), f"{v:.2f}".replace(".", ","))
             v = round(v + 0.05, 6)
         p.setPen(QPen(grade, 0.5, Qt.PenStyle.DotLine))
-        for a in range(0, 360, 30):
-            t = math.radians(a)
-            p.drawLine(c, QPointF(c.x() + r_max * math.cos(t), c.y() - r_max * math.sin(t)))
+        for a in range(30, 360, 30):
+            if a % 90:
+                t = math.radians(a)
+                p.drawLine(c, QPointF(c.x() + r_max * math.cos(t), c.y() - r_max * math.sin(t)))
+        # eixos ortogonais (0°, 90°, 180°, 270°) cheios e mais escuros, em destaque (pedido de 28/11/2026 01h31)
+        p.setPen(QPen(QColor(CORES.texto_secundario), 1.0))
+        p.drawLine(QPointF(c.x() - r_max - 4, c.y()), QPointF(c.x() + r_max + 4, c.y()))
+        p.drawLine(QPointF(c.x(), c.y() - r_max - 4), QPointF(c.x(), c.y() + r_max + 4))
         p.setPen(QColor(CORES.texto_secundario))
         for a, rot in ((0, "0/360"), (90, "90"), (180, "180"), (270, "270")):
             t = math.radians(a)
@@ -156,6 +161,9 @@ class GraficoPolar(QWidget):
             d = max(26.0, math.hypot(q.x() - c.x(), q.y() - c.y()) + 14.0) + 18.0 * abs(math.cos(t))
             x, y = c.x() + d * math.cos(t), c.y() - d * math.sin(t)
             texto = "n.a." if valor is None else f"{valor:.3f}".replace(".", ",")
+            caixa = p.fontMetrics().boundingRect(texto)
+            fundo = QRectF(x - caixa.width() / 2 - 2, y - caixa.height() / 2, caixa.width() + 4, caixa.height())
+            p.fillRect(fundo, QColor(CORES.fundo_vista))          # o rótulo não fica riscado pelos eixos
             p.drawText(QRectF(x - 30, y - 9, 60, 18), Qt.AlignmentFlag.AlignCenter, texto)
         p.end()
 

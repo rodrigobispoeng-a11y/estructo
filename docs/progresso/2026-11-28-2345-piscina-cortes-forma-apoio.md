@@ -13,3 +13,4 @@
 - Teste das etapas atualizado com a aba Piscinas na Geotecnia (PS.3b), que falhava desde então.
 
 Pendências: mostrar os cortes na planta do modelador; piscina elevada em cascas sobre vigas e pilares.
+- 28/11 17h43: OK visual do Eng. Rodrigo nas capturas (cortes, fôrmas, apoio).

@@ -631,6 +631,101 @@ def resultados_processamento(projeto, edificio_id: str = "") -> dict:
                                   for k in alteradas]}
 
 
+# --- M.3c: tabelas de resultados (as mesmas das telas «Resultados de …»), em tf na borda -------------------------
+TIPOS_RESULTADO = ("vigas", "pilares", "sapatas", "blocos")
+
+
+def _tf(valor):
+    from estructo import unidades as un
+    return None if valor is None else un.de_interna(float(valor), "forca", "tf")
+
+
+def _tabela(edificio, r, tipo: str) -> tuple[tuple, list[tuple[str, dict]]]:
+    """(colunas, [(id do elemento, linha como dicionário)]) da tela de resultados do tipo, com as forças em tf."""
+    if tipo == "vigas":
+        from estructo.vigas import processamento as pv
+        colunas = pv.COLUNAS_RESULTADOS
+        nomes = {p.id: p.nome for p in edificio.pavimentos}
+        saida = []
+        for pav_id, grelha in r.vigas.items():
+            ids = {v.nome: v.viga_id for v in grelha.vigas.values()}
+            for ln in pv.linhas_resultados(grelha, "tf·m", "tf"):
+                saida.append((ids.get(ln[0], ""), {"Pavimento": nomes.get(pav_id, pav_id), **dict(zip(colunas, ln))}))
+        return ("Pavimento", *colunas), saida
+    if tipo == "pilares":
+        from estructo.pilares import processamento as pp
+        if r.pilares is None:
+            return pp.COLUNAS, []
+        colunas = tuple(c + (" (tf)" if c == "Nd máx" else " (tf·m)" if c in ("Mxd máx", "Myd máx") else "")
+                        for c in pp.COLUNAS)
+        saida = []
+        for p in r.pilares.ordenados():
+            for la in p.lances:
+                ln = list(pp.linha(p, la))
+                ln[3:6] = [_tf(v) for v in ln[3:6]]          # kN e kN·m → tf e tf·m (mesmo fator)
+                saida.append((p.pilar_id, dict(zip(colunas, ln))))
+        return colunas, saida
+    if tipo == "sapatas":
+        from estructo.fundacoes.sapatas import processamento as ps
+        colunas = tuple("Nk máx (tf)" if c == "Nk máx" else "σ máx / σadm (kPa)" if c == "σ máx / σadm" else c
+                        for c in ps.COLUNAS)
+        if r.sapatas is None:
+            return colunas, []
+        saida = []
+        for s in r.sapatas.ordenadas():
+            ln = list(ps.linha(edificio, s))
+            ln[3] = _tf(ln[3])
+            saida.append((s.sapata_id, dict(zip(colunas, ln))))
+        return colunas, saida
+    from estructo.fundacoes.blocos import processamento as pb
+    colunas = tuple("Nk máx (tf)" if c == "Nk máx" else "R máx / adm (kN)" if c == "R máx / adm" else c
+                    for c in pb.COLUNAS)
+    if r.blocos is None:
+        return colunas, []
+    saida = []
+    for b in r.blocos.ordenados():
+        ln = list(pb.linha(edificio, b))
+        ln[4] = _tf(ln[4])
+        saida.append((b.bloco_id, dict(zip(colunas, ln))))
+    return colunas, saida
+
+
+def _guardado(projeto, edificio_id: str):
+    from estructo.modelo.comandos import ComandoRecusado
+    e = edificio_do_projeto(projeto, edificio_id)
+    guardado = _ultimo(projeto).get(e.id)
+    if guardado is None:
+        raise ComandoRecusado("o edifício ainda não foi processado nesta sessão (chame `processar`)")
+    return e, guardado[1]
+
+
+@registrar("tabela_resultados", LEITURA,
+           "A tabela da tela «Resultados de …» do último `processar` (vigas, pilares, sapatas ou blocos), uma linha "
+           "por seção de viga, lance de pilar, sapata ou bloco. Forças em tf e momentos em tf·m; as colunas de texto "
+           "dizem a unidade no título.", {"forcas": "tf", "momentos": "tf·m", "dimensoes": "cm"})
+def tabela_resultados(projeto, tipo: str, edificio_id: str = "") -> dict:
+    from estructo.modelo.comandos import ComandoRecusado
+    if tipo not in TIPOS_RESULTADO:
+        raise ComandoRecusado(f"tipo: use {', '.join(TIPOS_RESULTADO)}")
+    e, r = _guardado(projeto, edificio_id)
+    colunas, linhas = _tabela(e, r, tipo)
+    return {"tipo": tipo, "colunas": list(colunas), "linhas": [{"id": i, **ln} for i, ln in linhas]}
+
+
+@registrar("resultado_elemento", LEITURA,
+           "As linhas da tabela de resultados de UM elemento (viga, pilar, sapata ou bloco) pelo id, do último "
+           "`processar`. Forças em tf e momentos em tf·m.", {"forcas": "tf", "momentos": "tf·m", "dimensoes": "cm"})
+def resultado_elemento(projeto, id: str, edificio_id: str = "") -> dict:
+    from estructo.modelo.comandos import ComandoRecusado
+    e, r = _guardado(projeto, edificio_id)
+    for tipo in TIPOS_RESULTADO:
+        colunas, linhas = _tabela(e, r, tipo)
+        achadas = [ln for i, ln in linhas if i == id]
+        if achadas:
+            return {"id": id, "tipo": tipo, "colunas": list(colunas), "linhas": achadas}
+    raise ComandoRecusado(f"elemento {id} sem resultado no último processamento (ou não existe)")
+
+
 def como_json(valor: Any) -> Any:
     """Tuplas → listas, dataclasses → dicionários (resultado das ferramentas)."""
     if is_dataclass(valor) and not isinstance(valor, type):

@@ -18,4 +18,4 @@ empuxo, diagrama de esforços, etc. No estilo do pórtico espacial, mas que most
   passam.
 - Capturas: `docs/capturas/P.6h9-analise-cortina-*.png`.
 
-Pendente: ok visual do Eng. Rodrigo.
+Aprovado pelo Eng. Rodrigo em 28/11/2026 02h32 UTC («Aprovado»).

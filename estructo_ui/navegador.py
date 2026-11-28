@@ -144,6 +144,9 @@ class Alvo:
     # 26/11/2026: nó do modelo ("edificio", id) ou ("pavimento", id do edifício, id), para a miniatura estática do
     # próprio modelo (3D do edifício, planta do pavimento); fora da comparação e da chave da aba
     origem: tuple = field(default=(), compare=False)
+    # R.1 (28/11/2026): a página da janela de Relatórios (ex.: «grupo/sapatas»). Campo próprio: `ref` é só documento de
+    # desenho, e quem procura detalhes na pasta filtra por `ref` (um relatório não é detalhe).
+    pagina: str = ""
 
     @property
     def modelador(self) -> bool:
@@ -321,8 +324,9 @@ def _relatorios_da_pasta(dado, rotulos: dict[str, str], secoes: list[Secao]) -> 
     if secao is None:
         secao = Secao(nome)
         secoes.append(secao)
-    secao.produtos = list(secao.produtos) + [Produto(t, descricao, Alvo(t, local, RELATORIOS, 7, "listagens", ref=ref))
-                                             for t, ref in itens]
+    secao.produtos = list(secao.produtos) + [Produto(t, descricao, Alvo(t, local, RELATORIOS, 7, "listagens",
+                                                                               pagina=pag))
+                                             for t, pag in itens]
 
 
 def _produtos_da_pasta(dado, rotulos: dict[str, str], filhos=()) -> list[Secao]:

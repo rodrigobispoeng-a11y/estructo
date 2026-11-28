@@ -24,3 +24,16 @@ Pedido do Eng. Rodrigo (28/11/2026 15h48 Cuiabá): «A laje de fundo é detalhad
 - Capturas: `docs/capturas/ps-5d-fundo-positiva.png` e `ps-5d-fundo-negativa.png`.
 
 Pendente: ok visual do Eng. Rodrigo; o PR abre depois que o #729 for mesclado.
+
+### Ajuste (28/11/2026 15h56 Cuiabá): croquis das paredes fora da seção, igual ao muro de arrimo
+
+Pedido do Eng. Rodrigo: «Nas paredes, mostre a armadura em forma de croqui fora da seção», «Igual muro de arrimo».
+
+- `piscina_desenho._croquis_alinhados` segue a mesma regra de `muro_desenho._secao_armacao`:
+  - o croqui da vertical de cada parede cortada fica ao lado dela, por fora: o da direita espelhado, como a barra está
+    no corte, com a perna deitada na cota da barra;
+  - o croqui das horizontais das paredes paralelas ao corte fica embaixo da seção, com o reto alinhado ao canto
+    externo mais o cobrimento.
+
+  Cada N entra uma vez. A vertical perdeu o rótulo na seção, porque o croqui leva a chamada.
+- Teste: `test_croquis_fora_da_secao_alinhados_com_a_barra`, com a cota e o x conferidos à mão.

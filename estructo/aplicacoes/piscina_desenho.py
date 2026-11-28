@@ -155,10 +155,10 @@ def _corte(f: sd._Folha, calc, arm: ar.ArmacaoPiscina, eixo: str) -> list:
             z_baixo, z_cima = zb + cs + malha + pv / 2, p.z_topo - c - pv / 2
             outro_lado = ub + (-dentro if rot == "interna" else dentro) * gancho
             with f.no_conjunto(v.nome):
+                # sem rótulo na seção: o croqui ao lado, no alinhamento da barra, leva a chamada (igual ao muro de
+                # arrimo, pedido do Eng. Rodrigo de 28/11/2026 15h56)
                 f.prim(N_BARRA, "Polilinha", [(ub + dentro * lb, z_baixo), (ub, z_baixo), (ub, z_cima),
                                               (outro_lado, z_cima)])
-                lado = -dentro if rot == "externa" else dentro
-                _rotulo(f, _nome(v, p.nome, "b", rot), (ub + lado * 1.4 * t, zt + 0.72 * (p.z_topo - zt)), angulo=math.pi / 2)
             esp = float(next(tr.barra for tr in h.trechos if tr.superficie == p.nome and tr.rotulo == rot)
                         .split("c/")[1]) / 100.0
             # as horizontais por dentro das verticais (do lado do miolo da parede), de cima para baixo a partir do
@@ -186,13 +186,15 @@ def _corte(f: sd._Folha, calc, arm: ar.ArmacaoPiscina, eixo: str) -> list:
 # ------------------------------------------------------------------------------------------------- croquis
 
 
-def _pontos(pos: ar.PosicaoPiscina) -> list[tuple[float, float]]:
-    """O eixo do croqui (m) a partir das pernas: U com as pontas para cima; gancho: perna deitada, vertical, gancho."""
+def _pontos(pos: ar.PosicaoPiscina, espelhado: bool = False) -> list[tuple[float, float]]:
+    """O eixo do croqui (m) a partir das pernas: U com as pontas para cima; gancho: perna deitada, vertical, gancho
+    (para a direita; `espelhado`, para a esquerda: a barra da parede da direita, como ela está no corte)."""
     p = [x / 100.0 for x in pos.pernas]
     if pos.forma == "U":
         return [(0.0, p[0]), (0.0, 0.0), (p[1], 0.0), (p[1], p[2])]
     if pos.forma == "gancho":
-        return [(p[0], 0.0), (0.0, 0.0), (0.0, p[1]), (p[2], p[1])]
+        s = -1.0 if espelhado else 1.0
+        return [(s * p[0], 0.0), (0.0, 0.0), (0.0, p[1]), (s * p[2], p[1])]
     return [(0.0, 0.0), (sum(p), 0.0)]
 
 
@@ -202,10 +204,10 @@ def _espacamento(pos: ar.PosicaoPiscina) -> float | None:
     return float(esp.pop()) / 100.0 if len(esp) == 1 else None
 
 
-def _croqui(f: sd._Folha, arm: ar.ArmacaoPiscina, pos: ar.PosicaoPiscina) -> list:
+def _croqui(f: sd._Folha, arm: ar.ArmacaoPiscina, pos: ar.PosicaoPiscina, espelhado: bool = False) -> list:
     n0 = len(f.objetos)
     t = f.t
-    pts = _pontos(pos)
+    pts = _pontos(pos, espelhado)
     if arm.aco not in ACOS:
         raise ValueError(f"o desenho da piscina não tem o aço {arm.aco}: use CA-50 ou CA-60")
     with f.no_conjunto(pos.nome):
@@ -226,6 +228,81 @@ def _croqui(f: sd._Folha, arm: ar.ArmacaoPiscina, pos: ar.PosicaoPiscina) -> lis
             else:
                 lado = (1.0 if my > cy + 1e-9 else -1.0) * fora
                 f.texto(N_COTA, str(dim), (mx, my + lado * 1.2 * t))
+    return f.objetos[n0:]
+
+
+def _caixa_toda(f: sd._Folha, objs: list) -> tuple:
+    """A caixa dos objetos com os textos que o ferro desenha (a chamada «q N ø C/s C=»), que `_Folha.caixa` não vê."""
+    from estructo.desenho import ferro_desenho as fdz
+    extras = [dd.ObjetoDesenho(nivel=N_COTA, anotacao=tx) for o in objs if o.ferro is not None
+              for tx in fdz.representacao(o.ferro, f.escala, formato=FORMATO).textos]
+    return f.caixa(list(objs) + extras)
+
+
+def _croquis_alinhados(f: sd._Folha, calc, arm: ar.ArmacaoPiscina, eixo: str, corte: list, feitos: set) -> list:
+    """Os croquis das paredes fora da seção, no alinhamento de onde a barra está, como no muro de arrimo (pedido do Eng.
+    Rodrigo, 28/11/2026 15h56, «igual muro de arrimo»; `muro_desenho._secao_armacao`):
+
+    - as verticais de cada parede cortada ao lado dela, por fora (a da esquerda à esquerda, a da direita à direita,
+      espelhada como está no corte), na altura da barra: a perna deitada na cota dela;
+    - as horizontais das paredes paralelas ao plano do corte (as que o corte mostra de frente, por trás do plano)
+      embaixo da seção, no x da barra: o reto de canto externo a canto externo.
+
+    Cada N entra uma vez só (`feitos`), no primeiro corte em que aparece. Devolve os objetos criados."""
+    n0 = len(f.objetos)
+    t = f.t
+    lj, (x0, y0, x1, y1) = _base(calc)
+    u0, u1 = (x0, x1) if eixo == "x" else (y0, y1)
+    plano = (y0 + y1) / 2 if eixo == "x" else (x0 + x1) / 2
+    zb = lj.z_topo - lj.espessura
+    cs = arm.cobrimento_solo
+    meio = (u0 + u1) / 2
+    sec = _caixa_toda(f, corte)
+    x_esq, x_dir = sec[0] - 3.0 * t, sec[2] + 3.0 * t
+    malha = sum(arm.posicao(lj.nome, d_, "inferior").diametro for d_ in ("a", "b")
+                if any(tr.superficie == lj.nome and tr.direcao == d_ and tr.rotulo == "inferior"
+                       for q in arm.posicoes for tr in q.trechos)) / 1000.0
+    for p, u in _paredes_cortadas(calc, eixo, plano):
+        direita = u >= meio
+        for rot in (("externa", "interna") if direita else ("interna", "externa")):
+            try:
+                pos = arm.posicao(p.nome, "b", rot)
+            except StopIteration:
+                continue
+            if pos.nome in feitos:
+                continue
+            feitos.add(pos.nome)
+            objs = _croqui(f, arm, pos, espelhado=direita)
+            fy = [y for o in objs if o.ferro is not None for _x, y in o.ferro.pontos]
+            z_barra = zb + cs + malha + pos.diametro / 2000.0           # a perna deitada, como no corte
+            c = _caixa_toda(f, objs)
+            if direita:
+                sd._mover_croqui(objs, x_dir - c[0], z_barra - min(fy))
+                x_dir = _caixa_toda(f, objs)[2] + 3.0 * t
+            else:
+                sd._mover_croqui(objs, x_esq - c[2], z_barra - min(fy))
+                x_esq = _caixa_toda(f, objs)[0] - 3.0 * t
+    # as horizontais das paredes paralelas ao corte, embaixo, no x da barra (de canto externo a canto externo)
+    y_lin = _caixa_toda(f, f.objetos[n0:] + list(corte))[1] - 3.0 * t
+    for p in calc.entrada.paredes:
+        (xa, ya), (xb, yb) = p.p0, p.p1
+        paralela = abs(ya - yb) < 1e-6 if eixo == "x" else abs(xa - xb) < 1e-6
+        if not paralela:
+            continue
+        ua = min(xa, xb) if eixo == "x" else min(ya, yb)
+        for rot in ("interna", "externa"):
+            try:
+                pos = arm.posicao(p.nome, "a", rot)
+            except StopIteration:
+                continue
+            if pos.nome in feitos:
+                continue
+            feitos.add(pos.nome)
+            objs = _croqui(f, arm, pos)
+            fx = [x for o in objs if o.ferro is not None for x, _y in o.ferro.pontos]
+            c = _caixa_toda(f, objs)
+            sd._mover_croqui(objs, ua - p.espessura / 2 + cs - min(fx), y_lin - c[3])
+            y_lin = _caixa_toda(f, objs)[1] - 3.0 * t
     return f.objetos[n0:]
 
 
@@ -252,20 +329,29 @@ def documento(calc, escala: int | None = None, perdas: float = 0.0) -> dd.Docume
     escala = escala or escala_padrao(calc)
     f = sd._Folha(escala)
     t, vao = f.t, VAO * f.t
+    # os croquis das paredes fora da seção, no alinhamento da barra (igual ao muro de arrimo, 28/11/2026 15h56); o
+    # fundo é detalhado como laje, nas plantas de armação (`piscina_fundo_desenho`, 28/11/2026 15h48), e entra aqui só
+    # nos cortes
+    feitos: set = set()
     aa = _corte(f, calc, arm, "x")
-    caixa_a = f.caixa(aa)
+    n = len(f.objetos)
     sd._titulo_corte(f, aa, "CORTE A-A")
+    aa = aa + f.objetos[n:]
+    aa = aa + _croquis_alinhados(f, calc, arm, "x", aa, feitos)
+    caixa_a = _caixa_toda(f, aa)
     bb = _corte(f, calc, arm, "y")
-    cx = f.caixa(bb)
-    sd._transladar(bb, caixa_a[0] - cx[0], f.caixa()[1] - 2.0 * vao - cx[3])
+    n = len(f.objetos)
     sd._titulo_corte(f, bb, "CORTE B-B")
-    cortes = f.caixa()
-    # croquis em coluna à direita dos cortes, na ordem dos N: só as paredes; o fundo é detalhado como laje, nas plantas
-    # de armação (`piscina_fundo_desenho`; pedido de 28/11/2026 15h48), e entra aqui só nos cortes
+    bb = bb + f.objetos[n:]
+    bb = bb + _croquis_alinhados(f, calc, arm, "y", bb, feitos)
+    cx = _caixa_toda(f, bb)
+    sd._mover_croqui(bb, caixa_a[0] - cx[0], caixa_a[1] - 2.0 * vao - cx[3])
+    cortes = _caixa_toda(f, f.objetos)
+    # o que não ficou ao lado de um corte (parede fora dos dois planos): em coluna à direita, na ordem dos N
     x = cortes[2] + 2.0 * vao
     y = cortes[3]
     largura = 0.0
-    for pos in (p for p in arm.posicoes if p.parte != "fundo"):
+    for pos in (p for p in arm.posicoes if p.parte != "fundo" and p.nome not in feitos):
         objs = _croqui(f, arm, pos)
         c = f.caixa(objs)
         sd._mover_croqui(objs, x - c[0], y - c[3])
@@ -273,7 +359,7 @@ def documento(calc, escala: int | None = None, perdas: float = 0.0) -> dd.Docume
         largura = max(largura, c[2] - c[0])
         y = c[1] - 4.5 * t
     croquis = (x, y, x + largura, cortes[3])
-    xt = croquis[2] + 2.0 * vao
+    xt = (croquis[2] if largura > 0 else cortes[2]) + 2.0 * vao
     yt = cortes[3]
     tabela = rf.TabelaFerros(tipo="ferros", origem=(xt, yt), elemento=calc.nome, perdas=perdas, formato=FORMATO)
     f.objetos.append(dd.ObjetoDesenho(nivel=N_TABELA, tabela=tabela))

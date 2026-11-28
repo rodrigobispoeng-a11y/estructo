@@ -88,3 +88,22 @@ def test_detalhar_elementos_gera_a_piscina():
     assert len(docs) == 1 and docs[0].pavimento_id == pav.id and docs[0].nome == "PIS1"
     from estructo.desenho import arvore_detalhes as ad
     assert ad.pasta_efetiva(docs[0]) == "contencoes"
+
+
+def test_croquis_fora_da_secao_alinhados_com_a_barra(calc):
+    """Igual ao muro de arrimo (pedido de 28/11/2026 15h56): o croqui da vertical da parede fica fora da seção, à
+    esquerda da parede da esquerda, com a perna deitada na cota da barra no corte (fundo + c_solo + as duas camadas da
+    malha inferior + ø/2); o das horizontais fica embaixo do corte, com o reto começando no canto externo + c_solo."""
+    arm = ar.armar(calc)
+    doc = pd.documento(calc)
+    ferros = {o.ferro.marca: o.ferro for o in doc.objetos if o.ferro is not None}
+    x_min_secao = -2.2                       # o A-A fica na origem do modelo: o fundo vai de x = −2,20 a 2,20
+    n4 = arm.posicao("PA1.1", "b", "interna")
+    f4 = ferros[int(n4.nome[1:])]
+    assert max(x for x, _ in f4.pontos) < x_min_secao                        # fora da seção, à esquerda
+    # cota da perna deitada no A-A (o primeiro corte, na origem): −0,25 + 0,05 + 2·0,016 + 0,005
+    assert min(y for _, y in f4.pontos) == pytest.approx(-0.25 + 0.05 + 0.032 + 0.005)
+    n3 = arm.posicao("PA1.1", "a", "interna")
+    f3 = ferros[int(n3.nome[1:])]
+    assert min(x for x, _ in f3.pontos) == pytest.approx(-2.1 - 0.1 + 0.05)  # canto externo + c_solo
+    assert max(y for _, y in f3.pontos) < -0.25                               # embaixo do corte

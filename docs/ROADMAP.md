@@ -1384,6 +1384,12 @@ Dúvidas D-200 a D-219.
     estacas (`blocos/integracao.py`, D-651), com oráculo da flexão linear à mão
   - [x] Q.5g2 B4 no visualizador do sólido e no quadro ao lado da treliça (B3) e do CEB-70 (B2), depois do #635
   - [ ] Q.5g3 B5 otimização topológica, só para comparar
+    - [x] Q.5g3a Motor SIMP sobre a malha do sólido (`blocos/topologia.py`): densidade por elemento, p = 3, filtro de
+      densidade, critério de otimalidade, volume pela fração pedida; carga só dos pilares e regiões do pilar e das
+      estacas cheias (hipóteses); oráculos: escala da densidade uniforme, diferença central e caminho de carga do
+      bloco de 4 estacas
+    - [ ] Q.5g3b B5 na janela do sólido (camada dos elementos com ρ ≥ 0,5) e no quadro ao lado do B3 e do B4 (captura
+      e ok visual)
 - [x] Q.6a Armaduras complementares (distribuição, exigência de suspensão, laterais e superior) e pressão de contato
   sob o pilar (21.2.1) (D-241)
 - [x] Q.6b Armadura de pele das faces laterais e do topo por Araújo (2012), quantidade da 22.7.4.1.5 (D-241)
@@ -1397,6 +1403,8 @@ Dúvidas D-200 a D-219.
   combinação ELU do bloco com vários pilares, mesmo sem treliça; Central BLO-20 com os estribos horizontais que faltam
 - [x] Q.6e2 Fissuração na Central com a armação adotada: combinações frequentes da análise no bloco, barras da faixa
   (ou da malha uniforme), wk,lim da Tabela 13.4 pela CAA do edifício, BLO-21
+- [x] Q.6e3 Fissuração do bloco flexível pelo modelo sólido: maior momento positivo de serviço das seções de flexão
+  nas combinações frequentes, estádio II com a malha uniforme, wk de 17.3.3.2 (`fissuracao.verificar_flexivel`, BLO-21)
 - [x] Q.6g2 Estribos fechados em volta do pilar contra o fendilhamento no detalhe do bloco maior (D-666)
 - [ ] Q.6 Verificações complementares restantes: G4 (D-201), arranque do pilar, fendilhamento,
   estaca tracionada, geometria mínima, travamento (D-210), fissuração
@@ -1427,6 +1435,11 @@ Dúvidas D-200 a D-219.
 - [x] Q.8b3 Planta com o aproveitamento das estacas em cor: R/adm da envoltória (escala verde → âmbar até 1,0,
   vermelho acima), taxa e combinação crítica no rótulo, legenda e camada própria (captura em
   docs/capturas/Q.8b3-aproveitamento-estacas.png)
+- [x] Q.8b4 Aba "Edição da treliça" no visualizador (a tela que faltava do Q.5e): ligar, desligar e acrescentar barras
+  entre estacas, pilares e nós, remover uma edição (comando `remover_edicao_trelica`) ou voltar à automática; a barra
+  escolhida em Bielas e tirantes preenche os extremos e pode ser desligada direto; no bloco do modelo, pelos comandos de
+  domínio com desfazer, com o nome do pilar na tela e o id interno no modelo (captura em
+  docs/capturas/Q.8b4-edicao-trelica.png)
 - [ ] Q.8b Visualizador: cortes 2D, comparação de métodos lado a lado, verificações (Q.5f/Q.6), campos de tensão no
   visual do All-Block, ligação com a janela principal (bloco escolhido na planta de fundação); planta com o
   aproveitamento das estacas em cor, cotas e troca combinação/envoltória; 3D com triedro, tipo dos nós (CCC/CCT/CTT,
@@ -1493,6 +1506,10 @@ Dúvidas D-200 a D-219.
       da 9.3.1 (D-668, hipóteses conservadoras)
     - [x] Q.9c2 Faixa do tirante superior = pilar + d e ponta da malha superior como gancho (α = 0,7), decisões do
       Eng. Rodrigo (D-668)
+    - [x] Q.9c3 Estaca tracionada pela espera da estaca (sem peça nova, aviso com a área, ancoragem com gancho α = 0,7,
+      D-696) e arranque tracionado aceito com as barras do pilar dimensionadas (Q.5d3)
+    - [x] Q.9c4 Ancoragem do tirante entre as bases dos arranques: do nó até a face no sentido oposto ao outro nó,
+      menos o cobrimento, φ do tirante, boa aderência (9.3.1 b); sai o aviso «não verificada»
   - [x] Q.9h Blocos de contorno não retangular (triangular do modelo B2=B3=B22, 5 estacas 3-2 e pentágono regular,
     hexágono): malha C=VAR, tirantes por lado em camadas, cinta em duas barras transpassadas, escoras entre estacas
     (D-481); aprovado pelo Eng. Rodrigo em 22/11/2026; capturas docs/capturas/q9h-*.png

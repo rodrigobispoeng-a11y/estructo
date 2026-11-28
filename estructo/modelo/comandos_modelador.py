@@ -354,6 +354,25 @@ def editar_trelica_bloco(edificio, bloco_id: str, acao: str, de: str, para: str,
                      alterados=alterar(edificio, bloco_id, edicao_trelica=lista).alterados)
 
 
+def remover_edicao_trelica(edificio, bloco_id: str, indice: int) -> Diferenca:
+    """Q.8b4: tira a edição de posição `indice` (0 = a primeira) da lista do bloco; as outras continuam na ordem.
+    Desfazer põe a edição de volta no mesmo lugar."""
+    tipo_el, _p, _i, bloco = localizar(edificio, bloco_id)
+    if tipo_el != "BlocoEstacas":
+        raise ComandoRecusado("escolha um bloco sobre estacas")
+    lista = [dict(x) for x in bloco.edicao_trelica]
+    try:
+        k = int(indice)
+    except (TypeError, ValueError) as erro:
+        raise ComandoRecusado(f"{bloco.nome}: diga a posição da edição a remover") from erro
+    if not 0 <= k < len(lista):
+        raise ComandoRecusado(f"{bloco.nome}: não há a edição {k + 1} da treliça (são {len(lista)})")
+    from estructo.fundacoes.blocos.edicao_trelica import EdicaoBarra
+    tirada = EdicaoBarra.de_dict(lista.pop(k))
+    return Diferenca(f"Treliça de {bloco.nome}: remover «{tirada.descricao()}»", edificio.id,
+                     alterados=alterar(edificio, bloco_id, edicao_trelica=lista).alterados)
+
+
 def limpar_edicao_trelica(edificio, bloco_id: str) -> Diferenca:
     """Q.5e: volta à treliça automática do bloco (apaga todas as edições)."""
     tipo_el, _p, _i, bloco = localizar(edificio, bloco_id)

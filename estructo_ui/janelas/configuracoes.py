@@ -66,6 +66,8 @@ class JanelaConfiguracoes(QDialog):
         self.tabela_unidades.verticalHeader().hide()
         self.tabela_unidades.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.tabela_unidades.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        # IU.6: a coluna da unidade na largura do título (antes cortava «Unidade na tela»)
+        self.tabela_unidades.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.tabela_unidades.setMaximumHeight(260)
         f.addRow(self.tabela_unidades)
         f.addRow("Idioma dos rótulos", self.idioma)

@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable
 
-from PySide6.QtCore import QRect, QSize, Qt, Signal
+from PySide6.QtCore import QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QSizePolicy, QTabWidget, QToolButton, QVBoxLayout, QWidget,
@@ -485,7 +485,7 @@ ETAPAS: tuple[Etapa, ...] = (
                                             palavras=("gama z", "γz", "alfa")),), ("gama_z_nos_fixos",) + RIGIDEZ),
         )),
     )),
-    Etapa(5, "Dimensionamento", "viga", (
+    Etapa(5, "Dimensionamento", "dimensionar_vigas", (
         _dimensionamento("vigas", "Vigas", "viga", COEFICIENTES + ("flecha_denominador",)),
         _dimensionamento("pilares", "Pilares", "pilar", COEFICIENTES),
         _dimensionamento("lajes", "Lajes", "laje", COEFICIENTES + ("flecha_denominador",)),
@@ -495,7 +495,7 @@ ETAPAS: tuple[Etapa, ...] = (
             GrupoRibbon("Dados", (_g("protensao.cabos", "Cabos", "cabos", palavras=("cordoalha",)),)),),
             "protensao"),
     )),
-    Etapa(6, "Armaduras", "viga", (
+    Etapa(6, "Armaduras", "armaduras", (
         AbaRibbon("Editor", (
             GrupoRibbon("Editor", (_g("detalhamento.armaduras", "Armaduras", "armaduras", palavras=("barras", "ferros")),
                                    # P.15a: os detalhes de todos os elementos do edifício pelas aplicações
@@ -636,7 +636,7 @@ ETAPAS: tuple[Etapa, ...] = (
             GrupoRibbon("Relatório", (_g("geotecnia.memorial", "Memorial da contenção", "memorial"),)),
         )),
     )),
-    Etapa(10, "Protensão", "viga", (
+    Etapa(10, "Protensão", "cabos", (
         AbaRibbon("Vigas protendidas", (
             # ids próprios: a protensão dentro do edifício segue em Dimensionamento › Protensão
             GrupoRibbon("Criar", (_g("protensao_isolada.viga", "Viga isolada", "viga_isolada",
@@ -711,7 +711,7 @@ ETAPAS = ETAPAS + (
 
 COMANDO_MODIFICAR = "comando.modificar"   # comum às abas "Colocar": encerra o comando ativo
 
-# U.1 (28/11/2026): seleção destes tipos na árvore mostra a aba contextual sem trazê-la à frente; a aba da etapa,
+# IU.1 (28/11/2026): seleção destes tipos na árvore mostra a aba contextual sem trazê-la à frente; a aba da etapa,
 # com os comandos de trabalho, continua ativa (o edifício fica selecionado quase sempre depois de abrir o projeto)
 CONTEXTO_SEM_FRENTE = frozenset({"edificio", "pavimento", "material", "secao"})
 
@@ -1023,6 +1023,12 @@ class Ribbon(QTabWidget):
         if evento.size().width() != evento.oldSize().width():
             self.ajustar_grupos()
 
+    def showEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        super().showEvent(evento)
+        # IU.6 (28/11/2026): o ajuste feito antes de a janela aparecer mede o layout ainda sem tamanho e recolhia
+        # todos os grupos na tela inicial; ao aparecer, mede de novo com a largura real
+        QTimer.singleShot(0, self.ajustar_grupos)
+
     def ajustar_grupos(self, largura: int | None = None) -> None:
         """Recolhe grupos da direita para a esquerda até a aba atual caber na largura (nenhum rótulo cortado)."""
         pagina = self.currentWidget()
@@ -1163,7 +1169,7 @@ class Ribbon(QTabWidget):
         self.etapa_atual = numero
         contexto, self.contexto_atual = self.contexto_atual, None
         self._aba_antes_do_contexto = 0
-        # a seleção continua e a aba contextual também, mas a etapa abre na primeira aba dela (U.1, 28/11/2026):
+        # a seleção continua e a aba contextual também, mas a etapa abre na primeira aba dela (IU.1, 28/11/2026):
         # antes, com o edifício selecionado, toda etapa abria em «Modificar | Edifício», escondendo os comandos
         self.mostrar_contexto(contexto, ativar=False)
         self.blockSignals(False)
@@ -1178,7 +1184,7 @@ class Ribbon(QTabWidget):
         """Mostra a aba `Modificar | <tipo>` à direita; `None` tira a aba e volta à aba em que o usuário estava.
 
         A aba vai à frente só com `ativar` (padrão: os tipos fora de `CONTEXTO_SEM_FRENTE`: elementos e comandos de
-        colocar). Edifício, pavimento, material e seção aparecem à direita sem tirar a aba da etapa (U.1)."""
+        colocar). Edifício, pavimento, material e seção aparecem à direita sem tirar a aba da etapa (IU.1)."""
         if tipo is not None and tipo not in self._contextuais:
             tipo = None
         if tipo == self.contexto_atual:
@@ -1193,7 +1199,8 @@ class Ribbon(QTabWidget):
         contextual, pagina = self._contextuais[tipo]
         self._aba_antes_do_contexto = self.currentIndex()
         indice = self.addTab(pagina, self.rotulo_contextual(contextual.nome))
-        self.tabBar().setTabTextColor(indice, QColor(CORES.petroleo))
+        # IU.6: petroleo_aba (o tom do sublinhado da aba ativa), que no tema escuro é claro o bastante para ler
+        self.tabBar().setTabTextColor(indice, QColor(CORES.petroleo_aba))
         if ativar is None:
             ativar = tipo not in CONTEXTO_SEM_FRENTE
         if ativar:

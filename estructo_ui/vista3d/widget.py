@@ -35,6 +35,11 @@ from estructo_ui.vista3d.renderer_vtk import RendererVTK
 # vêm do eixo de orientação)
 ROTULOS_VISTAS: tuple = ()
 FATOR_ZOOM = 1.15                     # por clique da roda
+# seleção por área (fatia 4, 28/11/2026): janela em azul (da esquerda, só os inteiros), cruzamento em verde (da direita,
+# os que tocam), como a convenção dos CAD que o Trimble segue
+COR_AREA_JANELA = (0.12, 0.53, 0.90)
+COR_AREA_CRUZAMENTO = (0.26, 0.63, 0.28)
+OPACIDADE_AREA = 0.12
 TOLERANCIA_CLIQUE = 4                 # px: soltar mais longe que isso é arrastar (órbita), não clique
 COR_PLANO = (1.0, 0.86, 0.45)          # plano de corte em edição: âmbar transparente (pedido de 10/11/2026)
 OPACIDADE_PLANO = 0.25
@@ -110,6 +115,7 @@ class Vista3D(QWidget):
     """Mostra um edifício na `Cena3D` com o `RendererVTK`."""
     cameraMudou = Signal()
     elementoClicado = Signal(str, bool)      # ID do elemento ("" = vazio) e se é Ctrl + clique
+    areaEscolhida = Signal(object, bool)     # fatia 4 (28/11/2026): chaves pegas pela área e se é Ctrl (soma)
     duploCliqueVazio = Signal()              # 10/11/2026: dois cliques no vazio maximizam a vista no editor
     elementoSobCursor = Signal(str)          # pré-seleção (27/11/2026): elemento sob o mouse ("" = nada)
     abrirEmJanela = Signal()                 # I.6: pedir a vista 3D em janela própria (VIS-05)
@@ -689,6 +695,10 @@ class Vista3D(QWidget):
             if self.modo_marcacao is not None:       # desenhando: o arrasto é a marcação, a câmera fica parada
                 self.comecar_marcacao(*self._apertou_em)
                 return
+            if (self.modo_esquerdo == "area" and self.modo_medicao is None and self.modo_volumetria is None
+                    and not interator.GetShiftKey()):
+                self._area_inicio = tuple(self._apertou_em)     # fatia 4: o arrasto desenha a área, câmera parada
+                return
             if self.modo_esquerdo == "panorama" and not (interator.GetControlKey() or interator.GetShiftKey()):
                 estilo.StartPan()                   # Trimble: modo Panorama (Ctrl+I) arrasta com o esquerdo
             elif interator.GetControlKey() or interator.GetShiftKey():
@@ -700,6 +710,15 @@ class Vista3D(QWidget):
             if self.modo_marcacao is not None:
                 self._apertou_em = None
                 self.terminar_marcacao(*interator.GetEventPosition())
+                return
+            if self._area_inicio is not None:
+                inicio, self._area_inicio, self._apertou_em = self._area_inicio, None, None
+                x, y = interator.GetEventPosition()
+                self._mostrar_area(None)
+                if max(abs(x - inicio[0]), abs(y - inicio[1])) <= TOLERANCIA_CLIQUE:
+                    self.clicar(x, y, bool(interator.GetControlKey()))
+                else:
+                    self.selecionar_area(inicio, (x, y), bool(interator.GetControlKey()))
                 return
             if estilo.GetState() == 2:              # VTKIS_PAN (modo Panorama)
                 estilo.EndPan()
@@ -720,6 +739,9 @@ class Vista3D(QWidget):
             if self.modo_marcacao is not None:
                 if self._traco:
                     self.continuar_marcacao(*interator.GetEventPosition())
+                return
+            if self._area_inicio is not None:
+                self._mostrar_area(self._area_inicio, interator.GetEventPosition())
                 return
             if estilo.GetState() != 1 or self.rotacao_livre:              # VTKIS_ROTATE
                 estilo.OnMouseMove()
@@ -764,6 +786,76 @@ class Vista3D(QWidget):
     def _camera_mudou(self) -> None:
         self.cena.camera = self.renderer.camera()
         self.cameraMudou.emit()
+
+    # --- seleção por área (fatia 4, 28/11/2026) ---------------------------------------------------------------------
+    _area_inicio = None
+    _atores_area: tuple = ()
+
+    def chaves_por_area(self, a, b) -> list[str]:
+        """O que a área de a a b (pixels do VTK) pega: da esquerda para a direita, só o que fica inteiro dentro (janela);
+        da direita para a esquerda, o que toca (cruzamento). Conta o que aparece: pavimento normal, sem oculto, dentro
+        do corte; peça ou elemento, como o clique (`escolha_por_peca`)."""
+        from estructo.cena3d import NORMAL, peca_de
+        from estructo.geometria.selecao_area import escolher_por_area, modo_do_arrasto, retangulo
+        cena = self.cena
+        if not cena.tem_conteudo:
+            return []
+        estados = cena.estados_pavimentos()
+        mostrados = {p.id for p in cena.mostrados()}
+        grupos: dict[str, list] = {}
+        for p in cena.visiveis():
+            if p.id in mostrados and estados.get(p.pavimento_id, NORMAL) == NORMAL:
+                grupos.setdefault(peca_de(p) if self.escolha_por_peca else p.elemento_id, []).append(p)
+        ren = self.renderer.ren
+        largura, altura = (max(1, n) for n in ren.GetSize())
+        cam = ren.GetActiveCamera()
+        m = cam.GetCompositeProjectionTransformMatrix(largura / altura, -1, 1)
+        matriz = np.array([[m.GetElement(i, j) for j in range(4)] for i in range(4)])
+        return escolher_por_area(grupos, matriz, largura, altura, retangulo(a, b), modo_do_arrasto(a[0], b[0]))
+
+    def selecionar_area(self, a, b, aditivo: bool = False) -> list[str]:
+        """Escolhe pela área e avisa (a janela principal leva à árvore; a janela própria seleciona nela)."""
+        chaves = self.chaves_por_area(a, b)
+        self.areaEscolhida.emit(frozenset(chaves), aditivo)
+        return chaves
+
+    def _mostrar_area(self, a, b=None) -> None:
+        """O retângulo da área por cima do modelo (azul na janela, verde no cruzamento); a None tira."""
+        from vtkmodules.vtkCommonCore import vtkPoints
+        from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
+        from vtkmodules.vtkRenderingCore import vtkActor2D, vtkPolyDataMapper2D
+        ren = self.renderer.ren
+        for ator in self._atores_area:
+            ren.RemoveActor2D(ator)
+        self._atores_area = ()
+        if a is not None and b is not None:
+            cor = COR_AREA_JANELA if b[0] >= a[0] else COR_AREA_CRUZAMENTO
+            pts = vtkPoints()
+            for x, y in ((a[0], a[1]), (b[0], a[1]), (b[0], b[1]), (a[0], b[1])):
+                pts.InsertNextPoint(float(x), float(y), 0.0)
+            atores = []
+            for preenchido in (True, False):
+                celulas = vtkCellArray()
+                if preenchido:
+                    celulas.InsertNextCell(4, [0, 1, 2, 3])
+                else:
+                    celulas.InsertNextCell(5, [0, 1, 2, 3, 0])
+                poly = vtkPolyData()
+                poly.SetPoints(pts)
+                (poly.SetPolys if preenchido else poly.SetLines)(celulas)
+                mapper = vtkPolyDataMapper2D()
+                mapper.SetInputData(poly)
+                ator = vtkActor2D()
+                ator.SetMapper(mapper)
+                pr = ator.GetProperty()
+                pr.SetColor(*cor)
+                pr.SetOpacity(OPACIDADE_AREA if preenchido else 1.0)
+                pr.SetLineWidth(1.5)
+                ren.AddActor2D(ator)
+                atores.append(ator)
+            self._atores_area = tuple(atores)
+        if self.interator is not None:
+            self.interator.Render()
 
     escolha_ifc = None            # janela 3D com IFC: (x, y) → (modelo, malha, ponto) ou None
     aplicar_escolha_ifc = None    # janela 3D com IFC: seleciona (ou limpa, com None) o elemento de IFC

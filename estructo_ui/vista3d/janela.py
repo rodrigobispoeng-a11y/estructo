@@ -974,6 +974,7 @@ class JanelaVista3D(QWidget):
         v.visibilidadeMudou.connect(self._visibilidade_mudou)
         if selecao_propria:
             v.elementoClicado.connect(self._clique_proprio)
+            v.areaEscolhida.connect(self._area_propria)
         self._atalhos()
 
         v.carregar(edificio, pavimento_id, modo="edificio")
@@ -1020,8 +1021,11 @@ class JanelaVista3D(QWidget):
         barra.addSeparator()
         sel = add(_botao(barra, "selecao", "selecionar", "Seleção de um objeto (Ctrl soma à seleção)", marcavel=True))
         sel.setChecked(True)
-        area = add(_botao(barra, "selecao_area", "selecao_area", "Seleção por área"))
-        _em_construcao(area, "fatia 4")
+        sel.clicked.connect(lambda: self.definir_selecao_area(False))
+        area = add(_botao(barra, "selecao_area", "selecao_area", "Seleção por área: arraste da esquerda para a "
+                          "direita para pegar só o que fica inteiro dentro (azul) ou da direita para a esquerda para "
+                          "pegar o que toca (verde); Ctrl soma à seleção, Shift gira a vista", marcavel=True))
+        area.clicked.connect(lambda marcado: self.definir_selecao_area(marcado))
         barra.addSeparator()
         add(_botao(barra, "medir", "medir", "Medir: distância, ponto único, ângulo e inclinação (Esc conclui)",
                    v.medir.menu())).clicked.connect(lambda: v.modos_medicao["Distância"].setChecked(True))
@@ -1087,8 +1091,21 @@ class JanelaVista3D(QWidget):
         """Botão esquerdo arrastando: órbita («rotacionar») ou panorama, como os controles de câmera do Trimble."""
         self.modo_camera = modo
         self.vista.modo_esquerdo = modo
+        if "selecao_area" in self.botoes:            # câmera escolhida: volta à seleção de um objeto
+            self.botoes["selecao_area"].setChecked(False)
+            self.botoes["selecao"].setChecked(True)
         self.acoes_camera[modo].setChecked(True)
         self.botoes["camera"].setIcon(icone("rodar" if modo == "rotacionar" else "mao"))
+
+    def definir_selecao_area(self, ligada: bool) -> None:
+        """Fatia 4: o botão esquerdo arrastando desenha a área de seleção (ligada) ou move a câmera (desligada)."""
+        self.botoes["selecao_area"].setChecked(bool(ligada))
+        self.botoes["selecao"].setChecked(not ligada)
+        self.vista.modo_esquerdo = "area" if ligada else self.modo_camera
+
+    def _area_propria(self, chaves, aditivo: bool) -> None:
+        """Área escolhida na janela que seleciona sozinha: Ctrl soma, sem Ctrl troca."""
+        self.vista.selecionar((self.vista.cena.selecao | chaves) if aditivo else frozenset(chaves))
 
     def vista_padrao(self, direcao) -> None:
         """As sete vistas do Trimble Connect: todas em perspectiva, enquadrando o modelo; a axonométrica com a câmera

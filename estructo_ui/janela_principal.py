@@ -1167,6 +1167,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         pav = self.pavimento_atual if any(p.id == self.pavimento_atual for p in edificio.pavimentos) else None
         janela = JanelaVista3D(edificio, pav, self.vista_principal.fundo_escuro)
         janela.vista.elementoClicado.connect(self._ao_clicar_elemento)
+        janela.vista.areaEscolhida.connect(self._ao_escolher_area)
         janela.vista.pedirEstilos.connect(self.editar_estilos_3d)
         janela.vista.comandoModelo.connect(self.comando_da_barra_3d)
         janela.vista.selecionar(self._selecao_das_vistas())
@@ -1866,6 +1867,14 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             novo = chaves ^ {ident} if ident else chaves
         else:
             novo = {ident} if ident else set()
+        self._chaves_3d = frozenset(novo)
+        self._selecionar_do_3d(frozenset(elemento_da_chave(k) for k in novo))
+
+    def _ao_escolher_area(self, chaves, aditivo: bool) -> None:
+        """Seleção por área no 3D (fatia 4, 28/11/2026): as peças ou elementos pegos; Ctrl soma à seleção."""
+        from estructo.cena3d import elemento_da_chave
+        atuais = set(self._chaves_3d if self._chaves_3d is not None else self._selecao_3d)
+        novo = (atuais | set(chaves)) if aditivo else set(chaves)
         self._chaves_3d = frozenset(novo)
         self._selecionar_do_3d(frozenset(elemento_da_chave(k) for k in novo))
 

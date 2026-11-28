@@ -153,3 +153,61 @@ def test_paineis_acham_a_janela_por_referencia_fraca(janela):
     paineis = [w for w in janela.findChildren(object) if hasattr(w, "_ref_janela")]
     assert len(paineis) >= 4
     assert all(p.janela is janela for p in paineis)
+
+
+def _um_elemento(janela, tipo):
+    cena = janela.vista.cena
+    return next(i for i, ps in cena.por_elemento.items() if ps and ps[0].tipo == tipo)
+
+
+def test_barra_de_selecao_com_os_botoes_e_a_cor_do_trimble(janela):
+    # oráculo: barra do Trimble Connect medida no navegador (27–28/11/2026): fundo #363545, botões 40 × 40 com ícone
+    # de 24 px, nesta ordem, um separador e «Alterar visibilidade ▲» por último
+    from estructo_ui.vista3d.janela import COR_BARRA_SELECAO
+    barra = janela.barra_selecao
+    assert COR_BARRA_SELECAO.lower() == "#363545"
+    assert list(barra.botoes) == ["propriedades", "anexo", "enquadrar", "caixa_corte", "cor", "ocultar",
+                                  "ocultar_outros", "alterar_visibilidade"]
+    assert not barra.botoes["anexo"].isEnabled()          # anexos ficam para a compatibilização
+    assert barra.botoes["cor"].iconSize().width() == 24
+    textos = [a.text() for a in barra.menu_visibilidade.actions()]
+    assert textos == ["Exibir todos os objetos ocultos", "", "Isolar camadas", "Desisolar todas as camadas"]
+
+
+def test_menu_de_cor_com_6_por_5_e_transparencia(janela):
+    menu = janela.barra_selecao.menu_cor
+    assert len(menu.botoes_cor) == 30
+    assert menu.transparencia.maximum() == 95
+    assert menu.findChild(object, "tc_restaurar_cor") is not None
+    assert menu.findChild(object, "tc_cor_personalizada") is not None
+
+
+def test_caixa_de_corte_em_volta_da_selecao(janela):
+    # a caixa envolve a seleção com folga: o pilar escolhido cabe inteiro e a caixa é menor que o edifício
+    vista = janela.vista
+    cena = vista.cena
+    pilar = _um_elemento(janela, "Pilar")
+    vista.selecionar([pilar])
+    janela.barra_selecao.caixa_na_selecao()
+    assert vista.caixa_corte.isChecked()
+    c = cena.corte
+    ps = cena.caixa(cena.por_elemento[pilar])
+    tudo = cena.caixa(cena.prismas())
+    for k in range(3):
+        assert c.minimo[k] <= ps[k] and c.maximo[k] >= ps[k + 3]
+    assert (c.maximo[0] - c.minimo[0]) < (tudo[3] - tudo[0])
+
+
+def test_isolar_e_desisolar_camadas(janela):
+    vista = janela.vista
+    cena = vista.cena
+    pilar = _um_elemento(janela, "Pilar")
+    viga = _um_elemento(janela, "Viga")
+    vista.selecionar([pilar])
+    barra = janela.barra_selecao
+    barra.isolar_camadas()
+    escondidos = cena.escondidos()
+    assert viga in escondidos and pilar not in escondidos
+    assert not any(cena.por_elemento[i][0].tipo == "Pilar" for i in escondidos)
+    barra.desisolar_camadas()
+    assert viga not in cena.escondidos()

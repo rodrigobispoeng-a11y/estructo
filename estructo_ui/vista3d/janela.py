@@ -372,8 +372,91 @@ class PainelPropriedades(_DaJanela, QFrame):
             g.setExpanded(True)
 
 
+# barra flutuante da seleção e menu de cores no Trimble Connect (medidos na página do Trimble do Eng. Rodrigo em
+# 28/11/2026, pedido «faça o menu flutuante igual ao do Trimble»): barra #363545, 4 px de folga, botões de 40 × 40 com
+# canto de 3 px e ícone de 24, 16 px acima do pé da vista, centrada; menu branco de 260 px, canto de 2 px, 4 px acima
+# da barra e alinhado ao botão; rótulos de 12 px #6A6976; bolinhas de 24 px em casas de 40; régua de 6 px #E6E6E6
+# com preenchimento #005F9E e pegador branco de 20 px; linha #D0D0D7; «Restaurar» #E2E2E7, texto #474655 de 12 px
+COR_BARRA_SELECAO = "#363545"
+COR_ROTULO_MENU = "#6A6976"
+ESTILO_BARRA_SELECAO = f"""
+QFrame#tc_barra_selecao {{ background: {COR_BARRA_SELECAO}; border: none; }}
+QFrame#tc_barra_selecao QLabel#tc_contagem_selecao {{ color: #FFFFFF; font-size: 14px; padding: 0 8px 0 6px; }}
+QFrame#tc_barra_selecao QToolButton {{ background: transparent; border: none; border-radius: 3px; color: #FFFFFF;
+    min-width: 40px; max-width: 40px; min-height: 40px; max-height: 40px; padding: 0; }}
+QFrame#tc_barra_selecao QToolButton:hover {{ background: rgba(255, 255, 255, 0.16); }}
+QFrame#tc_barra_selecao QToolButton:checked, QFrame#tc_barra_selecao QToolButton:pressed,
+QFrame#tc_barra_selecao QToolButton[aberto="true"] {{ background: rgba(255, 255, 255, 0.40); }}
+QFrame#tc_barra_selecao QToolButton#tc_sel_alterar_visibilidade {{ min-width: 0; max-width: 400px; padding: 0 10px 0 14px;
+    font-size: 14px; font-weight: 600; }}
+QFrame#tc_barra_selecao QToolButton::menu-indicator {{ image: none; width: 0; }}
+QFrame#tc_separador_selecao {{ background: rgba(255, 255, 255, 0.35); border: none; min-width: 1px; max-width: 1px;
+    min-height: 32px; max-height: 32px; margin: 0 4px; }}
+"""
+ESTILO_MENU_SELECAO = f"""
+QMenu#tc_menu_cor, QMenu#tc_menu_visibilidade {{ background: #FFFFFF; border: none; border-radius: 2px; padding: 0; }}
+QMenu#tc_menu_cor QWidget#tc_corpo_menu_cor {{ background: #FFFFFF; }}
+QMenu#tc_menu_cor QLabel {{ color: {COR_ROTULO_MENU}; font-size: 12px; background: transparent; }}
+QMenu#tc_menu_cor QToolButton {{ border: none; background: transparent; padding: 0; }}
+QMenu#tc_menu_cor QSlider::groove:horizontal {{ height: 6px; background: #E6E6E6; border: none; }}
+QMenu#tc_menu_cor QSlider::sub-page:horizontal {{ background: #005F9E; height: 6px; }}
+QMenu#tc_menu_cor QSlider::handle:horizontal {{ background: #FFFFFF; border: 1px solid #CCCCCC; width: 18px;
+    height: 18px; margin: -7px 0; border-radius: 10px; }}
+QMenu#tc_menu_cor QFrame#tc_linha_menu_cor {{ background: #D0D0D7; border: none; min-height: 1px; max-height: 1px; }}
+QMenu#tc_menu_cor QPushButton#tc_restaurar_cor {{ background: #E2E2E7; color: #474655; border: none; border-radius: 2px;
+    font-size: 12px; font-weight: 600; min-height: 32px; max-height: 32px; }}
+QMenu#tc_menu_cor QPushButton#tc_restaurar_cor:hover {{ background: #D0D0D7; }}
+QMenu#tc_menu_visibilidade::item {{ color: #363545; font-size: 14px; padding: 10px 16px; min-height: 20px; }}
+QMenu#tc_menu_visibilidade::item:selected {{ background: #F1F1F6; }}
+QMenu#tc_menu_visibilidade::separator {{ height: 1px; background: #D0D0D7; margin: 0; }}
+"""
+
+
+def icone_da_barra(nome: str):
+    """Ícone branco para a barra escura da seleção (o detalhe interno, quando há, na cor da barra)."""
+    from PySide6.QtCore import QByteArray
+    from PySide6.QtGui import QIcon, QPainter, QPixmap
+    from PySide6.QtSvg import QSvgRenderer
+    from estructo_ui.tema import caminho_icone
+    texto = caminho_icone(nome).read_text(encoding="utf-8")
+    texto = texto.replace("#FFFFFE", COR_BARRA_SELECAO).replace("#1E2633", "#FFFFFF")
+    imagem = QPixmap(96, 96)
+    imagem.fill(Qt.GlobalColor.transparent)
+    pintor = QPainter(imagem)
+    QSvgRenderer(QByteArray(texto.encode("utf-8"))).render(pintor)
+    pintor.end()
+    return QIcon(imagem)
+
+
+def _abrir_acima(botao: QToolButton, menu: QMenu, alinhar_direita_em=None) -> None:
+    """Menu aberto acima do botão, como no Trimble: 8 px acima do botão (4 acima da barra), alinhado à esquerda do
+    botão ou, com `alinhar_direita_em`, à direita desse widget (a própria barra)."""
+    from PySide6.QtCore import QPoint
+    menu.adjustSize()
+    tam = menu.sizeHint()
+    topo = botao.mapToGlobal(QPoint(0, 0))
+    x = topo.x()
+    if alinhar_direita_em is not None:
+        x = alinhar_direita_em.mapToGlobal(QPoint(alinhar_direita_em.width(), 0)).x() - tam.width()
+    botao.setProperty("aberto", True)
+    botao.style().unpolish(botao)
+    botao.style().polish(botao)
+
+    def fechou():
+        botao.setProperty("aberto", False)
+        botao.style().unpolish(botao)
+        botao.style().polish(botao)
+        menu.aboutToHide.disconnect(fechou)
+    menu.aboutToHide.connect(fechou)
+    menu.popup(QPoint(x, topo.y() - 8 - tam.height()))
+
+
 class BarraSelecao(_DaJanela, QFrame):
-    """Barra escura embaixo, no meio da vista, só quando há seleção (como a do Trimble Connect)."""
+    """Barra escura embaixo, no meio da vista, só quando há seleção, igual à do Trimble Connect: contagem,
+    propriedades, anexo, zoom na seleção, caixa de corte, cores e transparência, ocultar, exibir só a seleção e o
+    menu «Alterar visibilidade»."""
+
+    MARGEM = 16
 
     def __init__(self, janela: "JanelaVista3D") -> None:
         super().__init__(janela.vista)
@@ -381,25 +464,23 @@ class BarraSelecao(_DaJanela, QFrame):
         # janela nativa própria: fica por cima da área do VTK (OpenGL), como a barra flutuante da Vista3D
         self.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setStyleSheet(ESTILO_BARRA_SELECAO)
         self._ref_janela = weakref.ref(janela)     # sem ciclo: a janela fechada sai da memória na hora
         vista = janela.vista
         linha = QHBoxLayout(self)
-        linha.setContentsMargins(10, 4, 6, 4)
-        linha.setSpacing(2)
+        linha.setContentsMargins(4, 4, 4, 4)
+        linha.setSpacing(3)
         self.contagem = QLabel("")
         self.contagem.setObjectName("tc_contagem_selecao")
         linha.addWidget(self.contagem)
-        linha.addSpacing(6)
         self.botoes: dict[str, QToolButton] = {}
 
         def botao(chave, nome_icone, dica, acao, marcavel=False):
             b = QToolButton(self)
             b.setObjectName(f"tc_sel_{chave}")
-            from estructo_ui.tema.qt import icone_claro
-            b.setIcon(icone_claro(nome_icone))
-            b.setIconSize(QSize(20, 20))
+            b.setIcon(icone_da_barra(nome_icone))
+            b.setIconSize(QSize(24, 24))
             b.setToolTip(dica)
-            b.setAutoRaise(True)
             b.setCheckable(marcavel)
             if acao is not None:
                 b.clicked.connect(acao)
@@ -407,35 +488,77 @@ class BarraSelecao(_DaJanela, QFrame):
             self.botoes[chave] = b
             return b
 
-        botao("propriedades", "info", "Propriedades da seleção", janela.alternar_propriedades, marcavel=True)
-        botao("enquadrar", "enquadrar", "Enquadrar a seleção (Espaço)", lambda: vista.enquadrar(vista.cena.selecao))
-        cor = botao("cor", "cor", "Cores e transparência da seleção", None)
-        cor.setMenu(MenuCorTransparencia(janela, cor))
-        cor.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        botao("ocultar", "ocultar", "Ocultar a seleção (Backspace)", vista.ocultar_selecao)
-        botao("ocultar_outros", "ocultar_outros", "Ocultar os outros: mostra só a seleção (Shift+Backspace)",
+        botao("propriedades", "sel_info", "Visualizar painel de propriedades", janela.alternar_propriedades,
+              marcavel=True)
+        anexo = botao("anexo", "sel_anexo", "Adicionar anexo", None)
+        _em_construcao(anexo, "anexos da compatibilização")
+        botao("enquadrar", "sel_enquadrar", "Zoom na seleção (Espaço)", lambda: vista.enquadrar(vista.cena.selecao))
+        botao("caixa_corte", "sel_caixa_corte", "Caixa de corte em volta da seleção", self.caixa_na_selecao)
+        cor = botao("cor", "sel_cor", "Configurações de cores e transparência", None)
+        self.menu_cor = MenuCorTransparencia(janela, cor)
+        cor.clicked.connect(lambda: _abrir_acima(cor, self.menu_cor))
+        botao("ocultar", "sel_ocultar", "Ocultar seleção (Backspace)", vista.ocultar_selecao)
+        botao("ocultar_outros", "sel_ocultar_outros", "Exibir somente objetos selecionados (Shift+Backspace)",
               vista.isolar_selecao)
         sep = QFrame(self)
-        sep.setFrameShape(QFrame.Shape.VLine)
         sep.setObjectName("tc_separador_selecao")
         linha.addWidget(sep)
         alterar = QToolButton(self)
         alterar.setObjectName("tc_sel_alterar_visibilidade")
         alterar.setText("Alterar visibilidade")
-        alterar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-        alterar.setAutoRaise(True)
+        alterar.setIcon(icone_da_barra("sel_seta_cima"))
+        alterar.setIconSize(QSize(24, 24))
+        alterar.setLayoutDirection(Qt.LayoutDirection.RightToLeft)      # texto e a seta depois, como no Trimble
+        alterar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        alterar.setToolTip("Alterar visibilidade")
         menu = QMenu(alterar)
-        menu.addAction("Ocultar", vista.ocultar_selecao)
-        menu.addAction("Ocultar os outros", vista.isolar_selecao)
-        menu.addAction("Mostrar tudo", vista.mostrar_tudo)
-        menu.addAction("Transparência (liga ou desliga)", vista.alternar_transparencia)
-        alterar.setMenu(menu)
-        alterar.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu.setObjectName("tc_menu_visibilidade")
+        menu.setStyleSheet(ESTILO_MENU_SELECAO)
+        menu.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        menu.addAction("Exibir todos os objetos ocultos", vista.mostrar_tudo)
+        menu.addSeparator()
+        menu.addAction("Isolar camadas", self.isolar_camadas)
+        menu.addAction("Desisolar todas as camadas", self.desisolar_camadas)
+        self.menu_visibilidade = menu
+        alterar.clicked.connect(lambda: _abrir_acima(alterar, menu, alinhar_direita_em=self))
         linha.addWidget(alterar)
         self.botoes["alterar_visibilidade"] = alterar
+        self._camadas_isoladas: frozenset[str] = frozenset()
         self.hide()
 
-    MARGEM = 14
+    def caixa_na_selecao(self) -> None:
+        """Caixa de corte justa em volta da seleção, com a folga da caixa de corte (como a «Caixa de fixação»)."""
+        from estructo_ui.vista3d.widget import FOLGA_CAIXA
+        vista = self.janela.vista
+        cena = vista.cena
+        prismas = [p for i in cena.selecao for p in cena.por_elemento.get(i, [])]
+        caixa = cena.caixa(prismas)
+        if caixa is None:
+            return
+        folga = [max((caixa[i + 3] - caixa[i]) * FOLGA_CAIXA, 0.05) for i in range(3)]
+        vista.ajustar_caixa_corte(tuple(caixa[i] - folga[i] for i in range(3)),
+                                  tuple(caixa[i + 3] + folga[i] for i in range(3)))
+
+    def isolar_camadas(self) -> None:
+        """Só as camadas (tipos de elemento) da seleção ficam à mostra."""
+        vista = self.janela.vista
+        cena = vista.cena
+        tipos = {p.tipo for i in cena.selecao for p in cena.por_elemento.get(i, [])}
+        if not tipos:
+            return
+        outros = frozenset(i for i, ps in cena.por_elemento.items() if ps and ps[0].tipo not in tipos)
+        self._camadas_isoladas = outros - cena.escondidos()
+        cena.ocultar(self._camadas_isoladas)
+        vista.desenhar()
+        vista._avisar_mudancas()
+
+    def desisolar_camadas(self) -> None:
+        vista = self.janela.vista
+        if self._camadas_isoladas:
+            vista.cena.mostrar(self._camadas_isoladas)
+            self._camadas_isoladas = frozenset()
+            vista.desenhar()
+            vista._avisar_mudancas()
 
     def mostrar(self, n: int) -> None:
         if n <= 0:
@@ -454,53 +577,105 @@ class BarraSelecao(_DaJanela, QFrame):
 
 
 class MenuCorTransparencia(_DaJanela, QMenu):
-    """«Cores e transparência» da seleção: a paleta (6 × 5), cor personalizada, transparência e «Restaurar». Com o
-    modelo inteiro selecionado (painel Modelos), vale só para ele (pedido do Eng. Rodrigo, 27/11/2026 18h51)."""
+    """«Configurações de cores e transparência» da seleção, igual ao do Trimble Connect: a paleta (6 × 5 bolinhas),
+    «Personalizado», «Transparência» e «Restaurar». Com o modelo inteiro selecionado (painel Modelos), vale só para ele
+    (pedido do Eng. Rodrigo, 27/11/2026 18h51)."""
+
+    LARGURA = 260
 
     def __init__(self, janela: "JanelaVista3D", pai=None) -> None:
         super().__init__(pai)
         self.setObjectName("tc_menu_cor")
+        self.setStyleSheet(ESTILO_MENU_SELECAO)
         self._ref_janela = weakref.ref(janela)     # sem ciclo: a janela fechada sai da memória na hora
         from estructo.estilo3d import PALETA
         corpo = QWidget(self)
+        corpo.setObjectName("tc_corpo_menu_cor")
+        corpo.setFixedWidth(self.LARGURA)
         col = QVBoxLayout(corpo)
-        col.setContentsMargins(12, 8, 12, 8)
-        col.addWidget(QLabel("Cor"))
+        col.setContentsMargins(0, 8, 0, 16)
+        col.setSpacing(0)
+
+        def rotulo(texto, esquerda, altura):
+            r = QLabel(texto, corpo)
+            r.setContentsMargins(esquerda, 0, 0, 0)
+            r.setFixedHeight(altura)
+            col.addWidget(r)
+            return r
+
+        rotulo("Cor", 16, 32)
         grade = QGridLayout()
-        grade.setSpacing(6)
+        grade.setContentsMargins(8, 0, 8, 0)
+        grade.setSpacing(0)
         self.botoes_cor: list[QToolButton] = []
         for k, c in enumerate(PALETA):
-            b = QToolButton(corpo)
+            b = self._bolinha(corpo, c)
             b.setObjectName(f"tc_cor_{k}")
-            r, g, bb = (round(x * 255) for x in c)
-            b.setStyleSheet(f"QToolButton{{background:rgb({r},{g},{bb});border-radius:10px;border:1px solid "
-                            f"rgba(0,0,0,40);min-width:20px;max-width:20px;min-height:20px;max-height:20px;}}")
             b.clicked.connect(lambda _c=False, cor=c: self.aplicar_cor(cor))
             grade.addWidget(b, k // 6, k % 6)
             self.botoes_cor.append(b)
         col.addLayout(grade)
-        col.addWidget(QLabel("Personalizado"))
+        col.addSpacing(8)
+        rotulo("Personalizado", 16, 20)
+        linha_mais = QHBoxLayout()
+        linha_mais.setContentsMargins(8, 0, 8, 0)
         mais = QToolButton(corpo)
         mais.setObjectName("tc_cor_personalizada")
-        mais.setText("+")
+        mais.setIcon(icone("sel_mais_circulo"))
+        mais.setIconSize(QSize(24, 24))
+        mais.setFixedSize(40, 40)
         mais.setToolTip("Cor personalizada…")
         mais.clicked.connect(self._personalizada)
-        col.addWidget(mais)
-        col.addWidget(QLabel("Transparência"))
+        linha_mais.addWidget(mais)
+        linha_mais.addStretch(1)
+        col.addLayout(linha_mais)
+        col.addSpacing(32)
+        rotulo("Transparência", 16, 17)
         self.transparencia = QSlider(Qt.Orientation.Horizontal, corpo)
         self.transparencia.setObjectName("tc_transparencia_selecao")
         self.transparencia.setRange(0, 95)
+        self.transparencia.setFixedHeight(40)
         self.transparencia.setToolTip("Transparência da seleção, de 0 % (opaco) a 95 %")
         self.transparencia.valueChanged.connect(self.aplicar_transparencia)
-        col.addWidget(self.transparencia)
+        linha_regua = QHBoxLayout()
+        linha_regua.setContentsMargins(16, 0, 16, 0)
+        linha_regua.addWidget(self.transparencia)
+        col.addLayout(linha_regua)
+        col.addSpacing(16)
+        linha = QFrame(corpo)
+        linha.setObjectName("tc_linha_menu_cor")
+        col.addWidget(linha)
+        col.addSpacing(16)
         restaurar = QPushButton("Restaurar", corpo)
         restaurar.setObjectName("tc_restaurar_cor")
         restaurar.clicked.connect(self.restaurar)
-        col.addWidget(restaurar)
+        linha_botao = QHBoxLayout()
+        linha_botao.setContentsMargins(16, 0, 16, 0)
+        linha_botao.addWidget(restaurar)
+        col.addLayout(linha_botao)
         acao = QWidgetAction(self)
         acao.setDefaultWidget(corpo)
         self.addAction(acao)
         self.aboutToShow.connect(self._sincronizar)
+
+    @staticmethod
+    def _bolinha(pai, cor) -> QToolButton:
+        """Casa de 40 × 40 com a bolinha de 24 px da cor (o branco com contorno leve, para aparecer no menu)."""
+        from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+        b = QToolButton(pai)
+        b.setFixedSize(40, 40)
+        imagem = QPixmap(96, 96)
+        imagem.fill(Qt.GlobalColor.transparent)
+        pintor = QPainter(imagem)
+        pintor.setRenderHint(QPainter.RenderHint.Antialiasing)
+        qc = QColor.fromRgbF(*cor)
+        pintor.setBrush(qc)
+        pintor.setPen(QColor(208, 208, 215) if qc.lightness() > 235 else Qt.PenStyle.NoPen)
+        pintor.drawEllipse(2, 2, 92, 92)
+        pintor.end()
+        b.setIcon(QIcon(imagem))
+        b.setIconSize(QSize(24, 24))
+        return b
 
     def _sincronizar(self) -> None:
         cena = self.janela.vista.cena

@@ -183,3 +183,14 @@ def test_mr_do_oraculo():
     # Mr = 1,5 · 2,896 MPa · (1 · 0,1³/12) / 0,05 = 7,24 kN·m/m
     fct = m6118.resistencia_tracao_media(30.0, "NBR 6118:2023")
     assert 1.5 * fct * 1000 * (0.1 ** 3 / 12) / 0.05 == pytest.approx(7.2412, rel=1e-4)
+
+
+def test_converge_com_a_taxa_minima(pav):
+    """Sem armadura informada (taxa mínima, D-189) a laje fissura muito mais; a relaxação de Aitken converge em poucas
+    iterações (a relaxação fixa levava mais de 60) e a flecha fica acima da com a armadura real."""
+    proj, ed, proc, lajes, lpr, qp = pav
+    arm, _ = ag.armaduras_das_lajes(lajes, proc.snapshot)
+    real = eg.resolver_incremental(proc.snapshot, qp, proj, ed, arm, etapas=1)
+    minima = eg.resolver_incremental(proc.snapshot, qp, proj, ed, {}, etapas=1)
+    assert minima.iteracoes <= 30
+    assert _flecha_meio(minima.snapshot, minima.resultado) > 1.2 * _flecha_meio(real.snapshot, real.resultado)

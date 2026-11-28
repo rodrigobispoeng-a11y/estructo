@@ -254,6 +254,7 @@ def resolver(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edific
 
 ETAPAS_PADRAO = 10
 RELAXACAO_PADRAO = 0.5
+OMEGA_MIN = 0.05
 
 
 def resolver_incremental(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, projeto, edificio,
@@ -266,9 +267,12 @@ def resolver_incremental(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, pro
       (a mesma `fator_branson` da secante, 17.3.2.1.1) é iterada até ficar coerente com os esforços da etapa.
     - Fissuração irreversível entre as etapas: o fator de uma barra nunca passa do que ela tinha no fim da etapa anterior
       (a fissura aberta numa carga menor não fecha quando a redistribuição alivia a barra), sem depender de ciclo.
-    - Dentro da etapa, a iteração é a secante com relaxação: f ← f + ω·(f_novo − f), ω = `relaxacao`, reduzido à metade
-      (até 1/8) quando a mudança cresce. A relaxação amortece o vaivém de período 2 entre faixas vizinhas (D-404): o
-      ponto de convergência é o mesmo da secante (fator coerente com o momento), só o caminho muda.
+    - Dentro da etapa, a iteração é a secante com relaxação: f ← f + ω·r, r = f_novo − f, com ω inicial `relaxacao`
+      e ajustado a cada iteração pela aceleração de Aitken na forma de Irons e Tuck (1969; Küttler e Wall, «Fixed-point
+      fluid–structure interaction solvers with dynamic relaxation», Comput. Mech. 43, 2008, eq. 44):
+      ω ← −ω·(r_ant·Δr)/|Δr|², Δr = r − r_ant, limitado a [0,05; 1]. A relaxação amortece o vaivém de período 2 entre
+      faixas vizinhas (D-404): o ponto de convergência é o mesmo da secante (fator coerente com o momento), só o
+      caminho muda.
     - Converge quando o maior |f_novo − f| fica abaixo de `TOL_FATOR`.
     Sem fissuração (todas as barras com Ma ≤ Mr), o resultado é o linear, em qualquer número de etapas."""
     if etapas < 1:
@@ -285,18 +289,21 @@ def resolver_incremental(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, pro
         ck = replace(c, parcelas=tuple((caso, f * lam) for caso, f in c.parcelas))
         s0 = _caso_da_combinacao(snap, ck)
         calc = _Calculo(s0, *pr.calc_args)
-        omega, mudanca_ant = relaxacao, None
+        omega, r_ant = relaxacao, None
         for it in range(1, MAX_ITERACOES + 1):
             sk = _com_fatores(s0, base, conjunto, fatores, hash_=False)
             res = ss.resolver_snapshot(sk, c.nome)
             novos = {b: min(v, teto[b]) for b, v in calc.novos(sk, res).items()}
-            mudanca = max((abs(novos[b] - fatores[b]) for b in novos), default=0.0)
-            if mudanca < TOL_FATOR:
+            r = {b: novos[b] - fatores[b] for b in novos}
+            if max((abs(v) for v in r.values()), default=0.0) < TOL_FATOR:
                 break
-            if mudanca_ant is not None and mudanca > mudanca_ant:
-                omega = max(omega / 2, relaxacao / 8)
-            mudanca_ant = mudanca
-            fatores = {b: fatores[b] + omega * (novos[b] - fatores[b]) for b in fatores}
+            if r_ant is not None:                                    # Aitken (Irons e Tuck), ver a docstring
+                dr = {b: r[b] - r_ant[b] for b in r}
+                den = sum(v * v for v in dr.values())
+                if den > 0.0:
+                    omega = min(max(-omega * sum(r_ant[b] * dr[b] for b in r) / den, OMEGA_MIN), 1.0)
+            r_ant = r
+            fatores = {b: fatores[b] + omega * r.get(b, 0.0) for b in fatores}
         else:
             raise RuntimeError(f"S4C-CONVERGENCIA: {c.nome}, etapa {k}/{etapas}, sem convergência em "
                                f"{MAX_ITERACOES} iterações")

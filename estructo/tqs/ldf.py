@@ -12,8 +12,9 @@ Formato lido nos LDF do Mod-Padrão (TQS V22), hipóteses na D-98:
   e a situação (`CON` continua, `MOR` morre, `NAS AP<apoio>` nasce, `FUNDACAO`); laje `nome ['título'] [opções]
   AREA a [INC e 7 números]` e os vértices (nó, `P<pilar>` vértice sobre o pilar, `LIV` bordo livre a partir dele, `DFS d`) até `ANG a`;
   `CAPITEL` (polígono) e `VNERV` (vazio da nervurada: centro, ângulo, ESX, ESY).
-- DIMENSOES: viga `S<i> b/h` por trecho e `TOR` (% da rigidez à torção); pilar `R b/h [ANG a] BASE u,v` (b ao longo
-  do eixo local u; BASE = posição do nó medida do canto inferior esquerdo da seção, nos eixos do pilar; ângulo
+- DIMENSOES: viga `S<i> b/h [DFS d]` por trecho (DFS: desnível do topo do trecho, cm, positivo para baixo; T.4a) e
+  `TOR` (% da rigidez à torção); pilar `R b/h [ANG a] BASE u,v` (b ao longo do eixo local u; BASE = posição do nó
+  medida do canto inferior esquerdo da seção, nos eixos do pilar; ângulo
   anti-horário em graus) ou `G` com o polígono e o BASE (o próprio nó) em coordenadas da planta; `HFUN`, `DFS`; laje `espessura [DFS d]
   [BALANCO]` ou `NERV CAPA HN ENCH LNX DNX LSX LNY DNY LSY` (nervura embaixo, vazio, nervura em cima; intereixo =
   vazio + média das nervuras, como o FABNER na D-96).
@@ -58,6 +59,7 @@ class VigaLDF:
     nos: list[ApoioViga]
     secoes: list[tuple[float, float]] = field(default_factory=list)    # m, (b, h) por trecho
     torcao: float | None = None                                         # % da rigidez à torção
+    dfs_secoes: list[float | None] = field(default_factory=list)       # m, T.4a: «DFS d» depois de cada seção
     extras: str = ""
     ficticia: bool = False                                              # T.1b: «FIC» no eixo
 
@@ -431,12 +433,15 @@ class _Leitor:
         if obj is None:
             raise ValueError(f"linha {n}: dimensões de {nome}, que não está na geometria")
         if isinstance(obj, VigaLDF):
-            obj.secoes = [(float(b) * CM, float(h) * CM)
-                          for b, h in re.findall(rf"(?<!\S)S\d+\s+({NUMERO})/({NUMERO})", texto)]
+            # T.4a: «S<i> b/h [DFS d]», o desnível do topo do trecho (cm, positivo para baixo), como na fôrma do TQS
+            achados = re.findall(rf"(?<!\S)S\d+\s+({NUMERO})/({NUMERO})(?:\s+DFS\s+({NUMERO})(?=\s|$))?", texto)
+            obj.secoes = [(float(b) * CM, float(h) * CM) for b, h, _d in achados]
+            obj.dfs_secoes = [float(d) * CM if d else None for _b, _h, d in achados]
             if not obj.secoes:
                 raise ValueError(f"linha {n}: viga {nome} sem seção")
             obj.torcao = _palavra(n, texto, "TOR")
-            obj.extras = re.sub(rf"(?<!\S)S\d+\s+{NUMERO}/{NUMERO}|(?<!\S)TOR\s+{NUMERO}", "", texto).strip()
+            obj.extras = re.sub(rf"(?<!\S)S\d+\s+{NUMERO}/{NUMERO}(?:\s+DFS\s+{NUMERO}(?=\s|$))?|"
+                                rf"(?<!\S)TOR\s+{NUMERO}", "", texto).strip()
         elif isinstance(obj, PilarLDF):
             self.dimensoes_pilar(n, obj, texto)
         else:

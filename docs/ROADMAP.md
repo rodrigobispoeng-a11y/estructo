@@ -1991,6 +1991,11 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   sem aceite
 - [ ] T.4 Planta de fôrmas do Estructo gerada do modelo importado e comparada automaticamente com a do TQS (contornos,
   cotas, etiquetas), com relatório de diferenças
+  - [x] T.4a (28/11/2026) Comparação com o `FOR<nnnn>.DXF` (`tqs.formas_dxf`): contorno e camada da situação de cada
+    pilar (PILARES, PILMOR, PILNASC, círculos), nome e seção dos pilares (NOMEPIL, DIMPIL), nome, seção e desnível das
+    vigas (NOMEVIGA, DIMVIGA, título e fictícias pelo LDF); tolerância provisória de 1 mm (D-798). Achado: o `DFS` por
+    trecho do LDF passa a ser lido. 02-TERREO do edifício de conferência: só a V209 difere (desnível em parte dos
+    trechos, D-798). Pendentes: cotas, lajes, comando na tela com relatório
 - [ ] T.5N Armadura pelo DWG NATIVO do TQS (decisão do Eng. Rodrigo em 23/11/2026: «a partir dos DWG nativo do TQS, sem
   ser em DXF»): ler o «Ferro Inteligente» (IPOFER) direto do DWG R10 do TQS; formato em
   `docs/inventario/TQS-DWG-FERROS.md`; dúvidas na D-524
@@ -2009,6 +2014,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
       de baixo com os números, retas e pernas do TQS, trava no editor; 27/27 iguais à DIMSAP.LST (28/11/2026, D-790)
   - [x] T.5N3c Lajes pelo mesmo leitor (ARP/ARN da planta; vertical numerada depois da horizontal, D-526)
   - [x] T.5N3d Trava «importado do TQS» também no editor do pilar, do bloco e das lajes (24/11/2026)
+  - T.5N3f Escadas pelo desenho do TQS: fora da fila (Eng. Rodrigo, 28/11/2026 18h38 Cuiabá: «A escada detalhada
+    no TQS não fica boa, vamos ignorar ela»); a escada importada é detalhada pelo Estructo (P.6g)
 - [ ] T.5 Leitor de armadura do DXF de elemento: chamadas (TEXTs separados, `quantidade N<marca> ø <bitola> [C/<esp>]
   C=<comp>`), polilinhas das barras rebatidas e medidas dos trechos, faixas de estribos e seções; chamada ligada à barra
   por proximidade e pela soma dos trechos igual ao `C=`; saída em lista de posições com grau de confiança. Perfis de
@@ -2018,7 +2025,7 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [ ] T.5b Pilares (P_8_5)
   - [ ] T.5c Sapatas e blocos (Fun_4_3, Fun_4_4)
   - [ ] T.5d Lajes positiva, negativa e cisalhamento (L_3_14, L_3_15, L_3_4)
-  - [ ] T.5e Escadas e reservatórios (E_22_2, EE_25_1)
+  - [ ] T.5e Reservatórios (EE_25_1); escadas fora (pedido de 28/11/2026, ver T.5N3f)
 - [ ] T.6 Conferência das posições lidas contra a tabela de ferros e o resumo de aço do próprio DXF (marca, quantidade,
   bitola, comprimento, peso por bitola); divergência vai para a Central de avisos e a posição não vira ferro
   - [x] T.6a (28/11/2026) Leitor da tabela de ferros do TQS (`<prancha>_TB.LST`, `tqs.tabela_ferros`), guardada na

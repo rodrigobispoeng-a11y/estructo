@@ -207,13 +207,14 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         comps = [math.dist(planta.nos[a.no], planta.nos[b.no]) for a, b in zip(todos_nos, todos_nos[1:])]
         uteis = [k for k, c in enumerate(comps) if c >= TRECHO_MINIMO]
         if len(v.secoes) == len(comps):
-            secao_do = {k: v.secoes[k] for k in range(len(comps))}
+            indice_do = {k: k for k in range(len(comps))}
         elif len(v.secoes) == len(uteis):
-            secao_do = dict(zip(uteis, v.secoes))
+            indice_do = dict(zip(uteis, range(len(uteis))))
         else:
             avisos.append(f"{pt.nome} {v.nome}: {len(v.secoes)} seções para {len(comps)} trechos; "
                           "a última seção vale para o resto")
-            secao_do = {k: v.secoes[min(k, len(v.secoes) - 1)] for k in range(len(comps))}
+            indice_do = {k: min(k, len(v.secoes) - 1) for k in range(len(comps))}
+        secao_do = {k: v.secoes[i] for k, i in indice_do.items()}
         # trechos com menos de 1 cm saem do eixo (o nó de cada um se funde ao vizinho)
         if comps and len(uteis) < len(comps):
             nulos = len(comps) - len(uteis)
@@ -233,6 +234,21 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         nova = Viga(v.nome, b=b, h=h, pontos=[planta.nos[a.no] for a in nos_v], nivel_auxiliar=nivel,
                     secoes_trecho=[{"trecho": t, "b": sb, "h": sh} for t, (sb, sh) in enumerate(secoes)
                                    if (sb, sh) != (b, h)])
+        # T.4a: «DFS d» por trecho no DIMENSOES (achado na FOR0004.DXF do Guilherme-Anna); o Estructo guarda um
+        # desnível por viga: igual em todos os trechos vale para a viga; diferente, o do maior comprimento somado (empate:
+        # o primeiro), com aviso (D-798, hipótese a conferir). O «DFS» do nó, abaixo, vale sobre o do trecho
+        dfs_por_secao = list(getattr(v, "dfs_secoes", []) or [])
+        if any(d is not None for d in dfs_por_secao):
+            dfs_do = {k: (dfs_por_secao[i] if i < len(dfs_por_secao) else None) or 0.0 for k, i in indice_do.items()}
+            dfs_trechos = [dfs_do.get(k, 0.0) for k in uteis]
+            por_dfs: dict[float, float] = {}
+            for k, d in zip(uteis, dfs_trechos):
+                por_dfs[round(d, 6)] = por_dfs.get(round(d, 6), 0.0) + comps[k]
+            nova.dfs = max(por_dfs, key=lambda d: (round(por_dfs[d], 6), -[round(x, 6) for x in dfs_trechos].index(d)))
+            if len(por_dfs) > 1:
+                avisos.append(f"{pt.nome} {v.nome}: desnível do topo diferente por trecho "
+                              f"({', '.join(f'{d * 100:g}' for d in dfs_trechos)} cm); fica {nova.dfs * 100:g} cm na "
+                              "viga inteira (D-798)")
         # T.1b: «DFS x» por nó (viga do patamar, V904): desnível do topo; pontas diferentes viram rampa (dfs_fim)
         dfs_nos = [a.dfs for a in nos_v if a.dfs is not None]
         if dfs_nos:

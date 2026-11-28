@@ -664,6 +664,37 @@ class DesenhoPlantaMixin:
         borda.setData(1, "borda_por_cima")
         return saida + [concreto, graos, borda]
 
+    def _falha_da_cortina(self, f: pl.Figura, item) -> list:
+        """P.6h9c: a cortina que NÃO PASSA no último cálculo (e não mudou desde então) ganha o círculo com «!» da
+        consistência no meio, só na tela; a cortina fica com as cores dela (Eng. Rodrigo, 28/11/2026: «não mostre a
+        cortina em vermelho se não passa, indique apenas o símbolo de erro que já existe hoje»)."""
+        from estructo_ui.janelas import veredito_cortina as jvr
+        edificio = getattr(self, "edificio", None)
+        if edificio is None:
+            return []
+        cortina = next((c for p in edificio.pavimentos for c in getattr(p, "cortinas", ()) if c.id == f.elemento_id),
+                       None)
+        v = jvr.ultimo(cortina) if cortina is not None else None
+        if v is None or not v.falhas:
+            return []
+        eixo = list(getattr(f, "eixo", None) or ())
+        ponto = None
+        if len(eixo) >= 2:                                  # no meio do comprimento da linha da cortina
+            lados = [math.dist(a, b) for a, b in zip(eixo, eixo[1:])]
+            resto = sum(lados) / 2
+            for (a, b), l in zip(zip(eixo, eixo[1:]), lados):
+                if resto <= l and l > 0:
+                    ponto = (a[0] + (b[0] - a[0]) * resto / l, a[1] + (b[1] - a[1]) * resto / l)
+                    break
+                resto -= l
+        if ponto is None:
+            c = item.path().boundingRect().center()
+            ponto = (c.x(), c.y())
+        falha = self.bola_de_aviso(ponto, CORES.vermelho, jvr.resumo(v), item)
+        falha.setData(1, "falha_cortina")
+        falha.setData(4, f.elemento_id)
+        return [falha]
+
     def _desenhar_figura(self, f: pl.Figura, fonte: QFont) -> None:
         cores = self.cores
         item = _ItemFigura(f)
@@ -762,6 +793,7 @@ class DesenhoPlantaMixin:
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_cortina")
             itens.append(linhas)
+            itens += self._falha_da_cortina(f, item)
         if f.tipo == "Escada" and f.arestas:            # K.9b3: degraus e seta de subida
             caminho = QPainterPath()
             for a, b in f.arestas:
@@ -1263,7 +1295,7 @@ class DesenhoPlantaMixin:
                 if not self.parte_visivel(f.tipo, linha_p):
                     item.setPen(QPen(Qt.PenStyle.NoPen))
             for filho in item.childItems():                  # hachura e traços dos cantos
-                if filho.data(1) in ("hachura_clara", "face_sapata", "concreto_sapata"):   # cores fixas
+                if filho.data(1) in ("hachura_clara", "face_sapata", "concreto_sapata", "falha_cortina"):   # cores fixas
                     continue
                 if filho.data(1) == "linhas_laje":          # 11/11/2026 10h01: só as arestas livres da laje
                     filho.setPen(QPen(Qt.PenStyle.NoPen) if selecionado else caneta)

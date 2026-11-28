@@ -1839,6 +1839,10 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     grupo e «Memorial de cálculo» no pilar, na viga e em cada fundação; aviso do grupo não conferido no memorial
   - [ ] U.15p Guardar o resultado do processamento junto do projeto, para o memorial não depender da sessão aberta
     (mexe no formato do projeto: recomendação, arquivo de resultados ao lado do projeto com a assinatura do modelo)
+  - [x] U.15q (M.8a, 28/11/2026) Fonte do memorial: Liberation Sans embutida (métrica da Arial, SIL OFL 1.1), com as
+    letras gregas e os sinais na própria fonte
+  - [ ] U.15r (M.8b) Figuras no memorial (seção do pilar, diagramas da viga), anexo com a auditoria e αb, λ1 e M2
+    escritos no pilar (U.15b)
   - [ ] U.15m Memória da escada viga (`escada_viga_calculo.dimensionar`) e da sapata do equilíbrio da alavanca
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes
 

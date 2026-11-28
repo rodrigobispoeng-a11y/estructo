@@ -7,7 +7,8 @@ o que entra vem dos critérios de emissão do memorial (P.9e). Segue o `PADRAO-M
 - cabeçalho e rodapé em todas as folhas: «ESTRUTURAS | MEMORIAL DE CÁLCULO | <edifício>» e «<código> · Rev. NN ·
   data» com «X / Y»;
 - situação por extenso; dado ausente por extenso.
-Diferença provisória: Helvetica (a métrica da Arial, sem embutir a fonte) em vez da Arial incorporada.
+Fonte (M.8, 28/11/2026): Liberation Sans embutida (a métrica da Arial, SIL OFL 1.1, em `desenho/fontes/`), com as
+letras gregas e os sinais do passo a passo na própria fonte; sem os arquivos, cai na Helvetica com a Symbol.
 
 Estrutura (P.9c, ordem do padrão, seção 6): capa, sumário, objeto, síntese com a conclusão condicionada, dados de
 entrada e premissas do edifício (uma vez), no «Detalhado» a memória por elemento com as seções escolhidas nos
@@ -57,23 +58,50 @@ def grupos(memorias, agrupamento: str, edificio) -> list[tuple[str, list]]:
     return list(saida.items())
 
 
+PASTA_FONTES = __import__("pathlib").Path(__file__).parent / "fontes"
+_FONTES = {"LiberationSans": "LiberationSans-Regular.ttf", "LiberationSans-Bold": "LiberationSans-Bold.ttf",
+           "LiberationSans-Italic": "LiberationSans-Italic.ttf",
+           "LiberationSans-BoldItalic": "LiberationSans-BoldItalic.ttf"}
+_REGISTRADAS: list[bool] = []
+
+
+def fontes() -> tuple[str, str]:
+    """(normal, negrito) do memorial: a Liberation Sans embutida quando os arquivos estão no pacote (registrada uma
+    vez, com a família para o <b> e o <i> dos parágrafos); senão a Helvetica das 14 fontes-base."""
+    if not _REGISTRADAS:
+        try:
+            from reportlab.lib.fonts import addMapping
+            from reportlab.pdfbase import pdfmetrics
+            from reportlab.pdfbase.ttfonts import TTFont
+            for nome, arquivo in _FONTES.items():
+                pdfmetrics.registerFont(TTFont(nome, str(PASTA_FONTES / arquivo)))
+            for negrito, italico, nome in ((0, 0, "LiberationSans"), (1, 0, "LiberationSans-Bold"),
+                                           (0, 1, "LiberationSans-Italic"), (1, 1, "LiberationSans-BoldItalic")):
+                addMapping("LiberationSans", negrito, italico, nome)
+            _REGISTRADAS.append(True)
+        except Exception:                     # noqa: BLE001 (sem a fonte, o memorial sai na Helvetica)
+            _REGISTRADAS.append(False)
+    return ("LiberationSans", "LiberationSans-Bold") if _REGISTRADAS[0] else ("Helvetica", "Helvetica-Bold")
+
+
 def _estilos():
     from reportlab.lib.colors import HexColor
     from reportlab.lib.enums import TA_JUSTIFY
     from reportlab.lib.styles import ParagraphStyle
-    base = ParagraphStyle("corpo", fontName="Helvetica", fontSize=12, leading=16, alignment=TA_JUSTIFY,
+    normal, negrito = fontes()
+    base = ParagraphStyle("corpo", fontName=normal, fontSize=12, leading=16, alignment=TA_JUSTIFY,
                           textColor=HexColor(COR_TEXTO))
     return {
         "corpo": base,
         "celula": ParagraphStyle("celula", parent=base, fontSize=10, leading=12, alignment=1),
-        "h1": ParagraphStyle("h1", parent=base, fontName="Helvetica-Bold", fontSize=14, leading=18, spaceBefore=12,
+        "h1": ParagraphStyle("h1", parent=base, fontName=negrito, fontSize=14, leading=18, spaceBefore=12,
                              spaceAfter=6, alignment=0, keepWithNext=1),
-        "h2": ParagraphStyle("h2", parent=base, fontName="Helvetica-Bold", fontSize=12, leading=16, spaceBefore=8,
+        "h2": ParagraphStyle("h2", parent=base, fontName=negrito, fontSize=12, leading=16, spaceBefore=8,
                              spaceAfter=4, alignment=0, keepWithNext=1),
-        "h3": ParagraphStyle("h3", parent=base, fontName="Helvetica-Bold", spaceBefore=4, alignment=0,
+        "h3": ParagraphStyle("h3", parent=base, fontName=negrito, spaceBefore=4, alignment=0,
                              keepWithNext=1),
         "nota": ParagraphStyle("nota", parent=base, fontSize=10, leading=13, textColor=HexColor(COR_SECUNDARIA)),
-        "capa": ParagraphStyle("capa", parent=base, fontName="Helvetica-Bold", fontSize=22, leading=28, alignment=0),
+        "capa": ParagraphStyle("capa", parent=base, fontName=negrito, fontSize=22, leading=28, alignment=0),
         "referencia": ParagraphStyle("referencia", parent=base, textColor=HexColor("#000000"), spaceAfter=14,
                                      alignment=0),
         "topo": ParagraphStyle("topo", parent=base, fontSize=10, leading=13, alignment=0,
@@ -81,8 +109,10 @@ def _estilos():
     }
 
 
-# Helvetica (provisória) não tem estes glifos: troca pelo equivalente legível até a fonte embutida do padrão
+# Helvetica (sem a fonte embutida) não tem estes glifos: troca pelo equivalente legível; a Liberation Sans só não tem
+# o ⌀ e o ≅
 _SEM_GLIFO = str.maketrans({"ℓ": "l", "⌀": "Ø", "Δ": "D"})
+_SEM_GLIFO_LIBERATION = str.maketrans({"⌀": "Ø", "≅": "≈"})
 # M.1 (28/11/2026): letras gregas e sinais de comparação do passo a passo na Symbol, uma das 14 fontes-base do PDF
 # (sem embutir; o texto latino continua em Helvetica e legível nos testes)
 _SIMBOLOS = set("αβγδεζηθικλμνξπρστυφχψωΓΘΛΞΠΣΦΨΩ≤≥→≠≈∞√")
@@ -90,6 +120,8 @@ _SIMBOLOS = set("αβγδεζηθικλμνξπρστυφχψωΓΘΛΞΠΣΦΨ�
 
 def _e(texto) -> str:
     from xml.sax.saxutils import escape
+    if fontes()[0] == "LiberationSans":                 # M.8: os símbolos na própria fonte embutida
+        return escape(str(texto).translate(_SEM_GLIFO_LIBERATION))
     t = escape(str(texto).translate(_SEM_GLIFO))
     return "".join(f'<font face="Symbol">{c}</font>' if c in _SIMBOLOS else c for c in t)
 
@@ -393,7 +425,7 @@ def _pagina(cabecalho: str, rodape: str):
         w, h = doc.pagesize
         e, d, s, i = (v * MM for v in MARGENS)
         c.saveState()
-        c.setFont("Helvetica", 8)
+        c.setFont(fontes()[0], 8)
         c.setFillColor(HexColor(COR_SECUNDARIA))
         c.drawString(e, h - s + 10, cabecalho)
         c.drawString(e, i - 16, rodape)

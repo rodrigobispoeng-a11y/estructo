@@ -43,6 +43,7 @@ Licenças conferidas nas páginas oficiais dos projetos; confirmar de novo na ve
 | OpenSees | — | Licença própria da UC Berkeley | Só como referência | Não usar como dependência | Comparação |
 | Pacote Python `TQS` (TQS Informática) | 3.0.23 | Própria: uso só em conjunto com o software TQS | Não se distribui: não entra no repositório nem no instalador | Externa, da instalação do TQS do usuário (T.11a, 27/11/2026) | Ida Estructo → TQS: o script `tools/tqs_ponte/` o importa em tempo de execução de `TQSW\EXEC\Python` |
 | Fontes OpenGost Type A TT e Type B TT | 0.3 (arquivos do usuário, 11/11/2026) | SIL Open Font License 1.1 | Sim (a OFL deixa distribuir com programa comercial; a fonte não pode ser vendida sozinha) | `estructo_ui/tema/fontes/` com o `OFL.txt` | Fonte padrão dos textos (J.18d) |
+| Fonte Liberation Sans (Regular, Bold, Italic, BoldItalic) | 2.1.5 | SIL Open Font License 1.1 | Sim (a OFL deixa distribuir com programa comercial; a fonte não pode ser vendida sozinha; Reserved Font Name «Liberation», usada sem modificação) | `estructo/desenho/fontes/` com o `OFL.txt` | Fonte embutida do memorial em PDF, com a métrica da Arial (M.8, 28/11/2026) |
 | Fontes GOST 2.304 e GOST type A | — | "All rights reserved" (sem licença de distribuição) | **Não vão com o programa** | Só lidas da pasta de fontes do usuário ou da instalação do Windows (D-80) | Opção de fonte |
 
 Pendências: a licença de cada candidata é conferida de novo na versão escolhida pelo ADR do gate.

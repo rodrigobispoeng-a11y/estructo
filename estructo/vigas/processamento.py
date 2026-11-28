@@ -277,7 +277,10 @@ def flechas_da_viga(snapshot, combinacoes, projeto, edificio, viga_id, armacao, 
         raise ValueError("sem combinação quase permanente")
     arm = sv.armaduras_da_grelha(snapshot, viga_id, armacao, dimensionamento, ocorrencia=ocorrencia)
     nl = eg.resolver_pelo_criterio(snapshot, qp, projeto, edificio, arm)
-    return sv.flechas(sv.deformada_da_viga(nl, viga_id), entrada)
+    # L.6d (D-822): a idade t0 da carga de longa duração pelo critério (0 = sem a idade, Δξ = 2, como a D-290)
+    from estructo import criterios as cr
+    t0 = float(cr.valor_efetivo("flecha_idade_t0", projeto.criterios, edificio.norma, edificio=edificio.id).valor)
+    return sv.flechas(sv.deformada_da_viga(nl, viga_id), entrada, t0=t0 if t0 > 0 else None)
 
 
 # --- flechas em paralelo (processamento global, pedido do Eng. Rodrigo, 22/11/2026: «garantir um processamento rápido

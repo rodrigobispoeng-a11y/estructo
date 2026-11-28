@@ -194,3 +194,44 @@ def test_converge_com_a_taxa_minima(pav):
     minima = eg.resolver_incremental(proc.snapshot, qp, proj, ed, {}, etapas=1)
     assert minima.iteracoes <= 30
     assert _flecha_meio(minima.snapshot, minima.resultado) > 1.2 * _flecha_meio(real.snapshot, real.resultado)
+
+
+# ---------------------------------------------------------------- L.6d: flecha diferida (17.3.2.1.2, Tabela 17.1)
+
+from estructo.lajes import flecha_diferida as fd          # noqa: E402
+
+
+def test_alfa_f_a_mao():
+    # sem a idade: Δξ = 2 − 0 (hipótese conservadora); ρ′ = 0 → αf = 2
+    assert fd.alfa_f(0.0, None) == pytest.approx(2.0)
+    assert fd.alfa_f(0.0, 0.0) == pytest.approx(2.0)
+    # t0 = 1 mês: ξ(1) = 0,68·0,996¹·1^0,32 = 0,67728 (Tabela 17.1 dá 0,68); Δξ = 1,32272; ρ′ = 0,5 % → 1 + 50·0,005 = 1,25
+    assert fd.alfa_f(0.005, 1.0) == pytest.approx((2 - 0.68 * 0.996) / 1.25, rel=1e-12)
+    # t0 = 2 meses: ξ(2) = 0,68·0,996²·2^0,32 = 0,8421 (Tabela 17.1 arredonda: 0,84)
+    assert 2 - fd.alfa_f(0.0, 2.0) == pytest.approx(0.84, abs=0.005)
+    af, at = fd.flecha_total(0.010, 0.0, None)
+    assert (af, at) == (pytest.approx(2.0), pytest.approx(0.030))
+    with pytest.raises(ValueError):
+        fd.alfa_f(0.0, 70.0)
+    with pytest.raises(ValueError):
+        fd.alfa_f(-0.001, None)
+
+
+def test_rho_linha_no_no_a_mao(pav):
+    proj, ed, proc, lajes, lpr, qp = pav
+    snap = proc.snapshot
+    arm, _ = ag.armaduras_das_lajes(lajes, snap)
+    neg, pr = _pos(lpr, dm.NEGATIVA_BORDA), _pos(lpr, dm.PRINCIPAL)
+    cob = lpr.dimensionamento.parametros.cobrimento
+    # nó (8,05; 0,70): as barras em y dos dois lados; a de cima (0,70–1,05) passa do fim do negativo → ρ′ = 0
+    b = _barra(snap, "y", 0.35)
+    no = b.no_j if abs(snap.no(b.no_j).y - 0.70) < 1e-6 else b.no_i
+    assert fd.rho_linha_no_no(snap, arm, no, "y") == 0.0
+    # nó (8,05; 0,35): as duas barras em y ficam dentro do negativo: ρ′ = (π·ø²/4/s)/(1 m · d), d = h − c − ø/2 da principal
+    no = b.no_i if abs(snap.no(b.no_i).y - 0.35) < 1e-6 else b.no_j
+    d = 0.10 - (cob + pr.bitola / 2000)
+    esperado = math.pi * (neg.bitola / 1000) ** 2 / 4 / neg.espacamento / d
+    assert fd.rho_linha_no_no(snap, arm, no, "y") == pytest.approx(esperado, rel=1e-9)
+    # no meio do vão, sem negativo: ρ′ = 0 e αf = 2 (sem a idade)
+    b = _barra(snap, "y", 1.75)
+    assert fd.rho_linha_no_no(snap, arm, b.no_j, "y") == 0.0

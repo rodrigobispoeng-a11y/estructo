@@ -1,6 +1,6 @@
 name: testes
 # Rodada disparada pela fila de mesclagem aparece como «fila PR #N» (a fila conta por esse nome que só um PR está na vez).
-run-name: "${{ inputs.pr && format('fila PR #{0}', inputs.pr) || (inputs.escopo == 'lentos' && 'main: lentos e seriais após a fila' || (github.event.pull_request.title || github.event.head_commit.message || github.workflow)) }}"
+run-name: "${{ inputs.lote && format('fila lote {0}', inputs.lote) || inputs.pr && format('fila PR #{0}', inputs.pr) || (inputs.escopo == 'lentos' && 'main: lentos e seriais após a fila' || (github.event.pull_request.title || github.event.head_commit.message || github.workflow)) }}"
 
 # Quando roda (decisão de 13/11/2026, para aliviar os runners do Predator):
 # - push no main: sempre (suíte completa a cada merge feito à mão);
@@ -27,6 +27,10 @@ on:
         description: "número do PR quando a fila dispara o CI dele"
         type: string
         default: ""
+      lote:
+        description: "PRs juntos no ramo fila/lote (#N@sha,...), quando a fila testa vários numa rodada só"
+        type: string
+        default: ""
 
 # Um push novo no mesmo PR cancela a execução anterior ainda em curso. No main a
 # execução em curso termina (senão, com merges frequentes, o main nunca fica verde);
@@ -45,11 +49,15 @@ permissions:
 jobs:
   # CI do PR (27/11/2026, Eng. Rodrigo: «economizar os minutos sem perder o fluxo»): vai para o Predator (de graça) quando
   # há runner livre lá; senão, para o Linux do GitHub (pago, só de reforço). PR em rascunho não roda.
+  # Só com a variável do repositório CI_HOSPEDADO = 1 (28/11/2026): sem ela, ou com os minutos do Actions esgotados,
+  # tudo roda no Predator (instrução do Eng. Rodrigo: «se os minutos acabaram, continue rodando no Predator»). Job
+  # hospedado que não começa por falta de minutos deixava a rodada vermelha mesmo com os testes verdes.
   onde:
     if: >-
+      vars.CI_HOSPEDADO == '1' && (
       (github.event_name == 'pull_request' && !github.event.pull_request.draft
        && contains(github.event.pull_request.labels.*.name, 'pronto'))
-      || inputs.escopo == 'pr'
+      || inputs.escopo == 'pr')
     runs-on: ubuntu-latest
     timeout-minutes: 3
     outputs:
@@ -73,6 +81,8 @@ jobs:
     if: >-
       always() && (
         (github.event_name != 'pull_request' && inputs.escopo != 'pr')
+        || (vars.CI_HOSPEDADO != '1' && (inputs.escopo == 'pr' || (github.event_name == 'pull_request'
+            && !github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'pronto'))))
         || (needs.onde.result != 'skipped' && needs.onde.outputs.alvo != 'linux'))
     # Runner próprio no Predator do Eng. Rodrigo (Windows 11), decisão de 12/11/2026:
     # a cota de minutos do GitHub esgotou com o volume das frentes.
@@ -114,24 +124,24 @@ jobs:
         run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -n %PYTEST_N% %PYTEST_XDIST% --maxfail=10 -m \"not lento and not serial\""
       - name: pytest (PR, testes seriais)
         if: env.ESCOPO == 'pr'
-        run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -m \"serial and not lento\""
+        run: "%PY% tools\\ci\\serial.py -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -m \"serial and not lento\""
       - name: pytest (main, suíte completa)
         if: env.ESCOPO == 'completa'
         run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -n %PYTEST_N% %PYTEST_XDIST% -m \"not serial\""
       - name: pytest (main, testes seriais)
         if: env.ESCOPO == 'completa'
-        run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -m serial"
+        run: "%PY% tools\\ci\\serial.py -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -m serial"
       # Depois de um merge da fila: o PR acabou de passar na mesma árvore sem os lentos; faltam só eles.
       - name: pytest (main, lentos)
         if: env.ESCOPO == 'lentos'
         run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -n %PYTEST_N% %PYTEST_XDIST% -m \"lento and not serial\""
       - name: pytest (main, lentos seriais)
         if: env.ESCOPO == 'lentos'
-        run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -m \"lento and serial\" || if errorlevel 5 exit /b 0"
+        run: "%PY% tools\\ci\\serial.py -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -m \"lento and serial\""
       # Fila de mesclagem (tools/ci/fila.py): PR verde que já contém a main é mesclado; os demais entram na vez um
       # de cada vez. Roda ao fim de toda execução, verde ou não, para a fila nunca parar.
       - name: fila de mesclagem
-        if: always() && (github.event_name == 'pull_request' || inputs.pr != '' || github.ref == 'refs/heads/main')
+        if: always() && (github.event_name == 'pull_request' || inputs.pr != '' || inputs.lote != '' || github.ref == 'refs/heads/main')
         # erro da fila nunca deixa vermelho um CI cujos testes passaram
         continue-on-error: true
         env:
@@ -141,7 +151,8 @@ jobs:
           FILA_NA_VEZ: ${{ vars.FILA_NA_VEZ }}
           PR_VERDE: ${{ job.status == 'success' && (github.event.pull_request.number || inputs.pr) || '' }}
           SHA_VERDE: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: "py -3.13 tools\\ci\\fila.py --verde \"%PR_VERDE%\" %SHA_VERDE%"
+          LOTE_VERDE: ${{ job.status == 'success' && inputs.lote || '' }}
+        run: "py -3.13 tools\\ci\\fila.py --verde \"%PR_VERDE%\" %SHA_VERDE% --lote \"%LOTE_VERDE%\""
 
   # CI do PR nos runners Linux do GitHub (27/11/2026, pedido do Eng. Rodrigo): os runners do escritório atrapalhavam o
   # trabalho nos computadores. Repositório continua privado; minuto do Linux padrão (2 núcleos, 8 GB) é o mais barato.
@@ -205,7 +216,7 @@ jobs:
         run: python -m pytest -q -p no:cacheprovider -n 2 --dist worksteal --maxfail=10 -m "not lento and not serial"
       - name: pytest (PR, testes seriais)
         # parte sem teste serial: pytest sai com 5 (nada coletado), que não é falha
-        run: python -m pytest -q -p no:cacheprovider -m "serial and not lento" || [ $? -eq 5 ]
+        run: python tools/ci/serial.py -q -p no:cacheprovider -m "serial and not lento"
 
   # Fila de mesclagem depois das partes do CI do PR (tools/ci/fila.py): roda sempre, verde ou não, para a fila nunca parar.
   fila:
@@ -222,4 +233,5 @@ jobs:
           FILA_NA_VEZ: ${{ vars.FILA_NA_VEZ }}
           PR_VERDE: ${{ needs.pytest-linux.result == 'success' && (github.event.pull_request.number || inputs.pr) || '' }}
           SHA_VERDE: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: python3 tools/ci/fila.py --verde "$PR_VERDE" "$SHA_VERDE"
+          LOTE_VERDE: ${{ needs.pytest-linux.result == 'success' && inputs.lote || '' }}
+        run: python3 tools/ci/fila.py --verde "$PR_VERDE" "$SHA_VERDE" --lote "$LOTE_VERDE"

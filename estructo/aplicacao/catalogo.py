@@ -335,31 +335,57 @@ def _titulo(tipo: str, usados: list[str], nome: str) -> str:
 
 
 @registrar("criar_pilar", MODELAGEM,
-           "Novo pilar retangular em (x, y), seção b × h em todos os lances entre nasce e morre. Cada lance fica na "
-           "planta a que chega (D-590, como o TQS): o pilar nasce no nível de `nasce` e chega ao de `morre`. Sem "
-           "plantas: da mais baixa à mais alta, como no painel.",
-           {"x": "m", "y": "m", "b": "cm", "h": "cm", "angulo": "graus"})
+           "Novo pilar em (x, y), seção b × h em todos os lances entre nasce e morre. Cada lance fica na planta a que "
+           "chega (D-590, como o TQS): o pilar nasce no nível de `nasce` e chega ao de `morre`. Sem plantas: da mais "
+           "baixa à mais alta, como no painel. Forma: Retangular, Em L, Em U, Em T ou Circular (diâmetro = b); nas "
+           "formas com abas, `abas` = [[comprimento, espessura], ...] em cm (L e T: 2 abas; U: 3), senão as do painel "
+           "(espessura 20 cm).",
+           {"x": "m", "y": "m", "b": "cm", "h": "cm", "angulo": "graus", "abas": "cm"})
 def criar_pilar(edificio, x: float, y: float, b: float = 20.0, h: float = 40.0, angulo: float = 0.0,
                 nasce_pavimento_id: str = "", morre_pavimento_id: str = "", insercao: str = "Centro",
-                nome: str = ""):
+                nome: str = "", forma: str = "Retangular", abas: list[list[float]] | None = None):
     from estructo.modelo import comandos as cmd
     from estructo.modelo import elementos as el
     plantas = sorted(edificio.pavimentos, key=lambda p: p.cota)
     if not plantas:
         raise cmd.ComandoRecusado("o edifício não tem plantas")
+    forma = _opcao("forma", forma, el.FORMAS_DO_LANCAMENTO)
     nasce = _pavimento(edificio, nasce_pavimento_id).id if nasce_pavimento_id else plantas[0].id
     ordem = [p.id for p in plantas]
     morre = _pavimento(edificio, morre_pavimento_id).id if morre_pavimento_id else plantas[-1].id    # D-590
     if ordem.index(morre) < ordem.index(nasce):
         raise cmd.ComandoRecusado("o pilar morre abaixo de onde nasce")
+    largura = _positivo("b", b) / 100.0
+    altura = largura if forma == "Circular" else _positivo("h", h) / 100.0
     pilar = el.Pilar(nome=_titulo("Pilar", [p.nome for p in edificio.pilares], nome),
                      x=float(x), y=float(y), angulo=math.radians(float(angulo)),
                      insercao=_opcao("insercao", insercao, el.INSERCOES_PILAR),
                      nasce_pavimento_id=nasce, morre_pavimento_id=morre,
-                     lances=[el.LancePilar("", _positivo("b", b) / 100.0, _positivo("h", h) / 100.0)])
+                     lances=[el.LancePilar("", largura, altura)])
     if not el.plantas_do_pilar(edificio, pilar):          # D-590: nasce e morre na mesma planta sem repetição
         raise cmd.ComandoRecusado("o pilar precisa chegar a uma planta acima da que nasce")
+    if forma != "Retangular" or abas:                    # M.2e: as formas do lançamento (20/11/2026)
+        if abas and forma not in el.FORMAS_COM_ABAS:
+            raise cmd.ComandoRecusado(f"abas: só nas formas {', '.join(el.FORMAS_COM_ABAS)}")
+        el.sincronizar_lances(edificio, pilar)
+        el.definir_forma(pilar, forma)
+        if abas:
+            em_m = [[float(c) / 100.0, float(e) / 100.0] for c, e in _pares("abas", abas)]
+            problemas = el.problemas_abas(forma, em_m)
+            if problemas:
+                raise cmd.ComandoRecusado("abas: " + "; ".join(problemas))
+            for lc in pilar.lances:
+                el.definir_abas(pilar, lc, em_m)
     return cmd.criar(edificio, pilar)          # `criar` faz um lance por planta com a seção do primeiro
+
+
+def _pares(nome: str, valores) -> list[tuple[float, float]]:
+    from estructo.modelo.comandos import ComandoRecusado
+    try:
+        pares = [(float(a), float(b)) for a, b in valores]
+    except (TypeError, ValueError) as erro:
+        raise ComandoRecusado(f"{nome}: lista de pares [comprimento, espessura]") from erro
+    return pares
 
 
 @registrar("criar_viga", MODELAGEM, "Nova viga na planta pelos pontos do eixo (polilinha), seção b × h. Os pontos "

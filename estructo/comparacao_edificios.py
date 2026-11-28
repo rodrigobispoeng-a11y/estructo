@@ -11,6 +11,8 @@ O primeiro edifício escolhido é a referência das diferenças em %.
 """
 from __future__ import annotations
 
+import base64
+import json
 from dataclasses import dataclass, field
 from html import escape
 
@@ -86,17 +88,130 @@ def _rotulo(i: IndicesEdificio) -> str:
     return f"{escape(i.nome)} <span style='color:{COR['secundario']}; font-size:8pt'>· {escape(i.origem)}</span>"
 
 
+# uma cor por edifício em todos os gráficos da comparação (a referência na cor de destaque do tema)
+CORES_EDIFICIOS = ("#1E7F78", "#C08A2E", "#3B6EA8", "#7A4FB0", "#C62828", "#5B6574")
+LARGURA_DESVIO = 220           # px, a barra de diferença (centro = referência)
+LADO_RADAR = 360               # px (altura; a largura soma MARGEM_RADAR de cada lado para os rótulos)
+MARGEM_RADAR = 80
+
+
+def cor_do_edificio(k: int) -> str:
+    return CORES_EDIFICIOS[k % len(CORES_EDIFICIOS)]
+
+
+def eixos_do_perfil(lista: list[IndicesEdificio]) -> list[tuple[str, str]]:
+    """(rótulo, chave) dos eixos do radar e das barras de diferença: os índices gerais e a taxa de armadura de cada
+    grupo que algum edifício já tem detalhado."""
+    eixos = [("Espessura média", "espessura"), ("Fôrmas m²/m²", "taxa_forma"), ("Aço kg/m²", "aco_por_area"),
+             ("Aço kg/m³", "aco_por_volume")]
+    eixos += [(f"{g} kg/m³", f"grupo:{g}") for g in GRUPOS if any(i.taxa_do_grupo(g) is not None for i in lista)]
+    return eixos
+
+
+def valor_do_eixo(i: IndicesEdificio, chave: str) -> float | None:
+    return i.taxa_do_grupo(chave[6:]) if chave.startswith("grupo:") else getattr(i, chave)
+
+
+def perfil(lista: list[IndicesEdificio]) -> tuple[list[str], list[list[float | None]]]:
+    """Radar: cada eixo dividido pelo maior valor entre os edifícios (o maior fica na borda, 1,0); sem valor, None
+    (o ponto vai ao centro e o rótulo diz «sem detalhe»)."""
+    eixos = eixos_do_perfil(lista)
+    series: list[list[float | None]] = [[] for _ in lista]
+    for _rot, chave in eixos:
+        vals = [valor_do_eixo(i, chave) for i in lista]
+        maior = max((v for v in vals if v is not None), default=0.0)
+        for k, v in enumerate(vals):
+            series[k].append(None if v is None or maior <= 0 else v / maior)
+    return [r for r, _c in eixos], series
+
+
+def radar(lista: list[IndicesEdificio], lado: int = LADO_RADAR) -> str:
+    """Imagem do radar (`radar:<lado>/<json em base64>`, desenhada pela janela)."""
+    rotulos, series = perfil(lista)
+    dados = {"eixos": rotulos, "series": [{"cor": cor_do_edificio(k), "v": v} for k, v in enumerate(series)]}
+    b64 = base64.urlsafe_b64encode(json.dumps(dados).encode()).decode()
+    return f'<img src="radar:{lado}/{b64}" width="{lado + 2 * MARGEM_RADAR}" height="{lado}">'
+
+
+def desvio(d: float | None, limite: float, largura: int = LARGURA_DESVIO) -> str:
+    """Barra de diferença centrada na referência (`desvio:<largura>/<d>/<limite>`): à direita (âmbar) acima, à
+    esquerda (verde) abaixo; passando do limite, a barra para na borda com um traço."""
+    if d is None:
+        return "—"
+    return f'<img src="desvio:{largura}/{d:.4f}/{max(limite, 1e-6):.4f}" width="{largura}" height="12">'
+
+
+def legenda_edificios(lista: list[IndicesEdificio]) -> str:
+    itens = [f"<span style='color:{cor_do_edificio(k)}'>■</span> {escape(i.nome)} <small>· {escape(i.origem)}</small>"
+             for k, i in enumerate(lista)]
+    return f"<p class='sub' style='margin:2px 0 6px 0'>{' &nbsp; '.join(itens)}</p>"
+
+
+def seta(d: float | None) -> str:
+    """Seta ao lado do índice comparado (pedido do Eng. Rodrigo, 28/11/2026, 14h24 Cuiabá: «setas ao lado dos índices
+    dos comparados, mostrando se estão acima ou abaixo»): ▲ acima da referência (âmbar: consome mais), ▼ abaixo
+    (verde), = o que arredonda a 0 %."""
+    from estructo.relatorios_resultados import COR
+    if d is None:
+        return ""
+    p = round(d * 100)
+    if p == 0:
+        return f" <span style='color:{COR['secundario']}'>=</span>"
+    return (f" <span style='color:{COR['aviso']}'>▲</span>" if p > 0
+            else f" <span style='color:{COR['ok']}'>▼</span>")
+
+
 def _dif(d: float) -> str:
-    """« (+12 %)» depois do valor; o que arredonda a zero sai «(0 %)», sem sinal."""
+    """« ▲ (+12 %)» depois do valor; o que arredonda a zero sai «= (0 %)», sem sinal."""
     from estructo.relatorios_resultados import COR
     p = round(d * 100)
-    return f" <span style='color:{COR['secundario']}'>({'0' if p == 0 else f'{p:+d}'} %)</span>"
+    return seta(d) + f" <span style='color:{COR['secundario']}'>({'0' if p == 0 else f'{p:+d}'} %)</span>"
+
+
 INDICES = (("Área dos pavimentos (m²)", "area", 1), ("Concreto (m³)", "concreto", 2), ("Fôrmas (m²)", "forma", 1),
            ("Aço detalhado (kg)", "aco", 0), ("Espessura média (cm)", "espessura", 1),
            ("Taxa de fôrmas (m²/m²)", "taxa_forma", 2), ("Taxa de aço (kg/m²)", "aco_por_area", 1),
            ("Taxa de aço (kg/m³)", "aco_por_volume", 1))
 GRAFICOS = (("Espessura média (cm)", "espessura", 1), ("Taxa de fôrmas (m²/m²)", "taxa_forma", 2),
             ("Taxa de aço (kg/m²)", "aco_por_area", 1), ("Taxa de aço (kg/m³)", "aco_por_volume", 1))
+
+
+def _visuais(lista: list[IndicesEdificio]) -> list[str]:
+    """As formas visuais da comparação (pedido do Eng. Rodrigo, 28/11/2026, 14h24 Cuiabá: «veja que outras formas
+    mais visuais poderiam ser apresentadas»): o perfil em radar (todos os índices de uma vez, cada edifício um
+    polígono) e as barras de diferença para a referência (quanto cada índice está acima ou abaixo)."""
+    from estructo import relatorios_resultados as rr
+    rotulos, _s = perfil(lista)
+    saida = ["<h2>Perfil dos edifícios</h2>", legenda_edificios(lista),
+             f"<table cellspacing='0'><tr><td valign='top'>{radar(lista)}</td>"
+             f"<td valign='top' style='padding-left:16px'><p class='nota'>Cada eixo é um índice, dividido pelo maior "
+             f"valor entre os edifícios (o maior fica na borda). Polígono maior = edifício que consome mais. Grupo "
+             f"sem detalhe de armadura vai ao centro.</p></td></tr></table>"]
+    ref = lista[0]
+    eixos = eixos_do_perfil(lista)
+    difs = [[diferenca(valor_do_eixo(i, c), valor_do_eixo(ref, c)) for _r, c in eixos] for i in lista[1:]]
+    # escala de ±10 % a ±50 %: uma diferença enorme não achata as pequenas; o que passa da borda ganha o traço
+    limite = min(max([abs(d) for linha in difs for d in linha if d is not None] + [0.10]), 0.50)
+    linhas = []
+    for j, (rot, _c) in enumerate(eixos):
+        linha = [escape(rot)]
+        for k, i in enumerate(lista[1:]):
+            d = difs[k][j]
+            if d is None:
+                linha.append("—")
+                continue
+            p = round(d * 100)
+            linha.append(f"<table cellspacing='0' cellpadding='0'><tr><td>{desvio(d, limite)}</td>"
+                         f"<td width='70' align='right' style='padding-left:6px; white-space:nowrap'>"
+                         f"{seta(d).strip()} {'0' if p == 0 else f'{p:+d}'} %</td></tr></table>")
+        linhas.append(linha)
+    cab = ["Índice"] + [f"<span style='color:{cor_do_edificio(k + 1)}'>■</span> {escape(i.nome)}<br>"
+                        f"<small>{escape(i.origem)}</small>" for k, i in enumerate(lista[1:])]
+    saida += [f"<h2>Diferença para a referência ({escape(ref.nome)})</h2>",
+              rr._tabela(cab, linhas, ["left"] + ["left"] * (len(lista) - 1)),
+              rr._notas(f"Centro = referência; à direita (âmbar) acima, à esquerda (verde) abaixo; a borda vale "
+                        f"±{round(limite * 100)} % (o que passa dela termina num traço na borda).")]
+    return saida
 
 
 def pagina_comparacao(lista: list[IndicesEdificio]) -> str:
@@ -129,15 +244,19 @@ def pagina_comparacao(lista: list[IndicesEdificio]) -> str:
         linhas.append(linha)
     linhas.append(["Pavimentos"] + [str(i.pavimentos) for i in lista])
     corpo += ["<h2>Índices</h2>", rr._tabela(cab, linhas, ["left"] + ["right"] * len(lista))]
+    if len(lista) > 1:
+        corpo += _visuais(lista)
     # 2) gráficos de barras: um por índice, um edifício por linha, na mesma escala
-    cores = [rr.COR["destaque"]] + [rr.COR["secundario"]] * (len(lista) - 1)
+    cores = [cor_do_edificio(k) for k in range(len(lista))]
     for titulo, attr, casas in GRAFICOS:
         valores = [getattr(i, attr) for i in lista]
         maior = max((v for v in valores if v is not None), default=0.0)
         if maior <= 0:
             continue
-        linhas = [[_rotulo(i), rr.barra(v / maior, rr._n(v, casas), largura=rr.LARGURA_PILHA, cor=cores[k],
-                                            largura_texto=60) if v is not None else "—"]
+        ref_v = valores[0]
+        linhas = [[_rotulo(i), rr.barra(v / maior, rr._n(v, casas) + (seta(diferenca(v, ref_v)) if k else ""),
+                                        largura=rr.LARGURA_PILHA, cor=cores[k], largura_texto=80)
+                   if v is not None else "—"]
                   for k, (i, v) in enumerate(zip(lista, valores))]
         corpo += [f"<h3>{titulo}</h3>", rr._tabela(["Edifício", titulo], linhas, ["left", "left"])]
     # 3) composição por grupo: a espessura média e as fôrmas por m² empilhadas por grupo
@@ -171,6 +290,6 @@ def pagina_comparacao(lista: list[IndicesEdificio]) -> str:
     corpo.append(rr._notas("Mesmos números do Resumo estrutural de cada edifício (planta de fôrmas e detalhes de "
                            "armadura gerados); o aço só aparece em quem já tem detalhamento, e «—» quer dizer «sem "
                            "detalhe», não zero.",
-                           "Diferenças em % contra o primeiro edifício escolhido (a referência).",
+                           "Diferenças em % contra o primeiro edifício escolhido (a referência): ▲ acima, ▼ abaixo, = igual (arredondado a 1 %).",
                            "Fôrmas pelo critério da D-747 (a conferir com o TQS)."))
     return rr._pagina("".join(corpo))

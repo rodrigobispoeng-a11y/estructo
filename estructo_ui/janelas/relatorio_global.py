@@ -122,6 +122,100 @@ def desenhar_pilha(spec: str) -> QImage:
     return img
 
 
+def desenhar_desvio(spec: str) -> QImage:
+    """Barra de diferença da comparação de edifícios: `<largura>/<d>/<limite>`; eixo no centro (a referência), barra
+    à direita (âmbar) acima e à esquerda (verde) abaixo, proporcional a d/limite; passou do limite, traço na borda."""
+    partes = spec.split("/")
+    try:
+        largura, d, limite = int(partes[0]), float(partes[1]), float(partes[2])
+    except (IndexError, ValueError):
+        largura, d, limite = 220, 0.0, 1.0
+    img = QImage(largura, 12, QImage.Format.Format_ARGB32)
+    img.fill(QColor("#E6E9EE"))
+    p = QPainter(img)
+    meio = largura / 2
+    f = max(-1.0, min(1.0, d / limite)) if limite > 0 else 0.0
+    w = abs(f) * meio
+    cor = QColor(rr.COR["aviso"] if d > 0 else rr.COR["ok"])
+    if w >= 0.5:
+        x0 = meio if d > 0 else meio - w
+        p.fillRect(QRectF(x0, 1, w, 10), cor)
+    if abs(d) > limite:
+        x = largura - 2 if d > 0 else 0
+        p.fillRect(QRectF(x, 0, 2, 12), QColor(rr.COR["cabecalho"]))
+    p.fillRect(QRectF(meio - 0.75, 0, 1.5, 12), QColor(rr.COR["cabecalho"]))
+    p.end()
+    return img
+
+
+MARGEM_RADAR = 80             # px de cada lado do radar, para os rótulos
+
+
+def desenhar_radar(spec: str) -> QImage:
+    """Radar da comparação de edifícios: `<lado>/<json em base64>` com os rótulos dos eixos e, por edifício, a cor
+    e os valores de 0 a 1 (None vai ao centro). Anéis em 25 %, 50 %, 75 % e 100 %."""
+    import base64
+    import json
+    import math
+    lado_txt, _, b64 = spec.partition("/")
+    lado = int(lado_txt) if lado_txt.isdigit() else 360
+    largura = lado + 2 * MARGEM_RADAR             # espaço dos rótulos dos eixos dos lados
+    img = QImage(largura, lado, QImage.Format.Format_ARGB32)
+    img.fill(QColor("white"))
+    try:
+        dados = json.loads(base64.urlsafe_b64decode(b64.encode()).decode())
+    except Exception:                                   # noqa: BLE001 (spec malformada: imagem em branco)
+        return img
+    eixos = dados.get("eixos", [])
+    n = len(eixos)
+    if n < 3:
+        return img
+    p = QPainter(img)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    cx, cy = largura / 2, lado / 2
+    raio = lado / 2 - 34
+
+    def ponto(j, r):
+        a = -math.pi / 2 + 2 * math.pi * j / n
+        return QPointF(cx + r * raio * math.cos(a), cy + r * raio * math.sin(a))
+
+    p.setPen(QPen(QColor("#D5DAE1"), 1))
+    for anel in (0.25, 0.5, 0.75, 1.0):
+        p.drawPolygon(QPolygonF([ponto(j, anel) for j in range(n)]))
+    for j in range(n):
+        p.drawLine(QPointF(cx, cy), ponto(j, 1.0))
+    for serie in dados.get("series", []):
+        cor = QColor(serie.get("cor", "#5B6574"))
+        pts = [ponto(j, v if v is not None else 0.0) for j, v in enumerate(serie.get("v", []))]
+        preenchimento = QColor(cor)
+        preenchimento.setAlpha(40)
+        p.setBrush(QBrush(preenchimento))
+        p.setPen(QPen(cor, 2))
+        p.drawPolygon(QPolygonF(pts))
+        p.setBrush(QBrush(cor))
+        for q in pts:
+            p.drawEllipse(q, 2.5, 2.5)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QColor(rr.COR["cabecalho"]))
+    fonte = p.font()
+    fonte.setPointSizeF(8)
+    p.setFont(fonte)
+    for j, rotulo in enumerate(eixos):
+        q = ponto(j, 1.0)
+        dx, dy = q.x() - cx, q.y() - cy
+        caixa = QRectF(q.x() - 60 + (54 if dx > 5 else -54 if dx < -5 else 0) * 1.0,
+                       q.y() - 8 + (10 if dy > 5 else -10 if dy < -5 else 0), 120, 16)
+        alinhar = (Qt.AlignmentFlag.AlignLeft if dx > 5 else Qt.AlignmentFlag.AlignRight if dx < -5
+                   else Qt.AlignmentFlag.AlignHCenter) | Qt.AlignmentFlag.AlignVCenter
+        if dx > 5:
+            caixa.moveLeft(q.x() + 4)
+        elif dx < -5:
+            caixa.moveRight(q.x() - 4)
+        p.drawText(caixa, alinhar, rotulo)
+    p.end()
+    return img
+
+
 class NavegadorRelatorios(QTextBrowser):
     """As páginas dos relatórios com o croqui dos lances como recurso `croqui:<pilar>/<lance>`."""
 
@@ -143,6 +237,10 @@ class NavegadorRelatorios(QTextBrowser):
                 return desenhar_croqui(la.contornos, la.barras, la.phi_t, int(lado) if lado.isdigit() else LADO_CROQUI)
         if tipo == QTextDocument.ResourceType.ImageResource and texto.startswith("pilha:"):
             return desenhar_pilha(texto[len("pilha:"):])
+        if tipo == QTextDocument.ResourceType.ImageResource and texto.startswith("radar:"):
+            return desenhar_radar(texto[len("radar:"):])
+        if tipo == QTextDocument.ResourceType.ImageResource and texto.startswith("desvio:"):
+            return desenhar_desvio(texto[len("desvio:"):])
         if tipo == QTextDocument.ResourceType.ImageResource and texto.startswith("barra:"):
             return desenhar_barra(texto[len("barra:"):])
         return super().loadResource(tipo, url)

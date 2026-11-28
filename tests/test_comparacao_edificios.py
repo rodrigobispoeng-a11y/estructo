@@ -52,6 +52,9 @@ def test_pagina_mostra_os_edificios_lado_a_lado(monkeypatch):
     html = ce.pagina_comparacao([a, b])
     assert "Comparar edifícios" in html and "Edifício A" in html and "Edifício B" in html and "outro.estr" in html
     assert "referência" in html and "(+100 %)" in html and "(+50 %)" in html and "(0 %)" in html
+    assert "▲</span> <span" in html and "=</span> <span" in html        # setas ao lado dos índices comparados
+    assert ce.seta(0.12).count("▲") == 1 and ce.seta(-0.12).count("▼") == 1 and "=" in ce.seta(0.004)
+    assert ce.seta(None) == ""
     assert "pilha:300/" in html and "barra:" in html and "Taxa de armadura por grupo (kg/m³)" in html
     assert "Escolher os edifícios" in ce.pagina_comparacao([])
 
@@ -85,3 +88,29 @@ def test_janela_escolhe_edificios_de_outro_projeto(qtbot, tmp_path, monkeypatch)
     j.comparar(escolhidos)
     texto = j.texto_da_pagina()
     assert j.endereco == "comparar" and "Atual" in texto and "Vizinho" in texto and "(0 %)" in texto
+
+
+def test_perfil_em_radar_e_diferencas(monkeypatch):
+    """Radar: cada eixo dividido pelo maior. Vigas: 294,551 / 441,826 = 0,6667 (A) e 1,0 (B); espessura igual → 1,0
+    nos dois. Laje sem detalhe em ninguém: sem eixo."""
+    a, b = _dois(monkeypatch)
+    rotulos, series = ce.perfil([a, b])
+    assert rotulos == ["Espessura média", "Fôrmas m²/m²", "Aço kg/m²", "Aço kg/m³", "Vigas kg/m³"]
+    assert series[0][0] == pytest.approx(1.0) and series[1][0] == pytest.approx(1.0)
+    assert series[0][4] == pytest.approx(2 / 3, abs=1e-4) and series[1][4] == pytest.approx(1.0)
+    html = ce.pagina_comparacao([a, b])
+    assert "Perfil dos edifícios" in html and "radar:360/" in html
+    assert "Diferença para a referência" in html and "desvio:220/0.5000/0.5000" in html   # +50 % na borda de ±50 %
+    assert ce.desvio(None, 0.5) == "—"
+
+
+def test_janela_desenha_radar_e_desvio(qtbot):
+    from estructo_ui.janelas.relatorio_global import MARGEM_RADAR, desenhar_desvio, desenhar_radar
+    img = desenhar_desvio("220/-0.2500/0.5000")
+    assert (img.width(), img.height()) == (220, 12)
+    assert img.pixelColor(80, 6).name() == rr.COR["ok"].lower()           # abaixo: verde, à esquerda do centro
+    assert img.pixelColor(160, 6).name() != rr.COR["aviso"].lower()       # nada à direita
+    src = ce.radar([ce.IndicesEdificio("A", "x", 1, 1, 1, 1, 1), ce.IndicesEdificio("B", "y", 1, 2, 1, 1, 1)])
+    spec = src.split('src="radar:')[1].split('"')[0]
+    img = desenhar_radar(spec)
+    assert (img.width(), img.height()) == (360 + 2 * MARGEM_RADAR, 360)

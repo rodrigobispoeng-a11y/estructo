@@ -311,7 +311,14 @@ def esforcos_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapsh
     L = _comprimento(snap, b)
     unif, pont = _cargas_locais(snap, b.id, resultado.caso, eixos, L)
     f = resultado.esforcos[b.id]
-    return _no_ponto(f[0:3], f[3:6], est.x, unif, pont, est.lado)
+    s = _no_ponto(f[0:3], f[3:6], est.x, unif, pont, est.lado)
+    if b.id in resultado.normais:
+        # S.11e2 (P-Δ, ADR-0015): as forças da ponta i já trazem o cortante geométrico N·Δ/L, mas o transporte até x
+        # pela geometria indeformada não põe o binário N·(v(x) − v_i), linear em x na matriz «corda». Em x = L o
+        # esforço tem de ser o da ponta j (convenção da estação: S(L) = f_j); a diferença entra na proporção x/L
+        s_l = _no_ponto(f[0:3], f[3:6], L, unif, pont, "esq")
+        s = tuple(v + (est.x / L) * (fj - vl) for v, fj, vl in zip(s, f[6:12], s_l))
+    return s
 
 
 def estacoes(snap: ct.AnalysisSnapshot, barra_id: str,

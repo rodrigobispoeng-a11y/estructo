@@ -425,7 +425,13 @@ def dimensionar(projeto, edificio, processos: int = 1, portico=None, andamento=N
     from estructo.pilares.dimensionamento import processar_pilares
     snap, resultados, combs, avisos = portico if portico is not None else portico_resolvido(projeto, edificio, "pilares")
     avisos = list(avisos)
-    _gamas, mapa = dp.segunda_ordem_global(snap, resultados, combs, dp.limite_do_projeto(projeto, edificio))
+    # S.11e2 (ADR-0015): 2ª ordem global pelo γz (0,95·γz até 1,3) ou pelo P-Δ, critério `p_delta_aplicar`
+    from estructo import criterios as cr
+    from estructo.analitico import p_delta as pd
+    modo = cr.valor_efetivo("p_delta_aplicar", projeto.criterios, edificio.norma, edificio=edificio.id).valor
+    _gamas, mapa, resultados, av = pd.segunda_ordem(snap, resultados, combs, dp.limite_do_projeto(projeto, edificio),
+                                                    modo)
+    avisos += av
     res = processar_pilares(projeto, edificio, snap, resultados, combs, mapa, processos=processos, andamento=andamento)
     esforcos = cm.esforcos_de_pilares(snap, resultados, [c for c in combs if c.finalidade == ELU], mapa)
     return res, esforcos, avisos

@@ -453,6 +453,9 @@ def _abrir_acima(botao: QToolButton, menu: QMenu, alinhar_direita_em=None) -> No
     menu.popup(QPoint(x, topo.y() - 8 - tam.height()))
 
 
+RECUO_CAIXA_TRIMBLE = 0.001     # m: a caixa na seleção fica 1 mm para dentro da seleção
+
+
 class BarraSelecao(_DaJanela, QFrame):
     """Barra escura embaixo, no meio da vista, só quando há seleção, igual à do Trimble Connect: contagem,
     propriedades, anexo, zoom na seleção, caixa de corte, cores e transparência, ocultar, exibir só a seleção e o
@@ -537,7 +540,12 @@ class BarraSelecao(_DaJanela, QFrame):
         caixa = cena.caixa(prismas)
         if caixa is None:
             return
-        folga = [max((caixa[i + 3] - caixa[i]) * FOLGA_CAIXA, 0.05) for i in range(3)]
+        if getattr(vista.renderer, "aparencia_trimble", False):
+            # como a «Caixa de fixação» do Trimble: justa na seleção, 1 mm para dentro, para que as faces que encostam
+            # na caixa saiam cortadas e com o contorno verde (pedido do Eng. Rodrigo, 28/11/2026)
+            folga = [-RECUO_CAIXA_TRIMBLE] * 3
+        else:
+            folga = [max((caixa[i + 3] - caixa[i]) * FOLGA_CAIXA, 0.05) for i in range(3)]
         vista.ajustar_caixa_corte(tuple(caixa[i] - folga[i] for i in range(3)),
                                   tuple(caixa[i + 3] + folga[i] for i in range(3)))
 

@@ -193,8 +193,10 @@ def test_caixa_de_corte_em_volta_da_selecao(janela):
     c = cena.corte
     ps = cena.caixa(cena.por_elemento[pilar])
     tudo = cena.caixa(cena.prismas())
+    # como a «Caixa de fixação» do Trimble: justa na seleção, 1 mm para dentro (as faces que encostam saem cortadas,
+    # com o contorno verde)
     for k in range(3):
-        assert c.minimo[k] <= ps[k] and c.maximo[k] >= ps[k + 3]
+        assert c.minimo[k] == pytest.approx(ps[k] + 0.001) and c.maximo[k] == pytest.approx(ps[k + 3] - 0.001)
     assert (c.maximo[0] - c.minimo[0]) < (tudo[3] - tudo[0])
 
 
@@ -230,6 +232,10 @@ def test_caixa_concluida_com_arestas_finas_e_corte_verde_agua(janela):
     assert r.lotes_corte
     assert r.lotes_corte[0].linhas.GetProperty().GetColor() == pytest.approx(COR_CONTORNO_CORTE_TRIMBLE)
     assert COR_CONTORNO_CORTE_TRIMBLE == pytest.approx((117 / 255, 201 / 255, 178 / 255), abs=0.01)
+    # o brilho «tipo neon» (pedido de 28/11/2026): halo claro mais largo sob o núcleo
+    halo = r.lotes_corte[0].halo
+    assert halo is not None and halo.GetProperty().GetLineWidth() > r.lotes_corte[0].linhas.GetProperty().GetLineWidth()
+    assert 0.0 < halo.GetProperty().GetOpacity() < 1.0
     vista.caixa_corte.setChecked(False)
     r.atualizar()
     assert r._arestas_caixa is None

@@ -1048,7 +1048,8 @@ class ProcessamentoMixin:
             from estructo.analitico.combinacoes import coeficientes_do_projeto
             janela = JanelaBlocoDoModelo(e, pav.id, bloco,
                                          parametros(self.projeto.criterios, e.norma, edificio=e.id, elemento=bloco.id),
-                                         esforcos, coeficientes=coeficientes_do_projeto(self.projeto, e))
+                                         esforcos, coeficientes=coeficientes_do_projeto(self.projeto, e),
+                                         executar_dominio=self._executar_dominio)
         except ValueError as erro:
             self.statusBar().showMessage(f"{bloco.nome}: {erro}", 6000)
             return None

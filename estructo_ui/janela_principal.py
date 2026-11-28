@@ -1352,6 +1352,14 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.statusBar().showMessage(f"IFC4 da estrutura com {n} elementos{falta}: {caminho}", 8000)
         return caminho
 
+    def perguntar_criar_furos(self, n: int) -> bool:
+        """Gancho dos testes: criar os furos de passagem sugeridos?"""
+        from PySide6.QtWidgets import QMessageBox
+        r = QMessageBox.question(self, "Interferências", f"{n} tubos atravessam vigas na horizontal. Criar os furos de "
+                                 "passagem nas vigas (circulares, tubo + 5 cm)?", QMessageBox.Yes | QMessageBox.No,
+                                 QMessageBox.No)
+        return r == QMessageBox.Yes
+
     def verificar_interferencias(self, edificio=None) -> int:
         """BIM › Coordenação › Interferências (28/11/2026): a estrutura contra cada IFC de disciplina do edifício (na
         origem compartilhada); cada interferência nova vira anotação de compatibilização da disciplina do IFC, com
@@ -1379,7 +1387,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         geo = Georreferencia.do_projeto(self.projeto)
         hoje = datetime.date.today().strftime("%d/%m/%Y")
         autores = getattr(getattr(self.projeto, "obra", None), "autores", None) or []
-        novas, falhas = [], []
+        novas, falhas, furos, falhas_furo = [], [], [], []
         for m in modelos:
             caminho = m.caminho if os.path.isabs(m.caminho) or not pasta else os.path.join(pasta, m.caminho)
             try:
@@ -1388,11 +1396,34 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 falhas.append(m.nome or m.caminho)
                 continue
             achados = it.interferencias(prismas, malhas)
+            pares, avisos_furo = it.furos_sugeridos(achados, edificio, malhas, prismas)
+            furos += [x for x in pares if not any(x[0] == y[0] and x[1].viga_id == y[1].viga_id
+                                                  and abs(x[1].posicao - y[1].posicao) <= 0.05 for y in furos)]
+            falhas_furo += avisos_furo
             novas += it.anotacoes(achados, m.disciplina, nomes, list(edificio.anotacoes) + novas, pavs, hoje,
                                   autores[0] if autores else "")
         if novas:
             self._configurar(SubstituirAnotacoes(self.projeto, edificio, edificio.anotacoes + novas))
         aviso = f"Interferências: {len(novas)} novas anotações de compatibilização"
+        # furos de passagem sugeridos nas vigas (28/11/2026, D-932): só com o sim do engenheiro; a verificação da
+        # 13.2.5.1 vem no processamento das vigas
+        criados = 0
+        if furos and self.perguntar_criar_furos(len(furos)):
+            from estructo.modelo import comandos as cm
+            usados: dict = {}
+            for pav_id, furo in furos:
+                pav = next(p for p in edificio.pavimentos if p.id == pav_id)
+                nomes_pav = usados.setdefault(pav_id, {f.nome for f in pav.furos_viga})
+                n = 1
+                while f"F{n}" in nomes_pav:
+                    n += 1
+                furo.nome = f"F{n}"
+                nomes_pav.add(furo.nome)
+                if self._executar_dominio(cm.criar(edificio, furo, pav_id)):
+                    criados += 1
+            aviso += f"; {criados} furos de passagem criados nas vigas"
+        if falhas_furo:
+            aviso += f"; {len(falhas_furo)} tubos verticais (sem furo de viga)"
         if falhas:
             aviso += f"; IFC que não abriram: {', '.join(falhas)}"
         self.statusBar().showMessage(aviso, 8000)

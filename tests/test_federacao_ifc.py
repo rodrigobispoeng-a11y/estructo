@@ -94,5 +94,27 @@ def test_botao_interferencias(qtbot, tmp_path):
     exportar_ifc([tp], tubo, nomes={"T": "Tubo 50"})
     e.modelos_ifc = [novo_modelo(str(tubo), "EST × HID", "hid")]
     antes = len(e.anotacoes)
+    jp.perguntar_criar_furos = lambda _n: False
     assert jp.verificar_interferencias(e) >= 1
     assert any(a.disciplina == "EST × HID" and "Tubo 50" in a.titulo for a in e.anotacoes[antes:])
+
+
+def test_furo_sugerido_na_viga():
+    """D-932. Oráculo à mão: viga V1 com eixo de (0; 0,1) a (4; 0,1), sólido 0,2 × 0,5 (z de 2,5 a 3,0, meio 2,75).
+    Tubo horizontal de seção 0,10 × 0,10 em x = 2 (cruzando em y), centro em z = 2,70. Furo: posição 2,0 m, circular,
+    ø = 0,10 + 0,05 = 0,15 m, referência «Eixo», distância 2,70 − 2,75 = −0,05 m. Tubo vertical na mesma viga: aviso,
+    sem furo."""
+    from types import SimpleNamespace as NS
+
+    from estructo.bim.interferencias import furos_sugeridos
+    viga = Prisma("V1:t:1", "V1", "Viga", "t", 1, ((0, 0), (4, 0), (4, 0.2), (0, 0.2)), z0=2.5, z1=3.0)
+    modelo_viga = NS(id="V1", nome="V1", pontos=[(0.0, 0.1), (4.0, 0.1)], b=0.2, excentricidade=0.0)
+    edificio = NS(pavimentos=[NS(id="t", vigas=[modelo_viga], furos_viga=[])])
+    tubo = _caixa("Tubo 100", 1.95, -1, 2.65, 2.05, 1, 2.75)
+    vertical = _caixa("Prumada", 3.0, 0.05, 1.0, 3.1, 0.15, 4.0)
+    achados = interferencias([viga], [tubo, vertical])
+    pares, avisos = furos_sugeridos(achados, edificio, [tubo, vertical], [viga])
+    assert len(pares) == 1 and len(avisos) == 1 and "vertical" in avisos[0]
+    pav, f = pares[0]
+    assert pav == "t" and (f.viga_id, f.formato, f.referencia, f.nome) == ("V1", "Circular", "Eixo", "F1")
+    assert (f.posicao, f.largura, f.distancia) == pytest.approx((2.0, 0.15, -0.05))

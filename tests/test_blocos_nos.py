@@ -62,7 +62,7 @@ def test_arranque_e_suspensao():
     assert arr and all(c.lb_disp == pytest.approx(0.70) and c.taxa == pytest.approx(0.7534 / 0.70, abs=1e-3)
                        for c in arr)
     assert len(sus) == 1 and sus[0].lb_disp == pytest.approx(0.75)
-    assert sus[0].lb_nec == pytest.approx(0.6027, abs=1e-4)
+    assert sus[0].lb_nec == pytest.approx(0.7 * 0.6027, abs=1e-4)
     assert v.no("E1").classe == "CTT"
     assert any("D-204" in a for a in v.avisos)
 

@@ -100,6 +100,16 @@ def dados_da_sapata(edificio, pavimento_id: str, sapata, base: sp_ap.SapataDados
         faixas = dict(armadura.get("faixas") or {})
         estribos = armadura.get("estribos")
         externa = armadura.get("camada_externa") or "x"          # D-423: a de maior momento por baixo
+    tqs = dict(getattr(sapata, "armadura_tqs", None) or {})
+    if tqs and not alinhar_com_viga:
+        # T.5N3e: as malhas de baixo, a camada de baixo e o cobrimento do desenho do TQS (o detalhamento põe os números
+        # e as medidas do TQS, `tqs.armadura_sapatas.aplicar`); sem as duas malhas, a armação do Estructo
+        from estructo.tqs.armadura_sapatas import malhas_do_tqs
+        try:
+            malhas_t, externa, cob, _av = malhas_do_tqs(tqs, B, L)
+            malhas, faixas, estribos = malhas_t, {}, None
+        except ValueError:
+            tqs = {}
     elif armadura and not alinhar_com_viga:
         for eixo in ("x", "y"):
             arr = armadura.get(eixo)
@@ -110,7 +120,8 @@ def dados_da_sapata(edificio, pavimento_id: str, sapata, base: sp_ap.SapataDados
         cobrimento=cob, aco=aco_do_fyk(sapata.fyk),
         fck=float(sapata.fck) if sapata.fck is not None else float(edificio.fck_fundacoes), malhas=malhas,
         pilares=[(p.nome, s) for p, s in zip(pilares, secoes)],
-        folga=float(sapata.folga) if chanfrada else None, faixas=faixas, estribos=estribos, camada_externa=externa)
+        folga=float(sapata.folga) if chanfrada else None, faixas=faixas, estribos=estribos, camada_externa=externa,
+        tqs=tqs if not alinhar_com_viga else {})
 
 
 def _extensao(pontos, direcao) -> tuple[float, float]:

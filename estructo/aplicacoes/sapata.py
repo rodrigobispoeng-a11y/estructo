@@ -150,6 +150,9 @@ class SapataDados:
     # sapata corrida sob parede (sapatas especiais, fatia 3, 27/11/2026): o «pilar» é a parede de alvenaria, sem
     # arranques nem «PREVER ARRANQUES» nos cortes
     parede: bool = False
+    # T.5N3e: posições do desenho da sapata do TQS (`tqs.armadura_sapatas`, a forma de `Sapata.armadura_tqs`); vazio =
+    # a armação do Estructo. As malhas de baixo já vêm do TQS; o detalhamento põe os números e as medidas do TQS
+    tqs: dict = field(default_factory=dict)
 
 
 def validar(d: SapataDados) -> list[str]:
@@ -658,7 +661,11 @@ def detalhar(d: SapataDados, compativel_sapatacalc: bool | None = None) -> Armac
     if not compativel_sapatacalc:
         avisos.append("Hipótese da D-382, aguardando o Eng. Rodrigo: pernas arredondadas para baixo; malha superior "
                       "por dentro da inferior, com as pernas apoiadas nela; malhas por dentro dos estribos.")
-    return ArmacaoSapata(d, posicoes, avisos, _estribos(d, len(posicoes) + 1, avisos), compativel_sapatacalc)
+    arm = ArmacaoSapata(d, posicoes, avisos, _estribos(d, len(posicoes) + 1, avisos), compativel_sapatacalc)
+    if d.tqs:                                          # T.5N3e: números e medidas do desenho do TQS
+        from estructo.tqs.armadura_sapatas import aplicar
+        arm = aplicar(arm, d.tqs)
+    return arm
 
 
 def altura_estribo(d: SapataDados, par) -> int:
@@ -729,7 +736,8 @@ def para_dict(d: SapataDados) -> dict:
                if d.estribos is not None else {}),
             **({"compativel_sapatacalc": True} if d.compativel_sapatacalc else {}),
             **({"camada_externa": d.camada_externa} if d.camada_externa != "x" else {}),
-            **({"parede": True} if d.parede else {})}
+            **({"parede": True} if d.parede else {}),
+            **({"tqs": d.tqs} if d.tqs else {})}
 
 
 def _extras_malha(m: Malha) -> list:
@@ -755,7 +763,7 @@ def de_dict(dados: dict) -> SapataDados:
         raise ValueError("dados da sapata: esperado objeto")
     desconhecidos = (set(dados) - set(CAMPOS_DADOS)
                      - {"malhas", "pilares", "faixas", "estribos", "compativel_sapatacalc",
-                                              "camada_externa", "parede"})
+                                              "camada_externa", "parede", "tqs"})
     if desconhecidos:
         raise ValueError(f"dados da sapata: campos desconhecidos {sorted(desconhecidos)}")
     for campo, tipo in (("malhas", dict), ("faixas", dict), ("pilares", list), ("estribos", list)):
@@ -777,7 +785,8 @@ def de_dict(dados: dict) -> SapataDados:
     d = SapataDados(**{c: dados[c] for c in CAMPOS_DADOS if c in dados}, malhas=malhas, pilares=pilares,
                     faixas=faixas, estribos=estribos,
                     compativel_sapatacalc=dados.get("compativel_sapatacalc", False) is True,
-                    camada_externa=dados.get("camada_externa", "x"), parede=dados.get("parede", False) is True)
+                    camada_externa=dados.get("camada_externa", "x"), parede=dados.get("parede", False) is True,
+                    tqs=dict(dados.get("tqs") or {}))
     erros = validar(d)
     if erros:
         raise ValueError("; ".join(erros))

@@ -22,8 +22,13 @@ from estructo_ui.vista3d.malha import malha_de_prismas
 COR_FUNDO = (0.933, 0.933, 0.933)          # 27/11/2026: #EEEEEE, o fundo padrão do Trimble Connect
 COR_FUNDO_ESCURO = (0.11, 0.13, 0.14)
 # faces empurradas para trás (fator, unidades) em vez de linhas puxadas para a frente: a aresta que está na face
-# visível ganha dela, e a que está atrás de uma laje fina não atravessa (pedido de 10/11/2026: sem arestas ocultas)
-DESLOCAMENTO_FACES = (1.0, 2.0)
+# visível ganha dela, e a que está atrás de uma laje fina não atravessa (pedido de 10/11/2026: sem arestas ocultas).
+# 27/11/2026 (linhas fantasmas): o VTK aplica as unidades no shader como profundidade normalizada (1 unidade ≈ 1,6e-5),
+# não como o glPolygonOffset; em perspectiva isso é d²/near: a 20 m do olho, as 4 unidades com que o VTK puxa toda
+# linha para a frente (padrão estático) passavam de 0,4 m, e as arestas de baixo da capa, das nervuras e das cubetas
+# atravessavam a laje. Agora a aresta fica na própria profundidade (o padrão estático é anulado no lote) e a face recua
+# pela inclinação (1 pixel de profundidade, que evita a aresta tracejada em face rasante) mais uma fração de unidade.
+DESLOCAMENTO_FACES = (1.0, 0.1)
 COR_PADRAO = (0.784, 0.769, 0.737)
 COR_SELECAO = (0.184, 0.498, 0.847)
 COR_ARESTA = (0.40, 0.40, 0.43)        # 10/11/2026: arestas suaves, cinza médio (antes quase pretas)
@@ -67,6 +72,7 @@ class Lote:
     elementos: list[str] = field(default_factory=list)   # elemento_id por índice de prisma (para a seleção, I.4)
     celulas: object = None                   # índice do prisma por triângulo (numpy), para a escolha por ID
     cor_aresta: tuple | None = None          # a das arestas montadas (estilo do Trimble: da cor do lote)
+    plano: object = None                     # o plano do corte, no lote da seção cortada
 
 
 def _poly(pontos: np.ndarray, celulas: np.ndarray, tipo: str):
@@ -108,6 +114,9 @@ class RendererVTK:
         luz.SetPosition(-0.4, 0.6, 1.0)
         luz.SetFocalPoint(0.0, 0.0, 0.0)
         self.ren.AddLight(luz)
+        import weakref
+        eu = weakref.ref(self)                    # sem ciclo renderer VTK ↔ objeto Python
+        self.ren.AddObserver("StartEvent", lambda *_: eu() is not None and eu()._corte_de_frente())
         if ssao:
             self.ren.UseSSAOOn()
             self.ren.SetSSAORadius(0.6)
@@ -643,7 +652,8 @@ class RendererVTK:
     def _montar(self, lote: Lote, cor, largura: float = LARGURA_ARESTA, cor_aresta=COR_ARESTA,
                 prismas: list | None = None) -> None:
         from vtkmodules.util.numpy_support import numpy_to_vtk
-        from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+        from vtkmodules.vtkCommonCore import reference
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkMapper, vtkPolyDataMapper
         self._tirar(lote)
         prismas = self._desenhados(lote) if prismas is None else prismas
         lote.elementos = [p.elemento_id for p in prismas]
@@ -698,7 +708,9 @@ class RendererVTK:
         ml = vtkPolyDataMapper()
         ml.SetInputData(_poly(m.pontos, m.arestas, "lines"))
         ml.ScalarVisibilityOff()
-        ml.SetRelativeCoincidentTopologyLineOffsetParameters(0.0, 0.0)   # a aresta não é puxada para a frente
+        fator, unidades = reference(0.0), reference(0.0)
+        vtkMapper.GetResolveCoincidentTopologyLineOffsetParameters(fator, unidades)
+        ml.SetRelativeCoincidentTopologyLineOffsetParameters(-float(fator), -float(unidades))   # aresta sem puxão
         linhas = vtkActor()
         linhas.SetMapper(ml)
         linhas.PickableOff()                      # a escolha é pelas faces (IDs por triângulo)
@@ -863,6 +875,28 @@ class RendererVTK:
             self._textura = tex
         return self._textura
 
+    def _corte_de_frente(self) -> None:
+        """Só a seção cortada voltada para a câmera (pedido de 27/11/2026, linhas fantasmas): a face cortada de costas
+        fica atrás do próprio sólido e nunca aparece, mas o preenchimento e o contorno dela vazavam pela borda da
+        laje, como traços (os dentes das nervuras) e linha dupla. Refeito a cada quadro, porque depende da câmera."""
+        if not self.lotes_corte:
+            return
+        cam = self.ren.GetActiveCamera()
+        olho = np.asarray(cam.GetPosition(), dtype=np.float64)
+        direcao = np.asarray(cam.GetDirectionOfProjection(), dtype=np.float64)
+        for lote in self.lotes_corte:
+            if lote.plano is None or lote.solido is None:
+                continue
+            normal = np.asarray(lote.plano.normal, dtype=np.float64)
+            # a normal aponta para o lado mantido: a face cortada olha para −normal, e é vista quando a câmera
+            # está do lado removido (perspectiva) ou olha no sentido da normal (paralela)
+            if cam.GetParallelProjection():
+                frente = float(direcao @ normal) > 0.0
+            else:
+                frente = float((np.asarray(lote.plano.ponto, dtype=np.float64) - olho) @ normal) > 0.0
+            lote.solido.SetVisibility(frente)
+            lote.linhas.SetVisibility(frente and self.estilo.corte.contorno)
+
     @staticmethod
     def _atravessa(prisma, plano) -> bool:
         """A caixa envolvente do prisma tem cantos dos dois lados do plano (filtro antes da malha)."""
@@ -950,5 +984,6 @@ class RendererVTK:
                     if j != k:                      # o próprio plano cortaria a seção, que está nele
                         mapper.AddClippingPlane(vp)
                 self.ren.AddActor(ator)
-            lote.solido, lote.linhas = cap, contorno
+            lote.solido, lote.linhas, lote.plano = cap, contorno, plano
             self.lotes_corte.append(lote)
+        self._corte_de_frente()

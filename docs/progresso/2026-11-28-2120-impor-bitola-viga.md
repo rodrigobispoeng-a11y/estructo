@@ -8,4 +8,4 @@
   (D-726, que também corrige a contagem da troca nos vértices da D-412).
 - Testes: `tests/test_impor_bitola_viga.py` (7, oráculo à mão no cabeçalho). Suíte das vigas (79 arquivos) passou.
   Captura: `docs/capturas/impor-bitola-viga.png` (antes, janela, depois: 2 N3 + 2 N4 ø 12,5 no lugar de 2 + 1 ø 16).
-- Dúvida aberta: D-726 (reforço de cobertura na bitola imposta?).
+- D-726: o reforço automático de cobertura segue a bitola imposta da seção (decisão do Eng. Rodrigo, cartão de 28/11/2026).

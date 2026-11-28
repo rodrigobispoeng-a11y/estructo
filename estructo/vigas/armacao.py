@@ -1291,15 +1291,33 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
     # ali (17.2.2) chegar ao momento, no trecho descoberto mais ℓb para cada lado (18.3.2.3.1); nas pontas da viga, gancho calculado no
     # apoio extremo (As,calc = As,ef, a favor da segurança) ou o mínimo na ponta livre
     cap_fn = capacidade(res, par)
+    impostas = dict(par.bitolas_impostas)
+
+    def phi_do_reforco(face: str, x: float) -> float:
+        """D-726 (decisão do Eng. Rodrigo, 28/11/2026: seguir a bitola imposta): o reforço usa a φ imposta da seção do
+        trecho; embaixo, a do vão que contém x; em cima, a do negativo do vão ou, sem ela, a do apoio mais perto.
+        Sem imposição, a φ do cálculo."""
+        if not impostas:
+            return phi
+        v = next((v for v in vaos if v.s0 - 1e-6 <= x <= v.s1 + 1e-6), None)
+        if face == INFERIOR:
+            return impostas.get(f"Vão {v.indice}", phi) if v is not None else phi
+        if v is not None and f"Vão {v.indice} (negativo)" in impostas:
+            return impostas[f"Vão {v.indice} (negativo)"]
+        ap = min(apoios, key=lambda a: 0.0 if a.s0 <= x <= a.s1 else min(abs(x - a.s0), abs(x - a.s1)), default=None)
+        return impostas.get(f"Apoio {ap.nome}", phi) if ap is not None else phi
+
     for _ in range(12):                               # no máximo 12 grupos de reforço
         novas = False
         for face, a, b, xp, mp, _ in descobertos(barras, res, par):
             topo = face == SUPERIOR
             n_ex = _n_equivalente(barras, face, xp, phi)
+            phi_r = phi_do_reforco(face, xp)
+            por_barra = pm.area_barra(phi_r) / pm.area_barra(phi)        # barras φ_r em barras φ_long (D-726)
             outros = outros_na_face(barras, face, xp)
             k = mr = None
             for kk in range(max(1, math.ceil(2 - n_ex - 1e-9)), 101):          # até não caberem mais barras
-                mr_kk = _cap_equivalente(cap_fn, face, n_ex + kk, outros)
+                mr_kk = _cap_equivalente(cap_fn, face, n_ex + kk * por_barra, outros)
                 if mr_kk is None:                     # não cabem mais barras: fica o aviso de cobertura
                     break
                 if mr_kk >= mp * (1 + 1e-9):
@@ -1307,7 +1325,7 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
                     break
             if k is None:
                 continue
-            l_b = lb(phi, topo)
+            l_b = lb(phi_r, topo)
             pa, pb = a - l_b, b + l_b
             ganchos = [0.0, 0.0]
             for lado, na_ponta in ((0, pa <= ini + 1e-6), (1, pb >= fim - 1e-6)):
@@ -1315,18 +1333,18 @@ def armar_viga(res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao())
                     continue
                 apoio = apoios[0] if lado == 0 else apoios[-1]
                 if (apoio.s0 <= ini + 1e-6) if lado == 0 else (apoio.s1 >= fim - 1e-6):
-                    area = k * pm.area_barra(phi)
-                    an = ancoragem(f"{k} Ø{_b(phi)} ({face}, reforço) em {apoio.nome}", pv.fck, phi, pv.fyk,
-                                   fbd_boa(phi, topo), area, area, apoio.largura * CM - c, h - 2 * c, crit)
+                    area = k * pm.area_barra(phi_r)
+                    an = ancoragem(f"{k} Ø{_b(phi_r)} ({face}, reforço) em {apoio.nome}", pv.fck, phi_r, pv.fyk,
+                                   fbd_boa(phi_r, topo), area, area, apoio.largura * CM - c, h - 2 * c, crit)
                     ancoragens.append(an)
                     ganchos[lado] = min(an.perna, h - 2 * c)
                     if not an.ok:
                         avisos.append(f"Ancoragem de {an.rotulo} insuficiente: ℓb,nec = {_n(an.lb_nec, 1)} cm.")
                 else:
-                    ganchos[lado] = perna_minima(phi, pv.fyk)
-            nova = barra(face, k, phi, pa, pb, ganchos[0], ganchos[1], f"reforço {face} em s = {_n(xp, 2)} m",
-                         mr / (n_ex + k))
-            comprimentos.append((f"{k} Ø{_b(phi)} {face} (reforço)", f"s = {_n(nova.s0, 3)} a {_n(nova.s1, 3)} m",
+                    ganchos[lado] = perna_minima(phi_r, pv.fyk)
+            nova = barra(face, k, phi_r, pa, pb, ganchos[0], ganchos[1], f"reforço {face} em s = {_n(xp, 2)} m",
+                         mr / (n_ex + k * por_barra) * por_barra)       # MRd por barra φ_r
+            comprimentos.append((f"{k} Ø{_b(phi_r)} {face} (reforço)", f"s = {_n(nova.s0, 3)} a {_n(nova.s1, 3)} m",
                                  f"decalada {_n(mp)} kN·m de {_n(a, 3)} a {_n(b, 3)} m; {n_ex if isinstance(n_ex, int) else _n(n_ex, 2)} + {k} barras: "
                                  f"{_n(mr)} kN·m;"
                                  f" + ℓb = {_n(l_b * CM, 1)} cm"))

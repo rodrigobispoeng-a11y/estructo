@@ -95,3 +95,22 @@ def test_janela_impor_bitola_no_editor(qtbot):
     assert v.bitolas_impostas == {"Vão 1": 12.5}
     phis = {o.ferro.bitola for o in doc.objetos if o.ferro is not None and o.ferro.tipo != "estribo"}
     assert 12.5 in phis
+
+
+def test_reforco_de_cobertura_segue_a_bitola_imposta():
+    """D-726 (decisão do Eng. Rodrigo, 28/11/2026: seguir a imposta). O pico de sinal trocado do V.6b (dois vãos de 5 m,
+    gravidade e vento, −70,3 kN·m em cima a 3L/8, `test_vigas_v6_armacao`) pede reforço em cima. Com φ 10 imposta no
+    apoio mais perto (o da esquerda), o reforço desse trecho sai em φ 10, e a cobertura fecha; o do vão 2 (mais perto do
+    apoio da direita, sem imposição) fica na φ do cálculo."""
+    import test_vigas_v6_armacao as t6
+    from estructo.vigas import dimensionamento as dm
+    L = 5.0
+    res = dm.dimensionar_viga(t6._viga([0.0, L, 2 * L]), t6._gravidade_e_vento(40.0, L), t6._par())
+    esq = min(res.entrada.apoios, key=lambda a: a.s0).nome
+    arm = am.armar_viga(res, am.ParametrosArmacao(bitolas_impostas=((f"Apoio {esq}", 10.0),)))
+    ref = [b for b in arm.barras if b.descricao.startswith("reforço superior")]
+    no_vao1 = [b for b in ref if b.s0 <= 3 * L / 8 <= b.s1]
+    no_vao2 = [b for b in ref if b.s0 <= 2 * L - 3 * L / 8 <= b.s1]
+    assert no_vao1 and {b.phi for b in no_vao1} == {10.0}
+    assert no_vao2 and {b.phi for b in no_vao2} == {res.parametros.phi_long}
+    assert not am.descobertos(arm.barras, res)

@@ -2113,3 +2113,17 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   As,mín ≤ As,máx, monotonicidade de MRd com As), pasta `formal/`, CI separado
 - [ ] VI.8 Outros programas: FTOOL e OpenSees na análise, CAST nos blocos em grade, modelo sólido dos casos VF
 - [ ] VI.9 Edifícios reais executados (C10, ampliação do CT-17b) e aceite do G-VI
+
+## Fase IU — Interface e usabilidade (pedido de 28/11/2026; levantamento em `/mnt/project-files/estructo/usabilidade-28-11/`)
+
+- [x] IU.1 Ribbon abre nos comandos da etapa: edifício, pavimento, material e seção selecionados mostram a aba
+  «Modificar | <tipo>» à direita sem tirá-la da frente; elementos e comandos de colocar continuam trazendo a aba
+- [ ] IU.2 Textos de bastidor fora da tela (Fase, G, gate, item, ADR, D-xxx) e versão sem «?»; teste que barra texto
+  novo com essas referências
+- [ ] IU.3 Tamanho do texto da interface (Pequeno / Médio / Grande) nas Configurações, sem reiniciar; combos e campos
+  da barra superior sem cortes
+- [ ] IU.4 Central de critérios legível: coluna Valor sempre visível, árvore sem cortes, sobrescritas recolhidas
+- [ ] IU.5 Ajuda F1 com a explicação própria de cada comando e a situação real; teste contra explicação genérica
+- [ ] IU.6 Defeitos de janelas e tema: título do corte nos Dados do edifício, ícones próprios das etapas, contraste do
+  tema escuro, Materiais vazio com orientação, tela inicial
+- [ ] IU.7 Pavimento de trabalho num lugar só (proposta, depende do ok do Eng. Rodrigo)

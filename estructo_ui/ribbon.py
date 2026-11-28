@@ -711,6 +711,10 @@ ETAPAS = ETAPAS + (
 
 COMANDO_MODIFICAR = "comando.modificar"   # comum às abas "Colocar": encerra o comando ativo
 
+# U.1 (28/11/2026): seleção destes tipos na árvore mostra a aba contextual sem trazê-la à frente; a aba da etapa,
+# com os comandos de trabalho, continua ativa (o edifício fica selecionado quase sempre depois de abrir o projeto)
+CONTEXTO_SEM_FRENTE = frozenset({"edificio", "pavimento", "material", "secao"})
+
 # Comandos de elemento: só na aba contextual (3.5); o mecanismo entra na D.2B.3.
 CONTEXTUAIS: tuple[AbaContextual, ...] = (
     AbaContextual("edificio", "Edifício", (GrupoRibbon("Edifício", (_g("edificio.editar", "Editar edifício",
@@ -1153,7 +1157,9 @@ class Ribbon(QTabWidget):
         self.etapa_atual = numero
         contexto, self.contexto_atual = self.contexto_atual, None
         self._aba_antes_do_contexto = 0
-        self.mostrar_contexto(contexto)   # a seleção continua; a aba contextual também
+        # a seleção continua e a aba contextual também, mas a etapa abre na primeira aba dela (U.1, 28/11/2026):
+        # antes, com o edifício selecionado, toda etapa abria em «Modificar | Edifício», escondendo os comandos
+        self.mostrar_contexto(contexto, ativar=False)
         self.blockSignals(False)
         self.currentChanged.emit(self.currentIndex())
 
@@ -1162,9 +1168,11 @@ class Ribbon(QTabWidget):
     def rotulo_contextual(nome: str) -> str:
         return f"Modificar | {nome}"
 
-    def mostrar_contexto(self, tipo: str | None) -> None:
-        """Mostra a aba `Modificar | <tipo>` à direita e a deixa à frente; `None` tira a aba e
-        volta à aba em que o usuário estava."""
+    def mostrar_contexto(self, tipo: str | None, ativar: bool | None = None) -> None:
+        """Mostra a aba `Modificar | <tipo>` à direita; `None` tira a aba e volta à aba em que o usuário estava.
+
+        A aba vai à frente só com `ativar` (padrão: os tipos fora de `CONTEXTO_SEM_FRENTE`: elementos e comandos de
+        colocar). Edifício, pavimento, material e seção aparecem à direita sem tirar a aba da etapa (U.1)."""
         if tipo is not None and tipo not in self._contextuais:
             tipo = None
         if tipo == self.contexto_atual:
@@ -1180,7 +1188,10 @@ class Ribbon(QTabWidget):
         self._aba_antes_do_contexto = self.currentIndex()
         indice = self.addTab(pagina, self.rotulo_contextual(contextual.nome))
         self.tabBar().setTabTextColor(indice, QColor(CORES.petroleo))
-        self.setCurrentIndex(indice)
+        if ativar is None:
+            ativar = tipo not in CONTEXTO_SEM_FRENTE
+        if ativar:
+            self.setCurrentIndex(indice)
 
     def nomes_das_abas(self) -> list[str]:
         return [self.tabText(i) for i in range(self.count())]

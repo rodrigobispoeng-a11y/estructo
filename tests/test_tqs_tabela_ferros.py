@@ -140,3 +140,9 @@ def test_viga_fora_do_formato_nao_toma_o_desenho_da_numerada(tmp_path):
         (tmp_path / nome).write_bytes(b"")
     assert {k: v.name for k, v in mapa_de_vigas(tmp_path).items()} == {"V1": "00040001.DWG",
                                                                      "PAR3": "00040003.DWG"}
+
+
+def test_laje_de_planta_chamada_planta():
+    """Título «PLANTA TIPO - ARMADURA POSITIVA» é elemento, não o cabeçalho «Planta <prancha> <data> <hora>»."""
+    t = tf.ler_tabela(LST.replace("02-TERREO", "PLANTA TIPO"))
+    assert list(t) == ["S1", "V201", "PLANTA TIPO - ARMADURA POSITIVA"]

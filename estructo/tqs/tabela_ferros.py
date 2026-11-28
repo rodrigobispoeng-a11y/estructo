@@ -22,7 +22,8 @@ from pathlib import Path
 
 _LINHA = re.compile(r"^\s*(\d\d[A-Z])\s+(\d+)\s+([\d.]+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$")
 _POSICAO = re.compile(r"^\s*\d\d[A-Z]\s")           # linha de posição, mesmo fora do formato
-_CABECALHO = ("TABELA DE FERROS", "PLANTA ", "=")     # cabeçalho de página: repete no meio de um elemento
+# cabeçalho de página, que repete no meio de um elemento: «Tabela de Ferros», «=====», «Planta <prancha> dd/mm/aa hh:mm:ss»
+_CABECALHO = re.compile(r"^(TABELA DE FERROS$|=+$|PLANTA \S+\s+\d\d/\d\d/\d\d\s+\d\d:\d\d:\d\d$)")
 TOLERANCIA_CM = 1
 ACO_DO_TQS = {"60B": "60A"}                         # D-791: CA-60 no TQS × no Estructo
 
@@ -56,7 +57,7 @@ def ler_tabela(texto: str | bytes) -> dict[str, list[PosicaoTQS]]:
         if s.startswith("ELEM"):
             dentro = True
             continue
-        if s.upper().startswith(_CABECALHO):
+        if _CABECALHO.match(s.upper()):
             dentro = False                          # nova página: o elemento atual continua depois do cabeçalho
             continue
         if not dentro or not s or set(s) <= {"-"} or s.startswith(("cm", "mm")):

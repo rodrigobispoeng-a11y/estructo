@@ -141,6 +141,9 @@ DICAS_BOTOES = {
     "analise.processar": "Processa o edifício (F5). Só roda sem erros de consistência; abre antes o plano do que "
                          "será feito.",
     "analise.modelo_analitico": "Mostra o modelo analítico (pórtico e grelhas) numa janela própria, sem o sólido.",
+    "analise.visualizador_esforcos": "Esforços e deslocamentos do pórtico espacial e das grelhas em 3D, como o "
+                                     "visualizador do TQS: diagramas em cores com legenda, pavimento inicial e final, "
+                                     "árvore do edifício e os dados do elemento escolhido.",
     "analise.diagramas": "Diagramas de momento da grelha do pavimento, por combinação.",
     "analise.deformada": "Deformada (flechas) da grelha do pavimento, por combinação.",
     "analise.reacoes": "Reações de apoio da grelha do pavimento, por combinação.",

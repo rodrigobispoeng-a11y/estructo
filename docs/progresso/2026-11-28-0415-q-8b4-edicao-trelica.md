@@ -18,6 +18,6 @@
 
 **Pendências**
 - Desfazer feito na janela principal não recalcula o visualizador aberto (Calcular de novo pega a lista do modelo).
-- Rótulos do 3D do visualizador ainda em kN fixo (a planta já está em tf); fica para o item de tokens e unidades do Q.8b.
+- Rótulos das setas do 3D passaram de kN fixo para a unidade da tela (tf; regra do Eng. Rodrigo: kN só interno).
 - Restante do Q.8b: cortes 2D, triedro e tipo dos nós no 3D, seleção de barra no 3D com o «Por quê?», cotas e
   envoltória na planta.

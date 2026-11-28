@@ -169,3 +169,20 @@ def test_edicao_vai_ao_modelo_com_o_id_do_pilar_e_desfaz(janela_planta):
     janela.pilha_desfazer.undo()
     assert b.edicao_trelica == []
     j.close()
+
+
+def test_rotulos_das_setas_do_3d_em_tf(qtbot):
+    """Regra do Eng. Rodrigo: tf em todas as telas, kN só interno. N = 1,4 · 1400 = 1960 kN = 1960 / 9,80665 =
+    199,87 tf (à mão), no rótulo da seta do pilar. A reação da estaca leva o peso próprio da ELU1 (1,4·PP, mesma unidade
+    da planta): só se confere que vem em tf e é a da planta."""
+    from estructo import unidades as un
+    un.definir_apresentacao(un.PERFIS["TQS"])
+    try:
+        v = _visualizador(qtbot)
+        textos = [s.rotulo for s in v.vista3d.cena.setas]
+        assert "P1: N = 199,9 tf" in textos
+        e1 = un.formatar_grandeza(v.planta.reacoes["E1"], "forca", com_unidade=True)
+        assert any(t.startswith(f"E1: {e1}") and t.endswith("(c/ PP)") for t in textos)
+        assert not any("kN" in t for t in textos)
+    finally:
+        un.definir_apresentacao()

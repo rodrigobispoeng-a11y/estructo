@@ -307,6 +307,7 @@ def _parametros(nome, e, tipo, vol):
             "criar_cobertura": {"pavimento_id": tipo.id, "canto1": [0.5, 0.5], "canto2": [2.5, 3.5], "composicao": "CER"},
             "criar_reservatorio": {"pavimento_id": tipo.id, "centro": [2.5, 3.0]},
             "criar_muro": {"pavimento_id": tipo.id, "pontos": [[20.0, 0.0], [26.0, 0.0]]},
+            "criar_cortina": {"pavimento_id": tipo.id, "pontos": [[30.0, 0.0], [36.0, 0.0]]},
             "criar_escada": {"pavimento_id": tipo.id, "pe": [10.0, 0.0], "topo": [10.0, 4.0]},
             "criar_carga_pontual": {"pavimento_id": tipo.id, "ponto": [2.5, 3.0], "permanente": [0, 0, 1.0, 0, 0]},
             "espelhar": {"ids": [vol.id], "a": [0.0, 10.0], "b": [1.0, 10.0]},
@@ -332,9 +333,9 @@ MESA = {"nome": "Mesa", "parametros": [{"nome": "L", "valor": 1.2, "minimo": 0.3
                     "replicar2": ["2", "0", "B - p", "0"]}]}
 # testadas à parte em tests/test_mcp_m2c.py: o retrato da planta não muda com o grupo, e a união pede duas vigas
 # que se encontram pela ponta (o modelo daqui não tem)
-# detalhar_elementos e refazer_detalhe: em test_mcp_m4a e test_mcp_m4c; sapata e bloco (na Fundação): test_mcp_m2k
+# detalhar_elementos e refazer_detalhe: em test_mcp_m4a e test_mcp_m4c; fundações (na Fundação): m2k e m2m
 FORA_DO_PARAMETRIZADO = {"desagrupar_volumetria", "unir_vigas", "detalhar_elementos", "refazer_detalhe",
-                         "criar_sapata", "criar_bloco"}
+                         "criar_sapata", "criar_bloco", "criar_sapata_corrida", "criar_viga_alavanca"}
 
 
 DO_EDIFICIO = {"criar_pilar", "criar_eixo"}       # sem chave de pavimento: ação do edifício (pilares e eixos)
@@ -352,7 +353,8 @@ def test_todas_as_ferramentas_de_modelagem_tem_caso():
                               "detalhar_elementos", "criar_abertura", "alterar_laje", "refazer_detalhe",
                               "criar_furo_viga", "aplicar_carga", "criar_carga_pontual",
                               "criar_cobertura", "criar_reservatorio", "criar_sapata", "criar_bloco",
-                              "criar_muro", "criar_escada"}
+                              "criar_muro", "criar_escada", "criar_sapata_corrida", "criar_viga_alavanca",
+                              "criar_cortina"}
 
 
 @pytest.fixture

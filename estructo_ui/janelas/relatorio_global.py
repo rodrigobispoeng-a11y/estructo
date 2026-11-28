@@ -180,6 +180,9 @@ class JanelaRelatorioGlobal(QDialog):
         return w
 
     def ir(self, endereco: str, guardar: bool = True) -> None:
+        if endereco.startswith("elemento/"):            # da folha de emissão: a página do elemento com erro
+            endereco = (rr.endereco_do_elemento(self.contexto, endereco.split("/", 1)[1])
+                        if self.contexto is not None else "inicio")
         if guardar and self.endereco and endereco != self.endereco:
             self.historico.append(self.endereco)
         self.endereco = endereco

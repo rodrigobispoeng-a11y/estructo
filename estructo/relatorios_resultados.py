@@ -210,6 +210,20 @@ class Contexto:
         return self._lances[pilar_id]
 
 
+def endereco_do_elemento(ctx: Contexto, elemento_id: str) -> str:
+    """A página da verificação de um elemento do modelo (pedido de 28/11/2026: da marcação de erro na folha de
+    emissão ao relatório de verificação): pilar e viga têm página própria; os outros, a do grupo; fora do último
+    processamento, o início."""
+    for g in ctx.grupos:
+        if any(el.elemento_id == elemento_id for el in g.elementos):
+            if g.chave == rgp.PILARES:
+                return f"pilar/{elemento_id}"
+            if g.chave == rgp.VIGAS:
+                return f"viga/{elemento_id}"
+            return f"grupo/{g.chave}"
+    return "inicio"
+
+
 def trilha(endereco: str, ctx: Contexto) -> list[tuple[str, str | None]]:
     """A trilha do topo da janela: [(rótulo, endereço ou None para a página atual)]."""
     partes = endereco.split("/")

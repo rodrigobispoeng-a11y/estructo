@@ -29,6 +29,9 @@ class PropriedadesFolha:
     aviso: str = ""                                  # o texto da marcação vermelha
     # pedido de 25/11/2026: os elementos com erro, {nome: motivo}; a tela escreve «(com erro)» ao lado do nome
     com_erro: dict = field(default_factory=dict)
+    # pedido de 28/11/2026: o elemento do modelo de cada detalhe com erro de verificação, {nome: id}; a tela liga o
+    # «(com erro)» à página do elemento nos Relatórios (o conflito na folha não tem verificação e fica sem link)
+    com_erro_ids: dict = field(default_factory=dict)
 
 
 def _nome_do_pavimento(edificio, pavimento_id: str) -> str:
@@ -68,8 +71,10 @@ def propriedades_da_folha(projeto, edificio, folha, criterios=None) -> Proprieda
         descricao = descricao_das_alteracoes(folha.alteracoes)
         aviso = f"● {ROTULO_ATUALIZAR}: a folha {folha.rotulo_revisao} mudou depois da emissão" + (
             f". {descricao}." if descricao else ".")
+    erros = _erros_dos_elementos(edificio, folha, c)
     return PropriedadesFolha([("Folha", folha_grupo), ("Carimbo", carimbo)], elementos, pendente, aviso,
-                             erros_dos_elementos(edificio, folha, c))
+                             {n: m for n, (m, _i) in erros.items()},
+                             {n: i for n, (_m, i) in erros.items() if i})
 
 
 def _ids_do_elemento(doc) -> set[str]:
@@ -87,6 +92,11 @@ def erros_dos_elementos(edificio, folha, criterios=None) -> dict[str, str]:
     """Pedido de 25/11/2026: os elementos detalhados da folha que têm erro, {nome do detalhe: motivo}. Erro é (1) o
     desenho em conflito na folha (fora da prancha, sobreposto ou no carimbo, que trava a emissão) e (2) erro ou erro
     grave da Central de avisos no elemento do detalhe (pelo id ligado ao detalhe ou, sem ele, pelo nome do elemento)."""
+    return {n: m for n, (m, _i) in _erros_dos_elementos(edificio, folha, criterios).items()}
+
+
+def _erros_dos_elementos(edificio, folha, criterios=None) -> dict[str, tuple[str, str | None]]:
+    """{nome do detalhe: (motivo, id do elemento com o erro de verificação ou None no conflito na folha)}."""
     from estructo import avisos as av
     from estructo.desenho import folha as fl
     from estructo.modelo import comandos as cm
@@ -96,7 +106,7 @@ def erros_dos_elementos(edificio, folha, criterios=None) -> dict[str, str]:
     em_conflito = fl.vistas_em_conflito(edificio, folha, criterios)
     for v in vistas:
         if v.id in em_conflito:
-            saida[documentos[v.documento_id].nome] = "conflito na folha (fora, sobreposto ou no carimbo)"
+            saida[documentos[v.documento_id].nome] = ("conflito na folha (fora, sobreposto ou no carimbo)", None)
     try:
         central = av.central_do_registro(getattr(edificio, "processamento", None))
         erros = [a for a in central.avisos() if a.gravidade in (av.ERRO, av.ERRO_GRAVE) and a.elemento_id]
@@ -116,6 +126,9 @@ def erros_dos_elementos(edificio, folha, criterios=None) -> dict[str, str]:
         for a in erros:
             if a.elemento_id in ids or (not ids and nomes_do_id[a.elemento_id]
                                         and nomes_do_id[a.elemento_id] == _nome_base(doc.nome)):
-                saida.setdefault(doc.nome, a.mensagem)
+                if doc.nome not in saida:
+                    saida[doc.nome] = (a.mensagem, a.elemento_id)
+                elif saida[doc.nome][1] is None:            # em conflito e com erro: o link vai para a verificação
+                    saida[doc.nome] = (saida[doc.nome][0], a.elemento_id)
                 break
     return saida

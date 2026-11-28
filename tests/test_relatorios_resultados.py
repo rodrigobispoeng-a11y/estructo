@@ -352,3 +352,17 @@ def test_emissao_avisa_grupo_nao_conferido_sem_bloquear(qtbot):
     j2 = JanelaEmitir(Projeto(edificios=[ed]), ed)
     qtbot.addWidget(j2)
     assert j2.aviso_conferencia.isHidden()
+
+
+def test_endereco_do_elemento_com_erro(qtbot, global_pilares):
+    """Pedido de 28/11/2026: da marcação de erro na folha de emissão ao relatório de verificação do elemento."""
+    from estructo_ui.janelas.relatorio_global import JanelaRelatorioGlobal
+    _proj, ed, r = global_pilares
+    ctx = rr.Contexto(ed, r)
+    p1 = r.pilares.ordenados()[0]
+    assert rr.endereco_do_elemento(ctx, p1.pilar_id) == f"pilar/{p1.pilar_id}"
+    assert rr.endereco_do_elemento(ctx, "nao-existe") == "inicio"
+    j = JanelaRelatorioGlobal([], contexto=ctx)
+    qtbot.addWidget(j)
+    j.ir(f"elemento/{p1.pilar_id}")
+    assert j.endereco == f"pilar/{p1.pilar_id}" and "Armadura longitudinal" in j.texto_da_pagina()

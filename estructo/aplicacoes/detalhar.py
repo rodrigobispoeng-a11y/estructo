@@ -135,6 +135,8 @@ def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=No
         feitos, av = DETALHADORES[tipo].documentos(ctx)
         docs += feitos
         avisos += [f"{ROTULOS[tipo]}: {a}" for a in av]
+    from estructo.bim.posicao_detalhe import gravar_posicoes
+    gravar_posicoes(edificio, docs)          # BIM.8: onde cada detalhe fica no modelo, para o IFC
     return docs, avisos
 
 

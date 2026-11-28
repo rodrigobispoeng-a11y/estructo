@@ -128,6 +128,10 @@ class DocumentoDesenho:
     # pedido de 25/11/2026: a folha de onde o detalhe foi tirado (tarja «Desenho fora do projeto»), para o botão direito
     # «Voltar para a folha de origem» na árvore; vazio quando o detalhe está numa folha ou nunca esteve
     folha_de_origem: str = ""
+    # BIM.8 (28/11/2026): onde o detalhe fica no modelo, gravado ao gerar (`bim.posicao_detalhe`): {"elementos":
+    # [{"id", "x", "y", "angulo" (rad), "z" (m, acima da cota da ocorrência da planta)}]}, um por elemento do detalhe
+    # (os igualados «S4=S7» levam todos); vazio = detalhe desenhado à mão ou de antes, o IFC encaixa pela caixa (D-930)
+    posicao_modelo: dict = field(default_factory=dict)
 
     @property
     def tabela_camadas(self) -> str:

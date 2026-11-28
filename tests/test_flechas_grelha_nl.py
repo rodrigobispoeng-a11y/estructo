@@ -281,3 +281,22 @@ def test_fluencia_na_grelha_bate_com_faixa_a_mao(pav):
     assert ai < w < (1 + phi) * ai
     with pytest.raises(ValueError):
         eg.resolver_incremental(proc.snapshot, qp, proj, ed, arm, fluencia=-0.1)
+
+
+def test_diferida_pelos_criterios():
+    from estructo.modelo import Criterio, Edificio, Obra, Projeto
+    ed = Edificio("E")
+    proj = Projeto(obra=Obra("X"), edificios=[ed])
+    d = fd.diferida_pelos_criterios(proj, ed)
+    assert (d.metodo, d.t0_meses, d.umidade) == (fd.ALFA_F, None, 70.0)
+    # sem a idade: t0 = 5 dias (borda da tabela); U = 70 %: entre 55 e 75; laje de 10 cm (2Ac/u = h, extrapolada)
+    # à mão pela Tabela 8.2, t0 = 5 dias: 20 cm → 3,9 + (2,8 − 3,9)·15/20 = 3,075; 60 cm → 3,3 + (2,4 − 3,3)·0,75 = 2,625
+    # 10 cm → 3,075 + (3,075 − 2,625)·10/40 = 3,1875
+    assert fd.espessura_ficticia_laje_cm(0.10) == pytest.approx(10.0)
+    assert d.phi(10.0) == pytest.approx(3.1875)
+    proj.criterios = [Criterio("flecha_diferida_metodo", fd.FLUENCIA_NA_GRELHA, "edifício", ed.id),
+                      Criterio("flecha_idade_t0", 1.0, "edifício", ed.id),
+                      Criterio("fluencia_umidade", 75.0, "edifício", ed.id)]
+    d = fd.diferida_pelos_criterios(proj, ed)
+    # t0 = 1 mês = 30 dias, U = 75 %, 20 cm: 2,2 (Tabela 8.2)
+    assert (d.metodo, d.t0_meses) == (fd.FLUENCIA_NA_GRELHA, 1.0) and d.phi(20.0) == pytest.approx(2.2)

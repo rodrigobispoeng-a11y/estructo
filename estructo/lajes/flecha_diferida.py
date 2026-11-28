@@ -14,6 +14,8 @@ taxa da armadura comprimida. Total: at = ai·(1 + αf).
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from estructo.lajes import armadura_grelha as ag
 from estructo.vigas import els
 
@@ -67,4 +69,37 @@ def coeficiente_fluencia(umidade: float, espessura_ficticia_cm: float, t0_dias: 
     return f20 + (f20 - f60) * (20.0 - espessura_ficticia_cm) / 40.0
 
 
-__all__ = ["alfa_f", "rho_linha_no_no", "flecha_total", "coeficiente_fluencia"]
+ALFA_F, FLUENCIA_NA_GRELHA = "αf (17.3.2.1.2)", "Fluência na grelha (módulo efetivo)"
+DIAS_POR_MES = 30.0
+T0_MINIMO_DIAS = 5.0             # a borda da Tabela 8.2 (sem a idade: a menor idade da tabela, φ maior)
+
+
+@dataclass(frozen=True)
+class Diferida:
+    """L.6h (D-824): como a flecha diferida sai, pelos critérios. `t0_meses` nulo = sem a idade."""
+    metodo: str
+    t0_meses: float | None
+    umidade: float
+
+    def phi(self, espessura_ficticia_cm: float) -> float:
+        t0 = self.t0_meses * DIAS_POR_MES if self.t0_meses else T0_MINIMO_DIAS
+        return coeficiente_fluencia(self.umidade, espessura_ficticia_cm, t0)
+
+
+def diferida_pelos_criterios(projeto, edificio) -> Diferida:
+    """Os critérios `flecha_diferida_metodo`, `flecha_idade_t0` e `fluencia_umidade` do edifício."""
+    from estructo import criterios as cr
+
+    def crit(chave):
+        return cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor
+    t0 = float(crit("flecha_idade_t0"))
+    return Diferida(str(crit("flecha_diferida_metodo")), t0 if t0 > 0 else None, float(crit("fluencia_umidade")))
+
+
+def espessura_ficticia_laje_cm(h: float) -> float:
+    """2Ac/u (cm) da laje com as duas faces expostas ao ar: por metro, Ac = h·1 e u = 2 m → 2Ac/u = h (8.2.11)."""
+    return h * 100.0
+
+
+__all__ = ["alfa_f", "rho_linha_no_no", "flecha_total", "coeficiente_fluencia", "Diferida", "diferida_pelos_criterios",
+           "espessura_ficticia_laje_cm", "ALFA_F", "FLUENCIA_NA_GRELHA"]

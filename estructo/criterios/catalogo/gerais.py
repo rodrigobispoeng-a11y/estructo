@@ -46,6 +46,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("flecha_idade_t0", "Flecha diferida: idade t0 da carga de longa duração (meses; 0 = Δξ = 2)",
                       "Serviço", 0.0, 0.0, 69.0, "adimensional", "17.3.2.1.2, tabela 17.1; D-822", _TODOS,
                       ("verificação de flechas",)),
+    # L.6h (D-824): método da flecha diferida e umidade do ambiente para φ (Tabela 8.2)
+    DefinicaoCriterio("flecha_diferida_metodo", "Flecha diferida: método", "Serviço",
+                      "αf (17.3.2.1.2)", 0.0, 0.0, "adimensional",
+                      "17.3.2.1.2 (αf); fluência na grelha pelo módulo efetivo, φ da Tabela 8.2 (D-823, D-824)", _TODOS,
+                      ("verificação de flechas",), tipo="escolha",
+                      opcoes=("αf (17.3.2.1.2)", "Fluência na grelha (módulo efetivo)")),
+    DefinicaoCriterio("fluencia_umidade", "Fluência: umidade relativa do ambiente (%)", "Serviço",
+                      70.0, 40.0, 90.0, "adimensional", "8.2.11, Tabela 8.2; D-824 (70 %: abaixo dos 75 % usuais, φ maior)",
+                      _TODOS, ("verificação de flechas",)),
     DefinicaoCriterio("peso_especifico_concreto_armado", "Peso específico do concreto armado (peso próprio)",
                       "Cargas", 25.0, 20.0, 30.0, "peso_especifico", "NBR 6120:2019, tabela 1 (K.4a)",
                       ("escritório", "edifício"), ("análise global (esforços)", "dimensionamento de lajes",
@@ -67,4 +76,6 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "psi_excepcional": ("Gerais", "Análise"),
     "flecha_denominador": ("Vigas", "Lajes"),
     "flecha_idade_t0": ("Vigas", "Lajes"),
+    "flecha_diferida_metodo": ("Vigas", "Lajes"),
+    "fluencia_umidade": ("Vigas", "Lajes"),
 }

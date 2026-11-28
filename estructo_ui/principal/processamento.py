@@ -1250,6 +1250,13 @@ class ProcessamentoMixin:
         self._calculadora_laje.show()
         return self._calculadora_laje
 
+    def abrir_calculadora_escada(self):
+        """P.12c-escada: calculadora de escada lisa isolada (motor da escada lisa, D-891)."""
+        from estructo_ui.janelas.calculadora_escada import CalculadoraEscada
+        self._calculadora_escada = vigiar_verificacao(CalculadoraEscada())
+        self._calculadora_escada.show()
+        return self._calculadora_escada
+
     def abrir_calculadora_alavanca(self):
         """P.12b2: calculadora de viga alavanca isolada. Ainda não há motor de dimensionamento da viga alavanca (os
         esforços chegam com o G04T/G10A): abre o editor da sapata de divisa com viga alavanca (P.6a4) fora do modelo,

@@ -237,6 +237,7 @@ def test_caixa_concluida_com_arestas_finas_e_corte_verde_agua(janela):
     assert halo is not None and halo.GetProperty().GetLineWidth() > r.lotes_corte[0].linhas.GetProperty().GetLineWidth()
     assert 0.0 < halo.GetProperty().GetOpacity() < 1.0
     # em degradê (28/11/2026, «no Trimble fica mais bonito»): camada de dentro mais forte e mais estreita que a de fora
+    assert all(lote.solido.GetTexture() is None for lote in r.lotes_corte)   # seção lisa, sem hachura
     brilho = r.lotes_corte[0].brilho
     assert brilho is not None
     assert r.lotes_corte[0].linhas.GetProperty().GetLineWidth() < brilho.GetProperty().GetLineWidth() \

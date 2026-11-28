@@ -74,18 +74,19 @@ LARGURA_ARESTA_CAIXA_TRIMBLE = 1.25
 COR_CONTORNO_CORTE_TRIMBLE = (0.459, 0.788, 0.698)
 # o brilho em volta, em degradê (perfil de tm-62, um pixel cada, de fora para dentro: no fundo 237 → 225/251/250 →
 # 189/245/232 → núcleo 110/202/175; no concreto 163 → 153/179/170 → 138/180/166). É um verde-menta SATURADO por cima,
-# não um branco: clareia o fundo e só esverdeia o concreto. Duas camadas sob o núcleo, de dentro (4 px, 0,22) e de fora
-# (6 px, 0,12): no fundo dão 183/243/230 e 216/239/235; no concreto 131/190/176 e 151/174/170. A 1ª versão (faixa
+# não um branco: clareia o fundo e só esverdeia o concreto. Duas camadas sob o núcleo, de dentro (5 px, 0,30) e de fora
+# (8 px, 0,16), recuadas na profundidade para a seção cheia esconder a metade de dentro: o brilho sai só para fora da
+# seção, como no Trimble (sem isso o pilar cortado ao comprido ficava todo verde; comparação na mesma escala, 28/11). A 1ª versão (faixa
 # clara única de 6 px a 0,55) pintava listras brancas no concreto (Eng. Rodrigo, 28/11: «não ficou bom»)
 COR_HALO_CORTE_TRIMBLE = (0.25, 1.0, 0.86)
-OPACIDADE_HALO_CORTE_TRIMBLE = 0.12
-LARGURA_HALO_CORTE_TRIMBLE = 6.0
+OPACIDADE_HALO_CORTE_TRIMBLE = 0.16
+LARGURA_HALO_CORTE_TRIMBLE = 8.0
 COR_BRILHO_CORTE_TRIMBLE = (0.25, 1.0, 0.86)
-OPACIDADE_BRILHO_CORTE_TRIMBLE = 0.22
-LARGURA_BRILHO_CORTE_TRIMBLE = 4.0
-# as camadas do brilho ficam um pouco atrás do núcleo na profundidade (unidades de offset do VTK), para o núcleo opaco
-# não ser lavado por elas no passo translúcido
-RECUO_BRILHO_CORTE_TRIMBLE = 4.0
+OPACIDADE_BRILHO_CORTE_TRIMBLE = 0.30
+LARGURA_BRILHO_CORTE_TRIMBLE = 5.0
+# recuo das camadas do brilho na profundidade (unidades de offset do VTK, 1 un ≈ 1,6e-5 em NDC): atrás do núcleo e da
+# seção cheia, que ficam por cima; à frente do resto da cena
+RECUO_BRILHO_CORTE_TRIMBLE = 200.0
 COR_PREVIA = (0.95, 0.55, 0.10)        # prévia fantasma do lançamento (J.2g): laranja translúcido
 OPACIDADE_PREVIA = 0.35
 RAIO_ESCOLHA = 5                      # px: tolerância do clique (barra fina entre muitas)
@@ -101,6 +102,12 @@ LARGURA_ARESTA_PRESELECAO = 2.5
 COR_SELECAO_FACE = (0.93, 0.83, 0.52)
 COR_SELECAO_CONTORNO = (0.992, 0.796, 0.078)
 LARGURA_SELECAO_CONTORNO = 3.0
+# o contorno do Trimble é macio (perfil de tm-62 sobre o fundo: 237 → 255/241/234 → 253/242/162 → núcleo ~225/205/95,
+# ~5 px no total) e com as quinas arredondadas: um brilho amarelo-claro mais largo por baixo e um ponto redondo em
+# cada vértice (28/11/2026, «no Trimble fica mais bonito»)
+COR_BRILHO_SELECAO = (1.0, 0.93, 0.55)
+OPACIDADE_BRILHO_SELECAO = 0.45
+LARGURA_BRILHO_SELECAO = 6.0
 
 
 @dataclass
@@ -205,6 +212,7 @@ class RendererVTK:
         self.selecao_contorno = True             # G.2: seleção como no Trimble Connect (face areia, silhueta ouro)
         self.ren_sobre = None                    # G.2: camada por cima da cena (silhueta da seleção)
         self._contorno_selecao = None
+        self._brilho_selecao = None
         self.definir_aparencia_trimble(True)
 
     # --- aparência do Trimble Connect (thread «Visualizador 3D», 27/11/2026) ---------------------------------------
@@ -876,9 +884,11 @@ class RendererVTK:
     def _montar_contorno_selecao(self) -> None:
         """G.2: silhueta da seleção (muda com a câmera) em amarelo-ouro, na camada de cima: aparece através dos
         elementos da frente, como no Trimble Connect. Só com `selecao_contorno`."""
-        if self._contorno_selecao is not None and self.ren_sobre is not None:
-            self.ren_sobre.RemoveActor(self._contorno_selecao)
-        self._contorno_selecao = None
+        if self.ren_sobre is not None:
+            for ator in (self._contorno_selecao, self._brilho_selecao):
+                if ator is not None:
+                    self.ren_sobre.RemoveActor(ator)
+        self._contorno_selecao = self._brilho_selecao = None
         sel = self.lote_selecao
         if not self.selecao_contorno or sel.solido is None or self.camada_de_cima() is None:
             return
@@ -889,19 +899,32 @@ class RendererVTK:
         silhueta.SetCamera(self.ren.GetActiveCamera())
         silhueta.SetEnableFeatureAngle(0)          # só a silhueta e as bordas, sem as arestas de dentro
         silhueta.BorderEdgesOn()
-        m = vtkPolyDataMapper()
-        m.SetInputConnection(silhueta.GetOutputPort())
-        m.ScalarVisibilityOff()
-        for plano in self._planos:
-            m.AddClippingPlane(plano)
-        ator = vtkActor()
-        ator.SetMapper(m)
-        ator.PickableOff()
-        pr = ator.GetProperty()
-        pr.LightingOff()
-        pr.SetColor(*COR_SELECAO_CONTORNO)
-        pr.SetLineWidth(LARGURA_SELECAO_CONTORNO)
-        pr.RenderLinesAsTubesOff()
+
+        def camada(cor, largura, opacidade):
+            m = vtkPolyDataMapper()
+            m.SetInputConnection(silhueta.GetOutputPort())
+            m.ScalarVisibilityOff()
+            for plano in self._planos:
+                m.AddClippingPlane(plano)
+            ator = vtkActor()
+            ator.SetMapper(m)
+            ator.PickableOff()
+            pr = ator.GetProperty()
+            pr.LightingOff()
+            pr.SetColor(*cor)
+            pr.SetOpacity(opacidade)
+            pr.SetLineWidth(largura)
+            pr.RenderLinesAsTubesOff()
+            # quinas redondas: um ponto do mesmo diâmetro em cada vértice da linha
+            pr.VertexVisibilityOn()
+            pr.SetVertexColor(*cor)
+            pr.SetPointSize(largura)
+            pr.RenderPointsAsSpheresOn()
+            return ator
+        if self.aparencia_trimble:
+            self._brilho_selecao = camada(COR_BRILHO_SELECAO, LARGURA_BRILHO_SELECAO, OPACIDADE_BRILHO_SELECAO)
+            self.ren_sobre.AddActor(self._brilho_selecao)
+        ator = camada(COR_SELECAO_CONTORNO, LARGURA_SELECAO_CONTORNO, 1.0)
         self.ren_sobre.AddActor(ator)
         self._contorno_selecao = ator
 
@@ -1048,7 +1071,10 @@ class RendererVTK:
         prismas = [p for lote in self.lotes.values() if self.estados.get(lote.chave[0], NORMAL) == NORMAL
                    and self.estilo.opacidade(lote.chave[1]) >= 1.0 for p in self._desenhados(lote)]
         est = self.estilo.corte
-        textura = self._textura_corte()
+        # caixa de corte no estilo Trimble (28/11/2026, comparação na mesma escala de tm-62): a seção é cheia e lisa,
+        # sem hachura; o plano de corte segue com a hachura do estilo
+        lisa = self.aparencia_trimble and est.cor_contorno is None and isinstance(self.corte, CaixaCorte)
+        textura = None if lisa else self._textura_corte()
         escala = est.espacamento * hachura.periodo(est.hachura)
         for k, plano in enumerate(planos):
             cortados = [p for p in prismas if self._atravessa(p, plano)]

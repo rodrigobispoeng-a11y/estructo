@@ -596,11 +596,18 @@ def esforcos_de_laminas(snap, resultados, combs: list[CombinacaoAnalise],
     return saida
 
 
-def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise]) -> dict[str, dict[str, Esforcos]]:
+def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise],
+                      segunda_ordem: dict | None = None) -> dict[str, dict[str, Esforcos]]:
     """Combinação → {pilar → `Esforcos`}: a ação do pilar no apoio da base (D-215 item 3: o sinal da reação trocado,
     N positivo de compressão). É a reação do nó do apoio: sem barra de ajuste da base, esse nó também recebe as vigas
     baldrame, e a reação inclui a parte delas, como a planta de cargas do TQS; o `EsforcoPilar` da base é só o do
-    pilar."""
+    pilar.
+    S.11e4 (D-374): `segunda_ordem` = o mapa do `p_delta.segunda_ordem` ({nome: (combinação, γz ou RM2M1)}); as
+    combinações dele (as de ELU com tombamento) saem com a 2ª ordem global, 0,95·γz (15.7.2) ou P-Δ (15.7.2 e ADR-0015),
+    com o nome da original; as outras (característica, frequente) de 1ª ordem (HIPÓTESE da D-374, aberta: o γz e o P-Δ
+    do dimensionamento são de ELU; conferir no TQS). Sem 2ª ordem válida: recusada, como no
+    `esforcos_de_pilares`."""
+    segunda_ordem = _segunda_ordem_valida(segunda_ordem, combs)
     bases = {}
     for v in snap.vinculos:
         o = v.origem[0] if v.origem else None
@@ -610,7 +617,7 @@ def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise]) -> dict[
     for r_ in resultados.values():
         _confere(snap, r_)
     for c in combs:
-        r = combinar(resultados, c).reacoes
+        r = combinar(resultados, segunda_ordem[c.nome][0] if c.nome in segunda_ordem else c).reacoes
         saida[c.nome] = {p: Esforcos(r[no][2], -r[no][0], -r[no][1], -r[no][3], -r[no][4], -r[no][5])
                          for p, no in sorted(bases.items())}
     return saida

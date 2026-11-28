@@ -420,21 +420,28 @@ def dimensionar(projeto, edificio, processos: int = 1, portico=None, andamento=N
     global, 22/11/2026: o pórtico se resolve uma vez para pilares, sapatas e blocos); `andamento(feitos, total)` por
     lance (`pilares.dimensionamento.dimensionar_pilares`)."""
     from estructo.analitico import combinacoes as cm
-    from estructo.analitico import desaprumo as dp
     from estructo.fundacoes.blocos.cargas import ELU
     from estructo.pilares.dimensionamento import processar_pilares
     snap, resultados, combs, avisos = portico if portico is not None else portico_resolvido(projeto, edificio, "pilares")
     avisos = list(avisos)
-    # S.11e2 (ADR-0015): 2ª ordem global pelo γz (0,95·γz até 1,3) ou pelo P-Δ, critério `p_delta_aplicar`
-    from estructo import criterios as cr
-    from estructo.analitico import p_delta as pd
-    modo = cr.valor_efetivo("p_delta_aplicar", projeto.criterios, edificio.norma, edificio=edificio.id).valor
-    _gamas, mapa, resultados, av = pd.segunda_ordem(snap, resultados, combs, dp.limite_do_projeto(projeto, edificio),
-                                                    modo)
+    mapa, resultados, av = segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs)
     avisos += av
     res = processar_pilares(projeto, edificio, snap, resultados, combs, mapa, processos=processos, andamento=andamento)
     esforcos = cm.esforcos_de_pilares(snap, resultados, [c for c in combs if c.finalidade == ELU], mapa)
     return res, esforcos, avisos
+
+
+def segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs):
+    """S.11e2/S.11e4 (ADR-0015): a 2ª ordem global do dimensionamento (pilares e fundações), pelo γz (0,95·γz até 1,3,
+    15.7.2) ou pelo P-Δ, critério `p_delta_aplicar`. Devolve (mapa {combinação: (combinação, γz ou RM2M1)}, resultados
+    com os casos do P-Δ, avisos)."""
+    from estructo import criterios as cr
+    from estructo.analitico import desaprumo as dp
+    from estructo.analitico import p_delta as pd
+    modo = cr.valor_efetivo("p_delta_aplicar", projeto.criterios, edificio.norma, edificio=edificio.id).valor
+    _gamas, mapa, resultados, av = pd.segunda_ordem(snap, resultados, combs, dp.limite_do_projeto(projeto, edificio),
+                                                    modo)
+    return mapa, resultados, av
 
 
 def opcoes_de_detalhamento(projeto, edificio) -> dict:

@@ -585,8 +585,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     - [x] S.11e2 Esforços do P-Δ no dimensionamento dos pilares no lugar do 0,95·γz (`p_delta.segunda_ordem`, critério
       `p_delta_aplicar` no `pilares_do_modelo.dimensionar`; binário N·Δ nas estações; oráculos à mão do balanço e do
       pórtico de viga rígida; D-373)
-    - [ ] S.11e4 P-Δ também nas ações na fundação (`acoes_na_fundacao`) e nas lâminas dos pilares-parede
-      (`esforcos_de_laminas` já recebe o mapa; conferir), para não ficarem diferentes dos pilares
+    - [x] S.11e4 2ª ordem global (0,95·γz ou P-Δ) também nas ações na fundação de ELU (`acoes_na_fundacao`, sapatas e
+      blocos, D-374) e nas lâminas dos pilares-parede (mesmo caminho das estações da S.11e2)
     - [ ] S.11e3 Comparação do RM2M1 e dos esforços do P-Δ com o PORALF do Mod-Padrão (CT-11), com o critério do vento
       ligado (D-368); fecha D-372 e D-373
 - [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam as cargas da Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)

@@ -27,7 +27,7 @@ from estructo.analitico import combinacoes as cm
 from estructo.analitico import p_delta as pd
 from estructo.analitico.solver import nucleo as nu
 from estructo.fundacoes.blocos import cargas as cb
-from test_estabilidade_favt import COMB, EI, L, _modelo
+from test_estabilidade_favt import COMB, EI, L, _a_mao, _modelo
 
 
 def _balanco(P, H):
@@ -241,3 +241,46 @@ def test_estacao_no_meio_da_barra_com_p_delta():
     v = cm.esforcos_na_estacao(s, rh, est)
     u_h = 10.0 / (3 * EI / L ** 3 - 560.0 / L)
     assert math.hypot(v[4], v[5]) == pytest.approx(10.0 * L / 2 + 560.0 * u_h / 2, rel=1e-6)
+
+
+# --- S.11e4: a 2ª ordem global nas ações na fundação (D-374) ---
+def _acao(acoes, nome="ELU1"):
+    [e] = acoes[nome].values()
+    return e
+
+
+def test_fundacao_recebe_o_p_delta():
+    """M = +5 (γz 1,337 > 1,3): a ação do pilar no apoio é a reação da base com o P-Δ, à mão como no pilar:
+    N = 1,4·400 = 560 kN e momento = 1,4·M + 0,84·F·L + N·u_h; V = 0,84·F = 8,4 kN (a horizontal não muda no
+    P-Δ em dois passos: o equilíbrio da barra na posição deformada só mexe no momento)."""
+    s, r = _modelo(P=400.0, M=5.0, F=10.0)
+    _g, mapa, ext, _av = pd.segunda_ordem(s, r, [COMB])
+    u_h = 8.4 / (3 * EI / L ** 3 - 560.0 / L)
+    e = _acao(cm.acoes_na_fundacao(s, ext, [COMB], mapa))
+    assert e.N == pytest.approx(560.0, rel=1e-9)
+    assert math.hypot(e.Vx, e.Vy) == pytest.approx(8.4, rel=1e-9)
+    assert math.hypot(e.Mx, e.My) == pytest.approx(7.0 + 25.2 + 560.0 * u_h, rel=1e-6)
+    # sem o mapa: 1ª ordem, como antes (compatível com quem não passa a 2ª ordem)
+    e1 = _acao(cm.acoes_na_fundacao(s, r, [COMB]))
+    assert math.hypot(e1.Mx, e1.My) == pytest.approx(7.0 + 25.2, rel=1e-6)
+
+
+def test_fundacao_recebe_o_0_95_gama_z_e_caracteristica_fica_em_1a_ordem():
+    """M = −5 (γz 1,116): a horizontal de cálculo vem majorada por 0,95·γz (15.7.2), momento na base
+    = 0,95·γz·0,84·F·L − 1,4·5; a combinação fora do mapa (característica, só a permanente, porque no modelo de teste
+    o vento está no conjunto de rigidez de ELU) fica como antes: M = 5."""
+    s, r = _modelo(P=400.0, M=-5.0, F=10.0)
+    car = cm.CombinacaoAnalise("CAR1", cb.CARACTERISTICA, (("Permanente", 1.0),))
+    _g, mapa, ext, _av = pd.segunda_ordem(s, r, [COMB])
+    gz = _a_mao(400.0, -5.0, 10.0)[-1]                              # γz de cálculo à mão, 1/(1 − ΔMd/M1d)
+    assert gz == pytest.approx(1.116, abs=1e-3) and mapa["ELU1"][1] == pytest.approx(gz, rel=1e-9)
+    acoes = cm.acoes_na_fundacao(s, ext, [COMB, car], mapa)
+    assert math.hypot(*(_acao(acoes).Mx, _acao(acoes).My)) == pytest.approx(0.95 * gz * 25.2 - 7.0, rel=1e-6)
+    assert math.hypot(_acao(acoes, "CAR1").Mx, _acao(acoes, "CAR1").My) == pytest.approx(5.0, rel=1e-9)
+
+
+def test_fundacao_recusa_sem_2a_ordem_valida():
+    s, r = _modelo(P=400.0, M=5.0, F=10.0)
+    _g, mapa, ext, _av = pd.segunda_ordem(s, r, [COMB], modo="nunca")
+    with pytest.raises(ValueError, match="S6-SEGUNDA-ORDEM-RECUSADA"):
+        cm.acoes_na_fundacao(s, ext, [COMB], mapa)

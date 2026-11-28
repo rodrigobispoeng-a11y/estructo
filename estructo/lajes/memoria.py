@@ -270,7 +270,7 @@ def memoria_nervurada(lp) -> list[ItemMemoria]:
 
 
 def _regiao_txt(reg, fmt: _Fmt, par) -> ItemMemoria:
-    """Fatia 8 (D-502): a região maciça (capitel) dentro da nervurada apoiada em vigas."""
+    """Fatia 8 (D-502): a região maciça (capitel) dentro da nervurada; L.10n4 (D-503): sobre o pilar."""
     x0, y0, x1, y1 = reg.caixa
     it = ItemMemoria(f"Região maciça {reg.indice + 1}: x = {_n(x0)} a {_n(x1)} m, y = {_n(y0)} a {_n(y1)} m",
                      ok=reg.ok, papel="região maciça")
@@ -293,8 +293,16 @@ def _regiao_txt(reg, fmt: _Fmt, par) -> ItemMemoria:
                 f"{_n(r.negativo.as_efetiva)} cm²/m (As,nec = {_n(r.negativo.as_necessaria)} cm²/m, ρs ≥ ρmín) "
                 + ("OK" if r.negativo.ok else "INSUFICIENTE") if r.negativo else
                 "abaixo do limite do critério, sem negativo"),
-            f"cortante (19.4.1, bw = 1 m): VSd = {_n(r.v)} kN/m ≤ VRd1 = {_n(r.vrd1)} kN/m "
-            + ("OK" if r.v <= r.vrd1 + 1e-9 else "NÃO ATENDE")]
+            (f"cortante: sobre o pilar {r.sobre_pilar}, verificado pela punção (19.5; D-503)" if r.sobre_pilar else
+             f"cortante (19.4.1, bw = 1 m): VSd = {_n(r.v)} kN/m ≤ VRd1 = {_n(r.vrd1)} kN/m "
+             + ("OK" if r.v <= r.vrd1 + 1e-9 else "NÃO ATENDE"))]
+        if r.sobre_pilar and r.negativo is not None and r.negativo_de is not None:
+            it.linhas += [
+                f"sobre o pilar (L.10n4, D-503): m− = momento da faixa na largura da região, médio por metro (como o "
+                f"TQS); nervura na face da região: Md = {_n(r.md_nervura_face)} kN·m, compressão embaixo (bw), "
+                f"pede {_n(r.as_nervura_face)} cm²/m",
+                f"negativo de {_n(r.negativo_de[0])} a {_n(r.negativo_de[1])} m: zona de m− da faixa mais al = d "
+                "(18.3.2.3.1) e ℓb,nec (9.4.2.5) de cada lado"]
         it.linhas += [f"aviso: {a}" for a in r.avisos]
     return it
 

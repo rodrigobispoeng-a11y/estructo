@@ -208,6 +208,25 @@ def _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
     lp.avisos += lp.trelicada.avisos + lp.armacao.avisos
 
 
+def _pilares_sem_viga(edificio, pav, laje) -> list:
+    """L.10n4 (D-503): (nome, polígono) dos pilares que apoiam a planta dentro de um capitel da laje e sem viga
+    chegando (laje lisa nervurada: o capitel sobre o pilar)."""
+    from estructo.geometria import poligonos as pg
+    from estructo.puncao import do_modelo as pdm
+    caps = [c for c in (getattr(laje.nervura, "capiteis", None) or ()) if len(c) >= 3]
+    if not caps:
+        return []
+    saida = []
+    for p in sorted(edificio.pilares, key=lambda x: x.nome):
+        sec = pdm.secao_do_pilar(edificio, pav, p)
+        if sec is None:
+            continue
+        c = pg.centroide(sec[0])
+        if any(pg.ponto_no_poligono(c, cap) != pg.FORA for cap in caps) and not pdm.vigas_no_pilar(pav, sec[0]):
+            saida.append((p.nome, [tuple(q) for q in sec[0]]))
+    return saida
+
+
 def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, lam, dobra, submultiplo, minimo,
                dobra_viga, agrupamento, nervuradas) -> None:
     """Fatia 6 (22/11/2026, D-500): nervurada bidirecional com cubetas: nervuras das duas direções
@@ -226,7 +245,7 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
                      for d in ("x", "y")}
         lp.cubetas = en.cubetas_da_laje(lida)
         lp.nervurada = nv.dimensionar(lp.painel, lp.momentos, n, par, proc, continuas, nervuradas[0], nervuradas[1],
-                                      *nervuradas[4:8])
+                                      *nervuradas[4:8], pilares=_pilares_sem_viga(edificio, pav, laje))
         lado = max(s.intereixo for s in lp.nervurada.secoes.values())
         lp.nervurada.mesa = lado > nervuradas[2] + 1e-9
         if lp.nervurada.mesa and nervuradas[3] == "Nenhuma":

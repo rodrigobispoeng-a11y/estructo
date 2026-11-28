@@ -1271,7 +1271,10 @@ Esforços importados do TQS antes do solver próprio (G04T); próprios depois do
   - [x] L.10n2 Estribos nas nervuras onde V > VRd1 (19.4.2), faixa na planta positiva e croqui (fatia 7, D-501)
   - [x] L.10n3 Região maciça (capitel) dentro da nervurada apoiada em vigas: flexão por metro, complementar, negativo,
     cortante e detalhe (fatia 8, D-502)
-  - [ ] L.10n4 Laje lisa nervurada com capitel nos pilares: punção (CalcPunc) e detalhe do capitel
+  - [x] L.10n4 Laje lisa nervurada com capitel nos pilares: momento da faixa no capitel, negativo além dele, nervura
+    na face, punção (CalcPunc) com C′ e C″ dentro do capitel e detalhe (fatia 9, D-503)
+  - [ ] L.10n5 Laje lisa nervurada sem viga de contorno (pilares de borda e canto: grelha G11 da borda) e capitel não
+    retangular
 - [ ] L.11 [validação] Aceite do G10L: CT-05, CT-23 e CT-25 contra o TQS, com tolerâncias aprovadas antes
 
 ## Fase Q — Blocos sobre estacas (PLANEJAMENTO 11.7, ADR-0010, gate G10B, pedido de 12/11/2026)

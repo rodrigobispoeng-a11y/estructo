@@ -437,8 +437,6 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
     mm = escala / 1000.0
     regioes = [o.ferro for o in objetos if o.ferro is not None and o.ferro.vao_chamada == 0.0
                and o.ferro.meio_chamada is not None]
-    if not regioes:
-        return
     def caixa(q):
         return (min(c[0] for c in q), min(c[1] for c in q), max(c[0] for c in q), max(c[1] for c in q))
 
@@ -479,7 +477,7 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
         paralelas = [s_ for s_ in outras_lin if (abs(s_[0][0] - s_[1][0]) < 1e-9) == vertical
                      and math.dist(s_[0], s_[1]) > 1e-6]
         melhor = None
-        for ft in (None, 0.3, 0.7, 0.15, 0.85, 0.45, 0.55):
+        for ft in (None, 0.3, 0.7, 0.15, 0.85, 0.45, 0.55, 0.2, 0.8, 0.35, 0.65, 0.25, 0.75):
             t = a0[kt] if ft is None else t_ini + ft * (t_fim - t_ini)
             a = list(a0)
             b = list(b0)
@@ -496,6 +494,8 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
                     n += sum(1 for q in outros_txt if r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3])
                     # as linhas do próprio ferro (a faixa dele) também não passam sob os textos dele
                     n += sum(1 for s_ in outras_lin + lin[1:] if _seg_no_retangulo(s_[0], s_[1], r))
+                # L.10n4: a linha da própria barra também não passa sobre outro texto (o nome do pilar no capitel)
+                n += sum(1 for s_ in lin[:1] for q in outros_txt if _seg_no_retangulo(s_[0], s_[1], q))
                 if melhor is None or n < melhor[0]:
                     melhor = (n, [list(a), list(b)], m)
                 if n == 0:
@@ -504,12 +504,14 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
                 break
         f.pontos = melhor[1]
         f.meio_chamada = f.meio_reta = melhor[2]
-    _afastar_nome_das_regioes(objetos, regioes, escala, caixas, linhas_fixas + cubetas, caixas_de, caixa)
+    _afastar_nome_das_regioes(objetos, regioes, escala, caixas, linhas_fixas + cubetas, caixas_de, caixa, linhas_fixas)
 
 
-def _afastar_nome_das_regioes(objetos, regioes, escala, caixas, linhas, caixas_de, caixa) -> None:
+def _afastar_nome_das_regioes(objetos, regioes, escala, caixas, linhas, caixas_de, caixa, fixas=()) -> None:
     """D-502: o nome da laje e a espessura («L1», «h=26», nível do nome) que ficam sob a chamada de uma barra da região
-    maciça vão para o ponto livre mais perto (sem texto nem linha por baixo, nem cubeta), em passos de 5 cm."""
+    maciça vão para o ponto livre mais perto (sem texto nem linha por baixo, nem cubeta), em passos de 5 cm. L.10n4
+    (D-503): também quando caem sobre outro texto (o nome do pilar no capitel) ou sobre uma linha de forma (`fixas`)."""
+    from estructo.desenho import ferro_desenho as fd
     mm = escala / 1000.0
     nomes = [o for o in objetos if o.anotacao is not None and o.nivel == N_NOME]
     if not nomes:
@@ -537,15 +539,16 @@ def _afastar_nome_das_regioes(objetos, regioes, escala, caixas, linhas, caixas_d
                        and 0 < o.anotacao.pontos[0][1] - g.anotacao.pontos[0][1] < 3.0 * o.anotacao.altura_texto * mm]
         usados.update(id(g) for g in grupo)
         bx = [caixa(_caixa_texto(g.anotacao, mm, False)) for g in grupo]
-        if not any(bate(b, txt_reg) for b in bx):
+        if not any(bate(b, txt_reg) or bate(b, caixas) or any(_seg_no_retangulo(s_[0], s_[1], b) for s_ in fixas)
+                   for b in bx):
             continue
         melhor = None
         passo = 0.05
         for i in range(-20, 21):
             for j in range(-20, 21):
                 dx, dy = i * passo, j * passo
-                rs = [(b[0] + dx - 1.0 * mm, b[1] + dy - 1.0 * mm, b[2] + dx + 1.0 * mm, b[3] + dy + 1.0 * mm)
-                      for b in bx]
+                af = fd.AFASTAMENTO_TEXTO_LAJE_MM * mm          # textos afastados das linhas (22/11)
+                rs = [(b[0] + dx - af, b[1] + dy - af, b[2] + dx + af, b[3] + dy + af) for b in bx]
                 if any(bate(r, ocupado) or any(_seg_no_retangulo(s_[0], s_[1], r) for s_ in lin) for r in rs):
                     continue
                 d = math.hypot(dx, dy)

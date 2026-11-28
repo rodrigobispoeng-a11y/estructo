@@ -538,8 +538,10 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
         faixa0 = list(f.faixa)
         u_esp = a0[ku] + b0[ku] - faixa0[0][ku]
         faixas = [faixa0, [[u_esp if k == ku else q[k] for k in (0, 1)] for q in faixa0[:2]] + faixa0[2:]]
-        if len(pts0) > 3:          # com o U da borda livre: a linha fica na ponta de dentro, onde `armar_regioes` a pôs
-            faixas = faixas[:1]
+        if len(pts0) > 3:
+            # com o U da borda livre: a linha na ponta de dentro da barra, além da chamada (centrada no trecho reto)
+            dentro = a0 if i_r == 0 else b0
+            faixas = [[[dentro[ku] if k == ku else q[k] for k in (0, 1)] for q in faixa0[:2]] + faixa0[2:], faixa0]
         for ft, fx_ in ((ft, fx_) for fx_ in faixas
                         for ft in (None, 0.3, 0.7, 0.15, 0.85, 0.45, 0.55, 0.2, 0.8, 0.35, 0.65, 0.25, 0.75)):
             f.faixa = list(fx_)

@@ -18,6 +18,7 @@ Regras (D-681):
 - Nunca abre nem grava por cima de edifício existente: recusa se a pasta do nome novo já existe na árvore.
 - Modelo padrão: um edifício da árvore do TQS (aberto e salvo com o nome novo, que o duplica com os critérios) ou,
   se não houver edifício com esse nome, um modelo de edifício cadastrado (`TQSBuild.Building(nomodelo)`).
+- Critérios de comparação (D-658, decidida em 27/11/2026): modelo IV e vento desligado, salvo `--manter-criterios`.
 - Plantas refeitas de baixo para cima (`FloorsPlan.Clear` e `CreateAbove`), com pé-direito, classe e repetições.
 - Pilar: um lançamento por trecho de lances com a mesma seção, na primeira planta do trecho, com a lista de plantas
   do trecho (a do nascimento entra no primeiro trecho; D-590, a seção da planta é a do lance que chega a ela);
@@ -159,8 +160,9 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
 class Montador:
     """Traduz as operações do plano em chamadas do pacote `TQS` (TQSBuild e TQSModel, V26)."""
 
-    def __init__(self, TQSBuild, TQSModel, log=print):
+    def __init__(self, TQSBuild, TQSModel, log=print, criterios_comparacao: bool = True):
         self.B, self.M, self.log = TQSBuild, TQSModel, log
+        self.criterios_comparacao = criterios_comparacao
 
     def edificio(self, nome: str, modelo: str, plantas: list[tuple]) -> None:
         B = self.B
@@ -184,6 +186,14 @@ class Montador:
                 fp.SetRepetition(i, int(rep))
             if fck:
                 ed.materials.SetFloorPlanConcreteStrength(i, f"C{fck:g}")
+        if self.criterios_comparacao:
+            # D-658 (decidida pelo Eng. Rodrigo em 27/11/2026): edifício de comparação com modelo IV e sem vento, como
+            # o Estructo calcula hoje. Vento: zero casos de direção nos parâmetros NBR 6123 (o resto fica o do modelo)
+            ed.model.structuralModel = B.PORTICO_HORVER
+            vento = ed.loads.windloads
+            v0, s1, rug, s3, classe, _ncasos = vento.GetWindLoadParametersNBR()
+            vento.SetWindLoadParametersNBR(v0, s1, rug, s3, classe, 0)
+            self.log("critérios de comparação: modelo IV, sem vento (D-658)")
         if ed.file.SaveAs(nome) != 0:
             raise RuntimeError(f"o TQS não gravou o edifício {nome}")
         self.log(f"edifício {nome} gravado com {len(plantas)} plantas em {raiz / nome}")
@@ -324,6 +334,8 @@ def main(argv=None) -> int:
     ap.add_argument("--nome", help="nome do edifício novo (padrão: EST-<nome do edifício>)")
     ap.add_argument("--processar", action="store_true", help="depois de montar, processa no TQS em lote")
     ap.add_argument("--tudo", action="store_true", help="o mesmo que --gravar --processar")
+    ap.add_argument("--manter-criterios", action="store_true",
+                    help="não forçar modelo IV e vento desligado (padrão de comparação, D-658)")
     args = ap.parse_args(argv)
     if args.tudo:
         args.gravar = args.processar = True
@@ -336,7 +348,7 @@ def main(argv=None) -> int:
         print("\nENSAIO: nada foi gravado. Para criar o edifício, rode de novo com --gravar.")
         return 0
     TQSBuild, TQSModel, TQSExec = importar_tqs()          # só na máquina do TQS
-    m = Montador(TQSBuild, TQSModel)
+    m = Montador(TQSBuild, TQSModel, criterios_comparacao=not args.manter_criterios)
     m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"])
     m.modelo([op for op in ops if op[0] != "planta"])
     pasta_tqs = str(Path(TQSBuild.BuildingRoot()) / nome)

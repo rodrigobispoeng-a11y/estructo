@@ -1314,9 +1314,11 @@ Dúvidas D-200 a D-219.
   Enter ou botão direito inserem o bloco (sai a lista de pilares da janela)
 - [x] Q.3a R1 Nokkentved: método do FundaCalc `blocos/` reescrito em kN na convenção do contrato (a `Convencao` do
   TQS fica no leitor do Q.4); oráculos à mão no teste
-- [ ] Q.3a2 Oráculo de livro (edição e página) para 3 e 4 estacas no R1 e no R2, depois da D-208 (só bibliografia
+- [x] Q.3a2 Oráculo de livro (edição e página) para 3 e 4 estacas no R1 e no R2, depois da D-208 (só bibliografia
   técnica robusta, regra de 12/11/2026; trabalhos acadêmicos e cursos são só conferência; fontes em
   `docs/blocos/REFERENCIAS-BLOCOS.md`)
+  (28/11/2026: Alonso, *Exercícios de fundações*, p. 87–88, 6 e 8 estacas com momento nas duas direções; o
+  livro não traz exemplo de 3 ou 4 estacas com momento, e o método é o mesmo para qualquer n)
 - [x] Q.3b R2 bloco rígido de 6 GL (Schiel): estacas inclinadas e de rigidez diferente, mola transversal na cabeça,
   carga sem rigidez declarada como não absorvida; teste R2 = R1 nas hipóteses do R1
 - [x] Q.3b2a R2: estaca que não resiste à tração (iteração do conjunto ativo)

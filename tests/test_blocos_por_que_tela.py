@@ -73,3 +73,18 @@ def test_apertar_e_soltar_no_mesmo_lugar_e_clique_arrastar_e_orbita(janela):
     v3._aperta(_Evento(x, y), "")
     v3._solta(_Evento(x + 1, y), "")
     assert recebidos == [tirante.nome]
+
+
+def test_por_que_do_no_e_da_reacao_pela_aba(janela, qtbot):
+    janela.abas.setCurrentWidget(janela.tab_nos)
+    assert not janela.botao_por_que.isEnabled()
+    janela.tab_nos.selectRow(0)
+    assert janela.alvo_por_que()[0] == "no" and janela.botao_por_que.isEnabled()
+    assert janela.arvore_por_que().titulo.startswith("Nó ")
+    janela.abas.setCurrentWidget(janela.tab_reacoes)
+    janela.tab_reacoes.selectRow(1)
+    assert janela.alvo_por_que() == ("reacao", "E2")
+    janela.botao_por_que.click()
+    d = janela.dialogo_por_que
+    qtbot.addWidget(d)
+    assert d.lista.topLevelItem(0).text(0) == "Reação da estaca E2"

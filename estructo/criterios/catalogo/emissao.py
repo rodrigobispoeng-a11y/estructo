@@ -28,10 +28,23 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       0.0, 0.0, "adimensional",
                       "critério de emissão (P.9e; exportação só em DXF e PDF, decisão de 14/11/2026)",
                       ("escritório", "edifício"), (), tipo="escolha", opcoes=("PDF",)),
+    # M.2 (28/11/2026): textos próprios do escritório na parte descritiva do memorial, na ordem da referência do Eng.
+    # Rodrigo (privado/REF-MEMORIAL). Vazio = a seção não entra; a introdução vazia é gerada do modelo
+    DefinicaoCriterio("memorial_texto_introducao", "Memorial: texto de introdução e objetivo (vazio = gerado do modelo)",
+                      "Emissão do memorial", "", 0.0, 0.0, "adimensional",
+                      "texto do escritório (M.2, 28/11/2026)", ("escritório", "edifício"), (), tipo="texto"),
+    DefinicaoCriterio("memorial_texto_execucao",
+                      "Memorial: texto de estrutura de concreto e processo executivo (vazio = sem a seção)",
+                      "Emissão do memorial", "", 0.0, 0.0, "adimensional",
+                      "texto do escritório (M.2, 28/11/2026)", ("escritório", "edifício"), (), tipo="texto"),
+    DefinicaoCriterio("memorial_texto_controle", "Memorial: texto de controle de qualidade (vazio = sem a seção)",
+                      "Emissão do memorial", "", 0.0, 0.0, "adimensional",
+                      "texto do escritório (M.2, 28/11/2026)", ("escritório", "edifício"), (), tipo="texto"),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
 ELEMENTOS: dict[str, tuple[str, ...]] = {
     **{c: ("Emissão",) for c in ("memorial_nivel", "memorial_agrupamento", "memorial_secoes",
-                                 "memorial_formato")},                # P.9e
+                                 "memorial_formato", "memorial_texto_introducao", "memorial_texto_execucao",
+                                 "memorial_texto_controle")},                # P.9e e M.2
 }

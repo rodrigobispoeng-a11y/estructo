@@ -237,13 +237,14 @@ def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO
     """Grava o memorial em `caminho`. `folha`: o item «Memorial de cálculo» da lista de emissão (título, código e
     revisões, já com a revisão desta emissão); `secoes`: as seções do detalhado (None = todas).
 
-    P.9c (ordem do `PADRAO-MEMORIAL-PDF`, seção 6, só a parte de cálculo; a parte descritiva espera a D-267): capa;
-    sumário; objeto; síntese com a conclusão condicionada; dados de entrada e premissas do edifício, uma vez
-    (`aplicacoes.memorias.secoes_gerais`); no detalhado, a memória por elemento; conclusão e pendências para
+    P.9c (ordem do `PADRAO-MEMORIAL-PDF`, seção 6): capa; sumário; objeto (M.2: introdução do escritório ou gerada
+    do modelo); síntese com a conclusão condicionada; dados de entrada e premissas do edifício, uma vez, na ordem da
+    referência do escritório (M.2, D-267: `aplicacoes.memorial_descritivo.secoes_descritivas`); no detalhado, a memória por elemento; conclusão e pendências para
     liberação com a assinatura; observações e referências em folha nova."""
     from reportlab.lib.pagesizes import A4
     from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer
 
+    from estructo.aplicacoes import memorial_descritivo as md
     from estructo.aplicacoes import memorias as mm
     from estructo.desenho import carimbo as cb
     est = _estilos()
@@ -289,12 +290,10 @@ def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO
                 PageBreak()]
 
     corpo: list = [h1("Objeto, escopo e documentos"),
-                   Paragraph(f"Memória de cálculo dos elementos detalhados do edifício {_e(edificio.nome)}: "
-                             f"{len(memorias)} elemento(s), agrupados {agrupamento.lower()}. O memorial junta, num "
-                             "documento só, a memória que cada motor do programa entrega; a parte descritiva do "
-                             "projeto fica para o modelo do escritório.", est["corpo"]),
-                   Paragraph("Formato provisório: a disposição deste documento segue o padrão editorial da família "
-                             "EstructoCalc até o modelo do escritório.", est["nota"]),
+                   *[Paragraph(_e(t), est["corpo"]) for t in md.introducao(projeto, edificio).split("\n") if t.strip()],
+                   Paragraph(f"Escopo: {len(memorias)} elemento(s) detalhado(s), agrupados {agrupamento.lower()}. "
+                             "Os dados de entrada e as premissas vêm uma vez para o edifício todo; a memória de cada "
+                             "elemento é a que o motor do programa entrega, passo a passo.", est["corpo"]),
                    h1("Síntese dos resultados e condições de uso")]
     numero_memoria = (str(titulos.index("Memória por elemento") + 1) if "Memória por elemento" in titulos
                       else None)
@@ -312,7 +311,7 @@ def gerar_pdf(projeto, edificio, folha, memorias, caminho, nivel: str = RESUMIDO
     corpo.append(Paragraph(f"<b>{rotulo}</b> {_e(texto_conclusao)}", est["corpo"]))
     corpo.append(h1("Dados de entrada e premissas"))
     k = titulos.index("Dados de entrada e premissas") + 1
-    for j, sec in enumerate(mm.secoes_gerais(projeto, edificio), 1):
+    for j, sec in enumerate(md.secoes_descritivas(projeto, edificio), 1):
         corpo.append(Paragraph(f"{k}.{j} {_e(sec.titulo)}", est["h2"]))
         for b in sec.blocos:
             corpo += _bloco(b, est, largura)

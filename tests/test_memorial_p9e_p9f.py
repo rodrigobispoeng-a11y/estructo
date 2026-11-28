@@ -40,7 +40,8 @@ def _com_elementos():
 
 def test_criterios_do_memorial():
     assert cr.da_categoria("Emissão") == ["memorial_nivel", "memorial_agrupamento", "memorial_secoes",
-                                          "memorial_formato"]
+                                          "memorial_formato", "memorial_texto_introducao",      # M.2
+                                          "memorial_texto_execucao", "memorial_texto_controle"]
     assert [cr.POR_CHAVE[k].padrao for k in ("memorial_nivel", "memorial_agrupamento", "memorial_formato")] == [
         "Resumido", "Por tipo de elemento", "PDF"]
     assert cr.POR_CHAVE["memorial_formato"].opcoes == ("PDF",)

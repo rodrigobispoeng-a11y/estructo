@@ -1805,6 +1805,13 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
     pelo número na síntese e nas pendências (`pilares/memoria_pilar.py`); entra no memorial do edifício e no da
     seleção com o resultado do processamento global
   - [ ] U.15b αb, λ1, M1d,mín e M2 de cada direção escritos passo a passo (o motor ainda não guarda αb)
+  - [x] U.15c (M.2a, 28/11/2026) Parte descritiva do memorial do edifício na ordem da referência do escritório
+    (memorial de pré-moldados adaptado ao concreto armado, D-267): descrição do edifício (pavimentos, altura, elementos),
+    normas, programa e versão, materiais (Eci e Ecs da 8.2.8, aço da NBR 7480), textos do escritório nos critérios de
+    emissão (introdução, processo executivo, controle de qualidade), durabilidade, ações (cargas em tf, vento, empuxo),
+    combinações, modelo e análise (15.7.3, γz limite, flecha limite) e os critérios alterados
+    (`aplicacoes/memorial_descritivo.py`, 7 testes)
+  - [ ] U.15d (M.2b) Corte esquemático no memorial e resultados de estabilidade (γz, FAVt, α) do processamento global
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes
 
 ## Fase V — Vigas de concreto armado (gate G10V, D-280 a D-284, pedido de 13/11/2026)

@@ -218,6 +218,7 @@ def secoes_gerais(projeto, edificio) -> list:
     from estructo import criterios as cr
     from estructo.analitico.combinacoes import coeficientes_do_projeto
     from estructo.normas import durabilidade_6118 as du
+    from estructo.unidades import formatar_grandeza
 
     def crit(chave):
         return cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor
@@ -236,7 +237,8 @@ def secoes_gerais(projeto, edificio) -> list:
                                 ("γs (combinações normais)", _br(float(crit("gama_s")))),
                                 ("Aço das armaduras", "o informado em cada elemento (padrão CA-50, NBR 7480)"),
                                 ("Peso específico do concreto armado",
-                                 f"{_br(float(crit('peso_especifico_concreto_armado')), 1)} kN/m³")])]
+                                 formatar_grandeza(float(crit("peso_especifico_concreto_armado")), "peso_especifico",
+                                                   2, True))])]          # M.2: tf na tela, como nas ações
     linhas = []
     for elemento in du.ELEMENTOS_EDIFICIO:
         if elemento in edificio.cobrimentos_usuario:

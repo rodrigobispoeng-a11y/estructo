@@ -57,3 +57,23 @@ def test_faixas_de_influencia_a_mao():
               (PilarNoBloco("P1", 0.0, 0.0, retangulo(0.5, 0.2)),))
     assert ig.faixas(b, "x") == [(-0.6, (-0.95, 0.0)), (0.6, (0.0, 0.95))]
     assert ig.faixas(b, "y") == [(-1.2, (-1.55, -0.6)), (0.0, (-0.6, 0.6)), (1.2, (0.6, 1.55))]
+
+
+def test_quadro_b3_b2_b4(viga):
+    """Q.5g2: o B4 (sólido) ao lado do B3 e do B2. A maior tração do fundo cai na seção válida mais perto do pilar,
+    x = 0,30 (a h/4 = 0,10 da face do pilar em 0,20): M = 100·(1,80 − 0,30) = 150 kN·m, T = 1,5·150/0,40 = 562,5 kN
+    com σ linear, As = 562,5/434,78 = 12,94 cm² (3 %). Cada faixa (uma linha de estacas, y = ±0,10, limites no meio
+    entre as linhas) leva metade. Em y não há seção longe do pilar e das estacas: B4 sem As em y, com a nota. B3 e B2
+    são os do Q.8b2 na base da treliça (só cargas dos pilares, R2)."""
+    from estructo.fundacoes.blocos import comparacao as cmp
+    from estructo.fundacoes.blocos import reacoes as rc
+    b, r = viga
+    b3, b2, b4 = cmp.quadro_armaduras(b, Carregamento("c", {"P1": Esforcos(N=200.0)}, False, 1.0), r)
+    assert b4.as_x == pytest.approx(562.5 / (500 / 1.15 / 10), rel=0.03)
+    assert b4.as_y is None and any("em y" in n for n in b4.notas)
+    assert sum("faixa da linha x" in n for n in b4.notas) == 2
+    carga = Carregamento("c", {"P1": Esforcos(N=200.0)}, False, 1.0)
+    from estructo.fundacoes.blocos import bielas as bt
+    reac = rc.rigido_6gl(b, carga)
+    ref3, ref2 = cmp.armadura_inferior(b, carga, bt.resolver(bt.montar(b, carga, reac), b), reac)
+    assert (b3.as_x, b2.as_x) == (pytest.approx(ref3.as_x), pytest.approx(ref2.as_x))

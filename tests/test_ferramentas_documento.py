@@ -158,7 +158,7 @@ def test_nomes_e_ferramenta_desconhecida():
                                    "Dividir ferro", "Unir ferros", "Armadura lateral",   # 22-23/11/2026
                                    "Adicionar corte", "Ler ferro", "Tag do ferro",   # 23/11/2026
                                    "Duplicar na camada", "Estribo pelas barras",      # 28/11/2026 (TQS)
-                                   "Faixa de estribos", "Editar faixa de estribos",
+                                   "Faixa de estribos", "Editar faixa de estribos", "Mover fronteira",   # VIEMF, 28/11/2026
                                    "Grampo manual", "Ferro em corte", "Barras em círculo", "Estribo circular",   # 22/11
                                    # aba «Protensão» da viga protendida (W.7, 23/11/2026)
                                    *("Protensão: " + n for n in ("Eixo", "Seção", "Cota", "Ancoragem", "Encontro",

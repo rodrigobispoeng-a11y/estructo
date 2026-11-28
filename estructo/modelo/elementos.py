@@ -1886,7 +1886,7 @@ def validar_viga(viga: Viga, base: str) -> list:
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: opção desconhecida ({getattr(viga, campo)})."))
     for k, e in enumerate(viga.edicoes_armadura or []):
         estribo = isinstance(e, dict) and e.get("modo") in ("faixa_estribo", "dividir_estribo", "editar_estribo",
-                                                                 "armadura_lateral")
+                                                                 "mover_fronteira_estribo", "armadura_lateral")
         duplicar = (isinstance(e, dict) and e.get("modo") in ("duplicar", "apagar") and e.get("face")   # 23 e 24/11
                     and isinstance(e.get("a"), (list, tuple)) and len(e["a"]) == 3)
         duplicar = duplicar or (isinstance(e, dict) and e.get("modo") == "inserir" and e.get("face")     # 24/11/2026

@@ -32,7 +32,7 @@ BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
 # T.5N2b (pedido do Eng. Rodrigo, 24/11/2026): com a armadura importada do TQS, os botões que mudam ferros ficam travados
 TRAVADOS_TQS = frozenset({"ferro_reto", "ferro_generico", "linha_em_ferro", "estribo", "grampo", "faixa", "editar_ferro",
                           "renumerar", "juntar_ferros", "agrupar_ferros", "duplicar_ferro", "furo_viga", "editar_furo",
-                          "faixa_estribos", "editar_faixa_estribos", "armadura_lateral", "grampo_manual",
+                          "faixa_estribos", "editar_faixa_estribos", "mover_fronteira", "armadura_lateral", "grampo_manual",
                           "dividir_ferro", "quebrar_ferro", "alterar_dobra", "mover_ponta", "mover_ponta_traspasse", "unir_ferros", "escolher_alojamento", "adicionar_grampo", "estribo_pelas_barras",
                           "ferro_em_corte", "barras_em_circulo", "estribo_circular"})
 BOTOES_FERRO = ("Ferro reto", "Estribo", "Estribo circular", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
@@ -43,7 +43,7 @@ PROTENSAO_DO_ID = {"prot_eixo": "Eixo", "prot_secao": "Seção", "prot_cota": "C
                    "prot_encontro": "Encontro", "prot_mover_eixo": "Mover eixo", "prot_mover_secao": "Mover seção",
                    "prot_camada": "Mover camada", "prot_curva": "Curva", "prot_apagar": "Apagar",
                    "prot_elevacao": "Elevação do cabo", "prot_trecho": "Trecho reto do cabo"}
-FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()},"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "tag_ferro": "Tag do ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "dividir_ferro": "Dividir ferro", "quebrar_ferro": "Quebrar ferro", "alterar_dobra": "Alterar dobra", "estribo_pelas_barras": "Estribo pelas barras", "mover_ponta": "Mover ponta", "mover_ponta_traspasse": "Mover ponta com traspasse", "unir_ferros": "Unir ferros", "circulo": "Círculo",
+FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()},"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "tag_ferro": "Tag do ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "mover_fronteira": "Mover fronteira", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "dividir_ferro": "Dividir ferro", "quebrar_ferro": "Quebrar ferro", "alterar_dobra": "Alterar dobra", "estribo_pelas_barras": "Estribo pelas barras", "mover_ponta": "Mover ponta", "mover_ponta_traspasse": "Mover ponta com traspasse", "unir_ferros": "Unir ferros", "circulo": "Círculo",
                     "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
                     "espelhar": "Espelhar", "escalar": "Escalar", "estender": "Estender", "cotar_ponta": "Cotar ponta do ferro",
                     "ferro_reto": "Ferro reto", "estribo": "Estribo",
@@ -116,6 +116,8 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                                 # faixas de estribos (pedido do Eng. Rodrigo, 23/11/2026)
                                 g("faixa_estribos", "Faixa de estribos", "faixa_estribos"),
                                 g("editar_faixa_estribos", "Editar faixa", "editar_faixa_estribos"),
+                                # VIEMF do TQS V26: a fronteira entre duas faixas (pedido do Eng. Rodrigo, 28/11/2026)
+                                g("mover_fronteira", "Mover fronteira", "mover_fronteira"),
                                 # pele no trecho escolhido (pedido do Eng. Rodrigo, 23/11/2026)
                                 g("armadura_lateral", "Armadura lateral", "armadura_lateral"),
                                 # T.5N2b: a armadura importada do TQS fica travada até ser liberada (24/11/2026)
@@ -799,6 +801,9 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             opcoes["ao_concluir"] = self.faixa_de_estribos_em
         if nome == "Editar faixa de estribos":
             opcoes["ao_concluir"] = self.editar_faixa_em
+        if nome == "Mover fronteira":
+            opcoes["ao_escolher"] = self.fronteira_perto
+            opcoes["ao_concluir"] = self.mover_fronteira_em
         if nome == "Armadura lateral":
             opcoes["ao_concluir"] = self.armadura_lateral_em
         if nome in ("Ferro em corte", "Barras em círculo", "Estribo circular") and self.pilar_do_detalhe() is not None:
@@ -1716,6 +1721,39 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             (phi, s_cm), extra = r, {}
         self.juntar_pedido = {"modo": "editar_estribo", "s": self._s(ponto[0]), "phi": float(phi),
                               "espacamento": float(s_cm), **extra}
+        self.pedir_ao_modelo()
+        return True
+
+    def _faixas_de_estribos(self) -> list:
+        from estructo.aplicacoes.viga_desenho import ESTRIBOS_DA_APLICACAO
+        return [f for f in (self.vista.doc.aplicacao or {}).get(ESTRIBOS_DA_APLICACAO) or [] if not f.get("suspensao")]
+
+    def _fronteiras(self) -> list[float]:
+        fs = self._faixas_de_estribos()
+        return sorted({round(f["s1"], 4) for f in fs if any(abs(o["s0"] - f["s1"]) <= 1e-6 for o in fs)})
+
+    def fronteira_perto(self, x: float) -> float | None:
+        """«Mover fronteira» (VIEMF do TQS V26, 28/11/2026): a fronteira da faixa clicada mais perto do clique (a de uma
+        das duas pontas dela onde começa outra faixa); None fora das faixas ou sem fronteira."""
+        if self._viga_do_detalhe()[1] is None:
+            self.mensagem.setText("O detalhe não é de uma viga do modelo")
+            return None
+        faixa = self._estribo_em(float(x))
+        if faixa is None:
+            return None
+        pontas = [s for s in self._fronteiras() if abs(s - faixa["s0"]) <= 1e-6 or abs(s - faixa["s1"]) <= 1e-6]
+        return min(pontas, key=lambda s: abs(s - x)) if pontas else None
+
+    def mover_fronteira_em(self, s: float, para: float) -> bool | None:
+        """A fronteira `s` vai a `para` (m); None se uma das faixas ficaria com menos de 5 cm. A edição fica na viga e o
+        detalhe se refaz pelo cálculo (`juncao._mover_fronteira`)."""
+        from estructo.vigas.juncao import FAIXA_MINIMA
+        fs = self._faixas_de_estribos()
+        esq = [f["s0"] for f in fs if abs(f["s1"] - s) <= 1e-6]
+        dir_ = [f["s1"] for f in fs if abs(f["s0"] - s) <= 1e-6]
+        if not esq or not dir_ or not (max(esq) + FAIXA_MINIMA - 1e-9 <= para <= min(dir_) - FAIXA_MINIMA + 1e-9):
+            return None
+        self.juntar_pedido = {"modo": "mover_fronteira_estribo", "s": self._s(s), "para": self._s(para)}
         self.pedir_ao_modelo()
         return True
 

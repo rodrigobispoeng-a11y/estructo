@@ -23,7 +23,7 @@ import math
 from estructo.vigas import armacao as am
 
 MODOS = ("juntar", "agrupar")
-MODOS_ESTRIBO = ("faixa_estribo", "dividir_estribo", "editar_estribo")
+MODOS_ESTRIBO = ("faixa_estribo", "dividir_estribo", "editar_estribo", "mover_fronteira_estribo")
 MODO_LATERAL = "armadura_lateral"
 MODO_DUPLICAR = "duplicar"
 MODO_APAGAR = "apagar"
@@ -107,6 +107,42 @@ def _cortar_estribos(arm: am.ArmacaoViga, pontos) -> am.ArmacaoViga:
         for a, b in zip(limites, limites[1:]):
             n = max(1, math.ceil((b - a) * am.CM / e.s - 1e-9))
             saida.append(dataclasses.replace(e, qtd=n * por_pos, s0=round(a, 4), s1=round(b, 4)))
+    novo = dataclasses.replace(arm, estribos=saida, marcas={})
+    novo.numerar()
+    return novo
+
+
+FAIXA_MINIMA = 0.05                   # m: a faixa que sobra ao mover a fronteira (a mesma folga do «Adicionar faixa»)
+
+
+def fronteiras(arm: am.ArmacaoViga) -> list[float]:
+    """As fronteiras entre faixas de estribos vizinhas (m, crescentes): o fim de uma faixa onde outra começa."""
+    es = [e for e in arm.estribos if not e.suspensao]
+    return sorted({round(e.s1, 4) for e in es if any(abs(o.s0 - e.s1) <= 1e-6 for o in es)})
+
+
+def _mover_fronteira(arm: am.ArmacaoViga, s: float, para: float) -> am.ArmacaoViga:
+    """«Mover fronteira» (VIEMF do TQS V26, pedido do Eng. Rodrigo, 28/11/2026): a fronteira entre as duas faixas que se
+    encontram em `s` (até `TOLERANCIA`) passa a `para`; bitola e espaçamento de cada faixa ficam, e a quantidade se refaz
+    pela regra do resto da armação (⌈trecho / s⌉ posições). Recusa se uma das faixas ficaria com menos de 5 cm."""
+    es = [e for e in arm.estribos if not e.suspensao]
+    esq = [e for e in es if abs(e.s1 - s) <= TOLERANCIA]
+    dir_ = [e for e in es if abs(e.s0 - s) <= TOLERANCIA]
+    if not esq or not dir_:
+        raise ValueError("não há fronteira entre faixas de estribos nesse ponto")
+    if not (max(e.s0 for e in esq) + FAIXA_MINIMA - 1e-9 <= para <= min(e.s1 for e in dir_) - FAIXA_MINIMA + 1e-9):
+        raise ValueError("a fronteira passaria da faixa vizinha (cada faixa fica com 5 cm ou mais)")
+    saida = []
+    for e in arm.estribos:
+        lado = "s1" if any(e is x for x in esq) else "s0" if any(e is x for x in dir_) else None
+        if lado is None:
+            saida.append(e)
+            continue
+        n_velho = max(1, math.ceil((e.s1 - e.s0) * am.CM / e.s - 1e-9))
+        por_pos = max(1, e.qtd // n_velho)
+        novo = dataclasses.replace(e, **{lado: round(float(para), 4)})
+        n = max(1, math.ceil((novo.s1 - novo.s0) * am.CM / e.s - 1e-9))
+        saida.append(dataclasses.replace(novo, qtd=n * por_pos))
     novo = dataclasses.replace(arm, estribos=saida, marcas={})
     novo.numerar()
     return novo
@@ -402,6 +438,8 @@ def aplicar(arm: am.ArmacaoViga, res, edicoes) -> tuple[am.ArmacaoViga, list[str
                     arm = _cortar_estribos(arm, (float(e["s0"]), float(e["s1"])))
                 elif modo == "dividir_estribo":
                     arm = _cortar_estribos(arm, (float(e["s"]),))
+                elif modo == "mover_fronteira_estribo":
+                    arm = _mover_fronteira(arm, float(e["s"]), float(e["para"]))
                 else:
                     arm = _editar_estribo(arm, float(e["s"]), float(e["phi"]), float(e["espacamento"]),
                                           int(e["ramos"]) if e.get("ramos") else None, e.get("tipo"), res)

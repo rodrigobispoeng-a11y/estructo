@@ -191,6 +191,7 @@ class Contexto:
         self.registro = registro if registro is not None else getattr(edificio, "processamento", None)
         self.grupos = rgp.grupos(edificio, resultado, central) if resultado is not None else []
         self._lances: dict[str, list] = {}
+        self.comparacao: list = []          # IndicesEdificio escolhidos na «Comparar edifícios» (o 1º é a referência)
         self._vigas: dict[str, object] = {}
 
     def grupo(self, chave: str):
@@ -262,6 +263,9 @@ def trilha(endereco: str, ctx: Contexto) -> list[tuple[str, str | None]]:
         t.append((f"Viga {r.nome if r else partes[1]}", endereco))
     elif partes[0] == "resumo":
         t.append(("Resumo estrutural", endereco))
+    elif partes[0] == "comparar":
+        t.append(("Resumo estrutural", "resumo"))
+        t.append(("Comparar edifícios", endereco))
     elif partes[0] == "ocorrencias":
         t.append(("Ocorrências do processamento", endereco))
     t[-1] = (t[-1][0], None)
@@ -270,6 +274,9 @@ def trilha(endereco: str, ctx: Contexto) -> list[tuple[str, str | None]]:
 
 def pagina(endereco: str, ctx: Contexto) -> str:
     partes = endereco.split("/")
+    if partes[0] == "comparar":                       # o consumo não depende do processamento
+        from estructo.comparacao_edificios import pagina_comparacao
+        return pagina_comparacao(list(getattr(ctx, "comparacao", []) or []))
     if ctx.resultado is None:
         return _pagina("<h1>Relatórios</h1><p class='sub'>Ainda não há resultado nesta sessão. Rode o Processamento "
                        "global (ou o Dimensionar de um grupo) e os relatórios aparecem aqui.</p>")
@@ -864,6 +871,7 @@ def pagina_resumo(ctx: Contexto) -> str:
                        selo(g.situacao), _conferencia(ctx, g)])
     corpo.append(_tabela(["Grupo", "Elementos", "Pior situação", "Conferência"], linhas,
                          ["left", "center", "center", "left"]))
+    corpo.append(barra_de_acoes(("comparar", "", "Comparar o consumo com outros edifícios")))
     try:
         corpo.append(_consumo_html(e))
     except Exception as erro:                          # noqa: BLE001 (a página não cai pelo consumo)

@@ -20,6 +20,8 @@ from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
     QLabel,
+    QListWidget,
+    QListWidgetItem,
     QPushButton,
     QTabWidget,
     QTextBrowser,
@@ -161,6 +163,7 @@ class JanelaRelatorioGlobal(QDialog):
         self.ao_conferir = ao_conferir
         self.ao_acao = ao_acao               # 3D, curvas de interação, diagramas: a janela principal abre
         self.historico: list[str] = []
+        self.edificios_de_fora: list[tuple[object, str]] = []   # edifícios de outros projetos (comparação)
         self.endereco = ""
         coluna = QVBoxLayout(self)
         self.abas = QTabWidget()
@@ -241,8 +244,44 @@ class JanelaRelatorioGlobal(QDialog):
                 if self.ao_conferir is not None:
                     self.ao_conferir(alvo, acao == "conferir")
                 self.ir(self.endereco, guardar=False)
+            elif acao == "comparar":
+                self.escolher_comparacao()
             elif self.ao_acao is not None:
                 self.ao_acao(acao, alvo)
+
+    # --- comparar edifícios ------------------------------------------------------------------------
+    def candidatos_da_comparacao(self) -> list[tuple[object, str]]:
+        """(edifício, origem): o edifício dos relatórios primeiro (a referência), os outros deste projeto e os dos
+        projetos acrescentados nesta janela."""
+        ctx = self.contexto
+        saida: list[tuple[object, str]] = []
+        if ctx is not None and getattr(ctx, "edificio", None) is not None:
+            saida.append((ctx.edificio, "este projeto"))
+            for e in getattr(getattr(ctx, "projeto", None), "edificios", ()) or ():
+                if e is not ctx.edificio:
+                    saida.append((e, "este projeto"))
+        return saida + self.edificios_de_fora
+
+    def escolher_comparacao(self) -> None:
+        dialogo = DialogoComparar(self, self.candidatos_da_comparacao(),
+                                  {i.chave for i in getattr(self.contexto, "comparacao", [])})
+        if dialogo.exec() == QDialog.DialogCode.Accepted:
+            self.edificios_de_fora = dialogo.de_fora
+            self.comparar(dialogo.escolhidos())
+
+    def comparar(self, escolhidos: list[tuple[object, str]]) -> None:
+        """Calcula os índices dos edifícios escolhidos e abre a página «Comparar edifícios»."""
+        from estructo.comparacao_edificios import indices_do_edificio
+        lista = []
+        for e, origem in escolhidos:
+            try:
+                lista.append(indices_do_edificio(e, origem))
+            except Exception:                       # noqa: BLE001 (um edifício sem geometria não derruba a página)
+                continue
+        if self.contexto is None:
+            return
+        self.contexto.comparacao = lista
+        self.ir("comparar", guardar=self.endereco != "comparar")
 
     def texto_da_pagina(self) -> str:
         return self.navegador.toPlainText()
@@ -298,6 +337,71 @@ class JanelaRelatorioGlobal(QDialog):
     def linhas(self) -> list[tuple[str, ...]]:
         return [tuple(self.lista.topLevelItem(k).text(c) for c in range(1, 6))
                 for k in range(self.lista.topLevelItemCount())]
+
+
+class DialogoComparar(QDialog):
+    """Escolha dos edifícios a comparar (pedido do Eng. Rodrigo, 28/11/2026: «comparar consumos entre vários
+    edifícios escolhidos»): os deste projeto e os de outros projetos .estr, marcados na lista; o primeiro marcado é a
+    referência das diferenças em %."""
+
+    def __init__(self, pai, candidatos: list[tuple[object, str]], marcados: set[str]) -> None:
+        super().__init__(pai)
+        self.setObjectName("dialogoComparar")
+        self.setWindowTitle("Comparar edifícios")
+        self.resize(520, 380)
+        self.de_fora = [c for c in candidatos if c[1] != "este projeto"]
+        col = QVBoxLayout(self)
+        col.addWidget(QLabel("Marque os edifícios a comparar. O primeiro marcado é a referência das diferenças."))
+        self.lista = QListWidget()
+        self.lista.setObjectName("listaComparar")
+        col.addWidget(self.lista, 1)
+        for k, (e, origem) in enumerate(candidatos):
+            chave = f"{origem}::{e.nome}"
+            self._item(e, origem, k == 0 or chave in marcados)
+        linha = QHBoxLayout()
+        self.botao_adicionar = QPushButton("Adicionar de outro projeto…")
+        self.botao_adicionar.clicked.connect(self._adicionar)
+        linha.addWidget(self.botao_adicionar)
+        linha.addStretch(1)
+        ok, cancelar = QPushButton("Comparar"), QPushButton("Cancelar")
+        ok.setDefault(True)
+        ok.clicked.connect(self.accept)
+        cancelar.clicked.connect(self.reject)
+        linha.addWidget(ok)
+        linha.addWidget(cancelar)
+        col.addLayout(linha)
+
+    def _item(self, edificio, origem: str, marcado: bool) -> None:
+        it = QListWidgetItem(f"{edificio.nome}  —  {origem}")
+        it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+        it.setCheckState(Qt.CheckState.Checked if marcado else Qt.CheckState.Unchecked)
+        it.setData(Qt.ItemDataRole.UserRole, (edificio, origem))
+        self.lista.addItem(it)
+
+    def adicionar_projeto(self, caminho: str) -> int:
+        """Acrescenta (marcados) os edifícios de um projeto .estr; devolve quantos."""
+        from pathlib import Path
+
+        from estructo.modelo import arquivo
+        projeto = arquivo.abrir(caminho)
+        origem = Path(caminho).name
+        for e in projeto.edificios:
+            self.de_fora.append((e, origem))
+            self._item(e, origem, True)
+        return len(projeto.edificios)
+
+    def _adicionar(self) -> None:
+        from PySide6.QtWidgets import QFileDialog, QMessageBox
+        caminhos, _f = QFileDialog.getOpenFileNames(self, "Projetos para comparar", "", "Projeto Estructo (*.estr)")
+        for c in caminhos:
+            try:
+                self.adicionar_projeto(c)
+            except Exception as erro:               # noqa: BLE001 (arquivo inválido: avisa e segue com os outros)
+                QMessageBox.warning(self, "Não foi possível abrir", f"{c}\n\n{erro}")
+
+    def escolhidos(self) -> list[tuple[object, str]]:
+        return [self.lista.item(k).data(Qt.ItemDataRole.UserRole) for k in range(self.lista.count())
+                if self.lista.item(k).checkState() == Qt.CheckState.Checked]
 
 
 class _SemResultado:

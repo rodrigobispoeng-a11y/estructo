@@ -1212,8 +1212,10 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       cálculo; nada entra no projeto
     - [x] P.12b2 Viga alavanca isolada: o editor do P.6a4 fora do modelo, com a armadura informada e o título «não
       dimensionada»; o dimensionamento entra quando o motor da viga alavanca existir (G04T/G10A)
-    - [ ] P.12b3 Muro de arrimo isolado (motor do MuroCalc): depois do P.6c8d, reaproveitando a janela «Calcular muro»
-      como a sapata reaproveita a do P.6i3d5b
+    - [x] P.12b3 Muro de arrimo isolado (motor do MuroCalc): depois do P.6c8d, reaproveitando a janela «Calcular muro»
+      como a sapata reaproveita a do P.6i3d5b (28/11/2026: `fundacoes.muros.calculadora` monta o edifício provisório
+      e chama `central.calcular_muro`; `janelas/calculadora_muro.py` com a lateral em seções, a janela de cálculo
+      embutida e «Abrir no editor de armaduras»; oráculo T1 do MuroCalc; 15 testes)
     - [ ] P.12b4 Punção isolada (espera o motor do P.6d1)
   - [ ] P.12c Viga e viga protendida (frente de vigas), pilar (frente de pilares), bloco (frente de blocos), laje e laje
     protendida (Fase L), escada (P.6g): cada frente liga o seu botão com `definir_acao("calculadora.<elemento>", ...)`

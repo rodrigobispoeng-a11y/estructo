@@ -225,6 +225,7 @@ DICAS_BOTOES = {
     "calculadora.sapata": "Calculadora de sapata isolada (motor do SapataCalc), fora do modelo.",
     "calculadora.alavanca": "Calculadora de viga alavanca com a sapata de divisa, fora do modelo.",
     "calculadora.bloco": "Calculadora de bloco sobre estacas, fora do modelo.",
+    "calculadora.muro": "Calculadora de muro de arrimo em L (motor do MuroCalc): estabilidade e armação, fora do modelo.",
     # --- Ver ----------------------------------------------------------------------------------------------------------
     "ver.vista3d_janela": "Abre a vista 3D numa janela separada, para outro monitor.",
     "ver.vista3d": "Mostra a vista 3D do modelo ao lado da planta.",

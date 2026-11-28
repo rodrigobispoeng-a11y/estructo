@@ -1219,6 +1219,15 @@ class ProcessamentoMixin:
         self._calculadora_sapata.show()
         return self._calculadora_sapata
 
+    def abrir_calculadora_muro(self):
+        """P.12b3: calculadora de muro de arrimo isolado (motor do MuroCalc, o mesmo do muro lançado), em janela própria;
+        os critérios (FS mínimos, e/B, γsat, CAA) são os do projeto aberto, ou os padrões. Nada entra no projeto."""
+        from estructo_ui.janelas.calculadora_muro import CalculadoraMuro
+        criterios = list(self.projeto.criterios) if self.projeto else []
+        self._calculadora_muro = vigiar_verificacao(CalculadoraMuro(criterios))
+        self._calculadora_muro.show()
+        return self._calculadora_muro
+
     def abrir_calculadora_alavanca(self):
         """P.12b2: calculadora de viga alavanca isolada. Ainda não há motor de dimensionamento da viga alavanca (os
         esforços chegam com o G04T/G10A): abre o editor da sapata de divisa com viga alavanca (P.6a4) fora do modelo,

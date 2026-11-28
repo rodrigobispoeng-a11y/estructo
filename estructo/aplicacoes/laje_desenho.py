@@ -504,6 +504,8 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
         faixa0 = list(f.faixa)
         u_esp = a0[ku] + b0[ku] - faixa0[0][ku]
         faixas = [faixa0, [[u_esp if k == ku else q[k] for k in (0, 1)] for q in faixa0[:2]] + faixa0[2:]]
+        if len(pts0) > 3:          # com o U da borda livre: a linha fica na ponta de dentro, onde `armar_regioes` a pôs
+            faixas = faixas[:1]
         for ft, fx_ in ((ft, fx_) for fx_ in faixas
                         for ft in (None, 0.3, 0.7, 0.15, 0.85, 0.45, 0.55, 0.2, 0.8, 0.35, 0.65, 0.25, 0.75)):
             f.faixa = list(fx_)
@@ -806,6 +808,19 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
     sentido fixo do TQS), e a faixa de distribuição de face a face cruzando a barra."""
     (xa, ya), (xb, yb) = faixa.eixo
     d = faixa.direcao or pos.direcao
+    if pos.papel == nv.PAPEL_BORDA_LIVRE:
+        # L.10n5 (D-504 item 10): as 2 barras dos cantos do U ao longo da borda livre, sem faixa («2 N.. ø .. C=..»),
+        # desenhadas 5 cm para dentro, para não cobrir a perna rebatida do U, que fica sobre a linha da borda
+        cx, cy = (painel.x0 + painel.x1) / 2, (painel.y0 + painel.y1) / 2
+        dx, dy = (0.05 * math.copysign(1.0, cx - xa), 0.0) if d == "y" else (0.0, 0.05 * math.copysign(1.0, cy - ya))
+        # chamada numa linha do lado de dentro da laje: a normal de leitura é +y na barra em x e −x na barra em y
+        from estructo.desenho import ferro_desenho as fd
+        dentro = (dy > 0) if d == "x" else (dx < 0)
+        abaixo = -fd.AFASTAMENTO_TEXTO_LAJE_MM if dentro else fd.AFASTAMENTO_TEXTO_LAJE_MM + fd._altura("texto.corrente")
+        return Ferro(pontos=[(xa + dx, ya + dy), (xb + dx, yb + dy)], bitola=pos.bitola,
+                     aco="50A" if pos.bitola > 5.0 else "60A", marca=marca, quantidade=faixa.quantidade,
+                     tipo="generico", comprimento_cm=pos.comprimento_cm, chamada_abaixo_mm=abaixo,
+                     arcos=None if pos.bitola >= BITOLA_COM_ARCO else [])
     # lado das dobras na planta, fixo como no TQS (L_3_14/L_3_15; Eng. Rodrigo, 21/11/2026): positiva com o U para cima
     # na barra horizontal e para a esquerda na vertical; negativa ao contrário (para baixo e para a direita)
     cx, cy = (painel.x0 + painel.x1) / 2, (painel.y0 + painel.y1) / 2

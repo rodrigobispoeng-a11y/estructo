@@ -123,6 +123,8 @@ FYWD_LAJE_FINA, FYWD_LAJE_ESPESSA = 250.0, 435.0      # MPa, 19.4.2 (h ≤ 15 cm
 # região maciça (fatia 8, D-502)
 MACICO_M_NEG_LIM = 0.04 * 9.80665  # kN·m/m (padrão de `lajes_nervurada_macico_m_neg_lim`: 0,04 tf·m/m do TQS)
 PAPEL_MACICO, PAPEL_MACICO_NEG = "positivo da região maciça", "negativo da região maciça"
+# L.10n5 (D-504 item 10): as 2 barras ao longo da borda livre, nos cantos do U (NBR 6118, figura 20.1: «2ø»)
+PAPEL_BORDA_LIVRE = "barras da borda livre"
 
 
 class ErroNervurada(ValueError):
@@ -1014,6 +1016,23 @@ def armar_regioes(dim: "DimensionamentoNervurada", cobrimento: float, retorno_h:
         volta = volta_de(cam.bitola)
         return [perna if pa else 0, am._cm(b - a), perna if pb else 0], (volta if pa else 0, volta if pb else 0)
     saida = []
+
+    def nas_bordas(cam, d, a, b, retornos, nt0, nt1, f0, f1):
+        """As 2 barras retas ao longo da borda livre (uma em cada canto do U, figura 20.1), mesma bitola do U, de um
+        cobrimento da face da laje (ou do fim da faixa do U) ao outro, na direção da borda."""
+        outra = "y" if d == "x" else "x"
+        e0, e1 = max(nt0, f0 + cobrimento), min(nt1, f1 - cobrimento)
+        if e1 - e0 <= 1e-6:
+            return
+        for u, tem in ((a, retornos[0]), (b, retornos[1])):
+            if not tem:
+                continue
+            def pt(v):
+                return (u, v) if d == "x" else (v, u)
+            meio = pt(0.5 * (e0 + e1))
+            fx = am.Faixa([pt(e0), pt(e1)], meio, meio, 2, "", outra, outra)
+            saida.append(am.PosicaoLaje(0, PAPEL_BORDA_LIVRE, dm.SUPERIOR, outra, cam.bitola, 0.0,
+                                        [0, am._cm(e1 - e0), 0], [fx]))
     for reg in dim.regioes:
         x0, y0, x1, y1 = reg.caixa_macica or reg.caixa
         for d, r in reg.direcoes.items():
@@ -1031,8 +1050,10 @@ def armar_regioes(dim: "DimensionamentoNervurada", cobrimento: float, retorno_h:
                     u0, u1 = (x0, x1) if d == "x" else (y0, y1)
                     a, b = u0 + cobrimento, u1 - cobrimento
                 rep = _alinhamento_entre_nervuras(coords, t0, t1)
-                faixa = _faixa_da_regiao(d, a, b, t0, t1, cam.espacamento, rep, 0.12)
                 trechos, retornos = com_dobras(cam, d, a, b)
+                # a linha da distribuição longe da borda livre (lá ficam o U e as barras da borda, L.10n5)
+                faixa = _faixa_da_regiao(d, a, b, t0, t1, cam.espacamento, rep,
+                                         0.88 if retornos[0] and not retornos[1] else 0.12)
                 pos = am.PosicaoLaje(0, cam.papel, cam.face, d, cam.bitola, cam.espacamento, trechos, [faixa],
                                      retornos=retornos)
                 igual = next((q for q in saida if (q.papel, q.direcao, q.bitola, q.espacamento, q.trechos, q.retornos)
@@ -1042,15 +1063,20 @@ def armar_regioes(dim: "DimensionamentoNervurada", cobrimento: float, retorno_h:
                     igual.faixas.append(faixa)
                 else:
                     saida.append(pos)
+                if any(retornos):
+                    nas_bordas(cam, d, a, b, retornos, t0, t1, f0, f1)
             for np_ in r.negativos_pilar:             # L.10n5 (D-504): um negativo por pilar da faixa maciça
                 cam = np_.negativo
                 a, b = np_.de
                 nt0, nt1 = max(np_.faixa[0], t0), min(np_.faixa[1], t1)
                 rep = _alinhamento_entre_nervuras(coords, nt0, nt1)
-                faixa = _faixa_da_regiao(d, a, b, nt0, nt1, cam.espacamento, rep, 0.12)
                 trechos, retornos = com_dobras(cam, d, a, b)
+                faixa = _faixa_da_regiao(d, a, b, nt0, nt1, cam.espacamento, rep,
+                                         0.88 if retornos[0] and not retornos[1] else 0.12)
                 saida.append(am.PosicaoLaje(0, cam.papel, cam.face, d, cam.bitola, cam.espacamento, trechos, [faixa],
                                             retornos=retornos))
+                if any(retornos):
+                    nas_bordas(cam, d, a, b, retornos, nt0, nt1, f0, f1)
     return saida
 
 

@@ -16,6 +16,7 @@ sem o código do Estructo:
 """
 from __future__ import annotations
 
+import math
 from types import SimpleNamespace
 
 import pytest
@@ -224,3 +225,22 @@ def test_retorno_segue_o_criterio():
     lp = lpr.processar_pavimento(proj, ed, cob.id).lajes[cob.lajes[0].id]
     voltas = {v for p in lp.armacao.posicoes for v in p.retornos if v}
     assert voltas == {90}                                                 # 3,0·h = 90 cm > ℓb
+
+
+# --- 10: as 2 barras ao longo da borda livre nos cantos do U (NBR 6118, figura 20.1; D-504 item 10) --------------------
+def test_barras_da_borda_livre_nos_cantos_do_u(processada):
+    """Oráculo: cada negativo com retorno numa ponta ganha uma posição de 2 barras retas (os cantos de cima e de baixo
+    do U), na direção da borda, com a bitola do U, e comprimento = a largura da faixa do U menos o que passa do
+    cobrimento da laje (a barra não sai da laje: |e0|, |e1| dentro de f0 + c e f1 − c)."""
+    _proj, _ed, _cob, lp = processada
+    negs = [p for p in lp.armacao.posicoes if p.papel == nv.PAPEL_MACICO_NEG and any(p.retornos)]
+    bordas = [p for p in lp.armacao.posicoes if p.papel == nv.PAPEL_BORDA_LIVRE]
+    assert len(bordas) == sum(1 for p in negs for f in p.faixas for r in p.retornos if r)
+    for b in bordas:
+        assert b.quantidade == 2 and b.face == dm.SUPERIOR and b.trechos[0] == b.trechos[2] == 0
+        assert b.bitola in {p.bitola for p in negs}
+        (xa, ya), (xb, yb) = b.faixas[0].eixo
+        f0, f1 = lp.painel.faces(b.direcao)
+        u0, u1 = (xa, xb) if b.direcao == "x" else (ya, yb)
+        assert f0 + 0.025 - 1e-9 <= u0 < u1 <= f1 - 0.025 + 1e-9
+        assert b.trechos[1] == math.ceil(round((u1 - u0) * 100, 6))

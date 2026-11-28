@@ -1066,7 +1066,9 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
             texto = texto_faixa_escritorio(f) if formato == FORMATO_ESCRITORIO else ds.texto_faixa(fx, f.marca, f.bitola)
             textos.append(_texto(texto, meio, ang, _altura("texto.faixa")))
     retas = [p for p in eixo if p.tipo == "Linha"]
-    if formato == FORMATO_LAJE and f.chamada is None and len(f.pontos) >= 2:
+    # planta de lajes: a chamada com lado imposto (`chamada_abaixo_mm`, barras da borda livre, L.10n5) vai pelo ramo
+    # geral, numa linha e sem o comprimento repetido
+    if formato == FORMATO_LAJE and f.chamada is None and f.chamada_abaixo_mm is None and len(f.pontos) >= 2:
         textos += _textos_laje(f, mm)
         return Representacao(eixo, faixa, textos)
     if f.chamada is not None and f.simbolo_detalhe:

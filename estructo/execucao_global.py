@@ -239,7 +239,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         avisar(VIGAS, n_pavs, n_pavs, f"Flechas em paralelo ({processos} processos): {texto} "
                                f"({feitos} de {total})", fracao=feitos / max(total, 1))
                     avisar(passo, 0, 0, f"Flechas das vigas em paralelo ({processos} processos)")
-                    pv.flechas_em_paralelo(r.vigas, edificio, executor(), por_flecha)
+                    pv.flechas_em_paralelo(r.vigas, edificio, executor(), por_flecha, projeto=projeto)
                 avisar(passo, len(pavs), len(pavs), f"{len(r.vigas)} de {len(pavs)} pavimento(s) com vigas")
             elif passo == DETALHAR:
                 _detalhar(projeto, edificio, grupos, r, avisar, checar)

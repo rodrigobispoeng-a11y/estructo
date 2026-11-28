@@ -144,3 +144,37 @@ def test_botao_da_calculadora_liberado(qtbot):
     j.registro.executar("calculadora.puncao")
     assert j._calculadora_puncao.resultado is not None
     j._calculadora_puncao.close()
+
+
+# ------------------------------------------------------------------------------------------------- P.12b5 positivo
+
+
+def test_p12b5_colapso_progressivo_com_a_positiva():
+    """[C] 19.5.4: fyd·As,ccp ≥ 1,5·FSd, FSd = 1,2·Fk. Fk = 700 kN: FSd = 840 kN; fyd = 500/1,15 = 43,478 kN/cm²;
+    As,ccp,nec = 1,5·840/43,478 = 28,98 cm². Pilar 40 × 40 interno, positiva Ø 10 c/ 10: 40/10 = 4 barras por face,
+    4 faces: 16 × π·1,0²/4 = 12,566 cm² < 28,98 (não atende); Ø 16 c/ 10: 16 × 2,0106 = 32,17 cm² (atende)."""
+    assert 1.5 * 840.0 / (500.0 / 1.15 / 10.0) == pytest.approx(28.98, abs=0.005)
+    carga = [cp.CarregamentoPuncao("C1", 700.0, 0.0, 0.0)]
+    col = cp.calcular(cp.DadosPuncaoIsolada(carregamentos=carga, pos_phi=10.0, pos_s=0.10)).resultado.colapso
+    assert col.as_nec == pytest.approx(28.98, abs=0.005)
+    assert col.as_det == pytest.approx(16 * math.pi / 4, rel=1e-3) and not col.ok
+    col = cp.calcular(cp.DadosPuncaoIsolada(carregamentos=carga, pos_phi=16.0, pos_s=0.10)).resultado.colapso
+    assert col.as_det == pytest.approx(16 * math.pi * 1.6 ** 2 / 4, rel=1e-3) and col.ok
+
+
+def test_p12b5_positiva_pela_metade_e_recusada():
+    with pytest.raises(ValueError, match="positiva"):
+        cp.entrada(cp.DadosPuncaoIsolada(pos_phi=10.0))
+
+
+def test_p12b5_tela_com_a_positiva(qtbot):
+    from estructo_ui.janelas.calculadora_puncao import CalculadoraPuncao
+    c = CalculadoraPuncao()
+    qtbot.addWidget(c)
+    assert not c.pos_s.isEnabled() and c.dados().pos_phi is None
+    c.com_positiva.setChecked(True)
+    c.pos_phi.setCurrentIndex(c.pos_phi.findData(16.0))
+    c.pos_s.setValue(0.10)
+    assert c.calcular() and c.resultado.resultado.colapso.verificado
+    assert any("Colapso" in c.tabela.item(i, 0).text() and c.tabela.item(i, 2).text() != "—"
+               for i in range(c.tabela.rowCount()))

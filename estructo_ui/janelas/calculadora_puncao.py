@@ -101,6 +101,15 @@ class CalculadoraPuncao(QWidget):
         for w in (self.dx, self.dy):
             w.setEnabled(False)
             self.d_informado.toggled.connect(w.setEnabled)
+        self.com_positiva = QCheckBox("Armadura positiva (colapso progressivo, 19.5.4)")
+        self.pos_phi = QComboBox()
+        for phi in pm.BITOLAS_MM:
+            self.pos_phi.addItem(f"Ø {un.formatar_numero(phi, 1)} mm", phi)
+        self.pos_phi.setCurrentIndex(pm.BITOLAS_MM.index(10.0))
+        self.pos_s = _numero(0.05, 0.50, 0.15, 3, "m")
+        for w in (self.pos_phi, self.pos_s):
+            w.setEnabled(False)
+            self.com_positiva.toggled.connect(w.setEnabled)
         self.armadura = QComboBox()
         self.armadura.addItems(cp.ARMADURAS)
         self.phi = QComboBox()
@@ -153,7 +162,8 @@ class CalculadoraPuncao(QWidget):
             "Laje": secao("Laje", "▭", (("Espessura h", self.h_laje), ("Cobrimento", self.cobrimento),
                                         ("fck", self.fck), ("ρx (flexão)", self.rho_x), ("ρy (flexão)", self.rho_y),
                                         ("Ø do negativo", self.phi_flexao), (None, self.d_informado),
-                                        ("dx", self.dx), ("dy", self.dy))),
+                                        ("dx", self.dx), ("dy", self.dy), (None, self.com_positiva),
+                                        ("Ø positiva (x e y)", self.pos_phi), ("Espaçamento", self.pos_s))),
             "Armadura de punção": secao("Armadura de punção", "▦", (("Tipo", self.armadura), ("Bitola", self.phi),
                                                                     ("fyk", self.fyk))),
             "Esforços": secao("Esforços", "↧", (("γf", self.gama_f), (None, self.cargas), (None, botoes),
@@ -298,6 +308,8 @@ class CalculadoraPuncao(QWidget):
             rho_x=self.rho_x.value(), rho_y=self.rho_y.value(), phi_flexao=self.phi_flexao.currentData(),
             dx=self.dx.value() if self.d_informado.isChecked() else None,
             dy=self.dy.value() if self.d_informado.isChecked() else None,
+            pos_phi=self.pos_phi.currentData() if self.com_positiva.isChecked() else None,
+            pos_s=self.pos_s.value() if self.com_positiva.isChecked() else None,
             armadura=self.armadura.currentText(), phi=self.phi.currentData(), gama_f=self.gama_f.value(),
             fyk=self.fyk.value(), carregamentos=self._carregamentos())
 

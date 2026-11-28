@@ -50,6 +50,8 @@ class DadosPuncaoIsolada:
     dy: float | None = None               # m
     armadura: str = ARMADURAS[0]          # "Estribos fechados", "Pente" ou "Conectores tipo stud"
     phi: float = 8.0                      # mm, bitola da armadura de punção
+    pos_phi: float | None = None          # mm, armadura positiva (inferior) da laje, as duas direções; None = não informada
+    pos_s: float | None = None            # m, espaçamento dela (colapso progressivo, 19.5.4)
     gama_f: float = 1.4                   # NBR 8681
     fyk: float = 500.0                    # MPa
     carregamentos: list[CarregamentoPuncao] = field(default_factory=lambda: [CarregamentoPuncao()])
@@ -72,6 +74,10 @@ class DadosPuncaoIsolada:
             raise ValueError(f"bitola de punção {self.phi:g} mm fora da lista do CalcPunc")
         if self.rho_x <= 0 or self.rho_y <= 0:
             raise ValueError("informe a taxa ρ da armadura de flexão nas duas direções")
+        if (self.pos_phi is None) != (self.pos_s is None):
+            raise ValueError("informe a bitola e o espaçamento da armadura positiva, ou nenhum dos dois")
+        if self.pos_phi is not None and (self.pos_phi not in pm.BITOLAS_MM or not self.pos_s > 0):
+            raise ValueError("armadura positiva: bitola da lista do CalcPunc e espaçamento positivo")
         if not self.carregamentos:
             raise ValueError("informe ao menos um carregamento")
         if any(c.f <= 0 for c in self.carregamentos):
@@ -104,6 +110,9 @@ def entrada(d: DadosPuncaoIsolada) -> calc.Entrada:
                         detalhe_estribo=estilo)
     laje = calc.Laje(h=100.0 * d.h_laje, dx=100.0 * dx, dy=100.0 * dy, fck=float(d.fck), rho_x=float(d.rho_x),
                      rho_y=float(d.rho_y), cobrimento=100.0 * d.cobrimento)
+    if d.pos_phi is not None:                     # a mesma malha nas duas direções (19.5.4, barras que cruzam as faces)
+        laje.pos_x = calc.Barras(float(d.pos_phi), 100.0 * float(d.pos_s))
+        laje.pos_y = calc.Barras(float(d.pos_phi), 100.0 * float(d.pos_s))
     kn = dm.KN_POR_TF
     cargas = [calc.Carregamento(c.nome or f"C{i + 1}", c.f / kn, c.m_dir_y / kn, c.m_dir_x / kn)
               for i, c in enumerate(d.carregamentos)]

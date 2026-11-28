@@ -116,6 +116,47 @@ def apresentar(valor: float, grandeza: str) -> tuple[float, str]:
     return un.de_interna(valor, fisica, u), u
 
 
+def apresentar_fisica(valor: float, fisica: str) -> tuple[float, str]:
+    """Como `apresentar`, pela grandeza física («forca», «momento»): tf e tf·m no perfil TQS."""
+    u = un.unidade_de_apresentacao(fisica)
+    return un.de_interna(valor, fisica, u), u
+
+
+SOMATORIO_COMPONENTES = (("Fx", 0.0, "forca"), ("Fy", 0.0, "forca"), ("Fz", 0.0, "forca"),
+                         ("Mx", 0.0, "momento"), ("My", 0.0, "momento"), ("Mz", 0.0, "momento"))
+
+
+def linhas_somatorio(s) -> list[str]:
+    """O texto do painel «Somatório de reações» do TQS: unidade, as seis componentes e a origem dos momentos."""
+    if s is None:
+        return ["Somatório de reações", "Escolha uma combinação", "ou um caso (não a envoltória)"]
+    uf, um = apresentar_fisica(0.0, "forca")[1], apresentar_fisica(0.0, "momento")[1]
+    linhas = [f"Somatório de reações ({uf}, {um})"]
+    for nome, v, f in s.componentes():
+        linhas.append(f"{nome} = {_fmt(apresentar_fisica(v, f)[0]):>10}")
+    o = s.origem
+    linhas.append(f"Momentos em ({_fmt(o[0])}; {_fmt(o[1])}; {_fmt(o[2])}) m")
+    return linhas
+
+
+def ator_somatorio(linhas: list[str], texto: int = 11):
+    """O painel no canto superior direito da vista (a legenda de cores fica no esquerdo), em Courier, como o TQS."""
+    from vtkmodules.vtkRenderingCore import vtkTextActor
+    a = vtkTextActor()
+    a.SetInput("\n".join(linhas))
+    a.GetPositionCoordinate().SetCoordinateSystemToNormalizedViewport()
+    a.GetPositionCoordinate().SetValue(0.985, 0.97)
+    tp = a.GetTextProperty()
+    tp.SetColor(*COR_TEXTO_LEGENDA)
+    tp.SetFontFamilyToCourier()
+    tp.SetFontSize(int(texto) + 4)
+    tp.SetJustificationToRight()
+    tp.SetVerticalJustificationToTop()
+    tp.SetBackgroundColor(0.0, 0.0, 0.0)
+    tp.SetBackgroundOpacity(0.55)
+    return a
+
+
 def _fmt(v: float, casas: int = 2) -> str:
     v = round(v, casas)
     return un.formatar_numero(v + 0.0 if v != 0 else 0.0, casas)
@@ -1257,6 +1298,11 @@ class VisualizadorEsforcos(QWidget):
             a = self._acao(rotulo, ic, dica, marcada=True)
             a.toggled.connect(lambda _v: self._camadas_mudaram())
             self.acoes_apoios[chave] = a
+        self.acao_somatorio = self._acao("Somatório", "somatorio_reacoes", "Somatório das reações dos apoios (Fx, Fy, "
+                                         "Fz, Mx, My, Mz) na combinação ou no caso escolhido, como o TQS; a tabela "
+                                         "lista a reação de cada apoio. Momentos em torno da origem do modelo.",
+                                         nome="acaoSomatorioReacoes")
+        self.acao_somatorio.toggled.connect(lambda _v: self._somatorio_mudou())
         self.acoes_camadas: dict[str, QAction] = {}
         for chave, (rotulo, ic, dica) in CAMADAS_MODELO.items():
             a = self._acao(rotulo, ic, dica, marcada=chave in CAMADAS_PADRAO)
@@ -1420,7 +1466,7 @@ class VisualizadorEsforcos(QWidget):
              + [self._botao(a, True) for a in self.acoes_valores.actions()]
              + [self._coluna_deslizantes(self.zoom, self.discretizacao, self.transparencia_diagrama)]),
             ("Vínculos", [self._botao(self.acoes_camadas["apoios"])]
-             + [self._botao(a) for a in self.acoes_apoios.values()]),
+             + [self._botao(a) for a in self.acoes_apoios.values()] + [self._botao(self.acao_somatorio)]),
             ("Modelo", [self._botao(a) for k, a in self.acoes_camadas.items() if k != "apoios"]),
             ("Nomes", [self._botao(a, True) for a in self.acoes_nomes.values()]),
             ("Vista", [self._botao(self.acao_solido), self._botao(self.acao_fundo),
@@ -1586,7 +1632,7 @@ class VisualizadorEsforcos(QWidget):
         for a in self.acoes_resultado.actions():
             a.setChecked(a.data() == grandeza)
         self._desenhar_diagramas()
-        if self.selecionado:
+        if self.selecionado or self.acao_somatorio.isChecked():
             self.escolher(self.selecionado)
 
     def escala(self) -> float:
@@ -1643,10 +1689,66 @@ class VisualizadorEsforcos(QWidget):
                                             self.texto.value(), sel,
                                             opacidade=1.0 - self.transparencia_diagrama.value() / 100.0,
                                             escala_cor=self.escala_cores)
+            if self.acao_somatorio.isChecked():
+                self._atores["somatorio"] = [ator_somatorio(linhas_somatorio(self.somatorio()), self.texto.value())]
             for lista in self._atores.values():
                 for a in lista:
                     ren.AddViewProp(a)
         self.vista.desenhar()
+
+    # --- somatório de reações (TQS V26, captura 12) -----------------------------------------------------------------
+    def somatorio(self):
+        """O somatório das reações na combinação escolhida; None na envoltória (não há uma única reação)."""
+        if self.dados is None or self.combinacao.currentData() is None or self.combinacao.currentData()[0] == "env":
+            return None
+        from estructo.analitico import combinacoes as cm
+        from estructo.analitico import somatorio_reacoes as sr
+        snap, res = self.dados[0], self.dados[1]
+        return sr.do_snapshot(snap, cm.combinar(res, self._combinacao()).reacoes)
+
+    def _somatorio_mudou(self) -> None:
+        self._desenhar_diagramas()
+        self.escolher(self.selecionado)
+
+    def _tabela_reacoes(self) -> None:
+        from estructo.analitico import combinacoes as cm
+        s = self.somatorio()
+        cab = ["Apoio", "x (m)", "y (m)", "z (m)"] + [f"{n} ({apresentar_fisica(0.0, f)[1]})"
+                                                     for n, _v, f in SOMATORIO_COMPONENTES]
+        self.tabela.setColumnCount(len(cab))
+        self.tabela.setHorizontalHeaderLabels(cab)
+        if s is None:
+            self.titulo_dados.setText("Somatório de reações: escolha uma combinação ou um caso (não na envoltória)")
+            self.tabela.setRowCount(0)
+            return
+        snap, res = self.dados[0], self.dados[1]
+        c = self._combinacao()
+        reacoes = cm.combinar(res, c).reacoes
+        nos = {n.id: n for n in snap.nos}
+        nomes = self._nomes()
+
+        def rotulo(no):
+            """O apoio pelo nome do elemento que ele sustenta (P1), como na listagem do TQS; sem origem, o nó."""
+            for o in no.origem:
+                if o.elemento_id in nomes:
+                    return nomes[o.elemento_id]
+            return no.id
+        linhas = []
+        for no_id, r in sorted(reacoes.items(), key=lambda kv: (nos[kv[0]].z, nos[kv[0]].x, nos[kv[0]].y)
+                               if kv[0] in nos else (0.0, 0.0, 0.0)):
+            if no_id not in nos or not any(abs(v) > 0.0 for v in r[:6]):
+                continue
+            n = nos[no_id]
+            linhas.append([rotulo(n), _fmt(n.x), _fmt(n.y), _fmt(n.z)]
+                          + [_fmt(apresentar_fisica(r[i], f)[0]) for i, (_n, _v, f) in enumerate(SOMATORIO_COMPONENTES)])
+        linhas.append(["Σ", "", "", ""] + [_fmt(apresentar_fisica(v, f)[0]) for _n, v, f in s.componentes()])
+        self.titulo_dados.setText(f"Somatório de reações • {c.nome} • {s.apoios} apoio(s)")
+        self.tabela.setRowCount(len(linhas))
+        for i, linha in enumerate(linhas):
+            for col, txt in enumerate(linha):
+                it = QTableWidgetItem(txt)
+                it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                self.tabela.setItem(i, col, it)
 
     # --- controles --------------------------------------------------------------------------------------------------
     def _resultado_mudou(self) -> None:
@@ -1735,6 +1837,9 @@ class VisualizadorEsforcos(QWidget):
             return
         if self.recalques is not None and self.acao_recalques.isChecked():
             self._tabela_recalques()
+            return
+        if self.acao_somatorio.isChecked() and self.dados is not None:
+            self._tabela_reacoes()
             return
         if not elemento_id or self.dados is None:
             self.titulo_dados.setText("Dados do elemento: clique numa barra ou na árvore")

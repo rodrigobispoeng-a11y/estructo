@@ -115,8 +115,9 @@ def test_necessidades_do_calculo_completo():
 
 
 def test_necessidades_recusa_envoltoria_incompleta():
-    """Sem reações, combinação com erro ou suspensão tracionada: recusa com o motivo (nada some em silêncio). O tirante
-    superior tracionado deixou de ser recusa no Q.9c1 (D-668, `test_blocos_tirante_superior`)."""
+    """Sem reações, combinação com erro ou arranque tracionado sem a barra do pilar: recusa com o motivo (nada some em
+    silêncio). O tirante superior (Q.9c1, D-668) e a suspensão (Q.9c3, D-696) deixaram de ser recusa aqui
+    (`test_blocos_tirante_superior`, `test_blocos_suspensao`)."""
     from types import SimpleNamespace as NS
     with pytest.raises(ForaDoDominio, match="sem reações"):
         ar.necessidades(NS(erro_reacoes="mecanismo", combinacoes=()))
@@ -126,9 +127,9 @@ def test_necessidades_recusa_envoltoria_incompleta():
     pele = NS(as_face=0.0)
     comp = NS(as_dist_x=0.0, as_dist_y=0.0, pele=pele, suspensao_exigida=True)
     no = NS(xyz=(0.0, 0.0, 0.7))
-    sup = NS(barra=NS(tipo="suspensao", i=0, j=1), forca=50.0, as_nec=1e-4)
+    sup = NS(barra=NS(tipo="arranque", i=0, j=1), forca=50.0, as_nec=1e-4)
     tre = NS(modelo=NS(nos=(no, no)), barras=(sup,))
-    with pytest.raises(ForaDoDominio, match="suspensao"):
+    with pytest.raises(ForaDoDominio, match="arranque"):
         ar.necessidades(NS(erro_reacoes=None, combinacoes=(NS(combinacao="U1", erro=None, trelica=tre,
                                                                 complementares=comp),)))
     res = ar.necessidades(NS(erro_reacoes=None, combinacoes=(NS(combinacao="U1", erro=None,

@@ -34,6 +34,18 @@ def test_vertice_alinhado_nao_ganha_aresta_vertical():
     assert len(a) - 4 == 10
 
 
+def test_estaca_circular_sem_verticais_e_quina_viva_com():
+    # 28/11/2026: polígono de 48 lados (a estaca e o pilar circular) muda 360/48 = 7,5° por vértice, abaixo dos 20° de
+    # dobra → nenhuma aresta vertical; ficam os anéis de baixo e de cima (2 × 48 = 96). Octógono: 45° → 8 verticais.
+    import math
+    from estructo.geometria.solidos import circulo_pilar
+    v, _t, a = _peca(_p("E1:0", "B1", "Estaca", circulo_pilar(0.0, 0.0, 0.4), -8.0, 0.0))
+    assert len(_verticais(v, a)) == 0 and len(a) == 96
+    octo = tuple((math.cos(k * math.pi / 4), math.sin(k * math.pi / 4)) for k in range(8))
+    v, _t, a = _peca(_p("P1:0", "P1", "Pilar", octo, 0.0, 3.0))
+    assert len(_verticais(v, a)) == 8
+
+
 def test_lances_do_mesmo_pilar_sem_linha_na_emenda():
     # pilar 20 × 50 em dois lances (0..3 e 3..6): na emenda a face continua plana → os 4 lados do anel de cima do
     # lance de baixo e os 4 do anel de baixo do lance de cima somem. Manual: 2 × 12 = 24 arestas → 24 − 8 = 16

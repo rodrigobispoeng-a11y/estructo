@@ -6,6 +6,8 @@ VTK as recebe (capturas da I.2: em coordenadas UTM o float32 deforma o modelo).
 """
 from __future__ import annotations
 
+import math
+
 from dataclasses import dataclass
 from collections import OrderedDict
 from functools import lru_cache
@@ -14,6 +16,9 @@ import numpy as np
 
 from estructo.geometria import poligonos as pg
 from estructo.geometria.triangulacao import triangular
+
+ANGULO_QUINA = 20.0           # graus: mudança de direção a partir da qual o vértice é dobra (aresta vertical)
+COS_ANGULO_QUINA = math.cos(math.radians(ANGULO_QUINA))
 
 
 @dataclass
@@ -48,7 +53,9 @@ def _aneis(prisma) -> list[list[tuple[float, float]]]:
 def _quinas(anel) -> list[bool]:
     """Vértices onde o contorno muda de direção. Num vértice alinhado (o recorte dos encontros deixa vários na borda
     da laje) a parede continua plana e uma aresta vertical ali seria linha fantasma na face (pedido do Eng. Rodrigo de
-    27/11/2026: sem linhas fantasmas). Alinhado = seno do ângulo entre os lados abaixo de 1e-3 (~0,06°)."""
+    27/11/2026: sem linhas fantasmas). 28/11/2026 (capturas lado a lado): como no Trimble, aresta só na dobra viva,
+    acima de ANGULO_QUINA; a estaca e o pilar circular (polígono de 48 lados, 7,5° por vértice) saíam escuros de
+    tantas verticais, e no Trimble são lisos."""
     m = len(anel)
     saida = []
     for i in range(m):
@@ -60,9 +67,8 @@ def _quinas(anel) -> list[bool]:
         if na < 1e-9 or nb < 1e-9:
             saida.append(False)
             continue
-        seno = (ax * by - ay * bx) / (na * nb)
         cosseno = (ax * bx + ay * by) / (na * nb)
-        saida.append(abs(seno) > 1e-3 or cosseno < 0)
+        saida.append(cosseno < COS_ANGULO_QUINA)
     return saida
 
 

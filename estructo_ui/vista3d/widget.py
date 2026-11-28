@@ -1368,6 +1368,13 @@ class Vista3D(QWidget):
         from estructo.cena3d import PlanoCorte as _Plano
         from estructo.geometria.secao_corte import poligono_do_plano_na_caixa
         corte = self.cena.corte
+        if isinstance(corte, CaixaCorte) and self._manipulador is not None:
+            # caixa concluída, como no Trimble: some o manipulador amarelo; ficam as arestas finas da caixa
+            self._manipulador.Off()
+            self._manipulador = None
+            self.concluir_plano_acao.setEnabled(False)
+            self.desenhar()
+            return True
         if not isinstance(corte, _Plano) or self.plano_concluido:
             return False
         caixa = self._caixa_mostrada()
@@ -1501,12 +1508,26 @@ class Vista3D(QWidget):
         self.concluir_plano_acao.setEnabled(True)
         self.excluir_plano_acao.setEnabled(True)
 
+    @staticmethod
+    def _caixa_como_trimble(rep) -> None:
+        """Caixa em edição como a do Trimble (tm-61): faces amarelas translúcidas, contorno e alças amarelos."""
+        amarelo, claro = (0.992, 0.796, 0.078), (1.0, 0.91, 0.62)
+        for prop, cor in ((rep.GetOutlineProperty(), amarelo), (rep.GetSelectedOutlineProperty(), amarelo),
+                          (rep.GetHandleProperty(), amarelo), (rep.GetSelectedHandleProperty(), claro)):
+            prop.SetColor(*cor)
+        rep.GetOutlineProperty().SetLineWidth(1.5)
+        for prop in (rep.GetFaceProperty(), rep.GetSelectedFaceProperty()):
+            prop.SetColor(*claro)
+            prop.SetOpacity(0.35)
+
     def _manipular_caixa(self, minimo, maximo) -> None:
         from vtkmodules.vtkInteractionWidgets import vtkBoxRepresentation, vtkBoxWidget2
         rep = vtkBoxRepresentation()
         rep.SetPlaceFactor(1.0)
         rep.PlaceWidget((minimo[0], maximo[0], minimo[1], maximo[1], minimo[2], maximo[2]))
         rep.HandlesOn()
+        if getattr(self.renderer, "aparencia_trimble", False):
+            self._caixa_como_trimble(rep)
         w = vtkBoxWidget2()
         w.SetInteractor(self.interator)
         w.SetRepresentation(rep)
@@ -1522,6 +1543,7 @@ class Vista3D(QWidget):
         w.AddObserver("InteractionEvent", mudou)
         w.On()
         self._manipulador = w
+        self.concluir_plano_acao.setEnabled(True)          # Enter conclui a caixa também
 
     # --- conteúdo ------------------------------------------------------------------------------
     def carregar(self, edificio, pavimento_id: str | None = None, modo: str | None = None,

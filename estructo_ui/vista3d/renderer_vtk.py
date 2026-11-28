@@ -13,7 +13,8 @@ from dataclasses import dataclass, field
 import numpy as np
 import vtkmodules.vtkRenderingOpenGL2  # noqa: F401  (fábrica do OpenGL: antes de criar qualquer janela)
 
-from estructo.cena3d import ESMAECIDO, NORMAL, OCULTO, OPACIDADE_TRANSPARENTE, Camera, Corte, planos_do_corte
+from estructo.cena3d import (ESMAECIDO, NORMAL, OCULTO, OPACIDADE_TRANSPARENTE, CaixaCorte, Camera, Corte,
+                             planos_do_corte)
 from estructo.estilo3d import CORES_EXTRA, CORES_TIPO, EstiloVisualizacao
 from estructo.geometria.secao_corte import base_do_plano, secoes_da_malha
 from estructo_ui.vista3d import hachura
@@ -66,6 +67,11 @@ TINTA_SELECAO = (1.08, 1.04, 0.88)      # seleção do Trimble: a cor do element
 LARGURA_ARESTA_SELECAO = 3.0
 OPACIDADE_ESMAECIDA = 0.25
 LARGURA_CONTORNO_CORTE = 2.0
+# caixa de corte concluída no Trimble (tm-62, 28/11/2026): as 12 arestas da caixa num traço cinza fino (centro do traço
+# 112/116/119 com antisserrilhado) e o contorno do que a caixa corta em verde-água (mediana 117/201/178)
+COR_ARESTA_CAIXA_TRIMBLE = (0.40, 0.42, 0.44)
+LARGURA_ARESTA_CAIXA_TRIMBLE = 1.0
+COR_CONTORNO_CORTE_TRIMBLE = (0.459, 0.788, 0.698)
 COR_PREVIA = (0.95, 0.55, 0.10)        # prévia fantasma do lançamento (J.2g): laranja translúcido
 OPACIDADE_PREVIA = 0.35
 RAIO_ESCOLHA = 5                      # px: tolerância do clique (barra fina entre muitas)
@@ -170,6 +176,7 @@ class RendererVTK:
         self.lotes_corte: list[Lote] = []        # I.6c: seção cortada, um lote por plano do corte
         self._corte_sujo = False
         self._textura = None
+        self._arestas_caixa = None               # ator das 12 arestas da caixa de corte (estilo Trimble)
         self._transparente_sujo = False
         self.corte: Corte | None = None
         self._planos: list = []
@@ -214,6 +221,7 @@ class RendererVTK:
         arestas (28/11/2026, capturas com antisserrilhado); volta com a aparência desligada, se o renderer a tinha."""
         from vtkmodules.vtkRenderingCore import vtkLight
         self.aparencia_trimble = ligada
+        self._corte_sujo = True                     # arestas da caixa e contorno do corte mudam com o estilo
         if self.ssao:
             if ligada:
                 self.ren.UseSSAOOff()
@@ -961,6 +969,31 @@ class RendererVTK:
             lote.solido.SetVisibility(frente)
             lote.linhas.SetVisibility(frente and self.estilo.corte.contorno)
 
+    def _montar_arestas_caixa(self) -> None:
+        """As 12 arestas da caixa de corte, como o Trimble mostra a caixa concluída (estilo Trimble só)."""
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+        if self._arestas_caixa is not None:
+            self.ren.RemoveActor(self._arestas_caixa)
+            self._arestas_caixa = None
+        if not (self.aparencia_trimble and isinstance(self.corte, CaixaCorte)):
+            return
+        a, b = self.corte.minimo, self.corte.maximo
+        pts = np.array([(x, y, z) for z in (a[2], b[2]) for y in (a[1], b[1]) for x in (a[0], b[0])], dtype=np.float64)
+        # índice = x + 2y + 4z: arestas em x, em y e em z
+        arestas = [(i, i + 1) for i in (0, 2, 4, 6)] + [(i, i + 2) for i in (0, 1, 4, 5)] + [(i, i + 4) for i in range(4)]
+        ml = vtkPolyDataMapper()
+        ml.SetInputData(_poly(pts, np.asarray(arestas, dtype=np.int64), "lines"))
+        ml.ScalarVisibilityOff()
+        ator = vtkActor()
+        ator.SetMapper(ml)
+        ator.PickableOff()
+        pr = ator.GetProperty()
+        pr.LightingOff()
+        pr.SetColor(*COR_ARESTA_CAIXA_TRIMBLE)
+        pr.SetLineWidth(LARGURA_ARESTA_CAIXA_TRIMBLE)
+        self.ren.AddActor(ator)
+        self._arestas_caixa = ator
+
     @staticmethod
     def _atravessa(prisma, plano) -> bool:
         """A caixa envolvente do prisma tem cantos dos dois lados do plano (filtro antes da malha)."""
@@ -979,6 +1012,7 @@ class RendererVTK:
         for lote in self.lotes_corte:
             self._tirar(lote)
         self.lotes_corte = []
+        self._montar_arestas_caixa()
         planos = planos_do_corte(self.corte)
         if not planos:
             return
@@ -1039,7 +1073,10 @@ class RendererVTK:
             contorno.PickableOff()
             pl = contorno.GetProperty()
             pl.LightingOff()
-            pl.SetColor(*(est.cor_contorno if est.cor_contorno is not None else COR_ARESTA))
+            if self.aparencia_trimble and est.cor_contorno is None:
+                pl.SetColor(*COR_CONTORNO_CORTE_TRIMBLE)      # o que a caixa corta, em verde-água (tm-62)
+            else:
+                pl.SetColor(*(est.cor_contorno if est.cor_contorno is not None else COR_ARESTA))
             pl.SetLineWidth(LARGURA_CONTORNO_CORTE if est.cor_contorno is None else LARGURA_CONTORNO_CORTE + 1.0)
             contorno.SetVisibility(est.contorno)
             for ator in (cap, contorno):

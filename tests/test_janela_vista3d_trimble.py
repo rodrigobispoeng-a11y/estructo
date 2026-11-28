@@ -211,3 +211,25 @@ def test_isolar_e_desisolar_camadas(janela):
     assert not any(cena.por_elemento[i][0].tipo == "Pilar" for i in escondidos)
     barra.desisolar_camadas()
     assert viga not in cena.escondidos()
+
+
+def test_caixa_concluida_com_arestas_finas_e_corte_verde_agua(janela):
+    # oráculo: caixa concluída no Trimble (tm-62): 12 arestas cinza finas e o contorno do corte em verde-água
+    # (mediana da captura 117/201/178 → 0,459/0,788/0,698)
+    from estructo_ui.vista3d.renderer_vtk import COR_CONTORNO_CORTE_TRIMBLE
+    vista = janela.vista
+    pilar = _um_elemento(janela, "Pilar")
+    vista.selecionar([pilar])
+    janela.barra_selecao.caixa_na_selecao()
+    r = vista.renderer
+    r.atualizar()
+    ator = r._arestas_caixa
+    assert ator is not None and ator.GetVisibility()
+    assert ator.GetMapper().GetInput().GetNumberOfLines() == 12
+    assert ator.GetProperty().GetLineWidth() == 1.0
+    assert r.lotes_corte
+    assert r.lotes_corte[0].linhas.GetProperty().GetColor() == pytest.approx(COR_CONTORNO_CORTE_TRIMBLE)
+    assert COR_CONTORNO_CORTE_TRIMBLE == pytest.approx((117 / 255, 201 / 255, 178 / 255), abs=0.01)
+    vista.caixa_corte.setChecked(False)
+    r.atualizar()
+    assert r._arestas_caixa is None

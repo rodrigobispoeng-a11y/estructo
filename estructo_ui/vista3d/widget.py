@@ -23,8 +23,9 @@ from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QGuiApplication
 from PySide6.QtWidgets import QComboBox, QLabel, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget
 
-from estructo.cena3d import MODOS, CaixaCorte, Cena3D, PlanoCorte, regiao_do_corte_da_planta
+from estructo.cena3d import MODOS, CaixaCorte, Cena3D, PlanoCorte, elemento_da_chave, regiao_do_corte_da_planta
 from estructo.estilo3d import EstiloVisualizacao
+from estructo.modelo.anotacoes import COR_MARCACAO, Marcacao
 from estructo_ui.tema import CORES
 from estructo_ui.vista3d.renderer_vtk import RendererVTK
 
@@ -34,6 +35,11 @@ from estructo_ui.vista3d.renderer_vtk import RendererVTK
 # vêm do eixo de orientação)
 ROTULOS_VISTAS: tuple = ()
 FATOR_ZOOM = 1.15                     # por clique da roda
+# seleção por área (fatia 4, 28/11/2026): janela em azul (da esquerda, só os inteiros), cruzamento em verde (da direita,
+# os que tocam), como a convenção dos CAD que o Trimble segue
+COR_AREA_JANELA = (0.12, 0.53, 0.90)
+COR_AREA_CRUZAMENTO = (0.26, 0.63, 0.28)
+OPACIDADE_AREA = 0.12
 TOLERANCIA_CLIQUE = 4                 # px: soltar mais longe que isso é arrastar (órbita), não clique
 COR_PLANO = (1.0, 0.86, 0.45)          # plano de corte em edição: âmbar transparente (pedido de 10/11/2026)
 OPACIDADE_PLANO = 0.25
@@ -72,6 +78,15 @@ def zoom_no_ponto(camera, ponto, fator: float) -> None:
 
 
 GRAUS_POR_LARGURA = 200.0            # órbita: arrastar a largura toda gira 200° (mesma taxa do trackball do VTK)
+# modos de câmera para andar no edifício (28/11/2026, como os do Trimble Connect)
+MODOS_NAVEGACAO = ("olhar", "caminhar", "percurso")
+TECLAS_ANDAR = {"w", "a", "s", "d", "q", "e"}
+GRAUS_OLHAR = 120.0                  # olhar em volta / virar: arrastar a largura toda gira 120°
+METROS_POR_ALTURA = 12.0             # caminhada: arrastar a altura toda anda 12 m
+PASSO_TECLA = 0.5                    # m por toque de W A S D / setas (Q e E sobem e descem no percurso)
+VELOCIDADE_PERCURSO = 6.0            # m/s com o mouse no canto da tela (percurso)
+GIRO_PERCURSO = 60.0                 # graus/s com o mouse no canto da tela (percurso)
+INTERVALO_ANIMACAO_MS = 33           # ~30 quadros por segundo (percurso e giro contínuo)
 ELEVACAO_MAXIMA = 89.0               # graus: a órbita para antes do zênite e do nadir (o prédio nunca vira)
 
 
@@ -101,16 +116,25 @@ def orbitar_turntable(camera, d_azimute: float, d_elevacao: float) -> None:
     camera.OrthogonalizeViewUp()
 
 
+def _dist(a, b) -> float:
+    return sum((float(i) - float(j)) ** 2 for i, j in zip(a, b)) ** 0.5
+
+
 class Vista3D(QWidget):
     """Mostra um edifício na `Cena3D` com o `RendererVTK`."""
     cameraMudou = Signal()
     elementoClicado = Signal(str, bool)      # ID do elemento ("" = vazio) e se é Ctrl + clique
+    areaEscolhida = Signal(object, bool)     # fatia 4 (28/11/2026): chaves pegas pela área e se é Ctrl (soma)
     duploCliqueVazio = Signal()              # 10/11/2026: dois cliques no vazio maximizam a vista no editor
     elementoSobCursor = Signal(str)          # pré-seleção (27/11/2026): elemento sob o mouse ("" = nada)
     abrirEmJanela = Signal()                 # I.6: pedir a vista 3D em janela própria (VIS-05)
     pedirEstilos = Signal(object)            # I.6d: abrir Estilos de visualização para esta vista (VIS-07)
+    selecaoMudou = Signal(object)            # G.2: seleção mostrada nesta vista (frozenset de IDs) mudou
+    visibilidadeMudou = Signal()             # G.2: ocultar, isolar, mostrar tudo, cor ou transparência mudou
+    modeloRecarregado = Signal()             # organizador (28/11/2026): os grupos por regra se refazem
     # barra flutuante (pedido de 10/11/2026 04h54): comandos de edição do modelo pedidos à janela pelo ID do ribbon
     comandoModelo = Signal(str)
+    escolha_por_peca = True                  # 28/11/2026: o clique escolhe a ocorrência (peça), como no Trimble
     # N.2b: sólido de volumetria pedido por cliques no 3D: tipo do sólido e os pontos (m, absolutos)
     volumetriaPedida = Signal(str, object)
     # estilo do projeto aberto (I.6c/I.6d): a janela principal troca ao abrir projeto e ao aplicar a caixa Estilos;
@@ -241,6 +265,11 @@ class Vista3D(QWidget):
         self.atalho_esc_medicao.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.atalho_esc_medicao.activated.connect(lambda: self.definir_modo_medicao(None))
         self.atalho_esc_medicao.setEnabled(False)    # só com medição ativa: não disputa o Esc da janela
+        # marcações da vista (27/11/2026, como as do Trimble): o arrasto do botão esquerdo desenha a marcação
+        self.modo_marcacao: str | None = None
+        self.cor_marcacao = COR_MARCACAO
+        self.camada_marcacoes = None
+        self._traco: list[tuple[float, float]] = []
         self.atalho_esc_volumetria = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)   # N.2b: Esc cancela
         self.atalho_esc_volumetria.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.atalho_esc_volumetria.activated.connect(self.encerrar_volumetria)
@@ -533,9 +562,9 @@ class Vista3D(QWidget):
     def expandir_barra(self, expandir: bool) -> None:
         """J.24: mostra (ou esconde) as funções rápidas. Ao expandir, os botões dos grupos ficam onde estavam (o que
         está sob o mouse não foge) e a barra cresce para a direita; só recua se passar da borda da vista."""
-        if expandir == self.barra_expandida():
-            return
         barra = self.barra_flutuante
+        if barra is None or expandir == self.barra_expandida():
+            return
         x0 = barra.x()
         self.extras_flutuantes.setVisible(expandir)
         if expandir:
@@ -551,6 +580,8 @@ class Vista3D(QWidget):
         from PySide6.QtGui import QCursor
         from PySide6.QtWidgets import QApplication
         barra = self.barra_flutuante
+        if barra is None:
+            return
         sob_o_mouse = barra.rect().contains(barra.mapFromGlobal(QCursor.pos()))
         if QApplication.activePopupWidget() is not None or sob_o_mouse:   # lista aberta ou mouse de volta: espera
             self._tempo_recolher.start()
@@ -599,6 +630,7 @@ class Vista3D(QWidget):
         self._posicionar_barra_flutuante()
 
     # --- interação -----------------------------------------------------------------------------
+    modo_esquerdo = "rotacionar"            # janela tipo Trimble: «rotacionar» (Ctrl+U) ou «panorama» (Ctrl+I)
     rotacao_livre = False                   # K.5: trackball livre em vez da órbita com Z vertical
     preselecao_ligada = False               # 27/11/2026: brilho no elemento sob o mouse (janela «Ferros em 3D»)
     ATRASO_PRESELECAO_MS = 35               # a escolha pelo buffer de IDs redesenha a cena: no máximo ~30 por segundo
@@ -628,7 +660,7 @@ class Vista3D(QWidget):
         """Pré-seleção no pixel (VTK) ou nenhuma (x None); devolve o elemento ("" = nada)."""
         elemento = ""
         if x is not None and self.cena.tem_conteudo:
-            elemento = self.renderer.escolher(x, y) or ""
+            elemento = self.escolher_no_pixel(x, y) or ""
         if self.renderer.definir_preselecao(elemento or None):
             self.elementoSobCursor.emit(elemento)
             self.renderer.desenhar()
@@ -670,13 +702,52 @@ class Vista3D(QWidget):
         estilo.AddObserver("RightButtonReleaseEvent", lambda _o, _e: (estilo.EndPan(), self._camera_mudou()))
         def esquerdo_aperta(_obj, _evento):
             self._apertou_em = interator.GetEventPosition()
-            if interator.GetControlKey() or interator.GetShiftKey():
+            if (self.modo_esquerdo in MODOS_NAVEGACAO and self.modo_marcacao is None and self.modo_medicao is None
+                    and not (interator.GetControlKey() or interator.GetShiftKey())):
+                self._nav_inicio = self._nav_ultimo = tuple(self._apertou_em)   # 28/11/2026: andar no edifício
+                if self.modo_esquerdo == "percurso":
+                    self._tempo_percurso().start()
+                return
+            if self.modo_marcacao is not None:       # desenhando: o arrasto é a marcação, a câmera fica parada
+                self.comecar_marcacao(*self._apertou_em)
+                return
+            if (self.modo_esquerdo == "area" and self.modo_medicao is None and self.modo_volumetria is None
+                    and not interator.GetShiftKey()):
+                self._area_inicio = tuple(self._apertou_em)     # fatia 4: o arrasto desenha a área, câmera parada
+                return
+            if self.modo_esquerdo == "panorama" and not (interator.GetControlKey() or interator.GetShiftKey()):
+                estilo.StartPan()                   # Trimble: modo Panorama (Ctrl+I) arrasta com o esquerdo
+            elif interator.GetControlKey() or interator.GetShiftKey():
                 estilo.StartRotate()                # Ctrl (somar à seleção) e Shift: órbita, nunca o giro que rola
             else:
                 estilo.OnLeftButtonDown()
 
         def esquerdo_solta(_obj, _evento):
-            if estilo.GetState() == 1 and (interator.GetControlKey() or interator.GetShiftKey()):
+            if self._nav_inicio is not None:
+                inicio, self._nav_inicio, self._apertou_em = self._nav_inicio, None, None
+                self._tempo_percurso().stop()
+                x, y = interator.GetEventPosition()
+                if max(abs(x - inicio[0]), abs(y - inicio[1])) <= TOLERANCIA_CLIQUE:
+                    self.clicar(x, y, False)
+                else:
+                    self._camera_mudou()
+                return
+            if self.modo_marcacao is not None:
+                self._apertou_em = None
+                self.terminar_marcacao(*interator.GetEventPosition())
+                return
+            if self._area_inicio is not None:
+                inicio, self._area_inicio, self._apertou_em = self._area_inicio, None, None
+                x, y = interator.GetEventPosition()
+                self._mostrar_area(None)
+                if max(abs(x - inicio[0]), abs(y - inicio[1])) <= TOLERANCIA_CLIQUE:
+                    self.clicar(x, y, bool(interator.GetControlKey()))
+                else:
+                    self.selecionar_area(inicio, (x, y), bool(interator.GetControlKey()))
+                return
+            if estilo.GetState() == 2:              # VTKIS_PAN (modo Panorama)
+                estilo.EndPan()
+            elif estilo.GetState() == 1 and (interator.GetControlKey() or interator.GetShiftKey()):
                 estilo.EndRotate()
             else:
                 estilo.OnLeftButtonUp()
@@ -690,6 +761,20 @@ class Vista3D(QWidget):
         def mover(_obj, _evento):
             # VIS-08: a rotação é a órbita com Z vertical, não o trackball livre (que inclina o prédio); a vista
             # analítica (K.5) pode ligar a rotação livre, como no TQS
+            if self.modo_marcacao is not None:
+                if self._traco:
+                    self.continuar_marcacao(*interator.GetEventPosition())
+                return
+            if self._area_inicio is not None:
+                self._mostrar_area(self._area_inicio, interator.GetEventPosition())
+                return
+            if self._nav_inicio is not None:
+                x, y = interator.GetEventPosition()
+                if self.modo_esquerdo != "percurso":       # o percurso anda pelo relógio, com o mouse onde está
+                    x0, y0 = self._nav_ultimo
+                    self.navegar(self.modo_esquerdo, x - x0, y - y0)
+                self._nav_ultimo = (x, y)
+                return
             if estilo.GetState() != 1 or self.rotacao_livre:              # VTKIS_ROTATE
                 estilo.OnMouseMove()
                 if self.modo_medicao is not None and estilo.GetState() == 0:     # J.21: prévia da captura
@@ -709,6 +794,19 @@ class Vista3D(QWidget):
             self.renderer.ren.ResetCameraClippingRange()
             interator.Render()
 
+        def tecla(_obj, _evento):
+            if self.modo_esquerdo in ("caminhar", "percurso") and self.tecla_navegacao(interator.GetKeySym() or ""):
+                return
+            estilo.OnKeyPress()
+
+        def caractere(_obj, _evento):
+            # nos modos de andar, W A S D Q E não chegam aos atalhos de letra do VTK (w = arame, s = sólido, e = sair)
+            if self.modo_esquerdo in ("caminhar", "percurso") and (interator.GetKeySym() or "").lower() in TECLAS_ANDAR:
+                return
+            estilo.OnChar()
+
+        estilo.AddObserver("KeyPressEvent", tecla)
+        estilo.AddObserver("CharEvent", caractere)
         estilo.AddObserver("MouseMoveEvent", mover)
         estilo.AddObserver("LeftButtonPressEvent", esquerdo_aperta)
         estilo.AddObserver("LeftButtonReleaseEvent", esquerdo_solta)
@@ -734,6 +832,192 @@ class Vista3D(QWidget):
         self.cena.camera = self.renderer.camera()
         self.cameraMudou.emit()
 
+    # --- modos de câmera e giro contínuo (28/11/2026) ---------------------------------------------------------------
+    _nav_inicio = None
+    _nav_ultimo = None
+    girando = False
+
+    def _olho_alvo(self):
+        cam = self.renderer.ren.GetActiveCamera()
+        return cam.GetPosition(), cam.GetFocalPoint()
+
+    def _por_olho_alvo(self, olho, alvo) -> None:
+        cam = self.renderer.ren.GetActiveCamera()
+        cam.SetPosition(*map(float, olho))
+        cam.SetFocalPoint(*map(float, alvo))
+        cam.SetViewUp(0.0, 0.0, 1.0)
+        cam.OrthogonalizeViewUp()
+        self.renderer.ren.ResetCameraClippingRange()
+        self.renderer.desenhar()
+
+    def topos_dos_pisos(self) -> list[float]:
+        """Os topos das lajes que aparecem: os pisos em que se anda."""
+        return sorted({round(p.z1, 4) for p in self.cena.mostrados() if p.tipo == "Laje"})
+
+    def entrar_navegacao(self, modo: str) -> None:
+        """Os modos de andar usam perspectiva; a caminhada põe o olho à altura dos olhos sobre o piso de baixo."""
+        from estructo.geometria.navegacao import na_altura_dos_olhos
+        if self.renderer.ren.GetActiveCamera().GetParallelProjection():
+            self.definir_ortogonal(False)
+        if modo == "caminhar":
+            self._por_olho_alvo(*na_altura_dos_olhos(*self._olho_alvo(), self.topos_dos_pisos()))
+            self._camera_mudou()
+
+    def navegar(self, modo: str, dx: float, dy: float) -> None:
+        """Arrasto do botão esquerdo (pixels): olhar em volta gira no lugar; a caminhada anda (vertical) e vira
+        (horizontal) e fica à altura dos olhos sobre o piso."""
+        from estructo.geometria import navegacao as nv
+        largura, altura = (max(1, n) for n in self.renderer.ren.GetSize())
+        olho, alvo = self._olho_alvo()
+        if modo == "olhar":
+            olho, alvo = nv.olhar_em_volta(olho, alvo, -dx * GRAUS_OLHAR / largura, dy * GRAUS_OLHAR / altura)
+        elif modo == "caminhar":
+            olho, alvo = nv.olhar_em_volta(olho, alvo, -dx * GRAUS_OLHAR / largura, 0.0)
+            olho, alvo = nv.andar(olho, alvo, dy * METROS_POR_ALTURA / altura)
+            olho, alvo = nv.na_altura_dos_olhos(olho, alvo, self.topos_dos_pisos())
+        self._por_olho_alvo(olho, alvo)
+
+    def tecla_navegacao(self, tecla: str) -> bool:
+        """W/seta acima anda, S/seta abaixo volta, A e D andam de lado, setas laterais viram; no percurso, Q e E
+        descem e sobem. Devolve se a tecla era de andar."""
+        from estructo.geometria import navegacao as nv
+        t = tecla.lower()
+        frente = {"w": 1, "up": 1, "s": -1, "down": -1}.get(t, 0)
+        lado = {"d": 1, "a": -1}.get(t, 0)
+        giro = {"left": 1, "right": -1}.get(t, 0)
+        subir = {"e": 1, "q": -1}.get(t, 0) if self.modo_esquerdo == "percurso" else 0
+        if not (frente or lado or giro or subir):
+            return False
+        olho, alvo = self._olho_alvo()
+        if giro:
+            olho, alvo = nv.olhar_em_volta(olho, alvo, giro * 10.0, 0.0)
+        caminhar = self.modo_esquerdo == "caminhar"
+        olho, alvo = nv.andar(olho, alvo, frente * PASSO_TECLA, lado * PASSO_TECLA, subir * PASSO_TECLA,
+                              horizontal=caminhar)
+        if caminhar:
+            olho, alvo = nv.na_altura_dos_olhos(olho, alvo, self.topos_dos_pisos())
+        self._por_olho_alvo(olho, alvo)
+        self._camera_mudou()
+        return True
+
+    def _tempo_percurso(self) -> QTimer:
+        if not hasattr(self, "_relogio_percurso"):
+            self._relogio_percurso = QTimer(self)
+            self._relogio_percurso.setInterval(INTERVALO_ANIMACAO_MS)
+            self._relogio_percurso.timeout.connect(lambda: self.passo_percurso(INTERVALO_ANIMACAO_MS / 1000.0))
+        return self._relogio_percurso
+
+    def passo_percurso(self, dt: float, mouse=None) -> None:
+        """Percurso (voo): enquanto o botão está apertado, anda na direção de vista com a velocidade do quanto o
+        mouse subiu ou desceu desde o clique e vira com o quanto foi para os lados."""
+        from estructo.geometria import navegacao as nv
+        inicio, atual = self._nav_inicio, mouse or self._nav_ultimo
+        if inicio is None or atual is None:
+            return
+        largura, altura = (max(1, n) for n in self.renderer.ren.GetSize())
+        v = nv.velocidade_do_arrasto(atual[1] - inicio[1], altura, VELOCIDADE_PERCURSO)
+        w = nv.velocidade_do_arrasto(atual[0] - inicio[0], largura, GIRO_PERCURSO)
+        olho, alvo = nv.olhar_em_volta(*self._olho_alvo(), -w * dt, 0.0)
+        self._por_olho_alvo(*nv.andar(olho, alvo, v * dt, horizontal=False))
+
+    def _tempo_giro(self) -> QTimer:
+        if not hasattr(self, "_relogio_giro"):
+            self._relogio_giro = QTimer(self)
+            self._relogio_giro.setInterval(INTERVALO_ANIMACAO_MS)
+            self._relogio_giro.timeout.connect(lambda: self.passo_giro(INTERVALO_ANIMACAO_MS / 1000.0))
+        return self._relogio_giro
+
+    def definir_giro_continuo(self, ligado: bool) -> None:
+        """Giro contínuo (pedido do Eng. Rodrigo de 28/11/2026): o edifício gira em torno do eixo vertical do meio
+        dele até desligar; enquanto um botão do mouse está apertado, o giro espera."""
+        self.girando = ligado
+        (self._tempo_giro().start if ligado else self._tempo_giro().stop)()
+        if not ligado:
+            self._camera_mudou()
+
+    def passo_giro(self, dt: float) -> None:
+        from estructo.geometria.navegacao import GIRO_CONTINUO, girar_em_torno
+        if self._apertou_em is not None or self._nav_inicio is not None:
+            return
+        caixa = self.cena.caixa(self.cena.mostrados() or None)
+        if caixa is None:
+            return
+        centro = ((caixa[0] + caixa[3]) / 2.0, (caixa[1] + caixa[4]) / 2.0)
+        self._por_olho_alvo(*girar_em_torno(*self._olho_alvo(), centro, GIRO_CONTINUO * dt))
+
+    # --- seleção por área (fatia 4, 28/11/2026) ---------------------------------------------------------------------
+    _area_inicio = None
+    _atores_area: tuple = ()
+
+    def chaves_por_area(self, a, b) -> list[str]:
+        """O que a área de a a b (pixels do VTK) pega: da esquerda para a direita, só o que fica inteiro dentro (janela);
+        da direita para a esquerda, o que toca (cruzamento). Conta o que aparece: pavimento normal, sem oculto, dentro
+        do corte; peça ou elemento, como o clique (`escolha_por_peca`)."""
+        from estructo.cena3d import NORMAL, peca_de
+        from estructo.geometria.selecao_area import escolher_por_area, modo_do_arrasto, retangulo
+        cena = self.cena
+        if not cena.tem_conteudo:
+            return []
+        estados = cena.estados_pavimentos()
+        mostrados = {p.id for p in cena.mostrados()}
+        grupos: dict[str, list] = {}
+        for p in cena.visiveis():
+            if p.id in mostrados and estados.get(p.pavimento_id, NORMAL) == NORMAL:
+                grupos.setdefault(peca_de(p) if self.escolha_por_peca else p.elemento_id, []).append(p)
+        ren = self.renderer.ren
+        largura, altura = (max(1, n) for n in ren.GetSize())
+        cam = ren.GetActiveCamera()
+        m = cam.GetCompositeProjectionTransformMatrix(largura / altura, -1, 1)
+        matriz = np.array([[m.GetElement(i, j) for j in range(4)] for i in range(4)])
+        return escolher_por_area(grupos, matriz, largura, altura, retangulo(a, b), modo_do_arrasto(a[0], b[0]))
+
+    def selecionar_area(self, a, b, aditivo: bool = False) -> list[str]:
+        """Escolhe pela área e avisa (a janela principal leva à árvore; a janela própria seleciona nela)."""
+        chaves = self.chaves_por_area(a, b)
+        self.areaEscolhida.emit(frozenset(chaves), aditivo)
+        return chaves
+
+    def _mostrar_area(self, a, b=None) -> None:
+        """O retângulo da área por cima do modelo (azul na janela, verde no cruzamento); a None tira."""
+        from vtkmodules.vtkCommonCore import vtkPoints
+        from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
+        from vtkmodules.vtkRenderingCore import vtkActor2D, vtkPolyDataMapper2D
+        ren = self.renderer.ren
+        for ator in self._atores_area:
+            ren.RemoveActor2D(ator)
+        self._atores_area = ()
+        if a is not None and b is not None:
+            cor = COR_AREA_JANELA if b[0] >= a[0] else COR_AREA_CRUZAMENTO
+            pts = vtkPoints()
+            for x, y in ((a[0], a[1]), (b[0], a[1]), (b[0], b[1]), (a[0], b[1])):
+                pts.InsertNextPoint(float(x), float(y), 0.0)
+            atores = []
+            for preenchido in (True, False):
+                celulas = vtkCellArray()
+                if preenchido:
+                    celulas.InsertNextCell(4, [0, 1, 2, 3])
+                else:
+                    celulas.InsertNextCell(5, [0, 1, 2, 3, 0])
+                poly = vtkPolyData()
+                poly.SetPoints(pts)
+                (poly.SetPolys if preenchido else poly.SetLines)(celulas)
+                mapper = vtkPolyDataMapper2D()
+                mapper.SetInputData(poly)
+                ator = vtkActor2D()
+                ator.SetMapper(mapper)
+                pr = ator.GetProperty()
+                pr.SetColor(*cor)
+                pr.SetOpacity(OPACIDADE_AREA if preenchido else 1.0)
+                pr.SetLineWidth(1.5)
+                ren.AddActor2D(ator)
+                atores.append(ator)
+            self._atores_area = tuple(atores)
+        if self.interator is not None:
+            self.interator.Render()
+
+    escolha_ifc = None            # janela 3D com IFC: (x, y) → (modelo, malha, ponto) ou None
+    aplicar_escolha_ifc = None    # janela 3D com IFC: seleciona (ou limpa, com None) o elemento de IFC
+
     # --- seleção, ocultar, isolar, transparência (I.4) ------------------------------------------
     def clicar(self, x: int, y: int, aditivo: bool = False) -> str:
         """Clique na área de desenho (pixel do VTK): avisa qual elemento está sob o cursor ("" = nada)."""
@@ -754,10 +1038,32 @@ class Vista3D(QWidget):
         if marcador is not None and marcador.ids:
             self.elementoClicado.emit(marcador.ids[0], aditivo)
             return marcador.ids[0]
-        elemento = self.renderer.escolher(x, y) if self.cena.tem_conteudo else None
-        self.elementoClicado.emit(elemento or "", aditivo)
+        elemento = self.escolher_no_pixel(x, y) if self.cena.tem_conteudo else None
+        # IFC das disciplinas (27/11/2026): o elemento de IFC mais perto da câmera que a estrutura ganha o clique
+        if self.escolha_ifc is not None:
+            achado = self.escolha_ifc(x, y)
+            if achado is not None and elemento:
+                p = self.renderer.ponto_na_superficie(x, y)
+                cam = self.renderer.ren.GetActiveCamera().GetPosition()
+                if p is not None and _dist(cam, p[0]) < _dist(cam, achado[2]) - 1e-6:
+                    achado = None
+            if self.aplicar_escolha_ifc is not None:
+                self.aplicar_escolha_ifc(None)
+            if achado is not None:
+                self._ultimo_clique = None
+                self.elementoClicado.emit("", aditivo)
+                if self.aplicar_escolha_ifc is not None:
+                    self.aplicar_escolha_ifc(achado)
+                return ""
         agora = time.monotonic()
         anterior, self._ultimo_clique = getattr(self, "_ultimo_clique", None), (agora, x, y, elemento or "")
+        if (elemento and anterior is not None and anterior[3] == elemento and elemento_da_chave(elemento) != elemento
+                and agora - anterior[0] <= QApplication.doubleClickInterval() / 1000.0
+                and max(abs(x - anterior[1]), abs(y - anterior[2])) <= TOLERANCIA_CLIQUE):
+            # clique duplo numa peça: o elemento todo (as repetições todas), pedido de 28/11/2026
+            elemento = elemento_da_chave(elemento)
+            self._ultimo_clique = None
+        self.elementoClicado.emit(elemento or "", aditivo)
         if (not elemento and anterior is not None and not anterior[3]
                 and agora - anterior[0] <= QApplication.doubleClickInterval() / 1000.0
                 and max(abs(x - anterior[1]), abs(y - anterior[2])) <= TOLERANCIA_CLIQUE):
@@ -765,11 +1071,19 @@ class Vista3D(QWidget):
             self.duploCliqueVazio.emit()
         return elemento or ""
 
+    def escolher_no_pixel(self, x: int, y: int) -> str | None:
+        """O que o clique escolhe no pixel: a peça (a ocorrência daquele pavimento, como um objeto do IFC no Trimble)
+        quando o elemento se repete; senão o elemento (decisão do Eng. Rodrigo, 28/11/2026)."""
+        if self.escolha_por_peca:
+            return self.cena.chave_escolhida(self.renderer.escolher(x, y, peca=True))
+        return self.renderer.escolher(x, y)
+
     def selecionar(self, ids) -> frozenset:
         """Seleção pedida (árvore, outra vista); o escondido fica de fora até voltar a aparecer."""
         self._pedida = frozenset(ids)
         sel = self.cena.selecionar(self._pedida)
         self.desenhar()
+        self.selecaoMudou.emit(sel)
         return sel
 
     # Ocultar e isolar são desta vista (D-27): a seleção do projeto (árvore, inspector, outras vistas) não muda; esta
@@ -778,16 +1092,19 @@ class Vista3D(QWidget):
         if self.cena.selecao:
             self.cena.ocultar(self.cena.selecao)
             self.desenhar()
+            self._avisar_mudancas()
 
     def isolar_selecao(self) -> None:
         if self.cena.selecao:
             self.cena.isolar(self.cena.selecao)
             self.desenhar()
+            self._avisar_mudancas()
 
     def mostrar_tudo(self) -> None:
         self.cena.mostrar_tudo()
         self.cena.selecionar(self._pedida | self.cena.selecao)    # o pedido na árvore enquanto oculto aparece
         self.desenhar()
+        self._avisar_mudancas()
 
     def alternar_transparencia(self) -> None:
         """Seleção toda transparente: volta ao normal; senão, fica toda transparente."""
@@ -795,6 +1112,12 @@ class Vista3D(QWidget):
         if sel:
             self.cena.definir_transparencia(sel, not sel <= self.cena.transparentes)
             self.desenhar()
+            self._avisar_mudancas()
+
+    def _avisar_mudancas(self) -> None:
+        """G.2: visibilidade, cor ou transparência mudou; a seleção pode ter perdido os ocultos."""
+        self.visibilidadeMudou.emit()
+        self.selecaoMudou.emit(self.cena.selecao)
 
     # --- cor por elemento (I.6, VIS-05) ---------------------------------------------------------
     def definir_cor_selecao(self, cor) -> None:
@@ -802,10 +1125,12 @@ class Vista3D(QWidget):
         if self.cena.selecao:
             self.cena.definir_cor(self.cena.selecao, cor)
             self.desenhar()
+            self._avisar_mudancas()
 
     def limpar_cores(self) -> None:
         self.cena.definir_cor(list(self.cena.cores), None)
         self.desenhar()
+        self._avisar_mudancas()
 
     def escolher_cor(self) -> None:
         from PySide6.QtWidgets import QColorDialog
@@ -951,10 +1276,162 @@ class Vista3D(QWidget):
             self._manipulador = None
         self._tirar_contorno_plano()
 
+    # --- estado da vista (Vistas salvas, 28/11/2026) --------------------------------------------------------------
+    def estado_3d(self, ifc_ocultos=()) -> dict:
+        """Corte, modo, pavimento, ocultar, isolar, transparência e cor desta vista (`estructo.modelo.estado_vista`)."""
+        from estructo.modelo.estado_vista import estado_da_cena
+        return estado_da_cena(self.cena, self.plano_ligado() or "", ifc_ocultos)
+
+    def aplicar_camera(self, camera: dict) -> None:
+        """A câmera guardada (anotação ou vista salva), com o botão da projeção acompanhando."""
+        from estructo.modelo.estado_vista import camera_de_dados
+        cam = camera_de_dados(camera)
+        self.cena.camera = cam
+        self.renderer.definir_camera(cam)
+        self.ortogonal.blockSignals(True)
+        self.ortogonal.setChecked(cam.ortogonal)
+        self.ortogonal.blockSignals(False)
+        self._rotular_projecao()
+
+    def aplicar_estado_3d(self, estado: dict, camera: dict | None = None) -> None:
+        """Volta ao estado guardado: modo e pavimento, visibilidade, corte (concluído, como no Trimble) e câmera.
+        Chaves de elementos que não existem mais ficam de fora sem erro (a cena só esconde o que existe)."""
+        from estructo.cena3d import RegiaoCorte
+        from estructo.modelo.estado_vista import completar, corte_de_dados
+        e = completar(estado)
+        cena = self.cena
+        pavs = {p.id for p in cena.edificio.pavimentos} if cena.edificio is not None else set()
+        pav = e["pavimento"] if e["pavimento"] in pavs else None
+        self.modo.blockSignals(True)
+        self.modo.setCurrentIndex(max(0, self.modo.findData(e["modo"])))
+        self.modo.blockSignals(False)
+        cena.definir_modo(e["modo"], pav)
+        cena.ocultos = frozenset(e["ocultos"])
+        cena.isolados = None if e["isolados"] is None else frozenset(e["isolados"])
+        cena.transparentes = frozenset(e["transparentes"])
+        cena.opacidades = {k: float(v) for k, v in e["opacidades"].items()}
+        cena.cores = {k: tuple(float(c) for c in v) for k, v in e["cores"].items()}
+        cena.renderer.definir_cores(cena.cores_efetivas())
+        cena._avisar_visibilidade()
+        # corte: tudo desligado e o guardado ligado sem disparar os botões (que criariam um corte padrão)
+        self._tirar_manipulador()
+        self.plano_concluido = False
+        self.contorno_plano = []
+        self._desmarcar_planos()
+        self.caixa_corte.blockSignals(True)
+        self.caixa_corte.setChecked(False)
+        self.caixa_corte.blockSignals(False)
+        self._desmarcar_corte_planta()
+        corte = corte_de_dados(e["corte"])
+        cena.cortar(corte)
+        tipo = e["corte"].get("tipo") if e["corte"] else None
+        if tipo == "plano":
+            acao = self.planos.get(e["corte"].get("direcao", "Livre")) or self.planos["Livre"]
+            acao.blockSignals(True)
+            acao.setChecked(True)
+            acao.blockSignals(False)
+            self.concluir_plano()
+        elif tipo == "caixa":
+            self.caixa_corte.blockSignals(True)
+            self.caixa_corte.setChecked(True)
+            self.caixa_corte.blockSignals(False)
+        elif isinstance(corte, RegiaoCorte):
+            self.corte_planta.blockSignals(True)
+            self.corte_planta.setEnabled(True)
+            self.corte_planta.setChecked(True)
+            self.corte_planta.setText(f"Corte da planta {corte.titulo}".strip())
+            self.corte_planta.blockSignals(False)
+        if camera:
+            self.aplicar_camera(camera)
+        self.desenhar()
+        self._avisar_mudancas()
+        self._camera_mudou()
+
+    # --- marcações (thread «Visualizador 3D», 27/11/2026) ------------------------------------------------------
+    def marcacoes(self):
+        """A camada das marcações desta vista (criada na primeira vez)."""
+        if self.camada_marcacoes is None:
+            from estructo_ui.vista3d.marcacoes import CamadaMarcacoes
+            self.camada_marcacoes = CamadaMarcacoes(self.renderer)
+        return self.camada_marcacoes
+
+    def definir_modo_marcacao(self, tipo: str | None) -> None:
+        """Liga a ferramenta de marcação `tipo` (Nuvem, Seta, Linha, Texto, Desenho) ou desliga (None)."""
+        if tipo is not None:
+            self.definir_modo_medicao(None)
+            self.encerrar_volumetria()
+        self.modo_marcacao = tipo
+        self._traco = []
+        if self.camada_marcacoes is not None:
+            self.camada_marcacoes.previa = None
+        self.desenhar()
+
+    def _marcacao_do_traco(self, tela) -> Marcacao:
+        c = self.marcacoes()
+        if self.modo_marcacao == "Desenho":
+            pontos = [c.ponto_3d(*p) for p in tela]
+        else:
+            pontos = [c.ponto_3d(*tela[0]), c.ponto_3d(*tela[-1])]
+        return Marcacao(self.modo_marcacao, pontos, cor=self.cor_marcacao)
+
+    def comecar_marcacao(self, x: float, y: float) -> None:
+        self._traco = [(float(x), float(y))]
+
+    def continuar_marcacao(self, x: float, y: float) -> None:
+        if not self._traco:
+            return
+        if self.modo_marcacao == "Desenho":
+            if math.dist(self._traco[-1], (x, y)) >= 3.0:        # um ponto a cada 3 px do traço
+                self._traco.append((float(x), float(y)))
+        else:
+            self._traco[1:] = [(float(x), float(y))]
+        c = self.marcacoes()
+        c.previa = self._marcacao_do_traco(self._traco) if len(self._traco) >= 2 else None
+        self.desenhar()
+
+    def terminar_marcacao(self, x: float, y: float) -> Marcacao | None:
+        """Fim do arrasto: a marcação entra na vista (um clique sem arrasto não marca nada). No texto, pede o texto."""
+        if not self._traco:
+            return None
+        self.continuar_marcacao(x, y)
+        tela, self._traco = self._traco, []
+        c = self.marcacoes()
+        c.previa = None
+        if len(tela) < 2 or math.dist(tela[0], tela[-1]) <= TOLERANCIA_CLIQUE and self.modo_marcacao != "Desenho":
+            self.desenhar()
+            return None
+        m = self._marcacao_do_traco(tela)
+        if m.tipo == "Texto":
+            m.texto = (self.pedir_texto() or "").strip()
+            if not m.texto:
+                self.desenhar()
+                return None
+        c.marcacoes.append(m)
+        self.desenhar()
+        return m
+
+    def pedir_texto(self) -> str:
+        """O texto da marcação Texto (os testes trocam por uma função)."""
+        from PySide6.QtWidgets import QInputDialog
+        texto, ok = QInputDialog.getText(self, "Texto da marcação", "Texto:")
+        return texto if ok else ""
+
+    def desfazer_marcacao(self) -> None:
+        if self.camada_marcacoes is not None and self.camada_marcacoes.marcacoes:
+            self.camada_marcacoes.marcacoes.pop()
+            self.desenhar()
+
+    def limpar_marcacoes(self) -> None:
+        if self.camada_marcacoes is not None:
+            self.camada_marcacoes.limpar()
+            self.desenhar()
+
     # --- medição 3D (pedidos de 10/11/2026) -----------------------------------------------------
     def definir_modo_medicao(self, modo: str | None) -> None:
         if modo is not None:
             self.encerrar_volumetria()            # N.2b: um modo de cada vez (e um só atalho de Esc ligado)
+            if self.modo_marcacao is not None:
+                self.definir_modo_marcacao(None)
         for m, acao in self.modos_medicao.items():
             acao.blockSignals(True)
             acao.setChecked(m == modo)
@@ -1347,6 +1824,13 @@ class Vista3D(QWidget):
         from estructo.cena3d import PlanoCorte as _Plano
         from estructo.geometria.secao_corte import poligono_do_plano_na_caixa
         corte = self.cena.corte
+        if isinstance(corte, CaixaCorte) and self._manipulador is not None:
+            # caixa concluída, como no Trimble: some o manipulador amarelo; ficam as arestas finas da caixa
+            self._manipulador.Off()
+            self._manipulador = None
+            self.concluir_plano_acao.setEnabled(False)
+            self.desenhar()
+            return True
         if not isinstance(corte, _Plano) or self.plano_concluido:
             return False
         caixa = self._caixa_mostrada()
@@ -1480,12 +1964,26 @@ class Vista3D(QWidget):
         self.concluir_plano_acao.setEnabled(True)
         self.excluir_plano_acao.setEnabled(True)
 
+    @staticmethod
+    def _caixa_como_trimble(rep) -> None:
+        """Caixa em edição como a do Trimble (tm-61): faces amarelas translúcidas, contorno e alças amarelos."""
+        amarelo, claro = (0.992, 0.796, 0.078), (1.0, 0.91, 0.62)
+        for prop, cor in ((rep.GetOutlineProperty(), amarelo), (rep.GetSelectedOutlineProperty(), amarelo),
+                          (rep.GetHandleProperty(), amarelo), (rep.GetSelectedHandleProperty(), claro)):
+            prop.SetColor(*cor)
+        rep.GetOutlineProperty().SetLineWidth(1.5)
+        for prop in (rep.GetFaceProperty(), rep.GetSelectedFaceProperty()):
+            prop.SetColor(*claro)
+            prop.SetOpacity(0.35)
+
     def _manipular_caixa(self, minimo, maximo) -> None:
         from vtkmodules.vtkInteractionWidgets import vtkBoxRepresentation, vtkBoxWidget2
         rep = vtkBoxRepresentation()
         rep.SetPlaceFactor(1.0)
         rep.PlaceWidget((minimo[0], maximo[0], minimo[1], maximo[1], minimo[2], maximo[2]))
         rep.HandlesOn()
+        if getattr(self.renderer, "aparencia_trimble", False):
+            self._caixa_como_trimble(rep)
         w = vtkBoxWidget2()
         w.SetInteractor(self.interator)
         w.SetRepresentation(rep)
@@ -1501,6 +1999,7 @@ class Vista3D(QWidget):
         w.AddObserver("InteractionEvent", mudou)
         w.On()
         self._manipulador = w
+        self.concluir_plano_acao.setEnabled(True)          # Enter conclui a caixa também
 
     # --- conteúdo ------------------------------------------------------------------------------
     def carregar(self, edificio, pavimento_id: str | None = None, modo: str | None = None,
@@ -1524,6 +2023,7 @@ class Vista3D(QWidget):
             self.medicoes, self._pontos_medicao = [], []
             self._desenhar_medicoes()
         self._refazer_contorno_plano()
+        self.modeloRecarregado.emit()
         self.desenhar()
 
     def aplicar(self, diferenca) -> set[str]:
@@ -1531,6 +2031,8 @@ class Vista3D(QWidget):
         if self.cena.edificio is None or (diferenca.edificio_id and diferenca.edificio_id != self.cena.edificio.id):
             return set()
         afetados = self.cena.aplicar(diferenca)
+        if afetados:
+            self.modeloRecarregado.emit()
         self.desenhar()
         return afetados
 

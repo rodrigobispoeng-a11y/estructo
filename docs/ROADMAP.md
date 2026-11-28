@@ -566,11 +566,15 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     Eng. Rodrigo
     (28/11: forças batem com o Mod-Padrão atual, 0,6 % no momento de tombamento; rigidez 1,8× pela ligação viga–pilar,
     D-188, e o Eng. Rodrigo decidiu não mudar ainda; critério segue desligado)
-  - [ ] S.11c Parâmetro α (15.5.2) e relatório de estabilidade global por caso e combinação (como o PORALF: CTot, M1,
+  - [x] S.11c Parâmetro α (15.5.2) e relatório de estabilidade global por caso e combinação (como o PORALF: CTot, M1,
     M2, γz, FAVt, α), com a árvore de explicação (PLANEJAMENTO 6.5); oráculo IBRACON 12.7.5 e 12.7.6
     - [x] S.11c1 α e relatório por caso de vento no domínio (`analitico/estabilidade.py`: ΔB da barra unitária, (EI)eq,
       α1 pelo critério `alfa1_contraventamento`, CTot/CHor/M1/M2/γz do caso simples; D-369)
-    - [ ] S.11c2 Relatório na tela, com as combinações (γz e FAVt) e a árvore de explicação
+    - [x] S.11c2 Relatório na tela, com as combinações (γz e FAVt) e a árvore de explicação (janela «Estabilidade
+      global» da aba Análise › Estabilidade, `estructo_ui/janelas/estabilidade_global.py`; `estabilidade.do_edificio`,
+      `relatorio_combinacoes` e `explicar_*`; FAVt pelas hipóteses da D-370, critérios `favt_deslocamento_*`)
+    - [x] S.11c3 Oráculo do γz pelo exemplo resolvido do IBRACON (vol. 2, 12.7.6), para fechar o S.11c
+      (`estabilidade.gama_z_por_pisos` com as direções X e Y do livro, e o γz do pórtico igual ao tabular por piso)
   - [ ] S.11d Deslocamentos horizontais no ELS (13.3: H/1700 no topo, h/850 entre pisos, 30 % do vento; IBRACON 12.7.7)
   - [ ] S.11e P-Δ (G09): análise de 2ª ordem iterativa para γz acima de 1,3 e como alternativa ao 0,95·γz (RM2M1 do
     TQS); oráculo de livro a escolher (Kimura, IBRACON)
@@ -1387,13 +1391,15 @@ Dúvidas D-200 a D-219.
   - [x] Q.5g1 B4: tirante do fundo pela integração das tensões do sólido, na largura toda e por faixa de linha de
     estacas (`blocos/integracao.py`, D-651), com oráculo da flexão linear à mão
   - [x] Q.5g2 B4 no visualizador do sólido e no quadro ao lado da treliça (B3) e do CEB-70 (B2), depois do #635
-  - [ ] Q.5g3 B5 otimização topológica, só para comparar
+  - [x] Q.5g3 B5 otimização topológica, só para comparar
     - [x] Q.5g3a Motor SIMP sobre a malha do sólido (`blocos/topologia.py`): densidade por elemento, p = 3, filtro de
       densidade, critério de otimalidade, volume pela fração pedida; carga só dos pilares e regiões do pilar e das
       estacas cheias (hipóteses); oráculos: escala da densidade uniforme, diferença central e caminho de carga do
       bloco de 4 estacas
-    - [ ] Q.5g3b B5 na janela do sólido (camada dos elementos com ρ ≥ 0,5) e no quadro ao lado do B3 e do B4 (captura
-      e ok visual)
+    - [x] Q.5g3b B5 na janela do sólido: aba «Topologia (B5)» (fração de volume, elementos com ρ ≥ limite coloridos
+      pela densidade, cálculo fora da linha da interface) e aba «Treliça na topologia (B5)» com a densidade média ao
+      longo de cada barra da treliça B3 (`topologia.densidade_nas_barras`); captura em
+      docs/capturas/Q.5g3b-topologia-b5.png
 - [x] Q.6a Armaduras complementares (distribuição, exigência de suspensão, laterais e superior) e pressão de contato
   sob o pilar (21.2.1) (D-241)
 - [x] Q.6b Armadura de pele das faces laterais e do topo por Araújo (2012), quantidade da 22.7.4.1.5 (D-241)
@@ -1445,6 +1451,9 @@ Dúvidas D-200 a D-219.
   escolhida em Bielas e tirantes preenche os extremos e pode ser desligada direto; no bloco do modelo, pelos comandos de
   domínio com desfazer, com o nome do pilar na tela e o id interno no modelo (captura em
   docs/capturas/Q.8b4-edicao-trelica.png)
+- [x] Q.8b5 3D do visualizador com o tipo dos nós (esfera na cor da classe CCC, CCT ou CTT da verificação dos nós,
+  Q.5f; um rótulo por pilar com a maior taxa e rótulo só nos nós de estaca que não atendem, sem sobreposição) e
+  os eixos x, y, z do bloco; camadas próprias e legenda (captura em docs/capturas/Q.8b5-tipo-dos-nos.png)
 - [ ] Q.8b Visualizador: cortes 2D, comparação de métodos lado a lado, verificações (Q.5f/Q.6), campos de tensão no
   visual do All-Block, ligação com a janela principal (bloco escolhido na planta de fundação); planta com o
   aproveitamento das estacas em cor, cotas e troca combinação/envoltória; 3D com triedro, tipo dos nós (CCC/CCT/CTT,

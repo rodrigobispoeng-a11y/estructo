@@ -34,6 +34,8 @@ COR_STATUS = {"Pendente": CORES.vermelho, "Em análise": CORES.ambar, "Resolvida
               "Cancelada": CORES.texto_desabilitado}
 MINIATURA = (168, 96)          # px, captura no cartão do item
 VISTA = (560, 320)             # px, captura no painel do item
+LARGURA_MARCA = 64             # px, coluna «resolvido» de cada comentário
+LARGURA_BOTAO_COMENTARIO = 92  # px, Resolver/Reabrir e Apagar com a mesma largura: ícones alinhados
 
 
 def disciplinas_da_tela(anotacoes: list[Anotacao]) -> list[str]:
@@ -430,10 +432,13 @@ class JanelaRelatorioCompatibilizacao(QDialog):
             t.setFont(fonte)
             t.setStyleSheet(f"color:{CORES.texto_desabilitado if resolvido else CORES.texto};")
             lay.addWidget(t, 1)
-            if resolvido:
-                marca = QLabel("resolvido")
-                marca.setStyleSheet(f"color:{CORES.verde_ok}; font-size:8pt;")
-                lay.addWidget(marca)
+            # colunas de largura fixa (pedido de 27/11/2026: ícones alinhados em todas as linhas)
+            marca = QLabel("resolvido" if resolvido else "")
+            marca.setObjectName("marcaResolvido")
+            marca.setFixedWidth(LARGURA_MARCA)
+            marca.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            marca.setStyleSheet(f"color:{CORES.verde_ok}; font-size:8pt;")
+            lay.addWidget(marca)
             b_res = QToolButton()
             b_res.setObjectName("resolverComentario")
             b_res.setIcon(icone("resolver_comentario"))
@@ -451,8 +456,10 @@ class JanelaRelatorioCompatibilizacao(QDialog):
             b_apa.setToolTip("Apaga o comentário (texto marcado: sai das marcações; a captura gravada não muda)"
                              if chave != DESCRICAO else "Apaga a descrição do item")
             b_apa.clicked.connect(lambda _c=False, k=chave: self.apagar(k))
-            lay.addWidget(b_res)
-            lay.addWidget(b_apa)
+            for b in (b_res, b_apa):
+                b.setFixedWidth(LARGURA_BOTAO_COMENTARIO)
+                b.setStyleSheet("text-align:left; padding-left:4px;")
+                lay.addWidget(b)
             item.setSizeHint(linha.sizeHint())
             self.lista_comentarios.addItem(item)
             self.lista_comentarios.setItemWidget(item, linha)

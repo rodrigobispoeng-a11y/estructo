@@ -321,6 +321,9 @@ def test_janela_em_cartoes_navega_disciplinas_itens_e_comenta(qtbot, tmp_path):
     assert j.item.marcacoes[0].resolvido
     assert j.lista_comentarios.item(0).data(Qt.ItemDataRole.UserRole).endswith("— resolvido")
     assert j.linhas_comentario[chave_texto].findChild(QToolButton, "resolverComentario").text() == "Reabrir"
+    # ícones alinhados: botões de mesma largura e coluna «resolvido» fixa em todas as linhas
+    larguras = {b.width() for linha in j.linhas_comentario.values() for b in linha.findChildren(QToolButton)}
+    assert len(larguras) == 1
     j.linhas_comentario[j.item.comentarios[-1].id].findChild(QToolButton, "apagarComentario").click()
     assert j.item.comentarios == [] and j.lista_comentarios.count() == 1
     j.passar_item(+1)

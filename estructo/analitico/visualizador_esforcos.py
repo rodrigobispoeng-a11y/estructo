@@ -370,3 +370,63 @@ def legenda_escala(nome: str, minimo: float, maximo: float) -> LegendaTQS:
     passo = (maximo - minimo) / N_FAIXAS
     cores = tuple(cor_escala(nome, maximo - (k + 0.5) * passo, minimo, maximo) for k in range(N_FAIXAS))
     return LegendaTQS(base.rotulos, cores, minimo, maximo)
+
+
+# --- isocurvas nas lajes (TQS V26, captura 04: «Mostrar isocurvas» no visualizador da grelha) ---------------------------
+def campo_das_lajes(c: Cena3D, casas: int = 4) -> tuple[list[tuple[float, float, float, float]], list[tuple[int, int, int]]]:
+    """O campo do resultado nas lajes para as isocurvas: (nós (x, y, z, valor), triângulos).
+
+    HIPÓTESE (D-728): o valor no nó da grelha é a média dos valores das pontas das barras de laje da cena que chegam a
+    ele (com o filtro de direção do visualizador, só as de X ou só as de Y). Os triângulos são os de Delaunay em planta
+    dos nós de cada cota, guardados os de três arestas sobre barras de laje e os de duas cuja terceira aresta é a
+    diagonal de um quadrilátero da malha (o canto oposto existe, ligado por barras): cada quadrado vira dois triângulos e
+    as aberturas, as reentrâncias e o lado de fora da laje ficam de fora. Interpolação linear no triângulo: a isocurva de um campo linear sai reta, no lugar exato."""
+    def chave(p):
+        return tuple(round(float(q), casas) for q in p)
+    soma: dict[tuple, list[float]] = {}
+    arestas: set[frozenset] = set()
+    for d in c.diagramas.values():
+        if d.tipo != "laje" or len(d.pontos) < 2:
+            continue
+        a, b = d.pontos[0], d.pontos[-1]
+        ka, kb = chave(a.base), chave(b.base)
+        for k, p in ((ka, a), (kb, b)):
+            s = soma.setdefault(k, [0.0, 0])
+            s[0] += p.valor
+            s[1] += 1
+        if ka != kb:
+            arestas.add(frozenset((ka, kb)))
+    vizinhos: dict[tuple, set] = {}
+    for e in arestas:
+        a, b = tuple(e)
+        vizinhos.setdefault(a, set()).add(b)
+        vizinhos.setdefault(b, set()).add(a)
+    chaves = sorted(soma)
+    nos = [(k[0], k[1], k[2], soma[k][0] / soma[k][1]) for k in chaves]
+    indice = {k: i for i, k in enumerate(chaves)}
+    tri: list[tuple[int, int, int]] = []
+    por_cota: dict[float, list[tuple]] = {}
+    for k in chaves:
+        por_cota.setdefault(k[2], []).append(k)
+    from scipy.spatial import Delaunay
+    for ks in por_cota.values():
+        if len(ks) < 3:
+            continue
+        try:
+            dl = Delaunay([(k[0], k[1]) for k in ks])
+        except Exception:                      # pontos colineares: sem área, sem isocurva
+            continue
+        for s in dl.simplices:
+            v = [ks[int(i)] for i in s]
+            livres = [i for i in range(3) if frozenset((v[i], v[(i + 1) % 3])) not in arestas]
+            if len(livres) == 1:
+                # a aresta livre tem de ser a diagonal de um quadrilátero da malha: o canto oposto ao terceiro
+                # vértice existe (ligado por barras às duas pontas); na reentrância ele falta
+                p, q = v[livres[0]], v[(livres[0] + 1) % 3]
+                r = v[(livres[0] + 2) % 3]
+                if not (vizinhos.get(p, set()) & vizinhos.get(q, set())) - {r}:
+                    continue
+            elif livres:
+                continue
+            tri.append(tuple(indice[q] for q in v))
+    return nos, tri

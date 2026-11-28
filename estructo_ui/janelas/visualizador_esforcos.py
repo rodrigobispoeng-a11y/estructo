@@ -139,6 +139,57 @@ def linhas_somatorio(s) -> list[str]:
     return linhas
 
 
+def atores_isocurvas(cena: ve.Cena3D, valores=None, escala_cor: str = ve.ESCALA_PADRAO, conversor=None):
+    """As isocurvas do resultado nas lajes da grelha (TQS V26, captura 04, «Mostrar isocurvas»): o campo de
+    `ve.campo_das_lajes` (D-728) cortado nos `valores` (na unidade da tela; padrão: as divisas das faixas da legenda),
+    cada curva na cor da sua faixa. None sem lajes na cena."""
+    from vtkmodules.vtkCommonCore import vtkDoubleArray, vtkPoints
+    from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
+    from vtkmodules.vtkFiltersCore import vtkContourFilter
+    from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+    apresentar_ = conversor or apresentar
+    nos, tri = ve.campo_das_lajes(cena)
+    if not tri:
+        return None
+    lo, hi = (apresentar_(cena.minimo, cena.grandeza)[0], apresentar_(cena.maximo, cena.grandeza)[0])
+    legenda = ve.legenda_escala(escala_cor, lo, hi)
+    if valores is None:
+        # as divisas da legenda que caem no intervalo das lajes; se a legenda é dominada pelas vigas e sobram menos de
+        # 3, o intervalo das lajes em N_FAIXAS faixas (D-728, item 3), cada curva ainda na cor da legenda geral
+        vl = [apresentar_(n[3], cena.grandeza)[0] for n in nos]
+        a0, a1 = min(vl), max(vl)
+        valores = [v for v in legenda.rotulos[1:-1] if a0 < v < a1]
+        if len(valores) < 3 and a1 > a0:
+            valores = [a0 + (a1 - a0) * k / ve.N_FAIXAS for k in range(1, ve.N_FAIXAS)]
+    pts, cel, val = vtkPoints(), vtkCellArray(), vtkDoubleArray()
+    val.SetName("valor")
+    for x, y, z, v in nos:
+        pts.InsertNextPoint(x, y, z + 0.005)          # um fio acima da malha, para não brigar com as barras
+        val.InsertNextValue(apresentar_(v, cena.grandeza)[0])
+    for t in tri:
+        cel.InsertNextCell(3, t)
+    poly = vtkPolyData()
+    poly.SetPoints(pts)
+    poly.SetPolys(cel)
+    poly.GetPointData().SetScalars(val)
+    iso = vtkContourFilter()
+    iso.SetInputData(poly)
+    for k, v in enumerate(valores):
+        iso.SetValue(k, float(v))
+    iso.Update()
+    m = vtkPolyDataMapper()
+    m.SetInputData(iso.GetOutput())
+    m.SetLookupTable(tabela_de_cores(legenda, lo, hi))
+    m.SetScalarRange(lo, hi if hi > lo else lo + 1e-9)
+    m.ScalarVisibilityOn()
+    a = vtkActor()
+    a.SetMapper(m)
+    a.GetProperty().SetLineWidth(2.0)
+    a.GetProperty().LightingOff()
+    a.n_linhas = iso.GetOutput().GetNumberOfCells()
+    return a
+
+
 COR_INDEFORMADA = (0.72, 0.72, 0.72)     # cinza claro fino, como a indeformada do TQS V26 (captura 48)
 OPACIDADE_INDEFORMADA = 0.75
 
@@ -1333,6 +1384,12 @@ class VisualizadorEsforcos(QWidget):
                                            "«Mostrar indeformada» do TQS; desmarcado, só a deformada.",
                                            marcada=True, nome="acaoIndeformada")
         self.acao_indeformada.toggled.connect(lambda _v: self._desenhar_diagramas())
+        self.acao_isocurvas = self._acao("Isocurvas", "isocurvas_lajes", "Linhas de mesmo valor do resultado nas "
+                                         "lajes da grelha, nas divisas das faixas da legenda, como o «Mostrar "
+                                         "isocurvas» do TQS. O valor no nó é a média das barras de laje que chegam "
+                                         "a ele (com o filtro de direção, só X ou só Y).",
+                                         nome="acaoIsocurvasLajes")
+        self.acao_isocurvas.toggled.connect(lambda _v: self._desenhar_diagramas())
         self.acao_somatorio = self._acao("Somatório", "somatorio_reacoes", "Somatório das reações dos apoios (Fx, Fy, "
                                          "Fz, Mx, My, Mz) na combinação ou no caso escolhido, como o TQS; a tabela "
                                          "lista a reação de cada apoio. Momentos em torno da origem do modelo.",
@@ -1500,7 +1557,7 @@ class VisualizadorEsforcos(QWidget):
             ("Diagrama", [self._botao(self.acao_gradiente), self._botao_menu(self.acao_escala_diagrama)]
              + [self._botao(a, True) for a in self.acoes_valores.actions()]
              + [self._coluna_deslizantes(self.zoom, self.discretizacao, self.transparencia_diagrama)]),
-            ("Deslocamentos", [self._botao(self.acao_indeformada)]),
+            ("Deslocamentos", [self._botao(self.acao_indeformada), self._botao(self.acao_isocurvas)]),
             ("Vínculos", [self._botao(self.acoes_camadas["apoios"])]
              + [self._botao(a) for a in self.acoes_apoios.values()] + [self._botao(self.acao_somatorio)]),
             ("Modelo", [self._botao(a) for k, a in self.acoes_camadas.items() if k != "apoios"]),
@@ -1732,6 +1789,10 @@ class VisualizadorEsforcos(QWidget):
                                             self.texto.value(), sel,
                                             opacidade=1.0 - self.transparencia_diagrama.value() / 100.0,
                                             escala_cor=self.escala_cores)
+            if self.acao_isocurvas.isChecked() and not deformada:
+                iso = atores_isocurvas(self.cena, escala_cor=self.escala_cores)
+                if iso is not None:
+                    self._atores["isocurvas"] = [iso]
             if deformada and self.acao_indeformada.isChecked():
                 self._atores["indeformada"] = [ator_indeformada(self.cena)]
             if self.acao_somatorio.isChecked():

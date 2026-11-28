@@ -23,7 +23,8 @@ from estructo.fundacoes.blocos import campo as cp
 from estructo.fundacoes.blocos import flexivel as fl
 from estructo.fundacoes.blocos import solido as so
 from estructo.fundacoes.blocos.contrato import Bloco, Carregamento
-from estructo_ui.blocos.vista3d_bloco import COR_ESTACA, COR_PILAR, COR_REACAO, _tela_tem_opengl
+from estructo_ui.blocos.vista3d_bloco import COR_REACAO, _tela_tem_opengl
+from estructo_ui.tema import CORES, rgb
 
 FAIXAS = 10
 # escalas: compressão do amarelo ao vermelho, tração do azul claro ao azul escuro (como as referências); componentes
@@ -336,7 +337,7 @@ class Vista3DCampo(QWidget):
     def _pilares_estacas(self, h) -> list:
         out = []
         for p in self.bloco.pilares:
-            out.append(self._prisma(p.contorno(), h, h + 0.5 * h, COR_PILAR, 0.55))
+            out.append(self._prisma(p.contorno(), h, h + 0.5 * h, rgb(CORES.bloco_3d_pilar), 0.55))
         for e in self.bloco.estacas:
             if e.secao is not None:
                 cont = [(e.x + q[0], e.y + q[1]) for q in e.secao]
@@ -344,7 +345,7 @@ class Vista3DCampo(QWidget):
                 r = e.diametro / 2
                 cont = [(e.x + r * math.cos(2 * math.pi * k / 24), e.y + r * math.sin(2 * math.pi * k / 24))
                         for k in range(24)]
-            out.append(self._prisma(cont, -0.6 * h, 0.0, COR_ESTACA, 0.55))
+            out.append(self._prisma(cont, -0.6 * h, 0.0, rgb(CORES.bloco_3d_estaca), 0.55))
         return out
 
     def _tracos(self, qual: str, fator: float) -> list:

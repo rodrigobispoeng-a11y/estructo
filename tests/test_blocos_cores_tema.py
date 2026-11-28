@@ -39,3 +39,10 @@ def test_vista3d_usa_o_fundo_do_tema(qtbot):
     qtbot.addWidget(v)
     assert v.ren.GetBackground() == pytest.approx(tema.rgb(tema.CORES.bloco_3d_fundo_topo))
     assert v.ren.GetBackground2() == pytest.approx(tema.rgb(tema.CORES.bloco_3d_fundo_base))
+
+
+def test_modulos_do_bloco_importam():
+    """Tirar as constantes de cor de `vista3d_bloco` não pode quebrar quem as importava (o campo de tensões)."""
+    import importlib
+    for arq in sorted((RAIZ).glob("*.py")):
+        importlib.import_module(f"estructo_ui.blocos.{arq.stem}")

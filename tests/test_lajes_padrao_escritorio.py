@@ -89,3 +89,53 @@ def test_continuidade_macica_pontas_retas():
             if p.papel == dm.NEGATIVA_CONTINUIDADE]
     assert cont and all(p.trechos[0] == 0 and p.trechos[2] == 0 for p in cont)
     assert all(p.comprimento_cm in (100, 120, 150, 200, 240, 300, 400, 600) for p in cont)
+
+
+def _plantas_duas_lajes():
+    from estructo.aplicacoes import laje_desenho as ld
+    from test_fatia_laje_continuidade import caso_duas
+    proj, ed, _ter = caso_duas(l=4.0, ly=5.0, carga=2.0, hv=0.6, tqs=False)
+    docs, _av = ld.documentos(proj, ed)
+    return docs
+
+
+def test_chamada_numa_linha_e_comecando_na_viga_no_ferro_curto():
+    """Prancha 016: «22 N2 φ 6.3 C/15 C=120» numa linha sobre a barra de 108 cm, a partir da ponta da viga. Laje
+    4,00 × 5,00, negativo de borda de x0: reta de −0,07 a 0,78 m; a chamada (mais larga que a reta) tem o centro
+    a meia largura da ponta da viga, para dentro da laje."""
+    from estructo.desenho import ferro_desenho as fd
+    from estructo.desenho.fonte_romans import largura_do_texto
+    neg = next(d for d in _plantas_duas_lajes() if "negativa" in d.nome.lower())
+    mm = 50 / 1000
+    for o in neg.objetos:
+        f = o.ferro
+        if f is None or f.marca != 1:
+            continue
+        textos = fd._textos_laje(f, mm)
+        cham = [t for t in textos if " C=" in t.texto]
+        assert len(cham) == 1 and "C/" in cham[0].texto
+        pts = [tuple(p) for p in f.pontos]
+        reta = max(zip(pts, pts[1:]), key=lambda s: abs(s[0][0] - s[1][0]) + abs(s[0][1] - s[1][1]))
+        w = largura_do_texto(cham[0].texto, cham[0].altura_texto) * mm
+        k = 0 if abs(reta[0][1] - reta[1][1]) < 1e-9 else 1          # coordenada ao longo da barra
+        ponta_viga = reta[1][k] if pts[0] == reta[0] else reta[0][k]      # a ponta da reta junto da dobra
+        dentro = 1.0 if (reta[0][k] + reta[1][k]) / 2 > ponta_viga else -1.0
+        assert cham[0].pontos[0][k] == pytest.approx(ponta_viga + dentro * w / 2, abs=1e-6)
+
+
+def test_nome_da_laje_fora_das_barras_e_chamadas():
+    """O nome da laje («L1», «L2») não fica sobre barra, faixa ou texto de ferro (antes, a chamada do meio da faixa
+    positiva passava sobre «L1 h=10»)."""
+    from estructo.aplicacoes import laje_desenho as ld
+    mm = 50 / 1000
+    for doc in _plantas_duas_lajes():
+        ferros = [o.ferro for o in doc.objetos if o.ferro is not None]
+        segs = [s for f in ferros for s in ld._textos_como_segmentos(f, mm)]
+        segs += [(tuple(f.pontos[i]), tuple(f.pontos[i + 1])) for f in ferros for i in range(len(f.pontos) - 1)]
+        titulos = [o.anotacao for o in doc.objetos if o.nivel == ld.N_NOME and o.anotacao is not None
+                   and o.anotacao.texto in ("L1", "L2")]
+        assert len(titulos) == 2
+        for t in titulos:
+            x, y = t.pontos[0]
+            caixa = (x, y - 1.6 * ld.NOME_MM * mm, x + 0.6 * ld.NOME_MM * 2 * mm, y + ld.NOME_MM * mm)
+            assert not any(ld._caixa_cruza_segmento(caixa, a, b, 0.0) for a, b in segs), (doc.nome, t.texto)

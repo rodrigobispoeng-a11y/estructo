@@ -928,7 +928,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
 - [ ] P.6h6 Cortina com as camadas da sondagem (D-600: hoje solo homogêneo do empuxo efetivo)
 - [ ] P.6h7 Cortina integrada ao pórtico (D-600: hoje calculada isolada com aviso) e travada pelas lajes dos subsolos
 - [ ] P.6h8 Cortina atirantada (linhas de tirantes do app)
-- [ ] P.6i (pedido do coordenador de 13/11/2026 16h48, vindo da frente de Blocos: a «Sapata associada» do botão
+- [x] P.6i (pedido do coordenador de 13/11/2026 16h48, vindo da frente de Blocos: a «Sapata associada» do botão
   Associar pilares está bloqueada porque a sapata não é elemento do modelo) Sapata isolada, associada e com viga
   alavanca como elementos do modelo, no padrão do bloco (Q.2b1/Q.2b2). Domínio combinado com a frente de Blocos
   (mesma ligação pilar → fundação, arranques e cargas na base dos pilares; esforços pelo `ArranquePilar`)
@@ -943,26 +943,27 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.6i2 Lançamento na planta de fundação: janela com prévia e cotas, seleção de pilares, Enter ou botão direito
     insere; sapata associada pela seleção de dois ou mais pilares (libera o «Sapata associada» do Associar pilares);
     viga alavanca pela escolha da sapata de divisa e do pilar de equilíbrio
-  - [ ] P.6i3 3D e planta (sólidos, cotas, hachura) e propriedades; dimensionamento pelo motor do SapataCalc (P.6a)
+  - [x] P.6i3 3D e planta (sólidos, cotas, hachura) e propriedades; dimensionamento pelo motor do SapataCalc (P.6a)
     com as armaduras como resultado, só leitura; liga ao P.6a3b (editor da sapata) pela sapata escolhida
     - [x] P.6i3a Sólidos 3D da sapata (reta ou chanfrada até a plataforma, D-277) e da viga alavanca; linhas da
       chanfrada em planta
     - [x] P.6i3b Propriedades no inspector e edição por dois cliques (janela do lançamento preenchida)
     - [x] P.6i3c Liga ao editor da sapata (P.6a3b) e da viga alavanca (P.6a4d2c) pela sapata escolhida (dados da forma
       e dos pilares vindos do modelo)
-    - [ ] P.6i3d Dimensionamento pelo motor do SapataCalc (tensões no solo, flexão, punção) com os esforços da base
+    - [x] P.6i3d Dimensionamento pelo motor do SapataCalc (tensões no solo, flexão, punção) com os esforços da base
       dos pilares; armaduras como resultado, só leitura
       - [x] P.6i3d1 Contato rígido unilateral (tensões no solo com descolamento, porta do `contact.py` do SapataCalc)
         e verificações do solo: área comprimida mínima (NBR 6122:2022, 7.6.2) e pressão de borda × σadm (6.3.2)
       - [x] P.6i3d2 Esforços da base dos pilares por combinação na sapata (arranques, como os blocos) e peso próprio
       - [x] P.6i3d3 Flexão e cortante nas seções de referência (porta do `design.py`): sapata de um pilar (isolada e
         de divisa), CEB-70, seção real da chanfrada, cortante 19.4.1, classificação 22.6.1
-      - [ ] P.6i3d3b Flexão e cortante da associada (cortes em toda a largura, faixa transversal sob cada pilar) e
+      - [x] P.6i3d3b Flexão e cortante da associada (cortes em toda a largura, faixa transversal sob cada pilar) e
         tirantes da sapata rígida (22.6.3), concentração da armadura junto ao pilar na flexível (CEB-70), ancoragem, armadura de
-        punção e contorno conjunto dos pilares próximos
+        punção e contorno conjunto dos pilares próximos (calculados pelo motor do SapataCalc desde o Q.9g4; conferidos à
+        mão pelo caminho do modelo em `tests/test_sapata_p6i3d3b.py`, 28/11/2026)
       - [x] P.6i3d4 Punção (contornos C e C', bordas): pilar retangular alinhado de sapata de um pilar; armadura de
         punção e contorno conjunto da associada ficam para o P.6i3d3b
-      - [ ] P.6i3d5 Resultado na tela (só leitura), Central de avisos e armadura levada ao editor (P.6i3c)
+      - [x] P.6i3d5 Resultado na tela (só leitura), Central de avisos e armadura levada ao editor (P.6i3c)
         - [x] P.6i3d5a Cálculo completo da sapata lançada (solo, flexão, cortante, punção, envoltória da armadura) e
           avisos SAP-01 a SAP-10 na Central (origem "sapatas")
         - [x] P.6i3d5b Janela "Calcular sapata" (esforços por pilar e caso, resultado só leitura), σadm e Df na tela

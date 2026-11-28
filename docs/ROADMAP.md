@@ -1456,6 +1456,10 @@ Dúvidas D-200 a D-219.
 - [x] Q.8b9 Cores das vistas do bloco (planta, cortes, 3D e lançamento) em tokens do tema (`bloco_*` em
   `estructo_ui.tema.Cores`, claro igual ao de antes, escuro próprio); ficam no domínio só as cores com significado
   (compressão, tração, classes dos nós, aproveitamento) (captura do escuro em docs/capturas/Q.8b9-cores-tema-escuro.png)
+- [x] Q.8b10 «Por quê?» dos nós (classe pela 22.3.2 com as barras ancoradas, limite com αv2 e fcd, tensão governante
+  entre as bielas e a pressão de contato, taxa, equilíbrio do nó) e das reações (método, parcelas do R1, força e
+  momento na cabeça, equilíbrio vertical conferido fora do método); o botão segue a aba à vista (captura em
+  docs/capturas/Q.8b10-por-que-nos-reacoes.png)
 - [ ] Q.8b Visualizador: cortes 2D, comparação de métodos lado a lado, verificações (Q.5f/Q.6), campos de tensão no
   visual do All-Block, ligação com a janela principal (bloco escolhido na planta de fundação); planta com o
   aproveitamento das estacas em cor, cotas e troca combinação/envoltória; 3D com triedro, tipo dos nós (CCC/CCT/CTT,

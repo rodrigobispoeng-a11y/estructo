@@ -211,3 +211,20 @@ def test_revisao_filtro_volta_a_mostrar_sobrescritas(qtbot):
     assert j.visiveis() == ["gama_s"]
     j.remover()   # remove a única sobrescrita: sai do filtro na hora
     assert j.visiveis() == []
+
+
+def test_iu4_valor_visivel_e_nomes_da_arvore_inteiros(qtbot):
+    """IU.4 (28/11/2026): o nome mais longo do critério não empurra o «Valor efetivo» para fora da janela; o nome
+    inteiro fica na dica; a árvore abre na largura dos nomes; as sobrescritas não tomam metade da janela."""
+    from estructo_ui.janelas.criterios import ALTURA_MAX_SOBRESCRITAS, LARGURA_MAX_CRITERIO
+    j = _janela(qtbot, _projeto())
+    assert j.lista.columnWidth(0) <= LARGURA_MAX_CRITERIO
+    fim_do_valor = j.lista.columnViewportPosition(1) + j.lista.columnWidth(1)
+    assert 0 <= j.lista.columnViewportPosition(1) and fim_do_valor <= j.lista.viewport().width()
+    r = [d.chave for d in cr.CATALOGO].index("gama_c")
+    assert cr.CATALOGO[r].rotulo in j.lista.item(r, 0).toolTip()
+    metricas = j.arvore.fontMetrics()
+    for i in range(j.arvore.topLevelItem(0).childCount()):
+        grupo = j.arvore.topLevelItem(0).child(i)
+        assert j.arvore.minimumWidth() >= metricas.horizontalAdvance(grupo.text(0)) + j.arvore.indentation()
+    assert j.pilha.maximumHeight() == ALTURA_MAX_SOBRESCRITAS

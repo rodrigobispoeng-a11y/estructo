@@ -1228,6 +1228,14 @@ class ProcessamentoMixin:
         self._calculadora_muro.show()
         return self._calculadora_muro
 
+    def abrir_calculadora_puncao(self):
+        """P.12b4: calculadora de punção isolada (motor do CalcPunc, o mesmo da punção do modelo), em janela própria.
+        Nada entra no projeto."""
+        from estructo_ui.janelas.calculadora_puncao import CalculadoraPuncao
+        self._calculadora_puncao = vigiar_verificacao(CalculadoraPuncao())
+        self._calculadora_puncao.show()
+        return self._calculadora_puncao
+
     def abrir_calculadora_alavanca(self):
         """P.12b2: calculadora de viga alavanca isolada. Ainda não há motor de dimensionamento da viga alavanca (os
         esforços chegam com o G04T/G10A): abre o editor da sapata de divisa com viga alavanca (P.6a4) fora do modelo,

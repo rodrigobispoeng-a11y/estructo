@@ -929,9 +929,30 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
 - [x] P.6h5 Cortina secante (D-600: a fatia 1 recusava): primária e secundária (D e Dp) pelo motor do app, igual ao
   MuroCalc em 2 casos (`tests/test_cortina_p6h5.py`); detalhe só das secundárias (armadas), primárias sem armadura no
   corte típico; típicos com «SECANTES»
-- [ ] P.6h6 Cortina com as camadas da sondagem (D-600: hoje solo homogêneo do empuxo efetivo)
-- [ ] P.6h7 Cortina integrada ao pórtico (D-600: hoje calculada isolada com aviso) e travada pelas lajes dos subsolos
-- [ ] P.6h8 Cortina atirantada (linhas de tirantes do app)
+- [x] P.6h6 Cortina com as camadas da sondagem (D-600 hipótese 3; D-683: correlações do NSPT do MuroCalc, argila
+  com o empuxo da cortina, furo mais próximo ou escolhido, NA da cortina senão o do furo)
+- [x] P.6h7 Cortina integrada ao pórtico (D-600: hoje calculada isolada com aviso) e travada pelas lajes dos subsolos
+  - [x] P.6h7a Travada pelas lajes dos subsolos (fases do app: balanço até o fundo, depois lajes rígidas em repouso; D-684)
+  - [x] P.6h7b Reações das lajes no pórtico como carga horizontal (caso Empuxo; estacas fora do pórtico, decisão de
+    28/11/2026; repartição na planta D-685)
+- [x] P.6h8 Cortina atirantada (linhas de tirantes do app)
+  - [x] P.6h8a Linhas de tirantes na cortina (tabela no painel), fases automáticas pela folga do critério e cálculo pelo
+    motor do app com as verificações dos tirantes (D-686; igual ao MuroCalc, caso C11)
+  - [x] P.6h8b Tirantes na escavação e lajes dos subsolos na fase final (D-686 a, D-688)
+  - [x] P.6h8c Tirantes no corte típico (interrompidos, bulbo, cotas reais, chamada girada como o GEO5; D-687; cabeça e detalhe 1:10 aprovados em 28/11)
+    [validação visual]; armação da longarina e quantitativo dos tirantes depois
+- [x] P.6h9 Janela de análise da cortina (pedido do Eng. Rodrigo de 28/11/2026), no estilo do visualizador do pórtico,
+  só com a cortina: diagramas de empuxo, M, V e deslocamento por fase e a envoltória das fases, apoios com as reações,
+  tabela dos valores [validação visual; aprovada em 28/11]
+  - [x] P.6h9b Prévia das fases geradas na janela de tirantes (só leitura; escolha do Eng. Rodrigo em 28/11)
+  - [x] P.6h9c Veredito da cortina (passa ou não): faixa e aba «Verificações» na análise e no cálculo, situação no
+    painel e o círculo com «!» da consistência na planta (escolha do Eng. Rodrigo em 28/11) [validação visual]
+- [x] P.6h8d Armação da longarina dos tirantes (corte e tabela de ferros) e quantitativo dos tirantes na prancha; notas e
+  detalhes gerais da atirantada pelo DET-TIRANTES do escritório (3 partes, estacas dos croquis no passo do projeto);
+  D-721; aprovado pelo Eng. Rodrigo em 28/11/2026
+- [x] P.6h8e 3D de armaduras da cortina (pedido do Eng. Rodrigo de 28/11/2026): estacas, viga de coroamento,
+  longarinas e tirantes com bulbo montados na janela «Ferros em 3D», com a caixa deslizante de 5 m ao longo da cortina
+  e a verificação de choques e cobrimentos [validação visual] (aprovado pelo Eng. Rodrigo em 28/11, com a D-720)
 - [x] P.6i (pedido do coordenador de 13/11/2026 16h48, vindo da frente de Blocos: a «Sapata associada» do botão
   Associar pilares está bloqueada porque a sapata não é elemento do modelo) Sapata isolada, associada e com viga
   alavanca como elementos do modelo, no padrão do bloco (Q.2b1/Q.2b2). Domínio combinado com a frente de Blocos
@@ -1265,6 +1286,22 @@ Esforços importados do TQS antes do solver próprio (G04T); próprios depois do
   espaçamento máximos, com oráculo manual
 - [ ] L.5 Cortante sem armadura transversal e armadura de cisalhamento; punção (motor do CalcPunc) e colapso progressivo
 - [ ] L.6 ELS: flecha imediata e diferida com fissuração (D-133) e abertura de fissuras
+  - [x] L.6a (NL.1, frente «Flechas por grelha não linear», 28/11/2026) Armadura real das lajes maciças nas barras da
+    grelha não linear (`lajes/armadura_grelha.py`, D-820)
+  - [x] L.6b (NL.2) Grelha não linear por incrementos de carga com relaxação e curva carga × flecha
+    (`els_grelha.resolver_incremental`, D-821; o `resolver` de hoje não muda até a decisão)
+  - [x] L.6c (NL.3) Trocar a secante pela incremental nas flechas de vigas e lajes, com critérios (D-821 decidida em 28/11)
+  - [x] L.6d (NL.4) Flecha diferida por laje: αf com ρ′ da armadura real e a idade t0 em critério (17.3.2.1.2) (`lajes/flecha_diferida.py`, D-822)
+  - [x] L.6e (NL.5) Fluência dentro da grelha (módulo efetivo Ecs/(1 + φ), φ da Tabela 8.2) como alternativa ao αf (D-823)
+  - [x] L.6h Critérios do método da flecha diferida (αf ou fluência na grelha) e da umidade (D-824)
+  - [x] L.6f (NL.1b) Armadura real da treliçada e da nervurada (por vigota e por nervura; D-820 item 5)
+  - [x] L.6i Diferida das vigas pela fluência na grelha quando o critério pedir (um φ por pavimento, D-826)
+  - [x] L.6j Aço real das lajes na grelha das flechas das vigas (D-827)
+  - [x] L.6k Curva carga × flecha da grelha não linear (pontos das etapas, linear e fissuração) para o painel do botão Flechas
+  - [x] L.6l Fluência por elemento: φ pelo 2Ac/u de cada peça, critério `fluencia_escopo` (D-828)
+  - [x] L.6m Desempenho da grelha não linear sem mudar o resultado (cache do estádio II, sem hash por etapa, sem a resolução final repetida)
+  - [x] L.6m2 Solver guarda a geometria das barras entre as iterações (cartão: «Reuse geometry in the solver», 28/11)
+  - [x] L.6g (NL.6) Uma grelha não linear por pavimento com a armadura real de todas as vigas (D-825; lajes na fila)
 - [ ] L.7 Solução de barras, por situação: L.7a positivos em malha; L.7b negativos sobre apoios com comprimento por
   lado e alternância; L.7c bordas livres, furos e cantos; L.7d balanços e lajes rebaixadas; L.7e padronização de
   bitolas e espaçamentos e emendas pelo comprimento comercial; L.7f telas soldadas
@@ -1314,9 +1351,11 @@ Dúvidas D-200 a D-219.
   Enter ou botão direito inserem o bloco (sai a lista de pilares da janela)
 - [x] Q.3a R1 Nokkentved: método do FundaCalc `blocos/` reescrito em kN na convenção do contrato (a `Convencao` do
   TQS fica no leitor do Q.4); oráculos à mão no teste
-- [ ] Q.3a2 Oráculo de livro (edição e página) para 3 e 4 estacas no R1 e no R2, depois da D-208 (só bibliografia
+- [x] Q.3a2 Oráculo de livro (edição e página) para 3 e 4 estacas no R1 e no R2, depois da D-208 (só bibliografia
   técnica robusta, regra de 12/11/2026; trabalhos acadêmicos e cursos são só conferência; fontes em
   `docs/blocos/REFERENCIAS-BLOCOS.md`)
+  (28/11/2026: Alonso, *Exercícios de fundações*, p. 87–88, 6 e 8 estacas com momento nas duas direções; o
+  livro não traz exemplo de 3 ou 4 estacas com momento, e o método é o mesmo para qualquer n)
 - [x] Q.3b R2 bloco rígido de 6 GL (Schiel): estacas inclinadas e de rigidez diferente, mola transversal na cabeça,
   carga sem rigidez declarada como não absorvida; teste R2 = R1 nas hipóteses do R1
 - [x] Q.3b2a R2: estaca que não resiste à tração (iteração do conjunto ativo)

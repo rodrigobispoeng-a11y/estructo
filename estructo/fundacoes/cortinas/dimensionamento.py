@@ -143,9 +143,12 @@ def projeto_da_cortina(edificio, cortina, projeto=None) -> dict:
     solo = solo_da_cortina(edificio, cortina, projeto)
     lajes = lajes_da_cortina(edificio, cortina)
     tirantes = [mc.linha_para_app(l) for l in cortina.linhas_tirante]
-    if tirantes and lajes:
-        raise ValueError(f"{nome}: tirantes junto com as lajes dos subsolos ainda não são calculados (D-686 a; a "
-                         "cortina atirantada vale sem lajes travando)")
+    if tirantes and lajes:                   # P.6h8b: tirante e laje na mesma profundidade não cabem nas fases do app
+        for l in tirantes:
+            for pav_nome, z in lajes:
+                if abs(float(l["z"]) - z) < 0.05:
+                    raise ValueError(f"{nome}: a linha de tirantes a {float(l['z']):.2f} m coincide com a laje do "
+                                     f"{pav_nome}; afaste a linha ou retire-a")
     na_contido = (None if ef.nivel_agua is None else float(ef.nivel_agua)) if solo is None else solo.na_contido
     crit_app = mp.new_criteria_cortina()
     for chave, app in CRITERIOS.items():
@@ -188,6 +191,8 @@ def projeto_da_cortina(edificio, cortina, projeto=None) -> dict:
             s["criteria"]["cortina"]["tirantes"]["folga_fase"] = float(
                 _criterio(projeto, edificio, cortina, "cortinas_folga_fase_tirante"))
             c["fases"] = mti.gerar_fases(s)
+            if lajes:                        # P.6h8b (D-688): a escavação com os tirantes e a final com as lajes
+                c["fases"] = fases_atirantadas_travadas(c["fases"], H, lajes, tirantes)
         c["viga"].update(b=float(cortina.largura_viga), h=float(cortina.altura_viga))
         c["armadura"].update(cobrimento=_cobrimento(edificio, cortina), automatica=True)
         segmentos.append(s)
@@ -237,6 +242,24 @@ def fases_travadas(lajes) -> list[dict]:
                  apoios=[dict(cota=z, tipo="laje") for _n, z in lajes])]
 
 
+def fases_atirantadas_travadas(fases_tirantes, H, lajes, tirantes) -> list[dict]:
+    """P.6h8b (D-688): cortina atirantada e travada pelas lajes. A escavação segue as fases do gerador de tirantes do
+    app (item 8.47, escava até a folga abaixo de cada linha, instala e desce; NBR 11682:2009, 8.3 g); a fase «Final» do
+    gerador vira a escavação até o fundo com todas as linhas; depois a estrutura sobe e as lajes travam: na final ficam
+    as lajes (tipo «laje», rígidas) e só as linhas PERMANENTES; as provisórias (NBR 5629:2018, B.2.3) são desativadas,
+    as lajes levam a carga. Empuxo em repouso na final, como na travada (D-684)."""
+    fases = [dict(f) for f in fases_tirantes if not f.get("final")]
+    todas = [dict(tipo="tirante", linha=k + 1) for k in range(len(tirantes))]
+    if not fases or fases[-1].get("cota_escavacao") is None or float(fases[-1]["cota_escavacao"]) < H - 1e-9 \
+            or len(fases[-1].get("apoios") or []) < len(tirantes):
+        fases.append(dict(nome=f"{len(fases) + 1}: escavação até {H:.2f} m".replace(".", ","), final=False,
+                          cota_escavacao=H, apoios=todas))
+    permanentes = [dict(tipo="tirante", linha=k + 1) for k, l in enumerate(tirantes) if l["carater"] == "permanente"]
+    fases.append(dict(nome="Travada pelas lajes", final=True, tipo_empuxo="repouso",
+                      apoios=[dict(cota=z, tipo="laje") for _n, z in lajes] + permanentes))
+    return fases
+
+
 def hipoteses_da_cortina(solo) -> tuple[str, ...]:
     if solo is None:
         return HIPOTESES
@@ -284,7 +307,11 @@ def dimensionar_cortina(edificio, cortina, projeto=None) -> ResultadoCortina:
     if solo is not None:
         avisos.extend(solo.avisos)
     hip = hipoteses_da_cortina(solo)
-    if lajes_da_cortina(edificio, cortina):
+    if lajes_da_cortina(edificio, cortina) and cortina.linhas_tirante:
+        hip = (f"cortina atirantada ({len(cortina.linhas_tirante)} linha(s) de tirantes) e travada pelas lajes dos "
+               "subsolos, calculada isolada: escavação pelas fases de tirantes do app; na final as lajes e só os "
+               "tirantes permanentes (provisórios desativados; D-688)",) + hip[1:]
+    elif lajes_da_cortina(edificio, cortina):
         hip = ("cortina travada pelas lajes dos subsolos, calculada isolada (fases do app, item 8.37; D-684)",) + hip[1:]
     elif cortina.linhas_tirante:
         hip = (f"cortina atirantada ({len(cortina.linhas_tirante)} linha(s) de tirantes), calculada isolada; fases da "

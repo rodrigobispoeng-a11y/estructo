@@ -105,6 +105,8 @@ def murocalc(d, r_est):
             c["linhas_tirante"] = [dict(l, carater={"Provisório": "provisoria", "Permanente": "permanente"}[l["carater"]],
                                         fixacao=l["fixacao"].lower()) for l in d["linhas"]]
             c["fases"] = MT.gerar_fases(s)
+            if d.get("fases_app"):        # P.6h8b: a aba Fases editada depois do «Gerar» (final com as lajes)
+                c["fases"] = copy.deepcopy(d["fases_app"])
         segs.append(s)
     p["segments"] = segs
     p = MP.validate(p)
@@ -151,6 +153,27 @@ _LINHA = dict(alpha=15.0, s_t=2.5, L_l=8.0, L_b=6.0, D_b=0.15, q_s=150.0, A_s=80
 CASOS["C11 justaposta D60 H8 q10 atirantada (2,00 e 5,00 m)"] = dict(tipologia="Justaposta", diametro=0.60,
     espacamento=0.60, altura_escavacao=8.0, gama=18.0, phi=30.0, coesao=0.0, sobrecarga=10.0, metodo="Rankine",
     linhas=[dict(_LINHA, z=2.0), dict(_LINHA, z=5.0)])
+
+# P.6h8b (D-688): as linhas de C11, a de 5,00 m permanente, e as lajes do Térreo (0), Subsolo 01 (3,00) e Subsolo 02
+# (6,00); o Subsolo 03 no fundo (8,00) não trava. No app: «Gerar» e a aba Fases editada à mão: a «Final» do gerador
+# vira a escavação até 8,00 m com as duas linhas, e a final tem as três lajes rígidas e só a linha permanente (2),
+# empuxo em repouso
+CASOS["C12 justaposta D60 H8 q10 atirantada e travada pelas lajes"] = dict(tipologia="Justaposta", diametro=0.60,
+    espacamento=0.60, altura_escavacao=8.0, gama=18.0, phi=30.0, coesao=0.0, sobrecarga=10.0, metodo="Rankine",
+    integrado=True, linhas=[dict(_LINHA, z=2.0), dict(_LINHA, z=5.0, carater="Permanente")],
+    pavimentos=[("Fundação", -9.0, 1.0, "Fundação"), ("Subsolo 03", -8.0, 2.94, "Subsolo"),
+                ("Subsolo 02", -6.0, 2.0, "Subsolo"), ("Subsolo 01", -3.0, 3.0, "Subsolo"), ("Térreo", 0.0, 3.0, "Térreo")],
+    fases_app=[dict(nome="1: escavação até 2,50 m", final=False, cota_escavacao=2.5, apoios=[]),
+               dict(nome="Tirante 1", final=False, cota_escavacao=2.5, apoios=[dict(tipo="tirante", linha=1)]),
+               dict(nome="3: escavação até 5,50 m", final=False, cota_escavacao=5.5,
+                    apoios=[dict(tipo="tirante", linha=1)]),
+               dict(nome="Tirante 2", final=False, cota_escavacao=5.5,
+                    apoios=[dict(tipo="tirante", linha=1), dict(tipo="tirante", linha=2)]),
+               dict(nome="5: escavação até 8,00 m", final=False, cota_escavacao=8.0,
+                    apoios=[dict(tipo="tirante", linha=1), dict(tipo="tirante", linha=2)]),
+               dict(nome="Travada pelas lajes", final=True, tipo_empuxo="repouso",
+                    apoios=[dict(cota=0.0, tipo="laje"), dict(cota=3.0, tipo="laje"), dict(cota=6.0, tipo="laje"),
+                            dict(tipo="tirante", linha=2)])])
 
 CHAVES = ["n_estacas", "n_armadas", "s", "ficha", "comprimento", "Md", "Vd", "Mk", "Vk", "desloc_topo", "delta_topo", "z_pe"]
 

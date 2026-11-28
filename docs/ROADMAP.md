@@ -915,7 +915,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
 - [ ] P.6h8 Cortina atirantada (linhas de tirantes do app)
   - [x] P.6h8a Linhas de tirantes na cortina (tabela no painel), fases automáticas pela folga do critério e cálculo pelo
     motor do app com as verificações dos tirantes (D-686; igual ao MuroCalc, caso C11)
-  - [ ] P.6h8b Tirantes provisórios na escavação e lajes dos subsolos na fase final (D-686 a)
+  - [x] P.6h8b Tirantes na escavação e lajes dos subsolos na fase final (D-686 a, D-688)
   - [x] P.6h8c Tirantes no corte típico (interrompidos, bulbo, cotas reais, chamada girada como o GEO5; D-687; cabeça e detalhe 1:10 aprovados em 28/11)
     [validação visual]; armação da longarina e quantitativo dos tirantes depois
 - [ ] P.6i (pedido do coordenador de 13/11/2026 16h48, vindo da frente de Blocos: a «Sapata associada» do botão

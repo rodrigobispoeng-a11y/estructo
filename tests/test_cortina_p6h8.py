@@ -7,7 +7,8 @@ Oráculos:
 - força no tirante, à mão (estática, item 8.47 do app): T = R_h·s_t/cos α, com R_h a reação por metro da fase final;
   resistência do bulbo π·D_b·L_b·q_s/FS = π · 0,15 · 6 · 150/1,5 = 282,74 kN (NBR 5629:2018, B.2.4.1, provisório);
 - fases (gerador do app, NBR 11682:2009, 8.3 g): folga 0,50 m → escava até 2,50, tirante 1, escava até 5,50, tirante
-  2, final; folga 1,00 m → escava até 3,00 e 6,00.
+  2, final; folga 1,00 m → escava até 3,00 e 6,00;
+- atirantada e travada pelas lajes (P.6h8b, D-688): a mesma no MuroCalc com a aba Fases editada (caso C12).
 """
 import math
 
@@ -92,12 +93,58 @@ def test_sem_tirantes_nada_muda():
     assert r.hipoteses == dc.HIPOTESES
 
 
-def test_tirantes_com_lajes_ainda_nao():
-    pavs = [Pavimento("Fundação", -9.0, 1.0, "Fundação"), Pavimento("Subsolo 01", -3.0, 3.0, "Subsolo"),
-            Pavimento("Térreo", 0.0, 3.0, "Térreo")]
-    proj, ed, c = _caso(pavimentos=pavs, integrado=True)
+PAVS_SUBSOLOS = (("Fundação", -9.0, 1.0, "Fundação"), ("Subsolo 03", -8.0, 2.94, "Subsolo"),
+                 ("Subsolo 02", -6.0, 2.0, "Subsolo"), ("Subsolo 01", -3.0, 3.0, "Subsolo"), ("Térreo", 0.0, 3.0, "Térreo"))
+
+
+def _caso_com_lajes(**k):
+    proj, ed, c = _caso(pavimentos=[Pavimento(*p) for p in PAVS_SUBSOLOS], integrado=True, **k)
+    c.linhas_tirante[1].carater = "Permanente"
+    return proj, ed, c
+
+
+def test_atirantada_e_travada_igual_ao_murocalc():
+    """P.6h8b (D-688), caso C12 do `tools/comparar_cortina_murocalc.py` (28/11/2026): as linhas de C11, a de 5,00 m
+    permanente, e as lajes do Térreo (0), Subsolo 01 (3,00) e Subsolo 02 (6,00); o Subsolo 03 no fundo não trava. No
+    MuroCalc, «Gerar» e a aba Fases editada à mão: a «Final» do gerador vira a escavação até 8,00 m com as duas
+    linhas, e a final tem as três lajes rígidas e só a linha permanente, em repouso. Números do app, sem ajuste."""
+    proj, ed, c = _caso_com_lajes()
     r = dc.dimensionar_cortina(ed, c, proj)
-    assert r.erro is not None and "D-686" in r.erro
+    assert r.erro is None, r.erro
+    fases = r.projeto_app["segments"][0]["cortina"]["fases"]
+    assert [f["nome"] for f in fases] == ["1: escavação até 2,50 m", "Tirante 1", "3: escavação até 5,50 m",
+                                          "Tirante 2", "5: escavação até 8,00 m", "Travada pelas lajes"]
+    assert [a.get("linha") for a in fases[4]["apoios"]] == [1, 2]
+    final = fases[-1]
+    assert final["final"] and final["tipo_empuxo"] == "repouso"
+    assert [(a["tipo"], a["cota"]) for a in final["apoios"]] == [("laje", 0.0), ("laje", 3.0), ("laje", 6.0),
+                                                                 ("tirante", 5.0)]
+    t = r.trechos[0]
+    res = t.analise["resumo"]
+    assert t.ficha == pytest.approx(3.700000000000001, rel=1e-9)
+    assert t.Md == pytest.approx(103.51631381503222, rel=1e-9)
+    assert t.Vd == pytest.approx(104.35438524583056, rel=1e-9)
+    assert res["Mk"] == pytest.approx(73.94022415359444, rel=1e-9)
+    assert res["deslocamento"]["delta"] == pytest.approx(0.01580210442614359, rel=1e-4)   # D-663
+    a = t.armadura
+    assert (a["n"], a["diameter"], a["espiral"]["diameter"], a["espiral"]["passo"]) == (15, 10.0, 8.0, 0.10)
+    assert "travada pelas lajes" in r.hipoteses[0] and "D-688" in r.hipoteses[0]
+
+
+def test_atirantada_e_travada_todas_provisorias_saem_na_final():
+    """Com as duas linhas provisórias, a final só tem as lajes (D-688)."""
+    proj, ed, c = _caso_com_lajes()
+    c.linhas_tirante[1].carater = "Provisório"
+    r = dc.dimensionar_cortina(ed, c, proj)
+    assert r.erro is None, r.erro
+    final = r.projeto_app["segments"][0]["cortina"]["fases"][-1]
+    assert [a["tipo"] for a in final["apoios"]] == ["laje"] * 3
+
+
+def test_linha_de_tirantes_na_laje_e_recusada():
+    proj, ed, c = _caso_com_lajes(linhas=((2.0,), (3.0,)))
+    r = dc.dimensionar_cortina(ed, c, proj)
+    assert r.erro is not None and "coincide com a laje do Subsolo 01" in r.erro
 
 
 @pytest.mark.parametrize("campo, valor", [("z", 8.5), ("z", -0.1), ("alpha", math.pi / 2), ("s_t", 0.0), ("P0", -1.0),

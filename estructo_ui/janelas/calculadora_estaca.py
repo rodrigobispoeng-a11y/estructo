@@ -7,29 +7,20 @@ estrutural, a carga admissível adotada, o que governa e os avisos do app. A tel
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QLocale, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
-    QPushButton, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
+    QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QPushButton,
+    QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
 from estructo.fundacoes.estacas import calculadora as ce
 from estructo.fundacoes.estacas.fundacalc import calculo as calc
 from estructo.fundacoes.estacas.fundacalc import parametros as pm
 from estructo_ui.ferramenta_isolada import (
-    ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, SecaoRecolhivel, aplicar_estilo,
-    botao_principal)
+    ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, aplicar_estilo, botao_principal,
+    campo_numero, secao_formulario)
 
-
-def _numero(minimo, maximo, valor, casas=2, sufixo="") -> QDoubleSpinBox:
-    s = QDoubleSpinBox()
-    s.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))
-    s.setRange(minimo, maximo)
-    s.setDecimals(casas)
-    s.setValue(valor)
-    if sufixo:
-        s.setSuffix(f" {sufixo}")
-    return s
+_numero = campo_numero
 
 
 class CalculadoraEstaca(QWidget):
@@ -85,18 +76,7 @@ class CalculadoraEstaca(QWidget):
             lb.addStretch(1)
             return w
 
-        def secao(titulo, simbolo, linhas, aberta=True):
-            sec = SecaoRecolhivel(titulo, aberta, simbolo=simbolo)
-            f = QFormLayout()
-            f.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-            f.setVerticalSpacing(8)
-            for rot, w in linhas:
-                if rot is None:
-                    f.addRow(w)
-                else:
-                    f.addRow(rot, w)
-            sec.layout_conteudo.addLayout(f)
-            return sec
+        secao = secao_formulario
 
         self.secoes = {
             "Estaca": secao("Estaca", "⬡", (

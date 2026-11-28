@@ -8,32 +8,23 @@ monta a entrada e converte unidades na borda (forças e momentos na unidade do p
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QLocale, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
-    QPlainTextEdit, QPushButton, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
-    QWidget)
+    QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QPlainTextEdit,
+    QPushButton, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
 from estructo.puncao import calculadora as cp
 from estructo.puncao.calcpunc import parametros as pm
 from estructo_ui.ferramenta_isolada import (
-    ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, SecaoRecolhivel, aplicar_estilo,
-    botao_principal)
+    ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, aplicar_estilo, botao_principal,
+    campo_numero, secao_formulario)
 
 ESCALA = 15                                     # a escala padrão do detalhe de punção do modelo (P.6d2)
 
 
-def _numero(minimo, maximo, valor, casas=2, sufixo="") -> QDoubleSpinBox:
-    s = QDoubleSpinBox()
-    s.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))     # vírgula decimal, como na família
-    s.setRange(minimo, maximo)
-    s.setDecimals(casas)
-    s.setValue(valor)
-    if sufixo:
-        s.setSuffix(f" {sufixo}")
-    return s
+_numero = campo_numero
 
 
 def _mpa(v: float) -> str:
@@ -167,18 +158,7 @@ class CalculadoraPuncao(QWidget):
         lb.addWidget(menos)
         lb.addStretch(1)
 
-        def secao(titulo, simbolo, linhas, aberta=True):
-            sec = SecaoRecolhivel(titulo, aberta, simbolo=simbolo)
-            f = QFormLayout()
-            f.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-            f.setVerticalSpacing(8)
-            for rot, w in linhas:
-                if rot is None:
-                    f.addRow(w)
-                else:
-                    f.addRow(rot, w)
-            sec.layout_conteudo.addLayout(f)
-            return sec
+        secao = secao_formulario
 
         nota_cargas = QLabel("Esforços CARACTERÍSTICOS no pilar, como no CalcPunc (γf acima). F·ex desloca a reação "
                              "ao longo de x; F·ey, ao longo de y. Na borda e no canto, positivo para dentro da laje.")

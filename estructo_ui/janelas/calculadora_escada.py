@@ -8,27 +8,18 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QLocale, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QComboBox, QDoubleSpinBox, QFormLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QScrollArea, QSplitter, QTableWidget,
+    QComboBox, QDoubleSpinBox, QHeaderView, QLabel, QLineEdit, QListWidget, QScrollArea, QSplitter, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
 from estructo.aplicacoes import escada_lisa_calculo as ec
 from estructo_ui.ferramenta_isolada import (
-    ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, SecaoRecolhivel, aplicar_estilo,
-    botao_principal)
+    ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, aplicar_estilo, botao_principal,
+    campo_numero, secao_formulario)
 
-
-def _numero(minimo, maximo, valor, casas=2, sufixo="") -> QDoubleSpinBox:
-    s = QDoubleSpinBox()
-    s.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))
-    s.setRange(minimo, maximo)
-    s.setDecimals(casas)
-    s.setValue(valor)
-    if sufixo:
-        s.setSuffix(f" {sufixo}")
-    return s
+_numero = campo_numero
 
 
 class CalculadoraEscada(QWidget):
@@ -64,18 +55,7 @@ class CalculadoraEscada(QWidget):
         self.t0 = _numero(0.5, 60.0, d.t0, 1, "meses")
         self.t0.setToolTip("Idade da aplicação da carga de longa duração (17.3.2.1.2)")
 
-        def secao(titulo, simbolo, linhas):
-            sec = SecaoRecolhivel(titulo, True, simbolo=simbolo)
-            f = QFormLayout()
-            f.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-            f.setVerticalSpacing(8)
-            for rot, w in linhas:
-                if rot is None:
-                    f.addRow(w)
-                else:
-                    f.addRow(rot, w)
-            sec.layout_conteudo.addLayout(f)
-            return sec
+        secao = secao_formulario
 
         nota = QLabel("Lance reto biapoiado nas pontas (com o patamar, se houver), vão em projeção entre os eixos dos "
                       "apoios, sem continuidade; h medido na perpendicular à rampa; peso próprio pela espessura média "

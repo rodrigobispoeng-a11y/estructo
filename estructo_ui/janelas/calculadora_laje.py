@@ -7,27 +7,17 @@ mínima e a regra, bitola e espaçamento adotados), pelo mesmo motor das lajes m
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QLocale, Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QScrollArea, QSplitter, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget)
+    QCheckBox, QComboBox, QDoubleSpinBox, QHeaderView, QLabel, QLineEdit, QListWidget, QScrollArea, QSplitter,
+    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
 from estructo.lajes import calculadora as cl
 from estructo_ui.ferramenta_isolada import (
-    ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, SecaoRecolhivel, aplicar_estilo,
-    botao_principal)
+    ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, aplicar_estilo, botao_principal,
+    campo_numero, secao_formulario)
 
-
-def _numero(minimo, maximo, valor, casas=2, sufixo="") -> QDoubleSpinBox:
-    s = QDoubleSpinBox()
-    s.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))
-    s.setRange(minimo, maximo)
-    s.setDecimals(casas)
-    s.setValue(valor)
-    if sufixo:
-        s.setSuffix(f" {sufixo}")
-    return s
+_numero = campo_numero
 
 
 class CalculadoraLaje(QWidget):
@@ -65,18 +55,7 @@ class CalculadoraLaje(QWidget):
         nota_cont.setWordWrap(True)
         nota_cont.setObjectName("textoSecundario")
 
-        def secao(titulo, simbolo, linhas):
-            sec = SecaoRecolhivel(titulo, True, simbolo=simbolo)
-            f = QFormLayout()
-            f.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-            f.setVerticalSpacing(8)
-            for rot, w in linhas:
-                if rot is None:
-                    f.addRow(w)
-                else:
-                    f.addRow(rot, w)
-            sec.layout_conteudo.addLayout(f)
-            return sec
+        secao = secao_formulario
 
         nota = QLabel("Vigas de bordo sem peso próprio (só a rigidez). O peso próprio da laje "
                       "entra pela grelha; as cargas acima são as adicionais. Materiais e cobrimento: os critérios "

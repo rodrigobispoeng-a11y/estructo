@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QLocale, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton,
-    QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+    QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QScrollArea,
+    QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
 from estructo.fundacoes.muros import calculadora as cm
@@ -21,23 +21,15 @@ from estructo.fundacoes.muros import estabilidade as es
 from estructo.modelo.empuxo import METODOS_EMPUXO
 from estructo.modelo.muros import SITUACOES_ETAPA, TIPOLOGIAS_MURO
 from estructo_ui.ferramenta_isolada import (
-    ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, SecaoRecolhivel, aplicar_estilo,
-    botao_principal)
+    ATUALIZADO, DESATUALIZADO, FALHA, CabecalhoFerramenta, FaixaEstado, FaixaInfo, aplicar_estilo, botao_principal,
+    campo_numero, secao_formulario)
 from estructo_ui.janelas.calculo_muro import JanelaCalculoMuro
 
 NOTA = ("Os dados do cálculo são os da lateral, à esquerda. Mude-os lá e clique em Calcular (F5). O tooltip de cada "
         "linha traz a memória do motor (kN, m, kPa) e a fonte. Nada aqui entra no projeto.")
 
 
-def _numero(minimo, maximo, valor, casas=2, sufixo="") -> QDoubleSpinBox:
-    s = QDoubleSpinBox()
-    s.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))     # vírgula decimal, como na família
-    s.setRange(minimo, maximo)
-    s.setDecimals(casas)
-    s.setValue(valor)
-    if sufixo:
-        s.setSuffix(f" {sufixo}")
-    return s
+_numero = campo_numero
 
 
 def _opcional(caixa: QCheckBox, campo: QWidget, marcado: bool) -> None:
@@ -113,18 +105,7 @@ class CalculadoraMuro(QWidget):
         self.camadas = self._tabela("tabelaCamadasMuro", (
             "e (m)", "γ", "φ' (°)", "c'", "γsat", "Nome"))
 
-        def secao(titulo, simbolo, linhas, aberta=True):
-            sec = SecaoRecolhivel(titulo, aberta, simbolo=simbolo)
-            f = QFormLayout()
-            f.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-            f.setVerticalSpacing(8)
-            for rot, w in linhas:
-                if rot is None:
-                    f.addRow(w)
-                else:
-                    f.addRow(rot, w)
-            sec.layout_conteudo.addLayout(f)
-            return sec
+        secao = secao_formulario
 
         self.secoes = {
             "Seção do muro": secao("Seção do muro", "⬡", (
@@ -149,7 +130,8 @@ class CalculadoraMuro(QWidget):
                                   "é sempre em balanço, como no MuroCalc.")))),
             "Camadas do aterro": secao("Camadas do aterro", "☰", (
                 (None, self.camadas), (None, self._botoes("camada", self._linha_camada, self.camadas)),
-                (None, self._nota(f"e: espessura; γ e γsat em {self.u_peso}; c' em {self.u_pressao}. De cima para baixo, a partir da superfície da obra pronta; a soma é a altura desse "
+                (None, self._nota(f"e: espessura; γ e γsat em {self.u_peso}; c' em {self.u_pressao}. De cima para "
+                                  "baixo, a partir da superfície da obra pronta; a soma é a altura desse "
                                   "aterro e a última desce até o fundo da base. Sem camadas: o aterro homogêneo "
                                   "acima. γsat vazio = o dos critérios.")))),
         }

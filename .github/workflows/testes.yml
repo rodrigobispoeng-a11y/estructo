@@ -49,11 +49,15 @@ permissions:
 jobs:
   # CI do PR (27/11/2026, Eng. Rodrigo: «economizar os minutos sem perder o fluxo»): vai para o Predator (de graça) quando
   # há runner livre lá; senão, para o Linux do GitHub (pago, só de reforço). PR em rascunho não roda.
+  # Só com a variável do repositório CI_HOSPEDADO = 1 (28/11/2026): sem ela, ou com os minutos do Actions esgotados,
+  # tudo roda no Predator (instrução do Eng. Rodrigo: «se os minutos acabaram, continue rodando no Predator»). Job
+  # hospedado que não começa por falta de minutos deixava a rodada vermelha mesmo com os testes verdes.
   onde:
     if: >-
+      vars.CI_HOSPEDADO == '1' && (
       (github.event_name == 'pull_request' && !github.event.pull_request.draft
        && contains(github.event.pull_request.labels.*.name, 'pronto'))
-      || inputs.escopo == 'pr'
+      || inputs.escopo == 'pr')
     runs-on: ubuntu-latest
     timeout-minutes: 3
     outputs:
@@ -77,6 +81,8 @@ jobs:
     if: >-
       always() && (
         (github.event_name != 'pull_request' && inputs.escopo != 'pr')
+        || (vars.CI_HOSPEDADO != '1' && (inputs.escopo == 'pr' || (github.event_name == 'pull_request'
+            && !github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'pronto'))))
         || (needs.onde.result != 'skipped' && needs.onde.outputs.alvo != 'linux'))
     # Runner próprio no Predator do Eng. Rodrigo (Windows 11), decisão de 12/11/2026:
     # a cota de minutos do GitHub esgotou com o volume das frentes.

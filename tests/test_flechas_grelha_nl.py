@@ -402,3 +402,29 @@ def test_flechas_uma_grelha_por_viga_continua_como_opcao(monkeypatch):
     monkeypatch.setattr(eg, "resolver_pelo_criterio", lambda *a, **k: chamadas.append(1) or original(*a, **k))
     proc = vp.processar_pavimento(proj, ed, ter.id)
     assert len(chamadas) == sum(1 for v in proc.vigas.values() if v.ok)
+
+
+def test_vigas_com_a_fluencia_na_grelha():
+    """L.6i (D-826): com «Fluência na grelha», a flecha total da viga é a da grelha do longo prazo (módulo efetivo).
+    φ à mão: a peça mais fina é a laje de 10 cm (vigas 20 × 50: 2Ac/u = 2·0,2·0,5/1,4 = 14,3 cm); U = 75 %, t0 = 1 mês
+    (30 dias): φ = 2,2 + (2,2 − 2,0)·10/40 = 2,25 (Tabela 8.2, estendida abaixo de 20 cm, D-823)."""
+    from estructo.lajes import flecha_diferida as fdf
+    from estructo.modelo import Criterio
+    from estructo.vigas import servico as sv
+    proj, ed, ter, laje = caso(lx=3.0, ly=6.0, hv=0.50, h=0.10, carga=3.0)
+    proj.criterios = [Criterio("flecha_diferida_metodo", fdf.FLUENCIA_NA_GRELHA, "edifício", ed.id),
+                      Criterio("flecha_idade_t0", 1.0, "edifício", ed.id),
+                      Criterio("fluencia_umidade", 75.0, "edifício", ed.id)]
+    proc = vp.processar_pavimento(proj, ed, ter.id)
+    assert vp.espessura_ficticia_cm(proc.snapshot) == pytest.approx(10.0)
+    v1 = next(v for v in proc.vigas.values() if v.nome == "V1")
+    arm = {}
+    for v in proc.vigas.values():
+        if v.ok:
+            arm.update(sv.armaduras_da_grelha(proc.snapshot, v.viga_id, v.armacao, v.dimensionamento, ocorrencia=1))
+    qp = next(c for c in proc.combinacoes if c.nome == "QP1")
+    longo = eg.resolver_incremental(proc.snapshot, qp, proj, ed, arm, etapas=1, fluencia=2.25)
+    esperado = sv.flechas(sv.deformada_da_viga(longo, v1.viga_id), v1.entrada)
+    for f, e in zip(v1.flechas, esperado):
+        assert f.at == pytest.approx(e.ai, rel=1e-9)
+        assert f.at > f.ai and any("módulo efetivo" in a for a in f.avisos)

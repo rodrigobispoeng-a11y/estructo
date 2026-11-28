@@ -342,13 +342,59 @@ def flechas_do_pavimento(snapshot, combinacoes, projeto, edificio, vigas: list, 
     except (ValueError, KeyError, RuntimeError) as erro:
         return {v[0]: erro for v in vigas}
     t0 = float(cr.valor_efetivo("flecha_idade_t0", projeto.criterios, edificio.norma, edificio=edificio.id).valor)
+    longo, phi = _longo_prazo(snapshot, qp, projeto, edificio, arm)
     for viga_id, _arm, _dim, entrada in vigas:
         if viga_id in saida:
             continue
         try:
-            saida[viga_id] = tuple(sv.flechas(sv.deformada_da_viga(nl, viga_id), entrada, t0=t0 if t0 > 0 else None))
+            fl = sv.flechas(sv.deformada_da_viga(nl, viga_id), entrada, t0=t0 if t0 > 0 else None)
+            if longo is not None:
+                fl = _diferida_da_grelha(fl, sv.flechas(sv.deformada_da_viga(longo, viga_id), entrada), phi)
+            saida[viga_id] = tuple(fl)
         except (ValueError, KeyError, RuntimeError) as erro:
             saida[viga_id] = erro
+    return saida
+
+
+def espessura_ficticia_cm(snapshot) -> float:
+    """2Ac/u (cm, 8.2.11) mais fina entre as barras de viga e de laje da grelha: a viga com o perímetro todo exposto
+    (u = 2(b + h)) e a laje com as duas faces (2Ac/u = h). A mais fina dá o maior φ: um φ só para o pavimento,
+    a favor da segurança (D-826)."""
+    secoes = {s.id: dict(s.dimensoes) for s in snapshot.secoes}
+    valores = []
+    for b in snapshot.barras:
+        d = secoes.get(b.secao_id, {})
+        if b.tipo == "grelha_laje" and "h" in d:
+            valores.append(d["h"])
+        elif b.tipo == "grelha_viga" and "b" in d and "h" in d:
+            valores.append(2 * d["b"] * d["h"] / (2 * (d["b"] + d["h"])))
+    return min(valores) * 100.0 if valores else 20.0
+
+
+def _longo_prazo(snapshot, qp, projeto, edificio, arm):
+    """L.6i (D-826): com o critério «Fluência na grelha», a grelha do longo prazo pelo módulo efetivo (D-823)."""
+    from estructo import criterios as cr
+    from estructo.analitico import els_grelha as eg
+    from estructo.lajes import flecha_diferida as fd
+    dif = fd.diferida_pelos_criterios(projeto, edificio)
+    if dif.metodo != fd.FLUENCIA_NA_GRELHA:
+        return None, 0.0
+    phi = dif.phi(espessura_ficticia_cm(snapshot))
+    etapas = int(round(float(cr.valor_efetivo("grelha_nl_etapas", projeto.criterios, edificio.norma,
+                                              edificio=edificio.id).valor)))
+    return eg.resolver_incremental(snapshot, qp, projeto, edificio, arm, etapas=etapas, fluencia=phi), phi
+
+
+def _diferida_da_grelha(curto: list, longo: list, phi: float) -> list:
+    """A flecha total de cada vão é a da grelha do longo prazo; o αf guardado é o equivalente, at/ai − 1."""
+    import dataclasses
+    saida = []
+    for a, b in zip(curto, longo):
+        af = b.ai / a.ai - 1.0 if a.ai > 0 else 0.0
+        avisos = tuple(x for x in a.avisos if "t0" not in x) + (
+            f"Flecha diferida pela fluência na grelha (módulo efetivo, φ = {phi:.2f}, D-823): αf equivalente "
+            f"{af:.2f}.",)
+        saida.append(dataclasses.replace(a, alpha_f=af, avisos=avisos))
     return saida
 
 

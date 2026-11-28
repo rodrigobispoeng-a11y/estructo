@@ -1366,6 +1366,16 @@ def _inclinar(d, alfa: float, verticais: set, x_lim: float) -> None:
             o.ferro.chamada = list(rigido(tuple(o.ferro.chamada), a))
 
 
+def _referencia_estribo(res, e) -> dict:
+    """A exigência do dimensionamento para a faixa (os estribos do vão, `torcao.Estribos`): cm²/cm por ramo, s máximo
+    (cm) e bitola máxima (mm); vazio se o vão não tem o trecho de cortante."""
+    tr = next((t for t in getattr(res, "cortante", ()) if t.vao == e.vao), None)
+    if tr is None:
+        return {}
+    est = tr.estribos
+    return {"por_ramo": float(est.por_ramo), "s_max": float(est.s_max), "phi_max": float(est.phi_max)}
+
+
 def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
               estribos_no_gabarito: bool = False) -> dd.DocumentoDesenho:
     """Documento "armadura_viga" da viga `res` (`dimensionamento.ResultadoViga`) com a armação `arm` (V.6).
@@ -1485,8 +1495,11 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
                      "phi_faces": {f: max([b.phi for b in arm.barras if b.face == f] or [v.par.phi_long])
                                    for f in (am.SUPERIOR, am.INFERIOR)},
                      # faixas de estribos no editor (pedido de 23/11/2026): trecho (m, x da elevação), bitola e espaçamento
-                     ESTRIBOS_DA_APLICACAO: [{"s0": e.s0, "s1": e.s1, "phi": e.phi, "s": e.s, "aco": arm.aco_estribo}
-                                             for e in arm.estribos if not e.suspensao],
+                     # janela da faixa como a do TQS V26 (28/11/2026): ramos, tipo e a referência do cálculo
+                     ESTRIBOS_DA_APLICACAO: [{"s0": e.s0, "s1": e.s1, "phi": e.phi, "s": e.s, "aco": arm.aco_estribo,
+                                              "ramos": e.ramos, "tipo": "Em C" if e.em_c else "Fechado" if e.fechado
+                                              else "Normal", **_referencia_estribo(res, e)}
+                                             for e in arm.estribos if not e.suspensao and e.papel != "interno"],
                      # armadura lateral no editor (pedido de 23/11/2026): a pele por marca, para o duplo clique
                      PELE_DA_APLICACAO: [{"marca": arm.marca(b), "s0": b.s0, "s1": b.s1, "phi": b.phi,
                                           "s_acima": b.s_acima, "s_abaixo": b.s_abaixo, "dobra_e": bool(b.gancho_e),

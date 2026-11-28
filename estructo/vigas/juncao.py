@@ -112,21 +112,79 @@ def _cortar_estribos(arm: am.ArmacaoViga, pontos) -> am.ArmacaoViga:
     return novo
 
 
-def _editar_estribo(arm: am.ArmacaoViga, x: float, phi: float, s_cm: float) -> am.ArmacaoViga:
+TIPOS_FAIXA = ("Normal", "Fechado", "Em C")      # os da janela «Editar faixa de estribos» do TQS V26 (Duplo C = Em C)
+
+
+def _largura_externa(grupo, res, x: float) -> float:
+    """bw − 2c (cm) do trecho: a do estribo de 2 ramos ou do externo de 6; senão (4 ramos), a da seção do vão."""
+    for e in grupo:
+        if e.ramos <= 2 or e.papel == "externo":
+            return e.b
+    if res is None:
+        raise ValueError("a largura da viga não está disponível para trocar os ramos")
+    ent, c = res.entrada, res.parametros.cobrimento
+    v = next((v for v in ent.vaos if v.indice == grupo[0].vao), None)
+    if v is None:
+        raise ValueError("o vão da faixa não existe mais")
+    return ent.secao_vao(v)[0] * am.CM - 2 * c * am.CM
+
+
+def _faixa_nova(grupo, phi: float, s_cm: float, ramos: int, tipo: str, b_ext: float) -> list:
+    """As peças de uma faixa reconfigurada, como `armacao.armar` monta (D-406: 6 ramos = 1 externo + 2 internos; D-413:
+    em C só com 2 ramos)."""
+    e0 = grupo[0]
+    n_pos = max(1, math.ceil((e0.s1 - e0.s0) * am.CM / s_cm - 1e-9))
+    aberto = e0.aberto
+    fechado = tipo == "Fechado" and not aberto
+    em_c = tipo == "Em C"
+    if em_c and (ramos != 2 or aberto):
+        raise ValueError("estribo em C só com 2 ramos (D-413)")
+    base = dict(vao=e0.vao, phi=phi, s=s_cm, h=e0.h, s0=e0.s0, s1=e0.s1, aberto=aberto)
+    if ramos == 6:
+        return [am.EstriboViga(qtd=n_pos, ramos=6, b=b_ext, gancho=am.gancho_estribo(phi), papel="externo",
+                               fechado=fechado, **base),
+                am.EstriboViga(qtd=2 * n_pos, ramos=6, b=am.largura_estribo_interno(b_ext, 6, phi),
+                               gancho=am.gancho_estribo(phi), papel="interno", **base)]
+    por_pos = max(1, ramos // 2)
+    return [am.EstriboViga(qtd=n_pos * por_pos * (2 if em_c else 1), ramos=ramos,
+                           b=am.largura_estribo(b_ext, ramos, phi), gancho=0.0 if em_c else am.gancho_estribo(phi),
+                           fechado=fechado, em_c=em_c, **base)]
+
+
+def _tipo_da_faixa(grupo) -> str:
+    return "Em C" if any(e.em_c for e in grupo) else "Fechado" if any(e.fechado for e in grupo) else "Normal"
+
+
+def _editar_estribo(arm: am.ArmacaoViga, x: float, phi: float, s_cm: float, ramos: int | None = None,
+                    tipo: str | None = None, res=None) -> am.ArmacaoViga:
+    """A faixa que contém x com bitola e espaçamento novos; com `ramos` (2, 4, 6) ou `tipo` (TIPOS_FAIXA) diferentes
+    dos atuais, as peças da faixa se refazem como no `armar` (janela da faixa do TQS V26, 28/11/2026)."""
     alvo = [e for e in arm.estribos if not e.suspensao and e.s0 - 1e-6 <= x <= e.s1 + 1e-6]
     if not alvo:
         raise ValueError("não há faixa de estribos nesse ponto")
     if s_cm <= 0 or phi <= 0:
         raise ValueError("bitola e espaçamento precisam ser positivos")
-    saida = []
+    if ramos is not None and ramos not in (2, 4, 6):
+        raise ValueError("ramos: 2, 4 ou 6")
+    if tipo is not None and tipo not in TIPOS_FAIXA:
+        raise ValueError(f"tipo de estribo desconhecido ({tipo})")
+    refazer = ((ramos is not None and ramos != alvo[0].ramos) or (tipo is not None and tipo != _tipo_da_faixa(alvo)))
+    saida, feito = [], False
     for e in arm.estribos:
-        if any(e is a for a in alvo):
-            n_velho = max(1, math.ceil((e.s1 - e.s0) * am.CM / e.s - 1e-9))
-            por_pos = max(1, e.qtd // n_velho)
-            n = max(1, math.ceil((e.s1 - e.s0) * am.CM / s_cm - 1e-9))
-            e = dataclasses.replace(e, phi=phi, s=s_cm, qtd=n * por_pos,
-                                    gancho=0.0 if e.em_c else am.gancho_estribo(phi))
-        saida.append(e)
+        if not any(e is a for a in alvo):
+            saida.append(e)
+            continue
+        if refazer:
+            if not feito:
+                saida += _faixa_nova(alvo, phi, s_cm, ramos or alvo[0].ramos, tipo or _tipo_da_faixa(alvo),
+                                     _largura_externa(alvo, res, x))
+                feito = True
+            continue
+        n_velho = max(1, math.ceil((e.s1 - e.s0) * am.CM / e.s - 1e-9))
+        por_pos = max(1, e.qtd // n_velho)
+        n = max(1, math.ceil((e.s1 - e.s0) * am.CM / s_cm - 1e-9))
+        saida.append(dataclasses.replace(e, phi=phi, s=s_cm, qtd=n * por_pos,
+                                         gancho=0.0 if e.em_c else am.gancho_estribo(phi)))
     novo = dataclasses.replace(arm, estribos=saida, marcas={})
     novo.numerar()
     return novo
@@ -331,7 +389,8 @@ def aplicar(arm: am.ArmacaoViga, res, edicoes) -> tuple[am.ArmacaoViga, list[str
                 elif modo == "dividir_estribo":
                     arm = _cortar_estribos(arm, (float(e["s"]),))
                 else:
-                    arm = _editar_estribo(arm, float(e["s"]), float(e["phi"]), float(e["espacamento"]))
+                    arm = _editar_estribo(arm, float(e["s"]), float(e["phi"]), float(e["espacamento"]),
+                                          int(e["ramos"]) if e.get("ramos") else None, e.get("tipo"), res)
             except (KeyError, TypeError, ValueError) as erro:
                 avisos.append(f"Edição da faixa de estribos não aplicada: {erro}")
             continue
@@ -346,3 +405,31 @@ def aplicar(arm: am.ArmacaoViga, res, edicoes) -> tuple[am.ArmacaoViga, list[str
         except (KeyError, TypeError, ValueError) as erro:
             avisos.append(f"Edição de ferros não aplicada: {erro}")
     return arm, avisos
+
+
+# --- «Calcular s» e «Calcular ø» da janela da faixa de estribos do TQS V26 (levantamento de 28/11/2026) --------------
+# A área de um ramo é π·φ²/4 (mm² → cm²: ÷ 100). A exigida por ramo, `por_ramo` (cm²/cm), é a do dimensionamento
+# (torcao.Estribos.por_ramo: Asw/(n·s) + A90/s). As e As,ref da janela em cm²/m, todos os ramos.
+def area_ramo_cm2(phi: float) -> float:
+    return math.pi * phi ** 2 / 400.0
+
+
+def as_por_metro(phi: float, ramos: int, s_cm: float) -> float:
+    """cm²/m de estribos, todos os ramos: n·A_ramo/s·100."""
+    return ramos * area_ramo_cm2(phi) / s_cm * 100.0
+
+
+def s_para_referencia(phi: float, por_ramo: float, s_max: float) -> float:
+    """O maior s (cm, múltiplo de 0,5 para baixo) com A_ramo/s ≥ por_ramo, limitado a s_max."""
+    s = area_ramo_cm2(phi) / por_ramo if por_ramo > 0 else s_max
+    return min(math.floor(s * 2.0 + 1e-9) / 2.0, s_max)
+
+
+def phi_para_referencia(s_cm: float, por_ramo: float, bitolas, phi_max: float | None = None) -> float | None:
+    """A menor bitola com A_ramo/s ≥ por_ramo (e ≤ phi_max); None se nenhuma atende."""
+    for b in sorted(bitolas):
+        if phi_max is not None and b > phi_max + 1e-9:
+            break
+        if area_ramo_cm2(b) / s_cm >= por_ramo - 1e-12:
+            return b
+    return None

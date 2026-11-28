@@ -921,7 +921,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             return True
         if acao == "apagar":
             if not self.apagar_na_viga(list(ids)):
-                self.vista.comando(cd.apagar_conjunto)
+                self.vista.comando(cd.apagar_e_renumerar)
             return True
         return False
 
@@ -1036,7 +1036,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             return True
         if self.apagar_na_viga(list(self.vista.selecionados)):
             return True
-        return bool(self.vista.comando(cd.apagar_conjunto))
+        return bool(self.vista.comando(cd.apagar_e_renumerar))
 
     # --- apagar e inserir ferros no detalhe calculado da viga (pedido do Eng. Rodrigo, 24/11/2026) --------------------
     # «Apagar ou inserir ferros na viga deve mudar a seção transversal correspondente»: como o «Duplicar», a edição vai
@@ -1619,9 +1619,12 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         r = self.perguntar_faixa(faixa)
         if r is None:
             return False
-        phi, s_cm = r
+        if isinstance(r, dict):
+            phi, s_cm, extra = r["phi"], r["s"], {k: r[k] for k in ("ramos", "tipo") if r.get(k)}
+        else:
+            (phi, s_cm), extra = r, {}
         self.juntar_pedido = {"modo": "editar_estribo", "s": self._s(ponto[0]), "phi": float(phi),
-                              "espacamento": float(s_cm)}
+                              "espacamento": float(s_cm), **extra}
         self.pedir_ao_modelo()
         return True
 
@@ -1700,33 +1703,12 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                 "dobra_e": dobras["dobra_e"].isChecked(), "dobra_d": dobras["dobra_d"].isChecked()}
 
     def perguntar_faixa(self, faixa: dict):
-        """Janela da faixa: bitola (mm, as nominais do aço do estribo, NBR 7480) e espaçamento (cm); (φ, s) ou None."""
-        from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout
+        """Janela da faixa como a do TQS V26: {phi, s, ramos, tipo} ou None (`janelas.faixa_estribos`)."""
+        from PySide6.QtWidgets import QDialog
 
-        from estructo.desenho.ferros import BITOLAS
-        dlg = QDialog(self)
-        dlg.setWindowTitle("Editar faixa de estribos")
-        form = QFormLayout(dlg)
-        bit = QComboBox()
-        for b in BITOLAS.get(faixa.get("aco") or "60A", BITOLAS["60A"]):       # as nominais do aço do estribo
-            if 5.0 <= b <= 16:
-                bit.addItem(f"{b:g}".replace(".", ","), b)
-        bit.setCurrentIndex(max(0, bit.findData(faixa["phi"])))
-        esp = QDoubleSpinBox()
-        esp.setRange(5.0, 60.0)
-        esp.setDecimals(1)
-        esp.setSuffix(" cm")
-        esp.setValue(float(faixa["s"]))
-        form.addRow(f"Trecho de {faixa['s0']:.2f} a {faixa['s1']:.2f} m".replace(".", ","), None)
-        form.addRow("Bitola (mm)", bit)
-        form.addRow("Espaçamento", esp)
-        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        botoes.accepted.connect(dlg.accept)
-        botoes.rejected.connect(dlg.reject)
-        form.addRow(botoes)
-        if not dlg.exec():
-            return None
-        return bit.currentData(), esp.value()
+        from estructo_ui.janelas.faixa_estribos import JanelaFaixaEstribos
+        janela = JanelaFaixaEstribos(faixa, self)
+        return janela.valores() if janela.exec() == QDialog.DialogCode.Accepted else None
 
     def perguntar_nome_corte(self, sugestao: str) -> str | None:
         from PySide6.QtWidgets import QInputDialog

@@ -726,7 +726,7 @@ class VistaDocumento(VistaDesenho2D):
                         self.duplicarPedido.emit(i)
                 elif acao == "apagar":
                     if self.ao_apagar is None or not self.ao_apagar(list(ids)):
-                        self.comando(cd.apagar_conjunto)
+                        self.comando(cd.apagar_e_renumerar)
                 elif acao == "faixa":
                     self.iniciar_ferramenta("Adicionar à faixa")
             return rodar
@@ -1681,7 +1681,7 @@ class VistaDocumento(VistaDesenho2D):
             # o ferro sai inteiro (pedido do Eng. Rodrigo, 23/11/2026); no detalhe calculado da viga, a barra sai da
             # armação e o detalhe se refaz, com a seção transversal (`ao_apagar`, 24/11/2026)
             if self.ao_apagar is None or not self.ao_apagar(list(self.selecionados)):
-                self.comando(cd.apagar_conjunto)
+                self.comando(cd.apagar_e_renumerar)
         elif self._grip_preso and self._arrasto_vertice is not None and self._digitar_no_grip(evento):
             pass                                 # o valor digitado no grip preso (24/11/2026 23h23)
         elif self._digitar_na_ferramenta(evento):

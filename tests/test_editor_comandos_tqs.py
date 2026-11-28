@@ -123,3 +123,31 @@ def test_altera_dobra_dupla():
     ts = ff.trechos(novo)
     assert ts[0].medida_cm == pytest.approx(15.0) and ts[1].medida_cm == pytest.approx(28.0)
     assert novo.pontos[0][0] > novo.pontos[1][0]            # a dupla aponta para dentro da barra (+x)
+
+
+def _doc_tres():
+    objs = []
+    for k, (y, txt) in enumerate(((0.0, "2 N1 ø 10"), (0.5, "2 N2 ø 10"), (1.0, "3 N3 ø 12.5")), start=1):
+        objs.append(dd.ObjetoDesenho(220, ferro=Ferro(pontos=[(0.0, y), (6.0, y)], bitola=10.0, marca=k, tipo="reto"),
+                                     id=f"F{k}", conjunto=f"N{k}"))
+        objs.append(dd.ObjetoDesenho(229, anotacao=DesenhoPlanta(tipo="Texto", pontos=[(2.5, y + 0.05)], texto=txt,
+                                                                altura_texto=2.5), id=f"T{k}", conjunto=f"N{k}"))
+    return dd.DocumentoDesenho(tipo="armadura_viga", nome="V1", escala=50, objetos=objs,
+                               niveis=[dd.NivelDesenho(220, "Armaduras"), dd.NivelDesenho(229, "Textos de armação")])
+
+
+def test_apagar_renumera_como_no_tqs():
+    """TQS V26 (VIFA): apagado o N2, o N3 vira N2 na árvore, no texto e no conjunto; um Ctrl+Z volta tudo."""
+    doc = _doc_tres()
+    dif = cd.apagar_e_renumerar(doc, ["F2"])
+    cd.aplicar(doc, dif)
+    por_id = {o.id: o for o in doc.objetos}
+    assert set(por_id) == {"F1", "T1", "F3", "T3"}
+    assert por_id["F3"].ferro.marca == 2 and por_id["F3"].conjunto == "N2"
+    assert por_id["T3"].anotacao.texto == "3 N2 ø 12.5" and por_id["T1"].anotacao.texto == "2 N1 ø 10"
+    cd.reverter(doc, dif)
+    por_id = {o.id: o for o in doc.objetos}
+    assert len(doc.objetos) == 6 and por_id["F3"].ferro.marca == 3 and por_id["T3"].anotacao.texto == "3 N3 ø 12.5"
+    # apagar o último não muda ninguém
+    doc2 = _doc_tres()
+    assert not cd.apagar_e_renumerar(doc2, ["F3"]).alterados

@@ -1046,7 +1046,7 @@ class _JuntarFerros(Ferramenta):
         if self.ao_concluir is not None:
             self.ao_concluir("juntar" if self.somar else "agrupar", list(self.ids))
             return None
-        return juntar_no_documento(doc, self.ids[0], self.ids[1], self.somar)
+        return cd.com_marcas_compactas(doc, juntar_no_documento(doc, self.ids[0], self.ids[1], self.somar))
 
 
 class _AgruparFerros(_JuntarFerros):

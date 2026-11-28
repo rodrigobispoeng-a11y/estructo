@@ -527,6 +527,63 @@ def apagar_conjunto(doc: dd.DocumentoDesenho, ids: Iterable[str]) -> DiferencaDo
     return DiferencaDocumento(descricao, doc.id, apagados=tuple(EntradaDocumento(o.id, k, o) for k, o in saem))
 
 
+def _mapa_compacto(doc: dd.DocumentoDesenho) -> dict[int, int]:
+    """As marcas que mudam para fechar os buracos da numeração (1, 2, 3... na ordem das marcas que restam)."""
+    marcas = sorted({int(o.ferro.marca) for o in doc.objetos if o.ferro is not None and o.ferro.marca})
+    return {m: k for k, m in enumerate(marcas, start=1) if m != k}
+
+
+def _trocar_chave(chave: str, mapa: dict[int, int]) -> str:
+    base, _, resto = chave.partition("~")
+    m = re.fullmatch(r"N(\d+)", base)
+    if not m or int(m.group(1)) not in mapa:
+        return chave
+    return f"N{mapa[int(m.group(1))]}" + (f"~{resto}" if resto else "")
+
+
+def com_marcas_compactas(doc: dd.DocumentoDesenho, dif: DiferencaDocumento) -> DiferencaDocumento:
+    """A diferença `dif` e, no mesmo passo de desfazer, a renumeração que fecha os buracos que ela deixa, como o
+    editor do TQS V26 faz ao apagar ou juntar ferros (N3 vira N2 na árvore, no texto e no corte; levantamento de
+    28/11/2026, editor-vigas-tqs-v26/NOTAS.md). Mudam a marca do ferro, o «N<k>» dos textos de armação e as chaves
+    do conjunto."""
+    depois_doc = copy.deepcopy(doc)
+    aplicar(depois_doc, dif)
+    mapa = _mapa_compacto(depois_doc)
+    if not mapa:
+        return dif
+    gerados = set((doc.aplicacao or {}).get("objetos") or ()) if isinstance(doc.aplicacao, dict) else set()
+    trocados: dict[str, dd.ObjetoDesenho] = {}
+    for o in depois_doc.objetos:
+        chaves = chaves_efetivas(depois_doc, o, gerados)
+        olds = {int(k.partition("~")[0][1:]) for k in chaves if re.fullmatch(r"N\d+", k.partition("~")[0])}
+        if not (olds & set(mapa)) and not (o.ferro is not None and o.ferro.marca in mapa):
+            continue
+        novo = copy.deepcopy(o)
+        if novo.ferro is not None and novo.ferro.marca in mapa:
+            novo.ferro.marca = mapa[novo.ferro.marca]
+        if novo.anotacao is not None and novo.anotacao.texto:
+            novo.anotacao.texto = _MARCA_NO_TEXTO.sub(
+                lambda m: f"N{mapa.get(int(m.group(1)), int(m.group(1)))}", novo.anotacao.texto)
+        if novo.conjunto:
+            novo.conjunto = chave_conjunto(*(_trocar_chave(k, mapa) for k in novo.conjunto.split(SEPARADOR_CONJUNTO)))
+        if novo != o:
+            trocados[o.id] = novo
+    if not trocados:
+        return dif
+    criados = tuple(replace(e, objeto=trocados.pop(e.id)) if e.id in trocados else e for e in dif.criados)
+    alterados = [replace(e, depois=trocados.pop(e.id)) if e.id in trocados else e for e in dif.alterados]
+    originais = {o.id: o for o in doc.objetos}
+    alterados += [EntradaDocumento(k, antes=copy.deepcopy(originais[k]), depois=v) for k, v in trocados.items()
+                  if k in originais]
+    return replace(dif, criados=criados, alterados=tuple(alterados),
+                   descricao=dif.descricao + " e renumerar")
+
+
+def apagar_e_renumerar(doc: dd.DocumentoDesenho, ids: Iterable[str]) -> DiferencaDocumento:
+    """Delete do editor de armaduras: `apagar_conjunto` e a numeração fechada (TQS), num passo só de desfazer."""
+    return com_marcas_compactas(doc, apagar_conjunto(doc, ids))
+
+
 def _conjuntos_novos(objetos) -> None:
     """Cópias (Copiar, Espelhar sem apagar, Duplicar): cada chave de conjunto das cópias vira uma chave nova, a mesma
     para todas as cópias que tinham a mesma chave; a cópia não sai junto com o original."""

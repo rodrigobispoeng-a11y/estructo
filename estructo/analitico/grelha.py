@@ -344,6 +344,21 @@ class _Gerador:
 
     # --- elementos da ocorrência -----------------------------------------------------------------------------------
     def ler_pilares(self) -> None:
+        nascem_aqui: set[str] = set()
+        self._ler_pilares(nascem_aqui)
+        # T.1b (D-793, hipótese): o pilar que nasce na planta sobre outro que chega a ela (seções sobrepostas; TQS
+        # importado: P204 sobre o P4 no Guilherme-Anna) é a continuação dele: a planta apoia só no de baixo; com os
+        # dois, o nó do de cima ficava sem barra (K3-NO-SOLTO)
+        chegam = [(p, poli) for p, poli, _c in self.pilares if p.id not in nascem_aqui]
+        for item in [x for x in self.pilares if x[0].id in nascem_aqui]:
+            pilar, poli, _c = item
+            baixo = next((p for p, pb in chegam if pg.se_sobrepoem(poli, pb)), None)
+            if baixo is not None:
+                self.pilares.remove(item)
+                self.aviso("K3-SOBRE-PILAR", f"{pilar.nome}: nasce sobre o {baixo.nome}; a planta apoia só no "
+                           f"{baixo.nome} (hipótese, D-793)", pilar.id)
+
+    def _ler_pilares(self, nascem_aqui: set[str]) -> None:
         for pilar in sorted(self.ed.pilares, key=lambda x: x.id):
             trechos = trechos_do_pilar(self.ed, pilar)
             if not trechos:
@@ -360,6 +375,7 @@ class _Gerador:
             elif (trechos[0].base.pavimento_id, trechos[0].base.indice) == (self.pav.id, self.k) \
                     and pilar.nasce_em not in ("Viga", "Laje"):
                 ref = (trechos[0].topo.pavimento_id, trechos[0].topo.indice)   # base na planta (fundação, bloco...)
+                nascem_aqui.add(pilar.id)
             elif (trechos[0].base.pavimento_id, trechos[0].base.indice) == (self.pav.id, self.k):
                 self.nascendo(pilar)
                 continue
@@ -724,6 +740,8 @@ class _Gerador:
         if r.tipo == "Treliçada":
             return self.trelicada(laje, r)
         n = getattr(r, "nervura", None)
+        if r.tipo == "Nervurada" and n is not None and getattr(n.forma, "tipo", "") == "unidirecional":
+            return self.trelicada(laje, r, nervurada=True)
         motivo = ""
         if r.tipo != "Nervurada":
             motivo = f"laje {r.tipo.lower()} ainda sem regra de grelha"
@@ -757,18 +775,22 @@ class _Gerador:
                 "capiteis": capiteis}
 
     # --- S.5a: laje treliçada --------------------------------------------------------------------------------------
-    def trelicada(self, laje, r) -> dict | None:
+    def trelicada(self, laje, r, nervurada: bool = False) -> dict | None:
         """S.5a1 (D-190): malha da treliçada unidirecional. Uma linha por vigota, no intereixo da fôrma do catálogo
         (K.3d3a), a primeira a meio intereixo do bordo do contorno (hipótese: faixas de um intereixo cobrindo a laje);
         a vigota é a T da nervura da fôrma com a capa, com o divisor de torção da treliçada (NERVURA.DAT do TQS). Na
         transversal, só a capa (retângulo largura × capa, sem nervura de travamento; hipótese D-190), no espaçamento
         do critério `grelha_espacamento_trelicada`. None, com erro, sem fôrma, com fôrma bidirecional (S.5b) ou girada
-        fora dos eixos da planta."""
+        fora dos eixos da planta.
+        T.1b (D-792, hipótese): `nervurada` = laje nervurada de fôrma unidirecional (a do TQS importada, D-521), na
+        mesma malha: nervura no lugar da vigota, com o divisor de torção das nervuras; com os vazios, as nervuras a meio
+        intereixo do centro de um vazio (como a bidirecional, K.3d8b), senão a meio intereixo do bordo."""
         from estructo.modelo import formas_nervura as fn
         n = getattr(r, "nervura", None)
         motivo = ""
         if n is None or fn.validar_forma(n.forma):
-            motivo = "treliçada sem a fôrma do catálogo (vigota e enchimento)"
+            motivo = ("nervurada sem fôrma válida" if nervurada
+                      else "treliçada sem a fôrma do catálogo (vigota e enchimento)")
         elif not n.capa > 0:
             motivo = "treliçada sem capa"
         elif n.forma.tipo != "unidirecional":
@@ -785,7 +807,13 @@ class _Gerador:
                  "secoes": {dv: fn.secao_da_nervura(n.forma, "x", n.capa)}, "capa": n.capa,
                  "espacamento": self.p("grelha_espacamento_trelicada"),
                  "capiteis": [[tuple(map(float, q)) for q in c] for c in n.capiteis if len(c) >= 3],
-                 "posicoes": {}, "nervuras": []}
+                 "posicoes": {}, "nervuras": [],
+                 "divisor": "grelha_divisor_torcao_nervuras" if nervurada else "grelha_divisor_torcao_trelicadas"}
+        if nervurada:
+            if n.vazios:
+                c = n.vazios[0].centro
+                dados["origem"][dv] = float(c[1] if dv == "x" else c[0]) + e / 2
+            return dados
         if n.vazios:
             # S.5 (22/11/2026, D-447 item 1): com os blocos distribuídos, uma linha por vigota, nas posições do
             # detalhamento (entre as fileiras, as justapostas lado a lado), e as nervuras transversais das aberturas
@@ -822,7 +850,7 @@ class _Gerador:
                     b = max(q[k] for q in rr) - min(q[k] for q in rr)
                     return self.secao(b, r.espessura), fj, 1.0
             if direcao == dv:
-                return self.secao_nervura(nv["secoes"][dv], largura), 1.0 / self.p("grelha_divisor_torcao_trelicadas"), 1.0
+                return self.secao_nervura(nv["secoes"][dv], largura), 1.0 / self.p(nv["divisor"]), 1.0
             return self.secao(largura, nv["capa"]), fj, 1.0
         s = nv["secoes"][direcao]
         folga = s.bw_inferior / 2 + 0.005                 # logo depois da face da nervura, embaixo

@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.modelo import Edificio, Pavimento, pes_direitos_de_alturas
 from estructo.geometria import poligonos as pg
@@ -345,7 +345,8 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         if nivel < 0:
             avisos.append(f"{pt.nome} {laje.nome}: laje com PAX {nivel} não importada (sentido desconhecido, D-98)")
             continue
-        nova = Laje(laje.nome, tipo="Nervurada" if laje.nervura else "Maciça",
+        trelicada = laje.nervura is not None and laje.nervura.trelicada is not None
+        nova = Laje(laje.nome, tipo="Treliçada" if trelicada else ("Nervurada" if laje.nervura else "Maciça"),
                     contorno=planta.contorno_laje(laje), espessura=laje.espessura, rebaixo=laje.dfs,
                     nivel_auxiliar=nivel)
         if laje.nervura:
@@ -390,9 +391,21 @@ def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje
         # T.1 (D-521): nervura numa direção só (o NERV com as medidas da outra zeradas) = fôrma unidirecional, que no
         # Estructo tem as nervuras correndo em x da fôrma: medidas X do NERV (nervuras correndo em y) giram a fôrma 90°
         if medidas["x"][0] > 0:
-            angulo += 90.0
+            if n.trelicada is None:
+                angulo += 90.0
             medidas["y"] = medidas["x"]
+        elif n.trelicada is not None:
+            angulo += 90.0
+        # T.1b (D-792): na treliçada do TQS o contrário: as medidas X do NERV são o vão entre vigotas que correm em x
+        # da laje (Guilherme-Anna: o VNERV com ESY = DNX = 40 empilhado a cada 49 cm na direção y da laje; as contagens
+        # de vigotas da TREFER.LST conferem)
         forma = FormaNervura(f"LDF {laje.nome}", "TQS (LDF)", "unidirecional", n.altura, *medidas["y"], 0.0, 0.0, 0.0)
+        if n.trelicada is not None:
+            # T.1b (D-792, hipótese): treliçada do TQS; o bloco «H<altura>/<largura>/<comprimento>» (cm) dá o comprimento
+            # da peça de enchimento ao longo da vigota; o catálogo e o bloco ficam no nome da fôrma
+            m = re.fullmatch(r"\s*H?\s*[\d.]+\s*/\s*[\d.]+\s*/\s*([\d.]+)\s*", n.trelicada[1])
+            forma = replace(forma, nome=f"LDF {laje.nome} {n.trelicada[1]}", fabricante=n.trelicada[0],
+                            comprimento=float(m.group(1)) / 100.0 if m else 0.0)
     else:
         forma = FormaNervura(f"LDF {laje.nome}", "TQS (LDF)", "bidirecional", n.altura, *medidas["y"], *medidas["x"])
     proprios = [(k, v) for k, v in enumerate(planta.vazios_nervura)
@@ -402,10 +415,15 @@ def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje
     for k, v in proprios:
         usados.add(k)
         dx, dy = v.dx, v.dy
-        if round((v.angulo - angulo) / 90.0) % 2:                    # vazio girado de 90° em relação à fôrma
-            dx, dy = dy, dx
+        if n.trelicada is None and round((v.angulo - angulo) / 90.0) % 2:     # vazio girado de 90° em relação à fôrma
+            dx, dy = dy, dx                     # (treliçada, D-792: ESX é sempre o comprimento do bloco, ESY a largura)
         mx, my = (0.0 if abs(d - m) <= 1e-3 else d for d, m in zip((dx, dy), medias))   # inteiro: 0
-        if forma.tipo == "unidirecional":
+        if forma.tipo == "unidirecional" and forma.comprimento > 0:
+            # T.1b (D-792): treliçada: o bloco inteiro (ESX = comprimento, ESY = vão entre vigotas) ou cortado em
+            # qualquer das duas medidas (Guilherme-Anna: 56 × 40, 100 × 12,9 junto da borda)
+            mx = 0.0 if abs(dx - forma.comprimento) <= 1e-3 else dx
+            my = 0.0 if abs(dy - forma.vazio_inferior_x) <= 1e-3 else dy
+        elif forma.tipo == "unidirecional":
             mx = my = 0.0      # T.1 (D-521): faixa contínua entre nervuras, vazio inteiro (sem bloco recortado)
         vazios.append(VazioLaje(tuple(v.centro), mx, my))
     capiteis = []

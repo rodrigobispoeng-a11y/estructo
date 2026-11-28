@@ -1969,6 +1969,11 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
   - [ ] T.1b Edifício completo (D-523): viga de seção variável inteira com a seção por trecho na planta, trecho nulo,
     espelho real da escada, apoio do pilar que nasce, viga fictícia (FIC/PF), PAX conferido no E3D, pilar em sapata de planta
     intermediária no solo com a HFUN (decisão de 23/11). Os dois edifícios entram sem erros
+    - [x] T.1b1 (28/11/2026) Guilherme-Anna: as cinco grelhas montam. Lajes `TRELICADA` do TQS entram como treliçadas
+      com os blocos (D-792; vigotas conferidas com a TREFER.LST), nervurada unidirecional na grelha, vazio contínuo
+      sem travar a Central, pilar que nasce sobre pilar (D-793)
+    - [ ] T.1b2 Molas de apoio sem fórmula no Guilherme-Anna (G7 de viga inclinada, pilar vinculado no solo em planta
+      elevada, flexibilização P1): o solver ainda bloqueia
   - [x] T.1c (24/11/2026) Blocos de fundação do TQS (`FUNDACAO` do LDF) viram `BlocoEstacas`: contorno, altura, DFS,
     estacas do catálogo com o número, o diâmetro e o espaçamento do TQS (D-527). Os 12 blocos do Mod-Padrão entram
   - [x] T.1d (28/11/2026) Sapatas do TQS (`FUNDACAO` do LDF com o 1º número 0) viram `Sapata`: base, altura, h0,

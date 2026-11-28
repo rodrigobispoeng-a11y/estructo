@@ -30,7 +30,9 @@ FAIXAS = 10
 # com sinal, azul (−) → branco → vermelho (+)
 ESCALAS = {"compressao": ((1.00, 0.93, 0.35), (0.98, 0.62, 0.15), (0.80, 0.16, 0.10)),
            "tracao": ((0.80, 0.93, 1.00), (0.35, 0.62, 0.92), (0.10, 0.18, 0.60)),
-           "sinal": ((0.16, 0.32, 0.75), (0.97, 0.97, 0.97), (0.80, 0.16, 0.10))}
+           "sinal": ((0.16, 0.32, 0.75), (0.97, 0.97, 0.97), (0.80, 0.16, 0.10)),
+           # Q.5g3b: densidade do B5, do concreto claro (ρ no limite) ao escuro (ρ = 1)
+           "densidade": ((0.86, 0.84, 0.78), (0.62, 0.60, 0.56), (0.32, 0.31, 0.30))}
 # títulos da legenda do VTK sem letras gregas (a fonte embutida do VTK não as tem)
 TITULOS_VTK = {"σ3": "Compressão\n(MPa)", "σ1": "Tração\n(MPa)", "σx": "Normal x\n(MPa)", "σy": "Normal y\n(MPa)",
                "σz": "Normal z\n(MPa)", "τxz": "Cisalhamento\nxz (MPa)", "τyz": "Cisalhamento\nyz (MPa)",
@@ -671,6 +673,99 @@ class PlantaCampo(QWidget):
                        _fmt(v, 2))
 
 
+class Vista3DTopologia(Vista3DCampo):
+    """Q.5g3b: a topologia do B5, só os elementos com ρ̃ ≥ limite, coloridos pela densidade, com o bloco em sombra, o
+    contorno, os pilares e as estacas."""
+
+    def mostrar_topologia(self, topologia, bloco: Bloco, limite: float = 0.5) -> None:
+        self.campo, self.bloco, self.reacoes = topologia, bloco, {}
+        self.opcoes["limite"] = limite
+        self.redesenhar()
+
+    def _atores(self) -> list:
+        from vtkmodules.util.numpy_support import numpy_to_vtk
+        from vtkmodules.vtkCommonCore import vtkLookupTable, vtkPoints
+        from vtkmodules.vtkCommonDataModel import VTK_HEXAHEDRON, vtkCellArray, vtkUnstructuredGrid
+        from vtkmodules.vtkFiltersCore import vtkThreshold
+        from vtkmodules.vtkFiltersGeometry import vtkDataSetSurfaceFilter
+        from vtkmodules.vtkRenderingAnnotation import vtkScalarBarActor
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkDataSetMapper, vtkPolyDataMapper
+        from estructo.fundacoes.blocos.campo import VTK_DE_NAT
+        top = self.campo
+        m = top.malha
+        cantos = m.elementos[:, :8]
+        usados = np.unique(cantos)
+        novo = -np.ones(len(m.nos), dtype=int)
+        novo[usados] = np.arange(len(usados))
+        hexa = novo[cantos][:, list(VTK_DE_NAT)]
+        xyz = m.nos[usados]
+        h = float(xyz[:, 2].max())
+        pts = vtkPoints()
+        pts.SetData(numpy_to_vtk(np.ascontiguousarray(xyz), deep=True))
+        celulas = vtkCellArray()
+        for hx in hexa:
+            celulas.InsertNextCell(8, [int(i) for i in hx])
+        ug = vtkUnstructuredGrid()
+        ug.SetPoints(pts)
+        ug.SetCells(VTK_HEXAHEDRON, celulas)
+        arr = numpy_to_vtk(np.ascontiguousarray(top.densidade, dtype=float), deep=True)
+        arr.SetName("rho")
+        ug.GetCellData().SetScalars(arr)
+        limite = float(self.opcoes.get("limite", 0.5))
+        th = vtkThreshold()
+        th.SetInputData(ug)
+        th.SetInputArrayToProcess(0, 0, 0, 1, "rho")              # 1 = dados de célula
+        th.SetThresholdFunction(vtkThreshold.THRESHOLD_UPPER)
+        th.SetUpperThreshold(limite)
+        th.SetLowerThreshold(limite)
+        th.Update()
+        lut = vtkLookupTable()
+        lut.SetNumberOfTableValues(FAIXAS)
+        lut.SetTableRange(limite, 1.0)
+        for k in range(FAIXAS):
+            r, g, b = _cor((k + 0.5) / FAIXAS, "densidade")
+            lut.SetTableValue(k, r, g, b, 1.0)
+        lut.Build()
+        sombra = vtkDataSetMapper()
+        sombra.SetInputData(ug)
+        sombra.ScalarVisibilityOff()
+        a0 = vtkActor()
+        a0.SetMapper(sombra)
+        a0.GetProperty().SetColor(0.75, 0.77, 0.80)
+        a0.GetProperty().SetOpacity(0.08)
+        sup = vtkDataSetSurfaceFilter()
+        sup.SetInputData(th.GetOutput())
+        sup.Update()
+        mp = vtkPolyDataMapper()
+        mp.SetInputData(sup.GetOutput())
+        mp.SetLookupTable(lut)
+        mp.SetScalarRange(limite, 1.0)
+        mp.SetScalarModeToUseCellData()
+        a = vtkActor()
+        a.SetMapper(mp)
+        a.GetProperty().SetAmbient(0.35)
+        a.GetProperty().SetDiffuse(0.75)
+        if self.opcoes.get("malha"):
+            a.GetProperty().EdgeVisibilityOn()
+            a.GetProperty().SetEdgeColor(0.15, 0.15, 0.15)
+        barra = vtkScalarBarActor()
+        barra.SetLookupTable(lut)
+        barra.SetTitle("Densidade")
+        barra.SetNumberOfLabels(4)
+        barra.SetLabelFormat("%.2f")
+        barra.SetMaximumWidthInPixels(110)
+        barra.UnconstrainedFontSizeOn()
+        barra.SetPosition(0.88, 0.12)
+        barra.SetHeight(0.75)
+        for tp_ in (barra.GetTitleTextProperty(), barra.GetLabelTextProperty()):
+            tp_.SetColor(0.92, 0.92, 0.92)
+            tp_.SetFontSize(12)
+            tp_.ItalicOff()
+            tp_.BoldOff()
+            tp_.ShadowOff()
+        return [a0, a] + self._contorno(xyz, h) + self._pilares_estacas(h) + [barra]
+
+
 class JanelaBlocoFlexivel(QWidget):
     """Bloco flexível: campo de tensões 3D, cortes, reações e dimensionamento de uma combinação."""
 
@@ -742,6 +837,42 @@ class JanelaBlocoFlexivel(QWidget):
         self.vistas = QTabWidget()
         self.vistas.addTab(self.vista, "3D")
         self.vistas.addTab(aba_planta, "Planta")
+        # Q.5g3b: B5 otimização topológica (SIMP), só para comparar com a treliça B3
+        self.topologia = None
+        self.vista_topologia = Vista3DTopologia()
+        self.fracao_b5 = QDoubleSpinBox()
+        self.fracao_b5.setObjectName("fracaoB5")
+        self.fracao_b5.setRange(0.10, 0.60)
+        self.fracao_b5.setSingleStep(0.05)
+        self.fracao_b5.setValue(0.30)
+        self.fracao_b5.setToolTip("Fração do volume do bloco que a otimização pode usar")
+        self.limite_b5 = QDoubleSpinBox()
+        self.limite_b5.setObjectName("limiteB5")
+        self.limite_b5.setRange(0.30, 0.95)
+        self.limite_b5.setSingleStep(0.05)
+        self.limite_b5.setValue(0.50)
+        self.limite_b5.setToolTip("Mostrar só os elementos com densidade a partir deste valor")
+        self.botao_b5 = QPushButton("Otimizar (B5)")
+        self.botao_b5.setObjectName("otimizarB5")
+        self.botao_b5.setToolTip("Otimização topológica (SIMP) da combinação mostrada, só com as cargas dos pilares. "
+                                 "Só compara: não dimensiona nem vai à memória")
+        self.resumo_b5 = QLabel("Otimização topológica só para comparar com a treliça (B3). Escolha a fração de "
+                                "volume e clique em Otimizar.")
+        self.resumo_b5.setObjectName("textoSecundario")
+        self.resumo_b5.setWordWrap(True)
+        aba_b5 = QWidget()
+        lt = QVBoxLayout(aba_b5)
+        lt.setContentsMargins(0, 0, 0, 0)
+        bt_ = QHBoxLayout()
+        for rot, w in (("Volume:", self.fracao_b5), ("Mostrar ρ ≥", self.limite_b5)):
+            bt_.addWidget(QLabel(rot))
+            bt_.addWidget(w)
+        bt_.addWidget(self.botao_b5)
+        bt_.addWidget(self.resumo_b5, 1)
+        lt.addLayout(bt_)
+        lt.addWidget(self.vista_topologia, 1)
+        self.vistas.addTab(aba_b5, "Topologia (B5)")
+        self.aba_b5 = aba_b5
         self.tab_dist = QTableWidget(0, 5)
         self.tab_dist.setHorizontalHeaderLabels(["Pilares", "L (m)", "Δw (mm)", "β = Δw/L", "Situação"])
         self.tab_dist.setToolTip("Distorção angular entre pilares do bloco; limite usual 1/500 (Skempton e "
@@ -821,6 +952,19 @@ class JanelaBlocoFlexivel(QWidget):
         abas.addTab(self.tab_dim, "Dimensionamento")
         abas.addTab(aba_modelos, "Grelha e placa")
         abas.addTab(aba_armaduras, "Armaduras B3, B2 e sólido")
+        self.tab_b5 = QTableWidget(0, 4)
+        self.tab_b5.setObjectName("tabelaTrelicaTopologia")
+        self.tab_b5.setHorizontalHeaderLabels(["Barra da treliça (B3)", "Tipo",
+                                               f"Força ({un.unidade_de_apresentacao('forca')})", "Densidade B5"])
+        self.tab_b5.setToolTip("Densidade média da topologia ao longo de cada barra com força da treliça: perto de 1, "
+                               "a barra passa por onde a otimização pôs concreto; perto de 0, por onde ela esvaziou")
+        t = self.tab_b5
+        t.verticalHeader().setVisible(False)
+        t.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        t.setAlternatingRowColors(True)
+        t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        t.horizontalHeader().setStretchLastSection(True)
+        abas.addTab(self.tab_b5, "Treliça na topologia (B5)")
         abas.addTab(self.avisos, "Avisos")
         self.abas = abas
         topo = QSplitter(Qt.Orientation.Horizontal)
@@ -838,6 +982,8 @@ class JanelaBlocoFlexivel(QWidget):
         self.botao.clicked.connect(self.calcular)
         self.botao_modelos.clicked.connect(self.comparar_modelos)
         self.botao_armaduras.clicked.connect(self.comparar_armaduras)
+        self.botao_b5.clicked.connect(self.otimizar_topologia)
+        self.limite_b5.valueChanged.connect(self._mostrar_topologia)
         self.combinacao.currentIndexChanged.connect(self._trocar_combinacao)
         self.grandeza_planta.currentIndexChanged.connect(self._planta)
         self.nivel_planta.currentIndexChanged.connect(self._planta)
@@ -920,6 +1066,48 @@ class JanelaBlocoFlexivel(QWidget):
             obs = "; ".join(([m.motivo] if m.motivo else []) + list(m.notas))
             self._linha(t, [m.metodo] + ["—" if v is None else _fmt(float(v), 2) for v in (m.as_x, m.as_y)] + [obs])
         t.resizeRowsToContents()
+
+    def otimizar_topologia(self) -> None:
+        """Q.5g3b: B5 da combinação mostrada (`topologia.otimizar`, fora da linha da interface) e a densidade ao longo
+        das barras da treliça B3 na mesma base (só as cargas dos pilares, reações do R2, como o quadro de armaduras)."""
+        from dataclasses import replace
+
+        from estructo.fundacoes.blocos import bielas as bt
+        from estructo.fundacoes.blocos import reacoes as rc
+        from estructo.fundacoes.blocos import topologia as tp
+        from estructo_ui.janelas.em_segundo_plano import executar
+        bloco, carga, fracao, passo = self.bloco, self.carga, float(self.fracao_b5.value()), self.passo
+        try:
+            self.topologia = executar(lambda: tp.otimizar(bloco, carga, fracao=fracao, passo=passo),
+                                      "Otimização topológica (B5)…", self)
+        except (ValueError, rc.ForaDoDominio) as erro:
+            self.resumo_b5.setText(f"⚠ B5 não calculado: {erro}")
+            return
+        so_pilares = replace(carga, com_peso_proprio=False)
+        try:
+            tre = bt.resolver(bt.montar(bloco, so_pilares, rc.rigido_6gl(bloco, so_pilares)), bloco)
+            self.barras_b5 = tp.densidade_nas_barras(self.topologia, tre)
+        except (rc.ForaDoDominio, ValueError, RuntimeError) as erro:
+            self.barras_b5 = []
+            self.topologia.avisos.append(f"treliça B3 não fecha para comparar: {erro}")
+        r = self.topologia
+        ganho = 100 * (1 - r.historico[-1] / r.historico[0]) if r.historico and r.historico[0] else 0.0
+        estado = "convergiu" if r.convergiu else "sem convergir"
+        self.resumo_b5.setText(f"{len(r.densidade)} elementos; {r.iteracoes} iterações ({estado}); volume "
+                               f"{_fmt(100 * r.fracao, 0)} % do bloco; flexibilidade {_fmt(ganho, 0)} % menor que a "
+                               "do bloco de densidade uniforme. Só compara.")
+        t = self.tab_b5
+        t.setRowCount(0)
+        from estructo.fundacoes.blocos import vista as vb
+        for x in sorted(self.barras_b5, key=lambda x: x.densidade):
+            self._linha(t, [x.nome, vb.ROTULO_TIPO.get(x.tipo, x.tipo), un.formatar_grandeza(x.forca, "forca"),
+                              _fmt(x.densidade, 2)])
+        self.avisos.addItems([f"B5: {a}" for a in r.avisos])
+        self._mostrar_topologia()
+
+    def _mostrar_topologia(self) -> None:
+        if self.topologia is not None:
+            self.vista_topologia.mostrar_topologia(self.topologia, self.bloco, float(self.limite_b5.value()))
 
     def _planta(self) -> None:
         if self.resultado is None:

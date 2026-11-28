@@ -24,6 +24,8 @@ Fissuração e ancoragem vêm depois das flechas para não mudar o número dos p
 """
 from __future__ import annotations
 
+from itertools import pairwise
+
 from estructo import memoria as me
 from estructo.unidades import KN_POR_TF
 
@@ -260,6 +262,7 @@ def memoria_da_viga(vp, pavimento_id: str = "", pavimento: str = "", caa: str = 
         m.pendencias.append(f"viga não dimensionada: {motivo}")
         return m
     m.secoes.append(_dados(vp, d))
+    m.secoes[0].blocos += _diagramas(vp)
     m.secoes += [_flexao(s) for s in d.flexao]
     balanco = {v.indice: v.balanco for v in vp.entrada.vaos}
     for k, t in enumerate(d.cortante):
@@ -282,6 +285,44 @@ def memoria_da_viga(vp, pavimento_id: str = "", pavimento: str = "", caa: str = 
     # condiciona a conclusão; o que não atende já está apontado no passo)
     m.secoes[0].blocos += [me.Aviso(me.limpar(str(a))) for a in d.avisos]
     return m
+
+
+def _diagrama(x, serie_max, serie_min, legenda: str, unidade: str, inverter: bool) -> me.Figura | None:
+    """U.15r2: uma envoltória desenhada (máximos e mínimos ao longo do eixo), em escala vertical própria: a maior
+    ordenada vale 0,22·ℓ no desenho. `inverter`: valor positivo desenhado abaixo do eixo (momento, lado tracionado).
+    Os rótulos são os extremos da envoltória, em tf."""
+    pico = max([abs(v) for v in (*serie_max, *serie_min)], default=0.0)
+    comprimento = x[-1] - x[0]
+    if pico <= 0.0 or comprimento <= 0.0:
+        return None
+    k = 0.22 * comprimento / pico * (-1.0 if inverter else 1.0)
+    linhas = [[x[0], 0.0, x[-1], 0.0]]
+    for serie in (serie_max, serie_min):
+        pts = [(xi, v * k) for xi, v in zip(x, serie, strict=True)]
+        linhas += [[a[0], a[1], b[0], b[1]] for a, b in pairwise(pts) if a != b]
+        linhas += [[pts[0][0], 0.0, pts[0][0], pts[0][1]], [pts[-1][0], 0.0, pts[-1][0], pts[-1][1]]]
+    textos = []
+    for serie, escolha in ((serie_max, max), (serie_min, min)):
+        i = serie.index(escolha(serie))
+        v = serie[i]
+        if abs(v) > 1e-9 and not any(t[2] == _tf(v) for t in textos):
+            textos.append([x[i], v * k, _tf(v), "abaixo" if v * k < 0 else "acima"])
+    return me.Figura(f"{legenda} (ELU), em {unidade}; extremos da envoltória", [], [], linhas, textos,
+                     largura_mm=150.0)
+
+
+def _diagramas(vp) -> list:
+    """U.15r2: as envoltórias de M e de V do ELU que o processamento guardou (`vp.esforco`), sem cálculo novo."""
+    esf = getattr(vp, "esforco", None)
+    if esf is None:
+        return []
+    try:
+        env = esf.envoltoria()
+    except ValueError:
+        return []
+    figs = [_diagrama(env.x, env.m_max, env.m_min, "Envoltória de momentos fletores", "tf·m", True),
+            _diagrama(env.x, env.v_max, env.v_min, "Envoltória de forças cortantes", "tf", False)]
+    return [f for f in figs if f is not None]
 
 
 def memorias_do_processamento(edificio, processamentos_vigas: dict) -> list[me.Memoria]:

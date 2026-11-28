@@ -1845,7 +1845,8 @@ Começa com esforços digitados. Dúvidas D-220 a D-239 e D-300 a D-319. Exemplo
   - [ ] U.15r (M.8b) Figuras no memorial e anexo com a auditoria (αb, λ1 e M2 no pilar já feitos em U.15b)
     - [x] U.15r1 (28/11/2026) Bloco `Figura` no memorial e a seção transversal do pilar (contorno, barras, estribo,
       cotas), no Completo em cada lance e no Intermediário uma vez por desenho, com os lances
-    - [ ] U.15r2 Diagramas da viga (momento e cortante) no memorial
+    - [x] U.15r2 (28/11/2026) Envoltórias de momento e de cortante (ELU) da viga nos dados da viga, com os extremos
+      em tf
     - [ ] U.15r3 Anexo com a auditoria
   - [ ] U.15m Memória da escada viga (`escada_viga_calculo.dimensionar`) e da sapata do equilíbrio da alavanca
 - [ ] U.16 [validação] Aceite do G10P: oráculos e edifícios de teste com pilares do TQS V22, tolerâncias aprovadas antes

@@ -201,10 +201,14 @@ def _figura(f, est) -> list:
     for x, y, r, cheio in f.circulos:
         d.add(Circle(*xy(x, y), max(r * escala, 1.2), strokeColor=black, strokeWidth=0.4,
                      fillColor=black if cheio else None))
-    for x, y, texto in f.textos:                     # cota embaixo (y no mínimo) ou à direita (x no máximo)
+    for t in f.textos:          # (x, y, texto[, «abaixo»/«acima»/«direita»]); sem a âncora: cota embaixo (y no
+        x, y, texto = t[:3]     # mínimo) ou à direita
         px, py = xy(x, y)
-        if abs(y - y0) < 1e-9:
+        ancora = t[3] if len(t) > 3 else ("abaixo" if abs(y - y0) < 1e-9 else "direita")
+        if ancora == "abaixo":
             d.add(String(px, py - 11, texto, fontName=fonte, fontSize=8, textAnchor="middle"))
+        elif ancora == "acima":
+            d.add(String(px, py + 4, texto, fontName=fonte, fontSize=8, textAnchor="middle"))
         else:
             d.add(String(px + 4, py - 3, texto, fontName=fonte, fontSize=8, textAnchor="start"))
     d.hAlign = "CENTER"

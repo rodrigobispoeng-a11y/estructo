@@ -24,7 +24,8 @@ def test_nuvem_em_volta_do_retangulo_com_arcos_para_fora():
     assert min(p[0] for p in pts) == pytest.approx(-5.0) and max(p[0] for p in pts) == pytest.approx(45.0)
     assert (5.0, -5.0) in [pytest.approx(p) for p in pts]
     # cantos invertidos dão a mesma nuvem; retângulo sem altura não tem nuvem
-    assert nuvem((40, 20), (0, 0), corda=10) == pytest.approx(pts)
+    invertida = nuvem((40, 20), (0, 0), corda=10)            # pytest 9.2 não aceita approx de pares: achatado
+    assert [c for p in invertida for c in p] == pytest.approx([c for p in pts for c in p])
     assert nuvem((0, 0), (40, 0)) == []
 
 

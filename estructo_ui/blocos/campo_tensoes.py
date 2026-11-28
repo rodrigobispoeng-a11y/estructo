@@ -12,7 +12,7 @@ import math
 
 import numpy as np
 import vtkmodules.vtkRenderingOpenGL2  # noqa: F401
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QHeaderView, QLabel, QListWidget, QPushButton, QSlider,
@@ -129,9 +129,21 @@ def barra_escala(lut, titulo: str, formato: str):
         tp.ShadowOff()
     return barra
 
+DICA_LEITURA = ("Clique num ponto do sólido para ler os valores. Na barra de cores: um clique numa faixa a apaga, "
+                "dois cliques deixam só ela e as de cima.")
+
+
 class Vista3DCampo(QWidget):
     """O sólido colorido pelo campo escolhido, com corte, deformada, faixas apagadas, traços das tensões principais,
-    reações e o marcador do valor máximo."""
+    reações e o marcador do valor máximo.
+
+    Q.8b11 (visual do All-Block): clique num ponto do sólido lê os valores do nó mais próximo (o campo escolhido, σ1 e
+    σ3, em MPa) com marcador; na barra de cores, um clique apaga ou devolve a faixa, dois cliques deixam só ela e as
+    de cima (o mesmo que «Apagar k de 10 faixas» da barra de ferramentas)."""
+
+    faixaEscolhida = Signal(int)        # dois cliques na barra de cores: nº de faixas apagadas por baixo
+    pontoLido = Signal(object)          # dict da leitura, ou None quando o clique não acerta o sólido
+    ARRASTO_PX = 3
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -170,8 +182,124 @@ class Vista3DCampo(QWidget):
         self.bloco: Bloco | None = None
         self.reacoes: dict = {}
         self.opcoes = {"campo": "σ3", "principais": None, "corte": None, "malha": False, "deformada": 0.0,
-                       "apagar_abaixo": 0, "reacoes": True}
+                       "apagar_abaixo": 0, "reacoes": True, "ocultas": frozenset()}
         self._primeira = True
+        self._barra = None              # barra de cores do último desenho (para achar a faixa clicada)
+        self._ator_cor = None           # superfície colorida (o único alvo da leitura de ponto)
+        self._xyz = None                # pontos desenhados (com a deformada)
+        self._no_lido: int | None = None
+        self.leitura: dict | None = None
+        self._texto_leitura = None
+        self._aperto = None
+        self.ren.AddObserver("StartEvent", self._posicionar_texto_leitura)
+        self.rotulo_leitura = QLabel(DICA_LEITURA)
+        self.rotulo_leitura.setWordWrap(True)
+        coluna.addWidget(self.rotulo_leitura)
+        if self.interator is not None:
+            # prioridade abaixo do cubo de navegação (10), que aborta os cliques dele
+            self.interator.AddObserver("LeftButtonPressEvent", self._aperta, 5.0)
+            self.interator.AddObserver("LeftButtonReleaseEvent", self._solta, 5.0)
+
+    # ------------------------------------------------------------------ cliques
+    def _aperta(self, obj, _evento) -> None:
+        self._aperto = (tuple(obj.GetEventPosition()), obj.GetRepeatCount() > 0)
+
+    def _solta(self, obj, _evento) -> None:
+        if self._aperto is None:
+            return
+        (x0, y0), duplo = self._aperto
+        self._aperto = None
+        x, y = obj.GetEventPosition()
+        if abs(x - x0) > self.ARRASTO_PX or abs(y - y0) > self.ARRASTO_PX:
+            return                                          # foi órbita, não clique
+        self.clicar(x, y, duplo)
+
+    def clicar(self, x: float, y: float, duplo: bool = False) -> None:
+        """Clique em pixel do VTK (origem embaixo à esquerda): na barra de cores, mexe nas faixas; no sólido, lê."""
+        k = self.faixa_em(x, y)
+        if k is not None:
+            self.clicar_faixa(k, duplo)
+        elif not duplo:
+            self.ler_ponto(x, y)
+
+    def retangulo_barra(self) -> tuple[int, int, int, int] | None:
+        """(x, y, largura, altura) em pixels do VTK da coluna colorida da barra de cores."""
+        if self._barra is None:
+            return None
+        r = [0, 0, 0, 0]
+        self._barra.GetScalarBarRect(r, self.ren)
+        return tuple(r) if r[2] > 0 and r[3] > 0 else None
+
+    def faixa_em(self, x: float, y: float) -> int | None:
+        r = self.retangulo_barra()
+        if r is None:
+            return None
+        rx, ry, rw, rh = r
+        folga = 4                                           # o rótulo ao lado também conta como a faixa
+        if not (rx - folga <= x <= rx + rw + folga and ry <= y <= ry + rh):
+            return None
+        return min(FAIXAS - 1, max(0, int((y - ry) / rh * FAIXAS)))
+
+    def clicar_faixa(self, k: int, duplo: bool = False) -> None:
+        if duplo:
+            # «só ela e as de cima»; dois cliques de novo na mesma faixa devolvem todas
+            novo = 0 if int(self.opcoes["apagar_abaixo"]) == k else k
+            self.opcoes.update(apagar_abaixo=novo, ocultas=frozenset())
+            self.redesenhar()
+            self.faixaEscolhida.emit(novo)
+            return
+        ocultas = set(self.opcoes["ocultas"])
+        ocultas.symmetric_difference_update({k})
+        self.opcoes["ocultas"] = frozenset(ocultas)
+        self.redesenhar()
+
+    def ler_ponto(self, x: float, y: float) -> dict | None:
+        """Lê o nó mais próximo do ponto clicado na superfície colorida; fora do sólido, apaga a leitura."""
+        from vtkmodules.vtkRenderingCore import vtkCellPicker
+        self._no_lido = None
+        if self._ator_cor is not None and self._xyz is not None:
+            picker = vtkCellPicker()
+            picker.SetTolerance(0.0005)
+            picker.PickFromListOn()
+            picker.AddPickList(self._ator_cor)
+            if picker.Pick(x, y, 0, self.ren):
+                p = np.array(picker.GetPickPosition())
+                self._no_lido = int(np.argmin(np.linalg.norm(self._xyz - p, axis=1)))
+        self.redesenhar()
+        self.pontoLido.emit(self.leitura)
+        return self.leitura
+
+    def ler_no(self, i: int | None) -> dict | None:
+        """Fixa a leitura num nó (testes e capturas)."""
+        self._no_lido = i
+        self.redesenhar()
+        return self.leitura
+
+    def _montar_leitura(self) -> dict | None:
+        i = self._no_lido
+        if i is None or self.campo is None:
+            return None
+        p = self.campo.pontos[i]
+        if self.opcoes["corte"] is not None:
+            eixo, pos = self.opcoes["corte"]
+            if p[0 if eixo == "x" else 1] > pos + 1e-9:
+                return None                                 # o nó ficou do lado cortado fora
+        nome = self.opcoes["campo"]
+        return {"no": i, "x": float(p[0]), "y": float(p[1]), "z": float(p[2]), "campo": nome,
+                "valor": float(self.campo.valores(nome)[i]), "σ1": float(self.campo.valores("σ1")[i]),
+                "σ3": float(self.campo.valores("σ3")[i])}
+
+    @staticmethod
+    def texto_leitura(lt: dict) -> str:
+        """σ3 é a compressão em módulo (positiva), como na barra de cores; σ1, a tração."""
+        partes = [f"{cp.NOMES.get(lt['campo'], lt['campo']).replace(' (MPa)', '')}: {_fmt(lt['valor'], 2)} MPa"]
+        if lt["campo"] != "σ3":
+            partes.append(f"compressão σ3 = {_fmt(lt['σ3'], 2)} MPa")
+        if lt["campo"] != "σ1":
+            partes.append(f"tração σ1 = {_fmt(lt['σ1'], 2)} MPa")
+        partes.append(f"nó mais próximo do clique: x = {_fmt(lt['x'], 2)} m, y = {_fmt(lt['y'], 2)} m, "
+                      f"z = {_fmt(lt['z'], 2)} m")
+        return " · ".join(partes)
 
     def mostrar(self, dados: cp.Campo | None, bloco: Bloco | None, valores_reacoes: dict | None = None,
                 **opcoes) -> None:
@@ -193,16 +321,19 @@ class Vista3DCampo(QWidget):
         hi = float(np.percentile(v, 99.5)) if len(v) > 50 else float(v.max())
         return lo, max(hi, 1e-6)
 
-    def _lut(self, lo: float, hi: float):
+    def _lut(self, lo: float, hi: float, barra: bool = False):
+        """Escala de cores; na da barra (`barra`), as faixas apagadas ficam transparentes (mostram o fundo). A
+        superfície fica opaca: os elementos das faixas apagadas já saíram do desenho."""
         from vtkmodules.vtkCommonCore import vtkLookupTable
         lut = vtkLookupTable()
         lut.SetNumberOfTableValues(FAIXAS)
         lut.SetTableRange(lo, hi)
         esc = _escala(self.opcoes["campo"])
         apagar = int(self.opcoes["apagar_abaixo"])
+        ocultas = self.opcoes["ocultas"]
         for k in range(FAIXAS):
             r, g, b = _cor((k + 0.5) / FAIXAS, esc)
-            lut.SetTableValue(k, r, g, b, 0.0 if k < apagar else 1.0)
+            lut.SetTableValue(k, r, g, b, 0.0 if barra and (k < apagar or k in ocultas) else 1.0)
         lut.SetAboveRangeColor(*_cor(1.0, esc), 1.0)
         lut.UseAboveRangeColorOn()
         lut.Build()
@@ -210,6 +341,9 @@ class Vista3DCampo(QWidget):
 
     def redesenhar(self) -> None:
         self.ren.RemoveAllViewProps()
+        self._barra = self._ator_cor = self._texto_leitura = None
+        self.leitura = self._montar_leitura()
+        self.rotulo_leitura.setText(DICA_LEITURA if self.leitura is None else self.texto_leitura(self.leitura))
         if self.campo is not None:
             for a in self._atores():
                 self.ren.AddViewProp(a)
@@ -238,6 +372,7 @@ class Vista3DCampo(QWidget):
         umax = float(np.abs(uel).max()) or 1.0
         fator = op["deformada"] * 0.005 * L / umax          # «×1» = maior deslocamento com 0,5 % do tamanho
         xyz = c.pontos + fator * uel
+        self._xyz = xyz
         pts = vtkPoints()
         pts.SetData(numpy_to_vtk(np.ascontiguousarray(xyz), deep=True))
         celulas = vtkCellArray()
@@ -265,11 +400,12 @@ class Vista3DCampo(QWidget):
             fonte = clip.GetOutput()
         atores = []
         apagar = int(op["apagar_abaixo"])
-        if apagar > 0:
+        ocultas = op["ocultas"]
+        if apagar > 0 or ocultas:
             # faixas apagadas: só os elementos com algum ponto acima do limite ficam cheios; o resto vira contorno
             limite = lo + (hi - lo) * apagar / FAIXAS
             th = vtkThreshold()
-            th.SetInputData(fonte)
+            th.SetInputData(self._sem_faixas_ocultas(fonte, lo, hi) if ocultas else fonte)
             th.SetInputArrayToProcess(0, 0, 0, 0, "campo")
             th.SetThresholdFunction(vtkThreshold.THRESHOLD_UPPER)
             th.SetUpperThreshold(limite) if hasattr(th, "SetUpperThreshold") else None
@@ -298,6 +434,7 @@ class Vista3DCampo(QWidget):
         mp.SetColorModeToMapScalars()
         a = vtkActor()
         a.SetMapper(mp)
+        self._ator_cor = a
         a.GetProperty().SetAmbient(0.35)
         a.GetProperty().SetDiffuse(0.75)
         if op["malha"]:
@@ -312,8 +449,78 @@ class Vista3DCampo(QWidget):
         if op["reacoes"]:
             atores += self._reacoes(h)
         atores += self._maximo(nome, xyz)
-        atores.append(barra_escala(lut, TITULOS_VTK[nome], "%.1f"))
+        if self.leitura is not None:
+            atores += self._marcador_leitura(xyz[self.leitura["no"]], h)
+        self._barra = barra_escala(self._lut(lo, hi, barra=True), TITULOS_VTK[nome], "%.1f")
+        self._barra.UseOpacityOn()
+        atores.append(self._barra)
         return atores
+
+    def _sem_faixas_ocultas(self, fonte, lo: float, hi: float):
+        """Tira os elementos cuja média do campo cai numa faixa apagada com um clique na barra de cores."""
+        from vtkmodules.util.numpy_support import vtk_to_numpy
+        from vtkmodules.vtkCommonCore import vtkIdList
+        from vtkmodules.vtkFiltersCore import vtkPointDataToCellData
+        from vtkmodules.vtkFiltersCore import vtkExtractCells
+        media = vtkPointDataToCellData()
+        media.SetInputData(fonte)
+        media.Update()
+        v = vtk_to_numpy(media.GetOutput().GetCellData().GetArray("campo"))
+        k = np.clip(np.floor((v - lo) / (hi - lo) * FAIXAS), 0, FAIXAS - 1).astype(int)
+        ficam = np.where(~np.isin(k, list(self.opcoes["ocultas"])))[0]
+        ids = vtkIdList()
+        for i in ficam:
+            ids.InsertNextId(int(i))
+        ext = vtkExtractCells()
+        ext.SetInputData(fonte)
+        ext.SetCellList(ids)
+        ext.Update()
+        return ext.GetOutput()
+
+    def _marcador_leitura(self, p, h: float) -> list:
+        """Esfera no nó lido e o texto em 2D por cima de tudo (o texto 3D ficaria escondido pelo próprio sólido),
+        reposicionado a cada desenho pelo ponto na tela."""
+        from vtkmodules.vtkFiltersSources import vtkSphereSource
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper, vtkTextActor
+        lt = self.leitura
+        esf = vtkSphereSource()
+        esf.SetRadius(0.018 * h + 0.008)
+        esf.SetCenter(*p)
+        m = vtkPolyDataMapper()
+        m.SetInputConnection(esf.GetOutputPort())
+        a = vtkActor()
+        a.SetMapper(m)
+        a.GetProperty().SetColor(0.05, 0.05, 0.05)
+        # sem letras gregas no texto do VTK (a fonte embutida não as tem): o nome por extenso, como na barra
+        nome = TITULOS_VTK[lt["campo"]].replace("\n", " ").replace("(MPa)", "").strip()
+        linhas = [f"{nome}: {_fmt(lt['valor'], 2)} MPa"]
+        if lt["campo"] != "σ3":
+            linhas.append(f"Compressão: {_fmt(lt['σ3'], 2)} MPa")
+        if lt["campo"] != "σ1":
+            linhas.append(f"Tração: {_fmt(lt['σ1'], 2)} MPa")
+        t = vtkTextActor()
+        t.SetInput("\n".join(linhas))
+        tp = t.GetTextProperty()
+        tp.SetFontSize(12)
+        tp.SetColor(0.05, 0.05, 0.05)
+        tp.SetBackgroundColor(1, 1, 0.85)
+        tp.SetBackgroundOpacity(0.95)
+        tp.SetFrame(True)
+        tp.SetFrameColor(0.3, 0.3, 0.3)
+        tp.SetVerticalJustificationToTop()
+        self._texto_leitura = (t, tuple(float(c) for c in p))
+        return [a, t]
+
+    def _posicionar_texto_leitura(self, *_args) -> None:
+        if self._texto_leitura is None:
+            return
+        from vtkmodules.vtkRenderingCore import vtkCoordinate
+        t, p = self._texto_leitura
+        c = vtkCoordinate()
+        c.SetCoordinateSystemToWorld()
+        c.SetValue(*p)
+        x, y = c.GetComputedDoubleDisplayValue(self.ren)
+        t.SetDisplayPosition(int(x + 12), int(y - 10))
 
     def _contorno(self, xyz, h) -> list:
         from vtkmodules.vtkCommonCore import vtkPoints
@@ -1108,6 +1315,7 @@ class JanelaBlocoFlexivel(QWidget):
         self.malha.toggled.connect(self._opcoes)
         self.reacoes.toggled.connect(self._opcoes)
         self.deformada.valueChanged.connect(self._opcoes)
+        self.vista.faixaEscolhida.connect(self._faixas_da_vista)
 
     # ------------------------------------------------------------------ cálculo e tela
     def _trocar_combinacao(self) -> None:
@@ -1253,6 +1461,12 @@ class JanelaBlocoFlexivel(QWidget):
                            malha=self.malha.isChecked(), deformada=float(self.deformada.value()),
                            apagar_abaixo=int(self.apagar.currentData()), reacoes=self.reacoes.isChecked())
         self.secao.mostrar(None if corte is None else so.secao(self.resultado.solido, *corte))
+
+    def _faixas_da_vista(self, k: int) -> None:
+        """Dois cliques na barra de cores da vista: o seletor «Apagar k de 10 faixas» acompanha."""
+        self.apagar.blockSignals(True)
+        self.apagar.setCurrentIndex(self.apagar.findData(k))
+        self.apagar.blockSignals(False)
 
     def escolher(self, campo: str = "σ3", principais: str | None = None, corte=None, malha=False, deformada=0,
                  apagar=0) -> None:

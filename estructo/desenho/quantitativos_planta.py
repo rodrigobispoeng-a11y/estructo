@@ -38,6 +38,7 @@ class Quantitativo:
     pavimento: str
     repeticoes: int
     linhas: list = field(default_factory=list)       # (grupo, fôrma m², concreto m³), na ordem de GRUPOS
+    area: float = 0.0          # m², área do pavimento: a projeção em planta das peças (a base das taxas do TQS)
 
     @property
     def forma(self) -> float:
@@ -95,15 +96,39 @@ def _fundo_sem_cubetas(p, laje) -> float:
     return peca.difference(regiao).area
 
 
-def quantitativos_do_pavimento(edificio, pavimento_id: str) -> Quantitativo:
-    """Fôrma (m²) e concreto (m³) por grupo de elementos da planta de fôrmas do pavimento (1ª ocorrência)."""
+def _recortados(edificio) -> list:
     from estructo.geometria.encontros import recortar_encontros
     from estructo.geometria.solidos import solidos_do_edificio
-    pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     todos = [p for lista in solidos_do_edificio(edificio).values() for p in lista]
-    recortados = recortar_encontros(todos)
-    pecas = [p for lista in recortados.values() for p in lista
-             if p.pavimento_id == pavimento_id and p.ocorrencia == 1 and p.tipo in GRUPO_DO_TIPO]
+    return [p for lista in recortar_encontros(todos).values() for p in lista if p.tipo in GRUPO_DO_TIPO]
+
+
+def quantitativos_do_edificio(edificio) -> dict:
+    """{id do pavimento: Quantitativo}, com os encontros recortados uma vez só para o edifício."""
+    recortados = _recortados(edificio)
+    return {pav.id: quantitativos_do_pavimento(edificio, pav.id, recortados) for pav in edificio.pavimentos}
+
+
+def _area_em_planta(pecas) -> float:
+    """Área da projeção em planta (união das bases): a «área do pavimento» das taxas (m³/m², kg/m²)."""
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    poligonos = []
+    for p in pecas:
+        try:
+            pol = Polygon(p.contorno, [list(f) for f in p.furos])
+            poligonos.append(pol if pol.is_valid else pol.buffer(0))
+        except (ValueError, TypeError):
+            continue
+    return unary_union(poligonos).area if poligonos else 0.0
+
+
+def quantitativos_do_pavimento(edificio, pavimento_id: str, recortados=None) -> Quantitativo:
+    """Fôrma (m²) e concreto (m³) por grupo de elementos da planta de fôrmas do pavimento (1ª ocorrência)."""
+    pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
+    if recortados is None:
+        recortados = _recortados(edificio)
+    pecas = [p for p in recortados if p.pavimento_id == pavimento_id and p.ocorrencia == 1]
     lajes = [p for p in pecas if p.tipo == "Laje"]
     lajes_do_modelo = {lj.id: lj for lj in pav.lajes}
     forma = dict.fromkeys(GRUPOS, 0.0)
@@ -125,7 +150,8 @@ def quantitativos_do_pavimento(edificio, pavimento_id: str) -> Quantitativo:
         elif p.tipo == "Escada":
             forma[g] += p.area_base
     linhas = [(g, forma[g], concreto[g]) for g in GRUPOS if concreto[g] > 1e-9 or forma[g] > 1e-9]
-    return Quantitativo(pav.nome, int(getattr(pav, "repeticoes", 1) or 1), linhas)
+    return Quantitativo(pav.nome, int(getattr(pav, "repeticoes", 1) or 1), linhas,
+                        _area_em_planta([p for p in pecas if ":nervuras:" not in p.id]))
 
 
 # --------------------------------------------------------------------------------------------- tabela na planta

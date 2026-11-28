@@ -99,6 +99,27 @@ def desenhar_barra(spec: str) -> QImage:
     return img
 
 
+def desenhar_pilha(spec: str) -> QImage:
+    """Barra empilhada dos gráficos de consumo: `<largura>/<fração>-<RRGGBB>_…`, as partes uma após a outra sobre o
+    fundo cinza claro; largura fixa para as barras de uma coluna alinharem."""
+    larg, _, partes = spec.partition("/")
+    largura = int(larg) if larg.isdigit() else 300
+    img = QImage(largura, 12, QImage.Format.Format_ARGB32)
+    img.fill(QColor("#E6E9EE"))
+    p = QPainter(img)
+    x = 0.0
+    for parte in filter(None, partes.split("_")):
+        fr, _, cor = parte.partition("-")
+        try:
+            w = max(0.0, float(fr)) * largura
+        except ValueError:
+            continue
+        p.fillRect(round(x), 0, max(1, round(x + w) - round(x)), 12, QColor("#" + cor))
+        x += w
+    p.end()
+    return img
+
+
 class NavegadorRelatorios(QTextBrowser):
     """As páginas dos relatórios com o croqui dos lances como recurso `croqui:<pilar>/<lance>`."""
 
@@ -118,6 +139,8 @@ class NavegadorRelatorios(QTextBrowser):
             la = next((x for x in ctx.lances(pilar_id) if str(x.numero) == n), None) if ctx else None
             if la is not None:
                 return desenhar_croqui(la.contornos, la.barras, la.phi_t, int(lado) if lado.isdigit() else LADO_CROQUI)
+        if tipo == QTextDocument.ResourceType.ImageResource and texto.startswith("pilha:"):
+            return desenhar_pilha(texto[len("pilha:"):])
         if tipo == QTextDocument.ResourceType.ImageResource and texto.startswith("barra:"):
             return desenhar_barra(texto[len("barra:"):])
         return super().loadResource(tipo, url)

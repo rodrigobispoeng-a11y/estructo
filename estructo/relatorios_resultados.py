@@ -108,6 +108,26 @@ def barra(fracao: float | None, texto: str = "", largura: int = 56, cor: str | N
             f'</td></tr></table>')
 
 
+# cores dos grupos nos gráficos de consumo (tons sóbrios do tema; uma cor por grupo em todos os gráficos)
+COR_GRUPO = {"Pilares": "#1E7F78", "Vigas": "#3B6EA8", "Lajes": "#9BB3CF", "Escadas": "#C08A2E",
+             "Fundações": "#7A4FB0", "Muros e cortinas": "#5B6574"}
+LARGURA_PILHA = 300            # px, a barra empilhada dos gráficos de consumo
+
+
+def pilha(partes: list[tuple[float, str]], escala: float, largura: int = LARGURA_PILHA) -> str:
+    """Barra empilhada (`pilha:<largura>/<fração>-<cor>_…`, desenhada pela janela): cada parte é (valor, cor), a
+    escala é o valor que enche a barra (o maior total do gráfico); largura fixa para as barras alinharem."""
+    if escala <= 0:
+        return ""
+    spec = "_".join(f"{max(0.0, v) / escala:.4f}-{c.lstrip('#')}" for v, c in partes if v > 0)
+    return f'<img src="pilha:{largura}/{spec}" width="{largura}" height="12">'
+
+
+def legenda(grupos) -> str:
+    itens = [f"<span style='color:{COR_GRUPO.get(g, COR['secundario'])}'>■</span> {escape(g)}" for g in grupos]
+    return f"<p class='sub' style='margin:2px 0 6px 0'>{' &nbsp; '.join(itens)}</p>"
+
+
 def barra_de_acoes(*itens: tuple[str, str, str]) -> str:
     """Os atalhos da página do elemento (pedido do Eng. Rodrigo, 28/11/2026: ao clicar num pilar, vê-lo em 3D com as
     vigas chegando nele em transparência, entrar nas curvas resistentes e ver os diagramas de normal e momento; o
@@ -844,6 +864,79 @@ def pagina_resumo(ctx: Contexto) -> str:
                        selo(g.situacao), _conferencia(ctx, g)])
     corpo.append(_tabela(["Grupo", "Elementos", "Pior situação", "Conferência"], linhas,
                          ["left", "center", "center", "left"]))
-    corpo.append(_notas("Estabilidade global (γz, FAVt), deslocamentos e flechas do edifício e o consumo de materiais "
-                        "entram nas próximas fatias (R.5b e R.6), com os mesmos dados do memorial."))
+    try:
+        corpo.append(_consumo_html(e))
+    except Exception as erro:                          # noqa: BLE001 (a página não cai pelo consumo)
+        corpo.append(f"<p style='color:{COR['aviso']}'>Consumo de materiais indisponível: {escape(str(erro))}</p>")
+    corpo.append(_notas("Estabilidade global (γz, FAVt) e deslocamentos do edifício entram na fatia R.5b, com os "
+                        "mesmos dados do memorial."))
     return _pagina("".join(corpo))
+
+
+def _consumo_html(e) -> str:
+    """Consumo de materiais com gráficos (pedido do Eng. Rodrigo, 28/11/2026): índices do edifício; concreto e fôrmas
+    por pavimento em barras empilhadas por grupo, com a espessura média e a taxa de fôrmas; aço por grupo com a taxa
+    em kg/m³. Os mesmos números da tabela da planta de fôrmas (`estructo.consumo`)."""
+    from estructo.consumo import consumo_do_edificio
+    from estructo.desenho.quantitativos_planta import GRUPOS
+    c = consumo_do_edificio(e)
+    if c.concreto <= 0:
+        return ""
+    area = c.area
+    grupos = [g for g in GRUPOS if any(p.concreto.get(g, 0) > 0 or p.forma.get(g, 0) > 0 for p in c.pavimentos)]
+    indices = [("Área dos pavimentos (m²)", _n(area, 1)), ("Concreto (m³)", _n(c.concreto, 2)),
+               ("Fôrmas (m²)", _n(c.forma, 1)),
+               ("Aço detalhado (kg)", _n(c.aco, 0) if c.aco > 0 else "— (sem detalhes de armadura)"),
+               ("Espessura média (cm)", _n(c.concreto / area * 100, 1) if area else "—"),
+               ("Taxa de fôrmas (m²/m²)", _n(c.forma / area, 2) if area else "—"),
+               ("Taxa de aço (kg/m²)", _n(c.aco / area, 1) if area and c.aco > 0 else "—"),
+               ("Taxa de aço (kg/m³)", _n(c.aco / c.concreto, 1) if c.aco > 0 else "—")]
+    linhas_kv = "".join(f"<tr bgcolor='{COR['linha_alt'] if k % 2 else COR['linha']}'>"
+                        f"<td style='padding:4px 10px; color:{COR['secundario']}'>{t}</td>"
+                        f"<td style='padding:4px 10px' align='right'>{v}</td></tr>" for k, (t, v) in enumerate(indices))
+    saida = ["<h2>Consumo de materiais</h2>",
+             f"<table cellspacing='0' style='border:1px solid {COR['borda']}'>{linhas_kv}</table>",
+             "<h3>Concreto por pavimento (m³)</h3>", legenda(grupos)]
+    escala = max(p.concreto_total for p in c.pavimentos)
+    linhas = []
+    for p in c.pavimentos:
+        nome = escape(p.nome) + (f" (×{p.repeticoes})" if p.repeticoes > 1 else "")
+        linhas.append([nome, pilha([(p.concreto.get(g, 0.0), COR_GRUPO[g]) for g in grupos], escala),
+                       _n(p.concreto_total, 2), _n(p.concreto_total / p.area * 100, 1) if p.area else "—"])
+    saida.append(_tabela(["Pavimento", "Concreto por grupo", "Total (m³)", "Espessura média (cm)"], linhas,
+                         ["left", "left", "right", "right"]))
+    saida += ["<h3>Fôrmas por pavimento (m²)</h3>", legenda(grupos)]
+    escala = max(p.forma_total for p in c.pavimentos) or 1.0
+    linhas = []
+    for p in c.pavimentos:
+        nome = escape(p.nome) + (f" (×{p.repeticoes})" if p.repeticoes > 1 else "")
+        linhas.append([nome, pilha([(p.forma.get(g, 0.0), COR_GRUPO[g]) for g in grupos], escala),
+                       _n(p.forma_total, 1), _n(p.forma_total / p.area, 2) if p.area else "—"])
+    saida.append(_tabela(["Pavimento", "Fôrmas por grupo", "Total (m²)", "Taxa (m²/m²)"], linhas,
+                         ["left", "left", "right", "right"]))
+    saida.append("<h3>Aço por grupo e taxa de armadura</h3>")
+    if c.aco > 0:
+        conc = c.concreto_por_grupo()
+        maior = max(c.aco_por_grupo.values())
+        taxas = {g: v / conc[g] for g, v in c.aco_por_grupo.items() if conc.get(g)}
+        maior_t = max(taxas.values(), default=0.0) or 1.0
+        linhas = []
+        for g in GRUPOS:
+            if g not in c.aco_por_grupo:
+                continue
+            kg = c.aco_por_grupo[g]
+            linhas.append([f"<span style='color:{COR_GRUPO[g]}'>■</span> {escape(g)}",
+                           barra(kg / maior, _n(kg, 0), largura=160, cor=COR_GRUPO[g], largura_texto=70),
+                           barra(taxas[g] / maior_t, _n(taxas[g], 1), largura=120, cor=COR_GRUPO[g],
+                                 largura_texto=50) if g in taxas else "—"])
+        saida.append(_tabela(["Grupo", "Aço (kg)", "Taxa (kg/m³)"], linhas, ["left", "left", "left"]))
+        saida.append(_notas("Aço dos detalhes de armadura já gerados (Detalhamento do processamento global ou "
+                            "Gerar detalhamento), com 7,5 % de perdas, vezes os elementos igualados e as repetições "
+                            "do pavimento; o detalhe de pilar vale a prumada inteira.",
+                            "Taxas como as do resumo estrutural do TQS: pela área do pavimento (projeção em planta) e "
+                            "pelo volume de concreto do grupo.",
+                            "Fôrmas pelo critério da D-747 (a conferir com o TQS); laje com cubeta sem fôrma na "
+                            "região das cubetas."))
+    else:
+        saida.append("<p class='sub'>Sem detalhes de armadura gerados: o aço aparece depois do Detalhamento.</p>")
+    return "".join(saida)

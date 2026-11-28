@@ -40,6 +40,9 @@ def test_quantitativos_por_grupo_contra_a_conta_a_mao():
     assert d["Vigas"] == pytest.approx((4.365, 0.33950), abs=1e-6)
     assert d["Lajes"] == pytest.approx((19.638, 2.35656), abs=1e-6)
     assert q.concreto == pytest.approx(0.270 + 0.33950 + 2.35656, abs=1e-6)
+    # área do pavimento (projeção): laje 20,00 + viga fora dela (x 0,15..5, y −0,07..0: 4,85·0,07 = 0,3395) + pilar
+    # fora da laje (0,09 − 0,0225 = 0,0675) = 20,407 m²
+    assert q.area == pytest.approx(20.407, abs=1e-6)
 
 
 def test_tabela_ao_lado_da_planta_com_total_das_repeticoes():
@@ -70,3 +73,32 @@ def test_nervurada_com_cubetas_sem_forma_na_regiao_das_cubetas():
     q = qp.quantitativos_do_pavimento(ed, pav.id)
     d = {g: (f, c) for g, f, c in q.linhas}
     assert d["Lajes"] == pytest.approx((4.64, 2.648), abs=1e-6)
+
+
+def test_consumo_do_edificio_com_repeticoes_e_aco_dos_detalhes(monkeypatch):
+    """Resumo estrutural (pedido de 28/11/2026): concreto, fôrmas e aço por pavimento e grupo. Oráculo: o Tipo com 3
+    repetições triplica 2,96606 m³ → 8,89818 m³ e a área 20,407 → 61,221 m²; aço: detalhe de viga do Tipo com 100 kg
+    (× 3 repetições = 300 kg), detalhe de pilar sem pavimento com 50 kg × multiplicador já embutido (prumada).
+    Taxas: 300 kg / 0,33950·3 m³ de vigas = 294,55 kg/m³."""
+    from types import SimpleNamespace as NS
+
+    from estructo import consumo as co
+    e, tipo = _edificio()
+    tipo.repeticoes = 3
+    e.documentos = [NS(tipo="armadura_viga", pavimento_id=tipo.id), NS(tipo="armadura_pilar", pavimento_id=""),
+                    NS(tipo="desenho_livre", pavimento_id=tipo.id)]
+    monkeypatch.setattr(co, "_peso_do_documento", lambda d: {"armadura_viga": 100.0, "armadura_pilar": 50.0}[d.tipo])
+    c = co.consumo_do_edificio(e)
+    t = next(p for p in c.pavimentos if p.nome == "Tipo")
+    assert t.concreto_total == pytest.approx(8.89818, abs=1e-6) and t.area == pytest.approx(61.221, abs=1e-6)
+    assert t.aco == {"Vigas": pytest.approx(300.0)} and c.aco_prumadas == pytest.approx(50.0)
+    assert c.aco_por_grupo == {"Vigas": pytest.approx(300.0), "Pilares": pytest.approx(50.0)}
+    assert c.aco_por_grupo["Vigas"] / c.concreto_por_grupo()["Vigas"] == pytest.approx(294.551, abs=1e-3)
+
+
+def test_resumo_estrutural_mostra_os_graficos_de_consumo():
+    from estructo import relatorios_resultados as rr
+    e, tipo = _edificio()
+    html = rr._consumo_html(e)
+    assert "Consumo de materiais" in html and "pilha:300/" in html and "Espessura média (cm)" in html
+    assert "Sem detalhes de armadura" in html

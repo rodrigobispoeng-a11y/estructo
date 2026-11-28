@@ -24,7 +24,7 @@ import weakref
 from collections import defaultdict
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QShortcut
+from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QSlider, QSplitter,
                                QStackedWidget, QToolBar, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
                                QWidget, QWidgetAction)
@@ -136,6 +136,32 @@ class PainelModelos(_DaJanela, QFrame):
         sub = QLabel("Modelos abertos nesta vista")
         sub.setObjectName("tc_subtitulo_painel")
         col.addWidget(sub)
+        # IFC das disciplinas para a compatibilização (27/11/2026): cada um independente, mesma origem; adicionar,
+        # renomear, estilo, substituir o arquivo, enquadrar e excluir (o modelo estrutural não se renomeia nem exclui)
+        self.ferramentas = QToolBar()
+        self.ferramentas.setObjectName("tc_ferramentas_modelos")
+        self.ferramentas.setIconSize(QSize(18, 18))
+        self.acoes_modelo: dict[str, QAction] = {}
+        for chave, nome_icone, rotulo, dica, acao in (
+                ("adicionar", "importar_ifc", "Adicionar IFC…", "Carrega o IFC de outra disciplina (arquitetura, "
+                 "hidráulica, sanitário, elétrica…) nesta vista, na mesma origem da estrutura",
+                 lambda: self.janela.pedir_ifc()),
+                ("renomear", "renomear_ifc", "Renomear", "Troca o nome do IFC escolhido",
+                 lambda: self._no_escolhido(self.janela.pedir_renomear_ifc)),
+                ("estilo", "estilo_ifc", "Estilo…", "Cor, transparência, arestas e disciplina do IFC escolhido (dois "
+                 "cliques também)", lambda: self._no_escolhido(self.janela.editar_estilo_ifc)),
+                ("substituir", "substituir_ifc", "Substituir arquivo…", "Troca o arquivo do IFC escolhido pela revisão "
+                 "nova, mantendo nome, disciplina e estilo", lambda: self._no_escolhido(self.janela.pedir_substituir_ifc)),
+                ("enquadrar", "enquadrar", "Enquadrar", "Enquadra a vista no modelo escolhido",
+                 lambda: self.janela.enquadrar_modelo(self._id_escolhido())),
+                ("excluir", "apagar", "Excluir", "Tira o IFC escolhido desta vista e do projeto (o arquivo fica onde "
+                 "está). O 3D da estrutura não se exclui", lambda: self._no_escolhido(self.janela.pedir_excluir_ifc))):
+            a = self.ferramentas.addAction(icone(nome_icone), rotulo)
+            a.setObjectName(f"tc_modelo_{chave}")
+            a.setToolTip(f"{rotulo.rstrip('…')}: {dica}")
+            a.triggered.connect(acao)
+            self.acoes_modelo[chave] = a
+        col.addWidget(self.ferramentas)
         self.arvore = QTreeWidget()
         self.arvore.setObjectName("tc_arvore_modelos")
         self.arvore.setColumnCount(2)
@@ -147,7 +173,52 @@ class PainelModelos(_DaJanela, QFrame):
         from PySide6.QtWidgets import QHeaderView
         self.arvore.header().setSectionResizeMode(self.COL_NOME, QHeaderView.ResizeMode.Stretch)
         self.arvore.itemClicked.connect(self._clicado)
+        self.arvore.itemDoubleClicked.connect(lambda item, _c: self._editar(item))
+        self.arvore.currentItemChanged.connect(lambda *_: self._atualizar_botoes())
         col.addWidget(self.arvore, 1)
+
+    ID_IFC = Qt.ItemDataRole.UserRole + 1
+
+    def itens_ifc(self) -> list[QTreeWidgetItem]:
+        itens = [self.arvore.topLevelItem(k) for k in range(self.arvore.topLevelItemCount())]
+        return [i for i in itens if i.data(0, self.ID_IFC)]
+
+    def montar_ifc(self) -> None:
+        """Uma linha por IFC carregado, depois do modelo estrutural: amostra da cor, nome, disciplina e o olho."""
+        from estructo_ui.vista3d.painel_ifc import amostra
+        for item in self.itens_ifc():
+            self.arvore.takeTopLevelItem(self.arvore.indexOfTopLevelItem(item))
+        janela = self.janela
+        for m in janela.modelos_ifc:
+            erro = janela.erros_ifc.get(m.id)
+            item = QTreeWidgetItem([f"{m.nome}  ·  {m.disciplina}", ""])
+            item.setData(0, self.ID_IFC, m.id)
+            item.setIcon(0, amostra(m.cor))
+            item.setIcon(self.COL_OLHO, icone("olho" if m.visivel else "ocultar"))
+            item.setToolTip(self.COL_OLHO, "Ocultar" if m.visivel else "Mostrar")
+            item.setToolTip(0, erro or f"{m.caminho}\nDois cliques: estilo (cor, transparência, arestas)")
+            if erro:
+                item.setForeground(0, QColor("#C62828"))
+            self.arvore.addTopLevelItem(item)
+        self._atualizar_botoes()
+
+    def _id_escolhido(self) -> str | None:
+        item = self.arvore.currentItem()
+        return item.data(0, self.ID_IFC) if item is not None else None
+
+    def _atualizar_botoes(self) -> None:
+        escolhido = bool(self._id_escolhido())
+        for chave in ("renomear", "estilo", "substituir", "excluir"):
+            self.acoes_modelo[chave].setEnabled(escolhido)       # só IFC; a estrutura não se renomeia nem exclui
+        self.acoes_modelo["enquadrar"].setEnabled(self.arvore.currentItem() is not None)
+
+    def _no_escolhido(self, funcao) -> None:
+        if self._id_escolhido():
+            funcao(self._id_escolhido())
+
+    def _editar(self, item: QTreeWidgetItem) -> None:
+        if item.data(0, self.ID_IFC):
+            self.janela.editar_estilo_ifc(item.data(0, self.ID_IFC))
 
     def montar(self) -> None:
         """Edifício → pavimentos (de cima para baixo) → tipos → elementos, pelos sólidos da cena."""
@@ -185,6 +256,7 @@ class PainelModelos(_DaJanela, QFrame):
                     item_tipo.addChild(item)
         raiz.setExpanded(True)
         self.atualizar_olhos()
+        self.montar_ifc()
 
     def atualizar_olhos(self) -> None:
         escondidos = self.janela.vista.cena.escondidos()
@@ -199,9 +271,16 @@ class PainelModelos(_DaJanela, QFrame):
                 olho(item.child(k))
 
         for k in range(self.arvore.topLevelItemCount()):
-            olho(self.arvore.topLevelItem(k))
+            if not self.arvore.topLevelItem(k).data(0, self.ID_IFC):
+                olho(self.arvore.topLevelItem(k))
 
     def _clicado(self, item: QTreeWidgetItem, coluna: int) -> None:
+        mid = item.data(0, self.ID_IFC)
+        if mid:
+            m = next((x for x in self.janela.modelos_ifc if x.id == mid), None)
+            if m is not None and coluna == self.COL_OLHO:
+                self.janela.estilo_ifc(mid, visivel=not m.visivel)
+            return
         ids = item.data(0, Qt.ItemDataRole.UserRole) or frozenset()
         vista = self.janela.vista
         if coluna == self.COL_OLHO:
@@ -734,6 +813,8 @@ class JanelaVista3D(QWidget):
     fechada = Signal(object)
     # marcação capturada (27/11/2026): a anotação nova e a imagem da vista; quem abriu a janela grava no projeto
     anotacaoCriada = Signal(object, object)
+    # IFC das disciplinas (27/11/2026): a lista nova de ModeloIFC; quem abriu a janela grava no projeto
+    modelosIfcAlterados = Signal(object)
 
     def __init__(self, edificio, pavimento_id: str | None = None, fundo_escuro: bool = False,
                  selecao_propria: bool = False) -> None:
@@ -776,6 +857,10 @@ class JanelaVista3D(QWidget):
         self.esc_marcacao.setEnabled(False)
         self.autor_anotacao = ""
         self.disciplina_anotacao = ""
+        self.modelos_ifc: list = []             # ModeloIFC desta vista (cópias; o projeto recebe pelo sinal)
+        self.erros_ifc: dict[str, str] = {}     # id → por que não abriu
+        self.pasta_base: str | None = None      # pasta do projeto (caminho relativo de IFC)
+        self.camada_ifc = None
 
         corpo = QHBoxLayout()
         corpo.setContentsMargins(0, 0, 0, 0)
@@ -910,6 +995,12 @@ class JanelaVista3D(QWidget):
         _em_construcao(fantasma, "fatia 2")
         add(_botao(barra, "visibilidade", "visibilidade", "Visibilidade: ocultar, isolar, mostrar tudo, "
                    "transparência e cor", v.visibilidade.menu())).clicked.connect(v.ocultar_selecao)
+        # pedido de 27/11/2026: controle de visualização dos IFC das disciplinas (ocultar o que não se quer ver agora)
+        self.menu_ifc = QMenu(barra)
+        self.menu_ifc.setObjectName("tc_menu_ifc")
+        self.menu_ifc.aboutToShow.connect(self._montar_menu_ifc)
+        add(_botao(barra, "ifc_disciplinas", "ifc_visibilidade", "IFC das disciplinas: mostrar ou ocultar cada um "
+                   "(clique: mostra ou oculta todos)", self.menu_ifc)).clicked.connect(self.alternar_todos_ifc)
         transp = add(_botao(barra, "transparencia", "transparencia", "Ajustar a transparência de todos os modelos"))
         _em_construcao(transp, "fatia 2")
         reiniciar = QToolButton(barra)
@@ -1010,6 +1101,213 @@ class JanelaVista3D(QWidget):
         self.anotacaoCriada.emit(anotacao, imagem)
         return anotacao
 
+    # --- IFC das disciplinas (compatibilização, 27/11/2026) -----------------------------------------------------
+    def _caminho_ifc(self, m) -> str:
+        import os
+        return m.caminho if os.path.isabs(m.caminho) or not self.pasta_base else os.path.join(self.pasta_base,
+                                                                                                m.caminho)
+
+    def definir_modelos_ifc(self, modelos) -> None:
+        """Os IFC desta vista (lidos do disco; os que falham ficam na lista em vermelho, com o motivo)."""
+        import copy
+        self.modelos_ifc = copy.deepcopy(list(modelos))
+        self._refazer_ifc()
+
+    def _refazer_ifc(self) -> None:
+        from estructo.bim.leitura_ifc import ErroLeituraIFC, ler_ifc
+        from estructo_ui.vista3d.modelos_ifc import CamadaIFC
+        if self.camada_ifc is None:
+            self.camada_ifc = CamadaIFC(self.vista.renderer)
+        itens, self.erros_ifc = [], {}
+        for m in self.modelos_ifc:
+            try:
+                itens.append((m, ler_ifc(self._caminho_ifc(m))))
+            except ErroLeituraIFC as erro:
+                self.erros_ifc[m.id] = str(erro)
+        self.camada_ifc.definir(itens)
+        self.modelos.montar_ifc()
+        self.vista.desenhar()
+
+    def _mudou_ifc(self) -> None:
+        import copy
+        self._refazer_ifc()
+        self.modelosIfcAlterados.emit(copy.deepcopy(self.modelos_ifc))
+
+    def carregar_ifc(self, caminho: str, disciplina: str):
+        """Acrescenta o IFC (estilo padrão da disciplina). Devolve o ModeloIFC, ou None se não abriu."""
+        import os
+
+        from estructo.bim.leitura_ifc import ErroLeituraIFC, ler_ifc
+        from estructo.modelo.modelos_ifc import novo_modelo
+        try:
+            ler_ifc(caminho)
+        except ErroLeituraIFC as erro:
+            self.vista.setToolTip(str(erro))
+            self.ultimo_erro_ifc = str(erro)
+            return None
+        m = novo_modelo(caminho, disciplina, os.path.splitext(os.path.basename(caminho))[0])
+        self.modelos_ifc.append(m)
+        self._mudou_ifc()
+        return m
+
+    def estilo_ifc(self, modelo_id: str, **campos) -> None:
+        m = next((x for x in self.modelos_ifc if x.id == modelo_id), None)
+        if m is None:
+            return
+        for nome, valor in campos.items():
+            setattr(m, nome, valor)
+        self._mudou_ifc()
+
+    def remover_ifc(self, modelo_id: str) -> None:
+        self.modelos_ifc = [m for m in self.modelos_ifc if m.id != modelo_id]
+        self._mudou_ifc()
+
+    def mostrar_ifc(self, ids, visivel: bool) -> None:
+        """Mostra ou oculta os IFC `ids` (None = todos) de uma vez, numa alteração só."""
+        mudou = False
+        for m in self.modelos_ifc:
+            if (ids is None or m.id in ids) and m.visivel != visivel:
+                m.visivel = visivel
+                mudou = True
+        if mudou:
+            self._mudou_ifc()
+
+    def alternar_todos_ifc(self) -> None:
+        """Clique no botão da barra: algum visível → oculta todos; senão mostra todos."""
+        if self.modelos_ifc:
+            self.mostrar_ifc(None, not any(m.visivel for m in self.modelos_ifc))
+
+    def _montar_menu_ifc(self) -> None:
+        from estructo_ui.vista3d.painel_ifc import amostra
+        menu = self.menu_ifc
+        menu.clear()
+        if not self.modelos_ifc:
+            a = menu.addAction("Nenhum IFC carregado")
+            a.setEnabled(False)
+        for m in self.modelos_ifc:
+            a = menu.addAction(amostra(m.cor), f"{m.nome}  ·  {m.disciplina}")
+            a.setObjectName(f"tc_ifc_{m.id}")
+            a.setCheckable(True)
+            a.setChecked(m.visivel)
+            if m.id in self.erros_ifc:
+                a.setEnabled(False)
+                a.setToolTip(self.erros_ifc[m.id])
+            a.toggled.connect(lambda marcado, i=m.id: self.mostrar_ifc({i}, marcado))
+        menu.addSeparator()
+        todos = menu.addAction("Mostrar todos")
+        todos.setObjectName("tc_ifc_mostrar_todos")
+        todos.triggered.connect(lambda: self.mostrar_ifc(None, True))
+        nenhum = menu.addAction("Ocultar todos")
+        nenhum.setObjectName("tc_ifc_ocultar_todos")
+        nenhum.triggered.connect(lambda: self.mostrar_ifc(None, False))
+        menu.addSeparator()
+        carregar = menu.addAction(icone("importar_ifc"), "Carregar IFC…")
+        carregar.triggered.connect(lambda: self.pedir_ifc())
+
+    def escolher_arquivo_ifc(self) -> str:
+        """Arquivo IFC escolhido (os testes trocam por uma função)."""
+        from PySide6.QtWidgets import QFileDialog
+        caminho, _f = QFileDialog.getOpenFileName(self, "Carregar IFC da disciplina", self.pasta_base or "",
+                                                  "IFC (*.ifc)")
+        return caminho
+
+    def escolher_disciplina_ifc(self, caminho: str) -> str | None:
+        import os
+
+        from estructo_ui.vista3d.painel_ifc import DialogoDisciplinaIFC
+        d = DialogoDisciplinaIFC(os.path.basename(caminho), self)
+        return d.disciplina.currentData() if d.exec() else None
+
+    def pedir_ifc(self):
+        from PySide6.QtWidgets import QApplication, QMessageBox
+        caminho = self.escolher_arquivo_ifc()
+        if not caminho:
+            return None
+        disciplina = self.escolher_disciplina_ifc(caminho)
+        if not disciplina:
+            return None
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            m = self.carregar_ifc(caminho, disciplina)
+        finally:
+            QApplication.restoreOverrideCursor()
+        if m is None:
+            QMessageBox.warning(self, "Carregar IFC", getattr(self, "ultimo_erro_ifc", "IFC não abriu."))
+        return m
+
+    def _modelo(self, modelo_id: str):
+        return next((x for x in self.modelos_ifc if x.id == modelo_id), None)
+
+    def pedir_texto_ifc(self, titulo: str, rotulo: str, texto: str) -> str | None:
+        """Texto pedido ao usuário (os testes trocam por uma função)."""
+        from PySide6.QtWidgets import QInputDialog
+        novo, ok = QInputDialog.getText(self, titulo, rotulo, text=texto)
+        return novo if ok else None
+
+    def confirmar_ifc(self, pergunta: str) -> bool:
+        """Confirmação (os testes trocam por uma função)."""
+        from PySide6.QtWidgets import QMessageBox
+        return QMessageBox.question(self, "IFC das disciplinas", pergunta) == QMessageBox.StandardButton.Yes
+
+    def pedir_renomear_ifc(self, modelo_id: str) -> None:
+        m = self._modelo(modelo_id)
+        if m is None:
+            return
+        novo = self.pedir_texto_ifc("Renomear IFC", "Nome", m.nome)
+        if novo is not None and novo.strip() and novo.strip() != m.nome:
+            self.estilo_ifc(modelo_id, nome=novo.strip())
+
+    def pedir_excluir_ifc(self, modelo_id: str) -> None:
+        m = self._modelo(modelo_id)
+        if m is not None and self.confirmar_ifc(f"Excluir «{m.nome}» desta vista e do projeto? O arquivo IFC não é "
+                                                "apagado do disco."):
+            self.remover_ifc(modelo_id)
+
+    def substituir_ifc(self, modelo_id: str, caminho: str) -> bool:
+        """Troca o arquivo (revisão nova do projeto da disciplina), mantendo nome, disciplina e estilo."""
+        from estructo.bim.leitura_ifc import ErroLeituraIFC, ler_ifc
+        m = self._modelo(modelo_id)
+        if m is None:
+            return False
+        try:
+            ler_ifc(caminho)
+        except ErroLeituraIFC as erro:
+            self.ultimo_erro_ifc = str(erro)
+            return False
+        self.estilo_ifc(modelo_id, caminho=caminho)
+        return True
+
+    def pedir_substituir_ifc(self, modelo_id: str) -> None:
+        from PySide6.QtWidgets import QMessageBox
+        caminho = self.escolher_arquivo_ifc()
+        if caminho and not self.substituir_ifc(modelo_id, caminho):
+            QMessageBox.warning(self, "Substituir IFC", getattr(self, "ultimo_erro_ifc", "IFC não abriu."))
+
+    def enquadrar_modelo(self, modelo_id: str | None) -> None:
+        """Enquadra o IFC escolhido (pela caixa dele) ou, sem IFC, a estrutura."""
+        from estructo.bim.leitura_ifc import ErroLeituraIFC, limites, ler_ifc
+        m = self._modelo(modelo_id) if modelo_id else None
+        if m is None:
+            self.vista.enquadrar(None)
+            return
+        try:
+            caixa = limites(ler_ifc(self._caminho_ifc(m)))
+        except ErroLeituraIFC:
+            return
+        if caixa is not None:
+            (x0, y0, z0), (x1, y1, z1) = caixa
+            self.vista.renderer.ren.ResetCamera(x0, x1, y0, y1, z0, z1)
+            self.vista.cena.camera = self.vista.renderer.camera()
+            self.vista.desenhar()
+
+    def editar_estilo_ifc(self, modelo_id: str) -> None:
+        from estructo_ui.vista3d.painel_ifc import DialogoEstiloIFC
+        m = next((x for x in self.modelos_ifc if x.id == modelo_id), None)
+        if m is not None:
+            d = DialogoEstiloIFC(m, self)
+            if d.exec():
+                self.estilo_ifc(modelo_id, **d.campos())
+
     def tela_cheia(self, ligada: bool) -> None:
         self.showFullScreen() if ligada else self.showNormal()
 
@@ -1068,6 +1366,9 @@ class JanelaVista3D(QWidget):
             self.barra_selecao.posicionar()
 
     def closeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)
+        if self.camada_ifc is not None:
+            self.camada_ifc.remover()
+            self.camada_ifc = None
         self.vista.fechar()
         self.fechada.emit(self)
         super().closeEvent(evento)

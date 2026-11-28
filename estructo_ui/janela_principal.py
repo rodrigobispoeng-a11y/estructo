@@ -1175,6 +1175,12 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         autores = getattr(getattr(self.projeto, "obra", None), "autores", None) or []
         janela.autor_anotacao = autores[0] if autores else ""
         janela.anotacaoCriada.connect(lambda a, img, e=edificio: self.anotacao_da_vista_3d(e, a, img))
+        # IFC das disciplinas (27/11/2026): os do edifício abrem juntos, na mesma origem; mudar grava no projeto
+        import os
+        janela.pasta_base = os.path.dirname(self.caminho_projeto) if self.caminho_projeto else None
+        if edificio.modelos_ifc:
+            janela.definir_modelos_ifc(edificio.modelos_ifc)
+        janela.modelosIfcAlterados.connect(lambda lista, e=edificio: self.modelos_ifc_alterados(e, lista))
         self.janelas_3d.append(janela)
         janela.show()
         return janela
@@ -1190,7 +1196,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         return Path(tempfile.gettempdir()) / "estructo-capturas"
 
     def anotacao_da_vista_3d(self, edificio, anotacao, imagem) -> None:
-        """Grava a captura da vista 3D (PNG) e acrescenta a anotação ao edifício numa alteração (Ctrl+Z desfaz)."""
+        """Grava a captura da vista 3D (PNG) e acrescenta a anotação ao edifício numa alteração."""
         from estructo_ui.janelas.anotacoes import SubstituirAnotacoes
         pasta = self.pasta_capturas()
         pasta.mkdir(parents=True, exist_ok=True)
@@ -1249,15 +1255,31 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             return None
         pasta = os.path.dirname(self.caminho_projeto) if self.caminho_projeto else None
         self.janela_compat = janela = JanelaRelatorioCompatibilizacao(self.projeto, edificio, pasta, self)
-        janela.abrir_3d_compatibilizacao = lambda e=edificio: self.abrir_3d_compatibilizacao(e)
         ok = janela.exec()
         self.janela_compat = None
         if ok and janela.alterado():
             self._configurar(SubstituirAnotacoes(self.projeto, edificio, janela.anotacoes))
         if ok and janela.pedir_pdf:
             self.relatorio_compatibilizacao(edificio)
+        if ok and janela.pedir_3d:
+            self.abrir_3d_compatibilizacao(edificio)
         if ok and janela.anotacao_para_abrir:
             self.abrir_anotacao_no_3d(edificio, janela.anotacao_para_abrir)
+        return janela
+
+    def modelos_ifc_alterados(self, edificio, modelos) -> None:
+        """Os IFC carregados ou com estilo trocado na vista 3D entram no projeto numa alteração só."""
+        from estructo_ui.janelas.anotacoes import SubstituirModelosIFC
+        if modelos != edificio.modelos_ifc:
+            self._configurar(SubstituirModelosIFC(self.projeto, edificio, modelos))
+
+    def abrir_3d_compatibilizacao(self, edificio=None):
+        """Vista 3D da estrutura com os IFC das disciplinas e o painel «Modelos» aberto, para carregar outros."""
+        janela = self.abrir_vista3d_em_janela(edificio)
+        if janela is not None:
+            janela.acoes_trilho["modelos"].setChecked(True)
+            janela._abrir_painel(0, True)
+            janela.setWindowTitle(f"Estructo • Compatibilização 3D • {janela.edificio.nome}")
         return janela
 
     def abrir_anotacao_no_3d(self, edificio, anotacao_id: str):

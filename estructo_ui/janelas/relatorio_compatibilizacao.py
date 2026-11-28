@@ -164,7 +164,7 @@ class JanelaRelatorioCompatibilizacao(QDialog):
         self.item: Anotacao | None = None
         self.anotacao_para_abrir: str | None = None  # «Abrir na vista 3D»: a janela principal abre ao fechar
         self.pedir_pdf = False                       # «Gerar PDF»: a janela principal grava ao fechar
-        self.abrir_3d_compatibilizacao = lambda: None  # a janela principal troca pela abertura da vista 3D
+        self.pedir_3d = False                        # «Abrir 3D da compatibilização»: a principal abre ao fechar
 
         coluna = QVBoxLayout(self)
         self.paginas = QStackedWidget()
@@ -198,9 +198,9 @@ class JanelaRelatorioCompatibilizacao(QDialog):
         # pedido de 27/11/2026: o 3D da estrutura com os IFC das disciplinas, cada um com o seu estilo, mesma origem
         self.botao_3d_compat = QPushButton("Abrir 3D da compatibilização")
         self.botao_3d_compat.setObjectName("abrir3dCompatibilizacao")
-        self.botao_3d_compat.setToolTip("Abre a vista 3D da estrutura, onde se carregam os IFC das outras disciplinas "
+        self.botao_3d_compat.setToolTip("Fecha o relatório (guardando o que mudou) e abre a vista 3D da estrutura, onde se carregam os IFC das outras disciplinas "
                                         "(arquitetura, hidráulica, sanitário, elétrica), cada um com o seu estilo")
-        self.botao_3d_compat.clicked.connect(lambda: self.abrir_3d_compatibilizacao())
+        self.botao_3d_compat.clicked.connect(self.abrir_3d_da_compatibilizacao)
         topo.addWidget(titulo)
         topo.addStretch(1)
         topo.addWidget(self.botao_3d_compat)
@@ -412,6 +412,11 @@ class JanelaRelatorioCompatibilizacao(QDialog):
         if self.item is not None:
             self.anotacao_para_abrir = self.item.id
             self.accept()
+
+    def abrir_3d_da_compatibilizacao(self) -> None:
+        """Fecha guardando o que mudou; a janela principal abre a vista 3D com os IFC das disciplinas."""
+        self.pedir_3d = True
+        self.accept()
 
     def gerar_pdf(self) -> None:
         self.pedir_pdf = True

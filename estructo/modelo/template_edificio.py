@@ -95,6 +95,7 @@ def ler(caminho: str | os.PathLike) -> TemplateEdificio:
     bruto.pop("pilares", None)          # elementos não entram no template (D.2K)
     bruto.pop("anotacoes", None)        # nem anotações e folhas da obra (D.2O)
     bruto.pop("folhas", None)
+    bruto.pop("modelos_ifc", None)     # nem os IFC das disciplinas (27/11/2026)
     bruto.pop("eixos", None)            # nem os eixos de locação (J.3i)
     bruto["vento"] = _construir(Vento, bruto.get("vento", {}), "vento")   # D.2Q
     bruto["empuxo"] = _construir(Empuxo, bruto.get("empuxo", {}), "empuxo")   # P.6c7

@@ -52,6 +52,25 @@ class SubstituirAnotacoes(QUndoCommand):
         self._aplicar(self.antes)
 
 
+class SubstituirModelosIFC(QUndoCommand):
+    """IFC das disciplinas do edifício (compatibilização 3D, 27/11/2026): carregar, estilo e remover, com desfazer."""
+
+    def __init__(self, projeto: Projeto, edificio: Edificio, modelos: list) -> None:
+        super().__init__(f"Alterar IFC das disciplinas de {edificio.nome}")
+        self.projeto, self.edificio = projeto, edificio
+        self.antes, self.depois = copy.deepcopy(edificio.modelos_ifc), copy.deepcopy(modelos)
+
+    def _aplicar(self, modelos) -> None:
+        self.edificio.modelos_ifc = copy.deepcopy(modelos)
+        self.projeto.registrar_alteracao()
+
+    def redo(self) -> None:
+        self._aplicar(self.depois)
+
+    def undo(self) -> None:
+        self._aplicar(self.antes)
+
+
 class JanelaAnotacoes(QDialog):
     def __init__(self, projeto: Projeto, edificio: Edificio, disciplina: str = "",
                  pai: QWidget | None = None) -> None:

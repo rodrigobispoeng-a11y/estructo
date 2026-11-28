@@ -1221,7 +1221,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
       Resumo, Memória do CalcPunc e o Detalhe do modelo; oráculo Melges 1995 ex. 4.1; 17 testes)
     - [x] P.12b5 Punção isolada: armadura positiva informada (colapso progressivo, 19.5.4) (28/11/2026: Ø e
       espaçamento nas duas direções, `Laje.pos_x/pos_y` do CalcPunc; oráculo 19.5.4 à mão; 3 testes)
-    - [ ] P.12b6 Punção isolada: pilar em L e aberturas na laje
+    - [x] P.12b6 Punção isolada: pilar em L e aberturas na laje (28/11/2026: abas tx, ty e reentrância do CalcPunc,
+      D29–D37; aberturas retangulares no sistema do pilar; oráculo [C] u0 e u(C′) do L à mão; 7 testes)
   - [ ] P.12c Viga e viga protendida (frente de vigas), pilar (frente de pilares), bloco (frente de blocos), laje e laje
     protendida (Fase L), escada (P.6g): cada frente liga o seu botão com `definir_acao("calculadora.<elemento>", ...)`
     - [x] P.12c-bloco Calculadora de bloco sobre estacas: arranjos padrão do FundaCalc (`blocos/arranjos.py`), entrada

@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from estructo.puncao import do_modelo as dm
 from estructo.puncao.calcpunc import calculo as calc
 from estructo.puncao.calcpunc import detalhamento as dt
+from estructo.puncao.calcpunc import geometria as geo
 from estructo.puncao.calcpunc import parametros as pm
 
 POSICOES = tuple(pm.POSICOES)
@@ -40,6 +41,14 @@ class DadosPuncaoIsolada:
     h: float = 0.40                       # m, pilar ao longo de y
     diametro: float | None = None         # m; preenchido = circular (só interno no CalcPunc)
     posicao: str = "interno"              # chave de `parametros.POSICOES`
+    # P.12b6: pilar em L (D29 a D37 do CalcPunc): b e h são as dimensões totais; tx a aba vertical (medida em x), ty a
+    # horizontal (medida em y), orientação = quadrante da reentrância (NE, NO, SO, SE); None = retangular
+    tx: float | None = None               # m
+    ty: float | None = None               # m
+    orientacao: str = "NE"
+    # P.12b6: aberturas retangulares na laje (xc, yc, largura em x, altura em y), m, no sistema do CalcPunc (origem no
+    # centroide da seção do pilar)
+    furos: list[tuple[float, float, float, float]] = field(default_factory=list)
     h_laje: float = 0.20                  # m
     cobrimento: float = 0.025             # m
     fck: float = 30.0                     # MPa
@@ -68,6 +77,18 @@ class DadosPuncaoIsolada:
             raise ValueError(f"posição {self.posicao!r} desconhecida")
         if self.diametro is not None and self.posicao != "interno":
             raise ValueError("pilar circular só interno no CalcPunc")
+        if (self.tx is None) != (self.ty is None):
+            raise ValueError("pilar em L: informe as duas abas (tx e ty)")
+        if self.tx is not None:
+            if self.diametro is not None:
+                raise ValueError("pilar em L não pode ser circular")
+            if not (0 < self.tx < self.b and 0 < self.ty < self.h):
+                raise ValueError("pilar em L: as abas precisam ser menores que as dimensões totais (0 < tx < b, "
+                                 "0 < ty < h)")
+            if self.orientacao not in geo.ORIENTACOES:
+                raise ValueError(f"orientação {self.orientacao!r} desconhecida")
+        if any(not (f[2] > 0 and f[3] > 0) for f in self.furos):
+            raise ValueError("abertura com largura e altura positivas")
         if self.armadura not in dm.ARMADURAS:
             raise ValueError(f"armadura {self.armadura!r} desconhecida")
         if self.phi not in pm.BITOLAS_MM:
@@ -103,6 +124,9 @@ def entrada(d: DadosPuncaoIsolada) -> calc.Entrada:
     if d.diametro is not None:
         pilar = calc.Pilar(d.nome or "P1", 100.0 * d.diametro, 100.0 * d.diametro, diametro=100.0 * d.diametro,
                            posicao=d.posicao)
+    elif d.tx is not None:
+        pilar = calc.Pilar(d.nome or "P1", 100.0 * d.b, 100.0 * d.h, posicao=d.posicao, tx=100.0 * d.tx,
+                           ty=100.0 * d.ty, orientacao=d.orientacao)
     else:
         pilar = calc.Pilar(d.nome or "P1", 100.0 * d.b, 100.0 * d.h, posicao=d.posicao)
     dx, dy = d.alturas_uteis()
@@ -116,7 +140,8 @@ def entrada(d: DadosPuncaoIsolada) -> calc.Entrada:
     kn = dm.KN_POR_TF
     cargas = [calc.Carregamento(c.nome or f"C{i + 1}", c.f / kn, c.m_dir_y / kn, c.m_dir_x / kn)
               for i, c in enumerate(d.carregamentos)]
-    return calc.Entrada(pilar, laje, cargas, calc.ArmaduraPuncao(tipo, float(d.phi)), [], crit)
+    furos = [geo.Furo(100.0 * x, 100.0 * y, 100.0 * a, 100.0 * b) for x, y, a, b in d.furos]
+    return calc.Entrada(pilar, laje, cargas, calc.ArmaduraPuncao(tipo, float(d.phi)), furos, crit)
 
 
 def calcular(d: DadosPuncaoIsolada) -> dm.PuncaoPilar:

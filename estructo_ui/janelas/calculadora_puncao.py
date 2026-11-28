@@ -83,6 +83,35 @@ class CalculadoraPuncao(QWidget):
         self.diametro = _numero(0.10, 5.0, 0.40, 3, "m")
         self.diametro.setEnabled(False)
         self.circular.toggled.connect(self._forma)
+        self.em_l = QCheckBox("Pilar em L (b e h totais)")
+        self.tx = _numero(0.05, 5.0, 0.20, 3, "m")
+        self.tx.setToolTip("Aba vertical do L, medida em x")
+        self.ty = _numero(0.05, 5.0, 0.20, 3, "m")
+        self.ty.setToolTip("Aba horizontal do L, medida em y")
+        self.orientacao = QComboBox()
+        self.orientacao.addItems(("NE", "NO", "SO", "SE"))
+        self.orientacao.setToolTip("Quadrante da reentrância do L")
+        for w in (self.tx, self.ty, self.orientacao):
+            w.setEnabled(False)
+            self.em_l.toggled.connect(w.setEnabled)
+        self.furos = QTableWidget(0, 4)
+        self.furos.setObjectName("tabelaFurosPuncao")
+        self.furos.setHorizontalHeaderLabels(("xc (m)", "yc (m)", "Largura x (m)", "Altura y (m)"))
+        self.furos.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.furos.verticalHeader().setVisible(False)
+        self.furos.setMinimumHeight(110)
+        mais_f, menos_f = QPushButton("+ abertura"), QPushButton("− abertura")
+        mais_f.clicked.connect(self._linha_furo)
+        menos_f.clicked.connect(self._tirar_furo)
+        botoes_f = QWidget()
+        lf = QHBoxLayout(botoes_f)
+        lf.setContentsMargins(0, 0, 0, 0)
+        lf.addWidget(mais_f)
+        lf.addWidget(menos_f)
+        lf.addStretch(1)
+        nota_furos = QLabel("Centro da abertura em relação ao centroide do pilar (sistema do CalcPunc).")
+        nota_furos.setWordWrap(True)
+        nota_furos.setObjectName("textoSecundario")
         self.posicao = QComboBox()
         for chave in cp.POSICOES:
             self.posicao.addItem(pm.NOME_POSICAO[chave], chave)
@@ -158,12 +187,15 @@ class CalculadoraPuncao(QWidget):
         self.secoes = {
             "Pilar": secao("Pilar", "⬡", (("Nome", self.nome), (None, self.circular), ("b (ao longo de x)", self.b),
                                           ("h (ao longo de y)", self.h), ("Diâmetro", self.diametro),
-                                          ("Posição", self.posicao))),
+                                          (None, self.em_l), ("Aba tx", self.tx), ("Aba ty", self.ty),
+                                          ("Reentrância", self.orientacao), ("Posição", self.posicao))),
             "Laje": secao("Laje", "▭", (("Espessura h", self.h_laje), ("Cobrimento", self.cobrimento),
                                         ("fck", self.fck), ("ρx (flexão)", self.rho_x), ("ρy (flexão)", self.rho_y),
                                         ("Ø do negativo", self.phi_flexao), (None, self.d_informado),
                                         ("dx", self.dx), ("dy", self.dy), (None, self.com_positiva),
                                         ("Ø positiva (x e y)", self.pos_phi), ("Espaçamento", self.pos_s))),
+            "Aberturas na laje": secao("Aberturas na laje", "▢", ((None, self.furos), (None, botoes_f),
+                                                                  (None, nota_furos))),
             "Armadura de punção": secao("Armadura de punção", "▦", (("Tipo", self.armadura), ("Bitola", self.phi),
                                                                     ("fyk", self.fyk))),
             "Esforços": secao("Esforços", "↧", (("γf", self.gama_f), (None, self.cargas), (None, botoes),
@@ -254,12 +286,38 @@ class CalculadoraPuncao(QWidget):
         for w in entrada.findChildren(QComboBox):
             w.currentIndexChanged.connect(self._entrada_mudou)
         self.cargas.itemChanged.connect(self._entrada_mudou)
+        self.furos.itemChanged.connect(self._entrada_mudou)
         self.nome.textEdited.connect(self._entrada_mudou)
         self.calcular()
         aplicar_estilo(self)
 
     # ------------------------------------------------------------------------------------------------- entrada
+    def _linha_furo(self) -> None:
+        i = self.furos.rowCount()
+        self.furos.insertRow(i)
+        for j, v in enumerate((0.60, 0.0, 0.20, 0.20)):
+            self.furos.setItem(i, j, QTableWidgetItem(un.formatar_numero(v, 2)))
+        self._entrada_mudou()
+
+    def _tirar_furo(self) -> None:
+        if self.furos.rowCount():
+            self.furos.removeRow(self.furos.rowCount() - 1)
+            self._entrada_mudou()
+
+    def _aberturas(self) -> list[tuple[float, float, float, float]]:
+        saida = []
+        for i in range(self.furos.rowCount()):
+            try:
+                saida.append(tuple(un.ler_numero((self.furos.item(i, j).text() if self.furos.item(i, j) else "")
+                                                 .strip()) for j in range(4)))
+            except ValueError as erro:
+                raise ValueError(f"abertura da linha {i + 1}: {erro}") from erro
+        return saida
+
     def _forma(self, circular: bool) -> None:
+        self.em_l.setEnabled(not circular)
+        if circular:
+            self.em_l.setChecked(False)
         self.diametro.setEnabled(circular)
         self.b.setEnabled(not circular)
         self.h.setEnabled(not circular)
@@ -304,6 +362,9 @@ class CalculadoraPuncao(QWidget):
         return cp.DadosPuncaoIsolada(
             nome=self.nome.text().strip() or "P1", b=self.b.value(), h=self.h.value(),
             diametro=self.diametro.value() if circ else None, posicao=self.posicao.currentData(),
+            tx=self.tx.value() if self.em_l.isChecked() else None,
+            ty=self.ty.value() if self.em_l.isChecked() else None, orientacao=self.orientacao.currentText(),
+            furos=self._aberturas(),
             h_laje=self.h_laje.value(), cobrimento=self.cobrimento.value(), fck=self.fck.value(),
             rho_x=self.rho_x.value(), rho_y=self.rho_y.value(), phi_flexao=self.phi_flexao.currentData(),
             dx=self.dx.value() if self.d_informado.isChecked() else None,

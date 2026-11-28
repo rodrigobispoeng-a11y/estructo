@@ -50,9 +50,9 @@ def test_d_pela_regra_do_calcpunc():
     dy = 20 − 3,3 − 1,25 − 0,625 = 14,825 cm."""
     d = cp.DadosPuncaoIsolada()
     dx, dy = d.alturas_uteis()
-    assert (dx, dy) == (pytest.approx(0.16075), pytest.approx(0.14825))
+    assert dx == pytest.approx(0.16075) and dy == pytest.approx(0.14825)
     e = cp.entrada(d)
-    assert (e.laje.dx, e.laje.dy) == (pytest.approx(16.075), pytest.approx(14.825))
+    assert e.laje.dx == pytest.approx(16.075) and e.laje.dy == pytest.approx(14.825)
 
 
 def test_padrao_calcula_e_detalha():
@@ -178,3 +178,51 @@ def test_p12b5_tela_com_a_positiva(qtbot):
     assert c.calcular() and c.resultado.resultado.colapso.verificado
     assert any("Colapso" in c.tabela.item(i, 0).text() and c.tabela.item(i, 2).text() != "—"
                for i in range(c.tabela.rowCount()))
+
+
+# ------------------------------------------------------------------------------------------------- P.12b6 L e furos
+
+
+def test_p12b6_pilar_em_l_perimetros_a_mao():
+    """[C] L 60 × 60 com abas de 20 cm (interno), d = 15 cm: u0 = bx + ty + √((bx − tx)² + (hy − ty)²) + tx + hy =
+    60 + 20 + 56,569 + 20 + 60 = 216,569 cm (o contorno C pela diagonal da reentrância, D30 do CalcPunc);
+    u(C′) = u0 + 2π·2d = 216,569 + 188,496 = 405,065 cm."""
+    u0 = 60 + 20 + math.hypot(40, 40) + 20 + 60
+    assert u0 == pytest.approx(216.569, abs=1e-3)
+    d = cp.DadosPuncaoIsolada(b=0.60, h=0.60, tx=0.20, ty=0.20, h_laje=0.18, dx=0.15, dy=0.15,
+                              carregamentos=[cp.CarregamentoPuncao("C1", 200.0, 0.0, 0.0)])
+    r = cp.calcular(d).resultado
+    assert r.entrada.pilar.em_l
+    assert r.c.u == pytest.approx(u0, abs=1e-3)
+    assert r.c1.u == pytest.approx(u0 + 2 * math.pi * 30.0, abs=1e-3)
+
+
+def test_p12b6_abertura_junto_do_pilar_reduz_u_e_aumenta_tau():
+    base = dict(carregamentos=[cp.CarregamentoPuncao("C1", 600.0, 0.0, 0.0)])
+    sem = cp.calcular(cp.DadosPuncaoIsolada(**base)).resultado
+    com = cp.calcular(cp.DadosPuncaoIsolada(furos=[(0.45, 0.0, 0.20, 0.30)], **base)).resultado
+    assert com.c1.u < sem.c1.u and com.c1.tau_sd > sem.c1.tau_sd
+
+
+@pytest.mark.parametrize("campo, msg", [(dict(tx=0.2), "duas abas"), (dict(tx=0.5, ty=0.2), "abas precisam"),
+                                        (dict(tx=0.2, ty=0.2, orientacao="N"), "orientação"),
+                                        (dict(furos=[(0.5, 0.0, 0.0, 0.2)]), "abertura")])
+def test_p12b6_recusas(campo, msg):
+    with pytest.raises(ValueError, match=msg):
+        cp.entrada(cp.DadosPuncaoIsolada(**campo))
+
+
+def test_p12b6_tela_l_e_abertura(qtbot):
+    from estructo_ui.janelas.calculadora_puncao import CalculadoraPuncao
+    c = CalculadoraPuncao()
+    qtbot.addWidget(c)
+    c.b.setValue(0.60)
+    c.h.setValue(0.60)
+    c.em_l.setChecked(True)
+    c._linha_furo()
+    d = c.dados()
+    assert d.tx == pytest.approx(0.20) and d.ty == pytest.approx(0.20) and d.orientacao == "NE"
+    assert len(d.furos) == 1 and all(a == pytest.approx(b) for a, b in zip(d.furos[0], (0.60, 0.0, 0.20, 0.20)))
+    assert c.calcular() and c.resultado.entrada.pilar.em_l and len(c.resultado.entrada.furos) == 1
+    c.circular.setChecked(True)
+    assert not c.em_l.isChecked() and c.dados().tx is None

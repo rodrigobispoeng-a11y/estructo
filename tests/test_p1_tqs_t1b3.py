@@ -8,10 +8,11 @@ casos que bloqueavam o processamento.
    Capo = mín(0,20/cos 32°; 0,40/sen 32°) = 0,23584; Lapo = mín(0,40/cos 32°; 0,20/sen 32°) = 0,37741;
    Leqv = mín(1,5 × 0,20; 0,37741) = 0,30; um lance de 3,00 m (Σ = 1/3), REDMOL 1, fator do módulo 1,1:
    I = 0,75 × 0,30 × 0,23584³/12 × (1/3) / 1 / 1,1.
-2. Viga entre dois pilares cujo trecho deformável é menor que os dois trechos de 0,10 m: cada trecho flexível fica com
-   um terço do trecho deformável (o terço do meio com a seção da viga), com a inércia da fórmula.
+2. Viga entre dois pilares cujo trecho deformável é menor que os dois trechos de 0,10 m (hipótese conservadora): o
+   trecho deformável inteiro fica flexível, repartido entre as duas pontas, com a inércia da fórmula; 2 % no meio com a
+   seção da viga (o solver precisa do trecho central).
    Conta à mão: P1 (x = 0) e P2 (x = 0,30), 20 × 20, trecho rígido até a face (fração da altura 0): faces em 0,10 e
-   0,20, trecho deformável 0,10, P1 de 0,10/3 cada.
+   0,20, trecho deformável 0,10, P1 de 0,98 × 0,10/2 = 0,049 cada.
 """
 import math
 
@@ -57,7 +58,7 @@ def test_p1_com_viga_inclinada_pelas_cordas():
     assert not any(e.codigo == "S2-MOLA-LIGACAO" for e in erros)
 
 
-def test_p1_em_trecho_deformavel_curto_fica_com_um_terco():
+def test_p1_em_trecho_deformavel_curto_fica_todo_flexivel():
     proj, ed, fund, cob = _edificio()
     proj.criterios.append(Criterio("portico_trecho_rigido_fracao_h", 0.0, "edifício", ed.id))
     for i, x in enumerate((0.0, 0.30, 4.0), start=1):
@@ -70,7 +71,7 @@ def test_p1_em_trecho_deformavel_curto_fica_com_um_terco():
     curta = min(_barras_de_viga(p), key=lambda b: abs(nos[b.no_i].x - nos[b.no_j].x))
     esperado = 0.75 * 0.20 * 0.20 ** 3 / 12 * (1 / 3.0) / 1.0 / 1.1
     for m in (curta.mola_i, curta.mola_j):
-        assert m.comprimento == pytest.approx(0.10 / 3)
+        assert m.comprimento == pytest.approx(0.049)
         assert m.inercia == pytest.approx(esperado, rel=1e-6)
     erros, _ = ss.capacidades(p, "PP")
     assert not any(e.codigo == "S2-MOLA-LIGACAO" for e in erros)

@@ -556,3 +556,25 @@ def test_cache_do_estadio2_da_o_mesmo_fator_bit_a_bit(pav):
         com = eg.fator_branson(sec_cm, escala, my, True, 30.0, ed.norma, E_C30, arm[bid], 0.0015, 0.03, cache)
         assert com == sem
     assert 1 <= len(cache) <= 2
+
+
+def test_memoria_da_geometria_no_solver_da_o_mesmo_resultado(pav):
+    """L.6m2: com as memórias do solver vazias (geometria, eixos e elementos) ou já cheias, a grelha não linear dá o mesmo
+    resultado bit a bit, e as matrizes guardadas são só de leitura."""
+    import numpy as np
+    from estructo.analitico.solver import nucleo as nu
+    from estructo.analitico.solver import snapshot as sn
+    proj, ed, proc, lajes, lpr, qp = pav
+
+    def rodar():
+        r = eg.resolver_incremental(proc.snapshot, qp, proj, ed, None, etapas=2)
+        return r.fatores, {k: tuple(map(float, v)) for k, v in r.resultado.deslocamentos.items()}
+    for memoria in (nu._MEMORIA_GEOMETRIA, sn._MEMORIA_EIXOS, nu._MEMORIA_ELEMENTOS):
+        memoria.clear()
+    frio = rodar()
+    assert nu._MEMORIA_GEOMETRIA and sn._MEMORIA_EIXOS
+    assert rodar() == frio
+    _L, rot, f, t, _gl, linhas, _col = next(iter(nu._MEMORIA_GEOMETRIA.values()))
+    for m in (rot, f, t, linhas):
+        with pytest.raises(ValueError):
+            m[0] = np.float64(1.0)

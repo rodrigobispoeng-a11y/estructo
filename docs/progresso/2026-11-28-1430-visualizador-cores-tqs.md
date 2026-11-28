@@ -21,7 +21,7 @@ Pedido do Eng. Rodrigo (28/11 13h49 UTC): «Pode fazer os ajustes para ficar igu
 Lado a lado com o TQS fora do repositório (pasta do projeto, visualizador/lado-a-lado-28-11/).
 
 ## Pendências
-- Vínculos da grelha: o TQS desenha cubos bege nos pilares; aqui continuam esferas (molas).
+- Vínculos da grelha: resolvido (cubos bege translúcidos, pedido de 10h17).
 - AGUARDA VALIDAÇÃO: ok visual do Eng. Rodrigo.
 
 ## Pedidos de 28/11 10h17–10h19 (Cuiabá)

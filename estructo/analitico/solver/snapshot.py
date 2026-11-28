@@ -22,6 +22,7 @@ Sem Qt. Um caso de carga do snapshot por chamada; o conjunto de rigidez é o do 
 from __future__ import annotations
 
 import math
+import pickle
 from dataclasses import dataclass, field
 
 from estructo.analitico import contrato as ct
@@ -445,6 +446,24 @@ class _Montado:
     avisos: tuple
 
 
+# L.6m2 (28/11/2026, desempenho da grelha não linear): os eixos locais só dependem do v_ref e das pontas; na grelha de
+# Branson a mesma barra volta em cada iteração com outra inércia. Guardados pelos bytes exatos da entrada (o mesmo float
+# bit a bit, com o sinal do zero), com a mesma conta de `vista.eixos_locais`.
+_MEMORIA_EIXOS: dict = {}
+MEMORIA_EIXOS_MAX = 20000
+
+
+def _eixos_locais(b, a, c):
+    chave = pickle.dumps((b.v_ref, a, c), protocol=pickle.HIGHEST_PROTOCOL)
+    e = _MEMORIA_EIXOS.get(chave)
+    if e is None:
+        e = vista.eixos_locais(b, a, c)
+        if len(_MEMORIA_EIXOS) >= MEMORIA_EIXOS_MAX:
+            _MEMORIA_EIXOS.clear()
+        _MEMORIA_EIXOS[chave] = e
+    return e
+
+
 def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
     """O `nucleo.Problema` de um caso do snapshot (rigidez do conjunto do caso e as cargas dele), com o que a leitura
     dos resultados precisa. `Bloqueado` se a tabela de capacidades não permite."""
@@ -481,7 +500,7 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
         pi, pj = pontos[indice[b.no_i]], pontos[indice[b.no_j]]
         a = tuple(pi[k] + oi[k] for k in range(3))
         c = tuple(pj[k] + oj[k] for k in range(3))
-        x, y, z = vista.eixos_locais(b, a, c)
+        x, y, z = _eixos_locais(b, a, c)
         if x == (0.0, 0.0, 0.0):
             raise Bloqueado([_erro("S2-BARRA-NULA", f"barra {b.id} sem comprimento deformável")])
         eixos[b.id] = (x, y, z)

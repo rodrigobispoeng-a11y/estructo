@@ -164,6 +164,14 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
     _suspensoes(proc)
     _pilares_nascendo(proc, edificio, pavimento_id)
+    if servico and grelha_por_pavimento(projeto, edificio):
+        # L.6g (D-825): uma grelha não linear para todas as vigas da planta, com o aço real de todas
+        avisar("flechas: grelha não linear do pavimento")
+        feitos += len(proc.vigas)
+        _gravar_flechas(proc, flechas_do_pavimento(proc.snapshot, proc.combinacoes, projeto, edificio,
+                                                   _dados_das_vigas(proc), ocorrencia,
+                                                   armaduras_das_lajes(proc, projeto, edificio, ocorrencia)))
+        return proc
     for vp in proc.vigas.values():
         if servico:
             avisar(f"{vp.nome}: flecha")
@@ -278,8 +286,183 @@ def flechas_da_viga(snapshot, combinacoes, projeto, edificio, viga_id, armacao, 
     if qp is None:
         raise ValueError("sem combinação quase permanente")
     arm = sv.armaduras_da_grelha(snapshot, viga_id, armacao, dimensionamento, ocorrencia=ocorrencia)
-    nl = eg.resolver(snapshot, qp, projeto, edificio, arm)
-    return sv.flechas(sv.deformada_da_viga(nl, viga_id), entrada)
+    nl = eg.resolver_pelo_criterio(snapshot, qp, projeto, edificio, arm)
+    # L.6d (D-822): a idade t0 da carga de longa duração pelo critério (0 = sem a idade, Δξ = 2, como a D-290)
+    from estructo import criterios as cr
+    t0 = float(cr.valor_efetivo("flecha_idade_t0", projeto.criterios, edificio.norma, edificio=edificio.id).valor)
+    return sv.flechas(sv.deformada_da_viga(nl, viga_id), entrada, t0=t0 if t0 > 0 else None)
+
+
+# --- L.6g (frente «Flechas por grelha não linear», 28/11/2026, D-825): uma grelha não linear por pavimento ---------
+# Como a grelha não linear do TQS: uma resolução da combinação quase permanente com o aço real de TODAS as vigas da
+# planta (antes, D-287, cada viga refazia a grelha inteira com o próprio aço e a taxa mínima nas outras). Critério
+# `grelha_nl_escopo`; «Uma grelha por viga (D-287)» continua como opção. Lajes com o aço real (L.6j, D-827).
+POR_PAVIMENTO, POR_VIGA = "Uma grelha por pavimento", "Uma grelha por viga (D-287)"
+
+
+def grelha_por_pavimento(projeto, edificio) -> bool:
+    from estructo import criterios as cr
+    return cr.valor_efetivo("grelha_nl_escopo", projeto.criterios, edificio.norma,
+                            edificio=edificio.id).valor == POR_PAVIMENTO
+
+
+def _dados_das_vigas(proc) -> list:
+    return [(vp.viga_id, vp.armacao, vp.dimensionamento, vp.entrada) for vp in proc.vigas.values()
+            if vp.ok and vp.armacao is not None and getattr(vp, "protensao", None) is None]
+
+
+def _gravar_flechas(proc, resultado: dict) -> None:
+    for vp in proc.vigas.values():
+        r = resultado.get(vp.viga_id)
+        if r is None:
+            continue
+        if isinstance(r, Exception):
+            vp.avisos.append(f"flecha não calculada ({r})")
+        else:
+            vp.flechas = r
+
+
+def flechas_do_pavimento(snapshot, combinacoes, projeto, edificio, vigas: list, ocorrencia: int,
+                         armaduras_extra: dict | None = None) -> dict:
+    """{viga: tupla de `servico.FlechaVao` ou a exceção} das `vigas` [(id, armação, dimensionamento, entrada)] numa
+    grelha não linear só (ver acima). `armaduras_extra`: barra → `ArmaduraBarra` de outros elementos (lajes, L.6a)."""
+    from estructo import criterios as cr
+    from estructo.analitico import els_grelha as eg
+    from estructo.vigas import servico as sv
+    qp = next((c for c in combinacoes if c.finalidade == cb.QUASE_PERMANENTE), None)
+    if qp is None:
+        return {v[0]: ValueError("sem combinação quase permanente") for v in vigas}
+    arm = dict(armaduras_extra or {})
+    saida: dict = {}
+    for viga_id, armacao, dimensionamento, _ent in vigas:
+        try:
+            arm.update(sv.armaduras_da_grelha(snapshot, viga_id, armacao, dimensionamento, ocorrencia=ocorrencia))
+        except (ValueError, KeyError) as erro:
+            saida[viga_id] = erro
+    try:
+        nl = eg.resolver_pelo_criterio(snapshot, qp, projeto, edificio, arm)
+    except (ValueError, KeyError, RuntimeError) as erro:
+        return {v[0]: erro for v in vigas}
+    t0 = float(cr.valor_efetivo("flecha_idade_t0", projeto.criterios, edificio.norma, edificio=edificio.id).valor)
+    longo, phi = _longo_prazo(snapshot, qp, projeto, edificio, arm)
+    for viga_id, _arm, _dim, entrada in vigas:
+        if viga_id in saida:
+            continue
+        try:
+            fl = sv.flechas(sv.deformada_da_viga(nl, viga_id), entrada, t0=t0 if t0 > 0 else None)
+            if longo is not None:
+                fl = _diferida_da_grelha(fl, sv.flechas(sv.deformada_da_viga(longo, viga_id), entrada), phi)
+            saida[viga_id] = tuple(fl)
+        except (ValueError, KeyError, RuntimeError) as erro:
+            saida[viga_id] = erro
+    return saida
+
+
+def espessura_ficticia_da_barra_cm(b, secoes: dict) -> float | None:
+    """2Ac/u (cm, 8.2.11) de uma barra da grelha. Laje: as duas faces expostas, 2Ac/u = h. Viga retangular:
+    u = 2(b + h). Viga T ou L (mesa colaborante, `bw`, `b_esq`, `b_dir`): o contorno todo exposto,
+    u = topo (bw + b_esq + b_dir) + fundo bw + 2h + baixo das abas (b_esq + b_dir) = 2(bw + h + b_esq + b_dir), com Ac
+    a área da seção. None se a barra não é de viga nem de laje ou a seção não tem as medidas."""
+    sec = secoes.get(b.secao_id)
+    if sec is None:
+        return None
+    d = dict(sec.dimensoes)
+    if b.tipo == "grelha_laje" and "h" in d:
+        return d["h"] * 100.0
+    if b.tipo != "grelha_viga" or "h" not in d:
+        return None
+    if "b" in d:
+        return 2 * d["b"] * d["h"] / (2 * (d["b"] + d["h"])) * 100.0
+    if "bw" in d:
+        u = 2 * (d["bw"] + d["h"] + d.get("b_esq", 0.0) + d.get("b_dir", 0.0))
+        return 2 * sec.area / u * 100.0
+    return None
+
+
+def espessura_ficticia_cm(snapshot) -> float:
+    """2Ac/u (cm, 8.2.11) mais fina entre as barras de viga e de laje da grelha. A mais fina dá o maior φ: um φ só para
+    o pavimento, a favor da segurança (D-826)."""
+    secoes = {s.id: s for s in snapshot.secoes}
+    valores = [e for e in (espessura_ficticia_da_barra_cm(b, secoes) for b in snapshot.barras) if e is not None]
+    return min(valores) if valores else 20.0
+
+
+def fluencia_por_barra(snapshot, dif) -> dict[str, float]:
+    """L.6l (D-828): φ de cada barra de viga e de laje pelo 2Ac/u dela (Tabela 8.2, `Diferida.phi`); a barra sem medida
+    (pilar, elo) e a mola dos vínculos (o pilar sob a grelha) ficam com o φ da peça mais fina, a favor da segurança."""
+    secoes = {s.id: s for s in snapshot.secoes}
+    geral = dif.phi(espessura_ficticia_cm(snapshot))
+    por_esp: dict[float, float] = {}
+    saida = {}
+    for b in snapshot.barras:
+        e = espessura_ficticia_da_barra_cm(b, secoes)
+        if e is None:
+            saida[b.id] = geral
+            continue
+        if e not in por_esp:
+            por_esp[e] = dif.phi(e)
+        saida[b.id] = por_esp[e]
+    for v in snapshot.vinculos:                       # a mola do pilar sob a grelha: o φ da peça mais fina
+        if v.mola_regra is not None:
+            saida[v.id] = geral
+    return saida
+
+
+def _longo_prazo(snapshot, qp, projeto, edificio, arm):
+    """L.6i (D-826): com o critério «Fluência na grelha», a grelha do longo prazo pelo módulo efetivo (D-823); L.6l
+    (D-828): um φ por pavimento (a peça mais fina) ou um por elemento, pelo critério `fluencia_escopo`. Devolve a
+    grelha e o texto do φ para o aviso."""
+    from estructo import criterios as cr
+    from estructo.analitico import els_grelha as eg
+    from estructo.lajes import flecha_diferida as fd
+    dif = fd.diferida_pelos_criterios(projeto, edificio)
+    if dif.metodo != fd.FLUENCIA_NA_GRELHA:
+        return None, ""
+    if dif.escopo == fd.PHI_POR_ELEMENTO:
+        phi = fluencia_por_barra(snapshot, dif)
+        vals = sorted(set(phi.values()))
+        texto = (f"φ por elemento de {vals[0]:.2f} a {vals[-1]:.2f}" if len(vals) > 1 else f"φ = {vals[0]:.2f}") \
+            if vals else "φ = 0"
+    else:
+        phi = dif.phi(espessura_ficticia_cm(snapshot))
+        texto = f"φ = {phi:.2f}"
+    etapas = int(round(float(cr.valor_efetivo("grelha_nl_etapas", projeto.criterios, edificio.norma,
+                                              edificio=edificio.id).valor)))
+    return eg.resolver_incremental(snapshot, qp, projeto, edificio, arm, etapas=etapas, fluencia=phi), texto
+
+
+def _diferida_da_grelha(curto: list, longo: list, phi: str) -> list:
+    """A flecha total de cada vão é a da grelha do longo prazo; o αf guardado é o equivalente, at/ai − 1."""
+    import dataclasses
+    saida = []
+    for a, b in zip(curto, longo):
+        af = b.ai / a.ai - 1.0 if a.ai > 0 else 0.0
+        avisos = tuple(x for x in a.avisos if "t0" not in x) + (
+            f"Flecha diferida pela fluência na grelha (módulo efetivo, {phi}, D-823): αf equivalente "
+            f"{af:.2f}.",)
+        saida.append(dataclasses.replace(a, alpha_f=af, avisos=avisos))
+    return saida
+
+
+def armaduras_das_lajes(proc, projeto, edificio, ocorrencia: int) -> dict:
+    """L.6j (D-827): o aço real das lajes da planta para a grelha das flechas das vigas (`lajes.armadura_grelha`,
+    D-820), pelo processamento das lajes sobre a mesma grelha resolvida. Se as lajes não processam, a grelha fica com a
+    taxa mínima nelas (D-189), como antes, e o processamento das vigas segue."""
+    from estructo.lajes import armadura_grelha as ag
+    from estructo.lajes import processamento as lpr
+    try:
+        lajes = lpr.processar_pavimento(projeto, edificio, proc.pavimento_id, ocorrencia, proc=proc)
+        arm, _avisos = ag.armaduras_das_lajes(lajes, proc.snapshot)
+    except Exception as erro:          # noqa: BLE001 (laje que não processa não derruba a flecha das vigas)
+        proc.avisos.append(f"flechas das vigas com a taxa mínima nas lajes (as lajes não processaram: {erro})")
+        return {}
+    return arm
+
+
+def _flechas_do_pavimento_no_processo(edificio_id, snapshot, combinacoes, vigas, ocorrencia, arm_lajes=None):
+    projeto = _PROJETO_DO_PROCESSO
+    edificio = next(e for e in projeto.edificios if e.id == edificio_id)
+    return flechas_do_pavimento(snapshot, combinacoes, projeto, edificio, vigas, ocorrencia, arm_lajes)
 
 
 # --- flechas em paralelo (processamento global, pedido do Eng. Rodrigo, 22/11/2026: «garantir um processamento rápido
@@ -307,11 +490,28 @@ def _flechas_no_processo(edificio_id, snapshot, combinacoes, viga_id, armacao, d
         return erro
 
 
-def flechas_em_paralelo(procs: dict, edificio, executor, andamento=None, ocorrencia: int = 1) -> None:
+def flechas_em_paralelo(procs: dict, edificio, executor, andamento=None, ocorrencia: int = 1, projeto=None) -> None:
     """As flechas das vigas dimensionadas de todas as grelhas `procs` ({id do pavimento: ProcessamentoGrelha}) no
     `executor` (iniciado com `iniciar_processo`); grava `flechas` ou o aviso em cada viga, como o serial.
     `andamento(feitos, total, texto)` a cada viga pronta; a exceção dele (cancelamento) interrompe."""
     from concurrent.futures import as_completed
+    if projeto is not None and grelha_por_pavimento(projeto, edificio):
+        # L.6g: uma tarefa por pavimento (uma grelha não linear com o aço de todas as vigas); sem o `projeto`, o
+        # caminho antigo, uma tarefa por viga
+        futp = {executor.submit(_flechas_do_pavimento_no_processo, edificio.id, proc.snapshot, proc.combinacoes,
+                                _dados_das_vigas(proc), ocorrencia,
+                                armaduras_das_lajes(proc, projeto, edificio, ocorrencia)): proc
+                for proc in procs.values()}
+        try:
+            for k, f in enumerate(as_completed(futp), start=1):
+                proc = futp[f]
+                _gravar_flechas(proc, f.result())
+                if andamento is not None:
+                    andamento(k, len(futp), "flechas do pavimento")
+        finally:
+            for f in futp:
+                f.cancel()
+        return
     fut = {}
     for proc in procs.values():
         for vp in proc.vigas.values():

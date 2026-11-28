@@ -18,5 +18,5 @@ Testes: `tests/test_flechas_grelha.py` (oráculo à mão da parábola: 10 mm no 
   `AlinhamentoAlvenaria` nos comandos, arquivo, emissão, catálogo da IA, template e ida ao TQS fora da fatia); a
   janela das flechas cria e apaga por `comandos.criar`/`apagar` pela janela principal (desfazer).
 
-Pendências: três cartões de decisão da D-721 com o Eng. Rodrigo (rotação, instante da parede, gravar as paredes);
-seguimos com as recomendações.
+Decisões do Eng. Rodrigo (28/11, cartões): verificar a rotação 0,0017 rad, flecha das paredes = total menos o peso
+próprio, gravar as paredes indicadas no pavimento. Todas já implementadas.

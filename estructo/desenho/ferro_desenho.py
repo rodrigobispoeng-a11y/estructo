@@ -853,6 +853,8 @@ def _textos_laje(f: Ferro, mm: float) -> list:
     saida += [_texto(t, em(y), ang, alt) for t, y in bases if t]
     if f.chamada_so_marca:                  # só a posição, paralela à barra (reforço do shaft, 22/11/2026 13h39)
         return saida
+    if len(comp) == 1:                      # barra reta: o C= já é o comprimento (prancha 016 do escritório, D-960)
+        return saida
     saida.append(_texto(f"{round(comp[i] * 100):d}",
                         em(base_reta, tuple(f.meio_reta) if f.meio_reta is not None else meio), ang, alt))
     for j in (0, len(comp) - 1):            # dobras: o comprimento além da ponta, no meio da dobra

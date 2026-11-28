@@ -39,6 +39,10 @@ class CamadaIFC:
     def __init__(self, renderer) -> None:
         self.renderer = renderer
         self.atores: dict[str, tuple] = {}          # id do modelo → (faces, arestas)
+        self.malhas: dict[str, list] = {}           # id do modelo → malhas (na ordem das células)
+        self.celulas: dict[str, np.ndarray] = {}    # id do modelo → índice da malha de cada triângulo
+        self.destaque: tuple | None = None          # (id do modelo, índice da malha) selecionado
+        self._atores_destaque: list = []
         self._planos_aplicados: list = []
         self._observador = renderer.ren.AddObserver("StartEvent", lambda *_: self._seguir_corte())
 
@@ -46,6 +50,11 @@ class CamadaIFC:
         self.limpar()
         for modelo, malhas in itens:
             self.atores[modelo.id] = self._montar(modelo, malhas)
+            self.malhas[modelo.id] = list(malhas)
+            self.celulas[modelo.id] = np.repeat(np.arange(len(malhas)), [len(m.triangulos) for m in malhas])
+        if self.destaque is not None and self.destaque[0] not in self.atores:
+            self.destaque = None
+        self.destacar(self.destaque)
         self._planos_aplicados = []
         self._seguir_corte()
 
@@ -103,12 +112,91 @@ class CamadaIFC:
         self.renderer.ren.AddActor(arestas)
         return faces, arestas
 
+    def escolher(self, x: int, y: int):
+        """(id do modelo, índice da malha, ponto) do elemento de IFC visível sob o pixel; None no vazio."""
+        from vtkmodules.vtkRenderingCore import vtkCellPicker
+        visiveis = {mid: f for mid, (f, _a) in self.atores.items() if f.GetVisibility()}
+        if not visiveis:
+            return None
+        picker = vtkCellPicker()
+        picker.SetTolerance(0.0005)
+        picker.PickFromListOn()
+        for f in visiveis.values():
+            f.SetPickable(True)
+            picker.AddPickList(f)
+        try:
+            achou = picker.Pick(x, y, 0.0, self.renderer.ren) and picker.GetCellId() >= 0
+        finally:
+            for f in visiveis.values():
+                f.SetPickable(False)
+        if not achou:
+            return None
+        ator = picker.GetActor()
+        mid = next((m for m, f in visiveis.items() if f is ator), None)
+        if mid is None:
+            return None
+        celula = picker.GetCellId()
+        if celula >= len(self.celulas[mid]):
+            return None
+        return mid, int(self.celulas[mid][celula]), tuple(picker.GetPickPosition())
+
+    def malha(self, escolha):
+        return self.malhas[escolha[0]][escolha[1]] if escolha and escolha[0] in self.malhas else None
+
+    def destacar(self, escolha) -> None:
+        """Seleção de um elemento de IFC no estilo da seleção do Trimble: face areia por cima e contorno ouro."""
+        from vtkmodules.vtkFiltersCore import vtkFeatureEdges
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+
+        from estructo_ui.vista3d.renderer_vtk import COR_SELECAO_CONTORNO, COR_SELECAO_FACE
+        for ator in self._atores_destaque:
+            self.renderer.ren.RemoveActor(ator)
+        self._atores_destaque = []
+        self.destaque = escolha
+        m = self.malha(escolha)
+        if m is None:
+            self.destaque = None
+            return
+        poly = _poly(m.vertices, m.triangulos, "polys")
+        mf = vtkPolyDataMapper()
+        mf.SetInputData(poly)
+        mf.SetResolveCoincidentTopologyToPolygonOffset()
+        mf.SetRelativeCoincidentTopologyPolygonOffsetParameters(-2, -2)
+        faces = vtkActor()
+        faces.SetMapper(mf)
+        faces.SetPickable(False)
+        faces.GetProperty().SetColor(*COR_SELECAO_FACE)
+        faces.GetProperty().SetAmbient(0.45)
+        bordas = vtkFeatureEdges()
+        bordas.SetInputData(poly)
+        bordas.SetFeatureAngle(ANGULO_ARESTA)
+        bordas.BoundaryEdgesOn()
+        bordas.FeatureEdgesOn()
+        bordas.NonManifoldEdgesOff()
+        bordas.ManifoldEdgesOff()
+        bordas.ColoringOff()
+        ml = vtkPolyDataMapper()
+        ml.SetInputConnection(bordas.GetOutputPort())
+        ml.SetRelativeCoincidentTopologyLineOffsetParameters(-3, -3)
+        contorno = vtkActor()
+        contorno.SetMapper(ml)
+        contorno.SetPickable(False)
+        pc = contorno.GetProperty()
+        pc.SetColor(*COR_SELECAO_CONTORNO)
+        pc.SetLineWidth(3.0)
+        pc.LightingOff()
+        for ator in (faces, contorno):
+            for plano in self._planos_aplicados:
+                ator.GetMapper().AddClippingPlane(plano)
+            self.renderer.ren.AddActor(ator)
+            self._atores_destaque.append(ator)
+
     def _seguir_corte(self) -> None:
         planos = list(getattr(self.renderer, "_planos", []) or [])
         if planos == self._planos_aplicados:
             return
-        for faces, arestas in self.atores.values():
-            for ator in (faces, arestas):
+        for ator in (*[a for par in self.atores.values() for a in par], *self._atores_destaque):
+            if True:
                 mapper = ator.GetMapper()
                 mapper.RemoveAllClippingPlanes()
                 for plano in planos:
@@ -119,7 +207,10 @@ class CamadaIFC:
         for faces, arestas in self.atores.values():
             self.renderer.ren.RemoveActor(faces)
             self.renderer.ren.RemoveActor(arestas)
-        self.atores = {}
+        for ator in self._atores_destaque:
+            self.renderer.ren.RemoveActor(ator)
+        self._atores_destaque = []
+        self.atores, self.malhas, self.celulas = {}, {}, {}
 
     def remover(self) -> None:
         self.limpar()

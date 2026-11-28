@@ -102,6 +102,10 @@ def orbitar_turntable(camera, d_azimute: float, d_elevacao: float) -> None:
     camera.OrthogonalizeViewUp()
 
 
+def _dist(a, b) -> float:
+    return sum((float(i) - float(j)) ** 2 for i, j in zip(a, b)) ** 0.5
+
+
 class Vista3D(QWidget):
     """Mostra um edifício na `Cena3D` com o `RendererVTK`."""
     cameraMudou = Signal()
@@ -761,6 +765,9 @@ class Vista3D(QWidget):
         self.cena.camera = self.renderer.camera()
         self.cameraMudou.emit()
 
+    escolha_ifc = None            # janela 3D com IFC: (x, y) → (modelo, malha, ponto) ou None
+    aplicar_escolha_ifc = None    # janela 3D com IFC: seleciona (ou limpa, com None) o elemento de IFC
+
     # --- seleção, ocultar, isolar, transparência (I.4) ------------------------------------------
     def clicar(self, x: int, y: int, aditivo: bool = False) -> str:
         """Clique na área de desenho (pixel do VTK): avisa qual elemento está sob o cursor ("" = nada)."""
@@ -782,6 +789,22 @@ class Vista3D(QWidget):
             self.elementoClicado.emit(marcador.ids[0], aditivo)
             return marcador.ids[0]
         elemento = self.escolher_no_pixel(x, y) if self.cena.tem_conteudo else None
+        # IFC das disciplinas (27/11/2026): o elemento de IFC mais perto da câmera que a estrutura ganha o clique
+        if self.escolha_ifc is not None:
+            achado = self.escolha_ifc(x, y)
+            if achado is not None and elemento:
+                p = self.renderer.ponto_na_superficie(x, y)
+                cam = self.renderer.ren.GetActiveCamera().GetPosition()
+                if p is not None and _dist(cam, p[0]) < _dist(cam, achado[2]) - 1e-6:
+                    achado = None
+            if self.aplicar_escolha_ifc is not None:
+                self.aplicar_escolha_ifc(None)
+            if achado is not None:
+                self._ultimo_clique = None
+                self.elementoClicado.emit("", aditivo)
+                if self.aplicar_escolha_ifc is not None:
+                    self.aplicar_escolha_ifc(achado)
+                return ""
         agora = time.monotonic()
         anterior, self._ultimo_clique = getattr(self, "_ultimo_clique", None), (agora, x, y, elemento or "")
         if (elemento and anterior is not None and anterior[3] == elemento and elemento_da_chave(elemento) != elemento

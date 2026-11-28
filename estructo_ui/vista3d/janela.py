@@ -436,7 +436,10 @@ class PainelPropriedades(_DaJanela, QFrame):
 
     def mostrar(self, ids) -> None:
         self.arvore.clear()
-        grupos = self.grupos(ids) if ids else []
+        if not ids and self.janela.selecao_ifc is not None:     # elemento de IFC das disciplinas (27/11/2026)
+            grupos = self.janela.grupos_ifc()
+        else:
+            grupos = self.grupos(ids) if ids else []
         self.arvore.setVisible(bool(grupos))
         self.vazio.setVisible(not grupos)
         for grupo, linhas in grupos:
@@ -861,6 +864,7 @@ class JanelaVista3D(QWidget):
         self.erros_ifc: dict[str, str] = {}     # id → por que não abriu
         self.pasta_base: str | None = None      # pasta do projeto (caminho relativo de IFC)
         self.camada_ifc = None
+        self.selecao_ifc = None                 # (id do modelo, índice da malha, ponto) do elemento de IFC escolhido
 
         corpo = QHBoxLayout()
         corpo.setContentsMargins(0, 0, 0, 0)
@@ -1118,6 +1122,8 @@ class JanelaVista3D(QWidget):
         from estructo_ui.vista3d.modelos_ifc import CamadaIFC
         if self.camada_ifc is None:
             self.camada_ifc = CamadaIFC(self.vista.renderer)
+            self.vista.escolha_ifc = self.camada_ifc.escolher
+            self.vista.aplicar_escolha_ifc = self.selecionar_ifc
         itens, self.erros_ifc = [], {}
         for m in self.modelos_ifc:
             try:
@@ -1127,6 +1133,39 @@ class JanelaVista3D(QWidget):
         self.camada_ifc.definir(itens)
         self.modelos.montar_ifc()
         self.vista.desenhar()
+
+    def selecionar_ifc(self, escolha) -> None:
+        """Elemento de IFC escolhido no clique (None limpa): destaque, barra flutuante e Propriedades."""
+        if escolha is not None and self.camada_ifc is not None and self.camada_ifc.malha(escolha) is None:
+            escolha = None
+        if escolha is None and self.selecao_ifc is None:
+            return
+        self.selecao_ifc = escolha
+        if self.camada_ifc is not None:
+            self.camada_ifc.destacar(escolha)
+        if escolha is not None:
+            self.barra_selecao.mostrar(1)
+            if self.propriedades.isVisible():
+                self.propriedades.mostrar(frozenset())
+        elif not self.vista.cena.selecao:
+            self.barra_selecao.mostrar(0)
+            if self.propriedades.isVisible():
+                self.propriedades.mostrar(frozenset())
+        self.vista.desenhar()
+
+    def grupos_ifc(self) -> list:
+        """Propriedades do elemento de IFC escolhido, com o modelo (disciplina, nome e arquivo) por último."""
+        from estructo.bim.leitura_ifc import propriedades
+        if self.selecao_ifc is None or self.camada_ifc is None:
+            return []
+        m = self._modelo(self.selecao_ifc[0])
+        malha = self.camada_ifc.malha(self.selecao_ifc)
+        if m is None or malha is None:
+            return []
+        import os
+        grupos = propriedades(self._caminho_ifc(m), malha)
+        return grupos + [("Modelo", [("Disciplina", m.disciplina), ("Modelo", m.nome),
+                                     ("Arquivo", os.path.basename(m.caminho)), ("Formato", "IFC")])]
 
     def _mudou_ifc(self) -> None:
         import copy
@@ -1329,7 +1368,11 @@ class JanelaVista3D(QWidget):
         self.mostrar_propriedades(not self.propriedades.isVisible())
 
     def _selecao_mudou(self, ids) -> None:
-        self.barra_selecao.mostrar(len(ids))
+        if ids and self.selecao_ifc is not None:       # escolher a estrutura tira a escolha do IFC
+            self.selecao_ifc = None
+            if self.camada_ifc is not None:
+                self.camada_ifc.destacar(None)
+        self.barra_selecao.mostrar(len(ids) or (1 if self.selecao_ifc is not None else 0))
         if self.propriedades.isVisible():
             self.propriedades.mostrar(ids)
 

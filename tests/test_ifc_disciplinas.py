@@ -217,3 +217,32 @@ def test_janela_principal_grava_os_ifc_e_reabre_juntos(qtbot, ifc_arq):
     j2 = jp.abrir_vista3d_em_janela(e)                             # outra vista abre com o IFC
     assert list(j2.camada_ifc.atores) == [m.id]
     j2.close()
+
+
+def test_clique_no_elemento_do_ifc_seleciona_e_mostra_propriedades(janela, ifc_arq):
+    m = janela.carregar_ifc(ifc_arq, "EST × ARQ")
+    janela.estilo_ifc(m.id, opacidade=1.0)
+    janela.enquadrar_modelo(m.id)
+    janela.vista.desenhar_agora()
+    x, y = janela.vista.renderer.ponto_na_tela((10.0, 0.0, 1.5))       # meio da parede
+    janela.vista.clicar(int(round(x)), int(round(y)))
+    assert janela.selecao_ifc is not None and janela.selecao_ifc[:2] == (m.id, 0)
+    assert janela.barra_selecao.isVisible() and janela.barra_selecao.contagem.text() == "1 selecionado(s)"
+    assert len(janela.camada_ifc._atores_destaque) == 2                  # face areia + contorno ouro
+    # «informação» da barra flutuante abre as Propriedades do elemento do IFC
+    janela.barra_selecao.botoes["propriedades"].click()
+    assert janela.propriedades.isVisible()
+    grupos = dict(janela.grupos_ifc())
+    assert dict(grupos["Elemento"])["Nome"] == "Parede 1" and dict(grupos["Elemento"])["Classe IFC"] == "IfcWall"
+    assert dict(grupos["Elemento"])["GlobalId"] == "1hSrX7Lu5BqfQq2V0Tq1aX"
+    assert dict(grupos["Geometria"])["Dimensões (x × y × z)"] == "2 × 1 × 3 m"     # oráculo: 2000 × 1000 × 3000 mm
+    assert dict(grupos["Modelo"])["Disciplina"] == "EST × ARQ"
+    arvore = janela.propriedades.arvore
+    assert [arvore.topLevelItem(k).text(0) for k in range(arvore.topLevelItemCount())][0] == "Elemento"
+    # clique no vazio limpa
+    janela.vista.clicar(2, 2)
+    assert janela.selecao_ifc is None and janela.camada_ifc._atores_destaque == []
+    # escolher a estrutura tira a escolha do IFC
+    janela.vista.clicar(int(round(x)), int(round(y)))
+    janela._selecao_mudou(frozenset({"P1"}))
+    assert janela.selecao_ifc is None

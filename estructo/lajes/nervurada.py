@@ -648,6 +648,7 @@ class RegiaoMacica:
     direcoes: dict = field(default_factory=dict)      # direção → DirecaoMacico
 
     pilares: tuple = ()           # L.10n4: pilares sem viga dentro da região (capitel)
+    caixa_macica: tuple = ()      # (x0, y0, x1, y1) até a face das cubetas em volta (barras e distribuição)
 
     @property
     def nome(self) -> str:
@@ -744,6 +745,42 @@ def extensao_na_regiao(painel, caixa, direcao: str, cobrimento: float) -> tuple[
     return a, b, ta or tb
 
 
+def caixas_das_cubetas(nervura) -> list[tuple[float, float, float, float]]:
+    """(x0, y0, x1, y1) de cada cubeta na planta, pela largura de baixo do vazio (a face onde ficam as barras
+    positivas); vazio cortado, a medida dele. Fôrma girada 90°: trocam os lados."""
+    girada = round(nervura.angulo / 90.0) % 2 == 1
+    f = nervura.forma
+    saida = []
+    for v in getattr(nervura, "vazios", None) or ():
+        lx_f, ly_f = v.medida_x or f.vazio_inferior_x, v.medida_y or f.vazio_inferior_y
+        lx, ly = (ly_f, lx_f) if girada else (lx_f, ly_f)
+        cx, cy = v.centro
+        saida.append((cx - lx / 2.0, cy - ly / 2.0, cx + lx / 2.0, cy + ly / 2.0))
+    return saida
+
+
+def caixa_ate_as_cubetas(nervura, caixa, painel=None) -> tuple[float, float, float, float]:
+    """A região maciça de verdade em volta do capitel: cada lado vai até a face da cubeta mais perto (entre as que
+    ficam na largura do capitel); sem cubeta do lado (viga), o lado do capitel. Pedido do Eng. Rodrigo (28/11/2026):
+    a armadura do capitel vai até a face da cubeta e se distribui em toda a faixa maciça."""
+    x0, y0, x1, y1 = caixa
+    cubs = caixas_das_cubetas(nervura)
+    tol = 1e-3
+
+    def perto(lst, padrao, fn):
+        return fn(lst) if lst else padrao
+
+    nx1 = perto([a for a, b, c, d in cubs if b < y1 - tol and d > y0 + tol and a >= x1 - tol], x1, min)
+    nx0 = perto([c for a, b, c, d in cubs if b < y1 - tol and d > y0 + tol and c <= x0 + tol], x0, max)
+    ny1 = perto([b for a, b, c, d in cubs if a < x1 - tol and c > x0 + tol and b >= y1 - tol], y1, min)
+    ny0 = perto([d for a, b, c, d in cubs if a < x1 - tol and c > x0 + tol and d <= y0 + tol], y0, max)
+    if painel is not None:
+        fx0, fx1 = painel.faces("x")
+        fy0, fy1 = painel.faces("y")
+        nx0, nx1, ny0, ny1 = max(nx0, fx0), min(nx1, fx1), max(ny0, fy0), min(ny1, fy1)
+    return min(nx0, x0), min(ny0, y0), max(nx1, x1), max(ny1, y1)
+
+
 def pilares_na_caixa(pilares, caixa) -> tuple:
     """Nomes dos pilares (nome, polígono) com o centroide dentro da caixa (x0, y0, x1, y1)."""
     x0, y0, x1, y1 = caixa
@@ -794,7 +831,8 @@ def dimensionar_regioes(painel, nervura, nervuras: dict, secoes: dict, par: dm.P
     saida = []
     for k, contorno in enumerate(c for c in (getattr(nervura, "capiteis", None) or ()) if len(c) >= 3):
         caixa = caixa_do_capitel(contorno)
-        reg = RegiaoMacica(k, caixa, painel.h, pilares=pilares_na_caixa(pilares, caixa))
+        reg = RegiaoMacica(k, caixa, painel.h, pilares=pilares_na_caixa(pilares, caixa),
+                           caixa_macica=caixa_ate_as_cubetas(nervura, caixa, painel))
         for d in ("x", "y"):
             x0, y0, x1, y1 = caixa
             t0, t1 = (y0, y1) if d == "x" else (x0, x1)
@@ -803,7 +841,7 @@ def dimensionar_regioes(painel, nervura, nervuras: dict, secoes: dict, par: dm.P
             sec = secoes[d]
             as_nerv = min((n.arranjo.area for n in cruzam), default=0.0) / sec.intereixo if cruzam else 0.0
             dd_ = min((n.d for n in cruzam), default=painel.h - par.cobrimento - 0.005)
-            a, b, encosta = extensao_na_regiao(painel, caixa, d, par.cobrimento)
+            a, b, encosta = extensao_na_regiao(painel, reg.caixa_macica, d, par.cobrimento)
             mp, comb, mn, v = esforcos_na_regiao(proc, painel, caixa, d)
             perfil = []
             if reg.pilares:
@@ -828,15 +866,15 @@ def dimensionar_regioes(painel, nervura, nervuras: dict, secoes: dict, par: dm.P
 
 def armar_regioes(dim: "DimensionamentoNervurada", cobrimento: float) -> list:
     """`armacao.PosicaoLaje` das complementares (embaixo) e dos negativos (em cima) das regiões maciças, retas,
-    distribuídas na largura da região (D-502)."""
+    distribuídas na largura da região (D-502), que vai até a face das cubetas em volta (pedido de 28/11/2026)."""
     saida = []
     for reg in dim.regioes:
-        x0, y0, x1, y1 = reg.caixa
+        x0, y0, x1, y1 = reg.caixa_macica or reg.caixa
         for d, r in reg.direcoes.items():
             t0, t1 = (y0, y1) if d == "x" else (x0, x1)
             f0, f1 = dim.painel.faces("y" if d == "x" else "x")
             t0, t1 = max(t0, f0), min(t1, f1)
-            a, b, _enc = extensao_na_regiao(dim.painel, reg.caixa, d, cobrimento)
+            a, b, _enc = extensao_na_regiao(dim.painel, (x0, y0, x1, y1), d, cobrimento)
             coords = [n.coord for n in dim.nervuras.get(d, [])]
             for cam in (r.complementar, r.negativo):
                 if cam is None:

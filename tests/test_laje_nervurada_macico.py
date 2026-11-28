@@ -103,12 +103,14 @@ def test_regiao_no_meio_da_laje_com_complementar_e_memoria():
     assert comp, "a mínima da maciça pede complementar"
     for p in comp:
         assert p.face == dm.INFERIOR and p.por_nervura == 0 and p.trechos[0] == p.trechos[2] == 0
-        assert p.trechos[1] == 195                       # 2,00 − 2·0,025 m
+        # até a face das cubetas (pedido do Eng. Rodrigo, 28/11/2026): fileiras de cubetas com centro em y = 0,975 e
+        # 4,025, vazio de baixo 52 cm → faces 1,235 e 3,765; menos 2,5 cm de cobrimento de cada lado = 248 cm
+        assert p.trechos[1] == 248
         for f in p.faixas:
             xs = [q[0] for q in (*f.eixo, f.inicio, f.fim)]
             ys = [q[1] for q in (*f.eixo, f.inicio, f.fim)]
-            assert 2.0 - 1e-6 <= min(xs) and max(xs) <= 4.0 + 1e-6
-            assert 1.5 - 1e-6 <= min(ys) and max(ys) <= 3.5 + 1e-6
+            assert 1.43 - 1e-6 <= min(xs) and max(xs) <= 4.57 + 1e-6      # até as faces das cubetas
+            assert 1.235 - 1e-6 <= min(ys) and max(ys) <= 3.765 + 1e-6
     texto = me.texto(me.memoria_laje(lp))
     assert "Região maciça 1" in texto and "Tabela 19.1" in texto and "seção contínua" in texto
 
@@ -158,9 +160,10 @@ def test_complementar_na_planta_positiva_sem_sobreposicao():
     assert reg
     for f in reg:
         xs, ys = [p[0] for p in f.pontos], [p[1] for p in f.pontos]
-        assert 2.0 - 1e-6 <= min(xs) and max(xs) <= 4.0 + 1e-6 and 1.5 - 1e-6 <= min(ys) and max(ys) <= 3.5 + 1e-6
+        # a região maciça de verdade vai até as faces das cubetas: x de 1,43 a 4,57 e y de 1,235 a 3,765
+        assert 1.43 - 1e-6 <= min(xs) and max(xs) <= 4.57 + 1e-6 and 1.235 - 1e-6 <= min(ys) and max(ys) <= 3.765 + 1e-6
         (a, b) = f.faixa[0], f.faixa[1]
-        assert 2.0 - 1e-6 <= min(a[0], b[0]) and max(a[0], b[0]) <= 4.0 + 1e-6
+        assert 1.43 - 1e-6 <= min(a[0], b[0]) and max(a[0], b[0]) <= 4.57 + 1e-6
     caixas, linhas = [], []
     for o in pos.objetos:
         if o.anotacao is not None and o.anotacao.tipo == "Texto":
@@ -183,3 +186,14 @@ def test_complementar_na_planta_positiva_sem_sobreposicao():
                 assert not (a[2] < b[4] and b[2] < a[4] and a[3] < b[5] and b[3] < a[5]), (a[1], b[1])
             for _g, s in linhas:
                 assert not ld._seg_no_retangulo(s[0], s[1], a[2:]), (a[1], s)
+
+
+def test_regiao_macica_ate_a_face_das_cubetas():
+    """Pedido do Eng. Rodrigo (28/11/2026): a armadura do capitel vai até a face da cubeta e se distribui em toda a
+    faixa maciça. Oráculo à mão: cubetas ATEX 61 com vazio de baixo de 52 cm; centros em x = 1,17 e 4,83 (as de 1,78
+    e 4,22 saem, pois tocam o capitel de 2,0 a 4,0) → faces 1,17 + 0,26 = 1,43 e 4,83 − 0,26 = 4,57; em y, centros
+    0,975 e 4,025 → faces 1,235 e 3,765."""
+    proj, ed, cob = caso(carga=3.0)
+    laje = cob.lajes[0]
+    laje.nervura.vazios, _ = _vazios_fora(laje, _retangulo(2.0, 1.5, 4.0, 3.5))
+    assert nv.caixa_ate_as_cubetas(laje.nervura, (2.0, 1.5, 4.0, 3.5)) == pytest.approx((1.43, 1.235, 4.57, 3.765))

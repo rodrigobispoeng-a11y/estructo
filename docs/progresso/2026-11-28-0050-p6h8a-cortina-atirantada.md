@@ -1,4 +1,4 @@
-# 28/11/2026 — P.6h8a: cortina atirantada (linhas de tirantes)
+## 28/11/2026 — P.6h8a: cortina atirantada (linhas de tirantes)
 
 - D-686 decidida nos cartões (só tirantes agora; fases automáticas com a folga nos Critérios; z do topo).
 - `modelo/cortinas.LinhaTirante` (unidades internas: rad, m², MPa) e `CortinaEstacas.linhas_tirante`, com validação e

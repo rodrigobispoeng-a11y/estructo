@@ -1,4 +1,4 @@
-# 2026-11-28 03h00 — P.6h9: janela de análise da cortina de estacas
+## 28/11/2026 — P.6h9: janela de análise da cortina de estacas
 
 Pedido do Eng. Rodrigo (28/11/2026): «uma janela de análise exclusiva para a cortina de estacas, mostrando diagramas de
 empuxo, diagrama de esforços, etc. No estilo do pórtico espacial, mas que mostre somente a cortina».

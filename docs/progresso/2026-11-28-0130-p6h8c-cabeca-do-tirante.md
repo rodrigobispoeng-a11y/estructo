@@ -1,4 +1,4 @@
-# 2026-11-28 01h30 — P.6h8c: cabeça do tirante e detalhe típico ampliado
+## 28/11/2026 — P.6h8c: cabeça do tirante e detalhe típico ampliado
 
 Pedido do Eng. Rodrigo (28/11/2026, com figura de referência): melhorar só o desenho da cabeça do tirante e fazer um
 detalhe típico ampliado.

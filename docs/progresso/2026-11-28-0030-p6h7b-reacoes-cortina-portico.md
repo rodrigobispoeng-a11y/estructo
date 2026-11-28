@@ -1,4 +1,4 @@
-# 28/11/2026 — P.6h7b: reações das lajes da cortina travada no pórtico
+## 28/11/2026 — P.6h7b: reações das lajes da cortina travada no pórtico
 
 - Decisão do Eng. Rodrigo (cartão): «Reações como carga nas lajes»; a cortina segue isolada (D-684).
 - `estructo/analitico/cortina_portico.py`: por trecho e laje da fase final, F = Rk_m · L normal à linha (contido →

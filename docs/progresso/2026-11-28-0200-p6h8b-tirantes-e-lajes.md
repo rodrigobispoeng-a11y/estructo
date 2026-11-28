@@ -1,4 +1,4 @@
-# 2026-11-28 02h00 — P.6h8b: cortina com tirantes e lajes dos subsolos
+## 28/11/2026 — P.6h8b: cortina com tirantes e lajes dos subsolos
 
 - `dimensionamento.fases_atirantadas_travadas`: escavação pelas fases de tirantes do app; final «Travada pelas lajes»
   com as lajes e só as linhas permanentes, em repouso (D-688, decidida pelo Eng. Rodrigo).

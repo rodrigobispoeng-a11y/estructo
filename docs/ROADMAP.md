@@ -1249,6 +1249,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
     - [x] P.12c-escada Motor da escada lisa e calculadora (28/11/2026): lance biapoiado em projeção como laje em uma
       direção (`aplicacoes/escada_lisa_calculo.py`, hipóteses no D-891), flexão, distribuição e VRd1; botão
       `calculadora.escada`; oráculo [C] cálculo manual passo a passo no teste; 7 testes
+    - [x] P.12c-escada2 Escada lisa: patamar no pé ou no topo e flecha (17.3.2.1, motor de ELS das vigas, β da
+      deformada por trecho); hipóteses 6 e 7 do D-891; oráculos [C] reações e Mmáx com patamar, flecha do lance à mão;
+      4 testes novos
   - [ ] P.12d Revisão visual das ferramentas isoladas de pilar, bloco e sapata (pedido do Eng. Rodrigo de 14/11/2026,
     propostas em `design/propostas-ferramentas-isoladas/`): padrão comum (lateral única redimensionável em seções
     recolhíveis, barra de contexto acima das vistas, camadas recolhíveis, estado real do resultado); só apresentação,

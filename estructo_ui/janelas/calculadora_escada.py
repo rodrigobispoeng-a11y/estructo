@@ -10,7 +10,7 @@ import math
 
 from PySide6.QtCore import QLocale, Qt
 from PySide6.QtWidgets import (
-    QDoubleSpinBox, QFormLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QScrollArea, QSplitter, QTableWidget,
+    QComboBox, QDoubleSpinBox, QFormLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QScrollArea, QSplitter, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
@@ -55,6 +55,14 @@ class CalculadoraEscada(QWidget):
         self.acidental = carga(d.acidental)
         self.fck = _numero(20.0, 90.0, d.fck, 0, "MPa")
         self.cobrimento = _numero(0.015, 0.06, d.cobrimento, 3, "m")
+        self.patamar = _numero(0.0, 6.0, d.patamar, 2, "m")
+        self.lado_patamar = QComboBox()
+        self.lado_patamar.addItem("No topo (chegada)", "topo")
+        self.lado_patamar.addItem("No pé (saída)", "pé")
+        self.psi2 = _numero(0.0, 1.0, d.psi2, 2)
+        self.psi2.setToolTip("Tabela 11.2: 0,3 residencial; 0,4 comercial e público")
+        self.t0 = _numero(0.5, 60.0, d.t0, 1, "meses")
+        self.t0.setToolTip("Idade da aplicação da carga de longa duração (17.3.2.1.2)")
 
         def secao(titulo, simbolo, linhas):
             sec = SecaoRecolhivel(titulo, True, simbolo=simbolo)
@@ -69,8 +77,8 @@ class CalculadoraEscada(QWidget):
             sec.layout_conteudo.addLayout(f)
             return sec
 
-        nota = QLabel("Lance reto biapoiado nas pontas, vão em projeção entre os eixos dos apoios, sem patamar nem "
-                      "continuidade; h medido na perpendicular à rampa; peso próprio pela espessura média "
+        nota = QLabel("Lance reto biapoiado nas pontas (com o patamar, se houver), vão em projeção entre os eixos dos "
+                      "apoios, sem continuidade; h medido na perpendicular à rampa; peso próprio pela espessura média "
                       "h/cos α + e/2 (D-891). Acidental padrão de escadas com acesso público (NBR 6120).")
         nota.setWordWrap(True)
         nota.setObjectName("textoSecundario")
@@ -78,7 +86,9 @@ class CalculadoraEscada(QWidget):
             "Lance": secao("Lance", "⟋", (("Nome", self.nome), ("Vão em projeção", self.vao),
                                          ("Largura", self.largura), ("Espessura h", self.h),
                                          ("Espelho e", self.espelho), ("Piso p", self.piso), (None, nota))),
-            "Cargas": secao("Cargas", "↧", (("Revestimento", self.revestimento), ("Acidental", self.acidental))),
+            "Patamar": secao("Patamar", "▬", (("Comprimento (0 = sem)", self.patamar), ("Posição", self.lado_patamar))),
+            "Cargas": secao("Cargas", "↧", (("Revestimento", self.revestimento), ("Acidental", self.acidental),
+                                            ("ψ2 (quase permanente)", self.psi2), ("t0 da flecha", self.t0))),
             "Materiais": secao("Materiais", "▦", (("fck", self.fck), ("Cobrimento", self.cobrimento)))}
         self.calcular_bt = botao_principal("Calcular")
         self.calcular_bt.setShortcut("F5")
@@ -144,6 +154,9 @@ class CalculadoraEscada(QWidget):
         raiz.addWidget(corpo, 1)
         for w in entrada.findChildren(QDoubleSpinBox):
             w.valueChanged.connect(self._entrada_mudou)
+        self.lado_patamar.currentIndexChanged.connect(self._entrada_mudou)
+        self.patamar.valueChanged.connect(lambda v: self.lado_patamar.setEnabled(v > 0))
+        self.lado_patamar.setEnabled(d.patamar > 0)
         self.calcular()
         aplicar_estilo(self)
 
@@ -155,7 +168,9 @@ class CalculadoraEscada(QWidget):
         p = lambda w: un.para_interna(w.value(), "pressao", self.u_area)      # noqa: E731
         return ec.DadosEscadaLisa(self.nome.text().strip() or "E1", self.vao.value(), self.largura.value(),
                                   self.h.value(), self.espelho.value(), self.piso.value(), p(self.revestimento),
-                                  p(self.acidental), self.fck.value(), self.cobrimento.value())
+                                  p(self.acidental), self.fck.value(), self.cobrimento.value(),
+                                  patamar=self.patamar.value(), lado_patamar=self.lado_patamar.currentData(),
+                                  psi2=self.psi2.value(), t0=self.t0.value())
 
     def calcular(self) -> bool:
         try:
@@ -170,7 +185,10 @@ class CalculadoraEscada(QWidget):
         area = lambda v: f"{n(un.de_interna(v, 'pressao', self.u_area), 3)} {self.u_area}"     # noqa: E731
         self.resumo.setText(
             f"<b>{r.dados.nome}</b>: α = {n(math.degrees(r.alfa), 1)}°, hm = {n(100 * r.hm, 1)} cm; peso próprio "
-            f"{area(r.peso_proprio)}, carga total {area(r.carga)} (em projeção); reação característica em cada apoio "
+            f"{area(r.peso_proprio)}, carga total {area(r.carga)} (em projeção)"
+            + (f"; patamar {n(r.dados.patamar, 2)} m no {r.dados.lado_patamar} com {area(r.carga_patamar)}, "
+               f"vão total {n(r.dados.vao_total, 2)} m" if r.dados.patamar > 0 else "")
+            + f"; Md máximo a {n(r.x_md, 2)} m do pé; maior reação característica "
             f"{n(un.de_interna(r.reacao, 'forca', self.u_forca), 3)} {self.u_forca}/m.")
         md = un.de_interna(r.md, "momento", self.u_mom)
         vd = un.de_interna(r.vd, "forca", self.u_forca)
@@ -187,7 +205,10 @@ class CalculadoraEscada(QWidget):
             ("Distribuição (transversal)", "—", f"As,mín = {n(r.distribuicao.as_min, 2)} cm²/m",
              arm(r.distribuicao), r.distribuicao.ok),
             ("Cortante sem estribos (19.4.1)", f"Vd = {n(vd, 3)} {self.u_forca}/m",
-             f"VRd1 = {n(v1, 3)} {self.u_forca}/m", "—", r.cortante_ok))
+             f"VRd1 = {n(v1, 3)} {self.u_forca}/m", "—", r.cortante_ok),
+            ("Flecha (17.3.2.1)", f"at = {n(r.flecha.at, 2)} cm" + (" (fissurada)" if r.flecha.fissurada else ""),
+             f"ℓ/{r.dados.limite_flecha} = {n(r.flecha.lim, 2)} cm", f"ai = {n(r.flecha.ai, 2)} cm; "
+             f"αf = {n(r.flecha.alpha_f, 2)}", r.flecha_ok))
         self.tabela.setRowCount(len(linhas))
         for i, (*valores, ok) in enumerate(linhas):
             for j, v in enumerate((*valores, "Atende" if ok else "Não atende")):

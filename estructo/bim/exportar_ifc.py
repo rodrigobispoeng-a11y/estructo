@@ -27,7 +27,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
+from typing import Callable, Iterable
 
 # tipo do Estructo → (classe IFC, PredefinedType, Pset comum)
 CLASSES = {
@@ -87,8 +87,9 @@ def _anel(pontos) -> list[tuple[float, float]]:
 
 def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = "Estructo", edificio_id: str = "ed",
                  nome_edificio: str = "Edifício", pavimentos: Iterable = (), nomes: dict[str, str] | None = None,
-                 georreferencia: Georreferencia | None = None) -> int:
-    """Grava os prismas em IFC4. `pavimentos`: objetos com id, nome e cota; `nomes`: id do elemento → nome (P1, V3…).
+                 georreferencia: Georreferencia | None = None, fck: Callable | None = None, caa: str = "") -> int:
+    """Grava os prismas em IFC4. `pavimentos`: objetos com id, nome e cota; `nomes`: id do elemento → nome (P1, V3…);
+    `fck(prisma)` → MPa (BIM.3: material «Concreto C<fck>» e Pset); `caa`: classe de agressividade (NBR 6118, 6.4).
     Devolve o nº de elementos gravados."""
     import ifcopenshell
     import ifcopenshell.guid  # noqa: F401  (garante o módulo carregado)
@@ -143,7 +144,16 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
     # cinza de concreto (sem estilo o Trimble e o Navisworks pintam cada classe de uma cor)
     estilo = f.createIfcSurfaceStyle("Concreto", "BOTH", [f.createIfcSurfaceStyleShading(
         f.createIfcColourRgb(None, 0.75, 0.75, 0.73), 0.0)])
-    material = f.createIfcMaterial("Concreto armado", None, "concrete")
+    materiais: dict[float | None, object] = {}
+    por_material: dict[object, list] = {}
+
+    def material_de(valor):
+        # BIM.3: um material por classe de concreto (NBR 8953: C<fck em MPa>), que o Revit e o Navisworks agrupam
+        if valor not in materiais:
+            nome = f"Concreto armado C{valor:g}" if valor else "Concreto armado"
+            materiais[valor] = f.createIfcMaterial(nome, None, "concrete")
+            por_material[materiais[valor]] = []
+        return materiais[valor]
 
     sem_andar, elementos = [], []
     for p in sorted(prismas, key=lambda q: q.id):
@@ -174,11 +184,21 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         else:
             el = f.create_entity(classe, g, dono, nome, p.tipo, None, lp, forma, p.elemento_id, predef)
         elementos.append(el)
+        valor_fck = float(fck(p)) if fck else None
+        por_material[material_de(valor_fck)].append(el)
         (filhos[st] if st else sem_andar).append(el)
         props = [f.createIfcPropertySingleValue("ID Estructo", None, f.createIfcIdentifier(p.elemento_id), None),
                  f.createIfcPropertySingleValue("Tipo", None, f.createIfcLabel(p.tipo), None),
                  f.createIfcPropertySingleValue("Pavimento", None, f.createIfcLabel(nome_pav), None),
                  f.createIfcPropertySingleValue("Volume", None, f.createIfcVolumeMeasure(float(p.volume)), None)]
+        if valor_fck:
+            props.append(f.createIfcPropertySingleValue("fck (MPa)", None, f.createIfcReal(valor_fck), None))
+        if caa:
+            props.append(f.createIfcPropertySingleValue("Classe de agressividade", None, f.createIfcLabel(caa), None))
+        # quantidades (IFC4 Qto_*BaseQuantities): volume de concreto, para o quantitativo na coordenação
+        f.createIfcRelDefinesByProperties(guid("rdq:" + p.id), dono, None, None, [el], f.createIfcElementQuantity(
+            guid("qto:" + p.id), dono, "Qto_" + classe[3:] + "BaseQuantities", None, None,
+            [f.createIfcQuantityVolume("NetVolume", None, None, float(p.volume), None)]))
         f.createIfcRelDefinesByProperties(guid("rdp:" + p.id), dono, None, None, [el], f.createIfcPropertySet(
             guid("pset:" + p.id), dono, "Estructo", None, props))
         if pset_comum:
@@ -191,8 +211,9 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             f.createIfcRelContainedInSpatialStructure(guid("cont:" + st.GlobalId), dono, None, None, els, st)
     if sem_andar:
         f.createIfcRelContainedInSpatialStructure(guid("cont:edif:" + edificio_id), dono, None, None, sem_andar, edif)
-    if elementos:
-        f.createIfcRelAssociatesMaterial(guid("mat:" + edificio_id), dono, None, None, elementos, material)
+    for mat, els in por_material.items():
+        if els:
+            f.createIfcRelAssociatesMaterial(guid(f"mat:{edificio_id}:{mat.Name}"), dono, None, None, els, mat)
     f.write(str(caminho))
     return len(elementos)
 
@@ -203,7 +224,20 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None) -> int:
     from estructo.cena3d import Cena3D
     cena = Cena3D()
     cena.carregar(edificio)
+    plantas = {pav.id: pav for pav in edificio.pavimentos}
+
+    def fck(p) -> float:
+        # fck do elemento: fundação, pilar ou viga/laje da planta (Edificio.fck_do_pavimento)
+        if p.tipo in ("Sapata", "Bloco", "Estaca", "VigaAlavanca"):
+            return float(getattr(edificio, "fck_fundacoes", 0.0) or 0.0)
+        pav = plantas.get(p.pavimento_id)
+        try:
+            return float(edificio.fck_do_pavimento(pav, pilares=p.tipo == "Pilar"))
+        except Exception:     # planta sem fck próprio ou prisma fora de pavimento: o do edifício
+            return float(getattr(edificio, "fck_pilares" if p.tipo == "Pilar" else "fck", 0.0) or 0.0)
+
     nome_obra = getattr(getattr(projeto, "obra", None), "nome", "") or getattr(projeto, "nome", "") or "Estructo"
     return exportar_ifc(cena.exibidos.values(), caminho, nome_projeto=nome_obra, edificio_id=edificio.id,
                         nome_edificio=edificio.nome, pavimentos=edificio.pavimentos,
-                        nomes=nomes_dos_elementos(edificio), georreferencia=Georreferencia.do_projeto(projeto))
+                        nomes=nomes_dos_elementos(edificio), georreferencia=Georreferencia.do_projeto(projeto),
+                        fck=fck, caa=str(getattr(edificio, "caa_projeto", "") or getattr(edificio, "caa", "")))

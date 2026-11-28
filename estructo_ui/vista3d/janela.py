@@ -191,7 +191,7 @@ class PainelModelos(_DaJanela, QFrame):
         janela = self.janela
         for m in janela.modelos_ifc:
             erro = janela.erros_ifc.get(m.id)
-            item = QTreeWidgetItem([f"{m.nome}  ·  {m.disciplina}", ""])
+            item = QTreeWidgetItem([f"{m.disciplina}  ·  {m.nome}", ""])
             item.setData(0, self.ID_IFC, m.id)
             item.setIcon(0, amostra(m.cor))
             item.setIcon(self.COL_OLHO, icone("olho" if m.visivel else "ocultar"))
@@ -1184,7 +1184,7 @@ class JanelaVista3D(QWidget):
             a = menu.addAction("Nenhum IFC carregado")
             a.setEnabled(False)
         for m in self.modelos_ifc:
-            a = menu.addAction(f"{m.nome}  ·  {m.disciplina}")       # sem ícone: a marca de visível aparece
+            a = menu.addAction(f"{m.disciplina}  ·  {m.nome}")       # sem ícone: a marca de visível aparece
             a.setObjectName(f"tc_ifc_{m.id}")
             a.setCheckable(True)
             a.setChecked(m.visivel)

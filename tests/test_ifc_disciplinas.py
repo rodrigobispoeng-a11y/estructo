@@ -125,6 +125,7 @@ def test_carregar_estilo_olho_e_remover_na_janela_3d(janela, ifc_arq, tmp_path, 
     # mesma origem: a caixa do ator é a do IFC em m
     assert faces.GetBounds() == pytest.approx((9.0, 11.0, -0.5, 0.5, 0.0, 3.0))
     assert [i.data(0, janela.modelos.ID_IFC) for i in janela.modelos.itens_ifc()] == [m.id]
+    assert janela.modelos.itens_ifc()[0].text(0) == "EST × ARQ  ·  Projeto-ARQ-R01"     # disciplina primeiro
     # segundo IFC, independente, outra disciplina e outro estilo
     hid = tmp_path / "Projeto-HID.ifc"
     hid.write_text(IFC_PAREDE_MM, encoding="ascii")
@@ -150,6 +151,7 @@ def test_carregar_estilo_olho_e_remover_na_janela_3d(janela, ifc_arq, tmp_path, 
     janela._montar_menu_ifc()
     acoes = {a.objectName(): a for a in janela.menu_ifc.actions()}
     assert not acoes[f"tc_ifc_{m.id}"].isChecked() and acoes[f"tc_ifc_{m2.id}"].isChecked()
+    assert acoes[f"tc_ifc_{m2.id}"].text().startswith("EST × HID  ·  ")
     acoes[f"tc_ifc_{m.id}"].setChecked(True)
     assert janela.modelos_ifc[0].visivel and janela.camada_ifc.atores[m.id][0].GetVisibility()
     acoes["tc_ifc_ocultar_todos"].trigger()

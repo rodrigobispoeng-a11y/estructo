@@ -39,7 +39,7 @@ from estructo.fundacoes.blocos.contrato import Bloco
 from estructo.fundacoes.blocos.criterios import ParametrosBlocos, parametros
 from estructo.fundacoes.blocos.reacoes import ForaDoDominio
 from estructo_ui.blocos.planta_bloco import PlantaBloco
-from estructo_ui.blocos.vista3d_bloco import Vista3DBloco
+from estructo_ui.blocos.vista3d_bloco import COR_NO, Vista3DBloco
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, DESATUALIZADO, FALHA, BarraContexto, BotaoCamadas, FaixaAviso, FaixaEstado, cartao)
 
@@ -53,7 +53,8 @@ METODOS = (("R2 — rígido de 6 GL (Schiel)", ("Rígido 6 GL (R2)", False)), ("
 SOLUCOES = (("Elástica (energia mínima)", "elástica"), ("Mínimo aço (caminho de carga)", "mínimo aço"))
 CAMADAS = (("bielas", "Bielas"), ("tirantes", "Tirantes, arranque e suspensão"), ("nodal", "Região nodal"),
            ("rotulos", "Forças nas barras"), ("setas", "Cargas e reações (3D)"),
-           ("aproveitamento", "Aproveitamento das estacas (planta)"))
+           ("aproveitamento", "Aproveitamento das estacas (planta)"), ("tipo_nos", "Tipo dos nós (CCC, CCT, CTT)"),
+           ("triedro", "Eixos x, y, z (3D)"))
 AVISO_TQS = "Resultado ainda não validado."
 DETALHE_TQS = "A validação é o item Q.5j do roteiro e faz parte do gate G10B; até lá, o resultado não é declarado validado."
 # P.12d1: cabeçalhos curtos, com a explicação na dica. Item 11 da revisão de otimização (27/11/2026): força na
@@ -151,7 +152,9 @@ class VisualizadorBloco(QWidget):
         hexa = lambda rgb: "#" + "".join(f"{int(round(c * 255)):02X}" for c in rgb)
         legenda = QLabel(f"<span style='color:{hexa(vb.COMPRESSAO)}'>■</span> compressão (bielas tracejadas na "
                          f"planta) &nbsp; <span style='color:{hexa(vb.TRACAO)}'>■</span> tração &nbsp; "
-                         "espessura ∝ |F|")
+                         "espessura ∝ |F| &nbsp;&nbsp; nós: "
+                         + " ".join(f"<span style='color:{hexa(c)}'>●</span> {k}" for k, c in COR_NO.items())
+                         + " (rótulo no pilar e nos que não atendem)")
         legenda.setObjectName("textoSecundario")
         self.faixa_tqs = FaixaAviso(AVISO_TQS)
         self.faixa_tqs.setToolTip(DETALHE_TQS)          # o identificador do roteiro fica na dica, fora do fluxo
@@ -486,6 +489,9 @@ class VisualizadorBloco(QWidget):
             avisos.insert(0, "Bielas e tirantes dimensionam com as combinações ELU; esta é de serviço.")
         cena = vb.montar(self.bloco, c.carregamento, self.resultado, reac, c.nome)
         self.vista3d.cena = cena
+        # Q.8b5: classe e taxa de cada nó, da verificação dos nós (22.3.2), na esfera do nó no 3D
+        self.vista3d.classes_nos = ({n.id: (n.classe, n.taxa) for n in self.verificacao.nos}
+                                    if self.verificacao is not None else {})
         self.planta.sufixo_reacao = " (c/ PP)" if c.carregamento.com_peso_proprio else ""
         self.planta.mostrar(cena, {r.id: r.normal for r in reac.estacas},
                             {e.id: (e.taxa, e.comb_critica) for e in self.envoltoria.estacas})

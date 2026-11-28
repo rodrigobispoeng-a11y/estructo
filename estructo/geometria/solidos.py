@@ -51,6 +51,10 @@ class Prisma:
     # P.14b: topo sempre coberto por outro sólido (nervuras e vazios sob a capa): a vista não desenha o anel de cima,
     # que atravessaria a capa fina em vista rasante (as faces vão para trás pelo deslocamento do renderer)
     topo_coberto: bool = field(default=False, kw_only=True)
+    # 27/11/2026 (sem linhas fantasmas): lados dos anéis onde a face continua plana num prisma do mesmo elemento logo
+    # acima ou abaixo (emenda de lances); a vista não desenha a aresta. Itens (anel, lado, "z0" | "z1"), anéis na ordem
+    # da malha (contorno anti-horário e furos horários). Preenchido por `encontros.marcar_emendas`.
+    emendas: frozenset = field(default=frozenset(), kw_only=True)
 
     @property
     def altura(self) -> float:

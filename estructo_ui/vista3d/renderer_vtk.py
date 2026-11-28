@@ -34,11 +34,19 @@ COR_SELECAO = (0.184, 0.498, 0.847)
 COR_ARESTA = (0.40, 0.40, 0.43)        # 10/11/2026: arestas suaves, cinza médio (antes quase pretas)
 COR_ARESTA_ESMAECIDA = (0.55, 0.57, 0.60)
 LARGURA_ARESTA = 1.0
-# aparência do Trimble Connect (medida nas capturas do mesmo edifício, 27/11/2026): ambiente forte, brilho largo da luz
-# da câmera, aresta = cor da face escurecida
-AMBIENTE_TRIMBLE = 0.74
-ESPECULAR_TRIMBLE = 0.22
-POTENCIA_TRIMBLE = 8.0
+# aparência do Trimble Connect, medida nas capturas do mesmo edifício (IFC v3, 28/11/2026), em fração da cor c do
+# concreto (c = 195): face de frente para a câmera 199 (vistas frontal e esquerda); na axonométrica, face −y 206, face +x
+# 165, topo de laje 140–150; na frontal, topo e fundo de laje 165 e 155. A oclusão de ambiente do Trimble quase não
+# muda esses tons (ligada × desligada: ≤ 3 em 255), então é luz. Mínimos quadrados de v = ambiente + difusa ·
+# max(0, n·L), n no referencial da câmera (x direita, y cima, z para quem olha): ambiente 0,77, difusa 0,28 e
+# L = (−0,44; −0,27; 0,86), luz presa à câmera vinda da esquerda; resíduo máximo 15 em 255 (topo × fundo na frontal).
+# O topo da cobertura sai mais claro no Trimble (175–194), efeito de brilho que este modelo não tem.
+# 28/11/2026 (capturas lado a lado): a cubeta é fôrma recuperável, vazio depois da desforma; o Trimble mostra só as
+# nervuras. O enchimento (EPS, cerâmica) é material e continua
+TIPOS_FORA_DO_TRIMBLE = ("Cubeta",)
+AMBIENTE_TRIMBLE = 0.77
+DIFUSA_TRIMBLE = 0.28
+LUZ_TRIMBLE = (-0.44, -0.27, 0.86)
 FATOR_ARESTA_TRIMBLE = 0.50
 COR_CONCRETO_TRIMBLE = (0.765, 0.765, 0.745)  # cinza do IFC (0,75/0,75/0,73) ajustado à captura (topo 144/145/140)
 TINTA_SELECAO = (1.08, 1.04, 0.88)      # seleção do Trimble: a cor do elemento puxada para areia
@@ -164,28 +172,24 @@ class RendererVTK:
 
     # --- aparência do Trimble Connect (thread «Visualizador 3D», 27/11/2026) ---------------------------------------
     def _material_trimble(self, pr) -> None:
-        """Medido nas capturas do mesmo edifício no Trimble Connect (cor IFC conhecida, mediana por orientação de face):
-        o tom quase não depende da direção da face (topo 0,70 × cor, laterais 0,71–0,73 × cor, mais ~0,035 constante) e
-        só a face de frente para a câmera clareia (~1,05 × cor): luz ambiente forte e um brilho largo da luz da câmera,
-        sem difusa direcional."""
+        """Ambiente forte e difusa fraca da luz presa à câmera (AMBIENTE_TRIMBLE, DIFUSA_TRIMBLE, LUZ_TRIMBLE), fosco."""
         pr.SetAmbient(AMBIENTE_TRIMBLE)
-        pr.SetDiffuse(0.0)
-        pr.SetSpecular(ESPECULAR_TRIMBLE)
-        pr.SetSpecularPower(POTENCIA_TRIMBLE)
-        pr.SetSpecularColor(1.0, 1.0, 1.0)
+        pr.SetDiffuse(DIFUSA_TRIMBLE)
+        pr.SetSpecular(0.0)
 
     def definir_aparencia_trimble(self, ligada: bool = True) -> None:
-        """Material e arestas medidos no Trimble Connect, sem oclusão de ambiente (no Trimble ela quase não aparece)."""
+        """Material, luz e arestas medidos no Trimble Connect; a oclusão de ambiente (SSAO) segue a do renderer."""
         from vtkmodules.vtkRenderingCore import vtkLight
         self.aparencia_trimble = ligada
         self.ren.RemoveAllLights()
         luz = vtkLight()
-        luz.SetLightTypeToHeadlight()        # o brilho segue a direção de onde se olha
+        if ligada:
+            luz.SetLightTypeToCameraLight()  # presa à câmera, vinda da esquerda (LUZ_TRIMBLE)
+            luz.SetPosition(*LUZ_TRIMBLE)
+            luz.SetFocalPoint(0.0, 0.0, 0.0)
+        else:
+            luz.SetLightTypeToHeadlight()
         self.ren.AddLight(luz)
-        if ligada and self.ssao:
-            self.ren.UseSSAOOff()
-        elif not ligada and self.ssao:
-            self.ren.UseSSAOOn()
         for lote in self.lotes.values():
             lote.sujo = True
         self._selecao_suja = True
@@ -626,8 +630,9 @@ class RendererVTK:
     def _desenhados(self, lote: Lote) -> list:
         """Prismas do lote que entram no desenho normal (sem os escondidos e os transparentes)."""
         normal = self.estados.get(lote.chave[0], NORMAL) == NORMAL    # esmaecido já é translúcido: fica no lote
+        fora = TIPOS_FORA_DO_TRIMBLE if self.aparencia_trimble else ()
         return [p for p in lote.prismas.values() if p.elemento_id not in self.escondidos
-                and not (normal and self._transparente(p))]
+                and not (normal and self._transparente(p)) and p.tipo not in fora]
 
     def _transparente(self, p) -> bool:
         """Transparente pelo usuário (I.4) ou pelo próprio material (objeto de volumetria com opacidade < 1, N.2)."""

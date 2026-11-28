@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 from estructo.fundacoes.cortinas.motor import project as mp
 from estructo.fundacoes.cortinas.motor.cortina import armadura_auto as maa
 from estructo.fundacoes.cortinas.motor.cortina import detalhamento as mdc
+from estructo.fundacoes.cortinas.motor.cortina import tirantes as mti
 from estructo.fundacoes.cortinas.motor.cortina import verificacao as mvc
 
 ATENDE, NAO_ATENDE, NAO_VERIFICADO = "Atende", "Não atende", "Não verificado"
@@ -141,6 +142,10 @@ def projeto_da_cortina(edificio, cortina, projeto=None) -> dict:
     fundo = topo - H
     solo = solo_da_cortina(edificio, cortina, projeto)
     lajes = lajes_da_cortina(edificio, cortina)
+    tirantes = [mc.linha_para_app(l) for l in cortina.linhas_tirante]
+    if tirantes and lajes:
+        raise ValueError(f"{nome}: tirantes junto com as lajes dos subsolos ainda não são calculados (D-686 a; a "
+                         "cortina atirantada vale sem lajes travando)")
     na_contido = (None if ef.nivel_agua is None else float(ef.nivel_agua)) if solo is None else solo.na_contido
     crit_app = mp.new_criteria_cortina()
     for chave, app in CRITERIOS.items():
@@ -178,6 +183,11 @@ def projeto_da_cortina(edificio, cortina, projeto=None) -> dict:
             c["solos"], c["perfil"] = copy.deepcopy(solo.solos), copy.deepcopy(solo.perfil)
         if lajes:                            # P.6h7 (D-684): fases da cortina travada pelas lajes dos subsolos
             c["fases"] = fases_travadas(lajes)
+        if tirantes:                         # P.6h8 (D-686): linhas do app e fases pelo gerador dele (item 8.47)
+            c["linhas_tirante"] = copy.deepcopy(tirantes)
+            s["criteria"]["cortina"]["tirantes"]["folga_fase"] = float(
+                _criterio(projeto, edificio, cortina, "cortinas_folga_fase_tirante"))
+            c["fases"] = mti.gerar_fases(s)
         c["viga"].update(b=float(cortina.largura_viga), h=float(cortina.altura_viga))
         c["armadura"].update(cobrimento=_cobrimento(edificio, cortina), automatica=True)
         segmentos.append(s)
@@ -276,6 +286,9 @@ def dimensionar_cortina(edificio, cortina, projeto=None) -> ResultadoCortina:
     hip = hipoteses_da_cortina(solo)
     if lajes_da_cortina(edificio, cortina):
         hip = ("cortina travada pelas lajes dos subsolos, calculada isolada (fases do app, item 8.37; D-684)",) + hip[1:]
+    elif cortina.linhas_tirante:
+        hip = (f"cortina atirantada ({len(cortina.linhas_tirante)} linha(s) de tirantes), calculada isolada; fases da "
+               "escavação pelo gerador do app (item 8.47; D-686)",) + hip[1:]
     trechos = []
     for i, seg in enumerate(p["segments"]):
         try:

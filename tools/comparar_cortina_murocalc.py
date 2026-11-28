@@ -41,11 +41,15 @@ def estructo(d):
     proj = Projeto(edificios=[ed])
     k = dict(d); k["phi"] = math.radians(k["phi"]); k.pop("furo", None); k.pop("pavimentos", None)
     k.pop("fases_app", None)
+    linhas = k.pop("linhas", None)
     gsat = k.pop("gama_sat", None)
     c = ct.CortinaEstacas(nome="CE1", id="CE1", pontos=k.pop("pontos", [(0.0, 0.0), (6.0, 0.0)]), integrado=k.pop("integrado", False),
                           largura_viga=ct.largura_viga_inicial(k["diametro"], k.get("diametro_primaria")), **k)
     if gsat is not None:
         c.gama_sat = gsat
+    if linhas:                            # P.6h8: as linhas de tirantes lançadas na cortina
+        c.linhas_tirante = [ct.LinhaTirante(**dict(l, alpha=math.radians(l["alpha"]), A_s=l["A_s"] * 1e-6,
+                                                    E_s=l["E_s"] * 1000.0)) for l in linhas]
     ed.pavimentos[-1 if d.get("pavimentos") else 0].cortinas.append(c)
     if d.get("furo"):                     # P.6h6: a sondagem lançada na planta
         from estructo.modelo.sondagens import CamadaSolo, Sondagem
@@ -96,6 +100,11 @@ def murocalc(d, r_est):
         c["armadura"]["automatica"] = True
         if d.get("fases_app"):            # P.6h7: as fases digitadas na aba Fases do app (item 8.37)
             c["fases"] = copy.deepcopy(d["fases_app"])
+        if d.get("linhas"):               # P.6h8: a tabela de linhas de tirantes e o botão «Gerar» da aba Fases
+            from murocalc.cortina import tirantes as MT
+            c["linhas_tirante"] = [dict(l, carater={"Provisório": "provisoria", "Permanente": "permanente"}[l["carater"]],
+                                        fixacao=l["fixacao"].lower()) for l in d["linhas"]]
+            c["fases"] = MT.gerar_fases(s)
         segs.append(s)
     p["segments"] = segs
     p = MP.validate(p)
@@ -134,6 +143,14 @@ CASOS["C10 justaposta D60 H6 q10 travada pelas lajes (0 e 3,00 m)"] = dict(tipol
     fases_app=[dict(nome="Escavação em balanço", final=False, apoios=[], tipo_empuxo="ativo"),
                dict(nome="Travada pelas lajes", final=True, tipo_empuxo="repouso",
                     apoios=[dict(cota=0.0, tipo="laje"), dict(cota=3.0, tipo="laje")])])
+
+# P.6h8 (D-686): duas linhas de tirantes a 2,00 e 5,00 m com a linha nova do app (α 15°, s_t 2,50, livre 8, bulbo 6,
+# D_b 0,15, A_s 804 mm², E 205 GPa, f_yk 1050 MPa, P0 200 kN, provisório, rosca) e q_s 150 kPa; fases pelo «Gerar» do app
+_LINHA = dict(alpha=15.0, s_t=2.5, L_l=8.0, L_b=6.0, D_b=0.15, q_s=150.0, A_s=804.0, E_s=205.0, f_yk=1050.0, P0=200.0,
+              carater="Provisório", fixacao="Rosca")
+CASOS["C11 justaposta D60 H8 q10 atirantada (2,00 e 5,00 m)"] = dict(tipologia="Justaposta", diametro=0.60,
+    espacamento=0.60, altura_escavacao=8.0, gama=18.0, phi=30.0, coesao=0.0, sobrecarga=10.0, metodo="Rankine",
+    linhas=[dict(_LINHA, z=2.0), dict(_LINHA, z=5.0)])
 
 CHAVES = ["n_estacas", "n_armadas", "s", "ficha", "comprimento", "Md", "Vd", "Mk", "Vk", "desloc_topo", "delta_topo", "z_pe"]
 

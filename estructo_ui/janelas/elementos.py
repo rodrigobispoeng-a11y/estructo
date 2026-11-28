@@ -933,6 +933,14 @@ AJUDA_SONDAGEM_CORTINA = ("Camadas do solo pela sondagem SPT do modelo: γ por G
                           "NSPT usam o γ, φ' e c' do empuxo da cortina. Sem escolha, vale o furo mais próximo da linha. "
                           "O NA é o da cortina; sem ele, o do furo (furo sem NA e não seco: na superfície). Sem "
                           "sondagem no modelo, o solo homogêneo do empuxo.")
+# P.6h8 (D-686): as linhas de tirantes da cortina; a tabela abre em janelas/tirantes_cortina.py
+ACAO_TIRANTES_CORTINA = "tirantes_cortina"
+BOTOES_TIRANTES_CORTINA = ((ACAO_TIRANTES_CORTINA, "", "Tirantes…"),)
+AJUDA_TIRANTES_CORTINA = ("Linhas de tirantes da cortina (NBR 5629:2018), uma por nível: profundidade abaixo do topo do "
+                          "terreno contido, inclinação, espaçamento, trechos livre e ancorado, aço e pré-carga. As fases "
+                          "da escavação saem no cálculo: escava até a folga abaixo de cada linha (critério), instala e "
+                          "desce. Sem linhas, a cortina é em balanço. Tirantes junto com lajes de subsolo travando: "
+                          "próxima versão.")
 AJUDA_TIPOLOGIA_CORTINA = AJUDA_CORTINA + " Trocar a tipologia põe o espaçamento inicial dela (MuroCalc, D-112)."
 DESCRICAO_CORTINA = DescricaoObjeto("Cortina de estacas", "cortina_estacas", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
@@ -959,6 +967,9 @@ DESCRICAO_CORTINA = DescricaoObjeto("Cortina de estacas", "cortina_estacas", (
     *_propriedades_nivel("nivel_topo", "Topo"),
     *_propriedades_nivel("nivel_escavacao", "Fundo da escavação"),
     Propriedade("integrado", "Integrada ao pórtico", "Análise", ESCOLHA, opcoes=SIM_NAO, ajuda=AJUDA_INTEGRADO_MURO),
+    Propriedade("resumo_tirantes", "Linhas de tirantes", "Tirantes", CALCULADO,
+                calcular=lambda o: o.get("resumo_tirantes"), ajuda=AJUDA_TIRANTES_CORTINA,
+                botoes=BOTOES_TIRANTES_CORTINA),
     Propriedade("metodo", "Método do empuxo", "Solo e empuxo", ESCOLHA,
                 opcoes=(("Do edifício", METODO_DO_EDIFICIO), ("Rankine", "Rankine"), ("Coulomb", "Coulomb")),
                 ajuda=AJUDA_EMPUXO_MURO),
@@ -973,7 +984,7 @@ DESCRICAO_CORTINA = DescricaoObjeto("Cortina de estacas", "cortina_estacas", (
     _sobreposicao("nivel_agua_escavado", "NA do lado escavado (cota)", "comprimento", casas=3, minimo=None),
     Propriedade("comprimento", "Comprimento", "Quantidades", CALCULADO, calcular=lambda o: o.get("comprimento")),
 ))
-CALCULADOS_CORTINA = ("estacas", "comprimento", "sondagem_furo")
+CALCULADOS_CORTINA = ("estacas", "comprimento", "sondagem_furo", "resumo_tirantes")
 
 
 class AtributosCortina(_ComNiveis):
@@ -1005,6 +1016,12 @@ class AtributosCortina(_ComNiveis):
                 return f"{cortinas_mod.comprimento(c):.2f} m".replace(".", ",")
             if chave == "sondagem_furo":
                 return self._texto_sondagem()
+            if chave == "resumo_tirantes":                              # P.6h8 (D-686)
+                n = len(c.linhas_tirante)
+                if not n:
+                    return "Nenhuma (em balanço)"
+                zs = "; ".join(f"{x.z:.2f}".replace(".", ",") for x in sorted(c.linhas_tirante, key=lambda x: x.z))
+                return f"{n} linha{'s' if n > 1 else ''} (z = {zs} m)"
             if chave == "estacas":
                 if cortinas_mod.validar_cortina(c, "cortina"):
                     return "—"

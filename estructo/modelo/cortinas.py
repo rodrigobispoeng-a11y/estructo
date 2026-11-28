@@ -43,6 +43,46 @@ FOLGA_JUSTAPOSTA = 0.02    # s = D + 2 cm, ao cm para cima
 S_RAZAO_SECANTE = 0.75     # s = 0,75·(D + Dp)/2 (sobreposição de 1/4 do Ø médio), ao cm para baixo
 
 
+CARATERES_TIRANTE = ("Provisório", "Permanente")      # NBR 5629:2018, B.2.3 (provisório: até dois anos)
+FIXACOES_TIRANTE = ("Rosca", "Clavetes")                # NBR 5629:2018, B.2.7
+CARATER_APP = {"Provisório": "provisoria", "Permanente": "permanente"}
+FIXACAO_APP = {"Rosca": "rosca", "Clavetes": "clavetes"}
+
+
+@dataclass
+class LinhaTirante:
+    """P.6h8 (D-686): uma linha de tirantes da cortina (`cortina.linhas_tirante` do MuroCalc, item 8.47a), nas unidades
+    internas do Estructo (ADR-0001; conversão para as do app só em `linha_para_app`). `z`: profundidade do eixo abaixo
+    do topo do terreno contido (m, a convenção do app, D-686 c); `alpha`: inclinação abaixo da horizontal (rad); `s_t`:
+    espaçamento horizontal dos tirantes (m); `L_l`/`L_b`: trechos livre e ancorado (m); `A_s` (m²), `E_s` e `f_yk`
+    (MPa) do aço; `P0`: pré-carga (kN por tirante); `D_b` (m) e `q_s` (kPa) do bulbo, opcionais (sem eles o arrancamento
+    fica não verificado). Padrões: os da linha nova do app (`LINHA_NOVA` da aba Fases)."""
+    z: float = 2.0
+    alpha: float = math.radians(15.0)
+    s_t: float = 2.5
+    L_l: float = 8.0
+    L_b: float = 6.0
+    A_s: float = 804e-6
+    E_s: float = 205000.0
+    f_yk: float = 1050.0
+    P0: float = 200.0
+    carater: str = CARATERES_TIRANTE[0]
+    fixacao: str = FIXACOES_TIRANTE[0]
+    D_b: float | None = 0.15
+    q_s: float | None = None
+
+
+def linha_para_app(l: LinhaTirante) -> dict:
+    """A linha nas unidades do app (`project._validate_linhas`): α em graus, A_s em mm², E_s em GPa."""
+    d = dict(z=float(l.z), alpha=math.degrees(float(l.alpha)), s_t=float(l.s_t), L_l=float(l.L_l), L_b=float(l.L_b),
+             A_s=float(l.A_s) * 1e6, E_s=float(l.E_s) / 1000.0, f_yk=float(l.f_yk), P0=float(l.P0),
+             carater=CARATER_APP[l.carater], fixacao=FIXACAO_APP[l.fixacao])
+    for k in ("D_b", "q_s"):
+        if getattr(l, k) is not None:
+            d[k] = float(getattr(l, k))
+    return d
+
+
 def _novo_id() -> str:
     import uuid
     return uuid.uuid4().hex[:12]
@@ -78,6 +118,7 @@ class CortinaEstacas:
     nivel_agua: float | None = None     # m, cota do NA do lado contido
     nivel_agua_escavado: float | None = None   # m, cota do NA do lado escavado; None = sem água na escavação
     sondagem: str | None = None         # P.6h6 (D-683): id da sondagem das camadas; None = a mais próxima da linha
+    linhas_tirante: list[LinhaTirante] = field(default_factory=list)   # P.6h8 (D-686): [] = sem tirantes
     nivel_topo: NivelVinculado | None = None
     nivel_escavacao: NivelVinculado | None = None
     revisao: int = 0
@@ -202,6 +243,9 @@ def construir_cortina(dados: dict[str, Any], construir) -> CortinaEstacas:
         for campo in ("nivel_topo", "nivel_escavacao"):
             if isinstance(bruto.get(campo), dict):
                 bruto[campo] = nivel_do_dicionario(bruto[campo], construir, campo)
+        if isinstance(bruto.get("linhas_tirante"), list):          # P.6h8: arquivo antigo sem o campo abre igual
+            bruto["linhas_tirante"] = [construir(LinhaTirante, x, f"linhas_tirante[{i}]") if isinstance(x, dict) else x
+                                       for i, x in enumerate(bruto["linhas_tirante"])]
     return construir(CortinaEstacas, bruto, "cortina")
 
 
@@ -271,6 +315,45 @@ def validar_cortina(c: CortinaEstacas, base: str) -> list:
         p.append(Problema(ERRO, f"{base}.sondagem", f"{nome}: sondagem inválida (o id do furo, ou vazio = a mais próxima)."))
     p.extend(Problema(ERRO, caminho, f"{nome}: {msg[:-1]} (ou vazio = o do edifício).")
              for caminho, msg in erros_faixas(sobreposicao_empuxo(c), base))
+    p.extend(validar_linhas_tirante(c, base))
+    return p
+
+
+def validar_linhas_tirante(c: CortinaEstacas, base: str) -> list:
+    """As regras do `_validate_linhas` do app (item 8.47a): z entre o topo e o fundo da escavação, α < 90°, medidas e aço
+    positivos, P0 ≥ 0, caráter e fixação da lista; D_b e q_s positivos quando informados. P.6h8: a primeira versão não
+    junta tirantes e lajes (D-686 a)."""
+    from estructo.modelo import ERRO, Problema
+    nome = c.nome or "Cortina"
+    linhas = c.linhas_tirante if isinstance(c.linhas_tirante, list) else None
+    if linhas is None:
+        return [Problema(ERRO, f"{base}.linhas_tirante", f"{nome}: linhas de tirantes inválidas.")]
+    p = []
+    H = c.altura_escavacao if _positivo(c.altura_escavacao) else None
+    for i, l in enumerate(linhas):
+        b = f"{base}.linhas_tirante[{i}]"
+        q = f"{nome}, linha de tirantes {i + 1}"
+        if not isinstance(l, LinhaTirante):
+            p.append(Problema(ERRO, b, f"{q}: inválida."))
+            continue
+        if not _finito(l.z) or l.z < 0 or (H is not None and l.z > H + TOL):
+            p.append(Problema(ERRO, f"{b}.z", f"{q}: a profundidade deve ficar entre o topo (0) e o fundo da "
+                                              "escavação."))
+        if not _finito(l.alpha) or not 0 <= l.alpha < math.pi / 2 - TOL:
+            p.append(Problema(ERRO, f"{b}.alpha", f"{q}: a inclinação deve ficar entre 0° e 90° (exclusive)."))
+        for k in ("s_t", "L_l", "L_b", "A_s", "E_s", "f_yk"):
+            if not _positivo(getattr(l, k)):
+                p.append(Problema(ERRO, f"{b}.{k}", f"{q}: {k} deve ser positivo."))
+        if not _finito(l.P0) or l.P0 < 0:
+            p.append(Problema(ERRO, f"{b}.P0", f"{q}: a pré-carga deve ser zero ou positiva."))
+        for k in ("D_b", "q_s"):
+            v = getattr(l, k)
+            if v is not None and not _positivo(v):
+                p.append(Problema(ERRO, f"{b}.{k}", f"{q}: {k} deve ser positivo (ou vazio)."))
+        if l.carater not in CARATERES_TIRANTE:
+            p.append(Problema(ERRO, f"{b}.carater", f"{q}: caráter deve ser Provisório ou Permanente."))
+        if l.fixacao not in FIXACOES_TIRANTE:
+            p.append(Problema(ERRO, f"{b}.fixacao", f"{q}: fixação deve ser Rosca ou Clavetes."))
     return p
 
 

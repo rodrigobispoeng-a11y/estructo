@@ -1,0 +1,179 @@
+"""P.6h8: cortina atirantada (linhas de tirantes do app, item 8.47; D-686).
+
+Oráculos:
+- ficha, esforços, deslocamento, armadura e fases: a mesma cortina no MuroCalc (commit c02aea7) com a tabela de linhas
+  digitada e o botão «Gerar» da aba Fases (`cortina.tirantes.gerar_fases`), pelo `tools/comparar_cortina_murocalc.py`
+  (caso C11, 28/11/2026); números do app, sem ajuste; o deslocamento com a tolerância da D-663;
+- força no tirante, à mão (estática, item 8.47 do app): T = R_h·s_t/cos α, com R_h a reação por metro da fase final;
+  resistência do bulbo π·D_b·L_b·q_s/FS = π · 0,15 · 6 · 150/1,5 = 282,74 kN (NBR 5629:2018, B.2.4.1, provisório);
+- fases (gerador do app, NBR 11682:2009, 8.3 g): folga 0,50 m → escava até 2,50, tirante 1, escava até 5,50, tirante
+  2, final; folga 1,00 m → escava até 3,00 e 6,00.
+"""
+import math
+
+import pytest
+
+from estructo.fundacoes.cortinas import dimensionamento as dc
+from estructo.modelo import Criterio, Edificio, Pavimento, Projeto, arquivo
+from estructo.modelo import cortinas as ct
+
+# a linha nova do app (α 15°, A_s 804 mm², E 205 GPa) nas unidades internas (rad, m², MPa)
+LINHA = dict(alpha=math.radians(15.0), s_t=2.5, L_l=8.0, L_b=6.0, D_b=0.15, q_s=150.0, A_s=804e-6, E_s=205000.0,
+             f_yk=1050.0, P0=200.0)
+
+
+def _caso(linhas=((2.0,), (5.0,)), pavimentos=None, **k):
+    pavs = pavimentos or [Pavimento("Fundação", 0.0, 3.0, "Fundação")]
+    ed = Edificio("Cortina", "Residencial", pavimentos=pavs)
+    proj = Projeto(edificios=[ed])
+    d = dict(nome="CE1", id="CE1", pontos=[(0.0, 0.0), (6.0, 0.0)], tipologia="Justaposta", diametro=0.60,
+             espacamento=0.60, altura_escavacao=8.0, gama=18.0, phi=math.radians(30.0), coesao=0.0, sobrecarga=10.0,
+             metodo="Rankine", integrado=False, gama_sat=20.0, largura_viga=ct.largura_viga_inicial(0.60, None),
+             linhas_tirante=[ct.LinhaTirante(z=z, **LINHA) for (z,) in linhas])
+    d.update(k)
+    c = ct.CortinaEstacas(**d)
+    ed.pavimentos[-1].cortinas.append(c)
+    return proj, ed, c
+
+
+def _fases(r):
+    return [f["nome"] for f in r.projeto_app["segments"][0]["cortina"]["fases"]]
+
+
+def test_atirantada_igual_ao_murocalc():
+    proj, ed, c = _caso()
+    r = dc.dimensionar_cortina(ed, c, proj)
+    assert r.erro is None, r.erro
+    t = r.trechos[0]
+    res = t.analise["resumo"]
+    assert _fases(r) == ["1: escavação até 2,50 m", "Tirante 1", "3: escavação até 5,50 m", "Tirante 2", "Final"]
+    assert t.n_estacas == 11
+    assert t.ficha == pytest.approx(2.8500000000000014, rel=1e-9)
+    assert t.Md == pytest.approx(104.05829674071845, rel=1e-9)
+    assert t.Vd == pytest.approx(72.18834507453268, rel=1e-9)
+    assert res["Mk"] == pytest.approx(74.3273548147989, rel=1e-9)
+    assert res["deslocamento"]["delta"] == pytest.approx(0.015833065995062044, rel=1e-4)   # D-663
+    a = t.armadura
+    assert (a["n"], a["diameter"], a["espiral"]["diameter"], a["espiral"]["passo"]) == (15, 10.0, 8.0, 0.10)
+    assert t.estado == dc.ATENDE
+    assert "atirantada" in r.hipoteses[0] and "D-686" in r.hipoteses[0]
+
+
+def test_forca_no_tirante_e_bulbo_a_mao():
+    proj, ed, c = _caso()
+    r = dc.dimensionar_cortina(ed, c, proj)
+    an = r.trechos[0].analise
+    final = [f for f in an["resumo"]["fases"] if f.get("final")][-1]
+    reacao = {x["linha"]: x["Rk_m"] for x in final["reacoes"]}
+    checks = {x["verificacao"]: x for x in an["geotecnia"]["checks"]}
+    bulbo = math.pi * 0.15 * 6.0 * 150.0 / 1.5
+    assert bulbo == pytest.approx(282.7433388230814, rel=1e-12)
+    for k in (1, 2):
+        arr = checks[f"Tirante linha {k}: arrancamento"]
+        assert arr["limite"] == pytest.approx(bulbo, rel=1e-12)
+        # a envoltória das fases: na final, T = R_h·s_t/cos α (a linha 1 governa na final, como o app mostra)
+        assert arr["valor"] >= reacao[k] * 2.5 / math.cos(math.radians(15.0)) - 1e-9
+    assert checks["Tirante linha 1: arrancamento"]["valor"] == pytest.approx(
+        reacao[1] * 2.5 / math.cos(math.radians(15.0)), rel=1e-9)
+
+
+def test_folga_da_fase_pelo_criterio():
+    proj, ed, c = _caso()
+    proj.criterios.append(Criterio("cortinas_folga_fase_tirante", 1.0, "edifício", ed.id))
+    r = dc.dimensionar_cortina(ed, c, proj)
+    assert r.erro is None, r.erro
+    assert _fases(r) == ["1: escavação até 3,00 m", "Tirante 1", "3: escavação até 6,00 m", "Tirante 2", "Final"]
+
+
+def test_sem_tirantes_nada_muda():
+    proj, ed, c = _caso(linhas=())
+    r = dc.dimensionar_cortina(ed, c, proj)
+    assert r.projeto_app["segments"][0]["cortina"].get("linhas_tirante") in (None, [])
+    assert r.hipoteses == dc.HIPOTESES
+
+
+def test_tirantes_com_lajes_ainda_nao():
+    pavs = [Pavimento("Fundação", -9.0, 1.0, "Fundação"), Pavimento("Subsolo 01", -3.0, 3.0, "Subsolo"),
+            Pavimento("Térreo", 0.0, 3.0, "Térreo")]
+    proj, ed, c = _caso(pavimentos=pavs, integrado=True)
+    r = dc.dimensionar_cortina(ed, c, proj)
+    assert r.erro is not None and "D-686" in r.erro
+
+
+@pytest.mark.parametrize("campo, valor", [("z", 8.5), ("z", -0.1), ("alpha", math.pi / 2), ("s_t", 0.0), ("P0", -1.0),
+                                          ("D_b", 0.0), ("carater", "Eterno"), ("fixacao", "Cola")])
+def test_validacao_das_linhas(campo, valor):
+    _proj, _ed, c = _caso()
+    assert not ct.validar_cortina(c, "c")
+    setattr(c.linhas_tirante[1], campo, valor)
+    assert any(p.caminho == f"c.linhas_tirante[1].{campo}" for p in ct.validar_cortina(c, "c"))
+
+
+def test_unidades_do_app():
+    """Conversão só na borda (ADR-0001): α 15° → 15, A_s 804e-6 m² → 804 mm², E 205000 MPa → 205 GPa."""
+    d = ct.linha_para_app(ct.LinhaTirante(z=2.0, **LINHA))
+    assert (d["alpha"], d["A_s"], d["E_s"], d["f_yk"]) == pytest.approx((15.0, 804.0, 205.0, 1050.0))
+    assert (d["carater"], d["fixacao"]) == ("provisoria", "rosca")
+    assert "q_s" in d and "D_b" in d
+    assert "q_s" not in ct.linha_para_app(ct.LinhaTirante(q_s=None))
+
+
+def test_arquivo_guarda_as_linhas(tmp_path):
+    proj, _ed, c = _caso()
+    c.linhas_tirante[0].q_s = None
+    lido = arquivo.abrir(arquivo.salvar(proj, tmp_path / "c.estr"))
+    c2 = lido.edificios[0].pavimentos[0].cortinas[0]
+    assert c2.linhas_tirante == c.linhas_tirante
+    assert isinstance(c2.linhas_tirante[0], ct.LinhaTirante)
+
+
+# --- tela -----------------------------------------------------------------------------------------------------------
+def test_janela_de_tirantes(qtbot):
+    """A tabela: linha nova com os padrões do app; z abaixo do fundo é erro; remover tira a linha."""
+    from estructo_ui.janelas.tirantes_cortina import COLUNAS, JanelaTirantesCortina
+    _proj, _ed, c = _caso(linhas=())
+    j = JanelaTirantesCortina(c)
+    qtbot.addWidget(j)
+    assert [j.tabela.horizontalHeaderItem(i).text() for i in range(j.tabela.columnCount())] == list(COLUNAS)
+    assert j.tabela.rowCount() == 0 and not j.barra.botao_aplicar.isEnabled()
+    j.adicionar()
+    j.adicionar()
+    assert [x.z for x in j.linhas()] == [2.0, 4.5]
+    assert j.linhas()[0] == ct.LinhaTirante(z=2.0)
+    assert j.barra.botao_aplicar.isEnabled()
+    e = j.campos[1]["z"].editor
+    e.setText("9")
+    e.textEdited.emit("9")
+    assert "profundidade" in j.erros.text() and not j.barra.botao_aplicar.isEnabled()
+    j.campos[1]["carater"].setCurrentText("Permanente")
+    j.remover(1)
+    assert len(j.linhas()) == 1 and j.erros.text() == ""
+
+
+from tests.test_lancamento import janela_planta  # noqa: E402,F401  (fixture: Tipo do exemplo)
+
+
+def test_painel_da_cortina_tirantes_com_desfazer(janela_planta, monkeypatch):
+    from estructo.modelo import comandos as cmd
+    from estructo_ui.janelas import elementos as jel
+    from estructo_ui.janelas import tirantes_cortina as jtc
+    janela, _planta, ed, tipo = janela_planta
+    c1 = ct.CortinaEstacas(nome="CE1", pontos=[(30.0, 40.0), (40.0, 40.0)], altura_escavacao=8.0)
+    assert janela._executar_dominio(cmd.criar(ed, c1, tipo.id))
+    janela._ao_clicar_no_3d(c1.id, False)
+    assert janela.inspector.objetos[0].get("resumo_tirantes") == "Nenhuma (em balanço)"
+    botao = janela.inspector.findChild(object, f"acao_resumo_tirantes_{jel.ACAO_TIRANTES_CORTINA}")
+    assert botao is not None and botao.text() == "Tirantes…"
+
+    def exec_falso(dialogo):
+        dialogo.adicionar()
+        dialogo.adicionar()
+        return 1
+    monkeypatch.setattr(jtc.JanelaTirantesCortina, "exec", exec_falso)
+    n = janela.pilha_desfazer.count()
+    botao.click()
+    assert [x.z for x in tipo.cortinas[0].linhas_tirante] == [2.0, 4.5]
+    assert janela.pilha_desfazer.count() == n + 1
+    assert janela.inspector.objetos[0].get("resumo_tirantes") == "2 linhas (z = 2,00; 4,50 m)"
+    janela.pilha_desfazer.undo()
+    assert tipo.cortinas[0].linhas_tirante == []

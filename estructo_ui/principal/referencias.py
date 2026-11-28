@@ -160,6 +160,8 @@ class ReferenciasExternasMixin:
             self.editar_dados_sondagem(objeto)
         elif acao == jel.ACAO_SONDAGEM_CORTINA:                            # P.6h6 (D-683)
             self.escolher_sondagem_cortina(objeto)
+        elif acao == jel.ACAO_TIRANTES_CORTINA:                            # P.6h8 (D-686)
+            self.editar_tirantes_cortina(objeto)
         elif acao == jel.ACAO_APOIOS_ESCADA:
             self.editar_apoios_escada(objeto)
         elif acao in ("recarregar_referencia", "trocar_referencia"):       # P.17g
@@ -278,6 +280,17 @@ class ReferenciasExternasMixin:
         self.janela_perfil_solo = janela = JanelaPerfilSolo(sg.perfil(furos, float(pav.cota)), self)
         self.executar_janela_esquema(janela)
         return True
+
+    def editar_tirantes_cortina(self, objeto) -> None:
+        """P.6h8 (D-686): a tabela das linhas de tirantes da cortina; o OK aplica pelo comando de domínio `alterar`, uma
+        ação só no Ctrl+Z."""
+        from estructo_ui.janelas.tirantes_cortina import JanelaTirantesCortina
+        cortina = objeto.obj
+        self.janela_tirantes_cortina = janela = JanelaTirantesCortina(cortina, self)
+        if janela.exec() and janela.alterado():
+            self._aplicar_pelo_dominio([objeto], {"linhas_tirante": janela.linhas()})
+            self._ao_clicar_no_3d(cortina.id, False)
+        self.janela_tirantes_cortina = None
 
     def editar_camadas_muro(self, objeto) -> None:
         """P.6c8c2: a tabela das camadas do aterro do muro; o OK aplica pelo comando de domínio `alterar`, uma ação só

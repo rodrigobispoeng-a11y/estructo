@@ -127,6 +127,14 @@ def gamas(projeto, edificio, sapata=None) -> tuple[float, float]:
     return v("peso_especifico_concreto_armado"), v("sapatas_gama_reaterro")
 
 
+def modelo_contato(projeto, edificio, sapata=None) -> str:
+    """O critério `sapatas_modelo_contato` (`motor.MODELOS_CONTATO`) da sapata."""
+    from estructo.criterios import valor_efetivo
+    crit = getattr(projeto, "criterios", ()) or ()
+    return str(valor_efetivo("sapatas_modelo_contato", crit, edificio.norma, edificio=edificio.id,
+                             elemento=getattr(sapata, "id", None)).valor)
+
+
 def combinacoes_das_sapatas(edificio, snap, resultados, combs) -> dict[str, list]:
     """{id da sapata: [CombinacaoSapata]} com as reações das bases dos pilares que nascem em cada sapata, nas
     combinações ELU e característica (as que o motor verifica)."""
@@ -263,7 +271,8 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoSapatas:
             if item.combinacoes:
                 gc, gr = gamas(projeto, edificio, s)
                 item.resultado = sk.calcular_sapata(edificio, pav.id, s, item.combinacoes, gc, gr, pelo_motor=True,
-                                                    bitolas=disponiveis)
+                                                    bitolas=disponiveis,
+                                                    modelo_contato=modelo_contato(projeto, edificio, s))
             else:
                 avisos.append(f"{s.nome}: nenhum pilar com base nesta sapata no pórtico")
             sapatas[s.id] = item

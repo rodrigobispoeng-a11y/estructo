@@ -967,6 +967,8 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
           avisos SAP-01 a SAP-10 na Central (origem "sapatas")
         - [x] P.6i3d5b Janela "Calcular sapata" (esforços por pilar e caso, resultado só leitura), σadm e Df na tela
         - [x] P.6i3d5c Armadura calculada levada ao editor da sapata (P.6i3c)
+      - [x] P.6i3d6 Sapata flexível pela placa sobre molas do SapataCalc (escolha do Eng. Rodrigo de 28/11/2026):
+        molas calibradas pela sondagem mais próxima, critério `sapatas_modelo_contato`, SAP-14 sem molas (D-750)
 - [ ] P.6j Sapatas especiais (pedido do Eng. Rodrigo de 27/11/2026): um tipo por fatia, do cálculo à emissão
   - [x] P.6j1 Associada de divisa (pilar na divisa e pilar interno, sem alavanca) e «Centrar a base na resultante»
     (Bowles 9-3; D-620)

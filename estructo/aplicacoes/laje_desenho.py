@@ -71,6 +71,13 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
         if len(v) == 4:
             for a, b in ((v[0], v[2]), (v[1], v[3])):
                 objetos.append(dd.ObjetoDesenho(nivel=N_FORMA, primitiva=Primitiva("Linha", [tuple(a), tuple(b)])))
+    # L.10n5 (D-504): a borda livre da laje (lado sem viga nenhuma) é linha de forma, como no TQS
+    from estructo.lajes.painel import _sobre
+    for laje in getattr(pav, "lajes", ()):
+        c = [tuple(map(float, q)) for q in laje.contorno]
+        for a, b in zip(c, c[1:] + c[:1]):
+            if sum(_sobre(a, b, p, q) for v in pav.vigas for p, q in zip(v.pontos, v.pontos[1:])) <= 1e-3:
+                objetos.append(dd.ObjetoDesenho(nivel=N_FORMA, primitiva=Primitiva("Linha", [a, b])))
     for fig in pl.figuras_da_planta(edificio, pavimento_id, vizinhos="Nenhum"):
         if fig.tipo == "Viga":
             for a, b in (fig.arestas or ()):
@@ -469,7 +476,9 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
             cx.append((min(c[0] for c in q), min(c[1] for c in q), max(c[0] for c in q), max(c[1] for c in q)))
         return cx, lin
 
-    for f in regioes:
+    # duas passadas: na segunda, cada chamada já vê onde as outras ficaram (L.10n5: cantos da faixa da borda livre,
+    # com os negativos das duas direções sobre o mesmo pilar)
+    for f in regioes * 2:
         outros_txt, outras_lin = list(caixas), list(linhas_fixas)
         for o in objetos:
             if o.ferro is not None and o.ferro is not f:
@@ -485,7 +494,14 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
         paralelas = [s_ for s_ in outras_lin if (abs(s_[0][0] - s_[1][0]) < 1e-9) == vertical
                      and math.dist(s_[0], s_[1]) > 1e-6]
         melhor = None
-        for ft in (None, 0.3, 0.7, 0.15, 0.85, 0.45, 0.55, 0.2, 0.8, 0.35, 0.65, 0.25, 0.75):
+        # L.10n5: a linha de distribuição (com a largura «(L)») também pode ir para a outra ponta da barra
+        ku = 1 - kt
+        faixa0 = list(f.faixa)
+        u_esp = a0[ku] + b0[ku] - faixa0[0][ku]
+        faixas = [faixa0, [[u_esp if k == ku else q[k] for k in (0, 1)] for q in faixa0[:2]] + faixa0[2:]]
+        for ft, fx_ in ((ft, fx_) for fx_ in faixas
+                        for ft in (None, 0.3, 0.7, 0.15, 0.85, 0.45, 0.55, 0.2, 0.8, 0.35, 0.65, 0.25, 0.75)):
+            f.faixa = list(fx_)
             t = a0[kt] if ft is None else t_ini + ft * (t_fim - t_ini)
             a = list(a0)
             b = list(b0)
@@ -496,8 +512,10 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
                 m = [a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac]
                 f.meio_chamada = f.meio_reta = m
                 cx, lin = caixas_de(f, True)
+                proprias = [q for q in caixas_de(f)[0] if q not in cx]     # a largura «(L)» da faixa do próprio ferro
                 n = 10 * junto
                 for r in cx:
+                    n += sum(1 for q in proprias if r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3])
                     r = (r[0] - 0.5 * mm, r[1] - 0.5 * mm, r[2] + 0.5 * mm, r[3] + 0.5 * mm)
                     n += sum(1 for q in outros_txt if r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3])
                     # as linhas do próprio ferro (a faixa dele) também não passam sob os textos dele
@@ -505,13 +523,14 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int) -> None:
                 # L.10n4: a linha da própria barra também não passa sobre outro texto (o nome do pilar no capitel)
                 n += sum(1 for s_ in lin[:1] for q in outros_txt if _seg_no_retangulo(s_[0], s_[1], q))
                 if melhor is None or n < melhor[0]:
-                    melhor = (n, [list(a), list(b)], m)
+                    melhor = (n, [list(a), list(b)], m, list(f.faixa))
                 if n == 0:
                     break
             if melhor[0] == 0:
                 break
         f.pontos = melhor[1]
         f.meio_chamada = f.meio_reta = melhor[2]
+        f.faixa = melhor[3]
     _afastar_nome_das_regioes(objetos, regioes, escala, caixas, linhas_fixas + cubetas, caixas_de, caixa, linhas_fixas)
 
 

@@ -239,7 +239,9 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
         lp.erro = "nervurada sem as cubetas distribuídas (Lajes › Enchimentos)"
         return
     try:
-        lp.painel = pn.painel(edificio, pav, lida, cob_viga, lam)
+        # L.10n5 (D-504): laje lisa nervurada (com capitel) pode ter borda livre, sem viga de contorno
+        lp.painel = pn.painel(edificio, pav, lida, cob_viga, lam,
+                              cobrimento_borda=par.cobrimento if getattr(n, "capiteis", None) else None)
         lp.momentos = es.momentos(proc, lp.painel, malha, *agrupamento)
         continuas = {d: sum(1 for lado in lp.painel.lados_da_direcao(d) if lp.painel.apoios[lado].vizinha_id)
                      for d in ("x", "y")}
@@ -274,6 +276,8 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
         lp.armacao.avisos += am.avisos_corte_dobra(positivos)
     except (pn.ErroPainel, ValueError) as erro:
         lp.erro = str(erro)
+        if lp.painel is not None and any(a.livre for a in lp.painel.apoios.values()) and "aumente a altura" in lp.erro:
+            lp.erro += " ou faça uma faixa maciça na borda livre (Lajes › Capitéis; L.10n5, D-504)"
         return
     lp.avisos += lp.nervurada.avisos + lp.armacao.avisos
 

@@ -806,8 +806,41 @@ class VistaDocumento(VistaDesenho2D):
         return melhor, texto
 
     # --- grips de vértice -----------------------------------------------------------------------------------------
+    BLOCO_DE_TEXTO = "\x00bloco"
+
+    def _ponto_do_bloco(self) -> tuple | None:
+        """O grip do texto do ferro (grips do TQS V26 «no meio e no texto», 28/11/2026): com um bloco de texto inteiro
+        escolhido (a chamada «2 N1 ø 16 C=154»), o ponto de inserção da primeira palavra; None se não é isso."""
+        if len(self.selecionados) < 2:
+            return None
+        objs = {o.id: o for o in self.doc.objetos}
+        textos = [objs.get(k) for k in self.selecionados]
+        if not all(o is not None and o.anotacao is not None and o.anotacao.tipo == "Texto" and o.anotacao.pontos
+                   for o in textos):
+            return None
+        if set(cd.bloco_do_texto(self.doc, self.selecionados[0])) != set(self.selecionados):
+            return None
+        primeiro = min(textos, key=lambda o: float(o.anotacao.pontos[0][0]))
+        return tuple(map(float, primeiro.anotacao.pontos[0]))
+
+    def _dif_do_grip(self, ident: str, k: int, ponto, **opcoes):
+        """A diferença do grip levado ao ponto: o vértice (`mover_vertice`) ou, no grip do bloco de texto, o bloco
+        inteiro transladado."""
+        if ident == self.BLOCO_DE_TEXTO:
+            p0 = self._ponto_do_bloco()
+            if p0 is None:
+                raise cd.ComandoRecusado("escolha o texto inteiro do ferro")
+            return cd.mover(self.doc, list(self.selecionados), ponto[0] - p0[0], ponto[1] - p0[1])
+        opcoes.setdefault("alinhado", self.grips_alinhados)
+        return cd.mover_vertice(self.doc, ident, k, ponto, **opcoes)
+
     def vertices_do_grip(self) -> tuple[str, list] | None:
-        """O objeto selecionado sozinho e os pontos dele (círculo e arco: o centro)."""
+        """O objeto selecionado sozinho e os pontos dele (círculo e arco: o centro); o bloco de texto do ferro inteiro
+        escolhido, o grip dele (`_ponto_do_bloco`)."""
+        if getattr(self, "so_armaduras", False):
+            p = self._ponto_do_bloco()
+            if p is not None:
+                return self.BLOCO_DE_TEXTO, [p]
         if len(self.selecionados) != 1:
             return None
         o = next((x for x in self.doc.objetos if x.id == self.selecionados[0]), None)
@@ -1044,7 +1077,7 @@ class VistaDocumento(VistaDesenho2D):
             return
         ponto, _snap = self.ponto_do_cursor(pos)
         try:
-            dif = cd.mover_vertice(self.doc, ident, k, ponto, alinhado=self.grips_alinhados)
+            dif = self._dif_do_grip(ident, k, ponto)
         except (cd.ComandoRecusado, ValueError):
             return
         cor = QColor(COR_SELECAO)
@@ -1248,7 +1281,7 @@ class VistaDocumento(VistaDesenho2D):
             self._limpar_previa()
             ponto, _snap = self.ponto_do_cursor(pos)
             try:
-                dif = cd.mover_vertice(self.doc, ident, k, ponto, alinhado=self.grips_alinhados)
+                dif = self._dif_do_grip(ident, k, ponto)
             except (cd.ComandoRecusado, ValueError) as erro:
                 self.comandoRecusado.emit(str(erro))
                 return
@@ -1608,7 +1641,7 @@ class VistaDocumento(VistaDesenho2D):
             return
         ponto, _snap = self.ponto_do_cursor(pos)
         try:
-            dif = cd.mover_vertice(self.doc, ident, k, ponto, alinhado=self.grips_alinhados)
+            dif = self._dif_do_grip(ident, k, ponto)
         except (cd.ComandoRecusado, ValueError) as erro:
             self.comandoRecusado.emit(str(erro))
             return
@@ -1711,7 +1744,7 @@ class VistaDocumento(VistaDesenho2D):
         self._arrasto_vertice, self._grip_preso = None, False
         self._limpar_previa()
         try:
-            dif = cd.mover_vertice(self.doc, ident, k, alvo, alinhado=self.grips_alinhados, cobrimento=False)
+            dif = self._dif_do_grip(ident, k, alvo, cobrimento=False)
         except (cd.ComandoRecusado, ValueError) as erro:
             self.comandoRecusado.emit(str(erro))
             return False

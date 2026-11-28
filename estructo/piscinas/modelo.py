@@ -18,6 +18,7 @@
 """
 from __future__ import annotations
 
+import itertools
 import math
 
 import pyclipper
@@ -281,6 +282,12 @@ def entrada_da_piscina(edificio, pavimento, piscina, *, projeto=None, malha: flo
         from estructo.modelo.empuxo import gama_sat_do_criterio
         gama_sat = gama_sat_do_criterio(projeto, edificio, piscina.id)        # revisão PS.3a, B2
     na = piscina.nivel_agua_externo if piscina.nivel_agua_externo is not None else emp.nivel_agua
+    apoios: tuple = ()
+    if getattr(piscina, "elevada", False):
+        na = None                                   # sem solo nem lençol em volta da piscina elevada (D-834)
+        apoios = apoios_da_piscina(edificio, pavimento, lajes)
+        if not apoios:
+            raise an.PiscinaInvalida(f"{piscina.nome}: piscina elevada sem viga ou pilar sob o fundo (D-834)")
     kv = piscina.kv if piscina.kv is not None else kv_de_bowles(piscina.tensao_admissivel)
     solo = an.SoloCalc(cota_terreno=cota - float(piscina.desnivel_terreno), kv=kv, gama=float(herda("gama")),
                        gama_sat=float(gama_sat), phi=float(herda("phi")), sobrecarga=float(herda("sobrecarga")),
@@ -291,5 +298,41 @@ def entrada_da_piscina(edificio, pavimento, piscina, *, projeto=None, malha: flo
                 if getattr(x, "fck", None)]
     fck = min([float(base), *proprios])
     return an.EntradaPiscina(tuple(paredes), tuple(lajes), regioes, nivel, solo, fck=float(fck), malha=malha,
-                             fatores=fatores, cargas_area=tuple(cargas), niveis_agua=niveis)
+                             fatores=fatores, cargas_area=tuple(cargas), niveis_agua=niveis, apoios=apoios)
+
+
+def apoios_da_piscina(edificio, pavimento, lajes) -> tuple:
+    """D-834: os apoios da piscina elevada, do pavimento dela: cada trecho reto do eixo de viga que passa sob uma laje de
+    fundo (recortado na caixa da laje, bordas incluídas) e cada pilar que chega ao pavimento com o centro sob uma laje.
+    Trecho inclinado em planta fica de fora (o modelo é ortogonal, D-810)."""
+    from estructo.geometria.solidos import contorno_do_pilar
+    saida = []
+    for v in pavimento.vigas:
+        pts = [tuple(map(float, p)) for p in v.pontos]
+        for k, (a, b) in enumerate(itertools.pairwise(pts)):
+            nome = v.nome if len(pts) == 2 else f"{v.nome}.{k + 1}"
+            for lj in lajes:
+                x0, y0, x1, y1 = _caixa_pts(lj.contorno)
+                if abs(a[1] - b[1]) < TOL_COTA and y0 - TOL_COTA <= a[1] <= y1 + TOL_COTA:
+                    s0, s1 = max(min(a[0], b[0]), x0), min(max(a[0], b[0]), x1)
+                    if s1 - s0 > 1e-3:
+                        saida.append(an.ApoioCalc(nome, "viga", ((s0, a[1]), (s1, a[1]))))
+                elif abs(a[0] - b[0]) < TOL_COTA and x0 - TOL_COTA <= a[0] <= x1 + TOL_COTA:
+                    s0, s1 = max(min(a[1], b[1]), y0), min(max(a[1], b[1]), y1)
+                    if s1 - s0 > 1e-3:
+                        saida.append(an.ApoioCalc(nome, "viga", ((a[0], s0), (a[0], s1))))
+    for pl in edificio.pilares:
+        lance = pl.lance(pavimento.id)
+        if lance is None:
+            continue
+        sec = list(contorno_do_pilar(pl, lance))
+        c = (sum(p[0] for p in sec) / len(sec), sum(p[1] for p in sec) / len(sec))
+        if any(an.dentro(c, lj.contorno) for lj in lajes):
+            saida.append(an.ApoioCalc(pl.nome, "pilar", (c,)))
+    return tuple(saida)
+
+
+def _caixa_pts(contorno) -> tuple[float, float, float, float]:
+    xs, ys = [p[0] for p in contorno], [p[1] for p in contorno]
+    return min(xs), min(ys), max(xs), max(ys)
 

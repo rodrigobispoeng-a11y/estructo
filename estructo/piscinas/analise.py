@@ -135,6 +135,15 @@ class FatoresPiscina:
 
 
 @dataclass(frozen=True)
+class ApoioCalc:
+    """Apoio da piscina elevada (pedido do Eng. Rodrigo, 28/11/2026 17h19: «Cascas sobre as vigas e pilares»; D-834):
+    a viga pelo trecho do eixo sob o fundo (dois pontos) ou o pilar pelo centro (um ponto), em planta (m)."""
+    nome: str
+    tipo: str                             # "viga" ou "pilar"
+    pontos: tuple[Ponto, ...]
+
+
+@dataclass(frozen=True)
 class EntradaPiscina:
     paredes: tuple[ParedeCalc, ...]
     lajes: tuple[LajeCalc, ...]
@@ -150,6 +159,13 @@ class EntradaPiscina:
     cargas_area: tuple = ()
     # nível d'água de cada região de `regioes_agua` (borda infinita, D-832); vazio = todas em `nivel_agua`
     niveis_agua: tuple = ()
+    # piscina elevada (D-834): o fundo apoiado nas vigas e pilares do pavimento, sem solo (sem empuxo, molas ou
+    # flutuação); vazio = piscina enterrada, sobre o solo
+    apoios: tuple = ()
+
+    @property
+    def elevada(self) -> bool:
+        return bool(self.apoios)
 
     @property
     def regioes_agua(self) -> tuple:
@@ -232,7 +248,13 @@ def conferir(e: EntradaPiscina) -> None:
     """Recusa o que o modelo não trata (mensagens para a Central de avisos)."""
     if not e.lajes:
         raise PiscinaInvalida("piscina sem laje de fundo")
-    if not any(laje.apoiada_no_solo for laje in e.lajes):
+    if e.elevada:
+        for a in e.apoios:
+            if a.tipo == "viga" and (len(a.pontos) != 2 or not _ortogonal(*a.pontos)):
+                raise PiscinaInvalida(f"viga {a.nome}: só trechos retos paralelos aos eixos sob a piscina (D-834)")
+        if not any(a.tipo == "viga" for a in e.apoios) and len(e.apoios) < 3:
+            raise PiscinaInvalida("piscina elevada com menos de três apoios: o modelo fica sem apoio")
+    elif not any(laje.apoiada_no_solo for laje in e.lajes):
         raise PiscinaInvalida("piscina sem laje apoiada no solo: o modelo fica sem apoio")
     for p in e.paredes:
         if not _ortogonal(p.p0, p.p1):
@@ -249,7 +271,7 @@ def conferir(e: EntradaPiscina) -> None:
         for b in e.lajes[i + 1:]:
             if _area_comum(a.contorno, b.contorno) > 1e-6:
                 raise PiscinaInvalida(f"lajes {a.nome} e {b.nome} sobrepostas em planta")
-    if e.solo.kv <= 0:
+    if not e.elevada and e.solo.kv <= 0:
         raise PiscinaInvalida("coeficiente de reação do solo (kv) deve ser positivo")
     if e.malha <= 0:
         raise PiscinaInvalida("tamanho da malha deve ser positivo")
@@ -278,6 +300,9 @@ class Malha:
     nos_base: list[int]               # nós das lajes apoiadas no solo
     # nível d'água de cada lado (parede: −n, +n; laje: (None, nível)); None = sem água daquele lado (D-832)
     nivel_lado: list[tuple] = field(default_factory=list)
+    # piscina elevada (D-834): (nó, nomes dos apoios) de cada nó do fundo sobre uma viga ou um pilar; o nó no cruzamento
+    # de duas vigas divide a reação entre elas
+    nos_apoio: list[tuple[int, tuple[str, ...]]] = field(default_factory=list)
 
 
 def _laje_em(e: EntradaPiscina, p: Ponto) -> int:
@@ -320,6 +345,9 @@ def montar_malha(e: EntradaPiscina) -> Malha:
     for pol, _q in e.cargas_area:                       # o contorno das cargas por área também é reta da malha
         xs += [a for a, _ in pol]
         ys += [b for _, b in pol]
+    for a in e.apoios:                                  # o eixo da viga e o centro do pilar também (D-834)
+        xs += [p[0] for p in a.pontos]
+        ys += [p[1] for p in a.pontos]
     for p in e.paredes:                                 # linha média e faces (a aba começa na face externa)
         meia = p.espessura / 2
         xs += [p.p0[0], p.p1[0]] + [c + s * meia for c in (p.p0[0], p.p1[0]) for s in (-1, 1)]
@@ -355,7 +383,7 @@ def montar_malha(e: EntradaPiscina) -> Malha:
             m.lado.append(("", _lado(e, c)[0]))
             m.laje_lado.append((-1, -1))
             m.nivel_lado.append((None, e.nivel_em(c)))
-            if e.lajes[k].apoiada_no_solo:
+            if e.lajes[k].apoiada_no_solo and not e.elevada:     # a elevada não tem solo embaixo (D-834)
                 base.update(q)
     for p in e.paredes:
         eixo = _ortogonal(p.p0, p.p1)
@@ -405,7 +433,27 @@ def montar_malha(e: EntradaPiscina) -> Malha:
                     niv.append(None if lados[j][0] != "piscina" else (nivel_meio[j] if v is None else v))
                 m.nivel_lado.append(tuple(niv))
     m.nos_base = sorted(base)
+    if e.elevada:
+        nos_laje = sorted({i for k, q in enumerate(m.cascas) if m.superficies[m.superficie[k]].tipo == "laje"
+                           for i in q})
+        for i in nos_laje:
+            x, y, _z = m.nos[i]
+            nomes = tuple(a.nome for a in e.apoios if _sobre_apoio(a, (x, y)))
+            if nomes:
+                m.nos_apoio.append((i, nomes))
+        if not m.nos_apoio:
+            raise PiscinaInvalida("piscina elevada sem viga ou pilar sob o fundo (D-834)")
     return m
+
+
+def _sobre_apoio(a: ApoioCalc, p: Ponto) -> bool:
+    """O nó está no eixo da viga (entre as pontas) ou no centro do pilar."""
+    if a.tipo == "pilar":
+        return math.dist(a.pontos[0], p) < 1e-4
+    (xa, ya), (xb, yb) = a.pontos
+    if abs(xa - xb) < TOL:
+        return abs(p[0] - xa) < 1e-4 and min(ya, yb) - 1e-4 <= p[1] <= max(ya, yb) + 1e-4
+    return abs(p[1] - ya) < 1e-4 and min(xa, xb) - 1e-4 <= p[0] <= max(xa, xb) + 1e-4
 
 
 # ------------------------------------------------------------------------------------------------- ações
@@ -471,7 +519,7 @@ def _cascas_do_caso(e: EntradaPiscina, m: Malha, caso: str) -> list[cs.Casca]:
         carga = (0.0, 0.0, -e.gama_concreto * t) if caso == "PP" else (0.0, 0.0, 0.0)
         if sup.tipo == "laje":
             laje = e.lajes[m.superficie[k]]
-            if laje.apoiada_no_solo:
+            if laje.apoiada_no_solo and not e.elevada:
                 kv_el, kh_el = s.kv, kh
             regiao = m.lado[k][1]
             p = 0.0                                          # +Z: para cima
@@ -519,6 +567,8 @@ class ResultadoCaso:
     w: np.ndarray                # deslocamento vertical dos nós (m)
     solo: np.ndarray             # n_cascas: tensão no solo no centro (kPa, compressão > 0)
     resultante: tuple[float, float, float]   # soma das cargas aplicadas (kN), conferência de equilíbrio
+    # piscina elevada (D-834): reação (Rx, Ry, Rz, kN, Rz > 0 para cima) em cada nó de `Malha.nos_apoio`
+    reacoes: np.ndarray = field(default_factory=lambda: np.zeros((0, 3)))
 
 
 @dataclass
@@ -540,7 +590,18 @@ class ResultadoPiscina:
         w = sum(f * self.casos[c].w for c, f in comb.fatores.items())
         so = sum(f * self.casos[c].solo for c, f in comb.fatores.items())
         r = tuple(sum(f * self.casos[c].resultante[i] for c, f in comb.fatores.items()) for i in range(3))
-        return ResultadoCaso(el, w, so, r)
+        re = sum(f * self.casos[c].reacoes for c, f in comb.fatores.items())
+        return ResultadoCaso(el, w, so, r, re)
+
+    def reacoes_por_apoio(self, comb: Combinacao) -> dict[str, float]:
+        """Piscina elevada (D-834): a reação vertical de cada viga ou pilar (kN, > 0 = a piscina empurra o apoio para
+        baixo). O nó no cruzamento de duas vigas divide a reação em partes iguais."""
+        re = self.combinar(comb).reacoes
+        out = {a.nome: 0.0 for a in self.entrada.apoios}
+        for (_no, nomes), r in zip(self.malha.nos_apoio, re):
+            for nome in nomes:
+                out[nome] += float(r[2]) / len(nomes)
+        return out
 
     def tensoes_no_solo(self, comb: Combinacao) -> dict[int, float]:
         """σ (kPa, compressão > 0) nos nós das lajes apoiadas: σ = −kv·w."""
@@ -566,7 +627,15 @@ class ResultadoPiscina:
 
 def combinacoes(e: EntradaPiscina) -> list[Combinacao]:
     f = e.fatores
-    com_na = e.solo.nivel_agua is not None
+    com_na = e.solo.nivel_agua is not None and not e.elevada
+    if e.elevada:                                       # sem solo (D-834): vazia e cheia
+        base = [("Vazia", {"PP": (f.gama_g, 1, 1)}),
+                ("Cheia", {"PP": (f.gama_g, 1, 1), "AGUA": (f.gama_agua, 1, 1)})]
+        out = [Combinacao(nome, "ELU", {c: v[0] for c, v in fat.items()}) for nome, fat in base]
+        for nome, fat in base:
+            out.append(Combinacao(nome, "ELS-CAR", {c: v[1] for c, v in fat.items()}))
+            out.append(Combinacao(nome, "ELS-FREQ", {c: v[2] for c, v in fat.items()}))
+        return out
     base = [
         ("Vazia, solo seco", {"PP": (f.gama_g, 1, 1), "SOLO": (f.gama_empuxo, 1, 1), "Q": (f.gama_q, 1, f.psi1_q)}),
         ("Cheia sem reaterro", {"PP": (f.gama_g, 1, 1), "AGUA": (f.gama_agua, 1, 1)}),
@@ -610,12 +679,16 @@ def _resultante(cascas: list[cs.Casca], nos) -> tuple[float, float, float]:
     return tuple(float(v) for v in tot)
 
 
-def _resultado(m: Malha, cascas, locais, u: np.ndarray) -> ResultadoCaso:
+def _resultado(m: Malha, cascas, locais, u: np.ndarray, k_apoio: float = 0.0) -> ResultadoCaso:
     res = [c.esforcos(c.t @ u[c.gl]) for c in locais]
     el = np.array([_projetar(r, m.superficies[m.superficie[k]]) for k, r in enumerate(res)])
     w = u[2::6].copy()
     solo = np.array([r["solo_z"] for r in res])
-    return ResultadoCaso(el, w, solo, _resultante(cascas, m.nos))
+    reacoes = np.array([[-k_apoio * u[6 * i + j] for j in range(3)] for i, _n in m.nos_apoio]).reshape(-1, 3)
+    return ResultadoCaso(el, w, solo, _resultante(cascas, m.nos), reacoes)
+
+
+K_APOIO_RELATIVA = 1e6   # mola do apoio da piscina elevada: 10⁶ × o maior termo da diagonal (apoio rígido, D-834)
 
 
 def resolver_casos(e: EntradaPiscina, m: Malha, casos) -> dict[str, ResultadoCaso]:
@@ -637,6 +710,17 @@ def resolver_casos(e: EntradaPiscina, m: Malha, casos) -> dict[str, ResultadoCas
         val.append(kg.ravel())
     K = coo_matrix((np.concatenate(val), (np.concatenate(lin), np.concatenate(col))), shape=(n, n)).tocsc()
     diag = K.diagonal()
+    k_apoio = 0.0
+    if m.nos_apoio:
+        # piscina elevada (D-834): o fundo apoiado (articulado) nos eixos das vigas e nos pilares, ux = uy = uz = 0
+        # por penalidade (Bathe, 2014, 3.4); a reação é −k·u no apoio
+        from scipy.sparse import diags
+        k_apoio = K_APOIO_RELATIVA * float(diag.max())
+        extra = np.zeros(n)
+        for i, _nomes in m.nos_apoio:
+            extra[6 * i:6 * i + 3] = k_apoio
+        K = (K + diags(extra)).tocsc()
+        diag = K.diagonal()
     if np.any(diag <= 0.0):
         raise PiscinaInvalida("modelo sem rigidez em algum grau de liberdade (parede solta?)")
     fator = splu(K, permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0, options={"SymmetricMode": True})
@@ -648,7 +732,7 @@ def resolver_casos(e: EntradaPiscina, m: Malha, casos) -> dict[str, ResultadoCas
         u = fator.solve(F)
         if np.linalg.norm(K @ u - F) > 1e-6 * max(1.0, np.linalg.norm(F)):
             raise PiscinaInvalida("solução sem equilíbrio (mecanismo no modelo da piscina)")
-        out[caso] = _resultado(m, cascas, locais, u)
+        out[caso] = _resultado(m, cascas, locais, u, k_apoio)
     return out
 
 
@@ -664,7 +748,10 @@ def resolver_caso(e: EntradaPiscina, m: Malha, caso: str) -> ResultadoCaso:
 
 def analisar(e: EntradaPiscina) -> ResultadoPiscina:
     m = montar_malha(e)
-    casos = [c for c in CASOS if e.solo.nivel_agua is not None or c not in ("SOLO_NA", "AGUA_EXT")]
+    if e.elevada:                                       # sem solo em volta nem embaixo (D-834)
+        casos = ["PP", "AGUA"]
+    else:
+        casos = [c for c in CASOS if e.solo.nivel_agua is not None or c not in ("SOLO_NA", "AGUA_EXT")]
     return ResultadoPiscina(e, m, resolver_casos(e, m, casos), combinacoes(e))
 
 

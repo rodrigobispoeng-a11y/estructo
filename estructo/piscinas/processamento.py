@@ -44,6 +44,8 @@ class CalculoPiscina:
     # --- tensões no solo ---------------------------------------------------------------------------------------------
     def elementos_da_base(self) -> list[int]:
         m = self.resultado.malha
+        if self.entrada.elevada:                      # sem solo embaixo (D-834)
+            return []
         apoiadas = {k for k, lj in enumerate(self.entrada.lajes) if lj.apoiada_no_solo}
         return [k for k in range(len(m.cascas)) if m.superficies[m.superficie[k]].tipo == "laje"
                 and m.superficie[k] in apoiadas]
@@ -97,21 +99,36 @@ class CalculoPiscina:
     # --- veredito ----------------------------------------------------------------------------------------------------
     def verificacoes(self) -> list[Verificacao]:
         n = lambda v, c=1: f"{v:.{c}f}".replace(".", ",")
-        smax, cmax, smin, cmin = self.pico_solo()
+        smax, cmax, smin, cmin = self.pico_solo() if self.elementos_da_base() else (0.0, "", 0.0, "")
         f = self.flutuacao
         d = self.dimensionamento
         sem_barra = [a for a in d.armaduras if a.barra is None]
         wk = max(d.armaduras, key=lambda a: a.wk / a.wk_limite if a.wk_limite else 0.0)
         pior_v = max(d.cortantes, key=lambda c: c.vsd / c.vrd1 if c.vrd1 > 0 else np.inf)
-        return [
-            Verificacao("Tensão no solo (máxima, característica)", f"{n(smax)} kPa ({cmax})",
-                        f"σadm = {n(self.tensao_admissivel)} kPa", smax <= self.tensao_admissivel + 1e-9,
-                        "NBR 6122:2022, 6.2: tensão admissível com as ações características"),
-            Verificacao("Tensão mínima no solo (sem tração)", f"{n(smin)} kPa ({cmin})", "σ ≥ 0", smin >= -1e-6,
-                        "Mola bilateral (D-816): tração indica descolamento da base; rever a hipótese"),
-            Verificacao("Flutuação (vazia, NA máximo)",
-                        "sem lençol" if not np.isfinite(f.fs) else f"FS = {n(f.fs, 2)}",
-                        f"≥ {n(f.fs_minimo, 2)}", f.atende, "Peso da estrutura e do solo sobre as abas / subpressão"),
+        if self.entrada.elevada:
+            # piscina elevada (D-834): sem solo nem flutuação; as reações características da piscina cheia vão ao
+            # edifício como cargas nas vigas e nos pilares
+            r = self.resultado.reacoes_por_apoio(self.combinacao("Cheia"))
+            total = sum(r.values())
+            maior = max(r, key=r.get)
+            soma = self.resultado.combinar(self.combinacao("Cheia")).resultante[2]
+            topo = [Verificacao("Reações nos apoios (cheia, característica)",
+                                f"{n(total)} kN; maior {maior} {n(r[maior])} kN", f"carga {n(-soma)} kN",
+                                abs(total + soma) <= 1e-3 * max(1.0, abs(soma)),
+                                "Equilíbrio: a soma das reações das vigas e pilares é a carga da piscina (D-834)")]
+        else:
+            topo = [
+                Verificacao("Tensão no solo (máxima, característica)", f"{n(smax)} kPa ({cmax})",
+                            f"σadm = {n(self.tensao_admissivel)} kPa", smax <= self.tensao_admissivel + 1e-9,
+                            "NBR 6122:2022, 6.2: tensão admissível com as ações características"),
+                Verificacao("Tensão mínima no solo (sem tração)", f"{n(smin)} kPa ({cmin})", "σ ≥ 0", smin >= -1e-6,
+                            "Mola bilateral (D-816): tração indica descolamento da base; rever a hipótese"),
+                Verificacao("Flutuação (vazia, NA máximo)",
+                            "sem lençol" if not np.isfinite(f.fs) else f"FS = {n(f.fs, 2)}",
+                            f"≥ {n(f.fs_minimo, 2)}", f.atende,
+                            "Peso da estrutura e do solo sobre as abas / subpressão"),
+            ]
+        return topo + [
             Verificacao("Armadura de flexão", f"{len(d.armaduras) - len(sem_barra)} de {len(d.armaduras)} faces",
                         "todas com barra", not sem_barra, "\n".join(x for a in sem_barra for x in a.avisos)),
             Verificacao("Abertura de fissuras (pior face)", f"{n(wk.wk, 3)} mm ({wk.superficie}, {wk.rotulo})",

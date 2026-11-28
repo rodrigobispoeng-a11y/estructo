@@ -37,45 +37,48 @@ def memoria(calc, arm: ar.ArmacaoPiscina | None = None, elemento_id: str = "", p
     arm = arm or ar.armar(calc)
     e, s, f, d = calc.entrada, calc.entrada.solo, calc.flutuacao, calc.dimensionamento
     m = me.Memoria(elemento_id or calc.nome, f"Piscina {calc.nome}", "Piscinas", pavimento_id)
-    m.secoes.append(me.Secao("Objeto e escopo", [me.Paragrafo(
-        f"Piscina {calc.nome} de concreto armado: paredes e laje de fundo analisadas em cascas sobre apoio elástico "
-        "(Winkler), com a piscina vazia (empuxo do solo e lençol) e cheia (água interna), dimensionadas à flexo-tração "
-        "e à cortante e verificadas à abertura de fissuras para a estanqueidade.")]))
-    m.secoes.append(me.Secao("Dados de entrada", [me.ChaveValor([
-        ("Concreto", f"fck = {_br(e.fck, 0)} MPa; γ = {_br(e.gama_concreto, 0)} kN/m³"),
-        ("Aço", arm.aco),
-        ("Cobrimentos (água / solo)", f"{_br(arm.cobrimento * 100, 1)} / {_br(arm.cobrimento_solo * 100, 1)} cm"),
-        ("Nível d'água interno", f"{_br(e.nivel_agua)} m"),
-        ("Solo", (f"γ = {_br(s.gama, 1)} kN/m³; γsat = {_br(s.gama_sat, 1)} kN/m³; φ' = {_br(math.degrees(s.phi), 1)}°; "
-                 f"K0 = {_br(s.k0, 3)} (Jaky)")),
-        ("Sobrecarga no terreno", f"{_br(s.sobrecarga, 1)} kPa"),
-        ("Lençol freático", "ausente" if s.nivel_agua is None else f"cota {_br(s.nivel_agua)} m"),
-        ("Coeficiente de reação vertical kv", f"{_br(s.kv, 0)} kN/m³"),
-        ("Tensão admissível do solo", f"{_br(calc.tensao_admissivel, 1)} kPa"),
-    ])]))
-    m.secoes.append(me.Secao("Modelo e combinações", [
-        me.Paragrafo(f"Cascas MITC4 com malha de {_br(100 * e.malha, 0)} cm ({len(calc.resultado.malha.cascas)} "
-                     "cascas); empuxo em repouso nas faces com solo; água interna até o extravasor; subpressão do "
-                     "lençol na face inferior; enchimentos e escadas como carga no fundo, sem rigidez."),
-        me.Tabela(["Combinação", "Tipo", "Fatores"],
-                  [[c.nome, c.tipo, "; ".join(f"{k} {_br(v)}" for k, v in c.fatores.items())]
-                   for c in calc.resultado.combinacoes])]))
-    smax, cmax, smin, cmin = calc.pico_solo()
-    blocos = [
-        me.Verificacao("Tensão máxima no solo", smax, calc.tensao_admissivel, "kPa",
-                       "NBR 6122:2022, 6.2 (ações características)", _sit(smax <= calc.tensao_admissivel + 1e-9),
-                       combinacao=cmax),
-        me.Verificacao("Base sem tração no solo (σmín ≥ 0)", None, None, "kPa", "Apoio elástico só à compressão",
-                       _sit(smin >= -1e-6), combinacao=cmin, observacao=f"σmín = {_br(smin, 1)} kPa"),
-    ]
-    if np.isfinite(f.fs):
-        blocos.append(me.Verificacao("Flutuação (FS mínimo / FS)", f.fs_minimo, f.fs, "", "Equilíbrio à subpressão",
-                                     _sit(f.atende), observacao=f"peso {_br(f.peso_estrutura, 1)} kN + solo sobre "
-                                     f"as abas {_br(f.peso_solo_abas, 1)} kN; subpressão {_br(f.subpressao, 1)} kN"))
+    if e.elevada:
+        _secoes_elevada(m, calc, arm)
     else:
-        blocos.append(me.Verificacao("Flutuação", None, None, "", "Equilíbrio à subpressão", me.ATENDE,
-                                     observacao="sem lençol: não há subpressão"))
-    m.secoes.append(me.Secao("Verificações globais", blocos))
+        m.secoes.append(me.Secao("Objeto e escopo", [me.Paragrafo(
+            f"Piscina {calc.nome} de concreto armado: paredes e laje de fundo analisadas em cascas sobre apoio elástico "
+            "(Winkler), com a piscina vazia (empuxo do solo e lençol) e cheia (água interna), dimensionadas à flexo-tração "
+            "e à cortante e verificadas à abertura de fissuras para a estanqueidade.")]))
+        m.secoes.append(me.Secao("Dados de entrada", [me.ChaveValor([
+            ("Concreto", f"fck = {_br(e.fck, 0)} MPa; γ = {_br(e.gama_concreto, 0)} kN/m³"),
+            ("Aço", arm.aco),
+            ("Cobrimentos (água / solo)", f"{_br(arm.cobrimento * 100, 1)} / {_br(arm.cobrimento_solo * 100, 1)} cm"),
+            ("Nível d'água interno", f"{_br(e.nivel_agua)} m"),
+            ("Solo", (f"γ = {_br(s.gama, 1)} kN/m³; γsat = {_br(s.gama_sat, 1)} kN/m³; φ' = {_br(math.degrees(s.phi), 1)}°; "
+                     f"K0 = {_br(s.k0, 3)} (Jaky)")),
+            ("Sobrecarga no terreno", f"{_br(s.sobrecarga, 1)} kPa"),
+            ("Lençol freático", "ausente" if s.nivel_agua is None else f"cota {_br(s.nivel_agua)} m"),
+            ("Coeficiente de reação vertical kv", f"{_br(s.kv, 0)} kN/m³"),
+            ("Tensão admissível do solo", f"{_br(calc.tensao_admissivel, 1)} kPa"),
+        ])]))
+        m.secoes.append(me.Secao("Modelo e combinações", [
+            me.Paragrafo(f"Cascas MITC4 com malha de {_br(100 * e.malha, 0)} cm ({len(calc.resultado.malha.cascas)} "
+                         "cascas); empuxo em repouso nas faces com solo; água interna até o extravasor; subpressão do "
+                         "lençol na face inferior; enchimentos e escadas como carga no fundo, sem rigidez."),
+            me.Tabela(["Combinação", "Tipo", "Fatores"],
+                      [[c.nome, c.tipo, "; ".join(f"{k} {_br(v)}" for k, v in c.fatores.items())]
+                       for c in calc.resultado.combinacoes])]))
+        smax, cmax, smin, cmin = calc.pico_solo()
+        blocos = [
+            me.Verificacao("Tensão máxima no solo", smax, calc.tensao_admissivel, "kPa",
+                           "NBR 6122:2022, 6.2 (ações características)", _sit(smax <= calc.tensao_admissivel + 1e-9),
+                           combinacao=cmax),
+            me.Verificacao("Base sem tração no solo (σmín ≥ 0)", None, None, "kPa", "Apoio elástico só à compressão",
+                           _sit(smin >= -1e-6), combinacao=cmin, observacao=f"σmín = {_br(smin, 1)} kPa"),
+        ]
+        if np.isfinite(f.fs):
+            blocos.append(me.Verificacao("Flutuação (FS mínimo / FS)", f.fs_minimo, f.fs, "", "Equilíbrio à subpressão",
+                                         _sit(f.atende), observacao=f"peso {_br(f.peso_estrutura, 1)} kN + solo sobre "
+                                         f"as abas {_br(f.peso_solo_abas, 1)} kN; subpressão {_br(f.subpressao, 1)} kN"))
+        else:
+            blocos.append(me.Verificacao("Flutuação", None, None, "", "Equilíbrio à subpressão", me.ATENDE,
+                                         observacao="sem lençol: não há subpressão"))
+        m.secoes.append(me.Secao("Verificações globais", blocos))
     flexao, fissuras = [], []
     for a in d.armaduras:
         nome = f"{a.superficie} {a.direcao} {a.rotulo}"
@@ -119,4 +122,37 @@ def memoria(calc, arm: ar.ArmacaoPiscina | None = None, elemento_id: str = "", p
         ("Forma das barras e ancoragens conservadoras: fundo em U até a outra malha; verticais com perna ℓb na laje "
         "e gancho no topo; horizontais com pontas ℓb no canto."),
     ]
+    if e.elevada:
+        m.hipoteses[0:0] = [("Piscina elevada (D-834): fundo apoiado (articulado) nos eixos das vigas e nos pilares, "
+                             "sem solo; as reações vão ao edifício como cargas.")]
     return m
+
+
+def _secoes_elevada(m, calc, arm) -> None:
+    """Piscina elevada (D-834): os dados sem solo, o modelo sobre vigas e pilares e as reações nos apoios."""
+    e = calc.entrada
+    m.secoes.append(me.Secao("Objeto e escopo", [me.Paragrafo(
+        f"Piscina elevada {calc.nome} de concreto armado: paredes e laje de fundo em cascas apoiadas nas vigas e nos "
+        "pilares do pavimento, com a piscina vazia (peso próprio) e cheia (água interna), dimensionadas à flexo-tração "
+        "e à cortante e verificadas à abertura de fissuras para a estanqueidade; as reações vão ao edifício.")]))
+    m.secoes.append(me.Secao("Dados de entrada", [me.ChaveValor([
+        ("Concreto", f"fck = {_br(e.fck, 0)} MPa; γ = {_br(e.gama_concreto, 0)} kN/m³"),
+        ("Aço", arm.aco),
+        ("Cobrimentos (água / face externa)", f"{_br(arm.cobrimento * 100, 1)} / {_br(arm.cobrimento_solo * 100, 1)} cm"),
+        ("Nível d'água interno", f"{_br(e.nivel_agua)} m"),
+        ("Apoios", ", ".join(a.nome for a in e.apoios)),
+    ])]))
+    m.secoes.append(me.Secao("Modelo e combinações", [
+        me.Paragrafo(f"Cascas MITC4 com malha de {_br(100 * e.malha, 0)} cm ({len(calc.resultado.malha.cascas)} "
+                     "cascas); o fundo articulado nos eixos das vigas e nos centros dos pilares (deslocamentos "
+                     "impedidos, rotações livres); água interna até o extravasor."),
+        me.Tabela(["Combinação", "Tipo", "Fatores"],
+                  [[c.nome, c.tipo, "; ".join(f"{k} {_br(v)}" for k, v in c.fatores.items())]
+                   for c in calc.resultado.combinacoes])]))
+    linhas = []
+    for nome in ("Vazia", "Cheia"):
+        r = calc.resultado.reacoes_por_apoio(calc.combinacao(nome))
+        for apoio, v in r.items():
+            linhas.append([nome, apoio, _br(v, 1)])
+    m.secoes.append(me.Secao("Reações nos apoios (características)", [me.Tabela(
+        ["Combinação", "Apoio", "Reação (kN)"], linhas)]))

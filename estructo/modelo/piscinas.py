@@ -63,6 +63,9 @@ class Piscina:
     # cortes do detalhamento nas posições escolhidas em planta (pedido do Eng. Rodrigo, 28/11/2026 17h17 Cuiabá):
     # {"nome": "A", "p0": [x, y], "p1": [x, y]}, linha paralela a x ou a y; vazio = A-A e B-B pelo meio do fundo
     cortes: list[dict] = field(default_factory=list)
+    # piscina elevada (pedido do Eng. Rodrigo, 28/11/2026 17h19, «Cascas sobre as vigas e pilares»; D-834): o fundo
+    # apoiado nas vigas e nos pilares do pavimento embaixo dele, sem solo; as reações vão ao edifício como cargas
+    elevada: bool = False
     revisao: int = 0
 
 

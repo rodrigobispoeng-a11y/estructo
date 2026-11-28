@@ -1,5 +1,6 @@
 """Cadastra um detalhe típico paramétrico (P.6h3b) na biblioteca de detalhes típicos do escritório, a partir de uma região
-de um DXF do escritório e de um arquivo de configuração (região, escala, trocas de texto por campos, tabelas).
+de um DXF do escritório e de um arquivo de configuração (região, escala, trocas de texto por campos, tabelas, blocos de
+texto); a configuração pode ser uma lista, um detalhe por item (o modelo em partes, P.6h8d).
 
 Uso: python tools/tipico_de_dxf.py <desenho.dxf> <config.json> <biblioteca.estructo-detalhes.json>
 
@@ -19,10 +20,16 @@ from estructo.desenho import tipico_parametrico as tp  # noqa: E402
 
 
 def main(dxf: str, config: str, biblioteca: str) -> None:
-    c = json.loads(Path(config).read_text(encoding="utf-8"))
+    dados = json.loads(Path(config).read_text(encoding="utf-8"))
+    for c in dados if isinstance(dados, list) else [dados]:      # P.6h8d: um modelo em várias partes
+        _cadastrar(dxf, c, biblioteca)
+
+
+def _cadastrar(dxf: str, c: dict, biblioteca: str) -> None:
     det = tp.de_regiao_dxf(dxf, tuple(c["caixa"]), c["nome"], c["categoria"], int(c["escala"]), c.get("unidade", "cm"),
                            [tuple(t) for t in c.get("trocas", [])], c.get("tabelas", []), c.get("descricao", ""),
-                           [tuple(r) for r in c.get("cinza_claro", [])], c.get("condicionais", []))
+                           [tuple(r) for r in c.get("cinza_claro", [])], c.get("condicionais", []),
+                           c.get("blocos", []))
     bib = dt.abrir(biblioteca) if Path(biblioteca).exists() else dt.BibliotecaDetalhes()
     if det.categoria not in bib.categorias:
         dt.criar_categoria(bib, det.categoria)

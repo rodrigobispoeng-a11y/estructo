@@ -317,8 +317,45 @@ def _recortar_encontros(prismas, somente) -> dict[str, list[Prisma]]:
         pedacos += _sob_e_sobre(p, list(vistos.values()), list(parciais.values()), len(pedacos))
         saida.setdefault(p.elemento_id, []).extend(pedacos)
     _aparar_estacas(saida, todos)
+    _recortar_em_3d(saida, todos)
     marcar_emendas(saida, todos)
     return saida
+
+
+# 28/11/2026 (Eng. Rodrigo, «recorte próprio agora»): encontros que o recorte em planta não resolve, cortados em 3D
+# (`recorte_malha`): a viga alavanca na superfície da sapata ou do bloco (a sapata chanfrada recebe a viga pela rampa)
+# e a escada na laje, na viga e no pilar em que chega (o lance sobe inclinado). Sem sobreposição: a tela, o IFC e os
+# volumes que saem dele contam o concreto uma vez só.
+CORTADORES_3D = {"VigaAlavanca": ("Sapata", "Bloco"), "Escada": ("Laje", "Viga", "Pilar")}
+
+
+def _caixa_3d(p) -> tuple:
+    x0, y0, x1, y1 = _caixa(p)
+    return x0, y0, p.z0, x1, y1, p.z1
+
+
+def _recortar_em_3d(saida: dict[str, list[Prisma]], todos) -> None:
+    from estructo.geometria.recorte_malha import recortar_solido
+    tipos = {t for ts in CORTADORES_3D.values() for t in ts}
+    cortadores = [q for q in todos if q.tipo in tipos]
+    if not cortadores:
+        return
+    caixas = {q.id: _caixa_3d(q) for q in cortadores}
+    for lista in saida.values():
+        for k, p in enumerate(lista):
+            aceitos = CORTADORES_3D.get(p.tipo)
+            if not aceitos:
+                continue
+            cp = _caixa_3d(p)
+            perto = [q for q in cortadores if q.tipo in aceitos and q.elemento_id != p.elemento_id
+                     and all(caixas[q.id][i] < cp[i + 3] - TOL_Z and cp[i] < caixas[q.id][i + 3] - TOL_Z
+                             for i in range(3))]
+            if perto:
+                novo = recortar_solido(p, perto)
+                if novo is not None:
+                    lista[k] = novo
+    for chave in list(saida):
+        saida[chave] = [p for p in saida[chave] if p is not None]
 
 
 def _aneis_da_malha(p: Prisma) -> list[tuple]:

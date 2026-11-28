@@ -1010,6 +1010,43 @@ def criar(nome: str):
             tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
         tela.vista.desenhar()
         return tela
+    if nome == "armaduras_3d_cortina":                 # P.6h8e: o trecho da cortina atirantada (caso C12) montado no 3D
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+        from dataclasses import replace as _rep
+        from estructo.aplicacoes import detalhar as _dtl
+        from estructo.colisao import colocacao as _co
+        from estructo.modelo import comandos as _cm
+        from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        from test_cortina_p6h8 import _caso_com_lajes
+        _proj, ed, _c = _caso_com_lajes()
+        _cm.aplicar(ed, _dtl.detalhar(_proj, ed, ("cortinas",)).diferenca)
+        parte = os.environ.get("ESTRUCTO_3D_DOC", "ESTACAS")
+        doc = next(d for d in ed.documentos if parte in d.nome)
+        c = _co.do_documento(doc, inicio=float(os.environ.get("ESTRUCTO_3D_INICIO", "0")))
+
+        def _deslocar(x0, doc=doc):
+            k = _co.do_documento(doc, inicio=x0)
+            return k.barras, k.hospedeiros, k.contatos, k.pecas
+        tela = JanelaArmaduras3D(c.barras, c.hospedeiros, titulo=doc.nome, contatos=c.contatos, pecas=c.pecas,
+                                 nos=c.nos, janela=c.janela, deslocar=_deslocar)
+        tela.resize(1600, 950)
+        tela.show()
+        if os.environ.get("ESTRUCTO_3D_CONCRETO") == "0":
+            tela.grupos_vista["concreto"][0].setChecked(False)
+        if os.environ.get("ESTRUCTO_3D_ACAO") == "colisao":
+            tela.ir_para_colisao()
+        else:
+            tela.vista.vista_padrao("iso")
+            tela.vista.enquadrar()
+        alvo = os.environ.get("ESTRUCTO_3D_ALVO")
+        if alvo:
+            a, d = (tuple(float(v) for v in t.split(",")) for t in alvo.split(";"))
+            tela.vista.cena.camera = _rep(tela.vista.cena.camera, alvo=a,
+                                          posicao=tuple(x + y for x, y in zip(a, d)))
+            tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
+        tela.vista.desenhar()
+        return tela
     if nome in ("armaduras_3d_pilar_emenda", "armaduras_3d_pilar_engarrafado"):   # P.4f: antes e depois, na emenda
         import sys as _sys
         _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
@@ -1182,6 +1219,32 @@ def criar(nome: str):
         caixa.abas.setCurrentIndex(1)
         janela.hide()
         return caixa
+    if nome.startswith("vista3d_trimble"):       # VIS-T1: janela no layout do Trimble Connect, edifício-modelo
+        import os as _os
+        from estructo.modelo import arquivo
+        from estructo_ui.vista3d.janela import JanelaVista3D
+        origem = _os.environ.get("ESTRUCTO_EDIFICIO") or "exemplos/Edificio-exemplo-3D" + arquivo.EXTENSAO
+        projeto = arquivo.abrir(origem)
+        janela = JanelaVista3D(projeto.edificios[0])
+        janela.resize(1568, 698)
+        v = janela.vista
+        janela.vista_padrao(None)
+        caso = nome.removeprefix("vista3d_trimble").lstrip("_")
+        if caso == "selecao":
+            pilar = projeto.edificios[0].pilares[len(projeto.edificios[0].pilares) // 2]
+            v.selecionar([pilar.id])
+        elif caso == "frontal":
+            janela.vista_padrao((0, -1, 0))
+        elif caso == "corte":                    # seção cheia (pedido de 27/11: sólida, não casca como no Trimble)
+            c = v.cena.caixa()
+            v.ajustar_caixa_corte(((c[0] + c[3]) / 2, c[1] + 0.35 * (c[4] - c[1]), c[2] - 0.5),
+                                  (c[3] + 0.5, c[4] + 0.5, c[2] + 0.62 * (c[5] - c[2])))
+            cam = v.renderer.ren.GetActiveCamera()
+            cam.SetFocalPoint((c[0] + c[3]) / 2, c[1] + 0.6 * (c[4] - c[1]), c[2] + 0.45 * (c[5] - c[2]))
+            cam.Dolly(2.6)
+            v.renderer.ren.ResetCameraClippingRange()
+        v.desenhar()
+        return janela
     if nome == "vista3d_cor":                    # I.6: janela própria com pilares em cor e lajes transparentes
         janela = criar("vista3d")
         e = janela.projeto.edificios[0]
@@ -1646,10 +1709,20 @@ def main() -> None:
             if v3.na_tela or not v3.isVisibleTo(tela) and v3 is not tela:
                 continue
             from estructo_ui.blocos.vista3d_bloco import Vista3DBloco as _B
-            v3.janela.SetMultiSamples(0)
+            # 28/11/2026: a vista no estilo do Trimble sai com o antisserrilhado da tela (MSAA 8, Vista3D na tela), para
+            # a comparação lado a lado mostrar as arestas como o Eng. Rodrigo as vê
+            v3.janela.SetMultiSamples(8 if getattr(v3.renderer, "aparencia_trimble", False) else 0)
             quadro = _B.imagem(type("J", (), {"janela": v3.janela})(), v3.width(), v3.height())
             pintor = _Pintor(imagem)
             pintor.drawImage(v3.mapTo(tela, v3.rect().topLeft()), quadro)
+            # 28/11/2026: barras flutuantes por cima do VTK (janela nativa própria, como a barra da seleção no estilo
+            # do Trimble) entram por cima do quadro, na posição em que aparecem
+            from PySide6.QtCore import Qt as _Qt
+            from PySide6.QtWidgets import QWidget as _W
+            for filho in v3.findChildren(_W):
+                if filho.testAttribute(_Qt.WidgetAttribute.WA_NativeWindow) and filho.isVisible() \
+                        and filho.objectName().startswith("tc_"):
+                    pintor.drawPixmap(filho.mapTo(tela, filho.rect().topLeft()), filho.grab())
             pintor.end()
         for v3 in tela.findChildren(Vista3DBloco):
             if not v3.isVisibleTo(tela):              # U.12f2: vista 3D em aba escondida não entra na captura

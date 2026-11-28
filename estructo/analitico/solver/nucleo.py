@@ -36,6 +36,7 @@ Unidades do ADR-0001: kN, m, rad, t (= kN·s²/m), s.
 from __future__ import annotations
 
 import math
+import pickle
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -252,6 +253,14 @@ class _Dados:
         self.t = self.rot @ _offset(el.offset_i, el.offset_j)       # nós (global) → pontas (local)
         self.gl = [6 * el.i + n for n in range(6)] + [6 * el.j + n for n in range(6)]
 
+    def globais(self) -> tuple[np.ndarray, np.ndarray]:
+        """(Tᵀ·kc·T, Tᵀ·fc): a rigidez e a carga do elemento nos GL dos nós, feitas uma vez (ES.4/ES.5, 28/11/2026:
+        o elemento igual volta em cada iteração da grelha não linear)."""
+        g = self.__dict__.get("_globais")
+        if g is None:
+            g = self._globais = (self.t.T @ self.kc @ self.t, self.t.T @ self.fc)
+        return g
+
     def locais(self, u_nos: np.ndarray) -> np.ndarray:
         """Deslocamentos locais das pontas, com os GL liberados recuperados da condensação."""
         u = self.t @ u_nos
@@ -300,18 +309,40 @@ def massa_local(el: Elemento, d: _Dados) -> np.ndarray:
     return m
 
 
+# ES.5 (28/11/2026, otimização geral pedida pelo Eng. Rodrigo): as matrizes de cada elemento ficam guardadas pelo
+# conteúdo exato do elemento e das coordenadas dos dois nós (bytes do pickle: o mesmo float bit a bit, com o sinal do
+# zero; a força normal da matriz geométrica do P-Δ, S.11e, faz parte do conteúdo). Na grelha não linear de Branson
+# (flecha de cada viga, ~22 iterações da grelha inteira) só ~12 de ~2 600 elementos mudam de uma iteração para a outra; os outros reaproveitam as matrizes, que são as mesmas contas. O
+# `_Dados` não muda depois de criado (`locais` devolve vetor novo). Passou do limite, a memória recomeça.
+_MEMORIA_ELEMENTOS: dict = {}
+MEMORIA_ELEMENTOS_MAX = 6000
+
+
+def _dados_do_elemento(el: Elemento, nos) -> _Dados:
+    chave = pickle.dumps((el.i, el.j, el.e, el.g, el.a, el.iy, el.iz, el.jt, el.v_ref, el.lib_i, el.lib_j,
+                          el.offset_i, el.offset_j, el.q, el.pontuais, el.n_geo, tuple(nos[el.i]), tuple(nos[el.j])),
+                         protocol=pickle.HIGHEST_PROTOCOL)
+    d = _MEMORIA_ELEMENTOS.get(chave)
+    if d is None:
+        d = _Dados(el, nos)
+        if len(_MEMORIA_ELEMENTOS) >= MEMORIA_ELEMENTOS_MAX:
+            _MEMORIA_ELEMENTOS.clear()
+        _MEMORIA_ELEMENTOS[chave] = d
+    return d
+
+
 def _montar(p: Problema):
     """Montagem comum ao `resolver` e aos `modos`: rigidez global, cargas, apoios, ligações e os GL livres."""
     n = len(p.nos)
-    dados = [_Dados(el, p.nos) for el in p.elementos]
+    dados = [_dados_do_elemento(el, p.nos) for el in p.elementos]
     linhas, colunas, valores = [], [], []
     F = np.zeros(6 * n)
     for d in dados:
-        kg = d.t.T @ d.kc @ d.t
+        kg, fg = d.globais()
         linhas.append(np.repeat(d.gl, 12))
         colunas.append(np.tile(d.gl, 12))
         valores.append(kg.ravel())
-        np.add.at(F, d.gl, d.t.T @ d.fc)
+        np.add.at(F, d.gl, fg)
     cascas = [_casca._Local(c, p.nos) for c in p.cascas]
     for c in cascas:
         kg = c.t.T @ c.k @ c.t

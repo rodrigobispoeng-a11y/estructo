@@ -1124,6 +1124,11 @@ class TelaInicialMixin:
             if list(pedido["par"]) not in pares:
                 pares.append(list(pedido["par"]))
             atual["pares"] = pares
+        if pedido.get("estribo"):           # estribo pelas barras (TQS V26, 28/11/2026)
+            estribos = [list(e) for e in atual.get("estribos", [])]
+            if list(pedido["estribo"]) not in estribos:
+                estribos.append(list(pedido["estribo"]))
+            atual["estribos"] = estribos
         novos = {**(pilar.grampos_editor or {}), lance_id: atual}
         if not self._executar_dominio(cm.alterar(edificio, pilar.id, grampos_editor=novos)):
             return False

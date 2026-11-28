@@ -1686,6 +1686,9 @@ class VistaDocumento(VistaDesenho2D):
             pass                                 # o valor digitado no grip preso (24/11/2026 23h23)
         elif self._digitar_na_ferramenta(evento):
             pass                                 # o valor em resposta ao pedido, como no TQS (28/11/2026)
+        elif (self.ferramenta is not None and not ctrl and evento.text() and hasattr(self.ferramenta, "opcao")
+              and self.ferramenta.opcao(evento.text())):
+            self.pedidoMudou.emit(self.ferramenta.pedido)   # W, C, R, A, P da escolha das barras (TQS V26)
         elif evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and (self.ferramenta is not None
                                                                         or self._escolha is not None):
             self.concluir_ferramenta()

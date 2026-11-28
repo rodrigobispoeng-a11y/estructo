@@ -1341,6 +1341,108 @@ class _GrampoManual(Ferramenta):
         return None
 
 
+class _EstriboPelasBarras(Ferramenta):
+    """«Inserir estribo fechado» e «Inserir grampo» no ritual do TQS V26 (levantamento de 28/11/2026, editor de
+    pilares): «Selecione os ferros longitudinais na seção»; clique em cada barra, W (janela, dois cantos), C (cruzando,
+    dois cantos), R passa a remover, A volta a acrescentar, P retoma a escolha anterior; Enter conclui e
+    `ao_concluir(ids, tipo)` grava no pilar (devolve o motivo, texto, quando recusa; a escolha continua)."""
+    nome = "Estribo pelas barras"
+    _anterior: list = []                  # a escolha da última vez (P), entre usos da ferramenta
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_concluir=None, tipo: str = "fechado", **_outras) -> None:
+        super().__init__(nivel)
+        self.ao_concluir, self.tipo = ao_concluir, tipo
+        self.ids: list[str] = []
+        self.remover = False
+        self.janela: str | None = None    # "W" ou "C" esperando os cantos
+        self.canto = None
+
+    @property
+    def pedido(self) -> str:
+        if self.janela is not None:
+            return "Primeiro canto" if self.canto is None else "Segundo canto"
+        acao = "Remova" if self.remover else "Selecione"
+        return (f"{acao} os ferros longitudinais na seção ({len(self.ids)} escolhidos; W janela, C cruzando, "
+                f"R remove, A acrescenta, P anterior, Enter conclui)")
+
+    def opcao(self, letra: str) -> bool:
+        letra = letra.upper()
+        if letra in ("W", "C"):
+            self.janela, self.canto = letra, None
+        elif letra == "R":
+            self.remover = True
+        elif letra == "A":
+            self.remover = False
+        elif letra == "P":
+            self.ids = list(_EstriboPelasBarras._anterior)
+        else:
+            return False
+        return True
+
+    def _aplicar(self, ids) -> None:
+        for i in ids:
+            if self.remover and i in self.ids:
+                self.ids.remove(i)
+            elif not self.remover and i not in self.ids:
+                self.ids.append(i)
+
+    def clicar(self, doc, selecionados, ponto):
+        ponto = _ponto(ponto)
+        if self.janela is not None:
+            if self.canto is None:
+                self.canto = ponto
+                return None
+            (x0, y0), (x1, y1) = self.canto, ponto
+            x0, x1, y0, y1 = min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1)
+            mapa = (doc.aplicacao or {}).get("barras_secao") or {}
+            dentro = []
+            for o in doc.objetos:
+                g = dd.geometria(o) if o.id in mapa else None
+                if g is not None and g.pontos and x0 <= g.pontos[0][0] <= x1 and y0 <= g.pontos[0][1] <= y1:
+                    dentro.append(o.id)
+            self.janela, self.canto = None, None
+            self._aplicar(dentro)
+            return None
+        i = barra_da_secao_perto(doc, ponto, 0.3 * doc.escala / 100.0)          # 3 mm de papel
+        if i is None:
+            raise cd.ComandoRecusado("clique numa barra da seção do pilar")
+        self._aplicar([i])
+        return None
+
+    def desfazer_ponto(self) -> None:
+        if self.canto is not None:
+            self.canto = None
+        elif self.ids:
+            self.ids.pop()
+
+    def previa(self, cursor):
+        if self.canto is None:
+            return []
+        (x0, y0), (x1, y1) = self.canto, _ponto(cursor)
+        return [Primitiva("Polilinha", [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], fechada=True)]
+
+    def destacados(self, doc):
+        """As barras escolhidas acesas (TQS: a barra escolhida acende), um círculo em volta de cada uma."""
+        r = 0.15 * doc.escala / 100.0
+        out = []
+        for o in doc.objetos:
+            if o.id in self.ids:
+                g = dd.geometria(o)
+                if g is not None and g.pontos:
+                    out.append(Primitiva("Círculo", [g.pontos[0]], raio=r))
+        return out
+
+    def concluir(self, doc):
+        self.terminou = True
+        if self.ids and self.ao_concluir is not None:
+            r = self.ao_concluir(list(self.ids), self.tipo)
+            if isinstance(r, str):
+                self.terminou = False
+                raise cd.ComandoRecusado(r)
+            _EstriboPelasBarras._anterior = list(self.ids)
+        return None
+
+
 def _registrar(ferramenta, doc, dif, tipo: str, pontos, centro, **extra) -> None:
     """Avisa quem abriu a ferramenta (o editor) da operação de seção feita, nos eixos da seção, para gravá-la no pilar
     (`Pilar.secao_editor`, 22/11/2026), com os ids dos objetos criados (desfeitos no editor, ela não vale)."""
@@ -1470,7 +1572,7 @@ class _EstriboCircular(_FerroBase):
         return dif
 
 
-FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _EstriboCircular, _GrampoManual, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _AdicionarAFaixa, _DuplicarFerro, _MoverPonta, _MoverPontaComTraspasse, _TabelaFerros,
+FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _EstriboCircular, _GrampoManual, _EstriboPelasBarras, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _AdicionarAFaixa, _DuplicarFerro, _MoverPonta, _MoverPontaComTraspasse, _TabelaFerros,
                                          _ResumoAco, _JuntarFerros, _AgruparFerros, _DividirFerro, _QuebrarFerro, _AlterarDobra, _UnirFerros,
                                          _TagFerro)}
 FERRAMENTAS.update(FERRAMENTAS_FERRO)

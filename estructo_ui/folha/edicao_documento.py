@@ -33,7 +33,7 @@ BOTOES_EDICAO = ("Mover", "Copiar", "Rodar", "Espelhar", "Escalar")
 TRAVADOS_TQS = frozenset({"ferro_reto", "ferro_generico", "linha_em_ferro", "estribo", "grampo", "faixa", "editar_ferro",
                           "renumerar", "juntar_ferros", "agrupar_ferros", "duplicar_ferro", "furo_viga", "editar_furo",
                           "faixa_estribos", "editar_faixa_estribos", "armadura_lateral", "grampo_manual",
-                          "dividir_ferro", "quebrar_ferro", "alterar_dobra", "mover_ponta", "mover_ponta_traspasse", "unir_ferros", "escolher_alojamento", "adicionar_grampo",
+                          "dividir_ferro", "quebrar_ferro", "alterar_dobra", "mover_ponta", "mover_ponta_traspasse", "unir_ferros", "escolher_alojamento", "adicionar_grampo", "estribo_pelas_barras",
                           "ferro_em_corte", "barras_em_circulo", "estribo_circular"})
 BOTOES_FERRO = ("Ferro reto", "Estribo", "Estribo circular", "Grampo", "Ferro genérico", "Faixa",      # P.3d3
                 "Tabela de ferros", "Resumo de aço")                                # P.3g2
@@ -43,7 +43,7 @@ PROTENSAO_DO_ID = {"prot_eixo": "Eixo", "prot_secao": "Seção", "prot_cota": "C
                    "prot_encontro": "Encontro", "prot_mover_eixo": "Mover eixo", "prot_mover_secao": "Mover seção",
                    "prot_camada": "Mover camada", "prot_curva": "Curva", "prot_apagar": "Apagar",
                    "prot_elevacao": "Elevação do cabo", "prot_trecho": "Trecho reto do cabo"}
-FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()},"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "tag_ferro": "Tag do ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "dividir_ferro": "Dividir ferro", "quebrar_ferro": "Quebrar ferro", "alterar_dobra": "Alterar dobra", "mover_ponta": "Mover ponta", "mover_ponta_traspasse": "Mover ponta com traspasse", "unir_ferros": "Unir ferros", "circulo": "Círculo",
+FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()},"linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "hachura": "Hachura", "furo_viga": "Furo na viga", "ler_ferro": "Ler ferro", "tag_ferro": "Tag do ferro", "adicionar_corte": "Adicionar corte", "faixa_estribos": "Faixa de estribos", "armadura_lateral": "Armadura lateral", "ferro_em_corte": "Ferro em corte", "barras_em_circulo": "Barras em círculo", "estribo_circular": "Estribo circular", "editar_faixa_estribos": "Editar faixa de estribos", "editar_furo": "Editar furo", "verificar_furo": "Verificar furo", "juntar_ferros": "Juntar ferros", "agrupar_ferros": "Agrupar ferros", "dividir_ferro": "Dividir ferro", "quebrar_ferro": "Quebrar ferro", "alterar_dobra": "Alterar dobra", "estribo_pelas_barras": "Estribo pelas barras", "mover_ponta": "Mover ponta", "mover_ponta_traspasse": "Mover ponta com traspasse", "unir_ferros": "Unir ferros", "circulo": "Círculo",
                     "arco": "Arco", "texto": "Texto", "mover": "Mover", "copiar": "Copiar", "rodar": "Rodar",
                     "espelhar": "Espelhar", "escalar": "Escalar", "estender": "Estender", "cotar_ponta": "Cotar ponta do ferro",
                     "ferro_reto": "Ferro reto", "estribo": "Estribo",
@@ -130,6 +130,8 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
         *((GrupoRibbon("Pilar", (g("escolher_alojamento", "Escolher alojamento", "escolher_alojamento"),
                                  # grampo em todas as barras (menos os cantos) ou à mão (Eng. Rodrigo, 22/11/2026)
                                  g("adicionar_grampo", "Adicionar grampo", "adicionar_grampo"),
+                                 # «Inserir estribo fechado» do TQS V26 (28/11/2026): escolhendo as barras na seção
+                                 g("estribo_pelas_barras", "Estribo pelas barras", "estribo_pelas_barras"),
                                  # ferro em corte com o croqui no lance, distribuição polar e estribo circular (22/11)
                                  g("ferro_em_corte", "Ferro em corte", "ferro_em_corte"),
                                  g("barras_em_circulo", "Barras em círculo", "barras_em_circulo"),
@@ -320,6 +322,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                  "linha_em_ferro": self.linha_em_ferro, "renumerar": self.renumerar_ferros,
                  "opcoes_ferro": self.escolher_opcoes_ferro, "editar_ferro": self.editar_ferro_selecionado,
                  "escolher_alojamento": self.escolher_alojamento, "adicionar_grampo": self.adicionar_grampo,
+                 "estribo_pelas_barras": self.inserir_estribo_pelas_barras,
                  "lance_anterior": lambda: self.navegar_lance(-1), "proximo_lance": lambda: self.navegar_lance(+1),
                  "copiar_lance": self.copiar_lance,
                  "apagar": self.apagar_selecao, "semelhantes": self.selecionar_semelhantes,
@@ -764,6 +767,9 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             opcoes["ao_concluir"] = self.perguntar_quantidade_polar
         if nome == "Grampo manual":
             opcoes["ao_concluir"] = self.grampo_manual
+        if nome == "Estribo pelas barras":
+            opcoes["ao_concluir"] = self.estribo_pelas_barras
+            opcoes["tipo"] = self._tipo_pelas_barras
         if nome == "Faixa de estribos":
             opcoes["ao_concluir"] = self.faixa_de_estribos_em
         if nome == "Editar faixa de estribos":
@@ -1448,6 +1454,48 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         rotulos = [r for _l, r in lances]
         t, ok = QInputDialog.getItem(self, titulo, "Lance:", rotulos, 0, False)
         return lances[rotulos.index(t)][0] if ok else None
+
+    _tipo_pelas_barras = "fechado"
+
+    def inserir_estribo_pelas_barras(self) -> bool:
+        """Botão «Estribo pelas barras» (TQS V26, «Inserir estribo fechado»): escolhe as barras e Enter."""
+        if self.pilar_do_detalhe() is None:
+            self.mensagem.setText("Estribo pelas barras: o detalhe não é de um pilar do modelo")
+            return False
+        self._tipo_pelas_barras = "fechado"
+        return self.usar("Estribo pelas barras")
+
+    def estribo_pelas_barras(self, ids, tipo: str) -> bool | str:
+        """As barras escolhidas na seção (TQS V26, 28/11/2026). Duas barras numa linha: o grampo entre elas, como o
+        «Grampo manual». Senão o estribo fechado em volta do retângulo de índices das barras escolhidas, no referencial
+        do lance; recusa o que repete o estribo do lance (todas as barras) e barras de lances diferentes. Devolve o
+        motivo quando recusa."""
+        if tipo == "grampo":
+            if len(ids) != 2:
+                return "o grampo liga duas barras: escolha duas e Enter"
+            self._tipo_pelas_barras = "fechado"
+            return self.grampo_manual(ids)
+        mapa = (self.vista.doc.aplicacao or {}).get("barras_secao") or {}
+        barras = [mapa.get(i) for i in ids]
+        if len(barras) < 2 or any(b is None for b in barras):
+            return "escolha ao menos duas barras da seção"
+        if len({b["lance"] for b in barras}) != 1:
+            return "as barras precisam ser da mesma seção (do mesmo lance)"
+        a = barras[0]
+        i0, i1 = min(b["i"] for b in barras), max(b["i"] for b in barras)
+        j0, j1 = min(b["j"] for b in barras), max(b["j"] for b in barras)
+        if i0 == i1 or j0 == j1:            # duas barras numa linha: o grampo entre elas, como no «Inserir grampo»
+            if len(ids) != 2:
+                return "barras numa linha só: escolha duas (o grampo) ou barras de duas linhas (o estribo)"
+            return self.grampo_manual(ids)
+        if (i0, j0, i1, j1) == (0, 0, a["nx"] - 1, a["ny"] - 1):
+            return "essas barras já estão no estribo do lance"
+        if a["girada"]:                                         # índices no referencial do lance
+            i0, j0, i1, j1 = j0, i0, j1, i1
+        pilar = self.pilar_do_detalhe()
+        self.grampo_pedido = (pilar.id, a["lance"], {"estribo": ["fechado", i0, j0, i1, j1]})
+        self.pedir_ao_modelo()
+        return True
 
     def grampo_manual(self, ids) -> bool | str:
         """As duas barras escolhidas na seção, de faces diferentes: alinhadas em faces opostas, o grampo reto (em pé ou

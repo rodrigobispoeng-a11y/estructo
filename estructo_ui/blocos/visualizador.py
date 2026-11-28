@@ -10,6 +10,10 @@ Q.8b2: aba "Comparação de métodos": reações por estaca pelos quatro método
 diferença contra o R2, `comparacao.quadro`) e a armadura inferior principal pelo B3 e pelo B2 (CEB-70,
 `comparacao.armadura_inferior`), lado a lado. Coluna de método que não se aplica fica com "—" e o motivo embaixo.
 
+Q.8b4: aba "Edição da treliça": ligar, desligar e acrescentar barras (`blocos.edicao_trelica`), remover uma edição ou
+voltar à treliça automática, com a barra escolhida na tabela preenchendo os extremos. Com `persistir_edicao`, a edição
+vai ao modelo pelo comando de domínio (desfazer da janela principal) e a tela recalcula com a lista que o modelo guardou.
+
 Q.2c2: os valores iniciais dos seletores e os parâmetros da treliça (β, d', tirantes, tg θ mínima), da ancoragem (φ do
 tirante) e dos complementares (distribuição, pele) vêm dos critérios do bloco (`blocos.criterios.parametros`).
 """
@@ -26,6 +30,7 @@ from estructo import unidades as un
 from estructo.fundacoes.blocos import bielas as bt
 from estructo.fundacoes.blocos import cargas as cg
 from estructo.fundacoes.blocos import comparacao as cmp
+from estructo.fundacoes.blocos import edicao_trelica as et
 from estructo.fundacoes.blocos import complementares as cp
 from estructo.fundacoes.blocos import envoltoria as ev
 from estructo.fundacoes.blocos import nos as vn
@@ -80,7 +85,7 @@ def _forca(v: float) -> str:
 
 class VisualizadorBloco(QWidget):
     def __init__(self, bloco: Bloco, combinacoes: list[cg.Combinacao], parent: QWidget | None = None,
-                 criterios: ParametrosBlocos | None = None) -> None:
+                 criterios: ParametrosBlocos | None = None, persistir_edicao=None) -> None:
         super().__init__(parent)
         self.criterios = parametros(elemento=bloco.id) if criterios is None else criterios
         self.setWindowTitle(f"Bloco {bloco.id} — visualizador")
@@ -89,6 +94,8 @@ class VisualizadorBloco(QWidget):
         self.envoltoria: ev.ResultadoEnvoltoria | None = None
         self.resultado: bt.ResultadoBT | None = None
         self.destaque: str | None = None          # nome da barra escolhida na tabela (BarraCena.nome)
+        # Q.8b4: quem guarda a edição da treliça (o modelo, pelo comando de domínio); None = só nesta tela
+        self.persistir_edicao = persistir_edicao
         self._desatualizado: str | None = None
 
         # P.12d1: sem a lateral fixa de 300 px; combinação e métodos numa barra compacta acima das vistas, camadas num
@@ -218,6 +225,8 @@ class VisualizadorBloco(QWidget):
         self.abas.addTab(self.tab_barras, "Bielas e tirantes")
         self.abas.addTab(self.tab_nos, "Nós e ancoragem")
         self.abas.addTab(self.aba_cmp, "Comparação de métodos")
+        self.aba_edicao = self._montar_aba_edicao()
+        self.abas.addTab(self.aba_edicao, "Edição da treliça")
         self.abas.addTab(self.lista_avisos, "Avisos")
         baixo = QWidget()
         cb = QVBoxLayout(baixo)
@@ -282,6 +291,161 @@ class VisualizadorBloco(QWidget):
             return
         self.atualizar()
 
+    # ------------------------------------------------------------------ Q.8b4: edição da treliça
+    def _montar_aba_edicao(self) -> QWidget:
+        aba = QWidget()
+        lay = QVBoxLayout(aba)
+        lay.setContentsMargins(4, 4, 4, 4)
+        nota = QLabel("Ligue, desligue ou acrescente barras da treliça. A edição fica guardada no bloco e vale em todas "
+                      "as combinações; o extremo pode ser uma estaca, um pilar (todos os nós dele no topo) ou um nó. "
+                      "Escolher uma barra na aba Bielas e tirantes preenche os extremos.")
+        nota.setWordWrap(True)
+        nota.setObjectName("textoSecundario")
+        lay.addWidget(nota)
+        linha = QHBoxLayout()
+        self.ed_acao = QComboBox()
+        self.ed_acao.setObjectName("edicaoAcao")
+        for a in et.ACOES:
+            self.ed_acao.addItem(a.capitalize(), a)
+        self.ed_tipo = QComboBox()
+        self.ed_tipo.setObjectName("edicaoTipo")
+        self.ed_tipo.addItem("qualquer tipo", "")
+        for t in et.TIPOS:
+            self.ed_tipo.addItem(vb.ROTULO_TIPO.get(t, t), t)
+        self.ed_de, self.ed_para = QComboBox(), QComboBox()
+        for nome, cb in (("edicaoDe", self.ed_de), ("edicaoPara", self.ed_para)):
+            cb.setObjectName(nome)
+            cb.setEditable(True)
+            cb.setMinimumContentsLength(8)
+        self.ed_aplicar = QPushButton("Aplicar")
+        self.ed_aplicar.setObjectName("edicaoAplicar")
+        self.ed_aplicar.setToolTip("Acrescenta a operação no fim da lista e recalcula a treliça")
+        self.ed_aplicar.clicked.connect(self.aplicar_edicao)
+        for rot, w in (("Ação:", self.ed_acao), ("Tipo:", self.ed_tipo), ("De:", self.ed_de),
+                       ("Para:", self.ed_para)):
+            linha.addWidget(QLabel(rot))
+            linha.addWidget(w, 1 if w in (self.ed_de, self.ed_para) else 0)
+        linha.addWidget(self.ed_aplicar)
+        lay.addLayout(linha)
+        self.ed_lista = QListWidget()
+        self.ed_lista.setObjectName("edicaoLista")
+        lay.addWidget(self.ed_lista, 1)
+        botoes = QHBoxLayout()
+        self.ed_desligar = QPushButton("Desligar a barra escolhida")
+        self.ed_desligar.setObjectName("edicaoDesligarEscolhida")
+        self.ed_desligar.setToolTip("Desliga a barra escolhida na aba Bielas e tirantes (só desse tipo)")
+        self.ed_desligar.clicked.connect(self.desligar_escolhida)
+        self.ed_remover = QPushButton("Remover a edição")
+        self.ed_remover.setObjectName("edicaoRemover")
+        self.ed_remover.clicked.connect(self.remover_edicao)
+        self.ed_limpar = QPushButton("Voltar à treliça automática")
+        self.ed_limpar.setObjectName("edicaoLimpar")
+        self.ed_limpar.clicked.connect(self.limpar_edicao)
+        for b in (self.ed_desligar, self.ed_remover, self.ed_limpar):
+            botoes.addWidget(b)
+        botoes.addStretch(1)
+        lay.addLayout(botoes)
+        self.ed_erro = QLabel()
+        self.ed_erro.setObjectName("textoErro")
+        self.ed_erro.setWordWrap(True)
+        lay.addWidget(self.ed_erro)
+        self._preencher_edicao()
+        return aba
+
+    def _refs_disponiveis(self) -> list[str]:
+        """Pilares, estacas e os nós da treliça desta combinação, nessa ordem, sem repetir."""
+        refs = [p.id for p in self.bloco.pilares] + [e.id for e in self.bloco.estacas]
+        if self.resultado is not None:
+            refs += [n.id for n in self.resultado.modelo.nos]
+        return list(dict.fromkeys(refs))
+
+    def _preencher_edicao(self) -> None:
+        refs = self._refs_disponiveis()
+        for cb in (self.ed_de, self.ed_para):
+            texto = cb.currentText()
+            cb.blockSignals(True)
+            cb.clear()
+            cb.addItems(refs)
+            cb.setCurrentText(texto)
+            cb.blockSignals(False)
+        self.ed_lista.clear()
+        for k, e in enumerate(self.bloco.edicao_trelica):
+            self.ed_lista.addItem(f"{k + 1}. {e.descricao()}")
+        n = len(self.bloco.edicao_trelica)
+        self.ed_remover.setEnabled(n > 0)
+        self.ed_limpar.setEnabled(n > 0)
+        self.ed_desligar.setEnabled(self._barra_destacada() is not None)
+        self.abas.setTabText(self.abas.indexOf(self.aba_edicao) if hasattr(self, "aba_edicao") else -1,
+                             f"Edição da treliça ({n})" if n else "Edição da treliça")
+
+    def _barra_destacada(self):
+        """(de, para, tipo) dos nós da barra escolhida na tabela, ou None."""
+        if self.destaque is None or self.resultado is None:
+            return None
+        m = self.resultado.modelo
+        for r in self.resultado.barras:
+            nome = f"{vb.ROTULO_TIPO.get(r.barra.tipo, r.barra.tipo)} {m.nos[r.barra.i].id}–{m.nos[r.barra.j].id}"
+            if nome == self.destaque:
+                return m.nos[r.barra.i].id, m.nos[r.barra.j].id, r.barra.tipo
+        return None
+
+    def _editar(self, pedido: str, dado, nova: tuple) -> bool:
+        """Guarda (no modelo, se houver quem guarde) e recalcula; recusa fica na linha de erro, sem mudar nada."""
+        self.ed_erro.setText("")
+        if self.persistir_edicao is not None:
+            try:
+                guardada = self.persistir_edicao(pedido, dado)
+            except ValueError as erro:
+                self.ed_erro.setText(f"⚠ {erro}")
+                return False
+            if guardada is None:
+                self.ed_erro.setText("⚠ A edição não foi aceita pelo modelo (veja a barra de estado).")
+                return False
+            nova = tuple(guardada)
+        self.bloco = replace(self.bloco, edicao_trelica=nova)
+        self.atualizar()
+        self._preencher_edicao()
+        return True
+
+    def aplicar_edicao(self) -> bool:
+        try:
+            e = et.EdicaoBarra(self.ed_acao.currentData(), self.ed_de.currentText().strip(),
+                               self.ed_para.currentText().strip(), self.ed_tipo.currentData())
+        except ValueError as erro:
+            self.ed_erro.setText(f"⚠ {erro}")
+            return False
+        refs = set(self._refs_disponiveis())
+        donos = [p.id for p in self.bloco.pilares] + [x.id for x in self.bloco.estacas]
+        fora = [r for r in (e.de, e.para) if r not in refs and not any(
+            (r[2:] if r[:2] in ("S.", "A.") else r).startswith(d + ".") for d in donos)]
+        if fora:
+            self.ed_erro.setText(f"⚠ {', '.join(fora)} não é estaca, pilar nem nó da treliça deste bloco")
+            return False
+        return self._editar("acrescentar", e, tuple(self.bloco.edicao_trelica) + (e,))
+
+    def desligar_escolhida(self) -> bool:
+        b = self._barra_destacada()
+        if b is None:
+            self.ed_erro.setText("⚠ Escolha uma barra na aba Bielas e tirantes.")
+            return False
+        e = et.EdicaoBarra("desligar", *b)
+        return self._editar("acrescentar", e, tuple(self.bloco.edicao_trelica) + (e,))
+
+    def remover_edicao(self) -> bool:
+        k = self.ed_lista.currentRow()
+        if k < 0:
+            k = len(self.bloco.edicao_trelica) - 1           # sem escolha: a última
+        if k < 0:
+            return False
+        lista = list(self.bloco.edicao_trelica)
+        lista.pop(k)
+        return self._editar("remover", k, tuple(lista))
+
+    def limpar_edicao(self) -> bool:
+        if not self.bloco.edicao_trelica:
+            return False
+        return self._editar("limpar", None, ())
+
     def combinacao_atual(self) -> cg.Combinacao:
         return self.combinacoes[self.combinacao.currentIndex()]
 
@@ -333,6 +497,7 @@ class VisualizadorBloco(QWidget):
         self.lista_avisos.clear()
         self.lista_avisos.addItems(avisos or ["Sem avisos."])
         self.abas.setTabText(self.abas.indexOf(self.lista_avisos), f"Avisos ({len(avisos)})")
+        self._preencher_edicao()
         self._mostrar_estado()
 
     # ------------------------------------------------------------------ contexto de apresentação (P.12d1)
@@ -391,6 +556,12 @@ class VisualizadorBloco(QWidget):
             tipo, nome = self.tab_barras.item(k, 0), self.tab_barras.item(k, 1)
             if tipo is not None and nome is not None:
                 self.destaque = f"{tipo.text()} {nome.text()}"
+        b = self._barra_destacada()
+        if b is not None:                          # Q.8b4: os extremos da barra escolhida vão para a edição
+            self.ed_de.setCurrentText(b[0])
+            self.ed_para.setCurrentText(b[1])
+            self.ed_tipo.setCurrentIndex(max(0, self.ed_tipo.findData(b[2])))
+        self.ed_desligar.setEnabled(b is not None)
         self._camadas_mudaram()
 
     def _camadas_mudaram(self) -> None:

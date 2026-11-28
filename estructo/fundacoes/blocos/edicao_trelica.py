@@ -109,3 +109,23 @@ def aplicar(modelo, edicoes):
     if feitas:
         avisos.append(f"treliça editada pelo usuário: {feitas} de {len(edicoes)} edições aplicadas (Q.5e)")
     return replace(modelo, barras=tuple(barras), avisos=tuple(avisos))
+
+
+def traduzir_ref(ref: str, mapa: dict[str, str]) -> str:
+    """Q.8b4: `ref` com o id do dono trocado pelo `mapa` (id de pilar → nome na tela, ou o contrário), mantendo o
+    prefixo `S.`/`A.` e o sufixo do nó (`.2`, `.Mx`). Sem dono no mapa, `ref` volta igual."""
+    pre = ref[:2] if ref[:2] in ("S.", "A.") else ""
+    base = ref[len(pre):]
+    for de, para in sorted(mapa.items(), key=lambda kv: -len(kv[0])):    # o id mais longo primeiro (P1 × P10)
+        if base == de or base.startswith(de + "."):
+            return pre + para + base[len(de):]
+    return ref
+
+
+def traduzir(edicoes, mapa: dict[str, str]) -> tuple[EdicaoBarra, ...]:
+    """As edições com os extremos traduzidos por `traduzir_ref`."""
+    saida = []
+    for e in edicoes:
+        e = e if isinstance(e, EdicaoBarra) else EdicaoBarra.de_dict(e)
+        saida.append(replace(e, de=traduzir_ref(e.de, mapa), para=traduzir_ref(e.para, mapa)))
+    return tuple(saida)

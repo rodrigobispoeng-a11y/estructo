@@ -3,18 +3,19 @@
 Geometria: a piscina padrão de `test_piscina_ps3_modelo._edificio` (topo das paredes 1,20 m, h = 25 cm, t = 20 cm),
 com o fundo em dois níveis:
 - LF1 de x = −2,20 a 0,10, topo na cota 0; LF2 (a prainha) de x = 0,10 a 2,20, topo na cota 0,60;
-- PA1: U da esquerda, de (0; −1,10) a (−2,10; −1,10), (−2,10; 1,10) e (0; 1,10), até a face inferior da LF1;
-- PA3: U da direita, de (0; −1,10) a (2,10; ...) e (0; 1,10), altura 0,85 m (até a face inferior da LF2);
-- PA2: o degrau em x = 0, topo 0,60 m.
+- lançada como o Eng. Rodrigo modela (28/11/2026 16h40): primeiro o perímetro (PA1, o retângulo todo) e a parede
+  divisória (PA2, o degrau em x = 0, topo 0,60 m); as lajes de fundo dão o nível e as paredes acompanham a laje embaixo
+  delas, com a altura lançada ignorada (aqui 9 m, de propósito). O perímetro se divide no degrau: PA1.1a (sobre a LF1,
+  base na superfície média dela, −0,125) e PA1.1b (sobre a LF2, base 0,475); o mesmo na PA1.3; PA2 nasce na LF1.
 
 Contas à mão (fck 30, CA-50, ℓb,má ø10 = 47,65 cm, ver `test_piscina_ps5_armacao`):
 - cada laje do fundo tem as plantas positiva e negativa: 4 plantas;
-- PA1.1 e PA3.1 estão na mesma linha (y = −1,10) e se encontram em (0; −1,10): não é canto, então não há L de reforço
+- PA1.1a e PA1.1b estão na mesma linha (y = −1,10) e se encontram em (0; −1,10): não é canto, então não há L de reforço
   parede-parede ali; a horizontal continua com emenda por traspasse (NBR 6118:2023, 9.5.2.2.1, tab. 9.4, α0t = 2,0):
   ℓ0t = 2,0·47,65 = 95,3 cm ≥ ℓ0t,mín = máx(0,3·95,3; 15·1,0; 20) = 28,6 cm;
 - horizontal com um canto e um traspasse, em L: perna ℓb,má = 48 cm; reto = L + t/2 − c_solo + ℓ0t
   = 210 + 10 − 5 + 95,3 = 310,3 → 311 cm;
-- fileiras da PA1.1, de cima para baixo, z_k = 1,20 − 0,045 − k·s: há traspasse onde a PA3.1 tem horizontais, de
+- fileiras da PA1.1a, de cima para baixo, z_k = 1,20 − 0,045 − k·s: há traspasse onde a PA1.1b tem horizontais, de
   0,60 (topo da LF2) até o topo; abaixo, a ponta vai à PA2 (canto, U).
 """
 import math
@@ -40,17 +41,24 @@ def _prainha():
     lf2 = Laje(nome="LF2", contorno=[(0.1, -1.2), (2.2, -1.2), (2.2, 1.2), (0.1, 1.2)], espessura=0.25, rebaixo=0.6)
     pav.lajes.append(lf2)
     pis.lajes.append(lf2.id)
-    pav.paredes[0].pontos = [(0.0, -1.1), (-2.1, -1.1), (-2.1, 1.1), (0.0, 1.1)]
-    pa3 = Parede(nome="PA3", pontos=[(0.0, -1.1), (2.1, -1.1), (2.1, 1.1), (0.0, 1.1)], espessura=0.20, altura=0.85)
-    pa2 = Parede(nome="PA2", pontos=[(0.0, -1.1), (0.0, 1.1)], espessura=0.20, altura=0.85, dfs=0.6)
-    pav.paredes += [pa3, pa2]
-    pis.paredes += [pa3.id, pa2.id]
+    pav.paredes[0].altura = 9.0                                   # ignorada: a parede acompanha o fundo
+    pa2 = Parede(nome="PA2", pontos=[(0.0, -1.1), (0.0, 1.1)], espessura=0.20, altura=9.0, dfs=0.6)
+    pav.paredes.append(pa2)
+    pis.paredes.append(pa2.id)
     return e, pav, pis
 
 
 @pytest.fixture(scope="module")
 def calc():
     return pp.calcular(None, *_prainha())
+
+
+def test_paredes_acompanham_o_fundo(calc):
+    par = {p.nome: (p.p0, p.p1, round(p.z_base, 6), p.z_topo) for p in calc.entrada.paredes}
+    assert par == {"PA1.1a": ((-2.1, -1.1), (0.0, -1.1), -0.125, 1.2), "PA1.1b": ((0.0, -1.1), (2.1, -1.1), 0.475, 1.2),
+                   "PA1.2": ((2.1, -1.1), (2.1, 1.1), 0.475, 1.2), "PA1.3a": ((2.1, 1.1), (0.0, 1.1), 0.475, 1.2),
+                   "PA1.3b": ((0.0, 1.1), (-2.1, 1.1), -0.125, 1.2), "PA1.4": ((-2.1, 1.1), (-2.1, -1.1), -0.125, 1.2),
+                   "PA2": ((0.0, -1.1), (0.0, 1.1), -0.125, 0.6)}
 
 
 def test_cada_laje_do_fundo_tem_as_suas_plantas(calc):
@@ -62,32 +70,31 @@ def test_cada_laje_do_fundo_tem_as_suas_plantas(calc):
 def test_paredes_na_mesma_linha_nao_sao_canto(calc):
     arm = ar.armar(calc)
     cantos = {t.superficie for p in arm.posicoes for t in p.trechos if t.direcao == "canto"}
-    assert "PA1.1/PA3.1" not in cantos and "PA1.3/PA3.3" not in cantos
-    assert {"PA1.1/PA1.2", "PA1.2/PA1.3", "PA3.1/PA3.2", "PA3.2/PA3.3"} <= cantos
+    assert cantos == {"PA1.1b/PA1.2", "PA1.2/PA1.3a", "PA1.3b/PA1.4", "PA1.1a/PA1.4"}
 
 
 def test_traspasse_no_degrau_a_mao(calc):
     arm = ar.armar(calc)
     assert ar.traspasse(10.0, 0.4765) == pytest.approx(0.953)
-    face = next(a for a in calc.dimensionamento.armaduras if (a.superficie, a.direcao, a.rotulo) == ("PA1.1", "a",
+    face = next(a for a in calc.dimensionamento.armaduras if (a.superficie, a.direcao, a.rotulo) == ("PA1.1a", "a",
                                                                                                     "interna"))
     s = face.barra.espacamento
     assert face.barra.diametro == 10.0
     n = math.floor((1.20 - 0.045) / s + 1e-6) + 1
     n_trasp = math.floor((1.155 - 0.60) / s + 1e-6) + 1           # fileiras com z ≥ 0,60
     faixas = sorted(((t.primeira, t.quantidade, p) for p in arm.posicoes for t in p.trechos
-                     if (t.superficie, t.direcao, t.rotulo) == ("PA1.1", "a", "interna")), key=lambda x: x[0])
+                     if (t.superficie, t.direcao, t.rotulo) == ("PA1.1a", "a", "interna")), key=lambda x: x[0])
     assert [(k0, q) for k0, q, _ in faixas] == [(0, n_trasp), (n_trasp, n - n_trasp)]
     emenda, canto = faixas[0][2], faixas[1][2]
     assert emenda.forma == "L" and emenda.pernas == (48, 311)
     assert canto.forma == "U" and canto.pernas == (48, 220, 48)
-    # a PA3.1 tem horizontais só acima da LF2, todas com a emenda do lado da PA1.1
-    f3 = next(a for a in calc.dimensionamento.armaduras if (a.superficie, a.direcao, a.rotulo) == ("PA3.1", "a",
+    # a PA1.1b tem horizontais só acima da LF2, todas com a emenda do lado da PA1.1a
+    f3 = next(a for a in calc.dimensionamento.armaduras if (a.superficie, a.direcao, a.rotulo) == ("PA1.1b", "a",
                                                                                                   "interna"))
     n3 = math.floor((1.20 - 0.60 - 0.045) / f3.barra.espacamento + 1e-6) + 1
-    t3 = [t for p in arm.posicoes for t in p.trechos if (t.superficie, t.direcao, t.rotulo) == ("PA3.1", "a", "interna")]
+    t3 = [t for p in arm.posicoes for t in p.trechos if (t.superficie, t.direcao, t.rotulo) == ("PA1.1b", "a", "interna")]
     assert len(t3) == 1 and t3[0].quantidade == n3
-    assert arm.posicao("PA3.1", "a", "interna").forma == "L"
+    assert arm.posicao("PA1.1b", "a", "interna").forma == "L"
 
 
 def test_detalhe_sai_com_as_faixas(calc):
@@ -101,8 +108,19 @@ def test_detalhe_sai_com_as_faixas(calc):
 
 
 def test_planta_da_prainha_so_com_as_paredes_dela(calc):
-    """Na planta da LF2: PA2 (o degrau, que nasce na LF1: 0,60 − (0 − 0,25) = 85 cm), PA3.1 a PA3.3 (1,20 − 0,35 =
-    85 cm); as paredes da PA1, do outro fundo, ficam de fora."""
+    """Na planta da LF2: PA2 (o degrau, que nasce na LF1: 0,60 − (0 − 0,25) = 85 cm), PA1.1b, PA1.2 e PA1.3a
+    (1,20 − 0,35 = 85 cm); as partes do perímetro sobre a LF1 ficam de fora."""
     doc = pf.documentos(calc)[2]
     rotulos = sorted(o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.texto[:2] == "PA")
-    assert rotulos == ["PA2 20/85", "PA3.1 20/85", "PA3.2 20/85", "PA3.3 20/85"]
+    assert rotulos == ["PA1.1b 20/85", "PA1.2 20/85", "PA1.3a 20/85", "PA2 20/85"]
+
+
+def test_3d_da_parede_acompanha_o_fundo():
+    """No 3D, o perímetro desce até a face inferior de cada laje: −0,25 sobre a LF1 e 0,60 − 0,25 = 0,35 sobre a LF2;
+    o topo fica na cota 1,20."""
+    from estructo.geometria import solidos as so
+    e, pav, _pis = _prainha()
+    sol = so.solidos_do_elemento(e, pav.paredes[0].id)
+    assert sorted({round(p.z0, 6) for p in sol}) == [-0.25, 0.35]
+    assert {round(p.z1, 6) for p in sol} == {1.2}
+    assert len(sol) == 6                                           # PA1.1a, 1.1b, 1.2, 1.3a, 1.3b, 1.4

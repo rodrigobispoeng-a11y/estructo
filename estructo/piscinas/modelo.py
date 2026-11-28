@@ -1,8 +1,9 @@
 """PS.3: tradutor do modelo do pavimento (paredes, lajes, escadas, enchimentos) para o cálculo da piscina. Sem Qt.
 
-- Parede: cada trecho da linha média vira uma `analise.ParedeCalc`, do topo (cota − dfs) até a superfície média da
-  laje de apoio (a laje da piscina em cuja espessura cai a base da parede, junto da linha); parede sem laje de apoio é
-  recusada com mensagem.
+- Parede (28/11/2026 16h40, «as paredes acompanham a laje de fundo»): cada trecho da linha média, dividido onde muda a
+  laje de fundo embaixo dele (`modelo.piscinas.trechos_no_fundo`; nomes PA1.1a, PA1.1b), vira uma
+  `analise.ParedeCalc` do topo (cota − dfs) até a superfície média da laje embaixo dela; a altura lançada não vale na
+  piscina. Parede ou parte dela sem laje de fundo embaixo é recusada com mensagem.
 - Laje: o contorno, o topo na cota − rebaixo (o desnível) e a espessura; laje com furo é recusada (D-810).
 - Região da água: lajes − projeção das paredes (Clipper); ficam as partes que não tocam o contorno externo das lajes
   (as abas, fora das paredes, tocam).
@@ -23,6 +24,7 @@ import math
 import pyclipper
 
 from estructo.analitico.muro_casca import kv_de_bowles
+from estructo.modelo import piscinas as ps
 from estructo.modelo.piscinas import retangulo_do_trecho
 from estructo.piscinas import analise as an
 
@@ -217,24 +219,29 @@ def entrada_da_piscina(edificio, pavimento, piscina, *, projeto=None, malha: flo
         if par is None:
             raise an.PiscinaInvalida(f"{piscina.nome}: parede {i} não está na planta")
         topo = cota - float(par.dfs)
-        fundo = topo - float(par.altura)
+        # a parede acompanha a laje de fundo embaixo dela, trecho a trecho (pedido de 28/11/2026 16h40)
+        trechos = ps.trechos_no_fundo(par, pavimento, cota) or []
         pts = [tuple(p) for p in par.pontos]
-        for k, (a, b) in enumerate(itertools.pairwise(pts)):
+        por_trecho: dict[int, int] = {}
+        for k, *_ in trechos:
+            por_trecho[k] = por_trecho.get(k, 0) + 1
+        letra: dict[int, int] = {}
+        for k, a, b, fundo, ljm in trechos:
             nome = par.nome if len(pts) == 2 else f"{par.nome}.{k + 1}"
-            meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-            dx, dy = b[0] - a[0], b[1] - a[1]
-            L = math.hypot(dx, dy)
-            off = par.espessura / 2 + an.AFASTAMENTO_LADO
-            amostras = [meio, (meio[0] - dy / L * off, meio[1] + dx / L * off),
-                        (meio[0] + dy / L * off, meio[1] - dx / L * off)]
-            apoio = [lj for lj in lajes if lj.z_fundo - TOL_COTA <= fundo <= lj.z_topo + TOL_COTA
-                     and any(an.dentro(q, lj.contorno) for q in amostras)]
+            if por_trecho[k] > 1:
+                letra[k] = letra.get(k, 0) + 1
+                nome += "abcdefghijklmnopqrstuvwxyz"[letra[k] - 1]
+            apoio = [lj for lj in lajes if ljm is not None and lj.nome == ljm.nome]
             if not apoio:
                 raise an.PiscinaInvalida(f"{piscina.nome}: parede {nome} sem laje de fundo da piscina na base")
-            z_base = min(lj.z_media for lj in apoio)
+            z_base = apoio[0].z_media
+            if topo <= apoio[0].z_topo + TOL_COTA:
+                raise an.PiscinaInvalida(f"{piscina.nome}: parede {nome} com o topo abaixo da laje de fundo")
             paredes.append(an.ParedeCalc(nome, a, b, z_base, topo, float(par.espessura)))
             if getattr(par, "borda_infinita", False):
                 bordas.add(nome)
+        if not trechos:
+            raise an.PiscinaInvalida(f"{piscina.nome}: parede {par.nome} sem laje de fundo da piscina na base")
     if not lajes:
         raise an.PiscinaInvalida(f"{piscina.nome}: sem laje de fundo")
     regioes = regioes_de_agua(lajes, paredes)

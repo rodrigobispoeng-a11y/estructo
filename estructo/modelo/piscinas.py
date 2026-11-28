@@ -163,6 +163,100 @@ def cotas_da_parede(p: Parede, cota: float) -> tuple[float, float]:
     return topo - float(p.altura), topo
 
 
+def _dentro(p, poligono) -> bool:
+    x, y = p
+    c = False
+    n = len(poligono)
+    for i in range(n):
+        (x1, y1), (x2, y2) = poligono[i], poligono[(i + 1) % n]
+        if (y1 > y) != (y2 > y) and x1 + (y - y1) * (x2 - x1) / (y2 - y1) > x:
+            c = not c
+    return c
+
+
+def piscina_da_parede(pavimento, parede_id: str):
+    return next((pis for pis in getattr(pavimento, "piscinas", []) if parede_id in pis.paredes), None)
+
+
+def trechos_no_fundo(p: Parede, pavimento, cota: float) -> list | None:
+    """As paredes acompanham a laje de fundo (pedido do Eng. Rodrigo, 28/11/2026 16h40 Cuiabá: «primeiro o perímetro
+    da piscina, paredes divisórias; nas lajes de fundo é definido o nível de fundo e as paredes acompanham a laje de
+    fundo»). Cada trecho da linha média é dividido onde muda a laje de fundo embaixo dele; cada parte desce até a face
+    inferior da laje dela (a mais baixa, se duas se encontram ali). O corte cai na linha média de uma parede
+    transversal da mesma piscina quando ela cobre a divisa das lajes (a parede do degrau).
+    Devolve [(índice do trecho, a, b, cota do fundo, laje)], ou None se a parede não é de uma piscina com fundo."""
+    pis = piscina_da_parede(pavimento, p.id)
+    if pis is None:
+        return None
+    lajes = [lj for lj in pavimento.lajes if lj.id in pis.lajes and len(lj.contorno) >= 3]
+    if not lajes:
+        return None
+    outras = [w for w in getattr(pavimento, "paredes", []) if w.id in pis.paredes and w.id != p.id]
+    t = float(p.espessura)
+    saida = []
+    for k, (a, b) in enumerate(itertools.pairwise([tuple(q) for q in p.pontos])):
+        L = math.dist(a, b)
+        if L < 1e-9:
+            continue
+        ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+        # divisas: os vértices e as arestas das lajes que a linha média cruza
+        cortes = {0.0, L}
+        for lj in lajes:
+            c = [tuple(q) for q in lj.contorno]
+            for (x1, y1), (x2, y2) in zip(c, c[1:] + c[:1]):
+                dx, dy = x2 - x1, y2 - y1
+                den = ux * dy - uy * dx
+                if abs(den) < 1e-12:
+                    continue
+                s_ = ((x1 - a[0]) * dy - (y1 - a[1]) * dx) / den
+                r = ((x1 - a[0]) * uy - (y1 - a[1]) * ux) / den
+                if 1e-6 < s_ < L - 1e-6 and -1e-9 <= r <= 1 + 1e-9:
+                    # a parede transversal que cobre a divisa: o corte vai para a linha média dela
+                    for w in outras:
+                        for (wa, wb) in itertools.pairwise([tuple(q) for q in w.pontos]):
+                            wl = math.dist(wa, wb)
+                            if wl < 1e-9 or abs(((wb[0] - wa[0]) * ux + (wb[1] - wa[1]) * uy) / wl) > 1e-6:
+                                continue
+                            sw = (wa[0] - a[0]) * ux + (wa[1] - a[1]) * uy
+                            dist_lin = [abs(-(q[0] - a[0]) * uy + (q[1] - a[1]) * ux) for q in (wa, wb)]
+                            if abs(sw - s_) <= float(w.espessura) / 2 + 1e-6 and min(dist_lin) <= t / 2 + 1e-6:
+                                s_ = sw
+                    cortes.add(round(s_, 9))
+        cortes = sorted(cortes)
+        partes = []
+        for s0, s1 in itertools.pairwise(cortes):
+            if s1 - s0 < 1e-6:
+                continue
+            m = (a[0] + ux * (s0 + s1) / 2, a[1] + uy * (s0 + s1) / 2)
+            off = t / 2 + 0.01
+            amostras = [m, (m[0] - uy * off, m[1] + ux * off), (m[0] + uy * off, m[1] - ux * off)]
+            sob = [lj for lj in lajes if any(_dentro(q, [tuple(v) for v in lj.contorno]) for q in amostras)]
+            if not sob:
+                partes.append([s0, s1, None, None])
+                continue
+            lj = min(sob, key=lambda q: float(cota) - float(q.rebaixo) - float(q.espessura))
+            fundo = float(cota) - float(lj.rebaixo) - float(lj.espessura)
+            if partes and partes[-1][3] is lj:
+                partes[-1][1] = s1
+            else:
+                partes.append([s0, s1, fundo, lj])
+        for s0, s1, fundo, lj in partes:
+            saida.append((k, (a[0] + ux * s0, a[1] + uy * s0), (a[0] + ux * s1, a[1] + uy * s1), fundo, lj))
+    return saida
+
+
+def altura_na_piscina(p: Parede, pavimento) -> float:
+    """A altura da parede (m) para o título «t/H» da planta: na piscina, do topo à face inferior da laje de fundo mais
+    baixa embaixo dela (a parede acompanha o fundo); fora da piscina, a altura lançada."""
+    cota = float(getattr(pavimento, "cota", 0.0))
+    try:
+        trechos = trechos_no_fundo(p, pavimento, cota)
+    except (TypeError, ValueError, ZeroDivisionError, IndexError):
+        trechos = None
+    fundos = [f for *_x, f, lj in (trechos or []) if lj is not None]
+    return (cota - float(p.dfs) - min(fundos)) if fundos else float(p.altura)
+
+
 def proximo_nome(lista, prefixo: str) -> str:
     usados = {x.nome for x in lista}
     k = 1

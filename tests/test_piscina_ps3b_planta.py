@@ -31,7 +31,9 @@ def test_figura_da_parede_na_planta():
     figs = [f for f in pl.figuras_da_planta(e, pav.id) if f.tipo == "Parede"]
     assert len(figs) == 1
     f = figs[0]
-    assert f.titulo == "PA1" and f.dimensao == "20/145" and f.desnivel == pytest.approx(-0.10)
+    # a parede acompanha a laje de fundo (28/11/2026 16h40): topo 1,20 − 0,10 = 1,10 até a face inferior da laje,
+    # −0,25: H = 1,35 m (a altura lançada, 1,45, não vale na piscina)
+    assert f.titulo == "PA1" and f.dimensao == "20/135" and f.desnivel == pytest.approx(-0.10)
     assert len(f.contornos) == 1 and len(f.furos) == 1
     assert pg.area_assinada(f.contornos[0]) > 0
 

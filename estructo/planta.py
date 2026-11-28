@@ -899,7 +899,7 @@ def _figuras_paredes(pavimento, camada: str) -> list[Figura]:
         posicao, angulo, ancora = rotulo_da_viga(pontos, faixa)
         dfs = float(par.dfs)
         saida.append(Figura(par.id, "Parede", par.nome, contornos, furos=tuple(furos), camada=camada, eixo=pontos,
-                            titulo=par.nome, dimensao=f"{_cm(par.espessura)}/{_cm(par.altura)}",
+                            titulo=par.nome, dimensao=f"{_cm(par.espessura)}/{_cm(ps.altura_na_piscina(par, pavimento))}",
                             desnivel=-dfs if abs(dfs) > pg.TOL else None, posicao_rotulo=posicao,
                             angulo_rotulo=angulo, ancora_rotulo=ancora))
     return saida

@@ -1694,8 +1694,9 @@ def nova_viga(pavimento: Pavimento, padroes: list[PadraoTitulo] | None = None) -
 
 # --- PS.3b: parede de concreto e piscina (pedido do Eng. Rodrigo, 28/11/2026) ----------------------------------------
 AJUDA_ALTURA_PAREDE = ("Do topo da parede à <b>face inferior</b> da laje de fundo em que ela se apoia (a parede inclui "
-                       "a espessura da laje, como a viga inclui a da laje). O cálculo liga a parede à superfície média "
-                       "dessa laje.")
+                       "a espessura da laje, como a viga inclui a da laje). <b>Na piscina</b>, a parede acompanha a "
+                       "laje de fundo que está embaixo dela, trecho a trecho, e esta altura não vale: lance o perímetro "
+                       "e as divisórias e dê o nível do fundo pelo rebaixo das lajes.")
 AJUDA_PISCINA = ("A piscina é o conjunto calculado junto: as paredes e as lajes de fundo (o desnível é o rebaixo da "
                  "laje), as escadas e os enchimentos (objetos de volumetria com peso específico, como bancos). Use "
                  "<b>Criar piscina</b> com a seleção. O solo herda o empuxo do edifício; um campo vazio herda.")

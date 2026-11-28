@@ -82,8 +82,12 @@ def test_banco_e_escada_viram_carga_a_mao():
 
 
 def test_parede_sem_laje_na_base_recusada():
+    """A altura lançada não vale na piscina (a parede acompanha a laje de fundo, 28/11/2026 16h40): é recusada a parede
+    sem laje de fundo embaixo."""
     e, pav, pis = _edificio()
-    pav.paredes[0].altura = 0.5                               # base no ar
+    fora = Parede(nome="PA9", pontos=[(5.0, -1.0), (5.0, 1.0)], espessura=0.20, altura=1.45)
+    pav.paredes.append(fora)
+    pis.paredes.append(fora.id)
     with pytest.raises(an.PiscinaInvalida, match="sem laje de fundo"):
         pm.entrada_da_piscina(e, pav, pis)
 

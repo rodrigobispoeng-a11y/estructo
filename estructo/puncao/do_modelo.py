@@ -393,7 +393,7 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc) -> Puncao
     avisos = []
     if rho <= 0.0:
         rho = rho_min_tabela(fck) * 100.0
-        avisos.append(f"ρ da armadura de flexão = mínima da Tabela 17.3 ({rho:.3f} %), hipótese conservadora (D-490)")
+        avisos.append(f"ρ da armadura de flexão = mínima da Tabela 17.3 ({_br(rho, 3)} %), hipótese conservadora (D-490)")
     caixa = _caixa(poli)
     pos = posicao(pav, caixa, (dx + dy) / 200.0)
     if trat.faces_viga or trat.regra != "sem viga":
@@ -421,7 +421,7 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc) -> Puncao
     res.resultado = calc.calcular(entrada)
     res.detalhamento = dt.detalhar(res.resultado)
     if res.resultado.colapso is not None and not res.resultado.colapso.verificado:
-        res.avisos.append(f"colapso progressivo (19.5.4): As,ccp ≥ {res.resultado.colapso.as_nec:.2f} cm² "
+        res.avisos.append(f"colapso progressivo (19.5.4): As,ccp ≥ {_br(res.resultado.colapso.as_nec)} cm² "
                           "na armadura positiva que cruza as faces do pilar; a conferir quando o positivo da laje "
                           "lisa for dimensionado (D-490)")
     return res
@@ -456,3 +456,56 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, proc=None) -> tupl
         except ErroPuncao as erro:
             avisos.append(f"{pav.nome}: {erro}")
     return saida, avisos
+
+
+# --- P.6d3: abrir pelo pilar (editor de armaduras de lajes) ----------------------------------------------------------
+def pilar_no_ponto(edificio, pavimento, ponto, tolerancia: float = 0.05):
+    """O pilar que apoia a planta com a seção sob o ponto (m), aceitando `tolerancia` (m) além da caixa; None se não há.
+    Dois na tolerância: o de centroide mais próximo."""
+    melhor, dist = None, math.inf
+    for p in edificio.pilares:
+        secao = secao_do_pilar(edificio, pavimento, p)
+        if secao is None:
+            continue
+        poli = secao[0]
+        x0, x1, y0, y1 = _caixa(poli)
+        dentro = pg.ponto_no_poligono(ponto, poli) != pg.FORA
+        perto = (x0 - tolerancia <= ponto[0] <= x1 + tolerancia and y0 - tolerancia <= ponto[1] <= y1 + tolerancia)
+        if not (dentro or (tolerancia > 0.0 and perto)):
+            continue
+        c = pg.centroide(poli)
+        d = math.hypot(ponto[0] - c[0], ponto[1] - c[1])
+        if d < dist:
+            melhor, dist = p, d
+    return melhor
+
+
+def _br(v: float, casas: int = 2) -> str:
+    return f"{v:.{casas}f}".replace(".", ",")
+
+
+def resumo(pp: PuncaoPilar, forca=lambda v: v, unidade: str = "kN") -> list[tuple[str, str]]:
+    """Linhas (rótulo, valor) da janela de punção do pilar, lidas do resultado do CalcPunc, sem recalcular. `forca`
+    converte kN para a `unidade` da tela (só na borda)."""
+    r = pp.resultado
+    linhas = [("Pilar", pp.nome), ("Posição", pm.NOME_POSICAO.get(pp.posicao, pp.posicao))]
+    if r is None:
+        return linhas + [("Situação", "Não calculado")]
+    fmax = max((e.f for e in pp.esforcos), default=0.0)
+    linhas.append(("FSd (maior combinação)", f"{_br(forca(fmax), 2)} {unidade}"))
+    linhas.append(("Altura útil d", f"{_br(r.d, 1)} cm"))
+    linhas.append(("Contorno C", f"τSd = {_br(r.c.tau_sd)} MPa ≤ τRd2 = {_br(r.tau_rd2)} MPa"
+                   if r.c.tau_sd <= r.tau_rd2 else f"τSd = {_br(r.c.tau_sd)} MPa > τRd2 = {_br(r.tau_rd2)} MPa"))
+    linhas.append(("Contorno C′", f"τSd = {_br(r.c1.tau_sd)} MPa; τRd1 = {_br(r.tau_rd1)} MPa"))
+    if r.nao_armado:
+        arm = "Sem armadura de punção (vigas nas duas direções)"
+    elif not r.precisa_armadura:
+        arm = "Dispensada (τSd ≤ τRd1 em C′)"
+    elif r.armadura is None or not r.armadura.ok:
+        arm = "Sem solução com a bitola e o tipo escolhidos"
+    else:
+        a = r.armadura
+        arm = f"{a.n} × ø{a.phi:g} por contorno, {a.n_linhas} linhas, s0 = {_br(a.so, 1)} cm, sr = {_br(a.sr, 1)} cm"
+    linhas.append(("Armadura", arm))
+    linhas.append(("Situação", "Atende" if pp.ok else "Não atende"))
+    return linhas

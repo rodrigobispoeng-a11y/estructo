@@ -883,6 +883,7 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.6d2 Documento da punção: planta, cotas, chamadas, croquis, tabela, resumo e notas (22/11/2026: o desenho do
     CalcPunc importado; tabela pela folha; «Detalhar elementos» e prancha)
   - [ ] P.6d3 Módulo de punção no editor de armaduras de lajes (L.8), aberto pelo pilar sob a laje
+    28/11/2026: «Punção no pilar» no editor de armaduras de lajes (janela de resumo), PR #745, aguarda ok visual
   - [ ] P.6d4 [validação] Caso comparativo com o DXF do CalcPunc nas tolerâncias aceitas
   - [x] P.6d2b Duas lajes de h diferentes no pilar: punção pela menor h (D-490, revisão). 28/11/2026, PR #745
   - [ ] P.6d5 Pilar com viga chegando (regra D43/D54/D55 do CalcPunc) e FSd da laje sem o cortante das vigas no nó

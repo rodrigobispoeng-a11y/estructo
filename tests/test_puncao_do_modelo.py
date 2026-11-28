@@ -258,3 +258,50 @@ def test_fsd_desconta_o_cortante_das_vigas_no_no_do_pilar():
     assert esf[0].f == pytest.approx(r_total - v_vigas, rel=1e-6)
     sem = dm.esforcos_do_pilar(proc, p5.id, (6.0, 6.0))
     assert sem[0].f == pytest.approx(r_total, rel=1e-9)
+
+
+# --- P.6d3: punção aberta pelo pilar no editor de armaduras de lajes ----------------------------------------------------
+def test_pilar_no_ponto_pela_secao_da_planta(pp):
+    _proj, ed, tipo, _res, _ = pp
+    assert dm.pilar_no_ponto(ed, tipo, (6.05, 5.95)).nome == "P5"        # dentro do 40 × 30 em (6; 6)
+    assert dm.pilar_no_ponto(ed, tipo, (6.30, 6.0)) is None              # 10 cm além da face direita (x = 6,20)
+    assert dm.pilar_no_ponto(ed, tipo, (6.0, 6.0), tolerancia=0.0).nome == "P5"
+
+
+def test_resumo_da_puncao_para_a_janela(pp):
+    """As linhas do resumo repetem os números do resultado (τSd ≤ τRd em C e C′, armadura) sem recalcular."""
+    _proj, _ed, _tipo, res, _ = pp
+    p5 = res["P5"]
+    linhas = dict(dm.resumo(p5))
+    r = p5.resultado
+    assert linhas["Posição"] == "Pilar interno"
+    assert linhas["Contorno C"] == f"τSd = {r.c.tau_sd:.2f} MPa ≤ τRd2 = {r.tau_rd2:.2f} MPa".replace(".", ",")
+    assert linhas["Contorno C′"].startswith(f"τSd = {r.c1.tau_sd:.2f}".replace(".", ","))
+    assert linhas["Situação"] in ("Atende", "Não atende")
+    assert "Armadura" in linhas
+
+
+def test_editor_de_lajes_abre_a_puncao_pelo_pilar(qtbot):
+    """P.6d3: no editor de armaduras de lajes, «Punção no pilar» + clique no P5 abre a janela com o resumo; clique fora
+    de pilar só avisa."""
+    from estructo.aplicacoes import laje_desenho as ld
+    from estructo.desenho import documento as dc
+    from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+    proj, ed, tipo = caso(carga=8.0)
+    doc = dc.DocumentoDesenho(tipo="armadura_laje", nome="Tipo - Armadura positiva", objetos=[],
+                              niveis=[dc.NivelDesenho(n, t) for n, t in ld.NIVEIS])
+    doc.aplicacao = {"tipo": "laje", "lajes": [la.id for la in tipo.lajes], "face": "inferior"}
+    j = JanelaDocumentoProjeto(doc, projeto=proj, edificio=ed)
+    qtbot.addWidget(j)
+    assert "editor.puncao_pilar" in j.ribbon.botoes
+    j.ferramenta_puncao()
+    assert j._clique_faixa((3.0, 3.0), False)                # meio da laje: sem pilar
+    assert "nenhum pilar" in j.mensagem.text()
+    j.ferramenta_puncao()
+    assert j._clique_faixa((6.0, 6.0), False)
+    dlg = j._dialogo_puncao
+    assert dlg.puncao.nome == "P5" and dict(dlg.linhas)["Posição"] == "Pilar interno"
+    assert dict(dlg.linhas)["FSd (maior combinação)"].endswith(" tf")
+    j.ferramenta_puncao()
+    assert j._clique_faixa((0.0, 0.0), False)                # P1 de canto também abre
+    assert j._dialogo_puncao.puncao.nome == "P1"

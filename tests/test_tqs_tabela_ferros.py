@@ -88,3 +88,55 @@ def test_viga_pelo_numero_do_desenho(tmp_path):
         (tmp_path / nome).write_bytes(b"")
     assert {k: v.name for k, v in mapa_de_vigas(tmp_path).items()} == {"V218": "00040218.DWG",
                                                                      "V201": "00040201.DWG"}
+
+
+def test_ca60_do_tqs_e_o_60a_do_estructo():
+    """D-791: o TQS chama o CA-60 de «60B»; o Estructo, de «60A». Estribo V201 N6 42 ø5 C=183 confere."""
+    from estructo.desenho.ferros import Posicao
+    est = [Posicao(elemento="V201", marca=6, aco="60A", bitola_mm=5.0, quantidade=42, comprimento_cm=183)]
+    assert tf.comparar("V201", est, [tf.PosicaoTQS("60B", 6, 5.0, 42, 183, 7686)]) == []
+    assert [d.mensagem for d in tf.comparar("V201", est, [tf.PosicaoTQS("50A", 6, 5.0, 42, 183, 7686)])] == [
+        "N6: aço 60A × 50A (Estructo × TQS)"]
+
+
+def test_pagina_nova_e_linha_fora_do_formato():
+    """Cabeçalho de página repetido no meio da V201 não vira elemento; posição com comprimento «VAR» não vira título."""
+    lst = LST.replace(" V201\n         50A    1     12.5      2              720             1440\n",
+                      " V201\n         50A    1     12.5      2              720             1440\n"
+                      "         50A    3       8      4              VAR             400\n"
+                      "\n Tabela de Ferros\n ================\n  Planta 003-XXX  25/07/26  22:01:17\n"
+                      "  -------------------------------------------------------------------\n"
+                      " ELEM    AÇO   POS     BIT   QUANT                  COMPRIMENTO\n")
+    t = tf.ler_tabela(lst)
+    assert list(t) == ["S1", "V201", "02-TERREO - ARMADURA POSITIVA"]
+    assert [p.pos for p in t["V201"]] == [1, 6]
+
+
+def test_tabela_ligada_na_importacao(tmp_path):
+    """`edificio_pasta.tabelas_de_ferros`: a sapata pelo nome, a laje pelo título «<planta> - ARMADURA POSITIVA»
+    (face inferior) e a negativa ausente avisada."""
+    from types import SimpleNamespace
+
+    from estructo.tqs.edificio_pasta import tabelas_de_ferros
+    (tmp_path / "003-XXX_TB.LST").write_bytes(LST.encode("cp1252"))
+    e = _sapata_s1([])
+    e.pavimentos[0].nome = "02-TERREO"
+    e.pavimentos[0].armadura_lajes_tqs = {"inferior": {"ferros": []}, "superior": {"ferros": []}}
+    avisos = tabelas_de_ferros(SimpleNamespace(pasta=tmp_path), e)
+    s1 = next(s for s in e.pavimentos[0].sapatas if s.nome == "S1")
+    assert s1.armadura_tqs["tabela"] == [["50A", 1, 10.0, 9, 138, 1242], ["50A", 2, 10.0, 9, 147, 1323]]
+    assert e.pavimentos[0].armadura_lajes_tqs["inferior"]["tabela"] == [["50A", 1, 6.3, 26, 184, 4784]]
+    assert "tabela" not in e.pavimentos[0].armadura_lajes_tqs["superior"]
+    assert avisos == [("tabela de ferros do TQS lida para 2 elemento(s) com armadura importada; "
+                       "sem tabela: 02-TERREO - ARMADURA NEGATIVA")]
+
+
+def test_viga_fora_do_formato_nao_toma_o_desenho_da_numerada(tmp_path):
+    """NOMVIG com PAR1 antes de V1: V1 fica com 00040001.DWG; PAR1 (ordem 1, desenho já tomado) fica sem desenho;
+    PAR3 sem número de viga vai pela ordem (3ª → 00040003.DWG)."""
+    from estructo.tqs.armadura_vigas import mapa_de_vigas
+    (tmp_path / "NOMVIG.DAT").write_bytes(b"0      VersM-co\r\n@AD0\r\nPAR1\r\n@ADJ\r\nV1\r\n@AOF\r\nPAR3\r\n")
+    for nome in ("00040001.DWG", "00040003.DWG"):
+        (tmp_path / nome).write_bytes(b"")
+    assert {k: v.name for k, v in mapa_de_vigas(tmp_path).items()} == {"V1": "00040001.DWG",
+                                                                     "PAR3": "00040003.DWG"}

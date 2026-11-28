@@ -2016,6 +2016,8 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
     armadura importada (`armadura_tqs["tabela"]`), e conferência posição a posição (aço, ø, quantidade, C ± 1 cm) no
     «TQS › Conferir com o Estructo», agora também com as sapatas; 27/27 sapatas do Guilherme-Anna conferem
   - [ ] T.6b Divergência para a Central de avisos e posição divergente sem virar ferro
+  - [ ] T.6c Resumo de aço da `_TB.LST` (peso por bitola) contra o resumo do Estructo. A tabela é a da listagem
+    `_TB.LST` do TQS, não a do DXF (texto, mesma informação; formato em `docs/inventario/TQS-TABELA-FERROS.md`)
 - [ ] T.7 Posições conferidas viram barras do editor 2D (ferro inteligente da Fase P) ligadas ao elemento importado, com
   origem «importado do TQS» e trava de cálculo (o Processar não recalcula nem apaga); tabela geral e resumo só pelo
   `estructo/desenho/tabela_aco.py`; desenho pelas pranchas do escritório

@@ -26,7 +26,7 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QAction, QActionGroup
+from PySide6.QtGui import QAction, QActionGroup, QColor
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QScrollArea, QSizePolicy, QSlider, QSplitter,
     QTableWidget, QTableWidgetItem, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
@@ -134,6 +134,37 @@ def tabela_de_cores(legenda: ve.LegendaTQS, lo: float, hi: float):
     return lut
 
 
+def barra_de_legenda(lut, unidade: str, texto: int = 11):
+    """A legenda do TQS: no canto superior esquerdo, «Unidade: …» em cima, 14 faixas e 15 rótulos nas divisas."""
+    from vtkmodules.vtkRenderingAnnotation import vtkScalarBarActor
+    barra = vtkScalarBarActor()
+    barra.SetLookupTable(lut)
+    barra.SetMaximumNumberOfColors(ve.N_FAIXAS)
+    barra.SetTitle(f"Unidade: {unidade}")
+    barra.UnconstrainedFontSizeOn()
+    barra.SetVerticalTitleSeparation(10)
+    barra.SetNumberOfLabels(ve.N_FAIXAS + 1)
+    barra.SetLabelFormat("%-#6.2f")
+    barra.SetTextPositionToSucceedScalarBar()
+    barra.SetBarRatio(0.22)
+    barra.SetMaximumWidthInPixels(110)
+    barra.SetMaximumHeightInPixels(560)
+    barra.DrawTickLabelsOn()
+    barra.GetPositionCoordinate().SetCoordinateSystemToNormalizedViewport()
+    barra.GetPositionCoordinate().SetValue(0.012, 0.30)
+    barra.SetWidth(0.10)
+    barra.SetHeight(0.66)
+    for tp in (barra.GetTitleTextProperty(), barra.GetLabelTextProperty()):
+        tp.SetColor(*COR_TEXTO_LEGENDA)
+        tp.SetFontFamilyToCourier()
+        tp.SetFontSize(int(texto) + 4)          # o TQS escreve a legenda maior que os valores
+        tp.SetItalic(False)
+        tp.SetBold(False)
+        tp.SetShadow(False)
+    barra.GetTitleTextProperty().SetJustificationToLeft()
+    return barra
+
+
 def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valores: str = "extremos",
                      texto: int = 11, selecionadas: frozenset[str] = frozenset(),
                      opacidade: float = OPACIDADE_DIAGRAMA) -> dict[str, list]:
@@ -143,7 +174,6 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
     from vtkmodules.vtkCommonCore import vtkDoubleArray, vtkPoints, vtkStringArray, vtkIntArray
     from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
     from vtkmodules.vtkRenderingCore import vtkActor, vtkActor2D, vtkPolyDataMapper
-    from vtkmodules.vtkRenderingAnnotation import vtkScalarBarActor
     from vtkmodules.vtkRenderingLabel import vtkLabelPlacementMapper, vtkPointSetToLabelHierarchy
 
     deformada = cena.grandeza == "D"
@@ -315,32 +345,180 @@ def atores_diagramas(cena: ve.Cena3D, escala: float, colorido: bool = True, valo
         saida["valores"] = [a]
     if colorido or deformada:
         # a legenda do TQS: no canto superior esquerdo, «Unidade: …» em cima, 14 faixas e 15 rótulos nas divisas
-        barra = vtkScalarBarActor()
-        barra.SetLookupTable(lut)
-        barra.SetMaximumNumberOfColors(ve.N_FAIXAS)
-        barra.SetTitle(f"Unidade: {unidade}")
-        barra.UnconstrainedFontSizeOn()
-        barra.SetVerticalTitleSeparation(10)
-        barra.SetNumberOfLabels(ve.N_FAIXAS + 1)
-        barra.SetLabelFormat("%-#6.2f")
-        barra.SetTextPositionToSucceedScalarBar()
-        barra.SetBarRatio(0.22)
-        barra.SetMaximumWidthInPixels(110)
-        barra.SetMaximumHeightInPixels(560)
-        barra.DrawTickLabelsOn()
-        barra.GetPositionCoordinate().SetCoordinateSystemToNormalizedViewport()
-        barra.GetPositionCoordinate().SetValue(0.012, 0.30)
-        barra.SetWidth(0.10)
-        barra.SetHeight(0.66)
-        for tp in (barra.GetTitleTextProperty(), barra.GetLabelTextProperty()):
-            tp.SetColor(*COR_TEXTO_LEGENDA)
-            tp.SetFontFamilyToCourier()
-            tp.SetFontSize(int(texto) + 4)          # o TQS escreve a legenda maior que os valores
-            tp.SetItalic(False)
-            tp.SetBold(False)
-            tp.SetShadow(False)
-        barra.GetTitleTextProperty().SetJustificationToLeft()
-        saida["legenda"] = [barra]
+        saida["legenda"] = [barra_de_legenda(lut, unidade, texto)]
+    return saida
+
+
+def atores_flechas(fl, ampliacao: float = 0.0, opacidade_laje: float = 1.0, isolinhas: bool = True,
+                   texto: int = 11, selecionado: str = "", linha: dict | None = None) -> dict[str, list]:
+    """Atores VTK das flechas da grelha (`analitico.flechas_grelha`, sem Qt; pedido do Eng. Rodrigo de 28/11/2026):
+    «lajes» (superfície de cada laje na cor contínua da paleta do TQS, opacidade ajustável), «isolinhas» (nas divisas
+    das 14 faixas da legenda), «vigas» (eixo grosso pintado pela flecha), «selecao» e «legenda» (em cm, como o TQS).
+    `ampliacao` > 0: deformada, z − ampliação·w (perspectiva); 0: plana na cota da grelha."""
+    from vtkmodules.vtkCommonCore import vtkDoubleArray, vtkPoints, vtkUnsignedCharArray
+    from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
+    from vtkmodules.vtkFiltersCore import vtkContourFilter
+    from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+    lo, hi = fl.minimo * 100.0, fl.maximo * 100.0           # cm
+    legenda = ve.legenda_tqs(lo, hi)
+    lut = tabela_de_cores(legenda, lo, hi)
+    z0 = {}
+    for _t, e, i, j in fl.barras:
+        z0.setdefault(e, fl.nos[i][2])
+
+    def rgb(v):
+        return [int(round(255 * c)) for c in ve.cor_tqs(v, lo, hi, legenda)]
+
+    def poly_de(pontos, celulas, valores, linhas=False):
+        pts, cel, val, cor = vtkPoints(), vtkCellArray(), vtkDoubleArray(), vtkUnsignedCharArray()
+        val.SetName("flecha")
+        cor.SetName("cores")
+        cor.SetNumberOfComponents(3)
+        for p, v in zip(pontos, valores):
+            pts.InsertNextPoint(*p)
+            val.InsertNextValue(v)
+            cor.InsertNextTypedTuple(rgb(v))
+        for c in celulas:
+            cel.InsertNextCell(len(c), c)
+        poly = vtkPolyData()
+        poly.SetPoints(pts)
+        (poly.SetLines if linhas else poly.SetPolys)(cel)
+        poly.GetPointData().SetScalars(cor)
+        poly.GetPointData().AddArray(val)
+        return poly
+
+    def ator(poly, opacidade=1.0, largura=None):
+        m = vtkPolyDataMapper()
+        m.SetInputData(poly)
+        m.SetScalarModeToUsePointFieldData()
+        m.SelectColorArray("cores")
+        m.SetColorModeToDirectScalars()
+        m.ScalarVisibilityOn()
+        a = vtkActor()
+        a.SetMapper(m)
+        a.GetProperty().LightingOff()
+        a.GetProperty().SetOpacity(opacidade)
+        if largura:
+            a.GetProperty().SetLineWidth(largura)
+        return a
+    saida: dict[str, list] = {}
+    pontos, celulas, valores = [], [], []
+    for laje_id, (pts, tri) in fl.campos.items():
+        base, z = len(pontos), z0.get(laje_id, 0.0)
+        pontos += [(x, y, z - ampliacao * w) for x, y, w in pts]
+        valores += [w * 100.0 for _x, _y, w in pts]
+        celulas += [tuple(base + k for k in t) for t in tri]
+    if celulas:
+        poly = poly_de(pontos, celulas, valores)
+        saida["lajes"] = [ator(poly, opacidade_laje)]
+        if isolinhas and hi > lo:
+            poly.GetPointData().SetActiveScalars("flecha")
+            iso = vtkContourFilter()
+            iso.SetInputData(poly)
+            for k, v in enumerate(legenda.rotulos[1:-1]):
+                iso.SetValue(k, v)
+            iso.Update()
+            m = vtkPolyDataMapper()
+            m.SetInputConnection(iso.GetOutputPort())
+            m.ScalarVisibilityOff()
+            a = vtkActor()
+            a.SetMapper(m)
+            a.GetProperty().SetColor(0.08, 0.08, 0.08)
+            a.GetProperty().SetLineWidth(1.0)
+            a.GetProperty().LightingOff()
+            a.n_linhas = iso.GetOutput().GetNumberOfCells()
+            saida["isolinhas"] = [a]
+    pv, cv, vv, ps, cs = [], [], [], [], []
+    for t, e, i, j in fl.barras:
+        if t != "viga":
+            continue
+        for lista_p, lista_c, lista_v in ((pv, cv, vv),) + (((ps, cs, []),) if e == selecionado else ()):
+            base = len(lista_p)
+            for n in (i, j):
+                x, y, z = fl.nos[n]
+                lista_p.append((x, y, z - ampliacao * fl.w.get(n, 0.0) + 0.01))
+                lista_v.append(fl.w.get(n, 0.0) * 100.0)
+            lista_c.append((base, base + 1))
+    if cv:
+        saida["vigas"] = [ator(poly_de(pv, cv, vv, linhas=True), 1.0, 5.0)]
+    if cs:
+        a = ator(poly_de(ps, cs, [0.0] * len(ps), linhas=True), 1.0, 8.0)
+        a.GetMapper().ScalarVisibilityOff()
+        a.GetProperty().SetColor(*COR_SELECAO)
+        saida["selecao"] = [a]
+    # o ponto de flecha máxima (pedido de 28/11 17h07): esfera branca e o valor; o máximo de cada laje com o valor
+    from vtkmodules.vtkFiltersSources import vtkSphereSource
+    from vtkmodules.vtkRenderingCore import vtkBillboardTextActor3D
+    xs = [p[:2] for p in fl.nos.values()] or [(0.0, 0.0)]
+    diag = math.dist(tuple(min(p[k] for p in xs) for k in range(2)), tuple(max(p[k] for p in xs) for k in range(2)))
+
+    def rotulo(texto_, ponto, cor, tamanho):
+        t = vtkBillboardTextActor3D()
+        t.SetInput(texto_)
+        t.SetPosition(*ponto)
+        tp = t.GetTextProperty()
+        tp.SetFontSize(tamanho)
+        tp.SetColor(*cor)
+        tp.SetBold(True)
+        tp.SetJustificationToCentered()
+        tp.SetVerticalJustificationToBottom()
+        tp.SetBackgroundColor(*COR_FUNDO_TQS)          # legível sobre qualquer faixa de cor
+        tp.SetBackgroundOpacity(0.65)
+        return t
+    rotulos = []
+    for f in fl.lajes:
+        z = z0.get(f.laje_id, 0.0) - ampliacao * f.ai + 0.02 * diag
+        rotulos.append(rotulo(f"{f.nome} {_fmt(f.at * 100)}", (f.ponto[0], f.ponto[1], z), (0.95, 0.95, 0.95),
+                              int(texto)))
+    maximo = fl.ponto_maximo()
+    if maximo is not None:
+        n, wmax = maximo
+        x, y, z = fl.nos[n]
+        z -= ampliacao * wmax
+        esfera = vtkSphereSource()
+        esfera.SetCenter(x, y, z)
+        esfera.SetRadius(0.012 * max(diag, 1.0))
+        esfera.SetThetaResolution(20)
+        esfera.SetPhiResolution(12)
+        m = vtkPolyDataMapper()
+        m.SetInputConnection(esfera.GetOutputPort())
+        a = vtkActor()
+        a.SetMapper(m)
+        a.GetProperty().SetColor(1.0, 1.0, 1.0)
+        a.GetProperty().LightingOff()
+        saida["maximo"] = [a, rotulo(f"máx {_fmt(wmax * 100)} cm", (x, y, z + 0.035 * max(diag, 1.0)),
+                                     (1.0, 1.0, 1.0), int(texto) + 3)]
+    if rotulos:
+        saida["valores"] = rotulos
+    if linha is not None:                       # reta entre dois pontos: distorção e flecha relativa
+        pts, cel = vtkPoints(), vtkCellArray()
+        zc = sum(z0.values()) / len(z0) if z0 else 0.0
+        (ax, ay), (bx, by) = linha["a"], linha["b"]
+        ids = []
+        for s_, w_ in zip(linha["s"], linha["w"]):
+            t = s_ / linha["L"] if linha["L"] else 0.0
+            ids.append(pts.InsertNextPoint(ax + t * (bx - ax), ay + t * (by - ay), zc - ampliacao * w_ + 0.02))
+        cel.InsertNextCell(len(ids), ids)
+        corda = [pts.InsertNextPoint(ax, ay, zc - ampliacao * linha["wa"] + 0.02),
+                 pts.InsertNextPoint(bx, by, zc - ampliacao * linha["wb"] + 0.02)]
+        cel.InsertNextCell(2, corda)
+        poly = vtkPolyData()
+        poly.SetPoints(pts)
+        poly.SetLines(cel)
+        m = vtkPolyDataMapper()
+        m.SetInputData(poly)
+        a = vtkActor()
+        a.SetMapper(m)
+        a.GetProperty().SetColor(1.0, 1.0, 1.0)
+        a.GetProperty().SetLineWidth(3.0)
+        a.GetProperty().LightingOff()
+        sm = linha["s_max"] / linha["L"] if linha["L"] else 0.0
+        meio = (ax + sm * (bx - ax), ay + sm * (by - ay), zc + 0.05 * max(diag, 1.0))
+        dist = linha["distorcao"]
+        txt = (f"L = {_fmt(linha['L'])} m   distorção = {'1/' + str(round(1 / dist)) if dist > 1e-9 else '0'}   "
+               f"flecha relativa = {_fmt(linha['flecha_relativa'] * 100)} cm")
+        saida["linha"] = [a, rotulo(txt, meio, (1.0, 1.0, 1.0), int(texto) + 2)]
+    saida["legenda"] = [barra_de_legenda(lut, "cm", texto)]
     return saida
 
 
@@ -358,6 +536,38 @@ class VistaEsforcos(VistaAnalitica3D):
         self.renderer.cor_transparente = COR_VOLUMETRIA_ESFORCOS
         self.renderer.cor_aresta_transparente = COR_ARESTA_VOLUMETRIA_ESFORCOS
         self.renderer.opacidade_aresta_transparente = OPACIDADE_ARESTA_VOLUMETRIA_ESFORCOS
+
+    clique_livre = None                        # «Reta» das flechas: recebe o ponto (x, y, z) clicado
+
+    def clicar(self, x: int, y: int, aditivo: bool = False) -> str:
+        if self.clique_livre is not None:
+            ponto = self.ponto_clicado(x, y)
+            if ponto is not None:
+                self.clique_livre(ponto)
+            return ""
+        return super().clicar(x, y, aditivo)
+
+    def ponto_clicado(self, x: int, y: int, z_plano: float | None = None):
+        """O ponto do mundo sob o pixel: o da superfície desenhada (lajes das flechas) ou, no vazio, o do raio da câmera
+        com o plano horizontal `z_plano` (padrão: o ponto focal)."""
+        from vtkmodules.vtkRenderingCore import vtkCellPicker
+        ren = self.renderer.ren
+        picker = vtkCellPicker()
+        picker.SetTolerance(0.0005)
+        if picker.Pick(x, y, 0.0, ren):
+            return tuple(picker.GetPickPosition())
+        pontos = []
+        for profundidade in (0.0, 1.0):
+            ren.SetDisplayPoint(x, y, profundidade)
+            ren.DisplayToWorld()
+            px, py, pz, pw = ren.GetWorldPoint()
+            pontos.append((px / pw, py / pw, pz / pw))
+        (x0, y0, z0), (x1, y1, z1) = pontos
+        zp = ren.GetActiveCamera().GetFocalPoint()[2] if z_plano is None else z_plano
+        if abs(z1 - z0) < 1e-12:
+            return None
+        t = (zp - z0) / (z1 - z0)
+        return x0 + t * (x1 - x0), y0 + t * (y1 - y0), zp
 
     def definir_fundo_escuro(self, escuro: bool) -> None:
         """O fundo escuro aqui é o grafite do visualizador do TQS (o claro continua o do tema)."""
@@ -427,6 +637,8 @@ class VisualizadorEsforcos(QWidget):
         self.modo_valores = "extremos"
         self.tipos = {"pilar", "viga", "laje"}
         self.direcoes: set[str] | None = None
+        self.flechas = None                     # `flechas_grelha.FlechasGrelha` do pavimento (botão «Flechas»)
+        self._flechas_cache: dict[str, object] = {}
 
         # --- região 2: barra de seleção. Pedido de 27/11/2026 18h58: em vez dos menus Selecionar e Visualizar,
         # botões que se marcam e desmarcam, em grupos com nome (como um ribbon), e o acesso rápido em cima.
@@ -736,6 +948,47 @@ class VisualizadorEsforcos(QWidget):
         self.acao_limpar_medidas = self._acao("Limpar", "limpar_medicoes", "Apaga as medidas da vista.",
                                               marcavel=False)
         self.acao_limpar_medidas.triggered.connect(lambda: self.vista.limpar_medicoes())
+        # Flechas (pedido do Eng. Rodrigo, 28/11/2026): verificação das flechas de lajes e vigas na grelha do
+        # pavimento, em planta ou perspectiva, com escala de cor, isolinhas e a deformada das lajes
+        self.acao_flechas = self._acao("Flechas", "flechas_grelha", "Verifica as flechas de lajes e vigas na grelha "
+                                       "do pavimento (combinação quase permanente, rigidez de Branson, fluência) e "
+                                       "mostra o deslocamento em escala de cor, com isolinhas.", nome="flechasGrelha")
+        self.acao_flechas.toggled.connect(self._flechas_mudou)
+        self.acoes_vista_flechas = QActionGroup(self)
+        for rotulo, chave, ic, dica in (("Planta", "topo", "planta", "Vista de cima, sem a deformada."),
+                                        ("Perspectiva", "iso", "vista_iso",
+                                         "Vista em perspectiva com a deformada ampliada.")):
+            a = self._acao(rotulo, ic, dica, marcada=chave == "iso")
+            a.setData(chave)
+            a.triggered.connect(lambda _c=False: self._vista_flechas())
+            self.acoes_vista_flechas.addAction(a)
+        self.acoes_verificacao = QActionGroup(self)
+        from estructo.analitico.flechas_grelha import VERIFICACOES
+        for chave, (titulo, den, descricao) in VERIFICACOES.items():
+            a = self._acao(f"{titulo.split()[0]} ℓ/{den}", None, f"{titulo} (Tabela 13.3, ℓ/{den}): {descricao}.",
+                           marcada=chave == "visual")
+            a.setData(chave)
+            a.triggered.connect(lambda _c=False: self._verificacao_mudou())
+            self.acoes_verificacao.addAction(a)
+        # reta entre dois pontos (pedido de 28/11 17h08): distorção e flecha relativa à corda
+        self.acao_reta = self._acao("Reta", "reta_flechas", "Clique dois pontos na planta: a reta mostra a "
+                                    "distorção |Δw|/L e a flecha relativa à corda entre eles.", nome="retaFlechas")
+        self.acao_reta.toggled.connect(self._reta_mudou)
+        self._reta_pontos: list = []
+        self.linha_flechas = None
+        self.acao_isolinhas = self._acao("Isolinhas", "isolinhas", "Linhas de mesma flecha nas divisas das faixas da "
+                                         "legenda.", marcada=True, nome="isolinhasFlechas")
+        self.acao_isolinhas.toggled.connect(lambda _v: self._desenhar_diagramas())
+        self.ampliacao_flechas = self._deslizante("Deformada", 0, 500, 100, self._desenhar_diagramas, " %")
+        self.ampliacao_flechas.setObjectName("ampliacaoFlechas")
+        self.ampliacao_flechas.setToolTip("Ampliação da deformada em perspectiva: 100 % = a maior flecha com 8 % do "
+                                          "tamanho do pavimento; 0 % = plana.")
+        self.transparencia_lajes = self._deslizante("Transparência", 0, 90, 0, self._desenhar_diagramas, " %")
+        self.transparencia_lajes.setObjectName("transparenciaLajesFlechas")
+        self.transparencia_lajes.setToolTip("Transparência das lajes: 0 % sólidas.")
+        for a in (self.acao_flechas, self.acao_isolinhas, self.acao_reta, *self.acoes_vista_flechas.actions(),
+                  *self.acoes_verificacao.actions()):
+            a.setEnabled(False)
         self.acao_ocultar = self._acao("Ocultar", "ocultar", "Oculta o elemento escolhido na árvore ou na vista.",
                                        marcavel=False)
         self.acao_ocultar.triggered.connect(self.ocultar_selecionado)
@@ -760,6 +1013,11 @@ class VisualizadorEsforcos(QWidget):
             ("Medir", [self._botao(a) for a in self.acoes_medir.actions()]
              + [self._botao(self.acao_limpar_medidas)]),
             ("Isolar", [self._botao(self.acao_ocultar), self._botao(self.acao_mostrar)]),
+            ("Flechas", [self._botao(self.acao_flechas)]
+             + [self._botao(a, True) for a in self.acoes_verificacao.actions()]
+             + [self._botao(a) for a in self.acoes_vista_flechas.actions()] + [self._botao(self.acao_isolinhas),
+                                                                                self._botao(self.acao_reta)]
+             + [self._coluna_deslizantes(self.ampliacao_flechas, self.transparencia_lajes)]),
         ]
 
     # --- dados ------------------------------------------------------------------------------------------------------
@@ -798,6 +1056,10 @@ class VisualizadorEsforcos(QWidget):
         pav = va.chave_da_grelha(chave)[0] if chave else None
         for c in (self.piso_inicial, self.piso_final):          # grelha: um pavimento só
             c.setEnabled(not pav)
+        self.acao_flechas.setEnabled(bool(pav))                 # as flechas são da grelha do pavimento
+        if not pav and self.acao_flechas.isChecked():
+            self.acao_flechas.setChecked(False)
+        self.flechas = None
         # grelha («só o pavimento», 28/11/2026 10h31): o modelo 3D mostra só a ocorrência do pavimento na cota da grelha
         z_grelha = max((n.z for n in snap.nos), default=0.0) if pav else None
         self.vista.renderer.filtro_transparente = (
@@ -810,6 +1072,9 @@ class VisualizadorEsforcos(QWidget):
         self._arvore()
         self.redesenhar()
         self.vista.vista_padrao("iso")            # grelha também em perspectiva: os diagramas ficam em pé, como no TQS
+        if pav and self.acao_flechas.isChecked():
+            self._flechas_mudou(True)
+            return
         self._enquadrar_barras()
 
     def _enquadrar_barras(self) -> None:
@@ -912,6 +1177,19 @@ class VisualizadorEsforcos(QWidget):
             for a in lista:
                 ren.RemoveViewProp(a)
         self._atores = {}
+        if self.flechas is not None and self.acao_flechas.isChecked():
+            self._atores = atores_flechas(self.flechas, self._ampliacao(), 1.0 - self.transparencia_lajes.value() / 100,
+                                          self.acao_isolinhas.isChecked(), self.texto.value(), self.selecionado,
+                                          self.linha_flechas)
+            # a malha das barras de laje e o eixo das vigas sem cor ficam por baixo da superfície deformada: somem
+            for k in ("laje", "viga"):
+                for a in self.vista._atores_analiticos.get(k, []):
+                    a.SetVisibility(False)
+            for lista in self._atores.values():
+                for a in lista:
+                    ren.AddViewProp(a)
+            self.vista.desenhar()
+            return
         if self.cena is not None:
             sel = frozenset(b for b, d in self.cena.diagramas.items() if d.elemento_id == self.selecionado)
             self._atores = atores_diagramas(self.cena, self.escala(), self.colorido, self.modo_valores,
@@ -1001,6 +1279,9 @@ class VisualizadorEsforcos(QWidget):
         self.selecionado = elemento_id
         if mudou:
             self._desenhar_diagramas()
+        if self.flechas is not None and self.acao_flechas.isChecked():
+            self._tabela_flechas()
+            return
         if not elemento_id or self.dados is None:
             self.titulo_dados.setText("Dados do elemento: clique numa barra ou na árvore")
             self.tabela.setRowCount(0)
@@ -1030,6 +1311,133 @@ class VisualizadorEsforcos(QWidget):
             for col, txt in enumerate(linha):
                 it = QTableWidgetItem(txt)
                 it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                self.tabela.setItem(r, col, it)
+
+    # --- flechas ----------------------------------------------------------------------------------------------------
+    def _calcular_flechas(self, pav_id: str):
+        from estructo.analitico import flechas_grelha as fg
+        def funcao():
+            return fg.calcular(self.projeto, self.edificio, pav_id)
+        if not self._segundo_plano:
+            return funcao()
+        from estructo_ui.janelas.em_segundo_plano import executar
+        return executar(funcao, "Calculando as flechas da grelha (combinação quase permanente)", self)
+
+    def _flechas_mudou(self, ligado: bool) -> None:
+        for a in (self.acao_isolinhas, self.acao_reta, *self.acoes_vista_flechas.actions(),
+                  *self.acoes_verificacao.actions()):
+            a.setEnabled(bool(ligado))
+        if not ligado and self.acao_reta.isChecked():
+            self.acao_reta.setChecked(False)
+        if not ligado:
+            self.flechas = None
+            self.vista.redesenhar_analitico()      # a malha das lajes e as vigas voltam
+            self.redesenhar()
+            self.escolher(self.selecionado)
+            return
+        chave = self.modelo.currentData() or ""
+        pav = va.chave_da_grelha(chave)[0] if chave else None
+        if not pav:
+            return
+        if chave not in self._flechas_cache:
+            try:
+                self._flechas_cache[chave] = self._calcular_flechas(pav)
+            except (ValueError, KeyError, RuntimeError) as erro:
+                self.titulo_dados.setText(f"Flechas não calculadas: {erro}")
+                self.acao_flechas.setChecked(False)
+                return
+        self.flechas = self._flechas_cache[chave]
+        if self.flechas is None:                # cancelado
+            self.acao_flechas.setChecked(False)
+            return
+        self.flechas.atual = self.acoes_verificacao.checkedAction().data()
+        self._vista_flechas()
+        self._tabela_flechas()
+
+    def _ampliacao(self) -> float:
+        """Fator da deformada: em planta 0; em perspectiva a maior flecha vira 8 % do pavimento × o deslizante."""
+        if self.flechas is None or self.acoes_vista_flechas.checkedAction().data() == "topo":
+            return 0.0
+        xs = [p[:2] for p in self.flechas.nos.values()] or [(0.0, 0.0)]
+        diag = math.dist(tuple(min(p[k] for p in xs) for k in range(2)), tuple(max(p[k] for p in xs) for k in range(2)))
+        wmax = max(abs(self.flechas.maximo), abs(self.flechas.minimo), 1e-9)
+        return 0.08 * max(diag, 1.0) / wmax * self.ampliacao_flechas.value() / 100.0
+
+    def _vista_flechas(self) -> None:
+        self._desenhar_diagramas()
+        self.vista.vista_padrao(self.acoes_vista_flechas.checkedAction().data())
+        self._enquadrar_barras()
+
+    def _verificacao_mudou(self) -> None:
+        if self.flechas is None:
+            return
+        self.flechas.atual = self.acoes_verificacao.checkedAction().data()
+        self._refazer_linha()
+        self._desenhar_diagramas()
+        self._tabela_flechas()
+
+    def _reta_mudou(self, ligado: bool) -> None:
+        self._reta_pontos = []
+        if not ligado:
+            self.linha_flechas = None
+            self._desenhar_diagramas()
+        self.vista.clique_livre = self._ponto_da_reta if ligado else None
+
+    def _ponto_da_reta(self, ponto) -> None:
+        """Clique na vista com «Reta» ligada: o 1º ponto espera o 2º; o 2º desenha a reta com a distorção."""
+        self._reta_pontos = (self._reta_pontos + [tuple(ponto[:2])])[-2:]
+        if len(self._reta_pontos) == 2:
+            self.definir_reta(*self._reta_pontos)
+            self._reta_pontos = []
+
+    def definir_reta(self, a, b) -> dict | None:
+        from estructo.analitico import flechas_grelha as fg
+        if self.flechas is None:
+            return None
+        self.linha_flechas = fg.linha_entre_pontos(self.flechas, a, b)
+        self._desenhar_diagramas()
+        r = self.linha_flechas
+        dist = r["distorcao"]
+        self.titulo_dados.setText(f"Reta: L = {_fmt(r['L'])} m • wa = {_fmt(r['wa'] * 100)} cm • wb = "
+                                  f"{_fmt(r['wb'] * 100)} cm • distorção = "
+                                  f"{('1/' + str(round(1 / dist))) if dist > 1e-9 else '0'} • flecha relativa = "
+                                  f"{_fmt(r['flecha_relativa'] * 100)} cm a {_fmt(r['s_max'])} m")
+        return r
+
+    def _refazer_linha(self) -> None:
+        if self.linha_flechas is not None:
+            from estructo.analitico import flechas_grelha as fg
+            self.linha_flechas = fg.linha_entre_pontos(self.flechas, self.linha_flechas["a"], self.linha_flechas["b"])
+
+    def _tabela_flechas(self) -> None:
+        """A verificação escolhida de todas as lajes e vigas do pavimento na tabela; o que não passa em vermelho."""
+        fl = self.flechas
+        ver = fl.verificacao
+        nao = sum(not f.ok for f in fl.lajes) + sum(not v.ok for v in fl.vigas)
+        self.titulo_dados.setText(f"{ver.titulo} (ℓ/{ver.lim_den}) • {ver.combinacao} • máx {_fmt(fl.maximo * 100)} cm"
+                                  " • " + ("todas atendem" if not nao else f"{nao} não atende(m)"))
+        cab = ["Elemento", "Vão", "ℓ (m)", "Flecha (cm)", "Limite (cm)", "Situação"]
+        linhas = [(f.laje_id, [f.nome, "balanço" if f.balanco else "", _fmt(f.vao), _fmt(f.at * 100),
+                               _fmt(f.lim * 100), "atende" if f.ok else "NÃO ATENDE"], f.ok) for f in fl.lajes]
+        for v in fl.vigas:
+            f = v.flecha
+            linhas.append((v.viga_id, [v.nome, f"{v.vao}" + (" (balanço)" if f.balanco else ""), _fmt(f.vao),
+                                       _fmt(v.at * 100), _fmt(v.lim * 100), "atende" if v.ok else "NÃO ATENDE"],
+                           v.ok))
+        self.tabela.setColumnCount(len(cab))
+        self.tabela.setHorizontalHeaderLabels(cab)
+        self.tabela.setRowCount(len(linhas))
+        for r, (eid, linha, ok) in enumerate(linhas):
+            for col, txt in enumerate(linha):
+                it = QTableWidgetItem(txt)
+                it.setTextAlignment((Qt.AlignmentFlag.AlignLeft if col == 0 else Qt.AlignmentFlag.AlignRight)
+                                    | Qt.AlignmentFlag.AlignVCenter)
+                if not ok:
+                    it.setForeground(QColor("#d32f2f"))
+                if eid == self.selecionado:
+                    f = it.font()
+                    f.setBold(True)
+                    it.setFont(f)
                 self.tabela.setItem(r, col, it)
 
     def closeEvent(self, evento) -> None:  # noqa: N802 (nome do Qt)

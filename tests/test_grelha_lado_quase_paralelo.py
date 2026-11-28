@@ -8,8 +8,8 @@ Caso: o da grelha do pavimento (laje 4,00 × 2,50 nos eixos das vigas 20 × 50, 
 malha em x = 0,13, com a V3 inclinada: de (0; 0) a (0,01; 2,50), 0,23°. A face da V3 vai de x = 0,10 a 0,11 (mais
 0,004·y): a linha x = 0,13 fica a 2 a 3 cm dela em todo o vão, abaixo dos 5 cm, e sai; as outras ficam.
 """
-from tests.test_grelha_discretizacao_k3d6b import _com, _linhas
-from tests.test_grelha_pavimento import _gerar
+from test_grelha_discretizacao_k3d6b import _com, _linhas
+from test_grelha_pavimento import _gerar
 
 
 def test_linha_perto_de_lado_quase_paralelo_sai():

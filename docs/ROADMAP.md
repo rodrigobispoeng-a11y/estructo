@@ -1974,7 +1974,7 @@ com arquivo sintético montado à mão a partir do formato documentado em `docs/
       sem travar a Central, pilar que nasce sobre pilar (D-793)
     - [x] T.1b2 (28/11/2026) Molas G7 como o GREFOR.LST do TQS (D-794, decisão do Rodrigo): viga inclinada pelas
       cordas, pilar circular como corda × diâmetro, Σ pelos pés-direitos; 129 de 138 apoios do Guilherme-Anna a 2 %
-    - [ ] T.1b3 O que ainda segura o Guilherme-Anna: G7 do pilar vinculado no solo em planta elevada (feito, D-794
+    - [x] T.1b3 (29/11/2026) O que ainda segurava o Guilherme-Anna: G7 do pilar vinculado no solo em planta elevada (feito, D-794
       item 4), mudança de seção dentro do pilar sem nó na grelha (feito, mecanismo do ático), P1 do pórtico com viga
       inclinada e trecho curto (feito, D-795), linha da malha perto de lado quase paralelo (feito, D-796, era o
       S3-RESIDUO); o processamento global do Guilherme-Anna (pórtico e vigas) termina sem erro

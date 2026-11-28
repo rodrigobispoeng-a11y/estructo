@@ -8,12 +8,12 @@ entre as faces do P2 além do nó do apoio; a grelha resolve; as barras à esque
 """
 from __future__ import annotations
 
+from test_grelha_pavimento import _pilar
+
 from estructo.analitico import cargas, grelha
 from estructo.analitico.solver import snapshot as ss
 from estructo.modelo import Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
-
-from test_grelha_pavimento import _pilar
 
 
 def test_mudanca_de_secao_dentro_do_pilar_nao_cria_no():

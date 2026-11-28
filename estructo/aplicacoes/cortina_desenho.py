@@ -110,7 +110,7 @@ def dados_do_trecho(cortina, trecho, seg: dict, cota_planta: float) -> dict:
 
 
 def _longarinas_do_trecho(trecho, seg: dict) -> list[dict]:
-    """P.6h8d: a armação de cada longarina (`fundacoes.cortinas.longarina`, D-698), serializável."""
+    """P.6h8d: a armação de cada longarina (`fundacoes.cortinas.longarina`, D-721), serializável."""
     from dataclasses import asdict
 
     from estructo.fundacoes.cortinas import longarina as lg
@@ -719,7 +719,7 @@ def longarina(d: dict, a: dict, nome: str | None = None):
     longarina é detalhada igual uma viga convencional, com os respectivos ajustes necessários»), como a viga de
     coroamento: as estacas do trecho como apoios inteiros (a longarina vai da face externa da primeira estaca à da
     última, (n − 1)·s + D, como a viga de coroamento cobre as estacas das pontas; o motor quantifica o concreto em L,
-    item 8.54) e a armação de `fundacoes.cortinas.longarina` (D-698):
+    item 8.54) e a armação de `fundacoes.cortinas.longarina` (D-721):
     as duas barras de canto de cima e de baixo e as intermediárias das faces verticais como pele, retas de cobrimento a
     cobrimento; estribos fechados de 2 ramos. Elemento «<nome>-L<k>»."""
     elemento = f"{nome or d['nome']}-L{a['linha']}"

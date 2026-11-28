@@ -91,3 +91,37 @@ def test_entradas_recusadas():
     from estructo.fundacoes.blocos.contrato import Carregamento
     with pytest.raises(ValueError, match="nada a otimizar"):
         tp.otimizar(bloco_quatro(), Carregamento("C", {}, com_peso_proprio=True), passo=PASSO)
+
+
+def test_densidade_ao_longo_das_barras_da_trelica(problema):
+    """As bielas do B3 do mesmo bloco passam por onde a otimização pôs material: densidade média ao longo delas acima
+    da média do bloco; as barras sem força ficam de fora."""
+    from estructo.fundacoes.blocos import bielas as bt
+    b = bloco_quatro()
+    r = tp.otimizar(b, so_n(2000), fracao=0.3, passo=PASSO, problema=problema, max_iter=40)
+    tre = bt.calcular(b, so_n(2000), beta=1.0, d_linha=0.1, tg_min=1.0)
+    linhas = tp.densidade_nas_barras(r, tre)
+    v = problema.volumes
+    media = float(v @ r.densidade) / v.sum()
+    bielas = [x for x in linhas if x.tipo == "biela"]
+    assert bielas and all(x.forca < 0 for x in bielas)
+    assert np.mean([x.densidade for x in bielas]) > media
+    assert len(linhas) == sum(1 for x in tre.barras if abs(x.forca) >= 1e-6 and x.barra.ativa)
+
+
+def test_aba_topologia_na_janela_do_solido(qtbot):
+    """Q.5g3b: a aba «Topologia (B5)» otimiza a combinação mostrada, desenha só os elementos com ρ ≥ limite e lista a
+    densidade ao longo das barras da treliça; o limite muda o desenho sem recalcular."""
+    from estructo_ui.blocos.campo_tensoes import JanelaBlocoFlexivel
+    j = JanelaBlocoFlexivel(bloco_quatro(), so_n(2000), passo=PASSO)
+    qtbot.addWidget(j)
+    j.otimizar_topologia()
+    r = j.topologia
+    assert r is not None and r.fracao == pytest.approx(0.30)
+    assert j.tab_b5.rowCount() == len(j.barras_b5) > 0
+    assert "Só compara" in j.resumo_b5.text()
+    img = j.vista_topologia.imagem(480, 360)
+    cores = {img.pixel(x, y) for x in range(0, 480, 12) for y in range(0, 360, 12)}
+    assert len(cores) > 8
+    j.limite_b5.setValue(0.9)                                  # só redesenha
+    assert j.topologia is r and j.vista_topologia.opcoes["limite"] == pytest.approx(0.9)

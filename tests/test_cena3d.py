@@ -12,7 +12,7 @@ import math
 import pytest
 
 from estructo.modelo import elementos as el  # noqa: E402
-from estructo.cena3d import Camera, Cena3D, PlanoCorte, RendererNulo
+from estructo.cena3d import CaixaCorte, Camera, Cena3D, PlanoCorte, RendererNulo
 from estructo.geometria import poligonos as pg
 from estructo.geometria.solidos import (
     faixa_viga, retangulo_pilar, solidos_da_laje, solidos_da_viga, solidos_do_edificio, solidos_do_pilar,
@@ -522,5 +522,15 @@ def test_focar_isola_o_elemento_com_os_vizinhos_transparentes():
     c.focar(v2.id)
     assert pilar in r.transparentes and v2.id not in r.transparentes and c.selecao == {v2.id}
     assert c.vizinhos("nao-existe") == []
+    # caixa de escopo («mais próximo dos nós», 28/11/2026): a caixa do elemento com 1 m em volta, e o foco recorta por ela.
+    # Lance 1 do pilar (z 0 a 3,00): z de −1,00 a 4,00. Viga V2 no Tipo repetido 2×: só a 1ª ocorrência (fundo
+    # 3,00 − 0,10 − 0,50 = 2,40; topo 2,90), z de 1,40 a 3,90; em x, de 0 − 0,07·0 − 1 = −1,00 a 4 + 1 = 5,00.
+    mn, mx = c.caixa_de_escopo(pilar, faixa_z=(0.0, 3.0))
+    assert (mn[2], mx[2]) == pytest.approx((-1.0, 4.0))
+    mn, mx = c.caixa_de_escopo(v2.id)
+    assert (mn[0], mx[0], mn[2], mx[2]) == pytest.approx((-1.0, 5.0, 1.40, 3.90))
+    assert c.corte == CaixaCorte(mn, mx)
+    c.focar(pilar, margem=None)
+    assert c.corte is None
     # a laje que encosta (folga de 6 cm alcança o topo −0,05 da laje do térreo) entra nos vizinhos, mas não no foco
     assert laje in c.vizinhos(pilar, folga=0.06) and laje not in c.vizinhos(pilar, 0.06, excluir_tipos=("Laje",))

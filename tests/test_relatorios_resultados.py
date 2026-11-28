@@ -264,7 +264,7 @@ def test_atalhos_3d_curvas_e_diagramas_nas_paginas(global_pilares):
     pag = rr.pagina(f"pilar/{p1.pilar_id}", ctx)
     assert f"acao:3d/{p1.pilar_id}" in pag and f"acao:esforcos/{p1.pilar_id}" in pag
     lance = rr.pagina(f"pilar/{p1.pilar_id}/1", ctx)
-    assert f"acao:interacao/{p1.pilar_id}/1" in lance and f"acao:3d/{p1.pilar_id}" in lance
+    assert f"acao:interacao/{p1.pilar_id}/1" in lance and f"acao:3d/{p1.pilar_id}/1" in lance
     # o lance do processamento na numeração do relatório (1 = o mais baixo) traz a seção e as solicitações
     la = ctx.lance_processado(p1.pilar_id, 1)
     assert la is min(p1.lances, key=lambda x: x.cota_base) and la.resultado.solicitacoes
@@ -291,8 +291,8 @@ def test_janela_entrega_as_acoes_sem_trocar_de_pagina(qtbot, global_pilares):
     p1 = r.pilares.ordenados()[0]
     j.ir(f"pilar/{p1.pilar_id}/1")
     j._clicou(QUrl(f"acao:interacao/{p1.pilar_id}/1"))
-    j._clicou(QUrl(f"acao:3d/{p1.pilar_id}"))
-    assert acoes == [("interacao", f"{p1.pilar_id}/1"), ("3d", p1.pilar_id)]
+    j._clicou(QUrl(f"acao:3d/{p1.pilar_id}/1"))
+    assert acoes == [("interacao", f"{p1.pilar_id}/1"), ("3d", f"{p1.pilar_id}/1")]
     assert j.endereco == f"pilar/{p1.pilar_id}/1"
 
 
@@ -310,6 +310,14 @@ def test_principal_abre_o_pilar_em_3d_e_as_curvas(qtbot, global_pilares):
     viz = cena.vizinhos(p1.pilar_id, excluir_tipos=("Laje",))
     assert cena.selecao == {p1.pilar_id} and cena.isolados == frozenset([p1.pilar_id, *viz])
     assert cena.transparentes == frozenset(viz)
+    # caixa de escopo em volta do pilar (28/11/2026, «mais próximo dos nós»)
+    assert cena.corte is not None and cena.corte.minimo == cena.caixa_de_escopo(p1.pilar_id)[0]
+    # do lance: a caixa vai só da base ao topo do lance 1, com 1 m de margem
+    la = min(p1.lances, key=lambda x: x.cota_base)
+    j3 = j.acao_do_relatorio("3d", f"{p1.pilar_id}/1")
+    c3 = j3.vista.cena.corte
+    assert (c3.minimo[2], c3.maximo[2]) == pytest.approx((la.cota_base - 1.0, la.cota_topo + 1.0))
+    j3.close()
     v = j.acao_do_relatorio("interacao", f"{p1.pilar_id}/1")
     assert isinstance(v, VisualizadorInteracao) and "lance 1" in v.windowTitle() + getattr(v, "titulo", "")
     for w in (janela, v):

@@ -493,7 +493,7 @@ def pagina_lance(ctx: Contexto, pilar_id: str, numero: int) -> str:
              + (f" · {escape(la.motivo)}" if la.motivo else "") + "</p>",
              barra_de_acoes(*((("interacao", f"{pilar_id}/{numero}", "Curvas de interação deste lance"),)
                               if la.rho is not None else ()),
-                            ("3d", pilar_id, "Ver em 3D com as vigas que chegam"),
+                            ("3d", f"{pilar_id}/{numero}", "Ver o lance em 3D com as vigas que chegam"),
                             ("esforcos", pilar_id, "Diagramas N, M e V no pórtico")),
              _falha_do_lance(la),
              "<h2>Arranjo adotado</h2>", _arranjo_do_lance(pilar_id, la),

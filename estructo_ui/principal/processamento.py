@@ -120,7 +120,8 @@ class ProcessamentoMixin:
         """Atalhos das páginas dos relatórios (pedido do Eng. Rodrigo, 28/11/2026: «ao clicar em um pilar ver ele em 3D
         com as vigas chegando nele com transparência; poder entrar nas curvas resistentes, visualizar os diagramas de
         normal, momento»; «faça o mesmo para os outros elementos»).
-        - `3d/<id>`: vista 3D própria com o elemento e os que tocam nele (vizinhos em transparência), enquadrada;
+        - `3d/<id>` ou `3d/<pilar>/<lance>`: vista 3D própria com o elemento e os que tocam nele (vizinhos em
+          transparência), recortada pela caixa de escopo em volta do elemento (ou do lance) e enquadrada;
         - `interacao/<pilar>/<lance>`: o visualizador das curvas de interação do lance (o mesmo dos Efeitos locais);
         - `esforcos/<id>`: o visualizador de esforços do pórtico com o elemento escolhido (N, M, V);
         - `diagramas/<viga>`: os Diagramas da viga, no pavimento dela."""
@@ -128,6 +129,12 @@ class ProcessamentoMixin:
         ctx = getattr(janela_rel, "contexto", None)
         e = getattr(ctx, "edificio", None)
         if acao == "3d":
+            # 3d/<id> ou 3d/<pilar>/<lance>: caixa de escopo em volta do elemento (do lance), vizinhos só junto aos nós
+            alvo, _, n = alvo.partition("/")
+            faixa = None
+            if n.isdigit() and ctx is not None:
+                la = ctx.lance_processado(alvo, int(n))
+                faixa = (la.cota_base, la.cota_topo) if la is not None else None
             janela = self.abrir_vista3d_em_janela(e)
             if janela is None:
                 return None
@@ -135,9 +142,17 @@ class ProcessamentoMixin:
             if not vista.cena.existe(alvo):
                 self.statusBar().showMessage("Elemento sem sólido na vista 3D", 5000)
                 return janela
-            vizinhos = vista.cena.focar(alvo)
-            vista.desenhar()
-            vista.enquadrar([alvo, *vizinhos])
+            vizinhos = vista.cena.focar(alvo, faixa_z=faixa)
+            escopo = vista.cena.caixa_de_escopo(alvo, faixa_z=faixa)
+            if escopo is not None:
+                vista.ajustar_caixa_corte(*escopo)       # a caixa com as faces de arrastar, como a do menu Corte
+            vista.selecionar([alvo])
+            if escopo is not None:                       # a câmera na caixa de escopo, não nas vigas inteiras
+                vista.cena.camera = vista.renderer.camera()
+                vista.cena.enquadrar(caixa=(*escopo[0], *escopo[1]))
+                vista.desenhar()
+            else:
+                vista.enquadrar([alvo, *vizinhos])
             return janela
         if acao == "interacao" and ctx is not None:
             pilar_id, _, n = alvo.partition("/")

@@ -221,3 +221,62 @@ def test_corte_sem_tirantes_nao_muda():
     d, doc = _corte(linhas=())
     assert d["tirantes"] == []
     assert not any("TIRANTES" in t for t in _textos_doc(doc))
+
+
+# --- cabeça do tirante e detalhe típico ampliado (P.6h8c, referência do Eng. Rodrigo de 28/11/2026) ------------------
+ROTULOS = ("CABEÇA DO TIRANTE", "PLACA DE APOIO", "BLOCO DE APOIO (CUNHA)", "PORCA / ANCORAGEM",
+           "TRECHO NECESSÁRIO PARA PROTENSÃO", "ESTRUTURA DE CONTENÇÃO", "TUBO DE PROTEÇÃO DA CABEÇA", "TRECHO LIVRE")
+
+
+def test_cabeca_cunha_e_placa_na_geometria_da_referencia():
+    """Tirante a 15° abaixo da horizontal saindo da face x = 0: a cunha tem a face de trás vertical, encostada na
+    estrutura (x = 0), e a da frente perpendicular ao tirante (produto escalar com u nulo); a placa encosta na cunha e
+    tem as faces perpendiculares ao tirante; porca e protensão vêm antes da placa (s < 0)."""
+    from estructo.aplicacoes import cortina_desenho as cd
+    from estructo.aplicacoes import sapata_desenho as sd
+    al = math.radians(15.0)
+    u = (math.cos(al), -math.sin(al))
+    cab = cd._cabeca(sd._Folha(10), (0.0, 0.0), u, 0.8 / u[0], ampliado=True)
+    q = cab["cunha"]
+    assert q[0][0] == pytest.approx(0.0) and q[3][0] == pytest.approx(0.0)
+    frente = (q[2][0] - q[1][0], q[2][1] - q[1][1])
+    assert frente[0] * u[0] + frente[1] * u[1] == pytest.approx(0.0, abs=1e-12)
+    pl = cab["placa"]
+    face = (pl[3][0] - pl[0][0], pl[3][1] - pl[0][1])
+    assert face[0] * u[0] + face[1] * u[1] == pytest.approx(0.0, abs=1e-12)
+    # a placa encosta na face da frente da cunha (o ponto do eixo dela, s = −e)
+    assert cab["P"](-cab["e"], 0.0)[0] == pytest.approx((q[1][0] + q[2][0]) / 2, abs=1e-9)
+    assert cab["s_protensao"] < cab["s_porca"] < -cab["e"] < 0.0
+    assert cab["s_porca"] - cab["s_protensao"] == pytest.approx(cd.PROTENSAO)
+
+
+def test_detalhe_tipico_da_cabeca():
+    """O detalhe 1:10 tem todas as chamadas da referência, a perfuração pelo Ø do bulbo (0,15 m → ø15), o trecho de
+    protensão cotado «VAR.» (o executor define) e nenhuma chamada cruza outra."""
+    from estructo.aplicacoes import cortina_desenho as cd
+    from estructo.aplicacoes.sapata_desenho import N_COTA
+    d, _doc = _corte()
+    cab = cd.documento_cabeca(d)
+    assert cab.escala == 10
+    tx = _textos_doc(cab)
+    for r in ROTULOS:
+        assert r in tx, r
+    assert "PERFURAÇÃO ø15" in tx and "VAR." in tx
+    chamadas = [o.primitiva.pontos for o in cab.objetos if o.nivel == N_COTA and o.primitiva is not None
+                and o.primitiva.tipo == "Polilinha" and len(o.primitiva.pontos) == 3]
+    assert len(chamadas) == len(ROTULOS) + 1
+    for i, a in enumerate(chamadas):
+        for b in chamadas[i + 1:]:
+            for p, q in zip(a, a[1:]):
+                for r, s in zip(b, b[1:]):
+                    assert not cd._cruza(p, q, r, s)
+
+
+def test_folha_tem_o_detalhe_da_cabeca_so_com_tirantes():
+    from estructo.aplicacoes import cortina_desenho as cd
+    d, _doc = _corte()
+    tx = _textos_doc(cd.documento_corte_e_estacas(d, "CE1"))
+    assert "DETALHE TÍPICO DA CABEÇA DO TIRANTE" in tx and "TUBO DE PROTEÇÃO DA CABEÇA" in tx
+    d0, _ = _corte(linhas=())
+    assert cd.documento_cabeca(d0) is None
+    assert "DETALHE TÍPICO DA CABEÇA DO TIRANTE" not in _textos_doc(cd.documento_corte_e_estacas(d0, "CE1"))

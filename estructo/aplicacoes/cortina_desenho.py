@@ -156,10 +156,81 @@ PLACA = 0.30                      # m, largura da placa de apoio da cabeça no d
 BULBO_MIN_MM = 2.0                # mm de papel: o Ø do bulbo desenhado nunca menor que isso
 
 
-def _interrupcao(f: sd._Folha, nivel: int, centro, u, meia: float) -> None:
-    """Traço de interrupção (zigue-zague) atravessando o tirante em `centro`, perpendicular a `u`, de ±`meia`."""
+# Cabeça do tirante (pedido do Eng. Rodrigo de 28/11/2026, com a figura de referência da cabeça: bloco de apoio em
+# cunha na face, placa de apoio perpendicular ao tirante, porca/ancoragem, trecho necessário para protensão tracejado e
+# tubo de proteção da cabeça atravessando a estrutura). Medidas TÍPICAS do desenho (m), não de cálculo: as reais são do
+# executor (NBR 5629:2018, a cabeça é peça do sistema de protensão).
+CUNHA_L = 0.30                    # largura do bloco de apoio (cunha), perpendicular ao tirante
+CUNHA_MIN = 0.03                  # espessura mínima da cunha, no lado mais fino
+PLACA_L, PLACA_E = 0.25, 0.025    # placa de apoio: largura e espessura
+PORCA_L0, PORCA_L1, PORCA_E = 0.11, 0.06, 0.06    # porca/cone de ancoragem: larguras na placa e na ponta, comprimento
+PROTENSAO = 0.40                  # trecho do tirante além da porca, necessário para protensão
+R_BARRA = 0.016                   # meia espessura da barra do tirante no detalhe ampliado
+R_TUBO = 0.045                    # raio do tubo de proteção da cabeça
+PASSO_TRACO_MM, TRACO_MM = 2.0, 1.2
+
+
+def _tracejada(f: sd._Folha, nivel: int, p0, p1) -> None:
+    """Linha tracejada desenhada traço a traço (sai igual na tela, no DXF e no PDF, como a `_pontilhada` do muro)."""
+    L = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+    if L <= 0:
+        return
+    ux, uy = (p1[0] - p0[0]) / L, (p1[1] - p0[1]) / L
+    passo, traco = PASSO_TRACO_MM * f.mm, TRACO_MM * f.mm
+    a = 0.0
+    while a < L - 1e-9:
+        b = min(a + traco, L)
+        f.prim(nivel, "Linha", [(p0[0] + ux * a, p0[1] + uy * a), (p0[0] + ux * b, p0[1] + uy * b)])
+        a += passo
+
+
+def _hachura(f: sd._Folha, nivel: int, poligono: list, padrao: str, cor: str | None = None) -> None:
+    f.objetos.append(dd.ObjetoDesenho(nivel=nivel, anotacao=DesenhoPlanta(
+        tipo="Hachura", pontos=[tuple(p) for p in poligono], padrao_hachura=padrao, cor=cor or COR_CONCRETO)))
+
+
+def _cabeca(f: sd._Folha, h, u, s_tras: float, ampliado: bool = False) -> dict:
+    """A cabeça do tirante na face da estrutura em `h` (x da face, y do eixo), tirante na direção `u` (para o solo).
+    `s_tras`: onde (ao longo do tirante, a partir de h) ele sai da estrutura do lado do solo. Devolve os pontos de
+    referência (para as chamadas do detalhe ampliado) e `s_barra`, onde a barra começa (a ponta da porca)."""
     nx, ny = -u[1], u[0]
-    a = meia / 3.0
+    P = lambda s_, v: (h[0] + u[0] * s_ + nx * v, h[1] + u[1] * s_ + ny * v)
+    # bloco de apoio em cunha: a face de trás vertical, na estrutura; a da frente perpendicular ao tirante
+    meia = CUNHA_L / 2
+    e = (meia * abs(nx) + CUNHA_MIN) / abs(u[0])                # a face da frente, no mínimo CUNHA_MIN da estrutura
+    q1, q2 = P(-e, meia), P(-e, -meia)
+    cunha = [(h[0], q1[1]), q1, q2, (h[0], q2[1])]
+    f.prim(N_SECAO, "Polilinha", cunha, fechada=True)
+    _hachura(f, N_HACHURA, cunha, "Diagonal")
+    # placa de apoio
+    placa = [P(-e, PLACA_L / 2), P(-e - PLACA_E, PLACA_L / 2), P(-e - PLACA_E, -PLACA_L / 2), P(-e, -PLACA_L / 2)]
+    f.prim(N_SECAO, "Polilinha", placa, fechada=True)
+    _hachura(f, N_HACHURA, placa, "Diagonal invertida")
+    # porca / cone de ancoragem
+    s0, s1 = -e - PLACA_E, -e - PLACA_E - PORCA_E
+    porca = [P(s0, PORCA_L0 / 2), P(s1, PORCA_L1 / 2), P(s1, -PORCA_L1 / 2), P(s0, -PORCA_L0 / 2)]
+    f.prim(N_SECAO, "Polilinha", porca, fechada=True)
+    _hachura(f, N_HACHURA, porca, "Sólida", cor="#808080")
+    # trecho necessário para protensão: a barra além da porca, tracejada
+    s2 = s1 - PROTENSAO
+    if ampliado:
+        for v in (R_BARRA, -R_BARRA):
+            _tracejada(f, N_SECAO, P(s1, v), P(s2, v))
+    else:
+        _tracejada(f, N_SECAO, P(s1, 0.0), P(s2, 0.0))
+    # tubo de proteção da cabeça, atravessando a estrutura (da placa até a face do solo); só no ampliado (em 1:50 as
+    # três linhas se juntam numa só)
+    if ampliado:
+        for v in (R_TUBO, -R_TUBO):
+            f.prim(N_SECAO, "Linha", [P(-e, v), P(s_tras, v)])
+    return dict(e=e, s_porca=s1, s_protensao=s2, cunha=cunha, placa=placa, porca=porca, P=P)
+
+
+def _interrupcao(f: sd._Folha, nivel: int, centro, u, meia: float, a: float | None = None) -> None:
+    """Traço de interrupção (zigue-zague) atravessando o tirante em `centro`, perpendicular a `u`, de ±`meia`; `a` é a
+    amplitude do zigue-zague (padrão `meia`/3)."""
+    nx, ny = -u[1], u[0]
+    a = meia / 3.0 if a is None else a
     pts = [(-meia, 0.0), (-a, 0.0), (-a / 2, a), (a / 2, -a), (a, 0.0), (meia, 0.0)]
     f.prim(nivel, "Polilinha", [(centro[0] + nx * v + u[0] * w, centro[1] + ny * v + u[1] * w) for v, w in pts])
 
@@ -171,7 +242,8 @@ def _faixa(p0, p1, meia: float) -> list:
     return [(p0[0] + nx, p0[1] + ny), (p1[0] + nx, p1[1] + ny), (p1[0] - nx, p1[1] - ny), (p0[0] - nx, p0[1] - ny)]
 
 
-def _tirante_no_corte(f: sd._Folha, tir: dict, topo: float, x_face: float, x_solo: float) -> float:
+def _tirante_no_corte(f: sd._Folha, tir: dict, topo: float, x_face: float, x_solo: float,
+                      x_tras: float) -> float:
     """Desenha uma linha de tirantes; devolve o x mais à direita ocupado."""
     t = f.t
     al = math.radians(tir["alpha"])
@@ -183,13 +255,9 @@ def _tirante_no_corte(f: sd._Folha, tir: dict, topo: float, x_face: float, x_sol
                       (-lg["b"], y + lg["h"] / 2)])
         x_face = -lg["b"]
     h = (x_face, y)
-    # cabeça: placa de apoio na face, perpendicular ao tirante
     nx, ny = -u[1], u[0]
-    e = 0.06
-    f.prim(N_SECAO, "Polilinha", [(h[0] + nx * PLACA / 2, h[1] + ny * PLACA / 2),
-                                  (h[0] - nx * PLACA / 2, h[1] - ny * PLACA / 2),
-                                  (h[0] - nx * PLACA / 2 - u[0] * e, h[1] - ny * PLACA / 2 - u[1] * e),
-                                  (h[0] + nx * PLACA / 2 - u[0] * e, h[1] + ny * PLACA / 2 - u[1] * e)], fechada=True)
+    cab = _cabeca(f, h, u, (x_tras - h[0]) / u[0])            # cabeça como na referência do Eng. Rodrigo (28/11)
+    e = -cab["s_porca"]                                      # a barra começa na ponta da porca
     ponto = lambda s_: (h[0] + u[0] * s_, h[1] + u[1] * s_)
     carater = "PERMANENTE" if tir["carater"] == "permanente" else "PROVISÓRIO"
     linhas = (f"T{tir['linha']}: {tir['n']} TIRANTES c/{_cm_br(tir['espacamento'])} INCL. {_br(tir['alpha'], 0)}°",
@@ -239,12 +307,16 @@ def documento_corte(d: dict, nome: str) -> dd.DocumentoDesenho:
     w = FAIXA_SOLO
     # P.6h8c: os tirantes, antes do terreno, para o terreno e as cotas passarem do fim do bulbo
     x_fim = rv
+    n0 = len(f.objetos)
     for tir in d.get("tirantes") or ():
-        x_fim = max(x_fim, _tirante_no_corte(f, tir, topo, -rv if tir["z"] < h - 1e-9 else -re_, re_ + w))
+        na_viga = tir["z"] < h - 1e-9
+        x_fim = max(x_fim, _tirante_no_corte(f, tir, topo, -rv if na_viga else -re_, re_ + w,
+                                             rv if na_viga else re_))
     # solo contido (direita): linha do terreno no topo e faixa em Γ junto à estaca até o pé
     xt = max(rv + RESERVA, x_fim + 0.6)
     if d.get("tirantes"):                     # P.6h8c: a profundidade das linhas, encadeada do topo, do lado escavado
-        x_ref = min([-rv] + [-(x["longarina"] or {}).get("b", 0.0) for x in d["tirantes"]])
+        # à esquerda de tudo o que os tirantes desenharam (a cabeça e o trecho de protensão passam da face)
+        x_ref = min([-rv] + [p[0] for o in list(f.objetos)[n0:] for p in (getattr(o.anotacao, "pontos", None) or ())])
         ys = [topo] + sorted((topo - x["z"] for x in d["tirantes"]), reverse=True)
         for y0, y1 in zip(ys, ys[1:]):
             f.cota((x_ref, y1), (x_ref, y0), (-1.0, 0.0), 4.0 * t, y0 - y1, texto=_cm_br(y0 - y1))
@@ -293,6 +365,127 @@ def documento_corte(d: dict, nome: str) -> dd.DocumentoDesenho:
     f.texto(N_COTA, texto_est, (0.0, meio), angulo=math.pi / 2)
     f.texto(N_COTA, texto_L, (0.0, y_L), angulo=math.pi / 2)
     return dd.DocumentoDesenho(tipo="armadura_fundacao", nome=f"{nome} CORTE", escala=ESCALA_CORTE,
+                               niveis=[dd.NivelDesenho(n, x) for n, x in NIVEIS_CORTE], objetos=list(f.objetos))
+
+
+# ------------------------------------------------------------------------------------------------- cabeça ampliada
+
+ESCALA_CABECA = 10
+ALTURA_ESTRUTURA = 1.10           # m de estrutura desenhada no detalhe ampliado (interrompida em cima e embaixo)
+PERFURACAO_VISTA = 1.00           # m de perfuração desenhada além da estrutura
+MARGEM_CABECA = 0.04              # m, folga do contorno tracejado «cabeça do tirante»
+
+
+def _cruza(a, b, c, d) -> bool:
+    """Os segmentos ab e cd se cruzam (interior; tocar na ponta não conta)."""
+    def o(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    d1, d2, d3, d4 = o(c, d, a), o(c, d, b), o(a, b, c), o(a, b, d)
+    return d1 * d2 < -1e-12 and d3 * d4 < -1e-12
+
+
+def _chamadas(f: sd._Folha, itens, sx: float, sy: float, y0: float, passo: float, x_lim: float | None = None) -> None:
+    """Chamadas do detalhe ampliado, como na figura de referência: do alvo, uma linha a 45° (para o lado `sx`, `sy`)
+    até a linha de texto, um traço horizontal e o texto sobre ele. As linhas de texto ficam em `y0`, `y0 + sy·passo`…; a
+    ordem dos textos nas linhas é a que não cruza nenhuma chamada com outra nem com o texto de outra (todas as ordens
+    para poucos itens). Linhas paralelas não se cruzam; o cruzamento só pode vir do traço ou do texto. Com `x_lim`, o
+    traço começa além dele (o texto fora da peça)."""
+    import itertools
+    t = f.t
+    alt = TEXTO_MM * f.mm
+
+    def montar(ordem):
+        saida = []
+        for k, (alvo, texto) in enumerate(ordem):
+            y = y0 + sy * k * passo
+            x = alvo[0] + sx * abs(y - alvo[1])
+            if x_lim is not None:
+                x = max(x, x_lim) if sx > 0 else min(x, x_lim)
+            canto = (x, y)
+            fim = (canto[0] + sx * (md._largura(f, texto) + 1.4 * t), y)
+            saida.append((alvo, canto, fim, texto))
+        return saida
+
+    def custo(m):
+        n = 0
+        for i, (a, c, e, _t) in enumerate(m):
+            topo = [(c[0], c[1] + 0.4 * t + alt), (e[0], e[1] + 0.4 * t + alt)]
+            caixa = [(c, e), (c, topo[0]), (e, topo[1]), (topo[0], topo[1])]
+            for j, (a2, c2, _e2, _t2) in enumerate(m):
+                if i != j:
+                    n += sum(_cruza(a2, c2, p, q) for p, q in caixa)
+        return n
+
+    melhor = min((montar(o) for o in itertools.permutations(itens)), key=custo)
+    for alvo, canto, fim, texto in melhor:
+        f.prim(N_COTA, "Polilinha", [alvo, canto, fim])
+        f.texto(N_COTA, texto, ((canto[0] + fim[0]) / 2, canto[1] + 0.4 * t + alt / 2))
+
+
+def documento_cabeca(d: dict) -> dd.DocumentoDesenho | None:
+    """DETALHE TÍPICO DA CABEÇA DO TIRANTE (1:10), pela figura de referência do Eng. Rodrigo (28/11/2026): estrutura de
+    contenção interrompida, bloco de apoio em cunha, placa, porca, trecho para protensão, tubo de proteção, barra e
+    perfuração, com as chamadas. Medidas da cabeça típicas (as do executor). None sem tirantes."""
+    tirs = d.get("tirantes") or []
+    if not tirs:
+        return None
+    tir = tirs[0]
+    f = sd._Folha(ESCALA_CABECA)
+    t = f.t
+    lg = tir.get("longarina")
+    b = float(lg["b"]) if lg else float(d["viga"]["b"])        # espessura da estrutura na linha
+    al = math.radians(tir["alpha"])
+    u = (math.cos(al), -math.sin(al))
+    nx, ny = -u[1], u[0]
+    H2 = ALTURA_ESTRUTURA / 2
+    # estrutura de contenção: de x = 0 (face escavada) a x = b, interrompida em cima e embaixo
+    est = [(0.0, -H2), (b, -H2), (b, H2), (0.0, H2)]
+    f.prim(N_SECAO, "Linha", [(0.0, -H2), (0.0, H2)])
+    f.prim(N_SECAO, "Linha", [(b, -H2), (b, H2)])
+    for y in (-H2, H2):
+        _interrupcao(f, N_SECAO, (b / 2, y), (0.0, 1.0), b / 2 + 0.03, 0.04)
+    f.objetos.append(dd.ObjetoDesenho(nivel=N_HACHURA, anotacao=DesenhoPlanta(
+        tipo="Hachura", pontos=est, padrao_hachura="Concreto", cor=COR_CONCRETO)))
+    s_tras = b / u[0]
+    cab = _cabeca(f, (0.0, 0.0), u, s_tras, ampliado=True)
+    P = cab["P"]
+    # barra (do fim do trecho de protensão até o fim do desenho) e perfuração além da estrutura, interrompidas
+    s_fim = s_tras + PERFURACAO_VISTA
+    for v in (R_BARRA, -R_BARRA):
+        f.prim(N_SECAO, "Linha", [P(cab["s_porca"], v), P(s_fim, v)])
+    rp = max(float(tir["D_b"]) / 2, R_TUBO + 0.02)
+    for v in (rp, -rp):
+        f.prim(N_TERRENO, "Linha", [P(s_tras, v), P(s_fim, v)])
+    _interrupcao(f, N_SECAO, P(s_fim, 0.0), u, rp + 0.03)
+    # contorno tracejado da cabeça
+    m = MARGEM_CABECA
+    s0, s1 = cab["s_porca"] - m, m
+    v0 = CUNHA_L / 2 + m
+    contorno = [P(s1, v0), P(s0, v0), P(s0, -v0), P(s1, -v0)]
+    for a_, b_ in zip(contorno, contorno[1:]):
+        _tracejada(f, N_COTA, a_, b_)
+    # cota do trecho para protensão (o executor define o comprimento)
+    baixo = (-nx, -ny) if ny > 0 else (nx, ny)
+    f.cota(P(cab["s_porca"], 0.0), P(cab["s_protensao"], 0.0), baixo, PORCA_L0 / 2 + 2.5 * t, PROTENSAO,
+           texto="VAR.")
+    # chamadas: à esquerda, por cima e por baixo da cabeça; à direita, as da estrutura, da barra e da perfuração
+    passo = 3.0 * t
+    sp = (cab["s_porca"] + cab["s_protensao"]) / 2
+    cima = [(contorno[1], "CABEÇA DO TIRANTE"), (P(sp, PORCA_L0 / 2 * 0.6), "TRECHO NECESSÁRIO PARA PROTENSÃO")]
+    _chamadas(f, cima, -1.0, 1.0, max(p[1] for p in contorno) + 3.0 * t, passo)
+    q = cab["cunha"]
+    baixo_ = [(P(-cab["e"] - PLACA_E / 2, -PLACA_L / 2 + 0.01), "PLACA DE APOIO"),
+              (P(cab["s_porca"] + PORCA_E / 2, -PORCA_L1 / 4), "PORCA / ANCORAGEM"),
+              (((q[1][0] + q[2][0]) / 2 + 0.002, min(q[1][1], q[2][1]) + 0.015), "BLOCO DE APOIO (CUNHA)")]
+    y_baixo = min(min(p[1] for p in contorno), P(cab["s_protensao"], 0.0)[1] - PORCA_L0 / 2 - 4.5 * t) - 3.0 * t
+    _chamadas(f, baixo_, -1.0, -1.0, y_baixo, passo)
+    direita = [((b * 0.80, H2 - 0.12), "ESTRUTURA DE CONTENÇÃO"), (P(s_tras * 0.55, R_TUBO), "TUBO DE PROTEÇÃO DA CABEÇA")]
+    _chamadas(f, direita, 1.0, 1.0, H2 - 0.05 - passo, passo, x_lim=b + 1.0 * t)
+    # abaixo da perfuração, onde ela acaba (a linha desce para a direita e não pode passar pelos textos)
+    baixo_d = [(P(s_tras + 0.30, -rp), f"PERFURAÇÃO ø{sd.texto_cm(2 * rp)}"), (P(s_tras + 0.60, -R_BARRA),
+                                                                             "TRECHO LIVRE")]
+    _chamadas(f, baixo_d, 1.0, -1.0, P(s_fim, -rp)[1] - rp - 2.0 * t, passo, x_lim=b + 1.0 * t)
+    return dd.DocumentoDesenho(tipo="armadura_fundacao", nome="CABEÇA DO TIRANTE", escala=ESCALA_CABECA,
                                niveis=[dd.NivelDesenho(n, x) for n, x in NIVEIS_CORTE], objetos=list(f.objetos))
 
 
@@ -406,9 +599,22 @@ def documento_corte_e_estacas(d: dict, nome: str) -> dd.DocumentoDesenho:
     y_t = max(ce[3], cc[3] + dy) + ACIMA_TITULO_MM * k
     _titulo(f, cc[0] + dx, y_t, *t_corte)
     _titulo(f, ce[0], y_t, *t_est)
+    cab = documento_cabeca(d)
+    extra = []
+    if cab is not None:                       # P.6h8c: o detalhe ampliado da cabeça abaixo do corte, com título próprio
+        fator = est.escala / ESCALA_CABECA   # 1:10 desenhado dentro da folha a 1:50
+        sd._mover(cab.objetos, lambda p: (p[0] * fator, p[1] * fator))
+        cab.escala = est.escala              # os textos ficam no mesmo tamanho no papel
+        ck = fl.caixa_ocupada(cab)
+        cc2 = fl.caixa_ocupada(corte)        # já transladado
+        y_titulo = cc2[1] - ENTRE_VISTAS_MM * k
+        sd._transladar(cab.objetos, cc2[0] - ck[0], y_titulo - (ACIMA_TITULO_MM + 4.0) * k - ck[3])
+        _titulo(f, cc2[0], y_titulo, "DETALHE TÍPICO DA CABEÇA DO TIRANTE", f"(ESCALA 1:{ESCALA_CABECA})",
+                "MEDIDAS DA CABEÇA E TRECHO DE PROTENSÃO DEFINIDOS PELO EXECUTOR (NBR 5629:2018)")
+        extra = list(cab.objetos)
     numeros = {n.numero for n in est.niveis}
     est.niveis = list(est.niveis) + [n for n in corte.niveis if n.numero not in numeros]
-    est.objetos = list(est.objetos) + list(corte.objetos) + list(f.objetos)
+    est.objetos = list(est.objetos) + list(corte.objetos) + list(f.objetos) + extra
     return est
 
 

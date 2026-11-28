@@ -73,11 +73,28 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
                 objetos.append(dd.ObjetoDesenho(nivel=N_FORMA, primitiva=Primitiva("Linha", [tuple(a), tuple(b)])))
     # L.10n5 (D-504): a borda livre da laje (lado sem viga nenhuma) é linha de forma, como no TQS
     from estructo.lajes.painel import _sobre
+    livres = []
     for laje in getattr(pav, "lajes", ()):
         c = [tuple(map(float, q)) for q in laje.contorno]
         for a, b in zip(c, c[1:] + c[:1]):
             if sum(_sobre(a, b, p, q) for v in pav.vigas for p, q in zip(v.pontos, v.pontos[1:])) <= 1e-3:
                 objetos.append(dd.ObjetoDesenho(nivel=N_FORMA, primitiva=Primitiva("Linha", [a, b])))
+                livres.append((a, b))
+
+    def na_borda_livre(pts, lado):
+        """O lado («esq», «dir», «topo», «base») da caixa do pilar está sobre uma borda livre (até 12 cm dela)?"""
+        x0_, x1_ = min(p[0] for p in pts), max(p[0] for p in pts)
+        y0_, y1_ = min(p[1] for p in pts), max(p[1] for p in pts)
+        for a, b in livres:
+            if lado in ("esq", "dir") and abs(a[0] - b[0]) < 1e-6:
+                xx = x0_ if lado == "esq" else x1_
+                if abs(a[0] - xx) <= 0.12 and min(a[1], b[1]) <= y1_ and max(a[1], b[1]) >= y0_:
+                    return True
+            if lado in ("topo", "base") and abs(a[1] - b[1]) < 1e-6:
+                yy = y1_ if lado == "topo" else y0_
+                if abs(a[1] - yy) <= 0.12 and min(a[0], b[0]) <= x1_ and max(a[0], b[0]) >= x0_:
+                    return True
+        return False
     for fig in pl.figuras_da_planta(edificio, pavimento_id, vizinhos="Nenhum"):
         if fig.tipo == "Viga":
             for a, b in (fig.arestas or ()):
@@ -98,11 +115,28 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
             vx = max(p[0] for p in pts)
             vy = min(p[1] for p in pts)
             base = vy - (0.5 + ROTULO_MM) * mm                       # 0,5 mm abaixo do vértice
+            x_txt = vx + 0.5 * mm
+            # L.10n5 (laje lisa sem viga de contorno): pilar na borda livre de cima ou da esquerda leva o título para
+            # fora da laje, onde não há ferro (o título caía sobre as chamadas dos negativos da faixa maciça)
+            desce = 0.6 * ROTULO_MM + DIMENSAO_MM
+            if livres and not na_borda_livre(pts, "base"):
+                larg = max(largura_do_texto(fig.titulo or "", ROTULO_MM), largura_do_texto(fig.dimensao or "", DIMENSAO_MM))
+                esq, dir_ = na_borda_livre(pts, "esq"), na_borda_livre(pts, "dir")
+                if na_borda_livre(pts, "topo") and not dir_:
+                    base = max(p[1] for p in pts) + (0.5 + desce) * mm
+                    if esq:
+                        x_txt = min(p[0] for p in pts) - (0.5 + larg) * mm
+                elif esq or dir_:
+                    # borda livre do lado: o título ao lado do pilar, centrado na altura dele (o U do negativo vizinho
+                    # e o comprimento da perna ficam acima ou abaixo do pilar)
+                    cy_ = (min(p[1] for p in pts) + max(p[1] for p in pts)) / 2
+                    base = cy_ + (desce - ROTULO_MM) / 2 * mm
+                    if esq:
+                        x_txt = min(p[0] for p in pts) - (0.5 + larg) * mm
             if fig.titulo:
-                objetos.append(_texto(N_ROTULO, fig.titulo, (vx + 0.5 * mm, base), ROTULO_MM))
+                objetos.append(_texto(N_ROTULO, fig.titulo, (x_txt, base), ROTULO_MM))
             if fig.dimensao:                         # dimensão menor que o nome (22/11/2026)
-                objetos.append(_texto(N_ROTULO, fig.dimensao, (vx + 0.5 * mm, base - (0.6 * ROTULO_MM + DIMENSAO_MM) * mm),
-                                      DIMENSAO_MM))
+                objetos.append(_texto(N_ROTULO, fig.dimensao, (x_txt, base - desce * mm), DIMENSAO_MM))
             continue
         ang = math.radians(fig.angulo_rotulo)
         x, y = fig.posicao_rotulo

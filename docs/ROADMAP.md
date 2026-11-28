@@ -1504,6 +1504,9 @@ Dúvidas D-200 a D-219.
 - [x] Q.8b8 Planta com cotas (cadeia das estacas e total, em x acima e em y à esquerda; camada «Cotas», que vale
   também nos cortes) e troca do rótulo das estacas entre a reação da combinação e a envoltória (máx e mín com a
   combinação de cada uma) (captura em docs/capturas/Q.8b8-cotas-envoltoria.png)
+- [x] Q.8b9 Cores das vistas do bloco (planta, cortes, 3D e lançamento) em tokens do tema (`bloco_*` em
+  `estructo_ui.tema.Cores`, claro igual ao de antes, escuro próprio); ficam no domínio só as cores com significado
+  (compressão, tração, classes dos nós, aproveitamento) (captura do escuro em docs/capturas/Q.8b9-cores-tema-escuro.png)
 - [ ] Q.8b Visualizador: cortes 2D, comparação de métodos lado a lado, verificações (Q.5f/Q.6), campos de tensão no
   visual do All-Block, ligação com a janela principal (bloco escolhido na planta de fundação); planta com o
   aproveitamento das estacas em cor, cotas e troca combinação/envoltória; 3D com triedro, tipo dos nós (CCC/CCT/CTT,

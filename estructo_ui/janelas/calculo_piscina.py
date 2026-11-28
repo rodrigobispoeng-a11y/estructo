@@ -22,10 +22,12 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QListWidget,
+    QPlainTextEdit,
     QPushButton,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -37,6 +39,13 @@ from estructo.piscinas import processamento as pp
 # num laranja à parte, fora da escala
 ESCALA = ("#F7FBB4", "#C7E9B4", "#7FCDBB", "#41B6C4", "#1D91C0", "#225EA8", "#0C2C84")
 COR_TRACAO = "#E6550D"
+# escala divergente dos esforços (azul = negativo, branco = zero, vermelho = positivo), simétrica em torno de 0
+DIVERGENTE = ("#2166AC", "#67A9CF", "#D1E5F0", "#F7F7F7", "#FDDBC7", "#EF8A62", "#B2182B")
+NOMES_GRANDEZAS = {
+    "ma": "ma (kN·m/m), flexão ao longo de a", "mb": "mb (kN·m/m), flexão ao longo de b",
+    "mab": "mab (kN·m/m), torção", "na": "na (kN/m), normal ao longo de a", "nb": "nb (kN/m), normal ao longo de b",
+    "nab": "nab (kN/m), cisalhamento no plano", "qa": "qa (kN/m), cortante na seção de a",
+    "qb": "qb (kN/m), cortante na seção de b"}
 CABECALHO_VEREDITO = ("Verificação", "Valor", "Limite", "Situação")
 CABECALHO_ARMADURAS = ("Superfície", "Direção", "Face", "As ELU", "As mín", "As retração", "Barra", "As adotada",
                        "wk (mm)", "wk lim (mm)")
@@ -56,6 +65,80 @@ def cor_da_tensao(s: float, smin: float, smax: float) -> str:
     return ESCALA[min(len(ESCALA) - 1, max(0, round(t * (len(ESCALA) - 1))))]
 
 
+def cor_do_esforco(v: float, vmax_abs: float) -> str:
+    """Cor divergente: o centro da escala é o zero, as pontas são ±|v|máx da superfície na combinação."""
+    if vmax_abs <= 1e-12:
+        return DIVERGENTE[len(DIVERGENTE) // 2]
+    t = 0.5 + 0.5 * v / vmax_abs
+    return DIVERGENTE[min(len(DIVERGENTE) - 1, max(0, round(t * (len(DIVERGENTE) - 1))))]
+
+
+class MapaEsforcos(QGraphicsView):
+    """As cascas de uma superfície no seu plano (u ao longo de a, v ao longo de b), coloridas pelo esforço."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("mapaEsforcosPiscina")
+        self.setScene(QGraphicsScene(self))
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setRenderHint(QPainter.RenderHint.Antialiasing)
+        self.scale(1, -1)
+        self.valores: list[float] = []
+
+    def mostrar(self, mapa: list[tuple[tuple, float]]) -> float:
+        cena = self.scene()
+        cena.clear()
+        self.valores = [v for _p, v in mapa]
+        vmax = max((abs(v) for v in self.valores), default=0.0)
+        for poligono, v in mapa:
+            cor = QColor(cor_do_esforco(v, vmax))
+            item = cena.addPolygon(QPolygonF([QPointF(x, y) for x, y in poligono]), QPen(QColor("#9A9A9A"), 0),
+                                   QBrush(cor))
+            item.setToolTip(_n(v, 2))
+        cena.setSceneRect(cena.itemsBoundingRect().adjusted(-0.2, -0.2, 0.2, 0.2))
+        self.enquadrar()
+        return vmax
+
+    def resizeEvent(self, evento) -> None:
+        super().resizeEvent(evento)
+        self.enquadrar()
+
+    def showEvent(self, evento) -> None:
+        super().showEvent(evento)              # numa aba escondida o tamanho só vale quando ela aparece
+        self.enquadrar()
+
+    def enquadrar(self) -> None:
+        if self.scene().items():
+            self.fitInView(self.scene().sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+
+
+class LegendaEsforcos(QWidget):
+    """Barra divergente com −|v|máx, 0 e +|v|máx."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setMinimumHeight(46)
+        self.vmax, self.unidade = 0.0, ""
+
+    def definir(self, vmax: float, unidade: str) -> None:
+        self.vmax, self.unidade = vmax, unidade
+        self.update()
+
+    def paintEvent(self, _evento) -> None:
+        p = QPainter(self)
+        w = self.width() - 20
+        n = len(DIVERGENTE)
+        for i, cor in enumerate(DIVERGENTE):
+            p.fillRect(QRectF(10 + i * w / n, 4, w / n + 1, 14), QColor(cor))
+        p.setPen(self.palette().windowText().color())
+        p.drawText(QRectF(10, 20, w / 3, 20), Qt.AlignmentFlag.AlignLeft, f"−{_n(self.vmax, 2)} {self.unidade}")
+        p.drawText(QRectF(10 + w / 3, 20, w / 3, 20), Qt.AlignmentFlag.AlignHCenter, "0")
+        p.drawText(QRectF(10 + 2 * w / 3, 20, w / 3, 20), Qt.AlignmentFlag.AlignRight,
+                   f"+{_n(self.vmax, 2)} {self.unidade}")
+        p.end()
+
+
 class MapaSolo(QGraphicsView):
     """As cascas da base coloridas por σ, as paredes por cima e a legenda. y para cima (planta)."""
 
@@ -63,6 +146,8 @@ class MapaSolo(QGraphicsView):
         super().__init__(parent)
         self.setObjectName("mapaSoloPiscina")
         self.setScene(QGraphicsScene(self))
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.scale(1, -1)
         self.valores: list[float] = []
@@ -158,11 +243,13 @@ class JanelaCalculoPiscina(QWidget):
         self.veredito.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         col.addWidget(self.veredito)
         divisor = QSplitter(Qt.Orientation.Horizontal)
+        self.abas = QTabWidget()
+        self.abas.setObjectName("abasCalculoPiscina")
         esq = QWidget()
         ce = QVBoxLayout(esq)
         ce.setContentsMargins(0, 0, 0, 0)
         linha = QHBoxLayout()
-        linha.addWidget(QLabel("Tensões no solo (base sobre laje elástica), combinação característica:"))
+        linha.addWidget(QLabel("Combinação característica:"))
         self.combinacao = QComboBox()
         self.combinacao.setObjectName("combinacaoSoloPiscina")
         self.combinacao.currentIndexChanged.connect(lambda _i: self._mostrar_mapa())
@@ -175,7 +262,13 @@ class JanelaCalculoPiscina(QWidget):
         self.texto_mapa = QLabel()
         self.texto_mapa.setObjectName("textoSecundario")
         ce.addWidget(self.texto_mapa)
-        divisor.addWidget(esq)
+        self.abas.addTab(esq, "Tensões no solo")
+        self.abas.addTab(self._aba_esforcos(), "Esforços")
+        self.memoria = QPlainTextEdit()
+        self.memoria.setObjectName("memoriaPiscina")
+        self.memoria.setReadOnly(True)
+        self.abas.addTab(self.memoria, "Memória")
+        divisor.addWidget(self.abas)
         dir_ = QWidget()
         cd = QVBoxLayout(dir_)
         cd.setContentsMargins(0, 0, 0, 0)
@@ -202,6 +295,35 @@ class JanelaCalculoPiscina(QWidget):
         baixo.addWidget(self.recalcular_bt)
         col.addLayout(baixo)
         self.calcular()
+
+    def _aba_esforcos(self) -> QWidget:
+        w = QWidget()
+        c = QVBoxLayout(w)
+        c.setContentsMargins(0, 0, 0, 0)
+        linha = QHBoxLayout()
+        self.superficie = QComboBox()
+        self.superficie.setObjectName("superficieEsforcosPiscina")
+        self.grandeza = QComboBox()
+        self.grandeza.setObjectName("grandezaEsforcosPiscina")
+        for g in an.GRANDEZAS:
+            self.grandeza.addItem(NOMES_GRANDEZAS[g], g)
+        self.combinacao_esf = QComboBox()
+        self.combinacao_esf.setObjectName("combinacaoEsforcosPiscina")
+        for rotulo, combo in (("Superfície:", self.superficie), ("Esforço:", self.grandeza),
+                              ("Combinação:", self.combinacao_esf)):
+            linha.addWidget(QLabel(rotulo))
+            linha.addWidget(combo, 1)
+            combo.currentIndexChanged.connect(lambda _i: self._mostrar_esforcos())
+        c.addLayout(linha)
+        self.mapa_esf = MapaEsforcos()
+        c.addWidget(self.mapa_esf, 1)
+        self.legenda_esf = LegendaEsforcos()
+        c.addWidget(self.legenda_esf)
+        self.texto_esf = QLabel()
+        self.texto_esf.setObjectName("textoSecundario")
+        self.texto_esf.setWordWrap(True)
+        c.addWidget(self.texto_esf)
+        return w
 
     def calcular(self) -> pp.CalculoPiscina | None:
         try:
@@ -245,6 +367,17 @@ class JanelaCalculoPiscina(QWidget):
         self.combinacao.setCurrentIndex(max(0, self.combinacao.findText(smax_nome)))
         self.combinacao.blockSignals(False)
         self._mostrar_mapa()
+        for combo in (self.superficie, self.combinacao_esf):
+            combo.blockSignals(True)
+            combo.clear()
+        for i, sup in enumerate(c.resultado.malha.superficies):
+            self.superficie.addItem(f"{sup.nome} ({sup.tipo}, {_n(100 * sup.espessura, 0)} cm)", i)
+        for comb in c.resultado.combinacoes:
+            self.combinacao_esf.addItem(f"{comb.tipo} {comb.nome}", comb)
+        for combo in (self.superficie, self.combinacao_esf):
+            combo.blockSignals(False)
+        self._mostrar_esforcos()
+        self.memoria.setPlainText("\n".join(pp.memoria(c)))
         arm = c.dimensionamento.armaduras
         self.armaduras.setRowCount(len(arm))
         for i, a in enumerate(arm):
@@ -270,3 +403,17 @@ class JanelaCalculoPiscina(QWidget):
         self.legenda.definir(smin, smax)
         self.texto_mapa.setText(f"{comb.nome}: σ máx = {_n(smax)} kPa, σ mín = {_n(smin)} kPa, "
                                 f"σadm = {_n(self.calculo.tensao_admissivel)} kPa (σ = kv·w no centro de cada casca).")
+
+    def _mostrar_esforcos(self) -> None:
+        if self.calculo is None or self.superficie.currentData() is None or self.combinacao_esf.currentData() is None:
+            return
+        k, g, comb = self.superficie.currentData(), self.grandeza.currentData(), self.combinacao_esf.currentData()
+        sup = self.calculo.resultado.malha.superficies[k]
+        unidade = "kN·m/m" if g.startswith("m") else "kN/m"
+        vmax = self.mapa_esf.mostrar(self.calculo.mapa_esforcos(k, comb, g))
+        self.legenda_esf.definir(vmax, unidade)
+        vs = self.mapa_esf.valores
+        sinal = (f"m > 0 traciona a face {sup.face_mais}" if g.startswith("m")
+                 else "n > 0 é tração" if g.startswith("n") else "cortante transversal")
+        self.texto_esf.setText(f"{sup.nome}, {comb.tipo} {comb.nome}: máx {_n(max(vs), 2)}, mín {_n(min(vs), 2)} "
+                               f"{unidade} ({sinal}). Plano da superfície: u ao longo de a, v ao longo de b.")

@@ -48,3 +48,28 @@ def test_comando_calcular_piscina_abre_pela_arvore(qtbot):
     janela = j.calcular_piscina()
     assert janela is not None and janela.piscina is pis and janela.calculo is not None
     qtbot.addWidget(janela)
+
+
+def test_cor_do_esforco_divergente():
+    assert jcp.cor_do_esforco(0.0, 5.0) == jcp.DIVERGENTE[3]
+    assert jcp.cor_do_esforco(-5.0, 5.0) == jcp.DIVERGENTE[0]
+    assert jcp.cor_do_esforco(5.0, 5.0) == jcp.DIVERGENTE[-1]
+    assert jcp.cor_do_esforco(1.0, 0.0) == jcp.DIVERGENTE[3]
+
+
+def test_abas_esforcos_e_memoria(qtbot):
+    e, pav, pis = _edificio()
+    j = jcp.JanelaCalculoPiscina(None, e, pav, pis)
+    qtbot.addWidget(j)
+    c = j.calculo
+    assert [j.abas.tabText(i) for i in range(j.abas.count())] == ["Tensões no solo", "Esforços", "Memória"]
+    assert j.superficie.count() == len(c.resultado.malha.superficies)
+    assert j.combinacao_esf.count() == len(c.resultado.combinacoes)
+    j.superficie.setCurrentIndex(0)
+    j.grandeza.setCurrentIndex(j.grandeza.findData("mb"))
+    comb = j.combinacao_esf.currentData()
+    esperado = [v for _p, v in c.mapa_esforcos(0, comb, "mb")]
+    assert j.mapa_esf.valores == pytest.approx(esperado)
+    assert j.legenda_esf.vmax == pytest.approx(max(abs(v) for v in esperado))
+    assert j.memoria.toPlainText().startswith(f"PISCINA {pis.nome}")
+    assert "5. ARMADURAS" in j.memoria.toPlainText()

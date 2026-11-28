@@ -44,3 +44,30 @@ def test_verificacoes_e_sigma_admissivel(calc):
         assert not {x.item: x for x in calc.verificacoes()}["Tensão no solo (máxima, característica)"].atende
     finally:
         calc.tensao_admissivel = 150.0
+
+
+def test_mapa_de_esforcos_da_parede_a_mao(calc):
+    """PA1.1 (lado de 4,2 m da linha média, de −0,125 a 1,20 m): área no plano = 4,2·1,325 = 5,565 m²; os valores são
+    os da combinação na grandeza pedida."""
+    m = calc.resultado.malha
+    k = next(i for i, s in enumerate(m.superficies) if s.nome == "PA1.1")
+    comb = calc.combinacao("Cheia sem reaterro", "ELU")
+    mapa = calc.mapa_esforcos(k, comb, "mb")
+    area = 0.0
+    for pol, _v in mapa:
+        (x0, y0), (x1, y1), (x2, y2), (x3, y3) = pol
+        area += 0.5 * abs((x2 - x0) * (y3 - y1) - (y2 - y0) * (x3 - x1))
+    assert area == pytest.approx(4.2 * 1.325, rel=1e-9)
+    el = calc.resultado.combinar(comb).elementos
+    ks = [i for i in range(len(m.cascas)) if m.superficie[i] == k]
+    assert [v for _p, v in mapa] == pytest.approx([float(el[i, 1]) for i in ks])
+    assert min(p[1] for pol, _v in mapa for p in pol) == pytest.approx(0.0)
+
+
+def test_memoria_tem_dados_combinacoes_e_armaduras(calc):
+    linhas = pp.memoria(calc)
+    texto = "\n".join(linhas)
+    assert linhas[0] == "PISCINA PIS1"
+    assert "K0 = 1 − sen φ' = 0,500" in texto                    # φ' = 30°: 1 − 0,5 (Jaky)
+    assert sum(1 for x in linhas if x.startswith(("ELU ", "ELS-CAR ", "ELS-FREQ "))) == len(calc.resultado.combinacoes)
+    assert sum(1 for x in linhas if " → " in x) == len(calc.dimensionamento.armaduras)

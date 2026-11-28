@@ -76,6 +76,22 @@ class CalculoPiscina:
                 smin, cmin = float(so.min()), c.nome
         return smax, cmax, smin, cmin
 
+    # --- esforços por superfície (PS.4b) -----------------------------------------------------------------------------
+    def mapa_esforcos(self, superficie: int, comb: an.Combinacao, grandeza: str) -> list[tuple[tuple, float]]:
+        """(polígono no plano da superfície, valor) de cada casca: u ao longo de a, v ao longo de b, a partir do canto
+        de menor (u, v). Grandezas de `analise.GRANDEZAS`: m em kN·m/m (> 0 traciona a face «+», `Superficie.
+        face_mais`), n em kN/m (> 0 tração), q em kN/m."""
+        m = self.resultado.malha
+        sup = m.superficies[superficie]
+        j = an.GRANDEZAS.index(grandeza)
+        el = self.resultado.combinar(comb).elementos
+        a, b = np.array(sup.direcao_a), np.array(sup.direcao_b)
+        nos = np.array(m.nos)
+        ks = [k for k in range(len(m.cascas)) if m.superficie[k] == superficie]
+        uv = {i: (float(nos[i] @ a), float(nos[i] @ b)) for k in ks for i in m.cascas[k]}
+        u0, v0 = min(x for x, _y in uv.values()), min(y for _x, y in uv.values())
+        return [(tuple((uv[i][0] - u0, uv[i][1] - v0) for i in m.cascas[k]), float(el[k, j])) for k in ks]
+
     # --- veredito ----------------------------------------------------------------------------------------------------
     def verificacoes(self) -> list[Verificacao]:
         n = lambda v, c=1: f"{v:.{c}f}".replace(".", ",")
@@ -118,3 +134,49 @@ def calcular(projeto, edificio, pavimento, piscina) -> CalculoPiscina:
     if r.tracoes_no_solo():
         avisos.append(f"{piscina.nome}: tração no solo em combinações características (mola bilateral, D-816).")
     return CalculoPiscina(piscina.nome, ent, r, d, flu, float(piscina.tensao_admissivel), avisos)
+
+
+def memoria(c: CalculoPiscina) -> list[str]:
+    """Memória de cálculo resumida (texto, uma linha por item), na ordem: dados, hipóteses, ações e combinações,
+    resultados. A memória em PDF da família usa estas linhas (PS.5)."""
+    n = lambda v, k=2: f"{v:.{k}f}".replace(".", ",")
+    e, s, f = c.entrada, c.entrada.solo, c.flutuacao
+    linhas = [f"PISCINA {c.nome}", "", "1. DADOS",
+              f"Concreto: fck = {n(e.fck, 0)} MPa, γc = {n(e.gama_concreto, 0)} kN/m³; aço CA-50.",
+              f"Nível d'água interno: {n(e.nivel_agua)} m (topo da parede do contorno menos a folga do extravasor).",
+              f"Solo: γ = {n(s.gama, 1)} kN/m³, γsat = {n(s.gama_sat, 1)} kN/m³, φ' = {n(np.degrees(s.phi), 1)}°, "
+              f"K0 = 1 − sen φ' = {n(s.k0, 3)} (Jaky), q = {n(s.sobrecarga, 1)} kPa, terreno na cota "
+              f"{n(s.cota_terreno)} m, lençol " + ("ausente" if s.nivel_agua is None else f"na cota {n(s.nivel_agua)} m")
+              + ".",
+              (f"Base: apoio elástico de Winkler, kv = {n(s.kv, 0)} kN/m³ (Bowles, 1996, 9-6, quando não informado); "
+               f"σadm = {n(c.tensao_admissivel, 1)} kPa."),
+              "", "2. MODELO E HIPÓTESES",
+              (f"Paredes e lajes em cascas MITC4 (ADR-0012), malha de {n(100 * e.malha, 0)} cm "
+               f"({len(c.resultado.malha.cascas)} cascas); paredes ligadas à superfície média da laje de fundo "
+               "(D-810)."),
+              ("Empuxo em repouso nas faces com solo; água interna até o extravasor (γf = 1,2, NBR 6118, 11.4.1.3); "
+               "subpressão do lençol na face inferior (D-812, D-813)."),
+              "Enchimentos e escadas como carga na laje de fundo, sem rigidez (D-819).",
+              ("Abertura de fissuras pela razão altura d'água/espessura (EN 1992-3, tab. 7.105; D-817); armadura de "
+               "deformação imposta pela NBR 6118, 17.3.5.2.2 (D-818)."),
+              "", "3. COMBINAÇÕES (fatores por caso)"]
+    for comb in c.resultado.combinacoes:
+        fat = ", ".join(f"{k} {n(v, 2)}" for k, v in comb.fatores.items())
+        linhas.append(f"{comb.tipo} {comb.nome}: {fat}")
+    linhas += ["", "4. VERIFICAÇÕES"]
+    linhas += [f"{v.item}: {v.valor}; limite {v.limite}: {'atende' if v.atende else 'NÃO ATENDE'}."
+               for v in c.verificacoes()]
+    linhas.append(f"Flutuação: peso {n(f.peso_estrutura, 1)} kN + solo sobre as abas {n(f.peso_solo_abas, 1)} kN; "
+                  f"subpressão {n(f.subpressao, 1)} kN.")
+    linhas += ["", "5. ARMADURAS (cm²/m por face)"]
+    for a in c.dimensionamento.armaduras:
+        pico = a.pico_elu.get("combinacao", "—") if a.pico_elu else "—"
+        linhas.append(f"{a.superficie} {a.direcao} {a.rotulo}: As ELU {n(a.as_elu)} ({pico}), mín {n(a.as_min)}, "
+                      f"retração {n(a.as_retracao)} → {a.barra or '—'}"
+                      + (f" ({n(a.barra.area)})" if a.barra else "") + f"; wk {n(a.wk, 3)} ≤ {n(a.wk_limite, 3)} mm.")
+    for v in c.dimensionamento.cortantes:
+        linhas.append(f"Cortante {v.superficie} {v.direcao}: VSd {n(v.vsd, 1)} ≤ VRd1 {n(v.vrd1, 1)} kN/m: "
+                      f"{'atende' if v.atende else 'NÃO ATENDE'}.")
+    if c.avisos:
+        linhas += ["", "AVISOS", *c.avisos]
+    return linhas

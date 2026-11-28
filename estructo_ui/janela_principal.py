@@ -1356,7 +1356,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         """Gancho dos testes: criar os furos de passagem sugeridos?"""
         from PySide6.QtWidgets import QMessageBox
         r = QMessageBox.question(self, "Interferências", f"{n} tubos atravessam vigas na horizontal. Criar os furos de "
-                                 "passagem nas vigas (circulares, tubo + 5 cm)?", QMessageBox.Yes | QMessageBox.No,
+                                 "passagem nas vigas (circulares, tubo + a folga dos critérios de vigas)?", QMessageBox.Yes | QMessageBox.No,
                                  QMessageBox.No)
         return r == QMessageBox.Yes
 
@@ -1387,6 +1387,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         geo = Georreferencia.do_projeto(self.projeto)
         hoje = datetime.date.today().strftime("%d/%m/%Y")
         autores = getattr(getattr(self.projeto, "obra", None), "autores", None) or []
+        from estructo import criterios as cr
+        folga_furo = float(cr.valor_efetivo("vigas_folga_furo_passagem", getattr(self.projeto, "criterios", ()) or (),
+                                            edificio.norma, edificio=edificio.id).valor)   # D-932
         novas, falhas, furos, falhas_furo = [], [], [], []
         for m in modelos:
             caminho = m.caminho if os.path.isabs(m.caminho) or not pasta else os.path.join(pasta, m.caminho)
@@ -1396,7 +1399,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 falhas.append(m.nome or m.caminho)
                 continue
             achados = it.interferencias(prismas, malhas)
-            pares, avisos_furo = it.furos_sugeridos(achados, edificio, malhas, prismas)
+            pares, avisos_furo = it.furos_sugeridos(achados, edificio, malhas, prismas, folga=folga_furo)
             furos += [x for x in pares if not any(x[0] == y[0] and x[1].viga_id == y[1].viga_id
                                                   and abs(x[1].posicao - y[1].posicao) <= 0.05 for y in furos)]
             falhas_furo += avisos_furo

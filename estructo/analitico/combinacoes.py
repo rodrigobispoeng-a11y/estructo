@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import math
+import re
 
 from dataclasses import dataclass, field
 
@@ -123,13 +124,30 @@ def divisoes_do_projeto(projeto, edificio) -> int:
                                          edificio=edificio.id).valor))
 
 
+_DIRECAO = re.compile(r"^(?:Vento|Desaprumo) (-?\d+(?:\.\d+)?)°")
+
+
+def _direcao_do_nome(caso: str) -> float | None:
+    """Direção em graus de um caso de vento ou de desaprumo pelo nome («Vento 90° −e» → 90); None nos demais."""
+    m = _DIRECAO.match(str(caso))
+    return float(m.group(1)) if m else None
+
+
+def pares_do_projeto(projeto, edificio) -> bool:
+    """D-376: com a regra de 30 % ligada (critério `desaprumo_regra_30`), vento × desaprumo só nos pares que somam."""
+    return cr.valor_efetivo("desaprumo_regra_30", projeto.criterios, edificio.norma,
+                            edificio=edificio.id).valor >= 0.5
+
+
 def combinacoes(casos, coef: cb.Coeficientes, psi_variavel: tuple[float, float, float],
                 tipos: dict[str, str] | None = None,
-                excepcional: tuple[float, float, str] = (1.2, 1.0, "ψ0")) -> tuple[list[CombinacaoAnalise], list[str]]:
+                excepcional: tuple[float, float, str] = (1.2, 1.0, "ψ0"),
+                pares_que_somam: bool = False) -> tuple[list[CombinacaoAnalise], list[str]]:
     """Combinações dos casos (ids, ou os `CasoAnalise` do snapshot) pelo gerador dos blocos (com as só de permanentes,
     Q.4f). `coef` e `psi_variavel` vêm dos critérios (`coeficientes_do_projeto`). D-469: o `CasoAnalise` de um caso do
     usuário traz o tipo e o ψ dele; o caso variável do usuário é uma ação variável a mais (principal por vez, as
-    outras com ψ0, NBR 8681 5.1.3.1)."""
+    outras com ψ0, NBR 8681 5.1.3.1). `pares_que_somam` (D-376, `pares_do_projeto`): vento × desaprumo só nos pares em
+    que as duas ações se somam (direção lida do nome do caso, «Vento 0° +e», «Desaprumo 180°»)."""
     proprios = {c.id: c for c in casos if not isinstance(c, str) and getattr(c, "tipo", "")}
     casos = [c if isinstance(c, str) else c.id for c in casos]
     tipos = {**TIPO_DO_CASO, **{c: cb.DESAPRUMO for c in casos if str(c).startswith("Desaprumo ")},
@@ -144,8 +162,9 @@ def combinacoes(casos, coef: cb.Coeficientes, psi_variavel: tuple[float, float, 
         p = getattr(proprios.get(c), "psi", None)
         return tuple(p) if p is not None else psi_variavel
     excepcionais = [c for c in casos if tipos[c] == EXCEPCIONAL]
-    entrada = [cb.CasoCarga(c, tipos[c], psi=psi_de(c)) for c in casos if tipos[c] != EXCEPCIONAL]
-    geradas, avisos = cb.gerar(entrada, coef, com_peso_proprio=False)
+    entrada = [cb.CasoCarga(c, tipos[c], psi=psi_de(c), direcao=_direcao_do_nome(c)) for c in casos
+               if tipos[c] != EXCEPCIONAL]
+    geradas, avisos = cb.gerar(entrada, coef, com_peso_proprio=False, pares_que_somam=pares_que_somam)
     saida = [CombinacaoAnalise(c.nome, c.finalidade, tuple((p.caso, p.fator) for p in c.parcelas)) for c in geradas]
     saida += _excepcionais(entrada, excepcionais, coef, excepcional)
     return saida, list(avisos)
@@ -631,7 +650,7 @@ def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise],
     return saida
 
 
-__all__ = ["CombinacaoAnalise", "ResultadoCombinado", "Estacao", "Extremo", "EnvoltoriaEstacao", "OrigemBarra",
+__all__ = ["pares_do_projeto", "CombinacaoAnalise", "ResultadoCombinado", "Estacao", "Extremo", "EnvoltoriaEstacao", "OrigemBarra",
            "coeficientes_do_projeto", "divisoes_do_projeto", "combinacoes", "explicar", "resolver_casos", "combinar", "esforcos_na_estacao",
            "estacoes", "esforcos_combinados", "ponto_da_estacao", "deslocamento_na_estacao", "deslocamento_combinado", "envoltoria", "origem_da_barra", "esforcos_de_pilares",
            "acoes_na_fundacao", "esforcos_de_laminas", "TIPO_DO_CASO", "COMPONENTES"]

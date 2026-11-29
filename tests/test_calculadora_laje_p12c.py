@@ -9,6 +9,8 @@ import pytest
 
 from estructo.lajes import calculadora as cl
 
+pytestmark = pytest.mark.usefixtures("plastifica_face_ao_eixo")      # D-377: oráculos da regra anterior
+
 
 def test_oraculo_a_mao():
     assert 1.4 * 2.5 * 3.0 ** 2 / 8 == pytest.approx(3.9375)

@@ -299,6 +299,12 @@ def _parametros(nome, e, tipo, vol):
             "criar_viga": {"pavimento_id": tipo.id, "pontos": [[20.0, 0.0], [25.0, 0.0]]},
             "criar_laje": {"pavimento_id": tipo.id, "contorno": [[0.0, 0.0], [6.0, 0.0], [6.0, -3.0]]},   # sob a V1
             "criar_eixo": {"inicio": [0.0, -2.0], "fim": [10.0, -2.0]},
+            "criar_abertura": {"pavimento_id": tipo.id, "contorno": [[1.0, 4.0], [2.0, 4.0], [2.0, 5.0]]},  # na L1
+            "alterar_laje": {"id": tipo.lajes[0].id, "rebaixo": 0.05},
+            "criar_furo_viga": {"viga_id": next(v.id for v in tipo.vigas if v.nome == "V1"), "posicao": 3.0,
+                                "distancia": 10.0},
+            "aplicar_carga": {"id": tipo.lajes[0].id, "valor": 0.2},
+            "criar_carga_pontual": {"pavimento_id": tipo.id, "ponto": [2.5, 3.0], "permanente": [0, 0, 1.0, 0, 0]},
             "espelhar": {"ids": [vol.id], "a": [0.0, 10.0], "b": [1.0, 10.0]},
             "matriz": {"ids": [vol.id], "dx": 3.0, "nx": 2},
             "matriz_polar": {"ids": [vol.id], "cx": 0.0, "cy": 0.0, "n_itens": 4, "angulo_entre": 90.0},
@@ -322,7 +328,8 @@ MESA = {"nome": "Mesa", "parametros": [{"nome": "L", "valor": 1.2, "minimo": 0.3
                     "replicar2": ["2", "0", "B - p", "0"]}]}
 # testadas à parte em tests/test_mcp_m2c.py: o retrato da planta não muda com o grupo, e a união pede duas vigas
 # que se encontram pela ponta (o modelo daqui não tem)
-FORA_DO_PARAMETRIZADO = {"desagrupar_volumetria", "unir_vigas", "detalhar_elementos"}   # o último em test_mcp_m4a
+# detalhar_elementos e refazer_detalhe: em test_mcp_m4a e test_mcp_m4c
+FORA_DO_PARAMETRIZADO = {"desagrupar_volumetria", "unir_vigas", "detalhar_elementos", "refazer_detalhe"}
 
 
 DO_EDIFICIO = {"criar_pilar", "criar_eixo"}       # sem chave de pavimento: ação do edifício (pilares e eixos)
@@ -337,7 +344,8 @@ def test_todas_as_ferramentas_de_modelagem_tem_caso():
                               "apagar_volumetria", "criar_pilar", "criar_viga", "criar_laje", "criar_eixo",
                               "espelhar", "matriz", "matriz_polar", "dividir_viga", "unir_vigas",
                               "desagrupar_volumetria", "inserir_parametrico", "pedido_composto",
-                              "detalhar_elementos"}
+                              "detalhar_elementos", "criar_abertura", "alterar_laje", "refazer_detalhe",
+                              "criar_furo_viga", "aplicar_carga", "criar_carga_pontual"}
 
 
 @pytest.fixture

@@ -174,6 +174,10 @@ def test_viga_do_tqs_que_o_estructo_nao_dimensiona_sai_com_aviso(monkeypatch):
     # o erro continua no resultado (Central) e o desenho não leva exigência do cálculo sem a torção
     central = vp.resultado_central("p")
     assert central.dimensionamento is None and "17.5.1.4.1" in central.erro
+    assert vp.ok and not vp.calculada                              # desenha, mas não conta como dimensionada
+    from types import SimpleNamespace as ns
+    linhas = pr.linhas_resultados(ns(vigas={vp.viga_id: vp}))
+    assert linhas[0][-1].startswith("Não dimensionada") and "17.5.1.4.1" in linhas[0][-1]
     from estructo.aplicacoes import viga_desenho as vd
     doc = vd.documento(vp.dimensionamento, vp.armacao, "V1", sem_calculo=True)
     assert {o.ferro.marca for o in doc.objetos if o.ferro is not None} == set(range(1, 8))

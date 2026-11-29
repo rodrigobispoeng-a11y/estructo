@@ -101,7 +101,7 @@ class ProcessamentoMixin:
             estado = "erro"
         for pav_id, proc in r.vigas.items():
             self.processamentos_vigas[pav_id] = proc
-            n_ok = sum(1 for vp in proc.vigas.values() if vp.ok)
+            n_ok = sum(1 for vp in proc.vigas.values() if getattr(vp, "calculada", vp.ok))
             mensagem = (f"{nomes.get(pav_id, pav_id)}: {n_ok} de {len(proc.vigas)} viga(s) dimensionada(s) pela "
                         "grelha do pavimento")
             self.lista_processamento.addItem(mensagem)

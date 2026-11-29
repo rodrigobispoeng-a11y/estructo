@@ -52,6 +52,9 @@ def ocorrencias(edificio, r) -> list[Ocorrencia]:
         for vp in proc.vigas.values():
             if not vp.ok:
                 add(ERRO, "Vigas", nomes.get(pav_id, pav_id), vp.nome, f"não dimensionada ({vp.erro})")
+            elif getattr(vp, "erro_calculo", None):            # D-1013: detalhe com a armadura do TQS, sem cálculo
+                add(ERRO, "Vigas", nomes.get(pav_id, pav_id), vp.nome,
+                    f"não dimensionada ({vp.erro_calculo}); detalhe com a armadura do TQS (D-1013)")
     if r.pilares is not None:
         for p in r.pilares.pilares.values():
             for la in p.lances:

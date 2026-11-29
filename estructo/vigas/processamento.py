@@ -59,6 +59,11 @@ class VigaProcessada:
     def ok(self) -> bool:
         return self.erro is None and self.dimensionamento is not None
 
+    @property
+    def calculada(self) -> bool:
+        """Dimensionada pelo Estructo (D-1013: `ok` sem `erro_calculo`; a viga do TQS sem cálculo só se desenha)."""
+        return self.ok and self.erro_calculo is None
+
     def resultado_central(self, pavimento_id: str) -> ResultadoVigaEdificio:
         if self.erro_calculo is not None:
             return ResultadoVigaEdificio(pavimento_id, self.viga_id, None, (), self.erro_calculo)
@@ -715,8 +720,8 @@ def linhas_resultados(proc: ProcessamentoGrelha, um: str = "kN·m", uf: str = "k
     from estructo import unidades as un
     saida = []
     for viga in sorted(proc.vigas.values(), key=lambda v: v.nome):
-        if not viga.ok:
-            saida.append((viga.nome, "—", "", "", "", "", "", "", f"Não dimensionada: {viga.erro}"))
+        if not viga.calculada:
+            saida.append((viga.nome, "—", "", "", "", "", "", "", f"Não dimensionada: {viga.erro or viga.erro_calculo}"))
             continue
         r = viga.dimensionamento
         fl = {f.indice: f for f in viga.flechas}

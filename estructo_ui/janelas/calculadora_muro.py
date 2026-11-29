@@ -88,7 +88,7 @@ class CalculadoraMuro(QWidget):
         self.com_na = QCheckBox("Nível d'água")
         self.na = _numero(0.0, 15.0, 1.0, 2, "m")
         _opcional(self.com_na, self.na, False)
-        self.drenagem = QCheckBox("Drenagem eficaz (padrão do escritório, D-279)")
+        self.drenagem = QCheckBox("Drenagem eficaz (padrão do escritório)")
         self.drenagem.setChecked(True)
         self.sigma = pressao(d.tensao_admissivel)
         self.phi_base = _numero(0.0, 50.0, math.degrees(d.atrito_base), 1, "°")

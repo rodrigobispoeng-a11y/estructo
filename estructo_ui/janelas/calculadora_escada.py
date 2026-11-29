@@ -59,7 +59,7 @@ class CalculadoraEscada(QWidget):
 
         nota = QLabel("Lance reto biapoiado nas pontas (com o patamar, se houver), vão em projeção entre os eixos dos "
                       "apoios, sem continuidade; h medido na perpendicular à rampa; peso próprio pela espessura média "
-                      "h/cos α + e/2 (D-891). Acidental padrão de escadas com acesso público (NBR 6120).")
+                      "h/cos α + e/2. Acidental padrão de escadas com acesso público (NBR 6120).")
         nota.setWordWrap(True)
         nota.setObjectName("textoSecundario")
         self.secoes = {

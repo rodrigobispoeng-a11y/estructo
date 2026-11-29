@@ -3823,8 +3823,23 @@ def _cadeias_fechado_l(f: _Folha, det: Detalhamento, p: calc.Pilar) -> None:
 
             a, b = min(faixas, key=lambda ab: abs((t_de(ab[0]) + t_de(ab[1])) / 2.0 - meio_face))
             cx, cy = (a.x0 + b.x0) / 2.0, (a.y0 + b.y0) / 2.0
+            lado, afast = (fc.ux, fc.uy), 0.0
+            if f.evitar_textos and abs(fc.ux) + abs(fc.uy) > 0.0:
+                # Estructo (sem sobreposições, 28/11/2026): no L, a mesma busca do retângulo (`_cadeia_livre`): no
+                # eixo da faixa se os textos não cobrem barra; senão num vão entre faixas ou por fora da última barra
+                em_x = abs(fc.ux) > abs(fc.uy)           # face horizontal: as faixas se sucedem em x
+                lado = (math.copysign(1.0, fc.ux), 0.0) if em_x else (0.0, math.copysign(1.0, fc.uy))
+                base = a.y0 if em_x else a.x0
+
+                def pontos_em(c, a=a, em_x=em_x, base=base):
+                    p0 = (c, base) if em_x else (base, c)
+                    return [p0] + [(p0[0] + r * a.ux, p0[1] + r * a.uy) for r in det.distancias]
+
+                coords = [x.x0 if em_x else x.y0 for x in axs]
+                c, afast = _cadeia_livre(f, cx if em_x else cy, coords, lado, pontos_em, textos, 0.0)
+                cx, cy = (c, base) if em_x else (base, c)
             pontos = [(cx, cy)] + [(cx + r * a.ux, cy + r * a.uy) for r in det.distancias]
-            f.por(_cadeia(pontos, (fc.ux, fc.uy), 0.0, textos, t))
+            f.por(_cadeia(pontos, lado, afast, textos, t))
             break
 
 

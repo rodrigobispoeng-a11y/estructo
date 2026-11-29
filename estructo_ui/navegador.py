@@ -344,7 +344,7 @@ def _produtos_da_pasta(dado, rotulos: dict[str, str], filhos=()) -> list[Secao]:
         if chave == "memorial":
             m = alvo_do_item(dado, rotulos)
             return [Secao("Memorial de cálculo", [Produto("Memorial de cálculo", "Gerado do modelo e completado à mão", m)]),
-                    Secao("Capítulos", [Produto(c, "Conteúdo no G10", m) for c in CAPITULOS_MEMORIAL])]
+                    Secao("Capítulos", [Produto(c, "Em construção", m) for c in CAPITULOS_MEMORIAL])]
         if chave == "emissao":
             return [Secao("Emissão", [Produto("Lista de emissão", "Folhas do edifício com status e revisão",
                                               alvo_do_item(dado, rotulos))])]
@@ -867,7 +867,7 @@ class VistaPrincipal(QWidget):
         self.dica.setObjectName("dicaVista")
         self.dica.setAlignment(Qt.AlignmentFlag.AlignCenter)
         caixa.addWidget(self.dica, 0, Qt.AlignmentFlag.AlignCenter)
-        self.aviso = faixa_aviso("Vista 3D em construção • o desenho entra depois do ADR do renderer (G02)")
+        self.aviso = faixa_aviso("Vista 3D em construção")
         self.aviso.setObjectName("avisoConstrucao_3d")
         caixa.addWidget(self.aviso, 0, Qt.AlignmentFlag.AlignCenter)
         caixa.addStretch(1)
@@ -1087,7 +1087,7 @@ class EditorEmConstrucao(QWidget):
         painel.setStyleSheet(f"QWidget#corpoVista {{ background:{CORES.fundo_vista_escuro if escuro else CORES.fundo_vista}; }}")
         caixa = QVBoxLayout(painel)
         caixa.addStretch(1)
-        aviso = faixa_aviso(f"{self.alvo.editor} • {nome} em construção (G02/G05A)")
+        aviso = faixa_aviso(f"{self.alvo.editor} • {nome} em construção")
         aviso.setObjectName("avisoEditor")
         caixa.addWidget(aviso, 0, Qt.AlignmentFlag.AlignCenter)
         caixa.addStretch(1)

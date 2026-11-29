@@ -190,7 +190,7 @@ class DialogoBloco(QDialog):
             self.tipo = QComboBox()
             for chave, nome in self.TIPOS:
                 self.tipo.addItem(nome, chave)
-            self.tipo.setItemData(1, "Abre a janela da sapata associada (P.6i2)", Qt.ItemDataRole.ToolTipRole)
+            self.tipo.setItemData(1, "Abre a janela da sapata associada", Qt.ItemDataRole.ToolTipRole)
             # P.6i2: escolher a sapata fecha esta janela, e a da sapata associada abre com os mesmos pilares
             self.tipo.currentIndexChanged.connect(lambda _i: self.tipo.currentData() == "sapata" and self.accept())
             form.addRow("Fundação", self.tipo)
@@ -239,7 +239,7 @@ class DialogoBloco(QDialog):
         self.espacamento.setToolTip("Distância entre eixos de estacas vizinhas, em diâmetros (critério de Blocos)")
         self.folga = _campo(0.0, 2.0, v.get("folga", crit.folga_borda), " m")
         self.folga.setToolTip("Da face da estaca à face do bloco (critério de Blocos)")
-        self.altura_auto = QCheckBox("Altura automática (bloco rígido, D-211)")
+        self.altura_auto = QCheckBox("Altura automática (bloco rígido)")
         self.altura_auto.setChecked(v.get("altura") is None)
         self.altura = _campo(0.30, 5.0, v.get("altura") or 0.80, " m")
         self.altura.setEnabled(not self.altura_auto.isChecked())

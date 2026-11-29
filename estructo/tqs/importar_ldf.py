@@ -485,6 +485,7 @@ def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Ed
     _pilares(e, plantas, avisos)
     _apoio_de_nascimento(e, plantas, avisos)
     _blocos(e, plantas, avisos)
+    _sapatas(e, plantas, avisos)
     return e, avisos
 
 
@@ -493,6 +494,11 @@ def edificio_de_ldf(nome: str, plantas: list[PlantaTQS], fck: float) -> tuple[Ed
 # altura H, número de estacas, forma (0 retangular, 1 triangular/poligonal), 2 números não usados, espaçamento entre
 # eixos em x e em y (cm), diâmetro da estaca (cm), carga da estaca e ângulo do arranjo (graus)
 _F_ALTURA, _F_N, _F_SX, _F_SY, _F_D = 7, 8, 12, 13, 14
+# T.1d: sapata do TQS (1º número 0; o bloco é 1), conferida com a DIMSAP.LST do edifício Guilherme-Anna: tipo, ?, Xpil,
+# Ypil, em contato com o solo, Xsap, Ysap, colar em x e em y (pilar + 2·colar), ExcX, ExcY, altura, H0x, H0y, ângulo,
+# área de fôrmas, volume
+_F_TIPO_SAPATA = 0
+_S_PX, _S_PY, _S_B, _S_L, _S_CX, _S_CY, _S_EX, _S_EY, _S_H, _S_H0X, _S_H0Y = 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13
 
 
 def _numeros_fundacao(extras: str) -> list[float] | None:
@@ -536,6 +542,8 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                 continue
             nome = p.titulo or p.nome
             nums = _numeros_fundacao(p.extras)
+            if nums and nums[0] == _F_TIPO_SAPATA:
+                continue                                 # sapata do TQS (`_sapatas`)
             if not nums or len(nums) <= _F_D:
                 avisos.append(f"{pt.nome}: fundação {nome} sem os dados do bloco no LDF; não importada")
                 continue
@@ -571,6 +579,48 @@ def _blocos(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
                 desnivel_topo=p.dfs or 0.0, embutimento=0.05,
                 estacas=[Estaca(f"E{i}", x, y, d) for i, (x, y) in enumerate(pts, 1)], pilares=pilares,
                 arranjo=arr.nome, espacamento_d=round(sx / d, 4), folga_borda=round(folga - d / 2, 4)))
+
+
+def _sapatas(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
+    """T.1d: as sapatas do TQS (elementos `FUNDACAO` do LDF com o 1º número 0) viram `Sapata` da planta. Sistema local
+    da sapata = o do colar no LDF (o ângulo do elemento; Xsap ao longo do x local, conferido na FOR0002.DXF do
+    Guilherme-Anna: S12, 120 × 170 a 270°, desenhada com 170 em x e 120 em y na planta); origem no centro do colar
+    mais a excentricidade (ExcX, ExcY) no sistema local (hipótese D-790). Altura = a do TQS; altura na borda = a menor
+    de H0x e H0y (D-790); folga da plataforma = a largura do colar; DFS = desnível do topo. Isolada com um pilar,
+    associada com mais."""
+    por_nome = {p.nome: p for p in e.pilares}
+    for pt in plantas:
+        pav = next(p for p in e.pavimentos if p.nome == pt.nome)
+        for p in pt.planta.pilares:
+            nums = _numeros_fundacao(p.extras) if p.fundacao else None
+            if not nums or nums[0] != _F_TIPO_SAPATA:
+                continue
+            nome = p.titulo or p.nome
+            if len(nums) <= _S_H0Y or min(nums[_S_B], nums[_S_L], nums[_S_H]) <= 0:
+                avisos.append(f"{pt.nome}: sapata {nome} sem as dimensões no LDF; não importada")
+                continue
+            B, L, h = (nums[k] * CM_LDF for k in (_S_B, _S_L, _S_H))
+            h0x, h0y = nums[_S_H0X] * CM_LDF, nums[_S_H0Y] * CM_LDF
+            h0 = min(h0x, h0y) if min(h0x, h0y) > 0 else h
+            if abs(h0x - h0y) > 1e-6:
+                avisos.append(f"{pt.nome}: sapata {nome} com H0x {h0x * 100:g} e H0y {h0y * 100:g} cm no TQS; "
+                              f"importada com h0 = {h0 * 100:g} (D-790)")
+            h0 = min(h0, h)
+            cont = pt.planta.contorno_pilar(p)
+            cx, cy = _area_centroide(cont)
+            a = math.radians(p.angulo)
+            c, s = math.cos(a), math.sin(a)
+            ex, ey = nums[_S_EX] * CM_LDF, nums[_S_EY] * CM_LDF
+            if ex or ey:
+                avisos.append(f"{pt.nome}: sapata {nome} com excentricidade ({ex * 100:g}; {ey * 100:g}) cm do TQS, "
+                              "aplicada no sistema local; confira (D-790)")
+            folga = max(0.0, (nums[_S_CX] - nums[_S_PX]) / 2 * CM_LDF) if nums[_S_PX] > 0 else 0.05
+            pilares = [por_nome[q.nome].id for q in pt.planta.pilares if q.apoio == p.nome and q.nome in por_nome]
+            pav.sapatas.append(el.Sapata(
+                nome=nome, tipo=el.TIPOS_SAPATA[0] if len(pilares) <= 1 else el.TIPOS_SAPATA[1],
+                origem=(cx + c * ex - s * ey, cy + s * ex + c * ey), angulo=a,
+                contorno=[(-B / 2, -L / 2), (B / 2, -L / 2), (B / 2, L / 2), (-B / 2, L / 2)],
+                altura=h, altura_borda=h0, desnivel_topo=p.dfs or 0.0, folga=round(folga, 4), pilares=pilares))
 
 
 def _apoio_de_nascimento(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:

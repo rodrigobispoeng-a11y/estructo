@@ -44,12 +44,31 @@ CATALOGO: dict[str, EntradaCatalogo] = {}
 _PADROES_TITULO: contextvars.ContextVar[tuple] = contextvars.ContextVar("padroes_titulo", default=())
 
 
+# M.4a: o projeto da chamada, para os envelopes de Modelagem que precisam dele além do edifício (Detalhar elementos)
+_PROJETO: contextvars.ContextVar[Any] = contextvars.ContextVar("projeto", default=None)
+# M.3b (D-870): quem roda o processamento global; sem tela, `execucao_global.executar` direto; com tela, a sessão Qt
+# põe aqui a janela de andamento (etapas passo a passo e Cancelar). Assinatura: (projeto, edificio, grupos) →
+# ResultadoGlobal, ou None quando o engenheiro cancelou
+_PROCESSADOR: contextvars.ContextVar[Callable | None] = contextvars.ContextVar("processador", default=None)
+
+
 @contextlib.contextmanager
-def no_projeto(projeto):
-    marca = _PADROES_TITULO.set(tuple(getattr(projeto, "padroes_titulo", None) or ()))
+def com_processador(processador):
+    marca = _PROCESSADOR.set(processador)
     try:
         yield
     finally:
+        _PROCESSADOR.reset(marca)
+
+
+@contextlib.contextmanager
+def no_projeto(projeto):
+    marca = _PADROES_TITULO.set(tuple(getattr(projeto, "padroes_titulo", None) or ()))
+    marca_projeto = _PROJETO.set(projeto)
+    try:
+        yield
+    finally:
+        _PROJETO.reset(marca_projeto)
         _PADROES_TITULO.reset(marca)
 
 
@@ -110,7 +129,7 @@ def listar_pavimentos(projeto, edificio_id: str = "") -> list[dict]:
 
 LISTAS_DA_PLANTA = ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "volumetria", "escadas", "blocos", "muros",
                     "sapatas", "vigas_alavanca", "cargas_pontuais",
-                    "cargas_cobertura", "impactos_pilar", "cargas_reservatorio")
+                    "cargas_cobertura", "impactos_pilar", "cargas_reservatorio", "alinhamentos_alvenaria")
 
 
 def _resumo(tipo: str, obj, pavimento_id: str) -> dict:
@@ -136,14 +155,32 @@ def _resumo(tipo: str, obj, pavimento_id: str) -> dict:
                  altura_borda=obj.altura_borda, modelo=obj.tipo, pilares=list(obj.pilares))
     elif tipo == "VigaAlavanca":
         r.update(b=_cm(obj.b), h=_cm(obj.h), sapata_divisa=obj.sapata_divisa, equilibrio=obj.equilibrio)
+    elif tipo == "CargaPontual":                         # M.2i: em tf e tf·m, como a tela
+        r.update(pontos=[list(p) for p in obj.pontos], permanente=_componentes_tf(obj.permanente),
+                 variavel=_componentes_tf(obj.variavel))
     elif hasattr(obj, "pontos"):
         r.update(pontos=[list(p) for p in obj.pontos])
+    if tipo in ("Viga", "Laje") and getattr(obj, "cargas", None):   # M.2i: só quando há (tf/m na viga, tf/m² na laje)
+        grandeza, unidade = ("forca_por_comprimento", "tf/m") if tipo == "Viga" else ("pressao", "tf/m²")
+        r["cargas"] = [{"natureza": c.natureza, "valor": _em(c.valor, grandeza, unidade), "descricao": c.descricao,
+                        **({"trecho": list(c.trecho)} if getattr(c, "trecho", None) else {})} for c in obj.cargas]
     return r
+
+
+def _em(valor, grandeza: str, unidade: str) -> float:
+    from estructo import unidades as un
+    return un.de_interna(float(valor), grandeza, unidade)
+
+
+def _componentes_tf(valores) -> list[float]:
+    return [_em(v, "forca" if k < 3 else "momento", "tf" if k < 3 else "tf·m") for k, v in enumerate(valores)]
 
 
 UNIDADES_RESUMO = {"x": "m", "y": "m", "pontos": "m", "contorno": "m", "origem": "m", "angulo": "graus",
                    "b": "cm", "h": "cm", "espessura": "cm", "espelho": "cm", "piso": "cm", "largura": "m",
-                   "rebaixo": "m", "cota_base": "m", "altura": "m"}
+                   "rebaixo": "m", "cota_base": "m", "altura": "m",
+                   "cargas.valor": "tf/m (viga), tf/m² (laje)", "cargas.trecho": "m",
+                   "permanente": "tf (FX, FY, FZ), tf·m (MX, MY)", "variavel": "tf (FX, FY, FZ), tf·m (MX, MY)"}
 
 
 @registrar("listar_elementos", LEITURA, "Elementos de uma planta (e os pilares que passam por ela), resumidos.",
@@ -329,46 +366,97 @@ def _titulo(tipo: str, usados: list[str], nome: str) -> str:
 
 
 @registrar("criar_pilar", MODELAGEM,
-           "Novo pilar retangular em (x, y), seção b × h em todos os lances entre nasce e morre. Cada lance fica na "
-           "planta a que chega (D-590, como o TQS): o pilar nasce no nível de `nasce` e chega ao de `morre`. Sem "
-           "plantas: da mais baixa à mais alta, como no painel.",
-           {"x": "m", "y": "m", "b": "cm", "h": "cm", "angulo": "graus"})
+           "Novo pilar em (x, y), seção b × h em todos os lances entre nasce e morre. Cada lance fica na planta a que "
+           "chega (D-590, como o TQS): o pilar nasce no nível de `nasce` e chega ao de `morre`. Sem plantas: da mais "
+           "baixa à mais alta, como no painel. Forma: Retangular, Em L, Em U, Em T ou Circular (diâmetro = b); nas "
+           "formas com abas, `abas` = [[comprimento, espessura], ...] em cm (L e T: 2 abas; U: 3), senão as do painel "
+           "(espessura 20 cm).",
+           {"x": "m", "y": "m", "b": "cm", "h": "cm", "angulo": "graus", "abas": "cm"})
 def criar_pilar(edificio, x: float, y: float, b: float = 20.0, h: float = 40.0, angulo: float = 0.0,
                 nasce_pavimento_id: str = "", morre_pavimento_id: str = "", insercao: str = "Centro",
-                nome: str = ""):
+                nome: str = "", forma: str = "Retangular", abas: list[list[float]] | None = None):
     from estructo.modelo import comandos as cmd
     from estructo.modelo import elementos as el
     plantas = sorted(edificio.pavimentos, key=lambda p: p.cota)
     if not plantas:
         raise cmd.ComandoRecusado("o edifício não tem plantas")
+    forma = _opcao("forma", forma, el.FORMAS_DO_LANCAMENTO)
     nasce = _pavimento(edificio, nasce_pavimento_id).id if nasce_pavimento_id else plantas[0].id
     ordem = [p.id for p in plantas]
     morre = _pavimento(edificio, morre_pavimento_id).id if morre_pavimento_id else plantas[-1].id    # D-590
     if ordem.index(morre) < ordem.index(nasce):
         raise cmd.ComandoRecusado("o pilar morre abaixo de onde nasce")
+    largura = _positivo("b", b) / 100.0
+    altura = largura if forma == "Circular" else _positivo("h", h) / 100.0
     pilar = el.Pilar(nome=_titulo("Pilar", [p.nome for p in edificio.pilares], nome),
                      x=float(x), y=float(y), angulo=math.radians(float(angulo)),
                      insercao=_opcao("insercao", insercao, el.INSERCOES_PILAR),
                      nasce_pavimento_id=nasce, morre_pavimento_id=morre,
-                     lances=[el.LancePilar("", _positivo("b", b) / 100.0, _positivo("h", h) / 100.0)])
+                     lances=[el.LancePilar("", largura, altura)])
     if not el.plantas_do_pilar(edificio, pilar):          # D-590: nasce e morre na mesma planta sem repetição
         raise cmd.ComandoRecusado("o pilar precisa chegar a uma planta acima da que nasce")
+    if forma != "Retangular" or abas:                    # M.2e: as formas do lançamento (20/11/2026)
+        if abas and forma not in el.FORMAS_COM_ABAS:
+            raise cmd.ComandoRecusado(f"abas: só nas formas {', '.join(el.FORMAS_COM_ABAS)}")
+        el.sincronizar_lances(edificio, pilar)
+        el.definir_forma(pilar, forma)
+        if abas:
+            em_m = [[float(c) / 100.0, float(e) / 100.0] for c, e in _pares("abas", abas)]
+            problemas = el.problemas_abas(forma, em_m)
+            if problemas:
+                raise cmd.ComandoRecusado("abas: " + "; ".join(problemas))
+            for lc in pilar.lances:
+                el.definir_abas(pilar, lc, em_m)
     return cmd.criar(edificio, pilar)          # `criar` faz um lance por planta com a seção do primeiro
 
 
-@registrar("criar_viga", MODELAGEM, "Nova viga na planta pelos pontos do eixo (polilinha), seção b × h. Os pontos "
-           "valem como dados: não há captura nem ligação automática da ponta a outra viga.",
+def _pares(nome: str, valores) -> list[tuple[float, float]]:
+    from estructo.modelo.comandos import ComandoRecusado
+    try:
+        pares = [(float(a), float(b)) for a, b in valores]
+    except (TypeError, ValueError) as erro:
+        raise ComandoRecusado(f"{nome}: lista de pares [comprimento, espessura]") from erro
+    return pares
+
+
+@registrar("criar_viga", MODELAGEM, "Nova viga na planta pelos pontos do eixo (polilinha), seção b × h. Com "
+           "`ligar_pontas`, cada ponta perto de outra viga quase perpendicular vai para o eixo dela, como no lançamento "
+           "da tela (D-43; ponta dentro de pilar fica onde está); sem, os pontos valem como dados.",
            {"pontos": "m", "b": "cm", "h": "cm", "dfs": "m"}, chave_pavimento="pavimento_id")
 def criar_viga(edificio, pavimento_id: str, pontos: list[list[float]], b: float = 14.0, h: float = 40.0,
-               dfs: float = 0.0, alinhamento: str = "Eixo", nome: str = ""):
+               dfs: float = 0.0, alinhamento: str = "Eixo", nome: str = "", ligar_pontas: bool = False):
     from estructo.modelo import comandos as cmd
     from estructo.modelo import elementos as el
     pav = _pavimento(edificio, pavimento_id)
+    eixo = _pontos("pontos", pontos, 2)
+    if ligar_pontas and pav.vigas:
+        eixo = _ligar_pontas(edificio, pav, eixo)
     viga = el.Viga(nome=_titulo("Viga", [v.nome for v in pav.vigas], nome),
                    alinhamento=_opcao("alinhamento", alinhamento, el.ALINHAMENTOS_VIGA),
                    b=_positivo("b", b) / 100.0, h=_positivo("h", h) / 100.0, dfs=float(dfs),
-                   pontos=_pontos("pontos", pontos, 2))
+                   pontos=eixo)
     return cmd.criar(edificio, viga, pav.id)
+
+
+def _ligar_pontas(edificio, pav, eixo: list) -> list:
+    """M.2f: as duas pontas pela `ligacao_vigas.ligar_ponta` do lançamento (a de início pela polilinha invertida);
+    ponta dentro de pilar ativo da planta fica (a captura no pilar vale, como na tela)."""
+    from estructo import planta as pl
+    from estructo.geometria import poligonos as pg
+    from estructo.geometria.ligacao_vigas import ligar_ponta
+    pilares = [c for f in pl.figuras_da_planta(edificio, pav.id) if f.tipo == "Pilar" and f.camada == "ativo"
+               for c in f.contornos]
+    vigas = [(v.pontos, v.b) for v in pav.vigas]
+
+    def no_pilar(p) -> bool:
+        return any(pg.ponto_no_poligono(tuple(p), c) != pg.FORA for c in pilares)
+
+    if not no_pilar(eixo[-1]):
+        eixo, _k = ligar_ponta(eixo, vigas)
+    if not no_pilar(eixo[0]):
+        invertido, _k = ligar_ponta(list(reversed(eixo)), vigas)
+        eixo = list(reversed(invertido))
+    return [tuple(p) for p in eixo]
 
 
 @registrar("criar_laje", MODELAGEM,
@@ -396,6 +484,161 @@ def criar_laje(edificio, pavimento_id: str, contorno: list[list[float]], espessu
                    espessura=_positivo("espessura", espessura) / 100.0, rebaixo=float(rebaixo),
                    vigas_contorno=pl.vigas_do_painel(figuras, poligono))
     return cmd.criar(edificio, laje, pav.id)
+
+
+# --- M.2g: abertura e laje (o mesmo critério do lançamento na planta) -------------------------------------------
+@registrar("criar_abertura", MODELAGEM,
+           "Nova abertura (shaft ou furo em laje) pelo contorno; a laje hospedeira é a que contém a abertura inteira, "
+           "sem encostar na borda (o mesmo critério da tela). O shaft tira enchimentos e ganha faixa maciça; o furo em "
+           "laje não interfere na distribuição.", {"contorno": "m"}, chave_pavimento="pavimento_id")
+def criar_abertura(edificio, pavimento_id: str, contorno: list[list[float]], tipo: str = "Shaft", nome: str = ""):
+    from estructo.geometria import poligonos as pg
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import elementos as el
+    pav = _pavimento(edificio, pavimento_id)
+    _opcao("tipo", tipo, el.TIPOS_ABERTURA)
+    poligono = _pontos("contorno", contorno, 3)
+    if math.dist(poligono[0], poligono[-1]) <= 1e-6:
+        poligono = poligono[:-1]
+    if len(poligono) < 3 or abs(pg.area_assinada(poligono)) <= 1e-9:
+        raise cmd.ComandoRecusado("contorno: polígono sem área")
+    laje = next((lj for lj in pav.lajes if pg.contido_estritamente(poligono, lj.contorno)), None)
+    if laje is None:      # o mesmo recado de `JanelaPrincipal._lancar_abertura`
+        raise cmd.ComandoRecusado("a abertura precisa ficar inteira dentro de uma laje, sem encostar na borda")
+    abertura = el.Abertura(nome=_titulo("Abertura", [a.nome for a in pav.aberturas], nome), laje_id=laje.id,
+                           contorno=poligono, tipo=tipo)
+    return cmd.criar(edificio, abertura, pav.id)
+
+
+@registrar("alterar_laje", MODELAGEM, "Muda a espessura (cm) e o rebaixo (m, positivo para baixo do nível da planta) "
+           "de uma laje; o que não for dado fica como está.", {"espessura": "cm", "rebaixo": "m"})
+def alterar_laje(edificio, id: str, espessura: float | None = None, rebaixo: float | None = None):  # noqa: A002
+    from estructo.modelo import comandos as cmd
+    tipo, _pav_id, _i, _obj = cmd.localizar(edificio, id)
+    if tipo != "Laje":
+        raise cmd.ComandoRecusado(f"{id} não é uma laje")
+    campos = {}
+    if espessura is not None:
+        campos["espessura"] = _positivo("espessura", espessura) / 100.0
+    if rebaixo is not None:
+        if isinstance(rebaixo, bool) or not math.isfinite(float(rebaixo)):
+            raise cmd.ComandoRecusado("rebaixo: número em m")
+        campos["rebaixo"] = float(rebaixo)
+    if not campos:
+        raise cmd.ComandoRecusado("nada a alterar: dê espessura e/ou rebaixo")
+    return cmd.alterar(edificio, id, **campos)
+
+
+@registrar("criar_furo_viga", MODELAGEM,
+           "Novo furo horizontal que atravessa a viga na largura (passagem de tubulação), centrado a `posicao` m do "
+           "primeiro ponto do eixo. Medidas em cm; `distancia` (o H) parte da referência: Topo (do topo da viga ao "
+           "topo do furo), Base (do fundo ao fundo) ou Eixo (do meio da altura ao centro, positiva para cima). No "
+           "circular, `largura` é o diâmetro.", {"posicao": "m", "largura": "cm", "altura": "cm", "distancia": "cm"})
+def criar_furo_viga(edificio, viga_id: str, posicao: float, formato: str = "Retangular", largura: float = 20.0,
+                    altura: float = 20.0, referencia: str = "Topo", distancia: float = 25.0, nome: str = ""):
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import elementos as el
+    tipo, pav_id, _i, viga = cmd.localizar(edificio, viga_id)
+    if tipo != "Viga":
+        raise cmd.ComandoRecusado(f"{viga_id} não é uma viga")
+    pav = _pavimento(edificio, pav_id)
+    _opcao("formato", formato, el.FORMATOS_FURO)
+    _opcao("referencia", referencia, el.REFERENCIAS_FURO)
+    if isinstance(posicao, bool) or not isinstance(posicao, (int, float)) or not math.isfinite(posicao):
+        raise cmd.ComandoRecusado("posicao: número em m")
+    if isinstance(distancia, bool) or not isinstance(distancia, (int, float)) or not math.isfinite(distancia):
+        raise cmd.ComandoRecusado("distancia: número em cm")
+    furo = el.FuroViga(nome=_titulo("Furo", [f.nome for f in pav.furos_viga], nome) if nome else
+                       _proximo_furo(pav), viga_id=viga.id, posicao=round(float(posicao), 4), formato=formato,
+                       largura=_positivo("largura", largura) / 100.0, altura=_positivo("altura", altura) / 100.0,
+                       referencia=referencia, distancia=float(distancia) / 100.0)
+    erros = el.validar_furo_viga(furo, viga, "furo")    # o mesmo crivo da consistência, com o recado do furo
+    if erros:
+        raise cmd.ComandoRecusado("; ".join(p.mensagem for p in erros))
+    return cmd.criar(edificio, furo, pav.id)
+
+
+def _proximo_furo(pav) -> str:
+    """F1, F2… como o lançamento na planta (`principal.edicao`)."""
+    usados, n = {f.nome for f in pav.furos_viga}, 1
+    while f"F{n}" in usados:
+        n += 1
+    return f"F{n}"
+
+
+# --- M.2i: cargas (K.4a e D-461), em tf como a tela -------------------------------------------------------------
+@registrar("aplicar_carga", MODELAGEM,
+           "Acrescenta uma carga ao elemento: na laje, por área (tf/m², além do peso próprio); na viga, linear (tf/m), "
+           "na viga inteira ou num `trecho` [início, fim] em m ao longo do eixo. Natureza Permanente ou Variável. As "
+           "cargas que o elemento já tem ficam.", {"valor": "tf/m² (laje) ou tf/m (viga)", "trecho": "m"})
+def aplicar_carga(edificio, id: str, valor: float, natureza: str = "Permanente", descricao: str = "",  # noqa: A002
+                  trecho: list[float] | None = None):
+    from estructo import unidades as un
+    from estructo.modelo import ERRO
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import elementos as el
+    tipo, _pav_id, _i, obj = cmd.localizar(edificio, id)
+    if tipo not in ("Laje", "Viga"):
+        raise cmd.ComandoRecusado(f"{id} não é laje nem viga")
+    _opcao("natureza", natureza, el.NATUREZAS_CARGA)
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)) or not math.isfinite(valor):
+        raise cmd.ComandoRecusado("valor: número em tf/m² (laje) ou tf/m (viga)")
+    if trecho is not None and tipo != "Viga":
+        raise cmd.ComandoRecusado("trecho só vale na viga")
+    if tipo == "Laje":
+        interno = un.para_interna(float(valor), "pressao", "tf/m²")
+    else:
+        interno = un.para_interna(float(valor), "forca_por_comprimento", "tf/m")
+    carga = el.CargaAplicada(natureza, interno, str(descricao))
+    if trecho is not None:
+        par = _pontos("trecho", [trecho], 1)[0] if len(trecho) == 2 else None
+        if par is None:
+            raise cmd.ComandoRecusado("trecho: [início, fim] em m")
+        carga.trecho = par
+    depois = [*obj.cargas, carga]
+    copia = copy.copy(obj)
+    copia.cargas = depois
+    erros = [p.mensagem for p in el.problemas_das_cargas(copia, "cargas", obj.nome) if p.severidade == ERRO]
+    if erros:                                       # o mesmo crivo da consistência, com o recado da carga
+        raise cmd.ComandoRecusado("; ".join(erros))
+    return cmd.alterar(edificio, id, cargas=depois)
+
+
+@registrar("criar_carga_pontual", MODELAGEM,
+           "Nova carga concentrada num ponto da planta (D-461): `permanente` e `variavel` com 5 componentes [FX, FY, "
+           "FZ, MX, MY] em tf e tf·m, eixos globais, FZ positiva para baixo (D-462). Quem recebe (pilar, viga ou "
+           "laje) sai da posição no processamento; ponto sobre abertura, furo ou fora da estrutura é recusado (D-466).",
+           {"ponto": "m", "permanente": "tf (FX, FY, FZ), tf·m (MX, MY)", "variavel": "tf, tf·m"},
+           chave_pavimento="pavimento_id")
+def criar_carga_pontual(edificio, pavimento_id: str, ponto: list[float], permanente: list[float] | None = None,
+                        variavel: list[float] | None = None, descricao: str = "", nome: str = ""):
+    from estructo import unidades as un
+    from estructo.cargas.posicao import onde_cai
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import elementos as el
+    pav = _pavimento(edificio, pavimento_id)
+    xy = _pontos("ponto", [ponto], 1)[0]
+    recebe, _i, motivo = onde_cai(edificio, pav, xy)
+    if not recebe:
+        raise cmd.ComandoRecusado(f"a carga pontual não pode ser lançada {motivo}")
+
+    def componentes(campo, valores):
+        if valores is None:
+            return [0.0] * 5
+        if not isinstance(valores, (list, tuple)) or len(valores) != 5 or any(
+                isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in valores):
+            raise cmd.ComandoRecusado(f"{campo}: 5 números [FX, FY, FZ, MX, MY] em tf e tf·m")
+        return [un.para_interna(float(v), "forca" if k < 3 else "momento", "tf" if k < 3 else "tf·m")
+                for k, v in enumerate(valores)]
+
+    g, q = componentes("permanente", permanente), componentes("variavel", variavel)
+    usados, n = {c.nome for c in pav.cargas_pontuais}, 1
+    while f"C{n}" in usados:                         # C1, C2… como o lançamento na planta
+        n += 1
+    carga = el.CargaPontual(_titulo("Carga", list(usados), nome) if nome else f"C{n}",
+                            pontos=[(round(xy[0], 4), round(xy[1], 4))], permanente=g, variavel=q,
+                            descricao=str(descricao))
+    return cmd.criar(edificio, carga, pav.id)
 
 
 @registrar("criar_eixo", MODELAGEM, "Novo eixo de locação entre dois pontos (todas as plantas); nome automático "
@@ -607,7 +850,9 @@ def processar(projeto, edificio_id: str = "", grupos: list[str] | None = None) -
     if estranhos:
         raise ComandoRecusado(f"grupos desconhecidos: {', '.join(map(str, estranhos))} (use {', '.join(GRUPOS_IA)})")
     escolhidos = list(dict.fromkeys(["grelhas", "portico", *escolhidos]))    # sempre entram, como no Dimensionar
-    r = eg.executar(projeto, e, escolhidos)
+    r = (_PROCESSADOR.get() or eg.executar)(projeto, e, tuple(escolhidos))
+    if r is None:
+        raise ComandoRecusado("o engenheiro cancelou o processamento na janela de andamento")
     _ultimo(projeto)[e.id] = (prc.assinaturas(e, projeto.criterios), r, tuple(escolhidos))
     return resumo_do_global(e, r, {p.id: p.nome for p in e.pavimentos})
 
@@ -629,6 +874,176 @@ def resultados_processamento(projeto, edificio_id: str = "") -> dict:
     return {**resumo_do_global(e, r, nomes), "grupos": list(grupos), "desatualizado": bool(alteradas),
             "plantas_alteradas": [nomes.get(k, "dados do edifício e critérios" if k == prc.EDIFICIO else k)
                                   for k in alteradas]}
+
+
+# --- M.3c: tabelas de resultados (as mesmas das telas «Resultados de …»), em tf na borda -------------------------
+TIPOS_RESULTADO = ("vigas", "pilares", "sapatas", "blocos")
+
+
+def _tf(valor):
+    from estructo import unidades as un
+    return None if valor is None else un.de_interna(float(valor), "forca", "tf")
+
+
+def _tabela(edificio, r, tipo: str) -> tuple[tuple, list[tuple[str, dict]]]:
+    """(colunas, [(id do elemento, linha como dicionário)]) da tela de resultados do tipo, com as forças em tf."""
+    if tipo == "vigas":
+        from estructo.vigas import processamento as pv
+        colunas = pv.COLUNAS_RESULTADOS
+        nomes = {p.id: p.nome for p in edificio.pavimentos}
+        saida = []
+        for pav_id, grelha in r.vigas.items():
+            ids = {v.nome: v.viga_id for v in grelha.vigas.values()}
+            for ln in pv.linhas_resultados(grelha, "tf·m", "tf"):
+                saida.append((ids.get(ln[0], ""), {"Pavimento": nomes.get(pav_id, pav_id), **dict(zip(colunas, ln))}))
+        return ("Pavimento", *colunas), saida
+    if tipo == "pilares":
+        from estructo.pilares import processamento as pp
+        if r.pilares is None:
+            return pp.COLUNAS, []
+        colunas = tuple(c + (" (tf)" if c == "Nd máx" else " (tf·m)" if c in ("Mxd máx", "Myd máx") else "")
+                        for c in pp.COLUNAS)
+        saida = []
+        for p in r.pilares.ordenados():
+            for la in p.lances:
+                ln = list(pp.linha(p, la))
+                ln[3:6] = [_tf(v) for v in ln[3:6]]          # kN e kN·m → tf e tf·m (mesmo fator)
+                saida.append((p.pilar_id, dict(zip(colunas, ln))))
+        return colunas, saida
+    if tipo == "sapatas":
+        from estructo.fundacoes.sapatas import processamento as ps
+        colunas = tuple("Nk máx (tf)" if c == "Nk máx" else "σ máx / σadm (kPa)" if c == "σ máx / σadm" else c
+                        for c in ps.COLUNAS)
+        if r.sapatas is None:
+            return colunas, []
+        saida = []
+        for s in r.sapatas.ordenadas():
+            ln = list(ps.linha(edificio, s))
+            ln[3] = _tf(ln[3])
+            saida.append((s.sapata_id, dict(zip(colunas, ln))))
+        return colunas, saida
+    from estructo.fundacoes.blocos import processamento as pb
+    colunas = tuple("Nk máx (tf)" if c == "Nk máx" else "R máx / adm (kN)" if c == "R máx / adm" else c
+                    for c in pb.COLUNAS)
+    if r.blocos is None:
+        return colunas, []
+    saida = []
+    for b in r.blocos.ordenados():
+        ln = list(pb.linha(edificio, b))
+        ln[4] = _tf(ln[4])
+        saida.append((b.bloco_id, dict(zip(colunas, ln))))
+    return colunas, saida
+
+
+def _guardado(projeto, edificio_id: str):
+    from estructo.modelo.comandos import ComandoRecusado
+    e = edificio_do_projeto(projeto, edificio_id)
+    guardado = _ultimo(projeto).get(e.id)
+    if guardado is None:
+        raise ComandoRecusado("o edifício ainda não foi processado nesta sessão (chame `processar`)")
+    return e, guardado[1]
+
+
+@registrar("tabela_resultados", LEITURA,
+           "A tabela da tela «Resultados de …» do último `processar` (vigas, pilares, sapatas ou blocos), uma linha "
+           "por seção de viga, lance de pilar, sapata ou bloco. Forças em tf e momentos em tf·m; as colunas de texto "
+           "dizem a unidade no título.", {"forcas": "tf", "momentos": "tf·m", "dimensoes": "cm"})
+def tabela_resultados(projeto, tipo: str, edificio_id: str = "") -> dict:
+    from estructo.modelo.comandos import ComandoRecusado
+    if tipo not in TIPOS_RESULTADO:
+        raise ComandoRecusado(f"tipo: use {', '.join(TIPOS_RESULTADO)}")
+    e, r = _guardado(projeto, edificio_id)
+    colunas, linhas = _tabela(e, r, tipo)
+    return {"tipo": tipo, "colunas": list(colunas), "linhas": [{"id": i, **ln} for i, ln in linhas]}
+
+
+@registrar("resultado_elemento", LEITURA,
+           "As linhas da tabela de resultados de UM elemento (viga, pilar, sapata ou bloco) pelo id, do último "
+           "`processar`. Forças em tf e momentos em tf·m.", {"forcas": "tf", "momentos": "tf·m", "dimensoes": "cm"})
+def resultado_elemento(projeto, id: str, edificio_id: str = "") -> dict:
+    from estructo.modelo.comandos import ComandoRecusado
+    e, r = _guardado(projeto, edificio_id)
+    for tipo in TIPOS_RESULTADO:
+        colunas, linhas = _tabela(e, r, tipo)
+        achadas = [ln for i, ln in linhas if i == id]
+        if achadas:
+            return {"id": id, "tipo": tipo, "colunas": list(colunas), "linhas": achadas}
+    raise ComandoRecusado(f"elemento {id} sem resultado no último processamento (ou não existe)")
+
+
+# --- M.4a: detalhes e folhas (documentação pela IA) ---------------------------------------------------------------
+@registrar("listar_detalhes", LEITURA,
+           "Detalhes de armação do edifício (id, nome, tipo, pavimento, estado da verificação e se o cálculo mudou "
+           "depois de editado: `desatualizado`).")
+def listar_detalhes(projeto, edificio_id: str = "") -> list[dict]:
+    e = edificio_do_projeto(projeto, edificio_id)
+    nomes = {p.id: p.nome for p in e.pavimentos}
+    return [{"id": d.id, "nome": d.nome, "tipo": (d.aplicacao or {}).get("tipo", d.tipo),
+             "pavimento": nomes.get(d.pavimento_id, ""), "verificacao": d.verificacao, "desatualizado": d.desatualizado}
+            for d in e.documentos]
+
+
+@registrar("listar_folhas", LEITURA,
+           "Folhas (pranchas) do edifício: id, título, conteúdo, formato, pavimento, estado, revisão e fase.")
+def listar_folhas(projeto, edificio_id: str = "") -> list[dict]:
+    e = edificio_do_projeto(projeto, edificio_id)
+    nomes = {p.id: p.nome for p in e.pavimentos}
+    return [{"id": f.id, "titulo": f.titulo, "conteudo": f.conteudo, "formato": f.formato,
+             "pavimento": nomes.get(f.pavimento_id, ""), "status": f.status, "revisao": f.rotulo_revisao,
+             "fase": f.fase, "detalhes": sum(1 for v in e.vistas_folha if v.folha_id == f.id)} for f in e.folhas]
+
+
+def _processamentos_validos(projeto, edificio) -> dict:
+    """Os processamentos do último `processar` da sessão, se o modelo não mudou depois dele (D-871); senão nada, e os
+    detalhes saem com a armação de partida, como o «Detalhar elementos» sem Dimensionar."""
+    from estructo import processamento as prc
+    guardado = _ultimo(projeto).get(edificio.id) if projeto is not None else None
+    if guardado is None or guardado[0] != prc.assinaturas(edificio, projeto.criterios):
+        return {}
+    r = guardado[1]
+    return {"pilares": r.pilares, "sapatas": r.sapatas, "blocos": r.blocos, "grelhas": dict(r.vigas) or None}
+
+
+@registrar("detalhar_elementos", MODELAGEM,
+           "«Detalhar elementos»: gera ou refaz os detalhes de armação dos tipos pedidos (pilares, blocos, sapatas, "
+           "escadas, vigas, lajes, punção, muros, cortinas), com a armação do último `processar` desta sessão quando o "
+           "modelo não mudou depois dele (senão, a de partida). Detalhe editado ou verificado não é sobrescrito; "
+           "detalhe que está em folha emitida não é refeito pela IA, fica marcado como desatualizado (D-871).",
+           desfaz=True)
+def detalhar_elementos(edificio, tipos: list[str] | None = None):
+    from estructo.aplicacoes import detalhar as dt
+    from estructo.modelo.comandos import ComandoRecusado
+    escolhidos = tuple(tipos) if tipos else dt.PADRAO
+    estranhos = [t for t in escolhidos if t not in dt.TIPOS]
+    if estranhos:
+        raise ComandoRecusado(f"tipos desconhecidos: {', '.join(map(str, estranhos))} (use {', '.join(dt.TIPOS)})")
+    projeto = _PROJETO.get()
+    if projeto is None:
+        raise ComandoRecusado("detalhar_elementos precisa do projeto da sessão")
+    res = dt.detalhar(projeto, edificio, escolhidos, **_processamentos_validos(projeto, edificio))
+    if res.refeitos_emitidos:                       # D-871: a IA não refaz detalhe de folha emitida
+        res = dt.sem_refazer(res, list(res.refeitos_emitidos))
+    return res.diferenca
+
+
+@registrar("refazer_detalhe", MODELAGEM,
+           "«Refazer pelo cálculo» de um detalhe (D-391): volta ao desenho do cálculo de agora, «Gerada», sem a marca; "
+           "a edição feita à mão nele se perde (o desfazer traz de volta). Detalhe de folha emitida não é refeito pela "
+           "IA (D-871): o engenheiro refaz na tela.")
+def refazer_detalhe(edificio, documento_id: str):
+    from estructo.aplicacoes import detalhar as dt
+    from estructo.desenho import verificacao as vf
+    from estructo.modelo.comandos import ComandoRecusado
+    projeto = _PROJETO.get()
+    if projeto is None:
+        raise ComandoRecusado("refazer_detalhe precisa do projeto da sessão")
+    doc = next((d for d in edificio.documentos if d.id == documento_id), None)
+    if doc is None:
+        raise ComandoRecusado(f"detalhe {documento_id} não existe")
+    if vf.folhas_emitidas_com(edificio, documento_id):
+        raise ComandoRecusado(f"{doc.nome} está em folha emitida: a IA não muda o desenho emitido (D-871); "
+                              "o engenheiro refaz na tela")
+    return dt.refazer_pelo_calculo(projeto, edificio, documento_id)
 
 
 def como_json(valor: Any) -> Any:

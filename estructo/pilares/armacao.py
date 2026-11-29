@@ -194,10 +194,15 @@ class LanceArmacao:
     lance_id: str = field(default="", compare=False)    # pilares iguais (P1=P2) continuam iguais
     grampos_todas: bool = False
     grampos_extra: tuple = ()
+    # estribos internos escolhidos pelas barras no editor, como o «Inserir estribo fechado» do TQS V26 (28/11/2026):
+    # (("fechado", i0, j0, i1, j1), ...) com i ao longo de b e j ao longo de h, de 0 a nx − 1 e ny − 1; o estribo
+    # envolve as barras de i0..i1 × j0..j1
+    estribos_extra: tuple = ()
 
     def __post_init__(self) -> None:
         # do JSON as listas voltam como listas: tuplas, para comparar e para o hash
         object.__setattr__(self, "grampos_extra", tuple(tuple(p) for p in self.grampos_extra))
+        object.__setattr__(self, "estribos_extra", tuple(tuple(p) for p in self.estribos_extra))
 
     @property
     def altura(self) -> float:
@@ -418,6 +423,25 @@ def _comprimento_grampo_cm(largura: float, bitola_mm: float, aco_ferro: str) -> 
     from estructo.desenho import barra as br
     from estructo.desenho import tipos_ferro as tf
     return math.ceil(br.comprimento(tf.grampo(largura, bitola_mm, aco_ferro, 135)) * 100.0 - 1e-6)
+
+
+def medidas_estribo_extra(la: LanceArmacao, cobrimento: float, extra) -> tuple[float, float]:
+    """Medidas externas (m) do estribo interno que envolve as barras i0..i1 × j0..j1 do lance retangular: a distância
+    entre os eixos das barras extremas mais uma bitola (as barras encostam por dentro) e duas bitolas do estribo,
+    como o estribo principal (b − 2c quando envolve a face toda; o TQS V26 dá 24 × 15 no P1 20 × 50 de 6 ø 10 com
+    estribo ø 5 envolvendo as barras do meio e da direita: 21,5 + 1 + 1 = 23,5 ≈ 24)."""
+    _tipo, i0, j0, i1, j1 = extra
+    nx, ny = la.arranjo
+    if not (0 <= i0 < i1 <= nx - 1 and 0 <= j0 < j1 <= ny - 1):
+        raise ValueError(f"estribo interno fora do arranjo {nx} × {ny}: {extra}")
+    phi, phi_c, phi_t = la.bitola_mm / 1000.0, la.bitola_dos_cantos_mm / 1000.0, la.estribo_mm / 1000.0
+    d = cobrimento + phi_t + phi_c / 2.0          # eixo das barras de canto (`ArranjoRetangular`)
+    xs = [d + i * (la.b - 2.0 * d) / (nx - 1) for i in range(nx)]
+    ys = [d + j * (la.h - 2.0 * d) / (ny - 1) for j in range(ny)]
+    larg, alt = la.b - 2.0 * cobrimento, la.h - 2.0 * cobrimento
+    w = min(larg, xs[i1] - xs[i0] + max(phi, phi_c) + 2.0 * phi_t)
+    z = min(alt, ys[j1] - ys[j0] + max(phi, phi_c) + 2.0 * phi_t)
+    return w, z
 
 
 def eh_parede_retangular(la: LanceArmacao) -> bool:
@@ -898,6 +922,11 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
         else:
             estribos = [(_comprimento_estribo_cm(larg, alt, la.estribo_mm, aco_ferro[aco_t]),
                          (round(larg * 100.0, 1), round(alt * 100.0, 1)))]
+            # os estribos internos do editor (TQS V26, 28/11/2026): uma posição por medida, na mesma camada
+            for extra in (la.estribos_extra if la.arranjo is not None else ()):
+                w, z = medidas_estribo_extra(la, cobrimento, extra)
+                estribos.append((_comprimento_estribo_cm(w, z, la.estribo_mm, aco_ferro[aco_t]),
+                                 (round(w * 100.0, 1), round(z * 100.0, 1))))
         s_cm = la.s_estribo * 100.0
         # emendas neste lance: a do pé (seção igual) e a do topo (esperas do lance de cima, seção que diminui)
         aqui = [j for j in (i, i + 1) if j in de_baixo and ((j == i) != (j in reduz))]

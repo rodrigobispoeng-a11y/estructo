@@ -20,6 +20,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "pranchas do escritório (D-249); decisão do Eng. Rodrigo, 27/11/2026 (D-653)", _B_ESC, _BLOCOS),
     DefinicaoCriterio("blocos_altura_min", "Blocos: altura mínima do bloco, para aviso", "Blocos sobre estacas",
                       0.40, 0.20, 2.0, "comprimento", "D-245 (menor altura do lançamento); D-653", _B_ESC, _BLOCOS),
+    # Q.4d (D-700, hipótese): γ do solo sobre o topo do bloco, o mesmo padrão do reaterro das sapatas (18 kN/m³); a
+    # altura do solo é a do bloco no modelo (padrão: o desnível do topo abaixo da planta)
+    DefinicaoCriterio("blocos_gama_solo", "Blocos: peso específico do solo sobre o bloco", "Blocos sobre estacas",
+                      18.0, 10.0, 25.0, "peso_especifico", "SapataCalc (γ do reaterro); D-278; D-700", _B_ESC,
+                      _BLOCOS),
     DefinicaoCriterio("blocos_eficiencia_grupo", "Blocos: verificar o grupo pela eficiência de Converse-Labarre",
                       "Blocos sobre estacas", True, 0.0, 0.0, "adimensional",
                       "Converse-Labarre (FundaCalc); decisão D-242", _B_ESC, _BLOCOS, tipo="sim/não"),
@@ -96,12 +101,29 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "classificação pela D-211; modelo sólido D-438, critérios D-439, processamento D-650",
                       _B_ESC, _BLOCOS, tipo="escolha",
                       opcoes=("automático (D-211)", "só bielas e tirantes", "sempre pelo sólido")),
+    # Q.5j1 (D-702, hipótese): seção do pilar no B1 (Blévot), opções do TQS (docs.tqs.com.br, id 3870)
+    DefinicaoCriterio("blocos_secao_pilar_b1", "Blocos: seção do pilar no método de Blévot (B1)",
+                      "Blocos sobre estacas", "quadrado equivalente", 0.0, 0.0, "adimensional",
+                      "IBRACON, Estruturas de concreto armado v. 2 (2023), 14.4.3 a 14.4.5; opções do TQS; D-702",
+                      _B_ESC, _BLOCOS, tipo="escolha", opcoes=("quadrado equivalente", "retangular", "nenhuma")),
     # Muros de arrimo (P.6c7c; decisão do Eng. Rodrigo de 13/11/2026 na D-271: 20 kN/m³, mas configurável). Vale
     # quando o γsat do edifício e o do muro estão vazios (`estructo.modelo.empuxo`); só entra no cálculo com NA.
     # P.6i3d2 (D-278, hipótese): γ do solo de reaterro sobre a sapata, o padrão do SapataCalc (18 kN/m³); entra só na
     # pressão bruta no solo, centrado, com o fator do peso próprio da combinação
     DefinicaoCriterio("sapatas_gama_reaterro", "Sapatas: peso específico do reaterro", "Sapatas", 18.0, 10.0, 25.0,
                       "peso_especifico", "SapataCalc (γ do reaterro); D-278", _B_ESC, ("dimensionamento de sapatas",)),
+    # D-725 (28/11/2026): limite da distorção angular entre pilares na bacia de recalques, β ≤ 1/n; 1/500 de Skempton &
+    # MacDonald (1956) e Bjerrum (1963), o padrão do SapataCalc (`distortion_limit`)
+    DefinicaoCriterio("fundacoes_distorcao_limite", "Fundações: distorção angular admissível (1/n, informe n)",
+                      "Sapatas", 500.0, 100.0, 2000.0, "adimensional",
+                      "Skempton & MacDonald (1956); Bjerrum (1963); D-725", _B_ESC, ("bacia de recalques",)),
+    # Fatia «placa sobre molas» (escolha do Eng. Rodrigo de 28/11/2026): a sapata flexível pela placa do SapataCalc,
+    # com as molas calibradas pela sondagem mais próxima (D-750); «sempre base rígida» é o cálculo anterior
+    DefinicaoCriterio("sapatas_modelo_contato", "Sapatas: modelo de contato com o solo", "Sapatas",
+                      "automático (placa na flexível)", 0.0, 0.0, "adimensional",
+                      "NBR 6118:2023, 22.6.1 (rígida e flexível); SapataCalc (placa de Kirchhoff sobre molas de "
+                      "Winkler, kv pelo recalque de Steinbrenner); D-750", _B_ESC, ("dimensionamento de sapatas",),
+                      tipo="escolha", opcoes=("automático (placa na flexível)", "sempre base rígida")),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
@@ -113,7 +135,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                    "blocos_phi_pele", "blocos_phi_tirante", "blocos_phi_d_linha",
                                    "blocos_metodo_reacoes", "blocos_estacas_sem_tracao", "blocos_solucao_trelica",
                                    "blocos_tirantes", "blocos_momento_nao_absorvido", "estacas_tipo",
-                                   "blocos_flexivel",
+                                   "blocos_flexivel", "blocos_gama_solo", "blocos_secao_pilar_b1",
                                    "estacas_comprimento")},
     "sapatas_gama_reaterro": ("Fundações",),                           # P.6i3d2
+    "fundacoes_distorcao_limite": ("Fundações",),                      # D-725
+    "sapatas_modelo_contato": ("Fundações",),                          # placa sobre molas (28/11/2026)
 }

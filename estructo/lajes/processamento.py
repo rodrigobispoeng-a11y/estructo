@@ -80,7 +80,10 @@ def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
         espacamento_minimo=float(_crit(projeto, edificio, "lajes_espacamento_minimo", pavimento.id)),
         negativo_de_borda=bool(_crit(projeto, edificio, "lajes_negativo_de_borda", pavimento.id)),
         faixas_economia_minima=float(_crit(projeto, edificio, "lajes_faixas_economia_minima", pavimento.id)),
-        faixas_largura_minima=float(_crit(projeto, edificio, "lajes_faixas_largura_minima", pavimento.id)))
+        faixas_largura_minima=float(_crit(projeto, edificio, "lajes_faixas_largura_minima", pavimento.id)),
+        espacamentos=dm.SERIE_ESCRITORIO if str(_crit(projeto, edificio, "lajes_espacamentos", pavimento.id))
+        == "Série do escritório" else (),
+        bitola_minima_negativo=float(_crit(projeto, edificio, "lajes_negativo_bitola_minima", pavimento.id)))
 
 
 def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=None,
@@ -104,6 +107,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     pm2 = float(_crit(projeto, edificio, "lajes_faixas_pm2", pav.id))
     demais = str(_crit(projeto, edificio, "lajes_faixas_demais", pav.id))
     dobra_viga = round(float(_crit(projeto, edificio, "lajes_negativo_dobra_viga", pav.id)) * 100)
+    # maciça: a ponta do negativo dentro da laje reta (prancha 016 do escritório, D-960) ou dobrada h − 2c (TQS)
+    dobra_vao = bool(_crit(projeto, edificio, "lajes_macica_negativo_dobra_no_vao", pav.id))
     trelicas = tuple(str(t) for t in _crit(projeto, edificio, "lajes_trelicas", pav.id))
     adicionais = _bitolas(projeto, edificio, "lajes_trelicada_bitolas_adicional", pav.id)
     tela = str(_crit(projeto, edificio, "lajes_trelicada_tela", pav.id))
@@ -114,7 +119,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                   str(_crit(projeto, edificio, "lajes_nervurada_estribo_ramos", pav.id)),
                   _bitolas(projeto, edificio, "lajes_nervurada_estribo_bitolas", pav.id),
                   float(_crit(projeto, edificio, "lajes_nervurada_estribo_s_min", pav.id)),
-                  float(_crit(projeto, edificio, "lajes_nervurada_macico_m_neg_lim", pav.id)))
+                  float(_crit(projeto, edificio, "lajes_nervurada_macico_m_neg_lim", pav.id)),
+                  float(_crit(projeto, edificio, "lajes_borda_livre_retorno", pav.id)))
     reforco = (float(_crit(projeto, edificio, "lajes_trelicada_reforco_bitola_minima", pav.id)),
                float(_crit(projeto, edificio, "lajes_trelicada_reforco_alem_da_face", pav.id)))
 
@@ -143,13 +149,14 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             lp.momentos = es.momentos(proc, lp.painel, malha, pm1, pm2, demais)
             lp.dimensionamento = dm.dimensionar(lp.painel, lp.momentos, par)
             lp.armacao = am.armar(lp.dimensionamento, dobra_extremo=dobra, negativo_submultiplo=submultiplo,
-                                  negativo_minimo_cm=minimo, negativo_dobra_viga_cm=dobra_viga)
+                                  negativo_minimo_cm=minimo, negativo_dobra_viga_cm=dobra_viga,
+                                  negativo_dobra_no_vao=dobra_vao)
         except (pn.ErroPainel, ValueError) as erro:
             lp.erro = str(erro)
             continue
         lp.avisos += lp.dimensionamento.avisos + lp.armacao.avisos
     _continuidades(res, par, submultiplo, minimo,
-                   float(_crit(projeto, edificio, "lajes_negativo_continuidade_fracao", pav.id)))
+                   float(_crit(projeto, edificio, "lajes_negativo_continuidade_fracao", pav.id)), dobra_vao)
     _pelas_faixas(res, malha)
     return res
 
@@ -239,7 +246,9 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
         lp.erro = "nervurada sem as cubetas distribuídas (Lajes › Enchimentos)"
         return
     try:
-        lp.painel = pn.painel(edificio, pav, lida, cob_viga, lam)
+        # L.10n5 (D-504): laje lisa nervurada (com capitel) pode ter borda livre, sem viga de contorno
+        lp.painel = pn.painel(edificio, pav, lida, cob_viga, lam,
+                              cobrimento_borda=par.cobrimento if getattr(n, "capiteis", None) else None)
         lp.momentos = es.momentos(proc, lp.painel, malha, *agrupamento)
         continuas = {d: sum(1 for lado in lp.painel.lados_da_direcao(d) if lp.painel.apoios[lado].vizinha_id)
                      for d in ("x", "y")}
@@ -267,13 +276,15 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
         # os positivos por nervura primeiro (N1, N2...), depois os negativos
         positivos = nv.armar_positivos(lp.nervurada, par.cobrimento, dobra)
         # fatia 8 (D-502): complementares e negativos das regiões maciças
-        positivos += nv.armar_regioes(lp.nervurada, par.cobrimento)
+        positivos += nv.armar_regioes(lp.nervurada, par.cobrimento, nervuradas[8], par.fck)
         lp.armacao.posicoes = positivos + lp.armacao.posicoes
         for i, p in enumerate(lp.armacao.posicoes, start=1):
             p.marca = i
         lp.armacao.avisos += am.avisos_corte_dobra(positivos)
     except (pn.ErroPainel, ValueError) as erro:
         lp.erro = str(erro)
+        if lp.painel is not None and any(a.livre for a in lp.painel.apoios.values()) and "aumente a altura" in lp.erro:
+            lp.erro += " ou faça uma faixa maciça na borda livre (Lajes › Capitéis; L.10n5, D-504)"
         return
     lp.avisos += lp.nervurada.avisos + lp.armacao.avisos
 
@@ -285,7 +296,7 @@ def _no_painel(contorno, painel) -> bool:
     return painel.x0 < cx < painel.x1 and painel.y0 < cy < painel.y1
 
 
-def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float) -> None:
+def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobra_vao: bool = True) -> None:
     """Fatia 3 (22/11/2026): um negativo por viga comum a duas lajes processadas, na laje de nome menor; a outra só
     deixa de ter o negativo de borda daquele lado. Vizinha sem processamento: aviso (o lado fica sem negativo)."""
     feitas = set()
@@ -320,7 +331,8 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float) -> N
                 secs = [q.nervurada.secoes[d] for q in (lp, lb) if q.nervurada is not None]
                 sec = min(secs, key=lambda q: q.h).como_vigota()
                 m = max(lp.momentos.negativo.get(lado, 0.0), lb.momentos.negativo.get(lado_b, 0.0))
-                cam = tl.negativo(lp.painel, lado, d, m, sec, par, borda=False, papel=dm.NEGATIVA_CONTINUIDADE)
+                cam = tl.negativo(lp.painel, lado, d, m, sec, par, borda=False,
+                                  papel=dm.NEGATIVA_CONTINUIDADE)
             else:
                 cam = dm.dimensionar_continuidade(lp.painel, lado, lp.momentos.negativo.get(lado, 0.0), lb.painel,
                                                   lado_b, lb.momentos.negativo.get(lado_b, 0.0), par)
@@ -328,7 +340,7 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float) -> N
             # treliçada e nervurada: pontas retas, sem dobra na laje (D-553 item 2)
             capa = any(q.trelicada is not None or q.nervurada is not None for q in (lp, lb))
             pos = am.armar_continuidade(lp.painel, lado, lb.painel, cam, par.cobrimento, submultiplo, minimo, fracao,
-                                        dobra_no_vao=not capa)
+                                        dobra_no_vao=dobra_vao and not capa)
             pos.marca = len(lp.armacao.posicoes) + 1
             lp.armacao.posicoes.append(pos)
             novos = [f"{cam.papel} {lado}: {a}" for a in cam.avisos] + am.avisos_corte_dobra([pos])

@@ -88,7 +88,164 @@ def test_botao_exportar_ifc_grava_o_edificio_exemplo(qtbot, tmp_path):
     assert jp.registro.implementado("bim.exportar_ifc") and DICAS_BOTOES["bim.exportar_ifc"]
     caminho = str(tmp_path / "estrutura.ifc")
     jp.pedir_arquivo_ifc = lambda _s: caminho
+    jp.perguntar_armaduras_ifc = lambda: False
     assert jp.exportar_ifc(jp.projeto.edificios[0]) == caminho
     f = ifcopenshell.open(caminho)
     assert f.by_type("IfcColumn") and f.by_type("IfcBeam") and f.by_type("IfcSlab")
     assert len(f.by_type("IfcBuildingStorey")) == len(jp.projeto.edificios[0].pavimentos)
+
+
+def test_material_por_classe_fck_caa_e_volume(tmp_path):
+    """BIM.3. Oráculo: pilar C40 e laje C30 → dois materiais «Concreto armado C40»/«C30»; NetVolume = 6 m³ do pilar."""
+    caminho = tmp_path / "mat.ifc"
+    pilar, laje, _e = _modelo()
+    exportar_ifc([pilar, laje], caminho, pavimentos=PAV, fck=lambda p: 40.0 if p.tipo == "Pilar" else 30.0, caa="III")
+    f = ifcopenshell.open(str(caminho))
+    assert sorted(m.Name for m in f.by_type("IfcMaterial")) == ["Concreto armado C30", "Concreto armado C40"]
+    col, = f.by_type("IfcColumn")
+    assert col.HasAssociations[0].RelatingMaterial.Name == "Concreto armado C40"
+    defs = [r.RelatingPropertyDefinition for r in col.IsDefinedBy]
+    est = next(d for d in defs if d.Name == "Estructo")
+    valores = {p.Name: p.NominalValue.wrappedValue for p in est.HasProperties}
+    assert valores["fck (MPa)"] == 40.0 and valores["Classe de agressividade"] == "III"
+    qto = next(d for d in defs if d.is_a("IfcElementQuantity"))
+    assert qto.Name == "Qto_ColumnBaseQuantities" and qto.Quantities[0].VolumeValue == pytest.approx(6.0)
+
+
+def test_barras_de_armadura(tmp_path):
+    """BIM.2. Oráculo à mão: barra em U ø10 de pernas 0,2 m e base 1,0 m → comprimento 1,4 m, área π·0,005² =
+    7,854e-5 m², volume 1,4 × 7,854e-5 = 1,0996e-4 m³ (a malha lida de volta aproxima o círculo: tolerância de 2 %)."""
+    from estructo.bim.exportar_ifc import BarraIFC
+    caminho = tmp_path / "barras.ifc"
+    u = BarraIFC("P1", "t", "N1", 10.0, ((4.0, 0.1, 1.3), (4.0, 0.1, 1.1), (5.0, 0.1, 1.1), (5.0, 0.1, 1.3)), "u")
+    n = exportar_ifc(_modelo()[:1], caminho, pavimentos=PAV, nomes={"P1": "P1"}, barras=[u])
+    assert n == 2
+    f = ifcopenshell.open(str(caminho))
+    b, = f.by_type("IfcReinforcingBar")
+    assert (b.Name, b.PredefinedType, b.NominalDiameter) == ("P1 N1 ø10", "MAIN", 0.010)
+    assert b.BarLength == pytest.approx(1.4) and b.CrossSectionArea == pytest.approx(7.853982e-5)
+    assert b.HasAssociations[0].RelatingMaterial.Name == "Aço CA-50"
+    assert b.ContainedInStructure[0].RelatingStructure.Name == "Tipo 1"
+    m = next(m for m in ler_ifc(str(caminho)) if m.classe == "IfcReinforcingBar")
+    assert _volume(m) == pytest.approx(1.4 * 7.853982e-5, rel=0.02)
+    assert m.vertices[:, 2].min() == pytest.approx(1.1 - 0.005, abs=1e-3)
+
+
+def test_barras_da_colocacao_no_mundo():
+    """Oráculo à mão: ponto local (1, 0, 0,5) girado 90° → (0, 1, 0,5), mais a origem (10, 20, 3) → (10, 21, 3,5).
+    Estribo fechado ganha o ponto final igual ao inicial; 60A → material «Aço CA-60»."""
+    from estructo.bim.exportar_ifc import barras_da_colocacao
+    from estructo.colisao.barra3d import Barra3D
+    b = Barra3D("N2#1", ((1.0, 0.0, 0.5), (1.0, 1.0, 0.5), (0.0, 1.0, 0.5)), bitola=5.0, aco="60A", marca=2,
+                elemento="P1", fechada=True)
+    r, = barras_da_colocacao([b], "t", (10.0, 20.0, 3.0), math.pi / 2)
+    assert r.pontos[0] == pytest.approx((10.0, 21.0, 3.5)) and r.pontos[-1] == r.pontos[0]
+    assert (r.posicao, r.elemento_id, r.aco) == ("N2", "P1", "60A")
+
+
+def test_material_do_aco(tmp_path):
+    from estructo.bim.exportar_ifc import BarraIFC
+    caminho = tmp_path / "aco.ifc"
+    exportar_ifc([], caminho, pavimentos=PAV, barras=[
+        BarraIFC("P1", "t", "N1", 5.0, ((0, 0, 0), (1, 0, 0)), "a", "60A"),
+        BarraIFC("P1", "t", "N2", 10.0, ((0, 0, 0), (1, 0, 0)), "b")])
+    assert sorted(m.Name for m in ifcopenshell.open(str(caminho)).by_type("IfcMaterial")) == ["Aço CA-50", "Aço CA-60"]
+
+
+def test_transformacao_por_caixas():
+    """Oráculo à mão: detalhe do pilar 0,20 × 0,50 × 3,0 m com o canto na origem local; no 3D o pilar está girado
+    (0,50 × 0,20) de (10; 20; 3) a (10,5; 20,2; 6). Giro de 90°: o canto local (0,2; 0) vai a (0; 0,2), mínimos em
+    x = −0,5 e y = 0 → translação (10,5; 20; 3)."""
+    from estructo.bim.exportar_ifc import transformacao_por_caixas
+    ang, origem = transformacao_por_caixas(((0, 0, 0), (0.2, 0.5, 3.0)), ((10, 20, 3), (10.5, 20.2, 6.0)))
+    assert ang == pytest.approx(math.pi / 2) and origem == pytest.approx((10.5, 20.0, 3.0))
+    assert transformacao_por_caixas(((0, 0, 0), (0.2, 0.5, 3.0)), ((0, 0, 0), (0.3, 0.3, 3.0))) is None
+
+
+def test_edificio_com_armaduras_dos_documentos(tmp_path):
+    """BIM.2b no edifício-exemplo completo: as barras dos documentos de muro e sapata saem no IFC, cada uma dentro da
+    caixa do seu elemento (folga de 1 cm); as peças que não se posicionam ficam nos avisos."""
+    from estructo.bim.exportar_ifc import exportar_edificio
+    from estructo.modelo import arquivo
+    p = arquivo.abrir("exemplos/Edificio-exemplo-completo" + arquivo.EXTENSAO)
+    avisos: list = []
+    caminho = tmp_path / "ar.ifc"
+    exportar_edificio(p.edificios[0], caminho, p, armaduras=True, avisos=avisos)
+    f = ifcopenshell.open(str(caminho))
+    barras = f.by_type("IfcReinforcingBar")
+    assert barras
+    malhas = ler_ifc(str(caminho))
+    caixas = {}
+    for m in malhas:
+        if m.classe != "IfcReinforcingBar":
+            caixas.setdefault(m.nome, []).append((m.vertices.min(axis=0), m.vertices.max(axis=0)))
+    for m in malhas:
+        if m.classe == "IfcReinforcingBar":
+            dono = m.nome.split()[0]
+            lo = np.min([c[0] for c in caixas[dono]], axis=0)
+            hi = np.max([c[1] for c in caixas[dono]], axis=0)
+            assert (m.vertices.min(axis=0) >= lo - 0.01).all() and (m.vertices.max(axis=0) <= hi + 0.01).all(), m.nome
+
+
+def test_cor_por_bitola(tmp_path):
+    """Pedido de 28/11/2026: cada bitola com a cor da vista 3D de armaduras (`colisao.cena.CORES_BITOLA`); oráculo: a
+    tabela da própria vista (ø5 e ø10 com cores diferentes, uma cor por bitola) relida do estilo do IFC."""
+    from estructo.bim.exportar_ifc import BarraIFC
+    from estructo.colisao.cena import CORES_BITOLA
+    caminho = tmp_path / "cores.ifc"
+    exportar_ifc([], caminho, pavimentos=PAV, barras=[
+        BarraIFC("P1", "t", "N1", 5.0, ((0, 0, 0), (1, 0, 0)), "a", "60A"),
+        BarraIFC("P1", "t", "N2", 10.0, ((0, 0, 0), (1, 0, 0)), "b"),
+        BarraIFC("P1", "t", "N3", 10.0, ((0, 1, 0), (1, 1, 0)), "c")])
+    f = ifcopenshell.open(str(caminho))
+    cores = {}
+    for b in f.by_type("IfcReinforcingBar"):
+        item = b.Representation.Representations[0].Items[0]
+        rgb = item.StyledByItem[0].Styles[0].Styles[0].SurfaceColour
+        cores[b.NominalDiameter] = (rgb.Red, rgb.Green, rgb.Blue)
+    assert cores[0.005] == pytest.approx(CORES_BITOLA[5.0]) and cores[0.010] == pytest.approx(CORES_BITOLA[10.0])
+    assert cores[0.005] != cores[0.010]
+    assert len([s for s in f.by_type("IfcSurfaceStyle") if s.Name.startswith("Aço")]) == 2
+
+
+def test_viga_alinhada_pelo_centro():
+    """BIM.2c (D-930). Oráculo à mão: detalhe da viga 14,2 × 0,2 × 0,6 m (de face externa a face externa dos pilares,
+    canto na origem local); no 3D o sólido recortado vai de x = 0,3 a 14,1 (13,8 m), y de 5 a 5,2, z de 2,4 a 3,0.
+    Centros: local x = 7,1 → mundo 7,2, logo translação (0,1; 5; 2,4). Sem folga (outros tipos) não encaixa."""
+    from estructo.bim.exportar_ifc import transformacao_por_caixas
+    loc, mundo = ((0, 0, 0), (14.2, 0.2, 0.6)), ((0.3, 5.0, 2.4), (14.1, 5.2, 3.0))
+    ang, origem = transformacao_por_caixas(loc, mundo, folga_comprimento=0.8)
+    assert ang == pytest.approx(0) and origem == pytest.approx((0.1, 5.0, 2.4))
+    assert transformacao_por_caixas(loc, mundo) is None
+    # viga em y (girada): detalhe 10,75 × 0,2; sólido de y = 0,1 a 10,35 em x de 2 a 2,2
+    ang, origem = transformacao_por_caixas(((0, 0, 0), (10.75, 0.2, 0.6)), ((2.0, 0.1, 0), (2.2, 10.35, 0.6)),
+                                           folga_comprimento=0.8)
+    assert ang == pytest.approx(math.pi / 2)
+
+
+
+def test_estacas_instanciadas_pelo_tipo(monkeypatch):
+    """BIM.2d. Oráculo à mão: detalhe por tipo «Estacas Ø40» com uma barra longitudinal em (0,15; 0) de z = −4 a 0,5
+    (topo da estaca em z = 0 local). No 3D, duas estacas de 40 cm com centro em (13,4; 0) e (14,6; 0), sólido até
+    z1 = −1,6 (face de baixo do bloco), e uma de 30 cm que não recebe o detalhe. Barras esperadas: (13,55; 0; −5,6 a
+    −1,1) e (14,75; 0; −5,6 a −1,1), nomes «E1 N1» e «E2 N1»."""
+    from estructo.bim import exportar_ifc as ei
+    from estructo.colisao import colocacao as co
+    from estructo.colisao.barra3d import Barra3D
+    from estructo.colisao.hospedeiro import Prisma as Hosp
+    circ = tuple((0.2 * math.cos(k * math.pi / 8), 0.2 * math.sin(k * math.pi / 8)) for k in range(16))
+    col = co.Colocacao([Barra3D("N1#1", ((0.15, 0.0, -4.0), (0.15, 0.0, 0.5)), bitola=16.0, marca=1)],
+                       [Hosp("estaca", circ, 12.0, origem=(0.0, 0.0, -12.0))])
+    monkeypatch.setattr(co, "do_documento", lambda _d: col)
+
+    def estaca(rot, cx, r):
+        return Prisma(f"B1:f:1:{rot}", "B1", "Estaca", "f", 1,
+                      tuple((cx + r * math.cos(k * math.pi / 8), r * math.sin(k * math.pi / 8)) for k in range(16)),
+                      z0=-2.55, z1=-1.6)
+    doc = SimpleNamespace(nome="Estacas Ø40", aplicacao={"tipo": "estaca"})
+    barras, avisos = ei._barras_das_estacas(doc, [estaca("E1", 13.4, 0.2), estaca("E2", 14.6, 0.2),
+                                                  estaca("E3", 20.0, 0.15)])
+    assert not avisos and [b.posicao for b in barras] == ["E1 N1", "E2 N1"]
+    assert np.asarray(barras[0].pontos) == pytest.approx(np.array([(13.55, 0.0, -5.6), (13.55, 0.0, -1.1)]))
+    assert np.asarray(barras[1].pontos) == pytest.approx(np.array([(14.75, 0.0, -5.6), (14.75, 0.0, -1.1)]))
+    assert {b.elemento_id for b in barras} == {"B1"}

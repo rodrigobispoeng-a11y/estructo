@@ -24,7 +24,7 @@ GRUPOS = [
     ("colocar", "comando", "desenho", "detalhamento", "dimensionamento"),
     ("documentacao", "edificio", "editar", "etapa", "ferramentas", "fundacoes"),
     ("geotecnia", "janela", "lajes", "material", "modelagem", "modelo"),
-    ("pavimento", "pilares", "programa", "projeto", "secao"),
+    ("pavimento", "pilares", "piscinas", "programa", "projeto", "secao"),
     ("ver", "vigas", "volumetria"),
 ]
 

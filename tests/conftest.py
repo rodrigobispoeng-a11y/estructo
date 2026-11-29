@@ -65,24 +65,6 @@ def volta_ao_tema_claro(request):
         aplicar_tema(request.getfixturevalue("qapp"), "claro")
 
 
-@pytest.fixture(scope="session", autouse=True)
-def coleta_de_lixo_como_no_programa(qapp):
-    """Como o app.py (estabilidade, 28/11/2026): a coleta de lixo do Python só na linha da interface
-    (`estructo_ui.coleta_lixo`). Sem isto, um teste que calcula numa linha própria podia destruir lá objetos do Qt
-    soltos por testes anteriores e o processo caía (violação de acesso em pyside6.abi3.dll no Predator)."""
-    from estructo_ui import coleta_lixo
-    coleta_lixo.instalar(qapp)
-
-
-@pytest.fixture(autouse=True)
-def coletar_ao_fim_do_teste():
-    """Fora do laço de eventos o temporizador do coletor não roda: ao fim de cada teste, a coleta (só das gerações
-    que passaram do limiar, como faria a automática) acontece aqui, na linha principal."""
-    yield
-    from estructo_ui import coleta_lixo
-    coleta_lixo.coletar_se_preciso()
-
-
 @pytest.fixture(autouse=True)
 def apagar_janelas_fechadas():
     """O pytest-qt fecha as janelas do teste com deleteLater, mas o Qt só apaga de fato quando o laço de eventos
@@ -341,3 +323,40 @@ def mouse_solto_ao_fim():
             QTest.mouseRelease(alvo, botao)
     alvo.close()
     alvo.deleteLater()
+
+
+@pytest.fixture
+def area_de_carga_nos_eixos(monkeypatch):
+    """D-378: os oráculos à mão escritos antes da regra do TQS tomam a carga distribuída da laje no contorno nos eixos
+    das vigas (critério `cargas_area_laje` = «Contorno da laje»). Os módulos com esses oráculos usam esta fixture
+    (`pytestmark`), sem mudar o oráculo; a regra entre as faces tem o próprio teste (test_cargas_area_entre_faces)."""
+    from estructo.cargas import somatorios as som
+    monkeypatch.setattr(som, "area_entre_faces", lambda projeto, edificio: False)
+
+
+@pytest.fixture
+def vigas_pela_grelha(monkeypatch):
+    """D-379: os oráculos e as geometrias de armadura escritos antes da troca tomam os esforços das vigas da grelha do
+    pavimento (critério `vigas_esforcos` = «Grelha do pavimento»). Os módulos com eles usam esta fixture (`pytestmark`);
+    as vigas pelo pórtico têm o próprio teste (test_vigas_esforcos_portico)."""
+    from estructo.vigas import processamento as pv
+    monkeypatch.setattr(pv, "esforcos_do_portico", lambda projeto, edificio: False)
+
+
+@pytest.fixture
+def plastifica_face_ao_eixo(monkeypatch):
+    """D-377: os oráculos escritos antes da regra do TQS plastificam o trecho todo da barra de laje da face ao eixo da
+    viga (G12). Os módulos com eles usam esta fixture (`pytestmark`), sem mudar o oráculo: o padrão de
+    `grelha_comprimento_plastificado` vira 1 m (maior que meia viga = da face ao eixo); valor dado no projeto continua
+    valendo. A ponta de 0,01 cm do TQS tem o próprio teste (test_grelha_plastificacao_d377)."""
+    import dataclasses
+
+    from estructo import criterios as cr
+    original = cr.valor_efetivo
+
+    def valor_efetivo(chave, *args, **kwargs):
+        v = original(chave, *args, **kwargs)
+        if chave == "grelha_comprimento_plastificado" and v.escopo == "padrão":
+            return dataclasses.replace(v, valor=1.0)
+        return v
+    monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)

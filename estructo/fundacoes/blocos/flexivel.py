@@ -599,7 +599,7 @@ class Envoltoria:
         if self.sistema is None:                         # compactada: remonta só esta combinação
             g = _geometria(self.bloco, self.d_linha)
             return so.calcular(self.bloco, carga, passo=self.passo, modulo=self.modulo, extras=g.extras)
-        return so.resultado(self.sistema, self.U @ so.coeficientes(self.chaves, carga), carga)
+        return so.resultado(self.sistema, self.U @ so.coeficientes(self.chaves, carga, self.bloco), carga)
 
     def resultado(self, nome: str) -> ResultadoFlexivel:
         """O resultado da combinação com o campo de tensões (para o visualizador)."""
@@ -633,7 +633,7 @@ def calcular_varios(bloco: Bloco, cargas, passo: float | None = None, d_linha: f
               "(D-438)"] if s.rigido else []
     resultados = []
     for c in cargas:
-        coef = so.coeficientes(chaves, c)
+        coef = so.coeficientes(chaves, c, bloco)
 
         def res(eixo, pos, faixa=None, _c=coef):
             return tuple(float(v) for v in unit(eixo, pos, faixa) @ _c)

@@ -49,7 +49,7 @@ UNIDADES = {"coordenada": "cm", "secao": "cm", "pe_direito": "m", "forca": "tf",
             "carga_linear": "tf/m", "carga_area": "tf/m²", "angulo": "°", "fck": "MPa"}
 
 FORA_DA_FATIA = ("blocos", "sapatas", "vigas_alavanca", "muros", "cortinas", "escadas", "cargas_cobertura",
-                 "impactos_pilar", "cargas_reservatorio", "aberturas", "furos_viga")
+                 "impactos_pilar", "cargas_reservatorio", "aberturas", "furos_viga", "alinhamentos_alvenaria")
 
 
 def _cm(v: float) -> float:

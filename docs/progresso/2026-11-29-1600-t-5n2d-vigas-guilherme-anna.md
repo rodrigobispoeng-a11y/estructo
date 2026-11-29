@@ -24,6 +24,11 @@ nenhuma travada (antes 12 vigas e 13 travadas). Capturas fora do repositório (e
 
 Testes: `tests/test_tqs_vigas_t5n2d.py` (9; oráculo: a tabela de ferros do TQS e as contas à mão no cabeçalho).
 
+Revisor independente: 3 rodadas, todas na D-1013 (o cálculo sem a torção não pode aparecer como válido): o erro vai
+à Central, ao relatório global, à tabela de resultados e à comparação com o TQS (`VigaProcessada.calculada`); o editor
+não recebe exigências; «Verificar furo» não responde. A 3ª rodada apontou só o «Verificar furo», corrigido. As flechas
+da viga seguem calculadas com a armadura do TQS (não dependem da torção) e não vão à Central.
+
 Pendências:
 - 13 vigas com barras 2 a 6 cm além da ponta direita da viga do Estructo (viga do LDF mais curta; T.4e).
 - D-1011 a D-1014 a conferir no G11T; D-1013 espera a escolha do Eng. Rodrigo.

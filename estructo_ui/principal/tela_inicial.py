@@ -1305,7 +1305,7 @@ class TelaInicialMixin:
             return None
         proc = self.processamentos_vigas.get(pav.id)
         vp = proc.vigas.get(viga_id) if proc is not None else None
-        if vp is None or not vp.ok:
+        if vp is None or not getattr(vp, "calculada", vp.ok):      # D-1013: viga do TQS sem cálculo, sem relatório
             return None
         v = next((x for x in vp.dimensionamento.furos if x.furo.nome == nome_furo), None)
         return None if v is None else fur.relatorio(v)

@@ -29,8 +29,11 @@ def main() -> int:
     from estructo_ui.janela_principal import JanelaPrincipal, configuracoes_do_usuario
     from estructo_ui.tema.qt import aplicar_tema
     splash.avancar(45, "Carregando o tema…")
-    tema = str(configuracoes_do_usuario().value("interface/tema", "claro"))
-    aplicar_tema(app, tema if tema in ("claro", "escuro") else "claro")   # VIS-02: escolha do usuário
+    from estructo_ui import preferencias
+    configuracoes = configuracoes_do_usuario()
+    tema = str(configuracoes.value("interface/tema", "claro"))
+    # VIS-02: tema escolhido pelo usuário; IU.3: tamanho do texto das Configurações
+    aplicar_tema(app, tema if tema in ("claro", "escuro") else "claro", preferencias.ler(configuracoes).tamanho_texto)
     splash.avancar(60, "Montando a janela principal…")
     janela = JanelaPrincipal()
     janela.ligar_registro_de_falhas(registro, interrompida)

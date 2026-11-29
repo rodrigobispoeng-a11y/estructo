@@ -451,7 +451,9 @@ def test_pilar_poligonal_vai_com_os_vertices_relativos_ao_centro():
     mt.Montador(None, M, log=lambda s: None).modelo([pil])
     assert ("mod.current.globalColumnData.columnData.columnGeometry.sectionType", "=", 4) in log
     pts = [c[1] for c in log if len(c) == 2 and c[0] == "mod.current.globalColumnData.columnData.columnPolygon.Enter"]
-    assert pts == [(-22.0, -22.0), (38.0, -22.0), (38.0, -2.0), (-2.0, -2.0), (-2.0, 38.0), (-22.0, 38.0)]
+    # fechado com o 1º vértice repetido (TSTMODEL2.PY): sem isso o TQS descartava o último e o L virava pentágono
+    assert pts == [(-22.0, -22.0), (38.0, -22.0), (38.0, -2.0), (-2.0, -2.0), (-2.0, 38.0), (-22.0, 38.0),
+                   (-22.0, -22.0)]
 
 
 def test_avisa_carga_de_laje_que_o_tqs_arredonda():
@@ -530,5 +532,6 @@ def test_nervurada_furo_e_capitel_vao_ao_tqs():
     assert ("mod.floors.GetFloor.current.floorSlabData.slabMouldXSize", "=", 30.0) in log
     assert any(c[0].endswith("create.CreateSlabOpening") and c[1][1:] == (0, 0) for c in log if len(c) == 2)
     assert ("mod.floors.GetFloor.current.floorSlabData.dropPanelThickness", "=", 30.0) in log
-    assert [c[1] for c in log if len(c) == 2 and c[0] == "pol.Enter"][:4] == [(200.0, 200.0), (250.0, 200.0),
-                                                                             (250.0, 250.0), (200.0, 250.0)]
+    assert [c[1] for c in log if len(c) == 2 and c[0] == "pol.Enter"][:5] == [(200.0, 200.0), (250.0, 200.0),
+                                                                             (250.0, 250.0), (200.0, 250.0),
+                                                                             (200.0, 200.0)]

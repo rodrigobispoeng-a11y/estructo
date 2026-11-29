@@ -427,7 +427,7 @@ class Montador:
         if sec == "P":
             geo.sectionType = M.COLUMNTYPE_P
             poligonal.Clear()
-            for x, y in rel:
+            for x, y in _fechado(rel):
                 poligonal.Enter(x, y)
             return
         geo.sectionType = M.COLUMNTYPE_C if sec == "C" else M.COLUMNTYPE_R
@@ -439,7 +439,7 @@ class Montador:
         """Polygon do TQS com os vértices dados (cm), como na seção poligonal do pilar."""
         pol = self.M.Polygon(self._mod)
         pol.Clear()
-        for x, y in pontos:
+        for x, y in _fechado(pontos):
             pol.Enter(float(x), float(y))
         return pol
 
@@ -594,6 +594,16 @@ class Montador:
             raise RuntimeError("o TQS não salvou o modelo")
         modelo.file.Close()
         self.log("modelo salvo")
+
+
+def _fechado(pontos) -> list:
+    """Polígono fechado, com o primeiro vértice repetido no fim, como no exemplo oficial TSTMODEL2.PY (CriarPilarGen):
+    o TQS toma o último ponto do Polygon como fechamento; sem a repetição, o último vértice sumia (rodada L/U de
+    29/11/2026: o L de 6 vértices saiu pentágono no LDF, 675 cm² em vez de 975)."""
+    pts = [tuple(p) for p in pontos]
+    if pts and pts[0] != pts[-1]:
+        pts.append(pts[0])
+    return pts
 
 
 def _por_planta(ops: list[tuple], tipo: str) -> dict[str, list[tuple]]:

@@ -67,6 +67,10 @@ class Vista3DBloco(QWidget):
         self.ren.SetBackground(*rgb(CORES.bloco_3d_fundo_topo))      # Q.8b9: cores do tema
         self.ren.SetBackground2(*rgb(CORES.bloco_3d_fundo_base))
         self.ren.GradientBackgroundOn()
+        # regra 14 (Eng. Rodrigo, 27/11/2026: o estilo do Trimble em TODA vista 3D): no claro, os tokens do fundo são o
+        # #EEEEEE do Trimble (topo = base, sem degradê); a luz única presa à câmera e o concreto com o material medido
+        from estructo_ui.vista3d.renderer_vtk import luz_trimble
+        luz_trimble(self.ren)
         self.janela.AddRenderer(self.ren)
         # cubo de navegação: o modelo único de todas as janelas 3D (Eng. Rodrigo, 26/11/2026)
         from estructo_ui.vista3d.cubo_navegacao import CuboNavegacao
@@ -154,6 +158,8 @@ class Vista3DBloco(QWidget):
         from vtkmodules.vtkFiltersGeneral import vtkTransformPolyDataFilter
         from vtkmodules.vtkRenderingCore import vtkActor, vtkBillboardTextActor3D, vtkPolyDataMapper
 
+        from estructo_ui.vista3d.renderer_vtk import material_concreto_trimble
+
         def ator(fonte_ou_poly, cor, opacidade=1.0):
             m = vtkPolyDataMapper()
             if isinstance(fonte_ou_poly, vtkPolyData):
@@ -164,6 +170,11 @@ class Vista3DBloco(QWidget):
             a.SetMapper(m)
             a.GetProperty().SetColor(*cor)
             a.GetProperty().SetOpacity(opacidade)
+            return a
+
+        def concreto(a):
+            pr = a.GetProperty()
+            material_concreto_trimble(pr, pr.GetColor())
             return a
 
         def prisma(contorno, z0, z1):
@@ -237,11 +248,12 @@ class Vista3DBloco(QWidget):
         saida = []
         for p in cena.prismas:
             if p.tipo == "bloco":
-                saida.append(ator(prisma(p.contorno, p.z0, p.z1), rgb(CORES.bloco_3d_concreto), 1.0 - self.transparencia))
+                saida.append(concreto(ator(prisma(p.contorno, p.z0, p.z1), rgb(CORES.bloco_3d_concreto),
+                                           1.0 - self.transparencia)))
             else:
-                saida.append(ator(prisma(p.contorno, p.z0, p.z1), rgb(CORES.bloco_3d_pilar), 0.55))
+                saida.append(concreto(ator(prisma(p.contorno, p.z0, p.z1), rgb(CORES.bloco_3d_pilar), 0.55)))
         for c in cena.cilindros:
-            saida.append(ator(tubo(c.a, c.b, c.raio, 32), rgb(CORES.bloco_3d_estaca), 0.45))
+            saida.append(concreto(ator(tubo(c.a, c.b, c.raio, 32), rgb(CORES.bloco_3d_estaca), 0.45)))
         r_max = 0.018 * dim
         tipos = {"biela": "bielas", "tirante": "tirantes", "superior": "tirantes", "arranque": "tirantes",
                  "suspensao": "tirantes", "nodal": "nodal"}

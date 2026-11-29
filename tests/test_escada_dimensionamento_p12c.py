@@ -42,6 +42,8 @@ def modelo():
     from tools.exemplo_3d import projeto_exemplo
     e = projeto_exemplo().edificios[0]
     pav = next(p for p in e.pavimentos if p.escadas)
+    # oráculo à mão com h = 12 cm; a E1 do modelo tem 17 cm desde a P.12c-escada5 (29/11/2026)
+    pav.escadas[0].espessura = 0.12
     return e, pav, pav.escadas[0]
 
 
@@ -200,3 +202,20 @@ def test_flecha_com_es_em_kn_por_cm2():
     assert r.flecha.ai == pytest.approx(1.411905, rel=1e-5)
     assert r.flecha.ai * (1 + r.flecha.alpha_f) == pytest.approx(3.279460, rel=1e-5)
     assert not r.flecha_ok
+
+
+def test_e1_do_modelo_com_17_cm_atende_a_flecha():
+    """P.12c-escada5 (Eng. Rodrigo, 29/11/2026): a E1 do edifício-modelo tem h = 17 cm porque com 12 cm a flecha total
+    passa de ℓ/250. Conferência: flecha total = aᵢ·(1 + αf) ≤ ℓ/250 = 450/250 = 1,80 cm (17.3.2.1, Tabela 13.3)."""
+    from tools.exemplo_3d import projeto_exemplo
+    from estructo.aplicacoes import escada_apoios as eap
+    e = projeto_exemplo().edificios[0]
+    pav = next(p for p in e.pavimentos if p.escadas)
+    esc = pav.escadas[0]
+    assert esc.espessura == pytest.approx(0.17)
+    apoios, _ = eap.apoios_no_corte(e, pav, esc)
+    dim = edim.dimensionar(esc, apoios, el.cobrimento_da_escada(e), float(e.fck_do_pavimento(pav)))
+    f = dim.resultado.flecha
+    assert f.lim == pytest.approx(450 / 250)
+    assert f.ai * (1 + f.alpha_f) <= f.lim
+    assert not any("flecha" in a for a in ea.avisos_do_calculo(e, pav, esc))

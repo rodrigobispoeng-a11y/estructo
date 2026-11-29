@@ -39,6 +39,8 @@ def dados():
     from tools.exemplo_3d import projeto_exemplo
     e = projeto_exemplo().edificios[0]
     pav = next(p for p in e.pavimentos if p.escadas)
+    # oráculo à mão com h = 12 cm; a E1 do modelo tem 17 cm desde a P.12c-escada5 (29/11/2026)
+    pav.escadas[0].espessura = 0.12
     # o arranjo de partida explícito (ø8 C/15): os oráculos da rotina são para ele; o arranjo pelo cálculo
     # (P.12c-escada4) tem os testes em test_escada_dimensionamento_p12c.py
     return ea.dados_da_escada(e, pav, pav.escadas[0], el.ParametrosEscada())

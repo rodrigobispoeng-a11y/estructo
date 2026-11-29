@@ -1,0 +1,202 @@
+"""M.5 (28/11/2026): a laje no memorial de cálculo, passo a passo no modelo das memórias do CYPE 3D, com o passo que
+não atende apontado (pedido do Eng. Rodrigo). Sem Qt.
+
+A memória não calcula: escreve o processamento das lajes do pavimento (`lajes.processamento.LajeProcessada`), o mesmo
+da tela «Faixas das lajes» e do detalhe. A origem de cada esforço (faixas da grelha, pico, agrupamento %M1/%M2, D-444)
+é a da memória da tela (`lajes.memoria`), que entra no Completo como texto; a verificação de cada camada, vigota ou
+nervura entra nos três níveis com a conta.
+
+Seções:
+1. dados da laje (o primeiro item da memória da tela);
+2. maciça: uma seção por camada (positivas em x e y, negativas de borda e de continuidade): Md, d, As,calc
+   (17.2.2), As,mín (17.3.5.2.1 e Tabela 19.1) e As,ef do arranjo com s ≤ smáx (20.1);
+3. treliçada: uma seção por tipo de vigota (As da treliça + adicional × As,nec; cortante 19.4.1 sem estribos) e as
+   negativas da capa;
+4. nervurada: uma seção por direção, uma verificação por nervura (a pior que atende fica no Intermediário; as outras
+   no Completo), a cortante (19.4.1) e as negativas da capa; a tela da mesa (Tabela 19.1).
+Unidades: tf e tf·m na escrita, cm²/m (maciça e capa) e cm² por vigota ou nervura.
+"""
+from __future__ import annotations
+
+from estructo import memoria as me
+from estructo.lajes import dimensionamento as dm
+from estructo.lajes import memoria as ml
+
+NORMA = "NBR 6118:2023"
+KN_POR_TF = 9.80665
+CATEGORIA = "Lajes"
+
+
+def _br(v: float, casas: int = 2) -> str:
+    t = f"{v:.{casas}f}"
+    if t.lstrip("-").strip("0.") == "":
+        t = t.lstrip("-")
+    return t.replace(".", ",")
+
+
+def _tf(kn: float, casas: int = 2) -> str:
+    return _br(kn / KN_POR_TF, casas)
+
+
+def _situacao(ok: bool) -> str:
+    return me.ATENDE if ok else me.NAO_ATENDE
+
+
+def _phi(phi: float) -> str:
+    return _br(phi, 1).replace(",0", "")
+
+
+def _camada(cam: dm.Camada, linhas_origem: list[str]) -> list:
+    """A verificação de uma camada (maciça ou capa): As,ef do arranjo × máx(As,calc; As,mín), em cm²/m."""
+    ok = cam.ok
+    calc = (f"Md = {_tf(cam.md)} tf·m/m; d = {_br(cam.d * 100, 1)} cm; As,calc = {_br(cam.as_calc)} cm²/m; "
+            f"As,mín = {_br(cam.as_min)} cm²/m ({cam.regra_min}); Ø{_phi(cam.bitola)} c/"
+            f"{_br(cam.espacamento * 100, 0)} (s ≤ {_br(cam.s_max * 100, 0)} cm): As,ef = {_br(cam.as_efetiva)} cm²/m "
+            f"{'≥' if ok else '<'} {_br(cam.as_necessaria)} cm²/m")
+    blocos: list = [me.Paragrafo(ml_linha, completo=True) for ml_linha in linhas_origem]
+    blocos.append(me.Verificacao(
+        "Armadura", cam.as_necessaria, cam.as_efetiva, "cm²/m", f"{NORMA}, 17.2.2, 17.3.5.2.1 e 20.1",
+        _situacao(ok), combinacao="ELU", expressao="As,ef ≥ máx(As,calc; As,mín)", calculo=calc))
+    blocos += [me.Aviso(me.limpar(str(a))) for a in cam.avisos]
+    return blocos
+
+
+def _origem(item: ml.ItemMemoria) -> list[str]:
+    """As linhas da memória da tela que explicam de onde vem o Md (as da armadura em si viram a verificação)."""
+    corte = ("Md = ", "d = ", "As,calc", "As,mín", "As,nec", "adotado ", "aviso: ")
+    return [x for x in item.linhas if not x.startswith(corte)]
+
+
+def _macica(lp, itens) -> list[me.Secao]:
+    return [me.Secao(it.titulo, _camada(cam, _origem(it)))
+            for it, cam in zip(itens[1:], lp.dimensionamento.camadas, strict=False)]
+
+
+def _trelicada(lp, itens) -> list[me.Secao]:
+    tr = lp.trelicada
+    s = tr.secao
+    saida = []
+    for tipo, it in zip(tr.tipos, itens[1:1 + len(tr.tipos)], strict=False):
+        vs = [v for v in tr.vigotas if v.coord in tipo.coords]
+        pior = max(vs, key=lambda v: v.as_necessaria)
+        vmax = max(vs, key=lambda v: v.v / max(v.vrd1, 1e-9))
+        n, phi = tipo.adicional
+        ef = pior.as_trelica + pior.as_adicional
+        ok_a = ef >= pior.as_necessaria - 1e-9
+        ok_v = vmax.v <= vmax.vrd1 + 1e-9
+        adic = f" + {n} Ø{_phi(phi)} = {_br(pior.as_adicional, 3)} cm²" if n else ""
+        blocos = [
+            me.Verificacao(
+                "Armadura da vigota", pior.as_necessaria, ef, "cm²", f"{NORMA}, 17.2.2 e 17.3.5.2.1",
+                _situacao(ok_a), combinacao=pior.combinacao, expressao="As,treliça + As,adicional ≥ máx(As,calc; As,mín)",
+                calculo=(f"Md = {_tf(pior.md)} tf·m por vigota (seção T, bf = {_br(s.bf * 100, 1)} cm); As,calc = "
+                         f"{_br(pior.as_calc, 3)} cm²; As,mín = {_br(pior.as_min, 3)} cm²; treliça "
+                         f"{_br(pior.as_trelica, 3)} cm²{adic}: {_br(ef, 3)} cm² {'≥' if ok_a else '<'} "
+                         f"{_br(pior.as_necessaria, 3)} cm²")),
+            me.Verificacao(
+                "Cortante na vigota (sem estribos)", vmax.v / KN_POR_TF, vmax.vrd1 / KN_POR_TF, "tf",
+                f"{NORMA}, 19.4.1 e 13.2.4.2", _situacao(ok_v), combinacao=vmax.combinacao, expressao="VSd ≤ VRd1",
+                calculo=f"VSd = {_tf(vmax.v)} tf {'≤' if ok_v else '>'} VRd1 = {_tf(vmax.vrd1)} tf por vigota")]
+        blocos += [me.Aviso(me.limpar(str(a))) for v in vs for a in v.avisos]
+        saida.append(me.Secao(it.titulo, blocos))
+    capa = itens[1 + len(tr.tipos):]
+    saida += [me.Secao(it.titulo, _camada(cam, _origem(it)))
+              for it, cam in zip(capa, lp.dimensionamento.camadas, strict=False)]
+    return saida
+
+
+COLUNAS_NERVURAS = ("Nervura", "Md (tf·m)", "As,calc (cm²)", "As,mín (cm²)", "Arranjo", "As,ef (cm²)",
+                    "VSd (tf)", "VRd1 (tf)")
+
+
+def _nervurada(lp, itens) -> list[me.Secao]:
+    nd = lp.nervurada
+    saida = []
+    for d in nd.ordem:
+        outra = "y" if d == "x" else "x"
+        ns = list(nd.nervuras[d])
+        if not ns:
+            continue
+
+        def taxa(n):
+            return max(n.as_necessaria / max(n.arranjo.area, 1e-9), n.v / max(n.vrd1, 1e-9))
+        pior = max(ns, key=taxa)
+        blocos: list = []
+        linhas = []
+        for n in ns:
+            a = n.arranjo
+            ok_a = a.area >= n.as_necessaria - 1e-9
+            ok_v = n.v <= n.vrd1 + 1e-9
+            nome = f"{outra} = {_br(n.coord)} m"
+            blocos.append(me.Verificacao(
+                f"Nervura {nome}: armadura", n.as_necessaria, a.area, "cm²", f"{NORMA}, 17.2.2 e 17.3.5.2.1",
+                _situacao(ok_a), combinacao=n.combinacao, expressao="As,ef ≥ máx(As,calc; As,mín)",
+                calculo=(f"Md = {_tf(n.md)} tf·m (b = {_br(n.largura)} m); d = {_br(n.d * 100, 1)} cm; As,calc = "
+                         f"{_br(n.as_calc, 3)} cm²; As,mín = {_br(n.as_min, 3)} cm²; {a.n} Ø{_phi(a.phi)} = "
+                         f"{_br(a.area, 3)} cm² {'≥' if ok_a else '<'} {_br(n.as_necessaria, 3)} cm²"),
+                detalhe=ok_a and ok_v and n is not pior))
+            blocos.append(me.Verificacao(
+                f"Nervura {nome}: cortante", n.v / KN_POR_TF, n.vrd1 / KN_POR_TF, "tf", f"{NORMA}, 19.4.1 e 13.2.4.2",
+                _situacao(ok_v), combinacao=n.combinacao, expressao="VSd ≤ VRd1",
+                calculo=f"VSd = {_tf(n.v)} tf {'≤' if ok_v else '>'} VRd1 = {_tf(n.vrd1)} tf",
+                detalhe=ok_a and ok_v and n is not pior))
+            linhas.append([nome, _tf(n.md), _br(n.as_calc, 3), _br(n.as_min, 3), f"{a.n} Ø{_phi(a.phi)}",
+                           _br(a.area, 3), _tf(n.v), _tf(n.vrd1)])
+        blocos.append(me.Tabela(COLUNAS_NERVURAS, linhas, completo=True))
+        blocos += [me.Aviso(me.limpar(str(x))) for n in ns for x in n.avisos]
+        s = nd.secoes[d]
+        saida.append(me.Secao(f"Nervuras em {d} (seção T: bw = {_br(s.bw * 100, 1)} cm, h = {_br(s.h * 100, 0)} cm)",
+                              blocos))
+    n_nerv = sum(len(nd.nervuras[d]) for d in nd.ordem)
+    capa = [it for it in itens[1 + n_nerv:] if it.papel != "mesa"]
+    saida += [me.Secao(it.titulo, _camada(cam, _origem(it)))
+              for it, cam in zip(capa, lp.dimensionamento.camadas, strict=False)]
+    md = getattr(nd, "mesa_dim", None)
+    if md is not None:
+        mesa = next((it for it in itens if it.papel == "mesa"), None)
+        blocos = [me.Paragrafo(x, completo=True) for x in (mesa.linhas if mesa else []) if not x.startswith("aviso: ")]
+        blocos.append(me.Verificacao(
+            "Tela da mesa", None, None, "", f"{NORMA}, 17.2.2 e Tabela 19.1", _situacao(md.ok),
+            calculo=(f"As = {_br(md.as_calc)} cm²/m; As,mín = {_br(md.as_min)} cm²/m; tela adotada "
+                     f"{md.tela or '—'}")))
+        blocos += [me.Aviso(me.limpar(str(x))) for x in md.avisos]
+        saida.append(me.Secao("Armadura de mesa (tela soldada)", blocos))
+    return saida
+
+
+def memoria_da_laje(lp, pavimento_id: str = "", pavimento: str = "", vizinhas: dict | None = None) -> me.Memoria:
+    nome = f"Laje {lp.nome}" + (f" ({pavimento})" if pavimento else "")
+    m = me.Memoria(lp.laje_id, nome, CATEGORIA, pavimento_id)
+    if lp.dimensionamento is None:
+        motivo = lp.erro or "sem dimensionamento"
+        m.secoes.append(me.Secao("Dimensionamento", [me.Verificacao(
+            "Dimensionamento da laje", None, None, "", NORMA, me.NAO_VERIFICADO, observacao=motivo)]))
+        m.pendencias.append(f"laje não dimensionada: {motivo}")
+        return m
+    itens = ml.memoria_laje(lp, vizinhas)
+    m.secoes.append(me.Secao(itens[0].titulo.split(": ", 1)[-1].capitalize(),
+                             [me.Paragrafo(x) for x in itens[0].linhas]))
+    if getattr(lp, "trelicada", None) is not None:
+        m.secoes += _trelicada(lp, itens)
+    elif getattr(lp, "nervurada", None) is not None:
+        m.secoes += _nervurada(lp, itens)
+    else:
+        m.secoes += _macica(lp, itens)
+    m.secoes[0].blocos += [me.Aviso(me.limpar(str(a))) for a in lp.avisos]
+    return m
+
+
+def memorias_do_processamento(edificio, procs: dict) -> list[me.Memoria]:
+    """As memórias das lajes de cada pavimento ({pavimento_id: ProcessamentoLajes}), de cima para baixo e na ordem
+    natural dos nomes."""
+    from estructo.desenho.montagem import chave_natural
+    nomes = {p.id: p.nome for p in edificio.pavimentos}
+    ordem = [p.id for p in sorted(edificio.pavimentos, key=lambda p: p.cota, reverse=True)]
+    saida = []
+    for pid in ordem:
+        pl = (procs or {}).get(pid)
+        if pl is None:
+            continue
+        for lp in sorted(pl.lajes.values(), key=lambda x: chave_natural(x.nome)):
+            saida.append(memoria_da_laje(lp, pid, nomes.get(pid, ""), pl.lajes))
+    return saida

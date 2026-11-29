@@ -27,3 +27,20 @@ Pendências:
 - T.4e2: rodar na FOR0004 real do 02-TERREO (só no PC do Eng. Rodrigo, `C:\TQS`), para ver se o desenho do TQS
   tem casos que o caso sintético não cobre (faces que passam por cima de cruzamentos, vigas de fundo diferente).
 - D-798 em cartão ao Eng. Rodrigo (1 mm; desnível da V209 por trecho, recomendado guardar por trecho).
+
+## 29/11/2026 — T.4e2 FOR0004 real do 02-TERREO
+
+A ponte TQS copiou a FOR0004 (DXF e DWG de 25/07, SHA-256 conferido com o `C:\TQS`). `conferir_edificio` no
+Guilherme-Anna (cópia da nuvem):
+- Achado: a planta parte a viga nos encontros (um contorno por pedaço) e a conferência usava só o primeiro; a borda
+  da laje sob os outros pedaços saía como livre (14 diferenças falsas). Agora usa todos os contornos (teste novo).
+- Lajes: 14 conferidas, nenhuma diferença.
+- Vigas: 24 conferidas, 62 diferenças. Nenhuma ponta de viga termina antes da do TQS. Grupos:
+  1. Encontro em T ou L em que a viga que segue se apoia na que chega (V201 × V215, V216, V219; V204 × V220;
+     V202 × V213; canto da V201 com a V213; V211 × V212): o Estructo desenha a de apoio por cima e parte a outra
+     (J.2c, 09/11: «o acabamento dá o canto à viga que recebe»); o TQS desenha inteira a viga que segue e para a que
+     chega na face dela. Regra de desenho, a decidir pelo Eng. Rodrigo (cartão).
+  2. Degraus de 1 a 3 cm: canto V213/V203 (1,3 cm), V208 (2,8 cm, oblíqua), PAR3 (2,7 cm), V212 junto dos pilares
+     circulares (6 a 7 cm), V209 × V212 (1 mm).
+  3. V209: 9,4 cm da face esquerda (o trecho S1 com DFS 20; D-798, PR #826).
+  4. V904 (viga do patamar): o TQS não a desenha na camada VIGAS.

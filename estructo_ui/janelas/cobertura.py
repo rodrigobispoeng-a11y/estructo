@@ -14,7 +14,7 @@ from estructo_ui.janelas.carga_pontual import rotulo_do_caso
 from estructo_ui.tema import CORES
 
 NOTA = ("O retângulo é a projeção horizontal da cobertura. Sobre laje, a cobertura se apoia em pontaletes e a carga fica "
-        "na laje; fora de laje, vai às vigas e aos pilares mais próximos, por área de influência (D-464).")
+        "na laje; fora de laje, vai às vigas e aos pilares mais próximos, por área de influência.")
 
 
 class JanelaCobertura(QDialog):

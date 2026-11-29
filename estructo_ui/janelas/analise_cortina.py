@@ -34,7 +34,7 @@ from estructo_ui.tema import CORES
 
 # títulos curtos da legenda (cabem na barra de cores); o rótulo longo fica na tabela
 LEGENDA = {"E": "Empuxo/estaca", "M": "Mk/estaca", "V": "Vk/estaca", "D": "Deslocamento"}
-AVISO = "Resultados do motor do MuroCalc (conferido no P.6h4): por estaca, característicos"
+AVISO = "Resultados do motor do MuroCalc (conferido contra o próprio MuroCalc): por estaca, característicos"
 BOTOES_RESULTADO = (("E", "Empuxo", "Empuxo ativo (lado contido), passivo (lado escavado) e água, por estaca."),
                     ("M", "M", "Momento fletor por estaca (característico)."),
                     ("V", "V", "Força cortante por estaca (característica)."),

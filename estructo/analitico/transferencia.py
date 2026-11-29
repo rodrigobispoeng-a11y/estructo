@@ -227,14 +227,9 @@ def transferir_edificio(projeto, edificio, portico: ct.AnalysisSnapshot, *,
     """O pórtico carregado (`cargas.carregar_portico`) com as lajes e escadas de todas as ocorrências e níveis
     auxiliares: gera e carrega a grelha de cada planta que tem laje ou escada e transfere. O aviso K4-LAJES-PORTICO
     sai (as lajes chegaram); fica o S3-TRANSFERIDA, que diz como a carga sobre a viga chega (D-184)."""
-    grelhas = []
-    for inst in edificio.instancias():
-        pav = next(p for p in edificio.pavimentos if p.id == inst.pavimento_id)
-        if not (pav.lajes or getattr(pav, "escadas", None)):
-            continue
-        for nivel in grelha.niveis_da_planta(edificio, pav.id, inst.indice):
-            g = grelha.gerar(projeto, edificio, pav.id, inst.indice, nivel)
-            grelhas.append(cargas.carregar_grelha(projeto, edificio, g, pav.id, inst.indice))
+    # PG.16: as mesmas grelhas de antes, na mesma ordem, guardadas no processamento global (`grelha.carregada`)
+    grelhas = [grelha.carregada(projeto, edificio, pav_id, k, nivel)
+               for pav_id, k, nivel in grelha.grelhas_da_transferencia(edificio)]
     t = transferir(portico, grelhas, agregado=agregado, metodo=metodo)
     aviso = ct.Diagnostico("aviso", "S3-TRANSFERIDA", "cargas das lajes e escadas transferidas da grelha ao pórtico "
                            "(ANA-02, S.3b); parede ou escada sobre a viga chega à viga do pórtico como carga "
@@ -388,7 +383,10 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
         if caso not in casos_portico:
             diag.append(ct.Diagnostico("erro", "S3-CASO", f"caso {caso} da grelha não existe no pórtico"))
             continue
-        r = ss.resolver_snapshot(g, caso, agregado=agregado, metodo=metodo)
+        if agregado == m6118.AGREGADO_PADRAO and metodo == "auto":       # PG.16: o resultado guardado no global
+            r = grelha.resolvido(g, caso)
+        else:
+            r = ss.resolver_snapshot(g, caso, agregado=agregado, metodo=metodo)
         forca = defaultdict(lambda: ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)))
         origem_no = defaultdict(set)
         entrada_f, entrada_m = (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)

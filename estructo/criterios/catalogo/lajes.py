@@ -122,6 +122,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes nervuradas: momento negativo por metro abaixo do qual a região maciça não leva negativo",
                       "Lajes: dimensionamento", 0.04 * 9.80665, 0.0, 50.0, "forca", "critério do TQS (D-502)",
                       ("escritório", "edifício"), ("dimensionamento de lajes",)),
+    # L.10n5 (pedido do Eng. Rodrigo, 28/11/2026 10h59 Cuiabá): na borda livre, o ferro de cima dobra para baixo e
+    # para dentro (U); o retorno para dentro em múltiplos da espessura da laje (hipótese da D-504: 2h)
+    DefinicaoCriterio("lajes_borda_livre_retorno",
+                      "Lajes: retorno para dentro da dobra do ferro de cima na borda livre (× espessura)",
+                      "Lajes: detalhamento", 2.0, 2.0, 4.0, "adimensional",
+                      "NBR 6118, 20.2 e figura 20.1: retorno ≥ 2h e ≥ ℓb (D-504)",
+                      ("escritório", "edifício"), ("detalhamento de armaduras",)),
     # S.5 (Eng. Rodrigo, 22/11/2026 13h13 Cuiabá): reforço das aberturas da treliçada, no negativo
     DefinicaoCriterio("lajes_trelicada_reforco_bitola_minima",
                       "Lajes treliçadas: bitola mínima do reforço das aberturas (mm)", "Lajes: detalhamento",
@@ -334,7 +341,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_tela_cobrimento_aceito_3d", "lajes_nervurada_bitolas", "lajes_nervurada_barras_por_nervura",
                                "lajes_nervurada_mesa_intereixo", "lajes_nervurada_tela",
                                "lajes_nervurada_estribo_ramos", "lajes_nervurada_estribo_bitolas",
-                               "lajes_nervurada_estribo_s_min", "lajes_nervurada_macico_m_neg_lim",
+                               "lajes_nervurada_estribo_s_min", "lajes_nervurada_macico_m_neg_lim", "lajes_borda_livre_retorno",
                                "lajes_trelicada_reforco_bitola_minima", "lajes_trelicada_reforco_alem_da_face",
                                "puncao_armadura", "puncao_bitola", "puncao_bitola_flexao", "puncao_rho_flexao",
                                "puncao_escala")},

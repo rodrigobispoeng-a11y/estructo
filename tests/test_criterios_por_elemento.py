@@ -28,7 +28,9 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "pilares_tolerancia_vertice", "pilares_bitolas_longitudinais",   # U.10e
                                           "pilares_bitolas_mistas_saltos",            # U.10b2b
                                           "pilares_lance_superior_nao_excede",        # U.10b2n (D-228)
-                                          "pilares_mesma_distribuicao_lances", "pilares_selecao_bitolas_lances",
+                                          "pilares_mesma_distribuicao_lances", "pilares_uniformizar_lances",  # PG.13
+                                          "pilares_circular_segunda_ordem",  # PG.14
+                                          "pilares_selecao_bitolas_lances",
                                           "pilares_porcentagem_admissivel_lances", "pilares_engarrafamento_inclinacao",
                                           "pilares_juntar_arranque", "pilares_juntar_arranque_bitola_min",
                                           "pilares_juntar_arranque_pe_direito_max",   # U.13e3f (D-317)
@@ -51,6 +53,7 @@ def test_criterio_aparece_em_cada_elemento_que_afeta():
                                           "analise_divisoes_barra",  # S.4a
                                           "grelha_nl_taxa_minima", "grelha_nl_taxa_minima_lajes", "grelha_nl_distancia_armadura",  # S.4c
                                           "grelha_nl_metodo", "grelha_nl_etapas", "grelha_nl_escopo",  # L.6c, L.6g
+                                          "grelha_nl_flechas",  # PG.12
                                           "inercia_pilares", "inercia_vigas", "inercia_lajes",
                                           "gama_z_nos_fixos", "analise_desaprumo_reducao_prumadas",
                                           "desaprumo_regra_30",
@@ -119,7 +122,7 @@ def _projeto_dois_edificios():
 def test_arvore_separa_por_elemento(qtbot):
     j = _janela(qtbot, _projeto_dois_edificios())
     textos = [j.itens_categoria[c].text(0) for c in cr.CATEGORIAS]
-    assert textos[2] == "Vigas (46)" and textos[3] == "Pilares (53)"   # φ por elemento (L.6l, D-828); idade t0 da flecha diferida (L.6d, D-822); nome dos níveis (26/11); fretagem: φ, γp e mínimo de grampos (D-536, 27/11); arranque sem fundação: modo e valor fixo (D-581, 26/11); vibrador: diâmetro e todas as faces (D-522, 23/11); tirante: γf e α0t (fatia 7, D-426), estribo do pilar-parede (fatia 6), variação de seção (fatia 5, 20/11), fim no topo (D-309), traspasse do escritório (D-422), mesma distribuição entre lances (D-419, 19/11), P.17b (retificar pelos eixos), U.13e3f (3: junção do arranque, D-317), 4 do modelo de detalhamento (DET-PILARES, 15/11/2026), D-356 (estribos no traspasse), U.13e3b (engarrafamento), U.10b2n (3: uniformização entre lances), opacidade da superfície 3D (14/11), U.12g (mapa da superfície 3D), U.10b2b (bitolas mistas), U.10e (8 opções do pilar), U.10c2 (2: estribos), mapa de cores do pilar; K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a; S.3g (P1 em vigas e pilares, molas da base, J, G11); estribos no gabarito (18/11); protensão: ponta e massa da cordoalha (D-533) e 15 parâmetros do cálculo (23/11)
+    assert textos[2] == "Vigas (46)" and textos[3] == "Pilares (55)"   # φ por elemento (L.6l, D-828); idade t0 da flecha diferida (L.6d, D-822); nome dos níveis (26/11); fretagem: φ, γp e mínimo de grampos (D-536, 27/11); uniformizar entre lances e 2ª ordem do circular (PG.13, PG.14, 29/11); arranque sem fundação: modo e valor fixo (D-581, 26/11); vibrador: diâmetro e todas as faces (D-522, 23/11); tirante: γf e α0t (fatia 7, D-426), estribo do pilar-parede (fatia 6), variação de seção (fatia 5, 20/11), fim no topo (D-309), traspasse do escritório (D-422), mesma distribuição entre lances (D-419, 19/11), P.17b (retificar pelos eixos), U.13e3f (3: junção do arranque, D-317), 4 do modelo de detalhamento (DET-PILARES, 15/11/2026), D-356 (estribos no traspasse), U.13e3b (engarrafamento), U.10b2n (3: uniformização entre lances), opacidade da superfície 3D (14/11), U.12g (mapa da superfície 3D), U.10b2b (bitolas mistas), U.10e (8 opções do pilar), U.10c2 (2: estribos), mapa de cores do pilar; K.2, K.2b, K.3, J.15o (viga × viga), K.3d7a e K.3d6a; S.3g (P1 em vigas e pilares, molas da base, J, G11); estribos no gabarito (18/11); protensão: ponta e massa da cordoalha (D-533) e 15 parâmetros do cálculo (23/11)
     assert "Plotagem (vazio)" in textos
     j.mostrar_categoria("Pilares")
     assert j.visiveis() == cr.da_categoria("Pilares")                  # a árvore mostra a lista da categoria

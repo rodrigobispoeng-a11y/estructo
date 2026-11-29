@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 from estructo.desenho import estilos_anotacao as ea
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 CORES_ESTILO = (("Cor da layer", ""), ("Vermelho", "#FF0000"), ("Amarelo", "#FFFF00"), ("Verde", "#00FF00"),
                 ("Ciano", "#00FFFF"), ("Azul", "#0000FF"), ("Magenta", "#FF00FF"), ("Cinza", "#808080"),
@@ -70,7 +71,7 @@ class JanelaEstilosAnotacao(QDialog):
                        "Tamanhos em mm no papel (seguem a escala da vista). Os estilos ficam no edifício e vão no "
                        "template.")
         aviso.setWordWrap(True)
-        aviso.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(aviso, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(aviso)
         meio = QHBoxLayout()
         esquerda = QVBoxLayout()

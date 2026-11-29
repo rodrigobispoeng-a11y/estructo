@@ -12,6 +12,7 @@ ARQUIVO_DO_GRUPO = {
     "Coeficientes de ponderação": "gerais", "Serviço": "gerais", "Cargas": "gerais",
     "Análise global": "analise", "Modelo de grelha": "analise", "Pórtico espacial": "analise",
     "Blocos sobre estacas": "fundacoes", "Sapatas": "fundacoes", "Muros de arrimo": "muros", "Cortinas de estacas": "muros", "Escadas": "escadas",
+    "Piscinas": "piscinas",   # PS.1 (28/11/2026)
     "Aparência": "modelagem", "Formas": "modelagem", "Modelagem": "modelagem",
     "Detalhamento": "detalhamento", "Emissão do memorial": "emissao",
 }

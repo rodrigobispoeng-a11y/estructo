@@ -514,10 +514,17 @@ def test_ponte_nao_segue_redirecionamento():
     from estructo.mcp import ponte
     vistos = []
 
+    def _ler_corpo(handler):
+        # lê o pedido inteiro antes de responder: no Windows, fechar o socket com dados não lidos manda RST e o
+        # cliente vê ConnectionAbortedError em vez da resposta (falhava no CI do Predator, passava no Linux)
+        handler.rfile.read(int(handler.headers.get("Content-Length") or 0))
+
     class Destino(BaseHTTPRequestHandler):
         def do_POST(self):  # noqa: N802
+            _ler_corpo(self)
             vistos.append(self.headers.get("Authorization"))
             self.send_response(200)
+            self.send_header("Content-Length", "0")
             self.end_headers()
 
         def log_message(self, *a):
@@ -526,8 +533,10 @@ def test_ponte_nao_segue_redirecionamento():
 
     class Redireciona(BaseHTTPRequestHandler):
         def do_POST(self):  # noqa: N802
+            _ler_corpo(self)
             self.send_response(307)
             self.send_header("Location", f"http://127.0.0.1:{destino.server_port}/roubo")
+            self.send_header("Content-Length", "0")
             self.end_headers()
 
         def log_message(self, *a):

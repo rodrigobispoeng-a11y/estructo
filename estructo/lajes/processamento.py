@@ -128,7 +128,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                   str(_crit(projeto, edificio, "lajes_nervurada_estribo_ramos", pav.id)),
                   _bitolas(projeto, edificio, "lajes_nervurada_estribo_bitolas", pav.id),
                   float(_crit(projeto, edificio, "lajes_nervurada_estribo_s_min", pav.id)),
-                  float(_crit(projeto, edificio, "lajes_nervurada_macico_m_neg_lim", pav.id)))
+                  float(_crit(projeto, edificio, "lajes_nervurada_macico_m_neg_lim", pav.id)),
+                  float(_crit(projeto, edificio, "lajes_borda_livre_retorno", pav.id)))
     reforco = (float(_crit(projeto, edificio, "lajes_trelicada_reforco_bitola_minima", pav.id)),
                float(_crit(projeto, edificio, "lajes_trelicada_reforco_alem_da_face", pav.id)))
 
@@ -254,7 +255,9 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
         lp.erro = "nervurada sem as cubetas distribuídas (Lajes › Enchimentos)"
         return
     try:
-        lp.painel = pn.painel(edificio, pav, lida, cob_viga, lam)
+        # L.10n5 (D-504): laje lisa nervurada (com capitel) pode ter borda livre, sem viga de contorno
+        lp.painel = pn.painel(edificio, pav, lida, cob_viga, lam,
+                              cobrimento_borda=par.cobrimento if getattr(n, "capiteis", None) else None)
         lp.momentos = es.momentos(proc, lp.painel, malha, *agrupamento)
         continuas = {d: sum(1 for lado in lp.painel.lados_da_direcao(d) if lp.painel.apoios[lado].vizinha_id)
                      for d in ("x", "y")}
@@ -282,13 +285,15 @@ def _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, 
         # os positivos por nervura primeiro (N1, N2...), depois os negativos
         positivos = nv.armar_positivos(lp.nervurada, par.cobrimento, dobra)
         # fatia 8 (D-502): complementares e negativos das regiões maciças
-        positivos += nv.armar_regioes(lp.nervurada, par.cobrimento)
+        positivos += nv.armar_regioes(lp.nervurada, par.cobrimento, nervuradas[8], par.fck)
         lp.armacao.posicoes = positivos + lp.armacao.posicoes
         for i, p in enumerate(lp.armacao.posicoes, start=1):
             p.marca = i
         lp.armacao.avisos += am.avisos_corte_dobra(positivos)
     except (pn.ErroPainel, ValueError) as erro:
         lp.erro = str(erro)
+        if lp.painel is not None and any(a.livre for a in lp.painel.apoios.values()) and "aumente a altura" in lp.erro:
+            lp.erro += " ou faça uma faixa maciça na borda livre (Lajes › Capitéis; L.10n5, D-504)"
         return
     lp.avisos += lp.nervurada.avisos + lp.armacao.avisos
 

@@ -34,6 +34,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "D-825 (como o TQS: aço real de todas as vigas); D-287 (uma por viga, taxa mínima nas outras)",
                       ("escritório", "edifício"), _GRELHA, tipo="escolha",
                       opcoes=("Uma grelha por pavimento", "Uma grelha por viga (D-287)")),
+    # PG.12 (pedido do Eng. Rodrigo, 29/11/2026: «algumas coisas poderiam ser opcionais, por exemplo: grelha não
+    # linear»): desligar as flechas das vigas no processamento global para um cálculo mais rápido de estudo
+    DefinicaoCriterio("grelha_nl_flechas", "Grelha não linear: flechas das vigas no processamento global",
+                      "Análise global", "Calcular", 0.0, 0.0, "adimensional",
+                      "PG.12 (desligada, a viga fica sem a verificação de flecha, 17.3.2, e com aviso)",
+                      ("escritório", "edifício"), _GRELHA, tipo="escolha",
+                      opcoes=("Calcular", "Não calcular (estudo rápido)")),
     DefinicaoCriterio("inercia_pilares", "Redução de rigidez: pilares", "Análise global",
                       0.8, 0.1, 1.0, "adimensional", "15.7.3", ("escritório", "edifício", "pavimento"), _GLOBAL),
     DefinicaoCriterio("inercia_vigas", "Redução de rigidez: vigas", "Análise global",
@@ -310,6 +317,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_nl_metodo": ("Análise",),
     "grelha_nl_etapas": ("Análise",),
     "grelha_nl_escopo": ("Análise",),
+    "grelha_nl_flechas": ("Análise",),
     "inercia_pilares": ("Análise", "Pilares"),
     "inercia_vigas": ("Análise", "Vigas"),
     "inercia_lajes": ("Análise", "Lajes"),

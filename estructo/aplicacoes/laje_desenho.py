@@ -828,22 +828,34 @@ def _afastar_nome_das_regioes(objetos, regioes, escala, caixas, linhas, caixas_d
         if not any(bate(b, txt_reg) or bate(b, caixas) or any(_seg_no_retangulo(s_[0], s_[1], b) for s_ in fixas)
                    for b in bx):
             continue
-        melhor = None
-        passo = 0.05
-        for i in range(-20, 21):
-            for j in range(-20, 21):
-                dx, dy = i * passo, j * passo
-                af = fd.AFASTAMENTO_TEXTO_LAJE_MM * mm          # textos afastados das linhas (22/11)
-                rs = [(b[0] + dx - af, b[1] + dy - af, b[2] + dx + af, b[3] + dy + af) for b in bx]
-                if any(bate(r, ocupado) or any(_seg_no_retangulo(s_[0], s_[1], r) for s_ in lin) for r in rs):
-                    continue
-                d = math.hypot(dx, dy)
-                if melhor is None or d < melhor[0]:
-                    melhor = (d, dx, dy)
+        af = fd.AFASTAMENTO_TEXTO_LAJE_MM * mm                  # textos afastados das linhas (22/11)
+        melhor = _posicao_livre_mais_perto(bx, ocupado, lin, af, bate)
         if melhor is None:
             continue
         for g in grupo:
             g.anotacao.pontos = [(p[0] + melhor[1], p[1] + melhor[2]) for p in g.anotacao.pontos]
+
+
+def _posicao_livre_mais_perto(bx, ocupado, lin, af, bate, passo=0.05):
+    """D-502: o deslocamento (d, dx, dy) da grade de 41 × 41 passos que deixa as caixas `bx` (afastadas `af`) livres de
+    `ocupado` e das linhas `lin`, o de menor distância (empate: o primeiro na varredura i, j); None sem posição livre.
+    PG.17: as posições em ordem de distância (empate na ordem da varredura), parando na primeira livre: é a mesma que a
+    varredura completa escolhia. Só as caixas e linhas que tocam a janela de busca entram no teste (as outras não
+    cortam nenhuma posição)."""
+    candidatos = sorted(((math.hypot(i * passo, j * passo), k, i * passo, j * passo)
+                         for k, (i, j) in enumerate((i, j) for i in range(-20, 21) for j in range(-20, 21))))
+    folga = 20 * passo + af + 1e-6                              # a janela, com folga de arredondamento
+    jan = (min(b[0] for b in bx) - folga, min(b[1] for b in bx) - folga,
+           max(b[2] for b in bx) + folga, max(b[3] for b in bx) + folga)
+    ocup_j = [q for q in ocupado if q[0] <= jan[2] and jan[0] <= q[2] and q[1] <= jan[3] and jan[1] <= q[3]]
+    lin_j = [s_ for s_ in lin if min(s_[0][0], s_[1][0]) <= jan[2] and jan[0] <= max(s_[0][0], s_[1][0])
+             and min(s_[0][1], s_[1][1]) <= jan[3] and jan[1] <= max(s_[0][1], s_[1][1])]
+    for d, _k, dx, dy in candidatos:
+        rs = [(b[0] + dx - af, b[1] + dy - af, b[2] + dx + af, b[3] + dy + af) for b in bx]
+        if any(bate(r, ocup_j) or any(_seg_no_retangulo(s_[0], s_[1], r) for s_ in lin_j) for r in rs):
+            continue
+        return (d, dx, dy)
+    return None
 
 
 def detalhes_dos_estribos(objetos, croquis: dict, escala: int, y_topo: float, x0: float) -> None:

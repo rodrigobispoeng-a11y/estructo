@@ -54,3 +54,65 @@ def test_grelha_gerada_e_resolvida_uma_vez_no_global(monkeypatch):
     for vid, vp in fora.vigas.items():
         for campo in ("esforco", "dimensionamento", "armacao", "flechas", "avisos", "erro"):
             assert texto(getattr(dentro.vigas[vid], campo)) == texto(getattr(vp, campo)), (vid, campo)
+
+
+def test_esforcos_nas_estacoes_iguais_aos_de_cada_estacao():
+    """PG.17: os esforços de todas as estações de uma barra de uma vez são, bit a bit, os de `esforcos_na_estacao`
+    (oráculo: a função de antes, estação por estação); o ponto da estação pelo índice é o da busca linear."""
+    import math
+
+    from estructo.analitico import combinacoes as cm
+    from estructo.vigas import processamento as pv
+    proj, ed = _caso()
+    pav = next(p for p in ed.pavimentos if p.lajes)
+    proc = pv.resolver_grelha(proj, ed, pav.id)
+    snap = proc.snapshot
+    barras = [b for b in snap.barras if b.tipo != "elo_rigido"]
+    assert barras
+    for b in barras:
+        ests = cm.estacoes(snap, b.id)
+        for caso, res in proc.resultados.items():
+            juntos = cm.esforcos_nas_estacoes(snap, res, b.id, ests)
+            assert juntos == [cm.esforcos_na_estacao(snap, res, e) for e in ests], (b.id, caso)
+        offs = {o.id: o.vetor for o in snap.offsets}
+        a, c = [(snap.no(n).x + (offs[o] if o else (0, 0, 0))[0], snap.no(n).y + (offs[o] if o else (0, 0, 0))[1],
+                 snap.no(n).z + (offs[o] if o else (0, 0, 0))[2]) for n, o in ((b.no_i, b.offset_i),
+                                                                                (b.no_j, b.offset_j))]
+        L = math.dist(a, c)
+        for e in ests:
+            assert cm.ponto_da_estacao(snap, e) == tuple(a[k] + (c[k] - a[k]) * e.x / L for k in range(3))
+
+
+def test_busca_do_nome_da_laje_igual_a_varredura_completa():
+    """PG.17: a posição livre mais perto, procurada em ordem de distância e parando na primeira, é a da varredura
+    completa da grade 41 × 41 (oráculo: a varredura de antes, escrita aqui), também com empates e obstáculos."""
+    import math
+    import random
+
+    from estructo.aplicacoes import laje_desenho as ld
+
+    def bate(r, outros):
+        return any(r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3] for q in outros)
+
+    def varredura(bx, ocupado, lin, af, passo=0.05):
+        melhor = None
+        for i in range(-20, 21):
+            for j in range(-20, 21):
+                dx, dy = i * passo, j * passo
+                rs = [(b[0] + dx - af, b[1] + dy - af, b[2] + dx + af, b[3] + dy + af) for b in bx]
+                if any(bate(r, ocupado) or any(ld._seg_no_retangulo(s[0], s[1], r) for s in lin) for r in rs):
+                    continue
+                d = math.hypot(dx, dy)
+                if melhor is None or d < melhor[0]:
+                    melhor = (d, dx, dy)
+        return melhor
+
+    rnd = random.Random(7)
+    for _ in range(25):
+        bx = [(0.0, 0.0, 0.4, 0.12), (0.0, -0.15, 0.4, -0.03)]
+        ocupado = [(rnd.uniform(-1, 1), rnd.uniform(-1, 1)) for _ in range(rnd.randint(0, 6))]
+        ocupado = [(x, y, x + rnd.uniform(0.1, 0.8), y + rnd.uniform(0.05, 0.3)) for x, y in ocupado]
+        ocupado.append((5.0, 5.0, 6.0, 6.0))                    # fora da janela
+        lin = [((rnd.uniform(-2, 2), rnd.uniform(-2, 2)), (rnd.uniform(-2, 2), rnd.uniform(-2, 2)))
+               for _ in range(rnd.randint(0, 5))] + [((-0.5, 0.06), (0.9, 0.06)), ((9.0, 9.0), (9.5, 9.0))]
+        assert ld._posicao_livre_mais_perto(bx, ocupado, lin, 0.02, bate) == varredura(bx, ocupado, lin, 0.02)

@@ -329,6 +329,41 @@ def esforcos_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapsh
     return s
 
 
+def _cargas_por_barra(snap: ct.AnalysisSnapshot) -> tuple[dict, dict]:
+    """Cargas distribuídas e concentradas por barra (todos os casos), na ordem do snapshot, guardadas no índice."""
+    idx = _indice(snap)
+    if "por_barra" not in idx:
+        por_barra: dict = {}
+        for c in snap.cargas:
+            por_barra.setdefault(c.barra_id, []).append(c)
+        conc_barra: dict = {}
+        for c in snap.cargas_concentradas:
+            conc_barra.setdefault(c.barra_id, []).append(c)
+        idx["por_barra"] = (por_barra, conc_barra)
+    return idx["por_barra"]
+
+
+def esforcos_nas_estacoes(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot, barra_id: str,
+                          ests) -> list[tuple]:
+    """`esforcos_na_estacao` de várias estações da mesma barra, com o comprimento e as cargas locais do caso montados
+    uma vez (PG.17, mesmas contas na mesma ordem: resultado bit a bit igual)."""
+    _confere(snap, resultado)
+    b = _barra(snap, barra_id)
+    eixos = resultado.eixos[b.id]
+    L = _comprimento(snap, b)
+    unif, pont = _cargas_locais(snap, b.id, resultado.caso, eixos, L)
+    f = resultado.esforcos[b.id]
+    normal = b.id in resultado.normais
+    s_l = _no_ponto(f[0:3], f[3:6], L, unif, pont, "esq") if normal else None
+    saida = []
+    for est in ests:
+        s = _no_ponto(f[0:3], f[3:6], est.x, unif, pont, est.lado)
+        if normal:                                     # S.11e2: como em esforcos_na_estacao
+            s = tuple(v + (est.x / L) * (fj - vl) for v, fj, vl in zip(s, f[6:12], s_l))
+        saida.append(s)
+    return saida
+
+
 def estacoes(snap: ct.AnalysisSnapshot, barra_id: str,
              divisoes: int = int(cr.POR_CHAVE["analise_divisoes_barra"].padrao)) -> list[Estacao]:
     """Pontas, malha de `divisoes` trechos (critério analise_divisoes_barra), pontos de carga concentrada (esq e dir,
@@ -336,10 +371,11 @@ def estacoes(snap: ct.AnalysisSnapshot, barra_id: str,
     b = _barra(snap, barra_id)
     L = _comprimento(snap, b)
     xs = {round(L * k / divisoes, 9) for k in range(divisoes + 1)}
-    for c in snap.cargas:
-        if c.barra_id == barra_id and c.trecho is not None:
+    por_barra, conc_barra = _cargas_por_barra(snap)    # PG.17: só as cargas da barra, sem varrer o snapshot todo
+    for c in por_barra.get(barra_id, ()):
+        if c.trecho is not None:
             xs |= {round(min(t, L), 9) for t in c.trecho}
-    duplos = {round(min(c.posicao, L), 9) for c in snap.cargas_concentradas if c.barra_id == barra_id}
+    duplos = {round(min(c.posicao, L), 9) for c in conc_barra.get(barra_id, ())}
     duplos = {min(max(p, 0.0), round(L, 9)) for p in duplos}
     saida = []
     xs = {min(max(x, 0.0), round(L, 9)) for x in xs}
@@ -385,16 +421,17 @@ def ponto_da_estacao(snap: ct.AnalysisSnapshot, est: Estacao) -> tuple[float, fl
     (MODELO-ANALITICO 5, a mesma geometria do solver). Com offset horizontal (viga ligada ao pilar fora do eixo no
     pórtico), o ponto físico difere da interpolação entre os nós; o leitor das vigas (V.1c) projeta este ponto no eixo
     da viga. Só geometria: não depende do caso."""
-    b = next((x for x in snap.barras if x.id == est.barra), None)
+    idx = _indice(snap)                                 # PG.17: a barra e os offsets pelo índice, sem busca linear
+    b = idx["barras"].get(est.barra)
     if b is None:
         raise ValueError(f"barra {est.barra} não está no snapshot")
     if b.tipo == "elo_rigido":
         raise ValueError(f"barra {b.id}: elo rígido não tem trecho deformável (vira ligação no solver)")
-    offsets = {o.id: o.vetor for o in snap.offsets}
+    offsets = idx["offsets"]
     pontas = []
     for no, off in ((b.no_i, b.offset_i), (b.no_j, b.offset_j)):
         n = snap.no(no)
-        o = offsets[off] if off else (0.0, 0.0, 0.0)
+        o = offsets[off].vetor if off else (0.0, 0.0, 0.0)
         pontas.append((n.x + o[0], n.y + o[1], n.z + o[2]))
     a, c = pontas
     L = math.dist(a, c)

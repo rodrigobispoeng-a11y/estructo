@@ -2412,5 +2412,8 @@ Regra: só entra o que der resultado igual bit a bit à main (Guilherme-Anna e e
 - [x] PG.16 Cada grelha gerada, carregada e resolvida uma vez no global (a transferência ao pórtico e as vigas usam a
   mesma); com processos, as grelhas da transferência nos processos de trabalho antes do pórtico; hash do snapshot numa
   passada só
+- [x] PG.17 Detalhamento das lajes: momentos de cada barra com as cargas locais montadas uma vez e o ponto da estação
+  pelo índice; nome da laje posto na posição livre mais perto em ordem de distância (edifício de teste: 43 para 8 s,
+  mesmo resultado)
 - [ ] PG.11 Pilares retangulares (flexão oblíqua, `elu.aproveitamentos_n_constante`): a memória dividida entre seções
   iguais foi medida sem ganho e descartada (29/11); falta outra ideia que não mude nenhum bit

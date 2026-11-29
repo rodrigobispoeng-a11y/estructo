@@ -287,7 +287,7 @@ class _Folha:
         """Linha de nível tracejada de x_texto a x; o rótulo em duas linhas fica sobre um traço
         que termina no lado de cima do triângulo, com o vértice tocando o nível, e o valor do
         nível (m) logo depois do triângulo. `abaixo`: o mesmo espelhado sob a linha (para um nível
-        logo abaixo de outro, como a ponta da estaca 5 cm abaixo do término da armadura, D-720)."""
+        logo abaixo de outro, como a ponta da estaca 5 cm abaixo do término da armadura, D-780)."""
         self.linha((x_texto, y), (x, y), "EIXOS")
         xt = x_texto + 25                 # triângulo depois do texto, como na referência
         sg = -1.0 if abaixo else 1.0
@@ -407,7 +407,7 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     f.nivel(xd + solo + 8, y0, rotulo_topo, x_niv, cota_topo)
     if resto > 1e-6:
         f.nivel(xd + solo + 8, y_cb, "TÉRMINO\nARMADURA", x_niv, cota_topo - dt.comp / 100)
-    # ponta logo abaixo do término (armadura até o cobrimento da ponta, D-720): o rótulo da ponta vai sob a linha
+    # ponta logo abaixo do término (armadura até o cobrimento da ponta, D-780): o rótulo da ponta vai sob a linha
     ponta_abaixo = resto > 1e-6 and y_cb - y_pb < ALTURA_ROTULO_NIVEL
     f.nivel(xd + solo + 8, y_pb, "NÍVEL PONTA\nDA ESTACA", x_niv, cota_topo - dt.L / 100, abaixo=ponta_abaixo)
 

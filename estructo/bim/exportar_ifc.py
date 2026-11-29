@@ -412,19 +412,53 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
             continue
         if not c.barras:
             continue
-        local = _caixa_hospedeiros(c.hospedeiros)
-        # o bloco no 3D leva as estacas com o mesmo elemento: a caixa é só a do próprio elemento
-        ps = [p for p in solidos[eid] if p.tipo != "Estaca"] or solidos[eid]
-        pts = np.array([(x, y, z) for p in ps for x, y in p.contorno for z in (p.z0, p.z1)], float)
-        folga = 0.8 if (getattr(doc, "aplicacao", None) or {}).get("tipo") == "viga" else 0.0
-        t = transformacao_por_caixas(local, (pts.min(axis=0), pts.max(axis=0)), folga_comprimento=folga) \
-            if local else None
-        if t is None:
+        # o hospedeiro do próprio elemento (a alavanca leva também as sapatas: «VA1», «VA1-P1», «S2»…)
+        proprios = [h for h in c.hospedeiros if str(h.id).strip().upper() == nome.strip().upper()] \
+            if (getattr(doc, "aplicacao", None) or {}).get("tipo") == "alavanca" else []
+        local = _caixa_hospedeiros(proprios or c.hospedeiros)
+        tipo_doc = (getattr(doc, "aplicacao", None) or {}).get("tipo")
+        folga = 0.8 if tipo_doc in ("viga", "escada") else 0.0
+        tol = 0.02
+        if tipo_doc == "escada" and local is not None:
+            # BIM.2e (D-930): o detalhe da escada leva o apoio abaixo do piso (z < 0) e as ancoragens nas vigas das
+            # pontas; encaixa pelo piso (z = 0 local no fundo do lance) e pelo centro em planta, com a altura do
+            # lance acima do piso igual à do 3D ± 10 cm (lances de altura diferente ficam sem barras, com aviso)
+            local = (np.array([*local[0][:2], 0.0]), local[1])
+            tol = 0.10
+        # BIM.2e: uma colocação por ocorrência (planta repetida em vários pavimentos: as barras em cada uma); o bloco
+        # no 3D leva as estacas com o mesmo elemento, então a caixa é só a do próprio elemento
+        grupos: dict = {}
+        for p in solidos[eid]:
+            if p.tipo != "Estaca":
+                grupos.setdefault((p.pavimento_id, p.ocorrencia), []).append(p)
+        colocadas = 0
+        for (pav, _oc), ps in sorted(grupos.items(), key=lambda kv: min(q.z0 for q in kv[1])):
+            pts = np.array([(x, y, z) for p in ps for x, y in p.contorno for z in (p.z0, p.z1)], float)
+            caixa = (pts.min(axis=0), pts.max(axis=0))
+            t = transformacao_por_caixas(local, caixa, tolerancia=tol, folga_comprimento=folga) if local else None
+            if t is None and proprios and len(c.hospedeiros) > 1:
+                t = _por_ancora(c.hospedeiros, proprios[0], caixa, solidos, por_nome)
+            if t is None and tipo_doc == "viga" and local is not None:
+                eixo = _eixo_da_viga(edificio, pav, eid)
+                if eixo is not None and len(eixo) > 2:
+                    dobradas = _barras_no_eixo(c.barras, local, eixo, float(caixa[0][2]), pav)
+                    if dobradas:
+                        for b in dobradas:
+                            barras.append(BarraIFC(eid, b.pavimento_id, b.posicao, b.bitola, b.pontos,
+                                                   f"{pav}:{b.chave}", b.aco))
+                        colocadas += 1
+                        continue
+            if t is None:
+                continue
+            for b in barras_da_colocacao(c.barras, pav, t[1], t[0]):
+                barras.append(BarraIFC(eid, b.pavimento_id, b.posicao, b.bitola, b.pontos, f"{pav}:{b.chave}", b.aco))
+            colocadas += 1
+        if not colocadas:
             avisos.append(f"{nome}: não foi possível posicionar as barras (caixa do detalhe ≠ sólido do 3D)")
             continue
-        pav = min(ps, key=lambda p: p.z0).pavimento_id
-        for b in barras_da_colocacao(c.barras, pav, t[1], t[0]):
-            barras.append(BarraIFC(eid, b.pavimento_id, b.posicao, b.bitola, b.pontos, b.chave, b.aco))
+        if colocadas < len(grupos):
+            avisos.append(f"{nome}: barras em {colocadas} de {len(grupos)} ocorrências (as outras têm geometria "
+                          "diferente da do detalhe)")
         feitos.add(eid)
     return barras, avisos
 
@@ -457,3 +491,104 @@ def _barras_das_estacas(doc, prismas) -> tuple[list[BarraIFC], list[str]]:
             saida.append(BarraIFC(p.elemento_id, r.pavimento_id, f"{rotulo} {r.posicao}", r.bitola, r.pontos,
                                   f"{p.id}:{r.chave}", r.aco))
     return saida, []
+
+
+def _por_ancora(hospedeiros, proprio, caixa_mundo, solidos, por_nome, tolerancia: float = 0.05) -> tuple | None:
+    """BIM.2e (viga de alavanca, D-930): o detalhe leva a viga e as sapatas («S2») com nome de elemento do modelo. A
+    seção da viga (largura e altura) tem de bater; o giro (0/90/180/270°) e a translação saem de encaixar o centro em
+    planta da sapata do detalhe no da sapata do 3D, com o fundo da viga no fundo do sólido. Conferência: a viga do
+    detalhe, levada ao mundo, cobre o sólido da viga do 3D (± `tolerancia`); senão None."""
+    import numpy as np
+    lmin, lmax = (np.asarray(v, float) for v in _caixa_hospedeiros([proprio]))
+    wmin, wmax = (np.asarray(v, float) for v in caixa_mundo)
+    for h in hospedeiros:
+        eid = por_nome.get(str(h.id).strip().upper())
+        if h is proprio or eid is None or eid not in solidos:
+            continue
+        hmin, hmax = (np.asarray(v, float) for v in _caixa_hospedeiros([h]))
+        q = np.array([(x, y) for p in solidos[eid] for x, y in p.contorno], float)
+        alvo = (q.min(axis=0) + q.max(axis=0)) / 2
+        centro = (hmin[:2] + hmax[:2]) / 2
+        for k in range(4):
+            ang = k * math.pi / 2
+            c, s = round(math.cos(ang)), round(math.sin(ang))
+            gx, gy = c * centro[0] - s * centro[1], s * centro[0] + c * centro[1]
+            o = (alvo[0] - gx, alvo[1] - gy, wmin[2] - lmin[2])
+            cantos = [(o[0] + c * x - s * y, o[1] + s * x + c * y) for x in (lmin[0], lmax[0]) for y in (lmin[1], lmax[1])]
+            a = np.array(cantos)
+            if ((a.min(axis=0) <= wmin[:2] + tolerancia).all() and (a.max(axis=0) >= wmax[:2] - tolerancia).all()
+                    and abs((a.max(axis=0) - a.min(axis=0)).min() - (wmax[:2] - wmin[:2]).min()) <= tolerancia):
+                return ang, o
+    return None
+
+
+def _eixo_da_viga(edificio, pavimento_id, elemento_id):
+    """Os pontos do eixo da viga no modelo (Viga.pontos), para a viga de vários trechos em planta."""
+    for pav in getattr(edificio, "pavimentos", ()) or ():
+        if pav.id != pavimento_id:
+            continue
+        for v in getattr(pav, "vigas", ()) or ():
+            if v.id == elemento_id:
+                return [tuple(map(float, q)) for q in v.pontos]
+    return None
+
+
+def _barras_no_eixo(barras3d, local, eixo, z_base: float, pavimento_id: str, folga: float = 0.8) -> list[BarraIFC]:
+    """BIM.2e (D-930): viga de vários trechos em planta (ex.: V8 em U). O detalhe é a viga DESENVOLVIDA (x ao longo do
+    eixo, y na largura, z na altura). Cada ponto vai ao eixo do modelo pelo comprimento ao longo dele: s = x − Ld/2 +
+    Le/2 (centros alinhados, apoios iguais nas pontas; Ld e Le os comprimentos do detalhe e do eixo, Ld − Le ≤ folga),
+    afastado da linha do eixo pela distância ao meio da largura (normal à esquerda; nos vértices, a bissetriz com o
+    fator 1/cos(α/2) da quina em esquadria). Os trechos das barras que passam por um vértice ganham o ponto da quina."""
+    import numpy as np
+    lmin, lmax = (np.asarray(v, float) for v in local)
+    ld = lmax[0] - lmin[0]
+    e = np.asarray(eixo, float)
+    seg = np.diff(e, axis=0)
+    comp = np.linalg.norm(seg, axis=1)
+    if (comp <= 1e-9).any():
+        return []
+    acum = np.concatenate([[0.0], np.cumsum(comp)])
+    le = float(acum[-1])
+    if not (-0.02 <= ld - le <= folga):
+        return []
+    dirs = seg / comp[:, None]
+    normais = np.stack([-dirs[:, 1], dirs[:, 0]], axis=1)
+    meio = (lmin[1] + lmax[1]) / 2
+
+    def para_mundo(x, y, z):
+        sv = x - lmin[0] - ld / 2 + le / 2
+        t = y - meio
+        i = int(np.clip(np.searchsorted(acum, sv, side="right") - 1, 0, len(seg) - 1))
+        for k in range(1, len(acum) - 1):            # na quina (± 0,1 mm): esquadria pela bissetriz
+            if abs(sv - acum[k]) <= 1e-4:
+                bis = normais[k - 1] + normais[k]
+                bis /= np.linalg.norm(bis)
+                fator = 1.0 / max(float(np.dot(bis, normais[k])), 0.2)
+                q = e[k] + t * fator * bis
+                return (float(q[0]), float(q[1]), z_base + z - lmin[2])
+        q = e[i] + dirs[i] * (sv - acum[i]) + t * normais[i]
+        return (float(q[0]), float(q[1]), z_base + z - lmin[2])
+
+    def x_da_quina(k):
+        return acum[k] - le / 2 + ld / 2 + lmin[0]
+
+    saida = []
+    for b in barras3d:
+        pts = [tuple(map(float, q)) for q in b.pontos]
+        if getattr(b, "fechada", False) and pts and pts[0] != pts[-1]:
+            pts.append(pts[0])
+        novos = [pts[0]]
+        for p0, p1 in zip(pts, pts[1:]):
+            if abs(p1[0] - p0[0]) > 1e-9:
+                quinas = []
+                for k in range(1, len(acum) - 1):
+                    u = (x_da_quina(k) - p0[0]) / (p1[0] - p0[0])
+                    if 1e-9 < u < 1 - 1e-9:
+                        quinas.append((u, (x_da_quina(k), p0[1] + u * (p1[1] - p0[1]), p0[2] + u * (p1[2] - p0[2]))))
+                novos += [q for _u, q in sorted(quinas)]
+            novos.append(p1)
+        marca = getattr(b, "marca", None)
+        saida.append(BarraIFC(b.elemento or "", pavimento_id, f"N{marca}" if marca is not None else b.id,
+                              float(b.bitola), tuple(para_mundo(*q) for q in novos), b.id,
+                              getattr(b, "aco", "50A") or "50A"))
+    return saida

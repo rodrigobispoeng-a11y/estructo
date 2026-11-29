@@ -178,6 +178,9 @@ TESTES_SERIAIS = {
     # processo (reproduzido no Linux, -n 2 e num processo só; sozinhos passam). Defeito de vida dos itens da prévia,
     # em aberto no editor de armaduras; até a correção o arquivo roda num processo próprio.
     "tests/test_editor_capturas_ordem_25_11.py",
+    # 29/11/2026 (#731, #734): sob carga o worker do xdist cai neste teste (o HTTP local roda num thread e o coletor
+    # de lixo pode apagar ali objetos Qt deixados por outro teste do mesmo processo, como no test_mcp_m2b); sozinho passa
+    "tests/test_mcp_m2c.py::test_ponte_stdio_para_o_http_local",
 }
 
 

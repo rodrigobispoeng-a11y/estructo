@@ -2445,7 +2445,8 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
   método de 2ª ordem por lance; item «Relatório» nas pastas dos grupos; botão Análise › Relatórios
 - [x] R.2 Relatório de vigas (grupo → viga → vão), ρs, ρsw, H/L, flecha L/Δ, VSd/VRd2 por faixa
 - [x] R.3 Relatórios de blocos (modelo do TQS: FEqk, Fmáx, Fmín, As x/y, taxa) e de sapatas
-- [ ] R.4 Relatórios de lajes, muros e cortinas
+- [x] R.4 Relatórios de lajes, muros e cortinas (grupo e elemento: armaduras por metro e por peça, estabilidade por
+  etapa e dimensionamento do muro, trechos e verificações da cortina; tudo em tf)
 - [x] R.1b Emissão avisa grupo não conferido
 - [x] R.5 Resumo estrutural do edifício (modelo RESEST), com consumo, custo estimado e comparação entre edifícios
 - [ ] R.6 Resumo de materiais por pavimento (modelo RESDES: aço por bitola, concreto, fôrma, cordoalhas, índices); feito

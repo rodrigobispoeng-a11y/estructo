@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QDialog, QFormLayout, QLabel, QVBoxLayout, QWidget
 
 from estructo_ui.entrada import BarraAplicarCancelar, CampoEscolha, CampoNumerico
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 FORMAS_INCLINADO = ("Retangular", "Circular")     # D-576: as outras formas ficam para depois
 NOTA = ("Depois de aplicar: clique o ponto de inserção da <b>base</b> no pavimento inicial; a ponta de cima fica "
@@ -60,11 +61,11 @@ class DialogoPilarInclinado(QDialog):
         coluna.addLayout(form)
         nota = QLabel(NOTA)
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(nota)
         self.erro = QLabel()
         self.erro.setObjectName("erroPilarInclinado")
-        self.erro.setStyleSheet(f"color:{CORES.vermelho};")
+        pintar(self.erro, lambda: f"color:{CORES.vermelho};")
         self.erro.setWordWrap(True)
         coluna.addWidget(self.erro)
         self.barra = BarraAplicarCancelar()

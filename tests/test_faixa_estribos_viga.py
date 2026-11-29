@@ -16,6 +16,9 @@ from estructo.vigas import juncao
 
 from test_juntar_ferros import _processado
 
+# D-376: oráculos e armaduras com os esforços das vigas pela grelha (critério «Grelha do pavimento»)
+pytestmark = pytest.mark.usefixtures("vigas_pela_grelha")
+
 
 def _faixas(arm):
     return [(round(e.s0, 4), round(e.s1, 4), e.qtd, e.phi, e.s) for e in arm.estribos if not e.suspensao]

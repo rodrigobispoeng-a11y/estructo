@@ -29,6 +29,20 @@ def criterios_protensao(projeto, edificio) -> dict:
                          "minimo": int(round(v("protensao_fretagem_min")))}}
 
 
+def _portico_das_vigas(projeto, edificio, avisos: list):
+    """D-376: o pórtico resolvido para os esforços das vigas, quando o critério `vigas_esforcos` pede e o edifício tem
+    pilares; o pórtico que não monta deixa as vigas pela grelha, com aviso."""
+    from estructo.vigas import processamento as pr
+    if not edificio.pilares or not pr.esforcos_do_portico(projeto, edificio):
+        return None
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    try:
+        return pm.portico_resolvido(projeto, edificio, "vigas")
+    except Exception as erro:                    # noqa: BLE001 (pórtico que não monta: vigas pela grelha)
+        avisos.append(f"vigas pela grelha: o pórtico não resolveu ({str(erro)[:160]})")
+        return None
+
+
 def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=True):
     """[(pavimento, [(viga do modelo ou None, viga processada, desenhar(nome) -> documento)])], avisos: as vigas
     dimensionadas de cada planta, em ordem natural. `grelhas`: {id do pavimento: ProcessamentoGrelha} do
@@ -39,13 +53,16 @@ def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=Tru
     plantas, avisos = [], []
     gabarito = estribos_no_gabarito(projeto, edificio)
     protensao = None
+    portico = []                        # D-376: o pórtico resolvido uma vez, só se alguma planta precisar
     for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
         if not pav.vigas or (pavimentos is not None and pav.id not in pavimentos):
             continue
         try:
             proc = grelhas.get(pav.id) if grelhas is not None else None
             if proc is None or not proc.vigas:
-                proc = pr.processar_pavimento(projeto, edificio, pav.id, servico=servico)
+                if not portico:
+                    portico.append(_portico_das_vigas(projeto, edificio, avisos))
+                proc = pr.processar_pavimento(projeto, edificio, pav.id, servico=servico, portico=portico[0])
                 from estructo.protensao import processamento as ppr     # protendidas (23/11/2026)
                 ppr.processar_protendidas(projeto, edificio, proc)
                 if grelhas is not None and servico:     # sem flechas não serve ao global

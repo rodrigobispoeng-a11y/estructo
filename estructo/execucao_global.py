@@ -241,8 +241,10 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                                fracao=(k + feitos / max(total, 1)) / n)
                     try:
                         # com processos, a flecha (ELS) fica para depois, em paralelo, de todas as plantas juntas
+                        # D-376: no serial o pórtico já está pronto (passo anterior) e entra no ELU das vigas
                         r.vigas[pav.id] = pv.processar_pavimento(projeto, edificio, pav.id, andamento=por_viga,
-                                                                 servico=processos <= 1)
+                                                                 servico=processos <= 1,
+                                                                 portico=portico if processos <= 1 else None)
                         # vigas protendidas (23/11/2026): VigaCalc + passiva na armação das vigas de concreto armado
                         from estructo.protensao import processamento as ppr
                         ppr.processar_protendidas(projeto, edificio, r.vigas[pav.id],
@@ -251,6 +253,13 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                         raise
                     except Exception as erro:        # noqa: BLE001 (uma planta que não fecha não para as outras)
                         r.erros_vigas[pav.id] = str(erro)
+                if processos > 1 and r.vigas and pv.esforcos_do_portico(projeto, edificio):
+                    # D-376: as grelhas rodaram junto com o pórtico; com ele pronto, o ELU das vigas sai do pórtico
+                    avisar(passo, n_pavs, n_pavs, "Vigas pelos esforços do pórtico espacial")
+                    resultado_portico()
+                    for pid, proc in r.vigas.items():
+                        checar()
+                        pv.trocar_pelo_portico(proc, projeto, edificio, portico)
                 if processos > 1 and r.vigas:
                     def por_flecha(feitos, total, texto):
                         checar()

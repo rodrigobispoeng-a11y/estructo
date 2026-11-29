@@ -33,6 +33,9 @@ from estructo.vigas.esforcos import ELU
 
 from test_grelha_pavimento import _pilar
 
+# D-376: oráculos e armaduras com os esforços das vigas pela grelha (critério «Grelha do pavimento»)
+pytestmark = pytest.mark.usefixtures("vigas_pela_grelha")
+
 Q, L, B, H = 10.0, 5.0, 0.20, 0.50
 ECS = (0.8 + 0.2 * 30 / 80) * 5600 * math.sqrt(30) * 1000      # kN/m²
 EI = ECS * B * H ** 3 / 12

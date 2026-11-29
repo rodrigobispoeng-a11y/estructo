@@ -514,7 +514,7 @@ def negativo(painel, lado: str, direcao: str, m: float, sec: SecaoVigota, par: d
                                     f"(compressão embaixo, bw = {sec.bw_inferior * 100:g} cm)")
             as_calc = float(r.as_calc) / sec.intereixo
         cam = dm.Camada(papel, direcao, dm.SUPERIOR, lado, m, d, as_calc, fator * rho * ac, regra, s_max=s_max)
-        cam.bitola, cam.espacamento, cam.avisos = dm.escolher(cam.as_necessaria, s_max, phi_max, par)
+        cam.bitola, cam.espacamento, cam.avisos = dm.escolher(cam.as_necessaria, s_max, phi_max, par, dm.SUPERIOR)
         if cam.bitola == phi:
             break
         phi = cam.bitola

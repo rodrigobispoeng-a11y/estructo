@@ -36,11 +36,15 @@ def _mesmos(a, b):
         assert da.v == pytest.approx(db.v, abs=1e-9)
 
 
-def test_padrao_e_o_portico_como_o_tqs(portal):
-    proj, ed, portico = portal
-    assert pv.esforcos_do_portico(proj, ed)
-    ter = _ter(ed)
-    proc = pv.processar_pavimento(proj, ed, ter.id, servico=False, portico=portico)
+@pytest.fixture(scope="module")
+def portal_so_portico():
+    proj, ed = caso([("vigas_esforcos", pv.ESFORCOS_PORTICO)])
+    return proj, ed, pm.portico_resolvido(proj, ed, "teste")
+
+
+def test_criterio_no_portico_le_o_portico(portal_so_portico):
+    proj, ed, portico = portal_so_portico
+    proc = pv.processar_pavimento(proj, ed, _ter(ed).id, servico=False, portico=portico)
     vp = next(iter(proc.vigas.values()))
     assert vp.ok, vp.erro
     snap, res, combs, _av = portico
@@ -48,6 +52,26 @@ def test_padrao_e_o_portico_como_o_tqs(portal):
                                     eixo=vp.entrada.eixo)
     _mesmos(vp.esforco, esperado)
     assert "portico" in vp.esforco.identificacao
+
+
+def test_padrao_e_a_envoltoria_da_grelha_e_do_portico_como_o_tqs(portal, portal_so_portico):
+    """VGESFS.LST do TQS (R1): «envoltória grelha/pórtico espacial». O esforço leva os diagramas das duas origens e o
+    dimensionamento toma a envoltória: o negativo da ponta é o mais negativo dos dois, o positivo o maior."""
+    proj, ed, portico = portal
+    assert pv.modo_dos_esforcos(proj, ed) == pv.ESFORCOS_ENVOLTORIA
+    ter = _ter(ed)
+    env = next(iter(pv.processar_pavimento(proj, ed, ter.id, servico=False, portico=portico).vigas.values()))
+    grelha = next(iter(pv.processar_pavimento(proj, ed, ter.id, servico=False).vigas.values()))
+    proj_p, ed_p, portico_p = portal_so_portico
+    so_p = next(iter(pv.processar_pavimento(proj_p, ed_p, _ter(ed_p).id, servico=False,
+                                            portico=portico_p).vigas.values()))
+    nomes = [f"{d.nome} (grelha)" for d in grelha.esforco.diagramas] + \
+        [f"{d.nome} (pórtico)" for d in so_p.esforco.diagramas]
+    assert [d.nome for d in env.esforco.diagramas] == nomes
+    e, g, p = (x.esforco.envoltoria(ELU) for x in (env, grelha, so_p))
+    assert min(e.m_min) == pytest.approx(min(min(g.m_min), min(p.m_min)), abs=1e-9)
+    assert max(e.m_max) == pytest.approx(max(max(g.m_max), max(p.m_max)), abs=1e-9)
+    assert min(p.m_min) < min(g.m_min)              # no portal, o negativo da ponta vem do pórtico
 
 
 def test_criterio_na_grelha_mantem_a_grelha(portal):
@@ -61,14 +85,14 @@ def test_criterio_na_grelha_mantem_a_grelha(portal):
     _mesmos(a.esforco, b.esforco)
 
 
-def test_portico_engasta_mais_que_a_grelha_e_fecha_o_equilibrio(portal):
+def test_portico_engasta_mais_que_a_grelha_e_fecha_o_equilibrio(portal_so_portico):
     """Oráculo de estática (viga simétrica com carga uniforme, Beer e Johnston, *Mecânica Vetorial para Engenheiros:
     Estática*, 9.ª ed., cap. 7). A carga de ELU1 da viga inteira, P = 1,4·30·5 = 210 kN (NBR 8681), chega ao trecho
     deformável do pórtico, ℓ = x_fim − x_início entre as estações das pontas, distribuída nele (transferência S.3b, que
     preserva a resultante): V_ponta = P/2 = 105 kN e M_meio − M_ponta = (P/2)·(ℓ/2) − (P/ℓ)·(ℓ/2)²/2 = P·ℓ/8. Leitura
     física, o achado da R1: o
     pórtico dá à viga o engaste dos pilares, e o negativo na ponta sai maior, em módulo, que o da grelha (mola G7)."""
-    proj, ed, portico = portal
+    proj, ed, portico = portal_so_portico
     ter = _ter(ed)
     pelo_portico = next(iter(pv.processar_pavimento(proj, ed, ter.id, servico=False, portico=portico).vigas.values()))
     pela_grelha = next(iter(pv.processar_pavimento(proj, ed, ter.id, servico=False).vigas.values()))

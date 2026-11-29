@@ -11,10 +11,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # D-379 (rodada R1 da ponte TQS × Estructo, 29/11/2026): origem dos esforços de dimensionamento das vigas, como o TQS
     # («transferir esforços do pórtico para as vigas»); a flecha continua pela grelha (D-287)
     DefinicaoCriterio("vigas_esforcos", "Vigas: esforços de dimensionamento (ELU)", "Vigas: dimensionamento",
-                      "Pórtico espacial (TQS)", 0.0, 0.0, "adimensional",
-                      "TQS: esforços do pórtico transferidos às vigas (D-379, D-373 «manter como o TQS»)",
+                      "Envoltória da grelha e do pórtico (TQS)", 0.0, 0.0, "adimensional",
+                      "TQS: envoltória grelha/pórtico espacial do VGESFS.LST (D-379, D-373 «manter como o TQS»)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="escolha",
-                      opcoes=("Pórtico espacial (TQS)", "Grelha do pavimento")),
+                      opcoes=("Envoltória da grelha e do pórtico (TQS)", "Pórtico espacial", "Grelha do pavimento")),
     # pedido do Eng. Rodrigo (18/11/2026): as linhas dos estribos também dentro da viga (gabarito), em cinza claro; cor
     # e estilo de linha nos critérios de pranchas (saída da folha)
     DefinicaoCriterio("vigas_estribos_no_gabarito",

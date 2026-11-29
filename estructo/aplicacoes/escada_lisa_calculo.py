@@ -263,7 +263,8 @@ def _flecha(d: DadosEscadaLisa, tr_qp, pr: dm.Camada):
     mqp, _x = momento_maximo(tr_qp, L)
     sec = fx.Secao(100.0, 100.0 * d.h, 100.0, 0.0)
     arm = els.Armadura(pr.as_efetiva, 100.0 * pr.d, 0.0, 0.0, pr.bitola, 100.0 * (d.h - pr.d))
-    return els.flecha(sec, True, arm, 100.0 * mqp, fx.concreto(d.fck), els.modulo(d.fck, "granito"), ES,
+    # Es em kN/cm² (o motor das vigas trabalha em kN e cm; com 210 000 o αe saía 10 vezes maior, P.12c-escada4)
+    return els.flecha(sec, True, arm, 100.0 * mqp, fx.concreto(d.fck), els.modulo(d.fck, "granito"), ES / 10.0,
                       "biapoiado", 100.0 * L, d.t0, d.limite_flecha, beta=beta_da_deformada(tr_qp, L))
 
 

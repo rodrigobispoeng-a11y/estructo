@@ -79,12 +79,16 @@ def test_armaduras_escada_abre_edita_grava_e_reconcilia(janela_planta):
     assert janela.abrir_escada()
     w = janela._janela_escada
     assert not w.desatualizado() and not w.atualizar_bt.isEnabled() and "em dia" in w.estado.text()
-    # ajuste manual do arranjo: refaz com desfazer
-    w.campos["espacamento_principal"].setValue(12.5)
-    assert w.dados().parametros.espacamento_principal == pytest.approx(0.125), w.mensagem.text()
+    # P.12c-escada4: o detalhe novo da lisa sai pelo cálculo; ajuste manual do arranjo refaz com desfazer
+    inicial = w.dados().parametros
+    assert inicial.calculado
+    manual = 0.125 if inicial.espacamento_principal != pytest.approx(0.125) else 0.15
+    w.campos["espacamento_principal"].setValue(100 * manual)
+    assert w.dados().parametros.espacamento_principal == pytest.approx(manual), w.mensagem.text()
+    assert not w.dados().parametros.calculado                    # ajustado à mão: fica no detalhe
     assert w.vista.desfazer() is not False
-    assert w.dados().parametros.espacamento_principal == pytest.approx(0.15)
-    w.campos["espacamento_principal"].setValue(12.5)
+    assert w.dados().parametros == inicial
+    w.campos["espacamento_principal"].setValue(100 * manual)
     assert w.gravar_no_projeto()
     (gravado,) = ea.documentos_da_escada(ed, esc.id)
     w.close()
@@ -95,5 +99,14 @@ def test_armaduras_escada_abre_edita_grava_e_reconcilia(janela_planta):
     assert w.vista.doc.id == gravado.id and w.diferencas() == ["escada"] and "DESATUALIZADO" in w.estado.text()
     assert w.atualizar() and not w.desatualizado()
     assert w.dados().escada.espessura == pytest.approx(0.15)
-    assert w.dados().parametros.espacamento_principal == pytest.approx(0.125)     # o arranjo do detalhe ficou
+    assert w.dados().parametros.espacamento_principal == pytest.approx(manual)    # o arranjo do detalhe ficou
     w.close()
+    # P.12c-escada4 (revisão): detalhe com arranjo calculado é refeito pelo cálculo da escada de hoje
+    calc = ea.dados_da_escada(ed, tipo, esc)
+    doc = ea.novo(calc)
+    esc.espessura = 0.17
+    from estructo_ui.janelas.escada import JanelaEscada
+    w2 = JanelaEscada(doc, ea.dados_da_escada(ed, tipo, esc, calc.parametros))
+    assert w2.desatualizado() and w2.atualizar()
+    assert w2.dados().parametros == ea.dados_da_escada(ed, tipo, esc).parametros != calc.parametros
+    w2.close()

@@ -55,6 +55,11 @@ class ParametrosEscada:
     bitola_negativa: float = 8.0           # mm, N2
     espacamento_negativa: float = 0.15
     fracao_negativa: float = 0.25          # do vão em projeção, a partir de cada ponta (D-352)
+    # P.12c-escada4 (D-891 item 9): extensão da negativa da armação de partida pelo cálculo, ao longo da barra (m);
+    # 0 = a fração do vão acima. `calculado` = bitolas e espaçamentos do motor (`escada_lisa_dimensionamento`), refeitos
+    # a cada atualização do modelo; False = arranjo ajustado à mão, mantido
+    extensao_negativa: float = 0.0
+    calculado: bool = False
     bitola_distribuicao: float = 6.3       # mm, N3
     espacamento_distribuicao: float = 0.20
     # reforço do canto superior (rotina de escadas do Eng. Rodrigo, padrão ligado, Ø8 C/15 e perna de 60 cm; D-541)
@@ -316,7 +321,7 @@ def _armar_partida(escada, cobrimento: float, par: ParametrosEscada = Parametros
     reto1 = _cm((L - 2 * c) * u)
     n1 = PecaEscada(1, "inferior", par.bitola_principal, par.espacamento_principal, n_larg, reto1, gancho,
                     _comprimento(reto1, gancho, 2))
-    reto2 = _cm(par.fracao_negativa * L * u)
+    reto2 = _cm(par.extensao_negativa if par.extensao_negativa > 0 else par.fracao_negativa * L * u)
     n2 = PecaEscada(2, "negativa", par.bitola_negativa, par.espacamento_negativa,
                     2 * _n(b - 2 * c, par.espacamento_negativa), reto2, gancho, _comprimento(reto2, gancho, 2))
     sd = par.espacamento_distribuicao
@@ -356,4 +361,5 @@ def documentos(edificio, pavimento) -> tuple[list, list[str]]:
             avisos.append(str(erro))
             continue
         docs.append(doc)
+        avisos += ea.avisos_do_calculo(edificio, pavimento, e)       # P.12c-escada4
     return docs, avisos

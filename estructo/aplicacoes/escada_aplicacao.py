@@ -11,7 +11,8 @@ pavimento). Ficam gravados no documento (`aplicacao["dados"]`), como no muro (P.
   "multiplicador", "apoios": os apoios no corte A-A, `escada_apoios`, P.6g3a). O arranjo é ajuste do detalhe, não do modelo: atualizar do modelo mantém o arranjo do detalhe
   (`dados_da_escada(..., parametros=)`).
 
-A armação continua a de partida por arranjo (D-266/D-352): sem esforços validados não há verificação (G04, K.9d).
+P.12c-escada4: na escada lisa reta a armação vem do motor da calculadora (`escada_lisa_dimensionamento`, D-891 item
+9), com as posições da rotina de escadas; nos outros tipos continua a de partida por arranjo (D-266/D-352).
 """
 from __future__ import annotations
 
@@ -66,6 +67,8 @@ def validar_parametros(p: el.ParametrosEscada) -> list[str]:
         erros.append("perna_viga: entre 0,05 e 1,00 m")
     if not 0.10 <= p.fracao_negativa <= 0.50:
         erros.append("fracao_negativa: entre 0,10 e 0,50 do vão")
+    if not 0.0 <= p.extensao_negativa <= 10.0:
+        erros.append("extensao_negativa: entre 0 e 10 m")
     return erros
 
 
@@ -111,12 +114,31 @@ def de_dict(dados: dict) -> DadosEscada:
 
 def dados_da_escada(edificio, pavimento, escada, parametros: el.ParametrosEscada | None = None) -> DadosEscada:
     """Os dados de hoje do modelo: a escada (cópia), o cobrimento do edifício para a escada e as repetições do
-    pavimento; `parametros` = o arranjo a manter (o do detalhe), None = o de partida."""
+    pavimento; `parametros` = o arranjo a manter (o do detalhe), None = o de hoje: na escada lisa reta, pelo cálculo
+    (P.12c-escada4, `escada_lisa_dimensionamento`), senão o de partida. Arranjo do detalhe marcado `calculado` (não
+    ajustado à mão) é refeito pelo cálculo com a escada de hoje."""
     apoios, _avisos = eap.apoios_no_corte(edificio, pavimento, escada)
-    return DadosEscada(copy.deepcopy(escada), el.cobrimento_da_escada(edificio),
+    cob, fck = el.cobrimento_da_escada(edificio), float(edificio.fck_do_pavimento(pavimento))
+    if parametros is None or parametros.calculado:
+        from estructo.aplicacoes import escada_lisa_dimensionamento as edim
+        base = parametros if parametros is not None else el.ParametrosEscada()
+        dim = edim.dimensionar(escada, apoios, cob, fck, base)
+        if dim is not None and dim.parametros is not None:
+            parametros = dim.parametros
+        elif parametros is not None:            # deixou de ter cálculo (tipo, patamar): volta à partida
+            parametros = el.ParametrosEscada()
+    return DadosEscada(copy.deepcopy(escada), cob,
                        parametros if parametros is not None else el.ParametrosEscada(),
-                       max(1, int(getattr(pavimento, "repeticoes", 1) or 1)), apoios,
-                       float(edificio.fck_do_pavimento(pavimento)))
+                       max(1, int(getattr(pavimento, "repeticoes", 1) or 1)), apoios, fck)
+
+
+def avisos_do_calculo(edificio, pavimento, escada) -> list[str]:
+    """Os avisos do cálculo da escada (P.12c-escada4): flecha, cortante, cargas adotadas e extensão do negativo."""
+    from estructo.aplicacoes import escada_lisa_dimensionamento as edim
+    apoios, _avisos = eap.apoios_no_corte(edificio, pavimento, escada)
+    dim = edim.dimensionar(escada, apoios, el.cobrimento_da_escada(edificio),
+                           float(edificio.fck_do_pavimento(pavimento)))
+    return [] if dim is None else list(dim.avisos)
 
 
 def novo(d: DadosEscada, escala: int | None = None) -> dd.DocumentoDesenho:

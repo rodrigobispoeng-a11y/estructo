@@ -227,6 +227,7 @@ DICAS_BOTOES = {
     "ver.area_maxima": 'Esconde os painéis e recolhe o ribbon (F11); de novo, volta como estava.',
     "ferramentas.compactar": 'Gera uma cópia única do projeto salvo para enviar ou arquivar (backup, conferência ou completo). Salve antes.',
     "ferramentas.restaurar": 'Abre um modelo compactado e devolve os resultados guardados nele à pasta ao lado.',
+    "ferramentas.versoes": 'Lista as versões que o salvamento automático guardou ao lado do projeto (pasta Obra_versoes), com data e hora: abrir uma como cópia ou restaurar sobre o projeto (a atual vira versão antes).',
     "ferramentas.limpar_edificio": 'Apaga do edifício os resultados do processamento, os desenhos de armação e, se marcadas, as folhas emitidas. A janela mostra quanto há de cada e confirma.',
     "ferramentas.estilos_planta": "Estilos da planta: cores, espessuras e textos de cada elemento na tela.",
     "ferramentas.blocos": "Biblioteca de blocos de detalhes (símbolos e desenhos padrão) do escritório.",

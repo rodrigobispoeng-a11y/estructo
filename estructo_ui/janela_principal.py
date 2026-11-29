@@ -4547,7 +4547,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         from estructo_ui import versoes as ver
         if (self.projeto is None or self.caminho_projeto is None or not self.ha_alteracoes()
                 or not self.preferencias.salvamento_automatico or self.barra_opcoes.comando
-                or any(p.comando is not None for p in self._plantas())):
+                or any(p.comando is not None for p in self._plantas()) or self.calculo_em_curso()):
             return None
         try:
             versao = ver.guardar_versao(self.caminho_projeto, self.preferencias.versoes_salvamento)
@@ -4560,14 +4560,23 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                      + (f" (anterior em {Path(versao).name})" if versao else ""), 5000)
         return versao
 
+    def calculo_em_curso(self) -> bool:
+        """Estabilidade (28/11/2026): uma janela modal aberta (processamento global, «Calculando», qualquer diálogo)
+        = o modelo pode estar sendo lido por um cálculo noutra linha ou a meio de uma edição. Os temporizadores de
+        salvamento e de recuperação disparam por baixo das janelas modais; nesse caso esperam o próximo intervalo."""
+        from PySide6.QtWidgets import QApplication
+        andamento = getattr(self, "janela_andamento", None)
+        return (QApplication.activeModalWidget() is not None
+                or (andamento is not None and shiboken6.isValid(andamento) and andamento.isVisible()))
+
     def caminho_recuperacao(self) -> Path:
         nome = (self.projeto.obra.nome if self.projeto else "") or "sem-nome"
         seguro = "".join(ch if ch.isalnum() or ch in " -_" else "_" for ch in nome).strip() or "sem-nome"
         return Path(self.preferencias.pasta_recuperacao_efetiva()) / f"{seguro}.recuperacao{arquivo_provisorio.EXTENSAO}"
 
-    def salvar_recuperacao(self) -> Path | None:
+    def salvar_recuperacao(self, forcar: bool = False) -> Path | None:
         """Cópia do projeto com alterações não salvas; não mexe no arquivo do usuário."""
-        if not self.ha_alteracoes() or not self.preferencias.recuperacao:
+        if not self.ha_alteracoes() or not self.preferencias.recuperacao or (self.calculo_em_curso() and not forcar):
             return None
         destino = self.caminho_recuperacao()
         try:
@@ -5043,6 +5052,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         r.definir_acao("documentacao.gerar_detalhamento", self.gerar_detalhamento)            # 25/11/2026
         r.definir_acao("ferramentas.compactar", lambda: self.compactar_modelo())      # FER-01 (H.5)
         r.definir_acao("ferramentas.restaurar", lambda: self.restaurar_modelo())
+        r.definir_acao("ferramentas.versoes", lambda: self.abrir_versoes_anteriores())   # 28/11/2026
         r.definir_acao("ferramentas.limpar_edificio", lambda: self.limpar_edificio())   # 22/11/2026, D-459
         r.definir_acao("analise.processar", self.processar)
         r.definir_acao("modelo.processar_pavimento", lambda: self.processar(so_pavimento=True))

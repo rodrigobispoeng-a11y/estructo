@@ -2282,6 +2282,38 @@ Plano em `docs/validacao/PLANO-VALIDACAO-INDEPENDENTE.md`. Nenhum item abaixo co
 - [ ] VI.8 Outros programas: FTOOL e OpenSees na análise, CAST nos blocos em grade, modelo sólido dos casos VF
 - [ ] VI.9 Edifícios reais executados (C10, ampliação do CT-17b) e aceite do G-VI
 
+## Fase PS — Piscinas de concreto armado (pedido do Eng. Rodrigo de 28/11/2026)
+
+Lançada no modelador como paredes e lajes, com desnível, escadas e enchimentos (volumes sem função estrutural, como
+alvenarias, para bancos); paredes dimensionadas ao empuxo do solo com a piscina vazia e com ela cheia; tensões na base
+sobre o solo (laje sobre apoio elástico). Dúvidas D-810 a D-819.
+
+- [x] PS.1 Motor de análise da piscina em cascas (ADR-0012) sobre apoio elástico: casos PP, água interna, solo em
+  repouso (seco e com NA), lençol e subpressão, sobrecarga; combinações vazia/cheia; tensões no solo; flutuação
+  (D-810 a D-816)
+- [x] PS.2 Dimensionamento das paredes e lajes: flexo-tração com Wood e Armer, cortante (VRd1), fissuração ELS-W da
+  estanqueidade e armadura de deformação imposta (D-817, D-818)
+- [x] PS.3a Domínio: elemento Parede (concreto), Piscina como conjunto de paredes e lajes (desnível pelo rebaixo),
+  escadas e enchimentos com peso (volumetria com γ, D-819); tradutor do modelo para o motor
+- [x] PS.3b Modelador: comando de lançar parede, «Criar piscina» pela seleção, planta, 3D, painel de propriedades e
+  pasta Piscinas da árvore
+- [x] PS.4a Calcular piscina: janela com o veredito (σ no solo × σadm, tração, flutuação, flexão, wk, cortante), mapa
+  das tensões no solo na base por combinação característica e tabela das armaduras por face
+- [x] PS.4b Esforços por superfície (mapas de m e n das paredes e do fundo) e memória de cálculo da piscina
+- [ ] PS.5 Detalhamento: cortes das paredes e do fundo, plantas de armação, tabela de ferros e emissão
+  - [x] PS.5a Armação: posições N do fundo e das paredes (forma, pernas, quantidades; D-830), teste à mão
+  - [x] PS.5b Documento de desenho: cortes A-A e B-B, croquis, tabela de ferros, resumo, notas (DXF)
+  - [x] PS.5c Piscina no «Detalhar elementos» e no processamento global (pasta Contenções), captura
+  - [x] PS.5d Fundo detalhado como laje (pedido de 28/11 15h48): plantas positiva e negativa no padrão da planta de lajes
+  - [x] PS.5e Emissão: detalhes nas folhas (Armação de fundações e de lajes) e relação do aço igual à armação; croquis das paredes fora da seção como no muro
+  - [x] PS.5f Memorial: memória da piscina (verificações globais, flexão, fissuras e cortante por face, armadura adotada) no memorial
+  - [x] PS.5g Borda infinita: parede marcada separa tanque e calha, nível d'água por bacia (D-832), teste à mão
+  - [x] PS.5h Prainha: plantas por laje do fundo, corte com o degrau, emenda das horizontais no degrau (D-833)
+  - [x] PS.5i Planta de fôrmas da piscina, cotada e com níveis, em 1:25; cortes do detalhe nas posições escolhidas em planta (28/11/2026)
+  - [x] PS.6a Piscina elevada: cascas sobre as vigas e pilares, reações nos apoios (D-834)
+  - [x] PS.6b Piscina elevada: reações como cargas no edifício, fundo fora da grelha, opção «Elevada» na tela
+  - [x] PS.6c Piscina elevada: vigas de apoio no corte do detalhe
+
 ## Fase IU — Interface e usabilidade (pedido de 28/11/2026; levantamento em `/mnt/project-files/estructo/usabilidade-28-11/`)
 
 - [x] IU.1 Ribbon abre nos comandos da etapa: edifício, pavimento, material e seção selecionados mostram a aba

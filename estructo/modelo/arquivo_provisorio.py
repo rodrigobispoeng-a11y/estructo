@@ -33,6 +33,7 @@ from estructo.modelo.titulos import PadraoTitulo
 from estructo.modelo.volumetria import construir_volumetria
 from estructo.modelo.muros import construir_muro
 from estructo.modelo.cortinas import construir_cortina
+from estructo.modelo.piscinas import construir_parede, construir_piscina
 from estructo.modelo.sondagens import construir_sondagem
 from estructo.vistas import ModeloVista
 from estructo.estilo3d import construir_estilo
@@ -91,6 +92,10 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
                       for j, x in enumerate(pavimento.get("muros", []))],
             "cortinas": [construir_cortina(x, construtor(f"cortinas[{j}]"))        # P.6h1
                          for j, x in enumerate(pavimento.get("cortinas", []))],
+            "paredes": [construir_parede(x, construtor(f"paredes[{j}]"))            # PS.3
+                        for j, x in enumerate(pavimento.get("paredes", []))],
+            "piscinas": [construir_piscina(x, construtor(f"piscinas[{j}]"))         # PS.3
+                         for j, x in enumerate(pavimento.get("piscinas", []))],
             "sondagens": [construir_sondagem(x, construtor(f"sondagens[{j}]"))     # P.17f
                           for j, x in enumerate(pavimento.get("sondagens", []))],
             "sapatas": [construir_sapata(x, construtor(f"sapatas[{j}]"))          # P.6i1
@@ -285,8 +290,34 @@ def salvar(projeto: Projeto, caminho: str | os.PathLike) -> Path:
                                      delete=False) as temporario:
         temporario.write(texto)
         nome_temporario = temporario.name
-    os.replace(nome_temporario, destino)
+    try:
+        substituir(nome_temporario, destino)
+    except BaseException:
+        Path(nome_temporario).unlink(missing_ok=True)
+        raise
     return destino
+
+
+TENTATIVAS_SUBSTITUIR = 8
+ESPERA_SUBSTITUIR_S = 0.25
+
+
+def substituir(origem, destino, tentativas: int = TENTATIVAS_SUBSTITUIR, espera_s: float = ESPERA_SUBSTITUIR_S,
+               dormir=None) -> None:
+    """`os.replace` que tenta de novo quando o Windows recusa por o destino estar aberto em outro programa (OneDrive
+    sincronizando, antivírus lendo, explorador gerando miniatura): «acesso negado» ou «arquivo em uso» passam em
+    décimos de segundo. Estabilidade, 28/11/2026: o salvamento automático falhava em silêncio nesses instantes.
+    Depois de `tentativas` (cerca de 2 s no total), levanta o último erro."""
+    import time
+    dormir = dormir or time.sleep
+    for n in range(tentativas):
+        try:
+            os.replace(origem, destino)
+            return
+        except PermissionError:
+            if n == tentativas - 1:
+                raise
+            dormir(espera_s * (1 + n // 2))
 
 
 def abrir(caminho: str | os.PathLike) -> Projeto:

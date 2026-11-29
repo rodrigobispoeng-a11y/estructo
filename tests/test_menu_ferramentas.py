@@ -14,9 +14,11 @@ from estructo_ui.comandos import MENU_FERRAMENTAS, RegistroComandos
 from estructo_ui.janela_principal import JanelaPrincipal
 from estructo_ui.ribbon import ETAPAS
 
-ROTULOS = ["Compactar modelo", "Restaurar modelo", "Limpar edifício", "Editor de folhas", "Editor de listagens",
+ROTULOS = ["Compactar modelo", "Restaurar modelo", "Limpar edifício", "Versões anteriores", "Editor de folhas",
+           "Editor de listagens",
            "Medir distância", "Estilos da planta", "Carimbos", "Notas", "Blocos de detalhes"]       # Medir distância e Estilos da planta: 10/11/2026
 # Limpar edifício: pedido do Eng. Rodrigo de 22/11/2026 (D-459)
+# Versões anteriores: pedido do Eng. Rodrigo de 28/11/2026 (cópia e restauração de modelos)
 
 
 @pytest.fixture
@@ -31,8 +33,8 @@ def test_ferramentas_e_etapa_da_ribbon_e_sai_da_barra_superior(janela):
     etapa = ETAPAS[-1]
     assert (etapa.numero, etapa.nome) == (11, "Ferramentas")
     # Decisão de 16/11/2026: o grupo Interface (tema, layout, ribbon) saiu da aba Ver e abre a aba Ferramentas.
-    assert [g.nome for g in etapa.abas[0].grupos] == ["Interface", "Modelo", "Editores", "Medir", "Estilos",
-                                                       "Modelos de desenho"]
+    assert [g.nome for g in etapa.abas[0].grupos] == ["Interface", "Modelo", "Versões", "Editores", "Medir",
+                                                       "Estilos", "Modelos de desenho"]
     assert [i.rotulo for g in etapa.abas[0].grupos[1:] for i in g.itens] == ROTULOS
     assert not hasattr(janela.barra_topo, "ferramentas") and not hasattr(janela, "menu_ferramentas")
     janela.registro.executar("etapa.11")
@@ -43,6 +45,7 @@ def test_ferramentas_e_etapa_da_ribbon_e_sai_da_barra_superior(janela):
 
 @pytest.mark.parametrize("id_", [i for i in MENU_FERRAMENTAS if i and i not in ("ferramentas.compactar",
                                                                                 "ferramentas.restaurar",
+                                                                                "ferramentas.versoes",
                                                                                 "ferramentas.limpar_edificio",
                                                                                 "ferramentas.blocos")])
 def test_cada_item_informa_em_construcao(janela, qtbot, id_):

@@ -420,15 +420,16 @@ def processar(projeto, edificio, portico=None) -> ProcessamentoBlocos:
             if not item.combinacoes:
                 avisos.append(f"{b.nome}: nenhum pilar com base neste bloco no pórtico")
                 continue
+            crit = parametros(crit_proj, getattr(edificio, "norma", "NBR 6118:2023"), edificio=edificio.id,
+                              elemento=b.id)
             try:
-                contrato = com_nomes_dos_pilares(edificio, para_contrato(edificio, pav.id, b))
+                # Q.4d (D-700): o solo sobre o topo anda com o peso próprio (γ do critério × altura do modelo)
+                contrato = com_nomes_dos_pilares(edificio, para_contrato(edificio, pav.id, b, crit.gama_solo))
             except (ValueError, KeyError) as erro:
                 item.erro_armacao = f"modelo: {erro}"
                 continue
             item.combinacoes = [_renomear(c, nomes) for c in item.combinacoes]
             item.frequentes = [_renomear(c, nomes) for c in combinacoes_do_bloco(b, freq, acoes, tipos, ("frequente",))]
-            crit = parametros(crit_proj, getattr(edificio, "norma", "NBR 6118:2023"), edificio=edificio.id,
-                              elemento=b.id)
             item.resultado = ck.calcular_bloco(contrato, item.combinacoes, crit)
             if getattr(b, "altura_automatica", False):
                 contrato = _subir_altura(item, contrato, crit, ck)

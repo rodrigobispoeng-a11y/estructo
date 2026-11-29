@@ -38,13 +38,13 @@ ANOTACOES_DESENHO = {"texto": ("Texto", "clique o ponto de inserção (canto de 
                      "carga_viga": ("Carga em trecho de viga", "clique no início e no fim do trecho, sobre a viga; a "
                                     "janela pede a parede ou o valor"),
                      "carga_regiao": ("Carga em região da laje", "clique os vértices da região dentro da laje e Enter; "
-                                      "a janela pede o valor por área (D-468)"),
+                                      "a janela pede o valor por área"),
                      "adicional_laje": ("Adicional em laje", "clique dentro da laje; a janela pede o valor por área, "
-                                        "que vale na laje inteira (D-468)"),
+                                        "que vale na laje inteira"),
                      "reservatorio": ("Reservatório", "clique no centro da caixa d'água; a janela pede o modelo "
-                                      "(lista Fortlev) ou as dimensões (D-470)"),
+                                      "(lista Fortlev) ou as dimensões"),
                      "cobertura": ("Carga de cobertura", "clique em dois cantos opostos do retângulo da cobertura; a "
-                                   "janela pede o tipo de telhado (D-464)"),
+                                   "janela pede o tipo de telhado"),
                      "dividir_viga": ("Dividir viga", "clique na viga, no ponto do corte"),
                      "viga_viga": ("Viga × viga", "clique perto da ponta da viga 1 e depois perto da viga 2: as pontas "
                                    "vão até o cruzamento dos eixos"),

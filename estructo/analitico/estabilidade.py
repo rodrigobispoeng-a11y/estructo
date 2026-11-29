@@ -541,7 +541,7 @@ def do_edificio(projeto, edificio) -> RelatorioEstabilidade:
                                  tuple(desl))
 
 
-P_DELTA_MODOS = ("γz > 1,3", "sempre", "nunca")
+P_DELTA_MODOS = ("γz > 1,3", "sempre", "nunca")          # os mesmos de `p_delta.MODOS`
 
 
 def com_p_delta(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot], linhas, combs: dict,

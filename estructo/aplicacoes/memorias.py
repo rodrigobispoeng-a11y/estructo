@@ -124,7 +124,12 @@ def memoria_do_documento(doc) -> me.Memoria | None:
     from estructo.aplicacoes import sapata as sp
     app = doc.aplicacao or {}
     tipo = app.get("tipo")
-    if tipo == "sapata":
+    if tipo == "piscina":                                    # PS.5f: gravada no detalhe das paredes (só nele)
+        if doc.tipo != "armadura_piscina" or not app.get("memoria"):
+            return None
+        m = me.Memoria.de_dict(app["memoria"])
+        m.elemento_id = doc.id
+    elif tipo == "sapata":
         d = sp.de_dict(app["dados"])
         m = memoria_sapata(d, sp.detalhar(d), doc.id)
     elif tipo == "alavanca":

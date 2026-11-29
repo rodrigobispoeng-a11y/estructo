@@ -335,6 +335,10 @@ class BarraViga:
     # barras igualmente espaçadas entre as camadas extremas, como a pele do cálculo
     s_acima: float = 0.0
     s_abaixo: float = 0.0
+    # T.5N2d (29/11/2026): segunda dobra, paralela ao trecho reto, na ponta da perna (cm, com sinal: + para s
+    # crescente); só a barra importada do TQS (V202 N4 do Guilherme-Anna: 9 + 43 + 43 e −15 na ponta do fim, C=110)
+    ponta_e: float = 0.0
+    ponta_d: float = 0.0
 
     @property
     def reto(self) -> float:
@@ -344,11 +348,12 @@ class BarraViga:
     @property
     def comprimento(self) -> int:
         """cm: soma das medidas externas, para cima (4.2 do padrão de desenho)."""
-        return math.ceil(self.reto + self.gancho_e + self.gancho_d - 1e-6)
+        return math.ceil(self.reto + self.gancho_e + self.gancho_d + abs(self.ponta_e) + abs(self.ponta_d) - 1e-6)
 
     def forma(self) -> tuple:
+        pontas = (round(self.ponta_e), round(self.ponta_d))
         return (self.face, self.phi, self.comprimento, round(self.reto),
-                tuple(sorted((round(self.gancho_e), round(self.gancho_d)))))
+                tuple(sorted((round(self.gancho_e), round(self.gancho_d))))) + ((pontas,) if any(pontas) else ())
 
 
 @dataclass(frozen=True)
@@ -637,6 +642,12 @@ class ArmacaoViga:
     grampos_ancoragem: list[GrampoAncoragem] = field(default_factory=list)   # D-409
     pilares_nascendo: list[PilarNascendo] = field(default_factory=list)      # D-410: só no desenho
     furos: list[FuroArmado] = field(default_factory=list)                    # V.6c4b2: reforço dos furos
+    # T.5N2d (29/11/2026): «TQS» na armação importada do desenho do TQS (`tqs.armadura_vigas`): as posições e os números
+    # são os do TQS; o processamento não acrescenta peças (suspensão) nem renumera
+    origem: str = ""
+    # T.5N2d: aço de cada posição (N → «50A»/«60A») quando não é o da armação: a viga importada do TQS tem estribos de
+    # dois aços (Guilherme-Anna V204: N10 ø5 CA-60, N11 ø6,3 CA-50) e barras de CA-60 (V207 N2 ø5)
+    acos: dict[int, str] = field(default_factory=dict)
 
     def numerar(self) -> None:
         """N1, N2, ...: em cima, embaixo (da esquerda para a direita), barras dobradas, estribos e pele; peças da
@@ -663,6 +674,11 @@ class ArmacaoViga:
 
     def marca(self, peca) -> int:
         return self.marcas[id(peca)]
+
+    def aco_de(self, peca) -> str:
+        """Aço da peça: o da posição dela (`acos`, T.5N2d) ou o da armação (o dos estribos para estribo)."""
+        proprio = (getattr(self, "acos", None) or {}).get(self.marcas.get(id(peca)))
+        return proprio or (self.aco_estribo if isinstance(peca, EstriboViga) else self.aco)
 
     # PG.8 (28/11/2026): as `marcas` são chaveadas pelo id() das peças, que muda quando a armação passa de um processo
     # de trabalho ao principal (pickle). Na ida, cada chave vira o lugar da peça (lista e índice); na volta, o id da
@@ -695,13 +711,13 @@ class ArmacaoViga:
         por: dict[int, list] = {}
         face = {INFERIOR: "inf", SUPERIOR: "sup", PELE: ""}
         for b in self.barras:
-            linha = por.setdefault(self.marca(b), [self.aco, b.phi, 0, b.comprimento, face[b.face]])
+            linha = por.setdefault(self.marca(b), [self.aco_de(b), b.phi, 0, b.comprimento, face[b.face]])
             linha[2] += b.qtd
         for d in [*self.dobradas_cortante, *self.dobradas, *self.grampos, *self.grampos_ancoragem]:
-            linha = por.setdefault(self.marca(d), [self.aco, d.phi, 0, d.comprimento, ""])
+            linha = por.setdefault(self.marca(d), [self.aco_de(d), d.phi, 0, d.comprimento, ""])
             linha[2] += d.qtd
         for e in self.estribos:
-            linha = por.setdefault(self.marca(e), [self.aco_estribo, e.phi, 0, e.comprimento, ""])
+            linha = por.setdefault(self.marca(e), [self.aco_de(e), e.phi, 0, e.comprimento, ""])
             linha[2] += e.qtd
         for f in self.furos:
             for p in f.pecas:

@@ -138,12 +138,20 @@ def barra_de_acoes(*itens: tuple[str, str, str]) -> str:
     return f"<p style='margin:4px 0 8px 0'>{sep.join(links)}</p>"
 
 
+def barra_do_memorial(chave: str, elemento_id: str = "") -> str:
+    """M.7: o atalho «Memorial de cálculo» do elemento (a janela pergunta onde gravar o PDF)."""
+    alvo = f"{chave}/{elemento_id}" if elemento_id else chave
+    rotulo = "Memorial de cálculo deste elemento" if elemento_id else "Memorial de cálculo do grupo"
+    return barra_de_acoes(("memorial", alvo, rotulo))
+
+
 def selo(situacao: str) -> str:
     return f'<span style="color:{COR_SITUACAO[situacao]}; font-weight:600">{ROTULO_SITUACAO[situacao]}</span>'
 
 
 def _tabela(cabecalho: list, linhas: list[list[str]], alinhar: list[str] | None = None, cab2: list | None = None) -> str:
-    """Tabela com cabeçalho escuro e linhas alternadas. `cabecalho`: [(texto, colspan, rowspan)] ou textos.
+    """Tabela com cabeçalho escuro e linhas alternadas. `cabecalho`: [(texto, colspan, rowspan)] ou textos. Uma linha
+    que é texto (e não lista) é o título de uma seção (R.4: um pavimento), na largura toda da tabela.
 
     O título de cada coluna segue o alinhamento do conteúdo dela (pedido do Eng. Rodrigo, 28/11/2026: «não deixe
     colunas com conteúdos desalinhados»); um título que abrange várias colunas fica centrado sobre elas."""
@@ -164,8 +172,15 @@ def _tabela(cabecalho: list, linhas: list[list[str]], alinhar: list[str] | None 
     if cab2:
         h.append("<tr>" + "".join(f'<th align="{al(sob[k]) if k < len(sob) else "center"}">{c}</th>'
                                   for k, c in enumerate(cab2)) + "</tr>")
-    for k, ln in enumerate(linhas):
+    k, n_colunas = 0, j
+    for ln in linhas:
+        if isinstance(ln, str):            # linha de seção (o pavimento), na largura toda: as colunas seguem alinhadas
+            h.append(f'<tr><td colspan="{n_colunas}" style="padding:8px 8px 3px 8px; border-bottom:2px solid '
+                     f'{COR["cabecalho"]}; color:{COR["cabecalho"]}; font-weight:600">{ln}</td></tr>')
+            k = 0
+            continue
         fundo = COR["linha_alt"] if k % 2 else COR["linha"]
+        k += 1
         h.append(f'<tr bgcolor="{fundo}">' + "".join(f'<td align="{al(j)}">{c}</td>' for j, c in enumerate(ln))
                  + "</tr>")
     h.append("</table>")
@@ -232,6 +247,10 @@ class Contexto:
         return self._lances[pilar_id]
 
 
+# R.4: grupo → prefixo da página do elemento (lajes, muros e cortinas; pilares e vigas têm as suas acima)
+PAGINA_DO_ELEMENTO = {rgp.LAJES: "laje", rgp.MUROS: "muro", rgp.CORTINAS: "cortina"}
+
+
 def endereco_do_elemento(ctx: Contexto, elemento_id: str) -> str:
     """A página da verificação de um elemento do modelo (pedido de 28/11/2026: da marcação de erro na folha de
     emissão ao relatório de verificação): pilar e viga têm página própria; os outros, a do grupo; fora do último
@@ -242,6 +261,8 @@ def endereco_do_elemento(ctx: Contexto, elemento_id: str) -> str:
                 return f"pilar/{elemento_id}"
             if g.chave == rgp.VIGAS:
                 return f"viga/{elemento_id}"
+            if g.chave in PAGINA_DO_ELEMENTO:                            # R.4
+                return f"{PAGINA_DO_ELEMENTO[g.chave]}/{elemento_id}"
             return f"grupo/{g.chave}"
     return "inicio"
 
@@ -262,6 +283,12 @@ def trilha(endereco: str, ctx: Contexto) -> list[tuple[str, str | None]]:
         r = ctx.resumo_viga(partes[1])
         t.append(("Vigas", "grupo/vigas"))
         t.append((f"Viga {r.nome if r else partes[1]}", endereco))
+    elif partes[0] in ("laje", "muro", "cortina") and len(partes) > 1:      # R.4
+        chave = {"laje": rgp.LAJES, "muro": rgp.MUROS, "cortina": rgp.CORTINAS}[partes[0]]
+        g = ctx.grupo(chave)
+        el = next((x for x in (g.elementos if g else ()) if x.elemento_id == partes[1]), None)
+        t.append((rgp.TITULOS[chave], f"grupo/{chave}"))
+        t.append((f"{partes[0].capitalize()} {el.nome if el else partes[1]}", endereco))
     elif partes[0] == "resumo":
         t.append(("Resumo estrutural", endereco))
     elif partes[0] == "comparar":
@@ -295,7 +322,15 @@ def pagina(endereco: str, ctx: Contexto) -> str:
             return pagina_vigas(ctx)
         if partes[1] in (rgp.SAPATAS, rgp.BLOCOS):
             return pagina_fundacoes(ctx, partes[1])
+        if partes[1] in (rgp.LAJES, rgp.MUROS, rgp.CORTINAS):            # R.4
+            from estructo import relatorios_lajes_contencoes as rlc
+            return {rgp.LAJES: rlc.pagina_lajes, rgp.MUROS: rlc.pagina_muros,
+                    rgp.CORTINAS: rlc.pagina_cortinas}[partes[1]](ctx)
         return pagina_grupo(ctx, partes[1])
+    if partes[0] in ("laje", "muro", "cortina") and len(partes) == 2:   # R.4
+        from estructo import relatorios_lajes_contencoes as rlc
+        return {"laje": rlc.pagina_laje, "muro": rlc.pagina_muro, "cortina": rlc.pagina_cortina}[partes[0]](
+            ctx, partes[1])
     if partes[0] == "resumo":
         return pagina_resumo(ctx)
     if partes[0] == "viga" and len(partes) == 2:
@@ -362,6 +397,7 @@ def _cabecalho_grupo(ctx: Contexto, g) -> str:
         acao = f'<a href="acao:desmarcar/{g.chave}">Desfazer o aceite</a>'
     else:
         acao = f'<a href="acao:conferir/{g.chave}">Marcar o grupo como conferido</a>'
+    acao += f' &nbsp;|&nbsp; <a href="acao:memorial/{g.chave}">Memorial de cálculo do grupo</a>'      # M.7
     erros = "".join(f'<p style="color:{COR["erro"]}; margin:2px 0">✗ {escape(x)}</p>' for x in g.erros)
     return (f"<h1>{g.titulo}</h1><p class='sub'>{' · '.join(partes)}</p>{erros}"
             f"<table cellspacing='0' cellpadding='6' width='100%' style='border:1px solid {COR['borda']}'>"
@@ -462,7 +498,8 @@ def pagina_pilar(ctx: Contexto, pilar_id: str) -> str:
              f"<p class='sub'>{len(lances)} lance(s) · {selo(el.situacao)}"
              + (f" · {escape('; '.join(el.motivos))}" if el.motivos else "") + "</p>",
              barra_de_acoes(("3d", pilar_id, "Ver em 3D com as vigas que chegam"),
-                            ("esforcos", pilar_id, "Diagramas N, M e V no pórtico")),
+                            ("esforcos", pilar_id, "Diagramas N, M e V no pórtico"),
+                            ("memorial", f"pilares/{pilar_id}", "Memorial de cálculo")),
              "<h2>Armadura longitudinal</h2>",
              _tabela([("Lance", 1, 2), ("Pavimento", 1, 2), ("Seção (cm)", 1, 2), ("Armadura", 4, 1), ("ν", 1, 2),
                       (f"σd ({up})", 1, 2), ("λx / λy", 1, 2), ("2ª ordem local", 1, 2), ("Situação", 1, 2)],
@@ -563,6 +600,12 @@ def pagina_lance(ctx: Contexto, pilar_id: str, numero: int) -> str:
 
 _KNM = re.compile(r"(-?\d+(?:,\d+)?) kN·m")
 _KN = re.compile(r"(-?\d+(?:,\d+)?) kN(?![·/])")
+_KN_M = re.compile(r"(-?\d+(?:,\d+)?) kN/m(?![²2\w])")                   # R.4: muros e cortinas, por metro
+_KPA = re.compile(r"(-?\d+(?:,\d+)?) (?:kPa|kN/m²)")
+# «VSd = 49,23 ≤? VRd1 = 107,69 kN/m»: o número da esquerda recebe a unidade da direita antes da conversão (senão um
+# lado sairia em tf e o outro em kN)
+_LADO_SEM_UNIDADE = re.compile(r"(-?\d+(?:,\d+)?)(?= (?:≤\?|≥\?|<=|>=|≤|≥) [^;()≤≥<>]*?-?\d+(?:,\d+)? "
+                               r"(kN·m|kN/m(?![²2])|kN|kPa)(?![\w²]))")
 
 
 def _texto_de_tela(t: str) -> str:
@@ -574,7 +617,10 @@ def _texto_de_tela(t: str) -> str:
         v = float(m.group(1).replace(",", "."))
         casas = len(m.group(1).split(",")[1]) if "," in m.group(1) else 0
         return f"{_g(v, grandeza, max(casas, 2))} {_u(grandeza)}"
-    t = _KNM.sub(lambda m: conv(m, "momento"), str(t))
+    t = _LADO_SEM_UNIDADE.sub(lambda m: f"{m.group(1)} {m.group(2)}", str(t))
+    t = _KNM.sub(lambda m: conv(m, "momento"), t)
+    t = _KN_M.sub(lambda m: conv(m, "forca_por_comprimento"), t)
+    t = _KPA.sub(lambda m: conv(m, "pressao"), t)
     t = _KN.sub(lambda m: conv(m, "forca"), t)
     return limpar(t)
 
@@ -678,7 +724,8 @@ def pagina_viga(ctx: Contexto, viga_id: str) -> str:
              f"<p class='sub'>{escape(el.local or '')} · {escape(r.secao)} cm · {_n(r.comprimento, 2)} m · "
              f"{len(r.vaos)} vão(s) · {selo(el.situacao)}</p>",
              barra_de_acoes(("3d", viga_id, "Ver em 3D com os apoios"), ("diagramas", viga_id, "Diagramas da viga"),
-                            ("esforcos", viga_id, "Diagramas no pórtico"))]
+                            ("esforcos", viga_id, "Diagramas no pórtico"),
+                            ("memorial", f"vigas/{viga_id}", "Memorial de cálculo"))]
     if r.erro:
         corpo.append(f"<p style='color:{COR['erro']}'>Sem dimensionamento: {escape(r.erro)}</p>")
         return _pagina("".join(corpo))
@@ -766,8 +813,9 @@ def pagina_fundacoes(ctx: Contexto, chave: str) -> str:
     linhas = []
     for el in g.elementos:
         v = el.valores
-        ver = (f"<a href='acao:3d/{el.elemento_id}' style='color:{COR['destaque']}; text-decoration:none'>3D</a>"
-               if el.elemento_id else "")
+        ver = (f"<a href='acao:3d/{el.elemento_id}' style='color:{COR['destaque']}; text-decoration:none'>3D</a> · "
+               f"<a href='acao:memorial/{chave}/{el.elemento_id}' style='color:{COR['destaque']}; "
+               "text-decoration:none'>Memorial</a>" if el.elemento_id else "")             # M.7
         if not v or len(v) < 12:
             linhas.append([escape(el.nome)] + ["—"] * (10 if chave == rgp.SAPATAS else 9) + [selo(el.situacao), ver])
             continue

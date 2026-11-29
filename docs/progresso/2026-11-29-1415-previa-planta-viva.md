@@ -12,3 +12,12 @@ O que mudou:
   (`aplicar_diferenca`, `recarregar_modelo`) e o fundo escuro.
 
 Teste: `tests/test_previa_planta_viva.py`.
+
+Ajuste do mesmo dia (Eng. Rodrigo, 11h57 Cuiabá): «mostre a prévia com o estilo de visualização de fôrmas, mas com o
+fundo preto» e «ao clicar, entra no modo de verificação».
+- A prévia usa o modelo de vista «Fôrmas» do projeto (ou o inicial) e fundo preto fixo (`VistaPlanta.fundo_fixo`),
+  em qualquer tema.
+- Um clique sem arrastar troca para o modelo «Verificação» (lajes com as cargas); outro clique volta às Fôrmas. O
+  clique espera o intervalo de dois cliques, que continuam abrindo o modelador. Etiqueta no canto mostra o estilo.
+  Leitura adotada: «modo de verificação» = modelo de vista Verificação, aplicado na própria prévia.
+- Capturas: `docs/capturas/IU.10b-formas-preto.png`, `docs/capturas/IU.10b-verificacao.png`.

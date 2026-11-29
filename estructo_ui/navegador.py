@@ -806,17 +806,25 @@ class _CorpoVista(QWidget):
 class _FiltroPreviaPlanta(QObject):
     """Prévia da planta na janela principal (pedido do Eng. Rodrigo, 29/11/2026: «como prévia do modelador e não como
     imagem estática»): só olha. A roda e o botão do meio fazem o zoom e o arrasto do modelador; o botão esquerdo também
-    arrasta (não há o que selecionar); dois cliques com o esquerdo abrem o modelador; o direito não abre menu."""
+    arrasta (não há o que selecionar); um clique sem arrastar troca o estilo (Fôrmas ⇄ Verificação, «ao clicar, entra no
+    modo de verificação»); dois cliques com o esquerdo abrem o modelador; o direito não abre menu."""
 
-    def __init__(self, planta, abrir) -> None:
+    def __init__(self, planta, abrir, clicar) -> None:
         super().__init__(planta)
-        self.planta, self.abrir = planta, abrir
+        self.planta, self.abrir, self.clicar = planta, abrir, clicar
+        self._apertou = None                            # onde o esquerdo desceu (clique só se não arrastou)
+        self._clique = QTimer(self)                     # espera o segundo clique: dois cliques abrem, não trocam
+        self._clique.setSingleShot(True)
+        self._clique.timeout.connect(self.clicar)
 
     def eventFilter(self, objeto, evento) -> bool:  # noqa: N802 (nome do Qt)
         from PySide6.QtCore import QEvent
+        from PySide6.QtWidgets import QApplication
         tipo = evento.type()
         canvas = self.planta.canvas
         if tipo == QEvent.Type.MouseButtonDblClick:
+            self._clique.stop()
+            self._apertou = None
             if evento.button() == Qt.MouseButton.LeftButton:
                 self.abrir()
             elif evento.button() == Qt.MouseButton.MiddleButton:
@@ -825,6 +833,7 @@ class _FiltroPreviaPlanta(QObject):
         if tipo == QEvent.Type.MouseButtonPress:
             if evento.button() in (Qt.MouseButton.LeftButton, Qt.MouseButton.MiddleButton):
                 canvas.comecar_arrasto(evento.position())
+            self._apertou = evento.position() if evento.button() == Qt.MouseButton.LeftButton else None
             return True
         if tipo == QEvent.Type.MouseMove:
             if canvas._arrasto is not None:
@@ -832,6 +841,10 @@ class _FiltroPreviaPlanta(QObject):
             return True
         if tipo == QEvent.Type.MouseButtonRelease:
             canvas.terminar_arrasto()
+            if self._apertou is not None and evento.button() == Qt.MouseButton.LeftButton \
+                    and (evento.position() - self._apertou).manhattanLength() < QApplication.startDragDistance():
+                self._clique.start(QApplication.doubleClickInterval())
+            self._apertou = None
             return True
         if tipo in (QEvent.Type.ContextMenu, QEvent.Type.KeyPress):
             return True
@@ -946,29 +959,64 @@ class VistaPrincipal(QWidget):
         self.vista3d.setVisible(True)
 
     # --- planta do pavimento, como no modelador (pedido do Eng. Rodrigo, 29/11/2026) ---------------------------------
-    def definir_planta(self, edificio, pavimento_id: str | None) -> None:
+    def definir_planta(self, edificio, pavimento_id: str | None, modelos: list | None = None) -> None:
         """O pavimento escolhido na árvore aparece na planta do modelador, com zoom e arrasto, no lugar da imagem
-        guardada. Mesmo edifício e pavimento: o zoom fica. None: volta à figura."""
+        guardada. Estilo de visualização «Fôrmas» com fundo preto (Eng. Rodrigo, 29/11/2026); um clique troca para
+        «Verificação» e outro volta. Mesmo edifício e pavimento: o zoom e o estilo ficam. None: volta à figura."""
         if edificio is None or not any(p.id == pavimento_id for p in edificio.pavimentos):
             self._mostrar_planta(False)
             return
         if self.planta is None:
             from estructo_ui.planta import VistaPlanta
-            self.planta = VistaPlanta(self, self.fundo_escuro)
+            self.planta = VistaPlanta(self, True)
+            self.planta.fundo_fixo = "#000000"              # fundo preto em qualquer tema
             self.planta.setObjectName("previaPlanta")
             self.planta.barra.setVisible(False)             # Selecionar, Medir, Corte: só no modelador
-            filtro = _FiltroPreviaPlanta(self.planta, self._abrir)
+            filtro = _FiltroPreviaPlanta(self.planta, self._abrir, self._alternar_estilo_previa)
             self.planta.canvas.viewport().installEventFilter(filtro)
             self.planta.canvas.installEventFilter(filtro)    # teclas (o modelador usa para os comandos)
             self.planta.canvas.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
+            self.etiqueta_estilo = QLabel(self.planta.canvas)
+            self.etiqueta_estilo.setObjectName("estiloPrevia")
+            self.etiqueta_estilo.setStyleSheet("QLabel#estiloPrevia { color:#FFFFFF; background:rgba(255,255,255,30); "
+                                               "border-radius:3px; padding:2px 6px; }")
+            self.etiqueta_estilo.move(8, 8)
+            self.etiqueta_estilo.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             self._coluna.addWidget(self.planta, 1)
-        if edificio is not self.planta.edificio or pavimento_id != self.planta.pavimento_ativo:
+        from estructo.vistas import modelos_iniciais
+        padrao = {m.nome: m for m in modelos_iniciais()}
+        do_projeto = {m.nome: m for m in (modelos or [])}
+        self.modelos_previa = {n: do_projeto.get(n, padrao[n]) for n in ("Fôrmas", "Verificação")}
+        novo = edificio is not self.planta.edificio or pavimento_id != self.planta.pavimento_ativo
+        if novo:
+            self.estilo_previa = "Fôrmas"
+        self._aplicar_estilo_previa()
+        if novo:
             self.planta.carregar(edificio, pavimento_id)
+        else:
+            self.planta.redesenhar()
         self._mostrar_planta(True)
         if self.vista3d is not None:
             self.vista3d.setVisible(False)
         self.corpo.setVisible(False)
         QTimer.singleShot(0, self._enquadrar_planta_nova)
+
+    def _aplicar_estilo_previa(self) -> None:
+        modelo = self.modelos_previa[self.estilo_previa]
+        self.planta.modelo_vista = modelo             # como o modelador aplica o modelo de vista da janela
+        self.planta.hachuras_ligadas = modelo.hachuras
+        self.planta.botao_hachuras.setChecked(modelo.hachuras)
+        outro = "Verificação" if self.estilo_previa == "Fôrmas" else "Fôrmas"
+        self.etiqueta_estilo.setText(self.estilo_previa)
+        self.etiqueta_estilo.adjustSize()
+        self.planta.canvas.viewport().setToolTip(f"Clique: {outro}. Dois cliques: abrir o modelador.")
+
+    def _alternar_estilo_previa(self) -> None:
+        if self.planta is None or not self.planta.isVisible():
+            return
+        self.estilo_previa = "Verificação" if self.estilo_previa == "Fôrmas" else "Fôrmas"
+        self._aplicar_estilo_previa()
+        self.planta.redesenhar()
 
     def _enquadrar_planta_nova(self) -> None:
         if self.planta is not None and self.planta.isVisible() and getattr(self.planta, "_enquadrar_pendente", False):
@@ -1012,8 +1060,6 @@ class VistaPrincipal(QWidget):
         self.fundo_escuro = escuro
         if self.vista3d is not None:
             self.vista3d.definir_fundo_escuro(escuro)
-        if self.planta is not None:
-            self.planta.definir_fundo_escuro(escuro)
         fundo = CORES.fundo_vista_escuro if escuro else CORES.fundo_vista
         texto = CORES.texto_vista_escuro if escuro else CORES.texto_secundario
         self.corpo.setStyleSheet(f"QWidget#corpoVista {{ background:{fundo}; }} "

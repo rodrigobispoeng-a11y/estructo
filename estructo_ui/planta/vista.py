@@ -78,6 +78,7 @@ class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, L
                   CursorSnapsMixin, SelecaoGripsMixin, DesenhoPlantaMixin, VistaDesenho2D):
     # estilos do desenho da planta do projeto aberto (a janela principal atualiza, como o Vista3D.estilo_projeto)
     estilo_projeto: EstiloPlanta = EstiloPlanta()
+    fundo_fixo: str | None = None            # 29/11/2026: cor fixa do fundo (a prévia da janela principal é preta)
     z_temporarias = Z_MARCADOR - 1           # linhas temporárias logo abaixo dos marcadores (núcleo, P.1d2)
     z_anotacao = Z_ROTULO                    # anotações (núcleo, P.1e1)
     z_hachura = Z["Laje"] + 0.5              # hachura por baixo das vigas, pilares e textos
@@ -444,6 +445,8 @@ class VistaPlanta(EnchimentosMixin, LinhasTemporariasMixin, CargasPlantaMixin, L
     def fundo_pintado(self) -> QColor:
         if self.modo_plotagem:
             return QColor("#FFFFFF")
+        if self.fundo_fixo:
+            return QColor(self.fundo_fixo)
         return QColor(CORES.fundo_vista_escuro if self.fundo_escuro else CORES.fundo_vista)
 
     # --- Enquadrar: o que entra na caixa (zoom, arrasto, escala 1:N e grade estão no núcleo, estructo_ui.desenho2d) --

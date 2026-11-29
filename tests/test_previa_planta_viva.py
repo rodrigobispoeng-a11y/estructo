@@ -63,3 +63,40 @@ def test_previa_so_olha_zoom_arrasto_e_dois_cliques_abrem(qtbot):
     vp.abrirEditor.connect(abertos.append)
     qtbot.mouseDClick(alvo, Qt.MouseButton.LeftButton, pos=meio)
     assert abertos and abertos[0].origem == ("pavimento", e.id, tipo.id)
+
+
+def test_previa_no_estilo_formas_com_fundo_preto_e_clique_entra_na_verificacao(qtbot):
+    """Eng. Rodrigo (29/11/2026): «mostre a prévia com o estilo de visualização de fôrmas, mas com o fundo preto» e
+    «ao clicar, entra no modo de verificação». Um clique sem arrastar troca para Verificação; outro volta."""
+    from PySide6.QtWidgets import QApplication
+    j = _janela(qtbot)
+    e, tipo = _tipo(j)
+    j.selecionar_na_arvore(("pavimento", e.id, tipo.id))
+    qtbot.wait(50)
+    vp = j.vista_principal
+    assert vp.planta.modelo_vista.nome == "Fôrmas" and vp.etiqueta_estilo.text() == "Fôrmas"
+    assert vp.planta.fundo_pintado().name() == "#000000"
+    j.vista_principal.definir_fundo_escuro(False)              # o tema claro não clareia a prévia
+    assert vp.planta.fundo_pintado().name() == "#000000"
+    alvo = vp.planta.canvas.viewport()
+    meio = alvo.rect().center()
+    abertos = []
+    vp.abrirEditor.connect(abertos.append)
+    qtbot.mouseClick(alvo, Qt.MouseButton.LeftButton, pos=meio)
+    qtbot.waitUntil(lambda: vp.planta.modelo_vista.nome == "Verificação", timeout=QApplication.doubleClickInterval() + 1000)
+    assert vp.etiqueta_estilo.text() == "Verificação" and not abertos
+    qtbot.mouseClick(alvo, Qt.MouseButton.LeftButton, pos=meio)
+    qtbot.waitUntil(lambda: vp.planta.modelo_vista.nome == "Fôrmas", timeout=QApplication.doubleClickInterval() + 1000)
+    # arrastar não troca o estilo
+    qtbot.mousePress(alvo, Qt.MouseButton.LeftButton, pos=meio)
+    qtbot.mouseMove(alvo, meio + QPoint(60, 0))
+    qtbot.mouseRelease(alvo, Qt.MouseButton.LeftButton, pos=meio + QPoint(60, 0))
+    qtbot.wait(QApplication.doubleClickInterval() + 100)
+    assert vp.planta.modelo_vista.nome == "Fôrmas"
+    # outro pavimento volta às Fôrmas
+    qtbot.mouseClick(alvo, Qt.MouseButton.LeftButton, pos=meio)
+    qtbot.waitUntil(lambda: vp.planta.modelo_vista.nome == "Verificação", timeout=QApplication.doubleClickInterval() + 1000)
+    outro = next(p for p in e.pavimentos if p.id != tipo.id)
+    j.selecionar_na_arvore(("pavimento", e.id, outro.id))
+    qtbot.wait(50)
+    assert vp.planta.modelo_vista.nome == "Fôrmas"

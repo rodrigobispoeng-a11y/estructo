@@ -561,10 +561,11 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     cima mais o peso dos lances, com a viga indeformável, como a «carga estimada nas vigas de transição» do TQS
     (`analitico.pilares_nascendo`, `vigas.processamento.grelha_carregada`); não vai ao pórtico pela transferência (lá o
     pilar é barra). FRONTEIRA: V2 do Piso 1, Mk+ 180,8 kN·m pela grelha (TQS 180,1 pórtico, 164,6 grelha)
-  - [ ] S.13b Pórtico com a viga de transição enrijecida (MULETR do TQS = 10) em envoltória com a elástica (D-996);
-    espera a rodada do TQS com MULETR = 1 (o Estructo com ×10 dá 268 kN·m e N do P7 acima da descida)
-  - [ ] S.13c Carga do P7 na V2: 10,2 tf no Estructo × 7,97 tf no TQS; a reação do P7 na grelha do Piso 2 sai 4,57 × ~3,5 tf
-    (distribuição da laje L1 nas vigas, frente «Igualar grelha ao TQS»)
+  - [ ] S.13b Pórtico com a viga de transição enrijecida (MULETR do TQS = 10) em envoltória com a elástica (D-996):
+    TQS Mk+ 180,1 / N do P7 7,98 tf (×10) e 67,8 / 0,71 tf (×1); Estructo 268 / 11,3 e 118,9 / 3,8. Conferir antes a
+    transferência das lajes no apoio do pilar (S.3b), suspeita da diferença de ~3,2 tf no N do P7
+  - [ ] S.13c Carga do pilar na grelha pela normal do pórtico enrijecido, como o TQS (7,97 tf), no lugar da descida pelas
+    grelhas (10,2 tf; conservadora), depois do S.13b
 - [ ] S.11 Vento e estabilidade global (pedido do Eng. Rodrigo de 27/11/2026 20h09 Cuiabá: «Vamos seguir nessa frente»;
   oráculos: NBR 6123:2023, IBRACON vol. 2 cap. B12 Exemplo 1, listagens do TQS V22 do Mod-Padrão em privado)
   - [x] S.11a Forças estáticas de vento por piso (`cargas/forcas_vento.py`: S2 pela 5.3.3 com as Tabelas 1 a 3, Vk, q,

@@ -13,6 +13,7 @@ Piso 1, não chegava à viga na grelha.
 - FRONTEIRA (.estr da PONTE, números do TQS em `tqs-rodadas/R-fronteira/`): V2 do Piso 1 vão 1 Mk+ 66,2 → 180,8 kN·m
   pela grelha (TQS 180,1 pórtico, 164,6 grelha).
 
-Pendências: S.13b (pórtico com a transição enrijecida, D-996, espera o TQS com MULETR = 1) e S.13c (carga do P7 10,2 × 7,97
-tf, distribuição da L1 do Piso 2). Achado ao lado, avisado à frente «Igualar grelha»: no #786 as vigas pelo pórtico caem
+Pendências: S.13b (pórtico com a transição enrijecida, D-996; números do TQS com MULETR 10 e 1 já na D-996) e S.13c
+(carga do pilar pela normal do pórtico enrijecido, como o TQS: 7,97 tf; a descida pelas grelhas dá 10,2 tf, e as
+reações do P7 nas grelhas de cima batem com as do TQS). Achado ao lado, avisado à frente «Igualar grelha»: no #786 as vigas pelo pórtico caem
 com vento (combinações não ELU somam casos de conjuntos diferentes).

@@ -40,3 +40,5 @@ copia também as pastas antigas dele (Fundacao, TERREO, SUPERIOR, PILAR).
 - O trecho de cima do pilar deixa de ser lançado à parte: um pilar só, da primeira à última planta, com uma seção por
   trecho (`ColumnCreateSection`, `ColumnGetSection`, `ColumnSectionUpdateGeometry`). Hipótese D-681; o log da montagem
   mostra a última planta de cada seção para conferir.
+- 3ª rodada: o TQS recusou `ColumnCreateSection(0, …)` («BASME_PILARES_SECPIL_CRIAR isec==0»). Pelo exemplo
+  TSTMODEL2 do manual, a seção nova k usa isec = k e lastfloor = última planta do trecho de baixo.

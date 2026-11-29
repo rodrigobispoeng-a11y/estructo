@@ -142,7 +142,7 @@ def test_montador_chama_o_pacote_tqs(tmp_path):
     assert ("mod.floors.GetFloor.create.CreateColumn.columnIdent.renumerable", "=", 0) in log
     assert len([c for c in chamadas if c[0] == "mod.floors.GetFloor.create.CreateColumn"]) == 2    # P1 e P2
     assert ("mod.floors.GetFloor.current.floorColumnData.columnFloorNames.EnterFloor", (1, "Cobertura")) in chamadas
-    assert ("mod.floors.GetFloor.create.CreateColumn.ColumnCreateSection", (0, "Tipo")) in chamadas
+    assert ("mod.floors.GetFloor.create.CreateColumn.ColumnCreateSection", (1, "Tipo")) in chamadas
     sec = "mod.floors.GetFloor.create.CreateColumn.ColumnGetSection"
     assert (f"{sec}.columnGeometry.sectionH1", "=", 30.0) in log                 # P1 20 × 30 na Cobertura
     assert (f"{sec}.insertionY", "=", pytest.approx(215.0)) in log

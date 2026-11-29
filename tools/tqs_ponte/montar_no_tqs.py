@@ -321,13 +321,14 @@ class Montador:
 
     def _secao_nova(self, pilar, k, sec, b, h, ang, centro, nome, de, ate) -> None:
         """Trecho k (≥ 1) do pilar: corta a seção k-1 na última planta do trecho de baixo e dá à seção k a geometria
-        deste trecho (manual Programação TQS Python, ColumnCreateSection: insere em isec e empurra as demais, com a
-        geometria da anterior; a 1ª seção nasce com o pilar). Hipótese D-681 a confirmar no TQS."""
+        deste trecho. Manual Programação TQS Python, ColumnCreateSection(isec, lastfloor) e o exemplo TSTMODEL2 (uma
+        seção por piso: isec = ipla, lastfloor = planta ipla): isec ≥ 1 (isec 0 é recusado, «SECPIL_CRIAR isec==0»,
+        2ª rodada na V26, 29/11/2026) e a nova seção é copiada da anterior. Hipótese D-681 a confirmar no TQS."""
         M = self.M
         col, fins = pilar
         if col is None:
             raise RuntimeError(f"pilar {nome}: o TQS não devolveu o pilar criado; lance o trecho de {de} à mão")
-        col.ColumnCreateSection(k - 1, fins[k - 1])
+        col.ColumnCreateSection(k, fins[k - 1])
         fins.append(ate)
         s = col.ColumnGetSection(k)
         geo = s.columnGeometry

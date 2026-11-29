@@ -210,16 +210,17 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
 
 
 def _piscinas(projeto, edificio, pav, s: Somatorio) -> None:
-    """D-834: a piscina elevada pesa no pavimento pelas reações das cascas dela (peso próprio do fundo e das paredes
-    e a água, características), uma parcela por piscina, no caso padrão Permanente."""
+    """D-834: a piscina elevada pesa no pavimento pelas reações das cascas dela (características): o peso próprio do
+    fundo e das paredes no caso padrão Permanente e a água no Variável (decisão do Eng. Rodrigo, 29/11/2026)."""
     from estructo.piscinas.cargas_edificio import parcelas, piscinas_elevadas
     for pis in piscinas_elevadas(pav):
         cargas = [c for c in parcelas(projeto, edificio, pav, s.avisos) if c.id == pis.id]
-        total = sum(c.permanente[2] for c in cargas)
-        if cargas:
-            s.parcelas.append(Parcela(nome_do_caso(edificio, "", el.NATUREZAS_CARGA[0]), pis.id, pis.nome,
-                                      "piscina elevada: reações das cascas (peso próprio e água)", total, 1.0, total,
-                                      "piscina"))
+        for k, natureza, texto in ((0, "permanente", "peso próprio"), (1, "variavel", "água")):
+            total = sum(getattr(c, natureza)[2] for c in cargas)
+            if cargas and abs(total) > 1e-12:
+                s.parcelas.append(Parcela(nome_do_caso(edificio, "", el.NATUREZAS_CARGA[k]), pis.id, pis.nome,
+                                          f"piscina elevada: reações das cascas ({texto})", total, 1.0, total,
+                                          "piscina"))
 
 
 def _caso(edificio, carga) -> str:

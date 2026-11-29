@@ -8,8 +8,8 @@ edifício:
   água chegam pelas reações, sem contar duas vezes);
 - cada nó de apoio vira uma carga concentrada vertical no ponto dele, com a reação característica (γ = 1) do peso
   próprio mais a da água; quem recebe se acha pela posição, como a carga pontual (D-461): no eixo da viga, a viga; no
-  centro do pilar, o pilar. Natureza Permanente para as duas parcelas, como a água do reservatório (hipótese
-  conservadora da D-470), no caso padrão.
+  centro do pilar, o pilar. O peso próprio na parcela Permanente e a água na Variável, cada uma no caso padrão da
+  natureza (decisão do Eng. Rodrigo, 29/11/2026 09h25 Cuiabá, D-834).
 """
 from __future__ import annotations
 
@@ -47,10 +47,9 @@ def parcelas(projeto, edificio, pavimento, avisos: list | None = None) -> list[C
                 avisos.append(f"{pis.nome}: piscina elevada sem reações no edifício ({erro})")
             continue
         for ponto, g_pp, g_agua in nos:
-            g = g_pp + g_agua
-            if abs(g) < 1e-12:
+            if abs(g_pp) < 1e-12 and abs(g_agua) < 1e-12:
                 continue
-            saida.append(CargaPontual(pis.nome, pis.id, [ponto], [0.0, 0.0, g, 0.0, 0.0],
-                                      [0.0] * 5, descricao=f"reação da piscina elevada {pis.nome}",
+            saida.append(CargaPontual(pis.nome, pis.id, [ponto], [0.0, 0.0, g_pp, 0.0, 0.0],
+                                      [0.0, 0.0, g_agua, 0.0, 0.0], descricao=f"reação da piscina elevada {pis.nome}",
                                       revisao=getattr(pis, "revisao", 0)))
     return saida

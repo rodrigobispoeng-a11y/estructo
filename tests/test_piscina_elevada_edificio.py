@@ -10,8 +10,8 @@ Contas à mão (cascas pela superfície média, ADR-0012):
 - paredes: da superfície média do fundo (1,675) ao topo (3,00) = 1,325; perímetro pelos eixos 2·(4,00 + 2,50) = 13,00;
   25·0,20·1,325·13,00 = 86,125 kN;
 - água: face interna de 0,10 a 3,90 × 0,10 a 2,40 = 3,80·2,30 = 8,74 m², altura 2,90 − 1,80 = 1,10: 96,14 kN;
-- total, no caso Permanente: 253,14 kN; pela simetria, o centro das cargas em (2,00; 1,25): Σ F·y = 316,425 e
-  Σ F·x = 506,28. A LF1 sai da grelha e do somatório (o peso dela vem pelas reações).
+- caso Permanente (fundo e paredes): 157,00 kN; caso Variável (água, decisão do Eng. Rodrigo de 29/11/2026):
+  96,14 kN; pela simetria, o centro de cada uma em (2,00; 1,25). A LF1 sai da grelha e do somatório (o peso dela vem pelas reações).
 """
 import pytest
 
@@ -23,7 +23,8 @@ from estructo.modelo.piscinas import Parede, Piscina
 
 from test_cargas_k4a import _caso
 
-TOTAL = 70.875 + 86.125 + 96.14
+PP = 70.875 + 86.125
+AGUA = 96.14
 
 
 def _elevada():
@@ -43,8 +44,9 @@ def test_somatorio_com_a_piscina_pelas_reacoes():
     proj, ed, tipo, lf = _elevada()
     s = som.somar(proj, ed, tipo.id)
     assert not [p for p in s.parcelas if p.elemento_id == lf.id]
-    p, = [x for x in s.parcelas if x.parte == "piscina"]
-    assert (p.caso, p.total) == ("Permanente", pytest.approx(TOTAL, rel=1e-4))
+    pp, agua = [x for x in s.parcelas if x.parte == "piscina"]
+    assert (pp.caso, pp.total) == ("Permanente", pytest.approx(PP, rel=1e-4))
+    assert (agua.caso, agua.total) == ("Variável", pytest.approx(AGUA, rel=1e-4))
 
 
 def test_grelha_recebe_as_reacoes_nas_vigas():
@@ -53,9 +55,11 @@ def test_grelha_recebe_as_reacoes_nas_vigas():
     assert not [b for b in snap.barras if b.tipo == "grelha_laje" and b.origem[0].elemento_id == lf.id]
     g = cg.carregar_grelha(proj, ed, snap, tipo.id, 1)
     assert any(c.origem[0].motivo == "carga_piscina" for c in g.cargas_concentradas)
-    f, my, mx = cg.balanco(g)["Permanente"]
-    assert f == pytest.approx(TOTAL, rel=1e-4)
-    assert my == pytest.approx(TOTAL * 1.25, rel=1e-4) and mx == pytest.approx(TOTAL * 2.0, rel=1e-4)
+    b = cg.balanco(g)
+    for caso, total in (("Permanente", PP), ("Variável", AGUA)):
+        f, my, mx = b[caso]
+        assert f == pytest.approx(total, rel=1e-4)
+        assert my == pytest.approx(total * 1.25, rel=1e-4) and mx == pytest.approx(total * 2.0, rel=1e-4)
 
 
 def test_marca_elevada_no_arquivo_e_no_painel(tmp_path):

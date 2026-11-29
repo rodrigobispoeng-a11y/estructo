@@ -46,6 +46,7 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "Piscina": "piscinas",         # PS.3: piscinas (paredes + lajes de fundo)
           "Sondagem": "sondagens",       # P.17f: sondagens SPT
           "CargaPontual": "cargas_pontuais",   # D-461: cargas concentradas da planta
+          "AlinhamentoAlvenaria": "alinhamentos_alvenaria",   # D-724: paredes indicadas nas flechas
           "CargaCobertura": "cargas_cobertura",   # D-464: retângulos de carga de cobertura
           "ImpactoPilar": "impactos_pilar",       # D-465: impacto de veículo no pilar
           "CargaReservatorio": "cargas_reservatorio",   # D-470: caixas d'água circulares

@@ -2212,3 +2212,5 @@ Regra: só entra o que der resultado igual bit a bit à main (Guilherme-Anna e e
 - [x] PG.6 Processos de trabalho na prioridade ociosa (D-980, cartão do Eng. Rodrigo em 28/11/2026): só usam o
   processador que os outros programas deixam livre
 - [x] PG.7 Pórtico das mesas das grelhas gerado uma vez por processamento global (`grelha.mesas_guardadas`)
+- [x] PG.8 Grelhas e vigas de cada planta em paralelo com 3 processos ou mais; a armação das vigas volta do processo
+  de trabalho com as marcas (N1, N2, ...) ligadas às peças recriadas

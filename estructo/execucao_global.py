@@ -216,8 +216,23 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
             elif passo == VIGAS:
                 pavs = [p for p in edificio.pavimentos if p.vigas]
                 n_pavs = len(pavs)
+                # PG.8 (28/11/2026): com 3 processos ou mais, a grelha e as vigas de cada planta vão aos processos de
+                # trabalho (a mesma chamada do serial, sem a flecha); os resultados entram na ordem das plantas
+                prontos = _grelhas_em_paralelo(executor(), edificio, pavs, checar, avisar) if (
+                    processos > 2 and n_pavs > 1) else {}
                 for k, pav in enumerate(pavs):
                     checar()
+                    if pav.id in prontos:
+                        try:
+                            r.vigas[pav.id] = prontos[pav.id].result()
+                            from estructo.protensao import processamento as ppr
+                            ppr.processar_protendidas(projeto, edificio, r.vigas[pav.id],
+                                                      andamento=lambda texto, k=k: avisar(VIGAS, k, n_pavs, texto))
+                        except Cancelado:
+                            raise
+                        except Exception as erro:    # noqa: BLE001 (uma planta que não fecha não para as outras)
+                            r.erros_vigas[pav.id] = str(erro)
+                        continue
                     avisar(passo, k, len(pavs), f"Grelha e vigas do pavimento {pav.nome}")
 
                     def por_viga(feitos, total, texto, k=k, pav=pav, n=n_pavs):
@@ -291,6 +306,32 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
             else:
                 paralelo.shutdown(wait=True, cancel_futures=True)
     return r
+
+
+def _grelhas_em_paralelo(executor, edificio, pavs, checar, avisar) -> dict:
+    """PG.8: {id da planta: futuro} da grelha e das vigas de cada planta num processo de trabalho; volta quando todas
+    terminam (o cancelamento é checado a cada meio segundo). A exceção de uma planta fica no futuro dela."""
+    from concurrent.futures import FIRST_COMPLETED, wait
+    futuros = {pav.id: executor.submit(_pavimento_no_processo, edificio.id, pav.id) for pav in pavs}
+    pendentes = set(futuros.values())
+    while pendentes:
+        checar()
+        feitos, pendentes = wait(pendentes, timeout=0.5, return_when=FIRST_COMPLETED)
+        if feitos:
+            n = len(futuros) - len(pendentes)
+            avisar(VIGAS, n, len(futuros), f"Grelhas e vigas dos pavimentos em paralelo ({n} de {len(futuros)})",
+                   fracao=n / len(futuros))
+    return futuros
+
+
+def _pavimento_no_processo(edificio_id, pavimento_id):
+    """A grelha e as vigas de uma planta num processo de trabalho (PG.8), como no serial com processos: sem a flecha."""
+    from estructo.analitico import grelha
+    from estructo.vigas import processamento as pv
+    projeto = pv._PROJETO_DO_PROCESSO
+    edificio = next(e for e in projeto.edificios if e.id == edificio_id)
+    with grelha.mesas_guardadas():
+        return pv.processar_pavimento(projeto, edificio, pavimento_id, servico=False)
 
 
 def _portico_no_processo(edificio_id):

@@ -224,7 +224,7 @@ DICAS_BOTOES = {
                              "conclui, U desfaz o vértice, Esc sai.",
     # --- Ferramentas --------------------------------------------------------------------------------------------------
     "janela.paineis": "Mostra ou esconde os painéis da janela (árvore, itens da pasta, propriedades, tabelas).",
-    "ver.tema": "Troca entre o tema claro e o escuro. A escolha vale nas próximas aberturas.",
+    "ver.tema": "Troca entre o tema claro e o escuro na hora, com as janelas abertas. A escolha fica para as próximas aberturas.",
     "janela.restaurar_layout": "Volta os painéis e as janelas para a arrumação de fábrica.",
     "ver.minimizar_ribbon": "Deixa o ribbon só com a linha de abas (Ctrl+F1 ou duplo clique numa aba alterna).",
     "ver.area_maxima": 'Esconde os painéis e recolhe o ribbon (F11); de novo, volta como estava.',

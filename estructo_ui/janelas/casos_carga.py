@@ -18,6 +18,7 @@ from estructo.modelo.casos_carga import CODIGOS_PADRAO, CasoCarga, em_uso
 from estructo.modelo.elementos import NATUREZAS_CARGA
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 COLUNAS = ("Nome", "Natureza", "Descrição", "Cargas", "ψ0 / ψ1 / ψ2")
 NOTA = ("Cada caso do usuário é um caso próprio na análise e nas combinações. O caso variável usa o ψ da linha "
@@ -60,7 +61,7 @@ class JanelaCasosCarga(QDialog):
         coluna.addLayout(botoes)
         nota = QLabel(NOTA)
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(nota)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")

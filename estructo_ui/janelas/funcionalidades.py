@@ -12,6 +12,7 @@ from estructo import funcionalidades as fn
 from estructo.modelo import Projeto
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 
 class SubstituirFuncionalidades(QUndoCommand):
@@ -54,7 +55,7 @@ class JanelaFuncionalidades(QDialog):
             caixa.toggled.connect(lambda *_: self._atualizar())
             coluna.addWidget(caixa)
             descricao = QLabel(f.descricao)
-            descricao.setStyleSheet(f"color:{CORES.texto_secundario}; margin-left: 22px;")
+            pintar(descricao, lambda: f"color:{CORES.texto_secundario}; margin-left: 22px;")
             coluna.addWidget(descricao)
             self.caixas[f.chave] = caixa
         # funcionalidades do arquivo que este catálogo não conhece ficam como estão

@@ -171,3 +171,12 @@ def test_titulo_acima_da_interrupcao_de_cima(plantas):
         escala = next(o for o in d.objetos if o.nivel == ld.N_ESCALA)
         assert escala.anotacao.pontos[0][1] > topo_forma
         assert not dd.validar(d)
+
+
+def test_interrupcoes_se_encontram_no_canto(plantas):
+    """Pedido de 29/11/2026 09h46: entre dois lados contínuos, as linhas de interrupção se ligam no canto."""
+    for caso, n_cantos in (("contínua em dois lados", 1), ("contínua nos quatro lados", 4)):
+        _r, docs = plantas[caso]
+        for d in docs:
+            pontas = [tuple(round(c, 9) for c in q) for p in _interrupcoes(d) for q in (p.pontos[0], p.pontos[-1])]
+            assert sum(pontas.count(q) == 2 for q in set(pontas)) == n_cantos

@@ -221,7 +221,8 @@ def linha_de_interrupcao(a, b, mm: float) -> list:
 def _continuidade_na_forma(doc, pa, lados, escala: int) -> None:
     """Nos `lados` contínuos, as linhas das faces das vigas perpendiculares seguem além da viga comum e terminam numa
     linha de interrupção (nível da forma), depois de tudo o que já passa da viga (ferros, chamadas). Título e escala,
-    se ficarem por baixo da faixa de cima, sobem o mesmo tanto."""
+    se ficarem por baixo da faixa de cima, sobem o mesmo tanto. Entre dois lados contínuos, as interrupções se encontram
+    no canto."""
     from estructo.aplicacoes import laje_desenho as ld
     from estructo.desenho import documento as dd
     from estructo.desenho.detalhes_tipicos import Primitiva
@@ -247,12 +248,17 @@ def _continuidade_na_forma(doc, pa, lados, escala: int) -> None:
             face = pa.x1 + b / 2 if lado == "x1" else pa.x0 - b / 2
             for y in (pa.y0 - b / 2, pa.y0 + b / 2, pa.y1 - b / 2, pa.y1 + b / 2):     # faces das vigas y0 e y1
                 linha([(face, y), (f, y)])
-            linha(linha_de_interrupcao((f, pa.y0 - b / 2 - passa), (f, pa.y1 + b / 2 + passa), mm))
+            # canto entre dois lados contínuos: as duas interrupções se encontram (pedido de 29/11/2026 09h46)
+            ya = fim["y0"] if "y0" in lados else pa.y0 - b / 2 - passa
+            yb = fim["y1"] if "y1" in lados else pa.y1 + b / 2 + passa
+            linha(linha_de_interrupcao((f, ya), (f, yb), mm))
         else:
             face = pa.y1 + b / 2 if lado == "y1" else pa.y0 - b / 2
             for x in (pa.x0 - b / 2, pa.x0 + b / 2, pa.x1 - b / 2, pa.x1 + b / 2):     # faces das vigas x0 e x1
                 linha([(x, face), (x, f)])
-            linha(linha_de_interrupcao((pa.x0 - b / 2 - passa, f), (pa.x1 + b / 2 + passa, f), mm))
+            xa = fim["x0"] if "x0" in lados else pa.x0 - b / 2 - passa
+            xb = fim["x1"] if "x1" in lados else pa.x1 + b / 2 + passa
+            linha(linha_de_interrupcao((xa, f), (xb, f), mm))
     doc.objetos[:0] = novos                                   # por baixo do resto, como a forma
     sobe = (fim["y1"] + passa + ld.ESPACO_TITULO_MM * mm - min(
         (o.anotacao.pontos[0][1] for o in doc.objetos if o.nivel == ld.N_ESCALA and o.anotacao), default=math.inf)

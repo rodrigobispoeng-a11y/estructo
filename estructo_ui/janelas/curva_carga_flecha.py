@@ -178,8 +178,9 @@ class JanelaCargaFlecha(QDialog):
         self.tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         meio.addWidget(self.tabela, 2)
         lay.addLayout(meio)
-        nota = QLabel("Grelha não linear por incrementos de carga (D-821) com o aço real das vigas e das lajes "
-                      "(D-825, D-827). Flecha imediata, sem a fluência. Em vermelho: as etapas já fissuradas.")
+        # D-821 (incrementos de carga), D-825 e D-827 (aço real das vigas e das lajes)
+        nota = QLabel("Grelha não linear por incrementos de carga com o aço real das vigas e das lajes. "
+                      "Flecha imediata, sem a fluência. Em vermelho: as etapas já fissuradas.")
         nota.setWordWrap(True)
         nota.setStyleSheet(f"color: {CORES.texto_secundario};")
         lay.addWidget(nota)

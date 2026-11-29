@@ -57,7 +57,7 @@ def test_viga_laje_e_cargas_no_caso_1():
     assert viga[6:] == (14.0, 50.0, 0.0, pytest.approx(1.0), 0.0)
     laje = next(op for op in ops if op[0] == "laje")
     assert laje[5] == pytest.approx((100.0, 200.0)) and laje[6] == 12.0
-    assert laje[8:] == (pytest.approx(2.5), pytest.approx(1.5))
+    assert laje[8:10] == (pytest.approx(2.5), pytest.approx(1.5)) and laje[10] is None      # maciça: sem nervura
     conc = next(op for op in ops if op[0] == "carga_concentrada")
     assert conc[2] == pytest.approx((300.0, 300.0)) and conc[3:] == (pytest.approx(10.0), 0.0)
 
@@ -491,3 +491,44 @@ def test_lote_com_vigas_pela_grelha_desliga_a_transferencia_do_portico(tmp_path)
     tarefas.clear()
     mt.processar(E, "EST-T")
     assert tarefas[-1]["frameBeamsTrnsf"] == 1
+
+
+def test_nervurada_furo_e_capitel_vao_ao_tqs():
+    """Parte 2 do edifício de teste (29/11/2026): laje nervurada com fôrmas, furo e capitel.
+    Oráculo à mão (NERV do TQS, inverso de importar_ldf._nervura, D-99): fôrma bidirecional com intereixo 60 cm,
+    vazio embaixo 48 e em cima 53 → nervura embaixo LN = 60 − 48 = 12, em cima LS = 60 − 53 = 7, vazio médio
+    DN = 60 − (12 + 7)/2 = 50,5 cm nas duas direções; capa 5 + altura 25 = 30 cm de altura total (capitel maciço)."""
+    from estructo.modelo import Edificio, Pavimento
+    from estructo.modelo.elementos import Laje, NervuraLaje, VazioLaje
+    from estructo.modelo.formas_nervura import FormaNervura
+    from estructo.tqs import ida
+    forma = FormaNervura("T60", "teste", "bidirecional", 0.25, 0.60, 0.48, 0.53, 0.60, 0.48, 0.53)
+    laje = Laje("L1", tipo="Nervurada", contorno=[(0, 0), (6, 0), (6, 6), (0, 6)], espessura=0.30,
+                furos=[[(2.0, 2.0), (2.5, 2.0), (2.5, 2.5), (2.0, 2.5)]])
+    laje.nervura = NervuraLaje(forma, 0.05, 0.0, 0.0, [VazioLaje((1.5, 1.5)), VazioLaje((3.3, 1.5), 0.30, 0.0)],
+                               [[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]])
+    fund, tipo = Pavimento("Fundação", 0.0, 0.0, "Fundação"), Pavimento("Tipo", 3.0, 3.0, "Tipo")
+    tipo.lajes.append(laje)
+    pac = json.loads(json.dumps(ida.pacote(Edificio("N", pavimentos=[fund, tipo]))))
+    n = pac["plantas"][1]["lajes"][0]["nervura"]
+    assert n["x"] == pytest.approx([12.0, 50.5, 7.0]) and n["y"] == pytest.approx([12.0, 50.5, 7.0])
+    assert (n["capa"], n["altura"]) == (5.0, 25.0)
+    assert [(v["centro"], v["dx"], v["dy"]) for v in n["vazios"]] == [([150.0, 150.0], 50.5, 50.5),
+                                                                      ([330.0, 150.0], 30.0, 50.5)]
+    assert not any("sai como maciça" in a for a in pac["avisos"])
+    ops, _ = mt.plano(pac)
+    assert ("furo", "Tipo", "L1", ((200.0, 200.0), (250.0, 200.0), (250.0, 250.0), (200.0, 250.0))) in ops
+    assert ("capitel", "Tipo", "L1", ((0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)), 30.0) in ops
+    log: list = []
+    M = SimpleNamespace(Model=lambda: _Gravador(log, "mod"), Polygon=lambda mod: _Gravador(log, "pol"),
+                        SLABTYPE_MACICA=0, SLABTYPE_NERVUR=1, TPLOAD_CARLAJ=1)
+    mt.Montador(None, M, log=lambda s: None).modelo([op for op in ops if op[0] in ("laje", "furo", "capitel")])
+    assert ("mod.floors.GetFloor.current.floorSlabData.slabGeometry.type", "=", 1) in log
+    assert ("mod.floors.GetFloor.current.floorSlabData.slabGeometry.averageSizeX", "=", 50.5) in log
+    moldes = [c[1] for c in log if len(c) == 2 and c[0].endswith("create.CreateSlabMould")]
+    assert [m[1:] for m in moldes] == [(150.0, 150.0), (330.0, 150.0)]
+    assert ("mod.floors.GetFloor.current.floorSlabData.slabMouldXSize", "=", 30.0) in log
+    assert any(c[0].endswith("create.CreateSlabOpening") and c[1][1:] == (0, 0) for c in log if len(c) == 2)
+    assert ("mod.floors.GetFloor.current.floorSlabData.dropPanelThickness", "=", 30.0) in log
+    assert [c[1] for c in log if len(c) == 2 and c[0] == "pol.Enter"][:4] == [(200.0, 200.0), (250.0, 200.0),
+                                                                             (250.0, 250.0), (200.0, 250.0)]

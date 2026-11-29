@@ -121,7 +121,8 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
         if len(laje.contorno) < 3:
             avisos.append(f"{pav.nome}, {laje.nome}: laje sem contorno fica fora")
             continue
-        if laje.tipo != "Maciça":
+        nervura = _nervura(laje) if laje.tipo == "Nervurada" and laje.nervura is not None else None
+        if laje.tipo != "Maciça" and nervura is None:
             avisos.append(f"{pav.nome}, {laje.nome}: laje {laje.tipo.lower()} sai como maciça de {_cm(laje.espessura):g} cm")
         por_caso: dict[str, float] = {}
         for c in laje.cargas:
@@ -136,7 +137,10 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
                                   "pontos": [_xy(p) for p in c.pontos]})
         lajes.append({"nome": laje.nome, "tipo": laje.tipo, "ponto": _xy(ponto_interno(laje.contorno)),
                       "contorno": [_xy(p) for p in laje.contorno], "espessura": _cm(laje.espessura),
-                      "rebaixo": _cm(laje.rebaixo), "nivel_auxiliar": laje.nivel_auxiliar, "cargas": por_caso})
+                      "rebaixo": _cm(laje.rebaixo), "nivel_auxiliar": laje.nivel_auxiliar, "cargas": por_caso,
+                      # rodadas de validação (29/11/2026, parte 2 do edifício de teste): furos e nervura
+                      "furos": [[_xy(p) for p in f] for f in laje.furos if len(f) >= 3],
+                      **({"nervura": nervura} if nervura is not None else {})})
     for c in pav.cargas_pontuais:
         for natureza, valores in ((NATUREZAS_CARGA[0], c.permanente), (NATUREZAS_CARGA[1], c.variavel)):
             if not any(abs(x) > 0 for x in valores):
@@ -154,6 +158,29 @@ def _planta(edificio, pav, nomes: dict[str, str], avisos: list[str]) -> dict[str
             "cota": round(float(pav.cota), 4),
             "fck": edificio.fck_do_pavimento(pav), "fck_pilares": edificio.fck_do_pavimento(pav, pilares=True),
             "vigas": vigas, "lajes": lajes, "cargas": cargas_planta}
+
+
+def _nervura(laje) -> dict[str, Any]:
+    """Nervura da laje nas medidas do NERV do TQS (cm), o inverso de `importar_ldf._nervura` (D-99): por direção do
+    TQS, nervura embaixo LN, vazio médio DN e nervura em cima LS. As medidas X do TQS (ao longo de x) são das
+    nervuras que correm em y, os campos `_y` da fôrma; as Y, dos campos `_x`. Intereixo e = DN + (LN + LS)/2,
+    LN = e − vazio embaixo, LS = e − vazio em cima. Capa e altura em cm, enchimento em tf/m³ (hipótese da D-99), ângulo
+    da fôrma em graus. Vazios pelo centro com as larguras médias (inteiro: DN de cada direção) e capitéis (polígonos)."""
+    n = laje.nervura
+    f = n.forma
+
+    def direcao(e, inf, sup):
+        if not e > 0:
+            return [0.0, 0.0, 0.0]
+        ln, ls = e - inf, e - sup
+        return [_cm(ln), _cm(e - (ln + ls) / 2), _cm(ls)]
+    x = direcao(f.intereixo_y, f.vazio_inferior_y, f.vazio_superior_y)
+    y = direcao(f.intereixo_x, f.vazio_inferior_x, f.vazio_superior_x)
+    vazios = [{"centro": _xy(v.centro), "dx": _cm(v.medida_x) if v.medida_x else x[1],
+               "dy": _cm(v.medida_y) if v.medida_y else y[1]} for v in n.vazios]
+    return {"capa": _cm(n.capa), "altura": _cm(f.altura), "angulo": round(float(n.angulo), 6),
+            "enchimento": round(n.peso_enchimento / KN_POR_TF, 6), "x": x, "y": y, "forma": f.nome,
+            "vazios": vazios, "capiteis": [[_xy(p) for p in c] for c in n.capiteis if len(c) >= 3]}
 
 
 def _pilar(pilar, nomes: dict[str, str], avisos: list[str]) -> dict[str, Any]:

@@ -240,8 +240,14 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                     avisos.append(f"{p['nome']}, {lj['nome']}: carga {caso} {v:.4f} tf/m² vai arredondada para "
                                   f"{round(v, 2):.2f} no TQS (ele guarda duas casas); para comparar, use valores "
                                   "redondos em tf/m²")
+            nerv = lj.get("nervura")
             ops.append(("laje", p["nome"], lj["nome"], num, tit, tuple(lj["ponto"]), lj["espessura"],
-                        lj.get("rebaixo", 0.0), g, q))
+                        lj.get("rebaixo", 0.0), g, q, nerv))
+            for furo in lj.get("furos", ()):
+                ops.append(("furo", p["nome"], lj["nome"], tuple(tuple(q_) for q_ in furo)))
+            for cap in (nerv or {}).get("capiteis", ()):
+                ops.append(("capitel", p["nome"], lj["nome"], tuple(tuple(q_) for q_ in cap),
+                            nerv["capa"] + nerv["altura"]))
         for c in p.get("cargas", ()):
             g, q = _soma([(c["caso"], c.get("fz", c.get("valor", 0.0)))], casos)
             if c["tipo"] == "concentrada":
@@ -272,7 +278,12 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
             linhas.append(f"  {op[1]}: viga {op[2]} {op[6]:g}/{op[7]:g} cm, {pts}, G {op[9]:g} Q {op[10]:g} tf/m")
         elif tipo == "laje":
             linhas.append(f"  {op[1]}: laje {op[2]} h = {op[6]:g} cm pelo ponto ({op[5][0]:g}; {op[5][1]:g}), "
-                          f"G {op[8]:g} Q {op[9]:g} tf/m²")
+                          f"G {op[8]:g} Q {op[9]:g} tf/m²"
+                          + (f", nervurada com {len(op[10]['vazios'])} fôrmas" if op[10] else ""))
+        elif tipo == "furo":
+            linhas.append(f"  {op[1]}: furo na laje {op[2]} com {len(op[3])} vértices")
+        elif tipo == "capitel":
+            linhas.append(f"  {op[1]}: capitel na laje {op[2]} com {len(op[3])} vértices, h = {op[4]:g} cm")
         elif tipo == "carga_concentrada":
             linhas.append(f"  {op[1]}: carga concentrada em ({op[2][0]:g}; {op[2][1]:g}), G {op[3]:g} Q {op[4]:g} tf")
         elif tipo == "cruzamento":
@@ -424,6 +435,35 @@ class Montador:
         geo.sectionH1 = h
         geo.sectionAngle = 0.0 if sec == "C" else ang
 
+    def _poligono(self, pontos):
+        """Polygon do TQS com os vértices dados (cm), como na seção poligonal do pilar."""
+        pol = self.M.Polygon(self._mod)
+        pol.Clear()
+        for x, y in pontos:
+            pol.Enter(float(x), float(y))
+        return pol
+
+    def _nervura(self, geo, n: dict) -> None:
+        """Geometria da nervurada (TQSModel.SlabGeometry): medidas do NERV por direção (LN, DN, LS, cm; ida._nervura),
+        capa, altura e enchimento. Bidirecional = SLABTYPE_NERVUR; numa direção só, a outra fica zerada."""
+        M = self.M
+        geo.type = M.SLABTYPE_NERVUR
+        geo.thickness = n["capa"] + n["altura"]
+        geo.ribbedTopping, geo.ribHeight, geo.ribbedFill = n["capa"], n["altura"], n["enchimento"]
+        (lnx, dnx, lsx), (lny, dny, lsy) = n["x"], n["y"]
+        geo.bottomSpacingX, geo.averageSizeX, geo.topSpacingX = lnx, dnx, lsx
+        geo.bottomSpacingY, geo.averageSizeY, geo.topSpacingY = lny, dny, lsy
+
+    def _formas(self, f, laje, n: dict) -> None:
+        """Uma fôrma (VNERV) por vazio do Estructo, pelo centro, com as larguras médias (hipótese a conferir no LDF:
+        slabMouldBasePoint 0 = pelo centro; tamanho = vazio médio DN)."""
+        dl = f.current.floorSlabData
+        dl.slabMouldBasePoint = 0
+        dl.slabMouldXSpace, dl.slabMouldYSpace = n["x"][0], n["y"][0]
+        for v in n["vazios"]:
+            dl.slabMouldXSize, dl.slabMouldYSize = v["dx"], v["dy"]
+            f.create.CreateSlabMould(laje, v["centro"][0], v["centro"][1])
+
     def _secao_nova(self, pilar, k, sec, b, h, ang, centro, nome, de, ate, rel=None) -> None:
         """Trecho k (≥ 1) do pilar: corta a seção k-1 na última planta do trecho de baixo e dá à seção k a geometria
         deste trecho. Manual Programação TQS Python, ColumnCreateSection(isec, lastfloor) e o exemplo TSTMODEL2 (uma
@@ -465,6 +505,7 @@ class Montador:
     def modelo(self, ops: list[tuple]) -> None:
         M = self.M
         modelo = M.Model()
+        self._mod = modelo
         if modelo.file.OpenNewModel() != 0:
             raise RuntimeError("o TQS não abriu o modelo novo")
         pisos: dict[str, object] = {}
@@ -513,15 +554,30 @@ class Montador:
                 f.create.CreateBeam(pontos)
                 self.log(f"{pl}: viga {nome}")
             elif tipo == "laje":
-                _, pl, nome, num, tit, ponto, esp, reb, g, q = op
+                _, pl, nome, num, tit, ponto, esp, reb, g, q, nerv = op
                 f = piso(pl)
                 dl = f.current.floorSlabData
                 geo = dl.slabGeometry
                 geo.type, geo.thickness, geo.recess = M.SLABTYPE_MACICA, esp, reb
+                if nerv:
+                    self._nervura(geo, nerv)
                 self._ident(dl.slabIdent, num, tit)
                 self._carga(f, M.TPLOAD_CARLAJ, g, q)
-                f.create.CreateSlab(ponto[0], ponto[1], 0.0)
-                self.log(f"{pl}: laje {nome}")
+                laje = f.create.CreateSlab(ponto[0], ponto[1], float(nerv["angulo"]) if nerv else 0.0)
+                if nerv:
+                    self._formas(f, laje, nerv)
+                self.log(f"{pl}: laje {nome}" + (f" nervurada, {len(nerv['vazios'])} fôrmas" if nerv else ""))
+            elif tipo == "furo":
+                _, pl, nome, pontos = op
+                f = piso(pl)
+                f.create.CreateSlabOpening(self._poligono(pontos), 0, 0)       # 0: furo (respeita nervuras), normal
+                self.log(f"{pl}: furo na laje {nome}")
+            elif tipo == "capitel":
+                _, pl, nome, pontos, esp = op
+                f = piso(pl)
+                f.current.floorSlabData.dropPanelThickness = esp               # hipótese: altura total (cm)
+                f.create.CreateDropPanel(self._poligono(pontos))
+                self.log(f"{pl}: capitel na laje {nome}")
             elif tipo == "carga_concentrada":
                 _, pl, ponto, g, q = op
                 f = piso(pl)

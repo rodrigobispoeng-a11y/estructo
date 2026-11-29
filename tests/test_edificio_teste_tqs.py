@@ -71,3 +71,17 @@ def test_encontro_das_vigas_cai_no_concreto_do_l_e_do_u():
             pol = list(contorno_do_pilar(p, lc))
             assert _dentro(no, pol), (nome, pol)
             assert _dentro((no[0] + (0.1 if nome == "P1" else 0.0), no[1] + 0.01), pol)
+
+
+def test_parte2_piso_2_nervurado_com_capiteis_furo_e_shaft():
+    proj = projeto_teste(parte2=True)
+    assert not [p for p in validar(proj) if p.severidade == "erro"]
+    pac = json.loads(json.dumps(ida.pacote(proj.edificios[0], proj)))
+    piso2 = next(p for p in pac["plantas"] if p["nome"] == "Piso 2")
+    assert [v["nome"] for v in piso2["vigas"]] == ["V1", "V2", "V3", "V4"]          # laje lisa: só as de borda
+    (laje,) = piso2["lajes"]
+    n = laje["nervura"]
+    assert laje["espessura"] == 30.0 and n["x"] == pytest.approx([12.0, 50.5, 7.0])
+    assert len(n["capiteis"]) == 3 and len(laje["furos"]) == 2 and len(n["vazios"]) > 300
+    ops, _ = mt.plano(pac)
+    assert sum(op[0] == "capitel" for op in ops) == 3 and sum(op[0] == "furo" for op in ops) == 2

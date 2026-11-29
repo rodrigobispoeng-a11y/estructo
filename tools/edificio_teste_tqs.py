@@ -15,11 +15,13 @@ O mesmo modelo é calculado pelos dois programas: ele é montado no Estructo, en
   para o LDF do TQS (que escreve duas casas) não esconder diferença. Vento NBR 6123 (V0 30 m/s, categoria IV, classe A, S1 = S3 = 1) nos 4 ângulos, com Ca
   digitado (1,30 em y, 1,00 em x: VALORES DE TESTE, iguais nos dois programas, não tirados dos gráficos) e sem
   excentricidade; ações horizontais ligadas.
-- Partes seguintes: nervurada com capitéis no Piso 2, treliçadas e PavPlus no Piso 3, furos e shaft, blocos (D-247).
+- Parte 2 (`--parte2`): Piso 2 em laje lisa nervurada (fôrma de teste 60 × 60 h 25, capa 5) com capitéis nos pilares
+  internos, um furo e um shaft.
+- Partes seguintes: treliçadas e PavPlus no Piso 3, blocos (D-247).
 
 Nada aqui é projeto: são dados de entrada de teste.
 
-Uso: python -m tools.edificio_teste_tqs [destino.estr] [--p-delta] [--l-u] [--d991]
+Uso: python -m tools.edificio_teste_tqs [destino.estr] [--p-delta] [--l-u] [--d991] [--parte2]
 """
 from __future__ import annotations
 
@@ -31,6 +33,10 @@ from estructo.modelo import Criterio, Edificio, Obra, Pavimento, Projeto, arquiv
 from estructo.modelo.elementos import (
     CargaAplicada, Laje, Pilar, Viga, definir_abas, definir_forma, sincronizar_lances,
 )
+from estructo.geometria.solidos import faixa_viga
+from estructo.modelo.elementos import NervuraLaje
+from estructo.modelo.enchimentos import CriteriosDistribuicao, distribuir
+from estructo.modelo.formas_nervura import FormaNervura
 from estructo.modelo.vento import CasoVento
 
 DESTINO = Path(__file__).resolve().parents[1] / "exemplos" / ("Edificio-teste-TQS" + arquivo.EXTENSAO)
@@ -52,7 +58,28 @@ def _cargas(laje: Laje) -> Laje:
     return laje
 
 
-def edificio_teste(l_u: bool = False, d991: bool = False) -> Edificio:
+FORMA_TESTE = FormaNervura("Teste 60 × 60 h 25", "teste", "bidirecional", 0.25, 0.60, 0.48, 0.53, 0.60, 0.48, 0.53)
+CAPA, CAPITEL = 0.05, 1.20                    # m; capitel quadrado de 2,40 m em volta dos pilares internos
+FURO = _retangulo(2.0, 2.0, 2.6, 2.6)         # furo de 60 × 60 no painel do canto
+SHAFT = _retangulo(16.0, 6.5, 17.5, 8.5)      # shaft de 1,50 × 2,00
+
+
+def _nervurada(e, pav) -> Laje:
+    """Laje lisa nervurada do Piso 2 (parte 2): 20 × 10 m, fôrma de teste 60 × 60 h 25 com capa de 5 cm (30 cm no
+    total), capitéis maciços de 2,40 × 2,40 nos pilares internos (P7, P8, P9), um furo e um shaft; vazios
+    distribuídos pelo Estructo (`enchimentos.distribuir`) fora das vigas de borda, dos capitéis e das aberturas."""
+    contorno = _retangulo(XS[0], YS[0], XS[-1], YS[-1])
+    internos = [(x, YS[1]) for x in XS[1:-1]]
+    capiteis = [_retangulo(x - CAPITEL, y - CAPITEL, x + CAPITEL, y + CAPITEL) for x, y in internos]
+    vigas = [faixa_viga(v.pontos[0], v.pontos[-1], v.b) for v in pav.vigas]
+    vazios = distribuir(contorno, FORMA_TESTE, 0.0, CriteriosDistribuicao(afastamento_borda=0.05),
+                        furos=[FURO, SHAFT, *capiteis], vigas=vigas)
+    laje = Laje("L1", tipo="Nervurada", contorno=contorno, espessura=CAPA + FORMA_TESTE.altura, furos=[FURO, SHAFT])
+    laje.nervura = NervuraLaje(FORMA_TESTE, CAPA, 0.0, 0.0, vazios, capiteis)
+    return _cargas(laje)
+
+
+def edificio_teste(l_u: bool = False, d991: bool = False, parte2: bool = False) -> Edificio:
     """`l_u`: P1 em L e P5 em U (rodada do CT-D6); sem ele, P1 e P5 são retangulares como os outros. `d991`: o X
     da V9 com a V5 sem apoio escolhido (a ponte aplica a D-991 no TQS; o Estructo ainda não)."""
     fund = Pavimento("Fundação", 0.0, 0.0, "Fundação")
@@ -105,8 +132,13 @@ def edificio_teste(l_u: bool = False, d991: bool = False) -> Edificio:
     borda(p1)
     p1.lajes.append(_cargas(Laje("L1", contorno=_retangulo(XS[0], YS[0], XS[-1], YS[-1]), espessura=0.20)))
 
+    # parte 2 (`parte2`): Piso 2 em laje lisa nervurada com capitéis, um furo e um shaft (D-99, D-114, D-115)
+    if parte2:
+        borda(p2)
+        p2.lajes.append(_nervurada(e, p2))
+
     # demais plantas: malha de vigas, viga secundária em X sem escolha (D-991) e maciça de 12 cm por painel
-    for pav in (p2, p3, tipo, cob):
+    for pav in ((p3, tipo, cob) if parte2 else (p2, p3, tipo, cob)):
         borda(pav)
         pav.vigas.append(Viga("V5", b=0.15, h=0.50, pontos=[(XS[0], YS[1]), (XS[-1], YS[1])]))
         for k, x in enumerate(XS[1:-1], start=6):
@@ -130,9 +162,9 @@ def edificio_teste(l_u: bool = False, d991: bool = False) -> Edificio:
     return e
 
 
-def projeto_teste(p_delta: str = "nunca", l_u: bool = False, d991: bool = False) -> Projeto:
+def projeto_teste(p_delta: str = "nunca", l_u: bool = False, d991: bool = False, parte2: bool = False) -> Projeto:
     """`p_delta`: critério `p_delta_aplicar` («nunca» na rodada base, «sempre» na do P-Δ); `l_u`: pilares em L e U."""
-    e = edificio_teste(l_u, d991)
+    e = edificio_teste(l_u, d991, parte2)
     proj = Projeto(obra=Obra("Rodadas de validação TQS"), edificios=[e])
     proj.criterios.append(Criterio("analise_acoes_horizontais", 1.0, "edifício", e.id))
     proj.criterios.append(Criterio("p_delta_aplicar", p_delta, "edifício", e.id))
@@ -142,7 +174,8 @@ def projeto_teste(p_delta: str = "nunca", l_u: bool = False, d991: bool = False)
 def main(argv: list[str]) -> int:
     args = [a for a in argv[1:] if not a.startswith("--")]
     destino = Path(args[0]) if args else DESTINO
-    proj = projeto_teste("sempre" if "--p-delta" in argv else "nunca", "--l-u" in argv, "--d991" in argv)
+    proj = projeto_teste("sempre" if "--p-delta" in argv else "nunca", "--l-u" in argv, "--d991" in argv,
+                         "--parte2" in argv)
     destino.parent.mkdir(parents=True, exist_ok=True)
     if destino.exists():
         destino.unlink()

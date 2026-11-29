@@ -119,6 +119,9 @@ class Ferro:
     # pedido do Eng. Rodrigo (23/11/2026): o grip da faixa a desloca só na direção da distribuição (perpendicular ao
     # trecho reto do ferro; no estribo, a da própria faixa); marcada «inclinada», segue a direção dela, inclinada
     faixa_inclinada: bool = False
+    # pedido do Eng. Rodrigo (28/11/2026): na planta, o estribo da nervura fica indicado por um hexágono com o número
+    # do detalhe dentro (o `chamada` é o topo do meio dele); a descrição do ferro vai no detalhe abaixo da planta
+    simbolo_detalhe: int = 0
 
 
 CAMPOS_DOS_GANCHOS = ("bitola", "aco", "pino", "uso")
@@ -635,6 +638,21 @@ def _angulo_legivel(u) -> float:
     return (a + math.pi) % (2 * math.pi) - math.pi
 
 
+def raio_hexagono_mm() -> float:
+    """Raio (centro ao vértice, mm no papel) do hexágono do número do detalhe: a altura (√3·R) cabe o número com
+    folga de meia altura de texto em cima e embaixo."""
+    return 2.0 * _altura("texto.corrente") / math.sqrt(3.0)
+
+
+def simbolo_hexagono(cx: float, topo: float, mm: float):
+    """Hexágono de lados em cima e embaixo, com o topo no ponto (cx, topo) (m, escala `mm` m por mm de papel)."""
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    r = raio_hexagono_mm() * mm
+    cy = topo - math.sqrt(3.0) / 2.0 * r
+    pts = [(cx + r * math.cos(math.radians(60 * k)), cy + r * math.sin(math.radians(60 * k))) for k in range(6)]
+    return Primitiva("Polilinha", pts, fechada=True)
+
+
 def _texto(texto, ponto, angulo, altura):
     from estructo.modelo.elementos import DesenhoPlanta
     return DesenhoPlanta(tipo="Texto", pontos=[ponto], texto=texto, altura_texto=altura, angulo=angulo,
@@ -995,7 +1013,8 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
             faixa += [Primitiva("Círculo", [cruz], raio=r * mm) for r in CRUZAMENTO_LAJE_RAIOS_MM]
         ang = _angulo_legivel(u)
         nrm = (-math.sin(ang), math.cos(ang))
-        # a largura junto da ponta direita da faixa no sentido de leitura, acima da linha (pedido de 21/11/2026)
+        # a largura junto da ponta direita da faixa no sentido de leitura, acima da linha (pedido de 21/11/2026); a
+        # faixa de estribos das nervuras (D-501) não leva a largura: a chamada já dá quantidade e espaçamento
         from estructo.desenho.fonte_romans import largura_do_texto
         texto = f"({round(fx.comprimento * 100):d})"
         alt = _altura("texto.faixa")
@@ -1005,7 +1024,8 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
         recuo = (recuo_texto_faixa_laje_mm(f) + largura_do_texto(texto, alt) / 2) * mm
         meio = (ponta[0] - lx[0] * recuo + nrm[0] * AFASTAMENTO_TEXTO_LAJE_MM * mm,
                 ponta[1] - lx[1] * recuo + nrm[1] * AFASTAMENTO_TEXTO_LAJE_MM * mm)
-        textos.append(_texto(texto, meio, ang, alt))
+        if not e_estribo(f):
+            textos.append(_texto(texto, meio, ang, alt))
     elif fx is not None and f.faixa_desenhada:
         faixa.append(Primitiva("Linha", [fx.inicio, fx.fim]))
         u = _unit(fx.inicio, fx.fim) if fx.comprimento > 1e-9 else (1.0, 0.0)
@@ -1042,7 +1062,13 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
     if formato == FORMATO_LAJE and f.chamada is None and len(f.pontos) >= 2:
         textos += _textos_laje(f, mm)
         return Representacao(eixo, faixa, textos)
-    if f.chamada is not None:
+    if f.chamada is not None and f.simbolo_detalhe:
+        textos.append(_texto(str(f.simbolo_detalhe), (0.0, 0.0), 0.0, _altura("texto.corrente")))
+        cx, cy = f.chamada
+        faixa.append(simbolo_hexagono(cx, cy, mm))
+        r = raio_hexagono_mm() * mm
+        textos[-1].pontos = [(cx, cy - math.sqrt(3.0) / 2.0 * r - _altura("texto.corrente") * mm / 2.0)]
+    elif f.chamada is not None:
         altura = _altura("texto.corrente")
         cham = texto_chamada(f, formato=formato)
         k = cham.find(" C/") if " C/" in cham and not f.chamada_quebra_no_comprimento else cham.find(" C=")

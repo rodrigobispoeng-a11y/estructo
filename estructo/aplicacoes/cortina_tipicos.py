@@ -211,7 +211,7 @@ def _nivel_intermediario(edificio, d: dict) -> float | None:
 def valores_atirantada(edificio, cortina, resultado, cota_planta: float) -> tuple[dict, dict]:
     """(campos, tabelas) das três partes do modelo da cortina atirantada (P.6h8d). O corte AA, a «solução para o
     trecho» e a sequência de escavação são os do trecho de maior escavação (como os cortes do modelo em balanço);
-    a tabela do item 4 tem todos os trechos. Hipóteses (D-721): o nível de escavação para executar a linha de
+    a tabela do item 4 tem todos os trechos. Hipóteses (D-781): o nível de escavação para executar a linha de
     tirantes é o da fase do cálculo que a instala (cota da linha − a folga do critério «cortinas_folga_fase_tirante»);
     o nível de execução é a cota da linha; a carga de trabalho é a maior força característica do tirante nas fases."""
     segs = resultado.projeto_app["segments"]

@@ -192,30 +192,36 @@ def _integrais_tensao_e_tangente(secao: SecaoConcreto, plano: PlanoDeformacao, q
     nos, pesos = _GL[8] if inteiro else _GL[16]
     Js = [np.zeros((3, 3)), np.zeros((3, 3))]
     qs = np.sort(np.asarray(uq, dtype=float))
+    qs_d, qs_r = qs[None, :], qs[::-1][None, :]
     for x0, y0, x1, y1 in lados:
         u0, v0 = c * x0 + s_ * y0, -s_ * x0 + c * y0
         u1, v1 = c * x1 + s_ * y1, -s_ * x1 + c * y1
         ok = np.abs(u1 - u0) >= 1e-15
-        ua, va, ub, vb = u0[ok], v0[ok], u1[ok], v1[ok]
-        if ua.size == 0:
-            continue
+        if ok.all():                           # PG.10: sem a cópia por máscara quando nenhum lado sai (ES.4)
+            ua, va, ub, vb = u0, v0, u1, v1
+        else:
+            ua, va, ub, vb = u0[ok], v0[ok], u1[ok], v1[ok]
+            if ua.size == 0:
+                continue
         lo, hi = np.minimum(ua, ub)[:, None], np.maximum(ua, ub)[:, None]
         sobe = (ub > ua)[:, None]
-        meio = np.where(sobe, np.clip(qs[None, :], lo, hi), np.clip(qs[::-1][None, :], lo, hi))
+        # np.clip(x, a, b) = mínimo(máximo(x, a), b), o mesmo valor (ES.4)
+        meio = np.where(sobe, np.minimum(np.maximum(qs_d, lo), hi), np.minimum(np.maximum(qs_r, lo), hi))
         P = np.concatenate([ua[:, None], meio, ub[:, None]], axis=1)
         a_, b_ = P[:, :-1, None], P[:, 1:, None]
         u = 0.5 * (b_ - a_) * nos + 0.5 * (a_ + b_)
         w = 0.5 * (b_ - a_) * pesos
         v = va[:, None, None] + ((vb - va) / (ub - ua))[:, None, None] * (u - ua[:, None, None])
         e = (plano.e0 + g * u).ravel()
-        potu = [u ** p for p in range(3)]
-        potv = [v ** (q + 1) for q in range(3)]
+        # u**0 = 1 e x·1 = x exatos: o termo p = 0 usa wf direto (PG.10)
+        potu = (None, u, u ** 2)
+        potv = (v, v ** 2, v ** 3)
         for funcao, J in zip(funcoes, Js):
             wf = w * np.asarray(funcao(e), dtype=float).reshape(u.shape)
             for p in range(3):
-                up = wf * potu[p]
-                for q in range(3 - p):
-                    J[p, q] -= float(np.sum(up * potv[q])) / (q + 1)
+                up = wf if p == 0 else wf * potu[p]
+                for q in range(3 - p):          # ndarray.sum: a mesma redução do np.sum, sem o despacho
+                    J[p, q] -= float((up * potv[q]).sum()) / (q + 1)
     for J, I in zip(Js, Is):
         I[0, 0] = J[0, 0]
         I[1, 0] = c * J[1, 0] - s_ * J[0, 1]
@@ -226,13 +232,37 @@ def _integrais_tensao_e_tangente(secao: SecaoConcreto, plano: PlanoDeformacao, q
     return Is[0], Is[1]
 
 
+def _barras_guardadas(secao: SecaoConcreto, plano: PlanoDeformacao) -> tuple[float, float, float, np.ndarray]:
+    """`_barras` com os vetores por aço do cache da seção (`_agrupar_barras`, os mesmos de `_barras`, na mesma ordem) e
+    cada soma feita uma vez (a matriz é simétrica: o mesmo float nas duas posições). Mesmo valor, bit a bit (PG.10)."""
+    n = mx = my = 0.0
+    K = np.zeros((3, 3))
+    for aco, (x, y, a) in _geometria(secao)[2].items():
+        e = plano.e0 + plano.phi_x * y + plano.phi_y * x
+        sig = np.asarray(aco.tensao(e), dtype=float)
+        et = np.asarray(aco.tangente(e), dtype=float)
+        if secao.descontar_concreto_nas_barras:
+            sig = sig - np.asarray(secao.concreto.tensao(e), dtype=float)
+            et = et - np.asarray(secao.concreto.tangente(e), dtype=float)
+        f = sig * a
+        n, mx, my = n + float(f.sum()), mx + float((f * y).sum()), my + float((f * x).sum())
+        k = et * a
+        ky, kx = k * y, k * x
+        s_k, s_ky, s_kx = k.sum(), ky.sum(), kx.sum()
+        s_kxy = (kx * y).sum()
+        K += np.array([[s_k, s_ky, s_kx],
+                       [s_ky, (ky * y).sum(), s_kxy],
+                       [s_kx, s_kxy, (kx * x).sum()]])
+    return n, mx, my, K
+
+
 def esforcos(secao: SecaoConcreto, plano: PlanoDeformacao) -> Esforcos:
     """Esforços resistentes integrados de forma analítica (Green) mais as barras."""
     conc = secao.concreto
     inteiro = float(conc.n).is_integer()
     i_sig, i_tan = _integrais_tensao_e_tangente(secao, plano, conc.quebras(), inteiro)   # PG.3: uma passada só
     n, mx, my, K = _montar(i_sig, i_tan)
-    nb, mxb, myb, Kb = _barras(secao, plano)
+    nb, mxb, myb, Kb = _barras_guardadas(secao, plano)
     return Esforcos(n + nb, mx + mxb, my + myb, K + Kb)
 
 

@@ -25,7 +25,7 @@ from estructo.modelo.registro_processamento import RegistroProcessamento
 from estructo.modelo.vento import Vento
 from estructo.modelo.empuxo import Empuxo
 from estructo.modelo.elementos import construir_bloco, construir_desenho, construir_eixo, construir_escada
-from estructo.modelo.elementos import ImpactoPilar
+from estructo.modelo.elementos import AlinhamentoAlvenaria, ImpactoPilar
 from estructo.modelo.elementos import construir_carga_cobertura, construir_carga_pontual, construir_carga_reservatorio, construir_sapata, construir_viga_alavanca
 from estructo.modelo.casos_carga import CasoCarga
 from estructo.modelo.elementos import construir_abertura, construir_bordo, construir_furo_viga, construir_laje, construir_pilar, construir_viga
@@ -113,7 +113,17 @@ def _com_vigas(pavimento: Any, caminho: str) -> Any:
             "cortes": [_construir(CortePlanta, _corte_do_arquivo(c), f"{caminho}.cortes[{j}]")
                        for j, c in enumerate(pavimento.get("cortes", []))],
             "niveis_auxiliares": [_construir(NivelAuxiliar, n, f"{caminho}.niveis_auxiliares[{j}]")
-                                  for j, n in enumerate(pavimento.get("niveis_auxiliares", []))]}
+                                  for j, n in enumerate(pavimento.get("niveis_auxiliares", []))],
+            "alinhamentos_alvenaria": [_construir(AlinhamentoAlvenaria, _pontos_em_tuplas(x),        # D-724
+                                                  f"{caminho}.alinhamentos_alvenaria[{j}]")
+                                       for j, x in enumerate(pavimento.get("alinhamentos_alvenaria", []))]}
+
+
+def _pontos_em_tuplas(dados: Any) -> Any:
+    """Pontos (listas no JSON) viram tuplas; o que não for par fica para a validação."""
+    if isinstance(dados, dict) and isinstance(dados.get("pontos"), list):
+        dados = {**dados, "pontos": [tuple(p) if isinstance(p, list) else p for p in dados["pontos"]]}
+    return dados
 
 
 def _corte_do_arquivo(dados: Any) -> Any:

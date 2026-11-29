@@ -351,7 +351,7 @@ def _caixa_hospedeiros(hospedeiros) -> tuple | None:
     return m.min(axis=0), m.max(axis=0)
 
 
-def transformacao_por_caixas(local, mundo, tolerancia: float = 0.02) -> tuple | None:
+def transformacao_por_caixas(local, mundo, tolerancia: float = 0.02, folga_comprimento: float = 0.0) -> tuple | None:
     """(ângulo, origem) que leva a caixa `local` à `mundo` (mín, máx): o giro de 0°/90°/180°/270° em z cujas larguras em
     planta batem (± `tolerancia` m) e a translação que encosta os mínimos. Hipótese conservadora D-930: sem giro
     arbitrário; se nada bate, None (a peça sai sem barras e vai para o aviso)."""
@@ -366,9 +366,17 @@ def transformacao_por_caixas(local, mundo, tolerancia: float = 0.02) -> tuple | 
         gir = [(c * x - s * y, s * x + c * y) for x, y in cantos]
         gx0, gy0 = min(p[0] for p in gir), min(p[1] for p in gir)
         gx1, gy1 = max(p[0] for p in gir), max(p[1] for p in gir)
-        if (abs((gx1 - gx0) - (wmax[0] - wmin[0])) <= tolerancia and
-                abs((gy1 - gy0) - (wmax[1] - wmin[1])) <= tolerancia):
+        dx, dy = (gx1 - gx0) - (wmax[0] - wmin[0]), (gy1 - gy0) - (wmax[1] - wmin[1])
+        if abs(dx) <= tolerancia and abs(dy) <= tolerancia:
             return ang, (wmin[0] - gx0, wmin[1] - gy0, wmin[2] - lmin[2])
+        # BIM.2c (vigas, D-930): o detalhe vai de face externa a face externa dos apoios e o sólido do 3D para na face
+        # interna (recortado nos pilares). Seção igual (± tolerância) e comprimento maior no detalhe até
+        # `folga_comprimento`: centros alinhados ao longo do eixo (hipótese de apoios extremos iguais nas duas pontas)
+        if folga_comprimento > 0:
+            for longo, curto in ((dx, dy), (dy, dx)):
+                if abs(curto) <= tolerancia and -tolerancia <= longo <= folga_comprimento:
+                    cx, cy = (wmin[0] + wmax[0]) / 2 - (gx0 + gx1) / 2, (wmin[1] + wmax[1]) / 2 - (gy0 + gy1) / 2
+                    return ang, (cx, cy, wmin[2] - lmin[2])
     return None
 
 
@@ -388,6 +396,11 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
     barras, avisos, feitos = [], [], set()
     for doc in getattr(edificio, "documentos", ()) or ():
         nome = str(getattr(doc, "nome", "") or "")
+        if (getattr(doc, "aplicacao", None) or {}).get("tipo") == "estaca":
+            b_est, av_est = _barras_das_estacas(doc, prismas)
+            barras += b_est
+            avisos += av_est
+            continue
         eid = por_nome.get(nome.strip().upper()) or next(
             (por_nome[t] for t in nome.upper().replace("-", " ").split() if t in por_nome), None)
         if eid is None or eid in feitos or eid not in solidos:
@@ -400,9 +413,12 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
         if not c.barras:
             continue
         local = _caixa_hospedeiros(c.hospedeiros)
-        ps = solidos[eid]
+        # o bloco no 3D leva as estacas com o mesmo elemento: a caixa é só a do próprio elemento
+        ps = [p for p in solidos[eid] if p.tipo != "Estaca"] or solidos[eid]
         pts = np.array([(x, y, z) for p in ps for x, y in p.contorno for z in (p.z0, p.z1)], float)
-        t = transformacao_por_caixas(local, (pts.min(axis=0), pts.max(axis=0))) if local else None
+        folga = 0.8 if (getattr(doc, "aplicacao", None) or {}).get("tipo") == "viga" else 0.0
+        t = transformacao_por_caixas(local, (pts.min(axis=0), pts.max(axis=0)), folga_comprimento=folga) \
+            if local else None
         if t is None:
             avisos.append(f"{nome}: não foi possível posicionar as barras (caixa do detalhe ≠ sólido do 3D)")
             continue
@@ -411,3 +427,33 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
             barras.append(BarraIFC(eid, b.pavimento_id, b.posicao, b.bitola, b.pontos, b.chave, b.aco))
         feitos.add(eid)
     return barras, avisos
+
+
+def _barras_das_estacas(doc, prismas) -> tuple[list[BarraIFC], list[str]]:
+    """BIM.2d: o detalhe de estacas é por TIPO (FundaCalc: «Estacas Ø40»), com o topo da estaca em z = 0 local e o
+    eixo em (0, 0). Instanciado em cada estaca do 3D de mesmo diâmetro (± 1 cm): eixo no centro da estaca em planta
+    e o topo na face de baixo do bloco (z1 do sólido da estaca, recortado na face do bloco)."""
+    import numpy as np
+
+    from estructo.colisao import colocacao as co
+    try:
+        c = co.do_documento(doc)
+    except Exception as erro:
+        return [], [f"{doc.nome}: sem armadura 3D ({erro})"]
+    est = next((h for h in c.hospedeiros if h.id == "estaca"), None)
+    if est is None or not c.barras:
+        return [], []
+    a = np.asarray(est.contorno, float)
+    diametro = float((a.max(axis=0) - a.min(axis=0)).max())
+    cx_l, cy_l = (a.max(axis=0) + a.min(axis=0)) / 2
+    saida = []
+    for p in sorted((q for q in prismas if q.tipo == "Estaca"), key=lambda q: q.id):
+        b = np.asarray(p.contorno, float)
+        if abs(float((b.max(axis=0) - b.min(axis=0)).max()) - diametro) > 0.01:
+            continue
+        cx, cy = (b.max(axis=0) + b.min(axis=0)) / 2
+        rotulo = p.id.rsplit(":", 1)[-1]
+        for r in barras_da_colocacao(c.barras, p.pavimento_id, (cx - cx_l, cy - cy_l, float(p.z1))):
+            saida.append(BarraIFC(p.elemento_id, r.pavimento_id, f"{rotulo} {r.posicao}", r.bitola, r.pontos,
+                                  f"{p.id}:{r.chave}", r.aco))
+    return saida, []

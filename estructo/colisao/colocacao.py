@@ -2671,7 +2671,7 @@ def _malha_prisma(base, vetor) -> "cn.Malha":
 
 
 def _cabeca_tirante_3d(h0, al: float, cab, espessura: float) -> dict:
-    """Cabeça do tirante em tamanho real (Eng. Rodrigo, 28/11/2026; D-720): bloco de apoio em cunha na face da
+    """Cabeça do tirante em tamanho real (Eng. Rodrigo, 28/11/2026; D-780): bloco de apoio em cunha na face da
     estrutura (as medidas típicas do detalhe 1:10, `cortina_desenho._cabeca`), placa quadrada e porca sextavada
     abaulada pela tabela do sistema (`fundacoes.cortinas.cabeca_tirante`), a ponta da barra além da porca e o tubo de
     proteção atravessando a estrutura. `h0`: ponto da face no eixo do tirante; o tirante vai para +Y descendo α.

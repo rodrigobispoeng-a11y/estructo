@@ -28,8 +28,8 @@ def _modelo(ligado=True):
     _pilares(ed)
     ed.vento.v0, ed.vento.categoria, ed.vento.classe = 40.0, "II", "A"
     ed.vento.casos = [CasoVento(0.0, ca=1.2), CasoVento(math.pi / 2, ca=1.3)]
-    if ligado:
-        proj.criterios.append(Criterio("analise_acoes_horizontais", 1.0, "edifício", ed.id))
+    # D-368: ligado no padrão desde 29/11/2026; o caso grava o valor explícito nos dois sentidos
+    proj.criterios.append(Criterio("analise_acoes_horizontais", 1.0 if ligado else 0.0, "edifício", ed.id))
     return proj, ed
 
 
@@ -134,3 +134,24 @@ def test_combinacoes_e_gama_z_com_vento_e_desaprumo():
                                        next(c for c in combs if c.nome == g.combinacao).parcelas)]
     assert g_vento and all(g.valor is not None and 1.0 <= g.valor < 1.3 for g in g_vento)
     assert set(mapa) >= {g.combinacao for g in g_vento}
+
+
+def test_caracteristica_soma_os_dois_conjuntos_do_modelo_iv():
+    """D-374/D-368 (29/11/2026): com o vento ligado, a combinação característica das fundações soma o caso vertical
+    (conjunto com o MULAXI) e o de vento (sem ele), como a de ELU (D-191), com o aviso de serviço na rigidez de ELU.
+    Oráculo: a reação combinada é 1,0·R(PP) + 1,0·R(vento), componente a componente."""
+    from estructo.analitico import cargas
+    from estructo.analitico import combinacoes as cm
+    from estructo.fundacoes.blocos import cargas as cb
+    proj, ed = _modelo()
+    snap = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
+    s, _avisos = vt.acoes_horizontais(proj, ed, snap)
+    res = cm.resolver_casos(s)
+    vento = next(k.id for k in s.casos if k.id.startswith("Vento "))
+    c = cm.CombinacaoAnalise("CARx", cb.CARACTERISTICA, (("PP", 1.0), (vento, 1.0)))
+    r = cm.combinar(res, c)
+    assert any(a.startswith("G06-MODELO-IV") for a in r.avisos)
+    assert any(a.startswith("G06-ELS-CONJUNTO") for a in r.avisos)
+    for no, v in r.reacoes.items():
+        esperado = [a + b for a, b in zip(res["PP"].reacoes[no], res[vento].reacoes[no])]
+        assert v == pytest.approx(esperado, abs=1e-9)

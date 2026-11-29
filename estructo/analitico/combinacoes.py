@@ -223,9 +223,11 @@ def _conferir_superposicao(resultados: dict[str, ss.ResultadoSnapshot], c: Combi
         raise ValueError(f"{c.nome}: casos de snapshots diferentes não se superpõem")
     conjuntos = {r.conjunto for r in usados}
     avisos = ()
-    if conjuntos == MODELO_IV and c.finalidade == cb.ELU:
+    if conjuntos == MODELO_IV:
         # S.6 (D-191): no Modelo IV do pórtico, os casos verticais vêm do conjunto com o MULAXI e os horizontais do
-        # conjunto sem ele, cada um linear; a combinação de ELU soma os dois, como o TQS (os conjuntos do K.2)
+        # conjunto sem ele, cada um linear; a combinação soma os dois, como o TQS (os conjuntos do K.2). D-374
+        # (29/11/2026, vento ligado no padrão, D-368): as de serviço (característica das fundações) somam do mesmo
+        # jeito, com o aviso G06-ELS-CONJUNTO abaixo
         conjunto = "+".join(sorted(conjuntos))
         avisos = (f"G06-MODELO-IV: {c.nome} soma casos verticais (ELU_vertical, MULAXI) e horizontais (ELU_horizontal)",)
     elif len(conjuntos) > 1:

@@ -27,7 +27,7 @@ import math
 
 import pytest
 
-from estructo.modelo import Edificio, Obra, Pavimento, Projeto
+from estructo.modelo import Criterio, Edificio, Obra, Pavimento, Projeto
 from estructo.modelo import elementos as el
 
 from test_grelha_pavimento import _pilar
@@ -52,6 +52,9 @@ def caso():
     v = el.Viga("V1", b=0.20, h=0.50, pontos=[(0.0, 0.0), (L, 0.0)], sem_peso_proprio=True)
     v.cargas.append(el.CargaAplicada(valor=Q, descricao="parede"))
     ter.vigas.append(v)
+    # D-368: o vento e o desaprumo vêm ligados no padrão desde 29/11/2026; os oráculos à mão deste caso são só com as
+    # cargas verticais (ELU1 = 1,4·G), então o caso desliga as ações horizontais
+    proj.criterios.append(Criterio("analise_acoes_horizontais", 0.0, "edifício", ed.id))
     return proj, ed
 
 

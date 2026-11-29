@@ -610,6 +610,8 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
       pavimento repetido no topo
     - [x] S.11e3b Vento × desaprumo só nos pares que se somam (regra de 30 % ligada): os de sentido oposto anulavam o
       M1 e o γz passava de 2,4 no edifício de extremos da ponte (D-376)
+    - [x] S.11f Vento e desaprumo LIGADOS no padrão (`analise_acoes_horizontais` = 1, D-368, ok do Eng. Rodrigo em
+      29/11/2026); característica das fundações soma os conjuntos do Modelo IV (D-374)
     - [ ] S.11e3 Comparação do RM2M1 e dos esforços do P-Δ com o PORALF (CT-11; R2 da ponte, com a categoria do vento
       corrigida na ida), com o critério do vento ligado (D-368); fecha D-372 e D-373
 - [ ] S.12 Igualar ao TQS o que a rodada R1 da ponte (edifício-exemplo 3D, TQS V26) mostrou diferente

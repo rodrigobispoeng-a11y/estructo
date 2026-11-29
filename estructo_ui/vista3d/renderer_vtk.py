@@ -111,6 +111,34 @@ OPACIDADE_BRILHO_SELECAO = 0.45
 LARGURA_BRILHO_SELECAO = 6.0
 
 
+def fundo_trimble(ren) -> None:
+    """Regra 14 (27/11/2026): o fundo cinza chapado do Trimble Connect (#EEEEEE, sem degradê) nas janelas 3D que não
+    usam o `RendererVTK` (bloco isolado, análise da cortina no claro)."""
+    ren.SetBackground(*COR_FUNDO)
+    ren.SetBackground2(*COR_FUNDO)
+    ren.GradientBackgroundOff()
+
+
+def luz_trimble(ren) -> None:
+    """A luz única do Trimble: presa à câmera, quase de frente (LUZ_TRIMBLE), no lugar da luz automática do VTK."""
+    from vtkmodules.vtkRenderingCore import vtkLight
+    ren.AutomaticLightCreationOff()
+    ren.RemoveAllLights()
+    luz = vtkLight()
+    luz.SetLightTypeToCameraLight()
+    luz.SetPosition(*LUZ_TRIMBLE)
+    luz.SetFocalPoint(0.0, 0.0, 0.0)
+    ren.AddLight(luz)
+
+
+def material_concreto_trimble(propriedade, cor=COR_CONCRETO_TRIMBLE) -> None:
+    """O concreto do Trimble numa vtkProperty: o cinza medido, ambiente forte e difusa fraca, fosco."""
+    propriedade.SetColor(*cor)
+    propriedade.SetAmbient(AMBIENTE_TRIMBLE)
+    propriedade.SetDiffuse(DIFUSA_TRIMBLE)
+    propriedade.SetSpecular(0.0)
+
+
 @dataclass
 class Lote:
     chave: tuple[str, str]                   # (pavimento_id, tipo)
@@ -274,7 +302,9 @@ class RendererVTK:
     def definir_realista(self, ligado: bool = True) -> None:
         """Luz de estúdio (vtkLightKit: principal, preenchimento, contraluz e a da cabeça, presas à câmera) no lugar da
         luz única da câmera, sombreamento suave com normais por vértice e brilho especular nas barras (aço), e
-        antisserrilhado FXAA além do MSAA; o concreto continua com faces planas, fosco."""
+        o concreto continua com faces planas, fosco (com a aparência do Trimble, o material medido nele). Sem o FXAA
+        (28/11/2026, regra 14): com o concreto translúcido, o desenho fora da tela saía com o fundo preto e sem o
+        concreto; o MSAA da janela já suaviza as bordas."""
         from vtkmodules.vtkRenderingCore import vtkLight, vtkLightKit
         self.realista = ligado
         self.ren.RemoveAllLights()
@@ -287,7 +317,7 @@ class RendererVTK:
             kit.SetKeyLightElevation(50.0)
             kit.SetKeyLightAzimuth(25.0)
             kit.AddLightsToRenderer(self.ren)
-            self.ren.UseFXAAOn()
+            self.ren.UseFXAAOff()
         else:
             luz = vtkLight()
             luz.SetLightTypeToCameraLight()
@@ -328,6 +358,8 @@ class RendererVTK:
                 pr.SetSpecular(0.55)
                 pr.SetSpecularPower(45.0)
             pr.SetSpecularColor(1.0, 1.0, 1.0)
+        elif self.aparencia_trimble:
+            self._material_trimble(pr)          # regra 14: o concreto do detalhe em 3D como o do modelo
         else:
             pr.SetAmbient(0.25)
             pr.SetDiffuse(0.80)
@@ -1069,8 +1101,7 @@ class RendererVTK:
             self._arestas_caixa = None
         if not (self.aparencia_trimble and isinstance(self.corte, CaixaCorte)):
             return
-        a, b = self.corte.minimo, self.corte.maximo
-        pts = np.array([(x, y, z) for z in (a[2], b[2]) for y in (a[1], b[1]) for x in (a[0], b[0])], dtype=np.float64)
+        pts = np.array(self.corte.cantos(), dtype=np.float64)        # índice i + 2j + 4k (também a caixa livre)
         # índice = x + 2y + 4z: arestas em x, em y e em z
         arestas = [(i, i + 1) for i in (0, 2, 4, 6)] + [(i, i + 2) for i in (0, 1, 4, 5)] + [(i, i + 4) for i in range(4)]
         ml = vtkPolyDataMapper()

@@ -133,7 +133,7 @@ class JanelaTabelaCargas(QDialog):
         if b is None:
             self.resumo.setText("Nenhuma tabela de cargas importada. Use \"Importar tabela de cargas\" com o "
                                 "arquivo do escritório. O arquivo da "
-                                "NBR 6120 não vem com o Estructo (DUVIDAS D-09).")
+                                "NBR 6120 não vem com o Estructo.")
             self.avisos.setText("")
         else:
             nome = Path(b.arquivo).name if b.arquivo else "(sem arquivo)"

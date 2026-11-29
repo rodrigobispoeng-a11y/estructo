@@ -15,7 +15,7 @@ from estructo_ui.preferencias import (
     IDIOMAS, INTERVALOS_RECUPERACAO, INTERVALOS_SALVAMENTO, PROCESSOS_GLOBAL, TEMAS, VERSOES_SALVAMENTO, Preferencias,
     pasta_recuperacao_padrao,
 )
-from estructo_ui.tema import CORES
+from estructo_ui.tema import CORES, TAMANHOS_TEXTO
 
 ROTULOS_GRANDEZA = {
     "comprimento": "Comprimento (vãos, cotas)", "dimensao_secao": "Dimensão de seção",
@@ -66,10 +66,21 @@ class JanelaConfiguracoes(QDialog):
         self.tabela_unidades.verticalHeader().hide()
         self.tabela_unidades.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.tabela_unidades.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        # IU.6: a coluna da unidade na largura do título (antes cortava «Unidade na tela»)
+        self.tabela_unidades.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.tabela_unidades.setMaximumHeight(260)
         f.addRow(self.tabela_unidades)
         f.addRow("Idioma dos rótulos", self.idioma)
         f.addRow("Tema", self.tema)
+        # IU.3 (pedido de 28/11/2026): tamanho do texto de toda a interface, aplicado ao confirmar
+        self.tamanho_texto = QComboBox()
+        self.tamanho_texto.setObjectName("tamanhoTexto")
+        for nome, (base, _titulo, _aba) in TAMANHOS_TEXTO.items():
+            self.tamanho_texto.addItem(f"{nome} ({base} pt)", nome)
+        self.tamanho_texto.setCurrentIndex(max(self.tamanho_texto.findData(preferencias.tamanho_texto), 0))
+        self.tamanho_texto.setToolTip("Tamanho das letras do ribbon, da árvore, das propriedades, das dicas e das "
+                                      "janelas. Os desenhos não mudam.")
+        f.addRow("Tamanho do texto", self.tamanho_texto)
         self.vista_escura = QCheckBox("Fundo escuro nas vistas (como no CAD)")
         self.vista_escura.setChecked(preferencias.vista_escura)
         f.addRow(self.vista_escura)
@@ -77,8 +88,8 @@ class JanelaConfiguracoes(QDialog):
         self.ocultar_em_construcao.setChecked(preferencias.ocultar_em_construcao)
         self.ocultar_em_construcao.setToolTip("Desmarcado, eles aparecem em cinza, com a dica «em construção».")
         f.addRow(self.ocultar_em_construcao)
-        nota = QLabel("Cada projeto guarda as próprias unidades (Projeto › Propriedades). Outros idiomas e o "
-                      "tema escuro entram depois.")
+        nota = QLabel("Cada projeto guarda as próprias unidades (Projeto › Propriedades). O tema escuro fica na "
+                      "aba Ver.")
         nota.setWordWrap(True)
         nota.setStyleSheet(f"color:{CORES.texto_secundario};")
         f.addRow(nota)
@@ -244,7 +255,8 @@ class JanelaConfiguracoes(QDialog):
                             self.salvamento.isChecked(), int(self.intervalo_salvamento.currentData()),
                             int(self.versoes.currentData()), self.ia_ao_abrir.isChecked(),
                             str(self.ia_nivel.currentData()), int(self.processos_global.currentData()),
-                            ocultar_em_construcao=self.ocultar_em_construcao.isChecked())
+                            ocultar_em_construcao=self.ocultar_em_construcao.isChecked(),
+                            tamanho_texto=str(self.tamanho_texto.currentData()))
 
     def atalhos(self) -> dict[str, str]:
         return {c.id: _normalizar(self.tabela_atalhos.item(r, 2).text()) for r, c in enumerate(self.comandos)}

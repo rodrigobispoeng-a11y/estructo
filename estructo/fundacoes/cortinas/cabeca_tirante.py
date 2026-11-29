@@ -8,7 +8,7 @@ bainha corrugada 4061 (diâmetro externo, usada como tubo de proteção da cabe�
 na ancoragem ativa. O diâmetro máximo da rosca vem da folha de dados DSI «WR & E Threadbar».
 
 A barra escolhida é a menor da tabela com área de aço ≥ a do tirante (A_s da linha, mm²); acima da maior, a maior (com
-aviso). INCOTEP: sem catálogo no projeto ainda; usa as mesmas medidas (hipótese registrada na D-720).
+aviso). INCOTEP: sem catálogo no projeto ainda; usa as mesmas medidas (hipótese registrada na D-780).
 """
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ def cabeca(area_mm2: float | None, sistema: str = SISTEMA_PADRAO) -> tuple[Cabec
     if sistema not in SISTEMAS:
         avisos.append(f"sistema de tirante «{sistema}» desconhecido: medidas da DYWIDAG")
     elif sistema != "DYWIDAG":
-        avisos.append(f"{sistema}: sem catálogo no projeto; cabeça com as medidas da DYWIDAG (D-720, hipótese)")
+        avisos.append(f"{sistema}: sem catálogo no projeto; cabeça com as medidas da DYWIDAG (D-780, hipótese)")
     if area_mm2 is None:
         return next(c for c in t if c.nome == "32 WR"), avisos
     for c in t:

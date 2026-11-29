@@ -15,7 +15,7 @@ módulo escolhe:
   ρsw,mín·bw) com bw = h e ρsw,mín = 0,2·fctm/fywk (17.4.1.1.1), s ≤ 0,6d ≤ 30 cm (VSd ≤ 0,67·VRd2) ou 0,3d ≤ 20 cm
   (18.3.3.2), arredondado para baixo ao cm; o menor ø em (6,3; 8; 10) com s ≥ 10 cm.
 
-As regras de escolha das barras são HIPÓTESE (D-721) até o exemplo de detalhamento com tirantes do Eng. Rodrigo.
+As regras de escolha das barras são HIPÓTESE (D-781) até o exemplo de detalhamento com tirantes do Eng. Rodrigo.
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ from estructo.fundacoes.cortinas.motor.cortina import viga_coroamento as VG
 BITOLAS_LONGITUDINAIS = (10.0, 12.5, 16.0, 20.0)       # mm
 BITOLAS_ESTRIBO = (6.3, 8.0, 10.0)                      # mm
 S_FACE_MAX = 0.20                                       # m: entre eixos ao longo da altura (17.3.5.2.3, a da pele)
-S_ESTRIBO_MIN = 0.10                                    # m: espaçamento mínimo prático dos estribos (hipótese D-721)
+S_ESTRIBO_MIN = 0.10                                    # m: espaçamento mínimo prático dos estribos (hipótese D-781)
 FOLGA_D = 0.02                                          # m: d = b − c − 0,02 (a do motor: Øt + Ø/2 estimados)
 
 

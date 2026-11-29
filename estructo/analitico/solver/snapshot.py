@@ -22,7 +22,8 @@ Sem Qt. Um caso de carga do snapshot por chamada; o conjunto de rigidez é o do 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+import pickle
+from dataclasses import dataclass, field, replace
 
 from estructo.analitico import contrato as ct
 from estructo.analitico import vista
@@ -445,6 +446,24 @@ class _Montado:
     avisos: tuple
 
 
+# L.6m2 (28/11/2026, desempenho da grelha não linear): os eixos locais só dependem do v_ref e das pontas; na grelha de
+# Branson a mesma barra volta em cada iteração com outra inércia. Guardados pelos bytes exatos da entrada (o mesmo float
+# bit a bit, com o sinal do zero), com a mesma conta de `vista.eixos_locais`.
+_MEMORIA_EIXOS: dict = {}
+MEMORIA_EIXOS_MAX = 20000
+
+
+def _eixos_locais(b, a, c):
+    chave = pickle.dumps((b.v_ref, a, c), protocol=pickle.HIGHEST_PROTOCOL)
+    e = _MEMORIA_EIXOS.get(chave)
+    if e is None:
+        e = vista.eixos_locais(b, a, c)
+        if len(_MEMORIA_EIXOS) >= MEMORIA_EIXOS_MAX:
+            _MEMORIA_EIXOS.clear()
+        _MEMORIA_EIXOS[chave] = e
+    return e
+
+
 def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
     """O `nucleo.Problema` de um caso do snapshot (rigidez do conjunto do caso e as cargas dele), com o que a leitura
     dos resultados precisa. `Bloqueado` se a tabela de capacidades não permite."""
@@ -481,7 +500,7 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
         pi, pj = pontos[indice[b.no_i]], pontos[indice[b.no_j]]
         a = tuple(pi[k] + oi[k] for k in range(3))
         c = tuple(pj[k] + oj[k] for k in range(3))
-        x, y, z = vista.eixos_locais(b, a, c)
+        x, y, z = _eixos_locais(b, a, c)
         if x == (0.0, 0.0, 0.0):
             raise Bloqueado([_erro("S2-BARRA-NULA", f"barra {b.id} sem comprimento deformável")])
         eixos[b.id] = (x, y, z)
@@ -584,10 +603,18 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str) -> _Montado:
 
 
 def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m6118.AGREGADO_PADRAO,
-                      metodo: str = "auto") -> ResultadoSnapshot:
+                      metodo: str = "auto", normais: dict[str, float] | None = None) -> ResultadoSnapshot:
     """Resolve um caso do snapshot. `Bloqueado` com os diagnósticos se a tabela de capacidades não permite;
-    `nucleo.Mecanismo` se a estrutura é hipostática."""
+    `nucleo.Mecanismo` se a estrutura é hipostática. `normais`: força normal por barra (kN, tração positiva) para a
+    matriz geométrica P-Δ (S.11e, ADR-0015; `p_delta`), a mesma em todos os trechos da barra."""
     m = _montar(snap, caso, agregado)
+    if normais:
+        els = m.problema.elementos
+        for bid, n in normais.items():
+            if bid in m.partes and n:
+                a, b = m.partes[bid]
+                for k in range(a, b + 1):
+                    els[k] = replace(els[k], n_geo=float(n))
     conjunto, mods, partes, eixos, girados, barras, avisos = (m.conjunto, m.mods, m.partes, m.eixos, m.girados,
                                                               m.barras, m.avisos)
     try:

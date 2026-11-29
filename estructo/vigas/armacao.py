@@ -661,6 +661,32 @@ class ArmacaoViga:
     def marca(self, peca) -> int:
         return self.marcas[id(peca)]
 
+    # PG.8 (28/11/2026): as `marcas` são chaveadas pelo id() das peças, que muda quando a armação passa de um processo
+    # de trabalho ao principal (pickle). Na ida, cada chave vira o lugar da peça (lista e índice); na volta, o id da
+    # peça recriada. O número de cada peça é o mesmo; uma marca sem peça na armação (não acontece) se perde.
+    def _pecas_com_lugar(self):
+        for nome in ("barras", "dobradas_cortante", "dobradas", "grampos", "grampos_ancoragem", "estribos"):
+            for i, p in enumerate(getattr(self, nome)):
+                yield (nome, i), p
+        for k, f in enumerate(self.furos):
+            for i, p in enumerate(f.pecas):
+                yield ("furos", k, i), p
+
+    def __getstate__(self):
+        estado = dict(self.__dict__)
+        lugar = {}
+        for lg, p in self._pecas_com_lugar():
+            lugar.setdefault(id(p), lg)
+        # na ordem das marcas (a da numeração), para a armação recriada ficar igual também na ordem
+        estado["marcas"] = [(lugar[k], n) for k, n in self.marcas.items() if k in lugar]
+        return estado
+
+    def __setstate__(self, estado):
+        lugares = estado.pop("marcas", [])
+        self.__dict__.update(estado)
+        pecas = dict(self._pecas_com_lugar())
+        self.marcas = {id(pecas[lugar]): n for lugar, n in lugares if lugar in pecas}
+
     def posicoes(self) -> list[ferros.Posicao]:
         """Uma `ferros.Posicao` por marca, com as quantidades somadas, para a tabela de ferros (`tabela_aco`)."""
         por: dict[int, list] = {}

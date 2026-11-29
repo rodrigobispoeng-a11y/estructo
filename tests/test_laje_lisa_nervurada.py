@@ -42,6 +42,7 @@ from estructo.modelo.comandos_modelador import _vazios_fora
 from estructo.puncao import do_modelo as pdm
 from tests.test_fatia_laje_nervurada import FORMA, _pilar, _retangulo
 
+
 PAR = dm.ParametrosLaje(30.0, 0.025)
 
 
@@ -186,6 +187,7 @@ def test_memoria_do_capitel_sobre_o_pilar(processada):
 
 
 @pytest.mark.norma("NBR 6118", "19.5.2.1", fronteira=True)
+@pytest.mark.usefixtures("plastifica_face_ao_eixo")      # D-377: oráculo da regra anterior
 def test_puncao_no_capitel_c_linha_a_mao():
     proj, ed, cob = lisa(cap=1.2)
     res, avisos = pdm.processar_pavimento(proj, ed, cob.id)
@@ -200,6 +202,7 @@ def test_puncao_no_capitel_c_linha_a_mao():
     assert not p5.erros_capitel and p5.ok
 
 
+@pytest.mark.usefixtures("plastifica_face_ao_eixo")      # D-377: oráculo da regra anterior
 def test_capitel_pequeno_para_o_c_linha_e_para_o_c_duas_linhas():
     proj, ed, cob = lisa(cap=0.5)
     res, avisos = pdm.processar_pavimento(proj, ed, cob.id)

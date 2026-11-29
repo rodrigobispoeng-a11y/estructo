@@ -88,16 +88,20 @@ def materiais(edificio, sapata) -> tuple[fx.Materiais, float]:
 
 
 def calcular_sapata(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gama_reaterro: float,
-                    phi_mm: float = PHI_PADRAO, pelo_motor: bool = False, bitolas=None) -> ResultadoSapata:
+                    phi_mm: float = PHI_PADRAO, pelo_motor: bool = False, bitolas=None,
+                    modelo_contato: str | None = None) -> ResultadoSapata:
     """`combinacoes`: `cargas.CombinacaoSapata` (esforços globais por pilar). `gama_c` e `gama_reaterro` (kN/m³) dos
     critérios. Erro de geometria: `ResultadoSapata.erro`, sem exceção. Associada: pelo motor do SapataCalc (Q.9g4).
     `pelo_motor`: a isolada também pelo motor do SapataCalc (Q.9g4b, fatia de sapatas de 19/11/2026: ordem do Eng.
-    Rodrigo de 15/11/2026, a sapata usa o motor do SapataCalc); sem ele, a cadeia P.6i3d (calculadora)."""
+    Rodrigo de 15/11/2026, a sapata usa o motor do SapataCalc); sem ele, a cadeia P.6i3d (calculadora).
+    `modelo_contato` (critério `sapatas_modelo_contato`, `motor.MODELOS_CONTATO`; None = o automático): no motor, a
+    flexível vai à placa sobre molas calibradas pela sondagem mais próxima."""
     if len(sapata.pilares) > 1 or pelo_motor:
         # `bitolas`: as disponíveis do escritório (`ferros.bitolas_disponiveis`; otimização, item 6)
         from estructo.fundacoes.sapatas.sapatacalc import rules
         with rules.bitolas_permitidas(bitolas):
-            return _calcular_associada(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro, phi_mm)
+            return _calcular_associada(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro, phi_mm,
+                                       modelo_contato)
     try:
         forma, caixa = fx.forma_e_pilar(edificio, pavimento_id, sapata)
         solo = sc.verificar_sapata(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro)
@@ -131,20 +135,55 @@ def calcular_sapata(edificio, pavimento_id: str, sapata, combinacoes, gama_c: fl
     return ResultadoSapata(tuple(solo), tuple(elus), melhor)
 
 
-def _calcular_associada(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro, phi_mm):
+def _calcular_associada(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro, phi_mm,
+                        modelo_contato=None):
     """Q.9g4: a associada pelo motor do SapataCalc; `armadura` fica vazia (o detalhe usa `motor["envoltoria"]`)."""
     from estructo.fundacoes.sapatas import motor as mt
     try:
         solo = sc.verificar_sapata(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro)
         projeto, analise, nomes = mt.calcular(edificio, pavimento_id, sapata, combinacoes, gama_c, gama_reaterro,
-                                              phi_mm)
+                                              phi_mm, modelo_contato or mt.MODELOS_CONTATO[0])
     except ValueError as erro:
         return ResultadoSapata(erro=str(erro))
     elus = tuple(ResultadoELU(r["case"], None, None, str(r.get("error") or ""))
                  for r in analise.get("results") or [] if r.get("nature") == "De cálculo")
     motor = dict(projeto=projeto, analise=analise, nomes=nomes, verificacoes=mt.verificacoes_estruturais(analise),
+                 modelo=str(analise.get("model") or ""), placa="Sapata flexível: placa sobre molas" in str(analise.get("model") or ""),
+                 sem_molas=_sem_molas(projeto, analise), kv=_faixa_kv(analise),
                  envoltoria=mt.envoltoria(projeto, analise, nomes))
     return ResultadoSapata(tuple(solo), elus, _armadura_do_motor(motor["envoltoria"]), motor=motor)
+
+
+def _faixa_kv(analise: dict) -> tuple[float, float] | None:
+    """(kv mínimo, kv máximo) das molas da placa (kN/m³), nas combinações de cálculo; None fora da placa."""
+    kvs = [k for r in analise.get("results") or [] if r.get("nature") == "De cálculo"
+           for k in ((r.get("plate") or {}).get("kv") or [])]
+    return (float(min(kvs)), float(max(kvs))) if kvs else None
+
+
+def modelo_de_contato(r: ResultadoSapata) -> tuple[str, dict] | None:
+    """Fatia «placa sobre molas»: ("placa", {furo, kv}) | ("rígida", {motivo}) | ("base rígida", {}) do resultado
+    pelo motor (kv em kN/m³; a tela converte); None sem o motor."""
+    if r.motor is None:
+        return None
+    if r.motor.get("placa"):
+        return "placa", dict(furo=(r.motor["projeto"].get("boring") or {}).get("name", ""), kv=r.motor.get("kv"))
+    if r.motor.get("sem_molas"):
+        return "base rígida", dict(motivo=r.motor["sem_molas"])
+    if "Sapata rígida" in (r.motor.get("modelo") or ""):
+        return "rígida", {}
+    return "base rígida", {}
+
+
+def _sem_molas(projeto: dict, analise: dict) -> str | None:
+    """Motivo (texto do Estructo) de a sapata flexível ter ficado na base rígida no automático; None se não ficou."""
+    if "sem molas para a placa" not in str(analise.get("model") or ""):
+        return None
+    if projeto.get("boring") is None:
+        return "nenhuma sondagem lançada no edifício"
+    if projeto["footing"].get("depth") is None:
+        return "a sapata não tem a cota de apoio Df"
+    return f"a sondagem {projeto['boring'].get('name')} não dá E e ν das camadas abaixo de Df (correlações do NSPT)"
 
 
 def _armadura_do_motor(env: dict) -> dict:

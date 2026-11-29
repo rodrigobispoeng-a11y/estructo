@@ -2530,5 +2530,9 @@ Regra: só entra o que der resultado igual bit a bit à main (Guilherme-Anna e e
   do Eng. Rodrigo); a elipse com 24 pontos fica como opção
 - [x] PG.20 Voltas da torção do pilar: a busca do arranjo começa pelo da volta anterior (decisão do Eng. Rodrigo,
   29/11/2026); ESBELTO-15 com 2 processos: pilares 2230 → 1412 s, armadura igual em todos os lances
+- [x] PG.21 Uniformização de cada pilar assim que os lances dele ficam prontos, na frente dos lances que faltam:
+  medida no ESBELTO-15 (3 processos) sem ganho (906 s contra 870 s da main); descartada
+- [x] PG.22 Lances refeitos pela uniformização entre lances: o motivo de cada arranjo já recusado com os mesmos
+  argumentos fica guardado no processo; ESBELTO-15 com 3 processos: pilares 870 → 809 s, armadura igual nos 90 lances
 - [ ] PG.11 Pilares retangulares (flexão oblíqua, `elu.aproveitamentos_n_constante`): a memória dividida entre seções
   iguais foi medida sem ganho e descartada (29/11); falta outra ideia que não mude nenhum bit

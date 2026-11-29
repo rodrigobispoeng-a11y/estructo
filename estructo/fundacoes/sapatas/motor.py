@@ -17,6 +17,8 @@ Tradução (o sistema do SapataCalc é o local da sapata com a origem no centro 
   esforço na combinação entra com zeros (o SapataCalc exige a linha);
 - solo: a tensão admissível da sapata (0 = não verificada); sem perfil de recalques nem parâmetros de capacidade
   (as verificações geotécnicas do modelo continuam as de `cargas.verificar_sapata`);
+- ancoragem (fatia de 28/11/2026): malha automática cuja ancoragem não cabe passa à bitola menor
+  (`materials.ancoragem_reduz_phi`, desligado no SapataCalc);
 - materiais: fck e fyk da sapata (ou os do edifício), γc = 1,4 e γs = 1,15 (NBR 6118:2023, 12.4.1), Ø da malha,
   estribos de punção e de cortante habilitados com Ø 8 (o padrão do SapataCalc); contato rígido (o modelo de placa
   pede o perfil de recalques).
@@ -108,7 +110,7 @@ def projeto(edificio, pavimento_id: str, sapata, combinacoes, gama_c: float, gam
              rigid_contact=True,
              materials=dict(fck=float(mat.fck), fyk=float(mat.fyk), gamma_c=1.4, gamma_s=1.15,
                             bar_diameter=float(phi_mm), alpha_e=1.0, column_bar_diameter=None,
-                            transverse_reinforcement=True, stirrup_diameter=PHI_ESTRIBO),
+                            transverse_reinforcement=True, stirrup_diameter=PHI_ESTRIBO, ancoragem_reduz_phi=True),
              settlement=None, plate=pj.new_plate(), bearing=None, info=pj.new_info(), boring=None, batch=None,
              lever=None)
     pj.validate(p)

@@ -15,6 +15,17 @@ def _modelo():
     return p, p.edificios[0]
 
 
+def _espera_miniatura(qtbot, j, chave):
+    """Espera a miniatura; se o prazo acaba, diz o que segurou (lotes do CI, 29/11/2026)."""
+    import pytestqt.exceptions
+    from estructo_ui.mcp_sessao import interface_ocupada
+    try:
+        qtbot.waitUntil(lambda: j.miniaturas_modelo().obter_imagem(chave) is not None, timeout=20000)
+    except pytestqt.exceptions.TimeoutError as erro:
+        raise AssertionError(f"miniatura {chave} não saiu: ocupada={interface_ocupada()!r}, "
+                             f"barra={j.statusBar().currentMessage()!r}, pedidas={j._miniaturas_pedidas!r}") from erro
+
+
 def _difere(a: QColor, b: QColor, tol: int = 24) -> bool:
     return max(abs(a.red() - b.red()), abs(a.green() - b.green()), abs(a.blue() - b.blue())) > tol
 
@@ -74,7 +85,7 @@ def test_janela_abre_o_3d_e_a_planta_e_a_lista_mostra_as_miniaturas(qtbot, tmp_p
     j.show()
     j.definir_projeto(p)
     j.selecionar_na_arvore(("edificio", e.id))                       # Início com o 3D do edifício
-    qtbot.waitUntil(lambda: j.miniaturas_modelo().obter_imagem(mm.chave_edificio(e.id)) is not None, timeout=20000)
+    _espera_miniatura(qtbot, j, mm.chave_edificio(e.id))
     lista = j.itens.lista
     item = next(lista.topLevelItem(i).child(k) for i in range(lista.topLevelItemCount())
                 for k in range(lista.topLevelItem(i).childCount())
@@ -90,8 +101,7 @@ def test_janela_abre_o_3d_e_a_planta_e_a_lista_mostra_as_miniaturas(qtbot, tmp_p
     # a planta aberta no modelador vira a miniatura do pavimento
     pav = e.pavimentos[0]
     j.pedir_miniatura(("pavimento", e.id, pav.id))
-    qtbot.waitUntil(lambda: j.miniaturas_modelo().obter_imagem(mm.chave_pavimento(e.id, pav.id)) is not None,
-                    timeout=20000)
+    _espera_miniatura(qtbot, j, mm.chave_pavimento(e.id, pav.id))
     # salvar grava as miniaturas na pasta do projeto e as refaz
     obra = tmp_path / "Obra.estr"
     j.caminho_projeto = str(obra)
@@ -122,6 +132,5 @@ def test_miniatura_espera_o_menu_aberto_fechar(qtbot):
     assert QApplication.activePopupWidget() is menu
     assert j.miniaturas_modelo().obter_imagem(mm.chave_pavimento(e.id, pav.id)) is None
     menu.close()
-    qtbot.waitUntil(lambda: j.miniaturas_modelo().obter_imagem(mm.chave_pavimento(e.id, pav.id)) is not None,
-                    timeout=20000)
+    _espera_miniatura(qtbot, j, mm.chave_pavimento(e.id, pav.id))
     j.close()

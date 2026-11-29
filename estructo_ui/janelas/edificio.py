@@ -660,7 +660,7 @@ class JanelaEdificio(QDialog):
             explicacao.setObjectName(f"explicacaoModelo{chave}")
             explicacao.setWordWrap(True)
             caixa_modelo.addWidget(explicacao)
-        nota = QLabel("A análise ainda não existe (G05 e G08); a escolha fica gravada no edifício.")
+        nota = QLabel("A escolha fica gravada no edifício e vale no próximo Processar.")
         nota.setWordWrap(True)
         nota.setStyleSheet(f"color:{CORES.texto_secundario};")
         caixa_modelo.addWidget(nota)
@@ -1058,9 +1058,9 @@ class JanelaEdificio(QDialog):
         form.addRow("S3 (fator estatístico)", self.s3)
         form.addRow("Observação", self.observacao_vento)
         lado.addLayout(form)
-        nota = QLabel("Fatores da NBR 6123, informados (edição a confirmar). O S2 em função da altura e as forças de vento entram no G05; aqui ficam os dados. "
+        nota = QLabel("Fatores da NBR 6123:2023, informados. "
                       "A sugestão do mapa é a maior das duas isopletas vizinhas (hipótese conservadora) e só vale "
-                      "depois de “Usar a sugestão” (DUVIDAS D-13 e D-15).")
+                      "depois de “Usar a sugestão”.")
         nota.setWordWrap(True)
         nota.setStyleSheet(f"color:{CORES.texto_secundario};")
         lado.addWidget(nota)
@@ -1132,14 +1132,14 @@ class JanelaEdificio(QDialog):
         texto_sat = f"{formatar_numero(de_interna(gsat, 'peso_especifico', campo_sat.unidade), 2)} {campo_sat.unidade}"
         campo_sat.editor.setPlaceholderText(f"do critério ({texto_sat})")
         campo_sat.editor.setToolTip(f"Vazio = o critério \"Muros: γsat padrão do aterro\" ({texto_sat} neste "
-                                    "edifício), configurável na Central de critérios (D-271).")
+                                    "edifício), configurável na Central de critérios.")
         caixa.addWidget(aterro)
         caixa.addWidget(cargas)
         nota = QLabel("Dados do solo para os muros de arrimo do edifício. O empuxo de terra é um caso de carga permanente "
-                      "próprio e a sobrecarga q no aterro um caso variável próprio; a Análise monta os casos (D-193). "
+                      "próprio e a sobrecarga q no aterro um caso variável próprio; a Análise monta os casos. "
                       "Cada muro pode sobrepor estes valores no painel Propriedades (vazio = o do edifício). "
                       "Nível d'água em cota absoluta, como as cotas dos pavimentos; vazio = sem água (γsat só entra "
-                      "com água). Padrões do MuroCalc; γsat vazio = o critério Muros: γsat padrão do aterro (D-271). Faixas: γ > 0, γsat ≥ γ, "
+                      "com água). Padrões do MuroCalc; γsat vazio = o critério Muros: γsat padrão do aterro. Faixas: γ > 0, γsat ≥ γ, "
                       "0 ≤ φ' < 50°, c' ≥ 0, 0 ≤ δ ≤ φ', q ≥ 0.")
         nota.setObjectName("notaEmpuxo")
         nota.setWordWrap(True)
@@ -1175,7 +1175,7 @@ class JanelaEdificio(QDialog):
         apagar.setObjectName("apagarCasoVento")
         self.botao_calcular_ca = QPushButton("Calcular Ca")
         self.botao_calcular_ca.setObjectName("calcularCa")
-        self.botao_calcular_ca.setToolTip("Ca de cada caso pelas dimensões do edifício (NBR 6123:2023, 6.1.2; D-472).")
+        self.botao_calcular_ca.setToolTip("Ca de cada caso pelas dimensões do edifício (NBR 6123:2023, 6.1.2).")
         for b in (inserir, apagar, self.botao_calcular_ca):
             botoes.addWidget(b)
         botoes.addStretch(1)
@@ -1204,7 +1204,7 @@ class JanelaEdificio(QDialog):
         caixa.addWidget(self.casos_nas_plantas)
         self.nota_ca = QLabel("Ângulo a partir do eixo X do edifício, anti-horário. Ca digitado ou por «Calcular Ca» "
                               "(dimensões do edifício); vazio = não informado. Cota inicial vazia = o vento atua "
-                              "no edifício todo. As forças de vento entram no G05.")
+                              "no edifício todo.")
         self.nota_ca.setObjectName("notaCa")
         self.nota_ca.setWordWrap(True)
         self.nota_ca.setStyleSheet(f"color:{CORES.texto_secundario};")
@@ -1250,7 +1250,7 @@ class JanelaEdificio(QDialog):
             linhas += [f"   aviso: {a}" for a in d.avisos]
             detalhes.append(f"{graus}: {res.motivo}")
         if linhas:          # cabeçalho uma vez; h/ℓ1 e ℓ1/ℓ2 de cada caso na dica, para a nota caber na aba
-            linhas.insert(0, f"Ca pela NBR 6123:2023, 6.1.2, {figura} (D-472):")
+            linhas.insert(0, f"Ca pela NBR 6123:2023, 6.1.2, {figura}:")
         self.nota_ca.setText("\n".join(linhas) or "Nenhum caso de vento na tabela.")
         self.nota_ca.setToolTip("\n".join(detalhes))
 

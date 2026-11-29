@@ -546,7 +546,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - Resposta parcial (Eng. Rodrigo, 12/11/2026 09h00): enviou 12 referências, catalogadas em
   `docs/blocos/REFERENCIAS-BLOCOS.md` (Gomes 2015, Macedo 2022, Santos et al. 2019, CRSI 2015, Bavaresco 2016, van de
   Graaf 2006, CEB-FIP 1970, CSFM 2020, Araújo e outras). Os livros da lista acima não vieram.
-- Estado: respondida em parte; segue aberta para os livros da lista. (28/11/2026: IBRACON v. 2, 2023, catalogado e usado no Q.5a2; o Q.3a2 ainda espera um livro com exemplo de reações.)
+- Estado: respondida em parte; segue aberta para os livros da lista. (28/11/2026: IBRACON v. 2, 2023, catalogado e usado no Q.5a2; o Q.3a2 foi fechado com Alonso, *Exercícios de fundações*, p. 87–88, no #718; o Fusco, *Técnica de armar*, foi pedido para o Q.5j2.)
 
 ## D-207 — Rigidez das molas das estacas (aberta, 12/11/2026, Q.0)
 

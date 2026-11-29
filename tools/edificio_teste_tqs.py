@@ -8,7 +8,8 @@ O mesmo modelo é calculado pelos dois programas: ele é montado no Estructo, en
 - Parte 1 (este arquivo): malha 5 × 3 a cada 5 m do CT-D4, Fundação e 7 plantas (Piso 1 a Piso 3, Tipo com 4
   repetições, Cobertura) de 3,00 m, 24 m de altura. Piso 1 em laje lisa de 20 cm sem vigas internas (P7, P8 e P9 no
   meio da laje); demais plantas com vigas 15/50 na malha, laje maciça de 12 cm e uma viga 15/40 em x = 7,5 que cruza
-  a de y = 5 fora de pilar (cruzamento em X sem escolha, D-991). Pilares 30 × 30 até o Piso 3 e 25 × 25 no Tipo e na
+  a de y = 5 fora de pilar (no cruzamento em X a V9 apoia na V5, apoio escolhido no Estructo; com `--d991`, sem
+  escolha, para conferir a regra D-991 do TQS). Pilares 30 × 30 até o Piso 3 e 25 × 25 no Tipo e na
   Cobertura (no TQS, γz 1,17/1,19; no Estructo passa de 1,3 e os pilares param sem P-Δ: é um dos achados); P6 pilar-parede 20 × 200 (CT-D4, Mz com
   vento em y). Com `--l-u`, P1 em L e P5 em U (CT-D6, rodada própria: a G7 do Estructo ainda recusa pilar
   assimétrico). Cargas 0,20 tf/m² permanente e 0,30 tf/m² acidental em todas as lajes, valores redondos em tf/m²
@@ -22,6 +23,7 @@ O mesmo modelo é calculado pelos dois programas: ele é montado no Estructo, en
 Nada aqui é projeto: são dados de entrada de teste.
 
 Uso: python -m tools.edificio_teste_tqs [destino.estr] [--p-delta] [--l-u] [--d991] [--parte2]
+     [--sem-horizontais]   (rodada só vertical: sem vento e sem desaprumo, nos dois programas)
 """
 from __future__ import annotations
 
@@ -162,11 +164,14 @@ def edificio_teste(l_u: bool = False, d991: bool = False, parte2: bool = False) 
     return e
 
 
-def projeto_teste(p_delta: str = "nunca", l_u: bool = False, d991: bool = False, parte2: bool = False) -> Projeto:
-    """`p_delta`: critério `p_delta_aplicar` («nunca» na rodada base, «sempre» na do P-Δ); `l_u`: pilares em L e U."""
+def projeto_teste(p_delta: str = "nunca", l_u: bool = False, d991: bool = False, parte2: bool = False,
+                  horizontais: bool = True) -> Projeto:
+    """`p_delta`: critério `p_delta_aplicar` («nunca» na rodada base, «sempre» na do P-Δ); `l_u`: pilares em L e U;
+    `horizontais` False: critério `analise_acoes_horizontais` = 0 (sem vento e sem desaprumo, D-368; rodada só vertical
+    pedida pela frente da grelha em 29/11/2026)."""
     e = edificio_teste(l_u, d991, parte2)
     proj = Projeto(obra=Obra("Rodadas de validação TQS"), edificios=[e])
-    proj.criterios.append(Criterio("analise_acoes_horizontais", 1.0, "edifício", e.id))
+    proj.criterios.append(Criterio("analise_acoes_horizontais", 1.0 if horizontais else 0.0, "edifício", e.id))
     proj.criterios.append(Criterio("p_delta_aplicar", p_delta, "edifício", e.id))
     return proj
 
@@ -175,7 +180,7 @@ def main(argv: list[str]) -> int:
     args = [a for a in argv[1:] if not a.startswith("--")]
     destino = Path(args[0]) if args else DESTINO
     proj = projeto_teste("sempre" if "--p-delta" in argv else "nunca", "--l-u" in argv, "--d991" in argv,
-                         "--parte2" in argv)
+                         "--parte2" in argv, "--sem-horizontais" not in argv)
     destino.parent.mkdir(parents=True, exist_ok=True)
     if destino.exists():
         destino.unlink()

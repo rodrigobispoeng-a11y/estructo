@@ -25,6 +25,9 @@ def test_edificio_de_teste_valido_e_com_a_analise_ligada():
     assert [(c["angulo"], c["ca"]) for c in an["vento"]["casos"]] == [(90.0, 1.3), (270.0, 1.3), (0.0, 1.0),
                                                                       (180.0, 1.0)]
     assert projeto_teste("sempre").criterios[-1].valor == "sempre"
+    pv = projeto_teste(horizontais=False)
+    vert = ida.pacote(pv.edificios[0], pv)["analise"]
+    assert vert["acoes_horizontais"] is False and vert["vento"] is None     # rodada só vertical (sem vento/desaprumo)
     # cargas redondas em tf/m² (o LDF do TQS escreve duas casas): 0,20 permanente
     laje = pac["plantas"][1]["lajes"][0]
     assert laje["cargas"]["G"] == pytest.approx(G_LAJE)

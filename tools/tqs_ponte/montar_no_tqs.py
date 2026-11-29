@@ -381,6 +381,11 @@ class Montador:
             self.log(f"critérios de comparação: modelo IV, vento V0 {av['v0']:g} m/s, S1 {av['s1']:g}, categoria "
                      f"{av['categoria']}, classe {av['classe']}, S3 {av['s3']:g}, {len(tqs)} casos (excentricidade "
                      f"do Estructo {av.get('excentricidade', 0):g} %)")
+        if analise.get("acoes_horizontais") is False:
+            # D-368: sem ações horizontais no Estructo = sem vento e sem desaprumo; no TQS, zero casos de desaprumo
+            # (TQSBuild.loads.outOfPlumbCases, pedido da frente da grelha em 29/11/2026: rodada só vertical)
+            ed.loads.outOfPlumbCases = 0
+            self.log("critérios de comparação: sem desaprumo (ações horizontais desligadas no Estructo)")
         p_delta = analise.get("p_delta") == "sempre"
         ed.model.secondOrderEfect = 1 if p_delta else 0
         self.log(f"2ª ordem global no TQS: {'P-Δ' if p_delta else 'γz'} (critério do Estructo: "

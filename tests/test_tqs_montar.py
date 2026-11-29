@@ -419,6 +419,12 @@ def test_montador_liga_o_vento_do_estructo_e_o_p_delta(tmp_path):
     mt.Montador(B, SimpleNamespace(), log=lambda s: None)._analise(ed, {"p_delta": "γz > 1,3"})
     assert ("ed.loads.windloads.SetWindLoadParametersNBR", (30.0, 1.0, 2, 1.0, 1, 0)) in [c for c in log if len(c) == 2]
     assert ("ed.model.secondOrderEfect", "=", 0) in log
+    assert not any(c[0] == "ed.loads.outOfPlumbCases" for c in log)     # sem o critério, o desaprumo fica como está
+    # D-368: ações horizontais desligadas = sem vento e sem desaprumo (zero casos de desaprumo no TQS)
+    log.clear()
+    mt.Montador(B, SimpleNamespace(), log=lambda s: None)._analise(ed, {"acoes_horizontais": False, "vento": None})
+    assert ("ed.loads.windloads.SetWindLoadParametersNBR", (30.0, 1.0, 2, 1.0, 1, 0)) in [c for c in log if len(c) == 2]
+    assert ("ed.loads.outOfPlumbCases", "=", 0) in log
     # D-367: com excentricidade, dois casos por ângulo no TQS, +e e −e
     log.clear()
     com_e = {**analise, "vento": {**analise["vento"], "excentricidade": 7.5}}

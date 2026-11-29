@@ -31,6 +31,7 @@ from typing import Iterable, Sequence
 
 from estructo.geometria import poligonos as pg
 from estructo.geometria import snaps
+from estructo.modelo.elementos import recebe_no_x  # noqa: F401  (D-991, reexportada para a planta)
 from estructo.geometria.solidos import (_anti_horario, contorno_do_pilar, faixa_viga, faixas_da_polilinha, eixo_no_centroide,
                                         retangulo_pilar)
 
@@ -1223,6 +1224,7 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
     vigas = _figuras_vigas(pavimento, "ativo", [f.contornos[0] for f in pilares
                                                  if f.contornos and f.situacao in ("passa", "morre")])
     escolhidos = {v.id: set(v.apoios) for v in pavimento.vigas}            # J.2c: apoios definidos pelo usuário
+    _receber_no_x(pavimento.vigas, pilares, escolhidos)                     # D-991: X sem escolha, a mais alta recebe
     # pedido de 10/11/2026 09h17: a ponta que encosta na face do pilar também apoia (o eixo pode ficar fora dele)
     from estructo.modelo import consistencia_planta as cp
     secoes = [(f.contornos[0], cp._caixa(f.contornos[0])) for f in pilares if f.contornos and f.contornos[0]]
@@ -1245,6 +1247,27 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
              for f in vigas]
     vigas = [replace(f, marcas_apoio=marcas_de_apoio(f, vigas, pilares, escolhidos)) for f in vigas]
     return saida + vigas + pilares
+
+
+def _receber_no_x(vigas_pav, pilares: Sequence[Figura], escolhidos: dict[str, set[str]]) -> None:
+    """D-991: no cruzamento em X fora de pilar, sem escolha entre as duas vigas, a viga que `recebe_no_x` aponta entra
+    como apoio da outra em `escolhidos` (o símbolo, os vãos e a marca «*» seguem dela). Vigas iguais ficam como estão."""
+    lista = [v for v in vigas_pav if len(v.pontos) >= 2]
+    caixas = [_caixa_eixo(v.pontos) for v in lista]
+    for i, a in enumerate(lista):
+        for j in range(i + 1, len(lista)):
+            b = lista[j]
+            if not _caixas_tocam(caixas[i], caixas[j]):
+                continue
+            if b.id in escolhidos.get(a.id, ()) or a.id in escolhidos.get(b.id, ()):
+                continue
+            achado = ponto_de_encontro(a.pontos, b.pontos)
+            if achado is None or achado[1] != "X" or _no_pilar(achado[0], pilares):
+                continue
+            quem = recebe_no_x(a, b)
+            if quem is not None:
+                apoiada, recebe = (b, a) if quem == a.id else (a, b)
+                escolhidos.setdefault(apoiada.id, set()).add(recebe.id)
 
 
 def ponto_de_encontro(a: Sequence[Ponto], b: Sequence[Ponto], tol: float = 1e-3) -> tuple[Ponto, str] | None:

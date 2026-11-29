@@ -35,7 +35,7 @@ from estructo.geometria import secoes as sec
 from estructo.geometria.solidos import contorno_do_pilar
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import pilar_inclinado as pi
-from estructo.modelo.elementos import plantas_do_pilar, secao_em, secoes_ao_longo, trechos_do_pilar
+from estructo.modelo.elementos import recebe_no_x, plantas_do_pilar, secao_em, secoes_ao_longo, trechos_do_pilar
 
 GERADOR = "estructo.portico 1 (K.2)"
 CORPO = "1"
@@ -535,8 +535,9 @@ class _Gerador:
                             apoiada = True
                         elif v.id in outra.apoios:
                             apoiada = False
-                        else:             # sem escolha: a ponta sobre o meio da outra apoia (T), D-30
-                            apoiada = forma == "T" and ponta_de == v.id
+                        else:             # sem escolha: a ponta sobre o meio da outra apoia (T), D-30; X: D-991
+                            apoiada = (forma == "T" and ponta_de == v.id) or (
+                                forma == "X" and recebe_no_x(r, dados[outra.id][1]) == outra.id)
                         engastada = (r.engaste_inicio if s <= 1e-3 else r.engaste_fim) if ponta else True
                         est = _Estacao(s, s, "viga")
                         est.encontros.append((outra.id, ponto, apoiada and ponta and not engastada))

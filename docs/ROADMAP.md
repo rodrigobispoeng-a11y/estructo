@@ -619,10 +619,10 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
   - [x] M.3a Sem tela: `processar` (global pelos motores validados, sem detalhamento, sem mexer no modelo) e
     `resultados_processamento` (resumo por elemento, desatualizado pelas assinaturas do plano); categoria
     Processamento no catálogo; com tela, recusado até o M.3b
-  - [ ] M.3b Com tela: `processar` pela janela de andamento (fora da linha da interface, Cancelar), resultados para a
-    Central pelo mesmo caminho do Processar
-  - [ ] M.3c Resultados por elemento: armadura adotada e calculada, esforços de cálculo e verificações de uma viga, um
-    pilar, uma sapata ou um bloco (unidades da borda: tf, cm)
+  - [x] M.3b Com tela: `processar` pela janela de andamento (fora da linha da interface, Cancelar), resultados para a
+    Central pelo mesmo caminho do Processar; cada ferramenta da IA na barra de estado e na «Atividade da IA» do painel
+  - [x] M.3c Resultados por elemento: `tabela_resultados` (vigas, pilares, sapatas, blocos) e `resultado_elemento`,
+    as mesmas linhas das telas «Resultados de …» (armadura, esforços de cálculo, verificações), forças em tf
 - [ ] M.4 Documentação pela IA (depois do G11A): detalhar elementos, listar e emitir folhas (DXF e PDF)
 
 ## Fase N — Objetos de volumetria (PLANEJAMENTO 15.4, pedido de 10/11/2026)
@@ -1589,6 +1589,19 @@ Dúvidas D-200 a D-219.
   entre as bielas e a pressão de contato, taxa, equilíbrio do nó) e das reações (método, parcelas do R1, força e
   momento na cabeça, equilíbrio vertical conferido fora do método); o botão segue a aba à vista (captura em
   docs/capturas/Q.8b10-por-que-nos-reacoes.png)
+- [x] Q.8b11 Campo de tensões no visual do All-Block: clique num ponto do sólido lê o nó mais próximo (campo
+  escolhido, compressão σ3 e tração σ1, em MPa, e a posição) com marcador e texto que segue a câmera; barra de cores
+  clicável (um clique apaga ou devolve a faixa, dois cliques deixam só ela e as de cima, e o seletor «Apagar k de 10
+  faixas» acompanha) (capturas em docs/capturas/Q.8b11-leitura-ponto.png e Q.8b11-faixas-clicaveis.png)
+- [x] Q.8b12 Campo de tensões na apresentação do mapa topológico (B5), com cores próprias (pedido do Eng. Rodrigo,
+  28/11): escala azul → vermelho, isolinhas cinza nos limites das faixas, faixas apagadas recortadas dentro dos
+  elementos e suavizadas (camadas aninhadas, as de fora semitransparentes), notas abaixo da barra («além de …: cor do
+  fim», «k de 10 faixas apagadas»), tensões principais em traços curtos de comprimento inteiro com a cor até o
+  percentil 98 e barra própria, casca clara da principal sobre o concreto em sombra (captura em
+  docs/capturas/Q.8b12-campo-como-mapa-topologico.png)
+- [x] Q.8b13 Barra de cores como a das referências: hachura nas faixas apagadas, marca do fcd (D-699) na compressão
+  (acima da escala vai para as notas) e botão «Mostrar todas as faixas» (captura em
+  docs/capturas/Q.8b13-barra-hachura-fcd.png)
 - [ ] Q.8b Visualizador: cortes 2D, comparação de métodos lado a lado, verificações (Q.5f/Q.6), campos de tensão no
   visual do All-Block, ligação com a janela principal (bloco escolhido na planta de fundação); planta com o
   aproveitamento das estacas em cor, cotas e troca combinação/envoltória; 3D com triedro, tipo dos nós (CCC/CCT/CTT,

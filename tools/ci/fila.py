@@ -430,7 +430,9 @@ def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | 
             if estado == "vermelho" and atras == 0:
                 continue
             candidatos.append(pr)
-        if em_curso:
+        # conferir de novo: o laço acima leva minutos (CI de cada PR, mesclagens) e outra fila pode ter disparado um
+        # lote nesse meio tempo; sem isso o mesmo lote rodava duas vezes e segurava a fila (29/11/2026)
+        if em_curso or lote_em_curso(api, rodada_atual):
             log("lote em curso; os prontos esperam o próximo lote")
         elif len(candidatos) >= LOTE_MINIMO:
             membros = montar_lote(api, main, candidatos, log)

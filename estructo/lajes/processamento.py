@@ -86,14 +86,6 @@ def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
         bitola_minima_negativo=float(_crit(projeto, edificio, "lajes_negativo_bitola_minima", pavimento.id)))
 
 
-def _sem_padrao_macica(par: dm.ParametrosLaje) -> dm.ParametrosLaje:
-    """A série de espaçamentos e a menor bitola do negativo da prancha 016 (D-960) valem só para a maciça: a
-    treliçada e a nervurada seguem as regras já aprovadas (#559, #570; a capa de 4 cm com a tela não comporta a troca
-    sem rever a D-448)."""
-    import dataclasses
-    return dataclasses.replace(par, espacamentos=(), bitola_minima_negativo=0.0)
-
-
 def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=None,
                         lajes: list[str] | None = None) -> ProcessamentoLajes:
     """As lajes maciças da planta (ou só as de `lajes`, ids). `proc`: a grelha já resolvida
@@ -106,7 +98,6 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     res = ProcessamentoLajes(pavimento_id, proc)
     par = parametros(projeto, edificio, pav)
-    par_capa = _sem_padrao_macica(par)          # treliçada e nervurada: sem a série e o φ mínimo da maciça (D-960)
     lam = float(_crit(projeto, edificio, "lajes_lambda_uma_direcao", pav.id))
     malha = float(_crit(projeto, edificio, "grelha_espacamento_macica", pav.id))
     dobra = bool(_crit(projeto, edificio, "lajes_positivo_dobra_extremo", pav.id))
@@ -143,11 +134,11 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         lp = LajeProcessada(laje.id, laje.nome, faixas_editadas=[dict(f) for f in laje.faixas_editadas])
         res.lajes[laje.id] = lp
         if laje.tipo == "Treliçada":
-            _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par_capa, malha, cob_viga, lam, trelicas, adicionais,
+            _trelicada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, lam, trelicas, adicionais,
                        dobra, submultiplo, minimo, dobra_viga, (pm1, pm2, demais), tela, reforco)
             continue
         if laje.tipo == "Nervurada":
-            _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par_capa, malha, cob_viga, lam, dobra, submultiplo,
+            _nervurada(lp, laje, edificio, pav, ocorrencia, proc, par, malha, cob_viga, lam, dobra, submultiplo,
                        minimo, dobra_viga, (pm1, pm2, demais), nervuradas)
             continue
         if laje.tipo != "Maciça" or laje.nervura is not None:
@@ -331,7 +322,7 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                     continue
                 sec = ta.secao if ta.secao.h <= tb.secao.h else tb.secao
                 m = max(lp.momentos.negativo.get(lado, 0.0), lb.momentos.negativo.get(lado_b, 0.0))
-                cam = tl.negativo(lp.painel, lado, ta.direcao, m, sec, _sem_padrao_macica(par), borda=False,
+                cam = tl.negativo(lp.painel, lado, ta.direcao, m, sec, par, borda=False,
                                   papel=dm.NEGATIVA_CONTINUIDADE)
             elif lp.nervurada is not None or lb.nervurada is not None:
                 # fatia 6 (D-500 item 6): nervurada com vizinha: a nervura com a mesa tracionada governa (a de menor
@@ -340,7 +331,7 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
                 secs = [q.nervurada.secoes[d] for q in (lp, lb) if q.nervurada is not None]
                 sec = min(secs, key=lambda q: q.h).como_vigota()
                 m = max(lp.momentos.negativo.get(lado, 0.0), lb.momentos.negativo.get(lado_b, 0.0))
-                cam = tl.negativo(lp.painel, lado, d, m, sec, _sem_padrao_macica(par), borda=False,
+                cam = tl.negativo(lp.painel, lado, d, m, sec, par, borda=False,
                                   papel=dm.NEGATIVA_CONTINUIDADE)
             else:
                 cam = dm.dimensionar_continuidade(lp.painel, lado, lp.momentos.negativo.get(lado, 0.0), lb.painel,

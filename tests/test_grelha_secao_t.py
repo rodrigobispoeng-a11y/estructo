@@ -70,3 +70,22 @@ def test_viga_sem_laje_ao_lado_fica_retangular():
     cob.lajes.remove(laje)
     s = _gerar(proj, ed, cob)
     assert all(x.forma == "Retangular" for x in _secoes_das_vigas(s, _vigas(cob)["V1"]))
+
+
+def test_portico_das_mesas_uma_vez_no_global_mesma_grelha(monkeypatch):
+    """PG.7 (28/11/2026): dentro de `mesas_guardadas()` (o processamento global), o pórtico das mesas sai uma vez por
+    edifício e critérios; a grelha gerada é a mesma (mesmo hash) que fora do contexto. Mudou o critério, gera de novo."""
+    from estructo.analitico import grelha, portico
+    proj, ed, cob, _laje = _caso()
+    fora = _gerar(proj, ed, cob)
+    original, chamadas = portico.gerar, []
+    monkeypatch.setattr(portico, "gerar", lambda p, e: chamadas.append(1) or original(p, e))
+    with grelha.mesas_guardadas():
+        a, b = _gerar(proj, ed, cob), _gerar(proj, ed, cob)
+        assert len(chamadas) == 1
+        proj.criterios.append(Criterio("grelha_espacamento_macica", 0.5, "edifício", ed.id))
+        _gerar(proj, ed, cob)
+        assert len(chamadas) == 2
+    assert a.hash == b.hash == fora.hash
+    _gerar(proj, ed, cob)                                         # fora do contexto: gera a cada chamada
+    assert len(chamadas) == 3

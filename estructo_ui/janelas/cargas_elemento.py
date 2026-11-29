@@ -71,7 +71,7 @@ class JanelaCargasElemento(QDialog):
         self.botao_biblioteca = QPushButton("Da biblioteca…")
         self.botao_remover = QPushButton("Remover")
         self.botao_parede = QPushButton("Parede…")
-        self.botao_parede.setToolTip("Parede pré-definida: escolha o tipo e informe só a altura (D-463)")
+        self.botao_parede.setToolTip("Parede pré-definida: escolha o tipo e informe só a altura")
         self.botao_parede.setVisible(tipo == "Viga")
         for b in (self.botao_adicionar, self.botao_parede, self.botao_biblioteca, self.botao_remover):
             botoes.addWidget(b)
@@ -129,7 +129,7 @@ class JanelaCargasElemento(QDialog):
         self.botao_adicionar_linear = QPushButton("Adicionar parede")
         self.botao_remover_linear = QPushButton("Remover parede")
         self.botao_parede_linear = QPushButton("Parede pré-definida…")
-        self.botao_parede_linear.setToolTip("Escolha o tipo e informe só a altura; depois digite os pontos (D-463)")
+        self.botao_parede_linear.setToolTip("Escolha o tipo e informe só a altura; depois digite os pontos")
         for b in (self.botao_adicionar_linear, self.botao_parede_linear, self.botao_remover_linear):
             botoes.addWidget(b)
         botoes.addStretch(1)

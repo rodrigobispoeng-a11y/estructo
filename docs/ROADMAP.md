@@ -602,8 +602,11 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
       pórtico de viga rígida; D-373)
     - [x] S.11e4 2ª ordem global (0,95·γz ou P-Δ) também nas ações na fundação de ELU (`acoes_na_fundacao`, sapatas e
       blocos, D-374) e nas lâminas dos pilares-parede (mesmo caminho das estações da S.11e2)
-    - [ ] S.11e3 Comparação do RM2M1 e dos esforços do P-Δ com o PORALF do Mod-Padrão (CT-11), com o critério do vento
-      ligado (D-368); fecha D-372 e D-373
+    - [x] S.11e3a Edifício de validação da ponte (EST-TESTE-VALIDACAO, TQS V26): γz dos casos de vento e diagnóstico do
+      1,33; regra de 30 % entre vento e desaprumo (11.3.3.4.1, critério `desaprumo_regra_30`, D-376) e H com o
+      pavimento repetido no topo
+    - [ ] S.11e3 Comparação do RM2M1 e dos esforços do P-Δ com o PORALF (CT-11; R2 da ponte, com a categoria do vento
+      corrigida na ida), com o critério do vento ligado (D-368); fecha D-372 e D-373
 - [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam as cargas da Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)
@@ -932,6 +935,9 @@ dos apps da família como referência de aceite. Só DXF até o ADR da bibliotec
   - [x] P.6d3 Módulo de punção no editor de armaduras de lajes (L.8), aberto pelo pilar sob a laje
     28/11/2026: «Punção no pilar» no editor de armaduras de lajes (janela de resumo), PR #745; ok visual em 28/11/2026
   - [ ] P.6d4 [validação] Caso comparativo com o DXF do CalcPunc nas tolerâncias aceitas
+    - [x] P.6d4a Comparação automática com o CalcPunc original (entrada, resultado, memorial, detalhamento e DXF) em
+      12 casos (`tests/test_puncao_comparativo_calcpunc.py`, `docs/validacao/casos/P6D4-PUNCAO-CALCPUNC.md`).
+      29/11/2026; AGUARDA VALIDAÇÃO das tolerâncias (D-494)
   - [x] P.6d2b Duas lajes de h diferentes no pilar: punção pela menor h (D-490, revisão). 28/11/2026, PR #745
   - [x] P.6d5 Pilar com viga chegando (regra D43/D54/D55 do CalcPunc) e FSd da laje sem o cortante das vigas no nó
     (D-491). 28/11/2026 no PR #745 (commits rotulados «P.6d4»/«P.6d4b» por engano de numeração); ok visual em 28/11/2026
@@ -1418,8 +1424,9 @@ Esforços importados do TQS antes do solver próprio (G04T); próprios depois do
     cortante e detalhe (fatia 8, D-502)
   - [x] L.10n4 Laje lisa nervurada com capitel nos pilares: momento da faixa no capitel, negativo além dele, nervura
     na face, punção (CalcPunc) com C′ e C″ dentro do capitel e detalhe (fatia 9, D-503)
-  - [ ] L.10n5 Laje lisa nervurada sem viga de contorno (pilares de borda e canto: grelha G11 da borda) e capitel não
-    retangular
+  - [x] L.10n5 Laje lisa nervurada sem viga de contorno: borda livre, pilar rente à borda (G11), faixa maciça com um
+    negativo por pilar, punção de borda e canto (D-504)
+  - [ ] L.10n6 Capitel não retangular; armadura de borda livre (20.2); ρ da punção pelas barras do capitel
 - [ ] L.11 [validação] Aceite do G10L: CT-05, CT-23 e CT-25 contra o TQS, com tolerâncias aprovadas antes
 
 ## Fase Q — Blocos sobre estacas (PLANEJAMENTO 11.7, ADR-0010, gate G10B, pedido de 12/11/2026)
@@ -2391,6 +2398,11 @@ sobre o solo (laje sobre apoio elástico). Dúvidas D-810 a D-819.
 - [x] IU.6 Defeitos de janelas e tema: título do corte nos Dados do edifício, ícones próprios das etapas, contraste do
   tema escuro, Materiais vazio com orientação, tela inicial
 - [x] IU.7 Pavimento de trabalho num lugar só (proposta, depende do ok do Eng. Rodrigo)
+- [x] IU.8 Avisos e pendências das janelas de entrada sem o código da dúvida («(D-450)»): o código fica na mensagem do
+  domínio e na memória; a tela mostra o texto (`estructo_ui/textos_tela.sem_codigos`)
+- [x] IU.9 Trocar o tema com o programa aberto recolore tudo, sem reabrir (`estructo_ui.tema.qt.pintar`)
+- [x] IU.10 Edifício-modelo abre com os materiais cadastrados (biblioteca padrão no domínio,
+  `estructo/modelo/biblioteca_materiais.py`)
 
 ## PG. Processamento global mais rápido (pedido do Eng. Rodrigo, 28/11/2026: «o mesmo edifício no TQS não passa de 5 min», sem travar o uso do PC)
 
@@ -2412,3 +2424,9 @@ Regra: só entra o que der resultado igual bit a bit à main (Guilherme-Anna e e
   de trabalho com as marcas (N1, N2, ...) ligadas às peças recriadas
 - [x] PG.10 Método geral: menos operações por integração (sem cópia por máscara, barras do cache da seção, cada soma
   da tangente uma vez); `integracao.esforcos` 44 % mais rápido que antes do PG.3 na seção circular
+- [x] PG.12 Opção «Não calcular (estudo rápido)» das flechas pela grelha não linear no global (critério
+  `grelha_nl_flechas`, padrão «Calcular»; pedido do Eng. Rodrigo, 29/11/2026): cada viga fica com o aviso
+- [x] PG.13 Uniformização da armadura entre lances nos processos de trabalho (mesmo resultado) e a opção de não
+  uniformizar (critério `pilares_uniformizar_lances`, padrão ligado)
+- [x] PG.14 Opção do pilar circular pela curvatura aproximada (15.8.3.3.2, λ ≤ 90; critério
+  `pilares_circular_segunda_ordem`, padrão «Método geral»; D-981)

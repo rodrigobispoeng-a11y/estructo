@@ -12,6 +12,7 @@ from estructo import unidades as un
 from estructo.geometria.coordenadas import Referencial, por_ponto
 from estructo_ui.entrada import BarraAplicarCancelar, CampoNumerico
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 PEDIR_PONTO = 2           # resultado do diálogo: o usuário quer clicar o ponto conhecido na planta
 MOVER_MODELO = 3          # J.19d: o usuário quer mover/girar o modelo inteiro
@@ -68,7 +69,7 @@ class JanelaTransformacaoGlobal(QDialog):
         coluna.addLayout(linha)
         nota = QLabel("O nível (Z) não entra aqui: é o nível absoluto de cada pavimento, no editor do edifício.")
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(nota)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")

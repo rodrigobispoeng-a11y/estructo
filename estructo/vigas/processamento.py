@@ -179,6 +179,9 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(vp.armacao.barras, vp.dimensionamento))
     _suspensoes(proc)
     _pilares_nascendo(proc, edificio, pavimento_id)
+    if servico and not flechas_ligadas(projeto, edificio):
+        _avisar_sem_flechas(proc)
+        return proc
     if servico and grelha_por_pavimento(projeto, edificio):
         # L.6g (D-825): uma grelha não linear para todas as vigas da planta, com o aço real de todas
         avisar("flechas: grelha não linear do pavimento")
@@ -319,6 +322,23 @@ def grelha_por_pavimento(projeto, edificio) -> bool:
     from estructo import criterios as cr
     return cr.valor_efetivo("grelha_nl_escopo", projeto.criterios, edificio.norma,
                             edificio=edificio.id).valor == POR_PAVIMENTO
+
+
+SEM_FLECHAS = "Não calcular (estudo rápido)"
+AVISO_SEM_FLECHAS = "flecha não calculada (grelha não linear desligada nos critérios: estudo rápido, PG.12)"
+
+
+def flechas_ligadas(projeto, edificio) -> bool:
+    """PG.12: o critério `grelha_nl_flechas` deixa calcular as flechas (ELS) das vigas no processamento."""
+    from estructo import criterios as cr
+    return cr.valor_efetivo("grelha_nl_flechas", projeto.criterios, edificio.norma,
+                            edificio=edificio.id).valor != SEM_FLECHAS
+
+
+def _avisar_sem_flechas(proc) -> None:
+    for vp in proc.vigas.values():
+        if vp.ok and vp.armacao is not None and getattr(vp, "protensao", None) is None:
+            vp.avisos.append(AVISO_SEM_FLECHAS)
 
 
 def _dados_das_vigas(proc) -> list:
@@ -510,6 +530,10 @@ def flechas_em_paralelo(procs: dict, edificio, executor, andamento=None, ocorren
     `executor` (iniciado com `iniciar_processo`); grava `flechas` ou o aviso em cada viga, como o serial.
     `andamento(feitos, total, texto)` a cada viga pronta; a exceção dele (cancelamento) interrompe."""
     from concurrent.futures import as_completed
+    if projeto is not None and not flechas_ligadas(projeto, edificio):
+        for proc in procs.values():
+            _avisar_sem_flechas(proc)
+        return
     if projeto is not None and grelha_por_pavimento(projeto, edificio):
         # L.6g: uma tarefa por pavimento (uma grelha não linear com o aço de todas as vigas); sem o `projeto`, o
         # caminho antigo, uma tarefa por viga

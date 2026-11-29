@@ -680,7 +680,8 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
     apagados = []
     for k, d in existentes.items():
         if k not in vistos and (k[0], k[1]) in pedidos:
-            if _dividido(k, docs):
+            # T.7: o detalhe do TQS levado ao editor não sai pelo cálculo (trava de cálculo); fica sem elemento
+            if not getattr(d, "tqs_editor", None) and _dividido(k, docs):
                 res.divididos.append(d.nome)
                 apagados += _entradas_apagar(edificio, d)
             else:
@@ -753,6 +754,7 @@ def refazer_pelo_calculo(projeto, edificio, documento_id: str) -> cm.Diferenca:
     for c in CAMPOS_DO_DESENHO:
         setattr(depois, c, copy.deepcopy(getattr(novo, c)))
     depois.verificacao, depois.desatualizado = vf.GERADA, False
+    depois.tqs_editor = {}                      # T.7: refeito pelo cálculo, deixa de ser o detalhe do TQS no editor
     return cm.Diferenca(f"Refazer {doc.nome} pelo cálculo", edificio.id,
                         alterados=(cm.Entrada(doc.id, "DocumentoDesenho", "", antes=copy.deepcopy(doc),
                                               depois=depois),))

@@ -21,10 +21,12 @@ def _so_do(tema: str, outro: str) -> set[str]:
     return valores(tema) - valores(outro)
 
 
-def _cores_velhas(app, tema_anterior: str, tema_novo: str) -> list[str]:
+def _cores_velhas(janelas, tema_anterior: str, tema_novo: str) -> list[str]:
+    """Só as janelas abertas pelo teste: com os testes em paralelo, sobram no processo widgets de outros testes."""
+    from PySide6.QtWidgets import QWidget
     velhas = _so_do(tema_anterior, tema_novo)
     achados = []
-    for w in app.allWidgets():
+    for w in [x for j in janelas for x in (j, *j.findChildren(QWidget))]:
         restos = {h.upper() for h in HEX.findall(w.styleSheet())} & velhas
         if restos:
             achados.append(f"{type(w).__name__}#{w.objectName()}: {sorted(restos)}")
@@ -67,15 +69,15 @@ def test_janelas_abertas_recolorem_sem_reabrir(qtbot, qapp):
         qtbot.addWidget(w)
         w.show()
     j.trocar_tema("escuro")
-    assert not _cores_velhas(qapp, "claro", "escuro")
+    assert not _cores_velhas([j, *abertas], "claro", "escuro")
     j.trocar_tema("claro")
-    assert not _cores_velhas(qapp, "escuro", "claro")
+    assert not _cores_velhas([j, *abertas], "escuro", "claro")
 
 
 def test_nenhuma_tela_grava_cor_do_tema_na_criacao():
     """Toda folha de estilo própria que lê os tokens do tema passa por `pintar` (com uma função), para a troca de tema
     refazer. Exceções: cores escolhidas pelo usuário (botões de cor) e a página de amostra dos tokens."""
-    excecoes = {"amostra_tema.py", "janelas/estilos_3d.py", "ferramenta_isolada.py"}
+    excecoes = {"amostra_tema.py", "janelas/estilos_3d.py"}
     achados = []
     for arquivo in sorted(RAIZ.rglob("*.py")):
         rel = arquivo.relative_to(RAIZ).as_posix()

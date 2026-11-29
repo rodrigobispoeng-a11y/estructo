@@ -134,8 +134,8 @@ class FaixaEstado(QFrame):
         self.titulo.setText(f"<b>{titulo}</b>")
         self.texto.setText(texto)
         self.setProperty("aviso", aviso)
-        cor = {"ok": CORES.verde_ok, "ambar": CORES.ambar, "erro": CORES.vermelho}.get(aviso, CORES.petroleo)
-        self.simbolo.setStyleSheet(f"color:{cor}; font-weight:700;")
+        token = {"ok": "verde_ok", "ambar": "ambar", "erro": "vermelho"}.get(aviso, "petroleo")
+        pintar(self.simbolo, lambda: f"color:{getattr(CORES, token)}; font-weight:700;")   # IU.9: segue o tema
         self.style().unpolish(self)
         self.style().polish(self)
 
@@ -386,7 +386,7 @@ QLabel#textoBarra {{ font-size: {t.tamanho_titulo_pt + 1}pt; background: transpa
 
 def aplicar_estilo(raiz: QWidget) -> None:
     raiz.setObjectName(raiz.objectName() or "ferramentaIsolada")
-    raiz.setStyleSheet(estilo_ferramenta())
+    pintar(raiz, estilo_ferramenta)
     for t in raiz.findChildren(QWidget):          # linhas mais altas nas tabelas, como na proposta
         from PySide6.QtWidgets import QTableWidget
         if isinstance(t, QTableWidget):
@@ -462,6 +462,6 @@ class CartaoIndicador(QFrame):
 
     def definir(self, valor: str, detalhe: str = "", cor: str | None = None) -> None:
         self.valor.setText(valor)
-        self.valor.setStyleSheet(f"color:{cor or CORES.petroleo_escuro};")
+        pintar(self.valor, lambda: f"color:{cor or CORES.petroleo_escuro};")
         self.detalhe.setText(detalhe)
         self.detalhe.setVisible(bool(detalhe))

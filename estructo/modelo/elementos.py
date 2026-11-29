@@ -151,6 +151,19 @@ class CargaPontual:
 
 
 @dataclass
+class AlinhamentoAlvenaria:
+    """Parede indicada na verificação das flechas (pedido do Eng. Rodrigo, 28/11/2026: «Habilite a opção de indicar os
+    alinhamentos de alvenaria»; D-724, item 5): um alinhamento em planta (m) sobre o qual a flecha relativa e a
+    distorção se verificam contra a linha das paredes da Tabela 13.3 da NBR 6118:2023. Sem carga e sem rigidez: não
+    entra na análise (a parede com peso se lança como carga linear, D-463, e já vira alinhamento sozinha)."""
+    nome: str = "Parede 1"
+    id: str = field(default_factory=_novo_id)
+    pontos: list[tuple[float, float]] = field(default_factory=list)
+    descricao: str = ""
+    revisao: int = 0
+
+
+@dataclass
 class CargaCobertura:
     """Frente de cargas (22/11/2026, pedido do Eng. Rodrigo; D-464): carga de cobertura (telhado) lançada como um
     retângulo em planta sobre a região que a cobertura ocupa (PLANEJAMENTO 4.4, MOD-15). O peso vem da composição do
@@ -445,6 +458,9 @@ class Viga:
     # «Juntar ferros» e «Agrupar» do editor de armaduras (pedido do Eng. Rodrigo, 23/11/2026): as edições refeitas
     # depois de cada cálculo (`vigas.juncao`); cada uma {"modo", "face", "a": [s0, s1, φ], "b": [s0, s1, φ]}
     edicoes_armadura: list[dict[str, Any]] = field(default_factory=list)
+    # «Impor bitola» do editor (janela «Imposição de bitolas» do TQS V26, 28/11/2026): φ (mm) imposta por seção da
+    # flexão, pelo rótulo dela («Vão 1», «Apoio P2»); a viga se reprocessa com ela. Vazio = a bitola do cálculo
+    bitolas_impostas: dict[str, float] = field(default_factory=dict)
     # «Adicionar corte» do editor (23/11/2026): os cortes além dos automáticos, {"s": m na elevação do detalhe,
     # "nome": a letra sugerida na sequência ou o nome dado pelo engenheiro}
     cortes_extras: list[dict[str, Any]] = field(default_factory=list)
@@ -678,6 +694,9 @@ class BlocoEstacas:
     # Q.5e: edição da treliça do B3, na ordem ({"acao", "de", "para", "tipo"}, `blocos.edicao_trelica`); só os comandos
     # `editar_trelica_bloco` e `limpar_edicao_trelica` mexem; vazio = treliça automática
     edicao_trelica: list[dict[str, str]] = field(default_factory=list)
+    # painel «Armadura longitudinal» do editor de blocos (TQS V26, 28/11/2026; D-723): {"inferior" | "superior":
+    # {"bitola", "quantidade", "espacamento"}} impostos no corte A-A; vazio = a do dimensionamento
+    armadura_editor: dict[str, Any] = field(default_factory=dict)
     revisao: int = 0
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
@@ -1873,9 +1892,12 @@ def validar_viga(viga: Viga, base: str) -> list:
                          ("tipo_estribo", TIPOS_ESTRIBO_VIGA), ("protensao", PROTENSAO_VIGA)):
         if _fora_da_lista(getattr(viga, campo), lista):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: opção desconhecida ({getattr(viga, campo)})."))
+    for rot, phi in (viga.bitolas_impostas or {}).items():
+        if not (isinstance(rot, str) and isinstance(phi, (int, float)) and not isinstance(phi, bool) and phi > 0):
+            p.append(Problema(ERRO, f"{base}.bitolas_impostas", f"{nome}: bitola imposta inválida ({rot}: {phi})."))
     for k, e in enumerate(viga.edicoes_armadura or []):
         estribo = isinstance(e, dict) and e.get("modo") in ("faixa_estribo", "dividir_estribo", "editar_estribo",
-                                                                 "armadura_lateral")
+                                                                 "mover_fronteira_estribo", "armadura_lateral")
         duplicar = (isinstance(e, dict) and e.get("modo") in ("duplicar", "apagar") and e.get("face")   # 23 e 24/11
                     and isinstance(e.get("a"), (list, tuple)) and len(e["a"]) == 3)
         duplicar = duplicar or (isinstance(e, dict) and e.get("modo") == "inserir" and e.get("face")     # 24/11/2026

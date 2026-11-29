@@ -96,6 +96,7 @@ ETAPA_DO_RESULTADO = {
     "dimensionamento de muros": 5,          # P.6c7c
     "dimensionamento de cortinas": 5,       # P.6h2
     "dimensionamento de sapatas": 5,        # P.6i3d2
+    "bacia de recalques": 5,                # D-725
     "dimensionamento de piscinas": 5,       # PS.1
     "verificação de conforto das escadas": 5,   # K.10j: aviso na Central de avisos depois do processamento
     "detalhamento de armaduras": 6,

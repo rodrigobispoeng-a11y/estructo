@@ -14,6 +14,9 @@ import pytest
 
 from estructo.desenho import ferramentas_documento as fd
 
+# D-379: oráculos e armaduras com os esforços das vigas pela grelha (critério «Grelha do pavimento»)
+pytestmark = pytest.mark.usefixtures("vigas_pela_grelha")
+
 DOIS = ["Duplicar", "Juntar", "Agrupar", "Apagar"]
 UM = ["Duplicar", "Apagar", "Adicionar à faixa"]
 

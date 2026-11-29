@@ -24,6 +24,7 @@ mas o oráculo do teste é sempre o cálculo manual passo a passo no próprio te
 | KAUFMANN, W. et al. *Compatible Stress Field Design of Structural Concrete*. ETH Zurich e IDEA StatiCa, 2020 (Bloco 1, caps. 1–3, tradução). | CSFM e otimização de armadura por programação linear. As validações estão nos caps. 4–6, que ainda não vieram. | Origem do Q.5h. As equações vêm da obra original. |
 | ARAÚJO, J. M. *Armaduras de pele para blocos de concreto armado*. Engenharia Estudo e Pesquisa, Santa Maria, v. 12, n. 2, p. 28–38, jul./dez. 2012. | Procedimento de projeto da armadura de pele contra a fissuração térmica de hidratação (seção 7), com dois exemplos. | Critério da armadura lateral e de topo (Q.6b), por decisão do Eng. Rodrigo em 12/11/2026 (D-241). O oráculo é a conta à mão no teste; os exemplos do artigo entram como conferência porque o exemplo 2 tem uma incoerência no cobrimento. |
 | ALONSO, U. R. *Exercícios de fundações*. São Paulo: Edgard Blücher, 1983 (prefácio de 1981), cap. 3 (enviado pelo Eng. Rodrigo em 28/11/2026, pasta de estudo dele, fora do repositório). | Item 3.1.13 (p. 76–77): carga nas estacas pela superposição (N/n ± M·x/Σx² ± M·y/Σy²); 9.º e 10.º exercícios (p. 87–88) com 6 e 8 estacas e momentos nas duas direções. | Oráculo do R1 Nokkentved e do R2 com estacas verticais iguais (Q.3a2, `tests/test_blocos_reacoes_livro.py`). |
+| FUSCO, P. B. *Técnica de armar as estruturas de concreto*. 2. ed. rev. e ampl. São Paulo: Pini, 2013, cap. 11 (enviado pelo Eng. Rodrigo em 29/11/2026, fora do repositório; o TQS cita a 1ª ed., 1994, pp. 344–346). | Geometria usual (Fig. 11.1-a a 11.1-c, pp. 345–347); segurança das bielas, tabela x/b e 0,20·fcd na área ampliada (11.2, pp. 348–352); armadura em duas camadas e z = h − x − d′ (11.3, pp. 353–355). | Oráculo do Fusco A e B (Q.5j2, `tests/test_blocos_fusco.py`), contas à mão pelo livro; leitura na D-703. |
 
 ## Referência de paridade (TQS)
 
@@ -36,7 +37,7 @@ mas o oráculo do teste é sempre o cálculo manual passo a passo no próprio te
   - altura útil no CEB-FIP: d = a − b − c − 1,25 cm (altura do bloco, entrada da estaca, cobrimento);
   - esforços: envoltória ELU2 de fundações.
 - Livros que o TQS cita e que são bibliografia robusta (pedidos ao Eng. Rodrigo):
-  - FUSCO, P. B. *Técnica de armar as estruturas de concreto*. 1994, pp. 344–346;
+  - FUSCO, P. B. *Técnica de armar as estruturas de concreto*. 1994, pp. 344–346 (recebida a 2ª ed., 2013; Q.5j2);
   - IBRACON. *ABNT NBR 6118:2014: comentários e exemplos de aplicação*. 2015.
 
 ## Só conferência (não é oráculo)

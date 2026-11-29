@@ -78,3 +78,65 @@ def test_ifc_usa_a_posicao_gravada_e_avisa_elemento_que_mudou_de_lugar():
     pa = [b.pontos for b in antes if b.elemento_id == s4.id]
     pb = [b.pontos for b in depois if b.elemento_id == s4.id]
     assert pa and np.allclose(np.asarray(pa[0]), np.asarray(pb[0]))
+
+
+def test_sistema_local_do_pilar_calculo_manual():
+    """BIM.8b. Pilar 20 × 40 em (2; 3), girado 90°, inserção «Centro»: o detalhe (`colocacao.barras_pilar`) tem x ao
+    longo de b, y ao longo de h, o eixo na origem e z na cota do edifício, então origem = (2; 3; 0), ângulo 90°. Uma
+    barra no canto local (+0,05; +0,15) vai a (2 − 0,15; 3 + 0,05) = (1,85; 3,05): x·cos − y·sen, x·sen + y·cos."""
+    from estructo.bim.exportar_ifc import barras_da_colocacao
+    from estructo.colisao import barra3d as b3
+    p = el.Pilar(nome="P1", x=2.0, y=3.0, angulo=math.pi / 2)
+    p.lances = [el.LancePilar(pavimento_id="t", b=0.2, h=0.4)]
+    pos = pd.posicao_do_elemento("pilar", p)
+    assert (pos["x"], pos["y"], pos["angulo"], pos["z"]) == pytest.approx((2.0, 3.0, math.pi / 2, 0.0))
+    barra = b3.Barra3D("N1#1", ((0.05, 0.15, 0.0), (0.05, 0.15, 3.0)), bitola=12.5, marca="1", elemento="pilar")
+    r, = barras_da_colocacao([barra], "t", (pos["x"], pos["y"], pos["z"]), pos["angulo"])
+    assert np.asarray(r.pontos)[:, :2] == pytest.approx(np.array([[1.85, 3.05], [1.85, 3.05]]), abs=1e-9)
+
+
+def test_pilares_igualados_saem_no_ifc_dentro_da_secao_de_cada_um():
+    """BIM.8b no edifício-exemplo: «P1=P4=P9 Lances 1 - 6» (20 × 40, ângulo 0) tem as barras do detalhe em P1, P4 e P9.
+    Oráculo independente do detalhe: a seção de cada pilar no modelo (x ± 0,10, y ± 0,20 em torno do ponto de
+    inserção «Centro»); toda barra acima do pé (−1,00) fica dentro dela em planta, o arranque abaixo dele fica na altura
+    da sapata ou do bloco do modelo sob o pilar, e a barra de cada lance vai para o andar desse lance pela cota
+    do seu pé (o lance «Tipo 1» nasce em 0,00 no Térreo, os do Tipo de 3,00 em diante)."""
+    from estructo.bim.dxf_3d import nomes_dos_elementos
+    from estructo.bim.exportar_ifc import barras_do_edificio
+    from estructo.cena3d import Cena3D
+    e = _exemplo().edificios[0]
+    cena = Cena3D()
+    cena.carregar(e)
+    barras, avisos = barras_do_edificio(e, list(cena.exibidos.values()), nomes_dos_elementos(e))
+    por_nome = {p.nome: p for p in e.pilares}
+    tipo = next(v.id for v in e.pavimentos if v.nome == "Tipo")
+    for nome in ("P1", "P4", "P9", "P12"):
+        p = por_nome[nome]
+        das = [b for b in barras if b.elemento_id == p.id]
+        assert len(das) > 100, nome
+        pts = np.array([q for b in das for q in b.pontos])
+        no_pilar = pts[pts[:, 2] >= -1.0 - 1e-6]
+        assert (np.abs(no_pilar[:, 0] - p.x) <= 0.10 + 1e-6).all(), nome
+        assert (np.abs(no_pilar[:, 1] - p.y) <= 0.20 + 1e-6).all(), nome
+        # abaixo do pé do pilar (−1,00): o arranque, dentro da fundação do modelo logo abaixo (sapata ou bloco)
+        arranque = pts[pts[:, 2] < -1.0 - 1e-6]
+        fund = [q for q in cena.exibidos.values() if q.tipo in ("Sapata", "Bloco")
+                and min(c[0] for c in q.contorno) <= p.x <= max(c[0] for c in q.contorno)
+                and min(c[1] for c in q.contorno) <= p.y <= max(c[1] for c in q.contorno)]
+        assert len(arranque) and fund, nome
+        # na altura da fundação (o gancho do arranque vai para fora na diagonal, D-388: na sapata de divisa do P1 ele
+        # passa da face da sapata em planta, o que é do detalhe e não da posição; ver D-930)
+        assert (arranque[:, 2] >= min(q.z0 for q in fund) - 1e-6).all(), nome
+        do_tipo = [b for b in das if 3.0 - 1e-6 <= min(q[2] for q in b.pontos) < 17.4]
+        assert do_tipo and all(b.pavimento_id == tipo for b in do_tipo), nome
+    assert not [a for a in avisos if a.startswith(("P1=", "P12"))]
+
+
+def test_pilar_alterado_depois_do_detalhe_muda():
+    """Lance com outra seção (20 × 40 → 20 × 50) ou lance a mais: o pilar mudou (o IFC avisa «refaça o detalhe»)."""
+    base = {"id": "p", "x": 0.0, "y": 0.0, "angulo": 0.0, "z": 0.0, "cota": "edificio",
+            "lances": [[-1.0, 0.0, 0.2, 0.4], [0.0, 3.0, 0.2, 0.4]]}
+    assert not pd.mudou({"elementos": [base]}, {"elementos": [dict(base)]})
+    assert pd.mudou({"elementos": [base]}, {"elementos": [{**base, "lances": [[-1.0, 0.0, 0.2, 0.5],
+                                                                             [0.0, 3.0, 0.2, 0.4]]}]})
+    assert pd.mudou({"elementos": [base]}, {"elementos": [{**base, "lances": base["lances"] + [[3.0, 5.88, 0.2, 0.4]]}]})

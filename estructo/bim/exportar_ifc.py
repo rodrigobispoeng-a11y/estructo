@@ -548,6 +548,21 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
         eid = p["id"]
         if eid in feitos or eid not in solidos:
             continue
+        if p.get("cota") == "edificio":
+            # BIM.8b (pilar): o detalhe já está na cota do edifício e cobre todos os lances; vai uma vez, e cada
+            # barra vai para o andar do lance onde fica o seu pé (o sólido do 3D cujo z0 ≤ z do pé < z1)
+            if p.get("excentrico"):
+                avisos.append(f"{nome}: lances de {eid[:8]} com eixos diferentes no modelo; barras pelo eixo do lance "
+                              "de baixo (o detalhe centra os lances, D-388)")
+            lances = sorted((q for q in solidos[eid] if q.tipo != "Estaca"), key=lambda q: q.z0)
+            for b in barras_da_colocacao(c.barras, "", (p["x"], p["y"], p["z"]), p["angulo"]):
+                pe = min(q[2] for q in b.pontos)
+                dono = next((q for q in lances if q.z0 - 1e-6 <= pe < q.z1 - 1e-6), None) or \
+                    min(lances, key=lambda q: min(abs(pe - q.z0), abs(pe - q.z1)))
+                barras.append(BarraIFC(eid, dono.pavimento_id, b.posicao, b.bitola, b.pontos, f"{eid}:{b.chave}",
+                                       b.aco))
+            feitos.add(eid)
+            continue
         ocorrencias = sorted({(q.pavimento_id, q.ocorrencia) for q in solidos[eid] if q.tipo != "Estaca"},
                              key=lambda k: min(q.z0 for q in solidos[eid] if (q.pavimento_id, q.ocorrencia) == k))
         colocadas = 0

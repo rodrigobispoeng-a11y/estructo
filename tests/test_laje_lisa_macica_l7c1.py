@@ -163,10 +163,11 @@ def test_continuidade_com_ancoragem_d1032():
     assert pos.comprimento_cm > 200                                   # 200 cm sem a ancoragem
 
 
-def test_chamadas_das_faixas_estreitas_nao_se_sobrepoem(piso1):
-    """Regra de desenho técnico (textos afastados das linhas de ferro e de cota, 20/11 e 22/11/2026): as faixas de
-    35 cm sobre os pilares ficam a 7 mm umas das outras em 1:50; nenhuma chamada delas toca o texto de outro ferro, e
-    a maioria não cruza linha nenhuma (as que sobram cruzam no máximo duas, a barra comprida das faixas laterais)."""
+def test_textos_das_faixas_estreitas_nao_se_sobrepoem(piso1):
+    """Regra de desenho técnico (textos afastados das linhas de ferro e de cota e de outros textos, 20/11 e 22/11/2026):
+    as faixas de 35 cm sobre os pilares ficam a 7 mm umas das outras em 1:50. Nenhum texto delas (chamada e largura
+    «(L)» da distribuição) toca outro texto; a grande maioria não cruza linha nenhuma e nenhum cruza mais de uma (a
+    grade das barras representativas cobre a linha dos pilares: não há lugar livre perto para todas)."""
     from estructo.aplicacoes import laje_desenho as ld
     from estructo.desenho import ferro_desenho as fd
     from tools.edificio_teste_tqs import projeto_teste
@@ -178,13 +179,14 @@ def test_chamadas_das_faixas_estreitas_nao_se_sobrepoem(piso1):
     fs = [o.ferro for o in doc.objetos if o.ferro is not None]
     alvo = [f for f in fs if getattr(f, "faixa_estreita", False)]
     assert len(alvo) == sum(1 for p in piso1.armacao.posicoes if p.papel == dm.NEGATIVA_PILAR)
-    cx = {id(f): [ld._caixa_do_texto(t, mm) for t in fd._textos_laje(f, mm)] for f in fs}
-    for f in alvo:
-        for g in fs:
-            assert g is f or not any(ld._caixas_se_tocam(a, b) for a in cx[id(f)] for b in cx[id(g)]), (f.marca, g.marca)
+    geo = {id(f): ld._geometria_desenhada(fd.representacao(f, 50, fd.FORMATO_LAJE), mm) for f in fs}
+    forma = [s for o in doc.objetos if o.primitiva is not None and getattr(o.primitiva, "tipo", "") in
+             ("Linha", "Polilinha") for s in zip(map(tuple, o.primitiva.pontos), map(tuple, o.primitiva.pontos[1:]))]
+    linhas = forma + [s for g in fs for s in geo[id(g)][0]]
+    textos = [b for g in fs for b in geo[id(g)][1]]
     cruz = []
     for f in alvo:
-        segs = [s for g in fs if g is not f for s in zip(map(tuple, g.pontos), map(tuple, g.pontos[1:]))]
-        segs += [(tuple(g.faixa[0]), tuple(g.faixa[1])) for g in fs if g.faixa]
-        cruz.append(sum(1 for p, q in segs for c in cx[id(f)] if ld._segmento_corta_caixa(p, q, c)))
-    assert max(cruz) <= 2 and sum(1 for c in cruz if c == 0) >= 0.7 * len(cruz)
+        for c in geo[id(f)][1]:
+            assert not any(b is not c and ld._caixas_se_tocam(b, c) for b in textos), (f.marca, c)
+            cruz.append(sum(1 for p, q in linhas if ld._segmento_corta_caixa(p, q, c)))
+    assert max(cruz) <= 1 and sum(1 for c in cruz if c == 0) >= 0.75 * len(cruz)

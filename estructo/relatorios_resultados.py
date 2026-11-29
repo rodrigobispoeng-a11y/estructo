@@ -264,6 +264,8 @@ def trilha(endereco: str, ctx: Contexto) -> list[tuple[str, str | None]]:
         t.append((f"Viga {r.nome if r else partes[1]}", endereco))
     elif partes[0] == "resumo":
         t.append(("Resumo estrutural", endereco))
+    elif partes[0] == "materiais":                     # R.6
+        t.append(("Resumo de materiais", endereco))
     elif partes[0] == "comparar":
         t.append(("Resumo estrutural", "resumo"))
         t.append(("Comparar edifícios", endereco))
@@ -285,6 +287,9 @@ def pagina(endereco: str, ctx: Contexto) -> str:
         caminho = getattr(ctx, "caminho_base", "") or ""
         return pagina_comparacao(list(getattr(ctx, "comparacao", []) or []), precos,
                                  bi.ler(caminho) if caminho else [], caminho)
+    if partes[0] == "materiais":                       # R.6 (o consumo não depende do processamento)
+        from estructo.resumo_materiais import pagina_materiais
+        return pagina_materiais(ctx)
     if ctx.resultado is None:
         return _pagina("<h1>Relatórios</h1><p class='sub'>Ainda não há resultado nesta sessão. Rode o Processamento "
                        "global (ou o Dimensionar de um grupo) e os relatórios aparecem aqui.</p>")
@@ -345,9 +350,9 @@ def pagina_inicio(ctx: Contexto) -> str:
     corpo.append(_tabela(["Relatório", "Conteúdo"], [
         ['<a href="estructo:resumo">Resumo estrutural</a>',
          'Pavimentos, materiais, durabilidade e cobrimentos, coeficientes das combinações e a situação dos grupos'],
-        ['<span style="color:#9AA3AF">Resumo de materiais</span>',
-         '<span style="color:#9AA3AF">Aço por bitola, concreto, fôrma e cordoalhas por pavimento (em construção, '
-         'R.6)</span>']], ["left", "left"]))
+        ['<a href="estructo:materiais">Resumo de materiais</a>',
+         'Concreto por classe, fôrmas, aço por bitola e cordoalhas de protensão por pavimento, com o custo '
+         'estimado']], ["left", "left"]))
     return _pagina("".join(corpo))
 
 
@@ -910,16 +915,17 @@ def _reais(v: float) -> str:
     return "R$ " + _n(v, 0)
 
 
-def custo_html(concreto: float, forma: float, aco: float, area: float, precos) -> str:
-    """Custo estimado (pedido do Eng. Rodrigo, 28/11/2026, sugestão aceita): volume, fôrma e aço vezes os preços dos
-    critérios «Custo estimado»; rosca com a parte de cada material e o custo por m² de pavimento."""
+def custo_html(concreto: float, forma: float, aco: float, area: float, precos, cordoalha: float = 0.0) -> str:
+    """Custo estimado (pedido do Eng. Rodrigo, 28/11/2026, sugestão aceita): volume, fôrma e aço (e as cordoalhas de
+    protensão, R.6) vezes os preços dos critérios «Custo estimado»; rosca com a parte de cada material e o custo por m²
+    de pavimento."""
     from estructo.consumo import COR_CUSTO, custo
-    c = custo(concreto, forma, aco, precos)
+    c = custo(concreto, forma, aco, precos, cordoalha)
     total = sum(c.values())
     if total <= 0:
         return ""
     unit = {"Concreto": f"{_reais(precos.concreto)}/m³", "Fôrmas": f"{_reais(precos.forma)}/m²",
-            "Aço": f"{_reais(precos.aco)}/kg"}
+            "Aço": f"{_reais(precos.aco)}/kg", "Cordoalhas": f"{_reais(precos.cordoalha)}/kg"}
     linhas = [[f"<span style='color:{COR_CUSTO[m]}'>■</span> {m}", unit[m], _reais(v), _pct(v / total)]
               for m, v in c.items()]
     linhas.append(["<b>Total</b>", "", f"<b>{_reais(total)}</b>", "100 %"])
@@ -929,7 +935,7 @@ def custo_html(concreto: float, forma: float, aco: float, area: float, precos) -
             f"<table cellspacing='0' width='100%'><tr><td width='150' valign='middle'>"
             f"{rosca([(v, COR_CUSTO[m]) for m, v in c.items()])}</td><td valign='top'>{tabela}</td></tr></table>"
             + _notas("Preços nos critérios «Custo estimado» (escritório ou edifício); os de fábrica são hipótese de "
-                     "partida, a trocar pela cotação. O aço só conta os detalhes já gerados."))
+                     "partida, a trocar pela cotação. O aço e as cordoalhas só contam os detalhes já gerados."))
 
 
 def bitolas_html(aco_por_bitola: dict) -> str:
@@ -964,6 +970,9 @@ def _consumo_html(e, precos=None) -> str:
                ("Taxa de fôrmas (m²/m²)", _n(c.forma / area, 2) if area else "—"),
                ("Taxa de aço (kg/m²)", _n(c.aco / area, 1) if area and c.aco > 0 else "—"),
                ("Taxa de aço (kg/m³)", _n(c.aco / c.concreto, 1) if c.aco > 0 else "—")]
+    if c.cordoalha > 0:                                # R.6: só com viga protendida detalhada
+        indices += [("Cordoalhas de protensão (kg)", _n(c.cordoalha, 0)),
+                    ("Taxa de cordoalhas (kg/m²)", _n(c.cordoalha / area, 2) if area else "—")]
     linhas_kv = "".join(f"<tr bgcolor='{COR['linha_alt'] if k % 2 else COR['linha']}'>"
                         f"<td style='padding:4px 10px; color:{COR['secundario']}'>{t}</td>"
                         f"<td style='padding:4px 10px' align='right'>{v}</td></tr>" for k, (t, v) in enumerate(indices))
@@ -1014,5 +1023,5 @@ def _consumo_html(e, precos=None) -> str:
     else:
         saida.append("<p class='sub'>Sem detalhes de armadura gerados: o aço aparece depois do Detalhamento.</p>")
     if precos is not None:
-        saida.append(custo_html(c.concreto, c.forma, c.aco, area, precos))
+        saida.append(custo_html(c.concreto, c.forma, c.aco, area, precos, c.cordoalha))
     return "".join(saida)

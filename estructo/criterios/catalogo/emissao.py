@@ -40,6 +40,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("custo_aco", "Custo estimado: aço (R$/kg)", "Custo estimado", 11.0, 0.0, 100000.0,
                       "adimensional", "preço de referência (hipótese; ajustar pela cotação)", ("escritório", "edifício"),
                       ()),
+    # R.6 (29/11/2026): cordoalha engraxada CP190 RB colocada e protendida, com as ancoragens, por kg (peso + 4 %).
+    DefinicaoCriterio("custo_cordoalha", "Custo estimado: cordoalha de protensão (R$/kg)", "Custo estimado", 35.0,
+                      0.0, 100000.0, "adimensional", "preço de referência (hipótese; ajustar pela cotação)",
+                      ("escritório", "edifício"), ()),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).

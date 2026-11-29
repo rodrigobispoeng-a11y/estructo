@@ -85,6 +85,19 @@ def cota_da_boca(s: Sondagem, cota_planta: float) -> float:
     return float(s.cota_boca) if s.cota_boca is not None else float(cota_planta)
 
 
+def mais_proxima(edificio, ponto) -> tuple[Sondagem, float] | None:
+    """(furo, distância em planta, m) da sondagem lançada mais próxima do ponto (x, y) da planta, em qualquer pavimento
+    (D-750, hipótese: o furo mais próximo representa o solo sob a fundação; no empate, o primeiro na ordem dos
+    pavimentos e do lançamento). None sem sondagem no edifício."""
+    melhor = None
+    for pav in edificio.pavimentos:
+        for s in getattr(pav, "sondagens", ()) or ():
+            dist = math.hypot(s.x - ponto[0], s.y - ponto[1])
+            if melhor is None or dist < melhor[1] - 1e-9:
+                melhor = (s, dist)
+    return melhor
+
+
 # ------------------------------------------------------------------------------------------------- arquivo
 
 

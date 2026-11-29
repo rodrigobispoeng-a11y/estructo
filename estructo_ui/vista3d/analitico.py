@@ -23,6 +23,7 @@ from estructo.analitico import vista as va
 from estructo.analitico.visualizador_esforcos import direcao
 from estructo_ui.tema import CORES
 from estructo_ui.vista3d.widget import Vista3D
+from estructo_ui.tema.qt import pintar
 
 # camadas: chave → (rótulo, cor RGB 0–1). Cores na linha do visualizador do TQS: laje azul, viga amarela, apoio laranja
 CAMADAS: dict[str, tuple[str, tuple[float, float, float]]] = {
@@ -386,7 +387,7 @@ class JanelaModeloAnalitico(QWidget):
         aviso = QLabel("Modelo analítico ainda não validado contra o TQS: use para conferência.")
         aviso.setWordWrap(True)
         aviso.setObjectName("avisoAnalitico")
-        aviso.setStyleSheet(f"background: {CORES.ambar}; color: #1A1A1A; padding: 6px; border-radius: 3px;")
+        pintar(aviso, lambda: f"background: {CORES.ambar}; color: #1A1A1A; padding: 6px; border-radius: 3px;")
         col.addWidget(aviso)
 
         self.modelo = QComboBox()
@@ -402,7 +403,7 @@ class JanelaModeloAnalitico(QWidget):
         col.addWidget(self.atualizar)
         self.velho = QLabel("O modelo físico mudou depois desta geração: clique em Atualizar.")
         self.velho.setWordWrap(True)
-        self.velho.setStyleSheet(f"color: {CORES.ambar};")
+        pintar(self.velho, lambda: f"color: {CORES.ambar};")
         self.velho.setVisible(False)
         col.addWidget(self.velho)
 

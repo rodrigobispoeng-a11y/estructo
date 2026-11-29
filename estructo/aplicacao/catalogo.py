@@ -401,19 +401,44 @@ def _pares(nome: str, valores) -> list[tuple[float, float]]:
     return pares
 
 
-@registrar("criar_viga", MODELAGEM, "Nova viga na planta pelos pontos do eixo (polilinha), seção b × h. Os pontos "
-           "valem como dados: não há captura nem ligação automática da ponta a outra viga.",
+@registrar("criar_viga", MODELAGEM, "Nova viga na planta pelos pontos do eixo (polilinha), seção b × h. Com "
+           "`ligar_pontas`, cada ponta perto de outra viga quase perpendicular vai para o eixo dela, como no lançamento "
+           "da tela (D-43; ponta dentro de pilar fica onde está); sem, os pontos valem como dados.",
            {"pontos": "m", "b": "cm", "h": "cm", "dfs": "m"}, chave_pavimento="pavimento_id")
 def criar_viga(edificio, pavimento_id: str, pontos: list[list[float]], b: float = 14.0, h: float = 40.0,
-               dfs: float = 0.0, alinhamento: str = "Eixo", nome: str = ""):
+               dfs: float = 0.0, alinhamento: str = "Eixo", nome: str = "", ligar_pontas: bool = False):
     from estructo.modelo import comandos as cmd
     from estructo.modelo import elementos as el
     pav = _pavimento(edificio, pavimento_id)
+    eixo = _pontos("pontos", pontos, 2)
+    if ligar_pontas and pav.vigas:
+        eixo = _ligar_pontas(edificio, pav, eixo)
     viga = el.Viga(nome=_titulo("Viga", [v.nome for v in pav.vigas], nome),
                    alinhamento=_opcao("alinhamento", alinhamento, el.ALINHAMENTOS_VIGA),
                    b=_positivo("b", b) / 100.0, h=_positivo("h", h) / 100.0, dfs=float(dfs),
-                   pontos=_pontos("pontos", pontos, 2))
+                   pontos=eixo)
     return cmd.criar(edificio, viga, pav.id)
+
+
+def _ligar_pontas(edificio, pav, eixo: list) -> list:
+    """M.2f: as duas pontas pela `ligacao_vigas.ligar_ponta` do lançamento (a de início pela polilinha invertida);
+    ponta dentro de pilar ativo da planta fica (a captura no pilar vale, como na tela)."""
+    from estructo import planta as pl
+    from estructo.geometria import poligonos as pg
+    from estructo.geometria.ligacao_vigas import ligar_ponta
+    pilares = [c for f in pl.figuras_da_planta(edificio, pav.id) if f.tipo == "Pilar" and f.camada == "ativo"
+               for c in f.contornos]
+    vigas = [(v.pontos, v.b) for v in pav.vigas]
+
+    def no_pilar(p) -> bool:
+        return any(pg.ponto_no_poligono(tuple(p), c) != pg.FORA for c in pilares)
+
+    if not no_pilar(eixo[-1]):
+        eixo, _k = ligar_ponta(eixo, vigas)
+    if not no_pilar(eixo[0]):
+        invertido, _k = ligar_ponta(list(reversed(eixo)), vigas)
+        eixo = list(reversed(invertido))
+    return [tuple(p) for p in eixo]
 
 
 @registrar("criar_laje", MODELAGEM,
@@ -441,6 +466,49 @@ def criar_laje(edificio, pavimento_id: str, contorno: list[list[float]], espessu
                    espessura=_positivo("espessura", espessura) / 100.0, rebaixo=float(rebaixo),
                    vigas_contorno=pl.vigas_do_painel(figuras, poligono))
     return cmd.criar(edificio, laje, pav.id)
+
+
+# --- M.2g: abertura e laje (o mesmo critério do lançamento na planta) -------------------------------------------
+@registrar("criar_abertura", MODELAGEM,
+           "Nova abertura (shaft ou furo em laje) pelo contorno; a laje hospedeira é a que contém a abertura inteira, "
+           "sem encostar na borda (o mesmo critério da tela). O shaft tira enchimentos e ganha faixa maciça; o furo em "
+           "laje não interfere na distribuição.", {"contorno": "m"}, chave_pavimento="pavimento_id")
+def criar_abertura(edificio, pavimento_id: str, contorno: list[list[float]], tipo: str = "Shaft", nome: str = ""):
+    from estructo.geometria import poligonos as pg
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import elementos as el
+    pav = _pavimento(edificio, pavimento_id)
+    _opcao("tipo", tipo, el.TIPOS_ABERTURA)
+    poligono = _pontos("contorno", contorno, 3)
+    if math.dist(poligono[0], poligono[-1]) <= 1e-6:
+        poligono = poligono[:-1]
+    if len(poligono) < 3 or abs(pg.area_assinada(poligono)) <= 1e-9:
+        raise cmd.ComandoRecusado("contorno: polígono sem área")
+    laje = next((lj for lj in pav.lajes if pg.contido_estritamente(poligono, lj.contorno)), None)
+    if laje is None:      # o mesmo recado de `JanelaPrincipal._lancar_abertura`
+        raise cmd.ComandoRecusado("a abertura precisa ficar inteira dentro de uma laje, sem encostar na borda")
+    abertura = el.Abertura(nome=_titulo("Abertura", [a.nome for a in pav.aberturas], nome), laje_id=laje.id,
+                           contorno=poligono, tipo=tipo)
+    return cmd.criar(edificio, abertura, pav.id)
+
+
+@registrar("alterar_laje", MODELAGEM, "Muda a espessura (cm) e o rebaixo (m, positivo para baixo do nível da planta) "
+           "de uma laje; o que não for dado fica como está.", {"espessura": "cm", "rebaixo": "m"})
+def alterar_laje(edificio, id: str, espessura: float | None = None, rebaixo: float | None = None):  # noqa: A002
+    from estructo.modelo import comandos as cmd
+    tipo, _pav_id, _i, _obj = cmd.localizar(edificio, id)
+    if tipo != "Laje":
+        raise cmd.ComandoRecusado(f"{id} não é uma laje")
+    campos = {}
+    if espessura is not None:
+        campos["espessura"] = _positivo("espessura", espessura) / 100.0
+    if rebaixo is not None:
+        if isinstance(rebaixo, bool) or not math.isfinite(float(rebaixo)):
+            raise cmd.ComandoRecusado("rebaixo: número em m")
+        campos["rebaixo"] = float(rebaixo)
+    if not campos:
+        raise cmd.ComandoRecusado("nada a alterar: dê espessura e/ou rebaixo")
+    return cmd.alterar(edificio, id, **campos)
 
 
 @registrar("criar_eixo", MODELAGEM, "Novo eixo de locação entre dois pontos (todas as plantas); nome automático "
@@ -826,6 +894,26 @@ def detalhar_elementos(edificio, tipos: list[str] | None = None):
     if res.refeitos_emitidos:                       # D-871: a IA não refaz detalhe de folha emitida
         res = dt.sem_refazer(res, list(res.refeitos_emitidos))
     return res.diferenca
+
+
+@registrar("refazer_detalhe", MODELAGEM,
+           "«Refazer pelo cálculo» de um detalhe (D-391): volta ao desenho do cálculo de agora, «Gerada», sem a marca; "
+           "a edição feita à mão nele se perde (o desfazer traz de volta). Detalhe de folha emitida não é refeito pela "
+           "IA (D-871): o engenheiro refaz na tela.")
+def refazer_detalhe(edificio, documento_id: str):
+    from estructo.aplicacoes import detalhar as dt
+    from estructo.desenho import verificacao as vf
+    from estructo.modelo.comandos import ComandoRecusado
+    projeto = _PROJETO.get()
+    if projeto is None:
+        raise ComandoRecusado("refazer_detalhe precisa do projeto da sessão")
+    doc = next((d for d in edificio.documentos if d.id == documento_id), None)
+    if doc is None:
+        raise ComandoRecusado(f"detalhe {documento_id} não existe")
+    if vf.folhas_emitidas_com(edificio, documento_id):
+        raise ComandoRecusado(f"{doc.nome} está em folha emitida: a IA não muda o desenho emitido (D-871); "
+                              "o engenheiro refaz na tela")
+    return dt.refazer_pelo_calculo(projeto, edificio, documento_id)
 
 
 def como_json(valor: Any) -> Any:

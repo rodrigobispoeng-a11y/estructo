@@ -56,3 +56,5 @@ Pendências:
   dos positivos fica centrada no grampo, sem passar da curva; a fila dos positivos (`_Viga.y_inf`) desce abaixo do
   bloco dos grampos e das pernas das barras; a chamada da barra muito curta na ponta (U N6 da V204) vai para o lado do
   vão, fora das pernas. 775 testes de vigas/planta/detalhe/TQS passando.
+- 3ª rodada (14h30 Cuiabá): a chamada da barra curta volta a ficar centrada embaixo dela (U de suspensão N6 da V204) e
+  a fila de fora desce o bastante para a perna das barras dela não chegar à chamada da fila de dentro.

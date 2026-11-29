@@ -480,8 +480,23 @@ class _Viga:
             if face == am.INFERIOR and pele:     # armadura de pele (17.3.5.2.3): sempre entre a viga e os positivos
                 linhas.append(pele)              # (pedido do Eng. Rodrigo, 18/11/2026); a última linha é a mais perto
             n = len(linhas)
+            ys = [y0] * n
+            for k in range(n - 2, -1, -1):          # de dentro para fora
+                ys[k] = ys[k + 1] + passo
+                if face == am.INFERIOR:
+                    # a perna (para cima) de uma barra desta fila não sobe até a chamada da fila de dentro, centrada
+                    # embaixo da barra (U de suspensão N6 da V204 sobre o gancho de 39 do N7; pedido do Eng. Rodrigo,
+                    # 29/11/2026: «desloque a camada positiva mais para baixo»)
+                    vaos_cham = [self._faixa_chamada(o) for o in linhas[k + 1] if o.face != am.PELE]
+                    sobe = max([0.0] + [g / E for b in linhas[k] for g, x in ((b.gancho_e, self.X(b.s0)),
+                                                                            (b.gancho_d, self.X(b.s1)))
+                                        if g and any(a - 0.3 <= x <= c + 0.3 for a, c in vaos_cham)])
+                    if sobe:
+                        ys[k] = min(ys[k], ys[k + 1] - CHAMADA_INF - T - 0.15 - sobe)
+            if face == am.INFERIOR:
+                self.y_inf_fora = min(ys) if ys else y0
             for k, ln in enumerate(linhas):
-                y = y0 + (n - 1 - k) * passo
+                y = ys[k]
                 for b in ln:
                     with self.d.no_conjunto(*self.chave(b)):        # a barra rebatida e os textos dela
                         self._rebatida(b, y, face == am.SUPERIOR)
@@ -754,6 +769,12 @@ class _Viga:
         xt = (xa + xb) / 2 - lt / 2 if xb - xa >= lt + 0.12 else xb + COTA_ALEM + 0.06
         d.texto(N_TEXTOS, txt, (xt, yt))
 
+    def _faixa_chamada(self, b: am.BarraViga) -> tuple[float, float]:
+        """x (papel) do começo e do fim da chamada de uma linha da barra rebatida, centrada embaixo dela."""
+        q = [str(b.qtd), f"N{self.arm.marca(b)}", f"ø {texto_bitola(b.phi)}", f"C={b.comprimento}"]
+        w, meio = pd.comprimento_linha(q), (self.X(b.s0) + self.X(b.s1)) / 2
+        return meio - w / 2, meio + w / 2
+
     def _rebatida(self, b: am.BarraViga, y: float, cima: bool) -> None:
         d, n = self.d, self.arm.marca(b)
         x0, x1 = self.X(b.s0), self.X(b.s1)
@@ -811,15 +832,6 @@ class _Viga:
         q = [f"2x{b.qtd // 2}" if b.face == am.PELE else str(b.qtd), f"N{n}", f"ø {texto_bitola(b.phi)}"]
         c = f"C={b.comprimento}"
         meio = (x0 + x1) / 2
-        # barra curta na ponta da viga com a chamada mais larga que ela (U de suspensão N6 da V204 do Guilherme-Anna, 9 cm
-        # entre pernas de 43): a chamada vai para o lado do vão, fora das pernas e do valor delas, em vez de atravessar a
-        # perna da barra da fila de baixo (pedido do Eng. Rodrigo, 29/11/2026)
-        larg = max(pd.comprimento_linha(q + [c]), pd.comprimento_linha(q), pd.largura(c))
-        if x1 - x0 < larg / 2:
-            if x1 > self.X(self.ent.s_fim) - 0.5:
-                meio = x0 - (PERNA_ESQ + T + 0.15 if b.gancho_e else 0.15) - larg / 2
-            elif x0 < self.X(self.ent.s_inicio) + 0.5:
-                meio = x1 + (PERNA_DIR + T + 0.15 if b.gancho_d else 0.15) + larg / 2
         if cima and not reta:
             w = pd.comprimento_linha(q)
             d.palavras(N_TEXTOS_ARMACAO, q, (meio - w / 2, y - CHAMADA_SUP_1))
@@ -1458,8 +1470,9 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
     v.rebatidas()
     v.estribos()
     v.furos_na_elevacao()
-    y_baixo = v.y_inf - PASSO * (max(1, len({id(b) for b in arm.barras if b.face == am.INFERIOR})) - 1
-                               + (1 if any(b.face == am.PELE for b in arm.barras) else 0))
+    y_baixo = min(getattr(v, "y_inf_fora", v.y_inf),
+                  v.y_inf - PASSO * (max(1, len({id(b) for b in arm.barras if b.face == am.INFERIOR})) - 1
+                                     + (1 if any(b.face == am.PELE for b in arm.barras) else 0)))
     v.faces(y_baixo, v.H + FACES_ACIMA)
     apoios = sorted(ent.apoios, key=lambda a: a.s0)
     x_esq = v.X(apoios[0].s0) if apoios else 0.0

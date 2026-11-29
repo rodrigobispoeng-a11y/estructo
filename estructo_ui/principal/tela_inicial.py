@@ -108,8 +108,19 @@ class TelaInicialMixin:
         if (not refazer and origem in self._miniaturas_feitas) or origem in self._miniaturas_pedidas:
             return
         self._miniaturas_pedidas.append(origem)
-        if len(self._miniaturas_pedidas) == 1:
-            QTimer.singleShot(150, self._desenhar_miniatura_pedida)
+        # 29/11/2026: um temporizador só, religado sempre que há pedido e ele está parado. Antes só o primeiro pedido da
+        # fila (len == 1) agendava o desenho; com a fila trocada no meio (definir_projeto) os pedidos ficavam parados
+        # para sempre (lotes do CI: «pedidas=[...]», interface livre).
+        self._agendar_miniatura(150)
+
+    def _agendar_miniatura(self, ms: int) -> None:
+        t = getattr(self, "_temporizador_miniatura", None)
+        if t is None:
+            t = self._temporizador_miniatura = QTimer(self)
+            t.setSingleShot(True)
+            t.timeout.connect(self._desenhar_miniatura_pedida)
+        if not t.isActive() or ms < t.remainingTime():
+            t.start(ms)
 
     def refazer_miniaturas(self) -> None:
         """Projeto salvo: refaz todas as miniaturas que o projeto já tem (as dos itens abertos alguma vez)."""
@@ -128,7 +139,7 @@ class TelaInicialMixin:
             return
         from estructo_ui.mcp_sessao import interface_ocupada
         if interface_ocupada():           # o desenho abre uma janela fora da tela e fecharia o menu ou o gesto aberto
-            QTimer.singleShot(500, self._desenhar_miniatura_pedida)
+            self._agendar_miniatura(500)
             return
         origem = self._miniaturas_pedidas.pop(0)
         e = next((x for x in (self.projeto.edificios if self.projeto else []) if x.id == origem[1]), None)
@@ -148,7 +159,7 @@ class TelaInicialMixin:
             if alvo is not None and alvo.origem == origem and self.vista_principal.edificio is None:
                 self.vista_principal.mostrar(alvo)
         if self._miniaturas_pedidas:
-            QTimer.singleShot(0, self._desenhar_miniatura_pedida)
+            self._agendar_miniatura(0)
 
     def _miniatura_do_detalhe(self, alvo, tamanho: int, escuro: bool):
         from estructo_ui.folha.miniatura_documento import miniatura_do_alvo

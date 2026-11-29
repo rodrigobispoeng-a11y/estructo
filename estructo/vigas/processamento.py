@@ -11,7 +11,7 @@ Cadeia (cada passo é um módulo que já existe, com os testes de oráculo dele;
 4. `vigas.entrada.entrada_da_viga` + `vigas.dimensionamento.dimensionar_viga` (V.5): flexão, cortante, torção;
 5. `vigas.armacao.armar_viga` (V.6): barras, estribos e ancoragens; `cortes` para o desenho;
    5b. `vigas.armacao.suspender` (V.6c1/V.6c3a): suspensão na viga que recebe outra, com a reação de cálculo da apoiada;
-   5c. `pilares_nascendo` (D-410): pilar que nasce na viga, só para o desenho (a carga já está na grelha);
+   5c. `pilares_nascendo` (D-410): pilar que nasce na viga, só para o desenho (a carga entra na grelha, D-995);
 6. ELS pela grelha (D-287): flecha na grelha não linear com a armadura real (`servico`), fissuração (`fissuracao`).
 
 D-401: os esforços do solver passam a dimensionar (a D-282 os segurava até as combinações do G06, que entraram no
@@ -105,10 +105,27 @@ class _SemCobrimento:
     cobrimento = None
 
 
-def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> ProcessamentoGrelha:
-    """Passos 1 e 2: a grelha da planta com as cargas, os casos resolvidos e as combinações do projeto."""
+def grelha_carregada(projeto, edificio, pavimento_id: str, ocorrencia: int = 1):
+    """A grelha da planta com as cargas dela (`cargas.carregar_grelha`) e, D-995, a dos pilares que nascem em viga
+    nela: o acúmulo das reações das grelhas de cima (cada uma pela mesma regra, de cima para baixo)."""
+    from estructo.analitico import pilares_nascendo as pn
     snap = cargas.carregar_grelha(projeto, edificio, grelha.gerar(projeto, edificio, pavimento_id, ocorrencia),
                                   pavimento_id, ocorrencia)
+    if snap.erros or not pn.nascendo_na_planta(edificio, pavimento_id, ocorrencia):
+        return snap
+
+    def de_cima(pav_id, k):
+        s = grelha_carregada(projeto, edificio, pav_id, k)
+        if s.erros:
+            raise ValueError(f"a grelha de cima não monta ({s.erros[0]})")
+        return s, cm.resolver_casos(s)
+    return pn.com_pilares_nascendo(projeto, edificio, snap, pavimento_id, ocorrencia, de_cima)
+
+
+def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> ProcessamentoGrelha:
+    """Passos 1 e 2: a grelha da planta com as cargas, os casos resolvidos e as combinações do projeto. D-995: com a
+    carga dos pilares que nascem em viga nesta planta (as grelhas de cima resolvem antes, `pilares_nascendo`)."""
+    snap = grelha_carregada(projeto, edificio, pavimento_id, ocorrencia)
     if snap.erros:
         raise ValueError(f"a grelha do pavimento não monta ({snap.erros[0]})")
     resultados = cm.resolver_casos(snap)

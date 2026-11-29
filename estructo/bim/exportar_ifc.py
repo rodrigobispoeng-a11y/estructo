@@ -243,6 +243,16 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
     # BIM.2 armaduras: IfcReinforcingBar com IfcSweptDiskSolid (IFC4 8.8.3.37: o círculo da bitola varrido ao longo do
     # eixo), PredefinedType .MAIN., NominalDiameter e BarLength (IFC4 6.1.3.9); no andar do elemento que a contém
     acos: dict[str, object] = {}
+    estilos_bitola: dict[float, object] = {}
+
+    def estilo_bitola(phi: float):
+        from estructo.colisao.cena import CORES_BITOLA, cor_da_bitola
+        k = min(CORES_BITOLA, key=lambda q: abs(q - float(phi)))
+        if k not in estilos_bitola:
+            r, g, bl = cor_da_bitola(k)
+            estilos_bitola[k] = f.createIfcSurfaceStyle(f"Aço ø{k:g}", "BOTH", [f.createIfcSurfaceStyleShading(
+                f.createIfcColourRgb(None, float(r), float(g), float(bl)), 0.0)])
+        return estilos_bitola[k]
     por_elemento: dict[str, list] = {}
     for el in elementos:
         por_elemento.setdefault(el.Tag, []).append(el)
@@ -259,6 +269,9 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         eixo = f.createIfcPolyline([ponto(x, y, z - cota) for x, y, z in pts])
         raio = b.bitola / 2000.0
         solido = f.createIfcSweptDiskSolid(eixo, raio, None, None, None)
+        # cor por bitola (pedido do Eng. Rodrigo, 28/11/2026): a MESMA paleta da vista 3D de armaduras
+        # (`colisao.cena.CORES_BITOLA`), um estilo de superfície por bitola
+        f.createIfcStyledItem(solido, [estilo_bitola(b.bitola)], None)
         forma = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(
             corpo, "Body", "AdvancedSweptSolid", [solido])])
         lp = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, lugar0)
@@ -287,8 +300,10 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
     return len(elementos)
 
 
-def exportar_edificio(edificio, caminho: str | Path, projeto=None) -> int:
-    """O edifício inteiro (os sólidos recortados da `Cena3D`), com a origem compartilhada do projeto."""
+def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bool = False,
+                      avisos: list | None = None) -> int:
+    """O edifício inteiro (os sólidos recortados da `Cena3D`), com a origem compartilhada do projeto; `armaduras`:
+    também as barras dos documentos de detalhamento (BIM.2b), com os avisos das peças que ficaram sem elas."""
     from estructo.bim.dxf_3d import nomes_dos_elementos
     from estructo.cena3d import Cena3D
     cena = Cena3D()
@@ -305,8 +320,140 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None) -> int:
         except Exception:     # planta sem fck próprio ou prisma fora de pavimento: o do edifício
             return float(getattr(edificio, "fck_pilares" if p.tipo == "Pilar" else "fck", 0.0) or 0.0)
 
+    barras = ()
+    if armaduras:
+        barras, av = barras_do_edificio(edificio, cena.exibidos.values(), nomes_dos_elementos(edificio))
+        if avisos is not None:
+            avisos.extend(av)
     nome_obra = getattr(getattr(projeto, "obra", None), "nome", "") or getattr(projeto, "nome", "") or "Estructo"
     return exportar_ifc(cena.exibidos.values(), caminho, nome_projeto=nome_obra, edificio_id=edificio.id,
                         nome_edificio=edificio.nome, pavimentos=edificio.pavimentos,
                         nomes=nomes_dos_elementos(edificio), georreferencia=Georreferencia.do_projeto(projeto),
-                        fck=fck, caa=str(getattr(edificio, "caa_projeto", "") or getattr(edificio, "caa", "")))
+                        fck=fck, caa=str(getattr(edificio, "caa_projeto", "") or getattr(edificio, "caa", "")),
+                        barras=barras)
+
+
+# ------------------------------------------------------------------ BIM.2b: barras de cada documento no edifício
+def _caixa_hospedeiros(hospedeiros) -> tuple | None:
+    """Caixa (mín, máx) em coordenadas locais dos sólidos hospedeiros da colocação (`colisao.hospedeiro.Prisma`:
+    contorno (u, v) nos eixos u e v a partir de `origem`, extrudado `comprimento` ao longo de w = u × v)."""
+    import numpy as np
+    pts = []
+    for h in hospedeiros:
+        o, u, v = (np.asarray(getattr(h, k), float) for k in ("origem", "eixo_u", "eixo_v"))
+        w = np.cross(u, v)
+        for a, b in h.contorno:
+            base = o + a * u + b * v
+            pts += [base, base + h.comprimento * w]
+    if not pts:
+        return None
+    m = np.asarray(pts)
+    return m.min(axis=0), m.max(axis=0)
+
+
+def transformacao_por_caixas(local, mundo, tolerancia: float = 0.02, folga_comprimento: float = 0.0) -> tuple | None:
+    """(ângulo, origem) que leva a caixa `local` à `mundo` (mín, máx): o giro de 0°/90°/180°/270° em z cujas larguras em
+    planta batem (± `tolerancia` m) e a translação que encosta os mínimos. Hipótese conservadora D-930: sem giro
+    arbitrário; se nada bate, None (a peça sai sem barras e vai para o aviso)."""
+    import numpy as np
+    (lmin, lmax), (wmin, wmax) = (tuple(np.asarray(x, float) for x in c) for c in (local, mundo))
+    if abs((lmax[2] - lmin[2]) - (wmax[2] - wmin[2])) > tolerancia:
+        return None
+    cantos = [(x, y) for x in (lmin[0], lmax[0]) for y in (lmin[1], lmax[1])]
+    for k in range(4):
+        ang = k * math.pi / 2
+        c, s = round(math.cos(ang)), round(math.sin(ang))
+        gir = [(c * x - s * y, s * x + c * y) for x, y in cantos]
+        gx0, gy0 = min(p[0] for p in gir), min(p[1] for p in gir)
+        gx1, gy1 = max(p[0] for p in gir), max(p[1] for p in gir)
+        dx, dy = (gx1 - gx0) - (wmax[0] - wmin[0]), (gy1 - gy0) - (wmax[1] - wmin[1])
+        if abs(dx) <= tolerancia and abs(dy) <= tolerancia:
+            return ang, (wmin[0] - gx0, wmin[1] - gy0, wmin[2] - lmin[2])
+        # BIM.2c (vigas, D-930): o detalhe vai de face externa a face externa dos apoios e o sólido do 3D para na face
+        # interna (recortado nos pilares). Seção igual (± tolerância) e comprimento maior no detalhe até
+        # `folga_comprimento`: centros alinhados ao longo do eixo (hipótese de apoios extremos iguais nas duas pontas)
+        if folga_comprimento > 0:
+            for longo, curto in ((dx, dy), (dy, dx)):
+                if abs(curto) <= tolerancia and -tolerancia <= longo <= folga_comprimento:
+                    cx, cy = (wmin[0] + wmax[0]) / 2 - (gx0 + gx1) / 2, (wmin[1] + wmax[1]) / 2 - (gy0 + gy1) / 2
+                    return ang, (cx, cy, wmin[2] - lmin[2])
+    return None
+
+
+def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[BarraIFC], list[str]]:
+    """As barras dos documentos de detalhamento do edifício (`Edificio.documentos`), cada documento ligado ao elemento
+    de mesmo nome (P1, V3, S2…) e posicionado pela caixa dos hospedeiros contra a dos sólidos do elemento na vista 3D.
+    Devolve (barras, avisos)."""
+    import numpy as np
+
+    from estructo.colisao import colocacao as co
+    por_nome: dict[str, str] = {}
+    for eid, n in nomes.items():
+        por_nome.setdefault(n.strip().upper(), eid)
+    solidos: dict[str, list] = {}
+    for p in prismas:
+        solidos.setdefault(p.elemento_id, []).append(p)
+    barras, avisos, feitos = [], [], set()
+    for doc in getattr(edificio, "documentos", ()) or ():
+        nome = str(getattr(doc, "nome", "") or "")
+        if (getattr(doc, "aplicacao", None) or {}).get("tipo") == "estaca":
+            b_est, av_est = _barras_das_estacas(doc, prismas)
+            barras += b_est
+            avisos += av_est
+            continue
+        eid = por_nome.get(nome.strip().upper()) or next(
+            (por_nome[t] for t in nome.upper().replace("-", " ").split() if t in por_nome), None)
+        if eid is None or eid in feitos or eid not in solidos:
+            continue
+        try:
+            c = co.do_documento(doc)
+        except Exception as erro:              # documento sem os dados da armação: segue sem as barras dele
+            avisos.append(f"{nome}: sem armadura 3D ({erro})")
+            continue
+        if not c.barras:
+            continue
+        local = _caixa_hospedeiros(c.hospedeiros)
+        # o bloco no 3D leva as estacas com o mesmo elemento: a caixa é só a do próprio elemento
+        ps = [p for p in solidos[eid] if p.tipo != "Estaca"] or solidos[eid]
+        pts = np.array([(x, y, z) for p in ps for x, y in p.contorno for z in (p.z0, p.z1)], float)
+        folga = 0.8 if (getattr(doc, "aplicacao", None) or {}).get("tipo") == "viga" else 0.0
+        t = transformacao_por_caixas(local, (pts.min(axis=0), pts.max(axis=0)), folga_comprimento=folga) \
+            if local else None
+        if t is None:
+            avisos.append(f"{nome}: não foi possível posicionar as barras (caixa do detalhe ≠ sólido do 3D)")
+            continue
+        pav = min(ps, key=lambda p: p.z0).pavimento_id
+        for b in barras_da_colocacao(c.barras, pav, t[1], t[0]):
+            barras.append(BarraIFC(eid, b.pavimento_id, b.posicao, b.bitola, b.pontos, b.chave, b.aco))
+        feitos.add(eid)
+    return barras, avisos
+
+
+def _barras_das_estacas(doc, prismas) -> tuple[list[BarraIFC], list[str]]:
+    """BIM.2d: o detalhe de estacas é por TIPO (FundaCalc: «Estacas Ø40»), com o topo da estaca em z = 0 local e o
+    eixo em (0, 0). Instanciado em cada estaca do 3D de mesmo diâmetro (± 1 cm): eixo no centro da estaca em planta
+    e o topo na face de baixo do bloco (z1 do sólido da estaca, recortado na face do bloco)."""
+    import numpy as np
+
+    from estructo.colisao import colocacao as co
+    try:
+        c = co.do_documento(doc)
+    except Exception as erro:
+        return [], [f"{doc.nome}: sem armadura 3D ({erro})"]
+    est = next((h for h in c.hospedeiros if h.id == "estaca"), None)
+    if est is None or not c.barras:
+        return [], []
+    a = np.asarray(est.contorno, float)
+    diametro = float((a.max(axis=0) - a.min(axis=0)).max())
+    cx_l, cy_l = (a.max(axis=0) + a.min(axis=0)) / 2
+    saida = []
+    for p in sorted((q for q in prismas if q.tipo == "Estaca"), key=lambda q: q.id):
+        b = np.asarray(p.contorno, float)
+        if abs(float((b.max(axis=0) - b.min(axis=0)).max()) - diametro) > 0.01:
+            continue
+        cx, cy = (b.max(axis=0) + b.min(axis=0)) / 2
+        rotulo = p.id.rsplit(":", 1)[-1]
+        for r in barras_da_colocacao(c.barras, p.pavimento_id, (cx - cx_l, cy - cy_l, float(p.z1))):
+            saida.append(BarraIFC(p.elemento_id, r.pavimento_id, f"{rotulo} {r.posicao}", r.bitola, r.pontos,
+                                  f"{p.id}:{r.chave}", r.aco))
+    return saida, []

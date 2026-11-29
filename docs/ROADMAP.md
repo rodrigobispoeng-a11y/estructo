@@ -561,9 +561,13 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     cima mais o peso dos lances, com a viga indeformável, como a «carga estimada nas vigas de transição» do TQS
     (`analitico.pilares_nascendo`, `vigas.processamento.grelha_carregada`); não vai ao pórtico pela transferência (lá o
     pilar é barra). FRONTEIRA: V2 do Piso 1, Mk+ 180,8 kN·m pela grelha (TQS 180,1 pórtico, 164,6 grelha)
-  - [ ] S.13b Pórtico com a viga de transição enrijecida (MULETR do TQS = 10) em envoltória com a elástica (D-996):
-    TQS Mk+ 180,1 / N do P7 7,98 tf (×10) e 67,8 / 0,71 tf (×1); Estructo 268 / 11,3 e 118,9 / 3,8. Conferir antes a
-    transferência das lajes no apoio do pilar (S.3b), suspeita da diferença de ~3,2 tf no N do P7
+  - [x] S.13b Pórtico com a viga de transição enrijecida (MULETR do TQS = 10, critério `portico_transicao_multiplicador`)
+    num segundo pórtico das cargas verticais (`pilares_do_modelo.PorticoResolvido.enrijecido`, D-996); os pilares que
+    nascem em viga dimensionam pela envoltória dos dois. FRONTEIRA: Nd máx do P7 5,84 → 16,54 tf
+  - [ ] S.13b2 Vigas pela envoltória do pórtico elástico e do enrijecido (depois do #786, que traz as vigas pelo pórtico)
+  - [ ] S.13d Molas viga–pilar (P1) no FRONTEIRA: sem elas o pórtico do Estructo bate com o do TQS (N do P7 0,69 × 0,71 tf
+    elástico; 8,93 × 7,98 tf enrijecido; Mk+ da V2 62,5 × 67,8 e 176,0 × 180,1); com elas, 3,8 e 11,3 tf. Espera a PONTE
+    dizer como o TQS põe as molas nesse edifício
   - [ ] S.13c Carga do pilar na grelha pela normal do pórtico enrijecido, como o TQS (7,97 tf), no lugar da descida pelas
     grelhas (10,2 tf; conservadora), depois do S.13b
 - [ ] S.11 Vento e estabilidade global (pedido do Eng. Rodrigo de 27/11/2026 20h09 Cuiabá: «Vamos seguir nessa frente»;

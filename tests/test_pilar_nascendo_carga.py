@@ -90,3 +90,59 @@ def test_a_transferencia_ao_portico_nao_leva_a_carga_do_pilar_duas_vezes():
     snap, res, _c, _a = pm.portico_resolvido(proj, ed, "teste")
     total = sum(r[2] for r in res["Permanente"].reacoes.values())
     assert total == pytest.approx(40.0, abs=1e-3)
+
+
+# --- D-996: pórtico com a viga de transição enrijecida (MULETR do TQS) ------------------------------------------------
+def test_viga_de_transicao_pela_geometria_e_nunca():
+    proj, ed, piso, cob, p3, va, vb = _caso()
+    assert pn.vigas_de_transicao(ed) == {(va.id, 1)}
+    va.transicao = "Nunca"
+    assert pn.vigas_de_transicao(ed) == set()
+    va.transicao = "Pela geometria"
+    vb.transicao = "Sempre"
+    assert pn.vigas_de_transicao(ed) == {(va.id, 1), (vb.id, None)}
+
+
+def test_portico_enrijecido_multiplica_so_a_viga_de_transicao():
+    """MULETR = 10 (padrão, como o TQS V26): Iy e Iz das barras da VA × 10 só no conjunto das cargas verticais; os
+    casos horizontais e as outras barras não mudam. Mais rígida, a VA desce menos sob o P3 e ele leva mais carga."""
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    proj, ed, piso, _cob, p3, va, vb = _caso()
+    port = pm.portico_resolvido(proj, ed, "teste")
+    assert port.enrijecido is not None
+    snap, (s2, r2) = port[0], port.enrijecido
+    antes = {b.id: dict(b.modificadores) for b in snap.barras}
+    for b in s2.barras:
+        o = b.origem[0] if b.origem else None
+        for conj, m in b.modificadores:
+            m0 = antes[b.id][conj]
+            if o is not None and o.elemento_id == va.id and o.motivo == "trecho_viga" and conj == "ELU_vertical":
+                assert m == pytest.approx((m0[0], m0[1] * 10.0, m0[2] * 10.0, m0[3]))
+            else:
+                assert m == m0
+    pilar = [b for b in snap.barras if b.origem and b.origem[0].elemento_id == p3.id and b.tipo == "portico"]
+    n0 = sum(port[1]["Permanente"].esforcos[b.id][0] for b in pilar)
+    n1 = sum(r2["Permanente"].esforcos[b.id][0] for b in pilar)
+    assert abs(n1) > abs(n0)
+
+
+def test_multiplicador_1_desliga():
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    from estructo.modelo import Criterio
+    proj, ed, *_ = _caso()
+    proj.criterios.append(Criterio("portico_transicao_multiplicador", 1.0, "edifício", ed.id))
+    assert pm.portico_resolvido(proj, ed, "teste").enrijecido is None
+
+
+def test_pilar_de_transicao_dimensiona_pela_envoltoria_dos_dois_porticos():
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    proj, ed, piso, _cob, p3, va, vb = _caso()
+    port = pm.portico_resolvido(proj, ed, "teste")
+    avisos = []
+    extras = pm.esforcos_da_transicao(ed, port.enrijecido, port[2], {}, avisos)
+    assert extras and {e.pilar for e in extras} == {p3.id} and avisos == []
+    assert all(e.combinacao.endswith("(transição enrijecida)") for e in extras)
+    from estructo.analitico import combinacoes as cm
+    elu = [c for c in port[2] if c.finalidade == "ELU"]
+    normais = [e for e in cm.esforcos_de_pilares(port[0], port[1], elu, {}) if e.pilar == p3.id]
+    assert max(abs(e.N) for e in extras) > max(abs(e.N) for e in normais)

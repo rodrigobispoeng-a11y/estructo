@@ -28,6 +28,7 @@ e não em `cargas.carregar_grelha`, que a transferência também usa.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 
 from estructo.analitico import cargas as cg
@@ -161,3 +162,87 @@ def com_pilares_nascendo(projeto, edificio, snap, pavimento_id: str, ocorrencia:
 __all__ = ["carregar", "carga_de_cima", "reacao_na_grelha", "nascendo_na_planta", "centro_da_base",
            "com_pilares_nascendo"]
 
+
+# --- pórtico: viga de transição enrijecida (D-996) -------------------------------------------------------------------
+# docs.tqs.com.br, «Pórtico Espacial» (id 3150) e «Interação solo-estrutura e o processo construtivo» (id 3316): o TQS
+# processa dois pórticos para as cargas verticais, um com a viga de transição com a inércia normal e outro com a
+# inércia à flexão multiplicada (critério «Multiplicador da inércia das vigas de transição»), e dimensiona pela
+# envoltória dos dois. Sem o enrijecimento, a viga de transição flete, o pilar que nasce nela encurta menos que os
+# vizinhos e as vigas de cima «penduram» parte da carga dele nos outros pilares (no FRONTEIRA, só ~37 de ~110 kN do P7
+# chegavam à V2 do Piso 1 no pórtico). A transição é achada pela geometria (pilar que nasce na viga, como o
+# `grelha.nascimentos_nas_vigas`), com a opção «Sempre»/«Nunca» da viga (TRANSICAO_VIGA, como o «Considerar como viga
+# de transição» do TQS).
+
+def vigas_de_transicao(edificio) -> set[tuple[str, int | None]]:
+    """{(id da viga, ocorrência ou None = todas)} das vigas de transição do edifício: as que recebem um pilar que nasce
+    em viga (centro da seção a até meia largura do eixo, na planta e ocorrência da base), mais as marcadas «Sempre»,
+    menos as «Nunca»."""
+    saida: set[tuple[str, int | None]] = set()
+    nunca = set()
+    for pav in edificio.pavimentos:
+        for v in pav.vigas:
+            if getattr(v, "transicao", "") == "Sempre":
+                saida.add((v.id, None))
+            elif getattr(v, "transicao", "") == "Nunca":
+                nunca.add(v.id)
+    for pilar in sorted(edificio.pilares, key=lambda x: x.id):
+        if getattr(pilar, "nasce_em", "") != "Viga":
+            continue
+        trechos = trechos_do_pilar(edificio, pilar)
+        c = centro_da_base(edificio, pilar)
+        if not trechos or c is None:
+            continue
+        base = trechos[0].base
+        pav = next((p for p in edificio.pavimentos if p.id == base.pavimento_id), None)
+        for v in (pav.vigas if pav is not None else ()):
+            r = pt.ler(v, base.pavimento_id, base.indice)
+            pontos = [tuple(map(float, q)) for q in r.pontos]
+            if len(pontos) >= 2 and _distancia_ao_eixo(pontos, c) <= float(r.b) / 2 + 1e-3:
+                saida.add((v.id, base.indice))
+    return {(v, k) for v, k in saida if v not in nunca}
+
+
+def _distancia_ao_eixo(pontos, c) -> float:
+    melhor = math.inf
+    for a, b in zip(pontos, pontos[1:]):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        L2 = dx * dx + dy * dy
+        t = 0.0 if L2 <= 0 else min(max(((c[0] - a[0]) * dx + (c[1] - a[1]) * dy) / L2, 0.0), 1.0)
+        melhor = min(melhor, math.dist(c, (a[0] + t * dx, a[1] + t * dy)))
+    return melhor
+
+
+def portico_enrijecido(snap: ct.AnalysisSnapshot, transicao, fator: float,
+                       conjunto: str = "ELU_vertical") -> ct.AnalysisSnapshot | None:
+    """O pórtico com a inércia à flexão (Iy e Iz) das barras das vigas de transição multiplicada por `fator` no
+    conjunto das cargas verticais; None se não há viga de transição ou o fator é 1 (desligado)."""
+    if fator <= 1.0 + 1e-12 or not transicao:
+        return None
+    todas = {v for v, k in transicao if k is None}
+    por_ocorrencia = {(v, k) for v, k in transicao if k is not None}
+    barras, mudou = [], False
+    for b in snap.barras:
+        o = b.origem[0] if b.origem else None
+        if b.tipo == "portico" and o is not None and o.motivo == "trecho_viga" and (
+                o.elemento_id in todas or (o.elemento_id, o.ocorrencia) in por_ocorrencia):
+            b = replace(b, modificadores=tuple((c, (m[0], m[1] * fator, m[2] * fator, m[3]) if c == conjunto else m)
+                                               for c, m in b.modificadores))
+            mudou = True
+        barras.append(b)
+    if not mudou:
+        return None
+    parametros = tuple(snap.parametros) + (ct.Parametro(
+        "transicao_enrijecida", ct.arred(fator), "D-996: inércia à flexão das vigas de transição multiplicada (envoltória "
+        "elástica × enrijecida, como o TQS)"),)
+    return ct.com_hash(replace(snap, barras=tuple(barras), parametros=parametros))
+
+
+def resolver_enrijecido(snap: ct.AnalysisSnapshot, resultados: dict, enrijecido: ct.AnalysisSnapshot,
+                        resolver_caso, conjunto: str = "ELU_vertical") -> dict:
+    """Os casos do pórtico enrijecido: os do `conjunto` resolvidos de novo; os outros (horizontais) são os mesmos do
+    pórtico normal (as barras só mudam no conjunto vertical), com o hash do enrijecido para a superposição."""
+    saida = {}
+    verticais = {c.id for c in snap.casos if c.conjunto_id == conjunto}
+    for caso, r in resultados.items():
+        saida[caso] = resolver_caso(enrijecido, caso) if caso in verticais else replace(r, hash_snapshot=enrijecido.hash)
+    return saida

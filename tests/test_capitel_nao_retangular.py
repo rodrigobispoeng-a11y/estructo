@@ -157,6 +157,7 @@ def test_memoria_do_capitel_em_cruz(processada):
     assert "faixa x2" in texto and "capitel não retangular" in texto
 
 
+@pytest.mark.usefixtures("rho_da_puncao_pela_minima")      # L.10n7 (D-506): oráculo com a ρ mínima
 def test_puncao_no_capitel_em_cruz():
     """Com armadura de punção, o C″ fica a 101 cm da face (da memória do CalcPunc). Braços até 1,4 m do eixo: folga de
     1,4 − 0,1 = 1,30 m em cada face, cabe; até 1,0 m: 0,90 m nas quatro faces, sai do capitel."""

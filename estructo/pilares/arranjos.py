@@ -190,7 +190,8 @@ def _primeira_falha_de_secao(secao, secoes, memo: dict | None = None) -> str | N
 def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOLAS_PADRAO, cobrimento: float = 0.03,
                   estribo_mm: float = 5.0, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = True,
                   fator_vertice: float = 1.25, torcao: dict | None = None, gama_n: float = 1.0,
-                  saltos_canto: int = 0, aceita=None, aceita_secao=None, **kw_lance) -> Escolha:
+                  saltos_canto: int = 0, aceita=None, aceita_secao=None, anterior: Escolha | None = None,
+                  **kw_lance) -> Escolha:
     """Arranjo de menor peso do catálogo que passa no detalhamento (U.10a) e em todas as seções do lance (U.9c).
 
     `lance.secao` dá o concreto e o contorno (retângulo b × h centrado, b em x, lidos da própria seção); as barras
@@ -232,7 +233,16 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
         secoes = _secoes_gama_n(la0, esforcos, rotacao, metodo, gama_n, kw_lance)
     nd = max((s.n for s in secoes), default=0.0) if secoes is not None else None
     recusados = []
+    pular = ()
+    if anterior is not None and anterior.arranjo in cat:
+        # PG.20 (decisão do Eng. Rodrigo, 29/11/2026): nas voltas da torção a Asl descontada só cresce, então os arranjos
+        # mais leves que o da volta anterior continuam recusados; ficam com o motivo daquela volta
+        k = cat.index(anterior.arranjo)
+        pular = cat[:k]
+        recusados = [(a, m) for a, m in anterior.recusados if a in pular]
     for arr in cat:
+        if arr in pular:
+            continue
         if aceita is not None and (motivo := aceita(arr)) is not None:
             recusados.append((arr, motivo))
             continue

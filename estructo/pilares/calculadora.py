@@ -183,10 +183,10 @@ def dimensionar_lance(d: DadosPilar, lance, esf) -> ResultadoPilar:
     o = d.opcoes
     phi_t = d.estribo_mm if d.estribo_mm is not None else min(o.bitolas_estribo)
 
-    def arranjo_e_estribo(phi_t, bitolas_t, torcao=None):
+    def arranjo_e_estribo(phi_t, bitolas_t, torcao=None, anterior=None):
         escolha = menor_arranjo(lance, esf, 0.0, metodo=d.metodo, cobrimento=d.cobrimento, estribo_mm=phi_t,
                                 torcao=torcao, gama_n=g, aceita=d.restricao, aceita_secao=d.restricao_secao,
-                                **o.kw_arranjo())
+                                anterior=anterior, **o.kw_arranjo())
         # γn também nas cortantes, na torção e no N do Vc (os momentos das seções já vêm majorados)
         sol = [replace(s, n=s.n * g, vx=s.vx * g, vy=s.vy * g, t=s.t * g)
                for s in solicitacoes_transversais(escolha.resultado.verificadas, esf)]
@@ -212,7 +212,7 @@ def dimensionar_lance(d: DadosPilar, lance, esf) -> ResultadoPilar:
             a_e, (ex, ey) = _exigida(t)
             a_u, (lx, ly) = torcao.get(k, (0.0, (0.0, 0.0)))
             torcao[k] = (max(a_e, a_u), (max(lx, ex), max(ly, ey)))
-        escolha, trans = arranjo_e_estribo(phi_t, (phi_t,), torcao)
+        escolha, trans = arranjo_e_estribo(phi_t, (phi_t,), torcao, anterior=escolha)   # PG.20
     phi_l = escolha.arranjo.bitola_max_mm         # d e φt ≥ φℓ/4 com a maior; s ≤ 12φℓ com a menor (U.10b2b)
     estribo = estribo_18_4_3(phi_l, min(d.b, d.h), phi_t_mm=phi_t, phi_long_min_mm=escolha.arranjo.bitola_min_mm)
     # cortante em x: plano x-z, altura b, largura h, momento My; em y: plano y-z, altura h, largura b, momento Mx.

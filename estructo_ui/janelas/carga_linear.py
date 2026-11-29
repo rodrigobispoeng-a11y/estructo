@@ -12,6 +12,7 @@ from estructo.unidades import de_interna, formatar_numero, ler_numero, para_inte
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.janelas.carga_pontual import rotulo_do_caso
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 
 class JanelaCargaLinear(QDialog):
@@ -49,7 +50,7 @@ class JanelaCargaLinear(QDialog):
         form.addRow("Descrição", self.descricao)
         coluna.addLayout(form)
         self.conta = QLabel()
-        self.conta.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.conta, lambda: f"color:{CORES.texto_secundario};")
         self.conta.setWordWrap(True)
         coluna.addWidget(self.conta)
         self.barra = BarraAplicarCancelar()

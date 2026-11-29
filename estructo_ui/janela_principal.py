@@ -4744,6 +4744,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.lista_processamento.addItem(f"Visualizador de esforços: {erro}")
             self.statusBar().showMessage(f"Visualizador de esforços: {str(erro)[:140]}", 8000)
             return None
+        janela.executor = self._executar_dominio      # D-724: paredes indicadas nas flechas, com desfazer
         janela.fechada.connect(lambda j: self.janelas_3d.remove(j) if j in self.janelas_3d else None)
         self.janelas_3d.append(janela)
         janela.show()

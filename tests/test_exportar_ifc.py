@@ -175,6 +175,7 @@ def test_edificio_com_armaduras_dos_documentos(tmp_path):
     barras = f.by_type("IfcReinforcingBar")
     assert barras
     malhas = ler_ifc(str(caminho))
+    escadas = {m.nome for m in malhas if m.classe == "IfcStair"}
     caixas = {}
     for m in malhas:
         if m.classe != "IfcReinforcingBar":
@@ -182,6 +183,9 @@ def test_edificio_com_armaduras_dos_documentos(tmp_path):
     for m in malhas:
         if m.classe == "IfcReinforcingBar":
             dono = m.nome.split()[0]
+            # alavanca (leva as barras das sapatas das pontas) e escada (ancoragem nas vigas de apoio): fora da caixa
+            if dono.startswith("VA") or dono in escadas:
+                continue
             lo = np.min([c[0] for c in caixas[dono]], axis=0)
             hi = np.max([c[1] for c in caixas[dono]], axis=0)
             assert (m.vertices.min(axis=0) >= lo - 0.01).all() and (m.vertices.max(axis=0) <= hi + 0.01).all(), m.nome
@@ -200,9 +204,102 @@ def test_cor_por_bitola(tmp_path):
     f = ifcopenshell.open(str(caminho))
     cores = {}
     for b in f.by_type("IfcReinforcingBar"):
-        item = b.Representation.Representations[0].Items[0]
+        item = b.Representation.Representations[0].Items[0].MappingSource.MappedRepresentation.Items[0]
         rgb = item.StyledByItem[0].Styles[0].Styles[0].SurfaceColour
         cores[b.NominalDiameter] = (rgb.Red, rgb.Green, rgb.Blue)
     assert cores[0.005] == pytest.approx(CORES_BITOLA[5.0]) and cores[0.010] == pytest.approx(CORES_BITOLA[10.0])
     assert cores[0.005] != cores[0.010]
     assert len([s for s in f.by_type("IfcSurfaceStyle") if s.Name.startswith("Aço")]) == 2
+
+
+def test_viga_alinhada_pelo_centro():
+    """BIM.2c (D-930). Oráculo à mão: detalhe da viga 14,2 × 0,2 × 0,6 m (de face externa a face externa dos pilares,
+    canto na origem local); no 3D o sólido recortado vai de x = 0,3 a 14,1 (13,8 m), y de 5 a 5,2, z de 2,4 a 3,0.
+    Centros: local x = 7,1 → mundo 7,2, logo translação (0,1; 5; 2,4). Sem folga (outros tipos) não encaixa."""
+    from estructo.bim.exportar_ifc import transformacao_por_caixas
+    loc, mundo = ((0, 0, 0), (14.2, 0.2, 0.6)), ((0.3, 5.0, 2.4), (14.1, 5.2, 3.0))
+    ang, origem = transformacao_por_caixas(loc, mundo, folga_comprimento=0.8)
+    assert ang == pytest.approx(0) and origem == pytest.approx((0.1, 5.0, 2.4))
+    assert transformacao_por_caixas(loc, mundo) is None
+    # viga em y (girada): detalhe 10,75 × 0,2; sólido de y = 0,1 a 10,35 em x de 2 a 2,2
+    ang, origem = transformacao_por_caixas(((0, 0, 0), (10.75, 0.2, 0.6)), ((2.0, 0.1, 0), (2.2, 10.35, 0.6)),
+                                           folga_comprimento=0.8)
+    assert ang == pytest.approx(math.pi / 2)
+
+
+
+def test_estacas_instanciadas_pelo_tipo(monkeypatch):
+    """BIM.2d. Oráculo à mão: detalhe por tipo «Estacas Ø40» com uma barra longitudinal em (0,15; 0) de z = −4 a 0,5
+    (topo da estaca em z = 0 local). No 3D, duas estacas de 40 cm com centro em (13,4; 0) e (14,6; 0), sólido até
+    z1 = −1,6 (face de baixo do bloco), e uma de 30 cm que não recebe o detalhe. Barras esperadas: (13,55; 0; −5,6 a
+    −1,1) e (14,75; 0; −5,6 a −1,1), nomes «E1 N1» e «E2 N1»."""
+    from estructo.bim import exportar_ifc as ei
+    from estructo.colisao import colocacao as co
+    from estructo.colisao.barra3d import Barra3D
+    from estructo.colisao.hospedeiro import Prisma as Hosp
+    circ = tuple((0.2 * math.cos(k * math.pi / 8), 0.2 * math.sin(k * math.pi / 8)) for k in range(16))
+    col = co.Colocacao([Barra3D("N1#1", ((0.15, 0.0, -4.0), (0.15, 0.0, 0.5)), bitola=16.0, marca=1)],
+                       [Hosp("estaca", circ, 12.0, origem=(0.0, 0.0, -12.0))])
+    monkeypatch.setattr(co, "do_documento", lambda _d: col)
+
+    def estaca(rot, cx, r):
+        return Prisma(f"B1:f:1:{rot}", "B1", "Estaca", "f", 1,
+                      tuple((cx + r * math.cos(k * math.pi / 8), r * math.sin(k * math.pi / 8)) for k in range(16)),
+                      z0=-2.55, z1=-1.6)
+    doc = SimpleNamespace(nome="Estacas Ø40", aplicacao={"tipo": "estaca"})
+    barras, avisos = ei._barras_das_estacas(doc, [estaca("E1", 13.4, 0.2), estaca("E2", 14.6, 0.2),
+                                                  estaca("E3", 20.0, 0.15)])
+    assert not avisos and [b.posicao for b in barras] == ["E1 N1", "E2 N1"]
+    assert np.asarray(barras[0].pontos) == pytest.approx(np.array([(13.55, 0.0, -5.6), (13.55, 0.0, -1.1)]))
+    assert np.asarray(barras[1].pontos) == pytest.approx(np.array([(14.75, 0.0, -5.6), (14.75, 0.0, -1.1)]))
+    assert {b.elemento_id for b in barras} == {"B1"}
+
+
+def test_alavanca_ancorada_na_sapata():
+    """BIM.2e (D-930). Oráculo à mão: detalhe da alavanca com a viga «VA1» de x = 0 a 4,85 (0,25 × 0,7) e a sapata
+    «S2» de x = 3,75 a 5,45, y de −0,7 a 0,7 (centro local (4,6; 0)). No 3D a viga vai de x = 0 a 4,5 (recortada na
+    face) em y de −0,125 a 0,125, z de −1,7 a −1,0, e a sapata S2 tem centro em (4,5; 0) → giro 0, translação
+    (4,5 − 4,6; 0; −1,7) = (−0,1; 0; −1,7)."""
+    from estructo.bim.exportar_ifc import _por_ancora
+    from estructo.colisao.hospedeiro import Prisma as Hosp
+    viga = Hosp("VA1", ((0, -0.125), (4.85, -0.125), (4.85, 0.125), (0, 0.125)), 0.7)
+    sap = Hosp("S2", ((3.75, -0.7), (5.45, -0.7), (5.45, 0.7), (3.75, 0.7)), 0.25)
+    s2 = Prisma("S2:f:1", "S2", "Sapata", "f", 1, ((3.65, -0.7), (5.35, -0.7), (5.35, 0.7), (3.65, 0.7)), z0=-1.7, z1=-1.0)
+    ang, o = _por_ancora([viga, sap], viga, ((0.0, -0.125, -1.7), (4.5, 0.125, -1.0)), {"S2": [s2]}, {"S2": "S2"})
+    assert ang == pytest.approx(0) and o == pytest.approx((-0.1, 0.0, -1.7))
+
+
+def test_viga_em_u_pelo_eixo():
+    """BIM.2e (D-930). Oráculo à mão: eixo da viga em U (0,0) → (0,2) → (4,2) → (4,0), Le = 8 m; detalhe desenvolvido
+    de 8,2 m (x de 0 a 8,2), largura 0,2 (meio em y = 0,1), altura 0,5, base do sólido em z = 3. Uma barra reta de
+    x = 0,1 a 8,1 em y = 0,05 (t = −0,05, à direita do eixo), z = 0,05: começa em s = 0 → (0,05; 0; 3,05), ganha as
+    quinas em s = 2 e 6 (bissetriz à direita: (0,05; 1,95) e (3,95; 1,95)) e termina em s = 8 → (3,95; 0; 3,05).
+    Um estribo em x = 4,1 (s = 4, meio do trecho de cima) fica em x = 2 do mundo."""
+    from estructo.bim.exportar_ifc import _barras_no_eixo
+    from estructo.colisao.barra3d import Barra3D
+    reta = Barra3D("N1#1", ((0.1, 0.05, 0.05), (8.1, 0.05, 0.05)), bitola=10.0, marca=1)
+    estribo = Barra3D("N2#1", ((4.1, 0.03, 0.03), (4.1, 0.17, 0.03), (4.1, 0.17, 0.47), (4.1, 0.03, 0.47)),
+                      bitola=5.0, marca=2, fechada=True)
+    eixo = [(0, 0), (0, 2), (4, 2), (4, 0)]
+    r, e = _barras_no_eixo([reta, estribo], ((0, 0, 0), (8.2, 0.2, 0.5)), eixo, 3.0, "t")
+    assert np.asarray(r.pontos) == pytest.approx(np.array(
+        [(0.05, 0, 3.05), (0.05, 1.95, 3.05), (3.95, 1.95, 3.05), (3.95, 0, 3.05)]), abs=1e-9)
+    assert np.asarray(e.pontos)[:, 0] == pytest.approx(2.0) and e.pontos[0] == e.pontos[-1]
+
+
+def test_barras_iguais_viram_um_tipo(tmp_path):
+    """Otimização (28/11): três estribos iguais (mesma forma, ø5) em x = 0, 0,1 e 0,2 e uma barra diferente → 2
+    IfcReinforcingBarType e 2 sólidos (IfcSweptDiskSolid) no arquivo, cada estribo no seu lugar (oráculo: menor x da
+    malha relida = x do estribo − raio 0,0025)."""
+    from estructo.bim.exportar_ifc import BarraIFC
+    caminho = tmp_path / "tipos.ifc"
+    estribo = ((0.0, 0.0, 3.1), (0.0, 0.3, 3.1), (0.0, 0.3, 3.5), (0.0, 0.0, 3.5), (0.0, 0.0, 3.1))
+    barras = [BarraIFC("V1", "t", "N2", 5.0, tuple((x + dx, y, z) for x, y, z in estribo), f"e{i}", "60A")
+              for i, dx in enumerate((0.0, 0.1, 0.2))]
+    barras.append(BarraIFC("V1", "t", "N1", 10.0, ((0, 0.05, 3.15), (4, 0.05, 3.15)), "l"))
+    exportar_ifc([], caminho, pavimentos=PAV, barras=barras)
+    f = ifcopenshell.open(str(caminho))
+    assert len(f.by_type("IfcReinforcingBar")) == 4
+    assert len(f.by_type("IfcReinforcingBarType")) == 2 and len(f.by_type("IfcSweptDiskSolid")) == 2
+    xs = sorted(round(float(m.vertices[:, 0].min()), 4) for m in ler_ifc(str(caminho)) if m.nome.startswith("V1 N2"))
+    assert xs == pytest.approx([-0.0025, 0.0975, 0.1975], abs=2e-4)

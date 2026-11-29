@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -101,7 +102,10 @@ class _Gravador:
         self._log.append((self._nome, a))
         if self._nome.endswith("GetWindLoadParametersNBR"):
             return (30.0, 1.0, 2, 1.0, 1, 4)                                # V0, S1, rugosidade, S3, classe, 4 casos
-        return self if self._nome.endswith(("GetFloor", "GetLoad")) else 0   # objetos; o resto, istat 0
+        if self._nome.endswith("ColumnNumSections"):                      # 1 + seções criadas até aqui
+            return 1 + sum(1 for c in self._log if c[0].endswith("ColumnCreateSection") and len(c) == 2)
+        return self if self._nome.endswith(("GetFloor", "GetLoad", "CreateColumn", "ColumnCreateSection",
+                                            "ColumnGetSection")) else 0   # objetos; o resto, istat 0
 
 
 def test_montador_chama_o_pacote_tqs(tmp_path):
@@ -111,7 +115,7 @@ def test_montador_chama_o_pacote_tqs(tmp_path):
     ed = _Gravador(log, "ed")
     B = SimpleNamespace(BuildingRoot=lambda: str(raiz), Building=lambda nomodelo="": ed, PORTICO_HORVER=3)
     modelo = _Gravador(log, "mod")
-    M = SimpleNamespace(Model=lambda: modelo, COLUMNTYPE_R=0, COLUMNTYPE_C=3, COLUMNSTART_NASCEDIRT=0,
+    M = SimpleNamespace(Model=lambda: modelo, COLUMNTYPE_R=0, COLUMNTYPE_C=3, COLUMNSTART_NASCEDIRT=0, COLUMNSTART_NASCEPIFU=2,
                         COLUMNUSE_COMPRESSAO=0, COLUMNUSE_TIRANTE=4, TPLOAD_CARVIG=0, TPLOAD_CARLAJ=1,
                         TPLOAD_FORCFZ=4, TPLOAD_CARLIN=12, SLABTYPE_MACICA=0)
     ops, _ = _plano()
@@ -134,6 +138,23 @@ def test_montador_chama_o_pacote_tqs(tmp_path):
     assert ("mod.current.globalColumnData.columnData.columnGeometry.sectionType", "=", 3) in log   # P2 circular
     assert ("mod.floors.GetFloor.current.floorBeamData.beamInsertion.insertBy", "=", 2) in log   # pelo eixo
     assert chamadas[-2:] == [("mod.file.Save", ()), ("mod.file.Close", ())]
+    # 1ª rodada na V26, 29/11/2026: o TQS renumerava os pilares (P2..P17) e lançava o trecho de cima como pilar novo.
+    # Agora: número travado nos dados atuais E no pilar criado; um pilar só, com uma seção por trecho.
+    assert ("mod.current.globalColumnData.columnData.columnIdent.renumerable", "=", 0) in log
+    assert ("mod.floors.GetFloor.create.CreateColumn.columnIdent.objectNumber", "=", 1) in log
+    assert ("mod.floors.GetFloor.create.CreateColumn.columnIdent.renumerable", "=", 0) in log
+    assert len([c for c in chamadas if c[0] == "mod.floors.GetFloor.create.CreateColumn"]) == 2    # P1 e P2
+    assert ("mod.floors.GetFloor.current.floorColumnData.columnFloorNames.EnterFloor", (1, "Cobertura")) in chamadas
+    assert ("mod.floors.GetFloor.create.CreateColumn.ColumnCreateSection", (1, "Cobertura")) in chamadas
+    # última planta das duas seções gravada: a de baixo até o Tipo, a nova até a Cobertura
+    assert ("mod.floors.GetFloor.create.CreateColumn.ColumnGetSection.sectionLastFloor", "=", "Tipo") in log
+    assert ("mod.floors.GetFloor.create.CreateColumn.ColumnCreateSection.sectionLastFloor", "=", "Cobertura") in log
+    sec = "mod.floors.GetFloor.create.CreateColumn.ColumnCreateSection"
+    assert (f"{sec}.columnGeometry.sectionH1", "=", 30.0) in log                 # P1 20 × 30 na Cobertura
+    assert (f"{sec}.insertionY", "=", pytest.approx(215.0)) in log
+    assert any(c[0].endswith("CreateColumn.ColumnSectionUpdateGeometry") for c in chamadas)
+    inicios = [c[2] for c in log if c[0] == "mod.current.globalColumnData.columnData.columnStarts"]
+    assert inicios == [0, 0]                                # P1 e P2 nascem no solo
 
 
 def test_montador_recusa_edificio_existente(tmp_path):
@@ -183,8 +204,9 @@ def test_main_tudo_monta_processa_e_liga_as_pastas(tmp_path, monkeypatch):
     monkeypatch.setattr(mt, "importar_tqs", lambda: (B, None, "exec"))
     monkeypatch.setattr(mt.Montador, "edificio", lambda self, nome, modelo, pl: feito.append(("edificio", nome, modelo)))
     monkeypatch.setattr(mt.Montador, "modelo", lambda self, ops: feito.append(("modelo", len(ops))))
-    monkeypatch.setattr(mt, "processar", lambda TQSExec, nome: feito.append(("processar", TQSExec, nome)))
-    assert mt.main([str(arq), "--tudo"]) == 0
+    monkeypatch.setattr(mt, "processar", lambda TQSExec, nome, pasta: feito.append(("processar", TQSExec, nome)))
+    monkeypatch.chdir(tmp_path)
+    assert mt.main([str(arq.relative_to(tmp_path)), "--tudo"]) == 0
     assert feito[0] == ("edificio", "EST-IDA", "MODELO-PADRÃO-ESTRUCTO") and feito[2] == ("processar", "exec", "EST-IDA")
     ligado = json.loads((arq.parent / "tqs_edificio.json").read_text(encoding="utf-8"))
     assert ligado["pasta"] == str(raiz / "EST-IDA") and ligado["processado"] is True
@@ -198,4 +220,152 @@ def test_bat_em_ascii_com_crlf_ensaio_e_tudo():
     assert bat.endswith("\r\n") and "\n" not in bat.replace("\r\n", "")
     assert 'set "PY=%TQS_PYTHON%"' in bat
     assert '"%PY%" montar_no_tqs.py ida.json\r\n' in bat and '"%PY%" montar_no_tqs.py ida.json --tudo' in bat
-    assert bat.index("ida.json\r\n") < bat.index("choice") < bat.index("--tudo")    # ensaio, pergunta, monta
+    assert bat.index("ida.json\r\n") < bat.index("choice /c SN /m \"Criar") < bat.index("--tudo")    # ensaio, pergunta, monta
+
+
+def test_bat_acha_o_python_da_v26_e_instala_o_pacote():
+    """D-682, conferido na V26.8.42 (28/11): sem python.exe próprio; Python313 do usuário e o .whl de TQSW\\EXEC\\Python."""
+    from estructo.tqs.ida_roteiro import script_bat
+    bat = script_bat()
+    py313 = r'if not defined PY if exist "%LOCALAPPDATA%\Programs\Python\Python313\python.exe"'
+    assert py313 in bat and bat.index(py313) < bat.index("Python312") < bat.index("py -3")
+    assert bat.index("TQS_PYTHON") < bat.index(py313)                               # a variável manda
+    assert '"%PY%" -c "import TQS"' in bat and r'"C:\TQSW\EXEC\Python\tqs-*.whl"' in bat
+    assert '"%PY%" -m pip install --user "%WHL%"' in bat
+    # instalar o pacote é perguntado e vem antes do ensaio; recusar não monta nada
+    assert bat.index("import TQS") < bat.index("pip install") < bat.index('"%PY%" montar_no_tqs.py ida.json\r\n')
+    assert bat.index("choice /c SN /m \"Instalar") < bat.index("pip install")
+
+
+def test_main_liga_as_pastas_mesmo_se_o_tqs_mudar_a_pasta_atual(tmp_path, monkeypatch):
+    """1ª rodada na V26 (28/11/2026): o pacote TQS muda a pasta atual para a do último pavimento, e o
+    tqs_edificio.json, pedido por caminho relativo, foi gravado em «Reservatório» em vez de ao lado do ida.json."""
+    arq = tmp_path / "ida" / "ida.json"
+    arq.parent.mkdir()
+    arq.write_text(json.dumps(ida.pacote(edificio_exemplo())), encoding="utf-8")
+    raiz = tmp_path / "TQS"
+    (raiz / "EST-IDA" / "Reservatório").mkdir(parents=True)
+    monkeypatch.setattr(mt, "importar_tqs", lambda: (SimpleNamespace(BuildingRoot=lambda: str(raiz)), None, "exec"))
+    monkeypatch.setattr(mt.Montador, "edificio", lambda self, nome, modelo, pl: None)
+    monkeypatch.setattr(mt.Montador, "modelo", lambda self, ops: os.chdir(raiz / "EST-IDA" / "Reservatório"))
+    monkeypatch.setattr(mt, "processar", lambda TQSExec, nome, pasta: None)
+    monkeypatch.chdir(arq.parent)
+    assert mt.main(["ida.json", "--tudo"]) == 0
+    assert (arq.parent / "tqs_edificio.json").is_file()
+    assert not (raiz / "EST-IDA" / "Reservatório" / "tqs_edificio.json").exists()
+
+
+def test_processar_entra_na_raiz_e_le_o_erro_do_gerenciador(tmp_path, monkeypatch):
+    """O GERENCIADOR.DAT vai para a raiz do edifício novo; o ERROS.TXT gravado na rodada vira o erro devolvido."""
+    raiz = tmp_path / "EST-IDA"
+    (raiz / "Reservatório").mkdir(parents=True)
+    monkeypatch.chdir(raiz / "Reservatório")
+    vista = []
+
+    class Job:
+        def EnterTask(self, t):
+            pass
+
+        def Execute(self):
+            vista.append(Path.cwd())
+            (Path.cwd() / "ERROS.TXT").write_bytes("Erro na extração gráfica de formas".encode("cp1252"))
+
+    class TaskFolder:
+        FOLDER_FRAMES = 0
+
+        def __init__(self, *a):
+            pass
+
+    TQSExec = SimpleNamespace(Job=Job, TaskFolder=TaskFolder, TaskGlobalProc=lambda **kw: kw)
+    assert mt.processar(TQSExec, "EST-IDA", str(raiz)) == "Erro na extração gráfica de formas"
+    assert vista == [raiz]
+
+
+def test_erro_antigo_nao_conta(tmp_path):
+    (tmp_path / "ERROS.TXT").write_text("erro de outra rodada", encoding="cp1252")
+    os.utime(tmp_path / "ERROS.TXT", (1000, 1000))
+    assert mt.erro_do_processamento(tmp_path, 2000) is None
+    assert mt.erro_do_processamento(tmp_path, 500) == "erro de outra rodada"
+
+
+def test_main_avisa_quando_o_processamento_para(tmp_path, monkeypatch, capsys):
+    arq = tmp_path / "ida" / "ida.json"
+    arq.parent.mkdir()
+    arq.write_text(json.dumps(ida.pacote(edificio_exemplo())), encoding="utf-8")
+    monkeypatch.setattr(mt, "importar_tqs", lambda: (SimpleNamespace(BuildingRoot=lambda: str(tmp_path)), None, "x"))
+    monkeypatch.setattr(mt.Montador, "edificio", lambda self, nome, modelo, pl: None)
+    monkeypatch.setattr(mt.Montador, "modelo", lambda self, ops: None)
+    monkeypatch.setattr(mt, "processar", lambda TQSExec, nome, pasta: "FXEXTME.EXE parou")
+    assert mt.main([str(arq), "--tudo"]) == 2
+    assert "PROCESSAMENTO NO TQS PAROU COM ERRO" in capsys.readouterr().out
+    assert json.loads((arq.parent / "tqs_edificio.json").read_text(encoding="utf-8"))["processado"] is False
+
+
+# --- D-990: cruzamentos de vigas (1ª rodada na V26: os da V20 ficaram pendentes) -------------------------------------
+
+def _viga(nome, a, b, h=40.0, apoios=()):
+    return {"nome": nome, "pontos": [list(a), list(b)], "h": h, "apoios": list(apoios)}
+
+
+def test_cruzamentos_so_leva_o_apoio_escolhido():
+    """Decisão do Eng. Rodrigo (cartão, 28/11): só o apoio escolhido no Estructo vai; X sem escolha vira aviso; em T a
+    viga que termina apoia na que passa (3ª rodada na V26, 29/11: o TQS deixava o T indefinido); L e encontro dentro
+    de pilar ficam com o TQS. Oráculo à mão (cm):
+    - VA (0; 0)→(1000; 0) e VB (500; −500)→(500; 500) cruzam em X em (500; 0); VB apoia em VA por escolha.
+    - VC (0; 300)→(1000; 300) cruza VB em (500; 300) em X, sem escolha → aviso, mesmo sendo mais alta (60 × 40).
+    - VD (800; 0)→(800; 300): pontas sobre VA e VC (T) → VD apoia em VA em (800; 0) e em VC em (800; 300).
+    - VE (200; −100)→(200; 400) cruza VA em (200; 0), dentro do pilar de centro (200; 0) e raio 25 → nada."""
+    vigas = [_viga("VA", (0, 0), (1000, 0)), _viga("VB", (500, -500), (500, 500), apoios=["VA"]),
+             _viga("VC", (0, 300), (1000, 300), h=60.0), _viga("VD", (800, 0), (800, 300)),
+             _viga("VE", (200, -100), (200, 400))]
+    avisos = []
+    saida = mt.cruzamentos(vigas, "Tipo", avisos, [(200.0, 0.0, 25.0)])
+    assert saida == [(500.0, 0.0, "VA", "VB"), (800.0, 0.0, "VA", "VD"), (800.0, 300.0, "VC", "VD")]
+    assert len(avisos) == 2 and all("sem apoio escolhido" in a for a in avisos)
+    assert any("VB × VC em (500; 300)" in a for a in avisos) and any("VC × VE em (200; 300)" in a for a in avisos)
+
+
+def test_cruzamentos_do_edificio_exemplo_sao_os_da_v20():
+    """No edifício-exemplo, os únicos cruzamentos em X fora de pilar são os da V20 com a V5 e a V6 na Cobertura, os
+    que o Eng. Rodrigo teve de definir à mão no TQS."""
+    from estructo.modelo import arquivo
+    pac = ida.pacote(arquivo.abrir(RAIZ / "exemplos" / "Edificio-exemplo-3D.estr").edificios[0])
+    _, avisos = mt.plano(json.loads(json.dumps(pac)))
+    cruz = sorted(a for a in avisos if "cruzamento" in a)
+    assert cruz == ["Cobertura: cruzamento V5 × V20 em (450; 750) sem apoio escolhido no Estructo; defina no TQS quem "
+                    "recebe quem",
+                    "Cobertura: cruzamento V6 × V20 em (950; 750) sem apoio escolhido no Estructo; defina no TQS quem "
+                    "recebe quem"]
+
+
+def test_montador_marca_o_no_do_cruzamento():
+    M = SimpleNamespace(TYPE_VIGAS=1, BEAMCROSSING_INDEFINIDO=0, BEAMCROSSING_CRUZAMENTO=2, BEAMCROSSING_RECEBE=3,
+                        BEAMCROSSING_APOIAVIGA=4)
+    nos = {"VA": [SimpleNamespace(nodeX=0.0, nodeY=0.0, crossingType=0),
+                  SimpleNamespace(nodeX=500.2, nodeY=0.0, crossingType=2),
+                  SimpleNamespace(nodeX=1000.0, nodeY=0.0, crossingType=0)],          # «N»: ponta da VC (T)
+           "VB": [SimpleNamespace(nodeX=500.0, nodeY=0.1, crossingType=2),
+                  SimpleNamespace(nodeX=500.0, nodeY=300.0, crossingType=2)]}
+    vigas = [SimpleNamespace(beamIdent=SimpleNamespace(objectNumber=0, objectTitle=n),
+                             NumNodes=lambda n=n: len(nos[n]), GetBeamNode=lambda k, n=n: nos[n][k]) for n in nos]
+    feito = []
+    f = SimpleNamespace(util=SimpleNamespace(DoIntersections=lambda: feito.append("inter")),
+                        iterator=SimpleNamespace(GetNumObjects=lambda t: len(vigas), GetObject=lambda t, i: vigas[i]))
+    m = mt.Montador(None, M, log=lambda *_: None)
+    m._cruzamentos(f, "Tipo", [((500.0, 0.0), "VA", "VB"), ((1000.0, 0.0), "VA", "VC")])
+    assert feito == ["inter"]
+    assert nos["VA"][1].crossingType == 3 and nos["VB"][0].crossingType == 4
+    assert nos["VA"][2].crossingType == 3            # nó indefinido da viga que recebe (V4 × V20 na 3ª rodada)
+    assert nos["VA"][0].crossingType == 0 and nos["VB"][1].crossingType == 2       # outro nó fica como estava
+
+
+def test_ida_leva_os_apoios_escolhidos_pelo_nome():
+    from estructo.modelo.elementos import Viga
+    e = edificio_exemplo()
+    pav = next(p for p in e.pavimentos if p.vigas)
+    v1 = pav.vigas[0]
+    v2 = Viga("V9", b=0.15, h=0.40, pontos=[(2.5, -1.0), (2.5, 1.0)])
+    v2.apoios = [v1.id]
+    pav.vigas.append(v2)
+    pl = next(p for p in ida.pacote(e)["plantas"] if p["nome"] == pav.nome)
+    assert next(v for v in pl["vigas"] if v["nome"] == "V9")["apoios"] == [v1.nome]

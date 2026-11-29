@@ -50,6 +50,9 @@ class PosicaoLaje:
     # fatia 6 de lajes (nervurada, 22/11/2026, D-500): barras em cada nervura (0 = maciça, distribuída por espaçamento);
     # a faixa conta as nervuras e a chamada leva «C/NERV» (TQS)
     por_nervura: int = 0
+    # L.10n5 (D-504, pedido de 28/11/2026): na borda livre o ferro de cima dobra para baixo (a dobra de `trechos`) e
+    # volta para dentro; cm do retorno em cada ponta (0 = sem retorno)
+    retornos: tuple = (0, 0)
 
     @property
     def nome(self) -> str:
@@ -57,7 +60,7 @@ class PosicaoLaje:
 
     @property
     def comprimento_cm(self) -> int:
-        return int(sum(self.trechos))
+        return int(sum(self.trechos) + sum(self.retornos))
 
     @property
     def quantidade(self) -> int:

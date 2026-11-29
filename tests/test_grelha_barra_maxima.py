@@ -14,6 +14,8 @@ from estructo.modelo import elementos as el
 
 from test_grelha_pavimento import _caso, _de_tipo, _direcao, _gerar, _grau, _pilar, _pontos
 
+pytestmark = pytest.mark.usefixtures("plastifica_face_ao_eixo")      # D-377: oráculos da regra anterior
+
 
 def _comprimentos(s, barras):
     return sorted(round(math.dist(*_pontos(s, b)), 6) for b in barras)

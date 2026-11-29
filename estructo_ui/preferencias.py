@@ -12,6 +12,7 @@ from PySide6.QtCore import QSettings, QStandardPaths
 
 from estructo.desenho import camadas as cm
 from estructo.unidades import PERFIS
+from estructo_ui.tema import TAMANHO_TEXTO_PADRAO, TAMANHOS_TEXTO
 
 IDIOMAS = (("Português (Brasil)", "pt-BR"),)
 TEMAS = (("Claro", "claro"),)               # escuro entra quando houver tokens validados
@@ -49,6 +50,8 @@ class Preferencias:
     processos_global: int = 0
     # D-640, lote 4 (27/11/2026): comandos ainda em construção somem do ribbon em vez de aparecer bloqueados
     ocultar_em_construcao: bool = False
+    # IU.3 (pedido de 28/11/2026): tamanho do texto da interface (Pequeno 9 pt, Médio 10 pt, Grande 11 pt)
+    tamanho_texto: str = TAMANHO_TEXTO_PADRAO
 
     def pasta_recuperacao_efetiva(self) -> str:
         return self.pasta_recuperacao or pasta_recuperacao_padrao()
@@ -69,6 +72,8 @@ def _valido(nome: str, valor) -> bool:
         return valor in VERSOES_SALVAMENTO
     if nome == "processos_global":
         return valor in PROCESSOS_GLOBAL
+    if nome == "tamanho_texto":
+        return valor in TAMANHOS_TEXTO
     if nome == "ia_mcp_nivel":
         return valor in ("Leitura", "Proposta", "Execução")
     return True

@@ -46,6 +46,10 @@ class Pilar:
     tx: float | None = None               # cm, aba vertical do L (medida em x); com ty = em L
     ty: float | None = None               # cm, aba horizontal do L (medida em y)
     orientacao: str = "NE"                # posição da reentrância do L (D29)
+    # Estructo P.6d8 (D-493): seção ortogonal de várias reentrâncias (U, T), vértices em cm em qualquer origem (a
+    # SecaoPoligonal leva ao CG); b e h são as dimensões do retângulo envolvente
+    secao: tuple | None = None
+    forma: str = ""                       # "U" ou "T", nos textos
 
     @property
     def circular(self) -> bool:
@@ -56,7 +60,20 @@ class Pilar:
         return not self.circular and self.tx is not None and self.ty is not None
 
     @property
-    def secao_l(self) -> geo.SecaoL | None:
+    def em_poligono(self) -> bool:
+        """Pilar em U ou em T (P.6d8): seção real dada pelos vértices."""
+        return not self.circular and not self.em_l and self.secao is not None
+
+    @property
+    def com_reentrancia(self) -> bool:
+        """L, U ou T: C′ e C″ pelo polígono circunscrito (19.5.2.6, Fig. 19.6)."""
+        return self.em_l or self.em_poligono
+
+    @property
+    def secao_l(self) -> geo.SecaoL | geo.SecaoPoligonal | None:
+        """A seção com reentrância (L, U ou T; o nome ficou do L, D29)."""
+        if self.em_poligono:
+            return geo.SecaoPoligonal(tuple(self.secao), self.forma or "U")
         if not self.em_l:
             return None
         return geo.SecaoL(self.b, self.h, self.tx, self.ty, self.orientacao)
@@ -64,15 +81,15 @@ class Pilar:
     @property
     def caixa(self) -> tuple[float, float, float, float]:
         """Retângulo envolvente no sistema do pilar: xmin, xmax, ymin, ymax."""
-        if self.em_l:
+        if self.com_reentrancia:
             return self.secao_l.caixa
         bx, hy = self.dimensao("x") / 2.0, self.dimensao("y") / 2.0
         return -bx, bx, -hy, hy
 
     @property
     def retangulos(self) -> list | None:
-        """Seção do L em retângulos, para as aberturas (None: retangular ou circular)."""
-        return self.secao_l.retangulos if self.em_l else None
+        """Seção do L, U ou T em retângulos, para as aberturas (None: retangular ou circular)."""
+        return self.secao_l.retangulos if self.com_reentrancia else None
 
     @property
     def livres(self) -> frozenset[str]:
@@ -451,18 +468,19 @@ def montar_contorno(entrada: Entrada, nome: str, r: float, d: float,
     if p.circular:
         completo = geo.contorno_circular(p.diametro, r)
         reduzido = completo
-    elif p.em_l:
-        # paralelos ao polígono circunscrito (19.5.2.6, Fig. 19.6); u* por trecho (D34)
+    elif p.com_reentrancia:
+        # paralelos ao polígono circunscrito (19.5.2.6, Fig. 19.6); u* por trecho (D34). U e T (P.6d8, D-493): o
+        # mesmo, com uma aresta de reentrância por quina reentrante
         s = p.secao_l
-        diagonal = s.aresta_diagonal
+        arestas = s.arestas_reentrancia
         sem_trecho = (entrada.criterios.desprezar_reentrancia and r > 0.0
-                      and diagonal is not None)
+                      and bool(arestas))
         completo = geo.contorno_poligonal(s.poligono, r, p.livres)
         reduzido = (geo.contorno_poligonal(s.poligono, r, p.livres, d) if p.livres
                     else completo)
         if sem_trecho:
             # D35: o trecho em frente à reentrância sai de u como se fosse uma abertura
-            sem = frozenset({diagonal})
+            sem = arestas
             reduzido = geo.contorno_poligonal(s.poligono, r, p.livres,
                                               d if p.livres else None, sem)
             if entrada.criterios.furos_na_excentricidade:
@@ -476,7 +494,7 @@ def montar_contorno(entrada: Entrada, nome: str, r: float, d: float,
                       else geo.contorno_poligonal(p.secao_l.poligono, r, p.livres,
                                                   d if p.livres else None))
     if (entrada.so_extremidades_efetivo and r > 0.0 and d > 0.0 and not p.circular
-            and not p.em_l):
+            and not p.com_reentrancia):
         # D46: de cada trecho reto de C′ e de C″ fica só 1,5d a partir de cada canto; os
         # trechos do meio saem como os de abertura (também do Wp e do e*, com o critério
         # furos_na_excentricidade, como na D35)
@@ -487,7 +505,7 @@ def montar_contorno(entrada: Entrada, nome: str, r: float, d: float,
             excentricidade = reduzido
     vigas = frozenset(entrada.faces_viga) - p.livres
     if (entrada.direcao_armadura in FACES_DA_DIRECAO and vigas and r > 0.0
-            and not p.circular and not p.em_l):
+            and not p.circular and not p.com_reentrancia):
         # D55: a face com viga que não virou borda livre não transmite punção à laje: o trecho
         # reto de C′ e de C″ em frente a ela sai como o de abertura (também do Wp e do e*, com
         # o critério furos_na_excentricidade)
@@ -508,7 +526,7 @@ def contorno_linha(entrada: Entrada, s: float) -> geo.Contorno:
     """Linha de armadura a s da face do pilar, sem aberturas. No L, a s da face real, com canto
     vivo sobre a bissetriz da reentrância (D37); nos demais, o contorno de afastamento s."""
     p = entrada.pilar
-    if p.em_l:
+    if p.com_reentrancia:
         return geo.contorno_secao(p.secao_l.vertices, s, p.livres)
     return montar_contorno(entrada, "linha", s, 0.0, com_furos=False).completo
 
@@ -536,7 +554,7 @@ def parcelas_momento(entrada: Entrada, g: GeometriaContorno, esf: Esforco,
 
     # o L degenerado é o retângulo: sem o desconto de FSd·e* (que só as aberturas tornariam
     # não nulo, e o retângulo não faz)
-    l_real = p.em_l and not p.secao_l.degenerada
+    l_real = p.com_reentrancia and not p.secao_l.degenerada
     if p.tipo == pm.INTERNO and l_real:
         # D31: o centroide do perímetro fica fora do CG do L; o perímetro recebe M − FSd·e*,
         # com sinal (e* recalculado em cada C″). K pelo retângulo envolvente (D33)
@@ -634,8 +652,8 @@ def colapso_progressivo(entrada: Entrada, esforcos: list[Esforco]) -> ResultadoC
         return ResultadoColapso(f_sd, as_nec, None, [], dispensada=True)
     if laje.pos_x is None or laje.pos_y is None:
         return ResultadoColapso(f_sd, as_nec, None, [])
-    if p.em_l:
-        # as 6 faces reais do L (4 no degenerado); as verticais são cruzadas pelas barras em x
+    if p.com_reentrancia:
+        # as 6 faces reais do L (4 no degenerado; 8 no U e no T); as verticais são cruzadas pelas barras em x
         faces = [(nome, lado, vertical, comp) for nome, lado, vertical, comp
                  in p.secao_l.faces()]
     else:
@@ -701,6 +719,34 @@ def _conferir_l(entrada: Entrada, alertas: list[str], notas: list[str]) -> None:
                      "extrapolações.")
 
 
+def _nome_forma(p: Pilar) -> str:
+    """«em L», «em U», «em T» nos textos."""
+    return p.secao_l.rotulo if p.em_poligono else "em L"
+
+
+def _conferir_poligonal(entrada: Entrada, notas: list[str]) -> None:
+    """Pilar em U ou em T (P.6d8, D-493): seção ortogonal fechada, borda livre só nas faces externas inteiras (como no
+    L, D34)."""
+    p = entrada.pilar
+    s = p.secao_l
+    v = s.vertices
+    if len(v) < 4 or s.area <= TOL:
+        raise ValueError(f"pilar {_nome_forma(p)}: a seção precisa de ao menos 4 vértices e área positiva")
+    if any(abs(v[i][0] - v[(i + 1) % len(v)][0]) > 1e-6 and abs(v[i][1] - v[(i + 1) % len(v)][1]) > 1e-6
+           for i in range(len(v))):
+        raise ValueError(f"pilar {_nome_forma(p)}: as faces devem ser paralelas a x ou a y (gire o sistema do pilar)")
+    fora = p.livres - s.faces_externas
+    if fora:
+        raise ValueError(f"pilar {_nome_forma(p)}: a borda livre só pode passar por uma face externa inteira do "
+                         "pilar (no U, a alma ou uma aba que vai ao topo; no T, o topo da mesa); borda livre na "
+                         "ponta de uma aba ou com a reentrância voltada para a borda não é verificada")
+    n = len(s.arestas_reentrancia)
+    notas.append(f"Pilar {_nome_forma(p)}: origem no CG da seção. C′ e C″ paralelos ao polígono circunscrito "
+                 f"(19.5.2.6, Fig. 19.6), com {n} aresta{'s' if n != 1 else ''} fechando as reentrâncias; u0 do "
+                 "contorno C, e* do contorno (MSd − FSd·e*), K pelo retângulo envolvente e u* por trecho são as "
+                 "extrapolações do L (D31, D33, D34), conservadoras (D-493).")
+
+
 def calcular(entrada: Entrada) -> Resultado:
     p, laje, arm, crit = entrada.pilar, entrada.laje, entrada.armadura, entrada.criterios
     alertas: list[str] = []
@@ -711,14 +757,16 @@ def calcular(entrada: Entrada) -> Resultado:
     notas = []                            # informação sem alerta
     if p.em_l:
         _conferir_l(entrada, alertas, notas)
+    elif p.em_poligono:
+        _conferir_poligonal(entrada, notas)
     for k, furo in enumerate(entrada.furos, start=1):
         if furo.largura <= 0.0 or furo.altura <= 0.0:
             raise ValueError(f"abertura {k}: largura e altura devem ser maiores que zero")
         if furo.sobrepoe_pilar(p.b, p.h, p.diametro, p.retangulos):
             raise ValueError(f"abertura {k}: invade a seção do pilar")
-        triangulo = p.secao_l.triangulo_reentrancia if p.em_l else None
-        if triangulo and geo._sobrepoem(furo.poligono, triangulo):
-            alertas.append(f"Abertura {k} na reentrância do pilar em L (dentro do polígono "
+        pecas = p.secao_l.pecas_reentrancia if p.com_reentrancia else []
+        if any(geo._sobrepoem(furo.poligono, tri) for tri in pecas):
+            alertas.append(f"Abertura {k} na reentrância do pilar {_nome_forma(p)} (dentro do polígono "
                            "circunscrito): aceita, com as retas tangentes pelo CG da seção "
                            "(19.5.2.6). Confira se ela não interrompe a ligação da laje "
                            "com as faces reentrantes.")
@@ -771,7 +819,7 @@ def calcular(entrada: Entrada) -> Resultado:
                        "(13.2.4.1).")
     if not p.circular and min(p.b, p.h) > 0.0:
         razao = max(p.b, p.h) / min(p.b, p.h)
-        if entrada.so_extremidades_efetivo and not p.em_l and razao > 3.0 + TOL:
+        if entrada.so_extremidades_efetivo and not p.com_reentrancia and razao > 3.0 + TOL:
             origem = ("critério «Só as extremidades»" if crit.so_extremidades
                       else "critério «Só as extremidades» ligado neste pilar")
             notas.append(f"Pilar alongado (C1/C2 = {_br(razao, 1)}): pelo {origem}, de cada trecho reto de C′ e de C″ ficou só 1,5d "
@@ -791,15 +839,15 @@ def calcular(entrada: Entrada) -> Resultado:
                        "limite de fck, verifique a aplicabilidade.")
     if ke_bruto > 2.0:
         notas.append("Coeficiente de escala ke limitado a 2 (19.5.3.2).")
-    if p.em_l and not p.secao_l.degenerada:
+    if p.com_reentrancia and not p.secao_l.degenerada:
         prof = p.secao_l.profundidade_reentrancia
         if crit.desprezar_reentrancia:
-            notas.append("Pilar em L: o trecho de C′ e de cada C″ em frente à reentrância foi "
+            notas.append(f"Pilar {_nome_forma(p)}: o trecho de C′ e de cada C″ em frente à reentrância foi "
                          "desprezado (critério adotado, a favor da segurança).")
         elif crit.alerta_reentrancia and prof > crit.alerta_reentrancia * d + TOL:
             alertas.append(
-                f"Pilar em L com reentrância funda: {_br(prof, 1)} cm = {_br(prof / d, 2)}·d da "
-                "quina reentrante à diagonal do polígono circunscrito, acima de "
+                f"Pilar {_nome_forma(p)} com reentrância funda: {_br(prof, 1)} cm = {_br(prof / d, 2)}·d da "
+                "quina reentrante à aresta do polígono circunscrito, acima de "
                 f"{_br(crit.alerta_reentrancia)}·d. O trecho de C′ em frente a ela segue "
                 "a NBR (19.5.2.6, Fig. 19.6), mas análises e ensaios (Milligan, Zhang e Polak, "
                 "2022) indicam que essa região é pouco eficaz. Considere o critério «Desprezar "
@@ -830,7 +878,7 @@ def calcular(entrada: Entrada) -> Resultado:
         erros.append(f"Colapso progressivo: As,ccp = {_br(colapso.as_det, 2)} cm² < "
                      f"{_br(colapso.as_nec, 2)} cm² necessários (19.5.4).")
 
-    if entrada.direcao_armadura in FACES_DA_DIRECAO and not p.circular and not p.em_l:
+    if entrada.direcao_armadura in FACES_DA_DIRECAO and not p.circular and not p.com_reentrancia:
         faces = FACES_DA_DIRECAO[entrada.direcao_armadura]
         nomes = " e ".join(sorted(faces - p.livres)) or "nenhuma"
         vigas = sorted(frozenset(entrada.faces_viga) - p.livres)

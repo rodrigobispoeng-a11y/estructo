@@ -113,7 +113,7 @@ def test_botao_calcular_ca_preenche_a_tabela(qtbot):
     esperado = {g: ar.calcular(ed, math.radians(g)).ca for g in (0, 90, 180, 270)}
     assert casos == esperado and casos[0] == casos[180] and casos[90] == casos[270] and casos[90] > casos[0]
     ca0 = f"{esperado[0]:.2f}".replace(".", ",")
-    assert "Ca pela NBR 6123:2023, 6.1.2, Figura 4 (D-472):" in j.nota_ca.text()
+    assert "Ca pela NBR 6123:2023, 6.1.2, Figura 4:" in j.nota_ca.text()   # IU.2: sem o código da dúvida na tela
     assert f"0°: Ca = {ca0} (ℓ1 = 2,70 m; ℓ2 = 4,20 m; h = 3,00 m)" in j.nota_ca.text()
     assert "0°: NBR 6123:2023, Figura 4: h/ℓ1 = 1,11, ℓ1/ℓ2 = 0,64" in j.nota_ca.toolTip()
     j.turbulencia.setCurrentIndex(j.turbulencia.findData("alta"))

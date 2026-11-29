@@ -272,3 +272,75 @@ def test_mesma_distribuicao_entre_lances_d419(aceitos_baixo, aceitos_cima, esper
     # desligado: nada muda
     final = un.uniformizar(lances, lambda _c: un.CriterioLances(mesma_distribuicao=False), redim)
     assert (final["baixo"].escolha.arranjo.nx, final["cima"].escolha.arranjo.nx) == (5, 4)
+
+
+def test_lances_de_secao_nao_retangular_vao_primeiro_aos_processos():
+    """PG.5 (28/11/2026): só a ordem de envio muda (os não retangulares primeiro, estável entre os iguais)."""
+    from estructo.modelo.elementos import Pilar
+    from estructo.pilares import dimensionamento as dm
+    ps = [Pilar("P1"), Pilar("P2", forma="Circular"), Pilar("P3"), Pilar("P4", forma="Em L")]
+    fila = sorted(enumerate(ps), key=lambda ip: dm._pesado(ip[1]), reverse=True)
+    assert [p.nome for _i, p in fila] == ["P2", "P4", "P1", "P3"]
+
+
+def _dois_lances():
+    """O modelo de dois lances de `test_modelo_de_dois_lances_com_a_regra` (a uniformização muda o lance de baixo)."""
+    from estructo.modelo import Pavimento
+    from estructo.pilares.contrato import EsforcoPilar
+    from tests.test_portico_espacial import _pilar, _projeto
+    _proj, ed = _projeto([Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Tipo", 3.0, 3.0, "Tipo"),
+                          Pavimento("Cobertura", 6.0, 3.0, "Cobertura")])
+    p = _pilar(ed, "P1", 0.0, 0.0, 0.20, 0.50, ed.pavimentos[0], ed.pavimentos[1])
+    fund, tipo = ed.pavimentos[1], ed.pavimentos[2]
+    p.cobrimento = 0.03
+    es = [EsforcoPilar(p.id, fund.id, est, cota, "C1", N=600.0) for est, cota in (("base", 0.0), ("topo", 3.0))]
+    es += [EsforcoPilar(p.id, tipo.id, est, cota, "C1", N=600.0, Mx=120.0) for est, cota in (("base", 3.0),
+                                                                                          ("topo", 6.0))]
+    return ed, es, (p.id, fund.id)
+
+
+@pytest.mark.lento
+def test_uniformizacao_vai_aos_processos(monkeypatch):
+    """PG.13 (29/11/2026): com processos, a uniformização de cada pilar roda num processo de trabalho (antes, serial
+    no processo principal depois do lance a lance); o resultado é o do serial (repr exato)."""
+    import os
+
+    from estructo.pilares import dimensionamento as dm
+    from estructo.pilares import uniformizacao as un
+    from estructo.pilares.opcoes import OpcoesPilar
+    ed, es, _baixo = _dois_lances()
+    op = OpcoesPilar(porcentagem_lances=0.0)
+    serial = dm.dimensionar_pilares(ed, es, opcoes=op)
+    principal, original = os.getpid(), un.uniformizar
+
+    def so_fora_do_principal(*a, **k):
+        assert os.getpid() != principal, "uniformização no processo principal"
+        return original(*a, **k)
+    monkeypatch.setattr(un, "uniformizar", so_fora_do_principal)
+    paralelo = dm.dimensionar_pilares(ed, es, opcoes=op, processos=2)
+    assert repr(paralelo) == repr(serial)
+
+
+@pytest.mark.lento
+@pytest.mark.parametrize("processos", [1, 2])
+def test_sem_uniformizacao_cada_lance_fica_com_o_seu_arranjo(processos):
+    """PG.13: `pilares_uniformizar_lances` desligado (estudo rápido): o lance de baixo fica com o arranjo do lance a
+    lance (6 φ 10, As = 4,71 cm² ≥ As,mín = 4,0 cm², 17.3.5.3.1; ver `test_modelo_de_dois_lances_com_a_regra`), igual
+    ao de um pilar de um lance só com esses esforços."""
+    from estructo import criterios as cr
+    from estructo.pilares import dimensionamento as dm
+    from estructo.pilares.opcoes import OpcoesPilar, opcoes_dos_criterios
+    ed, es, baixo = _dois_lances()
+    com = dm.dimensionar_pilares(ed, es, opcoes=OpcoesPilar(porcentagem_lances=0.0), processos=processos)
+    sem = dm.dimensionar_pilares(ed, es, opcoes=OpcoesPilar(porcentagem_lances=0.0, uniformizar_lances=False),
+                                 processos=processos)
+    isolado = dm.dimensionar_pilares(ed, [e for e in es if (e.pilar, e.lance) == baixo],
+                                     opcoes=OpcoesPilar(porcentagem_lances=0.0))
+    assert sem[baixo].escolha.arranjo.area * 1e4 == pytest.approx(4.71, abs=0.01)
+    assert com[baixo].escolha.arranjo.area > sem[baixo].escolha.arranjo.area
+    assert repr(sem[baixo]) == repr(isolado[baixo])
+    # o critério chega às opções; o padrão é uniformizar (o resultado de hoje)
+    assert opcoes_dos_criterios().uniformizar_lances is True
+    from estructo.modelo import Criterio
+    assert opcoes_dos_criterios([Criterio("pilares_uniformizar_lances", False, "escritório")]).uniformizar_lances is False
+    assert cr.valor_efetivo("pilares_uniformizar_lances", [], opcoes_dos_criterios.__defaults__[1]).valor is True

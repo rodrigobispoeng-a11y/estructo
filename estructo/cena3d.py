@@ -37,16 +37,44 @@ class PlanoCorte:
 
 @dataclass(frozen=True)
 class CaixaCorte:
-    """Caixa de corte alinhada aos eixos (I.4): fica só o que está dentro; equivale a seis planos com a normal para
-    dentro."""
+    """Caixa de corte (I.4): fica só o que está dentro; equivale a seis planos com a normal para dentro. Alinhada aos
+    eixos globais (`eixos` None) ou livre (pedido do Eng. Rodrigo de 28/11/2026 15h06 Cuiabá, «caixas de corte de
+    forma livre»): `eixos` = três vetores unitários ortogonais (u, v, w) e `minimo`/`maximo` as coordenadas nesses
+    eixos (a coordenada de um ponto p no eixo e é p·e)."""
     minimo: Vetor
     maximo: Vetor
+    eixos: tuple | None = None
 
     def __post_init__(self) -> None:
         if any(self.minimo[i] >= self.maximo[i] for i in range(3)):
             raise ValueError("caixa de corte vazia: mínimo precisa ser menor que máximo nos três eixos")
+        if self.eixos is not None:
+            e = self.eixos
+            if len(e) != 3 or any(abs(math.sqrt(sum(c * c for c in v)) - 1.0) > 1e-6 for v in e) or any(
+                    abs(sum(e[i][k] * e[j][k] for k in range(3))) > 1e-6 for i in range(3) for j in range(i + 1, 3)):
+                raise ValueError("caixa de corte livre: os eixos precisam ser unitários e ortogonais")
+
+    @property
+    def livre(self) -> bool:
+        return self.eixos is not None
+
+    def cantos(self) -> tuple[Vetor, ...]:
+        """Os 8 cantos em coordenadas globais, índice = i + 2j + 4k (i, j, k: 0 no mínimo e 1 no máximo de u, v, w)."""
+        e = self.eixos or ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+        saida = []
+        for k in (self.minimo[2], self.maximo[2]):
+            for j in (self.minimo[1], self.maximo[1]):
+                for i in (self.minimo[0], self.maximo[0]):
+                    saida.append(tuple(i * e[0][c] + j * e[1][c] + k * e[2][c] for c in range(3)))
+        return tuple(saida)
 
     def planos(self) -> tuple[PlanoCorte, ...]:
+        if self.eixos is not None:
+            saida = []
+            for i, e in enumerate(self.eixos):
+                saida.append(PlanoCorte(tuple(self.minimo[i] * c for c in e), tuple(e)))
+                saida.append(PlanoCorte(tuple(self.maximo[i] * c for c in e), tuple(-c for c in e)))
+            return tuple(saida)
         saida = []
         for i in range(3):
             n = [0.0, 0.0, 0.0]
@@ -56,6 +84,42 @@ class CaixaCorte:
             n[i] = -1.0
             saida.append(PlanoCorte(self.maximo, tuple(n)))
         return tuple(saida)
+
+
+def _sub(a, b):
+    return tuple(a[i] - b[i] for i in range(3))
+
+
+def _esc(a, b) -> float:
+    return sum(a[i] * b[i] for i in range(3))
+
+
+def _unit(v):
+    n = math.sqrt(_esc(v, v))
+    if n < 1e-12:
+        raise ValueError("caixa de corte livre degenerada")
+    return tuple(c / n for c in v)
+
+
+def caixa_dos_cantos(cantos) -> CaixaCorte:
+    """A caixa livre a partir dos 8 cantos do manipulador do VTK (`vtkBoxRepresentation.GetPolyData`, ordem 0 = mín.,
+    1 = +u, 3 = +v, 4 = +w, 6 = máx.). Os eixos saem das arestas por Gram-Schmidt (a ortogonalidade é refeita contra
+    o arredondamento das transformações); mínimo e máximo são as projeções dos cantos 0 e 6 nesses eixos."""
+    p = [tuple(float(c) for c in q) for q in cantos]
+    if len(p) != 8:
+        raise ValueError("a caixa precisa dos 8 cantos")
+    u = _unit(_sub(p[1], p[0]))
+    a = _sub(p[3], p[0])
+    v = _unit(tuple(a[i] - _esc(a, u) * u[i] for i in range(3)))
+    w = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+    if _esc(w, _sub(p[4], p[0])) < 0:                 # o manipulador espelhado: mantém o triedro do VTK
+        w = tuple(-c for c in w)
+    eixos = (u, v, w)
+    minimo = tuple(_esc(p[0], e) for e in eixos)
+    maximo = tuple(_esc(p[6], e) for e in eixos)
+    lo = tuple(min(minimo[i], maximo[i]) for i in range(3))
+    hi = tuple(max(minimo[i], maximo[i]) for i in range(3))
+    return CaixaCorte(lo, hi, eixos)
 
 
 @dataclass(frozen=True)
@@ -665,7 +729,7 @@ class Cena3D:
         saida = []
         for p in self.prismas():
             x0, y0, z0, x1, y1, z1 = p.caixa
-            if isinstance(self.corte, CaixaCorte):
+            if isinstance(self.corte, CaixaCorte) and not self.corte.livre:
                 lo, hi = self.corte.minimo, self.corte.maximo
                 if all(a <= hi[i] + 1e-9 and b >= lo[i] - 1e-9 for i, (a, b) in enumerate(((x0, x1), (y0, y1),
                                                                                             (z0, z1)))):

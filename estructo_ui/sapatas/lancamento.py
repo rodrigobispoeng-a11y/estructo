@@ -162,7 +162,7 @@ class DialogoSapata(QDialog):
         self.h0 = _campo(0.10, 5.0, v.get("altura_borda", 0.25))
         self.h0.setToolTip("Altura na borda (h0); igual a h1: sapata reta")
         self.folga = _campo(0.0, 0.50, v.get("folga", 0.05), passo=0.01)
-        self.folga.setToolTip("Da face dos pilares à borda da plataforma do topo, na chanfrada (D-277: 5 cm, o mínimo "
+        self.folga.setToolTip("Da face dos pilares à borda da plataforma do topo, na chanfrada (5 cm, o mínimo "
                               "construtivo)")
         form.addRow("Tipo", self.tipo)
         form.addRow("", self.na_divisa)
@@ -275,7 +275,7 @@ class DialogoCorrida(QDialog):
                                     "da corrida (Eng. Rodrigo, 27/11/2026); desmarcada, vale a carga informada")
         self.q = _campo(1.0, 2000.0, v.get("carga_linear", 100.0), " kN/m", 5.0)
         self.q.setToolTip("Carga característica da parede no topo da sapata, por metro (a parede não é barra do "
-                          "pórtico na fundação, D-622)")
+                          "pórtico na fundação)")
         self.sigma = _campo(10.0, 5000.0, v.get("tensao_admissivel", 200.0), " kPa", 10.0)
         self.df = _campo(0.20, 10.0, v.get("profundidade", 1.00))
         self.df.setToolTip("Do terreno ao fundo da sapata (reaterro sobre as abas, NBR 6122:2022)")
@@ -351,56 +351,8 @@ class DialogoCorrida(QDialog):
                 "largura_calculada": self.calcular_b.isChecked(), "largura": self.b.value()}
 
 
-def montar_corridas(valores: dict, pontos, nomes, edificio=None, pavimento_id: str = "") -> list:
-    """As corridas do eixo clicado (`nomes`: um por corrida, no máximo um por trecho): três pontos em esquadro fazem
-    uma corrida contínua em L (Eng. Rodrigo, 27/11/2026); senão, uma por trecho reto. Com «Carga das paredes do
-    pavimento de cima», a carga fica a do modelo (None na sapata) e a largura calculada usa a maior das paredes
-    sobre os trechos (`modelo.sapatas.carga_das_paredes_acima`). ValueError com o motivo."""
-    pontos = [tuple(p) for p in pontos]
-    das_paredes = bool(valores.get("das_paredes", False))
-    calculada = valores.get("largura_calculada", True)
-
-    def carga(trechos):
-        if not das_paredes:
-            return valores["carga_linear"]
-        if edificio is None:
-            raise ValueError("sem o modelo para ler as paredes de cima")
-        qs = [sp.carga_das_paredes_acima(edificio, pavimento_id, a, b, valores["largura_parede"]) for a, b in trechos]
-        if any(q is None for q in qs):
-            raise ValueError("sem parede no pavimento de cima sobre o eixo clicado (informe a carga)")
-        return max(qs)
-
-    def largura(q):
-        if not calculada:
-            return valores["largura"]
-        from estructo.fundacoes.sapatas import corrida as cr
-        dados = cr.DadosCorrida(q=float(q), bw=valores["largura_parede"], h=valores["altura"],
-                                sigma_adm=valores["tensao_admissivel"], profundidade=valores["profundidade"])
-        return max(cr.largura_minima(dados), valores["largura_parede"])
-
-    def em_esquadro(a, b, c):
-        u = (b[0] - a[0], b[1] - a[1])
-        w = (c[0] - b[0], c[1] - b[1])
-        n = (u[0] ** 2 + u[1] ** 2) ** 0.5 * (w[0] ** 2 + w[1] ** 2) ** 0.5
-        return n > 1e-9 and abs(u[0] * w[0] + u[1] * w[1]) / n < 1e-6
-    if len(pontos) == 3 and em_esquadro(*pontos):
-        trechos = list(zip(pontos, pontos[1:]))
-        q = carga(trechos)
-        s = sp.sapata_corrida_em_l(*pontos, valores["largura_parede"], q, valores["altura"], nomes[0],
-                                   largura=largura(q), tensao_admissivel=valores["tensao_admissivel"],
-                                   profundidade=valores["profundidade"])
-        if das_paredes:
-            s.carga_linear = None
-        return [s]
-    saida = []
-    for (a, b), nome in zip(zip(pontos, pontos[1:]), nomes):
-        q = carga([(a, b)])
-        s = sp.sapata_corrida(a, b, valores["largura_parede"], q, valores["altura"], nome, largura=largura(q),
-                              tensao_admissivel=valores["tensao_admissivel"], profundidade=valores["profundidade"])
-        if das_paredes:
-            s.carga_linear = None
-        saida.append(s)
-    return saida
+# a montagem das corridas foi para o domínio (M.2m, 28/11/2026: a IA lança pela mesma função); o nome fica aqui
+from estructo.modelo.sapatas import montar_corridas  # noqa: E402,F401
 
 
 class DialogoVigaAlavanca(QDialog):

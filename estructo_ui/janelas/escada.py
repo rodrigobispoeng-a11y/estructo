@@ -23,6 +23,7 @@ from estructo.desenho import documento as dd
 from estructo.desenho.ferros import texto_bitola
 from estructo.modelo import escadas as es
 from estructo_ui.desenho2d.documento_vista import VistaDocumento
+from estructo_ui.tema.qt import pintar
 
 ESCALAS = (("1:25", None), ("1:20", 20), ("1:50", 50))
 NOMES_DIFERENCA = {"escada": "a escada (geometria, espessura ou degraus)", "cobrimento": "o cobrimento",
@@ -57,7 +58,7 @@ class JanelaEscada(QDialog):
         self.resumo.setObjectName("resumoEscada")
         self.resumo.setWordWrap(True)
         col.addWidget(self.resumo)
-        aviso = QLabel("Armação de partida por arranjo (D-266): sem verificação até os esforços da escada serem "
+        aviso = QLabel("Armação de partida por arranjo: sem verificação até os esforços da escada serem "
                        "validados.")
         aviso.setWordWrap(True)
         col.addWidget(aviso)
@@ -200,7 +201,7 @@ class JanelaEscada(QDialog):
                                                                                   for c in dif)
                                 + ". Clique em Atualizar do modelo (o arranjo e o que foi desenhado à mão ficam).")
             from estructo_ui import tema
-            self.estado.setStyleSheet(f"color: {tema.tokens()['vermelho']}; font-weight: bold;")
+            pintar(self.estado, lambda: f"color: {tema.tokens()['vermelho']}; font-weight: bold;")
         else:
             self.estado.setText("Detalhamento em dia com a escada do modelo.")
             self.estado.setStyleSheet("")

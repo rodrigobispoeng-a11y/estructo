@@ -111,17 +111,16 @@ DICAS = {
 def dica(comando, extras: dict[str, str] | None = None) -> str:
     """A dica do comando: a escrita para ele, a das anotações (`extras`) ou a geral pelo tipo."""
     from estructo_ui.dicas_botoes import DICAS_BOTOES
-    texto = DICAS.get(comando.id) or (extras or {}).get(comando.id) or DICAS_BOTOES.get(comando.id)
+    from estructo_ui.dicas_em_construcao import DICAS_EM_CONSTRUCAO, DICAS_ETAPAS, DICAS_GERAIS
+    texto = (DICAS.get(comando.id) or (extras or {}).get(comando.id) or DICAS_BOTOES.get(comando.id)
+             or DICAS_GERAIS.get(comando.id) or DICAS_ETAPAS.get(comando.id) or DICAS_EM_CONSTRUCAO.get(comando.id))
     if texto:
         return texto
+    # IU.5: comando sem explicação própria (o teste test_ajuda_f1_iu5 barra comando novo sem ela)
     onde = f" (em {comando.caminho})" if getattr(comando, "caminho", "") else ""
     if comando.id.startswith("etapa."):
         return f"Vai para a etapa {comando.rotulo}: a ribbon mostra as abas dela."
-    if any(p in comando.id for p in ("processar", "dimensionar", "detalhar", "regerar", "verificar")):
-        return f"Executa {comando.rotulo.lower()}{onde} no edifício aberto; o andamento e os avisos aparecem na barra " \
-               "de estado e em Ocorrências."
-    return f"Abre {comando.rotulo}{onde}: preencha ou confira os campos e confirme com OK (Esc ou Cancelar fecha sem " \
-           "mudar nada)."
+    return f"{comando.rotulo}{onde}."
 
 
 def dica_rica(comando, atalho: str = "", extras: dict[str, str] | None = None) -> str:

@@ -1010,6 +1010,43 @@ def criar(nome: str):
             tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
         tela.vista.desenhar()
         return tela
+    if nome == "armaduras_3d_cortina":                 # P.6h8e: o trecho da cortina atirantada (caso C12) montado no 3D
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+        from dataclasses import replace as _rep
+        from estructo.aplicacoes import detalhar as _dtl
+        from estructo.colisao import colocacao as _co
+        from estructo.modelo import comandos as _cm
+        from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
+        from test_cortina_p6h8 import _caso_com_lajes
+        _proj, ed, _c = _caso_com_lajes()
+        _cm.aplicar(ed, _dtl.detalhar(_proj, ed, ("cortinas",)).diferenca)
+        parte = os.environ.get("ESTRUCTO_3D_DOC", "ESTACAS")
+        doc = next(d for d in ed.documentos if parte in d.nome)
+        c = _co.do_documento(doc, inicio=float(os.environ.get("ESTRUCTO_3D_INICIO", "0")))
+
+        def _deslocar(x0, doc=doc):
+            k = _co.do_documento(doc, inicio=x0)
+            return k.barras, k.hospedeiros, k.contatos, k.pecas
+        tela = JanelaArmaduras3D(c.barras, c.hospedeiros, titulo=doc.nome, contatos=c.contatos, pecas=c.pecas,
+                                 nos=c.nos, janela=c.janela, deslocar=_deslocar)
+        tela.resize(1600, 950)
+        tela.show()
+        if os.environ.get("ESTRUCTO_3D_CONCRETO") == "0":
+            tela.grupos_vista["concreto"][0].setChecked(False)
+        if os.environ.get("ESTRUCTO_3D_ACAO") == "colisao":
+            tela.ir_para_colisao()
+        else:
+            tela.vista.vista_padrao("iso")
+            tela.vista.enquadrar()
+        alvo = os.environ.get("ESTRUCTO_3D_ALVO")
+        if alvo:
+            a, d = (tuple(float(v) for v in t.split(",")) for t in alvo.split(";"))
+            tela.vista.cena.camera = _rep(tela.vista.cena.camera, alvo=a,
+                                          posicao=tuple(x + y for x, y in zip(a, d)))
+            tela.vista.cena.renderer.definir_camera(tela.vista.cena.camera)
+        tela.vista.desenhar()
+        return tela
     if nome in ("armaduras_3d_pilar_emenda", "armaduras_3d_pilar_engarrafado"):   # P.4f: antes e depois, na emenda
         import sys as _sys
         _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
@@ -1205,6 +1242,32 @@ def criar(nome: str):
             cam = v.renderer.ren.GetActiveCamera()
             cam.SetFocalPoint((c[0] + c[3]) / 2, c[1] + 0.6 * (c[4] - c[1]), c[2] + 0.45 * (c[5] - c[2]))
             cam.Dolly(2.6)
+            v.renderer.ren.ResetCameraClippingRange()
+        elif caso in ("corte_livre", "caixas"):  # 28/11/2026: caixa de corte livre, girada 30° em planta
+            import math as _m
+            c = v.cena.caixa()
+            a = _m.radians(30.0)
+            eixos = ((_m.cos(a), _m.sin(a), 0.0), (-_m.sin(a), _m.cos(a), 0.0), (0.0, 0.0, 1.0))
+            cx, cy = (c[0] + c[3]) / 2, (c[1] + c[4]) / 2
+            cu, cv = cx * eixos[0][0] + cy * eixos[0][1], cx * eixos[1][0] + cy * eixos[1][1]
+            lu, lv = 0.32 * (c[3] - c[0]), 0.30 * (c[4] - c[1])
+            v.ajustar_caixa_corte((cu - lu, cv - lv, c[2] - 0.5), (cu + lu, cv + lv, c[2] + 0.55 * (c[5] - c[2])),
+                                  livre=True, eixos=eixos)
+            if caso == "caixas":                 # painel «Caixas de corte» com duas caixas salvas
+                janela.salvar_caixa("Centro girado 30°")
+                janela.caixas_corte[-1].na_prancha = True
+                v.ajustar_caixa_corte((c[0] - 0.5, c[1] - 0.5, c[2] - 0.5), (c[3] + 0.5, c[4] + 0.5, c[2] + 3.5))
+                janela.salvar_caixa("Térreo inteiro")
+                janela.caixas_corte[-1].na_prancha = False
+                janela.caixas.montar()
+                janela.acoes_trilho["caixas"].trigger()
+                janela.ligar_caixa(janela.caixas_corte[0].id)
+                janela.caixas.lista.setCurrentRow(0)
+            if _os.environ.get("ESTRUCTO_CAIXA_TOPO"):
+                janela.vista_padrao((0, 0, 1))
+            cam = v.renderer.ren.GetActiveCamera()
+            cam.SetFocalPoint(cx, cy, c[2] + 0.3 * (c[5] - c[2]))
+            cam.Dolly(1.7)
             v.renderer.ren.ResetCameraClippingRange()
         v.desenhar()
         return janela

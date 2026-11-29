@@ -447,6 +447,63 @@ def _cena(prismas, vista: str, estilo: pv.EstiloPerspectiva, largura_px: int, al
     return arr
 
 
+LARGURA_ARESTA_TRIMBLE_PAPEL = 2.0     # px a 300 dpi: as arestas da tela (1,5 px a ~96 dpi) ficariam finas demais
+
+
+def _cena_trimble(prismas, vista: str, estilo: pv.EstiloPerspectiva, largura_px: int, altura_px: int,
+                  elevacao: float, extensao, fundo, escala_px: float) -> np.ndarray:
+    """O estilo «Trimble» (pedido de 28/11/2026): o renderer da vista 3D da tela (`RendererVTK`, aparência do Trimble
+    Connect: concreto único, luz presa à câmera, brilho rasante, arestas da cor da face escurecida), fora da tela, com
+    a mesma câmera paralela das outras perspectivas e o fundo do papel."""
+    import vtkmodules.vtkRenderingOpenGL2  # noqa: F401
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    from vtkmodules.vtkRenderingCore import vtkRenderWindow, vtkWindowToImageFilter
+
+    from estructo_ui.vista3d.renderer_vtk import RendererVTK
+    janela = vtkRenderWindow()
+    janela.SetOffScreenRendering(1)
+    janela.SetMultiSamples(8)
+    janela.SetSize(int(largura_px), int(altura_px))
+    r = RendererVTK(janela, ssao=False)
+    r.ren.SetBackground(*fundo)
+    r.ren.GradientBackgroundOff()
+    for p in prismas:
+        r.adicionar(p)
+    d = pv.direcao_da_vista(vista, elevacao)
+    direita, cima = pv.base_da_vista(d)
+    u0, v0, u1, v1 = extensao
+    uc, vc = (u0 + u1) / 2, (v0 + v1) / 2
+    centro = tuple(uc * direita[i] + vc * cima[i] for i in range(3))
+    raio = max(math.dist(centro, q) for q in pv.vertices_dos_prismas(prismas)) + 1.0
+    cam = r.ren.GetActiveCamera()
+    cam.ParallelProjectionOn()
+    cam.SetFocalPoint(*centro)
+    cam.SetPosition(*(centro[i] + d[i] * raio * 2 for i in range(3)))
+    cam.SetViewUp(*cima)
+    cam.SetParallelScale((v1 - v0) / 2)
+    r.atualizar()
+    for lote in r.lotes.values():
+        if lote.linhas is None:
+            continue
+        if not estilo.arestas:
+            lote.linhas.VisibilityOff()
+        else:
+            pr = lote.linhas.GetProperty()
+            pr.SetLineWidth(pr.GetLineWidth() / 1.5 * LARGURA_ARESTA_TRIMBLE_PAPEL * escala_px)
+    cam.SetClippingRange(raio * 0.5, raio * 3.5)
+    janela.Render()
+    filtro = vtkWindowToImageFilter()
+    filtro.SetInput(janela)
+    filtro.SetInputBufferTypeToRGB()
+    filtro.ReadFrontBufferOff()
+    filtro.Update()
+    img = filtro.GetOutput()
+    lw, lh, _ = img.GetDimensions()
+    arr = vtk_to_numpy(img.GetPointData().GetScalars()).reshape(lh, lw, 3)[::-1].copy()
+    janela.Finalize()
+    return arr
+
+
 def _alfa_do_fundo(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """O edifício renderizado sobre fundo magenta (o concreto é neutro): a fração de fundo de cada pixel, com as
     bordas suavizadas pelo FXAA, e a cor observada do fundo (depois da curva fílmica)."""
@@ -478,7 +535,9 @@ def renderizar(prismas, vista: str, estilo: pv.EstiloPerspectiva, largura_px: in
     escala_px = estilo.dpi / 300.0 if fator <= 1.0 else estilo.dpi / 300.0 / fator
     papel = pv.rgb(estilo.fundo)
     contato = estilo.estilo == "Realista" and estilo.sombras
-    if not contato:
+    if estilo.estilo == "Trimble":
+        arr = _cena_trimble(prismas, vista, estilo, largura_px, altura_px, elevacao, extensao, papel, escala_px)
+    elif not contato:
         arr = _cena(prismas, vista, estilo, largura_px, altura_px, elevacao, extensao, papel, False, escala_px)
     else:
         arr = _cena(prismas, vista, estilo, largura_px, altura_px, elevacao, extensao, (1.0, 0.0, 1.0), False,

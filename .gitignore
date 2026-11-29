@@ -9,3 +9,9 @@ LAYERST*.DAT
 
 # Pasta de fontes do usuário (SHX da Autodesk, GOST sem licença de distribuição): nunca entra no repositório (D-80)
 docs/Fontes/
+
+# G15.1: gravado só no build do instalador
+estructo/versao_empacotada.json
+dist/
+build/
+.venv-instalador/

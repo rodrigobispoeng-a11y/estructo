@@ -56,7 +56,9 @@ def test_aba_contextual_aparece_com_selecao_e_some_ao_limpar(janela):
     _, (tipo, _terreo) = _pavimentos(janela)
     _selecionar(janela, tipo)
     assert janela.ribbon.nomes_das_abas()[-1] == "Modificar | Pavimento"
-    assert janela.ribbon.currentIndex() == janela.ribbon.count() - 1
+    # U.1 (28/11/2026): pavimento, edifício, material e seção mostram a aba à direita sem tirar a aba da etapa
+    assert janela.ribbon.tabText(janela.ribbon.currentIndex()) == "Lajes"
+    janela.ribbon.setCurrentIndex(janela.ribbon.count() - 1)
     assert janela.barra_topo.ambiente.text() == "Modelo › Modificar | Pavimento"
     janela.arvore.selectionModel().clearSelection()
     assert "Modificar | Pavimento" not in janela.ribbon.nomes_das_abas()
@@ -86,6 +88,27 @@ def test_aba_contextual_acompanha_troca_de_etapa(janela):
     assert janela.ribbon.nomes_das_abas()[-2:] == ["Ver", "Modificar | Material"]
     janela.arvore.selectionModel().clearSelection()
     assert janela.ribbon.nomes_das_abas()[-1] == "Ver"
+
+
+def test_etapa_abre_nos_comandos_dela_com_o_edificio_selecionado(janela):
+    """U.1 (28/11/2026): com o edifício selecionado (o normal depois de abrir o projeto), cada etapa abria em
+    «Modificar | Edifício», que tem um botão só; agora abre na primeira aba da etapa e a contextual fica à direita."""
+    torre, _ = _pavimentos(janela)
+    _selecionar(janela, torre)
+    from estructo_ui.ribbon import ETAPAS
+    for etapa in ETAPAS:
+        janela.trocar_etapa(etapa.numero)
+        assert janela.ribbon.nomes_das_abas()[-1] == "Modificar | Edifício"
+        assert janela.ribbon.currentIndex() == 0, etapa.nome
+        assert not janela.ribbon.tabText(0).startswith("Modificar")
+
+
+def test_elemento_selecionado_traz_a_aba_contextual_a_frente():
+    """Pilar, viga, laje e os comandos de colocar continuam trazendo a aba à frente (como o Revit)."""
+    from estructo_ui.ribbon import CONTEXTO_SEM_FRENTE, CONTEXTUAIS
+    tipos = {c.tipo for c in CONTEXTUAIS}
+    assert CONTEXTO_SEM_FRENTE <= tipos
+    assert not {"pilar", "viga", "laje", "colocar_pilar"} & CONTEXTO_SEM_FRENTE
 
 
 def test_tornar_pavimento_de_trabalho(janela):

@@ -175,6 +175,197 @@ def armadura_inferior(bloco: Bloco, carga: Carregamento, trelica=None, reacoes: 
     return b3, b2
 
 
+# ------------------------------------------------------------------------------------------ Q.5j1: B1 (Blévot)
+TOL_ARRANJO = 0.01           # m e fração: pilar no centro das estacas e lados iguais
+FAIXA_BLEVOT = (45.0, 55.0)  # graus; IBRACON v. 2 (2023), eq. 14.67, 14.74 e 14.86 (critério θ > 45° do TQS)
+SECOES_PILAR = ("quadrado equivalente", "retangular", "nenhuma")
+
+
+def _lado_pilar(bloco: Bloco, secao: str) -> tuple[float, float, float]:
+    """(ap na direção x, ap na direção y, área do pilar). D-702 (hipótese): «quadrado equivalente» é o quadrado de
+    mesma área (√A); «retangular» usa a dimensão do pilar na direção do tirante; «nenhuma» é a carga pontual
+    (ap = 0, o maior tirante). A eq. 14.75/14.87 do IBRACON (maior entre √(ax² + ay²), 1,5·ax e 1,5·ay) dá ap maior
+    que o lado do pilar quadrado do próprio exemplo da p. 405 (ap = 40 cm) e fica fora até a resposta da D-702."""
+    from estructo.fundacoes.blocos.contrato import area_centroide
+    pts = bloco.pilares[0].contorno()
+    area = area_centroide(pts)[0]
+    if secao == "nenhuma":
+        return 0.0, 0.0, area
+    if secao == "retangular":
+        xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+        return max(xs) - min(xs), max(ys) - min(ys), area
+    return math.sqrt(area), math.sqrt(area), area
+
+
+def armadura_blevot(bloco: Bloco, carga: Carregamento, reacoes: rc.ResultadoReacoes | None = None,
+                    d_linha: float | None = None, secao: str = "quadrado equivalente") -> ArmaduraMetodo:
+    """B1: armadura dos tirantes pelo modelo clássico de Blévot e Frémy (1967) como no IBRACON, *Estruturas de concreto
+    armado*, v. 2 (2023), 14.4.3 a 14.4.5 (eq. 14.67 a 14.94), via `bielas.blevot`: um pilar no centro de 2, 3 ou 4
+    estacas verticais em arranjo regular (linha, triângulo equilátero, quadrado com lados em x e y). As = Zd/fyd
+    por tirante; no bloco de 4 estacas, dois tirantes por direção.
+
+    Com momento, o modelo centrado recebe Nd = n·Rmáx (a estaca mais carregada vale para todas; hipótese
+    conservadora, D-702). θ fora de 45° a 55° não esconde a coluna: sai a nota «NÃO ATENDE», como o critério do TQS."""
+    from estructo.fundacoes.blocos import bielas as bt
+    nome = "B1 — Blévot (IBRACON)"
+    if secao not in SECOES_PILAR:
+        raise ValueError(f"seção do pilar no B1: {secao!r} (opções: {', '.join(SECOES_PILAR)})")
+    est, n = bloco.estacas, len(bloco.estacas)
+    if len(bloco.pilares) != 1:
+        return ArmaduraMetodo(nome, None, None, "Blévot vale para um pilar só")
+    if n not in (2, 3, 4):
+        return ArmaduraMetodo(nome, None, None, f"Blévot vale para 2, 3 ou 4 estacas (este bloco tem {n})")
+    if any(abs(e.inclinacao) > 1e-9 for e in est):
+        return ArmaduraMetodo(nome, None, None, "Blévot supõe estacas verticais")
+    cx, cy = sum(e.x for e in est) / n, sum(e.y for e in est) / n
+    pil = bloco.pilares[0]
+    if math.hypot(pil.x - cx, pil.y - cy) > TOL_ARRANJO:
+        return ArmaduraMetodo(nome, None, None, "pilar fora do centro das estacas")
+    lados = [math.hypot(est[k].x - est[(k + 1) % n].x, est[k].y - est[(k + 1) % n].y) for k in range(n)]
+    if n == 3 or n == 4:
+        ordem = sorted(est, key=lambda e: math.atan2(e.y - cy, e.x - cx))
+        lados = [math.hypot(ordem[k].x - ordem[(k + 1) % n].x, ordem[k].y - ordem[(k + 1) % n].y) for k in range(n)]
+        raios = [math.hypot(e.x - cx, e.y - cy) for e in est]
+        if max(lados) - min(lados) > TOL_ARRANJO * max(lados) or max(raios) - min(raios) > TOL_ARRANJO * max(raios):
+            return ArmaduraMetodo(nome, None, None, "arranjo de estacas não regular (Blévot pede triângulo "
+                                  "equilátero ou quadrado)")
+    else:
+        ordem = list(est)
+    ell = lados[0]
+    # direções dos lados (tirantes) em planta
+    direcoes = []
+    for k in range(n if n > 2 else 1):
+        a, b = ordem[k], ordem[(k + 1) % n]
+        direcoes.append(math.degrees(math.atan2(b.y - a.y, b.x - a.x)) % 180.0)
+    eixo = lambda ang: "x" if min(ang, 180 - ang) < 0.5 else ("y" if abs(ang - 90) < 0.5 else None)
+    if n == 4 and any(eixo(a) is None for a in direcoes):
+        return ArmaduraMetodo(nome, None, None, "quadrado de estacas girado: os tirantes não ficam em x e em y")
+    if n == 2 and eixo(direcoes[0]) is None:
+        return ArmaduraMetodo(nome, None, None, "linha das estacas fora de x e de y")
+    reac = reacoes if reacoes is not None else rc.rigido_6gl(bloco, carga)
+    normais = [r.normal for r in reac.estacas]
+    nd = n * max(normais)
+    notas = []
+    if max(normais) - min(normais) > 1e-6 * max(abs(nd), 1.0):
+        notas.append(f"com momento: Nd = {n}·Rmáx (a estaca mais carregada vale para todas; hipótese conservadora, "
+                     "D-702)")
+    dl = bt.d_linha_padrao(bloco) if d_linha is None else d_linha
+    d = bloco.altura - dl
+    apx, apy, area_p = _lado_pilar(bloco, secao)
+    ae = math.pi * est[0].diametro ** 2 / 4 if est[0].secao is None else None
+    if ae is None:
+        from estructo.fundacoes.blocos.contrato import area_centroide
+        ae = area_centroide(est[0].secao)[0]
+    fyd = bloco.fyk / bt.GAMA_S / 10.0                       # kN/cm² (NBR 6118:2023, 12.4.1)
+    as_ = {"x": 0.0, "y": 0.0}
+    fora = []
+    resultados = []
+    for k, ang in enumerate(direcoes):
+        e_ = eixo(ang)
+        ap = (apx if e_ == "x" else apy) if e_ else min(apx, apy)       # 3 estacas, lado inclinado: o menor lado
+        if n == 3 and secao == "retangular":
+            ap = min(apx, apy)                               # D-702: o menor lado do pilar (maior tirante)
+        r = bt.blevot(n, nd, ell, ap, d, area_p, ae, bloco.fck)
+        resultados.append(r)
+        area = r.tirante_lado / fyd
+        if e_ is None:
+            fora.append(area)
+        elif n == 4:
+            as_[e_] = max(as_[e_], 2 * area)                 # dois tirantes paralelos por direção
+        else:
+            as_[e_] += area
+    if fora:
+        notas.append(f"tirantes fora de x e de y: {max(fora):.2f} cm² cada ({len(fora)}), não entram nas colunas"
+                     .replace(".", ","))
+    for r in {round(r.theta, 6): r for r in resultados}.values():
+        tx = f"{r.theta:.1f}".replace(".", ",")
+        if not FAIXA_BLEVOT[0] - 1e-9 <= r.theta <= FAIXA_BLEVOT[1] + 1e-9:
+            notas.append(f"θ = {tx}° fora de 45° a 55° (IBRACON 14.4.3 a 14.4.5): NÃO ATENDE")
+        else:
+            notas.append(f"θ = {tx}°")
+        for onde, sig, lim in (("pilar", r.sigma_pilar, r.limite_pilar), ("estaca", r.sigma_estaca, r.limite_estaca)):
+            notas.append(f"biela junto ao {onde}: σ/limite = {sig / lim:.2f}".replace(".", ",")
+                         + ("" if sig <= lim else " (NÃO ATENDE)"))
+    notas.append(f"seção do pilar: {secao} (critério; D-702)")
+    return ArmaduraMetodo(nome, as_["x"] if as_["x"] > 0 else None, as_["y"] if as_["y"] > 0 else None,
+                          "" if as_["x"] > 0 or as_["y"] > 0 else "nenhum tirante em x ou em y",
+                          tuple(dict.fromkeys(notas)))
+
+
+# --------------------------------------------------------------------------------- Q.5j2: Fusco A e Fusco B (TQS)
+def armadura_fusco(bloco: Bloco, carga: Carregamento, reacoes: rc.ResultadoReacoes | None = None,
+                   secao: str = "quadrado equivalente", rho: float = 0.03) -> tuple[ArmaduraMetodo, ArmaduraMetodo]:
+    """(Fusco A, Fusco B): tirante do bloco de duas estacas por Fusco, *Técnica de armar as estruturas de concreto*,
+    2ª ed. (2013), cap. 11 (`fusco.calcular`; o TQS aplica os dois só a 2 estacas, docs.tqs.com.br id 3870). A e B
+    diferem na profundidade x (A: tabela da Fig. 11.2-c com a taxa ρ do pilar; B: 0,20·fcd na área ampliada).
+    `secao`: a mesma opção do B1 (D-702), só no ap do ponto convencional (D-703)."""
+    from estructo.fundacoes.blocos import fusco as fu
+    from estructo.fundacoes.blocos.contrato import area_centroide
+    nomes = ("Fusco A", "Fusco B")
+    if secao not in SECOES_PILAR:
+        raise ValueError(f"seção do pilar no Fusco: {secao!r} (opções: {', '.join(SECOES_PILAR)})")
+    est = bloco.estacas
+
+    def fora(motivo):
+        return tuple(ArmaduraMetodo(n, None, None, motivo) for n in nomes)
+    if len(bloco.pilares) != 1:
+        return fora("Fusco (TQS) vale para um pilar só")
+    if len(est) != 2:
+        return fora(f"Fusco A e B (TQS) valem para 2 estacas (este bloco tem {len(est)})")
+    if any(abs(e.inclinacao) > 1e-9 for e in est):
+        return fora("Fusco supõe estacas verticais")
+    pil = bloco.pilares[0]
+    if math.hypot(pil.x - (est[0].x + est[1].x) / 2, pil.y - (est[0].y + est[1].y) / 2) > TOL_ARRANJO:
+        return fora("pilar fora do meio das duas estacas")
+    dx, dy = est[1].x - est[0].x, est[1].y - est[0].y
+    if abs(dy) <= TOL_ARRANJO * abs(dx):
+        direcao = "x"
+    elif abs(dx) <= TOL_ARRANJO * abs(dy):
+        direcao = "y"
+    else:
+        return fora("linha das estacas fora de x e de y")
+    e = math.hypot(dx, dy)
+    apx, apy, area_p = _lado_pilar(bloco, secao)
+    ap = apx if direcao == "x" else apy
+    pts = pil.contorno()
+    lx = max(q[0] for q in pts) - min(q[0] for q in pts)
+    ly = max(q[1] for q in pts) - min(q[1] for q in pts)
+    a_real = area_centroide(pts)[0]
+    if est[0].secao is None:
+        a_est, area_est = est[0].diametro, math.pi * est[0].diametro ** 2 / 4
+    else:
+        area_est = area_centroide(est[0].secao)[0]
+        a_est = est[0].diametro
+    reac = reacoes if reacoes is not None else rc.rigido_6gl(bloco, carga)
+    normais = tuple(r.normal for r in reac.estacas)
+    saida = []
+    for nome, var in zip(nomes, ("A", "B")):
+        try:
+            r = fu.calcular(var, normais, e, ap, max(lx, ly), min(lx, ly), bloco.altura, a_est, area_est, a_real,
+                            bloco.fck, bloco.fyk, rho)
+        except ValueError as erro:
+            saida.append(ArmaduraMetodo(nome, None, None, str(erro)))
+            continue
+        f = lambda v, k=2: f"{v:.{k}f}".replace(".", ",")
+        notas = [f"x = {f(100 * r.x, 1)} cm" + (f" (tabela da Fig. 11.2-c, ρ = {f(100 * rho, 1)} %)" if var == "A"
+                                                  else " (0,20·fcd na área ampliada)")
+                 + f"; z = h − x − d' = {f(100 * r.z, 1)} cm; d' = 0,15·a_est",
+                 f"tirante Rs = R·c/z = {f(r.tirante, 1)} kN (c = {f(100 * r.c[0], 1)} cm)"]
+        if max(normais) - min(normais) > 1e-6 * max(abs(sum(normais)), 1.0):
+            notas.append("com momento: vale o maior Rs das duas estacas (D-703)")
+        if r.c[0] > r.c_max + 1e-9:
+            notas.append(f"c = {f(r.c[0])} m > 1,5·h = {f(r.c_max)} m (Fig. 11.1-b): NÃO ATENDE")
+        for onde, sig, lim in (("plano x", r.sigma_x, r.limite_x), ("estaca", r.sigma_estaca, r.limite_estaca),
+                               ("pilar", r.sigma_pilar, r.limite_pilar)):
+            if onde == "plano x" and var == "B":
+                continue                                     # no B, x sai desta condição
+            notas.append(f"{onde}: σ/limite = {f(sig / lim)}" + ("" if sig <= lim * (1 + 1e-9) else " (NÃO ATENDE)"))
+        notas.append(f"seção do pilar: {secao} (ap do ponto convencional; D-702, D-703)")
+        saida.append(ArmaduraMetodo(nome, r.area if direcao == "x" else None, r.area if direcao == "y" else None,
+                                    notas=tuple(notas)))
+    return tuple(saida)
+
+
 # ------------------------------------------------------------------------------------- Q.7c: R3 e R4 × R5 (sólido)
 @dataclass(frozen=True)
 class QuadroFlexivel:

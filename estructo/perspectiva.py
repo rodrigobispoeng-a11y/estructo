@@ -107,8 +107,13 @@ def pixels(medida_mm: float, dpi: int) -> int:
     return max(1, math.ceil(medida_mm / 25.4 * dpi - 1e-9))
 
 
+# os lados do edifício para o nome das fachadas (o frontal é o de y mínimo, como nas vistas)
+LADOS_DO_EDIFICIO = ("Frontal", "Lateral direita", "Posterior", "Lateral esquerda")
+
 # --- estilo -------------------------------------------------------------------------------------------------------
-ESTILOS = ("Esquemático", "Realista")
+# «Trimble» (pedido do Eng. Rodrigo de 28/11/2026 14h40 Cuiabá: «quero usar o estilo do Trimble nas perspectivas da
+# prancha»): a aparência da vista 3D da tela (Trimble Connect medido, #676), desenhada fora da tela; padrão da folha
+ESTILOS = ("Trimble", "Esquemático", "Realista")
 TEXTURAS = ("Nenhuma", "Concreto liso", "Concreto aparente", "Concreto granular", "Concreto desgastado", "Reboco")
 # as três últimas são fotos PBR (Poly Haven, CC0) enviadas pelo Eng. Rodrigo em 27/11/2026; as outras, procedurais
 # grupos de cor da perspectiva (o tipo do prisma da `geometria.solidos` cai num deles)
@@ -116,7 +121,7 @@ GRUPOS = ("Pilares", "Vigas", "Lajes", "Escadas", "Fundações", "Contenções")
 GRUPO_DO_TIPO = {
     "Pilar": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Enchimento": "Lajes", "Cubeta": "Lajes",
     "Escada": "Escadas", "Bloco": "Fundações", "Estaca": "Fundações", "Sapata": "Fundações",
-    "VigaAlavanca": "Fundações", "Muro": "Contenções", "Cortina": "Contenções",
+    "VigaAlavanca": "Fundações", "Muro": "Contenções", "Cortina": "Contenções", "Parede": "Contenções",
 }
 # cores amostradas da prancha 001 do escritório (PDF, 150 dpi): topo do concreto #D4D4BF, faces laterais #9F9F9F e
 # #828282, arestas #8A8A61; estacas e blocos em amarelo-claro
@@ -136,12 +141,16 @@ def rgb(c: str) -> tuple[float, float, float]:
     return tuple(int(c[i:i + 2], 16) / 255.0 for i in (1, 3, 5))
 
 
+# o que é desenho da folha (não muda a imagem renderizada)
+FOLHA_SO = ("chamadas", "fachadas", "altura_chamada", "pavimento_isolado", "detalhes_ampliados", "link_modelo")
+
+
 @dataclass
 class EstiloPerspectiva:
     """O estilo das perspectivas (critério do projeto). Esquemático: cores chapadas por orientação da face, como o
     «Shaded» do AutoCAD da referência (topo na cor do grupo, laterais em dois cinzas fixos). Realista: luz do sol
     com sombras projetadas, oclusão de ambiente e textura de concreto."""
-    estilo: str = "Esquemático"
+    estilo: str = "Trimble"
     cores: dict = field(default_factory=lambda: dict(CORES_PADRAO))      # grupo → #RRGGBB
     lateral_clara: str = COR_LATERAL_CLARA     # Esquemático: faces voltadas para ±x
     lateral_escura: str = COR_LATERAL_ESCURA   # Esquemático: faces voltadas para ±y
@@ -157,6 +166,19 @@ class EstiloPerspectiva:
     textura: str = "Concreto aparente"
     fundo: str = "#FFFFFF"
     dpi: int = 300
+    # G.10b1 (28/11/2026): chamadas automáticas nas quinas (fachadas, reservatório, contenções, escadas), com o nome
+    # da rua de cada lado do edifício (lado → texto; vazio = só «FACHADA FRONTAL») e a altura do texto no papel
+    chamadas: bool = True
+    fachadas: dict = field(default_factory=dict)
+    altura_chamada: float = 2.0
+    # G.10b2 (28/11/2026): a perspectiva isolada de um pavimento, no alto à direita da folha: «Automático», «Nenhum»
+    # ou o nome do pavimento
+    pavimento_isolado: str = "Automático"
+    # G.10b3 (28/11/2026): quantos detalhes ampliados (contenções, escadas, reservatório) em moldura tracejada; 0 = sem
+    detalhes_ampliados: int = 2
+    # G.10b4 (28/11/2026): o link do modelo 3D (Trimble Connect, visualizador web): com ele, a folha leva o QR code e as
+    # INSTRUÇÕES acima da NOTA, como a prancha 001; vazio = sem QR
+    link_modelo: str = ""
 
     def cor(self, tipo: str) -> str:
         return self.cores.get(GRUPO_DO_TIPO.get(tipo, "Vigas"), COR_CONCRETO_REF)
@@ -181,7 +203,24 @@ class EstiloPerspectiva:
             erros.append(f"Perspectiva: textura '{self.textura}' desconhecida.")
         if not (isinstance(self.dpi, int) and 72 <= self.dpi <= 600):
             erros.append("Perspectiva: resolução fora de 72 a 600 dpi.")
+        if not isinstance(self.fachadas, dict) or any(k not in LADOS_DO_EDIFICIO or not isinstance(v, str)
+                                                       for k, v in self.fachadas.items()):
+            erros.append("Perspectiva: nome de fachada inválido (lado: texto).")
+        if not isinstance(self.pavimento_isolado, str) or not self.pavimento_isolado.strip():
+            erros.append("Perspectiva: pavimento isolado vazio (Automático, Nenhum ou o nome).")
+        if not (isinstance(self.detalhes_ampliados, int) and 0 <= self.detalhes_ampliados <= 4):
+            erros.append("Perspectiva: detalhes ampliados fora de 0 a 4.")
+        link = self.link_modelo
+        if not isinstance(link, str) or (link and (not link.startswith(("https://", "http://")) or len(link) > 1000
+                                                   or any(c.isspace() for c in link))):
+            erros.append("Perspectiva: link do modelo 3D inválido (endereço http ou https, sem espaços).")
+        if not 1.0 <= float(self.altura_chamada) <= 5.0:
+            erros.append("Perspectiva: altura do texto das chamadas fora de 1,0 a 5,0 mm.")
         return erros
+
+    def para_render(self) -> dict:
+        """Só o que muda a imagem (a chave do PNG guardado): sem as chamadas, que são desenho da folha."""
+        return {k: v for k, v in asdict(self).items() if k not in FOLHA_SO}
 
     def para_dict(self) -> dict:
         return asdict(self)
@@ -191,11 +230,15 @@ class EstiloPerspectiva:
         nomes = {f.name for f in fields(cls)}
         e = cls(**{k: v for k, v in (dados or {}).items() if k in nomes})
         e.cores = dict(CORES_PADRAO) | dict(e.cores or {})
+        e.fachadas = dict(e.fachadas or {})
         return e
 
 
 def estilo_pre_definido(nome: str) -> EstiloPerspectiva:
-    """Os dois pontos de partida: «Esquemático» (o da referência) e «Realista» (concreto cinza com textura)."""
+    """Os pontos de partida: «Trimble» (o da vista 3D da tela), «Esquemático» (o da referência) e «Realista» (concreto
+    cinza com textura)."""
+    if nome == "Trimble":
+        return EstiloPerspectiva(estilo="Trimble", sombras=False, oclusao=False, textura="Nenhuma")
     if nome == "Esquemático":
         return EstiloPerspectiva(estilo="Esquemático", sombras=False, oclusao=False, textura="Nenhuma")
     if nome == "Realista":
@@ -231,6 +274,8 @@ class Perspectiva:
     pavimentos: tuple = ()
     caixa: tuple = (0.0, 0.0, 1.0, 1.0)       # xmin, ymin, xmax, ymax (m do documento)
     elevacao: float = ELEVACAO_ISOMETRICA
+    # G.10b3: detalhe ampliado = só as peças dentro desta caixa 3D (x0, y0, z0, x1, y1, z1, m do modelo), cortadas nela
+    recorte: tuple = ()
 
     def validar(self) -> list[str]:
         erros = []

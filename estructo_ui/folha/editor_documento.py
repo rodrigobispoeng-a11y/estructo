@@ -91,6 +91,8 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         coluna.addWidget(self.estado)
         self.vista = VistaDocumento(copy.deepcopy(doc))
         self.vista.setObjectName("vistaDocumentoProjeto")
+        self.vista.edificio_perspectiva = edificio        # 28/11/2026: a imagem da perspectiva no fundo do editor
+        self.vista.redesenhar()
         topo = QHBoxLayout()
         self.montar_edicao(coluna, topo)                              # P.3h: níveis, ferramentas, ferros, conferência
         # os níveis travados ao abrir (pedido de 23/11/2026) são estado do editor, não edição: a comparação parte deles
@@ -458,7 +460,8 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         # sem receber clique (Eng. Rodrigo, 24/11/2026: «a janela de ferros em 3D não está abrindo»)
         j = JanelaArmaduras3D(c.barras, c.hospedeiros, titulo=self.vista.doc.nome,
                               aplicar=self._aplicar_proposta, parent=self, contatos=c.contatos, pecas=c.pecas,
-                              nos=getattr(c, "nos", ()))
+                              nos=getattr(c, "nos", ()), janela=getattr(c, "janela", None),
+                              deslocar=self._deslocar_3d if getattr(c, "janela", None) else None)
         if not c.editavel:
             j.motivo_sem_aceitar = (f"O desenho é da aplicação ({c.origem}) e é refeito pelos dados dela: corrija nos "
                                     "dados da aplicação")
@@ -474,6 +477,13 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         self._selecao_para_3d(list(self.vista.selecionados))
         return j
 
+    def _deslocar_3d(self, inicio: float):
+        """P.6h8e: a caixa deslizante da cortina andou; a colocação do pedaço novo (as ligações com o desenho também)."""
+        from estructo.colisao import colocacao as co
+        self.colocacao = co.do_documento(self.vista.doc, inicio=inicio)
+        c = self.colocacao
+        return c.barras, c.hospedeiros, c.contatos, c.pecas
+
     def _janela_3d_fechada(self, *_):
         self.janela_3d = None
 
@@ -484,8 +494,9 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
     def _documento_mudou_3d(self):
         if self.janela_3d is not None and self.janela_3d.isVisible():
             from estructo.colisao import colocacao as co
+            inicio = (getattr(self.janela_3d, "janela_cortina", None) or {}).get("inicio")
             try:
-                self.colocacao = co.do_documento(self.vista.doc)
+                self.colocacao = co.do_documento(self.vista.doc, inicio=inicio)
             except ValueError:
                 return
             c = self.colocacao

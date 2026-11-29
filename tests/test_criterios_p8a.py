@@ -116,7 +116,8 @@ def test_central_edita_lista_e_mostra_grupos(qtbot):
                             "muros_gama_sat", "muros_sobrecarga_minima", "muros_fs_tombamento", "muros_fs_deslizamento", "muros_e_max",
                             # P.6h2: cortinas de estacas
                             "cortinas_metodo_ficha", "cortinas_seguranca", "cortinas_fp", "cortinas_gama_ficha",
-                            "cortinas_provisoria", "cortinas_desloc_limite", "cortinas_ei_fator"]   # + P.6c8a, D-450
+                            "cortinas_provisoria", "cortinas_desloc_limite", "cortinas_ei_fator",
+                            "cortinas_folga_fase_tirante"]   # + P.6c8a, D-450, P.6h8
     j.mostrar_grupo("Preferências do usuário")
     j.adicionar()
     t = j.tabelas["bitolas_disponiveis"]

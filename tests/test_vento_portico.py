@@ -115,6 +115,8 @@ def test_criterio_desligado_nao_muda_o_snapshot():
 def test_combinacoes_e_gama_z_com_vento_e_desaprumo():
     from estructo.analitico import cargas
     proj, ed = _modelo()
+    # as quatro direções de desaprumo com o vento (D-215); a regra de 30 % (D-376) está em test_desaprumo_regra_30
+    proj.criterios.append(Criterio("desaprumo_regra_30", 0.0, "edifício", ed.id))
     snap = cargas.carregar_portico(proj, ed, portico.gerar(proj, ed))
     s, avisos = vt.acoes_horizontais(proj, ed, snap)
     assert avisos[0].startswith("DESAPRUMO")

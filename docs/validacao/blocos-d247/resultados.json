@@ -1,0 +1,224 @@
+{
+ "resultados": [
+  {
+   "id": "CT-B1-h60",
+   "reacoes_kN": {
+    "R1": {
+     "E1": 270.83,
+     "E2": 270.83,
+     "E3": 229.17,
+     "E4": 229.17
+    },
+    "R2": {
+     "E1": 270.83,
+     "E2": 270.83,
+     "E3": 229.17,
+     "E4": 229.17
+    }
+   },
+   "B3": {
+    "resolveu": false,
+    "motivo_trelica": "treliça sem equilíbrio (resíduo 60.7 kN): a topologia é um mecanismo para estas cargas; editar a treliça (Q.5e)",
+    "As_x_cm2": null,
+    "As_y_cm2": null,
+    "motivo": "a treliça não foi resolvida nesta combinação"
+   },
+   "B2": {
+    "As_x_cm2": 11.51,
+    "As_y_cm2": 13.76,
+    "motivo": ""
+   },
+   "B1": {
+    "As_x_cm2": 11.58,
+    "As_y_cm2": 11.58,
+    "motivo": ""
+   },
+   "Fusco A": {
+    "As_x_cm2": null,
+    "As_y_cm2": null,
+    "motivo": "Fusco A e B (TQS) valem para 2 estacas (este bloco tem 4)"
+   },
+   "Fusco B": {
+    "As_x_cm2": null,
+    "As_y_cm2": null,
+    "motivo": "Fusco A e B (TQS) valem para 2 estacas (este bloco tem 4)"
+   }
+  },
+  {
+   "id": "CT-B2-h60",
+   "reacoes_kN": {
+    "R1": {
+     "E1": 179.17,
+     "E2": 220.83,
+     "E3": 220.83,
+     "E4": 179.17,
+     "E5": 200.0
+    },
+    "R2": {
+     "E1": 179.17,
+     "E2": 220.83,
+     "E3": 220.83,
+     "E4": 179.17,
+     "E5": 200.0
+    }
+   },
+   "B3": {
+    "resolveu": false,
+    "motivo_trelica": "treliça sem solução só com bielas comprimidas: rever o ângulo das bielas ou editar a treliça (Q.5e) (The problem is infeasible. (HiGHS Status 8: model_status is Infeasible; primal_status is Infeasible))",
+    "As_x_cm2": null,
+    "As_y_cm2": null,
+    "motivo": "a treliça não foi resolvida nesta combinação"
+   },
+   "B2": {
+    "As_x_cm2": 9.47,
+    "As_y_cm2": 8.57,
+    "motivo": ""
+   },
+   "B1": {
+    "As_x_cm2": null,
+    "As_y_cm2": null,
+    "motivo": "Blévot vale para 2, 3 ou 4 estacas (este bloco tem 5)"
+   },
+   "Fusco A": {
+    "As_x_cm2": null,
+    "As_y_cm2": null,
+    "motivo": "Fusco A e B (TQS) valem para 2 estacas (este bloco tem 5)"
+   },
+   "Fusco B": {
+    "As_x_cm2": null,
+    "As_y_cm2": null,
+    "motivo": "Fusco A e B (TQS) valem para 2 estacas (este bloco tem 5)"
+   }
+  },
+  {
+   "id": "CT-B1-h80",
+   "reacoes_kN": {
+    "R1": {
+     "E1": 270.83,
+     "E2": 270.83,
+     "E3": 229.17,
+     "E4": 229.17
+    },
+    "R2": {
+     "E1": 270.83,
+     "E2": 270.83,
+     "E3": 229.17,
+     "E4": 229.17
+    }
+   },
+   "B3": {
+    "resolveu": true,
+    "solucao": "elástica",
+    "As_x_cm2": 10.09,
+    "As_y_cm2": 7.74,
+    "motivo": ""
+   },
+   "B2": {
+    "As_x_cm2": 8.33,
+    "As_y_cm2": 13.76,
+    "motivo": ""
+   },
+   "B1": {
+    "As_x_cm2": 8.44,
+    "As_y_cm2": 8.44,
+    "motivo": ""
+   },
+   "Fusco A": {
+    "As_x_cm2": null,
+    "As_y_cm2": null,
+    "motivo": "Fusco A e B (TQS) valem para 2 estacas (este bloco tem 4)"
+   },
+   "Fusco B": {
+    "As_x_cm2": null,
+    "As_y_cm2": null,
+    "motivo": "Fusco A e B (TQS) valem para 2 estacas (este bloco tem 4)"
+   }
+  },
+  {
+   "id": "CT-B2-h80",
+   "reacoes_kN": {
+    "R1": {
+     "E1": 179.17,
+     "E2": 220.83,
+     "E3": 220.83,
+     "E4": 179.17,
+     "E5": 200.0
+    },
+    "R2": {
+     "E1": 179.17,
+     "E2": 220.83,
+     "E3": 220.83,
+     "E4": 179.17,
+     "E5": 200.0
+    }
+   },
+   "B3": {
+    "resolveu": true,
+    "solucao": "elástica",
+    "As_x_cm2": 4.8,
+    "As_y_cm2": 4.44,
+    "motivo": ""
+   },
+   "B2": {
+    "As_x_cm2": 7.51,
+    "As_y_cm2": 6.8,
+    "motivo": ""
+   },
+   "B1": {
+    "As_x_cm2": null,
+    "As_y_cm2": null,
+    "motivo": "Blévot vale para 2, 3 ou 4 estacas (este bloco tem 5)"
+   },
+   "Fusco A": {
+    "As_x_cm2": null,
+    "As_y_cm2": null,
+    "motivo": "Fusco A e B (TQS) valem para 2 estacas (este bloco tem 5)"
+   },
+   "Fusco B": {
+    "As_x_cm2": null,
+    "As_y_cm2": null,
+    "motivo": "Fusco A e B (TQS) valem para 2 estacas (este bloco tem 5)"
+   }
+  },
+  {
+   "id": "CT-B3-h80",
+   "reacoes_kN": {
+    "R1": {
+     "E1": 1050.0,
+     "E2": 1050.0
+    },
+    "R2": {
+     "E1": 1050.0,
+     "E2": 1050.0
+    }
+   },
+   "B3": {
+    "resolveu": true,
+    "solucao": "elástica",
+    "As_x_cm2": 18.29,
+    "As_y_cm2": 0.0,
+    "motivo": ""
+   },
+   "B2": {
+    "As_x_cm2": null,
+    "As_y_cm2": null,
+    "motivo": "c < ht/2 em todas as direções (c máx. = 0,35 m, ht = 0,80 m): bloco volumétrico, fora do campo do CEB-70"
+   },
+   "B1": {
+    "As_x_cm2": 16.47,
+    "As_y_cm2": null,
+    "motivo": ""
+   },
+   "Fusco A": {
+    "As_x_cm2": 27.9,
+    "As_y_cm2": null,
+    "motivo": ""
+   },
+   "Fusco B": {
+    "As_x_cm2": 18.79,
+    "As_y_cm2": null,
+    "motivo": ""
+   }
+  }
+ ]
+}

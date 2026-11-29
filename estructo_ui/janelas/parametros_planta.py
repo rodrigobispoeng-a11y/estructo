@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 from estructo.desenho import parametros_visualizacao as pv
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 
 class JanelaParametrosPlanta(QDialog):
@@ -57,7 +58,7 @@ class JanelaParametrosPlanta(QDialog):
         self.aviso = QLabel("Só esta vista muda; o modelo e o esquema de plotagem ficam como estão. Trocar o modo "
                             "(Ctrl+P, Ctrl+Shift+V) volta aos itens do modo.")
         self.aviso.setWordWrap(True)
-        self.aviso.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.aviso, lambda: f"color:{CORES.texto_secundario};")
         esquerda.addWidget(self.aviso)
         linha.addLayout(esquerda, 3)
 

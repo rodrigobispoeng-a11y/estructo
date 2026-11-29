@@ -343,7 +343,12 @@ def documentos(edificio, pavimento) -> tuple[list, list[str]]:
     vão para os avisos."""
     from estructo.aplicacoes import escada_aplicacao as ea
     docs, avisos = [], []
+    # a escada de piscina são degraus maciços sobre o fundo, carga da piscina sem rigidez (D-819): não é lance de
+    # escada lisa e não se detalha aqui (revisão PS.3b, B9: a escada era contada duas vezes)
+    da_piscina = {i for pis in getattr(pavimento, "piscinas", None) or [] for i in pis.escadas}
     for e in getattr(pavimento, "escadas", []):
+        if e.id in da_piscina:
+            continue
         try:
             # P.6g3: pela aplicação, com os dados gravados no detalhe para a reconciliação; «6X» ao lado do nome (P.7q)
             doc = ea.novo(ea.dados_da_escada(edificio, pavimento, e))

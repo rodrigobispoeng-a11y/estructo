@@ -23,7 +23,7 @@ import math
 from estructo.vigas import armacao as am
 
 MODOS = ("juntar", "agrupar")
-MODOS_ESTRIBO = ("faixa_estribo", "dividir_estribo", "editar_estribo")
+MODOS_ESTRIBO = ("faixa_estribo", "dividir_estribo", "editar_estribo", "mover_fronteira_estribo")
 MODO_LATERAL = "armadura_lateral"
 MODO_DUPLICAR = "duplicar"
 MODO_APAGAR = "apagar"
@@ -112,21 +112,115 @@ def _cortar_estribos(arm: am.ArmacaoViga, pontos) -> am.ArmacaoViga:
     return novo
 
 
-def _editar_estribo(arm: am.ArmacaoViga, x: float, phi: float, s_cm: float) -> am.ArmacaoViga:
+FAIXA_MINIMA = 0.05                   # m: a faixa que sobra ao mover a fronteira (a mesma folga do «Adicionar faixa»)
+
+
+def fronteiras(arm: am.ArmacaoViga) -> list[float]:
+    """As fronteiras entre faixas de estribos vizinhas (m, crescentes): o fim de uma faixa onde outra começa."""
+    es = [e for e in arm.estribos if not e.suspensao]
+    return sorted({round(e.s1, 4) for e in es if any(abs(o.s0 - e.s1) <= 1e-6 for o in es)})
+
+
+def _mover_fronteira(arm: am.ArmacaoViga, s: float, para: float) -> am.ArmacaoViga:
+    """«Mover fronteira» (VIEMF do TQS V26, pedido do Eng. Rodrigo, 28/11/2026): a fronteira entre as duas faixas que se
+    encontram em `s` (até `TOLERANCIA`) passa a `para`; bitola e espaçamento de cada faixa ficam, e a quantidade se refaz
+    pela regra do resto da armação (⌈trecho / s⌉ posições). Recusa se uma das faixas ficaria com menos de 5 cm."""
+    es = [e for e in arm.estribos if not e.suspensao]
+    esq = [e for e in es if abs(e.s1 - s) <= TOLERANCIA]
+    dir_ = [e for e in es if abs(e.s0 - s) <= TOLERANCIA]
+    if not esq or not dir_:
+        raise ValueError("não há fronteira entre faixas de estribos nesse ponto")
+    if not (max(e.s0 for e in esq) + FAIXA_MINIMA - 1e-9 <= para <= min(e.s1 for e in dir_) - FAIXA_MINIMA + 1e-9):
+        raise ValueError("a fronteira passaria da faixa vizinha (cada faixa fica com 5 cm ou mais)")
+    saida = []
+    for e in arm.estribos:
+        lado = "s1" if any(e is x for x in esq) else "s0" if any(e is x for x in dir_) else None
+        if lado is None:
+            saida.append(e)
+            continue
+        n_velho = max(1, math.ceil((e.s1 - e.s0) * am.CM / e.s - 1e-9))
+        por_pos = max(1, e.qtd // n_velho)
+        novo = dataclasses.replace(e, **{lado: round(float(para), 4)})
+        n = max(1, math.ceil((novo.s1 - novo.s0) * am.CM / e.s - 1e-9))
+        saida.append(dataclasses.replace(novo, qtd=n * por_pos))
+    novo = dataclasses.replace(arm, estribos=saida, marcas={})
+    novo.numerar()
+    return novo
+
+
+TIPOS_FAIXA = ("Normal", "Fechado", "Em C")      # os da janela «Editar faixa de estribos» do TQS V26 (Duplo C = Em C)
+
+
+def _largura_externa(grupo, res, x: float) -> float:
+    """bw − 2c (cm) do trecho: a do estribo de 2 ramos ou do externo de 6; senão (4 ramos), a da seção do vão."""
+    for e in grupo:
+        if e.ramos <= 2 or e.papel == "externo":
+            return e.b
+    if res is None:
+        raise ValueError("a largura da viga não está disponível para trocar os ramos")
+    ent, c = res.entrada, res.parametros.cobrimento
+    v = next((v for v in ent.vaos if v.indice == grupo[0].vao), None)
+    if v is None:
+        raise ValueError("o vão da faixa não existe mais")
+    return ent.secao_vao(v)[0] * am.CM - 2 * c * am.CM
+
+
+def _faixa_nova(grupo, phi: float, s_cm: float, ramos: int, tipo: str, b_ext: float) -> list:
+    """As peças de uma faixa reconfigurada, como `armacao.armar` monta (D-406: 6 ramos = 1 externo + 2 internos; D-413:
+    em C só com 2 ramos)."""
+    e0 = grupo[0]
+    n_pos = max(1, math.ceil((e0.s1 - e0.s0) * am.CM / s_cm - 1e-9))
+    aberto = e0.aberto
+    fechado = tipo == "Fechado" and not aberto
+    em_c = tipo == "Em C"
+    if em_c and (ramos != 2 or aberto):
+        raise ValueError("estribo em C só com 2 ramos (D-413)")
+    base = dict(vao=e0.vao, phi=phi, s=s_cm, h=e0.h, s0=e0.s0, s1=e0.s1, aberto=aberto)
+    if ramos == 6:
+        return [am.EstriboViga(qtd=n_pos, ramos=6, b=b_ext, gancho=am.gancho_estribo(phi), papel="externo",
+                               fechado=fechado, **base),
+                am.EstriboViga(qtd=2 * n_pos, ramos=6, b=am.largura_estribo_interno(b_ext, 6, phi),
+                               gancho=am.gancho_estribo(phi), papel="interno", **base)]
+    por_pos = max(1, ramos // 2)
+    return [am.EstriboViga(qtd=n_pos * por_pos * (2 if em_c else 1), ramos=ramos,
+                           b=am.largura_estribo(b_ext, ramos, phi), gancho=0.0 if em_c else am.gancho_estribo(phi),
+                           fechado=fechado, em_c=em_c, **base)]
+
+
+def _tipo_da_faixa(grupo) -> str:
+    return "Em C" if any(e.em_c for e in grupo) else "Fechado" if any(e.fechado for e in grupo) else "Normal"
+
+
+def _editar_estribo(arm: am.ArmacaoViga, x: float, phi: float, s_cm: float, ramos: int | None = None,
+                    tipo: str | None = None, res=None) -> am.ArmacaoViga:
+    """A faixa que contém x com bitola e espaçamento novos; com `ramos` (2, 4, 6) ou `tipo` (TIPOS_FAIXA) diferentes
+    dos atuais, as peças da faixa se refazem como no `armar` (janela da faixa do TQS V26, 28/11/2026)."""
     alvo = [e for e in arm.estribos if not e.suspensao and e.s0 - 1e-6 <= x <= e.s1 + 1e-6]
     if not alvo:
         raise ValueError("não há faixa de estribos nesse ponto")
     if s_cm <= 0 or phi <= 0:
         raise ValueError("bitola e espaçamento precisam ser positivos")
-    saida = []
+    if ramos is not None and ramos not in (2, 4, 6):
+        raise ValueError("ramos: 2, 4 ou 6")
+    if tipo is not None and tipo not in TIPOS_FAIXA:
+        raise ValueError(f"tipo de estribo desconhecido ({tipo})")
+    refazer = ((ramos is not None and ramos != alvo[0].ramos) or (tipo is not None and tipo != _tipo_da_faixa(alvo)))
+    saida, feito = [], False
     for e in arm.estribos:
-        if any(e is a for a in alvo):
-            n_velho = max(1, math.ceil((e.s1 - e.s0) * am.CM / e.s - 1e-9))
-            por_pos = max(1, e.qtd // n_velho)
-            n = max(1, math.ceil((e.s1 - e.s0) * am.CM / s_cm - 1e-9))
-            e = dataclasses.replace(e, phi=phi, s=s_cm, qtd=n * por_pos,
-                                    gancho=0.0 if e.em_c else am.gancho_estribo(phi))
-        saida.append(e)
+        if not any(e is a for a in alvo):
+            saida.append(e)
+            continue
+        if refazer:
+            if not feito:
+                saida += _faixa_nova(alvo, phi, s_cm, ramos or alvo[0].ramos, tipo or _tipo_da_faixa(alvo),
+                                     _largura_externa(alvo, res, x))
+                feito = True
+            continue
+        n_velho = max(1, math.ceil((e.s1 - e.s0) * am.CM / e.s - 1e-9))
+        por_pos = max(1, e.qtd // n_velho)
+        n = max(1, math.ceil((e.s1 - e.s0) * am.CM / s_cm - 1e-9))
+        saida.append(dataclasses.replace(e, phi=phi, s=s_cm, qtd=n * por_pos,
+                                         gancho=0.0 if e.em_c else am.gancho_estribo(phi)))
     novo = dataclasses.replace(arm, estribos=saida, marcas={})
     novo.numerar()
     return novo
@@ -191,16 +285,30 @@ def _armadura_lateral(arm: am.ArmacaoViga, res, s0: float, s1: float, phi: float
 # fila seguinte da elevação e o arranjo da seção (`detalhamento.arranjar`) a acomoda nos cortes que ela atravessa. Mesma
 # forma, mesmo N (`ArmacaoViga.numerar`, como o VigaCalc); a quantidade da posição soma as duas.
 
-def especificacao_duplicar(face: str, a: tuple[float, float, float]) -> dict:
-    return {"modo": MODO_DUPLICAR, "face": face, "a": [round(float(x), 4) for x in a]}
+def especificacao_duplicar(face: str, a: tuple[float, float, float], x0: float | None = None) -> dict:
+    """`x0` (m): o começo da cópia, o x clicado na camada (Duplicar do TQS V26, 28/11/2026); None = no mesmo trecho."""
+    e = {"modo": MODO_DUPLICAR, "face": face, "a": [round(float(x), 4) for x in a]}
+    if x0 is not None:
+        e["x0"] = round(float(x0), 4)
+    return e
 
 
-def duplicar(arm: am.ArmacaoViga, a: am.BarraViga) -> am.ArmacaoViga:
+def duplicar(arm: am.ArmacaoViga, a: am.BarraViga, x0: float | None = None) -> am.ArmacaoViga:
+    """A cópia de `a` (mesma forma e posição). Com `x0`, como o Duplicar do TQS V26: o trecho reto começa no x clicado,
+    com o mesmo comprimento; o TQS deixa a cópia passar da viga, aqui ela para nas pontas extremas das barras da viga
+    (a borda menos o cobrimento) e recua o que passar, sem mudar o comprimento."""
     if a.face == am.PELE:
         raise ValueError("a armadura lateral se edita pela «Armadura lateral»")
+    copia = dataclasses.replace(a)
+    if x0 is not None:
+        ini = min(b.s0 for b in arm.barras)
+        fim = max(b.s1 for b in arm.barras)
+        reto = a.s1 - a.s0
+        s0 = min(max(float(x0), ini), fim - reto)
+        copia = dataclasses.replace(a, s0=s0, s1=s0 + reto)
     barras = list(arm.barras)
     k = next(i for i, x in enumerate(barras) if x is a)
-    barras.insert(k + 1, dataclasses.replace(a))
+    barras.insert(k + 1, copia)
     novo = dataclasses.replace(arm, barras=barras, marcas={})
     novo.numerar()
     return novo
@@ -294,7 +402,7 @@ def aplicar(arm: am.ArmacaoViga, res, edicoes) -> tuple[am.ArmacaoViga, list[str
                 if a is None:
                     avisos.append("Duplicar ferro: a barra não existe mais no cálculo de agora; a cópia não foi feita")
                 else:
-                    arm = duplicar(arm, a)
+                    arm = duplicar(arm, a, e.get("x0"))
             except (KeyError, TypeError, ValueError) as erro:
                 avisos.append(f"Duplicar ferro não aplicado: {erro}")
             continue
@@ -330,8 +438,11 @@ def aplicar(arm: am.ArmacaoViga, res, edicoes) -> tuple[am.ArmacaoViga, list[str
                     arm = _cortar_estribos(arm, (float(e["s0"]), float(e["s1"])))
                 elif modo == "dividir_estribo":
                     arm = _cortar_estribos(arm, (float(e["s"]),))
+                elif modo == "mover_fronteira_estribo":
+                    arm = _mover_fronteira(arm, float(e["s"]), float(e["para"]))
                 else:
-                    arm = _editar_estribo(arm, float(e["s"]), float(e["phi"]), float(e["espacamento"]))
+                    arm = _editar_estribo(arm, float(e["s"]), float(e["phi"]), float(e["espacamento"]),
+                                          int(e["ramos"]) if e.get("ramos") else None, e.get("tipo"), res)
             except (KeyError, TypeError, ValueError) as erro:
                 avisos.append(f"Edição da faixa de estribos não aplicada: {erro}")
             continue
@@ -346,3 +457,31 @@ def aplicar(arm: am.ArmacaoViga, res, edicoes) -> tuple[am.ArmacaoViga, list[str
         except (KeyError, TypeError, ValueError) as erro:
             avisos.append(f"Edição de ferros não aplicada: {erro}")
     return arm, avisos
+
+
+# --- «Calcular s» e «Calcular ø» da janela da faixa de estribos do TQS V26 (levantamento de 28/11/2026) --------------
+# A área de um ramo é π·φ²/4 (mm² → cm²: ÷ 100). A exigida por ramo, `por_ramo` (cm²/cm), é a do dimensionamento
+# (torcao.Estribos.por_ramo: Asw/(n·s) + A90/s). As e As,ref da janela em cm²/m, todos os ramos.
+def area_ramo_cm2(phi: float) -> float:
+    return math.pi * phi ** 2 / 400.0
+
+
+def as_por_metro(phi: float, ramos: int, s_cm: float) -> float:
+    """cm²/m de estribos, todos os ramos: n·A_ramo/s·100."""
+    return ramos * area_ramo_cm2(phi) / s_cm * 100.0
+
+
+def s_para_referencia(phi: float, por_ramo: float, s_max: float) -> float:
+    """O maior s (cm, múltiplo de 0,5 para baixo) com A_ramo/s ≥ por_ramo, limitado a s_max."""
+    s = area_ramo_cm2(phi) / por_ramo if por_ramo > 0 else s_max
+    return min(math.floor(s * 2.0 + 1e-9) / 2.0, s_max)
+
+
+def phi_para_referencia(s_cm: float, por_ramo: float, bitolas, phi_max: float | None = None) -> float | None:
+    """A menor bitola com A_ramo/s ≥ por_ramo (e ≤ phi_max); None se nenhuma atende."""
+    for b in sorted(bitolas):
+        if phi_max is not None and b > phi_max + 1e-9:
+            break
+        if area_ramo_cm2(b) / s_cm >= por_ramo - 1e-12:
+            return b
+    return None

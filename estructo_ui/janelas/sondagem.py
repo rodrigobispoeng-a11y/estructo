@@ -23,6 +23,7 @@ from estructo.modelo import sondagens as sg
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.janelas.grafico_furo import GraficoFuro
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 SEM_TIPO = "(não classificado)"
 
@@ -58,7 +59,7 @@ class JanelaDadosSondagem(QDialog):
                       "metro e use o botão direito para apagar. Arraste as fronteiras das camadas e o NA na coluna do "
                       "solo.")
         dica.setWordWrap(True)
-        dica.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(dica, lambda: f"color:{CORES.texto_secundario};")
         graf.addWidget(dica)
         self.grafico = GraficoFuro(self)
         self.grafico.nsptDefinido.connect(self.definir_nspt)
@@ -112,7 +113,7 @@ class JanelaDadosSondagem(QDialog):
         coluna.addLayout(linha_na)
         self.erros = QLabel()
         self.erros.setObjectName("errosSondagem")
-        self.erros.setStyleSheet(f"color:{CORES.vermelho};")
+        pintar(self.erros, lambda: f"color:{CORES.vermelho};")
         self.erros.setWordWrap(True)
         coluna.addWidget(self.erros)
         self.barra = BarraAplicarCancelar()
@@ -357,7 +358,7 @@ class JanelaPerfilSolo(QDialog):
         coluna = QVBoxLayout(self)
         nota = QLabel("Furos lado a lado, nas distâncias ao longo da linha do primeiro ao último furo.")
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(nota)
         self.cena = QGraphicsScene(self)
         self.vista = QGraphicsView(self.cena)

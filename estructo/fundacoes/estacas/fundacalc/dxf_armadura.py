@@ -283,26 +283,37 @@ class _Folha:
         h.set_pattern_fill(padrao, color=256, angle=angulo, scale=escala * self.k)
         h.paths.add_polyline_path([self._p(p) for p in pontos], is_closed=True)
 
-    def nivel(self, x, y, rotulo: str, x_texto: float, cota_m: float) -> None:
+    def nivel(self, x, y, rotulo: str, x_texto: float, cota_m: float, abaixo: bool = False) -> None:
         """Linha de nível tracejada de x_texto a x; o rótulo em duas linhas fica sobre um traço
         que termina no lado de cima do triângulo, com o vértice tocando o nível, e o valor do
-        nível (m) logo depois do triângulo."""
+        nível (m) logo depois do triângulo. `abaixo`: o mesmo espelhado sob a linha (para um nível
+        logo abaixo de outro, como a ponta da estaca 5 cm abaixo do término da armadura, D-780)."""
         self.linha((x_texto, y), (x, y), "EIXOS")
         xt = x_texto + 25                 # triângulo depois do texto, como na referência
-        self.poli([(x_texto, y + 2.2), (xt + 1.6, y + 2.2), (xt, y), (xt - 1.6, y + 2.2)],
+        sg = -1.0 if abaixo else 1.0
+        self.poli([(x_texto, y + sg * 2.2), (xt + 1.6, y + sg * 2.2), (xt, y), (xt - 1.6, y + sg * 2.2)],
                   TEXTO)
         linhas = rotulo.split("\n")
         for k, s in enumerate(linhas):
             # base a 2,0 mm acima do traço (y + 2,2): o texto não encosta no traço nem na linha
             # de nível (pedido do Eng. Rodrigo de 27/11/2026)
-            self.texto(s, (x_texto, y + 4.2 + (len(linhas) - 1 - k) * 3.6), 2.2)
+            if abaixo:
+                self.texto(s, (x_texto, y - 6.4 - k * 3.6), 2.2)
+            else:
+                self.texto(s, (x_texto, y + 4.2 + (len(linhas) - 1 - k) * 3.6), 2.2)
         valor = f"{cota_m:+.2f}".replace(".", ",").replace("-0,00", "+0,00")
-        self.texto(f"{valor}m", (xt + 2.6, y + 0.8), 2.2, TextEntityAlignment.BOTTOM_LEFT)
+        if abaixo:
+            self.texto(f"{valor}m", (xt + 2.6, y - 0.8), 2.2, TextEntityAlignment.TOP_LEFT)
+        else:
+            self.texto(f"{valor}m", (xt + 2.6, y + 0.8), 2.2, TextEntityAlignment.BOTTOM_LEFT)
 
     def bytes(self) -> bytes:
         saida = io.StringIO()
         self.doc.write(saida)
         return saida.getvalue().encode(self.doc.output_encoding)
+
+
+ALTURA_ROTULO_NIVEL = 11.0          # mm no papel: do nível ao topo do rótulo de duas linhas (4,2 + 3,6 + 2,2)
 
 
 def volume_concreto(res: calc.Resultado) -> float:
@@ -396,7 +407,9 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     f.nivel(xd + solo + 8, y0, rotulo_topo, x_niv, cota_topo)
     if resto > 1e-6:
         f.nivel(xd + solo + 8, y_cb, "TÉRMINO\nARMADURA", x_niv, cota_topo - dt.comp / 100)
-    f.nivel(xd + solo + 8, y_pb, "NÍVEL PONTA\nDA ESTACA", x_niv, cota_topo - dt.L / 100)
+    # ponta logo abaixo do término (armadura até o cobrimento da ponta, D-780): o rótulo da ponta vai sob a linha
+    ponta_abaixo = resto > 1e-6 and y_cb - y_pb < ALTURA_ROTULO_NIVEL
+    f.nivel(xd + solo + 8, y_pb, "NÍVEL PONTA\nDA ESTACA", x_niv, cota_topo - dt.L / 100, abaixo=ponta_abaixo)
 
     # ------------------------------------------------------------ armação na elevação
     xs = sorted({round(dt.r_bar * math.cos(2 * math.pi * i / a.n_barras - math.pi / 2), 4)
@@ -536,8 +549,9 @@ def gerar_dxf(res: calc.Resultado, ra: arm.ResultadoArmadura, par: pm.Parametros
     topo = y0 - 4
     rotulos = sorted([y_cb] * (resto > 1e-6) + [y_pb], reverse=True)
     for y_rot in rotulos:
-        if topo - alto < y_rot + 11 and topo > y_rot - 3:
-            topo = y_rot - 4
+        sob = ALTURA_ROTULO_NIVEL if (ponta_abaixo and y_rot == y_pb) else 0.0   # rótulo da ponta sob a linha
+        if topo - alto < y_rot + 11 and topo > y_rot - 3 - sob:
+            topo = y_rot - 4 - sob
     cx, cy = x_niv + 14, topo - 10 - ds / 2
     f.circulo((cx, cy), ds / 2)
     f.conjunto = "N1"

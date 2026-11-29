@@ -40,7 +40,7 @@ def projeto(edificio, pavimento, va, comb_s1, comb_s2, gama_c: float, gama_reate
     base_s1 = copy.copy(s1)
     base_s1.altura_borda = s1.altura
     p, _nomes = motor.projeto(edificio, pavimento.id, base_s1, comb_s1, gama_c, gama_reaterro, phi_mm,
-                              phi_pilar_mm)              # U.15j: Ø do arranque do P1 (do processamento dos pilares)
+                              phi_pilar_mm=phi_pilar_mm)  # U.15j: Ø do arranque do P1 (do processamento dos pilares)
     id1, id2 = s1.pilares[0], s2.pilares[0]
     n2 = {c.nome: c for c in comb_s2}
     casos = []

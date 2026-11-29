@@ -148,3 +148,335 @@ def test_pilar_interno_com_carga_gera_armadura_e_detalhe():
     assert any("colapso progressivo" in a for a in p5.avisos)
     rotulos = [p.rotulo for p in p5.detalhamento.posicoes]
     assert any("porta-estribo" in r for r in rotulos) and rotulos[0].split()[1] == "N1"
+
+
+def test_duas_lajes_no_pilar_usa_a_menor_espessura():
+    """D-490, revisão (fatia 2): quando duas lajes maciças de espessuras diferentes chegam ao pilar, a punção usa a
+    menor h (menor d, τSd maior: conservador), não a primeira pelo nome. Oráculo à mão: pilar 40 × 30 em (6; 6),
+    L1 (h = 20 cm) à esquerda de x = 6 e L2 (h = 16 cm) à direita; os dois contornos tocam o pilar, logo a laje
+    escolhida é L2 (0,16 < 0,20), qualquer que seja a ordem dos nomes."""
+    pav = Pavimento("Tipo", 3.0, 3.0, "Tipo")
+    grossa = el.Laje("L1", contorno=[(0.0, 0.0), (6.0, 0.0), (6.0, 12.0), (0.0, 12.0)], espessura=0.20)
+    fina = el.Laje("L2", contorno=[(6.0, 0.0), (12.0, 0.0), (12.0, 12.0), (6.0, 12.0)], espessura=0.16)
+    pav.lajes += [grossa, fina]
+    poli = [(5.8, 5.85), (6.2, 5.85), (6.2, 6.15), (5.8, 6.15)]
+    assert dm.laje_do_pilar(pav, poli) is fina
+    pav.lajes.reverse()
+    assert dm.laje_do_pilar(pav, poli) is fina
+    # uma laje só: a de sempre
+    assert dm.laje_do_pilar(Pavimento("T", 3.0, 3.0, "Tipo", lajes=[grossa]), poli) is grossa
+
+
+# --- P.6d4: pilar com viga (regra D43/D54/D55 do CalcPunc, aprovada pelo Eng. Rodrigo em 18/10/2026) ---------------
+# Oráculo: a tabela de `importacao_tqs/montagem.tratamento_vigas` do CalcPunc 1.0.1 aplicada à mão ao P5 (40 × 30,
+# b em x, h em y, C1/C2 = 1,33 ≥ 1,2):
+# - viga em x passando pelo pilar: chega às faces esquerda e direita (comprimento h = 30 < b = 40, face CURTA) →
+#   armar só em y (D55); as faces com viga viram borda livre uma a uma enquanto couberem no seletor 3 × 3 (D43):
+#   entra a esquerda (primeira em LADOS), a direita não cabe (oposta) e fica com aviso;
+# - viga em y passando pelo pilar: chega às faces inferior e superior (b = 40 > h = 30, face LONGA) → vigas
+#   desconsideradas, armadura normal, posição só pelas bordas da laje (interno);
+# - vigas nas duas direções: sem armadura de punção (D54), verificação só informativa, não reprova.
+# Fk = reação total do pilar na grelha (viga + laje), como no CalcPunc (D47, conservador).
+
+def _com_vigas(*vigas, carga=8.0):
+    proj, ed, tipo = caso(carga=carga)
+    for nome, pts in vigas:
+        tipo.vigas.append(el.Viga(nome, b=0.20, h=0.50, pontos=pts))
+    p5 = next(p for p in ed.pilares if p.nome == "P5")
+    p5.puncao_obrigatoria = True
+    res, avisos = dm.processar_pavimento(proj, ed, tipo.id)
+    return next(r for r in res if r.nome == "P5"), avisos
+
+
+VIGA_X = ("V1", [(3.0, 6.0), (9.0, 6.0)])
+VIGA_Y = ("V2", [(6.0, 3.0), (6.0, 9.0)])
+
+
+def test_faces_com_viga_pela_direcao_do_eixo():
+    poli = [(5.8, 5.85), (6.2, 5.85), (6.2, 6.15), (5.8, 6.15)]
+    pav = Pavimento("T", 3.0, 3.0, "Tipo")
+    pav.vigas.append(el.Viga("V1", b=0.20, h=0.50, pontos=[(6.0, 6.0), (9.0, 6.0)]))     # nasce no pilar, vai à direita
+    assert dm.faces_com_viga(pav, poli, (6.0, 6.0)) == frozenset({"direita"})
+    pav.vigas.append(el.Viga("V2", b=0.20, h=0.50, pontos=[(6.0, 3.0), (6.0, 6.0)]))     # chega por baixo
+    assert dm.faces_com_viga(pav, poli, (6.0, 6.0)) == frozenset({"direita", "inferior"})
+
+
+def test_viga_em_x_na_face_curta_arma_so_em_y():
+    p5, _ = _com_vigas(VIGA_X)
+    e = p5.entrada
+    assert e.direcao_armadura == "y" and e.faces_viga == frozenset({"esquerda", "direita"})
+    assert p5.posicao == "borda_esquerda" and not e.sem_puncao
+    assert any("direita" in a and "não cabe" in a for a in p5.avisos)
+    # D55 no motor: o trecho reto de C′ em frente à face com viga que não virou borda livre (a direita) sai
+    assert any("face com viga (direita) saiu do contorno" in n for n in p5.resultado.notas)
+
+
+def test_viga_em_y_na_face_longa_e_desconsiderada():
+    p5, _ = _com_vigas(VIGA_Y)
+    e = p5.entrada
+    assert e.direcao_armadura == "xy" and e.faces_viga == frozenset() and p5.posicao == "interno"
+    assert any("face longa" in a for a in p5.avisos)
+
+
+def test_vigas_nas_duas_direcoes_sem_armadura_de_puncao():
+    p5, _ = _com_vigas(VIGA_X, VIGA_Y)
+    assert p5.entrada.sem_puncao and p5.resultado.nao_armado and p5.ok
+
+
+def test_fsd_desconta_o_cortante_das_vigas_no_no_do_pilar():
+    """D-491 item 5 (recomendação adotada): FSd da laje = reação do pilar − força vertical que as barras de viga
+    entregam aos nós do pilar. Oráculo pelo equilíbrio do nó (Σ Fz = 0), com o cortante das pontas da viga lido por
+    outro caminho, `combinacoes.esforcos_na_estacao` (Vz na ponta, eixos locais com z vertical), e a reação total
+    pela soma direta das reações."""
+    from estructo.analitico import combinacoes as cmb
+    proj, ed, tipo = caso(carga=2.0)
+    tipo.vigas.append(el.Viga(*VIGA_X[:1], b=0.20, h=0.50, pontos=VIGA_X[1]))
+    p5 = next(p for p in ed.pilares if p.nome == "P5")
+    p5.puncao_obrigatoria = True
+    proc = so_peso_proprio(proj, ed, tipo)
+    snap = proc.snapshot
+    nos = set(dm.nos_do_pilar(snap, p5.id))
+    viga = tipo.vigas[0]
+    r_total = sum(proc.resultados["PP"].reacoes[n][2] for n in nos)
+    v_vigas = 0.0
+    for b in snap.barras:
+        if b.tipo != "grelha_viga" or not any(o.elemento_id == viga.id for o in b.origem):
+            continue
+        for ponta, no in (("i", b.no_i), ("j", b.no_j)):
+            if no not in nos:
+                continue
+            ests = cmb.estacoes(snap, b.id)
+            est = ests[0] if ponta == "i" else ests[-1]
+            n_, vy, vz, *_ = cmb.esforcos_na_estacao(snap, proc.resultados["PP"], est)
+            ez = proc.resultados["PP"].eixos[b.id]
+            # S(0) = −Fi (força do nó na barra em i); S(L) = Fj; a barra entrega ao nó o oposto da força do nó nela
+            s = (n_, vy, vz)
+            f_no_na_barra = [-c for c in s] if ponta == "i" else list(s)
+            v_vigas += sum(f_no_na_barra[k] * ez[k][2] for k in range(3))
+    assert v_vigas > 0.0 and r_total > v_vigas
+    esf = dm.esforcos_do_pilar(proc, p5.id, (6.0, 6.0), vigas={viga.id})
+    assert esf[0].f == pytest.approx(r_total - v_vigas, rel=1e-6)
+    sem = dm.esforcos_do_pilar(proc, p5.id, (6.0, 6.0))
+    assert sem[0].f == pytest.approx(r_total, rel=1e-9)
+
+
+# --- P.6d3: punção aberta pelo pilar no editor de armaduras de lajes ----------------------------------------------------
+def test_pilar_no_ponto_pela_secao_da_planta(pp):
+    _proj, ed, tipo, _res, _ = pp
+    assert dm.pilar_no_ponto(ed, tipo, (6.05, 5.95)).nome == "P5"        # dentro do 40 × 30 em (6; 6)
+    assert dm.pilar_no_ponto(ed, tipo, (6.30, 6.0)) is None              # 10 cm além da face direita (x = 6,20)
+    assert dm.pilar_no_ponto(ed, tipo, (6.0, 6.0), tolerancia=0.0).nome == "P5"
+
+
+def test_resumo_da_puncao_para_a_janela(pp):
+    """As linhas do resumo repetem os números do resultado (τSd ≤ τRd em C e C′, armadura) sem recalcular."""
+    _proj, _ed, _tipo, res, _ = pp
+    p5 = res["P5"]
+    linhas = dict(dm.resumo(p5))
+    r = p5.resultado
+    assert linhas["Posição"] == "Pilar interno"
+    assert linhas["Contorno C"] == f"τSd = {r.c.tau_sd:.2f} MPa ≤ τRd2 = {r.tau_rd2:.2f} MPa".replace(".", ",")
+    assert linhas["Contorno C′"].startswith(f"τSd = {r.c1.tau_sd:.2f}".replace(".", ","))
+    assert linhas["Situação"] in ("Atende", "Não atende")
+    assert "Armadura" in linhas
+
+
+def test_editor_de_lajes_abre_a_puncao_pelo_pilar(qtbot):
+    """P.6d3: no editor de armaduras de lajes, «Punção no pilar» + clique no P5 abre a janela com o resumo; clique fora
+    de pilar só avisa."""
+    from estructo.aplicacoes import laje_desenho as ld
+    from estructo.desenho import documento as dc
+    from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+    proj, ed, tipo = caso(carga=8.0)
+    doc = dc.DocumentoDesenho(tipo="armadura_laje", nome="Tipo - Armadura positiva", objetos=[],
+                              niveis=[dc.NivelDesenho(n, t) for n, t in ld.NIVEIS])
+    doc.aplicacao = {"tipo": "laje", "lajes": [la.id for la in tipo.lajes], "face": "inferior"}
+    j = JanelaDocumentoProjeto(doc, projeto=proj, edificio=ed)
+    qtbot.addWidget(j)
+    assert "editor.puncao_pilar" in j.ribbon.botoes
+    j.ferramenta_puncao()
+    assert j._clique_faixa((3.0, 3.0), False)                # meio da laje: sem pilar
+    assert "nenhum pilar" in j.mensagem.text()
+    j.ferramenta_puncao()
+    assert j._clique_faixa((6.0, 6.0), False)
+    dlg = j._dialogo_puncao
+    assert dlg.puncao.nome == "P5" and dict(dlg.linhas)["Posição"] == "Pilar interno"
+    assert dict(dlg.linhas)["FSd (maior combinação)"].endswith(" tf")
+    j.ferramenta_puncao()
+    assert j._clique_faixa((0.0, 0.0), False)                # P1 de canto também abre
+    assert j._dialogo_puncao.puncao.nome == "P1"
+
+
+# --- pilar em L (D29 do CalcPunc) --------------------------------------------------------------------------------------
+@pytest.mark.parametrize("orient,local", [
+    # reentrância a nordeste: abas à esquerda (tx em x) e embaixo (ty em y)
+    ("NE", [(0, 0), (60, 0), (60, 20), (20, 20), (20, 60), (0, 60)]),
+    # reentrância a sudeste: aba vertical à esquerda, aba horizontal em cima
+    ("SE", [(0, 0), (20, 0), (20, 40), (60, 40), (60, 60), (0, 60)]),
+    # reentrância a noroeste: aba vertical à direita, horizontal embaixo
+    ("NO", [(0, 0), (60, 0), (60, 60), (40, 60), (40, 20), (0, 20)]),
+])
+def test_secao_em_l_pelo_poligono(orient, local):
+    """Oráculo à mão: L 60 × 60 com abas de 20 cm; CG pela soma das áreas (1200 cm² da aba de 60 × 20 e 800 cm² do
+    resto da outra aba de 20 × 40): a 22 cm da quina externa nas duas direções (CalcPunc SecaoL.cg_local)."""
+    poli = [(6.0 + x / 100.0, 6.0 + y / 100.0) for x, y in local]
+    sec = dm.secao_em_l(poli)
+    assert sec == (60.0, 60.0, 20.0, 20.0, orient)
+    cp = dm.calc.Pilar("P", sec[0], sec[1], None, "interno", sec[2], sec[3], sec[4])
+    xg, yg = cp.secao_l.cg_local
+    assert (xg, yg) == pytest.approx((22.0, 22.0))
+
+
+def test_retangulo_nao_e_l():
+    assert dm.secao_em_l([(0, 0), (0.4, 0), (0.4, 0.3), (0, 0.3)]) is None
+
+
+def test_pilar_em_l_do_modelo_entra_pelo_cg():
+    """P5 «Em L» 60 × 60 com abas de 20 cm: a punção entra com a seção em L do CalcPunc e a origem no CG da seção
+    (calculado à parte por `poligonos.centroide`, não pela caixa)."""
+    from estructo.geometria import poligonos as pg
+    proj, ed, tipo = caso(carga=8.0)
+    p5 = next(p for p in ed.pilares if p.nome == "P5")
+    el.definir_forma(p5, "Em L")
+    for lc in p5.lances:
+        el.definir_abas(p5, lc, [(0.60, 0.20), (0.60, 0.20)])
+    res, avisos = dm.processar_pavimento(proj, ed, tipo.id)
+    r = next(x for x in res if x.nome == "P5")
+    assert r.entrada.pilar.em_l and (r.entrada.pilar.b, r.entrada.pilar.h) == (60.0, 60.0)
+    assert (r.entrada.pilar.tx, r.entrada.pilar.ty) == (20.0, 20.0)
+    assert r.centro == pytest.approx(pg.centroide(dm.secao_do_pilar(ed, tipo, p5)[0]))
+    assert r.resultado is not None and r.posicao == "interno"
+    # regra do Eng. Rodrigo (22/11): nenhum texto, linha de chamada ou cota sobre armadura no detalhe, também no L
+    from estructo.aplicacoes import puncao_desenho as pd
+    assert pd.colisoes(r) == []
+
+
+# --- P.6d7: pilar girado (D-492) ---------------------------------------------------------------------------------------
+def _ret_girado(c, b, h, ang):
+    import math as m
+    co, si = m.cos(ang), m.sin(ang)
+    return [(c[0] + x * co - y * si, c[1] + x * si + y * co) for x, y in
+            ((-b / 2, -h / 2), (b / 2, -h / 2), (b / 2, h / 2), (-b / 2, h / 2))]
+
+
+def test_angulo_do_pilar_normalizado():
+    import math as m
+    assert dm.angulo_do_pilar(_ret_girado((6, 6), 0.4, 0.3, 0.0)) == 0.0
+    assert dm.angulo_do_pilar(_ret_girado((6, 6), 0.4, 0.3, m.radians(30))) == pytest.approx(m.radians(30))
+    # 120° = 30° com as faces trocadas de nome (o ângulo fica em (−45°, 45°])
+    assert dm.angulo_do_pilar(_ret_girado((6, 6), 0.4, 0.3, m.radians(120))) == pytest.approx(m.radians(30))
+    assert dm.angulo_do_pilar(_ret_girado((6, 6), 0.4, 0.3, m.radians(-60))) == pytest.approx(m.radians(30))
+    assert dm.angulo_do_pilar([(0, 0), (1, 0), (0.5, 1)]) is None          # triângulo: faces não ortogonais
+
+
+def test_esforcos_girados_a_mao():
+    """F = 100 kN com e = (0,10; 0) m no global; sistema do pilar girado de 90°: e′ = (0; −0,10), logo F·ex′ = 0 e
+    F·ey′ = −10 kN·m. Girado de 30°: F·ex′ = 10·cos 30° = 8,660 e F·ey′ = −10·sen 30° = −5,000."""
+    import math as m
+    e = [dm.EsforcoPilar("ELU1", 100.0, 10.0, 0.0)]
+    g = dm.girar_esforcos(e, m.radians(90))[0]
+    assert (g.f, g.m_dir_x, g.m_dir_y) == pytest.approx((100.0, 0.0, -10.0), abs=1e-9)
+    g = dm.girar_esforcos(e, m.radians(30))[0]
+    assert (g.m_dir_x, g.m_dir_y) == pytest.approx((8.660254, -5.0), abs=1e-6)
+    assert dm.girar_esforcos(e, 0.0) is e
+
+
+def test_pilar_girado_30_graus_no_modelo():
+    """P5 40 × 30 girado de 30°: entra com b = 40 e h = 30 no sistema dele, interno, sem colisões; e o mesmo pilar
+    girado de 90° + 30° = 120° dá o mesmo ângulo (30°) com b e h trocados (30 × 40)."""
+    import math as m
+    from estructo.aplicacoes import puncao_desenho as pd
+    for graus, bh in ((30.0, (40.0, 30.0)), (120.0, (30.0, 40.0))):
+        proj, ed, tipo = caso(carga=8.0)
+        p5 = next(p for p in ed.pilares if p.nome == "P5")
+        p5.angulo = m.radians(graus)
+        res, _ = dm.processar_pavimento(proj, ed, tipo.id)
+        r = next(x for x in res if x.nome == "P5")
+        assert r.angulo == pytest.approx(m.radians(30.0))
+        assert (r.entrada.pilar.b, r.entrada.pilar.h) == pytest.approx(bh)
+        assert r.posicao == "interno" and r.resultado is not None
+        assert any("girado 30,0°" in a for a in r.avisos)
+        assert pd.colisoes(r) == []
+
+
+def test_pilar_girado_de_canto_ve_as_bordas_no_sistema_dele():
+    """P1 de canto (40 × 30 em (0; 0), laje de −0,20 a 12,20 em x e −0,15 a 12,15 em y) girado de 10°: os pontos a 2d
+    das faces esquerda e inferior, voltados ao global, caem fora da laje (d ≈ 0,157 m, 2d ≈ 0,31 m > 0,20): canto
+    inferior esquerdo, como sem giro."""
+    import math as m
+    proj, ed, tipo = caso(carga=8.0)
+    p1 = next(p for p in ed.pilares if p.nome == "P1")
+    p1.angulo = m.radians(10.0)
+    res, _ = dm.processar_pavimento(proj, ed, tipo.id)
+    r = next(x for x in res if x.nome == "P1")
+    assert r.posicao == "canto_inf_esq"
+
+
+# --- P.6d9: memória de punção no memorial -------------------------------------------------------------------------------
+def test_memoria_de_puncao_do_p5(pp):
+    """Oráculo à mão do contorno C do P5 interno 40 × 30 sem momento (simetria): u = 2·(40 + 30) = 140 cm e
+    τSd = FSd/(u·d), com FSd em kN e u·d em cm² → ×10 para MPa (NBR 6118:2023, 19.5.2.1)."""
+    from estructo import memoria as me
+    from estructo.puncao import memoria_puncao as mp
+    _proj, _ed, _tipo, res, _ = pp
+    p5 = res["P5"]
+    r = p5.resultado
+    m = mp.memoria(p5)
+    assert m.elemento == "Punção P5" and m.categoria == "Lajes"
+    titulos = [s.titulo for s in m.secoes]
+    assert titulos[:4] == ["Dados", "Esforços (ELU, grelha do pavimento)", "Contorno C (face do pilar)",
+                           "Contorno C′ (sem armadura)"]
+    vc = next(b for b in m.secoes[2].blocos if isinstance(b, me.Verificacao))
+    f = max(e.f for e in p5.esforcos)
+    assert r.c.u == pytest.approx(140.0)
+    assert vc.solicitante == pytest.approx(f * 10.0 / (140.0 * r.d), rel=1e-3)
+    assert vc.resistente == pytest.approx(r.tau_rd2, rel=1e-6)
+    assert r.precisa_armadura and p5.ok and m.situacao == me.ATENDE     # C′ sem armadura pede armadura, não reprova
+    assert "Armadura de punção" in titulos
+    # a memória vai e volta pelo dicionário (gravação no projeto)
+    assert me.Memoria.de_dict(m.para_dict()).para_dict() == m.para_dict()
+    # colapso «a conferir» vira pendência, não reprova
+    assert any("colapso" in x for x in m.pendencias)
+
+
+def test_memorias_do_pavimento_um_por_pilar(pp):
+    from estructo.puncao import memoria_puncao as mp
+    proj, ed, tipo, res, _ = pp
+    ms = mp.memorias_do_pavimento(proj, ed, tipo.id, so_peso_proprio(proj, ed, tipo))
+    assert sorted(m.elemento for m in ms) == sorted(f"Punção {n}" for n in res)
+
+
+# --- P.6d8: pilares em U e em T (D-493) --------------------------------------------------------------------------------
+@pytest.mark.parametrize("forma, abas, b, h, area", [
+    ("Em U", [(0.80, 0.20), (0.50, 0.20), (0.50, 0.20)], 80.0, 50.0, 2800.0),     # alma 80 × 20 + 2 abas 20 × 30
+    ("Em T", [(0.60, 0.20), (0.60, 0.20)], 60.0, 60.0, 2000.0)])                # mesa 60 × 20 + alma 20 × 40
+@pytest.mark.parametrize("armadura", ["Estribos fechados", "Pente", "Conectores tipo stud"])
+def test_pilar_em_u_e_t_do_modelo(forma, abas, b, h, area, armadura):
+    """P5 «Em U» e «Em T»: a punção entra com a seção real no sistema do pilar, origem no CG (calculado à parte por
+    `poligonos.centroide`), o retângulo envolvente em b × h e a área das partes somadas à mão; o detalhe sai sem
+    textos sobre armadura (regra do Eng. Rodrigo, 22/11) nos três estilos."""
+    from estructo.aplicacoes import puncao_desenho as pd
+    from estructo.geometria import poligonos as pg
+    from estructo.modelo import Criterio
+    proj, ed, tipo = caso(carga=3.0)
+    proj.criterios.append(Criterio("puncao_armadura", armadura, "edifício", ed.id))
+    p5 = next(p for p in ed.pilares if p.nome == "P5")
+    el.definir_forma(p5, forma)
+    for lc in p5.lances:
+        el.definir_abas(p5, lc, abas)
+    res, _ = dm.processar_pavimento(proj, ed, tipo.id)
+    r = next(x for x in res if x.nome == "P5")
+    pil = r.entrada.pilar
+    assert pil.em_poligono and pil.forma == forma[-1] and (pil.b, pil.h) == (b, h)
+    assert pil.secao_l.area == pytest.approx(area)
+    assert r.centro == pytest.approx(pg.centroide(dm.secao_do_pilar(ed, tipo, p5)[0]))
+    assert r.resultado is not None and r.posicao == "interno" and r.detalhamento is not None
+    assert pd.colisoes(r) == []
+
+
+def test_secao_ortogonal_reconhece_u_e_t_e_recusa_o_l():
+    u = [(0, 0), (0.8, 0), (0.8, 0.5), (0.6, 0.5), (0.6, 0.2), (0.2, 0.2), (0.2, 0.5), (0, 0.5)]
+    t = [(0.2, 0), (0.4, 0), (0.4, 0.4), (0.6, 0.4), (0.6, 0.6), (0, 0.6), (0, 0.4), (0.2, 0.4)]
+    assert dm.secao_ortogonal(u) == u and dm._forma_de(u) == "U"
+    assert dm.secao_ortogonal(t) == t and dm._forma_de(t) == "T"
+    assert dm.secao_ortogonal([(0, 0), (0.6, 0), (0.6, 0.2), (0.2, 0.2), (0.2, 0.6), (0, 0.6)]) is None

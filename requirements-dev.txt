@@ -12,3 +12,6 @@ prettytable==3.18.0
 # distribuição. Traz sortedcontainers (Apache-2.0).
 hypothesis==6.170.18
 sortedcontainers==2.4.0
+# Só nos testes: leitor de QR independente (G.10b4, oráculo do QR code da folha das perspectivas); Apache-2.0, não vai
+# na distribuição.
+zxing-cpp==3.2.0.post1

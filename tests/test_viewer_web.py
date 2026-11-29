@@ -1,0 +1,69 @@
+"""G14V.1: pacote HTML do visualizador leve. Oráculos por cálculo manual no próprio teste."""
+from __future__ import annotations
+
+import base64
+import json
+import re
+import struct
+from pathlib import Path
+
+import pytest
+
+from estructo.bim.viewer import Prancha, _nome_da_peca, exportar_viewer, malha_do_solido
+from estructo.geometria.solidos import Prisma
+
+EXEMPLO = Path(__file__).resolve().parents[1] / "exemplos" / "Edificio-exemplo-completo.estr"
+
+
+def _prisma(contorno, furos=(), z0=0.0, z1=1.0):
+    return Prisma("x:p:0", "x", "Pilar", "p", 0, tuple(contorno), tuple(tuple(f) for f in furos), z0, z1)
+
+
+def test_cubo_unitario_12_triangulos_e_volume_1():
+    # cubo 1×1×1: 2 triângulos em cada uma das 6 faces = 12; volume = 1 m³ (cálculo manual)
+    m = malha_do_solido(_prisma([(0, 0), (1, 0), (1, 1), (0, 1)]))
+    assert len(m.triangulos) == 12
+    assert m.volume() == pytest.approx(1.0)
+
+
+def test_contorno_horario_sai_com_normais_para_fora():
+    # mesmo prisma 2×3×0,5 com o contorno horário: volume positivo 2·3·0,5 = 3 m³ só se as faces apontam para fora
+    m = malha_do_solido(_prisma([(0, 0), (0, 3), (2, 3), (2, 0)], z0=1.0, z1=1.5))
+    assert m.volume() == pytest.approx(3.0)
+
+
+def test_laje_com_furo_desconta_o_vazio():
+    # laje 4×4×0,1 com furo 1×1: (16 − 1)·0,1 = 1,5 m³ (cálculo manual); o furo ganha 4 lados = 8 triângulos
+    m = malha_do_solido(_prisma([(0, 0), (4, 0), (4, 4), (0, 4)], [[(1, 1), (1, 2), (2, 2), (2, 1)]], 0, 0.1))
+    assert m.volume() == pytest.approx(1.5)
+    assert len(m.triangulos) == 2 * 8 + 2 * (4 + 4) * 1
+
+
+def test_nome_da_peca_legivel():
+    assert _nome_da_peca("abc", {"abc": "L3"}) == "L3"
+    assert _nome_da_peca("abc#cubeta:17", {"abc": "L3"}) == "L3 · cubeta 17"
+
+
+def test_pacote_autocontido_com_modelo_e_prancha(tmp_path):
+    from estructo.modelo.arquivo import abrir
+    png = tmp_path / "EST-01.png"
+    png.write_bytes(base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="))
+    edificio = abrir(EXEMPLO).edificios[0]
+    destino = exportar_viewer(edificio, tmp_path / "viewer.html", [Prancha("EST-01", png)], obra="Obra teste")
+    texto = destino.read_text(encoding="utf-8")
+    # sem dependência externa: nenhum script, folha ou imagem de fora do arquivo
+    assert not re.search(r'<(script|link|img)[^>]+(src|href)="https?:', texto)
+    dados = json.loads(re.search(r"const D=(\{.*?\});\n", texto, re.S).group(1))
+    assert dados["obra"] == "Obra teste"
+    assert dados["pranchas"][0]["uri"].startswith("data:image/png;base64,")
+    assert len(dados["pecas"]) > 50
+    tipos = {p["tipo"] for p in dados["pecas"]}
+    assert {"Pilar", "Viga", "Laje"} <= tipos
+    # malha decodificável: índices dentro dos vértices e múltiplos de 3
+    for p in dados["pecas"]:
+        v = base64.b64decode(p["v"])
+        ix = struct.unpack(f"<{len(base64.b64decode(p['i'])) // 4}I", base64.b64decode(p["i"]))
+        assert len(ix) % 3 == 0 and max(ix) < len(v) // 12
+    # nomes legíveis (P1, V1…), não identificadores internos
+    assert not any(re.fullmatch(r"[0-9a-f-]{36}", p["elemento"]) for p in dados["pecas"])

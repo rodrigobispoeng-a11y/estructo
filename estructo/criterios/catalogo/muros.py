@@ -43,6 +43,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("cortinas_ei_fator", "Cortinas: fator da rigidez EI = fator·Ec·Ic da estaca",
                       "Cortinas de estacas", 0.7, 0.1, 1.0, "adimensional", "MuroCalc, D-138 (analogia NBR 6118, 15.7.3)",
                       _B_ESC, _CORTINAS),
+    # P.6h8 (D-686 b): as fases da cortina atirantada pelo gerador do app (`tirantes.gerar_fases`, item 8.47)
+    DefinicaoCriterio("cortinas_folga_fase_tirante", "Cortinas: escavação abaixo da linha antes de instalar o tirante",
+                      "Cortinas de estacas", 0.5, 0.0, 3.0, "comprimento",
+                      "MuroCalc, item 8.47 (não normativo); NBR 11682:2009, 8.3 g (descer só depois de protender)",
+                      _B_ESC, _CORTINAS),
 )
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
@@ -51,5 +56,6 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "muros_sobrecarga_minima": ("Muros",),                             # D-450
     **{c: ("Muros",) for c in ("muros_fs_tombamento", "muros_fs_deslizamento", "muros_e_max")},   # P.6c8a
     **{c: ("Muros",) for c in ("cortinas_metodo_ficha", "cortinas_seguranca", "cortinas_fp", "cortinas_gama_ficha",
-                               "cortinas_provisoria", "cortinas_desloc_limite", "cortinas_ei_fator")},   # P.6h2
+                               "cortinas_provisoria", "cortinas_desloc_limite", "cortinas_ei_fator",
+                               "cortinas_folga_fase_tirante")},   # P.6h2, P.6h8
 }

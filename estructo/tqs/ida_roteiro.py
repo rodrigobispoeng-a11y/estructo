@@ -88,34 +88,50 @@ def roteiro(pacote: dict[str, Any]) -> str:
     return "\n".join(linhas) + "\n"
 
 
-# T.11f (27/11/2026, pedido do Eng. Rodrigo: «o mínimo esforço na transição entre os dois programas»): dois cliques
-# neste arquivo, na pasta da ida, fazem o ensaio, perguntam e montam + processam no TQS V26. O Python do TQS é procurado
-# nas instalações usuais (hipótese, D-682); a variável TQS_PYTHON manda, se definida. Texto em ASCII (cmd.exe).
-CANDIDATOS_PYTHON_TQS = (
-    r"C:\TQSWV26\TQSW\EXEC\Python\python.exe",
-    r"C:\TQSWV26\TQSW\EXEC\X64\Python\python.exe",
-    r"C:\TQSW\EXEC\Python\python.exe",
-    r"C:\TQSW\EXEC\X64\Python\python.exe",
-    r"C:\TQSAPP\TQSW\EXEC\Python\python.exe",
-    r"C:\TQSAPP\EXEC\Python\python.exe",
-)
+# MONTAR-NO-TQS.bat: dois cliques na pasta da ida fazem o ensaio, perguntam e montam + processam no TQS V26.
+# Conferido na V26.8.42 do Eng. Rodrigo (28/11/2026, D-682): a V26 NÃO traz um python.exe próprio; o manual
+# «Programação TQS Python» (TQSW\EXEC\Python) pede um Python 64 bits ≥ 3.7 do python.org e o pacote `TQS` pelo pip, a
+# partir do .whl dessa pasta. A instalação deixou o instalador em TQSW\EXEC\X64 (python-3.13.3) e o Python em
+# %LOCALAPPDATA%\Programs\Python\Python313. Ordem de busca: TQS_PYTHON; Python313/312 do usuário; outro Python3* do
+# usuário ou de Program Files; o lançador «py -3». Sem o pacote, o .bat oferece instalar o .whl da V26 (pergunta S/N).
+# Texto em ASCII (cmd.exe).
+PASTAS_TQSW = (r"C:\TQSW", r"C:\TQSWV26\TQSW")
+PYTHONS_PREFERIDOS = (r"%LOCALAPPDATA%\Programs\Python\Python313\python.exe",
+                      r"%LOCALAPPDATA%\Programs\Python\Python312\python.exe")
 
 
-def script_bat(candidatos=CANDIDATOS_PYTHON_TQS) -> str:
+def script_bat() -> str:
     """MONTAR-NO-TQS.bat (CRLF)."""
-    linhas = ["@echo off", "setlocal", 'cd /d "%~dp0"', 'set "PY=%TQS_PYTHON%"']
-    linhas += [f'if not defined PY if exist "{c}" set "PY={c}"' for c in candidatos]
-    linhas += [
-        "if not defined PY (",
-        "  echo Nao achei o Python do TQS V26. Defina a variavel TQS_PYTHON com o caminho do python.exe do TQS.",
-        "  pause", "  exit /b 1", ")",
-        "echo Python do TQS: %PY%",
-        '"%PY%" montar_no_tqs.py ida.json',
-        "if errorlevel 1 (pause & exit /b 1)",
-        "echo.",
-        'choice /c SN /m "Criar o edificio novo no TQS, lancar os elementos e processar"',
-        "if errorlevel 2 exit /b 0",
-        '"%PY%" montar_no_tqs.py ida.json --tudo',
-        "pause",
-    ]
-    return "\r\n".join(linhas) + "\r\n"
+    L = ["@echo off", "setlocal", 'cd /d "%~dp0"', 'set "PY=%TQS_PYTHON%"', "if defined PY goto :python"]
+    L += [f'if not defined PY if exist "{c}" set "PY={c}"' for c in PYTHONS_PREFERIDOS] + ["if defined PY goto :python"]
+    for base in (r"%LOCALAPPDATA%\Programs\Python", r"%ProgramFiles%"):
+        L.append(f'for /d %%D in ("{base}\\Python3*") do if exist "%%D\\python.exe" set "PY=%%D\\python.exe"')
+    L += ["if defined PY goto :python",
+          'for /f "delims=" %%P in (\'py -3 -c "import sys;print(sys.executable)" 2^>nul\') do set "PY=%%P"',
+          "if defined PY goto :python",
+          "echo Nao achei um Python 64 bits. A V26 pede o Python do python.org (o instalador fica em TQSW\\EXEC\\X64).",
+          "echo Instale-o ou defina a variavel TQS_PYTHON com o caminho do python.exe.",
+          "pause", "exit /b 1",
+          ":python",
+          "echo Python: %PY%",
+          '"%PY%" -c "import TQS" 2>nul',
+          "if not errorlevel 1 goto :montar",
+          'set "WHL="']
+    L += [f'for %%W in ("{t}\\EXEC\\Python\\tqs-*.whl") do set "WHL=%%~fW"' for t in PASTAS_TQSW]
+    L += ["if not defined WHL (",
+          "  echo O pacote TQS nao esta neste Python e nao achei o tqs-*.whl em TQSW\\EXEC\\Python.",
+          "  pause", "  exit /b 1", ")",
+          "echo O pacote TQS da V26 nao esta instalado neste Python.",
+          'choice /c SN /m "Instalar agora pelo pip o pacote que veio com o TQS (%WHL%)"',
+          "if errorlevel 2 exit /b 1",
+          '"%PY%" -m pip install --user "%WHL%"',
+          "if errorlevel 1 (pause & exit /b 1)",
+          ":montar",
+          '"%PY%" montar_no_tqs.py ida.json',
+          "if errorlevel 1 (pause & exit /b 1)",
+          "echo.",
+          'choice /c SN /m "Criar o edificio novo no TQS, lancar os elementos e processar"',
+          "if errorlevel 2 exit /b 0",
+          '"%PY%" montar_no_tqs.py ida.json --tudo',
+          "pause"]
+    return "\r\n".join(L) + "\r\n"

@@ -198,8 +198,10 @@ def test_delete_no_editor_apaga_o_conjunto(doc_viga, qtbot):
     alvo = _texto_de(doc, "C=342", "N2")
     v.selecionar([alvo.id])
     v.setFocus()
+    do_n2 = {o.id for o in doc.objetos if "N2" in cd.chaves_do_conjunto(o)}
     qtbot.keyClick(v, Qt.Key.Key_Delete)
-    assert not any("N2" in cd.chaves_do_conjunto(o) for o in v.doc.objetos)
+    # o conjunto do N2 sai inteiro; desde 28/11/2026 a numeração se fecha como no TQS (o N3 passa a N2)
+    assert not do_n2 & {o.id for o in v.doc.objetos}
     v.desfazer()
     assert len(v.doc.objetos) == n
 

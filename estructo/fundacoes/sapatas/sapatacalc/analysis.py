@@ -555,6 +555,7 @@ def analyze(project):
     (plate.kv_min_factor e kv_max_factor), repete a análise com kv × mínimo e kv × máximo e
     combina as três (_envoltoria)."""
     validate(project)
+    base_do_usuario = project
     if any(project['soil'].get(k) for k in ('auto', 'bearing_auto', 'settlement_auto')):
         # tensão admissível e parâmetros do solo pela sondagem para a geometria atual
         project = adm.atualizar(copy.deepcopy(project))
@@ -587,9 +588,75 @@ def analyze(project):
         project['materials']['arranjos'] = {**(project['materials'].get('arranjos') or {}), **auto}
         out = rodar(project)
         out['bitolas_auto'] = {**out.get('bitolas_auto', {}), **auto}
+    # Estructo (fatia «ancoragem que não fecha», 28/11/2026; desligado no app): malha automática cuja ancoragem não
+    # cabe (ℓb,nec > comprimento disponível) passa à bitola menor seguinte, mantida a área exigida: ℓb = (Ø/4)·fyd/fbd
+    # (9.4.2.4) cai com Ø e o comprimento disponível não depende dele; tenta até a menor bitola com arranjo possível
+    if (project.get('materials') or {}).get('ancoragem_reduz_phi'):
+        escolhidos = set(st.arranjos_escolhidos(base_do_usuario))
+        antes, trocadas = dict(project['materials'].get('arranjos') or {}), {}
+        auto_antes = out.get('bitolas_auto')
+        for _ in range(len(rules.BITOLAS)):
+            menores = bitolas_ancoragem(out, escolhidos, project['footing']['cover'])
+            if not menores:
+                break
+            project = copy.deepcopy(project)
+            project['materials']['arranjos'] = {**(project['materials'].get('arranjos') or {}), **menores}
+            out = rodar(project)
+            trocadas.update(menores)
+        # a troca só fica onde a ancoragem passou a caber: se nem a menor bitola possível fecha, volta à de antes (o
+        # detalhe não muda sem ganho; a verificação segue «Não atende» para o engenheiro decidir: largura da faixa,
+        # gancho ou altura)
+        sem_ganho = set(trocadas) & falhas_de_ancoragem(out)
+        if sem_ganho:
+            project = copy.deepcopy(project)
+            arr = project['materials']['arranjos']
+            for k in sem_ganho:
+                trocadas.pop(k)
+                if k in antes:
+                    arr[k] = antes[k]
+                else:
+                    arr.pop(k, None)
+            out = rodar(project)
+        if trocadas:
+            out['bitolas_ancoragem'] = trocadas
+        if auto_antes:
+            out['bitolas_auto'] = auto_antes
     if project.get('materials') and project['materials'].get('arranjos'):
         out['arranjos'] = dict(project['materials']['arranjos'])
     return out
+
+
+def falhas_de_ancoragem(analise):
+    """Malhas («face_eixo») cuja ancoragem não cabe (`ok_lb` falso) em alguma combinação de cálculo."""
+    return {f"{a.get('face')}_{a.get('eixo')}" for r in analise.get('results') or []
+            for a in (r.get('design') or {}).get('ancoragem') or []
+            if a.get('eta1') is not None and not a.get('ok_lb', True)}
+
+
+def bitolas_ancoragem(analise, escolhidos, cover):
+    """{malha: Ø menor} das malhas não escolhidas pelo usuário em que a ancoragem não cabe em alguma combinação de
+    cálculo (`ok_lb` falso) e que têm bitola menor na lista permitida com arranjo possível (espaçamento livre
+    18.3.2.2, `design.arranjo`) para a MAIOR área exigida entre as combinações (a envoltória é que vai ao detalhe)."""
+    falha, pior = set(), {}
+    for r in analise.get('results') or []:
+        det = r.get('design') or {}
+        arm = det.get('armaduras') or {}
+        for k, ai in arm.items():
+            if k not in pior or ai['req'] > pior[k]['req']:
+                pior[k] = ai
+        for a in det.get('ancoragem') or []:
+            k = f"{a.get('face')}_{a.get('eixo')}"
+            if a.get('eta1') is not None and not a.get('ok_lb', True) and k not in escolhidos and k in arm:
+                falha.add(k)
+    saida = {}
+    for k in falha:
+        ai = pior[k]
+        menores = [b for b in rules.bitolas() if b < float(ai['phi']) - 1e-9 and (
+            not ai.get('largura') or dz.arranjo(ai['req'] * 1e-4, ai['largura'], ai.get('h_arr') or 1., cover,
+                                                b)['ok'])]
+        if menores:
+            saida[k] = max(menores)
+    return saida
 
 
 def bitolas_auto(project, analise):

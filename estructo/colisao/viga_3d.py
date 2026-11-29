@@ -55,7 +55,9 @@ def modelo(res, arm) -> dict:
     extras = tuple((m, f"3D{k}") for k, m in enumerate(meios + [round(0.5 * (b.s0 + b.s1), 6) for b in peles]
                                                          + meios_e + meios_x))
     ent2 = dataclasses.replace(ent, cortes_extras=tuple(getattr(ent, "cortes_extras", ()) or ()) + extras)
-    res2 = dataclasses.replace(res, entrada=ent2)
+    # o resultado da viga de coroamento e da longarina da cortina é um SimpleNamespace (`cortina_desenho`), não dataclass
+    res2 = (dataclasses.replace(res, entrada=ent2) if dataclasses.is_dataclass(res)
+            else type(res)(**dict(vars(res), entrada=ent2)))
     cortes = {round(cc.s, 6): cc for cc in am.cortes(arm, res2) if cc.secao == am.CORTE_PEDIDO}
     pecas, avisos = [], []
     usados: dict = {}                                   # (s do corte, marca) → posições já dadas a outra peça

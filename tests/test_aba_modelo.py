@@ -28,12 +28,14 @@ def janela(qtbot):
 def test_aba_modelo_vem_primeiro_com_os_grupos_do_tqs():
     aba = etapa(2).abas[0]
     assert aba.nome == "Modelo"
-    assert [g.nome for g in aba.grupos] == ["Pavimentos", "Planta", "Elementos", "Configurações", "Consistência",
+    # IU.7 (Eng. Rodrigo, 28/11/2026): o grupo Pavimentos saiu; a troca fica na linha de contexto e na barra superior
+    assert [g.nome for g in aba.grupos] == ["Planta", "Elementos", "Configurações", "Consistência",
                                                "Visualização", "Eixos", "Modificar"]
     ids = {i.id for g in aba.grupos for i in g.itens}
     assert {"modelagem.referencia", "modelo.referencias_visiveis", "modelagem.copiar_planta",
             "modelo.transformacao_global", "editar.filtro", "modelagem.consistencia",
-            "modelo.processar_pavimento", "modelo.visualizacao_3d"} <= ids
+            "modelo.processar_pavimento", "modelo.visualizacao_3d", "modelo.regerar"} <= ids
+    assert not ids & {"modelo.pavimento_atual", "modelo.pavimento_acima", "modelo.pavimento_abaixo"}
 
 
 def test_duplo_clique_no_pavimento_abre_o_modelador_na_aba_modelo(janela):

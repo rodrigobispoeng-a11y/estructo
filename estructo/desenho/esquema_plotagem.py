@@ -60,6 +60,8 @@ PARTES: dict[str, dict[str, str]] = {
                "enchimento": "linha"},                         # P.14b2: bloco de enchimento (EPS) da treliçada
     "Muro": {"contorno": "linha", "preenchimento": "hachura", "base": "linha", "titulo": "texto",
              "dimensao": "texto"},                     # P.6c2: muro de arrimo (fuste em planta e a base tracejada)
+    "Parede": {"contorno": "linha", "preenchimento": "hachura", "titulo": "texto",
+               "dimensao": "texto"},                   # PS.3b: parede de concreto da piscina (como a viga)
     "Bloco": {"contorno": "linha", "preenchimento": "hachura", "estacas": "linha", "titulo": "texto",
               "dimensao": "texto"},                    # Q.2b2: bloco sobre estacas (contorno e estacas tracejadas)
     "Cortina": {"contorno": "linha", "preenchimento": "hachura", "estacas": "linha", "titulo": "texto",

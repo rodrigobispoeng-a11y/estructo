@@ -35,10 +35,22 @@ from estructo.vigas import processamento as vp
 from test_grelha_pavimento import _pilar
 
 
-def caso(lx=3.0, ly=7.0, hv=0.60, h=0.10, carga=None, peso_vigas=True):
+def padrao_tqs(proj, ed) -> None:
+    """Os testes das fatias 1 a 4 conferem o padrão TQS (negativo com a ponta dobrada h − 2c, qualquer cm inteiro de
+    espaçamento, φ5 no negativo); o padrão do escritório (prancha 016, D-960), que virou o padrão em 28/11/2026, tem os
+    testes próprios em test_lajes_padrao_escritorio.py."""
+    from estructo.modelo import Criterio
+    proj.criterios += [Criterio("lajes_macica_negativo_dobra_no_vao", True, "edifício", ed.id),
+                       Criterio("lajes_espacamentos", "Qualquer cm inteiro (TQS)", "edifício", ed.id),
+                       Criterio("lajes_negativo_bitola_minima", 0.0, "edifício", ed.id)]
+
+
+def caso(lx=3.0, ly=7.0, hv=0.60, h=0.10, carga=None, peso_vigas=True, tqs=True):
     ed = Edificio("Fatia laje", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                           Pavimento("Térreo", 3.0, 3.0, "Tipo")])
     proj = Projeto(edificios=[ed])
+    if tqs:
+        padrao_tqs(proj, ed)
     fund, ter = ed.pavimentos
     cantos = [(0.0, 0.0), (ly, 0.0), (ly, lx), (0.0, lx)]
     for i, (x, y) in enumerate(cantos, start=1):

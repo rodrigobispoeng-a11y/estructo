@@ -190,7 +190,7 @@ def homogeneizar(g: Agrupamento, cam, painel, par) -> Homogeneizacao:
     h.md = g.md_demais
     h.as_calc = dm.as_flexao(h.md, painel.h, cam.d, par.fck, par.fyk)
     h.as_ = max(cam.as_min, h.as_calc)
-    h.bitola, h.espacamento, _av = dm.escolher(h.as_, cam.s_max, painel.h * 1000 / 8, par)
+    h.bitola, h.espacamento, _av = dm.escolher(h.as_, cam.s_max, painel.h * 1000 / 8, par, cam.face)
     if (h.bitola, h.espacamento) == (cam.bitola, cam.espacamento):
         h.motivo = f"as demais faixas dariam a mesma armadura (ø{cam.bitola:g} c/{round(cam.espacamento * 100)})"
         return h
@@ -270,7 +270,7 @@ def _editada(lp, e: dict, vizinhas, automaticas) -> FaixaDesenho | None:
     if fixa:                                       # escolhida pelo engenheiro na tabela de esforços resistentes
         bit, s = float(e["bitola"]), float(e["s"])
     else:
-        bit, s, _av = dm.escolher(as_n, cam.s_max, pa.h * 1000 / 8, par)
+        bit, s, _av = dm.escolher(as_n, cam.s_max, pa.h * 1000 / 8, par, cam.face)
     d = cam.direcao
     base = next((r for r in automaticas if r.chave == chave), None)
     lajes = base.lajes if base is not None else (pa.nome,)

@@ -214,6 +214,67 @@ def test_ancoragem_da_associada_superior_e_transversal():
         assert a["fbd"] == pytest.approx(fbd, rel=1e-9) and a["lb"] == pytest.approx(lb, rel=1e-9)
         assert a["lb_nec"] == pytest.approx(lb_nec, rel=1e-9) and a["disponivel"] == pytest.approx(disponivel)
         assert bool(a["ok_lb"]) == bool(lb_nec <= disponivel)
-    # superior em x: Ø 12,5 em má aderência pede 65,5 cm contra 65,0 cm disponíveis: não atende (a Central avisa)
-    assert not anc[("superior", "x")]["ok_lb"]
-    assert checks["Ancoragem das armaduras"]["estado"] == "Não atende"
+    # superior em x: com Ø 12,5 (a bitola que o espaçamento de 10 cm pediria) a má aderência dá ℓb = 0,6727 m e
+    # ℓb,nec ≈ 65,5 cm > 65,0 cm; desde a fatia de 28/11/2026 a malha passa ao Ø 10 (ver o teste abaixo) e atende
+    assert arm["superior_x"]["phi"] == 10.0 and anc[("superior", "x")]["ok_lb"]
+    assert checks["Ancoragem das armaduras"]["estado"] == "Atende"
+
+
+def test_ancoragem_que_nao_cabe_passa_a_bitola_menor():
+    """Fatia «ancoragem que não fecha» (28/11/2026). Malha superior em x da sapata acima: As,calc = 25,11 cm² em
+    L = 2,60 m. Com Ø 12,5 (21 barras, As,ef = 25,77 cm²): fbd (má) = 0,7·2,25·fctd = 2,0199 MPa,
+    ℓb = (0,0125/4)·434,78/2,0199 = 0,6727 m, ℓb,nec = 0,6727·25,11/25,77 = 0,655 m > 0,65 m: não cabe. Com Ø 10
+    (32 barras, As,ef = 25,13 cm², s = 2,49/31 = 8,0 cm, livre 7,0 cm ≥ 2,28 cm, 18.3.2.2): ℓb = 0,5381 m,
+    ℓb,nec = 0,5381·25,11/25,13 = 0,538 m ≤ 0,65 m. No SapataCalc (opção desligada) a malha fica com Ø 12,5."""
+    from estructo.fundacoes.sapatas.sapatacalc.analysis import analyze
+    r, _res, det, _checks = _calcular((5.0, 9.0), (6.0, 2.6), 0.5, (900.0, 900.0))
+    fbd = 0.7 * 2.25 * FCTD / 1000
+    for phi, n in ((12.5, 21), (10.0, 32)):
+        lb = phi / 1000 / 4 * FYD / 1000 / fbd
+        as_ef = n * math.pi * (phi / 10) ** 2 / 4                                 # cm²
+        assert (lb * 25.111 / as_ef <= 0.65) is (phi == 10.0)
+    m = det["armaduras"]["superior_x"]
+    assert m["phi"] == 10.0 and m["n"] == 32 and m["s"] == pytest.approx((2.6 - 0.10 - 0.010) / 31)
+    assert r.motor["analise"]["bitolas_ancoragem"] == {"superior_x": 10.0}
+    p = r.motor["projeto"]
+    assert p["materials"]["ancoragem_reduz_phi"] is True
+    sem = dict(p, materials=dict(p["materials"], ancoragem_reduz_phi=False))
+    d0 = next(x for x in analyze(sem)["results"] if x["case"] == "ELU1")["design"]
+    assert d0["armaduras"]["superior_x"]["phi"] == 12.5
+    assert not next(a for a in d0["ancoragem"] if a["face"] == "superior" and a["eixo"] == "x")["ok_lb"]
+
+
+def test_ancoragem_que_nao_fecha_nem_com_bitola_menor_mantem_a_bitola():
+    """Pilares em x = 4,3 e 9,7 (balanço curto): comprimento disponível 0,45 m. A menor bitola com espaçamento livre
+    possível (18.3.2.2: livre ≥ max(2 cm, Ø, 1,2·19 mm) = 2,28 cm) para a As exigida é Ø 12,5, cujo
+    ℓb = (0,0125/4)·434,78/2,0199 = 0,6727 m > 0,45 m: nenhuma troca fecha a ancoragem, a malha fica com a bitola do
+    dimensionamento (Ø 20) e a verificação segue «Não atende» (a troca só fica onde há ganho)."""
+    r, _res, det, _checks = _calcular((4.3, 9.7), (6.0, 2.6), 0.5, (900.0, 900.0))
+    m = det["armaduras"]["superior_x"]
+    req = m["req"] * 1e-4                                                          # m²
+    b = 2.6 - 2 * 0.05
+    for phi in (10.0, 8.0):                                                        # sem arranjo possível
+        ab = math.pi * (phi / 1000) ** 2 / 4
+        n = math.ceil(req / ab - 1e-9)
+        assert (b - phi / 1000) / (n - 1) - phi / 1000 < 0.0228
+    fbd = 0.7 * 2.25 * FCTD / 1000
+    assert 0.0125 / 4 * FYD / 1000 / fbd > 0.45
+    a = next(x for x in det["ancoragem"] if x["face"] == "superior" and x["eixo"] == "x")
+    assert a["disponivel"] == pytest.approx(0.45) and not a["ok_lb"]
+    assert m["phi"] == 20.0
+    assert "bitolas_ancoragem" not in r.motor["analise"]
+
+
+def test_bitola_da_ancoragem_pela_maior_area_entre_as_combinacoes():
+    """A troca vale para a envoltória: com a maior As exigida (34,17 cm² em 0,40 m, a S3 do edifício-modelo) o
+    cobrimento 3 cm, útil 0,40 − 0,06 − Ø: o Ø 20 dá n = ⌈34,17/3,1416⌉ = 11 barras a 0,32/10 = 3,2 cm (livre 1,2 cm <
+    2,28 cm, 18.3.2.2) e não serve, ainda que a combinação de 20,07 cm² coubesse (7 barras a 5,3 cm); o Ø 25 dá
+    n = ⌈34,17/4,9087⌉ = 7 barras a 0,315/6 = 5,25 cm (livre 2,75 cm): fica o Ø 25. Malha escolhida pelo usuário: não
+    troca."""
+    from estructo.fundacoes.sapatas.sapatacalc.analysis import bitolas_ancoragem
+    def caso(req, ok_lb):
+        return dict(design=dict(armaduras={"superior_x": dict(req=req, largura=0.4, h_arr=0.8, phi=32.0)},
+                                ancoragem=[dict(face="superior", eixo="x", eta1=1.0, ok_lb=ok_lb)]))
+    analise = dict(results=[caso(34.174, True), caso(20.071, False)])
+    assert bitolas_ancoragem(analise, set(), 0.03) == {"superior_x": 25.0}
+    assert bitolas_ancoragem(analise, {"superior_x"}, 0.03) == {}

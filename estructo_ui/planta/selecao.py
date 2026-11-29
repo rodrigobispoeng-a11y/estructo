@@ -705,32 +705,37 @@ class SelecaoGripsMixin:
             if item.scene() is not None:
                 self.cena.removeItem(item)
         self.itens_marcadores = []
-        fonte = QFont(self._fonte_base())
-        fonte.setBold(True)
-        fonte.setPixelSize(MARCADOR_CONSISTENCIA_PX - 4)
         for m in self.marcadores_consistencia:
             # a laje aberta (C-07) já tem o título vermelho como marcador na planta; o "!" só cobriria o título
             if m.pavimento_id != self.pavimento_ativo or m.codigo in ("C-07", "C-08"):
                 continue
-            raio = MARCADOR_CONSISTENCIA_PX / 2
-            cor = QColor(CORES.vermelho if m.severidade == "erro" else CORES.ambar)
-            bola = QGraphicsEllipseItem(-raio, -raio, 2 * raio, 2 * raio)
-            bola.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)   # tamanho de tela fixo
-            bola.setPos(QPointF(*m.ponto))
-            bola.setBrush(QBrush(cor))
-            bola.setPen(QPen(QColor("#FFFFFF"), 1.5))
-            bola.setZValue(Z_MARCADOR - 1)
+            bola = self.bola_de_aviso(m.ponto, CORES.vermelho if m.severidade == "erro" else CORES.ambar, m.mensagem)
             bola.setData(1, "marcador")
             bola.setData(4, m.ids[0] if m.ids else "")
             bola.setData(8, m.chave)
-            bola.setToolTip(m.mensagem)
-            sinal = QGraphicsSimpleTextItem("!", bola)
-            sinal.setFont(fonte)
-            sinal.setBrush(QBrush(QColor("#FFFFFF")))
-            r = sinal.boundingRect()
-            sinal.setPos(-r.width() / 2, -r.height() / 2)
             self.cena.addItem(bola)
             self.itens_marcadores.append(bola)
+
+    def bola_de_aviso(self, ponto, cor: str, dica: str, pai=None):
+        """O círculo com «!» da consistência (tamanho de tela fixo), no ponto do modelo; também o da cortina que não
+        passa (P.6h9c)."""
+        fonte = QFont(self._fonte_base())
+        fonte.setBold(True)
+        fonte.setPixelSize(MARCADOR_CONSISTENCIA_PX - 4)
+        raio = MARCADOR_CONSISTENCIA_PX / 2
+        bola = QGraphicsEllipseItem(-raio, -raio, 2 * raio, 2 * raio, pai)
+        bola.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)   # tamanho de tela fixo
+        bola.setPos(QPointF(*ponto))
+        bola.setBrush(QBrush(QColor(cor)))
+        bola.setPen(QPen(QColor("#FFFFFF"), 1.5))
+        bola.setZValue(Z_MARCADOR - 1)
+        bola.setToolTip(dica)
+        sinal = QGraphicsSimpleTextItem("!", bola)
+        sinal.setFont(fonte)
+        sinal.setBrush(QBrush(QColor("#FFFFFF")))
+        r = sinal.boundingRect()
+        sinal.setPos(-r.width() / 2, -r.height() / 2)
+        return bola
 
     def marcador_em(self, pos):
         """Marcador da consistência no pixel (ou None)."""

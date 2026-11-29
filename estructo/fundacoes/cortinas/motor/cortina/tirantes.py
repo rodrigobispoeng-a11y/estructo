@@ -367,8 +367,13 @@ GAMMA_ACO = 7850.         # kg/m³ (NBR 6118:2026, 8.3.2: aço de armadura ativa
 D_B_DESENHO = .15      # m: só para o desenho, quando o bulbo não foi informado; o arrancamento fica Não verificado
 
 
-def area_embutida(estacas, L, b):
-    """Área em planta (m²) das estacas dentro da longarina (item 8.54, D-187): a faixa vai do eixo das estacas até b para o lado escavado, de t = 0 a L. `estacas` = [(t, D)]. Integração numérica da profundidade da união dos meios círculos: cobre as pontas, que ficam meio fora de L, a lente das secantes, que conta uma vez, e a viga mais fina que o raio."""
+EMBUTIMENTO_LONGARINA = 0.10    # m que a longarina entra na estaca a partir da face dela (Eng. Rodrigo, 28/11/2026, no
+                                # 3D de armaduras: «a longarina entra 10 cm na estaca»; antes a face interna ia ao eixo)
+
+
+def area_embutida(estacas, L, b, embutimento=None):
+    """Área em planta (m²) das estacas dentro da longarina (item 8.54, D-187): a faixa vai do eixo das estacas até b para o lado escavado, de t = 0 a L. `estacas` = [(t, D)]. Integração numérica da profundidade da união dos meios círculos: cobre as pontas, que ficam meio fora de L, a lente das secantes, que conta uma vez, e a viga mais fina que o raio.
+    `embutimento` (m): a face interna da longarina fica a esse tanto para dentro da face da estaca (R − embutimento do eixo), e só o segmento de círculo além dela conta; None = face interna no eixo (o item 8.54 do app)."""
     if not estacas:
         return 0.
     D_min = min(d for _, d in estacas)
@@ -380,8 +385,9 @@ def area_embutida(estacas, L, b):
         r = d / 2.
         i0, i1 = max(int((t - r) / dt) - 1, 0), min(int((t + r) / dt) + 2, n)
         if i1 > i0:
-            prof[i0:i1] = np.maximum(prof[i0:i1], np.sqrt(np.maximum(r * r - (zs[i0:i1] - t) ** 2, 0.)))
-    return float(np.sum(np.minimum(prof, float(b))) * dt)
+            recuo = 0. if embutimento is None else max(r - float(embutimento), 0.)
+            prof[i0:i1] = np.maximum(prof[i0:i1], np.sqrt(np.maximum(r * r - (zs[i0:i1] - t) ** 2, 0.)) - recuo)
+    return float(np.sum(np.clip(prof, 0., float(b))) * dt)
 
 
 def pecas_quantitativo(segment, L, g):
@@ -402,8 +408,9 @@ def pecas_quantitativo(segment, L, g):
             continue
         cota = topo - lin['z']
         dz = min(arr, cota + lg['h'] / 2.) - max(arr - Hw, cota - lg['h'] / 2.)
-        # a vedação vai de −R a −R + e, com w para o solo contido, e a viga, de −b a 0
-        dw = min(-R + e, 0.) - max(-R, -lg['b'])
+        # a vedação vai de −R a −R + e, com w para o solo contido, e a viga, de −R + emb − b a −R + emb
+        face = -R + EMBUTIMENTO_LONGARINA
+        dw = min(-R + e, face) - max(-R, face - lg['b'])
         if dz > 0. and dw > 0.:
             lg['volume_vedacao'] = max(plano, 0.) * (dw / e) * dz
             lg['volume'] = lg['volume'] - lg['volume_vedacao']
@@ -412,7 +419,7 @@ def pecas_quantitativo(segment, L, g):
 
 
 def pecas_linhas(segment, L, estacas=None):
-    """As linhas como peças no trecho de comprimento L (item 8.47i). n = menor inteiro com L/n ≤ s_t, tirantes a L/n, o primeiro a meio vão. Comprimento = livre + bulbo, sem a ponta de protensão, que depende do executor. Longarina na linha abaixo da viga, em L, com a face interna no eixo das estacas (item 8.54, D-187): `estacas` = [(t, D)] desconta do volume o que fica dentro delas. Fôrma: a frente e as duas pontas; atrás ficam as estacas e o solo. Devolve dict(linhas, n, comprimento, massa, perfuracao, longarina_volume, longarina_forma)."""
+    """As linhas como peças no trecho de comprimento L (item 8.47i). n = menor inteiro com L/n ≤ s_t, tirantes a L/n, o primeiro a meio vão. Comprimento = livre + bulbo, sem a ponta de protensão, que depende do executor. Longarina na linha abaixo da viga, em L, entrando EMBUTIMENTO_LONGARINA na estaca a partir da face dela (Eng. Rodrigo, 28/11/2026; antes, a face interna no eixo, item 8.54, D-187): `estacas` = [(t, D)] desconta do volume o que fica dentro delas. Fôrma: a frente e as duas pontas; atrás ficam as estacas e o solo. Devolve dict(linhas, n, comprimento, massa, perfuracao, longarina_volume, longarina_forma)."""
     from estructo.fundacoes.cortinas.motor.cortina import viga_coroamento as VG
     linhas, z_viga = [], VG.z_arrasamento(segment)
     for k, l in enumerate(segment['cortina'].get('linhas_tirante') or ()):
@@ -423,7 +430,7 @@ def pecas_linhas(segment, L, estacas=None):
         if float(l['z']) > z_viga + 1e-3:
             s = secao_longarina(l, segment)
             bruto = float(s['b']) * float(s['h']) * float(L)
-            dentro = float(s['h']) * area_embutida(estacas or (), float(L), float(s['b']))
+            dentro = float(s['h']) * area_embutida(estacas or (), float(L), float(s['b']), EMBUTIMENTO_LONGARINA)
             lg = dict(b=float(s['b']), h=float(s['h']), comprimento=float(L), volume_sem_desconto=bruto, volume_embutido=dentro, volume_vedacao=0., volume=bruto - dentro, forma=float(s['h']) * float(L) + 2. * float(s['b']) * float(s['h']))
         linhas.append(dict(linha=k + 1, z=float(l['z']), alpha=float(l['alpha']), n=n, espacamento=float(L) / n, L_l=float(l['L_l']), L_b=float(l['L_b']), comprimento_um=Lt, comprimento=n * Lt,
                            A_s=float(l['A_s']), D_b=float(l.get('D_b') or D_B_DESENHO), massa_um=ms, massa=n * ms, longarina=lg, posicoes=[(j + .5) * float(L) / n for j in range(n)]))

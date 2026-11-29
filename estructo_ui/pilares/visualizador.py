@@ -25,6 +25,7 @@ from estructo_ui.pilares.secao_tensoes import DeformadaGrafico, SecaoTensoes
 from estructo_ui.pilares.superficie3d import Vista3DInteracao
 from estructo_ui.ferramenta_isolada import BarraContexto, BotaoCamadas, FaixaAviso
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 CAMADAS = (("superficie", "Superfície de interação"), ("malha", "Malha da superfície"),
            ("pontos", "Combinações"), ("setas", "Setas da 2ª ordem"), ("plano", "Plano Mx-My no N escolhido"),
@@ -32,7 +33,7 @@ CAMADAS = (("superficie", "Superfície de interação"), ("malha", "Malha da sup
 MODOS_3D = (("envoltoria", "Envoltória (cores por N)"), ("combinacao", "Combinação (planos de corte)"))
 UNIDADES = {"tf": (1.0 / KN_POR_TF, "tf", "tf·m"), "kN": (1.0, "kN", "kN·m")}
 AVISO_TQS = "Resultado ainda não validado."
-DETALHE_TQS = "A validação é o item U.8 do roteiro e faz parte do gate G10P; até lá, o resultado não é declarado validado."
+DETALHE_TQS = "Resultado ainda não validado contra o TQS: use para conferência."
 
 
 def _fmt(v: float, casas: int = 2) -> str:
@@ -238,7 +239,7 @@ class VisualizadorInteracao(QWidget):
             self.situacao.setText(f"Aproveitamento {_fmt(p.aproveitamento, 3)} com N constante: {estado}.")
         else:
             self.situacao.setText("N fora dos limites resistentes da seção: FORA da superfície.")
-        self.situacao.setStyleSheet(f"color:{CORES.verde_ok if p.ok else CORES.vermelho}; font-weight:600;")
+        pintar(self.situacao, lambda: f"color:{CORES.verde_ok if p.ok else CORES.vermelho}; font-weight:600;")
         self._preencher_tabela(f, un_f, un_m)
         self.secao_elu.mostrar(self.cena_secao(k), f"Seção no ELU de {p.nome}: N = {_fmt(p.n * f, 1)} {un_f}, "
                                f"Mx,tot = {_fmt(p.mx * f)} e My,tot = {_fmt(p.my * f)} {un_m}")

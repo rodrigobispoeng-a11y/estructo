@@ -20,6 +20,7 @@ from estructo import unidades as u
 from estructo.modelo import muros as mu
 from estructo_ui.entrada import BarraAplicarCancelar, CampoNumerico
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 COLUNAS = ("Nome", "Espessura", "γ", "γsat", "φ'", "c'")
 CAMPOS = ("espessura", "gama", "gama_sat", "phi", "coesao")
@@ -63,11 +64,11 @@ class JanelaCamadasMuro(QDialog):
         coluna.addLayout(botoes)
         nota = QLabel(NOTA)
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(nota)
         self.erros = QLabel()
         self.erros.setObjectName("errosCamadasMuro")
-        self.erros.setStyleSheet(f"color:{CORES.vermelho};")
+        pintar(self.erros, lambda: f"color:{CORES.vermelho};")
         self.erros.setWordWrap(True)
         coluna.addWidget(self.erros)
         self.barra = BarraAplicarCancelar()

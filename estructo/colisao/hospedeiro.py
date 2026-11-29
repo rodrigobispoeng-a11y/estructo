@@ -47,9 +47,17 @@ def _area2(pol) -> float:
 def dentro_poligono(p, pol, borda: bool = True) -> bool:
     """Ponto no polígono 2D (raio horizontal); a borda conta como dentro se `borda`."""
     n = len(pol)
+    px, py = p[0], p[1]
+    tol2 = TOL * TOL
     for i in range(n):
-        a, b = pol[i], pol[(i + 1) % n]
-        if dist.segmentos((*a, 0.0), (*b, 0.0), (*p, 0.0), (*p, 0.0))[0] <= TOL:
+        # distância do ponto à aresta no plano (a mesma de `dist.segmentos` com o segmento degenerado no ponto, em
+        # conta direta: é o laço mais quente da verificação de cobrimentos)
+        (ax, ay), (bx, by) = pol[i], pol[(i + 1) % n]
+        ux, uy = bx - ax, by - ay
+        l2 = ux * ux + uy * uy
+        t = 0.0 if l2 <= 0.0 else min(max(((px - ax) * ux + (py - ay) * uy) / l2, 0.0), 1.0)
+        dx, dy = ax + t * ux - px, ay + t * uy - py
+        if dx * dx + dy * dy <= tol2:
             return borda
     dentro = False
     for i in range(n):
@@ -255,7 +263,15 @@ class Face:
             x = tuple(a[k] + t * (b[k] - a[k]) for k in range(3))
             if self.em_r(self.para_2d(x)):
                 return (0.0, x, x)
+        lo = (min(a[0], b[0]), min(a[1], b[1]), min(a[2], b[2]))
+        hi = (max(a[0], b[0]), max(a[1], b[1]), max(a[2], b[2]))
         for p, q in (borda if borda is not None else self.borda()):
+            # a folga entre as caixas é um limite inferior da distância: a aresta que não chega ao melhor já achado
+            # nem é medida (o mesmo resultado, com menos contas nas faces furadas)
+            folga = max(min(p[0], q[0]) - hi[0], lo[0] - max(p[0], q[0]), min(p[1], q[1]) - hi[1],
+                        lo[1] - max(p[1], q[1]), min(p[2], q[2]) - hi[2], lo[2] - max(p[2], q[2]))
+            if folga >= melhor[0]:
+                continue
             d, cs, ce = dist.segmentos(a, b, p, q)
             if d < melhor[0]:
                 melhor = (d, ce, cs)

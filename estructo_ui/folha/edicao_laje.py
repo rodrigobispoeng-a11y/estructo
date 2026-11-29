@@ -28,7 +28,8 @@ class EdicaoLaje:
                 "momentos_negativos": lambda: self.escolher_tipo("M-"),
                 "direcao_x": lambda: self.escolher_direcao("x"), "direcao_y": lambda: self.escolher_direcao("y"),
                 **{f: (lambda f=f: self.ferramenta_faixa(f)) for f in
-                   ("explodir_faixa", "juntar_faixas", "cortar_faixa", "restaurar_faixas", "propriedades_faixa")}}
+                   ("explodir_faixa", "juntar_faixas", "cortar_faixa", "restaurar_faixas", "propriedades_faixa")},
+                "puncao_pilar": self.ferramenta_puncao}
 
     # --- estado dos botões
     def _marcar_botoes_laje(self) -> None:
@@ -192,6 +193,10 @@ class EdicaoLaje:
         """Clique na vista com uma ferramenta de faixa ativa: escolhe a faixa sob o ponto e executa."""
         from estructo.lajes import planta_faixas as pf
         modo = self._faixa_modo
+        if modo == "puncao_pilar":
+            self._faixa_modo = ""
+            self.puncao_no_ponto(ponto)
+            return True
         if not modo or getattr(self, "_faixas", None) is None:
             return False
         r = pf.faixa_no_ponto(self._faixas, *ponto)
@@ -287,4 +292,38 @@ class EdicaoLaje:
                                                             dlg.close()))
         dlg.show()
         self._dialogo_faixa = dlg
+        return dlg
+
+    # --- Punção (P.6d3): o pilar sob a laje abre a punção do CalcPunc
+    def ferramenta_puncao(self) -> None:
+        self.vista.ativar_selecionar()
+        self._faixa_modo = "puncao_pilar"
+        self.mensagem.setText("Punção: clique no pilar")
+
+    def puncao_no_ponto(self, ponto):
+        """A punção do pilar sob o ponto, pela grelha do pavimento já resolvida no editor; abre a janela do resultado.
+        None (com a mensagem) quando não há pilar ou ele fica fora do escopo da punção."""
+        from estructo.puncao import do_modelo as dm
+        from estructo_ui.janelas.puncao_pilar import DialogoPuncaoPilar
+        pav = self._pavimento_laje()
+        if pav is None:
+            self.mensagem.setText("As lajes do detalhe não estão mais no modelo")
+            return None
+        pilar = dm.pilar_no_ponto(self.edificio, pav, ponto)
+        if pilar is None:
+            self.mensagem.setText("Punção: nenhum pilar nesse ponto")
+            return None
+        r = self.processamento_lajes()
+        if r is None:
+            return None
+        try:
+            pp = self._esperar(f"Punção no pilar {pilar.nome}…",
+                               lambda: dm.puncao_do_pilar(self.projeto, self.edificio, pav.id, pilar, r[0]))
+        except dm.ErroPuncao as erro:
+            self.mensagem.setText(f"Punção: {erro}")
+            return None
+        dlg = DialogoPuncaoPilar(pp, self)
+        dlg.show()
+        self._dialogo_puncao = dlg
+        self.mensagem.setText(f"Punção no pilar {pilar.nome}: {'atende' if pp.ok else 'não atende'}")
         return dlg

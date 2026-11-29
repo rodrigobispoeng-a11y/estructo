@@ -80,6 +80,33 @@ def area_da_laje(laje, aberturas: list) -> float:
     return abs(pg.area(laje.contorno)) - sum(abs(pg.area(v)) for v in vazios)
 
 
+# D-378 (29/11/2026, rodada R1 da ponte TQS × Estructo): o TQS aplica a carga distribuída da laje só na área dela entre
+# as faces das vigas e dos pilares (o AREA de cada laje no LDF); o Estructo usava o contorno nos eixos das vigas (+6 % no
+# Tipo do edifício-exemplo). Critério `cargas_area_laje`; padrão como o TQS (D-373, «manter como o TQS»)
+AREA_ENTRE_FACES, AREA_CONTORNO = "Entre as faces das vigas e pilares (TQS)", "Contorno da laje (eixos das vigas)"
+
+
+def area_entre_faces(projeto, edificio) -> bool:
+    v = cr.valor_efetivo("cargas_area_laje", projeto.criterios, edificio.norma, edificio=edificio.id)
+    return v.valor != AREA_CONTORNO
+
+
+def area_de_carga(laje, cortadores, area_contorno: float) -> float:
+    """D-378: m² da laje para as cargas distribuídas: o prisma da laje (contorno menos furos e aberturas) menos, em planta,
+    a união das vigas e dos lances de pilar cuja faixa de cotas cruza a da laje (pilar > viga > laje, como no recorte
+    dos encontros; viga de outro nível, abaixo ou acima, não tira área: medido no LDF de um edifício real do TQS V22,
+    em que o AREA bate com esta regra em 27 de 31 lajes, a menos de 1 cm², e as outras 4 ficam a menos de 0,4 %;
+    números na pasta privada). Viga sem peso próprio fica fora (D-58), como no peso próprio. Sem prisma, o contorno."""
+    if laje is None:
+        return area_contorno
+    from estructo.geometria import solidos as sol
+    cruzam = [c.contorno for c in cortadores if c.z0 < laje.z1 - 1e-6 and c.z1 > laje.z0 + 1e-6]
+    if not cruzam:
+        return area_contorno
+    return sum(abs(pg.area(c)) - sum(abs(pg.area(f)) for f in furos)
+               for c, furos in sol._uniao_menos(laje.contorno, laje.furos, cruzam))
+
+
 def comprimento_da_viga(viga) -> float:
     return pg.comprimento([tuple(p) for p in viga.pontos]) if len(viga.pontos) >= 2 else 0.0
 
@@ -98,9 +125,16 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
     for a in pav.aberturas:
         ra = pt.ler(a, pavimento_id, ocorrencia)
         aberturas.setdefault(ra.laje_id, []).append([tuple(q) for q in ra.contorno])
+    entre_faces = area_entre_faces(projeto, edificio)
+    from estructo.piscinas.cargas_edificio import lajes_das_piscinas_elevadas
+    elevadas = lajes_das_piscinas_elevadas(pav)           # D-834: chegam pelas reações da piscina (`_piscinas`)
     for laje in sorted(pav.lajes, key=lambda x: x.id):
+        if laje.id in elevadas:
+            continue
         r = pt.ler(laje, pavimento_id, ocorrencia)
         area = area_da_laje(r, aberturas.get(laje.id, []))
+        if entre_faces and area > 0.0:
+            area = area_de_carga(volumes["Laje_prisma"].get(laje.id), volumes["Cortadores"], area)
         if area <= 0.0:
             if r.cargas or getattr(r, "cargas_lineares", None):
                 s.avisos.append(f"{r.nome}: laje sem contorno; as cargas dela ficam fora do somatório")
@@ -170,8 +204,22 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1) -> Somatori
                                           "pontual"))
     _coberturas(edificio, pav, s)
     _reservatorios(edificio, pav, s)
+    _piscinas(projeto, edificio, pav, s)
     _marcar_casos(edificio, s)
     return s
+
+
+def _piscinas(projeto, edificio, pav, s: Somatorio) -> None:
+    """D-834: a piscina elevada pesa no pavimento pelas reações das cascas dela (peso próprio do fundo e das paredes
+    e a água, características), uma parcela por piscina, no caso padrão Permanente."""
+    from estructo.piscinas.cargas_edificio import parcelas, piscinas_elevadas
+    for pis in piscinas_elevadas(pav):
+        cargas = [c for c in parcelas(projeto, edificio, pav, s.avisos) if c.id == pis.id]
+        total = sum(c.permanente[2] for c in cargas)
+        if cargas:
+            s.parcelas.append(Parcela(nome_do_caso(edificio, "", el.NATUREZAS_CARGA[0]), pis.id, pis.nome,
+                                      "piscina elevada: reações das cascas (peso próprio e água)", total, 1.0, total,
+                                      "piscina"))
 
 
 def _caso(edificio, carga) -> str:
@@ -371,7 +419,10 @@ def _volumes_recortados(edificio, pav, ocorrencia: int) -> dict[str, dict[str, f
                 prismas.append(p)          # só recorta (cruza a faixa de cotas dos elementos da planta)
     recortados = enc.recortar_encontros(prismas)
     saida: dict[str, dict] = {"Pilar": {}, "Viga": {}, "Laje": {},
-                              "Obstaculos": {p.id: p.contorno for p in prismas if p.tipo in ("Viga", "Pilar")}}
+                              "Obstaculos": {p.id: p.contorno for p in prismas if p.tipo in ("Viga", "Pilar")},
+                              # D-378: os prismas, para a área de carga da laje entre as faces
+                              "Cortadores": [p for p in prismas if p.tipo in ("Viga", "Pilar")],
+                              "Laje_prisma": {p.elemento_id: p for p in prismas if p.tipo == "Laje"}}
     for p in chegam:
         saida["Pilar"][p.elemento_id] = saida["Pilar"].get(p.elemento_id, 0.0) + p.volume
     tipos = {p.elemento_id: p.tipo for p in prismas}

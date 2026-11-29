@@ -26,6 +26,7 @@ from estructo.modelo import elementos as el
 from estructo.unidades import de_interna, formatar_numero, ler_numero, para_interna, unidade_de_apresentacao
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 COLUNAS = ("Natureza", "Valor", "Unidade", "Descrição", "Caso")
 COLUNAS_LINEARES = ("Natureza", "Valor", "Unidade", "Pontos (m): x; y | x; y", "Descrição", "Caso")
@@ -71,7 +72,7 @@ class JanelaCargasElemento(QDialog):
         self.botao_biblioteca = QPushButton("Da biblioteca…")
         self.botao_remover = QPushButton("Remover")
         self.botao_parede = QPushButton("Parede…")
-        self.botao_parede.setToolTip("Parede pré-definida: escolha o tipo e informe só a altura (D-463)")
+        self.botao_parede.setToolTip("Parede pré-definida: escolha o tipo e informe só a altura")
         self.botao_parede.setVisible(tipo == "Viga")
         for b in (self.botao_adicionar, self.botao_parede, self.botao_biblioteca, self.botao_remover):
             botoes.addWidget(b)
@@ -90,7 +91,7 @@ class JanelaCargasElemento(QDialog):
             self._montar_lineares(coluna, elemento)
         self.nota = QLabel(AVISO_TQS)
         self.nota.setObjectName("avisoTqs")
-        self.nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.nota, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(self.nota)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")
@@ -129,7 +130,7 @@ class JanelaCargasElemento(QDialog):
         self.botao_adicionar_linear = QPushButton("Adicionar parede")
         self.botao_remover_linear = QPushButton("Remover parede")
         self.botao_parede_linear = QPushButton("Parede pré-definida…")
-        self.botao_parede_linear.setToolTip("Escolha o tipo e informe só a altura; depois digite os pontos (D-463)")
+        self.botao_parede_linear.setToolTip("Escolha o tipo e informe só a altura; depois digite os pontos")
         for b in (self.botao_adicionar_linear, self.botao_parede_linear, self.botao_remover_linear):
             botoes.addWidget(b)
         botoes.addStretch(1)

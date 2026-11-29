@@ -69,7 +69,7 @@ class DesenhoPlantaMixin:
             cores[tipo] = (self.cor_parte(tipo, contorno),
                            self.fundo_parte(tipo, fundo) if fundo else
                            ("#00000000" if tipo != "Abertura" else self.fundo_pintado().name()))
-        for tipo in ("Pilar", "Viga", "Laje", "Muro", "Bloco", "Cortina", "Sondagem"):
+        for tipo in ("Pilar", "Viga", "Laje", "Muro", "Parede", "Bloco", "Cortina", "Sondagem"):
             cores[f"titulo.{tipo}"] = self.cor_parte(tipo, "titulo")
             cores[f"dimensao.{tipo}"] = self.cor_parte(tipo, "dimensao")
         if self.modo_plotagem:
@@ -119,7 +119,7 @@ class DesenhoPlantaMixin:
             self.enquadrar()
             self._enquadrar_pendente = True
 
-    TIPOS_SO_FIGURAS = frozenset({"Pilar", "Viga", "Laje", "Abertura", "Bordo", "Escada", "Muro", "Bloco",
+    TIPOS_SO_FIGURAS = frozenset({"Pilar", "Viga", "Laje", "Abertura", "Bordo", "Escada", "Muro", "Parede", "Bloco",
                                   "CortinaEstacas", "Sondagem"})
 
     def aplicar(self, diferenca=None) -> None:
@@ -207,7 +207,7 @@ class DesenhoPlantaMixin:
         # 10/11/2026: as arestas dos vizinhos escondidas pelo pavimento ativo saem da geometria (não só da ordem de
         # desenho), para não reaparecerem com o zoom longe
         self.linhas_vizinhos = pl.linhas_visiveis_dos_vizinhos(
-            self.figuras, {t for t in ("Pilar", "Viga", "Laje", "Abertura", "Bordo", "Escada", "Muro")
+            self.figuras, {t for t in ("Pilar", "Viga", "Laje", "Abertura", "Bordo", "Escada", "Muro", "Parede")
                            if self.visivel_no_modelo(t)})
         # pedido de 11/11/2026 10h01: a laje desenha só as arestas que não estão sobre viga ou pilar (a face é deles)
         apoios = [f for f in self.figuras if f.camada == "ativo" and f.tipo in ("Viga", "Pilar")
@@ -664,6 +664,37 @@ class DesenhoPlantaMixin:
         borda.setData(1, "borda_por_cima")
         return saida + [concreto, graos, borda]
 
+    def _falha_da_cortina(self, f: pl.Figura, item) -> list:
+        """P.6h9c: a cortina que NÃO PASSA no último cálculo (e não mudou desde então) ganha o círculo com «!» da
+        consistência no meio, só na tela; a cortina fica com as cores dela (Eng. Rodrigo, 28/11/2026: «não mostre a
+        cortina em vermelho se não passa, indique apenas o símbolo de erro que já existe hoje»)."""
+        from estructo_ui.janelas import veredito_cortina as jvr
+        edificio = getattr(self, "edificio", None)
+        if edificio is None:
+            return []
+        cortina = next((c for p in edificio.pavimentos for c in getattr(p, "cortinas", ()) if c.id == f.elemento_id),
+                       None)
+        v = jvr.ultimo(cortina) if cortina is not None else None
+        if v is None or not v.falhas:
+            return []
+        eixo = list(getattr(f, "eixo", None) or ())
+        ponto = None
+        if len(eixo) >= 2:                                  # no meio do comprimento da linha da cortina
+            lados = [math.dist(a, b) for a, b in zip(eixo, eixo[1:])]
+            resto = sum(lados) / 2
+            for (a, b), l in zip(zip(eixo, eixo[1:]), lados):
+                if resto <= l and l > 0:
+                    ponto = (a[0] + (b[0] - a[0]) * resto / l, a[1] + (b[1] - a[1]) * resto / l)
+                    break
+                resto -= l
+        if ponto is None:
+            c = item.path().boundingRect().center()
+            ponto = (c.x(), c.y())
+        falha = self.bola_de_aviso(ponto, CORES.vermelho, jvr.resumo(v), item)
+        falha.setData(1, "falha_cortina")
+        falha.setData(4, f.elemento_id)
+        return [falha]
+
     def _desenhar_figura(self, f: pl.Figura, fonte: QFont) -> None:
         cores = self.cores
         item = _ItemFigura(f)
@@ -762,6 +793,7 @@ class DesenhoPlantaMixin:
             linhas = QGraphicsPathItem(caminho, item)
             linhas.setData(1, "linhas_cortina")
             itens.append(linhas)
+            itens += self._falha_da_cortina(f, item)
         if f.tipo == "Escada" and f.arestas:            # K.9b3: degraus e seta de subida
             caminho = QPainterPath()
             for a, b in f.arestas:
@@ -914,7 +946,7 @@ class DesenhoPlantaMixin:
                     cheio.setRotation(-angulo)          # ao longo da viga que recebe (local com y para baixo)
             self.cena.addItem(marca)
             itens.append(marca)
-        titulo_visivel = f.tipo not in ("Pilar", "Viga", "Laje", "Muro", "Bloco", "Cortina", "Sondagem") or self.parte_visivel(f.tipo, "titulo")
+        titulo_visivel = f.tipo not in ("Pilar", "Viga", "Laje", "Muro", "Parede", "Bloco", "Cortina", "Sondagem") or self.parte_visivel(f.tipo, "titulo")
         if f.titulo and f.tipo != "Abertura" and self._texto_no_modelo("nomes") and titulo_visivel:
             # abertura: só o quadro com o X
             self._rotular(f, fonte)
@@ -971,7 +1003,7 @@ class DesenhoPlantaMixin:
         cores = self.cores
         grande = QFont(fonte)
         grande.setPointSizeF(fonte.pointSizeF() * pl.ALTURAS_TEXTO_MM["titulo"] / pl.ALTURA_TEXTO_MM)
-        dupla = f.tipo in ("Viga", "Pilar", "Laje", "Muro", "Bloco", "Cortina", "Sondagem")
+        dupla = f.tipo in ("Viga", "Pilar", "Laje", "Muro", "Parede", "Bloco", "Cortina", "Sondagem")
         titulo = TextoCad(f.titulo if dupla else f.rotulo)
         titulo.setFont(grande if dupla else fonte)
         titulo.setBrush(QColor(cores[f"titulo.{f.tipo}"] if dupla else cores["texto"]))
@@ -986,7 +1018,7 @@ class DesenhoPlantaMixin:
             dim.setFont(fonte)
             dim.setBrush(QColor(cores[f"dimensao.{f.tipo}"]))
             ld, ad = dim.boundingRect().width(), dim.boundingRect().height()
-            if f.tipo in ("Viga", "Muro", "Cortina"):   # P.6c2: o muro (e a cortina) como a viga
+            if f.tipo in ("Viga", "Muro", "Parede", "Cortina"):   # P.6c2, PS.3b: o muro (e a cortina) como a viga
                 dim.setPos(lt + 5, at - ad - 1)          # na mesma linha, menor, alinhado embaixo
                 largura = lt + 5 + ld
                 if f.desnivel is not None:              # desnível no círculo, depois da seção
@@ -1020,7 +1052,7 @@ class DesenhoPlantaMixin:
                 marca.setPen(_caneta_1px(cores["nivel"]))   # 22/11/2026: 1 px na tela (Eng. Rodrigo)
                 marca.setData(1, "simbolo_nivel")
                 texto_nivel.setData(1, "nivel")
-        if f.tipo in ("Viga", "Muro", "Cortina"):
+        if f.tipo in ("Viga", "Muro", "Parede", "Cortina"):
             dx = 0.0 if f.ancora_rotulo == "inicio" else -largura
             # linha de base a FOLGA_TITULO_VIGA da face (pedido de 11/11/2026 02h40: mais perto da face; era a caixa
             # inteira, com a descida da fonte, 2 unidades acima)
@@ -1263,7 +1295,7 @@ class DesenhoPlantaMixin:
                 if not self.parte_visivel(f.tipo, linha_p):
                     item.setPen(QPen(Qt.PenStyle.NoPen))
             for filho in item.childItems():                  # hachura e traços dos cantos
-                if filho.data(1) in ("hachura_clara", "face_sapata", "concreto_sapata"):   # cores fixas
+                if filho.data(1) in ("hachura_clara", "face_sapata", "concreto_sapata", "falha_cortina"):   # cores fixas
                     continue
                 if filho.data(1) == "linhas_laje":          # 11/11/2026 10h01: só as arestas livres da laje
                     filho.setPen(QPen(Qt.PenStyle.NoPen) if selecionado else caneta)

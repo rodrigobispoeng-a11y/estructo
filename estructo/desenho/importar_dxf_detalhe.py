@@ -7,8 +7,8 @@ usuário, padrão cm, como os desenhos do TQS). O detalhe guarda metros do objet
 - altura de texto: h_mm de papel = h × u × 1000 / escala (texto de 5 cm num detalhe a 1:20 sai com 2,5 mm).
 
 Entram: LINE, LWPOLYLINE e POLYLINE (com os arcos dos bulges), CIRCLE, ARC, ELLIPSE e SPLINE (aproximadas por
-polilinha), TEXT e MTEXT, DIMENSION linear e alinhada, HATCH (contornos poligonais), SOLID e TRACE (hachura sólida, J.20d) e INSERT
-(bloco explodido). Os códigos de texto do CAD (%%c, %%d, %%p) viram Ø, ° e ±. O resto é contado no relatório e fica de
+polilinha), TEXT e MTEXT, DIMENSION linear e alinhada, HATCH (contornos poligonais), SOLID e TRACE (hachura sólida, J.20d), INSERT e MULTILEADER
+(bloco e chamada explodidos). Os códigos de texto do CAD (%%c, %%d, %%p) viram Ø, ° e ±. O resto é contado no relatório e fica de
 fora (hipótese D-89).
 
 J.20d: `importar_pasta` cadastra de uma vez uma pasta de DXFs (uma categoria por subpasta), como a biblioteca de
@@ -65,15 +65,88 @@ def unidade_do_arquivo(doc) -> str | None:
 
 
 def _entidades(espaco):
-    """As entidades, com os blocos (INSERT) explodidos na posição do desenho."""
+    """As entidades, com os blocos (INSERT) e as chamadas com texto (MULTILEADER/MLEADER: linha, seta e MTEXT)
+    explodidos na posição do desenho."""
     for e in espaco:
-        if e.dxftype() == "INSERT":
+        if e.dxftype() in ("INSERT", "MULTILEADER", "MLEADER"):
             try:
                 yield from _entidades(list(e.virtual_entities()))
             except Exception:                              # bloco que o ezdxf não explode: conta como fora
                 yield e
         else:
             yield e
+
+
+def _medida_fixa(e, texto: str, u: float) -> str:
+    """P.6h8d: a cota do modelo com fator de escala linear próprio (DIMLFAC; no DET-TIRANTES, «T.L. = <> m» com 0,01
+    num desenho em cm) mostra outra unidade que a das cotas do Estructo (cm, `cotas.UNIDADES_COTA`): o valor que o CAD
+    mostra entra fixo no texto («T.L. = 6,00 m»), com as casas (DIMDEC) e o separador decimal (DIMDSEP) da cota.
+    Sem fator próprio (1), o texto fica como está e a medida continua viva."""
+    try:
+        ov = e.override()
+        estilo = e.doc.dimstyles.get(e.dxf.dimstyle) if e.doc is not None else None
+        def var(nome, padrao):
+            v = ov.get(nome)
+            if v is None and estilo is not None:
+                v = estilo.dxf.get(nome)
+            return padrao if v is None else v
+        fator = float(var("dimlfac", 1.0))
+        if abs(fator - 1.0) <= 1e-12 or abs(fator - u * 100.0) <= 1e-9 * max(1.0, fator):
+            return texto                                   # sem fator próprio, ou mostrando cm como o Estructo
+        medida = float(e.get_measurement()) * fator
+    except Exception:                                      # cota que o ezdxf não mede: como está
+        return texto
+    casas = int(var("dimdec", 2))
+    valor = f"{medida:.{casas}f}"
+    if int(var("dimdsep", 44) or 44) == 44:
+        valor = valor.replace(".", ",")
+    return (texto or "<>").replace("<>", valor)
+
+
+def _linhas_do_mtext(e) -> list[tuple[str, tuple[float, float], float, float]]:
+    """P.6h8d: o MTEXT em linhas como o CAD as mostra (a quebra pela largura do quadro e pelos «\\P»), cada uma com
+    o ponto de inserção na linha de base, à esquerda: [(texto, (x, y), altura, ângulo)]. Pelo `MTextExplode` do ezdxf
+    (palavra por palavra, juntadas por linha). Sem o ezdxf conseguir explodir: [] (entra como um texto só)."""
+    import uuid as _uuid
+
+    from ezdxf.addons import MTextExplode
+    doc = e.doc
+    if doc is None:
+        return []
+    ang = math.radians(float(e.get_rotation()))
+    d, n = (math.cos(ang), math.sin(ang)), (-math.sin(ang), math.cos(ang))
+    nome = f"_ESTRUCTO_MTEXT_{_uuid.uuid4().hex[:8]}"
+    blk = doc.blocks.new(nome)
+    try:
+        with MTextExplode(blk) as xpl:
+            xpl.explode(e, destroy=False)
+        palavras = []
+        for w in blk:
+            if w.dxftype() != "TEXT" or not w.plain_text().strip():
+                continue
+            ins = w.dxf.insert
+            palavras.append((ins.x * n[0] + ins.y * n[1], ins.x * d[0] + ins.y * d[1], w.plain_text().strip(),
+                             (float(ins.x), float(ins.y)), float(w.dxf.height)))
+    except Exception:                                      # MTEXT que o ezdxf não explode: um texto só
+        return []
+    finally:
+        doc.blocks.delete_block(nome, safe=False)
+    if not palavras:
+        return []
+    palavras.sort(key=lambda w: (-w[0], w[1]))
+    linhas, atual = [], [palavras[0]]
+    for w in palavras[1:]:
+        if abs(w[0] - atual[0][0]) <= 0.3 * max(w[4], atual[0][4]):
+            atual.append(w)
+        else:
+            linhas.append(atual)
+            atual = [w]
+    linhas.append(atual)
+    saida = []
+    for ln in linhas:
+        ln.sort(key=lambda w: w[1])
+        saida.append((" ".join(w[2] for w in ln), ln[0][3], ln[0][4], ang % (2 * math.pi)))
+    return saida
 
 
 def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
@@ -175,6 +248,14 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
                 continue
             altura = float(e.dxf.char_height if t == "MTEXT" else e.dxf.height)
             if t == "MTEXT":                             # MTEXT já está no sistema global
+                linhas = _linhas_do_mtext(e)
+                if linhas:                               # uma linha de texto por linha do parágrafo (P.6h8d)
+                    for texto_l, ponto_l, altura_l, ang_l in linhas:
+                        brutos.append(("anot", DesenhoPlanta(tipo="Texto", texto=texto_l, pontos=[ponto_l],
+                                                             altura_texto=max(0.1, altura_l * mm_papel),
+                                                             angulo=ang_l)))
+                        rel.importados["texto"] += 1
+                    continue
                 p = e.dxf.insert
                 ponto, ang = (p.x, p.y), math.radians(float(e.get_rotation()))
             else:
@@ -195,6 +276,7 @@ def importar(origem, nome: str, categoria: str, escala: int = dt.ESCALA_PADRAO,
             p1, p2, pos = e.dxf.defpoint2, e.dxf.defpoint3, e.dxf.defpoint
             texto = e.dxf.get("text", "") or ""
             texto = "" if texto in ("<>", " ") else texto
+            texto = _medida_fixa(e, texto, u)
             if tipo_dim == 0:
                 rot = float(e.dxf.get("angle", 0.0) or 0.0) % 180.0
                 if abs(rot) < 1e-6 or abs(rot - 90.0) < 1e-6:

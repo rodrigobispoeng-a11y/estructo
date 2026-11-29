@@ -308,7 +308,7 @@ def vibracao_fissurada(snap, combinacao, projeto, edificio, armaduras=None, caso
     inércia (`snapshot.modos_snapshot`), que vai à `vibracao_modal`."""
     from estructo.analitico import els_grelha as eg
     from estructo.analitico.solver import snapshot as ss
-    r = eg.resolver(snap, combinacao, projeto, edificio, armaduras)
+    r = eg.resolver_pelo_criterio(snap, combinacao, projeto, edificio, armaduras)
     vib = vibracao_modal(ss.modos_snapshot(r.snapshot, combinacao.nome, n_modos), caso)
     return dataclasses.replace(vib, avisos=tuple(f"grelha fissurada: {a}" for a in r.avisos) + vib.avisos)
 

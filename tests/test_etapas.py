@@ -23,7 +23,7 @@ ABAS_POR_ETAPA = {
     "Documentação": ["Vistas", "Folhas", "Anotar", "Tabelas", "Emitir"],
     "BIM": ["IFC", "Coordenação", "TQS", "Volumetria"],   # N.2 (12/11/2026)
     # ADR-0003 rev. 3: etapas 9 e 10 sempre visíveis (TIP-02, TIP-03; decisão do Eng. Rodrigo em 07/11/2026)
-    "Geotecnia": ["Sondagens", "Contenções"],
+    "Geotecnia": ["Sondagens", "Contenções", "Piscinas"],   # PS.3b (pedido do Eng. Rodrigo, 28/11/2026)
     "Protensão": ["Vigas protendidas"],
     # FER-03 (pedido do Eng. Rodrigo em 09/11/2026): Ferramentas sai da barra superior e vira a etapa 11
     "Ferramentas": ["Ferramentas", "Calculadora"],   # P.12 (pedido de 13/11/2026)
@@ -164,7 +164,8 @@ def test_todos_os_botoes_existem_em_qualquer_etapa(janela):
 def test_menu_arquivo(janela):
     textos = [a.text() for a in janela.menu_arquivo.actions() if not a.isSeparator()]
     assert textos == ["Novo projeto", "Abrir projeto", "Salvar projeto", "Preferências", "Tema claro / escuro",
-                      "Restaurar layout padrão", "Ajuda dos comandos", "Sobre o Estructo"]   # F1 (D-640)
+                      "Restaurar layout padrão", "Ajuda dos comandos", "Licença",   # F1 (D-640); Licença: D-920
+                      "Sobre o Estructo"]
     assert janela.barra_topo.arquivo.menu() is janela.menu_arquivo
 
 

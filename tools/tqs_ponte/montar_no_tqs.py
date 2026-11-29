@@ -34,6 +34,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import os
 import re
 import sys
 from pathlib import Path
@@ -85,6 +87,90 @@ def trechos_do_pilar(pilar: dict, ordem: list[str]) -> list[dict]:
     return trechos
 
 
+TOL_NO = 1.0          # cm: nó do TQS e encontro calculado aqui são o mesmo ponto
+
+
+def _encontro(a, b, c, d):
+    """Ponto comum dos segmentos ab e cd (cm) e os parâmetros t, u em [0, 1]; None se paralelos ou sem encontro."""
+    rx, ry, sx, sy = b[0] - a[0], b[1] - a[1], d[0] - c[0], d[1] - c[1]
+    den = rx * sy - ry * sx
+    if abs(den) < 1e-9:
+        return None
+    t = ((c[0] - a[0]) * sy - (c[1] - a[1]) * sx) / den
+    u = ((c[0] - a[0]) * ry - (c[1] - a[1]) * rx) / den
+    e = 1e-6
+    if -e <= t <= 1 + e and -e <= u <= 1 + e:
+        return (a[0] + t * rx, a[1] + t * ry), t, u
+    return None
+
+
+def _ponta(pontos, k, t) -> bool:
+    return (k == 0 and t <= 1e-6) or (k == len(pontos) - 2 and t >= 1 - 1e-6)
+
+
+def _no_pilar(x: float, y: float, pilares: list[tuple]) -> bool:
+    """Encontro dentro da seção de um pilar da planta (círculo que envolve a seção: lá o TQS apoia no pilar)."""
+    return any(math.hypot(x - cx, y - cy) <= r + TOL_NO for cx, cy, r in pilares)
+
+
+def pilares_da_planta(dados: dict, planta: str) -> list[tuple]:
+    """(x, y, raio que envolve a seção) dos lances que chegam à planta (cm)."""
+    saida = []
+    for pil in dados.get("pilares", ()):
+        for lc in pil["lances"]:
+            if lc["planta"] != planta:
+                continue
+            if lc["secao"] == "P":
+                r = max(math.hypot(px - lc["centro"][0], py - lc["centro"][1]) for px, py in lc["poligono"])
+            elif lc["secao"] == "C":
+                r = lc["b"] / 2
+            else:
+                r = math.hypot(lc["b"], lc["h"]) / 2
+            saida.append((lc["centro"][0], lc["centro"][1], r))
+    return saida
+
+
+def cruzamentos(vigas: list[dict], planta: str, avisos: list[str], pilares: list[tuple] = ()) -> list[tuple]:
+    """Quem recebe quem nos encontros de vigas da planta: [(x, y, viga que recebe, viga que apoia)] (cm).
+
+    O TQS deixa «cruzamento sem apoio identificado» nos nós de vigas criadas pela ponte (1ª rodada na V26,
+    28/11/2026: a V20 da Cobertura ficou pendente e o Eng. Rodrigo definiu à mão). Decisão do Eng. Rodrigo por cartão
+    (28/11/2026, D-990): a ponte leva SÓ os apoios escolhidos pelo usuário no Estructo (`Viga.apoios`, J.2c); os
+    cruzamentos em X sem escolha ficam pendentes no TQS e saem nos avisos. Encontro em T (ponta de uma no meio da
+    outra): a que termina apoia na que passa, sem escolha a fazer. A 3ª rodada na V26 (29/11/2026) mostrou que o TQS
+    também deixa esse nó indefinido («Cruzamento da viga V4 indefinido», V4 × V20 na Cobertura). Canto em L (as duas
+    terminam) não entra."""
+    saida = []
+    for i, va in enumerate(vigas):
+        for vb in vigas[i + 1:]:
+            pa, pb = va["pontos"], vb["pontos"]
+            for k in range(len(pa) - 1):
+                for m in range(len(pb) - 1):
+                    r = _encontro(pa[k], pa[k + 1], pb[m], pb[m + 1])
+                    if r is None:
+                        continue
+                    (x, y), t, u = r
+                    if any(abs(x - s[0]) <= TOL_NO and abs(y - s[1]) <= TOL_NO for s in saida) or _no_pilar(x, y, pilares):
+                        continue
+                    ponta_a, ponta_b = _ponta(pa, k, t), _ponta(pb, m, u)
+                    if va["nome"] in vb.get("apoios", ()):
+                        par = (va["nome"], vb["nome"])
+                    elif vb["nome"] in va.get("apoios", ()):
+                        par = (vb["nome"], va["nome"])
+                    elif ponta_a and ponta_b:
+                        continue                                    # canto em L
+                    elif ponta_a:
+                        par = (vb["nome"], va["nome"])              # T: va termina no meio de vb
+                    elif ponta_b:
+                        par = (va["nome"], vb["nome"])
+                    else:
+                        avisos.append(f"{planta}: cruzamento {va['nome']} × {vb['nome']} em ({x:g}; {y:g}) sem apoio "
+                                      "escolhido no Estructo; defina no TQS quem recebe quem")
+                        continue
+                    saida.append((round(x, 4), round(y, 4)) + par)
+    return [(x, y, r, a) for x, y, r, a in saida]
+
+
 def plano(dados: dict) -> tuple[list[tuple], list[str]]:
     """Operações em ordem (tuplas com nome e parâmetros, nas unidades do Modelador) e avisos."""
     if dados.get("formato") != "estructo-ida-tqs":
@@ -97,12 +183,18 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
         ops.append(("planta", p["nome"], p["pe_direito"], p["classe"], p["repeticoes"], p.get("fck")))
     for pil in dados["pilares"]:
         num, tit = numero_e_titulo(pil["nome"], "P")
+        trechos = []
         for t in trechos_do_pilar(pil, ordem):
             if t["secao"] == "P":
                 avisos.append(f"{pil['nome']} ({t['plantas'][0]}): seção poligonal não lançada; lance à mão")
                 continue
+            trechos.append(t)
+        # Um pilar só no TQS, com uma seção por trecho (ColumnCreateSection): lançado como pilar novo, o trecho de cima
+        # ganhava outro número e nascia sem fundação (1ª rodada na V26, 29/11/2026; D-681, hipótese).
+        topo = trechos[-1]["plantas"][-1] if trechos else ""
+        for k, t in enumerate(trechos):
             ops.append(("pilar", t["plantas"][0], pil["nome"], num, tit, t["secao"], t["b"], t["h"], t["angulo"],
-                        tuple(t["centro"]), t["plantas"][0], t["plantas"][-1], pil.get("trabalho", "")))
+                        tuple(t["centro"]), t["plantas"][0], t["plantas"][-1], pil.get("trabalho", ""), k, topo))
     for p in dados["plantas"]:
         for v in p["vigas"]:
             num, tit = numero_e_titulo(v["nome"], "V")
@@ -111,6 +203,8 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                 avisos.append(f"{p['nome']}, {v['nome']}: carga em trecho de viga não lançada; lance à mão")
             ops.append(("viga", p["nome"], v["nome"], num, tit, tuple(tuple(x) for x in v["pontos"]), v["b"], v["h"],
                         v.get("dfs", 0.0), g, q))
+        for x, y, recebe, apoia in cruzamentos(p["vigas"], p["nome"], avisos, pilares_da_planta(dados, p["nome"])):
+            ops.append(("cruzamento", p["nome"], (x, y), recebe, apoia))
         for lj in p["lajes"]:
             num, tit = numero_e_titulo(lj["nome"], "L")
             g, q = _soma(lj.get("cargas", {}).items(), casos)
@@ -148,6 +242,8 @@ def texto_do_plano(ops: list[tuple], avisos: list[str]) -> str:
                           f"G {op[8]:g} Q {op[9]:g} tf/m²")
         elif tipo == "carga_concentrada":
             linhas.append(f"  {op[1]}: carga concentrada em ({op[2][0]:g}; {op[2][1]:g}), G {op[3]:g} Q {op[4]:g} tf")
+        elif tipo == "cruzamento":
+            linhas.append(f"  {op[1]}: {op[3]} recebe {op[4]} em ({op[2][0]:g}; {op[2][1]:g})")
         elif tipo == "carga_linear":
             linhas.append(f"  {op[1]}: carga linear ({op[2][0]:g}; {op[2][1]:g}) → ({op[3][0]:g}; {op[3][1]:g}), "
                           f"G {op[4]:g} Q {op[5]:g} tf/m")
@@ -198,10 +294,74 @@ class Montador:
             raise RuntimeError(f"o TQS não gravou o edifício {nome}")
         self.log(f"edifício {nome} gravado com {len(plantas)} plantas em {raiz / nome}")
 
+    def _cruzamentos(self, f, pl: str, encontros: list[tuple]) -> None:
+        """Refaz as interseções da planta e define, nos nós «cruzamento sem apoio identificado», quem recebe e quem
+        apoia (manual Python da V26, 12.10.3, BeamNode.crossingType). Hipótese D-681: o nó devolvido por
+        GetBeamNode é o do modelo (a alteração vale no Save)."""
+        M = self.M
+        pendentes = {M.BEAMCROSSING_CRUZAMENTO, getattr(M, "BEAMCROSSING_INDEFINIDO", M.BEAMCROSSING_CRUZAMENTO)}
+        f.util.DoIntersections()
+        for i in range(f.iterator.GetNumObjects(M.TYPE_VIGAS)):
+            viga = f.iterator.GetObject(M.TYPE_VIGAS, i)
+            if viga is None:
+                continue
+            ident = viga.beamIdent
+            nome = ident.objectTitle or f"V{ident.objectNumber}"
+            for k in range(viga.NumNodes()):
+                no = viga.GetBeamNode(k)
+                # 3ª rodada na V26 (29/11/2026): na V4 o nó da ponta da V20 ficou «N» (indefinido), não «cruzamento»;
+                # marca os dois estados ainda sem decisão
+                if no.crossingType not in pendentes:
+                    continue
+                for (x, y), recebe, apoia in encontros:
+                    if abs(no.nodeX - x) <= TOL_NO and abs(no.nodeY - y) <= TOL_NO and nome in (recebe, apoia):
+                        no.crossingType = M.BEAMCROSSING_RECEBE if nome == recebe else M.BEAMCROSSING_APOIAVIGA
+                        self.log(f"{pl}: {nome} {'recebe' if nome == recebe else 'apoia em'} "
+                                 f"{apoia if nome == recebe else recebe} em ({x:g}; {y:g})")
+                        break
+
     @staticmethod
     def _ident(ident, numero: int, titulo: str) -> None:
         ident.objectNumber = numero
         ident.objectTitle = titulo
+        # Sem isto o TQS renumera na ordem de criação e ignora o número do Estructo (1ª rodada na V26, 29/11/2026;
+        # manual Programação TQS Python, SMObjectIdent.renumerable: (0) não, (1) sim).
+        ident.renumerable = 0
+
+    def _secao_nova(self, pilar, k, sec, b, h, ang, centro, nome, de, ate) -> None:
+        """Trecho k (≥ 1) do pilar: corta a seção k-1 na última planta do trecho de baixo e dá à seção k a geometria
+        deste trecho. Manual Programação TQS Python, ColumnCreateSection(isec, lastfloor) e o exemplo TSTMODEL2 (uma
+        seção por piso: isec = ipla, lastfloor = planta ipla): isec ≥ 1 (isec 0 é recusado, «SECPIL_CRIAR isec==0»,
+        2ª rodada na V26, 29/11/2026) e a nova seção é copiada da anterior. Hipótese D-681 a confirmar no TQS."""
+        M = self.M
+        col, fins = pilar
+        if col is None:
+            raise RuntimeError(f"pilar {nome}: o TQS não devolveu o pilar criado; lance o trecho de {de} à mão")
+        antes = col.ColumnNumSections()
+        s = col.ColumnCreateSection(k, ate)                # devolve a ColumnSection criada
+        if col.ColumnNumSections() != antes + 1 or not s:
+            raise RuntimeError(f"pilar {nome}: o TQS não criou a seção de {de} a {ate} (seções antes {antes}, depois "
+                               f"{col.ColumnNumSections()}); lance esse trecho à mão")
+        fins.append(ate)
+        # 4ª rodada na V26 (29/11/2026): com lastfloor = fim do trecho de baixo a seção nova não pegou planta nenhuma e
+        # o pilar ficou com seção constante. Grava a última planta das duas seções (ColumnSection.sectionLastFloor tem
+        # leitura e gravação no pacote TQS, BASME_SECPIL_PLAMORRE_DEF).
+        col.ColumnGetSection(k - 1).sectionLastFloor = fins[k - 1]
+        s.sectionLastFloor = ate
+        geo = s.columnGeometry
+        geo.sectionType = M.COLUMNTYPE_C if sec == "C" else M.COLUMNTYPE_R
+        geo.sectionB1 = b
+        geo.sectionH1 = h
+        geo.sectionAngle = 0.0 if sec == "C" else ang
+        s.insertionX, s.insertionY = centro
+        col.ColumnSectionUpdateGeometry(s)
+        ultimas = []
+        for i in range(col.ColumnNumSections()):
+            try:
+                ultimas.append(str(col.ColumnGetSection(i).sectionLastFloor))
+            except Exception:                       # noqa: BLE001 — só para o log
+                ultimas.append("?")
+        self.log(f"  pilar {nome}: seção {k + 1} de {de} a {ate} ({b:g} × {h:g}); seções até {', '.join(ultimas)}")
 
     def _carga(self, floor, tipo: int, g: float, q: float) -> None:
         carga = floor.current.floorLoadData.GetLoad(tipo)
@@ -215,6 +375,7 @@ class Montador:
         if modelo.file.OpenNewModel() != 0:
             raise RuntimeError("o TQS não abriu o modelo novo")
         pisos: dict[str, object] = {}
+        pilares: dict[str, tuple] = {}                 # nome → (Column do TQS, última planta de cada seção)
 
         def piso(nome):
             if nome not in pisos:
@@ -223,7 +384,10 @@ class Montador:
         for op in ops:
             tipo = op[0]
             if tipo == "pilar":
-                _, pl, nome, num, tit, sec, b, h, ang, centro, de, ate, trabalho = op
+                _, pl, nome, num, tit, sec, b, h, ang, centro, de, ate, trabalho, k, topo = op
+                if k:
+                    self._secao_nova(pilares[nome], k, sec, b, h, ang, centro, nome, de, ate)
+                    continue
                 dados = modelo.current.globalColumnData.columnData
                 geo = dados.columnGeometry
                 geo.sectionType = M.COLUMNTYPE_C if sec == "C" else M.COLUMNTYPE_R
@@ -238,9 +402,15 @@ class Montador:
                 lista = f.current.floorColumnData.columnFloorNames
                 lista.Clear()
                 lista.EnterFloor(0, de)
-                lista.EnterFloor(1, ate)
-                f.create.CreateColumn(centro[0], centro[1])
-                self.log(f"{pl}: pilar {nome} ({de} a {ate}; lista com {lista.floorNumber} plantas)")
+                lista.EnterFloor(1, topo)
+                col = f.create.CreateColumn(centro[0], centro[1])
+                # o número dos dados atuais não bastou na V26 (renumerou P1..P17): grava também no pilar criado
+                ident = getattr(col, "columnIdent", None)
+                if ident is not None:
+                    self._ident(ident, num, tit)
+                pilares[nome] = (col, [ate])
+                self.log(f"{pl}: pilar {nome} ({de} a {topo}; lista com {lista.floorNumber} plantas; número "
+                         f"{getattr(ident, 'objectNumber', '?')})")
             elif tipo == "viga":
                 _, pl, nome, num, tit, pontos, b, h, dfs, g, q = op
                 f = piso(pl)
@@ -272,10 +442,20 @@ class Montador:
                 f = piso(pl)
                 self._carga(f, M.TPLOAD_CARLIN, g, q)
                 f.create.CreateLinearyDistributedLoad(a[0], a[1], b_[0], b_[1])
+        for pl, encontros in _por_planta(ops, "cruzamento").items():
+            self._cruzamentos(piso(pl), pl, encontros)
         if modelo.file.Save() != 0:
             raise RuntimeError("o TQS não salvou o modelo")
         modelo.file.Close()
         self.log("modelo salvo")
+
+
+def _por_planta(ops: list[tuple], tipo: str) -> dict[str, list[tuple]]:
+    saida: dict[str, list[tuple]] = {}
+    for op in ops:
+        if op[0] == tipo:
+            saida.setdefault(op[1], []).append(op[2:])
+    return saida
 
 
 # T.11f: processamento em lote na V26 (TQSExec) e o arquivo que liga a pasta da ida ao edifício montado
@@ -285,14 +465,31 @@ PROCESSAMENTO = dict(floorPlan=2, slabs=1, beams=2, columnsData=1, columns=1, co
 MONTADO = "tqs_edificio.json"
 
 
-def processar(TQSExec, nome: str) -> None:
+def processar(TQSExec, nome: str, pasta_tqs=None):
     """Processamento global do edifício novo pelo gerenciador do TQS em lote: plantas, grelha, pórtico, vigas
     (dimensionamento: RELGER), pilares (LISPIL) e fundações (BLOCO.LST), as listagens que o «Comparar resultados» lê.
-    O `Job` grava o GERENCIADOR.DAT na pasta atual, que é a do edifício novo."""
+
+    O `Job` grava o GERENCIADOR.DAT na pasta ATUAL, e o pacote TQS muda a pasta atual para a do último pavimento
+    montado (1ª rodada na V26, 28/11/2026: o arquivo foi parar em «Reservatório»); por isso entra antes na raiz do
+    edifício novo. Devolve o texto do ERROS.TXT que o gerenciador gravou nesta rodada, ou None se não houve erro."""
+    import time
+    desde = time.time() - 1.0
+    if pasta_tqs:
+        os.chdir(pasta_tqs)
     job = TQSExec.Job()
     job.EnterTask(TQSExec.TaskFolder(nome, TQSExec.TaskFolder.FOLDER_FRAMES))
     job.EnterTask(TQSExec.TaskGlobalProc(**PROCESSAMENTO))
     job.Execute()
+    return erro_do_processamento(pasta_tqs, desde) if pasta_tqs else None
+
+
+def erro_do_processamento(pasta_tqs, desde: float):
+    """ERROS.TXT da raiz do edifício gravado depois de `desde`: o gerenciador do TQS escreve ali o erro que parou o
+    processamento global (1ª rodada na V26: FXEXTME, extração gráfica de formas da Cobertura). O texto é ANSI."""
+    arq = Path(pasta_tqs) / "ERROS.TXT"
+    if not arq.is_file() or arq.stat().st_mtime < desde:
+        return None
+    return arq.read_bytes().decode("cp1252", errors="replace").strip()
 
 
 def gravar_montado(pasta_ida: Path, nome: str, pasta_tqs: str, processado: bool) -> Path:
@@ -318,7 +515,8 @@ def importar_tqs():
                 sys.path.insert(0, str(pasta))
                 from TQS import TQSBuild, TQSExec, TQSModel
                 return TQSBuild, TQSModel, TQSExec
-        raise SystemExit("não achei o pacote TQS: rode com o Python que vem com o TQS V26 (veja MONTAR-NO-TQS.bat)")
+        raise SystemExit("não achei o pacote TQS neste Python: instale o tqs-*.whl de TQSW\\EXEC\\Python pelo pip "
+                     "(o MONTAR-NO-TQS.bat oferece isso)")
 
 
 def nome_do_edificio(dados: dict) -> str:
@@ -339,7 +537,8 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     if args.tudo:
         args.gravar = args.processar = True
-    dados = json.loads(Path(args.ida).read_text(encoding="utf-8"))
+    ida = Path(args.ida).resolve()           # antes do TQS: o pacote TQS muda a pasta atual
+    dados = json.loads(ida.read_text(encoding="utf-8"))
     ops, avisos = plano(dados)
     nome = args.nome or nome_do_edificio(dados)
     print(f"Edifício novo: {nome}; modelo padrão: {args.modelo or '(nenhum)'}")
@@ -352,10 +551,15 @@ def main(argv=None) -> int:
     m.edificio(nome, args.modelo, [op for op in ops if op[0] == "planta"])
     m.modelo([op for op in ops if op[0] != "planta"])
     pasta_tqs = str(Path(TQSBuild.BuildingRoot()) / nome)
+    erro = None
     if args.processar:
         print("processando no TQS (lote)...")
-        processar(TQSExec, nome)
-    gravar_montado(Path(args.ida).resolve().parent, nome, pasta_tqs, args.processar)
+        erro = processar(TQSExec, nome, pasta_tqs)
+    gravar_montado(ida.parent, nome, pasta_tqs, args.processar and not erro)
+    if erro:
+        print(f"\nO EDIFÍCIO FOI MONTADO em {pasta_tqs}, MAS O PROCESSAMENTO NO TQS PAROU COM ERRO:\n{erro}\n"
+              "Abra o edifício no TQS, corrija ou processe pelo gerenciador e depois use «TQS › Trazer do TQS».")
+        return 2
     print(f"\nPronto: {pasta_tqs}. No Estructo, «TQS › Trazer do TQS» confere a montagem e compara os resultados.")
     return 0
 

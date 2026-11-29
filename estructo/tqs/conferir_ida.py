@@ -61,8 +61,8 @@ def _chave(nome: str) -> str:
     return "".join(sem.split()).upper()
 
 
-def _n(v: float) -> str:
-    return f"{v:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+def _n(v: float, casas: int = 2) -> str:
+    return f"{v:.{casas}f}".rstrip("0").rstrip(".").replace(".", ",")
 
 
 def _xy(p) -> str:
@@ -243,7 +243,7 @@ def conferir(origem: dict, tqs: dict) -> Resultado:
             for caso in sorted(ca.keys() | cb.keys()):
                 if abs(ca.get(caso, 0.0) - cb.get(caso, 0.0)) > TOL_CARGA:
                     difs.append(Diferenca(planta, a["nome"], f"carga linear {caso} (tf/m)",
-                                          _n(ca.get(caso, 0.0)), _n(cb.get(caso, 0.0))))
+                                          _n(ca.get(caso, 0.0), 3), _n(cb.get(caso, 0.0), 3)))
         lo, lt = _por_nome(o["lajes"]), _por_nome(t["lajes"])
         comuns = _sobras(planta, "laje", lo, lt, difs)
         contagem["lajes"] += len(comuns)
@@ -259,7 +259,7 @@ def conferir(origem: dict, tqs: dict) -> Resultado:
             for caso in sorted(a["cargas"].keys() | b["cargas"].keys()):
                 x, y = a["cargas"].get(caso, 0.0), b["cargas"].get(caso, 0.0)
                 if abs(x - y) > TOL_CARGA:
-                    difs.append(Diferenca(planta, a["nome"], f"carga {caso} (tf/m²)", _n(x), _n(y)))
+                    difs.append(Diferenca(planta, a["nome"], f"carga {caso} (tf/m²)", _n(x, 3), _n(y, 3)))
     return Resultado(difs, avisos, contagem)
 
 

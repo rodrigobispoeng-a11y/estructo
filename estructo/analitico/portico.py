@@ -40,6 +40,7 @@ from estructo.modelo.elementos import plantas_do_pilar, secao_em, secoes_ao_long
 GERADOR = "estructo.portico 1 (K.2)"
 CORPO = "1"
 LIVRE = (False,) * 6
+P1_FRACAO_CURTA = 0.98     # T.1b3 (D-795): fração do trecho deformável curto que fica flexível (o resto no meio)
 ROTULA_Y = (False, False, False, False, True, False)
 
 
@@ -620,6 +621,18 @@ class _Gerador:
             if fim - ini <= pg.TOL:
                 self.erro("K2-BARRA-CURTA", f"{v.nome}: trecho deformável sem comprimento entre os apoios", v.id)
                 continue
+            molas = [m for m in (mola_i, mola_j) if m is not None and m.comprimento > 0.0]
+            if molas and sum(m.comprimento for m in molas) >= fim - ini - 1e-9:
+                # T.1b3 (D-795, hipótese conservadora, a confirmar no TQS): trecho deformável menor que os trechos P1
+                # (pilares quase encostados). O trecho deformável inteiro fica flexível, repartido entre as pontas com
+                # P1: a ligação mais flexível possível, que aumenta o momento positivo dos vãos e a flecha (lado da
+                # segurança, como a D-473); 2 % no meio ficam com a seção da viga para o solver ter o trecho central
+                parte = P1_FRACAO_CURTA * (fim - ini) / len(molas)
+                mola_i = replace(mola_i, comprimento=parte) if mola_i is not None and mola_i.comprimento > 0 else mola_i
+                mola_j = replace(mola_j, comprimento=parte) if mola_j is not None and mola_j.comprimento > 0 else mola_j
+                self.aviso("K2-P1-CURTA", f"{v.nome}: trecho deformável de {100 * (fim - ini):.1f} cm entre os apoios, "
+                           "menor que os trechos flexíveis P1; o trecho inteiro fica flexível (hipótese conservadora, "
+                           "D-795)", v.id)
             lib_i = ROTULA_Y if any(rot for _o, _p, rot in ea.encontros) else LIVRE
             lib_j = ROTULA_Y if any(rot for _o, _p, rot in eb.encontros) else LIVRE
             self.barra("portico", nos[k], nos[k + 1], (0.0, 0.0, 1.0), secao, mat,
@@ -793,8 +806,8 @@ class _Gerador:
         Leqv = mín(LEPMOV·bw; Lapo), Capo = dimensão do pilar na direção da viga, Lapo = a perpendicular, Σ(1/Lᵢ) dos
         lances do pilar que chegam ao nó (abaixo e acima), E_grelha/E_pórtico = 1/portico_fator_modulo (a grelha usa
         Ecs, D-261). O 0,75 e o 0,10 são medidos (todos os apoios do CT-D1 batem), sem fonte escrita do TQS. Pilar sem
-        eixo de simetria na direção da viga ou viga inclinada em relação aos lados: sem fórmula (K2-P1-SEM-FORMULA), o
-        solver bloqueia."""
+        pilar poligonal (L, U, T): Capo e Lapo pelas cordas no apoio (D-375, como a mola G7); viga inclinada em pilar
+        retangular pelas cordas (T.1b3, D-795)."""
         from estructo.analitico import grelha as gr          # (import aqui: a grelha importa este módulo)
         lepmov, redmol = self.p("portico_lepmol"), self.p("portico_redmol")
         texto = "P1: trecho de 0,10 m com a inércia do pilar equivalente (medida no CT-D1, D-188)"
@@ -806,12 +819,18 @@ class _Gerador:
             return sem
         cx, cy = pg.centroide(poli)
         locais = [((x - cx) * t[0] + (y - cy) * t[1], (x - cx) * n[0] + (y - cy) * n[1]) for x, y in poli]
-        pr = sec.propriedades_poligono(locais)
-        if abs(pr.iyz) > 1e-3 * max(pr.iy, pr.iz) or gr._inclinacao_no_retangulo(poli, t) is not None:
-            self.aviso("K2-P1-SEM-FORMULA", f"{viga.nome} no {est.pilar_nome}: pilar sem eixo de simetria na direção "
-                       "da viga ou viga inclinada em relação aos lados; trecho flexível P1 sem fórmula medida (D-188), "
-                       "o solver bloqueia", est.pilar_id)
-            return sem
+        inclinada = gr._inclinacao_no_retangulo(poli, t)
+        cordas = None
+        circular = getattr(self.pilares_por_id.get(est.pilar_id), "forma", "") == "Circular"
+        if not circular and not gr._eh_retangulo(poli):
+            # D-375: pilar poligonal (L, U, T): Capo e Lapo pelas cordas no apoio, a mesma regra da mola G7 da grelha
+            # (`grelha.cordas_no_apoio`). Conferido no .POR do TQS V26 (29/11/2026): com o Capo e o Lapo do GREFOR.LST a
+            # inércia do trecho de 0,10 m bate com 0,75·Leqv·Capo³/12·Σ/REDMOL·(E_grelha/E_pórtico) na L e na U
+            cordas = gr.cordas_no_apoio(poli, _ponto_em(eixo, s), t)
+            if cordas is None:
+                self.aviso("K2-P1-SEM-FORMULA", f"{viga.nome} no {est.pilar_nome}: o eixo da viga não corta o pilar "
+                           "poligonal; trecho flexível P1 sem fórmula (D-375), o solver bloqueia", est.pilar_id)
+                return sem
         # U.11d: as barras das lâminas de um trecho têm os mesmos nós; o lance conta uma vez
         lances = [math.dist(self.xyz(a), self.xyz(b)) for a, b in {(b.no_i, b.no_j) for b in self.barras
                   if est.pilar_no in (b.no_i, b.no_j) and b.origem[0].motivo == "lance_pilar"}]
@@ -820,6 +839,21 @@ class _Gerador:
             return sem
         capo = max(u for u, _w in locais) - min(u for u, _w in locais)
         lapo = max(w for _u, w in locais) - min(w for _u, w in locais)
+        if inclinada is not None:
+            # T.1b3 (D-795, hipótese a confirmar no TQS): as cordas do pilar ao longo e através da viga, a regra que a
+            # D-794 mediu para a mola G7 no GREFOR.LST (P13 19 × 30, viga a 33,4°)
+            cos_phi, a_t, a_n = inclinada
+            sin_phi = math.sqrt(max(0.0, 1.0 - cos_phi ** 2))
+            capo = min(a_t / cos_phi, a_n / sin_phi if sin_phi > 1e-12 else math.inf)
+            lapo = min(a_n / cos_phi, a_t / sin_phi if sin_phi > 1e-12 else math.inf)
+            self.aviso("K2-P1-INCLINADA", f"{viga.nome} no {est.pilar_nome}: viga a "
+                       f"{math.degrees(math.acos(cos_phi)):.1f}° do lado do pilar; trecho flexível P1 com Capo e Lapo pelas "
+                       "cordas do pilar (hipótese da D-795, medida só na grelha, D-794)", est.pilar_id)
+        if cordas is not None:
+            capo, lapo = cordas
+            self.aviso("K2-P1-CORDAS", f"{viga.nome} no {est.pilar_nome}: trecho flexível P1 com Capo × Lapo = "
+                       f"{capo:.3f} × {lapo:.3f} m pelas cordas do pilar no apoio (regra medida no TQS V26, D-375)",
+                       est.pilar_id)
         leqv = min(lepmov * viga.b, lapo)
         inercia = self.p("portico_p1_fator_inercia") * leqv * capo ** 3 / 12.0 * soma / redmol / self.p("portico_fator_modulo")
         return ct.MolaLigacao(texto, lepmov, redmol, True, comprimento=self.p("portico_p1_comprimento"), inercia=inercia)

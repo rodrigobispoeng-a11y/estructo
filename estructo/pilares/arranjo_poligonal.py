@@ -345,7 +345,8 @@ def catalogo_poligonal(secao, *, bitolas, cobrimento: float = 0.03, estribo_mm: 
 def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrimento: float = 0.03,
                             estribo_mm: float = 5.0, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = True,
                             fator_vertice: float = 1.25, gama_n: float = 1.0, torcao: dict | None = None,
-                            catalogo=None, circular: bool = False, aceita=None, aceita_secao=None, **kw_lance):
+                            catalogo=None, circular: bool = False, aceita=None, aceita_secao=None,
+                            pilar_padrao: dict | None = None, **kw_lance):
     """Arranjo de menor peso do `catalogo_poligonal` que passa no detalhamento (U.10a, com a D-301) e em todas as
     seções do lance com a 2ª ordem pelo método geral (`lance_metodo_geral`, U.10b2d), refeitas por arranjo (a lei
     M-1/r depende da armadura). `lance.secao` dá o concreto e o contorno; as barras dela são ignoradas.
@@ -354,6 +355,9 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
     com a Asl de torção descontada (`transversal_poligonal.secao_sem_torcao_poligonal`, 17.7.1.2), e o As,mín também.
     `catalogo` (U.10b2l): outro catálogo (o `catalogo_circular`), com `circular=True` no detalhamento.
     `aceita` (U.10b2n) e `aceita_secao` (U.11b2b2): como em `arranjos.menor_arranjo`.
+    `pilar_padrao` (PG.14, só com `circular`): argumentos de `secoes_lance.analisar_lance_pilar_padrao` (`metodo`,
+    `caso_d`, `altera_mb_tqs`); a 2ª ordem do arranjo sai pelo pilar-padrão da seção circular e, fora do domínio dele
+    (λ > 90, armadura não simétrica nos dois eixos), pelo método geral, como sem a opção.
     Devolve `arranjos.Escolha`; SemArranjo se nenhum passa."""
     from dataclasses import replace
 
@@ -365,6 +369,7 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
         _verificar_grupos,
     )
     from estructo.pilares.lance_metodo_geral import analisar_lance_metodo_geral
+    from estructo.pilares.esbeltez import M1D_MIN_COEF
     from estructo.pilares.pilar_padrao import ForaDoDominio
     from estructo.pilares.transversal_poligonal import secao_sem_torcao_poligonal
     from estructo.pilares.verificacao import verificar_arranjo
@@ -375,14 +380,25 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
     if not cat:
         raise SemArranjo("nenhum arranjo cabe na seção")
 
+    def analisar(la, es):
+        if pilar_padrao is not None and circular:
+            from estructo.pilares.secoes_lance import analisar_lance_pilar_padrao
+            try:
+                return analisar_lance_pilar_padrao(la, es, rotacao, verificar=False, circular=True,
+                                                   m1d_min_coef=kw_lance.get("m1d_min_coef", M1D_MIN_COEF),
+                                                   **pilar_padrao)[0]
+            except ForaDoDominio:
+                pass                              # λ > 90 ou armadura não simétrica: o método geral, como sem a opção
+        return analisar_lance_metodo_geral(la, es, rotacao, verificar=False, **kw_lance)[0]
+
     def secoes_de(la):
-        ss, _ = analisar_lance_metodo_geral(la, esforcos, rotacao, verificar=False, **kw_lance)
+        ss = analisar(la, esforcos)
         if gama_n == 1.0:
             return ss
         g = gama_n
         entrada = [replace(e, N=e.N * g, Mx=e.Mx * g, My=e.My * g, Vx=e.Vx * g, Vy=e.Vy * g, T=e.T * g)
                    for e in esforcos]
-        sb, _ = analisar_lance_metodo_geral(la, entrada, rotacao, verificar=False, **kw_lance)
+        sb = analisar(la, entrada)
         gtxt = f"{g:.3f}".replace(".", ",")
         return _majorar(ss, g) + tuple(replace(s, porque=f"{s.porque}; entrada × γn = {gtxt} (13.2.3, D-300)")
                                        for s in sb)

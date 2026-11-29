@@ -73,6 +73,16 @@ class Ferro:
     # planta de lajes (22/11/2026): ponto do trecho reto em que a chamada se centra (None = no meio do trecho), para
     # ela sair do cruzamento com a barra da outra direção
     meio_chamada: list | None = None
+    # planta de lajes, L.10n5 (cantos da laje lisa sem viga, pedido de 28/11/2026): a chamada numa linha, horizontal,
+    # fora da laje, com a base neste ponto e alinhada por `alinhamento_chamada_externa` (0 = começa no ponto, 0,5 =
+    # centrada, 1 = termina nele), e uma linha de chamada até a ponta mais perto do trecho reto da barra
+    chamada_externa: list | None = None
+    alinhamento_chamada_externa: float = 0.5
+    angulo_chamada_externa: float = 0.0                # rad: π/2 = em pé, lendo de baixo para cima
+    # L.10n5 (regra dos textos afastados das linhas, 29/11/2026): o comprimento do retorno do U da borda livre fica
+    # do lado de fora do retorno (+1) ou de dentro do U (−1), na fração `fracao_texto_retorno` do retorno
+    lado_texto_retorno: float = 1.0
+    fracao_texto_retorno: float = 0.5
     # planta de lajes, negativo de continuidade (22/11/2026): a chamada fica numa das metades (fora da viga) e o
     # comprimento do trecho reto na outra; `vao_chamada` (m) é o comprimento livre para decidir uma ou duas linhas
     meio_reta: list | None = None
@@ -119,6 +129,9 @@ class Ferro:
     # pedido do Eng. Rodrigo (23/11/2026): o grip da faixa a desloca só na direção da distribuição (perpendicular ao
     # trecho reto do ferro; no estribo, a da própria faixa); marcada «inclinada», segue a direção dela, inclinada
     faixa_inclinada: bool = False
+    # pedido do Eng. Rodrigo (28/11/2026): na planta, o estribo da nervura fica indicado por um hexágono com o número
+    # do detalhe dentro (o `chamada` é o topo do meio dele); a descrição do ferro vai no detalhe abaixo da planta
+    simbolo_detalhe: int = 0
 
 
 CAMPOS_DOS_GANCHOS = ("bitola", "aco", "pino", "uso")
@@ -258,7 +271,7 @@ def deslizar_na_faixa(f: Ferro, ponto) -> None:
     t = (float(ponto[0]) - m[0]) * u[0] + (float(ponto[1]) - m[1]) * u[1]
     dx, dy = u[0] * t, u[1] * t
     f.pontos = [(float(x) + dx, float(y) + dy) for x, y in f.pontos]
-    for campo in ("chamada", "meio_chamada", "meio_reta"):
+    for campo in ("chamada", "meio_chamada", "meio_reta", "chamada_externa"):
         q = getattr(f, campo, None)
         if q is not None:
             setattr(f, campo, [float(q[0]) + dx, float(q[1]) + dy])
@@ -635,6 +648,21 @@ def _angulo_legivel(u) -> float:
     return (a + math.pi) % (2 * math.pi) - math.pi
 
 
+def raio_hexagono_mm() -> float:
+    """Raio (centro ao vértice, mm no papel) do hexágono do número do detalhe: a altura (√3·R) cabe o número com
+    folga de meia altura de texto em cima e embaixo."""
+    return 2.0 * _altura("texto.corrente") / math.sqrt(3.0)
+
+
+def simbolo_hexagono(cx: float, topo: float, mm: float):
+    """Hexágono de lados em cima e embaixo, com o topo no ponto (cx, topo) (m, escala `mm` m por mm de papel)."""
+    from estructo.desenho.detalhes_tipicos import Primitiva
+    r = raio_hexagono_mm() * mm
+    cy = topo - math.sqrt(3.0) / 2.0 * r
+    pts = [(cx + r * math.cos(math.radians(60 * k)), cy + r * math.sin(math.radians(60 * k))) for k in range(6)]
+    return Primitiva("Polilinha", pts, fechada=True)
+
+
 def _texto(texto, ponto, angulo, altura):
     from estructo.modelo.elementos import DesenhoPlanta
     return DesenhoPlanta(tipo="Texto", pontos=[ponto], texto=texto, altura_texto=altura, angulo=angulo,
@@ -837,31 +865,61 @@ def _textos_laje(f: Ferro, mm: float) -> list:
 
     cham = texto_chamada(f, formato=FORMATO_LAJE)
     k = cham.find(" C/") if " C/" in cham else cham.find(" C=")
+    externa = getattr(f, "chamada_externa", None)
+    if externa is not None:
+        w = largura_do_texto(cham, alt) * mm
+        # o ponto de inserção do texto da planta de lajes é o meio da base
+        ang_e = getattr(f, "angulo_chamada_externa", 0.0)
+        d_ = (0.5 - getattr(f, "alinhamento_chamada_externa", 0.5)) * w
+        saida = [_texto(cham, (float(externa[0]) + math.cos(ang_e) * d_, float(externa[1]) + math.sin(ang_e) * d_),
+                        ang_e, alt)]
+        cham = ""
     # uma linha se a chamada cabe no trecho reto; quebrada em duas se o ferro é curto (pedido de 21/11/2026)
     livre = comp[i] if f.vao_chamada is None else f.vao_chamada
-    if largura_do_texto(cham, alt) * mm <= livre or k <= 0:
+    if f.chamada_uma_linha or largura_do_texto(cham, alt) * mm <= livre or k <= 0:
         l1, l2 = cham, ""
     else:
         l1, l2 = cham[:k], cham[k + 1:]
-    saida = []
+    saida = saida if externa is not None else []
+    meio_reta = meio
+    larg_cham = largura_do_texto(l1, alt) * mm
+    dobras = [j for j in (0, len(comp) - 1) if j != i and comp[j] > 1e-9]
+    if f.chamada_uma_linha and not l2 and larg_cham > comp[i] and len(dobras) == 1:
+        # ferro curto com dobra só na viga (negativo de borda): a chamada começa na ponta da viga e corre para dentro
+        # da laje, como na prancha 016 do escritório («22 N2 φ 6.3 C/15 C=120» sobre a barra de 108; D-960)
+        pv, po = (a, b) if dobras[0] < i else (b, a)
+        d = math.dist(pv, po)
+        meio = (pv[0] + (po[0] - pv[0]) / d * larg_cham / 2, pv[1] + (po[1] - pv[1]) / d * larg_cham / 2)
     if fora > 0:            # acima do ferro (no sentido de leitura): a última linha junto da barra
         bases = ((l1, af + ent), (l2, af)) if l2 else ((l1, af),)
         base_reta = -(af + alt)
     else:
         bases = ((l1, -(af + alt)), (l2, -(af + alt + ent)))
         base_reta = af
-    saida += [_texto(t, em(y), ang, alt) for t, y in bases if t]
+    saida += [_texto(t, em(y, meio), ang, alt) for t, y in bases if t]
     if f.chamada_so_marca:                  # só a posição, paralela à barra (reforço do shaft, 22/11/2026 13h39)
         return saida
+    if len(comp) == 1:                      # barra reta: o C= já é o comprimento (prancha 016 do escritório, D-960)
+        return saida
     saida.append(_texto(f"{round(comp[i] * 100):d}",
-                        em(base_reta, tuple(f.meio_reta) if f.meio_reta is not None else meio), ang, alt))
-    for j in (0, len(comp) - 1):            # dobras: o comprimento além da ponta, no meio da dobra
+                        em(base_reta, tuple(f.meio_reta) if f.meio_reta is not None else meio_reta), ang, alt))
+    # dobras: o comprimento além da ponta, no meio da dobra; L.10n5 (borda livre, D-504): a dobra e o retorno para
+    # dentro, cada um com o seu comprimento; o retorno (paralelo ao trecho reto) leva o texto do lado de fora dele
+    for j in range(len(comp)):
         if j == i or comp[j] < 1e-9:
             continue
         p0, p1 = pts[j], pts[j + 1]
         md = ((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2)
         t = f"{round(comp[j] * 100):d}"
-        lado = 1.0 if (md[0] - meio[0]) * u[0] + (md[1] - meio[1]) * u[1] > 0 else -1.0
+        uj = _unit(p0, p1)
+        if abs(uj[0] * u[1] - uj[1] * u[0]) < 1e-6:          # paralelo ao trecho reto: o retorno
+            lado_n = 1.0 if (md[0] - meio_reta[0]) * nrm[0] + (md[1] - meio_reta[1]) * nrm[1] > 0 else -1.0
+            lado_n *= -1.0 if getattr(f, "lado_texto_retorno", 1.0) < 0 else 1.0
+            fr = float(getattr(f, "fracao_texto_retorno", 0.5))
+            pr = (p0[0] + fr * (p1[0] - p0[0]), p0[1] + fr * (p1[1] - p0[1]))
+            saida.append(_texto(t, em(af if lado_n > 0 else -(af + alt), pr), ang, alt))
+            continue
+        lado = 1.0 if (md[0] - meio_reta[0]) * u[0] + (md[1] - meio_reta[1]) * u[1] > 0 else -1.0
         dx = lado * (af + largura_do_texto(t, alt) / 2) * mm
         saida.append(_texto(t, em(-alt / 2, md, dx), ang, alt))
     return saida
@@ -995,7 +1053,8 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
             faixa += [Primitiva("Círculo", [cruz], raio=r * mm) for r in CRUZAMENTO_LAJE_RAIOS_MM]
         ang = _angulo_legivel(u)
         nrm = (-math.sin(ang), math.cos(ang))
-        # a largura junto da ponta direita da faixa no sentido de leitura, acima da linha (pedido de 21/11/2026)
+        # a largura junto da ponta direita da faixa no sentido de leitura, acima da linha (pedido de 21/11/2026); a
+        # faixa de estribos das nervuras (D-501) não leva a largura: a chamada já dá quantidade e espaçamento
         from estructo.desenho.fonte_romans import largura_do_texto
         texto = f"({round(fx.comprimento * 100):d})"
         alt = _altura("texto.faixa")
@@ -1005,7 +1064,8 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
         recuo = (recuo_texto_faixa_laje_mm(f) + largura_do_texto(texto, alt) / 2) * mm
         meio = (ponta[0] - lx[0] * recuo + nrm[0] * AFASTAMENTO_TEXTO_LAJE_MM * mm,
                 ponta[1] - lx[1] * recuo + nrm[1] * AFASTAMENTO_TEXTO_LAJE_MM * mm)
-        textos.append(_texto(texto, meio, ang, alt))
+        if not e_estribo(f):
+            textos.append(_texto(texto, meio, ang, alt))
     elif fx is not None and f.faixa_desenhada:
         faixa.append(Primitiva("Linha", [fx.inicio, fx.fim]))
         u = _unit(fx.inicio, fx.fim) if fx.comprimento > 1e-9 else (1.0, 0.0)
@@ -1039,10 +1099,34 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
             texto = texto_faixa_escritorio(f) if formato == FORMATO_ESCRITORIO else ds.texto_faixa(fx, f.marca, f.bitola)
             textos.append(_texto(texto, meio, ang, _altura("texto.faixa")))
     retas = [p for p in eixo if p.tipo == "Linha"]
-    if formato == FORMATO_LAJE and f.chamada is None and len(f.pontos) >= 2:
+    # planta de lajes: a chamada com lado imposto (`chamada_abaixo_mm`, barras da borda livre, L.10n5) vai pelo ramo
+    # geral, numa linha e sem o comprimento repetido
+    if formato == FORMATO_LAJE and f.chamada is None and f.chamada_abaixo_mm is None and len(f.pontos) >= 2:
         textos += _textos_laje(f, mm)
+        if getattr(f, "chamada_externa", None) is not None:
+            # a linha de chamada: da chamada de fora da laje até a ponta mais perto do trecho reto (L.10n5)
+            pts = [tuple(map(float, p)) for p in f.pontos]
+            i = max(range(len(pts) - 1), key=lambda k: math.dist(pts[k], pts[k + 1]))
+            ex, ey = map(float, f.chamada_externa)
+            alvo = min((pts[i], pts[i + 1]), key=lambda q: math.dist(q, (ex, ey)))
+            alt = _altura("texto.corrente")
+            ax = getattr(f, "alinhamento_chamada_externa", 0.5)
+            ang_e = getattr(f, "angulo_chamada_externa", 0.0)
+            ut, nt = (math.cos(ang_e), math.sin(ang_e)), (-math.sin(ang_e), math.cos(ang_e))
+            if ax == 0.5:
+                ini = (ex, ey - 0.5 * mm) if ey > alvo[1] else (ex, ey + (alt + 0.5) * mm)
+            else:
+                sg = 0.5 if ax == 1 else -0.5
+                ini = (ex + (ut[0] * sg + nt[0] * alt / 2) * mm, ey + (ut[1] * sg + nt[1] * alt / 2) * mm)
+            faixa.append(Primitiva("Linha", [ini, alvo]))
         return Representacao(eixo, faixa, textos)
-    if f.chamada is not None:
+    if f.chamada is not None and f.simbolo_detalhe:
+        textos.append(_texto(str(f.simbolo_detalhe), (0.0, 0.0), 0.0, _altura("texto.corrente")))
+        cx, cy = f.chamada
+        faixa.append(simbolo_hexagono(cx, cy, mm))
+        r = raio_hexagono_mm() * mm
+        textos[-1].pontos = [(cx, cy - math.sqrt(3.0) / 2.0 * r - _altura("texto.corrente") * mm / 2.0)]
+    elif f.chamada is not None:
         altura = _altura("texto.corrente")
         cham = texto_chamada(f, formato=formato)
         k = cham.find(" C/") if " C/" in cham and not f.chamada_quebra_no_comprimento else cham.find(" C=")

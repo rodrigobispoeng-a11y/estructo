@@ -43,7 +43,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from estructo.fundacoes.blocos.contrato import Bloco, Carregamento, peso_proprio
+from estructo.fundacoes.blocos.contrato import Bloco, Carregamento, fator_do_peso, peso_proprio
 
 TOL = 1e-9
 
@@ -100,7 +100,7 @@ def resultantes(bloco: Bloco, carga: Carregamento) -> tuple[np.ndarray, np.ndarr
         M += np.array([e.Mx, e.My, e.T]) + np.cross(r, f)
     if carga.com_peso_proprio:
         w, cx, cy = peso_proprio(bloco)
-        f = np.array([0.0, 0.0, -w * carga.fator_peso_proprio])
+        f = np.array([0.0, 0.0, -w * fator_do_peso(bloco, carga)])
         r = np.array([cx, cy, bloco.altura / 2]) - O
         F += f
         M += np.cross(r, f)

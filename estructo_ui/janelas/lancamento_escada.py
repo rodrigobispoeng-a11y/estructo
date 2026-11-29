@@ -13,6 +13,7 @@ from estructo.modelo import elementos as el
 from estructo.modelo.niveis import NivelVinculado
 from estructo_ui.entrada import BarraAplicarCancelar, CampoEscolha
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 NOTA = ("Depois de aplicar: clique o elemento onde a escada <b>nasce</b> (viga, pilar, laje, muro ou bloco; na viga o "
         "ponto trava no eixo), <b>botão direito</b> ou Enter troca para a planta onde ela <b>morre</b> e clique o "
@@ -70,11 +71,11 @@ class DialogoEscada(QDialog):
         coluna.addLayout(form)
         nota = QLabel(NOTA)
         nota.setWordWrap(True)
-        nota.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(nota)
         self.erro = QLabel()
         self.erro.setObjectName("erroDialogoEscada")
-        self.erro.setStyleSheet(f"color:{CORES.vermelho};")
+        pintar(self.erro, lambda: f"color:{CORES.vermelho};")
         self.erro.setWordWrap(True)
         coluna.addWidget(self.erro)
         self.barra = BarraAplicarCancelar()

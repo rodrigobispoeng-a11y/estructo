@@ -218,10 +218,11 @@ def test_memoria_da_nervurada():
     assert "VRd1" in texto and "14.6.2.2" in texto and "negativo de borda" in texto.lower()
 
 
-def test_capitel_fica_com_erro():
+def test_capitel_nao_retangular_fica_com_erro():
+    # fatia 8 (D-502): o capitel retangular é dimensionado (tests/test_laje_nervurada_macico.py); outro polígono não
     from estructo.lajes import processamento as lpr
     proj, ed, cob = caso()
-    cob.lajes[0].nervura.capiteis = [_retangulo(0.1, 0.1, 1.0, 1.0)]
+    cob.lajes[0].nervura.capiteis = [[(0.1, 0.1), (1.0, 0.1), (1.2, 1.0), (0.1, 1.0)]]
     assert "capitel" in lpr.processar_pavimento(proj, ed, cob.id).lajes[cob.lajes[0].id].erro
 
 

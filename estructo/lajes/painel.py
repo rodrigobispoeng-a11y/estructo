@@ -40,6 +40,12 @@ class Apoio:
     vizinha_id: str = ""
     vizinha: str = ""
 
+    @property
+    def livre(self) -> bool:
+        """L.10n5 (D-504): borda livre da laje lisa nervurada (sem viga; b = 0, a ponta da barra a um cobrimento da
+        borda)."""
+        return not self.viga_id
+
 
 @dataclass(frozen=True)
 class Painel:
@@ -114,9 +120,11 @@ def _sobre(a, b, p, q) -> float:
     return max(0.0, min(L, t[1]) - max(0.0, t[0]))
 
 
-def painel(edificio, pavimento, laje, cobrimento_viga, lambda_lim: float = 2.0) -> Painel:
+def painel(edificio, pavimento, laje, cobrimento_viga, lambda_lim: float = 2.0,
+           cobrimento_borda: float | None = None) -> Painel:
     """O painel da `laje` (já lida na ocorrência, `pavimento_tipo.ler`) com as vigas do `pavimento` nos lados.
-    `cobrimento_viga(viga) -> m`."""
+    `cobrimento_viga(viga) -> m`. L.10n5 (D-504): com `cobrimento_borda` (laje lisa nervurada), o lado sem viga vira
+    borda livre (`Apoio.livre`, b = 0, a barra para a esse cobrimento da borda); sem ele, erro (maciça: L.7c)."""
     pts = [tuple(map(float, p)) for p in laje.contorno]
     if len(pts) > 4:      # vértices colineares no contorno (o modelador corta nas vigas que chegam)
         pts = [p for i, p in enumerate(pts)
@@ -139,6 +147,11 @@ def painel(edificio, pavimento, laje, cobrimento_viga, lambda_lim: float = 2.0) 
             cobre = sum(_sobre(a, b, p, q) for p, q in zip(v.pontos, v.pontos[1:]))
             if cobre > (melhor[0] if melhor else 0.0):
                 melhor = (cobre, v)
+        if (melhor is None or melhor[0] < comp - 1e-3) and cobrimento_borda is not None:
+            # sem viga nenhuma no lado: borda livre; viga cobrindo só um pedaço continua erro
+            if melhor is None or melhor[0] <= 1e-3:
+                apoios[lado] = Apoio(lado, "", "", 0.0, float(cobrimento_borda))
+                continue
         if melhor is None or melhor[0] < comp - 1e-3:
             raise ErroPainel(f"{laje.nome}: o lado {lado} não está todo sobre uma viga (borda livre fica para a L.7c)")
         v = melhor[1]

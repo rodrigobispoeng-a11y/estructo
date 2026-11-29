@@ -16,7 +16,6 @@ diferença no desfazer (MCP: os mesmos dois passos).
 from __future__ import annotations
 
 import copy
-
 from dataclasses import dataclass, field
 
 FORMAS = "formas"
@@ -27,6 +26,7 @@ CATEGORIAS = (                                  # (chave, rótulo); as armaduras
     ("perspectivas", "Perspectivas da estrutura"),     # G.10 (26/11/2026): as quatro quinas do edifício em 3D
 )
 PERSPECTIVAS = "perspectivas"
+VAZIO_MINIMO_MM = 40.0          # vazio da coluna do carimbo que recebe detalhes ampliados (28/11/2026)
 ROTULOS = dict(CATEGORIAS)
 
 
@@ -249,15 +249,48 @@ def _folha_de_perspectivas(edificio, escritorio: bool, criterios=None):
     # a outra opção: a largura toda da moldura, acima do carimbo e da NOTA (a que der figuras maiores fica)
     notas = (p.reservas or {}).get("notas")
     _larg_n, alt_n = pf.tamanho_da_nota_mm()
-    base = (notas[3] if notas is not None else p.carimbo[3]) + (0.0 if notas is not None else alt_n + 2 * a)
-    if base < p.moldura[3] - 4 * a:
-        areas.append((p.moldura[0], max(base, y0), p.moldura[2], p.moldura[3]))
     estilo = pv.EstiloPerspectiva.de_dict(getattr(c, "estilo_perspectiva", None) or None)
+    # G.10b2: a perspectiva isolada do pavimento na coluna do carimbo, acima da NOTA (no alto à direita, como a
+    # prancha 001); com ela, as quatro quinas ficam só na faixa à esquerda do carimbo
+    pavimento = pf.pavimento_isolado(edificio, estilo)
+    coluna = notas or (p.carimbo[0], p.carimbo[3], p.carimbo[2], p.moldura[3])
+    # G.10b4: o QR code do modelo 3D com as INSTRUÇÕES logo acima da NOTA (com o link do modelo nos critérios)
+    doc_qr = None
+    if estilo.link_modelo:
+        larg_q, _alt_q = pf.tamanho_do_qr_mm()
+        if larg_q <= coluna[2] - coluna[0] - a:
+            doc_qr = pf.documento_do_qr(estilo.link_modelo)
+    alt_qr = (pf.tamanho_do_qr_mm()[1] + 2 * a) if doc_qr is not None else 0.0
+    area_pav = (coluna[0], coluna[1] + alt_n + 3 * a + alt_qr, coluna[2], p.moldura[3])
+    doc_pav = None
+    if pavimento is not None and area_pav[3] - area_pav[1] > 8 * a:
+        try:
+            doc_pav = pf.documento_do_pavimento(edificio, pavimento, area_pav[2] - area_pav[0] - 2 * a,
+                                                area_pav[3] - area_pav[1] - 2 * a, estilo)
+        except ValueError:
+            doc_pav = None
+    base = (notas[3] if notas is not None else p.carimbo[3]) + (0.0 if notas is not None else alt_n + 2 * a)
+    if base < p.moldura[3] - 4 * a and doc_pav is None:
+        areas.append((p.moldura[0], max(base, y0), p.moldura[2], p.moldura[3]))
+    # 28/11/2026: o vazio da coluna do carimbo entre o pavimento isolado e o QR/NOTA recebe os detalhes ampliados
+    vazio = None
+    if doc_pav is not None:
+        from estructo.desenho.documento import caixa as _cx
+        cp = _cx(doc_pav)
+        kp = 1000.0 / doc_pav.escala
+        altura_pav = (cp[3] + pf.ALTURA_TITULO_PAVIMENTO_MM / 2 * doc_pav.escala / 1000.0 - cp[1]) * kp
+        vazio = (coluna[0] + a, area_pav[1], coluna[2] - a, area_pav[3] - a - altura_pav - a)
+        if vazio[3] - vazio[1] < VAZIO_MINIMO_MM:
+            vazio = None
     opcoes = []
     for area in areas:
+        extra = None
+        if vazio is not None and area is areas[0]:
+            x0a, ya = area[0] + a, area[3] - a                      # o canto de cima à esquerda da área
+            extra = (vazio[0] - x0a, ya - vazio[3], vazio[2] - x0a, ya - vazio[1])
         try:
-            opcoes.append((pf.documento(edificio, area[2] - area[0] - 2 * a, area[3] - area[1] - 2 * a, estilo),
-                           area))
+            opcoes.append((pf.documento(edificio, area[2] - area[0] - 2 * a, area[3] - area[1] - 2 * a, estilo,
+                                        area_extra_mm=extra), area))
         except ValueError:
             continue
     if not opcoes:
@@ -267,7 +300,10 @@ def _folha_de_perspectivas(edificio, escritorio: bool, criterios=None):
     difs = []
     edificio.folhas.append(folha)                      # a vista precisa da folha (tirada de novo por quem chama)
     try:
-        for d in (doc, nota):
+        # 28/11/2026 15h30 Cuiabá: cada perspectiva (com as chamadas e os detalhes dela) e o título são desenhos
+        # próprios na folha, que se arrastam e trocam de escala sozinhos; na montagem, todos na mesma origem
+        partes = pf.separar(doc)
+        for d in (*partes, nota):
             dif = fl.documento_no_projeto(edificio, d)
             cm.aplicar(edificio, dif)
             difs.append(dif)
@@ -275,9 +311,25 @@ def _folha_de_perspectivas(edificio, escritorio: bool, criterios=None):
         k = 1000.0 / doc.escala
         topo = cx[3] + pf.ALTURA_TITULO_MM / 2 * doc.escala / 1000.0       # o título passa meia altura do ponto
         pos = (esquerda[0] + a + cx[0] * k, esquerda[3] - a - (topo - cx[1]) * k)
-        dif = fl.inserir_vista(edificio, folha.id, doc.id, posicao=pos, criterios=c)
-        cm.aplicar(edificio, dif)
-        difs.append(dif)
+        ref = fl._referencia(doc)
+        zero = (pos[0] - ref[0] * k, pos[1] - ref[1] * k)        # o ponto (0, 0) do documento no papel
+        for d in partes:
+            r = fl._referencia(d)
+            dif = fl.inserir_vista(edificio, folha.id, d.id, posicao=(zero[0] + r[0] * k, zero[1] + r[1] * k),
+                                   criterios=c)
+            cm.aplicar(edificio, dif)
+            difs.append(dif)
+        if doc_pav is not None:                        # no alto da coluna, alinhado à esquerda dela
+            dif = fl.documento_no_projeto(edificio, doc_pav)
+            cm.aplicar(edificio, dif)
+            difs.append(dif)
+            cp = dd_caixa(doc_pav)
+            kp = 1000.0 / doc_pav.escala
+            topo_p = cp[3] + pf.ALTURA_TITULO_PAVIMENTO_MM / 2 * doc_pav.escala / 1000.0
+            pos_p = (area_pav[0] + a + cp[0] * kp, area_pav[3] - a - (topo_p - cp[1]) * kp)
+            dif = fl.inserir_vista(edificio, folha.id, doc_pav.id, posicao=pos_p, criterios=c)
+            cm.aplicar(edificio, dif)
+            difs.append(dif)
         cn = dd_caixa(nota)
         kn = 1000.0 / nota.escala
         amm = (cn[3] - cn[1]) * kn
@@ -287,6 +339,17 @@ def _folha_de_perspectivas(edificio, escritorio: bool, criterios=None):
         pos_n = (area[0] + a / 2 + cn[0] * kn, min(area[1] + a, p.moldura[3] - a - amm))
         if larg_n <= area[2] - area[0] - a / 2:
             dif = fl.inserir_vista(edificio, folha.id, nota.id, posicao=pos_n, criterios=c)
+            cm.aplicar(edificio, dif)
+            difs.append(dif)
+        if doc_qr is not None:                         # G.10b4: acima da NOTA, alinhado à esquerda dela
+            dif = fl.documento_no_projeto(edificio, doc_qr)
+            cm.aplicar(edificio, dif)
+            difs.append(dif)
+            cq = dd_caixa(doc_qr)
+            kq = 1000.0 / doc_qr.escala
+            base_q = pos_n[1] + amm + 2 * a                # o pé das instruções a 2 afastamentos do topo da NOTA
+            pos_q = (area[0] + a / 2 + cq[0] * kq, base_q)
+            dif = fl.inserir_vista(edificio, folha.id, doc_qr.id, posicao=pos_q, criterios=c)
             cm.aplicar(edificio, dif)
             difs.append(dif)
     finally:

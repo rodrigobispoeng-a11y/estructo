@@ -69,3 +69,16 @@ def test_faixa_da_abertura_e_laje_sem_enchimentos():
     avisos = en.avisos_de_enchimentos(projeto, ed, None)
     assert _codigos(avisos) == [("ENC-05", laje.id)] and avisos[0].gravidade == av.AVISO
     assert all(av.Aviso.de_dicionario(x.para_dicionario()) == x for x in avisos)
+
+
+def test_vazio_continuo_da_unidirecional_nao_e_peca():
+    """T.1b (Guilherme-Anna importado do TQS): nervurada unidirecional com a fôrma sem comprimento de bloco tem o vazio
+    contínuo entre as nervuras (D-521); ele não é peça para os ENC-02/03 (antes, o Clipper travava a Central)."""
+    from estructo.modelo import elementos as el
+    from estructo.modelo.formas_nervura import FormaNervura
+    projeto, ed, laje = _projeto()
+    forma = FormaNervura("LDF L1", "TQS (LDF)", "unidirecional", 0.12, 0.42, 0.30, 0.33)
+    laje.tipo = "Nervurada"
+    laje.nervura = el.NervuraLaje(forma, 0.04, 0.0, 0.0, [el.VazioLaje((1.0, 1.0), 0.0, 0.0),
+                                                          el.VazioLaje((1.0, 1.42), 0.0, 0.0)])
+    assert en.avisos_de_enchimentos(projeto, ed, None) == []

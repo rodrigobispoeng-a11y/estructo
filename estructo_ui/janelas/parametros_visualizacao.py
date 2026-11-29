@@ -18,6 +18,7 @@ from estructo.modelo import Projeto
 from estructo.vistas import DETALHES, ELEMENTOS_VISIVEIS, FUNDOS, ModeloVista, validar_modelos
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 TEXTOS = (("nomes", "Títulos dos elementos"), ("secoes", "Seções junto do título"), ("cotas", "Cotas"),
           ("notas", "Notas do padrão de títulos"),
@@ -97,7 +98,7 @@ class JanelaParametrosVisualizacao(QDialog):
         self.erros = QLabel()
         self.erros.setObjectName("errosModelosVista")
         self.erros.setWordWrap(True)
-        self.erros.setStyleSheet(f"color:{CORES.vermelho};")
+        pintar(self.erros, lambda: f"color:{CORES.vermelho};")
         coluna.addWidget(self.erros)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")

@@ -389,7 +389,7 @@ class _Faixa(_Edicao):
             raise cd.ComandoRecusado("Selecione um ferro só para a faixa (sem seleção: faixa vazia)")
         # no nível das faixas de distribuição, quando o documento tem (verde, como a faixa dos estribos)
         nivel = cd.NIVEL_DISTRIBUICAO if doc.nivel(cd.NIVEL_DISTRIBUICAO) is not None else self.nivel
-        seta = (doc.aplicacao or {}).get("tipo") == "laje"          # como a faixa dos ferros da laje (23/11/2026)
+        seta = cd._planta_de_laje(doc)          # como a faixa dos ferros da laje (23/11/2026; e o fundo da piscina)
         estribos = not seta and fdz.formato_dos_ferros(doc) == fdz.FORMATO_TQS      # viga e pilar (24/11/2026 22h42)
         return cd.criar(doc, cd.objetos_da_faixa_vazia(a, b, doc.escala, nivel, seta, estribos))
 
@@ -412,8 +412,19 @@ class _MoverPonta(_Edicao):
     """«Mover ponta» (pedido do Eng. Rodrigo, 24/11/2026 22h50): clique perto da ponta do ferro e no ponto novo; como o
     grip, estica ou encurta no alinhamento e encaixa no cobrimento da borda perto, sem traspasse."""
     nome = "Mover ponta"
-    pedidos = ("Ponta do ferro a mover", "Ponto novo da ponta")
+    # o texto do TQS V26 (VIFAP): depois da ponta, um valor em cm (estica/encurta) ou o ponto final
+    pedidos = ("Ponta do ferro a mover", "Valor a esticar/encurtar (cm) ou ponto final")
     so_ferro = escolha_unica = True             # sem seleção, o clique no ferro o escolhe
+    aceita_valor = True                         # número digitado depois do 1º clique (a vista chama `valor`)
+
+    def valor(self, doc, selecionados, numero: float):
+        """O número digitado (cm) depois da ponta: estica (+) ou encurta (−) a ponta, como no TQS."""
+        if len(self.pontos) != 1:
+            raise cd.ComandoRecusado("clique primeiro perto da ponta do ferro")
+        from estructo.desenho import mover_ponta as mp
+        dif = mp.mover_ponta_por(doc, self._um_ferro(doc, selecionados), self.pontos[0], float(numero) / 100.0)
+        self.terminou = True
+        return dif
 
     def __init__(self, nivel: int = dd.NIVEL_PADRAO, fck=None, ao_concluir=None, **_outras) -> None:
         super().__init__(nivel)
@@ -432,6 +443,101 @@ class _MoverPonta(_Edicao):
     def _planejar(self, doc, ids, ponta, destino):
         from estructo.desenho import mover_ponta as mp
         return mp.mover_ponta(doc, self._um_ferro(doc, ids), ponta, destino)
+
+
+class _MoverFerro(_MoverPonta):
+    """«Mover» ferro no ritual do TQS V26 (VIFM, levantamento de 28/11/2026): «Selec. o ferro (extrem.)», depois o
+    valor a mover (cm) ou o ponto. O ferro inteiro anda no alinhamento dele, no sentido da extremidade clicada; com o
+    ponto, a extremidade vai à projeção dele no alinhamento (`mover_ponta.mover_ferro_por` e `mover_ferro_ate`)."""
+    nome = "Mover ferro"
+    pedidos = ("Selecione o ferro (extremidade)", "Valor a mover (cm) ou ponto")
+
+    def valor(self, doc, selecionados, numero: float):
+        if len(self.pontos) != 1:
+            raise cd.ComandoRecusado("clique primeiro perto da extremidade do ferro")
+        from estructo.desenho import mover_ponta as mp
+        dif = mp.mover_ferro_por(doc, self._um_ferro(doc, selecionados), self.pontos[0], float(numero) / 100.0)
+        self.terminou = True
+        return dif
+
+    def _planejar(self, doc, ids, ponta, destino):
+        from estructo.desenho import mover_ponta as mp
+        return mp.mover_ferro_ate(doc, self._um_ferro(doc, ids), ponta, destino)
+
+
+class _AlterarDobra(Ferramenta):
+    """«Altera dobra» no ritual do TQS V26 (VIFAD, levantamento de 28/11/2026): «Selecione a extremidade do ferro», o
+    pedido «Dobra ? [atual]» (número em cm ou Enter mantém) e «Dobra dupla ? [0]»; o último Enter aplica."""
+    nome = "Alterar dobra"
+    raio_face = 0.05
+    aceita_valor = True
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, **_outras) -> None:
+        super().__init__(nivel)
+        self.ident: str | None = None
+        self.atual = 0.0
+        self.medida: float | None = None
+
+    @property
+    def pedido(self) -> str:
+        if self.ident is None:
+            return "Selecione a extremidade do ferro"
+        if self.medida is None:
+            return f"Dobra (cm) ? [{self.atual:g}]"
+        return "Dobra dupla (cm) ? [0]"
+
+    def com_selecao(self, doc, selecionados):
+        return None             # a extremidade sai do clique (a seleção diz o ferro, o clique diz a ponta)
+
+    def clicar(self, doc, selecionados, ponto):
+        from estructo.desenho import mover_ponta as mp
+        if self.ident is not None:
+            raise cd.ComandoRecusado("digite a medida da dobra (cm) ou Enter")
+        p = _ponto(ponto)
+        o = ferro_perto(doc, p, self.raio_face, por_texto=False)
+        if o is None:
+            raise cd.ComandoRecusado("clique perto da extremidade de um ferro")
+        if o.ferro.fechada or fdz.e_estribo(o.ferro):
+            raise cd.ComandoRecusado("estribo e ferro fechado não têm dobra de ponta")
+        self.ident = o.id
+        self.pontos.append(p)
+        self.atual = round(mp.dobra_na_ponta(o.ferro, mp.ponta_mais_perto(o.ferro, p)), 1)
+        return None
+
+    def valor(self, doc, selecionados, numero: float):
+        if self.medida is None:
+            self.medida = float(numero)
+            return None
+        return self._aplicar(doc, float(numero))
+
+    def concluir(self, doc):
+        if self.ident is None:
+            self.terminou = True
+            return None
+        if self.medida is None:          # Enter mantém a medida atual
+            self.medida = self.atual
+            return None
+        return self._aplicar(doc, 0.0)
+
+    def _aplicar(self, doc, dupla: float):
+        from estructo.desenho import mover_ponta as mp
+        self.terminou = True
+        if self.medida == self.atual and dupla <= 0:
+            return None
+        return mp.alterar_dobra(doc, self.ident, self.pontos[0], self.medida, dupla)
+
+    def desfazer_ponto(self) -> None:
+        if self.medida is not None:
+            self.medida = None
+        else:
+            self.ident, self.pontos = None, []
+
+    def previa(self, cursor):
+        return []
+
+    def destacados(self, doc) -> list:
+        o = next((x for x in doc.objetos if x.id == self.ident and x.ferro is not None), None)
+        return [] if o is None else [Primitiva("Polilinha", [tuple(map(float, q)) for q in o.ferro.pontos])]
 
 
 class _MoverPontaComTraspasse(_MoverPonta):
@@ -509,8 +615,9 @@ def _dist_segmento(p, a, b) -> float:
     return math.dist(p, (a[0] + t * dx, a[1] + t * dy))
 
 
-def ferro_perto(doc, ponto, raio: float, fora=()) -> dd.ObjetoDesenho | None:
-    """O ferro cujo eixo passa a até `raio` do ponto (o mais perto), fora os de `fora` (ids)."""
+def ferro_perto(doc, ponto, raio: float, fora=(), por_texto: bool = True) -> dd.ObjetoDesenho | None:
+    """O ferro cujo eixo passa a até `raio` do ponto (o mais perto), fora os de `fora` (ids); sem linha perto, o ferro
+    cujo texto está sob o ponto (como no TQS)."""
     melhor = None
     for o in doc.objetos:
         if o.ferro is None or o.id in fora or len(o.ferro.pontos) < 2:
@@ -519,7 +626,43 @@ def ferro_perto(doc, ponto, raio: float, fora=()) -> dd.ObjetoDesenho | None:
         d = min(_dist_segmento(ponto, a, b) for a, b in zip(pts, pts[1:]))
         if d <= raio and (melhor is None or d < melhor[0]):
             melhor = (d, o)
+    if melhor is None and por_texto:
+        return ferro_do_texto(doc, ponto, fora)
     return None if melhor is None else melhor[1]
+
+
+def _no_texto(doc, t, ponto) -> bool:
+    """O ponto cai no retângulo do texto (âncora no canto inferior esquerdo, girado pelo ângulo, linhas para baixo),
+    com folga de 30 % da altura da letra."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    an = t.anotacao
+    k = float(doc.escala) / 1000.0
+    h = float(an.altura_texto) * k
+    linhas = (an.texto or "").split("\n") or [""]
+    w = max(largura_do_texto(l, float(an.altura_texto)) for l in linhas) * k
+    ax, ay = map(float, an.pontos[0])
+    c, s = math.cos(-float(an.angulo)), math.sin(-float(an.angulo))
+    dx, dy = ponto[0] - ax, ponto[1] - ay
+    u, v = dx * c - dy * s, dx * s + dy * c
+    folga = 0.3 * h
+    return -folga <= u <= w + folga and -(len(linhas) - 1) * 1.6 * h - folga <= v <= h + folga
+
+
+def ferro_do_texto(doc, ponto, fora=()) -> dd.ObjetoDesenho | None:
+    """O ferro cuja descrição (chamada «2 N1 ø 16 C=154», o «N1» solto, os valores dos trechos) está sob o ponto. No
+    TQS V26 todo comando do editor aceita o clique no texto do ferro, não só na linha (levantamento de 28/11/2026,
+    editor-vigas-tqs-v26/NOTAS.md)."""
+    textos = [o for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto" and o.anotacao.pontos
+              and _no_texto(doc, o, ponto)]
+    if not textos:
+        return None
+    ids = {o.id for o in textos}
+    for o in doc.objetos:
+        if o.ferro is None or o.id in fora or len(o.ferro.pontos) < 2:
+            continue
+        if any(t.id in ids for t in _textos_da_descricao(doc, o)):
+            return o
+    return None
 
 
 def _ponto_no_ferro(f, ponto):
@@ -923,7 +1066,7 @@ class _JuntarFerros(Ferramenta):
         if self.ao_concluir is not None:
             self.ao_concluir("juntar" if self.somar else "agrupar", list(self.ids))
             return None
-        return juntar_no_documento(doc, self.ids[0], self.ids[1], self.somar)
+        return cd.com_marcas_compactas(doc, juntar_no_documento(doc, self.ids[0], self.ids[1], self.somar))
 
 
 class _AgruparFerros(_JuntarFerros):
@@ -954,7 +1097,7 @@ def dividir_no_documento(doc, ident: str, ponto, traspasse_m: float | None = Non
                                  alterados=(cd.EntradaDocumento(o.id, antes=copy.deepcopy(o), depois=depois),))
 
 
-def quebrar_no_documento(doc, ident: str, ponto) -> cd.DiferencaDocumento:
+def quebrar_no_documento(doc, ident: str, ponto, traspasse_m: float | None = None) -> cd.DiferencaDocumento:
     """«Quebrar ferro» (pedido do Eng. Rodrigo, 24/11/2026): o ferro vira dois no ponto clicado do trecho reto, com o
     traspasse automático (40φ, `lajes.ferro_laje.traspasse_padrao_m`, D-517); a parte da direita ganha a próxima
     posição. Nos detalhes do formato do TQS (viga, pilar), a chamada solta do ferro inteiro sai e cada parte escreve a
@@ -966,7 +1109,7 @@ def quebrar_no_documento(doc, ident: str, ponto) -> cd.DiferencaDocumento:
         raise cd.ComandoRecusado("clique sobre um ferro")
     if fdz.e_estribo(o.ferro) or o.ferro.fechada:
         raise cd.ComandoRecusado("estribo e ferro fechado não se quebram")
-    base = dividir_no_documento(doc, ident, ponto)
+    base = dividir_no_documento(doc, ident, ponto, traspasse_m)
     (esq,) = [e for e in base.alterados if e.id == ident]
     (cri,) = base.criados
     novo = copy.deepcopy(cri.objeto)
@@ -1039,18 +1182,66 @@ class _DividirFerro(Ferramenta):
         return []
 
 
-class _QuebrarFerro(_DividirFerro):
-    """«Quebrar ferro» (pedido do Eng. Rodrigo, 24/11/2026): clique no ponto do trecho reto; o traspasse é automático."""
+class _QuebrarFerro(Ferramenta):
+    """«Quebrar ferro» no ritual do TQS V26 (VIFQ, levantamento de 28/11/2026): «Selecione o ferro» (clique na linha
+    ou no texto; o ferro acende), Enter, «Selec. ponto para quebrar». O traspasse vem do campo «Traspasse» do editor
+    (cm); vazio, o automático de 40φ (D-517). Com o ferro já selecionado, pede só o ponto."""
     nome = "Quebrar ferro"
-    pedidos = ("Ponto da quebra sobre o ferro",)
+    pedidos = ("Selecione o ferro a quebrar (linha ou texto)", "Enter para confirmar o ferro",
+               "Selec. ponto para quebrar")
+    raio_face = 0.05
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, traspasse_cm: float | None = None, **_outras) -> None:
+        super().__init__(nivel)
+        self.traspasse_cm = traspasse_cm
+        self.ident: str | None = None
+        self.confirmado = False
+
+    @property
+    def pedido(self) -> str:
+        return self.pedidos[0 if self.ident is None else 2 if self.confirmado else 1]
+
+    def com_selecao(self, doc, selecionados):
+        ferros = [o.id for o in doc.objetos if o.id in set(selecionados) and o.ferro is not None]
+        if ferros:
+            self.ident, self.confirmado = ferros[0], True
+        return None
 
     def clicar(self, doc, selecionados, ponto):
         p = _ponto(ponto)
-        o = ferro_perto(doc, p, self.raio_face)
+        if self.ident is None or not self.confirmado:
+            o = ferro_perto(doc, p, self.raio_face)
+            if o is None:
+                raise cd.ComandoRecusado("clique sobre um ferro (na linha ou no texto)")
+            self.ident = o.id
+            return None
+        o = next((x for x in doc.objetos if x.id == self.ident), None)
         if o is None:
-            raise cd.ComandoRecusado("clique sobre um ferro")
+            raise cd.ComandoRecusado("o ferro escolhido não existe mais")
         self.terminou = True
-        return quebrar_no_documento(doc, o.id, p)
+        t = None if self.traspasse_cm in (None, 0) else float(self.traspasse_cm) / 100.0
+        return quebrar_no_documento(doc, o.id, _ponto_no_ferro(o.ferro, p), traspasse_m=t)
+
+    def concluir(self, doc):
+        """Enter: confirma o ferro aceso; sem ferro, desiste."""
+        if self.ident is not None and not self.confirmado:
+            self.confirmado = True
+            return None
+        self.terminou = True
+        return None
+
+    def desfazer_ponto(self) -> None:
+        if self.confirmado:
+            self.confirmado = False
+        else:
+            self.ident = None
+
+    def previa(self, cursor):
+        return []
+
+    def destacados(self, doc) -> list:
+        o = next((x for x in doc.objetos if x.id == self.ident and x.ferro is not None), None)
+        return [] if o is None else [Primitiva("Polilinha", [tuple(map(float, q)) for q in o.ferro.pontos])]
 
 
 class _UnirFerros(_JuntarFerros):
@@ -1167,6 +1358,108 @@ class _GrampoManual(Ferramenta):
                 self.ids.pop()
                 self.terminou = False
                 raise cd.ComandoRecusado(r)
+        return None
+
+
+class _EstriboPelasBarras(Ferramenta):
+    """«Inserir estribo fechado» e «Inserir grampo» no ritual do TQS V26 (levantamento de 28/11/2026, editor de
+    pilares): «Selecione os ferros longitudinais na seção»; clique em cada barra, W (janela, dois cantos), C (cruzando,
+    dois cantos), R passa a remover, A volta a acrescentar, P retoma a escolha anterior; Enter conclui e
+    `ao_concluir(ids, tipo)` grava no pilar (devolve o motivo, texto, quando recusa; a escolha continua)."""
+    nome = "Estribo pelas barras"
+    _anterior: list = []                  # a escolha da última vez (P), entre usos da ferramenta
+
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, ao_concluir=None, tipo: str = "fechado", **_outras) -> None:
+        super().__init__(nivel)
+        self.ao_concluir, self.tipo = ao_concluir, tipo
+        self.ids: list[str] = []
+        self.remover = False
+        self.janela: str | None = None    # "W" ou "C" esperando os cantos
+        self.canto = None
+
+    @property
+    def pedido(self) -> str:
+        if self.janela is not None:
+            return "Primeiro canto" if self.canto is None else "Segundo canto"
+        acao = "Remova" if self.remover else "Selecione"
+        return (f"{acao} os ferros longitudinais na seção ({len(self.ids)} escolhidos; W janela, C cruzando, "
+                f"R remove, A acrescenta, P anterior, Enter conclui)")
+
+    def opcao(self, letra: str) -> bool:
+        letra = letra.upper()
+        if letra in ("W", "C"):
+            self.janela, self.canto = letra, None
+        elif letra == "R":
+            self.remover = True
+        elif letra == "A":
+            self.remover = False
+        elif letra == "P":
+            self.ids = list(_EstriboPelasBarras._anterior)
+        else:
+            return False
+        return True
+
+    def _aplicar(self, ids) -> None:
+        for i in ids:
+            if self.remover and i in self.ids:
+                self.ids.remove(i)
+            elif not self.remover and i not in self.ids:
+                self.ids.append(i)
+
+    def clicar(self, doc, selecionados, ponto):
+        ponto = _ponto(ponto)
+        if self.janela is not None:
+            if self.canto is None:
+                self.canto = ponto
+                return None
+            (x0, y0), (x1, y1) = self.canto, ponto
+            x0, x1, y0, y1 = min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1)
+            mapa = (doc.aplicacao or {}).get("barras_secao") or {}
+            dentro = []
+            for o in doc.objetos:
+                g = dd.geometria(o) if o.id in mapa else None
+                if g is not None and g.pontos and x0 <= g.pontos[0][0] <= x1 and y0 <= g.pontos[0][1] <= y1:
+                    dentro.append(o.id)
+            self.janela, self.canto = None, None
+            self._aplicar(dentro)
+            return None
+        i = barra_da_secao_perto(doc, ponto, 0.3 * doc.escala / 100.0)          # 3 mm de papel
+        if i is None:
+            raise cd.ComandoRecusado("clique numa barra da seção do pilar")
+        self._aplicar([i])
+        return None
+
+    def desfazer_ponto(self) -> None:
+        if self.canto is not None:
+            self.canto = None
+        elif self.ids:
+            self.ids.pop()
+
+    def previa(self, cursor):
+        if self.canto is None:
+            return []
+        (x0, y0), (x1, y1) = self.canto, _ponto(cursor)
+        return [Primitiva("Polilinha", [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], fechada=True)]
+
+    def destacados(self, doc):
+        """As barras escolhidas acesas (TQS: a barra escolhida acende), um círculo em volta de cada uma."""
+        r = 0.15 * doc.escala / 100.0
+        out = []
+        for o in doc.objetos:
+            if o.id in self.ids:
+                g = dd.geometria(o)
+                if g is not None and g.pontos:
+                    out.append(Primitiva("Círculo", [g.pontos[0]], raio=r))
+        return out
+
+    def concluir(self, doc):
+        self.terminou = True
+        if self.ids and self.ao_concluir is not None:
+            r = self.ao_concluir(list(self.ids), self.tipo)
+            if isinstance(r, str):
+                self.terminou = False
+                raise cd.ComandoRecusado(r)
+            _EstriboPelasBarras._anterior = list(self.ids)
         return None
 
 
@@ -1299,7 +1592,43 @@ class _EstriboCircular(_FerroBase):
         return dif
 
 
-FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _EstriboCircular, _GrampoManual, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _AdicionarAFaixa, _DuplicarFerro, _MoverPonta, _MoverPontaComTraspasse, _TabelaFerros,
-                                         _ResumoAco, _JuntarFerros, _AgruparFerros, _DividirFerro, _QuebrarFerro, _UnirFerros,
+FERRAMENTAS_FERRO = {c.nome: c for c in (_FerroEmCorte, _BarrasPolares, _EstriboCircular, _GrampoManual, _EstriboPelasBarras, _LerFerro, _FerroReto, _Estribo, _Grampo, _FerroGenerico, _Faixa, _AdicionarAFaixa, _DuplicarFerro, _MoverPonta, _MoverPontaComTraspasse, _MoverFerro, _TabelaFerros,
+                                         _ResumoAco, _JuntarFerros, _AgruparFerros, _DividirFerro, _QuebrarFerro, _AlterarDobra, _UnirFerros,
                                          _TagFerro)}
 FERRAMENTAS.update(FERRAMENTAS_FERRO)
+
+
+# --- dica e destaque cruzado do ferro (edição rápida de pilares do TQS V26, levantamento de 28/11/2026) ------------
+# «Passar o mouse numa barra: dica "P1 1 ø 10" / "Estribo P3 30 ø 5"» e «clicar no texto do estribo: o estribo ACENDE
+# na seção e no detalhe». Aqui a posição é a do escritório («N1»), não o «P1» do TQS.
+
+def dica_do_ferro(f) -> str:
+    """O texto da dica do ferro sob o cursor: «N1 1 ø 10», ou «Estribo N3 30 ø 5» para estribos e grampos."""
+    from estructo.desenho import ferro_desenho as fdz
+    from estructo.desenho.ferros import texto_bitola
+    base = f"N{f.marca} {fdz.quantidade_total(f)} ø {texto_bitola(float(f.bitola))}"
+    return f"Estribo {base}" if f.tipo in ("estribo", "grampo") else base
+
+
+def mesma_marca(doc, ids) -> list[str]:
+    """Os objetos do documento do mesmo ferro dos escolhidos, fora os próprios: os outros ferros da marca e o que o
+    detalhe desenhou no conjunto dela (as barras da seção, as linhas dos estribos na elevação; `ObjetoDesenho.conjunto`).
+    O ferro escolhido dá «N<marca>» e as chaves do conjunto dele; o texto escolhido, os «N<k>» escritos nele."""
+    from estructo.desenho import comandos_documento as cd
+    escolhidos = set(ids)
+    chaves: set[str] = set()
+    for o in doc.objetos:
+        if o.id not in escolhidos:
+            continue
+        if o.ferro is not None:
+            chaves.add(f"N{int(o.ferro.marca)}")
+        elif o.anotacao is not None and o.anotacao.tipo == "Texto":
+            chaves |= {f"N{m}" for m in cd._MARCA_NO_TEXTO.findall(o.anotacao.texto or "")}
+    if not chaves:
+        return []
+
+    def da_marca(o) -> bool:
+        if o.ferro is not None and f"N{int(o.ferro.marca)}" in chaves:
+            return True
+        return o.anotacao is None and bool(cd.chaves_do_conjunto(o) & chaves)
+    return [o.id for o in doc.objetos if o.id not in escolhidos and da_marca(o)]

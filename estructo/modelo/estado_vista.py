@@ -49,7 +49,10 @@ def corte_para_dados(corte, direcao: str = "") -> dict:
         return {"tipo": "plano", "ponto": _vetor(corte.ponto), "normal": _vetor(corte.normal),
                 "direcao": direcao if direcao in DIRECOES_PLANO else "Livre"}
     if isinstance(corte, CaixaCorte):
-        return {"tipo": "caixa", "minimo": _vetor(corte.minimo), "maximo": _vetor(corte.maximo)}
+        dados = {"tipo": "caixa", "minimo": _vetor(corte.minimo), "maximo": _vetor(corte.maximo)}
+        if corte.eixos is not None:                     # caixa livre (28/11/2026): os eixos dela
+            dados["eixos"] = [_vetor(e) for e in corte.eixos]
+        return dados
     if isinstance(corte, RegiaoCorte):
         return {"tipo": "regiao", "planos": [[_vetor(p.ponto), _vetor(p.normal)] for p in corte.planos_],
                 "titulo": corte.titulo, "direcao": _vetor(corte.direcao)}
@@ -65,7 +68,9 @@ def corte_de_dados(dados: dict):
     if tipo == "plano":
         return PlanoCorte(_vetor(dados["ponto"]), _vetor(dados["normal"]))
     if tipo == "caixa":
-        return CaixaCorte(_vetor(dados["minimo"]), _vetor(dados["maximo"]))
+        eixos = dados.get("eixos")
+        return CaixaCorte(_vetor(dados["minimo"]), _vetor(dados["maximo"]),
+                          tuple(_vetor(e) for e in eixos) if eixos else None)
     if tipo == "regiao":
         return RegiaoCorte(tuple(PlanoCorte(_vetor(p), _vetor(n)) for p, n in dados["planos"]),
                            str(dados.get("titulo", "")), _vetor(dados.get("direcao", (0.0, 1.0, 0.0))))
@@ -90,6 +95,14 @@ def validar_corte(dados) -> list[str]:
             return ["caixa de corte sem mínimo ou máximo."]
         if any(dados["minimo"][i] >= dados["maximo"][i] for i in range(3)):
             return ["caixa de corte vazia."]
+        eixos = dados.get("eixos")
+        if eixos is not None:
+            if not (isinstance(eixos, (list, tuple)) and len(eixos) == 3 and all(_vetor_valido(e) for e in eixos)):
+                return ["caixa de corte livre sem os três eixos."]
+            try:
+                corte_de_dados(dados)
+            except ValueError:
+                return ["caixa de corte livre com eixos que não são unitários e ortogonais."]
     else:
         planos = dados.get("planos")
         if not isinstance(planos, list) or not planos or not all(

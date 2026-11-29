@@ -7,7 +7,7 @@ from PySide6.QtCore import QPoint, QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QIconEngine, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import QApplication
 
-from estructo_ui.tema import CORES, TEMAS, TIPOGRAFIA, caminho_icone, definir_tema, folha_de_estilo, tema_atual
+from estructo_ui.tema import CORES, TEMAS, TIPOGRAFIA, caminho_icone, definir_tamanho_texto, definir_tema, folha_de_estilo, tema_atual
 
 
 TRACO_PADRAO = "#1E2633"     # cor do traço dos SVG (o texto do tema claro)
@@ -85,17 +85,63 @@ def paleta_clara() -> QPalette:
     return paleta
 
 
-def aplicar_tema(app: QApplication, tema: str | None = None) -> None:
+def aplicar_tema(app: QApplication, tema: str | None = None, tamanho_texto: str | None = None) -> None:
     """Aplica o tema escolhido no Estructo (claro por padrão, escuro pela aba Ver, VIS-02). A escolha é
-    do Estructo, não do Windows: com o Windows em modo escuro, o tema claro continua claro."""
+    do Estructo, não do Windows: com o Windows em modo escuro, o tema claro continua claro. `tamanho_texto`
+    (IU.3): Pequeno, Médio ou Grande, das Configurações."""
     if tema is not None:
         definir_tema(tema)
+    if tamanho_texto is not None:
+        definir_tamanho_texto(tamanho_texto)
     escuro = tema_atual() == "escuro"
     app.styleHints().setColorScheme(Qt.ColorScheme.Dark if escuro else Qt.ColorScheme.Light)
     app.setStyle("Fusion")  # base neutra e igual em todas as máquinas; a QSS faz o resto
     app.setPalette(paleta_clara())
     app.setFont(QFont(TIPOGRAFIA.familia, TIPOGRAFIA.tamanho_base_pt))
     app.setStyleSheet(folha_de_estilo())
+    repintar_widgets()
+
+
+# --- IU.9 (29/11/2026): trocar o tema com o programa aberto recolore tudo ---------------------------------------------
+# Antes, cada tela gravava a cor do tema na criação (`setStyleSheet(f"color:{CORES.x}")`) e só a próxima abertura
+# trocava. Agora a folha de estilo própria de cada widget nasce de uma função, guardada no widget e refeita a cada
+# troca de tema ou de tamanho do texto.
+_ATRIBUTO_ESTILO = "_estructo_estilo_tema"
+
+
+def pintar(widget, estilo) -> None:
+    """Aplica a folha de estilo própria do widget e a guarda para as trocas de tema. `estilo` é uma função sem
+    argumentos que devolve o texto da folha (lida nos tokens do tema atual), ou o próprio texto, quando ele não
+    depende do tema."""
+    texto = estilo() if callable(estilo) else estilo
+    widget.setStyleSheet(texto)
+    setattr(widget, _ATRIBUTO_ESTILO, (estilo, texto) if callable(estilo) else None)
+
+
+def repintar_widgets() -> int:
+    """Refaz a folha de estilo de todo widget aberto que guardou a sua com `pintar`, chama `aplicar_tema_widget()`
+    nos que desenham por conta própria e repinta o resto. Devolve quantos widgets refizeram a folha."""
+    app = QApplication.instance()
+    if app is None:
+        return 0
+    refeitos = 0
+    for widget in app.allWidgets():
+        guardado = getattr(widget, _ATRIBUTO_ESTILO, None)
+        if guardado is not None:
+            estilo, aplicado = guardado
+            # se a tela trocou a folha por conta própria depois (ex.: tirou o vermelho do aviso), vale a dela
+            if widget.styleSheet() == aplicado:
+                texto = estilo()
+                widget.setStyleSheet(texto)
+                setattr(widget, _ATRIBUTO_ESTILO, (estilo, texto))
+                refeitos += 1
+            else:
+                setattr(widget, _ATRIBUTO_ESTILO, None)
+        gancho = getattr(widget, "aplicar_tema_widget", None)
+        if callable(gancho):
+            gancho()
+        widget.update()
+    return refeitos
 
 
 @lru_cache(maxsize=None)

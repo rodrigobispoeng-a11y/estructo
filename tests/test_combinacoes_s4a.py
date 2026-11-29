@@ -231,3 +231,20 @@ def test_dois_lances_com_ajuste_da_base_e_carga_do_piso():
     # resultado de outro snapshot é recusado
     with pytest.raises(ValueError, match="outro snapshot"):
         cm.esforcos_na_estacao(replace(s, hash="x"), r["Lateral"], ests[0])
+
+
+def test_conferir_da_as_mesmas_recusas_e_avisos_que_combinar():
+    """PG.2 (28/11/2026): `conferir` devolve o conjunto e os avisos de `combinar` e recusa o mesmo, sem somar."""
+    s = _grelha_v1()
+    r = cm.resolver_casos(s)
+    combs, _ = cm.combinacoes([c.id for c in s.casos], COEF, PSI)
+    for c in combs:
+        rc = cm.combinar(r, c)
+        assert cm.conferir(r, c) == (rc.conjunto, rc.avisos)
+    s2, _b, r2 = _balanco(ct.CargaBarra("Q1", "Lateral", "", (0.0, Q, 0.0), ()))
+    outro = replace(r2["Lateral"], caso="X", conjunto="ELU_vertical")
+    with pytest.raises(ValueError, match="conjuntos de rigidez"):
+        cm.conferir({**r2, "X": outro}, cm.CombinacaoAnalise("C", cb.ELU, (("Lateral", 1.0), ("X", 1.0))))
+    with pytest.raises(ValueError, match="snapshots diferentes"):
+        cm.conferir({**r2, "X": replace(r2["Lateral"], caso="X", hash_snapshot="outro")},
+                    cm.CombinacaoAnalise("C", cb.ELU, (("Lateral", 1.0), ("X", 1.0))))

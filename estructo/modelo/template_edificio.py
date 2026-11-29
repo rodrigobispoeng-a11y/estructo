@@ -44,6 +44,7 @@ def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
     copia.pilares = []                 # o template guarda a configuração, não os elementos (D.2K)
     copia.anotacoes, copia.folhas = [], []   # nem as pendências e folhas da obra (D.2O)
     copia.modelos_ifc, copia.vistas_salvas = [], []   # nem os IFC e as vistas salvas da obra (27–28/11/2026)
+    copia.caixas_corte = []            # nem as caixas de corte salvas
     copia.grupos_3d = []               # nem os grupos do organizador (citam pavimentos e elementos da obra)
     copia.eixos = []                   # nem os eixos de locação (J.3i)
     copia.vento.v0, copia.vento.origem_v0 = 0.0, ""   # V0 é do local da obra; S1, S2 e S3 seguem (D.2Q)
@@ -56,11 +57,14 @@ def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
         pav.muros = []
         pav.sapatas, pav.vigas_alavanca = [], []         # P.6i1
         pav.cortinas = []                                # P.6h1
+        pav.paredes = []                                 # PS.3
+        pav.piscinas = []
         pav.sondagens = []                               # P.17f
         pav.cargas_pontuais = []                         # D-461
         pav.cargas_cobertura = []                        # D-464
         pav.impactos_pilar = []                          # D-465
         pav.cargas_reservatorio = []                     # D-470
+        pav.alinhamentos_alvenaria = []                  # D-724
     return TemplateEdificio(copia, criterios)
 
 
@@ -99,12 +103,13 @@ def ler(caminho: str | os.PathLike) -> TemplateEdificio:
     bruto.pop("folhas", None)
     bruto.pop("modelos_ifc", None)     # nem os IFC das disciplinas (27/11/2026)
     bruto.pop("vistas_salvas", None)   # nem as vistas salvas do 3D (28/11/2026)
+    bruto.pop("caixas_corte", None)
     bruto.pop("grupos_3d", None)       # nem os grupos do organizador
     bruto.pop("eixos", None)            # nem os eixos de locação (J.3i)
     bruto["vento"] = _construir(Vento, bruto.get("vento", {}), "vento")   # D.2Q
     bruto["empuxo"] = _construir(Empuxo, bruto.get("empuxo", {}), "empuxo")   # P.6c7
     bruto.pop("processamento", None)    # D.2P: edifício do template nunca foi processado
-    bruto["pavimentos"] = [_construir(Pavimento, {**p, "vigas": [], "lajes": [], "aberturas": [], "bordos": [], "desenhos": [], "furos_viga": [], "volumetria": [], "escadas": [], "blocos": [], "muros": [], "sapatas": [], "vigas_alavanca": [], "cortinas": [], "sondagens": [], "cargas_pontuais": [], "cargas_cobertura": [], "impactos_pilar": [], "cargas_reservatorio": []} if isinstance(p, dict) else p, f"pavimentos[{k}]")
+    bruto["pavimentos"] = [_construir(Pavimento, {**p, "vigas": [], "lajes": [], "aberturas": [], "bordos": [], "desenhos": [], "furos_viga": [], "volumetria": [], "escadas": [], "blocos": [], "muros": [], "sapatas": [], "vigas_alavanca": [], "cortinas": [], "paredes": [], "piscinas": [], "sondagens": [], "cargas_pontuais": [], "cargas_cobertura": [], "impactos_pilar": [], "cargas_reservatorio": [], "alinhamentos_alvenaria": []} if isinstance(p, dict) else p, f"pavimentos[{k}]")
                            for k, p in enumerate(converter_altura_antiga(bruto.get("pavimentos", [])))]
     bruto["corpos"] = [_construir(Corpo, c, f"corpos[{k}]") for k, c in enumerate(bruto.get("corpos", []))]
     bruto["juntas"] = [_construir(Junta, j, f"juntas[{k}]") for k, j in enumerate(bruto.get("juntas", []))]

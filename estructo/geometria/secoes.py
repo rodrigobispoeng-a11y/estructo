@@ -318,7 +318,27 @@ def _j_malha(nos, tri) -> float:
     return j                                   # f = ∫2·N dA, logo f·φ = 2·∫φ dA
 
 
+# Desempenho do processamento global (28/11/2026): o J de um mesmo polígono era refeito a cada geração do pórtico e de
+# cada grelha (mola P1 e mesas do pórtico), 26 % do pórtico e vigas do Guilherme-Anna. A conta é determinística, então
+# o valor guardado é o mesmo, bit a bit; a chave são os vértices exatos (floats) e o número de triângulos.
+_J_CALCULADOS: dict[tuple, float] = {}
+_J_LIMITE = 4096                                  # polígonos distintos guardados (um edifício tem dezenas)
+
+
 def j_integracao_numerica(vertices: list[tuple[float, float]], triangulos: int = 4000) -> float:
+    """Constante de torção de Saint-Venant de um polígono simples qualquer (ver `_j_integracao_numerica`), guardada
+    por polígono: o mesmo polígono devolve o mesmo float sem refazer a malha."""
+    chave = (tuple((float(q[0]), float(q[1])) for q in vertices), int(triangulos))
+    j = _J_CALCULADOS.get(chave)
+    if j is None:
+        j = _j_integracao_numerica(vertices, triangulos)
+        if len(_J_CALCULADOS) >= _J_LIMITE:
+            _J_CALCULADOS.clear()
+        _J_CALCULADOS[chave] = j
+    return j
+
+
+def _j_integracao_numerica(vertices: list[tuple[float, float]], triangulos: int = 4000) -> float:
     """Constante de torção de Saint-Venant de um polígono simples qualquer (K.2e5a, MODELO-ANALITICO 4.2, fonte
     "integracao_numerica"). Malha: triangulação do polígono refinada até ter ao menos `triangulos` triângulos;
     extrapolação de Richardson entre

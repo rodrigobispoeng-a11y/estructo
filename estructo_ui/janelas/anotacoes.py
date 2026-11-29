@@ -24,6 +24,7 @@ from estructo.modelo.anotacoes import (
 )
 from estructo_ui.entrada import BarraAplicarCancelar
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 COLUNAS = ("Título", "Categoria", "Status", "Autor", "Data", "Elemento")
 INTERNAS = "Anotações internas"
@@ -81,6 +82,26 @@ class SubstituirVistasSalvas(QUndoCommand):
 
     def _aplicar(self, vistas) -> None:
         self.edificio.vistas_salvas = copy.deepcopy(vistas)
+        self.projeto.registrar_alteracao()
+
+    def redo(self) -> None:
+        self._aplicar(self.depois)
+
+    def undo(self) -> None:
+        self._aplicar(self.antes)
+
+
+class SubstituirCaixasCorte(QUndoCommand):
+    """Caixas de corte salvas da vista 3D do edifício (28/11/2026): salvar, atualizar, renomear, marcar para a prancha
+    e excluir, com desfazer."""
+
+    def __init__(self, projeto: Projeto, edificio: Edificio, caixas: list) -> None:
+        super().__init__(f"Alterar caixas de corte de {edificio.nome}")
+        self.projeto, self.edificio = projeto, edificio
+        self.antes, self.depois = copy.deepcopy(edificio.caixas_corte), copy.deepcopy(caixas)
+
+    def _aplicar(self, caixas) -> None:
+        self.edificio.caixas_corte = copy.deepcopy(caixas)
         self.projeto.registrar_alteracao()
 
     def redo(self) -> None:
@@ -191,7 +212,7 @@ class JanelaAnotacoes(QDialog):
         self.campo_descricao.setPlaceholderText("O que precisa ser feito ou respondido")
         self.captura = QLabel()
         self.captura.setWordWrap(True)
-        self.captura.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.captura, lambda: f"color:{CORES.texto_secundario};")
         form.addRow("Título", self.campo_titulo)
         form.addRow("Categoria", self.campo_categoria)
         form.addRow("Status", self.campo_status)
@@ -208,7 +229,7 @@ class JanelaAnotacoes(QDialog):
 
         self.resumo = QLabel()
         self.resumo.setObjectName("resumoAnotacoes")
-        self.resumo.setStyleSheet(f"color:{CORES.texto_secundario};")
+        pintar(self.resumo, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(self.resumo)
         self.barra = BarraAplicarCancelar()
         self.barra.botao_aplicar.setText("OK")
@@ -288,7 +309,7 @@ class JanelaAnotacoes(QDialog):
         contagem = contagem_por_status(da_area(self.anotacoes, self.disciplina))
         partes = [f"{n} {s.lower()}" for s, n in contagem.items() if n]
         self.resumo.setText(f"{rotulo_area(self.disciplina)}: " + (", ".join(partes) if partes else "nenhuma anotação")
-                            + ". A captura de tela que origina a anotação entra com as vistas (G02).")
+                            + ".")
 
     def _escrever_linha(self, r: int, a: Anotacao) -> None:
         for k, texto in enumerate((a.titulo, a.categoria, a.status, a.autor, a.data, a.elemento)):
@@ -313,7 +334,7 @@ class JanelaAnotacoes(QDialog):
         self.campo_autor.setText(a.autor)
         self.campo_data.setText(a.data)
         self.campo_descricao.setPlainText(a.descricao)
-        self.captura.setText(f"Captura: {a.captura}" if a.captura else "Sem captura de tela (entra no G02).")
+        self.captura.setText(f"Captura: {a.captura}" if a.captura else "Sem captura de tela.")
         self._preenchendo = False
 
     def _gravar_ficha(self) -> None:

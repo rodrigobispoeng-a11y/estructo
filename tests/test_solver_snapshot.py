@@ -160,13 +160,17 @@ def test_grelha_com_laje_equilibrio():
 
 
 def test_capacidades_bloqueiam_molas_g7():
-    """Mola sem fórmula medida (viga a 32° num pilar 20 × 40 no G7, D-183; o G7 e o G11 retos têm fórmula desde o S.2b2b-4 e o
+    """Mola sem fórmula medida (viga a 32° num pilar em L no G7, D-183 e D-794; o G7 e o G11 retos têm fórmula desde o S.2b2b-4 e o
     S.3c-1): sem resultado."""
     proj, ed, cob, laje = _caso(vigas=(), plastifica=False)
     cob.lajes.clear()
     cob.vigas.append(el.Viga("VD", b=0.20, h=0.50, pontos=[(0.0, 0.0), (4.0, 2.5)]))
-    for lc in ed.pilares[0].lances:         # 20 × 40: a 32° a corda sai pelo lado vizinho, fora da regra medida
-        lc.b, lc.h = 0.20, 0.40
+    # T.1b2 (D-794): o retângulo inclinado ganhou a regra medida (cordas); sem regra continua o pilar em L com viga
+    # inclinada (nem retângulo, nem círculo, nem viga em X ou Y)
+    p1 = ed.pilares[0]
+    p1.forma, p1.canto_abas = "Em L", "Canto 1"
+    for lc in p1.lances:
+        el.definir_abas(p1, lc, [(0.40, 0.20), (0.40, 0.20)])
     s = _gerar(proj, ed, cob)
     s = replace(s, casos=(ct.CasoAnalise("PP", "grelha"),))
     with pytest.raises(ss.Bloqueado) as erro:

@@ -201,7 +201,7 @@ def _tem_carga_no_vao(m_t: float, m_b: float, m_v: float, frac: float) -> bool:
 def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str, gama_f3: float = 1.1, caso_d: str = CASO_D_MAIOR_EXTREMO,
                                 altera_mb_tqs: bool = False, m1d_min_coef: tuple[float, float] = M1D_MIN_COEF,
                                 n_pontos_envoltoria: int = 24,
-                                verificar: bool = True):
+                                verificar: bool = True, circular: bool = False):
     """Seções de verificação de todas as combinações de ELU do `lance` (`contrato.LancePilar`) com a 2ª ordem
     local pelo pilar-padrão (`metodo` do `obliqua`), e a combinação que governa cada seção.
 
@@ -214,13 +214,21 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
     maior N de compressão entre topo e base. Combinação sem compressão: sem 2ª ordem nem envoltória mínima (o
     momento mínimo da 11.3.3.4.3 é de pilar comprimido). Fora do domínio do método (λ > 90 etc.) o pilar-padrão
     recusa (ForaDoDominio): fica para o método geral.
+    `circular` (PG.14, opção do estudo rápido, critério `pilares_circular_segunda_ordem`): a seção circular (um
+    contorno sem furo, centrado na origem) entra pelo mesmo caminho, com h = D e I = πD⁴/64 nas duas direções
+    (15.8.3.3.2 e 15.8.3.3.3 valem para seção constante e armadura simétrica e constante, sem exigir retângulo). A
+    flexão oblíqua segue a 15.8.3.3.5 direção a direção: cada direção leva a curvatura aproximada inteira, e a
+    curvatura resultante fica até √2 vezes a da 15.8.3.3.2 (HIPÓTESE CONSERVADORA, D-981).
     Devolve (secoes, ResultadoLance | None)."""
     if metodo not in METODOS:
         raise ValueError(f"método desconhecido: {metodo}")
     secao = lance.secao
     ret, sim = _retangulo_simetrico(secao)
+    if circular:
+        ret = len(secao.contornos) == 1 and not secao.furos
     if not ret:
-        raise ForaDoDominio("15.8.3.3.5 só para seção retangular")
+        raise ForaDoDominio("15.8.3.3.5 só para seção retangular" if not circular else
+                            "pilar-padrão da seção circular: um contorno sem furo")
     if not sim:
         raise ForaDoDominio("armadura não simétrica nos dois eixos")
     a, ixx, iyy, h_y, h_x = _propriedades(secao)

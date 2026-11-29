@@ -32,7 +32,7 @@ class Aba(QWidget):
         self.tipo = tipo
         coluna = QVBoxLayout(self)
         nota = QLabel(NOTAS[tipo] + " O campo 3 é guardado como veio; o significado ainda não foi "
-                      "confirmado (DUVIDAS D-05).")
+                      "confirmado.")
         nota.setWordWrap(True)
         nota.setStyleSheet(f"color:{CORES.texto_secundario};")
         coluna.addWidget(nota)

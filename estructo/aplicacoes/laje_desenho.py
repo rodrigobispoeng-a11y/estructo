@@ -1247,6 +1247,8 @@ def _ferro(faixa, pos, painel, h_dobra, marca) -> Ferro:
         ini, fim = (u[0], f0), (u[0], f1)
     else:
         ini, fim = (f0, u[1]), (f1, u[1])
+    if faixa.quantidade == 1:          # uma barra só: a faixa é um ponto (ds.Faixa recusa comprimento com 1 barra)
+        fim = ini
     # chamada: ao longo do trecho reto (uma ou duas linhas), centrada nele (ferro_desenho._textos_laje, como o TQS)
     f = Ferro(pontos=pts, bitola=pos.bitola, aco="50A" if pos.bitola > 5.0 else "60A", marca=marca,
               faixa=[ini, fim, pos.espacamento, faixa.quantidade], tipo="generico",

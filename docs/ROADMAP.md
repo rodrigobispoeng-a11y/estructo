@@ -1571,6 +1571,8 @@ Dúvidas D-200 a D-219.
     45°, z = d − x/2, x do A pela fórmula do TQS, x ≤ 0,5·h, γn no x (D-703; γn na armadura na D-704)
   - [x] Q.5j4 γn = 1,2 nos esforços de dimensionamento dos blocos (critério `blocos_gama_n`, D-704 decidida 29/11):
     treliça, nós, complementares, fendilhamento e bloco flexível; reações, geotecnia e ELS sem γn
+  - [x] Q.5k5 B3 do quadro de armaduras pela soma por corte (tirantes radiais do 2-1-2 entram; CT-B2-h80 4,80 → 8,37
+    contra 7,87 do TQS sem o 1,25); multiplicador 1,25 da malha na D-705
 - [ ] Q.5h CSFM (campos de tensão compatíveis, Kaufmann et al. 2020) como método de comparação: 2D primeiro, depois 3D
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);

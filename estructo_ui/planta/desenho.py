@@ -69,7 +69,7 @@ class DesenhoPlantaMixin:
             cores[tipo] = (self.cor_parte(tipo, contorno),
                            self.fundo_parte(tipo, fundo) if fundo else
                            ("#00000000" if tipo != "Abertura" else self.fundo_pintado().name()))
-        for tipo in ("Pilar", "Viga", "Laje", "Muro", "Bloco", "Cortina", "Sondagem"):
+        for tipo in ("Pilar", "Viga", "Laje", "Muro", "Parede", "Bloco", "Cortina", "Sondagem"):
             cores[f"titulo.{tipo}"] = self.cor_parte(tipo, "titulo")
             cores[f"dimensao.{tipo}"] = self.cor_parte(tipo, "dimensao")
         if self.modo_plotagem:
@@ -119,7 +119,7 @@ class DesenhoPlantaMixin:
             self.enquadrar()
             self._enquadrar_pendente = True
 
-    TIPOS_SO_FIGURAS = frozenset({"Pilar", "Viga", "Laje", "Abertura", "Bordo", "Escada", "Muro", "Bloco",
+    TIPOS_SO_FIGURAS = frozenset({"Pilar", "Viga", "Laje", "Abertura", "Bordo", "Escada", "Muro", "Parede", "Bloco",
                                   "CortinaEstacas", "Sondagem"})
 
     def aplicar(self, diferenca=None) -> None:
@@ -207,7 +207,7 @@ class DesenhoPlantaMixin:
         # 10/11/2026: as arestas dos vizinhos escondidas pelo pavimento ativo saem da geometria (não só da ordem de
         # desenho), para não reaparecerem com o zoom longe
         self.linhas_vizinhos = pl.linhas_visiveis_dos_vizinhos(
-            self.figuras, {t for t in ("Pilar", "Viga", "Laje", "Abertura", "Bordo", "Escada", "Muro")
+            self.figuras, {t for t in ("Pilar", "Viga", "Laje", "Abertura", "Bordo", "Escada", "Muro", "Parede")
                            if self.visivel_no_modelo(t)})
         # pedido de 11/11/2026 10h01: a laje desenha só as arestas que não estão sobre viga ou pilar (a face é deles)
         apoios = [f for f in self.figuras if f.camada == "ativo" and f.tipo in ("Viga", "Pilar")
@@ -946,7 +946,7 @@ class DesenhoPlantaMixin:
                     cheio.setRotation(-angulo)          # ao longo da viga que recebe (local com y para baixo)
             self.cena.addItem(marca)
             itens.append(marca)
-        titulo_visivel = f.tipo not in ("Pilar", "Viga", "Laje", "Muro", "Bloco", "Cortina", "Sondagem") or self.parte_visivel(f.tipo, "titulo")
+        titulo_visivel = f.tipo not in ("Pilar", "Viga", "Laje", "Muro", "Parede", "Bloco", "Cortina", "Sondagem") or self.parte_visivel(f.tipo, "titulo")
         if f.titulo and f.tipo != "Abertura" and self._texto_no_modelo("nomes") and titulo_visivel:
             # abertura: só o quadro com o X
             self._rotular(f, fonte)
@@ -1003,7 +1003,7 @@ class DesenhoPlantaMixin:
         cores = self.cores
         grande = QFont(fonte)
         grande.setPointSizeF(fonte.pointSizeF() * pl.ALTURAS_TEXTO_MM["titulo"] / pl.ALTURA_TEXTO_MM)
-        dupla = f.tipo in ("Viga", "Pilar", "Laje", "Muro", "Bloco", "Cortina", "Sondagem")
+        dupla = f.tipo in ("Viga", "Pilar", "Laje", "Muro", "Parede", "Bloco", "Cortina", "Sondagem")
         titulo = TextoCad(f.titulo if dupla else f.rotulo)
         titulo.setFont(grande if dupla else fonte)
         titulo.setBrush(QColor(cores[f"titulo.{f.tipo}"] if dupla else cores["texto"]))
@@ -1018,7 +1018,7 @@ class DesenhoPlantaMixin:
             dim.setFont(fonte)
             dim.setBrush(QColor(cores[f"dimensao.{f.tipo}"]))
             ld, ad = dim.boundingRect().width(), dim.boundingRect().height()
-            if f.tipo in ("Viga", "Muro", "Cortina"):   # P.6c2: o muro (e a cortina) como a viga
+            if f.tipo in ("Viga", "Muro", "Parede", "Cortina"):   # P.6c2, PS.3b: o muro (e a cortina) como a viga
                 dim.setPos(lt + 5, at - ad - 1)          # na mesma linha, menor, alinhado embaixo
                 largura = lt + 5 + ld
                 if f.desnivel is not None:              # desnível no círculo, depois da seção
@@ -1052,7 +1052,7 @@ class DesenhoPlantaMixin:
                 marca.setPen(_caneta_1px(cores["nivel"]))   # 22/11/2026: 1 px na tela (Eng. Rodrigo)
                 marca.setData(1, "simbolo_nivel")
                 texto_nivel.setData(1, "nivel")
-        if f.tipo in ("Viga", "Muro", "Cortina"):
+        if f.tipo in ("Viga", "Muro", "Parede", "Cortina"):
             dx = 0.0 if f.ancora_rotulo == "inicio" else -largura
             # linha de base a FOLGA_TITULO_VIGA da face (pedido de 11/11/2026 02h40: mais perto da face; era a caixa
             # inteira, com a descida da fonte, 2 unidades acima)

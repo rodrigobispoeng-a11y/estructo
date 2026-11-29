@@ -16,7 +16,7 @@ from estructo.desenho.montagem import chave_natural
 PASTA_DO_TIPO = {
     "armadura_viga": "vigas", "armadura_laje": "lajes", "puncao": "lajes",
     "armadura_pilar": "pilares", "armadura_fundacao": "fundacoes", "armadura_muro": "contencoes",
-    "armadura_escada": "escadas",
+    "armadura_escada": "escadas", "armadura_piscina": "contencoes", "forma_piscina": "contencoes",      # PS.5b: a piscina fica em Geotecnia
     "detalhe_tipico": "desenhos", "planta_formas": "desenhos", "prancha": "desenhos",
     "perspectiva": "desenhos", "corte_esquematico": "desenhos",
 }

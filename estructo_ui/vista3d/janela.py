@@ -48,7 +48,7 @@ VISTAS_PADRAO = (("axon", "Vista axonométrica", None),
 # nomes dos tipos no plural, na árvore de Modelos e em Camadas
 PLURAIS = {"Pilar": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Sapata": "Sapatas", "Bloco": "Blocos",
            "Estaca": "Estacas", "Escada": "Escadas", "Muro": "Muros", "Cubeta": "Cubetas", "Enchimento": "Enchimentos",
-           "VigaAlavanca": "Vigas alavanca"}
+           "VigaAlavanca": "Vigas alavanca", "Parede": "Paredes"}
 
 EM_CONSTRUCAO = "em construção"
 MODOS_CAMERA = (

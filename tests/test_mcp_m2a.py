@@ -322,7 +322,7 @@ MESA = {"nome": "Mesa", "parametros": [{"nome": "L", "valor": 1.2, "minimo": 0.3
                     "replicar2": ["2", "0", "B - p", "0"]}]}
 # testadas à parte em tests/test_mcp_m2c.py: o retrato da planta não muda com o grupo, e a união pede duas vigas
 # que se encontram pela ponta (o modelo daqui não tem)
-FORA_DO_PARAMETRIZADO = {"desagrupar_volumetria", "unir_vigas"}
+FORA_DO_PARAMETRIZADO = {"desagrupar_volumetria", "unir_vigas", "detalhar_elementos"}   # o último em test_mcp_m4a
 
 
 DO_EDIFICIO = {"criar_pilar", "criar_eixo"}       # sem chave de pavimento: ação do edifício (pilares e eixos)
@@ -336,7 +336,8 @@ def test_todas_as_ferramentas_de_modelagem_tem_caso():
     assert set(MODELAGEM) == {"mover", "copiar", "girar", "apagar", "criar_volumetria", "alterar_volumetria",
                               "apagar_volumetria", "criar_pilar", "criar_viga", "criar_laje", "criar_eixo",
                               "espelhar", "matriz", "matriz_polar", "dividir_viga", "unir_vigas",
-                              "desagrupar_volumetria", "inserir_parametrico", "pedido_composto"}
+                              "desagrupar_volumetria", "inserir_parametrico", "pedido_composto",
+                              "detalhar_elementos"}
 
 
 @pytest.fixture

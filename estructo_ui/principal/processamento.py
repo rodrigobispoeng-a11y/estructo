@@ -1083,7 +1083,9 @@ class ProcessamentoMixin:
 
         janela = JanelaSapataDoModelo(e, pav.id, sapata, criterio("peso_especifico_concreto_armado"),
                                       criterio("sapatas_gama_reaterro"), esforcos,
-                                      coeficientes=coeficientes_do_projeto(self.projeto, e))
+                                      coeficientes=coeficientes_do_projeto(self.projeto, e),
+                                      modelo_contato=str(valor_efetivo("sapatas_modelo_contato", crit, e.norma,
+                                                                       edificio=e.id, elemento=sapata.id).valor))
         self._janela_calculo_sapata = janela
         janela.calculado.connect(lambda r, s=sapata: self._guardar_calculo_sapata(s, r))
         janela.base_na_resultante.connect(lambda campos, j=janela: self._centrar_sapata_na_resultante(j, campos))

@@ -55,7 +55,9 @@ def test_pecas_da_e1_com_apoios(dados):
     assert obtido == [(1, "inferior", 9, (7, 10, 538, 7), 562), (2, "distribuicao", 26, (5, 115, 5), 125),
                       (3, "negativa", 9, (7, 20, 27, 7), 61)]
     n1 = arm.peca("inferior")
-    assert n1.pontos[0] == pytest.approx((-0.071, -0.021), abs=5e-6)       # gancho para cima no pé (rotina)
+    # gancho no pé PARA BAIXO, dentro da V6 (pedido do Eng. Rodrigo de 29/11/2026; a rotina dobra para cima):
+    # yb − hk = −0,091 − 0,07 = −0,161 (fundo da V6 em −0,60)
+    assert n1.pontos[0] == pytest.approx((-0.071, -0.161), abs=5e-6)
     assert n1.pontos[2] == pytest.approx((0.026727, -0.091), abs=5e-6)     # contas à mão com 6 casas
     assert n1.pontos[3] == pytest.approx((4.546, 2.814247), abs=5e-6)
     assert arm.peca("negativa").pontos[2] == pytest.approx((0.123171, -0.029), abs=5e-6)

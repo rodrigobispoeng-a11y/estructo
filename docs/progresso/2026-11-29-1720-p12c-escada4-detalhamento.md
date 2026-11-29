@@ -21,3 +21,6 @@
   janela; testes do caso recusado, do patamar no meio e da janela no caminho calculado.
 - Decisões do Eng. Rodrigo (cartões, 29/11 17h16 UTC): manter os comprimentos da rotina com o aviso; subir a E1 do
   modelo para 17 cm numa fatia à parte (P.12c-escada5).
+- (29/11 17h24 UTC, pedido do Eng. Rodrigo) gancho da N1 no pé PARA BAIXO, dentro da viga do pé (a rotina dobra para
+  cima); só com viga/pilar no pé com altura para o gancho; oráculos do ponto do gancho refeitos à mão (d541, 3D).
+  Captura `docs/capturas/P12c-escada4-e1-gancho-pe.png`.

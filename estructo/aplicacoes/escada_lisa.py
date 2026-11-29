@@ -21,7 +21,8 @@ Com os apoios do corte A-A (`escada_apoios.ApoioNoCorte`), as regras da rotina d
 AutoCAD (lisa.lsp, escolhidas por ele em 23/11/2026, D-541), no lugar das de cima nas pontas apoiadas:
 
 - N1: entra na viga até a face de fora menos o cobrimento, reta na inclinação do lance (dobra para a horizontal se
-  passaria do topo da viga menos a), com gancho VERTICAL de h − 2c, para baixo nos dois apoios (no pé, pedido de 23/11/2026: a dobra entra no apoio);
+  passaria do topo da viga menos a), com gancho VERTICAL de h − 2c, para baixo nos dois apoios (no pé, pedidos de
+  23/11/2026 e 29/11/2026: a dobra entra na viga; a rotina dobra para cima; com o pé só em laje, para cima);
 - N2, negativa do pé («superior do patamar inferior»): da face de fora da viga (gancho vertical para baixo) na
   horizontal a a do topo do apoio até encontrar a linha da armadura de baixo do lance, sobe ℓb ao longo do lance e
   termina com gancho perpendicular para cima;
@@ -242,7 +243,7 @@ def _armar_com_apoios(escada, cobrimento, par, apoios, fck, delta: float = 0.0) 
     y2, y4 = ne - h + a, ne - a
     xa = vi.s0 + a if vi is not None else x0 + a
     xb = vf.s1 - a if vf is not None else Xe - a
-    # principal: gancho para cima no pé, inferior do patamar inferior + lance, topo do patamar superior, gancho para baixo
+    # principal: gancho no pé (para baixo na viga, pedido de 29/11/2026), inferior do patamar inferior + lance, topo do patamar superior, gancho para baixo
     # o fundo do lance passa acima de yb já na ponta (balanço com viga sob o 1º degrau, topo deslocado δ): a barra
     # começa na linha do fundo, sem o trecho horizontal (pedido do Eng. Rodrigo, 24/11/2026, D-554 item 15)
     mP = [(xa, yb), (xI(yb), yb)] if xI(yb) > xa + 1e-9 else [(xa, yI(xa))]
@@ -250,7 +251,11 @@ def _armar_com_apoios(escada, cobrimento, par, apoios, fck, delta: float = 0.0) 
         mP += [(xI(y4), y4), (xb, y4)]
     else:
         mP += [(xb, yI(xb))]
-    nP = [(mP[0][0], mP[0][1] + hk)] + mP + [(mP[-1][0], mP[-1][1] - hk)]
+    # gancho do pé: a rotina dobra para cima; o Eng. Rodrigo pediu em 29/11/2026 (thread «Detalhar escada com negativo
+    # calculado») a dobra PARA BAIXO, para dentro da viga do pé. Só com viga ou pilar no pé que tenha altura para o
+    # gancho (fundo do apoio abaixo da ponta mais o cobrimento); apoiado só em laje, continua para cima
+    desce = vi is not None and (vi.z_topo - vi.altura) <= mP[0][1] - hk - c + 1e-9
+    nP = [(mP[0][0], mP[0][1] + (-hk if desce else hk))] + mP + [(mP[-1][0], mP[-1][1] - hk)]
     # inferior do patamar superior: da viga até o topo do lance, desce ℓb e gancho para o fundo
     nS = None
     if temPS:

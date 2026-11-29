@@ -36,3 +36,16 @@ C=185 (19 cm além do degrau, o mínimo 0,3ℓb governa); pernas dos N2/N3 de 43
 
 Pendências: ponte com seção/DFS por trecho pela API do TQS (rodada no notebook); degrau no fundo (desnível com a mesma
 altura) só desenhado, as barras de baixo não são interrompidas.
+
+### Ajuste (29/11, 23h20 UTC): barra do lado baixo sem a redução As,calc/As,ef
+
+O EST-ENC-DEGRAU rodou no TQS V26 (V1 com balanço rebaixado, V2 com vão rebaixado). A forma bate com a do Estructo
+(a barra do lado baixo passa reta pelo pilar; a do lado alto começa no degrau com perna para baixo), mas a barra do lado
+baixo passa 87,5 cm (V1, Ø16) e 75,5 cm (V2, Ø20) além do degrau, e o Estructo dava 37 e 49 cm por reduzir o ℓb,nec pela
+As do apoio. No degrau a barra baixa trabalha com a tensão toda, com o braço do trecho baixo, e a do trecho alto só fica
+efetiva depois da ancoragem dela: o lado baixo passa a usar ℓb,nec com As,calc/As,ef = 1 (HIPÓTESE CONSERVADORA, D-798;
+cartão ao Eng. Rodrigo com a opção recomendada). A perna do lado alto mantém a razão real. V1/V2 do teste: 54 cm além do
+degrau; V209: N1 C=185 → 227.
+
+Pendência à parte: com seção por trecho (D-411), a cobertura do diagrama usa a menor altura na viga toda, o que dá aviso
+falso de «armadura superior insuficiente» em apoio de trecho alto (P2 da V1 do EST-ENC-DEGRAU).

@@ -13,12 +13,13 @@ Oráculo à mão (NBR 6118:2023):
   s = 1,40 m (a regra da seção, D-411);
 - fctd = 0,7·0,3·25^(2/3)/1,4 = 1,2825 MPa (8.2.5); fbd = 2,25·η2·1,2825 (9.3.2.1): boa 2,8856, má 2,0199 MPa;
   fyd = 500/1,15 = 434,78 MPa;
-- As,calc/As,ef (9.4.2.5; Eng. Rodrigo 29/11/2026: sem aço além do necessário): As,calc = a As exigida na seção
-  «Apoio P1» do dimensionamento (entrada, validada nos testes do V.5); As,ef = as barras de cima que passam o degrau,
-  4 φ10 = 4·0,7854 = 3,1416 cm²; r = As,calc/As,ef;
+- As,calc/As,ef (9.4.2.5; Eng. Rodrigo 29/11/2026: sem aço além do necessário), só na perna do lado alto: As,calc =
+  a As exigida na seção «Apoio P1» do dimensionamento (entrada, validada nos testes do V.5); As,ef = as barras de cima
+  que passam o degrau, 4 φ10 = 4·0,7854 = 3,1416 cm²; r = As,calc/As,ef;
 - lado baixo: a barra de cima do balanço segue reta no trecho alto a y = 50 − 20 − 2,5 − 0,5 − 0,5 = 26,5 cm do fundo
-  (≤ 30 cm com h < 60: boa aderência, 9.3.1); ℓb = 10/4·434,78/2,8856 = 376,7 mm (9.4.2.4); ℓb,nec = máx(r·ℓb;
-  0,3ℓb; 10φ; 10 cm), para cima; acaba ℓb,nec além do degrau;
+  (≤ 30 cm com h < 60: boa aderência, 9.3.1); ℓb = 10/4·434,78/2,8856 = 376,7 mm (9.4.2.4); ℓb,nec = máx(ℓb;
+  0,3ℓb; 10φ; 10 cm) = 38 cm, SEM a redução r (no degrau a barra baixa trabalha com a tensão toda; hipótese
+  conservadora D-798, EST-ENC-DEGRAU no TQS V26: a barra baixa passa ℓb cheio além do degrau); acaba 38 cm além dele;
 - lado alto: a barra começa no cobrimento da face do degrau, s = 1,40 + 0,025 = 1,425 m, com a perna para baixo de
   ℓb,nec = máx(0,7·r·ℓb; 0,3ℓb; 10φ; 10 cm) (gancho, 9.4.2.5) em má aderência (y = 50 − 2,5 − 0,5 = 47 cm > 30):
   ℓb = 10/4·434,78/2,0199 = 538,1 mm, para cima (≥ perna mínima ⌈11,5·1,0⌉ = 12 e ≤ h − 2c − 2φt = 50 − 5 − 1 =
@@ -101,9 +102,9 @@ def test_barras_de_cima_interrompidas_no_degrau():
     as_calc = next(f.resultado.as_adotada for f in _res.flexao if f.rotulo == "Apoio P1")
     r = as_calc / (4 * math.pi * 1.0 ** 2 / 4)
     assert 0.5 < r < 1.0                                   # 2,514/3,1416 = 0,80 neste caso
-    reto = math.ceil(max(r * LB_BOA, 0.3 * LB_BOA, 10.0, 10.0) - 1e-6)
+    reto = math.ceil(max(LB_BOA, 0.3 * LB_BOA, 10.0, 10.0) - 1e-6)            # sem r no lado baixo
     perna = math.ceil(max(0.7 * r * LB_MA, 0.3 * LB_MA, 10.0, 10.0) - 1e-6)
-    assert (reto, perna) == (31, 31)                       # 0,80·37,67 = 30,15 e 0,7·0,80·53,81 = 30,15
+    assert (reto, perna) == (38, 31)                       # 37,67 e 0,7·0,80·53,81 = 30,15
     for b in baixas:                   # reta, ℓb,nec além da face do degrau, sem perna no trecho alto
         assert b.s1 == pytest.approx(S_DEGRAU + reto / 100) and b.gancho_d == 0.0
     for b in altas:                    # do cobrimento da face do degrau, perna ℓb,nec para baixo

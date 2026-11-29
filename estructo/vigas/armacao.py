@@ -328,12 +328,16 @@ def degraus_do_topo(barras: list[BarraViga], ent, pv, phit: float, ini: float, f
     como no TQS (V209 do Guilherme-Anna: o N1 do balanço rebaixado passa reto pelo P18 e o N2 do vão começa no degrau
     com a perna para baixo). Medidas: s em m, pernas em cm.
 
-    - As,calc/As,ef (9.4.2.5): `as_calc(s)` dá a As exigida (cm²) na seção do apoio onde está o degrau; As,ef = a das
-      barras de cima (principais e de canto) que passam o degrau. Sem apoio ou sem cálculo, 1 (Eng. Rodrigo,
+    - As,calc/As,ef (9.4.2.5) da perna do lado alto: `as_calc(s)` dá a As exigida (cm²) na seção do apoio onde está
+      o degrau; As,ef = a das barras de cima (principais e de canto) que passam o degrau. Sem apoio ou sem cálculo, 1 (Eng. Rodrigo,
       29/11/2026: detalhe enxuto, sem aço além do necessário).
     - Lado baixo (o topo rebaixado): a barra segue reta para dentro do trecho alto, ℓb,nec além da face do degrau
-      (9.4.2.5, α = 1, com o mínimo máx(0,3ℓb; 10φ; 10 cm)), com a aderência da posição dela no trecho alto (9.3.1:
-      a barra fica Δ abaixo do topo dele); se a barra já passava disso, para ali (o trecho alto tem a barra dele).
+      (9.4.2.5, α = 1, mínimo máx(0,3ℓb; 10φ; 10 cm)), com a aderência da posição dela no trecho alto (9.3.1: a barra
+      fica Δ abaixo do topo dele); se a barra já passava disso, para ali (o trecho alto tem a barra dele). SEM a
+      redução As,calc/As,ef (HIPÓTESE CONSERVADORA, D-798, 29/11/2026): no degrau a barra baixa trabalha com a tensão
+      toda, com o braço do trecho baixo, e a barra do trecho alto só fica efetiva depois da ancoragem dela; sem aℓ,
+      como no traspasse (a barra não para pelo diagrama, passa a força à do trecho alto). EST-ENC-DEGRAU no TQS V26:
+      a barra baixa vai reta pelo pilar, 87,5 cm além do degrau na V1 (Ø16) e 75,5 cm na V2 (Ø20).
     - Lado alto: a barra começa no cobrimento da face do degrau com uma perna para baixo que faz toda a ancoragem:
       ℓb,nec com gancho (α = 0,7; As,calc = As,ef; 9.4.2.5) e no mínimo a perna a 90° (9.4.2.3), limitada a
       h − 2c − 2φt do trecho alto; porta-estribos com a perna mínima (construtivo).
@@ -360,8 +364,7 @@ def degraus_do_topo(barras: list[BarraViga], ent, pv, phit: float, ini: float, f
                 novas.append(b)
                 continue
             y_baixo = h_alto - delta - c - phit / 10.0 - b.phi / 20.0      # barra baixa no trecho alto, da face inferior
-            r_b = 1.0 if b.papel == PORTA else razao
-            l_b = math.ceil(anc.lb_nec(pv.fck, b.phi, r_b, 1.0, ACO_ANCORAGEM[pv.fyk], boa_aderencia(y_baixo, h_alto),
+            l_b = math.ceil(anc.lb_nec(pv.fck, b.phi, 1.0, 1.0, ACO_ANCORAGEM[pv.fyk], boa_aderencia(y_baixo, h_alto),
                                        crit.gama_c, crit.gama_s) / 10.0 - 1e-6)
             if b.papel == PORTA:
                 perna = perna_minima(b.phi, pv.fyk)
@@ -393,7 +396,7 @@ def degraus_do_topo(barras: list[BarraViga], ent, pv, phit: float, ini: float, f
             comprimentos.append((f"{b.qtd} Ø{_b(b.phi)} superior no degrau de {_n(delta, 0)} cm em s = {_n(s_d, 3)} m",
                                  f"lado baixo até s = {_n(baixa.s1 if baixo_esq else baixa.s0, 3)} m; lado alto de "
                                  f"{_n(alta.s0, 3)} a {_n(alta.s1, 3)} m",
-                                 f"reta ℓb,nec = {l_b} cm além do degrau (As,calc/As,ef = {_n(r_b, 2)}, 9.4.2.5); "
+                                 f"reta ℓb,nec = {l_b} cm além do degrau (As,calc/As,ef = 1, 9.4.2.5); "
                                  f"perna {perna:g} cm no lado alto "
                                  f"({'perna mínima, 9.4.2.3' if b.papel == PORTA else 'ℓb,nec com gancho, 9.4.2.5'}; "
                                  "D-798)"))

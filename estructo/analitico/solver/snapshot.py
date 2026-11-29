@@ -103,6 +103,9 @@ class ResultadoSnapshot:
     # e, S.7b2, solo_x, solo_y, solo_z do apoio elástico)
     cascas: dict[str, tuple[float, ...]] = field(default_factory=dict)
     eixos_cascas: dict[str, tuple[tuple[float, float, float], ...]] = field(default_factory=dict)   # casca → e1, e2, e3
+    # S.11e2: barra → força normal da matriz geométrica P-Δ com que o caso foi resolvido (`resolver_snapshot(normais=)`);
+    # `combinacoes.esforcos_na_estacao` usa para pôr o binário N·Δ ao longo da barra
+    normais: dict[str, float] = field(default_factory=dict)
 
 
 class MecanismoLocalizado(nu.Mecanismo):
@@ -632,7 +635,8 @@ def resolver_snapshot(snap: ct.AnalysisSnapshot, caso: str, *, agregado: str = m
         {b.id: _aos_locais(r.deslocamentos_locais[partes[b.id][0]][:6] + r.deslocamentos_locais[partes[b.id][1]][6:],
                            girados.get(b.id)) for b in barras},
         {c.id: tuple(float(e[k]) for k in cs.ESFORCOS) for c, e in zip(snap.cascas, r.cascas)},
-        {c.id: tuple(tuple(e["eixos"][3 * k:3 * k + 3]) for k in range(3)) for c, e in zip(snap.cascas, r.cascas)})
+        {c.id: tuple(tuple(e["eixos"][3 * k:3 * k + 3]) for k in range(3)) for c, e in zip(snap.cascas, r.cascas)},
+        {b: float(n) for b, n in (normais or {}).items() if n and b in m.partes})
 
 
 @dataclass(frozen=True)

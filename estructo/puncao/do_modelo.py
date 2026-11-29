@@ -177,6 +177,31 @@ def secao_em_l(poli) -> tuple[float, float, float, float, str] | None:
     return cm(x1 - x0), cm(y1 - y0), cm(tx), cm(ty), orient
 
 
+def secao_ortogonal(poli) -> list | None:
+    """Os vértices (m) de uma seção de 8 vértices com as faces nos eixos x e y e duas quinas reentrantes (U ou T, P.6d8);
+    None se não é essa seção."""
+    pts = list(poli)
+    if len(pts) > 1 and math.dist(pts[0], pts[-1]) < 1e-9:
+        pts = pts[:-1]
+    if len(pts) != 8:
+        return None
+    if any(abs(a[0] - b[0]) > 1e-6 and abs(a[1] - b[1]) > 1e-6 for a, b in zip(pts, pts[1:] + pts[:1])):
+        return None
+    area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pts, pts[1:] + pts[:1]))
+    reflexos = 0
+    for i in range(8):
+        a, b, c = pts[i - 1], pts[i], pts[(i + 1) % 8]
+        cruz = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+        reflexos += cruz * area < 0.0
+    return pts if reflexos == 2 else None
+
+
+def _forma_de(pts) -> str:
+    """U se as duas quinas reentrantes ficam na mesma reentrância (boca entre elas), T se em reentrâncias separadas."""
+    s = geo.SecaoPoligonal(tuple(pts))
+    return "U" if len(s.arestas_reentrancia) == 1 else "T"
+
+
 def pilar_calcpunc(pilar, poli, lance) -> tuple[calc.Pilar, tuple[float, float], float]:
     """(pilar do CalcPunc sem a posição, centroide em m, giro do sistema do pilar em rad). ErroPuncao fora do escopo.
     Pilar retangular ou em L girado (P.6d7, D-492): a seção vai ao sistema do pilar girando −ângulo em torno do CG."""
@@ -194,6 +219,16 @@ def pilar_calcpunc(pilar, poli, lance) -> tuple[calc.Pilar, tuple[float, float],
         c = pg.centroide(poli)                           # o sistema do CalcPunc tem origem no CG da seção (D29)
         bx, hy, tx, ty, orient = l
         return calc.Pilar(pilar.nome, bx, hy, None, "interno", tx, ty, orient), c, ang
+    u_t = secao_ortogonal(poli)
+    if u_t is not None and pilar.forma in ("Em U", "Em T", "Poligonal"):
+        # P.6d8 (D-493): U e T pelo polígono circunscrito; a seção vai ao CalcPunc em cm, no sistema do pilar, com a
+        # origem no CG (a SecaoPoligonal confere)
+        c = pg.centroide(poli)
+        x0, x1, y0, y1 = _caixa(poli)
+        cm = [(round((x - c[0]) * 100.0, 6), round((y - c[1]) * 100.0, 6)) for x, y in u_t]
+        forma = pilar.forma[-1] if pilar.forma in ("Em U", "Em T") else _forma_de(u_t)
+        return (calc.Pilar(pilar.nome, round((x1 - x0) * 100.0, 6), round((y1 - y0) * 100.0, 6), None, "interno",
+                           secao=tuple(cm), forma=forma), c, ang)
     if pilar.forma not in ("Retangular", "Poligonal") or (lance.poligono and len(lance.poligono) != 4):
         raise ErroPuncao(f"{pilar.nome}: seção {pilar.forma.lower()} fica para a fatia seguinte da punção")
     x0, x1, y0, y1 = _caixa(poli)

@@ -687,11 +687,16 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         from estructo.desenho import estilos_anotacao as ea
         tipo = {"Texto com chamada": "Chamada", "Tag": "Tag", "Nota": "Nota", "Título": "Título"}.get(nome)
         campos = dict(ea.campos_para_desenho(ea.ler(None), tipo)) if tipo in ea.TIPOS else {}
+        from estructo.desenho import perspectivas_folha as pf
+        doc = getattr(getattr(self, "vista", None), "doc", None)
+        perspectiva = tipo == "Chamada" and doc is not None and pf.e_perspectiva(doc)
+        if perspectiva:                     # 28/11/2026: a chamada nova igual às da folha (linha fina com ponto)
+            campos.update(pf.campos_da_chamada(doc))
         if nome in PEDEM_TEXTO or tipo in ("Chamada", "Tag"):
             texto = self.perguntar_texto(nome)
             if texto is None:
                 return None
-            campos["texto"] = texto
+            campos["texto"] = texto.upper() if perspectiva else texto
         elif nome == "Nuvem de revisão":
             texto = self.perguntar_linha("Nuvem de revisão", "Revisão (pode ficar vazio):")
             if texto is None:

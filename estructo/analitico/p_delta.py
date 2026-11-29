@@ -47,6 +47,10 @@ class ResultadoPDelta:
     delta_m: float                                  # kN·m
     rm2m1: float | None
     avisos: tuple[str, ...] = ()
+    # S.11e2: os casos horizontais resolvidos com K + KG (chave própria por combinação) e a combinação que os soma às
+    # verticais lineares, para o dimensionamento (`segunda_ordem`)
+    extras: dict | None = None
+    combinacao_p_delta: cm.CombinacaoAnalise | None = None
 
 
 def normais_da_combinacao(resultados: dict[str, ss.ResultadoSnapshot], parcelas) -> dict[str, float]:
@@ -91,13 +95,62 @@ def resolver_combinacao(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Resu
             raise Instavel(f"{comb.nome}: {caso} com trabalho das horizontais negativo na 2ª ordem (K + KG indefinida)")
         desl = _somar(desl, rh.deslocamentos, f)
         esf = _somar(esf, rh.esforcos, f)
-        extras[PREFIXO + caso] = rh
+        extras[chave(comb.nome, caso)] = rh
     todos = {**resultados, **extras}
-    cu = replace(comb, parcelas=verticais + tuple((PREFIXO + c, f) for c, f in horizontais))
+    cu = replace(comb, parcelas=verticais + tuple((chave(comb.nome, c), f) for c, f in horizontais))
     g = dp.gama_z(snap, todos, comb, deslocamentos=cu)
     avisos += [a for a in g.avisos if not a.startswith(("S6-GAMA-Z-ACIMA", "S6-GAMA-Z-INSTAVEL"))]
     rm = None if g.m1 <= dp.M1_MINIMO else 1.0 + g.delta_m / g.m1
-    return ResultadoPDelta(comb.nome, normais, desl, esf, g.m1, g.delta_m, rm, tuple(dict.fromkeys(avisos)))
+    regra = f"{comb.regra}; P-Δ em dois passos (ADR-0015)" + ("" if rm is None else f", RM2M1 = {rm:.4f}")
+    return ResultadoPDelta(comb.nome, normais, desl, esf, g.m1, g.delta_m, rm, tuple(dict.fromkeys(avisos)), extras,
+                           replace(cu, regra=regra))
 
 
-__all__ = ["Instavel", "PREFIXO", "ResultadoPDelta", "normais_da_combinacao", "resolver_combinacao"]
+def chave(combinacao: str, caso: str) -> str:
+    """Chave do caso horizontal resolvido com a rigidez geométrica da combinação (o `caso` do resultado continua o
+    original, que é o que acha as cargas da barra nas estações)."""
+    return f"{PREFIXO}{combinacao} | {caso}"
+
+
+MODOS = ("γz > 1,3", "sempre", "nunca")
+
+
+def segunda_ordem(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot], combs,
+                  limite_nos_fixos: float = 1.1, modo: str = "γz > 1,3", pavimentos: int | None = None):
+    """S.11e2: a 2ª ordem global do dimensionamento com o P-Δ (critério `p_delta_aplicar`). Devolve (γz das
+    combinações, mapa {nome: (combinação, γz ou RM2M1)} como o de `desaprumo.segunda_ordem_global`, resultados com os
+    casos do P-Δ acrescentados, avisos).
+    - «nunca»: o mapa do γz (0,95·γz até 1,3; acima, recusa).
+    - «γz > 1,3» (padrão): onde o 0,95·γz não vale (γz acima de 1,3 ou ΔM ≥ M1), a combinação do P-Δ; o resto pelo γz.
+    - «sempre»: toda combinação de ELU com tombamento pelo P-Δ, sem o 0,95·γz (PLANEJAMENTO 6.5: γz não se aplica
+      sobre esforços já tratados por P-Δ).
+    O valor no lugar do γz é o RM2M1 (marca a 2ª ordem global no `EsforcoPilar`). P-Δ instável: a combinação fica
+    recusada (None), como o γz acima de 1,3."""
+    if modo not in MODOS:
+        raise ValueError(f"P-Δ: modo desconhecido {modo!r}")
+    gamas, mapa = dp.segunda_ordem_global(snap, resultados, combs, limite_nos_fixos, pavimentos)
+    ext, avisos = dict(resultados), []
+    if modo == "nunca":
+        return gamas, mapa, ext, avisos
+    sem_tombamento = {g.combinacao for g in gamas if g.valor is None and any(
+        a.startswith(("S6-GAMA-Z-SEM-HORIZONTAL", "S6-GAMA-Z-M1")) for a in g.avisos)}
+    por_nome = {c.nome: c for c in combs}
+    for nome, (cc, gz) in list(mapa.items()):
+        if nome in sem_tombamento or (modo == "γz > 1,3" and cc is not None):
+            continue
+        try:
+            r = resolver_combinacao(snap, resultados, por_nome[nome])
+        except Instavel as erro:
+            avisos.append(f"S11-PDELTA-INSTAVEL: {erro}")
+            mapa[nome] = (None, gz)
+            continue
+        if r.rm2m1 is None:
+            continue
+        ext.update(r.extras)
+        mapa[nome] = (r.combinacao_p_delta, r.rm2m1)
+    return gamas, mapa, ext, avisos
+
+
+
+__all__ = ["Instavel", "MODOS", "PREFIXO", "ResultadoPDelta", "chave", "normais_da_combinacao", "resolver_combinacao",
+           "segunda_ordem"]

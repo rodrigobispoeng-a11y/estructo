@@ -266,8 +266,8 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
         pular = cat[:k]
         recusados = [(a, m) for a, m in anterior.recusados if a in pular]
     def avaliar(arr):
-        """("recusa", motivo) ou ("passa", seção armada, ResultadoLance) do arranjo, sem os filtros `aceita` e
-        `aceita_secao`: depende só dos argumentos da chamada (PG.22)."""
+        """("recusa", motivo) ou ("passa", seção armada, ResultadoLance, verificações do detalhamento) do arranjo,
+        sem os filtros `aceita` e `aceita_secao`: depende só dos argumentos da chamada (PG.22)."""
         sec, la = com(arr)
         if secoes is None or metodo == METODO_NM1R:
             try:
@@ -298,7 +298,7 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
         razao = next((r for sf, g in grupos if (r := _primeira_falha_de_secao(sf, g, memo)) is not None), None)
         if razao is not None:
             return "recusa", razao + (" (sem a Asl de torção, 17.7.1.2)" if torcao else "")
-        return "passa", sec, _verificar_grupos(grupos, ss, memo)
+        return "passa", sec, _verificar_grupos(grupos, ss, memo), tuple(det)
 
     # PG.22 (29/11/2026): o motivo de cada arranjo já recusado com os mesmos argumentos fica guardado no processo; os
     # lances refeitos pela uniformização entre lances (mesma chamada, só com outro filtro `aceita`) não refazem a
@@ -320,11 +320,11 @@ def menor_arranjo(lance, esforcos, rotacao: float, *, metodo: str, bitolas=BITOL
         if res[0] == "recusa":
             recusados.append((arr, res[1]))
             continue
-        _, sec, resultado = res
+        _, sec, resultado, det = res
         if aceita_secao is not None and (motivo := aceita_secao(sec)) is not None:
             recusados.append((arr, motivo))
             continue
-        return Escolha(arr, sec, resultado, tuple(recusados))
+        return Escolha(arr, sec, resultado, tuple(recusados), det)
     raise SemArranjo(f"nenhum dos {len(cat)} arranjos passa; o mais pesado: {recusados[-1][1]}")
 
 

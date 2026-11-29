@@ -15,6 +15,7 @@ from typing import Any
 from estructo.geometria.secoes import SecaoInvalida, validar_parametros
 from estructo.modelo.anotacoes import Anotacao, validar_anotacao
 from estructo.modelo.modelos_ifc import ModeloIFC, validar_modelo_ifc
+from estructo.modelo.caixas_corte import CaixaSalva, validar_caixas
 from estructo.modelo.vistas_salvas import VistaSalva, validar_vistas
 from estructo.modelo.organizador import GrupoOrganizador, validar_grupos
 from estructo.modelo.emissao import Folha, VistaFolha, validar_folha, validar_vista
@@ -288,6 +289,7 @@ class Edificio:
     vistas_salvas: list[VistaSalva] = field(default_factory=list)
     # Organizador da vista 3D (28/11/2026, como o do Trimble Connect): grupos manuais ou por regra, com cor e olho
     grupos_3d: list[GrupoOrganizador] = field(default_factory=list)
+    caixas_corte: list[CaixaSalva] = field(default_factory=list)      # caixas de corte salvas da vista 3D
     # P.7a (D-262): documentos de desenho do detalhamento (estructo.desenho.documento.DocumentoDesenho) gravados no
     # projeto, e as vistas deles nas folhas (emissao.VistaFolha); documentação, fora da assinatura do modelo
     documentos: list = field(default_factory=list)
@@ -981,6 +983,8 @@ def _validar(projeto: Projeto, documentos: bool = True) -> list[Problema]:
                  for m in validar_vistas(getattr(e, "vistas_salvas", [])))
         p.extend(Problema(ERRO, f"{base}.grupos_3d", f"{e.nome}: {m}")
                  for m in validar_grupos(getattr(e, "grupos_3d", [])))
+        p.extend(Problema(ERRO, f"{base}.caixas_corte", f"{e.nome}: {m}")
+                 for m in validar_caixas(getattr(e, "caixas_corte", [])))
         for k, folha in enumerate(e.folhas):
             bf = f"{base}.folhas[{k}]"
             p.extend(Problema(ERRO, bf, f"{e.nome}: {m}") for m in validar_folha(folha))

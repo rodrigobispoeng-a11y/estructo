@@ -16,6 +16,7 @@ from typing import Any
 from estructo.modelo import NOMES_ANTIGOS_NORMA, converter_altura_antiga, uso_da_lista
 from estructo.modelo.anotacoes import construir_anotacao
 from estructo.modelo.modelos_ifc import ModeloIFC
+from estructo.modelo.caixas_corte import construir_caixa
 from estructo.modelo.vistas_salvas import construir_vista_salva
 from estructo.modelo.organizador import construir_grupo
 from estructo.modelo.emissao import Folha
@@ -214,6 +215,10 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                                   g, lambda c, d, cam, i=i, k=k: _construir(
                                       c, d, f"edificios[{i}].grupos_3d[{k}]" + (f".{cam}" if cam else "")))
                               for k, g in enumerate(e.get("grupos_3d", []))],
+                "caixas_corte": [construir_caixa(
+                                     c, lambda cl, d, cam, i=i, k=k: _construir(
+                                         cl, d, f"edificios[{i}].caixas_corte[{k}]" + (f".{cam}" if cam else "")))
+                                 for k, c in enumerate(e.get("caixas_corte", []))],
                 "folhas": [_folha(f, f"edificios[{i}].folhas[{k}]")
                            for k, f in enumerate(e.get("folhas", []))],
                 # P.7a (D-262): documentos de desenho e vistas nas folhas

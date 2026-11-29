@@ -608,8 +608,19 @@ Nenhuma tela mostra esforço, deslocamento ou reação antes do ADR do solver (G
     - [x] S.11e3a Edifício de validação da ponte (EST-TESTE-VALIDACAO, TQS V26): γz dos casos de vento e diagnóstico do
       1,33; regra de 30 % entre vento e desaprumo (11.3.3.4.1, critério `desaprumo_regra_30`, D-376) e H com o
       pavimento repetido no topo
+    - [x] S.11e3b Vento × desaprumo só nos pares que se somam (regra de 30 % ligada): os de sentido oposto anulavam o
+      M1 e o γz passava de 2,4 no edifício de extremos da ponte (D-376)
     - [ ] S.11e3 Comparação do RM2M1 e dos esforços do P-Δ com o PORALF (CT-11; R2 da ponte, com a categoria do vento
       corrigida na ida), com o critério do vento ligado (D-368); fecha D-372 e D-373
+- [ ] S.12 Igualar ao TQS o que a rodada R1 da ponte (edifício-exemplo 3D, TQS V26) mostrou diferente
+  - [x] S.12a Área das cargas distribuídas da laje entre as faces das vigas e dos pilares do mesmo nível, como o AREA
+    do LDF (critério `cargas_area_laje`, D-378)
+  - [x] S.12b Vigas dimensionadas pelos esforços do pórtico espacial, como o TQS (`frameBeamsTrnsf`); flechas pela
+    grelha (critério `vigas_esforcos`, D-379)
+  - [x] S.12d Plastificação das lajes sobre as vigas só na ponta de 0,01 cm junto ao eixo, como o LAJEPLAN do TQS
+    (critério `grelha_comprimento_plastificado`, D-377; rodada R2)
+  - [ ] S.12c Conferir de novo contra a R1 (Σ AREA por laje e Mk− das V5/V6 do Tipo; a frente PONTE repete o lado do
+    Estructo depois do lote)
 - [ ] S.3c Primeira comparação com o TQS (K.7c): grelha e pórtico do Mod-Padrão; faltam as cargas da Fundação (pilar sem lance abaixo) e a divergência de cargas do Tipo (≈ 3×, aguarda o Eng. Rodrigo)
 
 ## Fase M — Controle por IA via MCP (PLANEJAMENTO 10.1, D-08)
@@ -1528,7 +1539,8 @@ Dúvidas D-200 a D-219.
   seção do pilar (quadrado equivalente, retangular, nenhuma); oráculo só com o livro (D-208)
   - [x] Q.5j1 B1 Blévot (IBRACON v. 2, 2023, 14.4.3 a 14.4.5) no quadro de armaduras do visualizador, com o critério
     θ de 45° a 55° (NÃO ATENDE na nota) e a seção do pilar no critério `blocos_secao_pilar_b1` (D-702)
-  - [ ] Q.5j2 Fusco A e B (falta o livro de 1994, pedido ao Eng. Rodrigo em 28/11/2026)
+  - [x] Q.5j2 Fusco A e B no quadro de armaduras, 2 estacas (Fusco, Técnica de armar, 2ª ed. 2013, cap. 11; critério
+    blocos_taxa_pilar_fusco; D-703; captura em docs/capturas/Q.5j2-fusco-a-b.png)
 - [ ] Q.5h CSFM (campos de tensão compatíveis, Kaufmann et al. 2020) como método de comparação: 2D primeiro, depois 3D
 - [ ] Q.5i Stringer-panel (van de Graaf 2006) como método de comparação, se o Q.3f mostrar ganho
 - [x] Q.5d B3 com vários pilares, pilar de qualquer forma, pilar parede discretizado e estaca inclinada (D-204);
@@ -1555,6 +1567,8 @@ Dúvidas D-200 a D-219.
 - [x] Q.5k3 Incluir no roteiro CT-D de blocos os dois casos do estudo da D-247 (4 estacas com pilar 20 × 80 e Mx;
   5 estacas com My), com h = 0,60 e 0,80 m, para comparar com o TQS V26
   (28/11/2026: `docs/validacao/blocos-d247/`, gerado por `tools/validacao_blocos_d247.py`; aguarda a rodada no TQS)
+- [x] Q.5k4 Bloco de 2 estacas (CT-B3) no mesmo roteiro, com B1, Fusco A e Fusco B nos resultados, para conferir a
+  D-703 no TQS (29/11/2026)
 - [x] Q.5e Edição da treliça (ligar, desligar e acrescentar barras) pelos comandos de domínio (`editar_trelica_bloco`,
   `limpar_edicao_trelica`; edição guardada no bloco e aplicada em toda combinação); a tela de edição fica para o Q.8b
 - [x] Q.5f Verificação dos nós (CCC, CCT, CTT), ângulos e ancoragem dos tirantes, arranques e suspensões (D-240);

@@ -22,6 +22,8 @@ from estructo.modelo import elementos as el
 from estructo.modelo.formas_nervura import FormaNervura
 from tests.test_grelha_pavimento import _de_tipo, _direcao, _gerar, _pilar, _pontos
 
+pytestmark = pytest.mark.usefixtures("plastifica_face_ao_eixo")      # D-377: oráculos da regra anterior
+
 VIGOTAS = [0.21, 0.63, 1.05, 1.47, 1.89]   # a de 2,31 cai dentro da V2 (face em 2,30): sem barra
 
 

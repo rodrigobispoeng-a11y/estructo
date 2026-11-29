@@ -173,6 +173,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: detalhamento", 0.25, 0.10, 0.50, "adimensional",
                       "Carvalho e Figueiredo Filho (2014), item 3.11; hipótese da D-443", _TODOS,
                       ("detalhamento de armaduras",)),
+    # D-1032 (29/11/2026, comparação com o TQS, D-1030): o TQS soma à ponta do negativo um comprimento de ancoragem
+    # além do ¼ do vão (docs.tqs.com.br id 3769, critério KL3); NBR 6118:2023 19.3.3.3 remete ao diagrama, que pede
+    # a barra além do ponto de momento nulo (al + ℓb, 18.3.2.3.1 e 9.4.2.5)
+    DefinicaoCriterio("lajes_negativo_continuidade_ancoragem",
+                      "Lajes: somar ℓb,nec a cada ponta do negativo de continuidade, além da fração do vão (TQS)",
+                      "Lajes: detalhamento", True, 0.0, 0.0, "adimensional",
+                      "TQS docs id 3769 (KL3); NBR 6118:2023 9.4.2.5 (D-1032)", _TODOS,
+                      ("detalhamento de armaduras",), tipo="sim/não"),
     DefinicaoCriterio("lajes_faixas_pm1",
                       "Lajes: agrupamento das faixas positivas, %M1 (fração do momento máximo)",
                       "Lajes: dimensionamento", 0.90, 0.50, 1.00, "adimensional",
@@ -341,6 +349,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_negativo_de_borda", "lajes_positivo_dobra_extremo", "lajes_escala_planta",
                                "lajes_negativo_submultiplo_usina", "lajes_negativo_comprimento_minimo",
                                "lajes_negativo_dobra_viga", "lajes_negativo_continuidade_fracao",
+                               "lajes_negativo_continuidade_ancoragem", "lajes_negativo_pilar_bitolas",
                                "lajes_espacamentos", "lajes_negativo_bitola_minima",
                                "lajes_macica_negativo_dobra_no_vao", "lajes_titulos_forma", "lajes_faixas_pm1", "lajes_faixas_pm2", "lajes_faixas_demais",
                                "lajes_faixas_economia_minima", "lajes_faixas_largura_minima", "lajes_trelicas",

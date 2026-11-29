@@ -169,7 +169,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             continue
         lp.avisos += lp.dimensionamento.avisos + lp.armacao.avisos
     _continuidades(res, par, submultiplo, minimo,
-                   float(_crit(projeto, edificio, "lajes_negativo_continuidade_fracao", pav.id)), dobra_vao)
+                   float(_crit(projeto, edificio, "lajes_negativo_continuidade_fracao", pav.id)), dobra_vao,
+                   bool(_crit(projeto, edificio, "lajes_negativo_continuidade_ancoragem", pav.id)))
     _pelas_faixas(res, malha)
     return res
 
@@ -309,7 +310,8 @@ def _no_painel(contorno, painel) -> bool:
     return painel.x0 < cx < painel.x1 and painel.y0 < cy < painel.y1
 
 
-def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobra_vao: bool = True) -> None:
+def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobra_vao: bool = True,
+                   ancoragem: bool = False) -> None:
     """Fatia 3 (22/11/2026): um negativo por viga comum a duas lajes processadas, na laje de nome menor; a outra só
     deixa de ter o negativo de borda daquele lado. Vizinha sem processamento: aviso (o lado fica sem negativo)."""
     feitas = set()
@@ -352,8 +354,14 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
             lp.dimensionamento.camadas.append(cam)
             # treliçada e nervurada: pontas retas, sem dobra na laje (D-553 item 2)
             capa = any(q.trelicada is not None or q.nervurada is not None for q in (lp, lb))
+            anc_m = 0.0
+            if ancoragem and not capa:
+                from estructo.concreto import ancoragem as anc
+                razao = min(cam.as_necessaria / cam.as_efetiva, 1.0) if cam.as_efetiva > 0 else 1.0
+                anc_m = anc.lb_nec(par.fck, cam.bitola, razao, 1.0, "CA-60" if par.fyk >= 600 else "CA-50",
+                                   True) / 1000.0
             pos = am.armar_continuidade(lp.painel, lado, lb.painel, cam, par.cobrimento, submultiplo, minimo, fracao,
-                                        dobra_no_vao=dobra_vao and not capa)
+                                        dobra_no_vao=dobra_vao and not capa, ancoragem=anc_m)
             pos.marca = len(lp.armacao.posicoes) + 1
             lp.armacao.posicoes.append(pos)
             novos = [f"{cam.papel} {lado}: {a}" for a in cam.avisos] + am.avisos_corte_dobra([pos])

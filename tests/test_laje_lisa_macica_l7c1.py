@@ -115,3 +115,29 @@ def test_laje_com_vigas_nao_tem_pilar_interno():
     pav = next(p for p in ed.pavimentos if p.nome == "Tipo")
     res = lpr.processar_pavimento(proj, ed, pav.id)
     assert all(not lp.faixas_pilar for lp in res.lajes.values())
+
+
+def test_continuidade_com_ancoragem_d1032():
+    """D-1032 (como o TQS, docs id 3769): o negativo de continuidade vai ¼ do maior dos menores vãos além da face da
+    viga MAIS ℓb,nec em cada ponta. Caso de test_fatia_laje_continuidade (duas lajes de 3,00 m, viga comum de 20 cm,
+    h = 10 cm): sem ℓb a reta é 2 × 0,75 + 0,20 = 1,70 m. ℓb,nec à mão (9.3.2.1, 9.4.2.4, 9.4.2.5; CA-50, boa
+    aderência): fbd = 2,25 × 0,7 × 0,3 × fck^(2/3) / 1,4; ℓb = φ/4 × 434,78 / fbd ≥ 25φ; ℓb,nec = ℓb × As,nec/As,ef
+    ≥ máx(0,3ℓb; 10φ; 100 mm). O total (dobras + reta) sobe ao comprimento padrão (D-441)."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).parent))
+    from test_fatia_laje_continuidade import caso_duas
+    from estructo.lajes import armacao as am
+    from estructo.lajes import processamento as lpr
+    proj, ed, ter = caso_duas(hv=0.60, peso_vigas=True, carga=2.0)
+    res = lpr.processar_pavimento(proj, ed, ter.id)
+    l1 = res.lajes[ter.lajes[0].id]
+    cam = l1.dimensionamento.camada(dm.NEGATIVA_CONTINUIDADE, "x1")
+    (pos,) = [p for p in l1.armacao.posicoes if p.papel == dm.NEGATIVA_CONTINUIDADE]
+    fck = l1.dimensionamento.parametros.fck
+    fbd = 2.25 * 0.7 * 0.3 * fck ** (2 / 3) / 1.4
+    lb = max(cam.bitola / 4 * (500 / 1.15) / fbd, 25 * cam.bitola)
+    lb_nec = max(lb * min(cam.as_necessaria / cam.as_efetiva, 1.0), 0.3 * lb, 10 * cam.bitola, 100.0) / 1000.0
+    total = pos.trechos[0] + math.ceil((1.70 + 2 * lb_nec) * 100 - 1e-6) + pos.trechos[2]
+    assert pos.comprimento_cm == am.submultiplo_usina(total, 100)
+    assert pos.comprimento_cm > 200                                   # 200 cm sem a ancoragem

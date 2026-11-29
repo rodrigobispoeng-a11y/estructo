@@ -215,7 +215,7 @@ def avisos_corte_dobra(posicoes) -> list:
 
 def armar_continuidade(pa, lado_a: str, pb, cam, cobrimento: float, negativo_submultiplo: bool = True,
                        negativo_minimo_cm: int = 100, fracao_vao: float = 0.25,
-                       dobra_no_vao: bool = True) -> PosicaoLaje:
+                       dobra_no_vao: bool = True, ancoragem: float = 0.0) -> PosicaoLaje:
     """A barra do negativo de continuidade sobre a viga do lado `lado_a` de `pa` (com `pb` do outro lado), fatia 3
     (22/11/2026):
     - reta da face da viga até `fracao_vao` × o maior dos menores vãos das duas lajes além de cada face (critério
@@ -223,12 +223,14 @@ def armar_continuidade(pa, lado_a: str, pb, cam, cobrimento: float, negativo_sub
       a NBR 6118:2023 19.3.3.3 remete ao diagrama, hipótese da D-443);
     - as duas pontas dobradas para baixo, até o cobrimento de baixo de cada laje (h − 2c);
       treliçada e nervurada (`dobra_no_vao` falso, Eng. Rodrigo, 24/11/2026, D-553 item 2): as duas pontas retas;
+    - com `ancoragem` (critério `lajes_negativo_continuidade_ancoragem`, D-1032): + ℓb,nec em cada ponta (9.4.2.5);
     - C submúltiplo de 1200 cm (D-441): a reta cresce igualmente para os dois lados;
     - distribuída no vão livre do lado, como o negativo de borda."""
     d = cam.direcao
     e = {"x0": pa.x0, "x1": pa.x1, "y0": pa.y0, "y1": pa.y1}[lado_a]
     b = pa.apoios[lado_a].b
-    ext = fracao_vao * max(pa.lx, pb.lx)
+    # D-1032: `ancoragem` (m) = ℓb,nec somado a cada ponta além da fração do vão, como o TQS (KL3)
+    ext = fracao_vao * max(pa.lx, pb.lx) + ancoragem
     menor, maior = (pa, pb) if lado_a in ("x1", "y1") else (pb, pa)       # a laje de coordenada menor primeiro
     d0, d1 = (_cm(menor.h - 2 * cobrimento), _cm(maior.h - 2 * cobrimento)) if dobra_no_vao else (0, 0)
     a, z = e - b / 2 - ext, e + b / 2 + ext

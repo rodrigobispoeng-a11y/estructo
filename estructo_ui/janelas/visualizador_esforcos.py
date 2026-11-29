@@ -1460,6 +1460,13 @@ class VisualizadorEsforcos(QWidget):
         self.acao_reta = self._acao("Reta", "reta_flechas", "Clique dois pontos na planta: a reta mostra a "
                                     "distorção |Δw|/L e a flecha relativa à corda entre eles.", nome="retaFlechas")
         self.acao_reta.toggled.connect(self._reta_mudou)
+        # carga × flecha (relay do #728, 28/11: «o painel linear × não linear»): a curva da grelha não linear num nó
+        self.acao_carga_flecha = self._acao("Carga × flecha", "carga_flecha", "Curva carga × flecha da grelha não "
+                                            "linear ao lado da linear, no ponto de maior flecha da laje escolhida "
+                                            "(ou do pavimento), com o início da fissuração.", marcavel=False,
+                                            nome="cargaFlecha")
+        self.acao_carga_flecha.triggered.connect(lambda _c=False: self.mostrar_carga_flecha())
+        self.janela_carga_flecha = None
         self._reta_pontos: list = []
         self.linha_flechas = None
         # alinhamentos de alvenaria (pedido de 28/11: «Habilite a opção de indicar os alinhamentos de alvenaria»): as
@@ -1546,7 +1553,8 @@ class VisualizadorEsforcos(QWidget):
                                         "projeção das fundações). Ao ligar «Recalques» vale máx(5 m; metade da "
                                         "maior dimensão em planta).")
         self.folga_recalques.setEnabled(False)
-        for a in (self.acao_flechas, self.acao_isolinhas, self.acao_reta, *self.acoes_vista_flechas.actions(),
+        for a in (self.acao_flechas, self.acao_isolinhas, self.acao_reta, self.acao_carga_flecha,
+                  *self.acoes_vista_flechas.actions(),
                   *self.acoes_verificacao.actions(), *self._acoes_alvenaria(), self.acao_escala):
             a.setEnabled(False)
         self.acao_ocultar = self._acao("Ocultar", "ocultar", "Oculta o elemento escolhido na árvore ou na vista.",
@@ -1577,7 +1585,8 @@ class VisualizadorEsforcos(QWidget):
             ("Flechas", [self._botao(self.acao_flechas)]
              + [self._botao(a, True) for a in self.acoes_verificacao.actions()]
              + [self._botao(a) for a in self.acoes_vista_flechas.actions()] + [self._botao(self.acao_isolinhas),
-                                                                                self._botao(self.acao_reta)]
+                                                                                self._botao(self.acao_reta),
+                                                                                self._botao(self.acao_carga_flecha)]
              + [self._botao_menu(self.acao_escala)]
              + [self._botao(a) for a in self._acoes_alvenaria()]
              + [self._coluna_deslizantes(self.ampliacao_flechas, self.transparencia_lajes)]),
@@ -1996,7 +2005,7 @@ class VisualizadorEsforcos(QWidget):
         return executar(funcao, "Calculando as flechas da grelha (combinação quase permanente)", self)
 
     def _flechas_mudou(self, ligado: bool) -> None:
-        for a in (self.acao_isolinhas, self.acao_reta, *self.acoes_vista_flechas.actions(),
+        for a in (self.acao_isolinhas, self.acao_reta, self.acao_carga_flecha, *self.acoes_vista_flechas.actions(),
                   *self.acoes_verificacao.actions(), *self._acoes_alvenaria(), self.acao_escala):
             a.setEnabled(bool(ligado))
         if not ligado:
@@ -2029,6 +2038,43 @@ class VisualizadorEsforcos(QWidget):
         self._verificar_alvenarias()
         self._vista_flechas()
         self._tabela_flechas()
+
+    def no_da_carga_flecha(self) -> str | None:
+        """O nó da curva: o de maior flecha da laje escolhida (o mais perto do ponto dela), ou None (o do pavimento)."""
+        fl = self.flechas
+        laje = next((f for f in fl.lajes if f.laje_id == self.selecionado), None) if fl is not None else None
+        if laje is None:
+            return None
+        x, y = laje.ponto
+        return min(fl.nos, key=lambda n: (fl.nos[n][0] - x) ** 2 + (fl.nos[n][1] - y) ** 2)
+
+    def curva_carga_flecha(self):
+        """A `CurvaCargaFlecha` (D-729) do processamento guardado pelas flechas, no nó de `no_da_carga_flecha`."""
+        from estructo.analitico import curva_carga_flecha as ccf
+        fl = self.flechas
+        no = self.no_da_carga_flecha()
+
+        def funcao():
+            return ccf.curva_carga_flecha(fl.processamento, self.projeto, self.edificio, no_id=no)
+        if not self._segundo_plano:
+            return funcao()
+        from estructo_ui.janelas.em_segundo_plano import executar
+        return executar(funcao, "Calculando a curva carga × flecha (grelha não linear em etapas)", self)
+
+    def mostrar_carga_flecha(self) -> None:
+        from estructo_ui.janelas.curva_carga_flecha import JanelaCargaFlecha
+        if self.flechas is None or self.flechas.processamento is None:
+            return
+        try:
+            curva = self.curva_carga_flecha()
+        except (ValueError, KeyError, RuntimeError) as erro:
+            self.titulo_dados.setText(f"Curva carga × flecha não calculada: {erro}")
+            return
+        if curva is None:                       # cancelado
+            return
+        laje = next((f for f in self.flechas.lajes if f.laje_id == self.selecionado), None)
+        self.janela_carga_flecha = JanelaCargaFlecha(curva, laje.nome if laje else "", self)
+        self.janela_carga_flecha.show()
 
     # --- tensões no solo (sapatas) ------------------------------------------------------------------------------------
     def _tensoes_solo_mudou(self, ligado: bool) -> None:

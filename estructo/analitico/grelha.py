@@ -285,6 +285,9 @@ class _Gerador:
             # de simetria fica na regra abaixo, que já é feita nos eixos da viga, em qualquer direção
             return self._mola_g7_cordas(pilar, poli, r, t, _ponto_em(eixo, s), soma, abaixo, texto, lepmol, redmol,
                                         pr.iy)
+        if abs(t[0] * t[1]) > INCLINACAO_TOLERADA:
+            self.aviso("K3-G7-SIMETRICO-INCLINADA", f"{pilar.nome}: viga fora de X e Y no eixo de simetria do pilar; mola "
+                       "G7 pelo pilar inteiro nos eixos da viga (hipótese da D-375, a conferir no CT-D6)", pilar.id)
         d = max(u for u, _w in locais) - min(u for u, _w in locais)
         largura = max(w for _u, w in locais) - min(w for _u, w in locais)
         k_t = 4.0 * pr.iy * soma / redmol                  # ∫w² dA: inércia em torno do eixo da viga
@@ -350,8 +353,8 @@ class _Gerador:
                               self.material)
 
     def _mola_g7_cordas(self, pilar, poli, r, t, ponto, soma, abaixo, texto, lepmol, redmol, i_inteiro):
-        """D-375 (hipótese adotada em 29/11/2026, a conferir no CT-D6 com o GREFOR.LST do TQS): pilar poligonal sem
-        regra medida (L, U ou T girados, viga inclinada num pilar que não é retângulo) entra como o retângulo
+        """D-375 (hipótese adotada em 29/11/2026, a conferir no CT-D6 com o GREFOR.LST do TQS): pilar poligonal com
+        Iyz ≠ 0 nos eixos da viga (L; U ou T com a viga fora do eixo de simetria) entra como o retângulo
         Capo × Lapo medido no apoio, a mesma ideia das duas regras já medidas (o TQS lista Capo e Lapo por apoio no
         GREFOR.LST; D-794: círculo pela corda e pela largura; viga inclinada no retângulo pelas cordas):
         - Capo = corda do pilar sobre o eixo da viga que contém o ponto de apoio (a mais próxima, se o ponto cai num
